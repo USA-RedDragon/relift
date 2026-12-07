@@ -240,18 +240,15 @@ uint64_t tgh_eglDestroySurface(rl_ctx *c, uint8_t *mem)
     return tg64_end(k);
 }
 
-uint64_t tgh_eglSwapBuffers(rl_ctx *c, uint8_t *mem)
+/** @brief Shows the frame of host surface s in relift's window when it is a guest window surface with one. */
+static void tg64_swap_surface(tg64_call *k, void *s)
 {
-    tg64_call kk, *k = &kk;
-    tg64_begin(k, c, mem);
-    void *s = (void *)(uintptr_t)tg64_ai(k, 1);
     tg64_wsurf ws = {0};
     pthread_mutex_lock(&tg64_wlock);
     for (unsigned i = 0; i < 32; i++)
         if (tg64_wsurfs[i].surface == s)
             ws = tg64_wsurfs[i];
     pthread_mutex_unlock(&tg64_wlock);
-    uint32_t r = 1;
     if (ws.surface && ws.window) {
         void (*read)(int, int, int, int, unsigned, unsigned, void *) =
             (void (*)(int, int, int, int, unsigned, unsigned, void *))tg64_dlsym("libGL.so.1", "glReadPixels", "glXGetProcAddressARB");
@@ -261,7 +258,14 @@ uint64_t tgh_eglSwapBuffers(rl_ctx *c, uint8_t *mem)
             tg64_present(ws.window, rgba, ws.w, ws.h);
         }
     }
-    tg64_set_ret(c, (uint64_t)r);
+}
+
+uint64_t tgh_eglSwapBuffers(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    tg64_swap_surface(k, (void *)(uintptr_t)tg64_ai(k, 1));
+    tg64_set_ret(c, 1);
     return tg64_end(k);
 }
 
@@ -442,3 +446,397 @@ uint64_t tgh_eglQueryDebugKHR(rl_ctx *c, uint8_t *mem)
     tg64_set_ret(c, (uint64_t)r);
     return tg64_end(k);
 }
+
+/*
+ * GLX over the host's EGL. A program that opens its GL context through GLX (SFML) runs on the same display and
+ * pbuffers as one that uses EGL: a GLXContext is the host's EGLContext, a GLX drawable (the guest's X window) gets a
+ * window surface as eglCreateWindowSurface makes it, and glXSwapBuffers reads the frame back into relift's window. The
+ * visual and attribute answers describe the one format relift serves, RGBA 8888 with a 24-bit depth and 8-bit stencil
+ * buffer, double buffered.
+ */
+enum {
+    TG64_GLX_USE_GL = 1,
+    TG64_GLX_BUFFER_SIZE = 2,
+    TG64_GLX_LEVEL = 3,
+    TG64_GLX_RGBA = 4,
+    TG64_GLX_DOUBLEBUFFER = 5,
+    TG64_GLX_STEREO = 6,
+    TG64_GLX_AUX_BUFFERS = 7,
+    TG64_GLX_RED_SIZE = 8,
+    TG64_GLX_GREEN_SIZE = 9,
+    TG64_GLX_BLUE_SIZE = 10,
+    TG64_GLX_ALPHA_SIZE = 11,
+    TG64_GLX_DEPTH_SIZE = 12,
+    TG64_GLX_STENCIL_SIZE = 13,
+    TG64_GLX_SAMPLE_BUFFERS = 100000,
+    TG64_GLX_SAMPLES = 100001,
+    TG64_GLX_BAD_ATTRIBUTE = 2,
+    TG64_EGL_OPENGL_API = 0x30A2,
+    TG64_EGL_OPENGL_BIT = 8,
+    TG64_EGL_RENDERABLE_TYPE = 0x3040,
+    TG64_EGL_RED_SIZE = 0x3024,
+    TG64_EGL_GREEN_SIZE = 0x3023,
+    TG64_EGL_BLUE_SIZE = 0x3022,
+    TG64_EGL_ALPHA_SIZE = 0x3021,
+    TG64_EGL_DEPTH_SIZE = 0x3025,
+    TG64_EGL_STENCIL_SIZE = 0x3026,
+    TG64_EGL_DRAW = 0x3059,
+    /** @brief Xlib: XVisualInfo on LP64 is 64 bytes, depth at 20 and class at 24; TrueColor is 4. */
+    TG64_XVI_SIZE = 64,
+    TG64_XVI_DEPTH = 20,
+    TG64_XVI_CLASS = 24,
+    TG64_X_TRUECOLOR = 4,
+    TG64_X_VISUAL_SCREEN_MASK = 2,
+    TG64_X_VISUAL_DEPTH_MASK = 4,
+    TG64_X_VISUAL_CLASS_MASK = 8,
+    TG64_GLX_TABLE = 32,
+};
+
+/** @brief The host context a GLXContext names and the config its surfaces are made with. */
+typedef struct tg64_glx_surf {
+    uint64_t xwin;
+    void *surface;
+} tg64_glx_surf;
+
+static tg64_glx_surf tg64_glx_surfs[TG64_GLX_TABLE];
+static void *tg64_glx_config;
+static pthread_mutex_t tg64_glx_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/** @brief The one config GLX serves: a pbuffer-capable OpenGL config of RGBA 8888, 24-bit depth and 8-bit stencil. */
+static void *tg64_glx_cfg(void)
+{
+    pthread_mutex_lock(&tg64_glx_lock);
+    if (!tg64_glx_config) {
+        const int32_t want[] = {TG64_EGL_SURFACE_TYPE, TG64_EGL_PBUFFER_BIT, TG64_EGL_RENDERABLE_TYPE, TG64_EGL_OPENGL_BIT,
+                                TG64_EGL_RED_SIZE, 8, TG64_EGL_GREEN_SIZE, 8, TG64_EGL_BLUE_SIZE, 8, TG64_EGL_ALPHA_SIZE, 8,
+                                TG64_EGL_DEPTH_SIZE, 24, TG64_EGL_STENCIL_SIZE, 8, TG64_EGL_NONE};
+        void *cfg = NULL;
+        int32_t n = 0;
+        ((uint32_t(*)(void *, const void *, void *, int32_t, void *))tg64_egl_fn("eglChooseConfig"))(tg64_relift_display(), want, &cfg, 1, &n);
+        if (n < 1)
+            tg64_fail("glXCreateContext", "the host has no pbuffer config of RGBA 8888 with depth and stencil for OpenGL");
+        tg64_glx_config = cfg;
+    }
+    void *cfg = tg64_glx_config;
+    pthread_mutex_unlock(&tg64_glx_lock);
+    return cfg;
+}
+
+static void tg64_glx_bind(void) { ((uint32_t(*)(uint32_t))tg64_egl_fn("eglBindAPI"))(TG64_EGL_OPENGL_API); }
+
+/** @brief A guest string of s, allocated once (index i of four): what the glX string queries give. */
+static uint64_t tg64_glx_string(unsigned i, const char *s)
+{
+    static uint64_t g[4];
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&lock);
+    if (!g[i]) {
+        g[i] = tg64_guest_alloc(strlen(s) + 1);
+    }
+    uint64_t r = g[i];
+    pthread_mutex_unlock(&lock);
+    return r;
+}
+
+static uint64_t tg64_glx_return_string(tg64_call *k, unsigned i, const char *s)
+{
+    uint64_t g = tg64_glx_string(i, s);
+    if (g)
+        memcpy(k->mem + g, s, strlen(s) + 1);
+    return g;
+}
+
+static const char tg64_glx_extensions[] = "GLX_ARB_get_proc_address GLX_ARB_create_context GLX_ARB_create_context_profile "
+                                          "GLX_EXT_swap_control GLX_SGI_swap_control GLX_MESA_swap_control";
+
+uint64_t tgh_glXQueryVersion(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    int32_t *maj = tg64_ptr(k, tg64_ai(k, 1)), *min = tg64_ptr(k, tg64_ai(k, 2));
+    if (maj)
+        *maj = 1;
+    if (min)
+        *min = 4;
+    tg64_set_ret(c, 1);
+    return tg64_end(k);
+}
+
+uint64_t tgh_glXQueryExtension(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    int32_t *err = tg64_ptr(k, tg64_ai(k, 1)), *ev = tg64_ptr(k, tg64_ai(k, 2));
+    if (err)
+        *err = 0;
+    if (ev)
+        *ev = 0;
+    tg64_set_ret(c, 1);
+    return tg64_end(k);
+}
+
+uint64_t tgh_glXQueryExtensionsString(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    tg64_set_ret(c, tg64_glx_return_string(k, 0, tg64_glx_extensions));
+    return tg64_end(k);
+}
+
+/** @brief glXGetClientString and glXQueryServerString: the vendor, the version and the extensions of the GLX layer. */
+static uint64_t tg64_glx_info(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    static const char *const strings[4] = {"", "relift", "1.4", tg64_glx_extensions};
+    unsigned which = (unsigned)tg64_ai(k, 1);
+    uint64_t g = which >= 1 && which <= 3 ? tg64_glx_return_string(k, which, strings[which]) : 0;
+    tg64_set_ret(c, g);
+    return tg64_end(k);
+}
+
+uint64_t tgh_glXGetClientString(rl_ctx *c, uint8_t *mem) { return tg64_glx_info(c, mem); }
+uint64_t tgh_glXQueryServerString(rl_ctx *c, uint8_t *mem)
+{
+    /* (display, screen, name): the name is the third argument. */
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    static const char *const strings[4] = {"", "relift", "1.4", tg64_glx_extensions};
+    unsigned which = (unsigned)tg64_ai(k, 2);
+    uint64_t g = which >= 1 && which <= 3 ? tg64_glx_return_string(k, which, strings[which]) : 0;
+    tg64_set_ret(c, g);
+    return tg64_end(k);
+}
+
+/**
+ * @brief glXChooseVisual: the guest's own Xlib lists the screen's 24-bit TrueColor visuals (XGetVisualInfo), whose
+ * array the guest frees with XFree; the attribute list is not read, relift serves one format.
+ */
+uint64_t tgh_glXChooseVisual(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    uint64_t fn = tg64_guest_symbol("libX11.so.6", "XGetVisualInfo");
+    uint64_t r = 0;
+    if (fn) {
+        uint64_t tmpl = tg64_guest_alloc(TG64_XVI_SIZE + 16);
+        if (tmpl) {
+            int32_t screen = (int32_t)tg64_ai(k, 1), depth = 24, cls = TG64_X_TRUECOLOR;
+            memcpy(mem + tmpl + 16, &screen, 4);
+            memcpy(mem + tmpl + TG64_XVI_DEPTH, &depth, 4);
+            memcpy(mem + tmpl + TG64_XVI_CLASS, &cls, 4);
+            const uint64_t args[4] = {tg64_ai(k, 0), TG64_X_VISUAL_SCREEN_MASK | TG64_X_VISUAL_DEPTH_MASK | TG64_X_VISUAL_CLASS_MASK,
+                                      tmpl, tmpl + TG64_XVI_SIZE};
+            r = tg64_guest_call(k, fn, args, 4);
+            tg64_guest_free(tmpl, TG64_XVI_SIZE + 16);
+        }
+    }
+    tg64_set_ret(c, r);
+    return tg64_end(k);
+}
+
+/** @brief glXGetConfig: what relift's one format has, for a TrueColor visual; a visual of another class cannot do GL. */
+uint64_t tgh_glXGetConfig(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    const uint8_t *vi = tg64_ptr(k, tg64_ai(k, 1));
+    int32_t attr = (int32_t)tg64_ai(k, 2);
+    int32_t *out = tg64_ptr(k, tg64_ai(k, 3));
+    int32_t depth = 0, cls = 0, v = 0;
+    if (vi) {
+        memcpy(&depth, vi + TG64_XVI_DEPTH, 4);
+        memcpy(&cls, vi + TG64_XVI_CLASS, 4);
+    }
+    bool gl = vi && cls == TG64_X_TRUECOLOR && (depth == 24 || depth == 32);
+    int32_t rc = 0;
+    switch (attr) {
+    case TG64_GLX_USE_GL: v = gl; break;
+    case TG64_GLX_BUFFER_SIZE: v = gl ? 32 : 0; break;
+    case TG64_GLX_RGBA: v = gl; break;
+    case TG64_GLX_DOUBLEBUFFER: v = gl; break;
+    case TG64_GLX_RED_SIZE:
+    case TG64_GLX_GREEN_SIZE:
+    case TG64_GLX_BLUE_SIZE: v = gl ? 8 : 0; break;
+    case TG64_GLX_ALPHA_SIZE: v = gl ? 8 : 0; break;
+    case TG64_GLX_DEPTH_SIZE: v = gl ? 24 : 0; break;
+    case TG64_GLX_STENCIL_SIZE: v = gl ? 8 : 0; break;
+    case TG64_GLX_LEVEL:
+    case TG64_GLX_STEREO:
+    case TG64_GLX_AUX_BUFFERS:
+    case TG64_GLX_SAMPLE_BUFFERS:
+    case TG64_GLX_SAMPLES: v = 0; break;
+    default:
+        if (attr >= 14 && attr <= 17) /* the accumulation buffer sizes */
+            v = 0;
+        else
+            rc = TG64_GLX_BAD_ATTRIBUTE;
+    }
+    if (out && !rc)
+        *out = v;
+    tg64_set_ret(c, (uint64_t)(uint32_t)rc);
+    return tg64_end(k);
+}
+
+/** @brief The context for glXCreateContext and glXCreateContextAttribsARB: the host's, made on relift's display. */
+static void *tg64_glx_new_context(void *share, const int32_t *attribs)
+{
+    tg64_glx_bind();
+    /* GLX_CONTEXT_MAJOR_VERSION_ARB, MINOR, FLAGS and PROFILE_MASK are EGL_KHR_create_context's, renamed. */
+    int32_t out[16];
+    unsigned n = 0;
+    for (unsigned i = 0; attribs && attribs[i] && i < 12; i += 2) {
+        int32_t name = 0;
+        switch (attribs[i]) {
+        case 0x2091: name = 0x3098; break;
+        case 0x2092: name = 0x30FB; break;
+        case 0x2094: name = 0x30FC; break;
+        case 0x9126: name = 0x30FD; break;
+        default: continue;
+        }
+        out[n++] = name;
+        out[n++] = attribs[i + 1];
+    }
+    out[n] = TG64_EGL_NONE;
+    return ((void *(*)(void *, void *, void *, const int32_t *))tg64_egl_fn("eglCreateContext"))(tg64_relift_display(), tg64_glx_cfg(), share, out);
+}
+
+uint64_t tgh_glXCreateContext(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *ctx = tg64_glx_new_context((void *)(uintptr_t)tg64_ai(k, 2), NULL);
+    tg64_set_ret(c, (uint64_t)(uintptr_t)ctx);
+    return tg64_end(k);
+}
+
+/** @brief (display, config, share, direct, attribs): the config names nothing relift serves otherwise. */
+uint64_t tgh_glXCreateContextAttribsARB(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *ctx = tg64_glx_new_context((void *)(uintptr_t)tg64_ai(k, 2), tg64_ptr(k, tg64_ai(k, 4)));
+    tg64_set_ret(c, (uint64_t)(uintptr_t)ctx);
+    return tg64_end(k);
+}
+
+uint64_t tgh_glXDestroyContext(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    ((uint32_t(*)(void *, void *))tg64_egl_fn("eglDestroyContext"))(tg64_relift_display(), (void *)(uintptr_t)tg64_ai(k, 1));
+    return tg64_end(k);
+}
+
+/** @brief The host surface of the guest's X window xwin, made at the first use. */
+static void *tg64_glx_surface(tg64_call *k, uint64_t xwin)
+{
+    pthread_mutex_lock(&tg64_glx_lock);
+    for (unsigned i = 0; i < TG64_GLX_TABLE; i++)
+        if (tg64_glx_surfs[i].surface && tg64_glx_surfs[i].xwin == xwin) {
+            void *s = tg64_glx_surfs[i].surface;
+            pthread_mutex_unlock(&tg64_glx_lock);
+            return s;
+        }
+    pthread_mutex_unlock(&tg64_glx_lock);
+    void *s = tg64_window_surface(k, tg64_relift_display(), tg64_glx_cfg(), xwin);
+    if (!s)
+        return NULL;
+    pthread_mutex_lock(&tg64_glx_lock);
+    unsigned i = 0;
+    while (i < TG64_GLX_TABLE && tg64_glx_surfs[i].surface)
+        i++;
+    if (i == TG64_GLX_TABLE) {
+        pthread_mutex_unlock(&tg64_glx_lock);
+        tg64_fail("glXMakeCurrent", "too many drawables");
+    }
+    tg64_glx_surfs[i] = (tg64_glx_surf){xwin, s};
+    pthread_mutex_unlock(&tg64_glx_lock);
+    return s;
+}
+
+uint64_t tgh_glXMakeCurrent(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    uint64_t dpy = tg64_ai(k, 0), xwin = tg64_ai(k, 1);
+    void *ctx = (void *)(uintptr_t)tg64_ai(k, 2);
+    if (dpy)
+        __atomic_store_n(&tg64_x_display, dpy, __ATOMIC_RELEASE);
+    tg64_glx_bind();
+    void *s = ctx && xwin ? tg64_glx_surface(k, xwin) : NULL;
+    uint32_t r = ((uint32_t(*)(void *, void *, void *, void *))tg64_egl_fn("eglMakeCurrent"))(tg64_relift_display(), s, s, ctx);
+    tg64_set_ret(c, r);
+    return tg64_end(k);
+}
+
+uint64_t tgh_glXSwapBuffers(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    tg64_swap_surface(k, tg64_glx_surface(k, tg64_ai(k, 1)));
+    return tg64_end(k);
+}
+
+uint64_t tgh_glXGetCurrentContext(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    tg64_glx_bind();
+    void *ctx = ((void *(*)(void))tg64_egl_fn("eglGetCurrentContext"))();
+    tg64_set_ret(c, (uint64_t)(uintptr_t)ctx);
+    return tg64_end(k);
+}
+
+uint64_t tgh_glXGetCurrentDrawable(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    void *s = ((void *(*)(int32_t))tg64_egl_fn("eglGetCurrentSurface"))(TG64_EGL_DRAW);
+    uint64_t x = 0;
+    pthread_mutex_lock(&tg64_glx_lock);
+    for (unsigned i = 0; s && i < TG64_GLX_TABLE; i++)
+        if (tg64_glx_surfs[i].surface == s)
+            x = tg64_glx_surfs[i].xwin;
+    pthread_mutex_unlock(&tg64_glx_lock);
+    tg64_set_ret(c, x);
+    return tg64_end(k);
+}
+
+uint64_t tgh_glXGetCurrentDisplay(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    tg64_set_ret(c, __atomic_load_n(&tg64_x_display, __ATOMIC_ACQUIRE));
+    return tg64_end(k);
+}
+
+uint64_t tgh_glXIsDirect(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    tg64_set_ret(c, 1);
+    return tg64_end(k);
+}
+
+uint64_t tgh_glXWaitGL(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    return tg64_end(k);
+}
+
+uint64_t tgh_glXWaitX(rl_ctx *c, uint8_t *mem) { return tgh_glXWaitGL(c, mem); }
+
+/** @brief The swap interval: relift presents every frame it is given, whatever the interval; the call succeeds. */
+static uint64_t tg64_glx_swap_interval(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    tg64_set_ret(c, 0);
+    return tg64_end(k);
+}
+
+uint64_t tgh_glXSwapIntervalEXT(rl_ctx *c, uint8_t *mem) { return tg64_glx_swap_interval(c, mem); }
+uint64_t tgh_glXSwapIntervalSGI(rl_ctx *c, uint8_t *mem) { return tg64_glx_swap_interval(c, mem); }
+uint64_t tgh_glXSwapIntervalMESA(rl_ctx *c, uint8_t *mem) { return tg64_glx_swap_interval(c, mem); }

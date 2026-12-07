@@ -347,6 +347,12 @@ pub fn place_with(
         let Some(m) = out.iter().find(|m| &m.name == soname) else {
             continue;
         };
+        if lifted
+            .iter()
+            .any(|l| &l.soname == soname && &l.name == name)
+        {
+            continue;
+        }
         if let Some(sym) = m.object.exports().find(|e| &e.name == name) {
             lifted.push(LiftedSym {
                 soname: soname.clone(),
