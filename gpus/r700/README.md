@@ -122,6 +122,30 @@ does nothing for the failing pixels (§3.7.2's stated use).
 | INC | SQ_LOOP_CONST [31:24] as a signed byte (relift's choice: the document gives no sign; Direct3D 9 loop steps are signed) | §3.7.3 |
 | Stack | one entry per pushing instruction plus one, enough for any program without nested calls; the host's STACK_SIZE limit (§3.6.5) is not modeled | §3.6.5 |
 
+#### Structured lowering
+
+The per-CF code above is the same in both forms; what differs is how
+control reaches it. When the CF graph is structured, `translate` drops the
+dispatch loop and emits (`translate::flow_path` says which form a program
+takes; `translate_with(.., FlowMode::Dispatch)` forces the loop):
+
+- straight runs of CF instructions in order, with `if (pc == k)` only
+  where two paths join at `k` (after a forward jump);
+- one SPIR-V loop per LOOP_START / LOOP_END pair, `do { body; LOOP_END }
+  while (pc == LOOP_START + 1)`;
+- each subroutine inlined at its CALL, under `if (pc == target)`.
+
+Every instruction still sets the program counter as the dispatch loop
+would, so both forms run the same instructions in the same order for each
+invocation. A program keeps the dispatch loop when it has a backward jump
+other than a LOOP_END to its LOOP_START, a jump into a loop or out of one
+other than to its LOOP_END, a RETURN outside a subroutine, a subroutine
+inside the main program, a recursive CALL, or a subroutine that pushes or
+pops the stack itself (its RETURN pops whatever is on top, §3.7.6).
+`tests/common` runs every structured KAT program both ways and requires
+equal results and no OpSwitch in the structured module;
+`RELIFT_R700_PATHS=<file>` records each tested program's path.
+
 Subroutines may follow the END_OF_PROGRAM instruction: `decode` reads CF
 instructions on through the RETURN of the last CALL target.
 
@@ -174,8 +198,6 @@ semantic is not listed reads its DEFAULT_VAL ((0,0,0,0), (0,0,0,1),
   PRED_SETLT/LE and a CALL inside a subroutine. WHOLE_QUAD_MODE and
   VALID_PIXEL_MODE are ignored: each invocation is its own group, so
   gradients of values computed under divergent flow are the host's.
-- Flow programs run as a dispatch loop over the CF index: exact, but slow
-  on GPUs; structured if/else and loops from the CF nesting are to come.
 - TEX clauses decode and list but do not translate. VTX clauses
   translate only inside a fetch shader (below).
 - Relative addressing by AR, MOVA*, aL-relative kcache operands and

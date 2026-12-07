@@ -4,7 +4,7 @@
 #![allow(dead_code)]
 
 use relift_gpu_r700::translate::{KAT_BINDING, Options, Stage};
-use relift_gpu_r700::{decode, translate};
+use relift_gpu_r700::{FlowMode, FlowPath, decode, flow_path, translate_with};
 use relift_gpu_spvi::{Denorm, Env, Memory, Module, Run};
 use std::collections::HashMap;
 
@@ -351,10 +351,61 @@ pub fn run(words: &[u32], o: &Options, inp: &Inputs) -> Vec<[u32; 4]> {
     run_program(&p, o, inp)
 }
 
-/// [`run`] of a decoded program.
+/// [`run`] of a decoded program. A program the translator lowers to
+/// structured flow control is also run through the dispatch loop, and the
+/// two must give the same KAT buffer. With `RELIFT_R700_PATHS=1` each
+/// program's path and a hash of its CF words go to stderr as `r700-path`
+/// lines (run the tests with `--nocapture` to see them).
 pub fn run_program(p: &relift_gpu_r700::Program, o: &Options, inp: &Inputs) -> Vec<[u32; 4]> {
-    let p = p.clone();
-    let spv = translate(&p, o).expect("translate");
+    let path = flow_path(p);
+    record_path(p, path);
+    let out = run_mode(p, o, inp, FlowMode::Auto);
+    if path == FlowPath::Structured {
+        assert!(
+            !has_switch(&translate_with(p, o, FlowMode::Auto).unwrap()),
+            "a structured module has no dispatch switch"
+        );
+        let d = run_mode(p, o, inp, FlowMode::Dispatch);
+        assert_eq!(out, d, "structured and dispatch forms differ");
+    }
+    out
+}
+
+/// Whether a SPIR-V module holds an OpSwitch (the dispatch loop's).
+pub fn has_switch(spv: &[u32]) -> bool {
+    let mut i = 5;
+    while i < spv.len() {
+        let (n, op) = ((spv[i] >> 16) as usize, spv[i] & 0xffff);
+        if op == 251 {
+            return true;
+        }
+        i += n.max(1);
+    }
+    false
+}
+
+/// Prints `path` and a hash of `p`'s CF words when `RELIFT_R700_PATHS` is
+/// set.
+pub fn record_path(p: &relift_gpu_r700::Program, path: FlowPath) {
+    if std::env::var_os("RELIFT_R700_PATHS").is_none() {
+        return;
+    }
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for c in &p.cf {
+        for w in c.words {
+            h = (h ^ u64::from(w)).wrapping_mul(0x100_0000_01b3);
+        }
+    }
+    eprintln!("r700-path {path:?} {h:016x}");
+}
+
+fn run_mode(
+    p: &relift_gpu_r700::Program,
+    o: &Options,
+    inp: &Inputs,
+    mode: FlowMode,
+) -> Vec<[u32; 4]> {
+    let spv = translate_with(p, o, mode).expect("translate");
     spirv_val(&spv);
     let m = Module::parse(&spv);
     let mut io = vec![0u8; 128 * 16];

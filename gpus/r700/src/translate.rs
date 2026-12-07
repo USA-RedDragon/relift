@@ -36,6 +36,14 @@
 //! in §9.1 says for a group whose only pixel is this one (so "jump if all
 //! pixels fail" jumps when this pixel fails). Straight-line programs keep
 //! the plain form.
+//!
+//! When the CF graph is structured (forward jumps, loops entered only at
+//! their LOOP_START and left only to their LOOP_END or the program's end,
+//! subroutines that keep the stack balanced; see [`flow_path`]), the
+//! dispatch loop is replaced by selection constructs, one SPIR-V loop per
+//! R700 loop and each subroutine inlined at its CALL. The same per-CF code
+//! runs in both forms and keeps setting the program counter; the
+//! structured form tests it only where paths join.
 
 use crate::decode::{AluClause, AluGroup, AluInst, Cf, CfKind, Cond, Program, Slot, Src};
 use crate::gfd::{PixelShader, VertexShader};
@@ -282,6 +290,8 @@ struct Flow {
     /// The stack depth inside the innermost loop.
     lbase: u32,
     call_depth: u32,
+    /// The program counter's value once the program has ended.
+    end: u32,
 }
 
 const ACTIVE: u32 = 0;
@@ -2259,6 +2269,7 @@ impl Tx<'_> {
             inc: self.fvar(0),
             lbase: self.fvar(0),
             call_depth: self.fvar(0),
+            end: p.cf.len() as u32,
         };
         self.flow = Some(f);
         Ok(())
@@ -2457,9 +2468,8 @@ impl Tx<'_> {
                     20 => {
                         let d = self.vld(f.depth);
                         let top = self.eq_k(d, 0);
-                        let z = self.cu(0);
                         self.if_then(top, |s| {
-                            s.vst(f.running, z);
+                            s.stop();
                             Ok(())
                         })?;
                         let inside = self.not(top);
@@ -2535,10 +2545,19 @@ impl Tx<'_> {
             }
         }
         if c.flags.end_of_program {
-            let z = self.cu(0);
-            self.vst(f.running, z);
+            self.stop();
         }
         Ok(())
+    }
+
+    /// Ends the program: the dispatch loop stops, and the program counter
+    /// goes past the program (the structured form's end value).
+    fn stop(&mut self) {
+        let f = self.flow.expect("flow state");
+        let z = self.cu(0);
+        self.vst(f.running, z);
+        let end = self.cu(f.end);
+        self.vst(f.pc, end);
     }
 
     /// LOOP_START, LOOP_START_DX10, LOOP_START_NO_AL (§3.7.3 to §3.7.5).
@@ -2649,6 +2668,324 @@ impl Tx<'_> {
     }
 }
 
+/// How a program's CF instructions become SPIR-V.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FlowPath {
+    /// No flow control: the CF instructions in order.
+    Straight,
+    /// Flow control lowered to selection constructs, loops and inlined
+    /// subroutines (see [`plan`]).
+    Structured,
+    /// Flow control as a loop over the CF index with a switch on it.
+    Dispatch,
+}
+
+/// Which lowering [`translate_with`] may choose for a flow program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FlowMode {
+    /// Structured when the CF graph allows it, else the dispatch loop.
+    Auto,
+    /// Always the dispatch loop.
+    Dispatch,
+}
+
+/// The lowering [`translate`] uses for `p`.
+pub fn flow_path(p: &Program) -> FlowPath {
+    if !needs_flow(p) {
+        FlowPath::Straight
+    } else if plan(p).is_some() {
+        FlowPath::Structured
+    } else {
+        FlowPath::Dispatch
+    }
+}
+
+/// A structured CF program. Every CF instruction still sets the flow
+/// state's program counter exactly as in the dispatch loop; the tree only
+/// replaces the loop and switch with constructs that test that counter
+/// where control can join, so both forms run the same instructions in the
+/// same order for every invocation.
+#[derive(Debug)]
+enum Node {
+    /// CF instruction `k`; the program counter is `k` on entry.
+    Inst(usize),
+    /// `if (pc == k) { nodes }`.
+    Guard(u32, Vec<Node>),
+    /// LOOP_START `start`, then `if (pc == start + 1) do { body; LOOP_END
+    /// end } while (pc == start + 1)`; the LOOP_END is guarded by `pc ==
+    /// end` when the body may also leave with the program ended, and left
+    /// out when the body always ends the program.
+    Loop {
+        start: usize,
+        body: Vec<Node>,
+        end: usize,
+        end_reached: bool,
+        end_guarded: bool,
+    },
+    /// CALL `at`, then `if (pc == target) { body }`: the subroutine
+    /// inlined at this call.
+    Call {
+        at: usize,
+        target: u32,
+        body: Vec<Node>,
+    },
+}
+
+/// Whether CF instruction `c` may change the stack depth other than by a
+/// LOOP_START / LOOP_END pair or a CALL / RETURN pair (instructions a
+/// subroutine may hold and still be inlined: its RETURN must pop the entry
+/// its CALL pushed).
+fn moves_stack(c: &Cf) -> bool {
+    match &c.kind {
+        CfKind::Plain {
+            inst, pop_count, ..
+        } => match inst {
+            // PUSH, PUSH_ELSE, POP_PUSH, POP_PUSH_ELSE, CALL_FS (run once).
+            11 | 12 | 16 | 17 | 19 => true,
+            // JUMP, ELSE, POP, POP_JUMP and the LOOP_STARTs pop POP_COUNT.
+            4 | 6 | 7 | 10 | 13 | 14 | 15 => *pop_count != 0,
+            _ => false,
+        },
+        // ALU_PUSH_BEFORE, ALU_POP_AFTER, ALU_POP2_AFTER, ALU_ELSE_AFTER.
+        // (The PRED_SET*_PUSH ALU forms only count in their dst, §9.2.)
+        CfKind::Alu { inst, .. } => matches!(inst, 9 | 10 | 11 | 15),
+        _ => false,
+    }
+}
+
+struct Planner<'p> {
+    p: &'p Program,
+    /// The program counter after the program ends.
+    end: u32,
+    /// Subroutines being inlined (recursion is left to the dispatch loop).
+    calls: Vec<u32>,
+    /// The END_OF_PROGRAM instruction; inlined subroutines follow it.
+    main_end: u32,
+}
+
+/// Plans the structured form of `p`'s CF program, or `None` when its CF
+/// graph is not structured: a backward jump other than a LOOP_END to its
+/// LOOP_START, a jump into a loop or out of it other than to its LOOP_END
+/// (or ending the program), a RETURN outside a subroutine, or a subroutine
+/// that recurses, moves the stack (so its RETURN might not pop its CALL's
+/// entry), or that a jump leaves.
+fn plan(p: &Program) -> Option<Vec<Node>> {
+    let main_end =
+        p.cf.iter()
+            .position(|c| c.flags.end_of_program)
+            .unwrap_or(p.cf.len().saturating_sub(1));
+    let mut pl = Planner {
+        p,
+        end: p.cf.len() as u32,
+        calls: Vec::new(),
+        main_end: main_end as u32,
+    };
+    let (nodes, exits) = pl.region(0, main_end as u32 + 1, None)?;
+    exits.iter().all(|&v| v == pl.end).then_some(nodes)
+}
+
+impl Planner<'_> {
+    /// Plans CF instructions `lo..hi`, entered with the program counter at
+    /// `lo`. Returns the nodes and the program counter values (all `>= hi`)
+    /// control may leave with. `ret` is the return index of the subroutine
+    /// being inlined.
+    fn region(
+        &mut self,
+        lo: u32,
+        hi: u32,
+        ret: Option<u32>,
+    ) -> Option<(Vec<Node>, std::collections::BTreeSet<u32>)> {
+        let mut pend = std::collections::BTreeSet::from([lo]);
+        let mut out = Vec::new();
+        while let Some(&k) = pend.range(lo..hi).next() {
+            pend.remove(&k);
+            if !pend.is_empty() {
+                // Control may be elsewhere: run k.. only where pc == k, up
+                // to the next place another path joins.
+                let m = pend.range(k + 1..hi).next().copied().unwrap_or(hi);
+                let (nodes, ex) = self.region(k, m, ret)?;
+                out.push(Node::Guard(k, nodes));
+                pend.extend(ex);
+                continue;
+            }
+            let succ = self.inst(k as usize, hi, ret, &mut out)?;
+            pend.extend(succ);
+        }
+        Some((out, pend))
+    }
+
+    /// Plans instruction `k` (the program counter is `k`), returning where
+    /// control may go next.
+    fn inst(
+        &mut self,
+        k: usize,
+        hi: u32,
+        ret: Option<u32>,
+        out: &mut Vec<Node>,
+    ) -> Option<Vec<u32>> {
+        let c = self.p.cf.get(k)?;
+        let eop = c.flags.end_of_program;
+        let next = k as u32 + 1;
+        let CfKind::Plain {
+            inst,
+            addr,
+            pop_count,
+            ..
+        } = &c.kind
+        else {
+            out.push(Node::Inst(k));
+            return Some(vec![if eop { self.end } else { next }]);
+        };
+        let target = (*addr).min(self.end);
+        match inst {
+            // LOOP_START*: ADDR is past the LOOP_END whose ADDR is the body.
+            4 | 6 | 7 => {
+                let e = target.checked_sub(1)? as usize;
+                let le = self.p.cf.get(e)?;
+                let ok = matches!(le.kind, CfKind::Plain { inst: 5, addr, .. } if addr == next);
+                if eop || !ok || le.flags.end_of_program || e <= k || e as u32 >= hi {
+                    return None;
+                }
+                let (body, ex) = self.region(next, e as u32, ret)?;
+                if ex.iter().any(|&v| v != e as u32 && v != self.end) {
+                    return None;
+                }
+                let end_reached = ex.contains(&(e as u32));
+                let ended = ex.contains(&self.end);
+                out.push(Node::Loop {
+                    start: k,
+                    body,
+                    end: e,
+                    end_reached,
+                    end_guarded: end_reached && ended,
+                });
+                let mut s = vec![e as u32 + 1];
+                if ended {
+                    s.push(self.end);
+                }
+                Some(s)
+            }
+            // LOOP_END outside its loop's plan.
+            5 => None,
+            18 => {
+                if eop
+                    || *pop_count != 0
+                    || target <= self.main_end
+                    || self.calls.contains(&target)
+                    || self.calls.len() >= 32
+                {
+                    return None;
+                }
+                let r = (target as usize..self.p.cf.len())
+                    .find(|&i| matches!(self.p.cf[i].kind, CfKind::Plain { inst: 20, .. }))?;
+                if self.p.cf[target as usize..=r].iter().any(moves_stack) {
+                    return None;
+                }
+                self.calls.push(target);
+                let planned = self.region(target, r as u32 + 1, Some(next));
+                self.calls.pop();
+                let (body, ex) = planned?;
+                if ex.iter().any(|&v| v != next) {
+                    return None;
+                }
+                out.push(Node::Call {
+                    at: k,
+                    target,
+                    body,
+                });
+                Some(vec![next])
+            }
+            // RETURN pops the entry its CALL pushed: back to the call.
+            20 => {
+                out.push(Node::Inst(k));
+                if eop {
+                    return None;
+                }
+                ret.map(|r| vec![r])
+            }
+            // Jumps: LOOP_CONTINUE, LOOP_BREAK, JUMP, PUSH, PUSH_ELSE, ELSE,
+            // POP_JUMP.
+            8 | 9 | 10 | 11 | 12 | 13 | 15 => {
+                if target <= k as u32 {
+                    return None;
+                }
+                out.push(Node::Inst(k));
+                Some(if eop {
+                    vec![self.end]
+                } else {
+                    vec![next, target]
+                })
+            }
+            _ => {
+                out.push(Node::Inst(k));
+                Some(vec![if eop { self.end } else { next }])
+            }
+        }
+    }
+}
+
+impl Tx<'_> {
+    fn pc_is(&mut self, k: u32) -> u32 {
+        let f = self.flow.expect("flow state");
+        let pc = self.vld(f.pc);
+        self.eq_k(pc, k)
+    }
+
+    /// Emits a structured plan (see [`Node`]).
+    fn emit_nodes(&mut self, p: &Program, nodes: &[Node], called: &mut bool) -> Result<(), Error> {
+        for n in nodes {
+            match n {
+                Node::Inst(k) => self.flow_cf(p, *k, called)?,
+                Node::Guard(k, ns) => {
+                    let c = self.pc_is(*k);
+                    self.if_then(c, |t| t.emit_nodes(p, ns, called))?;
+                }
+                Node::Call { at, target, body } => {
+                    self.flow_cf(p, *at, called)?;
+                    let c = self.pc_is(*target);
+                    self.if_then(c, |t| t.emit_nodes(p, body, called))?;
+                }
+                Node::Loop {
+                    start,
+                    body,
+                    end,
+                    end_reached,
+                    end_guarded,
+                } => {
+                    self.flow_cf(p, *start, called)?;
+                    let again = *start as u32 + 1;
+                    let c = self.pc_is(again);
+                    self.if_then(c, |t| {
+                        let header = t.m.id();
+                        let first = t.m.id();
+                        let cont = t.m.id();
+                        let merge = t.m.id();
+                        t.m.emit_void(op::BRANCH, &[header]);
+                        t.m.emit_void(op::LABEL, &[header]);
+                        t.m.emit_void(op::LOOP_MERGE, &[merge, cont, 0]);
+                        t.m.emit_void(op::BRANCH, &[first]);
+                        t.m.emit_void(op::LABEL, &[first]);
+                        t.emit_nodes(p, body, called)?;
+                        if *end_guarded {
+                            let e = t.pc_is(*end as u32);
+                            t.if_then(e, |s| s.flow_cf(p, *end, called))?;
+                        } else if *end_reached {
+                            t.flow_cf(p, *end, called)?;
+                        }
+                        t.m.emit_void(op::BRANCH, &[cont]);
+                        t.m.emit_void(op::LABEL, &[cont]);
+                        let go = t.pc_is(again);
+                        t.m.emit_void(op::BRANCH_CONDITIONAL, &[go, header, merge]);
+                        t.m.emit_void(op::LABEL, &[merge]);
+                        Ok(())
+                    })?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Tx<'_> {
     fn finish(mut self, entry_label: u32, splice_at: usize) -> Vec<u32> {
         // Variables first in the entry block, then their zero stores.
@@ -2690,6 +3027,11 @@ impl Tx<'_> {
 
 /// Translates `p` to a SPIR-V module whose entry point is `main`.
 pub fn translate(p: &Program, o: &Options) -> Result<Vec<u32>, Error> {
+    translate_with(p, o, FlowMode::Auto)
+}
+
+/// [`translate`] with the flow lowering chosen by `mode`.
+pub fn translate_with(p: &Program, o: &Options, mode: FlowMode) -> Result<Vec<u32>, Error> {
     let mut t = Tx::new(o);
     let void = t.m.t_void();
     let fnt = t.m.t_fn(void);
@@ -2758,7 +3100,14 @@ pub fn translate(p: &Program, o: &Options) -> Result<Vec<u32>, Error> {
         }
     }
     if needs_flow(p) {
-        t.flow_program(p)?;
+        match (mode, plan(p)) {
+            (FlowMode::Auto, Some(nodes)) => {
+                t.begin_flow(p)?;
+                let mut called = false;
+                t.emit_nodes(p, &nodes, &mut called)?;
+            }
+            _ => t.flow_program(p)?,
+        }
         t.m.emit_void(op::RETURN, &[]);
         t.m.emit_void(op::FUNCTION_END, &[]);
         return Ok(t.finish(label, splice_at));

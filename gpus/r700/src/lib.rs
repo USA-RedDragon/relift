@@ -14,4 +14,4 @@ pub mod translate;
 
 pub use decode::{Program, decode};
 pub use disasm::listing;
-pub use translate::{Options, Stage, translate};
+pub use translate::{FlowMode, FlowPath, Options, Stage, flow_path, translate, translate_with};
