@@ -1656,7 +1656,7 @@ static inline bool nvn_ms_grid_is_plain(const uint8_t loc[16], uint32_t n)
 #define NVN_A2C_DITHER 0x100u
 /**
  * @brief Whether the host's own alpha to coverage is the console's for a draw of a (nvn_pipe_key.alpha_to_coverage):
- * NVIDIA's, with the dither, at 2, 4 or 8 samples (the RTX 3090's Vulkan masks are the dithered ones; it has no
+ * NVIDIA's, with the dither, at 1, 2, 4 or 8 samples (the RTX 3090's Vulkan masks are the dithered ones; it has no
  * 16-sample color targets). Elsewhere the fragment program computes the mask (A2C_SPEC).
  */
 static inline bool nvn_a2c_native(uint32_t a)

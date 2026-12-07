@@ -2,7 +2,9 @@
 //! gives it: the tables runtime/tools/a2c_gl measured with dither on (NVN's
 //! default, the 2x2 footprint) and off (1x1), for 2, 4, 8 and 16 samples
 //! (`rtx3090-dither-on.tsv`, `rtx3090-dither-off.tsv`; the Vulkan test
-//! test_nvn_a2c.c measures the same dither-on table). Level `L` of a draw is
+//! test_nvn_a2c.c measures the same dither-on table), and with dither on at
+//! one sample, which only the Vulkan test can draw (its rows in the dither-on
+//! file). Level `L` of a draw is
 //! the number of its thresholds alpha is at or above, each `t / 4096`; pixel
 //! `(x, y)` is covered by mask `L * 4 + (y & 1) * 2 + (x & 1)` of its row. A
 //! test checks these against the measured tables.
@@ -18,7 +20,7 @@ pub struct A2cRow {
     pub masks: u32,
 }
 
-pub const ROWS: [A2cRow; 8] = [
+pub const ROWS: [A2cRow; 9] = [
     A2cRow {
         samples: 2,
         dither: true,
@@ -75,21 +77,28 @@ pub const ROWS: [A2cRow; 8] = [
         levels: 4,
         masks: 372,
     },
+    A2cRow {
+        samples: 1,
+        dither: true,
+        thresholds: 90,
+        levels: 4,
+        masks: 392,
+    },
 ];
 
 /// Each row's thresholds, in 1/4096.
-pub const THRESHOLDS: [u32; 90] = [
+pub const THRESHOLDS: [u32; 94] = [
     249, 763, 1277, 1791, 2306, 2820, 3334, 3848, 121, 378, 635, 892, 1149, 1406, 1663, 1920, 2177,
     2434, 2691, 2948, 3205, 3462, 3719, 3976, 57, 185, 314, 442, 571, 699, 828, 956, 1085, 1213,
     1342, 1470, 1599, 1727, 1856, 1984, 2113, 2241, 2370, 2498, 2627, 2755, 2884, 3012, 3141, 3269,
     3398, 3526, 3655, 3783, 3912, 4040, 121, 378, 635, 892, 1149, 1406, 1663, 1920, 2177, 2434,
     2691, 2948, 3205, 3462, 3719, 3976, 1020, 3077, 506, 1534, 2563, 3591, 249, 763, 1277, 1791,
-    2306, 2820, 3334, 3848, 506, 1534, 2563, 3591,
+    2306, 2820, 3334, 3848, 506, 1534, 2563, 3591, 506, 1534, 2563, 3591,
 ];
 
 /// Each row's masks, `levels + 1` groups of the four pixels of the
 /// footprint.
-pub const MASKS: [u32; 392] = [
+pub const MASKS: [u32; 412] = [
     0x0, 0x0, 0x0, 0x0, 0x1, 0x0, 0x0, 0x0, 0x1, 0x0, 0x0, 0x1, 0x1, 0x2, 0x0, 0x1, 0x1, 0x2, 0x2,
     0x1, 0x3, 0x2, 0x2, 0x1, 0x3, 0x2, 0x2, 0x3, 0x3, 0x3, 0x2, 0x3, 0x3, 0x3, 0x3, 0x3, 0x0, 0x0,
     0x0, 0x0, 0x8, 0x0, 0x0, 0x0, 0x8, 0x0, 0x0, 0x8, 0x8, 0x8, 0x0, 0x8, 0x8, 0x8, 0x8, 0x8, 0x9,
@@ -114,7 +123,8 @@ pub const MASKS: [u32; 392] = [
     0x8, 0x8, 0x8, 0x8, 0x88, 0x88, 0x88, 0x88, 0x98, 0x98, 0x98, 0x98, 0xd8, 0xd8, 0xd8, 0xd8,
     0xd9, 0xd9, 0xd9, 0xd9, 0xf9, 0xf9, 0xf9, 0xf9, 0xfb, 0xfb, 0xfb, 0xfb, 0xff, 0xff, 0xff, 0xff,
     0x0, 0x0, 0x0, 0x0, 0x8888, 0x8888, 0x8888, 0x8888, 0x9999, 0x9999, 0x9999, 0x9999, 0xbbbb,
-    0xbbbb, 0xbbbb, 0xbbbb, 0xffff, 0xffff, 0xffff, 0xffff,
+    0xbbbb, 0xbbbb, 0xbbbb, 0xffff, 0xffff, 0xffff, 0xffff, 0x0, 0x0, 0x0, 0x0, 0x1, 0x0, 0x0, 0x0,
+    0x1, 0x0, 0x0, 0x1, 0x1, 0x1, 0x0, 0x1, 0x1, 0x1, 0x1, 0x1,
 ];
 
 #[cfg(test)]
@@ -158,7 +168,8 @@ mod tests {
                 seen += 1;
             }
         }
-        assert_eq!(seen, 4 * 256);
+        let rows = ROWS.iter().filter(|r| r.dither == dither).count();
+        assert_eq!(seen, rows * 256);
     }
 
     #[test]
