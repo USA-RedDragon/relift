@@ -120,6 +120,70 @@ pub struct GlslcBuffer {
     pub ncomp: Vec<u8>,
 }
 
+/// Where an NVN1 (Switch 1) GLSLC control section keeps its transform
+/// feedback layout: per buffer (at most four) 32 entries of `i32` attribute
+/// codes, first components and component counts in three tables, then the
+/// buffers' `u16` strides, `u8` streams and `u8` entry counts, then the
+/// buffer count. The codes are NVN2's (generic attribute n is 0x20 + n).
+/// INFERRED from Pokémon Scarlet's 28 capturing programs, not from the
+/// driver: in every one the words the entries name are exactly words the
+/// vertex program stores and each buffer's components fill its stride.
+const NVN1_XFB_ATTR: usize = 0xdc;
+const NVN1_XFB_FIRST: usize = 0x2dc;
+const NVN1_XFB_NCOMP: usize = 0x4dc;
+const NVN1_XFB_STRIDE: usize = 0x6dc;
+const NVN1_XFB_STREAM: usize = 0x6e4;
+const NVN1_XFB_ENTRIES: usize = 0x6e8;
+const NVN1_XFB_BUFFERS: usize = 0x6ec;
+const NVN1_XFB_TABLE: usize = 0x80;
+const NVN1_CONTROL_MAGIC: u32 = 0x9876_1234;
+
+impl GlslcBuffer {
+    /// The transform feedback buffers of NVN1 control section `ctl` (its
+    /// bytes from the magic on), none when it captures nothing or a field
+    /// is out of range (see the `NVN1_XFB_*` layout).
+    #[must_use]
+    pub fn from_nvn1_control(ctl: &[u8]) -> Option<Vec<GlslcBuffer>> {
+        let u32_at = |at: usize| -> Option<u32> {
+            Some(u32::from_le_bytes(ctl.get(at..at + 4)?.try_into().ok()?))
+        };
+        if u32_at(0)? != NVN1_CONTROL_MAGIC {
+            return None;
+        }
+        let n = *ctl.get(NVN1_XFB_BUFFERS)? as usize;
+        if n == 0 || n > 4 {
+            return None;
+        }
+        let mut out = Vec::with_capacity(n);
+        for i in 0..n {
+            let count = *ctl.get(NVN1_XFB_ENTRIES + i)? as usize;
+            if count > NVN1_XFB_TABLE / 4 {
+                return None;
+            }
+            let mut b = GlslcBuffer {
+                stride: u16::from_le_bytes(
+                    ctl.get(NVN1_XFB_STRIDE + 2 * i..NVN1_XFB_STRIDE + 2 * i + 2)?
+                        .try_into()
+                        .ok()?,
+                ),
+                stream: *ctl.get(NVN1_XFB_STREAM + i)?,
+                ..GlslcBuffer::default()
+            };
+            for e in 0..count {
+                let at = NVN1_XFB_TABLE * i + 4 * e;
+                b.attr
+                    .push(i8::try_from(u32_at(NVN1_XFB_ATTR + at)? as i32).ok()?);
+                b.first
+                    .push(u8::try_from(u32_at(NVN1_XFB_FIRST + at)?).ok()?);
+                b.ncomp
+                    .push(u8::try_from(u32_at(NVN1_XFB_NCOMP + at)?).ok()?);
+            }
+            out.push(b);
+        }
+        Some(out)
+    }
+}
+
 impl Layout {
     /// The layout the driver programs for a GLSLC section: with `raw` the
     /// attribute bytes are the select bytes, else each entry gives one byte
@@ -463,6 +527,49 @@ pub(crate) fn finish(c: &mut Ctx, entry: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The control section of Pokémon Scarlet's skinning pre-pass (vertex
+    /// program 15acbc0d, recorded), its non-zero layout bytes: three
+    /// buffers, generic 0 xyz (12 bytes), generic 1 x and generic 2 x (4
+    /// bytes each), the words the program stores (a[0x80] to a[0x88],
+    /// a[0x90], a[0xa0]).
+    #[test]
+    fn nvn1_control_gives_the_programs_buffers() {
+        let mut c = vec![0u8; 0x800];
+        c[..4].copy_from_slice(&NVN1_CONTROL_MAGIC.to_le_bytes());
+        for (at, v) in [
+            (0xdc, 0x20),
+            (0x15c, 0x21),
+            (0x1dc, 0x22),
+            (0x4dc, 3),
+            (0x55c, 1),
+            (0x5dc, 1),
+            (0x6dc, 12),
+            (0x6de, 4),
+            (0x6e0, 4),
+            (0x6e8, 1),
+            (0x6e9, 1),
+            (0x6ea, 1),
+            (0x6ec, 3),
+        ] {
+            c[at] = v;
+        }
+        let b = GlslcBuffer::from_nvn1_control(&c).expect("a layout");
+        assert_eq!(b.len(), 3);
+        assert_eq!(
+            (b[0].stride, b[0].attr.clone(), b[0].ncomp.clone()),
+            (12, vec![0x20], vec![3])
+        );
+        let l = Layout::from_glslc(false, &b);
+        assert_eq!(l.buffers[0].select, vec![0x20, 0x21, 0x22]);
+        assert_eq!(l.buffers[1].select, vec![0x24]);
+        assert_eq!(l.buffers[2].select, vec![0x28]);
+        c[0x6ec] = 0;
+        assert_eq!(GlslcBuffer::from_nvn1_control(&c), None);
+        c[0x6ec] = 3;
+        c[0] = 0;
+        assert_eq!(GlslcBuffer::from_nvn1_control(&c), None);
+    }
 
     #[test]
     fn raw_entries_are_the_select_bytes() {

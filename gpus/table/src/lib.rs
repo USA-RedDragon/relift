@@ -560,7 +560,18 @@ impl Translator {
     ) -> Result<Translator, BoxError> {
         let host = host_of(device)?;
         let pipes = mesh::Pipelines::read(programs, &host)?;
-        let xfb = xfb_layouts(programs.xfb())?;
+        let mut xfb = xfb_layouts(programs.xfb())?;
+        if programs.arch() == pack::Arch::Sm53 {
+            for k in programs.keys() {
+                if let Some(b) = programs
+                    .control(k)
+                    .and_then(|c| XfbGlslcBuffer::from_nvn1_control(&c))
+                {
+                    xfb.entry(*k)
+                        .or_insert_with(|| XfbLayout::from_glslc(false, &b));
+                }
+            }
+        }
         let shared = kernel_shared(programs.kernels())?;
         let mut stash = false;
         if !host.geometry_shader {

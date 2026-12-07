@@ -268,6 +268,17 @@ impl Programs {
         self.section("xfb")
     }
 
+    /// The GLSLC control section the runtime recorded beside program `key`
+    /// (`programs/<key>.ctl`, NVN1 programs; `RELIFT_NVN_RECORD`), none
+    /// when there is none or the programs are a pack.
+    #[must_use]
+    pub fn control(&self, key: &[u8; 32]) -> Option<Vec<u8>> {
+        match &self.store {
+            Store::Dir(dir) => std::fs::read(dir.join(format!("{}.ctl", hex(key)))).ok(),
+            Store::Pack(..) => None,
+        }
+    }
+
     /// The bytes of program `key`, or none when it is not here or its
     /// bytes do not hash to its key.
     ///
