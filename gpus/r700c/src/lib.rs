@@ -7,11 +7,12 @@ use std::collections::BTreeMap;
 use std::ffi::{c_char, c_int};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+use relift_gpu_r700::ColorExport;
 use relift_gpu_r700::decode::{decode, decode_fetch_shader};
 use relift_gpu_r700::translate::{Options, PsInput, Stage, translate};
 
 /// The version of this ABI; `rlr7.h`'s `RLR7_ABI` must equal it.
-pub const ABI: u32 = 1;
+pub const ABI: u32 = 2;
 
 /// `rlr7_in` of `rlr7.h`.
 #[repr(C)]
@@ -30,6 +31,10 @@ pub struct RlR7In {
     pub ninputs: u32,
     pub set: u32,
     pub locations: *const i16,
+    pub cb_color_info: *const u32,
+    pub ncolor: u32,
+    pub cb_color_control: u32,
+    pub raw_exports: u32,
 }
 
 /// # Safety
@@ -68,15 +73,22 @@ unsafe fn slice<'a, T>(p: *const T, n: u32) -> &'a [T] {
 /// Every pointer of `i` is NULL or points to its count of items.
 unsafe fn options(i: &RlR7In) -> Result<(Options, Vec<u32>), String> {
     // SAFETY: as this function's contract.
-    let (words, fetch, vtx, params, inputs) = unsafe {
+    let (words, fetch, vtx, params, inputs, infos) = unsafe {
         (
             slice(i.words, i.nwords).to_vec(),
             slice(i.fetch, i.nfetch).to_vec(),
             slice(i.vtx_semantics, i.nvtx).to_vec(),
             slice(i.param_semantics, i.nparams).to_vec(),
             slice(i.ps_input_cntl, i.ninputs).to_vec(),
+            slice(i.cb_color_info, i.ncolor).to_vec(),
         )
     };
+    let mut color_exports = BTreeMap::new();
+    for (t, &info) in infos.iter().enumerate() {
+        let e = ColorExport::of(info, i.cb_color_control, t as u32)
+            .map_err(|e| format!("colour export: {e}"))?;
+        color_exports.insert(t as u32, e);
+    }
     let locations = if i.locations.is_null() {
         None
     } else {
@@ -112,6 +124,8 @@ unsafe fn options(i: &RlR7In) -> Result<(Options, Vec<u32>), String> {
             fetch,
             set: i.set,
             locations,
+            color_exports,
+            raw_exports: (i.raw_exports != 0).then_some(i.raw_exports),
         },
         words,
     ))

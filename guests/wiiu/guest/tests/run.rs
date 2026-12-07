@@ -256,22 +256,91 @@ fn the_gx2_clear_frame_is_cemus() {
     assert_eq!(differ, 0, "{differ} pixels differ from Cemu's frame");
 }
 
-/// Compares two RGB pictures; the number of pixels that differ.
-fn differing(a: &(u32, u32, Vec<u8>), b: &(u32, u32, Vec<u8>)) -> usize {
-    assert_eq!((a.0, a.1), (b.0, b.1));
-    a.2.chunks(3)
-        .zip(b.2.chunks(3))
-        .filter(|(x, y)| x != y)
-        .count()
+/// Latte's colour export for GX2's RGBA8 UNORM buffers (CB_COLORn_INFO
+/// BLEND_FLOAT32 0, ROUND_BY_HALF, EXPORT_NORM; gpus/r700/src/export.rs):
+/// flush below 2^-15, cut to a 12-bit mantissa, clamp, `floor(x * 255 +
+/// 1/2)`. Exact in f64 (a 24-bit mantissa times 255, plus 1/2).
+fn latte_unorm8(bits: u32) -> u8 {
+    let e = bits >> 23 & 0xff;
+    if e == 255 && bits & 0x7f_ffff != 0 {
+        return 0;
+    }
+    let b = if e < 0x70 { bits & 0x8000_0000 } else { bits } & !0x7ff;
+    let x = f64::from(f32::from_bits(b)).clamp(0.0, 1.0);
+    (x * 255.0 + 0.5).floor() as u8
+}
+
+/// What Cemu on llvmpipe gives the same float: `x * 255` in fp32 (which
+/// rounds 227.49999 to 227.5), then rounded to nearest.
+fn host_unorm8(bits: u32) -> u8 {
+    let x = f32::from_bits(bits).clamp(0.0, 1.0);
+    (x * 255.0).round() as u8
+}
+
+/// Compares relift's frame with Cemu's where Cemu hands the full float to
+/// the host's UNORM conversion and relift applies Latte's documented rule:
+/// using the exported floats the run kept (`RELIFT_WIIU_EXPORT_RAW`, the TV
+/// buffer's file: the largest), every covered pixel must be the rule's
+/// result, and every pixel that differs from Cemu must differ only in
+/// channels where the rule and round-to-nearest of the same float differ,
+/// with Cemu holding the latter. The number of differing pixels.
+fn differing_by_the_export_rule(
+    ours: &(u32, u32, Vec<u8>),
+    cemu: &(u32, u32, Vec<u8>),
+    raw_dir: &std::path::Path,
+) -> usize {
+    assert_eq!((ours.0, ours.1), (cemu.0, cemu.1));
+    let raw = std::fs::read_dir(raw_dir)
+        .expect("the raw export folder")
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().starts_with("raw-"))
+        .max_by_key(|e| e.metadata().map(|m| m.len()).unwrap_or(0))
+        .expect("a raw export file");
+    let raw = std::fs::read(raw.path()).expect("reads");
+    let (w, h) = (ours.0 as usize, ours.1 as usize);
+    // The buffer's pitch: the width in 32-pixel steps (1920, and 864 for
+    // the GamePad's 854), rows past the height padding the tiling.
+    let pitch = w.next_multiple_of(32);
+    assert!(
+        raw.len() >= pitch * h * 16,
+        "raw exports of {} bytes",
+        raw.len()
+    );
+    let word = |x: usize, y: usize, c: usize| {
+        let a = ((y * pitch + x) * 4 + c) * 4;
+        u32::from_le_bytes(raw[a..a + 4].try_into().expect("4 bytes"))
+    };
+    let mut n = 0;
+    for y in 0..h {
+        for x in 0..w {
+            let p = (y * w + x) * 3;
+            let covered = (0..4).any(|c| word(x, y, c) != u32::MAX);
+            for c in 0..3 {
+                let (o, k) = (ours.2[p + c], cemu.2[p + c]);
+                if covered {
+                    let b = word(x, y, c);
+                    assert_eq!(o, latte_unorm8(b), "({x},{y}) channel {c}: {b:#010x}");
+                    if o != k {
+                        assert_eq!(k, host_unorm8(b), "({x},{y}) channel {c}: {b:#010x}");
+                    }
+                } else {
+                    assert_eq!(o, k, "({x},{y}) channel {c}: no draw wrote it");
+                }
+            }
+            n += usize::from(ours.2[p..p + 3] != cemu.2[p..p + 3]);
+        }
+    }
+    n
 }
 
 /// wut's gx2_triangle sample (devkitPro wiiu-examples, public domain),
 /// drawn by its own fetch shader and programs through the R700 translator:
-/// TV frame 46 equals Cemu's F12 capture (a frame whose animated colours
-/// are frame 46's; of relift's frames 1..120 only 46 matches it) in every
-/// pixel when both run on llvmpipe (Cemu's OpenGL, relift's Vulkan). The
-/// frame is 1920x1080, the TV mode Cemu reports. On an RTX 3090 98,886 of
-/// the triangle's pixels come out one level lower in one or more channels.
+/// TV frame 46 is Cemu's F12 capture (a frame whose animated colours are
+/// frame 46's) when both run on llvmpipe (Cemu's OpenGL, relift's Vulkan),
+/// except in the 47,363 pixels where Latte's documented colour export
+/// (the 12-bit mantissa cut) gives one level less than the host's
+/// conversion Cemu uses; each is checked against the rule. The frame is
+/// 1920x1080, the TV mode Cemu reports.
 #[test]
 fn the_gx2_triangle_frame_is_cemus() {
     let dump = tmp("wiiu-tri-dump");
@@ -288,6 +357,10 @@ fn the_gx2_triangle_frame_is_cemus() {
             ("RELIFT_WIIU_CONTENT", content),
             ("RELIFT_VK_DEVICE", "llvmpipe"),
             ("RELIFT_WIIU_DUMP", dump.to_str().expect("a UTF-8 path")),
+            (
+                "RELIFT_WIIU_EXPORT_RAW",
+                dump.to_str().expect("a UTF-8 path"),
+            ),
         ],
         Some(&lib),
     );
@@ -303,15 +376,16 @@ fn the_gx2_triangle_frame_is_cemus() {
         "/tests/fixture/expected/gx2_triangle-cemu-tv-46.png"
     )));
     assert_eq!((ours.0, ours.1), (1920, 1080));
-    let n = differing(&ours, &cemu);
-    assert_eq!(n, 0, "{n} pixels differ from Cemu's frame");
+    let n = differing_by_the_export_rule(&ours, &cemu, &dump);
+    assert_eq!(n, 47363, "{n} pixels differ from Cemu's frame");
 }
 
 /// wut's gx2_gyro_cube sample: an indexed cube (36 big-endian 16-bit
 /// indices), its model-view-projection matrix in the vertex constant file
 /// and a FLOAT_R32 depth buffer with the LESS test. With a still GamePad
-/// every frame is the same; TV frame 2 on llvmpipe equals Cemu's F12
-/// capture in every pixel.
+/// every frame is the same; TV frame 2 on llvmpipe is Cemu's F12 capture
+/// except in the 15,291 pixels Latte's colour export rule moves (each
+/// checked against the rule).
 #[test]
 fn the_gx2_gyro_cube_frame_is_cemus() {
     let dump = tmp("wiiu-cube-dump");
@@ -328,6 +402,10 @@ fn the_gx2_gyro_cube_frame_is_cemus() {
             ("RELIFT_WIIU_CONTENT", content),
             ("RELIFT_VK_DEVICE", "llvmpipe"),
             ("RELIFT_WIIU_DUMP", dump.to_str().expect("a UTF-8 path")),
+            (
+                "RELIFT_WIIU_EXPORT_RAW",
+                dump.to_str().expect("a UTF-8 path"),
+            ),
         ],
         Some(&lib),
     );
@@ -341,8 +419,8 @@ fn the_gx2_gyro_cube_frame_is_cemus() {
         "/tests/fixture/expected/gx2_gyro_cube-cemu-tv.png"
     )));
     assert_eq!((ours.0, ours.1), (1920, 1080));
-    let n = differing(&ours, &cemu);
-    assert_eq!(n, 0, "{n} pixels differ from Cemu's frame");
+    let n = differing_by_the_export_rule(&ours, &cemu, &dump);
+    assert_eq!(n, 15291, "{n} pixels differ from Cemu's frame");
 }
 
 /// `fixture/gx2_cull/main.c` (built from wut's gx2_triangle sample): four
@@ -352,7 +430,7 @@ fn the_gx2_gyro_cube_frame_is_cemus() {
 /// green bottom left and red bottom right, with clip-space y up the
 /// screen: PA_SU_SC_MODE_CNTL.FACE 0 makes a triangle counter-clockwise on
 /// screen the front one. TV frame 2 on llvmpipe equals Cemu's F12 capture
-/// in every pixel.
+/// in every pixel (flat colours, which the colour export rule keeps).
 #[test]
 fn the_gx2_cull_frame_is_cemus() {
     let dump = tmp("wiiu-cull-dump");
@@ -369,6 +447,10 @@ fn the_gx2_cull_frame_is_cemus() {
             ("RELIFT_WIIU_CONTENT", content),
             ("RELIFT_VK_DEVICE", "llvmpipe"),
             ("RELIFT_WIIU_DUMP", dump.to_str().expect("a UTF-8 path")),
+            (
+                "RELIFT_WIIU_EXPORT_RAW",
+                dump.to_str().expect("a UTF-8 path"),
+            ),
         ],
         Some(&lib),
     );
@@ -382,6 +464,6 @@ fn the_gx2_cull_frame_is_cemus() {
         "/tests/fixture/expected/gx2_cull-cemu-tv.png"
     )));
     assert_eq!((ours.0, ours.1), (1920, 1080));
-    let n = differing(&ours, &cemu);
+    let n = differing_by_the_export_rule(&ours, &cemu, &dump);
     assert_eq!(n, 0, "{n} pixels differ from Cemu's frame");
 }
