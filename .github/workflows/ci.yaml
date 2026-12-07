@@ -404,10 +404,12 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          # One cache for every part (the same dependency graph), saved by one: a cache per part was 17
+          # copies of the same 330 MB in a repository whose cache limit is 10 GB, which evicted the rest.
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.part == 'rest' }}
           cache-on-failure: true
           cache-workspace-crates: true
-          key: tests-relift-e2e-${{ matrix.part }}
+          key: tests-relift-e2e
           workspaces: |
             .
 
