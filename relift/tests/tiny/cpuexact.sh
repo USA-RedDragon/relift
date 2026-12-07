@@ -7,4 +7,5 @@ clang --target=aarch64-none-elf -march=armv8-a+crc+crypto -O2 -ffreestanding -fn
     -fno-asynchronous-unwind-tables -fno-unwind-tables -nostdlib \
     -fuse-ld=lld -Wl,-T,"$here/cpuexact.ld" -Wl,--no-relax -o "$out/cpuexact.elf" "$here/cpuexact.c"
 llvm-objcopy -O binary --only-section=.text --only-section=.rodata "$out/cpuexact.elf" "$dest/cpuexact.bin"
+clang --version | sed -n 's/.*clang version \([0-9]*\)\..*/\1/p' | head -1 > "$dest/cpuexact.clang"
 rm -rf "$out"
