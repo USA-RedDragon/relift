@@ -12,7 +12,7 @@ folder. Neither the generator nor the Sail sources are needed to build;
 |---|---|---|
 | `vr4300` | `vr4300.sail` | `int`, `ldst`, `branch`, `system`, `cop1` |
 | `r3000a` | `r3000a.sail`, `gte.sail` | `int`, `ldst`, `branch`, `system`, `cop2` |
-| `r5900` | `r5900.sail`, `r5900-mmi.sail` | `int`, `mmi` |
+| `r5900` | `r5900.sail`, `r5900-mmi.sail`, `r5900-fpu.sail` | `int`, `mmi`, `cop1` |
 
 An overlay names its profile with a `$relift profile NAME` line (`vr4300`
 without one). `src/profile.rs` gives each profile its mnemonic table, its
@@ -61,6 +61,14 @@ our own (sail-cheri-mips has none of it): the multimedia instructions, the
 second multiply/divide pipeline (HI1, LO1) and SA. The general registers
 are 128 bits: its cuts `rGPRq` and `wGPRq` read and write all of one,
 while `rGPR` and `wGPR` keep their 64-bit meaning on the low half.
+`r5900-fpu.sail` is the R5900 FPU, also our own: single precision without
+infinities, NaNs or denormals, results out of range clamped to +-Fmax or
++-0 with the O and U flags, and the circuits that decide a result's last
+place (the adder's alignment, the multiplier's Booth tree with its dropped
+carries, the divider's and the root's SRT recurrences) written as integer
+Sail, so the templates are integer IR and exact on every host. It keeps
+the FPU registers in the low half of `rFPR` and `wFPR`. Its `branch` (BC1x)
+and `ldst` (LWC1, SWC1) clauses wait for those classes.
 
 ## Regenerate
 

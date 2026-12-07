@@ -52,7 +52,7 @@ pub static R5900: Profile = Profile {
     name: "r5900",
     title: "R5900",
     module: "crate::r5900",
-    classes: &["int", "mmi"],
+    classes: &["int", "mmi", "cop1"],
     mnemonics: R5900_MNEMONICS,
     has_slot: |n| r5900::regs::slot(n).is_some(),
 };
@@ -251,8 +251,9 @@ const R3000A_MNEMONICS: Mnemonics = &[
 ];
 /// The R5900 table: MIPS III without the 64-bit multiply and divide, LL
 /// and SC, plus MOVN, MOVZ, PREF, the three-operand MULT and MULTU, and
-/// the MMI with the second pipeline and SA (`r5900-mmi.sail`). Only the
-/// `int` and `mmi` classes are generated so far.
+/// the MMI with the second pipeline and SA (`r5900-mmi.sail`) and the
+/// non-IEEE FPU (`r5900-fpu.sail`). Only the `int`, `mmi` and `cop1`
+/// classes are generated so far.
 const R5900_MNEMONICS: Mnemonics = &[
     ("DADDIU", &["DADDIU"], "int"),
     ("DADDU", &["DADDU"], "int"),
@@ -458,4 +459,17 @@ const R5900_MNEMONICS: Mnemonics = &[
     ("MTSA", &["MTSA"], "mmi"),
     ("MTSAB", &["MTSAB"], "mmi"),
     ("MTSAH", &["MTSAH"], "mmi"),
+    ("EE_COP1_Move", &["MFC1", "CFC1", "MTC1", "CTC1"], "cop1"),
+    ("EE_COP1_BC", &["BC1F", "BC1T", "BC1FL", "BC1TL"], "branch"),
+    ("EE_COP1_Mem", &["LWC1", "SWC1"], "ldst"),
+    (
+        "EE_COP1_S",
+        &[
+            "ADD.S", "SUB.S", "MUL.S", "DIV.S", "SQRT.S", "ABS.S", "MOV.S", "NEG.S", "RSQRT.S",
+            "ADDA.S", "SUBA.S", "MULA.S", "MADD.S", "MSUB.S", "MADDA.S", "MSUBA.S", "CVT.W.S",
+            "MAX.S", "MIN.S", "C.F.S", "C.EQ.S", "C.LT.S", "C.LE.S",
+        ],
+        "cop1",
+    ),
+    ("EE_COP1_W", &["CVT.S.W"], "cop1"),
 ];

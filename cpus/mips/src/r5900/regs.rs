@@ -4,7 +4,9 @@
 //! multiply/divide pipelines' `HI` and `LO` (pipeline 0, the model's
 //! registers) and `HI1` and `LO1` (pipeline 1, the upper halves the MMI
 //! sees as 128-bit HI and LO), 64 bits each, the shift amount register
-//! `SA`, and the COP0 registers the templates name. Every slot has the
+//! `SA`, the COP0 registers the templates name, then the FPU's 32-bit
+//! registers `f0` to `f31`, its accumulator `FACC` and its control and
+//! status register `FCR31`. Every slot has the
 //! width of its model register; a 64-bit instruction reads the low half of
 //! a general register and keeps the upper half when it writes. The PC is
 //! not a slot: a block's exit gives it.
@@ -15,7 +17,7 @@ const fn decl(name: &'static str, width: Width) -> RegDecl {
     RegDecl { name, width }
 }
 
-static DECLS: [RegDecl; 42] = [
+static DECLS: [RegDecl; 76] = [
     decl("r0", Width::W128),
     decl("r1", Width::W128),
     decl("r2", Width::W128),
@@ -63,6 +65,40 @@ static DECLS: [RegDecl; 42] = [
     decl("CP0BadVAddr", Width::W64),
     // coverage: ps2/modes cop0.30
     decl("CP0ErrorEPC", Width::W64),
+    decl("f0", Width::W32),
+    decl("f1", Width::W32),
+    decl("f2", Width::W32),
+    decl("f3", Width::W32),
+    decl("f4", Width::W32),
+    decl("f5", Width::W32),
+    decl("f6", Width::W32),
+    decl("f7", Width::W32),
+    decl("f8", Width::W32),
+    decl("f9", Width::W32),
+    decl("f10", Width::W32),
+    decl("f11", Width::W32),
+    decl("f12", Width::W32),
+    decl("f13", Width::W32),
+    decl("f14", Width::W32),
+    decl("f15", Width::W32),
+    decl("f16", Width::W32),
+    decl("f17", Width::W32),
+    decl("f18", Width::W32),
+    decl("f19", Width::W32),
+    decl("f20", Width::W32),
+    decl("f21", Width::W32),
+    decl("f22", Width::W32),
+    decl("f23", Width::W32),
+    decl("f24", Width::W32),
+    decl("f25", Width::W32),
+    decl("f26", Width::W32),
+    decl("f27", Width::W32),
+    decl("f28", Width::W32),
+    decl("f29", Width::W32),
+    decl("f30", Width::W32),
+    decl("f31", Width::W32),
+    decl("FACC", Width::W32),
+    decl("FCR31", Width::W32),
 ];
 
 /// The register file.
@@ -96,3 +132,13 @@ pub const LO1: Reg = Reg(35);
 pub const SA: Reg = Reg(36);
 /// `CP0Status` (12).
 pub const STATUS: Reg = Reg(37);
+/// FPU register `n` (0 to 31), 32 bits.
+pub fn fpr(n: u8) -> Reg {
+    assert!(n < 32, "no FPU register {n}");
+    Reg(42 + u16::from(n))
+}
+
+/// `FACC`, the FPU accumulator.
+pub const FACC: Reg = Reg(74);
+/// `FCR31`, the FPU control and status register.
+pub const FCR31: Reg = Reg(75);
