@@ -9,6 +9,7 @@
 #include "gbamain.h"
 #include "cpu.h"
 
+#include <relift/audio.h>
 #include <relift/ports.h>
 #include <relift/settings.h>
 #include <relift/touchpad.h>
@@ -36,6 +37,7 @@ typedef struct host {
     bool stop;
     bool stats;
     bool live;
+    bool no_audio;
     bool quit;
     rl_window *win;
     const char *png;
@@ -44,7 +46,17 @@ typedef struct host {
     const char *dump;
     uint64_t next_ns;
     char save[4096];
+    rl_audio_out *out;
+    const char *wav;
+    int16_t *wav_pcm;
+    size_t wav_frames;
+    size_t wav_cap;
+    uint64_t audio_frames;
+    int audio_peak;
 } host;
+
+#define AUDIO_CHUNK 1024u
+#define AUDIO_AHEAD (3u * RL_GBA_AUDIO_RATE / 60u)
 
 static uint64_t now_ns(void)
 {
@@ -194,10 +206,71 @@ static void report(host *H, rl_ctx *c)
     }
 }
 
+static void le32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+    p[2] = (uint8_t)(v >> 16);
+    p[3] = (uint8_t)(v >> 24);
+}
+
+static void audio_keep(host *H, const int16_t *pcm, uint32_t frames)
+{
+    for (uint32_t i = 0; i < frames * 2; i++) {
+        int a = pcm[i] < 0 ? -(int)pcm[i] : pcm[i];
+        if (a > H->audio_peak)
+            H->audio_peak = a;
+    }
+    H->audio_frames += frames;
+    if (!H->wav)
+        return;
+    if (H->wav_frames + frames > H->wav_cap) {
+        size_t cap = H->wav_cap ? H->wav_cap * 2 : 65536;
+        while (cap < H->wav_frames + frames)
+            cap *= 2;
+        int16_t *n = realloc(H->wav_pcm, cap * 4);
+        if (!n) {
+            H->wav = NULL;
+            return;
+        }
+        H->wav_pcm = n;
+        H->wav_cap = cap;
+    }
+    memcpy(H->wav_pcm + H->wav_frames * 2, pcm, (size_t)frames * 4);
+    H->wav_frames += frames;
+}
+
+static void audio_drain(host *H, uint64_t when)
+{
+    rl_gba_audio_sync(H->run.g, when);
+    int16_t pcm[AUDIO_CHUNK * 2];
+    uint32_t n;
+    while ((n = rl_gba_audio_take(H->run.g, pcm, AUDIO_CHUNK)) > 0) {
+        audio_keep(H, pcm, n);
+        if (H->out)
+            rl_audio_write(H->out, pcm, n);
+    }
+}
+
+static bool wav_write(const host *H)
+{
+    uint32_t bytes = (uint32_t)(H->wav_frames * 4);
+    uint8_t h[44] = "RIFFxxxxWAVEfmt \x10\0\0\0\1\0\2\0xxxxxxxx\4\0\x10\0data";
+    le32(h + 4, 36 + bytes);
+    le32(h + 24, RL_GBA_AUDIO_RATE);
+    le32(h + 28, RL_GBA_AUDIO_RATE * 4);
+    le32(h + 40, bytes);
+    FILE *f = fopen(H->wav, "wb");
+    bool ok = f && fwrite(h, 1, 44, f) == 44 && (!bytes || fwrite(H->wav_pcm, 1, bytes, f) == bytes);
+    if (f && fclose(f) != 0)
+        ok = false;
+    return ok;
+}
+
 static void on_frame(void *user, const uint16_t *pixels, uint64_t when)
 {
-    (void)when;
     host *H = user;
+    audio_drain(H, when);
     H->frames++;
     rl_ports_script_frame(H->frames);
     if (H->png_dir && H->frames % H->png_every == 0) {
@@ -210,12 +283,17 @@ static void on_frame(void *user, const uint16_t *pixels, uint64_t when)
         rl_log(RL_LOG_WARN, "gba", "could not write the save %s", H->save);
     if (H->win) {
         rl_gba_present(H->win, pixels);
-        uint64_t t = now_ns();
-        if (!H->next_ns || t > H->next_ns + 4 * FRAME_NS)
-            H->next_ns = t;
-        H->next_ns += FRAME_NS;
-        if (H->next_ns > t)
-            rl_sleep_ns(H->next_ns - t);
+        if (H->out) {
+            while (!__atomic_load_n(&H->quit, __ATOMIC_ACQUIRE) && rl_audio_queued(H->out) > AUDIO_AHEAD)
+                rl_sleep_ns(1000000ull);
+        } else {
+            uint64_t t = now_ns();
+            if (!H->next_ns || t > H->next_ns + 4 * FRAME_NS)
+                H->next_ns = t;
+            H->next_ns += FRAME_NS;
+            if (H->next_ns > t)
+                rl_sleep_ns(H->next_ns - t);
+        }
     }
     if ((H->stop_frames && H->frames >= H->stop_frames) || __atomic_load_n(&H->quit, __ATOMIC_ACQUIRE)) {
         H->stop = true;
@@ -229,6 +307,15 @@ static void finish(host *H)
     if (H->png && px && !write_png(H->png, px))
         fprintf(stderr, "relift-gba: could not write %s\n", H->png);
     save_now(H);
+    audio_drain(H, rl_sched_now(H->run.k));
+    uint64_t n = 0, h = rl_gba_audio_hash(H->run.g, &n);
+    if (H->wav && !wav_write(H))
+        fprintf(stderr, "relift-gba: could not write %s\n", H->wav);
+    if (H->stats || H->wav)
+        fprintf(stderr, "relift-gba: audio: %llu frames at %u Hz, peak %d, mixer hash %016llx\n", (unsigned long long)H->audio_frames,
+                RL_GBA_AUDIO_RATE, H->audio_peak, (unsigned long long)h);
+    (void)n;
+    free(H->wav_pcm);
     if (H->stats)
         print_stats(H);
 }
@@ -261,8 +348,15 @@ static int run_body(void *arg)
         H->win = b->open(H->p->title && *H->p->title ? H->p->title : "relift", W * 3, H_PX * 3);
         H->live = H->win != NULL;
     }
+    if (H->win && !H->no_audio) {
+        H->out = rl_audio_open(RL_GBA_AUDIO_RATE, 2);
+        if (H->out)
+            rl_audio_pause(H->out, false);
+    }
     int r = rl_gba_run_start(&H->run);
     finish(H);
+    rl_audio_close(H->out);
+    H->out = NULL;
     if (H->win)
         b->close(H->win);
     if (r == RL_OK)
@@ -358,6 +452,10 @@ int rl_gba_main(const rl_gba_program *p, int argc, char **argv)
             H.dump = arg_value(argc, argv, &i);
         else if (!strcmp(a, "--save"))
             save = arg_value(argc, argv, &i);
+        else if (!strcmp(a, "--wav"))
+            H.wav = arg_value(argc, argv, &i);
+        else if (!strcmp(a, "--no-audio"))
+            H.no_audio = true;
         else if (!strcmp(a, "--no-save"))
             no_save = true;
         else if (!strcmp(a, "--stats"))

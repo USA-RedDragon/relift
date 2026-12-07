@@ -188,6 +188,40 @@ typedef struct gba_fifo {
     uint8_t out_n;
 } gba_fifo;
 
+enum { GBA_AUDIO_RING = 4096 };
+
+/** @brief One tone channel of the sound unit (apu.c). */
+typedef struct gba_apu_ch {
+    uint64_t ev;
+    int length, length_default, step;
+    bool length_en, on, dac, playing;
+    bool env_enabled, env_inc, env_active;
+    int env_div, env_init, env_vol, env_step;
+    bool sweep_enabled, sweep_dec, sweep_active;
+    int sweep_shift, sweep_div, sweep_step, shadow_freq;
+    int freq, duty, phase, volume;
+    bool force_vol, wave_dim;
+    int wave_bank;
+    int noise_ratio, noise_shift, noise_narrow, skip;
+    uint16_t lfsr;
+    int8_t sample;
+} gba_apu_ch;
+
+/** @brief The sound unit's state (apu.c). */
+typedef struct gba_apu {
+    gba_apu_ch ch[4];
+    uint8_t wave_ram[2][16];
+    uint64_t t_mix, t_seq;
+    bool master_en, psg_en[2][4], dma_en[2][2];
+    int master[2], psg_volume, dma_volume[2], dma_timer[2];
+    int bias_level, bias_res;
+    int8_t latch[2];
+    uint64_t hash, count, dropped;
+    int acc[2];
+    uint32_t acc_n, rd, wr;
+    int16_t ring[GBA_AUDIO_RING * 2];
+} gba_apu;
+
 /** @brief The built-in stand-in for a slot device. */
 typedef struct gba_stub {
     rl_device dev;
@@ -236,6 +270,7 @@ struct rl_gba {
     bool dma_running;
     gba_lcd lcd;
     gba_fifo fifo[2];
+    gba_apu apu;
     gba_keypad pad;
     gba_save save;
     gba_ppu ppu;
@@ -319,6 +354,15 @@ void gba_halt(rl_gba *g);
 
 void gba_timer_reset(rl_gba *g);
 void gba_fifo_reset(rl_gba *g);
+void gba_apu_reset(rl_gba *g);
+uint8_t gba_apu_wave_read(rl_gba *g, uint32_t off);
+uint8_t gba_apu_status(rl_gba *g, uint64_t now);
+void gba_apu_catch_up(rl_gba *g, uint64_t to);
+void gba_apu_write(rl_gba *g, uint32_t off, uint8_t v, uint64_t now);
+uint8_t gba_apu_read(rl_gba *g, uint32_t off, uint64_t now);
+void gba_apu_latch(rl_gba *g, unsigned fifo, int8_t sample, uint64_t when);
+bool gba_apu_fifo_timer(const rl_gba *g, unsigned fifo, unsigned timer);
+bool gba_apu_master(const rl_gba *g);
 /** @brief A write of size bytes of value at FIFO register offset off (0xA0 to 0xA7) of the built-in stand-in. */
 void gba_fifo_write(rl_gba *g, uint32_t off, unsigned size, uint32_t value);
 /** @brief A write of hi to the high byte of SOUNDCNT_H: its reset bits empty the FIFOs. */

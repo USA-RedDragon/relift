@@ -60,6 +60,7 @@ those cycles).
 | `FRAME` | `FRAME count=<decimal> hash=<16 hex>` |
 | `PIXELS` | `PIXELS <hex>`: the last frame, 240x160 BGR555 halfwords, little-endian |
 | `AUDIO` | `AUDIO samples=<decimal> hash=<16 hex>` since reset |
+| `AUDIOPCM FROM COUNT` | `AUDIOPCM <hex>`: COUNT mixer samples from sample FROM (hex), each left then right as a 16-bit little-endian-agnostic big-endian hex word (`s16` bits, 4 digits) |
 | `SAVE PATH` | writes the 32 KiB SRAM, `OK` |
 | `RESET` | power cycle with the same ROM, BIOS and keys, `OK` |
 | `QUIT` | `OK`, then the process exits |

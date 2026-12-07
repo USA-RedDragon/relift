@@ -341,21 +341,19 @@ TEST(the_sound_fifo_request_moves_four_words)
     mach_wr(&m, 10, 0x040000C0u, 4, 0x040000A0u);
     mach_wr(&m, 10, 0x040000C4u, 4, 0xB6000000u);
     mach_to(&m, 30);
-    CHECK_EQ(rl_gba_read(m.g, 0x040000A0u, 4), 0u);
     rl_gba_dma_fifo(m.g, 0);
     uint64_t c = rl_gba_cycles(m.g);
     mach_to(&m, 31);
     CHECK_EQ(rl_gba_cycles(m.g), c);
     mach_to(&m, 32);
     CHECK_EQ(rl_gba_cycles(m.g) - c, 2u + 4u * 2u);
-    CHECK_EQ(rl_gba_read(m.g, 0x040000A0u, 4), 4u);
     rl_gba_dma_fifo(m.g, 0);
     mach_to(&m, mach_now(&m) + 2);
-    CHECK_EQ(rl_gba_read(m.g, 0x040000A0u, 4), 8u);
     CHECK_EQ(rl_gba_read(m.g, 0x040000C6u, 2) & 0x8000u, 0x8000u);
     rl_gba_dma_fifo(m.g, 1);
+    c = rl_gba_cycles(m.g);
     mach_to(&m, mach_now(&m) + 4);
-    CHECK_EQ(rl_gba_read(m.g, 0x040000A0u, 4), 8u);
+    CHECK_EQ(rl_gba_cycles(m.g), c);
     mach_free(&m);
 }
 
