@@ -391,7 +391,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [slow, gb-1, gb-2, n64, linux-corpus-1, linux-corpus-2, linux-corpus-3, linux-corpus-4, linux-dynamic, linux-small, mods, tools, tiny, rest]
+        part: [slow, gb-1, gb-2, n64, linux-corpus-1, linux-corpus-2, linux-corpus-3, linux-corpus-4, linux-corpus-5, linux-corpus-6, linux-dynamic, linux-small, mods, tools, tiny, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1433,14 +1433,98 @@ jobs:
         if: cancelled()
         run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
+  macos-relift-e2e-linux-build:
+    name: the Linux end-to-end test binary and relift, built once (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+          cache-workspace-crates: true
+          key: macos-debug
+          workspaces: |
+            .
+
+      - name: Build the test binary and relift once, for every part
+        run: E2E_BUILD_DIR="$RUNNER_TEMP/e2e-linux-build" scripts/ci/tests.sh e2e-linux build
+
+      - name: Hand the build to the parts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-linux-build-macos
+          path: ${{ runner.temp }}/e2e-linux-build
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
   macos-relift-e2e-linux:
-    name: the Linux and mods end-to-end tests of relift (macOS, ${{ matrix.part }})
+    name: the Linux end-to-end tests of relift (macOS, ${{ matrix.part }})
+    needs: [macos-relift-e2e-linux-build]
     runs-on: macos-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        part: [corpus-1, corpus-2, corpus-3, corpus-4, dynamic, small, mods]
+        part: [corpus-1, corpus-2, corpus-3, corpus-4, corpus-5, corpus-6, dynamic, small]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - name: Take the test binary and relift from the build job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: e2e-linux-build-macos
+          path: ${{ runner.temp }}/e2e-linux-build
+
+      - name: Restore the settings screen's font source
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/relift/sdk/fonts
+          key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
+
+      - name: Restore the zig archive
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/zig-aarch64-macos-*.tar.xz
+          key: zig-macos-${{ hashFiles('scripts/ci/lib.sh') }}
+
+      - name: Install the pinned zig for the static corpus programs
+        run: scripts/ci/install-zig.sh
+
+      - name: the Linux end-to-end tests of relift (macOS, ${{ matrix.part }})
+        run: scripts/ci/tests.sh e2e-linux ${{ matrix.part }}
+        env:
+          E2E_BUILD_DIR: ${{ runner.temp }}/e2e-linux-build
+          RELIFT_CI: "1"
+
+      - name: Keep a cancelled job's partial build out of the Rust cache
+        if: cancelled()
+        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
+
+  macos-relift-e2e-mods:
+    name: the mods end-to-end tests of relift (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1475,8 +1559,8 @@ jobs:
       - name: Install the pinned zig for the static corpus programs
         run: scripts/ci/install-zig.sh
 
-      - name: the Linux and mods end-to-end tests of relift (macOS, ${{ matrix.part }})
-        run: scripts/ci/tests.sh ${{ matrix.part == 'mods' && 'e2e-mods' || format('e2e-linux {0}', matrix.part) }}
+      - name: the mods end-to-end tests of relift (macOS)
+        run: scripts/ci/tests.sh e2e-mods
         env:
           RELIFT_CI: "1"
 
