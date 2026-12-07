@@ -134,7 +134,7 @@ impl Bits {
     }
 
     pub fn cover(&mut self, o: &Outline) {
-        for &(first, n) in &o.runs {
+        for (first, n) in o.runs.iter() {
             for k in 0..u64::from(n) {
                 self.set(first + self.granule * k);
             }

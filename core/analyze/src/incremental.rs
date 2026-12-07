@@ -39,7 +39,7 @@ pub fn touching(
         .filter(|o| {
             o.runs
                 .first()
-                .is_some_and(|&(lo, _)| overlaps(ranges, lo, o.reach))
+                .is_some_and(|(lo, _)| overlaps(ranges, lo, o.reach))
         })
         .collect();
     let granule = fe.granule();

@@ -686,7 +686,7 @@ fn emit_cold<T: lift::Target>(
         .filter(|o| {
             o.runs
                 .iter()
-                .any(|&(first, n)| (0..u64::from(n)).any(|k| !hot.contains(&(first + granule * k))))
+                .any(|(first, n)| (0..u64::from(n)).any(|k| !hot.contains(&(first + granule * k))))
         })
         .chain(sup.layout.functions.values())
         .collect();

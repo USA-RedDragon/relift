@@ -956,7 +956,7 @@ fn emit_cold(
             m.first
                 || o.runs
                     .iter()
-                    .any(|&(first, n)| (0..u64::from(n)).any(|k| !hot.contains(&(first + 4 * k))))
+                    .any(|(first, n)| (0..u64::from(n)).any(|k| !hot.contains(&(first + 4 * k))))
         })
         .collect();
     all.sort_by_key(|o| o.entry);
