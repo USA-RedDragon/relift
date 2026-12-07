@@ -14,6 +14,7 @@ use crate::boot;
 use crate::eval;
 use crate::func::{self, DmaConst, Env, FnRun, Loc, Summary, valid};
 use crate::image::{FLAT_BASE, Image, Segment, SegmentOrigin, Source, Sources, in_place};
+use crate::report::Boot;
 use crate::report::{
     Function, Origin, PiDma, Report, RspImage, RspOrigin, Stats, Unit, Unresolved, fnv,
 };
@@ -256,10 +257,41 @@ pub fn analyze_with(rom: &[u8], opts: Options) -> Result<Report, AnalyzeError> {
             }
         }
     }
+    if matches!(boot_kind, Boot::Unknown) {
+        for (ki, k) in known.iter().enumerate() {
+            if k.origin != SegmentOrigin::Boot {
+                continue;
+            }
+            let relinked: u64 = moved
+                .iter()
+                .filter(|m| {
+                    m.source == k.source && m.offset >= k.offset && m.offset < k.offset + k.len
+                })
+                .map(|m| u64::from(m.len))
+                .sum();
+            let code: u64 = areas
+                .iter()
+                .filter(|a| a.0 as usize == ki)
+                .map(|a| 4 * (a.2 - a.1) as u64)
+                .sum();
+            if code != 0 && 2 * relinked >= code {
+                segs[ki].len = 0;
+                for m in moved.iter_mut().filter(|m| {
+                    m.source == k.source && m.offset >= k.offset && m.offset < k.offset + k.len
+                }) {
+                    m.origin = SegmentOrigin::Boot;
+                }
+            }
+        }
+        areas.retain(|a| segs[a.0 as usize].len != 0);
+    }
     segs.extend(moved);
     let nknown = known.len();
     let mut prologues = Vec::new();
     for (i, s) in segs.iter().enumerate() {
+        if s.len == 0 {
+            continue;
+        }
         let si = source_index(s.source);
         let w = &words[si];
         let a = s.offset as usize / 4;

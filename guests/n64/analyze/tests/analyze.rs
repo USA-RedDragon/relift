@@ -435,6 +435,43 @@ fn code_in_the_boot_image_linked_elsewhere_gets_its_own_segment() {
 }
 
 #[test]
+fn a_boot_image_of_an_unknown_variant_is_not_lifted_twice_when_its_calls_name_another_link() {
+    let base = 0x8000_0400;
+    let mut b = rom(base + 0x100, 0x10_2000);
+    put(&mut b, 0x1000, &overlay(base, 24));
+    let rep = analyze_with(&b, Options { cic: None }).expect("the analysis runs");
+    assert_eq!(rep.boot, Boot::Unknown);
+    let live: Vec<&relift_n64_analyze::Segment> = rep
+        .segments
+        .iter()
+        .filter(|s| s.source == Source::Rom && s.len != 0)
+        .collect();
+    for (i, x) in live.iter().enumerate() {
+        for y in &live[i + 1..] {
+            assert!(
+                x.offset + x.len <= y.offset || y.offset + y.len <= x.offset,
+                "two segments hold the same bytes: {x:?} {y:?}"
+            );
+        }
+    }
+    let words: u32 = rep.units.iter().map(|u| u.len / 4).sum();
+    assert!(
+        words <= 0x10_0000 / 4,
+        "{words} words lifted from a 1 MiB image"
+    );
+    assert!(
+        found(&rep, base + 4),
+        "{:?} {:?}",
+        rep.segments,
+        rep.units
+            .iter()
+            .map(|u| (u.segment, u.offset, u.len, u.link))
+            .collect::<Vec<_>>()
+    );
+    assert!(rep.units.iter().all(|u| u.link != Some(base + 0x100)));
+}
+
+#[test]
 fn code_linked_outside_rdram_has_its_relocation_fields_masked() {
     let base = 0x8600_0000;
     let ovl = overlay(base, 24);
