@@ -122,6 +122,10 @@ struct Ctx<'a> {
     ranges: &'a [GuessRange],
     /// Trampoline mode: calls and returns leave by tail calls.
     trampoline: bool,
+    /// Trampoline mode with host calls ([`relift_guest::ReturnLink::host_deep`]):
+    /// a call to code outside the function is a host call with the return
+    /// check, and a return gives its target to the host caller.
+    host_calls: bool,
     /// Checks resume through the runtime, and every loop has one.
     resume: bool,
     /// The function's alternatives.
@@ -131,6 +135,25 @@ struct Ctx<'a> {
 /// The C local holding whether hoisted guard register `r` is nonzero.
 fn flag(r: Reg) -> String {
     format!("g{}", reg(r))
+}
+
+/// Whether the call or return that ends `b` leaves by a transfer in a
+/// function emitted with `trampoline` and `host_calls`: every one in
+/// trampoline mode without host calls, and with them only a call to an
+/// instruction of the function, which stays a jump there.
+pub(crate) fn transfers(
+    trampoline: bool,
+    host_calls: bool,
+    f: &Function<'_>,
+    targets: &Targets<'_>,
+    b: &Block,
+) -> bool {
+    match (b.exit.flow, b.exit.next) {
+        (Flow::Call { .. } | Flow::Return, _) if !trampoline => false,
+        (Flow::Call { .. } | Flow::Return, _) if !host_calls => true,
+        (Flow::Call { .. }, Next::Const(t)) => inside(f, targets, t),
+        _ => false,
+    }
 }
 
 /// Whether a transfer to `t` stays in `f`: analysis puts in a function's
@@ -144,6 +167,12 @@ fn inside(f: &Function<'_>, _targets: &Targets<'_>, t: u64) -> bool {
 impl Ctx<'_> {
     fn inside(&self, t: u64) -> bool {
         inside(self.f, self.targets, t)
+    }
+
+    /// Whether the call or return that ends `b` leaves by a transfer, as in
+    /// trampoline mode, rather than as a host call or a host return.
+    fn transfers(&self, b: &Block) -> bool {
+        transfers(self.trampoline, self.host_calls, self.f, self.targets, b)
     }
 
     /// The statements that store the registers of `set` the piece writes
@@ -787,6 +816,7 @@ pub(crate) fn emit_function(
         shape: &shape,
         ranges: &opts.guess_ranges,
         trampoline: opts.trampoline,
+        host_calls: opts.trampoline && fe.return_link().is_some_and(|l| l.host_deep.is_some()),
         resume: opts.trampoline && opts.preempt_resume,
         count: opts.count_insns,
         marks: opts.write_marks,
@@ -940,6 +970,8 @@ pub(crate) struct Env<'a> {
     ranges: &'a [GuessRange],
     /// Trampoline mode.
     pub(crate) trampoline: bool,
+    /// Trampoline mode with host calls ([`Ctx::host_calls`]).
+    pub(crate) host_calls: bool,
     resume: bool,
     count: bool,
     marks: bool,
@@ -952,6 +984,13 @@ pub(crate) struct Env<'a> {
     pub(crate) alts: Option<&'a Expanded>,
     /// The guest bytes of the function, for the entry guard, when it has one.
     guard: Option<(u64, u64)>,
+}
+
+impl Env<'_> {
+    /// Whether the call or return that ends `b` leaves by a transfer.
+    pub(crate) fn transfers(&self, b: &Block) -> bool {
+        transfers(self.trampoline, self.host_calls, self.f, self.targets, b)
+    }
 }
 
 /// One emitted C function over the instructions `pcs` of `f`.
@@ -977,6 +1016,7 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
         in_context,
         ranges,
         trampoline,
+        host_calls,
         resume,
         count,
         marks,
@@ -1059,6 +1099,24 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
     }
     let mut t = String::new();
     let _ = writeln!(t, "\nRL_TEXT RL_LIFTED({name})\n{{");
+    // A piece that makes host calls starts again from the host entry when
+    // the host stack is deep, so stack switches that never return cannot
+    // grow it without bound.
+    if let Some((deep, l)) = fe
+        .return_link()
+        .and_then(|l| Some((l.host_deep?, l)))
+        .filter(|_| env.host_calls)
+        && pcs
+            .iter()
+            .filter_map(|pc| blocks.get(pc))
+            .any(|b| matches!(b.exit.flow, Flow::Call { .. }) && !env.transfers(b))
+    {
+        let _ = writeln!(
+            t,
+            "    if (RL_UNLIKELY({deep}))\n        return {}(c, c->pc, c->pc);",
+            l.elsewhere
+        );
+    }
     if split.is_none() {
         let pc = if env.trampoline {
             "c->pc".to_string()
@@ -1136,6 +1194,7 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
         link: fe.return_link(),
         ranges,
         trampoline,
+        host_calls,
         resume,
         alts,
     };
@@ -1857,7 +1916,7 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
     // direct jump to the guess would have none.
     let mut guessed = false;
     let flow = match b.exit.flow {
-        Flow::Call { .. } | Flow::Return if cx.trampoline => Flow::Jump,
+        Flow::Call { .. } | Flow::Return if cx.transfers(b) => Flow::Jump,
         f => f,
     };
     if let (Flow::Jump, Next::Dynamic(v)) = (flow, b.exit.next)
@@ -1913,17 +1972,30 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
             };
         }
         Flow::Call { ret } => {
+            // A function of a trampoline-mode emit switches on `c->pc`.
+            let host = cx.host_calls;
+            let pc = |t: &str, call: String| {
+                if host {
+                    format!("(c->pc = {t}, {call})")
+                } else {
+                    call
+                }
+            };
             let call = match b.exit.next {
                 Next::Const(t) if let Some(target) = cx.targets.get(&t) => {
                     cx.callees.insert(t);
-                    format!("{}(c, mem)", target.name)
+                    pc(
+                        &format!("UINT64_C({t:#x})"),
+                        format!("{}(c, mem)", target.name),
+                    )
                 }
                 Next::Const(t) => format!("rl_indirect(c, UINT64_C({t:#x}))(c, mem)"),
                 Next::Dynamic(v) => match cx.guess(b.pc) {
                     Some((t, name, cond)) => {
                         let x = val(v);
                         let call = format!(
-                            "{x} == UINT64_C({t:#x}) && {cond} ? {name}(c, mem) : rl_indirect(c, {x})(c, mem)"
+                            "{x} == UINT64_C({t:#x}) && {cond} ? {} : rl_indirect(c, {x})(c, mem)",
+                            pc(&x, format!("{name}(c, mem)"))
                         );
                         cx.callees.insert(t);
                         call

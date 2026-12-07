@@ -263,6 +263,7 @@ impl Frontend for X64 {
     fn return_link(&self) -> Option<ReturnLink> {
         Some(ReturnLink {
             elsewhere: "rl_x64_ret_elsewhere",
+            host_deep: Some("rl_x64_host_deep(c)"),
         })
     }
 

@@ -227,6 +227,7 @@ impl Frontend for Arm64 {
     fn return_link(&self) -> Option<ReturnLink> {
         Some(ReturnLink {
             elsewhere: "rl_arm64_ret_elsewhere",
+            host_deep: None,
         })
     }
 

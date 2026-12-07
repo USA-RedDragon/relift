@@ -196,18 +196,29 @@ fn a_loop_back_edge_fences_and_a_forward_branch_does_not() {
 struct Toyx {
     clock: bool,
     link: bool,
+    /// The return check has a host depth condition.
+    deep: bool,
 }
 
 /// The toy frontend with a preemption clock.
 const PREEMPT: Toyx = Toyx {
     clock: true,
     link: false,
+    deep: false,
 };
 
 /// The toy frontend with a return check on its link register `r3`.
 const LINKED: Toyx = Toyx {
     clock: false,
     link: true,
+    deep: false,
+};
+
+/// The toy frontend whose trampoline mode makes host calls.
+const HOSTED: Toyx = Toyx {
+    clock: false,
+    link: true,
+    deep: true,
 };
 
 impl Frontend for Toyx {
@@ -260,6 +271,7 @@ impl Frontend for Toyx {
     fn return_link(&self) -> Option<ReturnLink> {
         self.link.then_some(ReturnLink {
             elsewhere: "rl_ret_elsewhere",
+            host_deep: self.deep.then_some("rl_toy_deep(c)"),
         })
     }
     fn callee_saved(&self) -> Vec<Reg> {
@@ -2203,6 +2215,84 @@ fn in_trampoline_mode_a_landing_pad_is_an_entry_and_no_pad_resume_is_listed() {
     let all: String = out.files.iter().map(|f| f.text.as_str()).collect();
     assert!(!all.contains("rl_toy_pad_resume"), "{all}");
     assert!(!all.contains("lp_dispatch"), "{all}");
+}
+
+/// The body of C function `name` in the shard `s`.
+fn body_of<'a>(s: &'a str, name: &str) -> &'a str {
+    let at = s
+        .find(&format!("RL_LIFTED({name})\n{{"))
+        .unwrap_or_else(|| panic!("{name} in {s}"));
+    let body = &s[at..];
+    &body[..body[1..].find("RL_LIFTED(").map_or(body.len(), |e| e + 1)]
+}
+
+#[test]
+fn in_trampoline_mode_with_host_calls_a_call_returns_to_its_call_site() {
+    let code = [
+        branch(0x02, 0, 3),
+        word(0x04, 1, 7),
+        word(0x03, 0, 0),
+        word(0x03, 0, 0),
+    ];
+    let blocks = lift_all(&code, 0x100);
+    let fns = [
+        function(0x100, &blocks[0..3]),
+        function(0x10c, &blocks[3..4]),
+    ];
+    let out = emit(
+        &HOSTED,
+        &fns,
+        &[],
+        &Options {
+            trampoline: true,
+            ..Options::default()
+        },
+    );
+    let s = shard(&out);
+    let caller = body_of(s, "F_100");
+    assert!(
+        caller.contains("rc = (c->pc = UINT64_C(0x10c), F_10c(c, mem));"),
+        "{caller}"
+    );
+    assert!(
+        caller.contains("if (RL_UNLIKELY(rc != UINT64_C(0x104)))\n        return rl_ret_elsewhere(c, rc, UINT64_C(0x100));"),
+        "{caller}"
+    );
+    assert!(
+        caller.contains(
+            "if (RL_UNLIKELY(rl_toy_deep(c)))\n        return rl_ret_elsewhere(c, c->pc, c->pc);"
+        ),
+        "{caller}"
+    );
+    assert!(caller.contains("case UINT64_C(0x104):"), "{caller}");
+    assert!(!caller.contains("RL_JUMP("), "{caller}");
+    let callee = body_of(s, "F_10c");
+    assert!(!callee.contains("rl_toy_deep"), "{callee}");
+    assert!(!callee.contains("RL_JUMP("), "{callee}");
+    assert!(callee.contains("return (uint64_t)"), "{callee}");
+    let unit = &out.files.last().expect("unit").text;
+    assert!(
+        unit.contains("{ UINT64_C(0x104), 0u, RL_FN_MAY_UNWIND | RL_FN_FRAGMENT, F_100 },"),
+        "{unit}"
+    );
+}
+
+#[test]
+fn in_trampoline_mode_with_host_calls_an_indirect_call_is_a_host_call() {
+    let code = [word(0x0c, 1, 0), word(0x03, 0, 0)];
+    let blocks = lift_all(&code, 0x100);
+    let out = emit(
+        &HOSTED,
+        &[function(0x100, &blocks)],
+        &[],
+        &Options {
+            trampoline: true,
+            ..Options::default()
+        },
+    );
+    let s = shard(&out);
+    assert!(s.contains("rc = rl_indirect(c, r1)(c, mem);"), "{s}");
+    assert!(!s.contains("RL_CALL("), "{s}");
 }
 
 #[test]

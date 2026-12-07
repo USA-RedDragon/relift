@@ -121,8 +121,8 @@ struct rl_ctx {
     uint64_t entry_set;
     /** @brief The return address the innermost host entry (rl_call_guest) was given. */
     uint64_t entry_ra;
-    /** @brief Reserved, zero. */
-    uint64_t reserved2;
+    /** @brief The host stack address below which a lifted function that makes host calls starts again from the host entry (rl_host_floor). */
+    uint64_t host_floor;
     /** @brief XMM0 to XMM15. */
     rl_u128 xmm[16];
     /** @brief The upper halves of YMM0 to YMM15 (bits 255 to 128). */
@@ -153,6 +153,7 @@ _Static_assert(offsetof(rl_ctx, mxcsr) == 184, "mxcsr");
 _Static_assert(offsetof(rl_ctx, fcw) == 188, "fcw");
 _Static_assert(offsetof(rl_ctx, fip) == 200, "fip");
 _Static_assert(offsetof(rl_ctx, entry_set) == 216, "entry_set");
+_Static_assert(offsetof(rl_ctx, host_floor) == 232, "host_floor");
 _Static_assert(offsetof(rl_ctx, xmm) == 240, "xmm");
 _Static_assert(offsetof(rl_ctx, ymmh) == 496, "ymmh");
 _Static_assert(offsetof(rl_ctx, st) == 752, "st");
@@ -296,6 +297,12 @@ static inline rl_fn rl_indirect(rl_ctx *c, uint64_t target)
     c->pc = target;
     return rl_lookup(c, target);
 }
+
+/**
+ * @brief Whether the lifted function this is used in is past the host stack its host entry allows (c->host_floor):
+ * in trampoline mode a function that makes host calls then starts again from the entry (docs/abi.md section 5.5).
+ */
+#define rl_x64_host_deep(c) (RL_HOST_SP() < (c)->host_floor)
 
 /** @brief The lookup of RL_JUMP: records the target and returns its function, or NULL on a miss. */
 static inline rl_fn rl_jump_find(rl_ctx *c, uint64_t target)

@@ -406,6 +406,29 @@ RL_RUNTIME_API uint64_t rl_rtcode_enter(rl_ctx *c, uint8_t *mem);
 RL_RUNTIME_API extern uint64_t rl_counted_insns;
 /** @brief Counts one instruction run, for code emitted with Options::count_insns. */
 #define rl_count_insn() ((void)__atomic_fetch_add(&rl_counted_insns, 1, __ATOMIC_RELAXED))
+/** @brief The host stack lifted code of one host entry may take for host calls in trampoline mode (docs/abi.md section 5.5). */
+#define RL_HOST_CALL_BYTES (1u << 20)
+/** @brief The host stack a nested host entry gives lifted code at least, however deep its outer entry was. */
+#define RL_HOST_CALL_MIN (64u << 10)
+/**
+ * @brief The host floor of a host entry whose frame is at sp, inside an entry whose floor is outer (0 for none): lifted
+ * code that makes host calls starts again from the entry (a redirect to its own address) once its frame is below it.
+ * It is RL_HOST_CALL_BYTES below sp, but no lower than the outer floor, and at least RL_HOST_CALL_MIN below sp, so the
+ * entry's first function never finds itself too deep.
+ */
+static inline uint64_t rl_host_floor(uint64_t outer, uint64_t sp)
+{
+    uint64_t f = sp > RL_HOST_CALL_BYTES ? sp - RL_HOST_CALL_BYTES : 0;
+    if (outer > f)
+        f = outer;
+    if (sp < RL_HOST_CALL_MIN)
+        return 0;
+    if (f > sp - RL_HOST_CALL_MIN)
+        f = sp - RL_HOST_CALL_MIN;
+    return f;
+}
+/** @brief The host stack address of the calling function's frame. */
+#define RL_HOST_SP() ((uint64_t)(uintptr_t)__builtin_frame_address(0))
 /** @brief The value RL_CALL leaves in c->pend.code for the jump miss path. */
 #define RL_CALL_MARK 0x43414c4cu
 /**
