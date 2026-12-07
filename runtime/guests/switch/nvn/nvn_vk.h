@@ -265,6 +265,12 @@ bool nvn_vk_block_alias(const nvn_tex_desc *d, uint32_t view_format, nvn_tex_des
  */
 bool nvn_vk_rt_view_target(uint32_t tex_target, uint32_t view_target, bool *single);
 
+/**
+ * @brief Whether the ncolor color slots color and the depth target bind no texture at all (every slot NULL), so a
+ * draw renders without attachments over the viewport, as with no slots.
+ */
+bool nvn_vk_no_targets(uint32_t ncolor, const rt *color, const vimg *depth);
+
 /** @brief A host-visible buffer, mapped. */
 typedef struct staging {
     VkBuffer buf;

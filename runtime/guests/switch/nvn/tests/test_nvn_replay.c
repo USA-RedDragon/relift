@@ -801,6 +801,21 @@ TEST(nvn_a_render_target_view_may_name_one_layer_or_another_target_of_its_shape)
     CHECK(!nvn_vk_rt_view_target(NVN_TARGET_BUFFER, NVN_TARGET_BUFFER, &single));
 }
 
+TEST(nvn_eight_null_color_slots_bind_no_target)
+{
+    rt color[MAX_RT];
+    memset(color, 0, sizeof color);
+    /* Scarlet: SetRenderTargets with 8 NULL color slots and no depth, then a draw for its image stores */
+    CHECK(nvn_vk_no_targets(8, color, NULL));
+    CHECK(nvn_vk_no_targets(0, color, NULL));
+    vimg v;
+    memset(&v, 0, sizeof v);
+    CHECK(!nvn_vk_no_targets(0, color, &v));
+    color[5].v = &v;
+    CHECK(!nvn_vk_no_targets(8, color, NULL));
+    CHECK(nvn_vk_no_targets(5, color, NULL));
+}
+
 TEST(nvn_replay_shading_rate_palettes_fill_the_rest_with_full_rate)
 {
     static nvn_gfx st;
