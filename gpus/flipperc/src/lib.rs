@@ -139,7 +139,7 @@ fn trace_draw(d: &Draw) {
     for (n, m) in d.maps.iter().enumerate() {
         let Some(m) = m else { continue };
         let (mut sum, mut mx) = ([0u64; 4], [0u8; 4]);
-        for t in m.rgba.chunks_exact(4) {
+        for t in m.rgba.as_chunks::<4>().0 {
             for k in 0..4 {
                 sum[k] += u64::from(t[k]);
                 mx[k] = mx[k].max(t[k]);
