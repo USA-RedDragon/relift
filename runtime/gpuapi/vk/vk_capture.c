@@ -26,6 +26,13 @@ static uint64_t g_cap_every = 1;
 static uint64_t g_cap_frame;
 /** @brief The presents [from, to) that RELIFT_VK_CAPTURE_WINDOW=<from>-<to> limits capturing to; to is 0 without a window. */
 static uint64_t g_cap_from, g_cap_to;
+/**
+ * @brief Whether a guest layer reports the game's scene (vkf_capture_scene_layer), and the present the window then
+ * counts from: the first present after the game's scene first drew (g_scene_set once vkf_capture_scene said so). A
+ * window counted from boot puts a slower load's black screen in it (a cold start stretched one by 950 presents).
+ */
+static bool g_scene_layer, g_scene_set, g_scene_late_said;
+static uint64_t g_scene_at;
 
 static void set_spec(const char *spec)
 {
@@ -33,6 +40,8 @@ static void set_spec(const char *spec)
     g_cap_every = 1;
     g_cap_frame = 0;
     g_cap_from = g_cap_to = 0;
+    g_scene_set = g_scene_late_said = false;
+    g_scene_at = 0;
     const char *win = getenv("RELIFT_VK_CAPTURE_WINDOW");
     if (win && sscanf(win, "%llu-%llu", (unsigned long long *)&g_cap_from, (unsigned long long *)&g_cap_to) != 2)
         g_cap_from = g_cap_to = 0;
@@ -135,6 +144,7 @@ void rl_vk_capture(const char *spec)
     vkf_capture_flush();
     pthread_mutex_lock(&g_cap_lock);
     set_spec(spec);
+    g_scene_layer = false;
     g_cap_read = true;
     pthread_mutex_unlock(&g_cap_lock);
 }
@@ -147,10 +157,50 @@ bool vkf_capture_due(uint64_t *frame)
         g_cap_read = true;
     }
     uint64_t f = g_cap_frame++;
-    bool due = g_cap_dir[0] && (g_cap_to ? f >= g_cap_from && f < g_cap_to : f % g_cap_every == 0);
+    bool due;
+    if (!g_cap_to)
+        due = g_cap_dir[0] && f % g_cap_every == 0;
+    else if (!g_scene_layer)
+        due = g_cap_dir[0] && f >= g_cap_from && f < g_cap_to;
+    else
+        due = g_cap_dir[0] && g_scene_set && f >= g_scene_at + g_cap_from && f < g_scene_at + g_cap_to;
+    if (g_cap_dir[0] && g_cap_to && g_scene_layer && !g_scene_set && f == g_cap_to && !g_scene_late_said) {
+        g_scene_late_said = true;
+        rl_log(RL_LOG_WARN, "vk",
+               "capture window %llu-%llu: the game's scene has not drawn by present %llu; the window counts from the "
+               "first present after it does",
+               (unsigned long long)g_cap_from, (unsigned long long)g_cap_to, (unsigned long long)f);
+    }
     pthread_mutex_unlock(&g_cap_lock);
     *frame = f;
     return due;
+}
+
+void vkf_capture_scene_layer(void)
+{
+    pthread_mutex_lock(&g_cap_lock);
+    g_scene_layer = true;
+    pthread_mutex_unlock(&g_cap_lock);
+}
+
+void vkf_capture_scene(void)
+{
+    pthread_mutex_lock(&g_cap_lock);
+    if (!g_cap_read) {
+        set_spec(getenv(RL_VK_CAPTURE_ENV));
+        g_cap_read = true;
+    }
+    if (g_scene_layer && !g_scene_set) {
+        g_scene_set = true;
+        g_scene_at = g_cap_frame;
+        if (g_cap_dir[0] && g_cap_to)
+            rl_log(RL_LOG_INFO, "vk",
+                   "capture window %llu-%llu counts from present %llu, the first after the game's scene drew: presents "
+                   "%llu to %llu",
+                   (unsigned long long)g_cap_from, (unsigned long long)g_cap_to, (unsigned long long)g_scene_at,
+                   (unsigned long long)(g_scene_at + g_cap_from), (unsigned long long)(g_scene_at + g_cap_to - 1));
+    }
+    pthread_mutex_unlock(&g_cap_lock);
 }
 
 bool vkf_capture_write(uint64_t frame, uint64_t guest_ns, uint32_t w, uint32_t h, const uint8_t *px, size_t stride,

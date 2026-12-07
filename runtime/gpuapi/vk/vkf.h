@@ -622,6 +622,14 @@ void vkf_present_crop(uint32_t image_w, uint32_t image_h, uint32_t surface_w, ui
 
 /** @brief Counts one present; true when capture is on and this frame (its number in *frame) is to be written. */
 bool vkf_capture_due(uint64_t *frame);
+/**
+ * @brief A guest layer that knows when the game's scene draws says so at its start: RELIFT_VK_CAPTURE_WINDOW then counts
+ * from the first present after the scene first drew (vkf_capture_scene), not from boot, so a load that runs longer
+ * cannot put its black screen in the window. Files keep the present's own number.
+ */
+void vkf_capture_scene_layer(void);
+/** @brief The game's scene drew (its first time anchors the capture window of a layer that reports scenes). */
+void vkf_capture_scene(void);
 /** @brief Writes a w x h image of 4-byte RGBA (or BGRA) pixels, rows stride bytes apart, as the PNG of frame. */
 bool vkf_capture_write(uint64_t frame, uint64_t guest_ns, uint32_t w, uint32_t h, const uint8_t *px, size_t stride,
                        bool bgra);

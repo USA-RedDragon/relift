@@ -427,6 +427,62 @@ TEST(vk_capture_is_written_off_the_presenting_thread)
     rl_vk_capture(NULL);
 }
 
+/**
+ * @brief How many of n presents vkf_capture_due takes (first and last), with the scene first drawing before present
+ * scene_at (n: never); UINT32_MAX when a present's number is not its index.
+ */
+static uint32_t cap_window_take(uint64_t n, uint64_t scene_at, uint64_t *first, uint64_t *last)
+{
+    uint32_t taken = 0;
+    *first = *last = UINT64_MAX;
+    for (uint64_t i = 0; i < n; i++) {
+        if (i == scene_at)
+            vkf_capture_scene();
+        uint64_t f;
+        if (vkf_capture_due(&f)) {
+            if (f != i)
+                return UINT32_MAX;
+            *first = taken++ ? *first : f;
+            *last = f;
+        }
+    }
+    return taken;
+}
+
+TEST(vk_capture_window_counts_from_the_first_present_after_the_scene_drew)
+{
+    char dir[512];
+    const char *tmp = getenv("TMPDIR");
+    snprintf(dir, sizeof dir, "%s/relift-vk-capture-scene-%d", tmp && *tmp ? tmp : "/tmp", (int)getpid());
+    setenv("RELIFT_VK_CAPTURE_WINDOW", "100-110", 1);
+    uint64_t first, last;
+    /* Without a layer that reports the scene, the window counts from boot, as before. */
+    rl_vk_capture(dir);
+    CHECK_EQ(cap_window_take(400, 50, &first, &last), 10u);
+    CHECK_EQ(first, 100u);
+    CHECK_EQ(last, 109u);
+    /* A layer that reports it: the same window counts from the scene, however long the load before it ran. */
+    for (uint64_t scene = 0; scene <= 230; scene += 115) {
+        rl_vk_capture(dir);
+        vkf_capture_scene_layer();
+        CHECK_EQ(cap_window_take(400, scene, &first, &last), 10u);
+        CHECK_EQ(first, scene + 100);
+        CHECK_EQ(last, scene + 109);
+    }
+    /* Only the first scene counts; a scene that never draws takes nothing. */
+    rl_vk_capture(dir);
+    vkf_capture_scene_layer();
+    vkf_capture_scene();
+    CHECK_EQ(cap_window_take(400, 30, &first, &last), 10u);
+    CHECK_EQ(first, 100u);
+    rl_vk_capture(dir);
+    vkf_capture_scene_layer();
+    CHECK_EQ(cap_window_take(400, 400, &first, &last), 0u);
+    unsetenv("RELIFT_VK_CAPTURE_WINDOW");
+    rl_vk_capture(NULL);
+    rmdir(dir);
+}
+
 TEST(vk_instance_and_physical_devices)
 {
     CHECK_EQ(boot(NULL), 0);

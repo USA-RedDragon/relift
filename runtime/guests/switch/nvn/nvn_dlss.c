@@ -1455,6 +1455,7 @@ int nvn_upscale_run(replay *r, const nvn_upscale_job *j)
         nvn_vk_barrier(g.cb);
         nvn_rec_drain();
         if (rl_upscaler_record(u, (uint64_t)(uintptr_t)g.cb, &ui)) {
+            vkf_capture_scene();
             rl_fps_render(ui.in.width, ui.in.height, rl_upscale_name(rl_upscaler_choice(u)), ui.out_rect.width,
                           ui.out_rect.height);
             break;
@@ -1732,6 +1733,12 @@ int nvn_scene_replace(replay *r, bool *done)
     /* The game's own pass can always run, so auto keeps it (as for a game's DLSS call the device can run). */
     uint32_t choice = rl_upscale_resolve(rl_setting_enum("picture.upscaler"), true, true);
     if (choice == RL_UPSCALE_GAME) {
+        /* The game's own pass draws the scene: the capture window counts from it as from a replaced one. */
+        if (sc.d.program[0] != '*' ||
+            nvn_scene_shape(have, sc.tw, sc.th, sc.ntex, sc.nimg, sc.ntex ? sc.tex[0]->d.width : 0,
+                            sc.ntex ? sc.tex[0]->d.height : 0, sc.nimg ? sc.img[0]->d.width : 0,
+                            sc.nimg ? sc.img[0]->d.height : 0))
+            vkf_capture_scene();
         rl_jitter_withdraw();
         return RL_OK;
     }

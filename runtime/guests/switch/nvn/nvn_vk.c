@@ -1361,6 +1361,8 @@ static void bring_up(void)
     g.slots_made = 1;
     g.arena = g.arenas[0];
     nvn_pipe_init();
+    /* The layer reports the game's scene (its upscale pass or DLSS call): RELIFT_VK_CAPTURE_WINDOW counts from it. */
+    vkf_capture_scene_layer();
     rl_log(RL_LOG_INFO, "nvn", "NVN2 device on %s (queue family %u)", g.name, g.family);
     write_caps();
     nvn_xlate_start();
