@@ -29,44 +29,36 @@ fn ram_units_of_one_address_share_a_file_that_compiles() {
         .collect();
     assert_eq!(
         ram_units.len(),
-        5,
-        "one unit per key at 0xc000; 0xc010 joins one of them"
+        1,
+        "one unit for the RAM slots: one function per pc, picked by opcode key"
     );
     let carriers: Vec<_> = ram_units
         .iter()
         .filter(|u| !u.output.files.is_empty())
         .collect();
-    assert_eq!(carriers.len(), 1, "all five in one file");
+    assert_eq!(carriers.len(), 1, "all in one file");
     let files = &carriers[0].output.files;
-    assert_eq!(files.iter().filter(|f| f.name.ends_with(".c")).count(), 1);
     let text = &files
         .iter()
-        .find(|f| f.name == "ram.c")
-        .expect("ram.c")
+        .find(|f| f.name == "shard0000.c")
+        .expect("shard0000.c")
         .text;
-    for u in &ram_units {
+    for pc in ["c000", "c010"] {
         assert_eq!(
-            text.matches(&format!("const rl_unit {} = {{", u.symbol))
+            text.matches(&format!("RL_TEXT RL_LIFTED(gb_ram_{pc}"))
                 .count(),
             1,
-            "{} defined once",
-            u.symbol
-        );
-    }
-    for k in ["000", "03c", "03d", "004", "005"] {
-        assert_eq!(
-            text.matches(&format!("RL_TEXT RL_LIFTED(gb_ram_c000_{k})"))
-                .count(),
-            1,
-            "{k}"
+            "the function of slot {pc}"
         );
     }
 
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("gb-ram-pack");
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).expect("the scratch dir is creatable");
-    relift_cache::write_if_changed(&root.join("ram.c"), text.as_bytes())
-        .expect("ram.c is writable");
+    for f in files.iter().filter(|f| f.name.ends_with(".c")) {
+        relift_cache::write_if_changed(&root.join(&f.name), f.text.as_bytes())
+            .expect("the C file is writable");
+    }
     relift_cache::write_if_changed(
         &root.join(relift_emit::PRELUDE_NAME),
         relift_emit::PRELUDE.as_bytes(),
@@ -74,7 +66,15 @@ fn ram_units_of_one_address_share_a_file_that_compiles() {
     .expect("the prelude is writable");
     let rt = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../runtime");
     let out = relift_proc::command(&cc)
-        .args(["-std=c11", "-O1", "-Werror", "-c", "ram.c", "-o", "ram.o"])
+        .args([
+            "-std=c11",
+            "-O1",
+            "-Werror",
+            "-c",
+            "shard0000.c",
+            "-o",
+            "shard.o",
+        ])
         .arg("-I")
         .arg(rt.join("core/include"))
         .arg("-I")
@@ -86,7 +86,7 @@ fn ram_units_of_one_address_share_a_file_that_compiles() {
         .expect("clang runs");
     assert!(
         out.status.success(),
-        "ram.c compiles:\n{}",
+        "the RAM shard compiles:\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
     let _ = std::fs::remove_dir_all(&root);
