@@ -816,4 +816,4 @@ Where no Sail model of a CPU exists, relift writes its own: `cpus/sm83/sail/sm83
 
 ### Later systems (large each, no plan yet)
 
-Dreamcast (SH-4 and PowerVR), Wii (PowerPC), PlayStation 2 (R5900 MIPS and the vector units), the PS3's PowerPC core, Xbox 360 and Wii U are possible guests; none has code on main (`ls guests` shows `gb`, `gba`, `linux`, `n64`, `nds`, `sms`, `switch` and `windows`; `ls cpus` shows no SH-4, PowerPC or R5900). Start with an issue that argues the CPU description and the first public test ROM you can run.
+Dreamcast (SH-4 and PowerVR), Wii (PowerPC), the PS3's PowerPC core, Xbox 360 and Wii U are possible guests; none has code on main (`ls guests` shows `gb`, `gba`, `linux`, `n64`, `nds`, `sms`, `switch` and `windows`; `ls cpus` shows no SH-4 or PowerPC). The PlayStation 2 has its CPU side started (the R5900 profile of `cpus/mips`: integer, MMI, FPU and VU0 macro mode from Sail) and no guest; [PlayStation 2 coverage](docs/project/ps2-coverage.md) lists every part and its state. Start with an issue that argues the CPU description and the first public test ROM you can run.
