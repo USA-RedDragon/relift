@@ -121,8 +121,8 @@ struct rl_ctx {
     uint64_t entry_set;
     /** @brief The return address the innermost host entry (rl_call_guest) was given. */
     uint64_t entry_ra;
-    /** @brief The host stack address below which a lifted function that makes host calls starts again from the host entry (rl_host_floor). */
-    uint64_t host_floor;
+    /** @brief Scratch of the Windows layer's reverse stub (rl_win_rev in thunk_x64.S): the guest function it enters. */
+    uint64_t rev_target;
     /** @brief XMM0 to XMM15. */
     rl_u128 xmm[16];
     /** @brief The upper halves of YMM0 to YMM15 (bits 255 to 128). */
@@ -141,6 +141,8 @@ struct rl_ctx {
     uint64_t disp_count;
     /** @brief Preemption clock: its budget stays positive while the thread may run on. */
     rl_time time;
+    /** @brief The host stack address below which a lifted function that makes host calls starts again from the host entry (rl_host_floor). */
+    uint64_t host_floor;
 } __attribute__((aligned(16)));
 
 _Static_assert(offsetof(rl_ctx, r) == 0, "r");
@@ -153,7 +155,7 @@ _Static_assert(offsetof(rl_ctx, mxcsr) == 184, "mxcsr");
 _Static_assert(offsetof(rl_ctx, fcw) == 188, "fcw");
 _Static_assert(offsetof(rl_ctx, fip) == 200, "fip");
 _Static_assert(offsetof(rl_ctx, entry_set) == 216, "entry_set");
-_Static_assert(offsetof(rl_ctx, host_floor) == 232, "host_floor");
+_Static_assert(offsetof(rl_ctx, rev_target) == 232, "rev_target");
 _Static_assert(offsetof(rl_ctx, xmm) == 240, "xmm");
 _Static_assert(offsetof(rl_ctx, ymmh) == 496, "ymmh");
 _Static_assert(offsetof(rl_ctx, st) == 752, "st");
