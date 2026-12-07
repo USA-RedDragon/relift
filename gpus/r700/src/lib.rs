@@ -8,10 +8,12 @@
 
 pub mod decode;
 pub mod disasm;
+pub mod export;
 pub mod gfd;
 pub mod isa;
 pub mod translate;
 
 pub use decode::{Program, decode};
 pub use disasm::listing;
+pub use export::ColorExport;
 pub use translate::{FlowMode, FlowPath, Options, Stage, flow_path, translate, translate_with};

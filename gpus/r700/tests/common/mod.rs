@@ -318,6 +318,8 @@ pub fn kat_options(stage: Stage) -> Options {
         fetch: None,
         set: 0,
         locations: None,
+        color_exports: Default::default(),
+        raw_exports: None,
     }
 }
 
@@ -399,6 +401,16 @@ pub fn record_path(p: &relift_gpu_r700::Program, path: FlowPath) {
     eprintln!("r700-path {path:?} {h:016x}");
 }
 
+/// [`run`] for many inputs: one translation (validated once), one run of
+/// it per input.
+pub fn run_batch(words: &[u32], o: &Options, inps: &[Inputs]) -> Vec<Vec<[u32; 4]>> {
+    let p = decode(words).expect("decode");
+    let spv = translate_with(&p, o, FlowMode::Auto).expect("translate");
+    spirv_val(&spv);
+    let m = Module::parse(&spv);
+    inps.iter().map(|i| run_module(&m, i)).collect()
+}
+
 fn run_mode(
     p: &relift_gpu_r700::Program,
     o: &Options,
@@ -408,6 +420,10 @@ fn run_mode(
     let spv = translate_with(p, o, mode).expect("translate");
     spirv_val(&spv);
     let m = Module::parse(&spv);
+    run_module(&m, inp)
+}
+
+fn run_module(m: &Module, inp: &Inputs) -> Vec<[u32; 4]> {
     let mut io = vec![0u8; 128 * 16];
     for (e, v) in &inp.io {
         for (c, w) in v.iter().enumerate() {
@@ -460,7 +476,7 @@ fn run_mode(
         subgroup_size: 1,
         fold_identity: false,
     };
-    let mut r = Run::new(&m, &env, mem);
+    let mut r = Run::new(m, &env, mem);
     r.main();
     (0..128)
         .map(|e| {
