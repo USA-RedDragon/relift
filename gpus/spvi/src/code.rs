@@ -1075,6 +1075,9 @@ impl Cx<'_> {
                 });
             }
             224 => self.p.code.push(Op::Barrier { exec: self.r(a[0]) }),
+            // Begin and end of a fragment shader interlock: one invocation
+            // runs alone, so nothing.
+            5364 | 5365 => {}
             // SampledImage, Image: the image's registers.
             86 | 100 => self.p.code.push(Op::Copy {
                 d,

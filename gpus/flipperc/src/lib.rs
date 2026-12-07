@@ -13,7 +13,7 @@ use relift_gpu_flipper::shader::VERTEX_FLOATS;
 use relift_gpu_flipper::vertex::Topology;
 
 /// The version of this ABI; `rlfl.h`'s `RLFL_ABI` must equal it.
-pub const ABI: u32 = 1;
+pub const ABI: u32 = 2;
 /// `RLFL_MAPS`.
 const MAPS: usize = 8;
 
@@ -90,6 +90,7 @@ pub struct RlflCopy {
     pub clear_rgba: u32,
     pub clear_zvalue: u32,
     pub frame: u64,
+    pub pixel_format: u32,
 }
 
 /// `rlfl_sink`.
@@ -151,9 +152,19 @@ fn trace_draw(d: &Draw) {
         let cnt = (m.rgba.len() / 4).max(1) as u64;
         eprintln!(
             "gx   map {n}: {}x{} format {} addr {:#x} wrap {}/{} lin {}/{} mean rgba {}/{}/{}/{} max {:?}",
-            m.map.width, m.map.height, m.map.format, m.map.addr, m.map.wrap_s, m.map.wrap_t,
-            m.map.mag_linear, m.map.min_linear,
-            sum[0] / cnt, sum[1] / cnt, sum[2] / cnt, sum[3] / cnt, mx
+            m.map.width,
+            m.map.height,
+            m.map.format,
+            m.map.addr,
+            m.map.wrap_s,
+            m.map.wrap_t,
+            m.map.mag_linear,
+            m.map.min_linear,
+            sum[0] / cnt,
+            sum[1] / cnt,
+            sum[2] / cnt,
+            sum[3] / cnt,
+            mx
         );
     }
     let v = &d.vertices[..relift_gpu_flipper::shader::VERTEX_FLOATS.min(d.vertices.len())];
@@ -216,6 +227,7 @@ fn c_copy(c: &Copy) -> RlflCopy {
         clear_rgba: c.clear_rgba,
         clear_zvalue: c.clear_z_value,
         frame: c.frame,
+        pixel_format: c.pixel_format,
     }
 }
 
@@ -260,6 +272,29 @@ pub unsafe extern "C" fn rlfl_new(
         sink,
         error: CString::default(),
     }))
+}
+
+/// Chooses how the fragment programs made from now on reach the EFB
+/// (`rlfl_pe`: 2 interlock, 3 ordered storage images);
+/// 0, or -1 for an unknown mode or a NULL front end.
+///
+/// # Safety
+///
+/// `g` is NULL or came from `rlfl_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlfl_set_pe(g: *mut Rlfl, mode: u32) -> c_int {
+    use relift_gpu_flipper::shader::Pe;
+    // SAFETY: the caller passes a live front end or NULL.
+    let Some(g) = (unsafe { g.as_mut() }) else {
+        return -1;
+    };
+    let pe = match mode {
+        2 => Pe::Interlock,
+        3 => Pe::Ordered,
+        _ => return -1,
+    };
+    g.gpu.set_pe(pe);
+    0
 }
 
 /// Frees a front end (NULL is a no-op).

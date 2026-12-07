@@ -51,8 +51,8 @@ pub struct Draw {
     /// [`shader::VERTEX_FLOATS`] floats a vertex, three a triangle, as
     /// [`setup::Setup::vertices`].
     pub vertices: Vec<f32>,
-    /// The register buffer ([`State::regs_words`]) with GEN_MODE's cull
-    /// bits cleared (setup has culled), then the triangles' records
+    /// The register buffer ([`State::regs_words`]), then the triangles'
+    /// records
     /// ([`setup::Setup::records`]).
     pub regs: Vec<u32>,
     /// The maps the programs sample, by map number.
@@ -88,6 +88,9 @@ pub struct Copy {
     pub clear_z_value: u32,
     /// Copies to the XFB so far, this one included.
     pub frame: u64,
+    /// The EFB's pixel format (PE_CONTROL, BP 0x43 bits 0-2): how its
+    /// colour words are packed.
+    pub pixel_format: u32,
 }
 
 /// What the stream makes, in stream order.
@@ -172,6 +175,7 @@ pub fn copy(st: &State, v: u32, frame: u64) -> Copy {
             | (ar >> 8 & 0xFF),
         clear_z_value: bp[0x51] & 0xFF_FFFF,
         frame,
+        pixel_format: bp[0x43] & 7,
     }
 }
 
@@ -189,19 +193,41 @@ pub fn read(mem: &[u8], addr: u32, n: usize) -> Vec<u8> {
 
 /// The front end: the decoder, the register files, the programs made so
 /// far and the textures decoded so far.
-#[derive(Default)]
 pub struct Gpu {
     dec: Decoder,
     st: State,
+    pe: shader::Pe,
     programs: HashMap<Config, Result<Arc<Programs>, Unsupported>>,
     textures: HashMap<u64, Arc<Vec<u8>>>,
     frame: u64,
+}
+
+impl Default for Gpu {
+    fn default() -> Gpu {
+        Gpu {
+            dec: Decoder::default(),
+            st: State::default(),
+            pe: shader::Pe::Interlock,
+            programs: HashMap::new(),
+            textures: HashMap::new(),
+            frame: 0,
+        }
+    }
 }
 
 /// Decoded textures kept before the cache starts over.
 const TEXTURES_KEPT: usize = 256;
 
 impl Gpu {
+    /// How the fragment programs made from now on reach the EFB (the host's
+    /// choice, [`shader::Pe`]); programs made before are dropped.
+    pub fn set_pe(&mut self, pe: shader::Pe) {
+        if pe != self.pe {
+            self.pe = pe;
+            self.programs.clear();
+        }
+    }
+
     /// The register files.
     pub fn state(&self) -> &State {
         &self.st
@@ -222,6 +248,7 @@ impl Gpu {
         let Gpu {
             dec,
             st,
+            pe,
             programs,
             textures,
             frame,
@@ -234,7 +261,7 @@ impl Gpu {
                     count,
                     data,
                 } => {
-                    let r = draw(s, *prim, *vat, *count, data, mem, programs, textures);
+                    let r = draw(s, *pe, *prim, *vat, *count, data, mem, programs, textures);
                     match r {
                         Ok(d) => sink(Event::Draw(&d)),
                         Err(u) => {
@@ -269,6 +296,7 @@ fn key(c: &Config) -> u64 {
 #[allow(clippy::too_many_arguments)]
 fn draw(
     s: &State,
+    pe: shader::Pe,
     prim: crate::Primitive,
     vat: u8,
     count: u16,
@@ -284,7 +312,7 @@ fn draw(
             Ok(Arc::new(Programs {
                 key: key(&c),
                 vert: shader::vertex(&c)?,
-                frag: shader::fragment(&c)?,
+                frag: shader::fragment(&c, pe)?,
             }))
         })
         .clone()?;
@@ -339,7 +367,6 @@ fn draw(
         });
     }
     let mut regs = s.regs_words();
-    regs[crate::state::REGS_BP as usize] &= !(3 << 14);
     regs.extend_from_slice(&set.records);
     Ok(Draw {
         programs: p,
@@ -404,6 +431,7 @@ mod tests {
                 clear_rgba: 0x4040_80ff,
                 clear_z_value: 0xffffff,
                 frame: 3,
+                pixel_format: 0,
             }
         );
         st.bp[0x43] = 1;

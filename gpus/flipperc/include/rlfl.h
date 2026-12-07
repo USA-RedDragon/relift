@@ -19,7 +19,7 @@ extern "C" {
 #endif
 
 /** @brief The ABI version this header describes; rlfl_abi() must equal it. */
-#define RLFL_ABI 1
+#define RLFL_ABI 2
 
 /** @brief Floats a vertex takes (relift_gpu_flipper::shader::VERTEX_FLOATS). */
 #define RLFL_VERTEX_FLOATS 32
@@ -88,7 +88,19 @@ typedef struct rlfl_copy {
     uint32_t clear_zvalue;
     /** @brief The frame count: copies to the XFB so far, this one included. */
     uint64_t frame;
+    /** @brief The EFB's pixel format (BP 0x43 bits 0-2): 1 RGBA6_Z24 packs colour words six bits a channel, A lowest;
+     *  the others R8G8B8, R highest, no alpha. */
+    uint32_t pixel_format;
 } rlfl_copy;
+
+/** @brief How the fragment programs reach the EFB, which they blend themselves (rlfl_set_pe). Each mode uses two
+ *  R32_UINT images, colour then depth, at descriptor bindings 9 and 10. */
+typedef enum rlfl_pe {
+    /** @brief Storage images in a fragment shader pixel interlock (ordered). */
+    RLFL_PE_INTERLOCK = 2,
+    /** @brief Storage images; the host separates primitives that may share a pixel with barriers. */
+    RLFL_PE_ORDERED = 3,
+} rlfl_pe;
 
 /** @brief The sink: what the host does for each event. Any member may be NULL. */
 typedef struct rlfl_sink {
@@ -98,6 +110,9 @@ typedef struct rlfl_sink {
     /** @brief PE_DONE (BP 0x45) or a token: the stream reached a finish; the machine raises its PE interrupt. */
     void (*finish)(void *user);
 } rlfl_sink;
+
+/** @brief Chooses the EFB access of the fragment programs made from now on (rlfl_pe); 0, or -1 for an unknown one. */
+int rlfl_set_pe(rlfl *g, uint32_t mode);
 
 /** @brief The library's ABI version (RLFL_ABI). */
 uint32_t rlfl_abi(void);

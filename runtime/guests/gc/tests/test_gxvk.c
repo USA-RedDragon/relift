@@ -1,8 +1,11 @@
 /**
  * @file test_gxvk.c
  * @brief The GameCube renderer (gxvk.c) on a real Vulkan device (lavapipe when it is installed): hand-written
- * draws in rlfl_draw form, with the pass-through programs of tests/gxvk (gxvk_spv.h), checked pixel by pixel in the
- * EFB and in the XFB frame. Each test skips, saying so, when the machine has no Vulkan device.
+ * draws in rlfl_draw form, with the stand-in programs of tests/gxvk (gxvk_spv.h), checked pixel
+ * by pixel in the EFB and in the XFB frame. The pixel engine (z test, blending, culling) runs in gpus/flipper's
+ * programs and is tested there; here the renderer's own parts: the EFB images, scissor, readback and the format's
+ * decode, the copy's clears, pipelines, and the ordered access's barriers. RELIFT_GC_PE picks the access (run once
+ * per access). Each test skips, saying so, when the machine has no Vulkan device.
  */
 #include "runner.h"
 
@@ -78,8 +81,8 @@ static void scene_init(scene *s, const quad *q)
     d->key = 0x6a7e57;
     d->vert = gxvk_test_vert;
     d->vert_words = sizeof gxvk_test_vert / 4;
-    d->frag = gxvk_test_frag;
-    d->frag_words = sizeof gxvk_test_frag / 4;
+    d->frag = gxvk_test_frag_image;
+    d->frag_words = sizeof gxvk_test_frag_image / 4;
     d->prim = RLFL_TRIANGLES;
     d->vertices = s->v;
     d->vertex_count = 6;
@@ -157,92 +160,6 @@ TEST(gxvk_feeds_the_register_buffer_and_vertex_colour_to_the_programs)
     rl_gxvk_destroy(g);
 }
 
-TEST(gxvk_keeps_the_nearer_quad_with_z_less_and_update)
-{
-    rl_gxvk *g = up();
-    if (!g)
-        return;
-    static scene a, b;
-    quad qa = { -1, -1, 1, 1, 0.25f, { 1, 1, 1, 1 } };
-    quad qb = { -1, -1, 1, 1, 0.75f, { 0, 0, 0, 1 } };
-    scene_init(&a, &qa);
-    scene_init(&b, &qb);
-    /* The EFB starts at depth 0: a quad tested LEQUAL is not drawn. */
-    a.regs[0x1100 + 0x40] = 1 | 3u << 1 | 1u << 4; /* enable, LEQUAL, update */
-    rl_gxvk_draw(g, &a.d);
-    uint8_t p0[4];
-    CHECK(rl_gxvk_read_efb(g, 480, 396, 1, 1, p0, NULL));
-    CHECK_EQ(p0[0], 0);
-    a.regs[0x1100 + 0x40] = 1 | 7u << 1 | 1u << 4; /* enable, ALWAYS, update */
-    b.regs[0x1100 + 0x40] = 1 | 1u << 1 | 1u << 4; /* enable, LESS, update */
-    rl_gxvk_draw(g, &a.d);
-    rl_gxvk_draw(g, &b.d);
-    uint8_t p[4];
-    float z = 0;
-    CHECK(rl_gxvk_read_efb(g, 480, 396, 1, 1, p, &z));
-    CHECK_EQ(p[0], 255); /* the near white quad stayed */
-    CHECK(z > 0.249f && z < 0.251f);
-    /* Without update the far black quad passes GREATER and is drawn, but writes no depth. */
-    b.regs[0x1100 + 0x40] = 1 | 4u << 1;
-    rl_gxvk_draw(g, &b.d);
-    CHECK(rl_gxvk_read_efb(g, 480, 396, 1, 1, p, &z));
-    CHECK_EQ(p[0], 0);
-    CHECK(z > 0.249f && z < 0.251f);
-    /* z off: a far white quad is drawn whatever the depth, and the depth stays. */
-    qa.z = 0.9f;
-    scene_init(&a, &qa);
-    rl_gxvk_draw(g, &a.d);
-    CHECK(rl_gxvk_read_efb(g, 480, 396, 1, 1, p, &z));
-    CHECK_EQ(p[0], 255);
-    CHECK(z > 0.249f && z < 0.251f);
-    rl_gxvk_destroy(g);
-}
-
-TEST(gxvk_blends_by_source_alpha_and_subtracts)
-{
-    rl_gxvk *g = up();
-    if (!g)
-        return;
-    static scene s;
-    quad q = FULL;
-    scene_init(&s, &q);
-    rl_gxvk_draw(g, &s.d); /* white at the bottom right */
-    q.rgba[0] = q.rgba[1] = q.rgba[2] = 0.0f;
-    q.rgba[3] = 0.5f;
-    scene_init(&s, &q);
-    /* blend on, colour update, src SRCALPHA (4), dst INVSRCALPHA (5) */
-    s.regs[0x1100 + 0x41] = 1 | 1u << 3 | 5u << 5 | 4u << 8;
-    rl_gxvk_draw(g, &s.d);
-    CHECK(near(px(g, 480, 396) | 0xFF, 0x808080FFu, 1));
-    /* subtract: dst - src, factors ignored: 128 - 64 */
-    q.rgba[0] = q.rgba[1] = q.rgba[2] = 0.25f;
-    q.rgba[3] = 1.0f;
-    scene_init(&s, &q);
-    s.regs[0x1100 + 0x41] = 1 | 1u << 3 | 1u << 11;
-    rl_gxvk_draw(g, &s.d);
-    CHECK(near(px(g, 480, 396) | 0xFF, 0x404040FFu, 1));
-    rl_gxvk_destroy(g);
-}
-
-TEST(gxvk_culls_by_gen_mode_with_clockwise_front_faces)
-{
-    rl_gxvk *g = up();
-    if (!g)
-        return;
-    static scene s;
-    scene_init(&s, &FULL);
-    s.regs[0x1100 + 0x00] = 3u << 14; /* cull all */
-    rl_gxvk_draw(g, &s.d);
-    CHECK_EQ(px(g, 480, 396), 0x00000000u);
-    s.regs[0x1100 + 0x00] = 2u << 14; /* cull front: the quad winds clockwise, so it goes */
-    rl_gxvk_draw(g, &s.d);
-    CHECK_EQ(px(g, 480, 396), 0x00000000u);
-    s.regs[0x1100 + 0x00] = 1u << 14; /* cull back: it stays */
-    rl_gxvk_draw(g, &s.d);
-    CHECK_EQ(px(g, 480, 396), 0xFFFFFFFFu);
-    rl_gxvk_destroy(g);
-}
-
 TEST(gxvk_clips_to_the_scissor_box)
 {
     rl_gxvk *g = up();
@@ -257,13 +174,14 @@ TEST(gxvk_clips_to_the_scissor_box)
     rl_gxvk_draw(g, &s.d);
     CHECK_EQ(px(g, 400, 300), 0xFFFFFFFFu);
     CHECK_EQ(px(g, 499, 349), 0xFFFFFFFFu);
-    CHECK_EQ(px(g, 399, 300), 0u);
-    CHECK_EQ(px(g, 500, 349), 0u);
-    CHECK_EQ(px(g, 450, 350), 0u);
+    /* Untouched pixels: zero words, read as RGB8 with alpha 255. */
+    CHECK_EQ(px(g, 399, 300), 0xFFu);
+    CHECK_EQ(px(g, 500, 349), 0xFFu);
+    CHECK_EQ(px(g, 450, 350), 0xFFu);
     rl_gxvk_destroy(g);
 }
 
-TEST(gxvk_builds_one_pipeline_per_key_and_state_and_uploads_a_texture_once)
+TEST(gxvk_builds_one_pipeline_per_key_and_uploads_a_texture_once)
 {
     rl_gxvk *g = up();
     if (!g)
@@ -272,11 +190,14 @@ TEST(gxvk_builds_one_pipeline_per_key_and_state_and_uploads_a_texture_once)
     scene_init(&s, &FULL);
     rl_gxvk_draw(g, &s.d);
     rl_gxvk_draw(g, &s.d);
+    /* BP state is the program's business: the same key, the same pipeline. */
     s.regs[0x1100 + 0x40] = 1 | 7u << 1 | 1u << 4;
+    rl_gxvk_draw(g, &s.d);
+    s.d.key++;
     rl_gxvk_draw(g, &s.d);
     rl_gxvk_stats st;
     rl_gxvk_get_stats(g, &st);
-    CHECK_EQ(st.draws, 3);
+    CHECK_EQ(st.draws, 4);
     CHECK_EQ(st.pipelines, 2);
     CHECK_EQ(st.textures, 1);
     rl_gxvk_destroy(g);
@@ -349,5 +270,59 @@ TEST(gxvk_copies_to_the_xfb_clears_the_rectangle_and_dumps_the_frame)
     free(img);
     unlink(path);
     rmdir(dir);
+    rl_gxvk_destroy(g);
+}
+
+TEST(gxvk_clears_rgba6_words_by_the_copys_masks)
+{
+    rl_gxvk *g = up();
+    if (!g)
+        return;
+    static scene s;
+    scene_init(&s, &FULL);
+    s.regs[0x1100 + 0x43] = 1; /* RGBA6_Z24 */
+    rl_gxvk_draw(g, &s.d);
+    /* Clear alpha only (to 0x40) in a 4x4 rectangle, no XFB copy (to a texture): six bits a channel, A lowest. The
+     * stand-in wrote the red texel's RGB8 word 0xFF0000 there, read as RGBA6 fields R 63, G 48, B 0, A 0; the clear
+     * keeps the colour bits and sets A to 0x40 >> 2 = 16, read back (16 << 2) | (16 >> 4) = 0x41. */
+    rlfl_copy c = { .to_texture = 1, .src = { 8, 8, 4, 4 }, .clear_alpha = 1, .clear_rgba = 0x00000040u,
+                    .pixel_format = 1 };
+    rl_gxvk_copy(g, &c);
+    CHECK_EQ(px(g, 9, 9), 0xFFC30041u);
+    CHECK_EQ(px(g, 12, 9), 0xFFC30000u);
+    /* Clear colour only to (0x80, 0x40, 0x20): alpha stays. */
+    c.clear_alpha = 0;
+    c.clear_color = 1;
+    c.clear_rgba = 0x804020FFu;
+    rl_gxvk_copy(g, &c);
+    CHECK_EQ(px(g, 9, 9), 0x82412041u);
+    /* Depth only. */
+    c.clear_color = 0;
+    c.clear_z = 1;
+    c.clear_zvalue = 0x123456;
+    rl_gxvk_copy(g, &c);
+    uint8_t p[4];
+    float z = 0;
+    CHECK(rl_gxvk_read_efb(g, 9, 9, 1, 1, p, &z));
+    CHECK(z == (float)0x123456 / 16777215.0f);
+    CHECK_EQ(p[0], 0x82);
+    rl_gxvk_destroy(g);
+}
+
+TEST(gxvk_orders_overlapping_triangles_with_barriers)
+{
+    rl_gxvk *g = up();
+    if (!g)
+        return;
+    static scene s;
+    scene_init(&s, &FULL);
+    /* Two triangles sharing the diagonal: under the ordered access the second waits for the first. The others
+     * order in hardware and count no barriers. */
+    rl_gxvk_draw(g, &s.d);
+    rl_gxvk_stats st;
+    rl_gxvk_get_stats(g, &st);
+    CHECK_EQ(st.barriers, rl_gxvk_pe(g) == RLFL_PE_ORDERED ? 1u : 0u);
+    CHECK_EQ(px(g, 160, 132), 0xFF0000FFu);
+    CHECK_EQ(px(g, 480, 396), 0xFFFFFFFFu);
     rl_gxvk_destroy(g);
 }
