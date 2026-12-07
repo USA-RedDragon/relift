@@ -114,3 +114,58 @@ The known answers are `gpus/sm86/tests/kat/maxwell.rs` (each Maxwell word
 lowered and run by the SPIR-V interpreter against a reference written from
 the definitions above) and the lowering texts in `tests/lowering.rs` and
 `tests/flow.rs`.
+
+## Compute (2026-12-07)
+
+After the boot's language screen Scarlet stops on three refused compute
+programs (21f5f610, ad41b8f6, dbbf1482) of the 4,218 it records. Their
+refusals: `S2R` of the thread, workgroup and lane ids and the lane masks,
+`IADD.CC` in a program that reads the zero, sign or overflow flag, `LDG` of
+size 7 (UB128), `VOTE.ALL`, `FLO`, `POPC`, `ATOM.ADD` and `VMNMX`. The
+compute forms are lowered whole, not only these words: every special register
+both read the same way, VOTE, FLO, POPC, LDS and STS of every size, ATOMS,
+ATOM and RED of every operation and type both GPUs share, BAR.SYNC, MEMBAR
+and VMNMX; LOWERING.md has each row with its sources.
+
+- **S2R** (0 lane id, 0x21 to 0x23 thread ids, 0x25 to 0x27 workgroup ids,
+  0x38 to 0x3c the lane masks): Ryujinx's `SReg` numbers and its S2r's
+  reading (ThreadId, CtaId, the subgroup id and masks), envydis's sreg names;
+  a warp is 32 lanes on Maxwell and on the 3090.
+- **IADD.CC** with every flag: Ryujinx's `SetIaddFlags` (carry `d < a`, with
+  `.X` `d < a || d == a && carry in`; overflow `(d ^ a) & ~(a ^ b)`
+  negative; zero and sign of `d`, the zero flag and-ed with the old one for
+  `.X`, `SetZnFlags`).
+- **LDG UB128**: envydis prints size 7 as `u b128`; Ryujinx's
+  `GetVectorCount` loads four words for both B128 and UB128.
+- **VOTE**: Ryujinx's Vote (vote to VpDest, ballot to Dest), envydis's
+  `vote` fields, nouveau's `emitVOTE`.
+- **FLO, POPC**: Ryujinx's EmitFlo and EmitPopc; the inversion is bit 40
+  (envydis's `inv`, nouveau's `emitINV(0x28)`), `.SH` bit 41.
+- **ATOM, RED, ATOMS**: Ryujinx's Atom, Red and Atoms with nouveau's
+  `emitATOM`, `emitRED` and `emitATOMS` for the type and operation numbers;
+  the two disagree on type 4 (F16x2 against B128), which stops, and Ryujinx
+  reads RED's offset unsigned where ATOM's is signed, so a RED offset with
+  bit 19 set stops. INC and DEC are PTX's `atom.inc` and `atom.dec`.
+  Compare-and-swap stops: Ryujinx has no emitter, and nouveau's
+  `handleCasExch` notes the Maxwell instruction can return the new value.
+- **BAR**: envydis's `bar` operand table (bit 44 an immediate barrier id,
+  bit 43 an immediate thread count) and Ryujinx's AFixBar and BFixBar agree;
+  nouveau's `emitBAR` writes the id's flag at bit 43 instead. Only SYNC
+  without a thread count lowers; no Scarlet program has a BAR.
+- **VMNMX**: Ryujinx's Vmnmx (selects, `Mn` at bit 56 for the maximum, the
+  secondary operations); envydis names the selects and secondary operations.
+  Mixed signedness and `.SAT` stop.
+
+Sources added: envytools `envydis/gm107.c` (master), Mesa nouveau
+`nv50_ir_emit_gm107.cpp` and `nv50_ir_lowering_nvc0.cpp` (main), Ryujinx's
+shader translator `Instructions/*.cs` and `Decoders/InstDecoders.cs` (a fork
+at 4930dce). Facts only.
+
+The known answers are in `gpus/sm86/tests/kat/maxwell.rs`: single-lane runs
+for the arithmetic and memory forms, and workgroup runs (64 lanes, two warps)
+for the ids, VOTE, the barrier and contended atomics. The SPIR-V interpreter
+gained the atomic operations the forms need (min, max, and, or, xor, sub),
+`OpSpecConstantOp` for array sizes, and its compare-exchange now reads its
+value and comparator from operands 4 and 5 (it read 5 and 6). VOTE runs on
+the translator's workgroup-memory warp path, since the interpreter has no
+subgroup votes.

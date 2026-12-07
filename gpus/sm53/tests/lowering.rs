@@ -44,7 +44,7 @@ fn a_program_names_each_form_that_stops_once() {
     let masked = 0x0100_0000_0007_0000u64;
     let mov = masked | 0xf000;
     let exit = 0xe300_0000_0007_000fu64;
-    let unchecked = maxwell(Op::Atom, Src::None, &[]).word;
+    let unchecked = maxwell(Op::Al2p, Src::None, &[]).word;
     for w in [0u64, masked, mov, masked, unchecked, unchecked, exit, exit] {
         b.extend(w.to_le_bytes());
     }
@@ -55,7 +55,7 @@ fn a_program_names_each_form_that_stops_once() {
         names,
         [
             ("MOV", 8, "MOV32I with a lane mask other than 0xf"),
-            ("ATOM", 40, "no semantic check yet")
+            ("AL2P", 40, "no semantic check yet")
         ]
     );
 }
@@ -700,7 +700,7 @@ fn compare_and_conversion_forms_lower_by_their_fields() {
             "MOV R3, 0x3f800000",
         ),
         (
-            maxwell(Op::S2r, Src::None, &[("Dest", 3), ("SReg", 0)]),
+            maxwell(Op::S2r, Src::None, &[("Dest", 3), ("SReg", 1)]),
             "stop: S2R of a special register no draw value is known for",
         ),
         (maxwell(Op::Votevtg, Src::None, &[]), "NOP"),
@@ -1379,6 +1379,223 @@ fn census_forms_lower_to_these_instructions() {
         (
             maxwell(Op::S2r, Src::None, &[("Dest", 1), ("SReg", 0x12)]),
             "pseudo S2R.YDIR R1",
+        ),
+    ];
+    for (i, want) in cases {
+        assert_eq!(sm86_text(&lower(i)), *want, "{:016x}", i.word);
+    }
+}
+
+/// The compute forms Scarlet's census uses, and the rest of each form's cases, lower to these instructions; the
+/// cases the sources do not settle stop.
+#[test]
+fn compute_forms_lower_to_these_instructions() {
+    let cases: &[(Inst, &str)] = &[
+        (
+            maxwell(Op::S2r, Src::None, &[("Dest", 2), ("SReg", 33)]),
+            "S2R R2, SR_TID.X",
+        ),
+        (
+            maxwell(Op::S2r, Src::None, &[("Dest", 48), ("SReg", 37)]),
+            "S2R R48, SR_CTAID.X",
+        ),
+        (
+            maxwell(Op::S2r, Src::None, &[("Dest", 7), ("SReg", 0)]),
+            "S2R R7, SR_LANEID",
+        ),
+        (
+            maxwell(Op::S2r, Src::None, &[("Dest", 21), ("SReg", 57)]),
+            "S2R R21, SR_LTMASK",
+        ),
+        (
+            maxwell(Op::S2r, Src::None, &[("Dest", 1), ("SReg", 40)]),
+            "stop: S2R of a special register no draw value is known for",
+        ),
+        (
+            maxwell(
+                Op::Vote,
+                Src::None,
+                &[("Dest", 16), ("VpDest", 7), ("SrcPred", 7), ("VoteMode", 0)],
+            ),
+            "VOTE.ALL R16, PT, PT",
+        ),
+        (
+            maxwell(
+                Op::Vote,
+                Src::None,
+                &[
+                    ("Dest", 255),
+                    ("VpDest", 1),
+                    ("SrcPred", 2),
+                    ("SrcPredInv", 1),
+                    ("VoteMode", 2),
+                ],
+            ),
+            "VOTE.EQ RZ, P1, !P2",
+        ),
+        (
+            maxwell(Op::Flo, Src::Reg, &[("Dest", 18), ("SrcB", 16)]),
+            "FLO.U32 R18, R16",
+        ),
+        (
+            maxwell(
+                Op::Flo,
+                Src::Reg,
+                &[("Dest", 18), ("SrcB", 16), ("Signed", 1), ("Sh", 1)],
+            ),
+            "stop: FLO.SH of a signed source",
+        ),
+        (
+            maxwell(
+                Op::Popc,
+                Src::Reg,
+                &[("Dest", 17), ("SrcB", 16), ("NegB", 1)],
+            ),
+            "POPC R17, ~R16",
+        ),
+        (
+            maxwell(
+                Op::Atom,
+                Src::None,
+                &[
+                    ("Dest", 7),
+                    ("SrcA", 6),
+                    ("SrcB", 17),
+                    ("Size", 0),
+                    ("Op", 0),
+                    ("E", 1),
+                ],
+            ),
+            "ATOMG.E.ADD.STRONG.GPU PT, R7, [R6.64], R17",
+        ),
+        (
+            maxwell(
+                Op::Atom,
+                Src::None,
+                &[
+                    ("Dest", 7),
+                    ("SrcA", 6),
+                    ("SrcB", 17),
+                    ("Size", 4),
+                    ("Op", 0),
+                    ("E", 1),
+                ],
+            ),
+            "stop: an atomic type the sources disagree on (F16x2 or B128)",
+        ),
+        (
+            maxwell(
+                Op::Red,
+                Src::None,
+                &[
+                    ("SrcB", 3),
+                    ("SrcA", 4),
+                    ("Imm20", 0x10),
+                    ("RedSize", 1),
+                    ("RedOp", 2),
+                    ("E", 1),
+                ],
+            ),
+            "RED.E.MAX.S32.STRONG.GPU [R4.64+0x10], R3",
+        ),
+        (
+            maxwell(
+                Op::Atoms,
+                Src::None,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("SrcB", 3),
+                    ("Imm22", 0x3f_ffff),
+                    ("AtomOp", 8),
+                ],
+            ),
+            "ATOMS.EXCH R1, [R2-0x4], R3",
+        ),
+        (
+            maxwell(
+                Op::Lds,
+                Src::None,
+                &[("Dest", 4), ("SrcA", 255), ("LsSize", 6), ("Imm24", 0x40)],
+            ),
+            "LDS.128 R4, [0x40]",
+        ),
+        (
+            maxwell(
+                Op::Sts,
+                Src::None,
+                &[("Dest", 4), ("SrcA", 9), ("LsSize", 1), ("Imm24", 3)],
+            ),
+            "STS.S8 [R9+0x3], R4",
+        ),
+        (
+            maxwell(
+                Op::Ldg,
+                Src::None,
+                &[
+                    ("Dest", 0),
+                    ("SrcA", 60),
+                    ("LsSize", 7),
+                    ("CacheOp", 2),
+                    ("Imm24", 0xb0),
+                    ("E", 1),
+                ],
+            ),
+            "LDG.E.128 R0, [R60.64+0xb0]",
+        ),
+        (
+            maxwell(
+                Op::Bar,
+                Src::None,
+                &[("SrcA", 0), ("AFixBar", 1), ("Imm12", 0xff), ("SrcPred", 7)],
+            ),
+            "BAR.SYNC 0x0",
+        ),
+        (
+            maxwell(
+                Op::Bar,
+                Src::None,
+                &[("SrcA", 0), ("AFixBar", 1), ("BFixBar", 1), ("SrcPred", 7)],
+            ),
+            "stop: BAR with a thread count",
+        ),
+        (
+            maxwell(Op::Membar, Src::None, &[("Membar", 1)]),
+            "MEMBAR.GPU",
+        ),
+        (
+            maxwell(
+                Op::Vmnmx,
+                Src::None,
+                &[
+                    ("Dest", 5),
+                    ("SrcA", 15),
+                    ("SrcB", 13),
+                    ("SrcC", 16),
+                    ("ASelect", 6),
+                    ("BSelect", 6),
+                    ("VideoOp", 6),
+                    ("Mn", 1),
+                    ("BVideo", 1),
+                ],
+            ),
+            "pseudo VMNMX R5, R15, R13, R16, 0x6, 0x6, 0x6, 0x1",
+        ),
+        (
+            maxwell(
+                Op::Vmnmx,
+                Src::None,
+                &[
+                    ("Dest", 5),
+                    ("SrcA", 15),
+                    ("SrcB", 13),
+                    ("SrcC", 16),
+                    ("ASelect", 6),
+                    ("BSelect", 14),
+                    ("BVideo", 1),
+                ],
+            ),
+            "stop: VMNMX of a signed and an unsigned operand",
         ),
     ];
     for (i, want) in cases {

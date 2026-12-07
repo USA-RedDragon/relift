@@ -506,7 +506,8 @@ fn a_neu_branch_after_an_iset_that_wrote_the_code_tests_its_result() {
     assert_eq!(t[0], "ISET.EQ.U32.AND.CCZ R1, R0, R2, PT, 0x2000");
     assert_eq!(t[1], "BRA P29, 0x30");
     translates(&p);
-    // A carry write in a program that reads the zero or sign flag: the lowering keeps only the add's carry.
+    // A carry write in a program that reads the zero or sign flag: the pseudo-instruction IADD3.CCF writes every
+    // flag and computes the test's predicate again.
     let adds = || I {
         src: Src::Reg,
         ..i(
@@ -520,10 +521,9 @@ fn a_neu_branch_after_an_iset_that_wrote_the_code_tests_its_result() {
         mov(0, 1),
         i(Op::Exit, &[T]),
     ]);
-    assert_eq!(
-        reasons(&q),
-        ["condition code carry write in a program that reads the zero, sign or overflow flag"]
-    );
+    assert!(reasons(&q).is_empty());
+    assert_eq!(lowered(&q)[0], "IADD3.CCF R1, R0, R2, 0x2000");
+    translates(&q);
     // The carry alone: HS (22) reads the carry predicate itself.
     let hs = fragment(&[
         adds(),
