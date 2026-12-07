@@ -190,13 +190,11 @@ The NVN2 graphics layer and the services it needs are in the coordinate-first li
 - Where: `guests/gba/analyze` (RAM-code prediction); a build-time boot trace with EWRAM as a watched range is the other route (the GameCube lane's `core/analyze` trace, branch gc-wii).
 - Verify: `doom.gba` runs past frame 4 headless with `misses 0` (`--stats`).
 
-#### The sound unit (large)
+#### Sound unit: game-level proof over one alignment (small, check first)
 
-- Missing: the GBA machine has no sound unit. `runtime/guests/gba/fifo.c` models the two Direct Sound FIFOs only as far as they time the sound DMA; the bytes are never played, the four PSG channels are register storage, and `runtime/guests/gba/run/gbamain.c` has no audio output or `--wav`.
-- Why: a GBA program is silent. Sound is the largest missing piece of the machine.
-- Where: `runtime/guests/gba/io.c` (the `apu` slot, `RL_GBA_SLOT_APU`), `fifo.c`, `runtime/guests/gba/run/gbamain.c`; model it on the NDS sound unit (`runtime/guests/nds/sound.c`) and the Master System PSG (`runtime/guests/sms/psg.c`).
-- Read first: GBATEK sound sections; ares (ISC) for ported behavior with its notice per file.
-- Verify: the NanoBoyAdvance oracle already reports audio hashes (`relift-check --oracle nba rom`); compare sample for sample on public test ROMs, as the PSG is compared with ares (`check/oracle/ares/psg-compare.py`).
+- Missing: a full game run is not yet shown sample-exact against the oracle at one alignment. On a 3600-frame input run of one game, the mixer output equals NanoBoyAdvance sample for sample in two stretches (a constant lag of 1106 samples, then a constant lag of 2 after samples 0.6M to 0.72M); the lag change in that span is unexplained and the input alignment between the two runs is assumed, not shown.
+- Where: `runtime/guests/gba/apu.c`, `runtime/guests/gba/tests/test_apu.c` (eight register scripts already match exactly), `check/oracle/nba`.
+- Verify: replay the same input frame-exactly on both (by cycle, not by frame count) and compare the mixer hash over the whole run.
 
 #### Cartridge GPIO: clock, solar sensor, gyroscope, tilt, rumble (medium)
 
