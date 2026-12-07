@@ -273,11 +273,11 @@ handling in `relift_gpu_nv::translate::pseudo`.
 | SULD_D | stop | | no semantic check yet |
 | SULD_B | stop | | no semantic check yet |
 | SULD | stop | | no semantic check yet |
-| SURED_B | stop | | no semantic check yet |
+| SURED_B | exact | SURED | Ryujinx's EmitSured (bindless) applies the operation with Dest to the 32-bit texel at the coordinates from SrcA on of the image of the handle in SrcC and writes no register; SM86 SURED.D of the same dimension, operation and type does the same from Ra, Rb and Rc. The operation codes (ADD, MIN, MAX, AND, OR, XOR) and types (U32, S32) are the same in both. INC, DEC, other types, .BA and .TRAP stop. The census word's fields (Dest R0, SrcA R10, SrcC R1, 2D, MAX, U32, IGN) lower to SURED.D.2D.MAX.IGN [R10], R0, R1 |
 | SURED | stop | | no semantic check yet |
 | SUST_DB | stop | | no semantic check yet |
 | SUST_D | stop | | no semantic check yet |
-| SUST_B | stop | | no semantic check yet |
+| SUST_B | exact | SUST | Ryujinx's EmitSust (bindless) stores the RGBA mask's components from Dest on at the coordinates from SrcA on (x, y, then the layer) through the image of the handle in SrcC, in the image's format; SM86 SUST.P of the same dimension takes the coordinates from Ra, the data from Rb and the handle from Rc, and the dimension codes are the same in both (1D, 1D_BUFFER, 1D_ARRAY, 2D, 2D_ARRAY, 3D). The four-component mask only; fewer components, .TRAP and cache operations other than .WB stop. The census word's fields (Dest R4, SrcA R0, SrcC R2, 2D, IGN, WB, RGBA) lower to SUST.P.2D.IGN [R0], R4, R2 |
 | SUST | stop | | no semantic check yet |
 | SYNC | exact | BRA | for one thread a pop is a jump to the entry it pops (a BRK unwinds the SSY entries above its PBK, as Ryujinx's decoder does); Ryujinx emits a branch when the pop has one target, and the control-flow pass lowers only those, under the same guard; on a flag test (see BRA) the BRA takes the test's predicate as its own. A pop with more than one target or none, a test on a pop with more than one target and the clip state tests stop (tests/flow.rs) |
 | TEX | exact | TEX | SM86 TEX on the bound handle c[2][TidB * 4] (TEX) or a register handle (TEX.B), same dimension, LOD mode (none, LZ, LB, LL), offsets, depth compare and component mask. Ryujinx's TEX takes the array index and coordinates from Ra on and the handle, LOD or bias, offsets and depth reference from Rb on, the order the SM86 translator reads; Maxwell writes the components to Rd on, SM86 to Rd, Rd + 1, Rd2 = Rd + 2, Rd + 3. Operands equal envydis on every census word. .LC, the array LOD modes, .NDV, a sparse predicate and the 3D array stop |
@@ -315,4 +315,4 @@ handling in `relift_gpu_nv::translate::pseudo`.
 | XMAD C | pseudo | XMAD | Ryujinx's EmitXmad: the selected 16-bit halves of A and B (HiloA, HiloB; XmadI's Imm16 is B's low half), zero- or sign-extended (ASigned, BSigned), multiplied, shifted left 16 with PSL, plus C by the C mode (whole, CLO, CHI, CBCC adds B << 16, CSFU subtracts the halves' sign bits << 16), with MRG the high half replaced by B's low half; XmadRc takes B from SrcC and C from the constant, without PSL and MRG. The translator's XMAD pseudo-instruction computes the same. .X and .CC stop |
 | XMAD RC | pseudo | XMAD | Ryujinx's EmitXmad: the selected 16-bit halves of A and B (HiloA, HiloB; XmadI's Imm16 is B's low half), zero- or sign-extended (ASigned, BSigned), multiplied, shifted left 16 with PSL, plus C by the C mode (whole, CLO, CHI, CBCC adds B << 16, CSFU subtracts the halves' sign bits << 16), with MRG the high half replaced by B's low half; XmadRc takes B from SrcC and C from the constant, without PSL and MRG. The translator's XMAD pseudo-instruction computes the same. .X and .CC stop |
 
-293 forms: 95 exact, 16 exact and pseudo, 26 pseudo, 156 stop.
+293 forms: 97 exact, 16 exact and pseudo, 26 pseudo, 154 stop.
