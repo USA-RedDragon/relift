@@ -460,14 +460,14 @@ jobs:
           key: apt-lavapipe${{ matrix.part == 'linux' && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}-${{ github.job }}-${{ strategy.job-index }}
 
       - name: Restore the zig archive
-        if: matrix.part == 'linux'
+        if: matrix.part == 'linux' || matrix.part == 'rest'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/zig-x86_64-linux-*.tar.xz
           key: zig-${{ hashFiles('scripts/ci/lib.sh') }}
 
-      - name: Install the pinned zig for the static corpus programs
-        if: matrix.part == 'linux'
+      - name: Install the pinned zig for the static corpus programs and the CPU-exact program
+        if: matrix.part == 'linux' || matrix.part == 'rest'
         run: scripts/ci/install-zig.sh
 
       - name: Restore the compiled libraries of the dynamic program

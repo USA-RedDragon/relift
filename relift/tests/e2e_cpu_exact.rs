@@ -140,6 +140,6 @@ fn the_guest_computes_the_same_for_every_host_cpu() {
 fn the_program_binary_is_what_its_source_builds_to() {
     match tiny::cpuexact_matches_source() {
         Some(same) => assert!(same, "run `sh relift/tests/tiny/cpuexact.sh`"),
-        None => relift_build::skip_test("no clang, ld.lld or llvm-objcopy on PATH"),
+        None => relift_build::skip_test("no zig on PATH"),
     }
 }
