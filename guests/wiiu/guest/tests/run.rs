@@ -467,3 +467,63 @@ fn the_gx2_cull_frame_is_cemus() {
     let n = differing_by_the_export_rule(&ours, &cemu, &dump);
     assert_eq!(n, 0, "{n} pixels differ from Cemu's frame");
 }
+
+/// `fixture/gx2_blend/main.c`: four vertical strips drawn over a cleared TV
+/// (0.2, 0.4, 0.6, 1) with CB blending on target 0: red at alpha 1/2 and
+/// green at alpha 1/4 under SRC_ALPHA / INV_SRC_ALPHA, white at alpha 1/2
+/// under ONE / ONE (alpha SRC_ALPHA / ZERO), white under BLEND_FACTOR / ZERO
+/// with the constant (1/4, 1/2, 3/4, 1). The guide gives no blend-unit
+/// precision, so relift blends on the host GPU (approximate): this compares
+/// TV frame 2 on llvmpipe with Cemu's F12 capture (Cemu blends on its host
+/// too) and reports the per-channel difference; it is not required to be 0.
+#[test]
+fn the_gx2_blend_frame_is_close_to_cemus() {
+    let dump = tmp("wiiu-blend-dump");
+    let _ = std::fs::remove_file(dump.join("tv-0002.png"));
+    let content = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixture/gx2_blend");
+    let lib = r700_lib();
+    let (_, log) = run_rpx_with(
+        "gx2_blend",
+        include_bytes!("fixture/gx2_blend/gx2_blend.rpx"),
+        &[
+            ("RELIFT_WIIU_FRAMES", "2"),
+            ("RELIFT_WIIU_DUMP_FRAMES", "2"),
+            ("RELIFT_WIIU_VSYNC", "free"),
+            ("RELIFT_WIIU_CONTENT", content),
+            ("RELIFT_VK_DEVICE", "llvmpipe"),
+            ("RELIFT_WIIU_DUMP", dump.to_str().expect("a UTF-8 path")),
+        ],
+        Some(&lib),
+    );
+    assert!(
+        log.contains("gx2: draws run on llvmpipe"),
+        "the draws did not run on llvmpipe (install Mesa's lavapipe):\n{log}"
+    );
+    let ours = png_rgb(&dump.join("tv-0002.png"));
+    let cemu = png_rgb(std::path::Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixture/expected/gx2_blend-cemu-tv.png"
+    )));
+    assert_eq!((ours.0, ours.1), (cemu.0, cemu.1));
+    // Per channel: pixels that differ and the largest difference.
+    let mut differ = [0usize; 3];
+    let mut worst = [0u8; 3];
+    let mut pixels = 0usize;
+    for (a, b) in ours.2.chunks(3).zip(cemu.2.chunks(3)) {
+        pixels += usize::from(a != b);
+        for c in 0..3 {
+            let d = a[c].abs_diff(b[c]);
+            differ[c] += usize::from(d != 0);
+            worst[c] = worst[c].max(d);
+        }
+    }
+    eprintln!(
+        "gx2_blend vs Cemu: {pixels} of {} pixels differ; per channel R/G/B differing {differ:?}, largest difference {worst:?}",
+        ours.2.len() / 3
+    );
+    // Both blend on a host GPU's float-to-UNORM path: a rounding step.
+    assert!(
+        worst.iter().all(|&w| w <= 1),
+        "blending differs from Cemu by more than one step: {worst:?}"
+    );
+}
