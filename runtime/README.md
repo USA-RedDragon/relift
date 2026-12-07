@@ -589,6 +589,22 @@ exported symbol's. The intervals come from the context switch records, since sim
 out; an interval it did not sample shows as `(no stack sampled)`. `--others` keeps frames of other libraries (the
 driver, libc) by their symbols. `python3 -I runtime/tools/test_offcpu.py` tests it.
 
+## Native against lifted, per guest function (Windows)
+
+`runtime/tools/win_profdiff.py` puts the cycles of each guest function of one Windows module side by side, natively
+and lifted, from two `perf record -e cycles:u` runs dumped with
+`perf script --show-mmap-events -F comm,pid,tid,ip,dso,period`:
+
+    python3 -I runtime/tools/win_profdiff.py --native native.script.gz --guest <game>/mono-2.0-bdwgc.dll \
+        --lifted lifted.script.gz --image <build>/windows-x64/bin/mono-2.0-bdwgc.dll \
+        --host <build>/windows-x64/m/1/host.dll --pdb <build>/windows-x64/m/1/host.pdb
+
+Native samples are named by the guest's `.pdata`, with chained entries (hot and cold parts of one function) counted
+under their primary function; lifted samples by the build's PDB procedures, `win_<guest address>[_partN]`, under the
+`.pdata` function holding that address. Without the chaining, a split function's body looks like code the native
+run never executes. The first line gives each side's total and the share of samples it named.
+`python3 -I runtime/tools/test_win_profdiff.py` tests it.
+
 ## Running a lifted Linux program on Android
 
 `relift build --target android-arm64` of a Linux project makes an app library but no app.
