@@ -14,7 +14,9 @@
 //! libc's 34 shards took 131 CPU seconds there against 1119 at the release
 //! build's -O2. The static programs keep the release build, so the corpus
 //! still runs code the optimizer compiled. The dynamic program is not run on
-//! macOS: it needs a glibc arm64 Linux cross toolchain and sysroot.
+//! macOS: it needs a glibc arm64 Linux cross toolchain and sysroot. The
+//! same program's lift and emit also have a peak memory bound
+//! ([`LIFT_PEAK_MIB`]).
 
 mod tiny;
 
@@ -522,5 +524,106 @@ fn dynamic_corpus_programs_print_what_they_printed_on_arm64_linux() {
             .expect("a status");
         assert_eq!(out.status.code(), Some(code), "{name}");
     }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The most resident memory, in MiB, that lifting and emitting the dynamic
+/// corpus program `shared_lib.dyn` with its glibc libraries (11 modules,
+/// 2.6 MiB of executable code) may take at `-j 4`, hot and cold copies
+/// included. Measured at 288 MiB with the test profile's relift, cold and
+/// warm cache alike: about 45 MiB is the relift binary and the loaded
+/// images, about 60 MiB the emit store's bounded queue of compressed frames
+/// and its encoders, and the rest the outlines and the per-worker emit
+/// state. The bound leaves about 40% for host and allocator differences; a
+/// change that holds a module's lifted code or a shard's C again goes well
+/// past it.
+const LIFT_PEAK_MIB: u64 = 400;
+
+#[test]
+fn lifting_glibc_stays_under_its_memory_bound() {
+    if !cfg!(target_os = "linux") {
+        eprintln!("not run: the peak is read from /proc, which only Linux has");
+        return;
+    }
+    if relift_build::find_tool("aarch64-linux-gnu-gcc").is_none() {
+        assert!(
+            std::env::var_os("RELIFT_LINUX_REQUIRE").is_none(),
+            "RELIFT_LINUX_REQUIRE is set and aarch64-linux-gnu-gcc is missing"
+        );
+        relift_build::skip_test("no aarch64-linux-gnu-gcc on PATH");
+        return;
+    }
+    let sysroot = cross_sysroot();
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../guests/linux/guest/corpus");
+    let root = tiny::scratch("e2e-linux-mem");
+    std::fs::create_dir_all(&root).expect("the scratch dir is creatable");
+    let programs = root.join("programs");
+    let status = relift_proc::command("sh")
+        .arg(corpus.join("build.sh"))
+        .arg(&programs)
+        .env("ONLY_DYNAMIC", "1")
+        .env("AARCH64_GCC", "aarch64-linux-gnu-gcc")
+        .status()
+        .expect("build.sh runs");
+    assert!(status.success());
+    let project = root.join("sample");
+    std::fs::create_dir_all(&project).expect("the project dir is creatable");
+    let cache = root.join("cache").display().to_string();
+    let image = programs.join("shared_lib.dyn").display().to_string();
+    let out = tiny::relift(
+        &project,
+        &[
+            "--cache-dir",
+            &cache,
+            "import",
+            "--sysroot",
+            &sysroot,
+            &image,
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // RELIFT_MEM_LOG=stop logs each phase's peak and ends the build after
+    // the cold emit, before any compile.
+    let out = tiny::relift_env(
+        &project,
+        &["--cache-dir", &cache, "-j", "4", "build"],
+        &[
+            ("RELIFT_MEM_LOG", "stop"),
+            ("RELIFT_EMIT_COLD", "true"),
+            ("RELIFT_TEST_SEED", "off"),
+        ],
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("stopped after the lift"), "{stderr}");
+    let peaks: Vec<(String, u64)> = stderr
+        .lines()
+        .filter_map(|l| {
+            let (phase, rest) = l.strip_prefix("mem: ")?.split_once(": peak ")?;
+            Some((phase.to_string(), rest.split(' ').next()?.parse().ok()?))
+        })
+        .collect();
+    let phases: Vec<&str> = peaks.iter().map(|(p, _)| p.as_str()).collect();
+    assert_eq!(
+        phases,
+        [
+            "load",
+            "discover",
+            "escapes",
+            "supersets and mode",
+            "emit",
+            "cold emit"
+        ],
+        "{stderr}"
+    );
+    let (phase, peak) = peaks.iter().max_by_key(|p| p.1).expect("phases");
+    eprintln!("lift peak {peak} MiB in {phase} (bound {LIFT_PEAK_MIB} MiB)");
+    assert!(
+        *peak <= LIFT_PEAK_MIB,
+        "the lift took {peak} MiB in {phase}, over its bound of {LIFT_PEAK_MIB} MiB:\n{stderr}"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
