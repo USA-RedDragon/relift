@@ -173,9 +173,15 @@ fn comp(b: &[u8], fmt: u32, scale: f32) -> f32 {
     }
 }
 
-/// A colour in format `fmt` as RGBA 0..1.
+/// A colour in format `fmt` as RGBA 0..1: each component widened to 8
+/// bits by repeating its top bits below it (5 bits `x << 3 | x >> 2`, 6
+/// bits `x << 2 | x >> 4`, 4 bits `x * 17`), as the vertex unit does, then
+/// over 255. `x / 31` is not that: 5 gives 41.13, not 41.
 fn color(b: &[u8], fmt: u32) -> [f32; 4] {
-    let n = |x: u32, bits: u32| x as f32 / ((1u32 << bits) - 1) as f32;
+    let n = |x: u32, bits: u32| {
+        let w = x << (8 - bits) | x >> (2 * bits - 8);
+        w as f32 / 255.0
+    };
     match fmt {
         0 => {
             let v = u32::from(u16::from_be_bytes([b[0], b[1]]));
@@ -410,6 +416,14 @@ mod tests {
         // RGBA6666: r 63, g 0, b 63, a 0.
         assert_eq!(color(&[0xFC, 0x0F, 0xC0], 4), [1.0, 0.0, 1.0, 0.0]);
         assert_eq!(color(&[0, 255, 0, 255], 5), [0.0, 1.0, 0.0, 1.0]);
+        // Mid values widen by bit repetition, to whole 8-bit values:
+        // RGB565 r 5 -> 41, g 10 -> 40, b 17 -> 140; RGBA6666 r 10 -> 40,
+        // g 33 -> 134 (33 / 63 would give 133.57).
+        let k = |v: [f32; 4]| v.map(|x| x / 255.0);
+        assert_eq!(color(&[0x29, 0x51], 0), k([41.0, 40.0, 140.0, 255.0]));
+        let v: u32 = 10 << 18 | 33 << 12;
+        let b = [(v >> 16) as u8, (v >> 8) as u8, v as u8];
+        assert_eq!(color(&b, 4), k([40.0, 134.0, 0.0, 0.0]));
     }
 
     #[test]
