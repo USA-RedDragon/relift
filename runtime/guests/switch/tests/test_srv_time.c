@@ -701,6 +701,33 @@ TEST(time_zone_follows_the_host_zone)
 #endif
 }
 
+TEST(time_zone_loads_real_names_from_the_host_zoneinfo)
+{
+#ifndef _WIN32
+    FILE *f = fopen("/usr/share/zoneinfo/Asia/Tokyo", "rb");
+    if (!f)
+        return;
+    fclose(f);
+    env e = boot_in("America/Chicago");
+    libnx_time u;
+    CHECK(time_initialize(&e, "time:u", &u));
+    uint64_t rule = e.heap + 0x10000;
+    bool ok;
+    char name[0x24] = "Asia/Tokyo";
+    CHECK_EQ(rc_of(call_buf(&e, u.zone, 4, name, sizeof name, 'b', rule, RULE_SIZE)), 0);
+    cal c = calendar_of(&e, u.zone, 100, 1768478400, rule, &ok);
+    CHECK(ok && c.hour == 21 && c.gmt_offset == 32400);
+    memcpy(name, "Europe/London", 14);
+    CHECK_EQ(rc_of(call_buf(&e, u.zone, 4, name, sizeof name, 'b', rule, RULE_SIZE)), 0);
+    c = calendar_of(&e, u.zone, 100, 1784116800, rule, &ok);
+    CHECK(ok && c.hour == 13 && c.gmt_offset == 3600 && c.dst == 1);
+    memcpy(name, "America/Chicago", 16);
+    CHECK_EQ(rc_of(call_buf(&e, u.zone, 4, name, sizeof name, 'b', rule, RULE_SIZE)), 0);
+    c = calendar_of(&e, u.zone, 100, 1768478400, rule, &ok);
+    CHECK(ok && c.hour == 6 && c.gmt_offset == -21600);
+#endif
+}
+
 TEST(time_zone_loads_the_gmt_rule_scarlet_asks_for)
 {
     env e = boot_in("America/Chicago");
