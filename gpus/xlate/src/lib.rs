@@ -19,7 +19,7 @@ use std::path::Path;
 use relift_gpu_table::{BoxError, One, Programs, Translator};
 
 /// The version of this ABI; `rlx.h`'s `RLX_ABI` must equal it.
-pub const ABI: u32 = 2;
+pub const ABI: u32 = 3;
 
 /// The translator stamp as a C string (16 hex digits and a NUL).
 static STAMP: [u8; 17] = {
@@ -39,7 +39,13 @@ pub struct Rlx {
     programs: Programs,
     device: Vec<u8>,
     translator: Translator,
+    /// A geometry program of `programs` when the device has none
+    /// ([`geometry_sample`]), found at the first [`rlx_write_one`].
+    geometry: std::sync::OnceLock<Option<Program>>,
 }
+
+/// A program's key and bytes.
+type Program = ([u8; 32], Vec<u8>);
 
 /// What a table holds (`rlx_built` in `rlx.h`).
 #[repr(C)]
@@ -174,6 +180,7 @@ pub unsafe extern "C" fn rlx_new(
             programs: set,
             device,
             translator,
+            geometry: std::sync::OnceLock::new(),
         }));
         Ok(())
     };
@@ -291,6 +298,109 @@ pub unsafe extern "C" fn rlx_words_free(words: *mut u32, n: usize) {
         // SAFETY: the slice came from Box::into_raw of a boxed slice of n words.
         drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(words, n)) });
     }
+}
+
+/// Whether `code` is a program of SPH stage `stage`, read as
+/// `relift_gpu_table`'s translator reads it.
+fn is_stage(code: &[u8], stage: u32) -> bool {
+    code.len() >= 4
+        && (u32::from_le_bytes([code[0], code[1], code[2], code[3]]) >> 10) & 0xf == stage
+}
+
+/// A geometry program of `x`'s programs (key and bytes), when the device
+/// has no geometry shaders: the translator of the whole set then also gives
+/// vertex programs their output-stashing translation, and a set of one
+/// program must do the same to give the same tables. Found once.
+fn geometry_sample(x: &Rlx) -> Result<Option<Program>, BoxError> {
+    if x.geometry.get().is_none() {
+        let mut found = None;
+        if !relift_gpu_table::host_of(&x.device)?.geometry_shader {
+            for k in x.programs.keys() {
+                if let Some(code) = x.programs.code(k)?
+                    && is_stage(&code, 4)
+                {
+                    found = Some((*k, code));
+                    break;
+                }
+            }
+        }
+        let _ = x.geometry.set(found);
+    }
+    Ok(x.geometry.get().cloned().flatten())
+}
+
+/// Translates the one program `code` (`len` bytes, as a table holds it)
+/// with the GLSLC control section `control` (`control_len` bytes; NULL or
+/// 0 for none) beside it, and writes in the folder `dir` (made) the tables
+/// of that one program, as [`rlx_write_tables`] writes them: its module
+/// with its helper modules and variants, its interface records, or its
+/// refusal in `failed.txt`. The program is translated as one of `x`'s
+/// programs: with their scan sections (pipelines, kernels, transform
+/// feedback layouts, the GPU) and for `x`'s device, so its entries are byte
+/// for byte those a table of `x`'s programs plus this one holds. The work
+/// folder `dir`/src is removed after. 0 on success (a refusal too), else
+/// -1 with `why` set. Safe from several threads at once with different
+/// folders.
+///
+/// # Safety
+///
+/// `x` is from [`rlx_new`], `code` points to `len` bytes, `control` is NULL
+/// or points to `control_len` bytes, `dir` is a NUL-terminated string,
+/// `why` is NULL or points to `why_len` bytes.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn rlx_write_one(
+    x: *const Rlx,
+    code: *const u8,
+    len: usize,
+    control: *const u8,
+    control_len: usize,
+    dir: *const c_char,
+    why: *mut c_char,
+    why_len: usize,
+) -> c_int {
+    // SAFETY: the caller gives a live handle.
+    let x = unsafe { &*x };
+    let run = || -> Result<(), BoxError> {
+        // SAFETY: the caller gives a NUL-terminated string.
+        let dir = unsafe { path(dir) }?.ok_or("no table folder")?;
+        // SAFETY: the caller gives `len` bytes at `code`.
+        let code = unsafe { bytes(code, len) };
+        // SAFETY: the caller gives `control_len` bytes at `control` or NULL.
+        let control = unsafe { bytes(control, control_len) };
+        if code.is_empty() {
+            return Err("no program bytes".into());
+        }
+        let key = relift_gpu_table::sha256(code);
+        let src = dir.join("src");
+        let progs = src.join("programs");
+        std::fs::create_dir_all(&progs)?;
+        let name = relift_gpu_table::hex(&key);
+        relift_cache::write_if_changed(&progs.join(format!("{name}.bin")), code)?;
+        if !control.is_empty() {
+            relift_cache::write_if_changed(&progs.join(format!("{name}.ctl")), control)?;
+        }
+        if let Some((k, c)) = geometry_sample(x)?
+            && k != key
+        {
+            relift_cache::write_if_changed(
+                &progs.join(format!("{}.bin", relift_gpu_table::hex(&k))),
+                &c,
+            )?;
+        }
+        for (section, file) in relift_gpu_table::SECTIONS {
+            let b = x.programs.section(section);
+            if !b.is_empty() {
+                relift_cache::write_if_changed(&src.join(file), b)?;
+            }
+        }
+        let one = Programs::dir(&src)?;
+        let made = relift_gpu_table::translate(&one, Some(&x.device), dir, 1, &|_, _| true);
+        let _ = std::fs::remove_dir_all(&src);
+        made.map(drop)
+    };
+    // SAFETY: the caller gives `why_len` bytes at `why`.
+    unsafe { guard(why, why_len, run) }
 }
 
 /// Translates every program of `x` on `threads` threads (0 for one per

@@ -15,10 +15,8 @@ crate-type = ["staticlib", "rlib"]
 doctest = false
 
 [dependencies]
-relift-gpu-table = { path = "../table" }
-
-[dev-dependencies]
 relift-cache = { path = "../../core/cache" }
+relift-gpu-table = { path = "../table" }
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
