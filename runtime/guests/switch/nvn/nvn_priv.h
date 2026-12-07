@@ -784,6 +784,12 @@ void nvn_set_key_count(int what);
 uint64_t nvn_set_key_counted(int what);
 /** @brief Records the program at code in the shader folder unless the table has it; its key goes to key. False when it has no end. */
 bool nvn_shader_note(const uint8_t *mem, uint64_t code, char key[65]);
+/**
+ * @brief With RELIFT_NVN_RECORD: writes the first bytes (up to 0x800, as far as they are mapped) of the GLSLC control
+ * section a program was set with to <shader folder>/programs/<key>.ctl beside the program, once per key. NVN1 keeps
+ * what the program's bytes do not say (its transform feedback layout) there.
+ */
+void nvn_shader_note_control(const uint8_t *mem, const char key[65], uint64_t control);
 /** @brief Notes where the constant bank 1 of the NVN1 program whose code is at code sits, for the key of one with a BRX. */
 void nvn_shader_bank_note(uint64_t code, uint64_t bank, uint64_t size);
 /**

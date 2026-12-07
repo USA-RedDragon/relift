@@ -868,6 +868,35 @@ bool nvn_shader_note(const uint8_t *mem, uint64_t code, char key[65])
     return true;
 }
 
+/** @brief Bytes of a GLSLC control section a record keeps: its header (the NVN1 constant words end at 0x708). */
+#define RECORD_CONTROL_BYTES 0x800u
+
+void nvn_shader_note_control(const uint8_t *mem, const char key[65], uint64_t control)
+{
+    const char *record = getenv("RELIFT_NVN_RECORD");
+    if (!record || !*record || !control)
+        return;
+    uint32_t n = RECORD_CONTROL_BYTES;
+    while (n > 0x100u && hos_cache_range(control, n) != RL_OK)
+        n -= 0x100u;
+    if (hos_cache_range(control, n) != RL_OK)
+        return;
+    const char *dir = nvn_shader_dir();
+    char bin[1100];
+    snprintf(bin, sizeof bin, "%s/programs/%.64s.ctl", dir, key);
+    pthread_mutex_lock(&g_lock);
+    if (!exists(bin)) {
+        FILE *f = fopen(bin, "wb");
+        if (f) {
+            fwrite(mem + control, 1, n, f);
+            fclose(f);
+        } else {
+            rl_log(RL_LOG_ERROR, "nvn", "cannot write %s: %s", bin, strerror(errno));
+        }
+    }
+    pthread_mutex_unlock(&g_lock);
+}
+
 /**
  * @brief RELIFT_NVN_SPV_OVERRIDE=<dir>: a file <dir>/<key>.spv replaces that program's translation (a diagnostic, to
  * measure what a driver makes of another form of the same shader, as with spirv-opt's output).
