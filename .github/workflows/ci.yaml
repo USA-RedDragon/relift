@@ -427,7 +427,7 @@ jobs:
           # The linux part adds the arm64 cross compiler (70 MB, once 14
           # minutes from a slow mirror): its own prefix, so it restores a
           # cache that holds it, not another part's.
-          key: apt-lavapipe${{ startsWith(matrix.part, 'linux') && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}-${{ github.job }}-${{ strategy.job-index }}
+          key: apt-lavapipe${{ startsWith(matrix.part, 'linux') && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
           restore-keys: apt-lavapipe${{ startsWith(matrix.part, 'linux') && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install Mesa's lavapipe for the N64 picture test
@@ -459,7 +459,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
-          key: apt-lavapipe${{ startsWith(matrix.part, 'linux') && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}-${{ github.job }}-${{ strategy.job-index }}
+          key: apt-lavapipe${{ startsWith(matrix.part, 'linux') && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
 
       - name: Restore the zig archive
         if: startsWith(matrix.part, 'linux') || matrix.part == 'rest'
