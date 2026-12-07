@@ -2091,6 +2091,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-ps2"
+version = "0.1.0"
+dependencies = [
+ "relift-analyze",
+ "relift-cache",
+ "relift-cpu-mips",
+ "relift-emit",
+ "relift-guest",
+ "relift-ir",
+ "relift-proc",
+]
+
+[[package]]
 name = "relift-ps3"
 version = "0.1.0"
 dependencies = [
