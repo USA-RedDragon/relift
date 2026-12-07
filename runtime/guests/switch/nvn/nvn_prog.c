@@ -336,6 +336,14 @@ const uint64_t *nvn_program_code(uint64_t prog, uint32_t *n, const nvn_consts **
 /** @brief The first word of an NVN1 program's code header (its other 44 bytes are zero). */
 #define V1_CODE_MAGIC 0x12345678u
 #define V1_CODE_HEADER 0x30u
+/**
+ * @brief The code header of an NVN1 compute program, and where its instructions start: 0x12345679, zeros, then the
+ * code at +0x100 (no SPH). The program start word of the control section (+0x708) says 0x100 for these and 0 for
+ * compute code with no header; facts as read in Super Mario Bros. Wonder (all 71 compute programs), Bayonetta 3 and
+ * Animal Crossing (SDK 16; SDK 20 has no header) by those games' recomps, and in Pokémon Scarlet's own programs.
+ */
+#define V1_COMPUTE_MAGIC 0x12345679u
+#define V1_COMPUTE_START 0x100u
 #define V1_SPH 0x50u
 /** @brief Bytes of a Maxwell bundle: a scheduling word and three instructions. */
 #define V1_BUNDLE 32u
@@ -489,6 +497,14 @@ bool nvn_v1_program(const uint8_t *mem, uint64_t code, uint64_t *start, uint64_t
 {
     uint32_t magic;
     memcpy(&magic, mem + code, 4);
+    if (magic == V1_COMPUTE_MAGIC) {
+        uint64_t n = v1_code_extent(mem + code + V1_COMPUTE_START, V1_MAX_CODE);
+        if (!n)
+            return false;
+        *start = code + V1_COMPUTE_START;
+        *len = n;
+        return true;
+    }
     if (magic != V1_CODE_MAGIC) {
         /* A program the game builds or unpacks itself (a compute program) has no code header and no SPH: its
          * code starts at the address it names, and what the walk reaches is the program. */

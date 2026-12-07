@@ -164,6 +164,28 @@ TEST(nvn1_a_program_without_a_code_header_is_the_code_its_walk_reaches)
     CHECK(!nvn_v1_program(m, p, &start, &len));
 }
 
+TEST(nvn1_a_compute_program_with_its_code_header_starts_at_0x100)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t p = t_heap(c, 0x200000);
+    uint8_t *m = t_mem();
+    memset(m + p, 0, 0x1000);
+    /* Pokémon Scarlet's compute programs: 0x12345679, zeros to 0x100, then a bundle (MOV, EXIT, the BRA to itself) */
+    rl_st32(m, p, 0x12345679);
+    uint64_t code = p + 0x100;
+    rl_st64(m, code, 0x001fc000e22007f0ull);
+    rl_st64(m, code + 8, 0x4c9807800ac70002ull);
+    rl_st64(m, code + 16, maxwell(0xe30, 0));
+    rl_st64(m, code + 24, maxwell(0xe24, -8));
+    uint64_t start = 0, len = 0;
+    CHECK(nvn_v1_program(m, p, &start, &len));
+    CHECK_EQ(start, code);
+    CHECK_EQ(len, 32);
+    int stage = -1;
+    CHECK(!nvn_v1_sph(m + start, &stage));
+    CHECK_EQ(nvn_shader_stage(m, p), 5);
+}
+
 TEST(nvn1_a_programs_constant_bank_is_where_its_control_section_says)
 {
     rl_ctx *c = t_boot(NULL);
