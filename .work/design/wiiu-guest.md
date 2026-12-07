@@ -139,6 +139,15 @@ What this needs from the shared runtime (not yet present, or Switch-only today):
 4. GX2 API replacement for a clear-screen then a triangle with a GFD shader (needs `gpus/r700` ISA decode).
 5. GamePad second surface; audio; filesystem; more games.
 
+## Done since (lane wiiu-r15)
+
+- The Espresso is `Profile::Broadway`; `guests/wiiu/guest/tests/isa.rs` checks decode against binutils' 750CL
+  table (gaps: `lswx`, `stswx` need Sail; the rest of the differences are supervisor or optional).
+- `guests/wiiu/guest` lifts an RPX (`program.rs`), `runtime/guests/wiiu` loads it, binds each import to a host
+  function and runs it; `tests/run.rs` runs the wut homebrew `log.rpx` headless and matches its OSReport output
+  against the same source built for the host.
+- The Cafe OS surface and its status: `wiiu-cafeos-coverage.md`.
+
 ## Open
 
 - Whether Espresso differs from Broadway in `fres`/`frsqrte`, paired-single rounding or NI behaviour: no source says;
