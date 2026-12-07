@@ -243,7 +243,8 @@ source declares them.
 | `RELIFT_PIPE_STATS` | `runtime/guests/switch/nvn/nvn_pipe.c` | RELIFT_PIPE_STATS: the driver's statistics and the dispatch's shape, once per pipeline |
 | `RELIFT_PROFILE_FILE` | `runtime/core/hwprofile.c` | (none) |
 | `RELIFT_PROFILE_VRAM_MB` | `runtime/core/hwprofile.c` | (none) |
-| `RELIFT_STATS` | `runtime/guests/linux/start.c` | Logs how many instructions ran in the cold copy when RELIFT_STATS=1. |
+| `RELIFT_SELF_WRITE_LOG` | `runtime/core/codewatch.c` | RELIFT_SELF_WRITE_LOG, open for appending, or -1. |
+| `RELIFT_STATS` | `runtime/core/rtcode.c` | Logs the engine's and the code watch's counters (RELIFT_STATS=1 runs print it at exit). |
 ```
 <!-- /docgen:output -->
 
