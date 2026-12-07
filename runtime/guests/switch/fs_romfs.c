@@ -16,6 +16,7 @@
 
 #include <relift/mods.h>
 #include <relift/prompts.h>
+#include <relift/settings.h>
 
 #include <dirent.h>
 #include <errno.h>
@@ -53,6 +54,9 @@ static size_t g_naddons;
 static char *g_program_root;
 static source **g_programs;
 static size_t g_nprograms;
+static char *g_sysdata_root;
+static source **g_sysdata;
+static size_t g_nsysdata;
 
 static void source_clear(source *s)
 {
@@ -124,6 +128,15 @@ void rl_hos_fs_set_programs(const char *dir)
     drop_all(&g_programs, &g_nprograms);
     free(g_program_root);
     g_program_root = dup_dir(dir);
+    pthread_mutex_unlock(&g_lock);
+}
+
+void rl_hos_fs_set_sysdata(const char *dir)
+{
+    pthread_mutex_lock(&g_lock);
+    drop_all(&g_sysdata, &g_nsysdata);
+    free(g_sysdata_root);
+    g_sysdata_root = dup_dir(dir);
     pthread_mutex_unlock(&g_lock);
 }
 
@@ -228,6 +241,12 @@ void rl_fs_romfs_env(void)
     reader_register();
     rl_hos_fs_set_addons(dlc);
     rl_hos_fs_set_programs(getenv("RELIFT_PROGRAMS"));
+    const char *sys = getenv("RELIFT_SYSDATA");
+    char dir[PATH_MAX];
+    if (sys && *sys)
+        rl_hos_fs_set_sysdata(sys);
+    else if (rl_settings_user_dir(dir, sizeof dir - 8, "relift"))
+        rl_hos_fs_set_sysdata(strcat(dir, "/sysdata"));
 }
 
 static rl_result open_error(int e) { return e == ENOENT || e == ENOTDIR ? FS_TARGET_NOT_FOUND : FS_UNEXPECTED; }
@@ -355,19 +374,20 @@ static source *addon_source(uint64_t id)
 }
 
 /** @brief The romfs of the container's program with title id id, from the programs directory; NULL if none. */
-static source *program_source(uint64_t id)
+/** @brief The image of id under root, laid out <16 hex digit id>/romfs.map (or romfs.img or romfs/), kept in *set. */
+static source *flat_source(const char *root, source ***set, size_t *nset, uint64_t id)
 {
     static const char *const names[] = { "romfs.map", "romfs.img", "romfs" };
     char dir[PATH_MAX];
     struct stat st;
-    if (!g_program_root)
+    if (!root)
         return NULL;
-    for (size_t i = 0; i < g_nprograms; i++)
-        if (g_programs[i]->id == id)
-            return g_programs[i];
+    for (size_t i = 0; i < *nset; i++)
+        if ((*set)[i]->id == id)
+            return (*set)[i];
     size_t k = 0;
     for (; k < sizeof names / sizeof names[0]; k++) {
-        if (snprintf(dir, sizeof dir, "%s/%016llx/%s", g_program_root, (unsigned long long)id, names[k]) >=
+        if (snprintf(dir, sizeof dir, "%s/%016llx/%s", root, (unsigned long long)id, names[k]) >=
                 (int)sizeof dir ||
             stat(dir, &st) != 0)
             continue;
@@ -377,16 +397,18 @@ static source *program_source(uint64_t id)
     if (k == sizeof names / sizeof names[0])
         return NULL;
     source *s = calloc(1, sizeof *s);
-    source **grown = s ? realloc(g_programs, (g_nprograms + 1) * sizeof *grown) : NULL;
+    source **grown = s ? realloc(*set, (*nset + 1) * sizeof *grown) : NULL;
     if (!grown || !(s->dir = strdup(dir))) {
         free(s);
         return NULL;
     }
     s->id = id;
-    g_programs = grown;
-    g_programs[g_nprograms++] = s;
+    *set = grown;
+    (*set)[(*nset)++] = s;
     return s;
 }
+
+static source *program_source(uint64_t id) { return flat_source(g_program_root, &g_programs, &g_nprograms, id); }
 
 static rl_result storage_read(rl_ipc_req *r);
 static rl_result storage_write(rl_ipc_req *r);
@@ -478,8 +500,48 @@ rl_result rl_fs_open_data_storage_data_id(rl_ipc_req *r)
         return SF_RESULT_INVALID_HEADER;
     pthread_mutex_lock(&g_lock);
     s = addon_source(in.data_id);
+    if (!s && rl_fs_is_system_data(in.data_id))
+        s = flat_source(g_sysdata_root, &g_sysdata, &g_nsysdata, in.data_id);
+    char root[PATH_MAX];
+    snprintf(root, sizeof root, "%s", g_sysdata_root ? g_sysdata_root : "(none: set RELIFT_SYSDATA)");
     pthread_mutex_unlock(&g_lock);
+    if (!s && rl_fs_is_system_data(in.data_id)) {
+        const char *name = rl_fs_system_data_name(in.data_id);
+        rl_log(RL_LOG_ERROR, "fs",
+               "the game reads system data archive %016llx%s%s%s, which relift does not ship: extract its romfs, "
+               "decrypted, from your own console and put it at %s/%016llx/romfs/ (or romfs.img or romfs.map), or "
+               "point RELIFT_SYSDATA at the folder that holds %016llx/",
+               (unsigned long long)in.data_id, name ? " (" : "", name ? name : "", name ? ")" : "", root,
+               (unsigned long long)in.data_id, (unsigned long long)in.data_id);
+        rl_ipc_stop(r, "fs", "system data archive %016llx%s%s%s is not imported: put its romfs at %.120s/%016llx/",
+                    (unsigned long long)in.data_id, name ? " (" : "", name ? name : "", name ? ")" : "", root,
+                    (unsigned long long)in.data_id);
+        return FS_TARGET_NOT_FOUND;
+    }
     return open_source(r, s);
+}
+
+/**
+ * System data archives are system titles 0100000000000800 to 0100000000000fff (switchbrew Title list, "System Data
+ * Archives"); a game opens one by data id with OpenDataStorageByDataId.
+ */
+bool rl_fs_is_system_data(uint64_t id) { return id >= 0x0100000000000800ull && id <= 0x0100000000000fffull; }
+
+const char *rl_fs_system_data_name(uint64_t id)
+{
+    static const struct {
+        uint64_t id;
+        const char *name;
+    } names[] = {
+        /* switchbrew Title list; 0823 confirmed by Scarlet's name check (its profanity filter opens it) */
+        { 0x0100000000000806ull, "NgWord" },
+        { 0x010000000000080eull, "TimeZoneBinary" },
+        { 0x0100000000000823ull, "NgWord2" },
+    };
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+        if (names[i].id == id)
+            return names[i].name;
+    return NULL;
 }
 
 rl_result rl_fs_open_patch_data_storage(rl_ipc_req *r)

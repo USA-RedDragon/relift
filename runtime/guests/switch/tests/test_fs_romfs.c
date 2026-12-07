@@ -1364,3 +1364,35 @@ TEST(romfs_stand_ins_declared_by_mods_apply_when_the_image_opens)
     rl_hos_fs_set_romfs(NULL);
     tree_remove(root);
 }
+
+TEST(romfs_system_data_by_data_id_from_the_imported_archive_or_a_stop)
+{
+    env e = boot();
+    tc_obj a;
+    image ia;
+    char sys[512], dir[700];
+    const uint64_t id = 0x0100000000000823ull; /* NgWord2, the archive Scarlet's name check opens */
+    CHECK(rl_fs_is_system_data(id));
+    CHECK(!rl_fs_is_system_data(0x0100000000001003ull));
+    CHECK(!strcmp(rl_fs_system_data_name(id), "NgWord2"));
+    make_root(sys, sizeof sys);
+    snprintf(dir, sizeof dir, "%s/%016llx", sys, (unsigned long long)id);
+    mkdir(dir, 0777);
+    strcat(dir, "/romfs");
+    mkdir(dir, 0777);
+    write_file(dir, "words.txt", "synthetic", 9);
+    rl_hos_fs_set_addons(NULL);
+    rl_hos_fs_set_sysdata(sys);
+    uint64_t in[2] = { 3, id }; /* NAND system storage */
+    CHECK_EQ(open_cmd(&e, 202, in, 16, &a), 0);
+    CHECK(image_open(&ia, &e, a));
+    CHECK(image_has(&ia, "words.txt", "synthetic"));
+    image_close(&ia);
+    CHECK(e.c->pend.kind != RL_PEND_EXIT_PROCESS);
+    /* missing: the run stops at the request, naming the archive */
+    in[1] = 0x0100000000000806ull;
+    CHECK(open_cmd(&e, 202, in, 16, &a) != 0);
+    CHECK_EQ(e.c->pend.kind, RL_PEND_EXIT_PROCESS);
+    rl_hos_fs_set_sysdata(NULL);
+    tree_remove(sys);
+}

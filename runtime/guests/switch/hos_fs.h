@@ -9,6 +9,7 @@
 
 #include <relift/abi_core.h>
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -78,6 +79,18 @@ RL_RUNTIME_API void rl_hos_fs_set_addons(const char *dir);
  * $RELIFT_PROGRAMS.
  */
 RL_RUNTIME_API void rl_hos_fs_set_programs(const char *dir);
+
+/**
+ * @brief Sets the directory of the console's system data archives a game reads by data id (the profanity filter's
+ * NgWord2, for one), each a romfs the player extracted, decrypted, from their own console:
+ * <16 hex digit data id>/romfs.map (or romfs.img or romfs/). rl_fs_romfs_env reads it from $RELIFT_SYSDATA, else
+ * the user's data folder's relift/sysdata. A game that opens one that is missing stops, naming it.
+ */
+RL_RUNTIME_API void rl_hos_fs_set_sysdata(const char *dir);
+/** @brief Whether a data id is a system data archive's (0100000000000800 to 0100000000000fff). */
+RL_RUNTIME_API bool rl_fs_is_system_data(uint64_t id);
+/** @brief The name switchbrew gives a system data archive, or NULL. */
+RL_RUNTIME_API const char *rl_fs_system_data_name(uint64_t id);
 
 /**
  * @brief Lists the ids of the add-ons in the add-on directory: the names of
