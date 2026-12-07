@@ -198,9 +198,18 @@ fn every_cpu_program_of_ps2autotests() {
         for elf in elfs {
             let stem = elf.file_stem().and_then(|s| s.to_str()).unwrap_or("?");
             let name = format!("{}-{stem}", group.replace('/', "-"));
+            let only = std::env::var("RELIFT_PS2_ONLY").unwrap_or_default();
+            if !only.is_empty() && !only.split(',').any(|o| format!("{group}/{stem}") == o) {
+                continue;
+            }
             let want = std::fs::read(elf.with_extension("expected")).unwrap_or_default();
             let r = run(&name, &elf);
             let pass = r.stdout == want;
+            let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("ps2run-{name}"));
+            relift_cache::write_if_changed(&dir.join("got.txt"), &r.stdout)
+                .expect("writes got.txt");
+            relift_cache::write_if_changed(&dir.join("stderr.txt"), r.stderr.as_bytes())
+                .expect("writes stderr.txt");
             let why = if pass {
                 String::new()
             } else {
