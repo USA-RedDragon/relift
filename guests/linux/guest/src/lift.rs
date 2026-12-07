@@ -657,11 +657,12 @@ pub fn lift_with<T: Target>(
     let (force_trampoline, cold) = (emit.force_trampoline, emit.cold);
     let slots = program::bound_slots(placed);
     let indexed: Vec<usize> = (0..placed.len()).collect();
-    let mut found: Vec<Found> = relift_proc::workers::parallel(&indexed, |&i| {
-        find(fe, program::module(&placed[i]), &slots[i], (i, 0), emit)
-    })
-    .into_iter()
-    .collect::<Result<_, String>>()?;
+    // One module at a time: discovery and the emit are parallel inside a
+    // module, so only one module's working set is alive at once.
+    let mut found: Vec<Found> = indexed
+        .iter()
+        .map(|&i| find(fe, program::module(&placed[i]), &slots[i], (i, 0), emit))
+        .collect::<Result<_, String>>()?;
     relift_proc::memlog::phase("discover");
     let mut escapes = escapes_of(fe, &found);
     for round in 1..=2 {
@@ -738,30 +739,24 @@ pub fn lift_with<T: Target>(
     }
     relift_proc::memlog::phase("supersets and mode");
     let reason = reasons.into_iter().flatten().next();
-    // Each module moves into its emit, so nothing of it is held twice.
-    let parts: Vec<std::sync::Mutex<Option<(Found, relift_analyze::total::Superset)>>> = found
+    // Each module moves into its emit, one module at a time (the emit is
+    // parallel inside a module), so one module's lifted state is alive at once.
+    let out: Result<Vec<Lifted>, String> = found
         .into_iter()
         .zip(supersets)
-        .map(|p| std::sync::Mutex::new(Some(p)))
+        .enumerate()
+        .map(|(i, part)| {
+            emit_module(
+                fe,
+                &placed[i],
+                i,
+                part,
+                (image_id, emit),
+                (&reason, cold),
+                sink,
+            )
+        })
         .collect();
-    let out: Result<Vec<Lifted>, String> = relift_proc::workers::parallel(&indexed, |&i| {
-        let part = parts[i]
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
-        let (found, superset) = part.expect("each module is emitted once");
-        emit_module(
-            fe,
-            &placed[i],
-            i,
-            (found, superset),
-            (image_id, emit),
-            (&reason, cold),
-            sink,
-        )
-    })
-    .into_iter()
-    .collect();
     relift_proc::memlog::phase("emit");
     out
 }
