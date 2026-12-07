@@ -257,6 +257,36 @@ TEST(gc_the_gather_pipe_passes_stores_to_the_command_stream_in_order)
     rl_gc_destroy(m);
 }
 
+TEST(gc_an_unlinked_cpu_fifo_takes_the_gather_pipe_into_memory_in_bursts)
+{
+    rl_gc *m = rl_gc_create();
+    gx_got g = {{0}, 0};
+    CHECK(m != NULL);
+    rl_gc_set_gx(m, gx_take, &g);
+    /* libogc's GX_BeginDispList: the PI FIFO is a 64-byte list at 0x1000 and CP_CR's link bit is clear. */
+    rl_gc_write(m, RL_GC_PI_FIFO_BASE, 4, 0x1000u);
+    rl_gc_write(m, RL_GC_PI_FIFO_END, 4, 0x1020u);
+    rl_gc_write(m, RL_GC_PI_FIFO_WP, 4, 0x1000u);
+    rl_gc_write(m, 0xCC000002u, 2, 0);
+    for (unsigned i = 0; i < 40; i++)
+        rl_gc_write(m, RL_GC_GATHER_PIPE, 1, 0x80u + i);
+    CHECK_EQ(g.n, 0u); /* the GPU saw nothing */
+    CHECK_EQ(rl_gc_read(m, RL_GC_PI_FIFO_WP, 4), 0x1020u); /* one burst of 32 */
+    CHECK_EQ(rl_gc_mem1(m)[0x1000], 0x80u);
+    CHECK_EQ(rl_gc_mem1(m)[0x101F], 0x9Fu);
+    CHECK_EQ(rl_gc_mem1(m)[0x1020], 0u); /* the other 8 bytes wait in the pipe */
+    for (unsigned i = 40; i < 64; i++)
+        rl_gc_write(m, RL_GC_GATHER_PIPE, 1, 0x80u + i);
+    CHECK_EQ(rl_gc_mem1(m)[0x1020], 0xA0u);
+    /* The block at the FIFO's end wrapped the pointer to the base, with the wrap bit. */
+    CHECK_EQ(rl_gc_read(m, RL_GC_PI_FIFO_WP, 4), 0x20001000u);
+    /* Linked again, the stream goes to the GPU. */
+    rl_gc_write(m, 0xCC000002u, 2, 0x10);
+    rl_gc_write(m, RL_GC_GATHER_PIPE, 1, 0x61);
+    CHECK_EQ(g.n, 1u);
+    rl_gc_destroy(m);
+}
+
 TEST(gc_a_pe_finish_raises_pi_bit_10_when_enabled_until_written_clear)
 {
     rl_gc *m = rl_gc_create();
