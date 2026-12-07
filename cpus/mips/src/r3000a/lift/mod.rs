@@ -84,6 +84,18 @@ impl Profile for St {
         decode::decode(word).ok_or(LiftError::Reserved(word))
     }
 
+    fn reserved(st: &mut St, b: &mut Builder, word: u32) -> Option<Encoding> {
+        // A coprocessor word the chip does not define (a COP0 or COP2
+        // function or rs field, COP1 and COP3, loads and stores of 0 to 3)
+        // is a no-op when the coprocessor is usable (ps1-tests cpu/cop); the other words raise a
+        // reserved instruction exception.
+        match word >> 26 {
+            op @ (0x10..=0x13 | 0x30..=0x33 | 0x38..=0x3b) => st.check_cop(b, op & 3, None),
+            _ => st.exception(b, Exc::ResI, None, None),
+        }
+        Some(Encoding::Sll)
+    }
+
     fn template(enc: Encoding) -> Result<GenFn, LiftError> {
         generated::template(enc).ok_or(LiftError::Unsupported(enc))
     }

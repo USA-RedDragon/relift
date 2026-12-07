@@ -25,6 +25,13 @@ pub(crate) trait Profile: Sized {
     /// The template of `enc`.
     fn template(enc: Self::Enc) -> Result<Template<Self, Self::Err>, Self::Err>;
 
+    /// Lifts a word no encoding matches as the CPU executes it (a reserved
+    /// instruction exception, or a coprocessor no-op) and returns the
+    /// encoding to record for it; `None` leaves the word a failure.
+    fn reserved(_st: &mut Self, _b: &mut Builder, _word: u32) -> Option<Self::Enc> {
+        None
+    }
+
     /// Refuses an encoding that may not be in a delay slot.
     fn slot_ok(enc: Self::Enc) -> Result<(), Self::Err>;
 
@@ -61,8 +68,13 @@ pub(crate) fn body<S: Profile>(
     word: u32,
     slot: u32,
 ) -> Result<Body<S::Enc>, S::Err> {
-    let enc = S::decode(word)?;
-    S::template(enc)?(word, b, st)?;
+    let enc = match S::decode(word) {
+        Ok(enc) => {
+            S::template(enc)?(word, b, st)?;
+            enc
+        }
+        Err(e) => S::reserved(st, b, word).ok_or(e)?,
+    };
     st.after_first(b);
     let mut encs = vec![enc];
     let mut len = 4;
@@ -72,12 +84,20 @@ pub(crate) fn body<S: Profile>(
         len = 8;
         if !c.annuls_always() {
             let n = 1 + c.take_cycles();
-            let senc = S::decode(slot)?;
-            let sf = S::template(senc)?;
-            S::slot_ok(senc)?;
-            encs.push(senc);
-            st.core().enter_delay_slot(b);
-            sf(slot, b, st)?;
+            match S::decode(slot) {
+                Ok(senc) => {
+                    let sf = S::template(senc)?;
+                    S::slot_ok(senc)?;
+                    encs.push(senc);
+                    st.core().enter_delay_slot(b);
+                    sf(slot, b, st)?;
+                }
+                Err(e) => {
+                    st.core().enter_delay_slot(b);
+                    let senc = S::reserved(st, b, slot).ok_or(e)?;
+                    encs.push(senc);
+                }
+            }
             branch_tick = Some(b.push(Op::Tick(n), None).index());
         }
     }
