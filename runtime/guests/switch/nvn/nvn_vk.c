@@ -9392,6 +9392,31 @@ bool nvn_vk_block_alias(const nvn_tex_desc *d, uint32_t view_format, nvn_tex_des
     return nvn_tex_layout(ad) && ad->size == d->size;
 }
 
+/** @brief The shape family of an NVN texture target for drawing: 1D, single-sample 2D (2D, rectangle, arrays, cubes, 3D), multisample. */
+static int rt_family(uint32_t target)
+{
+    switch (target) {
+    case 0: case 3: return 1;                                          /* 1D, 1D array */
+    case 1: case 2: case 4: case 7: case NVN_TARGET_CUBEMAP: case NVN_TARGET_CUBEMAP_ARRAY: return 2;
+    case NVN_TARGET_2D_MULTISAMPLE: case NVN_TARGET_2D_MULTISAMPLE_ARRAY: return 3;
+    default: return 0;                                                 /* buffer, unknown */
+    }
+}
+
+bool nvn_vk_rt_view_target(uint32_t tex_target, uint32_t view_target, bool *single)
+{
+    *single = false;
+    if (view_target == tex_target)
+        return rt_family(tex_target) != 0;
+    if (!rt_family(tex_target) || rt_family(view_target) != rt_family(tex_target))
+        return false;
+    /* a 3D view draws depth slices: only of a 3D texture */
+    if (view_target == NVN_TARGET_3D)
+        return false;
+    *single = view_target == 0 || view_target == 1 || view_target == 7 || view_target == NVN_TARGET_2D_MULTISAMPLE;
+    return true;
+}
+
 /** @brief Makes *t the render target of texture tex seen through the view bytes view (NULL for none). */
 static int target_of(replay *r, uint64_t tex, const uint8_t *view, rt *t)
 {
@@ -9423,9 +9448,14 @@ static int target_of(replay *r, uint64_t tex, const uint8_t *view, rt *t)
                     t->format = want;
             }
         }
-        if ((nv.has_format && nv.format != t->v->d.format && !t->format) || nv.has_swizzle ||
-            (nv.has_target && nv.target != t->v->d.target) || (nv.has_levels && nv.base_level < 0) ||
-            (nv.has_layers && nv.min_layer < 0))
+        /* A view's swizzle and depth-stencil mode are texture header (TIC) fields that only sampling reads; the
+         * render target state (address, format, tile mode, array mode, base layer) has neither, so drawing ignores
+         * them. A view target of the texture's own shape family picks one layer (2D, rectangle, 2D multisample) or
+         * the layers of the view (arrays, cubes). */
+        bool single = false;
+        if ((nv.has_format && nv.format != t->v->d.format && !t->format) ||
+            (nv.has_target && !nvn_vk_rt_view_target(t->v->d.target, nv.target, &single)) ||
+            (nv.has_levels && nv.base_level < 0) || (nv.has_layers && (nv.min_layer < 0 || nv.num_layers < 0)))
             return nvn_vk_stop(r,
                         "render target 0x%llx (format %u, target %u) through a texture view: format %d:%u, "
                         "swizzle %d:%u,%u,%u,%u, target %d:%u, levels %d:%d+%d, layers %d:%d+%d",
@@ -9436,6 +9466,8 @@ static int target_of(replay *r, uint64_t tex, const uint8_t *view, rt *t)
         t->level = nv.has_levels ? (uint32_t)nv.base_level : 0;
         t->layer = nv.has_layers ? (uint32_t)nv.min_layer : 0;
         view_layers = nv.has_layers && nv.num_layers > 0 ? (uint32_t)nv.num_layers : 0;
+        if (single)
+            view_layers = 1;
     }
     VkImageSubresourceRange rr = range_of(t->v);
     if (!nvn_vk_rt_inside(&t->v->d, t->level, t->layer))
