@@ -211,6 +211,7 @@ function clause execute (VU_Move(op, rt, fs)) = {
   }
 }
 
+/* coverage: ps2/modes ee.cop2.bc2f ee.cop2.bc2t ee.cop2.bc2fl ee.cop2.bc2tl */
 /* BC2F, BC2T, BC2FL, BC2TL: the condition is VU0's busy signal */
 union clause ast = VU_BC : (bit, bool, imm16)
 function clause decode (0b010010 @ 0b01000 @ 0b00000 @ imm : imm16) = Some(VU_BC(bitzero, false, imm))
@@ -229,6 +230,7 @@ function clause execute (VU_BC(tf, likely, imm)) = {
   NextInBranchDelay = 0b1
 }
 
+/* coverage: ps2/modes ee.cop2.lqc2 ee.cop2.sqc2 */
 /* LQC2 and SQC2 */
 union clause ast = VU_Mem : (bool, regno, regno, imm16)
 function clause decode (0b110110 @ base : regno @ ft : regno @ imm : imm16) = Some(VU_Mem(true, base, ft, imm))

@@ -7,6 +7,22 @@
 /// A R5900 encoding: a decode clause of sail-cheri-mips or the overlay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Encoding {
+    /// `MFC0`.
+    Mfc0,
+    /// `MTC0`.
+    Mtc0,
+    /// `EI`.
+    Ei,
+    /// `DI`.
+    Di,
+    /// `BC0F`.
+    Bc0f,
+    /// `BC0T`.
+    Bc0t,
+    /// `BC0FL`.
+    Bc0fl,
+    /// `BC0TL`.
+    Bc0tl,
     /// `QMFC2`.
     Qmfc2,
     /// `CFC2`.
@@ -549,6 +565,10 @@ pub enum Encoding {
     Mtsab,
     /// `MTSAH`.
     Mtsah,
+    /// `LQ`.
+    Lq,
+    /// `SQ`.
+    Sq,
     /// `MULT`.
     Mult,
     /// `MULTU`.
@@ -759,10 +779,6 @@ pub enum Encoding {
     Cache,
     /// `SYNC`.
     Sync,
-    /// `MFC0`.
-    Mfc0,
-    /// `MTC0`.
-    Mtc0,
     /// `TLBWI`.
     Tlbwi,
     /// `TLBWR`.
@@ -777,6 +793,14 @@ pub enum Encoding {
 
 /// The mnemonic of every encoding, in `Encoding` order.
 pub(crate) const NAMES: &[&str] = &[
+    "MFC0",
+    "MTC0",
+    "EI",
+    "DI",
+    "BC0F",
+    "BC0T",
+    "BC0FL",
+    "BC0TL",
     "QMFC2",
     "CFC2",
     "QMTC2",
@@ -1048,6 +1072,8 @@ pub(crate) const NAMES: &[&str] = &[
     "MTSA",
     "MTSAB",
     "MTSAH",
+    "LQ",
+    "SQ",
     "MULT",
     "MULTU",
     "PREF",
@@ -1153,8 +1179,6 @@ pub(crate) const NAMES: &[&str] = &[
     "SDR",
     "CACHE",
     "SYNC",
-    "MFC0",
-    "MTC0",
     "TLBWI",
     "TLBWR",
     "TLBR",
@@ -1165,6 +1189,14 @@ pub(crate) const NAMES: &[&str] = &[
 /// Every encoding with its fixed bits and template class, in the
 /// model's decode order.
 pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
+    (Encoding::Mfc0, 0xffe00000, 0x40000000, "system"),
+    (Encoding::Mtc0, 0xffe00000, 0x40800000, "system"),
+    (Encoding::Ei, 0xffffffff, 0x42000038, "system"),
+    (Encoding::Di, 0xffffffff, 0x42000039, "system"),
+    (Encoding::Bc0f, 0xffff0000, 0x41000000, "branch"),
+    (Encoding::Bc0t, 0xffff0000, 0x41010000, "branch"),
+    (Encoding::Bc0fl, 0xffff0000, 0x41020000, "branch"),
+    (Encoding::Bc0tl, 0xffff0000, 0x41030000, "branch"),
     (Encoding::Qmfc2, 0xffe00000, 0x48200000, "cop2"),
     (Encoding::Cfc2, 0xffe00000, 0x48400000, "cop2"),
     (Encoding::Qmtc2, 0xffe00000, 0x48a00000, "cop2"),
@@ -1436,6 +1468,8 @@ pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
     (Encoding::Mtsa, 0xfc00003f, 0x00000029, "mmi"),
     (Encoding::Mtsab, 0xfc1f0000, 0x04180000, "mmi"),
     (Encoding::Mtsah, 0xfc1f0000, 0x04190000, "mmi"),
+    (Encoding::Lq, 0xfc000000, 0x78000000, "ldst"),
+    (Encoding::Sq, 0xfc000000, 0x7c000000, "ldst"),
     (Encoding::Mult, 0xfc0007ff, 0x00000018, "int"),
     (Encoding::Multu, 0xfc0007ff, 0x00000019, "int"),
     (Encoding::Pref, 0xfc000000, 0xcc000000, "system"),
@@ -1541,8 +1575,6 @@ pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
     (Encoding::Sdr, 0xfc000000, 0xb4000000, "ldst"),
     (Encoding::Cache, 0xfc000000, 0xbc000000, "system"),
     (Encoding::Sync, 0xfffff83f, 0x0000000f, "system"),
-    (Encoding::Mfc0, 0xffe007f8, 0x40000000, "system"),
-    (Encoding::Mtc0, 0xffe007f8, 0x40800000, "system"),
     (Encoding::Tlbwi, 0xffffffff, 0x42000002, "system"),
     (Encoding::Tlbwr, 0xffffffff, 0x42000006, "system"),
     (Encoding::Tlbr, 0xffffffff, 0x42000001, "system"),

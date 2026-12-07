@@ -110,6 +110,9 @@ const CUT: &[&str] = &[
     "MIPS_Tlb",
     "MIPS_Cache",
     "MIPS_Cp0Sync",
+    "EE_Cop0Read",
+    "EE_Cop0Write",
+    "EE_Cpcond0",
 ];
 
 /// The width of model register `name` when the template reads it as a
@@ -521,6 +524,25 @@ fn cut(g: &mut Gen<'_, Mips>, name: &str, a: &[V]) -> R<Option<V>> {
             g.effect(format!("st.cp0_sync(b, {gd});"));
             V::Unit
         }
+        "EE_Cop0Read" => {
+            let rd = concrete(&a[0], "COP0 register")?;
+            let low = g.sx(&a[1])?;
+            g.dy(
+                K::Bits(32),
+                format!("st.cop0_read(b, {rd}, ({low}) as u32)"),
+            )
+        }
+        "EE_Cop0Write" => {
+            let rd = concrete(&a[0], "COP0 register")?;
+            let low = g.sx(&a[1])?;
+            let x = value(g, &a[2])?;
+            let gd = g.gd();
+            g.effect(format!(
+                "st.cop0_write(b, {rd}, ({low}) as u32, {x}, {gd});"
+            ));
+            V::Unit
+        }
+        "EE_Cpcond0" => g.dy(K::Bits(1), "st.cpcond0(b)"),
         _ => return fail(format!("{name} is in the cut list but has no cut")),
     };
     Ok(Some(v))

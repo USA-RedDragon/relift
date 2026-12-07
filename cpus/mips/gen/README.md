@@ -12,7 +12,7 @@ folder. Neither the generator nor the Sail sources are needed to build;
 |---|---|---|
 | `vr4300` | `vr4300.sail` | `int`, `ldst`, `branch`, `system`, `cop1` |
 | `r3000a` | `r3000a.sail`, `gte.sail` | `int`, `ldst`, `branch`, `system`, `cop2` |
-| `r5900` | `r5900.sail`, `r5900-mmi.sail`, `r5900-fpu.sail`, `vu.sail` | `int`, `mmi`, `cop1`, `cop2` |
+| `r5900` | `r5900.sail`, `r5900-mmi.sail`, `r5900-fpu.sail`, `vu.sail`, `r5900-cop0.sail` | `int`, `mmi`, `cop1`, `cop2`, `ldst`, `branch`, `system` |
 
 An overlay names its profile with a `$relift profile NAME` line (`vr4300`
 without one). `src/profile.rs` gives each profile its mnemonic table, its
@@ -79,6 +79,13 @@ unit, VU0 memory, R). It cuts at the VF and VI registers (`rVF`, `wVF`,
 `rVI`, `wVI`), VU0 memory (`VU_LoadQ`, `VU_StoreQ`) and the control
 registers and VCALLMS the runtime owns. The model is cycle-free; micro
 mode's pipelines come with the micro-mode profile.
+`r5900-cop0.sail` is the EE's COP0, also our own: MFC0 and MTC0 with the
+EE's register selectors (Status, Cause, EPC, BadVAddr and ErrorEPC are
+slots, every other register the runtime's through `EE_Cop0Read` and
+`EE_Cop0Write`), EI and DI, ERET without a delay slot, BC0x on CPCOND0,
+and the TLB and CACHE operations as cuts. LQ and SQ are in
+`r5900-mmi.sail`. The R5900's `St::translate` is the kernel's fixed map
+(kseg0, kseg1, the uncached RAM mirrors, the scratchpad after RAM).
 
 ## Shared helpers
 
