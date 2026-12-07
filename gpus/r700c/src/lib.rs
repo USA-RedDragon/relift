@@ -8,11 +8,12 @@ use std::ffi::{c_char, c_int};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use relift_gpu_r700::ColorExport;
+use relift_gpu_r700::blend;
 use relift_gpu_r700::decode::{decode, decode_fetch_shader};
 use relift_gpu_r700::translate::{Options, PsInput, Stage, translate};
 
 /// The version of this ABI; `rlr7.h`'s `RLR7_ABI` must equal it.
-pub const ABI: u32 = 2;
+pub const ABI: u32 = 3;
 
 /// `rlr7_in` of `rlr7.h`.
 #[repr(C)]
@@ -85,6 +86,10 @@ unsafe fn options(i: &RlR7In) -> Result<(Options, Vec<u32>), String> {
     };
     let mut color_exports = BTreeMap::new();
     for (t, &info) in infos.iter().enumerate() {
+        // A blended target keeps its float export: the host converts and blends it (see `rlr7_blend`).
+        if blend::enabled(i.cb_color_control, info, t as u32) {
+            continue;
+        }
         let e = ColorExport::of(info, i.cb_color_control, t as u32)
             .map_err(|e| format!("colour export: {e}"))?;
         color_exports.insert(t as u32, e);
@@ -196,4 +201,65 @@ pub unsafe extern "C" fn rlr7_free(words: *mut u32, n: u32) {
     }
     // SAFETY: the pointer and length came from a boxed slice of n words.
     drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(words, n as usize)) });
+}
+
+/// `rlr7_blend` of `rlr7.h`: the host blend state of one target.
+#[repr(C)]
+pub struct RlR7Blend {
+    pub enable: u32,
+    pub color_src: u32,
+    pub color_dst: u32,
+    pub color_op: u32,
+    pub alpha_src: u32,
+    pub alpha_dst: u32,
+    pub alpha_op: u32,
+}
+
+/// The host blend state of colour target `target` (see `rlr7.h`).
+///
+/// # Safety
+///
+/// `out` is writable; `why` is NULL or points to `n` writable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlr7_blend(
+    cb_color_control: u32,
+    cb_color_info: u32,
+    cb_blend_control: u32,
+    target: u32,
+    out: *mut RlR7Blend,
+    why: *mut c_char,
+    n: usize,
+) -> c_int {
+    match blend::of(cb_color_control, cb_color_info, cb_blend_control, target) {
+        Ok(b) => {
+            let o = match b {
+                None => RlR7Blend {
+                    enable: 0,
+                    color_src: 0,
+                    color_dst: 0,
+                    color_op: 0,
+                    alpha_src: 0,
+                    alpha_dst: 0,
+                    alpha_op: 0,
+                },
+                Some(b) => RlR7Blend {
+                    enable: 1,
+                    color_src: b.color.src as u32,
+                    color_dst: b.color.dst as u32,
+                    color_op: b.color.op as u32,
+                    alpha_src: b.alpha.src as u32,
+                    alpha_dst: b.alpha.dst as u32,
+                    alpha_op: b.alpha.op as u32,
+                },
+            };
+            // SAFETY: the caller gives a writable `out`.
+            unsafe { *out = o };
+            0
+        }
+        Err(e) => {
+            // SAFETY: as this function's contract.
+            unsafe { tell(why, n, &e) };
+            -1
+        }
+    }
 }

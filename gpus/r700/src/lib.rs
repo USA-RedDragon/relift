@@ -6,6 +6,7 @@
 //! (March 2009); section numbers in the sources are that document's. See
 //! README.md for the arithmetic rules the translator follows and the gaps.
 
+pub mod blend;
 pub mod decode;
 pub mod disasm;
 pub mod export;
