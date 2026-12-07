@@ -77,6 +77,12 @@ typedef struct rl_vkdev_build {
     uint32_t nexts, max_exts;
     /** @brief The pNext chain of the VkDeviceCreateInfo (a hook links its feature structs in front). */
     const void *pnext;
+    /**
+     * @brief The physical device's core features (VkPhysicalDeviceFeatures as 55 VkBool32, in its field order) and
+     * the ones the device is made with: a hook sets an entry of want that have holds.
+     */
+    const uint32_t *have;
+    uint32_t *want;
 } rl_vkdev_build;
 
 /**

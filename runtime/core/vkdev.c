@@ -391,17 +391,7 @@ static bool make_device(rlvk_dev *d)
     d->surfaces = d->surfaces && has_device_ext(d, d->phys, "VK_KHR_swapchain");
     if (d->surfaces)
         exts[n++] = "VK_KHR_swapchain";
-    rl_vkdev_build b = { .gipa = d->gipa, .instance = d->instance, .phys = d->phys, .family = d->family };
-    b.exts = exts;
-    b.nexts = n;
-    b.max_exts = MAX_DEVICE_EXTS;
-    for (uint32_t i = 0; i < g_nreq; i++)
-        if (g_req[i].hook && !g_req[i].hook(g_req[i].user, &b))
-            return fail(g_req[i].who, 0);
-    bool present_wait = add_present_wait(d, &b);
-    rl_gpu_floor_build(d, &b);
-    rl_lowlat_build(d, &b);
-    /* Core features: logicOp (index 8 of VkPhysicalDeviceFeatures) when the device has it; GameCube logic ops need it. */
+    /* Core features: logicOp (index 8 of VkPhysicalDeviceFeatures) when the device has it; hooks add their own. */
     uint32_t have[55] = { 0 }, want[55] = { 0 };
     typedef void(RLVK_CALL * features_fn)(rlvk_handle, void *);
     features_fn getf = (features_fn)d->gipa(d->instance, "vkGetPhysicalDeviceFeatures");
@@ -410,6 +400,18 @@ static bool make_device(rlvk_dev *d)
         want[8] = have[8];
     }
     d->has_logic_op = want[8] != 0;
+    rl_vkdev_build b = { .gipa = d->gipa, .instance = d->instance, .phys = d->phys, .family = d->family };
+    b.exts = exts;
+    b.nexts = n;
+    b.max_exts = MAX_DEVICE_EXTS;
+    b.have = have;
+    b.want = want;
+    for (uint32_t i = 0; i < g_nreq; i++)
+        if (g_req[i].hook && !g_req[i].hook(g_req[i].user, &b))
+            return fail(g_req[i].who, 0);
+    bool present_wait = add_present_wait(d, &b);
+    rl_gpu_floor_build(d, &b);
+    rl_lowlat_build(d, &b);
     rlvk_device_create_info ci = {
         .sType = RLVK_ST_DEVICE_CREATE_INFO,
         .pNext = b.pnext,
