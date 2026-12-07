@@ -132,6 +132,14 @@ pub trait Frontend {
         addr
     }
 
+    /// The width of an effective address in bits: 64 unless the CPU forms
+    /// addresses from part of a wider register (a 32-bit PowerPC, or a
+    /// 64-bit one running with MSR[SF] = 0, keeps addresses in the low word
+    /// of 64-bit registers). Stack tracking in the analysis uses it.
+    fn address_bits(&self) -> u32 {
+        64
+    }
+
     /// The stack pointer, which the landing-pad check compares with the
     /// unwind target's (`c->pend.sp`); `None` for a CPU without one.
     fn stack_pointer(&self) -> Option<Reg>;

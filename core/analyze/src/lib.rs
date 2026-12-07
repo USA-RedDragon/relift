@@ -533,7 +533,15 @@ fn extent(lifter: &mut Lifter<'_>, entries: &BTreeSet<u64>, entry: u64) -> Exten
         let frames = || {
             stack.get_or_init(|| {
                 sp.map(|r| {
-                    consts::stack_frames(&insts, &tables, entry, &preserved, &dead, r, &kept_by)
+                    consts::stack_frames(
+                        &insts,
+                        &tables,
+                        entry,
+                        &preserved,
+                        &dead,
+                        (r, lifter.fe.address_bits()),
+                        &kept_by,
+                    )
                 })
                 .unwrap_or_default()
             })
