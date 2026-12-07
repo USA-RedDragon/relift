@@ -339,20 +339,27 @@ fn dir_slug(dir: &str) -> String {
     dir.to_lowercase().replace(' ', "-")
 }
 
+/// `RELIFT_E2E_CORPUS_PART=I/N` runs the programs whose index in the list is I-1 modulo N (CI cuts the
+/// corpus into parts, each a job of its own: on four cores the whole passes 15 minutes); unset, every
+/// program runs.
 #[test]
 fn corpus_programs_print_what_they_printed_on_arm64_linux() {
-    corpus_half(0);
+    let (part, of) = std::env::var("RELIFT_E2E_CORPUS_PART")
+        .ok()
+        .and_then(|v| {
+            let (i, n) = v.split_once('/')?;
+            Some((i.parse::<usize>().ok()?, n.parse::<usize>().ok()?))
+        })
+        .unwrap_or((1, 1));
+    assert!(
+        of >= 1 && (1..=of).contains(&part),
+        "RELIFT_E2E_CORPUS_PART is I/N with 1 <= I <= N"
+    );
+    corpus_part(part - 1, of);
 }
 
-/// The other half of the corpus programs, a test of its own so that CI runs the two in jobs of their
-/// own: together on four cores they pass 15 minutes.
-#[test]
-fn corpus_programs_print_what_they_printed_on_arm64_linux_second_half() {
-    corpus_half(1);
-}
-
-/// The corpus programs whose index in the list is `half` modulo 2.
-fn corpus_half(half: usize) {
+/// The corpus programs whose index in the list is `part` modulo `of`.
+fn corpus_part(part: usize, of: usize) {
     let have = |t: &str| relift_build::find_tool(t).is_some();
     if !have("clang") || !have("zig") {
         assert!(
@@ -363,7 +370,7 @@ fn corpus_half(half: usize) {
         return;
     }
     let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../guests/linux/guest/corpus");
-    let root = tiny::scratch(&format!("e2e-linux-corpus-{half}"));
+    let root = tiny::scratch(&format!("e2e-linux-corpus-{part}"));
     std::fs::create_dir_all(&root).expect("the scratch dir is creatable");
     let programs = root.join("programs");
     let status = relift_proc::command("sh")
@@ -394,7 +401,7 @@ fn corpus_half(half: usize) {
             .chain(both.then_some((name, true)))
     })
     .enumerate()
-    .filter(|(i, _)| i % 2 == half)
+    .filter(|(i, _)| i % of == part)
     .map(|(_, w)| w)
     .collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
