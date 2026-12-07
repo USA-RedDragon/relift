@@ -509,6 +509,13 @@ The Windows guest (`guests/windows`, `runtime/guests/windows`, `relift/src/windo
 - Where: `guests/gc/guest/src/bus.rs` (the interpreter's bus), `runtime/guests/gc` (the runtime's machine).
 - Verify: `cargo test -p relift-gc` (`the_dsp_boot_mail_arrives_after_its_delay`, the hello against Dolphin); for the DSP piece, a test DOL that uploads a microcode and checks its mails against a console record.
 
+### GameCube: EFB copies do not write main memory (medium, next on branch `gc-wii`)
+
+- Missing: an EFB copy to a texture (BP 0x52 bit 14 clear) only clears the EFB, and a copy to the XFB is kept as the frame without the YUV 4:2:2 bytes reaching main memory (`runtime/guests/gc/gxvk.c` `rl_gxvk_copy`). On the console the copy writes the converted texels into RAM in the copy's texture format (box filter, gamma, clamps, intensity, the depth formats, y-scale for the XFB), so a later draw sampling them, or the CPU reading them, sees the copy. relift sees the bytes that were there before.
+- Why: render-to-texture effects (shadows, reflections, blur, menus drawn into a texture) show stale or zero texels; a program that reads its XFB back (screenshots, some fades) reads old memory.
+- Where: `gpus/flipper` (the copy's registers and the encoders, from Dolphin's software renderer as the oracle: `VideoBackends/Software/EfbCopy.cpp`, `TextureEncoder.cpp`, `SWEfbInterface.cpp` CopyToXFB), `runtime/guests/gc/gxvk.c` (the readback), and the write stamps (`rl_wstamp_wrote`, so the front end re-reads a texture a copy rewrote).
+- Verify: a test that copies the EFB to RAM in each format, reads the bytes back as the CPU and draws a quad sampling the copy, against the software renderer's bytes; the sweep with copy-to-texture cells.
+
 ### Sync points per straight-line run on hardware guests (measured; not worth it now)
 
 - Missing: the frontends of the hardware guests end each lifted instruction in `Op::Sync`, so every instruction keeps a budget check (`budget -= n; if (budget <= 0) goto rl_syncN;`). Since the sync slow paths are shared per function (`core/emit/src/state.rs`, `Plan::shared_sync`) the check is all that is left inline; the stores, `rl_sync` and the reloads are out of line once per function.
