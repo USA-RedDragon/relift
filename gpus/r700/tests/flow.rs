@@ -1010,3 +1010,29 @@ fn nested_call() {
         relift_gpu_r700::FlowPath::Structured
     );
 }
+
+/// The PRED_SET* written value is a predicate counter (§9.2: 0.0 where it
+/// executes, 1.0 where it skips): PRED_SETGT then PRED_SET_INV on its dst
+/// is an if / else, so exactly one of R1.x (then) and R1.y (else) is
+/// written. With the opposite values (1.0 / 0.0) INV would skip both.
+#[test]
+fn pred_set_counter_else() {
+    let w = assemble(&[
+        Cf::Alu(vec![
+            group(vec![op2(PRED_SETGT, 2, 0, c(0), c(1)).upd_pred()]),
+            group(vec![op2(MOV, 1, 0, c1(0), S::default()).pred(true)]),
+            group(vec![
+                op2(PRED_SET_INV, 2, 0, r(2, 0), S::default()).upd_pred(),
+            ]),
+            group(vec![op2(MOV, 1, 1, c1(1), S::default()).pred(true)]),
+        ]),
+        exp(1, 0, 1),
+    ]);
+    let c1v = [A1, A2, 0, 0];
+    let o = run_vs(&w, [TWO, ONE, 0, 0], c1v, vec![]);
+    assert_eq!(o[0], [A1, 0, 0, 0]);
+    assert_eq!(o[1][0], ONE, "INV of 0.0 (executed) is 1.0");
+    let o = run_vs(&w, [ONE, TWO, 0, 0], c1v, vec![]);
+    assert_eq!(o[0], [0, A2, 0, 0]);
+    assert_eq!(o[1][0], 0, "INV of 1.0 (skipped) is 0.0");
+}
