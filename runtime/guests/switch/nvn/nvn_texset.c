@@ -1670,7 +1670,8 @@ static int bind_texture(replay *r, uint32_t handle, uint32_t *kind, uint32_t *di
         nvn_tex_registered(handle & 0xfffffu, view, &has_view, &image);
         view[16] = has_view;
         image |= as_image;
-        nvn_trace_texture(r, t.tex_img[*slot], handle & 0xfffffu, *slot, *kind, *dim, image, view);
+        nvn_trace_texture(r, t.tex_img[*slot], handle & 0xfffffu, *slot, *kind, *dim, image, view,
+                          with_sampler ? handle >> 20 : UINT32_MAX);
     }
     return rc;
 }
