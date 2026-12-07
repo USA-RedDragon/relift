@@ -698,5 +698,47 @@ fn decode_until(words: &[u32], at_return: bool) -> Result<Program, Error> {
             });
         }
     }
+    if !at_return {
+        decode_subroutines(words, &mut cf)?;
+    }
     Ok(Program { cf })
+}
+
+/// Subroutines placed after the instruction with END_OF_PROGRAM (§3.7.6):
+/// CF instructions are decoded on from there through the RETURN that
+/// ends the last subroutine a CALL names.
+fn decode_subroutines(words: &[u32], cf: &mut Vec<Cf>) -> Result<(), Error> {
+    let target = |cf: &[Cf]| {
+        cf.iter()
+            .filter_map(|c| match c.kind {
+                CfKind::Plain { inst: 18, addr, .. } => Some(addr),
+                _ => None,
+            })
+            .max()
+    };
+    while let Some(t) = target(cf) {
+        if (t as usize) < cf.len() {
+            // Done once every target's RETURN is decoded.
+            let returned = cf[t as usize..]
+                .iter()
+                .any(|c| matches!(c.kind, CfKind::Plain { inst: 20, .. }));
+            if returned {
+                return Ok(());
+            }
+        }
+        let i = cf.len() as u32;
+        let (w0, w1) = slot(words, i)?;
+        let mut c = decode_cf(i, w0, w1)?;
+        if let CfKind::Alu {
+            addr,
+            count,
+            clause,
+            ..
+        } = &mut c.kind
+        {
+            *clause = decode_alu_clause(words, *addr, *count)?;
+        }
+        cf.push(c);
+    }
+    Ok(())
 }

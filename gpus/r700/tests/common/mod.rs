@@ -59,6 +59,14 @@ pub struct A {
     pub omod: u32,
     pub clamp: bool,
     pub last: bool,
+    /// PRED_SEL (0 off, 2 zero, 3 one), UPDATE_PRED, UPDATE_EXEC_MASK.
+    pub pred_sel: u32,
+    pub update_pred: bool,
+    pub update_exec: bool,
+    /// INDEX_MODE, SRC*_REL, DST_REL.
+    pub index_mode: u32,
+    pub src_rel: [bool; 3],
+    pub dst_rel: bool,
 }
 
 pub fn op2(inst: u32, dst: u32, elem: u32, s0: S, s1: S) -> A {
@@ -101,21 +109,63 @@ impl A {
         self.clamp = true;
         self
     }
+    /// Predicated on the predicate bit being `one` (PRED_SEL_ONE) or zero.
+    pub fn pred(mut self, one: bool) -> A {
+        self.pred_sel = if one { 3 } else { 2 };
+        self
+    }
+    /// Sets UPDATE_PRED.
+    pub fn upd_pred(mut self) -> A {
+        self.update_pred = true;
+        self
+    }
+    /// Sets UPDATE_EXEC_MASK.
+    pub fn upd_exec(mut self) -> A {
+        self.update_exec = true;
+        self
+    }
+    /// Source `k` relative to the loop index (INDEX_LOOP).
+    pub fn src_al(mut self, k: usize) -> A {
+        self.index_mode = 4;
+        self.src_rel[k] = true;
+        self
+    }
+    /// The destination relative to the loop index (INDEX_LOOP).
+    pub fn dst_al(mut self) -> A {
+        self.index_mode = 4;
+        self.dst_rel = true;
+        self
+    }
     pub fn words(&self) -> [u32; 2] {
         let s = &self.src;
+        let r = self.src_rel;
         let w0 = s[0].sel
+            | u32::from(r[0]) << 9
             | s[0].chan << 10
             | u32::from(s[0].neg) << 12
             | s[1].sel << 13
+            | u32::from(r[1]) << 22
             | s[1].chan << 23
             | u32::from(s[1].neg) << 25
+            | self.index_mode << 26
+            | self.pred_sel << 29
             | u32::from(self.last) << 31;
-        let tail = self.dst << 21 | self.elem << 29 | u32::from(self.clamp) << 31;
+        let tail = self.dst << 21
+            | u32::from(self.dst_rel) << 28
+            | self.elem << 29
+            | u32::from(self.clamp) << 31;
         let w1 = if self.op3 {
-            s[2].sel | s[2].chan << 10 | u32::from(s[2].neg) << 12 | self.inst << 13 | tail
+            s[2].sel
+                | u32::from(r[2]) << 9
+                | s[2].chan << 10
+                | u32::from(s[2].neg) << 12
+                | self.inst << 13
+                | tail
         } else {
             u32::from(s[0].abs)
                 | u32::from(s[1].abs) << 1
+                | u32::from(self.update_exec) << 2
+                | u32::from(self.update_pred) << 3
                 | u32::from(self.write) << 4
                 | self.omod << 5
                 | self.inst << 7
@@ -130,8 +180,13 @@ pub enum Cf {
     /// An ALU clause: groups of slots (the last slot of each group is
     /// marked LAST here) plus each group's literal words.
     Alu(Vec<(Vec<A>, Vec<u32>)>),
+    /// An ALU clause started by CF_ALU_INST `inst` (9 ALU_PUSH_BEFORE,
+    /// 10 ALU_POP_AFTER, 11 ALU_POP2_AFTER, 13 ALU_CONTINUE, 14 ALU_BREAK).
+    AluAs(u32, Vec<(Vec<A>, Vec<u32>)>),
     /// A plain CF instruction (CF_INST).
     Plain(u32),
+    /// A CF_WORD[0,1] instruction with its fields (§10.1).
+    Flow(F),
     /// EXP_DONE (or EXP when not last) of `gpr` to type/base.
     Exp {
         ty: u32,
@@ -142,32 +197,88 @@ pub enum Cf {
     },
 }
 
+/// CF_WORD[0,1] fields of a flow-control instruction (§10.1).
+#[derive(Clone, Copy, Default)]
+pub struct F {
+    pub inst: u32,
+    pub addr: u32,
+    pub pop: u32,
+    /// COND: 0 ACTIVE, 1 FALSE, 2 BOOL, 3 NOT_BOOL.
+    pub cond: u32,
+    pub cf_const: u32,
+    pub call_count: u32,
+}
+
+/// A flow-control instruction `inst` to `addr`.
+pub fn fl(inst: u32, addr: u32) -> Cf {
+    Cf::Flow(F {
+        inst,
+        addr,
+        ..F::default()
+    })
+}
+
+/// [`fl`] popping `pop` entries.
+pub fn fl_pop(inst: u32, addr: u32, pop: u32) -> Cf {
+    Cf::Flow(F {
+        inst,
+        addr,
+        pop,
+        ..F::default()
+    })
+}
+
 /// Lays out a program: CF instructions first, then the ALU clauses, as
 /// the GX2 compiler does; the last CF instruction ends the program.
 pub fn assemble(cf: &[Cf]) -> Vec<u32> {
+    assemble_eop(cf, cf.len() - 1)
+}
+
+/// [`assemble`] with END_OF_PROGRAM on CF instruction `eop` (subroutines
+/// may follow it).
+pub fn assemble_eop(cf: &[Cf], eop_at: usize) -> Vec<u32> {
     let mut clauses: Vec<u32> = Vec::new();
     let mut cfw: Vec<u32> = Vec::new();
     // Clause slots start after the CF program, rounded up to 2 slots.
     let start = (cf.len() as u32).div_ceil(2) * 2;
     for (i, c) in cf.iter().enumerate() {
-        let eop = u32::from(i == cf.len() - 1);
-        match c {
-            Cf::Alu(groups) => {
-                let addr = start + clauses.len() as u32 / 2;
-                let before = clauses.len();
-                for (slots, lits) in groups {
-                    let n = slots.len();
-                    for (j, a) in slots.iter().enumerate() {
-                        let mut a = *a;
-                        a.last = j == n - 1;
-                        clauses.extend(a.words());
-                    }
-                    clauses.extend(lits);
+        let eop = u32::from(i == eop_at);
+        let (inst, groups) = match c {
+            Cf::Alu(g) => (8, Some(g)),
+            Cf::AluAs(inst, g) => (*inst, Some(g)),
+            _ => (0, None),
+        };
+        if let Some(groups) = groups {
+            let addr = start + clauses.len() as u32 / 2;
+            let before = clauses.len();
+            for (slots, lits) in groups {
+                let n = slots.len();
+                for (j, a) in slots.iter().enumerate() {
+                    let mut a = *a;
+                    a.last = j == n - 1;
+                    clauses.extend(a.words());
                 }
-                let count = (clauses.len() - before) as u32 / 2;
-                cfw.push(addr);
-                cfw.push((count - 1) << 18 | 8 << 26 | 1 << 31);
-                assert_eq!(eop, 0, "an ALU clause cannot end the program");
+                clauses.extend(lits);
+            }
+            let count = (clauses.len() - before) as u32 / 2;
+            cfw.push(addr);
+            cfw.push((count - 1) << 18 | inst << 26 | 1 << 31);
+            assert_eq!(eop, 0, "an ALU clause cannot end the program");
+            continue;
+        }
+        match c {
+            Cf::Alu(_) | Cf::AluAs(..) => unreachable!(),
+            Cf::Flow(f) => {
+                cfw.push(f.addr);
+                cfw.push(
+                    f.pop
+                        | f.cf_const << 3
+                        | f.cond << 8
+                        | f.call_count << 13
+                        | eop << 21
+                        | f.inst << 23
+                        | 1 << 31,
+                );
             }
             Cf::Plain(inst) => {
                 cfw.push(0);
@@ -215,6 +326,7 @@ const CFILE: u64 = 0x20_0000;
 const KCACHE: u64 = 0x30_0000;
 const FCONST: u64 = 0x40_0000;
 const FBUF0: u64 = 0x50_0000;
+const FLOW: u64 = 0x60_0000;
 
 /// The KAT buffer and constant memory a run starts from.
 #[derive(Clone, Default)]
@@ -228,6 +340,8 @@ pub struct Inputs {
     pub fetch_consts: Vec<(u32, [u32; 4])>,
     /// Bytes of fetch buffer slot 0 (binding 32).
     pub fetch0: Vec<u8>,
+    /// Flow constants (elements of binding 31).
+    pub flow: Vec<(u32, [u32; 4])>,
 }
 
 /// Translates `words` in KAT form, validates it, runs it on the
@@ -266,6 +380,7 @@ pub fn run_program(p: &relift_gpu_r700::Program, o: &Options, inp: &Inputs) -> V
             (CFILE, fill(256, &inp.cfile)),
             (KCACHE, fill(4096, &inp.kc0)),
             (FCONST, fill(34, &inp.fetch_consts)),
+            (FLOW, fill(9, &inp.flow)),
             (FBUF0, {
                 let mut b = inp.fetch0.clone();
                 b.resize(b.len().div_ceil(4) * 4 + 4, 0);
@@ -282,6 +397,7 @@ pub fn run_program(p: &relift_gpu_r700::Program, o: &Options, inp: &Inputs) -> V
             ((0, 0), CFILE),
             ((0, 1), KCACHE),
             ((0, 30), FCONST),
+            ((0, 31), FLOW),
             ((0, 32), FBUF0),
         ]),
         arrays: HashMap::new(),

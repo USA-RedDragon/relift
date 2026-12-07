@@ -35,7 +35,8 @@ RELIFT_WUT_SAMPLES=<wiiu-examples>/graphics/gx2 cargo test -p relift-gpu-r700
 - SPI_PS_INPUT_CNTL fields: AMD's R6xx/R7xx 3D register guide (as
   `gpus/latte` tabulates it).
 - Behaviour where the document is silent is checked against Cemu runs only
-  (no emulator source is used).
+  (no emulator source is used), except the one flow-control fact below
+  taken from decaf-emu's source (behaviour only, no code).
 
 Two places where the document disagrees with itself, and the choice made:
 
@@ -80,6 +81,49 @@ negate flips it (§4.7.2), so they are exact for every value.
 | OMOD, CLAMP | float results only: scale, then clamp to [0, 1] with NaN to 0 | §4.9.1 |
 | GPR writes | dropped outside the declared GPRs and the clause temporaries; ALU.Trans wins an element a vector unit also writes | §4.9.2 |
 | KILL* | ends the pixel when the test passes (non-pixel programs ignore it) | §9.2 KILLE |
+| PRED_SET* | dst 0.0 where the predicate says execute, else 1.0 (decaf-emu writes 1.0/0.0; the pages are followed); INV, POP, CLR, RESTORE as their pages | §9.2 PRED_SETE..PRED_SET_RESTORE |
+| UPDATE_PRED | the predicate bit (1 at the clause start) changes from the next group | §4.9.3, §4.10 |
+| UPDATE_EXEC_MASK | the pixel becomes Active where the predicate executes, else InactiveBranch | §4.9.3, Table 3.7 ALU |
+| PRED_SEL | an instruction that is off writes no GPR, leaves PV/PS as they were and has no KILL or PRED_SET effect | §4.10 |
+| aL-relative GPR | `sel + aL` among the declared GPRs; past them reads 0 and writes nothing (relift's choice) | §4.6.1 |
+| aL-relative constant | `c[sel + aL]`; past 255 reads 0 (relift's choice) | §4.6.1 |
+
+### Flow control
+
+A program with any CF instruction besides NOP, CALL_FS, ALU and exports
+(or an ALU instruction updating the exec mask or indexing by aL) runs per
+invocation: each invocation is a thread group of one pixel with its own
+active state (Active, InactiveBranch, InactiveContinue, InactiveBreak,
+§3.6.1), stack, loop state and call depth, and the CF program becomes a
+loop over the CF index with a switch on it. Every CF instruction does
+what its §9.1 page says for that one pixel, so "jump if all pixels fail"
+jumps when it fails. Hardware groups jump only when every pixel fails;
+the per-pixel results agree for programs whose jumps skip only code that
+does nothing for the failing pixels (§3.7.2's stated use).
+
+| Instruction | Rule | Source |
+|---|---|---|
+| COND | ACTIVE: the pixel is active; BOOL / NOT_BOOL also SQ_BOOL_CONST bit CF_CONST set / clear (Table 3.4's NOT_BOOL row repeats "is one"; §3.6.3's text is followed); FALSE never | §3.6.3, Table 3.4 |
+| ALU clauses, exports | run only for an active pixel | §3.6.3 |
+| PUSH | test fails: pop POP_COUNT and jump; else push the state | §9.1 PUSH |
+| JUMP | pop POP_COUNT, then jump if the test fails | §9.1 JUMP |
+| ELSE | pop POP_COUNT; where the last surviving push was Active and COND's boolean holds, Active and InactiveBranch swap (the pixel-active part of the test is not applied: it would keep every inactive pixel off); jump if not Active | §3.7.2, §9.1 ELSE |
+| POP | pop POP_COUNT (the state becomes the last entry); with a COND other than ACTIVE, active pixels failing it go InactiveBranch | §9.1 POP, §3.6.4 |
+| ALU_PUSH_BEFORE | pushes once before the clause (Table 3.7 "Push: before ALU clause"; the page says at the first PRED_SET\*; decaf-emu pushes before the clause, `src/libgpu/src/spirv/spirv_cf.cpp:18-22`) | Table 3.7 |
+| ALU_POP_AFTER, ALU_POP2_AFTER | pop once or twice after the clause | §9.1 |
+| ALU_BREAK, ALU_CONTINUE | a pixel the clause turned InactiveBranch becomes InactiveBreak / InactiveContinue ("PUSH, ALU, ELSE, BREAK, POP") | §9.1 |
+| LOOP_START | test fails or COUNT is 0: pop POP_COUNT and jump; else push the state and loop state, count = COUNT, aL = INIT | §3.7.3, §9.1 |
+| LOOP_START_NO_AL, LOOP_START_DX10 | as LOOP_START without aL; DX10 has no count and ends by break | §3.7.4, §3.7.5 |
+| LOOP_END | InactiveContinue becomes Active; count - 1, aL + INC (DX9); jump back while the test passes and the count is not 0 (DX10: while it passes); else pop the loop state and the state | §3.7.3, §9.1 LOOP_END |
+| LOOP_BREAK, LOOP_CONTINUE | passing pixels go InactiveBreak / InactiveContinue; when the pixel is out of the iteration, jump to ADDR with the stack back at the loop's level (Table 3.7; the pages' "pops POP_COUNT" is not applied) | §3.7.3, Table 3.7 |
+| CALL | test passes and call depth + CALL_COUNT <= 32: push the return index and depth, jump | §3.7.6 |
+| RETURN | pop the return index and depth; outside a subroutine (illegal) it ends the program | §3.7.6 |
+| KILL (CF) | pixels passing the test are killed (pixel programs only) | §9.1 KILL |
+| INC | SQ_LOOP_CONST [31:24] as a signed byte (relift's choice: the document gives no sign; Direct3D 9 loop steps are signed) | §3.7.3 |
+| Stack | one entry per pushing instruction plus one, enough for any program without nested calls; the host's STACK_SIZE limit (§3.6.5) is not modeled | §3.6.5 |
+
+Subroutines may follow the END_OF_PROGRAM instruction: `decode` reads CF
+instructions on through the RETURN of the last CALL target.
 
 Interface (see `translate.rs`): vertex `R0 = (VertexIndex, 0, 0,
 InstanceIndex)`, `CALL_FS` loads GPR `k + 1` from the input at location
@@ -87,7 +131,10 @@ InstanceIndex)`, `CALL_FS` loads GPR `k + 1` from the input at location
 `SPI_VS_OUT_ID` semantic; pixel input `i` comes from location
 `SPI_PS_INPUT_CNTL_i.SEMANTIC` into GPR `i` (flat, linear and centroid from
 its bits), `PIXn` is colour output `n`, `PIX61` FragDepth. The constant
-file is set 0 binding 0; kcache bank `b` is set 0 binding `1 + b`.
+file is set 0 binding 0; kcache bank `b` is set 0 binding `1 + b`. Flow
+constants are binding 31 of the stage's set, 9 `uvec4`: SQ_LOOP_CONST_n
+of the stage in element `n / 4` component `n % 4`, SQ_BOOL_CONST in
+element 8.x.
 
 ## Fetch shaders
 
@@ -121,13 +168,18 @@ semantic is not listed reads its DEFAULT_VAL ((0,0,0,0), (0,0,0,1),
 
 ## Gaps
 
-- Flow control: only straight-line programs translate (NOP, CALL_FS, ALU,
-  EXP/EXP_DONE). PUSH/POP/JUMP/ELSE, loops, CALL/RETURN, the ALU clause
-  stack forms, predication (PRED_SET*, PRED_SEL) and the per-pixel
-  active/valid masks (§3.6, §3.7, §4.10) stop with an error.
+- Flow control stops with an error for PUSH_ELSE, POP_JUMP, POP_PUSH,
+  POP_PUSH_ELSE, ALU_ELSE_AFTER (Table 3.7 says "ALU; POP", its page a
+  push per PRED_SET\* and an ELSE after), the PRED_SET\*_PUSH\* forms,
+  PRED_SETLT/LE and a CALL inside a subroutine. WHOLE_QUAD_MODE and
+  VALID_PIXEL_MODE are ignored: each invocation is its own group, so
+  gradients of values computed under divergent flow are the host's.
+- Flow programs run as a dispatch loop over the CF index: exact, but slow
+  on GPUs; structured if/else and loops from the CF nesting are to come.
 - TEX clauses decode and list but do not translate. VTX clauses
   translate only inside a fetch shader (below).
-- Relative addressing (AR, aL), MOVA*, CUBE, MUL_LIT, 64-bit
+- Relative addressing by AR, MOVA*, aL-relative kcache operands and
+  exports, CUBE, MUL_LIT, 64-bit
   instructions, RECIP_INT/UINT, memory exports, POS1..3 and the indexed
   export forms stop with an error.
 - 32-bit denormals: the document gives no rule; the module requests no
