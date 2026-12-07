@@ -43,6 +43,8 @@ relift-gb-tools = { path = "guests/gb/tools" }
 relift-gba = { path = "guests/gba/guest" }
 relift-gba-analyze = { path = "guests/gba/analyze" }
 relift-gba-formats = { path = "guests/gba/formats" }
+relift-wiiu = { path = "guests/wiiu/guest" }
+relift-wiiu-formats = { path = "guests/wiiu/formats" }
 relift-gba-tools = { path = "guests/gba/tools" }
 relift-nds = { path = "guests/nds/guest" }
 relift-nds-analyze = { path = "guests/nds/analyze" }

@@ -2225,6 +2225,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-wiiu"
+version = "0.1.0"
+dependencies = [
+ "relift-cpu-ppc",
+ "relift-wiiu-formats",
+]
+
+[[package]]
 name = "relift-wiiu-formats"
 version = "0.1.0"
 dependencies = [
