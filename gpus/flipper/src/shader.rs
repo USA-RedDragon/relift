@@ -636,6 +636,7 @@ pub fn fragment(c: &Config) -> Result<Vec<u32>, Unsupported> {
                     &mut g,
                     &s.color,
                     [ins[0][l], ins[1][l], ins[2][l], ins[3][l]],
+                    false,
                 );
             }
         }
@@ -653,7 +654,7 @@ pub fn fragment(c: &Config) -> Result<Vec<u32>, Unsupported> {
                 [&ia[0..1], &ia[1..2], &ia[2..3], &ia[3..4]],
             )[0]
         } else {
-            combine(&mut g, &s.alpha, [ia[0], ia[1], ia[2], ia[3]])
+            combine(&mut g, &s.alpha, [ia[0], ia[1], ia[2], ia[3]], true)
         };
         let dc = s.color.dest as usize;
         regs[dc][0] = out[0];
@@ -876,7 +877,11 @@ fn compare(g: &mut G, cb: &Combiner, ins: [&[u32]; 4]) -> Vec<u32> {
 
 /// One lane of a TEV combiner: `d ± lerp(a, b, c)`, biased, scaled,
 /// rounded and clamped as the hardware does it.
-fn combine(g: &mut G, cb: &Combiner, abcd: [u32; 4]) -> u32 {
+/// `alpha`: the alpha combiner, whose subtraction negates before the
+/// shift ((-t) >> 8, rounding toward minus infinity) where the colour one
+/// negates after it (-(t >> 8)) (Dolphin's software renderer, the oracle:
+/// Tev.cpp:91-92 colour, :149 alpha).
+fn combine(g: &mut G, cb: &Combiner, abcd: [u32; 4], alpha: bool) -> u32 {
     let i = g.i;
     let m255 = g.ci(255);
     let [a, b, c, d] = abcd;
@@ -903,9 +908,14 @@ fn combine(g: &mut G, cb: &Combiner, abcd: [u32; 4]) -> u32 {
         t = g.ibin(op::I_ADD, t, r);
     }
     let eight = g.ci(8);
-    t = g.ibin(op::SHIFT_RIGHT_ARITHMETIC, t, eight);
-    if cb.sub {
+    if cb.sub && alpha {
         t = g.e(op::S_NEGATE, i, &[t]);
+        t = g.ibin(op::SHIFT_RIGHT_ARITHMETIC, t, eight);
+    } else {
+        t = g.ibin(op::SHIFT_RIGHT_ARITHMETIC, t, eight);
+        if cb.sub {
+            t = g.e(op::S_NEGATE, i, &[t]);
+        }
     }
     let bias = [0, 128, -128, 0][cb.bias as usize];
     let mut r = d;
