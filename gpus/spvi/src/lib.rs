@@ -288,6 +288,7 @@ const OP_SPEC_CONSTANT_TRUE: u16 = 48;
 const OP_SPEC_CONSTANT_FALSE: u16 = 49;
 const OP_SPEC_CONSTANT: u16 = 50;
 const OP_SPEC_CONSTANT_COMPOSITE: u16 = 51;
+const OP_SPEC_CONSTANT_OP: u16 = 52;
 const OP_FUNCTION: u16 = 54;
 const OP_FUNCTION_PARAMETER: u16 = 55;
 const OP_FUNCTION_END: u16 = 56;
@@ -416,6 +417,10 @@ impl Module {
                     let v = m.zero(a[0]);
                     m.consts.push((a[1], v));
                 }
+                OP_SPEC_CONSTANT_OP => {
+                    let v = m.spec_op(a[0], a[2] as u16, &a[3..]);
+                    m.consts.push((a[1], v));
+                }
                 OP_DECORATE => {
                     m.deco.insert((a[0], a[1]), a[2..].to_vec());
                 }
@@ -502,6 +507,35 @@ impl Module {
             .unwrap_or_else(|| panic!("constant %{id}"))
             .1
             .clone()
+    }
+
+    /// The value of an `OpSpecConstantOp` of type `ty` (the integer operations a translation sizes its arrays
+    /// with: CompositeExtract, IAdd, ISub, IMul, UDiv, the shifts and the bitwise operations), from the constants
+    /// as specialized.
+    fn spec_op(&self, ty: u32, op: u16, a: &[u32]) -> V {
+        if op == 81 {
+            let mut v = self.const_val(a[0]);
+            for &k in &a[1..] {
+                v = v.c()[k as usize].clone();
+            }
+            return v;
+        }
+        let x = self.const_u64(a[0]);
+        let y = a.get(1).map_or(0, |&b| self.const_u64(b));
+        let r = match op {
+            128 => x.wrapping_add(y),
+            130 => x.wrapping_sub(y),
+            132 => x.wrapping_mul(y),
+            134 => x.checked_div(y).unwrap_or(0),
+            194 => x >> (y & 63),
+            196 => x << (y & 63),
+            197 => x | y,
+            198 => x ^ y,
+            199 => x & y,
+            200 => !x,
+            op => panic!("OpSpecConstantOp {op}"),
+        };
+        V::S(r & mask(self.width(ty)))
     }
 
     fn const_u64(&self, id: u32) -> u64 {
@@ -711,6 +745,33 @@ impl<'m> Run<'m> {
 }
 
 /// Ones in the low `w` bits.
+/// The value an atomic read-modify-write of kind `op` (OpAtomic*: 229 Exchange, 230 CompareExchange, 234 IAdd,
+/// 235 ISub, 236 SMin, 237 UMin, 238 SMax, 239 UMax, 240 And, 241 Or, 242 Xor) leaves in a `w`-bit word that
+/// held `old`, with the operand `x` (CompareExchange's Value) and `y` (its Comparator).
+pub(crate) fn atomic_new(op: u16, old: u64, x: u64, y: u64, w: u32) -> u64 {
+    let m = mask(w);
+    let sx = |v: u64| ((v << (64 - w)) as i64) >> (64 - w);
+    match op {
+        230 if old & m == y & m => x,
+        230 => old,
+        234 => old.wrapping_add(x) & m,
+        235 => old.wrapping_sub(x) & m,
+        236 => (sx(old).min(sx(x)) as u64) & m,
+        237 => (old & m).min(x & m),
+        238 => (sx(old).max(sx(x)) as u64) & m,
+        239 => (old & m).max(x & m),
+        240 => old & x & m,
+        241 => (old | x) & m,
+        242 => (old ^ x) & m,
+        _ => x,
+    }
+}
+
+/// Whether `op` is an atomic read-modify-write [`atomic_new`] handles.
+pub(crate) fn is_atomic_rmw(op: u16) -> bool {
+    matches!(op, 229 | 230 | 234..=242)
+}
+
 pub(crate) fn mask(w: u32) -> u64 {
     if w >= 64 { u64::MAX } else { (1u64 << w) - 1 }
 }

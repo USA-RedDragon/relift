@@ -167,8 +167,7 @@ pub(crate) enum Op {
         plan: u32,
         n: u32,
     },
-    /// An atomic read, modify and write: kind 234 (IAdd), 230
-    /// (CompareExchange), 229 (Exchange). Operands at `side[at..]`.
+    /// An atomic read, modify and write of a kind `crate::atomic_new` handles. Operands at `side[at..]`.
     Atomic {
         d: u32,
         p: u32,
@@ -1020,7 +1019,7 @@ impl Cx<'_> {
                 let n = self.flat_id(v);
                 self.p.code.push(Op::Store { p, s, plan, n });
             }
-            234 | 230 | 229 => {
+            op if crate::is_atomic_rmw(op) => {
                 let p = self.r(a[0]);
                 let mut l = Vec::new();
                 let r = self.load_layout(ins.ty, 0, &mut l).map(|()| l);
@@ -1034,7 +1033,7 @@ impl Cx<'_> {
                 let store = self.layout(r);
                 let w = self.width(ins.ty).unwrap_or(64);
                 let (x, y) = match ins.op {
-                    230 => (5, 6),
+                    230 => (4, 5),
                     _ => (3, usize::MAX),
                 };
                 let reg = |cx: &mut Self, k: usize| match a.get(k) {
