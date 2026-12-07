@@ -926,7 +926,11 @@ pub fn build(
     let mut maps = Vec::new();
     let mut list = String::new();
     let (mut functions, mut instructions, mut not_lifted) = (0, 0, 0);
-    for (i, lifted) in results.iter().enumerate() {
+    let reason = results.first().and_then(|l| l.reason.clone());
+    let trampoline = results.first().is_some_and(|l| l.trampoline);
+    // Each module's lifted state goes once its cold copy is emitted.
+    for (i, lifted) in results.into_iter().enumerate() {
+        let lifted = &lifted;
         let udir = cdir.join("unit").join(i.to_string());
         std::fs::create_dir_all(&udir)?;
         for name in &lifted.files {
@@ -998,13 +1002,12 @@ pub fn build(
     }
     relift_proc::memlog::phase("cold emit");
     relift_cache::write_if_changed(&out.join("unlifted.txt"), list.as_bytes())?;
-    ui.note(
-        &Line::new().text(match results.first().and_then(|l| l.reason.as_ref()) {
-            Some(why) => format!("returns: trampoline mode ({why})"),
-            None => "returns: direct (every stack pointer write is relative to the entry value)"
-                .to_string(),
-        }),
-    );
+    ui.note(&Line::new().text(match &reason {
+        Some(why) => format!("returns: trampoline mode ({why})"),
+        None => {
+            "returns: direct (every stack pointer write is relative to the entry value)".to_string()
+        }
+    }));
     let mut prog = Vec::new();
     for f in program::program_files(
         &program,
@@ -1012,7 +1015,7 @@ pub fn build(
         &p.exec_path,
         (&units, &maps),
         id,
-        results.first().is_some_and(|l| l.trampoline),
+        trampoline,
     ) {
         let path = cdir.join(&f.name);
         relift_cache::write_if_changed(&path, &f.bytes)?;
