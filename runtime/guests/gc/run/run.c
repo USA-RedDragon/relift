@@ -266,7 +266,13 @@ uint64_t rl_gc_cpu_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size)
             v |= (uint64_t)p[i] << (8 * i);
         return v;
     }
-    return swap(rl_gc_read(g_m, a, size), size);
+    uint64_t v = swap(rl_gc_read(g_m, a, size), size);
+    if (getenv("RELIFT_GC_IO_TRACE")) {
+        static unsigned n;
+        if (n++ < 3000)
+            fprintf(stderr, "io r%u %08x => %llx\n", size, a, (unsigned long long)v);
+    }
+    return v;
 }
 
 void rl_gc_cpu_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint64_t value)
@@ -280,6 +286,11 @@ void rl_gc_cpu_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint
         for (uint32_t i = 0; i < size; i++)
             p[i] = (uint8_t)(value >> (8 * i));
         return;
+    }
+    if (getenv("RELIFT_GC_IO_TRACE")) {
+        static unsigned n;
+        if (n++ < 3000)
+            fprintf(stderr, "io w%u %08x <= %llx pc %llx\n", size, a, (unsigned long long)swap(value, size), (unsigned long long)c->pc);
     }
     rl_gc_write(g_m, a, size, (uint32_t)swap(value, size));
 }

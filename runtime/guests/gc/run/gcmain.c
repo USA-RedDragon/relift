@@ -31,6 +31,10 @@ static FILE *g_log;
 static void gx_bytes(void *user, const uint8_t *bytes, size_t n)
 {
     (void)user;
+    static uint64_t total;
+    total += n;
+    if (getenv("RELIFT_GC_GX_TRACE") && (total < 64 || total % 4096 < n))
+        fprintf(stderr, "gx bytes %llu\n", (unsigned long long)total);
     if (rlfl_write(g_fl, bytes, n) != 0)
         fprintf(stderr, "relift-gc: gpu: %s\n", rlfl_error(g_fl));
 }
