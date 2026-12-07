@@ -208,6 +208,31 @@ TEST(gxvk_builds_one_pipeline_per_key_and_uploads_a_texture_once)
     rl_gxvk_destroy(g);
 }
 
+TEST(gxvk_reuses_the_last_draws_registers_and_uploads_changed_ones)
+{
+    rl_gxvk *g = up();
+    if (!g)
+        return;
+    static scene s;
+    quad q = FULL;
+    q.rgba[0] = 0.0f; /* vertex colour cyan */
+    scene_init(&s, &q);
+    s.regs[0x1200] = 0x8080FFFFu;
+    rl_gxvk_draw(g, &s.d);
+    rl_gxvk_draw(g, &s.d);
+    rl_gxvk_stats st;
+    rl_gxvk_get_stats(g, &st);
+    CHECK_EQ(st.regs_uploads, 1);
+    /* One word changed (the konst's green): uploaded, and the draw uses it. */
+    s.regs[0x1200] = 0x8000FFFFu;
+    rl_gxvk_draw(g, &s.d);
+    rl_gxvk_get_stats(g, &st);
+    CHECK_EQ(st.regs_uploads, 2);
+    CHECK_EQ(st.draws, 3);
+    CHECK(near(px(g, 480, 396), 0x0000FFFFu, 1));
+    rl_gxvk_destroy(g);
+}
+
 TEST(gxvk_copies_to_the_xfb_clears_the_rectangle_and_dumps_the_frame)
 {
     char dir[512];
