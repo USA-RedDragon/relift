@@ -216,8 +216,10 @@ static uint32_t overwrite_locked(const nvn_cmdset *s, nvn_cmdset ***gone)
         for (uint64_t pg = lo >> INDEX_PAGE; pg <= (end - 1) >> INDEX_PAGE; pg++)
             for (nvn_cmdset *o = sets.index[index_bucket(s->pool, pg)], *next; o; o = next) {
                 next = o->inext;
+                /* a set holds its clamped span, as the scan below reads it: the model counts more bytes per command
+                 * than the driver writes, and the memory the game gave the buffer bounds them */
                 if (o == s || o->pool != s->pool || o->start >> INDEX_PAGE != pg || o->start >= end ||
-                    o->start + (uint64_t)o->n * NVN_CMD_BYTES <= s->start)
+                    o->start + o->span <= s->start)
                     continue;
                 nvn_cmdset **g = realloc(*gone, (ngone + 1) * sizeof **gone);
                 if (!g)

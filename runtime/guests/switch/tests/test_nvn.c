@@ -1378,6 +1378,34 @@ TEST(nvn_a_recording_ends_a_long_set_whose_last_page_it_writes_among_many_sets)
     nvn_cmdset_index_force(-1);
 }
 
+TEST(nvn_a_recording_past_a_full_buffers_memory_ends_no_set_there)
+{
+    rl_ctx *c = t_boot(NULL);
+    nvn_cmdset_index_force(1);
+    uint64_t heap = t_heap(c, 0x200000);
+    uint64_t cb = heap + 0x400, other = heap + 0x500;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, cb, heap, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, other, heap, 0, 0), RET);
+    /* Scarlet: 132 commands in a buffer given 0x400 bytes; its set holds those 0x400 bytes, not 132 * 16 */
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, cb, heap, 0x20000, 0x400), RET);
+    call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0);
+    for (int i = 0; i < 132; i++)
+        call(c, nvnh_nvnCommandBufferSetStencilRef, cb, 1, 0x80, 0);
+    call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0);
+    uint64_t full = c->x[0];
+    CHECK(nvn_cmdset_of(full) != NULL);
+    /* another buffer records 0x800 bytes on, past that memory: the set lives on */
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, other, heap, 0x20800, 0x400), RET);
+    uint64_t h = record_one(c, other, 4);
+    CHECK(nvn_cmdset_of(h) != NULL);
+    CHECK(nvn_cmdset_of(full) != NULL);
+    /* a recording inside its memory ends it */
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, other, heap, 0x20200, 0x400), RET);
+    record_one(c, other, 5);
+    CHECK(nvn_cmdset_of(full) == NULL);
+    nvn_cmdset_index_force(-1);
+}
+
 TEST(nvn_empty_recordings_share_one_set)
 {
     rl_ctx *c = t_boot(NULL);
