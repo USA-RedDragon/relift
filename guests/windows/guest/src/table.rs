@@ -46,6 +46,12 @@ pub enum Role {
     GetProc,
     /// AddVectoredExceptionHandler: the runtime's own handler stays first.
     Veh,
+    /// VirtualAlloc: a committed executable range is run-time code.
+    Valloc,
+    /// VirtualProtect: a range becomes run-time code or stops being it.
+    Vprotect,
+    /// VirtualFree: a range stops being run-time code.
+    Vfree,
 }
 
 impl Role {
@@ -56,6 +62,9 @@ impl Role {
             Role::Capture => 2,
             Role::GetProc => 3,
             Role::Veh => 4,
+            Role::Valloc => 5,
+            Role::Vprotect => 6,
+            Role::Vfree => 7,
         }
     }
 }
@@ -73,7 +82,8 @@ pub struct Func {
 
 /// Reads the callback table: one function per line, `name item...`, with
 /// items `arg:N`, `field:N:OFFSET`, `array:N:M`, `argif:N:M:VALUE` and
-/// `role:unwind|capture|getproc`; `#` starts a comment.
+/// `role:unwind|capture|getproc|veh|valloc|vprotect|vfree`; `#` starts a
+/// comment.
 ///
 /// # Errors
 ///
@@ -116,6 +126,9 @@ pub fn parse_callbacks(text: &str) -> Result<Vec<Func>, String> {
                         Some("capture") => Role::Capture,
                         Some("getproc") => Role::GetProc,
                         Some("veh") => Role::Veh,
+                        Some("valloc") => Role::Valloc,
+                        Some("vprotect") => Role::Vprotect,
+                        Some("vfree") => Role::Vfree,
                         _ => return Err(bad()),
                     };
                     None
@@ -289,7 +302,7 @@ mod tests {
     #[test]
     fn the_callback_table_reads_every_item_kind() {
         let f = parse_callbacks(
-            "# c\nqsort arg:3\nRegisterClassExW field:0:8\n_initterm array:0:1\nSetWindowLongPtrW argif:2:1:-4\nRtlUnwindEx role:unwind\nAddVectoredExceptionHandler arg:1\nAddVectoredExceptionHandler role:veh\n",
+            "# c\nqsort arg:3\nRegisterClassExW field:0:8\n_initterm array:0:1\nSetWindowLongPtrW argif:2:1:-4\nRtlUnwindEx role:unwind\nAddVectoredExceptionHandler arg:1\nAddVectoredExceptionHandler role:veh\nVirtualAlloc role:valloc\nVirtualProtect role:vprotect\nVirtualFree role:vfree\n",
         )
         .expect("reads");
         let by: BTreeMap<_, _> = f.iter().map(|f| (f.name.as_str(), f)).collect();
@@ -305,6 +318,9 @@ mod tests {
         );
         assert_eq!(by["RtlUnwindEx"].role, Role::Unwind);
         assert_eq!(by["AddVectoredExceptionHandler"].role, Role::Veh);
+        assert_eq!(by["VirtualAlloc"].role, Role::Valloc);
+        assert_eq!(by["VirtualProtect"].role, Role::Vprotect);
+        assert_eq!(by["VirtualFree"].role, Role::Vfree);
         assert_eq!(
             by["AddVectoredExceptionHandler"].callbacks,
             [Callback::Arg(1)]

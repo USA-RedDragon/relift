@@ -103,10 +103,11 @@ static void stats(void)
         return;
     fprintf(stderr,
             "relift: windows: %llu calls into the system, %llu callbacks, %llu spare stubs, %llu calls through the "
-            "safety net, %llu address queries\n",
+            "safety net, %llu address queries, %llu entries into run-time code, %llu pages of run-time code\n",
             (unsigned long long)rl_win_stat_calls, (unsigned long long)rl_win_stat_callbacks,
             (unsigned long long)rl_win_stat_slab, (unsigned long long)rl_win_stat_net,
-            (unsigned long long)rl_win_stat_query);
+            (unsigned long long)rl_win_stat_query, (unsigned long long)rl_win_stat_rtcode,
+            (unsigned long long)rl_win_code_pages());
 }
 
 static _Noreturn void fail(const char *what)

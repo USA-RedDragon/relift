@@ -50,3 +50,7 @@ RtlCaptureContext role:capture
 # coverage: windows/runtime ldr.getproc-role
 GetProcAddress role:getproc
 AddVectoredExceptionHandler role:veh
+# Run-time code regions (code.c).
+VirtualAlloc role:valloc
+VirtualProtect role:vprotect
+VirtualFree role:vfree
