@@ -11,6 +11,7 @@
  * "BIOS Event Functions".
  */
 #include "ps1run.h"
+#include "kernel_libc.h"
 
 #include <stdint.h>
 #include <setjmp.h>
@@ -140,6 +141,8 @@ static uint64_t kernel_a(rl_ctx *c, uint8_t *mem)
     case 0x44: /* FlushCache: the lifted code has no instruction cache to flush. */
         return (c->r[2] = (0), back(c, mem));
     default:
+        if (ps1_kernel_libc(c, 'A', c->r[9]))
+            return back(c, mem);
         return (uint64_t)rl_guest_fatal(c, "ps1", "kernel call A(%02Xh) is not implemented", c->r[9]);
     }
 }
@@ -216,7 +219,42 @@ static uint64_t kernel_b(rl_ctx *c, uint8_t *mem)
         return (c->r[2] = 0, back(c, mem));
     case 0x5B: /* ChangeClearPad(int): the pad driver is the runtime's. */
         return (c->r[2] = (0), back(c, mem));
+    case 0x02: case 0x03: case 0x04: case 0x05: case 0x06: { /* init_timer, get_timer, enable_timer_irq, disable_timer_irq, restart_timer */
+        uint32_t t = c->r[4], reg = 0x1F801100u + t * 16u, v = 0;
+        switch (c->r[9]) {
+        case 0x02:
+            if (t > 2)
+                return (c->r[2] = 0, back(c, mem));
+            rl_ps1_write(c->machine, reg + 4, 2, 0);
+            rl_ps1_write(c->machine, reg + 8, 2, c->r[5] & 0xFFFFu);
+            v = (c->r[6] & 0x10u) ? 0x49u : 0x48u;
+            if (!(c->r[6] & 1u))
+                v |= 0x100u;
+            if (c->r[6] & 0x1000u)
+                v |= 0x10u;
+            rl_ps1_write(c->machine, reg + 4, 2, v);
+            return (c->r[2] = 1, back(c, mem));
+        case 0x03:
+            if (t > 2)
+                return (c->r[2] = 0, back(c, mem));
+            rl_ps1_read(c->machine, reg, 2, &v);
+            return (c->r[2] = v & 0xFFFFu, back(c, mem));
+        case 0x04: case 0x05: {
+            uint32_t bit = t < 3 ? 1u << (4 + t) : t == 3 ? 1u : 1u << (t & 31u), mask = 0;
+            rl_ps1_read(c->machine, 0x1F801074u, 4, &mask);
+            rl_ps1_write(c->machine, 0x1F801074u, 4, c->r[9] == 4 ? mask | bit : mask & ~bit);
+            return (c->r[2] = c->r[9] == 4 ? (t < 3) : 1, back(c, mem));
+        }
+        default:
+            if (t > 2)
+                return (c->r[2] = 0, back(c, mem));
+            rl_ps1_write(c->machine, reg, 2, 0);
+            return (c->r[2] = 1, back(c, mem));
+        }
+    }
     default:
+        if (ps1_kernel_libc(c, 'B', c->r[9]))
+            return back(c, mem);
         return (uint64_t)rl_guest_fatal(c, "ps1", "kernel call B(%02Xh) is not implemented", c->r[9]);
     }
 }
