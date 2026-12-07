@@ -16,6 +16,25 @@ CW, COLS, ROWS = 32, 20, 14
 TOL = int(os.environ.get("SWEEP_TOL", "1"))
 
 
+def labelled(panels, labels):
+    """The panels side by side, each under a header naming its source (so a difference image is never read as a
+    picture)."""
+    from PIL import ImageDraw, ImageFont
+
+    img = np.concatenate(panels, axis=1).astype(np.uint8)
+    bar = 40
+    out = Image.new("RGB", (img.shape[1], img.shape[0] + bar), (255, 255, 255))
+    out.paste(Image.fromarray(img), (0, bar))
+    dr = ImageDraw.Draw(out)
+    font = ImageFont.load_default(size=28)
+    w = panels[0].shape[1]
+    for i, t in enumerate(labels):
+        dr.text((i * w + 8, 4), t, fill=(0, 0, 0), font=font)
+        if i:
+            dr.line([(i * w, 0), (i * w, out.height)], fill=(255, 255, 0), width=2)
+    return out
+
+
 def page_of(a):
     bits = 0
     for i in range(8):
@@ -102,8 +121,8 @@ def main():
         a, d = ours[p], dol[p]
         h = min(a.shape[0], d.shape[0])
         diff = np.clip(np.abs(a[:h] - d[:h]) * 8, 0, 255)
-        img = np.concatenate([a[:h], d[:h], diff], axis=1).astype(np.uint8)
-        Image.fromarray(img).save("%s-page%d.png" % (out, p))
+        labelled([a[:h], d[:h], diff], ["relift", "Dolphin", "|relift - Dolphin| x8"]).save(
+            "%s-page%d.png" % (out, p))
     tot = len(rows)
     ok = sum(1 for r in rows if r[5] == "pass")
     print("cells %d pass %d fail %d missing %d" % (tot, ok, sum(1 for r in rows if r[5] == "FAIL"),
