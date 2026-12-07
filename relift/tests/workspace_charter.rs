@@ -99,6 +99,13 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-coverage",
+        why: "spec coverage: the docs/coverage tables, the status derived from the dispatch tables (syn reads the Rust ones) and the pages made from them, a leaf",
+        normal: &["proc-macro2", "syn"],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift-ir",
         why: "the guest-neutral IR, a leaf",
         normal: NONE,

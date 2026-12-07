@@ -17,6 +17,7 @@ unsafe_code = "forbid"
 relift-analyze = { path = "core/analyze" }
 relift-build = { path = "core/build" }
 relift-cache = { path = "core/cache" }
+relift-coverage = { path = "core/coverage" }
 relift-cpu-arm64 = { path = "cpus/arm64" }
 relift-cpu-arm32 = { path = "cpus/arm32" }
 relift-cpu-arm32-analyze = { path = "cpus/arm32/analyze" }

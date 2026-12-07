@@ -23,6 +23,7 @@ cargo test --workspace
 | `relift-progress` | `progress` | Progress output for `import` and `build` |
 | `relift-info` | `info` | The `--relift-info` document: types, embedding and reader (`relift info`) |
 | `relift-patch` | `patch` | IPS, IPS32, UPS and BPS patches |
+| `relift-coverage` | `coverage` | Spec coverage: the spec tables of `docs/coverage`, the status of each entry derived from relift's dispatch tables, the checker, and the generated coverage page and README guest table |
 | `relift-objfile` | `objfile` | Executable and library file formats (ELF now): segments, symbols, relocations, dynamic tags, unwind tables, discovery seeds |
 | `relift-guest` | `guest` | The guest contract: frontends, naming, program description |
 | `relift-names` | `names` | Guest symbol names as host names: Itanium names remangled into `guest::<module>`, the address fallback and the reverse map |
