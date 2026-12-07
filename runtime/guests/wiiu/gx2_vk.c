@@ -11,6 +11,13 @@
  * (culling), DB_DEPTH_CONTROL (depth),
  * CB_COLOR_CONTROL / CB_BLEND* / CB_TARGET_MASK (colour) and VGT_PRIMITIVE_TYPE.
  *
+ * Colour exports never pass through the host's float-to-UNORM conversion or blender: the pixel program converts
+ * each export by the colour block's rule for its CB_COLORn_INFO (gpus/r700/src/export.rs, from AMD's register guide;
+ * unconfirmed on hardware) and writes the integer through an R8G8B8A8_UINT image. Blending, whose precision the
+ * guide does not give, stops the draw. RELIFT_WIIU_EXPORT_RAW=<dir> (diagnostic) also keeps each colour buffer's
+ * exported floats, before the conversion, as <dir>/raw-<base>.bin (RGBA32 words per pixel, row-major at the buffer's
+ * pitch, 0xffffffff where nothing was drawn), rewritten after each draw.
+ *
  * Exact only: any state this file does not model (MSAA, stencil, alpha test, polygon offset, user clip
  * planes, logic ops other than copy, other colour or depth formats) stops the draw with its name rather than drawing
  * something close. Each draw is one submit that the CPU waits for; batching comes when a title needs it.
@@ -154,6 +161,11 @@ typedef struct target {
     VkImage image;
     VkDeviceMemory memory;
     VkImageView view;
+    /* RELIFT_WIIU_EXPORT_RAW: the exported floats (R32G32B32A32_UINT), and whether they were cleared yet. */
+    VkImage raw;
+    VkDeviceMemory raw_memory;
+    VkImageView raw_view;
+    int raw_ready;
 } target;
 
 static struct {
@@ -179,6 +191,7 @@ static struct {
     target targets[MAX_TARGETS];
     uint32_t ntargets;
     uint32_t draws;
+    const char *raw_dir;
 } g = {.lock = PTHREAD_MUTEX_INITIALIZER};
 
 static int bring_up(char *why, size_t n)
@@ -238,8 +251,13 @@ static int bring_up(char *why, size_t n)
                                       .poolSizeCount = 2, .pPoolSizes = sizes};
     if (g.vkCreateDescriptorPool(g.dev, &dpi, NULL, &g.dpool) != VK_SUCCESS)
         return fail(why, n, "vkCreateDescriptorPool failed");
+    g.raw_dir = getenv("RELIFT_WIIU_EXPORT_RAW");
+    if (g.raw_dir && !*g.raw_dir)
+        g.raw_dir = NULL;
     g.ok = 1;
     rl_log(RL_LOG_INFO, "wiiu", "gx2: draws run on %s", g.d->name);
+    if (g.raw_dir)
+        rl_log(RL_LOG_INFO, "wiiu", "gx2: exported colours before conversion go to %s", g.raw_dir);
     return 0;
 }
 
@@ -273,6 +291,9 @@ static VkShaderModule shader(const rlr7_in *in, char *why, size_t n)
     k = fnv(k, in->ps_input_cntl, 4ull * in->ninputs);
     k = fnv(k, &in->set, 4);
     k = fnv(k, in->locations, 2 * 256);
+    k = fnv(k, in->cb_color_info ? (const void *)in->cb_color_info : (const void *)"", 4ull * in->ncolor);
+    k = fnv(k, &in->cb_color_control, 4);
+    k = fnv(k, &in->raw_exports, 4);
     for (uint32_t i = 0; i < g.nmods; i++)
         if (g.mods[i].key == k)
             return g.mods[i].m;
@@ -326,6 +347,45 @@ static int surface_of(surface *s, uint32_t base256, uint32_t size_reg, uint32_t 
     return 0;
 }
 
+/** @brief A device-local 2D image and its view; 0, or -1 with the reason. */
+static int make_image(VkFormat fmt, uint32_t w, uint32_t h, int depth, VkImage *img, VkDeviceMemory *mem,
+                      VkImageView *view, char *why, size_t n)
+{
+    VkImageCreateInfo ci = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+        .imageType = VK_IMAGE_TYPE_2D,
+        .format = fmt,
+        .extent = {w, h, 1},
+        .mipLevels = 1,
+        .arrayLayers = 1,
+        .samples = VK_SAMPLE_COUNT_1_BIT,
+        .tiling = VK_IMAGE_TILING_OPTIMAL,
+        .usage = (depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) |
+                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+    };
+    if (g.vkCreateImage(g.dev, &ci, NULL, img) != VK_SUCCESS)
+        return fail(why, n, "vkCreateImage %ux%u failed", w, h);
+    VkMemoryRequirements req;
+    g.vkGetImageMemoryRequirements(g.dev, *img, &req);
+    int type = rl_vkdev_memory_type(g.d, req.memoryTypeBits, RLVK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0);
+    VkMemoryAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = req.size,
+                               .memoryTypeIndex = (uint32_t)type};
+    if (type < 0 || g.vkAllocateMemory(g.dev, &ai, NULL, mem) != VK_SUCCESS ||
+        g.vkBindImageMemory(g.dev, *img, *mem, 0) != VK_SUCCESS)
+        return fail(why, n, "no memory for a %ux%u render target", w, h);
+    VkImageViewCreateInfo vi = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+        .image = *img,
+        .viewType = VK_IMAGE_VIEW_TYPE_2D,
+        .format = fmt,
+        .subresourceRange = {depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1},
+    };
+    if (g.vkCreateImageView(g.dev, &vi, NULL, view) != VK_SUCCESS)
+        return fail(why, n, "vkCreateImageView failed");
+    return 0;
+}
+
 static target *target_of(const surface *s, VkFormat fmt, char *why, size_t n)
 {
     for (uint32_t i = 0; i < g.ntargets; i++) {
@@ -340,44 +400,12 @@ static target *target_of(const surface *s, VkFormat fmt, char *why, size_t n)
     target *t = &g.targets[g.ntargets];
     *t = (target){.base = s->base, .pitch = s->pitch, .height = s->height, .format = (uint32_t)fmt};
     int depth = fmt == VK_FORMAT_D32_SFLOAT;
-    VkImageCreateInfo ci = {
-        .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-        .imageType = VK_IMAGE_TYPE_2D,
-        .format = fmt,
-        .extent = {s->pitch, s->height, 1},
-        .mipLevels = 1,
-        .arrayLayers = 1,
-        .samples = VK_SAMPLE_COUNT_1_BIT,
-        .tiling = VK_IMAGE_TILING_OPTIMAL,
-        .usage = (depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) |
-                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-    };
-    if (g.vkCreateImage(g.dev, &ci, NULL, &t->image) != VK_SUCCESS) {
-        fail(why, n, "vkCreateImage %ux%u failed", s->pitch, s->height);
+    if (make_image(fmt, s->pitch, s->height, depth, &t->image, &t->memory, &t->view, why, n) != 0)
         return NULL;
-    }
-    VkMemoryRequirements req;
-    g.vkGetImageMemoryRequirements(g.dev, t->image, &req);
-    int type = rl_vkdev_memory_type(g.d, req.memoryTypeBits, RLVK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0);
-    VkMemoryAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = req.size,
-                               .memoryTypeIndex = (uint32_t)type};
-    if (type < 0 || g.vkAllocateMemory(g.dev, &ai, NULL, &t->memory) != VK_SUCCESS ||
-        g.vkBindImageMemory(g.dev, t->image, t->memory, 0) != VK_SUCCESS) {
-        fail(why, n, "no memory for a %ux%u render target", s->pitch, s->height);
+    if (g.raw_dir && !depth &&
+        make_image(VK_FORMAT_R32G32B32A32_UINT, s->pitch, s->height, 0, &t->raw, &t->raw_memory, &t->raw_view, why,
+                   n) != 0)
         return NULL;
-    }
-    VkImageViewCreateInfo vi = {
-        .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-        .image = t->image,
-        .viewType = VK_IMAGE_VIEW_TYPE_2D,
-        .format = fmt,
-        .subresourceRange = {depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1},
-    };
-    if (g.vkCreateImageView(g.dev, &vi, NULL, &t->view) != VK_SUCCESS) {
-        fail(why, n, "vkCreateImageView failed");
-        return NULL;
-    }
     g.ntargets++;
     return t;
 }
@@ -406,32 +434,6 @@ static float F(const rl_wiiu_draw *d, uint32_t off)
     float f;
     memcpy(&f, &v, 4);
     return f;
-}
-
-static int blend_factor(uint32_t v, VkBlendFactor *f)
-{
-    static const VkBlendFactor map[21] = {
-        VK_BLEND_FACTOR_ZERO, VK_BLEND_FACTOR_ONE, VK_BLEND_FACTOR_SRC_COLOR, VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR,
-        VK_BLEND_FACTOR_SRC_ALPHA, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, VK_BLEND_FACTOR_DST_ALPHA,
-        VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA, VK_BLEND_FACTOR_DST_COLOR, VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR,
-        VK_BLEND_FACTOR_SRC_ALPHA_SATURATE, VK_BLEND_FACTOR_MAX_ENUM, VK_BLEND_FACTOR_MAX_ENUM,
-        VK_BLEND_FACTOR_CONSTANT_COLOR, VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR, VK_BLEND_FACTOR_SRC1_COLOR,
-        VK_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR, VK_BLEND_FACTOR_SRC1_ALPHA, VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA,
-        VK_BLEND_FACTOR_CONSTANT_ALPHA, VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA};
-    if (v > 20 || map[v] == VK_BLEND_FACTOR_MAX_ENUM)
-        return -1;
-    *f = map[v];
-    return 0;
-}
-
-static int blend_op(uint32_t v, VkBlendOp *o)
-{
-    static const VkBlendOp map[5] = {VK_BLEND_OP_ADD, VK_BLEND_OP_SUBTRACT, VK_BLEND_OP_MIN, VK_BLEND_OP_MAX,
-                                     VK_BLEND_OP_REVERSE_SUBTRACT};
-    if (v > 4)
-        return -1;
-    *o = map[v];
-    return 0;
 }
 
 /** @brief Everything the pipeline is made from, besides the two shader modules. */
@@ -498,9 +500,9 @@ static int raster_state(const rl_wiiu_draw *d, pipe_state *ps, char *why, size_t
     ps->depth_write = FIELD(DB_DEPTH_CONTROL, Z_WRITE_ENABLE, dc);
     ps->depth_op = FIELD(DB_DEPTH_CONTROL, ZFUNC, dc); /* FRAG_NEVER..FRAG_ALWAYS = VK_COMPARE_OP_NEVER..ALWAYS */
     uint32_t cc = R(d, LATTE_CB_COLOR_CONTROL);
+    /* Blending, fog, dither and degamma are the colour export rule's (the translator decides, from this register). */
     if (FIELD(CB_COLOR_CONTROL, ROP3, cc) != 0xCC || FIELD(CB_COLOR_CONTROL, SPECIAL_OP, cc) != 0 ||
-        (cc & (LATTE_CB_COLOR_CONTROL__MULTIWRITE_ENABLE_MASK | LATTE_CB_COLOR_CONTROL__DEGAMMA_ENABLE_MASK |
-               LATTE_CB_COLOR_CONTROL__FOG_ENABLE_MASK | LATTE_CB_COLOR_CONTROL__DITHER_ENABLE_MASK)))
+        (cc & LATTE_CB_COLOR_CONTROL__MULTIWRITE_ENABLE_MASK))
         return fail(why, n, "CB_COLOR_CONTROL 0x%08x (only ROP3 copy, normal writes)", cc);
     uint32_t smask = R(d, LATTE_CB_SHADER_MASK) & 0xF, tmask = R(d, LATTE_CB_TARGET_MASK) & 0xF;
     if (smask != 0xF && smask != 0)
@@ -508,28 +510,6 @@ static int raster_state(const rl_wiiu_draw *d, pipe_state *ps, char *why, size_t
     if (R(d, LATTE_CB_SHADER_MASK) & ~0xFu)
         return fail(why, n, "more than one render target (CB_SHADER_MASK 0x%08x)", R(d, LATTE_CB_SHADER_MASK));
     ps->blend.colorWriteMask = smask ? tmask : 0;
-    if (FIELD(CB_COLOR_CONTROL, TARGET_BLEND_ENABLE, cc) & 1) {
-        uint32_t b = FIELD(CB_COLOR_CONTROL, PER_MRT_BLEND, cc) ? R(d, LATTE_CB_BLEND_n_CONTROL(0))
-                                                                 : R(d, LATTE_CB_BLEND_CONTROL);
-        VkPipelineColorBlendAttachmentState *a = &ps->blend;
-        a->blendEnable = VK_TRUE;
-        int bad = blend_factor(FIELD(CB_BLEND_CONTROL, COLOR_SRCBLEND, b), &a->srcColorBlendFactor) |
-                  blend_factor(FIELD(CB_BLEND_CONTROL, COLOR_DESTBLEND, b), &a->dstColorBlendFactor) |
-                  blend_op(FIELD(CB_BLEND_CONTROL, COLOR_COMB_FCN, b), &a->colorBlendOp);
-        if (FIELD(CB_BLEND_CONTROL, SEPARATE_ALPHA_BLEND, b))
-            bad |= blend_factor(FIELD(CB_BLEND_CONTROL, ALPHA_SRCBLEND, b), &a->srcAlphaBlendFactor) |
-                   blend_factor(FIELD(CB_BLEND_CONTROL, ALPHA_DESTBLEND, b), &a->dstAlphaBlendFactor) |
-                   blend_op(FIELD(CB_BLEND_CONTROL, ALPHA_COMB_FCN, b), &a->alphaBlendOp);
-        else {
-            a->srcAlphaBlendFactor = a->srcColorBlendFactor;
-            a->dstAlphaBlendFactor = a->dstColorBlendFactor;
-            a->alphaBlendOp = a->colorBlendOp;
-        }
-        if (bad || FIELD(CB_BLEND_CONTROL, OPACITY_WEIGHT, b))
-            return fail(why, n, "blend control 0x%08x", b);
-        if (R(d, LATTE_CB_BLEND_RED) | R(d, LATTE_CB_BLEND_GREEN) | R(d, LATTE_CB_BLEND_BLUE) | R(d, LATTE_CB_BLEND_ALPHA))
-            return fail(why, n, "a blend constant colour");
-    }
     return 0;
 }
 
@@ -569,16 +549,20 @@ static VkPipeline pipeline(VkShaderModule vs, VkShaderModule fs, const pipe_stat
                                                 .depthTestEnable = ps->has_depth && ps->depth_test,
                                                 .depthWriteEnable = ps->has_depth && ps->depth_write,
                                                 .depthCompareOp = (VkCompareOp)ps->depth_op};
+    /* Attachment 1 (RELIFT_WIIU_EXPORT_RAW): the exported floats, all four words (the program's location 1). */
+    uint32_t natt = g.raw_dir ? 2 : 1;
+    VkPipelineColorBlendAttachmentState att[2] = {ps->blend, {.colorWriteMask = 0xF}};
+    VkFormat fmts[2] = {cfmt, VK_FORMAT_R32G32B32A32_UINT};
     VkPipelineColorBlendStateCreateInfo cb = {.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
-                                              .attachmentCount = 1,
-                                              .pAttachments = &ps->blend};
+                                              .attachmentCount = natt,
+                                              .pAttachments = att};
     VkDynamicState dyn[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
     VkPipelineDynamicStateCreateInfo dy = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
                                            .dynamicStateCount = 2,
                                            .pDynamicStates = dyn};
     VkPipelineRenderingCreateInfo ri = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
-                                        .colorAttachmentCount = 1,
-                                        .pColorAttachmentFormats = &cfmt,
+                                        .colorAttachmentCount = natt,
+                                        .pColorAttachmentFormats = fmts,
                                         .depthAttachmentFormat = ps->has_depth ? VK_FORMAT_D32_SFLOAT
                                                                                : VK_FORMAT_UNDEFINED};
     VkGraphicsPipelineCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
@@ -658,11 +642,12 @@ static int draw(const rl_wiiu_draw *d, uint8_t *mem, char *why, size_t n)
 {
     /* Colour buffer 0. */
     uint32_t info = R(d, LATTE_CB_COLOR_n_INFO(0));
-    uint32_t fmt = FIELD(CB_COLOR_n_INFO, FORMAT, info), number = FIELD(CB_COLOR_n_INFO, NUMBER_TYPE, info);
-    if (fmt != 0x1A || FIELD(CB_COLOR_n_INFO, COMP_SWAP, info) != 0 || FIELD(CB_COLOR_n_INFO, ENDIAN, info) != 0 ||
-        (number != 0 && number != 6))
-        return fail(why, n, "colour buffer CB_COLOR0_INFO 0x%08x (only R8G8B8A8 UNORM and SRGB)", info);
-    VkFormat cfmt = number == 6 ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
+    uint32_t fmt = FIELD(CB_COLOR_n_INFO, FORMAT, info);
+    /* The image holds the buffer's bytes; the pixel program writes the components the colour block makes. Which
+     * number types and CB states have a defined conversion is the translator's call (it names the others). */
+    if (fmt != 0x1A || FIELD(CB_COLOR_n_INFO, COMP_SWAP, info) != 0 || FIELD(CB_COLOR_n_INFO, ENDIAN, info) != 0)
+        return fail(why, n, "colour buffer CB_COLOR0_INFO 0x%08x (only COLOR_8_8_8_8, SWAP_STD)", info);
+    VkFormat cfmt = VK_FORMAT_R8G8B8A8_UINT;
     surface cs, zs;
     if (surface_of(&cs, R(d, LATTE_CB_COLOR_n_BASE(0)), R(d, LATTE_CB_COLOR_n_SIZE(0)),
                    FIELD(CB_COLOR_n_INFO, ARRAY_MODE, info), 0, why, n) != 0)
@@ -715,7 +700,8 @@ static int draw(const rl_wiiu_draw *d, uint8_t *mem, char *why, size_t n)
                    .num_gprs = R(d, LATTE_SQ_PGM_RESOURCES_VS) & 0xFF, .vtx_semantics = vsem, .nvtx = 32,
                    .param_semantics = params, .nparams = 40, .set = 0, .locations = loc};
     rlr7_in pin = {.stage = RLR7_PIXEL, .words = psw, .nwords = nps, .num_gprs = R(d, LATTE_SQ_PGM_RESOURCES_PS) & 0xFF,
-                   .ps_input_cntl = cntl, .ninputs = nin, .set = 1, .locations = loc};
+                   .ps_input_cntl = cntl, .ninputs = nin, .set = 1, .locations = loc, .cb_color_info = &info,
+                   .ncolor = 1, .cb_color_control = R(d, LATTE_CB_COLOR_CONTROL), .raw_exports = g.raw_dir ? 1u : 0u};
     VkShaderModule vs = shader(&vin, why, n);
     if (!vs)
         return -1;
@@ -732,7 +718,8 @@ static int draw(const rl_wiiu_draw *d, uint8_t *mem, char *why, size_t n)
         return -1;
     /* Host data: the colour (and depth) buffer, constants, attribute buffers, indices. */
     size_t csize = (size_t)cs.pitch * cs.height * 4, zsize = ps.has_depth ? (size_t)zs.pitch * zs.height * 4 : 0;
-    size_t need = csize + zsize + 3 * 4096 + RL_GX2_ATTRIB_BUFFERS * ALIGN + (d->indices ? 4ull * d->count : 0) + 8 * ALIGN;
+    size_t rsize = g.raw_dir ? (size_t)cs.pitch * cs.height * 16 : 0;
+    size_t need = csize + zsize + rsize + 3 * 4096 + RL_GX2_ATTRIB_BUFFERS * ALIGN + (d->indices ? 4ull * d->count : 0) + 8 * ALIGN;
     for (uint32_t i = 0; i < RL_GX2_ATTRIB_BUFFERS; i++)
         if (FIELD(SQ_VTX_CONSTANT_WORD6_0, TYPE, d->attrib[i][6]) == 3)
             need += (size_t)d->attrib[i][1] + 1 + 4 + ALIGN;
@@ -750,6 +737,8 @@ static int draw(const rl_wiiu_draw *d, uint8_t *mem, char *why, size_t n)
         z_off = (size_t)(zl - (uint8_t *)g.host.map);
         detile(&zs, mem, zl, 0);
     }
+    uint8_t *rl = rsize ? take(&at, rsize) : NULL;
+    size_t r_off = rl ? (size_t)(rl - (uint8_t *)g.host.map) : 0;
     uint8_t *vc = take(&at, 4096), *pc = take(&at, 4096), *fc = take(&at, 34 * 16);
     memcpy(vc, d->vs_consts, 4096);
     memcpy(pc, d->ps_consts, 4096);
@@ -865,6 +854,20 @@ static int draw(const rl_wiiu_draw *d, uint8_t *mem, char *why, size_t n)
                                     .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                                     .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
                                     .storeOp = VK_ATTACHMENT_STORE_OP_STORE};
+    if (rl) {
+        image_barrier(ct->raw, VK_IMAGE_ASPECT_COLOR_BIT,
+                      ct->raw_ready ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
+                      VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_ACCESS_TRANSFER_READ_BIT,
+                      VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                      VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
+    }
+    VkRenderingAttachmentInfo cas[2] = {ca,
+                                        {.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+                                         .imageView = ct->raw_view,
+                                         .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                         .loadOp = ct->raw_ready ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR,
+                                         .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+                                         .clearValue = {.color = {.uint32 = {~0u, ~0u, ~0u, ~0u}}}}};
     VkRenderingAttachmentInfo za = {.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
                                     .imageView = zt ? zt->view : VK_NULL_HANDLE,
                                     .imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
@@ -878,8 +881,8 @@ static int draw(const rl_wiiu_draw *d, uint8_t *mem, char *why, size_t n)
     VkRenderingInfo rinfo = {.sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
                              .renderArea = {{0, 0}, {rw, rh}},
                              .layerCount = 1,
-                             .colorAttachmentCount = 1,
-                             .pColorAttachments = &ca,
+                             .colorAttachmentCount = rl ? 2 : 1,
+                             .pColorAttachments = cas,
                              .pDepthAttachment = zt ? &za : NULL};
     g.vkCmdBeginRendering(g.cb, &rinfo);
     g.vkCmdBindPipeline(g.cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pl);
@@ -897,6 +900,16 @@ static int draw(const rl_wiiu_draw *d, uint8_t *mem, char *why, size_t n)
                   VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                   VK_PIPELINE_STAGE_TRANSFER_BIT);
     g.vkCmdCopyImageToBuffer(g.cb, ct->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, hb, 1, &cc);
+    if (rl) {
+        image_barrier(ct->raw, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                      VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                      VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                      VK_PIPELINE_STAGE_TRANSFER_BIT);
+        VkBufferImageCopy rc = cc;
+        rc.bufferOffset = r_off;
+        g.vkCmdCopyImageToBuffer(g.cb, ct->raw, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, hb, 1, &rc);
+        ct->raw_ready = 1;
+    }
     if (zt) {
         image_barrier(zt->image, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
                       VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
@@ -923,6 +936,15 @@ static int draw(const rl_wiiu_draw *d, uint8_t *mem, char *why, size_t n)
     detile(&cs, mem, cl, 1);
     if (zt)
         detile(&zs, mem, zl, 1);
+    if (rl) {
+        char path[4096];
+        snprintf(path, sizeof path, "%s/raw-%08x.bin", g.raw_dir, cs.base);
+        FILE *f = fopen(path, "wb");
+        if (!f || fwrite(rl, 1, rsize, f) != rsize)
+            rl_log(RL_LOG_WARN, "wiiu", "gx2: cannot write %s", path);
+        if (f)
+            fclose(f);
+    }
     g.draws++;
     return 0;
 }

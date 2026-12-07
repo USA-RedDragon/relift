@@ -10,7 +10,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define RLR7_ABI 1u
+#define RLR7_ABI 2u
 #define RLR7_VERTEX 0u
 #define RLR7_PIXEL 1u
 
@@ -38,6 +38,20 @@ typedef struct rlr7_in {
     uint32_t set;
     /** @brief 256 entries: the interface location of each semantic, or -1 (not linked); NULL: location = semantic. */
     const int16_t *locations;
+    /**
+     * @brief Pixel: CB_COLORn_INFO of colour targets n < ncolor, whose exports become the target's integer
+     * components by the colour block's rule (gpus/r700/src/export.rs; a uvec4 output for a UINT view); a combination
+     * the register guide does not define fails the translation with its name. Other targets export floats.
+     */
+    const uint32_t *cb_color_info;
+    uint32_t ncolor;
+    /** @brief Pixel: CB_COLOR_CONTROL (blending, dither, fog and degamma decide whether the rule is defined). */
+    uint32_t cb_color_control;
+    /**
+     * @brief Pixel, diagnostic: nonzero also writes each converted target n's exported bits, before the conversion,
+     * to uvec4 location raw_exports + n (a location no target uses).
+     */
+    uint32_t raw_exports;
 } rlr7_in;
 
 /** @brief The ABI version (RLR7_ABI). */
