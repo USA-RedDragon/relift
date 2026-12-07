@@ -85,7 +85,7 @@ jobs:
       matrix:
         # The parts and their crates are listed in tests-workspace.sh, which
         # puts every crate in exactly one of them and fails otherwise.
-        part: [cpus, switch, rest]
+        part: [cpus, switch, core, handhelds, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,6 +113,7 @@ jobs:
 
       - name: Restore the cached packages
         id: apt-restore-1
+        if: matrix.part == 'rest'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
@@ -120,6 +121,7 @@ jobs:
           restore-keys: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install i386 zlib, Mesa and SDL2 and the wrapped libraries' headers for the thunk generator
+        if: matrix.part == 'rest'
         run: |
           sudo dpkg --add-architecture i386
           scripts/ci/apt-install.sh lib32z1 libsdl2-dev libasound2-dev libx11-dev mesa-common-dev \
@@ -128,16 +130,18 @@ jobs:
           echo "RELIFT_REQUIRE_NATIVE=1" >> "$GITHUB_ENV"
 
       - name: Save the packages the install downloaded
-        if: steps.apt-restore-1.outputs.cache-hit != 'true'
+        if: matrix.part == 'rest' && steps.apt-restore-1.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
           key: apt-thunkgen-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}-${{ github.job }}
 
       - name: Install the pinned zig for the thunk generator's clang
+        if: matrix.part == 'rest'
         run: scripts/ci/install-zig.sh
 
       - name: Fetch the pinned zlib and SDL2 headers and gl.xml for the thunk generator
+        if: matrix.part == 'rest'
         run: |
           . scripts/ci/lib.sh
           scripts/ci/thunkgen-headers.sh guests/linux/thunkgen/libs/z.toml "$CI_WORK/thunkgen-zlib"
@@ -1148,7 +1152,7 @@ jobs:
       matrix:
         # The parts and their crates are listed in tests-workspace-part.sh,
         # which puts every crate in exactly one of them.
-        part: [cpus, switch, rest, x86]
+        part: [cpus, switch, core, handhelds, rest, x86]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1240,10 +1244,10 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: false
           cache-on-failure: true
           cache-workspace-crates: true
-          key: macos-debug
+          shared-key: macos-debug-e2e
           workspaces: |
             .
 
@@ -1287,10 +1291,10 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: false
           cache-on-failure: true
           cache-workspace-crates: true
-          key: macos-debug
+          shared-key: macos-debug-e2e
           workspaces: |
             .
 
@@ -1328,7 +1332,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
           cache-workspace-crates: true
-          key: macos-debug
+          shared-key: macos-debug-e2e
           workspaces: |
             .
 
@@ -1369,10 +1373,10 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: false
           cache-on-failure: true
           cache-workspace-crates: true
-          key: macos-debug
+          shared-key: macos-debug-e2e
           workspaces: |
             .
 
@@ -1410,10 +1414,10 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: false
           cache-on-failure: true
           cache-workspace-crates: true
-          key: macos-debug
+          shared-key: macos-debug-e2e
           workspaces: |
             .
 
@@ -1451,10 +1455,10 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: false
           cache-on-failure: true
           cache-workspace-crates: true
-          key: macos-debug
+          shared-key: macos-debug-e2e
           workspaces: |
             .
 
@@ -1539,10 +1543,10 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: false
           cache-on-failure: true
           cache-workspace-crates: true
-          key: macos-debug
+          shared-key: macos-debug-e2e
           workspaces: |
             .
 
