@@ -1,0 +1,16 @@
+main: core 1 of 3
+thread 0: core 0, priority 10, affinity 1
+joined 0: 1 result 0
+thread 1: core 1, priority 11, affinity 2
+joined 1: 1 result 11
+thread 2: core 2, priority 12, affinity 4
+joined 2: 1 result 22
+chain 0 on core 0 got 1
+chain 1 on core 1 got 101
+chain 2 on core 2 got 201
+chain result 301
+counter 3000
+created: suspended 1, ran 0
+after sleep: suspended 1, ran 0
+resumed: ran 1, result 7
+priority now 12

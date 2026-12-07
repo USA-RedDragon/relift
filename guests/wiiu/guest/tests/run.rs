@@ -6,6 +6,10 @@
 //! own run of the program, not from this repository's idea of it.
 
 use std::path::PathBuf;
+use std::sync::Mutex;
+
+/// One `make` at a time: the tests share the runtime build folder.
+static BUILD: Mutex<()> = Mutex::new(());
 
 use relift_wiiu::program::{Program, lift};
 
@@ -55,19 +59,21 @@ fn the_rpx_lifts_with_every_instruction() {
     assert_eq!(l.data_entries, 0);
 }
 
-#[test]
-fn the_log_program_prints_what_it_prints_natively() {
-    let want = native_output();
-    assert!(want.starts_with("hello relift\n"), "{want}");
-    let p = Program::load(RPX).expect("loads");
+/// Lifts `rpx`, links it with the runtime and runs it; what it prints.
+fn run_rpx(name: &str, rpx: &[u8]) -> String {
+    let p = Program::load(rpx).expect("loads");
     let l = lift(&p);
     assert!(l.failed.is_empty(), "{:?}", l.failed);
-    let dir = tmp("wiiu-run");
+    let dir = tmp(&format!("wiiu-run-{name}"));
     for f in &l.output.files {
         relift_cache::write_if_changed(&dir.join(&f.name), f.text.as_bytes()).expect("writes");
     }
-    relift_cache::write_if_changed(&dir.join("log.rlwu"), &p.to_image()).expect("writes the image");
+    relift_cache::write_if_changed(&dir.join(format!("{name}.rlwu")), &p.to_image())
+        .expect("writes the image");
     let rt = root().join("runtime");
+    let _one_build = BUILD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let build = tmp("wiiu-rtb");
     let libs: Vec<PathBuf> = ["librelift_core.a", "librelift_ppc.a", "librelift_wiiu.a"]
         .iter()
@@ -109,6 +115,42 @@ fn the_log_program_prints_what_it_prints_natively() {
         .args(["-lpthread", "-lm", "-ldl", "-o"])
         .arg(&bin);
     run(&mut cc);
-    let got = run(relift_proc::command(&bin).arg(dir.join("log.rlwu")));
-    assert_eq!(got, want);
+    run(relift_proc::command(&bin).arg(dir.join(format!("{name}.rlwu"))))
 }
+
+#[test]
+fn the_log_program_prints_what_it_prints_natively() {
+    let want = native_output();
+    assert!(want.starts_with("hello relift\n"), "{want}");
+    assert_eq!(run_rpx("log", RPX), want);
+}
+
+/// What Cemu and decaf-emu print for the program: `fixture/expected/NAME.txt`
+/// holds their OSReport lines, taken from the oracle logs by
+/// `check/oracle/wiiu/compare.sh`, which fails when the two disagree.
+fn expected(name: &str) -> String {
+    let path = format!(
+        "{}/tests/fixture/expected/{name}.txt",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+macro_rules! oracle_program {
+    ($test:ident, $name:literal) => {
+        #[test]
+        fn $test() {
+            let got = run_rpx($name, include_bytes!(concat!("fixture/", $name, ".rpx")));
+            assert_eq!(got, expected($name));
+        }
+    };
+}
+
+oracle_program!(
+    threads_on_three_cores_print_what_the_oracles_print,
+    "threads"
+);
+oracle_program!(thread_specific_values_are_per_thread, "tls");
+oracle_program!(osdynload_gives_system_exports, "dynload");
+oracle_program!(osdynload_of_a_missing_module_fails_like_cemu, "dynload_err");
+oracle_program!(lswx_and_stswx_run_in_a_lifted_program, "strx");
