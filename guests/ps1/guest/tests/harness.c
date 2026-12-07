@@ -16,6 +16,10 @@
  * goes to that file as a line "kind word offset" (kind 0 a command taken,
  * 1 a word the CPU read, 2 a word DMA1 read with its RAM offset in words).
  * With RELIFT_PS1_TIME_LIMIT=n, the run reports and ends after n seconds.
+ * With RELIFT_PS1_FRAME_LIMIT=n, it ends at the nth vertical blank (the
+ * deterministic bound the ps1-tests suite runs use), and with
+ * RELIFT_PS1_VRAM_OUT=<file> the report writes all of VRAM there (1024 x 512
+ * little-endian 16-bit words).
  */
 #include "ps1run.h"
 
@@ -61,6 +65,7 @@ static void audio(void *user, int16_t l, int16_t r)
     fwrite(f, sizeof f, 1, g_audio);
     g_samples++;
 }
+static uint64_t g_frame_limit;
 static const char *g_shot;
 static const char *g_shot_frames;
 static const char *g_shot_prefix;
@@ -96,6 +101,10 @@ static void screenshot(void) { screenshot_to(g_shot); }
 static void on_vblank(void *user, uint64_t n)
 {
     (void)user;
+    if (g_frame_limit && n >= g_frame_limit)
+        rl_process_exit(0);
+    if (!g_shot_frames || !g_shot_prefix)
+        return;
     char key[32];
     snprintf(key, sizeof key, ",%llu,", (unsigned long long)n);
     char *list = malloc(strlen(g_shot_frames) + 3);
@@ -120,6 +129,14 @@ static void report(void)
     if (g_audio) {
         rl_ps1_spu_samples(g_m, NULL, 0);
         fflush(g_audio);
+    }
+    const char *vram = getenv("RELIFT_PS1_VRAM_OUT");
+    if (vram && *vram) {
+        FILE *o = fopen(vram, "wb");
+        if (o) {
+            fwrite(rl_ps1_vram(g_m), 2, 1024u * 512u, o);
+            fclose(o);
+        }
     }
     if (g_shot)
         screenshot();
@@ -194,7 +211,10 @@ int main(int argc, char **argv)
     g_shot = argc > 3 ? argv[3] : NULL;
     g_shot_frames = getenv("RELIFT_PS1_SHOT_FRAMES");
     g_shot_prefix = getenv("RELIFT_PS1_SHOT_PREFIX");
-    if (g_shot_frames && g_shot_prefix)
+    const char *fl = getenv("RELIFT_PS1_FRAME_LIMIT");
+    if (fl && atoi(fl) > 0)
+        g_frame_limit = (uint64_t)atoll(fl);
+    if (g_frame_limit || (g_shot_frames && g_shot_prefix))
         rl_ps1_set_vblank_hook(m, on_vblank, NULL);
     rl_at_process_exit(report);
     const char *limit = getenv("RELIFT_PS1_TIME_LIMIT");

@@ -523,3 +523,50 @@ fn run_exe_on_runtime(name: &str, exe_path: &std::path::Path, args: &[&std::ffi:
         String::from_utf8_lossy(&out.stderr)
     )
 }
+
+/// Lifts every PS-EXE under `RELIFT_PS1_SUITE_DIR` (the ps1-tests release,
+/// MIT, fetched into the lane or CI work dir, never committed) to
+/// `RELIFT_PS1_SUITE_OUT/<path with / as _>/`, for `check/ps1-tests/run.sh`
+/// to build and run. Without the variables it prints a note and checks
+/// nothing.
+#[test]
+fn ps1_tests_suite_lifts() {
+    let (Some(dir), Some(out)) = (
+        std::env::var_os("RELIFT_PS1_SUITE_DIR"),
+        std::env::var_os("RELIFT_PS1_SUITE_OUT"),
+    ) else {
+        eprintln!("skip: RELIFT_PS1_SUITE_DIR and RELIFT_PS1_SUITE_OUT not set");
+        return;
+    };
+    let mut exes = Vec::new();
+    let mut todo = vec![PathBuf::from(&dir)];
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(&d).expect("reads the dir").flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                todo.push(p);
+            } else if p.extension().is_some_and(|x| x == "exe")
+                && !p.to_string_lossy().contains("/tools/")
+            {
+                exes.push(p);
+            }
+        }
+    }
+    exes.sort();
+    for p in exes {
+        let rel = p.strip_prefix(&dir).expect("under the dir");
+        let name = rel.with_extension("").to_string_lossy().replace('/', "_");
+        let Ok(e) = Exe::parse(&std::fs::read(&p).expect("reads the exe")) else {
+            eprintln!("{name}: not a PS-EXE");
+            continue;
+        };
+        let l = lift(&e, true);
+        eprintln!("{name}: {} words did not lift", l.failed);
+        let o = PathBuf::from(&out).join(&name);
+        std::fs::create_dir_all(&o).expect("makes the dir");
+        std::fs::copy(&p, o.join("prog.exe")).expect("copies the exe");
+        for f in &l.output.files {
+            relift_cache::write_if_changed(&o.join(&f.name), f.text.as_bytes()).expect("writes");
+        }
+    }
+}

@@ -111,8 +111,10 @@ int rl_ps1_run_init(rl_ps1_run *r, rl_ps1 *m, const rl_ps1_exe *x)
     rl_sched_set_irq(r->k, irq_enter);
     rl_sched_set_irq_return(r->k, irq_return);
     r->c->r[28] = x->gp;
-    r->c->r[29] = x->sp;
-    r->c->r[30] = x->sp;
+    /* A header stack of 0 leaves the stack the shell had: the top of RAM (the console's shell hands over 801FFF00h). */
+    uint32_t sp = x->sp ? x->sp : 0x801FFF00u;
+    r->c->r[29] = sp;
+    r->c->r[30] = sp;
     r->entry = x->pc;
     r->c->cp0_status = RL_R3000A_SR_CU2;
     rl_r3000a_cp0_sync(r->c);
