@@ -317,6 +317,10 @@ pub enum Encoding {
     Dcbz,
     /// `mftb`.
     Mftb,
+    /// `lswx`.
+    Lswx,
+    /// `stswx`.
+    Stswx,
     /// `lfs`.
     Lfs,
     /// `lfsu`.
@@ -1133,6 +1137,8 @@ pub(crate) static FORMS: &[(Encoding, u32, u32, &str, &str)] = &[
     (Encoding::Isync, 0xfc0007fe, 0x4c00012c, "system", "any"),
     (Encoding::Dcbz, 0xfc0007fe, 0x7c0007ec, "system", "any"),
     (Encoding::Mftb, 0xfc0007fe, 0x7c0002e6, "system", "any"),
+    (Encoding::Lswx, 0xfc0007fe, 0x7c00042a, "ldst", "any"),
+    (Encoding::Stswx, 0xfc0007fe, 0x7c00052a, "ldst", "any"),
     (Encoding::Lfs, 0xfc000000, 0xc0000000, "fpldst", "any"),
     (Encoding::Lfsu, 0xfc000000, 0xc4000000, "fpldst", "any"),
     (Encoding::Lfd, 0xfc000000, 0xc8000000, "fpldst", "any"),

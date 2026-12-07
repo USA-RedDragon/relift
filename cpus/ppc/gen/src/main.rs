@@ -176,6 +176,8 @@ const FORMS: &[(&str, &[&str], &str, bool)] = &[
     ("Stmw", &["Stmw"], "ldst", false),
     ("Lswi", &["Lswi"], "ldst", false),
     ("Stswi", &["Stswi"], "ldst", false),
+    ("Lswx", &["Lswx"], "ldst", false),
+    ("Stswx", &["Stswx"], "ldst", false),
     ("Lwarx", &["Lwarx"], "atomic", false),
     ("Stwcx", &["Stwcx"], "atomic", false),
     ("Ldarx", &["Ldarx"], "atomic", true),

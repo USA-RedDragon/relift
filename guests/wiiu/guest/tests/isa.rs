@@ -61,24 +61,17 @@ fn decode_agrees_with_binutils() {
     eprintln!("relift decodes, binutils refuses: {extra:?}");
     eprintln!("decoded, not lifted: {unlifted:?}");
     assert!(known > 0 && unknown > 0);
-    // The gaps, by mnemonic. User code of the 750: lswx and stswx (the
-    // indexed string moves: a run-time byte count from XER, no lifter yet).
-    // Not Espresso user code: eciwx and ecowx (external control, the
+    // The gaps, by mnemonic. Not Espresso user code: eciwx and ecowx (external control, the
     // 750CL does not implement them), fsqrt (not on the 750), dcbi, mtsr
     // and mfsrin (supervisor only; Cafe OS user code runs none).
     let gaps: Vec<&str> = missing.keys().map(String::as_str).collect();
     let allowed = [
-        "dcbi", "eciwx", "ecowx", "fsqrt.", "fsqrt", "lswx", "mfsrin", "mtsr", "stswx",
+        "dcbi", "eciwx", "ecowx", "fsqrt.", "fsqrt", "mfsrin", "mtsr",
     ];
     for g in &gaps {
         assert!(allowed.contains(g), "a new gap: {g}");
     }
-    for m in ["lswx", "stswx"] {
-        assert!(
-            gaps.contains(&m),
-            "{m} decodes now: move it out of the gap list"
-        );
-    }
+    assert!(!gaps.contains(&"lswx") && !gaps.contains(&"stswx"));
     // Words binutils prints as `.long` and relift decodes: reserved bits set
     // or an invalid form (lmw with RA in the range, an update load with
     // RA = RT, `sc` with reserved bits). The decoder ignores reserved bits,
