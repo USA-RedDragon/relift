@@ -739,12 +739,7 @@ impl Inv {
                         if missing != u32::MAX {
                             panic!("{}", p.msgs[missing as usize]);
                         }
-                        let new = match kind {
-                            234 => old.wrapping_add(x) & mask(w),
-                            230 if old == y => x,
-                            230 => old,
-                            _ => x,
-                        };
+                        let new = crate::atomic_new(kind as u16, old, x, y, w);
                         self.regs[tmp] = new;
                         self.store(p, mem, ptr as usize, tmp, store, 1);
                         old

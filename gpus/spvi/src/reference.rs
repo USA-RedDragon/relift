@@ -245,19 +245,18 @@ impl<'m> Run<'m> {
                     let v = self.val(a[3]);
                     self.store(&p, v);
                 }
-                // AtomicIAdd, AtomicCompareExchange, AtomicExchange: a read
-                // and a write under the group's atomic lock.
-                234 | 230 | 229 => {
+                // The atomic read-modify-writes (see `atomic_new`): a read and a write under the group's
+                // atomic lock. CompareExchange's Value and Comparator are its operands 4 and 5.
+                op if crate::is_atomic_rmw(op) => {
                     let g = self.group.as_ref().map(|(g, _)| Arc::clone(g));
                     let _held = g.as_ref().map(|g| group::lock(&g.atomic));
                     let p = self.val(a[0]);
                     let old = self.load(&p, ins.ty);
-                    let new = match ins.op {
-                        234 => V::S(old.s().wrapping_add(self.sv(a[3])) & mask(m.width(ins.ty))),
-                        230 if old.s() == self.sv(a[6]) => self.val(a[5]),
-                        230 => old.clone(),
-                        _ => self.val(a[3]),
+                    let (x, y) = match ins.op {
+                        230 => (self.sv(a[4]), self.sv(a[5])),
+                        _ => (self.sv(a[3]), 0),
                     };
+                    let new = V::S(crate::atomic_new(ins.op, old.s(), x, y, m.width(ins.ty)));
                     self.store(&p, new);
                     self.vals[ins.id as usize] = old;
                 }
