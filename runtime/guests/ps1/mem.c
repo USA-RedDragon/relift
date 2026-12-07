@@ -39,7 +39,7 @@ rl_ps1_xlat rl_ps1_translate(uint32_t vaddr, bool user, uint32_t *paddr)
         return RL_PS1_XLAT_OK;
     }
     /* coverage: ps1/registers 0xFFFE0130 */
-    if (vaddr == RL_PS1_CACHE_CTRL) {
+    if (vaddr >= RL_PS1_CACHE_CTRL && vaddr - RL_PS1_CACHE_CTRL < 4u) {
         *paddr = vaddr;
         return RL_PS1_XLAT_OK;
     }
@@ -52,6 +52,9 @@ rl_ps1 *rl_ps1_create(void)
     if (!m)
         return NULL;
     memset(m->bios, 0xFF, sizeof m->bios);
+    /* The first word of the reset vector (lui t0,0x13), the one thing of a console BIOS the ps1-tests cpu/io-access-bitwidth capture shows; the rest stays unmapped-ones until a BIOS is set. */
+    static const uint8_t reset[4] = {0x13, 0x00, 0x08, 0x3C};
+    memcpy(m->bios, reset, sizeof reset);
     memcpy(m->mc1, mc1_reset, sizeof m->mc1);
     ps1_timers_reset(m);
     ps1_dma_reset(m);
@@ -200,8 +203,8 @@ static uint32_t reg_write(uint32_t word, uint32_t paddr, uint32_t size, uint32_t
 
 bool rl_ps1_read(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t *value)
 {
-    if (paddr == RL_PS1_CACHE_CTRL && size == 4) {
-        *value = m->cache_ctrl;
+    if (paddr >= RL_PS1_CACHE_CTRL && paddr - RL_PS1_CACHE_CTRL < 4u) {
+        *value = reg_read(m->cache_ctrl, paddr, size);
         return true;
     }
     if (m->isolated) {
@@ -302,8 +305,8 @@ bool rl_ps1_read(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t *value)
 
 bool rl_ps1_write(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t value)
 {
-    if (paddr == RL_PS1_CACHE_CTRL && size == 4) {
-        m->cache_ctrl = value;
+    if (paddr >= RL_PS1_CACHE_CTRL && paddr - RL_PS1_CACHE_CTRL < 4u) {
+        m->cache_ctrl = reg_write(m->cache_ctrl, paddr, size, value);
         return true;
     }
     if (m->isolated) {
