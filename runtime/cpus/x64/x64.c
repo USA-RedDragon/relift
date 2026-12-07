@@ -160,6 +160,15 @@ uint64_t rl_x64_ret_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc)
     return RL_PENDING;
 }
 
+uint64_t rl_rtcode_enter(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    return (uint64_t)rl_guest_fatal(c, "code",
+                                    "the lifted function at 0x%llx was written over, and x86-64 programs have no "
+                                    "run-time code engine to run its new bytes",
+                                    (unsigned long long)c->pc);
+}
+
 uint64_t rl_x64_pad_resume(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
