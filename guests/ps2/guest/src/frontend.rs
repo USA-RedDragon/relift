@@ -293,6 +293,7 @@ impl Frontend for Ee {
     fn return_link(&self) -> Option<ReturnLink> {
         Some(ReturnLink {
             elsewhere: "rl_ee_elsewhere",
+            host_deep: None,
         })
     }
 
