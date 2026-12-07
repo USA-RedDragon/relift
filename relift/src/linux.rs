@@ -525,7 +525,14 @@ fn wrapped_sonames(
     Ok(manifests_of(settings, object.machine)?
         .into_iter()
         .filter(|w| !w.split())
-        .map(|w| w.soname)
+        .flat_map(|w| {
+            let aliases = relift_linux::thunks::ALIASES
+                .iter()
+                .filter(|(_, real)| *real == w.soname)
+                .map(|(alias, _)| (*alias).to_string())
+                .collect::<Vec<_>>();
+            std::iter::once(w.soname).chain(aliases)
+        })
         .collect())
 }
 
@@ -578,7 +585,11 @@ fn wrapped_libs(
         .into_iter()
         .cloned()
         .collect();
-    if wanted.len() != sonames.len() {
+    let distinct: std::collections::BTreeSet<&str> = sonames
+        .iter()
+        .map(|s| relift_linux::thunks::canonical(s))
+        .collect();
+    if wanted.len() != distinct.len() {
         return Err(format!(
             "the runtime wraps no library for {}; run relift import again",
             sonames.join(", ")

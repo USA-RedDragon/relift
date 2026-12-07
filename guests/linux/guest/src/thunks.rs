@@ -37,6 +37,19 @@ pub const LIBC_CALLS: [&str; 8] = [
     "fwrite",
 ];
 
+/// Other sonames of a wrapped library: GLVND's `libOpenGL.so.0` (the GL entry points without GLX) is the
+/// wrapped `libGL.so.1` under another name, since the wrapped one has every `gl*` function of it. A needed alias
+/// is the wrapped library, and its stub answers to the alias's file name too.
+pub const ALIASES: [(&str, &str); 1] = [("libOpenGL.so.0", "libGL.so.1")];
+
+/// The soname of the wrapped library `name` is: `name` itself, or what it is an alias of.
+pub fn canonical(name: &str) -> &str {
+    ALIASES
+        .iter()
+        .find(|(alias, _)| *alias == name)
+        .map_or(name, |(_, real)| real)
+}
+
 /// A library the thunk generator wrapped.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Wrapped {
@@ -165,7 +178,7 @@ pub fn parse_manifest(name: &str, text: &str) -> Result<Wrapped, String> {
 pub fn wanted<'a>(wrapped: &'a [Wrapped], needed: &[String]) -> Vec<&'a Wrapped> {
     wrapped
         .iter()
-        .filter(|w| needed.contains(&w.soname))
+        .filter(|w| needed.iter().any(|n| canonical(n) == w.soname))
         .collect()
 }
 
@@ -198,6 +211,14 @@ pub fn stub_paths64(soname: &str) -> Vec<String> {
     if soname.starts_with("relift-thunks-") {
         return vec![format!("/lib/{soname}")];
     }
+    let names: Vec<&str> = std::iter::once(soname)
+        .chain(
+            ALIASES
+                .iter()
+                .filter(|(_, real)| *real == soname)
+                .map(|(a, _)| *a),
+        )
+        .collect();
     [
         "/lib",
         "/usr/lib",
@@ -209,7 +230,7 @@ pub fn stub_paths64(soname: &str) -> Vec<String> {
         "/usr/lib/aarch64-linux-gnu",
     ]
     .iter()
-    .map(|d| format!("{d}/{soname}"))
+    .flat_map(|d| names.iter().map(move |n| format!("{d}/{n}")))
     .collect()
 }
 
@@ -316,6 +337,12 @@ pub fn manifests64(runtime: &Path, arch: Lp64) -> Result<Vec<Wrapped>, String> {
         // library set; libX11's window size for an EGL window surface.
         let mut guest_calls = vec![("libc.so.6".to_string(), "__errno_location".to_string())];
         if name == "egl" {
+            guest_calls.push(("libX11.so.6".into(), "XGetWindowAttributes".into()));
+        }
+        // GLX over EGL: glXChooseVisual asks the guest's Xlib for the screen's visuals, and a
+        // GLX drawable's size is its X window's.
+        if name == "gl" {
+            guest_calls.push(("libX11.so.6".into(), "XGetVisualInfo".into()));
             guest_calls.push(("libX11.so.6".into(), "XGetWindowAttributes".into()));
         }
         out.push(Wrapped {
@@ -609,6 +636,35 @@ pub fn vdso_so() -> Vec<u8> {
 mod tests {
     use super::*;
     use relift_objfile::{Machine, elf};
+
+    #[test]
+    fn libopengl_is_the_wrapped_libgl_under_another_name() {
+        let gl = Wrapped {
+            name: "gl".into(),
+            soname: "libGL.so.1".into(),
+            functions: vec!["glClear".into()],
+            lifted: Vec::new(),
+            guest_calls: Vec::new(),
+        };
+        let all = [gl];
+        let needs = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(canonical("libOpenGL.so.0"), "libGL.so.1");
+        assert_eq!(canonical("libz.so.1"), "libz.so.1");
+        assert_eq!(wanted(&all, &needs(&["libOpenGL.so.0"])).len(), 1);
+        assert_eq!(
+            wanted(&all, &needs(&["libOpenGL.so.0", "libGL.so.1"])).len(),
+            1
+        );
+        assert!(wanted(&all, &needs(&["libEGL.so.1"])).is_empty());
+        let paths = stub_paths64("libGL.so.1");
+        assert!(paths.contains(&"/usr/lib/x86_64-linux-gnu/libGL.so.1".to_string()));
+        assert!(paths.contains(&"/usr/lib/x86_64-linux-gnu/libOpenGL.so.0".to_string()));
+        assert!(
+            !stub_paths64("libEGL.so.1")
+                .iter()
+                .any(|p| p.ends_with("libOpenGL.so.0"))
+        );
+    }
 
     fn zlib() -> Wrapped {
         Wrapped {
