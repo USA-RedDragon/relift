@@ -1,0 +1,4 @@
+acquire coreinit: 0 module 1
+find OSReport: 0 ptr 1
+called through the export: 42
+acquire again: 0 same 1

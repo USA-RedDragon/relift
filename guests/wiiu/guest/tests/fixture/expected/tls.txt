@@ -1,0 +1,7 @@
+worker 0 start: 0 0
+worker 0 end: 100 200
+worker 1 start: 0 0
+worker 1 end: 101 201
+worker 2 start: 0 0
+worker 2 end: 102 202
+main: 7 0

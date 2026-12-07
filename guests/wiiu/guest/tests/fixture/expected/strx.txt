@@ -1,0 +1,16 @@
+lswx  0: aaaaaaaa bbbbbbbb cccccccc
+stswx  0: eeeeeeee eeeeeeee eeeeeeee eeeeeeee
+lswx  1: 01000000 bbbbbbbb cccccccc
+stswx  1: 01eeeeee eeeeeeee eeeeeeee eeeeeeee
+lswx  3: 01020300 bbbbbbbb cccccccc
+stswx  3: 010203ee eeeeeeee eeeeeeee eeeeeeee
+lswx  4: 01020304 bbbbbbbb cccccccc
+stswx  4: 01020304 eeeeeeee eeeeeeee eeeeeeee
+lswx  6: 01020304 05060000 cccccccc
+stswx  6: 01020304 0506eeee eeeeeeee eeeeeeee
+lswx  8: 01020304 05060708 cccccccc
+stswx  8: 01020304 05060708 eeeeeeee eeeeeeee
+lswx  9: 01020304 05060708 09000000
+stswx  9: 01020304 05060708 09eeeeee eeeeeeee
+lswx 12: 01020304 05060708 090a0b0c
+stswx 12: 01020304 05060708 090a0b0c eeeeeeee
