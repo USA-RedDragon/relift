@@ -318,3 +318,35 @@ fn a_callee_that_returns_conditionally_leaves_the_code_after_it_found() {
     assert!(found(ov, OVERLAY + 0x14), "the instruction after the call");
     assert!(found(ov, OVERLAY + 0x1C), "where both paths meet");
 }
+
+#[test]
+fn an_empty_callback_an_overlay_holds_as_a_word_is_found() {
+    // The overlay's word at +0x208 names an empty callback in the static
+    // binary.
+    let mut spec_overlay = overlay();
+    spec_overlay[0x208..0x20C].copy_from_slice(&words(&[ENTRY + 0x300]));
+    let mut rom = synth::rom(&Spec {
+        arm9: StaticSpec {
+            entry: ENTRY,
+            code_len: 0x1000,
+            ..StaticSpec::default()
+        },
+        overlays9: vec![OverlaySpec {
+            id: 4,
+            ram: OVERLAY,
+            data: spec_overlay,
+            bss: 0,
+            compress: false,
+            authenticated: false,
+            static_init: (OVERLAY + 0x200, OVERLAY + 0x204),
+        }],
+        ..Spec::default()
+    });
+    let base = Rom::parse(&rom).expect("parses").header.arm9.rom_offset as usize;
+    rom[base + 0x700..base + 0x704].copy_from_slice(&words(&[A_BX_LR]));
+    synth::fix_crcs(&mut rom);
+    let rs = Program::read(&Rom::parse(&rom).expect("parses"))
+        .expect("units read")
+        .analyze(1, &|_| {});
+    assert!(found(unit(&rs, UnitId::Static(Cpu::Arm9)), ENTRY + 0x300));
+}
