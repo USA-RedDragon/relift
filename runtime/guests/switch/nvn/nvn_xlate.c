@@ -29,12 +29,16 @@
 
 #include "core.h"
 
+#include <relift/datacheck.h>
+
+#include <dirent.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
 #ifdef RL_NVN_XLATE
 #include "rlx.h"
@@ -97,8 +101,6 @@ void nvn_xlate_wait(void)
     }
     pthread_mutex_unlock(&X.lock);
 }
-
-#ifdef RL_NVN_XLATE
 
 /** @brief The bytes of file path (malloc'd, *n long), or NULL when it cannot be read. */
 static uint8_t *slurp(const char *path, size_t *n)
@@ -164,6 +166,101 @@ static bool same_device(const char *dir, const uint8_t *device, size_t n)
     return false;
 #endif
 }
+
+/**
+ * @brief The device description the loaded table was made for (its table.device), else this run's device.json;
+ * malloc'd, *n long, or NULL.
+ */
+static uint8_t *table_device(size_t *n)
+{
+    char path[1200];
+    snprintf(path, sizeof path, "%s/table.device", nvn_shader_table_dir());
+    uint8_t *d = slurp(path, n);
+    if (d)
+        return d;
+    snprintf(path, sizeof path, "%s/device.json", nvn_shader_dir());
+    return slurp(path, n);
+}
+
+/** @brief Whether dir/table.stamp is the translator stamp stamp. */
+static bool stamped(const char *dir, const char *stamp)
+{
+    char line[32];
+    snprintf(line, sizeof line, "%s\n", stamp);
+    return same_file(dir, "table.stamp", (const uint8_t *)line, strlen(line));
+}
+
+static struct {
+    pthread_mutex_t lock;
+    bool loaded;
+    uint32_t translated, refused;
+    uint64_t longest_ns;
+} A = { .lock = PTHREAD_MUTEX_INITIALIZER };
+
+void nvn_xlate_added_load(void)
+{
+    pthread_mutex_lock(&A.lock);
+    if (A.loaded) {
+        pthread_mutex_unlock(&A.lock);
+        return;
+    }
+    A.loaded = true;
+    pthread_mutex_unlock(&A.lock);
+    nvn_xlate_wait();
+    const char *stamp = nvn_shader_expected_stamp();
+    if (!stamp || nvn_shader_math_native())
+        return;
+    char root[1200];
+    snprintf(root, sizeof root, "%s/added", nvn_shader_dir());
+    DIR *d = opendir(root);
+    if (!d)
+        return;
+    size_t dn;
+    uint8_t *device = table_device(&dn);
+    uint32_t used = 0, other = 0;
+    struct dirent *e;
+    while (device && (e = readdir(d))) {
+        if (strlen(e->d_name) != 64)
+            continue;
+        char dir[1300];
+        snprintf(dir, sizeof dir, "%s/%s", root, e->d_name);
+        if (stamped(dir, stamp) && same_device(dir, device, dn) && nvn_shader_added_read(dir) >= 0)
+            used++;
+        else
+            other++;
+    }
+    closedir(d);
+    free(device);
+    if (used || other)
+        rl_log(RL_LOG_INFO, "nvn",
+               "programs translated on this device in earlier runs: %u read from %s (%u made for another translator "
+               "or device, left alone)",
+               used, root, other);
+}
+
+static void forget_translator(void);
+
+void nvn_xlate_added_reset(void)
+{
+    forget_translator();
+    pthread_mutex_lock(&A.lock);
+    A.loaded = false;
+    A.translated = A.refused = 0;
+    A.longest_ns = 0;
+    pthread_mutex_unlock(&A.lock);
+    nvn_shader_added_reset();
+}
+
+void nvn_xlate_added_stats(uint32_t *translated, uint32_t *refused, uint64_t *longest_ns)
+{
+    pthread_mutex_lock(&A.lock);
+    *translated = A.translated;
+    *refused = A.refused;
+    *longest_ns = A.longest_ns;
+    pthread_mutex_unlock(&A.lock);
+}
+
+#ifdef RL_NVN_XLATE
 
 /** @brief Whether the tables in dir fit: the stamp is stamp and table.device is the device (n bytes), with a table. */
 static bool fits(const char *dir, const char *stamp, const uint8_t *device, size_t n)
@@ -342,8 +439,170 @@ void nvn_xlate_start(void)
     worker(j);
 }
 
+/** @brief Writes n bytes to path when it does not exist yet. */
+static void write_new(const char *path, const uint8_t *b, size_t n)
+{
+    struct stat st;
+    if (stat(path, &st) == 0)
+        return;
+    FILE *f = fopen(path, "wb");
+    if (f) {
+        fwrite(b, 1, n, f);
+        fclose(f);
+    }
+}
+
+/** @brief The translator of run-time translations (made at the first), and the lock they take one at a time. */
+static struct {
+    pthread_mutex_t lock;
+    rlx *x;
+    bool tried;
+    char why[600];
+} M = { .lock = PTHREAD_MUTEX_INITIALIZER };
+
+static void forget_translator(void)
+{
+    pthread_mutex_lock(&M.lock);
+    rlx_free(M.x);
+    M.x = NULL;
+    M.tried = false;
+    pthread_mutex_unlock(&M.lock);
+}
+
+bool nvn_xlate_missing(const char *key, char *why, size_t why_n)
+{
+    const char *mode = getenv("RELIFT_NVN_XLATE");
+    if (mode && !strcmp(mode, "off")) {
+        snprintf(why, why_n, "RELIFT_NVN_XLATE=off");
+        return false;
+    }
+    const char *want = nvn_shader_expected_stamp(), *stamp = rlx_stamp();
+    if (rlx_abi() != RLX_ABI || !want || strcmp(want, stamp)) {
+        snprintf(why, why_n, "the linked translator %s is not the one the table was made by (%s)", stamp,
+                 want ? want : "none");
+        return false;
+    }
+    if (nvn_shader_math_native()) {
+        snprintf(why, why_n, "the table is native-math, which the run-time translation does not make");
+        return false;
+    }
+    if (nvn_tables_traced(nvn_shader_table_dir())) {
+        snprintf(why, why_n, "the table is a trace-mode table");
+        return false;
+    }
+    uint8_t *code, *ctl;
+    size_t n, ctl_n;
+    const char *shaders = nvn_shader_dir();
+    char path[1300];
+    if (!nvn_shader_pending(key, &code, &n, &ctl, &ctl_n)) {
+        snprintf(path, sizeof path, "%s/programs/%.64s.bin", shaders, key);
+        code = slurp(path, &n);
+        snprintf(path, sizeof path, "%s/programs/%.64s.ctl", shaders, key);
+        ctl = code ? slurp(path, &ctl_n) : NULL;
+    }
+    char sum[65];
+    if (code)
+        rl_data_sha256(code, n, sum);
+    if (!code || memcmp(sum, key, 64)) {
+        free(code);
+        free(ctl);
+        snprintf(why, why_n, "the run has not kept the program's bytes");
+        return false;
+    }
+    uint64_t t0 = rl_clock_ns();
+    rl_warmup_queue(1);
+    pthread_mutex_lock(&M.lock);
+    bool done = nvn_shader_added_has(key);
+    if (!done && !M.x && !M.tried) {
+        M.tried = true;
+        size_t dn;
+        uint8_t *device = table_device(&dn);
+        char programs[1200];
+        bool have = programs_path(shaders, programs, sizeof programs);
+        if (device)
+            M.x = rlx_new(have ? programs : NULL, device, dn, M.why, sizeof M.why);
+        else
+            snprintf(M.why, sizeof M.why, "no device description");
+        free(device);
+        if (!M.x)
+            rl_log(RL_LOG_ERROR, "nvn", "cannot open the translator for run-time translation: %s", M.why);
+    }
+    int rc = -1;
+    char xwhy[600] = "";
+    char out[1300], tmp[1400];
+    snprintf(out, sizeof out, "%s/added/%.64s", shaders, key);
+    snprintf(tmp, sizeof tmp, "%s.tmp-%d", out, (int)getpid());
+    if (!done && M.x) {
+        snprintf(path, sizeof path, "%s/added", shaders);
+        nvn_mkdirs(path);
+        rc = rlx_write_one(M.x, code, n, ctl, ctl_n, tmp, xwhy, sizeof xwhy);
+        if (!rc && rename(tmp, out) != 0) {
+            /* another process made it first: read that one, it is the same */
+            static const char *const files[] = { "table.rlspv", "table.rlspi", "table.stamp", "table.device",
+                                                 "failed.txt" };
+            for (size_t i = 0; i < sizeof files / sizeof files[0]; i++) {
+                snprintf(path, sizeof path, "%s/%s", tmp, files[i]);
+                remove(path);
+            }
+            rmdir(tmp);
+        }
+        if (!rc && nvn_shader_added_read(out) < 0) {
+            rc = -1;
+            snprintf(xwhy, sizeof xwhy, "the table it wrote in %s does not read", out);
+        }
+        if (!rc) {
+            snprintf(path, sizeof path, "%s/programs", shaders);
+            nvn_mkdirs(path);
+            snprintf(path, sizeof path, "%s/programs/%.64s.bin", shaders, key);
+            write_new(path, code, n);
+            if (ctl) {
+                snprintf(path, sizeof path, "%s/programs/%.64s.ctl", shaders, key);
+                write_new(path, ctl, ctl_n);
+            }
+        }
+    } else if (!done) {
+        snprintf(xwhy, sizeof xwhy, "%s", M.why);
+    }
+    uint64_t ns = rl_clock_ns() - t0;
+    bool ok = done || (!rc && nvn_shader_added_has(key));
+    char refused[600];
+    bool refusal = ok && !done && nvn_shader_refusal(key, refused, sizeof refused);
+    if (ok && !done) {
+        pthread_mutex_lock(&A.lock);
+        if (refusal)
+            A.refused++;
+        else
+            A.translated++;
+        if (ns > A.longest_ns)
+            A.longest_ns = ns;
+        uint32_t tn = A.translated, rn = A.refused;
+        double longest = (double)A.longest_ns / 1e6;
+        pthread_mutex_unlock(&A.lock);
+        rl_log(RL_LOG_INFO, "nvn",
+               "program %.64s is not in the table: translated on this device in %.1f ms%s%s, kept in %s (run-time "
+               "translations this run: %u, %u refused, longest %.1f ms)",
+               key, (double)ns / 1e6, refusal ? ", refused: " : "", refusal ? refused : "", out, tn, rn, longest);
+    }
+    pthread_mutex_unlock(&M.lock);
+    rl_warmup_done(1, refusal ? 1 : 0);
+    free(code);
+    free(ctl);
+    if (!ok)
+        snprintf(why, why_n, "it could not be translated on this device: %s", xwhy[0] ? xwhy : "no translation");
+    return ok;
+}
+
 #else
 
 void nvn_xlate_start(void) {}
+
+static void forget_translator(void) {}
+
+bool nvn_xlate_missing(const char *key, char *why, size_t why_n)
+{
+    (void)key;
+    snprintf(why, why_n, "this build has no shader translator linked");
+    return false;
+}
 
 #endif

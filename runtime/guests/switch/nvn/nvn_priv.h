@@ -716,6 +716,31 @@ void nvn_xlate_start(void);
 void nvn_xlate_wait(void);
 /** @brief The folder of the tables made on this device, when the runtime uses them; else NULL. */
 const char *nvn_xlate_table_dir(void);
+/**
+ * @brief Translates program key, which the table lacks, on this device with the linked translator (the one the table
+ * was made by, for the device the table was made for, exact math), from the bytes the run kept at
+ * nvnProgramSetShaders (or <shader folder>/programs/<key>.bin), and adds it to the run's tables and to
+ * <shader folder>/added/<key>/ for later runs (nvn_shader.c's added tables). The caller waits; the compile screen
+ * shows when it takes long. True when the program is now in the added tables, translated or refused (the refusal
+ * then names itself through nvn_shader_refusal); false, with why, when it cannot be translated here.
+ */
+bool nvn_xlate_missing(const char *key, char *why, size_t why_n);
+/** @brief Reads the added tables of <shader folder>/added made for this table's translator and device, once. */
+void nvn_xlate_added_load(void);
+/** @brief Forgets the added tables and the counts (tests). */
+void nvn_xlate_added_reset(void);
+/** @brief Programs translated and refused at run time in this run, and the longest wait (ns). */
+void nvn_xlate_added_stats(uint32_t *translated, uint32_t *refused, uint64_t *longest_ns);
+/** @brief Lists the one-program tables in dir (table.rlspv, table.rlspi, failed.txt); the count, or -1. */
+int nvn_shader_added_read(const char *dir);
+/** @brief Forgets the added tables (tests). */
+void nvn_shader_added_reset(void);
+/** @brief Whether the added tables hold key (translated or refused). */
+bool nvn_shader_added_has(const char *key);
+/** @brief Keeps the bytes of program key, missing from the table, for nvn_xlate_missing. */
+void nvn_shader_pending_note(const char *key, const uint8_t *bytes, size_t n);
+/** @brief The kept bytes (and control section, or NULL) of program key, malloc'd; false without them. */
+bool nvn_shader_pending(const char *key, uint8_t **bytes, size_t *n, uint8_t **ctl, size_t *ctl_n);
 /** @brief Bytes of the program at guest address code: its header if it has one and its code through the first BRA to itself; 0 when none ends within 4 MiB. */
 uint64_t nvn_shader_extent(const uint8_t *mem, uint64_t code);
 /** @brief The key (SHA-256 hex) of the program at code and its length; false when it has no end. */
