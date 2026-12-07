@@ -118,6 +118,24 @@ fn build_and_run(cc: &Path, dol: &[u8], dir: &Path, rt: &[PathBuf]) -> Vec<Strin
         .collect()
 }
 
+/// Links the objects an earlier [`build`] left in `dir/obj` again.
+fn link_only(cc: &Path, dir: &Path, rt: &[PathBuf], extra: &[String]) -> PathBuf {
+    let mut objs: Vec<PathBuf> = std::fs::read_dir(dir.join("obj"))
+        .expect("the object folder")
+        .map(|e| e.expect("an entry").path())
+        .collect();
+    objs.sort();
+    let exe = dir.join("prog");
+    let mut cmd = relift_proc::command(cc);
+    cmd.args(&objs)
+        .args(rt)
+        .args(extra)
+        .args(["-lpthread", "-lm", "-o"])
+        .arg(&exe);
+    run_ok(&mut cmd, "clang (relinking the program)");
+    exe
+}
+
 /// Lifts `dol` and builds the program in `dir`, linking `rt` and `extra`
 /// (more libraries and flags); gives the executable.
 fn build(cc: &Path, dol: &[u8], dir: &Path, rt: &[PathBuf], extra: &[String]) -> PathBuf {
@@ -153,35 +171,76 @@ fn build(cc: &Path, dol: &[u8], dir: &Path, rt: &[PathBuf], extra: &[String]) ->
     }
     let rtd = root().join("runtime");
     let exe = dir.join("prog");
-    let mut cmd = relift_proc::command(cc);
-    cmd.args([
-        "-std=c11",
-        "-O1",
-        "-w",
-        "-D_GNU_SOURCE",
-        "-fno-strict-aliasing",
-    ])
-    .args(
-        [
-            "core/include",
-            "core",
-            "cpus/ppc/include",
-            "cpus/ppc",
-            "guests/gc",
-            "guests/gc/run",
-            "guests/gc/run/include",
-        ]
+    let incs: Vec<String> = [
+        "core/include",
+        "core",
+        "cpus/ppc/include",
+        "cpus/ppc",
+        "guests/gc",
+        "guests/gc/run",
+        "guests/gc/run/include",
+    ]
+    .iter()
+    .map(|i| format!("-I{}", rtd.join(i).display()))
+    .chain(std::iter::once(format!("-I{}", dir.display())))
+    .collect();
+    // Each source to an object of its own, in parallel and kept: the next
+    // build of the same program (a new GPU library, say) only relinks.
+    let objdir = dir.join("obj");
+    std::fs::create_dir_all(&objdir).expect("the object folder");
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let jobs = std::thread::available_parallelism().map_or(4, usize::from);
+    let objs: Vec<PathBuf> = sources
         .iter()
-        .map(|i| format!("-I{}", rtd.join(i).display())),
-    )
-    .arg(format!("-I{}", dir.display()))
-    .args(&sources)
-    .args(rt)
-    .args(extra)
-    .args(["-lpthread", "-lm", "-o"])
-    .arg(&exe);
+        .map(|s| {
+            objdir.join(
+                s.file_name()
+                    .expect("a file")
+                    .to_string_lossy()
+                    .replace(".c", ".o"),
+            )
+        })
+        .collect();
     let t1 = std::time::Instant::now();
-    run_ok(&mut cmd, "clang (the program)");
+    std::thread::scope(|sc| {
+        for _ in 0..jobs {
+            sc.spawn(|| {
+                loop {
+                    let k = next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let Some(src) = sources.get(k) else { break };
+                    let obj = &objs[k];
+                    let fresh = match (std::fs::metadata(src), std::fs::metadata(obj)) {
+                        (Ok(s), Ok(o)) => o.modified().ok() >= s.modified().ok(),
+                        _ => false,
+                    };
+                    if fresh {
+                        continue;
+                    }
+                    let mut cmd = relift_proc::command(cc);
+                    cmd.args([
+                        "-std=c11",
+                        "-O1",
+                        "-w",
+                        "-D_GNU_SOURCE",
+                        "-fno-strict-aliasing",
+                        "-c",
+                    ])
+                    .args(&incs)
+                    .arg(src)
+                    .arg("-o")
+                    .arg(obj);
+                    run_ok(&mut cmd, "clang (a source of the program)");
+                }
+            });
+        }
+    });
+    let mut cmd = relift_proc::command(cc);
+    cmd.args(&objs)
+        .args(rt)
+        .args(extra)
+        .args(["-lpthread", "-lm", "-o"])
+        .arg(&exe);
+    run_ok(&mut cmd, "clang (linking the program)");
     let t_cc = t1.elapsed();
     eprintln!(
         "{}: lift {:.1}s, compile {:.1}s, {} C files, {} bytes of C",
@@ -392,5 +451,65 @@ fn lesson08_renders_its_cube_headless() {
             over32 <= 0.005,
             "{name}: {over32} of pixels off by more than 32"
         );
+    }
+}
+
+/// Any DOL as emitted C with the GPU, for the GX examples and the sweep.
+/// `RELIFT_GC_GX_DOLS` names `name=path` pairs, comma-separated;
+/// `RELIFT_GC_GX_OUT` the folder (a `<name>/` inside each: the program and
+/// its frames); `RELIFT_GC_GX_FRAMES` the copies to dump (default `2,61`)
+/// and `RELIFT_GC_GX_COPIES` the copy to stop after (default the last
+/// dumped one); `RELIFT_GC_GX_BUILD_ONLY` builds without running. Without
+/// `RELIFT_GC_GX_DOLS` it does nothing: it is the by-hand driver of
+/// `gx/run-examples.sh`.
+#[test]
+fn gx_dols_from_the_environment() {
+    let Some(list) = std::env::var_os("RELIFT_GC_GX_DOLS") else {
+        eprintln!("RELIFT_GC_GX_DOLS is not set: nothing to run");
+        return;
+    };
+    let cc = relift_build::find_tool("clang").expect("clang on PATH");
+    let out = PathBuf::from(std::env::var_os("RELIFT_GC_GX_OUT").expect("RELIFT_GC_GX_OUT"));
+    let frames = std::env::var("RELIFT_GC_GX_FRAMES").unwrap_or_else(|_| "2,61".into());
+    let last = frames
+        .split(',')
+        .filter_map(|n| n.parse::<u32>().ok())
+        .max()
+        .expect("RELIFT_GC_GX_FRAMES lists copies");
+    let copies = std::env::var("RELIFT_GC_GX_COPIES").unwrap_or_else(|_| last.to_string());
+    let build_only = std::env::var_os("RELIFT_GC_GX_BUILD_ONLY").is_some();
+    // A persistent build folder (the runtime and the GPU library rebuild
+    // incrementally); RELIFT_GC_GX_RELINK relinks programs built before
+    // instead of lifting them again (a change in the GPU or the renderer).
+    let relink = std::env::var_os("RELIFT_GC_GX_RELINK").is_some();
+    let base = out.join("_build");
+    std::fs::create_dir_all(&base).expect("the build folder");
+    let rt = runtime(&base.join("rt"));
+    let lib = flipperc(&base);
+    for item in list.to_string_lossy().split(',') {
+        let (name, path) = item.split_once('=').expect("name=path");
+        let dol = std::fs::read(path).expect("the DOL");
+        let dir = out.join(name);
+        std::fs::create_dir_all(&dir).expect("the program folder");
+        let extra = vec![
+            "-Wl,-u,rlfl_new,-u,rlfl_free,-u,rlfl_write,-u,rlfl_error".into(),
+            lib.display().to_string(),
+            "-ldl".into(),
+            "-lpthread".into(),
+            "-lm".into(),
+        ];
+        let exe = if relink && dir.join("obj").is_dir() {
+            link_only(&cc, &dir, &rt, &extra)
+        } else {
+            build(&cc, &dol, &dir, &rt, &extra)
+        };
+        eprintln!("built: {}", exe.display());
+        if build_only {
+            continue;
+        }
+        let mut cmd = relift_proc::command(&exe);
+        cmd.env("RELIFT_GC_DUMP", format!("{}:{frames}", dir.display()))
+            .env("RELIFT_GC_FRAMES", &copies);
+        run_ok(&mut cmd, name);
     }
 }
