@@ -443,11 +443,13 @@ fn channel(
     normal: Option<u32>,
 ) -> Result<u32, Unsupported> {
     let (f, v3, v4) = (g.f, g.v3, g.v4);
+    // A colour the vertex descriptor leaves out reads as opaque white (the
+    // hardware's default for a missing attribute; Dolphin's software
+    // renderer, the oracle, does the same).
     let vertex_colour = |g: &mut G| -> Result<u32, Unsupported> {
         if c.vcd[0] >> (13 + 2 * k) & 3 == 0 {
-            return Err(Unsupported(format!(
-                "channel {k} from an absent vertex colour"
-            )));
+            let o = g.cf(1.0);
+            return Ok(g.e(op::COMPOSITE_CONSTRUCT, v4, &[o, o, o, o]));
         }
         Ok(g.input(v4, 2 + k as u32))
     };
