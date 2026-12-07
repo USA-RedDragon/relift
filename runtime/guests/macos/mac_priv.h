@@ -26,8 +26,12 @@
 #define MAC_PAGE 0x1000ull
 #define MAC_COMMPAGE 0x7fffffe00000ull
 #define MAC_VA_BITS 47
-/** @brief The guest slots the space holds (rl_vm_slots_init), and the bits of one. */
+/**
+ * @brief The guest slots the space holds (rl_vm_slots_init): the program, dyld, heap and stack (0); libmalloc's nano
+ * region, a fixed mapping at 0x600000000000 (0x600); the shared cache and commpage (0x7ff).
+ */
 #define MAC_SLOT_LO 0u
+#define MAC_SLOT_NANO 0x600u
 #define MAC_SLOT_HI 0x7ffu
 #define MAC_STACK_TOP 0x30d000000ull
 #define MAC_STACK_SIZE (8ull << 20)

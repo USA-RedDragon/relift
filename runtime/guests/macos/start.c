@@ -87,9 +87,9 @@ bool mac_beyond_window(uint64_t at, uint64_t size)
     if (size && at + size > at && rl_vm_contains(&mac.vm, at, size))
         return false;
     rl_report_unknown(0x5749444500000000ull ^ (at >> RL_SLOT_SHIFT), "macos",
-                      "a fixed mapping at 0x%llx (0x%llx bytes) lies outside the 64 GiB slots relift holds (0x%x and 0x%x); "
+                      "a fixed mapping at 0x%llx (0x%llx bytes) lies outside the 64 GiB slots relift holds (0x%x, 0x%x, 0x%x); "
                       "it is refused, not placed elsewhere (GAPS.md: fixed mappings above the window)",
-                      (unsigned long long)at, (unsigned long long)size, MAC_SLOT_LO, MAC_SLOT_HI);
+                      (unsigned long long)at, (unsigned long long)size, MAC_SLOT_LO, MAC_SLOT_NANO, MAC_SLOT_HI);
     return true;
 #else
     const uint64_t top = 1ull << MAC_RESERVE_BITS;
@@ -525,10 +525,10 @@ int rl_macos_main(const rl_macos_program *p, int argc, char **argv)
 #if defined(RL_MAC_X64)
     if (rl_core_init(&g_guest, rl_x64_cpu()) != 0)
         return fail("%s", "cannot start the runtime core");
-    /* Two 64 GiB slots (the program's and the cache's) plus the guard, behind the address table. */
-    static const uint16_t used[2] = { MAC_SLOT_LO, MAC_SLOT_HI };
-    if (rl_vm_init_size(&mac.vm, 3ull << RL_SLOT_SHIFT, 0) != 0 || rl_vm_slots_init(&mac.vm, used, 2) != 0)
-        return fail("%s", "cannot reserve the guest address space (two 64 GiB slots)");
+    /* Three 64 GiB slots (the program's, nano malloc's and the cache's) plus the guard, behind the address table. */
+    static const uint16_t used[3] = { MAC_SLOT_LO, MAC_SLOT_NANO, MAC_SLOT_HI };
+    if (rl_vm_init_size(&mac.vm, 4ull << RL_SLOT_SHIFT, 0) != 0 || rl_vm_slots_init(&mac.vm, used, 3) != 0)
+        return fail("%s", "cannot reserve the guest address space (three 64 GiB slots)");
     rl_x64_set_address_bits(MAC_VA_BITS);
     rl_set_mem_base(mac.vm.base);
     rl_fault_install(&mac.vm);
