@@ -377,3 +377,73 @@ TEST(nvn_trace_dumps_a_storage_image_bound_from_a_texture_descriptor_again_after
     CHECK_EQ(nftw(dir, remove_one, 16, FTW_DEPTH | FTW_PHYS), 0);
     unsetenv("RELIFT_NVN_TRACE");
 }
+
+/**
+ * @brief A texture a draw binds with a sampler is traced with the host sampler it got: its id, filters, wraps, LOD bias,
+ * LOD clamp and anisotropy. A sampler id the game never registered gets the layer's fallback (repeat, nearest, max LOD
+ * 0.25), so that is what the entry must say.
+ */
+TEST(nvn_trace_texture_entry_carries_its_sampler_state)
+{
+    rl_ctx *c = t_boot(NULL);
+    if (!nvn_vk_ready()) {
+        printf("  skipped: no host Vulkan device\n");
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        return;
+    }
+    CHECK(nvn_texset());
+    uint64_t heap = t_heap(c, 0x1000000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, pool = heap + 0x100;
+    uint8_t *m = t_mem();
+    CHECK(nvn_pool_make(pool, at, 0x1000 + hp, 0));
+    nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    nvn_gfx_init(&st);
+    replay r = { .c = c, .mem = m, .st = &st };
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 8, .height = 8, .depth = 1, .levels = 1,
+                       .stride = 64, .swizzle = { 2, 3, 4, 5 }, .pool = pool, .offset = 0 };
+    CHECK(nvn_tex_layout(&d));
+    uint64_t tex = heap + 0x800000;
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    c->x[1] = 11;
+    c->x[2] = tex;
+    c->x[3] = 0;
+    nvnh_nvnTexturePoolRegisterTexture(c, m);
+    char dir[PATH_MAX];
+    const char *base = getenv("TMPDIR");
+    snprintf(dir, sizeof dir, "%s/relift-trace-XXXXXX", base && *base ? base : "/tmp");
+    CHECK(mkdtemp(dir) != NULL);
+    char spec[PATH_MAX + 16];
+    snprintf(spec, sizeof spec, "%s:0", dir);
+    setenv("RELIFT_NVN_TRACE", spec, 1);
+    nvn_trace_present(NULL);
+    CHECK(nvn_trace_active);
+    nvn_trace_begin(&r, "dispatch");
+    uint32_t slot = 0, kind = 0, dim = 0;
+    CHECK_EQ(nvn_texset_bind(&r, 11u | 9u << 20, &kind, &dim, &slot), RL_OK);
+    nvn_trace_cmd tc = { .groups = { 1, 1, 1 } };
+    tc.keys[NVN_STAGE_COMPUTE] = "feedc0de";
+    nvn_trace_end(&r, &tc);
+    nvn_trace_present(NULL);
+    char path[PATH_MAX + 64];
+    snprintf(path, sizeof path, "%s/frame-0/trace.jsonl", dir);
+    size_t n = 0;
+    char *line = slurp(path, &n);
+    CHECK(line != NULL);
+    if (line) {
+        const char *t = strstr(line, "\"textures\"");
+        CHECK(t != NULL);
+        const char *s = t ? strstr(t, "\"sampler\":{\"id\":9,") : NULL;
+        CHECK(s != NULL);
+        if (s) {
+            CHECK(strstr(s, "\"wrap\":[0,0,0]") != NULL);
+            CHECK(strstr(s, "\"lod_bias\":0,") != NULL);
+            CHECK(strstr(s, "\"aniso\":0,") != NULL);
+            CHECK(strstr(s, "\"max_lod\":0.25,") != NULL);
+        }
+        free(line);
+    }
+    CHECK_EQ(nftw(dir, remove_one, 16, FTW_DEPTH | FTW_PHYS), 0);
+    unsetenv("RELIFT_NVN_TRACE");
+}

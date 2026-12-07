@@ -65,7 +65,7 @@ static void make_dir(const char *path)
 
 typedef struct tex_entry {
     vimg *v;
-    uint32_t id, slot, kind, dim;
+    uint32_t id, slot, kind, dim, sampler;
     bool image;
     uint8_t view[17];
     char pre[40], post[40];
@@ -377,6 +377,13 @@ static uint64_t image_bytes(const vimg *v, uint32_t *layers)
     return (uint64_t)((v->d.width + bw - 1) / bw) * ((v->d.height + bh - 1) / bh) * bpb * rr.layerCount;
 }
 
+/** @brief The bytes of level lv of one layer of v in a format of bpb bytes per bw x bh block, as a copy packs them. */
+static uint64_t level_bytes(const vimg *v, uint32_t lv, uint32_t bpb, uint32_t bw, uint32_t bh)
+{
+    uint32_t lw = v->d.width >> lv ? v->d.width >> lv : 1, lh = v->d.height >> lv ? v->d.height >> lv : 1;
+    return (uint64_t)((lw + bw - 1) / bw) * ((lh + bh - 1) / bh) * bpb;
+}
+
 static void dump_image(replay *r, vimg *v, bool cacheable, char *name)
 {
     name[0] = 0;
@@ -390,10 +397,10 @@ static void dump_image(replay *r, vimg *v, bool cacheable, char *name)
     {
         uint32_t bpb, bw, bh;
         if (!volume && !v->decoded && v->aspect == VK_IMAGE_ASPECT_COLOR_BIT && v->d.levels > 1 && layers <= 64 &&
-            nvn_tex_format(v->d.format, &bpb, &bw, &bh) && bw == 1 && bh == 1 && (uint64_t)layers * v->d.levels <= MAX_COPIES) {
+            nvn_tex_format(v->d.format, &bpb, &bw, &bh) && bw && bh && (uint64_t)layers * v->d.levels <= MAX_COPIES) {
             uint64_t extra = 0;
             for (uint32_t lv = 1; lv < v->d.levels; lv++)
-                extra += (uint64_t)(v->d.width >> lv ? v->d.width >> lv : 1) * (v->d.height >> lv ? v->d.height >> lv : 1) * bpb * layers;
+                extra += level_bytes(v, lv, bpb, bw, bh) * layers;
             if (bytes + extra <= IMG_CAP) {
                 mips = true;
                 alloc = bytes + extra;
@@ -433,7 +440,7 @@ static void dump_image(replay *r, vimg *v, bool cacheable, char *name)
                 bic[nbic++] = (VkBufferImageCopy){ .bufferOffset = total,
                                                    .imageSubresource = { .aspectMask = v->aspect, .mipLevel = lv, .baseArrayLayer = l, .layerCount = 1 },
                                                    .imageExtent = { lw, lh, 1 } };
-                total += (uint64_t)lw * lh * bpb;
+                total += level_bytes(v, lv, bpb, bw, bh);
             }
         }
     }
@@ -741,12 +748,12 @@ void nvn_trace_begin(replay *r, const char *kind)
 }
 
 void nvn_trace_texture(replay *r, vimg *v, uint32_t id, uint32_t slot, uint32_t kind, uint32_t dim, bool image,
-                       const uint8_t view[17])
+                       const uint8_t view[17], uint32_t sampler)
 {
     if (!v)
         return;
     for (uint32_t i = 0; i < tr.ntex; i++)
-        if (tr.tex[i].v == v && tr.tex[i].slot == slot)
+        if (tr.tex[i].v == v && tr.tex[i].slot == slot && tr.tex[i].sampler == sampler)
             return;
     if (tr.ntex == MAX_TEX)
         return;
@@ -757,6 +764,7 @@ void nvn_trace_texture(replay *r, vimg *v, uint32_t id, uint32_t slot, uint32_t 
     e->slot = slot;
     e->kind = kind;
     e->dim = dim;
+    e->sampler = sampler;
     e->image = image;
     memcpy(e->view, view, 17);
     if (!nvn_trace_ring_on)
@@ -907,6 +915,16 @@ void nvn_trace_end(replay *r, const nvn_trace_cmd *c)
         out("\"");
         json_file("pre", e->pre);
         json_file("post", e->post);
+        nvn_sampler_info si;
+        if (e->sampler != UINT32_MAX && nvn_texset_sampler_info(e->sampler, &si)) {
+            const VkSamplerCreateInfo *sc = &si.ci;
+            out(",\"sampler\":{\"id\":%u,\"mag\":%d,\"min\":%d,\"mip\":%d,\"wrap\":[%d,%d,%d],\"lod_bias\":%.9g,"
+                "\"aniso\":%u,\"max_aniso\":%.9g,\"min_lod\":%.9g,\"max_lod\":%.9g,\"compare\":%u,\"reduction\":%u}",
+                e->sampler, (int)sc->magFilter, (int)sc->minFilter, (int)sc->mipmapMode, (int)sc->addressModeU,
+                (int)sc->addressModeV, (int)sc->addressModeW, (double)sc->mipLodBias, (unsigned)sc->anisotropyEnable,
+                (double)sc->maxAnisotropy, (double)sc->minLod, (double)sc->maxLod,
+                sc->compareEnable ? (unsigned)sc->compareOp + 1 : 0u, si.reduction);
+        }
         out("}");
     }
     out("],\"push\":{");
