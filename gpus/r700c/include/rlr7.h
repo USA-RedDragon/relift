@@ -10,7 +10,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define RLR7_ABI 2u
+#define RLR7_ABI 3u
 #define RLR7_VERTEX 0u
 #define RLR7_PIXEL 1u
 
@@ -41,7 +41,8 @@ typedef struct rlr7_in {
     /**
      * @brief Pixel: CB_COLORn_INFO of colour targets n < ncolor, whose exports become the target's integer
      * components by the colour block's rule (gpus/r700/src/export.rs; a uvec4 output for a UINT view); a combination
-     * the register guide does not define fails the translation with its name. Other targets export floats.
+     * the register guide does not define fails the translation with its name. Other targets (and blended ones) export
+     * floats.
      */
     const uint32_t *cb_color_info;
     uint32_t ncolor;
@@ -53,6 +54,22 @@ typedef struct rlr7_in {
      */
     uint32_t raw_exports;
 } rlr7_in;
+
+/** @brief One target's host blend state (Vulkan VkBlendFactor / VkBlendOp numbers). */
+typedef struct rlr7_blend {
+    uint32_t enable;
+    uint32_t color_src, color_dst, color_op;
+    uint32_t alpha_src, alpha_dst, alpha_op;
+} rlr7_blend;
+
+/**
+ * @brief The host blend state of colour target `target` from CB_COLOR_CONTROL, its CB_COLORn_INFO and the blend control
+ * register that applies to it (CB_BLEND#_CONTROL with PER_MRT_BLEND, else CB_BLEND_CONTROL), mapped from the register
+ * guide (gpus/r700/src/blend.rs). 0 with out->enable 0 when the target does not blend; -1 with the reason in why for a
+ * state the host cannot express. A target that blends keeps float pixel exports (rlr7_in skips its integer rule).
+ */
+int rlr7_blend(uint32_t cb_color_control, uint32_t cb_color_info, uint32_t cb_blend_control, uint32_t target,
+               rlr7_blend *out, char *why, size_t n);
 
 /** @brief The ABI version (RLR7_ABI). */
 uint32_t rlr7_abi(void);
