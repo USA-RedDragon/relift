@@ -132,6 +132,27 @@ pub fn row(op: Op, src: Src) -> Row {
                        SM86 STG.E of the same size at [Ra.64+imm] is a weak store of the same \
                        bytes. A 32-bit address and an RZ base stop",
         },
+        (Op::SustB, _) => Row::Exact {
+            to: "SUST",
+            evidence: "Ryujinx's EmitSust (bindless) stores the RGBA mask's components from Dest on at \
+                       the coordinates from SrcA on (x, y, then the layer) through the image of the \
+                       handle in SrcC, in the image's format; SM86 SUST.P of the same dimension takes \
+                       the coordinates from Ra, the data from Rb and the handle from Rc, and the \
+                       dimension codes are the same in both (1D, 1D_BUFFER, 1D_ARRAY, 2D, 2D_ARRAY, \
+                       3D). The four-component mask only; fewer components, .TRAP and cache \
+                       operations other than .WB stop. The census word's fields (Dest R4, SrcA R0, SrcC \
+                       R2, 2D, IGN, WB, RGBA) lower to SUST.P.2D.IGN [R0], R4, R2",
+        },
+        (Op::SuredB, _) => Row::Exact {
+            to: "SURED",
+            evidence: "Ryujinx's EmitSured (bindless) applies the operation with Dest to the 32-bit \
+                       texel at the coordinates from SrcA on of the image of the handle in SrcC and \
+                       writes no register; SM86 SURED.D of the same dimension, operation and type \
+                       does the same from Ra, Rb and Rc. The operation codes (ADD, MIN, MAX, AND, OR, \
+                       XOR) and types (U32, S32) are the same in both. INC, DEC, other types, .BA and \
+                       .TRAP stop. The census word's fields (Dest R0, SrcA R10, SrcC R1, 2D, MAX, U32, \
+                       IGN) lower to SURED.D.2D.MAX.IGN [R10], R0, R1",
+        },
         (Op::Nop, _) => Row::Exact {
             to: "NOP",
             evidence: "Ryujinx's Nop emits nothing and the SM86 translator's NOP emits nothing",

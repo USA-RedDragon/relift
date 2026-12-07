@@ -1040,6 +1040,184 @@ fn texture_forms_lower_by_their_fields() {
 }
 
 #[test]
+fn bindless_surface_stores_and_reductions_lower_to_sm86_surface_forms() {
+    let cases: &[(Inst, &str)] = &[
+        // Scarlet's census word: SUST.B 2D, data R4..R7, coordinates R0 and R1, handle R2
+        (
+            maxwell(
+                Op::SustB,
+                Src::None,
+                &[
+                    ("Dest", 4),
+                    ("SrcA", 0),
+                    ("SrcC", 2),
+                    ("Dim", 3),
+                    ("Rgba", 15),
+                ],
+            ),
+            "SUST.P.2D.IGN [R0], R4, R2",
+        ),
+        (
+            maxwell(
+                Op::SustB,
+                Src::None,
+                &[
+                    ("Dest", 8),
+                    ("SrcA", 1),
+                    ("SrcC", 5),
+                    ("Dim", 4),
+                    ("Rgba", 15),
+                    ("Clamp", 1),
+                ],
+            ),
+            "SUST.P.2D_ARRAY [R1], R8, R5",
+        ),
+        (
+            maxwell(
+                Op::SustB,
+                Src::None,
+                &[
+                    ("Dest", 4),
+                    ("SrcA", 0),
+                    ("SrcC", 2),
+                    ("Dim", 3),
+                    ("Rgba", 1),
+                ],
+            ),
+            "stop: SUST.P of fewer than four components",
+        ),
+        (
+            maxwell(
+                Op::SustB,
+                Src::None,
+                &[
+                    ("Dest", 4),
+                    ("SrcA", 0),
+                    ("SrcC", 2),
+                    ("Dim", 3),
+                    ("Rgba", 15),
+                    ("Clamp", 2),
+                ],
+            ),
+            "stop: surface access with .TRAP",
+        ),
+        (
+            maxwell(
+                Op::SustB,
+                Src::None,
+                &[
+                    ("Dest", 4),
+                    ("SrcA", 0),
+                    ("SrcC", 2),
+                    ("Dim", 3),
+                    ("Rgba", 15),
+                    ("CacheOp", 1),
+                ],
+            ),
+            "stop: SUST with a cache operation other than .WB",
+        ),
+        // Scarlet's census word: SURED.B 2D MAX U32, data R0, coordinates R10 and R11, handle R1
+        (
+            maxwell(
+                Op::SuredB,
+                Src::None,
+                &[
+                    ("Dest", 0),
+                    ("SrcA", 10),
+                    ("SrcC", 1),
+                    ("Dim", 3),
+                    ("Op", 2),
+                    ("Size", 0),
+                ],
+            ),
+            "SURED.D.2D.MAX.IGN [R10], R0, R1",
+        ),
+        (
+            maxwell(
+                Op::SuredB,
+                Src::None,
+                &[
+                    ("Dest", 3),
+                    ("SrcA", 6),
+                    ("SrcC", 9),
+                    ("Dim", 0),
+                    ("Op", 1),
+                    ("Size", 1),
+                    ("Clamp", 1),
+                ],
+            ),
+            "SURED.D.1D.MIN.S32 [R6], R3, R9",
+        ),
+        (
+            maxwell(
+                Op::SuredB,
+                Src::None,
+                &[
+                    ("Dest", 0),
+                    ("SrcA", 10),
+                    ("SrcC", 1),
+                    ("Dim", 3),
+                    ("Op", 3),
+                ],
+            ),
+            "stop: SURED .INC or .DEC",
+        ),
+        (
+            maxwell(
+                Op::SuredB,
+                Src::None,
+                &[
+                    ("Dest", 0),
+                    ("SrcA", 10),
+                    ("SrcC", 1),
+                    ("Dim", 3),
+                    ("Size", 3),
+                ],
+            ),
+            "stop: SURED of a type other than U32 or S32",
+        ),
+        (
+            maxwell(
+                Op::SuredB,
+                Src::None,
+                &[
+                    ("Dest", 0),
+                    ("SrcA", 10),
+                    ("SrcC", 1),
+                    ("Dim", 3),
+                    ("Ba", 1),
+                ],
+            ),
+            "stop: SURED with .BA",
+        ),
+    ];
+    for (i, want) in cases {
+        assert_eq!(sm86_text(&lower(i)), *want, "{:016x}", i.word);
+    }
+    // the fields the translator reads: coordinates Ra, data Rb, handle Rc, the dimension, operation and type
+    let Lowered::Exact(p) = lower(&cases[5].0) else {
+        panic!("SURED.B lowers")
+    };
+    assert_eq!(
+        (p.fields.ra, p.fields.rb, p.fields.rc, p.fields.rd),
+        (10, 0, 1, 255)
+    );
+    assert_eq!(
+        (p.fields.tex.dim, p.fields.tex.atom, p.fields.tex.ty),
+        (3, 2, 0)
+    );
+    assert_eq!(p.fields.tex.handle, relift_gpu_nv::fields::Handle::Reg);
+    let Lowered::Exact(p) = lower(&cases[0].0) else {
+        panic!("SUST.B lowers")
+    };
+    assert!(p.has("P"));
+    assert_eq!(
+        (p.fields.ra, p.fields.rb, p.fields.rc, p.fields.mask),
+        (0, 4, 2, 15)
+    );
+}
+
+#[test]
 fn a_cull_pass_does_not_use_up_the_carry_predicate() {
     use relift_gpu_sm53::lower::flow::free_predicate;
     let fsetp = maxwell(

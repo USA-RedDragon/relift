@@ -34,7 +34,9 @@ Programs per refusal class (a program can be in several):
 | a carved word that is no instruction (0) | 1 |
 
 After this change 4,176 translate (spirv-val, Vulkan 1.2, clean on every
-one); SUST.B, SURED.B and the carve error remain.
+one); SUST.B, SURED.B and the carve error remain. With the bindless surface
+store and reduction lowered (see LOWERING.md, SUST_B and SURED_B) 4,178
+translate; only the carve error remains.
 
 ## Sources
 

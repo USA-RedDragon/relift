@@ -202,6 +202,8 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         (Op::Ldg, _) => ldg(i),
         (Op::Xmad, _) => return Some(xmad(i)),
         (Op::Stg, _) => stg(i),
+        (Op::SustB, _) => sust_b(i),
+        (Op::SuredB, _) => sured_b(i),
         _ => return None,
     };
     Some(r.map_or_else(Lowered::Stop, Lowered::Exact))
@@ -539,6 +541,122 @@ fn stg(i: &Inst) -> Res {
     let mut p = with(inst(i, "STG"), &["E", ls_size(f(i, "LsSize"))?]);
     p.ops.push(global_addr(i)?);
     p.ops.push(reg(f(i, "Dest")));
+    Ok(p)
+}
+
+/// SM86's names of the surface dimensions, by Maxwell's `SuDim` (the same order in both encodings).
+const SURF_DIMS: [&str; 6] = ["1D", "1D_BUFFER", "1D_ARRAY", "2D", "2D_ARRAY", "3D"];
+
+/// The address, data and handle operands and fields of a bindless surface access: coordinates from `SrcA` on, data
+/// from `Dest` on, the handle in `SrcC`, as SM86 takes them from `Ra`, `Rb` and `Rc`. `.TRAP` stops (the host has no
+/// trap on an out-of-bounds access); `.IGN` and the default keep SM86's value of the same field.
+fn surface_b(i: &Inst, p: &mut Inst86, dim: &mut u8) -> Result<(), &'static str> {
+    let d = f(i, "Dim");
+    let Some(name) = SURF_DIMS.get(d as usize) else {
+        return Err("a surface dimension SM86 does not have");
+    };
+    *dim = d as u8;
+    let (ra, data, h) = (f(i, "SrcA"), f(i, "Dest"), f(i, "SrcC"));
+    if h == RZ {
+        return Err("a surface handle in RZ");
+    }
+    p.mods.push(name);
+    p.ops.push(if ra == RZ {
+        Operand::Sym("[???255]".to_string())
+    } else {
+        Operand::Mem {
+            base: Some(Box::new(reg(ra))),
+            ubase: None,
+            offset: 0,
+            stride: 0,
+        }
+    });
+    p.ops.push(reg(data));
+    p.ops.push(reg(h));
+    p.fields = Fields {
+        ra: ra as u8,
+        rb: data as u8,
+        rc: h as u8,
+        rd: RZ as u8,
+        ..Fields::default()
+    };
+    Ok(())
+}
+
+/// The SM86 modifier of a surface clamp, after the dimension and type modifiers.
+fn surface_clamp(i: &Inst, p: &mut Inst86) -> Result<(), &'static str> {
+    match f(i, "Clamp") {
+        0 => p.mods.push("IGN"),
+        1 => {}
+        _ => return Err("surface access with .TRAP"),
+    }
+    Ok(())
+}
+
+/// `SUST.P` with the handle in a register (`SUST.B`): SM86 `SUST.P` of the same dimension with a register handle.
+/// Ryujinx's `EmitSust` (bindless) stores the components of the RGBA mask from `Dest` on at the coordinates from
+/// `SrcA` on (x, y, then the layer) through the image whose handle is in `SrcC`, converted to the image's format; the
+/// SM86 translator's formatted store does the same with `Rb` and `Rc`. All four components only; `.TRAP` and cache
+/// operations other than `.WB` stop.
+fn sust_b(i: &Inst) -> Res {
+    if f(i, "Rgba") != 15 {
+        return Err("SUST.P of fewer than four components");
+    }
+    if f(i, "CacheOp") != 0 {
+        return Err("SUST with a cache operation other than .WB");
+    }
+    let mut p = with(inst(i, "SUST"), &["P"]);
+    let mut dim = 0;
+    surface_b(i, &mut p, &mut dim)?;
+    surface_clamp(i, &mut p)?;
+    p.fields.mask = 15;
+    p.fields.tex = Tex {
+        handle: Handle::Reg,
+        dim,
+        fault: PT as u8,
+        ..Tex::default()
+    };
+    Ok(p)
+}
+
+/// `SURED` with the handle in a register (`SURED.B`): SM86 `SURED.D` of the same dimension, operation and type with a
+/// register handle. Ryujinx's `EmitSured` (bindless) applies the operation with the data register `Dest` to the
+/// 32-bit texel at the coordinates from `SrcA` on of the image whose handle is in `SrcC`, and keeps no result; the SM86
+/// translator does the same atomically through a texel pointer. ADD, MIN, MAX, AND, OR and XOR on U32 and S32 only:
+/// INC, DEC, the other types and `.BA` (a byte x coordinate) stop.
+fn sured_b(i: &Inst) -> Res {
+    let (op, name) = match f(i, "Op") {
+        0 => (0, "ADD"),
+        1 => (1, "MIN"),
+        2 => (2, "MAX"),
+        5 => (5, "AND"),
+        6 => (6, "OR"),
+        7 => (7, "XOR"),
+        _ => return Err("SURED .INC or .DEC"),
+    };
+    let ty = f(i, "Size");
+    if ty > 1 {
+        return Err("SURED of a type other than U32 or S32");
+    }
+    if f(i, "Ba") != 0 {
+        return Err("SURED with .BA");
+    }
+    let mut p = with(inst(i, "SURED"), &["D"]);
+    let mut dim = 0;
+    surface_b(i, &mut p, &mut dim)?;
+    p.mods.push(name);
+    if ty == 1 {
+        p.mods.push("S32");
+    }
+    surface_clamp(i, &mut p)?;
+    p.fields.tex = Tex {
+        handle: Handle::Reg,
+        dim,
+        atom: op,
+        ty: ty as u8,
+        fault: PT as u8,
+        ..Tex::default()
+    };
     Ok(p)
 }
 
