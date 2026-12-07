@@ -262,18 +262,21 @@ fn overlays_that_share_an_address_are_units_of_their_own() {
 }
 
 /// `F` ends in a conditional `BX LR` and so returns to its caller on one
-/// path and goes on to its own code on the other; the call to it is no
-/// computed return, and the code after the call is found.
+/// path and goes on to its own code, with a call of its own, on the other.
+/// The word it tests is negative in the image, so a run of `F` from the
+/// call takes the second path and meets the nested call's `BX LR`, which
+/// returns into `F`. That is no computed return of `F`: the code after the
+/// call to `F` is found.
 fn conditional_return() -> Vec<u8> {
     const A_MOV_R1_8: u32 = 0xE3A0_1008;
     const A_CMP_R0_17: u32 = 0xE350_0011;
     const A_BNE_PLUS_3: u32 = 0x1A00_0003;
     const A_B_PLUS_1: u32 = 0xEA00_0001;
     let mut d = vec![0; 0x300];
-    // F at +0x80, the shape the SDK's debug-print guard has: push {lr};
-    // sub sp,sp,#4; ldr r3,[literal]; ldr r2,[r3]; cmp r2,#0; then, on
-    // GE: add sp,sp,#4; mov r0,#0; pop {lr}; bx lr. Otherwise it goes on:
-    // mov r0,#1; add sp,sp,#4; pop {lr}; bx lr.
+    // F at +0x80, the shape of an SDK debug-print guard: push {lr};
+    // sub sp,sp,#4; ldr r3,[literal]; ldr r2,[r3]; cmp r2,#0; then, on GE:
+    // add sp,sp,#4; mov r0,#0; pop {lr}; bx lr. Otherwise it stores,
+    // calls N and returns 1.
     let f = [
         0xE92D_4000,
         0xE24D_D004,
@@ -284,27 +287,38 @@ fn conditional_return() -> Vec<u8> {
         0xA3A0_0000,
         0xA8BD_4000,
         0xA12F_FF1E,
+        0xE59F_2020,
+        0xE583_0000,
+        0xE1A0_0001,
+        0xE1C2_10B0,
+        a_bl(OVERLAY + 0xB4, OVERLAY + 0x40),
         A_MOV_R0_1,
         0xE28D_D004,
         0xE8BD_4000,
         A_BX_LR,
     ];
     d[0x80..0x80 + 4 * f.len()].copy_from_slice(&words(&f));
-    d[0xC8..0xCC].copy_from_slice(&words(&[OVERLAY + 0x1F0]));
-    // G at +0: cmp r0,#17; bne L; mov r0,#0x37; mov r1,#8; bl F; b M;
+    d[0xC8..0xD0].copy_from_slice(&words(&[OVERLAY + 0x1F0, OVERLAY + 0x1F8]));
+    // N at +0x40, below F, which is below the call.
+    d[0x40..0x4C].copy_from_slice(&words(&[0xE92D_4000, 0xE3A0_0000, 0xE8BD_8000]));
+    // The word F tests: negative.
+    d[0x1F0..0x1F4].copy_from_slice(&words(&[0xFFFF_FFFF]));
+    // G at +0x100: cmp r0,#17; bne L; mov r0,#0x37; mov r1,#8; bl F; b M;
     // L: mov r5,#0x55; M: mov r6,#0x66; bx lr.
     let g = [
         A_CMP_R0_17,
         A_BNE_PLUS_3,
         0xE3A0_0037,
         A_MOV_R1_8,
-        a_bl(OVERLAY + 0x10, OVERLAY + 0x80),
+        a_bl(OVERLAY + 0x110, OVERLAY + 0x80),
         A_B_PLUS_1,
         0xE3A0_5055,
         0xE3A0_6066,
         A_BX_LR,
     ];
-    d[..4 * g.len()].copy_from_slice(&words(&g));
+    d[0x100..0x100 + 4 * g.len()].copy_from_slice(&words(&g));
+    // The entry jumps to G.
+    d[..4].copy_from_slice(&words(&[0xEA00_0000 | (0x100 - 8) >> 2]));
     d[0x200..0x204].copy_from_slice(&words(&[OVERLAY]));
     d
 }
@@ -315,8 +329,8 @@ fn a_callee_that_returns_conditionally_leaves_the_code_after_it_found() {
     let rom = Rom::parse(&bytes).expect("parses");
     let rs = Program::read(&rom).expect("units read").analyze(1, &|_| {});
     let ov = unit(&rs, UnitId::Overlay(Cpu::Arm9, 3));
-    assert!(found(ov, OVERLAY + 0x14), "the instruction after the call");
-    assert!(found(ov, OVERLAY + 0x1C), "where both paths meet");
+    assert!(found(ov, OVERLAY + 0x114), "the instruction after the call");
+    assert!(found(ov, OVERLAY + 0x11C), "where both paths meet");
 }
 
 #[test]
