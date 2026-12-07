@@ -443,7 +443,15 @@ mod tests {
         let lsda_at = (fde_at + 4 + 20) as u32;
         t[fde_at + 17..fde_at + 21].copy_from_slice(&(base + lsda_at).to_le_bytes());
         assert_eq!(
-            landing_pads(&t, 0, u64::from(base)),
+            landing_pads(
+                &t,
+                0,
+                u64::from(base),
+                Format {
+                    image_base: u64::from(base),
+                    ..Format::LE64
+                }
+            ),
             [LandingPad {
                 site: u64::from(base) + 0x1010,
                 len: 4,
@@ -458,38 +466,43 @@ mod tests {
         // the guest address.
         let mut t = Vec::new();
         let mut cie = Vec::new();
-        put32(&mut cie, 0);
+        put32(&mut cie, 0, false);
         cie.extend_from_slice(&[
             1, b'z', b'P', b'L', b'R', 0, 1, 0x7c, 8, 7, 0x00, 0x40, 0x6d, 0x03, 0x00, 0x00, 0x1b,
         ]);
         while cie.len() % 4 != 0 {
             cie.push(0);
         }
-        put32(&mut t, cie.len() as u32);
+        put32(&mut t, cie.len() as u32, false);
         t.extend(cie);
         let fde_at = t.len();
         let lsda_at = fde_at + 4 + 20;
         let mut fde = Vec::new();
-        put32(&mut fde, (fde_at + 4) as u32);
-        put32(&mut fde, 0x1000u32.wrapping_sub((fde_at + 8) as u32));
-        put32(&mut fde, 0x40);
+        put32(&mut fde, (fde_at + 4) as u32, false);
+        put32(&mut fde, 0x1000u32.wrapping_sub((fde_at + 8) as u32), false);
+        put32(&mut fde, 0x40, false);
         fde.push(4);
-        put32(&mut fde, 0x0001_0000 + lsda_at as u32);
+        put32(&mut fde, 0x0001_0000 + lsda_at as u32, false);
         fde.resize(20, 0);
-        put32(&mut t, fde.len() as u32);
+        put32(&mut t, fde.len() as u32, false);
         t.extend(fde);
         t.extend(lsda(&[(0x10, 4, 0x30)]));
-        put32(&mut t, 0);
-        assert!(landing_pads(&t, 0, 0x0001_0000).is_empty());
+        put32(&mut t, 0, false);
+        let f4 = Format {
+            address_bytes: 4,
+            image_base: 0x0001_0000,
+            ..Format::LE64
+        };
+        assert!(landing_pads(&t, 0, 0x0001_0000, Format::LE64).is_empty());
         assert_eq!(
-            landing_pads_of_word(&t, 0, 0x0001_0000, 4),
+            landing_pads(&t, 0, 0x0001_0000, f4),
             [LandingPad {
                 site: 0x0001_1010,
                 len: 4,
                 addr: 0x0001_1030
             }]
         );
-        assert_eq!(fde_starts_of_word(&t, 0, 4), [0x1000]);
+        assert_eq!(fde_starts(&t, 0, f4), [0x1000]);
     }
 
     #[test]

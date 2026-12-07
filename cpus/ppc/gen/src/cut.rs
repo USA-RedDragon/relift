@@ -269,7 +269,7 @@ fn cut(g: &mut Gen<'_, Ppc>, name: &str, a: &[V]) -> R<Option<V>> {
             g.effect(format!("st.trap(b, {gd});"));
             V::Unit
         }
-        "TimeBase" => g.dy(K::Bits(64), "st.time_base(b)".into()),
+        "TimeBase" => g.dy(K::Bits(64), "st.time_base(b)"),
         "rFPR" => {
             let r = number(g, &a[0])?;
             g.dy(K::Bits(64), format!("st.fpr(b, {r})"))

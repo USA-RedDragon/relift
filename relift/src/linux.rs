@@ -1035,7 +1035,7 @@ pub fn build(
         )));
     }
     // The run-time code engine: A64 and IA-32 programs link it; x86-64
-    // Linux programs have none yet (no glue, no library).
+    // and PowerPC Linux programs have none yet (no glue, no library).
     let rt = crate::build::runtime_dir(settings);
     let engine = match program.arch {
         relift_linux::cpu::Arch::Aarch64 => Some((
@@ -1049,7 +1049,7 @@ pub fn build(
             relift_rtcode::glue::c_glue(&relift_cpu_x86::X86, &interpret),
             "x86",
         )),
-        relift_linux::cpu::Arch::X64 => None,
+        relift_linux::cpu::Arch::X64 | relift_linux::cpu::Arch::Ppc => None,
     };
     let mut libs = Vec::new();
     if let Some((text, feature)) = engine {
