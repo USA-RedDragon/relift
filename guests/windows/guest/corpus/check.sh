@@ -8,7 +8,9 @@
 # count expected/<name>.net holds for a program that calls guest code from
 # code it writes at run time. A program with expected/<name>.query must
 # also make at most that many address queries (the stats line's count of the
-# runtime's VirtualQuery calls). With PROGRAMS set
+# runtime's VirtualQuery calls). A program with expected/<name>.rt must
+# report exactly its entries into code it wrote at run time and the pages of
+# such code it holds at exit ("<entries> <pages>"). With PROGRAMS set
 # (names, separated by spaces), only those are lifted, run and compared.
 #   check.sh WORKDIR
 set -u
@@ -45,6 +47,15 @@ compare() {
             echo "FAIL $2 ${name%.out}: safety net used or no stats line"
             grep 'relift' "$1/${name%.out}.err" | head -5
             fail=1
+        fi
+        if [ -f "$here/expected/${name%.out}.rt" ]; then
+            want=$(cat "$here/expected/${name%.out}.rt")
+            got=$(sed -n 's/.* \([0-9][0-9]*\) entries into run-time code, \([0-9][0-9]*\) pages of run-time code.*/\1 \2/p' \
+                "$1/${name%.out}.err" | tail -1)
+            if [ "$got" != "$want" ]; then
+                echo "FAIL $2 ${name%.out}: run-time code entries and pages ${got:-not reported}, $want expected"
+                fail=1
+            fi
         fi
         if [ -f "$here/expected/${name%.out}.query" ]; then
             most=$(cat "$here/expected/${name%.out}.query")

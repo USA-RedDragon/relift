@@ -113,6 +113,12 @@ enum rl_win_role {
     RL_WIN_ROLE_GETPROC = 3,
     /** @brief AddVectoredExceptionHandler: a guest handler added first goes behind the runtime's safety net. */
     RL_WIN_ROLE_VEH = 4,
+    /** @brief VirtualAlloc: a committed executable range is run-time code (code.c). */
+    RL_WIN_ROLE_VALLOC = 5,
+    /** @brief VirtualProtect: a range becomes run-time code or stops being it. */
+    RL_WIN_ROLE_VPROTECT = 6,
+    /** @brief VirtualFree: a range stops being run-time code. */
+    RL_WIN_ROLE_VFREE = 7,
 };
 
 /** @brief A system function the runtime knows: its callbacks and its role. */
@@ -221,6 +227,21 @@ uint32_t rl_win_err_take(void);
 /** @brief Gives back the last error rl_win_err_take took. */
 void rl_win_err_give(uint32_t e);
 rl_fn rl_win_miss(rl_ctx *c, uint64_t target);
+
+/* Run-time code regions (code.c). */
+/** @brief Dispatch misses into run-time code (RELIFT_STATS). */
+extern uint64_t rl_win_stat_rtcode;
+/** @brief The allocation base of the region holding a, or 0. */
+uint64_t rl_win_code_alloc_of(uint64_t a);
+/**
+ * @brief After a call to a function of role VALLOC, VPROTECT or VFREE: args are its first four arguments (rcx, rdx,
+ * r8, r9 at the call), result its rax, alloc for VFREE the allocation base of its address read before the call.
+ */
+void rl_win_code_note(uint16_t role, const uint64_t args[4], uint64_t result, uint64_t alloc);
+/** @brief Whether a lies in a range the guest made executable and holds so (run-time code). */
+int rl_win_code_has(uint64_t a);
+/** @brief Pages of run-time code held now (RELIFT_STATS). */
+uint64_t rl_win_code_pages(void);
 /** @brief The guest function of reverse stub a (an image's own or a spare one), or 0 when a is no stub. */
 uint64_t rl_win_stub_guest(uint64_t a);
 /** @brief The guest address of the landing stub at a (an `__except` target), or 0 when a is none. */

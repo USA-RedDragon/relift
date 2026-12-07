@@ -196,6 +196,10 @@ static uint64_t call_host(rl_ctx *c, uint8_t *mem)
     unsigned na = 0;
     __atomic_add_fetch(&rl_win_stat_calls, 1, __ATOMIC_RELAXED);
     uint64_t first_arg = c->r[1];
+    const uint16_t role = f ? f->role : RL_WIN_ROLE_NONE;
+    const int code_role = role >= RL_WIN_ROLE_VALLOC && role <= RL_WIN_ROLE_VFREE;
+    const uint64_t vargs[4] = { c->r[1], c->r[2], c->r[8], c->r[9] };
+    const uint64_t valloc = role == RL_WIN_ROLE_VFREE ? rl_win_code_alloc_of(vargs[0]) : 0;
     if (f) {
         for (unsigned k = 0; k < f->cb_count; k++) {
             const rl_win_cb *cb = &rl_win_cbs[f->cb_first + k];
@@ -270,6 +274,8 @@ static uint64_t call_host(rl_ctx *c, uint8_t *mem)
     err = rl_win_err_take();
     if (f && f->role == RL_WIN_ROLE_VEH && first_arg != 0 && c->r[0])
         rl_win_net_first();
+    if (code_role)
+        rl_win_code_note(role, vargs, c->r[0], valloc);
     while (np)
         *patches[np - 1].at = patches[np - 1].old, np--;
     while (na)
@@ -372,6 +378,11 @@ static rl_fn miss(rl_ctx *c, uint64_t target)
     }
     if (rl_win_find_module(target))
         return rl_find(c, target);
+    if (rl_win_code_has(target)) {
+        /* Code the guest wrote at run time. It runs on the host until the compiled tier takes it (guest-jit.md 4a). */
+        __atomic_add_fetch(&rl_win_stat_rtcode, 1, __ATOMIC_RELAXED);
+        return call_host;
+    }
     uint32_t fi = map_get(target);
     if (fi < rl_win_func_count && rl_win_funcs[fi].role == RL_WIN_ROLE_GETPROC) {
         sys_put(target, 1, gen);
