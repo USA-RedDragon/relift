@@ -178,9 +178,9 @@ pub fn boot_trace(
                             why: format!("the written code at {:#x} reads back: {e:?}", e.addr),
                         })?;
                         code.insert(lo, buf);
-                        run = (a != u64::MAX).then_some((a, a + 1));
+                        run = (a != u64::MAX).then(|| (a, a + 1));
                     }
-                    None => run = (a != u64::MAX).then_some((a, a + 1)),
+                    None => run = (a != u64::MAX).then(|| (a, a + 1)),
                 }
             }
             return Ok(Trace {

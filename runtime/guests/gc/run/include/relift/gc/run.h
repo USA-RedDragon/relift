@@ -21,6 +21,16 @@ RL_RUNTIME_API uint64_t rl_gc_cpu_read(rl_ctx *c, uint8_t *mem, uint64_t addr, u
 RL_RUNTIME_API void rl_gc_cpu_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint64_t value);
 
 /**
+ * @brief ppc.load_if over the address map (the quantized loads): the bytes
+ * bytes (at most 8) at addr as a big-endian number when cond is set, else 0;
+ * the machine's devices answer addresses outside MEM1's cached window.
+ */
+RL_RUNTIME_API rl_u128 rl_gc_load_if(rl_ctx *c, uint8_t *mem, unsigned cond, uint64_t addr, unsigned bytes);
+
+/** @brief ppc.store_if over the address map (the quantized stores): the low bytes bytes of v, big-endian, at addr when cond is set. */
+RL_RUNTIME_API void rl_gc_store_if(rl_ctx *c, uint8_t *mem, unsigned cond, uint64_t addr, rl_u128 v, unsigned bytes);
+
+/**
  * @brief The trap of a branch to itself (`b .`) with interrupts off: the
  * CPU can never leave it, so the run ends there (RL_PENDING with an exit
  * of the process, status 0).
