@@ -6,7 +6,9 @@
 # programs, identical under Wine and on Windows). A lifted run must also
 # report no call through the safety net (RELIFT_STATS=1), or exactly the
 # count expected/<name>.net holds for a program that calls guest code from
-# code it writes at run time. With PROGRAMS set
+# code it writes at run time. A program with expected/<name>.query must
+# also make at most that many address queries (the stats line's count of the
+# runtime's VirtualQuery calls). With PROGRAMS set
 # (names, separated by spaces), only those are lifted, run and compared.
 #   check.sh WORKDIR
 set -u
@@ -43,6 +45,14 @@ compare() {
             echo "FAIL $2 ${name%.out}: safety net used or no stats line"
             grep 'relift' "$1/${name%.out}.err" | head -5
             fail=1
+        fi
+        if [ -f "$here/expected/${name%.out}.query" ]; then
+            most=$(cat "$here/expected/${name%.out}.query")
+            got=$(sed -n 's/.* \([0-9][0-9]*\) address queries.*/\1/p' "$1/${name%.out}.err" | tail -1)
+            if [ -z "$got" ] || [ "$got" -gt "$most" ]; then
+                echo "FAIL $2 ${name%.out}: ${got:-no} address queries, at most $most expected"
+                fail=1
+            fi
         fi
     done
 }

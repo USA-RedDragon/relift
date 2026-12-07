@@ -37,8 +37,64 @@ rl_win_desc rl_win_runtime_desc = { .magic = RL_WIN_DESC_MAGIC, .registered = 1,
 
 static SRWLOCK g_lock = SRWLOCK_INIT;
 static int g_started;
+
+/*
+ * rl_win_find_module's answer for addresses outside every registered image, kept per 64 KiB allocation granule (an
+ * allocation, and so an image, starts on a granule and covers whole granules, so a granule lies in one allocation):
+ * a call from lifted code into a system DLL looks up its target on every call, and asking the system each time
+ * (VirtualQuery) cost more than the rest of the call. An entry holds the granule and the loader generation it was
+ * made at; the loader's DLL notification bumps the generation at every image load and unload, so no answer outlives
+ * the mapping it was read from. Lifted images enter only through the loader. Before the notification is registered
+ * nothing is kept.
+ */
+#define NEG_SLOTS 4096u
+static uint64_t g_neg[NEG_SLOTS];
+static uint32_t g_load_gen;
+static int g_load_watch;
+
+uint64_t rl_win_stat_query;
+
+static void CALLBACK load_changed(ULONG reason, const void *data, void *ctx)
+{
+    (void)reason;
+    (void)data;
+    (void)ctx;
+    __atomic_add_fetch(&g_load_gen, 1, __ATOMIC_ACQ_REL);
+}
+
+typedef LONG(NTAPI *ldr_register_fn)(ULONG, void(CALLBACK *)(ULONG, const void *, void *), void *, void **);
+
+static void watch_loads(void)
+{
+    HMODULE nt = GetModuleHandleA("ntdll.dll");
+    ldr_register_fn reg = nt ? (ldr_register_fn)(void *)GetProcAddress(nt, "LdrRegisterDllNotification") : NULL;
+    void *cookie = NULL;
+    if (reg && reg(0, load_changed, NULL, &cookie) == 0)
+        __atomic_store_n(&g_load_watch, 1, __ATOMIC_RELEASE);
+}
+
+uint32_t rl_win_load_gen(void)
+{
+    if (!__atomic_load_n(&g_load_watch, __ATOMIC_ACQUIRE))
+        return UINT32_MAX;
+    return __atomic_load_n(&g_load_gen, __ATOMIC_ACQUIRE) & 0x7fffffffu;
+}
+
+int rl_win_query(uint64_t a, MEMORY_BASIC_INFORMATION *m)
+{
+    __atomic_add_fetch(&rl_win_stat_query, 1, __ATOMIC_RELAXED);
+    return VirtualQuery((const void *)(uintptr_t)a, m, sizeof *m) != 0;
+}
 static const rl_win_desc *g_modules[MAX_MODULES];
 static uint32_t g_module_count;
+/** @brief The registered images sorted by base, with their count, replaced whole (never changed in place) at each
+ * registration, so lookups read it without a lock; an old copy is never freed (a reader may hold it), and there are
+ * at most MAX_MODULES of them. */
+typedef struct by_base {
+    uint32_t n;
+    const rl_win_desc *d[MAX_MODULES];
+} by_base;
+static const by_base *g_by_base;
 
 static void stats(void)
 {
@@ -47,9 +103,10 @@ static void stats(void)
         return;
     fprintf(stderr,
             "relift: windows: %llu calls into the system, %llu callbacks, %llu spare stubs, %llu calls through the "
-            "safety net\n",
+            "safety net, %llu address queries\n",
             (unsigned long long)rl_win_stat_calls, (unsigned long long)rl_win_stat_callbacks,
-            (unsigned long long)rl_win_stat_slab, (unsigned long long)rl_win_stat_net);
+            (unsigned long long)rl_win_stat_slab, (unsigned long long)rl_win_stat_net,
+            (unsigned long long)rl_win_stat_query);
 }
 
 static _Noreturn void fail(const char *what)
@@ -74,6 +131,7 @@ static void start_runtime(const rl_win_desc *d)
         fail("cannot allocate the dispatch table");
     if (rl_win_calls_init() != 0)
         fail("cannot install the vectored handler");
+    watch_loads();
     atexit(stats);
     __atomic_store_n(&rl_win_tls_index, (uint32_t)idx, __ATOMIC_RELEASE);
 }
@@ -91,6 +149,20 @@ static void add_module(rl_win_desc *d)
         fail("a lifted unit was refused");
     rl_win_calls_add(d);
     g_modules[g_module_count] = d;
+    by_base *b = calloc(1, sizeof *b);
+    if (!b)
+        fail("out of memory");
+    const by_base *old = g_by_base;
+    uint32_t n = 0;
+    for (uint32_t i = 0; old && i < old->n; i++) {
+        if (n == i && old->d[i]->base > d->base)
+            b->d[n++] = d;
+        b->d[n++] = old->d[i];
+    }
+    if (n == (old ? old->n : 0))
+        b->d[n++] = d;
+    b->n = n;
+    __atomic_store_n(&g_by_base, b, __ATOMIC_RELEASE);
     __atomic_store_n(&g_module_count, g_module_count + 1, __ATOMIC_RELEASE);
     __atomic_store_n(&d->registered, 1u, __ATOMIC_RELEASE);
 }
@@ -152,11 +224,23 @@ win_thread *rl_win_self(void)
 
 const rl_win_desc *rl_win_module_of(uint64_t a)
 {
-    uint32_t n = __atomic_load_n(&g_module_count, __ATOMIC_ACQUIRE);
-    for (uint32_t i = 0; i < n; i++)
-        if (a >= g_modules[i]->base && a - g_modules[i]->base < g_modules[i]->size)
-            return g_modules[i];
-    return NULL;
+    const by_base *b = __atomic_load_n(&g_by_base, __ATOMIC_ACQUIRE);
+    if (!b)
+        return NULL;
+    const rl_win_desc *const *m = b->d;
+    /* The last image whose base is at or below a. */
+    uint32_t lo = 0, hi = b->n;
+    while (lo < hi) {
+        uint32_t mid = (lo + hi) / 2;
+        if (m[mid]->base <= a)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    if (lo == 0)
+        return NULL;
+    const rl_win_desc *d = m[lo - 1];
+    return a - d->base < d->size ? d : NULL;
 }
 
 /* coverage: windows/runtime tls.dynamic-dll ldr.loadlibrary ldr.forwarders */
@@ -165,17 +249,30 @@ const rl_win_desc *rl_win_find_module(uint64_t a)
     const rl_win_desc *d = rl_win_module_of(a);
     if (d)
         return d;
-    MEMORY_BASIC_INFORMATION m;
-    if (!VirtualQuery((const void *)(uintptr_t)a, &m, sizeof m) || m.Type != MEM_IMAGE || !m.AllocationBase)
+    uint64_t granule = a >> 16;
+    uint32_t gen = rl_win_load_gen();
+    int keep = gen != UINT32_MAX && granule < (1ull << 32);
+    uint64_t key = granule << 32 | gen;
+    uint64_t *slot = &g_neg[(granule * 0x9E3779B97F4A7C15ull) >> 52 & (NEG_SLOTS - 1)];
+    if (keep && __atomic_load_n(slot, __ATOMIC_ACQUIRE) == key + 1)
         return NULL;
+    MEMORY_BASIC_INFORMATION m;
+    if (!rl_win_query(a, &m) || m.Type != MEM_IMAGE || !m.AllocationBase) {
+        if (keep)
+            __atomic_store_n(slot, key + 1, __ATOMIC_RELEASE);
+        return NULL;
+    }
     const uint8_t *base = m.AllocationBase;
     uint32_t rva;
     memcpy(&rva, base + RL_WIN_DESC_RVA_AT, 4);
     if (base[0] != 'M' || base[1] != 'Z' || rva == 0)
         return NULL;
     rl_win_desc *nd = (rl_win_desc *)(uintptr_t)(base + rva);
-    if (nd->magic != RL_WIN_DESC_MAGIC || nd->base != (uint64_t)(uintptr_t)base)
+    if (nd->magic != RL_WIN_DESC_MAGIC || nd->base != (uint64_t)(uintptr_t)base) {
+        if (keep)
+            __atomic_store_n(slot, key + 1, __ATOMIC_RELEASE);
         return NULL;
+    }
     AcquireSRWLockExclusive(&g_lock);
     add_module(nd);
     ReleaseSRWLockExclusive(&g_lock);

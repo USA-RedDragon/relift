@@ -65,6 +65,45 @@ static uint32_t map_get(uint64_t addr)
     return UINT32_MAX;
 }
 
+/*
+ * System targets already classified: a dispatch miss on an address outside every lifted image classifies it once
+ * (stub, landing stub, unregistered lifted image, system function, executable memory) and a target found to be system
+ * code is kept here with the loader generation it was classified at (rl_win_load_gen), so later calls to it skip the
+ * classification and its address queries. An image load or unload bumps the generation, so no entry outlives the
+ * mapping it was read from. Open addressing, lock-free reads, inserts under g_sys_lock; a full table keeps no more.
+ */
+#define SYS_SLOTS 16384u
+
+typedef struct sys_slot {
+    uint64_t addr;
+    /** @brief The loader generation, and in bit 32 whether the target is GetProcAddress. */
+    uint64_t gen_kind;
+} sys_slot;
+
+static sys_slot g_sys[SYS_SLOTS];
+static SRWLOCK g_sys_lock = SRWLOCK_INIT;
+
+static uint32_t sys_hash(uint64_t a) { return (uint32_t)((a * 0x9E3779B97F4A7C15ull) >> 50) & (SYS_SLOTS - 1); }
+
+/** @brief The handler of system target a when it was classified at the current loader generation, else NULL. */
+static rl_fn sys_get(uint64_t a);
+
+static void sys_put(uint64_t a, int getproc, uint32_t gen)
+{
+    if (gen == UINT32_MAX)
+        return;
+    AcquireSRWLockExclusive(&g_sys_lock);
+    for (uint32_t i = sys_hash(a), n = 0; n < SYS_SLOTS; i = (i + 1) & (SYS_SLOTS - 1), n++) {
+        uint64_t s = g_sys[i].addr;
+        if (s == a || s == 0) {
+            __atomic_store_n(&g_sys[i].gen_kind, (uint64_t)gen | (getproc ? 1ull << 32 : 0), __ATOMIC_RELEASE);
+            __atomic_store_n(&g_sys[i].addr, a, __ATOMIC_RELEASE);
+            break;
+        }
+    }
+    ReleaseSRWLockExclusive(&g_sys_lock);
+}
+
 static uint32_t func_by_name(const char *name)
 {
     uint32_t lo = 0, hi = rl_win_func_count;
@@ -271,7 +310,7 @@ uint64_t rl_win_land_guest(uint64_t a)
     if (a < first || (a - first) % RL_WIN_STUB_BYTES != 0 || (a - first) / RL_WIN_STUB_BYTES < d->stub_count)
         return 0;
     MEMORY_BASIC_INFORMATION m;
-    if (!VirtualQuery((const void *)(uintptr_t)a, &m, sizeof m) || m.State != MEM_COMMIT ||
+    if (!rl_win_query(a, &m) || m.State != MEM_COMMIT ||
         (uint64_t)(uintptr_t)m.BaseAddress + m.RegionSize < a + 16)
         return 0;
     const uint8_t *s = (const uint8_t *)(uintptr_t)a;
@@ -287,10 +326,33 @@ uint64_t rl_win_land_guest(uint64_t a)
     return g;
 }
 
+static rl_fn sys_get(uint64_t a)
+{
+    uint32_t gen = rl_win_load_gen();
+    if (gen == UINT32_MAX)
+        return NULL;
+    for (uint32_t i = sys_hash(a), n = 0; n < SYS_SLOTS; i = (i + 1) & (SYS_SLOTS - 1), n++) {
+        uint64_t s = __atomic_load_n(&g_sys[i].addr, __ATOMIC_ACQUIRE);
+        if (s == a) {
+            uint64_t gk = __atomic_load_n(&g_sys[i].gen_kind, __ATOMIC_ACQUIRE);
+            if ((uint32_t)gk != gen)
+                return NULL;
+            return gk >> 32 ? getproc_host : call_host;
+        }
+        if (s == 0)
+            break;
+    }
+    return NULL;
+}
+
 static rl_fn miss(rl_ctx *c, uint64_t target)
 {
     if (rl_win_module_of(target))
         return NULL;
+    rl_fn known = sys_get(target);
+    if (known)
+        return known;
+    uint32_t gen = rl_win_load_gen();
     /* A reverse stub's address reaches guest code as a value: the system returns it (SetUnhandledExceptionFilter
      * gives the previous filter, a stub when the guest set one) or a guest copies it from a structure the system
      * filled. Guest code that calls or jumps there runs the stub's guest function, lifted. */
@@ -304,13 +366,21 @@ static rl_fn miss(rl_ctx *c, uint64_t target)
     if (rl_win_find_module(target))
         return rl_find(c, target);
     uint32_t fi = map_get(target);
-    if (fi < rl_win_func_count && rl_win_funcs[fi].role == RL_WIN_ROLE_GETPROC)
+    if (fi < rl_win_func_count && rl_win_funcs[fi].role == RL_WIN_ROLE_GETPROC) {
+        sys_put(target, 1, gen);
         return getproc_host;
+    }
     MEMORY_BASIC_INFORMATION mbi;
-    if (fi == UINT32_MAX &&
-        (!VirtualQuery((const void *)(uintptr_t)target, &mbi, sizeof mbi) || mbi.State != MEM_COMMIT ||
-         !(mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY))))
-        return NULL;
+    if (fi == UINT32_MAX) {
+        if (!rl_win_query(target, &mbi) || mbi.State != MEM_COMMIT ||
+            !(mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)))
+            return NULL;
+        /* Executable memory outside every image (code written at run time) may change kind without a load; only
+         * system images are kept. */
+        if (mbi.Type != MEM_IMAGE)
+            return call_host;
+    }
+    sys_put(target, 0, gen);
     return call_host;
 }
 
