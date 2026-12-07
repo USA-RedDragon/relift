@@ -367,6 +367,54 @@ TEST(nvn_pool_lookups_find_each_pool_at_its_offset)
 }
 
 /**
+ * A kept import the guest discards while a batch that reads it is being recorded goes only once that batch has run:
+ * its span leaves the pool table at once (no new work finds it), but its buffer and memory stay until the batch
+ * finishes. Freed at the discard, the batch ran a fill on a destroyed buffer: on the RTX 3090 a texture refresh's GPU
+ * move recorded before the discard read a freed host import and the device stopped (Xid 109) at Link's house.
+ */
+TEST(nvn_a_kept_import_discarded_under_a_recording_batch_goes_after_the_batch)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, size = 4 * hp, pool = heap + 0x100;
+    uint8_t *m = t_mem();
+    CHECK(nvn_pool_make(pool, at, size, 0));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    if (gpu == at) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        printf("  skipped: no host Vulkan device imports the pool\n");
+        c->x[0] = pool;
+        nvnh_nvnMemoryPoolFinalize(c, m);
+        return;
+    }
+    c->x[0] = pool;
+    nvnh_nvnMemoryPoolFinalize(c, m);
+    void *buf = NULL;
+    uint64_t off = 0;
+    CHECK(nvn_guest_buffer(at, 16, &buf, &off));
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    CHECK(nvn_vk_begin(&r));
+    VK(vkCmdFillBuffer)(g.cb, (VkBuffer)buf, off, 0x100, 0x5a5a1234u);
+    nvn_vk_barrier(g.cb);
+    uint64_t freed = nvn_vk_late_freed();
+    uint32_t waiting = nvn_vk_late_count();
+    CHECK_EQ(rl_vm_set(&hos.vm, at, size, RL_VM_RW, rl_vm_query(&hos.vm, at).tag, RL_VM_DISCARD), 0);
+    /* gone from the table, not from the device: the batch being recorded still reads it */
+    CHECK(!nvn_guest_buffer(at, 16, &buf, &off));
+    CHECK_EQ(nvn_vk_late_count(), waiting + 1);
+    CHECK_EQ(nvn_vk_late_freed(), freed);
+    CHECK(nvn_vk_flush(&r));
+    CHECK(nvn_vk_settle());
+    nvn_vk_late_drain();
+    CHECK_EQ(nvn_vk_late_count(), waiting);
+    CHECK_EQ(nvn_vk_late_freed(), freed + 1);
+}
+
+/**
  * Driver bank c[1] in imported guest memory binds from the pool's own buffer with no wait: a GPU write earlier in the
  * batch being recorded is not submitted for it, and a GPU read through the descriptor's range finds the bytes that
  * write left. Unaligned bytes take the copy, which waits for the write first and finds it too.
