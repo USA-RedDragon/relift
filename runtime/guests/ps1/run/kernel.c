@@ -46,6 +46,8 @@ static uint32_t g_exit;
 /** @brief Where ReturnFromException goes while the exception handler runs guest code (it never returns on the console), and whether that is so now. */
 static jmp_buf g_rfe;
 static bool g_in_exception;
+/** @brief ChangeClearRCnt's flag per root counter (3 is the vblank): whether the kernel's handler acknowledges the counter's IRQ itself. The console starts with all four set. */
+static uint32_t g_clear_rcnt[4] = {1, 1, 1, 1};
 
 static uint32_t rd32(rl_ctx *c, uint32_t a)
 {
@@ -242,7 +244,11 @@ static uint64_t kernel_c(rl_ctx *c, uint8_t *mem)
         }
         return (c->r[2] = found, back(c, mem));
     }
-    case 0x0A: /* ChangeClearRCnt(t, flag): returns the old flag */
+    case 0x0A: { /* ChangeClearRCnt(t, flag): returns the old flag */
+        uint32_t t = c->r[4] & 3u, old = g_clear_rcnt[t];
+        g_clear_rcnt[t] = c->r[5] != 0;
+        return (c->r[2] = old, back(c, mem));
+    }
     case 0x0D: /* SetIrqAutoAck(irq, flag) */
         return (c->r[2] = 0, back(c, mem));
     default:
@@ -258,13 +264,19 @@ static uint64_t kernel_c(rl_ctx *c, uint8_t *mem)
  * the console BIOS run under the oracle (vb.exe): with interrupts enabled
  * and I_MASK bit 0 set, ten ready edges of that event arrive in ten
  * vblanks; I_STAT bit 0 is never seen set (the handler acknowledges it);
- * events of class F0000001h (IRQ0) are not delivered.
+ * events of class F0000001h (IRQ0) are not delivered. ChangeClearRCnt(3, 0)
+ * stops the acknowledge only: with it the oracle still delivers ten events
+ * in ten vblanks and a program element that acknowledges every second
+ * call is called twice per vblank (vb2.exe), so a program's own interrupt
+ * dispatcher (the exit function of SetCustomExitFromException) sees I_STAT
+ * bit 0 set.
  */
 static void default_vblank(rl_ctx *c, uint8_t *mem)
 {
     if (!(rl_ps1_irq_stat(c->machine) & RL_PS1_IRQ_VBLANK))
         return;
-    rl_ps1_write(c->machine, 0x1F801070u, 4, ~(uint32_t)RL_PS1_IRQ_VBLANK);
+    if (g_clear_rcnt[3])
+        rl_ps1_write(c->machine, 0x1F801070u, 4, ~(uint32_t)RL_PS1_IRQ_VBLANK);
     deliver(c, mem, 0xF2000003u, 2);
 }
 

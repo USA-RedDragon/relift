@@ -314,6 +314,28 @@ fn the_kernel_card_slots_answer() {
     assert!(text.contains("run: 7 0 0xC0FFEE"), "{text}");
 }
 
+/// ChangeClearRCnt(3, flag) (`vb2.exe`): the flag is the kernel's own
+/// acknowledge of IRQ0 after the program's elements, 1 at start. A
+/// priority 1 element that acknowledges on every second call is called
+/// twice per vblank with flag 0 and once with flag 1; ten root counter 3
+/// events arrive in ten vblanks either way. The console BIOS under the
+/// Mednafen oracle gives events 10 and 10, calls 20 and 10, old flags 1
+/// and 0 (`ext` run: RAM words 10, 20, 10, 10, 1, 0). A game's own
+/// interrupt dispatcher reads I_STAT bit 0 after the chain, so without
+/// this its vblank callback was missed on most frames.
+#[test]
+fn change_clear_rcnt_leaves_irq0_to_the_program() {
+    let text = run_on_runtime("vb2", None);
+    assert!(
+        text.contains(&format!(
+            "run: {} {} 0xC0FFEE",
+            10 | 10 << 8 | 1 << 16,
+            20 | 10 << 8
+        )),
+        "{text}"
+    );
+}
+
 /// A homebrew game's PS-EXE (named by `RELIFT_PS1_HOMEBREW_EXE`, its disc
 /// by `RELIFT_PS1_HOMEBREW_CUE`; with `RELIFT_PS1_HOMEBREW_C_OUT` it only
 /// writes the lifted C there) lifted and run on the runtime until it
