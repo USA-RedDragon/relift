@@ -31,6 +31,15 @@ class ReleaseGuard(unittest.TestCase):
         text = "int f(MEMORY_BASIC_INFORMATION m) { return !!(m.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ |\n PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)); }\n"
         self.assertEqual(guard("--sources", self.source(text)).returncode, 0)
 
+    def test_a_mask_macro_of_executable_protections_passes(self):
+        text = "#define EXEC_PROT (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE)\nint f(unsigned p) { return !!(p & EXEC_PROT); }\n"
+        self.assertEqual(guard("--sources", self.source(text)).returncode, 0)
+
+    def test_executable_memory_beside_a_mask_macro_fails(self):
+        text = "#define EXEC_PROT (PAGE_EXECUTE | PAGE_EXECUTE_READ)\nvoid f(void) { DWORD o; VirtualProtect(0, 1, PAGE_EXECUTE_READ, &o); }\n"
+        r = guard("--sources", self.source(text))
+        self.assertEqual(r.returncode, 1)
+
     def test_executable_memory_beside_a_protection_test_fails(self):
         text = "int f(MEMORY_BASIC_INFORMATION m) { DWORD o; VirtualProtect(0, 1, PAGE_EXECUTE_READ, &o);\n return !!(m.Protect & PAGE_EXECUTE); }\n"
         r = guard("--sources", self.source(text))
