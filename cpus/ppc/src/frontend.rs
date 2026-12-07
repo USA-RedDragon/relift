@@ -160,6 +160,7 @@ impl Frontend for Ppc {
     fn return_link(&self) -> Option<ReturnLink> {
         Some(ReturnLink {
             elsewhere: "rl_ppc_ret_elsewhere",
+            host_deep: None,
         })
     }
 
