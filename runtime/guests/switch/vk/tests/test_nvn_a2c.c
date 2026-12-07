@@ -150,13 +150,18 @@ static const uint32_t read_comp_spv[] = {
 /**
  * @brief The RTX 3090's alpha to coverage (driver 615.78.08, measured by this test): from alpha step a of 255 on, until the
  * next row of the same sample count, pixel (x, y) is covered by mask[(y & 1) * 2 + (x & 1)]. 4n levels at (2i + 1) /
- * (8n) spread over a 2x2 footprint, each pixel filling its samples in an order of its own: the console GPU's
+ * (8n) spread over a 2x2 footprint (one sample included: a single-sample target is read by a copy, not read.comp), each pixel filling its samples in an order of its own: the console GPU's
  * dithered pattern (PIXELS_2X2), which an NVIDIA host must keep.
  */
 static const struct {
     uint32_t samples, from;
     uint8_t mask[4];
 } nvidia_a2c[] = {
+    { 1, 0, { 0x00, 0x00, 0x00, 0x00 } },
+    { 1, 32, { 0x01, 0x00, 0x00, 0x00 } },
+    { 1, 96, { 0x01, 0x00, 0x00, 0x01 } },
+    { 1, 160, { 0x01, 0x01, 0x00, 0x01 } },
+    { 1, 224, { 0x01, 0x01, 0x01, 0x01 } },
     { 2, 0, { 0x00, 0x00, 0x00, 0x00 } },
     { 2, 16, { 0x01, 0x00, 0x00, 0x00 } },
     { 2, 48, { 0x01, 0x00, 0x00, 0x01 } },
@@ -260,7 +265,8 @@ static bool rig_up(rig *k, VkSampleCountFlagBits s, bool translated, uint32_t sp
     VkImageCreateInfo ici = { .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
                               .format = VK_FORMAT_R8G8B8A8_UNORM, .extent = { SIDE, SIDE, 1 }, .mipLevels = 1,
                               .arrayLayers = 1, .samples = s, .tiling = VK_IMAGE_TILING_OPTIMAL,
-                              .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT };
+                              .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                                       VK_IMAGE_USAGE_TRANSFER_SRC_BIT };
     if (VK(vkCreateImage)(g.dev, &ici, NULL, &k->img) != VK_SUCCESS)
         return false;
     VkMemoryRequirements req;
@@ -277,7 +283,7 @@ static bool rig_up(rig *k, VkSampleCountFlagBits s, bool translated, uint32_t sp
     if (VK(vkCreateImageView)(g.dev, &vci, NULL, &k->view) != VK_SUCCESS)
         return false;
     VkBufferCreateInfo bci = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = STEPS * SIDE * SIDE * 4 + 256,
-                               .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT };
+                               .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT };
     if (VK(vkCreateBuffer)(g.dev, &bci, NULL, &k->buf) != VK_SUCCESS)
         return false;
     VK(vkGetBufferMemoryRequirements)(g.dev, k->buf, &req);
@@ -430,11 +436,18 @@ static void measure_at(rig *k, uint32_t samples, float alpha)
     VK(vkCmdDraw)(cb, 3, 1, 0, 0);
     VK(vkCmdEndRendering)(cb);
     nvn_vk_barrier(cb);
-    VK(vkCmdBindPipeline)(cb, VK_PIPELINE_BIND_POINT_COMPUTE, k->cpipe);
-    VK(vkCmdBindDescriptorSets)(cb, VK_PIPELINE_BIND_POINT_COMPUTE, k->cpl, 0, 1, &k->set, 0, NULL);
-    uint32_t pc[2] = { SIDE, samples };
-    VK(vkCmdPushConstants)(cb, k->cpl, VK_SHADER_STAGE_COMPUTE_BIT, 0, 8, pc);
-    VK(vkCmdDispatch)(cb, SIDE, SIDE, 1);
+    if (samples == 1) {
+        /* A one-sample image is no texture2DMS: copy its texels and read the mask from red below. */
+        VkBufferImageCopy bic = { .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+                                  .imageExtent = { SIDE, SIDE, 1 } };
+        VK(vkCmdCopyImageToBuffer)(cb, k->img, VK_IMAGE_LAYOUT_GENERAL, k->buf, 1, &bic);
+    } else {
+        VK(vkCmdBindPipeline)(cb, VK_PIPELINE_BIND_POINT_COMPUTE, k->cpipe);
+        VK(vkCmdBindDescriptorSets)(cb, VK_PIPELINE_BIND_POINT_COMPUTE, k->cpl, 0, 1, &k->set, 0, NULL);
+        uint32_t pc[2] = { SIDE, samples };
+        VK(vkCmdPushConstants)(cb, k->cpl, VK_SHADER_STAGE_COMPUTE_BIT, 0, 8, pc);
+        VK(vkCmdDispatch)(cb, SIDE, SIDE, 1);
+    }
     nvn_vk_barrier(cb);
     VK(vkEndCommandBuffer)(cb);
     VkSubmitInfo si = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cb };
@@ -442,6 +455,8 @@ static void measure_at(rig *k, uint32_t samples, float alpha)
     CHECK_EQ(VK(vkQueueSubmit)(g.queue, 1, &si, g.fence), VK_SUCCESS);
     CHECK_EQ(VK(vkWaitForFences)(g.dev, 1, &g.fence, VK_TRUE, 10000000000ull), VK_SUCCESS);
     VK(vkFreeCommandBuffers)(g.dev, g.pool, 1, &cb);
+    for (uint32_t i = 0; samples == 1 && i < SIDE * SIDE; i++)
+        k->map[i] = (k->map[i] & 0xffu) > 0x7fu;
 }
 
 /** @brief measure_at alpha step a / (STEPS - 1). */
@@ -491,8 +506,9 @@ TEST(nvn_alpha_to_coverage_covers_more_samples_as_alpha_grows)
     if (out)
         fprintf(out, "# %s: samples, alpha step of %u, then the mask of each pixel of an %ux%u target, rows first\n",
                 g.name, STEPS - 1, SIDE, SIDE);
-    static const VkSampleCountFlagBits counts[4] = { VK_SAMPLE_COUNT_2_BIT, VK_SAMPLE_COUNT_4_BIT,
-                                                     VK_SAMPLE_COUNT_8_BIT, VK_SAMPLE_COUNT_16_BIT };
+    static const VkSampleCountFlagBits counts[5] = { VK_SAMPLE_COUNT_1_BIT, VK_SAMPLE_COUNT_2_BIT,
+                                                     VK_SAMPLE_COUNT_4_BIT, VK_SAMPLE_COUNT_8_BIT,
+                                                     VK_SAMPLE_COUNT_16_BIT };
     VkImageFormatProperties ifp;
     CHECK_EQ(VK(vkGetPhysicalDeviceImageFormatProperties)(g.phys, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_TYPE_2D,
                                                           VK_IMAGE_TILING_OPTIMAL,
@@ -500,7 +516,7 @@ TEST(nvn_alpha_to_coverage_covers_more_samples_as_alpha_grows)
                                                               VK_IMAGE_USAGE_SAMPLED_BIT,
                                                           0, &ifp),
              VK_SUCCESS);
-    for (uint32_t c = 0; c < 4; c++) {
+    for (uint32_t c = 0; c < 5; c++) {
         if (!(ifp.sampleCounts & counts[c]))
             continue;
         uint32_t n = (uint32_t)counts[c], full = (1u << n) - 1u;
@@ -638,4 +654,15 @@ TEST(nvn_translated_alpha_to_coverage_gives_the_3090s_masks)
                 CHECK_EQ(covered(&k, n, f32_of(all[i])), n * SIDE * SIDE);
             rig_down(&k);
         }
+    /* One sample with the dither: the 3090's four levels over the 2x2 footprint (nvidia_a2c's 1-sample rows). */
+    static rig k;
+    CHECK(rig_up(&k, VK_SAMPLE_COUNT_1_BIT, true, 1u | NVN_A2C_DITHER));
+    uint32_t off = 0;
+    for (uint32_t a = 0; a < STEPS; a++) {
+        measure(&k, 1, a);
+        for (uint32_t i = 0; i < SIDE * SIDE; i++)
+            off += (k.map[i] & 1u) != nvidia_mask(1, a, i);
+    }
+    CHECK_EQ(off, 0u);
+    rig_down(&k);
 }

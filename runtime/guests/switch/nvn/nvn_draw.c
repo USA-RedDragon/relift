@@ -1448,11 +1448,12 @@ static int fixed_state(replay *r, pipe_key *k)
         return nvn_vk_stop(r, "a program forced to shade per sample on a host device without sample rate shading");
     /*
      * The driver's BindMultisampleState sets SET_ANTI_ALIAS_ALPHA_CONTROL from the enable and the dither footprint
-     * from the dither flag (PIXELS_2X2 with it, PIXELS_1X1 without; SDK 22.2.8, sdk 0x69a0f0). Only the dithered
-     * pattern of 2, 4 and 8 samples is measured, and only on an NVIDIA host (nvn_vkdev.nvidia).
+     * from the dither flag (PIXELS_2X2 with it, PIXELS_1X1 without; SDK 22.2.8, sdk 0x69a0f0). At one sample only the
+     * dithered pattern is measured (the RTX 3090's Vulkan test, runtime/tools/a2c_gl): four levels over the 2x2
+     * footprint. One sample without the dither has no measurement.
      */
-    if (a2c_on && drawn < 2)
-        return nvn_vk_stop(r, "alpha to coverage at one sample, which is not measured");
+    if (a2c_on && drawn < 2 && !a2c_dither)
+        return nvn_vk_stop(r, "alpha to coverage at one sample without the dither, which is not measured");
     k->alpha_to_coverage = a2c_on ? (raster ? raster : drawn) | (a2c_dither ? NVN_A2C_DITHER : 0) : 0;
     k->primitive_restart = st->primitive_restart;
     k->rasterizer_discard = st->rasterizer_discard;
