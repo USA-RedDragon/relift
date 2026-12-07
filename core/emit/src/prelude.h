@@ -256,6 +256,42 @@ static inline rl_u128 rl_e_ror128(rl_u128 a, unsigned r, unsigned w)
     return r == 0 ? a : ((a >> r) | (a << (w - r))) & rl_e_m128(w);
 }
 
+/* Variable shifts of a 128-bit value, done on its 64-bit halves. A plain
+ * `x << s` on __int128 lets clang 23.1's SLP vectorizer pair two of them into
+ * a <2 x i128> shift, which crashes X86 instruction selection (LLVM #233186).
+ * s is 0..128 (128: every bit shifted out); for ashr at most 127. */
+static inline rl_u128 rl_e_shl128(rl_u128 x, unsigned s)
+{
+    uint64_t lo = (uint64_t)x, hi = (uint64_t)(x >> 64), c = s & 63;
+    uint64_t h = c ? (hi << c) | (lo >> (64 - c)) : hi, l = lo << c;
+    if (s & 64)
+        h = l, l = 0;
+    if (s >= 128)
+        h = 0, l = 0;
+    return ((rl_u128)h << 64) | l;
+}
+
+static inline rl_u128 rl_e_lshr128(rl_u128 x, unsigned s)
+{
+    uint64_t lo = (uint64_t)x, hi = (uint64_t)(x >> 64), c = s & 63;
+    uint64_t l = c ? (lo >> c) | (hi << (64 - c)) : lo, h = hi >> c;
+    if (s & 64)
+        l = h, h = 0;
+    if (s >= 128)
+        h = 0, l = 0;
+    return ((rl_u128)h << 64) | l;
+}
+
+static inline rl_u128 rl_e_ashr128(rl_e_s128 x, unsigned s)
+{
+    uint64_t lo = (uint64_t)x, hi = (uint64_t)((rl_u128)x >> 64), c = s & 63;
+    uint64_t l = c ? (lo >> c) | (hi << (64 - c)) : lo;
+    uint64_t h = (uint64_t)((int64_t)hi >> c), sign = (uint64_t)((int64_t)hi >> 63);
+    if (s & 64)
+        l = h, h = sign;
+    return ((rl_u128)h << 64) | l;
+}
+
 static inline float rl_e_f32(uint32_t b) { float f; memcpy(&f, &b, 4); return f; }
 
 static inline double rl_e_f64(uint64_t b) { double f; memcpy(&f, &b, 8); return f; }
