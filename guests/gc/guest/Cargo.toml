@@ -23,6 +23,7 @@ relift-ir = { workspace = true }
 relift-build = { workspace = true }
 relift-cache = { workspace = true }
 relift-proc = { workspace = true }
+png = { workspace = true }
 
 [lib]
 # No doc tests: the examples run as tests in tests/.

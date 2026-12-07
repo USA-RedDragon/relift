@@ -253,6 +253,24 @@ static uint64_t swap(uint64_t v, uint32_t n)
     return r;
 }
 
+/** @brief Whether RELIFT_GC_IO_TRACE is set; read once (the accessors run for every device access). */
+static bool io_trace(void)
+{
+    static int on = -1;
+    if (on < 0)
+        on = getenv("RELIFT_GC_IO_TRACE") != NULL;
+    return on;
+}
+
+/** @brief Whether RELIFT_GC_IDLE_TRACE is set; read once. */
+static bool idle_trace(void)
+{
+    static int on = -1;
+    if (on < 0)
+        on = getenv("RELIFT_GC_IDLE_TRACE") != NULL;
+    return on;
+}
+
 uint64_t rl_gc_cpu_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size)
 {
     rl_gc_set_now(g_m, timebase(c));
@@ -267,7 +285,7 @@ uint64_t rl_gc_cpu_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size)
         return v;
     }
     uint64_t v = swap(rl_gc_read(g_m, a, size), size);
-    if (getenv("RELIFT_GC_IO_TRACE")) {
+    if (io_trace()) {
         static unsigned n;
         if (n++ < 3000)
             fprintf(stderr, "io r%u %08x => %llx\n", size, a, (unsigned long long)v);
@@ -287,9 +305,9 @@ void rl_gc_cpu_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint
             p[i] = (uint8_t)(value >> (8 * i));
         return;
     }
-    if (getenv("RELIFT_GC_IO_TRACE")) {
+    if (io_trace()) {
         static unsigned n;
-        if (n++ < 3000)
+        if (n++ < 3000 || (a >= 0xCC001000u && a < 0xCC001010u && n < 200000))
             fprintf(stderr, "io w%u %08x <= %llx pc %llx\n", size, a, (unsigned long long)swap(value, size), (unsigned long long)c->pc);
     }
     rl_gc_write(g_m, a, size, (uint32_t)swap(value, size));
@@ -324,12 +342,18 @@ int rl_gc_halt(rl_ctx *c, uint8_t *mem)
      * the interrupt that is due. With them masked nothing can end it. */
     if ((c->msr & MSR_EE) && g_k) {
         static unsigned n;
-        if (getenv("RELIFT_GC_IDLE_TRACE") && ++n % 200 == 1)
+        if (idle_trace() && ++n % 200 == 1)
             fprintf(stderr, "gc idle %u: irqs %llu switches %llu intsr %#x intmr %#x pc %#llx\n", n, (unsigned long long)g_stats.irqs,
                     (unsigned long long)g_stats.switches, rl_gc_read(g_m, RL_GC_PI_INTSR, 4), rl_gc_read(g_m, RL_GC_PI_INTMR, 4),
                     (unsigned long long)c->pc);
-        rl_sched_stall(g_k, (uint64_t)RL_GC_VI_FIELD * TB_CYCLES);
+        /* An interrupt already asserted is taken first, without the field's wait: the dispatcher serves one
+         * source per exception, in priority order, so burning a field between exceptions would assert the
+         * next field's retrace before the lower priority sources (the pixel engine's finish) were served. */
         rl_gc_set_now(g_m, timebase(c));
+        if (!rl_gc_external(g_m)) {
+            rl_sched_stall(g_k, (uint64_t)RL_GC_VI_FIELD * TB_CYCLES);
+            rl_gc_set_now(g_m, timebase(c));
+        }
         c->pend.kind = RL_PEND_REDIRECT;
         c->pend.pc = c->pc;
         c->pend.sp = RL_SP_NONE;

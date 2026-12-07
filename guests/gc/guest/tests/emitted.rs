@@ -26,6 +26,12 @@ const MIDRUN_EXPECTED: &str = include_str!("../../formats/tests/prog/midrun-expe
 const PINGPONG: &[u8] = include_bytes!("../../formats/tests/prog/pingpong.dol");
 const PINGPONG_DOLPHIN: &str = include_str!("../../formats/tests/prog/pingpong-dolphin.txt");
 const LESSON08: &[u8] = include_bytes!("../../formats/tests/prog/lesson08.dol");
+/// Dolphin 2609's software renderer, frame dumps 1 and 60 of lesson08 (640x528
+/// RGB: its dump stretches the 480-line XFB to the EFB's 528 lines).
+const LESSON08_DOLPHIN_1: &[u8] =
+    include_bytes!("../../formats/tests/prog/lesson08-dolphin-frame1.png");
+const LESSON08_DOLPHIN_60: &[u8] =
+    include_bytes!("../../formats/tests/prog/lesson08-dolphin-frame60.png");
 const HELLO: &[u8] = include_bytes!("../../formats/tests/prog/hello.dol");
 const HELLO_DOLPHIN: &str = include_str!("../../formats/tests/prog/hello-dolphin.txt");
 
@@ -267,12 +273,67 @@ fn flipperc(dir: &Path) -> PathBuf {
     target.join("release/librelift_gpu_flipperc.a")
 }
 
+/// An RGB(A) PNG's width, height and RGB bytes.
+fn read_png(bytes: &[u8]) -> (usize, usize, Vec<u8>) {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
+        .read_info()
+        .expect("a PNG");
+    let mut buf = vec![0; reader.output_buffer_size().expect("a sized PNG")];
+    let info = reader.next_frame(&mut buf).expect("a decodable PNG");
+    let px = info.color_type.samples();
+    let rgb = buf[..info.buffer_size()]
+        .chunks_exact(px)
+        .flat_map(|p| [p[0], p[1], p[2]])
+        .collect();
+    (info.width as usize, info.height as usize, rgb)
+}
+
+/// Mean absolute difference per channel, the share of pixels with a channel
+/// off by more than 8, and by more than 32, between relift's 640x480 frame
+/// and Dolphin's 640x528 dump of the same frame. Dolphin stretches the 480
+/// lines to 528, so each of its rows takes relift's row
+/// `floor((y + 0.5) * 480 / 528)`.
+fn frame_difference(
+    ours: &(usize, usize, Vec<u8>),
+    dolphin: &(usize, usize, Vec<u8>),
+) -> (f64, f64, f64) {
+    assert_eq!(
+        (ours.0, ours.1),
+        (640, 480),
+        "relift's frame is the 640x480 XFB"
+    );
+    assert_eq!(
+        (dolphin.0, dolphin.1),
+        (640, 528),
+        "Dolphin's dump is 640x528"
+    );
+    let (mut sum, mut over8, mut over32) = (0u64, 0u64, 0u64);
+    for y in 0..528 {
+        let our_row = ((2 * y + 1) * 480 / (2 * 528)).min(479);
+        for x in 0..640 {
+            let o = &ours.2[(our_row * 640 + x) * 3..][..3];
+            let d = &dolphin.2[(y * 640 + x) * 3..][..3];
+            let worst = (0..3).map(|k| o[k].abs_diff(d[k])).max().unwrap_or(0);
+            sum += (0..3).map(|k| u64::from(o[k].abs_diff(d[k]))).sum::<u64>();
+            over8 += u64::from(worst > 8);
+            over32 += u64::from(worst > 32);
+        }
+    }
+    let n = (640 * 528) as f64;
+    (sum as f64 / (n * 3.0), over8 as f64 / n, over32 as f64 / n)
+}
+
 /// The devkitPro GX example lesson08 (a textured, lit, blended cube) lifted,
 /// linked with the GPU front end and the Vulkan renderer, and run headless
-/// until its 60th frame is copied out: the frame is written as a PNG, which
-/// must show the cube (a textured, non-uniform picture on the clear colour).
-/// Skipped with a note when there is no clang, make, cargo or Vulkan device.
-/// `RELIFT_GC_LESSON08_OUT` names a folder to leave the PNGs in.
+/// until its 61st frame is copied out. Relift's copies 2 and 61 are Dolphin's
+/// dumps 1 and 60 (Dolphin dumps the first copy's picture after the clear
+/// frame): each must match Dolphin's software renderer pixel by pixel within
+/// a mean absolute difference of 1.0 a channel, at most 6% of pixels with a
+/// channel off by more than 8 and at most 0.5% by more than 32 (the texture
+/// filter's rounding and the edges of the face; observed 0.4-0.5, 1.7%,
+/// 0.15%). A face without its texture is 18 off on average, so this fails
+/// for it. Skipped with a note when there is no clang, make, cargo or Vulkan
+/// device. `RELIFT_GC_LESSON08_OUT` names a folder to leave the PNGs in.
 #[test]
 fn lesson08_renders_its_cube_headless() {
     let Some(cc) = relift_build::find_tool("clang") else {
@@ -311,14 +372,25 @@ fn lesson08_renders_its_cube_headless() {
         .map_or_else(|| dir.join("frames"), PathBuf::from);
     std::fs::create_dir_all(&out).expect("the frame folder is creatable");
     let mut cmd = relift_proc::command(&exe);
-    cmd.env("RELIFT_GC_DUMP", format!("{}:1,60", out.display()))
-        .env("RELIFT_GC_FRAMES", "60");
+    cmd.env("RELIFT_GC_DUMP", format!("{}:2,61", out.display()))
+        .env("RELIFT_GC_FRAMES", "61");
     run_ok(&mut cmd, "lesson08");
-    let png = out.join("gc-frame-60.png");
-    let bytes = std::fs::read(&png).expect("frame 60 was written");
-    assert!(bytes.starts_with(b"\x89PNG"), "frame 60 is a PNG");
-    assert!(
-        bytes.len() > 2000,
-        "frame 60 holds a picture, not one colour"
-    );
+    for (ours, dolphin, name) in [
+        (2, LESSON08_DOLPHIN_1, "Dolphin frame 1"),
+        (61, LESSON08_DOLPHIN_60, "Dolphin frame 60"),
+    ] {
+        let png = out.join(format!("gc-frame-{ours}.png"));
+        let bytes = std::fs::read(&png).expect("the frame was written");
+        let (mean, over8, over32) = frame_difference(&read_png(&bytes), &read_png(dolphin));
+        eprintln!("{name}: mean {mean:.3}, over 8: {over8:.4}, over 32: {over32:.4}");
+        assert!(mean <= 1.0, "{name}: mean difference {mean}");
+        assert!(
+            over8 <= 0.06,
+            "{name}: {over8} of pixels off by more than 8"
+        );
+        assert!(
+            over32 <= 0.005,
+            "{name}: {over32} of pixels off by more than 32"
+        );
+    }
 }
