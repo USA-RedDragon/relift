@@ -325,6 +325,7 @@ void load_cache(Renderer *r)
 
 void command(void *user, const uint32_t *words, unsigned count)
 {
+    // coverage: n64/modes rdp.cycle.1 rdp.cycle.2 rdp.cycle.copy rdp.cycle.fill rdp.exactness
     static_cast<Renderer *>(user)->processor->enqueue_command(count, words);
 }
 
@@ -450,11 +451,16 @@ void *create(rl_n64 *m, void *gipa, char *why, size_t why_len)
     r->options.crop_overscan_pixels = pic.crop_overscan;
     r->options.blend_previous_frame = pic.weave;
     r->options.upscale_deinterlacing = !pic.weave;
+    // coverage: n64/modes vi.aa.0 vi.aa.1 vi.aa.2 vi.aa.3
     r->options.vi.aa = pic.vi_aa;
     r->options.vi.scale = pic.vi_resample;
+    // coverage: n64/modes vi.serrate
     r->options.vi.serrate = pic.vi_serrate;
+    // coverage: n64/modes vi.dither-filter
     r->options.vi.dither_filter = pic.dither_filter;
+    // coverage: n64/modes vi.divot
     r->options.vi.divot_filter = pic.divot;
+    // coverage: n64/modes vi.gamma
     r->options.vi.gamma_dither = pic.gamma_dither;
     return r;
 }

@@ -137,11 +137,13 @@ static rl_result list_changed_event(rl_ipc_req *r) { return event(r, &g_aoc.list
 
 static rl_result purchase_event(rl_ipc_req *r) { return event(r, &g_aoc.purchased); }
 
+/* coverage:region switch/ipc kind=entries prefix=aoc:u:IPurchaseEventManager: */
 static const rl_ipc_cmd purchase_cmds[] = {
     RL_SRV_STUB(0, "SetDefaultDeliveryTarget"),
     RL_SRV_STUB(1, "SetDeliveryTarget"),
     { 2, "GetPurchasedEventReadableHandle", purchase_event },
 };
+/* coverage:end */
 
 static const rl_ipc_class purchase_class = { "nn::ec::IPurchaseEventManager", purchase_cmds,
                                              sizeof purchase_cmds / sizeof purchase_cmds[0], 0, NULL };
@@ -151,6 +153,7 @@ static rl_result create_purchase_manager(rl_ipc_req *r)
     return rl_ipc_push_object(r, rl_srv_object(&purchase_class, NULL));
 }
 
+/* coverage:region switch/ipc kind=entries prefix=aoc:u: */
 static const rl_ipc_cmd aoc_cmds[] = {
     { 0, "CountAddOnContentByApplicationId", count_by_application_id },
     { 1, "ListAddOnContentByApplicationId", list_by_application_id },
@@ -168,6 +171,7 @@ static const rl_ipc_cmd aoc_cmds[] = {
     { 100, "CreateEcPurchasedEventManager", create_purchase_manager },
     { 101, "CreatePermanentEcPurchasedEventManager", create_purchase_manager },
 };
+/* coverage:end */
 
 static const rl_ipc_class aoc_class = { "aoc:u", aoc_cmds, sizeof aoc_cmds / sizeof aoc_cmds[0], 0, NULL };
 

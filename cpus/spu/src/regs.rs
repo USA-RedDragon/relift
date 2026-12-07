@@ -10,6 +10,7 @@ const fn decl(name: &'static str, width: Width) -> RegDecl {
 }
 
 /// The slot declarations, in slot order.
+// coverage: ps3/modules spu.regs
 pub static DECLS: [RegDecl; 130] = [
     decl("r0", Width::W128),
     decl("r1", Width::W128),

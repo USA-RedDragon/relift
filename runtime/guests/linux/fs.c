@@ -1874,6 +1874,7 @@ static int64_t sys_poll(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 
 lx_sys_fn *lx_fs_call(uint32_t nr)
 {
+    /* coverage:region linux/syscalls-arm64 internal=NR_renameat,NR_poll_ms */
     switch (nr) {
     case NR_openat: return sys_openat;
     case NR_close: return sys_close;
@@ -1916,4 +1917,5 @@ lx_sys_fn *lx_fs_call(uint32_t nr)
     case NR_poll_ms: return sys_poll;
     default: return NULL;
     }
+    /* coverage:end */
 }

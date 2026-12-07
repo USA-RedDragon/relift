@@ -73,19 +73,23 @@ static rl_result logger_log(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=lm:ILogger: */
 static const rl_ipc_cmd logger_cmds[] = {
     { 0, "Log", logger_log },
     RL_SRV_STUB(1, "SetDestination"),
 };
+/* coverage:end */
 
 static const rl_ipc_class logger_class = { "lm::ILogger", logger_cmds, sizeof logger_cmds / sizeof logger_cmds[0], 0,
                                            NULL };
 
 static rl_result open_logger(rl_ipc_req *r) { return rl_ipc_push_object(r, rl_srv_object(&logger_class, NULL)); }
 
+/* coverage:region switch/ipc kind=entries prefix=lm: */
 static const rl_ipc_cmd service_cmds[] = {
     { 0, "OpenLogger", open_logger },
 };
+/* coverage:end */
 
 /** @brief The lm server's pointer buffer size, after Ryujinx (MIT) Horizon LmIpcServer. */
 #define LM_POINTER_BUFFER_SIZE 0x400

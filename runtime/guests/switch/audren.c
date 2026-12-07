@@ -613,6 +613,7 @@ static rl_result r_request_update(rl_ipc_req *r)
     return rc;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=audren:u:IAudioRenderer: */
 static const rl_ipc_cmd renderer_cmds[] = {
     { 0, "GetSampleRate", r_sample_rate },
     { 1, "GetSampleCount", r_sample_count },
@@ -629,6 +630,7 @@ static const rl_ipc_cmd renderer_cmds[] = {
     { 12, "SetVoiceDropParameter", r_set_drop },
     { 13, "GetVoiceDropParameter", r_get_drop },
 };
+/* coverage:end */
 
 static const rl_ipc_class renderer_class = {
     .name = "nn::audio::detail::IAudioRenderer",
@@ -924,6 +926,7 @@ static rl_result dev_low_latency(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=audren:u:IAudioDevice: */
 static const rl_ipc_cmd device_cmds[] = {
     { 0, "ListAudioDeviceName", dev_list },
     { 1, "SetAudioDeviceOutputVolume", dev_set_volume },
@@ -947,6 +950,7 @@ static const rl_ipc_cmd device_cmds[] = {
     { 20, "IsAudioDeviceOutputVolumeAutoTuneEnabled", dev_auto_tune },
     { 21, "IsActiveOutputDeviceEstimatedLowLatency", dev_low_latency },
 };
+/* coverage:end */
 
 static const rl_ipc_class device_class = {
     .name = "nn::audio::detail::IAudioDevice",
@@ -968,12 +972,14 @@ static rl_result m_device(rl_ipc_req *r)
     return rl_ipc_push_object(r, o);
 }
 
+/* coverage:region switch/ipc kind=entries prefix=audren:u: */
 static const rl_ipc_cmd manager_cmds[] = {
     { 0, "OpenAudioRenderer", m_open },
     { 1, "GetWorkBufferSize", m_work_size },
     { 2, "GetAudioDeviceService", m_device },
     { 4, "GetAudioDeviceServiceWithRevisionInfo", m_device },
 };
+/* coverage:end */
 
 static const rl_ipc_class manager_class = {
     .name = "nn::audio::detail::IAudioRendererManager",

@@ -39,13 +39,16 @@ enum {
     BUSY_NONE = 0,
     BUSY_ERASE,
     BUSY_PROGRAM,
+    /* coverage: n64/modes save.flashram-1m */
     FLASH_SIZE = 0x20000,
     WRAP_MASK = 0x7FFF,
     ST_READY = 0x80,
     ST_OK = 0x0C,
+    /* coverage: n64/modes save.flashram-busy */
     ST_BUSY = 0x03,
     ST_ERASE = 0x02,
     ST_PROGRAM = 0x01,
+    /* coverage: n64/modes save.flashram-id */
     MAKER = 0x00C2,
     DEVICE = 0x001D,
 };
@@ -183,13 +186,16 @@ static void command(rl_n64 *m, uint32_t data)
     f->pending_count = 0;
 
     switch (cmd) {
+    /* coverage: n64/modes save.flashram.cmd.0x3C */
     case 0x3C:
         f->erase_setup = ERASE_CHIP;
         return;
+    /* coverage: n64/modes save.flashram.cmd.0x4B */
     case 0x4B:
         f->erase_setup = ERASE_SECTOR;
         f->erase_sector = (uint8_t)((data & 0x3FFu) >> 7);
         return;
+    /* coverage: n64/modes save.flashram.cmd.0x78 */
     case 0x78:
         if (f->erase_setup == ERASE_NONE)
             return;
@@ -200,6 +206,7 @@ static void command(rl_n64 *m, uint32_t data)
         f->erase_setup = ERASE_NONE;
         start(m, BUSY_ERASE, ST_ERASE, ERASE_TICKS);
         return;
+    /* coverage: n64/modes save.flashram.cmd.0xA5 */
     case 0xA5: {
         uint32_t base = (data & 0x3FFu) << 7;
         for (uint32_t i = 0; i < 128; i++)
@@ -208,16 +215,20 @@ static void command(rl_n64 *m, uint32_t data)
         start(m, BUSY_PROGRAM, ST_PROGRAM, PROGRAM_TICKS);
         return;
     }
+    /* coverage: n64/modes save.flashram.cmd.0xB4 */
     case 0xB4:
         f->mode = MODE_PAGE;
         return;
+    /* coverage: n64/modes save.flashram.cmd.0xD2 */
     case 0xD2:
         f->mode = MODE_STATUS;
         f->stale = true;
         return;
+    /* coverage: n64/modes save.flashram.cmd.0xE1 */
     case 0xE1:
         f->mode = MODE_ID;
         return;
+    /* coverage: n64/modes save.flashram.cmd.0xF0 */
     case 0xF0:
         f->mode = MODE_ARRAY;
         return;

@@ -134,6 +134,7 @@ static int do_open(int64_t dirfd, uint64_t path_at, uint64_t flags, uint64_t mod
     } else {
         int d = host_dir(dirfd);
         if (d == -1) {
+            /* coverage: macos/bsd-syscalls 6 */
             f->used = false;
             return D_EBADF;
         }
@@ -324,6 +325,7 @@ static int do_fcntl(uint64_t fd, uint64_t cmd, uint64_t arg, uint64_t r[2])
     switch (cmd) {
     case 1:
     case 2:
+    /* coverage: macos/bsd-syscalls 48 */
     case 48:
     case 97:
     case 98:
@@ -604,23 +606,35 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
     case 1:
         fflush(stdout);
         *pend = 1;
+        /* coverage: macos/bsd-syscalls 1 */
         return rl_pend_exit_process(c, (uint32_t)a[0] & 0xff), 0;
     case 3:
+    /* coverage: macos/bsd-syscalls 396 */
     case 396:
+        /* coverage: macos/bsd-syscalls 3 */
         return do_read(a[0], a[1], a[2], -1, r);
+    /* coverage: macos/bsd-syscalls 153 */
     case 153:
+    /* coverage: macos/bsd-syscalls 414 */
     case 414:
         return do_read(a[0], a[1], a[2], (int64_t)a[3], r);
     case 4:
+    /* coverage: macos/bsd-syscalls 397 */
     case 397:
+        /* coverage: macos/bsd-syscalls 4 */
         return do_write(a[0], a[1], a[2], r);
     case 5:
+    /* coverage: macos/bsd-syscalls 398 */
     case 398:
+        /* coverage: macos/bsd-syscalls 5 */
         return do_open(D_AT_FDCWD, a[0], a[1], a[2], r);
+    /* coverage: macos/bsd-syscalls 463 */
     case 463:
+    /* coverage: macos/bsd-syscalls 464 */
     case 464:
         return do_open((int64_t)a[0], a[1], a[2], a[3], r);
     case 6:
+    /* coverage: macos/bsd-syscalls 399 */
     case 399: {
         mac_fd *f = fd_of(a[0]);
         if (!f)
@@ -630,14 +644,19 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         f->used = false;
         return 0;
     }
+    /* coverage: macos/bsd-syscalls 339 */
     case 339:
         return do_fstat(a[0], a[1]);
+    /* coverage: macos/bsd-syscalls 338 */
     case 338:
         return do_stat(D_AT_FDCWD, a[0], a[1], false);
+    /* coverage: macos/bsd-syscalls 340 */
     case 340:
         return do_stat(D_AT_FDCWD, a[0], a[1], true);
+    /* coverage: macos/bsd-syscalls 470 */
     case 470:
         return do_stat((int64_t)a[0], a[1], a[2], (a[3] & 0x20) != 0);
+    /* coverage: macos/bsd-syscalls 199 */
     case 199: {
         mac_fd *f = fd_of(a[0]);
         if (!f)
@@ -654,7 +673,9 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         r[0] = (uint64_t)o;
         return 0;
     }
+    /* coverage: macos/bsd-syscalls 33 */
     case 33:
+    /* coverage: macos/bsd-syscalls 466 */
     case 466: {
         char path[512];
         uint64_t p = nr == 33 ? a[0] : a[1];
@@ -667,27 +688,39 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         return rc != 0 ? (int)-rc : 0;
     }
     case 54:
+        /* coverage: macos/bsd-syscalls 54 */
         return do_ioctl(a[0], a[1], a[2]);
     case 92:
     case 406:
+        /* coverage: macos/bsd-syscalls 92 406 */
         return do_fcntl(a[0], a[1], a[2], r);
     case 197:
+        /* coverage: macos/bsd-syscalls 197 */
         return do_mmap(a, r);
+    /* coverage: macos/bsd-syscalls 73 */
     case 73:
+    /* coverage: macos/bsd-syscalls 75 */
     case 75:
         return 0;
+    /* coverage: macos/bsd-syscalls 74 */
     case 74: {
         uint64_t lo = a[0] & ~(MAC_PAGE - 1), hi = (a[0] + a[1] + MAC_PAGE - 1) & ~(MAC_PAGE - 1);
         rl_vm_set(&mac.vm, lo, hi - lo, mac_vm_perm((uint32_t)a[2]), 1, RL_VM_KEEP);
         return 0;
     }
     case 20:
+        /* coverage: macos/bsd-syscalls 20 */
         r[0] = mh_pid();
         return 0;
+    /* coverage: macos/bsd-syscalls 39 */
     case 39:
+    /* coverage: macos/bsd-syscalls 24 */
     case 24:
+    /* coverage: macos/bsd-syscalls 25 */
     case 25:
+    /* coverage: macos/bsd-syscalls 47 */
     case 47:
+    /* coverage: macos/bsd-syscalls 43 */
     case 43: {
         mh_identity id;
         int64_t rc = mh_ids(&id);
@@ -696,12 +729,15 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         r[0] = nr == 39 ? id.ppid : nr == 24 ? id.ruid : nr == 25 ? id.euid : nr == 47 ? id.rgid : id.egid;
         return 0;
     }
+    /* coverage: macos/bsd-syscalls 327 */
     case 327:
         r[0] = 0;
         return 0;
+    /* coverage: macos/bsd-syscalls 372 */
     case 372:
         r[0] = 0x1000 + (uint64_t)mh_pid();
         return 0;
+    /* coverage: macos/bsd-syscalls 294 */
     case 294:
         if (a[0] == UINT64_MAX)
             return 0;
@@ -709,19 +745,23 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
             return D_EFAULT;
         rl_vm_kernel_write(&mac.vm, a[0], &mac.cache_base, 8);
         return 0;
+    /* coverage: macos/bsd-syscalls 169 */
     case 169:
+    /* coverage: macos/bsd-syscalls 170 */
     case 170:
         if (a[2] && a[3]) {
             uint8_t z[64] = { 0 };
             rl_vm_kernel_write(&mac.vm, a[2], z, a[3] < sizeof z ? a[3] : sizeof z);
         }
         return 0;
+    /* coverage: macos/bsd-syscalls 500 */
     case 500:
         if (a[1] > 256)
             return D_EINVAL;
         if (!rl_host_random(mac.vm.base + a[0], a[1]))
             return D_EINVAL;
         return 0;
+    /* coverage: macos/bsd-syscalls 116 */
     case 116: {
         struct timeval tv;
         gettimeofday(&tv, NULL);
@@ -736,19 +776,26 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         r[0] = 0;
         return 0;
     }
+    /* coverage: macos/bsd-syscalls 46 */
     case 46:
     case 48:
+    /* coverage: macos/bsd-syscalls 329 */
     case 329:
         if (nr != 46 && a[2]) {
             uint32_t z = 0;
             rl_vm_kernel_write(&mac.vm, a[2], &z, 4);
         }
         return 0;
+    /* coverage: macos/bsd-syscalls 53 */
     case 53:
+    /* coverage: macos/bsd-syscalls 366 */
     case 366:
+    /* coverage: macos/bsd-syscalls 515 */
     case 515:
+    /* coverage: macos/bsd-syscalls 516 */
     case 516:
         return 0;
+    /* coverage: macos/bsd-syscalls 194 */
     case 194: {
         uint64_t lim[2] = { 0x7fffffffffffffffull, 0x7fffffffffffffffull };
         if ((a[0] & 0xff) == 3)
@@ -757,7 +804,9 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         return 0;
     }
     case 381:
+        /* coverage: macos/bsd-syscalls 381 */
         return do_mac_syscall(a[0], a[1], a[2]);
+    /* coverage: macos/bsd-syscalls 427 */
     case 427: {
         uint32_t fsid[2] = { 0, 0 };
         rl_vm_kernel_read(&mac.vm, fsid, a[2], 8);
@@ -774,10 +823,14 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         return 0;
     }
     case 202:
+        /* coverage: macos/bsd-syscalls 202 */
         return do_sysctl(a[0], a[1], a[2], a[3], a[4], a[5]);
     case 274:
+        /* coverage: macos/bsd-syscalls 274 */
         return do_sysctlbyname(a[0], a[1], a[2], a[3]);
+    /* coverage: macos/bsd-syscalls 520 */
     case 520:
+    /* coverage: macos/bsd-syscalls 521 */
     case 521: {
         char why[512] = "";
         uint64_t at = nr == 521 ? a[4] : a[5];
@@ -789,28 +842,37 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         *pend = 1;
         return rl_pend_exit_process(c, 128 + MAC_SIGABRT), 0;
     }
+    /* coverage: macos/bsd-syscalls 347 */
     case 347:
         return mac_getfsstat(a[0], a[1], r);
     case 266: {
         char name[256];
         if (!mac_get_str(name, a[0], sizeof name))
             return D_EFAULT;
+        /* coverage: macos/bsd-syscalls 266 */
         return mac_shm_open(name, a[1], r);
     }
+    /* coverage: macos/bsd-syscalls 220 */
     case 220:
         return mac_getattrlist(a, r);
+    /* coverage: macos/bsd-syscalls 228 */
     case 228:
         return mac_fgetattrlist(a, r);
+    /* coverage: macos/bsd-syscalls 346 */
     case 346:
         r[0] = 0;
         return mac_fstatfs(a[0], a[1]);
+    /* coverage: macos/bsd-syscalls 344 */
     case 344:
         return mac_getdirentries64(a[0], a[1], a[2], a[3], r);
+    /* coverage: macos/bsd-syscalls 461 */
     case 461:
         return mac_getattrlistbulk(a, r);
     case 550:
         r[0] = 0;
+        /* coverage: macos/bsd-syscalls 550 */
         return do_map_with_linking(a);
+    /* coverage: macos/bsd-syscalls 12 */
     case 12: {
         char path[1024], hp[1024];
         if (!mac_get_str(path, a[0], sizeof path))
@@ -819,6 +881,7 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         int64_t rc = mh_chdir(mac_host_path(path, hp, sizeof hp));
         return rc != 0 ? (int)-rc : 0;
     }
+    /* coverage: macos/bsd-syscalls 13 */
     case 13: {
         mac_fd *f = fd_of(a[0]);
         if (!f)
@@ -830,10 +893,13 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         return rc != 0 ? (int)-rc : 0;
     }
     case 336:
+        /* coverage: macos/bsd-syscalls 336 */
         return mac_proc_info(a, r);
     case 483:
+        /* coverage: macos/bsd-syscalls 483 */
         return mac_csrctl(a);
     case 38:
+        /* coverage: macos/bsd-syscalls 38 */
         return mac_crossarch_trap();
     default:
         if (rl_report_unknown(0x4253440000000000ull | nr, "macos", "system call %u (%s) is not implemented (returns ENOSYS)", nr,

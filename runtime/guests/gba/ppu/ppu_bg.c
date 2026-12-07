@@ -27,6 +27,7 @@
 
 #include <string.h>
 
+/* coverage: gba/modes ppu.forceblank */
 bool gba_ppu_blank(const gba_ppu *p) { return p->force_blank[0] || p->stopped; }
 
 uint32_t gba_ppu_vram_bg(gba_ppu *p, unsigned size, uint32_t addr)
@@ -82,6 +83,7 @@ void gba_ppu_bg_output(gba_ppu *p, gba_ppu_bg *b, unsigned x)
 {
     if (!b->mosaic_offset) {
         b->mosaic_offset = 1u + p->bg_mosaic_w;
+        /* coverage: gba/modes ppu.mosaic.bg */
         b->mosaic_latch = b->output[x];
     } else if (!b->mosaic) {
         b->mosaic_latch = b->output[x];
@@ -89,11 +91,13 @@ void gba_ppu_bg_output(gba_ppu *p, gba_ppu_bg *b, unsigned x)
     b->mosaic_offset--;
 }
 
+/* coverage: gba/modes ppu.mode0 */
 static void linear_map(gba_ppu *p, gba_ppu_bg *b, int x)
 {
     uint32_t tx = (uint32_t)((x + (int32_t)b->hoff) >> 3) & 63u;
     uint32_t ty = (uint32_t)(((int32_t)b->vmosaic + (int32_t)b->voff) >> 3) & 63u;
     uint32_t offset = (ty & 31) << 5 | (tx & 31);
+    /* coverage: gba/modes ppu.bg.text-size */
     if ((b->screen_size & 1) && (tx & 32))
         offset += 32u << 5;
     if ((b->screen_size & 2) && (ty & 32))
@@ -106,6 +110,7 @@ static void linear_map(gba_ppu *p, gba_ppu_bg *b, int x)
     b->latch.palette = (t >> 12) & 15;
 }
 
+/* coverage: gba/modes ppu.bg.color */
 static void linear_tile(gba_ppu *p, gba_ppu_bg *b, int x0)
 {
     unsigned py = ((unsigned)b->vmosaic + b->voff) & 7;
@@ -139,6 +144,7 @@ static void linear_tile(gba_ppu *p, gba_ppu_bg *b, int x0)
     }
 }
 
+/* coverage: gba/modes ppu.mode1 ppu.mode2 ppu.bg.affine-size */
 static void affine_run(gba_ppu *p, gba_ppu_bg *b)
 {
     b->fx = (int32_t)b->affine.hmosaic;
@@ -164,6 +170,7 @@ static void affine_run(gba_ppu *p, gba_ppu_bg *b)
     }
 }
 
+/* coverage: gba/modes ppu.mode3 ppu.mode4 ppu.mode5 */
 static void bitmap_run(gba_ppu *p, gba_ppu_bg *b)
 {
     b->fx = ppu_s28((int32_t)b->affine.hmosaic);
@@ -171,6 +178,7 @@ static void bitmap_run(gba_ppu *p, gba_ppu_bg *b)
     unsigned depth = p->mode != 4;
     uint32_t width = p->mode == 5 ? 160 : 240;
     uint32_t height = p->mode == 5 ? 128 : 160;
+    /* coverage: gba/modes ppu.frame-select */
     uint32_t base = p->mode == 3 ? 0 : 0xA000u * p->frame;
     for (unsigned x = 0; x < GBA_PPU_W; x++) {
         uint32_t px = (uint32_t)(b->fx >> 8);

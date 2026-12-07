@@ -177,6 +177,7 @@ void rl_n64_set_rsp(rl_n64 *m, const rl_n64_rsp_ops *ops, void *user)
 bool rl_n64_rsp_halted(const rl_n64 *m) { return m->sp.halted; }
 uint32_t rl_n64_sp_pc(const rl_n64 *m) { return m->sp.pc; }
 
+/* coverage: n64/registers 0x04040010 */
 static uint32_t sp_status(const rl_n64 *m)
 {
     uint32_t v = 0;
@@ -206,12 +207,15 @@ static uint32_t sp_reg_value(rl_n64 *m, unsigned i, bool peek)
     case 4:
         return sp_status(m);
     case 5:
+        /* coverage: n64/registers 0x04040014 */
         return (m->sp.full_rd || m->sp.full_wr) ? 1u : 0u;
     case 6:
+        /* coverage: n64/registers 0x04040018 */
         return (m->sp.busy_rd || m->sp.busy_wr) ? 1u : 0u;
     default: {
         uint32_t v = m->sp.semaphore;
         if (!peek)
+            /* coverage: n64/registers 0x0404001C */
             m->sp.semaphore = 1;
         return v;
     }
@@ -240,6 +244,7 @@ static void start(rl_n64 *m, uint64_t at)
     post_slice(m);
 }
 
+/* coverage: n64/modes rsp.start-halt */
 static void status_write(rl_n64 *m, uint32_t v, uint64_t at)
 {
     bool was = m->sp.halted;
@@ -280,9 +285,11 @@ static void sp_reg_write(rl_n64 *m, unsigned i, uint32_t v, uint64_t at)
     n64_sp_dma *p = &m->sp.pending;
     switch (i & 7u) {
     case 0:
+        /* coverage: n64/registers 0x04040000 */
         p->mem = v & 0x1FF8u;
         break;
     case 1:
+        /* coverage: n64/registers 0x04040004 */
         p->dram = v & 0xFFFFF8u;
         break;
     case 2:
@@ -290,7 +297,9 @@ static void sp_reg_write(rl_n64 *m, unsigned i, uint32_t v, uint64_t at)
         p->length = v & 0xFF8u;
         p->count = v >> 12 & 0xFFu;
         p->skip = v >> 20 & 0xFF8u;
+        /* coverage: n64/registers 0x04040008 */
         m->sp.full_rd = (i & 7u) == 2;
+        /* coverage: n64/registers 0x0404000C */
         m->sp.full_wr = (i & 7u) == 3;
         dma_start(m, at);
         break;
@@ -306,12 +315,19 @@ static void sp_reg_write(rl_n64 *m, unsigned i, uint32_t v, uint64_t at)
 }
 
 /** @brief The 64-bit words of each command by its code, as ares's parallel-rdp path counts them. */
+/* coverage: n64/modes rdp.cmd.0x08 rdp.cmd.0x09 rdp.cmd.0x0A rdp.cmd.0x0B rdp.cmd.0x0C rdp.cmd.0x0D */
+/* coverage: n64/modes rdp.cmd.0x0E rdp.cmd.0x0F rdp.cmd.0x24 rdp.cmd.0x25 rdp.cmd.0x26 rdp.cmd.0x27 */
+/* coverage: n64/modes rdp.cmd.0x28 rdp.cmd.0x2A rdp.cmd.0x2B rdp.cmd.0x2C rdp.cmd.0x2D rdp.cmd.0x2E */
+/* coverage: n64/modes rdp.cmd.0x2F rdp.cmd.0x30 rdp.cmd.0x32 rdp.cmd.0x33 rdp.cmd.0x34 rdp.cmd.0x35 */
+/* coverage: n64/modes rdp.cmd.0x36 rdp.cmd.0x37 rdp.cmd.0x38 rdp.cmd.0x39 rdp.cmd.0x3A rdp.cmd.0x3B */
+/* coverage: n64/modes rdp.cmd.0x3C rdp.cmd.0x3D rdp.cmd.0x3E rdp.cmd.0x3F */
 static const uint8_t dp_length[64] = {
     1, 1, 1, 1, 1, 1, 1, 1, 4, 6, 12, 14, 12, 14, 20, 22, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     1, 1, 1, 1, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
 };
 
 /** @brief The DP's Sync_Full: everything drawn, the DP interrupt raised. */
+/* coverage: n64/modes rdp.cmd.0x29 */
 static void dp_sync_full(rl_n64 *m)
 {
     if (!m->dp.crashed) {
@@ -337,9 +353,11 @@ static void dp_render(rl_n64 *m)
     for (; length; length--, current += 8u) {
         uint32_t i = m->dp.queue_size++ * 2u;
         if (m->dp.xbus) {
+            /* coverage: n64/modes rdp.source.dmem */
             q[i] = be32(m->spmem + (current & 0xFFCu));
             q[i + 1] = be32(m->spmem + ((current + 4u) & 0xFFCu));
         } else {
+            /* coverage: n64/modes rdp.source.rdram */
             q[i] = rl_n64_rd32(m, current);
             q[i + 1] = rl_n64_rd32(m, current + 4u);
         }
@@ -352,6 +370,12 @@ static void dp_render(rl_n64 *m)
             m->dp.start = m->dp.current = m->dp.end;
             return;
         }
+        /* coverage: n64/modes rdp.cmd.0x00 rdp.cmd.0x01 rdp.cmd.0x02 rdp.cmd.0x03 rdp.cmd.0x04 */
+        /* coverage: n64/modes rdp.cmd.0x05 rdp.cmd.0x06 rdp.cmd.0x07 rdp.cmd.0x10 rdp.cmd.0x11 */
+        /* coverage: n64/modes rdp.cmd.0x12 rdp.cmd.0x13 rdp.cmd.0x14 rdp.cmd.0x15 rdp.cmd.0x16 */
+        /* coverage: n64/modes rdp.cmd.0x17 rdp.cmd.0x18 rdp.cmd.0x19 rdp.cmd.0x1A rdp.cmd.0x1B */
+        /* coverage: n64/modes rdp.cmd.0x1C rdp.cmd.0x1D rdp.cmd.0x1E rdp.cmd.0x1F rdp.cmd.0x20 */
+        /* coverage: n64/modes rdp.cmd.0x21 rdp.cmd.0x22 rdp.cmd.0x23 rdp.cmd.0x31 */
         if (code >= 8u && ops && ops->command)
             ops->command(m->dp.user, w, n * 2u);
         if (code == 0x29u) {
@@ -377,6 +401,7 @@ static void dp_flush(rl_n64 *m)
     m->dp.start_gclk = true;
     dp_render(m);
     if (m->dp.ops && m->dp.ops->crashed && m->dp.ops->crashed(m->dp.user)) {
+        /* coverage: n64/modes rdp.crash */
         m->dp.crashed = true;
         m->dp.pipe_busy = true;
     }
@@ -399,18 +424,23 @@ static uint32_t dp_reg_read(rl_n64 *m, unsigned i, uint64_t at)
     case 1:
         return m->dp.end;
     case 2:
+        /* coverage: n64/registers 0x04100008 */
         return m->dp.current;
     case 3:
+        /* coverage: n64/registers 0x0410000C */
         return (m->dp.xbus ? 0x1u : 0u) | (m->dp.freeze || m->dp.crashed ? 0x2u : 0u) |
                (m->dp.flush ? 0x4u : 0u) | (m->dp.start_gclk ? 0x8u : 0u) | (m->dp.tmem_busy ? 0x10u : 0u) |
                (m->dp.pipe_busy ? 0x20u : 0u) | (m->dp.buffer_busy ? 0x40u : 0u) |
                (m->dp.ready ? 0x80u : 0u) | (m->dp.end_valid ? 0x200u : 0u) |
                (m->dp.start_valid ? 0x400u : 0u);
     case 4:
+        /* coverage: n64/registers 0x04100010 */
         return (uint32_t)(at - m->dp.clock_base) & 0xFFFFFFu;
     case 5:
+        /* coverage: n64/registers 0x04100014 */
         return m->dp.buffer_busy ? 1u : 0u;
     case 6:
+        /* coverage: n64/registers 0x04100018 */
         return m->dp.pipe_busy ? 1u : 0u;
     default:
         return 0;
@@ -422,11 +452,13 @@ static void dp_reg_write(rl_n64 *m, unsigned i, uint32_t v, uint64_t at)
 {
     switch (i & 7u) {
     case 0:
+        /* coverage: n64/registers 0x04100000 */
         if (!m->dp.start_valid)
             m->dp.start = v & 0xFFFFF8u;
         m->dp.start_valid = true;
         break;
     case 1:
+        /* coverage: n64/registers 0x04100004 */
         m->dp.end = v & 0xFFFFF8u;
         if (m->dp.start_valid) {
             m->dp.current = m->dp.start;
@@ -449,6 +481,7 @@ static void dp_reg_write(rl_n64 *m, unsigned i, uint32_t v, uint64_t at)
             m->dp.flush = false;
         if (v & 0x20u)
             m->dp.flush = true;
+        /* coverage: n64/registers 0x0410001C */
         if ((v & 0x40u) && !m->dp.crashed)
             m->dp.tmem_busy = false;
         if ((v & 0x80u) && !m->dp.crashed)
@@ -477,6 +510,7 @@ void rl_n64_sp_write(rl_n64 *m, uint32_t a, uint32_t v)
 {
     uint64_t at = rsp_at(rl_n64_now(m));
     if (a == 0x04080000u)
+        /* coverage: n64/registers 0x04080000 */
         m->sp.pc = v & 0xFFCu;
     else if ((a & 0xFFFE0u) == 0x40000u)
         sp_reg_write(m, (a >> 2) & 7u, v, at);
@@ -497,6 +531,7 @@ uint32_t rl_n64_dp_read(rl_n64 *m, unsigned i) { return dp_reg_read(m, i, sp_tim
 
 void rl_n64_dp_write(rl_n64 *m, unsigned i, uint32_t v) { dp_reg_write(m, i, v, sp_time(m, rsp_at(rl_n64_now(m)))); }
 
+/* coverage: n64/modes rsp.cop0 */
 uint32_t rl_n64_rsp_mfc0(rl_n64 *m, uint32_t rd, uint64_t cycle)
 {
     if (rd & 8u)
@@ -512,6 +547,7 @@ void rl_n64_rsp_mtc0(rl_n64 *m, uint32_t rd, uint32_t value, uint64_t cycle)
         sp_reg_write(m, rd & 7u, value, cycle);
 }
 
+/* coverage: n64/modes rsp.break */
 void rl_n64_rsp_break(rl_n64 *m, uint64_t cycle)
 {
     sp_time(m, cycle);

@@ -10,9 +10,12 @@
 
 #include <string.h>
 
+/* coverage: gba/modes save.eeprom.protocol */
 enum { S_CMD, S_ADDR, S_DATA, S_STOP_WRITE, S_STOP_READ, S_REPLY };
+/* coverage: gba/modes save.eeprom512 save.eeprom8k */
 enum { WRITE_CYCLES = 101400, SMALL = 512, LARGE = 8192 };
 
+/* coverage: gba/registers 0x0D000000 */
 bool gba_eeprom_hit(const rl_gba *g, uint32_t addr)
 {
     if (g->save.kind != RL_GBA_SAVE_EEPROM || (addr >> 24) != 0xD)
@@ -27,6 +30,7 @@ void gba_eeprom_size(rl_gba *g, size_t len)
     s->ee.sized = true;
 }
 
+/* coverage: gba/modes dma.eeprom-size */
 void gba_eeprom_hint(rl_gba *g, uint32_t dst, uint32_t count)
 {
     gba_save *s = &g->save;

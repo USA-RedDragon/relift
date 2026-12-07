@@ -39,6 +39,7 @@ pub struct Lifted {
     /// The instructions that did not lift.
     pub unlifted: Vec<Unlifted>,
     /// The function entries whose address the module hands out as a value:
+    // coverage: windows/runtime ldr.exports
     /// the entry point, exports, TLS callbacks, language handlers, code
     /// pointers in relocated data and code addresses the code computes.
     /// Each gets a reverse thunk, so the system can call it.

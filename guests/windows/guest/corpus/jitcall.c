@@ -21,6 +21,7 @@ typedef long long (*gen_fn)(long long, long long, long long, long long);
 
 int main(void)
 {
+    /* coverage: windows/runtime ldr.jit */
     unsigned char *code = VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
     if (!code)
         return 1;

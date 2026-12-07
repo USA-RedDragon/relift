@@ -419,6 +419,7 @@ static rl_result cmd_set_client_pid(rl_ipc_req *r)
     return put_error(r, NVR_SUCCESS);
 }
 
+/* coverage:region switch/ipc kind=entries prefix=nvdrv:,nvdrv:v:INvDrv2User: */
 static const rl_ipc_cmd nv_cmds[] = {
     { 0, "Open", cmd_open },
     { 1, "Ioctl", cmd_ioctl },
@@ -434,6 +435,7 @@ static const rl_ipc_cmd nv_cmds[] = {
     { 12, "Ioctl3", cmd_ioctl3 },
     RL_SRV_STUB(13, "FinishInitialize"),
 };
+/* coverage:end */
 
 static const rl_ipc_class nv_class = {
     .name = "nvdrv",
@@ -460,6 +462,7 @@ static rl_ipc_object *nv_open_session(void)
  * the supervisor's boot replaces, and SetConfiguration (13), whose bit 0 is
  * the graphics firmware memory margin.
  */
+/* coverage:region switch/ipc kind=entries prefix=nvdrv:v:INvDrv2User: */
 static const rl_ipc_cmd nv2_cmds[] = {
     { 0, "Open", cmd_open },
     { 1, "Ioctl", cmd_ioctl },
@@ -471,6 +474,7 @@ static const rl_ipc_cmd nv2_cmds[] = {
     { 12, "Ioctl3", cmd_ioctl3 },
     RL_SRV_STUB(13, "SetConfiguration"),
 };
+/* coverage:end */
 
 static const rl_ipc_class nv2_class = {
     .name = "nn::nvdrv::INvDrv2User",
@@ -498,6 +502,7 @@ rl_result rl_srv_nv2_open(uint32_t *handle)
 
 void rl_srv_install_nv(void)
 {
+    /* coverage: switch/ipc nvdrv:v:* */
     rl_ipc_register_service("nvdrv", nv_open_session);
     rl_ipc_register_service("nvdrv:a", nv_open_session);
     rl_ipc_register_service("nvdrv:s", nv_open_session);

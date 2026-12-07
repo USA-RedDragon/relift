@@ -1,3 +1,4 @@
+/* coverage: n64/modes vr4300.cache.icache vr4300.cache.dcache */
 /**
  * @file cache.c
  * @brief The VR4300's caches as far as time goes: the tags of the 16 KiB
@@ -135,6 +136,7 @@ static uint32_t from_tag_lo(uint64_t t) { return (uint32_t)(t << 4) & TAG; }
 
 static bool tag_lo_valid(uint64_t t) { return (t >> 7) & 1u; }
 
+/* coverage: n64/modes vr4300.cache.ops */
 void rl_mips_cache_op(rl_ctx *c, uint32_t op, uint64_t vaddr)
 {
     uint32_t pa;

@@ -1,3 +1,4 @@
+/* coverage: gba/modes dma.special-capture */
 /**
  * @file lcd.c
  * @brief The display timing: VCOUNT and the DISPSTAT flags as functions of
@@ -30,6 +31,7 @@ enum { E_VBLANK = 1, E_VCOUNT = 2, E_CAPTURE = 5, E_HBLANK = 1008, E_HDMA = 1009
 
 static const unsigned edges[] = {E_VBLANK, E_VCOUNT, E_CAPTURE, E_HBLANK, E_HDMA};
 
+/* coverage: gba/modes ppu.timing */
 uint64_t gba_lcd_pos(const rl_gba *g, uint64_t t)
 {
     uint64_t o = g->lcd.origin % RL_GBA_FRAME_CYCLES;
@@ -157,6 +159,7 @@ void rl_gba_lcd_set(rl_gba *g, unsigned line, unsigned dot)
 
 unsigned rl_gba_vcount(const rl_gba *g) { return (unsigned)(gba_lcd_pos(g, gba_now(g)) / RL_GBA_LINE_CYCLES); }
 
+/* coverage: gba/registers 0x04000004 */
 uint8_t gba_lcd_read(rl_gba *g, uint32_t addr, uint64_t now)
 {
     uint64_t p = gba_lcd_pos(g, now);
@@ -176,6 +179,7 @@ uint8_t gba_lcd_read(rl_gba *g, uint32_t addr, uint64_t now)
     case 1:
         return g->lcd.vcompare;
     case 2:
+        /* coverage: gba/registers 0x04000006 */
         return (uint8_t)line;
     default:
         return 0;

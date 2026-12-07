@@ -65,6 +65,7 @@ void ps1_cdaudio_reset(ps1_cdaudio *a)
     memset(a->older, 0, sizeof a->older);
 }
 
+/* coverage: ps1/modes cd.cdda */
 void ps1_cdaudio_cdda(ps1_cdaudio *a, const uint8_t *s)
 {
     for (uint32_t i = 0; i < RL_PS1_SECTOR_SIZE; i += 4)
@@ -108,6 +109,7 @@ static void decode28(ps1_cdaudio *a, const uint8_t *src, uint32_t blk, uint32_t 
     }
 }
 
+/* coverage: ps1/modes cd.xa */
 void ps1_cdaudio_xa(ps1_cdaudio *a, const uint8_t *sector)
 {
     uint8_t ci = sector[19];

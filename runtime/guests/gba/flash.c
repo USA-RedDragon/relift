@@ -1,3 +1,4 @@
+/* coverage: gba/registers 0x0E002AAA 0x0E005555 */
 /**
  * @file flash.c
  * @brief The Flash backup chips: the command sequences at 0x5555 and 0x2AAA
@@ -14,13 +15,16 @@ enum { MODE_NONE, MODE_PROGRAM, MODE_BANK, MODE_PAGE };
 enum { BUSY_ERASE = 1, BUSY_PROGRAM = 2 };
 enum {
     PROGRAM_CYCLES = 300,
+    /* coverage: gba/modes save.flash.commands */
     SECTOR_ERASE_CYCLES = 150000,
     CHIP_ERASE_CYCLES = 600000,
     PAGE_WRITE_CYCLES = 168000,
     PAGE_WINDOW_CYCLES = 2520,
+    /* coverage: gba/modes save.flash.atmel-page */
     PAGE_SIZE = 128
 };
 
+/* coverage: gba/modes save.flash.chips */
 bool gba_flash_valid(rl_gba_save_kind kind, uint16_t id)
 {
     if (id == 0)

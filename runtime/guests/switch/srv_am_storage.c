@@ -66,10 +66,12 @@ static rl_result storage_open_transfer(rl_ipc_req *r)
     return open_accessor(r, &transfer_accessor_class);
 }
 
+/* coverage:region switch/ipc kind=entries prefix=appletOE:IStorage: */
 static const rl_ipc_cmd storage_cmds[] = {
     { 0, "Open", storage_open },
     { 1, "OpenTransferStorage", storage_open_transfer },
 };
+/* coverage:end */
 
 static const rl_ipc_class storage_class = { "nn::am::service::IStorage", storage_cmds, AM_N(storage_cmds), 0, storage_destroy };
 
@@ -198,11 +200,13 @@ static rl_result accessor_read(rl_ipc_req *r)
     return ok ? KR_SUCCESS : KR_INVALID_MEM_STATE;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=appletOE:IStorageAccessor: */
 static const rl_ipc_cmd accessor_cmds[] = {
     { 0, "GetSize", accessor_get_size },
     { 10, "Write", accessor_write },
     { 11, "Read", accessor_read },
 };
+/* coverage:end */
 
 static const rl_ipc_class accessor_class = {
     "nn::am::service::IStorageAccessor", accessor_cmds, AM_N(accessor_cmds), 0, accessor_destroy
@@ -222,10 +226,12 @@ static rl_result transfer_get_handle(rl_ipc_req *r)
     return rl_ipc_push_copy(r, &s->tmem->obj);
 }
 
+/* coverage:region switch/ipc kind=entries prefix=appletOE:ITransferStorageAccessor: */
 static const rl_ipc_cmd transfer_accessor_cmds[] = {
     { 0, "GetSize", transfer_get_size },
     { 1, "GetHandle", transfer_get_handle },
 };
+/* coverage:end */
 
 static const rl_ipc_class transfer_accessor_class = {
     "nn::am::service::ITransferStorageAccessor", transfer_accessor_cmds, AM_N(transfer_accessor_cmds), 0,

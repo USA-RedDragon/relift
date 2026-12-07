@@ -143,12 +143,15 @@ static rl_result sm_detach_client(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=sm:: */
 static const rl_ipc_cmd sm_cmds[] = {
     { 0, "RegisterClient", sm_register_client },
     { 1, "GetServiceHandle", sm_get_service_handle },
     { 4, "DetachClient", sm_detach_client },
 };
+/* coverage:end */
 
+/* coverage: switch/ipc sm::* */
 static const rl_ipc_class sm_class = { "sm:", sm_cmds, sizeof sm_cmds / sizeof sm_cmds[0], 0, free };
 
 rl_ipc_object *hos_sm_open(void)

@@ -49,6 +49,7 @@ static bool mapped(uint32_t off)
     return false;
 }
 
+/* coverage: gba/registers 0x04010800 */
 static uint32_t io_addr(uint32_t addr)
 {
     if ((addr & 0xFF00FFFCu) == 0x04000800u)
@@ -164,6 +165,8 @@ static uint8_t serial_byte(rl_gba *g, uint32_t addr, uint64_t now)
     switch (off) {
     case 0x128:
         return v | 0x04;
+    /* coverage: gba/registers 0x04000134 */
+    /* coverage: gba/modes sio.gpio */
     case 0x134: {
         if (!(g->regs[0x135] & 0x80))
             return 0x05;
@@ -177,6 +180,8 @@ static uint8_t serial_byte(rl_gba *g, uint32_t addr, uint64_t now)
     }
 }
 
+/* coverage: gba/registers 0x04000120 0x04000122 0x04000124 0x04000126 0x04000128 0x0400012A 0x04000140 */
+/* coverage: gba/registers 0x04000150 0x04000154 0x04000158 */
 static void serial_set(rl_gba *g, uint32_t addr, uint8_t v, uint64_t now)
 {
     switch (addr & 0x3FFu) {
@@ -204,6 +209,9 @@ static void serial_set(rl_gba *g, uint32_t addr, uint8_t v, uint64_t now)
     stub_set(g, addr, v, now);
 }
 
+/* coverage: gba/registers 0x04000060 0x04000062 0x04000064 0x04000068 0x0400006C 0x04000070 0x04000072 */
+/* coverage: gba/registers 0x04000074 0x04000078 0x0400007C 0x04000080 0x04000082 0x04000084 0x04000088 */
+/* coverage: gba/registers 0x04000090 */
 static void apu_set(rl_gba *g, uint32_t addr, uint8_t v, uint64_t now)
 {
     if ((addr & 0x3FFu) == 0x83) {
@@ -280,6 +288,8 @@ uint8_t gba_sys_read(rl_gba *g, uint32_t addr, uint64_t now)
     case 0x300:
         return g->postflg;
     case 0x800:
+        /* coverage: gba/registers 0x04000800 */
+        /* coverage: gba/modes sys.ewram-wait */
         return (uint8_t)(g->memcnt & 0x2F);
     case 0x803:
         return (uint8_t)(g->memcnt >> 24);
@@ -305,12 +315,14 @@ void gba_sys_write(rl_gba *g, uint32_t addr, uint8_t v, uint64_t now)
     gba_irq_state s = gba_irq_at(g, now);
     switch (off) {
     case 0x200:
+        /* coverage: gba/registers 0x04000200 */
         gba_irq_ie(g, (uint16_t)((s.ie & 0xFF00) | v), now);
         return;
     case 0x201:
         gba_irq_ie(g, (uint16_t)((s.ie & 0x00FF) | (v & 0x3F) << 8), now);
         return;
     case 0x202:
+        /* coverage: gba/registers 0x04000202 */
         gba_irq_ack(g, v, now);
         return;
     case 0x203:
@@ -318,6 +330,7 @@ void gba_sys_write(rl_gba *g, uint32_t addr, uint8_t v, uint64_t now)
         return;
     case 0x204:
         g->waitcnt = (uint16_t)((g->waitcnt & 0xFF00) | v);
+        /* coverage: gba/registers 0x04000204 */
         gba_waits_rebuild(g);
         return;
     case 0x205:
@@ -325,18 +338,23 @@ void gba_sys_write(rl_gba *g, uint32_t addr, uint8_t v, uint64_t now)
         gba_waits_rebuild(g);
         return;
     case 0x208:
+        /* coverage: gba/registers 0x04000208 */
         gba_irq_ime(g, v & 1, now);
         return;
     case 0x300:
         if (v & 1)
+            /* coverage: gba/registers 0x04000300 */
             g->postflg = 1;
         return;
     case 0x301:
         if (!g->in_bios)
             return;
         if (v & 0x80)
+            /* coverage: gba/registers 0x04000301 */
+            /* coverage: gba/modes sys.stop */
             g->stop_req = true;
         else
+            /* coverage: gba/modes sys.halt */
             g->halt_req = true;
         return;
     case 0x800:

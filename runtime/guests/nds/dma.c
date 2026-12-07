@@ -354,6 +354,13 @@ uint32_t nds_dma_read(rl_nds *m, unsigned cpu, uint32_t off)
 
 static uint32_t merge(uint32_t old, uint32_t v, uint32_t mask) { return (old & ~mask) | (v & mask); }
 
+/* coverage: nds/registers arm9:0x040000B0 arm9:0x040000B4 arm9:0x040000B8 arm9:0x040000BC */
+/* coverage: nds/registers arm9:0x040000C0 arm9:0x040000C4 arm9:0x040000C8 arm9:0x040000CC */
+/* coverage: nds/registers arm9:0x040000D0 arm9:0x040000D4 arm9:0x040000D8 arm9:0x040000DC */
+/* coverage: nds/registers arm7:0x040000B0 arm7:0x040000B4 arm7:0x040000B8 arm7:0x040000BC */
+/* coverage: nds/registers arm7:0x040000C0 arm7:0x040000C4 arm7:0x040000C8 arm7:0x040000CC */
+/* coverage: nds/registers arm7:0x040000D0 arm7:0x040000D4 arm7:0x040000D8 arm7:0x040000DC */
+/* coverage: nds/registers arm9:0x040000E0 arm9:0x040000E4 arm9:0x040000E8 arm9:0x040000EC */
 void nds_dma_write(rl_nds *m, unsigned cpu, uint32_t off, uint32_t v, uint32_t mask, uint64_t now)
 {
     nds_dma *d = &m->dma[cpu];

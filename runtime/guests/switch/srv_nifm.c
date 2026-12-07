@@ -108,6 +108,7 @@ static rl_result request_get_applet_info(rl_ipc_req *r)
     return rl_ipc_out(r, 12) ? KR_SUCCESS : SF_RESULT_INVALID_HEADER;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=nifm:u:IRequest: */
 static const rl_ipc_cmd request_cmds[] = {
     { 0, "GetRequestState", request_get_state },
     { 1, "GetResult", request_get_result },
@@ -127,6 +128,7 @@ static const rl_ipc_cmd request_cmds[] = {
     { 17, "SetSharable", request_accept_option },
     { 21, "GetAppletInfo", request_get_applet_info },
 };
+/* coverage:end */
 
 static const rl_ipc_class request_class = { "nn::nifm::detail::IRequest", request_cmds,
                                             sizeof request_cmds / sizeof request_cmds[0], 0, request_destroy };
@@ -201,6 +203,7 @@ static rl_result get_internet_connection_status(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=nifm:u:IGeneralService: */
 static const rl_ipc_cmd general_cmds[] = {
     { 1, "GetClientId", get_client_id },
     { 4, "CreateRequest", create_request },
@@ -214,6 +217,7 @@ static const rl_ipc_cmd general_cmds[] = {
     { 22, "IsAnyForegroundRequestAccepted", answer_false },
     { 34, "SetBackgroundRequestEnabled", rl_srv_stub_ok },
 };
+/* coverage:end */
 
 static const rl_ipc_class general_class = { "nn::nifm::detail::IGeneralService", general_cmds,
                                             sizeof general_cmds / sizeof general_cmds[0], 0, NULL };
@@ -221,10 +225,12 @@ static const rl_ipc_class general_class = { "nn::nifm::detail::IGeneralService",
 /** @brief IStaticService 4 and 5: no input, or a PID and a reserved u64; an IGeneralService. */
 static rl_result create_general_service(rl_ipc_req *r) { return push(r, &general_class, NULL); }
 
+/* coverage:region switch/ipc kind=entries prefix=nifm:u: */
 static const rl_ipc_cmd static_cmds[] = {
     { 4, "CreateGeneralServiceOld", create_general_service },
     { 5, "CreateGeneralService", create_general_service },
 };
+/* coverage:end */
 
 static const rl_ipc_class static_class = { "nifm:u", static_cmds, sizeof static_cmds / sizeof static_cmds[0], 0, NULL };
 

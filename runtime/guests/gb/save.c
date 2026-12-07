@@ -18,6 +18,7 @@ size_t rl_gb_save_size(const rl_gb *g)
 
 bool rl_gb_save_dirty(const rl_gb *g) { return g->dirty; }
 
+/* coverage: gb/modes ram.save */
 size_t rl_gb_save_bytes(rl_gb *g, uint8_t *out)
 {
     size_t n = rl_gb_save_size(g);
@@ -26,6 +27,7 @@ size_t rl_gb_save_bytes(rl_gb *g, uint8_t *out)
     if (g->ram_len)
         memcpy(out, g->ram, g->ram_len);
     if (g->cart.rtc)
+        /* coverage: gb/modes ram.rtcsave */
         gb_rtc_record(g, out + g->ram_len);
     g->dirty = false;
     return n;

@@ -22,6 +22,7 @@
 #include <string.h>
 
 /** @brief Width and height of each shape (attr 0 bits 14-15) and size (attr 1 bits 14-15). */
+/* coverage: nds/modes obj.normal */
 static const uint8_t dims[4][4][2] = {
     {{8, 8}, {16, 16}, {32, 32}, {64, 64}},
     {{16, 8}, {32, 8}, {32, 16}, {64, 32}},
@@ -30,6 +31,7 @@ static const uint8_t dims[4][4][2] = {
 };
 
 /** @brief The 15-bit color of texel (tx, ty) of an OBJ, or -1 for a transparent one. */
+/* coverage: nds/modes obj.bitmap */
 static int32_t texel(const rl_nds *m, const nds_eng *e, uint16_t a0, uint16_t a2, unsigned w, unsigned tx, unsigned ty)
 {
     unsigned view = e->id ? NDS_V_OBJB : NDS_V_OBJA;
@@ -76,6 +78,7 @@ static int32_t texel(const rl_nds *m, const nds_eng *e, uint16_t a0, uint16_t a2
     return (int32_t)(pr[i * 2] | pr[i * 2 + 1] << 8);
 }
 
+/* coverage: nds/modes obj.affine obj.map1d */
 void nds_eng_obj(rl_nds *m, nds_eng *e, unsigned y)
 {
     memset(e->obj, 0, sizeof e->obj);
@@ -145,6 +148,7 @@ void nds_eng_obj(rl_nds *m, nds_eng *e, unsigned y)
             if (c < 0)
                 continue;
             if (mode == 2) {
+                /* coverage: nds/modes obj.mosaic */
                 e->objwin[sx] = 1;
                 continue;
             }

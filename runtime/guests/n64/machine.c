@@ -21,6 +21,7 @@ static void mi_update(rl_n64 *m)
     if (!m->s)
         return;
     if (m->mi.intr & m->mi.mask)
+        /* coverage: n64/modes vr4300.irq.mi */
         rl_sched_raise(m->s, RL_N64_LINE_MI);
     else
         rl_sched_lower(m->s, RL_N64_LINE_MI);
@@ -175,8 +176,10 @@ static uint32_t mi_read(rl_n64 *m, unsigned i)
     case 0:
         return m->mi.mode;
     case 1:
+        /* coverage: n64/registers 0x04300004 */
         return 0x02020102u;
     case 2:
+        /* coverage: n64/registers 0x04300008 */
         return m->mi.intr;
     case 3:
         return m->mi.mask;
@@ -185,6 +188,7 @@ static uint32_t mi_read(rl_n64 *m, unsigned i)
     }
 }
 
+/* coverage: n64/registers 0x04300000 */
 static void mi_write(rl_n64 *m, unsigned i, uint32_t v)
 {
     if (i == 0) {
@@ -208,6 +212,7 @@ static void mi_write(rl_n64 *m, unsigned i, uint32_t v)
             if (v & (1u << (2 * b)))
                 m->mi.mask &= ~(1u << b);
             if (v & (1u << (2 * b + 1)))
+                /* coverage: n64/registers 0x0430000C */
                 m->mi.mask |= 1u << b;
         }
         mi_update(m);
@@ -218,7 +223,10 @@ static void mi_write(rl_n64 *m, unsigned i, uint32_t v)
 static uint32_t read_word(rl_n64 *m, uint32_t a)
 {
     if (a >= 0x03F00000u && a < 0x04000000u)
+        /* coverage: n64/registers 0x03F00000 0x03F00004 0x03F00008 0x03F0000C 0x03F00010 0x03F00014 */
+        /* coverage: n64/registers 0x03F00018 0x03F0001C 0x03F00020 0x03F00024 */
         return m->rdram_regs[(a >> 2) & 15u];
+    /* coverage: n64/registers 0x04002000 */
     if (a >= 0x04000000u && a < 0x04040000u)
         return ld32(m->spmem + (a & 0x1FFCu));
     unsigned r = (a >> 2) & 15u;
@@ -236,6 +244,8 @@ static uint32_t read_word(rl_n64 *m, uint32_t a)
     case 0x046:
         return rl_n64_pi_read(m, r);
     case 0x047:
+        /* coverage: n64/registers 0x04700000 0x04700004 0x04700008 0x0470000C 0x04700010 0x04700014 */
+        /* coverage: n64/registers 0x04700018 0x0470001C */
         return m->ri.regs[r & 7u];
     case 0x048:
         return rl_n64_si_read(m, a);
@@ -252,13 +262,16 @@ static uint32_t read_word(rl_n64 *m, uint32_t a)
 static void write_word(rl_n64 *m, uint32_t a, uint32_t v)
 {
     if (a >= 0x03F00000u && a < 0x04000000u) {
+        /* coverage: n64/registers 0x03F80000 */
         m->rdram_regs[(a >> 2) & 15u] = v;
         return;
     }
     if (a >= 0x04000000u && a < 0x04040000u) {
+        /* coverage: n64/registers 0x04000000 */
         st32(m->spmem + (a & 0x1FFCu), v);
         rl_n64_code_sp_written(m, a & 0x1FFCu, 4);
         if (a & 0x1000u)
+            /* coverage: n64/registers 0x04001000 */
             rl_n64_imem_written(m, a & 0xFFCu, 4);
         return;
     }
@@ -431,6 +444,7 @@ static void pif_state(rl_n64 *m)
     m->ri.regs[4] = 0x00063634u;
 }
 
+/* coverage: n64/modes pif.boot.hle */
 bool rl_n64_pif_boot(rl_n64 *m)
 {
     if (!m->code.sp_count)

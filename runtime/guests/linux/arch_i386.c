@@ -595,6 +595,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     memcpy(b, a, sizeof b);
     uint32_t id = NR_unmapped | nr;
     const uint64_t cwd = (uint64_t)(int64_t)L_AT_FDCWD;
+    /* coverage:region linux/syscalls-i386 via=linux/syscalls-arm64@id */
     switch (nr) {
     case I386_exit: id = NR_exit; break;
     case I386_exit_group: id = NR_exit_group; break;
@@ -925,5 +926,6 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case I386_get_thread_area: return sys_get_thread_area(c, a[0]);
     default: break;
     }
+    /* coverage:end */
     return lx_dispatch(c, mem, id, b);
 }

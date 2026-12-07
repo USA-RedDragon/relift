@@ -47,6 +47,7 @@ pub(crate) struct Body<E> {
     branch_tick: Option<usize>,
 }
 
+// coverage: ps1/modes cpu.delay.branch
 /// Lifts `word` at `pc` into `b` with `st`; when it has a delay slot,
 /// `slot` (the word at `pc + 4`) is lifted into the same block unless the
 /// branch always annuls it. Each instruction ticks its issue cycle plus the

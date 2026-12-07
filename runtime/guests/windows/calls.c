@@ -135,6 +135,10 @@ typedef struct patch {
 /** @brief The most structure fields one call patches. */
 #define MAX_PATCHES 8
 
+/* coverage: windows/runtime exc.rtlvirtualunwind exc.rtlrestorecontext exc.veh-remove exc.veh-rtl */
+/* coverage: windows/runtime thr.suspend ldr.ldr-exports ldr.dll-notify rtl.createuserthread rtl.timers */
+/* coverage: windows/runtime rtl.heap-other */
+/* coverage: windows/ntdll-syscalls * */
 static uint64_t call_host(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
@@ -195,9 +199,11 @@ static uint64_t call_host(rl_ctx *c, uint8_t *mem)
         if (f->role == RL_WIN_ROLE_UNWIND && c->r[2]) {
             /* A guest's own __C_specific_handler (a statically linked CRT, Mono's) unwinds to the __except
              * target it reads from its scope table, which the build points at the target's landing stub. */
+            /* coverage: windows/runtime exc.cspecific-guest */
             uint64_t g = rl_win_land_guest(c->r[2]);
             w->land_pc = g ? g : c->r[2];
             c->r[2] = (uint64_t)(uintptr_t)rl_win_land;
+        /* coverage: windows/runtime rtl.capturecontext */
         } else if (f->role == RL_WIN_ROLE_CAPTURE) {
             CONTEXT *x = (CONTEXT *)(uintptr_t)c->r[1];
             uint64_t ra = *(const uint64_t *)(uintptr_t)c->r[4];
@@ -228,6 +234,7 @@ static uint64_t call_host(rl_ctx *c, uint8_t *mem)
     return ra;
 }
 
+/* coverage: windows/runtime ldr.getprocaddress */
 static uint64_t getproc_host(rl_ctx *c, uint8_t *mem)
 {
     uint64_t name = c->r[2];

@@ -39,6 +39,7 @@ static const uint32_t cmd_info[0x80] = {
 };
 
 enum {
+    /* coverage: nds/modes gx.0x50 */
     CMD_SWAP = 0x50,
     /** @brief Cycles from VBlank to the end of SWAP_BUFFERS. */
     SWAP_CYCLES = 392,
@@ -46,6 +47,7 @@ enum {
     DMA_BURST = 112,
 };
 
+/* coverage: nds/modes gx.0x00 gx.invalid */
 static bool valid(uint8_t cmd) { return cmd < 0x80 && cmd_info[cmd] != 0; }
 static unsigned params(uint8_t cmd) { return cmd_info[cmd & 0x7F] & 0x3F; }
 /** @brief Queue entries a command takes: one per parameter, one for a command without any. */
@@ -57,6 +59,7 @@ static unsigned queued(const nds_gx *g) { return (unsigned)g->pipe_n + g->fifo_n
 static nds_gx_entry *at_q(nds_gx *g, unsigned i) { return &g->q[(g->head + i) % (NDS_GX_FIFO + NDS_GX_PIPE)]; }
 
 /** @brief True when the GXFIFO interrupt's condition holds. */
+/* coverage: nds/modes gx.fifo.irq */
 static bool irq_cond(const nds_gx *g)
 {
     unsigned mode = g->stat >> 30;
@@ -251,6 +254,7 @@ static void fifo_write(rl_nds *m, uint32_t v, uint64_t now)
 
 bool nds_gx_reg(unsigned cpu, uint32_t off) { return cpu == RL_NDS_ARM9 && (off == 0x060 || (off >= 0x320 && off < 0x6A4)); }
 
+/* coverage: nds/registers arm9:0x04000600 */
 static uint32_t gxstat(rl_nds *m, uint64_t now)
 {
     nds_gx *g = &m->gx;
@@ -275,25 +279,32 @@ uint32_t nds_gx_peek(rl_nds *m, uint32_t off, uint64_t now)
 {
     const nds_gx *g = &m->gx;
     if (off == 0x060)
+        /* coverage: nds/modes r3d.vramov */
         return g->disp3dcnt | (g->ram_over ? 0x2000u : 0);
     if (off == 0x320)
+        /* coverage: nds/registers arm9:0x04000320 */
         return 46;
     if (off == 0x600)
         return gxstat(m, now);
     if (off == 0x604) {
         const nds_gx_ram *r = &g->ram[g->geo];
+        /* coverage: nds/registers arm9:0x04000604 */
         return r->polys | r->verts << 16;
     }
     if (off >= 0x620 && off < 0x630)
+        /* coverage: nds/registers arm9:0x04000620 */
         return (uint32_t)g->pos_result[(off - 0x620) >> 2];
     if (off == 0x630)
+        /* coverage: nds/registers arm9:0x04000630 */
         return (uint16_t)g->vec_result[0] | (uint32_t)(uint16_t)g->vec_result[1] << 16;
     if (off == 0x634)
         return (uint16_t)g->vec_result[2];
     if (off >= 0x640 && off < 0x680)
+        /* coverage: nds/registers arm9:0x04000640 */
         return (uint32_t)g->clip[(off - 0x640) >> 2];
     if (off >= 0x680 && off < 0x6A4) {
         unsigned i = (off - 0x680) >> 2;
+        /* coverage: nds/registers arm9:0x04000680 */
         return (uint32_t)g->vec[(i / 3) * 4 + i % 3];
     }
     return 0;
@@ -321,8 +332,12 @@ void nds_gx_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t n
     nds_gx *g = &m->gx;
     if (off >= 0x400 && off < 0x600) {
         if (off < 0x440)
+            /* coverage: nds/registers arm9:0x04000400 */
+            /* coverage: nds/modes gx.packed */
             fifo_write(m, v & mask, now);
         else if (valid((uint8_t)((off - 0x400) >> 2)))
+            /* coverage: nds/registers arm9:0x04000440 */
+            /* coverage: nds/modes gx.ports */
             push(m, (uint8_t)((off - 0x400) >> 2), v & mask, now);
         repost(m);
         return;
@@ -330,6 +345,7 @@ void nds_gx_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t n
     nds_gx_run(m, now);
     if (off == 0x060) {
         uint16_t w = (uint16_t)(mask & 0x4FFFu);
+        /* coverage: nds/registers arm9:0x04000060 */
         g->disp3dcnt = (uint16_t)((g->disp3dcnt & ~w) | (v & w));
         if (v & mask & 0x2000u)
             g->ram_over = false;
@@ -338,6 +354,7 @@ void nds_gx_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t n
         return;
     }
     if (off >= 0x330 && off < 0x340) {
+        /* coverage: nds/registers arm9:0x04000330 */
         put16(&g->edge[(off - 0x330) >> 1], v, mask);
         for (unsigned i = 0; i < 8; i++)
             g->edge[i] &= 0x7FFF;
@@ -346,23 +363,30 @@ void nds_gx_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t n
     switch (off) {
     case 0x340:
         if (mask & 0xFF)
+            /* coverage: nds/registers arm9:0x04000340 */
+            /* coverage: nds/modes r3d.alphatest */
             g->alpha_ref = v & 31u;
         return;
     case 0x350:
+        /* coverage: nds/registers arm9:0x04000350 */
         g->clear_color = (g->clear_color & ~mask) | (v & mask & 0x3F1FFFFFu);
         return;
     case 0x354: {
         uint16_t h[2] = {g->clear_depth, g->clear_ofs};
         put16(h, v, mask);
+        /* coverage: nds/registers arm9:0x04000354 */
         g->clear_depth = h[0] & 0x7FFF;
+        /* coverage: nds/registers arm9:0x04000356 */
         g->clear_ofs = h[1];
         return;
     }
     case 0x358:
+        /* coverage: nds/registers arm9:0x04000358 */
         g->fog_color = (g->fog_color & ~mask) | (v & mask & 0x001F7FFFu);
         return;
     case 0x35C:
         if (mask & 0xFFFF)
+            /* coverage: nds/registers arm9:0x0400035C */
             g->fog_ofs = (uint16_t)((g->fog_ofs & ~mask) | (v & mask & 0x7FFF));
         return;
     case 0x600:
@@ -379,20 +403,24 @@ void nds_gx_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t n
         return;
     case 0x610:
         if (mask & 0xFFFF)
+            /* coverage: nds/registers arm9:0x04000610 */
             g->dot_depth = (uint16_t)(v & 0x7FFF);
         return;
     default:
         break;
     }
     if (off >= 0x360 && off < 0x380) {
+        /* coverage: nds/registers arm9:0x04000360 */
         put_bytes(&g->fog[off - 0x360], v, mask);
         for (unsigned i = 0; i < 4; i++)
             g->fog[off - 0x360 + i] &= 0x7F;
     } else if (off >= 0x380 && off < 0x3C0) {
+        /* coverage: nds/registers arm9:0x04000380 */
         put16(&g->toon[(off - 0x380) >> 1], v, mask);
     }
 }
 
+/* coverage: nds/modes gx.fifo.dma */
 void nds_gx_dma_check(rl_nds *m, uint64_t now)
 {
     nds_gx_run(m, now);

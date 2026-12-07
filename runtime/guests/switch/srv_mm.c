@@ -150,11 +150,13 @@ static rl_result get(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=mm:u: */
 static const rl_ipc_cmd mm_cmds[] = {
     { 0, "InitializeOld", initialize_old }, { 1, "FinalizeOld", finalize_old }, { 2, "SetAndWaitOld", set_and_wait_old },
     { 3, "GetOld", get_old },               { 4, "Initialize", initialize },    { 5, "Finalize", finalize },
     { 6, "SetAndWait", set_and_wait },      { 7, "Get", get },
 };
+/* coverage:end */
 
 static const rl_ipc_class mm_class = { "nn::mmnv::IRequest", mm_cmds, sizeof mm_cmds / sizeof mm_cmds[0], 0, free };
 

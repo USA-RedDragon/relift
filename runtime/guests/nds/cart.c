@@ -188,6 +188,7 @@ uint32_t nds_cart_peek(const rl_nds *m, uint32_t off, uint64_t now)
     }
 }
 
+/* coverage: nds/registers arm9:0x04100010 arm7:0x04100010 */
 uint32_t nds_cart_read(rl_nds *m, uint32_t off, uint64_t now)
 {
     nds_cart *c = &m->cart;
@@ -216,6 +217,10 @@ uint32_t nds_cart_read(rl_nds *m, uint32_t off, uint64_t now)
     }
 }
 
+/* coverage: nds/registers arm9:0x040001A0 arm9:0x040001A2 arm9:0x040001A4 arm9:0x040001A8 */
+/* coverage: nds/registers arm9:0x040001B0 arm9:0x040001B4 arm9:0x040001B8 arm9:0x040001BA */
+/* coverage: nds/registers arm7:0x040001A0 arm7:0x040001A2 arm7:0x040001A4 arm7:0x040001A8 */
+/* coverage: nds/registers arm7:0x040001B0 arm7:0x040001B4 arm7:0x040001B8 arm7:0x040001BA */
 void nds_cart_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t now)
 {
     nds_cart *c = &m->cart;

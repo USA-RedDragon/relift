@@ -8,6 +8,7 @@ mod generated;
 pub use generated::Encoding;
 
 /// The RSP encoding of `w`, or `None` when it is no RSP instruction.
+// coverage: n64/modes rsp.scalar rsp.invalid-instr
 pub fn decode(w: u32) -> Option<Encoding> {
     generated::FORMS
         .iter()

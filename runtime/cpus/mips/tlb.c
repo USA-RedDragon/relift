@@ -13,6 +13,7 @@
 /** @brief The cycle the CPU is at. */
 static uint64_t cycle(const rl_ctx *c) { return c->time.deadline - (uint64_t)c->time.budget; }
 
+/* coverage: n64/modes vr4300.cp0.1 */
 uint64_t rl_mips_random(rl_ctx *c)
 {
     uint64_t now = cycle(c);
@@ -28,6 +29,7 @@ uint64_t rl_mips_random(rl_ctx *c)
 }
 
 /** @brief The odd-page select bit and the offset mask of a page mask. */
+/* coverage: n64/modes vr4300.cp0.5 vr4300.tlb.pagemask */
 static void page_bits(uint64_t page_mask, uint64_t *offset, uint64_t *select)
 {
     *offset = (page_mask | 0x1FFFu) >> 1;
@@ -35,6 +37,7 @@ static void page_bits(uint64_t page_mask, uint64_t *offset, uint64_t *select)
 }
 
 /** @brief Whether entry e maps vaddr under ASID asid. */
+/* coverage: n64/modes vr4300.tlb.entries */
 static bool entry_matches(const rl_mips_tlb_entry *e, uint64_t vaddr, uint64_t asid)
 {
     uint64_t hi_mask = VPN2_MASK & ~e->page_mask;
@@ -46,6 +49,7 @@ static bool entry_matches(const rl_mips_tlb_entry *e, uint64_t vaddr, uint64_t a
     return global || (e->entry_hi & ASID_MASK) == asid;
 }
 
+/* coverage: n64/modes vr4300.tlb.cache-attr */
 static rl_mips_xlat tlb_lookup(const rl_ctx *c, uint64_t vaddr, bool write, uint64_t *paddr)
 {
     uint64_t asid = c->cp0_entry_hi & ASID_MASK;
@@ -59,6 +63,7 @@ static rl_mips_xlat tlb_lookup(const rl_ctx *c, uint64_t vaddr, bool write, uint
         if (!(lo & 2u))
             return RL_MIPS_XLAT_INVALID;
         if (write && !(lo & 4u))
+            /* coverage: n64/modes vr4300.tlb.valid-dirty */
             return RL_MIPS_XLAT_MODIFIED;
         *paddr = (((lo >> 6) & 0xFFFFFFu) << 12) + (vaddr & offset);
         *paddr &= 0xFFFFFFFFu;
@@ -68,6 +73,7 @@ static rl_mips_xlat tlb_lookup(const rl_ctx *c, uint64_t vaddr, bool write, uint
 }
 
 /** @brief The privilege of the current mode: 0 kernel, 1 supervisor, 2 user. */
+/* coverage: n64/modes vr4300.mode.kernel-supervisor-user */
 static unsigned mode_of(const rl_ctx *c)
 {
     uint32_t st = c->cp0_status;
@@ -78,6 +84,7 @@ static unsigned mode_of(const rl_ctx *c)
 }
 
 /** @brief Whether the current mode uses 64-bit addressing (KX, SX or UX). */
+/* coverage: n64/modes vr4300.addr.xkseg-xsseg-xuseg */
 static bool wide_mode(const rl_ctx *c)
 {
     static const uint32_t bit[3] = {RL_MIPS_SR_KX, RL_MIPS_SR_SX, RL_MIPS_SR_UX};
@@ -85,6 +92,7 @@ static bool wide_mode(const rl_ctx *c)
 }
 
 /** @brief The xkphys windows of ares's segment table: bits 63 to 59 select one of eight cache attributes. */
+/* coverage: n64/modes vr4300.addr.xkphys */
 static bool xkphys(uint64_t vaddr, uint64_t *paddr)
 {
     if ((vaddr >> 62) != 2u)
@@ -95,6 +103,7 @@ static bool xkphys(uint64_t vaddr, uint64_t *paddr)
     return true;
 }
 
+/* coverage: n64/modes vr4300.addr.kseg0 */
 rl_mips_xlat rl_mips_translate(const rl_ctx *c, uint64_t vaddr, bool write, uint64_t *paddr)
 {
     unsigned mode = mode_of(c);
@@ -105,6 +114,7 @@ rl_mips_xlat rl_mips_translate(const rl_ctx *c, uint64_t vaddr, bool write, uint
         unsigned seg = a >> 29;
         if (mode == 0) {
             if (seg == 4 || seg == 5) {
+                /* coverage: n64/modes vr4300.addr.kseg1 */
                 *paddr = a & 0x1FFFFFFFu;
                 return RL_MIPS_XLAT_OK;
             }
@@ -112,6 +122,7 @@ rl_mips_xlat rl_mips_translate(const rl_ctx *c, uint64_t vaddr, bool write, uint
                 *paddr = a;
                 return RL_MIPS_XLAT_OK;
             }
+            /* coverage: n64/modes vr4300.addr.kuseg-ksseg-kseg3 */
             return tlb_lookup(c, vaddr, write, paddr);
         }
         if (seg < 4 || (mode == 1 && seg == 6))
@@ -147,20 +158,27 @@ rl_mips_xlat rl_mips_translate(const rl_ctx *c, uint64_t vaddr, bool write, uint
 uint64_t rl_mips_xlat_exception(rl_ctx *c, rl_mips_xlat why, bool write, uint64_t vaddr, uint64_t pc,
                                 bool in_delay)
 {
+    /* coverage: n64/modes vr4300.cp0.8 */
     c->cp0_bad_vaddr = vaddr;
+    /* coverage: n64/modes vr4300.cp0.4 */
     c->cp0_context = (c->cp0_context & ~UINT64_C(0x7FFFF0)) | ((vaddr >> 13) & 0x7FFFFu) << 4;
+    /* coverage: n64/modes vr4300.cp0.20 */
     c->cp0_xcontext = (c->cp0_xcontext & ~UINT64_C(0x1FFFFFFF0)) | ((vaddr >> 13) & 0x7FFFFFFu) << 4 |
                       ((vaddr >> 62) & 3u) << 31;
+    /* coverage: n64/modes vr4300.cp0.10 */
     c->cp0_entry_hi = (c->cp0_entry_hi & ASID_MASK) | (vaddr & (VPN2_MASK | REGION_MASK));
     uint32_t code;
     switch (why) {
     case RL_MIPS_XLAT_ADDRESS:
+        /* coverage: n64/modes vr4300.exc.4 vr4300.exc.5 */
         code = write ? RL_MIPS_EXC_ADES : RL_MIPS_EXC_ADEL;
         break;
     case RL_MIPS_XLAT_MODIFIED:
+        /* coverage: n64/modes vr4300.exc.1 */
         code = RL_MIPS_EXC_MOD;
         break;
     default:
+        /* coverage: n64/modes vr4300.exc.2 vr4300.exc.3 */
         code = write ? RL_MIPS_EXC_TLBS : RL_MIPS_EXC_TLBL;
         break;
     }
@@ -168,6 +186,7 @@ uint64_t rl_mips_xlat_exception(rl_ctx *c, rl_mips_xlat why, bool write, uint64_
     bool wide = wide_mode(c);
     uint64_t v = rl_mips_exception(c, code, pc, in_delay, 0);
     if (refill)
+        /* coverage: n64/modes vr4300.vector.tlb-refill */
         v = (v & ~UINT64_C(0x1FF)) | (wide ? 0x080u : 0x000u);
     return v;
 }
@@ -190,6 +209,7 @@ void rl_mips_tlb(rl_ctx *c, uint32_t op, uint32_t run)
     if (!(run & 1u))
         return;
     switch (op & 3u) {
+    /* coverage: n64/modes vr4300.tlb.tlbr */
     case 0: {
         unsigned i = (unsigned)(c->cp0_index & 63u);
         if (i >= RL_MIPS_TLB_ENTRIES)
@@ -204,10 +224,12 @@ void rl_mips_tlb(rl_ctx *c, uint32_t op, uint32_t run)
     case 1: {
         unsigned i = (unsigned)(c->cp0_index & 63u);
         if (i < RL_MIPS_TLB_ENTRIES)
+            /* coverage: n64/modes vr4300.tlb.tlbwi */
             tlb_write(c, i);
         break;
     }
     case 2: {
+        /* coverage: n64/modes vr4300.tlb.tlbwr */
         unsigned i = (unsigned)rl_mips_random(c);
         if (i < RL_MIPS_TLB_ENTRIES)
             tlb_write(c, i);
@@ -215,6 +237,7 @@ void rl_mips_tlb(rl_ctx *c, uint32_t op, uint32_t run)
     }
     default: {
         uint64_t asid = c->cp0_entry_hi & ASID_MASK;
+        /* coverage: n64/modes vr4300.tlb.tlbp */
         c->cp0_index = UINT64_C(0x80000000);
         for (unsigned i = 0; i < RL_MIPS_TLB_ENTRIES; i++) {
             const rl_mips_tlb_entry *e = &c->tlb[i];

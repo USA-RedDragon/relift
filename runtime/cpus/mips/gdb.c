@@ -62,6 +62,7 @@ static const char g_xml[] =
 
 /** @brief Registers gdb numbers (0 to 71). */
 #define NREGS 72
+/* coverage: n64/modes vr4300.fpu.fcr */
 /** @brief The VR4300's FCR0 (implementation and revision). */
 #define VR4300_FIR 0xB00u
 

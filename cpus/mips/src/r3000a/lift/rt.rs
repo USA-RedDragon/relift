@@ -20,6 +20,7 @@
 //!   is in flight across a block boundary only: a load that is the last
 //!   instruction of a block leaves with its register in `LoadReg` and its
 //!   value in `LoadVal` (see [`St::pending_out`]), and a block entered with
+// coverage: ps1/modes cpu.delay.load
 //!   a load in flight ([`St::with_pending`]) applies it after its first
 //!   instruction, dropped when that instruction wrote the same register.
 //!   A block that does not take a load in flight reads and writes

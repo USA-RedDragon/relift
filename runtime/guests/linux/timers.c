@@ -174,9 +174,11 @@ static int64_t sys_setitimer(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 
 lx_sys_fn *lx_timer_call(uint32_t nr)
 {
+    /* coverage:region linux/syscalls-arm64 */
     switch (nr) {
     case NR_getitimer: return sys_getitimer;
     case NR_setitimer: return sys_setitimer;
     default: return NULL;
     }
+    /* coverage:end */
 }

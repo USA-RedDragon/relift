@@ -84,6 +84,7 @@ static void put64(uint64_t *x, bool high, uint32_t v, uint32_t mask)
     *x = (*x & ~m64) | ((uint64_t)v << sh & m64);
 }
 
+/* coverage: nds/registers arm9:0x040002A0 arm9:0x040002A8 arm9:0x040002B4 */
 uint32_t nds_math_read(rl_nds *m, uint32_t off, uint64_t now)
 {
     const nds_math *u = &m->math;
@@ -114,6 +115,8 @@ uint32_t nds_math_read(rl_nds *m, uint32_t off, uint64_t now)
     }
 }
 
+/* coverage: nds/registers arm9:0x04000280 arm9:0x04000290 arm9:0x04000298 arm9:0x040002B0 */
+/* coverage: nds/registers arm9:0x040002B8 */
 void nds_math_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t now)
 {
     nds_math *u = &m->math;

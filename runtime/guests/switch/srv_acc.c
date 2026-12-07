@@ -130,12 +130,14 @@ static rl_result profile_no_image(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=acc:u0:IProfile: */
 static const rl_ipc_cmd profile_cmds[] = {
     { 0, "Get", profile_get },
     { 1, "GetBase", profile_get_base },
     { 10, "GetImageSize", profile_no_image },
     { 11, "LoadImage", profile_no_image },
 };
+/* coverage:end */
 
 static const rl_ipc_class profile_class = { "nn::account::profile::IProfile", profile_cmds, AM_N(profile_cmds),
                                             0, NULL };
@@ -172,11 +174,13 @@ static rl_result manager_get_account_id(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=acc:u0:IManagerForApplication: */
 static const rl_ipc_cmd manager_cmds[] = {
     { 0, "CheckAvailability", manager_check_availability },
     { 1, "GetAccountId", manager_get_account_id },
     RL_SRV_STUB(160, "StoreOpenContext"),
 };
+/* coverage:end */
 
 static const rl_ipc_class manager_class = { "nn::account::baas::IManagerForApplication", manager_cmds,
                                             AM_N(manager_cmds), 0, NULL };
@@ -196,6 +200,7 @@ static rl_result check_uid(rl_ipc_req *r)
     return read_uid(r, &u);
 }
 
+/* coverage:region switch/ipc kind=entries prefix=acc:u0: */
 static const rl_ipc_cmd service_cmds[] = {
     { 0, "GetUserCount", get_user_count },
     { 1, "GetUserExistence", get_user_existence },
@@ -217,6 +222,7 @@ static const rl_ipc_cmd service_cmds[] = {
     { 150, "IsUserAccountSwitchLocked", out_false },
     RL_SRV_STUB(160, "InitializeApplicationInfoV2"),
 };
+/* coverage:end */
 
 static const rl_ipc_class service_class = { "nn::account::IAccountServiceForApplication", service_cmds,
                                             AM_N(service_cmds), 0, NULL };

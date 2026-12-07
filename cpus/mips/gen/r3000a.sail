@@ -203,16 +203,27 @@ register BPCM : bits(32)
 
 val cp0_read : bits(5) -> bits(32)
 function cp0_read (rd) = match rd {
+  // coverage: ps1/modes cop0.r3
   0b00011 => BPC,
+  // coverage: ps1/modes cop0.r5
   0b00101 => BDA,
+  // coverage: ps1/modes cop0.r6
   0b00110 => JUMPDEST,
+  // coverage: ps1/modes cop0.r7
   0b00111 => DCIC,
+  // coverage: ps1/modes cop0.r8
   0b01000 => CP0BadVAddr[31 .. 0],
+  // coverage: ps1/modes cop0.r9
   0b01001 => BDAM,
+  // coverage: ps1/modes cop0.r11
   0b01011 => BPCM,
+  // coverage: ps1/modes cop0.r12
   0b01100 => CP0Status.bits,
+  // coverage: ps1/modes cop0.r13
   0b01101 => CP0Cause.bits,
+  // coverage: ps1/modes cop0.r14
   0b01110 => CP0EPC[31 .. 0],
+  // coverage: ps1/modes cop0.r15
   0b01111 => 0x00000002,
   _ => 0x00000000
 }
@@ -229,6 +240,7 @@ function cp0_write (rd, v) = match rd {
     MIPS_Cp0Sync()
   },
   0b01101 => {
+    // coverage: ps1/modes cop0.swirq
     CP0Cause = Mk_CauseReg((CP0Cause.bits & 0xFFFFFCFF) | (v & 0x00000300));
     MIPS_Cp0Sync()
   },
@@ -248,6 +260,7 @@ function clause execute (MTC0(rt, rd, sel, double)) = {
 union clause ast = RFE : unit
 function clause decode (0b01000010000000000000000000010000) = Some(RFE())
 function clause assembly (RFE()) = "rfe"
+// coverage: ps1/modes cop0.rfe
 function clause execute (RFE()) = {
   checkCP0Access();
   let sr = CP0Status.bits;

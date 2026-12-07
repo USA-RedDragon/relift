@@ -180,6 +180,7 @@ static rl_result not_answered(rl_ipc_req *r)
     return AUDIO_OPERATION_FAILED;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=auddmg:u:IUserSession: */
 static const rl_ipc_cmd session_cmds[] = {
     { 0, "ListVirtualDeviceNames", list_virtual_device_names },
     { 100, "GetDefaultVirtualDeviceName", get_default_virtual_device_name },
@@ -200,6 +201,7 @@ static const rl_ipc_cmd session_cmds[] = {
     { 2301, "GetCaptureDeviceProfile", not_answered },
     { 3000, "AttachInjectionStream", not_answered },
 };
+/* coverage:end */
 
 static const rl_ipc_class session_class = { "nn::audio::devmgr::IUserSession", session_cmds,
                                             sizeof session_cmds / sizeof session_cmds[0], 0, NULL };
@@ -217,9 +219,11 @@ static rl_result create_user_session(rl_ipc_req *r)
     return o ? rl_ipc_push_object(r, o) : KR_OUT_OF_RESOURCE;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=auddmg:u: */
 static const rl_ipc_cmd manager_cmds[] = {
     { 0, "CreateUserSession", create_user_session },
 };
+/* coverage:end */
 
 static const rl_ipc_class manager_class = { "nn::audio::devmgr::IUserSessionManager", manager_cmds,
                                             sizeof manager_cmds / sizeof manager_cmds[0], 0, NULL };

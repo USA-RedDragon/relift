@@ -15,7 +15,9 @@ enum {
     PLATFORM_CALL = 0x80000000u,
     MAC_ENOSYS = 78,
     KERN_FAILURE = 5,
+    /* coverage: macos/mach-traps -3 */
     ARM_TRAP_ABSTIME = 3,
+    /* coverage: macos/mach-traps -4 */
     ARM_TRAP_CONTTIME = 4,
 };
 
@@ -95,6 +97,7 @@ int rl_svc(rl_ctx *c, uint8_t *mem, uint32_t imm)
             c->x[0] = c->tpidrro_el0;
         return RL_OK;
     }
+    /* coverage: macos/bsd-syscalls 0 */
     if (nr == 0) {
         for (int i = 0; i < 7; i++)
             a[i] = c->x[i + 1];
@@ -313,33 +316,61 @@ static uint64_t t_timebase_info(rl_ctx *c, const uint64_t a[8])
 /** @brief The Mach traps the layer answers, by trap number: one handler per number, each entry naming the xnu trap it
  * answers (tests/test_macos.c checks every name against names.c, from xnu's mach_trap_table). */
 static const mac_trap mach_traps[] = {
+    /* coverage: macos/mach-traps 10 */
     [10] = { "_kernelrpc_mach_vm_allocate_trap", t_vm_allocate },
+    /* coverage: macos/mach-traps 12 */
     [12] = { "_kernelrpc_mach_vm_deallocate_trap", t_success },
+    /* coverage: macos/mach-traps 14 */
     [14] = { "_kernelrpc_mach_vm_protect_trap", t_vm_protect },
+    /* coverage: macos/mach-traps 15 */
     [15] = { "_kernelrpc_mach_vm_map_trap", t_vm_map },
+    /* coverage: macos/mach-traps 16 */
     [16] = { "_kernelrpc_mach_port_allocate_trap", t_port_allocate },
+    /* coverage: macos/mach-traps 18 */
     [18] = { "_kernelrpc_mach_port_deallocate_trap", t_success },
+    /* coverage: macos/mach-traps 19 */
     [19] = { "_kernelrpc_mach_port_mod_refs_trap", t_success },
+    /* coverage: macos/mach-traps 21 */
     [21] = { "_kernelrpc_mach_port_insert_right_trap", t_success },
+    /* coverage: macos/mach-traps 24 */
     [24] = { "_kernelrpc_mach_port_construct_trap", t_port_construct },
+    /* coverage: macos/mach-traps 25 */
     [25] = { "_kernelrpc_mach_port_destruct_trap", t_success },
+    /* coverage: macos/mach-traps 26 */
     [26] = { "mach_reply_port", t_new_port },
+    /* coverage: macos/mach-traps 27 */
     [27] = { "thread_self_trap", t_thread_self },
+    /* coverage: macos/mach-traps 28 */
     [28] = { "task_self_trap", t_task_self },
+    /* coverage: macos/mach-traps 29 */
     [29] = { "host_self_trap", t_host_self },
+    /* coverage: macos/mach-traps 33 */
     [33] = { "semaphore_signal_trap", t_sem_signal },
+    /* coverage: macos/mach-traps 34 */
     [34] = { "semaphore_signal_all_trap", t_sem_signal_all },
+    /* coverage: macos/mach-traps 35 */
     [35] = { "semaphore_signal_thread_trap", t_success },
+    /* coverage: macos/mach-traps 36 */
     [36] = { "semaphore_wait_trap", t_sem_wait },
+    /* coverage: macos/mach-traps 37 */
     [37] = { "semaphore_wait_signal_trap", t_sem_wait_signal },
+    /* coverage: macos/mach-traps 38 */
     [38] = { "semaphore_timedwait_trap", t_sem_timedwait },
+    /* coverage: macos/mach-traps 39 */
     [39] = { "semaphore_timedwait_signal_trap", t_sem_timedwait_signal },
+    /* coverage: macos/mach-traps 41 */
     [41] = { "_kernelrpc_mach_port_guard_trap", t_success },
+    /* coverage: macos/mach-traps 42 */
     [42] = { "_kernelrpc_mach_port_unguard_trap", t_success },
+    /* coverage: macos/mach-traps 47 */
     [47] = { "mach_msg2_trap", t_mach_msg2 },
+    /* coverage: macos/mach-traps 50 */
     [50] = { "thread_get_special_reply_port", t_new_port },
+    /* coverage: macos/mach-traps 59 */
     [59] = { "swtch_pri", t_success },
+    /* coverage: macos/mach-traps 61 */
     [61] = { "thread_switch", t_success },
+    /* coverage: macos/mach-traps 89 */
     [89] = { "mach_timebase_info_trap", t_timebase_info },
 };
 

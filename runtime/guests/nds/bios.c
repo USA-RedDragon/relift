@@ -328,19 +328,24 @@ rl_nds_swi_status rl_nds_bios_swi(rl_nds *m, unsigned cpu, unsigned number, uint
     nds_bios_env e = {.m = m, .cpu = cpu, .hooks = hooks};
     number &= 0xFFu;
     if (!valid(cpu, number))
+        /* coverage: nds/modes swi.other */
         return RL_NDS_SWI_INVALID;
     nds_bios_cycles(&e, RL_NDS_BIOS_CALL_CYCLES);
     switch (number) {
     case 0x00:
+        /* coverage: nds/modes swi.arm9.0x00 swi.arm7.0x00 */
         swi_soft_reset(&e, reset);
         return RL_NDS_SWI_RESET;
     case 0x03:
+        /* coverage: nds/modes swi.arm9.0x03 swi.arm7.0x03 */
         swi_wait_by_loop(&e, r);
         break;
     case 0x04:
+        /* coverage: nds/modes swi.arm9.0x04 swi.arm7.0x04 */
         return swi_intr_wait(&e, r);
     case 0x05: {
         uint32_t args[4] = {1, 1, r[2], r[3]};
+        /* coverage: nds/modes swi.arm9.0x05 swi.arm7.0x05 */
         rl_nds_swi_status st = swi_intr_wait(&e, args);
         r[0] = args[0];
         r[1] = args[1];
@@ -352,73 +357,96 @@ rl_nds_swi_status rl_nds_bios_swi(rl_nds *m, unsigned cpu, unsigned number, uint
                 return RL_NDS_SWI_HANG;
             r[0] = 0;
         }
+        /* coverage: nds/modes swi.arm9.0x06 swi.arm7.0x06 */
         return cpu_halt(&e, 0x80u) ? RL_NDS_SWI_OK : RL_NDS_SWI_STOP;
     case 0x07:
+        /* coverage: nds/modes swi.arm7.0x07 */
         return cpu_halt(&e, 0xC0u) ? RL_NDS_SWI_OK : RL_NDS_SWI_STOP;
     case 0x08:
+        /* coverage: nds/modes swi.arm7.0x08 */
         swi_sound_bias(&e, r);
         break;
     case 0x09:
+        /* coverage: nds/modes swi.arm9.0x09 swi.arm7.0x09 */
         if (!swi_div(r))
             return RL_NDS_SWI_HANG;
         nds_bios_work(&e, NDS_W_DIV, 1);
         break;
     case 0x0B:
+        /* coverage: nds/modes swi.arm9.0x0B swi.arm7.0x0B */
         nds_bios_cpu_set(&e, r);
         break;
     case 0x0C:
+        /* coverage: nds/modes swi.arm9.0x0C swi.arm7.0x0C */
         nds_bios_cpu_fast_set(&e, r);
         break;
     case 0x0D:
+        /* coverage: nds/modes swi.arm9.0x0D swi.arm7.0x0D */
         swi_sqrt(r);
         nds_bios_work(&e, NDS_W_SQRT, 1);
         break;
     case 0x0E:
+        /* coverage: nds/modes swi.arm9.0x0E swi.arm7.0x0E */
         swi_crc16(&e, r);
         break;
     case 0x0F:
+        /* coverage: nds/modes swi.arm9.0x0F swi.arm7.0x0F */
         swi_is_debugger(&e, r);
         break;
     case 0x10:
+        /* coverage: nds/modes swi.arm9.0x10 swi.arm7.0x10 */
         nds_bios_bit_unpack(&e, r);
         break;
     case 0x11:
+        /* coverage: nds/modes swi.arm9.0x11 swi.arm7.0x11 */
         nds_bios_lz77(&e, r, false);
         break;
     case 0x12:
+        /* coverage: nds/modes swi.arm9.0x12 swi.arm7.0x12 */
         nds_bios_lz77(&e, r, true);
         break;
     case 0x13:
+        /* coverage: nds/modes swi.arm9.0x13 swi.arm7.0x13 */
         nds_bios_huff(&e, r);
         break;
     case 0x14:
+        /* coverage: nds/modes swi.arm9.0x14 swi.arm7.0x14 */
         nds_bios_rl(&e, r, false);
         break;
     case 0x15:
+        /* coverage: nds/modes swi.arm9.0x15 swi.arm7.0x15 */
         nds_bios_rl(&e, r, true);
         break;
     case 0x16:
+        /* coverage: nds/modes swi.arm9.0x16 */
         nds_bios_diff8(&e, r);
         break;
     case 0x18:
+        /* coverage: nds/modes swi.arm9.0x18 */
         nds_bios_diff16(&e, r);
         break;
     case 0x1A:
+        /* coverage: nds/modes swi.arm7.0x1A */
         r[0] = rl_nds_bios_sine(r[0]);
         break;
     case 0x1B:
+        /* coverage: nds/modes swi.arm7.0x1B */
         r[0] = rl_nds_bios_pitch(r[0]);
         break;
     case 0x1C:
+        /* coverage: nds/modes swi.arm7.0x1C */
         r[0] = rl_nds_bios_volume(r[0]);
         break;
     case 0x1D:
+        /* coverage: nds/modes swi.arm7.0x1D */
         nds_bios_boot_procs(&e, r);
         return RL_NDS_SWI_UNKNOWN_RESULT;
     case 0x1F:
         if (cpu == RL_NDS_ARM9)
+            /* coverage: nds/modes swi.arm9.0x1F */
             nds_bios_st(&e, 0x04000300u, 4, r[0], false);
         else
+            /* coverage: nds/modes swi.arm7.0x1F */
             return nds_bios_custom_halt(&e, r[2]);
         break;
     default:
@@ -427,6 +455,7 @@ rl_nds_swi_status rl_nds_bios_swi(rl_nds *m, unsigned cpu, unsigned number, uint
     return RL_NDS_SWI_OK;
 }
 
+/* coverage: nds/modes swi.bios.rom */
 uint32_t rl_nds_bios_read(unsigned cpu, uint32_t addr, unsigned size)
 {
     (void)addr;

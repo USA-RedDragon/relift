@@ -42,10 +42,12 @@ void sms_tms_reset(sms_tms *t)
         t->objects[k].y = 0xD0;
 }
 
+/* coverage: sms/modes vdp.tms.g1 vdp.tms.g2 vdp.tms.text vdp.tms.multi */
 static uint8_t bg_pixel(const sms_tms *t, unsigned x, unsigned y)
 {
     switch (t->video_mode) {
     case 0: {
+        /* coverage: sms/registers tms:r2 */
         uint8_t pattern = vram_at(t, (x >> 3) | (y >> 3) << 5 | (uint32_t)(t->name_table & 15u) << 10);
         uint32_t pa = (y & 7u) | (uint32_t)pattern << 3 | (uint32_t)(t->pattern_table & 7u) << 11;
         uint8_t color = vram_at(t, (uint32_t)(pattern >> 3) | (uint32_t)t->color_table << 6);
@@ -106,6 +108,7 @@ static void sprite_setup(sms_tms *t, unsigned voffset)
             pattern &= (uint8_t)~3u;
         if (valid == 4) {
             t->overflow = true;
+            /* coverage: sms/modes vdp.sprites.tms */
             t->overflow_index = (uint8_t)index;
             break;
         }
@@ -212,6 +215,7 @@ uint64_t sms_tms_next_irq(const sms_tms *t)
     return sms_tms_frame_edge(t);
 }
 
+/* coverage: sms/registers tms:status */
 uint8_t sms_tms_status(sms_tms *t)
 {
     t->control_latch = 0;
@@ -247,15 +251,18 @@ static void reg(sms_tms *t, unsigned r, uint8_t data)
 {
     switch (r) {
     case 0:
+        /* coverage: sms/registers tms:r0 */
         t->external_sync = data & 1u;
         t->video_mode = (uint8_t)((t->video_mode & ~4u) | ((data >> 1) & 1u) << 2);
         break;
     case 1:
+        /* coverage: sms/registers tms:r1 */
         t->sprite_zoom = data & 1u;
         t->sprite_size = (data >> 1) & 1u;
         t->video_mode = (uint8_t)((t->video_mode & ~3u) | ((data >> 3) & 1u) << 1 | ((data >> 4) & 1u));
         t->frame_enable = (data >> 5) & 1u;
         t->display = (data >> 6) & 1u;
+        /* coverage: sms/registers tms:vramsize */
         t->vram_mode = (data >> 7) & 1u;
         poll(t);
         break;
@@ -263,24 +270,30 @@ static void reg(sms_tms *t, unsigned r, uint8_t data)
         t->name_table = data & 15u;
         break;
     case 3:
+        /* coverage: sms/registers tms:r3 */
         t->color_table = data;
         break;
     case 4:
+        /* coverage: sms/registers tms:r4 */
         t->pattern_table = data & 7u;
         break;
     case 5:
+        /* coverage: sms/registers tms:r5 */
         t->sprite_attr = data & 0x7Fu;
         break;
     case 6:
+        /* coverage: sms/registers tms:r6 */
         t->sprite_pattern = data & 7u;
         break;
     default:
+        /* coverage: sms/registers tms:r7 */
         t->background = data & 15u;
         t->foreground = data >> 4;
         break;
     }
 }
 
+/* coverage: sms/registers tms:data */
 void sms_tms_control(sms_tms *t, uint8_t data)
 {
     if (t->control_latch == 0) {

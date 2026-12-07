@@ -39,6 +39,7 @@ uint32_t rl_r3000a_exception(rl_ctx *c, uint32_t code, uint32_t pc, bool in_dela
 {
     g_stats.exceptions++;
     rl_r3000a_land_load(c);
+    /* coverage: ps1/modes cop0.cause */
     uint32_t cause = c->cp0_cause & ~(uint32_t)(RL_R3000A_CAUSE_EXC | RL_R3000A_CAUSE_CE | RL_R3000A_CAUSE_BD);
     cause |= (code & 31u) << 2 | (ce & 3u) << 28;
     if (in_delay)
@@ -47,6 +48,7 @@ uint32_t rl_r3000a_exception(rl_ctx *c, uint32_t code, uint32_t pc, bool in_dela
     c->cp0_cause = cause;
     uint32_t sr = c->cp0_status;
     c->cp0_status = (sr & ~(uint32_t)RL_R3000A_SR_STACK) | ((sr << 2) & (uint32_t)RL_R3000A_SR_STACK);
+    /* coverage: ps1/modes cop0.vector */
     return (sr & RL_R3000A_SR_BEV) ? RL_R3000A_VECTOR_ROM : RL_R3000A_VECTOR_RAM;
 }
 
@@ -67,6 +69,7 @@ uint32_t rl_r3000a_reset(rl_ctx *c)
 
 bool rl_r3000a_irq_pending(const rl_ctx *c)
 {
+    /* coverage: ps1/modes cop0.sr */
     if (!(c->cp0_status & RL_R3000A_SR_IEC))
         return false;
     return (c->cp0_cause & c->cp0_status & RL_R3000A_CAUSE_IP) != 0;

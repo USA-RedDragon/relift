@@ -400,6 +400,7 @@ static rl_result mgr_destroy_managed(rl_ipc_req *r)
     return vi_layer_destroy_managed(id);
 }
 
+/* coverage:region switch/ipc kind=entries prefix=vi:m:IManagerDisplayService: */
 static const rl_ipc_cmd manager_cmds[] = {
     { 1102, "GetDisplayResolution", get_display_resolution },
     { 2010, "CreateManagedLayer", mgr_create_managed },
@@ -411,6 +412,7 @@ static const rl_ipc_cmd manager_cmds[] = {
     RL_SRV_STUB(6002, "SetLayerVisibility"),
     RL_SRV_STUB(7000, "SetContentVisibility"),
 };
+/* coverage:end */
 
 static const rl_ipc_class manager_class = { "IManagerDisplayService", manager_cmds, sizeof manager_cmds / sizeof manager_cmds[0], 0, free };
 
@@ -619,6 +621,7 @@ static rl_result d_vsync(rl_ipc_req *r) { return vsync_event(r, false); }
 
 static rl_result d_vsync_debug(rl_ipc_req *r) { return vsync_event(r, true); }
 
+/* coverage:region switch/ipc kind=entries prefix=vi:u:IApplicationDisplayService: */
 static const rl_ipc_cmd display_cmds[] = {
     { 100, "GetRelayService", d_relay },
     { 101, "GetSystemDisplayService", d_system },
@@ -641,6 +644,7 @@ static const rl_ipc_cmd display_cmds[] = {
     { 5202, "GetDisplayVsyncEvent", d_vsync },
     { 5203, "GetDisplayVsyncEventForDebug", d_vsync_debug },
 };
+/* coverage:end */
 
 static const rl_ipc_class display_class = { "IApplicationDisplayService", display_cmds, sizeof display_cmds / sizeof display_cmds[0], 0, free };
 
@@ -671,7 +675,9 @@ static rl_result root_user(rl_ipc_req *r) { return get_display_service(r, allow_
 static rl_result root_system(rl_ipc_req *r) { return get_display_service(r, allow_system, VI_TYPE_SYSTEM); }
 static rl_result root_manager(rl_ipc_req *r) { return get_display_service(r, allow_manager, VI_TYPE_MANAGER); }
 
+/* coverage:region switch/ipc kind=entries prefix=vi:u: */
 static const rl_ipc_cmd user_cmds[] = { { 0, "GetDisplayService", root_user } };
+/* coverage:end */
 static const rl_ipc_cmd system_root_cmds[] = { { 1, "GetDisplayService", root_system } };
 static const rl_ipc_cmd manager_root_cmds[] = { { 2, "GetDisplayService", root_manager } };
 

@@ -30,10 +30,12 @@
 static n64_bsd *bsd_for(rl_n64 *m, uint32_t a)
 {
     uint32_t hi = a >> 24;
+    /* coverage: n64/modes pi.domain1 pi.domain2 */
     return (hi == 0x05u || (hi >= 0x08u && hi <= 0x0Fu)) ? &m->pi.bsd[1] : &m->pi.bsd[0];
 }
 
 /** @brief The CPU ticks of a DMA of len bytes (len already rounded) starting at cart address a: ares counts RCP cycles, 1.5 ticks each. */
+/* coverage: n64/modes pi.dma.timing */
 static uint32_t duration(rl_n64 *m, uint32_t a, uint32_t len)
 {
     n64_bsd *bsd = bsd_for(m, a);
@@ -67,16 +69,19 @@ static uint32_t duration(rl_n64 *m, uint32_t a, uint32_t len)
 }
 
 /** @brief Cartridge to RDRAM, in ares' block shape: 128-byte blocks that stop at 2 KiB rows, the first block's short form. */
+/* coverage: n64/modes pi.dma.cart-to-ram */
 static void dma_write(rl_n64 *m)
 {
     int32_t length = (int32_t)m->pi.wr_len + 1;
     int32_t max_block = 128;
     uint32_t dram0 = m->pi.dram, cart0 = m->pi.cart;
+    /* coverage: n64/modes pi.dma.page-crossing */
     uint32_t page_mask = (1u << (bsd_for(m, m->pi.cart)->page_size + 2u)) - 1u;
     bool selected = false;
     uint8_t buf[128];
     while (length > 0) {
         int32_t misalign = (int32_t)(m->pi.dram & 7u);
+        /* coverage: n64/modes pi.dma.rdram-row */
         int32_t row_end = 0x800 - (int32_t)(m->pi.dram & 0x7FFu);
         int32_t block = max_block - misalign < row_end ? max_block - misalign : row_end;
         int32_t cur = length < block ? length : block;
@@ -105,6 +110,7 @@ static void dma_write(rl_n64 *m)
 }
 
 /** @brief RDRAM to the cartridge: to the save memory in domain 2, and to nothing on the ROM. */
+/* coverage: n64/modes pi.dma.ram-to-cart */
 static void dma_read(rl_n64 *m)
 {
     uint32_t len = (m->pi.rd_len | 1u) + 1u;
@@ -127,6 +133,7 @@ static void dma_done(rl_sched *s, rl_event *e, uint64_t when)
     rl_n64 *m = e->opaque;
     m->pi.busy = false;
     m->pi.interrupt = true;
+    /* coverage: n64/modes pi.interrupt */
     rl_n64_mi_raise(m, RL_N64_IRQ_PI);
 }
 
@@ -174,32 +181,39 @@ uint32_t rl_n64_pi_read(rl_n64 *m, unsigned i)
 void rl_n64_pi_write(rl_n64 *m, unsigned i, uint32_t v)
 {
     if (i != 4 && (m->pi.busy || m->pi.io_busy)) {
+        /* coverage: n64/modes pi.dma.error */
         m->pi.error = true;
         return;
     }
     switch (i) {
     case 0:
+        /* coverage: n64/registers 0x04600000 */
         m->pi.dram = v & 0xFFFFFEu;
         break;
     case 1:
+        /* coverage: n64/registers 0x04600004 */
         m->pi.cart = v & ~1u;
         break;
     case 2:
+        /* coverage: n64/registers 0x04600008 */
         m->pi.rd_len = v & 0xFFFFFFu;
         m->pi.busy = true;
         rl_sched_post(m->s, &m->pi.done, rl_n64_now(m) + duration(m, m->pi.cart, (m->pi.rd_len | 1u) + 1u));
         dma_read(m);
         break;
     case 3:
+        /* coverage: n64/registers 0x0460000C */
         m->pi.wr_len = v & 0xFFFFFFu;
         m->pi.busy = true;
         m->stats.pi_dmas++;
+        /* coverage: n64/modes pi.dma.odd-length */
         rl_sched_post(m->s, &m->pi.done, rl_n64_now(m) + duration(m, m->pi.cart, (m->pi.wr_len | 1u) + 1u));
         dma_write(m);
         break;
     case 4:
         if (v & 1u) {
             m->pi.busy = false;
+            /* coverage: n64/registers 0x04600010 */
             m->pi.error = false;
             rl_sched_cancel(m->s, &m->pi.done);
         }
@@ -210,22 +224,28 @@ void rl_n64_pi_write(rl_n64 *m, unsigned i, uint32_t v)
         break;
     case 5:
     case 9:
+        /* coverage: n64/registers 0x04600014 0x04600024 */
         m->pi.bsd[i == 9].latency = (uint8_t)v;
         break;
     case 6:
     case 10:
+        /* coverage: n64/registers 0x04600018 0x04600028 */
         m->pi.bsd[i == 10].pulse_width = (uint8_t)v;
         break;
     case 7:
+        /* coverage: n64/registers 0x0460001C */
         m->pi.bsd[0].page_size = (uint8_t)(v & 0xFu);
         break;
     case 11:
+        /* coverage: n64/registers 0x0460002C */
         m->pi.bsd[1].page_size = (uint8_t)v;
         break;
     case 8:
+        /* coverage: n64/registers 0x04600020 */
         m->pi.bsd[0].release = (uint8_t)(v & 3u);
         break;
     case 12:
+        /* coverage: n64/registers 0x04600030 */
         m->pi.bsd[1].release = (uint8_t)v;
         break;
     default:

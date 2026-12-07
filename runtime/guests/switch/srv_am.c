@@ -325,6 +325,7 @@ static rl_result px_applet_common_functions(rl_ipc_req *r)
     return am_push_object(r, am_new_empty(&am_applet_common_functions_class));
 }
 
+/* coverage:region switch/ipc kind=entries prefix=appletOE:IApplicationProxy: */
 static const rl_ipc_cmd application_proxy_cmds[] = {
     { 0, "GetCommonStateGetter", px_common_state_getter },
     { 1, "GetSelfController", px_self_controller },
@@ -335,6 +336,7 @@ static const rl_ipc_cmd application_proxy_cmds[] = {
     { 20, "GetApplicationFunctions", px_application_functions },
     { 1000, "GetDebugFunctions", px_debug_functions },
 };
+/* coverage:end */
 
 static rl_result px_performance_functions(rl_ipc_req *r) { return am_push_object(r, am_new_performance_functions()); }
 static rl_result px_graphics_scaling_functions(rl_ipc_req *r)
@@ -342,6 +344,7 @@ static rl_result px_graphics_scaling_functions(rl_ipc_req *r)
     return am_push_object(r, am_new_graphics_scaling_functions());
 }
 
+/* coverage:region switch/ipc kind=entries prefix=appletOE:IApplicationProxy: */
 static const rl_ipc_cmd application_proxy2_cmds[] = {
     { 0, "GetCommonStateGetter", px_common_state_getter },
     { 1, "GetSelfController", px_self_controller },
@@ -354,6 +357,7 @@ static const rl_ipc_cmd application_proxy2_cmds[] = {
     { 60, "GetGraphicsScalingParametersFunctions", px_graphics_scaling_functions },
     { 1000, "GetDebugFunctions", px_debug_functions },
 };
+/* coverage:end */
 
 static const rl_ipc_cmd library_proxy_cmds[] = {
     { 0, "GetCommonStateGetter", px_common_state_getter },
@@ -417,14 +421,18 @@ static rl_result ae_open_system_applet_proxy(rl_ipc_req *r) { return open_proxy(
 static rl_result ae_open_library_applet_proxy(rl_ipc_req *r) { return open_proxy(r, &library_proxy_class); }
 static rl_result ae_open_system_application_proxy(rl_ipc_req *r) { return open_proxy(r, &application_proxy_class); }
 
+/* coverage:region switch/ipc kind=entries prefix=appletOE: */
 static const rl_ipc_cmd oe_cmds[] = {
     { 0, "OpenApplicationProxy", oe_open_application_proxy },
 };
+/* coverage:end */
 
+/* coverage:region switch/ipc kind=entries prefix=appletOE: */
 static const rl_ipc_cmd oe2_cmds[] = {
     { 0, "OpenApplicationProxy", oe_open_application_proxy },
     { 10, "OpenApplicationProxy2", oe_open_application_proxy },
 };
+/* coverage:end */
 
 static const rl_ipc_cmd ae_cmds[] = {
     { 100, "OpenSystemAppletProxy", ae_open_system_applet_proxy },

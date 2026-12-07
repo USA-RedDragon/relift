@@ -151,6 +151,7 @@ static rl_result csg_set_request_exit_to_library_applet(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=appletOE:ICommonStateGetter: */
 static const rl_ipc_cmd csg_cmds[] = {
     { 0, "GetEventHandle", csg_get_event_handle },
     { 1, "ReceiveMessage", csg_receive_message },
@@ -173,6 +174,7 @@ static const rl_ipc_cmd csg_cmds[] = {
     { 300, "GetSettingsPlatformRegion", csg_get_settings_platform_region },
     { 900, "SetRequestExitToLibraryAppletAtExecuteNextProgramEnabled", csg_set_request_exit_to_library_applet },
 };
+/* coverage:end */
 
 static const rl_ipc_class csg_class = {
     "nn::am::service::ICommonStateGetter", csg_cmds, AM_N(csg_cmds), 0, csg_destroy
@@ -423,6 +425,7 @@ static rl_result sc_get_graphics_supervisor(rl_ipc_req *r)
     return rc;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=appletOE:ISelfController: */
 static const rl_ipc_cmd sc_cmds[] = {
     { 0, "Exit", sc_exit },
     { 1, "LockExit", sc_lock_exit },
@@ -457,6 +460,7 @@ static const rl_ipc_cmd sc_cmds[] = {
     { 2000, "GetGraphicsSupervisor", sc_get_graphics_supervisor },
     { 2400, "SetRtcScreenSharingAudioEnabled", sc_switch2_setting },
 };
+/* coverage:end */
 
 static const rl_ipc_class sc_class = { "nn::am::service::ISelfController", sc_cmds, AM_N(sc_cmds), 0, sc_destroy };
 
@@ -479,12 +483,14 @@ static rl_result wc_get_applet_resource_user_id(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=appletOE:IWindowController: */
 static const rl_ipc_cmd wc_cmds[] = {
     { 1, "GetAppletResourceUserId", wc_get_applet_resource_user_id },
     RL_SRV_STUB(10, "AcquireForegroundRights"),
     RL_SRV_STUB(11, "ReleaseForegroundRights"),
     RL_SRV_STUB(12, "RejectToChangeIntoBackground"),
 };
+/* coverage:end */
 
 static const rl_ipc_class wc_class = { "nn::am::service::IWindowController", wc_cmds, AM_N(wc_cmds), 0, free };
 
@@ -545,6 +551,7 @@ static rl_result ac_set_transparent_volume_rate(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=appletOE:IAudioController: */
 static const rl_ipc_cmd ac_cmds[] = {
     { 0, "SetExpectedMasterVolume", ac_set_expected_master_volume },
     { 1, "GetMainAppletExpectedMasterVolume", ac_get_main_applet_expected_master_volume },
@@ -552,6 +559,7 @@ static const rl_ipc_cmd ac_cmds[] = {
     { 3, "ChangeMainAppletMasterVolume", ac_change_main_applet_master_volume },
     { 4, "SetTransparentVolumeRate", ac_set_transparent_volume_rate },
 };
+/* coverage:end */
 
 static const rl_ipc_class ac_class = { "nn::am::service::IAudioController", ac_cmds, AM_N(ac_cmds), 0, free };
 
@@ -609,6 +617,7 @@ static rl_result dc_acquire_capture_buffer(rl_ipc_req *r)
     return AM_NOT_AVAILABLE;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=appletOE:IDisplayController: */
 static const rl_ipc_cmd dc_cmds[] = {
     { 8, "TakeScreenShotOfOwnLayer", dc_take_screenshot_of_own_layer },
     { 11, "ReleaseLastApplicationCaptureBuffer", dc_release_last_application_capture_buffer },
@@ -616,6 +625,7 @@ static const rl_ipc_cmd dc_cmds[] = {
     { 16, "AcquireLastApplicationCaptureBufferEx", dc_acquire_capture_buffer },
     { 18, "AcquireCallerAppletCaptureBufferEx", dc_acquire_capture_buffer },
 };
+/* coverage:end */
 
 static const rl_ipc_class dc_class = { "nn::am::service::IDisplayController", dc_cmds, AM_N(dc_cmds), 0, free };
 

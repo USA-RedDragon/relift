@@ -21,9 +21,12 @@ enum {
     MSGH_HDR = 24,
     MIG_BAD_ID = -303,
     MACH_SEND_INVALID_DEST = 0x10000003,
+    /* coverage: macos/mig 200 */
     HOST_INFO = 200,
+    /* coverage: macos/mig 206 */
     HOST_GET_CLOCK_SERVICE = 206,
     HOST_PRIORITY_INFO = 5,
+    /* coverage: macos/mig 3418 */
     SEMAPHORE_CREATE = 3418,
     MACH_VM_MAP = 4811,
     RECLAIM_ALLOCATE = 4822,
@@ -39,12 +42,14 @@ enum {
     KERN_NO_SPACE = 3,
     SEMAPHORE_DESTROY = 3419,
     CLOCK_GET_TIME = 1000,
+    /* coverage: macos/mig 1001 */
     CLOCK_GET_ATTRIBUTES = 1001,
     CLOCK_GET_TIME_RES = 1,
     KERN_INVALID_ARGUMENT = 4,
     SYSTEM_CLOCK_PORT = 0x803,
     BOOTSTRAP_PORT = 0xa03,
     TASK_GET_SPECIAL_PORT = 3409,
+    /* coverage: macos/mig 3410 */
     TASK_SET_SPECIAL_PORT = 3410,
     TASK_INFO = 3405,
     TASK_AUDIT_TOKEN = 15,
@@ -101,6 +106,7 @@ static uint32_t clock_service(uint64_t buf, uint32_t local, int32_t id, uint32_t
 
 /** @brief clock_get_time: the system clock counts from boot (the host's monotonic clock), the calendar clock is the
  * wall clock; a mach_timespec of 32-bit seconds and nanoseconds. */
+/* coverage: macos/mig 1000 */
 static uint32_t clock_time(uint64_t buf, uint32_t port, uint32_t local, int32_t id)
 {
     struct timespec ts;
@@ -117,6 +123,7 @@ static uint32_t clock_time(uint64_t buf, uint32_t port, uint32_t local, int32_t 
  * offset 76, copy 84, protections 88 and 92, inheritance 96. The reply as the Mac sends it (migcap.c): 44 bytes, NDR,
  * the return code and the address at 36. A request with a memory object is not answered (MIG_BAD_ID) and is named.
  */
+/* coverage: macos/mig 4811 */
 static uint32_t vm_map(uint64_t buf, uint32_t local, int32_t id)
 {
     uint32_t object = 0;
@@ -173,8 +180,10 @@ static int rr_cmp(const void *a, const void *b)
  * inside a registered range to its recovery point, then returns KERN_SUCCESS (restartable.c). The layer runs one guest
  * thread and interrupts none, so there is nothing to reset: KERN_SUCCESS, the same gap as the ranges (GAPS.md).
  */
+/* coverage: macos/mig 8001 */
 static int32_t restartable_synchronize(void) { return 0; }
 
+/* coverage: macos/mig 8000 */
 static int32_t restartable_register(uint64_t buf)
 {
     uint32_t n = 0;
@@ -217,6 +226,7 @@ int32_t mac_rr_register_at(uint64_t buf) { return restartable_register(buf); }
  * VM_RECLAIM_RESOURCE_SHORTAGE, as the Mac answered a second call (reclaimcap.c). The kernel reclaims ring entries
  * only under memory pressure or when asked; this layer never is under pressure, so it reclaims only on a flush.
  */
+/* coverage: macos/mig 4822 */
 static uint32_t reclaim_allocate(uint64_t buf, uint32_t local, int32_t id)
 {
     uint32_t len = 0, max_len = 0;
@@ -247,6 +257,7 @@ static uint32_t reclaim_allocate(uint64_t buf, uint32_t local, int32_t id)
  * bootstrap port a send right to a port standing in for launchd's. Nothing behind it answers launchd's protocol yet: a
  * message to it is refused (MACH_SEND_INVALID_DEST) and named, as for any port the layer does not serve. Any other port is not answered (MIG_BAD_ID) and named.
  */
+/* coverage: macos/mig 3409 */
 static uint32_t special_port(uint64_t buf, uint32_t local, int32_t id)
 {
     int32_t which = 0;
@@ -273,6 +284,7 @@ static uint32_t special_port(uint64_t buf, uint32_t local, int32_t id)
  * effective and real user and group, the process id; the audit session is the host session and the pid
  * version 1, a process the kernel has not reused. Any other flavor is not answered (MIG_BAD_ID) and named.
  */
+/* coverage: macos/mig 3405 */
 static uint32_t task_info_reply(uint64_t buf, uint32_t local, int32_t id)
 {
     int32_t flavor = 0;

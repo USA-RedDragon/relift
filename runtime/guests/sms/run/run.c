@@ -327,6 +327,7 @@ static int boundary(rl_ctx *c, uint8_t *mem, uint16_t pc, uint32_t tag)
         uint32_t kind;
         if (m->nmi) {
             m->nmi = false;
+            /* coverage: sms/modes cpu.irq cpu.halt */
             kind = RL_Z80_ENTRY_NMI;
             G.st.nmis++;
         } else if (c->iff1 && !c->ei && sms_int_line(m, m->cycles)) {

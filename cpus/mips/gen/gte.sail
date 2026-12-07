@@ -69,6 +69,7 @@ function sfsh (sf) = if sf then 12 else 0
 
 /* ---- FLAG */
 val setf : bits(32) -> unit
+// coverage: ps1/modes gte.flag
 function setf (m) = setgc(31, gc(31) | m)
 
 /* a sum checked to 44 bits: the MAC1..3 flags, the value sign-extended
@@ -324,6 +325,7 @@ function unr_entry (i) = {
   if t <_s 0x0000000000000000 then 0x0000000000000000 else t
 }
 
+// coverage: ps1/modes gte.unr
 val unr_divide : (bits(64), bits(64)) -> bits(64)
 function unr_divide (h, z) = {
   if h >=_u (z << 1) then { setf(0x00020000); 0x000000000001FFFF }
@@ -472,7 +474,9 @@ function gte_command (sfb, mxb, vsb, cvb, lmb, funct) = {
   let vs : int = unsigned(vsb);
   let cv : int = unsigned(cvb);
   match funct {
+    // coverage: ps1/modes gte.01
     0b000001 => rtp(0, sf, lm, true),
+    // coverage: ps1/modes gte.06
     0b000110 => {
       let sx0 = lo16s(gd(12)); let sy0 = hi16s(gd(12));
       let sx1 = lo16s(gd(13)); let sy1 = hi16s(gd(13));
@@ -481,6 +485,7 @@ function gte_command (sfb, mxb, vsb, cvb, lmb, funct) = {
         - mul(sx0, sy2) - mul(sx1, sy0) - mul(sx2, sy1);
       set_mac(0, chk32(total))
     },
+    // coverage: ps1/modes gte.0C
     0b001100 => {
       let d1 = lo16s(gc(0));
       let d2 = lo16s(gc(2));
@@ -491,24 +496,36 @@ function gte_command (sfb, mxb, vsb, cvb, lmb, funct) = {
       set_mac(1, m1); set_mac(2, m2); set_mac(3, m3);
       set_ir(1, sat_ir(1, m1, lm)); set_ir(2, sat_ir(2, m2, lm)); set_ir(3, sat_ir(3, m3, lm))
     },
+    // coverage: ps1/modes gte.10
     0b010000 => dpc(gd(6), sf, lm),
+    // coverage: ps1/modes gte.11
     0b010001 => {
       interpolate(ir(1) << 12, ir(2) << 12, ir(3) << 12, sf, lm);
       push_color()
     },
+    // coverage: ps1/modes gte.12
     0b010010 => mvmva(mx, vs, cv, sf, lm),
+    // coverage: ps1/modes gte.13
     0b010011 => { light(0, sf, lm); depth_step(sf, lm); push_color() },
+    // coverage: ps1/modes gte.14
     0b010100 => { mvmva(2, 3, 1, sf, lm); depth_step(sf, lm); push_color() },
+    // coverage: ps1/modes gte.16
     0b010110 => {
       light(0, sf, lm); depth_step(sf, lm); push_color();
       light(1, sf, lm); depth_step(sf, lm); push_color();
       light(2, sf, lm); depth_step(sf, lm); push_color()
     },
+    // coverage: ps1/modes gte.30
     0b110000 => { rtp(0, sf, lm, false); rtp(1, sf, lm, false); rtp(2, sf, lm, true) },
+    // coverage: ps1/modes gte.1B
     0b011011 => { light(0, sf, lm); color_step(sf, lm); push_color() },
+    // coverage: ps1/modes gte.1C
     0b011100 => { mvmva(2, 3, 1, sf, lm); color_step(sf, lm); push_color() },
+    // coverage: ps1/modes gte.1E
     0b011110 => { light(0, sf, lm); push_color() },
+    // coverage: ps1/modes gte.20
     0b100000 => { light(0, sf, lm); push_color(); light(1, sf, lm); push_color(); light(2, sf, lm); push_color() },
+    // coverage: ps1/modes gte.28
     0b101000 => {
       let m1 = sx32(sar(a44(1, mul(ir(1), ir(1))), sh));
       let m2 = sx32(sar(a44(2, mul(ir(2), ir(2))), sh));
@@ -516,8 +533,11 @@ function gte_command (sfb, mxb, vsb, cvb, lmb, funct) = {
       set_mac(1, m1); set_mac(2, m2); set_mac(3, m3);
       set_ir(1, sat_ir(1, m1, lm)); set_ir(2, sat_ir(2, m2, lm)); set_ir(3, sat_ir(3, m3, lm))
     },
+    // coverage: ps1/modes gte.29
     0b101001 => { depth_step(sf, lm); push_color() },
+    // coverage: ps1/modes gte.2A
     0b101010 => { dpc(gd(20), sf, lm); dpc(gd(20), sf, lm); dpc(gd(20), sf, lm) },
+    // coverage: ps1/modes gte.2D
     0b101101 => {
       let t = lo16u(gd(17)) + lo16u(gd(18)) + lo16u(gd(19));
       let raw = mul(lo16s(gc(29)), t);
@@ -528,6 +548,7 @@ function gte_command (sfb, mxb, vsb, cvb, lmb, funct) = {
       if oc != o then setf(0x00040000);
       setgd(7, oc[31 .. 0])
     },
+    // coverage: ps1/modes gte.2E
     0b101110 => {
       let t = lo16u(gd(16)) + lo16u(gd(17)) + lo16u(gd(18)) + lo16u(gd(19));
       let raw = mul(lo16s(gc(30)), t);
@@ -538,6 +559,7 @@ function gte_command (sfb, mxb, vsb, cvb, lmb, funct) = {
       if oc != o then setf(0x00040000);
       setgd(7, oc[31 .. 0])
     },
+    // coverage: ps1/modes gte.3D
     0b111101 => {
       let ir0 = lo16s(gd(8));
       let m1 = sx32(sar(a44(1, mul(ir(1), ir0)), sh));
@@ -547,6 +569,7 @@ function gte_command (sfb, mxb, vsb, cvb, lmb, funct) = {
       set_ir(1, sat_ir(1, m1, lm)); set_ir(2, sat_ir(2, m2, lm)); set_ir(3, sat_ir(3, m3, lm));
       push_color()
     },
+    // coverage: ps1/modes gte.3E
     0b111110 => {
       let ir0 = lo16s(gd(8));
       let m1 = sx32(sar(a44(1, (mac(1) << sh) + mul(ir(1), ir0)), sh));
@@ -556,6 +579,7 @@ function gte_command (sfb, mxb, vsb, cvb, lmb, funct) = {
       set_ir(1, sat_ir(1, m1, lm)); set_ir(2, sat_ir(2, m2, lm)); set_ir(3, sat_ir(3, m3, lm));
       push_color()
     },
+    // coverage: ps1/modes gte.3F
     0b111111 => {
       light(0, sf, lm); color_step(sf, lm); push_color();
       light(1, sf, lm); color_step(sf, lm); push_color();
@@ -566,6 +590,7 @@ function gte_command (sfb, mxb, vsb, cvb, lmb, funct) = {
 }
 
 /* ---- the instructions */
+// coverage: ps1/modes gte.move
 union clause ast = COP2_Move : (bits(5), regno, regno)
 function clause decode (0b010010 @ 0b00000 @ rt : regno @ rd : regno @ _ : bits(11)) =
   Some(COP2_Move(0b00000, rt, rd))
@@ -595,6 +620,7 @@ function clause execute (COP2_Cmd(sf, mx, vs, cv, lm, f)) = {
   gte_command(sf, mx, vs, cv, lm, f)
 }
 
+// coverage: ps1/modes gte.mem
 union clause ast = COP2_Mem : (bool, regno, regno, bits(16))
 function clause decode (0b110010 @ base : regno @ rt : regno @ offset : imm16) =
   Some(COP2_Mem(false, base, rt, offset))

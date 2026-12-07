@@ -37,6 +37,7 @@ enum {
  * 1500 cycles after sending a byte (counted from the begin of the first
  * bit)", which at the standard rate (byte 1088 cycles) is 1344 here.
  */
+/* coverage: ps1/modes sio.pad.ports */
 #define PAD_ACK_DELAY 0x40u
 #define CARD_ACK_DELAY 0x100u
 /** @brief psx-spx: the extra delay "of circa 31000 cycles" before the /ACK after the 7th byte of a read (original Sony cards). */
@@ -55,6 +56,7 @@ enum {
 
 static void at(rl_ps1 *m, uint32_t kind, uint64_t when);
 
+/* coverage: ps1/modes sio.fifo */
 static uint64_t bit_cycles(const ps1_sio *s)
 {
     static const uint8_t shift[4] = {0, 0, 4, 6};
@@ -65,6 +67,7 @@ static uint64_t bit_cycles(const ps1_sio *s)
 static bool cs_low(const ps1_sio *s, uint32_t port) { return (s->ctrl & CR_DTR) && ((s->ctrl & CR_PORT) ? 1u : 0u) == port; }
 
 /** @brief IRQ7 when an enabled condition holds (psx-spx: acknowledging with CR bit 4 while one still holds raises it again at once). */
+/* coverage: ps1/modes sio.irq */
 static void update_irq(rl_ps1 *m)
 {
     ps1_sio *s = &m->sio;
@@ -92,6 +95,7 @@ static void reply(ps1_sio_dev *d, const uint8_t *b, uint32_t n)
 static void reply1(ps1_sio_dev *d, uint8_t b) { reply(d, &b, 1); }
 
 /** @brief The digital pad (SCPH-1080) takes byte o: 01h 42h gets its ID 5A41h and the two button bytes (a pressed button reads 0); anything else ends the exchange (inferred, from the oracle: a digital pad answers no other command). */
+/* coverage: ps1/modes sio.pad.digital */
 static void pad_byte(ps1_sio_pad *p, uint8_t o)
 {
     ps1_sio_dev *d = &p->dev;
@@ -125,6 +129,7 @@ static void card_byte(ps1_sio_card *c, uint8_t o)
     int32_t ph = d->phase;
     if (ph == 0) {
         if (o == 0x81) {
+            /* coverage: ps1/modes sio.card.flag */
             reply1(d, c->flag);
             d->phase = 1;
         } else {
@@ -138,6 +143,7 @@ static void card_byte(ps1_sio_card *c, uint8_t o)
             reply1(d, 0x5A);
             d->phase = 2;
         } else if (o == 'S') {
+            /* coverage: ps1/modes sio.card.id */
             static const uint8_t id[8] = {0x5A, 0x5D, 0x5C, 0x5D, 0x04, 0x00, 0x00, 0x80};
             reply(d, id, 8);
             d->phase = -2;
@@ -197,6 +203,7 @@ static void card_byte(ps1_sio_card *c, uint8_t o)
             d->phase = 105;
             return;
         }
+        /* coverage: ps1/modes sio.card.read */
         case 105:
             reply(d, c->pending, 130);
             d->phase = -2;
@@ -232,6 +239,7 @@ static void card_byte(ps1_sio_card *c, uint8_t o)
     } else if (ph == 205) {
         uint8_t end;
         if (c->xor != c->wxor) {
+            /* coverage: ps1/modes sio.card.write */
             end = 'N';
         } else if (c->addr >= 0x400u) {
             end = 0xFF;
@@ -447,6 +455,7 @@ static uint8_t rx_pop(ps1_sio *s)
     return b;
 }
 
+/* coverage: ps1/registers 0x1F801040 0x1F801044 0x1F801048 0x1F80104A 0x1F80104E */
 uint32_t ps1_sio_read(rl_ps1 *m, uint32_t paddr, uint32_t size)
 {
     ps1_sio *s = &m->sio;
@@ -551,6 +560,7 @@ void rl_ps1_set_sio_trace(rl_ps1 *m, void (*trace)(void *user, uint8_t out, uint
 
 void rl_ps1_card_format(uint8_t *data)
 {
+    /* coverage: ps1/modes sio.card.format */
     memset(data, 0, RL_PS1_CARD_SIZE);
     for (uint32_t f = 0; f < 64; f++) {
         uint8_t *b = data + f * 128u;

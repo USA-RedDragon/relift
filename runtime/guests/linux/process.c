@@ -416,6 +416,7 @@ static int64_t sys_getsid(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 
 lx_sys_fn *lx_process_call(uint32_t nr)
 {
+    /* coverage:region linux/syscalls-arm64 */
     switch (nr) {
     case NR_execve: return sys_execve;
     case NR_wait4: return sys_wait4;
@@ -425,4 +426,5 @@ lx_sys_fn *lx_process_call(uint32_t nr)
     case NR_getsid: return sys_getsid;
     default: return NULL;
     }
+    /* coverage:end */
 }

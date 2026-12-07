@@ -1,3 +1,4 @@
+/* coverage: nds/modes r3d.modulate r3d.decal */
 /**
  * @file gpu3d_render.c
  * @brief The rendering engine: the polygons of the last swap drawn one line
@@ -35,12 +36,14 @@
 /** @brief Attribute buffer bits of a pixel. */
 enum {
     A_OPAQUE_ID = 0x3F,
+    /* coverage: nds/modes r3d.polyid */
     A_TRANSL_ID_SHIFT = 6,
     A_TRANSL_ID = 0x3F << A_TRANSL_ID_SHIFT,
     A_FOG = 1u << 12,
     A_TRANSL = 1u << 13,
     A_EDGE = 1u << 14,
     A_BACK = 1u << 15,
+    /* coverage: nds/modes r3d.shadow */
     A_STENCIL = 1u << 16,
     A_COVER_SHIFT = 17,
     A_COVER = 31u << A_COVER_SHIFT,
@@ -48,13 +51,19 @@ enum {
 
 /** @brief DISP3DCNT bits. */
 enum {
+    /* coverage: nds/modes r3d.texture */
     D_TEX = 1u << 0,
+    /* coverage: nds/modes r3d.highlight */
     D_HIGHLIGHT = 1u << 1,
     D_ALPHA_TEST = 1u << 2,
+    /* coverage: nds/modes r3d.alphablend */
     D_BLEND = 1u << 3,
+    /* coverage: nds/modes r3d.aa */
     D_AA = 1u << 4,
+    /* coverage: nds/modes r3d.edge */
     D_EDGE = 1u << 5,
     D_FOG_ALPHA = 1u << 6,
+    /* coverage: nds/modes r3d.fog */
     D_FOG = 1u << 7,
     D_REAR_BITMAP = 1u << 14,
 };
@@ -94,6 +103,7 @@ typedef struct interp {
  * perspective edges and spans). linear is the polygon's choice of the
  * linear path for every edge and span (see setup_poly).
  */
+/* coverage: nds/modes r3d.interp */
 static void interp_setup(interp *ip, int64_t x, int64_t len, uint32_t w0, uint32_t w1, bool edge, bool linear)
 {
     ip->x = x;
@@ -232,6 +242,7 @@ static void edge_at(const nds_gx_ram *r, const nds_gx_poly *p, unsigned ia, unsi
 /** @brief A texel of the polygon's texture at (s, t) in texels: 15-bit color and 5-bit alpha in bits 24 to 28. */
 static uint32_t texel(rl_nds *m, uint32_t tex, uint32_t pal, int32_t s, int32_t t)
 {
+    /* coverage: nds/modes r3d.texrepeat */
     unsigned fmt = (tex >> 26) & 7u;
     int32_t w = 8 << ((tex >> 20) & 7u), h = 8 << ((tex >> 23) & 7u);
     if (tex & (1u << 16)) {
@@ -254,7 +265,9 @@ static uint32_t texel(rl_nds *m, uint32_t tex, uint32_t pal, int32_t s, int32_t 
     uint32_t pbase = pal << 4;
     bool zero_clear = (tex >> 29) & 1;
     unsigned idx;
+    /* coverage: nds/modes r3d.texfmt2 r3d.texfmt3 r3d.texfmt4 */
     switch (fmt) {
+    /* coverage: nds/modes r3d.texfmt1 */
     case 1: {
         uint32_t b = nds_vram_rd(m, NDS_V_TEX, base + at, 1);
         uint32_t c = nds_vram_rd(m, NDS_V_TEXPAL, pbase + (b & 31u) * 2, 2);
@@ -271,6 +284,7 @@ static uint32_t texel(rl_nds *m, uint32_t tex, uint32_t pal, int32_t s, int32_t 
     case 4:
         idx = nds_vram_rd(m, NDS_V_TEX, base + at, 1);
         break;
+    /* coverage: nds/modes r3d.texfmt5 */
     case 5: {
         uint32_t blk = (uint32_t)((t >> 2) * (w >> 2) + (s >> 2));
         uint32_t word = nds_vram_rd(m, NDS_V_TEX, base + blk * 4, 4);
@@ -302,11 +316,13 @@ static uint32_t texel(rl_nds *m, uint32_t tex, uint32_t pal, int32_t s, int32_t 
         }
         return out | 31u << 24;
     }
+    /* coverage: nds/modes r3d.texfmt6 */
     case 6: {
         uint32_t b = nds_vram_rd(m, NDS_V_TEX, base + at, 1);
         uint32_t c = nds_vram_rd(m, NDS_V_TEXPAL, pbase + (b & 7u) * 2, 2);
         return (c & 0x7FFFu) | (b >> 3) << 24;
     }
+    /* coverage: nds/modes r3d.texfmt7 */
     case 7: {
         uint32_t c = nds_vram_rd(m, NDS_V_TEX, base + at * 2, 2);
         return (c & 0x7FFFu) | ((c & 0x8000u) ? 31u << 24 : 0);
@@ -330,6 +346,7 @@ static uint32_t shade(rl_nds *m, const nds_gx *g, const nds_gx_poly *p, const po
     uint32_t pa = (p->attr >> 16) & 31u, av = wire ? 63u : c6(pa);
     unsigned mode = (p->attr >> 4) & 3u;
     if (mode == 2) {
+        /* coverage: nds/modes r3d.toon */
         uint32_t tc = g->toon[v[0] >> 1] & 0x7FFFu;
         if (g->disp3dcnt & D_HIGHLIGHT) {
             uint32_t gray = v[0];
@@ -339,6 +356,7 @@ static uint32_t shade(rl_nds *m, const nds_gx *g, const nds_gx_poly *p, const po
                 v[k] = c6((tc >> (5 * k)) & 31u);
         }
     }
+    /* coverage: nds/modes r3d.texfmt0 */
     unsigned fmt = (p->tex >> 26) & 7u;
     uint32_t out[3], a;
     if ((g->disp3dcnt & D_TEX) && fmt) {
@@ -392,10 +410,12 @@ static bool depth_ok(const nds_gx_poly *p, uint32_t z, uint32_t old, uint32_t ol
 }
 
 /** @brief Fills line y's buffers with the rear plane. */
+/* coverage: nds/modes r3d.rearplane */
 static void clear_line(rl_nds *m, nds_gx *g, nds_gx_lbuf *l, unsigned y)
 {
     uint32_t id = (g->clear_color >> 24) & 0x3Fu;
     if (g->disp3dcnt & D_REAR_BITMAP) {
+        /* coverage: nds/modes r3d.clearbitmap */
         unsigned ox = g->clear_ofs & 0xFFu, oy = (g->clear_ofs >> 8) & 0xFFu;
         for (unsigned x = 0; x < 256; x++) {
             uint32_t at = (((y + oy) & 0xFFu) * 256u + ((x + ox) & 0xFFu)) * 2u;
@@ -482,6 +502,7 @@ static void plot(nds_gx *g, nds_gx_lbuf *l, const nds_gx_poly *p, unsigned x, ui
 }
 
 /** @brief The depth a point gives in the frame's depth mode. */
+/* coverage: nds/modes r3d.zbuffer */
 static uint32_t depth_of(const point *q, bool wbuf)
 {
     int64_t d = wbuf ? q->w : q->z;
@@ -591,6 +612,7 @@ static void raster(rl_nds *m, nds_gx *g, const nds_gx_ram *r, const nds_gx_poly 
         edge_at(r, p, ea[1 - li], eb[1 - li], y, true, wbuf, &right);
     }
     unsigned alpha = (p->attr >> 16) & 31u;
+    /* coverage: nds/modes r3d.wire */
     bool wire = alpha == 0;
     bool full_all = (g->disp3dcnt & (D_AA | D_EDGE)) || wire;
     bool aa = (g->disp3dcnt & D_AA) != 0;
@@ -768,6 +790,7 @@ static void frame_start(rl_nds *m, uint64_t when)
     nds_gx *g = &m->gx;
     nds_gx_run(m, when);
     nds_gx_ram *r = &g->ram[g->geo ^ 1];
+    /* coverage: nds/modes r3d.manualsort */
     bool manual = g->render_mode & 1;
     g->order_n = r->polys;
     for (uint32_t i = 0; i < r->polys; i++) {
@@ -789,6 +812,7 @@ static void draw_line(rl_nds *m, unsigned y)
     nds_gx *g = &m->gx;
     nds_gx_lbuf *l = &g->lines[y % 3];
     nds_gx_ram *r = &g->ram[g->geo ^ 1];
+    /* coverage: nds/modes r3d.wbuffer */
     bool wbuf = (g->render_mode & 2) != 0;
     clear_line(m, g, l, y);
     bool masking = false;

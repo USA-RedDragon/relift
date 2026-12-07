@@ -16,18 +16,26 @@
 
 enum {
     MODE_SYNC = 1u << 0,
+    /* coverage: ps1/modes tmr.reset.target */
     MODE_RESET_AT_TARGET = 1u << 3,
+    /* coverage: ps1/modes tmr.irq.target */
     MODE_IRQ_TARGET = 1u << 4,
+    /* coverage: ps1/modes tmr.irq.ffff */
     MODE_IRQ_FFFF = 1u << 5,
+    /* coverage: ps1/modes tmr.repeat */
     MODE_REPEAT = 1u << 6,
+    /* coverage: ps1/modes tmr.toggle */
     MODE_TOGGLE = 1u << 7,
     MODE_IRQ_N = 1u << 10,
+    /* coverage: ps1/modes tmr.flags */
     MODE_REACHED_TARGET = 1u << 11,
     MODE_REACHED_FFFF = 1u << 12,
+    /* coverage: ps1/registers 0x1F801104 0x1F801114 0x1F801124 */
     MODE_WRITABLE = 0x3FFu,
 };
 
 /** @brief How many source ticks timer n counts between cycles a and b: the system clock, or for timer 2 with source 2 or 3 the system clock divided by 8 (a free-running prescaler). 0 when its source is the GPU's (dot clock or hblank, not emulated yet) or timer 2 is stopped by its sync mode. */
+/* coverage: ps1/modes tmr.sync.t2 tmr.src.t0 tmr.src.t1 */
 static uint64_t source_ticks(const ps1_timer *t, uint32_t n, uint64_t a, uint64_t b)
 {
     uint32_t src = (t->mode >> 8) & 3u;
@@ -35,6 +43,7 @@ static uint64_t source_ticks(const ps1_timer *t, uint32_t n, uint64_t a, uint64_
         if ((t->mode & MODE_SYNC) && (((t->mode >> 1) & 3u) == 0 || ((t->mode >> 1) & 3u) == 3))
             return 0;
         if (src >= 2)
+            /* coverage: ps1/modes tmr.src.t2 */
             return b / 8u - a / 8u;
         return b - a;
     }
@@ -46,6 +55,7 @@ static uint64_t source_ticks(const ps1_timer *t, uint32_t n, uint64_t a, uint64_
 /** @brief The counter's period: target + 1 when it resets at its target, else 0x10000. */
 static uint32_t period(const ps1_timer *t)
 {
+    /* coverage: ps1/registers 0x1F801108 0x1F801118 0x1F801128 */
     return (t->mode & MODE_RESET_AT_TARGET) ? (uint32_t)t->target + 1u : 0x10000u;
 }
 
@@ -180,6 +190,7 @@ bool ps1_timers_read(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t *value)
     update(m, n, ps1_now(m));
     uint32_t v;
     switch (off & 0xCu) {
+    /* coverage: ps1/registers 0x1F801100 0x1F801110 0x1F801120 */
     case 0x0:
         v = t->counter;
         break;

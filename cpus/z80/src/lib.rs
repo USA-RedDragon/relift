@@ -7,6 +7,7 @@
 //! undocumented flags X and Y, MEMPTR (WZ), Q, R, and the T-state of every
 //! bus access.
 
+// coverage: sms/modes cpu.z80 cpu.refresh
 mod decode;
 mod frontend;
 pub mod lift;

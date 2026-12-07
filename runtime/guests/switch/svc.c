@@ -316,6 +316,7 @@ static int dispatch(rl_ctx *c, uint32_t imm)
     uint64_t *x = c->x;
     uint32_t w0 = (uint32_t)x[0], w1 = (uint32_t)x[1], w2 = (uint32_t)x[2], w3 = (uint32_t)x[3];
     rl_result rc;
+    /* coverage:region switch/svc */
     switch (imm) {
     case 0x01: {
         uint64_t a = 0;
@@ -508,6 +509,7 @@ static int dispatch(rl_ctx *c, uint32_t imm)
     default:
         return unknown_svc(c, imm);
     }
+    /* coverage:end */
     x[0] = rc;
     return RL_OK;
 }

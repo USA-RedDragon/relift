@@ -10,6 +10,7 @@
 //! never stored: it is checked by the SHA-256 of its 156 bytes. Every test
 //! builds its input with [`synth`]; no game data is involved.
 
+// coverage: gba/modes cart.header
 pub mod checksum;
 pub mod error;
 pub mod header;

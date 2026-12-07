@@ -25,16 +25,21 @@ enum {
     STAT_MOTOR = 1u << 1,
     STAT_SEEK_ERROR = 1u << 2,
     STAT_ID_ERROR = 1u << 3,
+    /* coverage: ps1/modes cd.stat */
     STAT_SHELL = 1u << 4,
     STAT_READ = 1u << 5,
     STAT_SEEK = 1u << 6,
     STAT_PLAY = 1u << 7,
+    /* coverage: ps1/modes cd.mode.bit7 */
     MODE_DOUBLE = 1u << 7,
+    /* coverage: ps1/modes cd.mode.bit5 */
     MODE_WHOLE = 1u << 5,
     MODE_IGNORE = 1u << 4,
     ERR_PARAM = 0x10,
     ERR_COUNT = 0x20,
+    /* coverage: ps1/modes cd.int5 */
     ERR_COMMAND = 0x40,
+    /* coverage: ps1/modes cd.err.codes */
     ERR_NOT_READY = 0x80,
     ERR_SEEK = 0x04,
 };
@@ -47,6 +52,7 @@ enum {
     /** @brief Init's (and ReadTOC's) first response, average 13CCEh. inferred: as ACK_CYCLES. */
     ACK_INIT_CYCLES = 0x13CCE,
     /** @brief GetID's second response after its first, average 4A00h. inferred: average. */
+    /* coverage: ps1/modes cd.disc.licensed */
     GETID_CYCLES = 0x4A00,
     /** @brief Init's second response after its first: the ps1-tests cdrom/timing log's average "init complete". inferred: average of a varying time. */
     INIT_CYCLES = 476300,
@@ -75,6 +81,7 @@ enum {
 };
 
 /** @brief The drive modeled answers Test 20h as vC2 (PU-18, 10 Jan 1997; psx-spx's version table). */
+/* coverage: ps1/modes cd.test.20 */
 static const uint8_t VERSION[4] = {0x97, 0x01, 0x10, 0xC2};
 
 static uint8_t bcd(uint32_t v) { return (uint8_t)(((v / 10u) << 4) | (v % 10u)); }
@@ -187,6 +194,7 @@ static void read_sector(rl_ps1 *m)
         stop_reading(m);
         c->stat &= (uint8_t)~STAT_MOTOR;
         uint8_t b[1] = {stat(m)};
+        /* coverage: ps1/modes cd.int4 */
         respond(m, 4, b, 1);
         return;
     }
@@ -196,11 +204,13 @@ static void read_sector(rl_ps1 *m)
     c->pos++;
     const uint8_t *sec = c->sector[slot];
     if (c->stat & STAT_PLAY) {
+        /* coverage: ps1/modes cd.mode.bit0 */
         ps1_cdaudio_cdda(&c->audio, sec);
         return;
     }
     bool audio_rt = sec[15] == 2 && (sec[18] & 0x44u) == 0x44u;
     bool match = sec[16] == c->file && sec[17] == c->channel;
+    /* coverage: ps1/modes cd.mode.bit3 cd.mode.bit6 */
     if (audio_rt && (c->mode & 0x40u) && (!(c->mode & 0x08u) || match)) {
         ps1_cdaudio_xa(&c->audio, sec);
         return;
@@ -217,6 +227,7 @@ static void read_sector(rl_ps1 *m)
         if (c->nqueue == RL_PS1_CD_QUEUE)
             return;
         ps1_cd_response *r = &c->queue[c->nqueue++];
+        /* coverage: ps1/modes cd.int1 */
         r->type = 1;
         r->len = 1;
         r->bytes[0] = s;
@@ -250,12 +261,15 @@ static void command(rl_ps1 *m)
         }                              \
     } while (0)
     switch (cmd) {
+    /* coverage: ps1/modes cd.cmd.01 */
     case 0x01:
         NEED(0);
+        /* coverage: ps1/modes cd.int3 */
         respond_stat(m, 3);
         if (has_disc(m))
             c->stat &= (uint8_t)~STAT_SHELL;
         return;
+    /* coverage: ps1/modes cd.cmd.02 */
     case 0x02:
         NEED(3);
         DISC();
@@ -267,8 +281,11 @@ static void command(rl_ps1 *m)
         c->target_set = true;
         respond_stat(m, 3);
         return;
+    /* coverage: ps1/modes cd.cmd.03 */
     case 0x03:
+    /* coverage: ps1/modes cd.cmd.06 */
     case 0x06:
+    /* coverage: ps1/modes cd.cmd.1B */
     case 0x1B:
         if (cmd == 0x03 && n > 1) {
             error(m, ERR_COUNT);
@@ -299,6 +316,7 @@ static void command(rl_ps1 *m)
             at(m, CD_SECTOR, t + period(m));
         }
         return;
+    /* coverage: ps1/modes cd.cmd.07 */
     case 0x07:
         NEED(0);
         DISC();
@@ -309,8 +327,10 @@ static void command(rl_ps1 *m)
         respond_stat(m, 3);
         c->stat |= STAT_MOTOR;
         c->second = 2;
+        /* coverage: ps1/modes cd.int2 */
         at(m, CD_SECOND, t + INIT_CYCLES);
         return;
+    /* coverage: ps1/modes cd.cmd.08 */
     case 0x08: {
         NEED(0);
         bool stopped = !(c->stat & STAT_MOTOR);
@@ -323,6 +343,7 @@ static void command(rl_ps1 *m)
         at(m, CD_SECOND, t + (stopped ? STOP_CYCLES_IDLE : fast ? STOP_CYCLES_2X : STOP_CYCLES_1X));
         return;
     }
+    /* coverage: ps1/modes cd.cmd.09 */
     case 0x09: {
         NEED(0);
         if (c->stat & STAT_SEEK) {
@@ -336,6 +357,7 @@ static void command(rl_ps1 *m)
         at(m, CD_SECOND, t + (idle ? PAUSE_CYCLES_IDLE : (c->mode & MODE_DOUBLE) ? PAUSE_CYCLES_2X : PAUSE_CYCLES_1X));
         return;
     }
+    /* coverage: ps1/modes cd.cmd.0A */
     case 0x0A:
         stop_reading(m);
         c->mode = MODE_WHOLE;
@@ -345,29 +367,35 @@ static void command(rl_ps1 *m)
         c->second = 2;
         at(m, CD_SECOND, t + INIT_CYCLES);
         return;
+    /* coverage: ps1/modes cd.cmd.0B */
     case 0x0B:
+    /* coverage: ps1/modes cd.cmd.0C */
     case 0x0C:
         NEED(0);
         c->muted = cmd == 0x0B;
         respond_stat(m, 3);
         return;
+    /* coverage: ps1/modes cd.cmd.0D */
     case 0x0D:
         NEED(2);
         c->file = p[0];
         c->channel = p[1];
         respond_stat(m, 3);
         return;
+    /* coverage: ps1/modes cd.cmd.0E */
     case 0x0E:
         NEED(1);
         c->mode = p[0];
         respond_stat(m, 3);
         return;
+    /* coverage: ps1/modes cd.cmd.0F */
     case 0x0F: {
         NEED(0);
         uint8_t b[5] = {stat(m), c->mode, 0, c->file, c->channel};
         respond(m, 3, b, 5);
         return;
     }
+    /* coverage: ps1/modes cd.cmd.10 */
     case 0x10:
         NEED(0);
         DISC();
@@ -377,6 +405,7 @@ static void command(rl_ps1 *m)
         }
         respond(m, 3, c->header, 8);
         return;
+    /* coverage: ps1/modes cd.cmd.11 */
     case 0x11: {
         NEED(0);
         DISC();
@@ -405,6 +434,7 @@ static void command(rl_ps1 *m)
         respond(m, 3, b, 8);
         return;
     }
+    /* coverage: ps1/modes cd.cmd.12 */
     case 0x12:
         NEED(1);
         DISC();
@@ -416,6 +446,7 @@ static void command(rl_ps1 *m)
         c->second = p[0] == 1 ? 2 : 6;
         start_seek(m, true, 0);
         return;
+    /* coverage: ps1/modes cd.cmd.13 */
     case 0x13: {
         NEED(0);
         DISC();
@@ -423,6 +454,7 @@ static void command(rl_ps1 *m)
         respond(m, 3, b, 3);
         return;
     }
+    /* coverage: ps1/modes cd.cmd.14 */
     case 0x14: {
         NEED(1);
         DISC();
@@ -443,7 +475,9 @@ static void command(rl_ps1 *m)
         respond(m, 3, b, 3);
         return;
     }
+    /* coverage: ps1/modes cd.cmd.15 */
     case 0x15:
+    /* coverage: ps1/modes cd.cmd.16 */
     case 0x16:
         NEED(0);
         DISC();
@@ -455,6 +489,7 @@ static void command(rl_ps1 *m)
         c->second = 2;
         start_seek(m, true, 0);
         return;
+    /* coverage: ps1/modes cd.cmd.19 */
     case 0x19:
         if (n >= 1 && p[0] == 0x20 && n == 1) {
             respond(m, 3, VERSION, 4);
@@ -462,6 +497,7 @@ static void command(rl_ps1 *m)
         }
         error(m, ERR_PARAM);
         return;
+    /* coverage: ps1/modes cd.cmd.1A */
     case 0x1A:
         NEED(0);
         if (!has_disc(m)) {
@@ -480,11 +516,13 @@ static void command(rl_ps1 *m)
         ps1_cd_getid(m);
         at(m, CD_SECOND, t + GETID_CYCLES);
         return;
+    /* coverage: ps1/modes cd.cmd.1C */
     case 0x1C:
         stop_reading(m);
         c->mode = 0;
         respond_stat(m, 3);
         return;
+    /* coverage: ps1/modes cd.cmd.1E */
     case 0x1E:
         NEED(0);
         DISC();
@@ -690,6 +728,7 @@ void rl_ps1_set_disc(rl_ps1 *m, rl_ps1_disc *disc)
     ps1_cdrom_reset(m);
 }
 
+/* coverage: ps1/registers 0x1F801800 */
 uint8_t ps1_cdrom_read(rl_ps1 *m, uint32_t paddr)
 {
     ps1_cdrom *c = &m->cd;
@@ -710,14 +749,17 @@ uint8_t ps1_cdrom_read(rl_ps1 *m, uint32_t paddr)
     }
     case 1: {
         uint8_t v = c->result[c->result_pos];
+        /* coverage: ps1/registers 0x1F801801.R */
         c->result_pos = (c->result_pos + 1u) & 15u;
         if (c->result_left)
             c->result_left--;
         return v;
     }
     case 2:
+        /* coverage: ps1/registers 0x1F801802.R */
         return data_byte(c);
     default:
+        /* coverage: ps1/registers 0x1F801803.R0 0x1F801803.R1 */
         return (c->index & 1u) ? (uint8_t)(0xE0u | c->hintsts) : (uint8_t)(0xE0u | c->hintmsk);
     }
 }
@@ -734,17 +776,20 @@ void ps1_cdrom_write(rl_ps1 *m, uint32_t paddr, uint8_t v)
         c->index = v & 3u;
         return;
     case 0x1:
+        /* coverage: ps1/registers 0x1F801801.0 */
         c->cmd = v;
         c->busy = true;
         at(m, CD_ACK, now(m) + (v == 0x0A || v == 0x1E ? ACK_INIT_CYCLES : (c->stat & STAT_MOTOR) ? ACK_CYCLES : ACK_STOPPED_CYCLES));
         return;
     case 0x2:
         if (c->nparam < 16)
+            /* coverage: ps1/registers 0x1F801802.0 */
             c->param[c->nparam++] = v;
         return;
     case 0x3:
         if (v & 0x80u) {
             if (!c->data_len || c->data_pos >= c->data_len)
+                /* coverage: ps1/registers 0x1F801803.0 */
                 load_data(m);
         } else {
             c->data_len = 0;
@@ -753,22 +798,28 @@ void ps1_cdrom_write(rl_ps1 *m, uint32_t paddr, uint8_t v)
         return;
     case 0xA:
     case 0xB:
+        /* coverage: ps1/registers 0x1F801802.2 0x1F801803.2 */
         c->atv_pending[reg - 0xA] = v;
         return;
     case 0xD:
     case 0xE:
+        /* coverage: ps1/registers 0x1F801801.3 0x1F801802.3 */
         c->atv_pending[reg - 0xB] = v;
         return;
     case 0xF:
+        /* coverage: ps1/registers 0x1F801803.3 */
         c->adpctl = v & 1u;
         if (v & 0x20u)
+            /* coverage: ps1/modes cd.atv */
             memcpy(c->atv, c->atv_pending, sizeof c->atv);
         return;
     case 0x6:
+        /* coverage: ps1/registers 0x1F801802.1 */
         c->hintmsk = v & 0x1Fu;
         irq_update(m);
         return;
     case 0x7:
+        /* coverage: ps1/registers 0x1F801803.1 */
         c->hintsts &= (uint8_t)~(v & 0x1Fu);
         if (v & 0x40u)
             c->nparam = 0;
@@ -804,5 +855,6 @@ static void port_write(void *user, uint32_t w)
 void ps1_cdrom_attach(rl_ps1 *m)
 {
     rl_ps1_dma_port p = {port_write, port_read, m, NULL, NULL};
+    /* coverage: ps1/modes cd.dma */
     rl_ps1_set_dma_port(m, 3, &p);
 }

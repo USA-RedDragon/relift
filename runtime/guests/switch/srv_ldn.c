@@ -658,6 +658,7 @@ static void svc_destroy(void *state)
     free(s);
 }
 
+/* coverage:region switch/ipc kind=entries prefix=ldn:u:IUserLocalCommunicationService: */
 static const rl_ipc_cmd local_cmds[] = {
     { 0, "GetState", get_state },
     { 1, "GetNetworkInfo", get_network_info },
@@ -690,6 +691,7 @@ static const rl_ipc_cmd local_cmds[] = {
     { 401, "Finalize", finalize },
     { 402, "Initialize", initialize },
 };
+/* coverage:end */
 
 static const rl_ipc_class local_class = { "nn::ldn::detail::IUserLocalCommunicationService", local_cmds,
                                           sizeof local_cmds / sizeof local_cmds[0], 0, svc_destroy };
@@ -713,9 +715,11 @@ static rl_result create_local(rl_ipc_req *r)
     return rl_ipc_push_object(r, o);
 }
 
+/* coverage:region switch/ipc kind=entries prefix=ldn:u:IClientProcessMonitor: */
 static const rl_ipc_cmd monitor_cmds[] = {
     { 0, "RegisterClient", rl_srv_stub_ok },
 };
+/* coverage:end */
 
 static const rl_ipc_class monitor_class = { "nn::ldn::detail::IClientProcessMonitor", monitor_cmds,
                                             sizeof monitor_cmds / sizeof monitor_cmds[0], 0, NULL };
@@ -727,10 +731,12 @@ static rl_result create_monitor(rl_ipc_req *r)
     return o ? rl_ipc_push_object(r, o) : KR_OUT_OF_RESOURCE;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=ldn:u: */
 static const rl_ipc_cmd creator_cmds[] = {
     { 0, "CreateUserLocalCommunicationService", create_local },
     { 1, "CreateClientProcessMonitor", create_monitor },
 };
+/* coverage:end */
 
 static const rl_ipc_class creator_class = { "ldn:u", creator_cmds, sizeof creator_cmds / sizeof creator_cmds[0], 0,
                                             NULL };

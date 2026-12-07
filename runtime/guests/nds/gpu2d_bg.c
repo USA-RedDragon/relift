@@ -14,9 +14,12 @@
 #include <string.h>
 
 /** @brief The kinds of BG a layer can be. */
+/* coverage: nds/modes bg.large */
 enum { K_OFF, K_TEXT, K_AFFINE, K_EXT, K_LARGE, K_3D };
 
 /** @brief What layer n is in the engine's BG mode. */
+/* coverage: nds/modes bg.a.mode0 bg.a.mode1 bg.a.mode2 bg.a.mode3 bg.a.mode4 bg.a.mode5 bg.a.mode6 */
+/* coverage: nds/modes bg.b.mode0 bg.b.mode1 bg.b.mode2 bg.b.mode3 bg.b.mode4 bg.b.mode5 */
 static unsigned kind_of(const nds_eng *e, unsigned n)
 {
     unsigned mode = e->dispcnt & 7;
@@ -45,6 +48,7 @@ static unsigned kind_of(const nds_eng *e, unsigned n)
 }
 
 /** @brief The engine's palette RAM: BG (obj false) or OBJ. */
+/* coverage: nds/modes pal.std */
 static const uint8_t *pal_of(const rl_nds *m, const nds_eng *e, bool obj)
 {
     return &m->pal[e->id * 0x400u + (obj ? 0x200u : 0u)];
@@ -59,6 +63,7 @@ static void put(nds_px *p, uint32_t c15, unsigned prio)
 }
 
 /** @brief A 256-color index idx of a tile of BG n with palette pal: from the extended palette when on, else the standard one. */
+/* coverage: nds/modes bg.text256 pal.bg.ext.slotmap */
 static void put256(const rl_nds *m, const nds_eng *e, nds_px *p, unsigned n, unsigned idx, unsigned pal, bool ext, unsigned prio)
 {
     if (!idx)
@@ -88,6 +93,7 @@ static uint32_t screen_base(const nds_eng *e, uint16_t cnt)
 }
 
 /** @brief The horizontal mosaic: the pixel x shows, for a layer with mosaic on. */
+/* coverage: nds/modes bg.mosaic */
 static unsigned mos_x(const nds_eng *e, unsigned x) { return x - x % ((e->mosaic & 15u) + 1u); }
 
 /**
@@ -96,6 +102,7 @@ static unsigned mos_x(const nds_eng *e, unsigned x) { return x - x % ((e->mosaic
  * the same bytes the per-pixel reads take (a read of several bytes ORs the
  * banks as single bytes do).
  */
+/* coverage: nds/modes bg.text16 */
 static void text_spans(const rl_nds *m, nds_eng *e, unsigned n, unsigned view, uint32_t cb, uint32_t sb, unsigned yy, unsigned w, nds_px *out)
 {
     uint16_t cnt = e->bgcnt[n];
@@ -173,6 +180,7 @@ static void text(const rl_nds *m, nds_eng *e, unsigned n, unsigned y)
 }
 
 /** @brief The texel coordinates of affine layer n at pixel x, and whether they fall inside w x h (wrapping when the BG wraps). */
+/* coverage: nds/modes bg.affine.wrap */
 static bool affine_at(const nds_eng *e, unsigned n, unsigned x, unsigned w, unsigned h, bool wrap, unsigned *tx, unsigned *ty)
 {
     unsigned a = n - 2;
@@ -192,6 +200,7 @@ static bool affine_at(const nds_eng *e, unsigned n, unsigned x, unsigned w, unsi
     return true;
 }
 
+/* coverage: nds/modes bg.affine */
 static void affine(const rl_nds *m, nds_eng *e, unsigned n)
 {
     uint16_t cnt = e->bgcnt[n];
@@ -209,6 +218,7 @@ static void affine(const rl_nds *m, nds_eng *e, unsigned n)
     }
 }
 
+/* coverage: nds/modes bg.ext.tiles */
 static void ext_tiles(const rl_nds *m, nds_eng *e, unsigned n)
 {
     uint16_t cnt = e->bgcnt[n];
@@ -231,6 +241,7 @@ static void ext_tiles(const rl_nds *m, nds_eng *e, unsigned n)
     }
 }
 
+/* coverage: nds/modes bg.ext.bitmap256 bg.ext.direct */
 static void bitmap(const rl_nds *m, nds_eng *e, unsigned n, bool large)
 {
     static const uint16_t ws[4] = {128, 256, 512, 512}, hs[4] = {128, 256, 256, 512};
@@ -263,6 +274,7 @@ static void bitmap(const rl_nds *m, nds_eng *e, unsigned n, bool large)
     }
 }
 
+/* coverage: nds/modes bg.a.3d */
 static void layer3d(nds_eng *e, const uint32_t *line3d)
 {
     nds_px *out = e->bg[0];

@@ -517,6 +517,28 @@ static void write_capcnt(nds_snd_cap *cp, uint8_t v, uint64_t now, uint16_t tmr)
     }
 }
 
+/* coverage: nds/registers arm7:0x04000400 arm7:0x04000404 arm7:0x04000408 arm7:0x0400040A */
+/* coverage: nds/registers arm7:0x0400040C arm7:0x04000410 arm7:0x04000414 arm7:0x04000418 */
+/* coverage: nds/registers arm7:0x0400041A arm7:0x0400041C arm7:0x04000420 arm7:0x04000424 */
+/* coverage: nds/registers arm7:0x04000428 arm7:0x0400042A arm7:0x0400042C arm7:0x04000430 */
+/* coverage: nds/registers arm7:0x04000434 arm7:0x04000438 arm7:0x0400043A arm7:0x0400043C */
+/* coverage: nds/registers arm7:0x04000440 arm7:0x04000444 arm7:0x04000448 arm7:0x0400044A */
+/* coverage: nds/registers arm7:0x0400044C arm7:0x04000450 arm7:0x04000454 arm7:0x04000458 */
+/* coverage: nds/registers arm7:0x0400045A arm7:0x0400045C arm7:0x04000460 arm7:0x04000464 */
+/* coverage: nds/registers arm7:0x04000468 arm7:0x0400046A arm7:0x0400046C arm7:0x04000470 */
+/* coverage: nds/registers arm7:0x04000474 arm7:0x04000478 arm7:0x0400047A arm7:0x0400047C */
+/* coverage: nds/registers arm7:0x04000480 arm7:0x04000484 arm7:0x04000488 arm7:0x0400048A */
+/* coverage: nds/registers arm7:0x0400048C arm7:0x04000490 arm7:0x04000494 arm7:0x04000498 */
+/* coverage: nds/registers arm7:0x0400049A arm7:0x0400049C arm7:0x040004A0 arm7:0x040004A4 */
+/* coverage: nds/registers arm7:0x040004A8 arm7:0x040004AA arm7:0x040004AC arm7:0x040004B0 */
+/* coverage: nds/registers arm7:0x040004B4 arm7:0x040004B8 arm7:0x040004BA arm7:0x040004BC */
+/* coverage: nds/registers arm7:0x040004C0 arm7:0x040004C4 arm7:0x040004C8 arm7:0x040004CA */
+/* coverage: nds/registers arm7:0x040004CC arm7:0x040004D0 arm7:0x040004D4 arm7:0x040004D8 */
+/* coverage: nds/registers arm7:0x040004DA arm7:0x040004DC arm7:0x040004E0 arm7:0x040004E4 */
+/* coverage: nds/registers arm7:0x040004E8 arm7:0x040004EA arm7:0x040004EC arm7:0x040004F0 */
+/* coverage: nds/registers arm7:0x040004F4 arm7:0x040004F8 arm7:0x040004FA arm7:0x040004FC */
+/* coverage: nds/registers arm7:0x04000500 arm7:0x04000504 arm7:0x04000508 arm7:0x04000509 */
+/* coverage: nds/registers arm7:0x04000510 arm7:0x04000514 arm7:0x04000518 arm7:0x0400051C */
 void nds_snd_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t now)
 {
     nds_sound *s = &m->snd;

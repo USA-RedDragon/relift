@@ -361,6 +361,7 @@ static int64_t sys_memfd_create(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 
 lx_sys_fn *lx_fsx_call(uint32_t nr)
 {
+    /* coverage:region linux/syscalls-arm64 */
     switch (nr) {
     case NR_setxattr: return sys_setxattr;
     case NR_lsetxattr: return sys_lsetxattr;
@@ -384,4 +385,5 @@ lx_sys_fn *lx_fsx_call(uint32_t nr)
     case NR_memfd_create: return sys_memfd_create;
     default: return NULL;
     }
+    /* coverage:end */
 }

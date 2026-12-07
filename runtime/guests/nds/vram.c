@@ -1,3 +1,4 @@
+/* coverage: nds/modes vram.overlap */
 /**
  * @file vram.c
  * @brief The nine video RAM banks A to I and VRAMCNT: each write rebuilds
@@ -34,7 +35,9 @@ static const struct {
 } views[NDS_VIEWS] = {
     [NDS_V_LCDC] = {0, 64, 14},       [NDS_V_BGA] = {64, 32, 14},     [NDS_V_BGB] = {96, 8, 14},
     [NDS_V_OBJA] = {104, 16, 14},     [NDS_V_OBJB] = {120, 8, 14},    [NDS_V_ARM7] = {128, 16, 14},
+    /* coverage: nds/modes pal.bg.ext */
     [NDS_V_TEX] = {144, 32, 14},      [NDS_V_TEXPAL] = {176, 8, 14},  [NDS_V_BGEXTA] = {184, 4, 13},
+    /* coverage: nds/modes pal.obj.ext */
     [NDS_V_OBJEXTA] = {188, 1, 13},   [NDS_V_BGEXTB] = {189, 4, 13},  [NDS_V_OBJEXTB] = {193, 1, 13},
 };
 
@@ -52,9 +55,17 @@ static void put(rl_nds *m, unsigned v, unsigned page, unsigned b, uint32_t off, 
 /** @brief The mapping of bank b under its VRAMCNT value c. */
 static void map_bank(rl_nds *m, unsigned b, uint8_t c)
 {
+    /* coverage: nds/modes vram.a.mst0 vram.a.mst1 vram.a.mst2 vram.a.mst3 vram.b.mst0 vram.b.mst1 */
+    /* coverage: nds/modes vram.b.mst2 vram.b.mst3 vram.c.mst0 vram.c.mst1 vram.c.mst2 vram.c.mst3 */
+    /* coverage: nds/modes vram.c.mst4 vram.d.mst0 vram.d.mst1 vram.d.mst2 vram.d.mst3 vram.d.mst4 */
+    /* coverage: nds/modes vram.e.mst0 vram.e.mst1 vram.e.mst2 vram.e.mst3 vram.e.mst4 vram.f.mst0 */
+    /* coverage: nds/modes vram.f.mst1 vram.f.mst2 vram.f.mst3 vram.f.mst4 vram.f.mst5 vram.g.mst0 */
+    /* coverage: nds/modes vram.g.mst1 vram.g.mst2 vram.g.mst3 vram.g.mst4 vram.g.mst5 vram.h.mst0 */
+    /* coverage: nds/modes vram.h.mst1 vram.h.mst2 vram.i.mst0 vram.i.mst1 vram.i.mst2 vram.i.mst3 */
     unsigned mst = c & 7, ofs = (c >> 3) & 3;
     if (b <= NDS_BANK_B || b >= NDS_BANK_H)
         mst &= 3;
+    /* coverage: nds/modes vram.enable */
     if (mst == 0) {
         put(m, NDS_V_LCDC, banks[b].at >> 14, b, 0, (banks[b].size + 0x3FFF) >> 14);
         return;
@@ -147,6 +158,7 @@ void nds_vram_rebuild(rl_nds *m)
     for (unsigned b = NDS_BANK_C; b <= NDS_BANK_D; b++)
         if ((m->vramcnt[b] & 0x87) == 0x82)
             stat |= (uint8_t)(1u << (b - NDS_BANK_C));
+    /* coverage: nds/modes vram.arm7stat */
     m->vramstat = stat;
 }
 

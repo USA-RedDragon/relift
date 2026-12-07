@@ -31,12 +31,20 @@
 enum {
     /** @brief System clock cycles per SPU step (psx-spx: 44100 Hz, "300h clock cycles"). */
     STEP_CYCLES = 768,
+    /* coverage: ps1/registers 0x1F801DA6 */
     REG_TSA = 0x1A6,
+    /* coverage: ps1/registers 0x1F801DA8 */
+    /* coverage: ps1/modes spu.mode.manual */
     REG_FIFO = 0x1A8,
+    /* coverage: ps1/registers 0x1F801DAA */
     REG_ATTR = 0x1AA,
+    /* coverage: ps1/registers 0x1F801DAC */
     REG_RAM_CTRL = 0x1AC,
+    /* coverage: ps1/registers 0x1F801DAE */
     REG_STATX = 0x1AE,
+    /* coverage: ps1/registers 0x1F801DA4 */
     REG_IRQA = 0x1A4,
+    /* coverage: ps1/modes spu.cnt.mute */
     ATTR_ENABLE = 1u << 15,
     ATTR_IRQ = 1u << 6,
     STAT_IRQ = 1u << 6,
@@ -76,6 +84,7 @@ static void touch(rl_ps1 *m, uint32_t a)
     if (!(attr & ATTR_ENABLE) || !(attr & ATTR_IRQ) || (s->statx & STAT_IRQ))
         return;
     if ((a & ~7u) == (uint32_t)reg(s, REG_IRQA) * 8u)
+        /* coverage: ps1/modes spu.irq */
         ps1_spu_irq(m);
 }
 
@@ -94,6 +103,7 @@ void ps1_spu_irq(rl_ps1 *m)
     rl_ps1_irq_raise(m, RL_PS1_IRQ_SPU);
 }
 
+/* coverage: ps1/modes spu.out */
 void rl_ps1_set_spu_sink(rl_ps1 *m, void (*sink)(void *user, int16_t l, int16_t r), void *user)
 {
     m->spu.sink = sink;
@@ -117,6 +127,7 @@ void ps1_spu_output(ps1_spu *s, int16_t l, int16_t r)
     s->out_n++;
 }
 
+/* coverage: ps1/modes spu.mode.stop */
 static uint32_t mode_of(const ps1_spu *s) { return (s->statx >> 4) & 3u; }
 
 /** @brief Whether the transfer engine has a halfword to move: the FIFO to RAM in a write mode, RAM to the FIFO in DMA-read mode. */
@@ -214,6 +225,7 @@ static uint16_t statx(const ps1_spu *s)
         v |= 1u << 9;
     if (moving(s) && mode != 3)
         v |= STAT_BUSY;
+    /* coverage: ps1/modes spu.capture */
     if ((s->regs[REG_RAM_CTRL >> 1] & 0xCu) && (s->capture_pos & 0x100u))
         v |= 1u << 11;
     return v;
@@ -321,6 +333,7 @@ static void spu_write(rl_ps1 *m, uint32_t paddr, uint16_t v)
     switch (off) {
     case REG_STATX:
         return;
+    /* coverage: ps1/registers 0x1F801DA2 */
     case 0x1A2:
         s->regs[off >> 1] = v;
         ps1_spu_reverb_esa(s);
@@ -340,9 +353,13 @@ static void spu_write(rl_ps1 *m, uint32_t paddr, uint16_t v)
         if (!(v & ATTR_IRQ))
             s->statx &= (uint16_t)~STAT_IRQ;
         return;
+    /* coverage: ps1/registers 0x1F801D88 */
     case 0x188:
+    /* coverage: ps1/registers 0x1F801D8A */
     case 0x18A:
+    /* coverage: ps1/registers 0x1F801D8C */
     case 0x18C:
+    /* coverage: ps1/registers 0x1F801D8E */
     case 0x18E:
         s->regs[off >> 1] = v;
         ps1_spu_key(s, off, v);
@@ -424,6 +441,7 @@ static bool port_ready(void *user)
 void ps1_spu_attach(rl_ps1 *m)
 {
     rl_ps1_dma_port p = {port_write, port_read, m, port_ready, NULL};
+    /* coverage: ps1/modes spu.mode.dmaw spu.mode.dmar */
     rl_ps1_set_dma_port(m, 4, &p);
 }
 

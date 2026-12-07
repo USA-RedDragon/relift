@@ -217,6 +217,7 @@ static rl_result get_in_order_of_priority(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=pl:u: */
 static const rl_ipc_cmd pl_cmds[] = {
     { 0, "RequestLoad", request_load },
     { 1, "GetLoadState", get_load_state },
@@ -225,6 +226,7 @@ static const rl_ipc_cmd pl_cmds[] = {
     { 4, "GetSharedMemoryNativeHandle", get_shared_memory },
     { 5, "GetSharedFontInOrderOfPriority", get_in_order_of_priority },
 };
+/* coverage:end */
 
 static const rl_ipc_class pl_class = { "nn::pl::detail::IPlatformServiceManager", pl_cmds,
                                        sizeof pl_cmds / sizeof pl_cmds[0], 0, NULL };

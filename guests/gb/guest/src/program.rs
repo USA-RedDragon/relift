@@ -409,6 +409,7 @@ fn lift_one(
 /// Each goes to a unit whose other functions start at least 4 bytes away,
 /// so no function of a unit starts where another one's instruction ends: a
 /// transfer there must go through dispatch.
+// coverage: gb/modes cpu.haltbug
 fn lift_halt_bug(
     rom: &[u8],
     groups: &BTreeMap<u32, Vec<(Loc, Lifts)>>,

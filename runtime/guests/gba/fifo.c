@@ -36,6 +36,7 @@ void gba_fifo_reset(rl_gba *g)
     }
 }
 
+/* coverage: gba/registers 0x040000A0 0x040000A4 */
 void gba_fifo_write(rl_gba *g, uint32_t off, unsigned size, uint32_t value)
 {
     gba_fifo *f = &g->fifo[(off >> 2) & 1u];
@@ -58,6 +59,7 @@ void gba_fifo_control(rl_gba *g, uint8_t hi)
             fifo_clear(&g->fifo[i]);
 }
 
+/* coverage: gba/modes sound.fifo-a sound.fifo-b */
 void gba_fifo_timer(rl_gba *g, unsigned timer, uint64_t when)
 {
     if (g->slot[RL_GBA_SLOT_APU] != &g->stub[RL_GBA_SLOT_APU].dev || !(g->regs[0x84] & 0x80))

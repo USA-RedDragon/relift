@@ -89,6 +89,7 @@ static rl_result get_application_server_environment_type(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=nsd:u: */
 static const rl_ipc_cmd manager_cmds[] = {
     { 5, "GetSettingUrl", get_setting_url },
     { 10, "GetSettingName", get_setting_name },
@@ -100,6 +101,7 @@ static const rl_ipc_cmd manager_cmds[] = {
     { 63, "IsChangeEnvironmentIdentifierDisabled", is_change_environment_identifier_disabled },
     { 100, "GetApplicationServerEnvironmentType", get_application_server_environment_type },
 };
+/* coverage:end */
 
 static const rl_ipc_class manager_class = { "nn::nsd::detail::IManager", manager_cmds,
                                             sizeof manager_cmds / sizeof manager_cmds[0], 0, NULL };

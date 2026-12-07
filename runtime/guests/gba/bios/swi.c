@@ -294,6 +294,7 @@ void rl_gba_bios_boot_io(rl_gba_bios *b, const rl_gba_bus *bus)
     b->open_bus = RL_GBA_BIOS_OPEN_BOOT;
 }
 
+/* coverage: gba/modes sys.bios-read */
 uint32_t rl_gba_bios_read(const rl_gba_bios *b, uint32_t addr, unsigned size)
 {
     uint32_t v = b->open_bus >> ((addr & 3u) * 8);
@@ -338,6 +339,7 @@ static void soft_reset(bios_call *c, rl_gba_swi_cpu *cpu)
     c->status = RL_GBA_SWI_RESET;
 }
 
+/* coverage: gba/modes sio.multiboot */
 static void multiboot(bios_call *c)
 {
     c->r[0] = 1;
@@ -424,6 +426,7 @@ static void hide(bios_call *c)
  * wait states: the byte at LR - 2 in either state (bits 16 to 23 of an ARM
  * SWI, hence GBATEK's SWI NN0000h in ARM code).
  */
+/* coverage: gba/modes swi.arm-comment */
 static void read_comment(bios_call *c, uint32_t lr) { (void)rd(c, lr - 2u, 1, false); }
 
 /**
@@ -479,97 +482,127 @@ rl_gba_swi_status rl_gba_swi(rl_gba_bios *b, const rl_gba_bus *bus, unsigned num
         c.model = &models[number & 0xFFu];
     }
     switch (number & 0xFFu) {
+    /* coverage: gba/modes swi.0x00 */
     case 0x00:
         soft_reset(&c, cpu);
         break;
+    /* coverage: gba/modes swi.0x01 */
     case 0x01:
         bios_register_ram_reset(&c);
         break;
+    /* coverage: gba/modes swi.0x02 */
     case 0x02:
         halt_write(&c, 0x02);
         break;
+    /* coverage: gba/modes swi.0x03 */
     case 0x03:
         halt_write(&c, 0x03);
         break;
+    /* coverage: gba/modes swi.0x04 */
     case 0x04:
         bios_intr_wait(&c);
         break;
+    /* coverage: gba/modes swi.0x05 */
     case 0x05:
         c.r[0] = 1;
         c.r[1] = 1;
         bios_tick(&c, 2);
         bios_intr_wait(&c);
         break;
+    /* coverage: gba/modes swi.0x06 */
     case 0x06:
         bios_div(&c);
         break;
+    /* coverage: gba/modes swi.0x07 */
     case 0x07:
         bios_div_arm(&c);
         break;
+    /* coverage: gba/modes swi.0x08 */
     case 0x08:
         bios_sqrt(&c);
         break;
+    /* coverage: gba/modes swi.0x09 */
     case 0x09:
         bios_arctan(&c);
         break;
+    /* coverage: gba/modes swi.0x0A */
     case 0x0A:
         bios_arctan2(&c);
         break;
+    /* coverage: gba/modes swi.0x0B */
     case 0x0B:
         bios_cpu_set(&c);
         break;
+    /* coverage: gba/modes swi.0x0C */
     case 0x0C:
         bios_cpu_fast_set(&c);
         break;
+    /* coverage: gba/modes swi.0x0D */
     case 0x0D:
         checksum(&c);
         break;
+    /* coverage: gba/modes swi.0x0E */
     case 0x0E:
         bios_bg_affine(&c);
         break;
+    /* coverage: gba/modes swi.0x0F */
     case 0x0F:
         bios_obj_affine(&c);
         break;
+    /* coverage: gba/modes swi.0x10 */
     case 0x10:
         bios_bit_unpack(&c);
         break;
+    /* coverage: gba/modes swi.0x11 */
     case 0x11:
         bios_lz77(&c, false);
         break;
+    /* coverage: gba/modes swi.0x12 */
     case 0x12:
         bios_lz77(&c, true);
         break;
+    /* coverage: gba/modes swi.0x13 */
     case 0x13:
         bios_huff(&c);
         break;
+    /* coverage: gba/modes swi.0x14 */
     case 0x14:
         bios_rl(&c, false);
         break;
+    /* coverage: gba/modes swi.0x15 */
     case 0x15:
         bios_rl(&c, true);
         break;
+    /* coverage: gba/modes swi.0x16 */
     case 0x16:
         bios_diff8(&c, false);
         break;
+    /* coverage: gba/modes swi.0x17 */
     case 0x17:
         bios_diff8(&c, true);
         break;
+    /* coverage: gba/modes swi.0x18 */
     case 0x18:
         bios_diff16(&c);
         break;
+    /* coverage: gba/modes swi.0x19 */
     case 0x19:
         bios_sound_bias(&c);
         break;
+    /* coverage: gba/modes swi.0x1F */
     case 0x1F:
         bios_midi_key2freq(&c);
         break;
+    /* coverage: gba/modes swi.0x25 */
     case 0x25:
         multiboot(&c);
         break;
+    /* coverage: gba/modes swi.0x26 */
     case 0x26:
         soft_reset(&c, cpu);
         cpu->ret = 0x08000000u;
         break;
+    /* coverage: gba/modes swi.0x27 */
     case 0x27:
         halt_write(&c, 0x27);
         break;

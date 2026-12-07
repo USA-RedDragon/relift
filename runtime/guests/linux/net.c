@@ -712,6 +712,7 @@ int64_t lx_sock_write(int fd, int h, const uint8_t *buf, uint64_t n)
 
 lx_sys_fn *lx_net_call(uint32_t nr)
 {
+    /* coverage:region linux/syscalls-arm64 */
     switch (nr) {
     case NR_socket: return sys_socket;
     case NR_socketpair: return sys_socketpair;
@@ -731,4 +732,5 @@ lx_sys_fn *lx_net_call(uint32_t nr)
     case NR_recvmsg: return sys_recvmsg;
     default: return NULL;
     }
+    /* coverage:end */
 }

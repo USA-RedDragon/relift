@@ -45,6 +45,7 @@ uint16_t nds_extkeyin(const rl_nds *m)
     return v;
 }
 
+/* coverage: nds/registers arm9:0x04000130 arm7:0x04000130 arm7:0x04000136 */
 uint32_t nds_keypad_read(rl_nds *m, unsigned cpu, uint32_t off)
 {
     if (off == 0x130)
@@ -52,6 +53,7 @@ uint32_t nds_keypad_read(rl_nds *m, unsigned cpu, uint32_t off)
     return cpu == RL_NDS_ARM7 ? (uint32_t)m->rcnt | (uint32_t)nds_extkeyin(m) << 16 : 0;
 }
 
+/* coverage: nds/registers arm9:0x04000132 arm7:0x04000132 */
 void nds_keypad_write(rl_nds *m, unsigned cpu, uint32_t v, uint32_t mask, uint64_t now)
 {
     uint32_t mk = mask >> 16;

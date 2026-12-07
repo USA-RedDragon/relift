@@ -51,6 +51,7 @@ void rl_ps1_set_gpu_sink(rl_ps1 *m, const rl_ps1_gpu_sink *sink)
 }
 
 /** @brief The words of the GP0 command whose first word is w, 0 when the length depends on later words (a polyline). */
+/* coverage: ps1/modes gp0.00 gp0.01 */
 static uint32_t gp0_words(uint32_t w)
 {
     uint32_t op = w >> 24;
@@ -103,18 +104,23 @@ static void gp0_command(rl_ps1 *m, const uint32_t *w, uint32_t n)
     ps1_gpu *g = &m->gpu;
     uint32_t op = w[0] >> 24;
     if (op >= 0xE2 && op <= 0xE5)
+        /* coverage: ps1/modes gp0.E2 gp0.E3 gp0.E4 gp0.E5 */
         g->env[op - 0xE2] = w[0] & 0xFFFFFFu;
     if (op == 0xE1)
+        /* coverage: ps1/modes gp0.E1 */
         texpage(m, w[0], true);
     else if ((op >> 5) == 1 && (op & 4u) && n >= 5)
         texpage(m, w[(op & 16u) ? 5 : 4] >> 16, false);
+    /* coverage: ps1/modes gp0.E6 */
     else if (op == 0xE6)
         g->stat = (g->stat & ~(3u << 11)) | ((w[0] & 3u) << 11);
     else if (op == 0x1F)
+        /* coverage: ps1/modes gp0.1F */
         g->stat |= 1u << 24;
     if (op == 0xE1)
         g->flip = (w[0] >> 12) & 3u;
     if ((op >> 5) == 6) {
+        /* coverage: ps1/modes gp0.A0-BF */
         ps1_gpu_upload_begin(m, w);
         g->read_left = (g->xfer_w * g->xfer_h + 1u) / 2u;
         g->stat |= STAT_READY_VRAM;
@@ -139,6 +145,7 @@ static uint32_t upload_words(const uint32_t *w)
     return (wd * ht + 1u) / 2u;
 }
 
+/* coverage: ps1/registers 0x1F801810.W */
 void rl_ps1_gp0(rl_ps1 *m, uint32_t word)
 {
     ps1_gpu *g = &m->gpu;
@@ -151,6 +158,7 @@ void rl_ps1_gp0(rl_ps1 *m, uint32_t word)
     }
     if (g->n == 0) {
         g->need = gp0_words(word);
+        /* coverage: ps1/modes gp0.48-4A gp0.58-5A */
         g->polyline = g->need == 0;
     }
     if (g->n < RL_PS1_GPU_CMD_MAX)
@@ -172,49 +180,63 @@ void rl_ps1_gp0(rl_ps1 *m, uint32_t word)
     g->polyline = false;
 }
 
+/* coverage: ps1/registers 0x1F801814.W */
 void rl_ps1_gp1(rl_ps1 *m, uint32_t word)
 {
     ps1_gpu *g = &m->gpu;
+    /* coverage: ps1/modes gp1.40-FF */
     uint32_t op = (word >> 24) & 0x3Fu;
     switch (op) {
     case 0x00:
+        /* coverage: ps1/modes gp1.00 */
         ps1_gpu_reset(m);
         break;
+    /* coverage: ps1/modes gp1.01 */
     case 0x01:
         g->n = 0;
         g->need = 0;
         g->polyline = false;
         break;
     case 0x02:
+        /* coverage: ps1/modes gp1.02 */
         g->stat &= ~(1u << 24);
         break;
     case 0x03:
+        /* coverage: ps1/modes gp1.03 */
         g->stat = (g->stat & ~STAT_DISPLAY_OFF) | ((word & 1u) << 23);
         break;
     case 0x04:
+        /* coverage: ps1/modes gp1.04 */
         g->stat = (g->stat & ~(3u << STAT_DMA_DIR_SHIFT)) | ((word & 3u) << STAT_DMA_DIR_SHIFT);
         break;
     case 0x05:
+        /* coverage: ps1/modes gp1.05 */
         g->disp_x = word & 0x3FFu;
         g->disp_y = (word >> 10) & 0x1FFu;
         break;
     case 0x06:
+        /* coverage: ps1/modes gp1.06 */
         g->hrange = word & 0xFFFFFFu;
         break;
     case 0x07:
+        /* coverage: ps1/modes gp1.07 */
         g->vrange = word & 0xFFFFFu;
         break;
     case 0x08: {
         uint32_t s = g->stat & ~(0x7Fu << 16) & ~(1u << 14);
+        /* coverage: ps1/modes gp1.08 disp.ntsc disp.pal */
         s |= (word & 0x3Fu) << 17;
         s |= ((word >> 6) & 1u) << 16;
+        /* coverage: ps1/modes disp.reverse */
         s |= ((word >> 7) & 1u) << 14;
         g->stat = s;
         break;
     }
     case 0x09:
+        /* coverage: ps1/modes gp1.09 */
         g->allow_texdisable = word & 1u;
         break;
+    /* coverage: ps1/modes gp1.10-1F */
     case 0x10: {
         uint32_t i = word & 7u;
         if (i >= 2 && i <= 5)
@@ -230,6 +252,7 @@ void rl_ps1_gp1(rl_ps1 *m, uint32_t word)
         m->gpu_sink.display(m->gpu_sink.user, word);
 }
 
+/* coverage: ps1/modes gp0.fifo */
 /**
  * @brief GPUSTAT. Bits 26 (ready for a command) and 28 (ready for DMA
  * blocks) are clear while the GPU is busy drawing (ps1_gpu_busy).
@@ -238,6 +261,7 @@ void rl_ps1_gp1(rl_ps1 *m, uint32_t word)
  * command FIFO is not modeled); only the status bits and the DMA request
  * follow the drawing time.
  */
+/* coverage: ps1/registers 0x1F801814.R */
 uint32_t rl_ps1_gpustat(const rl_ps1 *m)
 {
     uint32_t s = m->gpu.stat;
@@ -254,6 +278,7 @@ uint32_t rl_ps1_gpustat(const rl_ps1 *m)
     return s;
 }
 
+/* coverage: ps1/registers 0x1F801810.R */
 uint32_t rl_ps1_gpuread(rl_ps1 *m)
 {
     ps1_gpu *g = &m->gpu;
@@ -261,6 +286,7 @@ uint32_t rl_ps1_gpuread(rl_ps1 *m)
         g->read_left--;
         if (!g->read_left)
             g->stat &= ~STAT_READY_VRAM;
+        /* coverage: ps1/modes gp0.C0-DF */
         return ps1_gpu_download(m);
     }
     return g->gpuread;

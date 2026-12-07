@@ -29,9 +29,11 @@ static rl_result generate_random_bytes(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=csrng: */
 static const rl_ipc_cmd service_cmds[] = {
     { 0, "GenerateRandomBytes", generate_random_bytes },
 };
+/* coverage:end */
 
 static const rl_ipc_class service_class = { "csrng", service_cmds, sizeof service_cmds / sizeof service_cmds[0], 0,
                                             NULL };

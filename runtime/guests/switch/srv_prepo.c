@@ -23,6 +23,7 @@ static rl_result get_system_session_id(rl_ipc_req *r)
     return rl_ipc_out(r, 8) ? KR_SUCCESS : SF_RESULT_INVALID_HEADER;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=prepo:u: */
 static const rl_ipc_cmd prepo_cmds[] = {
     { 10100, "SaveReportOld", rl_srv_stub_ok },
     { 10101, "SaveReportWithUserOld", rl_srv_stub_ok },
@@ -40,6 +41,7 @@ static const rl_ipc_cmd prepo_cmds[] = {
     { 20102, "SaveSystemReport2", rl_srv_stub_ok },
     { 20103, "SaveSystemReportWithUser2", rl_srv_stub_ok },
 };
+/* coverage:end */
 
 static const rl_ipc_class prepo_class = { "nn::prepo::detail::ipc::IPrepoService", prepo_cmds,
                                           sizeof prepo_cmds / sizeof prepo_cmds[0], 0, NULL };

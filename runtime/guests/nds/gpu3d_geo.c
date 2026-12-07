@@ -94,12 +94,14 @@ static void expand(int32_t *a, const uint32_t *p, unsigned rows, unsigned cols)
             a[i * 4 + j] = (int32_t)p[i * cols + j];
 }
 
+/* coverage: nds/modes gx.matrix.stack */
 static void stack_op(nds_gx *g, uint8_t cmd, uint32_t p)
 {
     bool pos = g->mtx_mode == MODE_POS || g->mtx_mode == MODE_BOTH;
     if (pos) {
         unsigned i;
         switch (cmd) {
+        /* coverage: nds/modes gx.0x11 */
         case 0x11:
             i = g->pos_sp;
             if (i >= 31)
@@ -108,10 +110,12 @@ static void stack_op(nds_gx *g, uint8_t cmd, uint32_t p)
             memcpy(g->vec_st[i & 31], g->vec, sizeof g->vec);
             g->pos_sp = (uint8_t)((g->pos_sp + 1) & 63);
             return;
+        /* coverage: nds/modes gx.0x12 */
         case 0x12:
             g->pos_sp = (uint8_t)((g->pos_sp - sext(p, 6)) & 63);
             i = g->pos_sp;
             break;
+        /* coverage: nds/modes gx.0x13 */
         case 0x13:
             i = p & 31;
             if (i == 31)
@@ -175,6 +179,7 @@ static void tex_from(nds_gx *g, const int32_t *v, unsigned shift)
     g->t_ = (int16_t)(int32_t)((t >> shift) + g->raw_t);
 }
 
+/* coverage: nds/modes gx.texmatrix */
 static void texcoord(nds_gx *g, uint32_t p)
 {
     g->raw_s = (int16_t)p;
@@ -390,6 +395,7 @@ static void polygon(nds_gx *g, nds_gx_cvtx *v, unsigned n, int strip)
         f = facing(v + 1);
     bool front = f >= 0;
     if (f > 0 && !(attr & 0x80))
+        /* coverage: nds/modes gx.clip */
         goto culled;
     if (f < 0 && !(attr & 0x40))
         goto culled;
@@ -550,36 +556,45 @@ unsigned nds_gx_exec(rl_nds *m, uint8_t cmd, const uint32_t *p, uint64_t start)
     unsigned cycles = nds_gx_cycles(cmd);
     int32_t a[16];
     switch (cmd) {
+    /* coverage: nds/modes gx.0x10 */
     case 0x10:
         g->mtx_mode = p[0] & 3;
         break;
     case 0x11:
     case 0x12:
     case 0x13:
+    /* coverage: nds/modes gx.0x14 */
     case 0x14:
         stack_op(g, cmd, p[0]);
         g->stack_busy = start + 2u * cycles;
         break;
+    /* coverage: nds/modes gx.0x15 */
     case 0x15:
         identity(a);
         apply(g, a, true);
         break;
+    /* coverage: nds/modes gx.0x16 */
     case 0x16:
         expand(a, p, 4, 4);
         apply(g, a, true);
         break;
+    /* coverage: nds/modes gx.0x17 */
     case 0x17:
         expand(a, p, 4, 3);
         apply(g, a, true);
         break;
+    /* coverage: nds/modes gx.0x18 */
     case 0x18:
+    /* coverage: nds/modes gx.0x19 */
     case 0x19:
+    /* coverage: nds/modes gx.0x1A */
     case 0x1A:
         expand(a, p, cmd == 0x1A ? 3 : 4, cmd == 0x18 ? 4 : 3);
         apply(g, a, false);
         if (g->mtx_mode == MODE_BOTH)
             cycles += 30;
         break;
+    /* coverage: nds/modes gx.0x1B */
     case 0x1B: {
         identity(a);
         a[0] = (int32_t)p[0];
@@ -592,6 +607,7 @@ unsigned nds_gx_exec(rl_nds *m, uint8_t cmd, const uint32_t *p, uint64_t start)
         g->mtx_mode = mode;
         break;
     }
+    /* coverage: nds/modes gx.0x1C */
     case 0x1C:
         identity(a);
         a[12] = (int32_t)p[0];
@@ -601,68 +617,83 @@ unsigned nds_gx_exec(rl_nds *m, uint8_t cmd, const uint32_t *p, uint64_t start)
         if (g->mtx_mode == MODE_BOTH)
             cycles += 30;
         break;
+    /* coverage: nds/modes gx.0x20 */
     case 0x20:
         set_color(g, p[0]);
         break;
+    /* coverage: nds/modes gx.0x21 */
     case 0x21:
         cycles = normal(g, p[0]);
         break;
+    /* coverage: nds/modes gx.0x22 */
     case 0x22:
         texcoord(g, p[0]);
         break;
+    /* coverage: nds/modes gx.0x23 */
     case 0x23:
         g->vx = (int16_t)p[0];
         g->vy = (int16_t)(p[0] >> 16);
         g->vz = (int16_t)p[1];
         vertex(g);
         break;
+    /* coverage: nds/modes gx.0x24 */
     case 0x24:
         g->vx = (int16_t)(sext(p[0], 10) << 6);
         g->vy = (int16_t)(sext(p[0] >> 10, 10) << 6);
         g->vz = (int16_t)(sext(p[0] >> 20, 10) << 6);
         vertex(g);
         break;
+    /* coverage: nds/modes gx.0x25 */
     case 0x25:
         g->vx = (int16_t)p[0];
         g->vy = (int16_t)(p[0] >> 16);
         vertex(g);
         break;
+    /* coverage: nds/modes gx.0x26 */
     case 0x26:
         g->vx = (int16_t)p[0];
         g->vz = (int16_t)(p[0] >> 16);
         vertex(g);
         break;
+    /* coverage: nds/modes gx.0x27 */
     case 0x27:
         g->vy = (int16_t)p[0];
         g->vz = (int16_t)(p[0] >> 16);
         vertex(g);
         break;
+    /* coverage: nds/modes gx.0x28 */
     case 0x28:
         g->vx = (int16_t)(g->vx + sext(p[0], 10));
         g->vy = (int16_t)(g->vy + sext(p[0] >> 10, 10));
         g->vz = (int16_t)(g->vz + sext(p[0] >> 20, 10));
         vertex(g);
         break;
+    /* coverage: nds/modes gx.0x29 */
     case 0x29:
         g->attr_next = p[0];
         break;
+    /* coverage: nds/modes gx.0x2A */
     case 0x2A:
         g->tex = p[0];
         break;
+    /* coverage: nds/modes gx.0x2B */
     case 0x2B:
         g->pal = p[0] & 0x1FFF;
         break;
+    /* coverage: nds/modes gx.0x30 */
     case 0x30:
         g->diffuse = (uint16_t)(p[0] & 0x7FFF);
         g->ambient = (uint16_t)((p[0] >> 16) & 0x7FFF);
         if (p[0] & 0x8000)
             set_color(g, p[0]);
         break;
+    /* coverage: nds/modes gx.0x31 */
     case 0x31:
         g->specular = (uint16_t)(p[0] & 0x7FFF);
         g->emission = (uint16_t)((p[0] >> 16) & 0x7FFF);
         g->shine_on = (p[0] >> 15) & 1;
         break;
+    /* coverage: nds/modes gx.0x32 */
     case 0x32: {
         unsigned i = p[0] >> 30;
         by_vec(g, p[0], g->light[i]);
@@ -671,31 +702,40 @@ unsigned nds_gx_exec(rl_nds *m, uint8_t cmd, const uint32_t *p, uint64_t start)
         g->half[i][2] = (g->light[i][2] - 0x200) >> 1;
         break;
     }
+    /* coverage: nds/modes gx.0x33 */
     case 0x33:
+        /* coverage: nds/modes r3d.light */
         g->light_col[p[0] >> 30] = (uint16_t)(p[0] & 0x7FFF);
         break;
+    /* coverage: nds/modes gx.0x34 */
     case 0x34:
         for (unsigned i = 0; i < 32; i++)
             for (unsigned k = 0; k < 4; k++)
                 g->shine[i * 4 + k] = (uint8_t)(p[i] >> (8 * k));
         break;
+    /* coverage: nds/modes gx.0x40 */
     case 0x40:
         g->attr = g->attr_next;
+        /* coverage: nds/modes gx.vertexprim */
         g->prim = p[0] & 3;
         g->in_list = true;
         g->list_n = 0;
         g->share[0] = g->share[1] = -1;
         break;
+    /* coverage: nds/modes gx.0x41 */
     case 0x41:
         break;
+    /* coverage: nds/modes gx.0x60 */
     case 0x60:
         for (unsigned i = 0; i < 4; i++)
             g->vp[i] = (uint8_t)(p[0] >> (8 * i));
         break;
+    /* coverage: nds/modes gx.0x70 */
     case 0x70:
         g->stat = (g->stat & ~2u) | (box_test(g, p) ? 2u : 0);
         g->test_busy = start + 2u * cycles;
         break;
+    /* coverage: nds/modes gx.0x71 */
     case 0x71: {
         g->vx = (int16_t)p[0];
         g->vy = (int16_t)(p[0] >> 16);
@@ -705,6 +745,7 @@ unsigned nds_gx_exec(rl_nds *m, uint8_t cmd, const uint32_t *p, uint64_t start)
         g->test_busy = start + 2u * cycles;
         break;
     }
+    /* coverage: nds/modes gx.0x72 */
     case 0x72: {
         int32_t v[3] = {sext(p[0], 10), sext(p[0] >> 10, 10), sext(p[0] >> 20, 10)};
         for (unsigned j = 0; j < 3; j++) {
@@ -731,6 +772,7 @@ void nds_gx_geo_reset(rl_nds *m)
     g->share[0] = g->share[1] = -1;
     g->vp[2] = 255;
     g->vp[3] = 191;
+    /* coverage: nds/modes r3d.onedot */
     g->dot_depth = 0x7FFF;
     g->clear_depth = 0x7FFF;
 }

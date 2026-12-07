@@ -295,6 +295,7 @@ static bool run_guarded(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc, uin
             c->time.budget -= rl_mips_fpu_cycles(insn);
             return false;
         }
+        /* coverage: n64/modes vr4300.exc.15 */
         *vector = rl_mips_exception(c, RL_MIPS_EXC_FPE, pc, in_delay, 0);
         return true;
     }
@@ -325,6 +326,7 @@ static bool run_guarded(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc, uin
     default:
         break;
     }
+    /* coverage: n64/modes vr4300.exc.11 vr4300.fpu.cop-unusable */
     *vector = rl_mips_exception(c, exc, pc, in_delay, exc == RL_MIPS_EXC_CPU ? cop_of(insn) : 0);
     return true;
 }

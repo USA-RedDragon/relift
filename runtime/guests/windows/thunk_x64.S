@@ -1,3 +1,4 @@
+/* coverage: windows/runtime exc.kiuserdispatcher exc.context-registers rtl.walkframe */
 /*
  * The Windows guest's boundary with the system on an x86-64 host
  * (Microsoft x64 ABI on both sides, .work/design/windows-guest.md 3.1).
@@ -159,6 +160,7 @@ rl_win_fwd_tail:
 FN(rl_win_fwd_frame)
     .seh_proc rl_win_fwd_frame
     subq $0xB8, %rsp
+    /* coverage: windows/runtime exc.frame-walk */
     .seh_stackalloc 0xB8
     .seh_endprologue
 rl_win_fwd_go:

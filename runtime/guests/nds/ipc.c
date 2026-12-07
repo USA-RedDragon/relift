@@ -85,6 +85,7 @@ uint32_t nds_ipc_peek(rl_nds *m, unsigned cpu, uint32_t off)
     return nds_ipc_read(m, cpu, off, 0);
 }
 
+/* coverage: nds/registers arm9:0x04100000 arm7:0x04100000 */
 uint32_t nds_ipc_read(rl_nds *m, unsigned cpu, uint32_t off, uint64_t now)
 {
     const nds_ipc *p = &m->ipc;
@@ -100,6 +101,8 @@ uint32_t nds_ipc_read(rl_nds *m, unsigned cpu, uint32_t off, uint64_t now)
     }
 }
 
+/* coverage: nds/registers arm9:0x04000180 arm9:0x04000184 arm9:0x04000188 arm7:0x04000180 */
+/* coverage: nds/registers arm7:0x04000184 arm7:0x04000188 */
 void nds_ipc_write(rl_nds *m, unsigned cpu, uint32_t off, uint32_t v, uint32_t mask, uint64_t now)
 {
     nds_ipc *p = &m->ipc;

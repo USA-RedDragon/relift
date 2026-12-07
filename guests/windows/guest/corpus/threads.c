@@ -37,6 +37,7 @@ static unsigned __stdcall crt_worker(void *arg)
 
 int main(void)
 {
+    /* coverage: windows/runtime tls.api */
     tls_slot = TlsAlloc();
     HANDLE t[4];
     for (int i = 0; i < 4; i++)

@@ -106,6 +106,7 @@ static void pad_latch(sms_pad *p, uint32_t b)
     bool up = b & SMS_BUTTON_UP, down = b & SMS_BUTTON_DOWN;
     bool left = b & SMS_BUTTON_LEFT, right = b & SMS_BUTTON_RIGHT;
     if (!(up && down)) {
+        /* coverage: sms/modes input.lines */
         p->y_hold = false;
         p->up = up;
         p->down = down;
@@ -128,11 +129,13 @@ static void pad_latch(sms_pad *p, uint32_t b)
 }
 
 /** @brief The Game Gear's controls.poll: the start edge, then the direction latches. */
+/* coverage: sms/modes input.gg */
 static void gg_poll(sms *m, uint32_t b)
 {
     bool was = m->start_value;
     m->start_value = b & SMS_BUTTON_START;
     if (!was && m->start_value && m->system == SMS_SYSTEM_GG_MS)
+        /* coverage: sms/registers pause */
         m->nmi = true;
     pad_latch(&m->pad, b);
 }
@@ -155,6 +158,7 @@ static void frame_edge(void *user)
         gg_poll(m, done);
     } else if (!is_sg(m)) {
         bool was = m->start_value;
+        /* coverage: sms/registers reset */
         m->reset_value = done & SMS_BUTTON_RESET;
         m->start_value = done & SMS_BUTTON_START;
         if (!was && m->start_value)
@@ -192,6 +196,7 @@ void sms_catch_up(sms *m, uint64_t now)
 bool sms_int_line(sms *m, uint64_t now)
 {
     if (now >= m->event_cycle)
+        /* coverage: sms/modes cpu.waits */
         sms_catch_up(m, now);
     return is_sg(m) ? m->tms.irq_level : m->vdp.irq_level;
 }
@@ -250,6 +255,7 @@ int sms_init(sms *m, const sms_config *cfg, const uint8_t *rom, size_t rom_len)
     m->tms.user = m;
     sms_tms_reset(&m->tms);
     sms_psg_reset(&m->psg, is_gg(m));
+    /* coverage: sms/modes sys.mark3 */
     m->fm = m->system == SMS_SYSTEM_MS && m->region == SMS_REGION_NTSC_J;
     m->fm_mute = true;
     sms_ym2413_reset(&m->fm_chip);
@@ -271,30 +277,38 @@ static uint32_t sega_offset(const sms *m, unsigned slot, uint16_t a)
     return (uint32_t)m->bank_upper << 17 | (uint32_t)m->bank[slot] << 14 | (a & 0x3FFFu);
 }
 
+/* coverage: sms/registers 0x4000 */
 static uint8_t cart_read(const sms *m, uint16_t a, uint8_t data)
 {
     switch (m->mapper) {
     case SMS_MAPPER_SEGA:
+        /* coverage: sms/registers 0x0000 */
         if (a <= 0x03FF)
             return rom_at(m, a);
         if (a <= 0xBFFF) {
+            /* coverage: sms/registers 0x8000 */
             if (a >= 0x8000 && m->ram_bank2)
+                /* coverage: sms/registers cardram */
                 return m->cart_ram[((uint32_t)m->ram_bank2_select << 14 | (a & 0x3FFFu)) & m->cart_ram_mask];
             return rom_at(m, sega_offset(m, a >> 14, a));
         }
         return m->ram_bank3 ? m->cart_ram[a & 0x3FFFu & m->cart_ram_mask] : data;
+    /* coverage: sms/registers cm:0x0000 */
     case SMS_MAPPER_CODEMASTERS:
         if (a <= 0x9FFF)
             return rom_at(m, (uint32_t)m->bank[a >> 14] << 14 | (a & 0x3FFFu));
         if (a <= 0xBFFF)
             return m->cm_ram ? m->cart_ram[a & 0x1FFFu] : rom_at(m, (uint32_t)m->bank[2] << 14 | (a & 0x3FFFu));
         return data;
+    /* coverage: sms/registers kr:0xA000 */
     case SMS_MAPPER_KOREA:
         if (a <= 0x7FFF)
             return rom_at(m, a);
         if (a <= 0xBFFF)
             return rom_at(m, (uint32_t)m->bank[2] << 14 | (a & 0x3FFFu));
         return data;
+    /* coverage: sms/registers bios */
+    /* coverage: sms/modes sys.bios */
     case SMS_MAPPER_BIOS:
         return data;
     }
@@ -306,6 +320,7 @@ static void cart_write(sms *m, uint16_t a, uint8_t data)
     switch (m->mapper) {
     case SMS_MAPPER_SEGA:
         switch (a) {
+        /* coverage: sms/registers sega:0xFFFC */
         case 0xFFFC: {
             static const uint8_t shift[4] = {0, 3, 2, 1};
             m->bank_shift = shift[data & 3u];
@@ -314,8 +329,11 @@ static void cart_write(sms *m, uint16_t a, uint8_t data)
             m->ram_bank3 = (data >> 4) & 1u;
             break;
         }
+        /* coverage: sms/registers sega:0xFFFD */
         case 0xFFFD:
+        /* coverage: sms/registers sega:0xFFFE */
         case 0xFFFE:
+        /* coverage: sms/registers sega:0xFFFF */
         case 0xFFFF:
             m->bank_upper = m->bank_shift;
             m->bank[a - 0xFFFDu] = data;
@@ -335,8 +353,10 @@ static void cart_write(sms *m, uint16_t a, uint8_t data)
             m->bank[0] = data;
         } else if (a <= 0x7FFF) {
             m->bank[1] = data;
+            /* coverage: sms/registers cm:0x4000 */
             m->cm_ram = data >> 7;
         } else if (a <= 0x9FFF) {
+            /* coverage: sms/registers cm:0x8000 */
             m->bank[2] = data;
         } else if (a <= 0xBFFF) {
             if (m->cm_ram)
@@ -361,6 +381,7 @@ uint8_t sms_peek(const sms *m, uint16_t a)
             return m->rom[a & m->rom_mask];
         return a >= 0xC000 ? m->ram[a & 0x3FFu] : 0xFF;
     }
+    /* coverage: sms/registers open */
     uint8_t data = m->pullup;
     if (a >= 0xC000 && m->ram_enable)
         data = m->ram[a & 0x1FFFu];
@@ -384,10 +405,12 @@ void sms_write(sms *m, uint16_t a, uint8_t data, uint64_t now)
     (void)now;
     if (is_sg(m)) {
         if (a >= 0xC000 && !(a <= 0x7FFF || a < m->rom_size))
+            /* coverage: sms/registers sg:ram */
             m->ram[a & 0x3FFu] = data;
         return;
     }
     if (a >= 0xC000 && m->ram_enable)
+        /* coverage: sms/registers 0xC000 */
         m->ram[a & 0x1FFFu] = data;
     if (m->mapper == SMS_MAPPER_BIOS) {
         if (m->bios_enable && a >= 0xFFFD)
@@ -457,6 +480,7 @@ static uint8_t sg_in(sms *m, uint8_t p, uint64_t now)
         if (p & 1u)
             return 0xFF;
         sms_catch_up(m, now);
+        /* coverage: sms/registers 0xDC sg:0xC0 */
         return (uint8_t)(pad_port1(m) | 0xC0u);
     default:
         return 0xFF;
@@ -467,11 +491,13 @@ static void sg_out(sms *m, uint8_t p, uint8_t data, uint64_t now)
 {
     switch (p >> 6) {
     case 1:
+        /* coverage: sms/registers sg:0x40 */
         sms_psg_write(&m->psg, now, data);
         return;
     case 2:
         sms_catch_up(m, now);
         if (p & 1u)
+            /* coverage: sms/registers sg:0x80 */
             sms_tms_control(&m->tms, data);
         else
             sms_tms_data_write(&m->tms, data);
@@ -493,6 +519,7 @@ uint8_t sms_in(sms *m, uint16_t port, uint64_t now)
         switch (p) {
         case 0x00:
             sms_catch_up(m, now);
+            /* coverage: sms/registers 0x00 */
             m->start_value = m->buttons & SMS_BUTTON_START;
             data = (uint8_t)((m->region == SMS_REGION_PAL ? 0x20u : 0) | (m->region != SMS_REGION_NTSC_J ? 0x40u : 0) |
                              (!m->start_value ? 0x80u : 0));
@@ -510,6 +537,7 @@ uint8_t sms_in(sms *m, uint16_t port, uint64_t now)
             data = m->gg_transmit;
             break;
         case 0x04:
+            /* coverage: sms/registers 0x04 */
             data = m->gg_receive;
             break;
         default:
@@ -530,12 +558,15 @@ uint8_t sms_in(sms *m, uint16_t port, uint64_t now)
         return data;
     case 0x40:
         sms_catch_up(m, now);
+        /* coverage: sms/registers 0x7E */
         return sms_vdp_vcounter(&m->vdp);
     case 0x41:
         sms_catch_up(m, now);
+        /* coverage: sms/registers 0x7F */
         return sms_vdp_hcounter(&m->vdp);
     case 0x80:
         sms_catch_up(m, now);
+        /* coverage: sms/registers 0xBE */
         data = sms_vdp_data_read(&m->vdp);
         plan(m);
         return data;
@@ -561,6 +592,7 @@ uint8_t sms_in(sms *m, uint16_t port, uint64_t now)
             if (!m->tr_dir[0])
                 data = (uint8_t)((data & ~0x20u) | m->tr_level[0] << 5);
         } else {
+            /* coverage: sms/registers 0xDD */
             data = (uint8_t)(((p2 >> 2) & 15u) | (m->region == SMS_REGION_NTSC_J ? 0x10u : (!m->reset_value ? 0x10u : 0)) |
                              0x20u | ((p1 >> 6) & 1u) << 6 | ((p2 >> 6) & 1u) << 7);
             if (!m->tr_dir[1])
@@ -595,19 +627,24 @@ void sms_out(sms *m, uint16_t port, uint8_t data, uint64_t now)
     if (p <= 0x06 && is_gg(m)) {
         switch (p) {
         case 0x01:
+            /* coverage: sms/registers 0x01 */
             m->gg_parallel = data;
             break;
         case 0x02:
             m->gg_direction = data & 0x7Fu;
+            /* coverage: sms/registers 0x02 */
             m->gg_nmi_enable = data >> 7;
             break;
         case 0x03:
+            /* coverage: sms/registers 0x03 */
             m->gg_transmit = data;
             break;
         case 0x05:
+            /* coverage: sms/registers 0x05 */
             m->gg_serial = data & 0xF8u;
             break;
         case 0x06:
+            /* coverage: sms/registers 0x06 */
             sms_psg_stereo(&m->psg, now, data);
             break;
         default:
@@ -617,14 +654,17 @@ void sms_out(sms *m, uint16_t port, uint8_t data, uint64_t now)
     if (p == 0x3E || (!is_gg(m) && (p & 0xC1u) == 0x00)) {
         m->io_enable = !((data >> 2) & 1u);
         m->bios_enable = !((data >> 3) & 1u);
+        /* coverage: sms/registers 0x3E */
         m->ram_enable = !((data >> 4) & 1u);
         m->card_enable = !((data >> 5) & 1u);
+        /* coverage: sms/modes mem.control */
         m->cart_enable = !((data >> 6) & 1u);
         m->exp_enable = !((data >> 7) & 1u);
         return;
     }
     if (!is_gg(m) && (p & 0xC1u) == 0x01) {
         bool th1 = m->th_level[0], th2 = m->th_level[1];
+        /* coverage: sms/registers 0x3F */
         m->tr_dir[0] = data & 1u;
         m->th_dir[0] = (data >> 1) & 1u;
         m->tr_dir[1] = (data >> 2) & 1u;
@@ -640,17 +680,21 @@ void sms_out(sms *m, uint16_t port, uint8_t data, uint64_t now)
         }
         if ((!th1 && m->th_level[0]) || (!th2 && m->th_level[1])) {
             sms_catch_up(m, now);
+            /* coverage: sms/registers pad:phaser */
             sms_vdp_latch_h(&m->vdp);
         }
         return;
     }
     if (m->fm && p >= 0xF0 && p <= 0xF2) {
         if (p == 0xF0) {
+            /* coverage: sms/registers 0xF0 */
             sms_ym2413_address(&m->fm_chip, now, data);
         } else if (p == 0xF1) {
+            /* coverage: sms/registers 0xF1 */
             sms_ym2413_write(&m->fm_chip, now, data);
         } else {
             static const bool psg_mute[4] = {false, true, true, false}, fm_mute[4] = {true, false, true, false};
+            /* coverage: sms/registers 0xF2 */
             m->psg_mute = psg_mute[data & 3u];
             m->fm_mute = fm_mute[data & 3u];
         }
@@ -663,6 +707,7 @@ void sms_out(sms *m, uint16_t port, uint8_t data, uint64_t now)
     case 0x80:
         sms_catch_up(m, now);
         if (p & 1u)
+            /* coverage: sms/registers 0xBF */
             sms_vdp_control(&m->vdp, data);
         else
             sms_vdp_data_write(&m->vdp, data);

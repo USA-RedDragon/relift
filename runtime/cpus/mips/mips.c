@@ -26,6 +26,7 @@ void rl_mips_set_cache_hook(rl_mips_cache_hook *hook) { g_cache_hook = hook; }
 
 void rl_mips_set_lookup_hook(rl_mips_lookup_hook *hook) { g_lookup_hook = hook; }
 
+/* coverage: n64/modes vr4300.timing */
 static uint64_t cycle(const rl_ctx *c) { return c->time.deadline - (uint64_t)c->time.budget; }
 
 const char *rl_mips_exc_name(uint32_t code)
@@ -45,23 +46,28 @@ uint64_t rl_mips_exception(rl_ctx *c, uint32_t code, uint64_t pc, bool in_delay,
     uint32_t cause = c->cp0_cause & ~(uint32_t)(RL_MIPS_CAUSE_EXC | RL_MIPS_CAUSE_CE);
     cause |= (code & 31u) << 2 | (ce & 3u) << 28;
     if (!(c->cp0_status & RL_MIPS_SR_EXL)) {
+        /* coverage: n64/modes vr4300.cp0.14 */
         c->cp0_epc = in_delay ? pc - 4u : pc;
         cause = in_delay ? cause | RL_MIPS_CAUSE_BD : cause & ~(uint32_t)RL_MIPS_CAUSE_BD;
         c->cp0_status |= RL_MIPS_SR_EXL;
     }
     c->cp0_cause = cause;
+    /* coverage: n64/modes vr4300.vector.general */
     uint64_t base = (c->cp0_status & RL_MIPS_SR_BEV) ? UINT64_C(0xFFFFFFFFBFC00200) : UINT64_C(0xFFFFFFFF80000000);
     return base + 0x180u;
 }
 
 /** @brief Gives the scheduler the interrupt lines Status lets in; a line already up ends the budget. */
+/* coverage: n64/modes vr4300.cp0.12 */
 static void irq_mask(rl_ctx *c)
 {
     uint32_t st = c->cp0_status;
+    /* coverage: n64/modes vr4300.mode.erl-exl */
     bool on = (st & (RL_MIPS_SR_IE | RL_MIPS_SR_EXL | RL_MIPS_SR_ERL)) == RL_MIPS_SR_IE;
     rl_set_irq_mask(c, on ? (st >> 8) & 0x7Cu : 0u);
 }
 
+/* coverage: n64/modes vr4300.tlb.eret */
 uint64_t rl_mips_eret(rl_ctx *c)
 {
     uint64_t to;
@@ -78,11 +84,13 @@ uint64_t rl_mips_eret(rl_ctx *c)
     return to;
 }
 
+/* coverage: n64/modes vr4300.reset.cold */
 uint64_t rl_mips_reset(rl_ctx *c)
 {
     memset(c->tlb, 0, sizeof c->tlb);
     c->cp0_status = RL_MIPS_SR_BEV | RL_MIPS_SR_ERL;
     c->cp0_wired = 0;
+    /* coverage: n64/modes vr4300.cp0.16 */
     c->cp0_config = UINT64_C(0x7006E463);
     c->wired_seen = 0;
     c->wired_cycle = cycle(c);
@@ -90,6 +98,7 @@ uint64_t rl_mips_reset(rl_ctx *c)
     return RL_MIPS_RESET_VECTOR;
 }
 
+/* coverage: n64/modes vr4300.reset.soft */
 uint64_t rl_mips_nmi(rl_ctx *c, uint64_t pc)
 {
     c->cp0_error_epc = pc;
@@ -124,6 +133,7 @@ void rl_mips_set_count(rl_ctx *c, uint32_t value)
     store_count(c, value);
 }
 
+/* coverage: n64/modes vr4300.cp0.9 */
 uint32_t rl_mips_count(rl_ctx *c)
 {
     uint64_t now = count_now(c);
@@ -132,6 +142,7 @@ uint32_t rl_mips_count(rl_ctx *c)
 }
 
 /** @brief Sets Cause.IP7 when Count reached Compare since the last check. */
+/* coverage: n64/modes vr4300.cp0.11 vr4300.irq.timer */
 static void timer_check(rl_ctx *c)
 {
     uint64_t now = count_now(c);
@@ -177,6 +188,7 @@ void rl_mips_cp0_sync(rl_ctx *c)
         end_budget(c);
 }
 
+/* coverage: n64/modes vr4300.cp0.13 */
 void rl_mips_set_ip(rl_ctx *c, uint32_t ip)
 {
     c->cp0_cause = (c->cp0_cause & ~(uint32_t)0x7C00u) | (ip & 0x7Cu) << 8;
@@ -186,6 +198,7 @@ void rl_mips_set_ip(rl_ctx *c, uint32_t ip)
 /** @brief The frame stack entry of an interrupt entry: its return address with bit 0 set, which no JR matches. */
 static uint64_t irq_frame(uint64_t next) { return next | 1u; }
 
+/* coverage: n64/modes vr4300.exc.0 */
 uint64_t rl_mips_irq_enter(rl_ctx *c, uint64_t next, uint32_t ip)
 {
     c->cp0_cause = (c->cp0_cause & ~(uint32_t)0x7C00u) | (ip & 0x7Cu) << 8;
@@ -350,6 +363,7 @@ uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem)
     return rl_core_miss_at(c, mem, &m);
 }
 
+/* coverage: n64/modes vr4300.exc.10 */
 int rl_undefined(rl_ctx *c, uint8_t *mem, uint64_t pc, uint32_t insn)
 {
     (void)mem;

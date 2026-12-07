@@ -58,6 +58,8 @@ uint32_t nds_irq_read(rl_nds *m, unsigned cpu, uint32_t off)
     }
 }
 
+/* coverage: nds/registers arm9:0x04000208 arm9:0x04000210 arm9:0x04000214 arm7:0x04000208 */
+/* coverage: nds/registers arm7:0x04000210 arm7:0x04000214 */
 void nds_irq_write(rl_nds *m, unsigned cpu, uint32_t off, uint32_t v, uint32_t mask, uint64_t now)
 {
     nds_irq *q = &m->irq[cpu];

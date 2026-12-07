@@ -30,6 +30,7 @@ use crate::reference::{Rsp, Vec8, run_lifted};
 
 /// The multiply tables: the instruction, its element selector, and the
 /// expected result, then the accumulator's high, middle and low slices.
+// coverage: n64/modes rsp.vu
 const MULTIPLY: &[(&str, u32, [Vec8; 4])] = &[
     (
         "VMULF",

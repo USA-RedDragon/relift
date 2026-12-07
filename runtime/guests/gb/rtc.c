@@ -58,6 +58,7 @@ uint8_t gb_rtc_peek(const rl_gb *g, unsigned reg)
     }
 }
 
+/* coverage: gb/registers mbc3:0xA000 */
 void gb_rtc_write(rl_gb *g, unsigned reg, uint8_t value)
 {
     gb_rtc_update(g);

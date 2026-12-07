@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use crate::error::{Error, Result};
 use crate::rpx::{Image, Import, Rpx, Segment};
 
+// coverage: wiiu/formats reloc.0
 /// `R_PPC_NONE`.
 pub const R_PPC_NONE: u32 = 0;
 /// `R_PPC_ADDR32`.
@@ -28,8 +29,10 @@ pub const R_PPC_REL24: u32 = 10;
 pub const R_PPC_REL14: u32 = 11;
 /// `R_PPC_REL32`.
 pub const R_PPC_REL32: u32 = 26;
+// coverage: wiiu/formats reloc.68
 /// `R_PPC_DTPMOD32` (thread-local module index).
 pub const R_PPC_DTPMOD32: u32 = 68;
+// coverage: wiiu/formats reloc.78
 /// `R_PPC_DTPREL32` (thread-local offset).
 pub const R_PPC_DTPREL32: u32 = 78;
 /// `R_PPC_EMB_SDA21`.
@@ -128,6 +131,7 @@ pub(crate) fn load(rpx: &Rpx, resolve: &mut dyn FnMut(&Import) -> u32) -> Result
             let v = s.wrapping_add(addend as u32);
             let d = &mut data[target];
             let rel = v.wrapping_sub(place);
+            // coverage:region wiiu/formats prefix=reloc.
             match kind {
                 R_PPC_ADDR32 => d[off..off + 4].copy_from_slice(&v.to_be_bytes()),
                 R_PPC_REL32 => d[off..off + 4].copy_from_slice(&rel.to_be_bytes()),
@@ -208,6 +212,7 @@ pub(crate) fn load(rpx: &Rpx, resolve: &mut dyn FnMut(&Import) -> u32) -> Result
                 }
                 _ => return fail(place, kind, "unsupported relocation type"),
             }
+            // coverage:end
         }
     }
 

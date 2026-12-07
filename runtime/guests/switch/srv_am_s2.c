@@ -28,10 +28,12 @@ static rl_result pf_set_cpu_overclock_enabled(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=appletOE:IPerformanceFunctions: */
 static const rl_ipc_cmd performance_cmds[] = {
     { 0, "IsCpuOverclockEnabled", pf_is_cpu_overclock_enabled },
     { 1, "SetCpuOverclockEnabled", pf_set_cpu_overclock_enabled },
 };
+/* coverage:end */
 
 static const rl_ipc_class performance_class = {
     "nn::am::service::IPerformanceFunctions", performance_cmds, AM_N(performance_cmds), 0, NULL
@@ -78,10 +80,12 @@ static rl_result gs_get_graphics_scaling_parameters(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=appletOE:IGraphicsScalingParametersFunctions: */
 static const rl_ipc_cmd scaling_cmds[] = {
     { 10, "GetGraphicsScalingParameters", gs_get_graphics_scaling_parameters },
     { 1050, "SetGraphicsScaleChangedNotificationEnabled", rl_srv_stub_ok },
 };
+/* coverage:end */
 
 static const rl_ipc_class scaling_class = {
     "nn::am::service::IGraphicsScalingParametersFunctions", scaling_cmds, AM_N(scaling_cmds), 0, NULL

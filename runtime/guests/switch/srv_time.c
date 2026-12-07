@@ -436,6 +436,7 @@ static rl_result clock_get_operation_event(rl_ipc_req *r)
     return rc;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=time:u:ISystemClock: */
 static const rl_ipc_cmd system_clock_cmds[] = {
     { 0, "GetCurrentTime", clock_get_current_time },
     { 1, "SetCurrentTime", clock_set_current_time },
@@ -443,6 +444,7 @@ static const rl_ipc_cmd system_clock_cmds[] = {
     { 3, "SetSystemClockContext", clock_set_context },
     { 4, "GetOperationEventReadableHandle", clock_get_operation_event },
 };
+/* coverage:end */
 
 static const rl_ipc_class system_clock_class = { "time::ISystemClock", system_clock_cmds,
                                                  sizeof system_clock_cmds / sizeof system_clock_cmds[0], 0, free };
@@ -504,6 +506,7 @@ static rl_result steady_get_internal_offset(rl_ipc_req *r)
 
 static rl_result steady_set_internal_offset(rl_ipc_req *r) { return steady_set_offset(r, &g_time.internal_offset_ns); }
 
+/* coverage:region switch/ipc kind=entries prefix=time:u:ISteadyClock: */
 static const rl_ipc_cmd steady_clock_cmds[] = {
     { 0, "GetCurrentTimePoint", steady_get_current_time_point },
     { 2, "GetTestOffset", steady_get_test_offset },
@@ -514,6 +517,7 @@ static const rl_ipc_cmd steady_clock_cmds[] = {
     { 200, "GetInternalOffset", steady_get_internal_offset },
     { 201, "SetInternalOffset", steady_set_internal_offset },
 };
+/* coverage:end */
 
 static const rl_ipc_class steady_clock_class = { "time::ISteadyClock", steady_clock_cmds,
                                                  sizeof steady_clock_cmds / sizeof steady_clock_cmds[0], 0, free };
@@ -773,6 +777,7 @@ static rl_result zone_to_posix_time_with_my_rule(rl_ipc_req *r)
     return rc;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=time:u:ITimeZoneService: */
 static const rl_ipc_cmd zone_cmds[] = {
     { 0, "GetDeviceLocationName", zone_get_device_location_name },
     { 1, "SetDeviceLocationName", zone_set_device_location_name },
@@ -788,6 +793,7 @@ static const rl_ipc_cmd zone_cmds[] = {
     { 201, "ToPosixTime", zone_to_posix_time },
     { 202, "ToPosixTimeWithMyRule", zone_to_posix_time_with_my_rule },
 };
+/* coverage:end */
 
 static const rl_ipc_class zone_class = { "time::ITimeZoneService", zone_cmds, sizeof zone_cmds / sizeof zone_cmds[0],
                                          POINTER_BUFFER, free };
@@ -1056,6 +1062,7 @@ static rl_result svc_span_between(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=time:u: */
 #define STATIC_COMMANDS                                                                                        \
     { 0, "GetStandardUserSystemClock", svc_get_user_clock },                                                  \
     { 1, "GetStandardNetworkSystemClock", svc_get_network_clock },                                            \
@@ -1076,6 +1083,7 @@ static rl_result svc_span_between(rl_ipc_req *r)
     { 401, "GetClockSnapshotFromSystemClockContext", svc_get_clock_snapshot_from_contexts },                  \
     { 500, "CalculateStandardUserSystemClockDifferenceByUser", svc_difference_by_user },                      \
     { 501, "CalculateSpanBetween", svc_span_between }
+/* coverage:end */
 
 static const rl_ipc_cmd static_cmds[] = { STATIC_COMMANDS };
 

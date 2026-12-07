@@ -32,6 +32,7 @@
 #include <string.h>
 
 /** @brief psx-spx's 4x4 dither offsets. */
+/* coverage: ps1/modes draw.dither */
 static const int8_t DITHER[4][4] = {{-4, 0, -3, 1}, {2, -2, 3, -1}, {-3, 1, -4, 0}, {3, -1, 2, -2}};
 
 static int32_t sx11(int32_t v) { return (int32_t)((uint32_t)v << 21) >> 21; }
@@ -65,11 +66,13 @@ static void env(rl_ps1 *m, draw *d, uint32_t cmd)
     d->depth = (tp >> 7) & 3u;
     d->dither = (tp >> 9) & 1u;
     uint32_t w = g->env[0];
+    /* coverage: ps1/modes draw.texwin */
     d->win_mx = (w & 0x1Fu) * 8u;
     d->win_my = ((w >> 5) & 0x1Fu) * 8u;
     d->win_ox = ((w >> 10) & 0x1Fu) * 8u;
     d->win_oy = ((w >> 15) & 0x1Fu) * 8u;
     d->set_mask = (tp >> 11) & 1u;
+    /* coverage: ps1/modes draw.mask */
     d->check_mask = (tp >> 12) & 1u;
     d->textured = (cmd >> 26) & 1u;
     d->raw = (cmd >> 24) & 1u;
@@ -92,6 +95,7 @@ static void clut(draw *d, uint32_t c)
     d->clut_y = (c >> 6) & 0x1FFu;
 }
 
+/* coverage: ps1/modes disp.vram */
 static uint16_t *at(uint16_t *vram, uint32_t x, uint32_t y) { return &vram[(y & 511u) * 1024u + (x & 1023u)]; }
 
 /** @brief The texel at (u, v) through the texture window, 0 for transparent. */
@@ -103,17 +107,20 @@ static uint16_t texel(const draw *d, uint32_t u, uint32_t v)
     v = (v & ~d->win_my) | (d->win_oy & d->win_my);
     uint32_t y = d->page_y + v;
     switch (d->depth) {
+    /* coverage: ps1/modes draw.tex4 */
     case 0: {
         uint16_t w = *at(d->vram, d->page_x + u / 4u, y);
         uint32_t i = (w >> ((u & 3u) * 4u)) & 0xFu;
         return *at(d->vram, d->clut_x + i, d->clut_y);
     }
+    /* coverage: ps1/modes draw.tex8 */
     case 1: {
         uint16_t w = *at(d->vram, d->page_x + u / 2u, y);
         uint32_t i = (w >> ((u & 1u) * 8u)) & 0xFFu;
         return *at(d->vram, d->clut_x + i, d->clut_y);
     }
     default:
+        /* coverage: ps1/modes draw.tex15 */
         return *at(d->vram, d->page_x + u, y);
     }
 }
@@ -145,21 +152,25 @@ static void plot(const draw *d, int32_t x, int32_t y, int32_t r, int32_t g, int3
         int32_t br = *p & 31, bg = (*p >> 5) & 31, bb = (*p >> 10) & 31;
         switch (d->abr) {
         case 0:
+            /* coverage: ps1/modes draw.semi0 */
             fr = (br + fr) >> 1;
             fg = (bg + fg) >> 1;
             fb = (bb + fb) >> 1;
             break;
         case 1:
+            /* coverage: ps1/modes draw.semi1 */
             fr = br + fr;
             fg = bg + fg;
             fb = bb + fb;
             break;
         case 2:
+            /* coverage: ps1/modes draw.semi2 */
             fr = br - fr;
             fg = bg - fg;
             fb = bb - fb;
             break;
         default:
+            /* coverage: ps1/modes draw.semi3 */
             fr = br + (fr >> 2);
             fg = bg + (fg >> 2);
             fb = bb + (fb >> 2);
@@ -381,6 +392,7 @@ static void rect(rl_ps1 *m, const uint32_t *w)
         hh = (int32_t)((w[i] >> 16) & 0x1FFu);
         break;
     }
+    /* coverage: ps1/modes draw.flip */
     bool fx = m->gpu.flip & 1u, fy = (m->gpu.flip >> 1) & 1u;
     for (int32_t y = 0; y < hh; y++)
         for (int32_t x = 0; x < ww; x++) {
@@ -524,18 +536,24 @@ void ps1_gpu_draw(rl_ps1 *m, const uint32_t *w, uint32_t n)
     m->gpu.drawn = 0;
     switch (op >> 5) {
     case 1:
+        /* coverage: ps1/modes gp0.20-22 gp0.24-27 gp0.28-2A gp0.2C-2F gp0.30-32 gp0.34-37 gp0.38-3A */
+        /* coverage: ps1/modes gp0.3C-3F */
         polygon(m, w);
         ps1_gpu_busy(m, m->gpu.drawn, tex ? COST_POLY_TEX : semi ? COST_POLY_SEMI : COST_POLY);
         return;
     case 2:
+        /* coverage: ps1/modes gp0.40-42 gp0.50-52 */
         lines(m, w, n);
         ps1_gpu_busy(m, m->gpu.drawn, semi ? COST_POLY_SEMI : COST_POLY);
         return;
     case 3:
+        /* coverage: ps1/modes gp0.60-62 gp0.64-67 gp0.68-6A gp0.6C-6F gp0.70-72 gp0.74-77 gp0.78-7A */
+        /* coverage: ps1/modes gp0.7C-7F */
         rect(m, w);
         ps1_gpu_busy(m, m->gpu.drawn, tex ? COST_RECT_TEX : semi ? COST_RECT_SEMI : COST_RECT);
         return;
     case 4: {
+        /* coverage: ps1/modes gp0.80-9F */
         copy(m, w);
         uint64_t ww = ((w[3] - 1u) & 0x3FFu) + 1u, hh = (((w[3] >> 16) - 1u) & 0x1FFu) + 1u;
         ps1_gpu_busy(m, ww * hh, COST_COPY);
@@ -545,6 +563,7 @@ void ps1_gpu_draw(rl_ps1 *m, const uint32_t *w, uint32_t n)
         break;
     }
     if (op == 0x02) {
+        /* coverage: ps1/modes gp0.02 */
         fill(m, w);
         uint64_t ww = ((w[2] & 0x3FFu) + 0xFu) & ~0xFu, hh = (w[2] >> 16) & 0x1FFu;
         ps1_gpu_busy(m, ww * hh, COST_FILL);
@@ -609,6 +628,7 @@ bool rl_ps1_display(const rl_ps1 *m, uint8_t *rgb, uint32_t *w, uint32_t *h)
         memset(rgb, 0, (size_t)width * height * 3u);
         return false;
     }
+    /* coverage: ps1/modes disp.depth15 disp.depth24 */
     bool depth24 = (g->stat >> 21) & 1u;
     for (uint32_t y = 0; y < height; y++) {
         uint32_t vy = g->disp_y + y;
@@ -623,6 +643,8 @@ bool rl_ps1_display(const rl_ps1 *m, uint8_t *rgb, uint32_t *w, uint32_t *h)
                 }
                 continue;
             }
+            /* coverage: ps1/modes disp.hres256 disp.hres320 disp.hres512 disp.hres640 disp.hres368 */
+            /* coverage: ps1/modes disp.vres240 disp.vres480 */
             uint16_t c = *at((uint16_t *)m->vram, g->disp_x + x, vy);
             uint32_t r = c & 31u, gg = (c >> 5) & 31u, b = (c >> 10) & 31u;
             o[0] = (uint8_t)(r << 3 | r >> 2);

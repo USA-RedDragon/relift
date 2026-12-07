@@ -31,11 +31,15 @@
 #include <string.h>
 
 enum {
+    /* coverage: n64/registers 0x08000000 */
     DOMAIN2 = 0x08000000u,
     DOMAIN2_END = 0x0FFFFFFFu,
+    /* coverage: n64/registers 0x10000000 */
     ROM_BASE = 0x10000000u,
+    /* coverage: n64/modes save.sram-256k */
     SRAM_SIZE = 0x8000,
     WRITE_TICKS = 200,
+    /* coverage: n64/registers 0x08010000 */
     FLASH_COMMAND = 0x10000u,
 };
 
@@ -82,6 +86,7 @@ void rl_n64_cart_touch(rl_n64 *m, uint8_t stores)
 void rl_n64_bus_select(rl_n64 *m, uint32_t a)
 {
     a &= ~1u;
+    /* coverage: n64/modes pi.open-bus */
     m->pi.latch = (uint32_t)(a & 0xFFFFu) << 16 | (a & 0xFFFFu);
     m->cart.dev = BUS_NONE;
     if (a >= ROM_BASE && a - ROM_BASE < m->rom_len) {
@@ -165,6 +170,7 @@ bool rl_n64_cart_peek(const rl_n64 *m, uint32_t paddr, uint8_t *out)
     return true;
 }
 
+/* coverage: n64/modes pi.io-read */
 uint32_t rl_n64_cart_read(rl_n64 *m, uint32_t paddr)
 {
     if (m->pi.io_busy) {
@@ -179,6 +185,7 @@ uint32_t rl_n64_cart_read(rl_n64 *m, uint32_t paddr)
     return m->pi.latch;
 }
 
+/* coverage: n64/modes pi.io-write */
 void rl_n64_cart_write(rl_n64 *m, uint32_t paddr, uint32_t v)
 {
     if (m->pi.io_busy)

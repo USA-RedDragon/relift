@@ -165,6 +165,7 @@ static rl_result dec_set_context(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=hwopus:IHardwareOpusDecoder: */
 static const rl_ipc_cmd decoder_cmds[] = {
     { 0, "DecodeInterleavedOld", dec_old },
     { 1, "SetContext", dec_set_context },
@@ -177,6 +178,7 @@ static const rl_ipc_cmd decoder_cmds[] = {
     { 8, "DecodeInterleaved", dec_perf_reset },
     { 9, "DecodeInterleavedForMultiStream", dec_perf_reset },
 };
+/* coverage:end */
 
 static const rl_ipc_class decoder_class = {
     .name = "nn::codec::detail::IHardwareOpusDecoder",
@@ -300,6 +302,7 @@ static rl_result mgr_size_multi_common(rl_ipc_req *r, bool ex)
 static rl_result mgr_size_multi(rl_ipc_req *r) { return mgr_size_multi_common(r, false); }
 static rl_result mgr_size_multi_ex(rl_ipc_req *r) { return mgr_size_multi_common(r, true); }
 
+/* coverage:region switch/ipc kind=entries prefix=hwopus: */
 static const rl_ipc_cmd manager_cmds[] = {
     { 0, "OpenHardwareOpusDecoder", mgr_open },
     { 1, "GetWorkBufferSize", mgr_size },
@@ -312,6 +315,7 @@ static const rl_ipc_cmd manager_cmds[] = {
     { 8, "GetWorkBufferSizeExEx", mgr_size_ex },
     { 9, "GetWorkBufferSizeForMultiStreamExEx", mgr_size_multi_ex },
 };
+/* coverage:end */
 
 static const rl_ipc_class manager_class = {
     .name = "nn::codec::detail::IHardwareOpusDecoderManager",

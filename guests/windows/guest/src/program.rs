@@ -123,6 +123,7 @@ impl Image {
 /// points at (a 32-bit RVA), or a `C_SCOPE_TABLE`
 /// (a count, then begin, end, handler and target RVAs), whichever reads
 /// cleanly with every site and pad inside the function.
+// coverage: windows/runtime exc.cxx-lsda exc.cxx-msvc
 fn pads_of(pe: &Pe, img: &[u8], f: &pe::RuntimeFunction, data: u32) -> Vec<Pad> {
     let base = pe.image_base;
     let inside = |a: u64| a >= u64::from(f.begin) && a < u64::from(f.end);
@@ -185,6 +186,7 @@ fn pads_of(pe: &Pe, img: &[u8], f: &pe::RuntimeFunction, data: u32) -> Vec<Pad> 
 /// the RVA of its field and the guest function. A scope entry's handler
 /// field holds a filter or `__finally` function, or a constant
 /// (`EXCEPTION_EXECUTE_HANDLER`) that is no code address.
+// coverage: windows/runtime exc.cspecific-system
 pub fn scope_handlers(img: &Image) -> Vec<(u32, u64)> {
     scope_fields(img, 8)
 }
@@ -290,6 +292,7 @@ pub fn escapes(img: &Image) -> BTreeSet<u64> {
 /// The chained `.pdata` fragments of `img` (unwind info with
 /// UNW_FLAG_CHAININFO): pieces of a parent function, which [`module`] does
 /// not root. Each as (start, end, the start of the function it chains to).
+// coverage: windows/runtime exc.unwind-codes
 pub fn chained_fragments(img: &Image) -> Vec<(u64, u64, u64)> {
     let pe = &img.pe;
     let b = pe.image_base;
