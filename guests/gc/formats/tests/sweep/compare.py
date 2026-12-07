@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """compare.py RELIFT_DIR DOLPHIN_DIR CASES.txt OUT_PREFIX
 
-RELIFT_DIR holds gc-frame-N.png (640x528), DOLPHIN_DIR framedump_N.png (640x528). CASES.txt has the sweep's
+RELIFT_DIR holds gc-frame-N.png (640x480), DOLPHIN_DIR framedump_N.png (640x480 with AspectRatio = 6, see
+dolphin-frames.sh; an older 640x528 dump is compared against relift's rows resampled the way Dolphin scales them). CASES.txt has the sweep's
 "CASE page cell name" lines (any text around them). Each frame's page number is read from its marker row (bits in
 cells 0..7, white = 1). Per cell (32x32, 2 px border skipped): mean abs difference and max difference over RGB.
 Writes OUT_PREFIX.tsv (page, cell, name, mean, max, status) and OUT_PREFIX-pageN.png (ours | Dolphin | diff x8)
