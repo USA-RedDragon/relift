@@ -677,3 +677,68 @@ fn sc_is_a_trap() {
         "sc gives the runtime its resume address"
     );
 }
+
+const fn string_x(xo: u32, r: u32, ra: u32, rb: u32) -> u32 {
+    (31 << 26) | (r << 21) | (ra << 16) | (rb << 11) | (xo << 1)
+}
+
+/// `lswx` and `stswx` (Book I 3.3.5): the byte count is XER[25:31], bytes
+/// fill registers from the high byte, the last register's low bytes are
+/// zeroed, later registers keep their value, the register number wraps
+/// from r31 to r0, a zero count moves nothing.
+#[test]
+fn lswx_and_stswx_move_the_xer_byte_count() {
+    let lswx = string_x(533, 5, 3, 4);
+    let stswx = string_x(661, 5, 3, 4);
+    for p in [Profile::Gekko, Profile::Broadway] {
+        let mut c = Cpu::new(p);
+        c.mem.bytes[0x100..0x108].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+        c.set_gpr(3, 0xF0);
+        c.set_gpr(4, 0x10);
+        c.set_gpr(5, 0xAAAA_AAAA);
+        c.set_gpr(6, 0xBBBB_BBBB);
+        c.set_gpr(7, 0xCCCC_CCCC);
+        c.st.regs[regs::XERBC.index()] = 6;
+        c.run(&[lswx]).expect("lswx");
+        assert_eq!(c.gpr(5), 0x0102_0304, "{p:?}");
+        assert_eq!(c.gpr(6), 0x0506_0000, "{p:?}");
+        assert_eq!(c.gpr(7), 0xCCCC_CCCC, "{p:?}");
+        // A count of a whole number of words, and a count of zero.
+        c.st.regs[regs::XERBC.index()] = 8;
+        c.run(&[lswx]).expect("lswx");
+        assert_eq!((c.gpr(6), c.gpr(7)), (0x0506_0708, 0xCCCC_CCCC), "{p:?}");
+        c.st.regs[regs::XERBC.index()] = 0;
+        c.set_gpr(5, 0x1111_1111);
+        c.run(&[lswx]).expect("lswx");
+        assert_eq!(c.gpr(5), 0x1111_1111, "{p:?}");
+        // The register number wraps: r31 then r0.
+        let mut c = Cpu::new(p);
+        c.mem.bytes[0x100..0x108].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8]);
+        c.set_gpr(3, 0x100);
+        c.set_gpr(4, 0);
+        c.st.regs[regs::XERBC.index()] = 5;
+        c.run(&[string_x(533, 31, 3, 4)]).expect("lswx r31");
+        assert_eq!((c.gpr(31), c.gpr(0)), (0x0102_0304, 0x0500_0000), "{p:?}");
+        // stswx writes exactly the count of bytes.
+        let mut c = Cpu::new(p);
+        c.mem.bytes[0x200..0x210].fill(0xEE);
+        c.set_gpr(3, 0x1F0);
+        c.set_gpr(4, 0x10);
+        c.set_gpr(5, 0x0102_0304);
+        c.set_gpr(6, 0x0506_0708);
+        c.st.regs[regs::XERBC.index()] = 6;
+        c.run(&[stswx]).expect("stswx");
+        assert_eq!(
+            c.mem.bytes[0x200..0x208],
+            [1, 2, 3, 4, 5, 6, 0xEE, 0xEE],
+            "{p:?}"
+        );
+        // RA = 0 is the value zero.
+        let mut c = Cpu::new(p);
+        c.set_gpr(4, 0x300);
+        c.set_gpr(5, 0x0A0B_0C0D);
+        c.st.regs[regs::XERBC.index()] = 3;
+        c.run(&[string_x(661, 5, 0, 4)]).expect("stswx ra0");
+        assert_eq!(c.mem.bytes[0x300..0x304], [0x0A, 0x0B, 0x0C, 0], "{p:?}");
+    }
+}

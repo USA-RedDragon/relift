@@ -79,3 +79,43 @@ function clause execute (Mftb(RT, tbr)) = {
   else if n == 0b0100001101 then wGPR(RT, EXTZ(tb[63 .. 32]))
   else throw(Error_Undefined())
 }
+
+/* String instructions with a run-time byte count (Book I 3.3.5): `lswx` and `stswx` move
+   XER[25:31] bytes starting at (RA|0)+RB, through registers RT (RS), RT+1, ... wrapping
+   from r31 to r0. `lswx` fills each register from its high byte and zeroes the low bytes
+   of the last one; registers past the count keep their value. A zero count touches
+   nothing. The ISA leaves the result undefined when RA or RB is in the loaded range or
+   RT = RA/RB: the bytes move in order, one access each, as for `lswi`. */
+
+union clause ast = Lswx : (bits(5), bits(5), bits(5))
+function clause decode (0b011111 @ RT : bits(5) @ RA : bits(5) @ RB : bits(5) @ 0b1000010101 @ _ : bits(1)) = Some(Lswx(RT, RA, RB))
+function clause execute (Lswx(RT, RA, RB)) = {
+  let b : bits(64) = if RA == 0b00000 then zeros(64) else rGPR(RA);
+  let ea : bits(64) = add_bits(b, rGPR(RB));
+  let n : int = unsigned(XERBC);
+  foreach (j from 0 to 31) {
+    let k : int = 4 * j;
+    if k < n then {
+      let b0 : bits(8) = MEMr(EA(add_bits(ea, get_slice_int(64, k, 0))), 1);
+      let b1 : bits(8) = if k + 1 < n then MEMr(EA(add_bits(ea, get_slice_int(64, k + 1, 0))), 1) else 0x00;
+      let b2 : bits(8) = if k + 2 < n then MEMr(EA(add_bits(ea, get_slice_int(64, k + 2, 0))), 1) else 0x00;
+      let b3 : bits(8) = if k + 3 < n then MEMr(EA(add_bits(ea, get_slice_int(64, k + 3, 0))), 1) else 0x00;
+      wGPR(get_slice_int(5, unsigned(RT) + j, 0), EXTZ(b0 @ b1 @ b2 @ b3))
+    }
+  }
+}
+
+union clause ast = Stswx : (bits(5), bits(5), bits(5))
+function clause decode (0b011111 @ RS : bits(5) @ RA : bits(5) @ RB : bits(5) @ 0b1010010101 @ _ : bits(1)) = Some(Stswx(RS, RA, RB))
+function clause execute (Stswx(RS, RA, RB)) = {
+  let b : bits(64) = if RA == 0b00000 then zeros(64) else rGPR(RA);
+  let ea : bits(64) = add_bits(b, rGPR(RB));
+  let n : int = unsigned(XERBC);
+  foreach (k from 0 to 127) {
+    if k < n then {
+      let w : bits(64) = rGPR(get_slice_int(5, unsigned(RS) + tdiv_int(k, 4), 0));
+      let sh : int = 24 - 8 * tmod_int(k, 4);
+      MEMw(EA(add_bits(ea, get_slice_int(64, k, 0))), 1, slice(w, sh, 8))
+    }
+  }
+}

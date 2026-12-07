@@ -24,10 +24,10 @@ this way, as Xenia's corpus shows); a 32-bit profile refuses those
 instructions at decode and keeps the high words of the registers zero.
 
 State: every general-register instruction the 750 family and Xenon run
-in user mode (155 encodings): integer and extended arithmetic, rotates and
+in user mode (157 encodings): integer and extended arithmetic, rotates and
 shifts, compares, condition register logic and moves, branches, every load
 and store form (update, indexed, byte-reversed, multiple, string
-immediate), load and reserve with store conditional, traps, `sc`, `mftb`,
+immediate and indexed), load and reserve with store conditional, traps, `sc`, `mftb`,
 the fences and the cache instructions (`dcbz` and Xenon's `dcbz128` zero
 their block). Most come from the Sail POWER model; what it lacks is
 relift's own Sail in `sail/ext.sail`.
