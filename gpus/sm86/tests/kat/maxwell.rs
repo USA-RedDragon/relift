@@ -231,6 +231,69 @@ fn maxwell_fcmp_selects_on_its_third_source_against_zero() {
     }
 }
 
+/// `ICMP Rd, A, B, C`: Rd = A where C cmp 0 holds (signed unless `.U32`), else B, in the register and immediate
+/// forms (Ryujinx's EmitIcmp).
+#[test]
+fn maxwell_icmp_selects_on_its_third_source_against_zero() {
+    let holds = |cmp: u64, signed: bool, c: u32| {
+        let (lt, eq) = if signed {
+            ((c as i32) < 0, c == 0)
+        } else {
+            (false, c == 0)
+        };
+        let gt = !lt && !eq;
+        match cmp {
+            0 => false,
+            1 => lt,
+            2 => eq,
+            3 => lt || eq,
+            4 => gt,
+            5 => !eq,
+            6 => gt || eq,
+            _ => true,
+        }
+    };
+    for cmp in 0..8u64 {
+        for signed in [false, true] {
+            let i = maxwell(
+                Op::Icmp,
+                Src::Reg,
+                &[
+                    ("Dest", 12),
+                    ("SrcA", 4),
+                    ("SrcB", 5),
+                    ("SrcC", 6),
+                    ("IComp", cmp),
+                    ("Signed", u64::from(signed)),
+                ],
+            );
+            let m = module(&[ok(lower(&i))]);
+            for r in int_rows() {
+                let want = if holds(cmp, signed, r[2]) { r[0] } else { r[1] };
+                assert_eq!(run(&m, r), want, "ICMP {cmp} signed {signed} on {r:08x?}");
+            }
+        }
+    }
+    // The immediate form: B is the Imm20 sign extended (0xfffff is -1).
+    let i = maxwell(
+        Op::Icmp,
+        Src::Imm,
+        &[
+            ("Dest", 12),
+            ("SrcA", 4),
+            ("Imm20", 0xf_ffff),
+            ("SrcC", 6),
+            ("IComp", 6),
+            ("Signed", 1),
+        ],
+    );
+    let m = module(&[ok(lower(&i))]);
+    for r in int_rows() {
+        let want = if (r[2] as i32) >= 0 { r[0] } else { u32::MAX };
+        assert_eq!(run(&m, r), want, "ICMP.GE imm on {r:08x?}");
+    }
+}
+
 /// `ISCADD Rd, A, B, s` with a negated A (AvgMode 2, bit 49) or B (AvgMode 1, bit 48): Rd = (±A << s) + ±B,
 /// wrapping, in the register and immediate forms.
 #[test]

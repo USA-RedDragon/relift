@@ -11,6 +11,7 @@ use super::Ctx;
 
 mod arith;
 mod bits;
+pub(crate) use arith::icmp;
 pub(crate) mod conv;
 mod half;
 

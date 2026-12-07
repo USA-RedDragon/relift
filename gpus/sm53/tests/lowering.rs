@@ -1280,6 +1280,37 @@ fn census_forms_lower_to_these_instructions() {
             ),
             "pseudo FCMP.LTU.FTZ R1, R2, 1, R3",
         ),
+        // Scarlet's vertex program 1c64ff71 at 0x158: R10 = R7 >= 0 ? RZ : 1.
+        (
+            maxwell(
+                Op::Icmp,
+                Src::Imm,
+                &[
+                    ("Dest", 10),
+                    ("SrcA", 255),
+                    ("Imm20", 1),
+                    ("SrcC", 7),
+                    ("IComp", 6),
+                    ("Signed", 1),
+                ],
+            ),
+            "pseudo ICMP.GE R10, RZ, 0x1, R7",
+        ),
+        (
+            maxwell(
+                Op::Icmp,
+                Src::RegCBuf,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("SrcC", 3),
+                    ("CbufSlot", 3),
+                    ("CbufOffset", 4),
+                    ("IComp", 1),
+                ],
+            ),
+            "pseudo ICMP.LT.U32 R1, R2, R3, c[0x3][0x10]",
+        ),
         (
             maxwell(
                 Op::Iscadd,
