@@ -257,33 +257,47 @@ TEST(nvn1_the_key_of_a_program_with_a_brx_covers_its_bank_window)
 
 TEST(nvn1_a_views_default_1d_target_asks_for_nothing)
 {
+    static const uint8_t none[NVN_VIEW_BYTES] = { 0 };
     nvn_view v = { .has_target = true, .target = 0 };
-    nvn_view_settle_target(1, &v);
+    nvn_view_settle_target(1, none, &v);
     CHECK(!v.has_target);
     v = (nvn_view){ .has_target = true, .target = 0x47616d61 };
-    nvn_view_settle_target(1, &v);
+    nvn_view_settle_target(1, none, &v);
     CHECK(!v.has_target);
     /* A target that names another dimension is a request, and so is any target of NVN2. */
     v = (nvn_view){ .has_target = true, .target = 4 };
-    nvn_view_settle_target(1, &v);
+    nvn_view_settle_target(1, none, &v);
     CHECK(v.has_target);
     v = (nvn_view){ .has_target = true, .target = 0 };
-    nvn_view_settle_target(2, &v);
+    nvn_view_settle_target(2, none, &v);
     CHECK(v.has_target);
 }
 
 TEST(nvn1_a_views_default_swizzle_asks_for_nothing)
 {
+    static const uint8_t none[NVN_VIEW_BYTES] = { 0 };
     nvn_view v = { .has_swizzle = true, .swizzle = { 2, 2, 2, 2 } };
-    nvn_view_settle_target(1, &v);
+    nvn_view_settle_target(1, none, &v);
     CHECK(!v.has_swizzle);
     /* A swizzle that moves a component is a request, and so is any swizzle of NVN2. */
     v = (nvn_view){ .has_swizzle = true, .swizzle = { 4, 3, 2, 5 } };
-    nvn_view_settle_target(1, &v);
+    nvn_view_settle_target(1, none, &v);
     CHECK(v.has_swizzle);
     v = (nvn_view){ .has_swizzle = true, .swizzle = { 2, 2, 2, 2 } };
-    nvn_view_settle_target(2, &v);
+    nvn_view_settle_target(2, none, &v);
     CHECK(v.has_swizzle);
+}
+
+TEST(nvn1_a_view_that_names_r_four_times_asks_for_it)
+{
+    /* Pokemon Scarlet's particle mask view (format BC4, 8 levels): its bytes hold R, R, R, R. */
+    static const uint8_t rrrr[NVN_VIEW_BYTES] = { 0x00, 0x00, 0x01, 0x00, 0x00, 0x08, 0x01, 0x3f,
+                                                  0x49, 0x00, 0x00, 0x00, 0x02, 0x02, 0x02, 0x02 };
+    nvn_view v = { .has_swizzle = true, .swizzle = { 2, 2, 2, 2 } };
+    nvn_view_settle_target(1, rrrr, &v);
+    CHECK(v.has_swizzle);
+    for (int i = 0; i < 4; i++)
+        CHECK(v.swizzle[i] == 2);
 }
 
 TEST(nvn1_programs_follow_pushes_and_conditional_ends)
