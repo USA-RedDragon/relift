@@ -526,7 +526,7 @@ static int run_guest(void *arg)
     if (lx_arch_gdb())
         rl_gdb_start(lx_arch_gdb(), &g_gdb_guest);
 #endif
-    int rc = lx_arch_call_guest(c, rl_mem_base(), start->entry);
+    int rc = lx_arch_start_guest(c, rl_mem_base(), start->entry);
     int status = finish(c, rc);
     if (rc == RL_PENDING && rl_common(c)->pend.kind == RL_PEND_EXIT_THREAD) {
         lx_thread_end(lx_cur());

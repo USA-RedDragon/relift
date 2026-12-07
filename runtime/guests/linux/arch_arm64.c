@@ -210,6 +210,8 @@ void lx_arch_start_regs(rl_ctx *c, uint64_t sp, uint64_t entry)
 
 int lx_arch_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry) { return rl_call_guest(c, mem, entry); }
 
+int lx_arch_start_guest(rl_ctx *c, uint8_t *mem, uint64_t entry) { return rl_call_guest(c, mem, entry); }
+
 #if defined(RL_DEBUG_STUB)
 const struct rl_gdb_cpu *lx_arch_gdb(void) { return rl_arm64_gdb(); }
 #endif

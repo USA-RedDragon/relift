@@ -74,6 +74,11 @@ RL_RUNTIME_API void rl_x64_ymmh_set(rl_ctx *c, const uint8_t ymmh[256]);
 RL_RUNTIME_API uint64_t rl_x64_xcr0(void);
 /** @brief Runs guest code from entry on this context: RL_OK, or RL_PENDING with the pending record set. */
 RL_RUNTIME_API int rl_x64_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry);
+/**
+ * @brief Runs a thread's guest code from entry, where nothing called it: no return address, so it runs until it leaves
+ * with a pending record (an exit), whatever word is on top of its stack. RL_PENDING with the pending record set.
+ */
+RL_RUNTIME_API int rl_x64_start_guest(rl_ctx *c, uint8_t *mem, uint64_t entry);
 
 /** @brief Tells the CPU layer how many address bits the guest space has (how lifted code masks and bounds addresses). */
 RL_RUNTIME_API void rl_x64_set_address_bits(unsigned bits);

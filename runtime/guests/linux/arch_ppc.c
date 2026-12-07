@@ -56,6 +56,8 @@ bool lx_arch_trampoline(void) { return rl_ppc_trampoline(); }
 
 int lx_arch_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry) { return rl_call_guest(c, mem, entry); }
 
+int lx_arch_start_guest(rl_ctx *c, uint8_t *mem, uint64_t entry) { return rl_call_guest(c, mem, entry); }
+
 void lx_arch_sys_args(const rl_ctx *c, uint32_t *nr, uint64_t a[6])
 {
     *nr = (uint32_t)c->r[0];

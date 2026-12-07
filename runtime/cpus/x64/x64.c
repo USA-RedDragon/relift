@@ -112,15 +112,21 @@ static const rl_cpu_desc g_x64 = {
 
 const rl_cpu_desc *rl_x64_cpu(void) { return &g_x64; }
 
-int rl_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry)
+/**
+ * @brief Runs the guest from entry until it returns to ra (when has_ra) or leaves with a pending record. Without a
+ * return address (a thread's first entry) no transfer ends the run: the word on top of the guest stack is whatever the
+ * stack's memory held, and a transfer to that value is not a return (a Go thread's g0 stack top holds stale return
+ * addresses of reused goroutine stacks).
+ */
+static int run_guest(rl_ctx *c, uint8_t *mem, uint64_t entry, bool has_ra)
 {
-    uint64_t ra = rl_ld64(mem, c->r[4]);
+    uint64_t ra = has_ra ? rl_ld64(mem, c->r[4]) : 0;
     uint64_t pc = entry;
     uint64_t outer_ra = c->entry_ra;
     uint64_t outer_set = c->entry_set;
     uint64_t outer_floor = c->host_floor;
     c->entry_ra = ra;
-    c->entry_set = 1;
+    c->entry_set = has_ra;
     c->host_floor = rl_host_floor(outer_floor, RL_HOST_SP());
     int result = RL_OK;
     for (;;) {
@@ -138,18 +144,23 @@ int rl_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry)
             to = c->pend.pc;
             c->pend.kind = RL_PEND_NONE;
         }
-        if (to == ra)
+        if (has_ra && to == ra)
             break;
         pc = to;
     }
-    c->pc = ra;
+    if (has_ra)
+        c->pc = ra;
     c->entry_ra = outer_ra;
     c->entry_set = outer_set;
     c->host_floor = outer_floor;
     return result;
 }
 
+int rl_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry) { return run_guest(c, mem, entry, true); }
+
 int rl_x64_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry) { return rl_call_guest(c, mem, entry); }
+
+int rl_x64_start_guest(rl_ctx *c, uint8_t *mem, uint64_t entry) { return run_guest(c, mem, entry, false); }
 
 uint64_t rl_x64_ret_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc)
 {
