@@ -67,6 +67,13 @@
 
 /** @brief The write-gather pipe (YAGCD 5.2): every CPU store to its first 32 bytes is a byte of the GPU's command stream. */
 #define RL_GC_GATHER_PIPE 0xCC008000u
+/** @brief The PI FIFO's base, end (the last 32-byte block's address) and write pointer (YAGCD 5.6). */
+#define RL_GC_PI_FIFO_BASE 0xCC00300Cu
+#define RL_GC_PI_FIFO_END 0xCC003010u
+#define RL_GC_PI_FIFO_WP 0xCC003014u
+/** @brief CP_CR's low byte (CP register 0x02) and its bit 4: the PI FIFO is the GPU's FIFO (the CPU writes what the GPU reads). */
+#define RL_GC_CP_CR_LO 0xCC000003u
+#define RL_GC_CP_CR_LINK 0x10u
 /** @brief PE_CTRL (YAGCD 5.4): bits 0, 1 the token and finish interrupt enables, bits 2, 3 their status (a 1 written clears it). */
 #define RL_GC_PE_CTRL 0xCC00100Au
 /** @brief PI INTSR's pixel engine sources: bit 9 a token, bit 10 a finish. */

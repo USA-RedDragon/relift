@@ -194,7 +194,7 @@ static bool stored_regs(uint32_t a, unsigned n)
 {
     static const uint32_t blocks[][2] = {
         {0xCC000000u, 0x80u},  {0xCC001000u, 0x100u}, {0xCC002000u, 0x100u},
-        {0xCC004000u, 0x80u},  {0xCC005000u, 0x200u},
+        {0xCC003008u, 0x38u},  {0xCC004000u, 0x80u},  {0xCC005000u, 0x200u},
         {0xCC006000u, 0x40u},  {0xCC006400u, 0x100u}, {0xCC006C00u, 0x20u},
     };
     for (size_t i = 0; i < sizeof blocks / sizeof blocks[0]; i++)
@@ -246,6 +246,37 @@ uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n)
     return 0;
 }
 
+static uint32_t stored_u32(const rl_gc *m, uint32_t a)
+{
+    return (uint32_t)stored_u16(m, a) << 16 | stored_u16(m, a + 2u);
+}
+
+static void set_stored_u32(rl_gc *m, uint32_t a, uint32_t v)
+{
+    for (unsigned i = 0; i < 4; i++)
+        m->stored[(a & 0xFFFFu) + i] = (uint8_t)(v >> (24 - 8 * i));
+}
+
+/* A full 32-byte burst of the gather pipe to MEM1 at PI_FIFO_WP (bits 5 to 25 the physical address, bit 29 set after
+ * a wrap); the write pointer moves on, and back to the base after the FIFO's last block. */
+static void gp_burst(rl_gc *m)
+{
+    uint32_t base = stored_u32(m, RL_GC_PI_FIFO_BASE) & 0x03FFFFE0u;
+    uint32_t last = stored_u32(m, RL_GC_PI_FIFO_END) & 0x03FFFFE0u;
+    uint32_t wp = stored_u32(m, RL_GC_PI_FIFO_WP);
+    uint32_t at = wp & 0x03FFFFE0u;
+    if ((uint64_t)at + 32u <= RL_GC_MEM1_SIZE)
+        memcpy(m->mem1 + at, m->gp_buf, 32);
+    else
+        m->unmapped++;
+    m->gp_n = 0;
+    if (at >= last)
+        wp = base | ((wp & 0x20000000u) ^ 0x20000000u);
+    else
+        wp = (wp & 0x20000000u) | (at + 32u);
+    set_stored_u32(m, RL_GC_PI_FIFO_WP, wp);
+}
+
 void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
 {
     if (in_lc(a, n)) {
@@ -268,6 +299,16 @@ void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
         uint8_t b[4];
         for (unsigned i = 0; i < n; i++)
             b[i] = (uint8_t)(v >> (8 * (n - 1 - i)));
+        if (m->pi_fifo_set && !(m->stored[RL_GC_CP_CR_LO & 0xFFFFu] & RL_GC_CP_CR_LINK)) {
+            /* The CPU's FIFO is not the GPU's (libogc builds a display list this way): 32-byte bursts go to MEM1
+             * at the PI FIFO's write pointer, which advances and wraps at the FIFO's end. */
+            for (unsigned i = 0; i < n; i++) {
+                m->gp_buf[m->gp_n++] = b[i];
+                if (m->gp_n == 32)
+                    gp_burst(m);
+            }
+            return;
+        }
         if (m->gx_fn)
             m->gx_fn(m->gx_user, b, n);
         return;
@@ -283,6 +324,10 @@ void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
         }
         for (unsigned i = 0; i < n; i++)
             m->stored[(a & 0xFFFFu) + i] = (uint8_t)(v >> (8 * (n - 1 - i)));
+        if (a <= RL_GC_PI_FIFO_WP && RL_GC_PI_FIFO_WP < a + n) {
+            m->pi_fifo_set = true;
+            m->gp_n = 0;
+        }
         /* The DSP control register: a write with the reset bit resets the
          * DSP; the bit reads back clear and the boot ROM's mail arrives
          * RL_GC_DSP_BOOT_DELAY later. */

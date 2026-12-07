@@ -49,6 +49,11 @@ struct rl_gc {
     void *gx_user;
     /** @brief PE_CTRL's status bits 2 (token) and 3 (finish), as in PE_CTRL's low byte. */
     uint8_t pe_status;
+    /** @brief The write gather pipe's buffer while the CPU's FIFO is not the GPU's (a display list being built). */
+    uint8_t gp_buf[32];
+    unsigned gp_n;
+    /** @brief Whether the guest has set the PI FIFO's write pointer: from then on CP_CR's link bit routes the pipe. */
+    bool pi_fifo_set;
 };
 
 /** @brief Whether a falls in EXI's registers. */
