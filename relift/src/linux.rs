@@ -673,12 +673,12 @@ fn emit_cold<T: lift::Target>(
     ui.begin(row, "cold");
     let granule = relift_guest::Frontend::granule(fe);
     let module = &lifted.module;
-    let hot_layout = relift_analyze::Layout::of(&lifted.analysis, granule);
+    let hot_layout = &lifted.layout;
     let sup = &lifted.superset;
     let mut hot: BTreeSet<u64> = lifted.inner.clone();
-    for f in lifted.analysis.functions.values() {
-        hot.insert(f.entry);
-        hot.extend(f.pads.iter().copied());
+    for o in hot_layout.functions.values() {
+        hot.insert(o.entry);
+        hot.extend(o.pads.iter().copied());
     }
     let mut all: Vec<&relift_analyze::Outline> = hot_layout
         .functions
@@ -692,26 +692,26 @@ fn emit_cold<T: lift::Target>(
         .collect();
     all.sort_by_key(|o| o.entry);
     let raw = |pc: u64| fe.raw(module, pc);
-    let lifted_fns = relift_analyze::lift_all(fe, module, &all);
-    let name = |f: &relift_analyze::Function| format!("{}_cold", program::host_name(f.entry));
-    let heads: Vec<relift_emit::Head> = lifted_fns
+    let name = |entry: u64| format!("{}_cold", program::host_name(entry));
+    let heads: Vec<relift_emit::Head> = all
         .iter()
-        .map(|f| relift_emit::Head {
-            entry: f.entry,
-            name: name(f),
-            guest_name: f.name.clone(),
-            span: f.span(granule),
-            pads: f.pads.clone(),
+        .map(|o| relift_emit::Head {
+            entry: o.entry,
+            name: name(o.entry),
+            guest_name: o.name.clone(),
+            span: o.span(),
+            pads: o.pads.clone(),
         })
         .collect();
     let lend = |ks: &[usize], each: &mut dyn FnMut(usize, &relift_emit::Function<'_>)| {
-        for &k in ks {
-            let f = &lifted_fns[k];
-            each(k, &lift::emit_function(f, name(f), granule, &raw));
-        }
+        let group: Vec<&relift_analyze::Outline> = ks.iter().map(|&k| all[k]).collect();
+        let mut n = 0;
+        relift_analyze::lift_each(fe, module, &group, &mut |_, f| {
+            each(ks[n], &lift::emit_function(f, name(f.entry), granule, &raw));
+            n += 1;
+        });
     };
-    let calls: Vec<relift_emit::Override> = lifted
-        .analysis
+    let calls: Vec<relift_emit::Override> = hot_layout
         .functions
         .values()
         .map(|f| relift_emit::Override {
@@ -777,7 +777,6 @@ fn emit_cold<T: lift::Target>(
     );
     wrote?;
     let reuse = store.map(relift_liftcache::EmitStore::finish).transpose()?;
-    drop(lifted_fns);
     relift_cache::write_if_changed(
         &dir.join(relift_emit::PRELUDE_NAME),
         relift_emit::PRELUDE.as_bytes(),
@@ -913,6 +912,7 @@ pub fn build(
             tool: crate::mods::cache::lift_hash_linux(),
         }),
     };
+    relift_proc::memlog::phase("load");
     let results = lift::lift_program(placed, (program.arch, p.cpu), id, &emit, &write)
         .map_err(|e| format!("{}: {e}", p.title))?;
     if let Some(e) = failed
@@ -996,6 +996,7 @@ pub fn build(
             )),
         );
     }
+    relift_proc::memlog::phase("cold emit");
     relift_cache::write_if_changed(&out.join("unlifted.txt"), list.as_bytes())?;
     ui.note(
         &Line::new().text(match results.first().and_then(|l| l.reason.as_ref()) {
