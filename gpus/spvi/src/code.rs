@@ -768,6 +768,20 @@ impl Cx<'_> {
                     zero: zero(),
                 }
             }
+            // A graphics stage's built-in inputs (FragCoord, 15, and the
+            // rest that no compute run sets) are in Env::io, as located
+            // inputs are.
+            1 if m
+                .builtin(id)
+                .is_some_and(|b| !matches!(b, 26..=29 | 36 | 40 | 41)) =>
+            {
+                let b = m.builtin(id).unwrap_or_else(|| unreachable!());
+                Global::Io {
+                    r,
+                    key: crate::io_key(1, b, true),
+                    zero: zero(),
+                }
+            }
             1 => match m.builtin(id) {
                 Some(b) => Global::BuiltIn {
                     r,
