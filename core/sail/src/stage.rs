@@ -508,6 +508,7 @@ fn pure_def<C: Stage>(s: &Stmt) -> Option<&str> {
         .iter()
         .chain(C::PURE_READS)
         .any(|c| starts_with(rhs, c))
+        || matches!(rhs, Ex::Call(f, _) if f.starts_with(crate::outline::PREFIX))
         || (matches!(rhs, Ex::If(..)) && !EFFECTS.iter().any(|e| rhs.mentions(e)))
         || matches!(rhs, Ex::Text(t) if t.starts_with("if ") && !EFFECTS.iter().any(|e| t.contains(e)));
     pure.then_some(name)
@@ -595,6 +596,11 @@ fn hoist_align<C: Stage>(lines: Vec<Stmt>) -> Result<Vec<Stmt>, String> {
         }
     }
     Ok(out)
+}
+
+/// [`dead_lines`] for the other passes of this crate.
+pub(crate) fn drop_dead<C: Stage>(lines: Vec<Stmt>) -> Vec<Stmt> {
+    dead_lines::<C>(lines)
 }
 
 /// Drops the statements that define a value nothing reads.

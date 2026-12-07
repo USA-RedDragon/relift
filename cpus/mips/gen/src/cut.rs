@@ -138,6 +138,25 @@ fn has_slot(name: &str) -> R<()> {
     }
 }
 
+/// The `r5900-fpu.sail` functions written once as shared helpers: the
+/// adder, the multiplier, the multiply-add, the divider, the root and the
+/// conversions, each with its circuits.
+const OUTLINED: &[&str] = &[
+    "fp_add",
+    "fp_mul",
+    "fp_mulman",
+    "fp_madd",
+    "fp_div",
+    "fp_divman",
+    "fp_sqrt",
+    "fp_sqrtman",
+    "fp_rsqrt",
+    "fp_cvt_ws",
+    "fp_cvt_sw",
+    "fp_max",
+    "fp_min",
+];
+
 /// The bitfield type of model register `name`, if it has one.
 fn bitfield_of(g: &Gen<'_, Mips>, name: &str) -> Option<String> {
     let (ty, _) = g.m.registers.get(name)?;
@@ -148,6 +167,12 @@ fn bitfield_of(g: &Gen<'_, Mips>, name: &str) -> Option<String> {
 impl Cpu for Mips {
     fn cut(g: &mut Gen<'_, Mips>, name: &str, a: &[V], _hint: Option<u32>) -> R<Option<V>> {
         cut(g, name, a)
+    }
+
+    /// The R5900's FPU circuits (`r5900-fpu.sail`), which the FPU and every
+    /// VU lane call, are shared helpers instead of inline code.
+    fn outline(name: &str) -> bool {
+        profile().name == "r5900" && OUTLINED.contains(&name)
     }
 
     fn init_reg(g: &mut Gen<'_, Mips>, name: &str) -> Option<R<V>> {

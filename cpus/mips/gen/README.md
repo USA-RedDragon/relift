@@ -80,6 +80,25 @@ unit, VU0 memory, R). It cuts at the VF and VI registers (`rVF`, `wVF`,
 registers and VCALLMS the runtime owns. The model is cycle-free; micro
 mode's pipelines come with the micro-mode profile.
 
+## Shared helpers
+
+The staged evaluator writes every Sail function inline, so the FPU's
+circuits were written again for each FPU operation and for each VU lane
+of each VU operation (`cop2.rs` was 6.3 MB). The R5900 profile names the
+`r5900-fpu.sail` circuits (`OUTLINED` in `src/cut.rs`; the adder, the
+multiplier and its Booth tree, the multiply-add, the divider, the root,
+the conversions, max and min) as shared helpers
+(`relift_sail::outline`): each is one `oh_*` function at the end of the
+class file, called from every template that uses it, and inside a helper
+a `foreach` whose iterations make the same builder calls stays a Rust
+loop (the SRT divider's and root's 25 steps). The builder calls and their
+order are those of the inline code, so the lifted IR is the same;
+`tests/r5900_sweep.rs` checks every template's results on random words
+and states against digests recorded with the inline templates. No other
+profile or generator names a function, so their output is unchanged.
+`cop2.rs` is 0.93 MB and `cop1.rs` 0.10 MB; a clean dev build of the
+crate went from 30 s to 8 s.
+
 ## Regenerate
 
 From the repository root:

@@ -177,6 +177,13 @@ pub trait Cpu: Default + Sized {
         None
     }
 
+    /// Whether a call of the Sail function `name` becomes a call of one
+    /// shared helper (see [`crate::outline`]) instead of being written
+    /// inline; off for every function unless the CPU layer names it.
+    fn outline(_name: &str) -> bool {
+        false
+    }
+
     /// The arguments a decode clause takes, given the instruction word.
     fn decode_args(word: V) -> Vec<V> {
         vec![word]
@@ -220,6 +227,9 @@ pub struct Gen<'m, C: Cpu> {
     /// The name an assignment of a bare `undefined` writes, while its
     /// right-hand side is evaluated.
     pub undef_target: Option<String>,
+    /// Whether `foreach` loops may stay loops (see [`Gen::roll`]); set for
+    /// the shared helpers of [`crate::outline`] only.
+    pub(crate) roll: bool,
 }
 
 impl<'m, C: Cpu> Gen<'m, C> {
@@ -244,6 +254,7 @@ impl<'m, C: Cpu> Gen<'m, C> {
             calls: Vec::new(),
             invocations: 0,
             undef_target: None,
+            roll: false,
         }
     }
 
@@ -804,6 +815,9 @@ impl<'m, C: Cpu> Gen<'m, C> {
                         Dir::Down => i >= b,
                     };
                     if !go || self.guard.dead {
+                        break;
+                    }
+                    if self.roll && self.roll_loop(var, i, *dir, b, s, body)? {
                         break;
                     }
                     self.push();
@@ -1931,7 +1945,156 @@ impl<'m, C: Cpu> Gen<'m, C> {
             }
             return fail(format!("no definition for {name}"));
         }
+        if C::outline(name)
+            && let Some(v) = crate::outline::call(self, name, &args, hint)?
+        {
+            return Ok(v);
+        }
         self.invoke(name, args, tyvars)
+    }
+
+    /// Runs the function `name` on `args` as [`Gen::call`] does once the
+    /// call is resolved, without outlining it again.
+    pub(crate) fn invoke_plain(&mut self, name: &str, args: Vec<V>) -> R<V> {
+        self.invoke(name, args, HashMap::new())
+    }
+
+    /// Writes the iterations `from` through `to` (by `step`, in `dir`) of a
+    /// `foreach` as one Rust loop, when every iteration makes the same
+    /// builder calls: the index is a static value, and each local the
+    /// body changes (the loop-carried state) is dynamic before and after
+    /// the body. The loop is `let mut rlN = v;` for each carried local,
+    /// `for sN in ... {`, the body once, `rlN = v;`, `}`; each iteration
+    /// makes the builder calls the unrolled iteration makes. Gives `false`
+    /// and leaves the run as it was when the body does not fit: the caller
+    /// then writes the next iteration inline and tries again from the one
+    /// after.
+    fn roll_loop(
+        &mut self,
+        var: &str,
+        from: i128,
+        dir: Dir,
+        to: i128,
+        step: i128,
+        body: &Expr,
+    ) -> R<bool> {
+        let count = match dir {
+            Dir::Up => (to - from) / step + 1,
+            Dir::Down => (from - to) / step + 1,
+        };
+        if count < 2 || self.guard.s.is_some() || self.guard.d.is_some() || step < 1 {
+            return Ok(false);
+        }
+        let saved = (
+            self.out.len(),
+            self.n,
+            self.locals.clone(),
+            self.scopes.clone(),
+            self.regs.clone(),
+            self.used_cut.clone(),
+            self.frames.clone(),
+            self.guard.clone(),
+        );
+        type Snap = (
+            usize,
+            usize,
+            HashMap<String, V>,
+            Vec<Vec<(String, Option<V>)>>,
+            HashMap<String, V>,
+            BTreeSet<&'static str>,
+            Vec<Vec<(Guard, V)>>,
+            Guard,
+        );
+        let restore = |g: &mut Self, s: &Snap| {
+            g.out.truncate(s.0);
+            g.n = s.1;
+            g.locals = s.2.clone();
+            g.scopes = s.3.clone();
+            g.regs = s.4.clone();
+            g.used_cut = s.5.clone();
+            g.frames = s.6.clone();
+            g.guard = s.7.clone();
+        };
+        // A trial iteration names the locals the body changes.
+        let ix: Rc<str> = format!("s{}", self.fresh()).into();
+        self.push();
+        self.bind(var, V::S(K::Int, ix.clone(), 0));
+        let r = self.eval(body, None);
+        self.pop();
+        let mut carried: Vec<(String, K)> = Vec::new();
+        let mut fits = r.is_ok() && self.frames == saved.6 && self.regs == saved.4;
+        if fits {
+            for (name, after) in &self.locals {
+                let before = saved.2.get(name);
+                if before == Some(after) {
+                    continue;
+                }
+                match (before, after) {
+                    (Some(V::D(k0, _)), V::D(k1, _)) if k0 == k1 => {
+                        carried.push((name.clone(), *k0));
+                    }
+                    _ => fits = false,
+                }
+            }
+            fits &= self.locals.len() == saved.2.len();
+        }
+        restore(self, &saved);
+        if !fits || carried.is_empty() {
+            return Ok(false);
+        }
+        carried.sort_by(|a, b| a.0.cmp(&b.0));
+        // The loop itself.
+        let mut names = Vec::new();
+        for (name, k) in &carried {
+            let cur = match self.locals.get(name) {
+                Some(V::D(_, n)) => n.clone(),
+                _ => return Ok(false),
+            };
+            let rl: Rc<str> = format!("rl{}", self.fresh()).into();
+            self.line(format!("let mut {rl} = {cur};"));
+            self.locals.insert(name.clone(), V::D(*k, rl.clone()));
+            names.push(rl);
+        }
+        let ix: Rc<str> = format!("s{}", self.fresh()).into();
+        let range = match dir {
+            Dir::Up => format!("({from}i128..={to}i128)"),
+            Dir::Down => format!("({to}i128..={from}i128).rev()"),
+        };
+        let range = if step == 1 {
+            range
+        } else {
+            format!("{range}.step_by({step})")
+        };
+        self.line(format!("for {ix} in {range} {{"));
+        self.push();
+        self.bind(var, V::S(K::Int, ix, 0));
+        let r = self.eval(body, None);
+        self.pop();
+        let mut ok = r.is_ok() && self.frames == saved.6 && self.regs == saved.4;
+        let mut ends = Vec::new();
+        for ((name, k), rl) in carried.iter().zip(&names) {
+            match self.locals.get(name) {
+                Some(V::D(k1, v)) if k1 == k => ends.push(format!("{rl} = {v};")),
+                _ => ok = false,
+            }
+        }
+        if !ok {
+            restore(self, &saved);
+            return Ok(false);
+        }
+        for e in ends {
+            self.line(e);
+        }
+        self.line("}".into());
+        for ((name, k), rl) in carried.iter().zip(names) {
+            self.locals.insert(name.clone(), V::D(*k, rl));
+        }
+        Ok(true)
+    }
+
+    /// Whether this run read or wrote a register, or used a cut function.
+    pub(crate) fn touched_state(&self) -> bool {
+        !self.regs.is_empty() || !self.used_cut.is_empty()
     }
 
     fn match_sig(
