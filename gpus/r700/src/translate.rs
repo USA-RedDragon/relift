@@ -45,6 +45,7 @@
 //! runs in both forms and keeps setting the program counter; the
 //! structured form tests it only where paths join.
 
+use crate::ColorExport;
 use crate::decode::{AluClause, AluGroup, AluInst, Cf, CfKind, Cond, Program, Slot, Src};
 use crate::gfd::{PixelShader, VertexShader};
 use crate::isa::{self, Unit, sel};
@@ -127,6 +128,14 @@ pub struct Options {
     /// input whose semantic is not listed reads its DEFAULT_VAL. `None`:
     /// the location is the semantic.
     pub locations: Option<BTreeMap<u32, u32>>,
+    /// Pixel: colour targets whose exports the colour block converts as
+    /// [`ColorExport`] says (an unsigned integer output, for a UINT view of
+    /// the target); other targets export the float.
+    pub color_exports: BTreeMap<u32, ColorExport>,
+    /// Pixel, diagnostic: also write each converted target `t`'s exported
+    /// bits, before the conversion, to `uvec4` location `raw + t` (a
+    /// location no target uses).
+    pub raw_exports: Option<u32>,
 }
 
 /// Fetch constants (uniform, this binding of the stage's set): 34 `uvec4`.
@@ -187,6 +196,8 @@ impl Options {
             fetch: None,
             set: 0,
             locations: None,
+            color_exports: BTreeMap::new(),
+            raw_exports: None,
         }
     }
 
@@ -207,6 +218,8 @@ impl Options {
             fetch: None,
             set: 0,
             locations: None,
+            color_exports: BTreeMap::new(),
+            raw_exports: None,
         }
     }
 }
@@ -1522,7 +1535,26 @@ impl<'a> Tx<'a> {
                     }
                     continue;
                 }
-                (Stage::Pixel, 0) if base < 8 => self.output(base),
+                (Stage::Pixel, 0) if base < 8 => {
+                    if let Some(&ce) = self.o.color_exports.get(&base) {
+                        let port = self.color_output(base);
+                        let raw = match self.o.raw_exports {
+                            Some(r) if !self.o.kat => Some(self.color_output(r + base)),
+                            _ => None,
+                        };
+                        for (k, &s) in e.swizzle.iter().enumerate() {
+                            if let Some(v) = self.export_elem(gpr, s) {
+                                let c = self.color_convert(&ce, k, v);
+                                self.output_uelem(port, k as u32, c);
+                                if let Some(r) = raw {
+                                    self.output_uelem(r, k as u32, v);
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    self.output(base)
+                }
                 _ => return unsupported(format!("export type {} base {base}", e.ty)),
             };
             for (k, &s) in e.swizzle.iter().enumerate() {
@@ -1543,6 +1575,177 @@ impl<'a> Tx<'a> {
         v
     }
 
+    /// Colour output `loc` as a `uvec4` (the target's integer components).
+    fn color_output(&mut self, loc: u32) -> Port {
+        if let Some(&v) = self.outputs.get(&loc) {
+            return v;
+        }
+        let v = if self.o.kat {
+            Port::Kat(KAT_OUT + loc)
+        } else {
+            let v4 = self.m.t_vec(self.u32t, 4);
+            let pt = self.m.t_ptr(STORAGE_OUTPUT, v4);
+            let v = self.m.global(pt, STORAGE_OUTPUT);
+            self.m.deco(v, DECO_LOCATION, &[loc]);
+            self.interface.push(v);
+            Port::Var(v)
+        };
+        self.outputs.insert(loc, v);
+        v
+    }
+
+    /// Stores `u32` element `e` of a `uvec4` output.
+    fn output_uelem(&mut self, port: Port, e: u32, v: u32) {
+        let p = match port {
+            Port::Var(var) => {
+                let pt = self.m.t_ptr(STORAGE_OUTPUT, self.u32t);
+                let c = self.cu(e);
+                self.m.emit(op::ACCESS_CHAIN, pt, &[var, c])
+            }
+            Port::Kat(i) => self.kat_ptr(i, e),
+        };
+        self.m.emit_void(op::STORE, &[p, v]);
+    }
+
+    /// The component the colour block makes of channel `c`'s export bits
+    /// `b` (crate::export): flush, mantissa cut, clamp, exact scale and
+    /// round, in 32-bit integer arithmetic only (no host float rounding,
+    /// no Int64, which some hosts lack). The product `m * S` (a 24-bit
+    /// mantissa times a scale under 2^16) and the rounding term are kept
+    /// as two words; `floor((P + K) / 2^sh)` with `sh = 150 - exponent`
+    /// takes K = 2^(sh-1) (half, positive), 2^(sh-1) - 1 (half, negative,
+    /// so that the negated quotient is the floor), 0 or 2^sh - 1 (truncate,
+    /// positive or negative). Past sh = 48 the quotient is 0, or 1 for a
+    /// negative truncation.
+    fn color_convert(&mut self, ce: &ColorExport, c: usize, b: u32) -> u32 {
+        let n = ce.bits[c];
+        if n == 0 {
+            return self.cu(0);
+        }
+        let s = ce.scale(c);
+        let u = self.u32t;
+        let k = |t: &mut Self, v: u32| t.cu(v);
+        let and = |t: &mut Self, a: u32, v: u32| {
+            let kv = t.cu(v);
+            t.m.emit(op::BITWISE_AND, u, &[a, kv])
+        };
+        let shr = |t: &mut Self, a: u32, v: u32| {
+            let kv = t.cu(v);
+            t.m.emit(op::SHIFT_RIGHT_LOGICAL, u, &[a, kv])
+        };
+        let e = shr(self, b, 23);
+        let e = and(self, e, 0xff);
+        let f = and(self, b, 0x7f_ffff);
+        let sign = shr(self, b, 31);
+        let one = k(self, 1);
+        let zero = k(self, 0);
+        let neg = self.cmp(op::I_EQUAL, sign, one);
+        let k255 = k(self, 255);
+        let e255 = self.cmp(op::I_EQUAL, e, k255);
+        let fnz = self.cmp(op::I_NOT_EQUAL, f, zero);
+        let nan = self.m.emit(op::LOGICAL_AND, self.boolt, &[e255, fnz]);
+        let bc = if ce.cut {
+            and(
+                self,
+                b,
+                !((1u32 << (23 - crate::export::MANTISSA_BITS)) - 1),
+            )
+        } else {
+            b
+        };
+        let fc = and(self, bc, 0x7f_ffff);
+        let absb = and(self, bc, 0x7fff_ffff);
+        let kone = k(self, 0x3f80_0000);
+        let ge1 = self.cmp(op::U_GREATER_THAN_EQUAL, absb, kone);
+        let mut is_zero = self.cmp(op::I_EQUAL, absb, zero);
+        if ce.flush {
+            let kmin = k(self, crate::export::EXPORT_NORM_MIN_EXPONENT);
+            let tiny = self.cmp(op::U_LESS_THAN, e, kmin);
+            is_zero = self.m.emit(op::LOGICAL_OR, self.boolt, &[is_zero, tiny]);
+        }
+        // m: the mantissa with its hidden bit; sh = 150 - max(e, 1).
+        let enz = self.cmp(op::I_NOT_EQUAL, e, zero);
+        let hidden = self.fsel_k(enz, 0x80_0000, zero);
+        let m = self.m.emit(op::BITWISE_OR, u, &[fc, hidden]);
+        let ee = self.ext(u, glsl::U_MAX, &[e, one]);
+        let k150 = k(self, 150);
+        let sh = self.m.emit(op::I_SUB, u, &[k150, ee]);
+        let k48 = k(self, 48);
+        let shc = self.ext(u, glsl::U_MIN, &[sh, k48]);
+        // P = m * S as (hi, lo).
+        let ks = k(self, s);
+        let ml = and(self, m, 0xffff);
+        let mh = shr(self, m, 16);
+        let a = self.m.emit(op::I_MUL, u, &[ml, ks]);
+        let cm = self.m.emit(op::I_MUL, u, &[mh, ks]);
+        let k16 = k(self, 16);
+        let cl = self.m.emit(op::SHIFT_LEFT_LOGICAL, u, &[cm, k16]);
+        let lo = self.m.emit(op::I_ADD, u, &[a, cl]);
+        let carry = self.cmp(op::U_LESS_THAN, lo, a);
+        let carry = self.sel(carry, one, zero);
+        let ch = self.m.emit(op::SHIFT_RIGHT_LOGICAL, u, &[cm, k16]);
+        let hi = self.m.emit(op::I_ADD, u, &[ch, carry]);
+        // K = 2^p (p = shc - 1 when rounding by half, else shc), minus one
+        // for negative values; 0 for a positive truncation.
+        let p = if ce.round_half {
+            self.m.emit(op::I_SUB, u, &[shc, one])
+        } else {
+            shc
+        };
+        let k32 = k(self, 32);
+        let k31 = k(self, 31);
+        let pbig = self.cmp(op::U_GREATER_THAN_EQUAL, p, k32);
+        let pl = self.m.emit(op::BITWISE_AND, u, &[p, k31]);
+        let pw = self.m.emit(op::SHIFT_LEFT_LOGICAL, u, &[one, pl]);
+        let plo = self.sel(pbig, zero, pw);
+        let phi = self.sel(pbig, pw, zero);
+        let lz = self.cmp(op::I_EQUAL, plo, zero);
+        let borrow = self.sel(lz, one, zero);
+        let dlo = self.m.emit(op::I_SUB, u, &[plo, one]);
+        let dhi = self.m.emit(op::I_SUB, u, &[phi, borrow]);
+        let (pos_lo, pos_hi) = if ce.round_half {
+            (plo, phi)
+        } else {
+            (zero, zero)
+        };
+        let klo = self.sel(neg, dlo, pos_lo);
+        let khi = self.sel(neg, dhi, pos_hi);
+        // T = P + K.
+        let tlo = self.m.emit(op::I_ADD, u, &[lo, klo]);
+        let c2 = self.cmp(op::U_LESS_THAN, tlo, lo);
+        let c2 = self.sel(c2, one, zero);
+        let thi = self.m.emit(op::I_ADD, u, &[hi, khi]);
+        let thi = self.m.emit(op::I_ADD, u, &[thi, c2]);
+        // Q = T >> shc (shc in [24, 48]).
+        let sa = self.m.emit(op::I_SUB, u, &[shc, k32]);
+        let sa = self.m.emit(op::BITWISE_AND, u, &[sa, k31]);
+        let qa = self.m.emit(op::SHIFT_RIGHT_LOGICAL, u, &[thi, sa]);
+        let sb = self.m.emit(op::BITWISE_AND, u, &[shc, k31]);
+        let qb0 = self.m.emit(op::SHIFT_RIGHT_LOGICAL, u, &[tlo, sb]);
+        let sc = self.m.emit(op::I_SUB, u, &[k32, shc]);
+        let sc = self.m.emit(op::BITWISE_AND, u, &[sc, k31]);
+        let qb1 = self.m.emit(op::SHIFT_LEFT_LOGICAL, u, &[thi, sc]);
+        let qb = self.m.emit(op::BITWISE_OR, u, &[qb0, qb1]);
+        let sbig = self.cmp(op::U_GREATER_THAN_EQUAL, shc, k32);
+        let q = self.sel(sbig, qa, qb);
+        let tail = if ce.round_half {
+            zero
+        } else {
+            self.sel(neg, one, zero)
+        };
+        let far = self.cmp(op::U_GREATER_THAN, sh, k48);
+        let q = self.sel(far, tail, q);
+        // Clamp, sign, the cases with no arithmetic.
+        let mag = self.sel(ge1, ks, q);
+        let negm = self.m.emit(op::I_SUB, u, &[zero, mag]);
+        let mut r = self.sel(neg, negm, mag);
+        if !ce.signed[c] {
+            r = self.sel(neg, zero, r);
+        }
+        let none = self.m.emit(op::LOGICAL_OR, self.boolt, &[is_zero, nan]);
+        let r = self.sel(none, zero, r);
+        and(self, r, ((1u64 << n) - 1) as u32)
+    }
     /// The bits an export select gives (§10.1 SEL_*), None when masked.
     fn export_elem(&mut self, gpr: u32, s: u32) -> Option<u32> {
         match s {

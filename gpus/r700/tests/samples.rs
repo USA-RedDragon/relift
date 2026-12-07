@@ -94,6 +94,8 @@ fn vs_options(semantics: &[u32]) -> Options {
         fetch: None,
         set: 0,
         locations: None,
+        color_exports: Default::default(),
+        raw_exports: None,
     }
 }
 
@@ -116,6 +118,8 @@ fn translations_validate() {
                 fetch: None,
                 set: 0,
                 locations: None,
+                color_exports: Default::default(),
+                raw_exports: None,
             },
         ),
     ] {

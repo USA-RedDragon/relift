@@ -193,6 +193,32 @@ constants are binding 31 of the stage's set, 9 `uvec4`: SQ_LOOP_CONST_n
 of the stage in element `n / 4` component `n % 4`, SQ_BOOL_CONST in
 element 8.x.
 
+## Colour export
+
+`Options::color_exports` makes a pixel program write a colour target's
+integer components itself (a `uvec4` output, for a UINT view of the
+target) by the colour block's rule in AMD's R6xx/R7xx register reference
+(CB_COLORn_INFO, pp. 158-161), so the host's float-to-UNORM conversion
+never runs. `export::ColorExport::of(CB_COLORn_INFO, CB_COLOR_CONTROL, n)`
+reads the rule from the registers:
+
+| Field | Rule |
+|---|---|
+| SOURCE_FORMAT EXPORT_NORM | \|x\| < 2^-15 (exponent below 0x70) becomes 0 |
+| BLEND_FLOAT32 0 | the mantissa is cut to 12 explicit bits (`MANTISSA_BITS`) |
+| BLEND_CLAMP / post-blend clamp | [0, 1], SNORM [-1, 1] |
+| NUMBER_TYPE UNORM / SNORM | scale 2^n - 1 / 2^(n-1) - 1, exact |
+| ROUND_MODE | ROUND_BY_HALF: add 1/2 LSB, truncate; ROUND_TRUNCATE: toward negative |
+
+NaN gives 0 (relift's choice; the text is silent). Unconfirmed on hardware:
+12 vs 11 mantissa bits, and whether the hardware's scaling is exact (the
+only exact tie, ±1/2, goes up). Errors, naming the field: blending (the
+blender's precision is not given), DITHER_ENABLE with ROUND_BY_HALF, fog,
+DEGAMMA_ENABLE, sRGB, integer and float types, and states breaking the
+text's "must" rules (BLEND_FLOAT32 versus component width, EXPORT_NORM's
+conditions, BLEND_CLAMP with BLEND_BYPASS). `tests/export.rs` checks the
+translation against the rule worked out in exact rational arithmetic.
+
 ## Fetch shaders
 
 `Options::fetch` holds the fetch shader GX2 built
