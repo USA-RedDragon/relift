@@ -188,8 +188,22 @@ fn target(r: &mut Reader<'_>) -> Result<Option<Target>, BinError> {
 /// The bytes of `e`, emitted with the lookups `targets` recorded.
 pub(crate) fn output(e: &Emitted1, targets: &Targets<'_>) -> Option<Vec<u8>> {
     let flags = FLAGS.iter().position(|f| *f == e.flags)?;
-    let mut out = Vec::new();
     let seen = targets.seen();
+    // An upper bound on the bytes (a varint takes at most 10), so the vector
+    // is made once, then trimmed: growing it by doubling kept up to twice the
+    // C of every function the store holds in memory.
+    let bound = 64
+        + e.pieces
+            .iter()
+            .map(|p| p.name.len() + p.text.len() + 32)
+            .sum::<usize>()
+        + e.inner.iter().map(|(_, s)| s.len() + 20).sum::<usize>()
+        + 10 * e.callees.len()
+        + seen
+            .iter()
+            .map(|(_, v)| 24 + v.map_or(0, |t| t.name.len() + 16))
+            .sum::<usize>();
+    let mut out = Vec::with_capacity(bound);
     put_uvar(&mut out, seen.len() as u64);
     for (t, v) in seen {
         put_uvar(&mut out, t);
@@ -218,6 +232,7 @@ pub(crate) fn output(e: &Emitted1, targets: &Targets<'_>) -> Option<Vec<u8>> {
         put_uvar(&mut out, *pc);
         put_str(&mut out, piece);
     }
+    out.shrink_to_fit();
     Some(out)
 }
 
