@@ -35,6 +35,9 @@ const LESSON08_DOLPHIN_60: &[u8] =
 const HELLO: &[u8] = include_bytes!("../../formats/tests/prog/hello.dol");
 const HELLO_DOLPHIN: &str = include_str!("../../formats/tests/prog/hello-dolphin.txt");
 
+/// The macOS deployment target of every object in the test links.
+const DEPLOYMENT_TARGET: &str = "14.0";
+
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
@@ -73,14 +76,16 @@ fn runtime(build: &Path) -> Vec<PathBuf> {
         .iter()
         .map(|l| build.join(l).display().to_string())
         .collect();
-    run_ok(
-        relift_proc::command("make")
-            .current_dir(root().join("runtime"))
-            .arg("-j8")
-            .arg(format!("BUILD={}", build.display()))
-            .args(&targets),
-        "make (the runtime)",
-    );
+    let mut make = relift_proc::command("make");
+    make.current_dir(root().join("runtime"))
+        .arg("-j8")
+        .arg(format!("BUILD={}", build.display()));
+    if cfg!(target_os = "macos") {
+        // The test links no MoltenVK: the runtime finds the Vulkan loader at
+        // run time, as the cross builds of the Apple targets do.
+        make.arg("MOLTENVK_DIR=");
+    }
+    run_ok(make.args(&targets), "make (the runtime)");
     libs.iter().map(|l| build.join(l)).collect()
 }
 
@@ -101,8 +106,14 @@ int main(int argc, char **argv)
 
 /// Lifts `dol`, builds the program in `dir` and runs it; gives its UART
 /// lines.
-fn build_and_run(cc: &Path, dol: &[u8], dir: &Path, rt: &[PathBuf]) -> Vec<String> {
-    let exe = build(cc, dol, dir, rt, &[]);
+fn build_and_run(
+    cc: &Path,
+    dol: &[u8],
+    dir: &Path,
+    rt: &[PathBuf],
+    extra: &[String],
+) -> Vec<String> {
+    let exe = build(cc, dol, dir, rt, extra);
     let t1 = std::time::Instant::now();
     let uart = dir.join("uart.txt");
     run_ok(
@@ -288,6 +299,7 @@ fn the_test_dols_as_emitted_c_print_the_expected_lines() {
     let base = scratch("run");
     let t = std::time::Instant::now();
     let rt = runtime(&base.join("rt"));
+    let extra = gpu_link(&flipperc(&base));
     eprintln!("runtime libraries: {:.1}s", t.elapsed().as_secs_f64());
     let all = [
         ("uart", UART, UART_DOLPHIN),
@@ -308,7 +320,7 @@ fn the_test_dols_as_emitted_c_print_the_expected_lines() {
     for (name, dol, want) in all.into_iter().filter(|(n, _, _)| wanted.contains(n)) {
         let dir = base.join(name);
         std::fs::create_dir_all(&dir).expect("the program folder is creatable");
-        let got = build_and_run(&cc, dol, &dir, &rt);
+        let got = build_and_run(&cc, dol, &dir, &rt, &extra);
         let d = differences(&got, want);
         assert!(
             d.is_empty(),
@@ -326,10 +338,28 @@ fn flipperc(dir: &Path) -> PathBuf {
         relift_proc::command("cargo")
             .current_dir(root().join("gpus/flipperc"))
             .env("CARGO_TARGET_DIR", &target)
+            // One macOS deployment target for the Rust and the C objects of the
+            // library (the cc crate otherwise takes the host's latest, and
+            // the test link warns on every object built for a newer macOS).
+            .env("MACOSX_DEPLOYMENT_TARGET", DEPLOYMENT_TARGET)
             .args(["build", "--release", "--locked"]),
         "cargo build (gpus/flipperc)",
     );
     target.join("release/librelift_gpu_flipperc.a")
+}
+
+/// The link flags that bring the GPU front end into a program: its entry points
+/// by name (the runtime refers to them weakly, which pulls no archive member on
+/// ELF and is an undefined symbol for Apple's linker without the library), the
+/// library and the system libraries.
+fn gpu_link(lib: &Path) -> Vec<String> {
+    vec![
+        "-Wl,-u,rlfl_new,-u,rlfl_free,-u,rlfl_write,-u,rlfl_error,-u,rlfl_set_pe,-u,rlfl_set_stamps".into(),
+        lib.display().to_string(),
+        "-ldl".into(),
+        "-lpthread".into(),
+        "-lm".into(),
+    ]
 }
 
 /// An RGB(A) PNG's width, height and RGB bytes.
@@ -413,15 +443,7 @@ fn lesson08_renders_its_cube_headless() {
     let lib = flipperc(&base);
     let dir = base.join("prog");
     std::fs::create_dir_all(&dir).expect("the program folder is creatable");
-    let extra = vec![
-        // The runtime refers to the GPU library weakly, which pulls no
-        // archive member: name its entry points.
-        "-Wl,-u,rlfl_new,-u,rlfl_free,-u,rlfl_write,-u,rlfl_error,-u,rlfl_set_pe,-u,rlfl_set_stamps".into(),
-        lib.display().to_string(),
-        "-ldl".into(),
-        "-lpthread".into(),
-        "-lm".into(),
-    ];
+    let extra = gpu_link(&lib);
     let exe = build(&cc, LESSON08, &dir, &rt, &extra);
     if build_only {
         eprintln!("built: {}", exe.display());
@@ -491,13 +513,7 @@ fn gx_dols_from_the_environment() {
         let dol = std::fs::read(path).expect("the DOL");
         let dir = out.join(name);
         std::fs::create_dir_all(&dir).expect("the program folder");
-        let extra = vec![
-            "-Wl,-u,rlfl_new,-u,rlfl_free,-u,rlfl_write,-u,rlfl_error,-u,rlfl_set_pe,-u,rlfl_set_stamps".into(),
-            lib.display().to_string(),
-            "-ldl".into(),
-            "-lpthread".into(),
-            "-lm".into(),
-        ];
+        let extra = gpu_link(&lib);
         let exe = if relink && dir.join("obj").is_dir() {
             link_only(&cc, &dir, &rt, &extra)
         } else {
