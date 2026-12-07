@@ -7,6 +7,74 @@
 /// A R5900 encoding: a decode clause of sail-cheri-mips or the overlay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Encoding {
+    /// `MFC1`.
+    Mfc1,
+    /// `CFC1`.
+    Cfc1,
+    /// `MTC1`.
+    Mtc1,
+    /// `CTC1`.
+    Ctc1,
+    /// `BC1F`.
+    Bc1f,
+    /// `BC1T`.
+    Bc1t,
+    /// `BC1FL`.
+    Bc1fl,
+    /// `BC1TL`.
+    Bc1tl,
+    /// `LWC1`.
+    Lwc1,
+    /// `SWC1`.
+    Swc1,
+    /// `ADD.S`.
+    AddS,
+    /// `SUB.S`.
+    SubS,
+    /// `MUL.S`.
+    MulS,
+    /// `DIV.S`.
+    DivS,
+    /// `SQRT.S`.
+    SqrtS,
+    /// `ABS.S`.
+    AbsS,
+    /// `MOV.S`.
+    MovS,
+    /// `NEG.S`.
+    NegS,
+    /// `RSQRT.S`.
+    RsqrtS,
+    /// `ADDA.S`.
+    AddaS,
+    /// `SUBA.S`.
+    SubaS,
+    /// `MULA.S`.
+    MulaS,
+    /// `MADD.S`.
+    MaddS,
+    /// `MSUB.S`.
+    MsubS,
+    /// `MADDA.S`.
+    MaddaS,
+    /// `MSUBA.S`.
+    MsubaS,
+    /// `CVT.W.S`.
+    CvtWS,
+    /// `MAX.S`.
+    MaxS,
+    /// `MIN.S`.
+    MinS,
+    /// `C.F.S`.
+    CFS,
+    /// `C.EQ.S`.
+    CEqS,
+    /// `C.LT.S`.
+    CLtS,
+    /// `C.LE.S`.
+    CLeS,
+    /// `CVT.S.W`.
+    CvtSW,
     /// `MADD`.
     Madd,
     /// `MADDU`.
@@ -449,6 +517,40 @@ pub enum Encoding {
 
 /// The mnemonic of every encoding, in `Encoding` order.
 pub(crate) const NAMES: &[&str] = &[
+    "MFC1",
+    "CFC1",
+    "MTC1",
+    "CTC1",
+    "BC1F",
+    "BC1T",
+    "BC1FL",
+    "BC1TL",
+    "LWC1",
+    "SWC1",
+    "ADD.S",
+    "SUB.S",
+    "MUL.S",
+    "DIV.S",
+    "SQRT.S",
+    "ABS.S",
+    "MOV.S",
+    "NEG.S",
+    "RSQRT.S",
+    "ADDA.S",
+    "SUBA.S",
+    "MULA.S",
+    "MADD.S",
+    "MSUB.S",
+    "MADDA.S",
+    "MSUBA.S",
+    "CVT.W.S",
+    "MAX.S",
+    "MIN.S",
+    "C.F.S",
+    "C.EQ.S",
+    "C.LT.S",
+    "C.LE.S",
+    "CVT.S.W",
     "MADD",
     "MADDU",
     "PLZCW",
@@ -673,6 +775,40 @@ pub(crate) const NAMES: &[&str] = &[
 /// Every encoding with its fixed bits and template class, in the
 /// model's decode order.
 pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
+    (Encoding::Mfc1, 0xffe00000, 0x44000000, "cop1"),
+    (Encoding::Cfc1, 0xffe00000, 0x44400000, "cop1"),
+    (Encoding::Mtc1, 0xffe00000, 0x44800000, "cop1"),
+    (Encoding::Ctc1, 0xffe00000, 0x44c00000, "cop1"),
+    (Encoding::Bc1f, 0xffff0000, 0x45000000, "branch"),
+    (Encoding::Bc1t, 0xffff0000, 0x45010000, "branch"),
+    (Encoding::Bc1fl, 0xffff0000, 0x45020000, "branch"),
+    (Encoding::Bc1tl, 0xffff0000, 0x45030000, "branch"),
+    (Encoding::Lwc1, 0xfc000000, 0xc4000000, "ldst"),
+    (Encoding::Swc1, 0xfc000000, 0xe4000000, "ldst"),
+    (Encoding::AddS, 0xffe0003f, 0x46000000, "cop1"),
+    (Encoding::SubS, 0xffe0003f, 0x46000001, "cop1"),
+    (Encoding::MulS, 0xffe0003f, 0x46000002, "cop1"),
+    (Encoding::DivS, 0xffe0003f, 0x46000003, "cop1"),
+    (Encoding::SqrtS, 0xffe0003f, 0x46000004, "cop1"),
+    (Encoding::AbsS, 0xffe0003f, 0x46000005, "cop1"),
+    (Encoding::MovS, 0xffe0003f, 0x46000006, "cop1"),
+    (Encoding::NegS, 0xffe0003f, 0x46000007, "cop1"),
+    (Encoding::RsqrtS, 0xffe0003f, 0x46000016, "cop1"),
+    (Encoding::AddaS, 0xffe0003f, 0x46000018, "cop1"),
+    (Encoding::SubaS, 0xffe0003f, 0x46000019, "cop1"),
+    (Encoding::MulaS, 0xffe0003f, 0x4600001a, "cop1"),
+    (Encoding::MaddS, 0xffe0003f, 0x4600001c, "cop1"),
+    (Encoding::MsubS, 0xffe0003f, 0x4600001d, "cop1"),
+    (Encoding::MaddaS, 0xffe0003f, 0x4600001e, "cop1"),
+    (Encoding::MsubaS, 0xffe0003f, 0x4600001f, "cop1"),
+    (Encoding::CvtWS, 0xffe0003f, 0x46000024, "cop1"),
+    (Encoding::MaxS, 0xffe0003f, 0x46000028, "cop1"),
+    (Encoding::MinS, 0xffe0003f, 0x46000029, "cop1"),
+    (Encoding::CFS, 0xffe0003f, 0x46000030, "cop1"),
+    (Encoding::CEqS, 0xffe0003f, 0x46000032, "cop1"),
+    (Encoding::CLtS, 0xffe0003f, 0x46000034, "cop1"),
+    (Encoding::CLeS, 0xffe0003f, 0x46000036, "cop1"),
+    (Encoding::CvtSW, 0xffe0003f, 0x46800020, "cop1"),
     (Encoding::Madd, 0xfc00003f, 0x70000000, "mmi"),
     (Encoding::Maddu, 0xfc00003f, 0x70000001, "mmi"),
     (Encoding::Plzcw, 0xfc00003f, 0x70000004, "mmi"),
