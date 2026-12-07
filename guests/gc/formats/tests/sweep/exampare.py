@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """exampare.py NAME OURS_DIR DOLPHIN_DIR OUT_DIR [FRAMES]
 
-relift copy N is compared with every Dolphin dump 1..2N+2 and the best match is reported with its number (the two
-emulators number the first frames differently, and Dolphin's dump does not keep one file per relift copy: gxSprites'
-copy 61 matches dump 50 and lesson05's dump 33). EXAMPARE_NEAR=1 keeps the older N-4..N+2 window. Per frame: mean
-absolute difference per channel, the share of pixels off by more than 8 and by more than 32. Writes a side-by-side
-PNG (relift | Dolphin | difference x4) per frame into OUT_DIR. Both frames are 640x480 when Dolphin dumps with
-AspectRatio = 6 (see dolphin-frames.sh); an older 640x528 dump is compared against relift's rows stretched linearly. Prints one TSV line per frame:
-name, frame, dolphin_frame, mean, over8, over32."""
+relift copy N is compared with Dolphin dump N: the references are made with ImmediateXFB (dolphin-frames.sh), where
+Dolphin dumps each copy to the XFB once, as it is made, so the numbers are the same copy. (Before, Dolphin dumped once
+per VI field with copies lost, and this script took the best of dumps 1..2N+2: lesson19's copy 31 then met dump 28,
+copy 30, and showed a difference that was only the lost copies.) EXAMPARE_SEARCH=1 still reports the best match over
+dumps 1..2N+2, for older references. Per frame: mean absolute difference per channel, the share of pixels off by more
+than 8 and by more than 32. Writes a side-by-side PNG (relift | Dolphin | difference x4) per frame into OUT_DIR. Both
+frames are 640x480 when Dolphin dumps with AspectRatio = 6 (see dolphin-frames.sh); an older 640x528 dump is compared
+against relift's rows stretched linearly. Prints one TSV line per frame: name, frame, dolphin_frame, mean, over8,
+over32."""
 import os, sys
 import numpy as np
 from PIL import Image
@@ -47,7 +49,7 @@ for n in frames:
         continue
     a = load(a_p)
     best = None
-    for k in (range(n - 4, n + 3) if os.environ.get("EXAMPARE_NEAR") == "1" else range(1, 2 * n + 3)):
+    for k in (range(1, 2 * n + 3) if os.environ.get("EXAMPARE_SEARCH") == "1" else (n,)):
         d_p = os.path.join(dol, "framedump_%d.png" % k)
         if k < 1 or not os.path.exists(d_p):
             continue
