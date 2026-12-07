@@ -13153,6 +13153,9 @@ static void present_rate(uint64_t total)
            (double)tm.runs / frames, (double)tm.flushes / frames, (double)tm.submit_ns / 1e6 / frames,
            (double)tm.wait_ns / 1e6 / frames, (double)tm.gpu_ns / 1e6 / frames, (double)(pm - pm0) / frames, (double)(pn - pn0) / 1e6 / frames,
            (double)(pl - pl0) / frames, (double)(pln - pln0) / 1e6 / frames);
+    if (nvn_draws_unobservable)
+        rl_log(RL_LOG_INFO, "nvn", "draws skipped as unobservable (no target, no viewport, nothing reads them): %llu in all",
+               (unsigned long long)nvn_draws_unobservable);
     double rcmds = (double)tm.cmds / frames;
     rl_log(RL_LOG_INFO, "nvn",
            "per present: replay %.2f ms (%.2f ms of it waiting for the device), %.0f commands, %.2f ms per 1000 commands "

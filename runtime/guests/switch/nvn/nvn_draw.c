@@ -2591,6 +2591,29 @@ static int bind_handle_sources(replay *r, const module *m, uint32_t s, const uin
     return RL_OK;
 }
 
+uint64_t nvn_draws_unobservable;
+
+bool nvn_draw_module_writes(const nvn_module *m)
+{
+    return m->stores_guest || m->images || m->global_store || m->bound_store || m->mesh_buffer;
+}
+
+bool nvn_draw_unobservable(bool writes, bool counting, bool xfb) { return !writes && !counting && !xfb; }
+
+/** @brief Stops a draw whose render targets the layer cannot open, naming the targets, viewport 0 and scissor. */
+static int stop_no_targets(replay *r)
+{
+    const nvn_gfx *st = r->st;
+    const float *v = st->viewports[0];
+    return nvn_vk_stop(r,
+                       "draw without render targets (%u color, first %p, depth %p; viewport %g,%g %gx%g, scissor %d "
+                       "%d,%d %ux%u, rasterizer discard %d)",
+                       st->ncolor, st->ncolor ? (void *)st->color[0].v : NULL, (void *)st->depth.v, (double)v[0],
+                       (double)v[1], (double)v[2], (double)v[3], st->scissor_set, st->scissor.offset.x,
+                       st->scissor.offset.y, st->scissor.extent.width, st->scissor.extent.height,
+                       st->rasterizer_discard);
+}
+
 static void dynamic_state(replay *r, VkRect2D area)
 {
     nvn_gfx *st = r->st;
@@ -3550,8 +3573,7 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
         return rc;
     bool layered = pass->writes_layer;
     if (!nvn_vk_begin_rendering_layered(r, &area, layered))
-        return nvn_vk_stop(r, "draw without render targets (%u color, first %p, depth %p)", st->ncolor,
-                           st->ncolor ? (void *)st->color[0].v : NULL, (void *)st->depth.v);
+        return stop_no_targets(r);
     nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pv);
     nvn_pipe_set_dynamic(g.cb, &kv);
     nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, 0, 3, dd.sets);
@@ -3752,9 +3774,32 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     VkRect2D area;
     if ((rc = nvn_counters_prepare(r)) != RL_OK)
         return rc;
+    if (nvn_vk_no_targets(st->ncolor, st->color, st->depth.v) &&
+        !(st->viewports[0][2] >= 1 && st->viewports[0][3] >= 1)) {
+        /* No target, and no viewport to size a pass by: the draw shows only through its programs' memory writes,
+         * transform feedback and the counters. With none of those it changes nothing the guest can read. */
+        bool fx = false;
+        for (uint32_t s = 0; s < NVN_STAGES; s++)
+            fx |= mods[s] && nvn_draw_module_writes(mods[s]);
+        if (nvn_draw_unobservable(fx, st->counting, st->xfb.on)) {
+            nvn_draws_unobservable++;
+            if (nvn_draws_unobservable == 1)
+                rl_log(RL_LOG_INFO, "nvn",
+                       "a draw with no render target, no viewport and nothing that observes it is skipped (vs %s fs "
+                       "%s); later ones are counted in the stats",
+                       mods[0] ? mods[0]->key : "-", mods[1] ? mods[1]->key : "-");
+            if (nvn_trace_active)
+                nvn_trace_end(r, &(nvn_trace_cmd){ .mode = mode, .itype = itype, .first = first, .count = count,
+                                                   .base = base, .indexed = indexed });
+            return RL_OK;
+        }
+        return nvn_vk_stop(r,
+                           "a draw with no render target and no viewport that something observes (memory writes %d, "
+                           "counters %d, transform feedback %d; vs %s fs %s): it needs the console's default viewport",
+                           fx, st->counting, st->xfb.on, mods[0] ? mods[0]->key : "-", mods[1] ? mods[1]->key : "-");
+    }
     if (!nvn_vk_begin_rendering_layered(r, &area, last->writes_layer))
-        return nvn_vk_stop(r, "draw without render targets (%u color, first %p, depth %p)", st->ncolor,
-                           st->ncolor ? (void *)st->color[0].v : NULL, (void *)st->depth.v);
+        return stop_no_targets(r);
     uint32_t counted = nvn_counters_begin(st, mods[2] != NULL, mods[3] != NULL || mods[4] != NULL);
     if (ph.on > 0)
         ph_mark(PH_RENDER);
@@ -4073,8 +4118,7 @@ static int draw_mesh_native(replay *r, module *const *mods, pipe_key *k, uint32_
     if ((rc = nvn_counters_prepare(r)) != RL_OK)
         return rc;
     if (!nvn_vk_begin_rendering(r, &area))
-        return nvn_vk_stop(r, "draw without render targets (%u color, first %p, depth %p)", st->ncolor,
-                           st->ncolor ? (void *)st->color[0].v : NULL, (void *)st->depth.v);
+        return stop_no_targets(r);
     uint32_t counted = nvn_counters_begin(st, false, false);
     nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, p);
     nvn_pipe_set_dynamic(g.cb, k);
@@ -4251,8 +4295,7 @@ static int draw_mesh_compute(replay *r, module *const *mods, pipe_key *k, const 
     d.mstatus_n++;
     nvn_vk_barrier(g.cb);
     if (!nvn_vk_begin_rendering(r, &area))
-        return nvn_vk_stop(r, "draw without render targets (%u color, first %p, depth %p)", st->ncolor,
-                           st->ncolor ? (void *)st->color[0].v : NULL, (void *)st->depth.v);
+        return stop_no_targets(r);
     uint32_t counted = nvn_counters_begin(st, false, false);
     nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, gp);
     nvn_pipe_set_dynamic(g.cb, &kg);

@@ -306,4 +306,17 @@ uint32_t nvn_store_ranges(const nvn_module *m, const uint8_t *c0, uint32_t c0_si
 bool nvn_base_range(const nvn_module *m, const uint8_t *c0, uint32_t c0_size, uint32_t off, uint64_t *start,
                     uint64_t *bytes);
 
+/** @brief Whether module m can write memory the guest reads: guest stores or atomics, images, global or bound stores, the mesh buffer. */
+bool nvn_draw_module_writes(const nvn_module *m);
+
+/**
+ * @brief Whether a draw with no render target is unobservable on the console: its programs write no memory
+ * (writes false), no counter query is open on its queue (counting) and no transform feedback captures (xfb). Such a
+ * draw changes nothing the guest can read, so skipping it is exact.
+ */
+bool nvn_draw_unobservable(bool writes, bool counting, bool xfb);
+
+/** @brief Draws skipped as unobservable (nvn_draw_unobservable) since the start. */
+extern uint64_t nvn_draws_unobservable;
+
 #endif
