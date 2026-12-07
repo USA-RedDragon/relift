@@ -61,5 +61,9 @@ echo "part $part of $parts: ${picked[*]}"
 
 case $target in /*) bin=$target ;; *) bin=$ROOT/$target ;; esac
 export RELIFT="$bin/debug/relift" TARGET=$corpus_target RELIFT_CHECK_MODES="${I386_MODES:-auto}" RELIFT_AUDIO=null
+# x86_64 runs one program at a time: two builds at once compiling the same libc shards into the shared
+# object store failed with "unable to rename temporary ...o.tmp" (every part, the temporary gone before its rename).
+jobs=${CI_JOBS:-2}
+[ "$arch" != x86_64 ] || jobs=1
 printf '%s\n' "${picked[@]}" |
-  xargs -P "${CI_JOBS:-2}" -I{} sh guests/linux/guest/corpus/check.sh "$out" "$work/{}" {}
+  xargs -P "$jobs" -I{} sh guests/linux/guest/corpus/check.sh "$out" "$work/{}" {}
