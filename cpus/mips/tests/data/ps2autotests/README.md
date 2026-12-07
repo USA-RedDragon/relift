@@ -11,4 +11,6 @@ interpreter and compares every value with the console's.
 
 | Folder | ps2autotests group |
 |---|---|
-| `ee_fpu/` | `tests/cpu/ee_fpu` (COP1) |
+| `ee_fpu/` | `tests/cpu/ee_fpu` (COP1), run by `r5900_fpu.rs` |
+| `vu0_macro/` | `tests/cpu/vu0_macro` (VU0 macro mode), run by `r5900_vu0.rs` |
+| `vu_upper/` | `tests/vu/upper` (VU micro mode; its basic clip cases run as VCLIPw in macro mode) |

@@ -14,7 +14,13 @@
 //!   a load in flight to the same register; on the R5900 also `rGPRq` and
 //!   `wGPRq`, all 128 bits of a general register (`rGPR` and `wGPR` are
 //!   its low 64 bits);
-//!   `rFPR` and `wFPR`, the 64-bit FPU registers as the FR=1 view.
+//!   `rFPR` and `wFPR`, the 64-bit FPU registers as the FR=1 view (the
+//!   R5900's 32-bit ones in the low half).
+//! - VU (R5900 COP2, `vu.sail`): `rVF` and `wVF`, the 128-bit vector
+//!   registers, `rVI` and `wVI`, the 16-bit integer registers, `VU_LoadQ`
+//!   and `VU_StoreQ`, a quadword of VU0 data memory, `VU_CtrlRead` and
+//!   `VU_CtrlWrite`, the control registers the runtime owns, and
+//!   `VU_CallMS`, the start of a VU0 microprogram.
 //! - SYS: every other model register (HI, LO, the CP0 registers, FCR31)
 //!   through `st.reg` and `st.set_reg` by name, when the lifter's register
 //!   file has a slot of that name. `PC` is the instruction's
@@ -75,6 +81,15 @@ const CUT: &[&str] = &[
     "rGCraw",
     "wGCraw",
     "MIPS_Cop2Usable",
+    "rVF",
+    "wVF",
+    "rVI",
+    "wVI",
+    "VU_LoadQ",
+    "VU_StoreQ",
+    "VU_CtrlRead",
+    "VU_CtrlWrite",
+    "VU_CallMS",
     "rFPR",
     "wFPR",
     "MIPS_Branch",
@@ -190,6 +205,8 @@ impl Stage for Mips {
         "st.gd(",
         "st.gc(",
         "st.fpr(",
+        "st.vf(",
+        "st.vi(",
     ];
 }
 
@@ -305,6 +322,52 @@ fn cut(g: &mut Gen<'_, Mips>, name: &str, a: &[V]) -> R<Option<V>> {
             let x = value(g, &a[1])?;
             let gd = g.gd();
             g.effect(format!("st.set_gpr128(b, {r}, {x}, {gd});"));
+            V::Unit
+        }
+        "rVF" | "rVI" => {
+            let r = reg_no(g, &a[0])?;
+            let (f, w) = if name == "rVF" {
+                ("vf", 128)
+            } else {
+                ("vi", 16)
+            };
+            g.dy(K::Bits(w), format!("st.{f}(b, {r})"))
+        }
+        "wVF" | "wVI" => {
+            let r = reg_no(g, &a[0])?;
+            let x = value(g, &a[1])?;
+            let gd = g.gd();
+            let f = if name == "wVF" { "set_vf" } else { "set_vi" };
+            g.effect(format!("st.{f}(b, {r}, {x}, {gd});"));
+            V::Unit
+        }
+        "VU_LoadQ" => {
+            let x = value(g, &a[0])?;
+            let gd = g.gd();
+            g.dy(K::Bits(128), format!("st.vu_load(b, {x}, {gd})"))
+        }
+        "VU_StoreQ" => {
+            let x = value(g, &a[0])?;
+            let v = value(g, &a[1])?;
+            let gd = g.gd();
+            g.effect(format!("st.vu_store(b, {x}, {v}, {gd});"));
+            V::Unit
+        }
+        "VU_CtrlRead" => {
+            let n = concrete(&a[0], "VU control register")?;
+            g.dy(K::Bits(32), format!("st.vu_ctrl(b, {n})"))
+        }
+        "VU_CtrlWrite" => {
+            let n = concrete(&a[0], "VU control register")?;
+            let x = value(g, &a[1])?;
+            let gd = g.gd();
+            g.effect(format!("st.set_vu_ctrl(b, {n}, {x}, {gd});"));
+            V::Unit
+        }
+        "VU_CallMS" => {
+            let x = value(g, &a[0])?;
+            let gd = g.gd();
+            g.effect(format!("st.vu_callms(b, {x}, {gd});"));
             V::Unit
         }
         "rGDraw" | "rGCraw" => {

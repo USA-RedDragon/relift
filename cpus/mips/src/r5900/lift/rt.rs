@@ -14,7 +14,10 @@
 //! - Addresses are 32 bits: the PC the templates see is the sign-extended
 //!   instruction address.
 
-use relift_ir::{Builder, CmpOp, Endian, Reg, Value, Width};
+use relift_ir::{Builder, CmpOp, Endian, IoKind, Reg, Value, Width};
+
+/// The EE address of VU0 data memory.
+pub const VU0_MEM: u128 = 0x1100_4000;
 
 use crate::common::rt::Core;
 pub use crate::common::rt::{Access, EXC_GUARD, Exc, IN_DELAY, Target, sext, sint};
@@ -105,6 +108,94 @@ impl St {
     pub fn set_fpr(&mut self, b: &mut Builder, n: u8, v: Value, g: Option<Value>) {
         let v = b.trunc(v, Width::W32);
         self.core.set(b, regs::fpr(n), v, g);
+    }
+
+    /// VU0 vector register `n`; `vf0` reads 0, 0, 0, 1.0.
+    pub fn vf(&mut self, b: &mut Builder, n: u8) -> Value {
+        if n == 0 {
+            return b.konst(Width::W128, 0x3F80_0000 << 96);
+        }
+        self.core.get(b, regs::vf(n))
+    }
+
+    /// Writes VU0 vector register `n` (a write to `vf0` is dropped).
+    pub fn set_vf(&mut self, b: &mut Builder, n: u8, v: Value, g: Option<Value>) {
+        if n != 0 {
+            self.core.set(b, regs::vf(n), v, g);
+        }
+    }
+
+    /// VU0 integer register `n` (the field's low 4 bits); `vi0` reads 0.
+    pub fn vi(&mut self, b: &mut Builder, n: u8) -> Value {
+        let n = n & 15;
+        if n == 0 {
+            return b.konst(Width::new(16), 0);
+        }
+        self.core.get(b, regs::vi(n))
+    }
+
+    /// Writes VU0 integer register `n` (a write to `vi0` is dropped).
+    pub fn set_vi(&mut self, b: &mut Builder, n: u8, v: Value, g: Option<Value>) {
+        let n = n & 15;
+        if n != 0 {
+            self.core.set(b, regs::vi(n), v, g);
+        }
+    }
+
+    /// The EE address of quadword `q` of VU0 data memory (4 KiB at
+    /// 0x11004000, the index wrapping at 256).
+    fn vu_addr(b: &mut Builder, q: Value) -> Value {
+        let q = b.zext(q, Width::W32);
+        let m = b.konst(Width::W32, 0xFF);
+        let q = b.and(q, m);
+        let four = b.konst(Width::W32, 4);
+        let off = b.bin(relift_ir::BinOp::Shl, q, four);
+        let base = b.konst(Width::W32, VU0_MEM);
+        b.add(base, off)
+    }
+
+    /// Quadword `q` of VU0 data memory.
+    pub fn vu_load(&mut self, b: &mut Builder, q: Value, g: Option<Value>) -> Value {
+        let _ = self.core.guard(b, g);
+        let pa = St::vu_addr(b, q);
+        b.io_load(pa, Width::W128, Endian::Little, IoKind::Any)
+    }
+
+    /// Writes quadword `q` of VU0 data memory under `g`.
+    pub fn vu_store(&mut self, b: &mut Builder, q: Value, v: Value, g: Option<Value>) {
+        let g = self.core.guard(b, g);
+        let pa = St::vu_addr(b, q);
+        let v = match g {
+            Some(c) => {
+                let old = b.io_load(pa, Width::W128, Endian::Little, IoKind::Any);
+                b.select(c, v, old)
+            }
+            None => v,
+        };
+        b.io_store(pa, v, Endian::Little, IoKind::Any);
+    }
+
+    /// A VU control register the runtime owns (26 TPC, 29 VPU-STAT, 30):
+    /// the intrinsic `r5900_vu_ctrl(n)`.
+    pub fn vu_ctrl(&mut self, b: &mut Builder, n: u128) -> Value {
+        let k = b.konst(Width::W32, n);
+        b.intrinsic("r5900_vu_ctrl", &[k], Some(Width::W32))
+    }
+
+    /// Writes a VU control register the runtime owns (28 FBRST, 31
+    /// CMSAR1, which starts VU1): the intrinsic `r5900_vu_set_ctrl(n, v,
+    /// runs)`.
+    pub fn set_vu_ctrl(&mut self, b: &mut Builder, n: u128, v: Value, g: Option<Value>) {
+        let k = b.konst(Width::W32, n);
+        let r = self.core.runs(b, g);
+        b.intrinsic("r5900_vu_set_ctrl", &[k, v, r], None);
+    }
+
+    /// VCALLMS and VCALLMSR: the intrinsic `r5900_vu_callms(index, runs)`
+    /// starts VU0 at that instruction index.
+    pub fn vu_callms(&mut self, b: &mut Builder, at: Value, g: Option<Value>) {
+        let r = self.core.runs(b, g);
+        b.intrinsic("r5900_vu_callms", &[at, r], None);
     }
 
     /// Whether coprocessor `n` is usable: its CU bit in Status, and for

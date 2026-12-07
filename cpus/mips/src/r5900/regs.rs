@@ -6,7 +6,9 @@
 //! sees as 128-bit HI and LO), 64 bits each, the shift amount register
 //! `SA`, the COP0 registers the templates name, then the FPU's 32-bit
 //! registers `f0` to `f31`, its accumulator `FACC` and its control and
-//! status register `FCR31`. Every slot has the
+//! status register `FCR31`, then VU0's (COP2) vector registers `vf0` to
+//! `vf31` (128 bits), integer registers `vi0` to `vi15` (16 bits), `VU_ACC`
+//! and the control registers the model keeps (`VU_STATUS` to `VU_CMSAR1`). Every slot has the
 //! width of its model register; a 64-bit instruction reads the low half of
 //! a general register and keeps the upper half when it writes. The PC is
 //! not a slot: a block's exit gives it.
@@ -17,7 +19,7 @@ const fn decl(name: &'static str, width: Width) -> RegDecl {
     RegDecl { name, width }
 }
 
-static DECLS: [RegDecl; 76] = [
+static DECLS: [RegDecl; 134] = [
     decl("r0", Width::W128),
     decl("r1", Width::W128),
     decl("r2", Width::W128),
@@ -99,6 +101,64 @@ static DECLS: [RegDecl; 76] = [
     decl("f31", Width::W32),
     decl("FACC", Width::W32),
     decl("FCR31", Width::W32),
+    decl("vf0", Width::W128),
+    decl("vf1", Width::W128),
+    decl("vf2", Width::W128),
+    decl("vf3", Width::W128),
+    decl("vf4", Width::W128),
+    decl("vf5", Width::W128),
+    decl("vf6", Width::W128),
+    decl("vf7", Width::W128),
+    decl("vf8", Width::W128),
+    decl("vf9", Width::W128),
+    decl("vf10", Width::W128),
+    decl("vf11", Width::W128),
+    decl("vf12", Width::W128),
+    decl("vf13", Width::W128),
+    decl("vf14", Width::W128),
+    decl("vf15", Width::W128),
+    decl("vf16", Width::W128),
+    decl("vf17", Width::W128),
+    decl("vf18", Width::W128),
+    decl("vf19", Width::W128),
+    decl("vf20", Width::W128),
+    decl("vf21", Width::W128),
+    decl("vf22", Width::W128),
+    decl("vf23", Width::W128),
+    decl("vf24", Width::W128),
+    decl("vf25", Width::W128),
+    decl("vf26", Width::W128),
+    decl("vf27", Width::W128),
+    decl("vf28", Width::W128),
+    decl("vf29", Width::W128),
+    decl("vf30", Width::W128),
+    decl("vf31", Width::W128),
+    decl("vi0", Width::W16),
+    decl("vi1", Width::W16),
+    decl("vi2", Width::W16),
+    decl("vi3", Width::W16),
+    decl("vi4", Width::W16),
+    decl("vi5", Width::W16),
+    decl("vi6", Width::W16),
+    decl("vi7", Width::W16),
+    decl("vi8", Width::W16),
+    decl("vi9", Width::W16),
+    decl("vi10", Width::W16),
+    decl("vi11", Width::W16),
+    decl("vi12", Width::W16),
+    decl("vi13", Width::W16),
+    decl("vi14", Width::W16),
+    decl("vi15", Width::W16),
+    decl("VU_ACC", Width::W128),
+    decl("VU_STATUS", Width::W32),
+    decl("VU_MAC", Width::W32),
+    decl("VU_CLIP", Width::W32),
+    decl("VU_R", Width::W32),
+    decl("VU_I", Width::W32),
+    decl("VU_Q", Width::W32),
+    decl("VU_VI24", Width::W32),
+    decl("VU_CMSAR0", Width::W32),
+    decl("VU_CMSAR1", Width::W32),
 ];
 
 /// The register file.
@@ -142,3 +202,14 @@ pub fn fpr(n: u8) -> Reg {
 pub const FACC: Reg = Reg(74);
 /// `FCR31`, the FPU control and status register.
 pub const FCR31: Reg = Reg(75);
+/// VU0 vector register `n` (0 to 31), 128 bits.
+pub fn vf(n: u8) -> Reg {
+    assert!(n < 32, "no VF register {n}");
+    Reg(76 + u16::from(n))
+}
+
+/// VU0 integer register `n` (0 to 15), 16 bits.
+pub fn vi(n: u8) -> Reg {
+    assert!(n < 16, "no VI register {n}");
+    Reg(108 + u16::from(n))
+}

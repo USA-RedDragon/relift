@@ -12,7 +12,7 @@ folder. Neither the generator nor the Sail sources are needed to build;
 |---|---|---|
 | `vr4300` | `vr4300.sail` | `int`, `ldst`, `branch`, `system`, `cop1` |
 | `r3000a` | `r3000a.sail`, `gte.sail` | `int`, `ldst`, `branch`, `system`, `cop2` |
-| `r5900` | `r5900.sail`, `r5900-mmi.sail`, `r5900-fpu.sail` | `int`, `mmi`, `cop1` |
+| `r5900` | `r5900.sail`, `r5900-mmi.sail`, `r5900-fpu.sail`, `vu.sail` | `int`, `mmi`, `cop1`, `cop2` |
 
 An overlay names its profile with a `$relift profile NAME` line (`vr4300`
 without one). `src/profile.rs` gives each profile its mnemonic table, its
@@ -69,6 +69,16 @@ carries, the divider's and the root's SRT recurrences) written as integer
 Sail, so the templates are integer IR and exact on every host. It keeps
 the FPU registers in the low half of `rFPR` and `wFPR`. Its `branch` (BC1x)
 and `ldst` (LWC1, SWC1) clauses wait for those classes.
+`vu.sail` is the vector units' instruction set, our own as well, here as
+VU0 macro mode (COP2 in EE code): QMFC2, CFC2, QMTC2, CTC2 with the
+control registers' writable bits, the VI integer operations, VCALLMS, and
+the upper and lower operations of the special-1 and special-2 tables (the
+FMAC lane by lane over the FPU model's circuits with the dest mask and
+the MAC and status flags, ACC, the conversions, the clip test, the FDIV
+unit, VU0 memory, R). It cuts at the VF and VI registers (`rVF`, `wVF`,
+`rVI`, `wVI`), VU0 memory (`VU_LoadQ`, `VU_StoreQ`) and the control
+registers and VCALLMS the runtime owns. The model is cycle-free; micro
+mode's pipelines come with the micro-mode profile.
 
 ## Regenerate
 
