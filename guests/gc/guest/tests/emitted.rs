@@ -353,8 +353,14 @@ fn flipperc(dir: &Path) -> PathBuf {
 /// ELF and is an undefined symbol for Apple's linker without the library), the
 /// library and the system libraries.
 fn gpu_link(lib: &Path) -> Vec<String> {
+    // Apple's linker takes -u names with the C symbol's leading underscore.
+    let prefix = if cfg!(target_os = "macos") { "_" } else { "" };
+    let undefined: Vec<String> = ["new", "free", "write", "error", "set_pe", "set_stamps"]
+        .iter()
+        .map(|f| format!("-u,{prefix}rlfl_{f}"))
+        .collect();
     vec![
-        "-Wl,-u,rlfl_new,-u,rlfl_free,-u,rlfl_write,-u,rlfl_error,-u,rlfl_set_pe,-u,rlfl_set_stamps".into(),
+        format!("-Wl,{}", undefined.join(",")),
         lib.display().to_string(),
         "-ldl".into(),
         "-lpthread".into(),
