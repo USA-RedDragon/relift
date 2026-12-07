@@ -34,8 +34,10 @@ pub struct Map {
     pub map: TexMap,
     /// [`TexMap::id`] of its contents.
     pub id: u64,
-    /// `width * height` RGBA8 texels, top row first.
+    /// The levels' RGBA8 texels back to back, each top row first.
     pub rgba: Arc<Vec<u8>>,
+    /// Levels held in `rgba`.
+    pub levels: u8,
 }
 
 /// One draw, ready for a host renderer.
@@ -70,7 +72,7 @@ pub struct Copy {
     /// update).
     pub clear_color: bool,
     /// Clear the alpha (bit 11, alpha update, and an EFB format with
-    /// alpha: PE_CONTROL format 2, RGBA6_Z24).
+    /// alpha: PE_CONTROL format 1, RGBA6_Z24).
     pub clear_alpha: bool,
     /// Clear the depth (bit 11 and PE_ZMODE's update).
     pub clear_z: bool,
@@ -157,7 +159,7 @@ pub fn copy(st: &State, v: u32, frame: u64) -> Copy {
             (bp[0x4A] >> 10 & 0x3FF) + 1,
         ],
         clear_color: clear && bp[0x41] >> 3 & 1 != 0,
-        clear_alpha: clear && bp[0x41] >> 4 & 1 != 0 && bp[0x43] & 7 == 2,
+        clear_alpha: clear && bp[0x41] >> 4 & 1 != 0 && bp[0x43] & 7 == 1,
         clear_z: clear && bp[0x40] >> 4 & 1 != 0,
         clear_rgba: (ar & 0xFF) << 24
             | (gb >> 8 & 0xFF) << 16
@@ -293,22 +295,43 @@ fn draw(
         }
         let map = TexMap::of(&s.bp, usize::from(m));
         let size = map
-            .size()
+            .chain_size()
             .ok_or_else(|| Unsupported(format!("texture map {m}'s format {}", map.format)))?;
         let bytes = read(mem, map.addr, size);
-        let id = map.id(&bytes);
+        let pal: &[u8] = if (8..=10).contains(&map.format) {
+            let n = match map.format {
+                8 => 32,
+                9 => 512,
+                _ => 32768,
+            };
+            let at = map.tlut_addr as usize;
+            &s.tlut[at..(at + n).min(s.tlut.len())]
+        } else {
+            &[]
+        };
+        let mut hashed = bytes.clone();
+        hashed.extend_from_slice(pal);
+        let id = map.id(&hashed);
         if textures.len() >= TEXTURES_KEPT && !textures.contains_key(&id) {
             textures.clear();
         }
         let rgba = match textures.get(&id) {
             Some(t) => t.clone(),
             None => {
-                let t = Arc::new(map.decode(&bytes).expect("a format with a size decodes"));
+                let t = Arc::new(
+                    map.decode_chain(&bytes, pal)
+                        .expect("a format with a size decodes"),
+                );
                 textures.insert(id, t.clone());
                 t
             }
         };
-        maps[usize::from(m)] = Some(Map { map, id, rgba });
+        maps[usize::from(m)] = Some(Map {
+            map,
+            id,
+            rgba,
+            levels: map.levels() as u8,
+        });
     }
     Ok(Draw {
         programs: p,
@@ -375,7 +398,7 @@ mod tests {
                 frame: 3,
             }
         );
-        st.bp[0x43] = 2;
+        st.bp[0x43] = 1;
         assert!(copy(&st, 0x004803, 3).clear_alpha, "RGBA6_Z24 has alpha");
         let t = copy(&st, 0x000803 & !(1 << 11), 3);
         assert!(t.to_texture && !t.clear_color && !t.clear_z);

@@ -39,12 +39,14 @@ typedef struct rlfl_map {
     /** @brief Identifies the decoded contents (hash of address, format, size, palette and bytes): equal ids, equal pixels. */
     uint64_t id;
     uint32_t width, height;
-    /** @brief width * height RGBA8 texels, row-major, top row first. */
+    /** @brief The levels' RGBA8 texels back to back, each level row-major, top row first. */
     const uint8_t *rgba;
     /** @brief Wrap per axis: 0 clamp, 1 repeat, 2 mirror (BP 0x80 + map). */
     uint8_t wrap_s, wrap_t;
-    /** @brief 1 for linear magnification; min filter 0 nearest, 1 linear (mips are not made). */
+    /** @brief 1 for linear magnification; min filter 0 nearest, 1 linear (the programs filter by hand from the registers). */
     uint8_t mag_linear, min_linear;
+    /** @brief Mip levels in rgba, level 0 first, each (width >> n, height >> n, at least 1) texels (0 reads as 1). */
+    uint8_t levels;
 } rlfl_map;
 
 /** @brief One draw. */

@@ -37,6 +37,8 @@ typedef struct rlvk_dev {
     /** @brief The API version the instance was made for. */
     uint32_t instance_api;
     bool surfaces;
+    /** @brief The device was created with the logicOp core feature. */
+    bool has_logic_op;
     /** @brief VK_KHR_present_id and VK_KHR_present_wait are on, and vkWaitForPresentKHR is loaded: a present chained with a present id can be waited for until the display shows it. */
     bool present_wait;
     /**

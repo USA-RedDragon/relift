@@ -14,6 +14,8 @@
 //!   bottom left, bottom right): two RGB565 colours big endian, then a byte
 //!   a row with texel 0 in bits 7-6.
 //!
+//! - C4 (8), C8 (9), C14X2 (10): the tile layouts of I4, I8 and IA8 with\n//!   palette indices (C14X2 takes the low 14 bits); the palette's 16-bit\n//!   entries (TLUT format 0 IA8, 1 RGB565, 2 RGB5A3) come from the TLUT\n//!   memory (BP 0x64/0x65 loads it, TX_SETTLUT 0x98 + n picks the offset).
+//!
 //! CMPR's in-between colours weigh the two ends 5/8 and 3/8 (Dolphin's
 //! observed behaviour, the oracle; its code is not used).
 
@@ -33,6 +35,12 @@ pub const TF_RGB565: u32 = 4;
 pub const TF_RGB5A3: u32 = 5;
 /// RGBA8 in two planes per tile.
 pub const TF_RGBA8: u32 = 6;
+/// 4-bit palette index.
+pub const TF_C4: u32 = 8;
+/// 8-bit palette index.
+pub const TF_C8: u32 = 9;
+/// 14-bit palette index in 16 bits.
+pub const TF_C14X2: u32 = 10;
 /// DXT1-like compression.
 pub const TF_CMPR: u32 = 14;
 
@@ -55,6 +63,12 @@ pub struct TexMap {
     pub mag_linear: bool,
     /// Linear minification (any of the linear base filters).
     pub min_linear: bool,
+    /// The mipmap filter (TX_MODE0 bits 5-6): 0 none, 1 nearest, 2 linear.
+    pub mip_filter: u8,
+    /// The palette's byte offset in TLUT memory (TX_SETTLUT bits 0-9, << 9).
+    pub tlut_addr: u32,
+    /// The palette's entry format (TX_SETTLUT bits 10-11).
+    pub tlut_format: u8,
 }
 
 /// The BP register offset of map `n`'s registers: maps 0 to 3 at
@@ -78,16 +92,19 @@ impl TexMap {
             wrap_s: (mode & 3).min(2) as u8,
             wrap_t: (mode >> 2 & 3).min(2) as u8,
             mag_linear: mode >> 4 & 1 != 0,
-            min_linear: mode >> 5 & 7 >= 4,
+            min_linear: mode >> 7 & 1 != 0,
+            mip_filter: (mode >> 5 & 3) as u8,
+            tlut_addr: (bp[0x98 + b] & 0x3FF) << 9,
+            tlut_format: (bp[0x98 + b] >> 10 & 3) as u8,
         }
     }
 
     /// The tile size in texels and bytes, None for a format not decoded.
     fn tile(&self) -> Option<(u32, u32, usize)> {
         Some(match self.format {
-            TF_I4 | TF_CMPR => (8, 8, 32),
-            TF_I8 | TF_IA4 => (8, 4, 32),
-            TF_IA8 | TF_RGB565 | TF_RGB5A3 => (4, 4, 32),
+            TF_I4 | TF_C4 | TF_CMPR => (8, 8, 32),
+            TF_I8 | TF_IA4 | TF_C8 => (8, 4, 32),
+            TF_IA8 | TF_RGB565 | TF_RGB5A3 | TF_C14X2 => (4, 4, 32),
             TF_RGBA8 => (4, 4, 64),
             _ => return None,
         })
@@ -100,11 +117,52 @@ impl TexMap {
         Some(self.width.div_ceil(tw) as usize * self.height.div_ceil(th) as usize * tb)
     }
 
+    /// Mip levels the image has in memory: one without a mipmap filter,
+    /// else down to 1x1 (the larger side's log2 plus one).
+    pub fn levels(&self) -> usize {
+        if self.mip_filter == 0 {
+            1
+        } else {
+            (32 - self.width.max(self.height).leading_zeros()) as usize
+        }
+    }
+
+    /// Level `l` as a map of its own (sides halved, at least 1).
+    fn level(&self, l: usize) -> TexMap {
+        TexMap {
+            width: (self.width >> l).max(1),
+            height: (self.height >> l).max(1),
+            ..*self
+        }
+    }
+
+    /// The bytes all levels take in memory, back to back, None for a
+    /// format not decoded.
+    pub fn chain_size(&self) -> Option<usize> {
+        (0..self.levels()).try_fold(0, |a, l| Some(a + self.level(l).size()?))
+    }
+
+    /// Every level decoded to RGBA8, level 0 first (`bytes` from
+    /// [`TexMap::addr`], [`TexMap::chain_size`] long; `pal` the TLUT
+    /// memory from [`TexMap::tlut_addr`]).
+    pub fn decode_chain(&self, bytes: &[u8], pal: &[u8]) -> Option<Vec<u8>> {
+        let mut out = Vec::new();
+        let mut at = 0;
+        for l in 0..self.levels() {
+            let m = self.level(l);
+            let n = m.size()?;
+            out.extend(m.decode(&bytes[at.min(bytes.len())..(at + n).min(bytes.len())], pal)?);
+            at += n;
+        }
+        Some(out)
+    }
+
     /// The id of the decoded contents: a hash of the registers that shape
     /// the image and of its bytes.
     pub fn id(&self, bytes: &[u8]) -> u64 {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         (self.width, self.height, self.format, self.addr).hash(&mut h);
+        (self.mip_filter, self.tlut_format).hash(&mut h);
         bytes.hash(&mut h);
         h.finish()
     }
@@ -112,7 +170,7 @@ impl TexMap {
     /// The image in `bytes` (from [`TexMap::addr`], [`TexMap::size`] long)
     /// as `width * height` RGBA8 texels, row-major, top row first; None
     /// for a format not decoded.
-    pub fn decode(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+    pub fn decode(&self, bytes: &[u8], pal: &[u8]) -> Option<Vec<u8>> {
         let (tw, th, tb) = self.tile()?;
         let (w, h) = (self.width as usize, self.height as usize);
         let mut out = vec![0u8; w * h * 4];
@@ -152,7 +210,11 @@ impl TexMap {
                 }
                 _ => {
                     for k in 0..tw * th {
-                        put(x0 + k % tw, y0 + k / tw, texel(self.format, tile, k));
+                        put(
+                            x0 + k % tw,
+                            y0 + k / tw,
+                            texel(self.format, tile, k, pal, self.tlut_format),
+                        );
                     }
                 }
             }
@@ -182,9 +244,23 @@ fn rgb565(v: u32) -> [u8; 4] {
 }
 
 /// Texel `k` of a tile in a format of 4, 8 or 16 bits a texel.
-fn texel(format: u32, tile: &[u8], k: usize) -> [u8; 4] {
+fn texel(format: u32, tile: &[u8], k: usize, pal: &[u8], tfmt: u8) -> [u8; 4] {
     let half = |k: usize| u32::from(u16::from_be_bytes([tile[2 * k], tile[2 * k + 1]]));
+    let entry = |i: usize| -> [u8; 4] {
+        let Some(b) = pal.get(2 * i..2 * i + 2) else {
+            return [0; 4];
+        };
+        let v = u32::from(u16::from_be_bytes([b[0], b[1]]));
+        match tfmt {
+            0 => [b[1], b[1], b[1], b[0]],
+            1 => rgb565(v),
+            _ => rgb5a3(v),
+        }
+    };
     match format {
+        TF_C4 => entry(usize::from(tile[k / 2] >> (4 * (1 - k % 2)) & 15)),
+        TF_C8 => entry(usize::from(tile[k])),
+        TF_C14X2 => entry((half(k) & 0x3FFF) as usize),
         TF_I4 => {
             let i = widen(u32::from(tile[k / 2] >> (4 * (1 - k % 2)) & 15), 4);
             [i, i, i, i]
@@ -202,24 +278,25 @@ fn texel(format: u32, tile: &[u8], k: usize) -> [u8; 4] {
             [i, i, i, a]
         }
         TF_RGB565 => rgb565(half(k)),
-        _ => {
-            let v = half(k);
-            if v & 0x8000 != 0 {
-                [
-                    widen(v >> 10 & 31, 5),
-                    widen(v >> 5 & 31, 5),
-                    widen(v & 31, 5),
-                    255,
-                ]
-            } else {
-                [
-                    widen(v >> 8 & 15, 4),
-                    widen(v >> 4 & 15, 4),
-                    widen(v & 15, 4),
-                    widen(v >> 12 & 7, 3),
-                ]
-            }
-        }
+        _ => rgb5a3(half(k)),
+    }
+}
+
+fn rgb5a3(v: u32) -> [u8; 4] {
+    if v & 0x8000 != 0 {
+        [
+            widen(v >> 10 & 31, 5),
+            widen(v >> 5 & 31, 5),
+            widen(v & 31, 5),
+            255,
+        ]
+    } else {
+        [
+            widen(v >> 8 & 15, 4),
+            widen(v >> 4 & 15, 4),
+            widen(v & 15, 4),
+            widen(v >> 12 & 7, 3),
+        ]
     }
 }
 
@@ -235,13 +312,10 @@ fn cmpr_palette(b: &[u8]) -> [[u8; 4]; 4] {
     if c0 > c1 {
         [p0, p1, mix(p0, p1), mix(p1, p0)]
     } else {
-        let h = |x: u8, y: u8| ((u32::from(x) + u32::from(y)) / 2) as u8;
-        [
-            p0,
-            p1,
-            [h(p0[0], p1[0]), h(p0[1], p1[1]), h(p0[2], p1[2]), 255],
-            [0, 0, 0, 0],
-        ]
+        // std::midpoint of the two ints: a + (b - a) / 2, rounding toward a.
+        let h = |x: u8, y: u8| (i32::from(x) + (i32::from(y) - i32::from(x)) / 2) as u8;
+        let m = [h(p0[0], p1[0]), h(p0[1], p1[1]), h(p0[2], p1[2])];
+        [p0, p1, [m[0], m[1], m[2], 255], [m[0], m[1], m[2], 0]]
     }
 }
 
@@ -259,6 +333,9 @@ mod tests {
             wrap_t: 0,
             mag_linear: false,
             min_linear: false,
+            mip_filter: 0,
+            tlut_addr: 0,
+            tlut_format: 0,
         }
     }
 
@@ -284,6 +361,9 @@ mod tests {
                 wrap_t: 1,
                 mag_linear: true,
                 min_linear: true,
+                mip_filter: 0,
+                tlut_addr: 0,
+                tlut_format: 0,
             }
         );
         assert_eq!(m.size(), Some(128 * 128 * 2));
@@ -296,7 +376,7 @@ mod tests {
         // 8x4: two tiles. Texel k of tile t holds colour t*16 + k as blue.
         let m = map(TF_RGB565, 8, 4);
         let bytes: Vec<u8> = (0..32u16).flat_map(|v| (v & 31).to_be_bytes()).collect();
-        let img = m.decode(&bytes).unwrap();
+        let img = m.decode(&bytes, &[]).unwrap();
         assert_eq!(px(&img, 8, 0, 0), [0, 0, 0, 255]);
         assert_eq!(
             px(&img, 8, 3, 1),
@@ -318,7 +398,7 @@ mod tests {
         let mut b = vec![0u8; 32];
         b[0..2].copy_from_slice(&0xFC00u16.to_be_bytes());
         b[2..4].copy_from_slice(&0x3F00u16.to_be_bytes());
-        let img = m.decode(&b).unwrap();
+        let img = m.decode(&b, &[]).unwrap();
         assert_eq!(px(&img, 4, 0, 0), [255, 0, 0, 255], "RGB555 opaque");
         assert_eq!(
             px(&img, 4, 1, 0),
@@ -335,20 +415,20 @@ mod tests {
         b[3] = 20; // red
         b[34] = 30; // green
         b[35] = 40; // blue
-        let img = m.decode(&b).unwrap();
+        let img = m.decode(&b, &[]).unwrap();
         assert_eq!(px(&img, 4, 1, 0), [20, 30, 40, 10]);
         assert_eq!(m.size(), Some(64));
     }
 
     #[test]
     fn intensity_formats() {
-        let i4 = map(TF_I4, 8, 8).decode(&[0xF0; 32]).unwrap();
+        let i4 = map(TF_I4, 8, 8).decode(&[0xF0; 32], &[]).unwrap();
         assert_eq!((px(&i4, 8, 0, 0), px(&i4, 8, 1, 0)), ([255; 4], [0; 4]));
         let mut b = vec![0u8; 32];
         b[9] = 0x80;
-        let i8 = map(TF_I8, 8, 4).decode(&b).unwrap();
+        let i8 = map(TF_I8, 8, 4).decode(&b, &[]).unwrap();
         assert_eq!(px(&i8, 8, 1, 1), [0x80; 4], "texel 9 is row 1, column 1");
-        let ia4 = map(TF_IA4, 8, 4).decode(&[0xF0; 32]).unwrap();
+        let ia4 = map(TF_IA4, 8, 4).decode(&[0xF0; 32], &[]).unwrap();
         assert_eq!(
             px(&ia4, 8, 0, 0),
             [0, 0, 0, 255],
@@ -357,7 +437,7 @@ mod tests {
         let mut b = vec![0u8; 32];
         b[0] = 0x40;
         b[1] = 0xC0;
-        let ia8 = map(TF_IA8, 4, 4).decode(&b).unwrap();
+        let ia8 = map(TF_IA8, 4, 4).decode(&b, &[]).unwrap();
         assert_eq!(
             px(&ia8, 4, 0, 0),
             [0xC0, 0xC0, 0xC0, 0x40],
@@ -378,13 +458,17 @@ mod tests {
         // Block 2 (bottom left): row 1 all index 1.
         b[16..20].copy_from_slice(&[0xF8, 0, 0, 0x1F]);
         b[21] = 0x55;
-        let img = m.decode(&b).unwrap();
+        let img = m.decode(&b, &[]).unwrap();
         assert_eq!(px(&img, 8, 0, 0), [255; 4]);
         assert_eq!(px(&img, 8, 1, 0), [0, 0, 0, 255]);
         assert_eq!(px(&img, 8, 2, 0), [159, 159, 159, 255], "5/8 white");
         assert_eq!(px(&img, 8, 3, 0), [95, 95, 95, 255], "3/8 white");
         assert_eq!(px(&img, 8, 4, 0), [127, 127, 127, 255], "the half");
-        assert_eq!(px(&img, 8, 5, 0), [0, 0, 0, 0], "transparent");
+        assert_eq!(
+            px(&img, 8, 5, 0),
+            [127, 127, 127, 0],
+            "the half colour, transparent"
+        );
         assert_eq!(px(&img, 8, 2, 5), [0, 0, 255, 255], "block 2's c1 is blue");
         assert_eq!(m.size(), Some(32));
     }
@@ -395,10 +479,14 @@ mod tests {
         assert_eq!(m.size(), Some(2 * 32));
         let mut b = vec![0u8; 64];
         b[32..34].copy_from_slice(&0xF800u16.to_be_bytes());
-        let img = m.decode(&b).unwrap();
+        let img = m.decode(&b, &[]).unwrap();
         assert_eq!(img.len(), 5 * 3 * 4);
         assert_eq!(px(&img, 5, 4, 0), [255, 0, 0, 255], "tile 1's first texel");
-        assert_eq!(map(8, 4, 4).decode(&b), None, "CI4 is not decoded");
+        assert_eq!(
+            map(7, 4, 4).decode(&b, &[]),
+            None,
+            "format 7 is not decoded"
+        );
     }
 
     #[test]
@@ -407,5 +495,85 @@ mod tests {
         assert_eq!(m.id(&[1; 32]), m.id(&[1; 32]));
         assert_ne!(m.id(&[1; 32]), m.id(&[2; 32]));
         assert_ne!(m.id(&[1; 32]), TexMap { addr: 32, ..m }.id(&[1; 32]));
+    }
+
+    #[test]
+    fn palette_formats_read_the_tlut() {
+        // IA8, RGB565 and RGB5A3 entries; index 1 of a C4 tile.
+        let mut pal = vec![0u8; 64];
+        pal[2..4].copy_from_slice(&[0x40, 0xC0]);
+        let mut m = map(TF_C4, 8, 8);
+        let mut b = vec![0u8; 32];
+        b[0] = 0x01;
+        assert_eq!(
+            px(&m.decode(&b, &pal).unwrap(), 8, 1, 0),
+            [0xC0, 0xC0, 0xC0, 0x40],
+            "IA8"
+        );
+        pal[2..4].copy_from_slice(&0xF800u16.to_be_bytes());
+        m.tlut_format = 1;
+        assert_eq!(
+            px(&m.decode(&b, &pal).unwrap(), 8, 1, 0),
+            [255, 0, 0, 255],
+            "RGB565"
+        );
+        pal[2..4].copy_from_slice(&0xFC00u16.to_be_bytes());
+        m.tlut_format = 2;
+        assert_eq!(
+            px(&m.decode(&b, &pal).unwrap(), 8, 1, 0),
+            [255, 0, 0, 255],
+            "RGB5A3"
+        );
+        // C8: a byte a texel; C14X2: 14 bits of a 16-bit texel.
+        let mut c8 = map(TF_C8, 8, 4);
+        c8.tlut_format = 2;
+        let mut b8 = vec![0u8; 32];
+        b8[0] = 1;
+        assert_eq!(
+            px(&c8.decode(&b8, &pal).unwrap(), 8, 0, 0),
+            [255, 0, 0, 255]
+        );
+        let mut c14 = map(TF_C14X2, 4, 4);
+        c14.tlut_format = 2;
+        let mut b14 = vec![0u8; 32];
+        b14[0..2].copy_from_slice(&0xC001u16.to_be_bytes());
+        assert_eq!(
+            px(&c14.decode(&b14, &pal).unwrap(), 4, 0, 0),
+            [255, 0, 0, 255],
+            "the top two bits are ignored"
+        );
+    }
+
+    #[test]
+    fn a_mip_chain_halves_to_one_texel() {
+        let mut m = map(TF_RGB565, 16, 8);
+        assert_eq!((m.levels(), m.chain_size()), (1, Some(16 * 8 * 2)));
+        m.mip_filter = 2;
+        assert_eq!(m.levels(), 5, "16, 8, 4, 2, 1");
+        // 16x8 = 256 B, 8x4 = 64 B, 4x2 and below take one 4x4 tile each (32 B).
+        assert_eq!(m.chain_size(), Some(256 + 64 + 32 * 3));
+        let img = m.decode_chain(&vec![0u8; 256 + 64 + 96], &[]).unwrap();
+        assert_eq!(img.len(), (128 + 32 + 8 + 2 + 1) * 4);
+    }
+
+    #[test]
+    fn cmpr_two_colour_mode_midpoint_rounds_toward_the_first() {
+        let mut b = vec![0u8; 32];
+        // c0 = black (0) <= c1 = RGB565 0x0821 (r 1, g 1, b 1 -> 8, 4, 8).
+        b[2..4].copy_from_slice(&0x0821u16.to_be_bytes());
+        b[4] = 0b00_01_10_11;
+        let img = map(TF_CMPR, 8, 8).decode(&b, &[]).unwrap();
+        assert_eq!(px(&img, 8, 0, 0), [0, 0, 0, 255]);
+        // c1 is (8, 4, 8); the midpoint rounds toward c0 as a + (b - a) / 2.
+        assert_eq!(
+            px(&img, 8, 2, 0),
+            [4, 2, 4, 255],
+            "the half colour is opaque"
+        );
+        assert_eq!(
+            px(&img, 8, 3, 0),
+            [4, 2, 4, 0],
+            "index 3 is the half colour, transparent"
+        );
     }
 }

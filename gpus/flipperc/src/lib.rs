@@ -32,6 +32,8 @@ pub struct RlflMap {
     pub wrap_t: u8,
     pub mag_linear: u8,
     pub min_linear: u8,
+    /// Mip levels held in `rgba`, level 0 first (0 reads as 1).
+    pub levels: u8,
 }
 
 impl Default for RlflMap {
@@ -46,6 +48,7 @@ impl Default for RlflMap {
             wrap_t: 0,
             mag_linear: 0,
             min_linear: 0,
+            levels: 0,
         }
     }
 }
@@ -171,6 +174,7 @@ fn c_draw(d: &Draw) -> RlflDraw {
                 wrap_t: m.map.wrap_t,
                 mag_linear: m.map.mag_linear.into(),
                 min_linear: m.map.min_linear.into(),
+                levels: m.levels,
             };
         }
     }

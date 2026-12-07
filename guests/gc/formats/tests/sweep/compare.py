@@ -26,6 +26,19 @@ def page_of(a):
     return bits if ok else None
 
 
+def stretch(a, h=528):
+    """Rows of a (480 lines) resampled to h lines by linear interpolation, as Dolphin's dump does (its frame dump
+    stretches the 480-line XFB to 528 with a bilinear filter, so rows between source rows are blends)."""
+    n = a.shape[0]
+    if os.environ.get("SWEEP_RESAMPLE") == "nearest":  # the older, blind-to-blending mapping
+        return a[[min(n - 1, (2 * y + 1) * n // (2 * h)) for y in range(h)]]
+    s = (np.arange(h) + 0.5) * n / h - 0.5
+    i0 = np.clip(np.floor(s).astype(int), 0, n - 1)
+    i1 = np.clip(i0 + 1, 0, n - 1)
+    w = (s - np.floor(s))[:, None, None]
+    return np.floor(a[i0] * (1 - w) + a[i1] * w + 0.5).astype(np.int16)
+
+
 def load(dirname, pat):
     pages = {}
     files = sorted(glob.glob(os.path.join(dirname, pat)), key=lambda p: int(re.findall(r"(\d+)\.png$", p)[0]))
@@ -34,7 +47,8 @@ def load(dirname, pat):
             a = np.asarray(Image.open(f).convert("RGB")).astype(np.int16)
         except Exception:
             continue
-        if a.shape[0] == 528:  # Dolphin stretches 480 lines to 528 by nearest rows: undo it
+        raw = a
+        if a.shape[0] == 528:  # Dolphin stretches 480 lines to 528: read the page marker off nearest rows
             rows = {}
             for y in range(528):
                 rows.setdefault(min(479, (2 * y + 1) * 480 // (2 * 528)), y)
@@ -43,7 +57,7 @@ def load(dirname, pat):
             continue
         p = page_of(a)
         if p is not None:
-            pages[p] = a  # the last frame of a page (frames repeat while a page is held)
+            pages[p] = raw  # the last frame of a page (frames repeat while a page is held)
     return pages
 
 
@@ -65,12 +79,15 @@ def main():
                     rows.append((p, c, n, -1, -1, "MISSING-" + ("OURS" if p not in ours else "DOLPHIN")))
             continue
         a, d = ours[p], dol[p]
+        if a.shape[0] == 480 and d.shape[0] == 528:
+            a = ours[p] = stretch(a)
         h = min(a.shape[0], d.shape[0])
+        k = d.shape[0] / 480.0
         for (pp, c), n in sorted(names.items()):
             if pp != p:
                 continue
             cx, cy = c % COLS, 1 + c // COLS
-            ys, xs = slice(cy * CW + 2, cy * CW + CW - 2), slice(cx * CW + 2, cx * CW + CW - 2)
+            ys, xs = slice(int(round(cy * CW * k)) + 3, int(round((cy + 1) * CW * k)) - 3), slice(cx * CW + 2, cx * CW + CW - 2)
             diff = np.abs(a[ys, xs] - d[ys, xs])
             mean, mx = float(diff.mean()), int(diff.max())
             st = "pass" if mx <= TOL else "FAIL"
