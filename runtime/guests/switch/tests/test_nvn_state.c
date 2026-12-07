@@ -591,6 +591,33 @@ TEST(nvn_render_thread_submits_of_two_threads_wait_on_the_device_only_on_the_ren
     CHECK(!memcmp(got[0], got[1], sizeof got[0]));
 }
 
+/**
+ * A submit whose last command comes from a called set lets go of the set it held, not the called one: the called set
+ * stays alive under its handle (Scarlet's boot freed a called set still in the table and crashed in the next
+ * EndRecording).
+ */
+TEST(nvn_a_finished_submit_releases_the_set_it_held_not_the_last_called_one)
+{
+    RECORDING(c, heap, cb);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetSampleMask, cb, 0xffff, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+    uint64_t inner = c->x[0], handles = heap + 0x1000;
+    rl_st64(t_mem(), handles, inner);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferCallCommands, cb, 1, handles, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+    uint64_t outer = c->x[0];
+    const nvn_cmdset *si = nvn_cmdset_acquire(inner), *so = nvn_cmdset_acquire(outer);
+    CHECK(si != NULL && so != NULL);
+    uint32_t ri = atomic_load(&((nvn_cmdset *)si)->refs), ro = atomic_load(&((nvn_cmdset *)so)->refs);
+    CHECK_EQ(nvn_cmd_submit(c, t_mem(), heap + 0x800, outer), RL_OK);
+    CHECK_EQ(call(c, nvnh_nvnQueueFinish, heap + 0x800, 0, 0, 0), RET);
+    CHECK_EQ(atomic_load(&((nvn_cmdset *)si)->refs), ri);
+    CHECK_EQ(atomic_load(&((nvn_cmdset *)so)->refs), ro);
+    nvn_cmdset_release(si);
+    nvn_cmdset_release(so);
+}
+
 static _Atomic uint32_t rt_exits;
 static void rt_exit_hook(uint32_t code)
 {

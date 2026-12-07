@@ -11733,6 +11733,11 @@ void nvn_unlock(void)
 /** @brief A submitted command set being replayed: its replay state and the syncs its fences signal when it finishes. */
 typedef struct vk_run {
     replay r;
+    /**
+     * @brief The submitted set the run holds (NULL for a queue sync), released when the run finishes. r.s is not it:
+     * the replay points r.s at the set of the command it runs, which is a called set's inside a CALL_COMMAND.
+     */
+    const nvn_cmdset *held;
     /** @brief The one command of a run nvn_vk_queue_sync makes (a queue's fence or wait sync). */
     nvn_cmd own;
 } vk_run;
@@ -11963,7 +11968,7 @@ static void finish_runs(nvn_sched_run *done)
         vk_run *u = done->user;
         for (uint32_t i = 0; i < u->r.nsyncs; i++)
             nvn_sync_signal(u->r.syncs[i]);
-        nvn_cmdset_release(u->r.s);
+        nvn_cmdset_release(u->held);
         free(u);
         nvn_sched_run_free(done);
         done = next;
@@ -12084,6 +12089,7 @@ int nvn_vk_run(rl_ctx *c, uint8_t *mem, uint64_t queue, const nvn_cmdset *s)
     }
     static uint64_t submits;
     u->r = (replay){ .c = c, .mem = mem, .s = s, .st = st, .queue = queue, .submit = ++submits };
+    u->held = s;
     nvn_cmdset_hold(s);
     uint64_t what[1] = { n };
     nvn_trace_order("submit", "nvnQueueSubmitCommands", queue, u->r.submit, 0, what, 1, 0, true);
