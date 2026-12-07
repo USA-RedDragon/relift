@@ -187,6 +187,8 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         (Op::Tld4s, _) => tld4s(i),
         (Op::Tlds, _) => tlds(i),
         (Op::TldB, _) => tld_b(i),
+        (Op::Tmml, _) => tmml(i, false),
+        (Op::TmmlB, _) => tmml(i, true),
         (Op::Txq, _) => txq(i, false),
         (Op::TxqB, _) => txq(i, true),
         (Op::Ald, _) => ald(i),
@@ -1760,6 +1762,44 @@ fn tld_b(i: &Inst) -> Res {
                 ms,
                 ..Tex::default()
             },
+        },
+    )
+}
+
+/// `TMML` and `TMML.B`: SM86 `TMML.LOD` (with a register handle for `.B`) with the same dimension and component
+/// mask. Both read the array index and coordinates from `Ra` on and, with `.B`, the handle from `Rb`; both give
+/// component 0 the computed LOD relative to the base level and component 1 the level accessed, each times 256 as an
+/// integer (Ryujinx's EmitTmml for Maxwell and its ATmml for Ampere, the same packing). Maxwell writes the components
+/// to `Rd` on, SM86 to `Rd`, `Rd + 1` and its `Rd2`, `Rd2 + 1`. `.NDV` stops.
+fn tmml(i: &Inst, bindless: bool) -> Res {
+    if f(i, "Ndv") != 0 {
+        return Err("TMML with .NDV");
+    }
+    let Some(dim) = tex_dim(f(i, "Dim")) else {
+        return Err("TMML of a 3D array");
+    };
+    let rd = f(i, "Dest");
+    let Some(rd2) = rd2_of(rd) else {
+        return Err("TMML writing past R254");
+    };
+    let mask = f(i, "WMask") as u8 & 0xf;
+    if mask == 0 {
+        return Err("TMML with an empty write mask");
+    }
+    tex_inst(
+        i,
+        TexInst {
+            name: "TMML",
+            scr: false,
+            bindless,
+            mods: &["LOD"],
+            rd,
+            rd2,
+            ra: f(i, "SrcA"),
+            rb: if bindless { f(i, "SrcB") } else { RZ },
+            dim: Some((dim, &DIMS)),
+            mask,
+            tex: Tex::default(),
         },
     )
 }

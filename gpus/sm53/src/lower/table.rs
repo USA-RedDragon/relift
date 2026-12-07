@@ -670,6 +670,16 @@ pub fn row(op: Op, src: Src) -> Row {
                        Operands equal envydis on every census word. .CL, a sparse predicate \
                        and the 3D array stop",
         },
+        (Op::Tmml | Op::TmmlB, _) => Row::Exact {
+            to: "TMML",
+            evidence: "SM86 TMML.LOD on the bound handle c[2][TidB * 4] (TMML) or a register handle (TMML.B) \
+                       with the same dimension and component mask. Ryujinx's EmitTmml (Maxwell) and ATmml \
+                       (Ampere) read the array index and coordinates from Ra on and the handle from Rb, and give \
+                       both the same result: component 0 the LOD relative to the base level, component 1 the \
+                       level accessed (GLSL's y and x), each times 256 converted to an integer, z and w 0. \
+                       Maxwell writes the components to Rd on, SM86 to Rd, Rd + 1, Rd2 = Rd + 2, Rd + 3. \
+                       Operands equal envydis on every census word. .NDV and the 3D array stop",
+        },
         (Op::Txq | Op::TxqB, _) => Row::Exact {
             to: "TXQ",
             evidence: "TXQ TEX_HEADER_DIMENSION on `c[2][TidB * 4]` or a register handle with \

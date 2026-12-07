@@ -292,8 +292,8 @@ handling in `relift_gpu_nv::translate::pseudo`.
 | TLD4_B | stop | | no semantic check yet |
 | TLD4S | exact | TLD4 | TLD4.SCR of a 2D texture on `c[2][TidB * 4]` with the same component, offsets (six bits per coordinate in both) and depth compare; Ryujinx's TLD4S reads coordinates, offsets and reference from Ra, Ra + 1, Rb, Rb + 1 in the order .SCR splits them and writes four components (two with Rd2 RZ). Operands equal envydis on every census word |
 | TLD4S_F16 | stop | | no semantic check yet |
-| TMML | stop | | no semantic check yet |
-| TMML_B | stop | | no semantic check yet |
+| TMML | exact | TMML | SM86 TMML.LOD on the bound handle c[2][TidB * 4] (TMML) or a register handle (TMML.B) with the same dimension and component mask. Ryujinx's EmitTmml (Maxwell) and ATmml (Ampere) read the array index and coordinates from Ra on and the handle from Rb, and give both the same result: component 0 the LOD relative to the base level, component 1 the level accessed (GLSL's y and x), each times 256 converted to an integer, z and w 0. Maxwell writes the components to Rd on, SM86 to Rd, Rd + 1, Rd2 = Rd + 2, Rd + 3. Operands equal envydis on every census word. .NDV and the 3D array stop |
+| TMML_B | exact | TMML | SM86 TMML.LOD on the bound handle c[2][TidB * 4] (TMML) or a register handle (TMML.B) with the same dimension and component mask. Ryujinx's EmitTmml (Maxwell) and ATmml (Ampere) read the array index and coordinates from Ra on and the handle from Rb, and give both the same result: component 0 the LOD relative to the base level, component 1 the level accessed (GLSL's y and x), each times 256 converted to an integer, z and w 0. Maxwell writes the components to Rd on, SM86 to Rd, Rd + 1, Rd2 = Rd + 2, Rd + 3. Operands equal envydis on every census word. .NDV and the 3D array stop |
 | TXA | stop | | no semantic check yet |
 | TXD | stop | | no semantic check yet |
 | TXD_B | stop | | no semantic check yet |
@@ -315,4 +315,4 @@ handling in `relift_gpu_nv::translate::pseudo`.
 | XMAD C | pseudo | XMAD | Ryujinx's EmitXmad: the selected 16-bit halves of A and B (HiloA, HiloB; XmadI's Imm16 is B's low half), zero- or sign-extended (ASigned, BSigned), multiplied, shifted left 16 with PSL, plus C by the C mode (whole, CLO, CHI, CBCC adds B << 16, CSFU subtracts the halves' sign bits << 16), with MRG the high half replaced by B's low half; XmadRc takes B from SrcC and C from the constant, without PSL and MRG. The translator's XMAD pseudo-instruction computes the same. .X and .CC stop |
 | XMAD RC | pseudo | XMAD | Ryujinx's EmitXmad: the selected 16-bit halves of A and B (HiloA, HiloB; XmadI's Imm16 is B's low half), zero- or sign-extended (ASigned, BSigned), multiplied, shifted left 16 with PSL, plus C by the C mode (whole, CLO, CHI, CBCC adds B << 16, CSFU subtracts the halves' sign bits << 16), with MRG the high half replaced by B's low half; XmadRc takes B from SrcC and C from the constant, without PSL and MRG. The translator's XMAD pseudo-instruction computes the same. .X and .CC stop |
 
-293 forms: 110 exact, 20 exact and pseudo, 31 pseudo, 132 stop.
+293 forms: 112 exact, 20 exact and pseudo, 31 pseudo, 130 stop.

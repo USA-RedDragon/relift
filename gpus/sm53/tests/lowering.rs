@@ -1054,6 +1054,57 @@ fn texture_forms_lower_by_their_fields() {
             ),
             "stop: TXQ other than the dimensions",
         ),
+        // Scarlet's census word (program f7e360cd at 0x70): tmml lod $r12 $r10 0x8 t2d 0x2
+        (
+            maxwell(
+                Op::Tmml,
+                Src::None,
+                &[
+                    ("Dest", 12),
+                    ("SrcA", 10),
+                    ("TidB", 0x8),
+                    ("Dim", 2),
+                    ("WMask", 2),
+                ],
+            ),
+            "TMML.LOD R14, R12, R10, 0x2, 0x8, 2D, 0x2",
+        ),
+        (
+            maxwell(
+                Op::TmmlB,
+                Src::None,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("SrcB", 4),
+                    ("Dim", 3),
+                    ("WMask", 3),
+                ],
+            ),
+            "TMML.B.LOD R3, R1, R2, R4, ARRAY_2D, 0x3",
+        ),
+        (
+            maxwell(
+                Op::Tmml,
+                Src::None,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("Dim", 2),
+                    ("Ndv", 1),
+                    ("WMask", 3),
+                ],
+            ),
+            "stop: TMML with .NDV",
+        ),
+        (
+            maxwell(
+                Op::Tmml,
+                Src::None,
+                &[("Dest", 1), ("SrcA", 2), ("Dim", 2), ("WMask", 0)],
+            ),
+            "stop: TMML with an empty write mask",
+        ),
     ];
     for (i, want) in cases {
         assert_eq!(sm86_text(&lower(i)), *want, "{:016x}", i.word);
