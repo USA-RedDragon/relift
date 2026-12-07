@@ -1160,7 +1160,8 @@ fn lane_rows(n: usize, seed: u32) -> Vec<[u32; 4]> {
 fn maxwell_s2r_reads_the_compute_ids_and_lane_masks() {
     let rows = lane_rows(64, 7);
     let group = [0, 5, 9];
-    let cases: [(u64, fn(u32, [u32; 3]) -> u32); 12] = [
+    type IdRef = fn(u32, [u32; 3]) -> u32;
+    let cases: [(u64, IdRef); 12] = [
         (0, |k, _| k % 32),
         (33, |k, _| k),
         (34, |_, _| 0),
@@ -1912,7 +1913,7 @@ fn maxwell_iadd_cc_sets_every_flag_where_a_program_reads_them() {
 
 /// Ryujinx's `Vmnmx` (see the lowering): the selected parts extended, their maximum (`mx`) or minimum, then the
 /// secondary operation with C.
-fn vmnmx_ref(a: u32, b: u32, c: u32, asel: u64, bsel: u64, mx: bool, vop: u64, ds: bool) -> u32 {
+fn vmnmx_ref([a, b, c]: [u32; 3], (asel, bsel): (u64, u64), mx: bool, vop: u64, ds: bool) -> u32 {
     let ext = |v: u32, sel: u64| -> i64 {
         let signed = sel & 8 != 0;
         let (at, w) = match sel & 7 {
@@ -1983,7 +1984,8 @@ fn maxwell_vmnmx_selects_compares_and_combines() {
                     );
                     let m = module(&[ok(lower(&i))]);
                     for r in &rows {
-                        let want = vmnmx_ref(r[0], r[1], r[2], asel, bsel, mx == 1, vop, ds == 1);
+                        let want =
+                            vmnmx_ref([r[0], r[1], r[2]], (asel, bsel), mx == 1, vop, ds == 1);
                         assert_eq!(
                             run(&m, *r),
                             want,
@@ -2018,7 +2020,7 @@ fn maxwell_vmnmx_selects_compares_and_combines() {
             imm as u32
         };
         for r in &rows {
-            let want = vmnmx_ref(r[0], b, r[2], 6 | bsign, 6 | bsign, true, 6, true);
+            let want = vmnmx_ref([r[0], b, r[2]], (6 | bsign, 6 | bsign), true, 6, true);
             assert_eq!(
                 run(&m, *r),
                 want,
