@@ -483,7 +483,8 @@ TEST(nvn_pipe_cache_is_read_back_and_discarded_on_a_changed_header_or_body)
     nvn_pipe_init();
     CHECK_EQ(nvn_pipe_cache_bytes(), written);
     /* A torn file (cut short by a writer that died) is discarded, not read. */
-    CHECK_EQ(truncate(path, (off_t)(written / 2)), 0);
+    /* the 192-byte header (magic, checksum, identity, body size) stays and the body loses its last byte */
+    CHECK_EQ(truncate(path, (off_t)(8 + 64 + 112 + 8 + written - 1)), 0);
     nvn_pipe_init();
     CHECK_EQ(nvn_pipe_cache_bytes(), 0u);
     CHECK(!nvn_pipe_cache_read(path, &len, why, sizeof why) && strstr(why, "cut short"));
