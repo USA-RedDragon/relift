@@ -17,6 +17,25 @@ frames = [int(x) for x in sys.argv[5].split(",")] if len(sys.argv) > 5 else [2, 
 os.makedirs(out, exist_ok=True)
 
 
+def labelled(panels, labels):
+    """The panels side by side, each under a header naming its source (so a difference image is never read as a
+    picture)."""
+    from PIL import ImageDraw, ImageFont
+
+    img = np.concatenate(panels, axis=1).astype(np.uint8)
+    bar = 40
+    out = Image.new("RGB", (img.shape[1], img.shape[0] + bar), (255, 255, 255))
+    out.paste(Image.fromarray(img), (0, bar))
+    dr = ImageDraw.Draw(out)
+    font = ImageFont.load_default(size=28)
+    w = panels[0].shape[1]
+    for i, t in enumerate(labels):
+        dr.text((i * w + 8, 4), t, fill=(0, 0, 0), font=font)
+        if i:
+            dr.line([(i * w, 0), (i * w, out.height)], fill=(255, 255, 0), width=2)
+    return out
+
+
 def load(p):
     return np.asarray(Image.open(p).convert("RGB")).astype(int)
 
@@ -49,5 +68,7 @@ for n in frames:
     m, k, a2, d, diff = best
     worst = diff.max(axis=2)
     print("%s\t%d\t%d\t%.3f\t%.4f\t%.4f" % (name, n, k, m, (worst > 8).mean(), (worst > 32).mean()))
-    sbs = np.concatenate([a2, d, np.clip(diff * 4, 0, 255)], axis=1).astype(np.uint8)
-    Image.fromarray(sbs).resize((sbs.shape[1] // 2, sbs.shape[0] // 2)).save(os.path.join(out, "%s-%d.png" % (name, n)))
+    panels = [a2, d, np.clip(diff * 4, 0, 255)]
+    labels = ["relift copy %d" % n, "Dolphin dump %d" % k, "|relift - Dolphin| x4"]
+    sbs = labelled(panels, labels)
+    sbs.resize((sbs.width // 2, sbs.height // 2)).save(os.path.join(out, "%s-%d.png" % (name, n)))
