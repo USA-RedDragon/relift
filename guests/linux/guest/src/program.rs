@@ -69,6 +69,8 @@ pub struct Placed {
     pub paths: Vec<String>,
     /// The file as it is on disk.
     pub file: Vec<u8>,
+    /// The file's size; stays when [`spill_files`] takes `file`.
+    pub file_len: usize,
     /// The alignment of the load address.
     pub align: u64,
     /// The object, moved to its load address.
@@ -85,6 +87,8 @@ pub struct Data {
     pub paths: Vec<String>,
     /// The file.
     pub bytes: Vec<u8>,
+    /// The file's size; stays when [`spill_files`] takes `bytes`.
+    pub size: usize,
 }
 
 /// The files of a program placed: the code, and the data it reads.
@@ -311,6 +315,7 @@ pub fn place_with(
             name: input.name,
             role: input.role,
             paths: input.paths,
+            file_len: input.bytes.len(),
             file: input.bytes,
             align,
             object,
@@ -518,19 +523,11 @@ pub fn program_files(
         .map(|m| &m.file)
         .chain(program.data.iter().map(|d| &d.bytes));
     for (i, bytes) in files.enumerate() {
-        out.push(ProgramFile {
-            name: format!("module{i}.bin"),
-            bytes: bytes.clone(),
-        });
-        out.push(ProgramFile {
-            name: format!("module{i}.c"),
-            bytes: relift_guest::blob::blob_c(
-                &format!("rl_linux_file_{i}"),
-                &format!("c/module{i}.bin"),
-                bytes,
-            )
-            .into_bytes(),
-        });
+        // A file taken by `spill_files` is already out.
+        if bytes.is_empty() && file_size(program, i) > 0 {
+            continue;
+        }
+        out.extend(file_pair(i, bytes));
     }
     out.push(ProgramFile {
         name: "program.c".into(),
@@ -545,6 +542,58 @@ pub fn program_files(
         .into_bytes(),
     });
     out
+}
+
+fn file_size(program: &Program, i: usize) -> usize {
+    match program.modules.get(i) {
+        Some(m) => m.file_len,
+        None => program.data[i - program.modules.len()].size,
+    }
+}
+
+/// `module<i>.bin`, the file `bytes`, and `module<i>.c`, which embeds it.
+fn file_pair(i: usize, bytes: &[u8]) -> [ProgramFile; 2] {
+    [
+        ProgramFile {
+            name: format!("module{i}.bin"),
+            bytes: bytes.to_vec(),
+        },
+        ProgramFile {
+            name: format!("module{i}.c"),
+            bytes: relift_guest::blob::blob_c(
+                &format!("rl_linux_file_{i}"),
+                &format!("c/module{i}.bin"),
+                bytes,
+            )
+            .into_bytes(),
+        },
+    ]
+}
+
+/// Hands `put` the `module<N>.bin` and `module<N>.c` of each file of the
+/// program, one at a time, and drops the file's bytes from `program`: the
+/// build keeps no copy of its inputs while it lifts, and [`program_files`]
+/// then leaves those files out. Sizes stay in the program.
+///
+/// # Errors
+///
+/// `put` failed.
+pub fn spill_files<E>(
+    program: &mut Program,
+    mut put: impl FnMut(ProgramFile) -> Result<(), E>,
+) -> Result<(), E> {
+    let n = program.modules.len();
+    for i in 0..n + program.data.len() {
+        let bytes = if i < n {
+            std::mem::take(&mut program.modules[i].file)
+        } else {
+            std::mem::take(&mut program.data[i - n].bytes)
+        };
+        for f in file_pair(i, &bytes) {
+            put(f)?;
+        }
+    }
+    Ok(())
 }
 
 fn perm_c(s: &relift_objfile::Segment) -> &'static str {
@@ -699,7 +748,7 @@ pub fn program_c(
             c_string(&p.name),
             role_c(p.role),
             p.paths.len(),
-            p.file.len(),
+            p.file_len,
             o.segments.len(),
             o.low().unwrap_or(0) & !(PAGE - 1),
             o.high().unwrap_or(0).div_ceil(PAGE) * PAGE - (o.low().unwrap_or(0) & !(PAGE - 1)),
@@ -717,7 +766,7 @@ pub fn program_c(
             t,
             "    {{ .name = \"data\", .role = RL_LINUX_DATA, .paths = paths_{i}, .path_count = {}u, .file = rl_linux_file_{i}, .file_size = UINT64_C({:#x}) }},",
             d.paths.len(),
-            d.bytes.len(),
+            d.size,
         );
     }
     let stack = match modules.first().map_or(0, |m| m.object.stack_size) {
