@@ -6243,10 +6243,14 @@ int nvn_draw_cmd(replay *r, const nvn_cmd *e)
     case NVN_CMD_SET_LINE_WIDTH:
         memcpy(&st->line_width, &e->d[0], 4);
         return st->line_width != 1.0f && !g.wide_lines ? nvn_stats_mark(NVN_STATS_PARTIAL) : RL_OK;
-    case NVN_CMD_SET_BLEND_COLOR:
-        for (int i = 0; i < 4; i++)
-            memcpy(&st->blend_color[i], &e->d[i], 4);
+    case NVN_CMD_SET_BLEND_COLOR: {
+        /* nvnCommandBufferSetBlendColor(cmdBuf, const float *color): four floats behind the pointer, kept when the
+         * command was recorded, never the float argument registers. */
+        const float *v = nvn_cmd_bytes(r->s, e->x[1]);
+        if (v)
+            memcpy(st->blend_color, v, sizeof st->blend_color);
         return RL_OK;
+    }
     case NVN_CMD_REPORT_COUNTER:
         return nvn_counters_report(r, (uint32_t)e->x[1], e->x[2]);
     case NVN_CMD_RESET_COUNTER:

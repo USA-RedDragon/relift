@@ -203,6 +203,27 @@ TEST(nvn_tessellation_levels_and_viewport_swizzles_keep_the_arrays_they_point_at
     CHECK_EQ(st.viewport_swizzle[3], NVN_VIEWPORT_SWIZZLE_IDENTITY);
 }
 
+TEST(nvn_blend_color_is_the_four_floats_its_argument_points_at)
+{
+    RECORDING(c, heap, cb);
+    float color[4] = { 0.25f, 0.5f, 0.75f, 0.125f };
+    memcpy(t_mem() + heap + 0x2000, color, sizeof color);
+    /* the float argument registers hold something else, as they do when the game calls it */
+    for (int i = 0; i < 4; i++)
+        c->v[i].d[0] = bits(9.0f + (float)i);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetBlendColor, cb, heap + 0x2000, 0, 0), RET);
+    memset(t_mem() + heap + 0x2000, 0, sizeof color);
+    FINISHED(s, c, cb);
+    CHECK_EQ(s->n, 1);
+    CHECK_EQ(s->cmds[0].op, NVN_CMD_SET_BLEND_COLOR);
+    nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    nvn_gfx_init(&st);
+    replay_state(s, &st);
+    for (int i = 0; i < 4; i++)
+        CHECK_EQ(bits(st.blend_color[i]), bits(color[i]));
+}
+
 TEST(nvn_conservative_dilate_is_quarter_pixels_to_three)
 {
     static const struct {
