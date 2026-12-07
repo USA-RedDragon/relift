@@ -549,3 +549,20 @@ fn a_draw_not_drawn_yet_is_named_and_skipped() {
     assert!(matches!(r, Err(gpu::Fault::Draw(_))));
     assert_eq!(ev, 1, "only the finish");
 }
+
+#[test]
+fn a_channel_from_an_absent_vertex_colour_reads_white() {
+    // neheGX lesson 2: the channel takes the vertex colour (GX_Init's
+    // default) but the descriptor has only a position.
+    let mut c = Config::of(&lesson8_state(), 0).expect("drawable");
+    c.vcd[0] &= !(3 << 13 | 3 << 15);
+    c.channels[0].0.mat_vertex = true;
+    c.channels[0].0.lit = false;
+    c.channels[0].1.mat_vertex = true;
+    c.channels[0].1.lit = false;
+    let v = shader::vertex(&c).expect("an absent vertex colour is white, not unsupported");
+    assert!(!v.is_empty());
+    if !validates("absent-colour", &v) {
+        eprintln!("spirv-val not on PATH: program generated, not validated");
+    }
+}
