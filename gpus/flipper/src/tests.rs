@@ -904,3 +904,22 @@ fn texture_coordinates_are_read_0_495_in_from_the_pixel_corner() {
         assert!((t - want_t).abs() < 1e-4, "t {t}, want {want_t}");
     }
 }
+
+#[test]
+fn the_alpha_combiners_subtraction_rounds_toward_minus_infinity() {
+    // Alpha: d - lerp(0, RASA, RASA) with the rasterized alpha 100: the
+    // product 100 * 100 + 127 = 10127 is negated before the shift, so
+    // (-10127) >> 8 = -40 and 100 - 40 = 60 (Tev.cpp:149); the colour
+    // combiner's -(10127 >> 8) = -39 would give 61.
+    let (mut st, _) = screen(false);
+    st.bp[0xC1] = 7 << 13 | 5 << 10 | 5 << 7 | 5 << 4 | 1 << 18 | 1 << 19;
+    let c = Config::of(&st, 0).expect("drawable");
+    let raw: Vec<f32> = [[-0.5f32, -0.5, 0.0], [0.5, -0.5, 0.0], [-0.5, 0.5, 0.0]]
+        .iter()
+        .flat_map(|p| raw_vertex(*p, [10, 20, 30, 100]))
+        .collect();
+    let set = setup::setup(&st, &c, Primitive::Triangles, &raw).expect("set up");
+    let mut regs = st.regs_words();
+    regs.extend_from_slice(&set.records);
+    assert_eq!(run_fragment(&c, &regs, 0, 300, 300)[3], 60);
+}
