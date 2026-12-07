@@ -178,6 +178,10 @@ typedef struct patch {
 /* coverage: windows/runtime thr.suspend ldr.ldr-exports ldr.dll-notify rtl.createuserthread rtl.timers */
 /* coverage: windows/runtime rtl.heap-other */
 /* coverage: windows/ntdll-syscalls * */
+/** @brief The safety net's registration (rl_win_net_first replaces it). */
+static void *g_net;
+static SRWLOCK g_net_lock = SRWLOCK_INIT;
+
 static uint64_t call_host(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
@@ -191,6 +195,7 @@ static uint64_t call_host(rl_ctx *c, uint8_t *mem)
     uint64_t *arrays[2] = { NULL, NULL };
     unsigned na = 0;
     __atomic_add_fetch(&rl_win_stat_calls, 1, __ATOMIC_RELAXED);
+    uint64_t first_arg = c->r[1];
     if (f) {
         for (unsigned k = 0; k < f->cb_count; k++) {
             const rl_win_cb *cb = &rl_win_cbs[f->cb_first + k];
@@ -263,6 +268,8 @@ static uint64_t call_host(rl_ctx *c, uint8_t *mem)
     rl_win_err_give(err);
     rl_win_fwd(c, target, w);
     err = rl_win_err_take();
+    if (f && f->role == RL_WIN_ROLE_VEH && first_arg != 0 && c->r[0])
+        rl_win_net_first();
     while (np)
         *patches[np - 1].at = patches[np - 1].old, np--;
     while (na)
@@ -444,5 +451,25 @@ int rl_win_calls_init(void)
                 map_put(a, fi);
         }
     }
-    return AddVectoredExceptionHandler(1, safety_net) ? 0 : -1;
+    g_net = AddVectoredExceptionHandler(1, safety_net);
+    return g_net ? 0 : -1;
+}
+
+/*
+ * The safety net's faults are the runtime's own (guest code is never executable on the host); the guest's vectored
+ * handlers must not see them, as they never happen when the program runs natively. A handler the guest adds first
+ * would run before the net on each of them (Mono's looks the faulting address up in its JIT tables, through a
+ * callback, on every one), so after such an add the net is removed and added first again.
+ */
+void rl_win_net_first(void)
+{
+    AcquireSRWLockExclusive(&g_net_lock);
+    void *old = g_net;
+    void *now = AddVectoredExceptionHandler(1, safety_net);
+    if (now) {
+        g_net = now;
+        if (old)
+            RemoveVectoredExceptionHandler(old);
+    }
+    ReleaseSRWLockExclusive(&g_net_lock);
 }

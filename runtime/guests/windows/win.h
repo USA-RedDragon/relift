@@ -111,6 +111,8 @@ enum rl_win_role {
     RL_WIN_ROLE_CAPTURE = 2,
     /** @brief GetProcAddress: the address it gives is remembered with its name. */
     RL_WIN_ROLE_GETPROC = 3,
+    /** @brief AddVectoredExceptionHandler: a guest handler added first goes behind the runtime's safety net. */
+    RL_WIN_ROLE_VEH = 4,
 };
 
 /** @brief A system function the runtime knows: its callbacks and its role. */
@@ -225,6 +227,8 @@ uint64_t rl_win_stub_guest(uint64_t a);
 uint64_t rl_win_land_guest(uint64_t a);
 /** @brief The calls layer's start: the vectored handler. */
 int rl_win_calls_init(void);
+/** @brief Puts the safety net back in front of every vectored handler (after the guest added one first). */
+void rl_win_net_first(void);
 /** @brief Reads an image's import slots into the host address map. */
 void rl_win_calls_add(const rl_win_desc *d);
 /** @brief The current thread's object. */
