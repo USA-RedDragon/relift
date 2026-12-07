@@ -701,6 +701,22 @@ TEST(time_zone_follows_the_host_zone)
 #endif
 }
 
+TEST(time_zone_loads_the_gmt_rule_scarlet_asks_for)
+{
+    env e = boot_in("America/Chicago");
+    libnx_time u;
+    CHECK(time_initialize(&e, "time:u", &u));
+    char name[0x24] = "GMT";
+    uint64_t rule = e.heap + 0x10000;
+    CHECK_EQ(rc_of(call_buf(&e, u.zone, 4, name, sizeof name, 'b', rule, RULE_SIZE)), 0);
+    bool ok;
+    cal c = calendar_of(&e, u.zone, 100, 1768478400, rule, &ok);
+    CHECK(ok);
+    CHECK(c.hour == 12 && c.gmt_offset == 0 && c.dst == 0);
+    memcpy(name, "Not/AZone", 10);
+    CHECK_EQ(rc_of(call_buf(&e, u.zone, 4, name, sizeof name, 'b', rule, RULE_SIZE)), TIME_RC(989));
+}
+
 TEST(time_zone_ignores_a_bad_host_zone_name)
 {
     env e = boot_in("../../etc/passwd");
