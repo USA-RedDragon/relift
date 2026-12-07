@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run every CI job this host can run, in parallel, the same scripts the
 # workflows call. Prints each job's wall time and exits nonzero if any failed.
-# Usage: all.sh [--help | JOB...]
+# Usage: all.sh [--help | [--allow-skip PATTERN[,PATTERN...]] JOB...]
 # With --help, prints this text and runs nothing. With names, runs only those
 # jobs; a name may be a shell pattern, such as "mac-*", and one that matches no
 # job fails and lists the valid names.
@@ -38,7 +38,8 @@
 # were handed to init when their parent died, which a group kill misses.
 # Jobs named image-* need docker and the pinned rust-cross image (about 16 GB
 # unpacked); without docker, or without the image and room to pull it, they
-# are reported as skipped. A skip never fails the run but is always printed with its reason.
+# are reported as skipped with the reason. Any skipped job fails the run unless a
+# leading `--allow-skip PATTERN[,PATTERN...]` names it.
 #
 # On TERM, INT or HUP it stops every job's process group (with its mac ssh
 # session) and lets go of the mac lock before it exits. The whole script is
@@ -58,10 +59,19 @@ main() {
       exit 0
       ;;
     -*)
-      echo "all.sh: unknown option $1 (see all.sh --help)" >&2
-      exit 2
+      if [ "$1" != --allow-skip ] || [ $# -lt 2 ]; then
+        echo "all.sh: unknown option $1 (see all.sh --help)" >&2
+        exit 2
+      fi
       ;;
   esac
+  # --allow-skip PATTERN[,PATTERN...]: the jobs that may be skipped (no Mac,
+  # no docker) without failing the run.
+  local allow_skip=
+  if [ "${1:-}" = --allow-skip ]; then
+    allow_skip=$2
+    shift 2
+  fi
 
   local scratch=${CI_SCRATCH:-}
   [ -n "$scratch" ] || [ ! -d "$HOME/spare" ] || scratch=$HOME/spare
@@ -443,6 +453,16 @@ main() {
   for j in "${jobs[@]}"; do
     cat "$logs/$j.status"
     grep -qE ' (ok|SKIP) ' "$logs/$j.status" || fail=1
+    # A skipped job did not check the code: it fails the run unless
+    # --allow-skip names it.
+    if grep -qE ' SKIP ' "$logs/$j.status"; then
+      ok_skip=
+      IFS=, read -ra pats <<<"$allow_skip"
+      for pat in "${pats[@]}"; do
+        case $j in $pat) ok_skip=1 ;; esac
+      done
+      [ -n "$ok_skip" ] || { echo "all.sh: $j was skipped and is not in --allow-skip" >&2; fail=1; }
+    fi
   done
   exit "$fail"
 }
