@@ -3,8 +3,14 @@
 # table.rs reads this; format there). Arguments count from 0.
 #
 # C runtime (UCRT and msvcrt; not in the Win32 metadata).
+# coverage: windows/runtime exc.veh-add exc.vch exc.ueh exc.kiuserapc tls.fls thr.create thr.fibers
+# coverage: windows/runtime thr.apc thr.pool thr.timers ldr.entry ldr.dynamic-functiontable
+# coverage: windows/runtime rtl.installfunctiontablecallback rtl.runonce rtl.generictable
+# coverage: windows/runtime rtl.enumgeneric
 _initterm array:0:1
+# coverage: windows/runtime ldr.static-cxx-init
 _initterm_e array:0:1
+# coverage: windows/runtime thr.exitprocess
 atexit arg:0
 _onexit arg:0
 _crt_atexit arg:0
@@ -35,7 +41,11 @@ SetWindowLongW argif:2:1:-4
 SetClassLongPtrA argif:2:1:-24
 SetClassLongPtrW argif:2:1:-24
 # Roles.
+# coverage: windows/runtime exc.rtlunwindex rtl.unwindex
 RtlUnwindEx role:unwind
+# coverage: windows/runtime rtl.unwind
 RtlUnwind role:unwind
+# coverage: windows/runtime exc.capturecontext
 RtlCaptureContext role:capture
+# coverage: windows/runtime ldr.getproc-role
 GetProcAddress role:getproc

@@ -48,10 +48,12 @@ static rl_result user_audout(rl_ipc_req *r) { return push_new(r, audout_manager_
 /** @brief IUserClientSession 2: the IAudioRendererManager audren:u gives on the Switch. */
 static rl_result user_audren(rl_ipc_req *r) { return push_new(r, audren_manager_new()); }
 
+/* coverage:region switch/ipc kind=entries prefix=aud:u: */
 static const rl_ipc_cmd user_cmds[] = {
     { 1, "GetAudioOutManager", user_audout },
     { 2, "GetAudioRendererManager", user_audren },
 };
+/* coverage:end */
 
 static const rl_ipc_class user_class = { "nn::audio::IUserClientSession", user_cmds,
                                          sizeof user_cmds / sizeof user_cmds[0], 0, NULL };

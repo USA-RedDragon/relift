@@ -5,6 +5,7 @@
 //!
 //! The guest's sections keep their RVAs and bytes, except that code loses
 //! execute permission, the language handlers of its exception table and its
+// coverage: windows/runtime tls.dir tls.cxx-thread-local ldr.dllmain
 //! TLS callbacks point at their reverse stubs. The host part's sections
 //! follow with every RVA field shifted, after an empty section that covers
 //! the space between the two: the Windows loader refuses an image whose
@@ -16,10 +17,12 @@ use std::collections::BTreeMap;
 
 use relift_objfile::pe::{self, Pe, dir};
 
+// coverage: windows/runtime ldr.reloc
 /// `IMAGE_DLLCHARACTERISTICS_DYNAMIC_BASE`.
 const DYNAMIC_BASE: u16 = 0x0040;
 /// `IMAGE_DLLCHARACTERISTICS_HIGH_ENTROPY_VA`.
 const HIGH_ENTROPY: u16 = 0x0020;
+// coverage: windows/runtime ldr.cfg
 /// `IMAGE_DLLCHARACTERISTICS_GUARD_CF`.
 const GUARD_CF: u16 = 0x4000;
 /// `IMAGE_SCN_CNT_INITIALIZED_DATA`.
@@ -120,6 +123,7 @@ fn split_large(secs: Vec<Out>, piece: u32) -> Vec<Out> {
 
 /// The sections of `pe` as memory images (raw bytes padded to the virtual
 /// size), for in-place edits by RVA.
+// coverage: windows/runtime ldr.manifest ldr.rsrc
 fn loaded(pe: &Pe) -> Vec<Out> {
     pe.sections
         .iter()
@@ -309,6 +313,7 @@ fn shift_host(host: &Pe, secs: &mut [Out], delta: u32) -> Result<HostDirs, Strin
 /// The host part is not where [`host_base`] puts it, has a TLS directory
 /// or language handlers, or the headers do not fit before the first
 /// section.
+// coverage: windows/runtime ldr.header
 pub fn merge(m: &Merge<'_>) -> Result<Vec<u8>, String> {
     let (g, h) = (m.guest, m.host);
     let hb = host_base(g);
@@ -341,6 +346,7 @@ pub fn merge(m: &Merge<'_>) -> Result<Vec<u8>, String> {
         {
             let Some(s) = stub_rva(g.image_base + u64::from(hr)) else {
                 return Err(format!(
+                    // coverage: windows/runtime tls.callbacks
                     "language handler at RVA {hr:#x} has no reverse stub"
                 ));
             };
@@ -514,14 +520,19 @@ pub fn merge(m: &Merge<'_>) -> Result<Vec<u8>, String> {
         put32(&mut hdr, opt + 112 + 8 * i, rva);
         put32(&mut hdr, opt + 116 + 8 * i, size);
     };
+    // coverage: windows/runtime ldr.imports ldr.apiset
     set_dir(dir::IMPORT, import_rva, import_size);
+    // coverage: windows/runtime exc.pdata
     set_dir(dir::EXCEPTION, pdata_rva, pdata_size);
     set_dir(dir::BASERELOC, reloc_rva, reloc_size);
+    // coverage: windows/runtime ldr.cert
     set_dir(dir::SECURITY, 0, 0);
     set_dir(dir::DEBUG, 0, 0);
+    // coverage: windows/runtime ldr.bound
     set_dir(dir::BOUND_IMPORT, 0, 0);
     let desc_rva =
         u32::try_from(m.desc - g.image_base).map_err(|_| "description out of the image")?;
+    // coverage: windows/runtime ldr.own-headers
     put32(&mut hdr, 0x28, desc_rva);
     let mut file = hdr;
     let mut offset = size_of_headers;

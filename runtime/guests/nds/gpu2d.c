@@ -1,3 +1,4 @@
+/* coverage: nds/modes obj.semitrans fx.alpha fx.bright fx.3dalpha */
 /**
  * @file gpu2d.c
  * @brief A 2D engine's registers and line merge: the windows (WIN0, WIN1,
@@ -35,10 +36,13 @@ static void decode(nds_eng *e, uint32_t off, bool ref_written)
     const uint8_t *r = e->raw;
     switch (off) {
     case 0x00:
+        /* coverage: nds/registers arm9:0x04000000 arm9:0x04001000 */
         e->dispcnt = (uint32_t)half(r, 0) | (uint32_t)half(r, 2) << 16;
         return;
     case 0x08:
     case 0x0C:
+        /* coverage: nds/registers arm9:0x04000008 arm9:0x0400000A arm9:0x0400000C arm9:0x0400000E */
+        /* coverage: nds/registers arm9:0x04001008 arm9:0x0400100A arm9:0x0400100C arm9:0x0400100E */
         e->bgcnt[(off - 8) / 2] = half(r, off);
         e->bgcnt[(off - 8) / 2 + 1] = half(r, off + 2);
         return;
@@ -47,7 +51,11 @@ static void decode(nds_eng *e, uint32_t off, bool ref_written)
     case 0x18:
     case 0x1C: {
         unsigned n = (off - 0x10) / 4;
+        /* coverage: nds/registers arm9:0x04000010 arm9:0x04000014 arm9:0x04000018 arm9:0x0400001C */
+        /* coverage: nds/registers arm9:0x04001010 arm9:0x04001014 arm9:0x04001018 arm9:0x0400101C */
         e->hofs[n] = half(r, off) & 0x1FFu;
+        /* coverage: nds/registers arm9:0x04000012 arm9:0x04000016 arm9:0x0400001A arm9:0x0400001E */
+        /* coverage: nds/registers arm9:0x04001012 arm9:0x04001016 arm9:0x0400101A arm9:0x0400101E */
         e->vofs[n] = half(r, off + 2) & 0x1FFu;
         return;
     }
@@ -57,6 +65,10 @@ static void decode(nds_eng *e, uint32_t off, bool ref_written)
     case 0x34: {
         unsigned a = off >= 0x30;
         uint32_t b = a ? 0x30 : 0x20;
+        /* coverage: nds/registers arm9:0x04000020 arm9:0x04000022 arm9:0x04000024 arm9:0x04000026 */
+        /* coverage: nds/registers arm9:0x04000030 arm9:0x04000032 arm9:0x04000034 arm9:0x04000036 */
+        /* coverage: nds/registers arm9:0x04001020 arm9:0x04001022 arm9:0x04001024 arm9:0x04001026 */
+        /* coverage: nds/registers arm9:0x04001030 arm9:0x04001032 arm9:0x04001034 arm9:0x04001036 */
         e->pa[a] = (int16_t)half(r, b);
         e->pb[a] = (int16_t)half(r, b + 2);
         e->pc[a] = (int16_t)half(r, b + 4);
@@ -70,10 +82,12 @@ static void decode(nds_eng *e, uint32_t off, bool ref_written)
         unsigned a = off >= 0x30;
         uint32_t v = (uint32_t)half(r, off) | (uint32_t)half(r, off + 2) << 16;
         if ((off & 4) == 0) {
+            /* coverage: nds/registers arm9:0x04000028 arm9:0x04000038 arm9:0x04001028 arm9:0x04001038 */
             e->refx[a] = s28(v);
             if (ref_written)
                 e->curx[a] = e->mosx[a] = e->refx[a];
         } else {
+            /* coverage: nds/registers arm9:0x0400002C arm9:0x0400003C arm9:0x0400102C arm9:0x0400103C */
             e->refy[a] = s28(v);
             if (ref_written)
                 e->cury[a] = e->mosy[a] = e->refy[a];
@@ -81,28 +95,40 @@ static void decode(nds_eng *e, uint32_t off, bool ref_written)
         return;
     }
     case 0x40:
+        /* coverage: nds/registers arm9:0x04000040 arm9:0x04001040 */
         e->winh[0] = half(r, 0x40);
+        /* coverage: nds/registers arm9:0x04000042 arm9:0x04001042 */
         e->winh[1] = half(r, 0x42);
         return;
     case 0x44:
+        /* coverage: nds/registers arm9:0x04000044 arm9:0x04001044 */
         e->winv[0] = half(r, 0x44);
+        /* coverage: nds/registers arm9:0x04000046 arm9:0x04001046 */
         e->winv[1] = half(r, 0x46);
         return;
     case 0x48:
+        /* coverage: nds/registers arm9:0x04000048 arm9:0x04001048 */
         e->winin = half(r, 0x48) & 0x3F3Fu;
+        /* coverage: nds/registers arm9:0x0400004A arm9:0x0400104A */
         e->winout = half(r, 0x4A) & 0x3F3Fu;
         return;
     case 0x4C:
+        /* coverage: nds/registers arm9:0x0400004C arm9:0x0400104C */
         e->mosaic = half(r, 0x4C);
         return;
     case 0x50:
+        /* coverage: nds/registers arm9:0x04000050 arm9:0x04001050 */
         e->bldcnt = half(r, 0x50) & 0x3FFFu;
+        /* coverage: nds/registers arm9:0x04000052 arm9:0x04001052 */
         e->bldalpha = half(r, 0x52) & 0x1F1Fu;
         return;
     case 0x54:
+        /* coverage: nds/registers arm9:0x04000054 arm9:0x04001054 */
         e->bldy = half(r, 0x54) & 0x1Fu;
         return;
     case 0x6C:
+        /* coverage: nds/registers arm9:0x0400006C arm9:0x0400106C */
+        /* coverage: nds/modes fx.master */
         e->bright = half(r, 0x6C) & 0xC01Fu;
         return;
     default:
@@ -171,6 +197,7 @@ void nds_eng_line_end(nds_eng *e, unsigned y)
 }
 
 /** @brief The window control of each pixel of the line (bits 0-3 BG, 4 OBJ, 5 effects). */
+/* coverage: nds/modes fx.windows */
 static void windows(nds_eng *e, unsigned y, uint8_t *ctl)
 {
     unsigned on = (e->dispcnt >> 13) & 7u;
@@ -187,6 +214,7 @@ static void windows(nds_eng *e, unsigned y, uint8_t *ctl)
     }
     uint8_t out = (uint8_t)(e->winout & 0x3F), objin = (uint8_t)((e->winout >> 8) & 0x3F);
     for (unsigned x = 0; x < NDS_W; x++)
+        /* coverage: nds/modes obj.window */
         ctl[x] = ((on & 4) && e->objwin[x]) ? objin : out;
     for (int w = 1; w >= 0; w--) {
         if (!(on & (1u << w)) || !e->winy[w])

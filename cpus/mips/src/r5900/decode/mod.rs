@@ -4,6 +4,7 @@
 //! generator checks it), so a word's encoding is the one whose fixed bits
 //! match; a word that matches none is a reserved instruction.
 
+// coverage: ps2/modes ee.cpu.ldst ee.cpu.branch ee.cpu.system cop0.mfc0
 mod generated;
 
 pub use generated::Encoding;

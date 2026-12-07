@@ -197,6 +197,8 @@ static void write_byte(rl_nds *m, nds_timer *t, unsigned lane, uint8_t v, uint64
     post(m, t);
 }
 
+/* coverage: nds/registers arm9:0x04000100 arm9:0x04000104 arm9:0x04000108 arm9:0x0400010C */
+/* coverage: nds/registers arm7:0x04000100 arm7:0x04000104 arm7:0x04000108 arm7:0x0400010C */
 void nds_timer_write(rl_nds *m, unsigned cpu, uint32_t off, uint32_t v, uint32_t mask, uint64_t now)
 {
     nds_timer *t = &m->tm[cpu][(off >> 2) & 3];

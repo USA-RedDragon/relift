@@ -32,9 +32,11 @@ enum {
     PIF = 0x1FC00000u,
     PIF_END = 0x1FD00000u,
     RCP_READ = 20,
+    /* coverage: n64/modes pi.bus-latency */
     PI_BUS_READ = 250,
 };
 
+/* coverage: n64/modes vr4300.cache.uncached-kseg1 */
 uint32_t rl_n64_read_stall(rl_n64 *m, uint32_t paddr)
 {
     paddr &= 0x1FFFFFFFu;

@@ -33,6 +33,7 @@
 #include <math.h>
 
 enum {
+    /* coverage: n64/modes vr4300.fpu.formats */
     FMT_S = 0x10,
     FMT_D = 0x11,
     FMT_W = 0x14,
@@ -48,11 +49,14 @@ typedef struct fpst {
     uint32_t fcr;
 } fpst;
 
+/* coverage: n64/modes vr4300.fpu.round */
 static unsigned rm_of(const fpst *s) { return s->fcr & RL_MIPS_FCR_RM; }
 static bool enabled(const fpst *s, unsigned k) { return (s->fcr >> 7 & k) != 0; }
+/* coverage: n64/modes vr4300.fpu.flush */
 static bool flush(const fpst *s) { return (s->fcr & RL_MIPS_FCR_FS) != 0; }
 
 /** @brief Sets cause k; sets flag k too unless k is enabled. Returns whether k raises the exception. */
+/* coverage: n64/modes vr4300.fpu.enables */
 static bool signal(fpst *s, unsigned k)
 {
     s->fcr |= k << 12;
@@ -63,6 +67,7 @@ static bool signal(fpst *s, unsigned k)
 }
 
 /** @brief The unimplemented-operation cause; it always raises the exception. */
+/* coverage: n64/modes vr4300.fpu.unimplemented */
 static bool unimplemented(fpst *s)
 {
     s->fcr |= RL_MIPS_FCR_E;
@@ -264,6 +269,7 @@ static bool to_int(fpst *s, uint32_t funct, bool dbl, uint64_t x, bool wide, uin
 }
 
 /** @brief C.cond.fmt; returns true when the invalid-operation exception is raised. */
+/* coverage: n64/modes vr4300.fpu.compare */
 static bool compare(fpst *s, uint32_t cond, bool dbl, uint64_t a, uint64_t b)
 {
     bool na = is_nan(dbl, a), nb = is_nan(dbl, b);
@@ -355,6 +361,7 @@ bool rl_mips_fpu_eval(uint32_t insn, uint32_t status, uint32_t *fcr31, uint64_t 
 {
     uint32_t fmt = insn >> 21 & 31, ft = insn >> 16 & 31, fs = insn >> 11 & 31, fd = insn >> 6 & 31;
     uint32_t funct = insn & 63;
+    /* coverage: n64/modes vr4300.fpu.fr0 vr4300.fpu.fr1 */
     bool fr = (status & RL_MIPS_SR_FR) != 0;
     bool word = fmt == FMT_S || fmt == FMT_W;
     uint64_t a = fr ? f[fs] : f[fs & ~1u];
@@ -382,6 +389,7 @@ bool rl_mips_fpu_eval(uint32_t insn, uint32_t status, uint32_t *fcr31, uint64_t 
     return raised;
 }
 
+/* coverage: n64/modes vr4300.fpu.fast-path */
 /**
  * @brief Whether binary64 operation op (2 MUL, 3 DIV, 4 SQRT) of a and b
  * rounds, by the soft float: the host's fused multiply-add misses the

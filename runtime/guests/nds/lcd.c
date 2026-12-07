@@ -113,6 +113,7 @@ void nds_lcd_attach(rl_nds *m)
     repost_from(m, m->lcd.origin);
 }
 
+/* coverage: nds/registers arm9:0x04000006 arm7:0x04000006 */
 uint32_t nds_lcd_read(const rl_nds *m, unsigned cpu, uint64_t now)
 {
     uint64_t p = nds_lcd_pos(m, now);
@@ -127,6 +128,7 @@ uint32_t nds_lcd_read(const rl_nds *m, unsigned cpu, uint64_t now)
     return v | (uint32_t)line << 16;
 }
 
+/* coverage: nds/registers arm9:0x04000004 arm7:0x04000004 */
 void nds_lcd_write(rl_nds *m, unsigned cpu, uint32_t v, uint32_t mask, uint64_t now)
 {
     nds_lcd *l = &m->lcd;

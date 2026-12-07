@@ -267,6 +267,7 @@ static int64_t locked(lx_sys_fn *f, rl_ctx *c, uint8_t *mem, const uint64_t a[6]
 int64_t lx_dispatch(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
 {
     int64_t r;
+    /* coverage:region linux/syscalls-arm64 */
     switch (nr) {
     case NR_brk: return locked(lx_sys_brk, c, mem, a);
     case NR_mmap: return locked(lx_sys_mmap, c, mem, a);
@@ -293,6 +294,7 @@ int64_t lx_dispatch(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
         return r;
     default: break;
     }
+    /* coverage:end */
     lx_sys_fn *f = lx_fs_call(nr);
     if (!f)
         f = lx_event_call(nr);

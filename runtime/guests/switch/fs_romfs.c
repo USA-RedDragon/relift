@@ -394,10 +394,12 @@ static rl_result storage_flush(rl_ipc_req *r);
 static rl_result storage_set_size(rl_ipc_req *r);
 static rl_result storage_get_size(rl_ipc_req *r);
 
+/* coverage:region switch/ipc kind=entries prefix=fsp-srv:IStorage: */
 static const rl_ipc_cmd storage_cmds[] = {
     { 0, "Read", storage_read },        { 1, "Write", storage_write },     { 2, "Flush", storage_flush },
     { 3, "SetSize", storage_set_size }, { 4, "GetSize", storage_get_size },
 };
+/* coverage:end */
 
 static const rl_ipc_class storage_class = { "nn::fssrv::sf::IStorage", storage_cmds,
                                             sizeof storage_cmds / sizeof storage_cmds[0], 0, NULL };

@@ -62,12 +62,14 @@ static rl_result accept_record(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=friend:u:IFriendService: */
 static const rl_ipc_cmd friend_cmds[] = {
     { 10120, "CheckFriendListAvailability", check_friend_list },
     { 10610, "UpdateUserPresence", accept_record },
     { 10700, "GetPlayHistoryRegistrationKey", play_history_key },
     { 10702, "AddPlayHistory", accept_record },
 };
+/* coverage:end */
 
 static const rl_ipc_class friend_class = { "nn::friends::detail::ipc::IFriendService", friend_cmds,
                                            sizeof friend_cmds / sizeof friend_cmds[0], 0, NULL };
@@ -88,10 +90,12 @@ static rl_result create_friend_service(rl_ipc_req *r) { return push(r, &friend_c
 /** @brief IServiceCreator 2: no input; an IDaemonSuspendSessionService. */
 static rl_result create_suspend_service(rl_ipc_req *r) { return push(r, &suspend_class); }
 
+/* coverage:region switch/ipc kind=entries prefix=friend:u: */
 static const rl_ipc_cmd creator_cmds[] = {
     { 0, "CreateFriendService", create_friend_service },
     { 2, "CreateDaemonSuspendSessionService", create_suspend_service },
 };
+/* coverage:end */
 
 static const rl_ipc_class creator_class = { "friend:u", creator_cmds, sizeof creator_cmds / sizeof creator_cmds[0], 0,
                                             NULL };

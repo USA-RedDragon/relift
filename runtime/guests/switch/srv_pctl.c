@@ -85,6 +85,7 @@ static rl_result pctl_is_stereo_vision_permitted(rl_ipc_req *r)
     return rc;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=pctl:IParentalControlService: */
 static const rl_ipc_cmd service_cmds[] = {
     { 1, "Initialize", pctl_initialize },
     RL_SRV_STUB(1001, "CheckFreeCommunicationPermission"),
@@ -98,6 +99,7 @@ static const rl_ipc_cmd service_cmds[] = {
     RL_SRV_STUB(1064, "ResetConfirmedStereoVisionPermission"),
     { 1065, "IsStereoVisionPermitted", pctl_is_stereo_vision_permitted },
 };
+/* coverage:end */
 
 static const rl_ipc_class service_class = { "pctl::detail::ipc::IParentalControlService", service_cmds,
                                             sizeof service_cmds / sizeof service_cmds[0], 0, free };
@@ -119,10 +121,12 @@ static rl_result create_service(rl_ipc_req *r) { return create(r, true); }
 
 static rl_result create_service_without_initialize(rl_ipc_req *r) { return create(r, false); }
 
+/* coverage:region switch/ipc kind=entries prefix=pctl: */
 static const rl_ipc_cmd factory_cmds[] = {
     { 0, "CreateService", create_service },
     { 1, "CreateServiceWithoutInitialize", create_service_without_initialize },
 };
+/* coverage:end */
 
 static const rl_ipc_class factory_class = { "pctl", factory_cmds, sizeof factory_cmds / sizeof factory_cmds[0], 0,
                                             NULL };

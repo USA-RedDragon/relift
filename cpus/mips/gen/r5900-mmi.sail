@@ -295,6 +295,7 @@ function pmfhl_sh (hi, lo) =
 /* ---- the instructions */
 union clause ast = MADD_EE : (bits(5), bits(5), bits(5))
 function clause decode (0b011100 @ rs : bits(5) @ rt : bits(5) @ rd : bits(5) @ _sa : bits(5) @ 0b000000) = Some(MADD_EE(rs, rt, rd))
+// coverage: ps2/modes ee.cpu.mmi-misc
 function clause execute (MADD_EE(rs, rt, rd)) = {
   madd(rs, rt, rd, true, false)
 }
@@ -484,6 +485,7 @@ function clause execute (PSRAW(rs, rt, rd, sa)) = {
 
 union clause ast = PADDW : (bits(5), bits(5), bits(5))
 function clause decode (0b011100 @ rs : bits(5) @ rt : bits(5) @ rd : bits(5) @ 0b00000 @ 0b001000) = Some(PADDW(rs, rt, rd))
+// coverage: ps2/modes ee.cpu.mmi0
 function clause execute (PADDW(rs, rt, rd)) = {
   let a = rGPRq(rs);
   let b = rGPRq(rt);
@@ -788,6 +790,7 @@ function clause execute (PPAC5(rs, rt, rd)) = {
 
 union clause ast = PABSW : (bits(5), bits(5), bits(5))
 function clause decode (0b011100 @ rs : bits(5) @ rt : bits(5) @ rd : bits(5) @ 0b00001 @ 0b101000) = Some(PABSW(rs, rt, rd))
+// coverage: ps2/modes ee.cpu.mmi1
 function clause execute (PABSW(rs, rt, rd)) = {
   let b = rGPRq(rt);
   var r : bits(128) = sail_zeros(128);
@@ -1003,6 +1006,7 @@ function clause execute (QFSRV(rs, rt, rd)) = {
 
 union clause ast = PMADDW : (bits(5), bits(5), bits(5))
 function clause decode (0b011100 @ rs : bits(5) @ rt : bits(5) @ rd : bits(5) @ 0b00000 @ 0b001001) = Some(PMADDW(rs, rt, rd))
+// coverage: ps2/modes ee.cpu.mmi2
 function clause execute (PMADDW(rs, rt, rd)) = {
   pmadd_w(rs, rt, rd, true, false)
 }
@@ -1156,6 +1160,7 @@ function clause execute (PROT3W(rs, rt, rd)) = {
 
 union clause ast = PMADDUW : (bits(5), bits(5), bits(5))
 function clause decode (0b011100 @ rs : bits(5) @ rt : bits(5) @ rd : bits(5) @ 0b00000 @ 0b101001) = Some(PMADDUW(rs, rt, rd))
+// coverage: ps2/modes ee.cpu.mmi3
 function clause execute (PMADDUW(rs, rt, rd)) = {
   pmadd_w(rs, rt, rd, false, false)
 }

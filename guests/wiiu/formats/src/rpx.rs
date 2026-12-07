@@ -12,17 +12,23 @@ use crate::error::{Error, Result, format};
 use crate::reloc;
 
 /// `e_type` of an RPX or RPL.
+// coverage: wiiu/formats rpx.parse
 pub const ET_CAFE: u16 = 0xFE01;
 /// `sh_flags` bit: the section is stored as a big-endian `u32` inflated size
 /// followed by a zlib stream.
+// coverage: wiiu/formats rpx.sh_deflated
 pub const SHF_DEFLATED: u32 = 0x0800_0000;
 /// `sh_type` of the export section (`.fexports`, `.dexports`).
+// coverage: wiiu/formats rpx.sht_exports
 pub const SHT_EXPORTS: u32 = 0x8000_0001;
 /// `sh_type` of an import section (`.fimport_<module>`, `.dimport_<module>`).
+// coverage: wiiu/formats rpx.sht_imports
 pub const SHT_IMPORTS: u32 = 0x8000_0002;
 /// `sh_type` of the CRC table: one CRC32 per section, over its inflated bytes.
+// coverage: wiiu/formats rpx.sht_crcs
 pub const SHT_CRCS: u32 = 0x8000_0003;
 /// `sh_type` of the file-info section.
+// coverage: wiiu/formats rpx.sht_fileinfo
 pub const SHT_FILEINFO: u32 = 0x8000_0004;
 
 const SHT_SYMTAB: u32 = 2;
@@ -56,6 +62,7 @@ pub struct Section {
 
 impl Section {
     /// Whether the section is part of the loaded image.
+    // coverage: wiiu/formats rpx.load
     pub fn loads(&self) -> bool {
         self.flags & SHF_ALLOC != 0 && self.kind != SHT_RELA
     }
@@ -364,6 +371,7 @@ impl Rpx {
 
     /// Loads the image: applies every relocation, giving each import the
     /// address `resolve` returns for it.
+    // coverage: wiiu/formats rpx.import_resolve
     pub fn load(&self, resolve: &mut dyn FnMut(&Import) -> u32) -> Result<Image> {
         reloc::load(self, resolve)
     }
@@ -387,6 +395,7 @@ fn inflate(index: usize, stored: &[u8]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+// coverage: wiiu/formats rpx.symtab
 fn read_symbols(sections: &[Section], st: &Section) -> Result<Vec<Symbol>> {
     let strtab = sections
         .get(st.link as usize)

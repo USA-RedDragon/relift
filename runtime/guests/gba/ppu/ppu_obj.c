@@ -56,6 +56,7 @@ static void read_a01(gba_ppu *p, unsigned y)
     uint32_t a0 = ppu_h16(p->oam, i << 2 | 0);
     unsigned ypos = a0 & 0xFF;
     o->affine = (a0 >> 8) & 1;
+    /* coverage: gba/modes ppu.obj.affine */
     o->affine_size = (a0 >> 9) & 1;
     o->mode = (a0 >> 10) & 3;
     o->mosaic = (a0 >> 12) & 1;
@@ -69,6 +70,7 @@ static void read_a01(gba_ppu *p, unsigned y)
     o->vflip = (a1 >> 13) & 1;
     unsigned size = (a1 >> 14) & 3;
 
+    /* coverage: gba/modes ppu.obj.window */
     if (o->mode == 2)
         o->mosaic = 0;
 
@@ -118,6 +120,7 @@ static unsigned obj_vram(const gba_ppu *p, uint32_t address)
     return p->vram[0x10000 + (address & 0x7FFF)];
 }
 
+/* coverage: gba/modes ppu.obj.regular */
 static void draw_object(gba_ppu *p, unsigned y)
 {
     gba_pixel *buffer = p->obj.line_buffers[y & 1];
@@ -166,6 +169,7 @@ static void draw_object(gba_ppu *p, unsigned y)
                     color = (uint32_t)o->palette * 16 + color;
                 b->flags |= PX_ON;
                 b->color = (uint16_t)(256 + color);
+                /* coverage: gba/modes ppu.obj.semi-transparent */
                 b->flags = (uint8_t)((b->flags & ~PX_TRANS) | (o->mode == 1 ? PX_TRANS : 0));
             }
         }
@@ -176,6 +180,7 @@ static void draw_object(gba_ppu *p, unsigned y)
         p->obj.vram_stage_active = false;
 }
 
+/* coverage: gba/modes ppu.obj.budget */
 static void step_oam(gba_ppu *p)
 {
     if (!p->obj.active)
@@ -260,6 +265,7 @@ static void obj_scanline(gba_ppu *p, unsigned y)
 void gba_ppu_obj_render_scanline(gba_ppu *p, unsigned y)
 {
     obj_scanline(p, y);
+    /* coverage: gba/modes ppu.obj.hblank-free */
     unsigned steps = p->obj.hblank ? 964u : 1232u;
     for (unsigned i = 0; i < steps; i++) {
         if (!p->obj.active && !p->obj.vram_stage_ready && !p->obj.vram_stage_active)
@@ -275,6 +281,7 @@ void gba_ppu_obj_output(gba_ppu *p, unsigned x, unsigned y)
 {
     memset(&p->obj.output, 0, sizeof p->obj.output);
     if (gba_ppu_blank(p) || !p->obj.enable[0]) {
+        /* coverage: gba/modes ppu.mosaic.obj */
         memset(&p->obj.mosaic_latch, 0, sizeof p->obj.mosaic_latch);
         return;
     }

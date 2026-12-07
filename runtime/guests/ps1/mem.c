@@ -9,11 +9,13 @@
 
 
 /** @brief The reset values of the memory control registers at 0x1F801000 to 0x1F801020 (psx-spx). */
+/* coverage: ps1/registers 0x1F801000 0x1F801004 */
 static const uint32_t mc1_reset[9] = {
     0x1F000000u, 0x1F802000u, 0x0013243Fu, 0x00003022u, 0x0013243Fu,
     0x200931E1u, 0x00020843u, 0x00070777u, 0x00031125u,
 };
 
+/* coverage: ps1/modes cpu.segments */
 rl_ps1_xlat rl_ps1_translate(uint32_t vaddr, bool user, uint32_t *paddr)
 {
     if (vaddr < 0x80000000u) {
@@ -30,11 +32,13 @@ rl_ps1_xlat rl_ps1_translate(uint32_t vaddr, bool user, uint32_t *paddr)
     }
     if (vaddr < 0xC0000000u) {
         uint32_t p = vaddr & 0x1FFFFFFFu;
+        /* coverage: ps1/registers 0x1F800000 */
         if (p >= RL_PS1_SCRATCH_BASE && p < RL_PS1_SCRATCH_BASE + RL_PS1_SCRATCH_SIZE)
             return RL_PS1_XLAT_BUS;
         *paddr = p;
         return RL_PS1_XLAT_OK;
     }
+    /* coverage: ps1/registers 0xFFFE0130 */
     if (vaddr == RL_PS1_CACHE_CTRL) {
         *paddr = vaddr;
         return RL_PS1_XLAT_OK;
@@ -88,6 +92,7 @@ uint8_t *rl_ps1_scratch(rl_ps1 *m)
     return m->scratch;
 }
 
+/* coverage: ps1/modes bios.rom */
 void rl_ps1_set_bios(rl_ps1 *m, const uint8_t *bytes, size_t len)
 {
     if (len > RL_PS1_BIOS_SIZE)
@@ -100,6 +105,7 @@ void rl_ps1_set_io(rl_ps1 *m, const rl_ps1_io *io)
     m->io = io ? *io : (rl_ps1_io){0};
 }
 
+/* coverage: ps1/modes cpu.icache */
 void rl_ps1_set_isolated(rl_ps1 *m, bool isolated)
 {
     m->isolated = isolated;
@@ -121,6 +127,7 @@ static void irq_update(rl_ps1 *m)
     if (!m->s)
         return;
     if (m->i_stat & m->i_mask)
+        /* coverage: ps1/modes cop0.irq */
         rl_sched_raise(m->s, RL_PS1_LINE_IRQ);
     else
         rl_sched_lower(m->s, RL_PS1_LINE_IRQ);
@@ -200,10 +207,12 @@ bool rl_ps1_read(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t *value)
         *value = 0;
         return paddr < 0x20000000u;
     }
+    /* coverage: ps1/registers 0x00000000 */
     if (paddr < RL_PS1_RAM_WINDOW) {
         *value = get_le(m->ram + (paddr & (RL_PS1_RAM_SIZE - 1u)), size);
         return true;
     }
+    /* coverage: ps1/registers 0x1F000000 0x1F000084 */
     if (paddr >= RL_PS1_EXP1_BASE && paddr < RL_PS1_EXP1_END) {
         *value = size == 4 ? 0xFFFFFFFFu : (1u << (8 * size)) - 1u;
         return true;
@@ -217,6 +226,7 @@ bool rl_ps1_read(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t *value)
             *value = reg_read(m->mc1[(paddr - RL_PS1_MC1_FIRST) >> 2], paddr, size);
             return true;
         }
+        /* coverage: ps1/registers 0x1F801060 */
         if (paddr >= RL_PS1_RAM_SIZE_REG && paddr < RL_PS1_RAM_SIZE_REG + 4u) {
             *value = reg_read(m->ram_size, paddr, size);
             return true;
@@ -258,10 +268,12 @@ bool rl_ps1_read(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t *value)
             *value = reg_read(w, paddr, size);
             return true;
         }
+        /* coverage: ps1/registers 0x1F801070 */
         if (paddr >= RL_PS1_I_STAT && paddr < RL_PS1_I_STAT + 4u) {
             *value = reg_read(m->i_stat, paddr, size);
             return true;
         }
+        /* coverage: ps1/registers 0x1F801074 */
         if (paddr >= RL_PS1_I_MASK && paddr < RL_PS1_I_MASK + 4u) {
             *value = reg_read(m->i_mask, paddr, size);
             return true;
@@ -274,6 +286,7 @@ bool rl_ps1_read(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t *value)
         }
         return true;
     }
+    /* coverage: ps1/registers 0x1FC00000 */
     if (paddr >= RL_PS1_BIOS_BASE && paddr < RL_PS1_BIOS_END) {
         *value = get_le(m->bios + (paddr - RL_PS1_BIOS_BASE), size);
         return true;
@@ -357,6 +370,7 @@ bool rl_ps1_write(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t value)
             irq_update(m);
             return true;
         }
+        /* coverage: ps1/registers 0x1F802041 */
         if (m->io.write)
             m->io.write(m->io.user, paddr, size, value);
         else
@@ -370,6 +384,8 @@ bool rl_ps1_write(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t value)
     return false;
 }
 
+/* coverage: ps1/registers 0x1F801008 0x1F80100C 0x1F801010 0x1F801014 0x1F801018 0x1F80101C 0x1F801020 */
+/* coverage: ps1/modes cpu.timing */
 uint32_t rl_ps1_access_cycles(uint32_t paddr, uint32_t size)
 {
     uint32_t k = size == 4 ? 2u : size == 2 ? 1u : 0u;
@@ -383,6 +399,7 @@ uint32_t rl_ps1_access_cycles(uint32_t paddr, uint32_t size)
         static const uint32_t t[3] = {7, 13, 25};
         return t[k];
     }
+    /* coverage: ps1/registers 0x1F802000 */
     if (paddr >= RL_PS1_EXP2_BASE && paddr < RL_PS1_EXP2_END) {
         static const uint32_t t[3] = {11, 26, 56};
         return t[k];

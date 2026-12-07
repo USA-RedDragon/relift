@@ -23,9 +23,11 @@ static rl_result enumerate_directories(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=bcat:u:IDeliveryCacheStorageService: */
 static const rl_ipc_cmd storage_cmds[] = {
     { 10, "EnumerateDeliveryCacheDirectory", enumerate_directories },
 };
+/* coverage:end */
 
 static const rl_ipc_class storage_class = { "nn::bcat::detail::ipc::IDeliveryCacheStorageService", storage_cmds,
                                             sizeof storage_cmds / sizeof storage_cmds[0], 0, NULL };
@@ -40,11 +42,13 @@ static rl_result create_bcat_service(rl_ipc_req *r) { return push(r, &bcat_class
 
 static rl_result create_storage_service(rl_ipc_req *r) { return push(r, &storage_class); }
 
+/* coverage:region switch/ipc kind=entries prefix=bcat:u: */
 static const rl_ipc_cmd creator_cmds[] = {
     { 0, "CreateBcatService", create_bcat_service },
     { 1, "CreateDeliveryCacheStorageService", create_storage_service },
     { 2, "CreateDeliveryCacheStorageServiceWithApplicationId", create_storage_service },
 };
+/* coverage:end */
 
 static const rl_ipc_class creator_class = { "bcat:u", creator_cmds, sizeof creator_cmds / sizeof creator_cmds[0], 0,
                                             NULL };
@@ -89,9 +93,11 @@ static const rl_ipc_class shim_class = { "nn::streamplay::IUserShimScopedObject"
 
 static rl_result create_shim(rl_ipc_req *r) { return push(r, &shim_class); }
 
+/* coverage:region switch/ipc kind=entries prefix=stpl:u: */
 static const rl_ipc_cmd stpl_cmds[] = {
     { 0, "CreateUserShimScopedObject", create_shim },
 };
+/* coverage:end */
 
 static const rl_ipc_class stpl_class = { "stpl:u", stpl_cmds, sizeof stpl_cmds / sizeof stpl_cmds[0], 0, NULL };
 

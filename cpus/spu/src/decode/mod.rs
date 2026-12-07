@@ -1,6 +1,9 @@
 //! Decoding SPU words with the table generated from the model's decode
 //! clauses (`generated.rs`).
 
+// coverage: ps3/modules spu.isa.ldst spu.isa.const spu.isa.int spu.isa.shift spu.isa.cmp spu.isa.branch
+// coverage: ps3/modules spu.isa.halt spu.isa.hint spu.isa.control spu.isa.channel spu.isa.fp
+// coverage: ps3/modules spu.isa.dfp-optional
 mod generated;
 
 pub use generated::Encoding;

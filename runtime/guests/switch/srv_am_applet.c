@@ -322,6 +322,7 @@ static rl_result lac_get_indirect_layer_consumer_handle(rl_ipc_req *r)
  */
 static rl_result lac_unknown170(rl_ipc_req *r) { return am_push_event(r, lac(r)->unknown170); }
 
+/* coverage:region switch/ipc kind=entries prefix=appletOE:ILibraryAppletAccessor: */
 static const rl_ipc_cmd lac_cmds[] = {
     { 0, "GetAppletStateChangedEvent", lac_get_state_changed_event },
     { 1, "IsCompleted", lac_is_completed },
@@ -344,6 +345,7 @@ static const rl_ipc_cmd lac_cmds[] = {
     { 160, "GetIndirectLayerConsumerHandle", lac_get_indirect_layer_consumer_handle },
     { 170, "Unknown170", lac_unknown170 },
 };
+/* coverage:end */
 
 static const rl_ipc_class lac_class = {
     "nn::am::service::ILibraryAppletAccessor", lac_cmds, AM_N(lac_cmds), 0, lac_destroy
@@ -409,6 +411,7 @@ static rl_result lc_create_storage(rl_ipc_req *r)
     return am_push_object(r, am_storage_new(NULL, (uint64_t)size));
 }
 
+/* coverage:region switch/ipc kind=entries prefix=appletOE:ILibraryAppletCreator: */
 static const rl_ipc_cmd lc_cmds[] = {
     { 0, "CreateLibraryApplet", lc_create_library_applet },
     { 3, "CreateLibraryAppletEx", lc_create_library_applet_ex },
@@ -416,6 +419,7 @@ static const rl_ipc_cmd lc_cmds[] = {
     { 11, "CreateTransferMemoryStorage", am_create_transfer_memory_storage },
     { 12, "CreateHandleStorage", am_create_handle_storage },
 };
+/* coverage:end */
 
 static const rl_ipc_class lc_class = {
     "nn::am::service::ILibraryAppletCreator", lc_cmds, AM_N(lc_cmds), 0, NULL

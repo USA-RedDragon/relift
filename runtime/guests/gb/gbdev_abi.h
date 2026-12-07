@@ -60,6 +60,7 @@ void rlgbd_write(rlgbd *h, uint16_t addr, uint8_t value);
 void rlgbd_internal(rlgbd *h);
 void rlgbd_idu(rlgbd *h, uint16_t pre);
 void rlgbd_end(rlgbd *h, uint32_t total);
+/* coverage: gb/modes cpu.stop */
 /**
  * @brief Runs the body of the control instruction rlgbd_begin returned (STOP,
  * HALT, DI, EI or an unused opcode, which locks the CPU); the instruction
@@ -124,6 +125,7 @@ uint32_t rlgbd_rom_bank(rlgbd *h);
 /** @brief The ROM bank mapped at 0x0000-0x3FFF now (non-zero only for MBC1 in banking mode 1). */
 uint32_t rlgbd_rom_bank0(rlgbd *h);
 /** @brief 1 while a CGB runs at double speed (KEY1 bit 7), else 0. */
+/* coverage: gb/modes cpu.speed */
 uint8_t rlgbd_double_speed(rlgbd *h);
 
 /**

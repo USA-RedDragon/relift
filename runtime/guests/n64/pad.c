@@ -61,6 +61,7 @@ static uint8_t data_crc(const uint8_t *data)
 }
 
 /** @brief A stick axis (-1 to 1) in joybus units: the dead zone cut out and the rest stretched back to the full range. */
+/* coverage: n64/modes pif.pad.standard */
 static int8_t stick_units(float v)
 {
     float m = (v < 0 ? -v : v) * STICK_MAX;
@@ -83,6 +84,7 @@ void rl_n64_set_pad(rl_n64 *m, unsigned port, uint16_t buttons, int8_t x, int8_t
     if ((buttons & RL_N64_PAD_LEFT) && (buttons & RL_N64_PAD_RIGHT))
         buttons &= (uint16_t)~(RL_N64_PAD_LEFT | RL_N64_PAD_RIGHT);
     if ((buttons & (RL_N64_PAD_L | RL_N64_PAD_R | RL_N64_PAD_START)) == (RL_N64_PAD_L | RL_N64_PAD_R | RL_N64_PAD_START)) {
+        /* coverage: n64/modes pif.pad.reset-combo */
         buttons = (uint16_t)((buttons & ~RL_N64_PAD_START) | RL_N64_PAD_RESET);
         x = 0;
         y = 0;
@@ -111,6 +113,7 @@ static void sample_ports(rl_n64 *m)
     rl_control_ref rx = rl_ports_find("p1", "stick_x"), ry = rl_ports_find("p1", "stick_y");
     float x = rx == RL_PORT_NONE ? 0.0f : rl_ports_read(rx);
     float y = ry == RL_PORT_NONE ? 0.0f : rl_ports_read(ry);
+    /* coverage: n64/modes pif.ports.1 */
     rl_n64_set_pad(m, 0, buttons, stick_units(x), stick_units(y));
 }
 
@@ -135,13 +138,16 @@ unsigned rl_n64_pad_comm(rl_n64 *m, unsigned port, unsigned send, unsigned recv,
 {
     bool valid = false, over = false;
 
+    /* coverage: n64/registers joybus:0xFF */
     if (input[0] == 0x00 || input[0] == 0xFF) {
         output[0] = 0x05;
         output[1] = 0x00;
+        /* coverage: n64/modes pif.pak.status-byte */
         output[2] = 0x02;
         valid = true;
     }
 
+    /* coverage: n64/registers joybus:0x01 */
     if (input[0] == 0x01) {
         const n64_pad *p = &m->pif.pad[port];
         output[0] = (uint8_t)(p->buttons >> 8);
@@ -152,6 +158,7 @@ unsigned rl_n64_pad_comm(rl_n64 *m, unsigned port, unsigned send, unsigned recv,
         valid = true;
     }
 
+    /* coverage: n64/registers joybus:0x02 */
     if (input[0] == 0x02 && send >= 3 && recv >= 1) {
         unsigned n = recv < 33 ? recv : 33;
         memset(output, 0, n);
@@ -160,6 +167,7 @@ unsigned rl_n64_pad_comm(rl_n64 *m, unsigned port, unsigned send, unsigned recv,
             output[32] = data_crc(output) ^ 0xFF;
     }
 
+    /* coverage: n64/registers joybus:0x03 */
     if (input[0] == 0x03 && send >= 4 && recv >= 1) {
         unsigned n = send - 3 < 32 ? send - 3 : 32;
         output[0] = n == 32 ? data_crc(&input[3]) : 0x00;

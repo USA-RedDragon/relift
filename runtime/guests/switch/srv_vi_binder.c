@@ -457,13 +457,16 @@ static rl_result binder_native_handle(rl_ipc_req *r)
     return rc;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=dispdrv: */
 static const rl_ipc_cmd binder_cmds[] = {
     { 0, "TransactParcel", binder_transact },
     { 1, "AdjustRefcount", binder_adjust_refcount },
     { 2, "GetNativeHandle", binder_native_handle },
     { 3, "TransactParcelAuto", binder_transact_auto },
 };
+/* coverage:end */
 
+/* coverage: switch/ipc dispdrv:* */
 static const rl_ipc_class binder_class = { "IHOSBinderDriver", binder_cmds, sizeof binder_cmds / sizeof binder_cmds[0], 0x1000,
                                            NULL };
 

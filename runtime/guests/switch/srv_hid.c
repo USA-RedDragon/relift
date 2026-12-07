@@ -137,15 +137,19 @@ static void ar_destroy(void *state)
     free(a);
 }
 
+/* coverage:region switch/ipc kind=entries prefix=hid:IAppletResource: */
 static const rl_ipc_cmd ar_cmds[] = {
     { 0, "GetSharedMemoryHandle", ar_get_shared_memory_handle },
 };
+/* coverage:end */
 
 static const rl_ipc_class ar_cls = { "IAppletResource", ar_cmds, 1, 0, ar_destroy };
 
+/* coverage:region switch/ipc kind=entries prefix=hid:IActiveVibrationDeviceList: */
 static const rl_ipc_cmd avdl_cmds[] = {
     RL_SRV_STUB(0, "ActivateVibrationDevice"),
 };
+/* coverage:end */
 
 static const rl_ipc_class avdl_cls = { "IActiveVibrationDeviceList", avdl_cmds, 1, 0, NULL };
 
@@ -663,6 +667,7 @@ static rl_result get_comm_mode(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=hid: */
 static const rl_ipc_cmd hid_cmds[] = {
     { 0, "CreateAppletResource", create_applet_resource },
     { 1, "ActivateDebugPad", activate_debug_pad },
@@ -793,6 +798,7 @@ static const rl_ipc_cmd hid_cmds[] = {
     /* 21.0.0+, an ARUID in and nothing out (switchbrew; inferred to only record the version). */
     RL_SRV_STUB(3150, "SetMouseLibraryVersion"),
 };
+/* coverage:end */
 
 static void hid_destroy(void *state)
 {

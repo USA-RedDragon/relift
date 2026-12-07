@@ -418,6 +418,7 @@ static rl_result af_try_pop_from_friend_invitation_channel(rl_ipc_req *r)
     return AM_NOT_AVAILABLE;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=appletOE:IApplicationFunctions: */
 static const rl_ipc_cmd af_cmds[] = {
     { 1, "PopLaunchParameter", af_pop_launch_parameter },
     { 12, "CreateApplicationAndRequestToStart", af_create_application_and_request_to_start },
@@ -460,6 +461,7 @@ static const rl_ipc_cmd af_cmds[] = {
     { 330, "IsLanguageSelectionLimited", af_is_language_selection_limited },
     RL_SRV_STUB(1001, "PrepareForJit"),
 };
+/* coverage:end */
 
 static const rl_ipc_class af_class = {
     "nn::am::service::IApplicationFunctions", af_cmds, AM_N(af_cmds), 0, af_destroy
@@ -549,9 +551,11 @@ static rl_result pwc_get_launch_reason(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=appletOE:IProcessWindingController: */
 static const rl_ipc_cmd pwc_cmds[] = {
     { 0, "GetLaunchReason", pwc_get_launch_reason },
 };
+/* coverage:end */
 
 static const rl_ipc_class pwc_class = {
     "nn::am::service::IProcessWindingController", pwc_cmds, AM_N(pwc_cmds), 0, NULL

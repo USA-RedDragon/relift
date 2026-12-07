@@ -98,6 +98,7 @@ static rl_result irs_get_npad_camera_handle(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=irs: */
 static const rl_ipc_cmd irs_cmds[] = {
     RL_SRV_STUB(302, "ActivateIrsensor"),
     RL_SRV_STUB(303, "DeactivateIrsensor"),
@@ -113,6 +114,7 @@ static const rl_ipc_cmd irs_cmds[] = {
     RL_SRV_STUB(318, "StopImageProcessorAsync"),
     RL_SRV_STUB(319, "ActivateIrsensorWithFunctionLevel"),
 };
+/* coverage:end */
 
 static const rl_ipc_class irs_cls = { "irs", irs_cmds, (uint32_t)(sizeof irs_cmds / sizeof irs_cmds[0]), 0, NULL };
 

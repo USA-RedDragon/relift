@@ -78,6 +78,7 @@ enum Exception = {
 union clause ast = MULT_R5900 : (regno, regno, regno, bool)
 function clause decode (0b000000 @ rs : regno @ rt : regno @ rd : regno @ 0b00000 @ 0b011000) = Some(MULT_R5900(rs, rt, rd, true))
 function clause decode (0b000000 @ rs : regno @ rt : regno @ rd : regno @ 0b00000 @ 0b011001) = Some(MULT_R5900(rs, rt, rd, false))
+// coverage: ps2/modes ee.cpu.int
 function clause execute (MULT_R5900(rs, rt, rd, sgn)) = {
   let a = rGPR(rs)[31 .. 0];
   let b = rGPR(rt)[31 .. 0];

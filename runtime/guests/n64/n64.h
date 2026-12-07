@@ -35,6 +35,7 @@
 /** @brief CPU cycles per second (the VR4300's PClock). */
 #define RL_N64_HZ 93750000u
 /** @brief Bytes of RDRAM (with the expansion pak). */
+/* coverage: n64/registers 0x00000000 */
 #define RL_N64_RDRAM_SIZE 0x800000u
 /** @brief The alignment of RDRAM in host memory: the largest host-pointer import alignment a Vulkan device asks for. */
 #define RL_N64_RDRAM_ALIGN 0x10000u

@@ -1,5 +1,6 @@
 //! A static first guess at the cartridge mapper.
 
+// coverage: sms/modes mem.mapper.detect
 use crate::codemasters::CodemastersHeader;
 
 /// The mapper a cartridge uses.

@@ -29,6 +29,7 @@ enum { EEPROM_SMALL = 512, EEPROM_LARGE = 2048, SRAM_LEN = 0x8000, FLASH_LEN = 0
 static const struct {
     uint8_t store;
     const char *ext;
+/* coverage: n64/modes save.detect save.files */
 } stores[] = {{SAVE_EEPROM, ".eep"}, {SAVE_SRAM, ".sra"}, {SAVE_FLASH, ".fla"}};
 
 static uint8_t *data_of(rl_n64 *m, uint8_t store, size_t *len)

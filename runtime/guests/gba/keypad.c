@@ -89,6 +89,7 @@ void gba_keypad_attach(rl_gba *g)
     g->pad.ev = (rl_event){.fire = poll_fire, .opaque = g};
 }
 
+/* coverage: gba/registers 0x04000130 */
 uint8_t gba_keypad_read(rl_gba *g, uint32_t addr, uint64_t now)
 {
     sample(g, now);
@@ -105,6 +106,7 @@ uint8_t gba_keypad_read(rl_gba *g, uint32_t addr, uint64_t now)
     }
 }
 
+/* coverage: gba/registers 0x04000132 */
 void gba_keypad_write(rl_gba *g, uint32_t addr, uint8_t v, uint64_t now)
 {
     gba_keypad *k = &g->pad;

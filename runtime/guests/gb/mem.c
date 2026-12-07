@@ -68,15 +68,20 @@ static uint8_t read_slow(rl_gb *g, rl_sched_cpu *c, uint16_t addr)
     if (addr >= 0xA000 && addr < 0xC000)
         return gb_ram_read(g, addr);
     if (addr < 0xFE00)
+        /* coverage: gb/registers 0xD000 */
         return g->wram[(addr & 0x1000 ? gb_wram_bank(g) * 0x1000u : 0u) + (addr & 0xFFF)];
     if (addr < 0xFEA0)
         return g->oam[addr - 0xFE00];
     if (addr >= 0xFF80 && addr != 0xFFFF)
+        /* coverage: gb/modes hw.hram */
         return g->hram[addr - 0xFF80];
     if (addr < 0xFF00)
+        /* coverage: gb/registers 0xFEA0 */
         return g->color ? g->unusable[(unsigned)(addr & 0xE7) - 0xA0u] : 0x00;
+    /* coverage: gb/registers 0xFF4F */
     if (addr == 0xFF4F)
         return g->color ? (uint8_t)(0xFE | g->vbk) : 0xFF;
+    /* coverage: gb/registers 0xFF70 */
     if (addr == 0xFF70)
         return g->color ? (uint8_t)(0xF8 | g->svbk) : 0xFF;
     return 0xFF;
@@ -112,10 +117,12 @@ void rl_gb_write(rl_gb *g, rl_sched_cpu *c, uint16_t addr, uint8_t value)
     case 0x5:
     case 0x6:
     case 0x7:
+        /* coverage: gb/registers 0x0000 */
         gb_mbc_write(g, addr, value);
         return;
     case 0x8:
     case 0x9:
+        /* coverage: gb/registers 0x8000 */
         g->vram[g->vbk * 0x2000u + (addr & 0x1FFF)] = value;
         return;
     case 0xA:
@@ -123,7 +130,10 @@ void rl_gb_write(rl_gb *g, rl_sched_cpu *c, uint16_t addr, uint8_t value)
         gb_ram_write(g, addr, value);
         return;
     case 0xC:
+    /* coverage: gb/registers 0xE000 */
+    /* coverage: gb/modes hw.echo */
     case 0xE:
+        /* coverage: gb/registers 0xC000 */
         g->wram[addr & 0xFFF] = value;
         return;
     case 0xD:
@@ -135,6 +145,7 @@ void rl_gb_write(rl_gb *g, rl_sched_cpu *c, uint16_t addr, uint8_t value)
     if (addr < 0xFE00)
         g->wram[gb_wram_bank(g) * 0x1000u + (addr & 0xFFF)] = value;
     else if (addr < 0xFEA0)
+        /* coverage: gb/registers 0xFE00 */
         g->oam[addr - 0xFE00] = value;
     else if (addr < 0xFF00) {
         if (g->color)
@@ -143,6 +154,7 @@ void rl_gb_write(rl_gb *g, rl_sched_cpu *c, uint16_t addr, uint8_t value)
         if (g->sched && c)
             rl_sched_write(c, addr, 1, value);
     } else if (addr >= 0xFF80 && addr != 0xFFFF)
+        /* coverage: gb/registers 0xFF80 */
         g->hram[addr - 0xFF80] = value;
     else if (addr == 0xFF4F && g->color) {
         g->vbk = value & 1u;

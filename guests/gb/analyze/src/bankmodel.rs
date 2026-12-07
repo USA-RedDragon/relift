@@ -51,6 +51,13 @@ impl BankModel {
     /// bank (a zero names bank 1), and the bank is not known before the
     /// first such write. A wrong guess only finds code in the wrong bank.
     #[must_use]
+    // coverage: gb/registers mbc6:0x0000 mbc6:0x0400 mbc6:0x0800 mbc6:0x0C00 mbc6:0x1000 mbc6:0x2000
+    // coverage: gb/registers mbc6:0x2800 mbc6:0x3000 mbc6:0x3800 mbc7:0x0000 mbc7:0x2000 mbc7:0x4000
+    // coverage: gb/registers mbc7:0xA000 mbc7:0xA010 mbc7:0xA020 mbc7:0xA080 huc1:0x0000 huc1:0x2000
+    // coverage: gb/registers huc1:0x4000 huc1:0xA000 huc3:0x0000 huc3:0x2000 huc3:0x4000 huc3:0xA000
+    // coverage: gb/registers camera:0x0000 camera:0x2000 camera:0x4000 camera:0xA000 tama5:0xA000
+    // coverage: gb/registers tama5:0xA001
+    // coverage: gb/modes map.mbc6 map.mbc7 map.huc1 map.huc3 map.camera map.tama5 map.unl
     pub fn opaque(banks: usize) -> BankModel {
         BankModel { kind: None, banks }
     }

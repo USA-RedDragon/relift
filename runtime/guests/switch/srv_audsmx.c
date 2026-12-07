@@ -279,6 +279,7 @@ static rl_result stream_not_answered(rl_ipc_req *r)
     return AUDIO_OPERATION_FAILED;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=audsmx:u:IExternalStreamSession: */
 static const rl_ipc_cmd stream_cmds[] = {
     { 0, "OpenStream", open_stream },
     { 1, "CloseStream", close_stream },
@@ -294,6 +295,7 @@ static const rl_ipc_cmd stream_cmds[] = {
     { 11, "PurgeStream", purge_stream },
     { 12, "RenameStream", stream_not_answered },
 };
+/* coverage:end */
 
 static const rl_ipc_class stream_class = { "nn::audio::sysmix::IExternalStreamSession", stream_cmds,
                                            sizeof stream_cmds / sizeof stream_cmds[0], 0, stream_destroy };
@@ -390,11 +392,13 @@ static rl_result engage_streams(rl_ipc_req *r) { return set_engaged(r, true); }
 /** @brief 3 DisengageStreams: the streams stop. */
 static rl_result disengage_streams(rl_ipc_req *r) { return set_engaged(r, false); }
 
+/* coverage:region switch/ipc kind=entries prefix=audsmx:u:IUserSession: */
 static const rl_ipc_cmd session_cmds[] = {
     { 1, "CreateStream", create_stream },
     { 2, "EngageStreams", engage_streams },
     { 3, "DisengageStreams", disengage_streams },
 };
+/* coverage:end */
 
 static const rl_ipc_class session_class = { "nn::audio::sysmix::IUserSession", session_cmds,
                                             sizeof session_cmds / sizeof session_cmds[0], 0, NULL };
@@ -406,9 +410,11 @@ static rl_result create_user_session(rl_ipc_req *r)
     return o ? rl_ipc_push_object(r, o) : KR_OUT_OF_RESOURCE;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=audsmx:u: */
 static const rl_ipc_cmd manager_cmds[] = {
     { 0, "CreateUserSession", create_user_session },
 };
+/* coverage:end */
 
 static const rl_ipc_class manager_class = { "nn::audio::sysmix::IUserSessionManager", manager_cmds,
                                             sizeof manager_cmds / sizeof manager_cmds[0], 0, NULL };

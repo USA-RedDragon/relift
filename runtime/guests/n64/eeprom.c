@@ -26,6 +26,7 @@
 
 enum {
     WRITE_TICKS = 6 * 93750,
+    /* coverage: n64/modes save.eeprom-4k */
     SIZE_4K = 512,
 };
 
@@ -34,6 +35,7 @@ static void write_done(rl_sched *s, rl_event *e, uint64_t when)
     (void)s;
     (void)when;
     rl_n64 *m = e->opaque;
+    /* coverage: n64/modes save.eeprom-busy */
     m->cart.eeprom_busy = false;
 }
 
@@ -48,13 +50,16 @@ unsigned rl_n64_cart_joybus(rl_n64 *m, unsigned send, unsigned recv, const uint8
     bool valid = false;
     uint32_t mask = m->cart.eeprom_len - 1u;
 
+    /* coverage: n64/registers joybus:0x00 */
     if (input[0] == 0x00 || input[0] == 0xFF) {
         output[0] = 0x00;
+        /* coverage: n64/modes save.eeprom-16k */
         output[1] = m->cart.eeprom_len == SIZE_4K ? 0x80 : 0xC0;
         output[2] = m->cart.eeprom_busy ? 0x80 : 0x00;
         valid = true;
     }
 
+    /* coverage: n64/registers joybus:0x04 */
     if (input[0] == 0x04 && send >= 2) {
         uint32_t address = input[1] * 8u;
         for (unsigned i = 0; i < recv; i++)
@@ -62,6 +67,7 @@ unsigned rl_n64_cart_joybus(rl_n64 *m, unsigned send, unsigned recv, const uint8
         valid = true;
     }
 
+    /* coverage: n64/registers joybus:0x05 */
     if (input[0] == 0x05 && send >= 2 && recv >= 1) {
         output[0] = m->cart.eeprom_busy ? 0x80 : 0x00;
         valid = true;

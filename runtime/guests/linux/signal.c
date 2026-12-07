@@ -494,6 +494,7 @@ static int64_t sys_rt_sigsuspend(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 
 lx_sys_fn *lx_signal_call(uint32_t nr)
 {
+    /* coverage:region linux/syscalls-arm64 */
     switch (nr) {
     case NR_rt_sigaction: return sys_rt_sigaction;
     case NR_rt_sigprocmask: return sys_rt_sigprocmask;
@@ -506,6 +507,7 @@ lx_sys_fn *lx_signal_call(uint32_t nr)
     case NR_tgkill: return sys_tgkill;
     default: return NULL;
     }
+    /* coverage:end */
 }
 
 int lx_safepoint(rl_ctx *c, uint8_t *mem)

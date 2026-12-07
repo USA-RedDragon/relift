@@ -43,6 +43,7 @@ static void st(uint8_t *p, unsigned size, uint32_t v)
         p[i] = (uint8_t)(v >> (8 * i));
 }
 
+/* coverage: gba/modes sys.openbus */
 static uint32_t open_bus(const rl_gba *g, uint32_t addr, unsigned size)
 {
     return (g->mdr >> (8 * (addr & 3))) & mask_of(size);
@@ -55,6 +56,7 @@ static uint8_t *work_ram(rl_gba *g, uint32_t addr)
     return &g->iwram[addr & 0x7FFFu];
 }
 
+/* coverage: gba/modes ppu.vram-access */
 static int vram_off(const rl_gba *g, uint32_t addr)
 {
     uint32_t o = addr & 0x1FFFFu;
@@ -71,6 +73,7 @@ uint16_t gba_rom_half(rl_gba *g, uint32_t addr)
     return (uint16_t)(o >> 1);
 }
 
+/* coverage: gba/registers 0x08000000 0x0A000000 0x0C000000 */
 static uint32_t rom_read(rl_gba *g, uint32_t addr, unsigned size)
 {
     if (size == 4)

@@ -174,6 +174,7 @@ void gba_irq_ack(rl_gba *g, uint16_t bits, uint64_t tau) { apply(g, OP_ACK, bits
 void gba_irq_ie(rl_gba *g, uint16_t ie, uint64_t tau) { apply(g, OP_IE, ie, tau); }
 void gba_irq_ime(rl_gba *g, bool ime, uint64_t tau) { apply(g, OP_IME, ime, tau); }
 
+/* coverage: gba/modes sys.irq */
 bool gba_irq_wants(const rl_gba *g)
 {
     const gba_irq *q = &g->irq;

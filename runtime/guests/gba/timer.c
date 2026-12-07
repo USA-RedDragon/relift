@@ -98,6 +98,7 @@ static void post(rl_gba *g, unsigned n)
 
 static void overflow(rl_gba *g, unsigned n, uint64_t c);
 
+/* coverage: gba/modes timer.cascade */
 static void cascade(rl_gba *g, unsigned n, uint64_t c)
 {
     gba_timer *u = &g->tm[n];
@@ -124,7 +125,9 @@ static void overflow(rl_gba *g, unsigned n, uint64_t c)
     if (t->load != GBA_NONE && t->load <= c)
         t->load = GBA_NONE;
     if (t->ctl & 0x40)
+        /* coverage: gba/modes timer.irq */
         gba_irq_set(g, (uint16_t)(RL_GBA_IRQ_TIMER0 << n), c + 1);
+    /* coverage: gba/modes timer.sound */
     gba_fifo_timer(g, n, c + 1);
     if (g->timer_fn)
         g->timer_fn(g->timer_user, n, c + 1);
@@ -178,6 +181,7 @@ void gba_timer_attach(rl_gba *g)
     }
 }
 
+/* coverage: gba/registers 0x04000100 0x04000104 0x04000108 0x0400010C */
 uint8_t gba_timer_read(rl_gba *g, uint32_t addr, uint64_t now)
 {
     gba_timer *t = &g->tm[(addr >> 2) & 3];
@@ -193,6 +197,8 @@ uint8_t gba_timer_read(rl_gba *g, uint32_t addr, uint64_t now)
     }
 }
 
+/* coverage: gba/registers 0x04000102 0x04000106 0x0400010A 0x0400010E */
+/* coverage: gba/modes timer.prescaler */
 void gba_timer_write(rl_gba *g, uint32_t addr, uint8_t v, uint64_t now)
 {
     unsigned n = (addr >> 2) & 3;
@@ -210,6 +216,7 @@ void gba_timer_write(rl_gba *g, uint32_t addr, uint8_t v, uint64_t now)
         bool was = t->ctl & 0x80;
         t->ctl = (uint8_t)(v & (n ? 0xC7 : 0xC3));
         if (!was && (t->ctl & 0x80))
+            /* coverage: gba/modes timer.reload */
             t->load = now + 1;
         break;
     }

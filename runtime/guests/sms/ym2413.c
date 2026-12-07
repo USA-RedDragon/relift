@@ -408,6 +408,7 @@ void sms_ym2413_address(sms_ym2413 *y, uint64_t time, uint8_t data)
     y->s.address = data;
 }
 
+/* coverage: sms/modes snd.fm */
 void sms_ym2413_write(sms_ym2413 *y, uint64_t time, uint8_t data)
 {
     sms_ym2413_catch_up(y, time);
@@ -416,12 +417,15 @@ void sms_ym2413_write(sms_ym2413 *y, uint64_t time, uint8_t data)
     unsigned index = (a & 15u) % 9u;
     sms_ym2413_voice *v = &s->voice[index];
     if (a <= 0x07) {
+        /* coverage: sms/registers ym2413:0x00 ym2413:0x01 ym2413:0x02 ym2413:0x03 ym2413:0x04 */
+        /* coverage: sms/registers ym2413:0x05 ym2413:0x06 ym2413:0x07 */
         s->custom[a] = data;
         for (unsigned n = 0; n < 9; n++)
             if (s->voice[n].tone == 0)
                 reload(s, n);
         return;
     }
+    /* coverage: sms/registers ym2413:0x0E */
     if (a == 0x0E) {
         bool r = (data >> 5) & 1u;
         if (s->rhythm != r) {
@@ -439,18 +443,21 @@ void sms_ym2413_write(sms_ym2413 *y, uint64_t time, uint8_t data)
         return;
     }
     if (a >= 0x10 && a <= 0x1F) {
+        /* coverage: sms/registers ym2413:0x10 */
         v->fnumber = (uint16_t)((v->fnumber & 0x100u) | data);
         voice_update(v, NULL);
         return;
     }
     if (a >= 0x20 && a <= 0x2F) {
         v->fnumber = (uint16_t)((v->fnumber & 0xFFu) | (data & 1u) << 8);
+        /* coverage: sms/registers ym2413:0x20 */
         v->block = (data >> 1) & 7u;
         voice_update(v, NULL);
         op_trigger(&v->car, (data >> 4) & 1u, (data >> 5) & 1u);
         return;
     }
     if (a >= 0x30 && a <= 0x3F) {
+        /* coverage: sms/registers ym2413:0x30 */
         v->level = data & 15u;
         v->tone = data >> 4;
         if (s->rhythm && index >= 6)

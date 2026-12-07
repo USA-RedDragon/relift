@@ -53,10 +53,15 @@ static DECLS: [RegDecl; 42] = [
     decl("HI1", Width::W64),
     decl("LO1", Width::W64),
     decl("SA", Width::W32),
+    // coverage: ps2/modes cop0.12
     decl("CP0Status", Width::W32),
+    // coverage: ps2/modes cop0.13
     decl("CP0Cause", Width::W32),
+    // coverage: ps2/modes cop0.14
     decl("CP0EPC", Width::W64),
+    // coverage: ps2/modes cop0.8
     decl("CP0BadVAddr", Width::W64),
+    // coverage: ps2/modes cop0.30
     decl("CP0ErrorEPC", Width::W64),
 ];
 

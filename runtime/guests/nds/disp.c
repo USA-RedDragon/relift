@@ -51,6 +51,7 @@ typedef struct r_line {
 } r_line;
 
 /** @brief White, in 18 bits. */
+/* coverage: nds/modes disp.mode0 */
 #define WHITE 0x3FFFFu
 
 /** @brief The tick of line's render edge for the line that starts at t0. */
@@ -80,30 +81,37 @@ static uint16_t fifo_pop(nds_disp *d)
 /** @brief One line of capture: sources A and B of line y mixed into the VRAM write block. */
 static void capture(rl_nds *m, nds_disp *d, unsigned y, const uint32_t *a2d, const uint16_t *fifo_line)
 {
+    /* coverage: nds/modes cap.size.0 cap.size.1 cap.size.2 cap.size.3 */
     static const uint16_t widths[4] = {128, 256, 256, 256}, heights[4] = {128, 64, 128, 192};
     uint32_t c = d->capcnt;
     unsigned size = (c >> 20) & 3, w = widths[size];
     if (y >= heights[size])
         return;
     unsigned wb = (c >> 16) & 3, rb = (d->eng[0].dispcnt >> 18) & 3, src = (c >> 29) & 3;
+    /* coverage: nds/modes cap.mode.blend */
     unsigned eva = (c & 31u) > 16 ? 16 : c & 31u, evb = ((c >> 8) & 31u) > 16 ? 16 : (c >> 8) & 31u;
     uint32_t wofs = ((c >> 18) & 3) * 0x8000u + y * w * 2u, rofs = ((c >> 26) & 3) * 0x8000u + y * w * 2u;
     for (unsigned x = 0; x < w; x++) {
         uint32_t ca, aa;
         if (c & 0x01000000u) {
+            /* coverage: nds/modes cap.srcA.3d */
             uint32_t v = d->l3d_on ? d->l3d[x] : 0;
             aa = ((v >> 24) & 31u) != 0;
             ca = v & 0x3FFFFu;
         } else {
             aa = 1;
+            /* coverage: nds/modes cap.srcA.2d3d */
             ca = a2d[x];
         }
         uint32_t a15 = (ca >> 1 & 31u) | (ca >> 7 & 31u) << 5 | (ca >> 13 & 31u) << 10;
+        /* coverage: nds/modes disp.mode3 cap.srcB.vram cap.srcB.fifo */
         uint16_t b15 = (c & 0x02000000u) ? fifo_line[x] : lcdc(m, rb) ? bank16(m, rb, rofs + x * 2u) : 0;
         uint32_t ab = b15 >> 15, out;
         if (src == 0) {
+            /* coverage: nds/modes cap.mode.a */
             out = a15 | aa << 15;
         } else if (src == 1) {
+            /* coverage: nds/modes cap.mode.b */
             out = b15;
         } else {
             out = 0;
@@ -113,6 +121,7 @@ static void capture(rl_nds *m, nds_disp *d, unsigned y, const uint32_t *a2d, con
             }
             out |= (uint32_t)((aa && eva) || (ab && evb)) << 15;
         }
+        /* coverage: nds/modes cap.dest cap.dest.nolcdc */
         if (lcdc(m, wb)) {
             d->cap_wrote = true;
             uint8_t *p = nds_vram_bank(m, wb) + ((wofs + x * 2u) & 0x1FFFEu);
@@ -127,6 +136,7 @@ static void capture(rl_nds *m, nds_disp *d, unsigned y, const uint32_t *a2d, con
 static void draw(rl_nds *m, nds_disp *d, unsigned y)
 {
     uint32_t *top = d->frame + y * NDS_W, *bot = d->frame + (NDS_H + y) * NDS_W;
+    /* coverage: nds/modes disp.mode1 disp.swap */
     bool a_top = d->powcnt & 0x8000;
     uint32_t *dst[2] = {a_top ? top : bot, a_top ? bot : top};
     uint16_t fifo_line[NDS_W];
@@ -141,6 +151,7 @@ static void draw(rl_nds *m, nds_disp *d, unsigned y)
                 o[x] = 0;
             continue;
         }
+        /* coverage: nds/modes disp.power */
         if (!(d->powcnt & (n ? 0x200u : 0x2u))) {
             for (unsigned x = 0; x < NDS_W; x++)
                 o[x] = nds_eng_bright(e, n ? WHITE : 0);
@@ -160,6 +171,7 @@ static void draw(rl_nds *m, nds_disp *d, unsigned y)
             else if (mode == 1)
                 c = blank ? WHITE : e->out[x];
             else if (mode == 2)
+                /* coverage: nds/modes disp.mode2 */
                 c = nds_c18(bank16(m, (e->dispcnt >> 18) & 3, (y * NDS_W + x) * 2u) & 0x7FFFu);
             else
                 c = nds_c18(fifo_line[x] & 0x7FFFu);
@@ -452,6 +464,7 @@ uint32_t nds_disp_read(rl_nds *m, uint32_t off)
         return d->powcnt;
     if (off == 0x064)
         return d->capcnt;
+    /* coverage: nds/registers arm9:0x04000068 */
     if (off == 0x068)
         return 0;
     return nds_eng_read(&d->eng[off >> 12], off & 0xFFFu);
@@ -463,10 +476,12 @@ void nds_disp_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask)
     if (m->render)
         rl_render_put(m->render, R_REG, &(r_reg){off, v, mask}, sizeof(r_reg));
     if (off == 0x304) {
+        /* coverage: nds/registers arm9:0x04000304 */
         d->powcnt = (uint16_t)((d->powcnt & ~mask) | (v & mask & 0x820Fu));
         return;
     }
     if (off == 0x064) {
+        /* coverage: nds/registers arm9:0x04000064 */
         d->capcnt = (d->capcnt & ~mask) | (v & mask & 0xEF3F1F1Fu);
         return;
     }

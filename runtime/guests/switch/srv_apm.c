@@ -98,22 +98,26 @@ static rl_result session_set_cpu_overclock_enabled(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=apm:ISession: */
 static const rl_ipc_cmd session_cmds[] = {
     { 0, "SetPerformanceConfiguration", session_set_performance_configuration },
     { 1, "GetPerformanceConfiguration", session_get_performance_configuration },
     { 2, "SetCpuOverclockEnabled", session_set_cpu_overclock_enabled },
 };
+/* coverage:end */
 
 static const rl_ipc_class session_class = { "apm::ISession", session_cmds, sizeof session_cmds / sizeof session_cmds[0],
                                             0, NULL };
 
 static rl_result open_session(rl_ipc_req *r) { return rl_ipc_push_object(r, rl_srv_object(&session_class, NULL)); }
 
+/* coverage:region switch/ipc kind=entries prefix=apm: */
 static const rl_ipc_cmd manager_cmds[] = {
     { 0, "OpenSession", open_session },
     { 1, "GetPerformanceMode", mgr_get_performance_mode },
     { 6, "IsCpuOverclockEnabled", mgr_is_cpu_overclock_enabled },
 };
+/* coverage:end */
 
 static const rl_ipc_class manager_class = { "apm", manager_cmds, sizeof manager_cmds / sizeof manager_cmds[0], 0, NULL };
 
@@ -197,6 +201,7 @@ static rl_result psm_unbind_state_change_event(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=psm:IPsmSession: */
 static const rl_ipc_cmd psm_session_cmds[] = {
     { 0, "BindStateChangeEvent", psm_bind_state_change_event },
     { 1, "UnbindStateChangeEvent", psm_unbind_state_change_event },
@@ -204,6 +209,7 @@ static const rl_ipc_cmd psm_session_cmds[] = {
     RL_SRV_STUB(3, "SetPowerSupplyChangeEventEnabled"),
     RL_SRV_STUB(4, "SetBatteryVoltageStateChangeEventEnabled"),
 };
+/* coverage:end */
 
 static const rl_ipc_class psm_session_class = { "psm::IPsmSession", psm_session_cmds,
                                                 sizeof psm_session_cmds / sizeof psm_session_cmds[0], 0,
@@ -306,6 +312,7 @@ static rl_result psm_get_battery_charge_info_fields(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=psm: */
 static const rl_ipc_cmd psm_cmds[] = {
     { 0, "GetBatteryChargePercentage", psm_get_battery_charge_percentage },
     { 1, "GetChargerType", psm_get_charger_type },
@@ -327,6 +334,7 @@ static const rl_ipc_cmd psm_cmds[] = {
     { 17, "GetBatteryChargeInfoFields", psm_get_battery_charge_info_fields },
     { 18, "GetBatteryChargeCalibratedEvent", psm_get_battery_charge_calibrated_event },
 };
+/* coverage:end */
 
 static const rl_ipc_class psm_class = { "psm", psm_cmds, sizeof psm_cmds / sizeof psm_cmds[0], 0, NULL };
 

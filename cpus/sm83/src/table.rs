@@ -325,6 +325,7 @@ const fn base_x0(code: u8, y: u8, z: u8, p: u8, q: u8) -> Draft {
                 3 => d(code, M::Rra, 1, 1)
                     .dst(a)
                     .flags(flags(FlagSet::C, Cl, Cl, Cl, X)),
+                // coverage: gb/modes cpu.daa
                 4 => d(code, M::Daa, 1, 1).dst(a).flags(flags(
                     FlagSet::N.union(FlagSet::H).union(FlagSet::C),
                     X,

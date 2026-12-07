@@ -48,9 +48,11 @@ static void finished(rl_n64 *m)
     m->si.pch_state = 0;
     m->si.dma_state = 0;
     m->si.interrupt = true;
+    /* coverage: n64/modes si.interrupt */
     rl_n64_mi_raise(m, RL_N64_IRQ_SI);
 }
 
+/* coverage: n64/modes si.dma.pif-to-ram */
 static void dma_read_done(rl_sched *s, rl_event *e, uint64_t when)
 {
     (void)s;
@@ -60,6 +62,7 @@ static void dma_read_done(rl_sched *s, rl_event *e, uint64_t when)
     finished(m);
 }
 
+/* coverage: n64/modes si.dma.ram-to-pif */
 static void dma_write_done(rl_sched *s, rl_event *e, uint64_t when)
 {
     (void)s;
@@ -118,9 +121,11 @@ void rl_n64_si_write(rl_n64 *m, uint32_t a, uint32_t v)
 {
     switch ((a & 0x1Fu) >> 2) {
     case 0:
+        /* coverage: n64/registers 0x04800000 */
         m->si.dram = v & 0xFFFFF8u;
         break;
     case 1:
+        /* coverage: n64/registers 0x04800004 */
         m->si.rd_addr = v & ~1u;
         m->si.dma_busy = true;
         m->si.dma_state = DMA_READ_STATE;
@@ -128,6 +133,7 @@ void rl_n64_si_write(rl_n64 *m, uint32_t a, uint32_t v)
         rl_sched_post(m->s, &m->si.dma_read, rl_n64_now(m) + ticks(rl_n64_pif_estimate(m)));
         break;
     case 4:
+        /* coverage: n64/registers 0x04800010 */
         m->si.wr_addr = v & ~1u;
         m->si.dma_busy = true;
         m->si.dma_state = DMA_WRITE_STATE;
@@ -135,6 +141,7 @@ void rl_n64_si_write(rl_n64 *m, uint32_t a, uint32_t v)
         rl_sched_post(m->s, &m->si.dma_write, rl_n64_now(m) + ticks(DMA_WRITE_CYCLES));
         break;
     case 6:
+        /* coverage: n64/registers 0x04800018 */
         m->si.interrupt = false;
         rl_n64_mi_lower(m, RL_N64_IRQ_SI);
         break;
@@ -143,6 +150,7 @@ void rl_n64_si_write(rl_n64 *m, uint32_t a, uint32_t v)
     }
 }
 
+/* coverage: n64/modes si.bus-access */
 uint32_t rl_n64_si_bus_read(rl_n64 *m, uint32_t a)
 {
     if (m->si.io_busy) {

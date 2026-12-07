@@ -35,6 +35,7 @@ static uint16_t exmem_read(const rl_nds *m, unsigned cpu)
     return (uint16_t)((m->exmem[RL_NDS_ARM7] & 0x7F) | ((m->exmem[RL_NDS_ARM9] & 0xFF80) | 0x6000));
 }
 
+/* coverage: nds/registers arm9:0x04000204 arm7:0x04000204 */
 static void exmem_write(rl_nds *m, unsigned cpu, uint16_t v, uint16_t mask)
 {
     uint16_t own = mask & 0x7F;
@@ -92,6 +93,7 @@ static uint32_t read32(rl_nds *m, unsigned cpu, uint32_t off, uint64_t now, bool
         return exmem_read(m, cpu) | (cpu == RL_NDS_ARM7 && (m->powcnt2 & 2) ? (uint32_t)m->wifiwait << 16 : 0);
     case 0x240:
         if (cpu == RL_NDS_ARM7)
+            /* coverage: nds/registers arm7:0x04000240 arm7:0x04000241 */
             return m->vramstat | (uint32_t)m->wramcnt << 8;
         return (uint32_t)m->vramcnt[0] | (uint32_t)m->vramcnt[1] << 8 | (uint32_t)m->vramcnt[2] << 16 |
                (uint32_t)m->vramcnt[3] << 24;
@@ -148,6 +150,7 @@ static void write32(rl_nds *m, unsigned cpu, uint32_t off, uint32_t v, uint32_t 
         return;
     }
     if (off == 0x134 && cpu == RL_NDS_ARM7) {
+        /* coverage: nds/registers arm7:0x04000134 */
         m->rcnt = (uint16_t)((m->rcnt & ~mask) | (v & mask & 0xFFFFu));
         return;
     }
@@ -188,23 +191,32 @@ static void write32(rl_nds *m, unsigned cpu, uint32_t off, uint32_t v, uint32_t 
             uint8_t b = (uint8_t)(v >> (8 * i));
             unsigned r = off - 0x240 + i;
             if (r == 7)
+                /* coverage: nds/registers arm9:0x04000247 */
+                /* coverage: nds/modes vram.wram */
                 m->wramcnt = b & 3;
             else if (r < 7)
+                /* coverage: nds/registers arm9:0x04000240 arm9:0x04000241 arm9:0x04000242 */
+                /* coverage: nds/registers arm9:0x04000243 arm9:0x04000244 arm9:0x04000245 */
+                /* coverage: nds/registers arm9:0x04000246 */
                 nds_vram_write_cnt(m, r, b);
             else if (r < 10)
+                /* coverage: nds/registers arm9:0x04000248 arm9:0x04000249 */
                 nds_vram_write_cnt(m, r - 1, b);
         }
         return;
     case 0x300:
         if (mask & 0xFF)
+            /* coverage: nds/registers arm9:0x04000300 arm7:0x04000300 */
             m->postflg[cpu] = (uint8_t)(v & (cpu == RL_NDS_ARM9 ? 3 : 1));
         if (cpu == RL_NDS_ARM7 && (mask & 0xFF00) && ((v >> 14) & 3) >= 2)
+            /* coverage: nds/registers arm7:0x04000301 */
             m->halt_req = true;
         return;
     default:
         if (cpu == RL_NDS_ARM7 && nds_sys_has(off))
             nds_sys_write(m, off, v, mask, now);
         else if (off < NDS_REGS)
+            /* coverage: nds/registers arm9:0x04000070 arm7:0x04000120 arm7:0x04000128 */
             regs_put(m, cpu, off, v, mask);
         return;
     }
@@ -218,6 +230,7 @@ uint32_t nds_io_read(rl_nds *m, unsigned cpu, uint32_t addr, unsigned size, uint
 }
 
 /** @brief The no$gba debug port's string out (0x04FFFA10): the NUL-terminated string at addr goes to stdout. */
+/* coverage: nds/registers arm9:0x04FFFA10 arm7:0x04FFFA10 */
 static void debug_string(rl_nds *m, unsigned cpu, uint32_t addr)
 {
     char s[1024];

@@ -189,6 +189,7 @@ static int64_t sys_inotify_rm_watch(rl_ctx *c, uint8_t *mem, const uint64_t a[6]
 
 lx_sys_fn *lx_event_call(uint32_t nr)
 {
+    /* coverage:region linux/syscalls-arm64 */
     switch (nr) {
     case NR_inotify_init1: return sys_inotify_init1;
     case NR_inotify_add_watch: return sys_inotify_add_watch;
@@ -202,4 +203,5 @@ lx_sys_fn *lx_event_call(uint32_t nr)
     case NR_timerfd_gettime: return sys_timerfd_gettime;
     default: return NULL;
     }
+    /* coverage:end */
 }

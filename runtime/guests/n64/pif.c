@@ -31,7 +31,9 @@
 
 enum {
     CMD_BYTE = 0x3F,
+    /* coverage: n64/registers 0x1FC007FF:0x01 */
     CMD_JOY = 0x01,
+    /* coverage: n64/registers 0x1FC007FF:0x02 */
     CMD_CHALLENGE = 0x02,
     CHANNELS = 5,
 };
@@ -58,6 +60,7 @@ void rl_n64_pif_init(rl_n64 *m)
 }
 
 /** @brief Walks the command block and records where each channel's command is. */
+/* coverage: n64/modes pif.joybus.frame */
 static void joy_parse(rl_n64 *m)
 {
     const uint8_t *ram = m->pif_ram;
@@ -65,14 +68,18 @@ static void joy_parse(rl_n64 *m)
     unsigned channel = 0;
     while (channel < CHANNELS && offset < 64) {
         uint8_t send = ram[offset++];
+        /* coverage: n64/modes pif.joybus.escape-fe */
         if (send == 0xFE)
             break;
+        /* coverage: n64/modes pif.joybus.escape-ff */
         if (send == 0xFF)
             continue;
+        /* coverage: n64/modes pif.joybus.escape-00 */
         if (send == 0x00) {
             channel++;
             continue;
         }
+        /* coverage: n64/modes pif.joybus.escape-fd */
         if (send == 0xFD) {
             m->pif.joy_reset[channel++] = true;
             continue;
@@ -103,6 +110,7 @@ static void joy_run(rl_n64 *m)
             continue;
         uint32_t offset = m->pif.joy_at[channel];
         uint8_t send = ram[offset++];
+        /* coverage: n64/modes pif.joybus.tx-flags */
         if (send & 0x80)
             continue;
         if (send & 0x40)
@@ -122,6 +130,7 @@ static void joy_run(rl_n64 *m)
         else if (channel == 4)
             status = rl_n64_cart_joybus(m, send, recv, input, output);
         if (!(status & 1))
+            /* coverage: n64/modes pif.joybus.rx-flags */
             ram[recv_at] = (uint8_t)(0x80 | recv);
         if (status & 2)
             ram[recv_at] = (uint8_t)(0x40 | recv);
@@ -131,6 +140,7 @@ static void joy_run(rl_n64 *m)
     }
 }
 
+/* coverage: n64/modes si.dma.timing */
 uint32_t rl_n64_pif_estimate(const rl_n64 *m)
 {
     const uint8_t *ram = m->pif_ram;
@@ -178,6 +188,7 @@ static void written(rl_n64 *m)
 uint32_t rl_n64_pif_read(rl_n64 *m, uint32_t a)
 {
     a &= 0x7FFu;
+    /* coverage: n64/registers 0x1FC00000 */
     return a < 0x7C0u ? 0 : ld32(m->pif_ram + (a - 0x7C0u));
 }
 
@@ -186,6 +197,7 @@ void rl_n64_pif_write(rl_n64 *m, uint32_t a, uint32_t v)
     a &= 0x7FFu;
     if (a < 0x7C0u)
         return;
+    /* coverage: n64/registers 0x1FC007C0 */
     st32(m->pif_ram + (a - 0x7C0u), v);
     written(m);
 }

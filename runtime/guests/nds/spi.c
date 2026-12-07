@@ -206,6 +206,7 @@ uint32_t nds_spi_read(rl_nds *m, uint64_t now)
     return cnt | (uint32_t)s->data << 16;
 }
 
+/* coverage: nds/registers arm7:0x040001C0 arm7:0x040001C2 */
 void nds_spi_write(rl_nds *m, uint32_t v, uint32_t mask, uint64_t now)
 {
     nds_spi *s = &m->spi;

@@ -1,3 +1,4 @@
+/* coverage: gba/modes ppu.blend.brighten ppu.blend.darken */
 /**
  * @file ppu_dac.c
  * @brief The windows, the layer priorities and the blend, brighten and darken effects.
@@ -33,6 +34,7 @@ void gba_ppu_win_scanline(gba_ppu_window *w, unsigned y)
         w->v = 0;
 }
 
+/* coverage: gba/modes ppu.window.win0 ppu.window.win1 */
 void gba_ppu_win_run(gba_ppu_window *w, unsigned x)
 {
     if (x == w->x1)
@@ -75,6 +77,7 @@ static uint16_t darken(uint16_t c, unsigned evy)
     return pack(r - ((r * evy + 7) >> 4), g - ((g * evy + 7) >> 4), b - ((b * evy + 7) >> 4));
 }
 
+/* coverage: gba/modes ppu.bg.priority */
 void gba_ppu_dac_upper(gba_ppu *p, unsigned x)
 {
     if (gba_ppu_blank(p)) {
@@ -86,6 +89,7 @@ void gba_ppu_dac_upper(gba_ppu *p, unsigned x)
 
     static const uint8_t all_on[6] = {1, 1, 1, 1, 1, 1};
     const uint8_t *active = all_on;
+    /* coverage: gba/modes ppu.window.obj */
     bool obj_win = p->win[W_IN2].enable && p->obj.enable[0];
     if (p->win[W_IN0].enable || p->win[W_IN1].enable || obj_win) {
         active = p->win[W_OUT].active;
@@ -131,6 +135,7 @@ void gba_ppu_dac_upper(gba_ppu *p, unsigned x)
     }
     if (active[L_SFX]) {
         unsigned evy = min_u(16, p->dac.evy);
+        /* coverage: gba/modes ppu.blend.alpha */
         if (p->dac.blend_mode == 1 && p->dac.blend_above[above_layer] && p->dac.blend_below[below_layer]) {
             p->dac.blending = true;
             return;

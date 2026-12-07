@@ -273,6 +273,7 @@ static rl_result out_get_volume(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=audout:u:IAudioOut: */
 static const rl_ipc_cmd out_cmds[] = {
     { 0, "GetAudioOutState", out_get_state },
     { 1, "Start", out_start },
@@ -289,6 +290,7 @@ static const rl_ipc_cmd out_cmds[] = {
     { 12, "SetAudioOutVolume", out_set_volume },
     { 13, "GetAudioOutVolume", out_get_volume },
 };
+/* coverage:end */
 
 static const rl_ipc_class out_class = {
     .name = "nn::audio::detail::IAudioOut",
@@ -363,12 +365,14 @@ static rl_result mgr_open(rl_ipc_req *r)
     return rl_ipc_push_object(r, o);
 }
 
+/* coverage:region switch/ipc kind=entries prefix=audout:u: */
 static const rl_ipc_cmd mgr_cmds[] = {
     { 0, "ListAudioOuts", mgr_list },
     { 1, "OpenAudioOut", mgr_open },
     { 2, "ListAudioOutsAuto", mgr_list },
     { 3, "OpenAudioOutAuto", mgr_open },
 };
+/* coverage:end */
 
 static const rl_ipc_class mgr_class = {
     .name = "nn::audio::detail::IAudioOutManager",

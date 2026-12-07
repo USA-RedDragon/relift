@@ -97,6 +97,7 @@ fn own_dlls(dir: &Path, first: &Pe) -> Vec<(String, Vec<u8>)> {
     let mut todo: Vec<String> = first
         .imports()
         .iter()
+        // coverage: windows/runtime ldr.delay
         .chain(first.delay_imports().iter())
         .map(|i| i.dll.to_lowercase())
         .collect();

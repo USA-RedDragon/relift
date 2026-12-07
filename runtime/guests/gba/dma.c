@@ -28,6 +28,7 @@
 
 static const uint32_t src_mask[4] = {0x07FFFFFFu, 0x0FFFFFFFu, 0x0FFFFFFFu, 0x0FFFFFFFu};
 static const uint32_t dst_mask[4] = {0x07FFFFFFu, 0x07FFFFFFu, 0x07FFFFFFu, 0x0FFFFFFFu};
+/* coverage: gba/registers 0x040000B8 0x040000C4 0x040000D0 0x040000DC */
 static const uint32_t len_mask[4] = {0x3FFFu, 0x3FFFu, 0x3FFFu, 0xFFFFu};
 
 static unsigned dmode(const gba_dma_ch *c) { return (c->cnt_h >> 5) & 3; }
@@ -94,6 +95,7 @@ bool gba_dma_due(const rl_gba *g)
     return false;
 }
 
+/* coverage: gba/modes dma.priority */
 static int pick(const rl_gba *g)
 {
     uint64_t now = gba_now(g);
@@ -106,6 +108,7 @@ static int pick(const rl_gba *g)
 static void unit(rl_gba *g, unsigned i)
 {
     gba_dma_ch *c = &g->dma[i];
+    /* coverage: gba/modes dma.unit */
     bool word = (c->cnt_h & 0x0400) != 0;
     unsigned seek = word ? 4 : 2, size = seek;
     if (g->dma_last != (int)i) {
@@ -150,16 +153,21 @@ static void unit(rl_gba *g, unsigned i)
     c->len--;
     if ((c->len & len_mask[i]) == 0) {
         c->active = false;
+        /* coverage: gba/modes dma.address-modes */
         if (dmode(c) == 3)
             c->dst = c->dad;
+        /* coverage: gba/modes dma.immediate */
         if (!(c->cnt_h & 0x0200) || timing(c) == 0)
             c->cnt_h &= 0x7FFF;
         else
+            /* coverage: gba/modes dma.repeat */
             c->len = c->cnt_l;
         uint64_t now = gba_now(g);
         if (c->cnt_h & 0x4000)
+            /* coverage: gba/modes dma.irq */
             gba_irq_set(g, (uint16_t)(RL_GBA_IRQ_DMA0 << i), now);
         if (i == 3 && (c->cnt_h & 0x0800))
+            /* coverage: gba/modes dma.drq */
             gba_irq_set(g, RL_GBA_IRQ_CART, now);
         if (timing(c) == 1 || timing(c) == 2)
             gba_lcd_repost(g);
@@ -202,6 +210,7 @@ void gba_dma_run(rl_gba *g)
     keep_irq_break(g);
 }
 
+/* coverage: gba/modes dma.vblank dma.hblank */
 void gba_dma_trigger(rl_gba *g, unsigned t, uint64_t now)
 {
     for (unsigned i = 0; i < 4; i++)
@@ -216,6 +225,7 @@ void gba_dma_hdma(rl_gba *g, uint64_t now)
         arm(g, 3, now);
 }
 
+/* coverage: gba/modes dma.special-fifo */
 void gba_dma_fifo_at(rl_gba *g, unsigned fifo, uint64_t when)
 {
     if (fifo > 1)
@@ -248,6 +258,8 @@ uint8_t gba_dma_read(rl_gba *g, uint32_t addr)
     }
 }
 
+/* coverage: gba/registers 0x040000B0 0x040000B4 0x040000BA 0x040000BC 0x040000C0 0x040000C6 0x040000C8 */
+/* coverage: gba/registers 0x040000CC 0x040000D2 0x040000D4 0x040000D8 0x040000DE */
 void gba_dma_write(rl_gba *g, uint32_t addr, uint8_t v, uint64_t now)
 {
     uint32_t off = (addr & 0xFFu) - 0xB0u;

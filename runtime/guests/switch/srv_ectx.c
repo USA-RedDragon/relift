@@ -33,10 +33,12 @@ static rl_result create_context_registrar(rl_ipc_req *r)
     return o ? rl_ipc_push_object(r, o) : KR_OUT_OF_RESOURCE;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=ectx:aw: */
 static const rl_ipc_cmd writer_cmds[] = {
     { 0, "CreateContextRegistrar", create_context_registrar },
     { 1, "CommitContext", rl_srv_stub_ok },
 };
+/* coverage:end */
 
 static const rl_ipc_class writer_class = { "ectx:aw", writer_cmds, sizeof writer_cmds / sizeof writer_cmds[0], 0, NULL };
 
@@ -51,10 +53,12 @@ static rl_result list_alarm_settings(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=notif:a: */
 static const rl_ipc_cmd notif_cmds[] = {
     { 520, "ListAlarmSettings", list_alarm_settings },
     { 1000, "Initialize", rl_srv_stub_ok },
 };
+/* coverage:end */
 
 static const rl_ipc_class notif_class = { "notif:a", notif_cmds, sizeof notif_cmds / sizeof notif_cmds[0], 0, NULL };
 

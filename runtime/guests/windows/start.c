@@ -18,6 +18,7 @@
 uint32_t rl_win_tls_index = UINT32_MAX;
 
 /** @brief The side stack of each thread: lifted code returns through dispatch, so its depth does not follow the guest's. */
+/* coverage: windows/runtime thr.stack */
 #define SIDE_STACK (16u << 20)
 
 /** @brief The most lifted images one program has. */
@@ -94,6 +95,7 @@ static void add_module(rl_win_desc *d)
     __atomic_store_n(&d->registered, 1u, __ATOMIC_RELEASE);
 }
 
+/* coverage: windows/runtime thr.context */
 static win_thread *new_thread(void)
 {
     win_thread *w = calloc(1, sizeof *w);
@@ -109,7 +111,9 @@ static win_thread *new_thread(void)
     if (!w->side)
         fail("cannot allocate a side stack");
     w->side_top = (uint64_t)(uintptr_t)(w->side + w->side_size) - 64;
+    /* coverage: windows/runtime tls.teb-slots thr.teb-self thr.peb thr.gs-other */
     w->c->gs_base = (uint64_t)(uintptr_t)NtCurrentTeb();
+    /* coverage: windows/runtime thr.preempt */
     w->c->time.budget = INT64_MAX;
     TlsSetValue(rl_win_tls_index, w);
     return w;
@@ -122,6 +126,7 @@ void rl_win_err_give(uint32_t e) { SetLastError((DWORD)e); }
 win_thread *rl_win_attach(rl_win_desc *desc)
 {
     uint32_t err = rl_win_err_take();
+    /* coverage: windows/runtime ldr.lock */
     AcquireSRWLockExclusive(&g_lock);
     if (!g_started) {
         start_runtime(desc);
@@ -141,6 +146,7 @@ win_thread *rl_win_self(void)
     uint32_t idx = __atomic_load_n(&rl_win_tls_index, __ATOMIC_ACQUIRE);
     if (idx >= 64)
         return NULL;
+    /* coverage: windows/runtime tls.emutls */
     return TlsGetValue(idx);
 }
 
@@ -153,6 +159,7 @@ const rl_win_desc *rl_win_module_of(uint64_t a)
     return NULL;
 }
 
+/* coverage: windows/runtime tls.dynamic-dll ldr.loadlibrary ldr.forwarders */
 const rl_win_desc *rl_win_find_module(uint64_t a)
 {
     const rl_win_desc *d = rl_win_module_of(a);
@@ -178,6 +185,7 @@ const rl_win_desc *rl_win_find_module(uint64_t a)
 static void finish(rl_ctx *c)
 {
     rl_ctx_common *k = rl_common(c);
+    /* coverage: windows/runtime thr.exit */
     if (k->pend.kind == RL_PEND_EXIT_PROCESS || k->pend.kind == RL_PEND_EXIT_THREAD) {
         fflush(NULL);
         ExitProcess(k->pend.code ? (UINT)k->pend.code : 70u);
@@ -238,6 +246,7 @@ rl_ctx *rl_win_rev_run(win_thread *w, uint64_t fn)
     return w->c;
 }
 
+/* coverage: windows/runtime exc.rtlunwind-nonexit */
 _Noreturn void rl_win_land_c(win_thread *w)
 {
     uint64_t t = w->c->r[4];

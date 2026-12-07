@@ -351,18 +351,22 @@ static rl_result file_get_size(rl_ipc_req *r);
 static rl_result dir_read(rl_ipc_req *r);
 static rl_result dir_get_entry_count(rl_ipc_req *r);
 
+/* coverage:region switch/ipc kind=entries prefix=fsp-srv:IFile: */
 static const rl_ipc_cmd file_cmds[] = {
     { 0, "Read", file_read },         { 1, "Write", file_write },       { 2, "Flush", file_flush },
     { 3, "SetSize", file_set_size },  { 4, "GetSize", file_get_size },
 };
+/* coverage:end */
 
 static const rl_ipc_class file_class = { "nn::fssrv::sf::IFile", file_cmds, sizeof file_cmds / sizeof file_cmds[0], 0,
                                          file_destroy };
 
+/* coverage:region switch/ipc kind=entries prefix=fsp-srv:IDirectory: */
 static const rl_ipc_cmd dir_cmds[] = {
     { 0, "Read", dir_read },
     { 1, "GetEntryCount", dir_get_entry_count },
 };
+/* coverage:end */
 
 static const rl_ipc_class dir_class = { "nn::fssrv::sf::IDirectory", dir_cmds, sizeof dir_cmds / sizeof dir_cmds[0], 0,
                                         dir_destroy };
@@ -530,6 +534,7 @@ static rl_result get_file_time_stamp_raw(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=fsp-srv:IFileSystem: */
 static const rl_ipc_cmd fs_cmds[] = {
     { 0, "CreateFile", create_file },
     { 1, "DeleteFile", delete_file },
@@ -547,6 +552,7 @@ static const rl_ipc_cmd fs_cmds[] = {
     { 13, "CleanDirectoryRecursively", clean_directory_recursively },
     { 14, "GetFileTimeStampRaw", get_file_time_stamp_raw },
 };
+/* coverage:end */
 
 static void fs_destroy(void *state)
 {
@@ -839,6 +845,7 @@ static rl_result open_save_data_file_system(rl_ipc_req *r)
     return rl_ipc_push_object(r, o);
 }
 
+/* coverage:region switch/ipc kind=entries prefix=fsp-srv: */
 static const rl_ipc_cmd proxy_cmds[] = {
     { 1, "SetCurrentProcess", set_current_process },
     { 18, "OpenSdCardFileSystem", open_sd_card_file_system },
@@ -855,6 +862,7 @@ static const rl_ipc_cmd proxy_cmds[] = {
     { 1005, "GetGlobalAccessLogMode", get_global_access_log_mode },
     RL_SRV_STUB(1006, "OutputAccessLogToSdCard"),
 };
+/* coverage:end */
 
 static const rl_ipc_class proxy_class = { "nn::fssrv::sf::IFileSystemProxy", proxy_cmds,
                                           sizeof proxy_cmds / sizeof proxy_cmds[0], 0, NULL };

@@ -53,6 +53,7 @@ static unsigned wait_cart(const rl_gba *g, uint32_t addr, bool seq)
 
 static unsigned ewram_wait(const rl_gba *g) { return 16u - ((g->memcnt >> 24) & 0xFu); }
 
+/* coverage: gba/modes sys.waitstates */
 void gba_waits_rebuild(rl_gba *g)
 {
     for (unsigned r = 0; r < 16; r++)
@@ -112,6 +113,7 @@ void gba_pf_waitcnt(rl_gba *g, uint16_t v)
     g->waitcnt = v;
 }
 
+/* coverage: gba/modes sys.prefetch */
 void gba_pf_step(rl_gba *g, unsigned clocks)
 {
     gba_charge(g, clocks);

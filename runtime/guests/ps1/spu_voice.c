@@ -16,6 +16,7 @@
 #include <string.h>
 
 /** @brief psx-spx "4-Point Gaussian Interpolation", entries 000h to 1FFh. */
+/* coverage: ps1/modes spu.gauss */
 static const int16_t GAUSS[512] = {
     -1, -1, -1, -1, -1, -1, -1, -1,
     -1, -1, -1, -1, -1, -1, -1, -1,
@@ -87,6 +88,7 @@ static const int16_t GAUSS[512] = {
 static const int32_t POS[5] = {0, 60, 115, 98, 122};
 static const int32_t NEG[5] = {0, 0, -52, -55, -60};
 
+/* coverage: ps1/modes spu.adsr.attack_lin spu.adsr.decay spu.adsr.sustain spu.adsr.release */
 enum { ADSR_ATTACK, ADSR_DECAY, ADSR_SUSTAIN, ADSR_RELEASE, ADSR_OFF };
 
 static int32_t clamp16(int32_t v) { return v < -0x8000 ? -0x8000 : v > 0x7FFF ? 0x7FFF : v; }
@@ -109,6 +111,14 @@ static uint16_t vreg(const ps1_spu *s, uint32_t v, uint32_t r) { return s->regs[
  * exponential increase slows from a level of 6000h on (psx-spx writes
  * "AdsrLevel>6000h").
  */
+/* coverage: ps1/registers 0x1F801C08 0x1F801C0A 0x1F801C18 0x1F801C1A 0x1F801C28 0x1F801C2A 0x1F801C38 */
+/* coverage: ps1/registers 0x1F801C3A 0x1F801C48 0x1F801C4A 0x1F801C58 0x1F801C5A 0x1F801C68 0x1F801C6A */
+/* coverage: ps1/registers 0x1F801C78 0x1F801C7A 0x1F801C88 0x1F801C8A 0x1F801C98 0x1F801C9A 0x1F801CA8 */
+/* coverage: ps1/registers 0x1F801CAA 0x1F801CB8 0x1F801CBA 0x1F801CC8 0x1F801CCA 0x1F801CD8 0x1F801CDA */
+/* coverage: ps1/registers 0x1F801CE8 0x1F801CEA 0x1F801CF8 0x1F801CFA 0x1F801D08 0x1F801D0A 0x1F801D18 */
+/* coverage: ps1/registers 0x1F801D1A 0x1F801D28 0x1F801D2A 0x1F801D38 0x1F801D3A 0x1F801D48 0x1F801D4A */
+/* coverage: ps1/registers 0x1F801D58 0x1F801D5A 0x1F801D68 0x1F801D6A 0x1F801D78 0x1F801D7A */
+/* coverage: ps1/modes spu.sweep */
 static void envelope(ps1_env *e, int32_t *level, bool exponential, bool decrease, bool negative, uint32_t shift, uint32_t step, uint32_t all_bits)
 {
     int32_t st = 7 - (int32_t)step;
@@ -117,6 +127,7 @@ static void envelope(ps1_env *e, int32_t *level, bool exponential, bool decrease
     int32_t sh = 11 - (int32_t)shift;
     st = sh > 0 ? st * (1 << sh) : st;
     int32_t inc = shift > 11 ? 0x8000 >> (shift - 11) : 0x8000;
+    /* coverage: ps1/modes spu.adsr.attack_exp */
     if (exponential && !decrease && (*level & 0x7FFF) >= 0x6000) {
         if (shift < 10)
             st /= 4;
@@ -192,6 +203,7 @@ static void adsr(ps1_spu *s, uint32_t v)
 }
 
 /** @brief A volume register's step: direct mode sets the level to twice the 15-bit value, sweep mode moves it (psx-spx "Sweep Volume Mode"). */
+/* coverage: ps1/modes spu.vol.fixed */
 static void volume(ps1_env *e, int32_t *level, uint16_t r)
 {
     if (!(r & 0x8000u)) {
@@ -241,8 +253,11 @@ static void decode(rl_ps1 *m, uint32_t v)
         return;
     }
     if ((x->addr & 15u) == 0 && (x->flags & 1u)) {
+        /* coverage: ps1/modes spu.adpcm */
         x->addr = x->loop & ~15u;
+        /* coverage: ps1/modes spu.endx */
         s->endx |= 1u << v;
+        /* coverage: ps1/registers 0x1F801D94 0x1F801D96 */
         uint32_t non = (uint32_t)s->regs[0x194 >> 1] | (uint32_t)s->regs[0x196 >> 1] << 16;
         if (!(x->flags & 2u) && !(non & (1u << v))) {
             x->phase = ADSR_RELEASE;
@@ -257,6 +272,10 @@ static void decode(rl_ps1 *m, uint32_t v)
         x->flags = h[1];
         if ((x->flags & 4u) && !x->loop_written) {
             x->loop = x->addr & mask;
+            /* coverage: ps1/registers 0x1F801C0E 0x1F801C1E 0x1F801C2E 0x1F801C3E 0x1F801C4E 0x1F801C5E */
+            /* coverage: ps1/registers 0x1F801C6E 0x1F801C7E 0x1F801C8E 0x1F801C9E 0x1F801CAE 0x1F801CBE */
+            /* coverage: ps1/registers 0x1F801CCE 0x1F801CDE 0x1F801CEE 0x1F801CFE 0x1F801D0E 0x1F801D1E */
+            /* coverage: ps1/registers 0x1F801D2E 0x1F801D3E 0x1F801D4E 0x1F801D5E 0x1F801D6E 0x1F801D7E */
             s->regs[(v * 0x10u + 0xE) >> 1] = (uint16_t)(x->loop / 8u);
         }
         x->addr = (x->addr + 2u) & mask;
@@ -321,6 +340,10 @@ static void key_on(rl_ps1 *m, uint32_t v)
     x->hold = 4;
     x->old = x->older = 0;
     x->counter = 0;
+    /* coverage: ps1/registers 0x1F801C06 0x1F801C16 0x1F801C26 0x1F801C36 0x1F801C46 0x1F801C56 */
+    /* coverage: ps1/registers 0x1F801C66 0x1F801C76 0x1F801C86 0x1F801C96 0x1F801CA6 0x1F801CB6 */
+    /* coverage: ps1/registers 0x1F801CC6 0x1F801CD6 0x1F801CE6 0x1F801CF6 0x1F801D06 0x1F801D16 */
+    /* coverage: ps1/registers 0x1F801D26 0x1F801D36 0x1F801D46 0x1F801D56 0x1F801D66 0x1F801D76 */
     x->addr = ((uint32_t)vreg(s, v, 0x6) * 8u) & (RL_PS1_SPU_RAM - 16u);
     x->loop_written = false;
     s->endx &= ~(1u << v);
@@ -347,6 +370,7 @@ static void key_off(ps1_spu *s, uint32_t v)
  * psx-spx's average rate (20000h >> shift steps per 4 + step shifts) with
  * a different spacing between shifts.
  */
+/* coverage: ps1/modes spu.noise */
 static void noise(ps1_spu *s)
 {
     uint16_t attr = s->regs[0x1AA >> 1];
@@ -390,6 +414,8 @@ static int32_t voice_step(rl_ps1 *m, uint32_t v, int32_t prev_out)
     uint32_t i = (x->counter >> 4) & 0xFFu;
     uint32_t r = x->rpos;
     int32_t sample = (GAUSS[0xFF - i] * x->ring[r & 31u] + GAUSS[0x1FF - i] * x->ring[(r + 1) & 31u] + GAUSS[0x100 + i] * x->ring[(r + 2) & 31u] + GAUSS[i] * x->ring[(r + 3) & 31u]) >> 15;
+    /* coverage: ps1/registers 0x1F801D90 0x1F801D92 */
+    /* coverage: ps1/modes spu.pmon */
     uint32_t pmon = (uint32_t)s->regs[0x190 >> 1] | (uint32_t)s->regs[0x192 >> 1] << 16;
     uint32_t non = (uint32_t)s->regs[0x194 >> 1] | (uint32_t)s->regs[0x196 >> 1] << 16;
     if (non & (1u << v))
@@ -397,6 +423,10 @@ static int32_t voice_step(rl_ps1 *m, uint32_t v, int32_t prev_out)
     int32_t out = (sample * x->env) >> 15;
     if (x->hold)
         return out;
+    /* coverage: ps1/registers 0x1F801C04 0x1F801C14 0x1F801C24 0x1F801C34 0x1F801C44 0x1F801C54 */
+    /* coverage: ps1/registers 0x1F801C64 0x1F801C74 0x1F801C84 0x1F801C94 0x1F801CA4 0x1F801CB4 */
+    /* coverage: ps1/registers 0x1F801CC4 0x1F801CD4 0x1F801CE4 0x1F801CF4 0x1F801D04 0x1F801D14 */
+    /* coverage: ps1/registers 0x1F801D24 0x1F801D34 0x1F801D44 0x1F801D54 0x1F801D64 0x1F801D74 */
     int32_t step = (int32_t)vreg(s, v, 0x4);
     if (v > 0 && (pmon & (1u << v))) {
         int32_t factor = prev_out + 0x8000;
@@ -442,6 +472,7 @@ void ps1_spu_voices_step(rl_ps1 *m)
     noise(s);
     uint16_t attr0 = s->regs[0x1AA >> 1];
     int32_t left = 0, right = 0, prev = 0, rl = 0, rr = 0, cap1 = 0, cap3 = 0;
+    /* coverage: ps1/registers 0x1F801D98 0x1F801D9A */
     uint32_t eon = (uint32_t)s->regs[0x198 >> 1] | (uint32_t)s->regs[0x19A >> 1] << 16;
     for (uint32_t v = 0; v < 24; v++) {
         ps1_voice *x = &s->voice[v];
@@ -452,7 +483,15 @@ void ps1_spu_voices_step(rl_ps1 *m)
         if (v == 3)
             cap3 = out;
         int32_t vl = (out * x->vol[0]) >> 15, vr = (out * x->vol[1]) >> 15;
+        /* coverage: ps1/registers 0x1F801C00 0x1F801C10 0x1F801C20 0x1F801C30 0x1F801C40 0x1F801C50 */
+        /* coverage: ps1/registers 0x1F801C60 0x1F801C70 0x1F801C80 0x1F801C90 0x1F801CA0 0x1F801CB0 */
+        /* coverage: ps1/registers 0x1F801CC0 0x1F801CD0 0x1F801CE0 0x1F801CF0 0x1F801D00 0x1F801D10 */
+        /* coverage: ps1/registers 0x1F801D20 0x1F801D30 0x1F801D40 0x1F801D50 0x1F801D60 0x1F801D70 */
         volume(&x->vol_env[0], &x->vol[0], vreg(s, v, 0x0));
+        /* coverage: ps1/registers 0x1F801C02 0x1F801C12 0x1F801C22 0x1F801C32 0x1F801C42 0x1F801C52 */
+        /* coverage: ps1/registers 0x1F801C62 0x1F801C72 0x1F801C82 0x1F801C92 0x1F801CA2 0x1F801CB2 */
+        /* coverage: ps1/registers 0x1F801CC2 0x1F801CD2 0x1F801CE2 0x1F801CF2 0x1F801D02 0x1F801D12 */
+        /* coverage: ps1/registers 0x1F801D22 0x1F801D32 0x1F801D42 0x1F801D52 0x1F801D62 0x1F801D72 */
         volume(&x->vol_env[1], &x->vol[1], vreg(s, v, 0x2));
         if (x->hold)
             x->hold--;
@@ -472,15 +511,33 @@ void ps1_spu_voices_step(rl_ps1 *m)
             rl += vl;
             rr += vr;
         }
+        /* coverage: ps1/registers 0x1F801C0C 0x1F801C1C 0x1F801C2C 0x1F801C3C 0x1F801C4C 0x1F801C5C */
+        /* coverage: ps1/registers 0x1F801C6C 0x1F801C7C 0x1F801C8C 0x1F801C9C 0x1F801CAC 0x1F801CBC */
+        /* coverage: ps1/registers 0x1F801CCC 0x1F801CDC 0x1F801CEC 0x1F801CFC 0x1F801D0C 0x1F801D1C */
+        /* coverage: ps1/registers 0x1F801D2C 0x1F801D3C 0x1F801D4C 0x1F801D5C 0x1F801D6C 0x1F801D7C */
         s->regs[(v * 0x10u + 0xC) >> 1] = (uint16_t)x->env;
+        /* coverage: ps1/registers 0x1F801E00 0x1F801E04 0x1F801E08 0x1F801E0C 0x1F801E10 0x1F801E14 */
+        /* coverage: ps1/registers 0x1F801E18 0x1F801E1C 0x1F801E20 0x1F801E24 0x1F801E28 0x1F801E2C */
+        /* coverage: ps1/registers 0x1F801E30 0x1F801E34 0x1F801E38 0x1F801E3C 0x1F801E40 0x1F801E44 */
+        /* coverage: ps1/registers 0x1F801E48 0x1F801E4C 0x1F801E50 0x1F801E54 0x1F801E58 0x1F801E5C */
         s->regs[(0x200u + v * 4u) >> 1] = (uint16_t)x->vol[0];
+        /* coverage: ps1/registers 0x1F801E02 0x1F801E06 0x1F801E0A 0x1F801E0E 0x1F801E12 0x1F801E16 */
+        /* coverage: ps1/registers 0x1F801E1A 0x1F801E1E 0x1F801E22 0x1F801E26 0x1F801E2A 0x1F801E2E */
+        /* coverage: ps1/registers 0x1F801E32 0x1F801E36 0x1F801E3A 0x1F801E3E 0x1F801E42 0x1F801E46 */
+        /* coverage: ps1/registers 0x1F801E4A 0x1F801E4E 0x1F801E52 0x1F801E56 0x1F801E5A 0x1F801E5E */
         s->regs[(0x202u + v * 4u) >> 1] = (uint16_t)x->vol[1];
     }
+    /* coverage: ps1/registers 0x1F801D80 */
     volume(&s->main_env[0], &s->main_vol[0], s->regs[0x180 >> 1]);
+    /* coverage: ps1/registers 0x1F801D82 */
     volume(&s->main_env[1], &s->main_vol[1], s->regs[0x182 >> 1]);
+    /* coverage: ps1/registers 0x1F801DB8 */
     s->regs[0x1B8 >> 1] = (uint16_t)s->main_vol[0];
+    /* coverage: ps1/registers 0x1F801DBA */
     s->regs[0x1BA >> 1] = (uint16_t)s->main_vol[1];
+    /* coverage: ps1/registers 0x1F801D9C */
     s->regs[0x19C >> 1] = (uint16_t)s->endx;
+    /* coverage: ps1/registers 0x1F801D9E */
     s->regs[0x19E >> 1] = (uint16_t)(s->endx >> 16);
     uint16_t attr = attr0;
     if (!(attr & 0x4000u))
@@ -489,7 +546,10 @@ void ps1_spu_voices_step(rl_ps1 *m)
     ps1_cdaudio_pop(m, &cdl, &cdr);
     capture(m, cdl, cdr, cap1, cap3);
     if (attr & 1u) {
+        /* coverage: ps1/registers 0x1F801DB0 */
+        /* coverage: ps1/modes spu.cd */
         int32_t al = ((int16_t)s->regs[0x1B0 >> 1] * cdl) >> 15;
+        /* coverage: ps1/registers 0x1F801DB2 */
         int32_t ar = ((int16_t)s->regs[0x1B2 >> 1] * cdr) >> 15;
         left += al;
         right += ar;
@@ -507,6 +567,7 @@ void ps1_spu_voices_step(rl_ps1 *m)
     ps1_spu_output(s, (int16_t)clamp16(l), (int16_t)clamp16(r));
 }
 
+/* coverage: ps1/modes spu.keyon */
 void ps1_spu_key(ps1_spu *s, uint32_t off, uint16_t v)
 {
     if (off == 0x188)

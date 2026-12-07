@@ -21,6 +21,7 @@
 #define make_dir(p) mkdir(p, 0777)
 #endif
 
+/* coverage: gba/modes save.sram save.flash64 save.flash128 */
 enum { SRAM_LEN = 0x8000, FLASH64_LEN = 0x10000, FLASH128_LEN = 0x20000, EEPROM_SMALL = 512, EEPROM_LARGE = 8192 };
 
 static const struct {
@@ -36,8 +37,10 @@ static const struct {
     {"FLASH1M_V", RL_GBA_SAVE_FLASH128, RL_GBA_FLASH_MACRONIX128},
 };
 
+/* coverage: gba/modes save.detect */
 rl_gba_save_info rl_gba_save_detect(const uint8_t *rom, size_t len)
 {
+    /* coverage: gba/modes save.none */
     rl_gba_save_info none = {RL_GBA_SAVE_NONE, 0};
     for (size_t i = 0; rom && i < len; i++) {
         if (rom[i] != 'E' && rom[i] != 'S' && rom[i] != 'F')
@@ -115,6 +118,7 @@ void gba_save_touch(gba_save *s, uint64_t now)
     s->changed = now;
 }
 
+/* coverage: gba/registers 0x0E000000 */
 uint8_t gba_save_read(rl_gba *g, uint32_t addr)
 {
     gba_save *s = &g->save;
@@ -210,6 +214,7 @@ static void make_dirs(const char *path)
     free(p);
 }
 
+/* coverage: gba/modes save.file */
 int rl_gba_save_write(rl_gba *g, const char *path)
 {
     gba_save *s = &g->save;

@@ -165,6 +165,7 @@ static rl_result connection_get_verify_cert_errors(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=ssl:ISslConnection: */
 static const rl_ipc_cmd connection_cmds[] = {
     { 0, "SetSocketDescriptor", connection_set_socket_descriptor },
     { 1, "SetHostName", connection_set_host_name },
@@ -192,6 +193,7 @@ static const rl_ipc_cmd connection_cmds[] = {
     { 23, "GetOption", zero_u32 },
     { 24, "GetVerifyCertErrors", connection_get_verify_cert_errors },
 };
+/* coverage:end */
 
 static void connection_destroy(void *state) { free(state); }
 
@@ -275,6 +277,7 @@ static rl_result context_import(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=ssl:ISslContext: */
 static const rl_ipc_cmd context_cmds[] = {
     { 0, "SetOption", context_set_option },
     { 1, "GetOption", context_get_option },
@@ -289,6 +292,7 @@ static const rl_ipc_cmd context_cmds[] = {
     { 10, "ImportCrl", context_import },
     { 11, "RemoveCrl", ok },
 };
+/* coverage:end */
 
 static const rl_ipc_class context_class = { "nn::ssl::sf::ISslContext", context_cmds,
                                             sizeof context_cmds / sizeof context_cmds[0], 0, context_destroy };
@@ -332,11 +336,13 @@ static rl_result service_set_interface_version(rl_ipc_req *r)
     return rl_srv_in(r, &version, 4) ? KR_SUCCESS : SF_RESULT_INVALID_HEADER;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=ssl: */
 static const rl_ipc_cmd service_cmds[] = {
     { 0, "CreateContext", service_create_context },
     { 1, "GetContextCount", service_get_context_count },
     { 5, "SetInterfaceVersion", service_set_interface_version },
 };
+/* coverage:end */
 
 static const rl_ipc_cmd system_service_cmds[] = {
     { 0, "CreateContext", service_create_context },

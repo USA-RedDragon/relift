@@ -578,6 +578,7 @@ static int64_t sys_futex(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 
 lx_sys_fn *lx_proc_call(uint32_t nr)
 {
+    /* coverage:region linux/syscalls-arm64 */
     switch (nr) {
     case NR_exit: return sys_exit;
     case NR_exit_group: return sys_exit_group;
@@ -615,4 +616,5 @@ lx_sys_fn *lx_proc_call(uint32_t nr)
     case NR_futex: return sys_futex;
     default: return NULL;
     }
+    /* coverage:end */
 }

@@ -20,6 +20,7 @@ fn word_of(enc: Encoding, mask: u32, value: u32, rng: &mut Rng) -> u32 {
     w
 }
 
+// coverage: n64/modes rsp.lwc2-swc2
 fn check_class(class: &str, seed: u64) -> (usize, Vec<String>) {
     let mut rng = Rng(seed);
     let mut pass = 0;

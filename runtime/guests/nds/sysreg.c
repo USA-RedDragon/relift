@@ -9,11 +9,13 @@
  */
 #include "nds_int.h"
 
+/* coverage: nds/registers arm7:0x04000308 */
 enum { BIOSPROT_VALUE = 0x1204 };
 
 void nds_sys_reset(rl_nds *m)
 {
     m->powcnt2 = 1;
+    /* coverage: nds/registers arm7:0x04000206 */
     m->wifiwait = 0x30;
 }
 
@@ -35,6 +37,7 @@ void nds_sys_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t 
 {
     if (off == 0x304) {
         nds_snd_run(m, now);
+        /* coverage: nds/registers arm7:0x04000304 */
         m->powcnt2 = (uint8_t)(((m->powcnt2 & ~mask) | (v & mask)) & 3);
         return;
     }

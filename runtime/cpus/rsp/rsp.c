@@ -492,6 +492,7 @@ void rl_rsp_break(rl_ctx *c, uint32_t run)
     end_budget(c);
 }
 
+/* coverage: n64/modes rsp.dmem-imem */
 uint64_t rl_rsp_run(rl_rsp *r, uint32_t *pc, uint64_t from, uint64_t to)
 {
     rl_ctx *c = &r->c;

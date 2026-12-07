@@ -61,18 +61,25 @@ int gba_ppu_read(const gba_ppu *p, uint32_t addr)
 {
     const gba_ppu_bg *b;
     switch (addr) {
+    /* coverage: gba/registers 0x04000000 */
     case 0x04000000:
+        /* coverage: gba/modes ppu.obj.mapping */
         return p->mode | p->gbc_mode << 3 | p->frame << 4 | p->obj.hblank << 5 | p->obj.mapping << 6 | p->force_blank[3] << 7;
     case 0x04000001:
         return p->bg[0].enable[3] | p->bg[1].enable[3] << 1 | p->bg[2].enable[3] << 2 | p->bg[3].enable[3] << 3 | p->obj.enable[3] << 4 |
                p->win[W_IN0].enable << 5 | p->win[W_IN1].enable << 6 | p->win[W_IN2].enable << 7;
     case 0x04000002:
+        /* coverage: gba/modes ppu.greenswap */
         return p->green_swap;
     case 0x04000003:
         return 0;
+    /* coverage: gba/registers 0x04000008 */
     case 0x04000008:
+    /* coverage: gba/registers 0x0400000A */
     case 0x0400000A:
+    /* coverage: gba/registers 0x0400000C */
     case 0x0400000C:
+    /* coverage: gba/registers 0x0400000E */
     case 0x0400000E:
         b = &p->bg[(addr - 0x04000008) >> 1];
         return bg_lo(b);
@@ -82,18 +89,23 @@ int gba_ppu_read(const gba_ppu *p, uint32_t addr)
     case 0x0400000F:
         b = &p->bg[(addr - 0x04000009) >> 1];
         return bg_hi(b);
+    /* coverage: gba/registers 0x04000048 */
     case 0x04000048:
         return win_byte(&p->win[W_IN0]);
     case 0x04000049:
         return win_byte(&p->win[W_IN1]);
+    /* coverage: gba/registers 0x0400004A */
     case 0x0400004A:
+        /* coverage: gba/modes ppu.window.outside */
         return win_byte(&p->win[W_OUT]);
     case 0x0400004B:
         return win_byte(&p->win[W_IN2]);
+    /* coverage: gba/registers 0x04000050 */
     case 0x04000050:
         return layer_bits(p->dac.blend_above) | p->dac.blend_mode << 6;
     case 0x04000051:
         return layer_bits(p->dac.blend_below);
+    /* coverage: gba/registers 0x04000052 */
     case 0x04000052:
         return p->dac.eva;
     case 0x04000053:
@@ -119,6 +131,8 @@ static void bg_cnt_hi(gba_ppu_bg *b, uint8_t v, bool affine)
     b->screen_size = (v >> 6) & 3;
 }
 
+/* coverage: gba/registers 0x04000010 0x04000012 0x04000014 0x04000016 0x04000018 0x0400001A 0x0400001C */
+/* coverage: gba/registers 0x0400001E */
 static void bg_offset(gba_ppu_bg *b, unsigned reg, uint8_t v)
 {
     uint16_t *o = (reg & 2) ? &b->voff : &b->hoff;
@@ -128,6 +142,8 @@ static void bg_offset(gba_ppu_bg *b, unsigned reg, uint8_t v)
         *o = (uint16_t)((*o & 0x100) | v);
 }
 
+/* coverage: gba/registers 0x04000020 0x04000022 0x04000024 0x04000026 0x04000030 0x04000032 0x04000034 */
+/* coverage: gba/registers 0x04000036 */
 static void bg_param(gba_ppu_bg *b, unsigned reg, uint8_t v)
 {
     int16_t *q = reg < 2 ? &b->pa : reg < 4 ? &b->pb : reg < 6 ? &b->pc : &b->pd;
@@ -136,6 +152,7 @@ static void bg_param(gba_ppu_bg *b, unsigned reg, uint8_t v)
     *q = (int16_t)u;
 }
 
+/* coverage: gba/registers 0x04000028 0x0400002C 0x04000038 0x0400003C */
 static void bg_ref(int32_t *r, int32_t *l, unsigned byte, uint8_t v)
 {
     uint32_t u = (uint32_t)*r & 0x0FFFFFFFu;
@@ -185,6 +202,7 @@ void gba_ppu_write(gba_ppu *p, uint32_t addr, uint8_t v)
         p->win[W_OUT].enable = (v >> 5) != 0;
         return;
     case 0x02:
+        /* coverage: gba/registers 0x04000002 */
         p->green_swap = v & 1;
         return;
     case 0x08:
@@ -199,24 +217,28 @@ void gba_ppu_write(gba_ppu *p, uint32_t addr, uint8_t v)
     case 0x0F:
         bg_cnt_hi(&p->bg[(off - 9) >> 1], v, off >= 0x0D);
         return;
+    /* coverage: gba/registers 0x04000040 */
     case 0x40:
         p->win[W_IN0].x2 = v;
         return;
     case 0x41:
         p->win[W_IN0].x1 = v;
         return;
+    /* coverage: gba/registers 0x04000042 */
     case 0x42:
         p->win[W_IN1].x2 = v;
         return;
     case 0x43:
         p->win[W_IN1].x1 = v;
         return;
+    /* coverage: gba/registers 0x04000044 */
     case 0x44:
         p->win[W_IN0].y2 = v;
         return;
     case 0x45:
         p->win[W_IN0].y1 = v;
         return;
+    /* coverage: gba/registers 0x04000046 */
     case 0x46:
         p->win[W_IN1].y2 = v;
         return;
@@ -235,6 +257,7 @@ void gba_ppu_write(gba_ppu *p, uint32_t addr, uint8_t v)
     case 0x4B:
         set_win_active(&p->win[W_IN2], v);
         return;
+    /* coverage: gba/registers 0x0400004C */
     case 0x4C:
         p->bg_mosaic_w = v & 15;
         p->bg_mosaic_h = v >> 4;
@@ -256,6 +279,7 @@ void gba_ppu_write(gba_ppu *p, uint32_t addr, uint8_t v)
     case 0x53:
         p->dac.evb = v & 31;
         return;
+    /* coverage: gba/registers 0x04000054 */
     case 0x54:
         p->dac.evy = v & 31;
         return;

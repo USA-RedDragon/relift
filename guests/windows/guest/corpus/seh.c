@@ -1,3 +1,4 @@
+/* coverage: windows/runtime exc.raiseexception */
 /* Structured exception handling: __try/__except and __finally around RaiseException, nested, and through a callback. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,6 +31,7 @@ static void with_finally(void)
     }
 }
 
+/* coverage: windows/runtime exc.throw-through-callback */
 static int cmp_raise(const void *a, const void *b)
 {
     (void)a;

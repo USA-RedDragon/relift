@@ -54,6 +54,7 @@ enum { IN_CAP = 32, OUT_EXTRA = 17, OUT_MAX = 48 + OUT_EXTRA };
 #define ST_DREQ1 (1u << 27)
 
 /** @brief psx-spx zigzag[]: the coefficient index (row * 8 + column) of each run-length position. */
+/* coverage: ps1/modes mdec.idct */
 static const uint8_t ZAG[64] = {
     0,  1,  8,  16, 9,  2,  3,  10, 17, 24, 32, 25, 18, 11, 4,  5,  12, 19, 26, 33, 40, 48,
     41, 34, 27, 20, 13, 6,  7,  14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23,
@@ -172,6 +173,7 @@ static void rgb(int32_t y, int32_t cb, int32_t cr, int32_t *c)
 }
 
 /** @brief A 24-bit output byte: the component rounded to whole, the 9-bit clip and saturation, unsigned (inferred, mdec/frame 24-bit). */
+/* coverage: ps1/modes mdec.out24 */
 static uint32_t byte24(int32_t v) { return (uint32_t)(clip9((v + 4) >> 3) ^ 0x80) & 0xFFu; }
 
 /** @brief A 15-bit output component: (v + 80h * 8 + 32) >> 6 saturated to 0..31, rounding at the 3 fraction bits, not from the 8-bit value (inferred, mdec/step-by-step-log and mdec/frame 15-bit). */
@@ -180,11 +182,13 @@ static uint32_t comp15(int32_t v) { return (uint32_t)clamp((v + 1024 + 32) >> 6,
 /** @brief Converts the finished Y block (yb 0..3, or 0 for mono) to the command's output format into the pixel buffer. */
 static void encode(ps1_mdec *d, uint32_t yb)
 {
+    /* coverage: ps1/modes mdec.signed */
     bool sgn = (d->cmd >> 26) & 1u;
     uint8_t bytes[192];
     uint32_t nb = 0;
     d->pix_n = d->pix_r = 0;
     switch (depth(d)) {
+    /* coverage: ps1/modes mdec.out4 */
     case 0:
         for (uint32_t i = 0; i < 64; i += 2) {
             uint8_t p0 = (uint8_t)clamp(d->y[i] + 8, -128, 127);
@@ -192,6 +196,7 @@ static void encode(ps1_mdec *d, uint32_t yb)
             bytes[nb++] = (uint8_t)(((p0 >> 4) | (p1 & 0xF0u)) ^ (sgn ? 0 : 0x88));
         }
         break;
+    /* coverage: ps1/modes mdec.out8 */
     case 1:
         for (uint32_t i = 0; i < 64; i++)
             bytes[nb++] = (uint8_t)((uint8_t)d->y[i] ^ (sgn ? 0 : 0x80));
@@ -209,6 +214,7 @@ static void encode(ps1_mdec *d, uint32_t yb)
                     bytes[nb++] = (uint8_t)(byte24(c[2]) ^ x);
                 } else {
                     uint32_t p = comp15(c[0]) | comp15(c[1]) << 5 | comp15(c[2]) << 10;
+                    /* coverage: ps1/modes mdec.out15 */
                     p ^= ((d->cmd >> 25) & 1u ? 0x8000u : 0) | (sgn ? 0x4210u : 0);
                     bytes[nb++] = (uint8_t)p;
                     bytes[nb++] = (uint8_t)(p >> 8);
@@ -388,6 +394,7 @@ static void run(rl_ps1 *m)
             uint32_t op = d->cmd >> 29;
             d->busy = op >= 1 && op <= 3;
             d->widx = 0;
+            /* coverage: ps1/modes mdec.cmd.1 */
             if (op == 1) {
                 d->remaining = (d->cmd - 1u) & 0xFFFFu;
                 d->out_n = d->out_r = 0;
@@ -412,9 +419,11 @@ static void run(rl_ps1 *m)
             rl_halfword(d, w >> 16);
         } else if (op == 2) {
             for (uint32_t i = 0; i < 4; i++, d->widx++)
+                /* coverage: ps1/modes mdec.cmd.2 */
                 d->qt[(d->widx >> 6) & 1u][d->widx & 63u] = (uint8_t)(w >> (8 * i));
         } else {
             for (uint32_t i = 0; i < 2; i++, d->widx++)
+                /* coverage: ps1/modes mdec.cmd.3 */
                 d->scale[d->widx & 63u] = (int16_t)(uint16_t)(w >> (16 * i));
         }
         d->remaining = (d->remaining - 1u) & 0xFFFFu;
@@ -477,6 +486,7 @@ static uint32_t status(const ps1_mdec *d)
     return v | blk << 16 | rem;
 }
 
+/* coverage: ps1/registers 0x1F801820.R */
 static uint32_t data_read(ps1_mdec *d)
 {
     if (!d->out_n)
@@ -487,8 +497,10 @@ static uint32_t data_read(ps1_mdec *d)
     return w;
 }
 
+/* coverage: ps1/modes mdec.dma1 */
 static int32_t dma_out_offset(void *user);
 
+/* coverage: ps1/registers 0x1F801824.R */
 uint32_t ps1_mdec_read(rl_ps1 *m, uint32_t paddr)
 {
     ps1_mdec *d = &m->mdec;
@@ -502,11 +514,14 @@ uint32_t ps1_mdec_read(rl_ps1 *m, uint32_t paddr)
     return w;
 }
 
+/* coverage: ps1/registers 0x1F801820.W */
 void ps1_mdec_write(rl_ps1 *m, uint32_t paddr, uint32_t value)
 {
     ps1_mdec *d = &m->mdec;
     if (paddr & 4u) {
+        /* coverage: ps1/registers 0x1F801824.W */
         if (value & 0x80000000u)
+            /* coverage: ps1/modes mdec.reset */
             reset(d);
         d->ctrl = value & 0x7FFFFFFFu;
         run(m);
@@ -590,6 +605,7 @@ void ps1_mdec_reset(rl_ps1 *m)
 void ps1_mdec_attach(rl_ps1 *m)
 {
     rl_ps1_dma_port in = {dma_in, dma_in_read, m, dma_in_ready, NULL};
+    /* coverage: ps1/modes mdec.dma0 */
     rl_ps1_set_dma_port(m, 0, &in);
     rl_ps1_dma_port out = {dma_out_write, dma_out, m, dma_out_ready, dma_out_offset};
     rl_ps1_set_dma_port(m, 1, &out);

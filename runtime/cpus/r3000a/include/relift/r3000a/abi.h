@@ -181,15 +181,23 @@ enum {
 
 /** @brief Cause.ExcCode values. */
 enum {
+    /* coverage: ps1/modes exc.0 */
     RL_R3000A_EXC_INT = 0,
+    /* coverage: ps1/modes exc.4 */
     RL_R3000A_EXC_ADEL = 4,
+    /* coverage: ps1/modes exc.5 */
     RL_R3000A_EXC_ADES = 5,
     RL_R3000A_EXC_IBE = 6,
     RL_R3000A_EXC_DBE = 7,
+    /* coverage: ps1/modes exc.8 */
     RL_R3000A_EXC_SYS = 8,
+    /* coverage: ps1/modes exc.9 */
     RL_R3000A_EXC_BP = 9,
+    /* coverage: ps1/modes exc.10 */
     RL_R3000A_EXC_RI = 10,
+    /* coverage: ps1/modes exc.11 */
     RL_R3000A_EXC_CPU = 11,
+    /* coverage: ps1/modes exc.12 */
     RL_R3000A_EXC_OV = 12,
 };
 

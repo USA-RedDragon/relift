@@ -47,6 +47,7 @@ static void noise_clock(sms_psg_noise *n)
     }
 }
 
+/* coverage: sms/modes snd.psg */
 static void make_sample(sms_psg *p)
 {
     sms_psg_state *s = &p->s;
@@ -66,6 +67,7 @@ static void make_sample(sms_psg *p)
         double left = 0.0;
         double right = 0.0;
         for (unsigned i = 0; i < 4; i++) {
+            /* coverage: sms/registers psg:gg.stereo */
             if (s->stereo & (0x10u << i))
                 left += p->level[out.att[i]];
         }
@@ -73,6 +75,7 @@ static void make_sample(sms_psg *p)
             if (s->stereo & (1u << i))
                 right += p->level[out.att[i]];
         }
+        /* coverage: sms/modes snd.gg */
         out.left = left / 4.0;
         out.right = right / 4.0;
     } else {
@@ -104,6 +107,7 @@ void sms_psg_reset(sms_psg *p, bool game_gear)
     p->s.stereo = 0xFF;
     p->s.game_gear = game_gear;
     for (unsigned i = 0; i < 15; i++)
+        /* coverage: sms/modes snd.pwm */
         p->level[i] = pow(2.0, (double)i * -2.0 / 6.0);
     p->level[15] = 0.0;
     p->head = 0;
@@ -119,8 +123,10 @@ void sms_psg_catch_up(sms_psg *p, uint64_t until)
 
 static void noise_write(sms_psg_noise *n, uint8_t data)
 {
+    /* coverage: sms/registers psg:noise.ctrl */
     n->rate = data & 3u;
     n->enable = (data >> 2) & 1u;
+    /* coverage: sms/registers psg:lfsr */
     n->lfsr = 0x8000;
 }
 
@@ -133,15 +139,20 @@ void sms_psg_write(sms_psg *p, uint64_t time, uint8_t data)
         s->latch_channel = (data >> 5) & 3u;
         if (s->latch_type) {
             if (s->latch_channel == 3)
+                /* coverage: sms/registers psg:noise.vol */
                 s->noise.volume = data & 15u;
             else
+                /* coverage: sms/registers psg:tone0.vol psg:tone1.vol psg:tone2.vol */
                 s->tone[s->latch_channel].volume = data & 15u;
         } else if (s->latch_channel == 3) {
             noise_write(&s->noise, data);
         } else {
+            /* coverage: sms/registers psg:tone1.freq */
             sms_psg_tone *t = &s->tone[s->latch_channel];
+            /* coverage: sms/registers psg:tone0.freq */
             t->pitch = (uint16_t)((t->pitch & 0x3F0u) | (data & 15u));
             if (s->latch_channel == 2)
+                /* coverage: sms/registers psg:tone2.freq */
                 s->noise.pitch = t->pitch;
         }
     } else if (!s->latch_type) {

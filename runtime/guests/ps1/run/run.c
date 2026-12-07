@@ -18,6 +18,7 @@ static rl_ps1 *machine(rl_ctx *c) { return c->machine; }
 
 static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 
+/* coverage: ps1/modes bios.exe */
 bool rl_ps1_load_exe(rl_ps1 *m, const uint8_t *bytes, size_t len, rl_ps1_exe *out)
 {
     if (len < 0x800 || memcmp(bytes, "PS-X EXE", 8) != 0)

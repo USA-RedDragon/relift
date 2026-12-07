@@ -1,3 +1,4 @@
+/* coverage: ps1/modes dma.stall */
 /**
  * @file dma.c
  * @brief The DMA controller (ps1.h): seven channels with MADR, BCR and CHCR
@@ -37,15 +38,23 @@ enum {
      */
     GPU_BLOCK_CYCLES = 10,
     GPU_SLICE_PER256 = 0x122,
+    /* coverage: ps1/modes dma.dir */
     CHCR_FROM_RAM = 1u << 0,
+    /* coverage: ps1/modes dma.step */
     CHCR_BACKWARD = 1u << 1,
     CHCR_SYNC_SHIFT = 9,
     CHCR_START = 1u << 24,
+    /* coverage: ps1/modes dma.trigger */
     CHCR_TRIGGER = 1u << 28,
+    /* coverage: ps1/registers 0x1F801088 0x1F801098 0x1F8010A8 0x1F8010B8 0x1F8010C8 */
     CHCR_MASK = 0x71770703u,
+    /* coverage: ps1/registers 0x1F8010E8 */
     CHCR_OTC_MASK = 0x51000000u,
+    /* coverage: ps1/registers 0x1F8010F0 */
     DPCR_RESET = 0x07654321u,
+    /* coverage: ps1/registers 0x1F8010F4 */
     DICR_FORCE = 1u << 15,
+    /* coverage: ps1/modes dma.irq */
     DICR_MASTER = 1u << 23,
     DICR_FLAG = 1u << 31,
 };
@@ -160,12 +169,17 @@ static void done(rl_ps1 *m, uint32_t ch)
     dicr_update(m, before);
 }
 
+/* coverage: ps1/modes dma.otc */
 static void run_otc(rl_ps1 *m)
 {
     ps1_dma *d = &m->dma[6];
+    /* coverage: ps1/registers 0x1F801084 0x1F801094 0x1F8010A4 0x1F8010B4 0x1F8010C4 0x1F8010D4 */
+    /* coverage: ps1/registers 0x1F8010E4 */
     uint32_t n = d->bcr & 0xFFFFu;
     if (!n)
         n = 0x10000u;
+    /* coverage: ps1/registers 0x1F801080 0x1F801090 0x1F8010A0 0x1F8010B0 0x1F8010C0 0x1F8010D0 */
+    /* coverage: ps1/registers 0x1F8010E0 */
     uint32_t a = d->madr & 0xFFFFFCu;
     for (uint32_t i = 0; i < n; i++, a -= 4u)
         ram_put(m, a, i + 1u == n ? 0xFFFFFFu : (a - 4u) & 0xFFFFFFu);
@@ -232,6 +246,7 @@ void ps1_dma_request(rl_ps1 *m, uint32_t ch)
 }
 
 /** @brief A block transfer (sync mode 0 or 1) through the channel's port. */
+/* coverage: ps1/modes dma.sync0 */
 static void run_block(rl_ps1 *m, uint32_t ch)
 {
     ps1_dma *d = &m->dma[ch];
@@ -262,6 +277,7 @@ static void run_block(rl_ps1 *m, uint32_t ch)
 }
 
 /** @brief A linked-list transfer (sync mode 2, the GPU's): each node's header gives the next node and the word count. */
+/* coverage: ps1/modes dma.sync2 */
 static void run_list(rl_ps1 *m, uint32_t ch)
 {
     ps1_dma *d = &m->dma[ch];
@@ -297,12 +313,14 @@ static void try_start(rl_ps1 *m, uint32_t ch)
         return;
     const rl_ps1_dma_port *p = &m->dma_port[ch];
     if (!p->read || !p->write) {
+        /* coverage: ps1/registers 0x1F8010D8 */
         m->stats.dma_no_device++;
         return;
     }
     if (sync == 2)
         run_list(m, ch);
     else if (sync == 1 && p->ready) {
+        /* coverage: ps1/modes dma.sync1 */
         m->dma_slicing[ch] = true;
         slice(m, ch);
     } else if (sync <= 1)

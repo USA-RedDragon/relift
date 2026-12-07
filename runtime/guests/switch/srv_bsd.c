@@ -527,6 +527,7 @@ static rl_result do_ioctl(rl_ipc_req *r)
     return reply(r, ret, err);
 }
 
+/* coverage:region switch/ipc kind=entries prefix=bsd:u: */
 static const rl_ipc_cmd client_cmds[] = {
     { 0, "RegisterClient", register_client },
     { 1, "StartMonitoring", rl_srv_stub_ok },
@@ -556,6 +557,7 @@ static const rl_ipc_cmd client_cmds[] = {
     { 31, "EventFd", do_eventfd },
     { 36, "RegisterClientSwitch2", register_client_switch2 },
 };
+/* coverage:end */
 
 static void client_destroy(void *state) { bsd_net_free(state); }
 

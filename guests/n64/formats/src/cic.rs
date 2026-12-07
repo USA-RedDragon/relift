@@ -69,12 +69,19 @@ impl Cic {
     #[must_use]
     pub const fn hash(self) -> u32 {
         match self {
+            // coverage: n64/modes pif.boot.cic-6101
             Cic::C6101 => 0x6170_A4A1,
+            // coverage: n64/modes pif.boot.cic-6102
             Cic::C6102 => 0x90BB_6CB5,
+            // coverage: n64/modes pif.boot.cic-6103
             Cic::C6103 => 0x0B05_0EE0,
+            // coverage: n64/modes pif.boot.cic-6105
             Cic::C6105 => 0x98BC_2C86,
+            // coverage: n64/modes pif.boot.cic-6106
             Cic::C6106 => 0xACC8_580A,
+            // coverage: n64/modes pif.boot.cic-7102
             Cic::C7102 => 0x009E_9EA3,
+            // coverage: n64/modes pif.boot.cic-8303
             Cic::C8303 => 0x0E01_8159,
         }
     }
@@ -98,6 +105,7 @@ impl Cic {
     #[must_use]
     pub const fn seed(self) -> Option<u32> {
         match self {
+            // coverage: n64/modes pif.boot.checksum
             Cic::C6101 | Cic::C6102 => Some(0xF8CA_4DDC),
             Cic::C6103 => Some(0xA388_6759),
             Cic::C6106 => Some(0x1FEA_617A),

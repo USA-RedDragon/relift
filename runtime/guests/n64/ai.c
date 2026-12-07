@@ -50,6 +50,7 @@ static void ring_push(rl_n64 *m, int32_t l, int32_t r)
 }
 
 /** @brief Takes the DAC's level for one sample at the DAC's rate and emits the output frames it spans (linear interpolation). */
+/* coverage: n64/modes ai.output */
 static void resample(rl_n64 *m, int32_t l, int32_t r)
 {
     const uint64_t one = 1ull << 32;
@@ -77,13 +78,16 @@ static void set_rate(rl_n64 *m, uint32_t f)
     m->ai.decay = (uint32_t)(exp(-1.0 / ((double)m->ai.freq * 0.003)) * 65536.0);
 }
 
+/* coverage: n64/modes ai.dac-rate */
 static void update_rate(rl_n64 *m) { set_rate(m, (m->pal ? VIDEO_HZ_PAL : VIDEO_HZ_NTSC) / (m->ai.dacrate + 1u)); }
 
 /** @brief One sample of the DAC: the next stereo word of the buffer playing, or the decaying level; moves to the second buffer when the first is spent. */
+/* coverage: n64/modes ai.format */
 static void sample(rl_n64 *m)
 {
     bool active = false;
     if (m->ai.count && m->ai.len[0] && m->ai.enable) {
+        /* coverage: n64/modes ai.dma.carry-bug */
         m->ai.addr[0] = (m->ai.addr[0] & 0x1FFFu) | (((m->ai.addr[0] >> 13) + m->ai.carry) & 0x7FFu) << 13;
         uint32_t a = m->ai.addr[0] & (RL_N64_RDRAM_SIZE - 4u);
         uint32_t w = rl_n64_rd32(m, a);
@@ -99,6 +103,7 @@ static void sample(rl_n64 *m)
         if (--m->ai.count) {
             m->ai.addr[0] = m->ai.addr[1];
             m->ai.len[0] = m->ai.len[1];
+            /* coverage: n64/modes ai.interrupt */
             rl_n64_mi_raise(m, RL_N64_IRQ_AI);
         }
     }
@@ -173,28 +178,37 @@ void rl_n64_ai_write(rl_n64 *m, unsigned i, uint32_t v)
     catch_up(m, rl_n64_now(m));
     switch (i) {
     case 0:
+        /* coverage: n64/modes ai.dma.double-buffer */
         if (m->ai.count < 2u)
+            /* coverage: n64/registers 0x04500000 */
             m->ai.addr[m->ai.count] = v & 0xFFFFF8u;
         break;
     case 1:
         if (m->ai.count < 2u) {
             if (m->ai.count == 0)
                 rl_n64_mi_raise(m, RL_N64_IRQ_AI);
+            /* coverage: n64/registers 0x04500004 */
+            /* coverage: n64/modes ai.dma.length-rounding */
             m->ai.len[m->ai.count] = v & 0x3FFF8u;
             m->ai.count++;
         }
         break;
     case 2:
+        /* coverage: n64/registers 0x04500008 */
         m->ai.enable = v & 1u;
         break;
     case 3:
+        /* coverage: n64/registers 0x0450000C */
         rl_n64_mi_lower(m, RL_N64_IRQ_AI);
         break;
     case 4:
+        /* coverage: n64/registers 0x04500010 */
         m->ai.dacrate = v & 0x3FFFu;
         update_rate(m);
         break;
     case 5:
+        /* coverage: n64/registers 0x04500014 */
+        /* coverage: n64/modes ai.bitrate-regs */
         m->ai.bitrate = v & 0xFu;
         break;
     default:

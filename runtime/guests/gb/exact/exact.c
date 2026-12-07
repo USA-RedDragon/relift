@@ -1,3 +1,4 @@
+/* coverage: gb/modes cpu.halt cpu.ei cpu.int cpu.opcodes */
 /**
  * @file exact.c
  * @brief The exact Game Boy mode: lifted instruction bodies on the device

@@ -1,5 +1,9 @@
 //! Lifting with the generated templates.
 
+// coverage: n64/modes vr4300.cp0.0 vr4300.cp0.2 vr4300.cp0.3 vr4300.cp0.6 vr4300.cp0.15 vr4300.cp0.17
+// coverage: n64/modes vr4300.cp0.18 vr4300.cp0.19 vr4300.cp0.26 vr4300.cp0.27 vr4300.cp0.28
+// coverage: n64/modes vr4300.cp0.29 vr4300.cp0.30 vr4300.exc.8 vr4300.exc.9 vr4300.exc.12 vr4300.exc.13
+// coverage: n64/modes vr4300.ll-sc vr4300.branch-likely vr4300.mul-div-64 vr4300.quirk.cop0-hazard
 mod generated;
 pub mod rt;
 

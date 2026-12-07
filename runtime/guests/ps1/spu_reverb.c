@@ -1,3 +1,4 @@
+/* coverage: ps1/modes spu.reverb */
 /**
  * @file spu_reverb.c
  * @brief The SPU's reverb (ps1.h): psx-spx's reverb formula over the work
@@ -33,8 +34,15 @@ static const int32_t FIR[39] = {
 };
 
 enum {
+    /* coverage: ps1/registers 0x1F801DC0 0x1F801DC2 0x1F801DC4 0x1F801DC6 0x1F801DC8 0x1F801DCA */
+    /* coverage: ps1/registers 0x1F801DCC 0x1F801DCE 0x1F801DD0 0x1F801DD2 */
     D_APF1 = 0x1C0, D_APF2 = 0x1C2, V_IIR = 0x1C4, V_COMB1 = 0x1C6, V_WALL = 0x1CE, V_APF1 = 0x1D0, V_APF2 = 0x1D2,
+    /* coverage: ps1/registers 0x1F801DD4 0x1F801DD6 0x1F801DD8 0x1F801DDA 0x1F801DDC 0x1F801DDE */
+    /* coverage: ps1/registers 0x1F801DE0 0x1F801DE2 0x1F801DE4 0x1F801DE6 0x1F801DE8 0x1F801DEA */
+    /* coverage: ps1/registers 0x1F801DEC 0x1F801DEE */
     M_SAME = 0x1D4, M_COMB1 = 0x1D8, M_COMB2 = 0x1DC, D_SAME = 0x1E0, M_DIFF = 0x1E4, M_COMB3 = 0x1E8, M_COMB4 = 0x1EC,
+    /* coverage: ps1/registers 0x1F801D84 0x1F801D86 0x1F801DF0 0x1F801DF2 0x1F801DF4 0x1F801DF6 */
+    /* coverage: ps1/registers 0x1F801DF8 0x1F801DFA 0x1F801DFC 0x1F801DFE */
     D_DIFF = 0x1F0, M_APF1 = 0x1F4, M_APF2 = 0x1F8, V_IN = 0x1FC, ESA = 0x1A2, EVOL = 0x184,
 };
 
@@ -121,6 +129,7 @@ int32_t ps1_spu_reverb_side(rl_ps1 *m, uint32_t side, int32_t input)
     return mul(clamp16(out), r16(s, EVOL + 2u * side));
 }
 
+/* coverage: ps1/modes spu.reverb.buf */
 void ps1_spu_reverb_esa(ps1_spu *s)
 {
     s->rev_addr = (ru(s, ESA) * 8u) & (RL_PS1_SPU_RAM - 2u);

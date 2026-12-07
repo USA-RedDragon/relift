@@ -35,8 +35,10 @@
 #define VIDEO_HZ_NTSC 48681818u
 #define VIDEO_HZ_PAL 49656530u
 
+/* coverage: n64/modes vi.ntsc vi.pal */
 static uint32_t video_hz(const rl_n64 *m) { return m->pal ? VIDEO_HZ_PAL : VIDEO_HZ_NTSC; }
 
+/* coverage: n64/modes vi.type.blank */
 static bool active(const rl_n64 *m) { return (m->vi.control & 3u) != 0; }
 
 /** @brief CPU cycles of a line of n video clocks, carrying the remainder. */
@@ -48,6 +50,7 @@ static uint64_t cycles_of(rl_n64 *m, uint32_t n)
 }
 
 /** @brief The RGB of the RGBA5551 pixel at RDRAM address a, as 0xRRGGBB. */
+/* coverage: n64/modes vi.type.16 */
 static uint32_t pixel16(const rl_n64 *m, uint32_t a)
 {
     a &= RL_N64_RDRAM_SIZE - 2u;
@@ -57,6 +60,7 @@ static uint32_t pixel16(const rl_n64 *m, uint32_t a)
 }
 
 /** @brief The RGB of the RGBA8888 pixel at RDRAM address a, as 0xRRGGBB. */
+/* coverage: n64/modes vi.type.32 */
 static uint32_t pixel32(const rl_n64 *m, uint32_t a)
 {
     a &= RL_N64_RDRAM_SIZE - 4u;
@@ -140,6 +144,7 @@ static void line(rl_n64 *m)
         return;
     }
     uint32_t half_lines = m->vi.v_total & 0x3FFu;
+    /* coverage: n64/modes vi.interrupt */
     uint32_t coincidence = m->vi.coincidence & 0x3FFu;
     m->vi.vcounter++;
     uint32_t halfline = m->vi.vcounter << 1 | m->vi.field;
@@ -209,33 +214,48 @@ void rl_n64_set_frame_hook(rl_n64 *m, rl_n64_frame_hook *hook, void *user)
 static uint32_t reg(const rl_n64 *m, unsigned i)
 {
     switch (i) {
+    /* coverage: n64/registers 0x04400000 */
+    /* coverage: n64/modes vi.pixel-advance */
     case 0:
         return m->vi.control & 0xFFFFu;
     case 1:
+        /* coverage: n64/registers 0x04400004 */
         return m->vi.origin & 0xFFFFFFu;
     case 2:
+        /* coverage: n64/registers 0x04400008 */
         return m->vi.width & 0xFFFu;
     case 3:
+        /* coverage: n64/registers 0x0440000C */
         return m->vi.coincidence & 0x3FFu;
     case 4:
+        /* coverage: n64/registers 0x04400010 */
         return m->vi.field | (m->vi.vcounter & 0x1FFu) << 1;
     case 5:
+        /* coverage: n64/registers 0x04400014 */
         return m->vi.timing & 0x3FFFFFFFu;
     case 6:
+        /* coverage: n64/registers 0x04400018 */
         return m->vi.v_total & 0x3FFu;
     case 7:
+        /* coverage: n64/registers 0x0440001C */
         return m->vi.h_total & 0x1F0FFFu;
     case 8:
+        /* coverage: n64/registers 0x04400020 */
         return m->vi.h_leap & 0x0FFF0FFFu;
     case 9:
+        /* coverage: n64/registers 0x04400024 */
         return m->vi.h_video & 0x03FF03FFu;
     case 10:
+        /* coverage: n64/registers 0x04400028 */
         return m->vi.v_video & 0x03FF03FFu;
     case 11:
+        /* coverage: n64/registers 0x0440002C */
         return m->vi.v_burst & 0x03FF03FFu;
     case 12:
+        /* coverage: n64/registers 0x04400030 */
         return m->vi.x_scale & 0x0FFF0FFFu;
     case 13:
+        /* coverage: n64/registers 0x04400034 */
         return m->vi.y_scale & 0x0FFF0FFFu;
     default:
         return 0;
@@ -336,6 +356,7 @@ bool rl_n64_framebuffer(rl_n64 *m, uint8_t *rgb, uint32_t *width, uint32_t *heig
 }
 
 /** @brief Draws the lines of the picture the window and scale registers describe into the output, the lines of the other field kept as they were when VI interlaces. */
+/* coverage: n64/modes vi.scale-window */
 static void refresh(rl_n64 *m)
 {
     uint32_t hscan_start = m->pal ? 128u : 108u, vscan_start = m->pal ? 44u : 34u;
@@ -388,6 +409,7 @@ static void refresh(rl_n64 *m)
     m->vi.screen_ready = true;
 }
 
+/* coverage: n64/modes vi.resolution */
 void rl_n64_scanout_shown(const rl_n64 *m, uint32_t width, uint32_t height, uint32_t *shown_width,
                           uint32_t *shown_height)
 {

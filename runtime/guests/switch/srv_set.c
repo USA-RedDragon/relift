@@ -34,6 +34,7 @@ static const uint8_t k_firmware[3] = { 19, 0, 0 };
 #define LEGACY_LANGUAGE_MAX 0xFu
 #define DEFAULT_LANGUAGE 1u
 
+/* coverage:region switch/ipc kind=entries prefix=set:sys: args=1,2 args.G=1 */
 #define SLOT_LIST(X, G)                                                                                        \
     X(7, 8, 1, "LockScreenFlag")                                                                               \
     X(25, 26, 1, "ConsoleInformationUploadFlag")                                                               \
@@ -114,6 +115,7 @@ static const uint8_t k_firmware[3] = { 19, 0, 0 };
     G(149, 64, "RebootlessSystemUpdateVersion")                                                                \
     G(174, 20, "HomeMenuScheme")                                                                               \
     G(90, 16, "MiiAuthorId")
+/* coverage:end */
 
 typedef struct slot_def {
     uint16_t get, set;
@@ -308,6 +310,7 @@ static rl_result sys_set_nickname(rl_ipc_req *r)
     return KR_SUCCESS;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=set: */
 static const rl_ipc_cmd set_cmds[] = {
     { 0, "GetLanguageCode", set_get_language_code },
     { 1, "GetAvailableLanguageCodes", set_get_available_language_codes },
@@ -319,6 +322,7 @@ static const rl_ipc_cmd set_cmds[] = {
     { 8, "GetQuestFlag", set_get_quest_flag },
     { 11, "GetDeviceNickName", get_nickname },
 };
+/* coverage:end */
 
 static const rl_ipc_class set_class = { "set", set_cmds, sizeof set_cmds / sizeof set_cmds[0], 0x1000, NULL };
 
@@ -508,6 +512,7 @@ static rl_result sys_item_value(rl_ipc_req *r)
 #define CMD_RW(g, s, n, nm) { (g), "Get" nm, slot_get }, { (s), "Set" nm, slot_set },
 #define CMD_G(g, n, nm) { (g), "Get" nm, slot_get },
 
+/* coverage:region switch/ipc kind=entries prefix=set:sys: */
 static const rl_ipc_cmd sys_cmds[] = {
     SLOT_LIST(CMD_RW, CMD_G){ 0, "SetLanguageCode", sys_set_language_code },
     { 3, "GetFirmwareVersion", sys_firmware_version },
@@ -531,6 +536,7 @@ static const rl_ipc_cmd sys_cmds[] = {
     { 94, "GetFatalDirtyFlags", sys_dirty_flags },
     { 140, "GetHostFsMountPoint", sys_get_host_fs_mount_point },
 };
+/* coverage:end */
 
 static const rl_ipc_class sys_class = { "set:sys", sys_cmds, sizeof sys_cmds / sizeof sys_cmds[0], 0x1000, NULL };
 

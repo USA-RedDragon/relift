@@ -37,10 +37,12 @@ typedef struct bg_out {
 
 static uint8_t vram_at(const sms_vdp *v, uint32_t a) { return v->vram[a & 0x3FFFu]; }
 
+/* coverage: sms/modes vdp.ntsc vdp.pal */
 uint32_t sms_vdp_lines(const sms_vdp *v) { return v->pal ? 313u : 262u; }
 
 uint32_t sms_vdp_vlines(const sms_vdp *v)
 {
+    /* coverage: sms/modes vdp.rev */
     if (v->revision == 1)
         return 192;
     switch (v->video_mode) {
@@ -120,6 +122,7 @@ static void graphics3(const sms_vdp *v, unsigned hoffset, unsigned voffset, unsi
 {
     if (hoffset < (v->latch_hscroll & 7u))
         return;
+    /* coverage: sms/modes vdp.scroll */
     if (!v->hscroll_lock || voffset >= 16)
         hoffset = (hoffset - v->latch_hscroll) & 0xFFu;
     if (!v->vscroll_lock || hoffset <= 191)
@@ -157,26 +160,33 @@ static void graphics3(const sms_vdp *v, unsigned hoffset, unsigned voffset, unsi
         o->priority = 0;
 }
 
+/* coverage: sms/modes vdp.mode1 vdp.mode3 */
 static void background(const sms_vdp *v, unsigned x, unsigned y, bg_out *o)
 {
     memset(o, 0, sizeof *o);
     switch (v->video_mode) {
     case 0x0:
+        /* coverage: sms/modes vdp.mode0 */
         graphics1(v, x, y, o);
         return;
     case 0x2:
+        /* coverage: sms/modes vdp.mode2 */
         graphics2(v, x, y, o);
         return;
     case 0x8:
     case 0xA:
     case 0xC:
+    /* coverage: sms/modes vdp.invalid */
     case 0xF:
+        /* coverage: sms/modes vdp.mode4 */
         graphics3(v, x, y, 192, o);
         return;
     case 0xB:
+        /* coverage: sms/modes vdp.mode4.224 */
         graphics3(v, x, y, 224, o);
         return;
     case 0xE:
+        /* coverage: sms/modes vdp.mode4.240 */
         graphics3(v, x, y, 240, o);
         return;
     default:
@@ -228,6 +238,7 @@ static void sprite_setup(sms_vdp *v, unsigned voffset)
             y -= 0x100;
         int x = vram_at(v, attr + 0x80u + (index << 1));
         uint8_t pattern = vram_at(v, attr + 0x81u + (index << 1));
+        /* coverage: sms/modes vdp.sprshift */
         if (v->sprite_shift)
             x -= 8;
         y += 1;
@@ -258,6 +269,7 @@ static uint8_t sprite_tms(sms_vdp *v, unsigned hoffset, unsigned voffset)
         a |= (uint32_t)(v->sprite_pattern & 7u) << 11;
         if ((vram_at(v, a) >> ((x ^ 7u) & 7u)) & 1u) {
             if (out && v->display) {
+                /* coverage: sms/modes vdp.collision */
                 v->collision = true;
                 break;
             }
@@ -267,6 +279,7 @@ static uint8_t sprite_tms(sms_vdp *v, unsigned hoffset, unsigned voffset)
     return out;
 }
 
+/* coverage: sms/modes vdp.sprites */
 static uint8_t sprite_m4(sms_vdp *v, unsigned hoffset, unsigned voffset)
 {
     uint8_t out = 0;
@@ -332,7 +345,9 @@ uint16_t sms_vdp_palette(const sms_vdp *v, unsigned index)
     bool m4 = v->video_mode & 8u;
     switch (v->mode) {
     case SMS_VDP_MS:
+        /* coverage: sms/registers vdp:cram */
         return m4 ? (uint16_t)(v->cram[index] & 0x3Fu) : tms_colors[index & 15u];
+    /* coverage: sms/modes vdp.ggms */
     case SMS_VDP_GG_MS:
         return widen(m4 ? (uint8_t)(v->cram[index] & 0x3Fu) : tms_colors[index & 15u]);
     case SMS_VDP_GG:
@@ -347,6 +362,7 @@ static void pixel(sms_vdp *v, unsigned x, unsigned y)
     background(v, x, y, &bg);
     uint8_t sp = sprite(v, x, y);
     uint16_t color = sms_vdp_palette(v, 16u | v->backdrop);
+    /* coverage: sms/modes vdp.leftblank */
     if (v->display && (!v->left_clip || x >= 8)) {
         if (bg.priority || !sp)
             color = sms_vdp_palette(v, (unsigned)bg.palette << 4 | bg.color);
@@ -373,6 +389,7 @@ static void line_start(sms_vdp *v)
     }
     uint32_t vl = sms_vdp_vlines(v);
     if (vc <= vl) {
+        /* coverage: sms/modes vdp.lineirq */
         if (v->line_counter-- == 0) {
             v->line_counter = v->line_coincidence;
             v->line_pending = true;
@@ -382,6 +399,7 @@ static void line_start(sms_vdp *v)
         v->line_counter = v->line_coincidence;
     }
     if (vc == vl + 1) {
+        /* coverage: sms/modes vdp.frameirq */
         v->frame_pending = true;
         poll(v);
     }
@@ -392,6 +410,7 @@ static void line_start(sms_vdp *v)
     }
 }
 
+/* coverage: sms/registers vdp:vramdma */
 void sms_vdp_run(sms_vdp *v, uint64_t last)
 {
     while (v->pos <= last) {
@@ -474,6 +493,7 @@ uint64_t sms_vdp_frame_edge(const sms_vdp *v)
 
 /* Ports. */
 
+/* coverage: sms/registers vdp:vcounter */
 uint8_t sms_vdp_vcounter(const sms_vdp *v)
 {
     uint32_t vc = v->vcounter;
@@ -498,6 +518,7 @@ uint8_t sms_vdp_vcounter(const sms_vdp *v)
     }
 }
 
+/* coverage: sms/registers vdp:hcounter */
 uint8_t sms_vdp_hcounter(const sms_vdp *v)
 {
     uint32_t h = v->latch_hcounter;
@@ -508,6 +529,7 @@ uint8_t sms_vdp_hcounter(const sms_vdp *v)
 
 void sms_vdp_latch_h(sms_vdp *v) { v->latch_hcounter = v->hcounter; }
 
+/* coverage: sms/modes vdp.ccounter */
 uint16_t sms_vdp_ccounter(const sms_vdp *v) { return v->ccounter; }
 
 uint8_t sms_vdp_data_read(sms_vdp *v)
@@ -519,6 +541,7 @@ uint8_t sms_vdp_data_read(sms_vdp *v)
     return data;
 }
 
+/* coverage: sms/registers vdp:status */
 uint8_t sms_vdp_status(sms_vdp *v)
 {
     v->latch_control = false;
@@ -533,12 +556,15 @@ uint8_t sms_vdp_status(sms_vdp *v)
     return data;
 }
 
+/* coverage: sms/registers vdp:data */
 void sms_vdp_data_write(sms_vdp *v, uint8_t data)
 {
     v->latch_control = false;
     v->latch_vram = data;
     if (v->code <= 2) {
+        /* coverage: sms/registers vdp:vram */
         v->vram[v->address & 0x3FFFu] = data;
+    /* coverage: sms/modes vdp.gg */
     } else if (v->mode == SMS_VDP_GG) {
         if (!(v->address & 1u))
             v->latch_cram = data;
@@ -554,6 +580,7 @@ static void register_write(sms_vdp *v, unsigned reg, uint8_t data)
 {
     switch (reg) {
     case 0x0:
+        /* coverage: sms/registers vdp:r0 */
         v->external_sync = data & 1u;
         v->video_mode = (uint8_t)((v->video_mode & ~0x0Au) | (data & 2u) | ((data >> 2) & 1u) << 3);
         v->sprite_shift = (data >> 3) & 1u;
@@ -565,6 +592,7 @@ static void register_write(sms_vdp *v, unsigned reg, uint8_t data)
         poll(v);
         return;
     case 0x1:
+        /* coverage: sms/registers vdp:r1 */
         v->sprite_zoom = data & 1u;
         v->sprite_size = (data >> 1) & 1u;
         v->video_mode = (uint8_t)((v->video_mode & ~0x05u) | ((data >> 3) & 1u) << 2 | ((data >> 4) & 1u));
@@ -574,30 +602,39 @@ static void register_write(sms_vdp *v, unsigned reg, uint8_t data)
         poll(v);
         return;
     case 0x2:
+        /* coverage: sms/registers vdp:r2 */
         v->name_table = data & 15u;
         return;
     case 0x3:
+        /* coverage: sms/registers vdp:r3 */
         v->color_table = data;
         return;
     case 0x4:
+        /* coverage: sms/registers vdp:r4 */
         v->pattern_table = data & 7u;
         return;
     case 0x5:
+        /* coverage: sms/registers vdp:r5 */
         v->sprite_attr = data & 0x7Fu;
         return;
     case 0x6:
+        /* coverage: sms/registers vdp:r6 */
         v->sprite_pattern = data & 7u;
         return;
     case 0x7:
+        /* coverage: sms/registers vdp:r7 */
         v->backdrop = data & 15u;
         return;
     case 0x8:
+        /* coverage: sms/registers vdp:r8 */
         v->hscroll = data;
         return;
     case 0x9:
+        /* coverage: sms/registers vdp:r9 */
         v->vscroll = data;
         return;
     case 0xA:
+        /* coverage: sms/registers vdp:r10 */
         v->line_coincidence = data;
         return;
     default:
@@ -605,6 +642,7 @@ static void register_write(sms_vdp *v, unsigned reg, uint8_t data)
     }
 }
 
+/* coverage: sms/registers vdp:control */
 void sms_vdp_control(sms_vdp *v, uint8_t data)
 {
     if (!v->latch_control) {

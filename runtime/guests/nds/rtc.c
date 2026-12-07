@@ -248,6 +248,7 @@ uint32_t nds_rtc_read(rl_nds *m, uint64_t now)
     return v;
 }
 
+/* coverage: nds/registers arm7:0x04000138 */
 void nds_rtc_write(rl_nds *m, uint32_t v, uint32_t mask, uint64_t now)
 {
     nds_rtc *r = &m->rtc;

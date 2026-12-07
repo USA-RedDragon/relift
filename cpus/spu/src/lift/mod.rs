@@ -2,6 +2,7 @@
 //! from the Sail model (`generated.rs`, see `cpus/spu/gen/README.md`).
 //!
 //! One instruction is one block. Local store addresses are IR addresses
+// coverage: ps3/modules spu.ls
 //! from 0 to [`crate::LS_SIZE`]: the runtime runs the block with the
 //! SPU thread's local store as its memory, so an access is the SPU's own
 //! 16-byte aligned quadword, big-endian.
@@ -46,12 +47,14 @@ pub const FP_UNKNOWN: u32 = 0x400;
 /// stops at the instruction, as the console's does.
 pub const INVALID: u32 = 0x500;
 
+// coverage: ps3/modules spu.channel-lift
 /// `spu.rdch(ca: u8) -> u128`: reads channel `ca` (may wait).
 pub const RDCH: &str = "spu.rdch";
 /// `spu.wrch(ca: u8, v: u128)`: writes channel `ca` (may wait).
 pub const WRCH: &str = "spu.wrch";
 /// `spu.rchcnt(ca: u8) -> u32`: the count of channel `ca`.
 pub const RCHCNT: &str = "spu.rchcnt";
+// coverage: ps3/modules spu.interrupts
 /// `spu.ext_cond() -> u1`: 1 when an SPU event is pending (`bisled`).
 pub const EXT_COND: &str = "spu.ext_cond";
 /// `spu.set_interrupts(taken: u8, enable: u8)`: when `taken` is 1,

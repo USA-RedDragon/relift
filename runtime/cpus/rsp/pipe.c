@@ -249,6 +249,7 @@ static void shift(rl_rsp_pipe_state *s, uint32_t r, uint32_t v, bool load)
 
 static uint32_t end(rl_rsp_pipe_state *s, const op *o)
 {
+    /* coverage: n64/modes rsp.pipeline-timing */
     uint32_t cycles = 1, n;
     n = (o->r_use & s->r[0]) ? 2 : (o->r_use & s->r[1]) ? 1 : 0;
     for (uint32_t i = 0; i < n; i++)

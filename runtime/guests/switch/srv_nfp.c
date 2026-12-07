@@ -52,6 +52,7 @@ static rl_result user_no_device(rl_ipc_req *r)
     return NFP_RESULT_DEVICE_NOT_FOUND;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=nfp:user:IUser: */
 static const rl_ipc_cmd user_cmds[] = {
     { 0, "Initialize", rl_srv_stub_ok },
     { 1, "Finalize", rl_srv_stub_ok },
@@ -71,6 +72,7 @@ static const rl_ipc_cmd user_cmds[] = {
     { 21, "GetNpadId", user_no_device },
     { 23, "AttachAvailabilityChangeEvent", user_attach_availability_event },
 };
+/* coverage:end */
 
 static const rl_ipc_class user_class = { "nn::nfc::detail::IUser", user_cmds, sizeof user_cmds / sizeof user_cmds[0], 0,
                                          NULL };
@@ -82,9 +84,11 @@ static rl_result create_user_interface(rl_ipc_req *r)
     return o ? rl_ipc_push_object(r, o) : KR_OUT_OF_RESOURCE;
 }
 
+/* coverage:region switch/ipc kind=entries prefix=nfp:user: */
 static const rl_ipc_cmd manager_cmds[] = {
     { 0, "CreateUserInterface", create_user_interface },
 };
+/* coverage:end */
 
 static const rl_ipc_class manager_class = { "nn::nfc::detail::IUserManager", manager_cmds,
                                             sizeof manager_cmds / sizeof manager_cmds[0], 0, NULL };

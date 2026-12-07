@@ -15,7 +15,11 @@ static void select_banks(rl_gb *g)
     g->bank1 = 1;
     g->rambank = 0;
     switch (g->cart.mbc) {
+    /* coverage: gb/registers mbc1:0x0000 mbc1:0x2000 mbc1:0x4000 mbc1:0x6000 */
+    /* coverage: gb/modes map.mbc1 */
     case RL_GB_MBC1: {
+        /* coverage: gb/registers mbc1m:0x2000 mbc1m:0x4000 */
+        /* coverage: gb/modes map.mbc1m */
         uint32_t bits = g->cart.multicart ? 4u : 5u;
         uint32_t low = g->rom_reg & 0x1Fu;
         if (low == 0)
@@ -27,17 +31,27 @@ static void select_banks(rl_gb *g)
         g->rambank = g->mode ? g->ram_reg & 3u : 0;
         break;
     }
+    /* coverage: gb/registers mbc2:0x0000 mbc2:0x0100 */
+    /* coverage: gb/modes map.mbc2 */
     case RL_GB_MBC2:
         g->bank1 = g->rom_reg & 0xFu ? g->rom_reg & 0xFu : 1u;
         break;
+    /* coverage: gb/registers mbc3:0x0000 mbc3:0x2000 */
+    /* coverage: gb/modes map.mbc3 */
     case RL_GB_MBC3:
         g->bank1 = g->rom_reg & 0x7Fu ? g->rom_reg & 0x7Fu : 1u;
+        /* coverage: gb/registers mbc3:0x4000 */
+        /* coverage: gb/modes map.mbc30 */
         g->rambank = g->ram_reg & 3u;
         break;
+    /* coverage: gb/registers mbc5:0x0000 mbc5:0x2000 mbc5:0x3000 */
+    /* coverage: gb/modes map.mbc5 */
     case RL_GB_MBC5:
         g->bank1 = g->rom_reg & 0x1FFu;
         g->rambank = g->ram_reg & (g->cart.rumble ? 7u : 0xFu);
         break;
+    /* coverage: gb/registers rom:0x0000 */
+    /* coverage: gb/modes map.rom */
     default:
         break;
     }
@@ -64,6 +78,7 @@ void gb_remap(rl_gb *g)
     const uint8_t *rom = g->cart.rom;
     for (unsigned i = 0; i < 4; i++) {
         g->rd[i] = rom + (size_t)g->bank0 * GB_ROM_BANK + i * 0x1000u;
+        /* coverage: gb/registers 0x4000 */
         g->rd[4 + i] = rom + (size_t)g->bank1 * GB_ROM_BANK + i * 0x1000u;
     }
     g->rd[8] = g->vram + g->vbk * 0x2000u;
@@ -126,6 +141,7 @@ void gb_mbc_write(rl_gb *g, uint16_t addr, uint8_t value)
         else if (addr < 0x6000)
             g->ram_reg = value & 0xFu;
         else {
+            /* coverage: gb/registers mbc3:0x6000 */
             if (g->cart.rtc && g->rtc.latch_last == 0 && value == 1) {
                 gb_rtc_update(g);
                 for (unsigned r = 0; r < 5; r++)
@@ -143,6 +159,7 @@ void gb_mbc_write(rl_gb *g, uint16_t addr, uint8_t value)
             g->rom_reg = (g->rom_reg & 0xFFu) | ((uint32_t)(value & 1u) << 8);
         else if (addr < 0x6000) {
             g->ram_reg = value & 0xFu;
+            /* coverage: gb/registers mbc5:0x4000 */
             g->rumble = g->cart.rumble && (value & 8u) != 0;
         }
         break;
@@ -165,12 +182,14 @@ uint8_t gb_ram_read(rl_gb *g, uint16_t addr)
     return g->ram[ram_index(g, addr)];
 }
 
+/* coverage: gb/registers 0xA000 */
 void gb_ram_write(rl_gb *g, uint16_t addr, uint8_t value)
 {
     if (!g->ram_enable)
         return;
     g->dirty = true;
     if (g->cart.mbc == RL_GB_MBC2) {
+        /* coverage: gb/registers mbc2:0xA000 */
         g->ram[addr & 0x1FFu] = value & 0xFu;
         return;
     }
