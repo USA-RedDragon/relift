@@ -167,7 +167,14 @@ TEST(gxvk_keeps_the_nearer_quad_with_z_less_and_update)
     quad qb = { -1, -1, 1, 1, 0.75f, { 0, 0, 0, 1 } };
     scene_init(&a, &qa);
     scene_init(&b, &qb);
-    a.regs[0x1100 + 0x40] = b.regs[0x1100 + 0x40] = 1 | 1u << 1 | 1u << 4; /* enable, LESS, update */
+    /* The EFB starts at depth 0: a quad tested LEQUAL is not drawn. */
+    a.regs[0x1100 + 0x40] = 1 | 3u << 1 | 1u << 4; /* enable, LEQUAL, update */
+    rl_gxvk_draw(g, &a.d);
+    uint8_t p0[4];
+    CHECK(rl_gxvk_read_efb(g, 480, 396, 1, 1, p0, NULL));
+    CHECK_EQ(p0[0], 0);
+    a.regs[0x1100 + 0x40] = 1 | 7u << 1 | 1u << 4; /* enable, ALWAYS, update */
+    b.regs[0x1100 + 0x40] = 1 | 1u << 1 | 1u << 4; /* enable, LESS, update */
     rl_gxvk_draw(g, &a.d);
     rl_gxvk_draw(g, &b.d);
     uint8_t p[4];

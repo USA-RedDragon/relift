@@ -1032,7 +1032,9 @@ static bool setup(rl_gxvk *g)
     if (!sampler(g, &m0))
         return false;
 
-    /* The EFB's layouts, a cleared EFB (colour 0, depth 1) and the placeholder texture, in the first batch. */
+    /* The EFB's layouts, a zeroed EFB (colour 0, depth 0: the power-on contents are undefined on the console; Dolphin's
+ * software renderer, the oracle, starts from zeros, SWEfbInterface.cpp:24, and a copy clears depth only with z update
+ * on, so a program that never does reads them) and the placeholder texture, in the first batch. */
     if (!begin(g))
         return false;
     barrier(g, g->cmd_draw, g->color, RLVK_IMAGE_ASPECT_COLOR_BIT, RLVK_IMAGE_LAYOUT_UNDEFINED,
@@ -1042,7 +1044,7 @@ static bool setup(rl_gxvk *g)
             GXV_LAYOUT_DEPTH_STENCIL_ATTACHMENT, GXV_STAGE_TOP_OF_PIPE, 0,
             GXV_STAGE_EARLY_FRAGMENT_TESTS | GXV_STAGE_LATE_FRAGMENT_TESTS, GXV_ACCESS_DEPTH_STENCIL_WRITE);
     gxv_rect2d all = { 0, 0, RL_GXVK_EFB_W, RL_GXVK_EFB_H };
-    record_clear(g, &all, true, true, 0, 0xFFFFFF);
+    record_clear(g, &all, true, true, 0, 0);
     static const uint8_t zero[4] = { 0, 0, 0, 0 };
     tex_upload(g, &g->dummy, zero);
     return flush(g);
