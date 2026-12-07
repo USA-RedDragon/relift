@@ -97,6 +97,11 @@ static uint32_t do_printf(rl_ctx *c, uint32_t fmt, uint32_t next_arg)
             while (rb(c, p) >= '0' && rb(c, p) <= '9')
                 width = width * 10 + (rb(c, p++) - '0');
         }
+        /* The BIOS takes a '-' after the width as the left-justify flag too (ps1-tests cpu/access-time prints "%2d.%2-d" and its capture shows the value left-justified). */
+        if (rb(c, p) == '-') {
+            left = true;
+            p++;
+        }
         if (rb(c, p) == '.') {
             haveprec = true;
             p++;
