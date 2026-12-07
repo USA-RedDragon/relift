@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""exampare.py NAME OURS_DIR DOLPHIN_DIR OUT_DIR [FRAMES]
+
+relift copy N is compared with Dolphin dump N-1 and its neighbours N-4..N+2 (the two emulators number the first
+frames differently and animations step once a frame); the best match is reported with its offset. Per frame: mean
+absolute difference per channel, the share of pixels off by more than 8 and by more than 32. Writes a side-by-side
+PNG (relift | Dolphin | difference x4) per frame into OUT_DIR. relift's frame is 640x480, Dolphin's 640x528 (rows
+stretched; each Dolphin row takes relift's row floor((y + 0.5) * 480 / 528)). Prints one TSV line per frame:
+name, frame, dolphin_frame, mean, over8, over32."""
+import os, sys
+import numpy as np
+from PIL import Image
+
+name, ours, dol, out = sys.argv[1:5]
+frames = [int(x) for x in sys.argv[5].split(",")] if len(sys.argv) > 5 else [2, 31, 61]
+os.makedirs(out, exist_ok=True)
+
+
+def load(p):
+    return np.asarray(Image.open(p).convert("RGB")).astype(int)
+
+
+for n in frames:
+    a_p = os.path.join(ours, "gc-frame-%d.png" % n)
+    if not os.path.exists(a_p):
+        print("%s\t%d\t-\tMISSING-OURS" % (name, n))
+        continue
+    a = load(a_p)
+    best = None
+    for k in range(n - 4, n + 3):
+        d_p = os.path.join(dol, "framedump_%d.png" % k)
+        if k < 1 or not os.path.exists(d_p):
+            continue
+        d = load(d_p)
+        rows = [min(a.shape[0] - 1, (2 * y + 1) * a.shape[0] // (2 * d.shape[0])) for y in range(d.shape[0])]
+        diff = np.abs(a[rows] - d)
+        m = diff.mean()
+        if best is None or m < best[0]:
+            best = (m, k, a[rows], d, diff)
+    if best is None:
+        print("%s\t%d\t-\tMISSING-DOLPHIN" % (name, n))
+        continue
+    m, k, a2, d, diff = best
+    worst = diff.max(axis=2)
+    print("%s\t%d\t%d\t%.3f\t%.4f\t%.4f" % (name, n, k, m, (worst > 8).mean(), (worst > 32).mean()))
+    sbs = np.concatenate([a2, d, np.clip(diff * 4, 0, 255)], axis=1).astype(np.uint8)
+    Image.fromarray(sbs).resize((sbs.shape[1] // 2, sbs.shape[0] // 2)).save(os.path.join(out, "%s-%d.png" % (name, n)))
