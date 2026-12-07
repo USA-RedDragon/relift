@@ -12,6 +12,8 @@
 #define ALPHA_FUNC_SPEC 0x400u
 /** @brief The specialization constant id of a fragment program's own alpha to coverage, its samples (the translator's A2C_SPEC). */
 #define A2C_SPEC 0x401u
+/** @brief The specialization constant id of a Switch 1 program's SR_Y_DIRECTION, the bits of 1.0 or -1.0 (the translator's Y_DIRECTION_SPEC). */
+#define Y_DIRECTION_SPEC 0x402u
 /** @brief The first specialization constant id of a fetch's texture kind (the translator's TEXTURE_FETCH_KIND_SPEC). */
 #define NVN_FETCH_KIND_SPEC 0x500u
 /** @brief The value of a fetch kind constant that has the program read the kind at run time (KIND_AT_RUN_TIME). */
@@ -119,6 +121,8 @@ typedef struct nvn_module {
     uint8_t xfb_select[4][512];
     /** @brief The program computes the console's alpha to coverage mask itself (A2C_SPEC). */
     bool a2c;
+    /** @brief The program reads SR_Y_DIRECTION (Y_DIRECTION_SPEC). */
+    bool y_direction;
     /** @brief Its interface records (nvn_shader_iface), as many as the translation has. */
     nvn_iface_rec *recs;
     uint32_t nrecs;
@@ -178,6 +182,13 @@ uint32_t nvn_modules_held(void);
  * its dimension 2D. The values a draw sets for textures it binds replace them.
  */
 void nvn_module_default_spec(const nvn_module *m, uint32_t *n, VkSpecializationMapEntry *map, uint32_t *vals);
+/**
+ * @brief The bits of SR_Y_DIRECTION for the window origin mode origin: -1.0 where the draw negates Y (the lower-left
+ * origin, NVN's default), 1.0 for NVN_ORIGIN_UPPER_LEFT.
+ */
+uint32_t nvn_y_direction_bits(uint32_t origin);
+/** @brief Appends m's Y_DIRECTION_SPEC, the device's current origin mode's value, when m reads SR_Y_DIRECTION. */
+void nvn_module_origin_spec(const nvn_module *m, uint32_t *n, VkSpecializationMapEntry *map, uint32_t *vals);
 
 /**
  * @brief The last stage before the rasterizer among a draw's programs mods (by NVNshaderStage, 0 vertex to 4
