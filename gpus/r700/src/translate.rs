@@ -24,8 +24,20 @@
 //! * Constants: the constant file (`UniformRegister` mode) is set 0
 //!   binding 0, 256 × `uvec4`; kcache bank `b` (`UniformBlock` mode, §4.6.4)
 //!   is set 0 binding `1 + b`, 4096 × `uvec4`. Words are host order.
+//! * Flow control (§3.6, §3.7): the stage's SQ_LOOP_CONST_n and
+//!   SQ_BOOL_CONST are the uniform at [`FLOW_CONSTS_BINDING`].
+//!
+//! Flow control runs per invocation: each invocation is a thread group of
+//! one pixel, with its own active state (Active, InactiveBranch,
+//! InactiveContinue, InactiveBreak; §3.6.1), stack, loop state (count,
+//! aL, increment) and call depth in function variables. A program with
+//! flow control becomes a loop over a CF program counter with a switch on
+//! it, one case per CF instruction, each doing what the instruction's page
+//! in §9.1 says for a group whose only pixel is this one (so "jump if all
+//! pixels fail" jumps when this pixel fails). Straight-line programs keep
+//! the plain form.
 
-use crate::decode::{AluClause, AluGroup, AluInst, Cf, CfKind, Program, Slot, Src};
+use crate::decode::{AluClause, AluGroup, AluInst, Cf, CfKind, Cond, Program, Slot, Src};
 use crate::gfd::{PixelShader, VertexShader};
 use crate::isa::{self, Unit, sel};
 use relift_gpu_nv::spirv::{Module, glsl, inst, op, str_words};
@@ -120,6 +132,13 @@ pub const FETCH_BUFFER_BINDING: u32 = 32;
 /// The first fetch resource of the vertex shader's attribute buffers.
 pub const FETCH_RESOURCE_BASE: u32 = 160;
 pub const FETCH_SLOTS: u32 = 16;
+/// Flow-control constants (uniform, this binding of the stage's set): 9
+/// `uvec4`. SQ_LOOP_CONST_n of the stage (n = 0..31: the pixel shader's
+/// SQ_LOOP_CONST_0..31, the vertex shader's 32..63) is element `n / 4`,
+/// component `n % 4` (COUNT [11:0], INIT [23:12], INC [31:24]; a DX10 loop
+/// ignores it); element 8.x is the stage's SQ_BOOL_CONST (boolean `b` is
+/// bit `b`).
+pub const FLOW_CONSTS_BINDING: u32 = 31;
 
 /// The KAT buffer: set 0, this binding, 128 × `uvec4`. Elements 0..63 are
 /// inputs by location (VertexIndex in 62.x, InstanceIndex in 63.x),
@@ -235,7 +254,40 @@ struct Tx<'a> {
     fetch_consts: Option<u32>,
     fetch_buffers: BTreeMap<u32, u32>,
     norm_tables: BTreeMap<(u32, bool), u32>,
+    /// Per-invocation flow state, for programs with flow control.
+    flow: Option<Flow>,
+    flow_consts: Option<u32>,
+    /// The clause's predicate bit (§4.10), 1 or 0.
+    pred: Option<u32>,
+    /// The enable of the ALU instruction being translated (PRED_SEL).
+    cur_en: Option<u32>,
+    pending_pred: Option<(u32, u32)>,
 }
+
+/// Function variables of the flow state (all `u32`).
+#[derive(Clone, Copy)]
+struct Flow {
+    /// 0 Active, 1 InactiveBranch, 2 InactiveContinue, 3 InactiveBreak.
+    state: u32,
+    depth: u32,
+    /// `uvec4[len]`: (state, count or return index, aL or call depth,
+    /// increment | loop base << 8).
+    stack: u32,
+    len: u32,
+    pc: u32,
+    running: u32,
+    count: u32,
+    al: u32,
+    inc: u32,
+    /// The stack depth inside the innermost loop.
+    lbase: u32,
+    call_depth: u32,
+}
+
+const ACTIVE: u32 = 0;
+const INACTIVE_BRANCH: u32 = 1;
+const INACTIVE_CONTINUE: u32 = 2;
+const INACTIVE_BREAK: u32 = 3;
 
 impl<'a> Tx<'a> {
     fn new(o: &'a Options) -> Tx<'a> {
@@ -268,6 +320,11 @@ impl<'a> Tx<'a> {
             fetch_consts: None,
             fetch_buffers: BTreeMap::new(),
             norm_tables: BTreeMap::new(),
+            flow: None,
+            flow_consts: None,
+            pred: None,
+            cur_en: None,
+            pending_pred: None,
         }
     }
 
@@ -474,11 +531,39 @@ impl<'a> Tx<'a> {
         cs: &ClauseState,
         literals: &[u32],
         three: bool,
+        index_mode: u32,
     ) -> Result<u32, Error> {
-        if s.rel {
-            return unsupported("relative source addressing (§4.6.1)");
-        }
+        let al = if s.rel {
+            match (index_mode, s.sel) {
+                (4, 0..=sel::GPR_LAST | 256..=511) => Some(self.loop_index()?),
+                _ => {
+                    return unsupported(format!(
+                        "relative source with INDEX_MODE {index_mode} (§4.6.1)"
+                    ));
+                }
+            }
+        } else {
+            None
+        };
         let bits = match s.sel {
+            0..=sel::GPR_LAST if al.is_some() => {
+                let idx = self.add_k(al.unwrap(), s.sel);
+                self.load_dyn(idx, s.chan)
+            }
+            256..=511 if al.is_some() => {
+                let var = self.cfile_var();
+                let idx = self.add_k(al.unwrap(), s.sel - sel::CFILE);
+                // Outside c[0..255] reads 0 (relift's choice).
+                let k255 = self.cu(255);
+                let i = self.ext(self.u32t, glsl::U_MIN, &[idx, k255]);
+                let pt = self.m.t_ptr(STORAGE_UNIFORM, self.u32t);
+                let z = self.cu(0);
+                let c = self.cu(s.chan);
+                let p = self.m.emit(op::ACCESS_CHAIN, pt, &[var, z, i, c]);
+                let v = self.m.emit(op::LOAD, self.u32t, &[p]);
+                let inside = self.cmp(op::U_LESS_THAN_EQUAL, idx, k255);
+                self.sel(inside, v, z)
+            }
             0..=sel::GPR_LAST => self.load(s.sel, s.chan),
             128..=191 => {
                 let bank_i = usize::from(s.sel >= sel::KCACHE1);
@@ -512,14 +597,7 @@ impl<'a> Tx<'a> {
                 self.uniform_word(var, kc.addr * 16 + k, s.chan)
             }
             256..=511 => {
-                let var = match self.cfile {
-                    Some(v) => v,
-                    None => {
-                        let v = self.uniform_vec4_array(256, 0);
-                        self.cfile = Some(v);
-                        v
-                    }
-                };
+                let var = self.cfile_var();
                 self.uniform_word(var, s.sel - sel::CFILE, s.chan)
             }
             sel::ZERO => self.cu(0),
@@ -932,6 +1010,18 @@ impl<'a> Tx<'a> {
         } else {
             self.cmp(o, s[0], s[1])
         };
+        // A predicated-off KILL has no effect (§4.10).
+        let c = match self.cur_en {
+            Some(en) => self.m.emit(op::LOGICAL_AND, self.boolt, &[c, en]),
+            None => c,
+        };
+        self.kill_if(c);
+        // Surviving pixels see 0.0.
+        Ok((self.cu(0), true))
+    }
+
+    /// Ends the pixel where `c` holds (KAT form: marks it killed).
+    fn kill_if(&mut self, c: u32) {
         let kill = self.m.id();
         let cont = self.m.id();
         self.m.emit_void(op::SELECTION_MERGE, &[cont, 0]);
@@ -947,8 +1037,6 @@ impl<'a> Tx<'a> {
         }
         self.m.emit_void(op::LABEL, &[cont]);
         self.killed = true;
-        // Surviving pixels see 0.0.
-        Ok((self.cu(0), true))
     }
 
     fn omod_clamp(&mut self, i: &AluInst, r: u32) -> u32 {
@@ -983,23 +1071,53 @@ impl<'a> Tx<'a> {
     }
 
     fn group(&mut self, g: &AluGroup, cs: &mut ClauseState) -> Result<(), Error> {
+        // The predicate as the group starts: an update takes effect on the
+        // next group (§4.9.3).
+        let pred_now = if g.insts.iter().any(|(_, i)| i.pred_sel != 0) {
+            let pv = self.pred_var();
+            Some(self.vld(pv))
+        } else {
+            None
+        };
         // Read every source first (§4.3: one group runs in parallel).
         let mut srcs: Vec<Vec<u32>> = Vec::new();
+        let mut ens: Vec<Option<u32>> = Vec::new();
         for (_, i) in &g.insts {
-            if i.pred_sel != 0 {
-                return unsupported("predicated ALU instruction (§4.10)");
+            if i.dst_rel && i.index_mode != 4 {
+                return unsupported(format!(
+                    "relative destination with INDEX_MODE {} (§4.6.1)",
+                    i.index_mode
+                ));
             }
-            if i.dst_rel {
-                return unsupported("relative destination (§4.6.1)");
+            if (i.update_pred || i.update_exec_mask) && pred_set_op(i).is_none() {
+                return unsupported(format!("predicate update by {} (§4.9.3)", i.op.name));
             }
-            if i.update_pred || i.update_exec_mask {
-                return unsupported("predicate update (§4.9.3)");
+            if i.update_exec_mask && self.flow.is_none() {
+                return unsupported("exec mask update outside a flow program");
             }
+            // PRED_SEL (§10.2): 2 executes where the predicate is 0, 3
+            // where it is 1.
+            ens.push(match (i.pred_sel, pred_now) {
+                (0, _) => None,
+                (2 | 3, Some(p)) => {
+                    let want = self.cu(i.pred_sel - 2);
+                    Some(self.cmp(op::I_EQUAL, p, want))
+                }
+                _ => return unsupported("PRED_SEL 1 (reserved, §10.2)"),
+            });
             let mut v = Vec::new();
             for k in 0..i.op.srcs as usize {
-                v.push(self.src(&i.src[k], cs, &g.literals, i.op3)?);
+                v.push(self.src(&i.src[k], cs, &g.literals, i.op3, i.index_mode)?);
             }
             srcs.push(v);
+        }
+        if g.insts
+            .iter()
+            .filter(|(_, i)| pred_set_op(i).is_some())
+            .count()
+            > 1
+        {
+            return unsupported("two PRED_SET* in one group (§4.10)");
         }
         // Reductions: all four vector slots compute one value (§4.8.2.1).
         let red: Vec<usize> = g
@@ -1051,6 +1169,37 @@ impl<'a> Tx<'a> {
         }
         let mut results: Vec<Option<u32>> = Vec::new();
         for (k, (_, i)) in g.insts.iter().enumerate() {
+            self.cur_en = ens[k];
+            if let Some(kind) = pred_set_op(i) {
+                let (dst, exec) = self.pred_set(kind, &srcs[k]);
+                let en = ens[k];
+                if i.update_pred {
+                    let pv = self.pred_var();
+                    let one = self.cu(1);
+                    let zero = self.cu(0);
+                    let mut nb = self.sel(exec, one, zero);
+                    if let Some(en) = en {
+                        let old = pred_now.expect("predicate loaded");
+                        nb = self.sel(en, nb, old);
+                    }
+                    self.pending_pred = Some((pv, nb));
+                }
+                if i.update_exec_mask {
+                    // Active where the predicate executes, else
+                    // inactive-branch (§3.7 Table 3.7 ALU).
+                    let f = self.flow.expect("flow program");
+                    let a = self.cu(ACTIVE);
+                    let b = self.cu(INACTIVE_BRANCH);
+                    let mut ns = self.sel(exec, a, b);
+                    if let Some(en) = en {
+                        let old = self.vld(f.state);
+                        ns = self.sel(en, ns, old);
+                    }
+                    self.vst(f.state, ns);
+                }
+                results.push(Some(self.omod_clamp(i, dst)));
+                continue;
+            }
             let r = if i.op.unit == Unit::Reduction {
                 let r = reduced.expect("reduction value");
                 Some(self.omod_clamp(i, r))
@@ -1068,28 +1217,67 @@ impl<'a> Tx<'a> {
             };
             results.push(r);
         }
+        self.cur_en = None;
         // Writes: vector slots, then ALU.Trans, which wins a shared element
-        // (§4.9.2). Out-of-range GPRs are not written.
+        // (§4.9.2). Out-of-range GPRs are not written. A predicated-off
+        // instruction writes nothing (§4.10).
         let temps_from = 128 - self.o.clause_temps;
         let writable = |gpr: u32, o: &Options| gpr < o.num_gprs || gpr >= temps_from;
         let mut order: Vec<usize> = (0..g.insts.len()).collect();
         order.sort_by_key(|&k| g.insts[k].0 == Slot::T);
         for k in order {
             let (_, i) = &g.insts[k];
-            if let Some(r) = results[k]
-                && i.write_mask
-                && writable(i.dst_gpr, self.o)
-            {
-                self.store(i.dst_gpr, i.dst_elem, r);
+            let Some(r) = results[k] else { continue };
+            if !i.write_mask {
+                continue;
+            }
+            if i.dst_rel {
+                let al = self.loop_index()?;
+                let idx = self.add_k(al, i.dst_gpr);
+                self.store_dyn(idx, i.dst_elem, r, ens[k]);
+            } else if writable(i.dst_gpr, self.o) {
+                let v = match ens[k] {
+                    Some(en) => {
+                        let old = self.load(i.dst_gpr, i.dst_elem);
+                        self.sel(en, r, old)
+                    }
+                    None => r,
+                };
+                self.store(i.dst_gpr, i.dst_elem, v);
             }
         }
-        let mut pv = [None; 4];
-        let mut ps = None;
+        if let Some((pv, nb)) = self.pending_pred.take() {
+            self.vst(pv, nb);
+        }
+        // PV and PS keep their old values where the instruction is off.
+        let mut pv = cs.pv;
+        let mut ps = cs.ps;
         for (k, (slot, _)) in g.insts.iter().enumerate() {
+            let old = match slot {
+                Slot::T => ps,
+                s => pv[*s as usize],
+            };
+            let new = match (results[k], ens[k], old) {
+                (Some(r), Some(en), Some(o)) => Some(self.sel(en, r, o)),
+                (r, _, _) => r,
+            };
             match slot {
-                Slot::T => ps = results[k],
-                s => pv[*s as usize] = results[k],
+                Slot::T => ps = new,
+                s => pv[*s as usize] = new,
             }
+        }
+        // Slots no instruction ran on hold nothing (NOP, §4.9.4).
+        for (e, p) in pv.iter_mut().enumerate() {
+            if !g
+                .insts
+                .iter()
+                .any(|(s, _)| *s as usize == e && *s != Slot::T)
+            {
+                *p = None;
+            }
+        }
+        if !g.insts.iter().any(|(s, _)| *s == Slot::T) {
+            ps = None;
         }
         cs.pv = pv;
         cs.ps = ps;
@@ -1102,6 +1290,17 @@ impl<'a> Tx<'a> {
             ps: None,
             kcache: kc,
         };
+        // The predicate starts as the active mask (§4.10): the clause runs
+        // only for active pixels.
+        if c.groups.iter().any(|g| {
+            g.insts
+                .iter()
+                .any(|(_, i)| i.pred_sel != 0 || i.update_pred)
+        }) {
+            let pv = self.pred_var();
+            let one = self.cu(1);
+            self.vst(pv, one);
+        }
         for g in &c.groups {
             self.group(g, &mut cs)?;
         }
@@ -1228,6 +1427,326 @@ impl<'a> Tx<'a> {
             5 => Some(self.cu(0x3f80_0000)),
             _ => None,
         }
+    }
+}
+
+/// The kind of a predicate-setting instruction (§9.2 PRED_SET*).
+#[derive(Clone, Copy)]
+enum PredSet {
+    /// Compare src0 with src1: float, signed or unsigned.
+    Cmp(u16, bool),
+    Inv,
+    Pop,
+    Clr,
+    Restore,
+}
+
+fn pred_set_op(i: &AluInst) -> Option<PredSet> {
+    if i.op3 {
+        return None;
+    }
+    Some(match i.opcode {
+        30 => PredSet::Cmp(op::U_GREATER_THAN, false),
+        31 => PredSet::Cmp(op::U_GREATER_THAN_EQUAL, false),
+        32 => PredSet::Cmp(op::F_ORD_EQUAL, true),
+        33 => PredSet::Cmp(op::F_ORD_GREATER_THAN, true),
+        34 => PredSet::Cmp(op::F_ORD_GREATER_THAN_EQUAL, true),
+        // Unordered, as SETNE (§9.2).
+        35 => PredSet::Cmp(op::F_UNORD_NOT_EQUAL, true),
+        36 => PredSet::Inv,
+        37 => PredSet::Pop,
+        38 => PredSet::Clr,
+        39 => PredSet::Restore,
+        66 => PredSet::Cmp(op::I_EQUAL, false),
+        67 => PredSet::Cmp(op::S_GREATER_THAN, false),
+        68 => PredSet::Cmp(op::S_GREATER_THAN_EQUAL, false),
+        69 => PredSet::Cmp(op::I_NOT_EQUAL, false),
+        _ => return None,
+    })
+}
+
+impl Tx<'_> {
+    fn vld(&mut self, var: u32) -> u32 {
+        self.m.emit(op::LOAD, self.u32t, &[var])
+    }
+
+    fn vst(&mut self, var: u32, val: u32) {
+        self.m.emit_void(op::STORE, &[var, val]);
+    }
+
+    /// A `u32` function variable set to `init` at the start.
+    fn fvar(&mut self, init: u32) -> u32 {
+        let pt = self.m.t_ptr(STORAGE_FUNCTION, self.u32t);
+        let v = self.m.id();
+        inst(&mut self.prologue, op::VARIABLE, &[pt, v, STORAGE_FUNCTION]);
+        let c = self.cu(init);
+        self.inits.push((v, c));
+        v
+    }
+
+    fn pred_var(&mut self) -> u32 {
+        match self.pred {
+            Some(v) => v,
+            None => {
+                let v = self.fvar(1);
+                self.pred = Some(v);
+                v
+            }
+        }
+    }
+
+    fn cfile_var(&mut self) -> u32 {
+        match self.cfile {
+            Some(v) => v,
+            None => {
+                let v = self.uniform_vec4_array(256, 0);
+                self.cfile = Some(v);
+                v
+            }
+        }
+    }
+
+    fn add_k(&mut self, a: u32, k: u32) -> u32 {
+        let k = self.cu(k);
+        self.iadd(a, k)
+    }
+
+    /// The loop index aL (§3.7.3), inside a flow program.
+    fn loop_index(&mut self) -> Result<u32, Error> {
+        match self.flow {
+            Some(f) => Ok(self.vld(f.al)),
+            None => unsupported("loop-relative addressing outside a loop"),
+        }
+    }
+
+    /// GPR `idx` element `e` for a computed index: a declared GPR, or 0
+    /// past them (relift's choice; clause temporaries cannot be indexed,
+    /// §4.6.1).
+    fn load_dyn(&mut self, idx: u32, e: u32) -> u32 {
+        let mut acc = self.cu(0);
+        for g in 0..self.o.num_gprs.min(128) {
+            let v = self.load(g, e);
+            let k = self.cu(g);
+            let c = self.cmp(op::I_EQUAL, idx, k);
+            acc = self.sel(c, v, acc);
+        }
+        acc
+    }
+
+    /// Writes GPR `idx` element `e` for a computed index; past the
+    /// declared GPRs nothing is written.
+    fn store_dyn(&mut self, idx: u32, e: u32, val: u32, en: Option<u32>) {
+        for g in 0..self.o.num_gprs.min(128) {
+            let old = self.load(g, e);
+            let k = self.cu(g);
+            let mut c = self.cmp(op::I_EQUAL, idx, k);
+            if let Some(en) = en {
+                c = self.m.emit(op::LOGICAL_AND, self.boolt, &[c, en]);
+            }
+            let v = self.sel(c, val, old);
+            self.store(g, e, v);
+        }
+    }
+
+    /// A PRED_SET* result: dst bits and whether the predicate says
+    /// execute (§9.2: dst is 0.0 where it executes).
+    fn pred_set(&mut self, kind: PredSet, s: &[u32]) -> (u32, u32) {
+        let zero = self.cu(0);
+        let one = self.cu(0x3f80_0000);
+        let fz = self.m.c_f32(0);
+        let f1 = self.m.c_f32(0x3f80_0000);
+        match kind {
+            PredSet::Cmp(o, float) => {
+                let c = if float {
+                    let a = self.f(s[0]);
+                    let b = self.f(s[1]);
+                    self.cmp(o, a, b)
+                } else {
+                    self.cmp(o, s[0], s[1])
+                };
+                (self.sel(c, zero, one), c)
+            }
+            PredSet::Inv => {
+                // src0 == 1.0: 0.0, execute; else src0 == 0.0 ? 1.0 : src0.
+                let a = self.f(s[0]);
+                let is1 = self.cmp(op::F_ORD_EQUAL, a, f1);
+                let is0 = self.cmp(op::F_ORD_EQUAL, a, fz);
+                let r = self.sel(is0, one, s[0]);
+                (self.sel(is1, zero, r), is1)
+            }
+            PredSet::Pop => {
+                // src0 <= src1: 0.0, execute; else src0 - src1.
+                let a = self.f(s[0]);
+                let b = self.f(s[1]);
+                let c = self.cmp(op::F_ORD_LESS_THAN_EQUAL, a, b);
+                let d = self.farith(op::F_SUB, a, b);
+                let d = self.u(d);
+                (self.sel(c, zero, d), c)
+            }
+            PredSet::Clr => (self.cu(F32_MAX), self.m.c_bool(false)),
+            PredSet::Restore => {
+                let a = self.f(s[0]);
+                let c = self.cmp(op::F_ORD_EQUAL, a, fz);
+                (self.sel(c, zero, s[0]), c)
+            }
+        }
+    }
+
+    /// `if c { f }` as a selection construct.
+    fn if_then(
+        &mut self,
+        c: u32,
+        f: impl FnOnce(&mut Self) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let then = self.m.id();
+        let merge = self.m.id();
+        self.m.emit_void(op::SELECTION_MERGE, &[merge, 0]);
+        self.m.emit_void(op::BRANCH_CONDITIONAL, &[c, then, merge]);
+        self.m.emit_void(op::LABEL, &[then]);
+        f(self)?;
+        self.m.emit_void(op::BRANCH, &[merge]);
+        self.m.emit_void(op::LABEL, &[merge]);
+        Ok(())
+    }
+
+    fn not(&mut self, c: u32) -> u32 {
+        self.m.emit(op::LOGICAL_NOT, self.boolt, &[c])
+    }
+
+    fn and_b(&mut self, a: u32, b: u32) -> u32 {
+        self.m.emit(op::LOGICAL_AND, self.boolt, &[a, b])
+    }
+
+    fn eq_k(&mut self, a: u32, k: u32) -> u32 {
+        let k = self.cu(k);
+        self.cmp(op::I_EQUAL, a, k)
+    }
+
+    fn flow_const(&mut self, index: u32, chan: u32) -> u32 {
+        let var = match self.flow_consts {
+            Some(v) => v,
+            None => {
+                let v = self.uniform_vec4_array(9, FLOW_CONSTS_BINDING);
+                self.flow_consts = Some(v);
+                v
+            }
+        };
+        self.uniform_word(var, index, chan)
+    }
+
+    /// The boolean-constant part of a COND test (§3.6.3): ACTIVE true,
+    /// FALSE false, BOOL / NOT_BOOL the SQ_BOOL_CONST bit CF_CONST set /
+    /// clear (Table 3.4's NOT_BOOL row repeats "is one"; §3.6.3's text
+    /// says zero, which is followed).
+    fn cond_bool(&mut self, cond: Cond, cf_const: u32) -> u32 {
+        match cond {
+            Cond::Active => self.m.c_bool(true),
+            Cond::False => self.m.c_bool(false),
+            Cond::Bool | Cond::NotBool => {
+                let w = self.flow_const(8, 0);
+                let b = self.shr(w, cf_const);
+                let b = self.and(b, 1);
+                self.eq_k(b, u32::from(cond == Cond::Bool))
+            }
+        }
+    }
+
+    /// The condition test (§3.6.4, Table 3.4 default column): the pixel is
+    /// active and the COND holds.
+    fn cond_test(&mut self, cond: Cond, cf_const: u32) -> u32 {
+        let f = self.flow.expect("flow program");
+        let s = self.vld(f.state);
+        let act = self.eq_k(s, ACTIVE);
+        let b = self.cond_bool(cond, cf_const);
+        self.and_b(act, b)
+    }
+
+    fn stack_ptr(&mut self, i: u32) -> u32 {
+        let f = self.flow.expect("flow program");
+        let v4 = self.m.t_vec(self.u32t, 4);
+        let pt = self.m.t_ptr(STORAGE_FUNCTION, v4);
+        // In range whatever the program does (the length bounds every
+        // non-recursive program's depth).
+        let max = self.cu(f.len - 1);
+        let i = self.ext(self.u32t, glsl::U_MIN, &[i, max]);
+        self.m.emit(op::ACCESS_CHAIN, pt, &[f.stack, i])
+    }
+
+    fn push(&mut self, vals: [u32; 4]) {
+        let f = self.flow.expect("flow program");
+        let d = self.vld(f.depth);
+        let v4 = self.m.t_vec(self.u32t, 4);
+        let v = self.m.emit(op::COMPOSITE_CONSTRUCT, v4, &vals);
+        let p = self.stack_ptr(d);
+        self.m.emit_void(op::STORE, &[p, v]);
+        let nd = self.add_k(d, 1);
+        self.vst(f.depth, nd);
+    }
+
+    /// Pushes the per-pixel state.
+    fn push_state(&mut self) {
+        let f = self.flow.expect("flow program");
+        let s = self.vld(f.state);
+        let z = self.cu(0);
+        self.push([s, z, z, z]);
+    }
+
+    /// Pops `n` entries (none below the bottom) and returns the last one.
+    fn pop(&mut self, n: u32) -> u32 {
+        let f = self.flow.expect("flow program");
+        let d = self.vld(f.depth);
+        let k = self.cu(n);
+        let lt = self.cmp(op::U_LESS_THAN, d, k);
+        let sub = self.m.emit(op::I_SUB, self.u32t, &[d, k]);
+        let z = self.cu(0);
+        let nd = self.sel(lt, z, sub);
+        self.vst(f.depth, nd);
+        let p = self.stack_ptr(nd);
+        let v4 = self.m.t_vec(self.u32t, 4);
+        self.m.emit(op::LOAD, v4, &[p])
+    }
+
+    fn elem(&mut self, v: u32, e: u32) -> u32 {
+        self.m.emit(op::COMPOSITE_EXTRACT, self.u32t, &[v, e])
+    }
+
+    /// Pops `n` entries; the per-pixel state becomes the last one's
+    /// (§3.6.4).
+    fn pop_state(&mut self, n: u32) {
+        if n == 0 {
+            return;
+        }
+        let f = self.flow.expect("flow program");
+        let e = self.pop(n);
+        let s = self.elem(e, 0);
+        self.vst(f.state, s);
+    }
+
+    /// The per-pixel state of the last surviving push (Active below the
+    /// bottom).
+    fn top_state(&mut self) -> u32 {
+        let f = self.flow.expect("flow program");
+        let d = self.vld(f.depth);
+        let one = self.cu(1);
+        let i = self.m.emit(op::I_SUB, self.u32t, &[d, one]);
+        let p = self.stack_ptr(i);
+        let v4 = self.m.t_vec(self.u32t, 4);
+        let e = self.m.emit(op::LOAD, v4, &[p]);
+        let s = self.elem(e, 0);
+        let empty = self.eq_k(d, 0);
+        let a = self.cu(ACTIVE);
+        self.sel(empty, a, s)
+    }
+
+    /// INC (SQ_LOOP_CONST [31:24], kept in the low 8 bits) as a signed
+    /// step.
+    fn sext8(&mut self, v: u32) -> u32 {
+        let it = self.m.t_i32();
+        let s = self.shl(v, 24);
+        let si = self.m.emit(op::BITCAST, it, &[s]);
+        let k = self.cu(24);
+        let r = self.m.emit(op::SHIFT_RIGHT_ARITHMETIC, it, &[si, k]);
+        self.m.emit(op::BITCAST, self.u32t, &[r])
     }
 }
 
@@ -1677,6 +2196,459 @@ impl Tx<'_> {
     }
 }
 
+/// Whether a program needs the per-invocation flow state: any CF
+/// instruction other than NOP, CALL_FS, ALU and exports, or an ALU
+/// instruction that updates the active mask or indexes by aL.
+fn needs_flow(p: &Program) -> bool {
+    p.cf.iter().any(|c| match &c.kind {
+        CfKind::Plain { inst, .. } => !matches!(inst, 0 | 19),
+        CfKind::Alu { inst, clause, .. } => {
+            *inst != 8
+                || clause.groups.iter().any(|g| {
+                    g.insts.iter().any(|(_, i)| {
+                        i.update_exec_mask
+                            || i.dst_rel
+                            || i.src[..i.op.srcs as usize].iter().any(|s| s.rel)
+                    })
+                })
+        }
+        _ => false,
+    })
+}
+
+impl Tx<'_> {
+    fn begin_flow(&mut self, p: &Program) -> Result<(), Error> {
+        let main_end =
+            p.cf.iter()
+                .position(|c| c.flags.end_of_program)
+                .unwrap_or(p.cf.len());
+        let mut pushes = 0;
+        for c in &p.cf {
+            match &c.kind {
+                CfKind::Plain { inst, .. } if matches!(inst, 4 | 6 | 7 | 11 | 18) => {
+                    if *inst == 18 && c.index as usize > main_end {
+                        return unsupported("CALL inside a subroutine (nested calls)");
+                    }
+                    pushes += 1;
+                }
+                CfKind::Alu { inst: 9, .. } => pushes += 1,
+                _ => {}
+            }
+        }
+        let v4 = self.m.t_vec(self.u32t, 4);
+        let len = pushes + 1;
+        let arr = self.m.t_array(v4, len);
+        let pt = self.m.t_ptr(STORAGE_FUNCTION, arr);
+        let stack = self.m.id();
+        inst(
+            &mut self.prologue,
+            op::VARIABLE,
+            &[pt, stack, STORAGE_FUNCTION],
+        );
+        let null = self.m.c_null(arr);
+        self.inits.push((stack, null));
+        let f = Flow {
+            state: self.fvar(ACTIVE),
+            depth: self.fvar(0),
+            stack,
+            len,
+            pc: self.fvar(0),
+            running: self.fvar(1),
+            count: self.fvar(0),
+            al: self.fvar(0),
+            inc: self.fvar(0),
+            lbase: self.fvar(0),
+            call_depth: self.fvar(0),
+        };
+        self.flow = Some(f);
+        Ok(())
+    }
+
+    /// The dispatch loop: `while running { switch pc { case k: ... } }`.
+    fn flow_program(&mut self, p: &Program) -> Result<(), Error> {
+        self.begin_flow(p)?;
+        let f = self.flow.expect("flow state");
+        let header = self.m.id();
+        let body = self.m.id();
+        let cont = self.m.id();
+        let merge = self.m.id();
+        let sw_merge = self.m.id();
+        let dflt = self.m.id();
+        self.m.emit_void(op::BRANCH, &[header]);
+        self.m.emit_void(op::LABEL, &[header]);
+        self.m.emit_void(op::LOOP_MERGE, &[merge, cont, 0]);
+        self.m.emit_void(op::BRANCH, &[body]);
+        self.m.emit_void(op::LABEL, &[body]);
+        let pcv = self.vld(f.pc);
+        let labels: Vec<u32> = p.cf.iter().map(|_| self.m.id()).collect();
+        self.m.emit_void(op::SELECTION_MERGE, &[sw_merge, 0]);
+        let mut sw = vec![pcv, dflt];
+        for (k, l) in labels.iter().enumerate() {
+            sw.extend([k as u32, *l]);
+        }
+        self.m.emit_void(op::SWITCH, &sw);
+        let mut called = false;
+        for (k, l) in labels.iter().enumerate() {
+            self.m.emit_void(op::LABEL, &[*l]);
+            self.flow_cf(p, k, &mut called)?;
+            self.m.emit_void(op::BRANCH, &[sw_merge]);
+        }
+        // A program counter past the program ends it.
+        self.m.emit_void(op::LABEL, &[dflt]);
+        let z = self.cu(0);
+        self.vst(f.running, z);
+        self.m.emit_void(op::BRANCH, &[sw_merge]);
+        self.m.emit_void(op::LABEL, &[sw_merge]);
+        self.m.emit_void(op::BRANCH, &[cont]);
+        self.m.emit_void(op::LABEL, &[cont]);
+        let r = self.vld(f.running);
+        let go = self.cmp(op::I_NOT_EQUAL, r, z);
+        self.m
+            .emit_void(op::BRANCH_CONDITIONAL, &[go, header, merge]);
+        self.m.emit_void(op::LABEL, &[merge]);
+        Ok(())
+    }
+
+    /// One CF instruction for this invocation (§3.7, §9.1).
+    fn flow_cf(&mut self, p: &Program, k: usize, called: &mut bool) -> Result<(), Error> {
+        let f = self.flow.expect("flow state");
+        let c = &p.cf[k];
+        let next = self.cu(k as u32 + 1);
+        self.vst(f.pc, next);
+        match &c.kind {
+            CfKind::Plain {
+                inst,
+                addr,
+                pop_count,
+                cf_const,
+                cond,
+                call_count,
+            } => {
+                let (inst, pops, cc, cond) = (*inst, *pop_count, *cf_const, *cond);
+                let target = self.cu(*addr);
+                match inst {
+                    0 => {}
+                    19 => {
+                        if *called {
+                            return unsupported("a second CALL_FS");
+                        }
+                        *called = true;
+                        let t = self.cond_test(cond, cc);
+                        self.if_then(t, |t| t.call_fs())?;
+                    }
+                    // JUMP: pop, then jump if the test fails.
+                    10 => {
+                        self.pop_state(pops);
+                        let t = self.cond_test(cond, cc);
+                        let pc = self.sel(t, next, target);
+                        self.vst(f.pc, pc);
+                    }
+                    // PUSH: if the test fails pop and jump, else push.
+                    11 => {
+                        let t = self.cond_test(cond, cc);
+                        let nt = self.not(t);
+                        self.if_then(nt, |s| {
+                            s.pop_state(pops);
+                            s.vst(f.pc, target);
+                            Ok(())
+                        })?;
+                        self.if_then(t, |s| {
+                            s.push_state();
+                            Ok(())
+                        })?;
+                    }
+                    // ELSE: pop, then swap active and inactive-branch where
+                    // the last surviving push was active and COND holds;
+                    // jump if inactive.
+                    13 => {
+                        self.pop_state(pops);
+                        let top = self.top_state();
+                        let st = self.vld(f.state);
+                        let top_a = self.eq_k(top, ACTIVE);
+                        let b = self.cond_bool(cond, cc);
+                        let k1 = self.cu(INACTIVE_BRANCH);
+                        let le = self.cmp(op::U_LESS_THAN_EQUAL, st, k1);
+                        let flip = self.and_b(top_a, b);
+                        let flip = self.and_b(flip, le);
+                        let x = self.m.emit(op::BITWISE_XOR, self.u32t, &[st, k1]);
+                        let ns = self.sel(flip, x, st);
+                        self.vst(f.state, ns);
+                        let act = self.eq_k(ns, ACTIVE);
+                        let pc = self.sel(act, next, target);
+                        self.vst(f.pc, pc);
+                    }
+                    // POP: pop, then active pixels failing COND go
+                    // inactive-branch. Never jumps.
+                    14 => {
+                        self.pop_state(pops);
+                        if cond != Cond::Active {
+                            let t = self.cond_test(cond, cc);
+                            let st = self.vld(f.state);
+                            let act = self.eq_k(st, ACTIVE);
+                            let nt = self.not(t);
+                            let off = self.and_b(act, nt);
+                            let k1 = self.cu(INACTIVE_BRANCH);
+                            let ns = self.sel(off, k1, st);
+                            self.vst(f.state, ns);
+                        }
+                    }
+                    4 | 6 | 7 => self.loop_start(inst, cond, cc, pops, target, next)?,
+                    5 => {
+                        let start = (*addr as usize)
+                            .checked_sub(1)
+                            .and_then(|a| p.cf.get(a))
+                            .and_then(|s| match s.kind {
+                                CfKind::Plain {
+                                    inst: i @ (4 | 6 | 7),
+                                    ..
+                                } => Some(i),
+                                _ => None,
+                            });
+                        let Some(kind) = start else {
+                            return unsupported("LOOP_END whose ADDR - 1 is no LOOP_START");
+                        };
+                        self.loop_end(kind, cond, cc, target)?;
+                    }
+                    // LOOP_CONTINUE / LOOP_BREAK: passing pixels go inactive;
+                    // when this pixel is out of the iteration, jump to the
+                    // LOOP_END with the stack back at the loop's level.
+                    8 | 9 => {
+                        let t = self.cond_test(cond, cc);
+                        let st = self.vld(f.state);
+                        let code = self.cu(if inst == 8 {
+                            INACTIVE_CONTINUE
+                        } else {
+                            INACTIVE_BREAK
+                        });
+                        let ns = self.sel(t, code, st);
+                        self.vst(f.state, ns);
+                        let k1 = self.cu(INACTIVE_BRANCH);
+                        let out = self.cmp(op::U_GREATER_THAN, ns, k1);
+                        self.if_then(out, |s| {
+                            let b = s.vld(f.lbase);
+                            s.vst(f.depth, b);
+                            s.vst(f.pc, target);
+                            Ok(())
+                        })?;
+                    }
+                    // CALL: unless the test fails or the depth would pass
+                    // 32, push the return index and jump (§3.7.6).
+                    18 => {
+                        if pops != 0 {
+                            return unsupported("CALL with POP_COUNT (must be zero)");
+                        }
+                        let t = self.cond_test(cond, cc);
+                        let cd = self.vld(f.call_depth);
+                        let nd = self.add_k(cd, *call_count);
+                        let k32 = self.cu(32);
+                        let ok = self.cmp(op::U_LESS_THAN_EQUAL, nd, k32);
+                        let go = self.and_b(t, ok);
+                        self.if_then(go, |s| {
+                            let st = s.vld(f.state);
+                            let z = s.cu(0);
+                            s.push([st, next, cd, z]);
+                            s.vst(f.call_depth, nd);
+                            s.vst(f.pc, target);
+                            Ok(())
+                        })?;
+                    }
+                    // RETURN: pop the return index and the call depth; a
+                    // RETURN outside a subroutine (illegal) ends the program.
+                    20 => {
+                        let d = self.vld(f.depth);
+                        let top = self.eq_k(d, 0);
+                        let z = self.cu(0);
+                        self.if_then(top, |s| {
+                            s.vst(f.running, z);
+                            Ok(())
+                        })?;
+                        let inside = self.not(top);
+                        self.if_then(inside, |s| {
+                            let e = s.pop(1);
+                            let r = s.elem(e, 1);
+                            let cd = s.elem(e, 2);
+                            s.vst(f.pc, r);
+                            s.vst(f.call_depth, cd);
+                            Ok(())
+                        })?;
+                    }
+                    // KILL: pixels passing the test are killed (pixel
+                    // programs only).
+                    24 => {
+                        if self.o.stage != Stage::Pixel {
+                            return unsupported("CF KILL outside a pixel program");
+                        }
+                        let t = self.cond_test(cond, cc);
+                        self.kill_if(t);
+                    }
+                    _ => return unsupported(format!("CF {}", c.name())),
+                }
+            }
+            CfKind::Alu {
+                inst,
+                kcache,
+                clause,
+                ..
+            } => {
+                let inst = *inst;
+                if !matches!(inst, 8..=11 | 13 | 14) {
+                    // ALU_ELSE_AFTER: Table 3.7 says "ALU; POP", its page
+                    // says a push per PRED_SET* and an ELSE after.
+                    return unsupported(format!("CF {} (the document disagrees)", c.name()));
+                }
+                // ALU_PUSH_BEFORE pushes before the clause (Table 3.7).
+                if inst == 9 {
+                    self.push_state();
+                }
+                let s0 = self.vld(f.state);
+                let was = self.eq_k(s0, ACTIVE);
+                let kc = *kcache;
+                self.if_then(was, |t| t.clause(clause, kc))?;
+                match inst {
+                    10 => self.pop_state(1),
+                    11 => self.pop_state(2),
+                    // ALU_CONTINUE / ALU_BREAK: pixels the clause's
+                    // PRED_SET* turned inactive-branch continue / break.
+                    13 | 14 => {
+                        let st = self.vld(f.state);
+                        let br = self.eq_k(st, INACTIVE_BRANCH);
+                        let hit = self.and_b(was, br);
+                        let code = self.cu(if inst == 13 {
+                            INACTIVE_CONTINUE
+                        } else {
+                            INACTIVE_BREAK
+                        });
+                        let ns = self.sel(hit, code, st);
+                        self.vst(f.state, ns);
+                    }
+                    _ => {}
+                }
+            }
+            CfKind::Fetch { .. } => {
+                return unsupported(format!("CF {} (fetch clause)", c.name()));
+            }
+            // Exports have no COND: active pixels only (§3.6.3).
+            CfKind::Export(_) => {
+                let st = self.vld(f.state);
+                let act = self.eq_k(st, ACTIVE);
+                self.if_then(act, |t| t.export(c))?;
+            }
+        }
+        if c.flags.end_of_program {
+            let z = self.cu(0);
+            self.vst(f.running, z);
+        }
+        Ok(())
+    }
+
+    /// LOOP_START, LOOP_START_DX10, LOOP_START_NO_AL (§3.7.3 to §3.7.5).
+    fn loop_start(
+        &mut self,
+        inst: u32,
+        cond: Cond,
+        cc: u32,
+        pops: u32,
+        target: u32,
+        next: u32,
+    ) -> Result<(), Error> {
+        let f = self.flow.expect("flow state");
+        let mut t = self.cond_test(cond, cc);
+        let w = if inst == 6 {
+            self.cu(0)
+        } else {
+            // All pixels fail when the count is zero.
+            let w = self.flow_const(cc / 4, cc % 4);
+            let n = self.and(w, 0xfff);
+            let z = self.cu(0);
+            let nz = self.cmp(op::I_NOT_EQUAL, n, z);
+            t = self.and_b(t, nz);
+            w
+        };
+        let nt = self.not(t);
+        self.if_then(nt, |s| {
+            s.pop_state(pops);
+            s.vst(f.pc, target);
+            Ok(())
+        })?;
+        self.if_then(t, |s| {
+            // Push the per-pixel state and the loop state.
+            let st = s.vld(f.state);
+            let cnt = s.vld(f.count);
+            let al = s.vld(f.al);
+            let inc = s.vld(f.inc);
+            let lb = s.vld(f.lbase);
+            let lb8 = s.shl(lb, 8);
+            let w3 = s.or(inc, lb8);
+            s.push([st, cnt, al, w3]);
+            let n = s.and(w, 0xfff);
+            s.vst(f.count, n);
+            if inst == 4 {
+                let init = s.shr(w, 12);
+                let init = s.and(init, 0xfff);
+                s.vst(f.al, init);
+                let inc = s.shr(w, 24);
+                s.vst(f.inc, inc);
+            }
+            let d = s.vld(f.depth);
+            s.vst(f.lbase, d);
+            s.vst(f.pc, next);
+            Ok(())
+        })
+    }
+
+    /// LOOP_END: inactive-continue pixels come back; jump back while the
+    /// test passes and (DX9, repeat) the count is not used up; on exit pop
+    /// the loop state and the per-pixel state.
+    fn loop_end(&mut self, kind: u32, cond: Cond, cc: u32, target: u32) -> Result<(), Error> {
+        let f = self.flow.expect("flow state");
+        let st = self.vld(f.state);
+        let isc = self.eq_k(st, INACTIVE_CONTINUE);
+        let a = self.cu(ACTIVE);
+        let st = self.sel(isc, a, st);
+        self.vst(f.state, st);
+        let t = self.cond_test(cond, cc);
+        let again = if kind == 6 {
+            t
+        } else {
+            let n = self.vld(f.count);
+            let one = self.cu(1);
+            let n = self.m.emit(op::I_SUB, self.u32t, &[n, one]);
+            self.vst(f.count, n);
+            let z = self.cu(0);
+            let nz = self.cmp(op::I_NOT_EQUAL, n, z);
+            self.and_b(t, nz)
+        };
+        if kind == 4 {
+            // aL steps by INC each iteration (§3.7.3).
+            let al = self.vld(f.al);
+            let inc = self.vld(f.inc);
+            let inc = self.sext8(inc);
+            let al = self.iadd(al, inc);
+            self.vst(f.al, al);
+        }
+        self.if_then(again, |s| {
+            s.vst(f.pc, target);
+            Ok(())
+        })?;
+        let out = self.not(again);
+        self.if_then(out, |s| {
+            let e = s.pop(1);
+            let v = s.elem(e, 0);
+            s.vst(f.state, v);
+            let v = s.elem(e, 1);
+            s.vst(f.count, v);
+            let v = s.elem(e, 2);
+            s.vst(f.al, v);
+            let w = s.elem(e, 3);
+            let inc = s.and(w, 0xff);
+            s.vst(f.inc, inc);
+            let lb = s.shr(w, 8);
+            s.vst(f.lbase, lb);
+            Ok(())
+        })
+    }
+}
+
 impl Tx<'_> {
     fn finish(mut self, entry_label: u32, splice_at: usize) -> Vec<u32> {
         // Variables first in the entry block, then their zero stores.
@@ -1784,6 +2756,12 @@ pub fn translate(p: &Program, o: &Options) -> Result<Vec<u32>, Error> {
                 }
             }
         }
+    }
+    if needs_flow(p) {
+        t.flow_program(p)?;
+        t.m.emit_void(op::RETURN, &[]);
+        t.m.emit_void(op::FUNCTION_END, &[]);
+        return Ok(t.finish(label, splice_at));
     }
     let mut called = false;
     for c in &p.cf {
