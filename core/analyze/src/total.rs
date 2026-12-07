@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use relift_guest::{Frontend, Module, SectionKind};
 use relift_ir::{Flow, Next};
 
-use crate::{EntryKind, Layout, Outline, discover_more_leaving};
+use crate::{EntryKind, Layout, Outline, outline_more_leaving};
 
 /// How many rounds of superset roots run before the rest is rooted at
 /// every word.
@@ -209,8 +209,8 @@ pub fn superset(fe: &(dyn Frontend + Sync), module: &Module, hot: &Layout) -> Su
             .flat_map(|o| o.pcs())
             .filter(|pc| !known.contains_key(pc))
             .collect();
-        let found = discover_more_leaving(fe, module, &known, &held, &roots);
-        let more = Layout::of(&found, fe.granule());
+        // Outlines only: the cold emit lifts each function again as it goes.
+        let more = outline_more_leaving(fe, module, &known, &held, &roots);
         for o in more.functions.values() {
             covered.cover(o);
         }
