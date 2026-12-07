@@ -9,7 +9,11 @@
 //! takes them), and `RELIFT_MAC_MATCH` a folder of cases, one folder each:
 //! `program` (the Mac's file), `args` (one argument per line), `out.txt`,
 //! `err.txt` and `rc.txt` from the Mac's run, and `cwd/`, the folder it ran
-//! in. Skipped with a note when either is unset.
+//! in. `RELIFT_MAC_DSC_X86` and `RELIFT_MAC_MATCH_X86` are the same for the
+//! x86_64 slice: the x86_64 shared cache, and cases whose outputs are the
+//! Mac's run of that slice (`arch -x86_64`, under Rosetta). Each pair is
+//! skipped with a note when either of it is unset; the test fails when both
+//! are.
 //!
 //! The lifted C compiles at -O0 (`relift build --dev`, as e2e_linux does)
 //! into one cache directory the cases share, so a later case reuses the
@@ -22,9 +26,9 @@ mod tiny;
 
 use std::path::{Path, PathBuf};
 
-fn case_dirs() -> Option<(PathBuf, Vec<PathBuf>)> {
-    let dsc = PathBuf::from(std::env::var_os("RELIFT_MAC_DSC")?);
-    let root = PathBuf::from(std::env::var_os("RELIFT_MAC_MATCH")?);
+fn case_dirs(dsc: &str, cases: &str) -> Option<(PathBuf, Vec<PathBuf>)> {
+    let dsc = PathBuf::from(std::env::var_os(dsc)?);
+    let root = PathBuf::from(std::env::var_os(cases)?);
     let mut cases: Vec<PathBuf> = std::fs::read_dir(&root)
         .expect("RELIFT_MAC_MATCH reads")
         .flatten()
@@ -139,18 +143,43 @@ fn run_case(case: &Path, dsc: &Path, cache: &str, root: &Path) -> Vec<String> {
     diffs
 }
 
+/// Every case of one slice: imported with the cache `dsc_var` names, built
+/// into one cache directory and run; the differences from the Mac.
+fn run_slice(dsc_var: &str, cases_var: &str, tag: &str) -> Option<Vec<String>> {
+    let (dsc, cases) = case_dirs(dsc_var, cases_var)?;
+    assert!(!cases.is_empty(), "{cases_var} holds no case");
+    let root = tiny::scratch(&format!("macos-match-{tag}"));
+    let cache = root.join("cache").display().to_string();
+    Some(
+        cases
+            .iter()
+            .flat_map(|c| run_case(c, &dsc, &cache, &root))
+            .map(|d| format!("{tag}: {d}"))
+            .collect(),
+    )
+}
+
 #[test]
 fn mac_programs_match_the_macs_own_run() {
-    let Some((dsc, cases)) = case_dirs() else {
-        relift_build::skip_test("no Mac cases (set RELIFT_MAC_DSC and RELIFT_MAC_MATCH)");
+    let slices = [
+        ("RELIFT_MAC_DSC", "RELIFT_MAC_MATCH", "arm64"),
+        ("RELIFT_MAC_DSC_X86", "RELIFT_MAC_MATCH_X86", "x86_64"),
+    ];
+    let mut ran = 0;
+    let mut diffs = Vec::new();
+    for (dsc, cases, tag) in slices {
+        if let Some(d) = run_slice(dsc, cases, tag) {
+            ran += 1;
+            diffs.extend(d);
+        } else {
+            eprintln!("note: no {tag} Mac cases (set {dsc} and {cases})");
+        }
+    }
+    if ran == 0 {
+        relift_build::skip_test(
+            "no Mac cases (set RELIFT_MAC_DSC and RELIFT_MAC_MATCH, or RELIFT_MAC_DSC_X86 and RELIFT_MAC_MATCH_X86)",
+        );
         return;
-    };
-    assert!(!cases.is_empty(), "RELIFT_MAC_MATCH holds no case");
-    let root = tiny::scratch("macos-match");
-    let cache = root.join("cache").display().to_string();
-    let diffs: Vec<String> = cases
-        .iter()
-        .flat_map(|c| run_case(c, &dsc, &cache, &root))
-        .collect();
+    }
     assert!(diffs.is_empty(), "{}", diffs.join("\n"));
 }

@@ -5,13 +5,35 @@
 #ifndef RL_MAC_PRIV_H
 #define RL_MAC_PRIV_H
 
+#if defined(RL_MAC_X64)
+#include "x64.h"
+#else
 #include "arm64.h"
+#endif
 #include "core.h"
 #include "macos.h"
 
 #include <stdbool.h>
 #include <stdint.h>
 
+#if defined(RL_MAC_X64)
+/*
+ * The x86_64 layout, as an x86_64 process sees it on the Mac (runtime/tools/macos/x86cap.c): 4 KiB pages, the shared
+ * cache at 0x7ff800000000 and the commpage at 0x7fffffe00000, both in the 64 GiB slot 0x7ff, with the program, dyld,
+ * the heap and the stack in slot 0. The space is those two slots behind an address table (rl_vm_slots_init), so no
+ * host has to reserve 47 bits.
+ */
+#define MAC_PAGE 0x1000ull
+#define MAC_COMMPAGE 0x7fffffe00000ull
+#define MAC_VA_BITS 47
+/** @brief The guest slots the space holds (rl_vm_slots_init), and the bits of one. */
+#define MAC_SLOT_LO 0u
+#define MAC_SLOT_HI 0x7ffu
+#define MAC_STACK_TOP 0x30d000000ull
+#define MAC_STACK_SIZE (8ull << 20)
+#define MAC_HEAP_LO 0x310000000ull
+#define MAC_HEAP_HI 0xf00000000ull
+#else
 /** @brief macOS's page on Apple silicon. */
 #define MAC_PAGE 0x4000ull
 
@@ -33,6 +55,7 @@
 /** @brief The range anonymous memory is taken from: above the shared region. */
 #define MAC_HEAP_LO 0x300000000ull
 #define MAC_HEAP_HI 0x7000000000ull
+#endif
 
 /** @brief Guest file descriptors. */
 #define MAC_FDS 256
@@ -67,9 +90,17 @@ extern mac_state mac;
  * (runtime/tools/macos/dynregion.c on Mac14,3, macOS 26.4.1): the guest path that opens and stats the host's copy, and
  * what fsgetpath answers.
  */
+#if defined(RL_MAC_X64)
+#define MAC_CACHE_GUEST_PATH "/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64"
+#else
 #define MAC_CACHE_GUEST_PATH "/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_arm64e"
+#endif
 #define MAC_CACHE_FSID 0x01000012ull
+#if defined(RL_MAC_X64)
+#define MAC_CACHE_INODE 0x141a6ull
+#else
 #define MAC_CACHE_INODE 0x14188ull
+#endif
 
 /** @brief The host path a guest path opens: the cache's guest path and its subcaches go to the host's copy. */
 const char *mac_host_path(const char *guest, char *buf, size_t n);
@@ -94,6 +125,9 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
 
 /** @brief A Mach trap: number nr (positive), arguments a; the kern_return_t or the trap's own result. */
 uint64_t mac_mach(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8]);
+
+/** @brief Logs a system call or trap under RELIFT_TRACE_OS (svc.c). */
+void mac_log_call(const char *kind, const char *name, int64_t nr, const uint64_t a[8]);
 
 /** @brief A fresh port name, the kernel's way (index << 8 | generation 3). */
 uint32_t mac_new_port(void);
@@ -274,5 +308,26 @@ uint64_t mac_pac_sign(uint64_t ptr, uint64_t modifier, unsigned key);
 
 /** @brief Fills the commpage. */
 void mac_commpage(void);
+
+/** @brief mach_absolute_time now, in the process's ticks (24 MHz on arm64, nanoseconds for x86_64), and their rate. */
+#if defined(RL_MAC_X64)
+static inline uint64_t mac_ticks(rl_ctx *c) { (void)c; return rl_x86_rdtsc(); }
+static inline uint64_t mac_tick_hz(void) { return 1000000000u; }
+#else
+static inline uint64_t mac_ticks(rl_ctx *c) { return rl_mrs_cntpct(c); }
+static inline uint64_t mac_tick_hz(void) { return rl_mrs_cntfrq(); }
+#endif
+
+/** @brief The host address of guest address a (inside the space): the address table's under the x86_64 layout. */
+static inline uint8_t *mac_host(uint64_t a) { return rl_vm_host(&mac.vm, a); }
+
+#if defined(RL_MAC_X64)
+/** @brief Installs the x86_64 layer's trap hook: `syscall` and the faults of lifted code (x64.c). */
+void mac_x64_install(void);
+/** @brief The x86_64 commpage capability bits (x64.c). */
+uint64_t mac_x86_caps(void);
+/** @brief The value of an x86 feature's hw.optional sysctl from relift's CPU (x64.c); false for another name. */
+bool mac_x86_feature_sysctl(const char *name, uint32_t *value);
+#endif
 
 #endif

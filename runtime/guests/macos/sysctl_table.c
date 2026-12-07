@@ -5,6 +5,7 @@
  * The hw.optional rows keep only their names and MIBs: their values are the CPU profile's (cpu_profile.c).
  * Written by runtime/tools/macos/sysctl_table.py from a capture with runtime/tools/macos/sysctlcap.c; do not edit by hand.
  */
+#if !defined(RL_MAC_X64)
 #include "mac_priv.h"
 
 static const uint8_t v0[] = { 0x00 };
@@ -262,4 +263,5 @@ const mac_sysctl mac_sysctls[] = {
 };
 
 const uint32_t mac_sysctl_count = 125u;
+#endif
 

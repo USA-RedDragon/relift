@@ -38,6 +38,32 @@ fn owner(ranges: &[(u64, u64, usize)], addr: u64) -> Option<usize> {
     (addr < r.1).then_some(r.2)
 }
 
+/// The targets of the direct branches in `code` at `addr` that may leave
+/// their image: A64 `B` and `BL`, or x86-64 `call rel32` and `jmp rel32`
+/// (the cache binds calls between images to direct ones). The x86-64 scan
+/// reads every byte as a possible opcode, so a target counts only where it
+/// is a function start of the image it lands in.
+fn branch_targets(x86: bool, addr: u64, code: &[u8]) -> Vec<u64> {
+    let mut out = Vec::new();
+    if x86 {
+        for k in 0..code.len().saturating_sub(4) {
+            if code[k] == 0xe8 || code[k] == 0xe9 {
+                let rel = i32::from_le_bytes([code[k + 1], code[k + 2], code[k + 3], code[k + 4]]);
+                out.push((addr + k as u64 + 5).wrapping_add(i64::from(rel) as u64));
+            }
+        }
+        return out;
+    }
+    for (k, w) in code.as_chunks::<4>().0.iter().enumerate() {
+        let w = u32::from_le_bytes(*w);
+        if w & 0x7c00_0000 == 0x1400_0000 {
+            let off = (i64::from(((w & 0x03ff_ffff) << 6) as i32) >> 4) as u64;
+            out.push((addr + 4 * k as u64).wrapping_add(off));
+        }
+    }
+    out
+}
+
 /// The images reached from the libraries `roots` (install paths), in the
 /// order found, the roots first.
 ///
@@ -46,6 +72,7 @@ fn owner(ranges: &[(u64, u64, usize)], addr: u64) -> Option<usize> {
 /// An image's load commands or slide info cannot be read.
 pub fn reached(cache: &Cache, roots: &[&str]) -> Result<Vec<Image>, String> {
     let ranges = text_ranges(cache)?;
+    let x86 = cache.arch.starts_with("x86_64");
     let mut starts: std::collections::BTreeMap<usize, BTreeSet<u64>> =
         std::collections::BTreeMap::new();
     let mut is_start = |k: usize, a: u64| -> Result<bool, String> {
@@ -79,18 +106,13 @@ pub fn reached(cache: &Cache, roots: &[&str]) -> Result<Vec<Image>, String> {
             let code = cache
                 .read(s.addr, s.size)
                 .ok_or_else(|| format!("{}: __text is not mapped", cache.images[i].path))?;
-            for (k, w) in code.as_chunks::<4>().0.iter().enumerate() {
-                let w = u32::from_le_bytes(*w);
-                if w & 0x7c00_0000 == 0x1400_0000 {
-                    let off = (i64::from(((w & 0x03ff_ffff) << 6) as i32) >> 4) as u64;
-                    let t = (s.addr + 4 * k as u64).wrapping_add(off);
-                    if let Some(o) = owner(&ranges, t)
-                        && o != i
-                        && !found.contains(&o)
-                        && is_start(o, t)?
-                    {
-                        found.insert(o);
-                    }
+            for t in branch_targets(x86, s.addr, &code) {
+                if let Some(o) = owner(&ranges, t)
+                    && o != i
+                    && !found.contains(&o)
+                    && is_start(o, t)?
+                {
+                    found.insert(o);
                 }
             }
         }

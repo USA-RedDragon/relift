@@ -25,6 +25,7 @@ enum {
     HOST_INFO = 200,
     /* coverage: macos/mig 206 */
     HOST_GET_CLOCK_SERVICE = 206,
+    HOST_BASIC_INFO = 1,
     HOST_PRIORITY_INFO = 5,
     /* coverage: macos/mig 3418 */
     SEMAPHORE_CREATE = 3418,
@@ -65,6 +66,22 @@ static const uint8_t g_ndr[8] = { 0, 0, 0, 0, 1, 0, 0, 0 };
 
 /** @brief host_info(HOST_PRIORITY_INFO) on the Mac: kernel, system, server, user, depress, idle, minimum, maximum. */
 static const int32_t g_host_priority[8] = { 0x50, 0x50, 0x40, 0x1f, 0, 0, 0, 0x4f };
+
+/**
+ * @brief host_info(HOST_BASIC_INFO) on the Mac (runtime/tools/macos/hostbasic.c on Mac14,3, macOS 26.4.1): max and
+ * available CPUs, memory_size (32-bit), cpu_type, cpu_subtype, cpu_threadtype, physical and logical CPUs and their
+ * maxima, max_mem (64-bit). An x86_64 process is told an x86-64 CPU (CPU_TYPE_X86_64, CPU_SUBTYPE_X86_ARCH1),
+ * an arm64 one the M2 (CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64E).
+ */
+static const int32_t g_host_basic[12] = {
+    8, 8, (int32_t)0xe0c54000u,
+#if defined(RL_MAC_X64)
+    0x00000007, 4,
+#else
+    0x0100000c, 2,
+#endif
+    0, 8, 8, 8, 8, 0, 2,
+};
 
 /** @brief Writes the reply header, NDR and return code for request id at buf; the reply body follows at 40. */
 static void reply_head(uint64_t buf, uint32_t size, uint32_t local, int32_t id, int32_t ret)
@@ -243,7 +260,7 @@ static uint32_t reclaim_allocate(uint64_t buf, uint32_t local, int32_t id)
         if (!at)
             kr = KERN_NO_SPACE;
         g_reclaim_ring = at;
-        period = 10 * rl_mrs_cntfrq();
+        period = 10 * mac_tick_hz();
     }
     reply_head(buf, 52, local, id, kr);
     rl_vm_kernel_write(&mac.vm, buf + 36, &at, 8);
@@ -369,6 +386,14 @@ static uint32_t answer(uint64_t buf, uint32_t port, int32_t id, uint32_t local)
         uint32_t cnt = 0;
         rl_vm_kernel_read(&mac.vm, &flavor, buf + 32, 4);
         rl_vm_kernel_read(&mac.vm, &cnt, buf + 36, 4);
+        /* As xnu: a count below HOST_BASIC_INFO_COUNT but at least the old one (5) gets the old structure. */
+        if (flavor == HOST_BASIC_INFO && cnt >= 5) {
+            uint32_t n = cnt >= 12 ? 12 : 5;
+            reply_head(buf, 40 + 4 * n, local, id, 0);
+            rl_vm_kernel_write(&mac.vm, buf + 36, &n, 4);
+            rl_vm_kernel_write(&mac.vm, buf + 40, g_host_basic, 4 * n);
+            return 40 + 4 * n;
+        }
         if (flavor == HOST_PRIORITY_INFO && cnt >= 8) {
             uint32_t n = 8;
             reply_head(buf, 72, local, id, 0);
