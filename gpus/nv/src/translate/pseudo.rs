@@ -67,6 +67,9 @@ pub(crate) fn inst(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
     if i.mnemonic == FCMP {
         return Some(fcmp(c, i));
     }
+    if i.mnemonic == ICMP {
+        return Some(icmp(c, i));
+    }
     if i.mnemonic == "S2R" && i.has(Y_DIRECTION) {
         return Some(y_direction(c, i));
     }
@@ -437,6 +440,34 @@ fn fcmp(c: &mut Ctx, i: &Inst) -> Res<()> {
     let x = c.fsrc_bits(&i.ops[3])?;
     let zero = c.kc(0);
     let r = c.fcompare_exact(cmp, x, zero, ftz)?;
+    let v = c.bpick(r, a, b);
+    c.store_dst(&i.ops[0], v)
+}
+
+/// Maxwell's `ICMP.cmp[.U32] Rd, A, B, C`: `Rd = A` where `C cmp 0` holds, else `B`, as Ryujinx's `EmitIcmp`
+/// selects (the compared source is the third, signed unless `.U32`). The comparison is the one `ISETP` makes.
+pub const ICMP: &str = "ICMP";
+
+fn icmp(c: &mut Ctx, i: &Inst) -> Res<()> {
+    if i.ops.len() != 4 {
+        return bad("ICMP form");
+    }
+    let mut cmp = None;
+    let mut signed = true;
+    for m in &i.mods {
+        match *m {
+            "U32" => signed = false,
+            m => cmp = Some(m),
+        }
+    }
+    let Some(cmp) = cmp else {
+        return bad("ICMP without a comparison");
+    };
+    let a = c.usrc(&i.ops[1])?;
+    let b = c.usrc(&i.ops[2])?;
+    let x = c.usrc(&i.ops[3])?;
+    let zero = c.kc(0);
+    let r = super::int::icmp(c, cmp, signed, x, zero)?;
     let v = c.bpick(r, a, b);
     c.store_dst(&i.ops[0], v)
 }

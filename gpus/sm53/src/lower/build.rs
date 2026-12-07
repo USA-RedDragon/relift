@@ -9,8 +9,8 @@
 use relift_gpu_nv::fields::{Cbuf, CbufIndex, Fields, Handle, Tex};
 use relift_gpu_nv::translate::pseudo::{
     CC_ZERO, FCMP as FCMP_OP, FRND_SAT, HADD2_MRG_H0, HADD2_MRG_H1, I2F_IABS, I2F_INEG,
-    I2I_MAXWELL, IADD_FLAGS, IPA_MUL, IPA_SAT, MUFU_SAT, RRO_EX2, RRO_SINCOS, VMNMX, XMAD,
-    cc_test_pred,
+    I2I_MAXWELL, IADD_FLAGS, ICMP as ICMP_OP, IPA_MUL, IPA_SAT, MUFU_SAT, RRO_EX2, RRO_SINCOS,
+    VMNMX, XMAD, cc_test_pred,
 };
 use relift_gpu_nv::{CBank, Inst as Inst86, Operand, RegMods};
 
@@ -199,6 +199,7 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         }
         (Op::Iscadd, _) => iscadd(i, f),
         (Op::Fcmp, _) => return Some(fcmp(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
+        (Op::Icmp, _) => return Some(icmp(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
         (Op::I2i, _) => return Some(i2i(i, f).map_or_else(Lowered::Stop, Lowered::Pseudo)),
         (Op::Iadd3, _) => return Some(iadd3(i)),
         (Op::Csetp, _) => return Some(csetp(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
@@ -2362,6 +2363,28 @@ fn fcmp(i: &Inst) -> Res {
     };
     let ftz = if f(i, "Ftz") != 0 { "FTZ" } else { "" };
     let mut p = with(inst(i, FCMP_OP), &[FCMP[f(i, "FComp") as usize & 15], ftz]);
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(reg(f(i, "SrcA")));
+    p.ops.push(b);
+    p.ops.push(c);
+    Ok(p)
+}
+
+/// `ICMP Rd, A, B, C`: the pseudo-instruction `ICMP.cmp[.U32] Rd, A, B, C` (see
+/// `relift_gpu_nv::translate::pseudo::ICMP`): `Rd = A` where `C cmp 0` holds, else `B`. The forms as Ryujinx's
+/// IcmpR, IcmpI (B the Imm20 sign extended), IcmpC (B the constant) and IcmpRc (B the register SrcC, C the
+/// constant) read them.
+fn icmp(i: &Inst) -> Res {
+    let (b, c) = if i.enc.src == Src::RegCBuf {
+        (reg(f(i, "SrcC")), cbuf_of(i, false, false)?)
+    } else {
+        (int_b(i)?, reg(f(i, "SrcC")))
+    };
+    let unsigned = if f(i, "Signed") != 0 { "" } else { "U32" };
+    let mut p = with(
+        inst(i, ICMP_OP),
+        &[ICMP[f(i, "IComp") as usize & 7], unsigned],
+    );
     p.ops.push(reg(f(i, "Dest")));
     p.ops.push(reg(f(i, "SrcA")));
     p.ops.push(b);

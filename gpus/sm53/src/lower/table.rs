@@ -685,6 +685,14 @@ pub fn row(op: Op, src: Src) -> Row {
                        unchanged. B is the register, the Imm20 float or the constant, and in the \
                        register-constant form B is SrcC and C the constant (Ryujinx's FcmpRc)",
         },
+        (Op::Icmp, _) => Row::Pseudo {
+            name: "ICMP",
+            evidence: "SM86 has no ICMP: Rd = A where C cmp 0 holds, else B (Ryujinx's EmitIcmp, the compared \
+                       source the third, signed unless the Signed bit is clear), the comparison ISETP's (its \
+                       known answers), the chosen word moved unchanged. B is the register, the Imm20 sign \
+                       extended or the constant, and in the register-constant form B is SrcC and C the \
+                       constant (Ryujinx's IcmpRc)",
+        },
         (Op::I2i, _) => Row::Pseudo {
             name: "I2I.MAXWELL",
             evidence: "SM86 I2I narrows with saturation only: a pseudo-instruction of Ryujinx's EmitI2I, the \
