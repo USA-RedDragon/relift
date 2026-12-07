@@ -230,9 +230,9 @@ handling in `relift_gpu_nv::translate::pseudo`.
 | PSET | stop | | no semantic check yet |
 | PSETP | pseudo | PSETP | SM86 has PLOP3, which takes a lookup table: PSETP is a pseudo-instruction of the same logic as Ryujinx's Psetp, Pd = (A opAB B) opC C and Pd2 = (!(A opAB B)) opC C (the convention of FSETP and ISETP, whose SM86 forms have known answers) |
 | R2B | stop | | no semantic check yet |
-| R2P R | stop | | no semantic check yet |
-| R2P I | stop | | no semantic check yet |
-| R2P C | stop | | no semantic check yet |
+| R2P R | exact | R2P | Ryujinx's EmitR2p sets each predicate P0 to P6 whose mask bit n is set to bit n plus 8 times ByteSel of Ra and keeps the others; the SM86 translator's R2P PR, Ra.Bk, mask does the same (Ra shifted right by 8k, mask bit n selects bit n), as the sm86 known answers that load predicates with R2P rely on. The mask is the register, the immediate sign extended from 20 bits or the constant. Ccpr (the condition code destination) stops |
+| R2P I | exact | R2P | Ryujinx's EmitR2p sets each predicate P0 to P6 whose mask bit n is set to bit n plus 8 times ByteSel of Ra and keeps the others; the SM86 translator's R2P PR, Ra.Bk, mask does the same (Ra shifted right by 8k, mask bit n selects bit n), as the sm86 known answers that load predicates with R2P rely on. The mask is the register, the immediate sign extended from 20 bits or the constant. Ccpr (the condition code destination) stops |
+| R2P C | exact | R2P | Ryujinx's EmitR2p sets each predicate P0 to P6 whose mask bit n is set to bit n plus 8 times ByteSel of Ra and keeps the others; the SM86 translator's R2P PR, Ra.Bk, mask does the same (Ra shifted right by 8k, mask bit n selects bit n), as the sm86 known answers that load predicates with R2P rely on. The mask is the register, the immediate sign extended from 20 bits or the constant. Ccpr (the condition code destination) stops |
 | RAM | stop | | no semantic check yet |
 | RED | exact | RED | Ryujinx's Red is Atom without a result (operation at 23, type at 20, data register at 0, as nouveau's emitRED writes them); SM86 RED.E of the same operation and type at [Ra.64+imm] (sm86 maxwell compute known answers). Ryujinx adds Imm20 unsigned where Atom sign-extends it, so an offset with bit 19 set stops, as do the cases ATOM stops |
 | RET | stop | | subroutine call or return: the SM86 translator inlines CALL.REL through a return address register Maxwell does not have |
@@ -315,4 +315,4 @@ handling in `relift_gpu_nv::translate::pseudo`.
 | XMAD C | pseudo | XMAD | Ryujinx's EmitXmad: the selected 16-bit halves of A and B (HiloA, HiloB; XmadI's Imm16 is B's low half), zero- or sign-extended (ASigned, BSigned), multiplied, shifted left 16 with PSL, plus C by the C mode (whole, CLO, CHI, CBCC adds B << 16, CSFU subtracts the halves' sign bits << 16), with MRG the high half replaced by B's low half; XmadRc takes B from SrcC and C from the constant, without PSL and MRG. The translator's XMAD pseudo-instruction computes the same. .X and .CC stop |
 | XMAD RC | pseudo | XMAD | Ryujinx's EmitXmad: the selected 16-bit halves of A and B (HiloA, HiloB; XmadI's Imm16 is B's low half), zero- or sign-extended (ASigned, BSigned), multiplied, shifted left 16 with PSL, plus C by the C mode (whole, CLO, CHI, CBCC adds B << 16, CSFU subtracts the halves' sign bits << 16), with MRG the high half replaced by B's low half; XmadRc takes B from SrcC and C from the constant, without PSL and MRG. The translator's XMAD pseudo-instruction computes the same. .X and .CC stop |
 
-293 forms: 107 exact, 20 exact and pseudo, 27 pseudo, 139 stop.
+293 forms: 110 exact, 20 exact and pseudo, 27 pseudo, 136 stop.
