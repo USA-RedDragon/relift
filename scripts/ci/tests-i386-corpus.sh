@@ -1,24 +1,31 @@
 #!/usr/bin/env bash
-# Part PART of PARTS of the i386 Linux corpus: every program of guests/linux/guest/corpus built for i386 with zig
-# (static and static-PIE, Go with GOARCH=386), lifted and run by relift, its output compared with the
-# expected.i386.* files that record_i386.sh took from a native run, in the auto mode
+# Part PART of PARTS of the i386 (ARCH i386, the default) or x86-64 (ARCH x86_64) Linux corpus: every program of
+# guests/linux/guest/corpus built for that CPU with zig (static and static-PIE, Go with GOARCH=386 or amd64), lifted,
+# linked with the runtime and run by relift, its output compared with the
+# expected.i386.* or expected.x86_64.* files that record_i386.sh or record_x64.sh took from a native run, in the auto mode
 # (I386_MODES, default auto; all.sh's local i386-corpus-cold job runs every program cold). The programs are dealt to the parts by name, so a
 # new program lands in exactly one.
-# Usage: tests-i386-corpus.sh PART [PARTS]
+# Usage: tests-i386-corpus.sh PART [PARTS [ARCH]]
 . "$(dirname "$0")/lib.sh"
 
-part=${1:?usage: tests-i386-corpus.sh PART [PARTS]}
+part=${1:?usage: tests-i386-corpus.sh PART [PARTS [ARCH]]}
 parts=${2:-24}
+arch=${3:-i386}
+case $arch in
+  i386) corpus_target=x86-linux-musl ;;
+  x86_64) corpus_target=x86_64-linux-musl ;;
+  *) echo "tests-i386-corpus.sh: ARCH is i386 or x86_64" >&2; exit 2 ;;
+esac
 [ "$part" -ge 1 ] && [ "$part" -le "$parts" ] || { echo "tests-i386-corpus.sh: part $part is not in 1..$parts" >&2; exit 2; }
 
 target=${CARGO_TARGET_DIR:-target}
 cargo build --locked -p relift
 
 # Each part its own folders: all.sh runs the parts at once in one CI_WORK.
-out="$CI_WORK/i386-corpus-$part"
-work="$CI_WORK/i386-work-$part"
+out="$CI_WORK/$arch-corpus-$part"
+work="$CI_WORK/$arch-work-$part"
 rm -rf "$out" "$work"
-TARGET=x86-linux-musl sh guests/linux/guest/corpus/build.sh "$out"
+TARGET=$corpus_target sh guests/linux/guest/corpus/build.sh "$out"
 
 # Auto mode takes every static and static-PIE program, C++ included; the cold mode (all.sh's local
 # i386-corpus-cold) runs the same programs with the cold copy.
@@ -26,7 +33,8 @@ mapfile -t all < <(ls "$out" | grep -E '\.(static|pie)$' | LC_ALL=C sort)
 # A program that takes most of a part on its own gets a part of its own: the
 # first parts, one each. The others are dealt round-robin over the parts left.
 # With one part (all.sh's i386-corpus-cold) every program runs in it.
-alone=(floats.static go_goroutines.static go_growstack.static go_hello.static go_maxprocs.static
+alone=()
+[ "$arch" != i386 ] || alone=(floats.static go_goroutines.static go_growstack.static go_hello.static go_maxprocs.static
   go_panics.static go_preempt.static go_timers.static)
 solo=()
 rest=()
@@ -52,6 +60,6 @@ fi
 echo "part $part of $parts: ${picked[*]}"
 
 case $target in /*) bin=$target ;; *) bin=$ROOT/$target ;; esac
-export RELIFT="$bin/debug/relift" TARGET=x86-linux-musl RELIFT_CHECK_MODES="${I386_MODES:-auto}" RELIFT_AUDIO=null
+export RELIFT="$bin/debug/relift" TARGET=$corpus_target RELIFT_CHECK_MODES="${I386_MODES:-auto}" RELIFT_AUDIO=null
 printf '%s\n' "${picked[@]}" |
   xargs -P "${CI_JOBS:-2}" -I{} sh guests/linux/guest/corpus/check.sh "$out" "$work/{}" {}
