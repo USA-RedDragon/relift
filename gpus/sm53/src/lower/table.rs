@@ -78,19 +78,26 @@ pub fn row(op: Op, src: Src) -> Row {
                        sign-extended, Imm32 or constant), plus the carry flag for .X, and with \
                        .CC sets the carry flag from the unsigned wrap of the sum; SM86 IADD3 of \
                        the two and RZ gives the same sum and that wrap as its carry out. The \
-                       carry flag is a predicate the program does not name (flow's \
-                       free_predicate): .CC writes it as IADD3's carry out, .X reads it as \
-                       IADD3.X's carry in. A negated operand (AvgMode NegA, NegB) is IADD3's \
-                       negated operand (Ryujinx negates it before the add); with a carry it \
-                       stops (the carries differ at -0), as do .PO (Ryujinx does not add \
-                       the one), .SAT and programs that name all seven predicates",
+                       carry flag is the predicate pseudo::CC_C: .CC writes it as IADD3's \
+                       carry out, .X reads it as IADD3.X's carry in. A negated operand (AvgMode \
+                       NegA, NegB) is IADD3's negated operand (Ryujinx negates it before the \
+                       add); with a carry it stops (the carries differ at -0), as do .PO \
+                       (Ryujinx does not add the one), .SAT, and .CC in a program that reads \
+                       the zero, sign or overflow flag (Ryujinx's SetIaddFlags also sets them; \
+                       the lowering keeps the carry only)",
         },
         (Op::Iscadd, _) => Row::Exact {
             to: "LEA",
             evidence: "Ryujinx's EmitIscadd gives (SrcA << Imm5) + the second source and with \
                        .CC the carry flag from the unsigned wrap of that add; SM86 LEA Rd, P, \
                        Ra, B, s is the same sum with the same carry out, into the carry flag's \
-                       predicate as for IADD. Negated operands stop",
+                       predicate as for IADD. A negated A (bit 49) or B (bit 48), which \
+                       envydis's iscadd and nouveau's emitISCADD name as the neg of the first \
+                       and second source and Ryujinx negates after the shift, is LEA's negated \
+                       operand: -(a << s) = (-a) << s modulo 2^32 (tests/lowering.rs and the \
+                       sm86 maxwell known answers). With .CC a negated operand stops (the carry \
+                       of ~x + 1 at x = 0 differs), as does AvgMode 3 (Ryujinx's .PO, envydis's \
+                       two negations: the sources disagree; no census word)",
         },
         (Op::Lea | Op::LeaHi, _) => Row::Exact {
             to: "LEA",
@@ -137,14 +144,16 @@ pub fn row(op: Op, src: Src) -> Row {
         (Op::Bra, _) => Row::Exact {
             to: "BRA",
             evidence: "Ryujinx's Bra branches to the same instruction under the guard; the \
-                       target keeps its instruction (word k is Maxwell instruction k); a \
-                       condition code test other than NEU and .CA, .LMT, .U stop. The NEU case is \
-                       INFERRED, NOT EXACT: it branches where the last ISET or FSET that wrote the code gave \
-                       a result that is not zero (the zero flag, negated; the census programs use \
-                       no other test, always after such a write, which the control-flow pass \
-                       checks); the lowering keeps that flag in a free predicate, as the carry. No \
-                       known answer has run it on a Maxwell part. Synthetic programs translate \
-                       whole (tests/flow.rs)",
+                       target keeps its instruction (word k is Maxwell instruction k). A \
+                       condition code test (Ccc) is BRA's own predicate operand: the program's \
+                       condition code is four flag predicates past PT (pseudo::CC_Z, CC_N, \
+                       CC_C, CC_V) that its .CC forms write as Ryujinx's SetZnFlags and \
+                       SetIaddFlags set them, and each test of several flags is a predicate of \
+                       its own (pseudo::cc_test_pred) that every flag write computes again with \
+                       Ryujinx's GetCondition formula; one-flag tests (EQU, NE, SFT, SFF, HS, \
+                       LO, OFT, OFF) read the flag itself, F never branches. The clip state \
+                       tests (CSM, FCSM: envytools names, no flag meaning) and .CA, .LMT, .U \
+                       stop. Synthetic programs translate whole (tests/flow.rs)",
         },
         (Op::Exit, _) => Row::Exact {
             to: "EXIT",
@@ -154,8 +163,9 @@ pub fn row(op: Op, src: Src) -> Row {
                        Ryujinx emits no exit for a test other than T, and every vertex program \
                        of a retail census game opens with an unguarded EXIT.FCSM_TR before its \
                        real code, which can only be a position-only pre-pass the console's \
-                       GPU runs, not the draw. No known answer has run it on hardware; every \
-                       other test stops",
+                       GPU runs, not the draw. No known answer has run it on hardware. A flag \
+                       test (see BRA) becomes the EXIT's guard; with a guard of its own, and the \
+                       other clip state tests, it stops",
         },
         (Op::Kil, _) => Row::Exact {
             to: "KILL",
@@ -164,7 +174,8 @@ pub fn row(op: Op, src: Src) -> Row {
                        (OpKill), which differs only in the quad's derivatives after the \
                        kill, undefined under OpKill. An unguarded KIL ends its path: the \
                        control-flow pass ends the invocation after it where nothing else \
-                       reaches. A condition code test stops (tests/flow.rs)",
+                       reaches. A flag test (see BRA) becomes the KILL's guard; a guard and a \
+                       test together and the clip state tests stop (tests/flow.rs)",
         },
         (Op::Ssy | Op::Pbk, _) => Row::Exact {
             to: "BSSY",
@@ -178,8 +189,10 @@ pub fn row(op: Op, src: Src) -> Row {
             evidence: "for one thread a pop is a jump to the entry it pops (a BRK unwinds the \
                        SSY entries above its PBK, as Ryujinx's decoder does); Ryujinx emits a \
                        branch when the pop has one target, and the control-flow pass lowers \
-                       only those, under the same guard. A pop with more than one target or \
-                       none and a condition code test stop (tests/flow.rs)",
+                       only those, under the same guard; on a flag test (see BRA) the BRA takes \
+                       the test's predicate as its own. A pop with more than one target or none, \
+                       a test on a pop with more than one target and the clip state tests stop \
+                       (tests/flow.rs)",
         },
         (Op::Fmul, _) => Row::Exact {
             to: "FMUL",
@@ -264,8 +277,10 @@ pub fn row(op: Op, src: Src) -> Row {
             evidence: "Ryujinx's Fset compares the operands after .NEG and .ABS with the same \
                        sixteen tests, combines the result with the source predicate by AND, \
                        OR or XOR and writes all ones, or 1.0 with .BF, where it holds, as the \
-                       SM86 translator's FSET does (bit 55 is .FTZ). .CC writes the zero flag as \
-                       a predicate of the result not being zero (FSET.CCZ, see BRA). An \
+                       SM86 translator's FSET does (bit 55 is .FTZ). .CC writes the zero and \
+                       sign flags of the 32-bit result (FSET.CCZ, see BRA): Ryujinx's \
+                       SetZnFlags for the all-ones form and SetFPZnFlags for .BF, which give \
+                       the same flags for 1.0 and 0. An \
                        invalid boolean operation and constant offsets from 0x8000 stop. \
                        Operands equal envydis on every census word",
         },
@@ -275,8 +290,8 @@ pub fn row(op: Op, src: Src) -> Row {
                        tests, combines the result with the source predicate by AND, OR or XOR and writes \
                        all ones, or 1.0 with .BF, where it holds, else 0: SM86 has no ISET, so it is a \
                        pseudo-instruction of the translator that does what FSET does for the integer \
-                       compare (FSET's own SM86 known answers). .CC writes the zero flag as a predicate \
-                       of the result not being zero (see BRA); .X and an invalid boolean operation stop",
+                       compare (FSET's own SM86 known answers). .CC writes the zero and sign flags of the \
+                       result (see BRA); .X and an invalid boolean operation stop",
         },
         (Op::Imnmx, _) => Row::Exact {
             to: "IMNMX",
@@ -286,12 +301,16 @@ pub fn row(op: Op, src: Src) -> Row {
                        extended modes (XMode) and the condition code stop. Operands equal envydis on \
                        every census word",
         },
-        (Op::Hadd2, _) => Row::Exact {
+        (Op::Hadd2, _) => Row::Split {
+            pseudo: "HADD2.MRG_H0, HADD2.MRG_H1",
             to: "HADD2",
             evidence: "Ryujinx's Hadd2 adds the two binary16 halves of the sources (negation, absolute value and \
                        a half swizzle on each, an immediate holding each half without its low 6 bits) with \
-                       .FTZ and .SAT, as the SM86 translator's HADD2 (its known answers). The merge and F32 \
-                       output formats, an F32 source swizzle, the 32-bit immediate and the constant forms stop",
+                       .FTZ and .SAT, as the SM86 translator's HADD2 (its known answers). The F32 output \
+                       (OFmt 1) is SM86 HADD2.F32, the low lanes' sum as one float (Ryujinx's GetHalfPacked \
+                       takes results[0]); the merge outputs (MRG_H0, MRG_H1) write one half and keep the \
+                       destination's other half (GetHalfPacked), the pseudo-instruction HADD2.MRG_H0 or \
+                       .MRG_H1. An F32 source swizzle, the 32-bit immediate and the constant forms stop",
         },
         (Op::Hsetp2, _) => Row::Exact {
             to: "HSETP2",
@@ -339,7 +358,9 @@ pub fn row(op: Op, src: Src) -> Row {
             name: "BFI",
             evidence: "SM86 has no BFI: a translator pseudo-instruction of Ryujinx's Bfi (the base C with the low \
                        length bits of A put at the start; start and length from the control word as BFE). \
-                       INFERRED from Ryujinx, not run on hardware. The condition code stops",
+                       The register-constant form takes the control from SrcC and the base from the \
+                       constant (Ryujinx's BfiRc, envydis's operand order). INFERRED from Ryujinx, not run on \
+                       hardware. The condition code stops",
         },
         (Op::Psetp, _) => Row::Pseudo {
             name: "PSETP",
@@ -395,13 +416,18 @@ pub fn row(op: Op, src: Src) -> Row {
                        predicate result other than not-zero (LOP3's own predicate output: the result is not zero), .X and the condition code stop. Operands equal \
                        envydis on every census word",
         },
-        (Op::S2r, _) => Row::Exact {
+        (Op::S2r, _) => Row::Split {
             to: "MOV",
+            pseudo: "S2R.YDIR",
             evidence: "the W scale factors (SR_WSCALEFACTOR_XY and _Z) read 1.0 unless the \
                        viewport scales W, which this runtime never sets; every census vertex \
                        program reads them in its cull pass only, to test the clip planes \
-                       (inferred from the programs' code, not run on hardware). Other special \
-                       registers stop",
+                       (inferred from the programs' code, not run on hardware). SR_Y_DIRECTION \
+                       (0x12) is the pseudo-instruction S2R.YDIR: 1.0, or -1.0 where the draw \
+                       negates Y (the 3D window origin's NegateY, Ryujinx's YControl; NVN sets \
+                       it for the lower-left window origin mode; yuzu's EmitYDirection), a \
+                       specialization constant the runtime sets from the device's origin mode \
+                       (Ryujinx itself reads 1.0, a TODO). Other special registers stop",
         },
         (Op::Votevtg, _) => Row::Exact {
             to: "NOP",
@@ -432,14 +458,17 @@ pub fn row(op: Op, src: Src) -> Row {
                        s2-console-questions). F16 and F64 sources and the condition code \
                        stop. Operands equal envydis on every census word",
         },
-        (Op::F2f, _) => Row::Exact {
+        (Op::F2f, _) => Row::Split {
             to: "FRND",
+            pseudo: "FRND.SAT",
             evidence: "F2F.F32.F32 with an integer rounding (nearest even, floor, ceiling, \
                        toward zero) is SM86 FRND with the same rounding, .FTZ and operand \
                        .NEG and .ABS (frnd known answers); Ryujinx's F2f rounds the same way. \
-                       Conversions between formats, F32 to F32 without an integer rounding, \
-                       .SAT and the condition code stop. Operands equal envydis on every \
-                       census word",
+                       .SAT is the pseudo-instruction FRND.SAT: Ryujinx saturates the rounded \
+                       result (FPSaturate after the round), the clamp of every saturating float \
+                       result (NaN to 0). Conversions between formats, F32 to F32 without an \
+                       integer rounding and the condition code stop. Operands equal envydis on \
+                       every census word",
         },
         (Op::Ast, _) => Row::Exact {
             to: "AST",
@@ -484,9 +513,11 @@ pub fn row(op: Op, src: Src) -> Row {
             to: "TLD",
             evidence: "TLD.SCR on `c[2][TidB * 4]` with each target's dimension, LOD mode, \
                        offsets and sample; Ryujinx's TLDS reads each target's sources from Ra, \
-                       Ra + 1, Rb, Rb + 1 in the order .SCR splits them, except the 2D array \
-                       target (layer in Ra after the coordinates in Rb), which stops. \
-                       Operands equal envydis on every census word",
+                       Ra + 1, Rb, Rb + 1 in the order .SCR splits them. The 2D array target \
+                       (8, LZ) reads the layer from Ra and the coordinates from Rb and Rb + 1 \
+                       (Ryujinx's Texture2DArrayLodZero; nouveau's constraints for TXF.A2D keep \
+                       the layer alone and condense the coordinates), the split \
+                       Tex::scr_first_alone. Operands equal envydis on every census word",
         },
         (Op::TldB, _) => Row::Exact {
             to: "TLD",
@@ -502,6 +533,44 @@ pub fn row(op: Op, src: Src) -> Row {
                        the same component mask; Ryujinx's TXQ reads the handle (bindless) and \
                        the level from Ra on, as the SM86 translator. Operands equal envydis on \
                        every census word. Other queries stop",
+        },
+        (Op::Fcmp, _) => Row::Pseudo {
+            name: "FCMP",
+            evidence: "SM86 has no FCMP: Rd = A where C cmp 0.0 holds, else B (Ryujinx's EmitFcmp; nouveau's \
+                       emitFCMP compares its third source and reverses the test to negate it), the comparison \
+                       FSETP's (its known answers) with .FTZ flushing a denormal C, the chosen bits moved \
+                       unchanged. B is the register, the Imm20 float or the constant, and in the \
+                       register-constant form B is SrcC and C the constant (Ryujinx's FcmpRc)",
+        },
+        (Op::I2i, _) => Row::Pseudo {
+            name: "I2I.MAXWELL",
+            evidence: "SM86 I2I narrows with saturation only: a pseudo-instruction of Ryujinx's EmitI2I, the \
+                       selected byte or half (ByteSel, nouveau's emitI2I field 41) zero- or sign-extended, its \
+                       wrapping absolute value and negation, with .SAT a clamp to the destination type, and \
+                       with .CC the zero and sign flags (SetZnFlags; see BRA). An 8 or 16-bit destination \
+                       without .SAT (Ryujinx writes the whole word), .SAT between signed and unsigned types \
+                       (Ryujinx clamps a negative source as unsigned), odd selections of a 16-bit source and \
+                       64-bit types stop",
+        },
+        (Op::Iadd3, _) => Row::Split {
+            to: "IADD3",
+            pseudo: "IADD3.RS, .LS, .AH0 to .CH1",
+            evidence: "Ryujinx's EmitIadd3: each source's half (whole, low, high, zero-extended) negated, A + B, \
+                       shifted right or left 16 (Lrs), plus C, every step wrapping; a plain sum is SM86 IADD3 \
+                       of the same negated sources, the shift and halves the pseudo-instruction. envydis \
+                       (gm107.c iadd3) names the same rs/ls and h0/h1 bits. .X and the condition code stop",
+        },
+        (Op::Csetp, _) => Row::Pseudo {
+            name: "PSETP",
+            evidence: "Ryujinx's Csetp: Pd = test bop Ps and Pd2 = !test bop Ps for the condition code test \
+                       (GetCondition, see BRA), the PSETP pseudo-instruction's A AND PT then combined with \
+                       Ps. .CC and the clip state tests stop",
+        },
+        (Op::Ldl | Op::Stl, _) => Row::Exact {
+            to: "LDL, STL",
+            evidence: "Ryujinx's EmitLdl and EmitStl read and write the thread's local memory at Ra (RZ for \
+                       none) plus Imm24, of the size (U8, S8, U16, S16, 32, 64, 128 bits), as SM86 LDL and \
+                       STL at the same byte address; the cache operation is not read",
         },
         (Op::Pcnt | Op::Cont, _) => Row::Stop {
             reason: "PCNT and CONT: no program of the census uses them",

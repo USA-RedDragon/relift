@@ -820,11 +820,10 @@ fn fset(c: &mut Ctx, i: &Inst) -> Res<()> {
     };
     let u = c.bool_to_u32(p, one);
     if i.has(super::pseudo::CC_ZERO) {
-        let Some(z) = i.ops.get(4) else {
-            return bad("FSET.CCZ without its predicate");
+        let Some(mask) = i.ops.get(4) else {
+            return bad("FSET.CCZ without its test mask");
         };
-        let nz = c.u32_nonzero(u);
-        c.store_pdst(z, nz)?;
+        super::pseudo::cc_write_zn(c, u, mask)?;
     }
     c.store_dst(&i.ops[0], u)
 }

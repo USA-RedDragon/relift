@@ -143,8 +143,8 @@ fn a_fragment_load_through_a_carried_slot_pair_reads_the_slot() {
         .take(3)
         .map(|i| i.as_ref().unwrap().to_string())
         .collect();
-    assert_eq!(t[0], "IADD3 R2, P6, R8, c[0x0][0x510], RZ");
-    assert_eq!(t[1], "IADD3.X R3, RZ, c[0x0][0x514], RZ, P6, !PT");
+    assert_eq!(t[0], "IADD3 R2, P10, R8, c[0x0][0x510], RZ");
+    assert_eq!(t[1], "IADD3.X R3, RZ, c[0x0][0x514], RZ, P10, !PT");
     assert_eq!(t[2], "LDG.E.128 R4, [R2.64]");
     let s = translated(&p);
     assert_eq!(
@@ -178,7 +178,7 @@ fn a_vertex_store_through_an_iscadd_pair_writes_the_slot() {
     let l = relift_gpu_sm53::lower::program(&p).expect("lowers");
     assert_eq!(
         l.code[0].as_ref().unwrap().to_string(),
-        "LEA R2, P6, R9, c[0x0][0x130], 0x2"
+        "LEA R2, P10, R9, c[0x0][0x130], 0x2"
     );
     assert_eq!(
         l.code[2].as_ref().unwrap().to_string(),
@@ -196,16 +196,16 @@ fn a_vertex_store_through_an_iscadd_pair_writes_the_slot() {
     assert!(!s.interface.global_store);
 }
 
-/// The carry predicate is the highest one the program leaves unnamed: a
-/// program that guards with P6 carries in P5.
+/// The carry flag is its own predicate past PT (`pseudo::CC_C`), so a
+/// program that guards with P6 keeps it.
 #[test]
-fn the_carry_predicate_avoids_the_programs_own() {
+fn the_carry_predicate_is_not_one_of_the_programs() {
     let guarded = (ldg(4, 2, 4) & !(0xf << 16)) | (6 << 16);
     let p = program(5, &[iadd_cc(2, 8, 0x510), iadd_x(3, 0x514), guarded]);
     let l = relift_gpu_sm53::lower::program(&p).expect("lowers");
     assert_eq!(
         l.code[0].as_ref().unwrap().to_string(),
-        "IADD3 R2, P5, R8, c[0x0][0x510], RZ"
+        "IADD3 R2, P10, R8, c[0x0][0x510], RZ"
     );
 }
 

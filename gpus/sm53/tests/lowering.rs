@@ -479,10 +479,7 @@ fn compare_and_conversion_forms_lower_by_their_fields() {
             "stop: FMNMX that writes the condition code",
         ),
         (maxwell(Op::Exit, Src::None, &[("Ccc", 28)]), "NOP"),
-        (
-            maxwell(Op::Exit, Src::None, &[("Ccc", 13)]),
-            "stop: EXIT on a condition code test",
-        ),
+        (maxwell(Op::Exit, Src::None, &[("Ccc", 13)]), "@P29 EXIT"),
         (
             maxwell(
                 Op::Fset,
@@ -996,7 +993,7 @@ fn texture_forms_lower_by_their_fields() {
                 Src::None,
                 &[("Dest", 1), ("Dest2", 255), ("Target", 8)],
             ),
-            "stop: TLDS of a 2D array",
+            "TLD.SCR.LZ RZ, R1, R0, R0, 0x2, 0x0, ARRAY_2D, 0x1",
         ),
         (
             maxwell(
@@ -1062,4 +1059,151 @@ fn a_cull_pass_does_not_use_up_the_carry_predicate() {
     let plain = maxwell(Op::Exit, Src::None, &[("Ccc", 15)]).word;
     assert_eq!(free_predicate(&bundle(plain)), Some(5));
     assert_eq!(free_predicate(&bundle(fcsm)), Some(6));
+}
+
+/// The forms the Scarlet census needed, each as its lowering spells it (their behavior is pinned by the sm86
+/// crate's Maxwell known answers, `tests/kat/maxwell.rs`).
+#[test]
+fn census_forms_lower_to_these_instructions() {
+    let cases: &[(Inst, &str)] = &[
+        (
+            maxwell(
+                Op::Fcmp,
+                Src::Imm,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("Imm20", 0x3f800),
+                    ("SrcC", 3),
+                    ("FComp", 9),
+                    ("Ftz", 1),
+                ],
+            ),
+            "pseudo FCMP.LTU.FTZ R1, R2, 1, R3",
+        ),
+        (
+            maxwell(
+                Op::Iscadd,
+                Src::Reg,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("SrcB", 3),
+                    ("Imm5", 4),
+                    ("AvgMode", 2),
+                ],
+            ),
+            "LEA R1, -R2, R3, 0x4",
+        ),
+        (
+            maxwell(
+                Op::Iscadd,
+                Src::Reg,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("SrcB", 3),
+                    ("Imm5", 4),
+                    ("AvgMode", 3),
+                ],
+            ),
+            "stop: ISCADD.PO (Ryujinx) or both operands negated (envydis)",
+        ),
+        (
+            maxwell(
+                Op::I2i,
+                Src::Reg,
+                &[
+                    ("Dest", 1),
+                    ("SrcB", 2),
+                    ("IDstFmt", 1),
+                    ("ISrcFmt", 2),
+                    ("Sat", 1),
+                ],
+            ),
+            "pseudo I2I.MAXWELL.U16.U32.SAT R1, R2",
+        ),
+        (
+            maxwell(
+                Op::Iadd3,
+                Src::Reg,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("SrcB", 3),
+                    ("SrcC", 4),
+                    ("Lrs", 1),
+                ],
+            ),
+            "pseudo IADD3.RS R1, R2, R3, R4",
+        ),
+        (
+            maxwell(
+                Op::Bfi,
+                Src::RegCBuf,
+                &[
+                    ("Dest", 1),
+                    ("SrcA", 2),
+                    ("SrcC", 3),
+                    ("CbufSlot", 1),
+                    ("CbufOffset", 4),
+                ],
+            ),
+            "pseudo BFI R1, R2, R3, c[0x1][0x10]",
+        ),
+        (
+            maxwell(
+                Op::Ldl,
+                Src::None,
+                &[("Dest", 1), ("SrcA", 2), ("LsSize", 4), ("Imm24", 8)],
+            ),
+            "LDL R1, [R2+0x8]",
+        ),
+        (
+            maxwell(
+                Op::Stl,
+                Src::None,
+                &[("Dest", 1), ("SrcA", 255), ("LsSize", 5), ("Imm24", 0x10)],
+            ),
+            "STL.64 [0x10], R1",
+        ),
+        (
+            maxwell(
+                Op::Hadd2,
+                Src::Reg,
+                &[("Dest", 1), ("SrcA", 2), ("SrcB", 3), ("OFmt", 1)],
+            ),
+            "HADD2.F32 R1, R2, R3",
+        ),
+        (
+            maxwell(
+                Op::Hadd2,
+                Src::Reg,
+                &[("Dest", 1), ("SrcA", 2), ("SrcB", 3), ("OFmt", 2)],
+            ),
+            "pseudo HADD2.MRG_H0 R1, R2, R3",
+        ),
+        (
+            maxwell(
+                Op::F2f,
+                Src::Reg,
+                &[
+                    ("Dest", 1),
+                    ("SrcB", 2),
+                    ("SrcFmt", 2),
+                    ("DstFmt", 2),
+                    ("RoundMode", 6),
+                    ("Sat", 1),
+                ],
+            ),
+            "pseudo FRND.CEIL.SAT R1, R2",
+        ),
+        (
+            maxwell(Op::S2r, Src::None, &[("Dest", 1), ("SReg", 0x12)]),
+            "pseudo S2R.YDIR R1",
+        ),
+    ];
+    for (i, want) in cases {
+        assert_eq!(sm86_text(&lower(i)), *want, "{:016x}", i.word);
+    }
 }

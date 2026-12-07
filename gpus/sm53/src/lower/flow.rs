@@ -61,14 +61,17 @@ pub struct Flow {
     /// lowers to an unguarded `EXIT`, so that the demoted invocation ends
     /// where the Maxwell thread did. An index may be one past the code.
     pub kil_exits: BTreeSet<usize>,
-    /// The SM86 predicate that stands for the condition code's carry flag:
-    /// the highest of P0 to P6 the program does not name (see
-    /// [`free_predicate`]), `None` when it names all seven.
+    /// The predicate that holds the condition code's carry flag (`pseudo::CC_C`), set in a program.
     pub cc: Option<u8>,
-    /// The SM86 predicate that stands for the condition code's zero flag, negated (set where the last `ISET` or
-    /// `FSET` that wrote the code gave a result that is not zero): the second highest of P0 to P6 the program does
-    /// not name, `None` when fewer than two are free.
-    pub nz: Option<u8>,
+    /// The condition code tests (bit `t` for `Ccc` `t`) some reached instruction reads through the test's own
+    /// predicate (see [`cc_read`]): every write of the code computes them again.
+    pub cc_tests: u32,
+    /// Whether some reached instruction reads the zero, sign or overflow flag, which a carry write
+    /// (`IADD.CC`, `ISCADD.CC`) would also change and the lowering does not model.
+    pub cc_znv: bool,
+    /// The index past the code of an `EXIT` the lowering adds, when a guarded `EXIT` on a condition code test
+    /// becomes a branch there (guard and test both hold).
+    pub tail_exit: Option<usize>,
     /// The indices of the `BRX`es control reaches, and for each the instruction indices it can jump to (see
     /// [`brx_cases`]).
     pub brx: BTreeMap<usize, Vec<usize>>,
@@ -161,24 +164,77 @@ pub fn branch_target(at: u64, w: u64) -> Option<usize> {
 /// The condition code test `NEU` (not equal or unordered).
 pub const CC_NEU: u64 = 13;
 
-/// Whether the branch at `k` tests `NEU` and the last instruction before it (in code order, within 64) that writes
-/// the condition code is an `ISET` or `FSET`, whose result the code's zero flag then describes (see [`Flow::nz`]):
-/// the one use of the code's tests the census game programs make. Any other writer, a carry for one, leaves flags
-/// the lowering does not model, so the branch stops.
-fn neu_after_set(insts: &[Option<Inst>], k: usize) -> bool {
-    let Some(b) = insts[k].as_ref() else {
-        return false;
-    };
-    if b.get("Ccc") != Some(CC_NEU) {
-        return false;
+/// How the lowering reads a condition code test.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CcRead {
+    /// `F` (false) and `T` (true).
+    Const(bool),
+    /// One flag's predicate, negated when set: `EQU` is the zero flag, `NE` its negation, `SFT` and `SFF` the sign
+    /// flag, `HS` and `LO` the carry, `OFT` and `OFF` the overflow (Ryujinx's `GetCondition`).
+    Pred(u8, bool),
+    /// A test of several flags, read from its own predicate (`pseudo::cc_test_pred`).
+    Test(u8),
+}
+
+/// How the test `t` (Maxwell's `Ccc`, 0 to 31) is read; `None` for the `CSM` and `FCSM` tests, which read the
+/// clip state of a primitive rather than the flags (envytools names them, Ryujinx gives them no meaning).
+pub fn cc_read(t: u64) -> Option<CcRead> {
+    use relift_gpu_nv::translate::pseudo::{CC_C, CC_N, CC_V, CC_Z};
+    Some(match t {
+        0 => CcRead::Const(false),
+        15 => CcRead::Const(true),
+        10 => CcRead::Pred(CC_Z, false),
+        5 => CcRead::Pred(CC_Z, true),
+        21 => CcRead::Pred(CC_N, false),
+        18 => CcRead::Pred(CC_N, true),
+        22 => CcRead::Pred(CC_C, false),
+        17 => CcRead::Pred(CC_C, true),
+        23 => CcRead::Pred(CC_V, false),
+        16 => CcRead::Pred(CC_V, true),
+        24..=29 => return None,
+        t if t < 32 => CcRead::Test(t as u8),
+        _ => return None,
+    })
+}
+
+/// The condition code tests the reached instructions of `code` read (see [`Flow::cc_tests`] and
+/// [`Flow::cc_znv`]): branches, exits, kills, pops and `CSETP` on a test other than `T` (an `EXIT.FCSM_TR` reads no
+/// flag).
+pub fn cc_reads(code: &[u8], reached: &[bool]) -> (u32, bool) {
+    use relift_gpu_nv::translate::pseudo::CC_C;
+    let (mut mask, mut znv) = (0u32, false);
+    for s in crate::bundle::slots(code) {
+        let k = index(s.at);
+        if !reached.get(k).copied().unwrap_or(false) {
+            continue;
+        }
+        let Some(i) = Inst::decode(s.word, s.at) else {
+            continue;
+        };
+        if i.guard() == Some((7, true))
+            || !matches!(
+                i.op(),
+                Op::Bra | Op::Exit | Op::Kil | Op::Sync | Op::Brk | Op::Cont | Op::Csetp | Op::Cset
+            )
+        {
+            continue;
+        }
+        let Some(t) = i.get("Ccc") else {
+            continue;
+        };
+        if i.op() == Op::Exit && t == CC_FCSM_TR {
+            continue;
+        }
+        match cc_read(t) {
+            Some(CcRead::Test(t)) => {
+                mask |= 1 << t;
+                znv = true;
+            }
+            Some(CcRead::Pred(p, _)) if p != CC_C => znv = true,
+            _ => {}
+        }
     }
-    insts[..k]
-        .iter()
-        .rev()
-        .take(64)
-        .flatten()
-        .find(|i| i.op() != Op::Fsetp && i.get("WriteCC") == Some(1))
-        .is_some_and(|i| matches!(i.op(), Op::Iset | Op::Fset))
+    (mask, znv)
 }
 
 /// The bytes of a program's constant bank 1 the key of a program with a `BRX` covers: its first [`BANK_WINDOW`]
@@ -362,6 +418,9 @@ pub fn flow_with(code: &[u8], bank: Option<&[u8]>) -> Result<Flow, Stop> {
         let never = p == 7 && inv;
         let guarded = p != 7;
         let cc_t = i.get("Ccc").is_none_or(|c| c == CC_T);
+        // A test the lowering reads; an instruction on a test runs only where it holds, like a guarded one.
+        let modeled = i.get("Ccc").is_none_or(|c| cc_read(c).is_some());
+        let guarded = guarded || !cc_t;
         let mut next = vec![(k + 1, stack.clone())];
         if never {
             work.extend(next);
@@ -392,8 +451,8 @@ pub fn flow_with(code: &[u8], bank: Option<&[u8]>) -> Result<Flow, Stop> {
                 next[0].1.push((t, kind));
             }
             Op::Sync | Op::Brk | Op::Cont => {
-                if !cc_t {
-                    return Err(stop(i, "pop on a condition code test"));
+                if !modeled {
+                    return Err(stop(i, "pop on a clip state test"));
                 }
                 let want = match i.op() {
                     Op::Sync => Kind::Sync,
@@ -429,8 +488,8 @@ pub fn flow_with(code: &[u8], bank: Option<&[u8]>) -> Result<Flow, Stop> {
                 next.push((t, rest));
             }
             Op::Bra => {
-                if !cc_t && !neu_after_set(&insts, k) {
-                    return Err(stop(i, "branch on a condition code test"));
+                if !modeled {
+                    return Err(stop(i, "branch on a clip state test"));
                 }
                 if i.get("Ca") == Some(1) || i.get("Lmt") == Some(1) || i.get("U") == Some(1) {
                     return Err(stop(i, "BRA with .CA, .LMT or .U"));
@@ -444,8 +503,8 @@ pub fn flow_with(code: &[u8], bank: Option<&[u8]>) -> Result<Flow, Stop> {
             }
             Op::Exit if i.get("Ccc") == Some(CC_FCSM_TR) => {}
             Op::Exit => {
-                if !cc_t {
-                    return Err(stop(i, "EXIT on a condition code test"));
+                if !modeled {
+                    return Err(stop(i, "EXIT on a clip state test other than FCSM_TR"));
                 }
                 if i.get("KeepRefCnt") == Some(1) {
                     return Err(stop(i, "EXIT.KEEPREFCOUNT"));
@@ -455,8 +514,8 @@ pub fn flow_with(code: &[u8], bank: Option<&[u8]>) -> Result<Flow, Stop> {
                 }
             }
             Op::Kil => {
-                if !cc_t {
-                    return Err(stop(i, "KIL on a condition code test"));
+                if !modeled {
+                    return Err(stop(i, "KIL on a clip state test"));
                 }
                 if !guarded {
                     next.clear();

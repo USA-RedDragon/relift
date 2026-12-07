@@ -7,6 +7,8 @@
 mod common;
 #[path = "kat/file.rs"]
 mod file;
+#[path = "kat/maxwell.rs"]
+mod maxwell;
 
 use common::translate_with;
 use relift_gpu_nv::translate::pseudo::{I2F_IABS, I2F_INEG, MUFU_SAT, RRO_EX2, RRO_SINCOS, XMAD};

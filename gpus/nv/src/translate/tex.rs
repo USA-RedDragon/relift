@@ -67,7 +67,8 @@
 //! in the register on every path to the instruction (see `Prep::known`);
 //! other offsets are rejected. Implicit LODs, biases and TMML take derivatives
 //! across quads of lanes in fragment and compute programs (see
-//! [`Ctx::quad_derivatives`]) and are rejected in vertex programs. TXQ
+//! [`Ctx::quad_derivatives`]); in vertex programs an implicit LOD is LOD 0
+//! and a bias the LOD (see `Ctx::quad_or_base`), and TMML is rejected. TXQ
 //! takes the dimension its bound handle is sampled with elsewhere in the
 //! program; without one, the runtime gives the bound texture's dimension in
 //! a specialization constant ([`TEXTURE_DIM_SPEC`] onwards, listed in
@@ -1435,6 +1436,7 @@ fn sources(c: &mut Ctx, g0: &[Slot], g1: &[Slot], scr: bool) -> Res<Srcs> {
         let spots: &[(u8, u8)] = match all.len() {
             1 => &[(ra, 0)],
             2 => &[(ra, 0), (rb, 0)],
+            3 if c.fields.tex.scr_first_alone => &[(ra, 0), (rb, 0), (rb, 1)],
             3 => &[(ra, 0), (ra, 1), (rb, 0)],
             4 => &[(ra, 0), (ra, 1), (rb, 0), (rb, 1)],
             n => return bad(format!("scalar texture with {n} sources")),
@@ -1987,8 +1989,22 @@ impl Ctx {
     /// `SPV_KHR_compute_shader_derivatives`; a vertex program has no
     /// derivatives in Vulkan.
     fn quad_derivatives(&mut self, what: &str) -> Res<()> {
+        self.quad_or_base(what, false).map(|_| ())
+    }
+
+    /// [`Ctx::quad_derivatives`]; with `base_zero`, a stage without
+    /// derivatives (vertex, tessellation, geometry) answers `false`
+    /// instead of refusing: its implicit LOD has a base level of detail of
+    /// zero. That is GLSL's rule for every stage but the fragment one
+    /// (GLSL 4.60, 8.9 "Texture Functions": other stages "operate as though
+    /// the base level of detail were computed as zero"), which NVIDIA's
+    /// compiler relies on when it leaves an implicit-LOD `TEX` in a Switch 1
+    /// vertex program, and what Mesa's NVIDIA compiler NAK asks of NIR
+    /// (`nir_lower_tex_options::lower_invalid_implicit_lod`, an explicit
+    /// LOD of 0 in a stage without implicit derivatives).
+    fn quad_or_base(&mut self, what: &str, base_zero: bool) -> Res<bool> {
         match self.stage {
-            Stage::Fragment => Ok(()),
+            Stage::Fragment => Ok(true),
             Stage::Compute if self.simt.is_some() => bad(format!(
                 "{what} with an implicit LOD on the software warp path"
             )),
@@ -1996,8 +2012,9 @@ impl Ctx {
                 self.cap(CAP_COMPUTE_DERIVATIVE_GROUP_LINEAR);
                 self.exts.insert("SPV_KHR_compute_shader_derivatives");
                 self.iface.compute_derivatives = true;
-                Ok(())
+                Ok(true)
             }
+            _ if base_zero => Ok(false),
             _ => bad(format!(
                 "{what} with an implicit LOD outside a fragment or compute shader"
             )),
@@ -2230,9 +2247,13 @@ fn tex(c: &mut Ctx) -> Res<()> {
     }
     let s = sources(c, &g0, &g1, scr)?;
     let (h, nu) = handle(c, key, &s)?;
-    let implicit = matches!(lod, 0 | 2 | 4 | 5);
-    if implicit {
-        c.quad_derivatives("TEX")?;
+    // In a stage without derivatives the base level of detail is zero (see `Ctx::quad_or_base`): no LOD is LOD
+    // 0 and a bias is the LOD itself; a LOD clamp needs an implicit LOD, which such a stage cannot have.
+    let mut implicit = matches!(lod, 0 | 2 | 4 | 5);
+    let mut base_bias = false;
+    if implicit && !c.quad_or_base("TEX", matches!(lod, 0 | 2))? {
+        implicit = false;
+        base_bias = lod == 2;
     }
     let konst = if aoffi {
         match c.known_offset(s.reg(Slot::Off), d, 4, 0) {
@@ -2246,7 +2267,7 @@ fn tex(c: &mut Ctx) -> Res<()> {
     let mut mask = 0u32;
     let lod_v = if implicit {
         None
-    } else if lod == 3 {
+    } else if lod == 3 || base_bias {
         let l = s.get(Slot::Lod)?;
         Some(c.as_float(l))
     } else {
@@ -2267,7 +2288,7 @@ fn tex(c: &mut Ctx) -> Res<()> {
         None
     };
     let mut args = vec![(h, c.u32t()), (coord, cty)];
-    if matches!(lod, 2 | 5) {
+    if implicit && matches!(lod, 2 | 5) {
         mask |= 1;
         let b = s.get(Slot::Lod)?;
         let b = c.as_float(b);

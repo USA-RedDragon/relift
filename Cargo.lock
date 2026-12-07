@@ -1868,6 +1868,7 @@ version = "0.1.0"
 dependencies = [
  "relift-cache",
  "relift-gpu-nv",
+ "relift-gpu-sm53",
  "relift-gpu-spvi",
  "relift-proc",
  "serde_json",

@@ -264,8 +264,9 @@ fn unresolved_control_stops_with_its_reason() {
     assert_eq!(reasons(&depths), ["push at two control stack depths"]);
     let none = fragment(&[i(Op::Sync, &[T]), i(Op::Exit, &[T])]);
     assert_eq!(reasons(&none), ["pop with no push of its kind"]);
-    let cc = fragment(&[to(Op::Bra, 2, &[("Ccc", 13)]), mov(0, 1), i(Op::Exit, &[T])]);
-    assert_eq!(reasons(&cc), ["branch on a condition code test"]);
+    // CSM_TR (25) tests a primitive's clip state, not the flags.
+    let cc = fragment(&[to(Op::Bra, 2, &[("Ccc", 25)]), mov(0, 1), i(Op::Exit, &[T])]);
+    assert_eq!(reasons(&cc), ["branch on a clip state test"]);
     let jmx = fragment(&[i(Op::Jmx, &[T]), i(Op::Exit, &[T])]);
     assert_eq!(
         reasons(&jmx),
@@ -499,12 +500,14 @@ fn a_neu_branch_after_an_iset_that_wrote_the_code_tests_its_result() {
         mov(0, 1),
         i(Op::Exit, &[T]),
     ]);
+    // NEU (13) is a test of two flags: the ISET writes the zero and sign flags and computes the test's predicate
+    // again (mask bit 13), and the branch reads it (P16 + 13).
     let t = lowered(&p);
-    assert_eq!(t[0], "ISET.EQ.U32.AND.CCZ R1, R0, R2, PT, P5");
-    assert_eq!(t[1], "BRA P5, 0x30");
+    assert_eq!(t[0], "ISET.EQ.U32.AND.CCZ R1, R0, R2, PT, 0x2000");
+    assert_eq!(t[1], "BRA P29, 0x30");
     translates(&p);
-    // The code the branch tests was not written by an ISET or FSET: it stops.
-    let adds = I {
+    // A carry write in a program that reads the zero or sign flag: the lowering keeps only the add's carry.
+    let adds = || I {
         src: Src::Reg,
         ..i(
             Op::Iadd,
@@ -512,20 +515,35 @@ fn a_neu_branch_after_an_iset_that_wrote_the_code_tests_its_result() {
         )
     };
     let q = fragment(&[
-        adds,
+        adds(),
         to(Op::Bra, 3, &[("Ccc", 13)]),
         mov(0, 1),
         i(Op::Exit, &[T]),
     ]);
-    assert_eq!(reasons(&q), ["branch on a condition code test"]);
-    // An ISET that does not write the code leaves the branch with no writer at all.
-    let none = fragment(&[
-        iset(0),
-        to(Op::Bra, 3, &[("Ccc", 13)]),
+    assert_eq!(
+        reasons(&q),
+        ["condition code carry write in a program that reads the zero, sign or overflow flag"]
+    );
+    // The carry alone: HS (22) reads the carry predicate itself.
+    let hs = fragment(&[
+        adds(),
+        to(Op::Bra, 3, &[("Ccc", 22)]),
         mov(0, 1),
         i(Op::Exit, &[T]),
     ]);
-    assert_eq!(reasons(&none), ["branch on a condition code test"]);
+    assert_eq!(lowered(&hs)[1], "BRA P10, 0x30");
+    translates(&hs);
+    // A guarded EXIT on a test: a branch on the test, under the guard, to an EXIT past the code.
+    let ex = fragment(&[
+        iset(1),
+        i(Op::Exit, &[("Ccc", 13), ("Pred", 0)]),
+        mov(0, 1),
+        i(Op::Exit, &[T]),
+    ]);
+    let t = lowered(&ex);
+    assert_eq!(t[1], "@P0 BRA P29, 0x60");
+    assert_eq!(t[6], "EXIT");
+    translates(&ex);
 }
 
 #[test]

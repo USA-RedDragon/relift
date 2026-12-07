@@ -8,7 +8,8 @@
 
 use relift_gpu_nv::fields::{Cbuf, CbufIndex, Fields, Handle, Tex};
 use relift_gpu_nv::translate::pseudo::{
-    I2F_IABS, I2F_INEG, IPA_MUL, IPA_SAT, MUFU_SAT, RRO_EX2, RRO_SINCOS, XMAD,
+    CC_ZERO, FCMP as FCMP_OP, FRND_SAT, HADD2_MRG_H0, HADD2_MRG_H1, I2F_IABS, I2F_INEG,
+    I2I_MAXWELL, IPA_MUL, IPA_SAT, MUFU_SAT, RRO_EX2, RRO_SINCOS, XMAD, cc_test_pred,
 };
 use relift_gpu_nv::{CBank, Inst as Inst86, Operand, RegMods};
 
@@ -135,8 +136,8 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         (Op::Nop | Op::Depbar, _) => Ok(inst(i, "NOP")),
         (Op::Bra, _) => bra(i, f),
         (Op::Brx, _) => brx(i, f),
-        (Op::Exit, _) => exit(i),
-        (Op::Kil, _) => kil(i),
+        (Op::Exit, _) => exit(i, f),
+        (Op::Kil, _) => kil(i, f),
         (Op::Ssy | Op::Pbk, _) => push(i, f),
         (Op::Sync | Op::Brk, _) => pop(i, f),
         (Op::Fmul, _) => fmul(i),
@@ -153,7 +154,7 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         (Op::Iset, _) => return Some(iset(i, f).map_or_else(Lowered::Stop, Lowered::Pseudo)),
         (Op::Sel, _) => sel(i),
         (Op::Imnmx, _) => imnmx(i),
-        (Op::Hadd2, _) => hadd2(i),
+        (Op::Hadd2, _) => return Some(hadd2(i)),
         (Op::Tld4, _) => tld4(i),
         (Op::Lop3, _) => lop3(i),
         (Op::Shfl, _) => shfl(i),
@@ -167,11 +168,16 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         (Op::Shl, _) => shl(i),
         (Op::Shr, _) => shr(i),
         (Op::Lop, _) => lop(i),
-        (Op::S2r, _) => s2r(i),
+        (Op::S2r, _) => {
+            return Some(match s2r(i) {
+                Ok(p) if p.mnemonic == "S2R" => Lowered::Pseudo(p),
+                r => r.map_or_else(Lowered::Stop, Lowered::Exact),
+            });
+        }
         (Op::Votevtg, _) => Ok(inst(i, "NOP")),
         (Op::I2f, _) => return Some(i2f(i)),
         (Op::F2i, _) => f2i(i),
-        (Op::F2f, _) => f2f(i),
+        (Op::F2f, _) => return Some(f2f(i)),
         (Op::Ast, _) => ast(i),
         (Op::Texs, _) => texs(i),
         (Op::Tex, _) => tex(i, false),
@@ -185,6 +191,12 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         (Op::Ipa, _) => return Some(ipa(i)),
         (Op::Iadd, _) => iadd(i, f),
         (Op::Iscadd, _) => iscadd(i, f),
+        (Op::Fcmp, _) => return Some(fcmp(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
+        (Op::I2i, _) => return Some(i2i(i, f).map_or_else(Lowered::Stop, Lowered::Pseudo)),
+        (Op::Iadd3, _) => return Some(iadd3(i)),
+        (Op::Csetp, _) => return Some(csetp(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
+        (Op::Ldl, _) => local(i, false),
+        (Op::Stl, _) => local(i, true),
         (Op::Lea, _) => lea(i, false),
         (Op::LeaHi, _) => lea(i, true),
         (Op::Ldg, _) => ldg(i),
@@ -243,14 +255,42 @@ fn negated(o: Operand, neg: bool) -> Operand {
     }
 }
 
-/// The carry predicate of a program's condition code (see
-/// `flow::free_predicate`), for a form that writes or reads it.
+/// The carry predicate of a program's condition code (`pseudo::CC_C`), for a form that writes or reads it.
 fn cc_pred(f: Option<&Flow>) -> Result<u8, &'static str> {
     match f {
         Some(Flow { cc: Some(p), .. }) => Ok(*p),
-        Some(_) => Err("condition code carry in a program that names all seven predicates"),
+        Some(_) => Err("condition code carry without its predicate"),
         None => Err("condition code carry outside a program"),
     }
+}
+
+/// The stop of a carry write in a program that reads the zero, sign or overflow flag: Ryujinx's `SetIaddFlags`
+/// sets all four flags from an add, and the lowering keeps only the carry.
+const CARRY_WITH_ZNV: &str =
+    "condition code carry write in a program that reads the zero, sign or overflow flag";
+
+/// The predicate operand that holds the condition code test `Ccc` of `i`, `None` for `T` (see `flow::cc_read`);
+/// `!PT` for `F`.
+fn cc_cond(i: &Inst) -> Result<Option<Operand>, &'static str> {
+    let t = f(i, "Ccc");
+    match flow::cc_read(t) {
+        Some(flow::CcRead::Const(true)) => Ok(None),
+        Some(flow::CcRead::Const(false)) => Ok(Some(pred(PT, true))),
+        Some(flow::CcRead::Pred(p, neg)) => Ok(Some(pred(u64::from(p), neg))),
+        Some(flow::CcRead::Test(t)) => Ok(Some(pred(u64::from(cc_test_pred(t)), false))),
+        None => Err("a clip state test of the condition code"),
+    }
+}
+
+/// `p` with the guard `cond` where it has none; a guard and a test together stop.
+fn guard_with(mut p: Inst86, cond: Option<Operand>) -> Res {
+    if let Some(c) = cond {
+        if p.guard.is_some() {
+            return Err("a guard and a condition code test on one instruction");
+        }
+        p.guard = Some(c);
+    }
+    Ok(p)
 }
 
 /// `p` with the carry-out predicate fields of `IADD3`, `IMAD` and `LEA`:
@@ -289,6 +329,9 @@ fn iadd(i: &Inst, fl: Option<&Flow>) -> Res {
     } else {
         None
     };
+    if cc_out && fl.is_some_and(|w| w.cc_znv) {
+        return Err(CARRY_WITH_ZNV);
+    }
     let mut p = if x {
         with(inst(i, "IADD3"), &["X"])
     } else {
@@ -315,23 +358,32 @@ fn iadd(i: &Inst, fl: Option<&Flow>) -> Res {
 
 /// `ISCADD Rd, Ra, B, s` with `.CC`: SM86 `LEA Rd, Pcc, Ra, B, s`, which
 /// is `(Ra << s) + B` with the carry out of the add, as Ryujinx's
-/// EmitIscadd computes and flags it. Negated operands stop.
+/// EmitIscadd computes and flags it. A negated A (bit 49, envydis's and
+/// nouveau's `emitISCADD` neg of the first source) or B (bit 48) is LEA's
+/// negated operand: `-(Ra << s)` equals `(-Ra) << s` modulo 2^32, and LEA
+/// adds `~(Ra << s) + 1`. With a carry write a negated operand stops (the
+/// carry of `~x + 1` at `x = 0` is 1, of Ryujinx's `-x + b` 0), as do both
+/// bits together: Ryujinx reads them as `.PO`, envydis as two negations.
 fn iscadd(i: &Inst, fl: Option<&Flow>) -> Res {
-    if f(i, "AvgMode") != 0 {
-        return Err("ISCADD with a negated operand or .PO");
+    let avg = f(i, "AvgMode");
+    if avg == 3 {
+        return Err("ISCADD.PO (Ryujinx) or both operands negated (envydis)");
     }
-    let out = if f(i, "WriteCC") != 0 {
-        cc_pred(fl)?
-    } else {
-        PT as u8
-    };
+    let cc_out = f(i, "WriteCC") != 0;
+    if avg != 0 && cc_out {
+        return Err("ISCADD with a negated operand and a condition code carry");
+    }
+    if cc_out && fl.is_some_and(|w| w.cc_znv) {
+        return Err(CARRY_WITH_ZNV);
+    }
+    let out = if cc_out { cc_pred(fl)? } else { PT as u8 };
     let mut p = inst(i, "LEA");
     p.ops.push(reg(f(i, "Dest")));
     if out != PT as u8 {
         p.ops.push(pred(u64::from(out), false));
     }
-    p.ops.push(reg(f(i, "SrcA")));
-    p.ops.push(int_b(i)?);
+    p.ops.push(reg_m(f(i, "SrcA"), avg == 2, false));
+    p.ops.push(negated(int_b(i)?, avg == 1));
     p.ops.push(Operand::Hex(f(i, "Imm5")));
     Ok(carry_out(p, out))
 }
@@ -490,32 +542,24 @@ fn stg(i: &Inst) -> Res {
     Ok(p)
 }
 
-/// `BRA` with the condition code test T: SM86 `BRA` to the same
-/// instruction under the same guard. With the test `NEU` after an `ISET` or `FSET` that wrote the code (the flow
-/// pass checks that), the branch also needs the zero flag's predicate (see [`Flow::nz`]).
+/// `BRA` on the condition code test T: SM86 `BRA` to the same instruction under the same guard, with the test's
+/// predicate (see `flow::cc_read`) as the branch's own condition: it branches where the guard and the test hold,
+/// as Ryujinx's `Bra` branches on `GetCondition`. The test `F` never branches (a `NOP`).
 fn bra(i: &Inst, flow_info: Option<&Flow>) -> Res {
-    let neu = f(i, "Ccc") == flow::CC_NEU;
-    if f(i, "Ccc") != 15 && !neu {
-        return Err("branch on a condition code test");
-    }
-    let nz = match (neu, flow_info.and_then(|w| w.nz)) {
-        (false, _) => None,
-        (true, Some(p)) => Some(p),
-        (true, None) => {
-            return Err(
-                "condition code zero flag in a program with fewer than two free predicates",
-            );
-        }
-    };
+    let _ = flow_info;
+    let cond = cc_cond(i)?;
     if f(i, "Ca") != 0 || f(i, "Lmt") != 0 || f(i, "U") != 0 {
         return Err("BRA with .CA, .LMT or .U");
     }
     let Some(t) = flow::branch_target(i.at, i.word) else {
         return Err("branch target outside the code");
     };
+    if cond == Some(pred(PT, true)) {
+        return Ok(inst(i, "NOP"));
+    }
     let mut p = inst(i, "BRA");
-    if let Some(nz) = nz {
-        p.ops.push(pred(u64::from(nz), false));
+    if let Some(c) = cond {
+        p.ops.push(c);
     }
     p.ops.push(target(t));
     Ok(p)
@@ -542,27 +586,38 @@ fn brx(i: &Inst, flow_info: Option<&Flow>) -> Res {
     Ok(p)
 }
 
-/// `EXIT` with the condition code test T: SM86 `EXIT`; with `FCSM_TR`, a
-/// `NOP`, as the draw never takes it.
-fn exit(i: &Inst) -> Res {
+/// `EXIT`: SM86 `EXIT`, on a condition code test under the test's predicate as its guard (a guard and a test
+/// together stop); with `FCSM_TR`, a `NOP`, as the draw never takes it.
+fn exit(i: &Inst, fl: Option<&Flow>) -> Res {
     if f(i, "Ccc") == flow::CC_FCSM_TR {
         return Ok(inst(i, "NOP"));
-    }
-    if f(i, "Ccc") != 15 {
-        return Err("EXIT on a condition code test");
     }
     if f(i, "KeepRefCnt") != 0 {
         return Err("EXIT.KEEPREFCOUNT");
     }
-    Ok(inst(i, "EXIT"))
+    let cond = cc_cond(i)?;
+    if cond == Some(pred(PT, true)) {
+        return Ok(inst(i, "NOP"));
+    }
+    let p = inst(i, "EXIT");
+    if let (Some(c), Some(_), Some(t)) = (&cond, &p.guard, fl.and_then(|w| w.tail_exit)) {
+        // Guard and test both: a branch on the test, under the guard, to the EXIT the lowering adds past the code.
+        let mut b = inst(i, "BRA");
+        b.ops.push(c.clone());
+        b.ops.push(target(t));
+        return Ok(b);
+    }
+    guard_with(p, cond)
 }
 
-/// `KIL` with the condition code test T: SM86 `KILL`.
-fn kil(i: &Inst) -> Res {
-    if f(i, "Ccc") != 15 {
-        return Err("KIL on a condition code test");
+/// `KIL`: SM86 `KILL`, on a condition code test under the test's predicate as its guard.
+fn kil(i: &Inst, fl: Option<&Flow>) -> Res {
+    let _ = fl;
+    let cond = cc_cond(i)?;
+    if cond == Some(pred(PT, true)) {
+        return Ok(inst(i, "NOP"));
     }
-    Ok(inst(i, "KILL"))
+    guard_with(inst(i, "KILL"), cond)
 }
 
 /// `SSY` and `PBK`: SM86 `BSSY` on the barrier of the push's stack depth,
@@ -601,6 +656,9 @@ fn pop(i: &Inst, f: Option<&Flow>) -> Res {
         if f.is_some_and(|_| i.guard().is_some_and(|g| g != (7, false))) {
             return Err("guarded pop that more than one push reaches");
         }
+        if i.get("Ccc").is_some_and(|c| c != 15) {
+            return Err("pop on a condition code test that more than one push reaches");
+        }
         let r = u64::from(base) + *depth as u64;
         let mut p = with(
             inst(i, "BRX"),
@@ -614,7 +672,14 @@ fn pop(i: &Inst, f: Option<&Flow>) -> Res {
     let Some(&t) = f.and_then(|f| f.pops.get(&k)) else {
         return Err("pop outside the control-flow pass");
     };
+    let cond = cc_cond(i)?;
+    if cond == Some(pred(PT, true)) {
+        return Ok(inst(i, "NOP"));
+    }
     let mut p = inst(i, "BRA");
+    if let Some(c) = cond {
+        p.ops.push(c);
+    }
     p.ops.push(target(t));
     Ok(p)
 }
@@ -979,8 +1044,17 @@ fn f2i(i: &Inst) -> Res {
 }
 
 /// `F2F` from F32 to F32 with an integer rounding: SM86 `FRND` with the
-/// same rounding, `.FTZ` and operand modifiers. Other F2F forms stop.
-fn f2f(i: &Inst) -> Res {
+/// same rounding, `.FTZ` and operand modifiers; with `.SAT` the pseudo-instruction `FRND.SAT`. Other F2F forms stop.
+fn f2f(i: &Inst) -> Lowered {
+    let sat = f(i, "Sat") != 0;
+    match f2f_inst(i) {
+        Err(e) => Lowered::Stop(e),
+        Ok(p) if !sat => Lowered::Exact(p),
+        Ok(p) => Lowered::Pseudo(with(p, &[FRND_SAT])),
+    }
+}
+
+fn f2f_inst(i: &Inst) -> Res {
     if f(i, "WriteCC") != 0 {
         return Err("F2F that writes the condition code");
     }
@@ -990,9 +1064,6 @@ fn f2f(i: &Inst) -> Res {
     let mode = f(i, "RoundMode");
     if mode < 4 {
         return Err("F2F from F32 to F32 without an integer rounding");
-    }
-    if f(i, "Sat") != 0 {
-        return Err("F2F with .SAT");
     }
     let b = cvt_src(i)?;
     let ftz = if f(i, "Ftz") != 0 { "FTZ" } else { "" };
@@ -1459,8 +1530,12 @@ fn tlds(i: &Inst) -> Res {
         6 => (1, false, false, true),
         7 => (2, false, false, false),
         12 => (1, true, true, false),
-        _ => return Err("TLDS of a 2D array"),
+        8 => (5, false, false, false),
+        _ => return Err("TLDS target"),
     };
+    // The 2D array target reads the layer from Ra and the coordinates from Rb and Rb + 1 (Ryujinx's TLDS; nouveau's
+    // register constraints for TXF.A2D keep the layer alone and the coordinates as one pair).
+    let a2d = f(i, "Target") == 8;
     let rd2 = f(i, "Dest2");
     let mask = TEXS_MASKS[usize::from(rd2 != RZ)][f(i, "WMask") as usize & 7];
     if mask == 0 {
@@ -1489,6 +1564,7 @@ fn tlds(i: &Inst) -> Res {
                 aoffi,
                 ms,
                 scr: true,
+                scr_first_alone: a2d,
                 ..Tex::default()
             },
         },
@@ -1587,22 +1663,22 @@ fn fset(i: &Inst, flow_info: Option<&Flow>) -> Res {
         .push(reg_m(f(i, "SrcA"), f(i, "NegA") != 0, f(i, "AbsA") != 0));
     p.ops.push(b);
     p.ops.push(src_pred(i));
-    if let Some(nz) = nz {
-        p.mods.push(relift_gpu_nv::translate::pseudo::CC_ZERO);
-        p.ops.push(pred(u64::from(nz), false));
+    if let Some(mask) = nz {
+        p.mods.push(CC_ZERO);
+        p.ops.push(Operand::Hex(u64::from(mask)));
     }
     Ok(p)
 }
 
-/// The predicate an `FSET` or `ISET` sets to its result's non-zero when it writes the condition code, none when it
-/// does not: the zero flag's (see [`Flow::nz`]); a program with no spare predicate stops.
-fn cc_zero(i: &Inst, flow_info: Option<&Flow>) -> Result<Option<u8>, &'static str> {
+/// The mask of tests an instruction that writes the zero and sign flags computes again (see `pseudo::CC_ZERO` and
+/// [`Flow::cc_tests`]), none when it does not write the condition code.
+fn cc_zero(i: &Inst, flow_info: Option<&Flow>) -> Result<Option<u32>, &'static str> {
     if f(i, "WriteCC") == 0 {
         return Ok(None);
     }
-    match flow_info.and_then(|w| w.nz) {
-        Some(p) => Ok(Some(p)),
-        None => Err("condition code zero flag in a program with fewer than two free predicates"),
+    match flow_info {
+        Some(w) => Ok(Some(w.cc_tests)),
+        None => Err("condition code write outside a program"),
     }
 }
 
@@ -1626,9 +1702,9 @@ fn iset(i: &Inst, flow_info: Option<&Flow>) -> Res {
     p.ops.push(reg(f(i, "SrcA")));
     p.ops.push(int_b(i)?);
     p.ops.push(src_pred(i));
-    if let Some(nz) = nz {
-        p.mods.push(relift_gpu_nv::translate::pseudo::CC_ZERO);
-        p.ops.push(pred(u64::from(nz), false));
+    if let Some(mask) = nz {
+        p.mods.push(CC_ZERO);
+        p.ops.push(Operand::Hex(u64::from(mask)));
     }
     Ok(p)
 }
@@ -1678,11 +1754,27 @@ fn himm(i: &Inst) -> Operand {
 }
 
 /// `HADD2` (register, immediate or constant second source): SM86 `HADD2` of the same halves, `.FTZ`, `.SAT`. The
-/// merge and F32 output formats and the F32 source swizzle stop.
-fn hadd2(i: &Inst) -> Res {
-    if f(i, "OFmt") != 0 {
-        return Err("HADD2 with an output other than two halves");
+/// F32 output (`OFmt` 1) is SM86's `HADD2.F32`, the sum of the low lanes as one float, which Ryujinx's
+/// `GetHalfPacked` writes for it (`results[0]`); the merge outputs (`OFmt` 2 and 3) are the pseudo-instruction
+/// `HADD2.MRG_H0` or `.MRG_H1` (see `relift_gpu_nv::translate::pseudo`). The F32 source swizzle stops.
+fn hadd2(i: &Inst) -> Lowered {
+    let ofmt = f(i, "OFmt");
+    match hadd2_inst(i) {
+        Err(e) => Lowered::Stop(e),
+        Ok(p) if ofmt == 0 => Lowered::Exact(p),
+        Ok(p) if ofmt == 1 => Lowered::Exact(with(p, &["F32"])),
+        Ok(p) => Lowered::Pseudo(with(
+            p,
+            &[if ofmt == 2 {
+                HADD2_MRG_H0
+            } else {
+                HADD2_MRG_H1
+            }],
+        )),
     }
+}
+
+fn hadd2_inst(i: &Inst) -> Res {
     let b = match i.enc.src {
         Src::Imm | Src::Imm32 if i.get("BimmH0").is_some() => himm(i),
         Src::Reg => hreg(
@@ -1844,7 +1936,12 @@ fn bfi(i: &Inst) -> Res {
             p.ops.push(int_b(i)?);
             p.ops.push(reg(f(i, "SrcC")));
         }
-        _ => return Err("BFI with the control in a register and the base in a constant"),
+        // The control from SrcC and the base from the constant (Ryujinx's BfiRc; envydis's operand order).
+        Src::RegCBuf => {
+            p.ops.push(reg(f(i, "SrcC")));
+            p.ops.push(cbuf_of(i, false, false)?);
+        }
+        _ => return Err("BFI form"),
     }
     Ok(p)
 }
@@ -2035,13 +2132,227 @@ fn lop(i: &Inst) -> Res {
 const WSCALE_XY: u64 = 30;
 const WSCALE_Z: u64 = 31;
 
-/// `S2R` of a W scale factor: `MOV` of 1.0. Other registers stop.
+/// `SR_Y_DIRECTION`, 1.0 or -1.0 by the draw's window origin (envydis's special register 0x12).
+const Y_DIRECTION_SR: u64 = 0x12;
+
+/// `S2R` of a W scale factor: `MOV` of 1.0; of `SR_Y_DIRECTION` the pseudo-instruction `S2R.YDIR` (see
+/// `relift_gpu_nv::translate::pseudo::Y_DIRECTION`). Other registers stop.
 fn s2r(i: &Inst) -> Res {
+    if f(i, "SReg") == Y_DIRECTION_SR {
+        let mut p = with(
+            inst(i, "S2R"),
+            &[relift_gpu_nv::translate::pseudo::Y_DIRECTION],
+        );
+        p.ops.push(reg(f(i, "Dest")));
+        return Ok(p);
+    }
     if !matches!(f(i, "SReg"), WSCALE_XY | WSCALE_Z) {
         return Err("S2R of a special register no draw value is known for");
     }
     let mut p = inst(i, "MOV");
     p.ops.push(reg(f(i, "Dest")));
     p.ops.push(Operand::Hex(0x3f80_0000));
+    Ok(p)
+}
+
+/// `FCMP Rd, A, B, C`: the pseudo-instruction `FCMP.cmp[.FTZ] Rd, A, B, C` (see
+/// `relift_gpu_nv::translate::pseudo::FCMP`): `Rd = A` where `C cmp 0.0` holds, else `B`. The forms as Ryujinx's
+/// FcmpR, FcmpI (B the Imm20 float), FcmpC (B the constant) and FcmpRc (B the register SrcC, C the constant) read
+/// them; envydis's operands agree (gm107.c: REG_39 or the constant last).
+fn fcmp(i: &Inst) -> Res {
+    let (b, c) = if i.enc.src == Src::RegCBuf {
+        (reg(f(i, "SrcC")), cbuf_of(i, false, false)?)
+    } else {
+        (src_b(i, false, false)?, reg(f(i, "SrcC")))
+    };
+    let ftz = if f(i, "Ftz") != 0 { "FTZ" } else { "" };
+    let mut p = with(inst(i, FCMP_OP), &[FCMP[f(i, "FComp") as usize & 15], ftz]);
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(reg(f(i, "SrcA")));
+    p.ops.push(b);
+    p.ops.push(c);
+    Ok(p)
+}
+
+/// The pseudo-instruction type name of a Maxwell `ISrcDstFmt` (bit 2 signed, bits 0 and 1 the size: 8, 16, 32).
+fn i2i_ty(v: u64) -> Option<&'static str> {
+    Some(match v {
+        0 => "U8",
+        1 => "U16",
+        2 => "U32",
+        4 => "S8",
+        5 => "S16",
+        6 => "S32",
+        _ => return None,
+    })
+}
+
+/// `I2I`: the pseudo-instruction `I2I.MAXWELL.<dst>.<src>` (see `relift_gpu_nv::translate::pseudo::I2I_MAXWELL`),
+/// in the cases whose result is settled: Ryujinx's EmitI2I extracts the selected byte or half (ByteSel times 8
+/// bits, nouveau's `emitI2I` sub-op field 41), takes its wrapping absolute value and negation, and with `.SAT`
+/// clamps it to the destination type by the destination's signedness; it writes the 32-bit value whole. So a
+/// narrower destination without `.SAT` (whose upper bits Ryujinx and the hardware may disagree on), `.SAT` between
+/// a signed and an unsigned type (Ryujinx clamps a negative source as a large unsigned one), a 16-bit source with
+/// an odd byte selection and a selection of a 32-bit source or an immediate stop. `.CC` writes the zero and sign
+/// flags of the result (Ryujinx's `SetZnFlags`; nouveau's `emitCC` bit 47).
+fn i2i(i: &Inst, fl: Option<&Flow>) -> Res {
+    let (Some(dst), Some(src)) = (i2i_ty(f(i, "IDstFmt")), i2i_ty(f(i, "ISrcFmt"))) else {
+        return Err("I2I of a 64-bit or invalid type");
+    };
+    let sat = f(i, "Sat") != 0;
+    let (dsz, ssz) = (f(i, "IDstFmt") & 3, f(i, "ISrcFmt") & 3);
+    let (dsig, ssig) = (f(i, "IDstFmt") & 4 != 0, f(i, "ISrcFmt") & 4 != 0);
+    if dsz != 2 && !sat {
+        return Err("I2I to an 8 or 16-bit type without .SAT");
+    }
+    if sat && dsig != ssig {
+        return Err("I2I.SAT between a signed and an unsigned type");
+    }
+    let sel = f(i, "ByteSel");
+    let swz = match (ssz, sel) {
+        (_, 0) => None,
+        (0, s) => Some(relift_gpu_nv::Swz::B(s as u8)),
+        (1, 2) => Some(relift_gpu_nv::Swz::H(1)),
+        _ => return Err("I2I with a byte selection its source size does not have"),
+    };
+    let b = match (int_b(i)?, swz) {
+        (b, None) => b,
+        (Operand::Reg(n, mut m), Some(s)) => {
+            m.swz = s;
+            Operand::Reg(n, m)
+        }
+        (
+            Operand::CBuf {
+                bank,
+                index,
+                offset,
+                mut mods,
+                space,
+            },
+            Some(s),
+        ) => {
+            mods.swz = s;
+            Operand::CBuf {
+                bank,
+                index,
+                offset,
+                mods,
+                space,
+            }
+        }
+        _ => return Err("I2I of a selected byte of an immediate"),
+    };
+    let mask = cc_zero(i, fl)?;
+    let mut p = with(
+        inst(i, "I2I"),
+        &[
+            I2I_MAXWELL,
+            dst,
+            src,
+            if sat { "SAT" } else { "" },
+            if f(i, "AbsB") != 0 { I2F_IABS } else { "" },
+            if f(i, "NegB") != 0 { I2F_INEG } else { "" },
+        ],
+    );
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(b);
+    if let Some(mask) = mask {
+        p.mods.push(CC_ZERO);
+        p.ops.push(Operand::Hex(u64::from(mask)));
+    }
+    Ok(p)
+}
+
+/// `IADD3`: SM86 `IADD3 Rd, A, B, C` (with `PT` carry outs) of the same negated sources when the sum is plain, as
+/// Ryujinx's EmitIadd3 adds them; the right or left shift of A + B by 16 (`Lrs`) and the half selections of the
+/// register form (`Apart`, `Bpart`, `Cpart`: whole, low half, high half, zero-extended) are the pseudo-instruction
+/// `IADD3` with `RS`, `LS` and `xH0`, `xH1` (see `relift_gpu_nv::translate::pseudo::IADD3_MODS`). envydis's
+/// operands agree (gm107.c `iadd3`: rs/ls bits 37 and 38, h0/h1 per source). `.X` and the condition code stop.
+fn iadd3(i: &Inst) -> Lowered {
+    if f(i, "X") != 0 || f(i, "WriteCC") != 0 {
+        return Lowered::Stop("IADD3 with .X or the condition code");
+    }
+    let b = match int_b(i) {
+        Ok(b) => b,
+        Err(e) => return Lowered::Stop(e),
+    };
+    let mut mods: Vec<&'static str> = Vec::new();
+    match f(i, "Lrs") {
+        0 => {}
+        1 => mods.push("RS"),
+        2 => mods.push("LS"),
+        _ => return Lowered::Stop("IADD3 with an invalid shift mode"),
+    }
+    for (field, lo, hi) in [
+        ("Apart", "AH0", "AH1"),
+        ("Bpart", "BH0", "BH1"),
+        ("Cpart", "CH0", "CH1"),
+    ] {
+        match f(i, field) {
+            0 => {}
+            1 => mods.push(lo),
+            2 => mods.push(hi),
+            _ => return Lowered::Stop("IADD3 with an invalid half selection"),
+        }
+    }
+    let mut p = with(inst(i, "IADD3"), &mods);
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(reg_m(f(i, "SrcA"), f(i, "NegA") != 0, false));
+    p.ops.push(negated(b, f(i, "NegB") != 0));
+    p.ops.push(reg_m(f(i, "SrcC"), f(i, "NegC") != 0, false));
+    if mods.is_empty() {
+        Lowered::Exact(carry_out(p, PT as u8))
+    } else {
+        Lowered::Pseudo(p)
+    }
+}
+
+/// `CSETP Pd, Pd2, CC.test, Ps`: the pseudo-instruction `PSETP.AND.bop Pd, Pd2, T, PT, Ps` with the test's
+/// predicate T (see `flow::cc_read`): `Pd = T bop Ps`, `Pd2 = !T bop Ps`, as Ryujinx's Csetp combines
+/// `GetCondition` and its negation with the source predicate. `.CC` stops.
+fn csetp(i: &Inst) -> Res {
+    if f(i, "WriteCC") != 0 {
+        return Err("CSETP that writes the condition code");
+    }
+    let Some(bop) = BOOL.get(f(i, "Bop") as usize) else {
+        return Err("CSETP with an invalid boolean operation");
+    };
+    let t = cc_cond(i)?.unwrap_or(pred(PT, false));
+    let mut p = with(inst(i, "PSETP"), &["AND", bop]);
+    p.ops.push(pred(f(i, "DestPred"), false));
+    p.ops.push(pred(f(i, "DestPredInv"), false));
+    p.ops.push(t);
+    p.ops.push(pred(PT, false));
+    p.ops.push(src_pred(i));
+    Ok(p)
+}
+
+/// `LDL Rd, [Ra+imm]` and `STL [Ra+imm], Rd`: SM86 `LDL` and `STL` of the same size at the same thread-local
+/// byte address (Ra, RZ for none, plus Imm24 sign-extended), as Ryujinx's EmitLdl and EmitStl read and write local
+/// memory; the cache operation (`.LU`, `.CI`, `.CV`, `.CG`, `.WT`) orders nothing another invocation sees.
+fn local(i: &Inst, store: bool) -> Res {
+    let size = ls_size(f(i, "LsSize"))?;
+    let ra = f(i, "SrcA");
+    let v = f(i, "Imm24");
+    let off = if v & 0x80_0000 != 0 {
+        v as i64 - 0x100_0000
+    } else {
+        v as i64
+    };
+    let addr = match (ra, off) {
+        (RZ, o) if o < 0 => return Err("local access at a negative address"),
+        (RZ, o) => format!("[{o:#x}]"),
+        (r, 0) => format!("[R{r}]"),
+        (r, o) if o < 0 => format!("[R{r}-{:#x}]", -o),
+        (r, o) => format!("[R{r}+{o:#x}]"),
+    };
+    let mut p = with(inst(i, if store { "STL" } else { "LDL" }), &[size]);
+    if store {
+        p.ops.push(Operand::Sym(addr));
+        p.ops.push(reg(f(i, "Dest")));
+    } else {
+        p.ops.push(reg(f(i, "Dest")));
+        p.ops.push(Operand::Sym(addr));
+    }
     Ok(p)
 }

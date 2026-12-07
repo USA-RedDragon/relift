@@ -745,6 +745,7 @@ fn tmml_takes_the_array_view_the_handle_is_sampled_with() {
 
 const EXECUTION_MODE: u32 = 16;
 const DERIVATIVE_GROUP_LINEAR: u32 = 5290;
+const SAMPLE_EXPLICIT_LOD: u32 = 88;
 
 #[test]
 fn implicit_lods_take_quad_derivatives_in_compute() {
@@ -765,9 +766,20 @@ fn implicit_lods_take_quad_derivatives_in_compute() {
                 .iter()
                 .any(|m| m[2] == DERIVATIVE_GROUP_LINEAR)
         );
+        // A vertex program has no derivatives: its implicit LOD has a base level of detail of zero (GLSL 4.60
+        // 8.9, NAK's lower_invalid_implicit_lod), an explicit LOD of 0 or, with a bias, of the bias (image
+        // operand Lod, 2). TMML (OpImageQueryLod) needs derivatives and still refuses.
         let v = program(sph_vertex(), &[body]);
         assert_eq!(v.stage(), Stage::Vertex);
-        assert!(translate(&v).is_err());
+        if sample == 87 {
+            let s = translate(&v).unwrap_or_else(|e| panic!("{e}"));
+            assert!(insts(&s.spirv, 87).is_empty());
+            let e = insts(&s.spirv, SAMPLE_EXPLICIT_LOD);
+            assert_eq!(e.len(), 3);
+            assert!(e.iter().all(|i| i[5] == 2));
+        } else {
+            assert!(translate(&v).is_err());
+        }
     }
     let s = compute(&[tex(0x160, &[(61, 3, 1), (87, 3, 1)])]);
     assert!(!s.interface.compute_derivatives);
