@@ -12,6 +12,7 @@
 //! Cemu's behaviour is the oracle for the numbers (`gx2out/tri.log`); no
 //! emulator code is used.
 
+pub mod c_header;
 pub mod regs;
 #[path = "regs_table.rs"]
 mod regs_table;
