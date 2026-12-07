@@ -4,8 +4,8 @@
 relift copy N is compared with Dolphin dump N-1 and its neighbours N-4..N+2 (the two emulators number the first
 frames differently and animations step once a frame); the best match is reported with its offset. Per frame: mean
 absolute difference per channel, the share of pixels off by more than 8 and by more than 32. Writes a side-by-side
-PNG (relift | Dolphin | difference x4) per frame into OUT_DIR. relift's frame is 640x480, Dolphin's 640x528 (rows
-stretched; each Dolphin row takes relift's row floor((y + 0.5) * 480 / 528)). Prints one TSV line per frame:
+PNG (relift | Dolphin | difference x4) per frame into OUT_DIR. Both frames are 640x480 when Dolphin dumps with
+AspectRatio = 6 (see dolphin-frames.sh); an older 640x528 dump is compared against relift's rows stretched linearly. Prints one TSV line per frame:
 name, frame, dolphin_frame, mean, over8, over32."""
 import os, sys
 import numpy as np
