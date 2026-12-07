@@ -112,6 +112,7 @@ impl Cpu for Ppc {
         match name {
             "CIA" => Some(Ok(V::S(K::Bits(64), "st.pc()".into(), 0))),
             "Impl64" => Some(Ok(V::S(K::Bits(1), "st.impl64()".into(), 0))),
+            "DcbzAll" => Some(Ok(V::S(K::Bits(1), "st.dcbz128()".into(), 0))),
             "Mode64" => Some(Ok(V::S(K::Bits(1), "st.mode64()".into(), 0))),
             _ => None,
         }

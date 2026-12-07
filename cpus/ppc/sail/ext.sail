@@ -7,7 +7,10 @@ MIT licensed.
   program interrupt the runtime takes.
 - `eieio` and `isync`.
 - `dcbz` zeroes the 32-byte block holding its address; Xenon's
-  `dcbz128` (the `dcbz` encoding with bit 21 set) zeroes 128 bytes.
+  `dcbz128` (the `dcbz` encoding with bit 21 set) zeroes 128 bytes. On
+  the Cell PPE (`DcbzAll`) every `dcbz` zeroes the 128-byte line (Cell
+  Broadband Engine Programming Handbook 1.1, the DCache line size for
+  `dcbz`).
 - On a 32-bit implementation (the 750 family) bit 11 of `mtcrf` and `mfcr`
   is reserved and ignored, so the `mtocrf` and `mfocrf` encodings are
   `mtcrf` and `mfcr` there (Dolphin's interpreter, checked by its hardware
@@ -54,7 +57,7 @@ function clause decode (0b011111 @ _ : bits(4) @ L : bits(1) @ RA : bits(5) @ RB
 function clause execute (Dcbz(L, RA, RB)) = {
   let b : bits(64) = if RA == 0b00000 then zeros(64) else rGPR(RA);
   let ea = EA(add_bits(b, rGPR(RB)));
-  if L == 0b1 & Impl64 == 0b1 then {
+  if DcbzAll == 0b1 | (L == 0b1 & Impl64 == 0b1) then {
     let base : bits(64) = ea[63 .. 7] @ 0b0000000;
     foreach (k from 0 to 15) {
       MEMw(add_bits(base, get_slice_int(64, 8 * k, 0)), 8, zeros(64))

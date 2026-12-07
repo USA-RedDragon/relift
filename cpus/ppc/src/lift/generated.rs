@@ -30115,135 +30115,137 @@ pub(super) fn Dcbz(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v15 = b.extract(v12, 0, Width::new(32));
     let v16 = b.zext(v15, Width::new(64));
     let v17 = if s13 { v12 } else { v16 };
-    let s18: bool = s2 == 0x1u128;
-    let s19: bool = st.impl64() == 0x1u128;
-    let s20: bool = s18 && s19;
-    let v21 = b.extract(v17, 7, Width::new(57));
-    let v22 = b.konst(Width::new(7), 0x0);
-    let v23 = b.concat(v21, v22);
-    let v24 = b.konst(Width::new(64), 0x0);
-    let v25 = b.bin(BinOp::Add, v23, v24);
+    let s18: bool = st.dcbz128() == 0x1u128;
+    let s19: bool = s2 == 0x1u128;
+    let s20: bool = st.impl64() == 0x1u128;
+    let s21: bool = s19 && s20;
+    let s22: bool = s18 || s21;
+    let v23 = b.extract(v17, 7, Width::new(57));
+    let v24 = b.konst(Width::new(7), 0x0);
+    let v25 = b.concat(v23, v24);
     let v26 = b.konst(Width::new(64), 0x0);
-    if s20 {
-        st.store(b, v25, 8, v26, None);
+    let v27 = b.bin(BinOp::Add, v25, v26);
+    let v28 = b.konst(Width::new(64), 0x0);
+    if s22 {
+        st.store(b, v27, 8, v28, None);
     }
-    let v27 = b.konst(Width::new(64), 0x8);
-    let v28 = b.bin(BinOp::Add, v23, v27);
-    let v29 = b.konst(Width::new(64), 0x0);
-    if s20 {
-        st.store(b, v28, 8, v29, None);
+    let v29 = b.konst(Width::new(64), 0x8);
+    let v30 = b.bin(BinOp::Add, v25, v29);
+    let v31 = b.konst(Width::new(64), 0x0);
+    if s22 {
+        st.store(b, v30, 8, v31, None);
     }
-    let v30 = b.konst(Width::new(64), 0x10);
-    let v31 = b.bin(BinOp::Add, v23, v30);
-    let v32 = b.konst(Width::new(64), 0x0);
-    if s20 {
-        st.store(b, v31, 8, v32, None);
+    let v32 = b.konst(Width::new(64), 0x10);
+    let v33 = b.bin(BinOp::Add, v25, v32);
+    let v34 = b.konst(Width::new(64), 0x0);
+    if s22 {
+        st.store(b, v33, 8, v34, None);
     }
-    let v33 = b.konst(Width::new(64), 0x18);
-    let v34 = b.bin(BinOp::Add, v23, v33);
-    let v35 = b.konst(Width::new(64), 0x0);
-    if s20 {
-        st.store(b, v34, 8, v35, None);
+    let v35 = b.konst(Width::new(64), 0x18);
+    let v36 = b.bin(BinOp::Add, v25, v35);
+    let v37 = b.konst(Width::new(64), 0x0);
+    if s22 {
+        st.store(b, v36, 8, v37, None);
     }
-    let v36 = b.konst(Width::new(64), 0x20);
-    let v37 = b.bin(BinOp::Add, v23, v36);
-    let v38 = b.konst(Width::new(64), 0x0);
-    if s20 {
-        st.store(b, v37, 8, v38, None);
+    let v38 = b.konst(Width::new(64), 0x20);
+    let v39 = b.bin(BinOp::Add, v25, v38);
+    let v40 = b.konst(Width::new(64), 0x0);
+    if s22 {
+        st.store(b, v39, 8, v40, None);
     }
-    let v39 = b.konst(Width::new(64), 0x28);
-    let v40 = b.bin(BinOp::Add, v23, v39);
-    let v41 = b.konst(Width::new(64), 0x0);
-    if s20 {
-        st.store(b, v40, 8, v41, None);
+    let v41 = b.konst(Width::new(64), 0x28);
+    let v42 = b.bin(BinOp::Add, v25, v41);
+    let v43 = b.konst(Width::new(64), 0x0);
+    if s22 {
+        st.store(b, v42, 8, v43, None);
     }
-    let v42 = b.konst(Width::new(64), 0x30);
-    let v43 = b.bin(BinOp::Add, v23, v42);
-    let v44 = b.konst(Width::new(64), 0x0);
-    if s20 {
-        st.store(b, v43, 8, v44, None);
+    let v44 = b.konst(Width::new(64), 0x30);
+    let v45 = b.bin(BinOp::Add, v25, v44);
+    let v46 = b.konst(Width::new(64), 0x0);
+    if s22 {
+        st.store(b, v45, 8, v46, None);
     }
-    let v45 = b.konst(Width::new(64), 0x38);
-    let v46 = b.bin(BinOp::Add, v23, v45);
-    let v47 = b.konst(Width::new(64), 0x0);
-    if s20 {
-        st.store(b, v46, 8, v47, None);
+    let v47 = b.konst(Width::new(64), 0x38);
+    let v48 = b.bin(BinOp::Add, v25, v47);
+    let v49 = b.konst(Width::new(64), 0x0);
+    if s22 {
+        st.store(b, v48, 8, v49, None);
     }
-    let v48 = b.konst(Width::new(64), 0x40);
-    let v49 = b.bin(BinOp::Add, v23, v48);
-    let v50 = b.konst(Width::new(64), 0x0);
-    if s20 {
-        st.store(b, v49, 8, v50, None);
+    let v50 = b.konst(Width::new(64), 0x40);
+    let v51 = b.bin(BinOp::Add, v25, v50);
+    let v52 = b.konst(Width::new(64), 0x0);
+    if s22 {
+        st.store(b, v51, 8, v52, None);
     }
-    let v51 = b.konst(Width::new(64), 0x48);
-    let v52 = b.bin(BinOp::Add, v23, v51);
-    let v53 = b.konst(Width::new(64), 0x0);
-    if s20 {
-        st.store(b, v52, 8, v53, None);
+    let v53 = b.konst(Width::new(64), 0x48);
+    let v54 = b.bin(BinOp::Add, v25, v53);
+    let v55 = b.konst(Width::new(64), 0x0);
+    if s22 {
+        st.store(b, v54, 8, v55, None);
     }
-    let v54 = b.konst(Width::new(64), 0x50);
-    let v55 = b.bin(BinOp::Add, v23, v54);
-    let v56 = b.konst(Width::new(64), 0x0);
-    if s20 {
-        st.store(b, v55, 8, v56, None);
+    let v56 = b.konst(Width::new(64), 0x50);
+    let v57 = b.bin(BinOp::Add, v25, v56);
+    let v58 = b.konst(Width::new(64), 0x0);
+    if s22 {
+        st.store(b, v57, 8, v58, None);
     }
-    let v57 = b.konst(Width::new(64), 0x58);
-    let v58 = b.bin(BinOp::Add, v23, v57);
-    let v59 = b.konst(Width::new(64), 0x0);
-    if s20 {
-        st.store(b, v58, 8, v59, None);
+    let v59 = b.konst(Width::new(64), 0x58);
+    let v60 = b.bin(BinOp::Add, v25, v59);
+    let v61 = b.konst(Width::new(64), 0x0);
+    if s22 {
+        st.store(b, v60, 8, v61, None);
     }
-    let v60 = b.konst(Width::new(64), 0x60);
-    let v61 = b.bin(BinOp::Add, v23, v60);
-    let v62 = b.konst(Width::new(64), 0x0);
-    if s20 {
-        st.store(b, v61, 8, v62, None);
+    let v62 = b.konst(Width::new(64), 0x60);
+    let v63 = b.bin(BinOp::Add, v25, v62);
+    let v64 = b.konst(Width::new(64), 0x0);
+    if s22 {
+        st.store(b, v63, 8, v64, None);
     }
-    let v63 = b.konst(Width::new(64), 0x68);
-    let v64 = b.bin(BinOp::Add, v23, v63);
-    let v65 = b.konst(Width::new(64), 0x0);
-    if s20 {
-        st.store(b, v64, 8, v65, None);
+    let v65 = b.konst(Width::new(64), 0x68);
+    let v66 = b.bin(BinOp::Add, v25, v65);
+    let v67 = b.konst(Width::new(64), 0x0);
+    if s22 {
+        st.store(b, v66, 8, v67, None);
     }
-    let v66 = b.konst(Width::new(64), 0x70);
-    let v67 = b.bin(BinOp::Add, v23, v66);
-    let v68 = b.konst(Width::new(64), 0x0);
-    if s20 {
-        st.store(b, v67, 8, v68, None);
+    let v68 = b.konst(Width::new(64), 0x70);
+    let v69 = b.bin(BinOp::Add, v25, v68);
+    let v70 = b.konst(Width::new(64), 0x0);
+    if s22 {
+        st.store(b, v69, 8, v70, None);
     }
-    let v69 = b.konst(Width::new(64), 0x78);
-    let v70 = b.bin(BinOp::Add, v23, v69);
-    let v71 = b.konst(Width::new(64), 0x0);
-    if s20 {
-        st.store(b, v70, 8, v71, None);
+    let v71 = b.konst(Width::new(64), 0x78);
+    let v72 = b.bin(BinOp::Add, v25, v71);
+    let v73 = b.konst(Width::new(64), 0x0);
+    if s22 {
+        st.store(b, v72, 8, v73, None);
     }
-    let s72: bool = !s20;
-    let v73 = b.extract(v17, 5, Width::new(59));
-    let v74 = b.konst(Width::new(5), 0x0);
-    let v75 = b.concat(v73, v74);
-    let v76 = b.konst(Width::new(64), 0x0);
-    let v77 = b.bin(BinOp::Add, v75, v76);
+    let s74: bool = !s22;
+    let v75 = b.extract(v17, 5, Width::new(59));
+    let v76 = b.konst(Width::new(5), 0x0);
+    let v77 = b.concat(v75, v76);
     let v78 = b.konst(Width::new(64), 0x0);
-    if s72 {
-        st.store(b, v77, 8, v78, None);
+    let v79 = b.bin(BinOp::Add, v77, v78);
+    let v80 = b.konst(Width::new(64), 0x0);
+    if s74 {
+        st.store(b, v79, 8, v80, None);
     }
-    let v79 = b.konst(Width::new(64), 0x8);
-    let v80 = b.bin(BinOp::Add, v75, v79);
-    let v81 = b.konst(Width::new(64), 0x0);
-    if s72 {
-        st.store(b, v80, 8, v81, None);
+    let v81 = b.konst(Width::new(64), 0x8);
+    let v82 = b.bin(BinOp::Add, v77, v81);
+    let v83 = b.konst(Width::new(64), 0x0);
+    if s74 {
+        st.store(b, v82, 8, v83, None);
     }
-    let v82 = b.konst(Width::new(64), 0x10);
-    let v83 = b.bin(BinOp::Add, v75, v82);
-    let v84 = b.konst(Width::new(64), 0x0);
-    if s72 {
-        st.store(b, v83, 8, v84, None);
+    let v84 = b.konst(Width::new(64), 0x10);
+    let v85 = b.bin(BinOp::Add, v77, v84);
+    let v86 = b.konst(Width::new(64), 0x0);
+    if s74 {
+        st.store(b, v85, 8, v86, None);
     }
-    let v85 = b.konst(Width::new(64), 0x18);
-    let v86 = b.bin(BinOp::Add, v75, v85);
-    let v87 = b.konst(Width::new(64), 0x0);
-    if s72 {
-        st.store(b, v86, 8, v87, None);
+    let v87 = b.konst(Width::new(64), 0x18);
+    let v88 = b.bin(BinOp::Add, v77, v87);
+    let v89 = b.konst(Width::new(64), 0x0);
+    if s74 {
+        st.store(b, v88, 8, v89, None);
     }
     Ok(())
 }

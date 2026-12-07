@@ -88,6 +88,7 @@ register HID2 : bits(32)
 register CIA : bits(64)
 register Mode64 : bits(1)
 register Impl64 : bits(1)
+register DcbzAll : bits(1)
 
 val rGPR : bits(5) -> bits(64)
 val wGPR : (bits(5), bits(64)) -> unit
