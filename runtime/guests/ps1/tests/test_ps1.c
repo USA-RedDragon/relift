@@ -126,7 +126,10 @@ TEST(expansion_and_bios)
     CHECK(rl_ps1_read(m, RL_PS1_EXP1_BASE + 1, 1, &v));
     CHECK_EQ(v, 0xFFu);
     CHECK(rl_ps1_write(m, RL_PS1_EXP1_BASE, 4, 0));
+    /* No BIOS set: the reset word the capture shows, then all ones. */
     CHECK(rl_ps1_read(m, RL_PS1_BIOS_BASE, 4, &v));
+    CHECK_EQ(v, 0x3C080013u);
+    CHECK(rl_ps1_read(m, RL_PS1_BIOS_BASE + 4, 4, &v));
     CHECK_EQ(v, 0xFFFFFFFFu);
     const uint8_t rom[8] = {1, 2, 3, 4, 5, 6, 7, 8};
     rl_ps1_set_bios(m, rom, sizeof rom);
