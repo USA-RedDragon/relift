@@ -27,6 +27,7 @@ relift-cpu-ppc = { path = "cpus/ppc" }
 relift-cpu-rsp = { path = "cpus/rsp" }
 relift-cpu-sm83 = { path = "cpus/sm83" }
 relift-gpu-flipper = { path = "gpus/flipper" }
+relift-gpu-latte = { path = "gpus/latte" }
 relift-gpu-nv = { path = "gpus/nv" }
 relift-gpu-sm53 = { path = "gpus/sm53" }
 relift-gpu-sm86 = { path = "gpus/sm86" }

@@ -1,0 +1,17 @@
+[package]
+name = "relift-gpu-latte"
+description = "The Wii U GPU (Latte, an AMD R7xx part): its register table from AMD's public R6xx/R7xx 3D register guide, and GX2 surface sizes and tiling"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
