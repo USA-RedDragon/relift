@@ -149,6 +149,18 @@ uint32_t mac_shortbsdinfo_flags(void);
 /** @brief csrctl (BSD 483): CSR_SYSCALL_CHECK answers EPERM, System Integrity Protection on, as on the Mac. */
 int mac_csrctl(const uint64_t a[8]);
 
+/** @brief sigreturn's infostyle forms that only set or clear the thread's SA_ONSTACK flag (xnu unix_signal.c): longjmp
+ * uses them to restore it after leaving a signal handler. */
+#define MAC_UC_SET_ALT_STACK 0x40000000u
+#define MAC_UC_RESET_ALT_STACK 0x80000000u
+
+/** @brief sigreturn (BSD 184): the alternate-stack forms set or clear the flag and succeed, as xnu; a return from a
+ * signal frame is not taken yet (ENOSYS, named). */
+int mac_sigreturn(const uint64_t a[8]);
+
+/** @brief Whether the calling thread is flagged as on its alternate signal stack (sigreturn's forms). */
+bool mac_on_alt_stack(void);
+
 /** @brief crossarch_trap (BSD 38): ENOTSUP, a process that is not translated. */
 int mac_crossarch_trap(void);
 

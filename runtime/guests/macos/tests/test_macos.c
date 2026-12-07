@@ -811,3 +811,18 @@ TEST(windows_answers_enosys_for_what_it_cannot_give)
     CHECK(mh_pid() != 0);
 }
 #endif
+
+/** sigreturn's alternate-stack forms (longjmp restores SA_ONSTACK with them, as /usr/bin/awk's exit path does) set
+ * and clear the flag and succeed, as xnu answers them; a return from a real signal frame is not taken. */
+TEST(sigreturn_alt_stack_forms_set_and_clear_the_flag)
+{
+    uint64_t r[2] = { 0, 0 };
+    const uint64_t set[8] = { 0, MAC_UC_SET_ALT_STACK, 0, 0, 0, 0, 0, 0 };
+    const uint64_t reset[8] = { 0, MAC_UC_RESET_ALT_STACK, 0, 0, 0, 0, 0, 0 };
+    const uint64_t frame[8] = { 0x1000, 30, 0, 0, 0, 0, 0, 0 };
+    CHECK_EQ(mac_bsd(NULL, NULL, 184, set, r, &(int){ 0 }), 0);
+    CHECK(mac_on_alt_stack());
+    CHECK_EQ(mac_bsd(NULL, NULL, 184, reset, r, &(int){ 0 }), 0);
+    CHECK(!mac_on_alt_stack());
+    CHECK_EQ(mac_bsd(NULL, NULL, 184, frame, r, &(int){ 0 }), 78);
+}

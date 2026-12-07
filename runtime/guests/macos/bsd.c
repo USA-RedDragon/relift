@@ -912,6 +912,8 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
     case 336:
         /* coverage: macos/bsd-syscalls 336 */
         return mac_proc_info(a, r);
+    case 184:
+        return mac_sigreturn(a);
     case 483:
         /* coverage: macos/bsd-syscalls 483 */
         return mac_csrctl(a);
