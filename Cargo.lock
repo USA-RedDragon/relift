@@ -2090,6 +2090,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-ps3"
+version = "0.1.0"
+dependencies = [
+ "relift-cpu-ppc",
+ "relift-cpu-spu",
+ "relift-ir",
+]
+
+[[package]]
 name = "relift-rtables"
 version = "0.1.0"
 dependencies = [
