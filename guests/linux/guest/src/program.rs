@@ -397,6 +397,11 @@ pub fn implies_exec(arch: Arch, gnu_stack: Option<bool>) -> bool {
 /// The analysis view of `p`: its sections and the entries its symbols,
 /// unwind table and relocations name.
 pub fn module(p: &Placed) -> Module {
+    module_with(p, p.image.bytes.clone())
+}
+
+/// [`module`] with `image` for the module's bytes, `p`'s own image bytes.
+pub fn module_with(p: &Placed, image: Vec<u8>) -> Module {
     let o = &p.object;
     let mut sections = Vec::new();
     let code: Vec<(u64, u64)> = if o.sections.is_empty() {
@@ -452,7 +457,7 @@ pub fn module(p: &Placed) -> Module {
         .and_then(|(hdr, _)| usize::try_from(hdr.checked_sub(p.image.base)?).ok())
         .map(|hdr| {
             unwind::landing_pads(
-                &p.image.bytes,
+                &image,
                 hdr,
                 p.image.base,
                 p.object.unwind_format(p.image.base),
@@ -469,7 +474,7 @@ pub fn module(p: &Placed) -> Module {
     Module {
         name: p.name.clone(),
         base: p.image.base,
-        image: p.image.bytes.clone(),
+        image,
         sections,
         roots,
         pads,
@@ -891,6 +896,14 @@ mod tests {
                 .value,
             entry + 0x20
         );
+    }
+
+    #[test]
+    fn a_module_with_taken_image_bytes_is_the_module() {
+        let mut p = place(vec![input("tiny", Role::Main, TINY64)], Vec::new()).expect("places");
+        let whole = module(&p.modules[0]);
+        let bytes = std::mem::take(&mut p.modules[0].image.bytes);
+        assert_eq!(module_with(&p.modules[0], bytes), whole);
     }
 
     #[test]

@@ -887,6 +887,10 @@ pub fn build(
         all.extend_from_slice(&relift_switch_formats::sha256(&d.bytes));
     }
     let id = relift_switch_formats::sha256(&all);
+    let spans: Vec<(String, u64, u64)> = placed
+        .iter()
+        .map(|m| (m.name.clone(), m.image.base, m.image.bytes.len() as u64))
+        .collect();
     let rows: Vec<usize> = placed.iter().map(|m| ui.row(&m.name)).collect();
     for &row in &rows {
         ui.begin(row, "lift");
@@ -913,8 +917,15 @@ pub fn build(
         }),
     };
     relift_proc::memlog::phase("load");
-    let results = lift::lift_program(placed, (program.arch, p.cpu), id, &emit, &write)
-        .map_err(|e| format!("{}: {e}", p.title))?;
+    let results = lift::lift_program_taking(
+        &mut program.modules,
+        (program.arch, p.cpu),
+        id,
+        &emit,
+        &write,
+    )
+    .map_err(|e| format!("{}: {e}", p.title))?;
+    let placed = &program.modules;
     if let Some(e) = failed
         .into_inner()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1037,10 +1048,6 @@ pub fn build(
     let info_c = cdir.join(crate::info::C_FILE);
     relift_cache::write_if_changed(&info_c, crate::info::c_file(&doc).as_bytes())?;
     prog.push(info_c);
-    let spans: Vec<(String, u64, u64)> = placed
-        .iter()
-        .map(|m| (m.name.clone(), m.image.base, m.image.bytes.len() as u64))
-        .collect();
     let interpret = crate::interpret::update(
         Path::new("relift.toml"),
         Path::new(crate::interpret::LOG),
