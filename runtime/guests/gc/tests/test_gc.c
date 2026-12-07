@@ -211,28 +211,69 @@ TEST(gc_the_pi_raises_the_external_line_for_a_masked_in_cause)
     rl_gc_destroy(m);
 }
 
-TEST(gc_a_display_interrupt_fires_once_per_field_at_its_line_until_written)
+/* A display interrupt at half line hl of the frame: VCT = 1 + hl / 2, HCT past HLW for an odd half line. */
+static void di_at(rl_gc *m, unsigned n, bool on, unsigned hl)
+{
+    rl_gc_write(m, RL_GC_VI_DI0 + 4u * n, 4, (on ? 0x10000000u : 0u) | (1u + hl / 2u) << 16 | (hl & 1u ? 430u : 1u));
+}
+
+TEST(gc_a_display_interrupt_fires_once_per_frame_at_its_half_line_until_written)
 {
     rl_gc *m = rl_gc_create();
     CHECK(m != NULL);
+    const uint64_t hl = RL_GC_VI_HALF_LINE, frame = (uint64_t)RL_GC_VI_FRAME_HALF_LINES * hl;
     rl_gc_write(m, RL_GC_PI_INTMR, 4, RL_GC_PI_VI);
-    rl_gc_write(m, RL_GC_VI_DI0, 2, 0x1000u | 10u); /* enabled, line 10 */
-    rl_gc_set_now(m, 10u * RL_GC_VI_LINE - 1u);
+    di_at(m, 0, true, 21);
+    rl_gc_set_now(m, 21u * hl - 1u);
     CHECK(!rl_gc_external(m));
     CHECK_EQ(rl_gc_read(m, RL_GC_VI_DI0, 2) & 0x8000u, 0);
-    rl_gc_set_now(m, 10u * RL_GC_VI_LINE);
+    CHECK_EQ(rl_gc_vi_next(m), 21u * hl);
+    rl_gc_set_now(m, 21u * hl);
     CHECK(rl_gc_external(m));
     CHECK_EQ(rl_gc_read(m, RL_GC_VI_DI0, 2) & 0x8000u, 0x8000u);
     CHECK_EQ(rl_gc_read(m, RL_GC_PI_INTSR, 4) & RL_GC_PI_VI, RL_GC_PI_VI);
-    rl_gc_write(m, RL_GC_VI_DI0, 2, 0x1000u | 10u); /* the handler's write */
+    di_at(m, 0, true, 21); /* the handler's write */
     CHECK(!rl_gc_external(m));
-    rl_gc_set_now(m, RL_GC_VI_FIELD + 10u * RL_GC_VI_LINE - 1u);
+    /* Not a field later (the old model's period): a frame later. */
+    rl_gc_set_now(m, RL_GC_VI_FIELD + 21u * hl);
     CHECK(!rl_gc_external(m));
-    rl_gc_set_now(m, RL_GC_VI_FIELD + 10u * RL_GC_VI_LINE);
+    CHECK_EQ(rl_gc_vi_next(m), frame + 21u * hl);
+    rl_gc_set_now(m, frame + 21u * hl);
     CHECK(rl_gc_external(m));
-    rl_gc_write(m, RL_GC_VI_DI0, 2, 10u); /* disabled */
-    rl_gc_set_now(m, 5u * RL_GC_VI_FIELD);
+    di_at(m, 0, false, 21); /* disabled */
+    rl_gc_set_now(m, 5u * frame);
     CHECK(!rl_gc_external(m));
+    CHECK_EQ(rl_gc_vi_next(m), UINT64_MAX);
+    rl_gc_destroy(m);
+}
+
+TEST(gc_libogc_display_interrupts_fire_once_per_field_at_half_lines_525_and_0)
+{
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    const uint64_t hl = RL_GC_VI_HALF_LINE;
+    rl_gc_write(m, RL_GC_PI_INTMR, 4, RL_GC_PI_VI);
+    rl_gc_write(m, RL_GC_VI_HTR0_LO, 2, 429u);
+    rl_gc_set_now(m, 1u);
+    /* libogc's VIDEO_Init: DI0 VCT 263 HCT 430, DI1 VCT 1 HCT 1. */
+    rl_gc_write(m, RL_GC_VI_DI0, 4, 0x10000000u | 263u << 16 | 430u);
+    rl_gc_write(m, RL_GC_VI_DI0 + 4u, 4, 0x10000000u | 1u << 16 | 1u);
+    uint64_t at[6];
+    for (unsigned i = 0; i < 6; i++) {
+        uint64_t t = rl_gc_vi_next(m);
+        CHECK(t != UINT64_MAX);
+        rl_gc_set_now(m, t);
+        CHECK(rl_gc_external(m));
+        at[i] = t;
+        /* The handler acknowledges whichever is raised (__VIRetraceHandler). */
+        for (unsigned n = 0; n < 2; n++)
+            if (rl_gc_read(m, RL_GC_VI_DI0 + 4u * n, 2) & 0x8000u)
+                rl_gc_write(m, RL_GC_VI_DI0 + 4u * n, 2, rl_gc_read(m, RL_GC_VI_DI0 + 4u * n, 2) & 0x7FFFu);
+        CHECK(!rl_gc_external(m));
+    }
+    CHECK_EQ(at[0], 525u * hl);
+    for (unsigned i = 1; i < 6; i++)
+        CHECK_EQ(at[i] - at[i - 1], RL_GC_VI_FIELD);
     rl_gc_destroy(m);
 }
 

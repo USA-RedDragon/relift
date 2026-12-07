@@ -345,3 +345,39 @@ TEST(gc_run_the_decrementer_and_time_base_count_at_the_bus_clock_over_four)
     CHECK_EQ(rl_ppc_sup(&c, g_space, RL_PPC_SUP_DEC_READ, 0, 0), 0);
     rl_gc_destroy(m);
 }
+TEST(gc_run_the_idle_loop_waits_to_the_next_display_interrupt_line)
+{
+    static const rl_guest_desc guest = {.name = "gc-test", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_GC_CPU_HZ};
+    CHECK_EQ(rl_core_init(&guest, rl_ppc_cpu()), 0);
+    struct rl_thread *t = rl_thread_alloc();
+    rl_thread_bind(t);
+    rl_gc *m = rl_gc_create();
+    rl_gc_run_attach(m);
+    rl_sched_config cfg = {.slice = 1000000u};
+    rl_sched *s = rl_sched_create(&cfg);
+    rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
+    CHECK(k != NULL);
+    CHECK_EQ(rl_sched_attach(k, t), 0);
+    rl_gc_run_clock(k);
+    rl_sched_run(k);
+    rl_ctx *c = t->ctx;
+    const uint64_t tbc = RL_GC_CPU_HZ / (RL_GC_BUS_HZ / 4u);
+    /* libogc's display interrupts (half lines 525 and 0 of the frame), the VI's source unmasked, EE on. */
+    rl_gc_set_now(m, 0);
+    rl_gc_write(m, RL_GC_PI_INTMR, 4, RL_GC_PI_VI);
+    rl_gc_write(m, RL_GC_VI_HTR0_LO, 2, 429u);
+    rl_gc_write(m, RL_GC_VI_DI0, 4, 0x10000000u | 263u << 16 | 430u);
+    rl_gc_write(m, RL_GC_VI_DI0 + 4u, 4, 0x10000000u | 1u << 16 | 1u);
+    rl_ppc_sup(c, g_space, RL_PPC_SUP_DEC_WRITE, 0x80000000u, 1); /* the decrementer is off */
+    c->msr = 0x2032u | 0x8000u;
+    c->pc = 0x80003100u;
+    /* Idle from 100,000 ticks in: it wakes at half line 525 (675,675), not a field later (775,675). */
+    rl_sched_stall(k, 100000u * tbc);
+    CHECK_EQ(rl_gc_halt(c, g_space), RL_PENDING);
+    CHECK_EQ(c->pend.kind, RL_PEND_REDIRECT);
+    CHECK_EQ(rl_sched_cycles(k) / tbc, 525u * RL_GC_VI_HALF_LINE);
+    CHECK(rl_gc_external(m));
+    rl_gc_run_clock(NULL);
+    rl_sched_destroy(s);
+    rl_gc_destroy(m);
+}

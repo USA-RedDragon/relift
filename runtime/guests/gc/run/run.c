@@ -273,7 +273,8 @@ static bool idle_trace(void)
 
 uint64_t rl_gc_cpu_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size)
 {
-    rl_gc_set_now(g_m, timebase(c));
+    (void)c;
+    rl_gc_set_now(g_m, tb_raw());
     (void)mem;
     uint32_t a = (uint32_t)addr;
     int64_t off = rl_gc_mem1_offset(a, size);
@@ -295,7 +296,7 @@ uint64_t rl_gc_cpu_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size)
 
 void rl_gc_cpu_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint64_t value)
 {
-    rl_gc_set_now(g_m, timebase(c));
+    rl_gc_set_now(g_m, tb_raw());
     (void)mem;
     uint32_t a = (uint32_t)addr;
     int64_t off = rl_gc_mem1_offset(a, size);
@@ -349,10 +350,21 @@ int rl_gc_halt(rl_ctx *c, uint8_t *mem)
         /* An interrupt already asserted is taken first, without the field's wait: the dispatcher serves one
          * source per exception, in priority order, so burning a field between exceptions would assert the
          * next field's retrace before the lower priority sources (the pixel engine's finish) were served. */
-        rl_gc_set_now(g_m, timebase(c));
-        if (!rl_gc_external(g_m)) {
-            rl_sched_stall(g_k, (uint64_t)RL_GC_VI_FIELD * TB_CYCLES);
-            rl_gc_set_now(g_m, timebase(c));
+        rl_gc_set_now(g_m, tb_raw());
+        if (!rl_gc_external(g_m) && !g_dec_pending) {
+            /* Idle until the next interrupt: the next display interrupt's line or the decrementer's pass through 0,
+             * whichever is first (a whole field from now overshot the line, so a program waiting a field per
+             * frame ran 1.02 fields a frame). Nothing enabled: a field, and the loop comes back. */
+            uint64_t now = tb_raw(), wake = rl_gc_vi_next(g_m);
+            if (!(g_dec & 0x80000000u)) {
+                uint64_t d = g_dec_at + g_dec + 1u;
+                if (d > now && d < wake)
+                    wake = d;
+            }
+            if (wake == UINT64_MAX)
+                wake = now + RL_GC_VI_FIELD;
+            rl_sched_stall(g_k, (wake - now) * TB_CYCLES);
+            rl_gc_set_now(g_m, tb_raw());
         }
         c->pend.kind = RL_PEND_REDIRECT;
         c->pend.pc = c->pc;
@@ -428,7 +440,7 @@ uint64_t rl_gc_irq(rl_ctx *c, uint8_t *mem, uint64_t next)
 {
     if (!(c->msr & MSR_EE))
         return RL_NO_IRQ;
-    rl_gc_set_now(g_m, timebase(c));
+    rl_gc_set_now(g_m, tb_raw());
     uint64_t vector;
     if (rl_gc_external(g_m))
         vector = 0x500u;

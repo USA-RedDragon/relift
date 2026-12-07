@@ -109,16 +109,20 @@ const PI_PE_FINISH: u32 = 1 << 10;
 const BP_PE_DONE: u8 = 0x45;
 
 /// VI register DI0's high half (DI1 to DI3 follow every 4 bytes): bit 15
-/// the interrupt status, bit 12 the enable, bits 9-0 the line (YAGCD 5.2).
+/// the interrupt status, bit 12 the enable, bits 10-0 VCT, the line (from 1)
+/// in the frame; the low half's bits 10-0 HCT, the position in the line
+/// (Dolphin VideoInterface.h UVIInterruptRegister).
 const VI_DI0: u32 = 0xCC00_2030;
+/// VI HTR0's low half: bits 9-0 HLW, the half line's width in samples.
+const VI_HTR0_LO: u32 = 0xCC00_2006;
 /// Time base ticks per NTSC field: 40.5 MHz / 59.94 Hz (YAGCD: the time
-/// base runs at a quarter of the 162 MHz bus).
+/// base runs at a quarter of the 162 MHz bus), 525 half lines.
 pub const VI_FIELD: u64 = 675_675;
-/// Time base ticks per line: a field of 262.5 lines.
-const VI_LINE: u64 = 2_574;
-/// Lines per field, the period of a display interrupt's line count (one
-/// interrupt per field; which field of an interlaced frame is not modelled).
-const VI_LINES: u64 = 263;
+/// Time base ticks per half line (429 samples at 13.5 MHz).
+const VI_HALF_LINE: u64 = 1_287;
+/// Half lines per NTSC frame (two fields); a display interrupt fires once a
+/// frame (the C runtime's machine.c models the same).
+const VI_FRAME_HALF_LINES: u64 = 1_050;
 /// PI INTSR's VI source.
 const PI_VI: u32 = 1 << 8;
 /// PI INTSR bit 16, RSWST (YAGCD 5.6): the reset switch's state, 1 while it
@@ -179,20 +183,31 @@ impl Bus {
         v
     }
 
-    /// Whether VI display interrupt `n` is raised: enabled, and its line
-    /// passed in some field since the guest last wrote it.
+    /// Whether VI display interrupt `n` is raised: enabled, and its half line
+    /// (2 * (VCT - 1) + (HCT > HLW), as the beam counter compares, Dolphin
+    /// VideoInterface.cpp Update) passed in some frame since the guest last
+    /// wrote its high half.
     fn vi_di(&self, n: usize) -> bool {
         let hi = self.stored_u16(VI_DI0 + 4 * n as u32);
-        if hi & 1 << 12 == 0 {
+        let lo = self.stored_u16(VI_DI0 + 4 * n as u32 + 2);
+        let (vct, hct) = (u64::from(hi & 0x7FF), lo & 0x7FF);
+        let hlw = match self.stored_u16(VI_HTR0_LO) & 0x3FF {
+            0 => 429,
+            w => w,
+        };
+        if hi & 1 << 12 == 0 || vct == 0 {
             return false;
         }
-        let at = (u64::from(hi & 0x3FF) % VI_LINES) * VI_LINE;
+        let hl = 2 * (vct - 1) + u64::from(hct > hlw);
+        if hl >= VI_FRAME_HALF_LINES {
+            return false;
+        }
+        let frame = VI_FRAME_HALF_LINES * VI_HALF_LINE;
         // The first event after the acknowledge.
         let since = self.vi_ack[n];
-        let field = since / VI_FIELD;
-        let mut t = field * VI_FIELD + at;
+        let mut t = since / frame * frame + hl * VI_HALF_LINE;
         if t <= since {
-            t += VI_FIELD;
+            t += frame;
         }
         t <= self.now
     }
@@ -526,29 +541,31 @@ mod tests {
     }
 
     #[test]
-    fn a_display_interrupt_fires_once_per_field_at_its_line_until_written() {
+    fn a_display_interrupt_fires_once_per_frame_at_its_half_line_until_written() {
         let mut b = Bus::new(vec![0; 0x100]);
+        let frame = VI_FRAME_HALF_LINES * VI_HALF_LINE;
         b.write(u64::from(PI_INTMR), &PI_VI.to_be_bytes())
             .expect("INTMR");
-        // DI0: enabled, line 10.
-        b.write(u64::from(VI_DI0), &[0x10, 10]).expect("DI0");
-        b.now = 10 * VI_LINE - 1;
-        assert!(!b.external(), "not before its line");
+        // DI0: enabled, VCT 11, HCT past HLW: half line 21.
+        b.write(u64::from(VI_DI0), &[0x10, 11, 0x01, 0xAE])
+            .expect("DI0");
+        b.now = 21 * VI_HALF_LINE - 1;
+        assert!(!b.external(), "not before its half line");
         assert_eq!(read16(&mut b, VI_DI0) & 0x8000, 0);
-        b.now = 10 * VI_LINE;
-        assert!(b.external(), "raised at its line");
+        b.now = 21 * VI_HALF_LINE;
+        assert!(b.external(), "raised at its half line");
         assert_eq!(read16(&mut b, VI_DI0) & 0x8000, 0x8000, "status bit set");
         assert_eq!(intsr(&mut b) & PI_VI, PI_VI, "PI sees the VI");
         // The handler clears the status bit by writing the high half.
-        b.write(u64::from(VI_DI0), &[0x10, 10]).expect("DI0");
+        b.write(u64::from(VI_DI0), &[0x10, 11]).expect("DI0");
         assert!(!b.external(), "acknowledged");
-        b.now = VI_FIELD + 10 * VI_LINE - 1;
-        assert!(!b.external(), "not again in the same field");
-        b.now = VI_FIELD + 10 * VI_LINE;
-        assert!(b.external(), "again in the next field");
+        b.now = VI_FIELD + 21 * VI_HALF_LINE;
+        assert!(!b.external(), "not a field later");
+        b.now = frame + 21 * VI_HALF_LINE;
+        assert!(b.external(), "again in the next frame");
         // Disabled: never.
-        b.write(u64::from(VI_DI0), &[0x00, 10]).expect("DI0");
-        b.now += 4 * VI_FIELD;
+        b.write(u64::from(VI_DI0), &[0x00, 11]).expect("DI0");
+        b.now += 4 * frame;
         assert!(!b.external(), "disabled");
     }
 

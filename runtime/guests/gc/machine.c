@@ -167,20 +167,41 @@ static uint16_t stored_u16(const rl_gc *m, uint32_t a)
     return (uint16_t)(m->stored[a & 0xFFFFu] << 8 | m->stored[(a + 1u) & 0xFFFFu]);
 }
 
-/* Whether VI display interrupt n is raised: enabled, and its line passed in
- * some field since the guest last wrote it (the IR bus's model,
- * guests/gc/guest/src/bus.rs). */
-static bool vi_di(const rl_gc *m, unsigned n)
+/* When VI display interrupt n next asserts after the guest last wrote its high half (UINT64_MAX when disabled). As
+ * the hardware's beam counter does (Dolphin VideoInterface.cpp Update: IR_INT when 1 + half_line / 2 == VCT and the
+ * half line's parity is HCT > HLW), it fires once a frame, at half line 2 * (VCT - 1) + (HCT > HLW): libogc's DI0
+ * (VCT 263, HCT 430) at half line 525 and DI1 (VCT 1, HCT 1) at 0, one interrupt per field between them. */
+static uint64_t vi_due(const rl_gc *m, unsigned n)
 {
-    uint16_t hi = stored_u16(m, RL_GC_VI_DI0 + 4u * n);
-    if (!(hi & (1u << 12)))
-        return false;
-    uint64_t at = (uint64_t)((hi & 0x3FFu) % RL_GC_VI_LINES) * RL_GC_VI_LINE;
+    uint16_t hi = stored_u16(m, RL_GC_VI_DI0 + 4u * n), lo = stored_u16(m, RL_GC_VI_DI0 + 4u * n + 2u);
+    unsigned vct = hi & 0x7FFu, hct = lo & 0x7FFu, hlw = stored_u16(m, RL_GC_VI_HTR0_LO) & 0x3FFu;
+    if (!(hi & (1u << 12)) || vct == 0)
+        return UINT64_MAX;
+    if (hlw == 0)
+        hlw = 429u; /* the reset value (Dolphin VideoInterface.cpp Preset) */
+    uint64_t hl = 2u * (uint64_t)(vct - 1u) + (hct > hlw ? 1u : 0u);
+    if (hl >= RL_GC_VI_FRAME_HALF_LINES)
+        return UINT64_MAX;
+    const uint64_t frame = (uint64_t)RL_GC_VI_FRAME_HALF_LINES * RL_GC_VI_HALF_LINE;
     uint64_t since = m->vi_ack[n];
-    uint64_t t = since / RL_GC_VI_FIELD * RL_GC_VI_FIELD + at;
+    uint64_t t = since / frame * frame + hl * RL_GC_VI_HALF_LINE;
     if (t <= since)
-        t += RL_GC_VI_FIELD;
-    return t <= m->now;
+        t += frame;
+    return t;
+}
+
+/* Whether VI display interrupt n is raised: its time passed since the guest last wrote it. */
+static bool vi_di(const rl_gc *m, unsigned n) { return vi_due(m, n) <= m->now; }
+
+uint64_t rl_gc_vi_next(const rl_gc *m)
+{
+    uint64_t next = UINT64_MAX;
+    for (unsigned n = 0; n < 4; n++) {
+        uint64_t t = vi_due(m, n);
+        if (t > m->now && t < next)
+            next = t;
+    }
+    return next;
 }
 
 static uint32_t intsr_now(const rl_gc *m)
