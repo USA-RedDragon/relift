@@ -8,6 +8,7 @@ primitives) over fixed inputs; `gentex.py` writes the seeded texture data
 Run it under relift (RELIFT_GC_DUMP) and Dolphin's software renderer
 (`dolphin-frames.sh`; its header lists the Dolphin settings that make the dump the
 640x480 XFB and pin the clock), then `compare.py RELIFT_DIR DOLPHIN_DIR cases.txt OUT`.
-`exampare.py` compares the devkitPro GX examples. `result-2026-12-07.tsv`
+`exampare.py` compares the devkitPro GX examples (`examples-2026-12-07.tsv`: all 17 at a9f11bd16 with
+RELIFT_GC_RTC; columns name, relift copy, Dolphin dump, mean, share over 8, share over 32). `result-2026-12-07.tsv`
 is the result at a9f11bd16 against 640x480 dumps with the pinned clock (801 of 914 cells match at max
 diff 1; 720 at b5166109c).
