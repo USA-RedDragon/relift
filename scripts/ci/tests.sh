@@ -26,7 +26,7 @@ case ${1:-} in
   e2e-tiny) scripts/ci/tests-relift-e2e.sh tiny ;;
   e2e-rest) scripts/ci/tests-relift-e2e.sh rest ;;
   e2e-tools) scripts/ci/tests-relift-e2e.sh tools ;;
-  e2e-linux) scripts/ci/tests-relift-e2e.sh "linux-${2:?usage: tests.sh e2e-linux corpus|dynamic|small}" ;;
+  e2e-linux) scripts/ci/tests-relift-e2e.sh "linux-${2:?usage: tests.sh e2e-linux corpus|corpus-1|corpus-2|dynamic|small}" ;;
   e2e-mods) scripts/ci/tests-relift-e2e.sh mods ;;
-  *) echo "usage: tests.sh workspace cpus|workspace switch|workspace rest|workspace x86|relift 1|relift 2|e2e-slow|e2e-gb 1|e2e-gb 2|e2e-tiny|e2e-tools|e2e-rest|e2e-linux corpus|e2e-linux dynamic|e2e-linux small|e2e-mods" >&2; exit 2 ;;
+  *) echo "usage: tests.sh workspace cpus|workspace switch|workspace rest|workspace x86|relift 1|relift 2|e2e-slow|e2e-gb 1|e2e-gb 2|e2e-tiny|e2e-tools|e2e-rest|e2e-linux corpus|e2e-linux corpus-1|e2e-linux corpus-2|e2e-linux dynamic|e2e-linux small|e2e-mods" >&2; exit 2 ;;
 esac
