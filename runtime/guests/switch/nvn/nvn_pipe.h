@@ -106,6 +106,10 @@ void nvn_pipe_init(void);
 uint64_t nvn_pipe_cache_bytes(void);
 /** @brief For tests: the pipelineCacheUUID that picks the cache folder in place of the driver's; NULL restores it. */
 void nvn_pipe_cache_uuid_for_test(const uint8_t *uuid);
+/** @brief Program group events nvn_pipe_group_hook_for_test reports: a write of a group's cache begins, or it is destroyed. */
+enum { NVN_PIPE_GROUP_WRITE, NVN_PIPE_GROUP_DESTROY };
+/** @brief For tests: hook is called at each program group cache write and destroy (from the thread doing it); NULL for none. */
+void nvn_pipe_group_hook_for_test(void (*hook)(int event, uint32_t group, VkPipelineCache c));
 
 /** @brief Whether graphics pipelines are linked from libraries on this device. */
 bool nvn_pipe_uses_libraries(void);

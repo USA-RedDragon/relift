@@ -1853,13 +1853,18 @@ static void *group_read(uint32_t i, size_t *len)
     return NULL;
 }
 
+static void (*g_group_hook)(int event, uint32_t group, VkPipelineCache c);
+
+void nvn_pipe_group_hook_for_test(void (*hook)(int event, uint32_t group, VkPipelineCache c)) { g_group_hook = hook; }
+
 /**
- * @brief Writes group i's file from cache c when c grew since the last read or write of the file. Called without the
- * group's lock (a make never waits on a write); the group's write lock keeps two writers of one file apart.
+ * @brief Writes group i's file from cache c when c grew since the last read or write of the file. Called with the
+ * group's write lock, which keeps two writers of one file apart, and without its lock (a make never waits on a write).
  */
-static void group_write(uint32_t i, VkPipelineCache c)
+static void group_write_locked(uint32_t i, VkPipelineCache c)
 {
-    pthread_mutex_lock(&g_group[i].wlock);
+    if (g_group_hook)
+        g_group_hook(NVN_PIPE_GROUP_WRITE, i, c);
     size_t n = 0;
     uint8_t *buf = NULL;
     char path[1200], tmp[1260];
@@ -1882,32 +1887,50 @@ static void group_write(uint32_t i, VkPipelineCache c)
             rl_log(RL_LOG_ERROR, "nvn", "cannot write the pipeline cache %s: %s", path, strerror(errno));
     }
     free(buf);
+}
+
+/** @brief group_write_locked under the group's write lock. */
+static void group_write(uint32_t i, VkPipelineCache c)
+{
+    pthread_mutex_lock(&g_group[i].wlock);
+    group_write_locked(i, c);
     pthread_mutex_unlock(&g_group[i].wlock);
 }
 
 /**
  * @brief Closes group i when no make uses it (and, with idle_ns, none has for that long): the cache leaves the group
  * under its lock, is written without it, then destroyed unless a make took it back meanwhile (prog_open).
+ *
+ * The group's write lock is held from the take to the destroy, so one closer at a time owns the group's closing
+ * cache. Taken only around the write, a second closer (nvn_pipe_warmed's groups_close beside the saver's
+ * groups_close_idle) could take the cache back from a make while the first wrote it, write and destroy it, and the
+ * first then wrote (or destroyed) the destroyed cache: the saver's crash at the warm-up's end.
  */
 static void group_close(uint32_t i, uint64_t now, uint64_t idle_ns)
 {
+    pthread_mutex_lock(&g_group[i].wlock);
     pthread_mutex_lock(&g_group[i].lock);
     VkPipelineCache c = g_group[i].cache;
     if (!c || g_group[i].users || (idle_ns && now - g_group[i].last_ns <= idle_ns)) {
         pthread_mutex_unlock(&g_group[i].lock);
+        pthread_mutex_unlock(&g_group[i].wlock);
         return;
     }
     g_group[i].cache = NULL;
     g_group[i].closing = c;
     pthread_mutex_unlock(&g_group[i].lock);
-    group_write(i, c);
+    group_write_locked(i, c);
     pthread_mutex_lock(&g_group[i].lock);
     bool gone = g_group[i].closing == c;
     if (gone)
         g_group[i].closing = NULL;
     pthread_mutex_unlock(&g_group[i].lock);
-    if (gone)
+    if (gone) {
+        if (g_group_hook)
+            g_group_hook(NVN_PIPE_GROUP_DESTROY, i, c);
         VK(vkDestroyPipelineCache)(g.dev, c, NULL);
+    }
+    pthread_mutex_unlock(&g_group[i].wlock);
 }
 
 /** @brief Writes every open group's file that grew (group_write), keeping the groups open. */
