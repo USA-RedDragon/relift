@@ -350,3 +350,18 @@ fn an_empty_callback_an_overlay_holds_as_a_word_is_found() {
         .analyze(1, &|_| {});
     assert!(found(unit(&rs, UnitId::Static(Cpu::Arm9)), ENTRY + 0x300));
 }
+
+#[test]
+fn a_leaf_function_after_a_return_that_a_table_names_is_found() {
+    let mut bytes = cartridge();
+    let at = Rom::parse(&bytes).expect("parses").header.arm9.rom_offset as usize;
+    // BX LR; MOV R0,#1; BX LR at +0x800, and a word naming the second.
+    bytes[at + 0x800..at + 0x80C].copy_from_slice(&words(&[A_BX_LR, A_MOV_R0_1, A_BX_LR]));
+    bytes[at + 0x900..at + 0x904].copy_from_slice(&words(&[ENTRY + 0x404]));
+    synth::fix_crcs(&mut bytes);
+    let rs = Program::read(&Rom::parse(&bytes).expect("parses"))
+        .expect("units read")
+        .analyze(1, &|_| {});
+    let st = unit(&rs, UnitId::Static(Cpu::Arm9));
+    assert!(found(st, ENTRY + 0x404));
+}
