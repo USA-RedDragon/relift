@@ -9,7 +9,7 @@ memory access, exclusives, barriers, dispatch lookup, system instructions,
 floating point), which includes the first. Lifted A64 code includes only the
 A64 header and builds with `-Iruntime/core/include
 -Iruntime/cpus/arm64/include`. This file gives the reason for each choice.
-Contract version: `RL_ABI_VERSION` <!-- docgen:const file=runtime/core/include/relift/abi_core.h name=RL_ABI_VERSION print=value -->`19`<!-- /docgen:const -->.
+Contract version: `RL_ABI_VERSION` <!-- docgen:const file=runtime/core/include/relift/abi_core.h name=RL_ABI_VERSION print=value -->`20`<!-- /docgen:const -->.
 
 ## 0. Runtime layers
 
@@ -2371,6 +2371,9 @@ is not in.
   RSP blocks call `rl_rsp_pipe`, `rl_rsp_pipe_hold` and `rl_rsp_tick`, and
   an RSP image carries the pipeline each bound word is entered with.
 - Version 13 added `rl_arm64_preempt_resume` (the trampoline-mode preemption check), 14 added `rl_count_insn` and `rl_counted_insns`, and 15 added `RL_CALL` (a missed indirect call in trampoline mode is reported as a call).
+- Version 20 added host calls in trampoline mode (section 5.5): `host_floor`
+  in the x86 and x86-64 contexts, `rl_host_floor` and `RL_HOST_SP`; the
+  x86-64 field the Windows reverse stub uses as scratch is `rev_target`.
 - Version 12 added trampoline mode (section 5.5): `RL_PEND_RETURN`,
   `entry_set` and `entry_ra` in the context, the entry switch of lifted
   functions and `rl_arm64_set_trampoline`.
