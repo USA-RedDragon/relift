@@ -54,6 +54,10 @@ typedef struct nds_backup {
     bool wel;
     bool deep;
     uint8_t wp;
+    /** @brief Status register bit 7 of the 8 to 64 KiB EEPROMs and the FRAMs (SRWD), stored as written. */
+    bool srwd;
+    /** @brief The chip came from a plain read or write command, which every EEPROM and FRAM and some FLASH chips take: a later command only one family sends replaces it while nothing was written. */
+    bool provisional;
 } nds_backup;
 
 /** @brief The cartridge slot: ROMCTRL transfers, the data port and the AUXSPI bus. */

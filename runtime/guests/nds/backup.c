@@ -77,6 +77,9 @@ bool nds_bk_set(nds_backup *b, nds_bk_kind kind, uint32_t len)
     b->addr_bytes = addr;
     b->len = len;
     b->page = page;
+    b->provisional = false;
+    b->wp = 0;
+    b->srwd = false;
     return true;
 }
 
@@ -113,7 +116,48 @@ static bool choose(nds_backup *b, uint8_t op)
         return nds_bk_set(b, NDS_BK_EEPROM, 512);
     case OP_WRITE:
     case OP_READ:
-        return nds_bk_set(b, NDS_BK_EEPROM, 131072);
+        if (!nds_bk_set(b, NDS_BK_EEPROM, 131072))
+            return false;
+        b->provisional = true;
+        return true;
+    default:
+        return false;
+    }
+}
+
+/**
+ * @brief Chooses the chip again when a command only one family sends (the ones choose() takes from a chipless bus)
+ * follows a guess made from a plain read or write: the program was probing a chip it does not have. Nothing is
+ * changed once the guess was written to.
+ */
+static void rechoose(nds_backup *b, uint8_t op)
+{
+    if (!b->provisional)
+        return;
+    bool flash = op == OP_RDID || op == OP_DP || op == OP_SE || op == OP_PE;
+    bool small = op == OP_PW || op == OP_FAST;
+    if (!flash && !small)
+        return;
+    if (b->dirty) {
+        b->provisional = false;
+        return;
+    }
+    nds_bk_kind kind = flash ? NDS_BK_FLASH : NDS_BK_EEPROM;
+    nds_bk_set(b, kind, flash ? 524288 : 512);
+}
+
+/** @brief Whether a write at addr is refused by the block protect bits of the status register (EEPROM and FRAM only). */
+static bool protected_at(const nds_backup *b, uint32_t addr)
+{
+    if (b->kind == NDS_BK_FLASH)
+        return false;
+    switch (b->wp & 3) {
+    case 1:
+        return (addr & (b->len - 1)) >= b->len / 4 * 3;
+    case 2:
+        return (addr & (b->len - 1)) >= b->len / 2;
+    case 3:
+        return true;
     default:
         return false;
     }
@@ -124,6 +168,8 @@ static uint8_t status(const nds_backup *b)
     uint8_t s = (uint8_t)(b->wel << 1 | (b->wp & 3) << 2);
     if (b->kind == NDS_BK_EEPROM && b->len == 512)
         s |= 0xF0;
+    else if (b->srwd)
+        s |= 0x80;
     return s;
 }
 
@@ -164,6 +210,12 @@ static uint8_t data_byte(nds_backup *b, uint8_t in, uint64_t now)
     }
     if (!b->wel)
         return 0xFF;
+    if (protected_at(b, b->addr)) {
+        b->addr++;
+        if (b->page && (b->addr % b->page) == 0)
+            b->addr -= b->page;
+        return 0xFF;
+    }
     if (b->kind == NDS_BK_FLASH && b->op == OP_WRITE)
         b->data[b->addr & mask] &= in;
     else
@@ -198,6 +250,8 @@ uint8_t nds_bk_byte(nds_backup *b, uint8_t in, bool hold, uint64_t now)
         b->addr = 0;
         if (!b->data)
             choose(b, in);
+        else
+            rechoose(b, in);
         if (b->deep && in != OP_RDP)
             goto done;
         if (in == OP_WREN)
@@ -223,8 +277,10 @@ uint8_t nds_bk_byte(nds_backup *b, uint8_t in, bool hold, uint64_t now)
     } else if (b->op == OP_RDID) {
         out = n < 3 ? jedec(b, n) : 0xFF;
     } else if (b->op == OP_WRSR) {
-        if (b->wel && n == 0)
+        if (b->wel && n == 0) {
             b->wp = (uint8_t)((in >> 2) & 3);
+            b->srwd = !(b->kind == NDS_BK_EEPROM && b->len == 512) && (in & 0x80);
+        }
     } else if (b->data && is_mem_op(b, b->op)) {
         bool small = b->kind == NDS_BK_EEPROM && b->len == 512;
         unsigned ab = small ? 1 : b->addr_bytes;
