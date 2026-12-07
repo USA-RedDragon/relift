@@ -212,7 +212,9 @@ source declares them.
 | `RELIFT_AUDIO_STATS` | `runtime/core/audio.c` | RELIFT_AUDIO_STATS=1 (anything but empty or 0): logs each stream's rate, frames written, underruns, drops and queue depth periodically. |
 | `RELIFT_COMPILE_CHECK_FAULT` | `runtime/guests/switch/nvn/tools/compile_check.c` | A self-test aid: RELIFT_COMPILE_CHECK_FAULT=<index>:crash or <index>:hang makes the child die or stall on that |
 | `RELIFT_COMPILE_CHECK_RECORDED` | `runtime/guests/switch/nvn/tools/compile_check.c` | (none) |
+| `RELIFT_DEBUG_GLX` | `runtime/gpuapi/lp64/egl_hand.c` | RELIFT_DEBUG_GLX=1 logs every GLX call that creates, binds or presents (a debugging aid). |
 | `RELIFT_FP_SLOW_STATS` | `runtime/cpus/arm64/fp_slow.c` | RELIFT_FP_SLOW_STATS=1 counts the calls of rl_fp_slow by instruction (its register fields cleared) and FPCR, and prints |
+| `RELIFT_GL_DUMP` | `runtime/gpuapi/lp64/egl_hand.c` | RELIFT_GL_DUMP=<folder>[:<every>] writes every <every>th (default 1) frame a window surface presents as |
 | `RELIFT_GUEST_WRITE_WATCH` | `runtime/guests/switch/nvn/nvn_watch.c` | The guest write watch, a debug tool: RELIFT_GUEST_WRITE_WATCH=<addr>:<len>[,<addr>:<len>...] (hex with 0x, |
 | `RELIFT_HUD_LOG` | `runtime/core/hud.c` | Logs a pane's change of plan, while RELIFT_HUD_LOG has some left. |
 | `RELIFT_N64_TRACE` | `runtime/guests/n64/run/n64main.c` | RELIFT_N64_TRACE=<file>: a development trace of the first VI frame and cycle of every lifted call site, written to the file (in the build with RL_N64_TRACE). |
