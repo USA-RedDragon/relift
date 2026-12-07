@@ -12,6 +12,7 @@
  * before rounding, as Arm does.
  */
 #include <relift/arm64/abi.h>
+#include <relift/coldcall.h>
 
 #include "fp.h"
 #include "arm64.h"
@@ -1223,8 +1224,19 @@ int rl_fpn_compare_bool(unsigned bits, uint64_t a, uint64_t b, int kind, uint32_
     return (int)r;
 }
 
+/* The slow paths keep every register for the lifted code that calls them (RL_FP_COLD, preserve_all). On x86-64 the
+ * name is an entry that saves the whole register and vector state around the C body (relift/coldcall.h): a C body
+ * ends with vzeroupper, which breaks the YMM upper halves the caller keeps, and saves no AVX-512 state. */
+#if defined(RL_COLDCALL_SPLIT)
+#define FP_COLD_ENTRY(name) RL_COLDCALL_ENTRY_RET(name);
+#else
+#define FP_COLD_ENTRY(name)
+#endif
+#define FP_COLD_BODY(R, name, args) \
+    FP_COLD_ENTRY(name) RL_COLDCALL_BODY_ATTR R RL_COLDCALL_BODY(name) args; RL_COLDCALL_BODY_ATTR R RL_COLDCALL_BODY(name) args
+
 #define COLD(name, U) \
-    RL_FP_COLD U name##_cold(U a, U b) { return name(a, b, 0, NULL); }
+    FP_COLD_BODY(U, name##_cold, (U a, U b)) { return name(a, b, 0, NULL); }
 
 COLD(rl_fp32_add, uint32_t)
 COLD(rl_fp32_sub, uint32_t)
@@ -1235,18 +1247,18 @@ COLD(rl_fp64_sub, uint64_t)
 COLD(rl_fp64_mul, uint64_t)
 COLD(rl_fp64_div, uint64_t)
 
-RL_FP_COLD uint32_t rl_fp32_muladd_cold(uint32_t addend, uint32_t a, uint32_t b)
+FP_COLD_BODY(uint32_t, rl_fp32_muladd_cold, (uint32_t addend, uint32_t a, uint32_t b))
 {
     return rl_fp32_muladd(addend, a, b, 0, NULL);
 }
 
-RL_FP_COLD uint64_t rl_fp64_muladd_cold(uint64_t addend, uint64_t a, uint64_t b)
+FP_COLD_BODY(uint64_t, rl_fp64_muladd_cold, (uint64_t addend, uint64_t a, uint64_t b))
 {
     return rl_fp64_muladd(addend, a, b, 0, NULL);
 }
 
 #define COLD_FPCR(name, U) \
-    RL_FP_COLD U name##_cold_fpcr(U a, U b, uint32_t fpcr) { return name(a, b, fpcr, NULL); }
+    FP_COLD_BODY(U, name##_cold_fpcr, (U a, U b, uint32_t fpcr)) { return name(a, b, fpcr, NULL); }
 
 COLD_FPCR(rl_fp32_add, uint32_t)
 COLD_FPCR(rl_fp32_sub, uint32_t)
@@ -1257,19 +1269,19 @@ COLD_FPCR(rl_fp64_sub, uint64_t)
 COLD_FPCR(rl_fp64_mul, uint64_t)
 COLD_FPCR(rl_fp64_div, uint64_t)
 
-RL_FP_COLD uint32_t rl_fp32_muladd_cold_fpcr(uint32_t addend, uint32_t a, uint32_t b, uint32_t fpcr)
+FP_COLD_BODY(uint32_t, rl_fp32_muladd_cold_fpcr, (uint32_t addend, uint32_t a, uint32_t b, uint32_t fpcr))
 {
     return rl_fp32_muladd(addend, a, b, fpcr, NULL);
 }
 
-RL_FP_COLD uint64_t rl_fp64_muladd_cold_fpcr(uint64_t addend, uint64_t a, uint64_t b, uint32_t fpcr)
+FP_COLD_BODY(uint64_t, rl_fp64_muladd_cold_fpcr, (uint64_t addend, uint64_t a, uint64_t b, uint32_t fpcr))
 {
     return rl_fp64_muladd(addend, a, b, fpcr, NULL);
 }
 
-RL_FP_COLD uint32_t rl_fp32_sqrt_cold(uint32_t a) { return rl_fp32_sqrt(a, 0, NULL); }
+FP_COLD_BODY(uint32_t, rl_fp32_sqrt_cold, (uint32_t a)) { return rl_fp32_sqrt(a, 0, NULL); }
 
-RL_FP_COLD uint64_t rl_fp64_sqrt_cold(uint64_t a) { return rl_fp64_sqrt(a, 0, NULL); }
+FP_COLD_BODY(uint64_t, rl_fp64_sqrt_cold, (uint64_t a)) { return rl_fp64_sqrt(a, 0, NULL); }
 
 #if defined(__x86_64__)
 int rl_fp_host_fma;
