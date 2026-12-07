@@ -8,8 +8,8 @@ const void *tg64_gl_offset(tg64_call *k, uint64_t g, uint32_t binding);
 /** @brief A pointer GL gives back: a guest address, or a buffer offset as it is (gl_hand.c). */
 uint64_t tg64_gl_unptr(tg64_call *k, const void *h, const char *fn);
 
-static void *tg64_gl_fns[2015];
-static const char *const tg64_gl_names[2015] = {
+static void *tg64_gl_fns[2024];
+static const char *const tg64_gl_names[2024] = {
     "glAccum",
     "glAcquireKeyedMutexWin32EXT",
     "glActiveProgramEXT",
@@ -1991,13 +1991,18 @@ static const char *const tg64_gl_names[2015] = {
     "glWriteMaskEXT",
     "glXChooseFBConfig",
     "glXChooseVisual",
+    "glXCopyContext",
     "glXCreateContext",
     "glXCreateContextAttribsARB",
+    "glXCreateGLXPixmap",
     "glXCreateNewContext",
     "glXCreatePbuffer",
+    "glXCreatePixmap",
     "glXCreateWindow",
     "glXDestroyContext",
+    "glXDestroyGLXPixmap",
     "glXDestroyPbuffer",
+    "glXDestroyPixmap",
     "glXDestroyWindow",
     "glXGetClientString",
     "glXGetConfig",
@@ -2009,10 +2014,13 @@ static const char *const tg64_gl_names[2015] = {
     "glXGetFBConfigs",
     "glXGetProcAddress",
     "glXGetProcAddressARB",
+    "glXGetSelectedEvent",
+    "glXGetSwapIntervalMESA",
     "glXGetVisualFromFBConfig",
     "glXIsDirect",
     "glXMakeContextCurrent",
     "glXMakeCurrent",
+    "glXQueryContext",
     "glXQueryDrawable",
     "glXQueryExtension",
     "glXQueryExtensionsString",
@@ -2023,6 +2031,7 @@ static const char *const tg64_gl_names[2015] = {
     "glXSwapIntervalEXT",
     "glXSwapIntervalMESA",
     "glXSwapIntervalSGI",
+    "glXUseXFont",
     "glXWaitGL",
     "glXWaitX",
 };
@@ -2030,7 +2039,7 @@ static pthread_once_t tg64_gl_once = PTHREAD_ONCE_INIT;
 
 static void tg64_gl_bind(void)
 {
-    for (uint32_t i = 0; i < 2015; i++)
+    for (uint32_t i = 0; i < 2024; i++)
         tg64_gl_fns[i] = tg64_dlsym("libGL.so.1", tg64_gl_names[i], "glXGetProcAddressARB");
 }
 
@@ -2068,13 +2077,18 @@ uint64_t tgh_glUnmapNamedBuffer(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glUnmapNamedBufferEXT(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXChooseFBConfig(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXChooseVisual(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_glXCopyContext(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXCreateContext(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXCreateContextAttribsARB(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_glXCreateGLXPixmap(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXCreateNewContext(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXCreatePbuffer(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_glXCreatePixmap(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXCreateWindow(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXDestroyContext(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_glXDestroyGLXPixmap(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXDestroyPbuffer(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_glXDestroyPixmap(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXDestroyWindow(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXGetClientString(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXGetConfig(rl_ctx *c, uint8_t *mem);
@@ -2086,10 +2100,13 @@ uint64_t tgh_glXGetFBConfigAttrib(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXGetFBConfigs(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXGetProcAddress(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXGetProcAddressARB(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_glXGetSelectedEvent(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_glXGetSwapIntervalMESA(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXGetVisualFromFBConfig(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXIsDirect(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXMakeContextCurrent(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXMakeCurrent(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_glXQueryContext(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXQueryDrawable(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXQueryExtension(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXQueryExtensionsString(rl_ctx *c, uint8_t *mem);
@@ -2100,6 +2117,7 @@ uint64_t tgh_glXSwapBuffers(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXSwapIntervalEXT(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXSwapIntervalMESA(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXSwapIntervalSGI(rl_ctx *c, uint8_t *mem);
+uint64_t tgh_glXUseXFont(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXWaitGL(rl_ctx *c, uint8_t *mem);
 uint64_t tgh_glXWaitX(rl_ctx *c, uint8_t *mem);
 
@@ -31596,7 +31614,7 @@ static uint64_t tgt_glWriteMaskEXT(rl_ctx *c, uint8_t *mem)
     return tg64_end(k);
 }
 
-static const tg64_fn tg64_gl_table[2015] = {
+static const tg64_fn tg64_gl_table[2024] = {
     {"glAccum", tgt_glAccum},
     {"glAcquireKeyedMutexWin32EXT", tgt_glAcquireKeyedMutexWin32EXT},
     {"glActiveProgramEXT", tgt_glActiveProgramEXT},
@@ -33578,13 +33596,18 @@ static const tg64_fn tg64_gl_table[2015] = {
     {"glWriteMaskEXT", tgt_glWriteMaskEXT},
     {"glXChooseFBConfig", tgh_glXChooseFBConfig},
     {"glXChooseVisual", tgh_glXChooseVisual},
+    {"glXCopyContext", tgh_glXCopyContext},
     {"glXCreateContext", tgh_glXCreateContext},
     {"glXCreateContextAttribsARB", tgh_glXCreateContextAttribsARB},
+    {"glXCreateGLXPixmap", tgh_glXCreateGLXPixmap},
     {"glXCreateNewContext", tgh_glXCreateNewContext},
     {"glXCreatePbuffer", tgh_glXCreatePbuffer},
+    {"glXCreatePixmap", tgh_glXCreatePixmap},
     {"glXCreateWindow", tgh_glXCreateWindow},
     {"glXDestroyContext", tgh_glXDestroyContext},
+    {"glXDestroyGLXPixmap", tgh_glXDestroyGLXPixmap},
     {"glXDestroyPbuffer", tgh_glXDestroyPbuffer},
+    {"glXDestroyPixmap", tgh_glXDestroyPixmap},
     {"glXDestroyWindow", tgh_glXDestroyWindow},
     {"glXGetClientString", tgh_glXGetClientString},
     {"glXGetConfig", tgh_glXGetConfig},
@@ -33596,10 +33619,13 @@ static const tg64_fn tg64_gl_table[2015] = {
     {"glXGetFBConfigs", tgh_glXGetFBConfigs},
     {"glXGetProcAddress", tgh_glXGetProcAddress},
     {"glXGetProcAddressARB", tgh_glXGetProcAddressARB},
+    {"glXGetSelectedEvent", tgh_glXGetSelectedEvent},
+    {"glXGetSwapIntervalMESA", tgh_glXGetSwapIntervalMESA},
     {"glXGetVisualFromFBConfig", tgh_glXGetVisualFromFBConfig},
     {"glXIsDirect", tgh_glXIsDirect},
     {"glXMakeContextCurrent", tgh_glXMakeContextCurrent},
     {"glXMakeCurrent", tgh_glXMakeCurrent},
+    {"glXQueryContext", tgh_glXQueryContext},
     {"glXQueryDrawable", tgh_glXQueryDrawable},
     {"glXQueryExtension", tgh_glXQueryExtension},
     {"glXQueryExtensionsString", tgh_glXQueryExtensionsString},
@@ -33610,6 +33636,7 @@ static const tg64_fn tg64_gl_table[2015] = {
     {"glXSwapIntervalEXT", tgh_glXSwapIntervalEXT},
     {"glXSwapIntervalMESA", tgh_glXSwapIntervalMESA},
     {"glXSwapIntervalSGI", tgh_glXSwapIntervalSGI},
+    {"glXUseXFont", tgh_glXUseXFont},
     {"glXWaitGL", tgh_glXWaitGL},
     {"glXWaitX", tgh_glXWaitX},
 };
@@ -33619,4 +33646,4 @@ static void tg64_gl_load(void)
     pthread_once(&tg64_gl_once, tg64_gl_bind);
 }
 
-const tg64_lib tg_lib_gl = {"libGL.so.1", 2015, tg64_gl_table, 0, NULL, 0, NULL, tg64_gl_load};
+const tg64_lib tg_lib_gl = {"libGL.so.1", 2024, tg64_gl_table, 0, NULL, 0, NULL, tg64_gl_load};
