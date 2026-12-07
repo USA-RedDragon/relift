@@ -631,11 +631,46 @@ pub fn lift_program(
     emit: &Emit,
     sink: &Sink<'_>,
 ) -> Result<Vec<Lifted>, String> {
+    let from = |i: usize| program::module(&placed[i]);
+    lift_arch(placed, (arch, cpu), image_id, emit, sink, from)
+}
+
+/// [`lift_program`] that moves each placed module's image bytes into its
+/// analysis module instead of copying them, so the bytes are held once; the
+/// placed modules keep their base and everything but those bytes.
+///
+/// # Errors
+///
+/// The cache cannot be written.
+pub fn lift_program_taking(
+    placed: &mut [Placed],
+    (arch, cpu): (Arch, cpu::GuestCpu),
+    image_id: [u8; 32],
+    emit: &Emit,
+    sink: &Sink<'_>,
+) -> Result<Vec<Lifted>, String> {
+    let mut images: Vec<Vec<u8>> = placed
+        .iter_mut()
+        .map(|p| std::mem::take(&mut p.image.bytes))
+        .collect();
+    let placed: &[Placed] = placed;
+    let from = |i: usize| program::module_with(&placed[i], std::mem::take(&mut images[i]));
+    lift_arch(placed, (arch, cpu), image_id, emit, sink, from)
+}
+
+fn lift_arch(
+    placed: &[Placed],
+    (arch, cpu): (Arch, cpu::GuestCpu),
+    image_id: [u8; 32],
+    emit: &Emit,
+    sink: &Sink<'_>,
+    from: impl FnMut(usize) -> relift_guest::Module,
+) -> Result<Vec<Lifted>, String> {
     match arch {
-        Arch::Aarch64 => lift_with(&frontend(cpu), placed, image_id, emit, sink),
-        Arch::I386 => lift_with(&relift_cpu_x86::X86, placed, image_id, emit, sink),
-        Arch::X64 => lift_with(&relift_cpu_x86::X64, placed, image_id, emit, sink),
-        Arch::Ppc => lift_with(&frontend_ppc(), placed, image_id, emit, sink),
+        Arch::Aarch64 => lift_with(&frontend(cpu), placed, from, image_id, emit, sink),
+        Arch::I386 => lift_with(&relift_cpu_x86::X86, placed, from, image_id, emit, sink),
+        Arch::X64 => lift_with(&relift_cpu_x86::X64, placed, from, image_id, emit, sink),
+        Arch::Ppc => lift_with(&frontend_ppc(), placed, from, image_id, emit, sink),
     }
 }
 
@@ -650,6 +685,7 @@ pub type Sink<'s> = dyn Fn(usize, File) + Sync + 's;
 pub fn lift_with<T: Target>(
     fe: &T,
     placed: &[Placed],
+    mut module_of: impl FnMut(usize) -> relift_guest::Module,
     image_id: [u8; 32],
     emit: &Emit,
     sink: &Sink<'_>,
@@ -661,7 +697,7 @@ pub fn lift_with<T: Target>(
     // module, so only one module's working set is alive at once.
     let mut found: Vec<Found> = indexed
         .iter()
-        .map(|&i| find(fe, program::module(&placed[i]), &slots[i], (i, 0), emit))
+        .map(|&i| find(fe, module_of(i), &slots[i], (i, 0), emit))
         .collect::<Result<_, String>>()?;
     relift_proc::memlog::phase("discover");
     let mut escapes = escapes_of(fe, &found);
