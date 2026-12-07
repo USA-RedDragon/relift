@@ -105,6 +105,8 @@ uint32_t rl_x86_load_seg(rl_ctx *c, unsigned seg, uint16_t sel)
 
 int lx_arch_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry) { return rl_x86_call_guest(c, mem, (uint32_t)entry); }
 
+int lx_arch_start_guest(rl_ctx *c, uint8_t *mem, uint64_t entry) { return rl_x86_start_guest(c, mem, (uint32_t)entry); }
+
 void lx_arch_sys_args(const rl_ctx *c, uint32_t *nr, uint64_t a[6])
 {
     rl_x86_regs r = get_regs(c);

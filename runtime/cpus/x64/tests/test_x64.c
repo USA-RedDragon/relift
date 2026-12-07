@@ -86,6 +86,13 @@ static uint64_t landing(rl_ctx *c, uint8_t *mem)
     return pop64(c, mem);
 }
 
+/** @brief 0x1600: `exit` of the thread (a system call that ends it). */
+static uint64_t thread_exit(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    return (uint64_t)rl_pend_exit_thread(c);
+}
+
 static int traps;
 
 /** @brief 0x1400: `syscall` then `ret` (the trap's RIP is 0x1402). */
@@ -109,6 +116,7 @@ static int trap_hook(rl_ctx *c, uint8_t *mem, uint32_t code)
 static const rl_fn_entry fns[] = {
     {0x1000, 4, 0, leaf},   {0x1100, 11, 0, caller},  {0x1200, 8, 0, liar},
     {0x1280, 5, 0, fooled}, {0x1300, 6, 0, landing},  {0x1400, 3, 0, syscall_fn},
+    {0x1600, 2, 0, thread_exit},
 };
 
 static rl_ctx *boot(void)
@@ -296,4 +304,19 @@ TEST(x64_cas128_swaps_16_bytes_only_when_they_match)
     CHECK(rl_cas128(mem, 16, old, v, RL_ORD_SC) == old);
     CHECK(memcmp(mem + 16, &v, 16) == 0);
     CHECK(mem[15] == 0 && mem[32] == 0);
+}
+
+TEST(x64_a_thread_start_has_no_return_address)
+{
+    // A new thread's stack top holds a stale word (here 0x1300, as a reused Go stack holds old return addresses), and
+    // 0x1280 gets to 0x1300 through dispatch: a thread start is not a call, so that is no return; the thread runs on
+    // (0x1300 twice, then its exit).
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    push64(c, t_guest(), 0x1600);
+    push64(c, t_guest(), 0x1300);
+    CHECK_EQ(rl_x64_start_guest(c, t_guest(), 0x1280), RL_PENDING);
+    CHECK_EQ(c->pend.kind, RL_PEND_EXIT_THREAD);
+    CHECK_EQ(c->r[1], 0x5A);
+    CHECK_EQ(c->entry_set, 0);
 }

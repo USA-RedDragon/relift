@@ -70,6 +70,11 @@ RL_RUNTIME_API void rl_x86_fx_get(const rl_ctx *c, uint8_t fx[512]);
 RL_RUNTIME_API void rl_x86_fx_set(rl_ctx *c, const uint8_t fx[512]);
 /** @brief Runs guest code from entry on this context (rl_call_guest): RL_OK, or RL_PENDING with the pending record set. */
 RL_RUNTIME_API int rl_x86_call_guest(rl_ctx *c, uint8_t *mem, uint32_t entry);
+/**
+ * @brief Runs a thread's guest code from entry, where nothing called it: no return address, so it runs until it leaves
+ * with a pending record (an exit), whatever word is on top of its stack. RL_PENDING with the pending record set.
+ */
+RL_RUNTIME_API int rl_x86_start_guest(rl_ctx *c, uint8_t *mem, uint32_t entry);
 
 /** @brief ESP, for a library wrapper reading its arguments. */
 RL_RUNTIME_API uint32_t tg_i386_esp(rl_ctx *c);

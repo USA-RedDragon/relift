@@ -84,6 +84,13 @@ static uint64_t landing(rl_ctx *c, uint8_t *mem)
     return pop32(c, mem);
 }
 
+/** @brief 0x1600: `exit` of the thread (a system call that ends it). */
+static uint64_t thread_exit(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    return (uint64_t)rl_pend_exit_thread(c);
+}
+
 static int traps;
 
 /** @brief 0x1400: `int 0x80` then `ret` (the trap's EIP is 0x1402). */
@@ -115,7 +122,7 @@ static uint64_t callback(rl_ctx *c, uint8_t *mem)
 static const rl_fn_entry fns[] = {
     {0x1000, 2, 0, leaf},    {0x1100, 11, 0, caller},     {0x1200, 8, 0, liar},
     {0x1280, 5, 0, fooled},  {0x1300, 6, 0, landing},     {0x1400, 3, 0, syscall_fn},
-    {0x1500, 8, 0, callback},
+    {0x1500, 8, 0, callback}, {0x1600, 2, 0, thread_exit},
 };
 
 static rl_ctx *boot(void)
@@ -347,4 +354,19 @@ TEST(x86_repe_cmps_and_repne_scas_stop_where_the_cpu_stops_and_give_its_flags)
     CHECK_EQ(rl_x86_str(g_mem, STR(4, 2, 1), 0, 0x800, 9, 'l', 0), 3);
     CHECK_EQ(rl_x86_strv(g_mem, STR(4, 2, 1), 0, 0x800, 3, 'l', 0) & 0x40, 0x40);
     CHECK_EQ(rl_x86_str(g_mem, STR(4, 2, 1), 0, 0x800, 2, 'z', 0), 2);
+}
+
+TEST(x86_a_thread_start_has_no_return_address)
+{
+    // A new thread's stack top holds a stale word (here 0x1300, as a reused Go stack holds old return addresses), and
+    // 0x1280 gets to 0x1300 through dispatch: a thread start is not a call, so that is no return; the thread runs on
+    // (0x1300 twice, then its exit).
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    push32(c, t_guest(), 0x1600);
+    push32(c, t_guest(), 0x1300);
+    CHECK_EQ(rl_x86_start_guest(c, t_guest(), 0x1280), RL_PENDING);
+    CHECK_EQ(c->pend.kind, RL_PEND_EXIT_THREAD);
+    CHECK_EQ(c->r[1], 0x5A);
+    CHECK_EQ(c->entry_set, 0);
 }
