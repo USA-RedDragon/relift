@@ -2170,11 +2170,44 @@ void nvn_graphics_table(const nvn_gfx *st, uint32_t s, uint8_t c0[NVN_GFX_C0_BYT
 int nvn_cuda_dispatch(replay *r, const char *key, const uint8_t *params, uint32_t nparams, const uint32_t grid[3],
                       const uint32_t block[3], uint32_t dynamic_shared);
 
-bool nvn_compute_shared_words(const uint8_t *mem, uint64_t ctl, uint32_t limit, uint32_t *words);
+bool nvn_compute_shared_words(const uint8_t *mem, uint64_t ctl, uint32_t at, uint32_t limit, uint32_t *words);
 
 bool nvn_compute_table(const nvn_gfx *st, const uint32_t groups[3], uint32_t nubo, uint32_t nssbo, uint32_t ntex,
                        uint32_t nimg, uint32_t end, uint8_t c0[NVN_BANK2_BYTES], uint32_t *img_lo,
                        uint32_t *table_end);
+
+/**
+ * @brief Where a compute program's GLSLC control section keeps what a dispatch reads, by the section's own header:
+ * word +4 is 1 in the Switch 1 driver's sections (its accessor takes only those, versions 5 to 16 at +8; Scarlet
+ * sdk 0x4b0220) and 0xc9 in the Switch 2 driver's (Fire Emblem sdk 0x662aa8). gen is 1 or 2; workgroup is the offset
+ * of the workgroup size x, y and z and shared of the shared memory bytes; bytes is how many bytes of the section a
+ * dispatch reads.
+ */
+typedef struct nvn_control_layout {
+    uint32_t gen, workgroup, shared, bytes;
+} nvn_control_layout;
+/** @brief The Switch 1 header word (+4) of a GLSLC control section. */
+#define NVN_CONTROL_V1_FORMAT 1u
+nvn_control_layout nvn_control_layout_of(const uint8_t *header);
+
+/**
+ * @brief Bytes of a Switch 1 compute dispatch's driver bank c[0] (the driver keeps and clears this many, sdk 0x4cb560),
+ * and where in it the driver puts the group counts, uniform buffer slot 0 and storage buffer slot 0 (16 bytes each:
+ * GPU address and u32 size).
+ */
+#define NVN_V1_C0_BYTES 0x430u
+#define NVN_V1_C0_GROUPS 0x200u
+#define NVN_V1_C0_UNIFORM 0x210u
+#define NVN_V1_C0_STORAGE 0x310u
+/** @brief The uniform buffer slots the Switch 1 driver also binds as hardware banks c[3] to c[7] (sdk 0x4cbc04). */
+#define NVN_V1_HW_UNIFORMS 5u
+/** @brief Image slots a Switch 1 compute dispatch's bank c[2] holds, from NVN_BANK2_IMAGES (sdk 0x4cc078). */
+#define NVN_V1_COMPUTE_IMAGES 8u
+
+/** @brief The Switch 1 driver's c[0] of a compute dispatch of groups, from the bound buffers (see nvn_draw.c). */
+void nvn_compute_table_v1(const nvn_gfx *st, const uint32_t groups[3], uint8_t c0[NVN_BANK2_BYTES]);
+/** @brief The Switch 1 driver's c[2] of a compute dispatch (texture and image handles), from the bound ones. */
+void nvn_compute_bank2_v1(const nvn_gfx *st, uint8_t bank2[NVN_BANK2_BYTES]);
 
 /**
  * @brief GPU counters (nvnCommandBufferResetCounter and ReportCounter, nvn_counters.c). The timestamp is the guest
