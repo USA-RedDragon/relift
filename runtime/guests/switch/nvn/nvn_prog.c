@@ -85,9 +85,13 @@ static uint64_t set_shaders(rl_ctx *c, uint8_t *mem, uint64_t prog, int32_t n, u
     return set_stages(c, mem, p, prog, n);
 }
 
-/** @brief One program's SetShaders key, by code address; len 0 when dropped. */
+/**
+ * @brief One program's SetShaders key, by code address; len 0 when dropped. stage is its NVNshaderStage
+ * (nvn_shader_stage), read from the same bytes as the key, so a bind takes it without walking the code.
+ */
 typedef struct set_key_entry {
     uint64_t code, len;
+    int stage;
     char key[65];
     nvn_watch w;
 } set_key_entry;
@@ -162,39 +166,58 @@ void nvn_set_key_note(const uint8_t *mem, uint64_t code)
     if (nvn_shader_key(mem, code, key, &len) && len) {
         memcpy(e->key, key, 65);
         e->len = len;
+        e->stage = nvn_shader_stage(mem, code);
     }
     pthread_mutex_unlock(&g_set.mu);
 }
 
-bool nvn_set_key_get(uint64_t code, char key[65], uint64_t *len)
+/**
+ * @brief The entry of the program at code with its key and stage as of the code's bytes: after a guest CPU write to
+ * its pages they are read again from the bytes as they are, without waiting for the GPU (as at SetShaders), and the
+ * watch starts again. NULL when SetShaders keyed no program there. Called with g_set.mu held.
+ */
+static set_key_entry *set_fresh(uint64_t code)
 {
-    bool ok = false;
-    pthread_mutex_lock(&g_set.mu);
-    if (g_set.cap) {
-        set_key_entry *e = set_find(code);
-        /* A CPU write to the code's pages (often a neighbour's bytes on the same page): the key is read again from
-         * the bytes as they are, without waiting for the GPU, as at SetShaders, and the watch starts again. */
-        if (e->code && e->len && e->w.on && nvn_watch_cpu_changed(&e->w)) {
-            char k2[65];
-            uint64_t l2;
-            uint64_t a = e->w.addr, n = e->w.size;
-            if (!nvn_watch_start_exact(&e->w, a, n))
-                memset(&e->w, 0, sizeof e->w);
-            if (g_set.mem && nvn_shader_key(g_set.mem, code, k2, &l2) && l2) {
-                memcpy(e->key, k2, 65);
-                e->len = l2;
-            } else {
-                e->len = 0;
-            }
-        }
-        if (e->code && e->len) {
-            memcpy(key, e->key, 65);
-            *len = e->len;
-            ok = true;
+    if (!g_set.cap)
+        return NULL;
+    set_key_entry *e = set_find(code);
+    /* A CPU write to the code's pages (often a neighbour's bytes on the same page) */
+    if (e->code && e->len && e->w.on && nvn_watch_cpu_changed(&e->w)) {
+        char k2[65];
+        uint64_t l2;
+        uint64_t a = e->w.addr, n = e->w.size;
+        if (!nvn_watch_start_exact(&e->w, a, n))
+            memset(&e->w, 0, sizeof e->w);
+        if (g_set.mem && nvn_shader_key(g_set.mem, code, k2, &l2) && l2) {
+            memcpy(e->key, k2, 65);
+            e->len = l2;
+            e->stage = nvn_shader_stage(g_set.mem, code);
+        } else {
+            e->len = 0;
         }
     }
+    return e->code && e->len ? e : NULL;
+}
+
+bool nvn_set_key_get(uint64_t code, char key[65], uint64_t *len)
+{
+    pthread_mutex_lock(&g_set.mu);
+    set_key_entry *e = set_fresh(code);
+    if (e) {
+        memcpy(key, e->key, 65);
+        *len = e->len;
+    }
     pthread_mutex_unlock(&g_set.mu);
-    return ok;
+    return e != NULL;
+}
+
+int nvn_set_key_stage(uint64_t code)
+{
+    pthread_mutex_lock(&g_set.mu);
+    set_key_entry *e = set_fresh(code);
+    int stage = e ? e->stage : -1;
+    pthread_mutex_unlock(&g_set.mu);
+    return stage;
 }
 
 void nvn_set_key_reset(void)
@@ -415,8 +438,13 @@ static bool v1_always(uint64_t w, bool bra_or_exit) { return ((w >> 16) & 0xf) =
  * RET, KIL or indirect jump. 0 when control leaves the bytes or a branch
  * target is not an instruction.
  */
+static uint64_t v1_walks;
+
+uint64_t nvn_v1_walks(void) { return __atomic_load_n(&v1_walks, __ATOMIC_RELAXED); }
+
 static uint64_t v1_code_extent(const uint8_t *c, uint64_t n)
 {
+    __atomic_add_fetch(&v1_walks, 1, __ATOMIC_RELAXED);
     uint64_t words = n / V1_BUNDLE * 3, end = 0;
     uint8_t *seen = calloc((size_t)(n / 8 + 1), 1);
     uint64_t *todo = malloc(sizeof *todo * 1024);

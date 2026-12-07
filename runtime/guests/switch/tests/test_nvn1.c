@@ -398,3 +398,38 @@ TEST(nvn_set_key_a_cpu_write_to_the_code_rekeys_it)
     nvn_set_key_reset();
     rl_nvn_set_driver(NULL);
 }
+
+
+/** A bind takes the stage SetShaders found with the key, without walking the code again; a CPU write re-reads it. */
+TEST(nvn_set_key_a_bind_takes_the_setshaders_stage_without_walking_the_code)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t p = (t_heap(c, 0x200000) + 0x30000 + hp - 1) / hp * hp;
+    uint8_t *m = t_mem();
+    rl_nvn_set_driver(&nvn1);
+    nvn_set_key_reset();
+    /* code header, a fragment SPH (stage 5 in the SPH: NVN fragment 1), then EXIT and the BRA to itself */
+    memset(m + p, 0, 0x200);
+    rl_st32(m, p, 0x12345678);
+    rl_st32(m, p + 0x30, 1 | 3 << 5 | 5 << 10);
+    rl_st64(m, p + 0x30 + 0x50 + 8, maxwell(0xe30, 0));
+    rl_st64(m, p + 0x30 + 0x50 + 16, maxwell(0xe24, -8));
+    CHECK_EQ(nvn_shader_stage(m, p), 1);
+    nvn_set_key_note(m, p);
+    uint64_t w0 = nvn_v1_walks();
+    for (int i = 0; i < 10; i++)
+        CHECK_EQ(nvn_set_key_stage(p), 1);
+    CHECK_EQ(nvn_v1_walks(), w0);
+    /* the guest CPU rewrites the SPH to a vertex one: the next bind reads the stage again from the bytes */
+    rl_st32(m, p + 0x30, 1 | 3 << 5 | 1 << 10);
+    CHECK_EQ(nvn_shader_stage(m, p), 0);
+    CHECK_EQ(nvn_set_key_stage(p), 0);
+    w0 = nvn_v1_walks();
+    CHECK_EQ(nvn_set_key_stage(p), 0);
+    CHECK_EQ(nvn_v1_walks(), w0);
+    /* code SetShaders never keyed: none (the bind reads it from the bytes, as before) */
+    CHECK_EQ(nvn_set_key_stage(p + 0x1000), -1);
+    nvn_set_key_reset();
+    rl_nvn_set_driver(NULL);
+}
