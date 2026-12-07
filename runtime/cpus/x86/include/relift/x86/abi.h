@@ -141,8 +141,8 @@ struct rl_ctx {
     uint32_t tls_base[3];
     /** @brief Bit n set when TLS descriptor n is in use. */
     uint32_t tls_used;
-    /** @brief Reserved, zero. */
-    uint32_t reserved2[2];
+    /** @brief The host stack address below which a lifted function that makes host calls starts again from the host entry (rl_host_floor). */
+    uint64_t host_floor;
     /** @brief Bits 255 to 128 of YMM0 to YMM7, contiguous as the XSAVE YMM_Hi128 component keeps them. */
     rl_u128 ymmh[8];
 } __attribute__((aligned(16)));
@@ -161,6 +161,7 @@ _Static_assert(offsetof(rl_ctx, xmm) == 112, "xmm");
 _Static_assert(offsetof(rl_ctx, st) == 240, "st");
 _Static_assert(offsetof(rl_ctx, pend) == 368, "pend");
 _Static_assert(offsetof(rl_ctx, time) == 424, "time");
+_Static_assert(offsetof(rl_ctx, host_floor) == 456, "host_floor");
 _Static_assert(offsetof(rl_ctx, ymmh) % 16 == 0, "ymmh");
 
 /** @brief Offset of the core's block (rl_ctx_common) in rl_ctx: pend to disp_count. */
@@ -247,6 +248,12 @@ static inline rl_fn rl_indirect(rl_ctx *c, uint64_t target)
     c->pc = (uint32_t)target;
     return rl_lookup(c, target);
 }
+
+/**
+ * @brief Whether the lifted function this is used in is past the host stack its host entry allows (c->host_floor):
+ * in trampoline mode a function that makes host calls then starts again from the entry (docs/abi.md section 5.5).
+ */
+#define rl_x86_host_deep(c) (RL_HOST_SP() < (c)->host_floor)
 
 /** @brief The lookup of RL_JUMP: records the target and returns its function, or NULL on a miss. */
 static inline rl_fn rl_jump_find(rl_ctx *c, uint64_t target)

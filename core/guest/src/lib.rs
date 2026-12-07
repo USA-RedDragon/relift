@@ -80,6 +80,14 @@ pub struct ReturnLink {
     /// stored, where `to` is what the callee returned and `pc` the call's
     /// address; it returns `RL_PENDING`.
     pub elsewhere: &'static str,
+    /// For trampoline mode (docs/abi.md section 5.5): a C condition over `c`
+    /// that holds when the host stack is past the depth the innermost host
+    /// entry allows. With one, a call in trampoline mode is a host call
+    /// with the return check, and a C function that makes one first leaves
+    /// through `elsewhere(c, c->pc, c->pc)` when the condition holds, so the
+    /// host entry continues at the same address on a shallow stack. `None`
+    /// keeps every call a tail call.
+    pub host_deep: Option<&'static str>,
 }
 
 /// How the WebAssembly emitter (`relift-emit-wasm`) carries an intrinsic;

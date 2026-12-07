@@ -1,0 +1,7 @@
+worker 0 sum 2002992
+worker 1 sum 3126992
+worker 2 sum 4503848
+rounds 15003
+redo 3000
+hijacked 1000
+down 60000

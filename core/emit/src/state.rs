@@ -398,7 +398,7 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
 fn targets(env: &Env<'_>, b: &Block) -> Vec<u64> {
     match (b.exit.flow, b.exit.next) {
         (Flow::Jump, Next::Const(t)) => vec![t],
-        (Flow::Call { .. }, Next::Const(t)) if env.trampoline => vec![t],
+        (Flow::Call { .. }, Next::Const(t)) if env.transfers(b) => vec![t],
         (
             Flow::Jump,
             Next::Select {
@@ -434,7 +434,7 @@ fn exit_live(env: &Env<'_>, p: &Plan, k: usize, b: &Block, out: &Regs) -> Regs {
             }
             s
         }
-        (Flow::Call { .. }, Next::Const(t)) if env.trampoline => side(t),
+        (Flow::Call { .. }, Next::Const(t)) if env.transfers(b) => side(t),
         (Flow::Call { .. } | Flow::Trap(_), _) => {
             let mut s = out.clone();
             if let Some(r) = p.lp_reg {

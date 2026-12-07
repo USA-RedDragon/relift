@@ -303,7 +303,7 @@ void rl_win_run(win_thread *w, uint64_t fn)
     e.side_top = w->side_top;
     e.prev = w->entries;
     w->entries = &e;
-    uint64_t outer_ra = c->entry_ra, outer_set = c->entry_set;
+    uint64_t outer_ra = c->entry_ra, outer_set = c->entry_set, outer_floor = c->host_floor;
     volatile uint64_t ra = *(const uint64_t *)(uintptr_t)c->r[4];
     volatile uint64_t pc = fn;
     if (rl_win_save(&e.jb)) {
@@ -312,6 +312,7 @@ void rl_win_run(win_thread *w, uint64_t fn)
     }
     c->entry_ra = ra;
     c->entry_set = 1;
+    c->host_floor = rl_host_floor(outer_floor, RL_HOST_SP());
     for (;;) {
         c->pc = pc;
         uint64_t to = rl_lookup(c, pc)(c, NULL);
@@ -332,6 +333,7 @@ void rl_win_run(win_thread *w, uint64_t fn)
     c->pc = ra;
     c->entry_ra = outer_ra;
     c->entry_set = outer_set;
+    c->host_floor = outer_floor;
     w->entries = e.prev;
 }
 

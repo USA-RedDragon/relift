@@ -262,6 +262,7 @@ impl Frontend for Ps1 {
     fn return_link(&self) -> Option<ReturnLink> {
         Some(ReturnLink {
             elsewhere: "rl_ps1_elsewhere",
+            host_deep: None,
         })
     }
 

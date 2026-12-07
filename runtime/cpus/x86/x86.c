@@ -78,8 +78,10 @@ int rl_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry)
     uint32_t pc = (uint32_t)entry;
     uint32_t outer_ra = c->entry_ra;
     uint32_t outer_set = c->entry_set;
+    uint64_t outer_floor = c->host_floor;
     c->entry_ra = ra;
     c->entry_set = 1;
+    c->host_floor = rl_host_floor(outer_floor, RL_HOST_SP());
     int result = RL_OK;
     for (;;) {
         c->pc = pc;
@@ -103,6 +105,7 @@ int rl_call_guest(rl_ctx *c, uint8_t *mem, uint64_t entry)
     c->pc = ra;
     c->entry_ra = outer_ra;
     c->entry_set = outer_set;
+    c->host_floor = outer_floor;
     return result;
 }
 

@@ -205,6 +205,7 @@ impl Frontend for X86 {
     fn return_link(&self) -> Option<ReturnLink> {
         Some(ReturnLink {
             elsewhere: "rl_x86_ret_elsewhere",
+            host_deep: Some("rl_x86_host_deep(c)"),
         })
     }
 
