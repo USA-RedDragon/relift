@@ -530,14 +530,15 @@ fn dynamic_corpus_programs_print_what_they_printed_on_arm64_linux() {
 /// The most resident memory, in MiB, that lifting and emitting the dynamic
 /// corpus program `shared_lib.dyn` with its glibc libraries (11 modules,
 /// 2.6 MiB of executable code) may take at `-j 4`, hot and cold copies
-/// included. Measured at 288 MiB with the test profile's relift, cold and
-/// warm cache alike: about 45 MiB is the relift binary and the loaded
-/// images, about 60 MiB the emit store's bounded queue of compressed frames
-/// and its encoders, and the rest the outlines and the per-worker emit
-/// state. The bound leaves about 40% for host and allocator differences; a
+/// included. Measured at 160 to 175 MiB with the test profile's relift (125
+/// MiB with the release one), cold and warm cache alike: about 45 MiB is the
+/// relift binary and the loaded images, about 60 MiB the emit store's
+/// bounded queue of compressed frames and its encoders, and the rest the
+/// outlines and the per-worker emit state. The bound is the highest
+/// measurement plus 40% (250 MiB) for host and allocator differences; a
 /// change that holds a module's lifted code or a shard's C again goes well
 /// past it.
-const LIFT_PEAK_MIB: u64 = 400;
+const LIFT_PEAK_MIB: u64 = 250;
 
 #[test]
 fn lifting_glibc_stays_under_its_memory_bound() {
