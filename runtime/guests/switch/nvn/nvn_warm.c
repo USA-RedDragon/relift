@@ -523,6 +523,12 @@ static bool warm_program_inner(const char *key, int stage, const uint32_t wg[3])
     }
     char why[200];
     nvn_module *m = nvn_warm_module_get(key, stage == (int)NVN_STAGE_COMPUTE ? stage : -1, why, sizeof why);
+    if (!m && strstr(why, "the run has not kept the program's bytes")) {
+        /* the game has not set this program yet, so its bytes are unknown: not a refusal. The draw that first needs it
+         * translates it (nvn_draw.c), and nothing is compiled here for a program that is not known. */
+        rl_log(RL_LOG_INFO, "nvn", "warm-up: %s; left to the draw that first needs it", why);
+        return true;
+    }
     if (!m) {
         rl_log(RL_LOG_ERROR, "nvn", "warm-up: %s", why);
         fail_why(why);
