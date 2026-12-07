@@ -525,6 +525,61 @@ TEST(am_locking_exit_after_a_close_ends_the_program)
     CHECK_EQ(g_exits, 1u);
 }
 
+TEST(am_window_close_ends_a_program_without_lock_exit)
+{
+    env e;
+    libnx_init_application(&e);
+    CHECK(e.ok);
+    uint32_t msg;
+    while (recv_msg(&e, e.csg, &msg) == 0)
+        ;
+    g_exits = 0;
+    rl_set_exit_hook(record_exit);
+    rl_window_emit(NULL, RL_WINDOW_CLOSE);
+    rl_set_exit_hook(NULL);
+    CHECK_EQ(g_exits, 1u);
+    CHECK_EQ(g_exit_codes[0], 0u);
+}
+
+TEST(am_window_close_delivers_exit_requested_to_a_program_with_lock_exit)
+{
+    env e;
+    libnx_init_application(&e);
+    CHECK(e.ok);
+    uint32_t msg;
+    while (recv_msg(&e, e.csg, &msg) == 0)
+        ;
+    g_exits = 0;
+    rl_set_exit_hook(record_exit);
+    CHECK_EQ(rc_of(tc_send(e.c, e.sc, tc_new(1))), 0);
+    rl_window_emit(NULL, RL_WINDOW_CLOSE);
+    CHECK_EQ(g_exits, 0u);
+    CHECK_EQ(recv_msg(&e, e.csg, &msg), 0);
+    CHECK_EQ(msg, RL_AM_MSG_EXIT);
+    CHECK_EQ(rc_of(tc_send(e.c, e.sc, tc_new(2))), 0);
+    rl_set_exit_hook(NULL);
+    CHECK_EQ(g_exits, 1u);
+    CHECK_EQ(g_exit_codes[0], 0u);
+}
+
+TEST(am_a_program_that_ignores_the_exit_request_is_ended_at_the_timeout)
+{
+    env e;
+    libnx_init_application(&e);
+    CHECK(e.ok);
+    g_exits = 0;
+    rl_set_exit_hook(record_exit);
+    rl_am_set_exit_timeout_ms(100);
+    CHECK_EQ(rc_of(tc_send(e.c, e.sc, tc_new(1))), 0);
+    rl_window_emit(NULL, RL_WINDOW_CLOSE);
+    CHECK_EQ(g_exits, 0u);
+    rl_sleep_ns(600ull * 1000000ull);
+    rl_set_exit_hook(NULL);
+    rl_am_set_exit_timeout_ms(15000);
+    CHECK_EQ(g_exits, 1u);
+    CHECK_EQ(g_exit_codes[0], 0u);
+}
+
 TEST(am_self_controller_commands)
 {
     env e;

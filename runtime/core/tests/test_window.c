@@ -120,7 +120,6 @@ TEST(window_main_runs_the_loop_on_the_caller)
     CHECK_EQ(g_nevents, 1);
     CHECK_EQ(g_events[0], RL_WINDOW_FOCUS_GAINED);
     rl_window_set_events(NULL, NULL);
-    rl_window_emit(&g_win, RL_WINDOW_CLOSE);
     CHECK_EQ(g_nevents, 1);
     rl_window_set_backend(NULL);
 }
@@ -291,4 +290,26 @@ TEST(window_frame_point_and_fit_reach_a_backend_that_has_them)
     CHECK(g_fit);
     rl_window_set_fit(&pointing, false);
     CHECK(!g_fit);
+}
+
+static uint32_t g_exit_calls, g_exit_code;
+
+static void note_exit(uint32_t code)
+{
+    g_exit_calls++;
+    g_exit_code = code;
+}
+
+TEST(window_close_with_no_listener_ends_the_process_with_code_zero)
+{
+    reset();
+    rl_window_set_events(NULL, NULL);
+    g_exit_calls = 0;
+    rl_set_exit_hook(note_exit);
+    rl_window_emit(NULL, RL_WINDOW_FOCUS_GAINED);
+    CHECK_EQ(g_exit_calls, 0u);
+    rl_window_emit(NULL, RL_WINDOW_CLOSE);
+    rl_set_exit_hook(NULL);
+    CHECK_EQ(g_exit_calls, 1u);
+    CHECK_EQ(g_exit_code, 0u);
 }

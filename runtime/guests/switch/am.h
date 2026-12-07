@@ -7,6 +7,7 @@
 #ifndef RELIFT_AM_H
 #define RELIFT_AM_H
 
+#include <relift/window.h>
 #include "hos.h"
 
 #include <relift/settings.h>
@@ -66,6 +67,10 @@ RL_RUNTIME_API void rl_am_cap_display(uint32_t *w, uint32_t *h);
  * wait). Any other program is ended at once with exit code 0 and the call does not return.
  */
 RL_RUNTIME_API bool rl_am_request_exit(void);
+/** @brief Sets how long a program that locked exit has after a request before it is ended (default 15000 ms, the console's). */
+RL_RUNTIME_API void rl_am_set_exit_timeout_ms(uint32_t ms);
+/** @brief The window event listener every Switch program gets (installed with the am service, whatever the graphics path): close and focus. */
+RL_RUNTIME_API void rl_am_on_window(void *user, rl_window *w, int event);
 /**
  * @brief ISelfController LockExit (lock) and UnlockExit: enter and leave the exit request handling section. With an exit
  * already requested, entering it, or leaving it, ends the process at once, as the console does.
