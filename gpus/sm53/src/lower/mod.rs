@@ -93,10 +93,19 @@ pub fn program(p: &Program) -> Result<Program86, Vec<Stop>> {
 ///
 /// As [`program`].
 pub fn program_with_bank(p: &Program, bank: Option<&[u8]>) -> Result<Program86, Vec<Stop>> {
+    program_in(p, bank, None)
+}
+
+/// [`program_with_bank`]; with `every`, each instruction that stops is pushed there with its reason and
+/// lowered as a `NOP` instead (see [`carved_program_lenient`]).
+fn program_in(
+    p: &Program,
+    bank: Option<&[u8]>,
+    mut every: Option<&mut Vec<(Inst, &'static str)>>,
+) -> Result<Program86, Vec<Stop>> {
     let mut f = flow::flow_with(&p.code, bank).map_err(|s| vec![s])?;
-    let free = flow::free_predicates(&p.code);
-    f.cc = free.first().copied();
-    f.nz = free.get(1).copied();
+    f.cc = Some(relift_gpu_nv::translate::pseudo::CC_C);
+    (f.cc_tests, f.cc_znv) = flow::cc_reads(&p.code, &f.reached);
     if !f.selected.is_empty() {
         let top = f.selected.values().map(|(d, _)| *d).max();
         let base = flow::highest_register(&p.code) + 8;
@@ -121,8 +130,15 @@ pub fn program_with_bank(p: &Program, bank: Option<&[u8]>) -> Result<Program86, 
             reason,
         }]
     })?;
-    let n = f.reached.len().max(f.kil_exits.last().map_or(0, |k| k + 1));
+    let mut n = f.reached.len().max(f.kil_exits.last().map_or(0, |k| k + 1));
+    if guarded_cc_exit(&p.code, &f.reached) {
+        f.tail_exit = Some(n);
+        n += 1;
+    }
     let mut code = vec![Inst86::new("NOP"); n];
+    if let Some(t) = f.tail_exit {
+        code[t] = Inst86::new("EXIT");
+    }
     let mut out: Vec<Stop> = Vec::new();
     for s in slots(&p.code) {
         let k = flow::index(s.at);
@@ -137,6 +153,11 @@ pub fn program_with_bank(p: &Program, bank: Option<&[u8]>) -> Result<Program86, 
         }
         match lower_in(&i, Some(&f)) {
             Lowered::Exact(x) | Lowered::Pseudo(x) => code[k] = x,
+            Lowered::Stop(reason) if every.is_some() => {
+                if let Some(v) = every.as_deref_mut() {
+                    v.push((i, reason));
+                }
+            }
             Lowered::Stop(reason) => {
                 let (op, src) = (i.op(), i.enc.src);
                 if !out
@@ -163,6 +184,19 @@ pub fn program_with_bank(p: &Program, bank: Option<&[u8]>) -> Result<Program86, 
         sph,
         code: code.into_iter().map(Ok).collect(),
         brx: f.brx.clone(),
+    })
+}
+
+/// Whether a reached `EXIT` has both a guard and a condition code test other than `T` and `FCSM_TR`.
+fn guarded_cc_exit(code: &[u8], reached: &[bool]) -> bool {
+    slots(code).any(|s| {
+        reached.get(flow::index(s.at)).copied().unwrap_or(false)
+            && Inst::decode(s.word, s.at).is_some_and(|i| {
+                i.op() == Op::Exit
+                    && i.guard().is_some_and(|g| g.0 != 7)
+                    && i.get("Ccc")
+                        .is_some_and(|c| c != 15 && c != flow::CC_FCSM_TR)
+            })
     })
 }
 
@@ -224,6 +258,37 @@ pub fn carved_program(b: &[u8]) -> Program86 {
                 .join("; "),
         ),
     }
+}
+
+/// [`carved_program`] with each instruction that stops lowered as a `NOP`
+/// instead: a census tool's view of the refusals the translator would give
+/// once every lowering stop is gone. Its translations are not programs to
+/// run.
+#[must_use]
+pub fn carved_program_lenient(b: &[u8]) -> Program86 {
+    census(b).0
+}
+
+/// A carved program's census: [`carved_program_lenient`] and every
+/// instruction that stops, with its reason.
+#[must_use]
+pub fn census(b: &[u8]) -> (Program86, Vec<(Inst, &'static str)>) {
+    let (b, bank) = split_bank(b);
+    let refused = |why: String| Program86 {
+        sph: None,
+        code: vec![Err(why)],
+        brx: Default::default(),
+    };
+    let mut whole = CODE_MAGIC.to_le_bytes().to_vec();
+    whole.resize(CODE_HEADER_LEN, 0);
+    whole.extend_from_slice(b);
+    let mut every = Vec::new();
+    let p = match Program::parse(&whole) {
+        Ok(p) => program_in(&p, bank, Some(&mut every))
+            .unwrap_or_else(|s| refused(s[0].reason.to_string())),
+        Err(e) => refused(format!("maxwell program: {e}")),
+    };
+    (p, every)
 }
 
 /// The forms of `p` that stop (see [`program`]); empty when the whole

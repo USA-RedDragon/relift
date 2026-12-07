@@ -27,6 +27,9 @@ stop, and `lower::program` a whole program into a `relift_gpu_nv`
 has resolved the SSY/SYNC and PBK/BRK reconvergence stack into BSSY and
 branches.
 
+[CENSUS.md](CENSUS.md) has Pokémon Scarlet's refusal histogram and, for each
+form it needed, the semantics with their sources.
+
 ```sh
 cargo test -p relift-gpu-sm53
 ```

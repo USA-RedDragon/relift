@@ -109,6 +109,10 @@ pub struct Tex {
     pub lc: bool,
     /// `.SCR` of `TEX`, `TLD` and `TLD4`.
     pub scr: bool,
+    /// With `.SCR`, three sources split as Maxwell's `TLDS` of a 2D array
+    /// takes them: the first (the layer) from `Ra`, the other two from `Rb`
+    /// and `Rb + 1`, rather than two from `Ra` and one from `Rb`.
+    pub scr_first_alone: bool,
     /// Half results: 0 none, 1 `.F16.RN`, 2 `.F16.RZ`.
     pub f16: u8,
     /// `TXQ`'s query; for `SUQUERY` 0 is `COMP_STATUS`.

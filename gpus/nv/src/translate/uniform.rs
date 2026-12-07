@@ -155,7 +155,8 @@ impl Cls {
 struct St {
     r: Vec<Cls>,
     ur: Vec<Cls>,
-    p: [Cls; 8],
+    /// P0 to P7 and the condition code predicates of a Maxwell program past them (`pseudo::CC_Z` on).
+    p: [Cls; 64],
     up: [Cls; 8],
     /// Predicates that hold another one's value (or its negation when the
     /// flag is clear), from `PLOP3` copies: (copy, original, same).
@@ -167,7 +168,7 @@ impl St {
         St {
             r: vec![c; 256],
             ur: vec![c; 64],
-            p: [c; 8],
+            p: [c; 64],
             up: [c; 8],
             alias: Vec::new(),
         }
@@ -193,7 +194,7 @@ impl St {
             Loc::P(7) | Loc::Up(7) => Cls::U,
             Loc::R(n) => self.r[n as usize],
             Loc::Ur(n) => self.ur[n as usize % 64],
-            Loc::P(n) => self.p[n as usize % 8],
+            Loc::P(n) => self.p[n as usize % 64],
             Loc::Up(n) => self.up[n as usize % 8],
         }
     }
@@ -202,7 +203,7 @@ impl St {
         match l {
             Loc::R(n) => self.r[n as usize] = c,
             Loc::Ur(n) => self.ur[n as usize % 64] = c,
-            Loc::P(n) => self.p[n as usize % 8] = c,
+            Loc::P(n) => self.p[n as usize % 64] = c,
             Loc::Up(n) => self.up[n as usize % 8] = c,
         }
     }
@@ -245,7 +246,7 @@ impl St {
 struct Set {
     r: [u64; 4],
     ur: u64,
-    p: u8,
+    p: u64,
     up: u8,
 }
 
@@ -254,7 +255,7 @@ impl Set {
         match l {
             Loc::R(n) => self.r[n as usize / 64] |= 1 << (n % 64),
             Loc::Ur(n) => self.ur |= 1 << (n % 64),
-            Loc::P(n) => self.p |= 1 << (n % 8),
+            Loc::P(n) => self.p |= 1 << (n % 64),
             Loc::Up(n) => self.up |= 1 << (n % 8),
         }
     }
@@ -280,12 +281,14 @@ impl Set {
                 *u = u.join(c);
             }
         }
-        for n in 0..8 {
+        for (n, p) in s.p.iter_mut().enumerate() {
             if self.p >> n & 1 == 1 {
-                s.p[n] = s.p[n].join(c);
+                *p = p.join(c);
             }
+        }
+        for (n, p) in s.up.iter_mut().enumerate() {
             if self.up >> n & 1 == 1 {
-                s.up[n] = s.up[n].join(c);
+                *p = p.join(c);
             }
         }
     }

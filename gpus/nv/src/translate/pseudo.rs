@@ -64,6 +64,24 @@ pub(crate) fn inst(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
     if i.mnemonic == XMAD {
         return Some(xmad(c, i));
     }
+    if i.mnemonic == FCMP {
+        return Some(fcmp(c, i));
+    }
+    if i.mnemonic == "S2R" && i.has(Y_DIRECTION) {
+        return Some(y_direction(c, i));
+    }
+    if i.mnemonic == "I2I" && i.has(I2I_MAXWELL) {
+        return Some(i2i(c, i));
+    }
+    if i.mnemonic == "IADD3" && i.mods.iter().any(|m| IADD3_MODS.contains(m)) {
+        return Some(iadd3(c, i));
+    }
+    if i.mnemonic == "HADD2" && (i.has(HADD2_MRG_H0) || i.has(HADD2_MRG_H1)) {
+        return Some(hadd2_merge(c, i));
+    }
+    if i.mnemonic == "FRND" && i.has(FRND_SAT) {
+        return Some(frnd_sat(c, i));
+    }
     None
 }
 
@@ -230,10 +248,381 @@ pub fn maxwell_address(k: usize) -> u64 {
     (k / 3 * 32 + 8 + 8 * (k % 3)) as u64
 }
 
-/// The modifier of an `FSET` or `ISET` that also writes the condition code of a Maxwell program: its last operand
-/// is a predicate that is set to whether the result is not zero, which is what a later branch on the code's
-/// "not equal or unordered" test needs (the zero flag, negated).
+/// The modifier of a pseudo-instruction that also writes the zero and sign flags of a Maxwell program's condition
+/// code from its 32-bit result (`FSET`, `ISET`, Maxwell `I2I`): the zero flag is whether the result is 0, the sign
+/// flag whether its bit 31 is set, as Ryujinx's `SetZnFlags` sets them for these forms (`FSET.BF`'s 1.0 and 0.0
+/// give the same flags as its `SetFPZnFlags`). The carry and overflow flags keep their values. The last operand is
+/// a mask (`Hex`) of the condition code tests ([`cc_test_pred`]) whose predicates are computed again from the four
+/// flags after the write.
 pub const CC_ZERO: &str = "CCZ";
+
+/// The predicates that hold a Maxwell program's condition code flags: zero, sign (negative), carry and overflow
+/// (Ryujinx's `GetZF`, `GetNF`, `GetCF`, `GetVF`). They lie past `PT` (7): SM86 code never names them, and a
+/// Maxwell lowering writes them only through its condition code forms. A carry out of `IADD3`, `LEA` or `IMAD` into
+/// [`CC_C`] is the flag's write.
+pub const CC_Z: u8 = 8;
+pub const CC_N: u8 = 9;
+pub const CC_C: u8 = 10;
+pub const CC_V: u8 = 11;
+
+/// The predicate that holds the value of the condition code test `t` (Maxwell's `Ccc`, 0 to 31) for the readers
+/// that branch, exit, pop or set a predicate on it; [`CC_ZERO`] writers keep it equal to the test of the flags.
+#[must_use]
+pub const fn cc_test_pred(t: u8) -> u8 {
+    16 + t
+}
+
+/// The condition code test `t` of the flags `z`, `n`, `c`, `v`, as Ryujinx's `GetCondition` computes it; the
+/// tests it does not name (the `CSM` and `FCSM` family) are none.
+fn cc_test(c: &mut Ctx, t: u8, [z, n, cf, v]: [u32; 4]) -> Option<u32> {
+    use crate::spirv::op;
+    let t_ = c.boolt();
+    let and = |c: &mut Ctx, a, b| c.m.emit(op::LOGICAL_AND, t_, &[a, b]);
+    let or = |c: &mut Ctx, a, b| c.m.emit(op::LOGICAL_OR, t_, &[a, b]);
+    let xor = |c: &mut Ctx, a, b| c.m.emit(op::LOGICAL_NOT_EQUAL, t_, &[a, b]);
+    Some(match t {
+        0 => c.m.c_bool(false),
+        1 => {
+            let nz = c.not(z);
+            let a = and(c, n, nz);
+            xor(c, a, v)
+        }
+        2 => {
+            let nn = c.not(n);
+            and(c, nn, z)
+        }
+        3 => {
+            let zv = or(c, z, v);
+            xor(c, n, zv)
+        }
+        4 => {
+            let nv = xor(c, n, v);
+            let a = or(c, nv, z);
+            c.not(a)
+        }
+        5 => c.not(z),
+        6 => {
+            let a = xor(c, n, v);
+            c.not(a)
+        }
+        7 => {
+            let a = and(c, n, z);
+            c.not(a)
+        }
+        8 => and(c, n, z),
+        9 => xor(c, n, v),
+        10 => z,
+        11 => {
+            let a = xor(c, n, v);
+            or(c, a, z)
+        }
+        12 => {
+            let nn = c.not(n);
+            let a = or(c, v, z);
+            xor(c, nn, a)
+        }
+        13 => {
+            let nz = c.not(z);
+            or(c, n, nz)
+        }
+        14 => {
+            let nn = c.not(n);
+            let a = or(c, nn, z);
+            xor(c, a, v)
+        }
+        15 => c.m.c_bool(true),
+        16 => c.not(v),
+        17 => c.not(cf),
+        18 => c.not(n),
+        19 => {
+            let nc = c.not(cf);
+            or(c, z, nc)
+        }
+        20 => {
+            let nz = c.not(z);
+            and(c, cf, nz)
+        }
+        21 => n,
+        22 => cf,
+        23 => v,
+        30 => or(c, n, z),
+        31 => {
+            let a = or(c, n, z);
+            c.not(a)
+        }
+        _ => return None,
+    })
+}
+
+/// Writes the zero and sign flags of the 32-bit result `u` and computes again the tests of `mask` (see
+/// [`CC_ZERO`]).
+pub(crate) fn cc_write_zn(c: &mut Ctx, u: u32, mask: &crate::Operand) -> Res<()> {
+    use crate::spirv::op;
+    let crate::Operand::Hex(mask) = *mask else {
+        return bad("condition code write without its test mask");
+    };
+    let zero = c.kc(0);
+    let z = c.icmp_op(op::I_EQUAL, u, zero);
+    let s = c.icmp_op(op::S_LESS_THAN, u, zero);
+    c.store_pred(CC_Z, z);
+    c.store_pred(CC_N, s);
+    let flags = [
+        c.load_pred(CC_Z, false),
+        c.load_pred(CC_N, false),
+        c.load_pred(CC_C, false),
+        c.load_pred(CC_V, false),
+    ];
+    for t in 0..32u8 {
+        if mask >> t & 1 == 0 {
+            continue;
+        }
+        let Some(v) = cc_test(c, t, flags) else {
+            return bad(format!("condition code test {t}"));
+        };
+        c.store_pred(cc_test_pred(t), v);
+    }
+    Ok(())
+}
+
+/// The modifier of Maxwell's `S2R Rd, SR_Y_DIRECTION` (special register 0x12, envydis's `y_direction`):
+/// `S2R.YDIR Rd`, the float 1.0 or -1.0 by whether the draw negates Y. The 3D class's window origin register says
+/// so (Ryujinx's `YControl.NegateY`, bit 0), which NVN sets from the device's window origin mode
+/// (`nvnDeviceSetWindowOriginMode`): lower left negates. The value is the specialization constant
+/// [`Y_DIRECTION_SPEC`] (the float's bits, -1.0 by default, NVN's default lower-left origin), which the runtime
+/// sets from the device's origin mode, as yuzu's `EmitYDirection` gives `y_negate ? -1.0 : 1.0` from its pipeline's
+/// window origin state.
+pub const Y_DIRECTION: &str = "YDIR";
+
+/// The specialization constant id of a Maxwell program's `SR_Y_DIRECTION`: the bits of 1.0 (upper-left window
+/// origin) or -1.0 (lower-left) (see [`Y_DIRECTION`]).
+pub const Y_DIRECTION_SPEC: u32 = 0x402;
+
+fn y_direction(c: &mut Ctx, i: &Inst) -> Res<()> {
+    if i.ops.len() != 1 || i.mods.len() != 1 {
+        return bad("S2R.YDIR form");
+    }
+    let v = c.m.spec_u32(0xbf80_0000, Y_DIRECTION_SPEC);
+    c.store_dst(&i.ops[0], v)
+}
+
+/// Maxwell's `FCMP Rd, A, B, C` (`.FTZ`): `Rd = A` where `C cmp 0.0` holds, else `B`, as Ryujinx's `EmitFcmp`
+/// selects and nouveau's `emitFCMP` encodes it (the compared source is the third; nouveau reverses the test to
+/// negate it). The comparison is the one `FSETP` makes, with `.FTZ` flushing a denormal `C` first; the chosen
+/// source's bits are moved unchanged.
+pub const FCMP: &str = "FCMP";
+
+fn fcmp(c: &mut Ctx, i: &Inst) -> Res<()> {
+    if i.ops.len() != 4 {
+        return bad("FCMP form");
+    }
+    let mut cmp = None;
+    let mut ftz = false;
+    for m in &i.mods {
+        match *m {
+            "FTZ" => ftz = true,
+            m => cmp = Some(m),
+        }
+    }
+    let Some(cmp) = cmp else {
+        return bad("FCMP without a comparison");
+    };
+    let a = c.usrc(&i.ops[1])?;
+    let b = c.usrc(&i.ops[2])?;
+    let x = c.fsrc_bits(&i.ops[3])?;
+    let zero = c.kc(0);
+    let r = c.fcompare_exact(cmp, x, zero, ftz)?;
+    let v = c.bpick(r, a, b);
+    c.store_dst(&i.ops[0], v)
+}
+
+/// The modifier of Maxwell's `I2I` (SM86's has other operands): `I2I.MAXWELL.<dst>.<src>[.SAT][.IABS][.INEG]
+/// [.CCZ] Rd, B[, mask]` with the types `U8`, `S8`, `U16`, `S16`, `U32`, `S32` and the source's byte or half
+/// selected by its swizzle (`B1` to `B3`, `H1`). As Ryujinx's `EmitI2I` computes it: the selected field zero- or
+/// sign-extended by the source type, its wrapping absolute value, then its wrapping negation, then with `.SAT` a
+/// clamp to the destination type's range by the destination's signedness. The lowering takes only the cases
+/// whose result needs no other choice (see `relift-gpu-sm53`'s I2I row).
+pub const I2I_MAXWELL: &str = "MAXWELL";
+
+fn i2i(c: &mut Ctx, i: &Inst) -> Res<()> {
+    use crate::spirv::op;
+    let mut tys = Vec::new();
+    let (mut sat, mut abs, mut neg) = (false, false, false);
+    for m in &i.mods {
+        match *m {
+            I2I_MAXWELL | CC_ZERO => {}
+            "SAT" => sat = true,
+            I2F_IABS => abs = true,
+            I2F_INEG => neg = true,
+            "U8" | "S8" | "U16" | "S16" | "U32" | "S32" => tys.push(*m),
+            m => return bad(format!("I2I.{m}")),
+        }
+    }
+    let [dst, src] = tys.as_slice() else {
+        return bad("I2I types");
+    };
+    let cc = i.has(CC_ZERO);
+    if i.ops.len() != if cc { 3 } else { 2 } {
+        return bad("I2I operands");
+    }
+    let (v, m) = c.raw(&i.ops[1])?;
+    if m.neg || m.abs || m.not {
+        return bad("I2I operand mods");
+    }
+    let width = |t: &str| match t {
+        "U8" | "S8" => 8,
+        "U16" | "S16" => 16,
+        _ => 32,
+    };
+    let at = match m.swz {
+        crate::Swz::None => 0,
+        crate::Swz::B(b) => 8 * u32::from(b),
+        crate::Swz::H(h) => 16 * u32::from(h),
+        _ => return bad("I2I selection"),
+    };
+    let sw = width(src);
+    let mut x = if sw == 32 {
+        v
+    } else {
+        let (o, w) = (c.kc(at), c.kc(sw));
+        let u = c.u32t();
+        let opc = if src.starts_with('S') {
+            op::BIT_FIELD_S_EXTRACT
+        } else {
+            op::BIT_FIELD_U_EXTRACT
+        };
+        c.m.emit(opc, u, &[v, o, w])
+    };
+    let zero = c.kc(0);
+    if abs {
+        let lt = c.icmp_op(op::S_LESS_THAN, x, zero);
+        let n = c.ib(op::I_SUB, zero, x);
+        x = c.bpick(lt, n, x);
+    }
+    if neg {
+        x = c.ib(op::I_SUB, zero, x);
+    }
+    if sat {
+        let dw = width(dst);
+        let (lo, hi) = match (dst.starts_with('S'), dw) {
+            (true, 32) => (i32::MIN as u32, i32::MAX as u32),
+            (true, w) => ((-(1i64 << (w - 1))) as i32 as u32, ((1u32 << (w - 1)) - 1)),
+            (false, 32) => (0, u32::MAX),
+            (false, w) => (0, (1u32 << w) - 1),
+        };
+        let (lo, hi) = (c.kc(lo), c.kc(hi));
+        let (lt, gt) = if dst.starts_with('S') {
+            (op::S_LESS_THAN, op::S_GREATER_THAN)
+        } else {
+            (op::U_LESS_THAN, op::U_GREATER_THAN)
+        };
+        let under = c.icmp_op(lt, x, lo);
+        x = c.bpick(under, lo, x);
+        let over = c.icmp_op(gt, x, hi);
+        x = c.bpick(over, hi, x);
+    }
+    if cc {
+        cc_write_zn(c, x, &i.ops[2])?;
+    }
+    c.store_dst(&i.ops[0], x)
+}
+
+/// The modifiers of Maxwell's `IADD3` that SM86's lacks: the sum of A and B shifted right (`RS`) or left (`LS`)
+/// 16 bits before C is added, and each source's low (`xH0`) or high (`xH1`) half zero-extended, as Ryujinx's
+/// `EmitIadd3` computes it (each source's half is taken, then negated, A and B added, the sum shifted, C added;
+/// every step wraps). An `IADD3` without them is SM86's.
+pub const IADD3_MODS: [&str; 8] = ["RS", "LS", "AH0", "AH1", "BH0", "BH1", "CH0", "CH1"];
+
+fn iadd3(c: &mut Ctx, i: &Inst) -> Res<()> {
+    use crate::spirv::op;
+    for m in &i.mods {
+        if !IADD3_MODS.contains(m) {
+            return bad(format!("Maxwell IADD3.{m}"));
+        }
+    }
+    if i.ops.len() != 4 {
+        return bad("Maxwell IADD3 form");
+    }
+    let src = |c: &mut Ctx, k: usize, name: char| -> Res<u32> {
+        let (v, m) = c.raw(&i.ops[k])?;
+        if m.abs || m.not || m.swz != crate::Swz::None {
+            return bad("Maxwell IADD3 operand mods");
+        }
+        let lo = format!("{name}H0");
+        let hi = format!("{name}H1");
+        let v = if i.mods.iter().any(|x| *x == lo) {
+            c.and_k(v, 0xffff)
+        } else if i.mods.iter().any(|x| *x == hi) {
+            c.sh(op::SHIFT_RIGHT_LOGICAL, v, 16)
+        } else {
+            v
+        };
+        Ok(if m.neg {
+            let zero = c.kc(0);
+            c.ib(op::I_SUB, zero, v)
+        } else {
+            v
+        })
+    };
+    let a = src(c, 1, 'A')?;
+    let b = src(c, 2, 'B')?;
+    let cv = src(c, 3, 'C')?;
+    let mut s = c.ib(op::I_ADD, a, b);
+    if i.has("RS") {
+        s = c.sh(op::SHIFT_RIGHT_LOGICAL, s, 16);
+    } else if i.has("LS") {
+        s = c.sh(op::SHIFT_LEFT_LOGICAL, s, 16);
+    }
+    let r = c.ib(op::I_ADD, s, cv);
+    c.store_dst(&i.ops[0], r)
+}
+
+/// The modifiers of a Maxwell `HADD2` that writes one half of its destination and keeps the other (`OFmt` MRG_H0
+/// and MRG_H1): the low half of the two-half result into the low half (`MRG_H0`), or the high half into the high
+/// half (`MRG_H1`), as Ryujinx's `GetHalfPacked` merges them. The destination is read before it is written.
+pub const HADD2_MRG_H0: &str = "MRG_H0";
+pub const HADD2_MRG_H1: &str = "MRG_H1";
+
+fn hadd2_merge(c: &mut Ctx, i: &Inst) -> Res<()> {
+    let d = Ctx::dst_reg(&i.ops[0])?;
+    if d == 255 {
+        return Ok(());
+    }
+    let h0 = i.has(HADD2_MRG_H0);
+    let old = c.load_reg(d);
+    let mut plain = i.clone();
+    plain
+        .mods
+        .retain(|m| *m != HADD2_MRG_H0 && *m != HADD2_MRG_H1);
+    super::int::inst(c, &plain).unwrap_or_else(|| bad("pseudo HADD2"))?;
+    let new = c.load_reg(d);
+    let (keep, take) = if h0 {
+        (c.and_k(old, 0xffff_0000), c.and_k(new, 0xffff))
+    } else {
+        (c.and_k(old, 0xffff), c.and_k(new, 0xffff_0000))
+    };
+    let r = c.ib(crate::spirv::op::BITWISE_OR, keep, take);
+    c.store_reg(d, r);
+    Ok(())
+}
+
+/// The modifier of a Maxwell `F2F.F32.F32` with an integer rounding and `.SAT`: SM86's `FRND` of the same rounding,
+/// then the clamp to [0, 1] with NaN to 0 of every saturating float result, as Ryujinx's `F2F` saturates its
+/// rounded result.
+pub const FRND_SAT: &str = "SAT";
+
+fn frnd_sat(c: &mut Ctx, i: &Inst) -> Res<()> {
+    let d = Ctx::dst_reg(&i.ops[0])?;
+    let mut plain = i.clone();
+    plain.mods.retain(|m| *m != FRND_SAT);
+    super::float::inst(c, &plain).unwrap_or_else(|| bad("pseudo FRND"))?;
+    if d == 255 {
+        return Ok(());
+    }
+    let v = c.load_reg(d);
+    let v = c.sat_bits(v, true);
+    c.store_reg(d, v);
+    Ok(())
+}
 
 /// The modifier of a `BSSY` that also keeps where its reconvergence is in a register: `BSSY.SEL B, R, value,
 /// target` marks the region as `BSSY B, target` does and writes the constant `value` to `R`. A front end whose
