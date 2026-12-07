@@ -100,3 +100,47 @@ pub fn superset_key(module_key: &str, hot: &Layout) -> String {
     }
     format!("cold {module_key} {:016x}", std::hash::Hasher::finish(&h))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn the_same_input_writes_the_same_frame() {
+        let m = Module {
+            name: "m".into(),
+            base: 0x1000,
+            image: vec![1, 2, 3, 4],
+            sections: Vec::new(),
+            roots: Vec::new(),
+            pads: Vec::new(),
+        };
+        let hot = Layout {
+            functions: BTreeMap::new(),
+        };
+        let dir = std::env::temp_dir().join(format!("relift-outlines-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut frames = Vec::new();
+        for i in 0..2 {
+            // A new hasher state per round: a key made from random state would differ.
+            let key = superset_key(&key(&[5; 32], &m), &hot);
+            let path = dir.join(format!("{i}.zst"));
+            write(&path, &key, &hot).unwrap();
+            frames.push(std::fs::read(&path).unwrap());
+        }
+        std::thread::spawn({
+            let (m, hot, a) = (m, hot, frames[0].clone());
+            let dir = dir.clone();
+            move || {
+                let key = superset_key(&key(&[5; 32], &m), &hot);
+                write(&dir.join("t.zst"), &key, &hot).unwrap();
+                assert_eq!(std::fs::read(dir.join("t.zst")).unwrap(), a);
+            }
+        })
+        .join()
+        .unwrap();
+        assert_eq!(frames[0], frames[1]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

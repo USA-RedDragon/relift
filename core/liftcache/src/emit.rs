@@ -121,8 +121,6 @@ pub struct EmitStore {
     tool: [u8; 32],
     base: u64,
     window: u64,
-    /// Names this build's new frames apart from every earlier one.
-    build_id: String,
     old: Vec<Frame>,
     by_key: HashMap<Key, (usize, usize)>,
     loaded: Mutex<HashMap<usize, Arc<Vec<u8>>>>,
@@ -136,12 +134,21 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// A name no earlier build used: the time and the process.
-fn build_id() -> String {
-    let t = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    format!("{t:x}_{:x}", std::process::id())
+/// The name of a frame: a hash of the keys and the C it holds, so a frame's name
+/// and bytes are a function of its functions alone (the same input writes the
+/// same store, whatever the time, the process or the job count).
+fn frame_name(entries: &[(Key, usize, usize)], content: &[Vec<u8>]) -> String {
+    use sha2::{Digest as _, Sha256};
+    let mut h = Sha256::new();
+    for ((key, _, len), piece) in entries.iter().zip(content) {
+        h.update(key);
+        h.update((*len as u64).to_le_bytes());
+        h.update(piece);
+    }
+    h.finalize()[..16]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 fn read_index(bytes: &[u8], tool: &[u8; 32], window: u64) -> Result<Vec<Frame>, BinError> {
@@ -228,7 +235,6 @@ impl EmitStore {
             tool,
             base,
             window: window.max(1),
-            build_id: build_id(),
             old,
             by_key,
             loaded: Mutex::new(HashMap::new()),
@@ -289,7 +295,7 @@ impl EmitStore {
             last,
             entries,
         });
-        let name = format!("{}_{slot}", self.build_id);
+        let name = frame_name(&b.frames[slot].entries, &content);
         if self.workers.is_empty() {
             let r = write_frame(&self.dir, name, &content);
             lock(&self.names).push((slot, r));
@@ -453,5 +459,32 @@ mod tests {
         );
         drop(s);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_same_functions_write_the_same_store() {
+        let fns: [(u64, &[u8]); 3] = [(0x1000, b"a"), (0x1010, b"b"), (0x1200, b"c")];
+        let mut stores = Vec::new();
+        for i in 0..2 {
+            let dir =
+                std::env::temp_dir().join(format!("relift-emitdet-{}-{i}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            build(&dir, &fns);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            let mut all: Vec<(String, Vec<u8>)> = std::fs::read_dir(&dir)
+                .unwrap()
+                .flatten()
+                .map(|e| {
+                    (
+                        e.file_name().to_string_lossy().into_owned(),
+                        std::fs::read(e.path()).unwrap(),
+                    )
+                })
+                .collect();
+            all.sort();
+            stores.push(all);
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+        assert_eq!(stores[0], stores[1]);
     }
 }
