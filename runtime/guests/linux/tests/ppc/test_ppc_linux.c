@@ -226,7 +226,14 @@ TEST(ppc_open_flags_and_ioctl_requests_use_the_powerpc_values)
     CHECK(fl >= 0 && (fl & L_O_NONBLOCK) && (fl & 3) == 1);
     CHECK_EQ(sys(c, PPC_fcntl64, (uint32_t)fd, L_F_SETFD, L_FD_CLOEXEC, 0, 0, 0), 0);
     CHECK_EQ(sys(c, PPC_fcntl64, (uint32_t)fd, L_F_GETFD, 0, 0, 0, 0), L_FD_CLOEXEC);
-    CHECK_EQ(sys(c, PPC_ioctl, (uint32_t)fd, PPC_TIOCGWINSZ, DATA + 0x100, 0, 0, 0), -L_ENOTTY);
+    int64_t tty = sys(c, PPC_ioctl, (uint32_t)fd, PPC_TIOCGWINSZ, DATA + 0x100, 0, 0, 0);
+#if defined(__APPLE__)
+    /* macOS answers a window size request on /dev/null with ENODEV, Linux with ENOTTY: either way the request
+     * reached the host as the host's own value and /dev/null is no terminal. */
+    CHECK(tty == -L_ENOTTY || tty == -L_ENODEV);
+#else
+    CHECK_EQ(tty, -L_ENOTTY);
+#endif
     CHECK_EQ(sys(c, PPC_close, (uint32_t)fd, 0, 0, 0, 0, 0), 0);
 }
 
