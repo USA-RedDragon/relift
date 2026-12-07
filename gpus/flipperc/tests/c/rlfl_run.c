@@ -8,6 +8,7 @@
  * first draw field by field and writes its programs to <out dir>/vert.spv and frag.spv for spirv-val. Exit 0 when
  * every check holds.
  */
+#include <math.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,6 +27,12 @@ _Static_assert(offsetof(rlfl_copy, frame) == 48 && offsetof(rlfl_copy, pixel_for
 #endif
 
 #define MEM1_SIZE (24u << 20)
+
+static const float lesson8_clip_w = 7.0f - 1.0f;
+static const float lesson8_corner_x = (1.81066f * -1.0f / lesson8_clip_w) * 320.0f + 320.0f;
+static const float lesson8_corner_y = (2.4142134f * 1.0f / lesson8_clip_w) * -240.0f + 240.0f;
+static const unsigned lesson8_cube_triangles = 36 / 3;
+static const unsigned lesson8_planes = 2 + 4 * 1 + 3 * 1;
 
 static int fails;
 
@@ -68,9 +75,10 @@ static void on_draw(void *user, const rlfl_draw *d)
     CHECK(d->vert[0] == 0x07230203 && d->frag[0] == 0x07230203);
     CHECK(d->prim == RLFL_TRIANGLES);
     CHECK(d->vertex_count == 36);
-    CHECK(d->vertices[0] == -1.0f && d->vertices[1] == 1.0f && d->vertices[2] == 1.0f);
-    CHECK(d->vertices[14] == 1.0f && d->vertices[15] == 0.0f);
-    CHECK(d->regs_words == 0x1208);
+    CHECK(fabsf(d->vertices[0] * 2048.0f - lesson8_corner_x) < 1.0f / 16.0f);
+    CHECK(fabsf(-d->vertices[1] * 2048.0f - lesson8_corner_y) < 1.0f / 16.0f);
+    CHECK(d->vertices[2] > 0.0f && d->vertices[2] < 1.0f);
+    CHECK(d->regs_words == 0x1208 + lesson8_cube_triangles * (4 + 3 * lesson8_planes));
     CHECK(d->regs[0x1100 + 0x28] == 0x049040); /* TREF0 */
     CHECK(d->maps[0].used == 1 && d->maps[0].width == 128 && d->maps[0].height == 128);
     CHECK(d->maps[0].wrap_s == 1 && d->maps[0].wrap_t == 1 && d->maps[0].mag_linear == 1);
@@ -78,7 +86,7 @@ static void on_draw(void *user, const rlfl_draw *d)
         CHECK(!d->maps[i].used);
     const uint8_t *px = d->maps[0].rgba + (9 * 128 + 5) * 4; /* tile 65: blue 1, green 2 */
     CHECK(px[0] == 0 && px[1] == 8 && px[2] == 8 && px[3] == 255);
-    CHECK(d->vp_x == 0.0f && d->vp_y == 0.0f && d->vp_w == 640.0f && d->vp_h == 480.0f);
+    CHECK(d->vp_x == -2048.0f && d->vp_y == -2048.0f && d->vp_w == 4096.0f && d->vp_h == 4096.0f);
     CHECK(d->vp_near == 0.0f && d->vp_far == 1.0f);
     CHECK(d->scissor[0] == 0 && d->scissor[1] == 0 && d->scissor[2] == 640 && d->scissor[3] == 480);
     put(s->out, "vert.spv", d->vert, d->vert_words);
