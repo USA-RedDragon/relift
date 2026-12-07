@@ -70,6 +70,7 @@ fn fetch_write_and_queries() {
         local_index: 0,
         subgroup_size: 32,
         fold_identity: false,
+        io: Default::default(),
     };
     let mem = Memory {
         regions: vec![
@@ -144,6 +145,7 @@ fn a_subgroup_barrier_waits_for_its_subgroup_only() {
         local_index: 0,
         subgroup_size: 32,
         fold_identity: false,
+        io: Default::default(),
     };
     let mem = Memory {
         regions: vec![(BUF, vec![0; 32 * 4])],

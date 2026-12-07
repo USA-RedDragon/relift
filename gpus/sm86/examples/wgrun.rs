@@ -251,6 +251,7 @@ fn main() {
         local_index: 0,
         subgroup_size: subgroup,
         fold_identity: false,
+        io: Default::default(),
         images: images.clone(),
         log_stores: store_log.is_some(),
     };
