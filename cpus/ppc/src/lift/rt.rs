@@ -58,6 +58,12 @@ impl St {
         u128::from(self.profile.is_64())
     }
 
+    /// 1 when `dcbz` zeroes 128 bytes whatever its L field says (the Cell
+    /// PPE).
+    pub fn dcbz128(&self) -> u128 {
+        u128::from(self.profile.dcbz_bytes() == 128)
+    }
+
     /// The current value of slot `r`.
     pub fn get(&mut self, b: &mut Builder, r: Reg) -> Value {
         if let Some(Some(v)) = self.cur.get(r.index()) {

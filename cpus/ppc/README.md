@@ -12,6 +12,7 @@ hand.
 | Profile | CPU | Mode |
 |---|---|---|
 | `Xenon` | Xbox 360: 64-bit PowerPC, three cores of two threads | 64-bit |
+| `CellPpe` | PlayStation 3: Xenon's core design with VMX only (32 vector registers, no VMX128), a 128-byte `dcbz` line | 64-bit, SF = 1 |
 | `Gekko` | GameCube: 32-bit 750CXe derivative | 32-bit |
 | `Broadway` | Wii: 32-bit 750CL | 32-bit |
 

@@ -187,3 +187,21 @@ fn the_vmx_floating_point_program_matches_qemu_on_xenon() {
     let (out, _, _) = run(include_bytes!("prog/vmxfp-ppc64"), Profile::Xenon);
     assert_eq!(out, expected("vmxfp-ppc64"));
 }
+
+/// The Cell PPE (the PlayStation 3's PowerPC, MSR[SF] = 1) runs the same
+/// 64-bit programs as Xenon: the instruction set and the FP and VMX
+/// answers are the core's, and only VMX128 and the cache line differ
+/// (`tests/cell.rs`).
+#[test]
+fn the_64_bit_programs_match_qemu_on_the_cell_ppe() {
+    for (name, elf) in [
+        ("kat-ppc64", &include_bytes!("prog/kat-ppc64")[..]),
+        ("gpr-ppc64", &include_bytes!("prog/gpr-ppc64")[..]),
+        ("fp-ppc64", &include_bytes!("prog/fp-ppc64")[..]),
+        ("vmx-ppc64", &include_bytes!("prog/vmx-ppc64")[..]),
+        ("vmxfp-ppc64", &include_bytes!("prog/vmxfp-ppc64")[..]),
+    ] {
+        let (out, _, _) = run(elf, Profile::CellPpe);
+        assert_eq!(out, expected(name), "{name}");
+    }
+}

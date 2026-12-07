@@ -45,7 +45,7 @@ pub fn decode(word: u32, profile: Profile) -> Result<Encoding, DecodeError> {
     let mut seen = None;
     for (enc, mask, value, _, cpus) in generated::FORMS {
         if word & mask == *value {
-            if on(cpus) {
+            if on(cpus) && (profile.has_vmx128() || !class(*enc).starts_with("vmx128")) {
                 return Ok(*enc);
             }
             seen.get_or_insert(*enc);
