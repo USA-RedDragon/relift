@@ -47,7 +47,7 @@ pub fn row(op: Op, src: Src) -> Row {
         },
         (Op::Mov, Src::CBuf) => Row::Exact {
             to: "MOV",
-            evidence: "Ryujinx's MovC copies c[CbufSlot][4 * CbufOffset] and the SM86 \
+            evidence: "Ryujinx's MovC copies `c[CbufSlot][4 * CbufOffset]` and the SM86 \
                        translator's MOV reads the same bank and byte offset; lane mask 0xf \
                        only, and offsets of 0x8000 and up stop (SM86 reads them as \
                        negative); operands equal envydis on every census word",
@@ -365,7 +365,7 @@ pub fn row(op: Op, src: Src) -> Row {
         },
         (Op::Ldc, _) => Row::Exact {
             to: "LDC",
-            evidence: "Ryujinx's Ldc reads c[bank][Ra + offset] of the given size (the \
+            evidence: "Ryujinx's Ldc reads `c[bank][Ra + offset]` of the given size (the \
                        register is the index, RZ for none) and the SM86 translator's LDC \
                        reads the same bank, signed 16-bit offset and index; the plain \
                        address mode only (the indexed and segmented modes stop). Operands \
@@ -450,7 +450,7 @@ pub fn row(op: Op, src: Src) -> Row {
         },
         (Op::Texs, _) => Row::Exact {
             to: "TEX",
-            evidence: "TEX.SCR on the bound handle c[2][TidB * 4] (every NVN1 driver writes 2 to the \
+            evidence: "TEX.SCR on the bound handle `c[2][TidB * 4]` (every NVN1 driver writes 2 to the \
                        texture constant buffer index, 3D method 0x982; census TidB values are the \
                        even words from 0x20, the low words of NVN's 64-bit handles). Ryujinx's \
                        TEXS reads each target's sources from Ra, Ra + 1, Rb, Rb + 1 in the order \
@@ -463,7 +463,7 @@ pub fn row(op: Op, src: Src) -> Row {
         },
         (Op::Tex | Op::TexB, _) => Row::Exact {
             to: "TEX",
-            evidence: "SM86 TEX on the bound handle c[2][TidB * 4] (TEX) or a register handle \
+            evidence: "SM86 TEX on the bound handle `c[2][TidB * 4]` (TEX) or a register handle \
                        (TEX.B), same dimension, LOD mode (none, LZ, LB, LL), offsets, depth \
                        compare and component mask. Ryujinx's TEX takes the array index and \
                        coordinates from Ra on and the handle, LOD or bias, offsets and depth \
@@ -474,7 +474,7 @@ pub fn row(op: Op, src: Src) -> Row {
         },
         (Op::Tld4s, _) => Row::Exact {
             to: "TLD4",
-            evidence: "TLD4.SCR of a 2D texture on c[2][TidB * 4] with the same component, \
+            evidence: "TLD4.SCR of a 2D texture on `c[2][TidB * 4]` with the same component, \
                        offsets (six bits per coordinate in both) and depth compare; Ryujinx's \
                        TLD4S reads coordinates, offsets and reference from Ra, Ra + 1, Rb, \
                        Rb + 1 in the order .SCR splits them and writes four components (two \
@@ -482,7 +482,7 @@ pub fn row(op: Op, src: Src) -> Row {
         },
         (Op::Tlds, _) => Row::Exact {
             to: "TLD",
-            evidence: "TLD.SCR on c[2][TidB * 4] with each target's dimension, LOD mode, \
+            evidence: "TLD.SCR on `c[2][TidB * 4]` with each target's dimension, LOD mode, \
                        offsets and sample; Ryujinx's TLDS reads each target's sources from Ra, \
                        Ra + 1, Rb, Rb + 1 in the order .SCR splits them, except the 2D array \
                        target (layer in Ra after the coordinates in Rb), which stops. \
@@ -498,7 +498,7 @@ pub fn row(op: Op, src: Src) -> Row {
         },
         (Op::Txq | Op::TxqB, _) => Row::Exact {
             to: "TXQ",
-            evidence: "TXQ TEX_HEADER_DIMENSION on c[2][TidB * 4] or a register handle with \
+            evidence: "TXQ TEX_HEADER_DIMENSION on `c[2][TidB * 4]` or a register handle with \
                        the same component mask; Ryujinx's TXQ reads the handle (bindless) and \
                        the level from Ra on, as the SM86 translator. Operands equal envydis on \
                        every census word. Other queries stop",
