@@ -413,7 +413,7 @@ fn harder_config() -> Config {
 fn lesson8s_programs_are_valid_spirv() {
     let c = Config::of(&lesson8_state(), 0).expect("drawable");
     let v = shader::vertex(&c).expect("vertex");
-    let f = shader::fragment(&c).expect("fragment");
+    let f = shader::fragment(&c, shader::Pe::Interlock).expect("fragment");
     assert_eq!((v[0], f[0]), (0x0723_0203, 0x0723_0203), "SPIR-V magic");
     let ok = validates("lesson8-vert", &v) & validates("lesson8-frag", &f);
     if !ok {
@@ -425,12 +425,16 @@ fn lesson8s_programs_are_valid_spirv() {
 fn a_harder_tev_setup_gives_valid_spirv() {
     let c = harder_config();
     let v = shader::vertex(&c).expect("vertex");
-    let f = shader::fragment(&c).expect("fragment");
+    let f = shader::fragment(&c, shader::Pe::Interlock).expect("fragment");
     let ok = validates("hard-vert", &v) & validates("hard-frag", &f);
     if !ok {
         eprintln!("spirv-val not on PATH: programs generated, not validated");
     }
-    let plain = shader::fragment(&Config::of(&lesson8_state(), 0).unwrap()).unwrap();
+    let plain = shader::fragment(
+        &Config::of(&lesson8_state(), 0).unwrap(),
+        shader::Pe::Interlock,
+    )
+    .unwrap();
     assert_ne!(f, plain, "the setups give different programs");
 }
 
@@ -567,7 +571,8 @@ fn a_channel_from_an_absent_vertex_colour_reads_white() {
 /// Programs for `c` validate (when spirv-val is there) and exist.
 fn drawable(name: &str, c: &Config) {
     let v = shader::vertex(c).unwrap_or_else(|e| panic!("{name}: vertex: {e}"));
-    let f = shader::fragment(c).unwrap_or_else(|e| panic!("{name}: fragment: {e}"));
+    let f = shader::fragment(c, shader::Pe::Interlock)
+        .unwrap_or_else(|e| panic!("{name}: fragment: {e}"));
     if !validates(&format!("{name}-v"), &v) || !validates(&format!("{name}-f"), &f) {
         eprintln!("spirv-val not on PATH: {name} generated, not validated");
     }
@@ -679,6 +684,10 @@ fn screen(persp: bool) -> (State, Config) {
     st.bp[0x20] = 342 | 342 << 12;
     st.bp[0x21] = (342 + 479) | (342 + 639) << 12;
     st.bp[0x59] = 171 | 171 << 10;
+    // Colour and alpha update, no blend, z off, RGB8.
+    st.bp[0x40] = 0;
+    st.bp[0x41] = 0x18;
+    st.bp[0x43] = 0;
     let c = Config::of(&st, 0).expect("drawable");
     (st, c)
 }
@@ -698,15 +707,34 @@ fn raw_vertex(pos: [f32; 3], rgba: [u8; 4]) -> [f32; shader::VERTEX_FLOATS] {
 
 /// Runs the fragment program of `c` on the SPIR-V interpreter for pixel
 /// (x, y) of triangle `tri` with the register buffer `regs` (records
-/// appended). Returns the colour output, 0..255.
+/// appended). Returns the colour as the EFB's RGB8 or RGBA6 word read back
+/// to 8 bits a channel (RGB8 alpha reads 255).
 fn run_fragment(c: &Config, regs: &[u32], tri: u32, x: i32, y: i32) -> [u8; 4] {
-    run_fragment_z(c, regs, tri, x, y).0
+    let fmt = regs[state::REGS_BP as usize + 0x43] & 7;
+    let (cw, _) = run_pe(c, regs, tri, x, y, [0, 0]);
+    efb_rgba(cw, fmt)
 }
 
-/// [`run_fragment`] with the depth the program writes, times 2^24 - 1.
-fn run_fragment_z(c: &Config, regs: &[u32], tri: u32, x: i32, y: i32) -> ([u8; 4], f64) {
-    use relift_gpu_spvi::{Env, Memory, Module, Run, io_key};
-    let words = shader::fragment(c).expect("a fragment program");
+/// The EFB colour word `w` of pixel format `fmt` as R, G, B, A
+/// (SWEfbInterface.cpp:147-172).
+fn efb_rgba(w: u32, fmt: u32) -> [u8; 4] {
+    if fmt == 1 {
+        let six = |at: u32| {
+            let v = (w >> at & 63) as u8;
+            v << 2 | v >> 4
+        };
+        [six(18), six(12), six(6), six(0)]
+    } else {
+        [(w >> 16) as u8, (w >> 8) as u8, w as u8, 255]
+    }
+}
+
+/// Runs the fragment program of `c` (storage-image EFB) for pixel (x, y) of
+/// triangle `tri` over an EFB whose colour and depth words there are
+/// `efb`. Returns the colour and depth words after it.
+fn run_pe(c: &Config, regs: &[u32], tri: u32, x: i32, y: i32, efb: [u32; 2]) -> (u32, u32) {
+    use relift_gpu_spvi::{Env, Image, Memory, Module, Run, io_key};
+    let words = shader::fragment(c, shader::Pe::Interlock).expect("a fragment program");
     let m = Module::parse(&words);
     let mut regions = Vec::new();
     let mut io = std::collections::HashMap::new();
@@ -728,15 +756,35 @@ fn run_fragment_z(c: &Config, regs: &[u32], tri: u32, x: i32, y: i32) -> ([u8; 4
         .flat_map(|v| v.to_le_bytes())
         .collect();
     io.insert(io_key(1, 15, true), place(fc, &mut regions));
-    io.insert(io_key(3, 0, false), place(vec![0; 16], &mut regions));
-    io.insert(io_key(3, 22, true), place(vec![0; 16], &mut regions));
+    let (w, h) = (640u32, 528u32);
+    let mut images = std::collections::HashMap::new();
+    let mut img_at = [0u64; 2];
+    for (k, v) in efb.iter().enumerate() {
+        let mut bytes = vec![0u8; (w * h * 4) as usize];
+        let o = ((y as u32 * w + x as u32) * 4) as usize;
+        bytes[o..o + 4].copy_from_slice(&v.to_le_bytes());
+        let a = place(bytes, &mut regions);
+        img_at[k] = a;
+        images.insert(
+            (0, shader::EFB_BINDING + k as u32, 0),
+            Image {
+                addr: a,
+                width: w,
+                height: h,
+                depth: 1,
+                layers: 1,
+                levels: 1,
+                format: 98,
+            },
+        );
+    }
     let env = Env {
         denorm: relift_gpu_spvi::Denorm::Preserve,
         canonical_nan: false,
         mul_zero_positive: false,
         uniforms: [((0, 0), regs_at)].into_iter().collect(),
         arrays: Default::default(),
-        images: Default::default(),
+        images,
         log_stores: false,
         local_id: [0; 3],
         group_id: [0; 3],
@@ -747,13 +795,11 @@ fn run_fragment_z(c: &Config, regs: &[u32], tri: u32, x: i32, y: i32) -> ([u8; 4
     };
     let mut run = Run::new(&m, &env, Memory { regions });
     run.main();
-    let o = io[&io_key(3, 0, false)];
-    let col = std::array::from_fn(|k| {
-        let v = f32::from_bits(run.mem.read(o + 4 * k as u64, 4) as u32);
-        (v * 255.0).round() as u8
-    });
-    let z = f32::from_bits(run.mem.read(io[&io_key(3, 22, true)], 4) as u32);
-    (col, f64::from(z) * 16_777_215.0)
+    let o = u64::from((y as u32 * w + x as u32) * 4);
+    (
+        run.mem.read(img_at[0] + o, 4) as u32,
+        run.mem.read(img_at[1] + o, 4) as u32,
+    )
 }
 
 #[test]
@@ -915,21 +961,23 @@ fn texture_coordinates_are_read_0_495_in_from_the_pixel_corner() {
 
 #[test]
 fn the_alpha_combiners_subtraction_rounds_toward_minus_infinity() {
-    // Alpha: d - lerp(0, RASA, RASA) with the rasterized alpha 100: the
-    // product 100 * 100 + 127 = 10127 is negated before the shift, so
-    // (-10127) >> 8 = -40 and 100 - 40 = 60 (Tev.cpp:149); the colour
-    // combiner's -(10127 >> 8) = -39 would give 61.
+    // Alpha: d - lerp(0, RASA, RASA) with the rasterized alpha 17: the
+    // product 17 * 17 + 127 = 416 is negated before the shift, so
+    // (-416) >> 8 = -2 and 17 - 2 = 15 (Tev.cpp:149); the colour
+    // combiner's -(416 >> 8) = -1 would give 16. Stored in an RGBA6 EFB
+    // (alpha kept): 15 -> 3 -> read back 12; 16 would read back 16.
     let (mut st, _) = screen(false);
     st.bp[0xC1] = 7 << 13 | 5 << 10 | 5 << 7 | 5 << 4 | 1 << 18 | 1 << 19;
+    st.bp[0x43] = 1;
     let c = Config::of(&st, 0).expect("drawable");
     let raw: Vec<f32> = [[-0.5f32, -0.5, 0.0], [0.5, -0.5, 0.0], [-0.5, 0.5, 0.0]]
         .iter()
-        .flat_map(|p| raw_vertex(*p, [10, 20, 30, 100]))
+        .flat_map(|p| raw_vertex(*p, [10, 20, 30, 17]))
         .collect();
     let set = setup::setup(&st, &c, Primitive::Triangles, &raw).expect("set up");
     let mut regs = st.regs_words();
     regs.extend_from_slice(&set.records);
-    assert_eq!(run_fragment(&c, &regs, 0, 300, 300)[3], 60);
+    assert_eq!(run_fragment(&c, &regs, 0, 300, 300)[3], 12);
 }
 
 #[test]
@@ -949,11 +997,13 @@ fn depth_is_the_z_plane_at_the_sample_point_truncated_to_24_bits() {
     .collect();
     let s = setup::setup(&st, &c, Primitive::Triangles, &raw).expect("set up");
     let mut regs = st.regs_words();
+    // z test on, ALWAYS, update: the depth written is the pixel's z.
+    regs[state::REGS_BP as usize + 0x40] = 1 | 7 << 1 | 1 << 4;
     regs.extend_from_slice(&s.records);
     for (x, y) in [(320, 300), (161, 359), (400, 355)] {
         let want = setup::z_at(&c, &s.records, x, y);
-        let (_, z) = run_fragment_z(&c, &regs, 0, x, y);
-        assert_eq!(z.round() as u32, want, "pixel ({x}, {y})");
+        let (_, z) = run_pe(&c, &regs, 0, x, y, [0, 0]);
+        assert_eq!(z, want, "pixel ({x}, {y})");
         // The 0.495 point differs from the centre here.
         let centre = setup::plane_at(&s.records, setup::z_plane(&c), x, y)
             + 0.005
@@ -961,4 +1011,236 @@ fn depth_is_the_z_plane_at_the_sample_point_truncated_to_24_bits() {
                     + f32::from_bits(s.records[4 + 3 * setup::z_plane(&c) + 2]));
         assert_ne!(centre as u32, want, "pixel ({x}, {y}) centre");
     }
+}
+
+/// The pixel engine's colour store for one pixel, restated from Dolphin's
+/// software renderer (SWEfbInterface.cpp:147-172, :230-450) as the test's
+/// model: blend mode `cm` (BP 0x41), destination alpha `dsta` (BP 0x42),
+/// pixel format `fmt`, source colour `s` (R, G, B, A), old word `old`.
+fn pe_model(cm: u32, dsta: u32, fmt: u32, s: [u32; 4], old: u32, x: i32, y: i32) -> u32 {
+    let d = efb_rgba(old, fmt).map(u32::from);
+    let factor = |f: u32, own: u32| -> u32 {
+        let v = match f {
+            0 => 0,
+            1 => 255,
+            2 => own,
+            3 => 255 - own,
+            4 => s[3],
+            5 => 255 - s[3],
+            6 => d[3],
+            _ => 255 - d[3],
+        };
+        v + (v >> 7)
+    };
+    let mut o = s;
+    if cm & 1 != 0 {
+        for k in 0..4 {
+            o[k] = if cm >> 11 & 1 != 0 {
+                d[k].saturating_sub(s[k])
+            } else {
+                ((s[k] * factor(cm >> 8 & 7, d[k]) + d[k] * factor(cm >> 5 & 7, s[k])) >> 8)
+                    .min(255)
+            };
+        }
+    } else if cm >> 1 & 1 != 0 {
+        for k in 0..4 {
+            let (a, b) = (s[k], d[k]);
+            o[k] = 255
+                & match cm >> 12 & 15 {
+                    0 => 0,
+                    1 => a & b,
+                    2 => a & !b,
+                    3 => a,
+                    4 => !a & b,
+                    5 => b,
+                    6 => a ^ b,
+                    7 => a | b,
+                    8 => !(a | b),
+                    9 => !(a ^ b),
+                    10 => !b,
+                    11 => a | !b,
+                    12 => !a,
+                    13 => !a | b,
+                    14 => !(a & b),
+                    _ => 255,
+                };
+        }
+    }
+    if dsta >> 8 & 1 != 0 {
+        o[3] = dsta & 255;
+    }
+    let (cu, au) = (cm >> 3 & 1 != 0, cm >> 4 & 1 != 0);
+    if cu && cm >> 2 & 1 != 0 && fmt == 1 {
+        let b = [[0, 2], [3, 1]][(y & 1) as usize][(x & 1) as usize];
+        for v in o.iter_mut().take(3) {
+            *v = ((*v - (*v >> 6)) + b) & 0xfc;
+        }
+    }
+    let six = |v: u32, at: u32| (v >> 2) << at;
+    let col6 = six(o[0], 18) | six(o[1], 12) | six(o[2], 6);
+    match (fmt == 1, cu, au) {
+        (false, true, _) => o[0] << 16 | o[1] << 8 | o[2],
+        (true, true, true) => col6 | six(o[3], 0),
+        (true, true, false) => col6 | (old & 0x3f),
+        (true, false, true) => (old & 0xff_ffc0) | six(o[3], 0),
+        _ => old,
+    }
+}
+
+/// A pixel of a flat triangle with colour `col` at depth 8388607 drawn
+/// with BP 0x40-0x43 = `zm`, `cm`, `dsta`, `pc` over EFB words `efb`.
+fn pe_pixel(
+    [zm, cm, dsta, pc]: [u32; 4],
+    col: [u8; 4],
+    efb: [u32; 2],
+    (x, y): (i32, i32),
+) -> (u32, u32) {
+    let (mut st, _) = screen(false);
+    st.bp[0x40] = zm;
+    st.bp[0x41] = cm;
+    st.bp[0x42] = dsta;
+    st.bp[0x43] = pc;
+    let c = Config::of(&st, 0).expect("drawable");
+    let raw: Vec<f32> = [[-0.9f32, -0.9, -0.5], [0.9, -0.9, -0.5], [-0.9, 0.9, -0.5]]
+        .iter()
+        .flat_map(|p| raw_vertex(*p, col))
+        .collect();
+    let set = setup::setup(&st, &c, Primitive::Triangles, &raw).expect("set up");
+    let mut regs = st.regs_words();
+    regs.extend_from_slice(&set.records);
+    run_pe(&c, &regs, 0, x, y, efb)
+}
+
+#[test]
+fn blending_is_integer_with_widened_factors_on_both_formats() {
+    // Every source and destination factor, on RGB8 and RGBA6, against the
+    // model; then subtraction.
+    let col = [200u8, 100, 50, 64];
+    let s = col.map(u32::from);
+    for fmt in [0u32, 1] {
+        let old = if fmt == 1 { 0x41_8C_E7 } else { 0x10_20_30 };
+        for sf in 0..8u32 {
+            for df in 0..8u32 {
+                let cm = 1 | 0x18 | df << 5 | sf << 8;
+                let (got, _) = pe_pixel([0, cm, 0, fmt], col, [old, 0], (100, 100));
+                assert_eq!(
+                    got,
+                    pe_model(cm, 0, fmt, s, old, 100, 100),
+                    "fmt {fmt} sf {sf} df {df}"
+                );
+            }
+        }
+        let cm = 1 | 0x18 | 1 << 11;
+        let (got, _) = pe_pixel([0, cm, 0, fmt], col, [old, 0], (100, 100));
+        assert_eq!(
+            got,
+            pe_model(cm, 0, fmt, s, old, 100, 100),
+            "fmt {fmt} subtract"
+        );
+    }
+    // A known value: SRCALPHA, INVSRCALPHA over (16, 32, 48): red
+    // (200 * 64 + 16 * 192) >> 8 = 62.
+    let (got, _) = pe_pixel(
+        [0, 1 | 0x18 | 5 << 5 | 4 << 8, 0, 0],
+        col,
+        [0x10_20_30, 0],
+        (100, 100),
+    );
+    assert_eq!(got >> 16, 62);
+}
+
+#[test]
+fn logic_ops_destination_alpha_dither_and_partial_updates() {
+    let col = [200u8, 101, 53, 77];
+    let s = col.map(u32::from);
+    let old = 0x9A_5C_E3;
+    for op in 0..16u32 {
+        let cm = 2 | 0x18 | op << 12;
+        let (got, _) = pe_pixel([0, cm, 0, 1], col, [old, 0], (7, 9));
+        assert_eq!(got, pe_model(cm, 0, 1, s, old, 7, 9), "logic op {op}");
+    }
+    for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+        for cm in [0x18 | 4, 0x08 | 4, 0x10 | 4, 4] {
+            for dsta in [0, 0x100 | 0x5A] {
+                let (got, _) = pe_pixel([0, cm, dsta, 1], col, [old, 0], (x, y));
+                assert_eq!(
+                    got,
+                    pe_model(cm, dsta, 1, s, old, x, y),
+                    "dither cm {cm:#x} dsta {dsta:#x} at ({x}, {y})"
+                );
+            }
+        }
+    }
+    // RGB8 never stores alpha: alpha-only update leaves the word.
+    let (got, _) = pe_pixel([0, 0x10, 0, 0], col, [0x123456, 0], (3, 3));
+    assert_eq!(got, 0x123456);
+}
+
+#[test]
+fn the_z_test_runs_early_or_late_around_the_alpha_test() {
+    let z = 8_388_607u32;
+    let col = [10u8, 20, 30, 40];
+    // LEQUAL against a farther depth passes and writes; against a nearer
+    // one fails and leaves both words.
+    let zm = 1 | 3 << 1 | 1 << 4;
+    assert_eq!(
+        pe_pixel([zm, 0x18, 0, 0], col, [0, 9_000_000], (50, 50)),
+        (0x0a_14_1e, z)
+    );
+    assert_eq!(
+        pe_pixel([zm, 0x18, 0, 0], col, [7, 100], (50, 50)),
+        (7, 100)
+    );
+    // Without update the colour is drawn and the depth kept; a disabled
+    // test neither tests nor writes.
+    assert_eq!(
+        pe_pixel([3 << 1 | 1, 0x18, 0, 0], col, [0, 9_000_000], (50, 50)),
+        (0x0a_14_1e, 9_000_000)
+    );
+    assert_eq!(
+        pe_pixel([3 << 1 | 1 << 4, 0x18, 0, 0], col, [0, 5], (50, 50)),
+        (0x0a_14_1e, 5)
+    );
+    // The alpha test fails (GREATER than 200): late, nothing is written;
+    // early (BP 0x43 bit 6), the depth is.
+    let fail_alpha = |pc: u32| {
+        let (mut st, _) = screen(false);
+        st.bp[0x40] = 1 | 7 << 1 | 1 << 4;
+        st.bp[0x41] = 0x18;
+        st.bp[0x43] = pc;
+        st.bp[0xF3] = 200 | 4 << 16 | 4 << 19;
+        let c = Config::of(&st, 0).expect("drawable");
+        let raw: Vec<f32> = [[-0.9f32, -0.9, -0.5], [0.9, -0.9, -0.5], [-0.9, 0.9, -0.5]]
+            .iter()
+            .flat_map(|p| raw_vertex(*p, col))
+            .collect();
+        let set = setup::setup(&st, &c, Primitive::Triangles, &raw).expect("set up");
+        let mut regs = st.regs_words();
+        regs.extend_from_slice(&set.records);
+        run_pe(&c, &regs, 0, 50, 50, [7, 100])
+    };
+    assert_eq!(fail_alpha(0), (7, 100));
+    assert_eq!(fail_alpha(1 << 6), (7, z));
+}
+
+#[test]
+fn the_interlocked_efb_images_are_coherent_and_ordered() {
+    // Decoration Coherent (23) on both EFB images and the
+    // PixelInterlockOrderedEXT mode (5366): without Coherent a read inside
+    // the interlock may see a cached word older than the write the
+    // interlock ordered before it (the 3090 drew shared quad edges from
+    // stale words).
+    let (_, c) = screen(false);
+    let w = shader::fragment(&c, shader::Pe::Interlock).unwrap();
+    let mut coherent = 0;
+    let mut ordered = false;
+    let mut at = 5;
+    while at < w.len() {
+        let (n, opc) = ((w[at] >> 16) as usize, w[at] & 0xFFFF);
+        coherent += usize::from(opc == 71 && n == 3 && w[at + 2] == 23);
+        ordered |= opc == 16 && w[at + 2] == 5366;
+        at += n.max(1);
+    }
+    assert_eq!(coherent, 2);
+    assert!(ordered);
 }

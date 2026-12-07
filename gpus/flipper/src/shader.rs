@@ -52,7 +52,6 @@ const DECO_SET: u32 = 34;
 const DECO_OFFSET: u32 = 35;
 const BUILTIN_POSITION: u32 = 0;
 const BUILTIN_FRAG_COORD: u32 = 15;
-const BUILTIN_FRAG_DEPTH: u32 = 22;
 const GLSL_EXP2: u32 = 29;
 const GLSL_FMAX: u32 = 40;
 const GLSL_FCLAMP: u32 = 43;
@@ -80,6 +79,8 @@ struct G {
     /// The input variables made so far, by location: a location is
     /// declared once however often it is read.
     inputs: Vec<(u32, u32)>,
+    /// Execution modes a fragment program adds to OriginUpperLeft.
+    frag_modes: Vec<u32>,
 }
 
 impl G {
@@ -122,6 +123,7 @@ impl G {
             p_u,
             iface: vec![regs],
             inputs: Vec::new(),
+            frag_modes: Vec::new(),
         }
     }
 
@@ -225,12 +227,6 @@ impl G {
         self.e(op::LOAD, ty, &[v])
     }
 
-    fn output(&mut self, ty: u32, loc: u32, val: u32) {
-        let v = self.var(OUTPUT, ty);
-        self.m.deco(v, DECO_LOCATION, &[loc]);
-        self.m.emit_void(op::STORE, &[v, val]);
-    }
-
     /// Opens `main`; the caller emits its body, then [`G::finish`].
     fn begin(&mut self) -> u32 {
         let void = self.m.t_void();
@@ -250,9 +246,11 @@ impl G {
         a.extend(self.iface.iter().copied());
         inst(&mut self.m.head, op::ENTRY_POINT, &a);
         if model == 4 {
-            // OriginUpperLeft, DepthReplacing.
+            // OriginUpperLeft, and the modes the EFB's access adds.
             inst(&mut self.m.modes, op::EXECUTION_MODE, &[main, 7]);
-            inst(&mut self.m.modes, op::EXECUTION_MODE, &[main, 12]);
+            for &m in &self.frag_modes {
+                inst(&mut self.m.modes, op::EXECUTION_MODE, &[main, m]);
+            }
         }
         self.m.finish()
     }
@@ -405,9 +403,25 @@ fn div_rn(g: &mut G, a: u32, b: u32) -> u32 {
 /// Four integer lanes (R, G, B, A).
 type Lanes = [u32; 4];
 
-/// The fragment program of `c`.
-pub fn fragment(c: &Config) -> Result<Vec<u32>, Unsupported> {
+/// How a fragment program reaches the EFB for the pixel engine stage it
+/// runs itself (z test, blend, logic op, destination alpha, dither and the
+/// EFB format's store, all exact): every mode runs the same arithmetic, on
+/// two 32-bit unsigned images, the colour (the format's packed pixel, 24
+/// bits) and the depth (24 bits), bindings 9 and 10.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Pe {
+    /// Storage images inside a pixel interlock in primitive order
+    /// (VK_EXT_fragment_shader_interlock).
+    Interlock,
+    /// Storage images; the host orders draws so that no two primitives
+    /// that may share a pixel run without a barrier between them.
+    Ordered,
+}
+
+/// The fragment program of `c`, reaching the EFB by `pe`.
+pub fn fragment(c: &Config, pe: Pe) -> Result<Vec<u32>, Unsupported> {
     let mut g = G::new();
+    let efb = Efb::declare(&mut g, pe);
     // Textures: binding 1 + map, declared before main's body.
     let mut maps = [0u32; 8];
     for s in &c.stages {
@@ -436,32 +450,25 @@ pub fn fragment(c: &Config) -> Result<Vec<u32>, Unsupported> {
     let rec = g.e(op::I_MUL, u, &[tri, words]);
     let rec = g.uadd(rec, REGS_WORDS as u32);
     let fc = g.builtin_input(v4, BUILTIN_FRAG_COORD);
-    let px = {
+    let px_x = {
         let x = g.extract(f, fc, 0);
         g.e(op::CONVERT_F_TO_S, i, &[x])
     };
+    let px = px_x;
     let py = {
         let y = g.extract(f, fc, 1);
         g.e(op::CONVERT_F_TO_S, i, &[y])
     };
     let r = Record::read(&mut g, rec);
     // The depth: the plane clamped to 0..2^24-1 and truncated
-    // (Rasterizer.cpp:153), written as the fragment's depth (k / (2^24 - 1)
-    // in a float: distinct and in order for every k) and read by fog.
-    let z24 = {
+    // (Rasterizer.cpp:153), read by fog and the z test.
+    let z24i = {
         let v = r.at(&mut g, setup::z_plane(c), px, py);
         let (z, m) = (g.cf(0.0), g.cf(16_777_215.0));
         let v = g.ext(f, GLSL_FCLAMP, &[v, z, m]);
-        let t = g.e(op::CONVERT_F_TO_S, i, &[v]);
-        g.e(op::CONVERT_S_TO_F, f, &[t])
+        g.e(op::CONVERT_F_TO_S, i, &[v])
     };
-    {
-        let m = g.cf(16_777_215.0);
-        let d = g.fbin(op::F_DIV, z24, m);
-        let out = g.var(OUTPUT, f);
-        g.m.deco(out, DECO_BUILTIN, &[BUILTIN_FRAG_DEPTH]);
-        g.m.emit_void(op::STORE, &[out, d]);
-    }
+    let z24 = g.e(op::CONVERT_S_TO_F, f, &[z24i]);
     // Colours: each component's plane at the pixel, clamped to 0..255 and
     // truncated (Rasterizer.cpp:175-182).
     let mut cols: Vec<Lanes> = Vec::new();
@@ -688,19 +695,380 @@ pub fn fragment(c: &Config) -> Result<Vec<u32>, Unsupported> {
     for p in px.iter_mut() {
         *p = g.ext(i, glsl::S_CLAMP, &[*p, zero, c255]);
     }
-    alpha_test(&mut g, c, px[3]);
+    let alpha_ok = alpha_test(&mut g, c, px[3]);
     if let Some((kind, ortho)) = c.fog {
         fog(&mut g, kind, ortho, z24, &mut px);
     }
-    let mut o = [0; 4];
-    for (k, out) in o.iter_mut().enumerate() {
-        let x = g.e(op::CONVERT_S_TO_F, f, &[px[k]]);
-        let d = g.cf(255.0);
-        *out = g.fbin(op::F_DIV, x, d);
-    }
-    let v = g.e(op::COMPOSITE_CONSTRUCT, v4, &o);
-    g.output(v4, 0, v);
+    pixel_engine(&mut g, &efb, px, z24i, alpha_ok, px_x, py);
     Ok(g.finish(main, 4))
+}
+
+/// The EFB's two images as the fragment program reaches them ([`Pe`]).
+struct Efb {
+    pe: Pe,
+    /// The colour and depth storage image variables, bindings 9 and 10.
+    img: [u32; 2],
+    img_ty: u32,
+}
+
+/// SPIR-V numbers the EFB access needs.
+const CAP_PIXEL_INTERLOCK: u32 = 5378;
+const MODE_PIXEL_INTERLOCK_ORDERED: u32 = 5366;
+const OP_BEGIN_INTERLOCK: u16 = 5364;
+const OP_END_INTERLOCK: u16 = 5365;
+const OP_EXTENSION: u16 = 10;
+const OP_IMAGE_READ: u16 = 98;
+const OP_IMAGE_WRITE: u16 = 99;
+const DECO_COHERENT: u32 = 23;
+const DIM_2D: u32 = 1;
+const FORMAT_R32UI: u32 = 33;
+/// The EFB's first binding.
+pub const EFB_BINDING: u32 = 9;
+
+impl Efb {
+    fn declare(g: &mut G, pe: Pe) -> Efb {
+        let u = g.u;
+        if pe == Pe::Interlock {
+            inst(&mut g.m.caps, op::CAPABILITY, &[CAP_PIXEL_INTERLOCK]);
+            let mut a = Vec::new();
+            a.extend(str_words("SPV_EXT_fragment_shader_interlock"));
+            let mut words = Vec::new();
+            inst(&mut words, OP_EXTENSION, &a);
+            words.extend_from_slice(&g.m.ext);
+            g.m.ext = words;
+            g.frag_modes.push(MODE_PIXEL_INTERLOCK_ORDERED);
+        }
+        let img_ty = g.m.t_image([u, DIM_2D, 0, 0, 0, 2, FORMAT_R32UI]);
+        let mut img = [0; 2];
+        for (k, out) in img.iter_mut().enumerate() {
+            let v = g.var(UNIFORM_CONSTANT, img_ty);
+            g.m.deco(v, DECO_SET, &[0]);
+            g.m.deco(v, DECO_BINDING, &[EFB_BINDING + k as u32]);
+            if pe == Pe::Interlock {
+                // Reads must see the writes the interlock orders before
+                // them, not a cached copy.
+                g.m.deco(v, DECO_COHERENT, &[]);
+            }
+            *out = v;
+        }
+        Efb { pe, img, img_ty }
+    }
+
+    fn coord(&self, g: &mut G, x: u32, y: u32) -> u32 {
+        let v2i = g.m.t_vec(g.i, 2);
+        g.e(op::COMPOSITE_CONSTRUCT, v2i, &[x, y])
+    }
+
+    /// Image `k`'s word at (x, y), as a signed integer (24 bits used).
+    fn read(&self, g: &mut G, k: usize, x: u32, y: u32) -> u32 {
+        let uv4 = g.m.t_vec(g.u, 4);
+        let im = g.e(op::LOAD, self.img_ty, &[self.img[k]]);
+        let co = self.coord(g, x, y);
+        let t = g.e(OP_IMAGE_READ, uv4, &[im, co]);
+        let w = g.extract(g.u, t, 0);
+        g.e(op::BITCAST, g.i, &[w])
+    }
+
+    fn write(&self, g: &mut G, k: usize, x: u32, y: u32, v: u32) {
+        let w = g.e(op::BITCAST, g.u, &[v]);
+        let uv4 = g.m.t_vec(g.u, 4);
+        let z = g.cu(0);
+        let t = g.e(op::COMPOSITE_CONSTRUCT, uv4, &[w, z, z, z]);
+        let im = g.e(op::LOAD, self.img_ty, &[self.img[k]]);
+        let co = self.coord(g, x, y);
+        g.m.emit_void(OP_IMAGE_WRITE, &[im, co, t]);
+    }
+}
+
+/// The pixel engine for the pixel (x, y) with the TEV's (and fog's) colour
+/// `src` (R, G, B, A, 0..255), the depth `z` (24 bits) and whether the
+/// alpha test passed, as Dolphin's software renderer (the oracle) does it,
+/// reading BP 0x40 (z mode), 0x41 (blend mode), 0x42 (destination alpha)
+/// and 0x43 (pixel format, early z) at run time:
+/// - the z test (SWEfbInterface.cpp:666-711) before the alpha test when
+///   early (BP 0x43 bit 6; Rasterizer.cpp:155-166), else after it and fog
+///   (Tev.cpp:662-672); a passing test writes the depth when z update is
+///   on; a disabled test neither tests nor writes;
+/// - the destination read back as 8 bits a channel: RGB8 with alpha 255,
+///   RGBA6 widened by (v << 2) | (v >> 4) (:147-172);
+/// - blending (:230-332) in integers with each factor + (factor >> 7),
+///   (s * sf + d * df) >> 8, clamped; subtraction d - s clamped at 0
+///   (:389-396); else the logic op on the four bytes (:334-387); else the
+///   source; then the destination alpha (:435-436);
+/// - with colour update, the RGBA6 dither ((c - (c >> 6)) + bayer[y & 1][x
+///   & 1]) & 0xfc on R, G and B when BP 0x41 bit 2 is on (:398-410);
+/// - the store: RGB8 keeps 24 bits of colour and no alpha; RGBA6 six bits
+///   a channel, colour only or alpha only keeping the other bits (:40-145).
+fn pixel_engine(g: &mut G, efb: &Efb, src: Lanes, z: u32, alpha_ok: u32, x: u32, y: u32) {
+    let (i, b) = (g.i, g.b);
+    let c = |g: &mut G, v: i32| g.ci(v);
+    let and = |g: &mut G, a: u32, k: i32| {
+        let k = g.ci(k);
+        g.ibin(op::BITWISE_AND, a, k)
+    };
+    let shr = |g: &mut G, a: u32, n: i32| {
+        let n = g.ci(n);
+        g.ibin(op::SHIFT_RIGHT_ARITHMETIC, a, n)
+    };
+    let shl = |g: &mut G, a: u32, n: i32| {
+        let n = g.ci(n);
+        g.ibin(op::SHIFT_LEFT_LOGICAL, a, n)
+    };
+    let or = |g: &mut G, a: u32, v: u32| g.ibin(op::BITWISE_OR, a, v);
+    let bit = |g: &mut G, w: u32, at: i32| {
+        let v = shr(g, w, at);
+        let v = and(g, v, 1);
+        let z = g.ci(0);
+        g.e(op::I_NOT_EQUAL, g.b, &[v, z])
+    };
+    let sel = |g: &mut G, cnd: u32, a: u32, v: u32| g.e(op::SELECT, g.i, &[cnd, a, v]);
+    let selb = |g: &mut G, cnd: u32, a: u32, v: u32| g.e(op::SELECT, g.b, &[cnd, a, v]);
+    let eqk = |g: &mut G, a: u32, k: i32| {
+        let k = g.ci(k);
+        g.e(op::I_EQUAL, g.b, &[a, k])
+    };
+    let land = |g: &mut G, a: u32, v: u32| g.e(op::LOGICAL_AND, g.b, &[a, v]);
+    let lnot = |g: &mut G, a: u32| g.e(op::LOGICAL_NOT, g.b, &[a]);
+    let ri = |g: &mut G, w: u32| {
+        let r = g.reg_c(REGS_BP + w);
+        g.e(op::BITCAST, g.i, &[r])
+    };
+    let zm = ri(g, 0x40);
+    let cm = ri(g, 0x41);
+    let dsta = ri(g, 0x42);
+    let pc = ri(g, 0x43);
+    let test = bit(g, zm, 0);
+    let func = {
+        let v = shr(g, zm, 1);
+        and(g, v, 7)
+    };
+    let upd = bit(g, zm, 4);
+    let early = bit(g, pc, 6);
+    let fmt = and(g, pc, 7);
+    let rgba6 = eqk(g, fmt, 1);
+    if efb.pe == Pe::Interlock {
+        g.m.emit_void(OP_BEGIN_INTERLOCK, &[]);
+    }
+    let cold = efb.read(g, 0, x, y);
+    let zold = efb.read(g, 1, x, y);
+    // The z test: z (new) against the stored depth.
+    let zpass = {
+        let mut r = g.m.c_bool(false);
+        for (k, opc) in [
+            (1, op::S_LESS_THAN),
+            (2, op::I_EQUAL),
+            (3, op::S_LESS_THAN_EQUAL),
+            (4, op::S_GREATER_THAN),
+            (5, op::I_NOT_EQUAL),
+            (6, op::S_GREATER_THAN_EQUAL),
+        ] {
+            let t = g.e(opc, b, &[z, zold]);
+            let is = eqk(g, func, k);
+            r = selb(g, is, t, r);
+        }
+        let is7 = eqk(g, func, 7);
+        let t = g.m.c_bool(true);
+        selb(g, is7, t, r)
+    };
+    let fails = {
+        let nz = lnot(g, zpass);
+        land(g, test, nz)
+    };
+    let early_fail = land(g, early, fails);
+    let late_fail = {
+        let ne = lnot(g, early);
+        land(g, ne, fails)
+    };
+    let alive = {
+        let ef = lnot(g, early_fail);
+        let lf = lnot(g, late_fail);
+        let a = land(g, ef, alpha_ok);
+        land(g, a, lf)
+    };
+    // The depth written: a passing enabled test with update, reached (the
+    // early test is reached whatever the alpha test says).
+    let zwrite = {
+        let reached = g.e(op::LOGICAL_OR, b, &[early, alpha_ok]);
+        let t = land(g, test, upd);
+        let t = land(g, t, zpass);
+        land(g, t, reached)
+    };
+    let znew = sel(g, zwrite, z, zold);
+    // The destination as 8 bits a channel, R, G, B, A.
+    let six = |g: &mut G, at: i32| {
+        let v = shr(g, cold, at);
+        let v = and(g, v, 63);
+        let hi = shl(g, v, 2);
+        let lo = shr(g, v, 4);
+        or(g, hi, lo)
+    };
+    let eight = |g: &mut G, at: i32| {
+        let v = shr(g, cold, at);
+        and(g, v, 255)
+    };
+    let c255 = c(g, 255);
+    let dst: Lanes = {
+        let r6 = six(g, 18);
+        let g6 = six(g, 12);
+        let b6 = six(g, 6);
+        let a6 = six(g, 0);
+        let r8 = eight(g, 16);
+        let g8 = eight(g, 8);
+        let b8 = eight(g, 0);
+        [
+            sel(g, rgba6, r6, r8),
+            sel(g, rgba6, g6, g8),
+            sel(g, rgba6, b6, b8),
+            sel(g, rgba6, a6, c255),
+        ]
+    };
+    let blend_en = bit(g, cm, 0);
+    let logic_en = bit(g, cm, 1);
+    let dither = bit(g, cm, 2);
+    let cupd = bit(g, cm, 3);
+    let aupd = bit(g, cm, 4);
+    let sub = bit(g, cm, 11);
+    let df = {
+        let v = shr(g, cm, 5);
+        and(g, v, 7)
+    };
+    let sf = {
+        let v = shr(g, cm, 8);
+        and(g, v, 7)
+    };
+    let lop = {
+        let v = shr(g, cm, 12);
+        and(g, v, 15)
+    };
+    let inv = |g: &mut G, v: u32| g.ibin(op::I_SUB, c255, v);
+    let zero = c(g, 0);
+    let (sa, da) = (src[3], dst[3]);
+    let mut out: Lanes = [0; 4];
+    for k in 0..4 {
+        let (s, d) = (src[k], dst[k]);
+        let pick = |g: &mut G, f: u32, own: u32| {
+            let own_i = inv(g, own);
+            let sa_i = inv(g, sa);
+            let da_i = inv(g, da);
+            let vals = [zero, c255, own, own_i, sa, sa_i, da, da_i];
+            let mut r = zero;
+            for (n, &v) in vals.iter().enumerate().skip(1) {
+                let is = eqk(g, f, n as i32);
+                r = sel(g, is, v, r);
+            }
+            let h = shr(g, r, 7);
+            g.ibin(op::I_ADD, r, h)
+        };
+        let sfac = pick(g, sf, d);
+        let dfac = pick(g, df, s);
+        let blended = {
+            let a = g.ibin(op::I_MUL, s, sfac);
+            let bb = g.ibin(op::I_MUL, d, dfac);
+            let t = g.ibin(op::I_ADD, a, bb);
+            let t = shr(g, t, 8);
+            g.ext(i, GLSL_SMIN, &[t, c255])
+        };
+        let subbed = {
+            let t = g.ibin(op::I_SUB, d, s);
+            g.ext(i, GLSL_SMAX, &[t, zero])
+        };
+        let logic = {
+            let ns = inv(g, s);
+            let nd = inv(g, d);
+            let s_and_d = g.ibin(op::BITWISE_AND, s, d);
+            let s_or_d = or(g, s, d);
+            let s_xor_d = g.ibin(op::BITWISE_XOR, s, d);
+            let vals = [
+                zero,
+                s_and_d,
+                g.ibin(op::BITWISE_AND, s, nd),
+                s,
+                g.ibin(op::BITWISE_AND, ns, d),
+                d,
+                s_xor_d,
+                s_or_d,
+                inv(g, s_or_d),
+                inv(g, s_xor_d),
+                nd,
+                or(g, s, nd),
+                ns,
+                or(g, ns, d),
+                inv(g, s_and_d),
+                c255,
+            ];
+            let mut r = zero;
+            for (n, &v) in vals.iter().enumerate().skip(1) {
+                let is = eqk(g, lop, n as i32);
+                r = sel(g, is, v, r);
+            }
+            r
+        };
+        let bl = sel(g, sub, subbed, blended);
+        let lo = sel(g, logic_en, logic, s);
+        out[k] = sel(g, blend_en, bl, lo);
+    }
+    // The destination alpha register.
+    let dsta_on = bit(g, dsta, 8);
+    let dsta_v = and(g, dsta, 255);
+    out[3] = sel(g, dsta_on, dsta_v, out[3]);
+    // The dither (RGBA6 only), on R, G and B.
+    let dith = {
+        let xb = and(g, x, 1);
+        let yb = and(g, y, 1);
+        let x1 = eqk(g, xb, 1);
+        let y1 = eqk(g, yb, 1);
+        let (k0, k1, k2, k3) = (c(g, 0), c(g, 1), c(g, 2), c(g, 3));
+        let row1 = sel(g, x1, k1, k3);
+        let row0 = sel(g, x1, k2, k0);
+        sel(g, y1, row1, row0)
+    };
+    let do_dither = {
+        let t = land(g, dither, rgba6);
+        land(g, t, cupd)
+    };
+    for v in out.iter_mut().take(3) {
+        let h = shr(g, *v, 6);
+        let t = g.ibin(op::I_SUB, *v, h);
+        let t = g.ibin(op::I_ADD, t, dith);
+        let t = and(g, t, 0xfc);
+        *v = sel(g, do_dither, t, *v);
+    }
+    // The store.
+    let [r, gg, bb, a] = out;
+    let rgb8 = {
+        let r = shl(g, r, 16);
+        let gg = shl(g, gg, 8);
+        let t = or(g, r, gg);
+        or(g, t, bb)
+    };
+    let six_of = |g: &mut G, v: u32, at: i32| {
+        let v = shr(g, v, 2);
+        shl(g, v, at)
+    };
+    let col6 = {
+        let r = six_of(g, r, 18);
+        let gg = six_of(g, gg, 12);
+        let bb = six_of(g, bb, 6);
+        let t = or(g, r, gg);
+        or(g, t, bb)
+    };
+    let a6 = six_of(g, a, 0);
+    let full6 = or(g, col6, a6);
+    let keep_a = and(g, cold, 0x3f);
+    let col_only6 = or(g, col6, keep_a);
+    let keep_c = and(g, cold, 0xff_ffc0);
+    let a_only6 = or(g, keep_c, a6);
+    let with_c6 = sel(g, aupd, full6, col_only6);
+    let with_c = sel(g, rgba6, with_c6, rgb8);
+    let a_only = sel(g, rgba6, a_only6, cold);
+    let stored = sel(g, aupd, a_only, cold);
+    let stored = sel(g, cupd, with_c, stored);
+    let cnew = sel(g, alive, stored, cold);
+    efb.write(g, 0, x, y, cnew);
+    efb.write(g, 1, x, y, znew);
+    if efb.pe == Pe::Interlock {
+        g.m.emit_void(OP_END_INTERLOCK, &[]);
+    }
 }
 
 /// Mixes the fog colour into `o` (the colour as floats 0..1). The depth
@@ -951,9 +1319,9 @@ fn combine(g: &mut G, cb: &Combiner, abcd: [u32; 4], alpha: bool) -> u32 {
     g.ext(i, glsl::S_CLAMP, &[r, lo, hi])
 }
 
-/// Discards the fragment when the alpha test fails (BP 0xF3: references
+/// Whether the alpha test passes (BP 0xF3: references
 /// in bits 0-7 and 8-15, the ops, the logic that joins them).
-fn alpha_test(g: &mut G, c: &Config, a: u32) {
+fn alpha_test(g: &mut G, c: &Config, a: u32) -> u32 {
     let (op0, op1, logic) = c.alpha_test;
     let always = |o: u8| o == 7;
     let never = |o: u8| o == 0;
@@ -963,7 +1331,7 @@ fn alpha_test(g: &mut G, c: &Config, a: u32) {
         _ => false,
     };
     if passes_always {
-        return;
+        return g.m.c_bool(true);
     }
     let (i, b, u) = (g.i, g.b, g.u);
     let w = g.reg_c(REGS_BP + 0xF3);
@@ -988,19 +1356,12 @@ fn alpha_test(g: &mut G, c: &Config, a: u32) {
     };
     let p0 = cmp(g, op0, r0);
     let p1 = cmp(g, op1, r1);
-    let pass = match logic {
+    match logic {
         0 => g.e(op::LOGICAL_AND, b, &[p0, p1]),
         1 => g.e(op::LOGICAL_OR, b, &[p0, p1]),
         2 => g.e(op::LOGICAL_NOT_EQUAL, b, &[p0, p1]),
         _ => g.e(OP_LOGICAL_EQUAL, b, &[p0, p1]),
-    };
-    let kill = g.m.id();
-    let cont = g.m.id();
-    g.m.emit_void(op::SELECTION_MERGE, &[cont, 0]);
-    g.m.emit_void(op::BRANCH_CONDITIONAL, &[pass, cont, kill]);
-    g.m.emit_void(op::LABEL, &[kill]);
-    g.m.emit_void(op::KILL, &[]);
-    g.m.emit_void(op::LABEL, &[cont]);
+    }
 }
 
 /// The texture lookup of map `m` at the coordinate `tc` (s17.7 texels and

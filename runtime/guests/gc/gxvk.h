@@ -37,7 +37,7 @@ typedef struct rl_gxvk rl_gxvk;
  */
 void rl_gxvk_require(void);
 
-/** @brief A renderer on the core's device, with the EFB cleared to colour 0 and depth 1. NULL without a device. */
+/** @brief A renderer on the core's device, with the EFB zeroed (colour and depth words). NULL without a device. */
 rl_gxvk *rl_gxvk_create(void);
 /** @brief Waits for the GPU and frees everything. NULL is fine. */
 void rl_gxvk_destroy(rl_gxvk *g);
@@ -60,13 +60,18 @@ bool rl_gxvk_frame_png(rl_gxvk *g, const char *path);
 
 /**
  * @brief Finishes every pending draw and reads EFB rectangle x, y, w, h (clamped to the EFB) as RGBA8 into out (w * h
- * * 4 bytes); depth, when not NULL, gets the same rectangle's depth as floats 0..1. False on a GPU error.
+ * * 4 bytes, in the pixel format of the last draw or copy); depth, when not NULL, gets the same rectangle's 24-bit
+ * depth over 2^24 - 1. False on a GPU error.
  */
 bool rl_gxvk_read_efb(rl_gxvk *g, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint8_t *out, float *depth);
 
-/** @brief Counters for tests and logs. */
+/** @brief How the fragment programs reach the EFB (rlfl_pe), chosen when the device was made; the front end makes its
+ *  programs for it (rlfl_set_pe). */
+uint32_t rl_gxvk_pe(const rl_gxvk *g);
+
+/** @brief Counters for tests and logs; barriers counts the ordered access's waits between triangles. */
 typedef struct rl_gxvk_stats {
-    uint64_t draws, dropped, pipelines, textures, submits;
+    uint64_t draws, dropped, pipelines, textures, submits, barriers;
 } rl_gxvk_stats;
 void rl_gxvk_get_stats(rl_gxvk *g, rl_gxvk_stats *s);
 

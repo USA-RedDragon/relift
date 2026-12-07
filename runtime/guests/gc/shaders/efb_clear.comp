@@ -1,0 +1,24 @@
+#version 450
+// The EFB clear of an EFB copy (gxvk.c): in the rectangle, each colour word keeps the bits outside cmask and takes
+// cval's inside it; likewise each depth word with zval and zmask. The masks carry what the copy clears (colour,
+// alpha, depth) in the EFB format's packing, so one dispatch does every combination exactly.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0, r32ui) uniform uimage2D efb_c;
+layout(set = 0, binding = 1, r32ui) uniform uimage2D efb_z;
+layout(push_constant) uniform P
+{
+    uvec4 rect; // x, y, w, h
+    uint cval, cmask, zval, zmask;
+} p;
+
+void main()
+{
+    uvec2 q = gl_GlobalInvocationID.xy;
+    if (q.x >= p.rect.z || q.y >= p.rect.w)
+        return;
+    ivec2 at = ivec2(p.rect.xy + q);
+    uint c = imageLoad(efb_c, at).x;
+    imageStore(efb_c, at, uvec4((c & ~p.cmask) | (p.cval & p.cmask)));
+    uint z = imageLoad(efb_z, at).x;
+    imageStore(efb_z, at, uvec4((z & ~p.zmask) | (p.zval & p.zmask)));
+}

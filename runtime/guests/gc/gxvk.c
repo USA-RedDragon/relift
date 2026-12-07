@@ -7,12 +7,18 @@
  * set per draw. A copy to the XFB ends the pass, copies the rectangle to a readback buffer, clears what the copy
  * asks, submits and waits. A full arena or pool submits and waits the same way and carries on.
  *
- * GX facts used (YAGCD, libogc): BP 0x40 PE_ZMODE, 0x41 PE_CMODE0, 0x00 GEN_MODE (cull bits 14-15: 1 culls back
- * faces, 2 front faces, 3 everything, as libogc's GX_SetCullMode writes them); front faces wind clockwise on the
- * screen; the compare functions are numbered as Vulkan's; the vertex program's clip y points up, so the viewport is
- * flipped (negative height) to put EFB row 0 at the top.
+ * The EFB is two R32_UINT images, the colour (the pixel format's packed word, 24 bits) and the depth (24 bits). The
+ * fragment programs run the whole pixel engine on them themselves (z test, blend, logic op, dither, the format's store:
+ * gpus/flipper's shader::pixel_engine), exactly; no fixed-function blending or depth test is used. They reach the
+ * images one of two ways, both exact, chosen when the device is made (rlfl_pe): a fragment shader pixel interlock on
+ * storage images (VK_EXT_fragment_shader_interlock), or plain storage images with this file ordering the work: a
+ * draw's triangles whose pixels may overlap earlier unsynchronized ones get a barrier in between (a by-region
+ * self-dependency). RELIFT_GC_PE=interlock|ordered picks one the device has. Culling and clipping
+ * happened in the front end; the vertex program's clip y points up, so the viewport is flipped (negative height) to put
+ * EFB row 0 at the top.
  */
 #include "gxvk.h"
+#include "gxvk_data.h"
 #include "gxvk_vk.h"
 
 #include "core.h"
@@ -35,6 +41,8 @@
 /** @brief Texture bytes kept past which unused ones are dropped at a frame's end. */
 #define TEX_KEEP_BYTES (256u << 20)
 #define MAX_DUMPS 64
+/** @brief The EFB's first descriptor binding (relift_gpu_flipper::shader::EFB_BINDING). */
+#define EFB_BINDING 9u
 /** @brief Bytes of a vertex. */
 #define VTX_STRIDE (RLFL_VERTEX_FLOATS * 4u)
 
@@ -59,8 +67,15 @@ struct rl_gxvk {
         GXV_FNS(GXV_FIELD)
 #undef GXV_FIELD
     } f;
-    rlvk_handle color, color_mem, color_view, depth, depth_mem, depth_view, rp, fb;
+    /** @brief The EFB: [0] colour words, [1] depth words (R32_UINT, always in the GENERAL layout). */
+    rlvk_handle efb[2], efb_mem[2], efb_view[2], rp, fb;
     rlvk_handle dsl, layout, dpool, cpool, cmd_up, cmd_draw, fence;
+    /** @brief The EFB clear program (shaders/efb_clear.comp) and its set. */
+    rlvk_handle clear_dsl, clear_layout, clear_pipe, clear_pool, clear_set;
+    /** @brief The EFB access (rlfl_pe) and the pixel format the last draw or copy named. */
+    uint32_t pe, fmt;
+    /** @brief RLFL_PE_ORDERED: 8x8 tiles touched by triangles since the last barrier (one bit each). */
+    uint8_t touched[(RL_GXVK_EFB_W / 8) * (RL_GXVK_EFB_H / 8 + 1) / 8 + 1];
     rlvk_handle samplers[36];
     rlvk_buf vtx, regs, stage, rb;
     size_t vtx_used, regs_used, stage_used;
@@ -84,7 +99,7 @@ struct rl_gxvk {
     uint64_t dumps[MAX_DUMPS];
     int ndumps;
     rl_gxvk_stats stats;
-    bool warned_logic, warned_partial_clear, warned_pipe;
+    bool warned_pipe;
 };
 
 static bool ok(rlvk_result r, const char *what)
@@ -95,7 +110,101 @@ static bool ok(rlvk_result r, const char *what)
     return false;
 }
 
-static void gxvk_require_once(void) { rl_vkdev_require("gc gx renderer", RLVK_API_VERSION_1_1, RLVK_QUEUE_GRAPHICS_BIT, NULL, NULL); }
+/* ---- the EFB access, chosen when the device is made ---- */
+
+/** @brief VkPhysicalDeviceFeatures2 with the two feature structs the EFB access asks about. */
+typedef struct gx_features2 {
+    int32_t sType;
+    void *pNext;
+    uint32_t features[55];
+} gx_features2;
+
+/** @brief VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT. */
+typedef struct gx_interlock_features {
+    int32_t sType;
+    void *pNext;
+    uint32_t sample, pixel, shading_rate;
+} gx_interlock_features;
+
+#define GX_ST_FEATURES2 1000059000
+#define GX_ST_INTERLOCK_FEATURES 1000251000
+/** @brief VkPhysicalDeviceFeatures' fragmentStoresAndAtomics. */
+#define GX_FEATURE_FRAGMENT_STORES 26
+#define GX_IMAGE_USAGE_STORAGE 0x8u
+#define GX_ACCESS_SHADER_WRITE 0x40u
+#define GX_STAGE_COMPUTE 0x800u
+#define GX_BY_REGION 0x1u
+
+static uint32_t g_pe;
+static gx_interlock_features g_interlock_on = { .sType = GX_ST_INTERLOCK_FEATURES, .pixel = 1 };
+
+static bool has_ext(rl_vkdev_build *b, const char *name)
+{
+    typedef rlvk_result(RLVK_CALL * enum_fn)(rlvk_handle, const char *, uint32_t *, void *);
+    enum_fn en = (enum_fn)b->gipa(b->instance, "vkEnumerateDeviceExtensionProperties");
+    uint32_t n = 0;
+    if (!en || en(b->phys, NULL, &n, NULL) != RLVK_SUCCESS || !n)
+        return false;
+    /* VkExtensionProperties: a 256-byte name and a version. */
+    struct ext {
+        char name[256];
+        uint32_t version;
+    } *e = calloc(n, sizeof *e);
+    bool found = false;
+    if (e && en(b->phys, NULL, &n, e) == RLVK_SUCCESS)
+        for (uint32_t i = 0; i < n && !found; i++)
+            found = !strcmp(e[i].name, name);
+    free(e);
+    return found;
+}
+
+/** @brief The requirement hook: picks the EFB access (the interlock, else ordering) and enables what it needs.
+ * RELIFT_GC_PE names one; a named access the device lacks stops the device. */
+static bool gxvk_hook(void *user, rl_vkdev_build *b)
+{
+    (void)user;
+    typedef void(RLVK_CALL * features2_fn)(rlvk_handle, void *);
+    features2_fn getf = (features2_fn)b->gipa(b->instance, "vkGetPhysicalDeviceFeatures2");
+    gx_interlock_features il = { .sType = GX_ST_INTERLOCK_FEATURES };
+    bool il_ext = has_ext(b, "VK_EXT_fragment_shader_interlock");
+    if (getf && il_ext) {
+        gx_features2 f2 = { .sType = GX_ST_FEATURES2, .pNext = &il };
+        getf(b->phys, &f2);
+    }
+    bool stores = b->have[GX_FEATURE_FRAGMENT_STORES] != 0;
+    bool interlock = il_ext && il.pixel && stores;
+    const char *e = getenv("RELIFT_GC_PE");
+    uint32_t want = !e || !*e                 ? 0
+                    : !strcmp(e, "interlock") ? RLFL_PE_INTERLOCK
+                    : !strcmp(e, "ordered")   ? RLFL_PE_ORDERED
+                                              : 99;
+    if (want == 99) {
+        rl_log(RL_LOG_ERROR, "gc-gx", "RELIFT_GC_PE=%s is not interlock or ordered", e);
+        return false;
+    }
+    if (!want)
+        want = interlock ? RLFL_PE_INTERLOCK : RLFL_PE_ORDERED;
+    if ((want == RLFL_PE_INTERLOCK && !interlock) || !stores) {
+        rl_log(RL_LOG_ERROR, "gc-gx", "the device cannot reach the EFB by %s",
+               want == RLFL_PE_INTERLOCK ? "a pixel interlock" : "storage images");
+        return false;
+    }
+    b->want[GX_FEATURE_FRAGMENT_STORES] = 1;
+    if (want == RLFL_PE_INTERLOCK) {
+        if (!rl_vkdev_add_ext(b, "VK_EXT_fragment_shader_interlock"))
+            return false;
+        rl_vkdev_chain(b, &g_interlock_on);
+    }
+    g_pe = want;
+    return true;
+}
+
+static void gxvk_require_once(void)
+{
+    rl_vkdev_require("gc gx renderer", RLVK_API_VERSION_1_1, RLVK_QUEUE_GRAPHICS_BIT, gxvk_hook, NULL);
+}
+
+uint32_t rl_gxvk_pe(const rl_gxvk *g) { return g->pe; }
 
 void rl_gxvk_require(void)
 {
@@ -205,6 +314,7 @@ static void pass_begin(rl_gxvk *g)
                                       .renderArea = { 0, 0, RL_GXVK_EFB_W, RL_GXVK_EFB_H } };
     g->f.vkCmdBeginRenderPass(g->cmd_draw, &rb, GXV_SUBPASS_CONTENTS_INLINE);
     g->pass_open = true;
+    memset(g->touched, 0, sizeof g->touched);
 }
 
 static void pass_end(rl_gxvk *g)
@@ -414,37 +524,8 @@ static uint32_t bp(const rlfl_draw *d, uint32_t n)
     return d->regs && w < d->regs_words ? d->regs[w] : 0;
 }
 
-/** @brief The fixed-function state a pipeline bakes, from the BP words. */
-static uint32_t draw_state(const rlfl_draw *d)
-{
-    uint32_t z = bp(d, 0x40) & 0x1F;
-    uint32_t cm = bp(d, 0x41) & 0xFFFF;
-    uint32_t cull = d->prim == RLFL_TRIANGLES ? (bp(d, 0x00) >> 14) & 3 : 0;
-    uint32_t has_alpha = (bp(d, 0x43) & 7) == 1; /* RGBA6_Z24: the only format with destination alpha */
-    return z | cm << 5 | cull << 21 | ((uint32_t)d->prim & 3) << 23 | has_alpha << 25;
-}
-
-static int32_t blend_src(uint32_t f, bool alpha)
-{
-    static const int32_t c[8] = { GXV_BLEND_ZERO, GXV_BLEND_ONE, GXV_BLEND_DST_COLOR, GXV_BLEND_ONE_MINUS_DST_COLOR,
-                                  GXV_BLEND_SRC_ALPHA, GXV_BLEND_ONE_MINUS_SRC_ALPHA, GXV_BLEND_DST_ALPHA,
-                                  GXV_BLEND_ONE_MINUS_DST_ALPHA };
-    static const int32_t a[8] = { GXV_BLEND_ZERO, GXV_BLEND_ONE, GXV_BLEND_DST_ALPHA, GXV_BLEND_ONE_MINUS_DST_ALPHA,
-                                  GXV_BLEND_SRC_ALPHA, GXV_BLEND_ONE_MINUS_SRC_ALPHA, GXV_BLEND_DST_ALPHA,
-                                  GXV_BLEND_ONE_MINUS_DST_ALPHA };
-    return (alpha ? a : c)[f & 7];
-}
-
-static int32_t blend_dst(uint32_t f, bool alpha)
-{
-    static const int32_t c[8] = { GXV_BLEND_ZERO, GXV_BLEND_ONE, GXV_BLEND_SRC_COLOR, GXV_BLEND_ONE_MINUS_SRC_COLOR,
-                                  GXV_BLEND_SRC_ALPHA, GXV_BLEND_ONE_MINUS_SRC_ALPHA, GXV_BLEND_DST_ALPHA,
-                                  GXV_BLEND_ONE_MINUS_DST_ALPHA };
-    static const int32_t a[8] = { GXV_BLEND_ZERO, GXV_BLEND_ONE, GXV_BLEND_SRC_ALPHA, GXV_BLEND_ONE_MINUS_SRC_ALPHA,
-                                  GXV_BLEND_SRC_ALPHA, GXV_BLEND_ONE_MINUS_SRC_ALPHA, GXV_BLEND_DST_ALPHA,
-                                  GXV_BLEND_ONE_MINUS_DST_ALPHA };
-    return (alpha ? a : c)[f & 7];
-}
+/** @brief The state a pipeline bakes: the primitive only (the pixel engine runs in the fragment program). */
+static uint32_t draw_state(const rlfl_draw *d) { return ((uint32_t)d->prim & 3) << 23; }
 
 static rlvk_handle shader(rl_gxvk *g, const uint32_t *words, size_t n)
 {
@@ -462,7 +543,6 @@ static rlvk_handle pipe_make(rl_gxvk *g, const rlfl_draw *dr, uint32_t state)
     static const int32_t fmt[5] = { 0, GXV_FORMAT_R32_SFLOAT, GXV_FORMAT_R32G32_SFLOAT, GXV_FORMAT_R32G32B32_SFLOAT,
                                     GXV_FORMAT_R32G32B32A32_SFLOAT };
     static const int32_t topo[3] = { GXV_TOPOLOGY_TRIANGLE_LIST, GXV_TOPOLOGY_LINE_LIST, GXV_TOPOLOGY_POINT_LIST };
-    static const uint32_t cull[4] = { GXV_CULL_NONE, GXV_CULL_BACK, GXV_CULL_FRONT, GXV_CULL_FRONT_AND_BACK };
     const rlvk_dev *d = g->d;
     rlvk_handle vs = shader(g, dr->vert, dr->vert_words), fs = shader(g, dr->frag, dr->frag_words), p = 0;
     if (vs && fs) {
@@ -484,55 +564,14 @@ static rlvk_handle pipe_make(rl_gxvk *g, const rlfl_draw *dr, uint32_t state)
         uint32_t prim = (state >> 23) & 3;
         gxv_input_assembly_state ia = { .sType = GXV_ST_PIPELINE_INPUT_ASSEMBLY_STATE, .topology = topo[prim < 3 ? prim : 0] };
         gxv_viewport_state vps = { .sType = GXV_ST_PIPELINE_VIEWPORT_STATE, .viewportCount = 1, .scissorCount = 1 };
+        /* The front end culled and clipped; every triangle it hands over is drawn. / */
         gxv_rasterization_state rs = { .sType = GXV_ST_PIPELINE_RASTERIZATION_STATE,
-                                       .cullMode = cull[(state >> 21) & 3],
+                                       .cullMode = GXV_CULL_NONE,
                                        .frontFace = GXV_FRONT_FACE_CLOCKWISE,
                                        .lineWidth = 1.0f };
         gxv_multisample_state ms = { .sType = GXV_ST_PIPELINE_MULTISAMPLE_STATE, .rasterizationSamples = 1 };
-        uint32_t z = state & 0x1F;
-        gxv_depth_stencil_state ds = { .sType = GXV_ST_PIPELINE_DEPTH_STENCIL_STATE,
-                                       .depthTestEnable = z & 1,
-                                       .depthWriteEnable = (z & 1) && (z >> 4 & 1),
-                                       .depthCompareOp = (int32_t)(z >> 1 & 7),
-                                       .maxDepthBounds = 1.0f };
-        uint32_t cm = state >> 5 & 0xFFFF;
-        bool sub = cm >> 11 & 1;
-        gxv_blend_attachment ba = { .blendEnable = (cm & 1) || sub,
-                                    .colorWriteMask = ((cm >> 3 & 1) ? 7u : 0u) | ((cm >> 4 & 1) ? 8u : 0u) };
-        if (sub) {
-            ba.srcColorBlendFactor = ba.dstColorBlendFactor = GXV_BLEND_ONE;
-            ba.srcAlphaBlendFactor = ba.dstAlphaBlendFactor = GXV_BLEND_ONE;
-            ba.colorBlendOp = ba.alphaBlendOp = GXV_BLEND_OP_REVERSE_SUBTRACT;
-        } else {
-            uint32_t sf = cm >> 8 & 7, df = cm >> 5 & 7;
-            ba.srcColorBlendFactor = blend_src(sf, false);
-            ba.dstColorBlendFactor = blend_dst(df, false);
-            ba.srcAlphaBlendFactor = blend_src(sf, true);
-            ba.dstAlphaBlendFactor = blend_dst(df, true);
-            ba.colorBlendOp = ba.alphaBlendOp = GXV_BLEND_OP_ADD;
-            if (!(state >> 25 & 1)) {
-                /* No destination alpha in RGB8_Z24: the framebuffer's alpha reads as 1. */
-                int32_t *f[4] = { &ba.srcColorBlendFactor, &ba.dstColorBlendFactor, &ba.srcAlphaBlendFactor,
-                                  &ba.dstAlphaBlendFactor };
-                for (int k = 0; k < 4; k++) {
-                    if (*f[k] == GXV_BLEND_DST_ALPHA)
-                        *f[k] = GXV_BLEND_ONE;
-                    else if (*f[k] == GXV_BLEND_ONE_MINUS_DST_ALPHA)
-                        *f[k] = GXV_BLEND_ZERO;
-                }
-            }
-        }
-        bool logic = (cm >> 1 & 1) && !ba.blendEnable;
-        if (logic && !d->has_logic_op && !g->warned_logic) {
-            g->warned_logic = true;
-            rl_log(RL_LOG_WARN, "gc-gx", "PE logic op %u needs the logicOp feature, which the device lacks; drawing as copy", cm >> 12 & 15);
-        }
-        /* GX's logic op numbers (BP 0x41 bits 12-15) are Vulkan's VkLogicOp order. */
-        gxv_color_blend_state cb = { .sType = GXV_ST_PIPELINE_COLOR_BLEND_STATE,
-                                     .logicOpEnable = logic && d->has_logic_op,
-                                     .logicOp = (int32_t)(cm >> 12 & 15),
-                                     .attachmentCount = 1,
-                                     .pAttachments = &ba };
+        /* No colour attachments: the fragment program writes the EFB's images itself. */
+        gxv_color_blend_state cb = { .sType = GXV_ST_PIPELINE_COLOR_BLEND_STATE };
         int32_t dyn[2] = { GXV_DYNAMIC_VIEWPORT, GXV_DYNAMIC_SCISSOR };
         gxv_dynamic_state dy = { .sType = GXV_ST_PIPELINE_DYNAMIC_STATE, .dynamicStateCount = 2, .pDynamicStates = dyn };
         gxv_graphics_pipeline_create_info pi = { .sType = GXV_ST_GRAPHICS_PIPELINE_CREATE_INFO,
@@ -543,7 +582,6 @@ static rlvk_handle pipe_make(rl_gxvk *g, const rlfl_draw *dr, uint32_t state)
                                                  .pViewportState = &vps,
                                                  .pRasterizationState = &rs,
                                                  .pMultisampleState = &ms,
-                                                 .pDepthStencilState = &ds,
                                                  .pColorBlendState = &cb,
                                                  .pDynamicState = &dy,
                                                  .layout = g->layout,
@@ -598,9 +636,51 @@ static rlvk_handle pipe_get(rl_gxvk *g, const rlfl_draw *dr)
 
 /* ---- draws ---- */
 
+/** @brief The 8x8 tiles triangle v (three vertices of RLFL_VERTEX_FLOATS floats, positions in EFB pixels over 2048, y
+ * negated) may cover, one pixel of margin: true when one is marked already; marks them all unless only asked (test). */
+static bool ordered_mark(rl_gxvk *g, const float *v, bool test)
+{
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+    for (int k = 0; k < 3; k++) {
+        float x = v[k * RLFL_VERTEX_FLOATS] * 2048.0f, y = -v[k * RLFL_VERTEX_FLOATS + 1] * 2048.0f;
+        x0 = x < x0 ? x : x0;
+        x1 = x > x1 ? x : x1;
+        y0 = y < y0 ? y : y0;
+        y1 = y > y1 ? y : y1;
+    }
+    int tx0 = (int)x0 - 1, ty0 = (int)y0 - 1, tx1 = (int)x1 + 2, ty1 = (int)y1 + 2;
+    tx0 = (tx0 < 0 ? 0 : tx0) / 8;
+    ty0 = (ty0 < 0 ? 0 : ty0) / 8;
+    tx1 = (tx1 >= RL_GXVK_EFB_W ? RL_GXVK_EFB_W - 1 : tx1) / 8;
+    ty1 = (ty1 >= RL_GXVK_EFB_H ? RL_GXVK_EFB_H - 1 : ty1) / 8;
+    bool hit = false;
+    for (int ty = ty0; ty <= ty1; ty++)
+        for (int tx = tx0; tx <= tx1; tx++) {
+            int bitno = ty * (RL_GXVK_EFB_W / 8) + tx;
+            uint8_t m = (uint8_t)(1u << (bitno & 7));
+            hit |= (g->touched[bitno >> 3] & m) != 0;
+            if (!test)
+                g->touched[bitno >> 3] |= m;
+        }
+    return hit;
+}
+
+/** @brief Waits for the fragment work recorded so far before the next (a by-region self-dependency). */
+static void ordered_barrier(rl_gxvk *g)
+{
+    rlvk_memory_barrier mb = { .sType = RLVK_ST_MEMORY_BARRIER,
+                               .srcAccessMask = GX_ACCESS_SHADER_WRITE,
+                               .dstAccessMask = GXV_ACCESS_SHADER_READ | GX_ACCESS_SHADER_WRITE };
+    g->d->vkCmdPipelineBarrier(g->cmd_draw, GXV_STAGE_FRAGMENT_SHADER, GXV_STAGE_FRAGMENT_SHADER, GX_BY_REGION, 1, &mb,
+                               0, NULL, 0, NULL);
+    memset(g->touched, 0, sizeof g->touched);
+    g->stats.barriers++;
+}
+
 static void draw_locked(rl_gxvk *g, const rlfl_draw *dr)
 {
     const rlvk_dev *d = g->d;
+    g->fmt = bp(dr, 0x43) & 7;
     if (!dr->vertex_count || !dr->vertices || !dr->regs || !dr->regs_words)
         return;
     int32_t sx0 = (int32_t)(dr->scissor[0] < RL_GXVK_EFB_W ? dr->scissor[0] : RL_GXVK_EFB_W);
@@ -667,7 +747,10 @@ static void draw_locked(rl_gxvk *g, const rlfl_draw *dr)
         return;
     g->sets_used++;
     rlvk_descriptor_buffer_info bi = { g->regs.buffer, g->last_regs_off, rbytes };
-    rlvk_write_descriptor_set w[1 + RLFL_MAPS];
+    rlvk_descriptor_image_info efb[2] = { { 0, g->efb_view[0], RLVK_IMAGE_LAYOUT_GENERAL },
+                                          { 0, g->efb_view[1], RLVK_IMAGE_LAYOUT_GENERAL } };
+    int32_t efb_type = RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    rlvk_write_descriptor_set w[3 + RLFL_MAPS];
     w[0] = (rlvk_write_descriptor_set){ .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = set, .dstBinding = 0,
                                         .descriptorCount = 1, .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                                         .pBufferInfo = &bi };
@@ -676,7 +759,14 @@ static void draw_locked(rl_gxvk *g, const rlfl_draw *dr)
                                                 .dstBinding = 1 + i, .descriptorCount = 1,
                                                 .descriptorType = RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
                                                 .pImageInfo = &img[i] };
-    d->vkUpdateDescriptorSets(d->device, 1 + RLFL_MAPS, w, 0, NULL);
+    for (uint32_t k = 0; k < 2; k++)
+        w[1 + RLFL_MAPS + k] = (rlvk_write_descriptor_set) { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET,
+                                                             .dstSet = set,
+                                                             .dstBinding = EFB_BINDING + k,
+                                                             .descriptorCount = 1,
+                                                             .descriptorType = efb_type,
+                                                             .pImageInfo = &efb[k] };
+    d->vkUpdateDescriptorSets(d->device, 3 + RLFL_MAPS, w, 0, NULL);
 
     pass_begin(g);
     rlvk_handle cmd = g->cmd_draw;
@@ -689,7 +779,24 @@ static void draw_locked(rl_gxvk *g, const rlfl_draw *dr)
     d->vkCmdBindDescriptorSets(cmd, GXV_PIPELINE_BIND_POINT_GRAPHICS, g->layout, 0, 1, &set, 0, NULL);
     rlvk_size vo = voff;
     g->f.vkCmdBindVertexBuffers(cmd, 0, 1, &g->vtx.buffer, &vo);
-    g->f.vkCmdDraw(cmd, dr->vertex_count, 1, 0, 0);
+    if (g->pe != RLFL_PE_ORDERED) {
+        g->f.vkCmdDraw(cmd, dr->vertex_count, 1, 0, 0);
+    } else {
+        /* Storage images without an interlock: a triangle whose pixels may meet those of one drawn since the last
+         * barrier waits for it behind a by-region barrier; triangles apart from each other share a draw. */
+        uint32_t first = 0, n = dr->vertex_count / 3;
+        for (uint32_t t = 0; t < n; t++) {
+            if (!ordered_mark(g, dr->vertices + (size_t)t * 3 * RLFL_VERTEX_FLOATS, false))
+                continue;
+            if (t > first)
+                g->f.vkCmdDraw(cmd, (t - first) * 3, 1, first * 3, 0);
+            ordered_barrier(g);
+            ordered_mark(g, dr->vertices + (size_t)t * 3 * RLFL_VERTEX_FLOATS, false);
+            first = t;
+        }
+        if (n > first)
+            g->f.vkCmdDraw(cmd, (n - first) * 3, 1, first * 3, 0);
+    }
     g->stats.draws++;
 }
 
@@ -703,39 +810,43 @@ void rl_gxvk_draw(void *user, const rlfl_draw *dr)
 
 /* ---- copies ---- */
 
-/** @brief Records the copy of EFB rectangle r (color, and depth when want_depth) into the readback buffer. */
+/** @brief Every EFB write so far (fragment programs, colour attachments, clears) before what the stages in dst do. */
+static void efb_barrier(rl_gxvk *g, uint32_t dst_stage, uint32_t dst_access)
+{
+    rlvk_memory_barrier mb = { .sType = RLVK_ST_MEMORY_BARRIER,
+                               .srcAccessMask = GX_ACCESS_SHADER_WRITE | GXV_ACCESS_COLOR_ATTACHMENT_WRITE |
+                                                GXV_ACCESS_TRANSFER_WRITE,
+                               .dstAccessMask = dst_access };
+    g->d->vkCmdPipelineBarrier(g->cmd_draw,
+                               GXV_STAGE_FRAGMENT_SHADER | GXV_STAGE_COLOR_ATTACHMENT_OUTPUT | GX_STAGE_COMPUTE |
+                                   GXV_STAGE_TRANSFER,
+                               dst_stage, 0, 1, &mb, 0, NULL, 0, NULL);
+}
+
+/** @brief Records the copy of EFB rectangle r's colour words, and depth words when want_depth, into the readback buffer
+ * (colour from offset 0, depth after a whole EFB of colour). */
 static void record_readback(rl_gxvk *g, const gxv_rect2d *r, bool want_depth)
 {
     const rlvk_dev *d = g->d;
     rlvk_handle cmd = g->cmd_draw;
     pass_end(g);
-    barrier(g, cmd, g->color, RLVK_IMAGE_ASPECT_COLOR_BIT, GXV_LAYOUT_COLOR_ATTACHMENT, GXV_LAYOUT_TRANSFER_SRC,
-            GXV_STAGE_COLOR_ATTACHMENT_OUTPUT, GXV_ACCESS_COLOR_ATTACHMENT_WRITE, GXV_STAGE_TRANSFER,
-            GXV_ACCESS_TRANSFER_READ);
+    efb_barrier(g, GXV_STAGE_TRANSFER, GXV_ACCESS_TRANSFER_READ);
     rlvk_buffer_image_copy c = { .bufferOffset = 0,
                                  .imageSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
                                  .imageOffset = { r->x, r->y, 0 },
                                  .imageExtent = { r->width, r->height, 1 } };
-    d->vkCmdCopyImageToBuffer(cmd, g->color, GXV_LAYOUT_TRANSFER_SRC, g->rb.buffer, 1, &c);
-    barrier(g, cmd, g->color, RLVK_IMAGE_ASPECT_COLOR_BIT, GXV_LAYOUT_TRANSFER_SRC, GXV_LAYOUT_COLOR_ATTACHMENT,
-            GXV_STAGE_TRANSFER, 0, GXV_STAGE_COLOR_ATTACHMENT_OUTPUT,
-            GXV_ACCESS_COLOR_ATTACHMENT_READ | GXV_ACCESS_COLOR_ATTACHMENT_WRITE);
+    d->vkCmdCopyImageToBuffer(cmd, g->efb[0], RLVK_IMAGE_LAYOUT_GENERAL, g->rb.buffer, 1, &c);
     if (want_depth) {
-        barrier(g, cmd, g->depth, RLVK_IMAGE_ASPECT_DEPTH_BIT, GXV_LAYOUT_DEPTH_STENCIL_ATTACHMENT,
-                GXV_LAYOUT_TRANSFER_SRC, GXV_STAGE_LATE_FRAGMENT_TESTS, GXV_ACCESS_DEPTH_STENCIL_WRITE,
-                GXV_STAGE_TRANSFER, GXV_ACCESS_TRANSFER_READ);
         c.bufferOffset = (rlvk_size)RL_GXVK_EFB_W * RL_GXVK_EFB_H * 4;
-        c.imageSubresource.aspectMask = RLVK_IMAGE_ASPECT_DEPTH_BIT;
-        d->vkCmdCopyImageToBuffer(cmd, g->depth, GXV_LAYOUT_TRANSFER_SRC, g->rb.buffer, 1, &c);
-        barrier(g, cmd, g->depth, RLVK_IMAGE_ASPECT_DEPTH_BIT, GXV_LAYOUT_TRANSFER_SRC,
-                GXV_LAYOUT_DEPTH_STENCIL_ATTACHMENT, GXV_STAGE_TRANSFER, 0,
-                GXV_STAGE_EARLY_FRAGMENT_TESTS | GXV_STAGE_LATE_FRAGMENT_TESTS,
-                GXV_ACCESS_DEPTH_STENCIL_READ | GXV_ACCESS_DEPTH_STENCIL_WRITE);
+        d->vkCmdCopyImageToBuffer(cmd, g->efb[1], RLVK_IMAGE_LAYOUT_GENERAL, g->rb.buffer, 1, &c);
     }
     rlvk_memory_barrier mb = { .sType = RLVK_ST_MEMORY_BARRIER,
                                .srcAccessMask = GXV_ACCESS_TRANSFER_WRITE,
                                .dstAccessMask = GXV_ACCESS_HOST_READ };
     d->vkCmdPipelineBarrier(cmd, GXV_STAGE_TRANSFER, GXV_STAGE_HOST, 0, 1, &mb, 0, NULL, 0, NULL);
+    /* The next draws read the EFB again; the copy only read it, so an execution dependency suffices. */
+    d->vkCmdPipelineBarrier(cmd, GXV_STAGE_TRANSFER, GXV_STAGE_FRAGMENT_SHADER | GXV_STAGE_COLOR_ATTACHMENT_OUTPUT, 0,
+                            0, NULL, 0, NULL, 0, NULL);
 }
 
 static void clamp_rect(gxv_rect2d *r, uint32_t x, uint32_t y, uint32_t w, uint32_t h)
@@ -751,26 +862,62 @@ static void clamp_rect(gxv_rect2d *r, uint32_t x, uint32_t y, uint32_t w, uint32
     *r = (gxv_rect2d){ (int32_t)x, (int32_t)y, w, h };
 }
 
-static void record_clear(rl_gxvk *g, const gxv_rect2d *r, bool color, bool z, uint32_t rgba, uint32_t zval)
+/** @brief The EFB colour word w of pixel format fmt as R, G, B, A (Dolphin's
+ * software renderer, the oracle: SWEfbInterface.cpp:147-172): RGBA6_Z24 (1)
+ * widens six bits by (v << 2) | (v >> 4); the others are R8G8B8 with alpha 255.
+ */
+static void efb_rgba(uint32_t w, uint32_t fmt, uint8_t *out)
 {
-    gxv_clear_attachment ca[2];
-    uint32_t n = 0;
-    if (color) {
-        ca[n] = (gxv_clear_attachment){ .aspectMask = RLVK_IMAGE_ASPECT_COLOR_BIT, .colorAttachment = 0 };
-        for (int k = 0; k < 4; k++)
-            ca[n].clearValue.color.float32[k] = (float)((rgba >> (24 - 8 * k)) & 0xFF) / 255.0f;
-        n++;
+    if (fmt == 1) {
+        for (int k = 0; k < 4; k++) {
+            uint32_t v = (w >> (18 - 6 * k)) & 63;
+            out[k] = (uint8_t)(v << 2 | v >> 4);
+        }
+    } else {
+        out[0] = (uint8_t)(w >> 16);
+        out[1] = (uint8_t)(w >> 8);
+        out[2] = (uint8_t)w;
+        out[3] = 255;
     }
-    if (z) {
-        ca[n] = (gxv_clear_attachment){ .aspectMask = RLVK_IMAGE_ASPECT_DEPTH_BIT };
-        ca[n].clearValue.depth.depth = (float)(zval & 0xFFFFFF) / 16777215.0f;
-        n++;
+}
+
+/**
+ * @brief Records the clear an EFB copy asks: in rectangle r, the colour words
+ * take rgba (0xRRGGBBAA) in pixel format fmt's packing where color (R, G, B)
+ * and alpha say, the depth words zval where z says (the oracle's ClearEfb
+ * through SetColor and SetDepth: EfbCopy.cpp:16-35, SWEfbInterface.cpp:40-145).
+ * RGB8 keeps no alpha.
+ */
+static void record_clear(rl_gxvk *g, const gxv_rect2d *r, uint32_t fmt, bool color, bool alpha, bool z, uint32_t rgba,
+                         uint32_t zval)
+{
+    uint32_t R = rgba >> 24, G = (rgba >> 16) & 0xFF, B = (rgba >> 8) & 0xFF, A = rgba & 0xFF;
+    uint32_t p[8] = { (uint32_t)r->x, (uint32_t)r->y, r->width, r->height, 0, 0, zval & 0xFFFFFF, z ? 0xFFFFFFu : 0 };
+    if (fmt == 1) {
+        p[4] = (R >> 2) << 18 | (G >> 2) << 12 | (B >> 2) << 6 | A >> 2;
+        p[5] = (color ? 0xFFFFC0u : 0) | (alpha ? 0x3Fu : 0);
+    } else {
+        p[4] = R << 16 | G << 8 | B;
+        p[5] = color ? 0xFFFFFFu : 0;
     }
-    if (!n || !r->width || !r->height)
+    if ((!p[5] && !p[7]) || !r->width || !r->height)
         return;
-    pass_begin(g);
-    gxv_clear_rect cr = { *r, 0, 1 };
-    g->f.vkCmdClearAttachments(g->cmd_draw, n, ca, 1, &cr);
+    const rlvk_dev *d = g->d;
+    rlvk_handle cmd = g->cmd_draw;
+    pass_end(g);
+    efb_barrier(g, GX_STAGE_COMPUTE, GXV_ACCESS_SHADER_READ | GX_ACCESS_SHADER_WRITE);
+    d->vkCmdBindPipeline(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, g->clear_pipe);
+    d->vkCmdBindDescriptorSets(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, g->clear_layout, 0, 1, &g->clear_set, 0, NULL);
+    d->vkCmdPushConstants(cmd, g->clear_layout, RLVK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof p, p);
+    d->vkCmdDispatch(cmd, (r->width + 7) / 8, (r->height + 7) / 8, 1);
+    rlvk_memory_barrier mb = { .sType = RLVK_ST_MEMORY_BARRIER,
+                               .srcAccessMask = GX_ACCESS_SHADER_WRITE,
+                               .dstAccessMask = GXV_ACCESS_SHADER_READ | GX_ACCESS_SHADER_WRITE |
+                                                GXV_ACCESS_COLOR_ATTACHMENT_READ | GXV_ACCESS_COLOR_ATTACHMENT_WRITE |
+                                                GXV_ACCESS_TRANSFER_READ };
+    d->vkCmdPipelineBarrier(cmd, GX_STAGE_COMPUTE,
+                            GXV_STAGE_FRAGMENT_SHADER | GXV_STAGE_COLOR_ATTACHMENT_OUTPUT | GXV_STAGE_TRANSFER, 0, 1,
+                            &mb, 0, NULL, 0, NULL);
 }
 
 static void dump_frame(rl_gxvk *g, uint64_t n)
@@ -793,19 +940,16 @@ void rl_gxvk_copy(void *user, const rlfl_copy *c)
     pthread_mutex_lock(&g->lock);
     gxv_rect2d r;
     clamp_rect(&r, c->src[0], c->src[1], c->src[2], c->src[3]);
-    bool clear_c = c->clear_color || c->clear_alpha;
-    if (clear_c && c->clear_color != c->clear_alpha && !g->warned_partial_clear) {
-        g->warned_partial_clear = true;
-        rl_log(RL_LOG_WARN, "gc-gx", "an EFB copy clears only %s; clearing both", c->clear_color ? "colour" : "alpha");
-    }
+    g->fmt = c->pixel_format;
     if (!begin(g))
         goto out;
     bool xfb = !c->to_texture && r.width && r.height;
     if (xfb)
         record_readback(g, &r, false);
-    record_clear(g, &r, clear_c, c->clear_z, c->clear_rgba, c->clear_zvalue);
+    record_clear(g, &r, c->pixel_format, c->clear_color, c->clear_alpha, c->clear_z, c->clear_rgba, c->clear_zvalue);
     if (!xfb)
-        goto out; /* EFB-to-texture copies to main memory are not made yet; the clear rides the batch. */
+        goto out; /* EFB-to-texture copies to main memory are not made yet; the
+                 clear rides the batch. */
     if (!flush(g))
         goto out;
     rl_vkdev_buf_invalidate(g->d, &g->rb);
@@ -818,7 +962,11 @@ void rl_gxvk_copy(void *user, const rlfl_copy *c)
         g->fw = r.width;
         g->fh = r.height;
     }
-    memcpy(g->frame, g->rb.map, n);
+    for (size_t i = 0; i < (size_t)r.width * r.height; i++) {
+        uint32_t w;
+        memcpy(&w, (const uint8_t *)g->rb.map + 4 * i, 4);
+        efb_rgba(w, c->pixel_format, g->frame + 4 * i);
+    }
     g->fno = c->frame ? c->frame : g->fno + 1;
     dump_frame(g, g->fno);
     tex_trim(g);
@@ -838,10 +986,16 @@ bool rl_gxvk_read_efb(rl_gxvk *g, uint32_t x, uint32_t y, uint32_t w, uint32_t h
     }
     if (good) {
         rl_vkdev_buf_invalidate(g->d, &g->rb);
-        memcpy(out, g->rb.map, (size_t)r.width * r.height * 4);
-        if (depth)
-            memcpy(depth, (uint8_t *)g->rb.map + (size_t)RL_GXVK_EFB_W * RL_GXVK_EFB_H * 4,
-                   (size_t)r.width * r.height * 4);
+        const uint8_t *m = g->rb.map;
+        for (size_t i = 0; i < (size_t)r.width * r.height; i++) {
+            uint32_t word;
+            memcpy(&word, m + 4 * i, 4);
+            efb_rgba(word, g->fmt, out + 4 * i);
+            if (depth) {
+                memcpy(&word, m + (size_t)RL_GXVK_EFB_W * RL_GXVK_EFB_H * 4 + 4 * i, 4);
+                depth[i] = (float)(word & 0xFFFFFF) / 16777215.0f;
+            }
+        }
     }
     pthread_mutex_unlock(&g->lock);
     return good;
@@ -909,6 +1063,70 @@ static void dump_env(rl_gxvk *g)
     }
 }
 
+/** @brief The EFB clear program (shaders/efb_clear.comp): its layout, pipeline and the one set naming the EFB. */
+static bool clear_setup(rl_gxvk *g)
+{
+    const rlvk_dev *d = g->d;
+    rlvk_descriptor_set_layout_binding b[2] = {
+        { 0, RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, RLVK_SHADER_STAGE_COMPUTE_BIT, NULL },
+        { 1, RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, RLVK_SHADER_STAGE_COMPUTE_BIT, NULL },
+    };
+    rlvk_descriptor_set_layout_create_info li = { .sType = RLVK_ST_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+                                                  .bindingCount = 2,
+                                                  .pBindings = b };
+    if (!ok(d->vkCreateDescriptorSetLayout(d->device, &li, NULL, &g->clear_dsl), "vkCreateDescriptorSetLayout"))
+        return false;
+    rlvk_push_constant_range pr = { RLVK_SHADER_STAGE_COMPUTE_BIT, 0, 32 };
+    rlvk_pipeline_layout_create_info pli = { .sType = RLVK_ST_PIPELINE_LAYOUT_CREATE_INFO,
+                                             .setLayoutCount = 1,
+                                             .pSetLayouts = &g->clear_dsl,
+                                             .pushConstantRangeCount = 1,
+                                             .pPushConstantRanges = &pr };
+    if (!ok(d->vkCreatePipelineLayout(d->device, &pli, NULL, &g->clear_layout), "vkCreatePipelineLayout"))
+        return false;
+    rlvk_handle sm = shader(g, rl_gxvk_spv_efb_clear, sizeof rl_gxvk_spv_efb_clear / 4);
+    if (!sm)
+        return false;
+    rlvk_compute_pipeline_create_info ci = {
+        .sType = RLVK_ST_COMPUTE_PIPELINE_CREATE_INFO,
+        .stage = { .sType = RLVK_ST_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                   .stage = RLVK_SHADER_STAGE_COMPUTE_BIT,
+                   .module = sm,
+                   .pName = "main" },
+        .layout = g->clear_layout,
+        .basePipelineIndex = -1,
+    };
+    bool good = ok(d->vkCreateComputePipelines(d->device, 0, 1, &ci, NULL, &g->clear_pipe), "vkCreateComputePipelines");
+    d->vkDestroyShaderModule(d->device, sm, NULL);
+    if (!good)
+        return false;
+    /* A pool of its own: the draws' pool is reset every batch. */
+    rlvk_descriptor_pool_size ps = { RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2 };
+    rlvk_descriptor_pool_create_info dpi = {
+        .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 1, .poolSizeCount = 1, .pPoolSizes = &ps
+    };
+    if (!ok(d->vkCreateDescriptorPool(d->device, &dpi, NULL, &g->clear_pool), "vkCreateDescriptorPool"))
+        return false;
+    rlvk_descriptor_set_allocate_info ai = { .sType = RLVK_ST_DESCRIPTOR_SET_ALLOCATE_INFO,
+                                             .descriptorPool = g->clear_pool,
+                                             .descriptorSetCount = 1,
+                                             .pSetLayouts = &g->clear_dsl };
+    if (!ok(d->vkAllocateDescriptorSets(d->device, &ai, &g->clear_set), "vkAllocateDescriptorSets"))
+        return false;
+    rlvk_descriptor_image_info im[2] = { { 0, g->efb_view[0], RLVK_IMAGE_LAYOUT_GENERAL },
+                                         { 0, g->efb_view[1], RLVK_IMAGE_LAYOUT_GENERAL } };
+    rlvk_write_descriptor_set w[2];
+    for (uint32_t k = 0; k < 2; k++)
+        w[k] = (rlvk_write_descriptor_set) { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET,
+                                             .dstSet = g->clear_set,
+                                             .dstBinding = k,
+                                             .descriptorCount = 1,
+                                             .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                                             .pImageInfo = &im[k] };
+    d->vkUpdateDescriptorSets(d->device, 2, w, 0, NULL);
+    return true;
+}
+
 static bool setup(rl_gxvk *g)
 {
     const rlvk_dev *d = g->d;
@@ -927,68 +1145,60 @@ static bool setup(rl_gxvk *g)
         rl_log(RL_LOG_ERROR, "gc-gx", "the renderer needs Vulkan 1.1 (rl_gxvk_require at startup)");
         return false;
     }
-    if (!image_make(g, RL_GXVK_EFB_W, RL_GXVK_EFB_H, RLVK_FORMAT_R8G8B8A8_UNORM,
-                    GXV_IMAGE_USAGE_COLOR_ATTACHMENT | GXV_IMAGE_USAGE_TRANSFER_SRC, RLVK_IMAGE_ASPECT_COLOR_BIT,
-                    &g->color, &g->color_mem, &g->color_view) ||
-        !image_make(g, RL_GXVK_EFB_W, RL_GXVK_EFB_H, GXV_FORMAT_D32_SFLOAT,
-                    GXV_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT | GXV_IMAGE_USAGE_TRANSFER_SRC, RLVK_IMAGE_ASPECT_DEPTH_BIT,
-                    &g->depth, &g->depth_mem, &g->depth_view) ||
-        !image_make(g, 1, 1, RLVK_FORMAT_R8G8B8A8_UNORM, RLVK_IMAGE_USAGE_TRANSFER_DST_BIT | RLVK_IMAGE_USAGE_SAMPLED_BIT,
-                    RLVK_IMAGE_ASPECT_COLOR_BIT, &g->dummy.img, &g->dummy.mem, &g->dummy.view))
+    g->pe = g_pe ? g_pe : RLFL_PE_ORDERED;
+    uint32_t efb_usage = GX_IMAGE_USAGE_STORAGE | GXV_IMAGE_USAGE_TRANSFER_SRC | RLVK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    for (int k = 0; k < 2; k++)
+        if (!image_make(g, RL_GXVK_EFB_W, RL_GXVK_EFB_H, RLVK_FORMAT_R32_UINT, efb_usage, RLVK_IMAGE_ASPECT_COLOR_BIT,
+                        &g->efb[k], &g->efb_mem[k], &g->efb_view[k]))
+            return false;
+    if (!image_make(g, 1, 1, RLVK_FORMAT_R8G8B8A8_UNORM,
+                    RLVK_IMAGE_USAGE_TRANSFER_DST_BIT | RLVK_IMAGE_USAGE_SAMPLED_BIT, RLVK_IMAGE_ASPECT_COLOR_BIT,
+                    &g->dummy.img, &g->dummy.mem, &g->dummy.view))
         return false;
     g->dummy.w = g->dummy.h = 1;
 
-    gxv_attachment_description at[2] = {
-        { .format = RLVK_FORMAT_R8G8B8A8_UNORM, .samples = 1, .loadOp = GXV_LOAD_OP_LOAD, .storeOp = GXV_STORE_OP_STORE,
-          .stencilLoadOp = GXV_LOAD_OP_DONT_CARE, .stencilStoreOp = GXV_STORE_OP_DONT_CARE,
-          .initialLayout = GXV_LAYOUT_COLOR_ATTACHMENT, .finalLayout = GXV_LAYOUT_COLOR_ATTACHMENT },
-        { .format = GXV_FORMAT_D32_SFLOAT, .samples = 1, .loadOp = GXV_LOAD_OP_LOAD, .storeOp = GXV_STORE_OP_STORE,
-          .stencilLoadOp = GXV_LOAD_OP_DONT_CARE, .stencilStoreOp = GXV_STORE_OP_DONT_CARE,
-          .initialLayout = GXV_LAYOUT_DEPTH_STENCIL_ATTACHMENT, .finalLayout = GXV_LAYOUT_DEPTH_STENCIL_ATTACHMENT },
-    };
-    gxv_attachment_reference cref = { 0, GXV_LAYOUT_COLOR_ATTACHMENT }, dref = { 1, GXV_LAYOUT_DEPTH_STENCIL_ATTACHMENT };
-    gxv_subpass_description sp = { .pipelineBindPoint = GXV_PIPELINE_BIND_POINT_GRAPHICS,
-                                   .colorAttachmentCount = 1,
-                                   .pColorAttachments = &cref,
-                                   .pDepthStencilAttachment = &dref };
-    uint32_t att_stages = GXV_STAGE_COLOR_ATTACHMENT_OUTPUT | GXV_STAGE_EARLY_FRAGMENT_TESTS | GXV_STAGE_LATE_FRAGMENT_TESTS;
-    uint32_t att_access = GXV_ACCESS_COLOR_ATTACHMENT_READ | GXV_ACCESS_COLOR_ATTACHMENT_WRITE |
-                          GXV_ACCESS_DEPTH_STENCIL_READ | GXV_ACCESS_DEPTH_STENCIL_WRITE;
-    gxv_subpass_dependency dep[2] = {
-        { GXV_SUBPASS_EXTERNAL, 0, att_stages | GXV_STAGE_TRANSFER, att_stages,
-          GXV_ACCESS_COLOR_ATTACHMENT_WRITE | GXV_ACCESS_DEPTH_STENCIL_WRITE | GXV_ACCESS_TRANSFER_WRITE, att_access, 0 },
-        { 0, GXV_SUBPASS_EXTERNAL, att_stages, att_stages | GXV_STAGE_TRANSFER,
-          GXV_ACCESS_COLOR_ATTACHMENT_WRITE | GXV_ACCESS_DEPTH_STENCIL_WRITE, att_access | GXV_ACCESS_TRANSFER_READ, 0 },
+    /* No attachments: the fragment programs reach the EFB's storage images; the ordered access waits on its own
+     * earlier fragment work through a by-region self-dependency. */
+    gxv_subpass_description sp = { .pipelineBindPoint = GXV_PIPELINE_BIND_POINT_GRAPHICS };
+    uint32_t efb_stages = GXV_STAGE_FRAGMENT_SHADER;
+    uint32_t efb_access = GXV_ACCESS_SHADER_READ | GX_ACCESS_SHADER_WRITE;
+    gxv_subpass_dependency dep[3] = {
+        { GXV_SUBPASS_EXTERNAL, 0, efb_stages | GXV_STAGE_TRANSFER | GX_STAGE_COMPUTE, efb_stages,
+          GX_ACCESS_SHADER_WRITE | GXV_ACCESS_TRANSFER_WRITE, efb_access, 0 },
+        { 0, GXV_SUBPASS_EXTERNAL, efb_stages, efb_stages | GXV_STAGE_TRANSFER | GX_STAGE_COMPUTE,
+          GX_ACCESS_SHADER_WRITE, efb_access | GXV_ACCESS_TRANSFER_READ, 0 },
+        { 0, 0, GXV_STAGE_FRAGMENT_SHADER, GXV_STAGE_FRAGMENT_SHADER, GX_ACCESS_SHADER_WRITE,
+          GXV_ACCESS_SHADER_READ | GX_ACCESS_SHADER_WRITE, GX_BY_REGION },
     };
     gxv_render_pass_create_info rpi = { .sType = GXV_ST_RENDER_PASS_CREATE_INFO,
-                                        .attachmentCount = 2,
-                                        .pAttachments = at,
                                         .subpassCount = 1,
                                         .pSubpasses = &sp,
-                                        .dependencyCount = 2,
+                                        .dependencyCount = g->pe == RLFL_PE_ORDERED ? 3 : 2,
                                         .pDependencies = dep };
     if (!ok(g->f.vkCreateRenderPass(d->device, &rpi, NULL, &g->rp), "vkCreateRenderPass"))
         return false;
-    rlvk_handle views[2] = { g->color_view, g->depth_view };
     gxv_framebuffer_create_info fi = { .sType = GXV_ST_FRAMEBUFFER_CREATE_INFO,
                                        .renderPass = g->rp,
-                                       .attachmentCount = 2,
-                                       .pAttachments = views,
                                        .width = RL_GXVK_EFB_W,
                                        .height = RL_GXVK_EFB_H,
                                        .layers = 1 };
     if (!ok(g->f.vkCreateFramebuffer(d->device, &fi, NULL, &g->fb), "vkCreateFramebuffer"))
         return false;
 
-    /* Binding 0 the register buffer; map n is its own binding 1 + n, as the programs declare them. */
-    rlvk_descriptor_set_layout_binding b[1 + RLFL_MAPS];
+    /* Binding 0 the register buffer; map n is its own binding 1 + n; the EFB's words 9 and 10, as the programs declare
+     * them. */
+    int32_t efb_type = RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    rlvk_descriptor_set_layout_binding b[3 + RLFL_MAPS];
     b[0] = (rlvk_descriptor_set_layout_binding){ 0, RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
                                                  GXV_SHADER_STAGE_VERTEX | GXV_SHADER_STAGE_FRAGMENT, NULL };
     for (uint32_t i = 0; i < RLFL_MAPS; i++)
         b[1 + i] = (rlvk_descriptor_set_layout_binding){ 1 + i, RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
                                                          GXV_SHADER_STAGE_FRAGMENT, NULL };
+    for (uint32_t k = 0; k < 2; k++)
+        b[1 + RLFL_MAPS + k] =
+            (rlvk_descriptor_set_layout_binding) { EFB_BINDING + k, efb_type, 1, GXV_SHADER_STAGE_FRAGMENT, NULL };
     rlvk_descriptor_set_layout_create_info li = { .sType = RLVK_ST_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-                                                  .bindingCount = 1 + RLFL_MAPS,
+                                                  .bindingCount = 3 + RLFL_MAPS,
                                                   .pBindings = b };
     if (!ok(d->vkCreateDescriptorSetLayout(d->device, &li, NULL, &g->dsl), "vkCreateDescriptorSetLayout"))
         return false;
@@ -997,13 +1207,15 @@ static bool setup(rl_gxvk *g)
                                              .pSetLayouts = &g->dsl };
     if (!ok(d->vkCreatePipelineLayout(d->device, &pli, NULL, &g->layout), "vkCreatePipelineLayout"))
         return false;
-    rlvk_descriptor_pool_size ps[2] = { { RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, SETS },
-                                        { RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, SETS * RLFL_MAPS } };
-    rlvk_descriptor_pool_create_info dpi = { .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO,
-                                             .maxSets = SETS,
-                                             .poolSizeCount = 2,
-                                             .pPoolSizes = ps };
+    rlvk_descriptor_pool_size ps[3] = { { RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, SETS },
+                                        { RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, SETS * RLFL_MAPS },
+                                        { efb_type, SETS * 2 } };
+    rlvk_descriptor_pool_create_info dpi = {
+        .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = SETS, .poolSizeCount = 3, .pPoolSizes = ps
+    };
     if (!ok(d->vkCreateDescriptorPool(d->device, &dpi, NULL, &g->dpool), "vkCreateDescriptorPool"))
+        return false;
+    if (!clear_setup(g))
         return false;
     rlvk_command_pool_create_info cpi = { .sType = RLVK_ST_COMMAND_POOL_CREATE_INFO,
                                           .flags = RLVK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
@@ -1033,18 +1245,17 @@ static bool setup(rl_gxvk *g)
         return false;
 
     /* The EFB's layouts, a zeroed EFB (colour 0, depth 0: the power-on contents are undefined on the console; Dolphin's
- * software renderer, the oracle, starts from zeros, SWEfbInterface.cpp:24, and a copy clears depth only with z update
- * on, so a program that never does reads them) and the placeholder texture, in the first batch. */
+     * software renderer, the oracle, starts from zeros, SWEfbInterface.cpp:24, and a copy clears depth only with z
+     * update on, so a program that never does reads them) and the placeholder texture, in the first batch. */
     if (!begin(g))
         return false;
-    barrier(g, g->cmd_draw, g->color, RLVK_IMAGE_ASPECT_COLOR_BIT, RLVK_IMAGE_LAYOUT_UNDEFINED,
-            GXV_LAYOUT_COLOR_ATTACHMENT, GXV_STAGE_TOP_OF_PIPE, 0, GXV_STAGE_COLOR_ATTACHMENT_OUTPUT,
-            GXV_ACCESS_COLOR_ATTACHMENT_WRITE);
-    barrier(g, g->cmd_draw, g->depth, RLVK_IMAGE_ASPECT_DEPTH_BIT, RLVK_IMAGE_LAYOUT_UNDEFINED,
-            GXV_LAYOUT_DEPTH_STENCIL_ATTACHMENT, GXV_STAGE_TOP_OF_PIPE, 0,
-            GXV_STAGE_EARLY_FRAGMENT_TESTS | GXV_STAGE_LATE_FRAGMENT_TESTS, GXV_ACCESS_DEPTH_STENCIL_WRITE);
-    gxv_rect2d all = { 0, 0, RL_GXVK_EFB_W, RL_GXVK_EFB_H };
-    record_clear(g, &all, true, true, 0, 0);
+    rlvk_clear_color zero_c = { 0 };
+    rlvk_image_subresource_range all = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    for (int k = 0; k < 2; k++) {
+        barrier(g, g->cmd_draw, g->efb[k], RLVK_IMAGE_ASPECT_COLOR_BIT, RLVK_IMAGE_LAYOUT_UNDEFINED,
+                RLVK_IMAGE_LAYOUT_GENERAL, GXV_STAGE_TOP_OF_PIPE, 0, GXV_STAGE_TRANSFER, GXV_ACCESS_TRANSFER_WRITE);
+        d->vkCmdClearColorImage(g->cmd_draw, g->efb[k], RLVK_IMAGE_LAYOUT_GENERAL, &zero_c, 1, &all);
+    }
     static const uint8_t zero[4] = { 0, 0, 0, 0 };
     tex_upload(g, &g->dummy, zero);
     return flush(g);
@@ -1099,6 +1310,14 @@ void rl_gxvk_destroy(rl_gxvk *g)
         d->vkDestroyCommandPool(d->device, g->cpool, NULL);
     if (g->dpool)
         d->vkDestroyDescriptorPool(d->device, g->dpool, NULL);
+    if (g->clear_pipe)
+        d->vkDestroyPipeline(d->device, g->clear_pipe, NULL);
+    if (g->clear_pool)
+        d->vkDestroyDescriptorPool(d->device, g->clear_pool, NULL);
+    if (g->clear_layout)
+        d->vkDestroyPipelineLayout(d->device, g->clear_layout, NULL);
+    if (g->clear_dsl)
+        d->vkDestroyDescriptorSetLayout(d->device, g->clear_dsl, NULL);
     if (g->layout)
         d->vkDestroyPipelineLayout(d->device, g->layout, NULL);
     if (g->dsl)
@@ -1109,8 +1328,8 @@ void rl_gxvk_destroy(rl_gxvk *g)
         g->f.vkDestroyRenderPass(d->device, g->rp, NULL);
     if (g->f.vkDestroyImageView) {
         image_free(g, &g->dummy.img, &g->dummy.mem, &g->dummy.view);
-        image_free(g, &g->depth, &g->depth_mem, &g->depth_view);
-        image_free(g, &g->color, &g->color_mem, &g->color_view);
+        for (int k = 0; k < 2; k++)
+            image_free(g, &g->efb[k], &g->efb_mem[k], &g->efb_view[k]);
     }
     free(g->frame);
     pthread_mutex_destroy(&g->lock);
