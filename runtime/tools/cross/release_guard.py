@@ -43,7 +43,12 @@ EXEC_API = re.compile(rb"\b(PROT_EXEC|MAP_JIT|PAGE_EXECUTE\w*|FILE_MAP_EXECUTE|V
 # A protection VirtualQuery returned, masked with PAGE_EXECUTE* constants:
 # `mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ ...)`. The constants in it
 # are a test, not a mapping.
-PROTECT_TEST = re.compile(rb"\.Protect\s*&\s*\(?\s*PAGE_EXECUTE\w*(?:\s*\|\s*PAGE_EXECUTE\w*)*\s*\)?")
+PROTECT_TEST = re.compile(
+    rb"\.Protect\s*&\s*\(?\s*PAGE_EXECUTE\w*(?:\s*\|\s*PAGE_EXECUTE\w*)*\s*\)?"
+    # or a mask macro of them, `#define NAME (PAGE_EXECUTE | ...)`, which a test of a protection masks with
+    rb"|^[ \t]*#[ \t]*define[ \t]+\w+[ \t]+\([ \t]*PAGE_EXECUTE\w*(?:[ \t]*\|[ \t]*PAGE_EXECUTE\w*)*[ \t]*\)[ \t]*$",
+    re.M,
+)
 LOAD_API = re.compile(rb"\b(dlopen|LoadLibrary[AWX]?(?:Ex[AW]?)?|LoadPackagedLibrary|adrenotools_open_libvulkan)\b")
 ALLOWED_LOAD = {"hostlib.c", "hostlib.h", "devload.c", "noload.h"}
 HOTLOAD = b"RELIFT_DEV_SOCKET"

@@ -17,8 +17,10 @@ use support::{ROOT, members, read, rs_files_under, tokens};
 /// The lint name the walk counts.
 const LINT: &str = concat!("disallowed", "_methods");
 
-/// Opt-outs allowed per member: one funnel function each, nowhere else.
-const OPT_OUTS: [(&str, usize); 2] = [("relift-cache", 1), ("relift-proc", 1)];
+/// Opt-outs allowed per member: one funnel function each, nowhere else; relift-proc has a second,
+/// `memlog::reset_peak`, which writes the kernel control file `/proc/self/clear_refs` (not an output
+/// file, and relift-cache, the file writer, is not a dependency of the leaf relift-proc).
+const OPT_OUTS: [(&str, usize); 2] = [("relift-cache", 1), ("relift-proc", 2)];
 
 /// What `clippy.toml` must disallow, and the crate that owns each.
 const FUNNELED: [(&str, &str); 6] = [
