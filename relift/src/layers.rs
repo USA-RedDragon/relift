@@ -371,6 +371,10 @@ pub(crate) fn compile_layers(
     ui.begin(row, "compile");
     let mut link: Vec<String> = Vec::new();
     let mut n = 0;
+    // The shared entries this build links, held (their locks) until the
+    // program is linked: another build's prune takes an entry no build
+    // holds, and the link reads every entry's module object.
+    let mut held: Vec<SharedEntry> = Vec::new();
     let exe = out.join(match cross {
         Some(c) => c.program(&crate::progname::stem()),
         None => crate::progname::program(),
@@ -437,6 +441,7 @@ pub(crate) fn compile_layers(
             }
             link.push(e.output.display().to_string());
         }
+        held = entries;
     } else {
         compiles.extend(rt_plan_compiles);
     }
@@ -494,6 +499,7 @@ pub(crate) fn compile_layers(
         jobs,
         "",
     )?;
+    drop(held);
     ui.done(row, Line::new().text(noun(n as u64, "file")));
     Ok(())
 }
@@ -575,6 +581,11 @@ fn shared_lifted(
     }
     let key = hex(&relift_switch_formats::sha256(&hashed)[..12]);
     let entry = store.join(key);
+    // A prune runs between entries made, never while one is made: from the
+    // entry's folder to its list of objects (an object found in the store
+    // is not listed until then) the store lock is held shared.
+    let making = store_lock(store)?;
+    making.lock_shared()?;
     std::fs::create_dir_all(&entry)?;
     let lock = relift_cache::lock_file(&entry.join("lock"))?;
     lock.lock()?;
@@ -607,6 +618,7 @@ fn shared_lifted(
         .collect();
     relift_cache::write_if_changed(&entry.join(OBJECTS_FILE), list.as_bytes())?;
     relift_cache::write_if_changed(&entry.join(USED_FILE), stamp.to_string().as_bytes())?;
+    drop(making);
     let output = entry.join("module.o");
     Ok(SharedEntry {
         cc: cc.to_vec(),
@@ -786,6 +798,20 @@ fn hash_memoized(files: &[PathBuf], memo: &Path) -> String {
     sum
 }
 
+/// The lock of the shared lifted store `store`, beside it: held shared while
+/// a build makes an entry ([`shared_lifted`]), exclusive while a build
+/// prunes ([`prune_store`]).
+fn store_lock(store: &Path) -> std::io::Result<std::fs::File> {
+    let name = store
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if let Some(d) = store.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    relift_cache::lock_file(&store.with_file_name(format!("{name}.lock")))
+}
+
 /// The object store beside the shared lifted store `store`.
 fn objects_dir(store: &Path) -> PathBuf {
     let name = store
@@ -896,14 +922,24 @@ fn now_secs() -> u64 {
 /// Removes the entries of the shared lifted store `store` that none of the
 /// `keep` most recent builds used (each key is a content hash, so a store left alone
 /// grows by every library change; one machine's held 277 entries, 43 GB).
-/// An entry another build holds is never removed: its lock is taken
-/// without waiting first, and an entry whose lock is held, this build's
+/// It runs only when no build is making an entry (the store lock is free),
+/// and never waits for that. An entry another build holds is never
+/// removed: its lock is taken without waiting first, and an entry whose lock is held, this build's
 /// own included, stays. An entry with no use time (older builds) counts as
 /// the oldest. Errors are ignored: pruning never fails a build.
 fn prune_store(store: &Path, keep: usize) {
     let Ok(dir) = std::fs::read_dir(store) else {
         return;
     };
+    let Ok(pruning) = store_lock(store) else {
+        return;
+    };
+    // Never waits: a build making an entry holds the store lock shared
+    // while it waits for that entry's lock, which a pruning build may hold
+    // until its link. A store some build is filling is pruned next time.
+    if pruning.try_lock().is_err() {
+        return;
+    }
     let entries: Vec<(u64, PathBuf)> = dir
         .flatten()
         .map(|e| e.path())
@@ -939,7 +975,9 @@ fn prune_store(store: &Path, keep: usize) {
 
 /// Removes the objects of the object store beside `store` that no entry of
 /// `store` lists. An entry lists its objects before they are built, so a
-/// build that is under way keeps its own.
+/// build that is under way keeps its own; a file that is not an object or
+/// its depfile (a compiler's temporary, renamed over the object when the
+/// compile ends) is another build's compile under way and stays.
 fn prune_objects(store: &Path) {
     let Ok(dir) = std::fs::read_dir(store) else {
         return;
@@ -960,10 +998,10 @@ fn prune_objects(store: &Path) {
         };
         for o in objs.flatten() {
             let p = o.path();
-            let obj = if p.extension().is_some_and(|x| x == "d") {
-                p.with_extension("")
-            } else {
-                p.clone()
+            let obj = match p.extension().and_then(|x| x.to_str()) {
+                Some("d") => p.with_extension(""),
+                Some("o") => p.clone(),
+                _ => continue,
             };
             if !listed.contains(&obj) {
                 let _ = std::fs::remove_file(&p);
@@ -1230,6 +1268,159 @@ echo obj > "$out"
             assert!(e.output.exists(), "{}", e.output.display());
         }
         drop(entries);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A build that holds its entry until its link prunes while another
+    /// build waits for that entry's lock (as two builds of one program do):
+    /// the prune must not wait for the store, or neither build goes on.
+    #[test]
+    fn a_prune_never_waits_for_a_build_making_an_entry() {
+        let base =
+            std::env::temp_dir().join(format!("relift-layers-deadlock-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let dir = base.join("c");
+        std::fs::create_dir_all(&dir).unwrap();
+        put(dir.join(relift_emit::PRELUDE_NAME), "").unwrap();
+        let f = dir.join("a.c");
+        put(&f, "int a;").unwrap();
+        let store = base.join("store");
+        let cc = vec!["cc".to_string()];
+        let mine = shared_lifted(&cc, &[], &store, &dir, vec![&f], 1).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            let (cc, store, dir, f) = (&cc, &store, &dir, &f);
+            s.spawn(move || {
+                let other = shared_lifted(cc, &[], store, dir, vec![f], 2).unwrap();
+                drop(other);
+            });
+            // The other build is waiting for the entry, holding the store.
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            s.spawn(move || {
+                prune_store(store, 1);
+                tx.send(()).unwrap();
+            });
+            let done = rx.recv_timeout(std::time::Duration::from_secs(10));
+            drop(mine);
+            assert!(done.is_ok(), "the prune waited for the store");
+        });
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A fake C compiler that writes each object as clang does: to a
+    /// temporary beside it, renamed over it when done.
+    #[cfg(unix)]
+    fn renaming_cc(dir: &Path) -> String {
+        use std::os::unix::fs::PermissionsExt as _;
+        let cc = dir.join("renamecc");
+        put(
+            &cc,
+            r#"#!/bin/sh
+case "$1" in -###|-print-resource-dir) exit 1;; esac
+out=; src=; dep=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out=$2; shift;;
+    -MF) dep=$2; shift;;
+    -c) src=$2; shift;;
+  esac
+  shift
+done
+if [ -z "$src" ]; then : > "$out"; exit 0; fi
+tmp="${out%.o}-$$.o.tmp"
+echo obj > "$tmp"
+sleep 0.05
+[ -n "$dep" ] && echo "$out: $src" > "$dep"
+mv "$tmp" "$out"
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&cc, std::fs::Permissions::from_mode(0o755)).unwrap();
+        cc.display().to_string()
+    }
+
+    /// Builds run side by side on one store, as corpus programs on one cache
+    /// do: each builds an entry of its own, prunes the store as a build does
+    /// (keeping one build; earlier programs' entries are there to remove),
+    /// then links. Another build's prune must never take an object being
+    /// compiled (the compiler's temporary), an object a build has found in
+    /// the store but not listed yet, or an entry a build will still link.
+    #[cfg(unix)]
+    #[test]
+    fn parallel_builds_keep_what_each_compiles_and_links() {
+        let base =
+            std::env::temp_dir().join(format!("relift-layers-parallel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let cc = vec![renaming_cc(&base)];
+        let store = base.join("store");
+        let unit = |name: &str, files: &[&str]| -> Vec<PathBuf> {
+            let dir = base.join("c").join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            put(dir.join(relift_emit::PRELUDE_NAME), "").unwrap();
+            files
+                .iter()
+                .map(|f| {
+                    let p = dir.join(f);
+                    put(&p, format!("int {f};").replace('.', "_")).unwrap();
+                    p
+                })
+                .collect()
+        };
+        let builds = 6;
+        let own: Vec<Vec<PathBuf>> = (0..builds)
+            .map(|i| {
+                unit(
+                    &format!("own{i}"),
+                    &[&format!("o{i}a.c"), &format!("o{i}b.c")],
+                )
+            })
+            .collect();
+        for round in 0..6u64 {
+            // Entries of earlier programs no build holds: every prune
+            // removes some, and then sweeps the object store.
+            for k in 0..builds {
+                entry(&store, &format!("old{round}_{k}"), Some(round * 100));
+            }
+            std::thread::scope(|s| {
+                for (i, mine) in own.iter().enumerate() {
+                    let (cc, store, base) = (&cc, &store, &base);
+                    s.spawn(move || {
+                        let stamp = round * 100 + i as u64 + 1;
+                        // Builds start a little apart, so one prunes while
+                        // another compiles.
+                        std::thread::sleep(std::time::Duration::from_millis(20 * i as u64));
+                        let entries = [mine]
+                            .iter()
+                            .map(|files| {
+                                let dir = files[0].parent().unwrap();
+                                shared_lifted(cc, &[], store, dir, files.iter().collect(), stamp)
+                                    .unwrap()
+                            })
+                            .collect::<Vec<_>>();
+                        let mut ui = relift_progress::Reporter::new(
+                            Vec::new(),
+                            Box::new(relift_progress::SystemClock::new()),
+                            relift_progress::Mode::Plain,
+                            false,
+                            80,
+                            relift_progress::Verbosity::Normal,
+                        );
+                        let row = ui.row("");
+                        let graph = base.join(format!("graph{i}"));
+                        build_shared(&entries, &graph, (None, 2), (&mut ui, row)).unwrap();
+                        prune_store(store, 1);
+                        std::thread::sleep(std::time::Duration::from_millis(30));
+                        for e in &entries {
+                            assert!(e.output.exists(), "{} linked", e.output.display());
+                            for o in &e.objects {
+                                assert!(o.exists(), "{} kept", o.display());
+                            }
+                        }
+                    });
+                }
+            });
+        }
         let _ = std::fs::remove_dir_all(&base);
     }
 
