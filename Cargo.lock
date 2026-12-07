@@ -2228,7 +2228,12 @@ dependencies = [
 name = "relift-wiiu"
 version = "0.1.0"
 dependencies = [
+ "relift-analyze",
+ "relift-cache",
  "relift-cpu-ppc",
+ "relift-emit",
+ "relift-guest",
+ "relift-proc",
  "relift-wiiu-formats",
 ]
 
