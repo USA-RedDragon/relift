@@ -49,6 +49,7 @@ This page lists the pages of the docs site in reading order, by section; the sit
 - Project
   - [Contributing](../CONTRIBUTING.md)
   - [Open work](../GAPS.md)
+  - [PlayStation 2 coverage](project/ps2-coverage.md)
   - [Tooling and checks](project/tooling.md)
   - [License](project/license.md)
 
