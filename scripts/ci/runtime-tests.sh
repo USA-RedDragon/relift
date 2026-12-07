@@ -1,11 +1,22 @@
 #!/usr/bin/env bash
 # Build the C runtime and run its tests with the default layout, simulated
 # 16 KiB host pages (Linux), the 36-bit layout, and the gdb frame filter when
-# gdb is present.
+# gdb is present. One argument picks a part (the Linux jobs run them apart, each under the time limit
+# cold): default (the default layout, the host checks, the no-stub build, the tools, gdb), pages16 (the
+# simulated 16 KiB host pages) or bits36 (the 36-bit layout); no argument, or all, runs every part.
+# Usage: runtime-tests.sh [default|pages16|bits36|all]
 . "$(dirname "$0")/lib.sh"
+
+part=${1:-all}
+case $part in
+  default | pages16 | bits36 | all) ;;
+  *) echo "usage: runtime-tests.sh [default|pages16|bits36|all]" >&2; exit 2 ;;
+esac
+want() { [ "$part" = all ] || [ "$part" = "$1" ]; }
 
 jobs=${CI_JOBS:-2}
 make -C runtime -j"$jobs" CC=clang
+if want default; then
 make -C runtime test CC=clang
 # The desktop host backends against SDL3 and opus: the installed packages, or the pinned release headers.
 if pkg-config --exists sdl3 opus 2>/dev/null; then
@@ -18,11 +29,14 @@ fi
 make -C runtime -j"$jobs" CC=clang CFLAGS=-DRL_NO_DEBUG_STUB BUILD=build/host-nostub libs all
 python3 -I runtime/tools/test_offcpu.py
 python3 -I runtime/tools/test_win_profdiff.py
-if [ "$(uname -s)" = Linux ]; then
+fi
+if want pages16 && [ "$(uname -s)" = Linux ]; then
   RELIFT_HOST_PAGE=16384 make -C runtime test CC=clang
 fi
-RELIFT_ADDRESS_BITS=36 make -C runtime test CC=clang
-if [ "$(uname -s)" = Linux ]; then
+if want bits36; then
+  RELIFT_ADDRESS_BITS=36 make -C runtime test CC=clang
+fi
+if want default && [ "$(uname -s)" = Linux ]; then
   if command -v gdb >/dev/null; then
     make -C runtime gdb-test CC=clang
   elif [ -n "${CI:-}" ]; then
