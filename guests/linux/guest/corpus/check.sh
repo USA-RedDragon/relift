@@ -17,7 +17,8 @@
 # one. TARGET=x86-linux-musl checks the i386 builds against expected.i386.*
 # (record_i386.sh), TARGET=x86_64-linux-musl the x86-64 builds against
 # expected.x86_64.* (record_x64.sh); a `.dyn` build whose libc prints
-# something else than musl does has its own expected.x86_64.dyn.stdout. For
+# something else than musl does has its own expected.x86_64.dyn.stdout.
+# RELIFT_CHECK_TIMEOUT (default 120 s) ends a program that hangs: it fails with exit 124. For
 # x86-64 SYSROOT is the amd64 root file system the `.dyn` programs load
 # their libraries from; TARGET=powerpc-linux-* checks the ppc32 builds
 # against expected.ppc.* (record_ppc.sh) and SYSROOT is the ppc32 musl root.
@@ -98,8 +99,13 @@ for b in $list; do
     tmp=$proj/tmp
     rm -rf "$tmp"
     mkdir -p "$tmp"
+    # A program that hangs fails after RELIFT_CHECK_TIMEOUT seconds (default 120; the Go programs and
+    # the cold mode get four times that) instead of holding its build slot for ever: exit 124.
+    limit=${RELIFT_CHECK_TIMEOUT:-120}
+    case $b in go_*) limit=$((limit * 4)) ;; esac
+    [ "$mode" = cold ] && limit=$((limit * 2))
     rm -f "$proj/self-written.log"
-    (cd "$tmp" && env TMPDIR="$tmp" RELIFT_SELF_WRITE_LOG="$proj/self-written.log" $envs "$exe" "$@" >"$proj/stdout" 2>"$proj/stderr")
+    (cd "$tmp" && env TMPDIR="$tmp" RELIFT_SELF_WRITE_LOG="$proj/self-written.log" $envs timeout -k 5 "$limit" "$exe" "$@" >"$proj/stdout" 2>"$proj/stderr")
     code=$?
     if [ -s "$proj/self-written.log" ]; then
         # A lifted function wrote its own code: the run stopped there and
@@ -122,13 +128,14 @@ for b in $list; do
         fi
         rm -rf "$tmp"
         mkdir -p "$tmp"
-        (cd "$tmp" && env TMPDIR="$tmp" $envs "$exe" "$@" >"$proj/stdout" 2>"$proj/stderr")
+        (cd "$tmp" && env TMPDIR="$tmp" $envs timeout -k 5 "$limit" "$exe" "$@" >"$proj/stdout" 2>"$proj/stderr")
         code=$?
     elif [ -f "$dir/self_write" ]; then
         echo "FAIL $tag: the program has a self_write file but no lifted function wrote its own code"
         failed=1
         continue
     fi
+    [ "$code" = 124 ] && echo "HANG $tag: no exit after ${limit} s, killed"
     want=$dir/expected$sfx.stdout
     [ "$sfx" = .x86_64 ] && [ "${b##*.}" = dyn ] && [ -f "$dir/expected.x86_64.dyn.stdout" ] && want=$dir/expected.x86_64.dyn.stdout
     [ "$sfx" = .ppc ] && [ "${b##*.}" = dyn ] && [ -f "$dir/expected.ppc.dyn.stdout" ] && want=$dir/expected.ppc.dyn.stdout
