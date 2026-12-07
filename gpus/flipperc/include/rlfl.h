@@ -96,6 +96,8 @@ typedef struct rlfl_copy {
 /** @brief How the fragment programs reach the EFB, which they blend themselves (rlfl_set_pe). Each mode uses two
  *  R32_UINT images, colour then depth, at descriptor bindings 9 and 10. */
 typedef enum rlfl_pe {
+    /** @brief Colour attachments 0 and 1, read as input attachments 0 and 1 in rasterization order. */
+    RLFL_PE_FETCH = 1,
     /** @brief Storage images in a fragment shader pixel interlock (ordered). */
     RLFL_PE_INTERLOCK = 2,
     /** @brief Storage images; the host separates primitives that may share a pixel with barriers. */

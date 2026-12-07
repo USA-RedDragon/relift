@@ -410,6 +410,10 @@ type Lanes = [u32; 4];
 /// bits) and the depth (24 bits), bindings 9 and 10.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Pe {
+    /// Framebuffer fetch: the images are colour attachments 0 and 1 read
+    /// as input attachments 0 and 1 in rasterization order
+    /// (VK_EXT_rasterization_order_attachment_access).
+    Fetch,
     /// Storage images inside a pixel interlock in primitive order
     /// (VK_EXT_fragment_shader_interlock).
     Interlock,
@@ -706,12 +710,16 @@ pub fn fragment(c: &Config, pe: Pe) -> Result<Vec<u32>, Unsupported> {
 /// The EFB's two images as the fragment program reaches them ([`Pe`]).
 struct Efb {
     pe: Pe,
-    /// The colour and depth storage image variables, bindings 9 and 10.
+    /// The colour and depth image variables (storage images or input
+    /// attachments), bindings 9 and 10.
     img: [u32; 2],
+    /// Fetch: the colour attachment outputs, locations 0 and 1.
+    out: [u32; 2],
     img_ty: u32,
 }
 
 /// SPIR-V numbers the EFB access needs.
+const CAP_INPUT_ATTACHMENT: u32 = 40;
 const CAP_PIXEL_INTERLOCK: u32 = 5378;
 const MODE_PIXEL_INTERLOCK_ORDERED: u32 = 5366;
 const OP_BEGIN_INTERLOCK: u16 = 5364;
@@ -719,8 +727,10 @@ const OP_END_INTERLOCK: u16 = 5365;
 const OP_EXTENSION: u16 = 10;
 const OP_IMAGE_READ: u16 = 98;
 const OP_IMAGE_WRITE: u16 = 99;
+const DECO_INPUT_ATTACHMENT_INDEX: u32 = 43;
 const DECO_COHERENT: u32 = 23;
 const DIM_2D: u32 = 1;
+const DIM_SUBPASS: u32 = 6;
 const FORMAT_R32UI: u32 = 33;
 /// The EFB's first binding.
 pub const EFB_BINDING: u32 = 9;
@@ -728,19 +738,28 @@ pub const EFB_BINDING: u32 = 9;
 impl Efb {
     fn declare(g: &mut G, pe: Pe) -> Efb {
         let u = g.u;
-        if pe == Pe::Interlock {
-            inst(&mut g.m.caps, op::CAPABILITY, &[CAP_PIXEL_INTERLOCK]);
-            let mut a = Vec::new();
-            a.extend(str_words("SPV_EXT_fragment_shader_interlock"));
-            let mut words = Vec::new();
-            inst(&mut words, OP_EXTENSION, &a);
-            words.extend_from_slice(&g.m.ext);
-            g.m.ext = words;
-            g.frag_modes.push(MODE_PIXEL_INTERLOCK_ORDERED);
-        }
-        let img_ty = g.m.t_image([u, DIM_2D, 0, 0, 0, 2, FORMAT_R32UI]);
+        let img_ty = match pe {
+            Pe::Fetch => {
+                inst(&mut g.m.caps, op::CAPABILITY, &[CAP_INPUT_ATTACHMENT]);
+                g.m.t_image([u, DIM_SUBPASS, 0, 0, 0, 2, 0])
+            }
+            Pe::Interlock | Pe::Ordered => {
+                if pe == Pe::Interlock {
+                    inst(&mut g.m.caps, op::CAPABILITY, &[CAP_PIXEL_INTERLOCK]);
+                    let mut a = Vec::new();
+                    a.extend(str_words("SPV_EXT_fragment_shader_interlock"));
+                    let mut words = Vec::new();
+                    inst(&mut words, OP_EXTENSION, &a);
+                    words.extend_from_slice(&g.m.ext);
+                    g.m.ext = words;
+                    g.frag_modes.push(MODE_PIXEL_INTERLOCK_ORDERED);
+                }
+                g.m.t_image([u, DIM_2D, 0, 0, 0, 2, FORMAT_R32UI])
+            }
+        };
         let mut img = [0; 2];
-        for (k, out) in img.iter_mut().enumerate() {
+        let mut out = [0; 2];
+        for k in 0..2 {
             let v = g.var(UNIFORM_CONSTANT, img_ty);
             g.m.deco(v, DECO_SET, &[0]);
             g.m.deco(v, DECO_BINDING, &[EFB_BINDING + k as u32]);
@@ -749,14 +768,31 @@ impl Efb {
                 // them, not a cached copy.
                 g.m.deco(v, DECO_COHERENT, &[]);
             }
-            *out = v;
+            if pe == Pe::Fetch {
+                g.m.deco(v, DECO_INPUT_ATTACHMENT_INDEX, &[k as u32]);
+                let o = g.var(OUTPUT, u);
+                g.m.deco(o, DECO_LOCATION, &[k as u32]);
+                out[k] = o;
+            }
+            img[k] = v;
         }
-        Efb { pe, img, img_ty }
+        Efb {
+            pe,
+            img,
+            out,
+            img_ty,
+        }
     }
 
     fn coord(&self, g: &mut G, x: u32, y: u32) -> u32 {
         let v2i = g.m.t_vec(g.i, 2);
-        g.e(op::COMPOSITE_CONSTRUCT, v2i, &[x, y])
+        if self.pe == Pe::Fetch {
+            // A subpass read's coordinate must be the constant (0, 0).
+            let z = g.ci(0);
+            g.m.c_composite(v2i, &[z, z])
+        } else {
+            g.e(op::COMPOSITE_CONSTRUCT, v2i, &[x, y])
+        }
     }
 
     /// Image `k`'s word at (x, y), as a signed integer (24 bits used).
@@ -771,6 +807,10 @@ impl Efb {
 
     fn write(&self, g: &mut G, k: usize, x: u32, y: u32, v: u32) {
         let w = g.e(op::BITCAST, g.u, &[v]);
+        if self.pe == Pe::Fetch {
+            g.m.emit_void(op::STORE, &[self.out[k], w]);
+            return;
+        }
         let uv4 = g.m.t_vec(g.u, 4);
         let z = g.cu(0);
         let t = g.e(op::COMPOSITE_CONSTRUCT, uv4, &[w, z, z, z]);
