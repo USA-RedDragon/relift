@@ -17,6 +17,7 @@ fi
 # A player package has no debug server (RL_NO_DEBUG_STUB), and iOS never has one: everything still builds and links.
 make -C runtime -j"$jobs" CC=clang CFLAGS=-DRL_NO_DEBUG_STUB BUILD=build/host-nostub libs all
 python3 -I runtime/tools/test_offcpu.py
+python3 -I runtime/tools/test_win_profdiff.py
 if [ "$(uname -s)" = Linux ]; then
   RELIFT_HOST_PAGE=16384 make -C runtime test CC=clang
 fi
