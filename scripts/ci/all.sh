@@ -50,7 +50,7 @@
 # builds), as relift-ci and relift-ci/target. The run refuses to start when
 # the disk of CI_WORK, of the target dir or of / has under CI_MIN_FREE_GB
 # (default 40) GB free: a full run writes tens of GB, and a full / stops the
-# whole machine.
+# whole machine. A read-only / is not checked.
 main() {
   case ${1:-} in
     -h | --help)
@@ -74,7 +74,11 @@ main() {
 
   local min=${CI_MIN_FREE_GB:-40} d free
   mkdir -p "${CARGO_TARGET_DIR:-$ROOT/target}"
-  for d in "$CI_WORK" "${CARGO_TARGET_DIR:-$ROOT/target}" /; do
+  # / is checked unless it is mounted read-only (an image-based host such as
+  # an immutable OS has no space there to run out of; its work dirs are checked).
+  local root=/
+  awk '$2 == "/" { ro = ($4 ~ /(^|,)ro(,|$)/) } END { exit !ro }' /proc/self/mounts 2>/dev/null && root=
+  for d in "$CI_WORK" "${CARGO_TARGET_DIR:-$ROOT/target}" $root; do
     free=$(df -Pk "$d" | awk 'NR == 2 { print int($4 / 1048576) }')
     if [ "$free" -lt "$min" ]; then
       echo "all.sh: refused: $d has $free GB free, under $min GB (CI_MIN_FREE_GB); free space first" >&2
