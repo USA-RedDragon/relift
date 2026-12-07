@@ -37,6 +37,11 @@ pub struct Description<'a> {
     /// The dynamic linker the kernel maps (`/usr/lib/dyld`, the slice the
     /// build lifts), its file, and how far above its linked address it loads.
     pub dyld: (&'a MachO, &'a [u8], u64),
+    /// The code ranges of an x86_64 program, guest `[lo, hi)` per image,
+    /// for the dispatch table's code windows; empty for arm64.
+    pub code_ranges: &'a [(u64, u64)],
+    /// Whether the program is the x86_64 slice (the runtime's x64 layer).
+    pub x64: bool,
 }
 
 fn c_string(s: &str) -> String {
@@ -87,7 +92,11 @@ fn segments_c(t: &mut String, name: &str, m: &MachO, bias: u64) -> usize {
 /// `program.c` for the executable `m` whose file is `file`, and the file's
 /// blob (`program.bin` and its `.c`).
 pub fn program_files(m: &MachO, file: &[u8], d: &Description<'_>) -> Vec<ProgramFile> {
-    let mut t = String::from("#include <stdint.h>\n#include \"macos.h\"\n#include \"arm64.h\"\n");
+    let mut t = String::from(if d.x64 {
+        "#include <stdint.h>\n#include \"macos.h\"\n#include \"x64.h\"\n"
+    } else {
+        "#include <stdint.h>\n#include \"macos.h\"\n#include \"arm64.h\"\n"
+    });
     for u in d.units {
         let _ = writeln!(t, "extern const rl_unit {u};");
     }
@@ -102,6 +111,13 @@ pub fn program_files(m: &MachO, file: &[u8], d: &Description<'_>) -> Vec<Program
         " };\nextern const uint8_t rl_macos_file[];\nextern const uint8_t rl_macos_dyld[];\n",
     );
     let segs = segments_c(&mut t, "segments", m, 0);
+    if !d.code_ranges.is_empty() {
+        t.push_str("static const uint64_t code_ranges[] = {");
+        for (lo, hi) in d.code_ranges {
+            let _ = write!(t, " UINT64_C({lo:#x}), UINT64_C({hi:#x}),");
+        }
+        t.push_str(" };\n");
+    }
     let (dm, dfile, bias) = d.dyld;
     let dsegs = segments_c(&mut t, "dyld_segments", dm, bias);
     let _ = write!(
@@ -113,8 +129,8 @@ pub fn program_files(m: &MachO, file: &[u8], d: &Description<'_>) -> Vec<Program
          \x20   .code_lo = UINT64_C({:#x}),\n    .code_hi = UINT64_C({:#x}),\n    .units = units,\n\
          \x20   .unit_count = {}u,\n    .image_id = image_id,\n    .dyld = rl_macos_dyld,\n\
          \x20   .dyld_size = UINT64_C({:#x}),\n    .dyld_segments = dyld_segments,\n    .dyld_segment_count = {}u,\n\
-         \x20   .dyld_entry = UINT64_C({:#x}),\n}};\nRL_TEXT_BOUNDS_DEFINE()\n\
-         int main(int argc, char **argv)\n{{\n    rl_arm64_set_trampoline(1);\n    return rl_macos_main(&rl_program, argc, argv);\n}}\n",
+         \x20   .dyld_entry = UINT64_C({:#x}),\n{}}};\nRL_TEXT_BOUNDS_DEFINE()\n\
+         int main(int argc, char **argv)\n{{\n{}    return rl_macos_main(&rl_program, argc, argv);\n}}\n",
         bytes_c(&d.cache_uuid),
         bytes_c(&d.image_id),
         c_string(d.name),
@@ -130,6 +146,19 @@ pub fn program_files(m: &MachO, file: &[u8], d: &Description<'_>) -> Vec<Program
         dfile.len(),
         dsegs,
         dm.object.entry.wrapping_add(bias),
+        if d.code_ranges.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "    .code_ranges = code_ranges,\n    .code_range_count = {}u,\n",
+                d.code_ranges.len()
+            )
+        },
+        if d.x64 {
+            "    rl_x64_set_trampoline(1);\n"
+        } else {
+            "    rl_arm64_set_trampoline(1);\n"
+        },
     );
     vec![
         ProgramFile {

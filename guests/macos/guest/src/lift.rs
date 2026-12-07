@@ -7,9 +7,45 @@
 //! rely on the host stack.
 
 use relift_analyze::{Insn, discover};
-use relift_cpu_arm64::frontend::Arm64;
 use relift_emit::{File, Options};
 use relift_guest::{Frontend, LiftFailure, Module};
+
+/// The x86-64 frontend an x86_64 slice lifts with.
+pub use relift_cpu_x86::X64;
+
+/// The x86-64 CPU's features as the lifter takes them, for what the
+/// runtime advertises (commpage, `hw.optional`).
+pub use relift_cpu_x86::features as x86_features;
+
+/// A frontend a Mac program lifts with: the A64 one (arm64 and arm64e
+/// slices) or the x86-64 one (x86_64 slices), and how it reads the raw
+/// instruction word the emitter records.
+pub trait Target: Frontend + Sync {
+    /// The raw instruction word at `pc`, for the emitter's reports (0 when
+    /// unreadable).
+    fn raw(&self, module: &Module, pc: u64) -> u64;
+}
+
+impl Target for relift_cpu_arm64::frontend::Arm64 {
+    fn raw(&self, module: &Module, pc: u64) -> u64 {
+        module.bytes_at(pc).and_then(|b| b.get(..4)).map_or(0, |w| {
+            u64::from(u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
+        })
+    }
+}
+
+impl Target for relift_cpu_x86::X64 {
+    /// Up to the first eight bytes of the instruction, big-endian, as the
+    /// Linux guest records x86-64 code.
+    fn raw(&self, module: &Module, pc: u64) -> u64 {
+        module.bytes_at(pc).map_or(0, |b| {
+            let mut w = [0u8; 8];
+            let n = b.len().min(8);
+            w[..n].copy_from_slice(&b[..n]);
+            u64::from_be_bytes(w)
+        })
+    }
+}
 
 /// The C symbol of the unit of image `index`.
 pub fn unit_symbol(index: usize) -> String {
@@ -46,17 +82,10 @@ pub struct Lifted {
 /// Takes each emitted file with the index of its image.
 pub type Sink<'s> = dyn Fn(usize, File) + Sync + 's;
 
-/// The raw instruction word at `pc`, for the emitter's reports.
-fn raw(module: &Module, pc: u64) -> u64 {
-    module.bytes_at(pc).and_then(|b| b.get(..4)).map_or(0, |w| {
-        u64::from(u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
-    })
-}
-
 /// Lifts and emits every module of `modules` with the frontend `fe`; the
 /// files go to `sink`, the units identify the program by `image_id`.
-pub fn lift_images(
-    fe: &Arm64,
+pub fn lift_images<F: Target>(
+    fe: &F,
     modules: &[Module],
     image_id: [u8; 32],
     sink: &Sink<'_>,
@@ -65,8 +94,8 @@ pub fn lift_images(
     relift_proc::workers::parallel(&indexed, |&i| lift_one(fe, &modules[i], i, image_id, sink))
 }
 
-fn lift_one(
-    fe: &Arm64,
+fn lift_one<F: Target>(
+    fe: &F,
     module: &Module,
     index: usize,
     image_id: [u8; 32],
@@ -100,7 +129,7 @@ fn lift_one(
             pads: f.pads.clone(),
         })
         .collect();
-    let rawf = |pc: u64| raw(module, pc);
+    let rawf = |pc: u64| fe.raw(module, pc);
     let lend = |ks: &[usize], each: &mut dyn FnMut(usize, &relift_emit::Function<'_>)| {
         for &k in ks {
             let f = funcs[k];

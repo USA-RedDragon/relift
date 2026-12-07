@@ -68,6 +68,14 @@ typedef struct rl_macos_program {
     uint32_t dyld_segment_count;
     /** @brief Its entry, the program counter of its LC_UNIXTHREAD where it loads: where the kernel starts the process. */
     uint64_t dyld_entry;
+    /**
+     * @brief The x86_64 program's code ranges, pairs of guest [lo, hi) (each image's text): the dispatch table covers
+     * only the code windows they touch (rl_dispatch_windows). NULL and 0 for an arm64 program, whose table spans
+     * code_lo to code_hi.
+     */
+    const uint64_t *code_ranges;
+    /** @brief Number of ranges. */
+    uint32_t code_range_count;
 } rl_macos_program;
 
 /** @brief Starts the program with the host's arguments; returns its exit status. */

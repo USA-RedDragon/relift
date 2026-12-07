@@ -43,7 +43,7 @@ bool mac_get_str(char *buf, uint64_t at, size_t n)
     for (size_t i = 0; i + 1 < n; i++) {
         if (!rl_vm_contains(&mac.vm, at + i, 1))
             return false;
-        buf[i] = (char)mac.vm.base[at + i];
+        buf[i] = (char)*mac_host(at + i);
         if (!buf[i])
             return true;
     }
@@ -51,17 +51,18 @@ bool mac_get_str(char *buf, uint64_t at, size_t n)
     return true;
 }
 
-static void log_call(const char *kind, const char *name, int64_t nr, const uint64_t a[8])
+void mac_log_call(const char *kind, const char *name, int64_t nr, const uint64_t a[8])
 {
     rl_log(RL_LOG_INFO, "macos", "%s %lld %s (0x%llx, 0x%llx, 0x%llx, 0x%llx)", kind, (long long)nr, name ? name : "?",
            (unsigned long long)a[0], (unsigned long long)a[1], (unsigned long long)a[2], (unsigned long long)a[3]);
 }
 
+#if !defined(RL_MAC_X64)
 static int bsd_call(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8])
 {
     bool trace = rl_cfg()->trace_os;
     if (trace)
-        log_call("bsd", mac_bsd_name(nr), nr, a);
+        mac_log_call("bsd", mac_bsd_name(nr), nr, a);
     uint64_t r[2] = { 0, 0 };
     int pend = 0;
     int err = mac_bsd(c, mem, nr, a, r, &pend);
@@ -90,7 +91,7 @@ int rl_svc(rl_ctx *c, uint8_t *mem, uint32_t imm)
         a[i] = c->x[i];
     if ((uint32_t)c->x[16] == PLATFORM_CALL) {
         if (rl_cfg()->trace_os)
-            log_call("platform", "platform_syscall", (int64_t)c->x[3], a);
+            mac_log_call("platform", "platform_syscall", (int64_t)c->x[3], a);
         if (c->x[3] == 2)
             c->tpidrro_el0 = c->x[0];
         else if (c->x[3] == 3)
@@ -112,7 +113,7 @@ int rl_svc(rl_ctx *c, uint8_t *mem, uint32_t imm)
         return RL_OK;
     }
     if (rl_cfg()->trace_os)
-        log_call("mach", mac_mach_name(t), nr, a);
+        mac_log_call("mach", mac_mach_name(t), nr, a);
     c->x[0] = mac_mach(c, mem, t, a);
     if (rl_cfg()->trace_os)
         rl_log(RL_LOG_INFO, "macos", "  = 0x%llx", (unsigned long long)c->x[0]);
@@ -121,8 +122,10 @@ int rl_svc(rl_ctx *c, uint8_t *mem, uint32_t imm)
 
 static void put8(uint64_t at, uint8_t v) { rl_vm_kernel_write(&mac.vm, at, &v, 1); }
 static void put16(uint64_t at, uint16_t v) { rl_vm_kernel_write(&mac.vm, at, &v, 2); }
-static void put32(uint64_t at, uint32_t v) { rl_vm_kernel_write(&mac.vm, at, &v, 4); }
-static void put64(uint64_t at, uint64_t v) { rl_vm_kernel_write(&mac.vm, at, &v, 8); }
+#endif
+
+static inline void put32(uint64_t at, uint32_t v) { rl_vm_kernel_write(&mac.vm, at, &v, 4); }
+static inline void put64(uint64_t at, uint64_t v) { rl_vm_kernel_write(&mac.vm, at, &v, 8); }
 
 /**
  * @brief The commpage's CPU capability bits (cpu_capabilities.h). The feature bits are relift's macOS CPU profile
@@ -131,6 +134,7 @@ static void put64(uint64_t at, uint64_t v) { rl_vm_kernel_write(&mac.vm, at, &v,
  * instruction's meaning: 128-byte cache lines, TLS in TPIDRRO_EL0 (kFastThreadLocalStorage), WFE events, and 8 CPUs
  * as hw.ncpu on the Mac the sysctl table was read from.
  */
+#if !defined(RL_MAC_X64)
 #define CAPS_MACHINE (0x40ull | 0x80ull | 0x1000ull | (8ull << 16))
 
 /** @brief USER_TIMEBASE_SPEC: mach_absolute_time reads CNTVCT_EL0 (not CNTVCTSS_EL0 or Apple's ACNTVCT). */
@@ -164,6 +168,8 @@ void mac_commpage(void)
         rl_vm_set(&mac.vm, b, MAC_PAGE, RL_VM_R, 1, RL_VM_KEEP);
     }
 }
+
+#endif
 
 uint32_t mac_new_port(void)
 {
@@ -305,11 +311,18 @@ static uint64_t t_mach_msg2(rl_ctx *c, const uint64_t a[8])
     return mac_mach_msg2(c, a);
 }
 
+/** @brief mach_timebase_info: 125/3 (24 MHz ticks) on Apple silicon; 1/1 for an x86_64 process, whose ticks are
+ * nanoseconds (rdtsc and the commpage's scale, runtime/tools/macos/x86cap.c). */
 static uint64_t t_timebase_info(rl_ctx *c, const uint64_t a[8])
 {
     (void)c;
+#if defined(RL_MAC_X64)
+    put32(a[0], 1);
+    put32(a[0] + 4, 1);
+#else
     put32(a[0], 125);
     put32(a[0] + 4, 3);
+#endif
     return 0;
 }
 

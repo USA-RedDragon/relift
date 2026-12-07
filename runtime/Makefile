@@ -246,6 +246,11 @@ MACOS_SRCS := $(wildcard guests/macos/*.c)
 MACOS_HDRS := $(ARM64_HDRS) $(wildcard guests/macos/*.h)
 MACOS_INC := $(ARM64_INC) -Iguests/macos
 MACOS_TEST_SRCS := $(wildcard guests/macos/tests/*.c)
+# The x86_64 Mac guest: the same layer built for the x64 CPU behind the address table and code windows.
+MACOS_X64_SRCS := $(MACOS_SRCS) $(wildcard cpus/x64/*.c)
+MACOS_X64_INC := $(CORE_INC) -Icpus/x64/include -Icpus/x64 -Iguests/macos
+MACOS_X64_DEFS := -DRL_MAC_X64 -DRL_ADDR_TABLE -DRL_CODE_WINDOWS
+MACOS_X64_TEST_SRCS := $(wildcard guests/macos/tests/x64/*.c)
 SMS_TEST_SRCS := $(wildcard guests/sms/tests/*.c)
 SMS_TOOL_SRCS := $(wildcard guests/sms/tests/tool/*.c)
 N64_TEST_SRCS := $(wildcard guests/n64/tests/*.c)
@@ -296,6 +301,9 @@ LINUX_X64_TEST_OBJS := $(call x64obj,$(LINUX_X64_TEST_SRCS))
 ppcobj = $(patsubst %.c,$(BUILD)/obj-ppc/%.o,$(1))
 LINUX_PPC_OBJS := $(call ppcobj,$(LINUX_PPC_SRCS))
 LINUX_PPC_TEST_OBJS := $(call ppcobj,$(LINUX_PPC_TEST_SRCS))
+macx64obj = $(patsubst %.c,$(BUILD)/obj-macx64/%.o,$(1))
+MACOS_X64_OBJS := $(call macx64obj,$(MACOS_X64_SRCS))
+MACOS_X64_TEST_OBJS := $(call macx64obj,$(MACOS_X64_TEST_SRCS))
 SMS_OBJS := $(call obj,$(SMS_SRCS))
 SMS_TEST_OBJS := $(call obj,$(SMS_TEST_SRCS))
 SMS_TOOL_OBJS := $(call obj,$(SMS_TOOL_SRCS))
@@ -384,6 +392,7 @@ MACOS_TESTS := $(BUILD)/macos_tests
 LINUX_I386_TESTS := $(if $(and $(findstring linux,$(MACHINE)),$(if $(ANDROID),,1)),$(BUILD)/linux_i386_tests)
 LINUX_X64_TESTS := $(BUILD)/linux_x64_tests
 LINUX_PPC_TESTS := $(BUILD)/linux_ppc_tests
+MACOS_X64_TESTS := $(BUILD)/macos_x64_tests
 SMS_TESTS := $(BUILD)/sms_tests
 SMS_PSG_SCRIPT := $(BUILD)/sms_psg_script
 SMS_YM2413_SCRIPT := $(BUILD)/sms_ym2413_script
@@ -395,7 +404,7 @@ NDSR_TESTS := $(BUILD)/nds_run_tests
 NDS_TESTS := $(BUILD)/nds_tests
 VK_PRESENT := $(BUILD)/vk_present
 VK_CHECK := $(BUILD)/relift_compile_check
-TESTS := $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(MACOS_TESTS) $(VK_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(SMS_PSG_SCRIPT) $(SMS_YM2413_SCRIPT) $(NDS_TESTS) $(NDSR_TESTS) $(VK_PRESENT)
+TESTS := $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(VK_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(SMS_PSG_SCRIPT) $(SMS_YM2413_SCRIPT) $(NDS_TESTS) $(NDSR_TESTS) $(VK_PRESENT)
 CRASH_OBJS := $(call obj,core/crash.c core/crash_posix.c core/crash_win.c) $(FIBER_OBJS)
 CRASH_TEST_OBJS := $(call obj,core/tests/crash/crash_test.c)
 CRASH_TEST := $(BUILD)/crash_test$(EXE)
@@ -561,6 +570,10 @@ $(LINUX_PPC_OBJS) $(LINUX_PPC_TEST_OBJS): $(BUILD)/obj-ppc/%.o: %.c $(wildcard g
 $(LINUX_X64_OBJS) $(LINUX_X64_TEST_OBJS): $(BUILD)/obj-x64/%.o: %.c $(wildcard guests/linux/*.h) $(X64_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(LINUX_X64_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+
+$(MACOS_X64_OBJS) $(MACOS_X64_TEST_OBJS): $(BUILD)/obj-macx64/%.o: %.c $(wildcard guests/macos/*.h) $(X64_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(MACOS_X64_INC) $(RUNNER_INC) $(MACOS_X64_DEFS) $(CFLAGS) -c $< -o $@
 
 $(SMS_OBJS): $(BUILD)/obj/%.o: %.c $(SMS_HDRS)
 	@mkdir -p $(dir $@)
@@ -739,6 +752,7 @@ $(MACOS_TESTS): $(MACOS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM64_OBJS) $(M
 $(LINUX_I386_TESTS): $(LINUX_I386_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(LINUX_I386_OBJS)
 $(LINUX_X64_TESTS): $(LINUX_X64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(LINUX_X64_OBJS)
 $(LINUX_PPC_TESTS): $(LINUX_PPC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(LINUX_PPC_OBJS)
+$(MACOS_X64_TESTS): $(MACOS_X64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MACOS_X64_OBJS)
 $(SMS_TESTS): $(SMS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SMS_OBJS)
 $(SMS_PSG_SCRIPT): $(BUILD)/obj/guests/sms/tests/tool/psg_script.o $(SMS_OBJS)
 $(SMS_YM2413_SCRIPT): $(BUILD)/obj/guests/sms/tests/tool/ym2413_script.o $(SMS_OBJS)
@@ -829,7 +843,7 @@ test-portable: $(PORTABLE)
 	$(abspath $(CRASH_TEST))
 	$(abspath $(FIBER_TESTS))
 
-TEST_RUN := $(CRASH_TEST) $(FIBER_TESTS) $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(MACOS_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(NDS_TESTS) $(NDSR_TESTS)
+TEST_RUN := $(CRASH_TEST) $(FIBER_TESTS) $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(NDS_TESTS) $(NDSR_TESTS)
 
 test: export RELIFT_VIDEO := headless
 test: export RELIFT_REPORT_DIR := $(abspath $(BUILD))/reports

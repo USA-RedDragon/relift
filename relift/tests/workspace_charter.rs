@@ -761,10 +761,11 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-macos",
-        why: "the macOS guest: Mach-O programs and shared-cache images lifted per image, over the Mach-O and cache readers, the ARM64 frontend and discovery",
+        why: "the macOS guest: Mach-O programs and shared-cache images lifted per image, over the Mach-O and cache readers, the ARM64 and x86-64 frontends and discovery",
         normal: &[
             "relift-analyze",
             "relift-cpu-arm64",
+            "relift-cpu-x86",
             "relift-emit",
             "relift-guest",
             "relift-macos-formats",

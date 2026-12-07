@@ -1927,6 +1927,7 @@ version = "0.1.0"
 dependencies = [
  "relift-analyze",
  "relift-cpu-arm64",
+ "relift-cpu-x86",
  "relift-emit",
  "relift-guest",
  "relift-macos-formats",

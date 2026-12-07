@@ -1,0 +1,175 @@
+/**
+ * @file test_macos_x64.c
+ * @brief The x86_64 Mac layer (RL_MAC_X64): the space of two far 64 GiB slots behind the address table, the commpage
+ * an x86_64 process reads on the Mac (runtime/tools/macos/x86cap.c), and `syscall` by class: BSD calls with the
+ * carry flag (close of a bad descriptor answers EBADF with the carry set, as on the Mac: ref x86page.txt), the
+ * indirect call, Mach traps, the GS base call, and ENOSYS for a class the kernel does not have.
+ */
+#include "mac_priv.h"
+#include "runner.h"
+
+#include <string.h>
+#include <unistd.h>
+
+static const rl_guest_desc x64_guest = {
+    .name = "macos-x64-test",
+    .page_size = MAC_PAGE,
+    .address_bits = MAC_VA_BITS,
+    .tick_hz = 1000000000,
+};
+
+static rl_ctx *g_ctx;
+
+/** @brief A fresh x86_64 Mac space (slots 0 and 0x7ff), the commpage, the trap hook and a thread with a stack in g_ctx. */
+static void make_space(void)
+{
+    rl_units_reset();
+    memset(&mac, 0, sizeof mac);
+    mac.heap_next = MAC_HEAP_LO;
+    mac.next_port = 0x1003;
+    for (int i = 0; i < 3; i++) {
+        mac.fds[i].used = true;
+        mac.fds[i].host = i;
+    }
+    CHECK_EQ(rl_core_init(&x64_guest, rl_x64_cpu()), 0);
+    static const uint16_t used[2] = { MAC_SLOT_LO, MAC_SLOT_HI };
+    CHECK_EQ(rl_vm_init_size(&mac.vm, 3ull << RL_SLOT_SHIFT, 0), 0);
+    CHECK_EQ(rl_vm_slots_init(&mac.vm, used, 2), 0);
+    rl_set_mem_base(mac.vm.base);
+    mac_commpage();
+    mac_x64_install();
+    CHECK_EQ(rl_vm_set(&mac.vm, MAC_STACK_TOP - MAC_STACK_SIZE, MAC_STACK_SIZE, RL_VM_RW, 1, RL_VM_FRESH), 0);
+    struct rl_thread *t = rl_thread_alloc();
+    CHECK(t != NULL);
+    g_ctx = t->ctx;
+    g_ctx->r[RL_X64_RSP] = MAC_STACK_TOP - 0x100;
+}
+
+/** @brief Sets up a space in the calling test; it fails the test when that fails. */
+#define SPACE()                                                                                                        \
+    g_ctx = NULL;                                                                                                      \
+    make_space();                                                                                                      \
+    CHECK(g_ctx != NULL);                                                                                              \
+    rl_ctx *c = g_ctx;                                                                                                 \
+    (void)c
+
+static void done(void)
+{
+    rl_thread_free(g_ctx->thread);
+    rl_vm_destroy(&mac.vm);
+    rl_units_reset();
+}
+
+static int sys(rl_ctx *c, uint64_t rax) { c->r[RL_X64_RAX] = rax; return rl_x64_trap(c, mac.vm.base, RL_X64_TRAP_SYSCALL); }
+
+TEST(the_x86_64_commpage_is_the_macs_with_nanosecond_ticks)
+{
+    SPACE();
+    char sig[16];
+    rl_vm_kernel_read(&mac.vm, sig, MAC_COMMPAGE, 16);
+    CHECK(memcmp(sig, "commpage 64-bit", 16) == 0);
+    uint64_t caps = 0;
+    uint16_t version = 0, line = 0;
+    uint32_t scale = 0, shift = 0, gen = 0, family = 0;
+    rl_vm_kernel_read(&mac.vm, &caps, MAC_COMMPAGE + 0x10, 8);
+    rl_vm_kernel_read(&mac.vm, &version, MAC_COMMPAGE + 0x1e, 2);
+    rl_vm_kernel_read(&mac.vm, &line, MAC_COMMPAGE + 0x26, 2);
+    rl_vm_kernel_read(&mac.vm, &family, MAC_COMMPAGE + 0x40, 4);
+    rl_vm_kernel_read(&mac.vm, &scale, MAC_COMMPAGE + 0x58, 4);
+    rl_vm_kernel_read(&mac.vm, &shift, MAC_COMMPAGE + 0x5c, 4);
+    rl_vm_kernel_read(&mac.vm, &gen, MAC_COMMPAGE + 0x68, 4);
+    /* The Mac's machine bits, and only features the build says relift lifts (none in this test build). */
+    CHECK_EQ(caps, 0x40000000000802a0ull);
+    CHECK_EQ(caps & 0x1000, 0);
+    uint32_t aes = 7;
+    CHECK(mac_x86_feature_sysctl("hw.optional.aes", &aes));
+    CHECK_EQ(aes, 0);
+    CHECK(!mac_x86_feature_sysctl("hw.memsize", &aes));
+    CHECK_EQ(version, 14);
+    CHECK_EQ(line, 64);
+    CHECK_EQ(family, 0x573b5eecu);
+    /* ns = ((tsc - 0) << 1) * 2^31 >> 32 = tsc: one tick per nanosecond, as rl_x86_rdtsc counts. */
+    CHECK_EQ(scale, 0x80000000u);
+    CHECK_EQ(shift, 1u);
+    CHECK_EQ(gen, 1u);
+    /* Read-only to the guest, and in slot 0x7ff, far from slot 0. */
+    CHECK(!rl_vm_host_writable(&mac.vm, MAC_COMMPAGE));
+    CHECK(rl_vm_contains(&mac.vm, MAC_COMMPAGE, MAC_PAGE));
+    CHECK(!mac_beyond_window(0x7ff800000000ull, MAC_PAGE));
+    CHECK(!mac_beyond_window(0x100000000ull, MAC_PAGE));
+    CHECK(mac_beyond_window(0x600000000000ull, MAC_PAGE));
+    CHECK(mac_beyond_window(0xfffff000ull + (1ull << 36), MAC_PAGE));
+    done();
+}
+
+TEST(syscall_classes_reach_bsd_mach_and_machdep)
+{
+    SPACE();
+    /* close(12345): EBADF with the carry set. */
+    c->r[RL_X64_RDI] = 12345;
+    CHECK_EQ(sys(c, 0x2000006), RL_OK);
+    CHECK_EQ(c->r[RL_X64_RAX], 9);
+    CHECK_EQ(c->cf, 1);
+    /* getpid: this process, the carry clear. */
+    c->cf = 1;
+    CHECK_EQ(sys(c, 0x2000014), RL_OK);
+    CHECK_EQ(c->r[RL_X64_RAX], (uint64_t)getpid());
+    CHECK_EQ(c->cf, 0);
+    /* The indirect call: syscall(SYS_close, 12345), its number in RDI and its arguments one register on. */
+    c->r[RL_X64_RDI] = 6;
+    c->r[RL_X64_RSI] = 12345;
+    CHECK_EQ(sys(c, 0x2000000), RL_OK);
+    CHECK_EQ(c->r[RL_X64_RAX], 9);
+    CHECK_EQ(c->cf, 1);
+    /* Mach traps by positive number: task_self_trap, mach_timebase_info (1/1 for x86_64). */
+    CHECK_EQ(sys(c, 0x100001c), RL_OK);
+    CHECK_EQ(c->r[RL_X64_RAX], 0x103);
+    uint64_t tb = MAC_STACK_TOP - 0x1000;
+    c->r[RL_X64_RDI] = tb;
+    CHECK_EQ(sys(c, 0x1000059), RL_OK);
+    CHECK_EQ(c->r[RL_X64_RAX], 0);
+    uint32_t nd[2] = { 0, 0 };
+    rl_vm_kernel_read(&mac.vm, nd, tb, 8);
+    CHECK_EQ(nd[0], 1u);
+    CHECK_EQ(nd[1], 1u);
+    /* thread_fast_set_cthread_self64 sets GS, where libpthread's TSD lives. */
+    c->r[RL_X64_RDI] = 0x310004000ull;
+    CHECK_EQ(sys(c, 0x3000003), RL_OK);
+    CHECK_EQ(c->gs_base, 0x310004000ull);
+    /* No class 7: ENOSYS with the carry set. */
+    c->cf = 0;
+    CHECK_EQ(sys(c, 0x7000001), RL_OK);
+    CHECK_EQ(c->r[RL_X64_RAX], 78);
+    CHECK_EQ(c->cf, 1);
+    done();
+}
+
+TEST(a_mach_trap_allocates_in_slot_0_through_guest_memory)
+{
+    SPACE();
+    /* _kernelrpc_mach_vm_allocate_trap reads and writes its address argument in guest memory. */
+    uint64_t at = MAC_STACK_TOP - 0x2000, zero = 0;
+    rl_vm_kernel_write(&mac.vm, at, &zero, 8);
+    c->r[RL_X64_RDI] = 0x103;
+    c->r[RL_X64_RSI] = at;
+    c->r[RL_X64_RDX] = 0x3000;
+    c->r[RL_X64_R10] = 1;
+    CHECK_EQ(sys(c, 0x100000a), RL_OK);
+    CHECK_EQ(c->r[RL_X64_RAX], 0);
+    uint64_t got = 0;
+    rl_vm_kernel_read(&mac.vm, &got, at, 8);
+    CHECK(got >= MAC_HEAP_LO && got < MAC_HEAP_HI);
+    CHECK(rl_vm_contains(&mac.vm, got, 0x3000));
+    done();
+}
+
+TEST(sgdt_and_sidt_read_as_on_the_mac)
+{
+    SPACE();
+    rl_u128 g = rl_x64_desc(0), i = rl_x64_desc(1);
+    CHECK_EQ((uint16_t)g, 0x97);
+    CHECK_EQ((uint64_t)(g >> 16), UINT64_MAX);
+    CHECK_EQ((uint16_t)i & 0xfff, 0);
+    CHECK_EQ((uint64_t)(i >> 16), 0);
+    done();
+}

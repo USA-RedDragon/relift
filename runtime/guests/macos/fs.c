@@ -98,7 +98,7 @@ int mac_getfsstat(uint64_t buf, uint64_t size, uint64_t r[2])
 {
     if (buf && !rl_vm_contains(&mac.vm, buf, size))
         return MAC_EFAULT;
-    int64_t got = mh_native_getfsstat(buf ? mac.vm.base + buf : NULL, buf ? size : 0);
+    int64_t got = mh_native_getfsstat(buf ? mac_host(buf) : NULL, buf ? size : 0);
     if (got != MH_NOT_NATIVE) {
         if (got < 0)
             return (int)-got;
@@ -251,7 +251,7 @@ int mac_getattrlist(const uint64_t a[8], uint64_t r[2])
         rl_vm_kernel_read(&mac.vm, al, a[1], sizeof al);
         if (!rl_vm_contains(&mac.vm, a[2], a[3]))
             return MAC_EFAULT;
-        int64_t got = mh_native_getattrlist(host, al, mac.vm.base + a[2], a[3], a[4]);
+        int64_t got = mh_native_getattrlist(host, al, mac_host(a[2]), a[3], a[4]);
         if (got != MH_NOT_NATIVE) {
             r[0] = 0;
             return got < 0 ? (int)-got : 0;
@@ -274,7 +274,7 @@ int mac_fgetattrlist(const uint64_t a[8], uint64_t r[2])
         rl_vm_kernel_read(&mac.vm, al, a[1], sizeof al);
         if (!rl_vm_contains(&mac.vm, a[2], a[3]))
             return MAC_EFAULT;
-        int64_t got = mh_native_fgetattrlist(f->host, al, mac.vm.base + a[2], a[3], a[4]);
+        int64_t got = mh_native_fgetattrlist(f->host, al, mac_host(a[2]), a[3], a[4]);
         if (got != MH_NOT_NATIVE) {
             r[0] = 0;
             return got < 0 ? (int)-got : 0;
@@ -295,7 +295,7 @@ int mac_fstatfs(uint64_t fd, uint64_t buf)
         return MAC_EFAULT;
     bool cache = !strcmp(f->path, MAC_CACHE_GUEST_PATH);
     if (!cache && !f->mem) {
-        int64_t got = mh_native_fstatfs(f->host, mac.vm.base + buf);
+        int64_t got = mh_native_fstatfs(f->host, mac_host(buf));
         if (got != MH_NOT_NATIVE)
             return got < 0 ? (int)-got : 0;
     }
@@ -335,7 +335,7 @@ int mac_getdirentries64(uint64_t fd, uint64_t buf, uint64_t size, uint64_t basep
     if (room > (1u << 20) || !rl_vm_contains(&mac.vm, buf, size))
         return MAC_EFAULT;
     int64_t base = 0;
-    int64_t got = mh_native_getdirentries(h, mac.vm.base + buf, size, &base);
+    int64_t got = mh_native_getdirentries(h, mac_host(buf), size, &base);
     if (got != MH_NOT_NATIVE) {
         if (got < 0)
             return (int)-got;
@@ -438,7 +438,7 @@ int mac_getattrlistbulk(const uint64_t a[8], uint64_t r[2])
         return MAC_ENOTDIR;
     if (size > (1u << 20) || !rl_vm_contains(&mac.vm, buf, size))
         return MAC_EFAULT;
-    int64_t native = mh_native_getattrlistbulk(h, al, mac.vm.base + buf, size, opts);
+    int64_t native = mh_native_getattrlistbulk(h, al, mac_host(buf), size, opts);
     if (native != MH_NOT_NATIVE) {
         if (native < 0)
             return (int)-native;

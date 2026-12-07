@@ -68,7 +68,14 @@ static bool fix_one(const mac_link *l, uint64_t loc, uint64_t v, uint64_t *out)
     uint64_t div = (v >> 32) & 0xffff;
     unsigned key = (unsigned)((v >> 49) & 3);
     uint64_t mod = (v >> 48) & 1 ? (loc & ~(0xffffull << 48)) | div << 48 : div;
+#if defined(RL_MAC_X64)
+    /* An x86_64 process has no arm64e pointers: dyld never passes this format to it. */
+    (void)mod;
+    (void)key;
+    *out = target;
+#else
     *out = mac_pac_sign(target, mod, key);
+#endif
     return true;
 }
 

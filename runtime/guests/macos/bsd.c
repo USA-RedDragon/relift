@@ -243,7 +243,7 @@ static int do_read(uint64_t fd, uint64_t buf, uint64_t n, int64_t off, uint64_t 
         r[0] = k;
         return 0;
     }
-    int64_t k = off >= 0 ? mh_pread(f->host, mac.vm.base + buf, n, (uint64_t)off) : mh_read(f->host, mac.vm.base + buf, n);
+    int64_t k = off >= 0 ? mh_pread(f->host, mac_host(buf), n, (uint64_t)off) : mh_read(f->host, mac_host(buf), n);
     if (k < 0)
         return (int)-k;
     r[0] = (uint64_t)k;
@@ -257,7 +257,7 @@ static int do_write(uint64_t fd, uint64_t buf, uint64_t n, uint64_t r[2])
         return D_EBADF;
     if (!rl_vm_contains(&mac.vm, buf, n))
         return D_EFAULT;
-    int64_t k = mh_write(f->host, mac.vm.base + buf, n);
+    int64_t k = mh_write(f->host, mac_host(buf), n);
     if (k < 0)
         return (int)-k;
     r[0] = (uint64_t)k;
@@ -292,7 +292,7 @@ static int do_mmap(const uint64_t a[8], uint64_t r[2])
             uint64_t k = off < f->size ? f->size - off : 0;
             rl_vm_kernel_write(&mac.vm, at, f->mem + off, k < len ? k : len);
         } else {
-            int64_t k = mh_pread(f->host, mac.vm.base + at, len, off);
+            int64_t k = mh_pread(f->host, mac_host(at), len, off);
             if (k < 0)
                 return (int)-k;
         }
@@ -365,6 +365,15 @@ static int sysctl_out(const void *v, uint64_t size, uint64_t old, uint64_t oldle
 
 bool mac_cpu_sysctl(const char *name, const void **v, uint32_t *size)
 {
+#if defined(RL_MAC_X64)
+    /* An x86_64 process gets the Mac's own answers (sysctl_table_x86.c), but the CPU features are relift's. */
+    static uint32_t val;
+    if (!mac_x86_feature_sysctl(name, &val))
+        return false;
+    *v = &val;
+    *size = 4;
+    return true;
+#else
     if (strcmp(name, "hw.optional.arm.caps") == 0) {
         *v = mac_cpu_caps;
         *size = sizeof mac_cpu_caps;
@@ -377,6 +386,7 @@ bool mac_cpu_sysctl(const char *name, const void **v, uint32_t *size)
             return true;
         }
     return false;
+#endif
 }
 
 /**
@@ -758,7 +768,7 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
     case 500:
         if (a[1] > 256)
             return D_EINVAL;
-        if (!rl_host_random(mac.vm.base + a[0], a[1]))
+        if (!rl_host_random(mac_host(a[0]), a[1]))
             return D_EINVAL;
         return 0;
     /* coverage: macos/bsd-syscalls 116 */
@@ -770,7 +780,7 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
             rl_vm_kernel_write(&mac.vm, a[0], t, 12);
         }
         if (a[2]) {
-            uint64_t now = rl_mrs_cntpct(c);
+            uint64_t now = mac_ticks(c);
             rl_vm_kernel_write(&mac.vm, a[2], &now, 8);
         }
         r[0] = 0;

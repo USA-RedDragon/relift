@@ -1,4 +1,4 @@
-//! The macOS stage: `relift import` of an arm64 Mach-O program (thin or fat)
+//! The macOS stage: `relift import` of an arm64 or x86_64 Mach-O program (thin or fat)
 //! with the player's dyld shared cache, `relift build` of a native program
 //! from it, and `relift run`.
 //!
@@ -36,6 +36,9 @@ const MANIFEST: &str = "macos.toml";
 
 const LAYERS: [&str; 3] = ["core", "cpus/arm64", "guests/macos"];
 
+/// The runtime directories an x86_64 slice compiles.
+const LAYERS_X64: [&str; 3] = ["core", "cpus/x64", "guests/macos"];
+
 const MACOS_LAYERS: Layers = Layers {
     dirs: &LAYERS,
     lifted_inc: &["core/include", "cpus/arm64/include", "guests/macos"],
@@ -54,6 +57,45 @@ const MACOS_LAYERS: Layers = Layers {
     rt_defines: data_tbi,
     ..Layers::BASE
 };
+
+/// The x86_64 slice: the macOS layer for the x64 CPU (`RL_MAC_X64`), its
+/// two far 64 GiB slots behind the address table (`RL_ADDR_TABLE`) and its
+/// code spread over the cache's subcaches dispatched through code windows
+/// (`RL_CODE_WINDOWS`), in lifted code and runtime alike.
+const MACOS_LAYERS_X64: Layers = Layers {
+    dirs: &LAYERS_X64,
+    lifted_inc: &["core/include", "cpus/x64/include", "guests/macos"],
+    rt_inc: &[
+        "core/include",
+        "core",
+        "cpus/x64/include",
+        "cpus/x64",
+        "guests/macos",
+    ],
+    lifted_opt: "-O0",
+    cache: "macos-runtime-x64",
+    cx16: true,
+    share_lifted: true,
+    lifted_defines: x64_defines,
+    rt_defines: x64_defines,
+    ..Layers::BASE
+};
+
+fn x64_defines(_: bool) -> Vec<String> {
+    let mut d: Vec<String> = ["-DRL_MAC_X64", "-DRL_ADDR_TABLE", "-DRL_CODE_WINDOWS"]
+        .map(String::from)
+        .to_vec();
+    // The CPU the lifter takes: the commpage and hw.optional advertise only it.
+    d.push(format!(
+        "-DRL_MAC_X86_CPUID_EDX={:#x}u",
+        lift::x86_features::edx()
+    ));
+    d.push(format!(
+        "-DRL_MAC_X86_CPUID_ECX={:#x}u",
+        lift::x86_features::ecx()
+    ));
+    d
+}
 
 /// `-DRL_ARM64_DATA_TBI` when the guest's address layout ignores the top
 /// byte of data addresses (`relift/arm64/abi.h`): the lifted code and the
@@ -92,14 +134,25 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// The cache's main file from `--sysroot`: the file itself, or the arm64e
-/// cache inside a folder.
+/// The cache's main file from `--sysroot`: the file itself, or the cache
+/// inside a folder (the arm64e one, else the x86_64 one).
 fn cache_file(root: &Path) -> PathBuf {
     if root.is_dir() {
-        root.join("dyld_shared_cache_arm64e")
+        let arm = root.join("dyld_shared_cache_arm64e");
+        let x86 = root.join("dyld_shared_cache_x86_64");
+        if !arm.is_file() && x86.is_file() {
+            x86
+        } else {
+            arm
+        }
     } else {
         root.to_path_buf()
     }
+}
+
+/// Whether a shared cache of `arch` (its header's) serves an x86_64 slice.
+fn x86_cache(arch: &str) -> bool {
+    arch.starts_with("x86_64")
 }
 
 /// The `relift.toml` import writes: the slice it chose is recorded, so the
@@ -169,9 +222,14 @@ pub fn import(
     })?;
     let flags_bytes =
         std::fs::read(&flags_path).map_err(|e| format!("{}: {e}", flags_path.display()))?;
-    let (s, thin) = slice::thin(&bytes, slice::Host::Arm64, None)
-        .or_else(|_| slice::thin(&bytes, slice::Host::this(), None))
-        .map_err(|e| format!("{}: {e}", path.display()))?;
+    // The cache picks the slice: an x86_64 cache runs the x86_64 slice.
+    let (s, thin) = if x86_cache(&cache.arch) {
+        slice::thin(&bytes, slice::Host::Arm64, Some("x86_64"))
+    } else {
+        slice::thin(&bytes, slice::Host::Arm64, None)
+            .or_else(|_| slice::thin(&bytes, slice::Host::this(), None))
+    }
+    .map_err(|e| format!("{}: {e}", path.display()))?;
     let m = macho::parse_macho(&thin).map_err(|e| format!("{}: {e}", path.display()))?;
     let roots: Vec<&str> = m.dylibs.iter().map(|d| d.name.as_str()).collect();
     let reached = images::reached(&cache, &roots)?;
@@ -312,15 +370,18 @@ pub fn build(
     let cdir = out.join("c");
     std::fs::create_dir_all(&cdir)?;
     let (s, thin) = slice::thin(&p.bytes, slice::Host::this(), p.slice.as_deref())?;
-    if s.cpu_type != macho::CPU_TYPE_ARM64 {
+    let x64 = s.cpu_type == macho::CPU_TYPE_X86_64;
+    let m = macho::parse_macho(&thin).map_err(|e| format!("{}: {e}", p.title))?;
+    let cache = Cache::open(&p.cache)?;
+    if x64 != x86_cache(&cache.arch) {
         return Err(format!(
-            "the {} slice needs the x86-64 frontend, which the macOS guest does not take yet; set game.slice = \"arm64\" or \"arm64e\"",
-            s.arch_name()
+            "the {} slice cannot run on the {} shared cache {}; import it again with the cache of its architecture",
+            s.arch_name(),
+            cache.arch,
+            p.cache.display()
         )
         .into());
     }
-    let m = macho::parse_macho(&thin).map_err(|e| format!("{}: {e}", p.title))?;
-    let cache = Cache::open(&p.cache)?;
     if hex(&cache.uuid) != p.cache_uuid {
         return Err(format!(
             "{} is not the shared cache the import read; run relift import again",
@@ -395,10 +456,14 @@ pub fn build(
     };
     let row = ui.row("lift");
     ui.begin(row, "lift");
-    let fe = relift_cpu_arm64::frontend::Arm64 {
-        cpu: cpu::apple_m2(),
+    let results = if x64 {
+        lift::lift_images(&lift::X64, &modules, id, &write)
+    } else {
+        let fe = relift_cpu_arm64::frontend::Arm64 {
+            cpu: cpu::apple_m2(),
+        };
+        lift::lift_images(&fe, &modules, id, &write)
     };
-    let results = lift::lift_images(&fe, &modules, id, &write);
     if let Some(e) = failed
         .into_inner()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -451,6 +516,16 @@ pub fn build(
         .unwrap_or(0)
         .div_ceil(0x4000)
         * 0x4000;
+    // An x86_64 program's code is the text of each image, far apart: the
+    // dispatch table covers only the windows it touches.
+    let code_ranges: Vec<(u64, u64)> = if x64 {
+        modules
+            .iter()
+            .map(|m| (m.base, m.base + m.image.len() as u64))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let mut uuid = [0u8; 16];
     uuid.copy_from_slice(&cache.uuid);
     let mut prog = Vec::new();
@@ -467,6 +542,8 @@ pub fn build(
             units: &units,
             image_id: id,
             dyld: (&dyld_file, &dyld_thin, dyld_bias),
+            code_ranges: &code_ranges,
+            x64,
         },
     ) {
         let path = cdir.join(&f.name);
@@ -486,7 +563,14 @@ pub fn build(
         &out,
         &cdir,
         (&files, &prog),
-        (&MACOS_LAYERS, &[]),
+        (
+            if x64 {
+                &MACOS_LAYERS_X64
+            } else {
+                &MACOS_LAYERS
+            },
+            &[],
+        ),
         (release, None),
         ui,
     )?;
