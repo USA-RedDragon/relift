@@ -448,24 +448,45 @@ TEST(nvn_pipe_cache_is_read_back_and_discarded_on_a_changed_header_or_body)
     }
     uint64_t written = nvn_pipe_cache_bytes();
     CHECK(written > 0);
+    char why[400];
+    uint64_t len = 0;
     nvn_pipe_init();
     CHECK_EQ(nvn_pipe_cache_bytes(), written);
+    CHECK(nvn_pipe_cache_read(path, &len, why, sizeof why));
+    CHECK_EQ(len, written);
     flip_byte(path, 8 + 64 + 3);
     nvn_pipe_init();
     CHECK_EQ(nvn_pipe_cache_bytes(), 0u);
+    CHECK(!nvn_pipe_cache_read(path, &len, why, sizeof why) && strstr(why, "another device or driver"));
     flip_byte(path, 8 + 64 + 3);
     nvn_pipe_init();
     CHECK_EQ(nvn_pipe_cache_bytes(), written);
     flip_byte(path, 200);
     nvn_pipe_init();
     CHECK_EQ(nvn_pipe_cache_bytes(), 0u);
+    CHECK(!nvn_pipe_cache_read(path, &len, why, sizeof why) && strstr(why, "checksum"));
     flip_byte(path, 200);
+    nvn_pipe_init();
+    CHECK_EQ(nvn_pipe_cache_bytes(), written);
+    /* An older runtime's single cache (RLPLC001, the same header) is named as such, with why it is not converted. */
+    FILE *mf = fopen(path, "r+b");
+    CHECK(mf && fwrite("RLPLC001", 1, 8, mf) == 8);
+    if (mf)
+        fclose(mf);
+    nvn_pipe_init();
+    CHECK_EQ(nvn_pipe_cache_bytes(), 0u);
+    CHECK(!nvn_pipe_cache_read(path, &len, why, sizeof why) && strstr(why, "RLPLC001") && strstr(why, "host memory"));
+    mf = fopen(path, "r+b");
+    CHECK(mf && fwrite("RLPLC002", 1, 8, mf) == 8);
+    if (mf)
+        fclose(mf);
     nvn_pipe_init();
     CHECK_EQ(nvn_pipe_cache_bytes(), written);
     /* A torn file (cut short by a writer that died) is discarded, not read. */
     CHECK_EQ(truncate(path, (off_t)(written / 2)), 0);
     nvn_pipe_init();
     CHECK_EQ(nvn_pipe_cache_bytes(), 0u);
+    CHECK(!nvn_pipe_cache_read(path, &len, why, sizeof why) && strstr(why, "cut short"));
     unsetenv("RELIFT_PIPELINE_CACHE");
     nvn_pipe_cache_uuid_for_test(NULL);
     remove(path);
@@ -626,6 +647,82 @@ static void keys_older_formats(const char *path)
     CHECK(f && fwrite(cur, 1, head_n + 3 * size, f) == head_n + 3 * size);
     if (f)
         fclose(f);
+}
+
+/** @brief The non-zero bytes of a record: at offset, n bytes. */
+typedef struct keys_run {
+    uint32_t at, n;
+    const char *bytes;
+} keys_run;
+
+/*
+ * Record 2815 of a real RLPLK001 file (Ocarina on the RTX 3090, written 2026-11-25 by a runtime before nvn_pipe_key
+ * grew 24 bytes; 7080-byte records), and the same pipeline as a later runtime recorded it afresh (7104 bytes). Of
+ * that file's 5230 records, 5112 converted are byte for byte records the later runtime wrote; the rest were not made
+ * in its runs. A launch that dropped this file started cold (no recorded pipelines) and stretched a load by 950
+ * presents.
+ */
+static const keys_run keys_v1_real[] = {
+    { 0, 1, "\x02" },
+    { 329, 64, "5a258dca4682c036ca214c6cd8ab45671514c60fea6060a1de584904221036f1" },
+    { 1928, 1, "\x07" },     { 1968, 1, "\x04" }, { 1976, 1, "\x01" }, { 1980, 1, "\x04" }, { 1984, 1, "\x04" },
+    { 1992, 1, "\x02" },     { 1996, 1, "\x08" }, { 2000, 1, "\x04" }, { 2008, 1, "\x03" }, { 2012, 1, "\x0c" },
+    { 2016, 1, "\x04" },     { 2025, 1, "\x01" }, { 2028, 1, "\x10" }, { 2032, 1, "\x04" }, { 2041, 1, "\x05" },
+    { 2044, 1, "\x14" },     { 2048, 1, "\x04" }, { 2056, 2, "\x01\x05" }, { 2060, 1, "\x18" }, { 2064, 1, "\x04" },
+    { 6056, 1, "\x80" },     { 6060, 1, "\x01" }, { 6064, 1, "\x01" }, { 6068, 2, "\x80\x04" },
+};
+static const keys_run keys_v2_real[] = {
+    { 0, 1, "\x02" },
+    { 329, 64, "5a258dca4682c036ca214c6cd8ab45671514c60fea6060a1de584904221036f1" },
+    { 1952, 1, "\x07" },     { 1992, 1, "\x04" }, { 2000, 1, "\x01" }, { 2004, 1, "\x04" }, { 2008, 1, "\x04" },
+    { 2016, 1, "\x02" },     { 2020, 1, "\x08" }, { 2024, 1, "\x04" }, { 2032, 1, "\x03" }, { 2036, 1, "\x0c" },
+    { 2040, 1, "\x04" },     { 2049, 1, "\x01" }, { 2052, 1, "\x10" }, { 2056, 1, "\x04" }, { 2065, 1, "\x05" },
+    { 2068, 1, "\x14" },     { 2072, 1, "\x04" }, { 2080, 2, "\x01\x05" }, { 2084, 1, "\x18" }, { 2088, 1, "\x04" },
+    { 6080, 1, "\x80" },     { 6084, 1, "\x01" }, { 6088, 1, "\x01" }, { 6092, 2, "\x80\x04" },
+};
+
+static void keys_fill(uint8_t *to, const keys_run *r, size_t n)
+{
+    for (size_t i = 0; i < n; i++)
+        memcpy(to + r[i].at, r[i].bytes, r[i].n);
+}
+
+TEST(nvn_pipe_a_real_older_keys_file_converts_to_what_this_runtime_records)
+{
+    CHECK_EQ(sizeof(nvn_pipe_rec), 7104u);
+    static uint8_t file[8 + 112 + 8 + 7080];
+    memset(file, 0, sizeof file);
+    memcpy(file, "RLPLK001", 8);
+    static const uint8_t identity[48] = { 0x79, 0x8c, 0xf5, 0xa8, 0x55, 0x6e, 0x93, 0xcb, 0x05, 0x3a, 0x87, 0x1d,
+                                          0x53, 0x29, 0xd8, 0xb5, 0xad, 0x63, 0x25, 0x10, 0x8a, 0x66, 0x58, 0xc8,
+                                          0xaa, 0x0c, 0x9f, 0xfd, 0x3f, 0x6f, 0x97, 0xfe, 0x00, 0x82, 0xd3, 0x99,
+                                          0xde, 0x10, 0x00, 0x00, 0x04, 0x22, 0x00, 0x00, 0x5f, 0x41, 0x40, 0x00 };
+    memcpy(file + 8, identity, sizeof identity);
+    uint32_t size = 7080, count = 1;
+    memcpy(file + 8 + 112, &size, 4);
+    memcpy(file + 8 + 112 + 4, &count, 4);
+    keys_fill(file + 8 + 112 + 8, keys_v1_real, sizeof keys_v1_real / sizeof keys_v1_real[0]);
+    static uint8_t want[7104];
+    keys_fill(want, keys_v2_real, sizeof keys_v2_real / sizeof keys_v2_real[0]);
+    char dir[] = "nvn_pipe_real_keys_XXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    char path[300];
+    snprintf(path, sizeof path, "%s/pipeline-keys.bin", dir);
+    FILE *f = fopen(path, "wb");
+    CHECK(f && fwrite(file, 1, sizeof file, f) == sizeof file);
+    if (f)
+        fclose(f);
+    char why[300];
+    uint32_t n = 0;
+    nvn_pipe_rec *r = nvn_pipe_keys_read(path, &n, NULL, why, sizeof why);
+    CHECK(r != NULL);
+    CHECK_EQ(n, 1u);
+    CHECK(strstr(why, "converted") != NULL);
+    if (r)
+        CHECK(!memcmp(r, want, sizeof want));
+    free(r);
+    remove(path);
+    rmdir(dir);
 }
 
 TEST(nvn_pipe_records_what_the_game_made_and_reads_it_back_on_the_same_device)
