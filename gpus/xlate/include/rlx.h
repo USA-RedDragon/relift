@@ -21,7 +21,7 @@ extern "C" {
 #endif
 
 /** @brief The ABI version this header describes; rlx_abi() of the library must equal it. */
-#define RLX_ABI 2
+#define RLX_ABI 3
 
 /** @brief A device's translator and the programs it translates. */
 typedef struct rlx rlx;
@@ -79,6 +79,18 @@ int rlx_translate_one(const rlx *x, const uint8_t *code, size_t len, uint32_t **
 
 /** @brief Frees a module from rlx_translate_one; NULL is allowed. */
 void rlx_words_free(uint32_t *words, size_t n_words);
+
+/**
+ * @brief Translates the one program code (len bytes, as a table holds it: its SPH, if any, then its code) with the
+ * GLSLC control section control (control_len bytes; NULL for none) beside it, as one of x's programs (their scan
+ * sections, x's device), and writes in the folder dir (made if missing) the tables of that one program as
+ * rlx_write_tables writes them: its module, helper modules and variants and their interface records, or its refusal
+ * in failed.txt. The entries are byte for byte those a table of x's programs plus this one holds. For a program the
+ * runtime meets that its tables lack. 0 on success (a refusal too), else -1 with the reason in why. Safe from several
+ * threads at once with different folders.
+ */
+int rlx_write_one(const rlx *x, const uint8_t *code, size_t len, const uint8_t *control, size_t control_len,
+                  const char *dir, char *why, size_t why_len);
 
 /**
  * @brief Translates every program of x on threads worker threads (0 for one per CPU) and writes in the folder dir
