@@ -1237,6 +1237,28 @@ static uint64_t gx2_set_depth_only_control(rl_ctx *c, uint8_t *mem)
     return c->lr;
 }
 
+/** @brief GX2SetCullOnlyControl(frontFace, cullFront, cullBack): GX2SetPolygonControl with polygon mode and offsets
+ * off and both polygon types 0 (decaf-emu gx2_registers.cpp:724-737, as fact); PA_SU_SC_MODE_CNTL FACE is 1 for
+ * GX2_FRONT_FACE_CW. */
+static uint64_t gx2_set_cull_only_control(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    pthread_mutex_lock(&g_lock);
+    uint32_t v = rl_wiiu_gx2_reg(LATTE_PA_SU_SC_MODE_CNTL) &
+                 ~(LATTE_PA_SU_SC_MODE_CNTL__CULL_FRONT_MASK | LATTE_PA_SU_SC_MODE_CNTL__CULL_BACK_MASK |
+                   LATTE_PA_SU_SC_MODE_CNTL__FACE_MASK | LATTE_PA_SU_SC_MODE_CNTL__POLY_MODE_MASK |
+                   LATTE_PA_SU_SC_MODE_CNTL__POLYMODE_FRONT_PTYPE_MASK |
+                   LATTE_PA_SU_SC_MODE_CNTL__POLYMODE_BACK_PTYPE_MASK |
+                   LATTE_PA_SU_SC_MODE_CNTL__POLY_OFFSET_FRONT_ENABLE_MASK |
+                   LATTE_PA_SU_SC_MODE_CNTL__POLY_OFFSET_BACK_ENABLE_MASK |
+                   LATTE_PA_SU_SC_MODE_CNTL__POLY_OFFSET_PARA_ENABLE_MASK);
+    v |= LATTE_PA_SU_SC_MODE_CNTL__FACE(arg(c, 0) & 1) | LATTE_PA_SU_SC_MODE_CNTL__CULL_FRONT(arg(c, 1) ? 1 : 0) |
+         LATTE_PA_SU_SC_MODE_CNTL__CULL_BACK(arg(c, 2) ? 1 : 0);
+    reg(LATTE_PA_SU_SC_MODE_CNTL, v);
+    pthread_mutex_unlock(&g_lock);
+    return c->lr;
+}
+
 /* ---- GX2: shaders and vertex data ---- */
 
 static uint64_t gx2_calc_fetch_size(rl_ctx *c, uint8_t *mem)
@@ -1637,6 +1659,7 @@ static const struct {
     {"GX2SetViewport", gx2_set_viewport},
     {"GX2SetScissor", gx2_set_scissor},
     {"GX2SetDepthOnlyControl", gx2_set_depth_only_control},
+    {"GX2SetCullOnlyControl", gx2_set_cull_only_control},
     {"GX2CalcFetchShaderSizeEx", gx2_calc_fetch_size},
     {"GX2InitFetchShaderEx", gx2_init_fetch_shader},
     {"GX2SetFetchShader", gx2_set_fetch_shader},

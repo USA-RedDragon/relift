@@ -7,10 +7,11 @@
  * pixel program are translated by the R700 translator (gpus/r700c, rlr7.h); the colour buffer CB_COLOR0_* and the
  * depth buffer DB_DEPTH_* are read out of guest memory in their tiled layouts (surface.c), drawn into, and written
  * back, so the CPU-side clears and scan-buffer copies keep working on the same bytes. Raster state comes from
- * PA_CL_VPORT_* (viewport), PA_SC_*_SCISSOR (scissors), PA_CL_CLIP_CNTL (clip space), DB_DEPTH_CONTROL (depth),
+ * PA_CL_VPORT_* (viewport), PA_SC_*_SCISSOR (scissors), PA_CL_CLIP_CNTL (clip space), PA_SU_SC_MODE_CNTL
+ * (culling), DB_DEPTH_CONTROL (depth),
  * CB_COLOR_CONTROL / CB_BLEND* / CB_TARGET_MASK (colour) and VGT_PRIMITIVE_TYPE.
  *
- * Exact only: any state this file does not model (MSAA, stencil, alpha test, culling, polygon offset, user clip
+ * Exact only: any state this file does not model (MSAA, stencil, alpha test, polygon offset, user clip
  * planes, logic ops other than copy, other colour or depth formats) stops the draw with its name rather than drawing
  * something close. Each draw is one submit that the CPU waits for; batching comes when a title needs it.
  */
@@ -438,6 +439,7 @@ typedef struct pipe_state {
     VkPrimitiveTopology topology;
     uint32_t negative_one_to_one, discard;
     uint32_t depth_test, depth_write, depth_op, has_depth;
+    uint32_t cull_mode, front_face;
     VkPipelineColorBlendAttachmentState blend;
 } pipe_state;
 
@@ -472,9 +474,16 @@ static int raster_state(const rl_wiiu_draw *d, pipe_state *ps, char *why, size_t
     uint32_t vtx = R(d, LATTE_PA_SU_VTX_CNTL);
     if (!(vtx & LATTE_PA_SU_VTX_CNTL__PIX_CENTER_MASK))
         return fail(why, n, "PA_SU_VTX_CNTL 0x%08x (D3D pixel centres)", vtx);
+    /* Culling (R6xx guide PA_SU_SC_MODE_CNTL: CULL_FRONT, CULL_BACK; FACE 0 "positive cross product is front
+     * (CCW)", 1 CW). The Vulkan framebuffer here is Latte's window space (the viewport below is the guide's
+     * SCALE * ndc + OFFSET, y growing down the surface), and Vulkan's facing is taken in framebuffer space, so
+     * FACE maps to VK_FRONT_FACE_COUNTER_CLOCKWISE / CLOCKWISE as named: a triangle counter-clockwise in clip
+     * space (y up) is front under FACE 0. Checked against Cemu by the gx2_cull frame test. */
     uint32_t mode = R(d, LATTE_PA_SU_SC_MODE_CNTL);
-    if (mode & (LATTE_PA_SU_SC_MODE_CNTL__CULL_FRONT_MASK | LATTE_PA_SU_SC_MODE_CNTL__CULL_BACK_MASK))
-        return fail(why, n, "PA_SU_SC_MODE_CNTL 0x%08x: culling (the facing convention is not checked yet)", mode);
+    ps->cull_mode = (mode & LATTE_PA_SU_SC_MODE_CNTL__CULL_FRONT_MASK ? VK_CULL_MODE_FRONT_BIT : 0) |
+                    (mode & LATTE_PA_SU_SC_MODE_CNTL__CULL_BACK_MASK ? VK_CULL_MODE_BACK_BIT : 0);
+    ps->front_face = mode & LATTE_PA_SU_SC_MODE_CNTL__FACE_MASK ? VK_FRONT_FACE_CLOCKWISE
+                                                                 : VK_FRONT_FACE_COUNTER_CLOCKWISE;
     if (mode & (LATTE_PA_SU_SC_MODE_CNTL__POLY_MODE_MASK | LATTE_PA_SU_SC_MODE_CNTL__POLY_OFFSET_FRONT_ENABLE_MASK |
                 LATTE_PA_SU_SC_MODE_CNTL__POLY_OFFSET_BACK_ENABLE_MASK |
                 LATTE_PA_SU_SC_MODE_CNTL__POLY_OFFSET_PARA_ENABLE_MASK |
@@ -551,8 +560,8 @@ static VkPipeline pipeline(VkShaderModule vs, VkShaderModule fs, const pipe_stat
     VkPipelineRasterizationStateCreateInfo rs = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
                                                  .rasterizerDiscardEnable = ps->discard,
                                                  .polygonMode = VK_POLYGON_MODE_FILL,
-                                                 .cullMode = VK_CULL_MODE_NONE,
-                                                 .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE,
+                                                 .cullMode = (VkCullModeFlags)ps->cull_mode,
+                                                 .frontFace = (VkFrontFace)ps->front_face,
                                                  .lineWidth = 1.0f};
     VkPipelineMultisampleStateCreateInfo ms = {.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
                                                .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT};
