@@ -52,18 +52,22 @@
 #define RL_GC_DSP_BOOT_MAIL 0x8071FEEDu
 /** @brief Time base ticks from a DSP reset to its boot mail (inferred: no public timing; 100 us). */
 #define RL_GC_DSP_BOOT_DELAY 4050u
-/** @brief VI register DI0's high half (DI1 to DI3 follow every 4 bytes): bit 15 the status, bit 12 the enable, bits 9-0 the line (YAGCD 5.2). */
+/** @brief VI register DI0's high half (DI1 to DI3 follow every 4 bytes): bit 15 the status, bit 12 the enable, bits 10-0
+ * VCT, the line (from 1) in the frame; the low half's bits 10-0 HCT, the position in the line (Dolphin VideoInterface.h
+ * UVIInterruptRegister). */
 #define RL_GC_VI_DI0 0xCC002030u
+/** @brief VI HTR0's low half: bits 9-0 HLW, the half line's width in samples (429 for NTSC). */
+#define RL_GC_VI_HTR0_LO 0xCC002006u
 /** @brief Time base ticks per second: the bus clock over 4. */
 #define RL_GC_TB_HZ 40500000u
 /** @brief The IPL chip's real-time clock register address (YAGCD 5.2.1; the command's low byte is ignored). */
 #define RL_GC_IPL_RTC 0x20000000u
-/** @brief Time base ticks per NTSC field: 40.5 MHz / 59.94 Hz. */
+/** @brief Time base ticks per half line: HLW (429) samples of the 13.5 MHz sample clock, 40.5 MHz / 31,468.5 Hz. */
+#define RL_GC_VI_HALF_LINE 1287u
+/** @brief Half lines per NTSC frame (two fields of 262.5 lines); a display interrupt fires once a frame. */
+#define RL_GC_VI_FRAME_HALF_LINES 1050u
+/** @brief Time base ticks per NTSC field: 525 half lines, 40.5 MHz / 59.94 Hz. */
 #define RL_GC_VI_FIELD 675675u
-/** @brief Time base ticks per line: a field of 262.5 lines. */
-#define RL_GC_VI_LINE 2574u
-/** @brief Lines per field, the period of a display interrupt's line (one interrupt per field). */
-#define RL_GC_VI_LINES 263u
 /** @brief PI INTSR's VI source. */
 #define RL_GC_PI_VI (1u << 8)
 /** @brief PI INTSR bit 16, RSWST (YAGCD 5.6): the reset switch's state, 1 while released (libogc reads 0 as pressed). */
@@ -100,10 +104,13 @@ typedef enum rl_gc_boot_err {
     RL_GC_BOOT_ENTRY,
 } rl_gc_boot_err;
 
-/** @brief Sets the time base the devices see (the run layer calls it before each device access). */
 /** @brief Sets the IPL real-time clock to Unix time unix_s (it counts from 2000-01-01; the default is RELIFT_GC_RTC, else the host clock). */
 void rl_gc_set_rtc(rl_gc *m, uint64_t unix_s);
+/** @brief Sets the time the devices see, in time base ticks of the CPU clock (the guest's time base writes do not move
+ * it: the video's beam does not follow them); the run layer calls it before each device access. */
 void rl_gc_set_now(rl_gc *m, uint64_t tb);
+/** @brief The time base at which the next display interrupt not raised yet asserts; UINT64_MAX when none is enabled. */
+uint64_t rl_gc_vi_next(const rl_gc *m);
 /** @brief Whether the CPU's external interrupt line is raised (PI INTSR & INTMR). */
 bool rl_gc_external(const rl_gc *m);
 
