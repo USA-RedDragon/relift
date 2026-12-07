@@ -19,6 +19,7 @@ pub mod shader;
 pub mod state;
 pub mod texture;
 pub mod vertex;
+pub mod xf;
 
 pub use config::{Config, Unsupported};
 pub use gpu::{Event, Gpu};
