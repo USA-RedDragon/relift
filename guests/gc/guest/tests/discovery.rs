@@ -86,6 +86,22 @@ fn code_only_a_spilled_jump_table_reaches_is_lifted() {
     );
 }
 
+const LESSON08: &[u8] = include_bytes!("../../formats/tests/prog/lesson08.dol");
+
+/// libogc's `__SETVCDATTR` (0x80007D88) bounds its index with a conditional
+/// return (`bgtlr` after `cmplwi r3,25`) and jumps through a table of
+/// offsets from the table: its cases (0x80007EC8, one of them) are lifted.
+#[test]
+fn a_jump_table_bounded_by_a_conditional_return_is_followed() {
+    let fe = relift_gc::frontend::Gekko::default();
+    let m = relift_gc::program::module(LESSON08).expect("a DOL");
+    let m = relift_gc::program::with_physical_roots(&fe, m);
+    let a = relift_analyze::discover(&fe, &m);
+    let lifted = |pc: u64| a.functions.values().any(|f| f.insts.contains_key(&pc));
+    assert!(lifted(0x8000_7D88), "the function is lifted");
+    assert!(lifted(0x8000_7EC8), "a case of its jump table is lifted");
+}
+
 /// The runs of text discovery leaves, reported and never lifted: libogc's
 /// argv block after `__app_start`'s branch (data), the unreachable tail of
 /// `main`'s closing loop, and five libogc functions nothing in the hello
