@@ -18,6 +18,7 @@ relift-gpu-nv = { workspace = true }
 
 [dev-dependencies]
 relift-cache = { workspace = true }
+relift-gpu-spvi = { workspace = true }
 relift-proc = { workspace = true }
 
 [lints]

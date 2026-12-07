@@ -658,3 +658,102 @@ fn texgen_from_a_colour_channel_and_a_post_matrix_are_configured() {
     assert!(c.texgens[0].normalize);
     drawable("srtg-post", &c);
 }
+
+/// Runs the vertex program of `c` once on the SPIR-V interpreter, with the
+/// register buffer `regs` and the vertex inputs `ins` (location, floats).
+/// Returns the clip position and the outputs at locations 0 to 9 (four
+/// floats each, unwritten ones zero).
+fn run_vertex(c: &Config, regs: &[u32], ins: &[(u32, &[f32])]) -> ([f32; 4], Vec<[f32; 4]>) {
+    use relift_gpu_spvi::{Env, Memory, Module, Run, io_key};
+    let words = shader::vertex(c).expect("a vertex program");
+    let m = Module::parse(&words);
+    let mut regions = Vec::new();
+    let mut io = std::collections::HashMap::new();
+    let mut at = 0x1_0000u64;
+    let mut place = |bytes: Vec<u8>, regions: &mut Vec<(u64, Vec<u8>)>| {
+        let a = at;
+        at += (bytes.len() as u64).next_multiple_of(0x1000) + 0x1000;
+        regions.push((a, bytes));
+        a
+    };
+    let rb: Vec<u8> = regs.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let regs_at = place(rb, &mut regions);
+    for &(loc, v) in ins {
+        let b: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
+        io.insert(io_key(1, loc, false), place(b, &mut regions));
+    }
+    io.insert(io_key(3, 0, true), place(vec![0; 16], &mut regions));
+    for loc in 0..10 {
+        io.insert(io_key(3, loc, false), place(vec![0; 16], &mut regions));
+    }
+    let env = Env {
+        denorm: relift_gpu_spvi::Denorm::Preserve,
+        canonical_nan: false,
+        mul_zero_positive: false,
+        uniforms: [((0, 0), regs_at)].into_iter().collect(),
+        arrays: Default::default(),
+        images: Default::default(),
+        log_stores: false,
+        local_id: [0; 3],
+        group_id: [0; 3],
+        local_index: 0,
+        subgroup_size: 32,
+        fold_identity: false,
+        io: io.clone(),
+    };
+    let mut run = Run::new(&m, &env, Memory { regions });
+    run.main();
+    let mut read4 = |addr: u64| -> [f32; 4] {
+        std::array::from_fn(|k| f32::from_bits(run.mem.read(addr + 4 * k as u64, 4) as u32))
+    };
+    let pos = read4(io[&io_key(3, 0, true)]);
+    let outs = (0..10).map(|l| read4(io[&io_key(3, l, false)])).collect();
+    (pos, outs)
+}
+
+/// lesson 8's state with an identity position matrix 0, an orthographic
+/// identity projection and a 640x480 viewport (scissor offset 342, as
+/// libogc sets it): clip x and y map to EFB x * 320 + 320, 240 - y * 240.
+fn flat_screen() -> (Config, Vec<u32>) {
+    let mut c = Config::of(&lesson8_state(), 0).expect("drawable");
+    c.ortho = true;
+    c.vcd[0] &= !1;
+    let mut r = lesson8_state().regs_words();
+    r[..12]
+        .copy_from_slice(&[1.0f32, 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.].map(f32::to_bits));
+    r[0x1018] = 0;
+    let vp = [
+        320.0f32,
+        -240.0,
+        0.0,
+        342.0 + 320.0,
+        342.0 + 240.0,
+        16_777_215.0,
+    ];
+    for (k, v) in vp.iter().enumerate() {
+        r[0x101A + k] = v.to_bits();
+    }
+    for (k, v) in [1.0f32, 0.0, 1.0, 0.0, 1.0, 0.0].iter().enumerate() {
+        r[0x1020 + k] = v.to_bits();
+    }
+    r[crate::state::REGS_BP as usize + 0x59] = 171 | 171 << 10;
+    (c, r)
+}
+
+#[test]
+fn vertices_snap_to_sixteenths_a_sixteenth_up_and_left() {
+    // The rasterizer takes positions in 1/16 pixels, rounded, and covers
+    // pixels whose point 9/16 in from their corner is inside; Vulkan
+    // samples at 8/16. So an edge at x = 416.53 (6664.48 sixteenths) is at
+    // 6664/16 and covers like Vulkan's at 6663/16 = 416.4375: pixel 416 is
+    // out (lesson 10's doorway edge was a column too wide).
+    let (c, r) = flat_screen();
+    for (x, want) in [(416.53f32, 416.4375f32), (100.0, 99.9375), (7.25, 7.1875)] {
+        let clip = (x - 320.0) / 320.0;
+        let (p, _) = run_vertex(&c, &r, &[(0, &[clip, 0.0, 0.0])]);
+        let sx = p[0] / p[3] * 320.0 + 320.0;
+        assert!((sx - want).abs() < 1e-3, "x {x}: screen {sx}, want {want}");
+        let sy = 240.0 - p[1] / p[3] * 240.0;
+        assert!((sy - 239.9375).abs() < 1e-3, "y 240: screen {sy}");
+    }
+}
