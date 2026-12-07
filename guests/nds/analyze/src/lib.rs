@@ -431,10 +431,14 @@ impl Program {
         };
         let opens_frame = |l: Loc| {
             if l.thumb {
-                at(l, 2).is_some_and(|b| b[1] == 0xB5)
+                // `PUSH {..,LR}`, or the leaf stub `BX LR`.
+                at(l, 2).is_some_and(|b| b[1] == 0xB5 || b == [0x70, 0x47])
             } else {
+                // `STMDB SP!,{..,LR}`, or the leaf stub `BX LR` or
+                // `MOV PC,LR`: a callback the game leaves empty.
                 at(l, 4).is_some_and(|b| {
-                    u32::from_le_bytes([b[0], b[1], b[2], b[3]]) & 0xFFFF_4000 == 0xE92D_4000
+                    let w = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+                    w & 0xFFFF_4000 == 0xE92D_4000 || w == 0xE12F_FF1E || w == 0xE1A0_F00E
                 })
             }
         };
