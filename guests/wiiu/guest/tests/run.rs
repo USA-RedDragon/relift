@@ -66,6 +66,29 @@ fn run_rpx(name: &str, rpx: &[u8]) -> String {
 
 /// [`run_rpx`] with environment variables for the run.
 fn run_rpx_env(name: &str, rpx: &[u8], env: &[(&str, &str)]) -> String {
+    run_rpx_with(name, rpx, env, None).0
+}
+
+/// The R700 translator's static library (gpus/r700c), built for the tests.
+fn r700_lib() -> PathBuf {
+    let dir = root().join("gpus/r700c");
+    run(relift_proc::command("cargo")
+        .arg("build")
+        .arg("-q")
+        .arg("--manifest-path")
+        .arg(dir.join("Cargo.toml"))
+        .env_remove("CARGO_TARGET_DIR"));
+    dir.join("target/debug/librelift_gpu_r700c.a")
+}
+
+/// [`run_rpx_env`], linked with the R700 translator when `r700` is given,
+/// so GX2 draws run on the host's Vulkan device.
+fn run_rpx_with(
+    name: &str,
+    rpx: &[u8],
+    env: &[(&str, &str)],
+    r700: Option<&std::path::Path>,
+) -> (String, String) {
     let p = Program::load(rpx).expect("loads");
     let l = lift(&p);
     assert!(l.failed.is_empty(), "{:?}", l.failed);
@@ -79,7 +102,12 @@ fn run_rpx_env(name: &str, rpx: &[u8], env: &[(&str, &str)]) -> String {
     let _one_build = BUILD
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let build = tmp("wiiu-rtb");
+    let build = tmp(if r700.is_some() {
+        "wiiu-rtb-r700"
+    } else {
+        "wiiu-rtb"
+    });
+    let r700_arg = r700.map(|l| format!("R700_LIB={}", l.display()));
     let libs: Vec<PathBuf> = ["librelift_core.a", "librelift_ppc.a", "librelift_wiiu.a"]
         .iter()
         .map(|n| build.join(n))
@@ -89,11 +117,13 @@ fn run_rpx_env(name: &str, rpx: &[u8], env: &[(&str, &str)]) -> String {
         .arg(&rt)
         .arg("-j8")
         .arg(format!("BUILD={}", build.display()))
+        .args(&r700_arg)
         .args(&libs));
     let ldlibs = run(relift_proc::command("make")
         .arg("-s")
         .arg("-C")
         .arg(&rt)
+        .args(&r700_arg)
         .arg("print-ldlibs"));
     let bin = dir.join("wiiu-run");
     let mut cc = relift_proc::command("clang");
@@ -125,7 +155,17 @@ fn run_rpx_env(name: &str, rpx: &[u8], env: &[(&str, &str)]) -> String {
     for (k, v) in env {
         cmd.env(k, v);
     }
-    run(&mut cmd)
+    let out = cmd.output().expect("runs");
+    assert!(
+        out.status.success(),
+        "{cmd:?}\n{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
 }
 
 #[test]
@@ -214,4 +254,55 @@ fn the_gx2_clear_frame_is_cemus() {
         .filter(|(a, b)| a != b)
         .count();
     assert_eq!(differ, 0, "{differ} pixels differ from Cemu's frame");
+}
+
+/// Compares two RGB pictures; the number of pixels that differ.
+fn differing(a: &(u32, u32, Vec<u8>), b: &(u32, u32, Vec<u8>)) -> usize {
+    assert_eq!((a.0, a.1), (b.0, b.1));
+    a.2.chunks(3)
+        .zip(b.2.chunks(3))
+        .filter(|(x, y)| x != y)
+        .count()
+}
+
+/// wut's gx2_triangle sample (devkitPro wiiu-examples, public domain),
+/// drawn by its own fetch shader and programs through the R700 translator:
+/// TV frame 46 equals Cemu's F12 capture (a frame whose animated colours
+/// are frame 46's; of relift's frames 1..120 only 46 matches it) in every
+/// pixel when both run on llvmpipe (Cemu's OpenGL, relift's Vulkan). The
+/// frame is 1920x1080, the TV mode Cemu reports. On an RTX 3090 98,886 of
+/// the triangle's pixels come out one level lower in one or more channels.
+#[test]
+fn the_gx2_triangle_frame_is_cemus() {
+    let dump = tmp("wiiu-tri-dump");
+    let _ = std::fs::remove_file(dump.join("tv-0046.png"));
+    let content = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixture/gx2_triangle");
+    let lib = r700_lib();
+    let (_, log) = run_rpx_with(
+        "gx2_triangle",
+        include_bytes!("fixture/gx2_triangle/gx2_triangle.rpx"),
+        &[
+            ("RELIFT_WIIU_FRAMES", "46"),
+            ("RELIFT_WIIU_DUMP_FRAMES", "46"),
+            ("RELIFT_WIIU_VSYNC", "free"),
+            ("RELIFT_WIIU_CONTENT", content),
+            ("RELIFT_VK_DEVICE", "llvmpipe"),
+            ("RELIFT_WIIU_DUMP", dump.to_str().expect("a UTF-8 path")),
+        ],
+        Some(&lib),
+    );
+    // A host without llvmpipe falls back to its GPU, whose interpolation
+    // differs in the last bit: the comparison holds only for llvmpipe.
+    assert!(
+        log.contains("gx2: draws run on llvmpipe"),
+        "the draws did not run on llvmpipe (install Mesa's lavapipe):\n{log}"
+    );
+    let ours = png_rgb(&dump.join("tv-0046.png"));
+    let cemu = png_rgb(std::path::Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixture/expected/gx2_triangle-cemu-tv-46.png"
+    )));
+    assert_eq!((ours.0, ours.1), (1920, 1080));
+    let n = differing(&ours, &cemu);
+    assert_eq!(n, 0, "{n} pixels differ from Cemu's frame");
 }
