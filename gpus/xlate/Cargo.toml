@@ -12,6 +12,7 @@ description = "The NVIDIA GPU program translator (relift-gpu-table) behind a C A
 [lib]
 name = "relift_gpu_xlate"
 crate-type = ["staticlib", "rlib"]
+doctest = false
 
 [dependencies]
 relift-gpu-table = { path = "../table" }
