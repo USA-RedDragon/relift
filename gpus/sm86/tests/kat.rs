@@ -221,6 +221,7 @@ fn exec_pools(
         local_index: 0,
         subgroup_size: 32,
         fold_identity: true,
+        io: Default::default(),
         images: HashMap::new(),
         log_stores: false,
     };

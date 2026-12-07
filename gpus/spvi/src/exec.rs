@@ -253,6 +253,14 @@ impl Inv {
                     inv.vm.extend(v);
                     (*r, [VAR, at as u64])
                 }
+                Global::Io { r, key, zero } => match env.io.get(key) {
+                    Some(&addr) => (*r, [MEM, addr]),
+                    None => {
+                        let at = inv.vm.len();
+                        inv.vm.extend_from_slice(zero);
+                        (*r, [VAR, at as u64])
+                    }
+                },
                 Global::Workgroup { r, id, .. } if vars.is_some() => {
                     (*r, [MEM, vars.unwrap_or_else(|| unreachable!())[id]])
                 }
@@ -994,6 +1002,23 @@ impl Inv {
                         x[k] = self.regs[r as usize];
                     }
                     self.regs[d as usize] = fx.ext_scalar(g.inst, g.w, &x[..g.n as usize]);
+                }
+                Op::Horiz { kind, n, d, a, b } => {
+                    let regs = &self.regs;
+                    let f = |r: u32| f64::from(f32::from_bits(regs[r as usize] as u32));
+                    let round = |v: f64| u64::from(fx.round_arith(v, 0.0));
+                    let n = u32::from(n);
+                    let dot = |x: u32, y: u32| (0..n).map(|k| f(x + k) * f(y + k)).sum::<f64>();
+                    let out: Vec<u64> = match kind {
+                        0 => vec![round(dot(a, b))],
+                        1 => (0..n).map(|k| round(f(a + k) * f(b))).collect(),
+                        2 => {
+                            let l = dot(a, a).sqrt();
+                            (0..n).map(|k| round(f(a + k) / l)).collect()
+                        }
+                        _ => vec![round(dot(a, a).sqrt())],
+                    };
+                    self.regs[d as usize..d as usize + out.len()].copy_from_slice(&out);
                 }
                 Op::Panic { msg } => panic!("{}", p.msgs[msg as usize]),
                 Op::Refuse {

@@ -204,6 +204,11 @@ impl Fx {
                 Fx::folds(op, known, x).unwrap_or(0)
             }
             129 | 131 | 133 => self.farith(op, x[0], x[1]),
+            // OpFDiv (graphics programs): IEEE division, correctly rounded.
+            136 if w == 32 => {
+                let (p, q) = (self.flush_in(x[0]), self.flush_in(x[1]));
+                u64::from(self.flush_out_exact(f(p) / f(q)))
+            }
             4427 => {
                 let (p, q, r) = (
                     f(self.flush_in(x[0])),
@@ -290,6 +295,10 @@ impl Fx {
                 };
                 u64::from(r.to_bits())
             }
+            // FMin, FMax, FClamp (results with a NaN operand are undefined).
+            37 => out(fi(x[0]).min(fi(x[1]))),
+            40 => out(fi(x[0]).max(fi(x[1]))),
+            43 => out(fi(x[0]).max(fi(x[1])).min(fi(x[2]))),
             38 => x[0].min(x[1]),
             41 => x[0].max(x[1]),
             39 => sext(x[0], w).min(sext(x[1], w)) as u64 & mask(w),

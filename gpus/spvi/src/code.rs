@@ -379,6 +379,18 @@ pub(crate) enum Op {
         d: u32,
         g: u32,
     },
+    /// A float vector operation across `n` components at `a` (and `b`):
+    /// kind 0 OpDot (scalar d), 1 OpVectorTimesScalar (b the scalar),
+    /// 2 Normalize, 3 Length (scalar d). Computed in double precision and
+    /// rounded once: graphics programs' vector maths, which drivers do
+    /// their own way.
+    Horiz {
+        kind: u8,
+        n: u8,
+        d: u32,
+        a: u32,
+        b: u32,
+    },
     /// Stops with message `msg`.
     Panic {
         msg: u32,
@@ -412,6 +424,14 @@ pub(crate) enum Global {
     Block { r: u32, set: u32, binding: u32 },
     /// An input built-in, `n` registers.
     BuiltIn { r: u32, b: u32, n: u32 },
+    /// A graphics stage's input or output: memory at the address
+    /// [`crate::Env::io`] gives for `key` ([`crate::io_key`]), or a zeroed
+    /// logical variable when it gives none.
+    Io {
+        r: u32,
+        key: (u32, u32),
+        zero: Vec<u64>,
+    },
     /// A workgroup variable (memory in a workgroup run).
     Workgroup { r: u32, id: u32, zero: Vec<u64> },
     /// A logical variable: from register `init`, or zero.
@@ -734,6 +754,18 @@ impl Cx<'_> {
                     set,
                     binding,
                     array,
+                }
+            }
+            1 | 3 if m.location(id).is_some() || class == 3 => {
+                let key = match (m.location(id), m.builtin(id)) {
+                    (Some(l), _) => crate::io_key(class, l, false),
+                    (None, Some(b)) => crate::io_key(class, b, true),
+                    (None, None) => return Global::Panic("output without a location".into()),
+                };
+                Global::Io {
+                    r,
+                    key,
+                    zero: zero(),
                 }
             }
             1 => match m.builtin(id) {
@@ -1236,6 +1268,26 @@ impl Cx<'_> {
                     d,
                     a: self.r(a[0]),
                     b: self.r(a[1]),
+                });
+            }
+            148 | 142 => {
+                let n = self.m.flat(self.ty_of(a[0]));
+                self.p.code.push(Op::Horiz {
+                    kind: if ins.op == 148 { 0 } else { 1 },
+                    n: n as u8,
+                    d,
+                    a: self.r(a[0]),
+                    b: self.r(a[1]),
+                });
+            }
+            crate::OP_EXT_INST if matches!(a[1], 66 | 69) => {
+                let n = self.m.flat(self.ty_of(a[2]));
+                self.p.code.push(Op::Horiz {
+                    kind: if a[1] == 69 { 2 } else { 3 },
+                    n: n as u8,
+                    d,
+                    a: self.r(a[2]),
+                    b: 0,
                 });
             }
             crate::OP_EXT_INST => self.ext(ins),

@@ -561,6 +561,10 @@ impl Module {
         Some((self.deco.get(&(id, 34))?[0], self.deco.get(&(id, 33))?[0]))
     }
 
+    fn location(&self, id: u32) -> Option<u32> {
+        self.deco.get(&(id, 30)).map(|a| a[0])
+    }
+
     fn builtin(&self, id: u32) -> Option<u32> {
         self.deco.get(&(id, 11)).map(|a| a[0])
     }
@@ -656,6 +660,16 @@ pub struct Env {
     /// other operand, without arithmetic, so no denormal flush (constants
     /// reach a called function's parameters as the driver inlines it).
     pub fold_identity: bool,
+    /// A graphics stage's inputs and outputs placed in memory, by
+    /// [`io_key`]: a vertex program run once per vertex reads its
+    /// attributes and leaves its outputs there.
+    pub io: HashMap<(u32, u32), u64>,
+}
+
+/// The [`Env::io`] key of the input (`class` 1) or output (3) at
+/// `location`, or of the built-in `location` when `builtin`.
+pub fn io_key(class: u32, location: u32, builtin: bool) -> (u32, u32) {
+    (class, location | if builtin { 0x8000_0000 } else { 0 })
 }
 
 /// One invocation, run on its own: barriers do nothing and a shuffle
