@@ -14,6 +14,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <pthread.h>
 #include <string.h>
 
 /** @brief The system page: heap headers and the main thread's OSThread. */
@@ -21,8 +22,10 @@
 #define SYS_SIZE 0x00010000u
 #define THREAD_AT 0x01F08000u
 #define THREAD_SIZE 0x720u
+#define SYSINFO_AT 0x01F09000u
 
 #define MAX_HEAPS 64u
+#define DYNLOAD_NOT_FOUND 0xFFFCFFE9u
 
 typedef struct heap {
     uint32_t base, end, bump;
@@ -33,9 +36,9 @@ typedef struct heap {
     uint32_t nblk, cap;
 } heap;
 
+static pthread_mutex_t g_heap_lock = PTHREAD_MUTEX_INITIALIZER;
 static heap g_heaps[MAX_HEAPS];
 static uint32_t g_nheaps;
-static uint32_t g_specific[64];
 static uint32_t g_default_heap;
 
 /** @brief The handle (header address) of a heap over [base, base + size). */
@@ -57,7 +60,7 @@ static heap *heap_of(uint32_t handle)
     return k >= 1 && k <= g_nheaps ? &g_heaps[k - 1] : NULL;
 }
 
-static uint32_t heap_alloc(heap *h, uint32_t size, uint32_t align)
+static uint32_t heap_alloc_locked(heap *h, uint32_t size, uint32_t align)
 {
     if (align < 4 || (align & (align - 1)))
         align = align < 4 ? 4 : align;
@@ -82,11 +85,26 @@ static uint32_t heap_alloc(heap *h, uint32_t size, uint32_t align)
     return (uint32_t)at;
 }
 
-static void heap_free(heap *h, uint32_t at)
+static void heap_free_locked(heap *h, uint32_t at)
 {
     for (uint32_t i = 0; i < h->nblk; i++)
         if (h->blk[i].at == at)
             h->blk[i].live = 0;
+}
+
+static uint32_t heap_alloc(heap *h, uint32_t size, uint32_t align)
+{
+    pthread_mutex_lock(&g_heap_lock);
+    uint32_t r = heap_alloc_locked(h, size, align);
+    pthread_mutex_unlock(&g_heap_lock);
+    return r;
+}
+
+static void heap_free(heap *h, uint32_t at)
+{
+    pthread_mutex_lock(&g_heap_lock);
+    heap_free_locked(h, at);
+    pthread_mutex_unlock(&g_heap_lock);
 }
 
 static uint32_t arg(const rl_ctx *c, unsigned n) { return (uint32_t)c->r[3 + n]; }
@@ -317,31 +335,7 @@ static uint64_t os_exit(rl_ctx *c, uint8_t *mem)
     return c->lr;
 }
 
-/* ---- threads, locks, atomics: one thread so far ---- */
-
-static uint64_t os_current_thread(rl_ctx *c, uint8_t *mem)
-{
-    (void)mem;
-    ret(c, THREAD_AT);
-    return c->lr;
-}
-
-static uint64_t os_get_specific(rl_ctx *c, uint8_t *mem)
-{
-    (void)mem;
-    uint32_t id = arg(c, 0);
-    ret(c, id < 64 ? g_specific[id] : 0);
-    return c->lr;
-}
-
-static uint64_t os_set_specific(rl_ctx *c, uint8_t *mem)
-{
-    (void)mem;
-    uint32_t id = arg(c, 0);
-    if (id < 64)
-        g_specific[id] = arg(c, 1);
-    return c->lr;
-}
+/* ---- placeholders that answer a fixed value ---- */
 
 static uint64_t returns_zero(rl_ctx *c, uint8_t *mem)
 {
@@ -360,16 +354,6 @@ static uint64_t returns_one(rl_ctx *c, uint8_t *mem)
 static uint64_t returns_void(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
-    return c->lr;
-}
-
-/** @brief OSCompareAndSwapAtomicEx(addr, compare, swap): returns the old value. */
-static uint64_t os_cas(rl_ctx *c, uint8_t *mem)
-{
-    uint32_t at = arg(c, 0), old = rl_wiiu_ld32(mem, at);
-    if (old == arg(c, 1))
-        rl_wiiu_st32(mem, at, arg(c, 2));
-    ret(c, old);
     return c->lr;
 }
 
@@ -439,6 +423,156 @@ static uint64_t fsa_mount_no_media(rl_ctx *c, uint8_t *mem)
     return c->lr;
 }
 
+
+/* ---- OSDynLoad: the system modules this layer replaces ---- */
+
+#define DYN_STUB_BASE 0x01FFC000u
+#define DYN_POOL 512u
+#define DYN_MODULE_BASE 0x01F0A000u
+#define OS_DYNLOAD_OK 0u
+
+/** @brief The system modules a program may acquire; each is this layer, not a lifted RPL. */
+static const char *const g_modules[] = {"coreinit", "gx2", "sysapp", "proc_ui", "vpad", "padscore", "nsysnet", "nn_ac", "nn_act", "nn_save", "nn_acp", "nn_boss", "nn_fp", "nn_ndm", "nn_nfp", "nlibcurl", "zlib125", "avm", "mic", "camera", "nsyskbd", "nsysccr", "nsyshid", "swkbd", "erreula", "ntag", "snd_core", "snd_user", "sndcore2", "h264", "lzma920", "mtx", "tcl", "tve", "uvd", "uac", "uac_rpl", "usb_mic", "dc", "dmae", "drmapp", "erreula", "fgbl", "lzma920", "nsysuhs", "nsysuvd", "parse_lib", "pcm_rpl", "snduser2", "vpadbase", "zlib125"};
+static uint32_t g_acquired[sizeof g_modules / sizeof *g_modules];
+
+static struct dyn_stub {
+    uint32_t at;
+    char name[64];
+} g_dyn[DYN_POOL];
+static uint32_t g_ndyn;
+
+/** @brief The name of the dynamic stub at pc, or NULL. */
+const char *rl_wiiu_dyn_name(uint32_t pc)
+{
+    for (uint32_t i = 0; i < g_ndyn; i++)
+        if (g_dyn[i].at == pc)
+            return g_dyn[i].name;
+    return NULL;
+}
+
+/**
+ * @brief The host function of every dynamic stub: finds the name behind the
+ * stub address the call came to and runs this layer's function of that name,
+ * or stops naming it.
+ */
+static uint64_t rl_wiiu_dyn_dispatch(rl_ctx *c, uint8_t *mem)
+{
+    const char *n = rl_wiiu_dyn_name((uint32_t)c->pc);
+    rl_fn fn = n ? rl_wiiu_coreinit_find(n) : NULL;
+    if (fn)
+        return fn(c, mem);
+    return (uint64_t)rl_guest_fatal(c, "wiiu", "%s is not implemented (reached through OSDynLoad_FindExport, called from lr 0x%08x)", n ? n : "an unknown export", (uint32_t)c->lr);
+}
+
+/** @brief Binds the pool of dynamic stubs to rl_wiiu_dyn_dispatch; before any guest thread runs. */
+int rl_wiiu_dyn_init(void)
+{
+    g_ndyn = 0;
+    for (uint32_t i = 0; i < DYN_POOL; i++)
+        if (rl_dispatch_set(DYN_STUB_BASE + 4 * i, rl_wiiu_dyn_dispatch) != 0)
+            return -1;
+    return 0;
+}
+
+/** @brief The guest address that runs `name`: the next stub of the pool, or the one it already has. */
+static uint32_t dyn_stub(const char *name)
+{
+    for (uint32_t i = 0; i < g_ndyn; i++)
+        if (strcmp(g_dyn[i].name, name) == 0)
+            return g_dyn[i].at;
+    if (g_ndyn >= DYN_POOL)
+        return 0;
+    snprintf(g_dyn[g_ndyn].name, sizeof g_dyn[g_ndyn].name, "%s", name);
+    g_dyn[g_ndyn].at = DYN_STUB_BASE + 4 * g_ndyn;
+    return g_dyn[g_ndyn++].at;
+}
+
+static int module_index(const char *name)
+{
+    char base[64];
+    size_t n = strlen(name);
+    if (n >= sizeof base)
+        return -1;
+    memcpy(base, name, n + 1);
+    if (n > 4 && strcmp(base + n - 4, ".rpl") == 0)
+        base[n - 4] = 0;
+    for (size_t i = 0; i < sizeof g_modules / sizeof *g_modules; i++)
+        if (strcmp(g_modules[i], base) == 0)
+            return (int)i;
+    return -1;
+}
+
+/** @brief OSDynLoad_Acquire(name, &module): the module handle of a system module, or the loader's not-found error. */
+static uint64_t dynload_acquire(rl_ctx *c, uint8_t *mem)
+{
+    if (!arg(c, 0) || !arg(c, 1)) {
+        ret(c, 0xBAD1000Fu);
+        return c->lr;
+    }
+    int i = module_index((const char *)mem + arg(c, 0));
+    if (i < 0) {
+        rl_wiiu_st32(mem, arg(c, 1), 0);
+        ret(c, DYNLOAD_NOT_FOUND);
+        return c->lr;
+    }
+    g_acquired[i]++;
+    rl_wiiu_st32(mem, arg(c, 1), DYN_MODULE_BASE + 0x10u * (uint32_t)i);
+    ret(c, OS_DYNLOAD_OK);
+    return c->lr;
+}
+
+static uint64_t dynload_release(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    uint32_t h = arg(c, 0);
+    if (h >= DYN_MODULE_BASE && (h - DYN_MODULE_BASE) % 0x10u == 0) {
+        uint32_t i = (h - DYN_MODULE_BASE) / 0x10u;
+        if (i < sizeof g_modules / sizeof *g_modules && g_acquired[i])
+            g_acquired[i]--;
+    }
+    return c->lr;
+}
+
+/** @brief OSDynLoad_FindExport(module, isData, name, &address). */
+static uint64_t dynload_find_export(rl_ctx *c, uint8_t *mem)
+{
+    uint32_t h = arg(c, 0), data = arg(c, 1), name = arg(c, 2), out = arg(c, 3);
+    if (!out || !name || h < DYN_MODULE_BASE || (h - DYN_MODULE_BASE) % 0x10u ||
+        (h - DYN_MODULE_BASE) / 0x10u >= sizeof g_modules / sizeof *g_modules) {
+        ret(c, 0xBAD10011u);
+        return c->lr;
+    }
+    if (data) {
+        /* A data export's address is a cell holding a function's address, as the import binding builds them. */
+        rl_fn fn = rl_wiiu_coreinit_find((const char *)mem + name);
+        if (!fn) {
+            rl_wiiu_st32(mem, out, 0);
+            ret(c, 0xFFFFFFFEu);
+            return c->lr;
+        }
+    }
+    uint32_t at = dyn_stub((const char *)mem + name);
+    rl_wiiu_st32(mem, out, at);
+    ret(c, at ? OS_DYNLOAD_OK : 0xBAD10002u);
+    return c->lr;
+}
+
+static uint64_t dynload_is_loaded(rl_ctx *c, uint8_t *mem)
+{
+    int i = arg(c, 0) ? module_index((const char *)mem + arg(c, 0)) : -1;
+    if (arg(c, 1))
+        rl_wiiu_st32(mem, arg(c, 1), i >= 0 && g_acquired[i] ? DYN_MODULE_BASE + 0x10u * (uint32_t)i : 0);
+    ret(c, i >= 0 ? OS_DYNLOAD_OK : DYNLOAD_NOT_FOUND);
+    return c->lr;
+}
+
+static uint64_t dynload_set_allocator(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    ret(c, OS_DYNLOAD_OK);
+    return c->lr;
+}
+
 /* ---- the table ---- */
 
 static const struct {
@@ -449,20 +583,7 @@ static const struct {
     {"__os_snprintf", os_snprintf},
     {"OSFatal", os_fatal},
     {"exit", os_exit},
-    {"OSGetCurrentThread", os_current_thread},
-    {"OSGetThreadSpecific", os_get_specific},
-    {"OSSetThreadSpecific", os_set_specific},
     {"OSSetThreadCleanupCallback", returns_zero},
-    {"OSInitMutexEx", returns_void},
-    {"OSLockMutex", returns_void},
-    {"OSUnlockMutex", returns_void},
-    {"OSFastMutex_Init", returns_void},
-    {"OSFastMutex_Lock", returns_void},
-    {"OSFastMutex_Unlock", returns_void},
-    {"OSInitSpinLock", returns_void},
-    {"OSUninterruptibleSpinLock_Acquire", returns_one},
-    {"OSUninterruptibleSpinLock_Release", returns_one},
-    {"OSCompareAndSwapAtomicEx", os_cas},
     {"OSIsDebuggerPresent", returns_zero},
     {"OSIsDebuggerInitialized", returns_zero},
     {"MEMAllocFromExpHeapEx", mem_alloc_exp},
@@ -471,6 +592,12 @@ static const struct {
     {"MEMAllocFromDefaultHeapEx", mem_alloc_default_ex},
     {"MEMAllocFromDefaultHeap", mem_alloc_default},
     {"MEMFreeToDefaultHeap", mem_free_default},
+    {"OSDynLoad_Acquire", dynload_acquire},
+    {"OSDynLoad_Release", dynload_release},
+    {"OSDynLoad_FindExport", dynload_find_export},
+    {"OSDynLoad_IsModuleLoaded", dynload_is_loaded},
+    {"OSDynLoad_SetAllocator", dynload_set_allocator},
+    {"OSDynLoad_SetTLSAllocator", dynload_set_allocator},
     {"FSAInit", returns_void},
     {"FSAAddClient", returns_one},
     {"FSADelClient", returns_zero},
@@ -479,6 +606,9 @@ static const struct {
 
 rl_fn rl_wiiu_coreinit_find(const char *name)
 {
+    rl_fn t = rl_wiiu_threads_find(name);
+    if (t)
+        return t;
     for (size_t i = 0; i < sizeof g_fns / sizeof *g_fns; i++)
         if (strcmp(g_fns[i].name, name) == 0)
             return g_fns[i].fn;
@@ -488,10 +618,8 @@ rl_fn rl_wiiu_coreinit_find(const char *name)
 /** @brief The heaps the loader hands `__preinit_user`, and the default heap. */
 int rl_wiiu_coreinit_init(rl_ctx *c, uint8_t *mem)
 {
-    (void)c;
     memset(g_heaps, 0, sizeof g_heaps);
     g_nheaps = 0;
-    memset(g_specific, 0, sizeof g_specific);
     /* MEM1, the foreground bucket and MEM2, as the console lays them out. */
     uint32_t mem1 = heap_new(0xF4000000u, 0x02000000u);
     uint32_t fg = heap_new(0xE0000000u, 0x00800000u);
@@ -503,5 +631,5 @@ int rl_wiiu_coreinit_init(rl_ctx *c, uint8_t *mem)
     rl_wiiu_st32(mem, SYS_BASE + SYS_SIZE - 12, mem1);
     rl_wiiu_st32(mem, SYS_BASE + SYS_SIZE - 8, fg);
     rl_wiiu_st32(mem, SYS_BASE + SYS_SIZE - 4, mem2);
-    return 0;
+    return rl_wiiu_threads_init(c, mem, THREAD_AT, 0x30000000u, 0x100000u, SYSINFO_AT);
 }
