@@ -294,6 +294,9 @@ fn lesson08_renders_its_cube_headless() {
     let dir = base.join("prog");
     std::fs::create_dir_all(&dir).expect("the program folder is creatable");
     let extra = vec![
+        // The runtime refers to the GPU library weakly, which pulls no
+        // archive member: name its entry points.
+        "-Wl,-u,rlfl_new,-u,rlfl_free,-u,rlfl_write,-u,rlfl_error".into(),
         lib.display().to_string(),
         "-ldl".into(),
         "-lpthread".into(),
