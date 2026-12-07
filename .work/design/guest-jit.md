@@ -323,6 +323,38 @@ log line.
    boots this way under Wine 11.19 with no window, log 715100 lines],
    then with D3D11 through wined3d or DXVK (windows-m4-plan.md 4.A).
 
+## 4a. Build steps for the compiled tier (lane win, 2026-12-06) [plan]
+
+Jacob 2026-12-06: run-time code is compiled on desktop and Android, never
+interpreted as a stopgap; tier 0 is iOS's only (section 0). So no step below
+sends JIT output to the interpreter on a host that can compile, and the
+host keeps running Mono's output natively (`call_host`, today's behaviour)
+until step 5 replaces that path whole. Sizes are new or changed lines,
+tests included.
+
+| Step | What | Where | Size | Done when |
+|---|---|---|---|---|
+| 1 | Run-time code regions: VirtualAlloc, VirtualProtect, VirtualFree (roles in callbacks.txt) record each region the guest makes executable, with the guest's protection; `rl_win_miss` classifies a target in one as run-time code and counts it (stats line); host protection unchanged | runtime/guests/windows/code.c, calls.c, table.rs | 250 | corpus `jitcall` and `vehorder` report their run-time code entries exactly (expected/<name>.rt); Mono t1 reports its count |
+| 2 | Lowering `relift_ir::Block` to Cranelift: integer and flag ops, loads and stores through the flat accessors, branches, exits through dispatch (`rl_jump_find`), intrinsic calls through the runtime's C functions; one function per region with the lifted signature | core/rtjit/src/lower.rs | 1500, in 4 commits by op class (ALU and flags, memory and atomics, control and exits, FP and vector `FpOp`) | each op class equal to `relift_ir::interp` over the X64 template set with random inputs (the emit-wasm harness shape) |
+| 3 | Code memory: a buffer mapped writable, filled, then made executable (never both; macOS MAP_JIT with the per-thread write switch), `rl_jit_ranges` registry, Windows `RtlAddGrowableFunctionTable`, perf map lines in dev builds | runtime/core/jitmem.c | 400 | a unit test maps, fills, flips and calls a generated function; release-guard still finds no writable and executable segment; the iOS build links none of it (charter test) |
+| 4 | Regions and the content-keyed cache: a region is the block at the entry plus its direct successors on the same clean pages (cap 64 blocks); key (pc, xxh3 of the bytes), generation check on entry, rehash once when a generation moved | core/rtcode | 500 | cache tests: patched call site re-translates one block, rest of the page kept; freed and rewritten page translated again |
+| 5 | Windows switch-over: the per-program engine library (X64 frontend plus rtjit, feature off for iOS) linked into Windows builds; the region view of step 1 strips host execute (guest view kept for VirtualQuery and VirtualProtect's old protection); `rl_win_miss` and the safety net enter compiled code for run-time code; a code page is write-protected once code is taken from it and a write bumps its generation | runtime/guests/windows, relift/src windows build | 500 | corpus `jitcall`, `vehorder` and new `jit_rewrite`, `jit_patch`, `jit_free`, `smc_next` equal to native with 0 host executions of guest-written code; safety-net count of `jitcall` 2 -> 0 |
+| 6 | Faults in compiled code: pc map per region, guest CONTEXT with the guest RIP to the guest's handlers, resume at the RIP the handler writes (Mono's null reference) | runtime/guests/windows, core/rtjit | 300 | corpus `jit_fault`; Mono t1 checksum 48dc1fbc719e7b91 with its 25 NullReferenceExceptions |
+| 7 | Measure t1 on allyx (timing.lock, cpus 4-11, 3 runs): safety-net faults 814k -> 0 is the expected cut (about 1.3-1.8 s of the 3.47 s) | | | times with checksum |
+
+What the compiled tier does not touch [measured 2026-12-06,
+runtime/tools/win_profdiff.py on the t1 profiles]: lifted Mono itself runs
+8.8x native cycles (1507 M against 171 M), the same functions natively and
+lifted, 2-11x for the JIT's large functions and 36-93x for small ones called
+per allocation (`ves_icall_object_new_specific` and the functions it calls).
+In the C every x86 call is a `musttail` jump with the return address pushed
+on the guest stack, and every `ret` is `RL_JUMP`: a dispatch-table lookup of
+the return address, with all live registers and flags stored to `rl_ctx` and
+loaded again at the continuation's entry (`rl_e_ld64` alone: 101 M cycles,
+6.7% of lifted Mono). Making call and return host calls with a
+return-address check would cut most of that, and every Windows guest needs
+it. It is a separate lane from this table.
+
 ## 5. Open questions for Jacob
 
 - Cranelift as a shipped dependency of `relift-rtjit` (off on iOS): the
