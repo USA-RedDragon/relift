@@ -1,0 +1,25 @@
+[package]
+name = "relift-coverage"
+description = "Spec coverage: the spec tables of docs/coverage, the status of every entry derived from relift's dispatch tables, the checker, and the Markdown of the coverage page and the README guest table"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "0"
+
+[lints]
+workspace = true
+
+[dependencies]
+proc-macro2 = { version = "=1.0.107", default-features = false, features = ["span-locations"] }
+syn = { version = "=2.0.119", default-features = false, features = ["clone-impls", "full", "parsing", "printing", "visit"] }
+
+[lib]
+doctest = false
+
+[[bin]]
+name = "relift-coverage"
+path = "src/main.rs"
