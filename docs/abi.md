@@ -816,6 +816,30 @@ writable and executable memory and no `dlopen`, so it works on every host.
   call. A landing pad is an ordinary entry, so `rl_resume` (an unwinder's
   or `longjmp`'s install of registers) records `RL_PEND_REDIRECT` to the
   pad's address instead of an unwind.
+- **Host calls (x86 and x86-64).** A frontend whose return check names a
+  host depth condition (`ReturnLink::host_deep`) keeps the entries and the
+  dispatch of this section but makes calls host calls again: a call to code
+  outside the function sets `c->pc` to the target and calls it (by name,
+  or through `rl_indirect`) with the call-site check of section 5.4, and a
+  return gives its target to the host caller (`return <target>;`) instead of
+  `RL_JUMP`. A return that lands where the call expected goes on in the
+  caller's C function, after the usual reload of the live registers, with
+  no table lookup and no switch on `c->pc`. Any other target (a return
+  address the guest rewrote, a `longjmp`, an unwind, a stack switch, a
+  signal's new pc) is a redirect: every host frame returns and the entry
+  loop dispatches the target, which is an entry as before. Nothing but the
+  context and guest memory carries state across a call (no callee-saved
+  register is kept in a local, section 5.3 does not run), so two stacks
+  that both wait at one call site are told apart by their context alone.
+  Code that switches stacks and never returns would grow the host stack, so
+  a C function that makes host calls first compares its frame with
+  `c->host_floor` and, below it, redirects to its own address (`c->pc`),
+  which the entry loop runs again from a shallow host stack. Every host
+  entry (`rl_call_guest`, the Windows layer's `rl_win_run`) sets the floor
+  `RL_HOST_CALL_BYTES` (1 MiB) below its frame, no lower than its outer
+  entry's and at least `RL_HOST_CALL_MIN` (64 KiB) below its own frame
+  (`rl_host_floor`), and restores the outer floor when it returns.
+  A call to an instruction of the same function stays a jump there.
 - **Host entry and exit.** `rl_call_guest(c, mem, entry)` stores the return
   address it was given in `c->entry_ra` (and sets `c->entry_set`; nested
   entries save and restore both) and runs the dispatch loop. A guest `ret`
