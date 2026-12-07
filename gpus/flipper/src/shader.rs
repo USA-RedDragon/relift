@@ -42,7 +42,6 @@ const DECO_ARRAY_STRIDE: u32 = 6;
 const DECO_BUILTIN: u32 = 11;
 const DECO_NON_WRITABLE: u32 = 24;
 const DECO_LOCATION: u32 = 30;
-const DECO_NO_PERSPECTIVE: u32 = 13;
 const DECO_BINDING: u32 = 33;
 const DECO_SET: u32 = 34;
 const DECO_OFFSET: u32 = 35;
@@ -226,22 +225,6 @@ impl G {
         self.e(op::LOAD, ty, &[v])
     }
 
-    /// A vertex output or fragment input the rasterizer interpolates in
-    /// screen space (the hardware does so for colours).
-    fn output_np(&mut self, ty: u32, loc: u32, val: u32) {
-        let v = self.var(OUTPUT, ty);
-        self.m.deco(v, DECO_LOCATION, &[loc]);
-        self.m.deco(v, DECO_NO_PERSPECTIVE, &[]);
-        self.m.emit_void(op::STORE, &[v, val]);
-    }
-
-    fn input_np(&mut self, ty: u32, loc: u32) -> u32 {
-        let v = self.var(INPUT, ty);
-        self.m.deco(v, DECO_LOCATION, &[loc]);
-        self.m.deco(v, DECO_NO_PERSPECTIVE, &[]);
-        self.e(op::LOAD, ty, &[v])
-    }
-
     fn output(&mut self, ty: u32, loc: u32, val: u32) {
         let v = self.var(OUTPUT, ty);
         self.m.deco(v, DECO_LOCATION, &[loc]);
@@ -403,7 +386,9 @@ pub fn vertex(c: &Config) -> Result<Vec<u32>, Unsupported> {
         let a3 = g.extract(f, a, 3);
         let v = g.e(op::COMPOSITE_CONSTRUCT, v4, &[r0, r1, r2, a3]);
         chan_out.push(v);
-        g.output_np(v4, k as u32, v);
+        // Perspective-correct, as the rasterizer interpolates colours
+        // (screen-space colours brightened lesson 10's receding floor).
+        g.output(v4, k as u32, v);
     }
     // The texture coordinates.
     for (t, tg) in c.texgens.iter().enumerate() {
@@ -700,7 +685,7 @@ pub fn fragment(c: &Config) -> Result<Vec<u32>, Unsupported> {
     let main = g.begin();
     let (f, i, v3, v4) = (g.f, g.i, g.v3, g.v4);
     let cols: Vec<u32> = (0..c.channels.len())
-        .map(|k| g.input_np(v4, k as u32))
+        .map(|k| g.input(v4, k as u32))
         .collect();
     let coords: Vec<u32> = (0..c.texgens.len())
         .map(|t| g.input(v3, 2 + t as u32))
