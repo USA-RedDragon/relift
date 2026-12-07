@@ -124,6 +124,10 @@ ifneq ($(R700_LIB),)
 LDLIBS += $(R700_LIB) $(if $(WINDOWS),-lunwind -lws2_32 -lntdll -luserenv -lbcrypt,-ldl)
 endif
 
+# The GameCube GPU front end (gpus/flipperc): FLIPPERC_LIB=<path to librelift_gpu_flipperc.a> links it into
+# gc_run_tests. Without it gcmain.c's weak references stay NULL, which ELF and PE linkers allow and Apple's does not.
+FLIPPERC_LIB ?=
+
 # Include paths per layer: a layer sees itself and the layers below it.
 CORE_INC := -Icore/include -Icore
 ARM64_INC := $(CORE_INC) -Icpus/arm64/include -Icpus/arm64
@@ -824,7 +828,7 @@ $(N64_TESTS): $(N64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(N64_OBJS)
 $(PS1_TESTS): $(PS1_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PS1_OBJS)
 $(R3000A_TESTS): $(R3000A_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(R3000A_OBJS)
 $(GC_TESTS): $(GC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GC_OBJS)
-$(GCR_TESTS): $(GCR_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PPC_OBJS) $(GC_OBJS) $(GCR_OBJS)
+$(GCR_TESTS): $(GCR_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PPC_OBJS) $(GC_OBJS) $(GCR_OBJS) $(FLIPPERC_LIB)
 $(N64R_TESTS): $(N64R_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MIPS_OBJS) $(RSP_OBJS) $(N64_OBJS) $(N64R_OBJS)
 $(NDS_TESTS): $(NDS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(NDS_OBJS)
 $(NDSR_TESTS): $(NDSR_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(NDS_OBJS) $(NDSR_OBJS)

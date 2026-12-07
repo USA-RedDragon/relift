@@ -335,11 +335,9 @@ def host_build(args, env):
     return game[0], runtime
 
 
-def device_library(args, tool, env):
-    if args.device_library:
-        return os.path.abspath(args.device_library)
-    manifest = os.path.join(ROOT, "guests", "gb", "devices", "Cargo.toml")
-    target_dir = os.path.join(args.work, "devlib")
+def rust_library(args, tool, env, manifest, name):
+    """Builds the static library `name` of the crate at `manifest` for the target; returns its path."""
+    target_dir = os.path.join(args.work, "rustlib", name)
     cmd = ["cargo", "build", "--release", "--locked", "--quiet", "--manifest-path", manifest, "--target", tool.target["rust"]]
     e = dict(env, CARGO_TARGET_DIR=target_dir)
     if args.rust_toolchain:
@@ -350,10 +348,21 @@ def device_library(args, tool, env):
             chain = args.rust_toolchain or pinned_toolchain(os.path.dirname(manifest))
             raise Missing(f"the Rust std for {tool.target['rust']} in toolchain {chain}: run `rustup target add --toolchain {chain} {tool.target['rust']}`")
         sys.exit(f"{' '.join(cmd)}\n{r.stderr}")
-    lib = glob.glob(os.path.join(target_dir, tool.target["rust"], "release", "librelift_gb_devices.a")) + glob.glob(os.path.join(target_dir, tool.target["rust"], "release", "relift_gb_devices.lib"))
+    lib = glob.glob(os.path.join(target_dir, tool.target["rust"], "release", f"lib{name}.a")) + glob.glob(os.path.join(target_dir, tool.target["rust"], "release", f"{name}.lib"))
     if not lib:
-        sys.exit(f"no device library under {target_dir}/{tool.target['rust']}/release")
+        sys.exit(f"no {name} library under {target_dir}/{tool.target['rust']}/release")
     return lib[0]
+
+
+def device_library(args, tool, env):
+    if args.device_library:
+        return os.path.abspath(args.device_library)
+    return rust_library(args, tool, env, os.path.join(ROOT, "guests", "gb", "devices", "Cargo.toml"), "relift_gb_devices")
+
+
+def flipperc_library(args, tool, env):
+    """The GameCube GPU front end's C ABI library for the target, which the runtime's gc_run_tests link."""
+    return rust_library(args, tool, env, os.path.join(ROOT, "gpus", "flipperc", "Cargo.toml"), "relift_gpu_flipperc")
 
 
 def adjust(flags, tool):
@@ -495,7 +504,7 @@ def cxx_runtime(tool):
     return ["-lc++"]
 
 
-def runtime_libs(args, tool):
+def runtime_libs(args, tool, flipperc):
     """Builds the runtime libraries and tests with the runtime Makefile for the target.
 
     Apple targets build without MoltenVK: the Makefile would otherwise link
@@ -504,6 +513,7 @@ def runtime_libs(args, tool):
     """
     t = TARGETS[args.target]
     cmd = ["make", "-C", os.path.join(ROOT, "runtime"), f"-j{args.jobs}", "CC=" + " ".join(map(shlex.quote, tool.cc)), "AR=" + " ".join(map(shlex.quote, tool.ar)), f"BUILD={os.path.join(args.work, 'rt-' + args.target)}"]
+    cmd.append("FLIPPERC_LIB=" + flipperc)
     if t["kind"] == "apple":
         cmd.append("MOLTENVK_DIR=")
     if t["kind"] == "apple" and platform.system() == "Darwin":
@@ -582,7 +592,7 @@ def main():
         env = dict(os.environ, RELIFT_CACHE_DIR=os.path.join(args.work, "cache"), RELIFT_JOBS=str(args.jobs), RELIFT_PACKAGE_APPIMAGE="never",
                    RELIFT_SDL3_DIR=none, RELIFT_OPUS_DIR=none, RELIFT_MOLTENVK_DIR=none)
         game, rt = host_build(args, env)
-        runtime_libs(args, tool)
+        runtime_libs(args, tool, flipperc_library(args, tool, env))
         print("runtime libraries build")
         devlib = device_library(args, tool, env) if args.guest == "gb" else None
         objs, n = compile_all(args, tool, [("program", game), ("rt", rt)])
