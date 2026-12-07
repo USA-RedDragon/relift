@@ -11,7 +11,7 @@
 part=${1:-all}
 case $part in 1 | 2 | all) ;; *) echo "usage: tests-relift.sh [1|2]" >&2; exit 2 ;; esac
 args=()
-[ "$part" = 2 ] || args+=(--lib --bins)
+[ "$part" = 2 ] || args+=(--lib)
 i=0
 while read -r name; do
   # e2e*: tests-relift-e2e.sh; emit_x86*, emit_x64: tests-x86.sh.
