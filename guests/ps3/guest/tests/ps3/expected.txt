@@ -1,0 +1,63 @@
+hello-spu-simd: ppu starting
+
+=== float4 (a={1,2,3,4} * b={.5} + b) expect {1, 1.5, 2, 2.5} ===
+  lane[0] = 1.000000
+  lane[1] = 1.500000
+  lane[2] = 2.000000
+  lane[3] = 2.500000
+
+=== int4 ((ia/2)<<1) expect {10,20,30,40} ===
+  lane[0] = 10
+  lane[1] = 20
+  lane[2] = 30
+  lane[3] = 40
+
+=== bool4 (a<b for {1,2,3,4}<2.5) expect gather=0xc, any=1, all=0 ===
+  gather = 0xc
+  any    = 1
+  all    = 0
+
+=== double2 ({1.5,2.5} * self) expect {2.25, 6.25} ===
+  lane[0] = 2.250000
+  lane[1] = 6.250000
+
+=== llong2 ({1,-1} + 0x100000000) expect {0x100000001, 0xffffffff} ===
+  lane[0] = 0x0000000100000001
+  lane[1] = 0x00000000ffffffff
+
+=== ullong2 ({0x1_00000000, 0x2_00000000} - 1) expect {0xffffffff, 0x1ffffffff} ===
+  lane[0] = 0x00000000ffffffff
+  lane[1] = 0x00000001ffffffff
+
+=== short8 ({100..800} + 11) expect {111,211,311,411,511,611,711,811} ===
+  lane[0] = 111
+  lane[1] = 211
+  lane[2] = 311
+  lane[3] = 411
+  lane[4] = 511
+  lane[5] = 611
+  lane[6] = 711
+  lane[7] = 811
+
+=== bool8 (us>17 for {0,5,10,15,20,25,30,35}) expect gather=0x0f ===
+  gather = 0x0f
+
+=== uchar16 ({1..16} + 100) expect {101..116} ===
+  lane[ 0] = 101
+  lane[ 1] = 102
+  lane[ 2] = 103
+  lane[ 3] = 104
+  lane[ 4] = 105
+  lane[ 5] = 106
+  lane[ 6] = 107
+  lane[ 7] = 108
+  lane[ 8] = 109
+  lane[ 9] = 110
+  lane[10] = 111
+  lane[11] = 112
+  lane[12] = 113
+  lane[13] = 114
+  lane[14] = 115
+  lane[15] = 116
+
+hello-spu-simd: done; cause=2 status=0

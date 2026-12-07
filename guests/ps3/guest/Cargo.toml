@@ -1,0 +1,23 @@
+[package]
+name = "relift-ps3"
+description = "The PlayStation 3 guest, so far its end-to-end test: the Cell PPE and SPU frontends run an SDK sample under a small LV2 on the IR interpreter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dev-dependencies]
+relift-cpu-ppc = { workspace = true }
+relift-cpu-spu = { workspace = true }
+relift-ir = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

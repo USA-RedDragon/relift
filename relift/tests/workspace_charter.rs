@@ -84,6 +84,7 @@ const STANDALONE: &[&str] = &[
     "relift-rtjit",
     "relift-nds-tools",
     "relift-ps1",
+    "relift-ps3",
     "relift-sms-tools",
     "relift-switch-shaders",
     "relift-switch-tools",
@@ -864,6 +865,13 @@ const CHARTERS: &[Charter] = &[
             "relift-nds-formats",
         ],
         dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-ps3",
+        why: "the PlayStation 3 guest, so far its end-to-end test: the Cell PPE and SPU frontends run an SDK sample under a small LV2 on the IR interpreter; not yet reached from the relift binary",
+        normal: NONE,
+        dev: &["relift-cpu-ppc", "relift-cpu-spu", "relift-ir"],
         build: NONE,
     },
     Charter {
