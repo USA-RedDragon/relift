@@ -491,7 +491,11 @@ fn project() -> Result<Project, BoxError> {
                 })
                 .unwrap_or_default();
             match field("role")? {
-                "data" => data.push(program::Data { paths, bytes }),
+                "data" => data.push(program::Data {
+                    size: bytes.len(),
+                    paths,
+                    bytes,
+                }),
                 role => inputs.push(Input {
                     name: field("name")?.into(),
                     role: if role == "interpreter" {
@@ -891,6 +895,16 @@ pub fn build(
         .iter()
         .map(|m| (m.name.clone(), m.image.base, m.image.bytes.len() as u64))
         .collect();
+    // The program's files go to disk now: the lift holds none of them.
+    let mut file_sources = Vec::new();
+    program::spill_files(&mut program, |f| {
+        let path = cdir.join(&f.name);
+        if f.name.ends_with(".c") {
+            file_sources.push(path.clone());
+        }
+        relift_cache::write_if_changed(&path, &f.bytes).map(drop)
+    })?;
+    let placed = &program.modules;
     let rows: Vec<usize> = placed.iter().map(|m| ui.row(&m.name)).collect();
     for &row in &rows {
         ui.begin(row, "lift");
@@ -1022,7 +1036,7 @@ pub fn build(
             "returns: direct (every stack pointer write is relative to the entry value)".to_string()
         }
     }));
-    let mut prog = Vec::new();
+    let mut prog = file_sources;
     for f in program::program_files(
         &program,
         p.cpu,
