@@ -560,6 +560,8 @@ typedef struct nvn_probes {
     bool denorm_flush_mode32;
     /** @brief The host device counts draws: it has occlusion and pipeline statistics queries (MoltenVK has not). */
     bool counter_queries;
+    /** @brief The device was made with VK_EXT_transform_feedback's transformFeedback (device.json reports it). */
+    bool transform_feedback;
 } nvn_probes;
 /** @brief Brings the host device up and gives its probe results; false without a host Vulkan device. */
 bool nvn_vk_probes(nvn_probes *out);
