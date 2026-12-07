@@ -175,3 +175,146 @@ fn a_static_function_an_overlay_holds_as_a_word_is_found() {
     let st = unit(&rs, UnitId::Static(Cpu::Arm9));
     assert!(found(st, ENTRY + 0x204), "a callback in an overlay's data");
 }
+
+fn overlay_spec(id: u32, data: Vec<u8>) -> OverlaySpec {
+    OverlaySpec {
+        id,
+        ram: OVERLAY,
+        data,
+        bss: 0,
+        compress: false,
+        authenticated: false,
+        static_init: (OVERLAY + 0x200, OVERLAY + 0x204),
+    }
+}
+
+/// A cartridge whose static binary calls `OVERLAY` and whose overlays
+/// all load there.
+fn shared_cartridge(overlays: Vec<OverlaySpec>) -> Vec<u8> {
+    let mut rom = synth::rom(&Spec {
+        arm9: StaticSpec {
+            entry: ENTRY,
+            code_len: 0x1000,
+            ..StaticSpec::default()
+        },
+        overlays9: overlays,
+        ..Spec::default()
+    });
+    let at = Rom::parse(&rom).expect("parses").header.arm9.rom_offset as usize + 0x400;
+    let code = words(&[
+        A_PUSH_R4_LR,
+        a_bl(ENTRY + 4, OVERLAY),
+        A_MOV_R0_1,
+        A_POP_R4_PC,
+    ]);
+    rom[at..at + code.len()].copy_from_slice(&code);
+    synth::fix_crcs(&mut rom);
+    rom
+}
+
+/// An overlay with a static initializer at `+0x100` and, at `extra`, a
+/// function only this overlay holds.
+fn swapped(extra: u32) -> Vec<u8> {
+    let mut d = vec![0; 0x300];
+    d[..12].copy_from_slice(&words(&[A_PUSH_R4_LR, A_MOV_R0_1, A_POP_R4_PC]));
+    d[0x100..0x104].copy_from_slice(&words(&[A_BX_LR]));
+    d[0x200..0x204].copy_from_slice(&words(&[OVERLAY + 0x100]));
+    d[extra as usize..extra as usize + 12].copy_from_slice(&words(&[
+        A_PUSH_R4_LR,
+        A_MOV_R0_0,
+        A_POP_R4_PC,
+    ]));
+    // The entry reaches it by a call, so each overlay finds its own.
+    d[..16].copy_from_slice(&words(&[
+        A_PUSH_R4_LR,
+        a_bl(OVERLAY + 4, OVERLAY + extra),
+        A_MOV_R0_1,
+        A_POP_R4_PC,
+    ]));
+    d
+}
+
+#[test]
+fn overlays_that_share_an_address_are_units_of_their_own() {
+    let (a, b) = (swapped(0x80), swapped(0xC0));
+    let bytes = shared_cartridge(vec![overlay_spec(2, a.clone()), overlay_spec(9, b.clone())]);
+    let rom = Rom::parse(&bytes).expect("parses");
+    let program = Program::read(&rom).expect("units read");
+    let ov: Vec<_> = program
+        .units
+        .iter()
+        .filter(|u| matches!(u.id, UnitId::Overlay(..)))
+        .collect();
+    assert_eq!(ov.len(), 2);
+    assert!(ov.iter().all(|u| u.base == OVERLAY));
+    assert_eq!(ov[0].sha256, Some(sha256(&a)));
+    assert_eq!(ov[1].sha256, Some(sha256(&b)));
+    let rs = program.analyze(2, &|_| {});
+    let (x, y) = (
+        unit(&rs, UnitId::Overlay(Cpu::Arm9, 2)),
+        unit(&rs, UnitId::Overlay(Cpu::Arm9, 9)),
+    );
+    assert!(found(x, OVERLAY + 0x80) && !found(x, OVERLAY + 0xC0));
+    assert!(found(y, OVERLAY + 0xC0) && !found(y, OVERLAY + 0x80));
+    assert!(found(x, OVERLAY + 0x100) && found(y, OVERLAY + 0x100));
+    assert!(x.seeds.contains(&Loc::rom(OVERLAY, false)));
+    assert!(y.seeds.contains(&Loc::rom(OVERLAY, false)));
+}
+
+/// `F` ends in a conditional `BX LR` and so returns to its caller on one
+/// path and goes on to its own code on the other; the call to it is no
+/// computed return, and the code after the call is found.
+fn conditional_return() -> Vec<u8> {
+    const A_MOV_R1_8: u32 = 0xE3A0_1008;
+    const A_CMP_R0_17: u32 = 0xE350_0011;
+    const A_BNE_PLUS_3: u32 = 0x1A00_0003;
+    const A_B_PLUS_1: u32 = 0xEA00_0001;
+    let mut d = vec![0; 0x300];
+    // F at +0x80, the shape the SDK's debug-print guard has: push {lr};
+    // sub sp,sp,#4; ldr r3,[literal]; ldr r2,[r3]; cmp r2,#0; then, on
+    // GE: add sp,sp,#4; mov r0,#0; pop {lr}; bx lr. Otherwise it goes on:
+    // mov r0,#1; add sp,sp,#4; pop {lr}; bx lr.
+    let f = [
+        0xE92D_4000,
+        0xE24D_D004,
+        0xE59F_3038,
+        0xE593_2000,
+        0xE352_0000,
+        0xA28D_D004,
+        0xA3A0_0000,
+        0xA8BD_4000,
+        0xA12F_FF1E,
+        A_MOV_R0_1,
+        0xE28D_D004,
+        0xE8BD_4000,
+        A_BX_LR,
+    ];
+    d[0x80..0x80 + 4 * f.len()].copy_from_slice(&words(&f));
+    d[0xC8..0xCC].copy_from_slice(&words(&[OVERLAY + 0x1F0]));
+    // G at +0: cmp r0,#17; bne L; mov r0,#0x37; mov r1,#8; bl F; b M;
+    // L: mov r5,#0x55; M: mov r6,#0x66; bx lr.
+    let g = [
+        A_CMP_R0_17,
+        A_BNE_PLUS_3,
+        0xE3A0_0037,
+        A_MOV_R1_8,
+        a_bl(OVERLAY + 0x10, OVERLAY + 0x80),
+        A_B_PLUS_1,
+        0xE3A0_5055,
+        0xE3A0_6066,
+        A_BX_LR,
+    ];
+    d[..4 * g.len()].copy_from_slice(&words(&g));
+    d[0x200..0x204].copy_from_slice(&words(&[OVERLAY]));
+    d
+}
+
+#[test]
+fn a_callee_that_returns_conditionally_leaves_the_code_after_it_found() {
+    let bytes = shared_cartridge(vec![overlay_spec(3, conditional_return())]);
+    let rom = Rom::parse(&bytes).expect("parses");
+    let rs = Program::read(&rom).expect("units read").analyze(1, &|_| {});
+    let ov = unit(&rs, UnitId::Overlay(Cpu::Arm9, 3));
+    assert!(found(ov, OVERLAY + 0x14), "the instruction after the call");
+    assert!(found(ov, OVERLAY + 0x1C), "where both paths meet");
+}
