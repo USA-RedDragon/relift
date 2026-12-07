@@ -279,32 +279,43 @@ static bool pick_device(rlvk_dev *d)
         need |= g_req[i].queue_flags;
     rl_settings_declare_runtime();
     const char *want = rl_setting_str("vk.device");
-    for (uint32_t i = 0; r >= RLVK_SUCCESS && i < n; i++) {
-        uint32_t nf = 0;
-        d->vkGetPhysicalDeviceQueueFamilyProperties(devs[i], &nf, NULL);
-        rlvk_queue_family_properties fam[16];
-        nf = nf > 16 ? 16 : nf;
-        d->vkGetPhysicalDeviceQueueFamilyProperties(devs[i], &nf, fam);
-        rlvk_device_properties p = { 0 };
-        if (props)
-            props(devs[i], &p);
-        pthread_mutex_lock(&g_names_lock);
-        if (g_nnames < NAMES_MAX && p.deviceName[0])
-            snprintf(g_names[g_nnames++], sizeof g_names[0], "%s", p.deviceName);
-        pthread_mutex_unlock(&g_names_lock);
-        if (want && *want && !strstr(p.deviceName, want))
-            continue;
-        for (uint32_t f = 0; f < nf; f++) {
-            if ((fam[f].queueFlags & need) != need || !fam[f].queueCount)
+    /* A vk.device that matches no host device is a warning, not a core without a device: the second pass takes any,
+     * as the forwarding layer's choice does, so the two end on one device and the guest can share the core's. */
+    for (int pass = 0; pass < 2 && !d->phys; pass++) {
+        if (pass && !(want && *want))
+            break;
+        if (pass) {
+            rl_log(RL_LOG_WARN, "vulkan", "vk.device=%s matches no host device with the queues needed; choosing one",
+                   want);
+            want = NULL;
+        }
+        for (uint32_t i = 0; r >= RLVK_SUCCESS && i < n; i++) {
+            uint32_t nf = 0;
+            d->vkGetPhysicalDeviceQueueFamilyProperties(devs[i], &nf, NULL);
+            rlvk_queue_family_properties fam[16];
+            nf = nf > 16 ? 16 : nf;
+            d->vkGetPhysicalDeviceQueueFamilyProperties(devs[i], &nf, fam);
+            rlvk_device_properties p = { 0 };
+            if (props)
+                props(devs[i], &p);
+            pthread_mutex_lock(&g_names_lock);
+            if (!pass && g_nnames < NAMES_MAX && p.deviceName[0])
+                snprintf(g_names[g_nnames++], sizeof g_names[0], "%s", p.deviceName);
+            pthread_mutex_unlock(&g_names_lock);
+            if (want && *want && !strstr(p.deviceName, want))
                 continue;
-            int rank = device_rank(p.deviceType) * 2 + !(fam[f].queueFlags & RLVK_QUEUE_GRAPHICS_BIT);
-            if (rank < best) {
-                best = rank;
-                d->phys = devs[i];
-                d->family = f;
-                d->queue_count = fam[f].queueCount;
-                memcpy(d->name, p.deviceName, sizeof d->name);
-                d->type = p.deviceType;
+            for (uint32_t f = 0; f < nf; f++) {
+                if ((fam[f].queueFlags & need) != need || !fam[f].queueCount)
+                    continue;
+                int rank = device_rank(p.deviceType) * 2 + !(fam[f].queueFlags & RLVK_QUEUE_GRAPHICS_BIT);
+                if (rank < best) {
+                    best = rank;
+                    d->phys = devs[i];
+                    d->family = f;
+                    d->queue_count = fam[f].queueCount;
+                    memcpy(d->name, p.deviceName, sizeof d->name);
+                    d->type = p.deviceType;
+                }
             }
         }
     }
