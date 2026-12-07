@@ -1,0 +1,44 @@
+# title: macos: the entries relift handles only in part (partial) and the spec entries that do not apply (n/a)
+# source: relift's code, read by hand; every other status is derived from the code by relift-coverage
+# scope: one row per table, status and reason, with the ids it applies to (space-separated)
+table	status	ids	note
+bsd-syscalls	n/a	8 11 17 19 21 22 40 44 45 62 63 64 69 70 71 72 76 77 84 87 88 91 94 99 101 102 103 107 108 109 110 112 113 114 115 119 125 129 130 141 143 144 145 146 148 149 150 156 160 162 163 166 168 171 172 174 175 176 193 198 206 207 208 209 210 211 212 213 214 215 219 224 231 232 233 246 247 249 257 275 276 295 321 326 335 352 355 356 365 370 371 376 377 378 379 391 392 393 435 437 438 493 495 519	Slot the table leaves unused (enosys or nosys): the kernel returns ENOSYS.
+bsd-syscalls	partial	46	The action is accepted and dropped: no handler is stored and no signal is delivered.
+bsd-syscalls	partial	48 329	Accepted and dropped: the mask is not kept and the old mask reads as zero.
+bsd-syscalls	partial	53	Accepted and dropped: no alternate stack is kept.
+bsd-syscalls	partial	54	Only one terminal request (0x40487413) is answered; every other request gives ENOTTY.
+bsd-syscalls	partial	73	Returns 0 and leaves the pages mapped.
+bsd-syscalls	partial	75	Returns 0 and ignores the advice.
+bsd-syscalls	partial	92 406	Only the descriptor-flag commands and F_GETPATH are answered; the rest give EINVAL.
+bsd-syscalls	partial	169 170	Answers success and zeroes the buffer: no code-signing status is reported.
+bsd-syscalls	partial	194	Gives one fixed answer: unlimited, with the stack limit the layer's stack size.
+bsd-syscalls	partial	197	Copies a file's bytes in at map time: no shared mapping, no write-back, no alignment or overlap checks.
+bsd-syscalls	partial	336	Only the dyld-images set call and PROC_PIDT_SHORTBSDINFO for the process itself are answered.
+bsd-syscalls	partial	366	Answers success and records nothing: the pthread start and workqueue entry points are not kept.
+bsd-syscalls	partial	427	Only the dyld shared cache's file id is answered; any other id gives ENOENT.
+bsd-syscalls	partial	483	Only the check operation is answered.
+bsd-syscalls	partial	515	Returns 0 at once and does not wait.
+bsd-syscalls	partial	516	Returns 0 and wakes no one.
+mach-traps	partial	12	Answers success and leaves the pages mapped.
+mach-traps	partial	16	Hands out a fresh name; no port right is tracked, so the name is not a real right.
+mach-traps	partial	18	Answers success; no right is released.
+mach-traps	partial	19	Answers success; no reference count is kept.
+mach-traps	partial	21	Answers success; the right is not inserted.
+mach-traps	partial	24	Hands out a fresh name; no port state or guard is kept.
+mach-traps	partial	25	Answers success; nothing is destroyed.
+mach-traps	partial	26	Hands out a fresh name; the port is not a receive right anything can use.
+mach-traps	partial	35	Answers success and wakes no thread.
+mach-traps	partial	41 42	Answers success; no guard is kept.
+mach-traps	partial	47	Only a send and receive to the task, thread and host ports and the clock and semaphore ports are answered (mig.c); any other destination is MACH_SEND_INVALID_DEST.
+mach-traps	partial	50	Hands out a fresh name; no special reply port semantics.
+mach-traps	partial	59	Returns at once without yielding.
+mach-traps	partial	61	Returns at once; the option and the timeout are ignored.
+mach-traps	n/a	88	Exclaves control: only on hardware with exclaves, and a user program on an M2 cannot reach it.
+mig	partial	4811	Anonymous memory only; a request with a memory object gets MIG_BAD_ID and is named.
+mig	partial	3405	Only the TASK_AUDIT_TOKEN flavor; any other flavor gets MIG_BAD_ID and is named.
+mig	partial	3409	Only the kernel (invalid capability), host and bootstrap ports; the bootstrap port serves no launchd protocol.
+mig	partial	3410	Answers success and stores nothing.
+mig	partial	200	Only the HOST_PRIORITY_INFO flavor; any other flavor gets MIG_BAD_ID and is named.
+mig	partial	1001	Only the resolution flavor (CLOCK_GET_TIME_RES, 10 ms as the Mac reports).
+mig	partial	8000	Ranges are validated and kept; no thread is ever restarted at a recovery address (GAPS.md).
+mig	partial	8001	Answers success and resets nothing (GAPS.md).

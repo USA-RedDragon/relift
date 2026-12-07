@@ -1,0 +1,114 @@
+# title: SNES modes and features: BG modes 0-7, mode 7, sprites, hires/interlace, windows, color math, mosaic, DMA/HDMA modes, 65C816 CPU features and interrupts, cartridge mappings, controllers, SPC700 and S-DSP features
+# source: fullsnes (nocash), https://problemkaputt.de/fullsnes.htm, retrieved 2026-12-07 (SNES PPU, DMA, Timings, Controllers, Cartridges and APU chapters); SNESdev wiki, https://snes.nesdev.org/wiki/, retrieved 2026-12-07
+# scope: One row per mode or feature a lifted game can select through the registers (not per bit), with short keys; enhancement chips are in coprocessors.tsv; rare add-on controllers (Twin Tap, Miracle Piano, X-Band keyboard, NTT Data Pad, etc.) and add-ons (Satellaview, Turbo File, copiers) are left out. No snes guest in relift yet: every entry is missing.
+id	name	group
+ppu.mode0	Mode 0: 4 BG layers, 4 colors each (2bpp), separate palettes per layer	ppu.bgmode
+ppu.mode1	Mode 1: BG1/BG2 16 colors (4bpp), BG3 4 colors (2bpp), BG3 priority bit	ppu.bgmode
+ppu.mode2	Mode 2: BG1/BG2 16 colors with offset-per-tile (BG3 holds offsets)	ppu.bgmode
+ppu.mode3	Mode 3: BG1 256 colors (8bpp, optional direct color), BG2 16 colors	ppu.bgmode
+ppu.mode4	Mode 4: BG1 256 colors, BG2 4 colors, with offset-per-tile	ppu.bgmode
+ppu.mode5	Mode 5: hires 512-pixel BG1 16 colors, BG2 4 colors	ppu.bgmode
+ppu.mode6	Mode 6: hires 512-pixel BG1 16 colors with offset-per-tile	ppu.bgmode
+ppu.mode7	Mode 7: one rotation/scaling 256-color layer	ppu.bgmode
+ppu.bg.tile16	16x16 BG tiles (BGMODE bits 4-7)	ppu.bg
+ppu.bg.mapsize	BG screen sizes 32x32, 64x32, 32x64, 64x64 (BGnSC)	ppu.bg
+ppu.bg.scroll	BG horizontal/vertical scroll, write-twice latch (BGnHOFS/BGnVOFS)	ppu.bg
+ppu.bg.priority	BG and OBJ priority order per mode, mode-1 BG3 high priority	ppu.bg
+ppu.opt	Offset-per-tile (modes 2, 4, 6)	ppu.bg
+ppu.directcolor	Direct color mode for 256-color BGs (CGWSEL bit 0)	ppu.bg
+ppu.mosaic	Mosaic per BG layer, size 1-16 (MOSAIC)	ppu.bg
+ppu.m7.matrix	Mode 7 rotation/scaling matrix A-D and center X/Y, 13-bit scroll	ppu.mode7
+ppu.m7.flip	Mode 7 screen X/Y flip (M7SEL bits 0-1)	ppu.mode7
+ppu.m7.wrap	Mode 7 screen-over: wrap, transparent, or tile 0 fill (M7SEL bits 6-7)	ppu.mode7
+ppu.m7.extbg	Mode 7 EXTBG: BG2 with per-pixel priority (SETINI bit 6)	ppu.mode7
+ppu.m7.hdma	Per-scanline mode 7 parameters through HDMA (perspective)	ppu.mode7
+ppu.m7.mul	Signed 16x8 multiply via M7A/M7B with result in MPYL/M/H	ppu.mode7
+ppu.obj.sizes	OBJ size pairs 8/16/32/64 (OBSEL bits 5-7, incl. the undocumented 16x32/32x64 pairs)	ppu.obj
+ppu.obj.limits	32 sprites and 34 8-pixel slivers per line; range/time over flags (STAT77)	ppu.obj
+ppu.obj.priority	OBJ priority, OAM priority rotation (OAMADDH bit 7)	ppu.obj
+ppu.obj.interlace	OBJ interlace (SETINI bit 1)	ppu.obj
+ppu.hires	512-pixel horizontal resolution in modes 5 and 6	ppu.display
+ppu.pseudohires	Pseudo hires: main/sub screen interleave (SETINI bit 3)	ppu.display
+ppu.interlace	Interlace, 448/478-line display (SETINI bit 0)	ppu.display
+ppu.overscan	Overscan: 239-line display (SETINI bit 2)	ppu.display
+ppu.forceblank	Forced blank and master brightness (INIDISP)	ppu.display
+ppu.extsync	External sync / superimpose (SETINI bit 7)	ppu.display
+ppu.pal	50 Hz PAL timing (312 lines) as well as 60 Hz NTSC (262 lines)	ppu.display
+ppu.win.two	Two windows with left/right positions (WH0-WH3)	ppu.window
+ppu.win.invert	Per-layer window enable and invert (W12SEL, W34SEL, WOBJSEL)	ppu.window
+ppu.win.logic	Window mask logic OR/AND/XOR/XNOR (WBGLOG, WOBJLOG)	ppu.window
+ppu.win.screens	Window masking of main and sub screen (TMW, TSW)	ppu.window
+ppu.win.colorwin	Color window: clip to black / prevent color math (CGWSEL bits 4-7)	ppu.window
+ppu.math.addsub	Color math add or subtract per layer (CGADSUB)	ppu.colormath
+ppu.math.half	Half color math (CGADSUB bit 6)	ppu.colormath
+ppu.math.subscreen	Sub screen as math operand vs fixed color (CGWSEL bit 1, TS)	ppu.colormath
+ppu.math.fixed	Fixed color via COLDATA	ppu.colormath
+ppu.math.backdrop	Backdrop color math	ppu.colormath
+ppu.counters	H/V counter latch by software, by WRIO bit 7, and by light gun (OPHCT, OPVCT)	ppu.misc
+ppu.vram.remap	VRAM address translation and increment step (VMAIN)	ppu.misc
+ppu.openbus	PPU1/PPU2 open bus on reads of write-only and partial registers	ppu.misc
+dma.unit0	Transfer unit Mode 0: 1 byte, 1 register (p)	dma.unit
+dma.unit1	Transfer unit Mode 1: 2 bytes, 2 registers (p, p+1)	dma.unit
+dma.unit2	Transfer unit Mode 2: 2 bytes, 1 register written twice (p, p)	dma.unit
+dma.unit3	Transfer unit Mode 3: 4 bytes, 2 registers each twice (p, p, p+1, p+1)	dma.unit
+dma.unit4	Transfer unit Mode 4: 4 bytes, 4 registers (p..p+3)	dma.unit
+dma.unit5	Transfer unit Mode 5: 4 bytes, 2 registers alternated twice (p, p+1, p, p+1)	dma.unit
+dma.unit6	Transfer unit Mode 6: same as mode 2	dma.unit
+dma.unit7	Transfer unit Mode 7: same as mode 3	dma.unit
+dma.dir	Direction A-bus to B-bus and B-bus to A-bus (DMAP bit 7)	dma.mode
+dma.astep	A-bus address step: increment, decrement, fixed (DMAP bits 3-4)	dma.mode
+dma.gp	General purpose DMA, all channels started by MDMAEN, CPU halted	dma.mode
+dma.wram	WRAM to WRAM DMA via $2180 does not work	dma.mode
+dma.priority	Channel priority 0 first, HDMA preempts GP DMA	dma.mode
+hdma.direct	HDMA direct mode: table holds the data	dma.hdma
+hdma.indirect	HDMA indirect mode: table holds pointers, bank DASBx (DMAP bit 6)	dma.hdma
+hdma.repeat	HDMA line counter with repeat flag (NTRLx bit 7)	dma.hdma
+hdma.init	HDMA init at line 0 and transfer at each H-blank	dma.hdma
+hdma.terminate	HDMA table end (line counter 0) and mid-frame enable	dma.hdma
+cpu.65c816.emu	65C816 emulation mode (6502 compatible, E=1)	cpu
+cpu.65c816.native	65C816 native mode with 8/16-bit A (M flag) and X/Y (X flag)	cpu
+cpu.65c816.ops	65C816 instruction set (256 opcodes, 24 addressing modes)	cpu
+cpu.65c816.block	Block moves MVN/MVP	cpu
+cpu.65c816.wai	WAI and STP	cpu
+cpu.int.nmi	V-blank NMI (NMITIMEN bit 7, RDNMI)	cpu
+cpu.int.irq.h	H-count IRQ (HTIME)	cpu
+cpu.int.irq.v	V-count IRQ (VTIME)	cpu
+cpu.int.irq.hv	H and V coincidence IRQ	cpu
+cpu.int.brk	BRK and COP software interrupts	cpu
+cpu.int.ext	Cartridge /IRQ line (SA-1, GSU, etc.)	cpu
+cpu.memsel	FastROM: 3.58 MHz access to banks 80h-FFh (MEMSEL)	cpu
+cpu.waitstates	Access speeds 6/8/12 master cycles by region	cpu
+cpu.refresh	DRAM refresh pause each scanline	cpu
+cpu.muldiv	Unsigned 8x8 multiply and 16/8 divide with result delays (WRMPYA..RDMPYH)	cpu
+cpu.joy.auto	Automatic joypad read (NMITIMEN bit 0, HVBJOY bit 0)	cpu
+cpu.joy.manual	Manual serial joypad read ($4016/$4017)	cpu
+cpu.wrio	Programmable I/O port WRIO/RDIO	cpu
+cpu.hvbjoy	H-blank and V-blank status flags (HVBJOY)	cpu
+map.lorom	LoROM mapping (32K banks)	cart
+map.hirom	HiROM mapping (64K banks)	cart
+map.exhirom	ExHiROM mapping (up to 8 MB)	cart
+map.exlorom	ExLoROM mapping	cart
+map.sram	Battery-backed SRAM in LoROM and HiROM areas	cart
+map.header	Cartridge header at $7FC0/$FFC0/$40FFC0 with extended header	cart
+map.copier	512-byte copier header on ROM images	cart
+map.interleave	Interleaved ROM images	cart
+ctrl.joypad	Standard joypad	controllers
+ctrl.mouse	SNES Mouse	controllers
+ctrl.mp5	Multiplayer 5 adaptor	controllers
+ctrl.superscope	Super Scope light gun	controllers
+ctrl.justifier	Konami Justifier light gun	controllers
+smp.cpu.ldst	SPC700 load/store instructions	apu
+smp.cpu.alu	SPC700 ALU instructions (incl. MUL, DIV, DAA, DAS, 16-bit word ops)	apu
+smp.cpu.jump	SPC700 jump/control instructions (incl. TCALL, PCALL, BBS/BBC, SLEEP, STOP)	apu
+smp.ipl	64-byte IPL boot ROM and the upload handshake through $2140-$2143	apu
+smp.timers	Timers 0-1 (8 kHz) and 2 (64 kHz) with 4-bit outputs	apu
+smp.test	TEST register speed/RAM-write effects	apu
+dsp.brr	BRR sample decoding, 4 filters, loop and end flags	apu
+dsp.interp	Gaussian interpolation	apu
+dsp.pitch	Pitch and pitch modulation (PMON)	apu
+dsp.adsr	ADSR envelope	apu
+dsp.gain	GAIN direct, linear/bent increase, linear/exponential decrease	apu
+dsp.noise	Noise generator (FLG noise clock, NON)	apu
+dsp.echo	Echo buffer with 8-tap FIR filter and feedback	apu
+dsp.flg	FLG soft reset, mute and echo write disable	apu
+dsp.timing	32 kHz sample rate and the per-cycle register access order	apu

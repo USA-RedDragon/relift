@@ -1,0 +1,302 @@
+# title: Sega Dreamcast modes: TA parameter, list, polygon and vertex types, texture formats, TSP/ISP modes, framebuffer formats, Holly interrupts, Maple commands and functions, GD-ROM ATA and packet commands, SH-4 FPU and system modes, AICA modes, DMA paths
+# source: Hitachi SH7750 Series Hardware Manual (ADE-602-124E Rev. 6.0; Renesas REJ09B0366-0700 Rev. 7.00) register list; KallistiOS kernel/arch/dreamcast/include, https://github.com/KallistiOS/KallistiOS, commit 5b404a5c58973f7850c97f3d1ef86b5676146c39; flycast core/hw register maps as a second reading of the Sega Holly/PowerVR2/AICA/GD-ROM docs (facts only), https://github.com/flyinghead/flycast, commit a6d31a465173d3b787ad806bd44ffa8a05aa0847
+# scope: The TA parameter control word types, the five list types, polygon header types 0-4 and vertex parameter types 0-17, every texture pixel format and layout flag, the TSP blend/filter/shading and ISP depth/cull modes, FB pack modes, the Holly interrupt events KallistiOS names, every Maple command/response and function code, the GD-ROM ATA and SPI packet commands (0x70/0x71 security commands from flycast), the SH-4 FPSCR/SR/MMUCR/CCR modes; SH-4 instruction forms are not enumerated here (they belong to the CPU frontend). No dreamcast guest in relift yet: every entry is missing.
+id	name	group
+ta.param.0	End Of List	pvr.ta.param
+ta.param.1	User Tile Clip	pvr.ta.param
+ta.param.2	Object List Set	pvr.ta.param
+ta.param.3	reserved	pvr.ta.param
+ta.param.4	Polygon or Modifier Volume	pvr.ta.param
+ta.param.5	Sprite	pvr.ta.param
+ta.param.6	reserved	pvr.ta.param
+ta.param.7	Vertex Parameter	pvr.ta.param
+ta.list.0	Opaque	pvr.ta.list
+ta.list.1	Opaque Modifier Volume	pvr.ta.list
+ta.list.2	Translucent	pvr.ta.list
+ta.list.3	Translucent Modifier Volume	pvr.ta.list
+ta.list.4	Punch Through	pvr.ta.list
+ta.poly.0	Packed/Floating Color (polygon type 0)	pvr.ta.poly
+ta.poly.1	Intensity, no Offset Color (polygon type 1)	pvr.ta.poly
+ta.poly.2	Intensity, use Offset Color (polygon type 2)	pvr.ta.poly
+ta.poly.3	Packed Color with Two Volumes (polygon type 3)	pvr.ta.poly
+ta.poly.4	Intensity with Two Volumes (polygon type 4)	pvr.ta.poly
+ta.vtx.0	Vertex Parameter Type 0: Non-Textured, Packed Color	pvr.ta.vertex
+ta.vtx.1	Vertex Parameter Type 1: Non-Textured, Floating Color	pvr.ta.vertex
+ta.vtx.2	Vertex Parameter Type 2: Non-Textured, Intensity	pvr.ta.vertex
+ta.vtx.3	Vertex Parameter Type 3: Textured, Packed Color	pvr.ta.vertex
+ta.vtx.4	Vertex Parameter Type 4: Textured, Floating Color	pvr.ta.vertex
+ta.vtx.5	Vertex Parameter Type 5: Textured, Intensity	pvr.ta.vertex
+ta.vtx.6	Vertex Parameter Type 6: Textured, Packed Color, 16bit UV	pvr.ta.vertex
+ta.vtx.7	Vertex Parameter Type 7: Textured, Floating Color, 16bit UV	pvr.ta.vertex
+ta.vtx.8	Vertex Parameter Type 8: Textured, Intensity, 16bit UV	pvr.ta.vertex
+ta.vtx.9	Vertex Parameter Type 9: Non-Textured, Packed Color, with Two Volumes	pvr.ta.vertex
+ta.vtx.10	Vertex Parameter Type 10: Non-Textured, Intensity, with Two Volumes	pvr.ta.vertex
+ta.vtx.11	Vertex Parameter Type 11: Textured, Packed Color, with Two Volumes	pvr.ta.vertex
+ta.vtx.12	Vertex Parameter Type 12: Textured, Packed Color, 16bit UV, with Two Volumes	pvr.ta.vertex
+ta.vtx.13	Vertex Parameter Type 13: Textured, Intensity, with Two Volumes	pvr.ta.vertex
+ta.vtx.14	Vertex Parameter Type 14: Textured, Intensity, 16bit UV, with Two Volumes	pvr.ta.vertex
+ta.vtx.15	Vertex Parameter Type 15: Sprite Type 0 (non-textured)	pvr.ta.vertex
+ta.vtx.16	Vertex Parameter Type 16: Sprite Type 1 (textured)	pvr.ta.vertex
+ta.vtx.17	Vertex Parameter Type 17: Modifier Volume	pvr.ta.vertex
+ta.modvol.0	Modifier volume instruction: Normal	pvr.ta.modvol
+ta.modvol.1	Modifier volume instruction: Inclusion Within	pvr.ta.modvol
+ta.modvol.2	Modifier volume instruction: Exclusion Within	pvr.ta.modvol
+tex.fmt.0	ARGB1555	pvr.texture
+tex.fmt.1	RGB565	pvr.texture
+tex.fmt.2	ARGB4444	pvr.texture
+tex.fmt.3	YUV422	pvr.texture
+tex.fmt.4	Bump Map	pvr.texture
+tex.fmt.5	4BPP Palette	pvr.texture
+tex.fmt.6	8BPP Palette	pvr.texture
+tex.fmt.7	reserved	pvr.texture
+tex.twiddled	Twiddled (Morton order) layout	pvr.texture
+tex.nontwiddled	Non-twiddled scan order	pvr.texture
+tex.stride	Stride select (non-power-of-two width from TEXT_CONTROL)	pvr.texture
+tex.vq	VQ compressed	pvr.texture
+tex.mipmap	Mip-mapped	pvr.texture
+tex.pal.0	Palette RAM ARGB1555	pvr.texture
+tex.pal.1	Palette RAM RGB565	pvr.texture
+tex.pal.2	Palette RAM ARGB4444	pvr.texture
+tex.pal.3	Palette RAM ARGB8888	pvr.texture
+tsp.filter.0	Point sampled	pvr.tsp
+tsp.filter.1	Bilinear filter	pvr.tsp
+tsp.filter.2	Trilinear pass A	pvr.tsp
+tsp.filter.3	Trilinear pass B	pvr.tsp
+tsp.shading.0	Texture/Shading instruction: Decal	pvr.tsp
+tsp.shading.1	Texture/Shading instruction: Modulate	pvr.tsp
+tsp.shading.2	Texture/Shading instruction: Decal Alpha	pvr.tsp
+tsp.shading.3	Texture/Shading instruction: Modulate Alpha	pvr.tsp
+tsp.src.0	SRC blend: Zero	pvr.tsp.blend
+tsp.src.1	SRC blend: One	pvr.tsp.blend
+tsp.src.2	SRC blend: Other Color	pvr.tsp.blend
+tsp.src.3	SRC blend: Inverse Other Color	pvr.tsp.blend
+tsp.src.4	SRC blend: SRC Alpha	pvr.tsp.blend
+tsp.src.5	SRC blend: Inverse SRC Alpha	pvr.tsp.blend
+tsp.src.6	SRC blend: DST Alpha	pvr.tsp.blend
+tsp.src.7	SRC blend: Inverse DST Alpha	pvr.tsp.blend
+tsp.dst.0	DST blend: Zero	pvr.tsp.blend
+tsp.dst.1	DST blend: One	pvr.tsp.blend
+tsp.dst.2	DST blend: Other Color	pvr.tsp.blend
+tsp.dst.3	DST blend: Inverse Other Color	pvr.tsp.blend
+tsp.dst.4	DST blend: SRC Alpha	pvr.tsp.blend
+tsp.dst.5	DST blend: Inverse SRC Alpha	pvr.tsp.blend
+tsp.dst.6	DST blend: DST Alpha	pvr.tsp.blend
+tsp.dst.7	DST blend: Inverse DST Alpha	pvr.tsp.blend
+tsp.clamp	Clamp UV	pvr.tsp
+tsp.flip	Flip UV	pvr.tsp
+tsp.fog.0	Fog: look-up table	pvr.tsp
+tsp.fog.1	Fog: per vertex	pvr.tsp
+tsp.fog.2	Fog: no fog	pvr.tsp
+tsp.fog.3	Fog: look-up table mode 2	pvr.tsp
+tsp.srcsel	Source select (accumulation buffer)	pvr.tsp
+tsp.dstsel	Destination select (accumulation buffer)	pvr.tsp
+tsp.colorclamp	Color clamp	pvr.tsp
+tsp.ignoretexalpha	Ignore texture alpha	pvr.tsp
+tsp.offset	Offset color (specular)	pvr.tsp
+tsp.gouraud	Gouraud shading	pvr.tsp
+tsp.bumpmap	Bump mapping	pvr.tsp
+isp.depth.0	Depth compare: Never	pvr.isp
+isp.depth.1	Depth compare: Less	pvr.isp
+isp.depth.2	Depth compare: Equal	pvr.isp
+isp.depth.3	Depth compare: Less or Equal	pvr.isp
+isp.depth.4	Depth compare: Greater	pvr.isp
+isp.depth.5	Depth compare: Not Equal	pvr.isp
+isp.depth.6	Depth compare: Greater or Equal	pvr.isp
+isp.depth.7	Depth compare: Always	pvr.isp
+isp.cull.0	No culling	pvr.isp
+isp.cull.1	Cull if small	pvr.isp
+isp.cull.2	Cull if negative	pvr.isp
+isp.cull.3	Cull if positive	pvr.isp
+isp.zwrite	Z write disable	pvr.isp
+isp.presort	Translucent pre-sort mode (ISP_FEED_CFG)	pvr.isp
+isp.autosort	Translucent auto-sort per pixel	pvr.isp
+isp.shadow	Cheap shadow (FPU_SHAD_SCALE)	pvr.isp
+isp.bgplane	Background plane (ISP_BACKGND)	pvr.isp
+isp.strip	Strip buffer rendering	pvr.isp
+fb.w.0	FB_W_CTRL pack mode 0: 0555 KRGB 16 bit	pvr.framebuffer
+fb.w.1	FB_W_CTRL pack mode 1: 565 RGB 16 bit	pvr.framebuffer
+fb.w.2	FB_W_CTRL pack mode 2: 4444 ARGB 16 bit	pvr.framebuffer
+fb.w.3	FB_W_CTRL pack mode 3: 1555 ARGB 16 bit	pvr.framebuffer
+fb.w.4	FB_W_CTRL pack mode 4: 888 RGB 24 bit packed	pvr.framebuffer
+fb.w.5	FB_W_CTRL pack mode 5: 0888 KRGB 32 bit	pvr.framebuffer
+fb.w.6	FB_W_CTRL pack mode 6: 8888 ARGB 32 bit	pvr.framebuffer
+fb.w.7	FB_W_CTRL pack mode 7: reserved	pvr.framebuffer
+fb.r.0	FB_R_CTRL depth 0: 0555 RGB 16 bit	pvr.video
+fb.r.1	FB_R_CTRL depth 1: 565 RGB 16 bit	pvr.video
+fb.r.2	FB_R_CTRL depth 2: 888 RGB 24 bit packed	pvr.video
+fb.r.3	FB_R_CTRL depth 3: 0888 RGB 32 bit	pvr.video
+video.interlace	Interlaced output	pvr.video
+video.ntsc	NTSC timing	pvr.video
+video.pal	PAL timing	pvr.video
+video.vga	VGA (31 kHz) output	pvr.video
+video.linedouble	Line double	pvr.video
+video.hscale	Horizontal scaler (SCALER_CTL)	pvr.video
+video.vscale	Vertical scaler	pvr.video
+video.yuv420	YUV converter 4:2:0 input	pvr.video
+video.yuv422	YUV converter 4:2:2 input	pvr.video
+irq.nrm.0	PVR_RENDERDONE_VIDEO	holly.irq.nrm
+irq.nrm.1	PVR_RENDERDONE_ISP	holly.irq.nrm
+irq.nrm.2	PVR_RENDERDONE_TSP	holly.irq.nrm
+irq.nrm.3	PVR_VBLANK_BEGIN	holly.irq.nrm
+irq.nrm.4	PVR_VBLANK_END	holly.irq.nrm
+irq.nrm.5	PVR_HBLANK_BEGIN	holly.irq.nrm
+irq.nrm.6	PVR_YUV_DONE	holly.irq.nrm
+irq.nrm.7	PVR_OPAQUEDONE	holly.irq.nrm
+irq.nrm.8	PVR_OPAQUEMODDONE	holly.irq.nrm
+irq.nrm.9	PVR_TRANSDONE	holly.irq.nrm
+irq.nrm.10	PVR_TRANSMODDONE	holly.irq.nrm
+irq.nrm.19	PVR_DMA	holly.irq.nrm
+irq.nrm.21	PVR_PTDONE	holly.irq.nrm
+irq.err.0	PVR_ISP_OUTOFMEM	holly.irq.err
+irq.err.1	PVR_STRIP_HALT	holly.irq.err
+irq.err.2	PVR_PARAM_OUTOFMEM	holly.irq.err
+irq.err.3	PVR_OPB_OUTOFMEM	holly.irq.err
+irq.err.4	PVR_TA_INPUT_ERR	holly.irq.err
+irq.err.5	PVR_TA_INPUT_OVERFLOW	holly.irq.err
+irq.ext.0	GD_COMMAND	holly.irq.ext
+irq.nrm.14	GD_DMA	holly.irq.nrm
+irq.err.13	GD_DMA_OVERRUN	holly.irq.err
+irq.err.12	GD_DMA_ILLADDR	holly.irq.err
+irq.nrm.12	MAPLE_DMA	holly.irq.nrm
+irq.nrm.13	MAPLE_ERROR	holly.irq.nrm
+irq.nrm.15	SPU_DMA	holly.irq.nrm
+irq.ext.1	SPU_IRQ	holly.irq.ext
+irq.nrm.16	G2_DMA1	holly.irq.nrm
+irq.nrm.17	G2_DMA2	holly.irq.nrm
+irq.nrm.18	G2_DMA3	holly.irq.nrm
+irq.ext.2	EXP_8BIT	holly.irq.ext
+irq.ext.3	EXP_PCI	holly.irq.ext
+maple.-5	RESPONSE_FILEERR	maple.command
+maple.-4	RESPONSE_AGAIN	maple.command
+maple.-3	RESPONSE_BADCMD	maple.command
+maple.-2	RESPONSE_BADFUNC	maple.command
+maple.-1	RESPONSE_NONE	maple.command
+maple.1	COMMAND_DEVINFO	maple.command
+maple.2	COMMAND_ALLINFO	maple.command
+maple.3	COMMAND_RESET	maple.command
+maple.4	COMMAND_KILL	maple.command
+maple.5	RESPONSE_DEVINFO	maple.command
+maple.6	RESPONSE_ALLINFO	maple.command
+maple.7	RESPONSE_OK	maple.command
+maple.8	RESPONSE_DATATRF	maple.command
+maple.9	COMMAND_GETCOND	maple.command
+maple.10	COMMAND_GETMINFO	maple.command
+maple.11	COMMAND_BREAD	maple.command
+maple.12	COMMAND_BWRITE	maple.command
+maple.13	COMMAND_BSYNC	maple.command
+maple.14	COMMAND_SETCOND	maple.command
+maple.15	COMMAND_MICCONTROL	maple.command
+maple.17	COMMAND_CAMCONTROL	maple.command
+maple.func.0x00010000	PURUPURU	maple.function
+maple.func.0x00020000	MOUSE	maple.function
+maple.func.0x00080000	CAMERA	maple.function
+maple.func.0x01000000	CONTROLLER	maple.function
+maple.func.0x02000000	MEMCARD	maple.function
+maple.func.0x04000000	LCD	maple.function
+maple.func.0x08000000	CLOCK	maple.function
+maple.func.0x10000000	MICROPHONE	maple.function
+maple.func.0x20000000	ARGUN	maple.function
+maple.func.0x40000000	KEYBOARD	maple.function
+maple.func.0x80000000	LIGHTGUN	maple.function
+maple.func.0x00000001	MIE	maple.function
+gd.ata.0x00	NOP	gdrom.ata
+gd.ata.0x08	SOFT_RESET	gdrom.ata
+gd.ata.0x90	EXEC_DIAG	gdrom.ata
+gd.ata.0xA0	SPI_PACKET	gdrom.ata
+gd.ata.0xA1	IDENTIFY_DEV	gdrom.ata
+gd.ata.0xEC	IDENTIFY	gdrom.ata
+gd.ata.0xEF	SET_FEATURES	gdrom.ata
+gd.spi.0x00	TEST_UNIT	gdrom.packet
+gd.spi.0x10	REQ_STAT	gdrom.packet
+gd.spi.0x11	REQ_MODE	gdrom.packet
+gd.spi.0x12	SET_MODE	gdrom.packet
+gd.spi.0x13	REQ_ERROR	gdrom.packet
+gd.spi.0x14	GET_TOC	gdrom.packet
+gd.spi.0x15	REQ_SES	gdrom.packet
+gd.spi.0x16	CD_OPEN	gdrom.packet
+gd.spi.0x20	CD_PLAY	gdrom.packet
+gd.spi.0x21	CD_SEEK	gdrom.packet
+gd.spi.0x22	CD_SCAN	gdrom.packet
+gd.spi.0x30	CD_READ	gdrom.packet
+gd.spi.0x31	CD_READ2	gdrom.packet
+gd.spi.0x40	GET_SCD	gdrom.packet
+gd.spi.0x70	SYS_REQ_SECU (security check, undocumented)	gdrom.packet
+gd.spi.0x71	SYS_CHG_COMD (security response, undocumented)	gdrom.packet
+gd.state.0	BUSY State transition	gdrom.status
+gd.state.1	PAUSE Pause	gdrom.status
+gd.state.2	STANDBY Standby (drive stop)	gdrom.status
+gd.state.3	PLAY CD playback	gdrom.status
+gd.state.4	SEEK Seeking	gdrom.status
+gd.state.5	SCAN Scanning	gdrom.status
+gd.state.6	OPEN Tray is open	gdrom.status
+gd.state.7	NODISC No disc	gdrom.status
+gd.state.8	RETRY Read retry in progress (option)	gdrom.status
+gd.state.9	ERROR Reading of disc TOC failed (state does not allow access)	gdrom.status
+gd.disc.0x00	CD-DA	gdrom.disc
+gd.disc.0x10	CD-ROM	gdrom.disc
+gd.disc.0x20	CD-ROM XA	gdrom.disc
+gd.disc.0x30	CD Extra	gdrom.disc
+gd.disc.0x40	CD-i	gdrom.disc
+gd.disc.0x80	GD-ROM	gdrom.disc
+sh4.fpscr.pr0	FPSCR.PR=0: single-precision operations	sh4.fpu
+sh4.fpscr.pr1	FPSCR.PR=1: double-precision operations	sh4.fpu
+sh4.fpscr.sz0	FPSCR.SZ=0: FMOV transfers 32 bits	sh4.fpu
+sh4.fpscr.sz1	FPSCR.SZ=1: FMOV transfers 64-bit pairs	sh4.fpu
+sh4.fpscr.fr	FPSCR.FR: register bank swap (FRCHG, XF/XD, FTRV, FIPR)	sh4.fpu
+sh4.fpscr.dn	FPSCR.DN=1: denormals flushed to zero	sh4.fpu
+sh4.fpscr.dn0	FPSCR.DN=0: denormal source raises FPU error	sh4.fpu
+sh4.fpscr.rm0	FPSCR.RM=0: round to nearest	sh4.fpu
+sh4.fpscr.rm1	FPSCR.RM=1: round to zero	sh4.fpu
+sh4.fpscr.rm2	FPSCR.RM=2: reserved	sh4.fpu
+sh4.fpscr.rm3	FPSCR.RM=3: reserved	sh4.fpu
+sh4.fpscr.cause	FPSCR Cause/Flag bits (E V Z O U I)	sh4.fpu
+sh4.fpscr.enable	FPSCR Enable bits: FPU exception traps (V Z O U I)	sh4.fpu
+sh4.fpu.pr1sz1	PR=1 with SZ=1: undefined combination	sh4.fpu
+sh4.fpu.fsca	FSCA sine/cosine approximation	sh4.fpu
+sh4.fpu.fsrra	FSRRA reciprocal square root approximation	sh4.fpu
+sh4.fpu.ftrv	FTRV matrix-vector transform	sh4.fpu
+sh4.fpu.fipr	FIPR inner product	sh4.fpu
+sh4.sr.md	SR.MD: privileged mode	sh4.system
+sh4.sr.rb	SR.RB: register bank 1	sh4.system
+sh4.sr.bl	SR.BL: exceptions blocked	sh4.system
+sh4.sr.fd	SR.FD: FPU disable	sh4.system
+sh4.sr.imask	SR.IMASK: interrupt mask level	sh4.system
+sh4.mmucr.at	MMUCR.AT: address translation on	sh4.system
+sh4.mmucr.sqmd	MMUCR.SQMD: store queue privileged only	sh4.system
+sh4.mmucr.sv	MMUCR.SV: single virtual memory mode	sh4.system
+sh4.ccr.oce	CCR.OCE: operand cache on	sh4.system
+sh4.ccr.ice	CCR.ICE: instruction cache on	sh4.system
+sh4.ccr.ora	CCR.ORA: operand cache RAM mode (8 KB on-chip RAM)	sh4.system
+sh4.ccr.oix	CCR.OIX: operand cache index mode	sh4.system
+sh4.ccr.wt	CCR.WT: write-through P0/U0/P3	sh4.system
+sh4.ccr.cb	CCR.CB: copy-back P1	sh4.system
+sh4.sq	Store queues SQ0/SQ1 (PREF to 0xE0000000)	sh4.system
+sh4.ocram	Operand cache as RAM (0x7C000000)	sh4.system
+sh4.utlb	UTLB 64 entries	sh4.system
+sh4.itlb	ITLB 4 entries	sh4.system
+sh4.p4.ic	Cache and TLB address/data arrays in P4 (0xF0000000-0xF7FFFFFF)	sh4.system
+aica.pcms.0	PCMS=0: 16-bit PCM	aica.channel
+aica.pcms.1	PCMS=1: 8-bit PCM	aica.channel
+aica.pcms.2	PCMS=2: 4-bit ADPCM	aica.channel
+aica.pcms.3	PCMS=3: 4-bit ADPCM long stream	aica.channel
+aica.lpctl.0	No loop	aica.channel
+aica.lpctl.1	Normal loop	aica.channel
+aica.ssctl.0	Sound RAM source	aica.channel
+aica.ssctl.1	Noise source	aica.channel
+aica.dsp	Effect DSP (128-step microprogram)	aica
+aica.lfo	LFO pitch and amplitude modulation	aica
+aica.filter	Resonant low-pass filter envelope (FEG)	aica
+aica.eg	Amplitude envelope (AEG)	aica
+aica.arm7	ARM7DI sound CPU	aica
+aica.dma	AICA DMA (G2 channel 0 view)	aica
+aica.midi	MIDI in/out	aica
+aica.timers	Timers A, B and C	aica
+dma.0	SH-4 DMAC channel 2 to TA/texture memory (CH2-DMA)	holly.dma
+dma.1	PVR-DMA	holly.dma
+dma.2	Maple DMA	holly.dma
+dma.3	GD-ROM DMA	holly.dma
+dma.4	G2 DMA channel 0 (AICA)	holly.dma
+dma.5	G2 DMA channel 1	holly.dma
+dma.6	G2 DMA channel 2	holly.dma
+dma.7	G2 DMA channel 3	holly.dma
+dma.8	SORT-DMA (link address sort)	holly.dma

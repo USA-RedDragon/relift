@@ -1,0 +1,92 @@
+# title: Windows guest runtime boundary: exceptions, TLS, threads, loader and the ntdll Rtl and Ldr functions relift handles
+# source: Microsoft Learn, x64 exception handling and PE format, https://learn.microsoft.com/en-us/cpp/build/exception-handling-x64 and https://learn.microsoft.com/en-us/windows/win32/debug/pe-format (retrieved 2026-12-07); winnt.h and the ntdll exports of Windows 11 24H2 (build 10.0.26100) for the TEB, PEB and Rtl names
+# scope: The boundary relift owns between a lifted x86-64 PE program and the system: the entries are what the program and the system's loader and dispatcher expect of an image and its threads, not the Win32 DLL APIs a Win32 implementation would provide. relift keeps the real system DLLs, so the loader, TLS allocation, SEH dispatch and the Rtl heap and string functions are the system's; a row says whether the lifted image fits the system's expectation. The list is built from the spec topics above and the code's own cases, not from a single numbered table, so it is not exhaustive for rarely used Rtl calls; the Nt services are in ntdll-syscalls.tsv.
+id	name	group
+exc.pdata	x64 unwind data (RUNTIME_FUNCTION, UNWIND_INFO) of lifted images	Exceptions
+exc.unwind-codes	Unwind codes, chained unwind info, UNW_FLAG_EHANDLER and UNW_FLAG_UHANDLER	Exceptions
+exc.frame-walk	Frame walk from the system's dispatcher into guest frames	Exceptions
+exc.cspecific-system	__C_specific_handler of the system, filter and __finally functions of C_SCOPE_TABLE	Exceptions
+exc.cspecific-guest	__C_specific_handler linked into the guest (static CRT) unwinding to an __except target	Exceptions
+exc.rtlunwindex	RtlUnwindEx and RtlUnwind	Exceptions
+exc.rtlunwind-nonexit	Unwind to a frame of an outer guest entry (system callback frames in between)	Exceptions
+exc.rtlvirtualunwind	RtlVirtualUnwind and RtlLookupFunctionEntry called by the guest	Exceptions
+exc.capturecontext	RtlCaptureContext	Exceptions
+exc.rtlrestorecontext	RtlRestoreContext and NtContinue to a captured context	Exceptions
+exc.raiseexception	RaiseException and RtlRaiseException from guest code	Exceptions
+exc.veh-add	AddVectoredExceptionHandler	Exceptions
+exc.veh-remove	RemoveVectoredExceptionHandler	Exceptions
+exc.vch	AddVectoredContinueHandler and RemoveVectoredContinueHandler	Exceptions
+exc.veh-rtl	RtlAddVectoredExceptionHandler and RtlAddVectoredContinueHandler (the ntdll names)	Exceptions
+exc.ueh	SetUnhandledExceptionFilter and the filter's previous value	Exceptions
+exc.kiuserdispatcher	KiUserExceptionDispatcher (user-mode entry of a kernel exception)	Exceptions
+exc.kiuserapc	KiUserApcDispatcher and APC delivery to guest routines	Exceptions
+exc.cxx-lsda	C++ exceptions with GCC-style LSDA (__gxx_personality_seh0, zig builds)	Exceptions
+exc.cxx-msvc	C++ exceptions with MSVC FuncInfo (__CxxFrameHandler3, __CxxFrameHandler4)	Exceptions
+exc.throw-through-callback	C++ or SEH exception through a system callback frame (qsort, window procedure)	Exceptions
+exc.hw-fault	Hardware exceptions raised by lifted instructions (access violation, divide error, int3, ud2, privileged instruction, misaligned access) delivered to guest handlers	Exceptions
+exc.guard-page	Stack-overflow guard page and STATUS_STACK_OVERFLOW in guest frames	Exceptions
+exc.context-registers	CONTEXT seen by a guest handler holds guest registers	Exceptions
+exc.syscall-insn	Direct syscall, sysenter or int 0x2e in guest code	Exceptions
+exc.fastfail	__fastfail (int 0x29) and __debugbreak (int3) in guest code	Exceptions
+exc.x86-seh	x86 (32-bit) SEH frames: FS:[0] EXCEPTION_REGISTRATION chain, SAFESEH tables, __except_handler3 and 4	Exceptions
+exc.arm64ec	ARM64 and ARM64EC unwind and exception data	Exceptions
+tls.api	TlsAlloc, TlsFree, TlsGetValue, TlsSetValue	TLS
+tls.fls	FlsAlloc with a destructor callback, FlsGetValue, FlsSetValue	TLS
+tls.dir	PE TLS directory: static TLS data (.tls section, _tls_index, implicit TLS through gs:[0x58])	TLS
+tls.callbacks	PE TLS callbacks for process and thread attach and detach	TLS
+tls.teb-slots	TLS slots and expansion slots in the TEB (gs:[0x1480], gs:[0x1780])	TLS
+tls.dynamic-dll	Implicit TLS of a guest DLL loaded with LoadLibrary	TLS
+tls.cxx-thread-local	C++ thread_local and __declspec(thread) in guest code	TLS
+tls.emutls	Emulated TLS (__emutls_get_address)	TLS
+thr.create	CreateThread, _beginthreadex, _beginthread with a guest start routine	Threads and the TEB
+thr.context	Per-thread runtime context, side stack and thread object	Threads and the TEB
+thr.exit	ExitThread, thread return and thread-exit cleanup	Threads and the TEB
+thr.exitprocess	ExitProcess, exit, atexit and _onexit handlers	Threads and the TEB
+thr.teb-self	TEB fields read by programs: Self (gs:[0x30]), StackBase and StackLimit, LastErrorValue (gs:[0x68]), ThreadLocalStoragePointer (gs:[0x58])	Threads and the TEB
+thr.peb	PEB fields read by programs: ImageBaseAddress, Ldr, ProcessParameters, BeingDebugged, NumberOfProcessors (gs:[0x60])	Threads and the TEB
+thr.fs32	32-bit TEB through fs:[0], fs:[0x18], fs:[0x30]	Threads and the TEB
+thr.gs-other	Other TEB fields lifted code may read (Win32ClientInfo, ReservedForOle, ActivationContextStack, FiberData, StackBase for fibers)	Threads and the TEB
+thr.fibers	ConvertThreadToFiber, CreateFiber, CreateFiberEx, SwitchToFiber, DeleteFiber, FlsAlloc	Threads and the TEB
+thr.apc	QueueUserAPC and alertable waits running a guest routine	Threads and the TEB
+thr.pool	Thread pool work, timer, wait and IO callbacks (CreateThreadpoolWork, TrySubmitThreadpoolCallback, RegisterWaitForSingleObject)	Threads and the TEB
+thr.timers	SetTimer, SetTimerQueueTimer and timeSetEvent callbacks	Threads and the TEB
+thr.suspend	SuspendThread, GetThreadContext and SetThreadContext on a thread in lifted code	Threads and the TEB
+thr.preempt	Thread preemption of lifted spin loops	Threads and the TEB
+thr.stack	Guest stack: the thread's real stack, with the runtime's side stack for return chains	Threads and the TEB
+ldr.header	Lifted image is a PE of the guest's name, base and section layout	Loader
+ldr.imports	PE import directory: names and ordinals bound by the system loader	Loader
+ldr.delay	Delay-load imports (delay import directory, __delayLoadHelper2)	Loader
+ldr.bound	Bound imports and import timestamps	Loader
+ldr.reloc	Base relocations and ASLR	Loader
+ldr.loadlibrary	LoadLibrary, LoadLibraryEx and LdrLoadDll of a system DLL or a lifted DLL	Loader
+ldr.getprocaddress	GetProcAddress by name and by ordinal	Loader
+ldr.ldr-exports	Ldr* calls: LdrGetDllHandle, LdrFindEntryForAddress, LdrLockLoaderLock, LdrAddRefDll, LdrUnloadDll	Loader
+ldr.dll-notify	LdrRegisterDllNotification and LdrEnumerateLoadedModules with a guest callback	Loader
+ldr.dllmain	DllMain notifications: process attach and detach, thread attach and detach	Loader
+ldr.lock	Loader lock held during DllMain and TLS callbacks	Loader
+ldr.apiset	API set schema (api-ms-win-*, ext-ms-*) resolution	Loader
+ldr.forwarders	Export forwarders of a lifted DLL and of system DLLs	Loader
+ldr.exports	Export directory of a lifted DLL	Loader
+ldr.manifest	Embedded SxS manifest and activation context (RT_MANIFEST, dependent assemblies)	Loader
+ldr.rsrc	Resources (FindResource, LoadString, version info)	Loader
+ldr.own-headers	Guest code reading its own PE headers (e_lfanew, section table, data directories, RtlImageNtHeader, RtlImageDirectoryEntryToData)	Loader
+ldr.cfg	Control Flow Guard tables and guard check functions	Loader
+ldr.cert	Authenticode certificate and debug directories	Loader
+ldr.entry	Process entry: the exe's entry point and the CRT start-up (mainCRTStartup, _initterm)	Loader
+ldr.managed	Managed (CLR) images and the .NET host	Loader
+ldr.jit	Code written to executable memory at run time (JIT, trampolines, thunks)	Loader
+ldr.dynamic-functiontable	RtlAddFunctionTable, RtlInstallFunctionTableCallback and RtlAddGrowableFunctionTable for run-time code	Loader
+ldr.static-cxx-init	Static initializers and destructors (.CRT$XIA to XTZ, _initterm, atexit)	Loader
+ldr.wow64	32-bit PE images and WOW64 loading	Loader
+rtl.unwindex	RtlUnwindEx	ntdll functions relift wraps
+rtl.unwind	RtlUnwind	ntdll functions relift wraps
+rtl.capturecontext	RtlCaptureContext	ntdll functions relift wraps
+rtl.installfunctiontablecallback	RtlInstallFunctionTableCallback	ntdll functions relift wraps
+rtl.runonce	RtlRunOnceExecuteOnce	ntdll functions relift wraps
+rtl.generictable	RtlInitializeGenericTable and RtlInitializeGenericTableAvl callbacks	ntdll functions relift wraps
+rtl.enumgeneric	RtlEnumerateGenericTableLikeADirectory	ntdll functions relift wraps
+ldr.getproc-role	GetProcAddress	ntdll functions relift wraps
+rtl.createuserthread	RtlCreateUserThread and RtlQueueWorkItem with a guest routine	ntdll functions relift wraps
+rtl.timers	RtlCreateTimer, RtlRegisterWait and RtlSetTimerQueueTimer callbacks	ntdll functions relift wraps
+rtl.heap-other	Remaining Rtl and Ldr exports with no code pointer (heap, strings, bitmaps, time, path)	ntdll functions relift wraps
+rtl.walkframe	RtlCaptureStackBackTrace and RtlWalkFrameChain from guest code	ntdll functions relift wraps

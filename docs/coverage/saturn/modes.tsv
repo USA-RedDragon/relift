@@ -1,0 +1,493 @@
+# title: Sega Saturn modes: VDP1 commands and draw modes, VDP2 screen modes, scroll planes and color modes, SMPC commands, CD block commands, SCU DMA, interrupts and DSP operations, SCSP slot modes, dual SH-2 behaviours
+# source: the Sega manuals of registers.tsv (ST-013-R3, ST-058-R2, ST-097-R5, ST-169-R1, ST-077-R2, Sega Retro, retrieved 2026-12-07) and the SH7604 Hardware Manual; CD block commands: erings Saturn CD Block Firmware Reference (CDB-106) and MPEG notes, https://github.com/user-none/erings/tree/96dc7d323314e8feb6126c0a6151ffb45d39753c/docs/cdblock, retrieved 2026-12-07
+# scope: observable behaviours one row each; per-register detail is in registers.tsv; SMPC commands are parsed from ST-169 (the NetLink commands 0x0A/0x0B are not in that manual and left out); CD block commands are the CDB-106 firmware dispatch table with the MPEG card commands listed one by one ($FF is a debug echo); SCU interrupt ids follow the IST bit order. No saturn guest in relift yet: every entry is missing.
+id	name	group
+vdp1.cmd.normal_sprite	Normal Sprite Draw Command (CTRL 0x0)	VDP1 commands
+vdp1.cmd.scaled_sprite	Scaled Sprite Draw Command (CTRL 0x1)	VDP1 commands
+vdp1.cmd.distorted_sprite	Distorted Sprite Draw Command (CTRL 0x2)	VDP1 commands
+vdp1.cmd.polygon	Polygon Draw Command (CTRL 0x4)	VDP1 commands
+vdp1.cmd.polyline	Polyline Draw Command (CTRL 0x5)	VDP1 commands
+vdp1.cmd.line	Line Draw Command (CTRL 0x6)	VDP1 commands
+vdp1.cmd.user_clip	User Clipping Coordinate Set Command (CTRL 0x8)	VDP1 commands
+vdp1.cmd.system_clip	System Clipping Coordinate Set Command (CTRL 0x9)	VDP1 commands
+vdp1.cmd.local_coord	Local Coordinate Set Command (CTRL 0xA)	VDP1 commands
+vdp1.cmd.draw_end	Draw end (END bit in CMDCTRL)	VDP1 commands
+vdp1.jump.next	Jump next	VDP1 command list jumps
+vdp1.jump.assign	Jump assign	VDP1 command list jumps
+vdp1.jump.call	Jump call	VDP1 command list jumps
+vdp1.jump.return	Jump return	VDP1 command list jumps
+vdp1.jump.skip_next	Skip next	VDP1 command list jumps
+vdp1.jump.skip_assign	Skip assign	VDP1 command list jumps
+vdp1.jump.skip_call	Skip call	VDP1 command list jumps
+vdp1.jump.skip_return	Skip return	VDP1 command list jumps
+vdp1.zoom.fixed	Scaled sprite: zoom point fixed (upper left/center/... nine points)	VDP1 command options
+vdp1.zoom.two_coords	Scaled sprite: two-coordinate (no zoom point) specification	VDP1 command options
+vdp1.dir.hflip	Character read direction: horizontal flip	VDP1 command options
+vdp1.dir.vflip	Character read direction: vertical flip	VDP1 command options
+vdp1.color.mode0	Color mode 0: 4 bpp, color bank	VDP1 color modes
+vdp1.color.mode1	Color mode 1: 4 bpp, lookup table	VDP1 color modes
+vdp1.color.mode2	Color mode 2: 8 bpp, 64-color bank	VDP1 color modes
+vdp1.color.mode3	Color mode 3: 8 bpp, 128-color bank	VDP1 color modes
+vdp1.color.mode4	Color mode 4: 8 bpp, 256-color bank	VDP1 color modes
+vdp1.color.mode5	Color mode 5: 16 bpp RGB	VDP1 color modes
+vdp1.pmod.msbon	MSB on (write MSB only, for VDP2 shadow)	VDP1 draw mode
+vdp1.pmod.hss	High-speed shrink	VDP1 draw mode
+vdp1.pmod.preclip	Pre-clipping disable	VDP1 draw mode
+vdp1.pmod.user_clip_inside	User clipping: draw inside	VDP1 draw mode
+vdp1.pmod.user_clip_outside	User clipping: draw outside	VDP1 draw mode
+vdp1.pmod.cmod	Clipping mode (user clipping enable)	VDP1 draw mode
+vdp1.pmod.mesh	Mesh processing	VDP1 draw mode
+vdp1.pmod.ecd	End code disable	VDP1 draw mode
+vdp1.pmod.spd	Transparent pixel disable	VDP1 draw mode
+vdp1.ccb.0	Color calculation 0: Replace	VDP1 color calculation
+vdp1.ccb.1	Color calculation 1: Shadow	VDP1 color calculation
+vdp1.ccb.2	Color calculation 2: Half-luminance	VDP1 color calculation
+vdp1.ccb.3	Color calculation 3: Half-transparent	VDP1 color calculation
+vdp1.ccb.4	Color calculation 4: Gouraud shading	VDP1 color calculation
+vdp1.ccb.6	Color calculation 6: Gouraud shading and half-luminance	VDP1 color calculation
+vdp1.ccb.7	Color calculation 7: Gouraud shading and half-transparent	VDP1 color calculation
+vdp1.fb.16bpp	Frame buffer 16 bits per pixel (512x256)	VDP1 frame buffer
+vdp1.fb.8bpp	Frame buffer 8 bits per pixel (1024x256, hi-res)	VDP1 frame buffer
+vdp1.fb.rot16	Rotation frame buffer 16 bpp (512x256, VDP2 rotation)	VDP1 frame buffer
+vdp1.fb.rot8	Rotation frame buffer 8 bpp (512x512)	VDP1 frame buffer
+vdp1.fb.hdtv	HDTV frame buffer mode (TVM 4)	VDP1 frame buffer
+vdp1.fb.vbe	VBlank erase (VBE)	VDP1 frame buffer
+vdp1.fb.change.auto	1-cycle mode: frame buffer change every field	VDP1 frame buffer
+vdp1.fb.change.manual	Manual change mode (FCM/FCT)	VDP1 frame buffer
+vdp1.fb.erase.manual	Manual erase mode	VDP1 frame buffer
+vdp1.fb.dil	Double interlace drawing (DIE, DIL)	VDP1 frame buffer
+vdp1.fb.eos	Even/odd coordinate select for high-speed shrink	VDP1 frame buffer
+vdp1.ptm.idle	Plot trigger: idle (PTM 0)	VDP1 frame buffer
+vdp1.ptm.now	Plot trigger: start drawing at write (PTM 1)	VDP1 frame buffer
+vdp1.ptm.auto	Plot trigger: start drawing at frame change (PTM 2)	VDP1 frame buffer
+vdp1.endr	Forced draw termination	VDP1 frame buffer
+vdp1.edsr	Transfer end status (BEF, CEF)	VDP1 frame buffer
+vdp1.timing	Command and pixel draw timing (cycles per pixel, VRAM and frame buffer access)	VDP1 frame buffer
+vdp1.irq.draw_end	Sprite draw end interrupt to the SCU	VDP1 frame buffer
+vdp2.hreso0	Horizontal resolution HRESO=0: 320 pixels (normal, graphic A)	VDP2 TV modes
+vdp2.hreso1	Horizontal resolution HRESO=1: 352 pixels (normal, graphic B)	VDP2 TV modes
+vdp2.hreso2	Horizontal resolution HRESO=2: 640 pixels (hi-res, graphic A)	VDP2 TV modes
+vdp2.hreso3	Horizontal resolution HRESO=3: 704 pixels (hi-res, graphic B)	VDP2 TV modes
+vdp2.hreso4	Horizontal resolution HRESO=4: 320 pixels (exclusive monitor, graphic A)	VDP2 TV modes
+vdp2.hreso5	Horizontal resolution HRESO=5: 352 pixels (exclusive monitor, graphic B)	VDP2 TV modes
+vdp2.hreso6	Horizontal resolution HRESO=6: 640 pixels (exclusive monitor, graphic A)	VDP2 TV modes
+vdp2.hreso7	Horizontal resolution HRESO=7: 704 pixels (exclusive monitor, graphic B)	VDP2 TV modes
+vdp2.vreso224	Vertical resolution 224 lines (VRESO=0)	VDP2 TV modes
+vdp2.vreso240	Vertical resolution 240 lines (VRESO=1)	VDP2 TV modes
+vdp2.vreso256	Vertical resolution 256 lines (VRESO=2)	VDP2 TV modes
+vdp2.lsmd.non	Non-interlace	VDP2 TV modes
+vdp2.lsmd.single	Single-density interlace	VDP2 TV modes
+vdp2.lsmd.double	Double-density interlace	VDP2 TV modes
+vdp2.pal	PAL timing (TVSTAT.PAL)	VDP2 TV modes
+vdp2.disp	Display enable (DISP) and border color mode (BDCLMD)	VDP2 TV modes
+vdp2.hvlatch	H/V counter external latch (EXLTEN, light gun)	VDP2 TV modes
+vdp2.exsync	External sync and external screen (EXSYEN, EXBGEN)	VDP2 TV modes
+vdp2.timing	Raster timing: H/V blank, field, VBlank-IN/OUT and HBlank-IN to the SCU	VDP2 TV modes
+vdp2.screen.nbg0	NBG0 scroll screen	VDP2 scroll screens
+vdp2.screen.nbg1	NBG1 scroll screen	VDP2 scroll screens
+vdp2.screen.nbg2	NBG2 scroll screen	VDP2 scroll screens
+vdp2.screen.nbg3	NBG3 scroll screen	VDP2 scroll screens
+vdp2.screen.rbg0	RBG0 scroll screen	VDP2 scroll screens
+vdp2.screen.rbg1	RBG1 scroll screen	VDP2 scroll screens
+vdp2.screen.exbg	EXBG scroll screen	VDP2 scroll screens
+vdp2.screen.back	Back screen (single color or per line)	VDP2 scroll screens
+vdp2.screen.line	Line color screen	VDP2 scroll screens
+vdp2.screen.sprite	Sprite screen (VDP1 frame buffer)	VDP2 scroll screens
+vdp2.color.nbg0.16	NBG0 16 colors	VDP2 color modes
+vdp2.color.nbg0.256	NBG0 256 colors	VDP2 color modes
+vdp2.color.nbg0.2048	NBG0 2048 colors	VDP2 color modes
+vdp2.color.nbg0.32768	NBG0 32768 colors	VDP2 color modes
+vdp2.color.nbg0.16770000	NBG0 16770000 colors	VDP2 color modes
+vdp2.color.nbg1.16	NBG1 16 colors	VDP2 color modes
+vdp2.color.nbg1.256	NBG1 256 colors	VDP2 color modes
+vdp2.color.nbg1.2048	NBG1 2048 colors	VDP2 color modes
+vdp2.color.nbg1.32768	NBG1 32768 colors	VDP2 color modes
+vdp2.color.nbg2.16	NBG2 16 colors	VDP2 color modes
+vdp2.color.nbg2.256	NBG2 256 colors	VDP2 color modes
+vdp2.color.nbg3.16	NBG3 16 colors	VDP2 color modes
+vdp2.color.nbg3.256	NBG3 256 colors	VDP2 color modes
+vdp2.color.rbg0.16	RBG0 16 colors	VDP2 color modes
+vdp2.color.rbg0.256	RBG0 256 colors	VDP2 color modes
+vdp2.color.rbg0.2048	RBG0 2048 colors	VDP2 color modes
+vdp2.color.rbg0.32768	RBG0 32768 colors	VDP2 color modes
+vdp2.color.rbg0.16770000	RBG0 16770000 colors	VDP2 color modes
+vdp2.bitmap.nbg0	NBG0 bitmap format	VDP2 scroll formats
+vdp2.bitmap.nbg1	NBG1 bitmap format	VDP2 scroll formats
+vdp2.bitmap.rbg0	RBG0 bitmap format	VDP2 scroll formats
+vdp2.cell.nbg0	NBG0 cell (character pattern) format	VDP2 scroll formats
+vdp2.cell.nbg1	NBG1 cell (character pattern) format	VDP2 scroll formats
+vdp2.cell.nbg2	NBG2 cell (character pattern) format	VDP2 scroll formats
+vdp2.cell.nbg3	NBG3 cell (character pattern) format	VDP2 scroll formats
+vdp2.cell.rbg0	RBG0 cell (character pattern) format	VDP2 scroll formats
+vdp2.chsz.1x1	Character size 1x1 cell	VDP2 scroll formats
+vdp2.chsz.2x2	Character size 2x2 cells	VDP2 scroll formats
+vdp2.pn.2word	Pattern name data 2 words	VDP2 scroll formats
+vdp2.pn.1word.10	Pattern name data 1 word, 10-bit character number	VDP2 scroll formats
+vdp2.pn.1word.12	Pattern name data 1 word, 12-bit character number (auxiliary mode 1)	VDP2 scroll formats
+vdp2.plsz.1x1	Plane size 1x1 page	VDP2 scroll formats
+vdp2.plsz.2x1	Plane size 2x1 pages	VDP2 scroll formats
+vdp2.plsz.2x2	Plane size 2x2 pages	VDP2 scroll formats
+vdp2.bmsz.512x256	Bitmap size 512x256	VDP2 scroll formats
+vdp2.bmsz.512x512	Bitmap size 512x512	VDP2 scroll formats
+vdp2.bmsz.1024x256	Bitmap size 1024x256	VDP2 scroll formats
+vdp2.bmsz.1024x512	Bitmap size 1024x512	VDP2 scroll formats
+vdp2.map.4planes	Normal scroll map of 4 planes (A-D)	VDP2 scroll formats
+vdp2.map.16planes	Rotation scroll map of 16 planes (A-P)	VDP2 scroll formats
+vdp2.transparency	Transparent dot processing and its disable bits	VDP2 scroll formats
+vdp2.scroll.fixed	Screen scroll (integer and fraction)	VDP2 scroll effects
+vdp2.zoom.nbg	Expansion and reduction of NBG0, NBG1 (coordinate increment)	VDP2 scroll effects
+vdp2.zoom.reduce.half	Reduction to 1/2 (ZMCTL)	VDP2 scroll effects
+vdp2.zoom.reduce.quarter	Reduction to 1/4 (ZMCTL)	VDP2 scroll effects
+vdp2.linescroll.x	Line scroll horizontal	VDP2 scroll effects
+vdp2.linescroll.y	Line scroll vertical	VDP2 scroll effects
+vdp2.linescroll.zoom	Line zoom (horizontal coordinate increment per line)	VDP2 scroll effects
+vdp2.linescroll.interval	Line scroll interval 1, 2, 4, 8 lines	VDP2 scroll effects
+vdp2.vcellscroll	Vertical cell scroll	VDP2 scroll effects
+vdp2.mosaic	Mosaic processing	VDP2 scroll effects
+vdp2.rot.param_a	Rotation parameter A	VDP2 rotation
+vdp2.rot.param_b	Rotation parameter B	VDP2 rotation
+vdp2.rot.rpmd0	Rotation parameter mode 0: parameter A only	VDP2 rotation
+vdp2.rot.rpmd1	Rotation parameter mode 1: parameter B only	VDP2 rotation
+vdp2.rot.rpmd2	Rotation parameter mode 2: switch by coefficient data	VDP2 rotation
+vdp2.rot.rpmd3	Rotation parameter mode 3: switch by rotation parameter window	VDP2 rotation
+vdp2.rot.coef.mode0	Coefficient data mode 0: scale coefficients kx, ky	VDP2 rotation
+vdp2.rot.coef.mode1	Coefficient data mode 1: kx only	VDP2 rotation
+vdp2.rot.coef.mode2	Coefficient data mode 2: ky only	VDP2 rotation
+vdp2.rot.coef.mode3	Coefficient data mode 3: viewpoint Xp	VDP2 rotation
+vdp2.rot.coef.size	Coefficient data size 1 word or 2 words	VDP2 rotation
+vdp2.rot.coef.linecolor	Coefficient line color data	VDP2 rotation
+vdp2.rot.coef.cram	Coefficient table stored in color RAM	VDP2 rotation
+vdp2.rot.over.repeat	Screen over: repeat	VDP2 rotation
+vdp2.rot.over.pattern	Screen over: screen over pattern name	VDP2 rotation
+vdp2.rot.over.transparent	Screen over: transparent outside the display	VDP2 rotation
+vdp2.rot.over.512	Screen over: transparent outside 512x512	VDP2 rotation
+vdp2.rot.param_read	Rotation parameter table read and per-line change	VDP2 rotation
+vdp2.window.w0	Normal window 0 (rectangle)	VDP2 windows
+vdp2.window.w1	Normal window 1 (rectangle)	VDP2 windows
+vdp2.window.line	Line window (per-line start and end)	VDP2 windows
+vdp2.window.sprite	Sprite window (SD bit)	VDP2 windows
+vdp2.window.inside	Window area inside/outside	VDP2 windows
+vdp2.window.and	Window logic AND	VDP2 windows
+vdp2.window.or	Window logic OR	VDP2 windows
+vdp2.window.cc	Color calculation window	VDP2 windows
+vdp2.window.rotparam	Rotation parameter window	VDP2 windows
+vdp2.prio.number	Priority numbers 0-7 per screen	VDP2 priority and color calculation
+vdp2.prio.special.screen	Special priority by screen	VDP2 priority and color calculation
+vdp2.prio.special.char	Special priority by character	VDP2 priority and color calculation
+vdp2.prio.special.dot	Special priority by dot (special function code)	VDP2 priority and color calculation
+vdp2.cc.ratio	Color calculation by ratio	VDP2 priority and color calculation
+vdp2.cc.add	Color calculation by addition	VDP2 priority and color calculation
+vdp2.cc.top	Ratio of the top screen (CCRTMD 0)	VDP2 priority and color calculation
+vdp2.cc.second	Ratio of the second screen (CCRTMD 1)	VDP2 priority and color calculation
+vdp2.cc.ext	Extended color calculation (three screens)	VDP2 priority and color calculation
+vdp2.cc.special.screen	Special color calculation per screen	VDP2 priority and color calculation
+vdp2.cc.special.char	Special color calculation per character	VDP2 priority and color calculation
+vdp2.cc.special.dot	Special color calculation per dot	VDP2 priority and color calculation
+vdp2.cc.special.msb	Special color calculation by color data MSB	VDP2 priority and color calculation
+vdp2.cc.line	Line color screen insertion	VDP2 priority and color calculation
+vdp2.cc.gradation	Gradation (blur) calculation	VDP2 priority and color calculation
+vdp2.shadow.normal	Normal shadow (sprite shadow color)	VDP2 priority and color calculation
+vdp2.shadow.msb	MSB shadow	VDP2 priority and color calculation
+vdp2.offset.a	Color offset A	VDP2 priority and color calculation
+vdp2.offset.b	Color offset B	VDP2 priority and color calculation
+vdp2.sprite.type0	Sprite type 0 (priority, color calculation and color bits split)	VDP2 sprite data
+vdp2.sprite.type1	Sprite type 1 (priority, color calculation and color bits split)	VDP2 sprite data
+vdp2.sprite.type2	Sprite type 2 (priority, color calculation and color bits split)	VDP2 sprite data
+vdp2.sprite.type3	Sprite type 3 (priority, color calculation and color bits split)	VDP2 sprite data
+vdp2.sprite.type4	Sprite type 4 (priority, color calculation and color bits split)	VDP2 sprite data
+vdp2.sprite.type5	Sprite type 5 (priority, color calculation and color bits split)	VDP2 sprite data
+vdp2.sprite.type6	Sprite type 6 (priority, color calculation and color bits split)	VDP2 sprite data
+vdp2.sprite.type7	Sprite type 7 (priority, color calculation and color bits split)	VDP2 sprite data
+vdp2.sprite.type8	Sprite type 8 (priority, color calculation and color bits split)	VDP2 sprite data
+vdp2.sprite.type9	Sprite type 9 (priority, color calculation and color bits split)	VDP2 sprite data
+vdp2.sprite.typeA	Sprite type A (priority, color calculation and color bits split)	VDP2 sprite data
+vdp2.sprite.typeB	Sprite type B (priority, color calculation and color bits split)	VDP2 sprite data
+vdp2.sprite.typeC	Sprite type C (priority, color calculation and color bits split)	VDP2 sprite data
+vdp2.sprite.typeD	Sprite type D (priority, color calculation and color bits split)	VDP2 sprite data
+vdp2.sprite.typeE	Sprite type E (priority, color calculation and color bits split)	VDP2 sprite data
+vdp2.sprite.typeF	Sprite type F (priority, color calculation and color bits split)	VDP2 sprite data
+vdp2.sprite.rgb	Sprite RGB format data (SPCLMD)	VDP2 sprite data
+vdp2.sprite.window	Sprite window enable (SPWINEN)	VDP2 sprite data
+vdp2.sprite.cc_cond	Sprite color calculation condition (SPCCCS 0-3)	VDP2 sprite data
+vdp2.sprite.8bpp	8-bit sprite data from an 8 bpp VDP1 frame buffer (types 8-F)	VDP2 sprite data
+vdp2.cram.mode0	Color RAM mode 0: RGB 5 bits, 1024 colors (mirrored)	VDP2 memory
+vdp2.cram.mode1	Color RAM mode 1: RGB 5 bits, 2048 colors	VDP2 memory
+vdp2.cram.mode2	Color RAM mode 2: RGB 8 bits, 1024 colors	VDP2 memory
+vdp2.vram.4mbit	VRAM 4 Mbit (VRSIZE)	VDP2 memory
+vdp2.vram.8mbit	VRAM 8 Mbit	VDP2 memory
+vdp2.vram.partition	VRAM bank partition (A0/A1, B0/B1)	VDP2 memory
+vdp2.vram.cycle	VRAM cycle patterns (T0-T7 access commands)	VDP2 memory
+vdp2.vram.rotdata	VRAM rotation data bank select (RDBS)	VDP2 memory
+vdp2.vram.coef_cram	Color RAM coefficient table (CRKTE)	VDP2 memory
+smpc.cmd.0x00	MSHON: Master SH-2 ON	SMPC commands
+smpc.cmd.0x02	SSHON: Slave SH-2 ON	SMPC commands
+smpc.cmd.0x03	SSHOFF: Slave SH-2 OFF	SMPC commands
+smpc.cmd.0x06	SNDON: Sound ON	SMPC commands
+smpc.cmd.0x07	SNDOFF: Sound OFF	SMPC commands
+smpc.cmd.0x08	CDON: CD ON	SMPC commands
+smpc.cmd.0x09	CDOFF: CD OFF	SMPC commands
+smpc.cmd.0x0D	SYSRES: Entire System Reset	SMPC commands
+smpc.cmd.0x0E	CKCHG352: Clock Change 352 Mode	SMPC commands
+smpc.cmd.0x0F	CKCHG320: Clock Change 320 Mode	SMPC commands
+smpc.cmd.0x18	NMIREQ: NMI Request	SMPC commands
+smpc.cmd.0x19	RESENAB: Reset Enable	SMPC commands
+smpc.cmd.0x1A	RESDISA: Reset Disable	SMPC commands
+smpc.cmd.0x10	INTBACK: Interrupt Back (SMPC Status Acquisition)	SMPC commands
+smpc.cmd.0x17	SETSMEM: SMPC Memory Setting	SMPC commands
+smpc.cmd.0x16	SETTIME: Time Setting	SMPC commands
+smpc.intback.status	INTBACK SMPC status (time, cartridge code, area code, system status)	SMPC
+smpc.intback.peripheral	INTBACK peripheral data (port status, 15-byte and 255-byte modes)	SMPC
+smpc.intback.continue	INTBACK continue and break requests (IREG0)	SMPC
+smpc.intback.optimize	INTBACK acquisition time optimization	SMPC
+smpc.periph.digital	Peripheral: digital device (Saturn pad)	SMPC
+smpc.periph.analog	Peripheral: analog device (3D pad, wheel)	SMPC
+smpc.periph.pointing	Peripheral: pointing device (mouse)	SMPC
+smpc.periph.keyboard	Peripheral: keyboard device	SMPC
+smpc.periph.megadrive	Peripheral: Mega Drive 3- and 6-button pads	SMPC
+smpc.periph.multitap	Peripheral: multi-terminal (6 Player)	SMPC
+smpc.direct	SH-2 direct port mode (IOSEL, PDR/DDR)	SMPC
+smpc.rtc	Real-time clock	SMPC
+smpc.smem	SMPC memory (4 bytes kept by battery)	SMPC
+smpc.reset	Reset button and NMI	SMPC
+smpc.timing	Command execution times and the SF busy flag	SMPC
+cdb.cmd.0x00	Get Status	CD block commands
+cdb.cmd.0x01	Get Hardware Info	CD block commands
+cdb.cmd.0x02	Get TOC	CD block commands
+cdb.cmd.0x03	Get Session Info	CD block commands
+cdb.cmd.0x04	Initialize CD System	CD block commands
+cdb.cmd.0x05	Open Tray	CD block commands
+cdb.cmd.0x06	End Data Transfer	CD block commands
+cdb.cmd.0x10	Play Disc	CD block commands
+cdb.cmd.0x11	Seek Disc	CD block commands
+cdb.cmd.0x12	Scan Disc	CD block commands
+cdb.cmd.0x20	Get Subcode Q/RW	CD block commands
+cdb.cmd.0x30	Set CD Device Connection	CD block commands
+cdb.cmd.0x31	Get CD Device Connection	CD block commands
+cdb.cmd.0x32	Get Last Buffer Destination	CD block commands
+cdb.cmd.0x40	Set Filter Range	CD block commands
+cdb.cmd.0x41	Get Filter Range	CD block commands
+cdb.cmd.0x42	Set Filter Subheader Conditions	CD block commands
+cdb.cmd.0x43	Get Filter Subheader Conditions	CD block commands
+cdb.cmd.0x44	Set Filter Mode	CD block commands
+cdb.cmd.0x45	Get Filter Mode	CD block commands
+cdb.cmd.0x46	Set Filter Connection	CD block commands
+cdb.cmd.0x47	Get Filter Connection	CD block commands
+cdb.cmd.0x48	Reset Selector	CD block commands
+cdb.cmd.0x50	Get Buffer Size	CD block commands
+cdb.cmd.0x51	Get Sector Number	CD block commands
+cdb.cmd.0x52	Calculate Actual Size	CD block commands
+cdb.cmd.0x53	Get Actual Size	CD block commands
+cdb.cmd.0x54	Get Sector Info	CD block commands
+cdb.cmd.0x55	Execute FAD Search	CD block commands
+cdb.cmd.0x56	Get FAD Search Results	CD block commands
+cdb.cmd.0x60	Set Sector Length	CD block commands
+cdb.cmd.0x61	Get Sector Data	CD block commands
+cdb.cmd.0x62	Delete Sector Data	CD block commands
+cdb.cmd.0x63	Get Then Delete Sector Data	CD block commands
+cdb.cmd.0x64	Put Sector Data	CD block commands
+cdb.cmd.0x65	Copy Sector Data	CD block commands
+cdb.cmd.0x66	Move Sector Data	CD block commands
+cdb.cmd.0x67	Get Copy Error	CD block commands
+cdb.cmd.0x70	Change Directory	CD block commands
+cdb.cmd.0x71	Read Directory	CD block commands
+cdb.cmd.0x72	Get File System Scope	CD block commands
+cdb.cmd.0x73	Get File Info	CD block commands
+cdb.cmd.0x74	Read File	CD block commands
+cdb.cmd.0x75	Abort File	CD block commands
+cdb.cmd.0xE0	Authenticate Device	CD block commands
+cdb.cmd.0xE1	Is Device Authenticated	CD block commands
+cdb.cmd.0xE2	Get MPEG Card Boot ROM	CD block commands
+cdb.cmd.0xFF	Debug/echo (sub-codes $00, $01)	CD block commands
+cdb.cmd.0x90	MPEG: Get Status	CD block MPEG commands
+cdb.cmd.0x91	MPEG: Get Interrupt	CD block MPEG commands
+cdb.cmd.0x92	MPEG: Set Interrupt Mask	CD block MPEG commands
+cdb.cmd.0x93	MPEG: Init/reset the subsystem	CD block MPEG commands
+cdb.cmd.0x94	MPEG: Set Mode	CD block MPEG commands
+cdb.cmd.0x95	MPEG: Play	CD block MPEG commands
+cdb.cmd.0x96	MPEG: Set Decode Method	CD block MPEG commands
+cdb.cmd.0x97	MPEG: Out Decoding Sync	CD block MPEG commands
+cdb.cmd.0x98	MPEG: Get Timecode	CD block MPEG commands
+cdb.cmd.0x99	MPEG: Get PTS	CD block MPEG commands
+cdb.cmd.0x9A	MPEG: Set Connection	CD block MPEG commands
+cdb.cmd.0x9B	MPEG: Get Connection	CD block MPEG commands
+cdb.cmd.0x9C	MPEG: Change Connection	CD block MPEG commands
+cdb.cmd.0x9D	MPEG: Set Stream	CD block MPEG commands
+cdb.cmd.0x9E	MPEG: Get Stream	CD block MPEG commands
+cdb.cmd.0x9F	MPEG: Get Picture Size	CD block MPEG commands
+cdb.cmd.0xA0	MPEG: Display	CD block MPEG commands
+cdb.cmd.0xA1	MPEG: Set Window	CD block MPEG commands
+cdb.cmd.0xA2	MPEG: Set Border Color	CD block MPEG commands
+cdb.cmd.0xA3	MPEG: Set Fade	CD block MPEG commands
+cdb.cmd.0xA4	MPEG: Set Video Effect	CD block MPEG commands
+cdb.cmd.0xA5	MPEG: Additional display attribute	CD block MPEG commands
+cdb.cmd.0xA6	MPEG: Get image / picture info	CD block MPEG commands
+cdb.cmd.0xAE	MPEG: Raw read of an LSI shadow register	CD block MPEG commands
+cdb.cmd.0xAF	MPEG: Raw write CR4 to an LSI register window	CD block MPEG commands
+cdb.hirq.cmok	HIRQ bit 0: CMOK	CD block interrupts
+cdb.hirq.drdy	HIRQ bit 1: DRDY	CD block interrupts
+cdb.hirq.csct	HIRQ bit 2: CSCT	CD block interrupts
+cdb.hirq.bful	HIRQ bit 3: BFUL	CD block interrupts
+cdb.hirq.pend	HIRQ bit 4: PEND	CD block interrupts
+cdb.hirq.dchg	HIRQ bit 5: DCHG	CD block interrupts
+cdb.hirq.esel	HIRQ bit 6: ESEL	CD block interrupts
+cdb.hirq.ehst	HIRQ bit 7: EHST	CD block interrupts
+cdb.hirq.ecpy	HIRQ bit 8: ECPY	CD block interrupts
+cdb.hirq.efls	HIRQ bit 9: EFLS	CD block interrupts
+cdb.hirq.scdq	HIRQ bit 10: SCDQ	CD block interrupts
+cdb.hirq.mped	HIRQ bit 11: MPED	CD block interrupts
+cdb.hirq.mpcm	HIRQ bit 12: MPCM	CD block interrupts
+cdb.hirq.mpst	HIRQ bit 13: MPST	CD block interrupts
+cdb.status	CD status report (status code, flags, repeat, control/address, track, index, FAD)	CD block
+cdb.filter	Selectors: 24 filters, 24 buffer partitions, 200 sector buffer	CD block
+cdb.sector.2048	Sector length 2048 (mode 1, mode 2 form 1 data)	CD block
+cdb.sector.2336	Sector length 2336	CD block
+cdb.sector.2340	Sector length 2340	CD block
+cdb.sector.2352	Sector length 2352 (raw, CD-DA)	CD block
+cdb.cdda	CD-DA playback to the SCSP (EXTS)	CD block
+cdb.speed	Drive speed 1x/2x and seek timing	CD block
+cdb.auth	Disc authentication (security ring) and ISO 9660 reader	CD block
+scudsp.alu.nop	ALU NOP	SCU DSP operation command
+scudsp.alu.and	ALU AND	SCU DSP operation command
+scudsp.alu.or	ALU OR	SCU DSP operation command
+scudsp.alu.xor	ALU XOR	SCU DSP operation command
+scudsp.alu.add	ALU ADD	SCU DSP operation command
+scudsp.alu.sub	ALU SUB	SCU DSP operation command
+scudsp.alu.ad2	ALU AD2	SCU DSP operation command
+scudsp.alu.sr	ALU SR	SCU DSP operation command
+scudsp.alu.rr	ALU RR	SCU DSP operation command
+scudsp.alu.sl	ALU SL	SCU DSP operation command
+scudsp.alu.rl	ALU RL	SCU DSP operation command
+scudsp.alu.rl8	ALU RL8	SCU DSP operation command
+scudsp.x.mov_s_x	X-bus: MOV [s],X	SCU DSP operation command
+scudsp.x.mov_mul_p	X-bus: MOV MUL,P	SCU DSP operation command
+scudsp.x.mov_s_p	X-bus: MOV [s],P	SCU DSP operation command
+scudsp.y.mov_s_y	Y-bus: MOV [s],Y	SCU DSP operation command
+scudsp.y.clr_a	Y-bus: CLR A	SCU DSP operation command
+scudsp.y.mov_alu_a	Y-bus: MOV ALU,A	SCU DSP operation command
+scudsp.y.mov_s_a	Y-bus: MOV [s],A	SCU DSP operation command
+scudsp.d1.mov_imm_d	D1-bus: MOV SImm,[d]	SCU DSP operation command
+scudsp.d1.mov_s_d	D1-bus: MOV [s],[d]	SCU DSP operation command
+scudsp.mvi	MVI: load immediate (unconditional)	SCU DSP
+scudsp.mvi.cond	MVI: load immediate (conditional)	SCU DSP
+scudsp.dma.d0_ram	DMA: D0 to data RAM	SCU DSP
+scudsp.dma.ram_d0	DMA: data RAM to D0	SCU DSP
+scudsp.dma.prg	DMA: D0 to program RAM	SCU DSP
+scudsp.dma.hold	DMAH: DMA with D0 address hold	SCU DSP
+scudsp.dma.count_ram	DMA: transfer count from data RAM	SCU DSP
+scudsp.jmp	JMP: unconditional	SCU DSP
+scudsp.jmp.cond	JMP: conditional (Z, S, C, T0)	SCU DSP
+scudsp.lps	LPS: loop program step	SCU DSP
+scudsp.btm	BTM: loop bottom	SCU DSP
+scudsp.end	END: end of program	SCU DSP
+scudsp.endi	ENDI: end with interrupt	SCU DSP
+scudsp.flags	Flags S, Z, C, V and the overflow sticky flag	SCU DSP
+scudsp.ct	Data RAM address counters CT0-CT3 with auto-increment	SCU DSP
+scudsp.timing	Parallel execution per step and DMA wait (T0)	SCU DSP
+scudsp.control	Program control port: load, execute, step, pause	SCU DSP
+scu.dma.direct	DMA direct mode	SCU DMA
+scu.dma.indirect	DMA indirect mode (transfer table)	SCU DMA
+scu.dma.level0	Level 0 DMA (highest priority)	SCU DMA
+scu.dma.level1	Level 1 DMA	SCU DMA
+scu.dma.level2	Level 2 DMA	SCU DMA
+scu.dma.rup	Read address update	SCU DMA
+scu.dma.wup	Write address add value 0, 2, 4, 8, 16, 32, 64, 128	SCU DMA
+scu.dma.illegal	DMA illegal (access violation) interrupt	SCU DMA
+scu.dma.abus	A-Bus transfers	SCU DMA
+scu.dma.bbus	B-Bus transfers (VDP1, VDP2, SCSP)	SCU DMA
+scu.dma.cbus	C-Bus (work RAM) transfers	SCU DMA
+scu.dma.stop	Forced stop (DSTP)	SCU DMA
+scu.int.0	Interrupt: VBlank-IN	SCU interrupts
+scu.int.1	Interrupt: VBlank-OUT	SCU interrupts
+scu.int.2	Interrupt: HBlank-IN	SCU interrupts
+scu.int.3	Interrupt: Timer 0	SCU interrupts
+scu.int.4	Interrupt: Timer 1	SCU interrupts
+scu.int.5	Interrupt: DSP end	SCU interrupts
+scu.int.6	Interrupt: Sound request	SCU interrupts
+scu.int.7	Interrupt: System manager	SCU interrupts
+scu.int.8	Interrupt: PAD	SCU interrupts
+scu.int.9	Interrupt: Level 2 DMA end	SCU interrupts
+scu.int.10	Interrupt: Level 1 DMA end	SCU interrupts
+scu.int.11	Interrupt: Level 0 DMA end	SCU interrupts
+scu.int.12	Interrupt: DMA illegal	SCU interrupts
+scu.int.13	Interrupt: Sprite draw end	SCU interrupts
+scu.dma.start0	DMA start factor 0	SCU DMA
+scu.dma.start1	DMA start factor 1	SCU DMA
+scu.dma.start2	DMA start factor 2	SCU DMA
+scu.dma.start3	DMA start factor 3	SCU DMA
+scu.dma.start4	DMA start factor 4	SCU DMA
+scu.dma.start5	DMA start factor 5	SCU DMA
+scu.dma.start6	DMA start factor 6	SCU DMA
+scu.dma.start7	DMA start factor 7	SCU DMA
+scu.int.abus	Interrupt: A-Bus external interrupts 0-15 (AIACK)	SCU interrupts
+scu.int.priority	Interrupt priority levels and vectors to the master SH-2 (IRL)	SCU interrupts
+scu.int.slave	Interrupts to the slave SH-2 (HBlank-IN, VBlank-IN)	SCU interrupts
+scu.timer0	Timer 0: counts HBlank-INs, compares to T0C	SCU
+scu.timer1	Timer 1: dot delay after HBlank-IN, every line or only T0-match lines	SCU
+scu.abus.cs	A-Bus CS0, CS1, CS2 and dummy space (cartridges, CD block)	SCU
+scu.abus.refresh	A-Bus refresh	SCU
+scu.sdram	SCU SDRAM select (RSEL)	SCU
+scu.timing	Bus timing of register, B-Bus and A-Bus access	SCU
+scsp.lpctl.off	Loop off (LPCTL 0)	SCSP slots and functions
+scsp.lpctl.normal	Normal loop (LPCTL 1)	SCSP slots and functions
+scsp.lpctl.reverse	Reverse loop (LPCTL 2)	SCSP slots and functions
+scsp.lpctl.alternate	Alternating loop (LPCTL 3)	SCSP slots and functions
+scsp.ssctl.ram	Source: sound RAM (SSCTL 0)	SCSP slots and functions
+scsp.ssctl.noise	Source: noise (SSCTL 1)	SCSP slots and functions
+scsp.ssctl.zero	Source: zero (SSCTL 2)	SCSP slots and functions
+scsp.sbctl	Source bit control (sign and data inversion)	SCSP slots and functions
+scsp.pcm8b	8-bit PCM source (else 16-bit)	SCSP slots and functions
+scsp.kyonex	Key on execute (KYONEX, KYONB)	SCSP slots and functions
+scsp.eg.attack	EG attack	SCSP slots and functions
+scsp.eg.decay1	EG decay 1	SCSP slots and functions
+scsp.eg.decay2	EG decay 2	SCSP slots and functions
+scsp.eg.release	EG release	SCSP slots and functions
+scsp.eg.hold	EG hold (EGHOLD)	SCSP slots and functions
+scsp.eg.krs	Key rate scaling	SCSP slots and functions
+scsp.eg.lpslnk	Loop start link	SCSP slots and functions
+scsp.pitch	Pitch (OCT, FNS)	SCSP slots and functions
+scsp.lfo.saw	LFO waveform: sawtooth	SCSP slots and functions
+scsp.lfo.square	LFO waveform: square	SCSP slots and functions
+scsp.lfo.triangle	LFO waveform: triangle	SCSP slots and functions
+scsp.lfo.noise	LFO waveform: noise	SCSP slots and functions
+scsp.lfo.pitch	Pitch LFO (PLFOS)	SCSP slots and functions
+scsp.lfo.amp	Amplitude LFO (ALFOS)	SCSP slots and functions
+scsp.fm	FM modulation from the sound stack (MDL, MDXSL, MDYSL)	SCSP slots and functions
+scsp.stack	Sound stack writes (STWINH)	SCSP slots and functions
+scsp.tl	Total level and sound direct (SDIR)	SCSP slots and functions
+scsp.mix.direct	Direct output with send level and pan	SCSP slots and functions
+scsp.mix.effect	Effect output with send level and pan	SCSP slots and functions
+scsp.mix.dspin	DSP input mixer (ISEL, IMXL)	SCSP slots and functions
+scsp.mvol	Master volume, 18-bit DAC mode	SCSP slots and functions
+scsp.dsp	DSP microprogram (MPRO, COEF, MADRS, TEMP, MEMS, ring buffer)	SCSP slots and functions
+scsp.timers	Timers A, B, C	SCSP slots and functions
+scsp.int.68k	Interrupts to the 68000 (SCIEB, SCIPD, SCILV)	SCSP slots and functions
+scsp.int.sh2	Interrupts to the SH-2 via the SCU (MCIEB, MCIPD)	SCSP slots and functions
+scsp.midi	MIDI in and out	SCSP slots and functions
+scsp.dma	SCSP DMA between sound RAM and registers	SCSP slots and functions
+scsp.monitor	Slot monitor (MSLC, CA, SGC, EG)	SCSP slots and functions
+scsp.mem4mb	Sound memory size 4 Mbit or 1 Mbit	SCSP slots and functions
+scsp.68k	68000 sound CPU (reset by SMPC SNDON/SNDOFF)	SCSP slots and functions
+scsp.timing	44.1 kHz sample timing, 32 slots per sample	SCSP slots and functions
+sh2.master	Master SH-2 boots from the BIOS and gets the SCU interrupts	Dual SH-2
+sh2.slave.boot	Slave SH-2 held in reset until SMPC SSHON; SSHOFF stops it	Dual SH-2
+sh2.slave.vector	Slave start address and stack from the BIOS's slave vector setting	Dual SH-2
+sh2.frt.minit	FRT input capture as an inter-CPU interrupt (MINIT, SINIT)	Dual SH-2
+sh2.bus.arbitration	Shared bus arbitration between master and slave (BREQ, BACK)	Dual SH-2
+sh2.cache.4way	Cache 4-way, 4 KiB	Dual SH-2
+sh2.cache.2way	Cache 2-way, 2 KiB with 2 KiB on-chip RAM	Dual SH-2
+sh2.cache.through	Cache-through area (0x20000000)	Dual SH-2
+sh2.cache.purge	Associative purge area (0x40000000)	Dual SH-2
+sh2.cache.address	Cache address array (0x60000000)	Dual SH-2
+sh2.cache.data	Cache data array (0xC0000000)	Dual SH-2
+sh2.cache.coherency	No coherency between the two caches and DMA: cache-through and purges by software	Dual SH-2
+sh2.divu	Division unit: 32/32 and 64/32 with overflow interrupt	Dual SH-2
+sh2.dmac	On-chip DMAC per CPU: 2 channels, auto and external request	Dual SH-2
+sh2.frt	Free-running timer: compare match A/B, overflow, input capture	Dual SH-2
+sh2.wdt	Watchdog timer and interval timer modes	Dual SH-2
+sh2.sci	Serial communication interface (unused on the Saturn board)	Dual SH-2
+sh2.ubc	User break controller	Dual SH-2
+sh2.intc	IRL interrupts, on-chip module priorities and vectors, NMI	Dual SH-2
+sh2.nmi	NMI from the SMPC reset button (master only)	Dual SH-2
+sh2.sleep	SLEEP and standby	Dual SH-2
+sh2.clock	Clock 26.8 MHz (320 mode) or 28.6 MHz (352 mode), changed by CKCHG320/CKCHG352	Dual SH-2
+sh2.timing	Pipeline and memory wait timing	Dual SH-2

@@ -1,0 +1,222 @@
+# title: Game Boy and Game Boy Color I/O registers, address map regions and cartridge mapper registers
+# source: Pan Docs, https://gbdev.io/pandocs/ , markdown source of github.com/gbdev/pandocs at commit ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b (committed 2026-12-06T22:20:28Z, retrieved 2026-12-07); pages: https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/CGB_Registers.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Gameboy_Camera.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Hardware_Reg_List.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/HuC1.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/HuC3.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/M161.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/MBC1.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/MBC2.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/MBC3.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/MBC5.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/MBC6.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/MBC7.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/MMM01.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Memory_Map.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/nombc.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/othermbc.md
+# scope: every address listed in Hardware_Reg_List (Wave RAM FF30-FF3F one row per byte), the FF72-FF75 undocumented CGB range of Memory_Map, the Memory_Map regions (FF00 and FFFF are the I/O and IE rows), the unlisted 0xFF00-0xFF7F addresses that Memory_Map says read $FF (rows named unlisted), and per mapper the heading-level register ranges and A000-BFFF RAM windows of the MBC1, MBC2, MBC3, MBC5, MBC6, MBC7, MMM01, M161, HuC1, HuC3 and Camera pages, the EMS register list and the Wisdom Tree latch of Other_MBCs, ROM only (nombc) and MBC1M (MBC1 page). Left out: TAMA5 and MBC30 registers (Pan Docs has no register section: TAMA5 is absent, MBC30 is stated as identical to MBC3), bit-level subheadings below the register headings, ROM-area read-only memory headings of the mapper pages, cartridge header fields (The_Cartridge_Header), Bung and other mappers Pan Docs only names. SGB packets are rows of modes.tsv
+# outside: mbc7:0xA010 tama5:0xA000 tama5:0xA001
+id	name	group
+0xFF00	JOYP	Joypad input
+0xFF01	SB	Serial transfer>)
+0xFF02	SC	Serial transfer>)
+0xFF04	DIV	Timer and divider
+0xFF05	TIMA	Timer and divider
+0xFF06	TMA	Timer and divider
+0xFF07	TAC	Timer and divider
+0xFF0F	IF	Interrupts
+0xFF10	AUD1SWEEP	Audio
+0xFF11	AUD1LEN	Audio
+0xFF12	AUD1ENV	Audio
+0xFF13	AUD1LOW	Audio
+0xFF14	AUD1HIGH	Audio
+0xFF16	AUD2LEN	Audio
+0xFF17	AUD2ENV	Audio
+0xFF18	AUD2LOW	Audio
+0xFF19	AUD2HIGH	Audio
+0xFF1A	AUD3ENA	Audio
+0xFF1B	AUD3LEN	Audio
+0xFF1C	AUD3LEVEL	Audio
+0xFF1D	AUD3LOW	Audio
+0xFF1E	AUD3HIGH	Audio
+0xFF20	AUD4LEN	Audio
+0xFF21	AUD4ENV	Audio
+0xFF22	AUD4POLY	Audio
+0xFF23	AUD4GO	Audio
+0xFF24	AUDVOL	Audio
+0xFF25	AUDTERM	Audio
+0xFF26	AUDENA	Audio
+0xFF30	Wave RAM 0	Wave pattern
+0xFF31	Wave RAM 1	Wave pattern
+0xFF32	Wave RAM 2	Wave pattern
+0xFF33	Wave RAM 3	Wave pattern
+0xFF34	Wave RAM 4	Wave pattern
+0xFF35	Wave RAM 5	Wave pattern
+0xFF36	Wave RAM 6	Wave pattern
+0xFF37	Wave RAM 7	Wave pattern
+0xFF38	Wave RAM 8	Wave pattern
+0xFF39	Wave RAM 9	Wave pattern
+0xFF3A	Wave RAM 10	Wave pattern
+0xFF3B	Wave RAM 11	Wave pattern
+0xFF3C	Wave RAM 12	Wave pattern
+0xFF3D	Wave RAM 13	Wave pattern
+0xFF3E	Wave RAM 14	Wave pattern
+0xFF3F	Wave RAM 15	Wave pattern
+0xFF40	LCDC	LCD control, status, scrolling>), window, and DMG palettes
+0xFF41	STAT	LCD control, status, scrolling>), window, and DMG palettes
+0xFF42	SCY	LCD control, status, scrolling>), window, and DMG palettes
+0xFF43	SCX	LCD control, status, scrolling>), window, and DMG palettes
+0xFF44	LY	LCD control, status, scrolling>), window, and DMG palettes
+0xFF45	LYC	LCD control, status, scrolling>), window, and DMG palettes
+0xFF46	DMA	OAM DMA transfer
+0xFF47	BGP	LCD control, status, scrolling>), window, and DMG palettes
+0xFF48	OBP0	LCD control, status, scrolling>), window, and DMG palettes
+0xFF49	OBP1	LCD control, status, scrolling>), window, and DMG palettes
+0xFF4A	WY	LCD control, status, scrolling>), window, and DMG palettes
+0xFF4B	WX	LCD control, status, scrolling>), window, and DMG palettes
+0xFF4C	SYS	SYS: CPU mode select>) and SPD: Prepare speed switch>)
+0xFF4D	SPD	SYS: CPU mode select>) and SPD: Prepare speed switch>)
+0xFF4F	VBK	VRAM bank select: VRAM bank>)
+0xFF50	BANK	Boot ROM mapping control
+0xFF51	VDMA_SRC_HIGH	VRAM DMA
+0xFF52	VDMA_SRC_LOW	VRAM DMA
+0xFF53	VDMA_DEST_HIGH	VRAM DMA
+0xFF54	VDMA_DEST_LOW	VRAM DMA
+0xFF55	VDMA_LEN	VRAM DMA
+0xFF56	RP	IR port: Infrared communications port>)
+0xFF68	BGPI	BG / OBJ palettes>)
+0xFF69	BGPD	BG / OBJ palettes>)
+0xFF6A	OBPI	BG / OBJ palettes>)
+0xFF6B	OBPD	BG / OBJ palettes>)
+0xFF6C	OPRI	Object priority mode: Object priority mode>)
+0xFF70	WBK	WRAM bank select: WRAM bank>)
+0xFF72	Undocumented CGB register 0xFF72	Undocumented registers
+0xFF73	Undocumented CGB register 0xFF73	Undocumented registers
+0xFF74	Undocumented CGB register 0xFF74	Undocumented registers
+0xFF75	Undocumented CGB register 0xFF75	Undocumented registers
+0xFF76	PCM12	Interrupts
+0xFF77	PCM34	Interrupts
+0xFFFF	IE	Interrupts
+0xFF03	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF08	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF09	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF0A	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF0B	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF0C	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF0D	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF0E	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF15	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF1F	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF27	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF28	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF29	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF2A	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF2B	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF2C	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF2D	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF2E	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF2F	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF4E	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF57	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF58	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF59	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF5A	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF5B	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF5C	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF5D	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF5E	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF5F	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF60	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF61	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF62	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF63	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF64	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF65	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF66	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF67	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF6D	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF6E	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF6F	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF71	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF78	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF79	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF7A	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF7B	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF7C	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF7D	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF7E	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0xFF7F	Unlisted I/O address (reads $FF, writes ignored)	unlisted
+0x0000	16 KiB ROM bank 00	memory map
+0x4000	16 KiB ROM Bank 01–NN	memory map
+0x8000	8 KiB Video RAM (VRAM)	memory map
+0xA000	8 KiB External RAM	memory map
+0xC000	4 KiB Work RAM (WRAM0)	memory map
+0xD000	4 KiB Work RAM (WRAMX)	memory map
+0xE000	Echo RAM (mirror of C000–DDFF)	memory map
+0xFE00	Object attribute memory (OAM)>)	memory map
+0xFEA0	Not usable	memory map
+0xFF80	High RAM (HRAM)	memory map
+mbc1:0xA000	RAM Bank 00–03, if any	MBC1
+mbc1:0x0000	RAM Enable (Write Only)	MBC1
+mbc1:0x2000	ROM Bank Number (Write Only)	MBC1
+mbc1:0x4000	RAM Bank Number — or — Upper Bits of ROM Bank Number (Write Only)	MBC1
+mbc1:0x6000	Banking Mode Select (Write Only)	MBC1
+mbc2:0xA000	Built-in RAM	MBC2
+mbc2:0xA200	15 "echoes" of A000–A1FF	MBC2
+mbc2:0x0000	RAM Enable, ROM Bank Number: when bit 8 is clear	MBC2
+mbc2:0x0100	RAM Enable, ROM Bank Number: when bit 8 is set	MBC2
+mbc3:0xA000	RAM Bank 00-07 or RTC register (Read/Write)	MBC3
+mbc3:0xA000-0xBFFF	RTC Register 08-0C (Read/Write)	MBC3
+mbc3:0x0000	RAM and Timer Enable (Write Only)	MBC3
+mbc3:0x2000	ROM Bank Number (Write Only)	MBC3
+mbc3:0x4000	RAM Bank Number - or - RTC Register Select (Write Only)	MBC3
+mbc3:0x6000	Latch Clock Data (Write Only)	MBC3
+mbc5:0xA000	RAM bank 00-0F, if any (Read/Write)	MBC5
+mbc5:0x0000	RAM Enable (Write Only)	MBC5
+mbc5:0x2000	8 least significant bits of ROM bank number (Write Only)	MBC5
+mbc5:0x3000	9th bit of ROM bank number (Write Only)	MBC5
+mbc5:0x4000	RAM bank number (Write Only)	MBC5
+mbc6:0xA000	RAM Bank A 00-07 (Read/Write)	MBC6
+mbc6:0xB000	RAM Bank B 00-07 (Read/Write)	MBC6
+mbc6:0x0000	RAM Enable (Write Only)	MBC6
+mbc6:0x0400	RAM Bank A Number (Write Only)	MBC6
+mbc6:0x0800	RAM Bank B Number (Write Only)	MBC6
+mbc6:0x0C00	Flash Enable (Write Only)	MBC6
+mbc6:0x1000	Flash Write Enable (Write Only)	MBC6
+mbc6:0x2000	ROM/Flash Bank A Number (Write Only)	MBC6
+mbc6:0x2800	ROM/Flash Bank A Select (Write Only)	MBC6
+mbc6:0x3000	ROM/Flash Bank B Number (Write Only)	MBC6
+mbc6:0x3800	ROM/Flash Bank B Select (Write Only)	MBC6
+mbc7:0xA000-0xAFFF	RAM Registers (Read/Write)	MBC7
+mbc7:0xA000	Ax0x/Ax1x: Latch Accelerometer (Write Only)	MBC7
+mbc7:0xA020	Ax2x/Ax3x: Accelerometer X value (Read Only)	MBC7
+mbc7:0xA040	Ax4x/Ax5x: Accelerometer Y value (Read Only)	MBC7
+mbc7:0xA060	Ax6x/Ax7x: Unknown	MBC7
+mbc7:0xA080	Ax8x: EEPROM (Read/Write)	MBC7
+mbc7:0xA090	Ax9x: AxFx - Unused	MBC7
+mbc7:0xB000	Unknown	MBC7
+mbc7:0x0000	RAM Enable 1 (Write Only)	MBC7
+mbc7:0x2000	ROM Bank Number (Write Only)	MBC7
+mbc7:0x4000	RAM Enable 2 (Write Only)	MBC7
+mmm01:0xA000	RAM Bank $00-03, if any (Read/Write)	MMM01
+mmm01:0x0000	RAM Enable (Write Only)	MMM01
+mmm01:0x2000	ROM Bank Number (Write Only)	MMM01
+mmm01:0x4000	RAM Bank Number (Write Only)	MMM01
+mmm01:0x6000	Banking Mode Select (Write Only)	MMM01
+m161:0x0000	ROM Bank Number write only	M161
+huc1:0x0000	IR Select write-only	HuC1
+huc1:0x2000	ROM Bank Number write-only	HuC1
+huc1:0x4000	RAM Bank Select write-only	HuC1
+huc1:0x6000	Nothing? write-only	HuC1
+huc1:0xA000	Cart RAM or IR register read/write	HuC1
+huc3:0xA000	RAM Bank 00–03, or RTC/IR register read/write	HuC3
+huc3:0x0000	RAM/RTC/IR Select read/write	HuC3
+huc3:0x2000	ROM Bank Number write-only	HuC3
+huc3:0x4000	RAM Bank Select write-only	HuC3
+huc3:0x6000	Nothing? write-only	HuC3
+huc3:io0x0B	I/O register $B: RTC Command/Argument write	HuC3
+huc3:io0x0C	I/O register $C: RTC Command/Response read	HuC3
+huc3:io0x0D	I/O register $D: RTC Semaphore read/write	HuC3
+huc3:io0x0E	I/O register $E: IR read/write	HuC3
+camera:0x0000	RAM Enable (Write Only)	Pocket Camera
+camera:0x2000	ROM Bank Number (Write Only)	Pocket Camera
+camera:0x4000	RAM Bank Number/CAM Registers Select (Write Only)	Pocket Camera
+camera:0xA000	Camera register A000	Pocket Camera
+camera:0xA001	Camera register A001	Pocket Camera
+camera:0xA002	Camera register A002, A003	Pocket Camera
+camera:0xA004	Camera register A004	Pocket Camera
+camera:0xA005	Camera register A005	Pocket Camera
+camera:0xA006	Camera register A006-A035	Pocket Camera
+rom:0x0000	No MBC: 32 KiB ROM mapped directly at 0000-7FFF, up to 8 KiB RAM at A000-BFFF	No MBC
+mbc1m:0x2000	MBC1M: main ROM bank register uses 4 bits (top bit ignored)	MBC1M
+mbc1m:0x4000	MBC1M: 2-bit register applies to bank bits 4-5 (game select)	MBC1M
+ems:0x2000	EMS $2000 write: Normal behavior, plus save written value in $2000 latch	EMS
+ems:0x1000	EMS $1000 write: $A5 enables configure mode, $98 disables it, and other values have no known effect	EMS
+ems:0x7000	EMS $7000 write: Copy $2000 latch to OR mask	EMS
+wisdomtree:0x0000	Wisdom Tree: bank chosen by address bits A7-A0 of a write to 0000-7FFF (data ignored)	Wisdom Tree

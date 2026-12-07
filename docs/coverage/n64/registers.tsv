@@ -1,0 +1,154 @@
+# title: Nintendo 64 memory-mapped registers and command bytes
+# source: n64brew wiki (Memory map, Reality Signal Processor/Interface, Reality Display Processor/Interface, MIPS Interface, Video Interface, Audio Interface, Parallel Interface, RDRAM Interface, RDRAM, Serial Interface, PIF-NUS, Joybus Protocol), https://n64brew.dev/, retrieved 2026-12-07
+# scope: Every physical-address register of the RCP and the cartridge domains, the PIF RAM command byte bits and the joybus commands. Bit fields are in the notes, not rows. RDRAM modules share one register file, so only module 0's ten registers are listed. iQue-only registers and the unused address ranges are n/a; ISViewer is left n/a.
+id	name	group
+0x00000000	RDRAM memory	RDRAM
+0x03F00000	RDRAM_DeviceType	RDRAM registers
+0x03F00004	RDRAM_DeviceId	RDRAM registers
+0x03F00008	RDRAM_Delay	RDRAM registers
+0x03F0000C	RDRAM_Mode	RDRAM registers
+0x03F00010	RDRAM_RefInterval	RDRAM registers
+0x03F00014	RDRAM_RefRow	RDRAM registers
+0x03F00018	RDRAM_RasInterval	RDRAM registers
+0x03F0001C	RDRAM_MinInterval	RDRAM registers
+0x03F00020	RDRAM_AddressSelect	RDRAM registers
+0x03F00024	RDRAM_DeviceManufacturer	RDRAM registers
+0x03F80000	RDRAM registers (broadcast)	RDRAM registers
+0x04000000	SP_DMEM	RSP
+0x04001000	SP_IMEM	RSP
+0x04002000	SP DMEM/IMEM mirrors	RSP
+0x04040000	SP_MEM_ADDR	RSP
+0x04040004	SP_DRAM_ADDR	RSP
+0x04040008	SP_RD_LEN	RSP
+0x0404000C	SP_WR_LEN	RSP
+0x04040010	SP_STATUS	RSP
+0x04040014	SP_DMA_FULL	RSP
+0x04040018	SP_DMA_BUSY	RSP
+0x0404001C	SP_SEMAPHORE	RSP
+0x04080000	SP_PC	RSP
+0x040C0000	RSP unmapped	RSP
+0x04100000	DPC_START	RDP command
+0x04100004	DPC_END	RDP command
+0x04100008	DPC_CURRENT	RDP command
+0x0410000C	DPC_STATUS	RDP command
+0x04100010	DPC_CLOCK	RDP command
+0x04100014	DPC_BUF_BUSY	RDP command
+0x04100018	DPC_PIPE_BUSY	RDP command
+0x0410001C	DPC_TMEM_BUSY	RDP command
+0x04200000	DPS_TBIST	RDP span
+0x04200004	DPS_TEST_MODE	RDP span
+0x04200008	DPS_BUFTEST_ADDR	RDP span
+0x0420000C	DPS_BUFTEST_DATA	RDP span
+0x04300000	MI_MODE	MI
+0x04300004	MI_VERSION	MI
+0x04300008	MI_INTERRUPT	MI
+0x0430000C	MI_MASK	MI
+0x04300014	MI_BB_SECURE_EXCEPTION	MI
+0x0430002C	MI_BB_RANDOM	MI
+0x04300038	MI_BB_INTERRUPT	MI
+0x0430003C	MI_BB_MASK	MI
+0x04400000	VI_CTRL	VI
+0x04400004	VI_ORIGIN	VI
+0x04400008	VI_WIDTH	VI
+0x0440000C	VI_V_INTR	VI
+0x04400010	VI_V_CURRENT	VI
+0x04400014	VI_BURST	VI
+0x04400018	VI_V_TOTAL	VI
+0x0440001C	VI_H_TOTAL	VI
+0x04400020	VI_H_TOTAL_LEAP	VI
+0x04400024	VI_H_VIDEO	VI
+0x04400028	VI_V_VIDEO	VI
+0x0440002C	VI_V_BURST	VI
+0x04400030	VI_X_SCALE	VI
+0x04400034	VI_Y_SCALE	VI
+0x04400038	VI_TEST_ADDR	VI
+0x0440003C	VI_STAGED_DATA	VI
+0x04500000	AI_DRAM_ADDR	AI
+0x04500004	AI_LENGTH	AI
+0x04500008	AI_CONTROL	AI
+0x0450000C	AI_STATUS	AI
+0x04500010	AI_DACRATE	AI
+0x04500014	AI_BITRATE	AI
+0x04600000	PI_DRAM_ADDR	PI
+0x04600004	PI_CART_ADDR	PI
+0x04600008	PI_RD_LEN	PI
+0x0460000C	PI_WR_LEN	PI
+0x04600010	PI_STATUS	PI
+0x04600014	PI_BSD_DOM1_LAT	PI
+0x04600018	PI_BSD_DOM1_PWD	PI
+0x0460001C	PI_BSD_DOM1_PGS	PI
+0x04600020	PI_BSD_DOM1_RLS	PI
+0x04600024	PI_BSD_DOM2_LAT	PI
+0x04600028	PI_BSD_DOM2_PWD	PI
+0x0460002C	PI_BSD_DOM2_PGS	PI
+0x04600030	PI_BSD_DOM2_RLS	PI
+0x04600040	PI_BB_ATB_UPPER	PI
+0x04600048	PI_BB_NAND_CTRL	PI
+0x0460004C	PI_BB_NAND_CFG	PI
+0x04600058	PI_BB_RD_LEN	PI
+0x0460005C	PI_BB_WR_LEN	PI
+0x04600060	PI_BB_GPIO	PI
+0x04600070	PI_BB_NAND_ADDR	PI
+0x04610000	PI buffers, spare data, AES key and IV	PI
+0x04610500	PI_BB_ATB_LOWER	PI
+0x04700000	RI_MODE	RI
+0x04700004	RI_CONFIG	RI
+0x04700008	RI_CURRENT_LOAD	RI
+0x0470000C	RI_SELECT	RI
+0x04700010	RI_REFRESH	RI
+0x04700014	RI_LATENCY	RI
+0x04700018	RI_ERROR	RI
+0x0470001C	RI_BANK_STATUS	RI
+0x04800000	SI_DRAM_ADDR	SI
+0x04800004	SI_PIF_AD_RD64B	SI
+0x04800008	SI_PIF_AD_WR4B	SI
+0x04800010	SI_PIF_AD_WR64B	SI
+0x04800014	SI_PIF_AD_RD4B	SI
+0x04800018	SI_STATUS	SI
+0x1FC00000	PIF ROM (IPL1 and IPL2)	SI external bus
+0x1FC007C0	PIF RAM	SI external bus
+0x1FC00800	SI external bus reserved	SI external bus
+0x1FD00000	Unused (PI Domain 1 forward)	PI external bus
+0x20000000	Unused (PI Domain 1 forward)	PI external bus
+0x1FC007FF:0x01	PIF command: configure joybus frame	PIF RAM command
+0x1FC007FF:0x02	PIF command: challenge and response (CIC-6105)	PIF RAM command
+0x1FC007FF:0x04	PIF command: joybus flag bit 0x04	PIF RAM command
+0x1FC007FF:0x08	PIF command: joybus flag bit 0x08 and terminate boot	PIF RAM command
+0x1FC007FF:0x10	PIF reset-mode command: ROM lockout	PIF RAM command
+0x1FC007FF:0x20	PIF reset-mode command: acquire checksum	PIF RAM command
+0x1FC007FF:0x40	PIF reset-mode command: run checksum	PIF RAM command
+0x1FC007FF:0x80	PIF command: boot data ready	PIF RAM command
+joybus:0xFF	Reset and Info	Joybus command
+joybus:0x00	Info	Joybus command
+joybus:0x01	Controller State	Joybus command
+joybus:0x02	Read Controller Accessory	Joybus command
+joybus:0x03	Write Controller Accessory	Joybus command
+joybus:0x04	Read EEPROM Block	Joybus command
+joybus:0x05	Write EEPROM Block	Joybus command
+joybus:0x06	Real-Time Clock Info	Joybus command
+joybus:0x07	Read RTC Block	Joybus command
+joybus:0x08	Write RTC Block	Joybus command
+joybus:0x09	Voice Recognition Unit (0x09 to 0x0D)	Joybus command
+joybus:0x0E	Reserved	Joybus command
+joybus:0x0F	Unknown	Joybus command
+joybus:0x10	Reserved (0x10 to 0x12)	Joybus command
+joybus:0x13	Read Keypress (Randnet keyboard)	Joybus command
+joybus:0x13.gb	Read GB (64GB cable)	Joybus command
+joybus:0x14.gb	Write GB (64GB cable)	Joybus command
+joybus:0x14.gba	Read GBA	Joybus command
+joybus:0x15	Write GBA	Joybus command
+joybus:0x16	Unknown (0x16 to 0x2F)	Joybus command
+joybus:0x30	Force Feedback (GameCube wheel)	Joybus command
+joybus:0x40	Short Poll (GameCube controller)	Joybus command
+joybus:0x41	Read Origin (GameCube controller)	Joybus command
+joybus:0x42	Calibrate (GameCube controller)	Joybus command
+joybus:0x43	Long Poll (GameCube controller)	Joybus command
+joybus:0x54	Poll (GameCube keyboard)	Joybus command
+joybus:0x55	Unknown (0x55 to 0xFE)	Joybus command
+0x05000000	64DD registers	64DD
+0x06000000	64DD IPL ROM	64DD
+0x08000000	Cartridge SRAM and FlashRAM (domain 2)	Cartridge
+0x08010000	FlashRAM command register	Cartridge
+0x10000000	Cartridge ROM (domain 1)	Cartridge
+0x13FF0000	ISViewer buffer	Cartridge
+0x13FF0014	ISViewer length	Cartridge

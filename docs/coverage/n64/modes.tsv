@@ -1,0 +1,299 @@
+# title: Nintendo 64 CPU, RCP and peripheral modes
+# source: n64brew wiki (VR4300, Reality Display Processor/Commands, Video Interface, Audio Interface, Parallel Interface, Serial Interface, PIF-NUS, Joybus Protocol, Controller Pak, Rumble Pak, Transfer Pak, Flash) and the NEC VR4300 user's manual, https://n64brew.dev/, retrieved 2026-12-07
+# scope: VR4300 COP0 registers, exceptions, TLB, address spaces, caches and FPU modes; the RSP as a group (the per-instruction vector unit table is in cpus/rsp/tests); every RDP command 0x00 to 0x3F and the cycle modes; VI, AI, PI, SI and PIF modes; controller devices and accessories; save types and FlashRAM commands. The bits of other_modes and the per-instruction CPU table are not rows.
+id	name	group
+vr4300.cp0.0	COP0 0 Index	VR4300 COP0 register
+vr4300.cp0.1	COP0 1 Random	VR4300 COP0 register
+vr4300.cp0.2	COP0 2 EntryLo0	VR4300 COP0 register
+vr4300.cp0.3	COP0 3 EntryLo1	VR4300 COP0 register
+vr4300.cp0.4	COP0 4 Context	VR4300 COP0 register
+vr4300.cp0.5	COP0 5 PageMask	VR4300 COP0 register
+vr4300.cp0.6	COP0 6 Wired	VR4300 COP0 register
+vr4300.cp0.7	COP0 7 Unused	VR4300 COP0 register
+vr4300.cp0.8	COP0 8 BadVAddr	VR4300 COP0 register
+vr4300.cp0.9	COP0 9 Count	VR4300 COP0 register
+vr4300.cp0.10	COP0 10 EntryHi	VR4300 COP0 register
+vr4300.cp0.11	COP0 11 Compare	VR4300 COP0 register
+vr4300.cp0.12	COP0 12 Status	VR4300 COP0 register
+vr4300.cp0.13	COP0 13 Cause	VR4300 COP0 register
+vr4300.cp0.14	COP0 14 EPC	VR4300 COP0 register
+vr4300.cp0.15	COP0 15 PRId	VR4300 COP0 register
+vr4300.cp0.16	COP0 16 Config	VR4300 COP0 register
+vr4300.cp0.17	COP0 17 LLAddr	VR4300 COP0 register
+vr4300.cp0.18	COP0 18 WatchLo	VR4300 COP0 register
+vr4300.cp0.19	COP0 19 WatchHi	VR4300 COP0 register
+vr4300.cp0.20	COP0 20 XContext	VR4300 COP0 register
+vr4300.cp0.21	COP0 21 Unused	VR4300 COP0 register
+vr4300.cp0.22	COP0 22 Unused	VR4300 COP0 register
+vr4300.cp0.23	COP0 23 Unused	VR4300 COP0 register
+vr4300.cp0.24	COP0 24 Unused	VR4300 COP0 register
+vr4300.cp0.25	COP0 25 Unused	VR4300 COP0 register
+vr4300.cp0.26	COP0 26 PErr (ParityErr)	VR4300 COP0 register
+vr4300.cp0.27	COP0 27 CacheErr	VR4300 COP0 register
+vr4300.cp0.28	COP0 28 TagLo	VR4300 COP0 register
+vr4300.cp0.29	COP0 29 TagHi	VR4300 COP0 register
+vr4300.cp0.30	COP0 30 ErrorEPC	VR4300 COP0 register
+vr4300.cp0.31	COP0 31 Unused	VR4300 COP0 register
+vr4300.exc.0	Exception code 0 Int	VR4300 exception
+vr4300.exc.1	Exception code 1 Mod	VR4300 exception
+vr4300.exc.2	Exception code 2 TLBL	VR4300 exception
+vr4300.exc.3	Exception code 3 TLBS	VR4300 exception
+vr4300.exc.4	Exception code 4 AdEL	VR4300 exception
+vr4300.exc.5	Exception code 5 AdES	VR4300 exception
+vr4300.exc.6	Exception code 6 IBE	VR4300 exception
+vr4300.exc.7	Exception code 7 DBE	VR4300 exception
+vr4300.exc.8	Exception code 8 Sys	VR4300 exception
+vr4300.exc.9	Exception code 9 Bp	VR4300 exception
+vr4300.exc.10	Exception code 10 RI	VR4300 exception
+vr4300.exc.11	Exception code 11 CpU	VR4300 exception
+vr4300.exc.12	Exception code 12 Ov	VR4300 exception
+vr4300.exc.13	Exception code 13 Tr	VR4300 exception
+vr4300.exc.14	Exception code 14 unused	VR4300 exception
+vr4300.exc.15	Exception code 15 FPE	VR4300 exception
+vr4300.exc.16	Exception code 16 unused	VR4300 exception
+vr4300.exc.17	Exception code 17 unused	VR4300 exception
+vr4300.exc.18	Exception code 18 unused	VR4300 exception
+vr4300.exc.19	Exception code 19 unused	VR4300 exception
+vr4300.exc.20	Exception code 20 unused	VR4300 exception
+vr4300.exc.21	Exception code 21 unused	VR4300 exception
+vr4300.exc.22	Exception code 22 unused	VR4300 exception
+vr4300.exc.23	Exception code 23 Watch	VR4300 exception
+vr4300.exc.24	Exception code 24 unused	VR4300 exception
+vr4300.exc.25	Exception code 25 unused	VR4300 exception
+vr4300.exc.26	Exception code 26 unused	VR4300 exception
+vr4300.exc.27	Exception code 27 unused	VR4300 exception
+vr4300.exc.28	Exception code 28 unused	VR4300 exception
+vr4300.exc.29	Exception code 29 unused	VR4300 exception
+vr4300.exc.30	Exception code 30 unused	VR4300 exception
+vr4300.exc.31	Exception code 31 unused	VR4300 exception
+vr4300.reset.cold	Cold reset	VR4300 exception
+vr4300.reset.soft	Soft reset and NMI	VR4300 exception
+vr4300.vector.general	General exception vector (BEV 0 and 1)	VR4300 exception
+vr4300.vector.tlb-refill	TLB refill vectors (32-bit and 64-bit)	VR4300 exception
+vr4300.vector.cache-error	Cache error exception	VR4300 exception
+vr4300.irq.timer	Timer interrupt (Count equals Compare, IP7)	VR4300 exception
+vr4300.irq.mi	RCP interrupt line (IP2) from MI	VR4300 exception
+vr4300.irq.pre-nmi	Pre-NMI line (IP6) and the reset button	VR4300 exception
+vr4300.tlb.tlbr	TLBR	VR4300 TLB
+vr4300.tlb.tlbwi	TLBWI	VR4300 TLB
+vr4300.tlb.tlbwr	TLBWR	VR4300 TLB
+vr4300.tlb.tlbp	TLBP	VR4300 TLB
+vr4300.tlb.eret	ERET	VR4300 TLB
+vr4300.tlb.entries	32 dual-page entries with ASID and global bit	VR4300 TLB
+vr4300.tlb.pagemask	Page sizes 4 KiB to 16 MiB	VR4300 TLB
+vr4300.tlb.valid-dirty	Valid and dirty bits and the Mod exception	VR4300 TLB
+vr4300.tlb.cache-attr	TLB cache attributes (C field, uncached pages)	VR4300 TLB
+vr4300.addr.kseg0	KSEG0 (0x80000000, cached)	VR4300 address space
+vr4300.addr.kseg1	KSEG1 (0xA0000000, uncached)	VR4300 address space
+vr4300.addr.kuseg-ksseg-kseg3	KUSEG, KSSEG and KSEG3 (TLB mapped)	VR4300 address space
+vr4300.addr.xkphys	XKPHYS (64-bit kernel physical)	VR4300 address space
+vr4300.addr.xkseg-xsseg-xuseg	XKSEG, XSSEG, XKUSEG, XUSEG (64-bit TLB mapped)	VR4300 address space
+vr4300.mode.kernel-supervisor-user	Kernel, supervisor and user modes (KSU, KX, SX, UX)	VR4300 address space
+vr4300.mode.erl-exl	EXL and ERL levels	VR4300 address space
+vr4300.cache.icache	Instruction cache (16 KiB, 32-byte lines)	VR4300 cache
+vr4300.cache.dcache	Data cache (8 KiB, 16-byte lines, write-back)	VR4300 cache
+vr4300.cache.ops	CACHE instruction operations (index, hit, fill, writeback)	VR4300 cache
+vr4300.cache.uncached-kseg1	Uncached access timing	VR4300 cache
+vr4300.ll-sc	LL, LLD, SC, SCD and the LLbit	VR4300 core
+vr4300.branch-likely	Branch likely and delay slots	VR4300 core
+vr4300.mul-div-64	64-bit multiply and divide (DMULT, DDIV, and the unsigned forms)	VR4300 core
+vr4300.quirk.load-delay	Load delay interlock	VR4300 quirks
+vr4300.quirk.mult-bug	Multiplication bug (interrupt at a multiply)	VR4300 quirks
+vr4300.quirk.sra-bug	32-bit shift right arithmetic bug	VR4300 quirks
+vr4300.quirk.sign-extension	Sign extension bugs	VR4300 quirks
+vr4300.quirk.cop0-hazard	COP0 hazards and the latch	VR4300 quirks
+vr4300.timing	Pipeline cycle counts	VR4300 core
+vr4300.fpu.fr0	FPU register mode Status.FR=0 (16 doubles)	VR4300 FPU
+vr4300.fpu.fr1	FPU register mode Status.FR=1 (32 doubles)	VR4300 FPU
+vr4300.fpu.round	Rounding modes RN, RZ, RP, RM	VR4300 FPU
+vr4300.fpu.flush	Flush to zero (FCR31.FS)	VR4300 FPU
+vr4300.fpu.enables	Cause, enable and flag bits	VR4300 FPU
+vr4300.fpu.unimplemented	Unimplemented operation exception (E cause)	VR4300 FPU
+vr4300.fpu.formats	Formats S, D, W, L and the conversions	VR4300 FPU
+vr4300.fpu.compare	Compare conditions C.cond.fmt (16 conditions)	VR4300 FPU
+vr4300.fpu.fcr	FCR0 and FCR31 (CFC1, CTC1)	VR4300 FPU
+vr4300.fpu.cop-unusable	COP1 unusable (Status.CU1 clear)	VR4300 FPU
+vr4300.fpu.fast-path	Host float fast path with exception guards	VR4300 FPU
+rsp.scalar	RSP scalar unit (MIPS subset, no multiply or divide)	RSP
+rsp.vu	RSP vector unit (COP2: 8 lanes, accumulator, VCC, VCO, VCE, DIV registers)	RSP
+rsp.lwc2-swc2	Vector loads and stores (LWC2, SWC2: LBV to LTV, SBV to STV)	RSP
+rsp.cop0	RSP COP0 registers c0 to c15 (MTC0, MFC0)	RSP
+rsp.break	BREAK (halt, SP interrupt when enabled)	RSP
+rsp.dmem-imem	DMEM and IMEM as the RSP sees them (4 KiB each, wrap)	RSP
+rsp.pipeline-timing	RSP pipeline stalls and dual issue	RSP
+rsp.invalid-instr	RSP invalid and unimplemented instructions (reserved opcodes, DIV/MULT)	RSP
+rsp.start-halt	RSP run, halt, single step, signals 0 to 7	RSP
+rdp.cmd.0x00	No Operation	RDP command
+rdp.cmd.0x01	No Operation	RDP command
+rdp.cmd.0x02	No Operation	RDP command
+rdp.cmd.0x03	No Operation	RDP command
+rdp.cmd.0x04	No Operation	RDP command
+rdp.cmd.0x05	No Operation	RDP command
+rdp.cmd.0x06	No Operation	RDP command
+rdp.cmd.0x07	No Operation	RDP command
+rdp.cmd.0x08	Fill Triangle	RDP command
+rdp.cmd.0x09	Fill Triangle with Z	RDP command
+rdp.cmd.0x0A	Texture Triangle	RDP command
+rdp.cmd.0x0B	Texture Triangle with Z	RDP command
+rdp.cmd.0x0C	Shade Triangle	RDP command
+rdp.cmd.0x0D	Shade Triangle with Z	RDP command
+rdp.cmd.0x0E	Shade Texture Triangle	RDP command
+rdp.cmd.0x0F	Shade Texture Triangle with Z	RDP command
+rdp.cmd.0x10	No Operation	RDP command
+rdp.cmd.0x11	No Operation	RDP command
+rdp.cmd.0x12	No Operation	RDP command
+rdp.cmd.0x13	No Operation	RDP command
+rdp.cmd.0x14	No Operation	RDP command
+rdp.cmd.0x15	No Operation	RDP command
+rdp.cmd.0x16	No Operation	RDP command
+rdp.cmd.0x17	No Operation	RDP command
+rdp.cmd.0x18	No Operation	RDP command
+rdp.cmd.0x19	No Operation	RDP command
+rdp.cmd.0x1A	No Operation	RDP command
+rdp.cmd.0x1B	No Operation	RDP command
+rdp.cmd.0x1C	No Operation	RDP command
+rdp.cmd.0x1D	No Operation	RDP command
+rdp.cmd.0x1E	No Operation	RDP command
+rdp.cmd.0x1F	No Operation	RDP command
+rdp.cmd.0x20	No Operation	RDP command
+rdp.cmd.0x21	No Operation	RDP command
+rdp.cmd.0x22	No Operation	RDP command
+rdp.cmd.0x23	No Operation	RDP command
+rdp.cmd.0x24	Texture Rectangle	RDP command
+rdp.cmd.0x25	Texture Rectangle Flip	RDP command
+rdp.cmd.0x26	Sync Load	RDP command
+rdp.cmd.0x27	Sync Pipe	RDP command
+rdp.cmd.0x28	Sync Tile	RDP command
+rdp.cmd.0x29	Sync Full	RDP command
+rdp.cmd.0x2A	Set Key GB	RDP command
+rdp.cmd.0x2B	Set Key R	RDP command
+rdp.cmd.0x2C	Set Convert	RDP command
+rdp.cmd.0x2D	Set Scissor	RDP command
+rdp.cmd.0x2E	Set Primitive Depth	RDP command
+rdp.cmd.0x2F	Set Other Modes	RDP command
+rdp.cmd.0x30	Load TLUT	RDP command
+rdp.cmd.0x31	No Operation	RDP command
+rdp.cmd.0x32	Set Tile Size	RDP command
+rdp.cmd.0x33	Load Block	RDP command
+rdp.cmd.0x34	Load Tile	RDP command
+rdp.cmd.0x35	Set Tile	RDP command
+rdp.cmd.0x36	Fill Rectangle	RDP command
+rdp.cmd.0x37	Set Fill Color	RDP command
+rdp.cmd.0x38	Set Fog Color	RDP command
+rdp.cmd.0x39	Set Blend Color	RDP command
+rdp.cmd.0x3A	Set Primitive Color	RDP command
+rdp.cmd.0x3B	Set Environment Color	RDP command
+rdp.cmd.0x3C	Set Combine Mode	RDP command
+rdp.cmd.0x3D	Set Texture Image	RDP command
+rdp.cmd.0x3E	Set Depth Image	RDP command
+rdp.cmd.0x3F	Set Color Image	RDP command
+rdp.cycle.1	RDP 1-cycle mode	RDP cycle mode
+rdp.cycle.2	RDP 2-cycle mode	RDP cycle mode
+rdp.cycle.copy	RDP copy mode	RDP cycle mode
+rdp.cycle.fill	RDP fill mode	RDP cycle mode
+rdp.source.rdram	Command fetch from RDRAM (DPC_STATUS XBUS clear)	RDP interface
+rdp.source.dmem	Command fetch from DMEM (XBUS set)	RDP interface
+rdp.timing	RDP command timing and pipe busy counters	RDP interface
+rdp.crash	RDP crash (invalid command state)	RDP interface
+rdp.exactness	Bit-exact pixel output of the whole pipeline	RDP interface
+vi.type.blank	VI type 0: blank (no output)	VI mode
+vi.type.reserved	VI type 1: reserved	VI mode
+vi.type.16	VI type 2: 16-bit 5-5-5-3 color	VI mode
+vi.type.32	VI type 3: 32-bit 8-8-8-8 color	VI mode
+vi.aa.0	VI anti-alias mode 0	VI mode
+vi.aa.1	VI anti-alias mode 1	VI mode
+vi.aa.2	VI anti-alias mode 2	VI mode
+vi.aa.3	VI anti-alias mode 3	VI mode
+vi.gamma	VI gamma enable and gamma dither	VI mode
+vi.divot	VI divot filter	VI mode
+vi.dither-filter	VI dither filter	VI mode
+vi.serrate	VI serrate and interlace (field toggle)	VI mode
+vi.pixel-advance	VI pixel advance	VI mode
+vi.scale-window	VI scaling (x and y scale and offset) and the H and V video window	VI mode
+vi.interrupt	VI interrupt at half-line V_INTR	VI mode
+vi.ntsc	NTSC timing (525 lines)	VI mode
+vi.pal	PAL timing (625 lines)	VI mode
+vi.mpal	MPAL timing	VI mode
+vi.resolution	Resolutions the game picks (240p, 480i, 288p, 576i)	VI mode
+vi.test-mode	VI test address and staged data	VI mode
+ai.dma.double-buffer	AI DMA with two queued buffers	AI
+ai.dma.carry-bug	AI DRAM address delayed carry hardware bug	AI
+ai.dma.length-rounding	AI length 8-byte granularity	AI
+ai.interrupt	AI interrupt on DMA start of the next buffer	AI
+ai.dac-rate	DAC rate and the sample clock	AI
+ai.format	Sample format: 16-bit stereo PCM	AI
+ai.bitrate-regs	Bit rate divider changes the output	AI
+ai.output	Output at the host rate (resample)	AI
+pi.dma.cart-to-ram	PI DMA cartridge to RDRAM (PI_WR_LEN)	PI
+pi.dma.ram-to-cart	PI DMA RDRAM to cartridge (PI_RD_LEN)	PI
+pi.dma.timing	PI DMA duration from the domain registers	PI
+pi.dma.page-crossing	Page size boundary handling in a DMA	PI
+pi.dma.rdram-row	RDRAM row boundary behavior (0x800) in a DMA	PI
+pi.dma.odd-length	Odd lengths and the final partial word	PI
+pi.dma.error	Register write while busy sets the error flag	PI
+pi.domain1	Domain 1 (ROM, 64DD ROM, unused ranges)	PI
+pi.domain2	Domain 2 (64DD registers, SRAM, FlashRAM)	PI
+pi.io-read	Direct bus read through the PI (word and sub-word)	PI
+pi.io-write	Direct bus write, posted, with the IO busy flag	PI
+pi.open-bus	Open bus read: the address halfword repeated	PI
+pi.bus-latency	CPU read wait on PI and RCP addresses	PI
+pi.interrupt	PI interrupt at the end of a DMA	PI
+si.dma.pif-to-ram	SI DMA PIF RAM to RDRAM (64 bytes)	SI
+si.dma.ram-to-pif	SI DMA RDRAM to PIF RAM (64 bytes)	SI
+si.dma.4byte	SI 4-byte DMA forms	SI
+si.dma.timing	SI DMA durations from the command block	SI
+si.interrupt	SI interrupt at DMA end	SI
+si.bus-access	CPU word access to PIF RAM and PIF ROM addresses	SI
+pif.joybus.frame	Joybus frame parsing: channels 0 to 3 and the cartridge channel 4	PIF
+pif.joybus.escape-00	Escape 0x00: skip channel	PIF
+pif.joybus.escape-fd	Escape 0xFD: reset channel	PIF
+pif.joybus.escape-fe	Escape 0xFE: end of frame	PIF
+pif.joybus.escape-ff	Escape 0xFF: no-op	PIF
+pif.joybus.rx-flags	RX byte flags (0x80 timeout, 0x40 overrun)	PIF
+pif.joybus.tx-flags	TX byte flags (0x80 skip, 0x40 reset)	PIF
+pif.boot.hle	Boot by the console's PIF, IPL1, IPL2, IPL3	PIF
+pif.boot.cic-6101	CIC 6101	PIF
+pif.boot.cic-6102	CIC 6102 and 7101	PIF
+pif.boot.cic-6103	CIC 6103 and 7103	PIF
+pif.boot.cic-6105	CIC 6105 and 7105	PIF
+pif.boot.cic-6106	CIC 6106 and 7106	PIF
+pif.boot.cic-7102	CIC 7102	PIF
+pif.boot.cic-8303	CIC 8303 (64DD)	PIF
+pif.boot.checksum	IPL3 checksum of the first MiB against the header	PIF
+pif.boot.region	Region lockout (CIC region nibble)	PIF
+pif.boot.reset	Reset button, soft reset boot path	PIF
+pif.challenge	CIC-6105 challenge and response	PIF
+pif.rtc	Cartridge RTC through the joybus	PIF
+pif.ports.1	Controller port 1	PIF
+pif.ports.2-4	Controller ports 2 to 4	PIF
+pif.pad.standard	Standard controller: 14 buttons and the stick	Controller
+pif.pad.reset-combo	L, R and Start reset combination	Controller
+pif.pad.mouse	N64 Mouse	Controller
+pif.pad.keyboard	Randnet keyboard	Controller
+pif.pad.train	Densha de Go! train controller	Controller
+pif.pad.vru	Voice Recognition Unit	Controller
+pif.pak.controller	Controller Pak (32 KiB, file system)	Controller accessory
+pif.pak.rumble	Rumble Pak (motor at 0xC000, ID probe)	Controller accessory
+pif.pak.transfer	Transfer Pak (Game Boy cartridge access)	Controller accessory
+pif.pak.bio	Bio Sensor	Controller accessory
+pif.pak.status-byte	Accessory status byte (pak inserted, changed)	Controller accessory
+save.eeprom-4k	EEPROM 4 Kbit (512 bytes, 64 blocks)	Save type
+save.eeprom-16k	EEPROM 16 Kbit (2 KiB, 256 blocks)	Save type
+save.eeprom-busy	EEPROM write busy time	Save type
+save.sram-256k	SRAM 256 Kbit (32 KiB)	Save type
+save.sram-768k	SRAM 768 Kbit (96 KiB, banked)	Save type
+save.flashram-1m	FlashRAM 1 Mbit (128 KiB)	Save type
+save.flashram-id	FlashRAM silicon ID (Macronix 29L1100 and the Matsushita ID)	Save type
+save.flashram.cmd.0x3C	FlashRAM command: Chip Erase Setup	Save type
+save.flashram.cmd.0x4B	FlashRAM command: Sector Erase Setup	Save type
+save.flashram.cmd.0x78	FlashRAM command: Erase	Save type
+save.flashram.cmd.0xA5	FlashRAM command: Program Page	Save type
+save.flashram.cmd.0xB4	FlashRAM command: Load Byte Page	Save type
+save.flashram.cmd.0xD2	FlashRAM command: Status Mode	Save type
+save.flashram.cmd.0xE1	FlashRAM command: Silicon ID Mode	Save type
+save.flashram.cmd.0xF0	FlashRAM command: Read Array Mode	Save type
+save.flashram-busy	FlashRAM erase and program busy status	Save type
+save.detect	Save type found by behavior (no header table)	Save type
+save.files	Save files per type (.eep, .sra, .fla)	Save type
+save.rtc	Cartridge RTC (Animal Forest)	Save type
+save.64dd	64DD disk	Save type

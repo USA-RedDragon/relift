@@ -1,0 +1,419 @@
+# title: PlayStation commands, modes, exceptions and protocols
+# source: psx-spx (nocash PSX specs), https://psx-spx.consoledev.net/, retrieved 2026-12-07 (GPU, CDROM, MDEC, SPU, DMA, timers, CPU, GTE, BIOS, controllers and memory cards pages)
+# scope: every GP0 opcode family and GP1 command, GPU display modes, CDROM commands 00h-1Fh and the families beyond, MDEC commands and formats, SPU ADSR, noise, reverb and transfer modes, DMA sync modes, timer modes, COP0 registers and exceptions, each GTE command, BIOS A0h B0h C0h functions (commonly used ones as rows, the rest as groups), and the pad and memory card protocols; the BIOS rows read missing because relift boots PS-EXE files with no BIOS
+id	name	group
+gp0.00	GP0(00h) NOP	GP0 misc
+gp0.01	GP0(01h) Clear Texture Cache	GP0 misc
+gp0.02	GP0(02h) Fill Rectangle in VRAM	GP0 misc
+gp0.03	GP0(03h) unknown	GP0 misc
+gp0.04-1E	GP0(04h-1Eh) NOP mirrors	GP0 misc
+gp0.1F	GP0(1Fh) Interrupt Request (IRQ1)	GP0 misc
+gp0.20-22	GP0(20h,22h) monochrome triangle, opaque and semi-transparent	GP0 polygon
+gp0.24-27	GP0(24h-27h) textured triangle, blended, raw and semi-transparent	GP0 polygon
+gp0.28-2A	GP0(28h,2Ah) monochrome quad, opaque and semi-transparent	GP0 polygon
+gp0.2C-2F	GP0(2Ch-2Fh) textured quad, blended, raw and semi-transparent	GP0 polygon
+gp0.30-32	GP0(30h,32h) shaded triangle	GP0 polygon
+gp0.34-37	GP0(34h-37h) shaded textured triangle	GP0 polygon
+gp0.38-3A	GP0(38h,3Ah) shaded quad	GP0 polygon
+gp0.3C-3F	GP0(3Ch-3Fh) shaded textured quad	GP0 polygon
+gp0.40-42	GP0(40h,42h) monochrome line	GP0 line
+gp0.48-4A	GP0(48h,4Ah) monochrome polyline	GP0 line
+gp0.50-52	GP0(50h,52h) shaded line	GP0 line
+gp0.58-5A	GP0(58h,5Ah) shaded polyline	GP0 line
+gp0.60-62	GP0(60h,62h) variable size rectangle, monochrome	GP0 rectangle
+gp0.64-67	GP0(64h-67h) variable size rectangle, textured	GP0 rectangle
+gp0.68-6A	GP0(68h,6Ah) 1x1 dot, monochrome	GP0 rectangle
+gp0.6C-6F	GP0(6Ch-6Fh) 1x1 dot, textured	GP0 rectangle
+gp0.70-72	GP0(70h,72h) 8x8 sprite, monochrome	GP0 rectangle
+gp0.74-77	GP0(74h-77h) 8x8 sprite, textured	GP0 rectangle
+gp0.78-7A	GP0(78h,7Ah) 16x16 rectangle, monochrome	GP0 rectangle
+gp0.7C-7F	GP0(7Ch-7Fh) 16x16 sprite, textured	GP0 rectangle
+gp0.80-9F	GP0(80h-9Fh) Copy Rectangle VRAM to VRAM	GP0 transfer
+gp0.A0-BF	GP0(A0h-BFh) Copy Rectangle CPU to VRAM	GP0 transfer
+gp0.C0-DF	GP0(C0h-DFh) Copy Rectangle VRAM to CPU	GP0 transfer
+gp0.E0	GP0(E0h) NOP	GP0 attribute
+gp0.E1	GP0(E1h) Draw Mode setting (texpage)	GP0 attribute
+gp0.E2	GP0(E2h) Texture Window setting	GP0 attribute
+gp0.E3	GP0(E3h) Set Drawing Area top left	GP0 attribute
+gp0.E4	GP0(E4h) Set Drawing Area bottom right	GP0 attribute
+gp0.E5	GP0(E5h) Set Drawing Offset	GP0 attribute
+gp0.E6	GP0(E6h) Mask Bit setting	GP0 attribute
+gp0.E7-EF	GP0(E7h-EFh) NOP	GP0 attribute
+gp0.F0-FF	GP0(F0h-FFh) NOP	GP0 attribute
+gp0.fifo	GP0 command FIFO (16 words) and busy timing	GP0 misc
+gp1.00	GP1(00h) Reset GPU	GP1
+gp1.01	GP1(01h) Reset Command Buffer	GP1
+gp1.02	GP1(02h) Acknowledge GPU Interrupt (IRQ1)	GP1
+gp1.03	GP1(03h) Display Enable	GP1
+gp1.04	GP1(04h) DMA Direction / Data Request	GP1
+gp1.05	GP1(05h) Start of Display area in VRAM	GP1
+gp1.06	GP1(06h) Horizontal Display range	GP1
+gp1.07	GP1(07h) Vertical Display range	GP1
+gp1.08	GP1(08h) Display mode	GP1
+gp1.09	GP1(09h) Texture Disable	GP1
+gp1.10-1F	GP1(10h-1Fh) Get GPU Info	GP1
+gp1.40-FF	GP1(40h-FFh) mirrors of 00h-3Fh	GP1
+disp.hres256	Horizontal resolution 256	GPU display mode
+disp.hres320	Horizontal resolution 320	GPU display mode
+disp.hres512	Horizontal resolution 512	GPU display mode
+disp.hres640	Horizontal resolution 640	GPU display mode
+disp.hres368	Horizontal resolution 368 (GP1(08h) bit 6)	GPU display mode
+disp.vres240	Vertical resolution 240	GPU display mode
+disp.vres480	Vertical resolution 480 (interlaced)	GPU display mode
+disp.ntsc	Video mode NTSC (60 Hz, 263 lines)	GPU display mode
+disp.pal	Video mode PAL (50 Hz, 314 lines)	GPU display mode
+disp.depth15	Display area color depth 15-bit	GPU display mode
+disp.depth24	Display area color depth 24-bit	GPU display mode
+disp.reverse	Reverseflag (GP1(08h) bit 7)	GPU display mode
+disp.vram	VRAM 1024x512 15-bit	GPU display mode
+disp.vblank	Vertical blank interrupt and timing (I_STAT bit 0)	GPU display mode
+draw.semi0	Semi-transparency B/2+F/2	GPU draw
+draw.semi1	Semi-transparency B+F	GPU draw
+draw.semi2	Semi-transparency B-F	GPU draw
+draw.semi3	Semi-transparency B+F/4	GPU draw
+draw.dither	24-to-15 bit dithering	GPU draw
+draw.tex4	4-bit CLUT texture	GPU draw
+draw.tex8	8-bit CLUT texture	GPU draw
+draw.tex15	15-bit direct texture	GPU draw
+draw.texwin	Texture window mask and offset	GPU draw
+draw.mask	Mask bit set and check	GPU draw
+draw.flip	Textured rectangle X/Y flip (E1 bits 12, 13)	GPU draw
+draw.cache	Texture and CLUT cache	GPU draw
+cd.cmd.00	CDROM command 00h Sync	CDROM command
+cd.cmd.01	CDROM command 01h Getstat	CDROM command
+cd.cmd.02	CDROM command 02h Setloc	CDROM command
+cd.cmd.03	CDROM command 03h Play	CDROM command
+cd.cmd.04	CDROM command 04h Forward	CDROM command
+cd.cmd.05	CDROM command 05h Backward	CDROM command
+cd.cmd.06	CDROM command 06h ReadN	CDROM command
+cd.cmd.07	CDROM command 07h MotorOn	CDROM command
+cd.cmd.08	CDROM command 08h Stop	CDROM command
+cd.cmd.09	CDROM command 09h Pause	CDROM command
+cd.cmd.0A	CDROM command 0Ah Init	CDROM command
+cd.cmd.0B	CDROM command 0Bh Mute	CDROM command
+cd.cmd.0C	CDROM command 0Ch Demute	CDROM command
+cd.cmd.0D	CDROM command 0Dh Setfilter	CDROM command
+cd.cmd.0E	CDROM command 0Eh Setmode	CDROM command
+cd.cmd.0F	CDROM command 0Fh Getparam	CDROM command
+cd.cmd.10	CDROM command 10h GetlocL	CDROM command
+cd.cmd.11	CDROM command 11h GetlocP	CDROM command
+cd.cmd.12	CDROM command 12h SetSession	CDROM command
+cd.cmd.13	CDROM command 13h GetTN	CDROM command
+cd.cmd.14	CDROM command 14h GetTD	CDROM command
+cd.cmd.15	CDROM command 15h SeekL	CDROM command
+cd.cmd.16	CDROM command 16h SeekP	CDROM command
+cd.cmd.17	CDROM command 17h SetClock	CDROM command
+cd.cmd.18	CDROM command 18h GetClock	CDROM command
+cd.cmd.19	CDROM command 19h Test (sub-function)	CDROM command
+cd.cmd.1A	CDROM command 1Ah GetID	CDROM command
+cd.cmd.1B	CDROM command 1Bh ReadS	CDROM command
+cd.cmd.1C	CDROM command 1Ch Reset	CDROM command
+cd.cmd.1D	CDROM command 1Dh GetQ	CDROM command
+cd.cmd.1E	CDROM command 1Eh ReadTOC	CDROM command
+cd.cmd.1F	CDROM command 1Fh VideoCD	CDROM command
+cd.cmd.20-4F	CDROM commands 20h-4Fh (invalid)	CDROM command
+cd.cmd.50-57	CDROM secret commands 50h-57h (unlock, region patch, SCEx)	CDROM command
+cd.test.04	Test 04h/05h Start/Stop SCEx reading	CDROM test
+cd.test.20	Test 20h Get CDROM BIOS date and version	CDROM test
+cd.test.21	Test 21h Get CDROM controller chip ID	CDROM test
+cd.test.22	Test 22h Get CDROM region string	CDROM test
+cd.test.other	Test other sub-functions (hardware and servo tests)	CDROM test
+cd.int1	INT1 data ready	CDROM interrupt
+cd.int2	INT2 second response complete	CDROM interrupt
+cd.int3	INT3 first response acknowledge	CDROM interrupt
+cd.int4	INT4 data end (disc end)	CDROM interrupt
+cd.int5	INT5 error	CDROM interrupt
+cd.err.codes	Error codes (invalid parameter count, value, command, not ready, seek)	CDROM interrupt
+cd.stat	Stat byte (error, motor, seek, id error, shell, read, play)	CDROM state
+cd.mode.bit0	Setmode bit 0 CDDA mode (allow audio tracks)	CDROM mode
+cd.mode.bit1	Setmode bit 1 AutoPause	CDROM mode
+cd.mode.bit2	Setmode bit 2 Report (CDDA position reports)	CDROM mode
+cd.mode.bit3	Setmode bit 3 XA filter	CDROM mode
+cd.mode.bit4	Setmode bit 4 Ignore bit	CDROM mode
+cd.mode.bit5	Setmode bit 5 sector size 924h or 800h	CDROM mode
+cd.mode.bit6	Setmode bit 6 XA-ADPCM enable	CDROM mode
+cd.mode.bit7	Setmode bit 7 speed single or double	CDROM mode
+cd.disc.licensed	Disc types in GetID: licensed, unlicensed, audio, no disc	CDROM state
+cd.xa	XA-ADPCM audio decode (4-bit, stereo or mono, 37800 or 18900 Hz)	CDROM audio
+cd.cdda	CD-DA audio track playback	CDROM audio
+cd.atv	CD audio volume matrix and ADPCM mute	CDROM audio
+cd.dma	CDROM data via DMA3	CDROM
+mdec.cmd.1	MDEC command 1 decode macroblock(s)	MDEC command
+mdec.cmd.2	MDEC command 2 set quant tables (luma, optional chroma)	MDEC command
+mdec.cmd.3	MDEC command 3 set scale table	MDEC command
+mdec.cmd.0	MDEC command 0, 4-7 (no operation)	MDEC command
+mdec.out4	Output depth 4-bit (monochrome)	MDEC format
+mdec.out8	Output depth 8-bit (monochrome)	MDEC format
+mdec.out15	Output depth 15-bit color	MDEC format
+mdec.out24	Output depth 24-bit color	MDEC format
+mdec.signed	Output signed bit and bit 15 set	MDEC format
+mdec.reset	MDEC control reset, enable data in/out requests	MDEC control
+mdec.dma0	MDEC DMA0 data in	MDEC control
+mdec.dma1	MDEC DMA1 data out with macroblock re-ordering	MDEC control
+mdec.idct	IDCT, zigzag, run-length decode and YUV to RGB	MDEC format
+mdec.timing	MDEC decode time	MDEC control
+spu.adsr.attack_lin	ADSR attack mode linear	SPU ADSR
+spu.adsr.attack_exp	ADSR attack mode exponential	SPU ADSR
+spu.adsr.decay	ADSR decay (exponential, shift, sustain level)	SPU ADSR
+spu.adsr.sustain	ADSR sustain (four modes: linear/exponential, increase/decrease)	SPU ADSR
+spu.adsr.release	ADSR release (linear or exponential)	SPU ADSR
+spu.sweep	Volume sweep modes (linear/exponential, increase/decrease, phase)	SPU volume
+spu.vol.fixed	Fixed volume mode (volume 15-bit signed halved)	SPU volume
+spu.noise	Noise generator (shift, step, per-voice enable)	SPU noise
+spu.pmon	Pitch modulation	SPU voice
+spu.gauss	Gaussian interpolation	SPU voice
+spu.adpcm	ADPCM block decode (4 filters, loop flags start/end/repeat)	SPU voice
+spu.keyon	Key on and key off	SPU voice
+spu.endx	Voice ENDX flags	SPU voice
+spu.reverb	Reverb (FIR resampling, comb, all-pass, 22 kHz)	SPU reverb
+spu.reverb.buf	Reverb buffer area (mBASE to end of RAM, wrap)	SPU reverb
+spu.cd	CD audio input to the mix (volume, reverb)	SPU mixer
+spu.ext	External audio input to the mix	SPU mixer
+spu.capture	Capture buffers (CD left/right, voice 1 and 3 at 0000h-0FFFh)	SPU mixer
+spu.mode.stop	Transfer mode stop (SPUCNT bits 4-5 = 0)	SPU transfer
+spu.mode.manual	Transfer mode manual write (FIFO)	SPU transfer
+spu.mode.dmaw	Transfer mode DMA write	SPU transfer
+spu.mode.dmar	Transfer mode DMA read	SPU transfer
+spu.irq	SPU IRQ9 on address match	SPU control
+spu.cnt.mute	SPUCNT mute and enable bits	SPU control
+spu.out	Host audio output of the 44100 Hz stream	SPU control
+dma.sync0	DMA SyncMode 0 (burst, manual start)	DMA sync
+dma.sync1	DMA SyncMode 1 (slice, request-paced blocks)	DMA sync
+dma.sync2	DMA SyncMode 2 (linked list, GPU)	DMA sync
+dma.dir	Transfer direction to RAM or from RAM (CHCR bit 0)	DMA control
+dma.step	Address step forward or backward (CHCR bit 1)	DMA control
+dma.chop	DMA chopping (CHCR bits 8, 16-22)	DMA control
+dma.prio	Channel priority in DPCR	DMA control
+dma.irq	DICR channel flags, enables, force and master flag	DMA control
+dma.otc	OTC ordering table clear (channel 6)	DMA control
+dma.trigger	Manual trigger bit 28 for SyncMode 0	DMA control
+dma.stall	CPU stalls during a transfer	DMA control
+tmr.sync.t0	Timer 0 sync modes 0-3 (hblank)	timer mode
+tmr.sync.t1	Timer 1 sync modes 0-3 (vblank)	timer mode
+tmr.sync.t2	Timer 2 sync modes 0-3 (stop at 0 and 3, free run at 1 and 2)	timer mode
+tmr.src.t0	Timer 0 clock source system or dot clock	timer source
+tmr.src.t1	Timer 1 clock source system or hblank	timer source
+tmr.src.t2	Timer 2 clock source system or system/8	timer source
+tmr.reset.target	Reset counter at target or 0xFFFF	timer mode
+tmr.irq.target	IRQ at target	timer mode
+tmr.irq.ffff	IRQ at 0xFFFF	timer mode
+tmr.repeat	IRQ once or repeatedly	timer mode
+tmr.toggle	IRQ pulse or toggle mode	timer mode
+tmr.flags	Reached target and reached 0xFFFF flags (cleared on read)	timer mode
+cop0.r3	COP0 register 3 BPC breakpoint on execute	COP0
+cop0.r5	COP0 register 5 BDA breakpoint on data access	COP0
+cop0.r6	COP0 register 6 JUMPDEST (TAR) last jump target	COP0
+cop0.r7	COP0 register 7 DCIC breakpoint control	COP0
+cop0.r8	COP0 register 8 BadVAddr	COP0
+cop0.r9	COP0 register 9 BDAM data access breakpoint mask	COP0
+cop0.r11	COP0 register 11 BPCM execute breakpoint mask	COP0
+cop0.r12	COP0 register 12 SR status register	COP0
+cop0.r13	COP0 register 13 CAUSE	COP0
+cop0.r14	COP0 register 14 EPC	COP0
+cop0.r15	COP0 register 15 PRID processor id (0x00000002)	COP0
+cop0.other	COP0 registers 0-2, 4, 10 and 16-31	COP0
+cop0.rfe	RFE (restore KU/IE stack)	COP0
+cop0.sr	SR fields (IEc, KUc stack, IM, BEV, IsC, SwC, CU)	COP0
+cop0.cause	CAUSE fields (ExcCode, IP, BD, CE)	COP0
+cop0.vector	Exception vectors 0x80000080 and BEV 0xBFC00180	COP0
+cop0.irq	Hardware interrupt line IP2 from I_STAT and I_MASK	COP0
+cop0.swirq	Software interrupts IP0 and IP1	COP0
+exc.0	Exception 0 Int interrupt	exception
+exc.4	Exception 4 AdEL address error on load or instruction fetch	exception
+exc.5	Exception 5 AdES address error on store	exception
+exc.6	Exception 6 IBE bus error on instruction fetch	exception
+exc.7	Exception 7 DBE bus error on data load or store	exception
+exc.8	Exception 8 Syscall	exception
+exc.9	Exception 9 Bp breakpoint	exception
+exc.10	Exception 10 RI reserved instruction	exception
+exc.11	Exception 11 CpU coprocessor unusable	exception
+exc.12	Exception 12 Ov arithmetic overflow	exception
+cpu.delay.branch	Branch delay slots	CPU
+cpu.delay.load	Load delay slots (including LWL/LWR merge)	CPU
+cpu.icache	Instruction cache (4 KiB) hits, misses and cache isolation	CPU
+cpu.wq	Write queue (four entries)	CPU
+cpu.segments	KUSEG, KSEG0, KSEG1 address translation and user-mode check	CPU
+cpu.timing	Bus access cycles by region and width	CPU
+gte.01	GTE command 01h RTPS	GTE command
+gte.06	GTE command 06h NCLIP	GTE command
+gte.0C	GTE command 0Ch OP	GTE command
+gte.10	GTE command 10h DPCS	GTE command
+gte.11	GTE command 11h INTPL	GTE command
+gte.12	GTE command 12h MVMVA	GTE command
+gte.13	GTE command 13h NCDS	GTE command
+gte.14	GTE command 14h CDP	GTE command
+gte.16	GTE command 16h NCDT	GTE command
+gte.1B	GTE command 1Bh NCCS	GTE command
+gte.1C	GTE command 1Ch CC	GTE command
+gte.1E	GTE command 1Eh NCS	GTE command
+gte.20	GTE command 20h NCT	GTE command
+gte.28	GTE command 28h SQR	GTE command
+gte.29	GTE command 29h DCPL	GTE command
+gte.2A	GTE command 2Ah DPCT	GTE command
+gte.2D	GTE command 2Dh AVSZ3	GTE command
+gte.2E	GTE command 2Eh AVSZ4	GTE command
+gte.30	GTE command 30h RTPT	GTE command
+gte.3D	GTE command 3Dh GPF	GTE command
+gte.3E	GTE command 3Eh GPL	GTE command
+gte.3F	GTE command 3Fh NCCT	GTE command
+gte.other	GTE command numbers not listed (no operation)	GTE command
+gte.move	MFC2, CFC2, MTC2, CTC2 register moves	GTE access
+gte.mem	LWC2 and SWC2	GTE access
+gte.flag	FLAG register overflow and saturation bits	GTE state
+gte.unr	Division by Newton-Raphson table (UNR)	GTE state
+gte.timing	GTE command cycle counts	GTE state
+bios.A0.00	A0(00h) FileOpen	BIOS A0 functions
+bios.A0.01	A0(01h) FileSeek	BIOS A0 functions
+bios.A0.02	A0(02h) FileRead	BIOS A0 functions
+bios.A0.03	A0(03h) FileWrite	BIOS A0 functions
+bios.A0.04	A0(04h) FileClose	BIOS A0 functions
+bios.A0.05	A0(05h) FileIoctl	BIOS A0 functions
+bios.A0.06	A0(06h) exit	BIOS A0 functions
+bios.A0.07	A0(07h) FileGetDeviceFlag	BIOS A0 functions
+bios.A0.08	A0(08h) FileGetc	BIOS A0 functions
+bios.A0.09	A0(09h) FilePutc	BIOS A0 functions
+bios.A0.13	A0(13h) setjmp	BIOS A0 functions
+bios.A0.14	A0(14h) longjmp	BIOS A0 functions
+bios.A0.15	A0(15h) strcat	BIOS A0 functions
+bios.A0.17	A0(17h) strcmp	BIOS A0 functions
+bios.A0.19	A0(19h) strcpy	BIOS A0 functions
+bios.A0.1B	A0(1Bh) strlen	BIOS A0 functions
+bios.A0.25	A0(25h) toupper	BIOS A0 functions
+bios.A0.26	A0(26h) tolower	BIOS A0 functions
+bios.A0.27	A0(27h) bcopy	BIOS A0 functions
+bios.A0.28	A0(28h) bzero	BIOS A0 functions
+bios.A0.2A	A0(2Ah) memcpy	BIOS A0 functions
+bios.A0.2B	A0(2Bh) memset	BIOS A0 functions
+bios.A0.2C	A0(2Ch) memmove	BIOS A0 functions
+bios.A0.2D	A0(2Dh) memcmp	BIOS A0 functions
+bios.A0.2F	A0(2Fh) rand	BIOS A0 functions
+bios.A0.30	A0(30h) srand	BIOS A0 functions
+bios.A0.33	A0(33h) malloc	BIOS A0 functions
+bios.A0.34	A0(34h) free	BIOS A0 functions
+bios.A0.39	A0(39h) InitHeap	BIOS A0 functions
+bios.A0.3A	A0(3Ah) _exit	BIOS A0 functions
+bios.A0.3C	A0(3Ch) putchar	BIOS A0 functions
+bios.A0.3E	A0(3Eh) puts	BIOS A0 functions
+bios.A0.3F	A0(3Fh) printf	BIOS A0 functions
+bios.A0.41	A0(41h) LoadExeHeader	BIOS A0 functions
+bios.A0.42	A0(42h) LoadExeFile	BIOS A0 functions
+bios.A0.43	A0(43h) DoExecute	BIOS A0 functions
+bios.A0.44	A0(44h) FlushCache	BIOS A0 functions
+bios.A0.45	A0(45h) init_a0_b0_c0_vectors	BIOS A0 functions
+bios.A0.46	A0(46h) GPU_dw	BIOS A0 functions
+bios.A0.47	A0(47h) gpu_send_dma	BIOS A0 functions
+bios.A0.48	A0(48h) SendGP1Command	BIOS A0 functions
+bios.A0.49	A0(49h) GPU_cw	BIOS A0 functions
+bios.A0.4A	A0(4Ah) GPU_cwp	BIOS A0 functions
+bios.A0.4B	A0(4Bh) send_gpu_linked_list	BIOS A0 functions
+bios.A0.4C	A0(4Ch) gpu_abort_dma	BIOS A0 functions
+bios.A0.4D	A0(4Dh) GetGPUStatus	BIOS A0 functions
+bios.A0.4E	A0(4Eh) gpu_sync	BIOS A0 functions
+bios.A0.51	A0(51h) LoadAndExecute	BIOS A0 functions
+bios.A0.54	A0(54h) CdInit	BIOS A0 functions
+bios.A0.55	A0(55h) _bu_init	BIOS A0 functions
+bios.A0.56	A0(56h) CdRemove	BIOS A0 functions
+bios.A0.96	A0(96h) AddCDROMDevice	BIOS A0 functions
+bios.A0.97	A0(97h) AddMemCardDevice	BIOS A0 functions
+bios.A0.98	A0(98h) AddDuartTtyDevice	BIOS A0 functions
+bios.A0.99	A0(99h) AddDummyTtyDevice	BIOS A0 functions
+bios.A0.group.string	A0(0Ah-32h) string and number helpers not listed (atoi, strtol, strncmp, strchr, strstr, qsort, bsearch...)	BIOS A0 functions
+bios.A0.group.rest	A0(4Fh-B5h) other functions (CD-ROM async API, memory card, exception helpers, system error)	BIOS A0 functions
+bios.B0.00	B0(00h) alloc_kernel_memory	BIOS B0 functions
+bios.B0.01	B0(01h) free_kernel_memory	BIOS B0 functions
+bios.B0.02	B0(02h) init_timer	BIOS B0 functions
+bios.B0.03	B0(03h) get_timer	BIOS B0 functions
+bios.B0.04	B0(04h) enable_timer_irq	BIOS B0 functions
+bios.B0.05	B0(05h) disable_timer_irq	BIOS B0 functions
+bios.B0.06	B0(06h) restart_timer	BIOS B0 functions
+bios.B0.07	B0(07h) DeliverEvent	BIOS B0 functions
+bios.B0.08	B0(08h) OpenEvent	BIOS B0 functions
+bios.B0.09	B0(09h) CloseEvent	BIOS B0 functions
+bios.B0.0A	B0(0Ah) WaitEvent	BIOS B0 functions
+bios.B0.0B	B0(0Bh) TestEvent	BIOS B0 functions
+bios.B0.0C	B0(0Ch) EnableEvent	BIOS B0 functions
+bios.B0.0D	B0(0Dh) DisableEvent	BIOS B0 functions
+bios.B0.0E	B0(0Eh) OpenThread	BIOS B0 functions
+bios.B0.0F	B0(0Fh) CloseThread	BIOS B0 functions
+bios.B0.10	B0(10h) ChangeThread	BIOS B0 functions
+bios.B0.12	B0(12h) InitPad	BIOS B0 functions
+bios.B0.13	B0(13h) StartPad	BIOS B0 functions
+bios.B0.14	B0(14h) StopPad	BIOS B0 functions
+bios.B0.17	B0(17h) ReturnFromException	BIOS B0 functions
+bios.B0.18	B0(18h) SetDefaultExitFromException	BIOS B0 functions
+bios.B0.19	B0(19h) SetCustomExitFromException	BIOS B0 functions
+bios.B0.20	B0(20h) UnDeliverEvent	BIOS B0 functions
+bios.B0.32	B0(32h) FileOpen	BIOS B0 functions
+bios.B0.33	B0(33h) FileSeek	BIOS B0 functions
+bios.B0.34	B0(34h) FileRead	BIOS B0 functions
+bios.B0.35	B0(35h) FileWrite	BIOS B0 functions
+bios.B0.36	B0(36h) FileClose	BIOS B0 functions
+bios.B0.37	B0(37h) FileIoctl	BIOS B0 functions
+bios.B0.38	B0(38h) exit	BIOS B0 functions
+bios.B0.3C	B0(3Ch) getchar	BIOS B0 functions
+bios.B0.3D	B0(3Dh) putchar	BIOS B0 functions
+bios.B0.3E	B0(3Eh) gets	BIOS B0 functions
+bios.B0.3F	B0(3Fh) puts	BIOS B0 functions
+bios.B0.40	B0(40h) cd	BIOS B0 functions
+bios.B0.41	B0(41h) format	BIOS B0 functions
+bios.B0.42	B0(42h) firstfile	BIOS B0 functions
+bios.B0.43	B0(43h) nextfile	BIOS B0 functions
+bios.B0.44	B0(44h) rename	BIOS B0 functions
+bios.B0.45	B0(45h) erase	BIOS B0 functions
+bios.B0.47	B0(47h) AddDrv	BIOS B0 functions
+bios.B0.48	B0(48h) DelDrv	BIOS B0 functions
+bios.B0.4A	B0(4Ah) InitCard	BIOS B0 functions
+bios.B0.4B	B0(4Bh) StartCard	BIOS B0 functions
+bios.B0.4C	B0(4Ch) StopCard	BIOS B0 functions
+bios.B0.4E	B0(4Eh) write_card_sector	BIOS B0 functions
+bios.B0.4F	B0(4Fh) read_card_sector	BIOS B0 functions
+bios.B0.50	B0(50h) allow_new_card	BIOS B0 functions
+bios.B0.54	B0(54h) GetLastError	BIOS B0 functions
+bios.B0.55	B0(55h) GetLastFileError	BIOS B0 functions
+bios.B0.56	B0(56h) GetC0Table	BIOS B0 functions
+bios.B0.57	B0(57h) GetB0Table	BIOS B0 functions
+bios.B0.5B	B0(5Bh) ChangeClearPad	BIOS B0 functions
+bios.B0.group.rest	B0 other functions (outdated pad calls, Krom, device tests, card info)	BIOS B0 functions
+bios.C0.00	C0(00h) EnqueueTimerAndVblankIrqs	BIOS C0 functions
+bios.C0.01	C0(01h) EnqueueSyscallHandler	BIOS C0 functions
+bios.C0.02	C0(02h) SysEnqIntRP	BIOS C0 functions
+bios.C0.03	C0(03h) SysDeqIntRP	BIOS C0 functions
+bios.C0.04	C0(04h) get_free_EvCB_slot	BIOS C0 functions
+bios.C0.05	C0(05h) get_free_TCB_slot	BIOS C0 functions
+bios.C0.06	C0(06h) ExceptionHandler	BIOS C0 functions
+bios.C0.07	C0(07h) InstallExceptionHandlers	BIOS C0 functions
+bios.C0.08	C0(08h) SysInitMemory	BIOS C0 functions
+bios.C0.09	C0(09h) SysInitKernelVariables	BIOS C0 functions
+bios.C0.0A	C0(0Ah) ChangeClearRCnt	BIOS C0 functions
+bios.C0.0B	C0(0Bh) SystemError	BIOS C0 functions
+bios.C0.0C	C0(0Ch) InitDefInt	BIOS C0 functions
+bios.C0.0D	C0(0Dh) SetIrqAutoAck	BIOS C0 functions
+bios.C0.12	C0(12h) InstallDevices	BIOS C0 functions
+bios.C0.13	C0(13h) FlushStdInOutPut	BIOS C0 functions
+bios.C0.15	C0(15h) tty_cdevinput	BIOS C0 functions
+bios.C0.16	C0(16h) tty_cdevscan	BIOS C0 functions
+bios.C0.17	C0(17h) tty_circgetc	BIOS C0 functions
+bios.C0.18	C0(18h) tty_circputc	BIOS C0 functions
+bios.C0.19	C0(19h) ioabort	BIOS C0 functions
+bios.C0.1A	C0(1Ah) set_card_find_mode	BIOS C0 functions
+bios.C0.1B	C0(1Bh) KernelRedirect	BIOS C0 functions
+bios.C0.1C	C0(1Ch) AdjustA0Table	BIOS C0 functions
+bios.C0.1D	C0(1Dh) get_card_find_mode	BIOS C0 functions
+bios.SYS.00	syscall(00h) NoFunction	BIOS syscall functions
+bios.SYS.01	syscall(01h) EnterCriticalSection	BIOS syscall functions
+bios.SYS.02	syscall(02h) ExitCriticalSection	BIOS syscall functions
+bios.SYS.03	syscall(03h) ChangeThreadSubFunction	BIOS syscall functions
+bios.rom	BIOS ROM image at 0x1FC00000 (boot, kernel, shell)	BIOS
+bios.exe	PS-EXE loading without the BIOS	BIOS
+sio.pad.digital	Digital pad poll (01h 42h, ID 41h, 5Ah, two button bytes)	pad protocol
+sio.pad.id	Pad ID bytes for analog, DualShock, neGcon, mouse and light gun	pad protocol
+sio.pad.config	Pad config mode and commands 43h-4Fh (analog mode, rumble, status)	pad protocol
+sio.pad.multitap	Multitap	pad protocol
+sio.pad.ports	Two controller ports with /ACK timing	pad protocol
+sio.card.flag	Memory card select 81h and FLAG byte (new card bit)	memcard protocol
+sio.card.read	Memory card read R (5Ah 5Dh, address, 128 bytes, checksum, G)	memcard protocol
+sio.card.write	Memory card write W (data, checksum, status G, N or FFh)	memcard protocol
+sio.card.id	Memory card get ID S (5Ah 5Dh 5Ch 5Dh 04h 00h 00h 80h)	memcard protocol
+sio.card.format	Memory card 128 KiB image: 1024 sectors of 128 bytes	memcard protocol
+sio.irq	SIO0 IRQ7 conditions (TX ready, RX FIFO, /ACK)	SIO0
+sio.fifo	SIO0 8-byte RX FIFO and byte timing	SIO0

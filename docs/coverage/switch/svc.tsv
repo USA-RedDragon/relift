@@ -1,0 +1,135 @@
+# title: Horizon supervisor calls (SVCs) of the Switch and Switch 2 kernel
+# source: Switchbrew wiki SVC page, https://switchbrew.org/wiki/SVC, retrieved 2026-12-07 (raw wikitext)
+# scope: Every numbered SVC the page lists, 0x01 to 0x91, including the Switch 2 (S2) and 13.0.0+ ones; a number listed in several firmware versions is one row; unused numbers the page does not list have no row. Statuses come from runtime/guests/switch/svc.c (dispatch); privileged and debugger SVCs are missing, not n/a, unless the kernel itself rejects them on a retail console.
+id	name	group
+0x01	SetHeapSize	memory
+0x02	SetMemoryPermission	memory
+0x03	SetMemoryAttribute	memory
+0x04	MapMemory	memory
+0x05	UnmapMemory	memory
+0x06	QueryMemory	memory
+0x07	ExitProcess	thread
+0x08	CreateThread	thread
+0x09	StartThread	thread
+0x0A	ExitThread	thread
+0x0B	SleepThread	thread
+0x0C	GetThreadPriority	thread
+0x0D	SetThreadPriority	thread
+0x0E	GetThreadCoreMask	thread
+0x0F	SetThreadCoreMask	thread
+0x10	GetCurrentProcessorNumber	thread
+0x11	SignalEvent	synchronization
+0x12	ClearEvent	synchronization
+0x13	MapSharedMemory	memory
+0x14	UnmapSharedMemory	memory
+0x15	CreateTransferMemory	memory
+0x16	CloseHandle	synchronization
+0x17	ResetSignal	synchronization
+0x18	WaitSynchronization	synchronization
+0x19	CancelSynchronization	synchronization
+0x1A	ArbitrateLock	synchronization
+0x1B	ArbitrateUnlock	synchronization
+0x1C	WaitProcessWideKeyAtomic	synchronization
+0x1D	SignalProcessWideKey	synchronization
+0x1E	GetSystemTick	system
+0x1F	ConnectToNamedPort	ipc
+0x20	SendSyncRequestLight	ipc
+0x21	SendSyncRequest	ipc
+0x22	SendSyncRequestWithUserBuffer	ipc
+0x23	SendAsyncRequestWithUserBuffer	ipc
+0x24	GetProcessId	process
+0x25	GetThreadId	thread
+0x26	Break	system
+0x27	OutputDebugString	system
+0x28	ReturnFromException	system
+0x29	GetInfo	system
+0x2A	FlushEntireDataCache	memory
+0x2B	FlushDataCache	memory
+0x2C	MapPhysicalMemory	memory
+0x2D	UnmapPhysicalMemory	memory
+0x2E	GetDebugFutureThreadInfo	thread
+0x2F	GetLastThreadInfo	thread
+0x30	GetResourceLimitLimitValue	resource limit
+0x31	GetResourceLimitCurrentValue	resource limit
+0x32	SetThreadActivity	thread
+0x33	GetThreadContext3	thread
+0x34	WaitForAddress	synchronization
+0x35	SignalToAddress	synchronization
+0x36	SynchronizePreemptionState	synchronization
+0x37	GetResourceLimitPeakValue	resource limit
+0x39	CreateIoPool	io
+0x3A	CreateIoRegion	io
+0x3C	KernelDebug	kernel debug
+0x3D	ChangeKernelTraceState	kernel debug
+0x40	CreateSession	ipc
+0x41	AcceptSession	ipc
+0x42	ReplyAndReceiveLight	ipc
+0x43	ReplyAndReceive	ipc
+0x44	ReplyAndReceiveWithUserBuffer	ipc
+0x45	CreateEvent	synchronization
+0x46	MapIoRegion	io
+0x47	UnmapIoRegion	io
+0x48	MapPhysicalMemoryUnsafe	memory
+0x49	UnmapPhysicalMemoryUnsafe	memory
+0x4A	SetUnsafeLimit	memory
+0x4B	CreateCodeMemory	memory
+0x4C	ControlCodeMemory	memory
+0x4D	SleepSystem	system
+0x4E	ReadWriteRegister	io
+0x4F	SetProcessActivity	process
+0x50	CreateSharedMemory	memory
+0x51	MapTransferMemory	memory
+0x52	UnmapTransferMemory	memory
+0x53	CreateInterruptEvent	io
+0x54	QueryPhysicalAddress	memory
+0x55	QueryMemoryMapping	memory
+0x56	CreateDeviceAddressSpace	device address space
+0x57	AttachDeviceAddressSpace	device address space
+0x58	DetachDeviceAddressSpace	device address space
+0x59	MapDeviceAddressSpaceByForce	device address space
+0x5A	MapDeviceAddressSpaceAligned	device address space
+0x5B	MapDeviceAddressSpace	device address space
+0x5C	UnmapDeviceAddressSpace	device address space
+0x5D	InvalidateProcessDataCache	memory
+0x5E	StoreProcessDataCache	memory
+0x5F	FlushProcessDataCache	memory
+0x60	DebugActiveProcess	debug
+0x61	BreakDebugProcess	debug
+0x62	TerminateDebugProcess	debug
+0x63	GetDebugEvent	debug
+0x64	ContinueDebugEvent	debug
+0x65	GetProcessList	debug
+0x66	GetThreadList	debug
+0x67	GetDebugThreadContext	debug
+0x68	SetDebugThreadContext	debug
+0x69	QueryDebugProcessMemory	debug
+0x6A	ReadDebugProcessMemory	debug
+0x6B	WriteDebugProcessMemory	debug
+0x6C	SetHardwareBreakPoint	debug
+0x6D	GetDebugThreadParam	debug
+0x6F	GetSystemInfo	system
+0x70	CreatePort	ipc
+0x71	ManageNamedPort	ipc
+0x72	ConnectToPort	ipc
+0x73	SetProcessMemoryPermission	memory
+0x74	MapProcessMemory	memory
+0x75	UnmapProcessMemory	memory
+0x76	QueryProcessMemory	memory
+0x77	MapProcessCodeMemory	memory
+0x78	UnmapProcessCodeMemory	memory
+0x79	CreateProcess	process
+0x7A	StartProcess	process
+0x7B	TerminateProcess	process
+0x7C	GetProcessInfo	process
+0x7D	CreateResourceLimit	resource limit
+0x7E	SetResourceLimitLimitValue	resource limit
+0x7F	CallSecureMonitor	process
+0x80	SetGpuMemoryAttribute	memory
+0x81	LockGpuSharableMemory	memory
+0x82	UnlockGpuSharableMemory	memory
+0x84	MapRemoteMemory	memory
+0x85	UnmapRemoteMemory	memory
+0x87	unnamed	synchronization
+0x88	unnamed	synchronization
+0x90	MapInsecurePhysicalMemory	memory
+0x91	UnmapInsecurePhysicalMemory	memory

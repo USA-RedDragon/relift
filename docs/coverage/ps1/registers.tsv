@@ -1,0 +1,410 @@
+# title: PlayStation I/O ports and memory map
+# source: psx-spx (nocash PSX specs), https://psx-spx.consoledev.net/, retrieved 2026-12-07 (memory control, I/O map, DMA, timers, CDROM, GPU, MDEC, SPU pages)
+# scope: every address from 0x1F801000 to 0x1F802FFF plus the memory map regions and CACHE_CTRL; SPU voice registers one row per voice and register; the 0x1F801xxx suffixes .W, .R and index suffixes name registers that share an address; undocumented gaps are left out
+id	name	group
+0x00000000	Main RAM (2 MiB, mirrored x4 to 0x007FFFFF)	memory map
+0x1F000000	Expansion Region 1 (parallel port ROM, up to 8 MiB)	memory map
+0x1F000084	Expansion 1 ROM signature (license string)	memory map
+0x1F800000	Scratchpad (1 KiB D-cache)	memory map
+0x1FC00000	BIOS ROM (512 KiB)	memory map
+0xFFFE0130	Cache Control (CACHE_CTRL)	cache control
+0x1F801000	Expansion 1 Base Address	memory control 1
+0x1F801004	Expansion 2 Base Address	memory control 1
+0x1F801008	Expansion 1 Delay/Size	memory control 1
+0x1F80100C	Expansion 3 Delay/Size	memory control 1
+0x1F801010	BIOS ROM Delay/Size	memory control 1
+0x1F801014	SPU Delay/Size	memory control 1
+0x1F801018	CDROM Delay/Size	memory control 1
+0x1F80101C	Expansion 2 Delay/Size	memory control 1
+0x1F801020	COM_DELAY / Common Delay	memory control 1
+0x1F801060	RAM_SIZE (memory control 2)	memory control 2
+0x1F801040	JOY_TX_DATA / JOY_RX_DATA	peripheral SIO0
+0x1F801044	JOY_STAT	peripheral SIO0
+0x1F801048	JOY_MODE	peripheral SIO0
+0x1F80104A	JOY_CTRL	peripheral SIO0
+0x1F80104E	JOY_BAUD	peripheral SIO0
+0x1F80104C	SIO0 reserved halfword	peripheral SIO0
+0x1F801050	SIO_TX_DATA / SIO_RX_DATA	serial port SIO1
+0x1F801054	SIO_STAT	serial port SIO1
+0x1F801058	SIO_MODE	serial port SIO1
+0x1F80105A	SIO_CTRL	serial port SIO1
+0x1F80105C	SIO_MISC	serial port SIO1
+0x1F80105E	SIO_BAUD	serial port SIO1
+0x1F801070	I_STAT (interrupt status)	interrupt control
+0x1F801074	I_MASK (interrupt mask)	interrupt control
+0x1F801080	D0_MADR	DMA MDEC in (ch0)
+0x1F801084	D0_BCR	DMA MDEC in (ch0)
+0x1F801088	D0_CHCR	DMA MDEC in (ch0)
+0x1F80108C	D0 unused word	DMA MDEC in (ch0)
+0x1F801090	D1_MADR	DMA MDEC out (ch1)
+0x1F801094	D1_BCR	DMA MDEC out (ch1)
+0x1F801098	D1_CHCR	DMA MDEC out (ch1)
+0x1F80109C	D1 unused word	DMA MDEC out (ch1)
+0x1F8010A0	D2_MADR	DMA GPU (ch2)
+0x1F8010A4	D2_BCR	DMA GPU (ch2)
+0x1F8010A8	D2_CHCR	DMA GPU (ch2)
+0x1F8010AC	D2 unused word	DMA GPU (ch2)
+0x1F8010B0	D3_MADR	DMA CDROM (ch3)
+0x1F8010B4	D3_BCR	DMA CDROM (ch3)
+0x1F8010B8	D3_CHCR	DMA CDROM (ch3)
+0x1F8010BC	D3 unused word	DMA CDROM (ch3)
+0x1F8010C0	D4_MADR	DMA SPU (ch4)
+0x1F8010C4	D4_BCR	DMA SPU (ch4)
+0x1F8010C8	D4_CHCR	DMA SPU (ch4)
+0x1F8010CC	D4 unused word	DMA SPU (ch4)
+0x1F8010D0	D5_MADR	DMA PIO / expansion 2 (ch5)
+0x1F8010D4	D5_BCR	DMA PIO / expansion 2 (ch5)
+0x1F8010D8	D5_CHCR	DMA PIO / expansion 2 (ch5)
+0x1F8010DC	D5 unused word	DMA PIO / expansion 2 (ch5)
+0x1F8010E0	D6_MADR	DMA OTC (ch6)
+0x1F8010E4	D6_BCR	DMA OTC (ch6)
+0x1F8010E8	D6_CHCR	DMA OTC (ch6)
+0x1F8010EC	D6 unused word	DMA OTC (ch6)
+0x1F8010F0	DPCR (DMA control)	DMA control
+0x1F8010F4	DICR (DMA interrupt)	DMA control
+0x1F801100	T0 counter value	timer 0
+0x1F801104	T0 counter mode	timer 0
+0x1F801108	T0 target value	timer 0
+0x1F80110C	T0 unused word	timer 0
+0x1F801110	T1 counter value	timer 1
+0x1F801114	T1 counter mode	timer 1
+0x1F801118	T1 target value	timer 1
+0x1F80111C	T1 unused word	timer 1
+0x1F801120	T2 counter value	timer 2
+0x1F801124	T2 counter mode	timer 2
+0x1F801128	T2 target value	timer 2
+0x1F80112C	T2 unused word	timer 2
+0x1F801800	Index/Status register	CDROM
+0x1F801801.0	Command register (W)	CDROM
+0x1F801801.1	Sound Map Data Out (W)	CDROM
+0x1F801801.2	Sound Map Coding Info (W)	CDROM
+0x1F801801.3	Audio Volume Right-CD to Right-SPU (W)	CDROM
+0x1F801801.R	Response FIFO (R, all indexes)	CDROM
+0x1F801802.0	Parameter FIFO (W)	CDROM
+0x1F801802.1	Interrupt Enable (W)	CDROM
+0x1F801802.2	Audio Volume Left-CD to Left-SPU (W)	CDROM
+0x1F801802.3	Audio Volume Left-CD to Right-SPU (W)	CDROM
+0x1F801802.R	Data FIFO (R, all indexes)	CDROM
+0x1F801803.0	Request Register (W, BFRD and SMEN)	CDROM
+0x1F801803.1	Interrupt Flag (W, acknowledge)	CDROM
+0x1F801803.2	Audio Volume Right-CD to Left-SPU (W)	CDROM
+0x1F801803.3	Audio Apply Volume Changes and ADPCM Mute (W)	CDROM
+0x1F801803.R0	Interrupt Enable (R, index 0 and 2)	CDROM
+0x1F801803.R1	Interrupt Flag (R, index 1 and 3)	CDROM
+0x1F801810.W	GP0 (render and VRAM commands, W)	GPU
+0x1F801810.R	GPUREAD (R)	GPU
+0x1F801814.W	GP1 (display control, W)	GPU
+0x1F801814.R	GPUSTAT (R)	GPU
+0x1F801820.W	MDEC command/parameter (W)	MDEC
+0x1F801820.R	MDEC data (R)	MDEC
+0x1F801824.W	MDEC control/reset (W)	MDEC
+0x1F801824.R	MDEC status (R)	MDEC
+0x1F801C00	Voice0 VOLL volume left	SPU voice 0
+0x1F801C02	Voice0 VOLR volume right	SPU voice 0
+0x1F801C04	Voice0 SAMPLE_RATE (pitch)	SPU voice 0
+0x1F801C06	Voice0 START_ADDR	SPU voice 0
+0x1F801C08	Voice0 ADSR low	SPU voice 0
+0x1F801C0A	Voice0 ADSR high	SPU voice 0
+0x1F801C0C	Voice0 ADSR_CURR_VOL	SPU voice 0
+0x1F801C0E	Voice0 REPEAT_ADDR	SPU voice 0
+0x1F801C10	Voice1 VOLL volume left	SPU voice 1
+0x1F801C12	Voice1 VOLR volume right	SPU voice 1
+0x1F801C14	Voice1 SAMPLE_RATE (pitch)	SPU voice 1
+0x1F801C16	Voice1 START_ADDR	SPU voice 1
+0x1F801C18	Voice1 ADSR low	SPU voice 1
+0x1F801C1A	Voice1 ADSR high	SPU voice 1
+0x1F801C1C	Voice1 ADSR_CURR_VOL	SPU voice 1
+0x1F801C1E	Voice1 REPEAT_ADDR	SPU voice 1
+0x1F801C20	Voice2 VOLL volume left	SPU voice 2
+0x1F801C22	Voice2 VOLR volume right	SPU voice 2
+0x1F801C24	Voice2 SAMPLE_RATE (pitch)	SPU voice 2
+0x1F801C26	Voice2 START_ADDR	SPU voice 2
+0x1F801C28	Voice2 ADSR low	SPU voice 2
+0x1F801C2A	Voice2 ADSR high	SPU voice 2
+0x1F801C2C	Voice2 ADSR_CURR_VOL	SPU voice 2
+0x1F801C2E	Voice2 REPEAT_ADDR	SPU voice 2
+0x1F801C30	Voice3 VOLL volume left	SPU voice 3
+0x1F801C32	Voice3 VOLR volume right	SPU voice 3
+0x1F801C34	Voice3 SAMPLE_RATE (pitch)	SPU voice 3
+0x1F801C36	Voice3 START_ADDR	SPU voice 3
+0x1F801C38	Voice3 ADSR low	SPU voice 3
+0x1F801C3A	Voice3 ADSR high	SPU voice 3
+0x1F801C3C	Voice3 ADSR_CURR_VOL	SPU voice 3
+0x1F801C3E	Voice3 REPEAT_ADDR	SPU voice 3
+0x1F801C40	Voice4 VOLL volume left	SPU voice 4
+0x1F801C42	Voice4 VOLR volume right	SPU voice 4
+0x1F801C44	Voice4 SAMPLE_RATE (pitch)	SPU voice 4
+0x1F801C46	Voice4 START_ADDR	SPU voice 4
+0x1F801C48	Voice4 ADSR low	SPU voice 4
+0x1F801C4A	Voice4 ADSR high	SPU voice 4
+0x1F801C4C	Voice4 ADSR_CURR_VOL	SPU voice 4
+0x1F801C4E	Voice4 REPEAT_ADDR	SPU voice 4
+0x1F801C50	Voice5 VOLL volume left	SPU voice 5
+0x1F801C52	Voice5 VOLR volume right	SPU voice 5
+0x1F801C54	Voice5 SAMPLE_RATE (pitch)	SPU voice 5
+0x1F801C56	Voice5 START_ADDR	SPU voice 5
+0x1F801C58	Voice5 ADSR low	SPU voice 5
+0x1F801C5A	Voice5 ADSR high	SPU voice 5
+0x1F801C5C	Voice5 ADSR_CURR_VOL	SPU voice 5
+0x1F801C5E	Voice5 REPEAT_ADDR	SPU voice 5
+0x1F801C60	Voice6 VOLL volume left	SPU voice 6
+0x1F801C62	Voice6 VOLR volume right	SPU voice 6
+0x1F801C64	Voice6 SAMPLE_RATE (pitch)	SPU voice 6
+0x1F801C66	Voice6 START_ADDR	SPU voice 6
+0x1F801C68	Voice6 ADSR low	SPU voice 6
+0x1F801C6A	Voice6 ADSR high	SPU voice 6
+0x1F801C6C	Voice6 ADSR_CURR_VOL	SPU voice 6
+0x1F801C6E	Voice6 REPEAT_ADDR	SPU voice 6
+0x1F801C70	Voice7 VOLL volume left	SPU voice 7
+0x1F801C72	Voice7 VOLR volume right	SPU voice 7
+0x1F801C74	Voice7 SAMPLE_RATE (pitch)	SPU voice 7
+0x1F801C76	Voice7 START_ADDR	SPU voice 7
+0x1F801C78	Voice7 ADSR low	SPU voice 7
+0x1F801C7A	Voice7 ADSR high	SPU voice 7
+0x1F801C7C	Voice7 ADSR_CURR_VOL	SPU voice 7
+0x1F801C7E	Voice7 REPEAT_ADDR	SPU voice 7
+0x1F801C80	Voice8 VOLL volume left	SPU voice 8
+0x1F801C82	Voice8 VOLR volume right	SPU voice 8
+0x1F801C84	Voice8 SAMPLE_RATE (pitch)	SPU voice 8
+0x1F801C86	Voice8 START_ADDR	SPU voice 8
+0x1F801C88	Voice8 ADSR low	SPU voice 8
+0x1F801C8A	Voice8 ADSR high	SPU voice 8
+0x1F801C8C	Voice8 ADSR_CURR_VOL	SPU voice 8
+0x1F801C8E	Voice8 REPEAT_ADDR	SPU voice 8
+0x1F801C90	Voice9 VOLL volume left	SPU voice 9
+0x1F801C92	Voice9 VOLR volume right	SPU voice 9
+0x1F801C94	Voice9 SAMPLE_RATE (pitch)	SPU voice 9
+0x1F801C96	Voice9 START_ADDR	SPU voice 9
+0x1F801C98	Voice9 ADSR low	SPU voice 9
+0x1F801C9A	Voice9 ADSR high	SPU voice 9
+0x1F801C9C	Voice9 ADSR_CURR_VOL	SPU voice 9
+0x1F801C9E	Voice9 REPEAT_ADDR	SPU voice 9
+0x1F801CA0	Voice10 VOLL volume left	SPU voice 10
+0x1F801CA2	Voice10 VOLR volume right	SPU voice 10
+0x1F801CA4	Voice10 SAMPLE_RATE (pitch)	SPU voice 10
+0x1F801CA6	Voice10 START_ADDR	SPU voice 10
+0x1F801CA8	Voice10 ADSR low	SPU voice 10
+0x1F801CAA	Voice10 ADSR high	SPU voice 10
+0x1F801CAC	Voice10 ADSR_CURR_VOL	SPU voice 10
+0x1F801CAE	Voice10 REPEAT_ADDR	SPU voice 10
+0x1F801CB0	Voice11 VOLL volume left	SPU voice 11
+0x1F801CB2	Voice11 VOLR volume right	SPU voice 11
+0x1F801CB4	Voice11 SAMPLE_RATE (pitch)	SPU voice 11
+0x1F801CB6	Voice11 START_ADDR	SPU voice 11
+0x1F801CB8	Voice11 ADSR low	SPU voice 11
+0x1F801CBA	Voice11 ADSR high	SPU voice 11
+0x1F801CBC	Voice11 ADSR_CURR_VOL	SPU voice 11
+0x1F801CBE	Voice11 REPEAT_ADDR	SPU voice 11
+0x1F801CC0	Voice12 VOLL volume left	SPU voice 12
+0x1F801CC2	Voice12 VOLR volume right	SPU voice 12
+0x1F801CC4	Voice12 SAMPLE_RATE (pitch)	SPU voice 12
+0x1F801CC6	Voice12 START_ADDR	SPU voice 12
+0x1F801CC8	Voice12 ADSR low	SPU voice 12
+0x1F801CCA	Voice12 ADSR high	SPU voice 12
+0x1F801CCC	Voice12 ADSR_CURR_VOL	SPU voice 12
+0x1F801CCE	Voice12 REPEAT_ADDR	SPU voice 12
+0x1F801CD0	Voice13 VOLL volume left	SPU voice 13
+0x1F801CD2	Voice13 VOLR volume right	SPU voice 13
+0x1F801CD4	Voice13 SAMPLE_RATE (pitch)	SPU voice 13
+0x1F801CD6	Voice13 START_ADDR	SPU voice 13
+0x1F801CD8	Voice13 ADSR low	SPU voice 13
+0x1F801CDA	Voice13 ADSR high	SPU voice 13
+0x1F801CDC	Voice13 ADSR_CURR_VOL	SPU voice 13
+0x1F801CDE	Voice13 REPEAT_ADDR	SPU voice 13
+0x1F801CE0	Voice14 VOLL volume left	SPU voice 14
+0x1F801CE2	Voice14 VOLR volume right	SPU voice 14
+0x1F801CE4	Voice14 SAMPLE_RATE (pitch)	SPU voice 14
+0x1F801CE6	Voice14 START_ADDR	SPU voice 14
+0x1F801CE8	Voice14 ADSR low	SPU voice 14
+0x1F801CEA	Voice14 ADSR high	SPU voice 14
+0x1F801CEC	Voice14 ADSR_CURR_VOL	SPU voice 14
+0x1F801CEE	Voice14 REPEAT_ADDR	SPU voice 14
+0x1F801CF0	Voice15 VOLL volume left	SPU voice 15
+0x1F801CF2	Voice15 VOLR volume right	SPU voice 15
+0x1F801CF4	Voice15 SAMPLE_RATE (pitch)	SPU voice 15
+0x1F801CF6	Voice15 START_ADDR	SPU voice 15
+0x1F801CF8	Voice15 ADSR low	SPU voice 15
+0x1F801CFA	Voice15 ADSR high	SPU voice 15
+0x1F801CFC	Voice15 ADSR_CURR_VOL	SPU voice 15
+0x1F801CFE	Voice15 REPEAT_ADDR	SPU voice 15
+0x1F801D00	Voice16 VOLL volume left	SPU voice 16
+0x1F801D02	Voice16 VOLR volume right	SPU voice 16
+0x1F801D04	Voice16 SAMPLE_RATE (pitch)	SPU voice 16
+0x1F801D06	Voice16 START_ADDR	SPU voice 16
+0x1F801D08	Voice16 ADSR low	SPU voice 16
+0x1F801D0A	Voice16 ADSR high	SPU voice 16
+0x1F801D0C	Voice16 ADSR_CURR_VOL	SPU voice 16
+0x1F801D0E	Voice16 REPEAT_ADDR	SPU voice 16
+0x1F801D10	Voice17 VOLL volume left	SPU voice 17
+0x1F801D12	Voice17 VOLR volume right	SPU voice 17
+0x1F801D14	Voice17 SAMPLE_RATE (pitch)	SPU voice 17
+0x1F801D16	Voice17 START_ADDR	SPU voice 17
+0x1F801D18	Voice17 ADSR low	SPU voice 17
+0x1F801D1A	Voice17 ADSR high	SPU voice 17
+0x1F801D1C	Voice17 ADSR_CURR_VOL	SPU voice 17
+0x1F801D1E	Voice17 REPEAT_ADDR	SPU voice 17
+0x1F801D20	Voice18 VOLL volume left	SPU voice 18
+0x1F801D22	Voice18 VOLR volume right	SPU voice 18
+0x1F801D24	Voice18 SAMPLE_RATE (pitch)	SPU voice 18
+0x1F801D26	Voice18 START_ADDR	SPU voice 18
+0x1F801D28	Voice18 ADSR low	SPU voice 18
+0x1F801D2A	Voice18 ADSR high	SPU voice 18
+0x1F801D2C	Voice18 ADSR_CURR_VOL	SPU voice 18
+0x1F801D2E	Voice18 REPEAT_ADDR	SPU voice 18
+0x1F801D30	Voice19 VOLL volume left	SPU voice 19
+0x1F801D32	Voice19 VOLR volume right	SPU voice 19
+0x1F801D34	Voice19 SAMPLE_RATE (pitch)	SPU voice 19
+0x1F801D36	Voice19 START_ADDR	SPU voice 19
+0x1F801D38	Voice19 ADSR low	SPU voice 19
+0x1F801D3A	Voice19 ADSR high	SPU voice 19
+0x1F801D3C	Voice19 ADSR_CURR_VOL	SPU voice 19
+0x1F801D3E	Voice19 REPEAT_ADDR	SPU voice 19
+0x1F801D40	Voice20 VOLL volume left	SPU voice 20
+0x1F801D42	Voice20 VOLR volume right	SPU voice 20
+0x1F801D44	Voice20 SAMPLE_RATE (pitch)	SPU voice 20
+0x1F801D46	Voice20 START_ADDR	SPU voice 20
+0x1F801D48	Voice20 ADSR low	SPU voice 20
+0x1F801D4A	Voice20 ADSR high	SPU voice 20
+0x1F801D4C	Voice20 ADSR_CURR_VOL	SPU voice 20
+0x1F801D4E	Voice20 REPEAT_ADDR	SPU voice 20
+0x1F801D50	Voice21 VOLL volume left	SPU voice 21
+0x1F801D52	Voice21 VOLR volume right	SPU voice 21
+0x1F801D54	Voice21 SAMPLE_RATE (pitch)	SPU voice 21
+0x1F801D56	Voice21 START_ADDR	SPU voice 21
+0x1F801D58	Voice21 ADSR low	SPU voice 21
+0x1F801D5A	Voice21 ADSR high	SPU voice 21
+0x1F801D5C	Voice21 ADSR_CURR_VOL	SPU voice 21
+0x1F801D5E	Voice21 REPEAT_ADDR	SPU voice 21
+0x1F801D60	Voice22 VOLL volume left	SPU voice 22
+0x1F801D62	Voice22 VOLR volume right	SPU voice 22
+0x1F801D64	Voice22 SAMPLE_RATE (pitch)	SPU voice 22
+0x1F801D66	Voice22 START_ADDR	SPU voice 22
+0x1F801D68	Voice22 ADSR low	SPU voice 22
+0x1F801D6A	Voice22 ADSR high	SPU voice 22
+0x1F801D6C	Voice22 ADSR_CURR_VOL	SPU voice 22
+0x1F801D6E	Voice22 REPEAT_ADDR	SPU voice 22
+0x1F801D70	Voice23 VOLL volume left	SPU voice 23
+0x1F801D72	Voice23 VOLR volume right	SPU voice 23
+0x1F801D74	Voice23 SAMPLE_RATE (pitch)	SPU voice 23
+0x1F801D76	Voice23 START_ADDR	SPU voice 23
+0x1F801D78	Voice23 ADSR low	SPU voice 23
+0x1F801D7A	Voice23 ADSR high	SPU voice 23
+0x1F801D7C	Voice23 ADSR_CURR_VOL	SPU voice 23
+0x1F801D7E	Voice23 REPEAT_ADDR	SPU voice 23
+0x1F801D80	MainVolume Left	SPU control
+0x1F801D82	MainVolume Right	SPU control
+0x1F801D84	Reverb Output Volume Left	SPU control
+0x1F801D86	Reverb Output Volume Right	SPU control
+0x1F801D88	Key On (voice 0-15)	SPU control
+0x1F801D8A	Key On (voice 16-23)	SPU control
+0x1F801D8C	Key Off (voice 0-15)	SPU control
+0x1F801D8E	Key Off (voice 16-23)	SPU control
+0x1F801D90	Pitch Modulation Enable (voice 0-15)	SPU control
+0x1F801D92	Pitch Modulation Enable (voice 16-23)	SPU control
+0x1F801D94	Noise Mode Enable (voice 0-15)	SPU control
+0x1F801D96	Noise Mode Enable (voice 16-23)	SPU control
+0x1F801D98	Reverb Mode Enable (voice 0-15)	SPU control
+0x1F801D9A	Reverb Mode Enable (voice 16-23)	SPU control
+0x1F801D9C	Voice Status ENDX (voice 0-15)	SPU control
+0x1F801D9E	Voice Status ENDX (voice 16-23)	SPU control
+0x1F801DA2	Reverb Work Area Start (mBASE)	SPU control
+0x1F801DA4	Sound RAM IRQ Address	SPU control
+0x1F801DA6	Sound RAM Data Transfer Address	SPU control
+0x1F801DA8	Sound RAM Data Transfer Fifo	SPU control
+0x1F801DAA	SPU Control Register (SPUCNT)	SPU control
+0x1F801DAC	Sound RAM Data Transfer Control	SPU control
+0x1F801DAE	SPU Status Register (SPUSTAT)	SPU control
+0x1F801DB0	CD Audio Input Volume Left	SPU control
+0x1F801DB2	CD Audio Input Volume Right	SPU control
+0x1F801DB8	Current Main Volume Left	SPU control
+0x1F801DBA	Current Main Volume Right	SPU control
+0x1F801DB4	External Audio Input Volume Left	SPU control
+0x1F801DB6	External Audio Input Volume Right	SPU control
+0x1F801DA0	SPU unknown register	SPU control
+0x1F801DBC	SPU unknown register	SPU control
+0x1F801DBE	SPU unknown register	SPU control
+0x1F801DC0	Reverb dAPF1	SPU reverb
+0x1F801DC2	Reverb dAPF2	SPU reverb
+0x1F801DC4	Reverb vIIR	SPU reverb
+0x1F801DC6	Reverb vCOMB1	SPU reverb
+0x1F801DC8	Reverb vCOMB2	SPU reverb
+0x1F801DCA	Reverb vCOMB3	SPU reverb
+0x1F801DCC	Reverb vCOMB4	SPU reverb
+0x1F801DCE	Reverb vWALL	SPU reverb
+0x1F801DD0	Reverb vAPF1	SPU reverb
+0x1F801DD2	Reverb vAPF2	SPU reverb
+0x1F801DD4	Reverb mLSAME	SPU reverb
+0x1F801DD6	Reverb mRSAME	SPU reverb
+0x1F801DD8	Reverb mLCOMB1	SPU reverb
+0x1F801DDA	Reverb mRCOMB1	SPU reverb
+0x1F801DDC	Reverb mLCOMB2	SPU reverb
+0x1F801DDE	Reverb mRCOMB2	SPU reverb
+0x1F801DE0	Reverb dLSAME	SPU reverb
+0x1F801DE2	Reverb dRSAME	SPU reverb
+0x1F801DE4	Reverb mLDIFF	SPU reverb
+0x1F801DE6	Reverb mRDIFF	SPU reverb
+0x1F801DE8	Reverb mLCOMB3	SPU reverb
+0x1F801DEA	Reverb mRCOMB3	SPU reverb
+0x1F801DEC	Reverb mLCOMB4	SPU reverb
+0x1F801DEE	Reverb mRCOMB4	SPU reverb
+0x1F801DF0	Reverb dLDIFF	SPU reverb
+0x1F801DF2	Reverb dRDIFF	SPU reverb
+0x1F801DF4	Reverb mLAPF1	SPU reverb
+0x1F801DF6	Reverb mRAPF1	SPU reverb
+0x1F801DF8	Reverb mLAPF2	SPU reverb
+0x1F801DFA	Reverb mRAPF2	SPU reverb
+0x1F801DFC	Reverb vLIN	SPU reverb
+0x1F801DFE	Reverb vRIN	SPU reverb
+0x1F801E00	Voice0 current volume Left	SPU voice 0
+0x1F801E02	Voice0 current volume Right	SPU voice 0
+0x1F801E04	Voice1 current volume Left	SPU voice 1
+0x1F801E06	Voice1 current volume Right	SPU voice 1
+0x1F801E08	Voice2 current volume Left	SPU voice 2
+0x1F801E0A	Voice2 current volume Right	SPU voice 2
+0x1F801E0C	Voice3 current volume Left	SPU voice 3
+0x1F801E0E	Voice3 current volume Right	SPU voice 3
+0x1F801E10	Voice4 current volume Left	SPU voice 4
+0x1F801E12	Voice4 current volume Right	SPU voice 4
+0x1F801E14	Voice5 current volume Left	SPU voice 5
+0x1F801E16	Voice5 current volume Right	SPU voice 5
+0x1F801E18	Voice6 current volume Left	SPU voice 6
+0x1F801E1A	Voice6 current volume Right	SPU voice 6
+0x1F801E1C	Voice7 current volume Left	SPU voice 7
+0x1F801E1E	Voice7 current volume Right	SPU voice 7
+0x1F801E20	Voice8 current volume Left	SPU voice 8
+0x1F801E22	Voice8 current volume Right	SPU voice 8
+0x1F801E24	Voice9 current volume Left	SPU voice 9
+0x1F801E26	Voice9 current volume Right	SPU voice 9
+0x1F801E28	Voice10 current volume Left	SPU voice 10
+0x1F801E2A	Voice10 current volume Right	SPU voice 10
+0x1F801E2C	Voice11 current volume Left	SPU voice 11
+0x1F801E2E	Voice11 current volume Right	SPU voice 11
+0x1F801E30	Voice12 current volume Left	SPU voice 12
+0x1F801E32	Voice12 current volume Right	SPU voice 12
+0x1F801E34	Voice13 current volume Left	SPU voice 13
+0x1F801E36	Voice13 current volume Right	SPU voice 13
+0x1F801E38	Voice14 current volume Left	SPU voice 14
+0x1F801E3A	Voice14 current volume Right	SPU voice 14
+0x1F801E3C	Voice15 current volume Left	SPU voice 15
+0x1F801E3E	Voice15 current volume Right	SPU voice 15
+0x1F801E40	Voice16 current volume Left	SPU voice 16
+0x1F801E42	Voice16 current volume Right	SPU voice 16
+0x1F801E44	Voice17 current volume Left	SPU voice 17
+0x1F801E46	Voice17 current volume Right	SPU voice 17
+0x1F801E48	Voice18 current volume Left	SPU voice 18
+0x1F801E4A	Voice18 current volume Right	SPU voice 18
+0x1F801E4C	Voice19 current volume Left	SPU voice 19
+0x1F801E4E	Voice19 current volume Right	SPU voice 19
+0x1F801E50	Voice20 current volume Left	SPU voice 20
+0x1F801E52	Voice20 current volume Right	SPU voice 20
+0x1F801E54	Voice21 current volume Left	SPU voice 21
+0x1F801E56	Voice21 current volume Right	SPU voice 21
+0x1F801E58	Voice22 current volume Left	SPU voice 22
+0x1F801E5A	Voice22 current volume Right	SPU voice 22
+0x1F801E5C	Voice23 current volume Left	SPU voice 23
+0x1F801E5E	Voice23 current volume Right	SPU voice 23
+0x1F801E60	SPU unknown (32 bytes, 0x1F801E60 to 0x1F801E7F)	SPU control
+0x1F801E80	SPU unused (0x1F801E80 to 0x1F801FFF)	SPU control
+0x1F802000	Expansion Region 2 (I/O ports, 8 KiB)	expansion 2
+0x1F802020	DUART (serial debug port) registers	expansion 2
+0x1F802041	POST (7-segment BIOS boot status)	expansion 2

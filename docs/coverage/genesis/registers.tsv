@@ -1,0 +1,89 @@
+# title: Mega Drive / Genesis registers: VDP registers, status and control commands, the 68000 memory map with the I/O, Z80, TMSS and cartridge registers, VDP memories
+# source: Sega Retro, https://segaretro.org/Sega_Mega_Drive/VDP_registers (Wayback snapshot 20240205224224), https://segaretro.org/Sega_Mega_Drive/Memory_map (Wayback snapshot 20231223160247), https://segaretro.org/Sega_Mega_Drive/Technical_specifications (Wayback snapshot 20240103135930); plutiedev, https://plutiedev.com/vdp-registers (Last-Modified 21 Aug 2021), https://plutiedev.com/vdp-commands (Last-Modified 21 Aug 2021), https://plutiedev.com/using-the-z80 (Last-Modified 18 Jun 2022), https://plutiedev.com/psg (Last-Modified 21 Aug 2021); pages fetched 2026-12-07
+# scope: every VDP register 0x00-0x17 (Sega Retro's table, names from plutiedev where it has them), the status register, the ten control commands, every non-reserved row of the Sega Retro memory map (id = start address), the VDP memories, and the Z80 RAM, bank window and PSG port; reserved ranges are not rows. The Z80 side address map and the unused VDP registers' bit layouts are only as detailed as these pages. Sound chips are in sound.tsv and behaviors in modes.tsv. The Mega-CD (Sega CD) and 32X add-ons are out of scope: their address ranges ($400000-$9FFFFF, $A12000-$A120FF, $A130EC 'MARS', $A15100+) and chips are not listed. No genesis guest in relift yet: every entry is missing.
+id	name	group
+vdp:r0	Mode set register #1 ($80xx)	VDP register
+vdp:r1	Mode set register #2 ($81xx)	VDP register
+vdp:r2	Plane A table address ($82xx)	VDP register
+vdp:r3	Window table address ($83xx)	VDP register
+vdp:r4	Plane B table address ($84xx)	VDP register
+vdp:r5	Sprite table address ($85xx)	VDP register
+vdp:r6	Sprite table location, bit 16 (128 KiB VRAM mode) ($86xx)	VDP register
+vdp:r7	Background color ($87xx)	VDP register
+vdp:r8	Unused Master System horizontal scroll register ($88xx)	VDP register
+vdp:r9	Unused Master System vertical scroll register ($89xx)	VDP register
+vdp:r10	Hblank interrupt rate ($8Axx)	VDP register
+vdp:r11	Mode set register #3 ($8Bxx)	VDP register
+vdp:r12	Mode set register #4 ($8Cxx)	VDP register
+vdp:r13	Hscroll table address ($8Dxx)	VDP register
+vdp:r14	Plane A and B name table locations, bit 16 (128 KiB VRAM mode) ($8Exx)	VDP register
+vdp:r15	Autoincrement ($8Fxx)	VDP register
+vdp:r16	Tilemap size ($90xx)	VDP register
+vdp:r17	Window X division ($91xx)	VDP register
+vdp:r18	Window Y division ($92xx)	VDP register
+vdp:r19	DMA length, low byte ($93xx)	VDP register
+vdp:r20	DMA length, high byte ($94xx)	VDP register
+vdp:r21	DMA source, low byte ($95xx)	VDP register
+vdp:r22	DMA source, middle byte ($96xx)	VDP register
+vdp:r23	DMA source, high byte and DMA type ($97xx)	VDP register
+vdp:status	Status register, read from the control port (E, F, VI, SO, SC, OD, VB, HB, DMA, PAL)	VDP ports
+vdp:cmd.register	Set register: write $8000 OR (register << 8) OR value to the control port	VDP control commands
+vdp:cmd.write-vram-address	Write VRAM address (command $40000000)	VDP control commands
+vdp:cmd.write-cram-address	Write CRAM address (command $C0000000)	VDP control commands
+vdp:cmd.write-vsram-address	Write VSRAM address (command $40000010)	VDP control commands
+vdp:cmd.read-vram-address	Read VRAM address (command $00000000)	VDP control commands
+vdp:cmd.read-cram-address	Read CRAM address (command $00000020)	VDP control commands
+vdp:cmd.read-vsram-address	Read VSRAM address (command $00000010)	VDP control commands
+vdp:cmd.dma-to-vram-address	DMA to VRAM address (command $40000080)	VDP control commands
+vdp:cmd.dma-to-cram-address	DMA to CRAM address (command $C0000080)	VDP control commands
+vdp:cmd.dma-to-vsram-address	DMA to VSRAM address (command $40000090)	VDP control commands
+0x000000	Cartridge ROM/RAM ($000000-$3FFFFF)	68000 memory map
+0xa00000	Z80 memory space ($A00000-$A0FFFF)	68000 memory map
+0xa10000	Version register ($A10000-$A10001)	I/O
+0xa10002	Controller 1 data ($A10002-$A10003)	I/O
+0xa10004	Controller 2 data ($A10004-$A10005)	I/O
+0xa10006	Expansion port data ($A10006-$A10007)	I/O
+0xa10008	Controller 1 control ($A10008-$A10009)	I/O
+0xa1000a	Controller 2 control ($A1000A-$A1000B)	I/O
+0xa1000c	Expansion port control ($A1000C-$A1000D)	I/O
+0xa1000e	Controller 1 serial transmit ($A1000E-$A1000F)	I/O
+0xa10010	Controller 1 serial receive ($A10010-$A10011)	I/O
+0xa10012	Controller 1 serial control ($A10012-$A10013)	I/O
+0xa10014	Controller 2 serial transmit ($A10014-$A10015)	I/O
+0xa10016	Controller 2 serial receive ($A10016-$A10017)	I/O
+0xa10018	Controller 2 serial control ($A10018-$A10019)	I/O
+0xa1001a	Expansion port serial transmit ($A1001A-$A1001B)	I/O
+0xa1001c	Expansion port serial receive ($A1001C-$A1001D)	I/O
+0xa1001e	Expansion port serial control ($A1001E-$A1001F)	I/O
+0xa11000	Memory mode register ($A11000)	system
+0xa11100	Z80 bus request ($A11100-$A11101)	system
+0xa11200	Z80 reset ($A11200-$A11201)	system
+0xa13000	TIME registers; used to send signals to the cartridge ($A13000-$A130FF)	cartridge registers
+0xa130f1	SRAM access register ($A130F1)	cartridge registers
+0xa130f3	Bank register for address $80000-$FFFFF ($A130F3)	cartridge registers
+0xa130f5	Bank register for address $100000-$17FFFF ($A130F5)	cartridge registers
+0xa130f7	Bank register for address $180000-$1FFFFF ($A130F7)	cartridge registers
+0xa130f9	Bank register for address $200000-$27FFFF ($A130F9)	cartridge registers
+0xa130fb	Bank register for address $280000-$2FFFFF ($A130FB)	cartridge registers
+0xa130fd	Bank register for address $300000-$37FFFF ($A130FD)	cartridge registers
+0xa130ff	Bank register for address $380000-$3FFFFF ($A130FF)	cartridge registers
+0xa14000	TMSS "SEGA" ($A14000-$A14003)	cartridge registers
+0xa14101	TMSS /cartridge register ($A14101)	cartridge registers
+0xc00000	VDP data port ($C00000-$C00001)	VDP ports
+0xc00002	VDP data port (mirror) ($C00002-$C00003)	VDP ports
+0xc00004	VDP control port ($C00004-$C00005)	VDP ports
+0xc00006	VDP control port (mirror) ($C00006-$C00007)	VDP ports
+0xc00008	VDP H/V counter ($C00008-$C00009)	VDP ports
+0xc0000a	VDP H/V counter (mirror) ($C0000A-$C0000F)	VDP ports
+0xc00011	PSG output ($C00011)	VDP ports
+0xc00013	PSG output (mirror) ($C00013-$C00017)	VDP ports
+0xc0001c	Debug register ($C0001C-$C0001D)	VDP ports
+0xc0001e	Debug register (mirror) ($C0001E-$C0001F)	VDP ports
+0xff0000	68000 RAM ($FF0000-$FFFFFF)	68000 memory map
+vdp:vram	VRAM, 64 KB (tiles, mappings, horizontal scroll, sprite attributes)	VDP memory
+vdp:cram	CRAM, 64 words of 9 bits (four 16-color lines)	VDP memory
+vdp:vsram	VSRAM, 80 bytes (10-bit vertical scroll words, up to 20 per playfield)	VDP memory
+vdp:fifo	VDP FIFO memory	VDP memory
+z80:ram	Z80 RAM, 8 KB (seen from the 68000 at $A00000)	Z80 memory map
+z80:bank	Z80 window onto 32 KB of the 68000 memory map	Z80 memory map
+z80:psg	PSG port at Z80 address $7F11	Z80 memory map

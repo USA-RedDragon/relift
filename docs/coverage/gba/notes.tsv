@@ -1,0 +1,38 @@
+# title: gba: the entries relift handles only in part (partial) and the spec entries that do not apply (n/a)
+# source: relift's code, read by hand; every other status is derived from the code by relift-coverage
+# scope: one row per table, status and reason, with the ids it applies to (space-separated)
+table	status	ids	note
+modes	n/a	ppu.mode6	The spec lists modes 6 and 7 as prohibited; relift draws the backdrop
+modes	n/a	ppu.mode7	As mode 6
+modes	partial	ppu.greenswap	Stored only; no swap in the output
+modes	n/a	ppu.obj.prohibited	The spec lists it as prohibited; the sprite is not drawn
+modes	partial	dma.drq	The bit raises the cartridge IRQ at the end; no cartridge request line
+modes	partial	sound.fifo-a	Queue and DMA request timing only; never played
+modes	partial	sound.fifo-b	As A
+modes	partial	sio.gpio	Pin direction and data loop back; no external device
+modes	partial	sio.multiboot	Returns at once with r0 set to 1; no image is sent or received
+modes	partial	sys.bios-read	The BIOS is high-level; the region does not hold console code
+modes	partial	swi.0x25	Returns r0 = 1 without any transfer
+registers	partial	0x04000002	The bit is stored and read back; the output does not swap the green of neighboring pixels
+registers	n/a	0x0400004E 0x04000066 0x0400006A 0x0400006E 0x04000076 0x0400007A 0x0400007E 0x04000086 0x04000206	Unused address in the spec; reads return open bus or stored bytes and nothing depends on it
+registers	n/a	0x04000056	Unused address in the spec; the PPU slot covers it and ignores it
+registers	partial	0x04000060 0x04000062 0x04000064 0x04000068 0x0400006C 0x04000070 0x04000072 0x04000074 0x04000078 0x0400007C 0x04000080 0x04000082 0x04000084	Register bytes are stored and read back; no audio is produced (GAPS.md, GBA sound unit)
+registers	partial	0x04000088	Register bytes are stored and read back; no audio is produced (GAPS.md, GBA sound unit); SWI 0x19 is separate
+registers	partial	0x04000090	Register bytes are stored and read back; no audio is produced (GAPS.md, GBA sound unit); the two banks are not switched
+registers	partial	0x040000A0 0x040000A4	Queued only to time the sound DMA requests; the bytes are never played
+registers	n/a	0x0400008A	Unused range 0x0400008A-0x0400008F in the spec
+registers	n/a	0x040000A8	Unused range 0x040000A8-0x040000AF in the spec
+registers	n/a	0x040000E0	Unused range 0x040000E0-0x040000FF in the spec
+registers	n/a	0x04000110	Unused range 0x04000110-0x0400011F in the spec
+registers	partial	0x04000120 0x04000122 0x04000124 0x04000126 0x0400012A 0x04000140 0x04000150 0x04000154 0x04000158	Register bytes are stored with the masks of the real bits; no transfer happens and no serial IRQ fires
+registers	partial	0x04000128	Register bytes are stored with the masks of the real bits; no transfer happens and no serial IRQ fires; the start bit never clears
+registers	n/a	0x0400012C	Unused range 0x0400012C-0x0400012F in the spec; reads return open bus
+registers	partial	0x04000134	The mode bits and the general purpose pin direction and data work as a loopback; the other modes are not selected
+registers	n/a	0x04000136	Prototype hardware only; not on retail consoles
+registers	n/a	0x04000138	Unused range 0x04000138-0x0400013F in the spec; reads return open bus
+registers	n/a	0x04000142	Unused range 0x04000142-0x0400014F in the spec; reads return open bus
+registers	n/a	0x0400015A	Unused range 0x0400015A-0x040001FF in the spec
+registers	n/a	0x0400020A	Unused range 0x0400020A-0x040002FF in the spec
+registers	n/a	0x04000302	Unused range 0x04000302-0x040003FF in the spec
+registers	n/a	0x04000410	Written by the console BIOS only; the BIOS is high-level and nothing reads it
+registers	n/a	0x04700000	3DS only; not a GBA address

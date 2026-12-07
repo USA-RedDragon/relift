@@ -1,0 +1,273 @@
+# title: Nintendo DS video modes, VRAM mappings, capture, 3D commands and features, BIOS calls, DSi-only features
+# source: GBATEK (Martin Korth), https://problemkaputt.de/gbatek.htm, DS I/O Maps and DSi I/O Map as retrieved 2026-12-07; BIOS Function Summary
+# scope: In: 2D BG modes and types, extended palettes, OBJ modes, display and capture modes, every VRAM bank MST mapping, every GXFIFO command (0x00 and 0x10 to 0x72), the 3D rendering features, every BIOS SWI number per CPU (HLE), and the DSi-only features as a group. Out: GBA-mode video and the CP15 coprocessor.
+id	name	group
+bg.a.mode0	Engine A BG mode 0: BG0-3 text	2d bg modes
+bg.a.mode1	Engine A BG mode 1: BG0-2 text, BG3 affine	2d bg modes
+bg.a.mode2	Engine A BG mode 2: BG0-1 text, BG2-3 affine	2d bg modes
+bg.a.mode3	Engine A BG mode 3: BG0-2 text, BG3 extended	2d bg modes
+bg.a.mode4	Engine A BG mode 4: BG0-1 text, BG2 affine, BG3 extended	2d bg modes
+bg.a.mode5	Engine A BG mode 5: BG0-1 text, BG2-3 extended	2d bg modes
+bg.a.mode6	Engine A BG mode 6: BG0 text or 3D, BG2 large bitmap (engine A only)	2d bg modes
+bg.b.mode0	Engine B BG mode 0: BG0-3 text	2d bg modes
+bg.b.mode1	Engine B BG mode 1: BG0-2 text, BG3 affine	2d bg modes
+bg.b.mode2	Engine B BG mode 2: BG0-1 text, BG2-3 affine	2d bg modes
+bg.b.mode3	Engine B BG mode 3: BG0-2 text, BG3 extended	2d bg modes
+bg.b.mode4	Engine B BG mode 4: BG0-1 text, BG2 affine, BG3 extended	2d bg modes
+bg.b.mode5	Engine B BG mode 5: BG0-1 text, BG2-3 extended	2d bg modes
+bg.a.3d	BG0 as the 3D layer (engine A, DISPCNT bit 3)	2d bg modes
+bg.text16	Text BG, 16 colors x 16 palettes	2d bg types
+bg.text256	Text BG, 256 colors	2d bg types
+bg.affine	Affine BG, 8-bit map entries	2d bg types
+bg.ext.tiles	Extended affine BG, 16-bit map entries (flip, palette select)	2d bg types
+bg.ext.bitmap256	Extended BG, 256-color bitmap	2d bg types
+bg.ext.direct	Extended BG, direct color bitmap (15-bit with alpha bit)	2d bg types
+bg.large	Large bitmap BG (512x1024 or 1024x512, engine A mode 6)	2d bg types
+bg.mosaic	BG mosaic	2d effects
+bg.affine.wrap	Affine and extended BG wraparound or clip	2d bg types
+pal.bg.ext	BG extended palettes (slots 0 to 3, 16 palettes of 256 colors)	extended palettes
+pal.obj.ext	OBJ extended palette (16 palettes of 256 colors)	extended palettes
+pal.bg.ext.slotmap	BG extended palette slot remap (BG0 or BG1 slot 2 or 3, DISPCNT bit 30 select)	extended palettes
+pal.std	Standard palettes (BG, OBJ, 2 KiB each engine)	extended palettes
+obj.normal	OBJs: 16 and 256 colors, 128 OBJs, 12 shapes	2d obj
+obj.affine	OBJs: affine and double-size	2d obj
+obj.semitrans	OBJs: semi-transparent mode	2d obj
+obj.window	OBJs: window mode	2d obj
+obj.bitmap	OBJs: bitmap mode (direct color, 1D and 2D mapping, alpha)	2d obj
+obj.map1d	OBJ tile mapping: 1D with 32, 64, 128 and 256 byte boundaries	2d obj
+obj.mosaic	OBJ mosaic	2d obj
+fx.windows	Windows 0, 1 and the OBJ window	2d effects
+fx.alpha	Alpha blending (BLDCNT mode 1)	2d effects
+fx.bright	Brightness up and down (BLDCNT modes 2 and 3)	2d effects
+fx.master	Master brightness up and down	2d effects
+fx.3dalpha	3D layer alpha and blending with the 2D layers	2d effects
+disp.mode0	Display mode 0: off (white)	display modes
+disp.mode1	Display mode 1: graphics (BG and OBJ)	display modes
+disp.mode2	Display mode 2: VRAM display (engine A, banks A to D)	display modes
+disp.mode3	Display mode 3: main memory display (FIFO, DMA fed)	display modes
+disp.swap	Screen swap (POWCNT1 bit 15)	display modes
+disp.power	LCD and engine power bits (POWCNT1)	display modes
+cap.srcA.2d3d	Capture source A: 2D and 3D output (DISPCAPCNT bit 24 = 0)	display capture
+cap.srcA.3d	Capture source A: 3D output only (bit 24 = 1)	display capture
+cap.srcB.vram	Capture source B: VRAM (bank by DISPCNT bits 18-19, offset)	display capture
+cap.srcB.fifo	Capture source B: main memory display FIFO	display capture
+cap.mode.a	Capture mode 0: source A only	display capture
+cap.mode.b	Capture mode 1: source B only	display capture
+cap.mode.blend	Capture modes 2 and 3: A and B blended (EVA, EVB, 0 to 16)	display capture
+cap.size.0	Capture size 128x128	display capture
+cap.size.1	Capture size 256x64	display capture
+cap.size.2	Capture size 256x128	display capture
+cap.size.3	Capture size 256x192	display capture
+cap.dest	Capture destination: VRAM bank A to D, 4 offsets	display capture
+cap.dest.nolcdc	Capture into a bank not in LCDC mode	display capture
+vram.a.mst0	VRAM bank A, MST 0: LCDC	vram bank mappings
+vram.a.mst1	VRAM bank A, MST 1: BG engine A (4 offsets)	vram bank mappings
+vram.a.mst2	VRAM bank A, MST 2: OBJ engine A (OFS 0 to 1)	vram bank mappings
+vram.a.mst3	VRAM bank A, MST 3: texture (4 slots)	vram bank mappings
+vram.b.mst0	VRAM bank B, MST 0: LCDC	vram bank mappings
+vram.b.mst1	VRAM bank B, MST 1: BG engine A (4 offsets)	vram bank mappings
+vram.b.mst2	VRAM bank B, MST 2: OBJ engine A (OFS 0 to 1)	vram bank mappings
+vram.b.mst3	VRAM bank B, MST 3: texture (4 slots)	vram bank mappings
+vram.c.mst0	VRAM bank C, MST 0: LCDC	vram bank mappings
+vram.c.mst1	VRAM bank C, MST 1: BG engine A (4 offsets)	vram bank mappings
+vram.c.mst2	VRAM bank C, MST 2: ARM7 work RAM (2 offsets)	vram bank mappings
+vram.c.mst3	VRAM bank C, MST 3: texture (4 slots)	vram bank mappings
+vram.c.mst4	VRAM bank C, MST 4: BG engine B	vram bank mappings
+vram.d.mst0	VRAM bank D, MST 0: LCDC	vram bank mappings
+vram.d.mst1	VRAM bank D, MST 1: BG engine A (4 offsets)	vram bank mappings
+vram.d.mst2	VRAM bank D, MST 2: ARM7 work RAM (2 offsets)	vram bank mappings
+vram.d.mst3	VRAM bank D, MST 3: texture (4 slots)	vram bank mappings
+vram.d.mst4	VRAM bank D, MST 4: OBJ engine B	vram bank mappings
+vram.e.mst0	VRAM bank E, MST 0: LCDC	vram bank mappings
+vram.e.mst1	VRAM bank E, MST 1: BG engine A	vram bank mappings
+vram.e.mst2	VRAM bank E, MST 2: OBJ engine A	vram bank mappings
+vram.e.mst3	VRAM bank E, MST 3: texture palette (4 slots)	vram bank mappings
+vram.e.mst4	VRAM bank E, MST 4: BG extended palette engine A	vram bank mappings
+vram.f.mst0	VRAM bank F, MST 0: LCDC	vram bank mappings
+vram.f.mst1	VRAM bank F, MST 1: BG engine A (offsets)	vram bank mappings
+vram.f.mst2	VRAM bank F, MST 2: OBJ engine A (offsets)	vram bank mappings
+vram.f.mst3	VRAM bank F, MST 3: texture palette (offsets)	vram bank mappings
+vram.f.mst4	VRAM bank F, MST 4: BG extended palette A (offsets)	vram bank mappings
+vram.f.mst5	VRAM bank F, MST 5: OBJ extended palette A	vram bank mappings
+vram.g.mst0	VRAM bank G, MST 0: LCDC	vram bank mappings
+vram.g.mst1	VRAM bank G, MST 1: BG engine A (offsets)	vram bank mappings
+vram.g.mst2	VRAM bank G, MST 2: OBJ engine A (offsets)	vram bank mappings
+vram.g.mst3	VRAM bank G, MST 3: texture palette (offsets)	vram bank mappings
+vram.g.mst4	VRAM bank G, MST 4: BG extended palette A (offsets)	vram bank mappings
+vram.g.mst5	VRAM bank G, MST 5: OBJ extended palette A	vram bank mappings
+vram.h.mst0	VRAM bank H, MST 0: LCDC	vram bank mappings
+vram.h.mst1	VRAM bank H, MST 1: BG engine B	vram bank mappings
+vram.h.mst2	VRAM bank H, MST 2: BG extended palette engine B	vram bank mappings
+vram.i.mst0	VRAM bank I, MST 0: LCDC	vram bank mappings
+vram.i.mst1	VRAM bank I, MST 1: BG engine B	vram bank mappings
+vram.i.mst2	VRAM bank I, MST 2: OBJ engine B	vram bank mappings
+vram.i.mst3	VRAM bank I, MST 3: OBJ extended palette engine B	vram bank mappings
+vram.arm7stat	VRAM banks C and D status for the ARM7 (VRAMSTAT)	vram bank mappings
+vram.wram	Shared WRAM split (WRAMCNT 0 to 3)	vram bank mappings
+vram.overlap	Overlapping banks (read ORs, write goes to each)	vram bank mappings
+vram.enable	VRAMCNT enable bit (bit 7)	vram bank mappings
+gx.0x00	NOP	3d geometry commands
+gx.0x10	MTX_MODE	3d geometry commands
+gx.0x11	MTX_PUSH	3d geometry commands
+gx.0x12	MTX_POP	3d geometry commands
+gx.0x13	MTX_STORE	3d geometry commands
+gx.0x14	MTX_RESTORE	3d geometry commands
+gx.0x15	MTX_IDENTITY	3d geometry commands
+gx.0x16	MTX_LOAD_4x4	3d geometry commands
+gx.0x17	MTX_LOAD_4x3	3d geometry commands
+gx.0x18	MTX_MULT_4x4	3d geometry commands
+gx.0x19	MTX_MULT_4x3	3d geometry commands
+gx.0x1A	MTX_MULT_3x3	3d geometry commands
+gx.0x1B	MTX_SCALE	3d geometry commands
+gx.0x1C	MTX_TRANS	3d geometry commands
+gx.0x20	COLOR	3d geometry commands
+gx.0x21	NORMAL	3d geometry commands
+gx.0x22	TEXCOORD	3d geometry commands
+gx.0x23	VTX_16	3d geometry commands
+gx.0x24	VTX_10	3d geometry commands
+gx.0x25	VTX_XY	3d geometry commands
+gx.0x26	VTX_XZ	3d geometry commands
+gx.0x27	VTX_YZ	3d geometry commands
+gx.0x28	VTX_DIFF	3d geometry commands
+gx.0x29	POLYGON_ATTR	3d geometry commands
+gx.0x2A	TEXIMAGE_PARAM	3d geometry commands
+gx.0x2B	PLTT_BASE	3d geometry commands
+gx.0x30	DIF_AMB	3d geometry commands
+gx.0x31	SPE_EMI	3d geometry commands
+gx.0x32	LIGHT_VECTOR	3d geometry commands
+gx.0x33	LIGHT_COLOR	3d geometry commands
+gx.0x34	SHININESS	3d geometry commands
+gx.0x40	BEGIN_VTXS	3d geometry commands
+gx.0x41	END_VTXS	3d geometry commands
+gx.0x50	SWAP_BUFFERS	3d geometry commands
+gx.0x60	VIEWPORT	3d geometry commands
+gx.0x70	BOX_TEST	3d geometry commands
+gx.0x71	POS_TEST	3d geometry commands
+gx.0x72	VEC_TEST	3d geometry commands
+gx.invalid	Invalid command bytes (not in the valid list) ignored, no parameters fetched	3d geometry commands
+gx.packed	Packed commands (four commands per word)	3d geometry commands
+gx.ports	Command ports 0x04000440 to 0x040005FF (one write per parameter)	3d geometry commands
+gx.fifo.irq	GXFIFO interrupt modes (less than half empty, empty)	3d geometry commands
+gx.fifo.dma	GXFIFO DMA (start when less than half full)	3d geometry commands
+gx.matrix.stack	Matrix stacks (projection 1, position and vector 31) with overflow flag	3d geometry commands
+gx.texmatrix	Texture matrix (mode 3) and texture coordinate transform modes 1 to 3	3d geometry commands
+gx.clip	Clipping against the six view planes, culling by facing	3d geometry commands
+gx.vertexprim	Primitives: triangles, quads, triangle strips, quad strips	3d geometry commands
+r3d.texture	Texture mapping (DISP3DCNT bit 0)	3d rendering
+r3d.texfmt1	Texture format 1: A3I5 translucent	3d rendering
+r3d.texfmt2	Texture format 2: 4-color palette	3d rendering
+r3d.texfmt3	Texture format 3: 16-color palette	3d rendering
+r3d.texfmt4	Texture format 4: 256-color palette	3d rendering
+r3d.texfmt5	Texture format 5: 4x4 compressed	3d rendering
+r3d.texfmt6	Texture format 6: A5I3 translucent	3d rendering
+r3d.texfmt7	Texture format 7: direct color	3d rendering
+r3d.texfmt0	Texture format 0: no texture	3d rendering
+r3d.texrepeat	Texture repeat, flip, and transparent color 0	3d rendering
+r3d.modulate	Polygon mode 0: modulation	3d rendering
+r3d.decal	Polygon mode 1: decal	3d rendering
+r3d.toon	Polygon mode 2: toon shading (TOON_TABLE)	3d rendering
+r3d.highlight	Polygon mode 2: highlight shading (DISP3DCNT bit 1)	3d rendering
+r3d.shadow	Polygon mode 3: shadow polygons and shadow mask	3d rendering
+r3d.alphatest	Alpha test (ALPHA_TEST_REF)	3d rendering
+r3d.alphablend	Alpha blending of translucent polygons	3d rendering
+r3d.edge	Edge marking (EDGE_COLOR by polygon ID)	3d rendering
+r3d.fog	Fog (color and alpha, alpha only, shift, offset, table)	3d rendering
+r3d.aa	Anti-aliasing (edge coverage)	3d rendering
+r3d.wbuffer	W-buffering (swap mode bit 1)	3d rendering
+r3d.zbuffer	Z-buffering with depth test less or equal	3d rendering
+r3d.manualsort	Translucent polygon sorting, automatic or manual (swap mode bit 0)	3d rendering
+r3d.wire	Wireframe polygons (alpha 0)	3d rendering
+r3d.polyid	Polygon ID, translucent polygon ID	3d rendering
+r3d.rearplane	Rear plane: clear color, depth, alpha, ID and fog flag	3d rendering
+r3d.clearbitmap	Rear plane bitmap (texture slots 2 and 3, CLRIMAGE_OFFSET)	3d rendering
+r3d.onedot	1-dot polygon display boundary (DISP_1DOT_DEPTH)	3d rendering
+r3d.light	Lighting: four lights, diffuse, ambient, specular, emission, shininess table	3d rendering
+r3d.interp	Perspective-correct interpolation of color, texture, depth	3d rendering
+r3d.vramov	Polygon and vertex RAM overflow (2048 polygons, 6144 vertices)	3d rendering
+r3d.underflow	Color buffer RDLINES underflow flag	3d rendering
+r3d.hires	Render at higher than 256x192	3d rendering
+swi.arm9.0x00	SWI 0x00 SoftReset (ARM9)	bios swi arm9
+swi.arm9.0x01	SWI 0x01 (unused on the DS) (ARM9)	bios swi arm9
+swi.arm9.0x02	SWI 0x02 (unused on the DS) (ARM9)	bios swi arm9
+swi.arm9.0x03	SWI 0x03 WaitByLoop (ARM9)	bios swi arm9
+swi.arm9.0x04	SWI 0x04 IntrWait (ARM9)	bios swi arm9
+swi.arm9.0x05	SWI 0x05 VBlankIntrWait (ARM9)	bios swi arm9
+swi.arm9.0x06	SWI 0x06 Halt (ARM9)	bios swi arm9
+swi.arm7.0x00	SWI 0x00 SoftReset (ARM7)	bios swi arm7
+swi.arm7.0x01	SWI 0x01 (unused on the DS) (ARM7)	bios swi arm7
+swi.arm7.0x02	SWI 0x02 (unused on the DS) (ARM7)	bios swi arm7
+swi.arm7.0x03	SWI 0x03 WaitByLoop (ARM7)	bios swi arm7
+swi.arm7.0x04	SWI 0x04 IntrWait (ARM7)	bios swi arm7
+swi.arm7.0x05	SWI 0x05 VBlankIntrWait (ARM7)	bios swi arm7
+swi.arm7.0x06	SWI 0x06 Halt (ARM7)	bios swi arm7
+swi.arm9.0x07	SWI 0x07 (unused) (ARM9)	bios swi arm9
+swi.arm7.0x07	SWI 0x07 Sleep (Stop) (ARM7)	bios swi arm7
+swi.arm9.0x08	SWI 0x08 (unused) (ARM9)	bios swi arm9
+swi.arm7.0x08	SWI 0x08 SoundBias (ARM7)	bios swi arm7
+swi.arm9.0x09	SWI 0x09 Div (ARM9)	bios swi arm9
+swi.arm9.0x0A	SWI 0x0A (unused on the DS) (ARM9)	bios swi arm9
+swi.arm9.0x0B	SWI 0x0B CpuSet (ARM9)	bios swi arm9
+swi.arm9.0x0C	SWI 0x0C CpuFastSet (ARM9)	bios swi arm9
+swi.arm9.0x0D	SWI 0x0D Sqrt (ARM9)	bios swi arm9
+swi.arm9.0x0E	SWI 0x0E GetCRC16 (ARM9)	bios swi arm9
+swi.arm7.0x09	SWI 0x09 Div (ARM7)	bios swi arm7
+swi.arm7.0x0A	SWI 0x0A (unused on the DS) (ARM7)	bios swi arm7
+swi.arm7.0x0B	SWI 0x0B CpuSet (ARM7)	bios swi arm7
+swi.arm7.0x0C	SWI 0x0C CpuFastSet (ARM7)	bios swi arm7
+swi.arm7.0x0D	SWI 0x0D Sqrt (ARM7)	bios swi arm7
+swi.arm7.0x0E	SWI 0x0E GetCRC16 (ARM7)	bios swi arm7
+swi.arm9.0x0F	SWI 0x0F IsDebugger (ARM9)	bios swi arm9
+swi.arm7.0x0F	SWI 0x0F IsDebugger (ARM7)	bios swi arm7
+swi.arm9.0x10	SWI 0x10 BitUnPack (ARM9)	bios swi arm9
+swi.arm9.0x11	SWI 0x11 LZ77UnCompReadNormalWrite8bit (ARM9)	bios swi arm9
+swi.arm9.0x12	SWI 0x12 LZ77UnCompReadByCallbackWrite16bit (ARM9)	bios swi arm9
+swi.arm9.0x13	SWI 0x13 HuffUnCompReadByCallback (ARM9)	bios swi arm9
+swi.arm9.0x14	SWI 0x14 RLUnCompReadNormalWrite8bit (ARM9)	bios swi arm9
+swi.arm9.0x15	SWI 0x15 RLUnCompReadByCallbackWrite16bit (ARM9)	bios swi arm9
+swi.arm7.0x10	SWI 0x10 BitUnPack (ARM7)	bios swi arm7
+swi.arm7.0x11	SWI 0x11 LZ77UnCompReadNormalWrite8bit (ARM7)	bios swi arm7
+swi.arm7.0x12	SWI 0x12 LZ77UnCompReadByCallbackWrite16bit (ARM7)	bios swi arm7
+swi.arm7.0x13	SWI 0x13 HuffUnCompReadByCallback (ARM7)	bios swi arm7
+swi.arm7.0x14	SWI 0x14 RLUnCompReadNormalWrite8bit (ARM7)	bios swi arm7
+swi.arm7.0x15	SWI 0x15 RLUnCompReadByCallbackWrite16bit (ARM7)	bios swi arm7
+swi.arm9.0x16	SWI 0x16 Diff8bitUnFilterWrite8bit (ARM9)	bios swi arm9
+swi.arm7.0x16	SWI 0x16 (unused on the ARM7) (ARM7)	bios swi arm7
+swi.arm9.0x17	SWI 0x17 (unused) (ARM9)	bios swi arm9
+swi.arm7.0x17	SWI 0x17 (unused) (ARM7)	bios swi arm7
+swi.arm9.0x18	SWI 0x18 Diff16bitUnFilter (ARM9)	bios swi arm9
+swi.arm7.0x18	SWI 0x18 (unused on the ARM7) (ARM7)	bios swi arm7
+swi.arm9.0x19	SWI 0x19 (unused) (ARM9)	bios swi arm9
+swi.arm7.0x19	SWI 0x19 (unused) (ARM7)	bios swi arm7
+swi.arm9.0x1A	SWI 0x1A (unused on the ARM9) (ARM9)	bios swi arm9
+swi.arm7.0x1A	SWI 0x1A GetSineTable (ARM7)	bios swi arm7
+swi.arm9.0x1B	SWI 0x1B (unused on the ARM9) (ARM9)	bios swi arm9
+swi.arm7.0x1B	SWI 0x1B GetPitchTable (ARM7)	bios swi arm7
+swi.arm9.0x1C	SWI 0x1C (unused on the ARM9) (ARM9)	bios swi arm9
+swi.arm7.0x1C	SWI 0x1C GetVolumeTable (ARM7)	bios swi arm7
+swi.arm9.0x1D	SWI 0x1D (unused on the ARM9) (ARM9)	bios swi arm9
+swi.arm7.0x1D	SWI 0x1D GetBootProcs (ARM7)	bios swi arm7
+swi.arm9.0x1E	SWI 0x1E (unused) (ARM9)	bios swi arm9
+swi.arm7.0x1E	SWI 0x1E (unused) (ARM7)	bios swi arm7
+swi.arm9.0x1F	SWI 0x1F CustomPost (ARM9)	bios swi arm9
+swi.arm7.0x1F	SWI 0x1F CustomHalt (ARM7)	bios swi arm7
+swi.other	SWI 0x20 to 0xFF on the NDS7 and NDS9 (jump to garbage or 0)	bios swi
+swi.bios.rom	BIOS ROM contents (reads)	bios swi
+dsi.cpu	DSi ARM9 at 133 MHz (SCFG_CLK) and ARM7 at 33 MHz	dsi features
+dsi.ram	16 MiB main RAM and the DSi memory map (ROM extension, 32-bit RAM mirrors)	dsi features
+dsi.wram	DSi WRAM A, B and C with MBK1 to MBK9	dsi features
+dsi.ndma	New DMA (NDMA) controller	dsi features
+dsi.sd	SD/MMC controller (SDHOST) and the internal NAND	dsi features
+dsi.aes	AES engine	dsi features
+dsi.sha	SHA-1 and RSA BIOS functions (SWI 0x20 to 0x29)	dsi features
+dsi.i2c	I2C bus (camera, power management, MCU)	dsi features
+dsi.cam	Camera interface	dsi features
+dsi.dsp	DSP	dsi features
+dsi.snd	DSi sound extension (SNDEXCNT, 32 kHz mode)	dsi features
+dsi.mic	DSi microphone interface (MIC_CNT and MIC_DATA)	dsi features
+dsi.gpio	GPIO registers	dsi features
+dsi.scfg	SCFG registers (feature disable, ROM mapping)	dsi features
+dsi.cart	DSi cartridge protocol (secure area on DSi, modcrypt)	dsi features
+dsi.hdr	DSi extended header and TWL area	dsi features
+dsi.bios	DSi BIOS (RSA, SHA-1, bootrom)	dsi features
+dsi.fw	DSi firmware and system settings in NAND	dsi features
+dsi.irq2	DSi extra interrupts (IE2, IF2)	dsi features

@@ -1,0 +1,270 @@
+# title: PlayStation 2 hardware registers: Emotion Engine, GS privileged, VU, and IOP register blocks
+# source: ps2tek, https://psi-rockin.github.io/ps2tek/, retrieved 2026-12-07 (I/O maps and the register sections)
+# scope: EE I/O maps (timers, IPU, GIF, VIF0 and VIF1, DMAC channels and globals, INTC, SIF, GS privileged, VU memories and COP2 control registers), plus the IOP register blocks as one row per register for SIF, INTC, DMA, CDVD, SIO2, and SPU2 and one row per block for DEV9, USB, SIO0, SIO1, bus control and the PS1-compatible devices; per-voice and per-effect SPU2 register offsets, DEV9 sub-registers and USB OHCI registers are left as block rows. The same-address IOP registers that the PS1 guest implements (I_STAT, timers, DMA) are a different device model there and are not counted
+id	name	group
+0x10000000	T0_COUNT	ee.timers
+0x10000010	T0_MODE	ee.timers
+0x10000020	T0_COMP	ee.timers
+0x10000030	T0_HOLD	ee.timers
+0x10000800	T1_COUNT	ee.timers
+0x10000810	T1_MODE	ee.timers
+0x10000820	T1_COMP	ee.timers
+0x10000830	T1_HOLD	ee.timers
+0x10001000	T2_COUNT	ee.timers
+0x10001010	T2_MODE	ee.timers
+0x10001020	T2_COMP	ee.timers
+0x10001800	T3_COUNT	ee.timers
+0x10001810	T3_MODE	ee.timers
+0x10001820	T3_COMP	ee.timers
+0x10002000	IPU_CMD	ee.ipu
+0x10002010	IPU_CTRL	ee.ipu
+0x10002020	IPU_BP	ee.ipu
+0x10002030	IPU_TOP	ee.ipu
+0x10007000	IPU_OUT_FIFO	ee.ipu
+0x10007010	IPU_IN_FIFO	ee.ipu
+0x10003000	GIF_CTRL	ee.gif
+0x10003010	GIF_MODE	ee.gif
+0x10003020	GIF_STAT	ee.gif
+0x10003040	GIF_TAG0	ee.gif
+0x10003050	GIF_TAG1	ee.gif
+0x10003060	GIF_TAG2	ee.gif
+0x10003070	GIF_TAG3	ee.gif
+0x10003080	GIF_CNT	ee.gif
+0x10003090	GIF_P3CNT	ee.gif
+0x100030A0	GIF_P3TAG	ee.gif
+0x10006000	GIF_FIFO	ee.gif
+0x10004000	VIF0_FIFO	ee.vif0
+0x10005000	VIF1_FIFO	ee.vif1
+0x10003800	VIF0_STAT	ee.vif0
+0x10003810	VIF0_FBRST	ee.vif0
+0x10003820	VIF0_ERR	ee.vif0
+0x10003830	VIF0_MARK	ee.vif0
+0x10003840	VIF0_CYCLE	ee.vif0
+0x10003850	VIF0_MODE	ee.vif0
+0x10003860	VIF0_NUM	ee.vif0
+0x10003870	VIF0_MASK	ee.vif0
+0x10003880	VIF0_CODE	ee.vif0
+0x10003890	VIF0_ITOPS	ee.vif0
+0x100038D0	VIF0_ITOP	ee.vif0
+0x10003900	VIF0_R0	ee.vif0
+0x10003910	VIF0_R1	ee.vif0
+0x10003920	VIF0_R2	ee.vif0
+0x10003930	VIF0_R3	ee.vif0
+0x10003940	VIF0_C0	ee.vif0
+0x10003950	VIF0_C1	ee.vif0
+0x10003960	VIF0_C2	ee.vif0
+0x10003970	VIF0_C3	ee.vif0
+0x10003C00	VIF1_STAT	ee.vif1
+0x10003C10	VIF1_FBRST	ee.vif1
+0x10003C20	VIF1_ERR	ee.vif1
+0x10003C30	VIF1_MARK	ee.vif1
+0x10003C40	VIF1_CYCLE	ee.vif1
+0x10003C50	VIF1_MODE	ee.vif1
+0x10003C60	VIF1_NUM	ee.vif1
+0x10003C70	VIF1_MASK	ee.vif1
+0x10003C80	VIF1_CODE	ee.vif1
+0x10003C90	VIF1_ITOPS	ee.vif1
+0x10003CA0	VIF1_BASE	ee.vif1
+0x10003CB0	VIF1_OFST	ee.vif1
+0x10003CC0	VIF1_TOPS	ee.vif1
+0x10003CD0	VIF1_ITOP	ee.vif1
+0x10003CE0	VIF1_TOP	ee.vif1
+0x10003D00	VIF1_R0	ee.vif1
+0x10003D10	VIF1_R1	ee.vif1
+0x10003D20	VIF1_R2	ee.vif1
+0x10003D30	VIF1_R3	ee.vif1
+0x10003D40	VIF1_C0	ee.vif1
+0x10003D50	VIF1_C1	ee.vif1
+0x10003D60	VIF1_C2	ee.vif1
+0x10003D70	VIF1_C3	ee.vif1
+0x10008000	D0_CHCR	ee.dmac.ch0.vif0
+0x10008010	D0_MADR	ee.dmac.ch0.vif0
+0x10008020	D0_QWC	ee.dmac.ch0.vif0
+0x10008030	D0_TADR	ee.dmac.ch0.vif0
+0x10008040	D0_ASR0	ee.dmac.ch0.vif0
+0x10008050	D0_ASR1	ee.dmac.ch0.vif0
+0x10009000	D1_CHCR	ee.dmac.ch1.vif1
+0x10009010	D1_MADR	ee.dmac.ch1.vif1
+0x10009020	D1_QWC	ee.dmac.ch1.vif1
+0x10009030	D1_TADR	ee.dmac.ch1.vif1
+0x10009040	D1_ASR0	ee.dmac.ch1.vif1
+0x10009050	D1_ASR1	ee.dmac.ch1.vif1
+0x1000A000	D2_CHCR	ee.dmac.ch2.gif
+0x1000A010	D2_MADR	ee.dmac.ch2.gif
+0x1000A020	D2_QWC	ee.dmac.ch2.gif
+0x1000A030	D2_TADR	ee.dmac.ch2.gif
+0x1000A040	D2_ASR0	ee.dmac.ch2.gif
+0x1000A050	D2_ASR1	ee.dmac.ch2.gif
+0x1000B000	D3_CHCR	ee.dmac.ch3.ipu_from
+0x1000B010	D3_MADR	ee.dmac.ch3.ipu_from
+0x1000B020	D3_QWC	ee.dmac.ch3.ipu_from
+0x1000B030	D3_TADR	ee.dmac.ch3.ipu_from
+0x1000B400	D4_CHCR	ee.dmac.ch4.ipu_to
+0x1000B410	D4_MADR	ee.dmac.ch4.ipu_to
+0x1000B420	D4_QWC	ee.dmac.ch4.ipu_to
+0x1000B430	D4_TADR	ee.dmac.ch4.ipu_to
+0x1000C000	D5_CHCR	ee.dmac.ch5.sif0
+0x1000C010	D5_MADR	ee.dmac.ch5.sif0
+0x1000C020	D5_QWC	ee.dmac.ch5.sif0
+0x1000C030	D5_TADR	ee.dmac.ch5.sif0
+0x1000C400	D6_CHCR	ee.dmac.ch6.sif1
+0x1000C410	D6_MADR	ee.dmac.ch6.sif1
+0x1000C420	D6_QWC	ee.dmac.ch6.sif1
+0x1000C430	D6_TADR	ee.dmac.ch6.sif1
+0x1000C800	D7_CHCR	ee.dmac.ch7.sif2
+0x1000C810	D7_MADR	ee.dmac.ch7.sif2
+0x1000C820	D7_QWC	ee.dmac.ch7.sif2
+0x1000C830	D7_TADR	ee.dmac.ch7.sif2
+0x1000D000	D8_CHCR	ee.dmac.ch8.spr_from
+0x1000D010	D8_MADR	ee.dmac.ch8.spr_from
+0x1000D020	D8_QWC	ee.dmac.ch8.spr_from
+0x1000D030	D8_TADR	ee.dmac.ch8.spr_from
+0x1000D080	D8_SADR	ee.dmac.ch8.spr_from
+0x1000D400	D9_CHCR	ee.dmac.ch9.spr_to
+0x1000D410	D9_MADR	ee.dmac.ch9.spr_to
+0x1000D420	D9_QWC	ee.dmac.ch9.spr_to
+0x1000D430	D9_TADR	ee.dmac.ch9.spr_to
+0x1000D480	D9_SADR	ee.dmac.ch9.spr_to
+0x1000E000	D_CTRL	ee.dmac
+0x1000E010	D_STAT	ee.dmac
+0x1000E020	D_PCR	ee.dmac
+0x1000E030	D_SQWC	ee.dmac
+0x1000E040	D_RBSR	ee.dmac
+0x1000E050	D_RBOR	ee.dmac
+0x1000E060	D_STADR	ee.dmac
+0x1000F520	D_ENABLER	ee.dmac
+0x1000F590	D_ENABLEW	ee.dmac
+0x1000F000	INTC_STAT	ee.intc
+0x1000F010	INTC_MASK	ee.intc
+0x1000F200	SIF_MSCOM	ee.sif
+0x1000F210	SIF_SMCOM	ee.sif
+0x1000F220	SIF_MSFLAG	ee.sif
+0x1000F230	SIF_SMFLAG	ee.sif
+0x1000F240	SIF_CTRL	ee.sif
+0x1000F180	KPUTCHAR	ee.misc
+0x1000F430	MCH_DRD	ee.misc
+0x1000F440	MCH_RICM	ee.misc
+0x12000000	PMODE	gs.privileged
+0x12000010	SMODE1	gs.privileged
+0x12000020	SMODE2	gs.privileged
+0x12000030	SRFSH	gs.privileged
+0x12000040	SYNCH1	gs.privileged
+0x12000050	SYNCH2	gs.privileged
+0x12000060	SYNCV	gs.privileged
+0x12000070	DISPFB1	gs.privileged
+0x12000080	DISPLAY1	gs.privileged
+0x12000090	DISPFB2	gs.privileged
+0x120000A0	DISPLAY2	gs.privileged
+0x120000B0	EXTBUF	gs.privileged
+0x120000C0	EXTDATA	gs.privileged
+0x120000D0	EXTWRITE	gs.privileged
+0x120000E0	BGCOLOR	gs.privileged
+0x12001000	GS_CSR	gs.privileged
+0x12001010	GS_IMR	gs.privileged
+0x12001040	BUSDIR	gs.privileged
+0x12001080	SIGLBLID	gs.privileged
+0x11000000	VU0_CODE_MEM	vu0.memory
+0x11004000	VU0_DATA_MEM	vu0.memory
+0x11008000	VU1_CODE_MEM	vu1.memory
+0x1100C000	VU1_DATA_MEM	vu1.memory
+vu0.vi16	VI16 STATUS	vu0.control
+vu0.vi17	VI17 MAC	vu0.control
+vu0.vi18	VI18 CLIP	vu0.control
+vu0.vi20	VI20 R	vu0.control
+vu0.vi21	VI21 I	vu0.control
+vu0.vi22	VI22 Q	vu0.control
+vu0.vi26	VI26 TPC	vu0.control
+vu0.vi27	VI27 CMSAR0	vu0.control
+vu0.vi28	VI28 FBRST	vu0.control
+vu0.vi29	VI29 VPU_STAT	vu0.control
+vu0.vi31	VI31 CMSAR1	vu0.control
+vu.vf	vf00 to vf31 (vf00 is 0,0,0,1)	vu.regs
+vu.vi	vi00 to vi15 (vi00 is 0)	vu.regs
+vu.acc	ACC	vu.regs
+vu.p	P (EFU result, VU1 only)	vu.regs
+vu.macflags	MAC flags (pipelined four stages)	vu.regs
+vu.clipflags	Clip flags	vu.regs
+vu.statusflags	Status flags (sticky bits 6 to 11)	vu.regs
+0x1D000000	SIF_MSCOM (IOP side)	iop.sif
+0x1D000010	SIF_SMCOM (IOP side)	iop.sif
+0x1D000020	SIF_MSFLAG (IOP side)	iop.sif
+0x1D000030	SIF_SMFLAG (IOP side)	iop.sif
+0x1D000040	SIF_CTRL (IOP side)	iop.sif
+0x1F801070	I_STAT	iop.intc
+0x1F801074	I_MASK	iop.intc
+0x1F801078	I_CTRL	iop.intc
+0x1F8010F0	DPCR	iop.dma
+0x1F8010F4	DICR	iop.dma
+0x1F801570	DPCR2	iop.dma
+0x1F801574	DICR2	iop.dma
+0x1F801578	DMACEN	iop.dma
+0x1F80157C	DMACINTEN	iop.dma
+0x1F402004	CDVD current N command (R/W)	iop.cdvd
+0x1F402005.r	CDVD N command status (R)	iop.cdvd
+0x1F402005.w	CDVD N command params (W)	iop.cdvd
+0x1F402006	CDVD error	iop.cdvd
+0x1F402007	CDVD BREAK	iop.cdvd
+0x1F402008	CDVD I_STAT	iop.cdvd
+0x1F40200A	CDVD drive status	iop.cdvd
+0x1F40200B	CDVD sticky drive status	iop.cdvd
+0x1F40200F	CDVD disk type	iop.cdvd
+0x1F402016	CDVD current S command	iop.cdvd
+0x1F402017.r	CDVD S command status (R)	iop.cdvd
+0x1F402017.w	CDVD S command params (W)	iop.cdvd
+0x1F402018	CDVD S command result	iop.cdvd
+0x1F808200	SIO2 SEND3 buffer	iop.sio2
+0x1F808240	SIO2 SEND1/2 buffers	iop.sio2
+0x1F808260	SIO2_FIFOIN	iop.sio2
+0x1F808264	SIO2_FIFOOUT	iop.sio2
+0x1F808268	SIO2_CTRL	iop.sio2
+0x1F80826C	SIO2_RECV1	iop.sio2
+0x1F808270	SIO2_RECV2	iop.sio2
+0x1F808274	SIO2_RECV3	iop.sio2
+0x1F808280	SIO2_ISTAT	iop.sio2
+0x1F900000	SPU2 Core0 voice 0 to 23 registers	iop.spu2
+0x1F900190	SPU2 Core0 KON	iop.spu2
+0x1F900194	SPU2 Core0 KOFF	iop.spu2
+0x1F90019A	SPU2 Core0 attributes	iop.spu2
+0x1F90019C	SPU2 Core0 interrupt address	iop.spu2
+0x1F9001A8	SPU2 Core0 DMA transfer address	iop.spu2
+0x1F9001AC	SPU2 Core0 transfer FIFO	iop.spu2
+0x1F9001B0	SPU2 Core0 AutoDMA status	iop.spu2
+0x1F9001C0	SPU2 Core0 voice start/loop/next addresses	iop.spu2
+0x1F900340	SPU2 Core0 ENDX	iop.spu2
+0x1F900344	SPU2 Core0 status	iop.spu2
+0x1F900400	SPU2 Core1 registers (same layout as Core0)	iop.spu2
+0x1F900760	SPU2 master volume left	iop.spu2
+0x1F900762	SPU2 master volume right	iop.spu2
+0x1F900764	SPU2 effect volume left	iop.spu2
+0x1F900766	SPU2 effect volume right	iop.spu2
+0x1F900768	SPU2 Core1 external input volume left	iop.spu2
+0x1F90076A	SPU2 Core1 external input volume right	iop.spu2
+0x1F801000	Memory control (delay and base registers, 1F801000h to 1F801020h)	iop.bus
+0x1F801400	SSBUS controller (device delay registers)	iop.bus
+0x1F801450	IOP ICFG and DEV9 configuration	iop.dev9
+0x10000000.iop	DEV9 register block (ATA, SPEED, PCMCIA, expansion bay)	iop.dev9
+0x1F801600	USB OHCI host controller registers	iop.usb
+0x1F801040	SIO0 (PS1-compatible pad and memory card port)	iop.sio0
+0x1F801050	SIO1 (serial port)	iop.sio1
+0x1F801800	PS1-compatible CD-ROM controller (PS1 game mode)	iop.cdrom
+0x1F801810	PS1-compatible GPU ports (GP0 GP1; PS1 game mode through the GS)	iop.gpu
+0x1F801820	PS1-compatible MDEC (MDEC_CMD and MDEC_CTRL)	iop.mdec
+0x1F801080	IOP DMA channel 0 MDECin (MADR BCR CHCR TADR)	iop.dma.channels
+0x1F801090	IOP DMA channel 1 MDECout (MADR BCR CHCR TADR)	iop.dma.channels
+0x1F8010A0	IOP DMA channel 2 SIF2 (GPU) (MADR BCR CHCR TADR)	iop.dma.channels
+0x1F8010B0	IOP DMA channel 3 CDVD (MADR BCR CHCR TADR)	iop.dma.channels
+0x1F8010C0	IOP DMA channel 4 SPU2 Core0 (MADR BCR CHCR TADR)	iop.dma.channels
+0x1F8010D0	IOP DMA channel 5 PIO (MADR BCR CHCR TADR)	iop.dma.channels
+0x1F8010E0	IOP DMA channel 6 OTC (MADR BCR CHCR TADR)	iop.dma.channels
+0x1F801500	IOP DMA channel 7 SPU2 Core1 (MADR BCR CHCR TADR)	iop.dma.channels
+0x1F801510	IOP DMA channel 8 DEV9 (MADR BCR CHCR TADR)	iop.dma.channels
+0x1F801520	IOP DMA channel 9 SIF0 (MADR BCR CHCR TADR)	iop.dma.channels
+0x1F801530	IOP DMA channel 10 SIF1 (MADR BCR CHCR TADR)	iop.dma.channels
+0x1F801540	IOP DMA channel 11 SIO2in (MADR BCR CHCR TADR)	iop.dma.channels
+0x1F801550	IOP DMA channel 12 SIO2out (MADR BCR CHCR TADR)	iop.dma.channels
+0x1F801100	IOP timer 0 (count, mode, target)	iop.timers
+0x1F801110	IOP timer 1 (count, mode, target)	iop.timers
+0x1F801120	IOP timer 2 (count, mode, target)	iop.timers
+0x1F801480	IOP timer 3 (count, mode, target)	iop.timers
+0x1F801490	IOP timer 4 (count, mode, target)	iop.timers
+0x1F8014A0	IOP timer 5 (count, mode, target)	iop.timers

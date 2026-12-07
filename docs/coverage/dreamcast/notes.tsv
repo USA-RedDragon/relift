@@ -1,0 +1,9 @@
+# title: dreamcast: the entries relift handles only in part (partial) and the spec entries that do not apply (n/a)
+# source: relift's code, read by hand; every other status is derived from the code by relift-coverage
+# scope: one row per table, status and reason, with the ids it applies to (space-separated)
+table	status	ids	note
+modes	n/a	ta.param.3 ta.param.6	the spec marks these parameter types reserved
+modes	n/a	tex.fmt.7	the spec marks pixel format 7 reserved
+modes	n/a	fb.w.7	the spec marks pack mode 7 reserved
+modes	n/a	sh4.fpscr.rm2 sh4.fpscr.rm3	the SH-4 manual marks rounding modes 2 and 3 reserved
+modes	n/a	sh4.fpu.pr1sz1	the SH-4 manual leaves PR=1 with SZ=1 undefined

@@ -1,0 +1,12 @@
+# title: ps2: the entries relift handles only in part (partial) and the spec entries that do not apply (n/a)
+# source: relift's code, read by hand; every other status is derived from the code by relift-coverage
+# scope: one row per table, status and reason, with the ids it applies to (space-separated)
+table	status	ids	note
+modes	partial	ee.cpu.mmi2	templates exist; PMADDW and PMSUBW differ from the reference interpreter in cpus/mips/tests/r5900.rs notes and are not checked against the console
+modes	partial	ee.cpu.ldst	decode only for the 19 integer forms; no templates yet; LQ, SQ, LWC1, SWC1, LQC2, SQC2 are not decoded; no EE address map, TLB or scratchpad
+modes	partial	ee.cpu.branch	decode only (20 forms); no templates; BC0x, BC1x, BC2x not decoded
+modes	partial	ee.cpu.system	decode only; no templates; SYNC.L and SYNC.P and the EE cache ops have no model
+modes	partial	cop0.8 cop0.12 cop0.13 cop0.14 cop0.30	register slot only; no exception entry, no interrupt delivery, no MTC0 side effects
+modes	partial	cop0.mfc0	MFC0, MTC0, TLB ops and ERET decode with no templates; EI, DI and BC0x are not decoded
+modes	n/a	gs.prim.7	the spec marks it prohibited; hardware behavior is undefined
+modes	n/a	gif.packed.11	the spec leaves descriptor 11 unused

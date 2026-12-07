@@ -1,0 +1,141 @@
+# title: Master System, Game Gear and SG-1000 behaviors: video modes, VDP register bits, timing, CPU interrupts, memory control, cartridge header, sound
+# source: SMS Power! development documents (MediaWiki, no per-page revision footer), retrieved 2026-12-07T06:24Z with curl from https://www.smspower.org/Development/Index and the pages it links: Modes, VDPRegisters, ScanlineCounter, ClockRate, SMS1SMS2VDPs, TilemapMirroring, TecToyVDP, GGVDP, CollisionDetection, Sprites, Tilemap, Palette, VRAMMemoryMap, InstructionSet, Registers, Flags, InterruptMechanism, InterruptVectors, Port3E, CardSlot, RAM, BusSignals, ROMHeader, CodemastersHeader, BIOS, RegionDetection, TVTypeDetection, FMChipDetection, AudioControlPort, YM2413, GameGearStereo, SN76489, IOPortMap, IOPortMapSG, SMSPagingChips (each page is https://www.smspower.org/Development/<Page>)
+# scope: one row per page section or table row of those pages; the Zilog UM0080 manual returned HTTP 403 so Z80 halt, wait-state, refresh and undocumented-flag rows are left out (only the SMS Power Z80 pages are used); GG LCD scaling, hardware modifications, game pages and library pages are left out
+# outside: cpu.halt cpu.refresh cpu.waits input.gg input.lines mem.mapper.detect vdp.sprites.tms
+id	name	group
+vdp.r0.b7	R0 bit 7: Vertical scroll lock (TMS9918a: No effect)	VDP register bits
+vdp.r0.b6	R0 bit 6: Horizontal scroll lock (TMS9918a: No effect)	VDP register bits
+vdp.leftblank	R0 bit 5: Hide leftmost 8 pixels (TMS9918a: No effect)	VDP register bits
+vdp.lineirq	R0 bit 4 IE1: Enable line interrupts (TMS9918a: No effect)	VDP register bits
+vdp.sprshift	R0 bit 3 EC: Shift sprites left 8 pixels (TMS9918a: No effect)	VDP register bits
+vdp.r0.b2	R0 bit 2 M4: Mode 4 enable (TMS9918a: No effect)	VDP register bits
+vdp.r0.b1	R0 bit 1 M3: Extra height enable/TMS9918 mode select (TMS9918a: Select Graphics 2 mode)	VDP register bits
+vdp.r0.b0	R0 bit 0: Sync disable (TMS9918a: Enable external video sync)	VDP register bits
+vdp.r1.b7	R1 bit 7: No effect (TMS9918a: VRAM size select: 1 = 16KB, 0 = 4KB)	VDP register bits
+vdp.r1.b6	R1 bit 6 BLK: Enable display (TMS9918a: Enable display)	VDP register bits
+vdp.frameirq	R1 bit 5 IE0: Enable frame interrupts (TMS9918a: Enable frame interrupts)	VDP register bits
+vdp.r1.b4	R1 bit 4 M1: 224-line mode (TMS9918a: Select Text mode)	VDP register bits
+vdp.r1.b3	R1 bit 3 M2: 240-line mode (TMS9918a: Select Multicolor mode)	VDP register bits
+vdp.r1.b2	R1 bit 2: No effect (TMS9918a: No effect)	VDP register bits
+vdp.r1.b1	R1 bit 1: Tall (tiled, 8x16) sprites (TMS9918a: Large (16x16) sprites)	VDP register bits
+vdp.r1.b0	R1 bit 0: Doubled (stretched) sprites (TMS9918a: Doubled (stretched) sprites)	VDP register bits
+mapper.315-5208	The 315-5208 Paging Chip	mapper
+mapper.315-5235	The 315-5235 Paging Chip	mapper
+mapper.315-5365	The 315-5365 Paging Chip	mapper
+vdp.mode0	M4 M3 M2 M1 = 0 0 0 0: SMS VDP Graphics I; SMS 2/GG VDP Graphics I	VDP modes
+vdp.mode1	M4 M3 M2 M1 = 0 0 0 1: SMS VDP Text; SMS 2/GG VDP Text	VDP modes
+vdp.mode2	M4 M3 M2 M1 = 0 0 1 0: SMS VDP Graphics II; SMS 2/GG VDP Graphics II	VDP modes
+vdp.m0011	M4 M3 M2 M1 = 0 0 1 1: SMS VDP Mode 1+2; SMS 2/GG VDP Mode 1+2	VDP modes
+vdp.mode3	M4 M3 M2 M1 = 0 1 0 0: SMS VDP Multicolor; SMS 2/GG VDP Multicolor	VDP modes
+vdp.m0101	M4 M3 M2 M1 = 0 1 0 1: SMS VDP Mode 1+3; SMS 2/GG VDP Mode 1+3	VDP modes
+vdp.m0110	M4 M3 M2 M1 = 0 1 1 0: SMS VDP Mode 2+3; SMS 2/GG VDP Mode 2+3	VDP modes
+vdp.m0111	M4 M3 M2 M1 = 0 1 1 1: SMS VDP Mode 1+2+3; SMS 2/GG VDP Mode 1+2+3	VDP modes
+vdp.mode4	M4 M3 M2 M1 = 1 0 0 0: SMS VDP Mode 4; SMS 2/GG VDP Mode 4	VDP modes
+vdp.invalid	M4 M3 M2 M1 = 1 0 0 1: SMS VDP Invalid text mode; SMS 2/GG VDP Invalid text mode	VDP modes
+vdp.m1010	M4 M3 M2 M1 = 1 0 1 0: SMS VDP Mode 4; SMS 2/GG VDP Mode 4	VDP modes
+vdp.mode4.224	M4 M3 M2 M1 = 1 0 1 1: SMS VDP Invalid text mode; SMS 2/GG VDP Mode 4 (224-line display)	VDP modes
+vdp.m1100	M4 M3 M2 M1 = 1 1 0 0: SMS VDP Mode 4; SMS 2/GG VDP Mode 4	VDP modes
+vdp.m1101	M4 M3 M2 M1 = 1 1 0 1: SMS VDP Invalid text mode; SMS 2/GG VDP Invalid text mode	VDP modes
+vdp.mode4.240	M4 M3 M2 M1 = 1 1 1 0: SMS VDP Mode 4; SMS 2/GG VDP Mode 4 (240-line display)	VDP modes
+vdp.m1111	M4 M3 M2 M1 = 1 1 1 1: SMS VDP Invalid text mode; SMS 2/GG VDP Mode 4	VDP modes
+vdp.tms.text	Mode 0 ("Text mode")	TMS9918A modes
+vdp.tms.g1	Mode 1 ("Graphics I Mode")	TMS9918A modes
+vdp.tms.g2	Mode 2 ("Graphics II Mode")	TMS9918A modes
+vdp.tms.multi	Mode 3 ("Multicolor Mode")	TMS9918A modes
+vdp.mode4.features	Mode 4 ("SMS mode") features (tilemap, sprites, scrolling, line interrupts, left column masking)	VDP modes
+vdp.ntsc	NTSC 256x192: V counter values 00-DA, D5-FF	VDP timing
+vdp.ntsc.224	NTSC 256x224: V counter values 00-EA, E5-FF	VDP timing
+vdp.ntsc.240	NTSC 256x240: V counter values 00-FF, 00-06	VDP timing
+vdp.pal	PAL 256x192: V counter values 00-F2, BA-FF	VDP timing
+vdp.pal.224	PAL 256x224: V counter values 00-FF, 00-02, CA-FF	VDP timing
+vdp.pal.240	PAL 256x240: V counter values 00-FF, 00-0A, D2-FF	VDP timing
+vdp.ccounter	Scanline Counter	VDP timing
+vdp.clock	Clock Rate	VDP timing
+vdp.rev	SMS1/SMS2 VDPs	VDP
+vdp.rev.mirror	SMS1 name table mirroring (Tilemap Mirroring)	VDP
+vdp.tectoy	Tec Toy VDP	VDP
+vdp.gg	Game Gear VDP: 160x144 window and 12-bit palette (GG mode)	VDP
+vdp.gg.crop	Features affected by display cropping in GG mode	VDP
+vdp.ggms	Game Gear running a Master System cartridge (GG SMS mode port map)	VDP
+vdp.collision	Collision Detection	VDP
+vdp.collision.how	Collision detection: How it works	VDP
+vdp.sprites.size	Sprites: Sprite size	VDP
+vdp.sprites.scaling	Sprites: Sprite scaling	VDP
+vdp.sprites.sat	Sprites: Sprite Attribute Table	VDP
+vdp.sprites.parse	Sprites: Table parsing	VDP
+vdp.sprites	Sprites: up to 64 sprites and 8 per line	VDP
+vdp.tilemap.tileindex	Tilemap entry bit 0 - 8: Tile index (This can range from 0 to 511)	VDP
+vdp.tilemap.hflip	Tilemap entry bit 9: Horizontal flip (When set, the tile graphics will be flipped horizontally)	VDP
+vdp.tilemap.vflip	Tilemap entry bit 10: Vertical flip (When set, the tile graphics will be flipped vertically)	VDP
+vdp.tilemap.palette	Tilemap entry bit 11: Palette (When set, the tile will use the Sprite palette (CRAM $10-$1F))	VDP
+vdp.tilemap.priority	Tilemap entry bit 12: Priority (When set, the tile will be drawn on top of sprites)	VDP
+vdp.tilemap.unused	Tilemap entry bit 13 - 15: Unused (Some games use these bits as flags for collision and damage zones.)	VDP
+vdp.scroll	Tilemap: Scrolling	VDP
+vdp.scroll.h	Tilemap: Horizontal Scrolling	VDP
+vdp.scroll.v	Tilemap: Vertical Scrolling	VDP
+vdp.palette.updates	Palette: Updates after writes	VDP
+vdp.palette.nonlinear	Palette: Nonlinear Blue	VDP
+vdp.palette.legacy	Palette: Legacy Mode palette	VDP
+vdp.palette.legacy.sg1000	Legacy Mode palette: SG-1000/SC-3000	VDP
+vdp.palette.legacy.sms	Legacy Mode palette: Master System/Mark III	VDP
+vdp.palette.legacy.gg	Legacy Mode palette: Game Gear	VDP
+cpu.z80	Z80 instruction set (Instruction Set)	CPU
+cpu.im0	Z80 Interrupt Mode 0	CPU
+cpu.irq	Z80 Interrupt Mode 1	CPU
+cpu.im2	Z80 Interrupt Mode 2	CPU
+cpu.vectors	Interrupt Vectors	CPU
+cpu.regs	Z80 Registers	CPU
+cpu.flags	Z80 Flags	CPU
+mem.control	Port $3E memory control (Port $3E)	memory
+mem.card	Card Slot	memory
+mem.ram	RAM	memory
+mem.bus	Bus Signals	memory
+mem.header	ROM Header	cartridge
+mem.header.region.3	ROM header region $3: SMS Japan	cartridge
+mem.header.region.4	ROM header region $4: SMS Export	cartridge
+mem.header.region.5	ROM header region $5: GG Japan	cartridge
+mem.header.region.6	ROM header region $6: GG Export	cartridge
+mem.header.region.7	ROM header region $7: GG International	cartridge
+mem.header.size.a	ROM header size $a: 8KB	cartridge
+mem.header.size.b	ROM header size $b: 16KB	cartridge
+mem.header.size.c	ROM header size $c: 32KB	cartridge
+mem.header.size.d	ROM header size $d: 48KB	cartridge
+mem.header.size.e	ROM header size $e: 64KB	cartridge
+mem.header.size.f	ROM header size $f: 128KB	cartridge
+mem.header.size.0	ROM header size $0: 256KB	cartridge
+mem.header.size.1	ROM header size $1: 512KB	cartridge
+mem.header.size.2	ROM header size $2: 1MB	cartridge
+mem.cmheader.7fe0	Codemasters header $7fe0: Number of 16KB banks over which to calculate the checksum	cartridge
+mem.cmheader.7fe1	Codemasters header $7fe1: Day	cartridge
+mem.cmheader.7fe2	Codemasters header $7fe2: Month	cartridge
+mem.cmheader.7fe3	Codemasters header $7fe3: Year	cartridge
+mem.cmheader.7fe4	Codemasters header $7fe4: Hour (24 hour clock)	cartridge
+mem.cmheader.7fe5	Codemasters header $7fe5: Minute	cartridge
+mem.cmheader.7fe6	Codemasters header $7fe6: Checksum	cartridge
+mem.cmheader.7fe8	Codemasters header $7fe8: $10000 - checksum	cartridge
+mem.header.tmr	ROM header: TMR SEGA ($7ff0, 8 bytes)	cartridge
+mem.header.reserved	ROM header: Reserved space ($7ff8, 2 bytes)	cartridge
+mem.header.checksum	ROM header: Checksum ($7ffa, 2 bytes)	cartridge
+mem.header.product	ROM header: Product code ($7ffc, 2.5 bytes)	cartridge
+mem.header.version	ROM header: Version ($7ffe, 0.5 bytes)	cartridge
+sys.bios	BIOS (Master System and later Game Gear revisions)	boot
+sys.mark3	Mark III (IOPortMap Mark III columns; FM unit ports $F0-$F2)	system
+sys.sc3000	SC-3000 (IOPortMapSG SC-3000 columns)	system
+sys.region.master	Master System region detection	system
+sys.region.game	Game Gear region detection	system
+sys.tvtype.scanline	TV type detection: Scanline counting	system
+sys.tvtype.frame	TV type detection: Frame length counting	system
+snd.fm.detect	FM Chip Detection	sound
+snd.mute	Audio Control Port mute control (FM and PSG enable)	sound
+snd.fm	YM2413 FM synthesis: channels, slots and instruments	sound
+snd.fm.rhythm	YM2413 Rhythm mode (six melodic plus five rhythm channels)	sound
+snd.gg	Game Gear Stereo	sound
+snd.psg	SN76489: How the SN76489 makes sound	sound
+snd.psg.tone	SN76489: Tone channels	sound
+snd.psg.noise	SN76489: Noise channel	sound
+snd.psg.vol	SN76489: Volume/attenuation	sound
+snd.psg.imperfect	SN76489: The imperfect SN76489	sound
+snd.pwm	SN76489: Playing samples on the PSG	sound
+snd.pwm.simple4bitpcm	Sample playback: Simple 4-bit PCM	sound
+snd.pwm.1bitpcm	Sample playback: 1-bit PCM	sound
+snd.pwm.lookupfor8bitpcm	Sample playback: Lookup for 8-bit PCM	sound

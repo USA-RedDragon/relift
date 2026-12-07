@@ -1,0 +1,132 @@
+# title: Master System, Game Gear and SG-1000 registers: VDP and TMS9918A registers, I/O ports, mapper registers, PSG and FM registers, memory map
+# source: SMS Power! development documents (MediaWiki, no per-page revision footer), retrieved 2026-12-07T06:24Z with curl from https://www.smspower.org/Development/Index and the pages it links: IOPortMap, IOPortMapGG, IOPortMapSG, PeripheralPorts, Joypad, Paddle, LightPhaser, RapidFireUnit, ResetButton, PauseButton, 3DGlasses, Keyboard, MemoryMap, Port3E, Mappers, SMSPagingChips, BIOS, SN76489, YM2413, AudioControlPort, GameGearStereo, VDPRegisters, Palette, VRAMMemoryMap (each page is https://www.smspower.org/Development/<Page>)
+# scope: what those pages list as registers, ports (explicit port rows of the SMS and Game Gear port maps; SG-1000 rows only where a port does something), mapper registers and memory-map rows; left out: YM2413 instrument and channel registers (the page has no register map; only its rhythm-mode table is listed), the TMS9918A status port and VRAM-access timing (no fetched page), the Sega Sports Pad and Handle Controller (page absent from the wiki), 4 Pak mapper, hardware pinouts, service manuals, barcodes, code snippets
+# outside: tms:data tms:r3 tms:r4 tms:r7 tms:status vdp:vramdma ym2413:0x00 ym2413:0x01 ym2413:0x02 ym2413:0x03 ym2413:0x04 ym2413:0x05 ym2413:0x06 ym2413:0x07 ym2413:0x0E ym2413:0x10 ym2413:0x20 ym2413:0x30
+id	name	group
+vdp:r0	Register $00 - Mode Control No. 1	VDP register
+vdp:r1	Register $01 - Mode Control No. 2	VDP register
+vdp:r2	Register $02 - Name Table Base Address	VDP register
+vdp:r3	Register $03 - Color Table Base Address	VDP register
+vdp:r4	Register $04 - Pattern Generator Table Base Address	VDP register
+vdp:r5	Register $05 - Sprite Attribute Table Base Address	VDP register
+vdp:r6	Register $06 - Sprite Pattern Generator Table Base Address	VDP register
+vdp:r7	Register $07 - Overscan/Backdrop Color	VDP register
+vdp:r8	Register $08 - Background X Scroll	VDP register
+vdp:r9	Register $09 - Background Y Scroll	VDP register
+vdp:r10	Register $0A - Line counter	VDP register
+vdp:r11	Register $0B - no effect	VDP register
+vdp:r12	Register $0C - no effect	VDP register
+vdp:r13	Register $0D - no effect	VDP register
+vdp:r14	Register $0E - no effect	VDP register
+vdp:r15	Register $0F - no effect	VDP register
+tms:r0	TMS9918a view of register $00 - Mode Control No. 1	TMS9918A register
+tms:r1	TMS9918a view of register $01 - Mode Control No. 2	TMS9918A register
+tms:vramsize	R1 bit 7: VRAM size select: 1 = 16KB, 0 = 4KB	TMS9918A register
+tms:r2	TMS9918a view of register $02 - Name Table Base Address	TMS9918A register
+tms:r5	TMS9918a view of register $05 - Sprite Attribute Table Base Address	TMS9918A register
+tms:r6	TMS9918a view of register $06 - Sprite Pattern Generator Table Base Address	TMS9918A register
+0x00	0x00: Game Gear write Start Button, read Start Button; SMS write Memory Control, read open bus	Game Gear ports
+0x01	0x01: Game Gear write Serial Port, read Serial Port; SMS write I/O Port Control, read open bus	Game Gear ports
+0x02	0x02: Game Gear write Serial Direction, read Serial Direction; SMS write Memory Control, read open bus	Game Gear ports
+0x03	0x03: Game Gear write Serial Tx, read Serial Tx; SMS write I/O Port Control, read open bus	Game Gear ports
+0x04	0x04: Game Gear write Serial Rx, read Serial Rx; SMS write Memory Control, read open bus	Game Gear ports
+0x05	0x05: Game Gear write Serial Status, read Serial Status; SMS write I/O Port Control, read open bus	Game Gear ports
+0x06	0x06: Game Gear write Stereo, read Stereo; SMS write Memory Control, read open bus	Game Gear ports
+0x3E	0x3E: write Memory Control, read open bus; Game Gear: write Memory Control, read 0xff	ports
+0x3F	0x3F: write I/O Port Control, read open bus; Game Gear: write I/O Port Control, read 0xff	ports
+0x40	0x40: write SN76489, read V Counter	ports
+0x41	0x41: write SN76489, read H Counter	ports
+0x7E	0x7E: write SN76489, read V Counter	ports
+0x7F	0x7F: write SN76489, read H Counter	ports
+0x80	0x80: write VDP Data, read VDP Data	ports
+0x81	0x81: write VDP Control, read VDP Status	ports
+0xBE	0xBE: write VDP Data, read VDP Data	ports
+0xBF	0xBF: write VDP Control, read VDP Status	ports
+0xC0	0xC0: write N/A, read Joypad 1	ports
+0xC1	0xC1: write N/A, read Joypad 2	ports
+0xDC	0xDC: write N/A, read Joypad 1	ports
+0xDD	0xDD: write N/A, read Joypad 2	ports
+0xF0	0xF0: write YM2413 Register, read Joypad 1; Game Gear: write N/A, read 0xff	ports
+0xF1	0xF1: write YM2413 Data, read Joypad 2; Game Gear: write N/A, read 0xff	ports
+0xF2	0xF2: write Audio Control Port, read depends; Game Gear: write N/A, read 0xff	ports
+sg:0x40	0x40: SG-1000 write SN76489, read open bus	SG-1000 ports
+sg:0x41	0x41: SG-1000 write SN76489, read open bus	SG-1000 ports
+sg:0x7E	0x7E: SG-1000 write SN76489, read open bus	SG-1000 ports
+sg:0x7F	0x7F: SG-1000 write SN76489, read open bus	SG-1000 ports
+sg:0x80	0x80: SG-1000 write VDP Data, read VDP Data	SG-1000 ports
+sg:0x81	0x81: SG-1000 write VDP Control, read VDP Status	SG-1000 ports
+sg:0xBE	0xBE: SG-1000 write VDP Data, read VDP Data	SG-1000 ports
+sg:0xBF	0xBF: SG-1000 write VDP Control, read VDP Status	SG-1000 ports
+sg:0xC0	0xC0: SG-1000 write N/A, read Joypad 1	SG-1000 ports
+sg:0xC1	0xC1: SG-1000 write N/A, read Joypad 2	SG-1000 ports
+sg:0xDC	0xDC: SG-1000 write N/A, read Joypad 1	SG-1000 ports
+sg:0xDD	0xDD: SG-1000 write N/A, read Joypad 2	SG-1000 ports
+sg:0xF0	0xF0: SG-1000 write N/A, read Joypad 1	SG-1000 ports
+sg:0xF1	0xF1: SG-1000 write N/A, read Joypad 2	SG-1000 ports
+sg:0xF2	0xF2: SG-1000 write N/A, read Joypad 1	SG-1000 ports
+open	Open bus reads (IOPortMap read columns marked 'open bus')	ports
+pause	Pause Button	peripherals
+reset	Reset Button	peripherals
+pad:joypad	Joypad	peripherals
+pad:paddle	Paddle	peripherals
+pad:phaser	Light Phaser	peripherals
+pad:rapid	Rapid Fire Unit	peripherals
+pad:3d	3D Glasses	peripherals
+sg:ppi	SC-3000 Keyboard (8255 PPI ports A, B, C)	SG-1000 ports
+0x3F:bits	Port $3F: I/O port control bit layout	peripheral ports
+0xDC:bits	Port $DC: I/O port A and B bit layout	peripheral ports
+0xDD:bits	Port $DD: I/O port B and miscellaneous bit layout	peripheral ports
+pad:2	Port B (second controller) pins in ports $DC/$DD	peripherals
+0x0000	$0000-$03ff: ROM (unpaged)	memory
+mem:0x0400	$0400-$3fff: ROM mapper slot 0	memory
+0x4000	$4000-$7fff: ROM mapper slot 1	memory
+0x8000	$8000-$bfff: ROM/RAM mapper slot 2	memory
+0xC000	$c000-$dfff: System RAM	memory
+mem:0xE000	$e000-$ffff: System RAM (mirror)	memory
+mem:0xFFF8	$fff8: 3D glasses control	memory
+mem:0xFFF9	$fff9-$fffb: 3D glasses control (mirrors)	memory
+sg:0x0000	SG-1000 $0000-$bfff: Cartridge (ROM/RAM/etc)	memory
+sg:ram	SG-1000 $c000-$c3ff: System RAM	memory
+sg:ram.mirror	SG-1000 $c400-$ffff: System RAM (mirrored every 1KB)	memory
+sega:0xFFFD	Sega mapper $fffd: ROM bank select for slot 0 ($0000-$3fff)	Sega mapper
+sega:0xFFFE	Sega mapper $fffe: ROM bank select for slot 1 ($4000-$7fff)	Sega mapper
+sega:0xFFFF	Sega mapper $ffff: ROM bank select for slot 2 ($8000-$bfff)	Sega mapper
+sega:0xFFFC	Sega mapper $fffc: RAM mapping and miscellaneous functions (bits: ROM write enable, RAM enables, RAM bank, bank shift)	Sega mapper
+cardram	Cartridge RAM mapping (Sega mapper $fffc bits 2-4)	Sega mapper
+sega:shift	ROM bank shifting ($fffc bits 1-0)	Sega mapper
+sega:romwrite	"ROM Write" enable ($fffc bit 7)	Sega mapper
+cm:0x0000	Codemasters mapper $0000 (mirrors $0001-$3FFF): slot 0 ($0000-$3fff)	Codemasters mapper
+cm:0x4000	Codemasters mapper $4000 (mirrors $4001-$7FFF): slot 1 ($4000-$7fff)	Codemasters mapper
+cm:0x8000	Codemasters mapper $8000 (mirrors $8001-$BFFF): slot 2 ($8000-$bfff)	Codemasters mapper
+cm:ram	Codemasters cartridge RAM (Ernie Els Golf, $4000 bit 7)	Codemasters mapper
+kr:0xA000	Korean mapper $a000: slot 2 bank	Korean mapper
+kr:msx	MSX mapper: 8K ROM bank registers $0000-$0003	Korean mapper
+kr:nemesis	Nemesis mapper: MSX mapper with the last 8K bank at $0000-$1fff	Korean mapper
+kr:janggun	Janggun mapper: 8K banks at $4000, $6000, $8000, $a000 and 16K at $fffe, $ffff	Korean mapper
+bios	BIOS	mapper
+0x3E:bits	Port $3E bit table (expansion, cartridge, card, RAM, BIOS, I/O enables)	ports
+vdp:cram	Palette (color RAM)	VDP
+vdp:vram	VRAM Memory Map	VDP
+vdp:vcounter	V counter, port $7E (Scanline Counter)	VDP
+vdp:hcounter	H counter, port $7F	VDP
+vdp:data	VDP data port, $BE	VDP
+vdp:control	VDP control port, $BF write	VDP
+vdp:status	VDP status port, $BF read	VDP
+psg:tone0.vol	Vol0 (channel 0 attenuation)	PSG (SN76489)
+psg:tone0.freq	Tone0 (channel 0 tone)	PSG (SN76489)
+psg:tone1.vol	Vol1 (channel 1 attenuation)	PSG (SN76489)
+psg:tone1.freq	Tone1 (channel 1 tone)	PSG (SN76489)
+psg:tone2.vol	Vol2 (channel 2 attenuation)	PSG (SN76489)
+psg:tone2.freq	Tone2 (channel 2 tone)	PSG (SN76489)
+psg:noise.vol	Vol3 (channel 3 attenuation)	PSG (SN76489)
+psg:noise.ctrl	Noise (channel 3 noise control)	PSG (SN76489)
+psg:gg.stereo	Game Gear stereo extension, port $06 (bit 0-3 right, 4-7 left)	PSG (SN76489)
+psg:lfsr	The Linear Feedback Shift Register (noise taps, reset on noise write)	PSG (SN76489)
+psg:latch	Latch/data byte format (%1cctdddd, %0-DDDDDD)	PSG (SN76489)
+0xF2:bits	Audio Control Port $F2 bits (counter, SN76489 mute, YM2413 mute)	ports
+ym2413:0x16	Register $16 (rhythm mode setting $20): F-Num LSB for channel 7 (slots 13,16)	YM2413 (FM unit)
+ym2413:0x17	Register $17 (rhythm mode setting $50): F-Num LSB for channel 8 (slots 14,17)	YM2413 (FM unit)
+ym2413:0x18	Register $18 (rhythm mode setting $C0): F-Num LSB for channel 9 (slots 15,19)	YM2413 (FM unit)
+ym2413:0x26	Register $26 (rhythm mode setting $05): Block/F-Num MSB for channel 7	YM2413 (FM unit)
+ym2413:0x27	Register $27 (rhythm mode setting $05): Block/F-Num MSB for channel 8	YM2413 (FM unit)
+ym2413:0x28	Register $28 (rhythm mode setting $01): Block/F-Num MSB for channel 9	YM2413 (FM unit)

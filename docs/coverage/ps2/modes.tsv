@@ -1,0 +1,378 @@
+# title: PlayStation 2 modes: R5900 CPU groups, COP0 COP1 COP2, MMI, GS general registers, GIF tags, VIF and IPU commands, DMAC modes, EE kernel syscalls, IOP modules
+# source: ps2tek, https://psi-rockin.github.io/ps2tek/, retrieved 2026-12-07; the EE Core User's Manual for the instruction groups
+# scope: Every GS general register with its address, the three GIF tag modes and PACKED descriptors, every VIF command and UNPACK format, IPU commands, DMAtag IDs, every EE kernel syscall ps2tek lists, the IOP modules the BIOS carries, and the R5900 instruction classes as groups (the MMI as four sub-opcode groups); VU micro instructions are listed in groups of related instructions, not one row each; the IOP library functions of each module are not enumerated
+id	name	group
+ee.cpu.int	R5900 integer instructions (ALU, shifts, three-operand MULT, DIV, MOVN MOVZ, HI/LO, HI1/LO1, SA moves)	ee.cpu
+ee.cpu.mmi0	MMI0 (PADDW PSUBW PCGTW PMAXW PADDH ... PEXTLW PPACW PEXTLB PPACB PEXT5 PPAC5)	ee.mmi
+ee.cpu.mmi1	MMI1 (PABSW PCEQW PMINW PADSBH PABSH PCEQH PMINH PCEQB PADDUW PSUBUW PEXTUW ... PEXTUB QFSRV)	ee.mmi
+ee.cpu.mmi2	MMI2 (PMADDW PSLLVW PSRLVW PMSUBW PMFHI PMFLO PINTH PMULTW PDIVW PCPYLD PMADDH PHMADH PAND PXOR PMSUBH PHMSBH PEXEH PREVH PMULTH PDIVBW PEXEW PROT3W)	ee.mmi
+ee.cpu.mmi3	MMI3 (PMADDUW PSRAVW PMTHI PMTLO PINTEH PMULTUW PDIVUW PCPYUD POR PNOR PEXCH PCPYH PEXCW)	ee.mmi
+ee.cpu.mmi-misc	MMI top-level (MADD MADDU PLZCW MFHI1 MTHI1 MFLO1 MTLO1 MULT1 MULTU1 DIV1 DIVU1 MADD1 MADDU1 PMFHL PMTHL PSLLH PSRLH PSRAH PSLLW PSRLW PSRAW)	ee.mmi
+ee.cpu.ldst	R5900 loads and stores (LB LH LW LD LQ LWL LDL SB SQ SWL ... LWC1 SWC1 LQC2 SQC2)	ee.cpu
+ee.cpu.branch	R5900 branches and jumps (J JAL JR JALR BEQ BNE BLTZ BGEZ BGTZ BLEZ and the likely forms)	ee.cpu
+ee.cpu.system	SYSCALL BREAK TGE TLT TEQ TNE SYNC CACHE PREF	ee.cpu
+ee.cpu.fpu-instr	COP1 FPU instructions (see the ee.fpu rows)	ee.cpu
+cop0.0	COP0 Index	ee.cop0
+cop0.1	COP0 Random	ee.cop0
+cop0.2	COP0 EntryLo0	ee.cop0
+cop0.3	COP0 EntryLo1	ee.cop0
+cop0.4	COP0 Context	ee.cop0
+cop0.5	COP0 PageMask	ee.cop0
+cop0.6	COP0 Wired	ee.cop0
+cop0.8	COP0 BadVAddr	ee.cop0
+cop0.9	COP0 Count	ee.cop0
+cop0.10	COP0 EntryHi	ee.cop0
+cop0.11	COP0 Compare	ee.cop0
+cop0.12	COP0 Status	ee.cop0
+cop0.13	COP0 Cause	ee.cop0
+cop0.14	COP0 EPC	ee.cop0
+cop0.15	COP0 PRId	ee.cop0
+cop0.16	COP0 Config	ee.cop0
+cop0.23	COP0 BadPAddr	ee.cop0
+cop0.24	COP0 Debug	ee.cop0
+cop0.25	COP0 Perf	ee.cop0
+cop0.28	COP0 TagLo	ee.cop0
+cop0.29	COP0 TagHi	ee.cop0
+cop0.30	COP0 ErrorEPC	ee.cop0
+cop0.mfc0	MFC0, MTC0, TLBR, TLBWI, TLBWR, TLBP, ERET, EI, DI, BC0F, BC0T	ee.cop0
+cop0.exceptions	EE exception entry (vectors 80000000h, 80000180h, BEV, level 2)	ee.cop0
+cop0.timer	COP0 Count and Compare timer interrupt	ee.cop0
+cop0.tlb	EE TLB (48 entries, 4K to 16M pages, scratchpad page)	ee.cop0
+cop0.caches	EE I-cache, D-cache and scratchpad (16 KiB)	ee.cop0
+cop0.perf	EE performance counters (PCCR PCR0 PCR1)	ee.cop0
+ee.fpu.abs.s	COP1 ABS.S	ee.cop1
+ee.fpu.add.s	COP1 ADD.S	ee.cop1
+ee.fpu.adda.s	COP1 ADDA.S	ee.cop1
+ee.fpu.bc1f	COP1 BC1F	ee.cop1
+ee.fpu.bc1fl	COP1 BC1FL	ee.cop1
+ee.fpu.bc1t	COP1 BC1T	ee.cop1
+ee.fpu.bc1tl	COP1 BC1TL	ee.cop1
+ee.fpu.c.eq.s	COP1 C.EQ.S	ee.cop1
+ee.fpu.c.f.s	COP1 C.F.S	ee.cop1
+ee.fpu.c.le.s	COP1 C.LE.S	ee.cop1
+ee.fpu.c.lt.s	COP1 C.LT.S	ee.cop1
+ee.fpu.cfc1	COP1 CFC1	ee.cop1
+ee.fpu.ctc1	COP1 CTC1	ee.cop1
+ee.fpu.cvt.s.w	COP1 CVT.S.W	ee.cop1
+ee.fpu.cvt.w.s	COP1 CVT.W.S	ee.cop1
+ee.fpu.div.s	COP1 DIV.S	ee.cop1
+ee.fpu.lwc1	COP1 LWC1	ee.cop1
+ee.fpu.madd.s	COP1 MADD.S	ee.cop1
+ee.fpu.madda.s	COP1 MADDA.S	ee.cop1
+ee.fpu.max.s	COP1 MAX.S	ee.cop1
+ee.fpu.mfc1	COP1 MFC1	ee.cop1
+ee.fpu.min.s	COP1 MIN.S	ee.cop1
+ee.fpu.mov.s	COP1 MOV.S	ee.cop1
+ee.fpu.msub.s	COP1 MSUB.S	ee.cop1
+ee.fpu.msuba.s	COP1 MSUBA.S	ee.cop1
+ee.fpu.mtc1	COP1 MTC1	ee.cop1
+ee.fpu.mul.s	COP1 MUL.S	ee.cop1
+ee.fpu.mula.s	COP1 MULA.S	ee.cop1
+ee.fpu.neg.s	COP1 NEG.S	ee.cop1
+ee.fpu.rsqrt.s	COP1 RSQRT.S	ee.cop1
+ee.fpu.sqrt.s	COP1 SQRT.S	ee.cop1
+ee.fpu.sub.s	COP1 SUB.S	ee.cop1
+ee.fpu.suba.s	COP1 SUBA.S	ee.cop1
+ee.fpu.swc1	COP1 SWC1	ee.cop1
+ee.fpu.format	EE FPU number format (no NaN or infinity, saturating, round toward zero, flag bits)	ee.cop1
+ee.fpu.fcr31	FCR31 control and status (flags, sticky flags, condition bit)	ee.cop1
+ee.cop2.cfc2	COP2 CFC2	ee.cop2
+ee.cop2.ctc2	COP2 CTC2	ee.cop2
+ee.cop2.qmfc2	COP2 QMFC2	ee.cop2
+ee.cop2.qmtc2	COP2 QMTC2	ee.cop2
+ee.cop2.lqc2	COP2 LQC2	ee.cop2
+ee.cop2.sqc2	COP2 SQC2	ee.cop2
+ee.cop2.bc2f	COP2 BC2F	ee.cop2
+ee.cop2.bc2t	COP2 BC2T	ee.cop2
+ee.cop2.bc2fl	COP2 BC2FL	ee.cop2
+ee.cop2.bc2tl	COP2 BC2TL	ee.cop2
+ee.cop2.macro	VU0 macro mode (COP2 funct instructions: the VU upper and lower sets)	ee.cop2
+vu.up.add	VU upper: ADD ADDi ADDq ADDx..w ADDAx..w ADDA	vu.upper
+vu.up.sub	VU upper: SUB SUBi SUBq SUBx..w SUBA*	vu.upper
+vu.up.mul	VU upper: MUL MULi MULq MULx..w MULA*	vu.upper
+vu.up.madd	VU upper: MADD MADDi MADDq MADDx..w MADDA*	vu.upper
+vu.up.msub	VU upper: MSUB MSUBi MSUBq MSUBx..w MSUBA*	vu.upper
+vu.up.minmax	VU upper: MAX MAXi MAXx..w MINI MINIi MINIx..w	vu.upper
+vu.up.misc	VU upper: ABS CLIP OPMULA OPMSUB NOP	vu.upper
+vu.up.convert	VU upper: FTOI0 FTOI4 FTOI12 FTOI15 ITOF0 ITOF4 ITOF12 ITOF15	vu.upper
+vu.lo.int	VU lower: IADD IADDI IADDIU ISUB ISUBIU IAND IOR	vu.lower
+vu.lo.move	VU lower: MOVE MR32 MFIR MTIR ILWR ISWR LQ LQD LQI SQ SQD SQI ILW ISW	vu.lower
+vu.lo.branch	VU lower: B BAL JR JALR IBEQ IBNE IBLTZ IBGTZ IBLEZ IBGEZ	vu.lower
+vu.lo.div	VU lower: DIV SQRT RSQRT WAITQ	vu.lower
+vu.lo.efu	VU lower: EATAN EATANxy EATANxz EEXP ELENG ERCPR ERLENG ERSADD ERSQRT ESADD ESIN ESQRT ESUM WAITP (VU1)	vu.lower
+vu.lo.flags	VU lower: FCAND FCEQ FCGET FCOR FCSET FMAND FMEQ FMOR FSAND FSEQ FSOR FSSET	vu.lower
+vu.lo.random	VU lower: RGET RINIT RNEXT RXOR	vu.lower
+vu.lo.mscal	VU lower: XGKICK XITOP XTOP (VU1 only), LOI	vu.lower
+vu.lo.mtir	VU lower: MFP (VU1)	vu.lower
+vu.pipeline	VU pipelines (FMAC 4 stage, FDIV, EFU, flag delays, dual issue)	vu.timing
+gs.reg.0x00	PRIM	gs.general
+gs.reg.0x01	RGBAQ	gs.general
+gs.reg.0x02	ST	gs.general
+gs.reg.0x03	UV	gs.general
+gs.reg.0x04	XYZF2	gs.general
+gs.reg.0x05	XYZ2	gs.general
+gs.reg.0x06	TEX0_1	gs.general
+gs.reg.0x07	TEX0_2	gs.general
+gs.reg.0x08	CLAMP_1	gs.general
+gs.reg.0x09	CLAMP_2	gs.general
+gs.reg.0x0A	FOG	gs.general
+gs.reg.0x0C	XYZF3	gs.general
+gs.reg.0x0D	XYZ3	gs.general
+gs.reg.0x14	TEX1_1	gs.general
+gs.reg.0x15	TEX1_2	gs.general
+gs.reg.0x16	TEX2_1	gs.general
+gs.reg.0x17	TEX2_2	gs.general
+gs.reg.0x18	XYOFFSET_1	gs.general
+gs.reg.0x19	XYOFFSET_2	gs.general
+gs.reg.0x1A	PRMODECONT	gs.general
+gs.reg.0x1B	PRMODE	gs.general
+gs.reg.0x1C	TEXCLUT	gs.general
+gs.reg.0x22	SCANMSK	gs.general
+gs.reg.0x34	MIPTBP1_1	gs.general
+gs.reg.0x35	MIPTBP1_2	gs.general
+gs.reg.0x36	MIPTBP2_1	gs.general
+gs.reg.0x37	MIPTBP2_2	gs.general
+gs.reg.0x3B	TEXA	gs.general
+gs.reg.0x3D	FOGCOL	gs.general
+gs.reg.0x3F	TEXFLUSH	gs.general
+gs.reg.0x40	SCISSOR_1	gs.general
+gs.reg.0x41	SCISSOR_2	gs.general
+gs.reg.0x42	ALPHA_1	gs.general
+gs.reg.0x43	ALPHA_2	gs.general
+gs.reg.0x44	DIMX	gs.general
+gs.reg.0x45	DTHE	gs.general
+gs.reg.0x46	COLCLAMP	gs.general
+gs.reg.0x47	TEST_1	gs.general
+gs.reg.0x48	TEST_2	gs.general
+gs.reg.0x49	PABE	gs.general
+gs.reg.0x4A	FBA_1	gs.general
+gs.reg.0x4B	FBA_2	gs.general
+gs.reg.0x4C	FRAME_1	gs.general
+gs.reg.0x4D	FRAME_2	gs.general
+gs.reg.0x4E	ZBUF_1	gs.general
+gs.reg.0x4F	ZBUF_2	gs.general
+gs.reg.0x50	BITBLTBUF	gs.general
+gs.reg.0x51	TRXPOS	gs.general
+gs.reg.0x52	TRXREG	gs.general
+gs.reg.0x53	TRXDIR	gs.general
+gs.reg.0x54	HWREG	gs.general
+gs.reg.0x60	SIGNAL	gs.general
+gs.reg.0x61	FINISH	gs.general
+gs.reg.0x62	LABEL	gs.general
+gs.prim.0	GS primitive point	gs.primitives
+gs.prim.1	GS primitive line	gs.primitives
+gs.prim.2	GS primitive line strip	gs.primitives
+gs.prim.3	GS primitive triangle	gs.primitives
+gs.prim.4	GS primitive triangle strip	gs.primitives
+gs.prim.5	GS primitive triangle fan	gs.primitives
+gs.prim.6	GS primitive sprite	gs.primitives
+gs.prim.7	GS primitive 7 (prohibited)	gs.primitives
+gs.psm.0x00	PSMCT32	gs.pixel-formats
+gs.psm.0x01	PSMCT24	gs.pixel-formats
+gs.psm.0x02	PSMCT16	gs.pixel-formats
+gs.psm.0x0A	PSMCT16S	gs.pixel-formats
+gs.psm.0x13	PSMT8	gs.pixel-formats
+gs.psm.0x14	PSMT4	gs.pixel-formats
+gs.psm.0x1B	PSMT8H	gs.pixel-formats
+gs.psm.0x24	PSMT4HL	gs.pixel-formats
+gs.psm.0x2C	PSMT4HH	gs.pixel-formats
+gs.psm.0x30	PSMZ32	gs.pixel-formats
+gs.psm.0x31	PSMZ24	gs.pixel-formats
+gs.psm.0x32	PSMZ16	gs.pixel-formats
+gs.psm.0x3A	PSMZ16S	gs.pixel-formats
+gs.xfer.hostlocal	Host to local transfer (TRXDIR 0)	gs.behavior
+gs.xfer.localhost	Local to host transfer (TRXDIR 1)	gs.behavior
+gs.xfer.localocal	Local to local transfer (TRXDIR 2)	gs.behavior
+gs.texture	Texture mapping (TEX0 sampling, CLUT, mip levels, filtering)	gs.behavior
+gs.alpha	Alpha blending (ALPHA, PABE, FBA, COLCLAMP)	gs.behavior
+gs.tests	Tests (alpha, destination alpha, depth, scissor)	gs.behavior
+gs.fog	Fog	gs.behavior
+gs.aa1	Antialiasing (AA1 edge coverage)	gs.behavior
+gs.crtc	PCRTC output (two circuits, merge, interlace, FIELD)	gs.behavior
+gs.interrupts	GS interrupts (SIGNAL, FINISH, VSYNC, HSYNC, EDW) in GS_CSR and GS_IMR	gs.behavior
+gif.flg.packed	GIF tag FLG 0 PACKED	gif.tags
+gif.flg.reglist	GIF tag FLG 1 REGLIST	gif.tags
+gif.flg.image	GIF tag FLG 2 IMAGE	gif.tags
+gif.flg.disable	GIF tag FLG 3 (IMAGE alias, disabled)	gif.tags
+gif.packed.0	PACKED descriptor PRIM	gif.packed
+gif.packed.1	PACKED descriptor RGBAQ	gif.packed
+gif.packed.2	PACKED descriptor ST	gif.packed
+gif.packed.3	PACKED descriptor UV	gif.packed
+gif.packed.4	PACKED descriptor XYZF2	gif.packed
+gif.packed.5	PACKED descriptor XYZ2	gif.packed
+gif.packed.6	PACKED descriptor TEX0_1	gif.packed
+gif.packed.7	PACKED descriptor TEX0_2	gif.packed
+gif.packed.8	PACKED descriptor CLAMP_1	gif.packed
+gif.packed.9	PACKED descriptor CLAMP_2	gif.packed
+gif.packed.10	PACKED descriptor FOG	gif.packed
+gif.packed.11	PACKED descriptor 11	gif.packed
+gif.packed.12	PACKED descriptor XYZF3	gif.packed
+gif.packed.13	PACKED descriptor XYZ3	gif.packed
+gif.packed.14	PACKED descriptor A+D	gif.packed
+gif.packed.15	PACKED descriptor NOP	gif.packed
+gif.paths	GIF paths PATH1, PATH2, PATH3 and their arbitration	gif.behavior
+gif.path3mask	PATH3 masking (VIF1 MSKPATH3, GIF_MODE M3R and M3P)	gif.behavior
+gif.eop	GIF tag EOP, PRE and NLOOP handling	gif.behavior
+gif.fifo	GIF FIFO and GIF_STAT status bits	gif.behavior
+vif.cmd.0x00	VIF NOP	vif.commands
+vif.cmd.0x01	VIF STCYCL	vif.commands
+vif.cmd.0x02	VIF OFFSET	vif.commands
+vif.cmd.0x03	VIF BASE	vif.commands
+vif.cmd.0x04	VIF ITOP	vif.commands
+vif.cmd.0x05	VIF STMOD	vif.commands
+vif.cmd.0x06	VIF MSKPATH3	vif.commands
+vif.cmd.0x07	VIF MARK	vif.commands
+vif.cmd.0x10	VIF FLUSHE	vif.commands
+vif.cmd.0x11	VIF FLUSH	vif.commands
+vif.cmd.0x13	VIF FLUSHA	vif.commands
+vif.cmd.0x14	VIF MSCAL	vif.commands
+vif.cmd.0x15	VIF MSCALF	vif.commands
+vif.cmd.0x17	VIF MSCNT	vif.commands
+vif.cmd.0x20	VIF STMASK	vif.commands
+vif.cmd.0x30	VIF STROW	vif.commands
+vif.cmd.0x31	VIF STCOL	vif.commands
+vif.cmd.0x4A	VIF MPG	vif.commands
+vif.cmd.0x50	VIF DIRECT	vif.commands
+vif.cmd.0x51	VIF DIRECTHL	vif.commands
+vif.unpack.0x60	VIF UNPACK S-32	vif.unpack
+vif.unpack.0x61	VIF UNPACK S-16	vif.unpack
+vif.unpack.0x62	VIF UNPACK S-8	vif.unpack
+vif.unpack.0x64	VIF UNPACK V2-32	vif.unpack
+vif.unpack.0x65	VIF UNPACK V2-16	vif.unpack
+vif.unpack.0x66	VIF UNPACK V2-8	vif.unpack
+vif.unpack.0x68	VIF UNPACK V3-32	vif.unpack
+vif.unpack.0x69	VIF UNPACK V3-16	vif.unpack
+vif.unpack.0x6A	VIF UNPACK V3-8	vif.unpack
+vif.unpack.0x6C	VIF UNPACK V4-32	vif.unpack
+vif.unpack.0x6D	VIF UNPACK V4-16	vif.unpack
+vif.unpack.0x6E	VIF UNPACK V4-8	vif.unpack
+vif.unpack.0x6F	VIF UNPACK V4-5	vif.unpack
+vif.unpack.mask	UNPACK write masks (STMASK, STROW, STCOL, STMOD modes)	vif.behavior
+vif.unpack.cycle	UNPACK STCYCL skipping and filling writes	vif.behavior
+vif.dbuf	VIF1 double buffering (BASE, OFFSET, TOPS, ITOP)	vif.behavior
+vif.stall	VIF stalls (I bit, ER0, ER1, FBRST)	vif.behavior
+vif.vu.start	VIF to VU microprogram start (MSCAL, MSCNT) and MPG upload	vif.behavior
+ipu.cmd.0	IPU BCLR	ipu.commands
+ipu.cmd.1	IPU IDEC	ipu.commands
+ipu.cmd.2	IPU BDEC	ipu.commands
+ipu.cmd.3	IPU VDEC	ipu.commands
+ipu.cmd.4	IPU FDEC	ipu.commands
+ipu.cmd.5	IPU SETIQ	ipu.commands
+ipu.cmd.6	IPU SETVQ	ipu.commands
+ipu.cmd.7	IPU CSC	ipu.commands
+ipu.cmd.8	IPU PACK	ipu.commands
+ipu.cmd.9	IPU SETTH	ipu.commands
+dmac.tag.0	DMAtag ID 0 REFE	dmac.chain
+dmac.tag.1	DMAtag ID 1 CNT	dmac.chain
+dmac.tag.2	DMAtag ID 2 NEXT	dmac.chain
+dmac.tag.3	DMAtag ID 3 REF	dmac.chain
+dmac.tag.4	DMAtag ID 4 REFS	dmac.chain
+dmac.tag.5	DMAtag ID 5 CALL	dmac.chain
+dmac.tag.6	DMAtag ID 6 RET	dmac.chain
+dmac.tag.7	DMAtag ID 7 END	dmac.chain
+dmac.normal	DMAC normal mode	dmac.modes
+dmac.interleave	DMAC interleave mode	dmac.modes
+dmac.chain	DMAC chain mode with tag interrupt (TIE) and stack	dmac.modes
+dmac.mfifo	DMAC MFIFO (ring buffer drain to VIF1, GIF or IPU_TO)	dmac.modes
+dmac.stall	DMAC stall control (D_STADR, STS, STD)	dmac.modes
+dmac.spr	Scratchpad DMA (SPR_FROM and SPR_TO)	dmac.modes
+ee.sys.0x01	ResetEE	ee.kernel.syscalls
+ee.sys.0x02	SetGsCrt	ee.kernel.syscalls
+ee.sys.0x04	Exit	ee.kernel.syscalls
+ee.sys.0x05	_ExceptionEpilogue/RFU005	ee.kernel.syscalls
+ee.sys.0x06	LoadExecPS2	ee.kernel.syscalls
+ee.sys.0x07	ExecPS2	ee.kernel.syscalls
+ee.sys.0x10	AddIntcHandler	ee.kernel.syscalls
+ee.sys.0x11	RemoveIntcHandler	ee.kernel.syscalls
+ee.sys.0x12	AddDmacHandler	ee.kernel.syscalls
+ee.sys.0x13	RemoveDmacHandler	ee.kernel.syscalls
+ee.sys.0x14	_EnableIntc	ee.kernel.syscalls
+ee.sys.0x15	_DisableIntc	ee.kernel.syscalls
+ee.sys.0x16	_EnableDmac	ee.kernel.syscalls
+ee.sys.0x17	_DisableDmac	ee.kernel.syscalls
+ee.sys.0x20	CreateThread	ee.kernel.syscalls
+ee.sys.0x21	DeleteThread	ee.kernel.syscalls
+ee.sys.0x22	StartThread	ee.kernel.syscalls
+ee.sys.0x23	ExitThread	ee.kernel.syscalls
+ee.sys.0x24	ExitDeleteThread	ee.kernel.syscalls
+ee.sys.0x25	TerminateThread	ee.kernel.syscalls
+ee.sys.0x26	iTerminateThread	ee.kernel.syscalls
+ee.sys.0x29	ChangeThreadPriority	ee.kernel.syscalls
+ee.sys.0x2A	iChangeThreadPriority	ee.kernel.syscalls
+ee.sys.0x2B	RotateThreadReadyQueue	ee.kernel.syscalls
+ee.sys.0x2C	_iRotateThreadReadyQueue	ee.kernel.syscalls
+ee.sys.0x2D	ReleaseWaitThread	ee.kernel.syscalls
+ee.sys.0x2E	iReleaseWaitThread	ee.kernel.syscalls
+ee.sys.0x2F	GetThreadId	ee.kernel.syscalls
+ee.sys.0x30	ReferThreadStatus	ee.kernel.syscalls
+ee.sys.0x31	iReferThreadStatus	ee.kernel.syscalls
+ee.sys.0x32	SleepThread	ee.kernel.syscalls
+ee.sys.0x33	WakeupThread	ee.kernel.syscalls
+ee.sys.0x34	iWakeupThread	ee.kernel.syscalls
+ee.sys.0x35	CancelWakeupThread	ee.kernel.syscalls
+ee.sys.0x36	iCancelWakeupThread	ee.kernel.syscalls
+ee.sys.0x37	SuspendThread	ee.kernel.syscalls
+ee.sys.0x38	iSuspendThread	ee.kernel.syscalls
+ee.sys.0x39	ResumeThread	ee.kernel.syscalls
+ee.sys.0x3A	iResumeThread	ee.kernel.syscalls
+ee.sys.0x3B	JoinThread	ee.kernel.syscalls
+ee.sys.0x3C	InitMainThread/RFU060	ee.kernel.syscalls
+ee.sys.0x3D	InitHeap/RFU061	ee.kernel.syscalls
+ee.sys.0x3E	EndOfHeap	ee.kernel.syscalls
+ee.sys.0x40	CreateSema	ee.kernel.syscalls
+ee.sys.0x41	DeleteSema	ee.kernel.syscalls
+ee.sys.0x42	SignalSema	ee.kernel.syscalls
+ee.sys.0x43	iSignalSema	ee.kernel.syscalls
+ee.sys.0x44	WaitSema	ee.kernel.syscalls
+ee.sys.0x45	PollSema	ee.kernel.syscalls
+ee.sys.0x46	iPollSema	ee.kernel.syscalls
+ee.sys.0x64	FlushCache	ee.kernel.syscalls
+ee.sys.0x70	GsGetIMR	ee.kernel.syscalls
+ee.sys.0x71	GsPutIMR	ee.kernel.syscalls
+ee.sys.0x73	SetVSyncFlag	ee.kernel.syscalls
+ee.sys.0x74	SetSyscall/RFU116	ee.kernel.syscalls
+ee.sys.0x76	SifDmaStat	ee.kernel.syscalls
+ee.sys.0x77	SifSetDma	ee.kernel.syscalls
+ee.sys.0x78	SifSetDChain	ee.kernel.syscalls
+ee.sys.0x7B	ExecOSD	ee.kernel.syscalls
+ee.sys.0x7D	PSMode	ee.kernel.syscalls
+ee.sys.0x7E	MachineType	ee.kernel.syscalls
+ee.sys.0x7F	GetMemorySize	ee.kernel.syscalls
+ee.sys.negative	Negative syscall numbers (interrupt handler variants run on the current stack)	ee.kernel.syscalls
+iop.mod.iopboot	IOPBOOT	iop.modules.boot
+iop.mod.sysmem	SYSMEM	iop.modules.boot
+iop.mod.loadcore	LOADCORE	iop.modules.boot
+iop.mod.excepman	EXCEPMAN	iop.modules.boot
+iop.mod.intrman	INTRMAN	iop.modules.boot
+iop.mod.ssbusc	SSBUSC	iop.modules.boot
+iop.mod.dmacman	DMACMAN	iop.modules.boot
+iop.mod.timrman	TIMRMAN	iop.modules.boot
+iop.mod.sysclib	SYSCLIB	iop.modules.boot
+iop.mod.heaplib	HEAPLIB	iop.modules.boot
+iop.mod.eeconf	EECONF	iop.modules.boot
+iop.mod.threadman	THREADMAN	iop.modules.boot
+iop.mod.vblank	VBLANK	iop.modules.boot
+iop.mod.ioman	IOMAN	iop.modules.boot
+iop.mod.modload	MODLOAD	iop.modules.boot
+iop.mod.romdrv	ROMDRV	iop.modules.boot
+iop.mod.stdio	STDIO	iop.modules.boot
+iop.mod.sifman	SIFMAN	iop.modules.boot
+iop.mod.igreeting	IGREETING	iop.modules.boot
+iop.mod.sifcmd	SIFCMD	iop.modules.boot
+iop.mod.reboot	REBOOT	iop.modules.boot
+iop.mod.loadfile	LOADFILE	iop.modules.boot
+iop.mod.cdvdman	CDVDMAN	iop.modules.boot
+iop.mod.cdvdfsv	CDVDFSV	iop.modules.boot
+iop.mod.sifinit	SIFINIT	iop.modules.boot
+iop.mod.fileio	FILEIO	iop.modules.boot
+iop.mod.secrman	SECRMAN	iop.modules.boot
+iop.mod.eesync	EESYNC	iop.modules.boot
+iop.mod.libsd	LIBSD	iop.modules.loaded-by-ee
+iop.mod.sio2man	SIO2MAN	iop.modules.loaded-by-ee
+iop.mod.mcman	MCMAN	iop.modules.loaded-by-ee
+iop.mod.mcserv	MCSERV	iop.modules.loaded-by-ee
+iop.mod.padman	PADMAN	iop.modules.loaded-by-ee
+iop.sifrpc	SIF RPC (bind, call, NCMD and SCMD servers, system servers 80000001h and up)	iop.sif
+iop.sifdma	SIF DMA (SIF0 IOP to EE, SIF1 EE to IOP, SifSetDma, SifSetDChain)	iop.sif
+iop.ps1mode	PS1 game mode (the IOP runs as a PS1 with the PS1 GPU, SPU and CD-ROM)	iop.compat
+bios.boot	BIOS boot process (ROM0, ROM1, OSDSYS, ELF loading)	bios

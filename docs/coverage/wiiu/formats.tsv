@@ -1,0 +1,38 @@
+# title: Wii U formats and the CPU, GPU and IOS surfaces a guest needs
+# source: WiiUBrew RPX/RPL, Cafe OS and Latte pages, https://wiiubrew.org/wiki/RPX and https://wiiubrew.org/wiki/Cafe_OS, retrieved 2026-12-06
+# scope: In: the RPX/RPL container and relocation types (the one piece of Wii U code on main, guests/wiiu/formats), and one row for each large missing component. Out: encrypted title formats (relift reads decrypted inputs only).
+id	name	group
+rpx.parse	RPX/RPL ELF container (ET_CAFE 0xFE01)	container
+rpx.sh_deflated	Deflated sections (SHF_DEFLATED, size prefix + zlib)	container
+rpx.sht_exports	SHT_RPL_EXPORTS section	container
+rpx.sht_imports	SHT_RPL_IMPORTS section	container
+rpx.sht_crcs	SHT_RPL_CRCS section (CRC32 per inflated section, checked)	container
+rpx.sht_fileinfo	SHT_RPL_FILEINFO section (text, data, load sizes, SDA bases, stack)	container
+rpx.symtab	ELF symbol table	container
+rpx.load	Image load: relocated sections in address order	loader
+reloc.0	R_PPC_NONE	relocation
+reloc.1	R_PPC_ADDR32	relocation
+reloc.4	R_PPC_ADDR16_LO	relocation
+reloc.5	R_PPC_ADDR16_HI	relocation
+reloc.6	R_PPC_ADDR16_HA	relocation
+reloc.10	R_PPC_REL24	relocation
+reloc.11	R_PPC_REL14	relocation
+reloc.26	R_PPC_REL32	relocation
+reloc.109	R_PPC_EMB_SDA21	relocation
+reloc.251	R_PPC_GHS_REL16_HA	relocation
+reloc.252	R_PPC_GHS_REL16_HI	relocation
+reloc.253	R_PPC_GHS_REL16_LO	relocation
+reloc.68	R_PPC_DTPMOD32	relocation
+reloc.78	R_PPC_DTPREL32	relocation
+reloc.other	any other R_PPC_* type	relocation
+rpx.import_resolve	Import resolution against library exports	loader
+rpx.rpl_deps	Loading dependent RPL libraries (coreinit and the rest)	loader
+rpx.rpl_tls	Thread-local storage setup from the file	loader
+cos.xml	cos.xml / app.xml / meta.xml title metadata	title
+wud.tree	Extracted title tree (code/, content/, meta/) as input	title
+cpu.espresso	Espresso (PowerPC 750CL x3, paired singles) CPU description	cpu
+cpu.espresso.multicore	Three-core scheduling and OSThread affinity	cpu
+gpu.latte	Latte GPU7 (R700-class) command processor and GX2 command buffers	gpu
+ios.ipc	IPC to CAFE-IOS (FS, ACP, MCP, network, USB resources)	ios
+ui.gamepad	GamePad (DRC) screen, touch, sensors, camera, microphone	hardware
+ui.proc_ui	ProcUI foreground and background switching	hardware

@@ -1,0 +1,17 @@
+# title: nds: the entries relift handles only in part (partial) and the spec entries that do not apply (n/a)
+# source: relift's code, read by hand; every other status is derived from the code by relift-coverage
+# scope: one row per table, status and reason, with the ids it applies to (space-separated)
+table	status	ids	note
+modes	n/a	r3d.hires	not part of the spec: a host feature
+modes	n/a	swi.arm9.0x01 swi.arm9.0x02 swi.arm7.0x01 swi.arm7.0x02	spec: jumps to 0 (invalid on the DS); relift answers with RL_NDS_SWI_INVALID
+modes	n/a	swi.arm9.0x07 swi.arm9.0x08	spec: jumps to 0 on the ARM9
+modes	n/a	swi.arm9.0x0A swi.arm7.0x0A	spec: jumps to 0; the GBA's ArcTan2 is gone
+modes	n/a	swi.arm7.0x16 swi.arm7.0x18	spec: the ARM7 BIOS jumps to 0
+modes	n/a	swi.arm9.0x17 swi.arm7.0x17 swi.arm9.0x19 swi.arm7.0x19 swi.arm9.0x1A swi.arm9.0x1B swi.arm9.0x1C swi.arm9.0x1D swi.arm9.0x1E swi.arm7.0x1E	spec: jumps to 0
+modes	partial	swi.arm7.0x1D	returns RL_NDS_SWI_UNKNOWN_RESULT: the boot procedure pointers are not the console's
+modes	partial	swi.bios.rom	HLE only: no BIOS image is read, the ARM7 reads all ones and the ARM9 zeros; code that reads the BIOS bytes gets no data
+registers	partial	arm9:0x04000070	register file stub: the value is kept and read back, nothing uses it (the spec calls it unknown)
+registers	partial	arm7:0x04000120 arm7:0x04000128 arm7:0x04000134	kept as written; no link port is modeled
+registers	partial	arm9:0x040001B0 arm9:0x040001B4 arm9:0x040001B8 arm9:0x040001BA arm7:0x040001B0 arm7:0x040001B4 arm7:0x040001B8 arm7:0x040001BA	accepted and ignored: images are decrypted, KEY1 and KEY2 are transparent
+registers	n/a	arm7:0x04700000	3DS hardware only: a DS program never runs where it exists
+registers	n/a	arm9:0x04FFF000	emulator and devkit debug ports; not console hardware

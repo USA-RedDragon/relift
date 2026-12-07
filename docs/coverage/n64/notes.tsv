@@ -1,0 +1,67 @@
+# title: n64: the entries relift handles only in part (partial) and the spec entries that do not apply (n/a)
+# source: relift's code, read by hand; every other status is derived from the code by relift-coverage
+# scope: one row per table, status and reason, with the ids it applies to (space-separated)
+table	status	ids	note
+modes	n/a	vr4300.cp0.7 vr4300.cp0.21 vr4300.cp0.22 vr4300.cp0.23 vr4300.cp0.24 vr4300.cp0.25 vr4300.cp0.31	Unused in the VR4300; a read returns the latch
+modes	partial	vr4300.cp0.18 vr4300.cp0.19	Stored; the watch exception is never raised
+modes	partial	vr4300.cp0.27 vr4300.cp0.29	Reads 0
+modes	n/a	vr4300.exc.14 vr4300.exc.16 vr4300.exc.17 vr4300.exc.18 vr4300.exc.19 vr4300.exc.20 vr4300.exc.21 vr4300.exc.22 vr4300.exc.24 vr4300.exc.25 vr4300.exc.26 vr4300.exc.27 vr4300.exc.28 vr4300.exc.29 vr4300.exc.30 vr4300.exc.31	The VR4300 assigns no exception to this code
+modes	n/a	vr4300.vector.cache-error	No cache errors occur on the console
+modes	partial	vr4300.tlb.cache-attr	Translation is exact; whether a TLB-mapped page is cached does not change the cache model
+modes	partial	vr4300.quirk.cop0-hazard	The latch of unused registers is kept; hazards between COP0 writes and reads are not
+modes	partial	vr4300.timing	Per-instruction costs plus cache and bus stalls; not a pipeline model
+modes	partial	rsp.pipeline-timing	A cycle model exists; the GAPS entry tracks the stalls it does not cover
+modes	partial	rsp.invalid-instr	A word that does not decode is not lifted; what the hardware does with invalid words is not checked
+modes	partial	rsp.start-halt	Single step is stored and does not step
+modes	partial	rdp.cmd.0x29	Raises the DP interrupt when the list is handed over, not at the console's completion time
+modes	partial	rdp.crash	Reported through the renderer's validation; the console's freeze is approximated
+modes	partial	rdp.exactness	Output is the renderer's, which differs from the reference renderer in rare corner cases
+modes	n/a	vi.type.reserved	Reserved by the spec; no program sets it
+modes	partial	vi.pixel-advance	Passed to the renderer with VI_CTRL; the software path ignores it
+modes	partial	ai.bitrate-regs	Stored only
+modes	partial	si.bus-access	PIF RAM works; PIF ROM reads give 0
+modes	partial	pif.boot.hle	IPL1 and IPL2 are replaced by their end state; IPL3 runs lifted for known variants
+modes	partial	pif.boot.cic-6105	Boot variant known; the checksum check is not computed and the challenge protocol is not answered
+modes	partial	pif.boot.cic-7102	Boot variant known; the checksum check is not computed
+modes	partial	pif.boot.cic-8303	Variant named only; no 64DD
+modes	partial	pif.boot.checksum	Computed for 6101, 6102, 6103 and 6106 only
+modes	n/a	pif.boot.region	A region mismatch cannot occur: relift runs the cartridge on its own region's console
+modes	partial	pif.pak.status-byte	Always reports no pak
+modes	partial	save.eeprom-4k	Selected only when a 512-byte .eep file exists; not found by the game's behavior
+modes	partial	save.flashram-id	One chip ID is answered
+registers	partial	0x00000000	Always 8 MiB (the Expansion Pak size); no 4 MiB console size, no RI-driven sizing, no bank error flags, no RDRAM address swizzle
+registers	partial	0x03F00000 0x03F00004 0x03F00008 0x03F0000C 0x03F00010 0x03F00014 0x03F00018 0x03F0001C 0x03F00020 0x03F00024	Plain storage shared by every module; no device-id matching, no calibration or timing effect, reads give the last write
+registers	partial	0x03F80000	Handled like the per-module range: one storage, no broadcast semantics, reads are not write-only
+registers	partial	0x04040010	The io_full bit is never set and single-step is stored but the RSP is not stepped
+registers	partial	0x04080000	Read while running returns the sampled PC (the console returns garbage); a write does not model the pipeline discard
+registers	n/a	0x040C0000	Unmapped by the RCP: an access freezes the CPU, and no program does one
+registers	partial	0x04100008	Jumps to END when the list is handed over; no incremental fetch timing
+registers	partial	0x0410000C	XBUS, freeze, flush, busy and ready bits are kept, but a list is finished at once, so the busy bits never show a draw in progress
+registers	partial	0x04100010	Counts RSP cycles from the last reset, not the RDP clock
+registers	partial	0x04100014	Clear at once after a list; no counting of busy cycles
+registers	partial	0x04100018	Clear after Sync_Full; no counting of busy cycles
+registers	partial	0x0410001C	Reads 0; no TMEM load counting (the status bit is kept)
+registers	partial	0x04300000	Mode bits and the DP interrupt clear are kept; repeat (init) mode and upper mode have no effect on RDRAM register writes
+registers	n/a	0x04300014 0x0430002C 0x04300038 0x0430003C 0x04600040 0x04600048 0x0460004C 0x04600058 0x0460005C 0x04600060 0x04600070 0x04610000 0x04610500	iQue Player only; not on a retail console
+registers	partial	0x04500014	Stored and read back; it does not change the sample format
+registers	partial	0x04700000	Stored; the boot value is set; no effect on RDRAM timing
+registers	partial	0x04700004 0x04700014	Stored; no effect on RDRAM timing
+registers	partial	0x04700008	Stored; no current control; no effect on RDRAM timing
+registers	partial	0x0470000C 0x04700010	Stored; boot value set; no effect on RDRAM timing
+registers	partial	0x04700018	Stored; no error or over-range flags are ever set; no effect on RDRAM timing
+registers	partial	0x0470001C	Stored; bank status is not computed; no effect on RDRAM timing
+registers	partial	0x1FC00000	Reads give 0; the console's PIF boot is not run, the runtime sets what it leaves
+registers	n/a	0x1FC00800	Reserved, unknown usage; no program uses it
+registers	n/a	0x1FD00000 0x20000000	Unused address range forwarded to the PI bus; no device answers
+registers	partial	0x1FC007FF:0x02	The flag skips the joybus run; the 15-byte challenge is not answered
+registers	n/a	0x1FC007FF:0x10	Sent only by the PIF-ROM boot code, which relift does not run
+registers	n/a	0x1FC007FF:0x20 0x1FC007FF:0x40	Sent only by IPL2 in the PIF boot, which relift does not run
+registers	n/a	0x1FC007FF:0x80	Set by the PIF for IPL1 and IPL2, which relift does not run
+registers	partial	joybus:0x02	Answers as a console with no pak: zeros and the data CRC; no Controller Pak, Rumble Pak or Transfer Pak
+registers	partial	joybus:0x03	Accepts the write and answers the CRC; the data goes nowhere
+registers	n/a	joybus:0x0E joybus:0x10	Reserved by the spec
+registers	n/a	joybus:0x0F	Unknown to the spec; no device uses it
+registers	n/a	joybus:0x14.gba joybus:0x15	GameCube and GBA link command; no N64 device answers it
+registers	n/a	joybus:0x16 joybus:0x55	Unknown to the spec; no device uses them
+registers	n/a	joybus:0x30 joybus:0x40 joybus:0x41 joybus:0x42 joybus:0x43 joybus:0x54	GameCube only
+registers	n/a	0x13FF0000 0x13FF0014	Host debug output, left out by decision; writes there are dropped

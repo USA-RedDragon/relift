@@ -1,0 +1,144 @@
+# title: Game Boy Advance modes, functions and save types
+# source: GBATEK, https://problemkaputt.de/gbatek.htm, retrieved 2026-12-07
+# scope: BG modes and sprite modes, windows, blending, mosaic, DMA timing, timers, sound channels, serial modes, BIOS functions 0x00-0x2A (the BIOS is high-level in relift), backup chips and cartridge devices. Bit-level register fields stay in registers.tsv
+id	name	group
+ppu.mode0	BG mode 0: four text layers	LCD
+ppu.mode1	BG mode 1: two text layers and one affine	LCD
+ppu.mode2	BG mode 2: two affine layers	LCD
+ppu.mode3	BG mode 3: 240x160 15-bit bitmap	LCD
+ppu.mode4	BG mode 4: 240x160 8-bit bitmap, two frames	LCD
+ppu.mode5	BG mode 5: 160x128 15-bit bitmap, two frames	LCD
+ppu.mode6	BG mode 6 (prohibited)	LCD
+ppu.mode7	BG mode 7 (prohibited)	LCD
+ppu.bg.text-size	Text BG sizes 256x256 to 512x512	LCD
+ppu.bg.affine-size	Affine BG sizes 128x128 to 1024x1024 and wrap	LCD
+ppu.bg.color	4-bit and 8-bit tile color, tile flip, palette banks	LCD
+ppu.bg.priority	BG and OBJ priority order	LCD
+ppu.frame-select	Frame select for modes 4 and 5	LCD
+ppu.forceblank	Forced blank	LCD
+ppu.greenswap	Green swap	LCD
+ppu.obj.regular	Regular sprites, all shapes and sizes	LCD
+ppu.obj.affine	Affine sprites and double size	LCD
+ppu.obj.mapping	OBJ tile mapping, 1D and 2D	LCD
+ppu.obj.hblank-free	OBJ processing in HBlank (shorter line budget)	LCD
+ppu.obj.semi-transparent	OBJ mode 1: semi-transparent	LCD
+ppu.obj.window	OBJ mode 2: OBJ window	LCD
+ppu.obj.prohibited	OBJ mode 3 (prohibited)	LCD
+ppu.obj.budget	OBJ cycles per line	LCD
+ppu.window.win0	Window 0	LCD
+ppu.window.win1	Window 1	LCD
+ppu.window.obj	OBJ window	LCD
+ppu.window.outside	Outside window	LCD
+ppu.blend.alpha	Alpha blending	LCD
+ppu.blend.brighten	Brightness increase	LCD
+ppu.blend.darken	Brightness decrease	LCD
+ppu.mosaic.bg	BG mosaic	LCD
+ppu.mosaic.obj	OBJ mosaic	LCD
+ppu.timing	Line timing: 960 dots draw, 272 HBlank, 160 lines plus 68 VBlank	LCD
+ppu.vram-access	CPU access stalls and mirrors of VRAM, PRAM and OAM	LCD
+dma.immediate	DMA start timing: immediately	DMA
+dma.vblank	DMA start timing: VBlank	DMA
+dma.hblank	DMA start timing: HBlank	DMA
+dma.special-fifo	DMA special timing: sound FIFO (DMA1 and DMA2)	DMA
+dma.special-capture	DMA special timing: video capture (DMA3)	DMA
+dma.address-modes	Source and destination increment, decrement, fixed, reload	DMA
+dma.unit	16-bit and 32-bit transfers	DMA
+dma.repeat	Repeat bit	DMA
+dma.irq	End-of-transfer IRQ	DMA
+dma.drq	Game Pak DRQ (DMA3)	DMA
+dma.priority	Channel priority 0 to 3	DMA
+dma.eeprom-size	EEPROM size from the DMA3 length	DMA
+timer.prescaler	Prescaler 1, 64, 256, 1024	Timer
+timer.cascade	Count-up timing (cascade)	Timer
+timer.irq	Overflow IRQ	Timer
+timer.reload	Reload and start latency	Timer
+timer.sound	Overflow clocks the sound FIFOs	Timer
+sound.psg1	Sound channel 1: square with sweep	Sound
+sound.psg2	Sound channel 2: square	Sound
+sound.psg3	Sound channel 3: wave RAM, two banks	Sound
+sound.psg4	Sound channel 4: noise	Sound
+sound.fifo-a	Direct Sound channel A	Sound
+sound.fifo-b	Direct Sound channel B	Sound
+sound.mixer	Mixing, master volume, panning, enable	Sound
+sound.bias	SOUNDBIAS PWM and resolution	Sound
+sio.normal8	SIO Normal mode, 8 bit	Serial
+sio.normal32	SIO Normal mode, 32 bit	Serial
+sio.multi	SIO Multi-Player mode (up to 4 consoles)	Serial
+sio.uart	SIO UART mode	Serial
+sio.joybus	SIO JOY Bus mode	Serial
+sio.gpio	RCNT general purpose mode	Serial
+sio.irq	Serial IRQ	Serial
+sio.multiboot	Multiboot load over the cable (SWI 0x25)	Serial
+sys.halt	Halt (HALTCNT bit 7 = 0)	System
+sys.stop	Stop (HALTCNT bit 7 = 1)	System
+sys.irq	IRQ entry through the BIOS vector and the handler pointer	System
+sys.waitstates	Game Pak wait states and sequential timing	System
+sys.prefetch	Game Pak prefetch buffer	System
+sys.openbus	Open bus reads	System
+sys.bios-read	BIOS region reads	System
+sys.ewram-wait	External work RAM waits and the 0x04000800 control	System
+swi.0x00	SoftReset	BIOS
+swi.0x01	RegisterRamReset	BIOS
+swi.0x02	Halt	BIOS
+swi.0x03	Stop/Sleep	BIOS
+swi.0x04	IntrWait	BIOS
+swi.0x05	VBlankIntrWait	BIOS
+swi.0x06	Div	BIOS
+swi.0x07	DivArm	BIOS
+swi.0x08	Sqrt	BIOS
+swi.0x09	ArcTan	BIOS
+swi.0x0A	ArcTan2	BIOS
+swi.0x0B	CpuSet	BIOS
+swi.0x0C	CpuFastSet	BIOS
+swi.0x0D	GetBiosChecksum	BIOS
+swi.0x0E	BgAffineSet	BIOS
+swi.0x0F	ObjAffineSet	BIOS
+swi.0x10	BitUnPack	BIOS
+swi.0x11	LZ77UnCompWram	BIOS
+swi.0x12	LZ77UnCompVram	BIOS
+swi.0x13	HuffUnComp	BIOS
+swi.0x14	RLUnCompWram	BIOS
+swi.0x15	RLUnCompVram	BIOS
+swi.0x16	Diff8bitUnFilterWram	BIOS
+swi.0x17	Diff8bitUnFilterVram	BIOS
+swi.0x18	Diff16bitUnFilter	BIOS
+swi.0x19	SoundBias	BIOS
+swi.0x1A	SoundDriverInit	BIOS
+swi.0x1B	SoundDriverMode	BIOS
+swi.0x1C	SoundDriverMain	BIOS
+swi.0x1D	SoundDriverVSync	BIOS
+swi.0x1E	SoundChannelClear	BIOS
+swi.0x1F	MidiKey2Freq	BIOS
+swi.0x20	MusicPlayerOpen	BIOS
+swi.0x21	MusicPlayerStart	BIOS
+swi.0x22	MusicPlayerStop	BIOS
+swi.0x23	MusicPlayerContinue	BIOS
+swi.0x24	MusicPlayerFadeOut	BIOS
+swi.0x25	MultiBoot	BIOS
+swi.0x26	HardReset	BIOS
+swi.0x27	CustomHalt	BIOS
+swi.0x28	SoundDriverVSyncOff	BIOS
+swi.0x29	SoundDriverVSyncOn	BIOS
+swi.0x2A	SoundGetJumpList	BIOS
+swi.arm-comment	SWI number in ARM state (comment field bits 16-23)	BIOS
+save.detect	Backup type from the ID strings in the ROM	Backup
+save.none	No backup	Backup
+save.sram	SRAM (and FRAM) 32 KiB	Backup
+save.eeprom512	EEPROM 512 bytes	Backup
+save.eeprom8k	EEPROM 8 KiB	Backup
+save.eeprom.protocol	EEPROM serial read and write stream with busy time	Backup
+save.flash64	Flash 64 KiB	Backup
+save.flash128	Flash 128 KiB with bank switch	Backup
+save.flash.chips	Flash chip ids (Atmel, Panasonic, Macronix, SST, Sanyo)	Backup
+save.flash.commands	Flash commands: id, program, sector and chip erase, bank switch	Backup
+save.flash.atmel-page	Atmel 128-byte page write	Backup
+save.file	Raw .sav image next to the ROM	Backup
+save.dacs	DACS (Nintendo DS-style backup of a few Game Paks)	Backup
+cart.gpio	GPIO port at 0x080000C4	Cartridge
+cart.rtc	Real-time clock (S3511) over GPIO	Cartridge
+cart.solar	Solar sensor over GPIO	Cartridge
+cart.tilt	Tilt sensor at 0x0E008000	Cartridge
+cart.gyro	Gyro sensor over GPIO	Cartridge
+cart.rumble	Rumble over GPIO	Cartridge
+cart.ereader	e-Reader	Cartridge
+cart.header	Cartridge header, logo and complement checks, multiboot detection	Cartridge

@@ -1,0 +1,8 @@
+# title: Wii U conformance suites
+# source: WiiUBrew and the wut repository, retrieved 2026-12-06
+# scope: Public programs that run on a real Wii U and can be compared with a console log. None is wired.
+suite	source	license	status	runs	results	note
+wut samples	https://github.com/devkitPro/wut (samples/ folder), pin a release tag at wiring time	unclear (check per sample: mostly ISC/MIT, wut itself ZLIB-style)	missing	Build each sample with wut and devkitPPC, run on a native Wii U to record the console log; compared against the lifted run once a CPU and coreinit layer exist. No harness yet.		Small programs: console output, threads, memory, GX2 triangle, vpad input, filesystem. First wiring target after a PowerPC CPU: hello and the thread samples.
+wut tests (libwhb and wut test apps)	https://github.com/devkitPro/wut, same repository	unclear	missing	Same as above; console text output compared by lines.		Covers coreinit threading, mutex, message queue, event and alarm behavior.
+Wii U homebrew hello (guests/wiiu/formats fixture)	guests/wiiu/formats/tests/fixture/hello.c (built by build.sh in that folder)	unclear	partial	cargo test -p relift-wiiu-formats parses, loads and checks the fixture RPX; nothing runs it.		Covers the RPX container and relocations only, no instruction runs.
+PowerPC instruction tests (Espresso)	a self-written test ELF set built with devkitPPC; no public Wii U-specific ISA suite is pinned	n/a	missing	Run the same ELF on the oracle emulator and on lifted code, compare register dumps.		Needed before any commercial title: integer, FP, paired singles, atomics (lwarx/stwcx.), SPRs.

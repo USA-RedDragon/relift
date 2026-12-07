@@ -1,0 +1,16 @@
+# title: linux: the entries relift handles only in part (partial) and the spec entries that do not apply (n/a)
+# source: relift's code, read by hand; every other status is derived from the code by relift-coverage
+# scope: one row per table, status and reason, with the ids it applies to (space-separated)
+table	status	ids	note
+syscalls-arm64	n/a	18 42	the kernel returns ENOSYS for this number at all times
+syscalls-arm64	partial	99	accepted and ignored (returns 0); the robust list is not walked at thread exit
+syscalls-arm64	partial	122	validates the mask against the host CPU count and returns; the placement is not changed
+syscalls-arm64	partial	140	keeps one process-wide nice value; no per-thread or per-user targets
+syscalls-arm64	partial	165	fills only the user CPU time; every other field is zero
+syscalls-i386	n/a	17 31 32 35 44 53 56 58 98 112 127 130 134 137 149 167 169 188 189 253 273	the kernel returns ENOSYS for this number at all times
+syscalls-i386	partial	77	fills only the user CPU time; every other field is zero
+syscalls-i386	partial	311	accepted and ignored (returns 0); the robust list is not walked at thread exit
+syscalls-x86_64	partial	98	fills only the user CPU time; every other field is zero
+syscalls-x86_64	n/a	134 156 174 177 178 180 181 182 183 184 185 205 211 212 214 215 236	the kernel returns ENOSYS for this number at all times
+syscalls-x86_64	partial	273	accepted and ignored (returns 0); the robust list is not walked at thread exit
+syscalls-x86_64	n/a	335	used only by the kernel's uprobe return trampoline
