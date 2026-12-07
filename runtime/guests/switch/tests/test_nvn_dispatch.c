@@ -6,6 +6,7 @@
  * control section declares (nvn_compute_shared_words).
  */
 #include "nvn/nvn_priv.h"
+#include "nvn/nvn_module.h"
 #include "nvn/nvn_vk.h"
 #include "nvn/nvn_module.h"
 #include "tc.h"
@@ -788,4 +789,50 @@ TEST(nvn_handle_loads_name_the_ids_their_table_entries_hold)
     CHECK(nvn_vk_flush(&r));
     c->x[0] = pool;
     nvnh_nvnMemoryPoolFinalize(c, m);
+}
+
+/**
+ * A draw that captures transform feedback on the host's path writes its bound buffers and nothing else of guest
+ * memory (Vulkan writes no vertex past a buffer's size; the counters are the runtime's own buffer): the batch holds
+ * the buffers' ranges, and a CPU read of other guest memory does not wait for it.
+ */
+TEST(nvn_xfb_draw_holds_only_its_buffers)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x40000 + hp - 1) / hp * hp, size = 4 * hp, pool = heap + 0x200;
+    uint8_t *m = t_mem();
+    CHECK(nvn_pool_make(pool, at, size, 0));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    if (gpu == at || !g.transform_feedback) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE") || g.transform_feedback);
+        printf("  skipped: no host Vulkan device imports the pool or has transform feedback\n");
+        return;
+    }
+    replay r;
+    memset(&r, 0, sizeof r);
+    nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    r.c = c;
+    r.mem = m;
+    r.st = &st;
+    nvn_module last;
+    memset(&last, 0, sizeof last);
+    snprintf(last.key, sizeof last.key, "xfbtest");
+    last.xfb_mask = 1;
+    last.xfb_stride[0] = 16;
+    st.xfb.on = true;
+    st.xfb.addr[0] = gpu + 0x100;
+    st.xfb.size[0] = 0x200;
+    CHECK(nvn_vk_begin(&r));
+    nvn_xfb_draw x;
+    CHECK_EQ(nvn_xfb_draw_prepare(&r, &last, 0, 3, &x), RL_OK);
+    CHECK_EQ(x.n, 1u);
+    CHECK(nvn_vk_unsettled(nvn_gpu_guest(gpu + 0x100), 0x200));
+    CHECK(!nvn_vk_unsettled(nvn_gpu_guest(gpu + 0x800), 0x10));
+    CHECK(!nvn_vk_unsettled(heap, 0x10));
+    CHECK(nvn_vk_flush(&r));
+    c->x[0] = pool;
+    nvnh_nvnMemoryPoolFinalize(c, t_mem());
 }
