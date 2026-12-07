@@ -116,6 +116,14 @@ CFLAGS_BASE += -DRL_NVN_XLATE -I../gpus/xlate/include
 LDLIBS += $(XLATE_LIB) $(if $(WINDOWS),-lunwind -lws2_32 -lntdll -luserenv -lbcrypt,-ldl)
 endif
 
+# The R700 shader translator (gpus/r700c) the Wii U GX2 layer translates the
+# programs a title draws with: R700_LIB=<path to librelift_gpu_r700c.a> links
+# it. Without it a GX2 draw stops the program with that reason.
+R700_LIB ?=
+ifneq ($(R700_LIB),)
+LDLIBS += $(R700_LIB) $(if $(WINDOWS),-lunwind -lws2_32 -lntdll -luserenv -lbcrypt,-ldl)
+endif
+
 # Include paths per layer: a layer sees itself and the layers below it.
 CORE_INC := -Icore/include -Icore
 ARM64_INC := $(CORE_INC) -Icpus/arm64/include -Icpus/arm64
@@ -137,7 +145,7 @@ ARM32_INC := $(CORE_INC) -Icpus/arm32/include -Icpus/arm32
 MIPS_INC := $(CORE_INC) -Icpus/mips/include -Icpus/mips
 R3000A_INC := $(CORE_INC) -Icpus/r3000a/include -Icpus/r3000a
 PPC_INC := $(CORE_INC) -Icpus/ppc/include -Icpus/ppc
-WIIU_INC := $(PPC_INC) -Iguests/wiiu
+WIIU_INC := $(PPC_INC) -Iguests/wiiu -Igpuapi/vk/gen $(if $(R700_LIB),-DRL_WIIU_R700 -I../gpus/r700c/include)
 R5900_INC := $(CORE_INC) -Icpus/r5900/include -Icpus/r5900
 PS2_INC = $(R5900_INC) -Iguests/ps2 -Iguests/ps2/include
 RSP_INC := $(CORE_INC) -Icpus/rsp/include -Icpus/rsp

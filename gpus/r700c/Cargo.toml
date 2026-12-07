@@ -1,0 +1,26 @@
+[package]
+name = "relift-gpu-r700c"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/USA-RedDragon/relift"
+publish = false
+description = "The R700 (Wii U Latte) shader translator (relift-gpu-r700) behind a C ABI: a static library the Wii U runtime links to translate the programs a title gives GX2"
+
+[workspace]
+
+[lib]
+name = "relift_gpu_r700c"
+crate-type = ["staticlib", "rlib"]
+doctest = false
+
+[dependencies]
+relift-gpu-r700 = { path = "../r700" }
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1

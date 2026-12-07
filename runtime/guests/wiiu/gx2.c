@@ -7,11 +7,11 @@
  * records that the GPU side executes at GX2Flush, GX2DrawDone and
  * GX2SwapScanBuffers. No PM4 stream exists (.work/design/wiiu-gx2-plan.md).
  *
- * The GPU side here is headless and on the CPU: clears and the copy to the
- * scan buffer write guest memory in the surfaces' tiled layouts (surface.c),
- * and a flip can dump the TV or DRC scan buffer as a PNG. Draws are recorded
- * with their register state and counted; rasterizing them waits for the
- * R700 shader translator (gpus/r700, plan step 3).
+ * Clears and the copy to the scan buffer run on the CPU, writing guest
+ * memory in the surfaces' tiled layouts (surface.c), and a flip can dump the
+ * TV or DRC scan buffer as a PNG. Draws are recorded with the register state
+ * the command processor would hold and run on the host's Vulkan device
+ * (gx2_vk.c) into the same guest memory.
  *
  * Settings (environment):
  * - RELIFT_WIIU_TV_SCAN: the TV scan mode GX2GetSystemTVScanMode answers,
@@ -23,6 +23,7 @@
  * - RELIFT_WIIU_VSYNC=free: GX2WaitForVsync does not wait for the 60 Hz timeline.
  */
 #include "gx2.h"
+#include "gx2_gpu.h"
 
 #include "png.h"
 
@@ -443,8 +444,8 @@ typedef struct rec {
     uint32_t at;
     float f[4];
     uint32_t u[8];
-    /** @brief A draw's context registers (0x28000..0x28FFF) and program addresses. */
-    uint32_t *ctx;
+    /** @brief A draw and its state (gx2_gpu.h). */
+    rl_wiiu_draw *draw;
 } rec;
 
 static rec *g_recs;
@@ -709,7 +710,7 @@ static void exec_swap(void)
     uint32_t n = __atomic_add_fetch(&g_flips, 1, __ATOMIC_ACQ_REL);
     g_last_flip_ns = now_ns();
     if (g_log)
-        fprintf(g_log, "flip %u interval %u (draws so far %u, not rasterized)\n", n, g_swap_interval, g_draws);
+        fprintf(g_log, "flip %u interval %u (draws so far %u)\n", n, g_swap_interval, g_draws);
     dump_scan(&g_tv, "tv", n);
     dump_scan(&g_drc, "drc", n);
 }
@@ -733,23 +734,31 @@ static int submit(rl_ctx *c)
         case R_SWAP:
             exec_swap();
             break;
-        case R_DRAW:
+        case R_DRAW: {
+            const rl_wiiu_draw *d = r->draw;
             g_draws++;
             if (g_log && g_draws_logged < 4) {
                 g_draws_logged++;
-                fprintf(g_log, "draw prim %u count %u offset %u instances %u fs 0x%08x vs 0x%08x ps 0x%08x cb0 0x%08x"
-                               " (recorded, not rasterized: no R700 shader translator yet)\n",
-                        r->u[0], r->u[1], r->u[2], r->u[3], r->ctx[(LATTE_SQ_PGM_START_FS - 0x28000) / 4] << 8,
-                        r->ctx[(LATTE_SQ_PGM_START_VS - 0x28000) / 4] << 8, r->ctx[(LATTE_SQ_PGM_START_PS - 0x28000) / 4] << 8,
-                        r->ctx[(LATTE_CB_COLOR_n_BASE(0) - 0x28000) / 4] << 8);
+                fprintf(g_log, "draw prim %u count %u offset %u instances %u%s fs 0x%08x vs 0x%08x ps 0x%08x cb0 0x%08x\n",
+                        d->prim, d->count, d->base_vertex, d->instances, d->indices ? " indexed" : "",
+                        d->ctx[(LATTE_SQ_PGM_START_FS - 0x28000) / 4] << 8,
+                        d->ctx[(LATTE_SQ_PGM_START_VS - 0x28000) / 4] << 8,
+                        d->ctx[(LATTE_SQ_PGM_START_PS - 0x28000) / 4] << 8,
+                        d->ctx[(LATTE_CB_COLOR_n_BASE(0) - 0x28000) / 4] << 8);
             }
-            free(r->ctx);
-            r->ctx = NULL;
+            char why[512];
+            if (rl_wiiu_gpu_draw(d, g_mem, why, sizeof why) != 0)
+                rc = rl_guest_fatal(c, "wiiu", "gx2: draw %u: %s", g_draws, why);
             break;
+        }
         }
     }
     for (uint32_t i = 0; i < g_nrecs; i++)
-        free(g_recs[i].ctx);
+        if (g_recs[i].draw) {
+            free(g_recs[i].draw->indices);
+            free(g_recs[i].draw);
+            g_recs[i].draw = NULL;
+        }
     g_nrecs = 0;
     if (g_log)
         fflush(g_log);
@@ -808,6 +817,7 @@ static uint64_t gx2_init(rl_ctx *c, uint8_t *mem)
     memset(g_reg, 0, sizeof g_reg);
     g_state = 0;
     pthread_mutex_unlock(&g_lock);
+    rl_wiiu_gpu_require();
     if (g_log)
         fprintf(g_log, "init attributes 0x%08x\n", arg(c, 0));
     return c->lr;
@@ -1031,6 +1041,63 @@ static uint64_t gx2_invalidate(rl_ctx *c, uint8_t *mem)
 
 /* ---- GX2: state ---- */
 
+/**
+ * @brief The registers GX2SetupContextStateEx sets in a new context: its register initialisation and
+ * GX2SetDefaultState (values as decaf-emu's GX2 writes them, gx2_contextstate.cpp; fields by the R6xx/R7xx register
+ * guide). Only registers the draws read or check are written; the rest stay zero.
+ */
+static void default_state(void)
+{
+    const uint32_t xy8192 = 8192u | 8192u << 16;
+    reg(LATTE_PA_SC_SCREEN_SCISSOR_TL, 0);
+    reg(LATTE_PA_SC_SCREEN_SCISSOR_TL + 4, xy8192);
+    reg(LATTE_PA_SU_VTX_CNTL, LATTE_PA_SU_VTX_CNTL__PIX_CENTER(1) | LATTE_PA_SU_VTX_CNTL__ROUND_MODE(0) |
+                                  LATTE_PA_SU_VTX_CNTL__QUANT_MODE(5));
+    reg(LATTE_PA_CL_VTE_CNTL, 0x3Fu | LATTE_PA_CL_VTE_CNTL__VTX_W0_FMT(1));
+    reg(LATTE_PA_CL_NANINF_CNTL, 0);
+    reg(LATTE_PA_SC_WINDOW_OFFSET, 0);
+    reg(LATTE_PA_SC_WINDOW_SCISSOR_TL, LATTE_PA_SC_WINDOW_SCISSOR_TL__WINDOW_OFFSET_DISABLE(1));
+    reg(LATTE_PA_SC_WINDOW_SCISSOR_TL + 4, xy8192);
+    reg(LATTE_PA_SC_VPORT_SCISSOR_n_TL(0), LATTE_PA_SC_WINDOW_SCISSOR_TL__WINDOW_OFFSET_DISABLE(1));
+    reg(LATTE_PA_SC_VPORT_SCISSOR_n_TL(0) + 4, xy8192);
+    reg(LATTE_PA_SC_CLIPRECT_RULE, LATTE_PA_SC_CLIPRECT_RULE__CLIP_RULE(0xFFFF));
+    /* GX2SetDepthStencilControl(TRUE, TRUE, LESS, FALSE, FALSE, ALWAYS, REPLACE x3, ALWAYS, REPLACE x3). */
+    reg(LATTE_DB_DEPTH_CONTROL,
+        LATTE_DB_DEPTH_CONTROL__Z_ENABLE(1) | LATTE_DB_DEPTH_CONTROL__Z_WRITE_ENABLE(1) |
+            LATTE_DB_DEPTH_CONTROL__ZFUNC(1) | LATTE_DB_DEPTH_CONTROL__STENCILFUNC(7) |
+            LATTE_DB_DEPTH_CONTROL__STENCILFAIL(2) | LATTE_DB_DEPTH_CONTROL__STENCILZPASS(2) |
+            LATTE_DB_DEPTH_CONTROL__STENCILZFAIL(2) | LATTE_DB_DEPTH_CONTROL__STENCILFUNC_BF(7) |
+            LATTE_DB_DEPTH_CONTROL__STENCILFAIL_BF(2) | LATTE_DB_DEPTH_CONTROL__STENCILZPASS_BF(2) |
+            LATTE_DB_DEPTH_CONTROL__STENCILZFAIL_BF(2));
+    /* GX2SetPolygonControl(CCW, no culling, triangles front and back, no offsets). */
+    reg(LATTE_PA_SU_SC_MODE_CNTL, LATTE_PA_SU_SC_MODE_CNTL__POLYMODE_FRONT_PTYPE(2) |
+                                      LATTE_PA_SU_SC_MODE_CNTL__POLYMODE_BACK_PTYPE(2));
+    /* GX2SetStencilMask(0xff, 0xff, 1, 0xff, 0xff, 1). */
+    reg(LATTE_DB_STENCILREFMASK, LATTE_DB_STENCILREFMASK__STENCILREF(1) | LATTE_DB_STENCILREFMASK__STENCILMASK(0xFF) |
+                                     LATTE_DB_STENCILREFMASK__STENCILWRITEMASK(0xFF));
+    reg(LATTE_DB_STENCILREFMASK_BF, LATTE_DB_STENCILREFMASK_BF__STENCILREF_BF(1) |
+                                        LATTE_DB_STENCILREFMASK_BF__STENCILMASK_BF(0xFF) |
+                                        LATTE_DB_STENCILREFMASK_BF__STENCILWRITEMASK_BF(0xFF));
+    /* GX2SetAlphaTest(FALSE, LESS, 0). */
+    reg(LATTE_SX_ALPHA_TEST_CONTROL, LATTE_SX_ALPHA_TEST_CONTROL__ALPHA_FUNC(1));
+    reg(LATTE_SX_ALPHA_REF, 0);
+    /* GX2SetTargetChannelMasks(RGBA x8), GX2SetColorControl(COPY, 0, FALSE, TRUE). */
+    reg(LATTE_CB_TARGET_MASK, 0xFFFFFFFFu);
+    reg(LATTE_CB_COLOR_CONTROL, LATTE_CB_COLOR_CONTROL__ROP3(0xCC));
+    /* GX2SetBlendControl(target, SRC_ALPHA, INV_SRC_ALPHA, ADD, TRUE, SRC_ALPHA, INV_SRC_ALPHA, ADD) for each. */
+    for (uint32_t i = 0; i < 8; i++)
+        reg(LATTE_CB_BLEND_n_CONTROL(i),
+            LATTE_CB_BLEND_CONTROL__COLOR_SRCBLEND(4) | LATTE_CB_BLEND_CONTROL__COLOR_DESTBLEND(5) |
+                LATTE_CB_BLEND_CONTROL__ALPHA_SRCBLEND(4) | LATTE_CB_BLEND_CONTROL__ALPHA_DESTBLEND(5) |
+                LATTE_CB_BLEND_CONTROL__SEPARATE_ALPHA_BLEND(1));
+    reg(LATTE_CB_BLEND_RED, 0);
+    reg(LATTE_CB_BLEND_GREEN, 0);
+    reg(LATTE_CB_BLEND_BLUE, 0);
+    reg(LATTE_CB_BLEND_ALPHA, 0);
+    /* GX2SetRasterizerClipControl(TRUE, TRUE). */
+    reg(LATTE_PA_CL_CLIP_CNTL, 0);
+}
+
 static uint64_t gx2_setup_context_state(rl_ctx *c, uint8_t *mem)
 {
     g_mem = mem;
@@ -1038,6 +1105,7 @@ static uint64_t gx2_setup_context_state(rl_ctx *c, uint8_t *mem)
     pthread_mutex_lock(&g_lock);
     memset(mem + s, 0, 0xA100);
     g_state = s;
+    default_state();
     pthread_mutex_unlock(&g_lock);
     return c->lr;
 }
@@ -1183,12 +1251,33 @@ static uint64_t gx2_calc_fetch_size(rl_ctx *c, uint8_t *mem)
     return c->lr;
 }
 
-/** @brief The attribute streams of each fetch shader GX2InitFetchShaderEx made, by program address (for the translator). */
-static struct fetch_rec {
-    uint32_t program, count;
-    uint8_t attribs[32][0x20];
-} *g_fetch;
-static uint32_t g_nfetch;
+/** @brief An R700 SQ DATA_FORMAT and its size in bytes for a GX2 attribute format's type (low 5 bits); 0 for none. */
+static uint32_t attrib_data_format(uint32_t type, uint32_t *bytes)
+{
+    static const uint8_t df[20] = {1, 2, 5, 6, 7, 13, 14, 15, 16, 22, 26, 27, 29, 30, 31, 32, 47, 48, 34, 35};
+    static const uint8_t sz[20] = {1, 1, 2, 2, 2, 4, 4, 4, 4, 4, 4, 4, 8, 8, 8, 8, 12, 12, 16, 16};
+    if (type >= 20)
+        return 0;
+    *bytes = sz[type];
+    return df[type];
+}
+
+/** @brief The ENDIAN_SWAP GX2's default (GX2_ENDIAN_SWAP_DEFAULT) gives a format: by its element size. */
+static uint32_t attrib_default_swap(uint32_t type)
+{
+    switch (type) {
+    case 0x00: case 0x01: case 0x04: case 0x0A: return 0; /* 8-bit elements: none */
+    case 0x02: case 0x03: case 0x07: case 0x08: case 0x0E: case 0x0F: return 1; /* 16-bit: 8IN16 */
+    default: return 2; /* 32-bit: 8IN32 */
+    }
+}
+
+/** @brief Stores a GPU word (little-endian in memory, as the GPU reads program words). */
+static void st_gpu(uint8_t *mem, uint32_t a, uint32_t v)
+{
+    for (int i = 0; i < 4; i++)
+        mem[a + i] = (uint8_t)(v >> (8 * i));
+}
 
 static uint64_t gx2_init_fetch_shader(rl_ctx *c, uint8_t *mem)
 {
@@ -1198,24 +1287,48 @@ static uint64_t gx2_init_fetch_shader(rl_ctx *c, uint8_t *mem)
         return (uint64_t)rl_guest_fatal(c, "wiiu", "gx2: GX2InitFetchShaderEx with tessellation is not implemented");
     if (n > 32)
         return (uint64_t)rl_guest_fatal(c, "wiiu", "gx2: fetch shader of %u attributes", n);
+    /*
+     * The program GX2 builds (R700 ISA §10: CF_WORD0/1, VTX_WORD0..2): one VTX_TC clause per 16 attributes, then a
+     * RETURN, then the vertex fetches from the next 16-byte boundary, one SEMANTIC fetch per attribute stream
+     * (semantic = its location) from attribute buffer `buffer` (fetch resource 160 + buffer of the vertex stage),
+     * indexed by R0.x for vertex data or by R0.w (the instance) for instance data with divisor 1.
+     */
     uint32_t cf = (n + 15) / 16 + 1, size = 16 * n + ((8 * cf + 15) & ~15u);
-    /* The R700 fetch program words wait for the shader assembler (plan step 3); the streams are kept here. */
+    uint32_t fetch_at = (8 * cf + 15) & ~15u;
     memset(mem + buf, 0, size);
-    pthread_mutex_lock(&g_lock);
-    g_fetch = realloc(g_fetch, (g_nfetch + 1) * sizeof *g_fetch);
-    if (!g_fetch)
-        abort();
-    struct fetch_rec *f = &g_fetch[g_nfetch++];
-    f->program = buf;
-    f->count = n;
-    memcpy(f->attribs, mem + attribs, (size_t)n * 0x20);
     uint32_t divisors[2] = {0, 0}, ndiv = 0;
     for (uint32_t i = 0; i < n; i++) {
-        uint32_t d = ld(attribs + 0x20 * i + 0x14);
-        if (d > 1 && ndiv < 2 && d != divisors[0])
-            divisors[ndiv++] = d;
+        uint32_t a = attribs + 0x20 * i;
+        uint32_t loc = ld(a + 0x00), buffer = ld(a + 0x04), offset = ld(a + 0x08), format = ld(a + 0x0C);
+        uint32_t itype = ld(a + 0x10), divisor = ld(a + 0x14), mask = ld(a + 0x18), swap = ld(a + 0x1C);
+        uint32_t bytes, df = attrib_data_format(format & 0x1F, &bytes);
+        if (!df || buffer >= 16)
+            return (uint64_t)rl_guest_fatal(c, "wiiu", "gx2: fetch shader attribute of format 0x%x, buffer %u", format,
+                                            buffer);
+        uint32_t fetch_type = 0, sel_x = 0; /* VERTEX_DATA from R0.x */
+        if (itype) {
+            if (divisor != 1)
+                return (uint64_t)rl_guest_fatal(c, "wiiu", "gx2: instance attribute with divisor %u", divisor);
+            fetch_type = 1; /* INSTANCE_DATA */
+            sel_x = 3;      /* R0.w, the instance */
+        }
+        uint32_t num = (format & 0x800) ? 2 : (format & 0x100) ? 1 : 0; /* SCALED, INT, NORM */
+        uint32_t comp = (format & 0x200) ? 1 : 0;                       /* SIGNED */
+        uint32_t endian = (swap & 3) == 3 ? attrib_default_swap(format & 0x1F) : (swap & 3);
+        uint32_t w0 = 1u /* SEMANTIC */ | fetch_type << 5 | (160u + buffer) << 8 | sel_x << 24 | (bytes - 1) << 26;
+        uint32_t w1 = (loc & 0xFF) | (mask >> 24 & 7) << 9 | (mask >> 16 & 7) << 12 | (mask >> 8 & 7) << 15 |
+                      (mask & 7) << 18 | df << 22 | num << 28 | comp << 30;
+        uint32_t w2 = (offset & 0xFFFF) | endian << 16 | 1u << 19 /* MEGA_FETCH */;
+        st_gpu(mem, buf + fetch_at + 16 * i + 0, w0);
+        st_gpu(mem, buf + fetch_at + 16 * i + 4, w1);
+        st_gpu(mem, buf + fetch_at + 16 * i + 8, w2);
     }
-    pthread_mutex_unlock(&g_lock);
+    for (uint32_t k = 0; k + 1 < cf; k++) {
+        uint32_t m = n - 16 * k < 16 ? n - 16 * k : 16;
+        st_gpu(mem, buf + 8 * k, (fetch_at + 16 * 16 * k) / 8);
+        st_gpu(mem, buf + 8 * k + 4, ((m - 1) & 7) << 10 | ((m - 1) >> 3 & 1) << 19 | 3u << 23 /* VTX_TC */);
+    }
+    st_gpu(mem, buf + 8 * (cf - 1) + 4, 20u << 23 /* RETURN */ | 1u << 31 /* BARRIER */);
     st(fs + 0x00, 0);              /* type: no tessellation */
     st(fs + 0x04, 0);              /* sq_pgm_resources_fs: no GPRs */
     st(fs + 0x08, size);
@@ -1313,42 +1426,74 @@ static void set_attrib_buffer(uint32_t index, uint32_t size, uint32_t stride, ui
     reg(r + 0x18, 3u << 30); /* SQ_TEX_VTX_VALID_BUFFER */
 }
 
-static void draw_record(uint32_t mode, uint32_t count, uint32_t offset, uint32_t instances, uint32_t indices,
-                        uint32_t index_type)
+/**
+ * @brief Records a draw with the state the command processor would hold for it. An immediate index list is copied
+ * now, as GX2 copies it into the command buffer; index types (GX2IndexType): 0 U16_LE, 1 U32_LE, 4 U16, 9 U32.
+ */
+static int draw_record(rl_ctx *c, uint32_t mode, uint32_t count, uint32_t offset, uint32_t instances, uint32_t indices,
+                       uint32_t index_type)
 {
     reg(LATTE_SQ_VTX_BASE_VTX_LOC, offset);
     reg(LATTE_VGT_PRIMITIVE_TYPE, mode);
     reg(LATTE_VGT_DMA_NUM_INSTANCES, instances);
     reg(LATTE_VGT_NUM_INDICES, count);
-    rec *r = rec_new(R_DRAW);
-    r->u[0] = mode;
-    r->u[1] = count;
-    r->u[2] = offset;
-    r->u[3] = instances;
-    r->u[4] = indices;
-    r->u[5] = index_type;
-    r->ctx = malloc(0x1000);
-    if (!r->ctx)
+    rl_wiiu_draw *d = calloc(1, sizeof *d);
+    if (!d)
         abort();
-    memcpy(r->ctx, &g_reg[0x28000 / 4], 0x1000);
+    memcpy(d->ctx, &g_reg[0x28000 / 4], sizeof d->ctx);
+    memcpy(d->ps_consts, &g_reg[LATTE_SQ_ALU_CONSTANT0_0 / 4], sizeof d->ps_consts);
+    memcpy(d->vs_consts, &g_reg[LR_SQ_ALU_CONSTANT0_256 / 4], sizeof d->vs_consts);
+    for (uint32_t i = 0; i < RL_GX2_ATTRIB_BUFFERS; i++)
+        memcpy(d->attrib[i], &g_reg[(LATTE_SQ_VTX_CONSTANT_WORD0_0 + 4 * 7 * (LR_VS_ATTRIB_RESOURCE_0 + i)) / 4],
+               sizeof d->attrib[i]);
+    d->base_vertex = offset;
+    d->start_instance = g_reg[LATTE_SQ_VTX_START_INST_LOC / 4];
+    d->prim = mode;
+    d->count = count;
+    d->instances = instances;
+    if (indices) {
+        d->indices = malloc(4ull * (count ? count : 1));
+        if (!d->indices)
+            abort();
+        for (uint32_t i = 0; i < count; i++) {
+            switch (index_type) {
+            case 0: d->indices[i] = g_mem[indices + 2 * i] | (uint32_t)g_mem[indices + 2 * i + 1] << 8; break;
+            case 4: d->indices[i] = (uint32_t)g_mem[indices + 2 * i] << 8 | g_mem[indices + 2 * i + 1]; break;
+            case 1: memcpy(&d->indices[i], g_mem + indices + 4 * i, 4); break;
+            case 9: d->indices[i] = ld(indices + 4 * i); break;
+            default:
+                free(d->indices);
+                free(d);
+                return rl_guest_fatal(c, "wiiu", "gx2: index type %u", index_type);
+            }
+            if (d->indices[i] == 0xFFFFFFFFu) {
+                free(d->indices);
+                free(d);
+                return rl_guest_fatal(c, "wiiu", "gx2: an index list with the restart index");
+            }
+        }
+    }
+    rec *r = rec_new(R_DRAW);
+    r->draw = d;
+    return 0;
 }
 
 static uint64_t gx2_draw_ex(rl_ctx *c, uint8_t *mem)
 {
     g_mem = mem;
     pthread_mutex_lock(&g_lock);
-    draw_record(arg(c, 0), arg(c, 1), arg(c, 2), arg(c, 3), 0, 0);
+    int rc = draw_record(c, arg(c, 0), arg(c, 1), arg(c, 2), arg(c, 3), 0, 0);
     pthread_mutex_unlock(&g_lock);
-    return c->lr;
+    return done(c, rc);
 }
 
 static uint64_t gx2_draw_indexed_immediate_ex(rl_ctx *c, uint8_t *mem)
 {
     g_mem = mem;
     pthread_mutex_lock(&g_lock);
-    draw_record(arg(c, 0), arg(c, 1), arg(c, 4), arg(c, 5), arg(c, 3), arg(c, 2));
+    int rc = draw_record(c, arg(c, 0), arg(c, 1), arg(c, 4), arg(c, 5), arg(c, 3), arg(c, 2));
     pthread_mutex_unlock(&g_lock);
-    return c->lr;
+    return done(c, rc);
 }
 
 /* ---- GX2: clears ---- */
