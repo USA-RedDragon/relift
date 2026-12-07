@@ -78,6 +78,14 @@ void rl_wiiu_image_free(rl_wiiu_image *im);
 
 /** @brief The host function that implements coreinit's import name, or NULL. */
 rl_fn rl_wiiu_coreinit_find(const char *name);
+/** @brief The name behind a dynamic export stub at pc, or NULL. */
+const char *rl_wiiu_dyn_name(uint32_t pc);
+/** @brief Binds the pool of dynamic export stubs (OSDynLoad_FindExport); 0 or -1. */
+int rl_wiiu_dyn_init(void);
+/** @brief The thread layer's host function for a coreinit import name, or NULL. */
+rl_fn rl_wiiu_threads_find(const char *name);
+/** @brief Makes the calling thread the main thread at guest address `at` (the OSThread) on the main core. */
+int rl_wiiu_threads_init(rl_ctx *c, uint8_t *mem, uint32_t at, uint32_t stack_top, uint32_t stack_size, uint32_t sysinfo);
 /** @brief Sets up coreinit's state in the address space (the heaps, the main thread's OSThread); 0 or -1. */
 int rl_wiiu_coreinit_init(rl_ctx *c, uint8_t *mem);
 

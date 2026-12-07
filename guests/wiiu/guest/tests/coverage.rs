@@ -25,17 +25,22 @@ fn table() -> BTreeSet<String> {
 }
 
 fn bound() -> BTreeSet<String> {
-    let src = std::fs::read_to_string(format!("{ROOT}/runtime/guests/wiiu/coreinit.c"))
-        .expect("reads coreinit.c");
-    let tab = src
-        .split("g_fns[] = {")
-        .nth(1)
-        .and_then(|s| s.split("};").next())
-        .expect("the function table");
-    tab.lines()
-        .filter_map(|l| l.trim().strip_prefix("{\"")?.split('"').next())
-        .map(str::to_owned)
-        .collect()
+    let mut names = BTreeSet::new();
+    for file in ["coreinit.c", "threads.c"] {
+        let src = std::fs::read_to_string(format!("{ROOT}/runtime/guests/wiiu/{file}"))
+            .unwrap_or_else(|e| panic!("reads {file}: {e}"));
+        let tab = src
+            .split("g_fns[] = {")
+            .nth(1)
+            .and_then(|s| s.split("};").next())
+            .unwrap_or_else(|| panic!("the function table of {file}"));
+        names.extend(
+            tab.lines()
+                .filter_map(|l| l.trim().strip_prefix("{\"")?.split('"').next())
+                .map(str::to_owned),
+        );
+    }
+    names
 }
 
 #[test]

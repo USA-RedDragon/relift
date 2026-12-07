@@ -103,7 +103,7 @@ int rl_wiiu_main(const rl_unit *unit, const uint8_t *bytes, size_t len)
         return 6;
     g_imports = im.imp;
     g_nimports = im.nimp;
-    if (bind_imports(&im, mem) != 0)
+    if (bind_imports(&im, mem) != 0 || rl_wiiu_dyn_init() != 0)
         return 7;
     struct rl_thread *t = rl_thread_alloc();
     if (!t)
