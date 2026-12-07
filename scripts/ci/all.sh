@@ -188,6 +188,7 @@ main() {
       tests-relift-[12]) wf=ci.yaml:tests-relift ;;
       tests-i386-corpus-*) wf=ci.yaml:tests-i386-corpus ;;
       tests-workspace-*) wf=ci.yaml:tests-workspace ;;
+      windows-corpus-*) wf=ci.yaml:windows-corpus ;;
       lint | tests-x86 | tests-gb-devices | tests-gpu-xlate | tests-gpuapi | tests-relift | mesh-kat | windows-lavapipe | windows-corpus | nds-timing-sdk | docs | gb-corpus | gb-cdev | z80-sst | z80-zexdoc | generated | workflows | appimage) wf=ci.yaml:$1 ;;
       mac-runtime-tests) wf=runtime.yaml:c-tests ;;
       mac-tests-workspace-*) wf=ci.yaml:macos-workspace ;;
@@ -263,7 +264,7 @@ main() {
       # Local only: every i386 program in the cold mode, one part (no hosted job: it takes longer than 15 minutes).
       i386-corpus-cold) I386_MODES=cold "$ROOT/scripts/ci/tests-i386-corpus.sh" 1 1 ;;
       windows-lavapipe) "$ROOT/scripts/ci/windows-corpus-docker.sh" lavapipe ;;
-      windows-corpus) "$ROOT/scripts/ci/windows-corpus-docker.sh" all ;;
+      windows-corpus-*) "$ROOT/scripts/ci/windows-corpus-docker.sh" corpus "${1#windows-corpus-}/2" ;;
       cross-gba-*) "$ROOT/scripts/ci/gbcross.sh" "${1#cross-gba-}" --guest gba --jobs 4 ;;
       cross-n64-*) "$ROOT/scripts/ci/gbcross.sh" "${1#cross-n64-}" --guest n64 --jobs 4 ;;
       cross-sms-*) "$ROOT/scripts/ci/gbcross.sh" "${1#cross-sms-}" --guest sms --jobs 4 ;;

@@ -10,10 +10,12 @@
 # $CI_WORK/windows-corpus-home): a new folder is a cold run, lavapipe's folder
 # plus relift is what the corpus job gets from its artifacts.
 #   all       both, one after the other (all.sh runs the corpus job so)
-# Usage: [RELIFT=path] [WINDOWS_CORPUS_HOME=dir] windows-corpus-docker.sh lavapipe|corpus|all
+# PART/PARTS (such as 1/2) as the second argument runs only that part of the corpus, as the workflow's matrix does.
+# Usage: [RELIFT=path] [WINDOWS_CORPUS_HOME=dir] windows-corpus-docker.sh lavapipe|corpus|all [PART/PARTS]
 . "$(dirname "$0")/lib.sh"
 
-stage=${1:?usage: windows-corpus-docker.sh lavapipe|corpus|all}
+stage=${1:?usage: windows-corpus-docker.sh lavapipe|corpus|all [PART/PARTS]}
+part=${2:-}
 case $stage in lavapipe | corpus | all) ;; *) echo "windows-corpus-docker: unknown stage $stage" >&2; exit 2 ;; esac
 docker info >/dev/null 2>&1 || { echo "windows-corpus-docker: docker is not available" >&2; exit 1; }
 image=ubuntu:24.04
@@ -30,13 +32,13 @@ relift_in=
 if [ -n "${RELIFT:-}" ]; then
   case $RELIFT in "$ROOT"/*) relift_in=/project/${RELIFT#"$ROOT"/} ;; *) echo "windows-corpus-docker: RELIFT must be under $ROOT" >&2; exit 2 ;; esac
 fi
-export UID_GID="$(id -u):$(id -g)" STAGE=$stage RELIFT_IN=$relift_in
+export UID_GID="$(id -u):$(id -g)" STAGE=$stage RELIFT_IN=$relift_in PART=$part
 # A git worktree's .git file names the main repository's folder: mount it
 # where the file says, so git works in the container.
 gitdir=$(cd "$ROOT" && git rev-parse --path-format=absolute --git-common-dir)
 exec docker run --rm "${DOCKER_CPUS[@]}" --shm-size 1g \
   -v "$ROOT:/project" -v "$gitdir:$gitdir:ro" -v "$home:/home/runner" -w /project \
-  -e UID_GID -e STAGE -e RELIFT_IN -e CI_WORK=/home/runner/work \
+  -e UID_GID -e STAGE -e RELIFT_IN -e PART -e CI_WORK=/home/runner/work \
   "$image" bash -euo pipefail -c '
     export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
@@ -44,7 +46,7 @@ exec docker run --rm "${DOCKER_CPUS[@]}" --shm-size 1g \
     userdel -r ubuntu 2>/dev/null || true
     useradd -u "${UID_GID%:*}" -o -M -d /home/runner -s /bin/bash runner
     echo "runner ALL=(ALL) NOPASSWD:ALL" >/etc/sudoers.d/runner
-    exec sudo -u runner -H env HOME=/home/runner CI_WORK="$CI_WORK" STAGE="$STAGE" RELIFT_IN="$RELIFT_IN" bash -euo pipefail -c "
+    exec sudo -u runner -H env HOME=/home/runner CI_WORK="$CI_WORK" STAGE="$STAGE" RELIFT_IN="$RELIFT_IN" PART="$PART" bash -euo pipefail -c "
       git config --global --add safe.directory /project
       cd /project
       if [ \$STAGE != corpus ]; then
@@ -55,7 +57,7 @@ exec docker run --rm "${DOCKER_CPUS[@]}" --shm-size 1g \
         scripts/ci/windows-corpus-deps.sh corpus
         scripts/ci/install-zig.sh
         export PATH=\$CI_WORK/zig-x86_64-linux-\$(. scripts/ci/lib.sh; echo \$ZIG_VERSION):\$PATH
-        RELIFT=\$RELIFT_IN scripts/ci/windows-corpus.sh
+        RELIFT=\$RELIFT_IN scripts/ci/windows-corpus.sh \$PART
       fi
     "
   '
