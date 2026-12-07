@@ -123,6 +123,27 @@ fn checked_forms_lower_to_these_sm86_instructions() {
             ),
             "LOP3.LUT P2, R1, R0, R0, R0, 0x80, !PT",
         ),
+        // Scarlet's four vertex programs (1c64ff71, 2253a56c, cdc54c06, e6f488e8) load P0 and P1 this way.
+        (
+            maxwell(Op::R2p, Src::Imm, &[("SrcA", 7), ("Imm20", 3)]),
+            "R2P PR, R7, 0x3",
+        ),
+        (
+            maxwell(
+                Op::R2p,
+                Src::Reg,
+                &[("SrcA", 2), ("SrcB", 5), ("ByteSel", 2)],
+            ),
+            "R2P PR, R2.B2, R5",
+        ),
+        (
+            maxwell(Op::R2p, Src::Imm, &[("SrcA", 7), ("Imm20", 0xf_ffff)]),
+            "R2P PR, R7, 0xffffffff",
+        ),
+        (
+            maxwell(Op::R2p, Src::Imm, &[("SrcA", 7), ("Imm20", 3), ("Ccpr", 1)]),
+            "stop: R2P into the condition code",
+        ),
         (
             maxwell(
                 Op::Tld4,

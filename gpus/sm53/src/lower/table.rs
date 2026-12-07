@@ -374,6 +374,15 @@ pub fn row(op: Op, src: Src) -> Row {
                        predicate result is LOP3's own. The register form's table is bits 28 to 35 and the \
                        others' bits 48 to 55. .X, the condition code and other predicate results stop",
         },
+        (Op::R2p, _) => Row::Exact {
+            to: "R2P",
+            evidence: "Ryujinx's EmitR2p sets each predicate P0 to P6 whose mask bit n is set to bit n plus \
+                       8 times ByteSel of Ra and keeps the others; the SM86 translator's R2P PR, Ra.Bk, mask \
+                       does the same (Ra shifted right by 8k, mask bit n selects bit n), as the sm86 known \
+                       answers that load predicates with R2P rely on. The mask is the register, the \
+                       immediate sign extended from 20 bits or the constant. Ccpr (the condition code \
+                       destination) stops",
+        },
         (Op::Bfe, _) => Row::Pseudo {
             name: "BFE",
             evidence: "SM86 has no BFE (it has SGXT and BMSK): a translator pseudo-instruction of Ryujinx's \

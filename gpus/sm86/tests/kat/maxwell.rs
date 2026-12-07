@@ -506,6 +506,38 @@ fn maxwell_bfi_takes_its_base_from_the_constant() {
     }
 }
 
+/// `R2P PR, R4.Bk, R5` after `R2P PR, R7, 0x7f`: each of P0 to P6 whose bit in R5 is set takes bit n + 8k of R4
+/// and the others keep R7's bit n (Ryujinx's EmitR2p). R12 = 0 where Pn holds, else 1.
+#[test]
+fn maxwell_r2p_loads_the_masked_predicates_from_the_selected_byte() {
+    for k in 0..4u64 {
+        for n in 0..7u64 {
+            let seq = [
+                maxwell(Op::R2p, Src::Imm, &[("SrcA", 7), ("Imm20", 0x7f)]),
+                maxwell(
+                    Op::R2p,
+                    Src::Reg,
+                    &[("SrcA", 4), ("SrcB", 5), ("ByteSel", k)],
+                ),
+                maxwell(
+                    Op::Sel,
+                    Src::Imm,
+                    &[("Dest", 12), ("SrcA", 255), ("Imm20", 1), ("SrcPred", n)],
+                ),
+            ];
+            let m = module(&seq.iter().map(|i| ok(lower(i))).collect::<Vec<_>>());
+            for r in int_rows() {
+                let p = if r[1] >> n & 1 != 0 {
+                    r[0] >> (n + 8 * k) & 1
+                } else {
+                    r[3] >> n & 1
+                };
+                assert_eq!(run(&m, r), 1 - p, "R2P .B{k} P{n} on {r:08x?}");
+            }
+        }
+    }
+}
+
 /// The float the saturating forms give: NaN and anything with the sign bit to +0, from 1 up to 1.
 fn sat(x: u32) -> u32 {
     if is_nan(x) || x & 0x8000_0000 != 0 {

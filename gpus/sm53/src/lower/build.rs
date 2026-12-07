@@ -158,6 +158,7 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         (Op::Hadd2, _) => return Some(hadd2(i)),
         (Op::Tld4, _) => tld4(i),
         (Op::Lop3, _) => lop3(i),
+        (Op::R2p, _) => r2p(i),
         (Op::Shfl, _) => shfl(i),
         (Op::Fswzadd, _) => fswzadd(i),
         (Op::Hsetp2, _) => hsetp2(i),
@@ -2091,6 +2092,24 @@ fn bfi(i: &Inst) -> Res {
         }
         _ => return Err("BFI form"),
     }
+    Ok(p)
+}
+
+/// `R2P`: SM86 `R2P PR, Ra[.Bn], mask`, each predicate P0 to P6 whose mask
+/// bit is set taking bit n of Ra's selected byte onward; the condition
+/// code destination (`.CC`) stops.
+fn r2p(i: &Inst) -> Res {
+    if f(i, "Ccpr") != 0 {
+        return Err("R2P into the condition code");
+    }
+    let mut a = reg(f(i, "SrcA"));
+    if let (Operand::Reg(_, m), s @ 1..=3) = (&mut a, f(i, "ByteSel")) {
+        m.swz = relift_gpu_nv::Swz::B(s as u8);
+    }
+    let mut p = inst(i, "R2P");
+    p.ops.push(Operand::Sym("PR".into()));
+    p.ops.push(a);
+    p.ops.push(int_b(i)?);
     Ok(p)
 }
 
