@@ -80,6 +80,7 @@ const STANDALONE: &[&str] = &[
     "relift-gba-tools",
     "relift-linux-thunkgen",
     "relift-n64-tools",
+    "relift-ps2",
     "relift-wiiu-formats",
     "relift-rtjit",
     "relift-nds-tools",
@@ -572,13 +573,6 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
-        member: "relift-wiiu-formats",
-        why: "the Wii U executable format: RPX and RPL files (ELF with deflated sections), their relocations and imports; decrypted inputs only, reads bytes only",
-        normal: &["flate2"],
-        dev: NONE,
-        build: NONE,
-    },
-    Charter {
         member: "relift-nds-analyze",
         why: "Nintendo DS function discovery: the DS memory map, BIOS calls, DMA and the unit runs (static binaries, overlays, seeds between them) over the shared arm32 discovery and the cartridge format; analysis only",
         normal: &["relift-cpu-arm32-analyze", "relift-nds-formats"],
@@ -898,6 +892,19 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-ps2",
+        why: "the PlayStation 2 guest: the R5900 frontend for the runtime's EE layer and an EE ELF lifted by discovery and emitted as C; not yet reached from the relift binary",
+        normal: &[
+            "relift-analyze",
+            "relift-cpu-mips",
+            "relift-emit",
+            "relift-guest",
+            "relift-ir",
+        ],
+        dev: &["relift-cache", "relift-proc"],
+        build: NONE,
+    },
+    Charter {
         member: "relift-ps1",
         why: "the PlayStation guest: the R3000A frontend for the runtime's PS1 layer and a PS-EXE lifted by discovery and emitted as C; not yet reached from the relift binary",
         normal: &[
@@ -1061,7 +1068,7 @@ const CHARTERS: &[Charter] = &[
             "relift-cpu-x86",
             "relift-cpu-z80",
         ],
-        build: &["sha2"],
+        build: &["relift-cache", "sha2", "zstd"],
     },
     Charter {
         member: "relift-override-macros",
