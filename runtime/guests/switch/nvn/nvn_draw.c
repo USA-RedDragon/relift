@@ -3191,6 +3191,7 @@ static int prepare_stage(replay *r, pipe_key *k, module **mods, uint32_t s, uint
     trc = bind_handle_sources(r, mods[s], s, NULL, 0);
     if (trc != RL_OK)
         return trc;
+    nvn_module_origin_spec(mods[s], &k->nspec[s], k->spec_map[s], k->spec[s]);
     nvn_spec_sort(&k->nspec[s], k->spec_map[s], k->spec[s]);
     k->mods[s] = mods[s]->id;
     if (ph.on > 0)

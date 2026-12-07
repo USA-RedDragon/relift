@@ -4,6 +4,7 @@
  */
 #include "nvn_module.h"
 #include "nvn_pipe.h"
+#include "nvn_priv.h"
 #include "spirvval.h"
 
 #include <pthread.h>
@@ -100,6 +101,8 @@ static bool patch_spirv(uint32_t *w, size_t n, int stage, nvn_module *m)
                 m->alpha_test = true;
             else if (w[i + 2] == 1 && w[i + 3] == A2C_SPEC)
                 m->a2c = true;
+            else if (w[i + 2] == 1 && w[i + 3] == Y_DIRECTION_SPEC)
+                m->y_direction = true;
         } else if (op == 59 && len >= 4 && w[i + 2] < bound) {
             v[w[i + 2]].storage = w[i + 3] + 1u;
             m->fixed_push |= w[i + 3] == 9;
@@ -980,6 +983,22 @@ nvn_shader_id nvn_module_wrap(VkShaderModule handle)
     return m->id;
 }
 
+uint32_t nvn_y_direction_bits(uint32_t origin)
+{
+    return origin == NVN_ORIGIN_UPPER_LEFT ? 0x3f800000u : 0xbf800000u;
+}
+
+void nvn_module_origin_spec(const nvn_module *m, uint32_t *n, VkSpecializationMapEntry *map, uint32_t *vals)
+{
+    if (!m->y_direction || *n == NVN_MAX_SPECS)
+        return;
+    for (uint32_t i = 0; i < *n; i++)
+        if (map[i].constantID == Y_DIRECTION_SPEC)
+            return;
+    map[*n] = (VkSpecializationMapEntry){ Y_DIRECTION_SPEC, 4 * *n, 4 };
+    vals[(*n)++] = nvn_y_direction_bits(nvn_device_origin_mode());
+}
+
 void nvn_module_default_spec(const nvn_module *m, uint32_t *n, VkSpecializationMapEntry *map, uint32_t *vals)
 {
     for (uint32_t i = 0; i < m->nrecs; i++) {
@@ -997,6 +1016,7 @@ void nvn_module_default_spec(const nvn_module *m, uint32_t *n, VkSpecializationM
                                                                                                        : 0u;
         }
     }
+    nvn_module_origin_spec(m, n, map, vals);
 }
 
 uint32_t nvn_store_ranges(const nvn_module *m, const uint8_t *c0, uint32_t c0_size, const uint8_t *c1,

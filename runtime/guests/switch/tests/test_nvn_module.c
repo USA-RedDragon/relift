@@ -736,3 +736,24 @@ TEST(nvn_store_ranges_add_a_c1_word_to_a_c0_base_or_fail_whole)
     m.store_ranged = false;
     CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, c1, sizeof c1, lo, hi, 2), UINT32_MAX);
 }
+
+/* SR_Y_DIRECTION (Y_DIRECTION_SPEC): -1.0 for the lower-left window origin, where the draw negates Y, and 1.0 for the
+ * upper-left one; a program that reads it gets the constant once, a program that does not, none. */
+TEST(nvn_module_y_direction_follows_the_window_origin)
+{
+    CHECK_EQ(nvn_y_direction_bits(NVN_ORIGIN_LOWER_LEFT), 0xbf800000u);
+    CHECK_EQ(nvn_y_direction_bits(NVN_ORIGIN_UPPER_LEFT), 0x3f800000u);
+    nvn_module m;
+    memset(&m, 0, sizeof m);
+    VkSpecializationMapEntry map[NVN_MAX_SPECS];
+    uint32_t vals[NVN_MAX_SPECS], n = 0;
+    nvn_module_origin_spec(&m, &n, map, vals);
+    CHECK_EQ(n, 0u);
+    m.y_direction = true;
+    nvn_module_origin_spec(&m, &n, map, vals);
+    nvn_module_origin_spec(&m, &n, map, vals);
+    CHECK_EQ(n, 1u);
+    CHECK_EQ(map[0].constantID, Y_DIRECTION_SPEC);
+    CHECK_EQ(map[0].offset, 0u);
+    CHECK_EQ(vals[0], nvn_y_direction_bits(nvn_device_origin_mode()));
+}
