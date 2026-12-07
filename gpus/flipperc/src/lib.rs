@@ -108,6 +108,55 @@ pub struct Rlfl {
     error: CString,
 }
 
+/// RELIFT_GC_GX_TRACE: one line per draw with what decides its look: the TEV
+/// stages (TREF, colour and alpha words), the texgens' XF words, each map's
+/// registers, address and texel statistics, and the first vertex.
+fn trace_draw(d: &Draw) {
+    use std::sync::OnceLock;
+    static ON: OnceLock<bool> = OnceLock::new();
+    if !*ON.get_or_init(|| std::env::var_os("RELIFT_GC_GX_TRACE").is_some()) {
+        return;
+    }
+    let bp = |r: usize| d.regs[0x1100 + r];
+    let xf = |a: usize| d.regs[a];
+    let nst = (bp(0) >> 10 & 0xF) + 1;
+    eprintln!(
+        "gx draw: {} vertices, genmode {:#x}, {} stage(s), texgen0 {:#x}, mtxidx {:#x}",
+        d.vertices.len() / relift_gpu_flipper::shader::VERTEX_FLOATS,
+        bp(0),
+        nst,
+        xf(0x1040),
+        xf(0x1018)
+    );
+    for s in 0..nst as usize {
+        eprintln!(
+            "gx   stage {s}: tref {:#05x} color {:#08x} alpha {:#08x}",
+            bp(0x28 + s / 2) >> (12 * (s % 2)) & 0xFFF,
+            bp(0xC0 + 2 * s),
+            bp(0xC1 + 2 * s)
+        );
+    }
+    for (n, m) in d.maps.iter().enumerate() {
+        let Some(m) = m else { continue };
+        let (mut sum, mut mx) = ([0u64; 4], [0u8; 4]);
+        for t in m.rgba.chunks_exact(4) {
+            for k in 0..4 {
+                sum[k] += u64::from(t[k]);
+                mx[k] = mx[k].max(t[k]);
+            }
+        }
+        let cnt = (m.rgba.len() / 4).max(1) as u64;
+        eprintln!(
+            "gx   map {n}: {}x{} format {} addr {:#x} wrap {}/{} lin {}/{} mean rgba {}/{}/{}/{} max {:?}",
+            m.map.width, m.map.height, m.map.format, m.map.addr, m.map.wrap_s, m.map.wrap_t,
+            m.map.mag_linear, m.map.min_linear,
+            sum[0] / cnt, sum[1] / cnt, sum[2] / cnt, sum[3] / cnt, mx
+        );
+    }
+    let v = &d.vertices[..relift_gpu_flipper::shader::VERTEX_FLOATS.min(d.vertices.len())];
+    eprintln!("gx   first vertex {v:?}");
+}
+
 fn c_draw(d: &Draw) -> RlflDraw {
     let mut maps = [RlflMap::default(); MAPS];
     for (out, m) in maps.iter_mut().zip(&d.maps) {
@@ -252,6 +301,7 @@ pub unsafe extern "C" fn rlfl_write(g: *mut Rlfl, bytes: *const u8, n: usize) ->
     let r = catch_unwind(AssertUnwindSafe(|| {
         gpu.write(bytes, mem, &mut |e| match e {
             Event::Draw(d) => {
+                trace_draw(d);
                 if let Some(f) = sink.draw {
                     let cd = c_draw(d);
                     // SAFETY: the sink's function takes its user and a draw valid during the call.

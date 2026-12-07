@@ -337,6 +337,14 @@ jobs:
       - name: GameCube GPU front end, C ABI on lesson 8's frame
         run: scripts/ci/tests-gpu-flipperc.sh
 
+      - name: Install Mesa's lavapipe for the texture picture test
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers
+
+      - name: GameCube cube face holds its texture, on lavapipe
+        run: scripts/ci/tests-gc-gx-texture.sh
+
       - name: Keep a cancelled job's partial build out of the Rust cache
         if: cancelled()
         run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"

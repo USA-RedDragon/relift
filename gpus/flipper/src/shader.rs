@@ -415,6 +415,17 @@ pub fn vertex(c: &Config) -> Result<Vec<u32>, Unsupported> {
             }
             *out = acc;
         }
+        // Q = 0 is a special case in the hardware (neheGX lesson 8 depends
+        // on it: its texture matrix's third row gives q = 0 for every
+        // vertex): s and t halved and clamped to -1..1.
+        let zero_f = g.cf(0.0);
+        let q0 = g.e(op::F_ORD_EQUAL, g.b, &[o[2], zero_f]);
+        let (half, lo, hi) = (g.cf(0.5), g.cf(-1.0), g.cf(1.0));
+        for out in o.iter_mut().take(2) {
+            let h = g.fbin(op::F_MUL, *out, half);
+            let h = g.ext(f, GLSL_FCLAMP, &[h, lo, hi]);
+            *out = g.e(op::SELECT, f, &[q0, h, *out]);
+        }
         let v = g.e(op::COMPOSITE_CONSTRUCT, v3, &o);
         g.output(v3, 2 + t as u32, v);
     }
@@ -583,8 +594,14 @@ pub fn fragment(c: &Config) -> Result<Vec<u32>, Unsupported> {
                 let sc = g.extract(f, tc, 0);
                 let tt = g.extract(f, tc, 1);
                 let q = g.extract(f, tc, 2);
-                let sc = g.fbin(op::F_DIV, sc, q);
-                let tt = g.fbin(op::F_DIV, tt, q);
+                // The interpolated q of 0 means no divide (see the vertex
+                // program's q = 0 case).
+                let zero_f = g.cf(0.0);
+                let q0 = g.e(op::F_ORD_EQUAL, g.b, &[q, zero_f]);
+                let sd = g.fbin(op::F_DIV, sc, q);
+                let td = g.fbin(op::F_DIV, tt, q);
+                let sc = g.e(op::SELECT, f, &[q0, sc, sd]);
+                let tt = g.e(op::SELECT, f, &[q0, tt, td]);
                 let v2 = g.v2;
                 let uv = g.e(op::COMPOSITE_CONSTRUCT, v2, &[sc, tt]);
                 let var = maps[m as usize];
