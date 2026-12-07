@@ -1767,6 +1767,14 @@ static void write_caps(void)
                 first = false;
                 break;
             }
+    /* Transform feedback as the device was made with it (g.transform_feedback): the translation declares a vertex,
+     * tessellation or geometry program's captured outputs only for a device that has it. */
+    for (uint32_t i = 0; g.transform_feedback && i < n; i++)
+        if (!strcmp(ext[i].extensionName, "VK_EXT_transform_feedback")) {
+            fprintf(f, "%s\n    \"VK_EXT_transform_feedback\": %u", first ? "" : ",", ext[i].specVersion);
+            first = false;
+            break;
+        }
     fprintf(f, "\n   },\n   \"features\": {\n");
     fprintf(f, "    \"VkPhysicalDeviceFeatures\": { \"shaderInt64\": %s },\n", B(f2.features.shaderInt64));
     fprintf(f, "    \"VkPhysicalDeviceShaderAtomicFloatFeaturesEXT\": { \"shaderBufferFloat32AtomicAdd\": %s },\n",
@@ -1796,6 +1804,8 @@ static void write_caps(void)
     if (has[6])
         fprintf(f, ",\n    \"VkPhysicalDeviceMeshShaderFeaturesEXT\": { \"taskShader\": %s, \"meshShader\": %s }",
                 B(mesh.b[0]), B(mesh.b[1]));
+    if (g.transform_feedback)
+        fprintf(f, ",\n    \"VkPhysicalDeviceTransformFeedbackFeaturesEXT\": { \"transformFeedback\": true }");
     fprintf(f, "\n   },\n   \"properties\": {\n");
     fprintf(f,
             "    \"VkPhysicalDeviceProperties\": { \"deviceID\": %u, \"deviceName\": \"%s\", \"vendorID\": %u, \"limits\": "
@@ -1885,6 +1895,7 @@ bool nvn_vk_probes(nvn_probes *out)
     pthread_once(&g.once, bring_up);
     *out = g.probes;
     out->counter_queries = g.query_ok;
+    out->transform_feedback = g.transform_feedback;
     return g.ok;
 }
 

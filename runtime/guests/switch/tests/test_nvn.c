@@ -2573,6 +2573,11 @@ TEST(nvn_probes_reach_device_json)
     fprintf(stderr, "nvn_probes_reach_device_json: %s\n", want);
     CHECK(strstr(text, "\"standardSampleLocations\": true, \"framebufferColorSampleCounts\": ") ||
           strstr(text, "\"standardSampleLocations\": false, \"framebufferColorSampleCounts\": "));
+    /* A device made with transform feedback says so, or the translation declares no captured vertex outputs. */
+    bool xfb = strstr(text, "\"VK_EXT_transform_feedback\": ") &&
+               strstr(text, "\"VkPhysicalDeviceTransformFeedbackFeaturesEXT\": { \"transformFeedback\": true }");
+    CHECK_EQ(xfb, p.transform_feedback);
+    fprintf(stderr, "nvn_probes_reach_device_json: transform feedback %d\n", (int)xfb);
 }
 
 TEST(nvn_denorm_probe_holds_on_millions_of_random_rows)
