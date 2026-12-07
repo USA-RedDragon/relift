@@ -990,6 +990,8 @@ static void async_submit_run(void *arg)
     } else if (rc != RL_OK) {
         rl_log(RL_LOG_ERROR, "nvn", "a submit replayed on the worker returned %d", rc);
     }
+    /* the hold nvn_cmd_submit took with nvn_cmdset_acquire, as its own path releases after nvn_vk_run */
+    nvn_cmdset_release(a->s);
     free(a->c);
     free(a);
 }
