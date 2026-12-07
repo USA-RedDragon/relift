@@ -24,7 +24,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use relift_guest::{Frontend, Module};
-use relift_ir::interp::{self, Fault, GuestMemory, NoDevices, NoIntrinsics, State};
+use relift_ir::interp::{self, Fault, GuestMemory, NoDevices, State};
 use relift_ir::{Block, Flow, IoKind, Next, Op, Reg, Value};
 
 use crate::consts;
@@ -52,8 +52,16 @@ fn falls_into(b: &Block, next: u64) -> bool {
                 taken, not_taken, ..
             },
         ) => taken == next || not_taken == next,
-        _ => false,
+        // A conditional return or computed jump (PowerPC bgtlr, bnectr)
+        // continues at its constant arm when its condition picks it.
+        _ => b.fall_through().is_some_and(|f| f.addr == next),
     }
+}
+
+/// Whether `b` ends in a conditional branch: a select of two successors, or
+/// a conditional return or jump with a fall-through.
+fn is_conditional(b: &Block) -> bool {
+    matches!(b.exit.next, Next::Select { .. }) || b.fall_through().is_some()
 }
 
 fn writes(b: &Block, r: Reg) -> bool {
@@ -480,7 +488,7 @@ fn resolve_with(
                 crossed = true;
                 at = a;
             }
-            Some((a, b)) if falls_into(&b, at) && !matches!(b.exit.next, Next::Select { .. }) => {
+            Some((a, b)) if falls_into(&b, at) && !is_conditional(&b) => {
                 if !stores_to_stack(&b, &stack_of(all, sp, &b)) {
                     return None;
                 }
