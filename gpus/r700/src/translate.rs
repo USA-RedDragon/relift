@@ -59,6 +59,9 @@ pub enum Stage {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PsInput {
     pub semantic: u32,
+    /// DEFAULT_VAL: what the input reads when no vertex shader output has
+    /// its semantic (0: (0,0,0,0), 1: (0,0,0,1), 2: (1,1,1,0), 3: (1,1,1,1)).
+    pub default: u32,
     pub flat: bool,
     pub centroid: bool,
     pub linear: bool,
@@ -68,6 +71,7 @@ impl PsInput {
     pub fn of(cntl: u32) -> PsInput {
         PsInput {
             semantic: cntl & 0xff,
+            default: cntl >> 8 & 3,
             flat: cntl >> 10 & 1 != 0,
             centroid: cntl >> 11 & 1 != 0,
             linear: cntl >> 12 & 1 != 0,
@@ -75,7 +79,7 @@ impl PsInput {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Options {
     pub stage: Stage,
     /// GPRs the program declared (SQ_PGM_RESOURCES_* NUM_GPRS, bits [7:0]).
@@ -92,7 +96,30 @@ pub struct Options {
     /// outputs are words of one storage buffer (see [`KAT_BINDING`]), so a
     /// SPIR-V interpreter can run it.
     pub kat: bool,
+    /// Vertex: the fetch shader `CALL_FS` runs (decoded with
+    /// [`crate::decode::decode_fetch_shader`]). Without one, `CALL_FS` loads
+    /// GPR `k + 1` from the input at location `SQ_VTX_SEMANTIC[k]`.
+    pub fetch: Option<Program>,
+    /// The descriptor set of this stage's constants and fetch resources.
+    pub set: u32,
+    /// Interface locations by semantic, linking a vertex and a pixel shader:
+    /// a parameter whose semantic is not listed is not written, and a pixel
+    /// input whose semantic is not listed reads its DEFAULT_VAL. `None`:
+    /// the location is the semantic.
+    pub locations: Option<BTreeMap<u32, u32>>,
 }
+
+/// Fetch constants (uniform, this binding of the stage's set): 34 `uvec4`.
+/// Elements `2s` and `2s + 1` hold SQ_VTX_CONSTANT words 0..6 of fetch
+/// resource `160 + s` (GX2's attribute buffer `s`); element 32 holds
+/// (SQ_VTX_BASE_VTX_LOC, SQ_VTX_START_INST_LOC, 0, 0).
+pub const FETCH_CONSTS_BINDING: u32 = 30;
+/// Fetch resource `160 + s`'s bytes from its base address (WORD0), as a
+/// storage buffer of words at binding `FETCH_BUFFER_BINDING + s`.
+pub const FETCH_BUFFER_BINDING: u32 = 32;
+/// The first fetch resource of the vertex shader's attribute buffers.
+pub const FETCH_RESOURCE_BASE: u32 = 160;
+pub const FETCH_SLOTS: u32 = 16;
 
 /// The KAT buffer: set 0, this binding, 128 × `uvec4`. Elements 0..63 are
 /// inputs by location (VertexIndex in 62.x, InstanceIndex in 63.x),
@@ -130,6 +157,9 @@ impl Options {
                 .collect(),
             ps_inputs: Vec::new(),
             kat: false,
+            fetch: None,
+            set: 0,
+            locations: None,
         }
     }
 
@@ -147,6 +177,9 @@ impl Options {
                 .map(|&c| PsInput::of(c))
                 .collect(),
             kat: false,
+            fetch: None,
+            set: 0,
+            locations: None,
         }
     }
 }
@@ -154,6 +187,7 @@ impl Options {
 const STORAGE_INPUT: u32 = 1;
 const STORAGE_UNIFORM: u32 = 2;
 const STORAGE_OUTPUT: u32 = 3;
+const STORAGE_PRIVATE: u32 = 6;
 const STORAGE_FUNCTION: u32 = 7;
 const STORAGE_BUFFER: u32 = 12;
 const DECO_BLOCK: u32 = 2;
@@ -166,6 +200,7 @@ const DECO_LOCATION: u32 = 30;
 const DECO_BINDING: u32 = 33;
 const DECO_DESCRIPTOR_SET: u32 = 34;
 const DECO_OFFSET: u32 = 35;
+const DECO_NON_WRITABLE: u32 = 24;
 const DECO_NO_CONTRACTION: u32 = 42;
 const BUILTIN_POSITION: u32 = 0;
 const BUILTIN_FRAG_DEPTH: u32 = 22;
@@ -197,6 +232,9 @@ struct Tx<'a> {
     kcache: BTreeMap<u32, u32>,
     builtin_in: BTreeMap<u32, u32>,
     killed: bool,
+    fetch_consts: Option<u32>,
+    fetch_buffers: BTreeMap<u32, u32>,
+    norm_tables: BTreeMap<(u32, bool), u32>,
 }
 
 impl<'a> Tx<'a> {
@@ -227,6 +265,9 @@ impl<'a> Tx<'a> {
             kcache: BTreeMap::new(),
             builtin_in: BTreeMap::new(),
             killed: false,
+            fetch_consts: None,
+            fetch_buffers: BTreeMap::new(),
+            norm_tables: BTreeMap::new(),
         }
     }
 
@@ -305,7 +346,7 @@ impl<'a> Tx<'a> {
         self.m.member_deco(st, 0, DECO_OFFSET, &[0]);
         let pt = self.m.t_ptr(STORAGE_UNIFORM, st);
         let var = self.m.global(pt, STORAGE_UNIFORM);
-        self.m.deco(var, DECO_DESCRIPTOR_SET, &[0]);
+        self.m.deco(var, DECO_DESCRIPTOR_SET, &[self.o.set]);
         self.m.deco(var, DECO_BINDING, &[binding]);
         self.interface.push(var);
         var
@@ -1071,6 +1112,9 @@ impl<'a> Tx<'a> {
         if self.o.stage != Stage::Vertex {
             return unsupported("CALL_FS outside a vertex program");
         }
+        if let Some(fs) = &self.o.fetch {
+            return self.run_fetch_shader(fs);
+        }
         for (k, &sem) in self.o.vtx_semantics.clone().iter().enumerate() {
             if sem == 0xff {
                 continue;
@@ -1121,10 +1165,15 @@ impl<'a> Tx<'a> {
                     let Some(&sem) = self.o.param_semantics.get(base as usize) else {
                         return unsupported(format!("PARAM{base} past SPI_VS_OUT_ID"));
                     };
-                    if sem == 0xff {
+                    let loc = match &self.o.locations {
+                        _ if sem == 0xff => None,
+                        Some(m) => m.get(&sem).copied(),
+                        None => Some(sem),
+                    };
+                    let Some(loc) = loc else {
                         continue;
-                    }
-                    self.output(sem)
+                    };
+                    self.output(loc)
                 }
                 (Stage::Pixel, 0) if base == isa::PIX_Z => {
                     let v = match self.frag_depth {
@@ -1179,6 +1228,452 @@ impl<'a> Tx<'a> {
             5 => Some(self.cu(0x3f80_0000)),
             _ => None,
         }
+    }
+}
+
+/// How a vertex data format's components are stored (§10.3 DATA_FORMAT).
+enum FetchFormat {
+    /// Packed fields of these widths, little end first.
+    Int(&'static [u32]),
+    /// IEEE half floats.
+    Half(u32),
+    /// IEEE single floats.
+    Float(u32),
+}
+
+fn fetch_format(df: u32) -> Option<FetchFormat> {
+    use FetchFormat::*;
+    Some(match df {
+        1 => Int(&[8]),
+        5 => Int(&[16]),
+        6 => Half(1),
+        7 => Int(&[8, 8]),
+        13 => Int(&[32]),
+        14 => Float(1),
+        15 => Int(&[16, 16]),
+        16 => Half(2),
+        26 => Int(&[8, 8, 8, 8]),
+        29 => Int(&[32, 32]),
+        30 => Float(2),
+        31 => Int(&[16, 16, 16, 16]),
+        32 => Half(4),
+        34 => Int(&[32, 32, 32, 32]),
+        35 => Float(4),
+        47 => Int(&[32, 32, 32]),
+        48 => Float(3),
+        _ => return None,
+    })
+}
+
+/// The single nearest to `num / den` (ties to even), for `0 <= num <= den`.
+pub fn ratio_f32(num: u64, den: u64) -> u32 {
+    if num == 0 {
+        return 0;
+    }
+    // 2^e <= num / den < 2^(e + 1)
+    let mut e = (63 - num.leading_zeros() as i32) - (63 - den.leading_zeros() as i32);
+    let scaled = |e: i32| -> bool {
+        // num / den >= 2^e
+        if e >= 0 {
+            u128::from(num) >= u128::from(den) << e
+        } else {
+            u128::from(num) << -e >= u128::from(den)
+        }
+    };
+    if !scaled(e) {
+        e -= 1;
+    }
+    let sh = 23 - e;
+    assert!((0..100).contains(&sh), "ratio out of range");
+    let n = u128::from(num) << sh;
+    let d = u128::from(den);
+    let mut q = n / d;
+    let r = n % d;
+    if 2 * r > d || 2 * r == d && q & 1 == 1 {
+        q += 1;
+    }
+    if q == 1 << 24 {
+        q = 1 << 23;
+        e += 1;
+    }
+    ((e + 127) as u32) << 23 | (q as u32 - (1 << 23))
+}
+
+impl Tx<'_> {
+    fn fetch_const(&mut self, index: u32, chan: u32) -> u32 {
+        let var = match self.fetch_consts {
+            Some(v) => v,
+            None => {
+                let v = self.uniform_vec4_array(34, FETCH_CONSTS_BINDING);
+                self.fetch_consts = Some(v);
+                v
+            }
+        };
+        self.uniform_word(var, index, chan)
+    }
+
+    fn fetch_buffer(&mut self, slot: u32) -> u32 {
+        if let Some(&v) = self.fetch_buffers.get(&slot) {
+            return v;
+        }
+        // A fresh type: ArrayStride decorates the type.
+        let arr = self.m.id();
+        inst(&mut self.m.types, op::TYPE_RUNTIME_ARRAY, &[arr, self.u32t]);
+        self.m.deco(arr, DECO_ARRAY_STRIDE, &[4]);
+        let st = self.m.t_struct_unique(&[arr]);
+        self.m.deco(st, DECO_BLOCK, &[]);
+        self.m.member_deco(st, 0, DECO_OFFSET, &[0]);
+        let pt = self.m.t_ptr(STORAGE_BUFFER, st);
+        let v = self.m.global(pt, STORAGE_BUFFER);
+        self.m.deco(v, DECO_DESCRIPTOR_SET, &[self.o.set]);
+        self.m.deco(v, DECO_BINDING, &[FETCH_BUFFER_BINDING + slot]);
+        self.m.deco(v, DECO_NON_WRITABLE, &[]);
+        self.interface.push(v);
+        self.fetch_buffers.insert(slot, v);
+        v
+    }
+
+    fn buffer_word(&mut self, var: u32, index: u32) -> u32 {
+        let pt = self.m.t_ptr(STORAGE_BUFFER, self.u32t);
+        let z = self.cu(0);
+        let p = self.m.emit(op::ACCESS_CHAIN, pt, &[var, z, index]);
+        self.m.emit(op::LOAD, self.u32t, &[p])
+    }
+
+    fn and(&mut self, a: u32, k: u32) -> u32 {
+        let k = self.cu(k);
+        self.m.emit(op::BITWISE_AND, self.u32t, &[a, k])
+    }
+
+    fn shr(&mut self, a: u32, n: u32) -> u32 {
+        let n = self.cu(n);
+        self.m.emit(op::SHIFT_RIGHT_LOGICAL, self.u32t, &[a, n])
+    }
+
+    fn shl(&mut self, a: u32, n: u32) -> u32 {
+        let n = self.cu(n);
+        self.m.emit(op::SHIFT_LEFT_LOGICAL, self.u32t, &[a, n])
+    }
+
+    fn or(&mut self, a: u32, b: u32) -> u32 {
+        self.m.emit(op::BITWISE_OR, self.u32t, &[a, b])
+    }
+
+    fn iadd(&mut self, a: u32, b: u32) -> u32 {
+        self.m.emit(op::I_ADD, self.u32t, &[a, b])
+    }
+
+    /// ENDIAN_SWAP of one word (§10.3: 1 8IN16, 2 8IN32).
+    fn swap_word(&mut self, w: u32, mode: u32) -> u32 {
+        match mode {
+            1 => {
+                let a = self.and(w, 0x00ff_00ff);
+                let a = self.shl(a, 8);
+                let b = self.shr(w, 8);
+                let b = self.and(b, 0x00ff_00ff);
+                self.or(a, b)
+            }
+            2 | 3 => {
+                let h = self.swap_word(w, 1);
+                let a = self.shl(h, 16);
+                let b = self.shr(h, 16);
+                self.or(a, b)
+            }
+            _ => w,
+        }
+    }
+
+    /// A Private table of singles indexed by a field's raw bits: the
+    /// NORM value of each n-bit field (§10.3 NUM_FORMAT_ALL NORM:
+    /// unsigned `v / (2^n - 1)`, signed `max(v / (2^(n-1) - 1), -1)`),
+    /// each the single nearest the exact ratio.
+    fn norm_table(&mut self, n: u32, signed: bool) -> u32 {
+        if let Some(&v) = self.norm_tables.get(&(n, signed)) {
+            return v;
+        }
+        let len = 1u32 << n;
+        let vals: Vec<u32> = (0..len)
+            .map(|raw| {
+                if signed {
+                    let v = ((raw << (32 - n)) as i32) >> (32 - n);
+                    let m = (1u64 << (n - 1)) - 1;
+                    if v < 0 {
+                        let a = u64::from(v.unsigned_abs());
+                        if a >= m {
+                            0xbf80_0000
+                        } else {
+                            0x8000_0000 | ratio_f32(a, m)
+                        }
+                    } else {
+                        ratio_f32(v as u64, m)
+                    }
+                } else {
+                    ratio_f32(u64::from(raw), (1u64 << n) - 1)
+                }
+            })
+            .collect();
+        let lenc = self.cu(len);
+        let arr = self.m.id();
+        inst(&mut self.m.types, op::TYPE_ARRAY, &[arr, self.u32t, lenc]);
+        let parts: Vec<u32> = vals.iter().map(|&v| self.cu(v)).collect();
+        let init = self.m.c_composite(arr, &parts);
+        let pt = self.m.t_ptr(STORAGE_PRIVATE, arr);
+        let var = self.m.id();
+        inst(
+            &mut self.m.types,
+            op::VARIABLE,
+            &[pt, var, STORAGE_PRIVATE, init],
+        );
+        self.interface.push(var);
+        self.norm_tables.insert((n, signed), var);
+        var
+    }
+
+    /// The single equal to half `h` (low 16 bits), exactly: normals and
+    /// infinities/NaNs by moving fields, denormals as `mantissa * 2^-24`.
+    fn half_to_single(&mut self, h: u32) -> u32 {
+        let sign = self.and(h, 0x8000);
+        let sign = self.shl(sign, 16);
+        let e = self.shr(h, 10);
+        let e = self.and(e, 0x1f);
+        let m = self.and(h, 0x3ff);
+        let m13 = self.shl(m, 13);
+        let e112 = self.cu(112);
+        let ne = self.iadd(e, e112);
+        let ne = self.shl(ne, 23);
+        let normal = self.or(ne, m13);
+        let inf = self.cu(0x7f80_0000);
+        let special = self.or(inf, m13);
+        let mf = self.m.emit(op::CONVERT_U_TO_F, self.f32t, &[m]);
+        let k = self.m.c_f32(0x3380_0000); // 2^-24
+        let d = self.farith(op::F_MUL, mf, k);
+        let denorm = self.u(d);
+        let zero = self.cu(0);
+        let thirty_one = self.cu(31);
+        let is_den = self.cmp(op::I_EQUAL, e, zero);
+        let is_sp = self.cmp(op::I_EQUAL, e, thirty_one);
+        let r = self.sel(is_sp, special, normal);
+        let r = self.sel(is_den, denorm, r);
+        self.or(r, sign)
+    }
+
+    fn table_load(&mut self, table: u32, index: u32) -> u32 {
+        let pt = self.m.t_ptr(STORAGE_PRIVATE, self.u32t);
+        let p = self.m.emit(op::ACCESS_CHAIN, pt, &[table, index]);
+        self.m.emit(op::LOAD, self.u32t, &[p])
+    }
+
+    /// Runs GX2's fetch shader: each vertex fetch of its VTX clauses
+    /// (§10.3) reads its resource's storage buffer and fills GPRs.
+    fn run_fetch_shader(&mut self, fs: &Program) -> Result<(), Error> {
+        for c in &fs.cf {
+            match &c.kind {
+                CfKind::Plain { inst: 0 | 20, .. } => {}
+                CfKind::Fetch {
+                    inst: 2 | 3,
+                    fetches,
+                    cond: crate::decode::Cond::Active,
+                    ..
+                } => {
+                    for f in fetches {
+                        let crate::decode::Fetch::Vtx { f, .. } = f else {
+                            return unsupported("a texture fetch in a fetch shader");
+                        };
+                        self.vertex_fetch(f)?;
+                    }
+                }
+                _ => return unsupported(format!("CF {} in a fetch shader", c.name())),
+            }
+        }
+        Ok(())
+    }
+
+    fn vertex_fetch(&mut self, f: &crate::decode::VtxFetch) -> Result<(), Error> {
+        if f.src_rel || f.dst_rel || f.use_const_fields || f.alt_const {
+            return unsupported("vertex fetch with relative GPRs or constant fields");
+        }
+        if f.inst > 1 {
+            return unsupported(format!("vertex fetch instruction {}", f.inst));
+        }
+        let slot = match f.buffer_id.checked_sub(FETCH_RESOURCE_BASE) {
+            Some(s) if s < FETCH_SLOTS => s,
+            _ => return unsupported(format!("vertex fetch of resource {}", f.buffer_id)),
+        };
+        let Some(fmt) = fetch_format(f.data_format) else {
+            return unsupported(format!(
+                "vertex data format {}",
+                isa::DATA_FORMAT[f.data_format as usize]
+            ));
+        };
+        // The GPRs written: SEMANTIC fetches go to GPR k + 1 for every
+        // SQ_VTX_SEMANTIC_k naming the semantic.
+        let dsts: Vec<u32> = if f.inst == 1 {
+            self.o
+                .vtx_semantics
+                .iter()
+                .enumerate()
+                .filter(|&(_, &s)| s == f.semantic_id)
+                .map(|(k, _)| k as u32 + 1)
+                .collect()
+        } else {
+            vec![f.dst_gpr]
+        };
+        if dsts.is_empty() {
+            return Ok(());
+        }
+        // Index: the source element, plus the base vertex or start instance.
+        let idx = self.load(f.src_gpr, f.src_sel_x);
+        let idx = match f.fetch_type {
+            0 => {
+                let b = self.fetch_const(32, 0);
+                self.iadd(idx, b)
+            }
+            1 => {
+                let b = self.fetch_const(32, 1);
+                self.iadd(idx, b)
+            }
+            _ => idx,
+        };
+        let word2 = self.fetch_const(2 * slot, 2);
+        let stride = self.shr(word2, 8);
+        let stride = self.and(stride, 0x7ff);
+        let word1 = self.fetch_const(2 * slot, 1);
+        let one = self.cu(1);
+        let size = self.iadd(word1, one);
+        let off = self.cu(f.offset);
+        let at = self.m.emit(op::I_MUL, self.u32t, &[idx, stride]);
+        let at = self.iadd(at, off);
+        let (nbytes, ncomp) = match fmt {
+            FetchFormat::Int(w) => (w.iter().sum::<u32>() / 8, w.len() as u32),
+            FetchFormat::Half(n) => (2 * n, n),
+            FetchFormat::Float(n) => (4 * n, n),
+        };
+        let nwords = nbytes.div_ceil(4);
+        // In range: at + nbytes <= size (no wrap: at <= size - nbytes).
+        let nb = self.cu(nbytes);
+        let fits = self.cmp(op::U_GREATER_THAN_EQUAL, size, nb);
+        let room = self.m.emit(op::I_SUB, self.u32t, &[size, nb]);
+        let inside = self.cmp(op::U_LESS_THAN_EQUAL, at, room);
+        let ok = self.m.emit(op::LOGICAL_AND, self.boolt, &[fits, inside]);
+        let zero = self.cu(0);
+        let safe_at = self.sel(ok, at, zero);
+        let buf = self.fetch_buffer(slot);
+        let wi = self.shr(safe_at, 2);
+        let sh = self.and(safe_at, 3);
+        let sh = self.shl(sh, 3);
+        let aligned = self.cmp(op::I_EQUAL, sh, zero);
+        let k32 = self.cu(32);
+        let inv = self.m.emit(op::I_SUB, self.u32t, &[k32, sh]);
+        // The buffer holds one spare word past its data for this read.
+        let mut raw = Vec::new();
+        let mut prev = self.buffer_word(buf, wi);
+        for k in 0..nwords {
+            let kk = self.cu(k + 1);
+            let i = self.iadd(wi, kk);
+            let next = self.buffer_word(buf, i);
+            let lo = self.m.emit(op::SHIFT_RIGHT_LOGICAL, self.u32t, &[prev, sh]);
+            let hi = self.m.emit(op::SHIFT_LEFT_LOGICAL, self.u32t, &[next, inv]);
+            let hi = self.sel(aligned, zero, hi);
+            let w = self.or(lo, hi);
+            let w = self.sel(ok, w, zero);
+            raw.push(self.swap_word(w, f.endian_swap));
+            prev = next;
+        }
+        if f.endian_swap == 3 {
+            // 8IN64: the two words of each 64 bits trade places.
+            for p in raw.chunks_mut(2) {
+                if p.len() == 2 {
+                    p.swap(0, 1);
+                }
+            }
+        }
+        let signed = f.format_comp_all;
+        let int_result = f.num_format_all == 1 && matches!(fmt, FetchFormat::Int(_));
+        let mut comps = Vec::new();
+        match fmt {
+            FetchFormat::Float(n) => comps.extend_from_slice(&raw[..n as usize]),
+            FetchFormat::Half(n) => {
+                for k in 0..n {
+                    let w = raw[(k / 2) as usize];
+                    let w = if k % 2 == 1 { self.shr(w, 16) } else { w };
+                    let h = self.and(w, 0xffff);
+                    comps.push(self.half_to_single(h));
+                }
+            }
+            FetchFormat::Int(widths) => {
+                let mut bit = 0u32;
+                for &n in widths {
+                    let w = raw[(bit / 32) as usize];
+                    let v = self.shr(w, bit % 32);
+                    let v = if n == 32 {
+                        v
+                    } else {
+                        self.and(v, (1 << n) - 1)
+                    };
+                    bit += n;
+                    let sext = |t: &mut Self, v: u32| -> u32 {
+                        if n == 32 {
+                            return v;
+                        }
+                        let s = t.shl(v, 32 - n);
+                        let it = t.m.t_i32();
+                        let si = t.m.emit(op::BITCAST, it, &[s]);
+                        let k = t.cu(32 - n);
+                        let r = t.m.emit(op::SHIFT_RIGHT_ARITHMETIC, it, &[si, k]);
+                        t.m.emit(op::BITCAST, t.u32t, &[r])
+                    };
+                    let r = match f.num_format_all {
+                        1 => {
+                            if signed {
+                                sext(self, v)
+                            } else {
+                                v
+                            }
+                        }
+                        2 => {
+                            let r = if signed {
+                                let s = sext(self, v);
+                                let it = self.m.t_i32();
+                                let si = self.m.emit(op::BITCAST, it, &[s]);
+                                self.m.emit(op::CONVERT_S_TO_F, self.f32t, &[si])
+                            } else {
+                                self.m.emit(op::CONVERT_U_TO_F, self.f32t, &[v])
+                            };
+                            self.u(r)
+                        }
+                        0 if n <= 10 => {
+                            let t = self.norm_table(n, signed);
+                            self.table_load(t, v)
+                        }
+                        _ => {
+                            return unsupported(format!(
+                                "NUM_FORMAT {} of {n}-bit fields",
+                                f.num_format_all
+                            ));
+                        }
+                    };
+                    comps.push(r);
+                }
+            }
+        }
+        let one_bits = if int_result { 1 } else { 0x3f80_0000 };
+        for e in ncomp..4 {
+            let d = if e == 3 { one_bits } else { 0 };
+            comps.push(self.cu(d));
+        }
+        for gpr in dsts {
+            for (e, &s) in f.dst_sel.iter().enumerate() {
+                let v = match s {
+                    0..=3 => comps[s as usize],
+                    4 => self.cu(0),
+                    5 => self.cu(one_bits),
+                    7 => continue,
+                    _ => return unsupported(format!("vertex fetch DST_SEL {s}")),
+                };
+                self.store(gpr, e as u32, v);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -1252,7 +1747,25 @@ pub fn translate(p: &Program, o: &Options) -> Result<Vec<u32>, Error> {
         }
         Stage::Pixel => {
             for (k, inp) in o.ps_inputs.clone().iter().enumerate() {
-                let v = t.port(STORAGE_INPUT, Some(inp.semantic), None, inp.semantic);
+                let loc = match &o.locations {
+                    None => Some(inp.semantic),
+                    Some(m) => m.get(&inp.semantic).copied(),
+                };
+                let Some(loc) = loc else {
+                    // §DEFAULT_VAL: no vertex output has the semantic.
+                    let d = [
+                        [0, 0, 0, 0],
+                        [0, 0, 0, 0x3f80_0000],
+                        [0x3f80_0000, 0x3f80_0000, 0x3f80_0000, 0],
+                        [0x3f80_0000; 4],
+                    ][inp.default as usize];
+                    for (e, &b) in d.iter().enumerate() {
+                        let c = t.cu(b);
+                        t.store(k as u32, e as u32, c);
+                    }
+                    continue;
+                };
+                let v = t.port(STORAGE_INPUT, Some(loc), None, loc);
                 if let Port::Var(v) = v {
                     if inp.flat {
                         t.m.deco(v, DECO_FLAT, &[]);

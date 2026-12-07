@@ -204,12 +204,17 @@ pub fn kat_options(stage: Stage) -> Options {
         param_semantics: (0..40).collect(),
         ps_inputs: Vec::new(),
         kat: true,
+        fetch: None,
+        set: 0,
+        locations: None,
     }
 }
 
 const IO: u64 = 0x10_0000;
 const CFILE: u64 = 0x20_0000;
 const KCACHE: u64 = 0x30_0000;
+const FCONST: u64 = 0x40_0000;
+const FBUF0: u64 = 0x50_0000;
 
 /// The KAT buffer and constant memory a run starts from.
 #[derive(Clone, Default)]
@@ -219,12 +224,22 @@ pub struct Inputs {
     pub cfile: Vec<(u32, [u32; 4])>,
     /// kcache bank 0 constants.
     pub kc0: Vec<(u32, [u32; 4])>,
+    /// Fetch constants (elements of binding 30).
+    pub fetch_consts: Vec<(u32, [u32; 4])>,
+    /// Bytes of fetch buffer slot 0 (binding 32).
+    pub fetch0: Vec<u8>,
 }
 
 /// Translates `words` in KAT form, validates it, runs it on the
 /// interpreter and returns the KAT buffer's 128 elements.
 pub fn run(words: &[u32], o: &Options, inp: &Inputs) -> Vec<[u32; 4]> {
     let p = decode(words).expect("decode");
+    run_program(&p, o, inp)
+}
+
+/// [`run`] of a decoded program.
+pub fn run_program(p: &relift_gpu_r700::Program, o: &Options, inp: &Inputs) -> Vec<[u32; 4]> {
+    let p = p.clone();
     let spv = translate(&p, o).expect("translate");
     spirv_val(&spv);
     let m = Module::parse(&spv);
@@ -250,13 +265,25 @@ pub fn run(words: &[u32], o: &Options, inp: &Inputs) -> Vec<[u32; 4]> {
             (IO, io),
             (CFILE, fill(256, &inp.cfile)),
             (KCACHE, fill(4096, &inp.kc0)),
+            (FCONST, fill(34, &inp.fetch_consts)),
+            (FBUF0, {
+                let mut b = inp.fetch0.clone();
+                b.resize(b.len().div_ceil(4) * 4 + 4, 0);
+                b
+            }),
         ],
     };
     let env = Env {
         denorm: Denorm::Preserve,
         canonical_nan: false,
         mul_zero_positive: false,
-        uniforms: HashMap::from([((0, KAT_BINDING), IO), ((0, 0), CFILE), ((0, 1), KCACHE)]),
+        uniforms: HashMap::from([
+            ((0, KAT_BINDING), IO),
+            ((0, 0), CFILE),
+            ((0, 1), KCACHE),
+            ((0, 30), FCONST),
+            ((0, 32), FBUF0),
+        ]),
         arrays: HashMap::new(),
         images: HashMap::new(),
         log_stores: false,

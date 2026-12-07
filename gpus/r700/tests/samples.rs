@@ -91,6 +91,9 @@ fn vs_options(semantics: &[u32]) -> Options {
         param_semantics: vec![0],
         ps_inputs: Vec::new(),
         kat: false,
+        fetch: None,
+        set: 0,
+        locations: None,
     }
 }
 
@@ -110,6 +113,9 @@ fn translations_validate() {
                 param_semantics: Vec::new(),
                 ps_inputs: vec![relift_gpu_r700::translate::PsInput::of(0x100)],
                 kat: false,
+                fetch: None,
+                set: 0,
+                locations: None,
             },
         ),
     ] {

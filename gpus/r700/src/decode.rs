@@ -641,6 +641,16 @@ pub fn decode_cf(index: u32, w0: u32, w1: u32) -> Result<Cf, Error> {
 /// Decodes a whole program: CF instructions from index 0 until the one
 /// with END_OF_PROGRAM, then each clause they start.
 pub fn decode(words: &[u32]) -> Result<Program, Error> {
+    decode_until(words, false)
+}
+
+/// Decodes a fetch shader: a subroutine that `CALL_FS` runs, ending at its
+/// `RETURN` (GX2's fetch shaders carry no END_OF_PROGRAM).
+pub fn decode_fetch_shader(words: &[u32]) -> Result<Program, Error> {
+    decode_until(words, true)
+}
+
+fn decode_until(words: &[u32], at_return: bool) -> Result<Program, Error> {
     let mut cf = Vec::new();
     let mut i = 0u32;
     loop {
@@ -674,7 +684,8 @@ pub fn decode(words: &[u32]) -> Result<Program, Error> {
             }
             _ => {}
         }
-        let end = c.flags.end_of_program;
+        let end =
+            c.flags.end_of_program || at_return && matches!(c.kind, CfKind::Plain { inst: 20, .. });
         cf.push(c);
         if end {
             break;
