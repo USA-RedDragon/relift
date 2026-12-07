@@ -51,9 +51,15 @@ struct Sv {
 }
 
 /// The planes a triangle carries: 1/w, then the colours of each channel
-/// (R, G, B, A), then s, t and q of each texture coordinate.
+/// (R, G, B, A), then s, t and q of each texture coordinate, then the
+/// depth.
 pub fn plane_count(c: &Config) -> usize {
-    1 + 4 * c.channels.len() + 3 * c.texgens.len()
+    2 + 4 * c.channels.len() + 3 * c.texgens.len()
+}
+
+/// The plane of the depth (screen z, 0 to 16777215).
+pub fn z_plane(c: &Config) -> usize {
+    plane_count(c) - 1
 }
 
 /// Words a triangle's record takes: x0, y0 (s32), xOff, yOff (f32), then
@@ -172,6 +178,7 @@ impl Ctx<'_> {
                 push(plane);
             }
         }
+        push(v.map(|v| v.screen[2]));
         for i in 0..3 {
             let mut f = [0f32; VERTEX_FLOATS];
             // The rasterizer covers a pixel by its point 9/16 in from the
@@ -384,6 +391,12 @@ pub fn plane_at(rec: &[u32], p: usize, x: i32, y: i32) -> f32 {
     let dx = xo + (x - x0) as f32;
     let dy = yo + (y - y0) as f32;
     f(0) + f(1) * dx + f(2) * dy
+}
+
+/// The 24-bit depth at (x, y): the plane clamped and truncated
+/// (Rasterizer.cpp:153).
+pub fn z_at(c: &Config, rec: &[u32], x: i32, y: i32) -> u32 {
+    plane_at(rec, z_plane(c), x, y).clamp(0.0, 16_777_215.0) as u32
 }
 
 /// The 8-bit colour of channel `k` at (x, y): the plane truncated.
