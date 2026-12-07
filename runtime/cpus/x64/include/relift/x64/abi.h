@@ -406,6 +406,8 @@ RL_RUNTIME_API uint32_t rl_x86_cpuid(uint32_t leaf, uint32_t sub, unsigned reg, 
 
 /** @brief The time stamp counter, the intrinsic x86.rdtsc: nanoseconds of the host's monotonic clock. */
 RL_RUNTIME_API uint64_t rl_x86_rdtsc(void);
+/** @brief SGDT (which 0) and SIDT (1), the intrinsic x86.desc: the register as the guest system shows it to user code, the limit in bits 15:0 and the base in bits 79:16 (rl_x64_set_desc). */
+RL_RUNTIME_API rl_u128 rl_x64_desc(unsigned which);
 
 /** @name Floating-point operations (runtime/cpus/x86/fp.c, relift-cpu-x86 lift/fp.rs): the operands and the control register, each zero-extended; the result in the low bits, the exception flags at bit 96. */
 /** @{ */

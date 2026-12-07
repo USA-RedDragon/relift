@@ -824,8 +824,9 @@ impl<'a> St<'a> {
     /// address is formed, since its value comes from a floating-point
     /// operation the IR counts as an effect and no guard may follow one.
     /// The template's own check of the same address is then dropped
-    /// ([`St::fault`]).
-    fn canonical_guard(&mut self, b: &mut Builder, ea: Value) {
+    /// ([`St::fault`]). Hand-lifted instructions call it on their own memory
+    /// operand.
+    pub fn canonical_guard(&mut self, b: &mut Builder, ea: Value) {
         let seg = self.ea_seg();
         let base = self.seg_base(b, u32::try_from(seg).unwrap_or(0));
         let a = b.bin(BinOp::Add, ea, base);

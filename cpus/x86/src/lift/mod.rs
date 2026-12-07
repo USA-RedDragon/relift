@@ -136,6 +136,15 @@ pub fn lift_in(bytes: &[u8], pc: u64, mode: Mode) -> Result<Lifted, LiftError> {
     if map == Map::M0f && h.opcode() == 0x05 && h.prefixes == 0 && long {
         return Ok(trap(mode, pc, 2, at(2), TRAP_SYSCALL));
     }
+    if map == Map::M0f
+        && h.opcode() == 0x01
+        && long
+        && h.prefixes == 0
+        && h.modrm() >> 6 != 3
+        && (h.modrm() >> 3) & 7 <= 1
+    {
+        return descriptor(bytes, h, pc);
+    }
     if map == Map::Base && matches!(h.opcode(), 0xA4..=0xA7 | 0xAA..=0xAF) {
         return string(&h, pc);
     }
@@ -332,6 +341,51 @@ fn string(h: &crate::decode::Head, pc: u64) -> Result<Lifted, LiftError> {
         },
     );
     Ok(Lifted { block, len })
+}
+
+/// `SGDT m` and `SIDT m` in 64-bit mode (0F 01 /0 and /1 with a memory
+/// operand; the Sail model's 0F 01 group has no template): the 10 bytes of
+/// the register [`DESC`] gives, the 16-bit limit then the 64-bit base,
+/// stored at the operand after its canonical check.
+fn descriptor(bytes: &[u8], h: crate::decode::Head, pc: u64) -> Result<Lifted, LiftError> {
+    let which = u128::from((h.modrm() >> 3) & 1);
+    let run = |len: Option<usize>| {
+        let mut b = builder(Mode::Long, pc);
+        let mut st = match len {
+            Some(n) => St::with_len(bytes, h, pc, n),
+            None => St::new(bytes, h, pc),
+        };
+        let ea = st.ea(&mut b);
+        st.canonical_guard(&mut b, ea);
+        let k = b.konst(Width::W32, which);
+        let d = b.intrinsic(DESC, &[k], Some(Width::new(128)));
+        let limit = b.trunc(d, Width::W16);
+        let base = b.extract(d, 16, Width::W64);
+        st.store(&mut b, ea, limit, None);
+        let two = b.konst(Width::W64, 2);
+        let ea2 = b.add(ea, two);
+        st.store(&mut b, ea2, base, None);
+        (b, st)
+    };
+    let (mut b, mut st) = run(None);
+    if let Some(used) = st.rip_relative() {
+        let len = st.finish_len();
+        if len != used {
+            (b, st) = run(Some(len));
+        }
+    }
+    let fin = st.finish(&mut b).map_err(LiftError::Inexpressible)?;
+    let block = b.finish(
+        fin.len,
+        Exit {
+            next: fin.next,
+            flow: Flow::Jump,
+        },
+    );
+    Ok(Lifted {
+        block,
+        len: fin.len,
+    })
 }
 
 /// The block of an instruction the model raises #UD for: a trap with EIP

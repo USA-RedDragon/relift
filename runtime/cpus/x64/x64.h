@@ -80,6 +80,13 @@ RL_RUNTIME_API void rl_x64_set_address_bits(unsigned bits);
 /** @brief The bits last given to rl_x64_set_address_bits. */
 RL_RUNTIME_API unsigned rl_x64_address_bits(void);
 
+/**
+ * @brief What SGDT and SIDT store for user code: a function of which (0 GDTR, 1 IDTR) giving the limit in bits 15:0
+ * and the base in bits 79:16. Without one both read 0. The guest layer installs the system's answer (macOS gives a
+ * CPU number in the IDT limit, which libsystem_malloc reads).
+ */
+RL_RUNTIME_API void rl_x64_set_desc_hook(rl_u128 (*hook)(unsigned which));
+
 /** @brief CPUID.1:EDX the CPU answers (AT_HWCAP on x86-64 carries it). */
 RL_RUNTIME_API uint32_t rl_x64_cpuid_1_edx(void);
 
