@@ -395,6 +395,22 @@ pub(crate) fn emit_op(
                     BinOp::SDiv => format!("rl_e_sdiv128({ax}, {ay}, {n})"),
                     BinOp::SRem if x64 => format!("rl_e_srem64({ax}, {ay}, {n})"),
                     BinOp::SRem => format!("rl_e_srem128({ax}, {ay}, {n})"),
+                    // Wider than 64 bits: shift the two halves (rl_e_*128), never a
+                    // variable i128 shift. clang 23.1 SLP-vectorizes neighbouring
+                    // ones into <2 x i128> shifts that crash X86 isel (LLVM #233186).
+                    BinOp::Shl if !x64 => {
+                        format!("rl_e_shl128({ax}, {amt} >= {n} ? 128u : (unsigned){amt})")
+                    }
+                    BinOp::LShr if !x64 => {
+                        format!("rl_e_lshr128({ax}, {amt} >= {n} ? 128u : (unsigned){amt})")
+                    }
+                    BinOp::AShr if !x64 => {
+                        let s = sx(&val(*x), w);
+                        format!(
+                            "rl_e_ashr128({s}, {amt} >= {n} ? {} : (unsigned){amt})",
+                            n - 1
+                        )
+                    }
                     BinOp::Shl => format!("{amt} >= {n} ? 0 : {ax} << (unsigned){amt}"),
                     BinOp::LShr => format!("{amt} >= {n} ? 0 : {ax} >> (unsigned){amt}"),
                     BinOp::AShr => {
