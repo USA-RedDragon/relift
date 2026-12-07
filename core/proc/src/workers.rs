@@ -195,10 +195,7 @@ pub fn ordered_with<T: Sync, R: Send>(
                     }
                     l = moved.wait(l).unwrap_or_else(PoisonError::into_inner);
                 }
-                .map(|r| {
-                    l.taken = i + 1;
-                    r
-                })
+                .inspect(|_| l.taken = i + 1)
             };
             let Some(r) = r else { return };
             moved.notify_all();
