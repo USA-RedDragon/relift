@@ -1596,8 +1596,13 @@ typedef struct nvn_view {
  * the proc running on c. Returns RL_OK, or RL_PENDING, which the caller must return at once.
  */
 int nvn_view_read(rl_ctx *c, uint8_t *mem, const uint8_t view[NVN_VIEW_BYTES], nvn_view *out);
-/** @brief Drops the target an NVN1 view carries when it is the driver's default (1D), which asks for nothing. */
-void nvn_view_settle_target(uint32_t generation, nvn_view *v);
+/** @brief Bytes of an NVNtextureView that hold its swizzle (NVN1: one NVNtextureSwizzle per byte, R, G, B, A). */
+#define NVN_VIEW_SWIZZLE_AT 12u
+/**
+ * @brief Drops what an NVN1 view's getters report but the game never asked for: the default 1D target, and the R, R,
+ * R, R swizzle the driver reports when the view's swizzle bytes (view, NVN_VIEW_BYTES of them) are all zero.
+ */
+void nvn_view_settle_target(uint32_t generation, const uint8_t view[NVN_VIEW_BYTES], nvn_view *v);
 
 /** @brief Command buffer procs that are not recorded (nvn_cmd.c). */
 #define NVN_CMDBUF_PROCS(X)                                                                                            \

@@ -499,7 +499,7 @@ uint64_t nvnh_nvnTextureFinalize(rl_ctx *c, uint8_t *mem)
 /** @brief The highest NVNtextureTarget value. */
 #define TARGET_MAX_NVN1 10u
 
-void nvn_view_settle_target(uint32_t generation, nvn_view *v)
+void nvn_view_settle_target(uint32_t generation, const uint8_t view[NVN_VIEW_BYTES], nvn_view *v)
 {
     /* The NVN1 driver reports a target for every view, 0 (1D) for the ones whose game never named one: a sampled
      * 2D texture and a 2D render target both come through as "a 1D view". A view may not change a texture to a
@@ -507,12 +507,14 @@ void nvn_view_settle_target(uint32_t generation, nvn_view *v)
      * part uninitialized reports whatever its bytes hold (an ASCII word was seen), which no target is. */
     if (generation == 1 && v->has_target && (v->target == 0 || v->target > TARGET_MAX_NVN1))
         v->has_target = false;
-    /* The same driver reports a swizzle for every view too: R, R, R, R (the swizzle word of a view that never set
-     * one reads as all zero bits, which it decodes so), which turns every colored texture gray when taken as a
-     * request. A view that names R in all four places is the default, not a request; the texture's own swizzle
-     * then applies. */
+    /* The same driver reports a swizzle for every view too: R, R, R, R for a view that never set one (its swizzle
+     * bytes are all zero), which turns every colored texture gray when taken as a request; the texture's own
+     * swizzle then applies. A view whose bytes name R four times asked for it: Pokemon Scarlet's particle
+     * masks are BC4 textures read through such views, and the texture's own swizzle (R, 0, 0, 1) draws them as
+     * opaque red squares. */
+    static const uint8_t unset[4] = { 0, 0, 0, 0 };
     if (generation == 1 && v->has_swizzle && v->swizzle[0] == 2 && v->swizzle[1] == 2 && v->swizzle[2] == 2 &&
-        v->swizzle[3] == 2)
+        v->swizzle[3] == 2 && memcmp(view + NVN_VIEW_SWIZZLE_AT, unset, sizeof unset) == 0)
         v->has_swizzle = false;
 }
 
@@ -552,7 +554,7 @@ int nvn_view_read(rl_ctx *c, uint8_t *mem, const uint8_t view[NVN_VIEW_BYTES], n
     }
     c->sp = sp;
     if (rc == RL_OK)
-        nvn_view_settle_target(nvn_generation(), out);
+        nvn_view_settle_target(nvn_generation(), view, out);
     return rc;
 }
 
