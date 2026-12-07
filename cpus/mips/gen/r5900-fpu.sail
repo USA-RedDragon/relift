@@ -378,6 +378,7 @@ function clause execute (EE_COP1_Move(op, rt, fs)) = {
   }
 }
 
+/* coverage: ps2/modes ee.fpu.bc1f ee.fpu.bc1t ee.fpu.bc1fl ee.fpu.bc1tl */
 /* BC1F, BC1T, BC1FL, BC1TL */
 union clause ast = EE_COP1_BC : (bit, bool, imm16)
 function clause decode (0b010001 @ 0b01000 @ 0b00000 @ imm : imm16) = Some(EE_COP1_BC(bitzero, false, imm))
@@ -395,6 +396,7 @@ function clause execute (EE_COP1_BC(tf, likely, imm)) = {
   NextInBranchDelay = 0b1
 }
 
+/* coverage: ps2/modes ee.fpu.lwc1 ee.fpu.swc1 */
 /* LWC1 and SWC1 */
 union clause ast = EE_COP1_Mem : (bool, regno, regno, imm16)
 function clause decode (0b110001 @ base : regno @ ft : regno @ imm : imm16) = Some(EE_COP1_Mem(true, base, ft, imm))

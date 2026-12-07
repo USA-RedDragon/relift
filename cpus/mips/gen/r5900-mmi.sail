@@ -1282,3 +1282,20 @@ function clause decode (0b000001 @ rs : bits(5) @ 0b11001 @ imm : bits(16)) = So
 function clause execute (MTSAH(rs, imm)) = {
   SA = zero_extend((rGPR(rs)[2 .. 0] ^ imm[2 .. 0]) @ 0b0)
 }
+
+/* coverage: ps2/modes ee.cpu.ldst */
+/* ---- LQ and SQ: 128 bits at the address with its low 4 bits cleared
+   (no address error) */
+union clause ast = LQSQ : (bool, bits(5), bits(5), bits(16))
+function clause decode (0b011110 @ base : bits(5) @ rt : bits(5) @ imm : bits(16)) = Some(LQSQ(true, base, rt, imm))
+function clause decode (0b011111 @ base : bits(5) @ rt : bits(5) @ imm : bits(16)) = Some(LQSQ(false, base, rt, imm))
+function clause execute (LQSQ(ld, base, rt, imm)) = {
+  let va : bits(64) = (rGPR(base) + sign_extend(imm)) & 0xFFFFFFFFFFFFFFF0;
+  if ld then {
+    let pa = TLBTranslate(va, LoadData);
+    wGPRq(rt, MEMr_wrapper(pa, 16))
+  } else {
+    let pa = TLBTranslate(va, StoreData);
+    MEMw_wrapper(pa, 16, rGPRq(rt))
+  }
+}

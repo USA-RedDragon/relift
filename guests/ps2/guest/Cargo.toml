@@ -1,0 +1,28 @@
+[package]
+name = "relift-ps2"
+description = "The PlayStation 2 guest: the R5900 frontend for the runtime's EE layer (RAM and the scratchpad as plain memory, every other address through the machine, calls that open host frames, the kernel's system calls and exceptions through the runtime) and an EE ELF lifted by discovery"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-analyze = { workspace = true }
+relift-cpu-mips = { workspace = true }
+relift-emit = { workspace = true }
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+
+[dev-dependencies]
+relift-cache = { workspace = true }
+relift-proc = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

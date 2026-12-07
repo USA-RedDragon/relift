@@ -10,7 +10,7 @@ classes() {
     case $1 in
     vr4300) echo "int ldst branch system cop1" ;;
     r3000a) echo "int ldst branch system cop2" ;;
-    r5900) echo "int mmi cop1 cop2" ;;
+    r5900) echo "int mmi cop1 cop2 ldst branch system" ;;
     esac
 }
 for p in $profiles; do
@@ -26,7 +26,7 @@ cargo build --locked -q -p relift-cpu-mips-gen
 overlays() {
     case $1 in
     r3000a) echo "cpus/mips/gen/r3000a.sail,cpus/mips/gen/gte.sail" ;;
-    r5900) echo "cpus/mips/gen/r5900.sail,cpus/mips/gen/r5900-mmi.sail,cpus/mips/gen/r5900-fpu.sail,cpus/mips/gen/vu.sail" ;;
+    r5900) echo "cpus/mips/gen/r5900.sail,cpus/mips/gen/r5900-mmi.sail,cpus/mips/gen/r5900-fpu.sail,cpus/mips/gen/vu.sail,cpus/mips/gen/r5900-cop0.sail" ;;
     *) echo "cpus/mips/gen/$1.sail" ;;
     esac
 }

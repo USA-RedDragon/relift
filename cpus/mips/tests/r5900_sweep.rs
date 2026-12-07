@@ -137,7 +137,7 @@ fn sweep(class: &str) -> (u64, usize) {
 
 #[test]
 fn every_template_gives_the_recorded_states() {
-    let classes = ["int", "mmi", "cop1", "cop2"];
+    let classes = ["int", "mmi", "cop1", "cop2", "ldst", "branch", "system"];
     let got: Vec<String> = classes
         .iter()
         .map(|c| {
