@@ -173,6 +173,17 @@ uint32_t nvn_spirv_writes(const uint32_t *w, size_t n);
  * the program or the driver refuses the module.
  */
 nvn_module *nvn_module_get(const char key[65], int stage, char *why, size_t why_n);
+/** @brief Translates program key, missing from the table, as a draw would (nvn_xlate_missing); false names why it cannot. */
+bool nvn_warm_translate_missing(const char *key, char *why, size_t why_n);
+/**
+ * @brief The module of program key for the warm-up: nvn_module_get, and a program the table lacks is translated as a draw's
+ * would be (nvn_xlate_missing: kept bytes from programs/, the table's stamp and device, exact, persisted to added/).
+ * NULL, with why, when the translator refuses it.
+ */
+/** @brief nvn_warm_module_get with the module lookup given (a test's stand-in, which needs no Vulkan device). */
+nvn_module *nvn_warm_lookup(nvn_module *(*get)(const char key[65], int stage, char *why, size_t why_n), const char *key,
+                            int stage, char *why, size_t why_n);
+nvn_module *nvn_warm_module_get(const char *key, int stage, char *why, size_t why_n);
 /** @brief The number of shader modules held (the diagnostic snapshot). */
 uint32_t nvn_modules_held(void);
 
