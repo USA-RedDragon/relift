@@ -214,6 +214,11 @@ bool rl_ps1_read(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t *value)
         return true;
     }
     /* coverage: ps1/registers 0x1F000000 0x1F000084 */
+    /* Expansion region 3 (1FA00000h up to the BIOS): nothing answers, so reads give all ones (psx-spx "Memory Map"; the ps1-tests io-access-bitwidth log reads FFh in the top bytes) and writes are dropped. */
+    if (paddr >= 0x1FA00000u && paddr < RL_PS1_BIOS_BASE) {
+        *value = size == 4 ? 0xFFFFFFFFu : (1u << (8 * size)) - 1u;
+        return true;
+    }
     if (paddr >= RL_PS1_EXP1_BASE && paddr < RL_PS1_EXP1_END) {
         *value = size == 4 ? 0xFFFFFFFFu : (1u << (8 * size)) - 1u;
         return true;
@@ -309,7 +314,7 @@ bool rl_ps1_write(rl_ps1 *m, uint32_t paddr, uint32_t size, uint32_t value)
         put_le(m->ram + (paddr & (RL_PS1_RAM_SIZE - 1u)), size, value);
         return true;
     }
-    if (paddr >= RL_PS1_EXP1_BASE && paddr < RL_PS1_EXP1_END)
+    if ((paddr >= RL_PS1_EXP1_BASE && paddr < RL_PS1_EXP1_END) || (paddr >= 0x1FA00000u && paddr < RL_PS1_BIOS_BASE))
         return true;
     if (paddr >= RL_PS1_SCRATCH_BASE && paddr < RL_PS1_SCRATCH_BASE + RL_PS1_SCRATCH_SIZE) {
         put_le(m->scratch + (paddr - RL_PS1_SCRATCH_BASE), size, value);

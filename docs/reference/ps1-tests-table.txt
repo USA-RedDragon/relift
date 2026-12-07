@@ -1,0 +1,49 @@
+cdrom/disc-swap/disc-swap                     FAIL   text differs at line 4: want '> CD IRQ=2, status=0x02' got '> CD IRQ=2, status=0x00'
+cdrom/getloc/getloc                           FAIL   text differs at line 5: want '> GetStat -> 0x02' got '> GetStat -> 0x00'
+cdrom/terminal/terminal                       NOCAP  NOCAP | stop: ps1: kernel call A(04h) is not implemented
+cdrom/timing/timing                           FAIL   text differs at line 3: want 'init ack: min 69456, max 93696, average 75086' got 'init ack: min 81176, max 81176, average 81176'
+cpu/access-time/access-time                   FAIL   text differs at line 5: want 'RAM        (0x80000000)    5.21     5.3      5.14' got 'RAM        (0x80000000)    5. -d     5. -d     5. -d' | stop: ps1: bus error: a load of 1 bytes at 0xfffe0130
+cpu/code-in-io/code-in-io                     FAIL   text differs at line 3: want 'pass - testCodeInRam' got 'relift stop report 1' | stop: missed code: no function at guest 0x40000
+cpu/cop/cop                                   FAIL   text differs at line 1: want '<end>' got 'cpu/cop' | stop: undefined instruction: undefined instruction 0x43e00000 at guest pc 0x80010144
+cpu/io-access-bitwidth/io-access-bitwidth     FAIL   text differs at line 7: want 'BIOS       (0xbfc00000)   0x3c080013    0x3c080013    0x3c080013' got 'BIOS       (0xbfc00000)   0xffffffff    0xffffffff    0xffffffff' | stop: ps1: exception AdES at 0x8001431c has no kernel handler
+dma/chain-looping/chain-looping               FAIL   text differs at line 4: want '  Work took 16040 ticks' got '  Work took 11008 ticks'
+dma/chopping/chopping                         FAIL   text differs at line 2: want 'DMA2, SyncMode: 1, 8192 bytes, blockSize:   1                            ... took 22819 CPU cycles.' got 'DMA2, SyncMode: 1, 8192 bytes, blockSize:   1                            ... took 22829 CPU cy
+dma/dpcr/dpcr                                 PASS   text ok
+dma/otc-test/otc-test                         FAIL   text differs at line 3: want 'pass - testOtcWontStartOnAutomaticMode' got 'pass - testOtcBigTransfer'
+gpu/animated-triangle/animated-triangle       NOCAP  NOCAP (ran)
+gpu/bandwidth/bandwidth                       FAIL   text differs at line 2: want 'vramToCpu                      dT:   999.5780  ms (hblanks: 15770), speed: 60 MB/s' got 'vramToCpu                      dT:     0.0     ms (hblanks:     0), speed: 99999999 MB/s'
+gpu/benchmark/benchmark                       NOCAP  NOCAP (ran)
+gpu/clipping/clipping                         PASS   vram.png ok
+gpu/clut-cache/clut-cache                     FAIL   vram.png: 921 px differ
+gpu/gp0-e1/gp0-e1                             PASS   text ok
+gpu/lines/lines                               FAIL   vram.png: 362 px differ
+gpu/mask-bit/mask-bit                         PASS   text ok
+gpu/quad/quad                                 PASS   vram.png ok
+gpu/rectangles/rectangles                     PASS   vram.png ok
+gpu/texture-flip/texture-flip                 FAIL   vram.png: 134144 px differ
+gpu/texture-overflow/texture-overflow         PASS   vram.png ok
+gpu/transparency/transparency                 FAIL   vram.png: 447488 px differ
+gpu/triangle/triangle                         PASS   vram.png ok
+gpu/uv-interpolation/uv-interpolation         PASS   vram.png ok
+gpu/version-detect/version-detect             NOCAP  NOCAP (ran)
+gpu/vram-to-vram-overlap/vram-to-vram-overlap FAIL   vram.png: 3335 px differ
+gte-fuzz/gte-fuzz                             NOCAP  NOCAP (ran)
+gte/test-all/test-all                         FAIL   text differs at line 3: want 'Passed tests: 1150' got 'Assertion failed (test 51 - GTE 0x01 (sf=0, lm=1, tx=2, vx=1, mx=0)):'
+input/pad/pad                                 NOCAP  NOCAP (ran)
+mdec/4bit/4bit                                FAIL   text differs at line 8: want 'mdec_readDecodedDma(addr=0x801ffe0c, bytes=0x20, [blockSize=0x8])... ok' got 'mdec_readDecodedDma(addr=0x801ffeb8, bytes=0x20, [blockSize=0x20])... mdec_readDecodedDma timeout, CH_BASE_ADDR: 0x001fff3
+mdec/8bit/8bit                                FAIL   text differs at line 8: want 'mdec_readDecodedDma(addr=0x801ffdec, bytes=0x40, [blockSize=0x8])... ok' got 'mdec_readDecodedDma(addr=0x801ffe98, bytes=0x40, [blockSize=0x20])... mdec_readDecodedDma timeout, CH_BASE_ADDR: 0x001fff1
+mdec/frame/frame-15bit-dma                    FAIL   vram-15bit.png ok; vram-24bit.png: 115193 px differ
+mdec/frame/frame-15bit                        FAIL   vram-15bit.png: 3840 px differ; vram-24bit.png: 115191 px differ
+mdec/frame/frame-24bit-dma                    FAIL   vram-15bit.png: 115193 px differ; vram-24bit.png ok
+mdec/frame/frame-24bit                        FAIL   vram-15bit.png: 109431 px differ; vram-24bit.png: 97308 px differ
+mdec/movie/movie-15bit                        FAIL   vram-15bit.png: no vram; vram-24bit.png: no vram
+mdec/movie/movie-24bit                        FAIL   vram-15bit.png: no vram; vram-24bit.png: no vram
+mdec/step-by-step-log/step-by-step-log        FAIL   text differs at line 6: want 'mdec_quantTable(addr=0x80013ba4, color=1)... ok' got 'mdec_quantTable(addr=0x8001364c, color=1)... ok'
+spu/memory-transfer/memory-transfer           FAIL   text differs at line 9: want 'pass - testControlBitsAreCopiedToStatusRegister' got 'fail - testDMAWriteToRamSyncMode0:298 `SPU::waitDmaTransferDone() == true`, given: 0x0, expected: 0x1  - ("DMA write was completed")'
+spu/ram-sandbox/ram-sandbox                   NOCAP  NOCAP (ran)
+spu/stereo/stereo                             NOCAP  NOCAP (ran)
+spu/test/test                                 NOCAP  NOCAP | stop: undefined instruction: undefined instruction 0xfc000000 at guest pc 0x8001015c
+spu/toolbox/toolbox                           NOCAP  NOCAP (ran)
+timer-dump/timer-dump                         PASS   text ok
+timers/timers                                 FAIL   text differs at line 4: want 'Timer0, clock:   System clock, 1000 cycles delay:   1011,   1011,   1011,   1011,   1011,   1011,   1011,   1011,   1011,   1011,' got 'Timer0, clock:   System clock, 1000 cycles delay:   1013,   1013
+{'PASS': 10, 'FAIL': 28, 'NOCAP': 10, 'NORUN': 0}

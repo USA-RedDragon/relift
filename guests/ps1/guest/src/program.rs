@@ -188,7 +188,7 @@ fn stored_functions(exe: &Exe) -> Vec<u32> {
         // addiu sp, sp, imm with imm negative, or the word after a
         // `jr ra` and its delay slot (a leaf function, or one that sets
         // up its frame later).
-        if at & 0xFFFF_8000 == 0x27BD_8000 || (k >= 2 && ws[k - 2] == 0x03E0_0008) {
+        if starts_function(&ws, k, at) {
             out.insert(w);
         }
     }
@@ -214,14 +214,39 @@ fn stored_functions(exe: &Exe) -> Vec<u32> {
                     .filter(|d| d % 4 == 0 && *d < exe.text.len() as u32)
                 {
                     let j = (d / 4) as usize;
-                    if ws[j] & 0xFFFF_8000 == 0x27BD_8000 || (j >= 2 && ws[j - 2] == 0x03E0_0008) {
+                    if starts_function(&ws, j, ws[j]) {
                         out.insert(a);
                     }
                 }
             }
         }
     }
+    // An address formed as the program's own high half plus an offset in
+    // any register (`addiu a1, s0, 280h` with `s0` holding 80010000h).
+    for &n in &ws {
+        if matches!(n >> 26, 0x09 | 0x0D) {
+            let a = (exe.addr & 0xFFFF_0000) | (n & 0xFFFF);
+            if let Some(d) = a
+                .checked_sub(exe.addr)
+                .filter(|d| d % 4 == 0 && *d < exe.text.len() as u32)
+            {
+                let j = (d / 4) as usize;
+                if starts_function(&ws, j, ws[j]) {
+                    out.insert(a);
+                }
+            }
+        }
+    }
     out.into_iter().collect()
+}
+
+/// Whether the word at index `k` can be a function's first: a frame setup
+/// (`addiu $sp, $sp, -n`), or the word after the end of the code before it:
+/// a jump through a register (`jr`) or an unconditional branch and its
+/// delay slot.
+fn starts_function(ws: &[u32], k: usize, at: u32) -> bool {
+    let ends = |w: u32| w & 0xFC1F_FFFF == 0x0000_0008 || w >> 16 == 0x1000;
+    at & 0xFFFF_8000 == 0x27BD_8000 || (k >= 2 && ends(ws[k - 2]))
 }
 
 fn root(addr: u32, kind: RootKind) -> Root {
