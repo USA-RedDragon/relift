@@ -1,0 +1,18 @@
+[package]
+name = "relift-wiiu"
+description = "The Wii U guest: Cafe OS RPX programs over relift-wiiu-formats and relift-cpu-ppc (the Espresso is a 750CL)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-cpu-ppc = { workspace = true }
+relift-wiiu-formats = { workspace = true }
+
+[lints]
+workspace = true

@@ -88,6 +88,8 @@ const STANDALONE: &[&str] = &[
     "relift-sms-tools",
     "relift-switch-shaders",
     "relift-switch-tools",
+    "relift-wiiu",
+    "relift-wiiu-formats",
     "relift-windows-thunkgen",
 ];
 
@@ -522,6 +524,20 @@ const CHARTERS: &[Charter] = &[
         member: "relift-gba-formats",
         why: "the Game Boy Advance cartridge format: header, complement and logo hash, size and mirror rules, save library strings and multiboot detection; reads bytes only",
         normal: &["sha2"],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-wiiu-formats",
+        why: "the Wii U executable format: RPX and RPL files, their sections, imports, exports and relocations; reads bytes only",
+        normal: &["flate2"],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-wiiu",
+        why: "the Wii U guest: Cafe OS RPX programs over the RPX reader and the PowerPC frontend (Espresso, a 750CL)",
+        normal: &["relift-cpu-ppc", "relift-wiiu-formats"],
         dev: NONE,
         build: NONE,
     },
