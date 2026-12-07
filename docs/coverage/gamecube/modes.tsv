@@ -1,0 +1,329 @@
+# title: GameCube and Wii: GX, TEV, textures, VI, DSP, DI, EXI, SI and Gekko modes
+# source: YAGCD (https://www.gc-forever.com/yagcd/), libogc gx.h (https://github.com/devkitPro/libogc), WiiBrew (https://wiibrew.org), retrieved 2026-12-06
+# scope: In: GX command opcodes, CP, XF and BP register sets at register or contiguous-range granularity, TEV as a group, one row per texture format, EFB copy, VI modes, DSP microcode classes, DI commands, EXI and SI devices, Paired Singles and CPU modes, program formats. relift has no PowerPC CPU on main, so all rows are missing.
+id	name	group
+gx.cmd.00	NOP	GX command stream
+gx.cmd.08	LOAD_CP_REG	GX command stream
+gx.cmd.10	LOAD_XF_REG	GX command stream
+gx.cmd.20	LOAD_INDX_A (position matrix)	GX command stream
+gx.cmd.28	LOAD_INDX_B (normal matrix)	GX command stream
+gx.cmd.30	LOAD_INDX_C (post matrix)	GX command stream
+gx.cmd.38	LOAD_INDX_D (light)	GX command stream
+gx.cmd.40	CALL_DISPLAY_LIST	GX command stream
+gx.cmd.44	METRIC (GX performance metric)	GX command stream
+gx.cmd.48	INVALIDATE_VERTEX_CACHE	GX command stream
+gx.cmd.61	LOAD_BP_REG	GX command stream
+gx.cmd.80	DRAW_QUADS	GX command stream
+gx.cmd.90	DRAW_TRIANGLES	GX command stream
+gx.cmd.98	DRAW_TRIANGLE_STRIP	GX command stream
+gx.cmd.a0	DRAW_TRIANGLE_FAN	GX command stream
+gx.cmd.a8	DRAW_LINES	GX command stream
+gx.cmd.b0	DRAW_LINE_STRIP	GX command stream
+gx.cmd.b8	DRAW_POINTS	GX command stream
+cp.30	MATINDEX_A	CP registers (via LOAD_CP_REG)
+cp.40	MATINDEX_B	CP registers (via LOAD_CP_REG)
+cp.50	VCD_LO vertex descriptor low	CP registers (via LOAD_CP_REG)
+cp.60	VCD_HI vertex descriptor high	CP registers (via LOAD_CP_REG)
+cp.70	VAT_GROUP0 (formats 0-7)	CP registers (via LOAD_CP_REG)
+cp.80	VAT_GROUP1 (formats 0-7)	CP registers (via LOAD_CP_REG)
+cp.90	VAT_GROUP2 (formats 0-7)	CP registers (via LOAD_CP_REG)
+cp.a0	ARRAY_BASE positions	CP registers (via LOAD_CP_REG)
+cp.a1	ARRAY_BASE normals	CP registers (via LOAD_CP_REG)
+cp.a2	ARRAY_BASE colors 0	CP registers (via LOAD_CP_REG)
+cp.a3	ARRAY_BASE colors 1	CP registers (via LOAD_CP_REG)
+cp.a4	ARRAY_BASE tex coords 0-7 (0xA4-0xAB)	CP registers (via LOAD_CP_REG)
+cp.ac	ARRAY_BASE general purpose 0-3 (0xAC-0xAF)	CP registers (via LOAD_CP_REG)
+cp.b0	ARRAY_STRIDE positions	CP registers (via LOAD_CP_REG)
+cp.b1	ARRAY_STRIDE normals	CP registers (via LOAD_CP_REG)
+cp.b2	ARRAY_STRIDE colors 0	CP registers (via LOAD_CP_REG)
+cp.b3	ARRAY_STRIDE colors 1	CP registers (via LOAD_CP_REG)
+cp.b4	ARRAY_STRIDE tex coords 0-7 (0xB4-0xBB)	CP registers (via LOAD_CP_REG)
+cp.bc	ARRAY_STRIDE general purpose 0-3 (0xBC-0xBF)	CP registers (via LOAD_CP_REG)
+vtx.attr.0	vertex attribute: position+normal matrix index	GX vertex attributes
+vtx.attr.1	vertex attribute: texture matrix index 0-7	GX vertex attributes
+vtx.attr.2	vertex attribute: position	GX vertex attributes
+vtx.attr.3	vertex attribute: normal	GX vertex attributes
+vtx.attr.4	vertex attribute: color 0	GX vertex attributes
+vtx.attr.5	vertex attribute: color 1	GX vertex attributes
+vtx.attr.6	vertex attribute: tex coords 0-7	GX vertex attributes
+vtx.fmt.direct	attribute addressing: direct	GX vertex attributes
+vtx.fmt.index8	attribute addressing: index8	GX vertex attributes
+vtx.fmt.index16	attribute addressing: index16	GX vertex attributes
+vtx.comp.u8	component type u8 (with fractional bits)	GX vertex attributes
+vtx.comp.s8	component type s8 (with fractional bits)	GX vertex attributes
+vtx.comp.u16	component type u16 (with fractional bits)	GX vertex attributes
+vtx.comp.s16	component type s16 (with fractional bits)	GX vertex attributes
+vtx.comp.f32	component type f32 (with fractional bits)	GX vertex attributes
+vtx.color.rgb565	color format rgb565	GX vertex attributes
+vtx.color.rgb8	color format rgb8	GX vertex attributes
+vtx.color.rgbx8	color format rgbx8	GX vertex attributes
+vtx.color.rgba4	color format rgba4	GX vertex attributes
+vtx.color.rgba6	color format rgba6	GX vertex attributes
+vtx.color.rgba8	color format rgba8	GX vertex attributes
+vtx.normal.nbt	normal formats: n, n+b+t (one or three indices)	GX vertex attributes
+xf.1000	XF_ERROR	XF registers
+xf.1001	XF_DIAG	XF registers
+xf.1002	XF_STATE0	XF registers
+xf.1003	XF_STATE1	XF registers
+xf.1004	XF_CLOCK	XF registers
+xf.1005	XF_CLIPDISABLE	XF registers
+xf.1006	XF_SETGPMETRIC	XF registers
+xf.1008	XF_VTXSPECS	XF registers
+xf.1009	XF_NUMCOLORS	XF registers
+xf.100a	XF_AMBIENT0	XF registers
+xf.100b	XF_AMBIENT1	XF registers
+xf.100c	XF_MATERIAL0	XF registers
+xf.100d	XF_MATERIAL1	XF registers
+xf.100e	XF_COLOR0CNTRL	XF registers
+xf.100f	XF_COLOR1CNTRL	XF registers
+xf.1010	XF_ALPHA0CNTRL	XF registers
+xf.1011	XF_ALPHA1CNTRL	XF registers
+xf.1012	XF_DUALTEXTRAN	XF registers
+xf.1018	XF_MATRIXINDEX_A	XF registers
+xf.1019	XF_MATRIXINDEX_B	XF registers
+xf.101a	XF_VIEWPORT scale x	XF registers
+xf.101b	XF_VIEWPORT scale y	XF registers
+xf.101c	XF_VIEWPORT scale z	XF registers
+xf.101d	XF_VIEWPORT offset x	XF registers
+xf.101e	XF_VIEWPORT offset y	XF registers
+xf.101f	XF_VIEWPORT offset z	XF registers
+xf.1020	XF_PROJECTION p0	XF registers
+xf.1021	XF_PROJECTION p1	XF registers
+xf.1022	XF_PROJECTION p2	XF registers
+xf.1023	XF_PROJECTION p3	XF registers
+xf.1024	XF_PROJECTION p4	XF registers
+xf.1025	XF_PROJECTION p5	XF registers
+xf.1026	XF_PROJECTION orthographic flag	XF registers
+xf.103f	XF_NUMTEXGENS	XF registers
+xf.1040-1047	XF_TEXMTXINFO (tex gen 0-7)	XF registers
+xf.1050-1057	XF_POSTMTXINFO (dual tex gen 0-7)	XF registers
+xf.mem.0000	XF memory: position matrices (0x000-0x0FF)	XF memory
+xf.mem.0400	XF memory: normal matrices (0x400-0x45F)	XF memory
+xf.mem.0500	XF memory: dual-tex post matrices (0x500-0x5FF)	XF memory
+xf.mem.0600	XF memory: lights (0x600-0x67F, 8 lights x 16 words)	XF memory
+xf.func.lightingcha	lighting channels (color/alpha, diffuse, spot, distance attenuation, specular)	XF functions
+xf.func.texgen	tex gen types (regular, bump, color-from-vertex, emboss)	XF functions
+xf.func.projectiontyp	projection types (perspective, orthographic)	XF functions
+bp.00	BP_GENMODE	BP registers
+bp.01	BP_DISPLAYCOPYFILTER0	BP registers
+bp.02	BP_DISPLAYCOPYFILTER1	BP registers
+bp.03	BP_DISPLAYCOPYFILTER2	BP registers
+bp.04	BP_DISPLAYCOPYFILTER3	BP registers
+bp.0f	BP_IND_IMASK	BP registers
+bp.20	BP_SCISSOR_TL	BP registers
+bp.21	BP_SCISSOR_BR	BP registers
+bp.22	BP_LINEPTWIDTH	BP registers
+bp.23	BP_PERF0_TRI	BP registers
+bp.24	BP_PERF0_QUAD	BP registers
+bp.25	BP_RAS1_SS0	BP registers
+bp.26	BP_RAS1_SS1	BP registers
+bp.27	BP_IREF indirect refs	BP registers
+bp.40	BP_ZMODE	BP registers
+bp.41	BP_BLENDMODE	BP registers
+bp.42	BP_CONSTANTALPHA	BP registers
+bp.43	BP_ZCOMPARE	BP registers
+bp.44	BP_FIELDMASK	BP registers
+bp.45	BP_SETDRAWDONE	BP registers
+bp.46	BP_BUSCLOCK0	BP registers
+bp.47	BP_PE_TOKEN_ID	BP registers
+bp.48	BP_PE_TOKEN_INT_ID	BP registers
+bp.49	BP_EFB_TL	BP registers
+bp.4a	BP_EFB_BR	BP registers
+bp.4b	BP_EFB_ADDR	BP registers
+bp.4d	BP_MIPMAP_STRIDE	BP registers
+bp.4e	BP_COPYYSCALE	BP registers
+bp.4f	BP_CLEAR_AR	BP registers
+bp.50	BP_CLEAR_GB	BP registers
+bp.51	BP_CLEAR_Z	BP registers
+bp.52	BP_TRIGGER_EFB_COPY	BP registers
+bp.53	BP_COPYFILTER0	BP registers
+bp.54	BP_COPYFILTER1	BP registers
+bp.55	BP_CLEARBBOX1	BP registers
+bp.56	BP_CLEARBBOX2	BP registers
+bp.58	BP_REVBITS	BP registers
+bp.59	BP_SCISSOROFFSET	BP registers
+bp.60	BP_PRELOAD_ADDR	BP registers
+bp.61	BP_PRELOAD_TMEMEVEN	BP registers
+bp.62	BP_PRELOAD_TMEMODD	BP registers
+bp.63	BP_PRELOAD_MODE	BP registers
+bp.64	BP_LOADTLUT0	BP registers
+bp.65	BP_LOADTLUT1	BP registers
+bp.66	BP_TEXINVALIDATE	BP registers
+bp.67	BP_PERF1	BP registers
+bp.68	BP_FIELDMODE	BP registers
+bp.69	BP_BUSCLOCK1	BP registers
+bp.e8	BP_FOGRANGE	BP registers
+bp.ee	BP_FOGPARAM0	BP registers
+bp.ef	BP_FOGBMAGNITUDE	BP registers
+bp.f0	BP_FOGBEXPONENT	BP registers
+bp.f1	BP_FOGPARAM3	BP registers
+bp.f2	BP_FOGCOLOR	BP registers
+bp.f3	BP_ALPHACOMPARE	BP registers
+bp.f4	BP_ZTEX1	BP registers
+bp.f5	BP_ZTEX2	BP registers
+bp.fe	BP_MASK write mask	BP registers
+bp.06-0e	BP_IND_MTX (3 indirect matrices x A, B, C)	BP registers
+bp.10-1f	BP_IND_CMD (16 indirect TEV stages)	BP registers
+bp.28-2f	BP_TREF (8 TEV order registers)	BP registers
+bp.30-3f	BP_SU_SSIZE and BP_SU_TSIZE (8 texcoord scales)	BP registers
+bp.80-83	BP_TX_SETMODE0 (textures 0-3)	BP registers
+bp.84-87	BP_TX_SETMODE1	BP registers
+bp.88-8b	BP_TX_SETIMAGE0	BP registers
+bp.8c-8f	BP_TX_SETIMAGE1	BP registers
+bp.90-93	BP_TX_SETIMAGE2	BP registers
+bp.94-97	BP_TX_SETIMAGE3	BP registers
+bp.98-9b	BP_TX_SETTLUT	BP registers
+bp.a0-bf	BP_TX_* for textures 4-7	BP registers
+bp.c0-df	BP_TEV_COLOR_ENV and ALPHA_ENV (16 stages)	BP registers
+bp.e0-e7	BP_TEV_REGISTER (4 constant color pairs)	BP registers
+bp.f6-fd	BP_TEV_KSEL (konst select and swap tables)	BP registers
+tev.color_in	TEV color inputs a,b,c,d (previous, color regs 0-2, texture, raster, konst, 0, 1)	TEV
+tev.alpha_in	TEV alpha inputs a,b,c,d	TEV
+tev.ops	TEV ops (add, sub), bias (0, +0.5, -0.5), scale (1, 2, 4, 1/2), clamp, output register	TEV
+tev.compare	TEV compare modes (R8, GR16, BGR24, RGB8 greater and equal)	TEV
+tev.swap	TEV swap tables (4 RGBA channel permutations)	TEV
+tev.konst	TEV konst colors and per-stage konst selection (KCOLOR, KALPHA)	TEV
+tev.order	TEV order: texture map, coord and raster channel per stage	TEV
+tev.indirect	TEV indirect texturing (formats, bias, matrix, wrap, add previous, lod)	TEV
+tev.alphacomp	Alpha compare (two functions, and/or/xor/xnor) and alpha test	TEV
+tev.stages	TEV stages (1-16) as a combined color-and-alpha pipeline	TEV
+pe.blend	Blend: none, blend (src/dst factors), logic op (16), subtract	Pixel engine
+pe.z	Z buffer: compare functions, update enable, early z	Pixel engine
+pe.fog	Fog: linear, exp, exp2, backward variants, orthographic fog	Pixel engine
+pe.dither	Dithering and color update masks	Pixel engine
+pe.dstalpha	Destination alpha and pixel format (RGB8Z24, RGBA6Z24, RGB565Z16, Z24, Y8 etc.)	Pixel engine
+pe.cull	Culling modes (none, front, back, all) and coverage	Pixel engine
+pe.msaa	Multisample antialiasing sample patterns	Pixel engine
+pe.bbox	Bounding box and performance counters	Pixel engine
+pe.tokens	Draw-done and token interrupts (PE_TOKEN, PE_FINISH)	Pixel engine
+efb.copy.color	EFB copy to texture: color formats (I4, I8, IA4, IA8, RGB565, RGB5A3, RGBA8, A8, R8, G8, B8, RG8, GB8, YUVA8, R4, RA4, RA8)	EFB
+efb.copy.z	EFB copy of Z (Z8, Z16, Z24X8, Z4, Z8M, Z8L, Z16L)	EFB
+efb.copy.xfb	EFB copy to external framebuffer (YUV422, gamma, vertical filter, clear)	EFB
+efb.copy.scale	Copy scaling (Y scale) and mipmap generation on copy	EFB
+efb.peek	EFB peek and poke through the 0xC8000000 aperture	EFB
+efb.clear	Clear on copy (clear color, clear z)	EFB
+texfmt.0	Texture format I4	Texture formats
+texfmt.1	Texture format I8	Texture formats
+texfmt.2	Texture format IA4	Texture formats
+texfmt.3	Texture format IA8	Texture formats
+texfmt.4	Texture format RGB565	Texture formats
+texfmt.5	Texture format RGB5A3	Texture formats
+texfmt.6	Texture format RGBA8	Texture formats
+texfmt.8	Texture format CI4	Texture formats
+texfmt.9	Texture format CI8	Texture formats
+texfmt.a	Texture format CI14X2	Texture formats
+texfmt.e	Texture format CMPR (S3TC/DXT1)	Texture formats
+tlut.0	TLUT IA8	Texture formats
+tlut.1	TLUT RGB565	Texture formats
+tlut.2	TLUT RGB5A3	Texture formats
+tex.wrap	Wrap modes: clamp, repeat, mirror	Texture formats
+tex.filter	Filters: nearest, linear, mip nearest, mip linear, trilinear	Texture formats
+tex.lod	LOD bias, min/max LOD, edge LOD, anisotropy	Texture formats
+tex.tmem	TMEM (1 MiB) cache layout, preload, even/odd banks	Texture formats
+tex.cubemap	Cube maps by tex coord and projection	Texture formats
+tex.shadow	Z texture and depth-as-texture	Texture formats
+vi.ntsc480i	NTSC 480i (interlaced, 60 Hz)	VI modes
+vi.ntsc480p	Progressive 480p (component cable)	VI modes
+vi.ntsc240p	Double strike 240p	VI modes
+vi.pal576i	PAL 576i (50 Hz)	VI modes
+vi.pal288p	PAL double strike 288p	VI modes
+vi.eurgb60	EURGB60 (PAL 480i at 60 Hz)	VI modes
+vi.mpal	MPAL (Brazil)	VI modes
+vi.widescreen	16:9 anamorphic flag and Wii widescreen setting	VI modes
+vi.xfb	External framebuffer formats (YUV 4:2:2) and double-buffering at vblank	VI modes
+vi.interrupts	Display interrupts (four position interrupts, retrace)	VI modes
+vi.filter	Vertical deflicker filter and horizontal scaler	VI modes
+vi.gamma	Gamma and dithering at the encoder	VI modes
+dsp.core	DSP core instruction set (GC DSP, 16-bit words, 4K IRAM/IROM, 4K DRAM/DROM)	DSP microcode
+dsp.ax	AX microcode (audio mixing: voices, ADPCM, ITD, auxes, surround)	DSP microcode
+dsp.ax.wii	AX Wii variant (remote speakers, 48 kHz voices)	DSP microcode
+dsp.zelda	Zelda microcode family (Wind Waker, Mario Sunshine, Super Mario Galaxy variants)	DSP microcode
+dsp.gba	GBA link microcode (loads a GBA-side BIOS over the mailbox)	DSP microcode
+dsp.card	CARD ucode (memcard decrypt)	DSP microcode
+dsp.rom	DSP boot ROM and IROM/DROM	DSP microcode
+dsp.mailbox	DSP mailbox protocol and DSP interrupts	DSP microcode
+dsp.dma	DSP DMA (ARAM, main memory, I/O ports)	DSP microcode
+dsp.accel	ADPCM accelerator and coefficient RAM	DSP microcode
+dsp.ucode.upload	Microcode upload and CRC-based recognition (HLE route)	DSP microcode
+ai.32k	Audio DAC at 32 kHz	Audio interface
+ai.48k	Audio DAC at 48 kHz	Audio interface
+ai.dma	Audio DMA blocks (32-byte units, 16-bit stereo) and interrupt	Audio interface
+ai.stream	DVD audio streaming (ADPCM disc stream) mixed into AI	Audio interface
+ai.sample_counter	Sample counter and AIIT interrupt	Audio interface
+di.12	Inquiry	DI commands
+di.a8	Read	DI commands
+di.ab	Seek	DI commands
+di.e0	Request error	DI commands
+di.e1	Audio stream (play, stop, ...)	DI commands
+di.e2	Request audio status	DI commands
+di.e3	Stop motor	DI commands
+di.e4	Audio buffer configuration	DI commands
+di.debug	Debug commands (vendor specific)	DI commands
+di.wii	Wii DI commands (partition open and close, encrypted and unencrypted reads, ES-related reads)	DI commands
+di.cover	Cover open, close and disc change interrupts	DI commands
+di.image	Disc images: GCM/ISO, bi, RVZ (decrypted inputs only)	DI commands
+di.fst	File system table, banner (opening.bnr) and apploader	DI commands
+exi.memcard.00	Memory card: read ID (0x00 immediate)	EXI devices
+exi.memcard.52	Memory card: read array 0x52	EXI devices
+exi.memcard.53	Memory card: array to buffer 0x53	EXI devices
+exi.memcard.81	Memory card: set interrupt 0x81	EXI devices
+exi.memcard.82	Memory card: write buffer 0x82	EXI devices
+exi.memcard.83	Memory card: read status 0x83	EXI devices
+exi.memcard.85	Memory card: read ID 0x85	EXI devices
+exi.memcard.86	Memory card: read error buffer 0x86	EXI devices
+exi.memcard.87	Memory card: wake up 0x87	EXI devices
+exi.memcard.88	Memory card: sleep 0x88	EXI devices
+exi.memcard.89	Memory card: clear status 0x89	EXI devices
+exi.memcard.f1	Memory card: sector erase 0xF1	EXI devices
+exi.memcard.f2	Memory card: page program 0xF2	EXI devices
+exi.memcard.f3	Memory card: extra byte program 0xF3	EXI devices
+exi.memcard.f4	Memory card: chip erase 0xF4	EXI devices
+exi.memcard.fs	Memory card file system (directory, FAT, banner and icon blocks, checksums), file formats gci and gcs	EXI devices
+exi.ipl.rtc	IPL device: real-time clock (RTC), counter bias	EXI devices
+exi.ipl.sram	IPL device: SRAM (flags, language, sound mode, video mode, checksums)	EXI devices
+exi.ipl.rom	IPL device: ROM reads and fonts (ANSI, SJIS)	EXI devices
+exi.uart	IPL device: UART (0x20010000, used by debug output)	EXI devices
+exi.bba	Broadband adapter (EXI ID 0x04020200)	EXI devices
+exi.mic	Microphone	EXI devices
+exi.ad16	AD16 trigger device (EXI ID 0x04120000)	EXI devices
+exi.baseboard	Arcade baseboard devices (Triforce), out of the retail scope	EXI devices
+exi.id	EXI ID command (0x00000000) and the device selection (CS0-CS2, clocks 1-32 MHz)	EXI devices
+exi.dma	EXI DMA and immediate transfer modes, interrupts (EXI, TC, EXT)	EXI devices
+exi.sd	Wii: SD slot through IOS /dev/sdio/slot0 (not an EXI device)	EXI devices
+si.id	SI device ID command 0x00	SI devices
+si.pad.40	Standard controller: status 0x40	SI devices
+si.pad.41	Standard controller: origin 0x41	SI devices
+si.pad.42	Standard controller: recalibrate 0x42	SI devices
+si.pad.rumble	Rumble motor on, brake, off through the status command	SI devices
+si.pad.modes	Controller poll modes 0-4 (analog bit layouts)	SI devices
+si.wavebird	WaveBird receiver (ID 0xE9xxxxxx, fix device)	SI devices
+si.gba	GBA link cable (commands 0xFF reset, 0x00 status, 0x14 read, 0x15 write)	SI devices
+si.keyboard	GameCube keyboard (ID 0x08200000)	SI devices
+si.steering	Steering wheel controller	SI devices
+si.dancemat	Dance mat	SI devices
+si.bongos	DK Bongos (controller ID class)	SI devices
+si.poll	SI polling, vblank sync and the communication status register	SI devices
+si.wii.hid	Wii: GC pads only, no extra SI devices (Wii mote uses Bluetooth IOS)	SI devices
+si.wii.bt	Wii: Wii Remote, Nunchuk, Classic, Balance Board through IOS /dev/usb/oh1	SI devices
+ps.arith	Paired single arithmetic (ps_add, ps_sub, ps_mul, ps_div, ps_res, ps_rsqrte, ps_sel)	Gekko Paired Singles and CPU
+ps.madd	Paired single fused multiply-add family (ps_madd, ps_msub, ps_nmadd, ps_nmsub, ps_madds0/1, ps_muls0/1, ps_sum0/1)	Gekko Paired Singles and CPU
+ps.merge	Merges and moves (ps_merge00, 01, 10, 11, ps_mr, ps_neg, ps_abs, ps_nabs)	Gekko Paired Singles and CPU
+ps.cmp	Paired compares (ps_cmpu0/1, ps_cmpo0/1)	Gekko Paired Singles and CPU
+ps.psq	Quantized loads and stores (psq_l, psq_lu, psq_lx, psq_lux, psq_st, psq_stu, psq_stx, psq_stux)	Gekko Paired Singles and CPU
+ps.gqr	GQR scale and type: float, u8, u16, s8, s16 with 6-bit scale	Gekko Paired Singles and CPU
+ps.dcbz_l	dcbz_l and locked cache DMA (DMA_U/DMA_L)	Gekko Paired Singles and CPU
+ps.fpscr	FPSCR modes: non-IEEE (NI) mode, rounding, exceptions	Gekko Paired Singles and CPU
+ps.fres	Estimate tables: fres, frsqrte, ps_res, ps_rsqrte exact results	Gekko Paired Singles and CPU
+ps.fp	Double-precision FP and single-rounding rules of Gekko (fadds, fmuls, fmadds, fctiwz, frsp)	Gekko Paired Singles and CPU
+ps.lswx	String and byte-reverse loads and stores (lswi, stswi, lwbrx, sthbrx)	Gekko Paired Singles and CPU
+ps.atomic	lwarx and stwcx. reservation	Gekko Paired Singles and CPU
+ps.cache	Cache control (dcbf, dcbi, dcbst, dcbt, dcbz, icbi), sync and eieio	Gekko Paired Singles and CPU
+ps.mmu	BAT and page-table MMU (translation as used by libogc and SDK)	Gekko Paired Singles and CPU
+ps.exc	Exceptions and interrupts (external, decrementer, DSI, ISI, alignment, program, FP unavailable, syscall, performance monitor, thermal)	Gekko Paired Singles and CPU
+ps.timebase	Time base and decrementer driven at bus clock / 4	Gekko Paired Singles and CPU
+fmt.dol	DOL executable (text and data sections, bss, entry)	Program formats
+fmt.apploader	Apploader and boot2 flow (high-level boot)	Program formats
+fmt.elf	ELF programs from devkitPPC (libogc)	Program formats
+fmt.disc	GameCube disc image (GCM) and Wii disc image (decrypted partitions)	Program formats
+fmt.wad	Wii WAD channels (decrypted)	Program formats
+fmt.bnr	Banner formats BNR1 and BNR2	Program formats

@@ -1,0 +1,260 @@
+# title: Mega Drive / Genesis modes and behaviors: VDP register fields, and the sections of the hardware reference pages (display, sprites, DMA, debug port, Z80, sound, I/O ports, peripherals, ROM header, cartridge)
+# source: plutiedev, https://plutiedev.com/vdp-registers (Last-Modified 21 Aug 2021), https://plutiedev.com/mirror/kabuto-hardware-notes (Last-Modified 23 May 2021), https://plutiedev.com/hardware-issues (Last-Modified 21 Aug 2021), https://plutiedev.com/screen-resolution (Last-Modified 21 Aug 2021), https://plutiedev.com/shadow-highlight (Last-Modified 21 Aug 2021), https://plutiedev.com/layer-priority (Last-Modified 21 Aug 2021), https://plutiedev.com/sprite-table (Last-Modified 21 Aug 2021), https://plutiedev.com/dma-transfer (Last-Modified 21 Aug 2021), https://plutiedev.com/vdp-debug (Last-Modified 21 Aug 2021), https://plutiedev.com/io-ports (Last-Modified 21 Aug 2021), https://plutiedev.com/controllers (Last-Modified 21 Aug 2021), https://plutiedev.com/mouse (Last-Modified 21 Aug 2021), https://plutiedev.com/sega-multitap (Last-Modified 21 Aug 2021), https://plutiedev.com/ea-multitap (Last-Modified 21 Aug 2021), https://plutiedev.com/saturn-keyboard (Last-Modified 21 Aug 2021), https://plutiedev.com/ten-key-pad (Last-Modified 21 Aug 2021), https://plutiedev.com/printer (Last-Modified 21 Aug 2021), https://plutiedev.com/peripheral-id (Last-Modified 21 Aug 2021), https://plutiedev.com/using-the-z80 (Last-Modified 18 Jun 2022), https://plutiedev.com/psg (Last-Modified 21 Aug 2021), https://plutiedev.com/rom-header (Last-Modified 21 Aug 2021), https://plutiedev.com/cartridge-slot (Last-Modified 21 Aug 2021), https://plutiedev.com/saving-sram (Last-Modified 21 Aug 2021), https://plutiedev.com/beyond-4mb (Last-Modified 21 Aug 2021), https://plutiedev.com/a130xx-usage (Last-Modified 21 Aug 2021), https://plutiedev.com/io-pinout (Last-Modified 16 Oct 2026); Sega Retro, https://segaretro.org/Sega_Mega_Drive/Interrupts (Wayback snapshot 20230918081113); pages fetched 2026-12-07
+# scope: one row per bit field of each VDP register (plutiedev's register reference) and one per section heading of the listed reference pages (id = page slug and heading; tutorial sections, 'Iwis says' remarks and footnotes are left out; each peripheral page is one row). The 68000 and Z80 instruction sets and exception vectors are not tabled: no fetched page lists them. The Mega-CD (Sega CD) and 32X add-ons are out of scope: their address ranges ($400000-$9FFFFF, $A12000-$A120FF, $A130EC 'MARS', $A15100+) and chips are not listed. No genesis guest in relift yet: every entry is missing.
+id	name	group
+vdp.r0.lcb	LCB: 1 to blank the leftmost column (8px wide)	VDP register fields
+vdp.r0.ie1	IE1: 1 to enable hblank interrupt	VDP register fields
+vdp.r0.m3	M3: 1 to freeze HV counter	VDP register fields
+vdp.r1.disp	DISP: 1 to enable rendering	VDP register fields
+vdp.r1.ie0	IE0: 1 to enable vblank interrupt	VDP register fields
+vdp.r1.m1	M1: 1 to allow DMA operations	VDP register fields
+vdp.r1.m2	M2: vertical resolution in tiles	VDP register fields
+vdp.r1.0	0: 28 tiles (V28 mode)	VDP register fields
+vdp.r1.1	1: 30 tiles (V30 mode)	VDP register fields
+vdp.r2.sa15-13	SA15-13: plane A table base address (divided by $2000 )	VDP register fields
+vdp.r3.wd15-11	WD15-11: window table base address (divided by $800 ). In H40 mode, WD11 must be 0.	VDP register fields
+vdp.r4.sb15-13	SB15-13: plane B table base address (divided by $2000 )	VDP register fields
+vdp.r5.at15-9	AT15-9: sprite table base address (divided by $200 ). In H40 mode, AT9 must be 0.	VDP register fields
+vdp.r7.cpt1-0	CPT1-0: background color palette	VDP register fields
+vdp.r7.col3-0	COL3-0: background color index	VDP register fields
+vdp.r10.hit7-0	HIT7-0: how many lines to wait between hblank interrupts	VDP register fields
+vdp.r11.ie2	IE2: 1 to enable external interrupt	VDP register fields
+vdp.r11.vscr	VSCR: vertical scroll mode	VDP register fields
+vdp.r11.0	0: full scroll	VDP register fields
+vdp.r11.1	1: scroll every two tiles	VDP register fields
+vdp.r11.h-lscr	H/LSCR: horizontal scroll mode	VDP register fields
+vdp.r11.00	00: full scroll	VDP register fields
+vdp.r11.01	01: scroll eight lines, then repeat	VDP register fields
+vdp.r11.10	10: scroll every tile	VDP register fields
+vdp.r11.11	11: scroll every line	VDP register fields
+vdp.r12.rs0-1	RS0-1: horizontal resolution in tiles	VDP register fields
+vdp.r12.00	00: 32 tiles (H32 mode)	VDP register fields
+vdp.r12.11	11: 40 tiles (H40 mode)	VDP register fields
+vdp.r12.s-te	S/TE: 1 to enable shadow/highlight	VDP register fields
+vdp.r12.lsm1-0	LSM1-0: interlaced mode	VDP register fields
+vdp.r12.00-2	00: no interlacing	VDP register fields
+vdp.r12.01	01: mode 1 (interlaced but no resolution increase)	VDP register fields
+vdp.r12.11-2	11: mode 2 (interlaced with higher resolution)	VDP register fields
+vdp.r13.hs15-10	HS15-10: hscroll table base address (divided by $400 )	VDP register fields
+vdp.r15.inc7-0	INC7-0: autoincrement amount (in bytes)	VDP register fields
+vdp.r16.vsz1-0	VSZ1-0: vertical size (see below)	VDP register fields
+vdp.r16.hsz1-0	HSZ1-0: horizontal size (see below)	VDP register fields
+vdp.r17.rigt	RIGT: where to display window	VDP register fields
+vdp.r17.0	0: to the left of the split X coordinate	VDP register fields
+vdp.r17.1	1: to the right of the split X coordinate	VDP register fields
+vdp.r17.whp5-1	WHP5-1: X coordinate of split (in 16px steps)	VDP register fields
+vdp.r18.down	DOWN: where to display window	VDP register fields
+vdp.r18.0	0: above the split Y coordinate	VDP register fields
+vdp.r18.1	1: below the split Y coordinate	VDP register fields
+vdp.r18.wvp4-0	WVP4-0: Y coordinate of split (in 8px steps)	VDP register fields
+vdp.r19.lg15-0	LG15-0: DMA length	VDP register fields
+vdp.r21.sa22-1	SA22-1: DMA source	VDP register fields
+vdp.r21.dmd1-0	DMD1-0: DMA operation type	VDP register fields
+vdp.r21.0	0*: DMA transfer ( DMD0 becomes SA23 )	VDP register fields
+vdp.r21.10	10: VRAM fill	VDP register fields
+vdp.r21.11	11: VRAM copy	VDP register fields
+kabuto-hardware-notes.the-bus-system	The bus system	Kabuto hardware notes
+kabuto-hardware-notes.the-ym2612	The YM2612	Kabuto hardware notes
+kabuto-hardware-notes.the-vdp-ports	The VDP ports	Kabuto hardware notes
+kabuto-hardware-notes.picture-size	Picture size	Kabuto hardware notes
+kabuto-hardware-notes.h-v-counter-values	H/V counter values	Kabuto hardware notes
+kabuto-hardware-notes.v28-v30-tricks	V28/V30 tricks	Kabuto hardware notes
+kabuto-hardware-notes.precise-details-of-sprite-rendering	Precise details of sprite rendering	Kabuto hardware notes
+kabuto-hardware-notes.precise-details-of-sprite-rendering.phase-1	Precise details of sprite rendering: Phase 1	Kabuto hardware notes
+kabuto-hardware-notes.precise-details-of-sprite-rendering.phase-2	Precise details of sprite rendering: Phase 2	Kabuto hardware notes
+kabuto-hardware-notes.precise-details-of-sprite-rendering.phase-3	Precise details of sprite rendering: Phase 3	Kabuto hardware notes
+kabuto-hardware-notes.precise-details-of-sprite-rendering.phase-4	Precise details of sprite rendering: Phase 4	Kabuto hardware notes
+kabuto-hardware-notes.precise-details-of-sprite-rendering.topmost-and-bottommost-raster-line	Precise details of sprite rendering: Topmost and bottommost raster line	Kabuto hardware notes
+kabuto-hardware-notes.precise-details-of-sprite-rendering.sprites-beyond-80	Precise details of sprite rendering: Sprites beyond 80	Kabuto hardware notes
+kabuto-hardware-notes.memory-access-pattern	Memory access pattern	Kabuto hardware notes
+kabuto-hardware-notes.effects-of-disable-display	Effects of 'disable display'	Kabuto hardware notes
+kabuto-hardware-notes.timing-tricks-with-the-h40-mode-flags	Timing tricks with the H40 mode flags	Kabuto hardware notes
+kabuto-hardware-notes.address-mapping	Address mapping	Kabuto hardware notes
+kabuto-hardware-notes.128-kb-mode-abuse	128 KB mode abuse	Kabuto hardware notes
+kabuto-hardware-notes.mode-4	Mode 4	Kabuto hardware notes
+kabuto-hardware-notes.mode-4.uses	Mode 4: Uses	Kabuto hardware notes
+kabuto-hardware-notes.mode-4.bus-activity	Mode 4: Bus activity	Kabuto hardware notes
+kabuto-hardware-notes.mode-4.broken-plane-b	Mode 4: Broken plane B	Kabuto hardware notes
+kabuto-hardware-notes.mode-4.broken-h40-mode	Mode 4: Broken H40 mode	Kabuto hardware notes
+kabuto-hardware-notes.mode-4.palette	Mode 4: Palette	Kabuto hardware notes
+kabuto-hardware-notes.access-timing	Access timing	Kabuto hardware notes
+kabuto-hardware-notes.dma-speed	DMA speed	Kabuto hardware notes
+kabuto-hardware-notes.s-h	S/H	Kabuto hardware notes
+kabuto-hardware-notes.the-mighty-debug-register	The mighty debug register	Kabuto hardware notes
+kabuto-hardware-notes.the-mighty-debug-register.debug-register-bits	The mighty debug register: Debug register bits	Kabuto hardware notes
+kabuto-hardware-notes.debug-display-mode-combinations-of-bits-8-7-6	Debug display mode (combinations of bits 8,7,6)	Kabuto hardware notes
+kabuto-hardware-notes.debug-display-mode-combinations-of-bits-8-7-6.effects-of-bits-8-to-6	Debug display mode (combinations of bits 8,7,6): Effects of bits 8 to 6	Kabuto hardware notes
+kabuto-hardware-notes.debug-display-mode-combinations-of-bits-8-7-6.assumed-technical-background	Debug display mode (combinations of bits 8,7,6): Assumed technical background	Kabuto hardware notes
+kabuto-hardware-notes.debug-display-mode-combinations-of-bits-8-7-6.border-for-s-sprites	Debug display mode (combinations of bits 8,7,6): Border for S (sprites)	Kabuto hardware notes
+kabuto-hardware-notes.debug-display-mode-combinations-of-bits-8-7-6.horizontal-border-for-plane-a-b	Debug display mode (combinations of bits 8,7,6): Horizontal border for plane A/B	Kabuto hardware notes
+kabuto-hardware-notes.debug-display-mode-combinations-of-bits-8-7-6.vertical-border-for-plane-a-b-also-for-disabled-display	Debug display mode (combinations of bits 8,7,6): Vertical border for plane A/B (also for disabled display)	Kabuto hardware notes
+kabuto-hardware-notes.debug-register-write-glitches	Debug register write glitches	Kabuto hardware notes
+kabuto-hardware-notes.debug-register-write-glitches.vram-messup	Debug register write glitches: VRAM messup	Kabuto hardware notes
+kabuto-hardware-notes.debug-register-write-glitches.sprite-messup	Debug register write glitches: Sprite messup	Kabuto hardware notes
+kabuto-hardware-notes.debug-register-write-glitches.read-messup	Debug register write glitches: Read messup	Kabuto hardware notes
+kabuto-hardware-notes.debug-register-write-glitches.pixel-glitches	Debug register write glitches: Pixel glitches	Kabuto hardware notes
+kabuto-hardware-notes.plane-masking-instability	Plane masking instability	Kabuto hardware notes
+kabuto-hardware-notes.plane-masking-instability.observations	Plane masking instability: Observations	Kabuto hardware notes
+kabuto-hardware-notes.plane-masking-instability.background	Plane masking instability: Background	Kabuto hardware notes
+hardware-issues.cpu-and-memory-issues	CPU and memory issues	Hardware issues
+hardware-issues.cpu-and-memory-issues.z80-accessing-68000-bus-when-68000-accesses-i-o-ports	CPU and memory issues: Z80 accessing 68000 bus when 68000 accesses I/O ports	Hardware issues
+hardware-issues.cpu-and-memory-issues.flashcarts-may-initialize-memory-on-boot	CPU and memory issues: Flashcarts may initialize memory on boot	Hardware issues
+hardware-issues.cpu-and-memory-issues.68000-s-tas-instruction	CPU and memory issues: 68000's TAS instruction	Hardware issues
+hardware-issues.cpu-and-memory-issues.z80-s-ld-iyh-nn-instruction	CPU and memory issues: Z80's LD IYH, nn instruction	Hardware issues
+hardware-issues.video-issues	Video issues	Hardware issues
+hardware-issues.video-issues.z80-and-dma-bus-clash	Video issues: Z80 and DMA bus clash	Hardware issues
+hardware-issues.video-issues.vertical-scroll	Video issues: Vertical scroll	Hardware issues
+hardware-issues.video-issues.dma-transfers-can-t-cross-a-128kb-boundary	Video issues: DMA transfers can't cross a 128KB boundary	Hardware issues
+hardware-issues.video-issues.dma-with-length-0-is-actually-length-65536	Video issues: DMA with length = 0 is actually length = 65536	Hardware issues
+hardware-issues.video-issues.safe-margins-on-screen	Video issues: Safe margins on screen	Hardware issues
+hardware-issues.audio-issues	Audio issues	Hardware issues
+hardware-issues.audio-issues.ym2612-status-register	Audio issues: YM2612 status register	Hardware issues
+hardware-issues.audio-issues.psg-is-on-the-68000-bus	Audio issues: PSG is on the 68000 bus	Hardware issues
+hardware-issues.audio-issues.stereo-output	Audio issues: Stereo output	Hardware issues
+hardware-issues.audio-issues.audio-lines-in-cartridge-slot	Audio issues: Audio lines in cartridge slot	Hardware issues
+hardware-issues.audio-issues.ssg-eg-support-in-clones	Audio issues: SSG-EG support in clones	Hardware issues
+hardware-issues.peripherals-etc	Peripherals, etc.	Hardware issues
+hardware-issues.peripherals-etc.delay-when-toggling-the-th-line-when-reading-a-controller	Peripherals, etc.: Delay when toggling the TH line when reading a controller	Hardware issues
+hardware-issues.peripherals-etc.backwards-compatibility-with-6-button-controllers	Peripherals, etc.: Backwards compatibility with 6-button controllers	Hardware issues
+hardware-issues.peripherals-etc.no-reset-button-on-a-nomad	Peripherals, etc.: No Reset button on a Nomad	Hardware issues
+hardware-issues.peripherals-etc.modem-port-availability	Peripherals, etc.: Modem port availability	Hardware issues
+hardware-issues.peripherals-etc.slow-i-o-pin-pull-up-when-toggling-pin-direction	Peripherals, etc.: Slow I/O pin pull-up when toggling pin direction	Hardware issues
+hardware-issues.peripherals-etc.3-button-compatibility-with-master-system-games	Peripherals, etc.: 3-button compatibility with Master System games	Hardware issues
+hardware-issues.peripherals-etc.sports-pad-on-a-nomad	Peripherals, etc.: Sports Pad on a Nomad	Hardware issues
+hardware-issues.emulation-issues	Emulation issues	Hardware issues
+hardware-issues.emulation-issues.many-emulators-initialize-memory-on-boot	Emulation issues: Many emulators initialize memory on boot	Hardware issues
+hardware-issues.emulation-issues.68000-can-t-do-word-or-longword-accesses-on-odd-addresses	Emulation issues: 68000 can't do word or longword accesses on odd addresses	Hardware issues
+hardware-issues.emulation-issues.hardware-delays-are-usually-not-emulated	Emulation issues: Hardware delays are usually not emulated	Hardware issues
+hardware-issues.emulation-issues.unpadded-roms-may-trip-file-type-detection	Emulation issues: Unpadded ROMs may trip file type detection	Hardware issues
+screen-resolution.setting-the-video-mode	Setting the video mode	Screen resolution
+screen-resolution.regarding-448px-high-modes	Regarding 448px high modes	Screen resolution
+screen-resolution.240px-480px-high-resolution	240px/480px high resolution	Screen resolution
+screen-resolution.about-h32-h40-v28-v30	About H32/H40/V28/V30	Screen resolution
+shadow-highlight.enabling-s-h	Enabling S/H	Shadow and highlight
+shadow-highlight.how-it-works	How it works	Shadow and highlight
+shadow-highlight.s-h-ideas	S/H ideas	Shadow and highlight
+layer-priority.priority-flag	Priority flag	Layer priority
+layer-priority.between-sprites	Between sprites	Layer priority
+sprite-table.sprite-table-format	Sprite table format	Sprite table
+sprite-table.x-and-y-coordinates	X and Y coordinates	Sprite table
+sprite-table.tile-id-and-flags	Tile ID and flags	Sprite table
+sprite-table.sprite-size	Sprite size	Sprite table
+sprite-table.sprite-link	Sprite link	Sprite table
+sprite-table.128k-vram-mode	128k VRAM mode	Sprite table
+dma-transfer.how-it-works	How it works	DMA
+dma-transfer.set-up-source-address-and-length	Set up source address and length	DMA
+dma-transfer.execute-the-transfer	Execute the transfer	DMA
+dma-transfer.128kb-boundary-bug	128KB boundary bug	DMA
+dma-transfer.using-a-dma-queue	Using a DMA queue	DMA
+vdp-debug.general-remarks	General remarks	VDP debug port
+vdp-debug.debug-register-0	Debug register 0	VDP debug port
+vdp-debug.debug-register-0.bits-8-6-layer-mixing	Debug register 0: Bits 8-6: layer mixing	VDP debug port
+vdp-debug.debug-register-0.bits-11-9-psg-override	Debug register 0: Bits 11-9: PSG override	VDP debug port
+vdp-debug.debug-register-0.bits-14-12-sprite-rendering	Debug register 0: Bits 14-12: sprite rendering	VDP debug port
+vdp-debug.debug-register-1	Debug register 1	VDP debug port
+vdp-debug.debug-register-1.bit-0-z80-clock-speed	Debug register 1: Bit 0: Z80 clock speed	VDP debug port
+vdp-debug.debug-register-1.bit-1-edclk-pin-function	Debug register 1: Bit 1: EDCLK pin function	VDP debug port
+io-ports.what-ports-are-there	What ports are there?	I/O ports
+io-ports.basic-usage	Basic usage	I/O ports
+io-ports.external-interrupt	External interrupt	I/O ports
+io-ports.serial-mode	Serial mode	I/O ports
+io-ports.serial-mode.sending-bytes-in-serial-mode	Serial mode: Sending bytes in serial mode	I/O ports
+io-ports.serial-mode.receiving-bytes-in-serial-mode	Serial mode: Receiving bytes in serial mode	I/O ports
+controllers	Controllers	Controllers
+controllers.reading-the-buttons	Reading the buttons	Controllers
+controllers.check-when-a-button-just-went-down	Check when a button just went down	Controllers
+controllers.checking-if-there-s-a-controller	Checking if there's a controller	Controllers
+controllers.6-button-controller	6-button controller	Controllers
+controllers.troubleshooting	Troubleshooting	Controllers
+controllers.troubleshooting.b-and-c-also-trigger-a-and-start	Troubleshooting: B and C also trigger A and Start	Controllers
+controllers.troubleshooting.6-button-controllers-act-weird	Troubleshooting: 6-button controllers act weird	Controllers
+controllers.troubleshooting.the-x-and-z-buttons-are-swapped	Troubleshooting: The X and Z buttons are swapped	Controllers
+controllers.button-layout	Button layout	Controllers
+controllers.button-layout.3-button-controller	Button layout: 3-button controller	Controllers
+controllers.button-layout.6-button-controller	Button layout: 6-button controller	Controllers
+mouse	Mouse	Mouse
+mouse.reading-the-mouse	Reading the mouse	Mouse
+mouse.moving-the-cursor-around	Moving the cursor around	Mouse
+mouse.click-and-double-click	Click and double click	Mouse
+mouse.left-handed-mouse	Left-handed mouse	Mouse
+mouse.mega-mouse-vs-sega-mouse	Mega Mouse vs Sega Mouse	Mouse
+sega-multitap	Sega multitap	Sega multitap
+sega-multitap.reading-the-sega-multitap	Reading the Sega multitap	Sega multitap
+sega-multitap.reading-the-sega-multitap.header	Reading the Sega multitap: Header	Sega multitap
+sega-multitap.reading-the-sega-multitap.3-button-controller	Reading the Sega multitap: 3-button controller	Sega multitap
+sega-multitap.reading-the-sega-multitap.6-button-controller	Reading the Sega multitap: 6-button controller	Sega multitap
+sega-multitap.reading-the-sega-multitap.mouse	Reading the Sega multitap: Mouse	Sega multitap
+sega-multitap.peripheral-id-in-rom-header	Peripheral ID in ROM header	Sega multitap
+ea-multitap	EA multitap	EA multitap
+ea-multitap.reading-the-controllers	Reading the controllers	EA multitap
+ea-multitap.peripheral-id-in-rom-header	Peripheral ID in ROM header	EA multitap
+saturn-keyboard	Saturn keyboard	Saturn keyboard
+saturn-keyboard.basics-of-keyboard-usage	Basics of keyboard usage	Saturn keyboard
+saturn-keyboard.reading-the-keyboard	Reading the keyboard	Saturn keyboard
+saturn-keyboard.scancode-list	Scancode list	Saturn keyboard
+saturn-keyboard.converting-scancodes-into-ascii	Converting scancodes into ASCII	Saturn keyboard
+saturn-keyboard.checking-for-ctrl-alt-shift	Checking for Ctrl, Alt, Shift	Saturn keyboard
+ten-key-pad	Ten Key Pad	Ten Key Pad
+ten-key-pad.reading-the-keypad	Reading the keypad	Ten Key Pad
+ten-key-pad.keypad-layout	Keypad layout	Ten Key Pad
+printer	Printer	Printer
+printer.detecting-and-setup	Detecting and setup	Printer
+printer.using-the-printer	Using the printer	Printer
+printer.compatible-printers	Compatible printers	Printer
+printer.compatible-printers.mega-anser-subset	Compatible printers: Mega Anser subset	Printer
+printer.printing-an-image	Printing an image	Printer
+printer.printing-in-color	Printing in color	Printer
+printer.printing-in-color.converting-from-rgb-to-cymk	Printing in color: Converting from RGB to CYMK	Printer
+peripheral-id	Peripheral ID	Peripheral ID
+peripheral-id.how-to-get-the-id	How to get the ID	Peripheral ID
+peripheral-id.known-peripheral-ids	Known peripheral IDs	Peripheral ID
+using-the-z80.loading-a-z80-program	Loading a Z80 program	Z80
+using-the-z80.communicating-with-the-z80	Communicating with the Z80	Z80
+using-the-z80.accessing-the-ym2612	Accessing the YM2612	Z80
+using-the-z80.z80-and-dma-transfers	Z80 and DMA transfers	Z80
+psg.68000-and-z80	68000 and Z80	PSG
+psg.changing-the-volume	Changing the volume	PSG
+psg.changing-the-pitch	Changing the pitch	PSG
+psg.noise-channel	Noise channel	PSG
+psg.psg-envelopes	PSG envelopes	PSG
+rom-header.system-type	System type	ROM header
+rom-header.copyright-and-release-date	Copyright and release date	ROM header
+rom-header.game-title	Game title	ROM header
+rom-header.serial-number	Serial number	ROM header
+rom-header.rom-checksum	ROM checksum	ROM header
+rom-header.device-support	Device support	ROM header
+rom-header.rom-address-range	ROM address range	ROM header
+rom-header.ram-address-range	RAM address range	ROM header
+rom-header.extra-memory	Extra memory	ROM header
+rom-header.extra-memory.if-there-s-no-extra-memory	Extra memory: If there's no extra memory	ROM header
+rom-header.extra-memory.if-it-has-sram-or-fram	Extra memory: If it has SRAM or FRAM	ROM header
+rom-header.extra-memory.if-it-has-eeprom	Extra memory: If it has EEPROM	ROM header
+rom-header.modem-support	Modem support	ROM header
+rom-header.region-support	Region support	ROM header
+rom-header.region-support.old-style	Region support: Old style	ROM header
+rom-header.region-support.new-style	Region support: New style	ROM header
+cartridge-slot.cartridge-pins	Cartridge pins	Cartridge slot
+cartridge-slot.cartridge-pins.signals-in-mega-drive-mode	Cartridge pins: Signals in Mega Drive mode	Cartridge slot
+cartridge-slot.cartridge-pins.signals-in-master-system-mode	Cartridge pins: Signals in Master System mode	Cartridge slot
+cartridge-slot.standard-address-decoding	Standard address decoding	Cartridge slot
+cartridge-slot.advanced-address-decoding	Advanced address decoding	Cartridge slot
+cartridge-slot.the-cart-signal	The /CART signal	Cartridge slot
+cartridge-slot.the-m3-signal	The /M3 signal	Cartridge slot
+cartridge-slot.video-signals	Video signals	Cartridge slot
+cartridge-slot.audio-input	Audio input	Cartridge slot
+cartridge-slot.reset-signals	Reset signals	Cartridge slot
+saving-sram.rom-header-changes	ROM header changes	SRAM
+saving-sram.writing-to-sram	Writing to SRAM	SRAM
+saving-sram.reading-from-sram	Reading from SRAM	SRAM
+saving-sram.precautions	Precautions	SRAM
+saving-sram.games-larger-than-2mb	Games larger than 2MB	SRAM
+beyond-4mb.rom-header	ROM header	Cartridge banking
+beyond-4mb.how-it-works	How it works	Cartridge banking
+beyond-4mb.putting-it-into-use	Putting it into use	Cartridge banking
+beyond-4mb.things-to-watch-out-for	Things to watch out for	Cartridge banking
+io-pinout.mega-drive-i-o-port-pinout	Mega Drive I/O port pinout	I/O pinout
+io-pinout.mega-drive-ext-port-pinout	Mega Drive EXT port pinout	I/O pinout
+io-pinout.saturn-i-o-port-pinout	Saturn I/O port pinout	I/O pinout
+interrupts.from-sega-retro	From Sega Retro	Interrupts
+interrupts.hblank-and-horizontal-interrupt	HBlank and horizontal interrupt	Interrupts
+interrupts.vblank-and-vertical-interrupt	VBlank and vertical interrupt	Interrupts

@@ -1,0 +1,10 @@
+# title: wiiu: the entries relift handles only in part (partial) and the spec entries that do not apply (n/a)
+# source: relift's code, read by hand; every other status is derived from the code by relift-coverage
+# scope: one row per table, status and reason, with the ids it applies to (space-separated)
+table	status	ids	note
+formats	partial	reloc.68 reloc.78	Recorded in Image.deferred for the runtime; no thread-local storage runtime exists to resolve it.
+formats	partial	rpx.import_resolve	The loader takes a resolver callback; no library exports table and no runtime supplies one.
+os	n/a	proc:0x700 proc:0x900-0xA00 proc:0x2300-0x2600 proc:0x2D00 proc:0x3400-0x3700 proc:0x5000-0x5800 proc:0x5B00-0x5C00 proc:0x5E00-0x6000 proc:0x6600 proc:0x6D00 proc:0x8200 proc:0x8400-0xFF00 loader:0x200-0x400 loader:0x600-0xE00 loader:0x1000-0x1600 loader:0x1800-0x1D00 loader:0x2100-0x3E00 loader:0x4400-0x4F00 loader:0x5100 loader:0x5900-0x5A00 loader:0x5D00 loader:0x6100-0x6500 loader:0x6700-0x6C00 loader:0x6E00-0x7300 loader:0x7500-0x8100	The spec leaves this syscall number (or range) unused.
+os	n/a	proc:0x1800	Not in the foreground game process table, so a game cannot reach it.
+os	n/a	proc:0x6400 proc:0x7300 proc:0x7900 proc:0x8100	Not in the foreground game process table (root or system processes only), so a game cannot reach it.
+os	n/a	loader:0x0 loader:0x100 loader:0x500 loader:0xF00 loader:0x1700 loader:0x1E00 loader:0x1F00 loader:0x2000 loader:0x3F00 loader:0x4000 loader:0x4100 loader:0x4200 loader:0x4300 loader:0x5000 loader:0x5200 loader:0x5300 loader:0x5400 loader:0x5500 loader:0x5600 loader:0x5700 loader:0x5800 loader:0x5B00 loader:0x5C00 loader:0x5E00 loader:0x5F00 loader:0x6000 loader:0x6600 loader:0x6D00 loader:0x7400 loader:0x8200 loader:0x8300 loader:0x8400	Loader process table only: the loader runs before the application, and relift replaces the loader, so an application never issues it.

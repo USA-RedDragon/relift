@@ -1,0 +1,1231 @@
+# title: Nintendo 3DS IPC services and commands an application can reach
+# source: 3dbrew service pages (Services API, Services, ErrDisp, Filesystem services, GSP, HID, NS and APT, Config, PTM, DSP, CSND, NDM, AC, Application Manager, Camera, MIC, IR, RO, NWM, DLP, Friend, BOSS, News, HTTP, Socket, SSL, ACT, CECD, NFC, MVD, QTM, MP Services), https://www.3dbrew.org/wiki/Services_API, raw wikitext retrieved 2026-12-07
+# scope: Every command of the services a retail application (or homebrew with a normal exheader) can open through srv:, with the fs:USER file and directory session interfaces: srv:, err:f, fs:USER, gsp::Gpu, gsp::Lcd, hid:USER, APT:U, cfg:u, ptm:u, dsp::DSP, csnd:SND, ndm:u, ac:u, am:app, cam:u, y2r:u, mic:u, ir:u, ir:USER, ir:rst, ldr:ro, nwm::UDS, dlp:CLNT, dlp:SRVR, dlp:FKCL, frd:u, boss:U, news:u, http:C, soc:U, ssl:C, act:u, cecd:u, nfc:u, mvd:STD, qtm:u, mp:u. id is service:0xCCCC, the command id (upper 16 bits of the command header; the parameter counts are left out because a handler keys on the command id), or service:Interface:0xCCCC for a session interface; one service:* row per service name (implemented when relift registers the name). A command id the page lists twice (header changed between firmwares) is one row with both names. hid:USER, ptm:u and APT list the commands of the shared handler, including the ones only a privileged sibling may call; APT:A and hid:SPVR get a service:* row only. nfc:u lists the 9.3.0-X command set, not the older numbering. Left out: system-only services (fs:LDR, fs:REG, cfg:s, cfg:i, cfg:nor, ns:*, APT:S commands beyond the shared table, am:sys, am:u, am:net, pm:*, ps:ps, nim:*, boss:P, boss:M, frd:a, frd:n, news:s, act:a, ac:i, cecd:s, cecd:ndm, cam:s, cam:c, cam:q, ptm:sysm, ptm:play, ptm:gets, ptm:sets, hid:QTM, hid:NFC, nfc:m, nfc:p, nfc:s, nfc:dev, soc:P, nwm:: other than UDS, mcu::*, i2c::*, gpio:*, cdc:*, pdn:*, SPI::*, pxi:*, Loader, srv:pm, qtm:s, qtm:sp, qtm:c, l2b:u, mvd's y2r2:u and l2b2:u, mp's internal ports). No 3ds guest in relift yet: every entry is missing.
+id	name	group
+srv::*	srv: (service)	srv: (service manager port)
+srv::0x0001	RegisterClient	srv: (service manager port)
+srv::0x0002	EnableNotification	srv: (service manager port)
+srv::0x0003	RegisterService	srv: (service manager port)
+srv::0x0004	UnregisterService	srv: (service manager port)
+srv::0x0005	GetServiceHandle	srv: (service manager port)
+srv::0x0006	RegisterPort	srv: (service manager port)
+srv::0x0007	UnregisterPort	srv: (service manager port)
+srv::0x0008	GetPort	srv: (service manager port)
+srv::0x0009	Subscribe	srv: (service manager port)
+srv::0x000A	Unsubscribe	srv: (service manager port)
+srv::0x000B	ReceiveNotification	srv: (service manager port)
+srv::0x000C	PublishToSubscriber	srv: (service manager port)
+srv::0x000D	PublishAndGetSubscriber	srv: (service manager port)
+srv::0x000E	IsServiceRegistered	srv: (service manager port)
+err:f:*	err:f (service)	err:f (ErrDisp port)
+err:f:0x0001	Throw	err:f (ErrDisp port)
+err:f:0x0002	SetUserString	err:f (ErrDisp port)
+fs:USER:*	fs:USER (service)	fs:USER
+fs:USER:0x0001	Dummy1	fs:USER
+fs:USER:0x0401	Control	fs:USER
+fs:USER:0x0801	Initialize	fs:USER
+fs:USER:0x0802	OpenFile	fs:USER
+fs:USER:0x0803	OpenFileDirectly	fs:USER
+fs:USER:0x0804	DeleteFile	fs:USER
+fs:USER:0x0805	RenameFile	fs:USER
+fs:USER:0x0806	DeleteDirectory	fs:USER
+fs:USER:0x0807	DeleteDirectoryRecursively	fs:USER
+fs:USER:0x0808	CreateFile	fs:USER
+fs:USER:0x0809	CreateDirectory	fs:USER
+fs:USER:0x080A	RenameDirectory	fs:USER
+fs:USER:0x080B	OpenDirectory	fs:USER
+fs:USER:0x080C	OpenArchive	fs:USER
+fs:USER:0x080D	ControlArchive	fs:USER
+fs:USER:0x080E	CloseArchive	fs:USER
+fs:USER:0x080F	Obsoleted_2_0_FormatThisUserSaveData	fs:USER
+fs:USER:0x0810	Obsoleted_3_0_CreateSystemSaveData	fs:USER
+fs:USER:0x0811	Obsoleted_3_0_DeleteSystemSaveData	fs:USER
+fs:USER:0x0812	GetFreeBytes	fs:USER
+fs:USER:0x0813	GetCardType	fs:USER
+fs:USER:0x0814	GetSdmcArchiveResource	fs:USER
+fs:USER:0x0815	GetNandArchiveResource	fs:USER
+fs:USER:0x0816	GetSdmcFatfsError	fs:USER
+fs:USER:0x0817	IsSdmcDetected	fs:USER
+fs:USER:0x0818	IsSdmcWritable	fs:USER
+fs:USER:0x0819	GetSdmcCid	fs:USER
+fs:USER:0x081A	GetNandCid	fs:USER
+fs:USER:0x081B	GetSdmcSpeedInfo	fs:USER
+fs:USER:0x081C	GetNandSpeedInfo	fs:USER
+fs:USER:0x081D	GetSdmcLog	fs:USER
+fs:USER:0x081E	GetNandLog	fs:USER
+fs:USER:0x081F	ClearSdmcLog	fs:USER
+fs:USER:0x0820	ClearNandLog	fs:USER
+fs:USER:0x0821	CardSlotIsInserted	fs:USER
+fs:USER:0x0822	CardSlotPowerOn	fs:USER
+fs:USER:0x0823	CardSlotPowerOff	fs:USER
+fs:USER:0x0824	CardSlotGetCardIFPowerStatus	fs:USER
+fs:USER:0x0825	CardNorDirectCommand	fs:USER
+fs:USER:0x0826	CardNorDirectCommandWithAddress	fs:USER
+fs:USER:0x0827	CardNorDirectRead	fs:USER
+fs:USER:0x0828	CardNorDirectReadWithAddress	fs:USER
+fs:USER:0x0829	CardNorDirectWrite	fs:USER
+fs:USER:0x082A	CardNorDirectWriteWithAddress	fs:USER
+fs:USER:0x082B	CardNorDirectRead_4xIO	fs:USER
+fs:USER:0x082C	CardNorDirectCpuWriteWithoutVerify	fs:USER
+fs:USER:0x082D	CardNorDirectSectorEraseWithoutVerify	fs:USER
+fs:USER:0x082E	GetProductInfo	fs:USER
+fs:USER:0x082F	GetProgramLaunchInfo	fs:USER
+fs:USER:0x0830	Obsoleted_3_0_CreateExtSaveData	fs:USER
+fs:USER:0x0831	Obsoleted_3_0_CreateSharedExtSaveData	fs:USER
+fs:USER:0x0832	Obsoleted_3_0_ReadExtSaveDataIcon	fs:USER
+fs:USER:0x0833	Obsoleted_3_0_EnumerateExtSaveData	fs:USER
+fs:USER:0x0834	Obsoleted_3_0_EnumerateSharedExtSaveData	fs:USER
+fs:USER:0x0835	Obsoleted_3_0_DeleteExtSaveData	fs:USER
+fs:USER:0x0836	Obsoleted_3_0_DeleteSharedExtSaveData	fs:USER
+fs:USER:0x0837	SetCardSpiBaudRate	fs:USER
+fs:USER:0x0838	SetCardSpiBusMode	fs:USER
+fs:USER:0x0839	SendInitializeInfoTo9	fs:USER
+fs:USER:0x083A	GetSpecialContentIndex	fs:USER
+fs:USER:0x083B	GetLegacyRomHeader	fs:USER
+fs:USER:0x083C	GetLegacyBannerData	fs:USER
+fs:USER:0x083D	CheckAuthorityToAccessExtSaveData	fs:USER
+fs:USER:0x083E	QueryTotalQuotaSize	fs:USER
+fs:USER:0x083F	Obsoleted_3_0_GetExtDataBlockSize	fs:USER
+fs:USER:0x0840	AbnegateAccessRight	fs:USER
+fs:USER:0x0841	DeleteSdmcRoot	fs:USER
+fs:USER:0x0842	DeleteAllExtSaveDataOnNand	fs:USER
+fs:USER:0x0843	InitializeCtrFileSystem	fs:USER
+fs:USER:0x0844	CreateSeed	fs:USER
+fs:USER:0x0845	GetFormatInfo	fs:USER
+fs:USER:0x0846	GetLegacyRomHeader2	fs:USER
+fs:USER:0x0847	Obsoleted_2_0_FormatCtrCardUserSaveData	fs:USER
+fs:USER:0x0848	GetSdmcCtrRootPath	fs:USER
+fs:USER:0x0849	GetArchiveResource	fs:USER
+fs:USER:0x084A	ExportIntegrityVerificationSeed	fs:USER
+fs:USER:0x084B	ImportIntegrityVerificationSeed	fs:USER
+fs:USER:0x084C	FormatSaveData	fs:USER
+fs:USER:0x084D	GetLegacySubBannerData	fs:USER
+fs:USER:0x084E	UpdateSha256Context	fs:USER
+fs:USER:0x084F	ReadSpecialFile	fs:USER
+fs:USER:0x0850	GetSpecialFileSize	fs:USER
+fs:USER:0x0851	CreateExtSaveData	fs:USER
+fs:USER:0x0852	DeleteExtSaveData	fs:USER
+fs:USER:0x0853	ReadExtSaveDataIcon	fs:USER
+fs:USER:0x0854	GetExtDataBlockSize	fs:USER
+fs:USER:0x0855	EnumerateExtSaveData	fs:USER
+fs:USER:0x0856	CreateSystemSaveData	fs:USER
+fs:USER:0x0857	DeleteSystemSaveData	fs:USER
+fs:USER:0x0858	StartDeviceMoveAsSource	fs:USER
+fs:USER:0x0859	StartDeviceMoveAsDestination	fs:USER
+fs:USER:0x085A	SetArchivePriority	fs:USER
+fs:USER:0x085B	GetArchivePriority	fs:USER
+fs:USER:0x085C	SetCtrCardLatencyParameter	fs:USER
+fs:USER:0x085D	SetFsCompatibilityInfo	fs:USER
+fs:USER:0x085E	ResetCardCompatibilityParameter	fs:USER
+fs:USER:0x085F	SwitchCleanupInvalidSaveData	fs:USER
+fs:USER:0x0860	EnumerateSystemSaveData	fs:USER
+fs:USER:0x0861	InitializeWithSdkVersion	fs:USER
+fs:USER:0x0862	SetPriority	fs:USER
+fs:USER:0x0863	GetPriority	fs:USER
+fs:USER:0x0864	Obsoleted_4_0_GetNandInfo	fs:USER
+fs:USER:0x0865	SetSaveDataSecureValue	fs:USER
+fs:USER:0x0866	GetSaveDataSecureValue	fs:USER
+fs:USER:0x0867	ControlSecureSave	fs:USER
+fs:USER:0x0868	GetMediaType	fs:USER
+fs:USER:0x0869	Obsoleted_4_0_GetNandEraseCount	fs:USER
+fs:USER:0x086A	ReadNandReport	fs:USER
+fs:USER:0x086B	SetOtherSaveDataSecureValue	fs:USER
+fs:USER:0x086C	GetOtherSaveDataSecureValue	fs:USER
+fs:USER:0x086D	BeginSaveDataMove	fs:USER
+fs:USER:0x086E	SetThisSaveDataSecureValue	fs:USER
+fs:USER:0x086F	GetThisSaveDataSecureValue	fs:USER
+fs:USER:0x0870	CheckArchive	fs:USER
+fs:USER:0x0871	TransferSaveDataCMAC	fs:USER
+fs:USER:0x0872	RegisterTitleContentOverlay	fs:USER
+fs:USER:0x0873	UnregisterTitleContentOverlay	fs:USER
+fs:USER:0x0874	UnregisterAllTitleContentOverlays	fs:USER
+fs:USER:0x0875	SetSaveArchiveSecureValue	fs:USER
+fs:USER:0x0876	GetSaveArchiveSecureValue	fs:USER
+fs:USER:0x0877	RegisterSpecialTitleContent	fs:USER
+fs:USER:0x0878	UnregisterSpecialTitleContent	fs:USER
+fs:USER:0x0879	GetLegacyBannerData	fs:USER
+fs:USER:0x087A	AddSeed	fs:USER
+fs:USER:0x087B	GetSeed	fs:USER
+fs:USER:0x087C	DeleteSeed	fs:USER
+fs:USER:0x087D	GetNumSeeds	fs:USER
+fs:USER:0x087E	ListSeeds	fs:USER
+fs:USER:0x087F	TitleContentHasSeed	fs:USER
+fs:USER:0x0880	AddTitleTag	fs:USER
+fs:USER:0x0881	GetTitleTag	fs:USER
+fs:USER:0x0882	DeleteTitleTag	fs:USER
+fs:USER:0x0883	GetNumTitleTags	fs:USER
+fs:USER:0x0884	ListTitleTags	fs:USER
+fs:USER:0x0885	CheckTitleSeed	fs:USER
+fs:USER:0x0886	CheckUpdatedDat	fs:USER
+fs:USER:File:*	fs:USER:File (service)	fs:USER file session
+fs:USER:File:0x0001	Dummy1	fs:USER file session
+fs:USER:File:0x0401	Control	fs:USER file session
+fs:USER:File:0x0801	OpenSubFile	fs:USER file session
+fs:USER:File:0x0802	Read	fs:USER file session
+fs:USER:File:0x0803	Write	fs:USER file session
+fs:USER:File:0x0804	GetSize	fs:USER file session
+fs:USER:File:0x0805	SetSize	fs:USER file session
+fs:USER:File:0x0806	GetAttributes	fs:USER file session
+fs:USER:File:0x0807	SetAttributes	fs:USER file session
+fs:USER:File:0x0808	Close	fs:USER file session
+fs:USER:File:0x0809	Flush	fs:USER file session
+fs:USER:File:0x080A	SetPriority	fs:USER file session
+fs:USER:File:0x080B	GetPriority	fs:USER file session
+fs:USER:File:0x080C	OpenLinkFile	fs:USER file session
+fs:USER:File:0x0C01	GetAvailable	fs:USER file session
+fs:USER:Directory:*	fs:USER:Directory (service)	fs:USER directory session
+fs:USER:Directory:0x0001	Dummy1	fs:USER directory session
+fs:USER:Directory:0x0401	Control	fs:USER directory session
+fs:USER:Directory:0x0801	Read	fs:USER directory session
+fs:USER:Directory:0x0802	Close	fs:USER directory session
+fs:USER:Directory:0x0803	SetPriority	fs:USER directory session
+fs:USER:Directory:0x0804	GetPriority	fs:USER directory session
+gsp::Gpu:*	gsp::Gpu (service)	gsp::Gpu
+gsp::Gpu:0x0001	WriteHWRegs	gsp::Gpu
+gsp::Gpu:0x0002	WriteHWRegsWithMask	gsp::Gpu
+gsp::Gpu:0x0003	WriteHWRegRepeat	gsp::Gpu
+gsp::Gpu:0x0004	ReadHWRegs	gsp::Gpu
+gsp::Gpu:0x0005	SetBufferSwap	gsp::Gpu
+gsp::Gpu:0x0006	SetCommandList (Stubbed)	gsp::Gpu
+gsp::Gpu:0x0007	RequestDma (Stubbed)	gsp::Gpu
+gsp::Gpu:0x0008	FlushDataCache	gsp::Gpu
+gsp::Gpu:0x0009	InvalidateDataCache	gsp::Gpu
+gsp::Gpu:0x000A	RegisterInterruptEvents (Stubbed)	gsp::Gpu
+gsp::Gpu:0x000B	SetLcdForceBlack	gsp::Gpu
+gsp::Gpu:0x000C	TriggerCmdReqQueue	gsp::Gpu
+gsp::Gpu:0x000D	SetDisplayTransfer	gsp::Gpu
+gsp::Gpu:0x000E	SetTextureCopy	gsp::Gpu
+gsp::Gpu:0x000F	SetMemoryFill	gsp::Gpu
+gsp::Gpu:0x0010	SetAxiConfigQoSMode	gsp::Gpu
+gsp::Gpu:0x0011	SetPerfLogMode	gsp::Gpu
+gsp::Gpu:0x0012	GetPerfLog	gsp::Gpu
+gsp::Gpu:0x0013	RegisterInterruptRelayQueue	gsp::Gpu
+gsp::Gpu:0x0014	UnregisterInterruptRelayQueue	gsp::Gpu
+gsp::Gpu:0x0015	TryAcquireRight	gsp::Gpu
+gsp::Gpu:0x0016	AcquireRight	gsp::Gpu
+gsp::Gpu:0x0017	ReleaseRight	gsp::Gpu
+gsp::Gpu:0x0018	ImportDisplayCaptureInfo	gsp::Gpu
+gsp::Gpu:0x0019	SaveVramSysArea	gsp::Gpu
+gsp::Gpu:0x001A	RestoreVramSysArea	gsp::Gpu
+gsp::Gpu:0x001B	ResetGpuCore	gsp::Gpu
+gsp::Gpu:0x001C	SetLedForceOff	gsp::Gpu
+gsp::Gpu:0x001D	SetTestCommand (Stubbed)	gsp::Gpu
+gsp::Gpu:0x001E	SetInternalPriorities	gsp::Gpu
+gsp::Gpu:0x001F	StoreDataCache	gsp::Gpu
+gsp::Lcd:*	gsp::Lcd (service)	gsp::Lcd
+gsp::Lcd:0x0001	EnableABL	gsp::Lcd
+gsp::Lcd:0x0002	DisableABL	gsp::Lcd
+gsp::Lcd:0x0003	SetRSLut	gsp::Lcd
+gsp::Lcd:0x0004	SetRSParams	gsp::Lcd
+gsp::Lcd:0x0005	SetABLArea	gsp::Lcd
+gsp::Lcd:0x0006	unknown	gsp::Lcd
+gsp::Lcd:0x0007	SetInertia	gsp::Lcd
+gsp::Lcd:0x0008	SetDitherMode	gsp::Lcd
+gsp::Lcd:0x0009	SetDitherParams	gsp::Lcd
+gsp::Lcd:0x000A	SetBrightnessRaw	gsp::Lcd
+gsp::Lcd:0x000B	SetBrightness	gsp::Lcd
+gsp::Lcd:0x000C	ReloadConfig	gsp::Lcd
+gsp::Lcd:0x000D	RestoreConfig	gsp::Lcd
+gsp::Lcd:0x000E	GetPowerState	gsp::Lcd
+gsp::Lcd:0x000F	PowerOnAllBacklights	gsp::Lcd
+gsp::Lcd:0x0010	PowerOffAllBacklights	gsp::Lcd
+gsp::Lcd:0x0011	PowerOnBacklight	gsp::Lcd
+gsp::Lcd:0x0012	PowerOffBacklight	gsp::Lcd
+gsp::Lcd:0x0013	SetLedForceOff	gsp::Lcd
+gsp::Lcd:0x0014	GetVendor	gsp::Lcd
+gsp::Lcd:0x0015	GetBrightness	gsp::Lcd
+hid:USER:*	hid:USER (service)	hid:USER (one handler for every hid service)
+hid:USER:0x0001	CallibrateTouchScreen	hid:USER (one handler for every hid service)
+hid:USER:0x0002	HIDSPVR:UpdateTouchConfig	hid:USER (one handler for every hid service)
+hid:USER:0x0003	unknown	hid:USER (one handler for every hid service)
+hid:USER:0x0004	unknown	hid:USER (one handler for every hid service)
+hid:USER:0x0005	unknown	hid:USER (one handler for every hid service)
+hid:USER:0x0006	unknown	hid:USER (one handler for every hid service)
+hid:USER:0x0007	unknown	hid:USER (one handler for every hid service)
+hid:USER:0x0008	unknown	hid:USER (one handler for every hid service)
+hid:USER:0x0009	unknown	hid:USER (one handler for every hid service)
+hid:USER:0x000A	GetIPCHandles	hid:USER (one handler for every hid service)
+hid:USER:0x000B	StartAnalogStickCalibration	hid:USER (one handler for every hid service)
+hid:USER:0x000C	StopAnalogStickCalibration?	hid:USER (one handler for every hid service)
+hid:USER:0x000D	SetAnalogStickCalibrateParam?	hid:USER (one handler for every hid service)
+hid:USER:0x000E	GetAnalogStickCalibrateParam	hid:USER (one handler for every hid service)
+hid:USER:0x000F	unknown	hid:USER (one handler for every hid service)
+hid:USER:0x0010	unknown	hid:USER (one handler for every hid service)
+hid:USER:0x0011	EnableAccelerometer	hid:USER (one handler for every hid service)
+hid:USER:0x0012	DisableAccelerometer	hid:USER (one handler for every hid service)
+hid:USER:0x0013	EnableGyroscopeLow	hid:USER (one handler for every hid service)
+hid:USER:0x0014	DisableGyroscopeLow	hid:USER (one handler for every hid service)
+hid:USER:0x0015	GetGyroscopeLowRawToDpsCoefficient	hid:USER (one handler for every hid service)
+hid:USER:0x0016	GetGyroscopeLowCalibrateParam	hid:USER (one handler for every hid service)
+hid:USER:0x0017	GetSoundVolume	hid:USER (one handler for every hid service)
+APT:U:*	APT:U (service)	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0001	GetLockHandle	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0002	Initialize	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0003	Enable	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0004	Finalize	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0005	GetAppletManInfo	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0006	GetAppletInfo	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0007	GetLastSignaledAppletId	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0008	CountRegisteredApplet	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0009	IsRegistered	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x000A	GetAttribute	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x000B	InquireNotification	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x000C	SendParameter	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x000D	ReceiveParameter	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x000E	GlanceParameter	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x000F	CancelParameter	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0010	DebugFunc	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0011	MapProgramIdForDebug	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0012	SetHomeMenuAppletIdForDebug	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0013	GetPreparationState	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0014	SetPreparationState	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0015	PrepareToStartApplication	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0016	PreloadLibraryApplet	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0017	FinishPreloadingLibraryApplet	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0018	PrepareToStartLibraryApplet	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0019	PrepareToStartSystemApplet	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x001A	PrepareToStartNewestHomeMenu	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x001B	StartApplication	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x001C	WakeupApplication	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x001D	CancelApplication	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x001E	StartLibraryApplet	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x001F	StartSystemApplet	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0020	StartNewestHomeMenu	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0021	OrderToCloseApplication	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0022	PrepareToCloseApplication	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0023	PrepareToJumpToApplication	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0024	JumpToApplication	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0025	PrepareToCloseLibraryApplet	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0026	PrepareToCloseSystemApplet	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0027	CloseApplication	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0028	CloseLibraryApplet	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0029	CloseSystemApplet	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x002A	OrderToCloseSystemApplet	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x002B	PrepareToJumpToHomeMenu	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x002C	JumpToHomeMenu	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x002D	PrepareToLeaveHomeMenu	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x002E	LeaveHomeMenu	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x002F	PrepareToLeaveResidentApplet	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0030	LeaveResidentApplet	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0031	PrepareToDoApplicationJump	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0032	DoApplicationJump	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0033	GetProgramIdOnApplicationJump	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0034	SendDeliverArg	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0035	ReceiveDeliverArg	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0036	LoadSysMenuArg	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0037	StoreSysMenuArg	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0038	PreloadResidentApplet	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0039	PrepareToStartResidentApplet	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x003A	StartResidentApplet	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x003B	CancelLibraryApplet	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x003C	SendDspSleep	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x003D	SendDspWakeUp	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x003E	ReplySleepQuery	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x003F	ReplySleepNotificationComplete	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0040	SendCaptureBufferInfo	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0041	ReceiveCaptureBufferInfo	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0042	SleepSystem	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0043	NotifyToWait	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0044	GetSharedFont	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0045	GetWirelessRebootInfo	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0046	Wrap	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0047	Unwrap	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0048	GetProgramInfo	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0049	Reboot	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x004A	GetCaptureInfo	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x004B	AppletUtility	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x004C	SetFatalErrDispMode	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x004D	GetAppletProgramInfo	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x004E	HardwareResetAsync	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x004F	SetApplicationCpuTimeLimit	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0050	GetApplicationCpuTimeLimit	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0051	GetStartupArgument	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0052	Wrap1	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0053	Unwrap1	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0054	Takes an unknown parameter, outputs a result code and media type.	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0055	SetScreenCapturePostPermission	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0056	GetScreenCapturePostPermission	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0057	WakeupApplication2	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0058	GetProgramID	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0101	GetTargetPlatform	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0102	CheckNew3DS	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0103	GetApplicationRunningMode	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0104	IsStandardMemoryLayout	APT (APT:U, APT:A and APT:S share this table)
+APT:U:0x0105	IsTitleAllowed	APT (APT:U, APT:A and APT:S share this table)
+cfg:u:*	cfg:u (service)	cfg:u
+cfg:u:0x0001	GetConfigInfoBlk2/GetConfig	cfg:u
+cfg:u:0x0002	SecureInfoGetRegion/GetRegion	cfg:u
+cfg:u:0x0003	GenHashConsoleUnique/GetTransferableId	cfg:u
+cfg:u:0x0004	GetRegionCanadaUSA/IsCoppacsSupported	cfg:u
+cfg:u:0x0005	GetSystemModel	cfg:u
+cfg:u:0x0006	GetModelNintendo2DS	cfg:u
+cfg:u:0x0007	0x00160000	cfg:u
+cfg:u:0x0008	TranslateCountryInfo	cfg:u
+cfg:u:0x0009	GetCountryCodeString	cfg:u
+cfg:u:0x000A	GetCountryCodeID	cfg:u
+cfg:u:0x000B	IsFangateSupported	cfg:u
+ptm:u:*	ptm:u (service)	ptm:u (shared by every ptm service)
+ptm:u:0x0001	RegisterAlarmClient	ptm:u (shared by every ptm service)
+ptm:u:0x0002	SetRtcAlarm	ptm:u (shared by every ptm service)
+ptm:u:0x0003	GetRtcAlarm	ptm:u (shared by every ptm service)
+ptm:u:0x0004	CancelRtcAlarm	ptm:u (shared by every ptm service)
+ptm:u:0x0005	GetAdapterState	ptm:u (shared by every ptm service)
+ptm:u:0x0006	GetShellState	ptm:u (shared by every ptm service)
+ptm:u:0x0007	GetBatteryLevel	ptm:u (shared by every ptm service)
+ptm:u:0x0008	GetBatteryChargeState	ptm:u (shared by every ptm service)
+ptm:u:0x0009	GetPedometerState	ptm:u (shared by every ptm service)
+ptm:u:0x000A	GetStepHistoryEntry	ptm:u (shared by every ptm service)
+ptm:u:0x000B	GetStepHistory	ptm:u (shared by every ptm service)
+ptm:u:0x000C	GetTotalStepCount	ptm:u (shared by every ptm service)
+ptm:u:0x000D	SetPedometerRecordingMode	ptm:u (shared by every ptm service)
+ptm:u:0x000E	GetPedometerRecordingMode	ptm:u (shared by every ptm service)
+ptm:u:0x000F	GetStepHistoryAll	ptm:u (shared by every ptm service)
+dsp::DSP:*	dsp::DSP (service)	dsp::DSP
+dsp::DSP:0x0001	RecvData	dsp::DSP
+dsp::DSP:0x0002	RecvDataIsReady	dsp::DSP
+dsp::DSP:0x0003	SendData	dsp::DSP
+dsp::DSP:0x0004	SendDataIsEmpty	dsp::DSP
+dsp::DSP:0x0005	SendFifoEx(unsigned short, unsigned short const*, unsigned int, unsigned int)	dsp::DSP
+dsp::DSP:0x0006	RecvFifoEx(unsigned short *, unsigned short, unsigned int, unsigned int)	dsp::DSP
+dsp::DSP:0x0007	SetSemaphore	dsp::DSP
+dsp::DSP:0x0008	GetSemaphore	dsp::DSP
+dsp::DSP:0x0009	ClearSemaphore	dsp::DSP
+dsp::DSP:0x000A	MaskSemaphore	dsp::DSP
+dsp::DSP:0x000B	CheckSemaphoreRequest	dsp::DSP
+dsp::DSP:0x000C	ConvertProcessAddressFromDspDram	dsp::DSP
+dsp::DSP:0x000D	WriteProcessPipe	dsp::DSP
+dsp::DSP:0x000E	ReadPipe	dsp::DSP
+dsp::DSP:0x000F	GetPipeReadableSize	dsp::DSP
+dsp::DSP:0x0010	ReadPipeIfPossible	dsp::DSP
+dsp::DSP:0x0011	LoadComponent	dsp::DSP
+dsp::DSP:0x0012	UnloadComponent	dsp::DSP
+dsp::DSP:0x0013	FlushDataCache	dsp::DSP
+dsp::DSP:0x0014	InvalidateDCache	dsp::DSP
+dsp::DSP:0x0015	RegisterInterruptEvents	dsp::DSP
+dsp::DSP:0x0016	GetSemaphoreEventHandle	dsp::DSP
+dsp::DSP:0x0017	SetSemaphoreMask	dsp::DSP
+dsp::DSP:0x0018	GetPhysicalAddress	dsp::DSP
+dsp::DSP:0x0019	GetVirtualAddress	dsp::DSP
+dsp::DSP:0x001A	SetIirFilterI2S1. Wrapper for cdc:DSP cmd 1	dsp::DSP
+dsp::DSP:0x001B	SetIirFilterI2S2. Wrapper for cdc:DSP cmd 2	dsp::DSP
+dsp::DSP:0x001C	SetIirFilterEQ. Wrapper for cdc:DSP cmd 3	dsp::DSP
+dsp::DSP:0x001D	ReadMultiEx_SPI2(unsigned char	dsp::DSP
+dsp::DSP:0x001E	WriteMultiEx_SPI2(unsigned char	dsp::DSP
+dsp::DSP:0x001F	GetHeadphoneStatus	dsp::DSP
+dsp::DSP:0x0020	ForceHeadphoneOut	dsp::DSP
+dsp::DSP:0x0021	GetIsDspOccupied	dsp::DSP
+csnd:SND:*	csnd:SND (service)	csnd:SND
+csnd:SND:0x0001	Initialize	csnd:SND
+csnd:SND:0x0002	Shutdown	csnd:SND
+csnd:SND:0x0003	ExecuteCommands	csnd:SND
+csnd:SND:0x0004	PlaySoundDirectly	csnd:SND
+csnd:SND:0x0005	AcquireSoundChannels	csnd:SND
+csnd:SND:0x0006	ReleaseSoundChannels	csnd:SND
+csnd:SND:0x0007	AcquireCapUnit	csnd:SND
+csnd:SND:0x0008	ReleaseCapUnit	csnd:SND
+csnd:SND:0x0009	FlushDataCache	csnd:SND
+csnd:SND:0x000A	StoreDataCache	csnd:SND
+csnd:SND:0x000B	InvalidateDataCache	csnd:SND
+csnd:SND:0x000C	Reset	csnd:SND
+ndm:u:*	ndm:u (service)	ndm:u
+ndm:u:0x0001	EnterExclusiveState	ndm:u
+ndm:u:0x0002	LeaveExclusiveState	ndm:u
+ndm:u:0x0003	QueryExclusiveMode	ndm:u
+ndm:u:0x0004	LockState	ndm:u
+ndm:u:0x0005	UnlockState	ndm:u
+ndm:u:0x0006	SuspendDaemons	ndm:u
+ndm:u:0x0007	ResumeDaemons	ndm:u
+ndm:u:0x0008	SuspendScheduler	ndm:u
+ndm:u:0x0009	ResumeScheduler	ndm:u
+ndm:u:0x000A	GetCurrentState	ndm:u
+ndm:u:0x000B	GetTargetState	ndm:u
+ndm:u:0x000C	Stubbed. (Not implemented)	ndm:u
+ndm:u:0x000D	QueryStatus	ndm:u
+ndm:u:0x000E	GetDaemonDisableCount	ndm:u
+ndm:u:0x000F	GetSchedulerDisableCount	ndm:u
+ndm:u:0x0010	SetScanInterval	ndm:u
+ndm:u:0x0011	GetScanInterval	ndm:u
+ndm:u:0x0012	SetRetryInterval	ndm:u
+ndm:u:0x0013	GetRetryInterval	ndm:u
+ndm:u:0x0014	OverrideDefaultDaemons	ndm:u
+ndm:u:0x0015	ResetDefaultDaemons	ndm:u
+ndm:u:0x0016	GetDefaultDaemons	ndm:u
+ndm:u:0x0017	ClearHalfAwakeMacFilter	ndm:u
+ac:u:*	ac:u (service)	ac:u
+ac:u:0x0001	CreateDefaultConfig / ExclusiveAsync	ac:u
+ac:u:0x0002	DebugSetApType	ac:u
+ac:u:0x0003	DebugSetNetworkArea	ac:u
+ac:u:0x0004	ConnectAsync	ac:u
+ac:u:0x0005	GetConnectResult	ac:u
+ac:u:0x0006	DebugSetNetworkSetting1	ac:u
+ac:u:0x0007	CancelConnectAsync	ac:u
+ac:u:0x0008	CloseAsync	ac:u
+ac:u:0x0009	GetCloseResult	ac:u
+ac:u:0x000A	GetLastErrorCode	ac:u
+ac:u:0x000B	GetLastDetailErrorCode	ac:u
+ac:u:0x000C	GetStatus	ac:u
+ac:u:0x000D	GetWifiStatus	ac:u
+ac:u:0x000E	GetCurrentAPInfo	ac:u
+ac:u:0x000F	GetConnectingInfraPriority	ac:u
+ac:u:0x0010	GetCurrentNZoneInfo	ac:u
+ac:u:0x0011	GetNZoneApNumService	ac:u
+ac:u:0x0012	GetConnectingHotspot	ac:u
+ac:u:0x0013	GetConnectingHotspotSubset	ac:u
+ac:u:0x0014	GetConnectingLocation	ac:u
+ac:u:0x0016	GetExclusiveResult	ac:u
+ac:u:0x0017	UnExclusiveAsync	ac:u
+ac:u:0x0018	GetUnExcusiveResult	ac:u
+ac:u:0x0019	CloseAllASync	ac:u
+ac:u:0x001A	GetCloseAllResult	ac:u
+ac:u:0x001B	LogoutHotspotAsync	ac:u
+ac:u:0x001C	GetLogoutHotspotResult	ac:u
+ac:u:0x001D	ScanAPs	ac:u
+ac:u:0x001E	ScanNintendoZone	ac:u
+ac:u:0x001F	ScanNintendoZoneSubset	ac:u
+ac:u:0x0020	BeginScanUsbAccessPoint	ac:u
+ac:u:0x0021	EndScanUsbAccessPoint	ac:u
+ac:u:0x0022	SetAllowApType	ac:u
+ac:u:0x0023	AddAllowApType	ac:u
+ac:u:0x0024	AddDenyApType	ac:u
+ac:u:0x0025	SetNetworkArea	ac:u
+ac:u:0x0026	SetInfraPriority	ac:u
+ac:u:0x0027	GetInfraPriority	ac:u
+ac:u:0x0028	SetPowerSaveMode	ac:u
+ac:u:0x0029	GetPowerSaveMode	ac:u
+ac:u:0x002A	SetBssidFilter	ac:u
+ac:u:0x002B	SetApNumFilter	ac:u
+ac:u:0x002C	SetFromApplication	ac:u
+ac:u:0x002D	SetRequestEulaVersion	ac:u
+ac:u:0x002E	ConvertPassphraseToPsk	ac:u
+ac:u:0x002F	GetNZoneBeaconNotFoundEvent	ac:u
+ac:u:0x0030	RegisterDisconnectEvent	ac:u
+ac:u:0x0031	GetStatusChangeEvent	ac:u
+ac:u:0x0032	SetAuthServerType	ac:u
+ac:u:0x0033	GetConnectingSecurityMode	ac:u
+ac:u:0x0034	GetConnectingSsid	ac:u
+ac:u:0x0035	GetConnectingSsidLength	ac:u
+ac:u:0x0036	GetConnectingProxyEnable	ac:u
+ac:u:0x0037	GetConnectingProxyAuthType	ac:u
+ac:u:0x0038	GetConnectingProxyPort	ac:u
+ac:u:0x0039	GetConnectingProxyHost	ac:u
+ac:u:0x003A	GetConnectingProxyUserName	ac:u
+ac:u:0x003B	GetConnectingProxyPassword	ac:u
+ac:u:0x003C	GetAPSSIDList	ac:u
+ac:u:0x003D	SetZoneMacFilter	ac:u
+ac:u:0x003E	IsConnected	ac:u
+ac:u:0x003F	GetNotAwakeMacFilter	ac:u
+ac:u:0x0040	SetClientVersion	ac:u
+ac:u:0x0041	SetTemporaryNetworkSettings	ac:u
+am:app:*	am:app (service)	am:app
+am:app:0x1001	GetDLCContentInfoCount	am:app
+am:app:0x1002	FindDLCContentInfos	am:app
+am:app:0x1003	ListDLCContentInfos	am:app
+am:app:0x1004	DeleteDLCContents	am:app
+am:app:0x1005	GetDLCTitleInfos	am:app
+am:app:0x1006	GetDLCOrLicenseNumTickets	am:app
+am:app:0x1007	ListDLCOrLicenseTicketInfos	am:app
+am:app:0x1008	GetDLCOrLicenseItemRights	am:app
+am:app:0x1009	IsDLCTitleInUse	am:app
+am:app:0x100A	ReloadSDTitleDatabase	am:app
+am:app:0x100B	GetNumDLCExistingContentInfos	am:app
+am:app:0x100C	ListDLCExistingContentInfos	am:app
+am:app:0x100D	GetPatchTitleInfos	am:app
+cam:u:*	cam:u (service)	cam:u
+cam:u:0x0001	StartCapture	cam:u
+cam:u:0x0002	StopCapture	cam:u
+cam:u:0x0003	IsBusy	cam:u
+cam:u:0x0004	ClearBuffer	cam:u
+cam:u:0x0005	GetVsyncInterruptEvent	cam:u
+cam:u:0x0006	GetBufferErrorInterruptEvent	cam:u
+cam:u:0x0007	SetReceiving	cam:u
+cam:u:0x0008	IsFinishedReceiving	cam:u
+cam:u:0x0009	SetTransferLines	cam:u
+cam:u:0x000A	GetMaxLines	cam:u
+cam:u:0x000B	SetTransferBytes	cam:u
+cam:u:0x000C	GetTransferBytes	cam:u
+cam:u:0x000D	GetMaxBytes	cam:u
+cam:u:0x000E	SetTrimming	cam:u
+cam:u:0x000F	IsTrimming	cam:u
+cam:u:0x0010	SetTrimmingParams	cam:u
+cam:u:0x0011	GetTrimmingParams	cam:u
+cam:u:0x0012	SetTrimmingParamsCenter	cam:u
+cam:u:0x0013	Activate	cam:u
+cam:u:0x0014	SwitchContext	cam:u
+cam:u:0x0015	SetExposure	cam:u
+cam:u:0x0016	SetWhiteBalance	cam:u
+cam:u:0x0017	SetWhiteBalanceWithoutBaseUp	cam:u
+cam:u:0x0018	SetSharpness	cam:u
+cam:u:0x0019	SetAutoExposure	cam:u
+cam:u:0x001A	IsAutoExposure	cam:u
+cam:u:0x001B	SetAutoWhiteBalance	cam:u
+cam:u:0x001C	IsAutoWhiteBalance	cam:u
+cam:u:0x001D	FlipImage	cam:u
+cam:u:0x001E	SetDetailSize	cam:u
+cam:u:0x001F	SetSize	cam:u
+cam:u:0x0020	SetFrameRate	cam:u
+cam:u:0x0021	SetPhotoMode	cam:u
+cam:u:0x0022	SetEffect	cam:u
+cam:u:0x0023	SetContrast	cam:u
+cam:u:0x0024	SetLensCorrection	cam:u
+cam:u:0x0025	SetOutputFormat	cam:u
+cam:u:0x0026	SetAutoExposureWindow	cam:u
+cam:u:0x0027	SetAutoWhiteBalanceWindow	cam:u
+cam:u:0x0028	SetNoiseFilter	cam:u
+cam:u:0x0029	SynchronizeVsyncTiming	cam:u
+cam:u:0x002A	GetLatestVsyncTiming	cam:u
+cam:u:0x002B	GetStereoCameraCalibrationData	cam:u
+cam:u:0x002C	SetStereoCameraCalibrationData	cam:u
+cam:u:0x002D	WriteRegisterI2c	cam:u
+cam:u:0x002E	WriteMcuVariableI2c	cam:u
+cam:u:0x002F	ReadRegisterI2cExclusive	cam:u
+cam:u:0x0030	ReadMcuVariableI2cExclusive	cam:u
+cam:u:0x0031	SetImageQualityCalibrationData	cam:u
+cam:u:0x0032	GetImageQualityCalibrationData	cam:u
+cam:u:0x0033	SetPackageParameterWithoutContext	cam:u
+cam:u:0x0034	SetPackageParameterWithContext	cam:u
+cam:u:0x0035	SetPackageParameterWithContextDetail	cam:u
+cam:u:0x0036	GetSuitableY2rStandardCoefficient	cam:u
+cam:u:0x0037	PlayShutterSoundWithWave	cam:u
+cam:u:0x0038	PlayShutterSound	cam:u
+cam:u:0x0039	DriverInitialize	cam:u
+cam:u:0x003A	DriverFinalize	cam:u
+cam:u:0x003B	GetActivatedCamera	cam:u
+cam:u:0x003C	GetSleepCamera	cam:u
+cam:u:0x003D	SetSleepCamera	cam:u
+cam:u:0x003E	SetBrightnessSynchronization	cam:u
+cam:u:0x003F	Stubbed, always returns 0	cam:u
+cam:u:0x0040	unknown	cam:u
+cam:u:0x0041	Stubbed, returns D8A053EA if flag is not 1	cam:u
+cam:u:0x0042	unknown	cam:u
+cam:u:0x0043	Stubbed, returns D8A053EA if flag is not 1	cam:u
+cam:u:0x0044	Stubbed, returns D8A053EA if flag is not 1	cam:u
+y2r:u:*	y2r:u (service)	y2r:u
+y2r:u:0x0001	SetInputFormat	y2r:u
+y2r:u:0x0002	GetInputFormat	y2r:u
+y2r:u:0x0003	SetOutputFormat	y2r:u
+y2r:u:0x0004	GetOutputFormat	y2r:u
+y2r:u:0x0005	SetRotation	y2r:u
+y2r:u:0x0006	GetRotation	y2r:u
+y2r:u:0x0007	SetBlockAlignment	y2r:u
+y2r:u:0x0008	GetBlockAlignment	y2r:u
+y2r:u:0x0009	SetSpacialDithering	y2r:u
+y2r:u:0x000A	GetSpacialDithering	y2r:u
+y2r:u:0x000B	SetTemporalDithering	y2r:u
+y2r:u:0x000C	GetTemporalDithering	y2r:u
+y2r:u:0x000D	SetTransferEndInterrupt	y2r:u
+y2r:u:0x000E	GetTransferEndInterrupt	y2r:u
+y2r:u:0x000F	GetTransferEndEvent	y2r:u
+y2r:u:0x0010	SetSendingY	y2r:u
+y2r:u:0x0011	SetSendingU	y2r:u
+y2r:u:0x0012	SetSendingV	y2r:u
+y2r:u:0x0013	SetSendingYuv	y2r:u
+y2r:u:0x0014	IsFinishedSendingYuv	y2r:u
+y2r:u:0x0015	IsFinishedSendingY	y2r:u
+y2r:u:0x0016	IsFinishedSendingU	y2r:u
+y2r:u:0x0017	IsFinishedSendingV	y2r:u
+y2r:u:0x0018	SetReceiving	y2r:u
+y2r:u:0x0019	IsFinishedReceiving	y2r:u
+y2r:u:0x001A	SetInputLineWidth	y2r:u
+y2r:u:0x001B	GetInputLineWidth	y2r:u
+y2r:u:0x001C	SetInputLines	y2r:u
+y2r:u:0x001D	GetInputLines	y2r:u
+y2r:u:0x001E	SetCoefficientParams	y2r:u
+y2r:u:0x001F	GetCoefficientParams	y2r:u
+y2r:u:0x0020	SetStandardCoefficient	y2r:u
+y2r:u:0x0021	GetStandardCoefficientParams	y2r:u
+y2r:u:0x0022	SetAlpha	y2r:u
+y2r:u:0x0023	GetAlpha	y2r:u
+y2r:u:0x0024	SetDitheringWeightParams	y2r:u
+y2r:u:0x0025	GetDitheringWeightParams	y2r:u
+y2r:u:0x0026	StartConversion	y2r:u
+y2r:u:0x0027	StopConversion	y2r:u
+y2r:u:0x0028	IsBusyConversion	y2r:u
+y2r:u:0x0029	SetPackageParameter	y2r:u
+y2r:u:0x002A	PingProcess	y2r:u
+y2r:u:0x002B	DriverInitialize	y2r:u
+y2r:u:0x002C	DriverFinalize	y2r:u
+y2r:u:0x002D	GetPackageParameter	y2r:u
+mic:u:*	mic:u (service)	mic:u
+mic:u:0x0001	MapSharedMem	mic:u
+mic:u:0x0002	UnmapSharedMem	mic:u
+mic:u:0x0003	StartSampling	mic:u
+mic:u:0x0004	AdjustSampling	mic:u
+mic:u:0x0005	StopSampling	mic:u
+mic:u:0x0006	IsSampling	mic:u
+mic:u:0x0007	GetEventHandle	mic:u
+mic:u:0x0008	SetGain	mic:u
+mic:u:0x0009	GetGain	mic:u
+mic:u:0x000A	SetPower	mic:u
+mic:u:0x000B	GetPower	mic:u
+mic:u:0x000C	SetIirFilterMic	mic:u
+mic:u:0x000D	SetClamp	mic:u
+mic:u:0x000E	GetClamp	mic:u
+mic:u:0x000F	SetAllowShellClosed	mic:u
+mic:u:0x0010	When the input value is 0	mic:u
+ir:u:*	ir:u (service)	ir:u
+ir:u:0x0001	Initialize	ir:u
+ir:u:0x0002	Shutdown	ir:u
+ir:u:0x0003	StartSendTransfer	ir:u
+ir:u:0x0004	WaitSendTransfer	ir:u
+ir:u:0x0005	StartRecvTransfer	ir:u
+ir:u:0x0006	WaitRecvTransfer	ir:u
+ir:u:0x0007	GetRecvTransferCount	ir:u
+ir:u:0x0008	GetSendState	ir:u
+ir:u:0x0009	SetBitRate	ir:u
+ir:u:0x000A	GetBitRate	ir:u
+ir:u:0x000B	SetIRLEDState	ir:u
+ir:u:0x000C	GetIRLEDRecvState	ir:u
+ir:u:0x000D	GetSendFinishedEvent	ir:u
+ir:u:0x000E	GetRecvFinishedEvent	ir:u
+ir:u:0x000F	GetTransferState	ir:u
+ir:u:0x0010	GetErrorStatus	ir:u
+ir:u:0x0011	SetSleepModeActive	ir:u
+ir:u:0x0012	SetSleepModeState	ir:u
+ir:USER:*	ir:USER (service)	ir:USER
+ir:USER:0x0001	InitializeIrnop	ir:USER
+ir:USER:0x0002	FinalizeIrnop	ir:USER
+ir:USER:0x0003	ClearReceiveBuffer	ir:USER
+ir:USER:0x0004	ClearSendBuffer	ir:USER
+ir:USER:0x0005	WaitConnection	ir:USER
+ir:USER:0x0006	RequireConnection (u8 input)	ir:USER
+ir:USER:0x0007	AutoConnection	ir:USER
+ir:USER:0x0008	AnyConnection	ir:USER
+ir:USER:0x0009	Disconnect	ir:USER
+ir:USER:0x000A	GetReceiveEvent (writes event handle to cmdreply[3])	ir:USER
+ir:USER:0x000B	GetSendEvent (writes event handle to cmdreply[3])	ir:USER
+ir:USER:0x000C	GetConnectionStatusEvent (writes event handle to cmdreply[3])	ir:USER
+ir:USER:0x000D	SendIrnop (u32 size, ((Size| 2), inbufptr)	ir:USER
+ir:USER:0x000E	SendIrnopLarge (u32 size, ((Size| 10), inbufptr)	ir:USER
+ir:USER:0x000F	ReceiveIrnop	ir:USER
+ir:USER:0x0010	ReceiveIrnopLarge	ir:USER
+ir:USER:0x0011	GetLatestReceiveErrorResult	ir:USER
+ir:USER:0x0012	GetLatestSendErrorResult	ir:USER
+ir:USER:0x0013	GetConnectionStatus	ir:USER
+ir:USER:0x0014	GetTryingToConnectStatus	ir:USER
+ir:USER:0x0015	GetReceiveSizeFreeAndUsed	ir:USER
+ir:USER:0x0016	GetSendSizeFreeAndUsed	ir:USER
+ir:USER:0x0017	GetConnectionRole	ir:USER
+ir:USER:0x0018	InitializeIrnopShared	ir:USER
+ir:USER:0x0019	ReleaseReceivedData (32bit_value input)	ir:USER
+ir:USER:0x001A	SetOwnMachineId (u8 input)	ir:USER
+ir:rst:*	ir:rst (service)	ir:rst
+ir:rst:0x0001	GetHandles	ir:rst
+ir:rst:0x0002	Initialize	ir:rst
+ir:rst:0x0003	Shutdown	ir:rst
+ir:rst:0x0004	This writes an unknown u8 to index-word cmdreply[2], from data loaded from an...	ir:rst
+ir:rst:0x0005	This writes an unknown u8 from IR-module state to index-word cmdreply[2].	ir:rst
+ir:rst:0x0006	This writes two unknown u8 fields from IR-module state to index-word cmdreply...	ir:rst
+ir:rst:0x0007	(u8 unk0, u8 unk1) This is used for calibrating the C-stick on the N3DS EXTHID.	ir:rst
+ir:rst:0x0008	(u8 unk0, u8 unk1) ?	ir:rst
+ir:rst:0x0009	This writes two unknown u8 fields to index-word cmdreply[2] and cmdreply[3].	ir:rst
+ldr:ro:*	ldr:ro (service)	ldr:ro
+ldr:ro:0x0001	Initialize	ldr:ro
+ldr:ro:0x0002	LoadCRR	ldr:ro
+ldr:ro:0x0003	UnloadCRR	ldr:ro
+ldr:ro:0x0004	LoadCRO	ldr:ro
+ldr:ro:0x0005	UnloadCRO	ldr:ro
+ldr:ro:0x0006	LinkCRO	ldr:ro
+ldr:ro:0x0007	UnlinkCRO	ldr:ro
+ldr:ro:0x0008	Shutdown	ldr:ro
+ldr:ro:0x0009	LoadCRO_New	ldr:ro
+nwm::UDS:*	nwm::UDS (service)	nwm::UDS
+nwm::UDS:0x0001	Initialize	nwm::UDS
+nwm::UDS:0x0002	Scrap	nwm::UDS
+nwm::UDS:0x0003	Finalize	nwm::UDS
+nwm::UDS:0x0004	CreateNetwork2	nwm::UDS
+nwm::UDS:0x0005	EjectClient	nwm::UDS
+nwm::UDS:0x0006	EjectSpectator	nwm::UDS
+nwm::UDS:0x0007	UpdateNetworkAttribute	nwm::UDS
+nwm::UDS:0x0008	DestroyNetwork	nwm::UDS
+nwm::UDS:0x0009	ConnectNetwork2	nwm::UDS
+nwm::UDS:0x000A	DisconnectNetwork	nwm::UDS
+nwm::UDS:0x000B	GetConnectionStatus	nwm::UDS
+nwm::UDS:0x000C	Unknown. Writes two output u8 values to cmdreply[2] +0/+1. Not used by sub-wars.	nwm::UDS
+nwm::UDS:0x000D	GetNodeInformation	nwm::UDS
+nwm::UDS:0x000E	GetNodeInformationList	nwm::UDS
+nwm::UDS:0x000F	StartScan	nwm::UDS
+nwm::UDS:0x0010	SetApplicationData	nwm::UDS
+nwm::UDS:0x0011	GetApplicationData	nwm::UDS
+nwm::UDS:0x0012	Bind	nwm::UDS
+nwm::UDS:0x0013	Unbind	nwm::UDS
+nwm::UDS:0x0014	PullPacket	nwm::UDS
+nwm::UDS:0x0015	SetMaxSendDelay(u64 unk). Not used by sub-wars.	nwm::UDS
+nwm::UDS:0x0016	Unknown (u8 inputval). Not used by sub-wars.	nwm::UDS
+nwm::UDS:0x0017	SendTo	nwm::UDS
+nwm::UDS:0x0018	Unknown (u16 inputval). Not used by sub-wars.	nwm::UDS
+nwm::UDS:0x0019	Unknown (u32 inputval). Not used by sub-wars.	nwm::UDS
+nwm::UDS:0x001A	GetChannel	nwm::UDS
+nwm::UDS:0x001B	InitializeWithVersion	nwm::UDS
+nwm::UDS:0x001C	Unknown (u8 inputval). Not used by sub-wars.	nwm::UDS
+nwm::UDS:0x001D	CreateNetwork2	nwm::UDS
+nwm::UDS:0x001E	ConnectNetwork2	nwm::UDS
+nwm::UDS:0x001F	GetNodeInformationList	nwm::UDS
+nwm::UDS:0x0020	Flush (u8 data_frame_index). Unknown. Not used by sub-wars.	nwm::UDS
+nwm::UDS:0x0021	SetProbeResponseParam	nwm::UDS
+nwm::UDS:0x0022	ScanOnConnection	nwm::UDS
+nwm::UDS:0x0023	Unknown. Writes an output u16 value to cmdreply[2]. Not used by sub-wars.	nwm::UDS
+dlp:CLNT:*	dlp:CLNT (service)	dlp:CLNT
+dlp:CLNT:0x0001	Initialize	dlp:CLNT
+dlp:CLNT:0x0002	Finalize	dlp:CLNT
+dlp:CLNT:0x0003	GetEventDesc. Writes 0x18-bytes of output starting at cmdreply[2].	dlp:CLNT
+dlp:CLNT:0x0004	GetChannel. Writes an output u16 to cmdreply[2].	dlp:CLNT
+dlp:CLNT:0x0005	StartScan	dlp:CLNT
+dlp:CLNT:0x0006	StopScan	dlp:CLNT
+dlp:CLNT:0x0007	GetServerInfo	dlp:CLNT
+dlp:CLNT:0x0008	GetTitleInfo	dlp:CLNT
+dlp:CLNT:0x0009	GetTitleInfoInOrder	dlp:CLNT
+dlp:CLNT:0x000A	DeleteScanInfo	dlp:CLNT
+dlp:CLNT:0x000B	PrepareForSystemDownload	dlp:CLNT
+dlp:CLNT:0x000C	StartSystemDownload	dlp:CLNT
+dlp:CLNT:0x000D	StartTitleDownload	dlp:CLNT
+dlp:CLNT:0x000E	GetMyStatus	dlp:CLNT
+dlp:CLNT:0x000F	GetConnectingNodes	dlp:CLNT
+dlp:CLNT:0x0010	GetNodeInfo	dlp:CLNT
+dlp:CLNT:0x0011	GetWirelessRebootPassphrase	dlp:CLNT
+dlp:CLNT:0x0012	StopSession	dlp:CLNT
+dlp:CLNT:0x0013	GetCupVersion	dlp:CLNT
+dlp:CLNT:0x0014	GetDupAvailability	dlp:CLNT
+dlp:SRVR:*	dlp:SRVR (service)	dlp:SRVR
+dlp:SRVR:0x0001	Initialize	dlp:SRVR
+dlp:SRVR:0x0002	Finalize	dlp:SRVR
+dlp:SRVR:0x0003	GetServerState	dlp:SRVR
+dlp:SRVR:0x0004	GetEventDescription	dlp:SRVR
+dlp:SRVR:0x0005	StartAccepting	dlp:SRVR
+dlp:SRVR:0x0006	EndAccepting	dlp:SRVR
+dlp:SRVR:0x0007	StartDistribution	dlp:SRVR
+dlp:SRVR:0x0008	SendWirelessRebootPassphrase	dlp:SRVR
+dlp:SRVR:0x0009	AcceptClient	dlp:SRVR
+dlp:SRVR:0x000A	DisconnectClient	dlp:SRVR
+dlp:SRVR:0x000B	GetConnectingClients	dlp:SRVR
+dlp:SRVR:0x000C	GetClientInfo	dlp:SRVR
+dlp:SRVR:0x000D	GetClientState	dlp:SRVR
+dlp:SRVR:0x000E	IsChild	dlp:SRVR
+dlp:SRVR:0x000F	InitializeWithName	dlp:SRVR
+dlp:SRVR:0x0010	GetDupNoticeNeed	dlp:SRVR
+dlp:FKCL:*	dlp:FKCL (service)	dlp:FKCL
+dlp:FKCL:0x0001	Initialize	dlp:FKCL
+dlp:FKCL:0x0002	Finalize	dlp:FKCL
+dlp:FKCL:0x0003	GetEventDesc	dlp:FKCL
+dlp:FKCL:0x0004	GetChannels	dlp:FKCL
+dlp:FKCL:0x0005	StartScan	dlp:FKCL
+dlp:FKCL:0x0006	StopScan	dlp:FKCL
+dlp:FKCL:0x0007	GetServerInfo	dlp:FKCL
+dlp:FKCL:0x0008	GetTitleInfo	dlp:FKCL
+dlp:FKCL:0x0009	GetTitleInfoInOrder	dlp:FKCL
+dlp:FKCL:0x000A	DeleteScanInfo	dlp:FKCL
+dlp:FKCL:0x000B	StartFakeSession	dlp:FKCL
+dlp:FKCL:0x000C	GetMyStatus	dlp:FKCL
+dlp:FKCL:0x000D	GetConnectingNodes	dlp:FKCL
+dlp:FKCL:0x000E	GetNodeInfo	dlp:FKCL
+dlp:FKCL:0x000F	GetWirelessRebootPassphrase	dlp:FKCL
+dlp:FKCL:0x0010	Same as dlp:CLNT cmd12 (StopSession).	dlp:FKCL
+dlp:FKCL:0x0011	Calls the same function as DLPFKCL:Initialize.	dlp:FKCL
+frd:u:*	frd:u (service)	frd:u
+frd:u:0x0001	HasLoggedIn	frd:u
+frd:u:0x0002	IsOnline	frd:u
+frd:u:0x0003	Login	frd:u
+frd:u:0x0004	Logout	frd:u
+frd:u:0x0005	GetMyFriendKey	frd:u
+frd:u:0x0006	GetMyPreference	frd:u
+frd:u:0x0007	GetMyProfile	frd:u
+frd:u:0x0008	GetMyPresence	frd:u
+frd:u:0x0009	GetMyScreenName	frd:u
+frd:u:0x000A	GetMyMii	frd:u
+frd:u:0x000B	GetMyLocalAccountId	frd:u
+frd:u:0x000C	GetMyPlayingGame	frd:u
+frd:u:0x000D	GetMyFavoriteGame	frd:u
+frd:u:0x000E	GetMyNcPrincipalId	frd:u
+frd:u:0x000F	GetMyComment	frd:u
+frd:u:0x0010	GetMyPassword	frd:u
+frd:u:0x0011	GetFriendKeyList	frd:u
+frd:u:0x0012	GetFriendPresence	frd:u
+frd:u:0x0013	GetFriendScreenName	frd:u
+frd:u:0x0014	GetFriendMii	frd:u
+frd:u:0x0015	GetFriendProfile	frd:u
+frd:u:0x0016	GetFriendRelationship	frd:u
+frd:u:0x0017	GetFriendAttributeFlags	frd:u
+frd:u:0x0018	GetFriendPlayingGame	frd:u
+frd:u:0x0019	GetFriendFavoriteGame	frd:u
+frd:u:0x001A	GetFriendInfo	frd:u
+frd:u:0x001B	IsIncludedInFriendList	frd:u
+frd:u:0x001C	UnscrambleLocalFriendCode	frd:u
+frd:u:0x001D	UpdateGameModeDescription	frd:u
+frd:u:0x001E	UpdateMyPresence	frd:u
+frd:u:0x001F	SendInvitation	frd:u
+frd:u:0x0020	AttachToEventNotification	frd:u
+frd:u:0x0021	SetNotificationMask	frd:u
+frd:u:0x0022	GetEventNotification	frd:u
+frd:u:0x0023	GetLastResponseResult	frd:u
+frd:u:0x0024	PrincipalIdToFriendCode	frd:u
+frd:u:0x0025	FriendCodeToPrincipalId	frd:u
+frd:u:0x0026	IsValidFriendCode	frd:u
+frd:u:0x0027	ResultToErrorCode	frd:u
+frd:u:0x0028	RequestGameAuthentication	frd:u
+frd:u:0x0029	GetGameAuthenticationData	frd:u
+frd:u:0x002A	RequestServiceLocator	frd:u
+frd:u:0x002B	GetServiceLocatorData	frd:u
+frd:u:0x002C	DetectNatProperties	frd:u
+frd:u:0x002D	GetNatProperties	frd:u
+frd:u:0x002E	GetServerTimeDifference	frd:u
+frd:u:0x002F	AllowHalfAwake	frd:u
+frd:u:0x0030	GetServerTypes	frd:u
+frd:u:0x0031	GetFriendComment	frd:u
+frd:u:0x0032	SetClientSdkVersion	frd:u
+frd:u:0x0033	GetMyApproachContext	frd:u
+frd:u:0x0034	AddFriendWithApproach	frd:u
+frd:u:0x0035	DecryptApproachContext	frd:u
+frd:u:0x0036	GetExtendedNatProperties	frd:u
+boss:U:*	boss:U (service)	boss:U
+boss:U:0x0001	InitializeSession	boss:U
+boss:U:0x0002	SetStorageInfo	boss:U
+boss:U:0x0003	UnregisterStorage	boss:U
+boss:U:0x0004	GetStorageInfo	boss:U
+boss:U:0x0005	RegisterPrivateRootCa	boss:U
+boss:U:0x0006	RegisterPrivateClientCert	boss:U
+boss:U:0x0007	GetNewArrivalFlag	boss:U
+boss:U:0x0008	RegisterNewArrivalEvent	boss:U
+boss:U:0x0009	SetOptoutFlag	boss:U
+boss:U:0x000A	GetOptoutFlag	boss:U
+boss:U:0x000B	RegisterTask	boss:U
+boss:U:0x000C	UnregisterTask	boss:U
+boss:U:0x000D	ReconfigureTask	boss:U
+boss:U:0x000E	GetTaskIdList	boss:U
+boss:U:0x000F	GetStepIdList	boss:U
+boss:U:0x0010	GetNsDataIdList	boss:U
+boss:U:0x0011	GetNsDataIdList1	boss:U
+boss:U:0x0012	GetNsDataIdList2	boss:U
+boss:U:0x0013	GetNsDataIdList3	boss:U
+boss:U:0x0014	SendProperty	boss:U
+boss:U:0x0015	SendPropertyHandle	boss:U
+boss:U:0x0016	ReceiveProperty	boss:U
+boss:U:0x0017	UpdateTaskInterval	boss:U
+boss:U:0x0018	UpdateTaskCount	boss:U
+boss:U:0x0019	GetTaskInterval	boss:U
+boss:U:0x001A	GetTaskCount	boss:U
+boss:U:0x001B	GetTaskServiceStatus	boss:U
+boss:U:0x001C	StartTask	boss:U
+boss:U:0x001D	StartTaskImmediate	boss:U
+boss:U:0x001E	CancelTask	boss:U
+boss:U:0x001F	GetTaskFinishHandle	boss:U
+boss:U:0x0020	GetTaskState	boss:U
+boss:U:0x0021	GetTaskResult	boss:U
+boss:U:0x0022	GetTaskCommErrorCode	boss:U
+boss:U:0x0023	GetTaskStatus	boss:U
+boss:U:0x0024	GetTaskError	boss:U
+boss:U:0x0025	GetTaskInfo	boss:U
+boss:U:0x0026	DeleteNsData	boss:U
+boss:U:0x0027	GetNsDataHeaderInfo	boss:U
+boss:U:0x0028	ReadNsData	boss:U
+boss:U:0x0029	SetNsDataAdditionalInfo	boss:U
+boss:U:0x002A	GetNsDataAdditionalInfo	boss:U
+boss:U:0x002B	SetNsDataNewFlag	boss:U
+boss:U:0x002C	GetNsDataNewFlag	boss:U
+boss:U:0x002D	GetNsDataLastUpdate	boss:U
+boss:U:0x002E	GetErrorCode	boss:U
+boss:U:0x002F	RegisterStorageEntry	boss:U
+boss:U:0x0030	GetStorageEntryInfo	boss:U
+boss:U:0x0031	SetStorageOption	boss:U
+boss:U:0x0032	GetStorageOption	boss:U
+boss:U:0x0033	StartBgImmediate	boss:U
+boss:U:0x0034	GetTaskPriority	boss:U
+boss:U:0x0035	RegisterImmediateTask	boss:U
+boss:U:0x0036	SetTaskQuery	boss:U
+boss:U:0x0037	GetTaskQuery	boss:U
+news:u:*	news:u (service)	news:u
+news:u:0x0001	AddNotification	news:u
+http:C:*	http:C (service)	http:C
+http:C:0x0001	Initialize	http:C
+http:C:0x0002	CreateContext	http:C
+http:C:0x0003	CloseContext	http:C
+http:C:0x0004	CancelConnection	http:C
+http:C:0x0005	GetRequestState	http:C
+http:C:0x0006	GetDownloadSizeState	http:C
+http:C:0x0007	GetRequestError	http:C
+http:C:0x0008	InitializeConnectionSession	http:C
+http:C:0x0009	BeginRequest	http:C
+http:C:0x000A	BeginRequestAsync	http:C
+http:C:0x000B	ReceiveData	http:C
+http:C:0x000C	ReceiveDataTimeout	http:C
+http:C:0x000D	SetProxy	http:C
+http:C:0x000E	SetProxyDefault	http:C
+http:C:0x000F	SetBasicAuthorization	http:C
+http:C:0x0010	SetSocketBufferSize	http:C
+http:C:0x0011	AddRequestHeader	http:C
+http:C:0x0012	AddPostDataAscii	http:C
+http:C:0x0013	AddPostDataBinary	http:C
+http:C:0x0014	AddPostDataRaw	http:C
+http:C:0x0015	SetPostDataType(u8 enum)	http:C
+http:C:0x0016	SendPostDataAscii	http:C
+http:C:0x0017	SendPostDataAsciiTimeout	http:C
+http:C:0x0018	SendPostDataBinary	http:C
+http:C:0x0019	SendPostDataBinaryTimeout	http:C
+http:C:0x001A	SendPostDataRaw	http:C
+http:C:0x001B	SendPOSTDataRawTimeout	http:C
+http:C:0x001C	SetPostDataEncoding	http:C
+http:C:0x001D	NotifyFinishSendPostData	http:C
+http:C:0x001E	GetResponseHeader	http:C
+http:C:0x001F	GetResponseHeaderTimeout	http:C
+http:C:0x0020	GetResponseData	http:C
+http:C:0x0021	GetResponseDataTimeout	http:C
+http:C:0x0022	GetResponseStatusCode	http:C
+http:C:0x0023	GetResponseStatusCodeTimeout	http:C
+http:C:0x0024	AddTrustedRootCA	http:C
+http:C:0x0025	AddDefaultCert	http:C
+http:C:0x0026	SelectRootCertChain	http:C
+http:C:0x0027	SetClientCert	http:C
+http:C:0x0028	SetClientCertDefault	http:C
+http:C:0x0029	SetClientCertContext	http:C
+http:C:0x002A	(u32 contexthandle) GetSSLError? This loads a value from state	http:C
+http:C:0x002B	SetSSLOpt	http:C
+http:C:0x002C	SetSSLClearOpt	http:C
+http:C:0x002D	CreateRootCertChain	http:C
+http:C:0x002E	DestroyRootCertChain	http:C
+http:C:0x002F	RootCertChainAddCert	http:C
+http:C:0x0030	RootCertChainAddDefaultCert	http:C
+http:C:0x0031	RootCertChainRemoveCert	http:C
+http:C:0x0032	OpenClientCertContext	http:C
+http:C:0x0033	OpenDefaultClientCertContext	http:C
+http:C:0x0034	CloseClientCertContext	http:C
+http:C:0x0035	SetDefaultProxy	http:C
+http:C:0x0036	ClearDNSCache	http:C
+http:C:0x0037	SetKeepAlive (bool)	http:C
+http:C:0x0038	SetPostDataTypeSize (u8 enum, u32 size) (similar to SetPostDataType)	http:C
+http:C:0x0039	Finalize	http:C
+http:C:0x003A	SetKeepAlive?	http:C
+http:C:0x003B	SetCrl	http:C
+http:C:0x003C	SetInternalCrl	http:C
+http:C:0x003D	SetCrlStore	http:C
+http:C:0x003E	CreateCrlStore	http:C
+http:C:0x003F	DestroyCrlStore	http:C
+http:C:0x0040	AddCrlToCrlStore	http:C
+http:C:0x0041	AddInternalCrl	http:C
+http:C:0x0042	RemoveCrlFromCrlStore	http:C
+soc:U:*	soc:U (service)	soc:U
+soc:U:0x0001	InitializeSockets	soc:U
+soc:U:0x0002	socket	soc:U
+soc:U:0x0003	listen	soc:U
+soc:U:0x0004	accept	soc:U
+soc:U:0x0005	bind	soc:U
+soc:U:0x0006	connect	soc:U
+soc:U:0x0007	recvfrom_other	soc:U
+soc:U:0x0008	recvfrom	soc:U
+soc:U:0x0009	sendto_other	soc:U
+soc:U:0x000A	sendto	soc:U
+soc:U:0x000B	close	soc:U
+soc:U:0x000C	shutdown	soc:U
+soc:U:0x000D	gethostbyname	soc:U
+soc:U:0x000E	gethostbyaddr	soc:U
+soc:U:0x000F	getaddrinfo	soc:U
+soc:U:0x0010	getnameinfo	soc:U
+soc:U:0x0011	getsockopt	soc:U
+soc:U:0x0012	setsockopt	soc:U
+soc:U:0x0013	fcntl	soc:U
+soc:U:0x0014	poll	soc:U
+soc:U:0x0015	sockatmark	soc:U
+soc:U:0x0016	gethostid	soc:U
+soc:U:0x0017	getsockname	soc:U
+soc:U:0x0018	getpeername	soc:U
+soc:U:0x0019	ShutdownSockets	soc:U
+soc:U:0x001A	GetNetworkOpt	soc:U
+soc:U:0x001B	ICMPSocket	soc:U
+soc:U:0x001C	ICMPPing	soc:U
+soc:U:0x001D	ICMPCancel	soc:U
+soc:U:0x001E	ICMPClose	soc:U
+soc:U:0x001F	GetResolverInfo	soc:U
+soc:U:0x0020	SendToMultiple	soc:U
+soc:U:0x0021	CloseSockets	soc:U
+soc:U:0x0022	(int sockfd) Might be the inverse of command 0x00230040?	soc:U
+soc:U:0x0023	AddGlobalSocket	soc:U
+soc:U:0x1001	unknown	soc:U
+soc:U:0x1003	unknown	soc:U
+soc:U:0x1005	unknown	soc:U
+soc:U:0x1007	unknown	soc:U
+ssl:C:*	ssl:C (service)	ssl:C
+ssl:C:0x0001	Initialize	ssl:C
+ssl:C:0x0002	CreateContext	ssl:C
+ssl:C:0x0003	CreateRootCertChain	ssl:C
+ssl:C:0x0004	DestroyRootCertChain	ssl:C
+ssl:C:0x0005	AddTrustedRootCA	ssl:C
+ssl:C:0x0006	RootCertChainAddDefaultCert	ssl:C
+ssl:C:0x0007	RootCertChainRemoveCert	ssl:C
+ssl:C:0x0008	CreateCrlStore	ssl:C
+ssl:C:0x0009	DestroyCrlStore(u32 contexthandle)	ssl:C
+ssl:C:0x000A	AddCrlToCrlStore(u32 contexthandle, u32 size, ((Size| 10), inbufptr)	ssl:C
+ssl:C:0x000B	AddInternalCrlToCrlStore(u32 contexthandle, u8 inval2)	ssl:C
+ssl:C:0x000C	RemoveCrlFromCrlStore(u32 contexthandle	ssl:C
+ssl:C:0x000D	OpenClientCertContext	ssl:C
+ssl:C:0x000E	OpenDefaultClientCertContext	ssl:C
+ssl:C:0x000F	CloseClientCertContext	ssl:C
+ssl:C:0x0010	SeedRNG	ssl:C
+ssl:C:0x0011	GenerateRandomData	ssl:C
+ssl:C:0x0012	InitializeConnectionSession	ssl:C
+ssl:C:0x0013	StartConnection	ssl:C
+ssl:C:0x0014	StartConnectionGetOut	ssl:C
+ssl:C:0x0015	Read	ssl:C
+ssl:C:0x0016	ReadPeek	ssl:C
+ssl:C:0x0017	Write	ssl:C
+ssl:C:0x0018	ContextSetRootCertChain	ssl:C
+ssl:C:0x0019	ContextSetClientCert	ssl:C
+ssl:C:0x001A	contexthandle	ssl:C
+ssl:C:0x001B	ContextClearOpt	ssl:C
+ssl:C:0x001C	ContextGetProtocolCipher	ssl:C
+ssl:C:0x001D	contexthandle	ssl:C
+ssl:C:0x001E	DestroyContext	ssl:C
+ssl:C:0x001F	ContextInitSharedmem	ssl:C
+ssl:C:0x0020	contexthandle	ssl:C
+act:u:*	act:u (service)	act:u
+act:u:0x0001	Initialize	act:u
+act:u:0x0002	GetErrorCode	act:u
+act:u:0x0003	GetLastResponseResult	act:u
+act:u:0x0004	Cancel	act:u
+act:u:0x0005	GetCommonInfo	act:u
+act:u:0x0006	GetAccountDataBlock/GetAccountInfo	act:u
+act:u:0x0007	GetAsyncResult	act:u
+act:u:0x0008	GetMiiImage	act:u
+act:u:0x0009	SetNfsPassword	act:u
+act:u:0x000A	SetIsApplicationUpdateRequired	act:u
+act:u:0x000B	AcquireEulaList	act:u
+act:u:0x000C	AcquireTimeZoneList	act:u
+act:u:0x000D	GenerateUuid	act:u
+act:u:0x000E	GetUuid	act:u
+act:u:0x000F	FindSlotNoByUuid	act:u
+act:u:0x0010	Save	act:u
+act:u:0x0011	GetTransferableId	act:u
+act:u:0x0012	AcquireNexServiceToken	act:u
+act:u:0x0013	GetNexServiceToken	act:u
+act:u:0x0014	AcquireIndependentServiceToken	act:u
+act:u:0x0015	GetIndependentServiceToken	act:u
+act:u:0x0016	AcquireAccountInfo	act:u
+act:u:0x0017	AcquireAccountIdByPrincipalId	act:u
+act:u:0x0018	AcquirePrincipalIdByAccountId	act:u
+act:u:0x0019	AcquireMii	act:u
+act:u:0x001A	AcquireAccountInfoRaw	act:u
+act:u:0x001B	AcquireOtherTypePrincipalID (stubbed)	act:u
+act:u:0x001C	GetCachedIndependentServiceToken	act:u
+act:u:0x001D	InquireMailAddressAvailability	act:u
+act:u:0x001E	AcquireEula	act:u
+act:u:0x001F	AcquireEulaLanguageList	act:u
+act:u:0x0020	AcquireIndependentServiceTokenV2	act:u
+act:u:0x0021	GetIndepdendentServiceTokenV2	act:u
+act:u:0x0022	GetCachedIndependentServiceTokenV2	act:u
+cecd:u:*	cecd:u (service)	cecd:u
+cecd:u:0x0001	Open/OpenRawFile	cecd:u
+cecd:u:0x0002	Read/ReadRawFile	cecd:u
+cecd:u:0x0003	ReadMessage	cecd:u
+cecd:u:0x0004	ReadMessageWithHMAC	cecd:u
+cecd:u:0x0005	Write/WriteRawFile	cecd:u
+cecd:u:0x0006	WriteMessage	cecd:u
+cecd:u:0x0007	WriteMessageWithHMAC	cecd:u
+cecd:u:0x0008	Delete	cecd:u
+cecd:u:0x0009	SetData (16*length+10 of CecMessageId buffer in cmdbuff[4] (always 16*8+10)	cecd:u
+cecd:u:0x000A	ReadData/GetSystemInfo	cecd:u
+cecd:u:0x000B	Start	cecd:u
+cecd:u:0x000C	Stop	cecd:u
+cecd:u:0x000D	GetCecInfoBuffer	cecd:u
+cecd:u:0x000E	GetCecdState (returns CecStateAbbreviated in cmdbuf[2])	cecd:u
+cecd:u:0x000F	GetCecInfoEventHandle (returns event handle in cmdbuf[3])	cecd:u
+cecd:u:0x0010	GetChangeStateEventHandle (returns event handle in cmdbuf[3])	cecd:u
+cecd:u:0x0011	OpenAndWrite	cecd:u
+cecd:u:0x0012	OpenAndRead	cecd:u
+cecd:u:0x001E	GetEventLog	cecd:u
+cecd:u:0x001F	GetEventLogStart	cecd:u
+cecd:u:0x0020	GetEventLogEntryCount	cecd:u
+cecd:u:0x0021	unknown	cecd:u
+nfc:u:*	nfc:u (service)	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x0001	Initialize	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x0002	Shutdown	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x0003	StartCommunication	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x0004	StopCommunication	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x0005	StartTagScanning	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x0006	StopTagScanning	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x0007	LoadAmiiboData	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x0008	ResetTagScanState	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x0009	UpdateStoredAmiiboData	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x000A	unknown	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x000B	GetTagInRangeEvent(?)	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x000C	GetTagOutOfRangeEvent(?)	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x000D	GetTagState	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x000F	CommunicationGetStatus	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x0010	GetTagInfo2	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x0011	GetTagInfo	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x0012	CommunicationGetResult	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x0013	OpenAppData	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x0014	InitializeWriteAppData	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x0015	ReadAppData	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x0016	WriteAppData	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x0017	GetRegisterInfo	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x0018	GetCommonInfo	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x0019	GetAppDataInitStruct	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x001A	unknown	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x001B	GetModelInfo	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x001C	unknown	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x001D	unknown	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x001E	unknown	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x001F	StartOtherTagScanning	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x0020	SendTagCommand	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x0021	unknown	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+nfc:u:0x0022	unknown	nfc:u (nfc:u and nfc:m command set, 9.3.0-X and later)
+mvd:STD:*	mvd:STD (service)	mvd:STD (New 3DS)
+mvd:STD:0x0001	Initialize	mvd:STD (New 3DS)
+mvd:STD:0x0002	Shutdown	mvd:STD (New 3DS)
+mvd:STD:0x0003	CalculateWorkBufSize	mvd:STD (New 3DS)
+mvd:STD:0x0004	CalculateImageSize	mvd:STD (New 3DS)
+mvd:STD:0x0005	(s8 unk0	mvd:STD (New 3DS)
+mvd:STD:0x0006	Unknown.	mvd:STD (New 3DS)
+mvd:STD:0x0007	Used during shutdown with video-processing.	mvd:STD (New 3DS)
+mvd:STD:0x0008	ProcessNALUnit	mvd:STD (New 3DS)
+mvd:STD:0x0009	ControlFrameRendering	mvd:STD (New 3DS)
+mvd:STD:0x000A	GetStatus	mvd:STD (New 3DS)
+mvd:STD:0x000B	GetStatus	mvd:STD (New 3DS)
+mvd:STD:0x000C	(u8 unk0, s8 unk1, u32 unk2, u32 unk3) Unknown.	mvd:STD (New 3DS)
+mvd:STD:0x000D	Unknown.	mvd:STD (New 3DS)
+mvd:STD:0x000E	ProcessNALUnit	mvd:STD (New 3DS)
+mvd:STD:0x000F	(s8 unk	mvd:STD (New 3DS)
+mvd:STD:0x0010	Unknown. This writes 0x28-bytes of output starting at cmdreply[2].	mvd:STD (New 3DS)
+mvd:STD:0x0011	Unknown.	mvd:STD (New 3DS)
+mvd:STD:0x0012	(s8 unk0, u32 unk1, u32 unk2) Unknown.	mvd:STD (New 3DS)
+mvd:STD:0x0013	Unknown.	mvd:STD (New 3DS)
+mvd:STD:0x0014	ProcessNALUnit	mvd:STD (New 3DS)
+mvd:STD:0x0015	(s8 unk	mvd:STD (New 3DS)
+mvd:STD:0x0016	Unknown.	mvd:STD (New 3DS)
+mvd:STD:0x0017	Unknown.	mvd:STD (New 3DS)
+mvd:STD:0x0018	Unknown	mvd:STD (New 3DS)
+mvd:STD:0x0019	Unknown	mvd:STD (New 3DS)
+mvd:STD:0x001A	Used when doing color-format conversion	mvd:STD (New 3DS)
+mvd:STD:0x001B	(u8 inval) Used during video-processing initialization	mvd:STD (New 3DS)
+mvd:STD:0x001C	Used during shutdown with video-processing.	mvd:STD (New 3DS)
+mvd:STD:0x001D	GetConfig	mvd:STD (New 3DS)
+mvd:STD:0x001E	SetConfig	mvd:STD (New 3DS)
+mvd:STD:0x001F	SetupOutputBuffers	mvd:STD (New 3DS)
+mvd:STD:0x0020	SetupOutputBuffers	mvd:STD (New 3DS)
+mvd:STD:0x0021	OverrideOutputBuffers	mvd:STD (New 3DS)
+qtm:u:*	qtm:u (service)	qtm:u (New 3DS)
+qtm:u:0x0001	GetRawTrackingDataEx	qtm:u (New 3DS)
+qtm:u:0x0002	GetTrackingDataEx	qtm:u (New 3DS)
+qtm:u:0x0003	EnableManualIrLedControl	qtm:u (New 3DS)
+qtm:u:0x0004	DisableManualIrLedControl	qtm:u (New 3DS)
+qtm:u:0x0005	SetIrLedStatus	qtm:u (New 3DS)
+qtm:u:0x0006	IsCurrentAppBlacklisted	qtm:u (New 3DS)
+mp:u:*	mp:u (service)	mp:u
+mp:u:0x0001	GetHandle	mp:u
+mp:u:0x0002	Initialize	mp:u
+mp:u:0x0003	Shutdown	mp:u
+mp:u:0x0004	Bind	mp:u
+mp:u:0x0005	SetBeaconData	mp:u
+mp:u:0x0006	Used prior to MP:Shutdown.	mp:u
+mp:u:0x0007	SetAppData	mp:u
+mp:u:0x0008	(s8 unk) Writes the input value into state as an u16, etc.	mp:u
+mp:u:0x0009	(u16 unk) ?	mp:u
+mp:u:0x000A	Unknown. Writes the output u16 to cmdreply[2].	mp:u
+mp:u:0x000B	Unknown. Writes the output u32 to cmdreply[2].	mp:u
+mp:u:0x000C	Unknown. Writes the output u32 to cmdreply[2].	mp:u
+mp:u:0x000D	unknown	mp:u
+mp:u:0x000E	unknown	mp:u
+mp:u:0x000F	unknown	mp:u
+mp:u:0x0010	unknown	mp:u
+mp:u:0x0011	RecvDataFrame	mp:u
+mp:u:0x0012	unknown	mp:u
+mp:u:0x0013	(u32 unk) ?	mp:u
+mp:u:0x0014	SendDataFrame	mp:u
+APT:A:*	APT:A (service)	APT (APT:U, APT:A and APT:S share this table)
+hid:SPVR:*	hid:SPVR (service)	hid:USER (one handler for every hid service)

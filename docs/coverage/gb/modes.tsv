@@ -1,0 +1,313 @@
+# title: Game Boy and Game Boy Color modes and behaviors: PPU, DMA, speed, STOP and HALT, timer, serial, APU, interrupts, boot, models, SGB commands and mapper types
+# source: Pan Docs, https://gbdev.io/pandocs/ , markdown source of github.com/gbdev/pandocs at commit ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b (committed 2026-12-06T22:20:28Z, retrieved 2026-12-07); pages: https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Accessing_VRAM_and_OAM.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Audio.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Audio_Registers.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Audio_details.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/CGB_Registers.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/CPU_Registers_and_Flags.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Four_Player_Adapter.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Gameboy_Camera.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Gameboy_Printer.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Graphics.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/HuC1.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/HuC3.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/IR.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Interrupt_Sources.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Interrupts.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Joypad_Input.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/LCDC.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/M161.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/MBC1.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/MBC2.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/MBC3.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/MBC5.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/MBC6.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/MBC7.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/MBCs.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/MMM01.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Memory_Map.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/OAM.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/OAM_Corruption_Bug.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/OAM_DMA_Transfer.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Palettes.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Power_Up_Sequence.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Reducing_Power_Consumption.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Rendering.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/SGB_Color_Palettes.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/SGB_Command_Multiplayer.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/SGB_Command_Packet.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/SGB_Command_Summary.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/SGB_Command_Undocumented.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/SGB_Functions.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/SGB_Unlocking.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/SGB_VRAM_Transfer.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/STAT.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Scrolling.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Serial_Data_Transfer_(Link_Cable).md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Shark_Cheats.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Tile_Data.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Tile_Maps.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Timer_Obscure_Behaviour.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Timer_and_Divider_Registers.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/VDMA.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/Window.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/halt.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/nombc.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/othermbc.md, https://github.com/gbdev/pandocs/blob/ceaa9d2e0a3cc8e2f85bba2724bfa5382e2bc92b/src/pixel_fifo.md
+# scope: one row per level 1-3 heading of the listed pages (the page title is the overview row), plus the PPU mode table rows (Rendering) and the SGB command table rows (SGB_Command_Summary). Left out: level 4+ headings and prose that has no heading; headings that are one register (FFxx, rows of registers.tsv) except FF4D speed switch; OAM byte headings; pages that are reference listings, not behavior (CPU_Instruction_Set, CPU_Comparison_with_Z80, External_Connectors, The_Cartridge_Header, Specifications, History, Authors, About, GBC_Approval_Process, Hardware_Reg_List, Tools, Developer pages), the SGB per-command pages (each command is a row of the command table), and Gekkio's Game Boy: Complete Technical Reference (gbctr, PDF only, not fetched). Mapper rows are the MBC page titles plus MBC30 and MBC1M sections and the Other_MBCs sections
+# outside: cpu.opcodes hw.hram map.tama5 map.unl ram.rtcsave ram.save serial.fast
+id	name	group
+ppu.mode2	PPU mode 2: Searching for OBJs which overlap this line (80 dots)	ppu
+ppu.mode3	PPU mode 3: Sending pixels to the LCD (Between 172 and 289 dots, see below)	ppu
+ppu.mode0	PPU mode 0: Waiting until the end of the scanline (376 - mode 3's duration)	ppu
+ppu.mode1	PPU mode 1: Waiting until the next frame (4560 dots (10 scanlines))	ppu
+sgb.cmd00	SGB command $00 PAL01: Set SGB Palette 0 & 1	sgb commands
+sgb.cmd01	SGB command $01 PAL23: Set SGB Palette 2 & 3	sgb commands
+sgb.cmd02	SGB command $02 PAL03: Set SGB Palette 0 & 3	sgb commands
+sgb.cmd03	SGB command $03 PAL12: Set SGB Palette 1 & 2	sgb commands
+sgb.cmd04	SGB command $04 ATTR_BLK: "Block" Area Designation Mode	sgb commands
+sgb.cmd05	SGB command $05 ATTR_LIN: "Line" Area Designation Mode	sgb commands
+sgb.cmd06	SGB command $06 ATTR_DIV: "Divide" Area Designation Mode	sgb commands
+sgb.cmd07	SGB command $07 ATTR_CHR: "1CHR" Area Designation Mode	sgb commands
+sgb.cmd08	SGB command $08 SOUND: Sound On/Off	sgb commands
+sgb.cmd09	SGB command $09 SOU_TRN: Transfer Sound PRG/DATA	sgb commands
+sgb.cmd0A	SGB command $0A PAL_SET: Set SGB Palette Indirect	sgb commands
+sgb.cmd0B	SGB command $0B PAL_TRN: Set System Color Palette Data	sgb commands
+sgb.cmd0C	SGB command $0C ATRC_EN: Enable/disable Attraction Mode	sgb commands
+sgb.cmd0D	SGB command $0D TEST_EN: Speed Function	sgb commands
+sgb.cmd0E	SGB command $0E ICON_EN: SGB Function	sgb commands
+sgb.cmd0F	SGB command $0F DATA_SND: SUPER NES WRAM Transfer 1	sgb commands
+sgb.cmd10	SGB command $10 DATA_TRN: SUPER NES WRAM Transfer 2	sgb commands
+sgb.cmd11	SGB command $11 MLT_REQ: Multiple Controllers Request	sgb commands
+sgb.cmd12	SGB command $12 JUMP: Set SNES Program Counter	sgb commands
+sgb.cmd13	SGB command $13 CHR_TRN: Transfer Character Font Data	sgb commands
+sgb.cmd14	SGB command $14 PCT_TRN: Set Screen Data Color Data	sgb commands
+sgb.cmd15	SGB command $15 ATTR_TRN: Set Attribute from ATF	sgb commands
+sgb.cmd16	SGB command $16 ATTR_SET: Set Data to ATF	sgb commands
+sgb.cmd17	SGB command $17 MASK_EN: Game Boy Window Mask	sgb commands
+sgb.cmd18	SGB command $18 OBJ_TRN: Super NES OBJ Mode	sgb commands
+sgb.cmd19	SGB command $19 PAL_PRI: System palette priority	sgb commands
+mem.memory-map.memory-map	Memory Map	memory map
+mem.memory-map.i-o-registers	I/O registers	memory map
+mem.memory-map.vram-memory-map	VRAM memory map	memory map
+mem.memory-map.jump-vectors-in-first-rom-bank	Jump Vectors in first ROM bank	memory map
+mem.memory-map.cartridge-header-in-first-rom-bank	Cartridge Header in first ROM bank	memory map
+mem.memory-map.external-memory-and-hardware	External Memory and Hardware	memory map
+hw.echo	Echo RAM	memory map
+mem.memory-map.fea0-feff-range	FEA0–FEFF range	memory map
+ppu.rendering.rendering-overview	Rendering overview	ppu
+ppu.rendering.terminology	Terminology	ppu
+ppu.rendering.ppu-modes	PPU modes	ppu
+ppu.rendering.mode-3-length	Mode 3 length	ppu
+ppu.rendering.obj-penalty-algorithm	OBJ penalty algorithm	ppu
+ppu.accessing-vram-and-oam.accessing-vram-and-oam	Accessing VRAM and OAM	ppu
+ppu.accessing-vram-and-oam.vram-memory-area-at-8000-9fff-is-accessible-duri	VRAM (memory area at $8000-$9FFF) is accessible during Modes 0-2	ppu
+ppu.accessing-vram-and-oam.oam-memory-area-at-fe00-fe9f-is-accessible-durin	OAM (memory area at $FE00-$FE9F) is accessible during Modes 0-1	ppu
+ppu.pixel-fifo.pixel-fifo	Pixel FIFO	ppu
+ppu.pixel-fifo.introduction	Introduction	ppu
+ppu.pixel-fifo.fifo-pixel-fetcher	FIFO Pixel Fetcher	ppu
+ppu.pixel-fifo.get-tile	Get Tile	ppu
+ppu.pixel-fifo.get-tile-data-low	Get Tile Data Low	ppu
+ppu.pixel-fifo.get-tile-data-high	Get Tile Data High	ppu
+ppu.pixel-fifo.push	Push	ppu
+ppu.pixel-fifo.sleep	Sleep	ppu
+ppu.pixel-fifo.vram-access	VRAM Access	ppu
+ppu.pixel-fifo.mode-3-operation	Mode 3 Operation	ppu
+ppu.pixel-fifo.the-window	The Window	ppu
+ppu.pixel-fifo.sprites	Sprites	ppu
+ppu.pixel-fifo.pixel-rendering	Pixel Rendering	ppu
+ppu.pixel-fifo.cgb-palette-access	CGB Palette Access	ppu
+ppu.pixel-fifo.object-fetch-canceling	Object Fetch Canceling	ppu
+ppu.lcdc.lcd-control	LCD Control	ppu
+ppu.lcdoff	LCDC.7 — LCD enable	ppu
+ppu.lcdc.lcdc-6-window-tile-map-area	LCDC.6 — Window tile map area	ppu
+ppu.lcdc.lcdc-5-window-enable	LCDC.5 — Window enable	ppu
+ppu.lcdc.lcdc-4-bg-and-window-tile-data-area	LCDC.4 — BG and Window tile data area	ppu
+ppu.lcdc.lcdc-3-bg-tile-map-area	LCDC.3 — BG tile map area	ppu
+ppu.lcdc.lcdc-2-obj-size	LCDC.2 — OBJ size	ppu
+ppu.lcdc.lcdc-1-obj-enable	LCDC.1 — OBJ enable	ppu
+ppu.lcdc.lcdc-0-bg-and-window-enable-priority	LCDC.0 — BG and Window enable/priority	ppu
+ppu.lcdc.using-lcdc	Using LCDC	ppu
+ppu.lcdc.faux-layer-textbox-status-bar	Faux-layer textbox/status bar	ppu
+ppu.stat.lcd-status-registers	LCD Status Registers	ppu
+ppu.stat.line-153	Line 153	ppu
+ppu.stat.spurious-stat-interrupts	Spurious STAT interrupts	ppu
+ppu.scrolling.viewport-position-scrolling	Viewport position (Scrolling)	ppu
+ppu.scrolling.mid-frame-behavior	Mid-frame behavior	ppu
+ppu.window.window-behavior	Window behavior	ppu
+ppu.window	Window mid-frame behavior	ppu
+ppu.window.window-rendering-criteria	Window rendering criteria	ppu
+ppu.palettes.palettes	Palettes	ppu
+ppu.dmgpal	LCD Monochrome Palettes	ppu
+ppu.cgbpal	LCD Color Palettes (CGB only)	ppu
+ppu.palettes.rgb-translation-by-cgbs	RGB Translation by CGBs	ppu
+ppu.palettes.rgb-translation-by-gbas	RGB Translation by GBAs	ppu
+ppu.oam.object-attribute-memory-oam	Object Attribute Memory (OAM)	ppu
+ppu.oam.writing-data-to-oam	Writing data to OAM	ppu
+ppu.opri	Object Priority and Conflicts	ppu
+ppu.oam.selection-priority	Selection priority	ppu
+ppu.oam.drawing-priority	Drawing priority	ppu
+ppu.oam-corruption-bug.oam-corruption-bug	OAM Corruption Bug	ppu
+ppu.oam-corruption-bug.accurate-description	Accurate Description	ppu
+ppu.oam-corruption-bug.affected-operations	Affected Operations	ppu
+ppu.oam-corruption-bug.corruption-patterns	Corruption Patterns	ppu
+ppu.oam-corruption-bug.write-corruption	Write Corruption	ppu
+ppu.oam-corruption-bug.read-corruption	Read Corruption	ppu
+ppu.oam-corruption-bug.write-during-increase-decrease	Write During Increase/Decrease	ppu
+ppu.oam-corruption-bug.read-during-increase-decrease	Read During Increase/Decrease	ppu
+ppu.graphics.graphics-overview	Graphics Overview	ppu
+ppu.graphics.tiles	Tiles	ppu
+ppu.graphics.palettes	Palettes	ppu
+ppu.graphics.layers	Layers	ppu
+ppu.graphics.background	Background	ppu
+ppu.graphics.window	Window	ppu
+ppu.graphics.objects	Objects	ppu
+ppu.tile-data.vram-tile-data	VRAM Tile Data	ppu
+ppu.tile-data.data-format	Data format	ppu
+ppu.tile-maps.vram-tile-maps	VRAM Tile Maps	ppu
+ppu.tile-maps.tile-indexes	Tile Indexes	ppu
+ppu.tile-maps.bg-map-attributes-cgb-mode-only	BG Map Attributes (CGB Mode only)	ppu
+ppu.tile-maps.bg-to-obj-priority-in-cgb-mode	BG-to-OBJ Priority in CGB Mode	ppu
+ppu.tile-maps.background-bg	Background (BG)	ppu
+ppu.tile-maps.window	Window	ppu
+dma.oam-dma-transfer.oam-dma-transfer	OAM DMA Transfer	dma
+dma.oam	OAM DMA bus conflicts	dma
+dma.oam-dma-transfer.best-practices	Best practices	dma
+dma.vdma.dma-transfers-to-vram	DMA Transfers to VRAM	dma
+dma.vdma.source-and-destination	Source and destination	dma
+dma.gdma	Bit 7 = 0: General-purpose DMA	dma
+dma.hdma	Bit 7 = 1: HBlank DMA	dma
+dma.vdma.transfer-timings	Transfer Timings	dma
+dma.vdma.tricks	Tricks	dma
+dma.vdma.boot-up-state	Boot-up state	dma
+cgb.cgb-registers.gbc-enhancements	GBC Enhancements	cgb
+cgb.cgb-registers.unlocking-enhancements-compatibility-mode	Unlocking enhancements / compatibility mode	cgb
+cgb.cgb-registers.detecting-gbc	Detecting GBC	cgb
+model.gba	Detecting GBA	cgb
+cgb.cgb-registers.documented-registers	Documented registers	cgb
+cgb.cgb-registers.vram-banks	VRAM Banks	cgb
+cpu.speed	FF4D — SPD (CGB Mode only): Prepare speed switch	cgb
+cgb.cgb-registers.undocumented-registers	Undocumented registers	cgb
+cpu.halt	halt	cpu
+cpu.haltbug	halt bug	cpu
+cpu.cpu-registers-and-flags.cpu-registers-and-flags	CPU registers and flags	cpu
+cpu.cpu-registers-and-flags.registers	Registers	cpu
+cpu.cpu-registers-and-flags.the-flags-register-lower-8-bits-of-af-register	The Flags Register (lower 8 bits of AF register)	cpu
+cpu.cpu-registers-and-flags.the-zero-flag-z	The Zero Flag (Z)	cpu
+cpu.cpu-registers-and-flags.the-carry-flag-c-or-cy	The Carry Flag (C, or Cy)	cpu
+cpu.daa	The BCD Flags (N, H)	cpu
+cpu.reducing-power-consumption.reducing-power-consumption	Reducing Power Consumption	cpu
+cpu.reducing-power-consumption.using-the-halt-instruction	Using the HALT Instruction	cpu
+cpu.stop	Using the STOP Instruction	cpu
+cpu.reducing-power-consumption.the-bizarre-case-of-the-game-boy-stop-instructio	The bizarre case of the Game Boy STOP instruction, before even considering timing.	cpu
+cpu.reducing-power-consumption.disabling-the-sound-controller	Disabling the Sound Controller	cpu
+cpu.reducing-power-consumption.not-using-cgb-double-speed-mode	Not using CGB Double Speed Mode	cpu
+irq.interrupts.interrupts	Interrupts	interrupts
+cpu.ei	IME: Interrupt master enable flag write only	interrupts
+cpu.int	Interrupt handling	interrupts
+irq.interrupts.interrupt-priorities	Interrupt priorities	interrupts
+irq.interrupts.nested-interrupt-handling	Nested interrupt handling	interrupts
+irq.interrupt-sources.interrupt-sources	Interrupt Sources	interrupts
+irq.vblank	INT $40 — VBlank interrupt	interrupts
+irq.stat	INT $48 — STAT interrupt	interrupts
+irq.interrupt-sources.using-the-stat-interrupt	Using the STAT interrupt	interrupts
+irq.timer	INT $50 — Timer interrupt	interrupts
+irq.serial	INT $58 — Serial interrupt	interrupts
+irq.joypad	INT $60 — Joypad interrupt	interrupts
+irq.interrupt-sources.using-the-joypad-interrupt	Using the joypad interrupt	interrupts
+timer.timer-and-divider-registers.timer-and-divider-registers	Timer and Divider Registers	timer
+timer.timer-obscure-behaviour.timer-obscure-behaviour	Timer obscure behaviour	timer
+timer.timer-obscure-behaviour.timer-global-circuit	Timer Global Circuit	timer
+timer.timer-obscure-behaviour.relation-between-timer-and-divider-register	Relation between Timer and Divider register	timer
+timer.div	Timer overflow behavior	timer
+serial.serial-data-transfer-link-cable.serial-data-transfer-link-cable	Serial Data Transfer (Link Cable)	serial
+serial.internal	Internal Clock	serial
+serial.external	External Clock	serial
+serial.serial-data-transfer-link-cable.timeouts	Timeouts	serial
+serial.serial-data-transfer-link-cable.disconnects	Disconnects	serial
+serial.serial-data-transfer-link-cable.delays-and-synchronization	Delays and Synchronization	serial
+serial.printer	Game Boy Printer	serial
+serial.gameboy-printer.communication	Communication	serial
+serial.gameboy-printer.detection	Detection	serial
+serial.gameboy-printer.commands	Commands	serial
+serial.gameboy-printer.command-1-initialize	Command 1: Initialize	serial
+serial.gameboy-printer.command-2-start-printing	Command 2: Start printing	serial
+serial.gameboy-printer.command-4-fill-buffer	Command 4: Fill buffer	serial
+serial.gameboy-printer.command-f-read-status	Command $F: Read status	serial
+serial.gameboy-printer.tips	Tips	serial
+serial.gameboy-printer.compression	Compression	serial
+serial.four-player-adapter.4-player-adapter	4-Player Adapter	serial
+serial.four-player-adapter.power	Power	serial
+serial.four-player-adapter.clock-control	Clock Control	serial
+serial.four-player-adapter.communication-phases	Communication Phases	serial
+serial.four-player-adapter.ping-phase	Ping Phase	serial
+serial.four-player-adapter.ping-packet-fields	Ping Packet Fields	serial
+serial.four-player-adapter.ack-replies	ACK Replies	serial
+serial.four-player-adapter.rate-setting	RATE Setting	serial
+serial.four-player-adapter.size-packet-size-setting	SIZE Packet Size setting	serial
+serial.four-player-adapter.ping-connection-status	Ping Connection Status	serial
+serial.four-player-adapter.transmission-phase	Transmission Phase	serial
+serial.four-player-adapter.entering-transmission-phase	Entering Transmission phase	serial
+serial.four-player-adapter.transmission-protocol	Transmission Protocol	serial
+serial.four-player-adapter.restarting-ping-phase	Restarting Ping Phase	serial
+cgb.ir.gbc-infrared-communication	GBC Infrared Communication	cgb
+cgb.ir.communication-types	Communication Types	cgb
+cgb.ir.communication-protocol	Communication Protocol	cgb
+cgb.ir.rp-register	RP Register	cgb
+cgb.ir.signal-fade	Signal Fade	cgb
+cgb.ir.obscure-behavior	Obscure Behavior	cgb
+apu.audio.audio-overview	Audio Overview	apu
+apu.audio.architecture	Architecture	apu
+apu.audio.common-concepts	Common concepts	apu
+apu.audio.apu	APU	apu
+apu.audio.triggering	Triggering	apu
+apu.audio.volume-envelope	Volume & envelope	apu
+apu.audio.length-timer	Length timer	apu
+apu.audio.frequency	Frequency	apu
+apu.audio-registers.audio-registers	Audio Registers	apu
+apu.power	Global control registers	apu
+apu.ch1	Sound Channel 1 — Pulse with period sweep	apu
+apu.ch2	Sound Channel 2 — Pulse	apu
+apu.ch3	Sound Channel 3 — Wave output	apu
+apu.ch4	Sound Channel 4 — Noise	apu
+apu.audio-details.audio-details	Audio Details	apu
+apu.pcm	PCM registers	apu
+apu.audio-details.finer-technical-explanation	Finer technical explanation	apu
+apu.frame	DIV-APU	apu
+apu.audio-details.mixer	Mixer	apu
+apu.audio-details.dacs	DACs	apu
+apu.audio-details.channels	Channels	apu
+apu.audio-details.pulse-channel-with-sweep-ch1	Pulse channel with sweep (CH1)	apu
+apu.audio-details.pulse-channels-ch1-ch2	Pulse channels (CH1, CH2)	apu
+apu.audio-details.wave-channel-ch3	Wave channel (CH3)	apu
+apu.audio-details.noise-channel-ch4	Noise channel (CH4)	apu
+apu.audio-details.game-boy-advance-audio	Game Boy Advance audio	apu
+apu.audio-details.obscure-behavior	Obscure Behavior	apu
+input.joypad	Joypad Input	input
+input.joypad-input.usage-in-sgb-software	Usage in SGB software	input
+boot.power-up-sequence.power-up-sequence	Power-Up Sequence	boot
+boot.power-up-sequence.monochrome-models-dmg0-dmg-mgb	Monochrome models (DMG0, DMG, MGB)	boot
+boot.power-up-sequence.dmg0	DMG0	boot
+boot.power-up-sequence.super-game-boy-sgb-sgb2	Super Game Boy (SGB, SGB2)	boot
+boot.power-up-sequence.color-models-cgb0-cgb-agb0-agb	Color models (CGB0, CGB, AGB0, AGB)	boot
+boot.power-up-sequence.size	Size	boot
+boot.power-up-sequence.behavior	Behavior	boot
+boot.power-up-sequence.cgb0	CGB0	boot
+ppu.cgbdmg	Compatibility palettes	boot
+boot.power-up-sequence.scrapped-palette-switching-menu	Scrapped palette switching menu	boot
+boot.power-up-sequence.stadium-2	Stadium 2	boot
+boot.logo	Logo check	boot
+boot.power-up-sequence.legal-implications	Legal implications	boot
+boot.power-up-sequence.bypass	Bypass	boot
+boot.hle	Console state after boot ROM hand-off	boot
+boot.power-up-sequence.common-remarks	Common remarks	boot
+boot.power-up-sequence.cpu-registers	CPU registers	boot
+boot.power-up-sequence.hardware-registers	Hardware registers	boot
+model.sgb	SGB Description	sgb
+sgb.sgb-functions.general-description	General Description	sgb
+sgb.sgb-functions.more-technical-description	More Technical Description	sgb
+sgb.sgb-functions.normal-monochrome-games	Normal Monochrome Games	sgb
+sgb.sgb-functions.colorized-game-screen	Colorized Game Screen	sgb
+sgb.sgb-functions.snes-foreground-sprites	SNES Foreground Sprites	sgb
+sgb.sgb-functions.the-sgb-border	The SGB Border	sgb
+sgb.sgb-functions.multiple-joypads	Multiple Joypads	sgb
+sgb.sgb-functions.sound-functions	Sound Functions	sgb
+sgb.sgb-functions.taking-control-of-the-snes-cpu	Taking Control of the SNES CPU	sgb
+sgb.sgb-functions.sgb-clock-speed	SGB Clock Speed	sgb
+sgb.sgb-unlocking.unlocking-and-detecting-sgb-functions	Unlocking and Detecting SGB Functions	sgb
+sgb.sgb-unlocking.cartridge-header	Cartridge Header	sgb
+sgb.sgb-unlocking.detecting-sgb-hardware	Detecting SGB hardware	sgb
+sgb.sgb-command-packet.command-packet-transfers	Command Packet Transfers	sgb
+sgb.sgb-command-packet.transferring-bits	Transferring Bits	sgb
+sgb.sgb-command-packet.packet-format	Packet format	sgb
+sgb.sgb-vram-transfer.vram-transfers	VRAM Transfers	sgb
+sgb.sgb-vram-transfer.overview	Overview	sgb
+sgb.sgb-vram-transfer.transfer-data	Transfer Data	sgb
+sgb.sgb-vram-transfer.preparing-the-display	Preparing the Display	sgb
+sgb.sgb-vram-transfer.transfer-time	Transfer Time	sgb
+sgb.sgb-vram-transfer.avoiding-screen-garbage	Avoiding Screen Garbage	sgb
+sgb.sgb-color-palettes.color-palettes-overview	Color Palettes Overview	sgb
+sgb.sgb-color-palettes.available-snes-palettes	Available SNES Palettes	sgb
+sgb.sgb-color-palettes.color-format	Color format	sgb
+sgb.sgb-color-palettes.color-0-restriction	Color 0 Restriction	sgb
+sgb.sgb-color-palettes.translation-of-grayshades-into-colors	Translation of Grayshades into Colors	sgb
+sgb.sgb-color-palettes.using-game-boy-bgp-obp-registers	Using Game Boy BGP/OBP Registers	sgb
+sgb.sgb-color-palettes.system-color-palette-memory	System Color Palette Memory	sgb
+sgb.sgb-command-multiplayer.multiplayer-command	Multiplayer Command	sgb
+sgb.sgb-command-multiplayer.sgb-command-11-mlt-req	SGB Command $11 — MLT_REQ	sgb
+sgb.sgb-command-multiplayer.reading-multiple-controllers-joypads	Reading Multiple Controllers (Joypads)	sgb
+sgb.sgb-command-undocumented.undocumented-sgb-commands	Undocumented SGB commands	sgb
+sgb.sgb-command-undocumented.stubbed-commands	Stubbed commands	sgb
+cart.shark-cheats.game-genie-rom-patches	Game Genie (ROM patches)	cartridge
+cart.shark-cheats.game-shark-ram-patches	Game Shark (RAM patches)	cartridge
+map.mbcs	MBCs	mapper
+map.mbcs.mbc-timing-issues	MBC Timing Issues	mapper
+map.mbcs.mbc-unmapped-ram-bank-access	MBC Unmapped RAM Bank Access	mapper
+map.mbcs.how-mappers-work	How mappers work	mapper
+map.mbcs.address-and-data-masking	Address and data masking	mapper
+map.mbcs.mbc2-s-quirks	MBC2's quirks	mapper
+map.rom	No MBC	mapper
+map.mbc1	MBC1	mapper
+map.mbc2	MBC2	mapper
+map.mbc3	MBC3	mapper
+map.mbc30	MBC30	mapper
+map.mbc5	MBC5	mapper
+map.mbc6	MBC6	mapper
+map.mbc7	MBC7	mapper
+map.mmm01	MMM01	mapper
+map.m161	M161	mapper
+map.huc1	HuC1	mapper
+map.huc3	HuC-3	mapper
+map.camera	Game Boy Camera	mapper
+map.othermbc	Other MBCs	mapper
+map.multicart-mbcs	Multicart MBCs	mapper
+map.ems	EMS	mapper
+map.wisdom-tree	Wisdom Tree	mapper
+map.magic-values-for-detection-of-multicarts-in-emul	Magic values for detection of multicarts in emulators	mapper
+map.mbc1m	MBC1M: 1 MiB Multi-Game Compilation Carts	mapper

@@ -1,0 +1,369 @@
+# title: Nintendo DS ARM9 and ARM7 I/O registers
+# source: GBATEK (Martin Korth), https://problemkaputt.de/gbatek.htm, DS I/O Maps and DSi I/O Map as retrieved 2026-12-07
+# scope: In: every register in GBATEK's ARM9 and ARM7 I/O maps, per CPU, ids like arm9:0x04000000; sound channels, DMA, timers and 3D tables as one row per register or per entry group; the Wi-Fi unit as its regions (GBATEK lists its ports on separate pages); the DSi-only registers. Out: GBA-mode registers (the GBA layer covers them) and CP15.
+id	name	group
+arm9:0x04000000	DISPCNT (engine A)	display engine A
+arm9:0x04000008	BG0CNT	display engine A
+arm9:0x0400000A	BG1CNT	display engine A
+arm9:0x0400000C	BG2CNT	display engine A
+arm9:0x0400000E	BG3CNT	display engine A
+arm9:0x04000010	BG0HOFS	display engine A
+arm9:0x04000012	BG0VOFS	display engine A
+arm9:0x04000014	BG1HOFS	display engine A
+arm9:0x04000016	BG1VOFS	display engine A
+arm9:0x04000018	BG2HOFS	display engine A
+arm9:0x0400001A	BG2VOFS	display engine A
+arm9:0x0400001C	BG3HOFS	display engine A
+arm9:0x0400001E	BG3VOFS	display engine A
+arm9:0x04000020	BG2PA	display engine A
+arm9:0x04000022	BG2PB	display engine A
+arm9:0x04000024	BG2PC	display engine A
+arm9:0x04000026	BG2PD	display engine A
+arm9:0x04000028	BG2X	display engine A
+arm9:0x0400002C	BG2Y	display engine A
+arm9:0x04000030	BG3PA	display engine A
+arm9:0x04000032	BG3PB	display engine A
+arm9:0x04000034	BG3PC	display engine A
+arm9:0x04000036	BG3PD	display engine A
+arm9:0x04000038	BG3X	display engine A
+arm9:0x0400003C	BG3Y	display engine A
+arm9:0x04000040	WIN0H	display engine A
+arm9:0x04000042	WIN1H	display engine A
+arm9:0x04000044	WIN0V	display engine A
+arm9:0x04000046	WIN1V	display engine A
+arm9:0x04000048	WININ	display engine A
+arm9:0x0400004A	WINOUT	display engine A
+arm9:0x0400004C	MOSAIC	display engine A
+arm9:0x04000050	BLDCNT	display engine A
+arm9:0x04000052	BLDALPHA	display engine A
+arm9:0x04000054	BLDY	display engine A
+arm9:0x0400006C	MASTER_BRIGHT (engine A)	display engine A
+arm9:0x04000060	DISP3DCNT	display engine A
+arm9:0x04000064	DISPCAPCNT	display engine A
+arm9:0x04000068	DISP_MMEM_FIFO	display engine A
+arm9:0x04000070	TVOUTCNT	display engine A
+arm9:0x04001000	DISPCNT (engine B)	display engine B
+arm9:0x04001008	BG0CNT	display engine B
+arm9:0x0400100A	BG1CNT	display engine B
+arm9:0x0400100C	BG2CNT	display engine B
+arm9:0x0400100E	BG3CNT	display engine B
+arm9:0x04001010	BG0HOFS	display engine B
+arm9:0x04001012	BG0VOFS	display engine B
+arm9:0x04001014	BG1HOFS	display engine B
+arm9:0x04001016	BG1VOFS	display engine B
+arm9:0x04001018	BG2HOFS	display engine B
+arm9:0x0400101A	BG2VOFS	display engine B
+arm9:0x0400101C	BG3HOFS	display engine B
+arm9:0x0400101E	BG3VOFS	display engine B
+arm9:0x04001020	BG2PA	display engine B
+arm9:0x04001022	BG2PB	display engine B
+arm9:0x04001024	BG2PC	display engine B
+arm9:0x04001026	BG2PD	display engine B
+arm9:0x04001028	BG2X	display engine B
+arm9:0x0400102C	BG2Y	display engine B
+arm9:0x04001030	BG3PA	display engine B
+arm9:0x04001032	BG3PB	display engine B
+arm9:0x04001034	BG3PC	display engine B
+arm9:0x04001036	BG3PD	display engine B
+arm9:0x04001038	BG3X	display engine B
+arm9:0x0400103C	BG3Y	display engine B
+arm9:0x04001040	WIN0H	display engine B
+arm9:0x04001042	WIN1H	display engine B
+arm9:0x04001044	WIN0V	display engine B
+arm9:0x04001046	WIN1V	display engine B
+arm9:0x04001048	WININ	display engine B
+arm9:0x0400104A	WINOUT	display engine B
+arm9:0x0400104C	MOSAIC	display engine B
+arm9:0x04001050	BLDCNT	display engine B
+arm9:0x04001052	BLDALPHA	display engine B
+arm9:0x04001054	BLDY	display engine B
+arm9:0x0400106C	MASTER_BRIGHT (engine B)	display engine B
+arm9:0x04000004	DISPSTAT	display status
+arm9:0x04000006	VCOUNT	display status
+arm7:0x04000004	DISPSTAT	display status
+arm7:0x04000006	VCOUNT	display status
+arm9:0x040000B0	DMA0SAD	dma
+arm9:0x040000B4	DMA0DAD	dma
+arm9:0x040000B8	DMA0CNT	dma
+arm9:0x040000BC	DMA1SAD	dma
+arm9:0x040000C0	DMA1DAD	dma
+arm9:0x040000C4	DMA1CNT	dma
+arm9:0x040000C8	DMA2SAD	dma
+arm9:0x040000CC	DMA2DAD	dma
+arm9:0x040000D0	DMA2CNT	dma
+arm9:0x040000D4	DMA3SAD	dma
+arm9:0x040000D8	DMA3DAD	dma
+arm9:0x040000DC	DMA3CNT	dma
+arm7:0x040000B0	DMA0SAD	dma
+arm7:0x040000B4	DMA0DAD	dma
+arm7:0x040000B8	DMA0CNT	dma
+arm7:0x040000BC	DMA1SAD	dma
+arm7:0x040000C0	DMA1DAD	dma
+arm7:0x040000C4	DMA1CNT	dma
+arm7:0x040000C8	DMA2SAD	dma
+arm7:0x040000CC	DMA2DAD	dma
+arm7:0x040000D0	DMA2CNT	dma
+arm7:0x040000D4	DMA3SAD	dma
+arm7:0x040000D8	DMA3DAD	dma
+arm7:0x040000DC	DMA3CNT	dma
+arm9:0x040000E0	DMA0FILL	dma
+arm9:0x040000E4	DMA1FILL	dma
+arm9:0x040000E8	DMA2FILL	dma
+arm9:0x040000EC	DMA3FILL	dma
+arm9:0x04000100	TM0CNT (L and H)	timers
+arm9:0x04000104	TM1CNT (L and H)	timers
+arm9:0x04000108	TM2CNT (L and H)	timers
+arm9:0x0400010C	TM3CNT (L and H)	timers
+arm7:0x04000100	TM0CNT (L and H)	timers
+arm7:0x04000104	TM1CNT (L and H)	timers
+arm7:0x04000108	TM2CNT (L and H)	timers
+arm7:0x0400010C	TM3CNT (L and H)	timers
+arm9:0x04000130	KEYINPUT	keypad
+arm9:0x04000132	KEYCNT	keypad
+arm7:0x04000130	KEYINPUT	keypad
+arm7:0x04000132	KEYCNT	keypad
+arm7:0x04000136	EXTKEYIN	keypad
+arm7:0x04000120	SIODATA32 (debug)	serial
+arm7:0x04000128	SIOCNT (debug)	serial
+arm7:0x04000134	RCNT (debug)	serial
+arm7:0x04000138	RTC	rtc
+arm9:0x04000180	IPCSYNC	ipc
+arm9:0x04000184	IPCFIFOCNT	ipc
+arm9:0x04000188	IPCFIFOSEND	ipc
+arm9:0x04100000	IPCFIFORECV	ipc
+arm7:0x04000180	IPCSYNC	ipc
+arm7:0x04000184	IPCFIFOCNT	ipc
+arm7:0x04000188	IPCFIFOSEND	ipc
+arm7:0x04100000	IPCFIFORECV	ipc
+arm9:0x040001A0	AUXSPICNT	card
+arm9:0x040001A2	AUXSPIDATA	card
+arm9:0x040001A4	ROMCTRL	card
+arm9:0x040001A8	Card command out (8 bytes)	card
+arm9:0x040001B0	Encryption seed 0 lower	card
+arm9:0x040001B4	Encryption seed 1 lower	card
+arm9:0x040001B8	Encryption seed 0 upper	card
+arm9:0x040001BA	Encryption seed 1 upper	card
+arm9:0x04100010	Card data in (4 bytes)	card
+arm7:0x040001A0	AUXSPICNT	card
+arm7:0x040001A2	AUXSPIDATA	card
+arm7:0x040001A4	ROMCTRL	card
+arm7:0x040001A8	Card command out (8 bytes)	card
+arm7:0x040001B0	Encryption seed 0 lower	card
+arm7:0x040001B4	Encryption seed 1 lower	card
+arm7:0x040001B8	Encryption seed 0 upper	card
+arm7:0x040001BA	Encryption seed 1 upper	card
+arm7:0x04100010	Card data in (4 bytes)	card
+arm7:0x040001C0	SPICNT	spi
+arm7:0x040001C2	SPIDATA	spi
+arm9:0x04000204	EXMEMCNT	memory control
+arm7:0x04000204	EXMEMSTAT	memory control
+arm7:0x04000206	WIFIWAITCNT	memory control
+arm9:0x04000208	IME	interrupts
+arm9:0x04000210	IE	interrupts
+arm9:0x04000214	IF	interrupts
+arm7:0x04000208	IME	interrupts
+arm7:0x04000210	IE	interrupts
+arm7:0x04000214	IF	interrupts
+arm7:0x04000218	IE2 (DSi)	dsi
+arm7:0x0400021C	IF2 (DSi)	dsi
+arm9:0x04000240	VRAMCNT_A	vram control
+arm9:0x04000241	VRAMCNT_B	vram control
+arm9:0x04000242	VRAMCNT_C	vram control
+arm9:0x04000243	VRAMCNT_D	vram control
+arm9:0x04000244	VRAMCNT_E	vram control
+arm9:0x04000245	VRAMCNT_F	vram control
+arm9:0x04000246	VRAMCNT_G	vram control
+arm9:0x04000247	WRAMCNT	vram control
+arm9:0x04000248	VRAMCNT_H	vram control
+arm9:0x04000249	VRAMCNT_I	vram control
+arm7:0x04000240	VRAMSTAT	vram control
+arm7:0x04000241	WRAMSTAT	vram control
+arm9:0x04000280	DIVCNT	math
+arm9:0x04000290	DIV_NUMER	math
+arm9:0x04000298	DIV_DENOM	math
+arm9:0x040002A0	DIV_RESULT	math
+arm9:0x040002A8	DIVREM_RESULT	math
+arm9:0x040002B0	SQRTCNT	math
+arm9:0x040002B4	SQRT_RESULT	math
+arm9:0x040002B8	SQRT_PARAM	math
+arm9:0x04000300	POSTFLG	system
+arm7:0x04000300	POSTFLG	system
+arm7:0x04000301	HALTCNT	system
+arm9:0x04000304	POWCNT1	power
+arm7:0x04000304	POWCNT2	power
+arm7:0x04000308	BIOSPROT	system
+arm7:0x04000400	SOUND0CNT	sound channels
+arm7:0x04000404	SOUND0SAD	sound channels
+arm7:0x04000408	SOUND0TMR	sound channels
+arm7:0x0400040A	SOUND0PNT	sound channels
+arm7:0x0400040C	SOUND0LEN	sound channels
+arm7:0x04000410	SOUND1CNT	sound channels
+arm7:0x04000414	SOUND1SAD	sound channels
+arm7:0x04000418	SOUND1TMR	sound channels
+arm7:0x0400041A	SOUND1PNT	sound channels
+arm7:0x0400041C	SOUND1LEN	sound channels
+arm7:0x04000420	SOUND2CNT	sound channels
+arm7:0x04000424	SOUND2SAD	sound channels
+arm7:0x04000428	SOUND2TMR	sound channels
+arm7:0x0400042A	SOUND2PNT	sound channels
+arm7:0x0400042C	SOUND2LEN	sound channels
+arm7:0x04000430	SOUND3CNT	sound channels
+arm7:0x04000434	SOUND3SAD	sound channels
+arm7:0x04000438	SOUND3TMR	sound channels
+arm7:0x0400043A	SOUND3PNT	sound channels
+arm7:0x0400043C	SOUND3LEN	sound channels
+arm7:0x04000440	SOUND4CNT	sound channels
+arm7:0x04000444	SOUND4SAD	sound channels
+arm7:0x04000448	SOUND4TMR	sound channels
+arm7:0x0400044A	SOUND4PNT	sound channels
+arm7:0x0400044C	SOUND4LEN	sound channels
+arm7:0x04000450	SOUND5CNT	sound channels
+arm7:0x04000454	SOUND5SAD	sound channels
+arm7:0x04000458	SOUND5TMR	sound channels
+arm7:0x0400045A	SOUND5PNT	sound channels
+arm7:0x0400045C	SOUND5LEN	sound channels
+arm7:0x04000460	SOUND6CNT	sound channels
+arm7:0x04000464	SOUND6SAD	sound channels
+arm7:0x04000468	SOUND6TMR	sound channels
+arm7:0x0400046A	SOUND6PNT	sound channels
+arm7:0x0400046C	SOUND6LEN	sound channels
+arm7:0x04000470	SOUND7CNT	sound channels
+arm7:0x04000474	SOUND7SAD	sound channels
+arm7:0x04000478	SOUND7TMR	sound channels
+arm7:0x0400047A	SOUND7PNT	sound channels
+arm7:0x0400047C	SOUND7LEN	sound channels
+arm7:0x04000480	SOUND8CNT	sound channels
+arm7:0x04000484	SOUND8SAD	sound channels
+arm7:0x04000488	SOUND8TMR	sound channels
+arm7:0x0400048A	SOUND8PNT	sound channels
+arm7:0x0400048C	SOUND8LEN	sound channels
+arm7:0x04000490	SOUND9CNT	sound channels
+arm7:0x04000494	SOUND9SAD	sound channels
+arm7:0x04000498	SOUND9TMR	sound channels
+arm7:0x0400049A	SOUND9PNT	sound channels
+arm7:0x0400049C	SOUND9LEN	sound channels
+arm7:0x040004A0	SOUND10CNT	sound channels
+arm7:0x040004A4	SOUND10SAD	sound channels
+arm7:0x040004A8	SOUND10TMR	sound channels
+arm7:0x040004AA	SOUND10PNT	sound channels
+arm7:0x040004AC	SOUND10LEN	sound channels
+arm7:0x040004B0	SOUND11CNT	sound channels
+arm7:0x040004B4	SOUND11SAD	sound channels
+arm7:0x040004B8	SOUND11TMR	sound channels
+arm7:0x040004BA	SOUND11PNT	sound channels
+arm7:0x040004BC	SOUND11LEN	sound channels
+arm7:0x040004C0	SOUND12CNT	sound channels
+arm7:0x040004C4	SOUND12SAD	sound channels
+arm7:0x040004C8	SOUND12TMR	sound channels
+arm7:0x040004CA	SOUND12PNT	sound channels
+arm7:0x040004CC	SOUND12LEN	sound channels
+arm7:0x040004D0	SOUND13CNT	sound channels
+arm7:0x040004D4	SOUND13SAD	sound channels
+arm7:0x040004D8	SOUND13TMR	sound channels
+arm7:0x040004DA	SOUND13PNT	sound channels
+arm7:0x040004DC	SOUND13LEN	sound channels
+arm7:0x040004E0	SOUND14CNT	sound channels
+arm7:0x040004E4	SOUND14SAD	sound channels
+arm7:0x040004E8	SOUND14TMR	sound channels
+arm7:0x040004EA	SOUND14PNT	sound channels
+arm7:0x040004EC	SOUND14LEN	sound channels
+arm7:0x040004F0	SOUND15CNT	sound channels
+arm7:0x040004F4	SOUND15SAD	sound channels
+arm7:0x040004F8	SOUND15TMR	sound channels
+arm7:0x040004FA	SOUND15PNT	sound channels
+arm7:0x040004FC	SOUND15LEN	sound channels
+arm7:0x04000500	SOUNDCNT	sound control
+arm7:0x04000504	SOUNDBIAS	sound control
+arm7:0x04000508	SNDCAP0CNT	sound capture
+arm7:0x04000509	SNDCAP1CNT	sound capture
+arm7:0x04000510	SNDCAP0DAD	sound capture
+arm7:0x04000514	SNDCAP0LEN	sound capture
+arm7:0x04000518	SNDCAP1DAD	sound capture
+arm7:0x0400051C	SNDCAP1LEN	sound capture
+arm9:0x04000320	RDLINES_COUNT	3d engine
+arm9:0x04000330	EDGE_COLOR (8 entries)	3d engine
+arm9:0x04000340	ALPHA_TEST_REF	3d engine
+arm9:0x04000350	CLEAR_COLOR	3d engine
+arm9:0x04000354	CLEAR_DEPTH	3d engine
+arm9:0x04000356	CLRIMAGE_OFFSET	3d engine
+arm9:0x04000358	FOG_COLOR	3d engine
+arm9:0x0400035C	FOG_OFFSET	3d engine
+arm9:0x04000360	FOG_TABLE (32 entries)	3d engine
+arm9:0x04000380	TOON_TABLE (32 colors)	3d engine
+arm9:0x04000400	GXFIFO (mirrored to 0x0400043F)	3d engine
+arm9:0x04000440	Geometry command ports (0x04000440 to 0x040005FF)	3d engine
+arm9:0x04000600	GXSTAT	3d engine
+arm9:0x04000604	RAM_COUNT	3d engine
+arm9:0x04000610	DISP_1DOT_DEPTH	3d engine
+arm9:0x04000620	POS_RESULT (16 bytes)	3d engine
+arm9:0x04000630	VEC_RESULT (6 bytes)	3d engine
+arm9:0x04000640	CLIPMTX_RESULT (64 bytes)	3d engine
+arm9:0x04000680	VECMTX_RESULT (36 bytes)	3d engine
+arm7:0x04800000	Wi-Fi WS0 region: ports and Wi-Fi RAM (32 KiB)	wifi
+arm7:0x04804000	Wi-Fi RAM (8 KiB, inside WS0)	wifi
+arm7:0x04808000	Wi-Fi WS1 region: mirror with other wait states (32 KiB)	wifi
+arm9:0x04FFFA10	no$gba debug port: string out	debug
+arm7:0x04FFFA10	no$gba debug port: string out	debug
+arm7:0x04700000	Disable ARM7 bootrom overlay (3DS only)	3ds
+arm9:0x04004000	SCFG_A9ROM / SCFG_ROM	dsi
+arm9:0x04004004	SCFG_CLK	dsi
+arm9:0x04004006	SCFG_RST	dsi
+arm9:0x04004008	SCFG_EXT9	dsi
+arm9:0x04004010	SCFG_MC	dsi
+arm9:0x04004300	DSP_PDATA	dsi
+arm9:0x04004304	DSP_PADR	dsi
+arm9:0x04004308	DSP_PCFG	dsi
+arm9:0x0400430C	DSP_PSTS	dsi
+arm9:0x04004310	DSP_PSEM	dsi
+arm9:0x04004314	DSP_PMASK	dsi
+arm9:0x04004318	DSP_PCLEAR	dsi
+arm9:0x0400431C	DSP_SEM	dsi
+arm9:0x04004320	DSP_CMD0	dsi
+arm9:0x04004324	DSP_REP0	dsi
+arm9:0x04004328	DSP_CMD1	dsi
+arm9:0x0400432C	DSP_REP1	dsi
+arm9:0x04004330	DSP_CMD2	dsi
+arm9:0x04004334	DSP_REP2	dsi
+arm9:0x04004200	CAM_MCNT	dsi
+arm9:0x04004202	CAM_CNT	dsi
+arm9:0x04004204	CAM_DAT	dsi
+arm9:0x04004210	CAM_SOFS	dsi
+arm9:0x04004214	CAM_EOFS	dsi
+arm9:0x04004100	NDMAGCNT	dsi
+arm7:0x04004000	SCFG_ROM	dsi
+arm7:0x04004004	SCFG_CLK7	dsi
+arm7:0x04004006	SCFG_JTAG	dsi
+arm7:0x04004008	SCFG_EXT7	dsi
+arm7:0x04004010	SCFG_MC	dsi
+arm7:0x04004012	SCFG_CARD_INSERT_DELAY	dsi
+arm7:0x04004014	SCFG_CARD_PWROFF_DELAY	dsi
+arm7:0x04004020	SCFG_WL	dsi
+arm7:0x04004024	SCFG_OP	dsi
+arm7:0x04004040	MBK1 (WRAM-A0 to A3)	dsi
+arm7:0x04004044	MBK2 (WRAM-B0 to B3)	dsi
+arm7:0x04004048	MBK3 (WRAM-B4 to B7)	dsi
+arm7:0x0400404C	MBK4 (WRAM-C0 to C3)	dsi
+arm7:0x04004050	MBK5 (WRAM-C4 to C7)	dsi
+arm7:0x04004054	MBK6	dsi
+arm7:0x04004058	MBK7	dsi
+arm7:0x0400405C	MBK8	dsi
+arm7:0x04004060	MBK9	dsi
+arm7:0x04004100	NDMAGCNT	dsi
+arm7:0x04004400	AES_CNT	dsi
+arm7:0x04004404	AES_BLKCNT	dsi
+arm7:0x04004408	AES_WRFIFO	dsi
+arm7:0x0400440C	AES_RDFIFO	dsi
+arm7:0x04004420	AES_IV	dsi
+arm7:0x04004430	AES_MAC	dsi
+arm7:0x04004440	AES_KEY0	dsi
+arm7:0x04004470	AES_KEY1	dsi
+arm7:0x040044A0	AES_KEY2	dsi
+arm7:0x040044D0	AES_KEY3	dsi
+arm7:0x04004500	I2C_DATA	dsi
+arm7:0x04004501	I2C_CNT	dsi
+arm7:0x04004600	MIC_CNT	dsi
+arm7:0x04004604	MIC_DATA	dsi
+arm7:0x04004700	SNDEXCNT	dsi
+arm7:0x04004C00	GPIO registers (4004C0x)	dsi
+arm9:0x04000002	Green swap (undocumented)	display engine A
+arm9:0x04FFF000	Ensata emulator debug registers (4FFF0xx)	debug

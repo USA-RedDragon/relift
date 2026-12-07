@@ -1,0 +1,5 @@
+# title: Xbox One public conformance suites
+# source: public search, 2026-12-07
+# scope: Public tests with a known answer for the Xbox One CPU, GPU or OS. None console-specific is known. None is wired.
+suite	source	license	status	runs	results	note
+none known	no public Xbox One test suite found, 2026-12-07		missing	no public suite		no public known-answer tests for the Xbox One OS or GPU; the x86-64 side can use the generic x86-64 test material relift picks for PC guests

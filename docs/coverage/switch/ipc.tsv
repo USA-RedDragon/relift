@@ -1,0 +1,2673 @@
+# title: Switch (Horizon) IPC services and commands a retail application can reach
+# source: switchbrew.org service pages (Services API, Filesystem, HID, VI, Nvnflinger, NV, Applet Manager, PTM, Audio, Account, Settings, Glue, NS, Network Interface, Sockets, SSL, Friend, NFC, Capture, Shared Database, BCAT, NGC, Parental Control, LDN, Log, SPL, PSC, Fatal, BTM), https://switchbrew.org/wiki/Services_API, raw wikitext retrieved 2026-12-07
+# scope: every command id of the services an application (and the Switch 2 application) can open through sm, with its sub-interfaces: sm:, fsp-srv, hid, irs, vi:u with IApplicationDisplayService, the dispdrv binder, nvdrv (Switch 1) and the Switch 2 INvDrv2User, appletOE with the application-side interfaces (IApplicationProxy, ICommonStateGetter, ISelfController, IWindowController, IAudioController, IDisplayController, IApplicationFunctions, ILibraryAppletCreator and accessor, IStorage family, IProcessWindingController, IDebugFunctions, IAppletCommonFunctions and the Switch 2 ones), apm, psm, audout:u, audin:u, audrec:u, auddev, audren:u, hwopus, aud:u, auddmg:u, audsmx:u (Switch 2), acc:u0 and acc:u1, set, set:sys, time:u (ISteadyClock, ISystemClock, ITimeZoneService), pl:u, notif:a, ectx:aw, aoc:u, nifm:u, bsd:u, sfdnsres, nsd:u, ssl, friend:u, nfp:user, nfc:user, nfc:mf:u, caps:u, caps:su, pdm:qry, mii:u, prepo:u, mnpp:app, bcat:u, stpl:u, ngc:u, ngct:u, pctl, ldn:u, lm, mm:u, csrng, spl:, srepo:u, fatal:u, btm:u. One row per spec command id (id is service:command, or service:interface:command for a sub-interface, as the spec numbers them) and one service:* row per service name (implemented when relift registers the name with sm). Sibling names that share a command table (nvdrv:a, time:s, prepo:a, pctl:a and the like) get a service:* row only. Left out: system-only services an application cannot open (acc:su, acc:e, set:cal, set:fd, hid:sys, hid:dbg, irs:sys, vi:s, vi:m and their display interfaces, ns:*, nim, es, ncm, lr, ldr:*, pm:*, erpt:*, psc:*, ovln, usb:*, gpio, i2c, pcv and the other bus and power services, btm:sys, ldn:s, ldn:m, news:*, olsc, grc, arp, bgtc, audctl and the other audio system services); the Switch 2 spl: variant is listed under spl:@s2. Version tags from the spec appear in the note as wiki: <range>. relift registers services with SDK-shaped replacements; a stub means a handler that returns success with no effect.
+# outside: vi:m:* vi:s:* appletAE:* apm:am:* apm:sys:* apm:p:* chat:u:* hid:sys:* hid:dbg:* irs:sys:* set:cal:* set:fd:* ssl:s:* auddmg:u:IUserSession:3000
+id	name	group
+sm::*	sm: (service)	sm:
+sm::0	RegisterClient	sm:
+sm::1	GetServiceHandle	sm:
+sm::2	RegisterService	sm:
+sm::3	UnregisterService	sm:
+sm::4	DetachClient	sm:
+fsp-srv:*	fsp-srv (service)	fsp-srv
+fsp-srv:0	OpenFileSystem	fsp-srv
+fsp-srv:1	SetCurrentProcess	fsp-srv
+fsp-srv:2	OpenDataFileSystemByCurrentProcess	fsp-srv
+fsp-srv:7	OpenFileSystemWithPatch	fsp-srv
+fsp-srv:8	OpenFileSystemWithIdObsolete (OpenFileSystemWithId)	fsp-srv
+fsp-srv:9	OpenDataFileSystemByProgramId	fsp-srv
+fsp-srv:10	OpenFileSystemWithId	fsp-srv
+fsp-srv:11	OpenBisFileSystem	fsp-srv
+fsp-srv:12	OpenBisStorage	fsp-srv
+fsp-srv:13	InvalidateBisCache	fsp-srv
+fsp-srv:17	OpenHostFileSystem	fsp-srv
+fsp-srv:18	OpenSdCardFileSystem	fsp-srv
+fsp-srv:19	FormatSdCardFileSystem	fsp-srv
+fsp-srv:21	DeleteSaveDataFileSystem	fsp-srv
+fsp-srv:22	CreateSaveDataFileSystem	fsp-srv
+fsp-srv:23	CreateSaveDataFileSystemBySystemSaveDataId	fsp-srv
+fsp-srv:24	RegisterSaveDataFileSystemAtomicDeletion	fsp-srv
+fsp-srv:25	DeleteSaveDataFileSystemBySaveDataSpaceId	fsp-srv
+fsp-srv:26	FormatSdCardDryRun	fsp-srv
+fsp-srv:27	IsExFatSupported	fsp-srv
+fsp-srv:28	DeleteSaveDataFileSystemBySaveDataAttribute	fsp-srv
+fsp-srv:29	IsInitializationMode	fsp-srv
+fsp-srv:30	OpenGameCardStorage	fsp-srv
+fsp-srv:31	OpenGameCardFileSystem	fsp-srv
+fsp-srv:32	ExtendSaveDataFileSystem	fsp-srv
+fsp-srv:33	DeleteCacheStorage	fsp-srv
+fsp-srv:34	GetCacheStorageSize	fsp-srv
+fsp-srv:35	CreateSaveDataFileSystemWithHashSalt	fsp-srv
+fsp-srv:36	OpenHostFileSystemWithOption	fsp-srv
+fsp-srv:37	CreateSaveDataFileSystemWithCreationInfo2	fsp-srv
+fsp-srv:38	DetachSdCard	fsp-srv
+fsp-srv:39	ShutdownStorage	fsp-srv
+fsp-srv:40	FixSaveDataCertificate	fsp-srv
+fsp-srv:51	OpenSaveDataFileSystem	fsp-srv
+fsp-srv:52	OpenSaveDataFileSystemBySystemSaveDataId	fsp-srv
+fsp-srv:53	OpenReadOnlySaveDataFileSystem	fsp-srv
+fsp-srv:57	ReadSaveDataFileSystemExtraDataBySaveDataSpaceId	fsp-srv
+fsp-srv:58	ReadSaveDataFileSystemExtraData	fsp-srv
+fsp-srv:59	WriteSaveDataFileSystemExtraData	fsp-srv
+fsp-srv:60	OpenSaveDataInfoReader	fsp-srv
+fsp-srv:61	OpenSaveDataInfoReaderBySaveDataSpaceId	fsp-srv
+fsp-srv:62	OpenSaveDataInfoReaderOnlyCacheStorage	fsp-srv
+fsp-srv:64	OpenSaveDataInternalStorageFileSystem	fsp-srv
+fsp-srv:65	UpdateSaveDataMacForDebug	fsp-srv
+fsp-srv:66	WriteSaveDataFileSystemExtraDataWithMask	fsp-srv
+fsp-srv:67	FindSaveDataWithFilter	fsp-srv
+fsp-srv:68	OpenSaveDataInfoReaderWithFilter	fsp-srv
+fsp-srv:69	ReadSaveDataFileSystemExtraDataBySaveDataAttribute	fsp-srv
+fsp-srv:70	WriteSaveDataFileSystemExtraDataWithMaskBySaveDataAttribute	fsp-srv
+fsp-srv:71	ReadSaveDataFileSystemExtraDataWithMaskBySaveDataAttribute	fsp-srv
+fsp-srv:80	OpenSaveDataMetaFile	fsp-srv
+fsp-srv:81	OpenSaveDataTransferManager	fsp-srv
+fsp-srv:82	OpenSaveDataTransferManagerVersion2	fsp-srv
+fsp-srv:83	OpenSaveDataTransferProhibiter	fsp-srv
+fsp-srv:84	ListAccessibleSaveDataOwnerId	fsp-srv
+fsp-srv:85	OpenSaveDataTransferManagerForSaveDataRepair	fsp-srv
+fsp-srv:86	OpenSaveDataMover	fsp-srv
+fsp-srv:87	OpenSaveDataTransferManagerForRepair	fsp-srv
+fsp-srv:88	OpenSaveDataTransferManagerForSaveDataRepairWithPolicy	fsp-srv
+fsp-srv:100	OpenImageDirectoryFileSystem	fsp-srv
+fsp-srv:101	OpenBaseFileSystem	fsp-srv
+fsp-srv:102	FormatBaseFileSystem	fsp-srv
+fsp-srv:110	OpenContentStorageFileSystem	fsp-srv
+fsp-srv:120	OpenCloudBackupWorkStorageFileSystem	fsp-srv
+fsp-srv:130	OpenCustomStorageFileSystem	fsp-srv
+fsp-srv:200	OpenDataStorageByCurrentProcess	fsp-srv
+fsp-srv:201	OpenDataStorageByProgramId	fsp-srv
+fsp-srv:202	OpenDataStorageByDataId	fsp-srv
+fsp-srv:203	OpenPatchDataStorageByCurrentProcess	fsp-srv
+fsp-srv:204	OpenDataFileSystemWithProgramIndex	fsp-srv
+fsp-srv:205	OpenDataStorageWithProgramIndex	fsp-srv
+fsp-srv:206	OpenDataStorageByPath	fsp-srv
+fsp-srv:207	OpenDataFileSystemByDataId	fsp-srv
+fsp-srv:210	OpenDataStorageByCurrentProcessForBatchRead	fsp-srv
+fsp-srv:211	OpenDataStorageByProgramIdForBatchRead	fsp-srv
+fsp-srv:212	OpenDataStorageWithProgramIndexForBatchRead	fsp-srv
+fsp-srv:213	OpenDataStorageByPathForBatchRead	fsp-srv
+fsp-srv:400	OpenDeviceOperator	fsp-srv
+fsp-srv:500	OpenSdCardDetectionEventNotifier	fsp-srv
+fsp-srv:501	OpenGameCardDetectionEventNotifier	fsp-srv
+fsp-srv:502	OpenSdCardAwakenReadyEventNotifier	fsp-srv
+fsp-srv:503	OpenGameCardAwakenReadyEventNotifier	fsp-srv
+fsp-srv:510	OpenSystemDataUpdateEventNotifier	fsp-srv
+fsp-srv:511	NotifySystemDataUpdateEvent	fsp-srv
+fsp-srv:520	SimulateDeviceDetectionEvent	fsp-srv
+fsp-srv:600	SetCurrentPosixTime	fsp-srv
+fsp-srv:601	QuerySaveDataTotalSize	fsp-srv
+fsp-srv:602	VerifySaveDataFileSystem	fsp-srv
+fsp-srv:603	CorruptSaveDataFileSystem	fsp-srv
+fsp-srv:604	CreatePaddingFile	fsp-srv
+fsp-srv:605	DeleteAllPaddingFiles	fsp-srv
+fsp-srv:606	GetRightsId	fsp-srv
+fsp-srv:607	RegisterExternalKey	fsp-srv
+fsp-srv:608	UnregisterAllExternalKey	fsp-srv
+fsp-srv:609	GetRightsIdByPath	fsp-srv
+fsp-srv:610	GetRightsIdAndKeyGenerationByPath	fsp-srv
+fsp-srv:611	SetCurrentPosixTimeWithTimeDifference	fsp-srv
+fsp-srv:612	GetFreeSpaceSizeForSaveData	fsp-srv
+fsp-srv:613	VerifySaveDataFileSystemBySaveDataSpaceId	fsp-srv
+fsp-srv:614	CorruptSaveDataFileSystemBySaveDataSpaceId	fsp-srv
+fsp-srv:615	QuerySaveDataInternalStorageTotalSize	fsp-srv
+fsp-srv:616	GetSaveDataCommitId	fsp-srv
+fsp-srv:617	UnregisterExternalKey	fsp-srv
+fsp-srv:618	GetProgramId	fsp-srv
+fsp-srv:620	SetSdCardEncryptionSeed	fsp-srv
+fsp-srv:630	SetSdCardAccessibility	fsp-srv
+fsp-srv:631	IsSdCardAccessible	fsp-srv
+fsp-srv:632	TestExternalKey	fsp-srv
+fsp-srv:640	IsSignedSystemPartitionOnSdCardValid	fsp-srv
+fsp-srv:650	RegisterTicketVersionKeys	fsp-srv
+fsp-srv:651	RegisterCpDeviceUniqueKey	fsp-srv
+fsp-srv:660	GetProcessEnvironmentSource	fsp-srv
+fsp-srv:700	OpenAccessFailureDetectionEventNotifier	fsp-srv
+fsp-srv:701	GetAccessFailureDetectionEvent	fsp-srv
+fsp-srv:702	IsAccessFailureDetected	fsp-srv
+fsp-srv:710	ResolveAccessFailure	fsp-srv
+fsp-srv:720	AbandonAccessFailure	fsp-srv
+fsp-srv:800	GetAndClearErrorInfo	fsp-srv
+fsp-srv:810	RegisterProgramIndexMapInfo	fsp-srv
+fsp-srv:820	GetContentStorageInfoIndex	fsp-srv
+fsp-srv:830	EncryptStreamPlaySaveData	fsp-srv
+fsp-srv:831	DecryptStreamPlaySaveData	fsp-srv
+fsp-srv:1000	SetBisRootForHost	fsp-srv
+fsp-srv:1001	SetSaveDataSize	fsp-srv
+fsp-srv:1002	SetSaveDataRootPath	fsp-srv
+fsp-srv:1003	DisableAutoSaveDataCreation	fsp-srv
+fsp-srv:1004	SetGlobalAccessLogMode	fsp-srv
+fsp-srv:1005	GetGlobalAccessLogMode	fsp-srv
+fsp-srv:1006	OutputAccessLogToSdCard	fsp-srv
+fsp-srv:1007	RegisterUpdatePartition	fsp-srv
+fsp-srv:1008	OpenRegisteredUpdatePartition	fsp-srv
+fsp-srv:1009	GetAndClearMemoryReportInfo	fsp-srv
+fsp-srv:1010	SetDataStorageRedirectTarget	fsp-srv
+fsp-srv:1011	GetProgramIndexForAccessLog	fsp-srv
+fsp-srv:1012	GetFsStackUsage	fsp-srv
+fsp-srv:1013	UnsetSaveDataRootPath	fsp-srv
+fsp-srv:1014	OutputMultiProgramTagAccessLog	fsp-srv
+fsp-srv:1016	FlushAccessLogOnSdCard	fsp-srv
+fsp-srv:1017	OutputApplicationInfoAccessLog	fsp-srv
+fsp-srv:1018	SetDebugOption	fsp-srv
+fsp-srv:1019	UnsetDebugOption	fsp-srv
+fsp-srv:1020	OpenMemoryStressor	fsp-srv
+fsp-srv:1021	GetFsVariant	fsp-srv
+fsp-srv:1100	OverrideSaveDataTransferTokenSignVerificationKey	fsp-srv
+fsp-srv:1101	OverrideSaveDataTransferKeyForTest	fsp-srv
+fsp-srv:1110	CorruptSaveDataFileSystemByOffset	fsp-srv
+fsp-srv:1200	OpenMultiCommitManager	fsp-srv
+fsp-srv:1300	OpenBisWiper	fsp-srv
+fsp-srv:1400	NotifyErrorContextServiceReady	fsp-srv
+fsp-srv:IStorage:0	Read	fsp-srv IStorage
+fsp-srv:IStorage:1	Write	fsp-srv IStorage
+fsp-srv:IStorage:2	Flush	fsp-srv IStorage
+fsp-srv:IStorage:3	SetSize	fsp-srv IStorage
+fsp-srv:IStorage:4	GetSize	fsp-srv IStorage
+fsp-srv:IStorage:5	OperateRange	fsp-srv IStorage
+fsp-srv:IStorageForBatchRead:0	Read	fsp-srv IStorageForBatchRead
+fsp-srv:IStorageForBatchRead:1	Write	fsp-srv IStorageForBatchRead
+fsp-srv:IStorageForBatchRead:2	Flush	fsp-srv IStorageForBatchRead
+fsp-srv:IStorageForBatchRead:3	SetSize	fsp-srv IStorageForBatchRead
+fsp-srv:IStorageForBatchRead:4	GetSize	fsp-srv IStorageForBatchRead
+fsp-srv:IStorageForBatchRead:5	OperateRange	fsp-srv IStorageForBatchRead
+fsp-srv:IStorageForBatchRead:10	BatchRead	fsp-srv IStorageForBatchRead
+fsp-srv:IFileSystem:0	CreateFile	fsp-srv IFileSystem
+fsp-srv:IFileSystem:1	DeleteFile	fsp-srv IFileSystem
+fsp-srv:IFileSystem:2	CreateDirectory	fsp-srv IFileSystem
+fsp-srv:IFileSystem:3	DeleteDirectory	fsp-srv IFileSystem
+fsp-srv:IFileSystem:4	DeleteDirectoryRecursively	fsp-srv IFileSystem
+fsp-srv:IFileSystem:5	RenameFile	fsp-srv IFileSystem
+fsp-srv:IFileSystem:6	RenameDirectory	fsp-srv IFileSystem
+fsp-srv:IFileSystem:7	GetEntryType	fsp-srv IFileSystem
+fsp-srv:IFileSystem:8	OpenFile	fsp-srv IFileSystem
+fsp-srv:IFileSystem:9	OpenDirectory	fsp-srv IFileSystem
+fsp-srv:IFileSystem:10	Commit	fsp-srv IFileSystem
+fsp-srv:IFileSystem:11	GetFreeSpaceSize	fsp-srv IFileSystem
+fsp-srv:IFileSystem:12	GetTotalSpaceSize	fsp-srv IFileSystem
+fsp-srv:IFileSystem:13	CleanDirectoryRecursively	fsp-srv IFileSystem
+fsp-srv:IFileSystem:14	GetFileTimeStampRaw	fsp-srv IFileSystem
+fsp-srv:IFileSystem:15	QueryEntry	fsp-srv IFileSystem
+fsp-srv:IFileSystem:16	GetFileSystemAttribute	fsp-srv IFileSystem
+fsp-srv:IDirectory:0	Read	fsp-srv IDirectory
+fsp-srv:IDirectory:1	GetEntryCount	fsp-srv IDirectory
+fsp-srv:IFile:0	Read	fsp-srv IFile
+fsp-srv:IFile:1	Write	fsp-srv IFile
+fsp-srv:IFile:2	Flush	fsp-srv IFile
+fsp-srv:IFile:3	SetSize	fsp-srv IFile
+fsp-srv:IFile:4	GetSize	fsp-srv IFile
+fsp-srv:IFile:5	OperateRange	fsp-srv IFile
+fsp-srv:IFile:6	OperateRangeWithBuffer	fsp-srv IFile
+fsp-srv:ISaveDataInfoReader:0	ReadSaveDataInfo	fsp-srv ISaveDataInfoReader
+fsp-srv:IEventNotifier:0	GetEventHandle	fsp-srv IEventNotifier
+fsp-srv:IMultiCommitManager:1	Add	fsp-srv IMultiCommitManager
+fsp-srv:IMultiCommitManager:2	Commit	fsp-srv IMultiCommitManager
+hid:*	hid (service)	hid
+hid:0	CreateAppletResource	hid
+hid:1	ActivateDebugPad	hid
+hid:11	ActivateTouchScreen	hid
+hid:21	ActivateMouse	hid
+hid:22	AddMouseWheelDelta	hid
+hid:26	ActivateDebugMouse	hid
+hid:31	ActivateKeyboard	hid
+hid:32	SendKeyboardLockKeyEvent	hid
+hid:40	AcquireXpadIdEventHandle	hid
+hid:41	ReleaseXpadIdEventHandle	hid
+hid:51	ActivateXpad	hid
+hid:55	GetXpadIds	hid
+hid:56	ActivateJoyXpad	hid
+hid:58	GetJoyXpadLifoHandle	hid
+hid:59	GetJoyXpadIds	hid
+hid:60	ActivateSixAxisSensor	hid
+hid:61	DeactivateSixAxisSensor	hid
+hid:62	GetSixAxisSensorLifoHandle	hid
+hid:63	ActivateJoySixAxisSensor	hid
+hid:64	DeactivateJoySixAxisSensor	hid
+hid:65	GetJoySixAxisSensorLifoHandle	hid
+hid:66	StartSixAxisSensor	hid
+hid:67	StopSixAxisSensor	hid
+hid:68	IsSixAxisSensorFusionEnabled	hid
+hid:69	EnableSixAxisSensorFusion	hid
+hid:70	SetSixAxisSensorFusionParameters	hid
+hid:71	GetSixAxisSensorFusionParameters	hid
+hid:72	ResetSixAxisSensorFusionParameters	hid
+hid:73	SetAccelerometerParameters	hid
+hid:74	GetAccelerometerParameters	hid
+hid:75	ResetAccelerometerParameters	hid
+hid:76	SetAccelerometerPlayMode	hid
+hid:77	GetAccelerometerPlayMode	hid
+hid:78	ResetAccelerometerPlayMode	hid
+hid:79	SetGyroscopeZeroDriftMode	hid
+hid:80	GetGyroscopeZeroDriftMode	hid
+hid:81	ResetGyroscopeZeroDriftMode	hid
+hid:82	IsSixAxisSensorAtRest	hid
+hid:83	IsFirmwareUpdateAvailableForSixAxisSensor	hid
+hid:84	EnableSixAxisSensorUnalteredPassthrough	hid
+hid:85	IsSixAxisSensorUnalteredPassthroughEnabled	hid
+hid:86	StoreSixAxisSensorCalibrationParameter	hid
+hid:87	LoadSixAxisSensorCalibrationParameter	hid
+hid:88	GetSixAxisSensorIcInformation	hid
+hid:89	ResetIsSixAxisSensorDeviceNewlyAssigned	hid
+hid:91	ActivateGesture	hid
+hid:92	SetGestureOutputRanges	hid
+hid:100	SetSupportedNpadStyleSet	hid
+hid:101	GetSupportedNpadStyleSet	hid
+hid:102	SetSupportedNpadIdType	hid
+hid:103	ActivateNpad	hid
+hid:104	DeactivateNpad	hid
+hid:106	AcquireNpadStyleSetUpdateEventHandle	hid
+hid:107	DisconnectNpad	hid
+hid:108	GetPlayerLedPattern	hid
+hid:109	ActivateNpadWithRevision	hid
+hid:120	SetNpadJoyHoldType	hid
+hid:121	GetNpadJoyHoldType	hid
+hid:122	SetNpadJoyAssignmentModeSingleByDefault	hid
+hid:123	SetNpadJoyAssignmentModeSingle	hid
+hid:124	SetNpadJoyAssignmentModeDual	hid
+hid:125	MergeSingleJoyAsDualJoy	hid
+hid:126	StartLrAssignmentMode	hid
+hid:127	StopLrAssignmentMode	hid
+hid:128	SetNpadHandheldActivationMode	hid
+hid:129	GetNpadHandheldActivationMode	hid
+hid:130	SwapNpadAssignment	hid
+hid:131	IsUnintendedHomeButtonInputProtectionEnabled	hid
+hid:132	EnableUnintendedHomeButtonInputProtection	hid
+hid:133	SetNpadJoyAssignmentModeSingleWithDestination	hid
+hid:134	SetNpadAnalogStickUseCenterClamp	hid
+hid:135	SetNpadCaptureButtonAssignment	hid
+hid:136	ClearNpadCaptureButtonAssignment	hid
+hid:137	SetNpadGcAnalogStick8bitRawValue	hid
+hid:138	SetSceneIdForPrivateApp	hid
+hid:139	GetSceneIdForPrivateApp	hid
+hid:140	IsFirmwareUpdateAvailableForDebug	hid
+hid:150	GetSixAxisSensorIcSettings	hid
+hid:151	SetSixAxisSensorIcSettings	hid
+hid:160	GetSixAxisSensorIcAccelerationOffset	hid
+hid:200	GetVibrationDeviceInfo	hid
+hid:201	SendVibrationValue	hid
+hid:202	GetActualVibrationValue	hid
+hid:203	CreateActiveVibrationDeviceList	hid
+hid:204	PermitVibration	hid
+hid:205	IsVibrationPermitted	hid
+hid:206	SendVibrationValues	hid
+hid:207	SendVibrationGcErmCommand	hid
+hid:208	GetActualVibrationGcErmCommand	hid
+hid:209	BeginPermitVibrationSession	hid
+hid:210	EndPermitVibrationSession	hid
+hid:211	IsVibrationDeviceMounted	hid
+hid:212	SendVibrationValueInBool	hid
+hid:213	SendVibrationValueInMode	hid
+hid:214	SendVibrationValuesInMode	hid
+hid:220	IsOunceVibrationDeviceMounted	hid
+hid:300	ActivateConsoleSixAxisSensor	hid
+hid:301	StartConsoleSixAxisSensor	hid
+hid:302	StopConsoleSixAxisSensor	hid
+hid:303	ActivateSevenSixAxisSensor	hid
+hid:304	StartSevenSixAxisSensor	hid
+hid:305	StopSevenSixAxisSensor	hid
+hid:306	InitializeSevenSixAxisSensor	hid
+hid:307	FinalizeSevenSixAxisSensor	hid
+hid:308	SetSevenSixAxisSensorFusionStrength	hid
+hid:309	GetSevenSixAxisSensorFusionStrength	hid
+hid:310	ResetSevenSixAxisSensorTimestamp	hid
+hid:311	ForceActivateConsoleSixAxisSensor	hid
+hid:312	ForceDeactivateConsoleSixAxisSensor	hid
+hid:320	EnableNpadImu	hid
+hid:321	DisableNpadImu	hid
+hid:322	SetNpadImuSupportedFeatures	hid
+hid:323	EnableNpadImuHandle	hid
+hid:324	DisableNpadImuHandle	hid
+hid:400	IsUsbFullKeyControllerEnabled	hid
+hid:401	EnableUsbFullKeyController	hid
+hid:402	IsUsbFullKeyControllerConnected	hid
+hid:403	HasBattery	hid
+hid:404	HasLeftRightBattery	hid
+hid:405	GetNpadInterfaceType	hid
+hid:406	GetNpadLeftRightInterfaceType	hid
+hid:407	GetNpadOfHighestBatteryLevel (GetNpadOfHighestBatteryLevelForJoyLeft)	hid
+hid:408	GetNpadOfHighestBatteryLevelForJoyRight	hid
+hid:500	GetPalmaConnectionHandle	hid
+hid:501	InitializePalma	hid
+hid:502	AcquirePalmaOperationCompleteEvent	hid
+hid:503	GetPalmaOperationInfo	hid
+hid:504	PlayPalmaActivity	hid
+hid:505	SetPalmaFrModeType	hid
+hid:506	ReadPalmaStep	hid
+hid:507	EnablePalmaStep	hid
+hid:508	ResetPalmaStep	hid
+hid:509	ReadPalmaApplicationSection	hid
+hid:510	WritePalmaApplicationSection	hid
+hid:511	ReadPalmaUniqueCode	hid
+hid:512	SetPalmaUniqueCodeInvalid	hid
+hid:513	WritePalmaActivityEntry	hid
+hid:514	WritePalmaRgbLedPatternEntry	hid
+hid:515	WritePalmaWaveEntry	hid
+hid:516	SetPalmaDataBaseIdentificationVersion	hid
+hid:517	GetPalmaDataBaseIdentificationVersion	hid
+hid:518	SuspendPalmaFeature	hid
+hid:519	GetPalmaOperationResult	hid
+hid:520	ReadPalmaPlayLog	hid
+hid:521	ResetPalmaPlayLog	hid
+hid:522	SetIsPalmaAllConnectable	hid
+hid:523	SetIsPalmaPairedConnectable	hid
+hid:524	PairPalma	hid
+hid:525	SetPalmaBoostMode	hid
+hid:526	CancelWritePalmaWaveEntry	hid
+hid:527	EnablePalmaBoostMode	hid
+hid:528	GetPalmaBluetoothAddress	hid
+hid:529	SetDisallowedPalmaConnection	hid
+hid:550	GetGlGrButtonConfigState	hid
+hid:1000	SetNpadCommunicationMode	hid
+hid:1001	GetNpadCommunicationMode	hid
+hid:1002	SetTouchScreenConfiguration	hid
+hid:1003	IsFirmwareUpdateNeededForNotification	hid
+hid:1004	SetTouchScreenOutputRanges (SetTouchScreenResolution)	hid
+hid:1005	EnableNxTouchScreenEmulationForTouchEnter	hid
+hid:2000	ActivateDigitizer	hid
+hid:3000	GetDebugPadGenericPadMap	hid
+hid:3001	SetDebugPadGenericPadMap	hid
+hid:3002	ResetDebugPadGenericPadMap	hid
+hid:3003	GetDebugPadKeyboardMap	hid
+hid:3004	SetDebugPadKeyboardMap	hid
+hid:3005	ResetDebugPadKeyboardMap	hid
+hid:3006	GetFullKeyGenericPadMap	hid
+hid:3007	SetFullKeyGenericPadMap	hid
+hid:3008	ResetFullKeyGenericPadMap	hid
+hid:3009	GetFullKeyKeyboardMap	hid
+hid:3010	SetFullKeyKeyboardMap	hid
+hid:3011	ResetFullKeyKeyboardMap	hid
+hid:3012	GetDebugPadGenericPadMap	hid
+hid:3013	SetDebugPadGenericPadMap	hid
+hid:3014	GetDebugPadKeyboardMap	hid
+hid:3015	SetDebugPadKeyboardMap	hid
+hid:3110	InitializeJcms	hid
+hid:3111	FinalizeJcms	hid
+hid:3112	StartJcms	hid
+hid:3113	StopJcms	hid
+hid:3130	InitializeNmouse	hid
+hid:3131	FinalizeNmouse	hid
+hid:3132	SetNmousePointerRanges	hid
+hid:3133	GetNmousePointerRanges	hid
+hid:3135	EnableShowingCursor	hid
+hid:3136	SetNmouseButtonConfigJoyLeftJcms	hid
+hid:3137	SetNmouseButtonConfigJoyRightJcms	hid
+hid:3138	SetMergedNmouseSourceTypes	hid
+hid:3139	InitializeNmouse2	hid
+hid:3140	SetNmousePointerPosition	hid
+hid:3141	EnableNmousePointer	hid
+hid:3142	RestrictNmousePointer	hid
+hid:3143	Cmd3143	hid
+hid:3150	SetMouseLibraryVersion	hid
+hid:IAppletResource:0	GetSharedMemoryHandle	hid IAppletResource
+hid:IActiveVibrationDeviceList:0	ActivateVibrationDevice	hid IActiveVibrationDeviceList
+irs:*	irs (service)	irs
+irs:302	ActivateIrsensor	irs
+irs:303	DeactivateIrsensor	irs
+irs:304	GetIrsensorSharedMemoryHandle	irs
+irs:305	StopImageProcessor	irs
+irs:306	RunMomentProcessor	irs
+irs:307	RunClusteringProcessor	irs
+irs:308	RunImageTransferProcessor	irs
+irs:309	GetImageTransferProcessorState	irs
+irs:310	RunTeraPluginProcessor	irs
+irs:311	GetNpadIrCameraHandle	irs
+irs:312	RunPointingProcessor	irs
+irs:313	SuspendImageProcessor	irs
+irs:314	CheckFirmwareVersion	irs
+irs:315	SetFunctionLevel	irs
+irs:316	RunImageTransferExProcessor	irs
+irs:317	RunIrLedProcessor	irs
+irs:318	StopImageProcessorAsync	irs
+irs:319	ActivateIrsensorWithFunctionLevel	irs
+vi:u:*	vi:u (service)	vi:u
+vi:u:0	GetDisplayService	vi:u
+vi:u:1	GetDisplayServiceWithProxyNameExchange	vi:u
+vi:u:IApplicationDisplayService:100	GetRelayService	vi:u IApplicationDisplayService
+vi:u:IApplicationDisplayService:101	GetSystemDisplayService	vi:u IApplicationDisplayService
+vi:u:IApplicationDisplayService:102	GetManagerDisplayService	vi:u IApplicationDisplayService
+vi:u:IApplicationDisplayService:103	GetIndirectDisplayTransactionService	vi:u IApplicationDisplayService
+vi:u:IApplicationDisplayService:1000	ListDisplays	vi:u IApplicationDisplayService
+vi:u:IApplicationDisplayService:1010	OpenDisplay	vi:u IApplicationDisplayService
+vi:u:IApplicationDisplayService:1011	OpenDefaultDisplay	vi:u IApplicationDisplayService
+vi:u:IApplicationDisplayService:1020	CloseDisplay	vi:u IApplicationDisplayService
+vi:u:IApplicationDisplayService:1101	SetDisplayEnabled	vi:u IApplicationDisplayService
+vi:u:IApplicationDisplayService:1102	GetDisplayResolution	vi:u IApplicationDisplayService
+vi:u:IApplicationDisplayService:2020	OpenLayer	vi:u IApplicationDisplayService
+vi:u:IApplicationDisplayService:2021	CloseLayer	vi:u IApplicationDisplayService
+vi:u:IApplicationDisplayService:2030	CreateStrayLayer	vi:u IApplicationDisplayService
+vi:u:IApplicationDisplayService:2031	DestroyStrayLayer	vi:u IApplicationDisplayService
+vi:u:IApplicationDisplayService:2101	SetLayerScalingMode	vi:u IApplicationDisplayService
+vi:u:IApplicationDisplayService:2102	ConvertScalingMode	vi:u IApplicationDisplayService
+vi:u:IApplicationDisplayService:2103	Cmd2103	vi:u IApplicationDisplayService
+vi:u:IApplicationDisplayService:2450	GetIndirectLayerImageMap	vi:u IApplicationDisplayService
+vi:u:IApplicationDisplayService:2451	GetIndirectLayerImageCropMap	vi:u IApplicationDisplayService
+vi:u:IApplicationDisplayService:2460	GetIndirectLayerImageRequiredMemoryInfo	vi:u IApplicationDisplayService
+vi:u:IApplicationDisplayService:5202	GetDisplayVsyncEvent	vi:u IApplicationDisplayService
+vi:u:IApplicationDisplayService:5203	GetDisplayVsyncEventForDebug	vi:u IApplicationDisplayService
+dispdrv:*	dispdrv (service)	dispdrv
+dispdrv:0	TransactParcel	dispdrv
+dispdrv:1	AdjustRefcount	dispdrv
+dispdrv:2	GetNativeHandle	dispdrv
+dispdrv:3	TransactParcelAuto	dispdrv
+nvdrv:*	nvdrv (service)	nvdrv
+nvdrv:0	Open	nvdrv
+nvdrv:1	Ioctl	nvdrv
+nvdrv:2	Close	nvdrv
+nvdrv:3	Initialize	nvdrv
+nvdrv:4	QueryEvent	nvdrv
+nvdrv:5	MapSharedMem	nvdrv
+nvdrv:6	GetStatus	nvdrv
+nvdrv:7	SetAruidWithoutCheck	nvdrv
+nvdrv:8	SetAruid	nvdrv
+nvdrv:9	DumpStatus	nvdrv
+nvdrv:10	InitializeDevtools	nvdrv
+nvdrv:11	Ioctl2	nvdrv
+nvdrv:12	Ioctl3	nvdrv
+nvdrv:13	SetGraphicsFirmwareMemoryMarginEnabled	nvdrv
+nvdrv:v:*	nvdrv:v (service)	nvdrv:v
+nvdrv:v:INvDrv2User:0	Open	nvdrv:v INvDrv2User
+nvdrv:v:INvDrv2User:1	Ioctl	nvdrv:v INvDrv2User
+nvdrv:v:INvDrv2User:2	Close	nvdrv:v INvDrv2User
+nvdrv:v:INvDrv2User:4	QueryEvent	nvdrv:v INvDrv2User
+nvdrv:v:INvDrv2User:9	DumpStatus	nvdrv:v INvDrv2User
+nvdrv:v:INvDrv2User:10	InitializeDevtools	nvdrv:v INvDrv2User
+nvdrv:v:INvDrv2User:11	Ioctl2	nvdrv:v INvDrv2User
+nvdrv:v:INvDrv2User:12	Ioctl3	nvdrv:v INvDrv2User
+nvdrv:v:INvDrv2User:13	SetConfiguration	nvdrv:v INvDrv2User
+appletOE:*	appletOE (service)	appletOE
+appletOE:2000	OpenCompatApplicationFunctions	appletOE
+appletOE:0	OpenApplicationProxy	appletOE
+appletOE:10	OpenApplicationProxy2	appletOE
+appletOE:INxCompatApplicationFunctions:2000	GetGraphicsSupervisorForNxCompat	appletOE INxCompatApplicationFunctions
+appletOE:INxCompatApplicationFunctions:2001	Cmd2001	appletOE INxCompatApplicationFunctions
+appletOE:INxCompatApplicationFunctions:2002	Cmd2002	appletOE INxCompatApplicationFunctions
+appletOE:INxCompatApplicationFunctions:2003	SetCopyright	appletOE INxCompatApplicationFunctions
+appletOE:INxCompatApplicationFunctions:2004	Cmd2004	appletOE INxCompatApplicationFunctions
+appletOE:INxCompatApplicationFunctions:2010	Cmd2010	appletOE INxCompatApplicationFunctions
+appletOE:INxCompatApplicationFunctions:2020	Initialize	appletOE INxCompatApplicationFunctions
+appletOE:INxCompatApplicationFunctions:2030	GetVsyncEvent	appletOE INxCompatApplicationFunctions
+appletOE:INxCompatApplicationFunctions:2040	GetVsyncTimestamp	appletOE INxCompatApplicationFunctions
+appletOE:INxCompatApplicationFunctions:2050	Cmd2050	appletOE INxCompatApplicationFunctions
+appletOE:INxCompatApplicationFunctions:2060	Cmd2060	appletOE INxCompatApplicationFunctions
+appletOE:INxCompatApplicationFunctions:2070	CreateMovieMaker	appletOE INxCompatApplicationFunctions
+appletOE:IApplicationProxy:0	GetCommonStateGetter	appletOE IApplicationProxy
+appletOE:IApplicationProxy:1	GetSelfController	appletOE IApplicationProxy
+appletOE:IApplicationProxy:2	GetWindowController	appletOE IApplicationProxy
+appletOE:IApplicationProxy:3	GetAudioController	appletOE IApplicationProxy
+appletOE:IApplicationProxy:4	GetDisplayController	appletOE IApplicationProxy
+appletOE:IApplicationProxy:10	GetProcessWindingController	appletOE IApplicationProxy
+appletOE:IApplicationProxy:11	GetLibraryAppletCreator	appletOE IApplicationProxy
+appletOE:IApplicationProxy:20	GetApplicationFunctions	appletOE IApplicationProxy
+appletOE:IApplicationProxy:40	Cmd40	appletOE IApplicationProxy
+appletOE:IApplicationProxy:60	Cmd60	appletOE IApplicationProxy
+appletOE:IApplicationProxy:1000	GetDebugFunctions	appletOE IApplicationProxy
+appletOE:IApplicationFunctions:1	PopLaunchParameter	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:10	CreateApplicationAndPushAndRequestToStart	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:11	CreateApplicationAndPushAndRequestToStartForQuest	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:12	CreateApplicationAndRequestToStart	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:13	CreateApplicationAndRequestToStartForQuest	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:14	CreateApplicationWithAttributeAndPushAndRequestToStartForQuest	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:15	CreateApplicationWithAttributeAndRequestToStartForQuest	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:20	EnsureSaveData	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:21	GetDesiredLanguage	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:22	SetTerminateResult	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:23	GetDisplayVersion	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:24	GetLaunchStorageInfoForDebug	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:25	ExtendSaveData	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:26	GetSaveDataSize	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:27	CreateCacheStorage	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:28	GetSaveDataSizeMax	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:29	GetCacheStorageMax	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:30	BeginBlockingHomeButtonShortAndLongPressed	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:31	EndBlockingHomeButtonShortAndLongPressed	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:32	BeginBlockingHomeButton	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:33	EndBlockingHomeButton	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:34	SelectApplicationLicense	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:35	GetDeviceSaveDataSizeMax	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:36	GetLimitedApplicationLicense	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:37	GetLimitedApplicationLicenseUpgradableEvent	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:40	NotifyRunning	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:50	GetPseudoDeviceId	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:60	SetMediaPlaybackStateForApplication	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:65	IsGamePlayRecordingSupported	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:66	InitializeGamePlayRecording	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:67	SetGamePlayRecordingState	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:68	RequestFlushGamePlayingMovieForDebug	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:70	RequestToShutdown	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:71	RequestToReboot	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:72	RequestToSleep	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:80	ExitAndRequestToShowThanksMessage	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:90	EnableApplicationCrashReport	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:100	InitializeApplicationCopyrightFrameBuffer	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:101	SetApplicationCopyrightImage	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:102	SetApplicationCopyrightVisibility	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:110	QueryApplicationPlayStatistics	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:111	QueryApplicationPlayStatisticsByUid	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:112	Cmd112	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:113	Cmd113	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:120	ExecuteProgram	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:121	ClearUserChannel	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:122	UnpopToUserChannel	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:123	GetPreviousProgramIndex	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:124	EnableApplicationAllThreadDumpOnCrash	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:130	GetGpuErrorDetectedSystemEvent	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:131	SetDelayTimeToAbortOnGpuError	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:140	GetFriendInvitationStorageChannelEvent	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:141	TryPopFromFriendInvitationStorageChannel	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:150	GetNotificationStorageChannelEvent	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:151	TryPopFromNotificationStorageChannel	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:160	GetHealthWarningDisappearedSystemEvent	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:170	SetHdcpAuthenticationActivated	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:180	GetLaunchRequiredVersion	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:181	UpgradeLaunchRequiredVersion	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:190	SendServerMaintenanceOverlayNotification	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:200	GetLastApplicationExitReason	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:210	Cmd210	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:220	SetAudioOutputPolicy	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:230	IsTensorRtSupported	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:300	CreateMovieWriter	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:310	RequestExitApplicationAndTryPopMessage	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:320	Cmd320	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:321	Cmd321	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:330	IsLanguageSelectionLimited	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:500	StartContinuousRecordingFlushForDebug	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:1000	CreateMovieMaker	appletOE IApplicationFunctions
+appletOE:IApplicationFunctions:1001	PrepareForJit	appletOE IApplicationFunctions
+appletOE:IPerformanceFunctions:0	IsCpuOverclockEnabled	appletOE IPerformanceFunctions
+appletOE:IPerformanceFunctions:1	SetCpuOverclockEnabled	appletOE IPerformanceFunctions
+appletOE:IGraphicsScalingParametersFunctions:10	GetGraphicsScalingParameters	appletOE IGraphicsScalingParametersFunctions
+appletOE:IGraphicsScalingParametersFunctions:1000	SetSupportingGraphicsScalingParametersForDebug	appletOE IGraphicsScalingParametersFunctions
+appletOE:IGraphicsScalingParametersFunctions:1010	SetGpuQuotaForDebug	appletOE IGraphicsScalingParametersFunctions
+appletOE:IGraphicsScalingParametersFunctions:1020	ClearGpuQuotaForDebug	appletOE IGraphicsScalingParametersFunctions
+appletOE:IGraphicsScalingParametersFunctions:1030	SetScreenRatioForDebug	appletOE IGraphicsScalingParametersFunctions
+appletOE:IGraphicsScalingParametersFunctions:1040	ClearScreenRatioForDebug	appletOE IGraphicsScalingParametersFunctions
+appletOE:IGraphicsScalingParametersFunctions:1050	SetGraphicsScaleChangedNotificationEnabled	appletOE IGraphicsScalingParametersFunctions
+appletOE:ILibraryAppletCreator:0	CreateLibraryAppletOld (CreateLibraryApplet)	appletOE ILibraryAppletCreator
+appletOE:ILibraryAppletCreator:1	TerminateAllLibraryApplets	appletOE ILibraryAppletCreator
+appletOE:ILibraryAppletCreator:2	AreAnyLibraryAppletsLeft	appletOE ILibraryAppletCreator
+appletOE:ILibraryAppletCreator:3	CreateLibraryApplet	appletOE ILibraryAppletCreator
+appletOE:ILibraryAppletCreator:10	CreateStorage	appletOE ILibraryAppletCreator
+appletOE:ILibraryAppletCreator:11	CreateTransferMemoryStorage	appletOE ILibraryAppletCreator
+appletOE:ILibraryAppletCreator:12	CreateHandleStorage	appletOE ILibraryAppletCreator
+appletOE:ILibraryAppletAccessor:0	GetAppletStateChangedEvent	appletOE ILibraryAppletAccessor
+appletOE:ILibraryAppletAccessor:1	IsCompleted	appletOE ILibraryAppletAccessor
+appletOE:ILibraryAppletAccessor:10	Start	appletOE ILibraryAppletAccessor
+appletOE:ILibraryAppletAccessor:20	RequestExit	appletOE ILibraryAppletAccessor
+appletOE:ILibraryAppletAccessor:25	Terminate	appletOE ILibraryAppletAccessor
+appletOE:ILibraryAppletAccessor:30	GetResult	appletOE ILibraryAppletAccessor
+appletOE:ILibraryAppletAccessor:50	SetOutOfFocusApplicationSuspendingEnabled	appletOE ILibraryAppletAccessor
+appletOE:ILibraryAppletAccessor:60	PresetLibraryAppletGpuTimeSliceZero	appletOE ILibraryAppletAccessor
+appletOE:ILibraryAppletAccessor:70	Cmd70	appletOE ILibraryAppletAccessor
+appletOE:ILibraryAppletAccessor:80	RequestForLibraryAppletToGetForeground	appletOE ILibraryAppletAccessor
+appletOE:ILibraryAppletAccessor:81	GetCurrentChildLibraryApplet	appletOE ILibraryAppletAccessor
+appletOE:ILibraryAppletAccessor:90	Cmd90	appletOE ILibraryAppletAccessor
+appletOE:ILibraryAppletAccessor:100	PushInData	appletOE ILibraryAppletAccessor
+appletOE:ILibraryAppletAccessor:101	PopOutData	appletOE ILibraryAppletAccessor
+appletOE:ILibraryAppletAccessor:102	PushExtraStorage	appletOE ILibraryAppletAccessor
+appletOE:ILibraryAppletAccessor:103	PushInteractiveInData	appletOE ILibraryAppletAccessor
+appletOE:ILibraryAppletAccessor:104	PopInteractiveOutData	appletOE ILibraryAppletAccessor
+appletOE:ILibraryAppletAccessor:105	GetPopOutDataEvent	appletOE ILibraryAppletAccessor
+appletOE:ILibraryAppletAccessor:106	GetPopInteractiveOutDataEvent	appletOE ILibraryAppletAccessor
+appletOE:ILibraryAppletAccessor:110	NeedsToExitProcess	appletOE ILibraryAppletAccessor
+appletOE:ILibraryAppletAccessor:120	GetLibraryAppletInfo	appletOE ILibraryAppletAccessor
+appletOE:ILibraryAppletAccessor:150	RequestForAppletToGetForeground	appletOE ILibraryAppletAccessor
+appletOE:ILibraryAppletAccessor:160	GetIndirectLayerConsumerHandle	appletOE ILibraryAppletAccessor
+appletOE:ILibraryAppletAccessor:170	Cmd170	appletOE ILibraryAppletAccessor
+appletOE:ICommonStateGetter:0	GetEventHandle	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:1	ReceiveMessage	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:2	GetThisAppletKind	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:3	AllowToEnterSleep	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:4	DisallowToEnterSleep	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:5	GetOperationMode	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:6	GetPerformanceMode	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:7	GetCradleStatus	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:8	GetBootMode	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:9	GetCurrentFocusState	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:10	RequestToAcquireSleepLock	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:11	ReleaseSleepLock	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:12	ReleaseSleepLockTransiently	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:13	GetAcquiredSleepLockEvent	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:14	GetWakeupCount	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:15	Cmd15	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:20	PushToGeneralChannel	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:30	GetHomeButtonReaderLockAccessor	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:31	GetReaderLockAccessorEx	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:32	GetWriterLockAccessorEx	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:40	GetCradleFwVersion	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:50	IsVrModeEnabled	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:51	SetVrModeEnabled	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:52	SetLcdBacklighOffEnabled	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:53	BeginVrModeEx	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:54	EndVrModeEx	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:55	IsInControllerFirmwareUpdateSection	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:59	SetVrPositionForDebug	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:60	GetDefaultDisplayResolution	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:61	GetDefaultDisplayResolutionChangeEvent	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:62	GetHdcpAuthenticationState	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:63	GetHdcpAuthenticationStateChangeEvent	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:64	SetTvPowerStateMatchingMode	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:65	GetApplicationIdByContentActionName	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:66	SetCpuBoostMode	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:67	CancelCpuBoostMode	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:68	GetBuiltInDisplayType	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:80	PerformSystemButtonPressingIfInFocus	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:90	SetPerformanceConfigurationChangedNotification	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:91	GetCurrentPerformanceConfiguration	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:100	SetHandlingHomeButtonShortPressedEnabled	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:110	OpenMyGpuErrorHandler	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:120	GetAppletLaunchedHistory	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:130	EnableStartupLogoDisappearedMessage	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:200	GetOperationModeSystemInfo	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:300	GetSettingsPlatformRegion	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:310	Cmd310	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:320	Cmd320	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:400	ActivateMigrationService	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:401	DeactivateMigrationService	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:500	DisableSleepTillShutdown	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:501	SuppressDisablingSleepTemporarily	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:502	IsSleepEnabled	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:503	IsDisablingSleepSuppressed	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:600	SetHidInputMagnificationForApplication (OpenNamedChannelAsChild)	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:610	Cmd610	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:611	Cmd611	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:650	BeginUsingCameraResource	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:651	EndUsingCameraResource	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:900	SetRequestExitToLibraryAppletAtExecuteNextProgramEnabled	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:910	GetLaunchRequiredTick	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:1000	BeginVrMode3d	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:1001	EndVrMode3d	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:1002	IsVrModeEnabled3d	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:1003	GetVrLaboGoggleViewport	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:1004	GetPanelPhysicalSizeForSpecificTitle	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:1005	GetPanelResolutionForSpecificTitle	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:2000	SetRtcModeChangedMessageEnabled	appletOE ICommonStateGetter
+appletOE:ICommonStateGetter:2010	GetCurrentDisplayLayoutRatio	appletOE ICommonStateGetter
+appletOE:IGpuErrorHandler:100	GetManualGpuErrorInfoSize	appletOE IGpuErrorHandler
+appletOE:IGpuErrorHandler:101	GetManualGpuErrorInfo	appletOE IGpuErrorHandler
+appletOE:IGpuErrorHandler:102	GetManualGpuErrorDetectionSystemEvent	appletOE IGpuErrorHandler
+appletOE:IGpuErrorHandler:103	FinishManualGpuErrorHandling	appletOE IGpuErrorHandler
+appletOE:ISelfController:0	Exit	appletOE ISelfController
+appletOE:ISelfController:1	LockExit	appletOE ISelfController
+appletOE:ISelfController:2	UnlockExit	appletOE ISelfController
+appletOE:ISelfController:3	EnterFatalSection	appletOE ISelfController
+appletOE:ISelfController:4	LeaveFatalSection	appletOE ISelfController
+appletOE:ISelfController:9	GetLibraryAppletLaunchableEvent	appletOE ISelfController
+appletOE:ISelfController:10	SetScreenShotPermission	appletOE ISelfController
+appletOE:ISelfController:11	SetOperationModeChangedNotification	appletOE ISelfController
+appletOE:ISelfController:12	SetPerformanceModeChangedNotification	appletOE ISelfController
+appletOE:ISelfController:13	SetFocusHandlingMode	appletOE ISelfController
+appletOE:ISelfController:14	SetRestartMessageEnabled	appletOE ISelfController
+appletOE:ISelfController:15	SetScreenShotAppletIdentityInfo	appletOE ISelfController
+appletOE:ISelfController:16	SetOutOfFocusSuspendingEnabled	appletOE ISelfController
+appletOE:ISelfController:17	SetControllerFirmwareUpdateSection	appletOE ISelfController
+appletOE:ISelfController:18	SetRequiresCaptureButtonShortPressedMessage	appletOE ISelfController
+appletOE:ISelfController:19	SetAlbumImageOrientation	appletOE ISelfController
+appletOE:ISelfController:20	SetDesirableKeyboardLayout	appletOE ISelfController
+appletOE:ISelfController:21	GetScreenShotProgramId	appletOE ISelfController
+appletOE:ISelfController:22	GetScreenShotAcdIndex	appletOE ISelfController
+appletOE:ISelfController:23	GetScreenShotApparentPlatform	appletOE ISelfController
+appletOE:ISelfController:24	GetScreenShotApplicationProperty	appletOE ISelfController
+appletOE:ISelfController:40	CreateManagedDisplayLayer	appletOE ISelfController
+appletOE:ISelfController:41	IsSystemBufferSharingEnabled	appletOE ISelfController
+appletOE:ISelfController:42	GetSystemSharedLayerHandle	appletOE ISelfController
+appletOE:ISelfController:43	GetSystemSharedBufferHandle	appletOE ISelfController
+appletOE:ISelfController:44	CreateManagedDisplaySeparableLayer	appletOE ISelfController
+appletOE:ISelfController:45	SetManagedDisplayLayerSeparationMode	appletOE ISelfController
+appletOE:ISelfController:46	SetRecordingLayerCompositionEnabled	appletOE ISelfController
+appletOE:ISelfController:50	SetHandlesRequestToDisplay	appletOE ISelfController
+appletOE:ISelfController:51	ApproveToDisplay	appletOE ISelfController
+appletOE:ISelfController:60	OverrideAutoSleepTimeAndDimmingTime	appletOE ISelfController
+appletOE:ISelfController:61	SetMediaPlaybackState	appletOE ISelfController
+appletOE:ISelfController:62	SetIdleTimeDetectionExtension	appletOE ISelfController
+appletOE:ISelfController:63	GetIdleTimeDetectionExtension	appletOE ISelfController
+appletOE:ISelfController:64	SetInputDetectionSourceSet	appletOE ISelfController
+appletOE:ISelfController:65	ReportUserIsActive	appletOE ISelfController
+appletOE:ISelfController:66	GetCurrentIlluminance	appletOE ISelfController
+appletOE:ISelfController:67	IsIlluminanceAvailable	appletOE ISelfController
+appletOE:ISelfController:68	SetAutoSleepDisabled	appletOE ISelfController
+appletOE:ISelfController:69	IsAutoSleepDisabled	appletOE ISelfController
+appletOE:ISelfController:70	ReportMultimediaError	appletOE ISelfController
+appletOE:ISelfController:71	GetCurrentIlluminanceEx	appletOE ISelfController
+appletOE:ISelfController:72	SetInputDetectionPolicy	appletOE ISelfController
+appletOE:ISelfController:73	Cmd73	appletOE ISelfController
+appletOE:ISelfController:80	SetWirelessPriorityMode	appletOE ISelfController
+appletOE:ISelfController:90	GetAccumulatedSuspendedTickValue	appletOE ISelfController
+appletOE:ISelfController:91	GetAccumulatedSuspendedTickChangedEvent	appletOE ISelfController
+appletOE:ISelfController:100	SetAlbumImageTakenNotificationEnabled	appletOE ISelfController
+appletOE:ISelfController:110	SetApplicationAlbumUserData	appletOE ISelfController
+appletOE:ISelfController:120	SaveCurrentScreenshot	appletOE ISelfController
+appletOE:ISelfController:130	SetRecordVolumeMuted	appletOE ISelfController
+appletOE:ISelfController:200	Cmd200	appletOE ISelfController
+appletOE:ISelfController:210	Cmd210	appletOE ISelfController
+appletOE:ISelfController:211	Cmd211	appletOE ISelfController
+appletOE:ISelfController:220	Cmd220	appletOE ISelfController
+appletOE:ISelfController:221	Cmd221	appletOE ISelfController
+appletOE:ISelfController:230	Cmd230	appletOE ISelfController
+appletOE:ISelfController:240	Cmd240	appletOE ISelfController
+appletOE:ISelfController:1000	GetDebugStorageChannel	appletOE ISelfController
+appletOE:ISelfController:2000	GetGraphicsSupervisor	appletOE ISelfController
+appletOE:ISelfController:2100	SetRecordingLayerEnabled	appletOE ISelfController
+appletOE:ISelfController:2200	SetSharingLayerEnabled	appletOE ISelfController
+appletOE:ISelfController:2300	SetCopyrightLayerEnabled	appletOE ISelfController
+appletOE:ISelfController:2400	SetRtcScreenSharingAudioEnabled	appletOE ISelfController
+appletOE:ISelfController:2401	SetStreamPlayMirroringAudioEnabled	appletOE ISelfController
+appletOE:ISelfController:2402	Cmd2402	appletOE ISelfController
+appletOE:IWindowController:0	CreateWindow	appletOE IWindowController
+appletOE:IWindowController:1	GetAppletResourceUserId	appletOE IWindowController
+appletOE:IWindowController:2	GetAppletResourceUserIdOfCallerApplet	appletOE IWindowController
+appletOE:IWindowController:10	AcquireForegroundRights	appletOE IWindowController
+appletOE:IWindowController:11	ReleaseForegroundRights	appletOE IWindowController
+appletOE:IWindowController:12	RejectToChangeIntoBackground	appletOE IWindowController
+appletOE:IWindowController:20	SetAppletWindowVisibility	appletOE IWindowController
+appletOE:IWindowController:21	SetAppletGpuTimeSlice	appletOE IWindowController
+appletOE:IAudioController:0	SetExpectedMasterVolume	appletOE IAudioController
+appletOE:IAudioController:1	GetMainAppletExpectedMasterVolume	appletOE IAudioController
+appletOE:IAudioController:2	GetLibraryAppletExpectedMasterVolume	appletOE IAudioController
+appletOE:IAudioController:3	ChangeMainAppletMasterVolume	appletOE IAudioController
+appletOE:IAudioController:4	SetTransparentVolumeRate	appletOE IAudioController
+appletOE:IAudioController:5	Cmd5	appletOE IAudioController
+appletOE:IDisplayController:0	GetLastForegroundCaptureImage	appletOE IDisplayController
+appletOE:IDisplayController:1	UpdateLastForegroundCaptureImage	appletOE IDisplayController
+appletOE:IDisplayController:2	GetLastApplicationCaptureImage	appletOE IDisplayController
+appletOE:IDisplayController:3	GetCallerAppletCaptureImage	appletOE IDisplayController
+appletOE:IDisplayController:4	UpdateCallerAppletCaptureImage	appletOE IDisplayController
+appletOE:IDisplayController:5	GetLastForegroundCaptureImageEx	appletOE IDisplayController
+appletOE:IDisplayController:6	GetLastApplicationCaptureImageEx	appletOE IDisplayController
+appletOE:IDisplayController:7	GetCallerAppletCaptureImageEx	appletOE IDisplayController
+appletOE:IDisplayController:8	TakeScreenShotOfOwnLayer	appletOE IDisplayController
+appletOE:IDisplayController:9	CopyBetweenCaptureBuffers	appletOE IDisplayController
+appletOE:IDisplayController:10	AcquireLastApplicationCaptureBuffer	appletOE IDisplayController
+appletOE:IDisplayController:11	ReleaseLastApplicationCaptureBuffer	appletOE IDisplayController
+appletOE:IDisplayController:12	AcquireLastForegroundCaptureBuffer	appletOE IDisplayController
+appletOE:IDisplayController:13	ReleaseLastForegroundCaptureBuffer	appletOE IDisplayController
+appletOE:IDisplayController:14	AcquireCallerAppletCaptureBuffer	appletOE IDisplayController
+appletOE:IDisplayController:15	ReleaseCallerAppletCaptureBuffer	appletOE IDisplayController
+appletOE:IDisplayController:16	AcquireLastApplicationCaptureBufferEx	appletOE IDisplayController
+appletOE:IDisplayController:17	AcquireLastForegroundCaptureBufferEx	appletOE IDisplayController
+appletOE:IDisplayController:18	AcquireCallerAppletCaptureBufferEx	appletOE IDisplayController
+appletOE:IDisplayController:20	ClearCaptureBuffer	appletOE IDisplayController
+appletOE:IDisplayController:21	ClearAppletTransitionBuffer	appletOE IDisplayController
+appletOE:IDisplayController:22	AcquireLastApplicationCaptureSharedBuffer	appletOE IDisplayController
+appletOE:IDisplayController:23	ReleaseLastApplicationCaptureSharedBuffer	appletOE IDisplayController
+appletOE:IDisplayController:24	AcquireLastForegroundCaptureSharedBuffer	appletOE IDisplayController
+appletOE:IDisplayController:25	ReleaseLastForegroundCaptureSharedBuffer	appletOE IDisplayController
+appletOE:IDisplayController:26	AcquireCallerAppletCaptureSharedBuffer	appletOE IDisplayController
+appletOE:IDisplayController:27	ReleaseCallerAppletCaptureSharedBuffer	appletOE IDisplayController
+appletOE:IDisplayController:28	TakeScreenShotOfOwnLayerEx	appletOE IDisplayController
+appletOE:IProcessWindingController:0	GetLaunchReason	appletOE IProcessWindingController
+appletOE:IProcessWindingController:11	OpenCallingLibraryApplet	appletOE IProcessWindingController
+appletOE:IProcessWindingController:21	PushContext	appletOE IProcessWindingController
+appletOE:IProcessWindingController:22	PopContext	appletOE IProcessWindingController
+appletOE:IProcessWindingController:23	CancelWindingReservation	appletOE IProcessWindingController
+appletOE:IProcessWindingController:30	WindAndDoReserved	appletOE IProcessWindingController
+appletOE:IProcessWindingController:40	ReserveToStartAndWaitAndUnwindThis	appletOE IProcessWindingController
+appletOE:IProcessWindingController:41	ReserveToStartAndWait	appletOE IProcessWindingController
+appletOE:IAppletCommonFunctions:0	SetTerminateResult	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:10	ReadThemeStorage	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:11	WriteThemeStorage	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:20	PushToAppletBoundChannel	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:21	TryPopFromAppletBoundChannel	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:40	GetDisplayLogicalResolution	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:42	SetDisplayMagnification	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:50	SetHomeButtonDoubleClickEnabled	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:51	GetHomeButtonDoubleClickEnabled	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:52	IsHomeButtonShortPressedBlocked	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:60	IsVrModeCurtainRequired	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:61	IsSleepRequiredByHighTemperature	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:62	IsSleepRequiredByLowBattery	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:70	SetCpuBoostRequestPriority	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:80	SetHandlingCaptureButtonShortPressedMessageEnabledForApplet	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:81	SetHandlingCaptureButtonLongPressedMessageEnabledForApplet	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:82	SetBlockingCaptureButtonInEntireSystem	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:90	OpenNamedChannelAsParent	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:91	OpenNamedChannelAsChild	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:100	SetApplicationCoreUsageMode	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:110	Cmd110	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:111	Cmd111	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:112	Cmd112	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:113	Cmd113	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:114	Cmd114	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:115	Cmd115	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:116	Cmd116	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:117	Cmd117	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:118	Cmd118	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:119	Cmd119	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:120	Cmd120	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:121	Cmd121	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:122	Cmd122	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:123	Cmd123	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:124	Cmd124	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:130	Cmd130	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:131	Cmd131	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:135	Cmd135	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:140	Cmd140	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:150	Cmd150	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:160	GetNotificationReceiverService	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:161	GetNotificationSenderService	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:170	Cmd170	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:171	Cmd171	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:172	Cmd172	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:173	Cmd173	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:200	Cmd200	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:210	Cmd210	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:211	Cmd211	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:220	Cmd220	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:221	Cmd221	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:230	Cmd230	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:231	Cmd231	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:250	Cmd250	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:251	Cmd251	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:252	Cmd252	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:253	Cmd253	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:260	Cmd260	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:271	Cmd271	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:280	Cmd280	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:290	RequestChatProhibition	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:291	RequestChatExpirationCheckSkip	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:300	GetCurrentApplicationId	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:310	IsSystemAppletHomeMenu	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:311	Cmd311	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:320	SetGpuTimeSliceBoost	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:321	SetGpuTimeSliceBoostDueToApplication	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:322	Cmd322	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:330	Cmd330	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:340	Cmd340	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:341	Cmd341	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:342	Cmd342	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:350	Cmd350	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:360	Cmd360	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:370	GetGpuErrorEventForApplet	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:380	Cmd380	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:1000	Cmd1000	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:2000	Cmd2000	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:2010	Cmd2010	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:3000	Cmd3000	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:3010	Cmd3010	appletOE IAppletCommonFunctions
+appletOE:IAppletCommonFunctions:10000	Cmd10000	appletOE IAppletCommonFunctions
+appletOE:IDebugFunctions:0	NotifyMessageToHomeMenuForDebug	appletOE IDebugFunctions
+appletOE:IDebugFunctions:1	OpenMainApplication	appletOE IDebugFunctions
+appletOE:IDebugFunctions:10	PerformSystemButtonPressing	appletOE IDebugFunctions
+appletOE:IDebugFunctions:20	InvalidateTransitionLayer	appletOE IDebugFunctions
+appletOE:IDebugFunctions:30	RequestLaunchApplicationWithUserAndArgumentForDebug	appletOE IDebugFunctions
+appletOE:IDebugFunctions:31	RequestLaunchApplicationByApplicationLaunchInfoForDebug	appletOE IDebugFunctions
+appletOE:IDebugFunctions:40	GetAppletResourceUsageInfo	appletOE IDebugFunctions
+appletOE:IDebugFunctions:50	AddSystemProgramIdAndAppletIdForDebug	appletOE IDebugFunctions
+appletOE:IDebugFunctions:51	AddOperationConfirmedLibraryAppletIdForDebug	appletOE IDebugFunctions
+appletOE:IDebugFunctions:52	GetProgramIdFromAppletIdForDebug	appletOE IDebugFunctions
+appletOE:IDebugFunctions:53	GetProgramIdFromAppletIdAndLibraryAppletModeForDebug	appletOE IDebugFunctions
+appletOE:IDebugFunctions:100	SetCpuBoostModeForApplet	appletOE IDebugFunctions
+appletOE:IDebugFunctions:101	CancelCpuBoostModeForApplet	appletOE IDebugFunctions
+appletOE:IDebugFunctions:110	PushToAppletBoundChannelForDebug	appletOE IDebugFunctions
+appletOE:IDebugFunctions:111	TryPopFromAppletBoundChannelForDebug	appletOE IDebugFunctions
+appletOE:IDebugFunctions:120	AlarmSettingNotificationEnableAppEventReserve	appletOE IDebugFunctions
+appletOE:IDebugFunctions:121	AlarmSettingNotificationDisableAppEventReserve	appletOE IDebugFunctions
+appletOE:IDebugFunctions:122	AlarmSettingNotificationPushAppEventNotify	appletOE IDebugFunctions
+appletOE:IDebugFunctions:130	FriendInvitationSetApplicationParameter	appletOE IDebugFunctions
+appletOE:IDebugFunctions:131	FriendInvitationClearApplicationParameter	appletOE IDebugFunctions
+appletOE:IDebugFunctions:132	FriendInvitationPushApplicationParameter	appletOE IDebugFunctions
+appletOE:IDebugFunctions:140	RestrictPowerOperationForSecureLaunchModeForDebug	appletOE IDebugFunctions
+appletOE:IDebugFunctions:150	Cmd150	appletOE IDebugFunctions
+appletOE:IDebugFunctions:200	CreateFloatingLibraryAppletAccepterForDebug	appletOE IDebugFunctions
+appletOE:IDebugFunctions:210	Cmd210	appletOE IDebugFunctions
+appletOE:IDebugFunctions:300	TerminateAllRunningApplicationsForDebug	appletOE IDebugFunctions
+appletOE:IDebugFunctions:400	LaunchDebugAppletForDebug	appletOE IDebugFunctions
+appletOE:IDebugFunctions:401	TerminateDebugAppletForDebug	appletOE IDebugFunctions
+appletOE:IDebugFunctions:402	IsDebugAppletLaunchedForDebug	appletOE IDebugFunctions
+appletOE:IDebugFunctions:403	Cmd403	appletOE IDebugFunctions
+appletOE:IDebugFunctions:410	CreateGeneralStorageForDebug	appletOE IDebugFunctions
+appletOE:IDebugFunctions:411	ReadGeneralStorageForDebug	appletOE IDebugFunctions
+appletOE:IDebugFunctions:412	WriteGeneralStorageForDebug	appletOE IDebugFunctions
+appletOE:IDebugFunctions:430	Cmd430	appletOE IDebugFunctions
+appletOE:IDebugFunctions:431	Cmd431	appletOE IDebugFunctions
+appletOE:IDebugFunctions:900	GetGrcProcessLaunchedSystemEvent	appletOE IDebugFunctions
+appletOE:IDebugFunctions:910	Cmd910	appletOE IDebugFunctions
+appletOE:IDebugFunctions:1000	Cmd1000	appletOE IDebugFunctions
+appletOE:IDebugFunctions:1001	Cmd1001	appletOE IDebugFunctions
+appletOE:IDebugFunctions:2000	Cmd2000	appletOE IDebugFunctions
+appletOE:IDebugFunctions:10000	Cmd10000	appletOE IDebugFunctions
+appletOE:IStorage:0	Open	appletOE IStorage
+appletOE:IStorage:1	OpenTransferStorage	appletOE IStorage
+appletOE:IStorageAccessor:0	GetSize	appletOE IStorageAccessor
+appletOE:IStorageAccessor:10	Write	appletOE IStorageAccessor
+appletOE:IStorageAccessor:11	Read	appletOE IStorageAccessor
+appletOE:ITransferStorageAccessor:0	GetSize	appletOE ITransferStorageAccessor
+appletOE:ITransferStorageAccessor:1	GetHandle	appletOE ITransferStorageAccessor
+apm:*	apm (service)	apm
+apm:0	OpenSession	apm
+apm:1	GetPerformanceMode	apm
+apm:6	IsCpuOverclockEnabled	apm
+apm:ISession:0	SetPerformanceConfiguration	apm ISession
+apm:ISession:1	GetPerformanceConfiguration	apm ISession
+apm:ISession:2	SetCpuOverclockEnabled	apm ISession
+psm:*	psm (service)	psm
+psm:0	GetBatteryChargePercentage	psm
+psm:1	GetChargerType	psm
+psm:2	EnableBatteryCharging	psm
+psm:3	DisableBatteryCharging	psm
+psm:4	IsBatteryChargingEnabled	psm
+psm:5	AcquireControllerPowerSupply	psm
+psm:6	ReleaseControllerPowerSupply	psm
+psm:7	OpenSession	psm
+psm:8	EnableEnoughPowerChargeEmulation	psm
+psm:9	DisableEnoughPowerChargeEmulation	psm
+psm:10	EnableFastBatteryCharging	psm
+psm:11	DisableFastBatteryCharging	psm
+psm:12	GetBatteryVoltageState	psm
+psm:13	GetRawBatteryChargePercentage	psm
+psm:14	IsEnoughPowerSupplied	psm
+psm:15	GetBatteryAgePercentage	psm
+psm:16	GetBatteryChargeInfoEvent	psm
+psm:17	GetBatteryChargeInfoFields	psm
+psm:18	GetBatteryChargeCalibratedEvent	psm
+psm:19	Cmd19	psm
+psm:20	Cmd20	psm
+psm:21	Cmd21	psm
+psm:22	Cmd22	psm
+psm:23	Cmd23	psm
+psm:24	Cmd24	psm
+psm:25	Cmd25	psm
+psm:26	Cmd26	psm
+psm:27	Cmd27	psm
+psm:IPsmSession:0	BindStateChangeEvent	psm IPsmSession
+psm:IPsmSession:1	UnbindStateChangeEvent	psm IPsmSession
+psm:IPsmSession:2	SetChargerTypeChangeEventEnabled	psm IPsmSession
+psm:IPsmSession:3	SetPowerSupplyChangeEventEnabled	psm IPsmSession
+psm:IPsmSession:4	SetBatteryVoltageStateChangeEventEnabled	psm IPsmSession
+psm:IPsmSession:5	Cmd5	psm IPsmSession
+audout:u:*	audout:u (service)	audout:u
+audout:u:0	ListAudioOuts	audout:u
+audout:u:1	OpenAudioOut	audout:u
+audout:u:2	ListAudioOutsAuto	audout:u
+audout:u:3	OpenAudioOutAuto	audout:u
+audout:u:IAudioOut:0	GetAudioOutState	audout:u IAudioOut
+audout:u:IAudioOut:1	Start	audout:u IAudioOut
+audout:u:IAudioOut:2	Stop	audout:u IAudioOut
+audout:u:IAudioOut:3	AppendAudioOutBuffer	audout:u IAudioOut
+audout:u:IAudioOut:4	RegisterBufferEvent	audout:u IAudioOut
+audout:u:IAudioOut:5	GetReleasedAudioOutBuffers	audout:u IAudioOut
+audout:u:IAudioOut:6	ContainsAudioOutBuffer	audout:u IAudioOut
+audout:u:IAudioOut:7	AppendAudioOutBufferAuto	audout:u IAudioOut
+audout:u:IAudioOut:8	GetReleasedAudioOutBuffersAuto	audout:u IAudioOut
+audout:u:IAudioOut:9	GetAudioOutBufferCount	audout:u IAudioOut
+audout:u:IAudioOut:10	GetAudioOutPlayedSampleCount	audout:u IAudioOut
+audout:u:IAudioOut:11	FlushAudioOutBuffers	audout:u IAudioOut
+audout:u:IAudioOut:12	SetAudioOutVolume	audout:u IAudioOut
+audout:u:IAudioOut:13	GetAudioOutVolume	audout:u IAudioOut
+audin:u:*	audin:u (service)	audin:u
+audin:u:0	ListAudioIns	audin:u
+audin:u:1	OpenAudioIn	audin:u
+audin:u:2	ListAudioInsAuto	audin:u
+audin:u:3	OpenAudioInAuto	audin:u
+audin:u:4	ListAudioInsAutoFiltered	audin:u
+audin:u:5	OpenAudioInProtocolSpecified	audin:u
+audin:u:IAudioIn:0	GetAudioInState	audin:u IAudioIn
+audin:u:IAudioIn:1	Start	audin:u IAudioIn
+audin:u:IAudioIn:2	Stop	audin:u IAudioIn
+audin:u:IAudioIn:3	AppendAudioInBuffer	audin:u IAudioIn
+audin:u:IAudioIn:4	RegisterBufferEvent	audin:u IAudioIn
+audin:u:IAudioIn:5	GetReleasedAudioInBuffers	audin:u IAudioIn
+audin:u:IAudioIn:6	ContainsAudioInBuffer	audin:u IAudioIn
+audin:u:IAudioIn:7	AppendUacInBuffer	audin:u IAudioIn
+audin:u:IAudioIn:8	AppendAudioInBufferAuto	audin:u IAudioIn
+audin:u:IAudioIn:9	GetReleasedAudioInBuffersAuto	audin:u IAudioIn
+audin:u:IAudioIn:10	AppendUacInBufferAuto	audin:u IAudioIn
+audin:u:IAudioIn:11	GetAudioInBufferCount	audin:u IAudioIn
+audin:u:IAudioIn:12	SetDeviceGain	audin:u IAudioIn
+audin:u:IAudioIn:13	GetDeviceGain	audin:u IAudioIn
+audin:u:IAudioIn:14	FlushAudioInBuffers	audin:u IAudioIn
+audrec:u:*	audrec:u (service)	audrec:u
+audrec:u:0	OpenFinalOutputRecorder	audrec:u
+audrec:u:IFinalOutputRecorder:0	GetFinalOutputRecorderState	audrec:u IFinalOutputRecorder
+audrec:u:IFinalOutputRecorder:1	Start	audrec:u IFinalOutputRecorder
+audrec:u:IFinalOutputRecorder:2	Stop	audrec:u IFinalOutputRecorder
+audrec:u:IFinalOutputRecorder:3	AppendFinalOutputRecorderBuffer	audrec:u IFinalOutputRecorder
+audrec:u:IFinalOutputRecorder:4	RegisterBufferEvent	audrec:u IFinalOutputRecorder
+audrec:u:IFinalOutputRecorder:5	GetReleasedFinalOutputRecorderBuffers	audrec:u IFinalOutputRecorder
+audrec:u:IFinalOutputRecorder:6	ContainsFinalOutputRecorderBuffer	audrec:u IFinalOutputRecorder
+audrec:u:IFinalOutputRecorder:7	GetFinalOutputRecorderBufferEndTime	audrec:u IFinalOutputRecorder
+audrec:u:IFinalOutputRecorder:8	AppendFinalOutputRecorderBufferAuto	audrec:u IFinalOutputRecorder
+audrec:u:IFinalOutputRecorder:9	GetReleasedFinalOutputRecorderBuffersAuto	audrec:u IFinalOutputRecorder
+audrec:u:IFinalOutputRecorder:10	FlushFinalOutputRecorderBuffers	audrec:u IFinalOutputRecorder
+audrec:u:IFinalOutputRecorder:11	AttachWorkBuffer	audrec:u IFinalOutputRecorder
+auddev:*	auddev (service)	auddev
+auddev:0	GetDspStatistics (EnableDspUsageMeasurement)	auddev
+auddev:1	GetAppletStateSummaries (DisableDspUsageMeasurement)	auddev
+auddev:2	SetDspStatisticsParameter	auddev
+auddev:3	GetDspStatisticsParameter	auddev
+auddev:6	GetDspUsage	auddev
+audren:u:*	audren:u (service)	audren:u
+audren:u:0	OpenAudioRenderer	audren:u
+audren:u:1	GetWorkBufferSize	audren:u
+audren:u:2	GetAudioDeviceService	audren:u
+audren:u:3	OpenAudioRendererForManualExecution	audren:u
+audren:u:4	GetAudioDeviceServiceWithRevisionInfo	audren:u
+audren:u:IAudioRenderer:0	GetSampleRate	audren:u IAudioRenderer
+audren:u:IAudioRenderer:1	GetSampleCount	audren:u IAudioRenderer
+audren:u:IAudioRenderer:2	GetMixBufferCount	audren:u IAudioRenderer
+audren:u:IAudioRenderer:3	GetState	audren:u IAudioRenderer
+audren:u:IAudioRenderer:4	RequestUpdate	audren:u IAudioRenderer
+audren:u:IAudioRenderer:5	Start	audren:u IAudioRenderer
+audren:u:IAudioRenderer:6	Stop	audren:u IAudioRenderer
+audren:u:IAudioRenderer:7	QuerySystemEvent	audren:u IAudioRenderer
+audren:u:IAudioRenderer:8	SetRenderingTimeLimit	audren:u IAudioRenderer
+audren:u:IAudioRenderer:9	GetRenderingTimeLimit	audren:u IAudioRenderer
+audren:u:IAudioRenderer:10	RequestUpdateAuto	audren:u IAudioRenderer
+audren:u:IAudioRenderer:11	ExecuteAudioRendererRendering	audren:u IAudioRenderer
+audren:u:IAudioRenderer:12	SetVoiceDropParameter	audren:u IAudioRenderer
+audren:u:IAudioRenderer:13	GetVoiceDropParameter	audren:u IAudioRenderer
+audren:u:IAudioRenderer:14	SetAsyncMemoryPoolControlEnabled	audren:u IAudioRenderer
+audren:u:IAudioDevice:0	ListAudioDeviceName	audren:u IAudioDevice
+audren:u:IAudioDevice:1	SetAudioDeviceOutputVolume	audren:u IAudioDevice
+audren:u:IAudioDevice:2	GetAudioDeviceOutputVolume	audren:u IAudioDevice
+audren:u:IAudioDevice:3	GetActiveAudioDeviceName	audren:u IAudioDevice
+audren:u:IAudioDevice:4	QueryAudioDeviceSystemEvent	audren:u IAudioDevice
+audren:u:IAudioDevice:5	GetActiveChannelCount	audren:u IAudioDevice
+audren:u:IAudioDevice:6	ListAudioDeviceNameAuto	audren:u IAudioDevice
+audren:u:IAudioDevice:7	SetAudioDeviceOutputVolumeAuto	audren:u IAudioDevice
+audren:u:IAudioDevice:8	GetAudioDeviceOutputVolumeAuto	audren:u IAudioDevice
+audren:u:IAudioDevice:10	GetActiveAudioDeviceNameAuto	audren:u IAudioDevice
+audren:u:IAudioDevice:11	QueryAudioDeviceInputEvent	audren:u IAudioDevice
+audren:u:IAudioDevice:12	QueryAudioDeviceOutputEvent	audren:u IAudioDevice
+audren:u:IAudioDevice:13	GetActiveAudioOutputDeviceName (#GetAudioSystemMasterVolumeSetting)	audren:u IAudioDevice
+audren:u:IAudioDevice:14	ListAudioOutputDeviceName	audren:u IAudioDevice
+audren:u:IAudioDevice:15	AcquireAudioInputDeviceNotification	audren:u IAudioDevice
+audren:u:IAudioDevice:16	ReleaseAudioInputDeviceNotification	audren:u IAudioDevice
+audren:u:IAudioDevice:17	AcquireAudioOutputDeviceNotification	audren:u IAudioDevice
+audren:u:IAudioDevice:18	ReleaseAudioOutputDeviceNotification	audren:u IAudioDevice
+audren:u:IAudioDevice:19	SetAudioDeviceOutputVolumeAutoTuneEnabled	audren:u IAudioDevice
+audren:u:IAudioDevice:20	IsAudioDeviceOutputVolumeAutoTuneEnabled	audren:u IAudioDevice
+audren:u:IAudioDevice:21	IsActiveOutputDeviceEstimatedLowLatency	audren:u IAudioDevice
+hwopus:*	hwopus (service)	hwopus
+hwopus:0	OpenHardwareOpusDecoder	hwopus
+hwopus:1	GetWorkBufferSize	hwopus
+hwopus:2	OpenHardwareOpusDecoderForMultiStream	hwopus
+hwopus:3	GetWorkBufferSizeForMultiStream	hwopus
+hwopus:4	OpenHardwareOpusDecoderEx	hwopus
+hwopus:5	GetWorkBufferSizeEx	hwopus
+hwopus:6	OpenHardwareOpusDecoderForMultiStreamEx	hwopus
+hwopus:7	GetWorkBufferSizeForMultiStreamEx	hwopus
+hwopus:8	GetWorkBufferSizeExEx	hwopus
+hwopus:9	GetWorkBufferSizeForMultiStreamExEx	hwopus
+hwopus:100	Cmd100	hwopus
+hwopus:IHardwareOpusDecoder:0	DecodeInterleavedOld (DecodeInterleaved)	hwopus IHardwareOpusDecoder
+hwopus:IHardwareOpusDecoder:1	SetContext	hwopus IHardwareOpusDecoder
+hwopus:IHardwareOpusDecoder:2	DecodeInterleavedForMultiStreamOld (DecodeInterleavedForMultiStream)	hwopus IHardwareOpusDecoder
+hwopus:IHardwareOpusDecoder:3	SetContextForMultiStream	hwopus IHardwareOpusDecoder
+hwopus:IHardwareOpusDecoder:4	DecodeInterleavedWithPerfOld (DecodeInterleavedWithPerf)	hwopus IHardwareOpusDecoder
+hwopus:IHardwareOpusDecoder:5	DecodeInterleavedForMultiStreamWithPerfOld (DecodeInterleavedForMultiStreamWithPerf)	hwopus IHardwareOpusDecoder
+hwopus:IHardwareOpusDecoder:6	DecodeInterleavedWithPerfAndResetOld (DecodeInterleaved)	hwopus IHardwareOpusDecoder
+hwopus:IHardwareOpusDecoder:7	DecodeInterleavedForMultiStreamWithPerfAndResetOld (DecodeInterleavedForMultiStream)	hwopus IHardwareOpusDecoder
+hwopus:IHardwareOpusDecoder:8	DecodeInterleaved	hwopus IHardwareOpusDecoder
+hwopus:IHardwareOpusDecoder:9	DecodeInterleavedForMultiStream	hwopus IHardwareOpusDecoder
+aud:u:*	aud:u (service)	aud:u
+aud:u:0	Cmd0	aud:u
+aud:u:1	Cmd1	aud:u
+aud:u:2	Cmd2	aud:u
+aud:u:3	Cmd3	aud:u
+aud:u:4	Cmd4	aud:u
+aud:u:ISpatialDownmixOutputModeManager:0	Cmd0	aud:u ISpatialDownmixOutputModeManager
+aud:u:IKaraokeService:0	Cmd0	aud:u IKaraokeService
+aud:u:IClientSession:0	Initialize	aud:u IClientSession
+aud:u:IClientSession:100	Finalize	aud:u IClientSession
+aud:u:IClientSession:200	ListActiveVirtualKaraokeInputDevices	aud:u IClientSession
+aud:u:IClientSession:300	GetKaraokeInputDeviceStatus	aud:u IClientSession
+aud:u:IClientSession:400	SetKaraokeInputDeviceGain	aud:u IClientSession
+aud:u:IClientSession:500	GetKaraokeInputDeviceGain	aud:u IClientSession
+auddmg:u:*	auddmg:u (service)	auddmg:u
+auddmg:u:0	Cmd0	auddmg:u
+auddmg:u:IUserSession:0	Cmd0	auddmg:u IUserSession
+auddmg:u:IUserSession:100	Cmd100	auddmg:u IUserSession
+auddmg:u:IUserSession:200	Cmd200	auddmg:u IUserSession
+auddmg:u:IUserSession:300	Cmd300	auddmg:u IUserSession
+auddmg:u:IUserSession:401	Cmd401	auddmg:u IUserSession
+auddmg:u:IUserSession:500	Cmd500	auddmg:u IUserSession
+auddmg:u:IUserSession:600	Cmd600	auddmg:u IUserSession
+auddmg:u:IUserSession:700	Cmd700	auddmg:u IUserSession
+auddmg:u:IUserSession:800	Cmd800	auddmg:u IUserSession
+auddmg:u:IUserSession:900	Cmd900	auddmg:u IUserSession
+auddmg:u:IUserSession:1000	Cmd1000	auddmg:u IUserSession
+auddmg:u:IUserSession:1500	Cmd1500	auddmg:u IUserSession
+auddmg:u:IUserSession:1550	Cmd1550	auddmg:u IUserSession
+auddmg:u:IUserSession:1600	Cmd1600	auddmg:u IUserSession
+auddmg:u:IUserSession:2000	Cmd2000	auddmg:u IUserSession
+auddmg:u:IUserSession:2100	Cmd2100	auddmg:u IUserSession
+auddmg:u:IUserSession:2200	Cmd2200	auddmg:u IUserSession
+auddmg:u:IUserSession:2301	Cmd2301	auddmg:u IUserSession
+audsmx:u:*	audsmx:u (service)	audsmx:u
+audsmx:u:0	Cmd0	audsmx:u
+audsmx:u:IUserSession:1	Cmd1	audsmx:u IUserSession
+audsmx:u:IUserSession:2	Cmd2	audsmx:u IUserSession
+audsmx:u:IUserSession:3	Cmd3	audsmx:u IUserSession
+audsmx:u:IExternalStreamSession:0	Cmd0	audsmx:u IExternalStreamSession
+audsmx:u:IExternalStreamSession:1	Cmd1	audsmx:u IExternalStreamSession
+audsmx:u:IExternalStreamSession:2	Cmd2	audsmx:u IExternalStreamSession
+audsmx:u:IExternalStreamSession:3	Cmd3	audsmx:u IExternalStreamSession
+audsmx:u:IExternalStreamSession:4	Cmd4	audsmx:u IExternalStreamSession
+audsmx:u:IExternalStreamSession:5	Cmd5	audsmx:u IExternalStreamSession
+audsmx:u:IExternalStreamSession:6	Cmd6	audsmx:u IExternalStreamSession
+audsmx:u:IExternalStreamSession:7	Cmd7	audsmx:u IExternalStreamSession
+audsmx:u:IExternalStreamSession:8	Cmd8	audsmx:u IExternalStreamSession
+audsmx:u:IExternalStreamSession:9	Cmd9	audsmx:u IExternalStreamSession
+audsmx:u:IExternalStreamSession:10	Cmd10	audsmx:u IExternalStreamSession
+audsmx:u:IExternalStreamSession:11	Cmd11	audsmx:u IExternalStreamSession
+audsmx:u:IExternalStreamSession:12	Cmd12	audsmx:u IExternalStreamSession
+acc:u0:*	acc:u0 (service)	acc:u0
+acc:u0:0	GetUserCount	acc:u0
+acc:u0:1	GetUserExistence	acc:u0
+acc:u0:2	ListAllUsers	acc:u0
+acc:u0:3	ListOpenUsers	acc:u0
+acc:u0:4	GetLastOpenedUser	acc:u0
+acc:u0:5	GetProfile	acc:u0
+acc:u0:6	GetProfileDigest	acc:u0
+acc:u0:50	IsUserRegistrationRequestPermitted	acc:u0
+acc:u0:51	TrySelectUserWithoutInteractionDeprecated (#TrySelectUserWithoutInteraction)	acc:u0
+acc:u0:52	TrySelectUserWithoutInteraction	acc:u0
+acc:u0:60	ListOpenContextStoredUsers	acc:u0
+acc:u0:99	DebugActivateOpenContextRetention	acc:u0
+acc:u0:100	InitializeApplicationInfoV0	acc:u0
+acc:u0:101	GetBaasAccountManagerForApplication	acc:u0
+acc:u0:102	AuthenticateApplicationAsync	acc:u0
+acc:u0:103	CheckNetworkServiceAvailabilityAsync	acc:u0
+acc:u0:110	StoreSaveDataThumbnail	acc:u0
+acc:u0:111	ClearSaveDataThumbnail	acc:u0
+acc:u0:120	CreateGuestLoginRequest	acc:u0
+acc:u0:130	LoadOpenContext	acc:u0
+acc:u0:131	ListOpenContextStoredUsers	acc:u0
+acc:u0:140	InitializeApplicationInfo	acc:u0
+acc:u0:141	ListQualifiedUsers	acc:u0
+acc:u0:150	IsUserAccountSwitchLocked	acc:u0
+acc:u0:160	InitializeApplicationInfoV2	acc:u0
+acc:u0:IGuestLoginRequest:0	GetSessionId	acc:u0 IGuestLoginRequest
+acc:u0:IGuestLoginRequest:12	GetAccountId	acc:u0 IGuestLoginRequest
+acc:u0:IGuestLoginRequest:13	GetLinkedNintendoAccountId	acc:u0 IGuestLoginRequest
+acc:u0:IGuestLoginRequest:14	GetNickname	acc:u0 IGuestLoginRequest
+acc:u0:IGuestLoginRequest:15	GetProfileImage	acc:u0 IGuestLoginRequest
+acc:u0:IGuestLoginRequest:21	LoadIdTokenCache	acc:u0 IGuestLoginRequest
+acc:u0:IManagerForApplication:0	CheckAvailability	acc:u0 IManagerForApplication
+acc:u0:IManagerForApplication:1	GetAccountId	acc:u0 IManagerForApplication
+acc:u0:IManagerForApplication:2	EnsureIdTokenCacheAsync	acc:u0 IManagerForApplication
+acc:u0:IManagerForApplication:3	LoadIdTokenCacheDeprecated (LoadIdTokenCache)	acc:u0 IManagerForApplication
+acc:u0:IManagerForApplication:4	LoadIdTokenCache	acc:u0 IManagerForApplication
+acc:u0:IManagerForApplication:130	GetNintendoAccountUserResourceCacheForApplication	acc:u0 IManagerForApplication
+acc:u0:IManagerForApplication:150	CreateAuthorizationRequest	acc:u0 IManagerForApplication
+acc:u0:IManagerForApplication:160	StoreOpenContext	acc:u0 IManagerForApplication
+acc:u0:IManagerForApplication:170	LoadNetworkServiceLicenseKindAsync	acc:u0 IManagerForApplication
+acc:u0:IAsyncNetworkServiceLicenseKindContext:0	GetSystemEvent	acc:u0 IAsyncNetworkServiceLicenseKindContext
+acc:u0:IAsyncNetworkServiceLicenseKindContext:1	Cancel	acc:u0 IAsyncNetworkServiceLicenseKindContext
+acc:u0:IAsyncNetworkServiceLicenseKindContext:2	HasDone	acc:u0 IAsyncNetworkServiceLicenseKindContext
+acc:u0:IAsyncNetworkServiceLicenseKindContext:3	GetResult	acc:u0 IAsyncNetworkServiceLicenseKindContext
+acc:u0:IAsyncNetworkServiceLicenseKindContext:100	GetNetworkServiceLicenseKind	acc:u0 IAsyncNetworkServiceLicenseKindContext
+acc:u0:IProfile:0	Get	acc:u0 IProfile
+acc:u0:IProfile:1	GetBase	acc:u0 IProfile
+acc:u0:IProfile:10	GetImageSize	acc:u0 IProfile
+acc:u0:IProfile:11	LoadImage	acc:u0 IProfile
+acc:u0:IAsyncContext:0	GetSystemEvent	acc:u0 IAsyncContext
+acc:u0:IAsyncContext:1	Cancel	acc:u0 IAsyncContext
+acc:u0:IAsyncContext:2	HasDone	acc:u0 IAsyncContext
+acc:u0:IAsyncContext:3	GetResult	acc:u0 IAsyncContext
+acc:u1:*	acc:u1 (service)	acc:u1
+acc:u1:0	GetUserCount	acc:u1
+acc:u1:1	GetUserExistence	acc:u1
+acc:u1:2	ListAllUsers	acc:u1
+acc:u1:3	ListOpenUsers	acc:u1
+acc:u1:4	GetLastOpenedUser	acc:u1
+acc:u1:5	GetProfile	acc:u1
+acc:u1:6	GetProfileDigest	acc:u1
+acc:u1:50	IsUserRegistrationRequestPermitted	acc:u1
+acc:u1:51	TrySelectUserWithoutInteractionDeprecated (#TrySelectUserWithoutInteraction)	acc:u1
+acc:u1:52	TrySelectUserWithoutInteraction	acc:u1
+acc:u1:60	ListOpenContextStoredUsers	acc:u1
+acc:u1:99	DebugActivateOpenContextRetention	acc:u1
+acc:u1:100	GetUserRegistrationNotifier	acc:u1
+acc:u1:101	GetUserStateChangeNotifier	acc:u1
+acc:u1:102	GetBaasAccountManagerForSystemService	acc:u1
+acc:u1:103	GetBaasUserAvailabilityChangeNotifier	acc:u1
+acc:u1:104	GetProfileUpdateNotifier	acc:u1
+acc:u1:105	CheckNetworkServiceAvailabilityAsync	acc:u1
+acc:u1:106	GetProfileSyncNotifier	acc:u1
+acc:u1:110	StoreSaveDataThumbnail	acc:u1
+acc:u1:111	ClearSaveDataThumbnail	acc:u1
+acc:u1:112	LoadSaveDataThumbnail	acc:u1
+acc:u1:113	GetSaveDataThumbnailExistence	acc:u1
+acc:u1:120	ListOpenUsersInApplication	acc:u1
+acc:u1:130	ActivateOpenContextRetention	acc:u1
+acc:u1:140	ListQualifiedUsers	acc:u1
+acc:u1:150	AuthenticateApplicationAsync	acc:u1
+acc:u1:151	EnsureSignedDeviceIdentifierCacheForNintendoAccountAsync	acc:u1
+acc:u1:152	LoadSignedDeviceIdentifierCacheForNintendoAccount	acc:u1
+acc:u1:190	GetUserLastOpenedApplication	acc:u1
+acc:u1:191	UpdateNotificationReceiverInfo (ActivateOpenContextHolder)	acc:u1
+acc:u1:401	GetPinCodeLength	acc:u1
+acc:u1:402	GetPinCode	acc:u1
+acc:u1:403	GetPinCodeParity	acc:u1
+acc:u1:404	VerifyPinCode	acc:u1
+acc:u1:405	IsPinCodeVerificationForbidden	acc:u1
+acc:u1:997	DebugInvalidateTokenCacheForUser	acc:u1
+acc:u1:998	DebugSetUserStateClose	acc:u1
+acc:u1:999	DebugSetUserStateOpen	acc:u1
+acc:u1:IOAuthProcedureForUserRegistration:0	PrepareAsync	acc:u1 IOAuthProcedureForUserRegistration
+acc:u1:IOAuthProcedureForUserRegistration:1	GetRequest	acc:u1 IOAuthProcedureForUserRegistration
+acc:u1:IOAuthProcedureForUserRegistration:2	ApplyResponse	acc:u1 IOAuthProcedureForUserRegistration
+acc:u1:IOAuthProcedureForUserRegistration:3	ApplyResponseAsync	acc:u1 IOAuthProcedureForUserRegistration
+acc:u1:IOAuthProcedureForUserRegistration:10	Suspend	acc:u1 IOAuthProcedureForUserRegistration
+acc:u1:IOAuthProcedureForUserRegistration:100	GetAccountId	acc:u1 IOAuthProcedureForUserRegistration
+acc:u1:IOAuthProcedureForUserRegistration:101	GetLinkedNintendoAccountId	acc:u1 IOAuthProcedureForUserRegistration
+acc:u1:IOAuthProcedureForUserRegistration:102	GetNickname	acc:u1 IOAuthProcedureForUserRegistration
+acc:u1:IOAuthProcedureForUserRegistration:103	GetProfileImage	acc:u1 IOAuthProcedureForUserRegistration
+acc:u1:IOAuthProcedureForUserRegistration:104	GetProfileLargeImage	acc:u1 IOAuthProcedureForUserRegistration
+acc:u1:IOAuthProcedureForUserRegistration:110	RegisterUserAsync	acc:u1 IOAuthProcedureForUserRegistration
+acc:u1:IOAuthProcedureForUserRegistration:111	GetUid	acc:u1 IOAuthProcedureForUserRegistration
+acc:u1:IOAuthProcedureForUserRegistration:200	ApplyResponseForUserCreationAsync	acc:u1 IOAuthProcedureForUserRegistration
+acc:u1:IOAuthProcedureForUserRegistration:205	SuspendAfterApplyResponse	acc:u1 IOAuthProcedureForUserRegistration
+acc:u1:IOAuthProcedureForUserRegistration:210	IsProfileAvailable	acc:u1 IOAuthProcedureForUserRegistration
+acc:u1:IOAuthProcedureForUserRegistration:220	RegisterUserAsyncWithoutProfile	acc:u1 IOAuthProcedureForUserRegistration
+acc:u1:IOAuthProcedureForUserRegistration:221	RegisterUserWithProfileAsync	acc:u1 IOAuthProcedureForUserRegistration
+acc:u1:IOAuthProcedureForUserRegistration:230	RegisterUserWithLargeImageProfileAsync	acc:u1 IOAuthProcedureForUserRegistration
+set:*	set (service)	set
+set:0	GetLanguageCode	set
+set:1	GetAvailableLanguageCodes	set
+set:2	MakeLanguageCode	set
+set:3	GetAvailableLanguageCodeCount	set
+set:4	GetRegionCode	set
+set:5	GetAvailableLanguageCodes2	set
+set:6	GetAvailableLanguageCodeCount2	set
+set:7	GetKeyCodeMap	set
+set:8	GetQuestFlag	set
+set:9	GetKeyCodeMap2	set
+set:10	GetFirmwareVersionForDebug	set
+set:11	GetDeviceNickName	set
+set:12	GetKeyCodeMapByPort	set
+set:17	GetKeyboardLayout	set
+set:sys:*	set:sys (service)	set:sys
+set:sys:0	SetLanguageCode	set:sys
+set:sys:1	SetNetworkSettings	set:sys
+set:sys:2	GetNetworkSettings	set:sys
+set:sys:3	GetFirmwareVersion	set:sys
+set:sys:4	GetFirmwareVersion2	set:sys
+set:sys:5	GetFirmwareVersionDigest	set:sys
+set:sys:7	GetLockScreenFlag	set:sys
+set:sys:8	SetLockScreenFlag	set:sys
+set:sys:9	GetBacklightSettings	set:sys
+set:sys:10	SetBacklightSettings	set:sys
+set:sys:11	SetBluetoothDevicesSettings	set:sys
+set:sys:12	GetBluetoothDevicesSettings	set:sys
+set:sys:13	GetExternalSteadyClockSourceId	set:sys
+set:sys:14	SetExternalSteadyClockSourceId	set:sys
+set:sys:15	GetUserSystemClockContext	set:sys
+set:sys:16	SetUserSystemClockContext	set:sys
+set:sys:17	GetAccountSettings	set:sys
+set:sys:18	SetAccountSettings	set:sys
+set:sys:19	GetAudioVolume	set:sys
+set:sys:20	SetAudioVolume	set:sys
+set:sys:21	GetEulaVersions	set:sys
+set:sys:22	SetEulaVersions	set:sys
+set:sys:23	GetColorSetId	set:sys
+set:sys:24	SetColorSetId	set:sys
+set:sys:25	GetConsoleInformationUploadFlag	set:sys
+set:sys:26	SetConsoleInformationUploadFlag	set:sys
+set:sys:27	GetAutomaticApplicationDownloadFlag	set:sys
+set:sys:28	SetAutomaticApplicationDownloadFlag	set:sys
+set:sys:29	GetNotificationSettings	set:sys
+set:sys:30	SetNotificationSettings	set:sys
+set:sys:31	GetAccountNotificationSettings	set:sys
+set:sys:32	SetAccountNotificationSettings	set:sys
+set:sys:35	GetVibrationMasterVolume	set:sys
+set:sys:36	SetVibrationMasterVolume	set:sys
+set:sys:37	GetSettingsItemValueSize	set:sys
+set:sys:38	GetSettingsItemValue	set:sys
+set:sys:39	GetTvSettings	set:sys
+set:sys:40	SetTvSettings	set:sys
+set:sys:41	GetEdid	set:sys
+set:sys:42	SetEdid	set:sys
+set:sys:43	GetAudioOutputMode	set:sys
+set:sys:44	SetAudioOutputMode	set:sys
+set:sys:45	GetSpeakerAutoMuteFlag (IsForceMuteOnHeadphoneRemoved)	set:sys
+set:sys:46	SetSpeakerAutoMuteFlag (SetForceMuteOnHeadphoneRemoved)	set:sys
+set:sys:47	GetQuestFlag	set:sys
+set:sys:48	SetQuestFlag	set:sys
+set:sys:49	GetDataDeletionSettings	set:sys
+set:sys:50	SetDataDeletionSettings	set:sys
+set:sys:51	GetInitialSystemAppletProgramId	set:sys
+set:sys:52	GetOverlayDispProgramId	set:sys
+set:sys:53	GetDeviceTimeZoneLocationName	set:sys
+set:sys:54	SetDeviceTimeZoneLocationName	set:sys
+set:sys:55	GetWirelessCertificationFileSize	set:sys
+set:sys:56	GetWirelessCertificationFile	set:sys
+set:sys:57	SetRegionCode	set:sys
+set:sys:58	GetNetworkSystemClockContext	set:sys
+set:sys:59	SetNetworkSystemClockContext	set:sys
+set:sys:60	IsUserSystemClockAutomaticCorrectionEnabled	set:sys
+set:sys:61	SetUserSystemClockAutomaticCorrectionEnabled	set:sys
+set:sys:62	GetDebugModeFlag	set:sys
+set:sys:63	GetPrimaryAlbumStorage	set:sys
+set:sys:64	SetPrimaryAlbumStorage	set:sys
+set:sys:65	GetUsb30EnableFlag	set:sys
+set:sys:66	SetUsb30EnableFlag	set:sys
+set:sys:67	GetBatteryLot	set:sys
+set:sys:68	GetSerialNumber	set:sys
+set:sys:69	GetNfcEnableFlag	set:sys
+set:sys:70	SetNfcEnableFlag	set:sys
+set:sys:71	GetSleepSettings	set:sys
+set:sys:72	SetSleepSettings	set:sys
+set:sys:73	GetWirelessLanEnableFlag	set:sys
+set:sys:74	SetWirelessLanEnableFlag	set:sys
+set:sys:75	GetInitialLaunchSettings	set:sys
+set:sys:76	SetInitialLaunchSettings	set:sys
+set:sys:77	GetDeviceNickName	set:sys
+set:sys:78	SetDeviceNickName	set:sys
+set:sys:79	GetProductModel	set:sys
+set:sys:80	GetLdnChannel	set:sys
+set:sys:81	SetLdnChannel	set:sys
+set:sys:82	AcquireTelemetryDirtyFlagEventHandle	set:sys
+set:sys:83	GetTelemetryDirtyFlags	set:sys
+set:sys:84	GetPtmBatteryLot	set:sys
+set:sys:85	SetPtmBatteryLot	set:sys
+set:sys:86	GetPtmFuelGaugeParameter	set:sys
+set:sys:87	SetPtmFuelGaugeParameter	set:sys
+set:sys:88	GetBluetoothEnableFlag	set:sys
+set:sys:89	SetBluetoothEnableFlag	set:sys
+set:sys:90	GetMiiAuthorId	set:sys
+set:sys:91	SetShutdownRtcValue	set:sys
+set:sys:92	GetShutdownRtcValue	set:sys
+set:sys:93	AcquireFatalDirtyFlagEventHandle	set:sys
+set:sys:94	GetFatalDirtyFlags	set:sys
+set:sys:95	GetAutoUpdateEnableFlag	set:sys
+set:sys:96	SetAutoUpdateEnableFlag	set:sys
+set:sys:97	GetNxControllerSettings	set:sys
+set:sys:98	SetNxControllerSettings	set:sys
+set:sys:99	GetBatteryPercentageFlag	set:sys
+set:sys:100	SetBatteryPercentageFlag	set:sys
+set:sys:101	GetExternalRtcResetFlag	set:sys
+set:sys:102	SetExternalRtcResetFlag	set:sys
+set:sys:103	GetUsbFullKeyEnableFlag	set:sys
+set:sys:104	SetUsbFullKeyEnableFlag	set:sys
+set:sys:105	SetExternalSteadyClockInternalOffset	set:sys
+set:sys:106	GetExternalSteadyClockInternalOffset	set:sys
+set:sys:107	GetBacklightSettingsEx	set:sys
+set:sys:108	SetBacklightSettingsEx	set:sys
+set:sys:109	GetHeadphoneVolumeWarningCount	set:sys
+set:sys:110	SetHeadphoneVolumeWarningCount	set:sys
+set:sys:111	GetBluetoothAfhEnableFlag	set:sys
+set:sys:112	SetBluetoothAfhEnableFlag	set:sys
+set:sys:113	GetBluetoothBoostEnableFlag	set:sys
+set:sys:114	SetBluetoothBoostEnableFlag	set:sys
+set:sys:115	GetInRepairProcessEnableFlag	set:sys
+set:sys:116	SetInRepairProcessEnableFlag	set:sys
+set:sys:117	GetHeadphoneVolumeUpdateFlag	set:sys
+set:sys:118	SetHeadphoneVolumeUpdateFlag	set:sys
+set:sys:119	NeedsToUpdateHeadphoneVolume	set:sys
+set:sys:120	GetPushNotificationActivityModeOnSleep	set:sys
+set:sys:121	SetPushNotificationActivityModeOnSleep	set:sys
+set:sys:122	GetServiceDiscoveryControlSettings	set:sys
+set:sys:123	SetServiceDiscoveryControlSettings	set:sys
+set:sys:124	GetErrorReportSharePermission	set:sys
+set:sys:125	SetErrorReportSharePermission	set:sys
+set:sys:126	GetAppletLaunchFlags	set:sys
+set:sys:127	SetAppletLaunchFlags	set:sys
+set:sys:128	GetConsoleSixAxisSensorAccelerationBias	set:sys
+set:sys:129	SetConsoleSixAxisSensorAccelerationBias	set:sys
+set:sys:130	GetConsoleSixAxisSensorAngularVelocityBias	set:sys
+set:sys:131	SetConsoleSixAxisSensorAngularVelocityBias	set:sys
+set:sys:132	GetConsoleSixAxisSensorAccelerationGain	set:sys
+set:sys:133	SetConsoleSixAxisSensorAccelerationGain	set:sys
+set:sys:134	GetConsoleSixAxisSensorAngularVelocityGain	set:sys
+set:sys:135	SetConsoleSixAxisSensorAngularVelocityGain	set:sys
+set:sys:136	GetKeyboardLayout	set:sys
+set:sys:137	SetKeyboardLayout	set:sys
+set:sys:138	GetWebInspectorFlag	set:sys
+set:sys:139	GetAllowedSslHosts	set:sys
+set:sys:140	GetHostFsMountPoint	set:sys
+set:sys:141	GetRequiresRunRepairTimeReviser	set:sys
+set:sys:142	SetRequiresRunRepairTimeReviser	set:sys
+set:sys:143	SetBlePairingSettings	set:sys
+set:sys:144	GetBlePairingSettings	set:sys
+set:sys:145	GetConsoleSixAxisSensorAngularVelocityTimeBias	set:sys
+set:sys:146	SetConsoleSixAxisSensorAngularVelocityTimeBias	set:sys
+set:sys:147	GetConsoleSixAxisSensorAngularAcceleration	set:sys
+set:sys:148	SetConsoleSixAxisSensorAngularAcceleration	set:sys
+set:sys:149	GetRebootlessSystemUpdateVersion	set:sys
+set:sys:150	GetDeviceTimeZoneLocationUpdatedTime	set:sys
+set:sys:151	SetDeviceTimeZoneLocationUpdatedTime	set:sys
+set:sys:152	GetUserSystemClockAutomaticCorrectionUpdatedTime	set:sys
+set:sys:153	SetUserSystemClockAutomaticCorrectionUpdatedTime	set:sys
+set:sys:154	GetAccountOnlineStorageSettings	set:sys
+set:sys:155	SetAccountOnlineStorageSettings	set:sys
+set:sys:156	GetPctlReadyFlag	set:sys
+set:sys:157	SetPctlReadyFlag	set:sys
+set:sys:158	GetAnalogStickUserCalibrationL	set:sys
+set:sys:159	SetAnalogStickUserCalibrationL	set:sys
+set:sys:160	GetAnalogStickUserCalibrationR	set:sys
+set:sys:161	SetAnalogStickUserCalibrationR	set:sys
+set:sys:162	GetPtmBatteryVersion	set:sys
+set:sys:163	SetPtmBatteryVersion	set:sys
+set:sys:164	GetUsb30HostEnableFlag	set:sys
+set:sys:165	SetUsb30HostEnableFlag	set:sys
+set:sys:166	GetUsb30DeviceEnableFlag	set:sys
+set:sys:167	SetUsb30DeviceEnableFlag	set:sys
+set:sys:168	GetThemeId	set:sys
+set:sys:169	SetThemeId	set:sys
+set:sys:170	GetChineseTraditionalInputMethod	set:sys
+set:sys:171	SetChineseTraditionalInputMethod	set:sys
+set:sys:172	GetPtmCycleCountReliability	set:sys
+set:sys:173	SetPtmCycleCountReliability	set:sys
+set:sys:174	GetHomeMenuScheme	set:sys
+set:sys:175	GetThemeSettings	set:sys
+set:sys:176	SetThemeSettings	set:sys
+set:sys:177	GetThemeKey	set:sys
+set:sys:178	SetThemeKey	set:sys
+set:sys:179	GetZoomFlag	set:sys
+set:sys:180	SetZoomFlag	set:sys
+set:sys:181	GetT	set:sys
+set:sys:182	SetT	set:sys
+set:sys:183	GetPlatformRegion	set:sys
+set:sys:184	SetPlatformRegion	set:sys
+set:sys:185	GetHomeMenuSchemeModel	set:sys
+set:sys:186	GetMemoryUsageRateFlag	set:sys
+set:sys:187	GetTouchScreenMode	set:sys
+set:sys:188	SetTouchScreenMode	set:sys
+set:sys:189	GetButtonConfigSettingsFull	set:sys
+set:sys:190	SetButtonConfigSettingsFull	set:sys
+set:sys:191	GetButtonConfigSettingsEmbedded	set:sys
+set:sys:192	SetButtonConfigSettingsEmbedded	set:sys
+set:sys:193	GetButtonConfigSettingsLeft	set:sys
+set:sys:194	SetButtonConfigSettingsLeft	set:sys
+set:sys:195	GetButtonConfigSettingsRight	set:sys
+set:sys:196	SetButtonConfigSettingsRight	set:sys
+set:sys:197	GetButtonConfigRegisteredSettingsEmbedded	set:sys
+set:sys:198	SetButtonConfigRegisteredSettingsEmbedded	set:sys
+set:sys:199	GetButtonConfigRegisteredSettings	set:sys
+set:sys:200	SetButtonConfigRegisteredSettings	set:sys
+set:sys:201	GetFieldTestingFlag	set:sys
+set:sys:202	SetFieldTestingFlag	set:sys
+set:sys:203	GetPanelCrcMode	set:sys
+set:sys:204	SetPanelCrcMode	set:sys
+set:sys:205	GetNxControllerSettingsEx	set:sys
+set:sys:206	SetNxControllerSettingsEx	set:sys
+set:sys:207	GetHearingProtectionSafeguardFlag	set:sys
+set:sys:208	SetHearingProtectionSafeguardFlag	set:sys
+set:sys:209	GetHearingProtectionSafeguardRemainingTime	set:sys
+set:sys:210	SetHearingProtectionSafeguardRemainingTime	set:sys
+set:sys:211	GetWirelessCertificationHtmlFileSize	set:sys
+set:sys:212	GetWirelessCertificationHtmlFile	set:sys
+set:sys:213	GetWirelessCertificationJpegFileSize	set:sys
+set:sys:214	GetWirelessCertificationJpegFile	set:sys
+set:sys:215	GetHighContrastFlag	set:sys
+set:sys:216	SetHighContrastFlag	set:sys
+set:sys:217	GetTextToSpeechFlag	set:sys
+set:sys:218	SetTextToSpeechFlag	set:sys
+set:sys:219	GetTextMagnificationRatio	set:sys
+set:sys:220	SetTextMagnificationRatio	set:sys
+set:sys:221	GetForceMonauralOutputFlag	set:sys
+set:sys:222	SetForceMonauralOutputFlag	set:sys
+set:sys:223	GetUsbAudioVolumeSettings	set:sys
+set:sys:224	SetUsbAudioVolumeSettings	set:sys
+set:sys:225	GetTitleIconKeepFlag	set:sys
+set:sys:226	SetTitleIconKeepFlag	set:sys
+set:sys:227	GetBoldTextFlag	set:sys
+set:sys:228	SetBoldTextFlag	set:sys
+set:sys:229	GetSpeechToTextFlag	set:sys
+set:sys:230	SetSpeechToTextFlag	set:sys
+set:sys:235	GetColorFilterType	set:sys
+set:sys:236	SetColorFilterType	set:sys
+set:sys:237	GetPrioritizedOutputAudioDeviceSettings	set:sys
+set:sys:238	SetPrioritizedOutputAudioDeviceSettings	set:sys
+set:sys:239	GetPrioritizedInputAudioDeviceSettings	set:sys
+set:sys:240	SetPrioritizedInputAudioDeviceSettings	set:sys
+set:sys:241	GetTextToSpeechVoiceTypeForUi	set:sys
+set:sys:242	SetTextToSpeechVoiceTypeForUi	set:sys
+set:sys:243	GetLcdFlags	set:sys
+set:sys:244	SetLcdFlags	set:sys
+set:sys:245	GetTvHdrSettings	set:sys
+set:sys:246	SetTvHdrSettings	set:sys
+set:sys:247	IsColorInversionEnabled	set:sys
+set:sys:248	SetColorInversionEnabled	set:sys
+set:sys:249	GetKeyRemapEnableFlagOnQuickSettings	set:sys
+set:sys:250	SetKeyRemapEnableFlagOnQuickSettings	set:sys
+set:sys:251	GetAccountIdentificationSettings	set:sys
+set:sys:252	SetAccountIdentificationSettings	set:sys
+set:sys:253	GetDeviceLockPinCodeLength	set:sys
+set:sys:254	GetDeviceLockPinCode	set:sys
+set:sys:255	SetDeviceLockPinCode	set:sys
+set:sys:256	GetDeviceLockEnableFlag	set:sys
+set:sys:257	GetDeviceLockStartPenaltyTime	set:sys
+set:sys:258	SetDeviceLockStartPenaltyTime	set:sys
+set:sys:259	GetDeviceLockErrorCount	set:sys
+set:sys:260	SetDeviceLockErrorCount	set:sys
+set:sys:261	GetBatteryCareModeEnableFlag	set:sys
+set:sys:262	SetBatteryCareModeEnableFlag	set:sys
+set:sys:263	AcquireVphymDirtyFlagEventHandle	set:sys
+set:sys:264	GetVphymDirtyFlags	set:sys
+set:sys:265	GetInitialLaunchSettings	set:sys
+set:sys:266	SetInitialLaunchSettings	set:sys
+set:sys:267	GetManufacturingTimeStamp	set:sys
+set:sys:268	SetManufacturingTimeStamp	set:sys
+set:sys:269	GetInputNoiseReductionForCommunicationFlag	set:sys
+set:sys:270	SetInputNoiseReductionForCommunicationFlag	set:sys
+set:sys:271	GetChatTranscriptionSettings	set:sys
+set:sys:272	SetChatTranscriptionSettings	set:sys
+set:sys:273	GetBuiltInMicrophoneGain	set:sys
+set:sys:274	SetBuiltInMicrophoneGain	set:sys
+set:sys:275	GetBuiltInMicrophoneJackGain	set:sys
+set:sys:276	SetBuiltInMicrophoneJackGain	set:sys
+set:sys:277	GetUsbAudioInputDeviceGainSettings	set:sys
+set:sys:278	SetUsbAudioInputDeviceGainSettings	set:sys
+set:sys:279	SetBluetoothStackFlag	set:sys
+set:sys:280	SetHidDebugOcdUsbFlag	set:sys
+set:sys:281	SetHidDebugRailFlag	set:sys
+set:sys:282	ConvertToProductModel	set:sys
+set:sys:283	ConvertToProductModelName	set:sys
+set:sys:284	GetSaveDataPurgedForRepairFlag	set:sys
+set:sys:285	SetSaveDataPurgedForRepairFlag	set:sys
+set:sys:286	GetAppletParameterSet	set:sys
+set:sys:287	SetAppletParameterSet	set:sys
+set:sys:288	BindChatTranscriptionSettingsChangedEvent	set:sys
+set:sys:289	GetDefaultAccountIdentificationFlagSet	set:sys
+set:sys:290	GetMouseEnableFlag	set:sys
+set:sys:291	SetMouseEnableFlag	set:sys
+set:sys:292	GetTextToSpeechVoiceVolume	set:sys
+set:sys:293	SetTextToSpeechVoiceVolume	set:sys
+set:sys:294	GetTextToSpeechVoiceSpeed	set:sys
+set:sys:295	SetTextToSpeechVoiceSpeed	set:sys
+set:sys:296	GetSleepSettingsEx	set:sys
+set:sys:297	SetSleepSettingsEx	set:sys
+set:sys:298	GetMousePointerSpeedScale	set:sys
+set:sys:299	SetMousePointerSpeedScale	set:sys
+set:sys:300	AcquirePushNotificationDirtyFlagEventHandle	set:sys
+set:sys:301	GetPushNotificationDirtyFlags	set:sys
+set:sys:302	GetTvHdrSettingsEx	set:sys
+set:sys:303	SetTvHdrSettingsEx	set:sys
+set:sys:304	GetOunceProControllerMicrophoneJackGain	set:sys
+set:sys:305	SetOunceProControllerMicrophoneJackGain	set:sys
+set:sys:306	GetPinCodeReregistrationGuideAccounts	set:sys
+set:sys:307	SetPinCodeReregistrationGuideAccounts	set:sys
+set:sys:308	GetChatTranscriptionSettings	set:sys
+set:sys:309	SetChatTranscriptionSettings	set:sys
+set:sys:310	GetDeviceLockPinCodeLsbParity	set:sys
+set:sys:311	VerifyDeviceLockPinCode	set:sys
+set:sys:312	GetDeviceLockVeificationForbiddenFlag	set:sys
+set:sys:315	GetHttpAuthConfigs	set:sys
+set:sys:319	GetAccountUserSettings	set:sys
+set:sys:320	SetAccountUserSettings	set:sys
+set:sys:321	GetDefaultAccountUserSettings	set:sys
+set:sys:324	GetPtmQhClearCount	set:sys
+set:sys:325	SetPtmQhClearCount	set:sys
+set:sys:326	GetAirPlaneModeRestoreFlagSet	set:sys
+set:sys:327	SetAirPlaneModeRestoreFlagSet	set:sys
+set:sys:328	DeleteSettingsPerAccount	set:sys
+set:sys:335	GetPtmChargeTimerExpiredCount	set:sys
+set:sys:336	SetPtmChargeTimerExpiredCount	set:sys
+time:u:*	time:u (service)	time:u
+time:u:0	GetStandardUserSystemClock	time:u
+time:u:1	GetStandardNetworkSystemClock	time:u
+time:u:2	GetStandardSteadyClock	time:u
+time:u:3	GetTimeZoneService	time:u
+time:u:4	GetStandardLocalSystemClock	time:u
+time:u:5	GetEphemeralNetworkSystemClock	time:u
+time:u:20	GetSharedMemoryNativeHandle	time:u
+time:u:30	GetStandardNetworkClockOperationEventReadableHandle	time:u
+time:u:31	GetEphemeralNetworkClockOperationEventReadableHandle	time:u
+time:u:50	SetStandardSteadyClockInternalOffset	time:u
+time:u:51	GetStandardSteadyClockRtcValue	time:u
+time:u:100	IsStandardUserSystemClockAutomaticCorrectionEnabled	time:u
+time:u:101	SetStandardUserSystemClockAutomaticCorrectionEnabled	time:u
+time:u:102	GetStandardUserSystemClockInitialYear	time:u
+time:u:200	IsStandardNetworkSystemClockAccuracySufficient	time:u
+time:u:201	GetStandardUserSystemClockAutomaticCorrectionUpdatedTime	time:u
+time:u:300	CalculateMonotonicSystemClockBaseTimePoint	time:u
+time:u:400	GetClockSnapshot	time:u
+time:u:401	GetClockSnapshotFromSystemClockContext	time:u
+time:u:500	CalculateStandardUserSystemClockDifferenceByUser	time:u
+time:u:501	CalculateSpanBetween	time:u
+time:u:600	GetInitialLaunchEndTime	time:u
+time:u:601	NotifyInitialLaunchSettingsDone	time:u
+time:u:ISteadyClock:0	GetCurrentTimePoint	time:u ISteadyClock
+time:u:ISteadyClock:2	GetTestOffset	time:u ISteadyClock
+time:u:ISteadyClock:3	SetTestOffset	time:u ISteadyClock
+time:u:ISteadyClock:100	GetRtcValue	time:u ISteadyClock
+time:u:ISteadyClock:101	IsRtcResetDetected	time:u ISteadyClock
+time:u:ISteadyClock:102	GetSetupResultValue	time:u ISteadyClock
+time:u:ISteadyClock:200	GetInternalOffset	time:u ISteadyClock
+time:u:ISteadyClock:201	SetInternalOffset	time:u ISteadyClock
+time:u:ISystemClock:0	GetCurrentTime	time:u ISystemClock
+time:u:ISystemClock:1	SetCurrentTime	time:u ISystemClock
+time:u:ISystemClock:2	GetSystemClockContext	time:u ISystemClock
+time:u:ISystemClock:3	SetSystemClockContext	time:u ISystemClock
+time:u:ISystemClock:4	GetOperationEventReadableHandle	time:u ISystemClock
+time:u:ITimeZoneService:0	GetDeviceLocationName	time:u ITimeZoneService
+time:u:ITimeZoneService:1	SetDeviceLocationName	time:u ITimeZoneService
+time:u:ITimeZoneService:2	GetTotalLocationNameCount	time:u ITimeZoneService
+time:u:ITimeZoneService:3	LoadLocationNameList	time:u ITimeZoneService
+time:u:ITimeZoneService:4	LoadTimeZoneRule	time:u ITimeZoneService
+time:u:ITimeZoneService:5	GetTimeZoneRuleVersion	time:u ITimeZoneService
+time:u:ITimeZoneService:6	GetDeviceLocationNameAndUpdatedTime	time:u ITimeZoneService
+time:u:ITimeZoneService:7	SetDeviceLocationNameWithTimeZoneRule	time:u ITimeZoneService
+time:u:ITimeZoneService:8	ParseTimeZoneBinary	time:u ITimeZoneService
+time:u:ITimeZoneService:20	GetDeviceLocationNameOperationEventReadableHandle	time:u ITimeZoneService
+time:u:ITimeZoneService:100	ToCalendarTime	time:u ITimeZoneService
+time:u:ITimeZoneService:101	ToCalendarTimeWithMyRule	time:u ITimeZoneService
+time:u:ITimeZoneService:201	ToPosixTime	time:u ITimeZoneService
+time:u:ITimeZoneService:202	ToPosixTimeWithMyRule	time:u ITimeZoneService
+pl:u:*	pl:u (service)	pl:u
+pl:u:0	RequestLoad	pl:u
+pl:u:1	GetLoadState	pl:u
+pl:u:2	GetSize	pl:u
+pl:u:3	GetSharedMemoryAddressOffset	pl:u
+pl:u:4	GetSharedMemoryNativeHandle	pl:u
+pl:u:5	GetSharedFontInOrderOfPriority	pl:u
+pl:u:6	GetSharedFontInOrderOfPriorityForSystem	pl:u
+pl:u:2000	Cmd2000	pl:u
+pl:u:2010	Cmd2010	pl:u
+pl:u:2020	Cmd2020	pl:u
+pl:u:2100	OpenFont. Returns an #(Switch 2) IFontService.	pl:u
+notif:a:*	notif:a (service)	notif:a
+notif:a:500	RegisterAlarmSetting	notif:a
+notif:a:510	UpdateAlarmSetting	notif:a
+notif:a:520	ListAlarmSettings	notif:a
+notif:a:530	LoadApplicationParameter	notif:a
+notif:a:540	DeleteAlarmSetting	notif:a
+notif:a:1000	Initialize	notif:a
+ectx:aw:*	ectx:aw (service)	ectx:aw
+ectx:aw:0	CreateContextRegistrar	ectx:aw
+ectx:aw:1	CommitContext	ectx:aw
+aoc:u:*	aoc:u (service)	aoc:u
+aoc:u:0	CountAddOnContentByApplicationId	aoc:u
+aoc:u:1	ListAddOnContentByApplicationId	aoc:u
+aoc:u:2	CountAddOnContent	aoc:u
+aoc:u:3	ListAddOnContent	aoc:u
+aoc:u:4	GetAddOnContentBaseIdByApplicationId	aoc:u
+aoc:u:5	GetAddOnContentBaseId	aoc:u
+aoc:u:6	PrepareAddOnContentByApplicationId	aoc:u
+aoc:u:7	PrepareAddOnContent	aoc:u
+aoc:u:8	GetAddOnContentListChangedEvent	aoc:u
+aoc:u:9	GetAddOnContentLostErrorCode	aoc:u
+aoc:u:10	GetAddOnContentListChangedEventWithProcessId	aoc:u
+aoc:u:11	NotifyMountAddOnContent	aoc:u
+aoc:u:12	NotifyUnmountAddOnContent	aoc:u
+aoc:u:13	IsAddOnContentMountedForDebug	aoc:u
+aoc:u:50	CheckAddOnContentMountStatus	aoc:u
+aoc:u:100	CreateEcPurchasedEventManager	aoc:u
+aoc:u:101	CreatePermanentEcPurchasedEventManager	aoc:u
+aoc:u:110	CreateContentsServiceManager	aoc:u
+aoc:u:200	SetRequiredAddOnContentsOnContentsAvailabilityTransition	aoc:u
+aoc:u:300	SetupHostAddOnContent	aoc:u
+aoc:u:301	GetRegisteredAddOnContentPath	aoc:u
+aoc:u:302	UpdateCachedList	aoc:u
+aoc:u:IPurchaseEventManager:0	SetDefaultDeliveryTarget	aoc:u IPurchaseEventManager
+aoc:u:IPurchaseEventManager:1	SetDeliveryTarget	aoc:u IPurchaseEventManager
+aoc:u:IPurchaseEventManager:2	GetPurchasedEventReadableHandle	aoc:u IPurchaseEventManager
+aoc:u:IPurchaseEventManager:3	PopPurchasedProductInfo	aoc:u IPurchaseEventManager
+aoc:u:IPurchaseEventManager:4	PopPurchasedProductInfoWithUid	aoc:u IPurchaseEventManager
+aoc:u:IContentsServiceManager:0	RequestContentsAuthorizationTokenDeprecated (#RequestContentsAuthorizationToken)	aoc:u IContentsServiceManager
+aoc:u:IContentsServiceManager:1	RequestContentsAuthorizationToken	aoc:u IContentsServiceManager
+aoc:u:IAsyncData:0	GetSize	aoc:u IAsyncData
+aoc:u:IAsyncData:1	Get	aoc:u IAsyncData
+aoc:u:IAsyncData:2	Cancel	aoc:u IAsyncData
+nifm:u:*	nifm:u (service)	nifm:u
+nifm:u:4	CreateGeneralServiceOld (CreateGeneralService)	nifm:u
+nifm:u:5	CreateGeneralService	nifm:u
+nifm:u:IGeneralService:1	GetClientId	nifm:u IGeneralService
+nifm:u:IGeneralService:2	CreateScanRequest	nifm:u IGeneralService
+nifm:u:IGeneralService:4	CreateRequest	nifm:u IGeneralService
+nifm:u:IGeneralService:5	GetCurrentNetworkProfile	nifm:u IGeneralService
+nifm:u:IGeneralService:6	EnumerateNetworkInterfaces	nifm:u IGeneralService
+nifm:u:IGeneralService:7	EnumerateNetworkProfiles	nifm:u IGeneralService
+nifm:u:IGeneralService:8	GetNetworkProfile	nifm:u IGeneralService
+nifm:u:IGeneralService:9	SetNetworkProfile	nifm:u IGeneralService
+nifm:u:IGeneralService:10	RemoveNetworkProfile	nifm:u IGeneralService
+nifm:u:IGeneralService:11	GetScanDataOld (GetScanData)	nifm:u IGeneralService
+nifm:u:IGeneralService:12	GetCurrentIpAddress	nifm:u IGeneralService
+nifm:u:IGeneralService:13	GetCurrentAccessPointOld (GetCurrentAccessPoint)	nifm:u IGeneralService
+nifm:u:IGeneralService:14	CreateTemporaryNetworkProfile	nifm:u IGeneralService
+nifm:u:IGeneralService:15	GetCurrentIpConfigInfo	nifm:u IGeneralService
+nifm:u:IGeneralService:16	SetWirelessCommunicationEnabled	nifm:u IGeneralService
+nifm:u:IGeneralService:17	IsWirelessCommunicationEnabled	nifm:u IGeneralService
+nifm:u:IGeneralService:18	GetInternetConnectionStatus	nifm:u IGeneralService
+nifm:u:IGeneralService:19	SetEthernetCommunicationEnabled	nifm:u IGeneralService
+nifm:u:IGeneralService:20	IsEthernetCommunicationEnabled	nifm:u IGeneralService
+nifm:u:IGeneralService:21	IsAnyInternetRequestAccepted	nifm:u IGeneralService
+nifm:u:IGeneralService:22	IsAnyForegroundRequestAccepted	nifm:u IGeneralService
+nifm:u:IGeneralService:23	PutToSleep	nifm:u IGeneralService
+nifm:u:IGeneralService:24	WakeUp	nifm:u IGeneralService
+nifm:u:IGeneralService:25	GetSsidListVersion	nifm:u IGeneralService
+nifm:u:IGeneralService:26	SetExclusiveClient	nifm:u IGeneralService
+nifm:u:IGeneralService:27	GetDefaultIpSetting	nifm:u IGeneralService
+nifm:u:IGeneralService:28	SetDefaultIpSetting	nifm:u IGeneralService
+nifm:u:IGeneralService:29	SetWirelessCommunicationEnabledForTest	nifm:u IGeneralService
+nifm:u:IGeneralService:30	SetEthernetCommunicationEnabledForTest	nifm:u IGeneralService
+nifm:u:IGeneralService:31	GetTelemetorySystemEventReadableHandle	nifm:u IGeneralService
+nifm:u:IGeneralService:32	GetTelemetryInfo	nifm:u IGeneralService
+nifm:u:IGeneralService:33	ConfirmSystemAvailability	nifm:u IGeneralService
+nifm:u:IGeneralService:34	SetBackgroundRequestEnabled	nifm:u IGeneralService
+nifm:u:IGeneralService:35	GetScanData	nifm:u IGeneralService
+nifm:u:IGeneralService:36	GetCurrentAccessPoint	nifm:u IGeneralService
+nifm:u:IGeneralService:37	Shutdown	nifm:u IGeneralService
+nifm:u:IGeneralService:38	GetAllowedChannels	nifm:u IGeneralService
+nifm:u:IGeneralService:39	NotifyApplicationSuspended	nifm:u IGeneralService
+nifm:u:IGeneralService:40	SetAcceptableNetworkTypeFlag	nifm:u IGeneralService
+nifm:u:IGeneralService:41	GetAcceptableNetworkTypeFlag	nifm:u IGeneralService
+nifm:u:IGeneralService:42	NotifyConnectionStateChanged	nifm:u IGeneralService
+nifm:u:IGeneralService:43	SetWowlDelayedWakeTime	nifm:u IGeneralService
+nifm:u:IGeneralService:44	IsWiredConnectionAvailable	nifm:u IGeneralService
+nifm:u:IGeneralService:45	IsNetworkEmulationFeatureEnabled	nifm:u IGeneralService
+nifm:u:IGeneralService:46	SelectActiveNetworkEmulationProfileIdForDebug	nifm:u IGeneralService
+nifm:u:IGeneralService:47	GetScanData	nifm:u IGeneralService
+nifm:u:IGeneralService:48	ResetActiveNetworkEmulationProfileId	nifm:u IGeneralService
+nifm:u:IGeneralService:49	GetActiveNetworkEmulationProfileId	nifm:u IGeneralService
+nifm:u:IGeneralService:50	IsRewriteFeatureEnabled	nifm:u IGeneralService
+nifm:u:IGeneralService:51	CreateRewriteRule	nifm:u IGeneralService
+nifm:u:IGeneralService:52	DestroyRewriteRule	nifm:u IGeneralService
+nifm:u:IGeneralService:53	IsActiveNetworkEmulationProfileIdSelected	nifm:u IGeneralService
+nifm:u:IGeneralService:54	SelectDefaultNetworkEmulationProfileId	nifm:u IGeneralService
+nifm:u:IGeneralService:55	GetDefaultNetworkEmulationProfileId	nifm:u IGeneralService
+nifm:u:IGeneralService:56	GetNetworkEmulationProfile	nifm:u IGeneralService
+nifm:u:IGeneralService:57	SetWowlTcpKeepAliveTimeout	nifm:u IGeneralService
+nifm:u:IScanRequest:0	Submit	nifm:u IScanRequest
+nifm:u:IScanRequest:1	IsProcessing	nifm:u IScanRequest
+nifm:u:IScanRequest:2	GetResult	nifm:u IScanRequest
+nifm:u:IScanRequest:3	GetSystemEventReadableHandle	nifm:u IScanRequest
+nifm:u:IScanRequest:4	SetChannels	nifm:u IScanRequest
+nifm:u:IScanRequest:5	Cancel	nifm:u IScanRequest
+nifm:u:IRequest:0	GetRequestState	nifm:u IRequest
+nifm:u:IRequest:1	GetResult	nifm:u IRequest
+nifm:u:IRequest:2	GetSystemEventReadableHandles	nifm:u IRequest
+nifm:u:IRequest:3	Cancel	nifm:u IRequest
+nifm:u:IRequest:4	Submit	nifm:u IRequest
+nifm:u:IRequest:5	SetRequirement	nifm:u IRequest
+nifm:u:IRequest:6	SetRequirementPreset	nifm:u IRequest
+nifm:u:IRequest:8	SetPriority	nifm:u IRequest
+nifm:u:IRequest:9	SetNetworkProfileId	nifm:u IRequest
+nifm:u:IRequest:10	SetRejectable	nifm:u IRequest
+nifm:u:IRequest:11	SetConnectionConfirmationOption	nifm:u IRequest
+nifm:u:IRequest:12	SetPersistent	nifm:u IRequest
+nifm:u:IRequest:13	SetInstant	nifm:u IRequest
+nifm:u:IRequest:14	SetSustainable	nifm:u IRequest
+nifm:u:IRequest:15	SetRawPriority	nifm:u IRequest
+nifm:u:IRequest:16	SetGreedy	nifm:u IRequest
+nifm:u:IRequest:17	SetSharable	nifm:u IRequest
+nifm:u:IRequest:18	SetRequirementByRevision	nifm:u IRequest
+nifm:u:IRequest:19	GetRequirement	nifm:u IRequest
+nifm:u:IRequest:20	GetRevision	nifm:u IRequest
+nifm:u:IRequest:21	GetAppletInfo	nifm:u IRequest
+nifm:u:IRequest:22	GetAdditionalInfo	nifm:u IRequest
+nifm:u:IRequest:23	SetKeptInSleep	nifm:u IRequest
+nifm:u:IRequest:24	RegisterSocketDescriptor	nifm:u IRequest
+nifm:u:IRequest:25	Cmd25	nifm:u IRequest
+nifm:u:IRequest:26	GetNetworkAccessStatus	nifm:u IRequest
+nifm:u:INetworkProfile:0	Update	nifm:u INetworkProfile
+nifm:u:INetworkProfile:1	PersistOld (Persist)	nifm:u INetworkProfile
+nifm:u:INetworkProfile:2	Persist	nifm:u INetworkProfile
+bsd:u:*	bsd:u (service)	bsd:u
+bsd:u:0	RegisterClient	bsd:u
+bsd:u:1	StartMonitoring	bsd:u
+bsd:u:2	Socket	bsd:u
+bsd:u:3	SocketExempt	bsd:u
+bsd:u:4	Open	bsd:u
+bsd:u:5	Select	bsd:u
+bsd:u:6	Poll	bsd:u
+bsd:u:7	Sysctl	bsd:u
+bsd:u:8	Recv	bsd:u
+bsd:u:9	RecvFrom	bsd:u
+bsd:u:10	Send	bsd:u
+bsd:u:11	SendTo	bsd:u
+bsd:u:12	Accept	bsd:u
+bsd:u:13	Bind	bsd:u
+bsd:u:14	Connect	bsd:u
+bsd:u:15	GetPeerName	bsd:u
+bsd:u:16	GetSockName	bsd:u
+bsd:u:17	GetSockOpt	bsd:u
+bsd:u:18	Listen	bsd:u
+bsd:u:19	Ioctl	bsd:u
+bsd:u:20	Fcntl	bsd:u
+bsd:u:21	SetSockOpt	bsd:u
+bsd:u:22	Shutdown	bsd:u
+bsd:u:23	ShutdownAllSockets	bsd:u
+bsd:u:24	Write	bsd:u
+bsd:u:25	Read	bsd:u
+bsd:u:26	Close	bsd:u
+bsd:u:27	DuplicateSocket	bsd:u
+bsd:u:28	GetResourceStatistics	bsd:u
+bsd:u:29	RecvMMsg	bsd:u
+bsd:u:30	SendMMsg	bsd:u
+bsd:u:31	EventFd	bsd:u
+bsd:u:32	RegisterResourceStatisticsName	bsd:u
+bsd:u:33	RegisterClientShared	bsd:u
+bsd:u:34	GetSocketStatistics	bsd:u
+bsd:u:35	NifIoctl	bsd:u
+bsd:u:36	Cmd36	bsd:u
+bsd:u:37	SetSocketBufferAttribute	bsd:u
+bsd:u:38	Cmd38	bsd:u
+bsd:u:39	NoSfEventFd	bsd:u
+bsd:u:40	ShutdownAllSockets	bsd:u
+bsd:u:41	Cmd41	bsd:u
+bsd:u:42	SendMMsgNoMem	bsd:u
+bsd:u:43	RecvMMsgNoMem	bsd:u
+bsd:u:44	Cmd44	bsd:u
+bsd:u:200	SetThreadCoreMask	bsd:u
+bsd:u:201	GetThreadCoreMask	bsd:u
+sfdnsres:*	sfdnsres (service)	sfdnsres
+sfdnsres:0	SetDnsAddressesPrivateRequest	sfdnsres
+sfdnsres:1	GetDnsAddressPrivateRequest	sfdnsres
+sfdnsres:2	GetHostByNameRequest	sfdnsres
+sfdnsres:3	GetHostByAddrRequest	sfdnsres
+sfdnsres:4	GetHostStringErrorRequest	sfdnsres
+sfdnsres:5	GetGaiStringErrorRequest	sfdnsres
+sfdnsres:6	GetAddrInfoRequest	sfdnsres
+sfdnsres:7	GetNameInfoRequest	sfdnsres
+sfdnsres:8	GetCancelHandleRequest	sfdnsres
+sfdnsres:9	CancelRequest	sfdnsres
+sfdnsres:10	GetHostByNameRequestWithOptions	sfdnsres
+sfdnsres:11	GetHostByAddrRequestWithOptions	sfdnsres
+sfdnsres:12	GetAddrInfoRequestWithOptions	sfdnsres
+sfdnsres:13	GetNameInfoRequestWithOptions	sfdnsres
+sfdnsres:14	ResolverSetOptionRequest	sfdnsres
+sfdnsres:15	ResolverGetOptionRequest	sfdnsres
+sfdnsres:16	ReportTelemetry	sfdnsres
+sfdnsres:100	QueryAddrInfoRequestWithOptions	sfdnsres
+sfdnsres:101	QueryNameInfoRequestWithOptions	sfdnsres
+sfdnsres:102	FetchAddrInfoRequestWithOptions	sfdnsres
+sfdnsres:103	FetchNameInfoRequestWithOptions	sfdnsres
+sfdnsres:104	CancelQuery	sfdnsres
+nsd:u:*	nsd:u (service)	nsd:u
+nsd:u:5	GetSettingUrl	nsd:u
+nsd:u:10	GetSettingName	nsd:u
+nsd:u:11	GetEnvironmentIdentifier	nsd:u
+nsd:u:12	GetDeviceId	nsd:u
+nsd:u:13	DeleteSettings	nsd:u
+nsd:u:14	ImportSettings	nsd:u
+nsd:u:15	SetChangeEnvironmentIdentifierDisabled	nsd:u
+nsd:u:20	Resolve	nsd:u
+nsd:u:21	ResolveEx	nsd:u
+nsd:u:30	GetNasServiceSetting	nsd:u
+nsd:u:31	GetNasServiceSettingEx	nsd:u
+nsd:u:40	GetNasRequestFqdn	nsd:u
+nsd:u:41	GetNasRequestFqdnEx	nsd:u
+nsd:u:42	GetNasApiFqdn	nsd:u
+nsd:u:43	GetNasApiFqdnEx	nsd:u
+nsd:u:50	GetCurrentSetting	nsd:u
+nsd:u:51	WriteTestParameter	nsd:u
+nsd:u:52	ReadTestParameter	nsd:u
+nsd:u:60	ReadSaveDataFromFsForTest	nsd:u
+nsd:u:61	WriteSaveDataToFsForTest	nsd:u
+nsd:u:62	DeleteSaveDataOfFsForTest	nsd:u
+nsd:u:63	IsChangeEnvironmentIdentifierDisabled	nsd:u
+nsd:u:64	SetWithoutDomainExchangeFqdns	nsd:u
+nsd:u:100	GetApplicationServerEnvironmentType	nsd:u
+nsd:u:101	SetApplicationServerEnvironmentType	nsd:u
+nsd:u:102	DeleteApplicationServerEnvironmentType	nsd:u
+ssl:*	ssl (service)	ssl
+ssl:0	CreateContext	ssl
+ssl:1	GetContextCount	ssl
+ssl:2	GetCertificates	ssl
+ssl:3	GetCertificateBufSize	ssl
+ssl:4	DebugIoctl	ssl
+ssl:5	SetInterfaceVersion	ssl
+ssl:6	FlushSessionCache	ssl
+ssl:7	SetDebugOption	ssl
+ssl:8	GetDebugOption	ssl
+ssl:9	ClearTls12FallbackFlag	ssl
+ssl:10	GetCertificateByIndex	ssl
+ssl:11	GetTrustedCertificateCount	ssl
+ssl:ISslContext:0	SetOption	ssl ISslContext
+ssl:ISslContext:1	GetOption	ssl ISslContext
+ssl:ISslContext:2	CreateConnection	ssl ISslContext
+ssl:ISslContext:3	GetConnectionCount	ssl ISslContext
+ssl:ISslContext:4	ImportServerPki	ssl ISslContext
+ssl:ISslContext:5	ImportClientPki	ssl ISslContext
+ssl:ISslContext:6	RemoveServerPki	ssl ISslContext
+ssl:ISslContext:7	RemoveClientPki	ssl ISslContext
+ssl:ISslContext:8	RegisterInternalPki	ssl ISslContext
+ssl:ISslContext:9	AddPolicyOid	ssl ISslContext
+ssl:ISslContext:10	ImportCrl	ssl ISslContext
+ssl:ISslContext:11	RemoveCrl	ssl ISslContext
+ssl:ISslContext:12	ImportClientCertKeyPki	ssl ISslContext
+ssl:ISslContext:13	GeneratePrivateKeyAndCert	ssl ISslContext
+ssl:ISslConnection:0	SetSocketDescriptor	ssl ISslConnection
+ssl:ISslConnection:1	SetHostName	ssl ISslConnection
+ssl:ISslConnection:2	SetVerifyOption	ssl ISslConnection
+ssl:ISslConnection:3	SetIoMode	ssl ISslConnection
+ssl:ISslConnection:4	GetSocketDescriptor	ssl ISslConnection
+ssl:ISslConnection:5	GetHostName	ssl ISslConnection
+ssl:ISslConnection:6	GetVerifyOption	ssl ISslConnection
+ssl:ISslConnection:7	GetIoMode	ssl ISslConnection
+ssl:ISslConnection:8	DoHandshake	ssl ISslConnection
+ssl:ISslConnection:9	DoHandshakeGetServerCert	ssl ISslConnection
+ssl:ISslConnection:10	Read	ssl ISslConnection
+ssl:ISslConnection:11	Write	ssl ISslConnection
+ssl:ISslConnection:12	Pending	ssl ISslConnection
+ssl:ISslConnection:13	Peek	ssl ISslConnection
+ssl:ISslConnection:14	Poll	ssl ISslConnection
+ssl:ISslConnection:15	GetVerifyCertError	ssl ISslConnection
+ssl:ISslConnection:16	GetNeededServerCertBufferSize	ssl ISslConnection
+ssl:ISslConnection:17	SetSessionCacheMode	ssl ISslConnection
+ssl:ISslConnection:18	GetSessionCacheMode	ssl ISslConnection
+ssl:ISslConnection:19	FlushSessionCache	ssl ISslConnection
+ssl:ISslConnection:20	SetRenegotiationMode	ssl ISslConnection
+ssl:ISslConnection:21	GetRenegotiationMode	ssl ISslConnection
+ssl:ISslConnection:22	SetOption	ssl ISslConnection
+ssl:ISslConnection:23	GetOption	ssl ISslConnection
+ssl:ISslConnection:24	GetVerifyCertErrors	ssl ISslConnection
+ssl:ISslConnection:25	GetCipherInfo	ssl ISslConnection
+ssl:ISslConnection:26	SetNextAlpnProto	ssl ISslConnection
+ssl:ISslConnection:27	GetNextAlpnProto	ssl ISslConnection
+ssl:ISslConnection:28	SetDtlsSocketDescriptor	ssl ISslConnection
+ssl:ISslConnection:29	GetDtlsHandshakeTimeout	ssl ISslConnection
+ssl:ISslConnection:30	SetPrivateOption	ssl ISslConnection
+ssl:ISslConnection:31	SetSrtpCiphers	ssl ISslConnection
+ssl:ISslConnection:32	GetSrtpCipher	ssl ISslConnection
+ssl:ISslConnection:33	ExportKeyingMaterial	ssl ISslConnection
+ssl:ISslConnection:34	SetIoTimeout	ssl ISslConnection
+ssl:ISslConnection:35	GetIoTimeout	ssl ISslConnection
+ssl:ISslConnection:36	GetSessionTicket	ssl ISslConnection
+ssl:ISslConnection:37	SetSessionTicket	ssl ISslConnection
+friend:u:*	friend:u (service)	friend:u
+friend:u:0	CreateFriendService	friend:u
+friend:u:1	CreateNotificationService	friend:u
+friend:u:2	CreateDaemonSuspendSessionService	friend:u
+friend:u:IFriendService:0	GetCompletionEvent	friend:u IFriendService
+friend:u:IFriendService:1	Cancel	friend:u IFriendService
+friend:u:IFriendService:10100	GetFriendListIds	friend:u IFriendService
+friend:u:IFriendService:10101	GetFriendList	friend:u IFriendService
+friend:u:IFriendService:10102	UpdateFriendInfo	friend:u IFriendService
+friend:u:IFriendService:10110	GetFriendProfileImage	friend:u IFriendService
+friend:u:IFriendService:10111	GetFriendProfileImageWithImageSize	friend:u IFriendService
+friend:u:IFriendService:10120	CheckFriendListAvailability (IsFriendListCacheAvailable)	friend:u IFriendService
+friend:u:IFriendService:10121	EnsureFriendListAvailable	friend:u IFriendService
+friend:u:IFriendService:10200	SendFriendRequestForApplication	friend:u IFriendService
+friend:u:IFriendService:10211	AddFacedFriendRequestForApplication	friend:u IFriendService
+friend:u:IFriendService:10400	GetBlockedUserListIds	friend:u IFriendService
+friend:u:IFriendService:10420	CheckBlockedUserListAvailability (IsBlockedUserListCacheAvailable)	friend:u IFriendService
+friend:u:IFriendService:10421	EnsureBlockedUserListAvailable	friend:u IFriendService
+friend:u:IFriendService:10500	GetProfileListLegacyV1 (GetProfileList)	friend:u IFriendService
+friend:u:IFriendService:10501	GetProfileListLegacyV2 (GetProfileListV2)	friend:u IFriendService
+friend:u:IFriendService:10502	GetProfileListV1	friend:u IFriendService
+friend:u:IFriendService:10503	GetProfileListV2	friend:u IFriendService
+friend:u:IFriendService:10600	DeclareOpenOnlinePlaySession	friend:u IFriendService
+friend:u:IFriendService:10601	DeclareCloseOnlinePlaySession	friend:u IFriendService
+friend:u:IFriendService:10610	UpdateUserPresence	friend:u IFriendService
+friend:u:IFriendService:10700	GetPlayHistoryRegistrationKey	friend:u IFriendService
+friend:u:IFriendService:10701	GetPlayHistoryRegistrationKeyWithNetworkServiceAccountId	friend:u IFriendService
+friend:u:IFriendService:10702	AddPlayHistory	friend:u IFriendService
+friend:u:IFriendService:11000	GetProfileImageUrl	friend:u IFriendService
+friend:u:IFriendService:11001	GetProfileImageUrlV2	friend:u IFriendService
+friend:u:IFriendService:20100	GetFriendCount	friend:u IFriendService
+friend:u:IFriendService:20101	GetNewlyFriendCount	friend:u IFriendService
+friend:u:IFriendService:20102	GetFriendDetailedInfo	friend:u IFriendService
+friend:u:IFriendService:20103	SyncFriendList	friend:u IFriendService
+friend:u:IFriendService:20104	RequestSyncFriendList	friend:u IFriendService
+friend:u:IFriendService:20105	GetFriendListForViewerV1 (GetFriendListForViewer)	friend:u IFriendService
+friend:u:IFriendService:20106	UpdateFriendInfoForViewerV1 (UpdateFriendInfoForViewer)	friend:u IFriendService
+friend:u:IFriendService:20107	GetFriendDetailedInfoV2	friend:u IFriendService
+friend:u:IFriendService:20108	GetFriendListForViewerV2	friend:u IFriendService
+friend:u:IFriendService:20109	UpdateFriendInfoForViewerV2	friend:u IFriendService
+friend:u:IFriendService:20110	LoadFriendSettingV1 (LoadFriendSetting)	friend:u IFriendService
+friend:u:IFriendService:20111	LoadFriendSettingV2	friend:u IFriendService
+friend:u:IFriendService:20200	GetReceivedFriendRequestCount	friend:u IFriendService
+friend:u:IFriendService:20201	GetFriendRequestListV1 (GetFriendRequestList)	friend:u IFriendService
+friend:u:IFriendService:20202	GetFriendRequestListV2	friend:u IFriendService
+friend:u:IFriendService:20203	GetFriendRequestReceivedNotificationCount	friend:u IFriendService
+friend:u:IFriendService:20300	GetFriendCandidateList	friend:u IFriendService
+friend:u:IFriendService:20301	GetNintendoNetworkIdInfo	friend:u IFriendService
+friend:u:IFriendService:20302	GetSnsAccountLinkage	friend:u IFriendService
+friend:u:IFriendService:20303	GetSnsAccountProfile	friend:u IFriendService
+friend:u:IFriendService:20304	GetSnsAccountFriendList	friend:u IFriendService
+friend:u:IFriendService:20400	GetBlockedUserListV1 (GetBlockedUserList)	friend:u IFriendService
+friend:u:IFriendService:20401	SyncBlockedUserList	friend:u IFriendService
+friend:u:IFriendService:20402	GetBlockedUserListV2	friend:u IFriendService
+friend:u:IFriendService:20500	GetProfileExtraListV1 (GetProfileExtraList)	friend:u IFriendService
+friend:u:IFriendService:20501	GetRelationship	friend:u IFriendService
+friend:u:IFriendService:20502	GetProfileExtraListV2	friend:u IFriendService
+friend:u:IFriendService:20600	GetUserPresenceViewV1 (GetUserPresenceView)	friend:u IFriendService
+friend:u:IFriendService:20601	GetUserPresenceViewV2	friend:u IFriendService
+friend:u:IFriendService:20700	GetPlayHistoryListV1 (GetPlayHistoryList)	friend:u IFriendService
+friend:u:IFriendService:20701	GetPlayHistoryStatistics	friend:u IFriendService
+friend:u:IFriendService:20702	GetPlayHistoryListV2	friend:u IFriendService
+friend:u:IFriendService:20800	LoadUserSettingV1 (LoadUserSetting)	friend:u IFriendService
+friend:u:IFriendService:20801	SyncUserSetting	friend:u IFriendService
+friend:u:IFriendService:20802	LoadUserSettingV2	friend:u IFriendService
+friend:u:IFriendService:20900	RequestListSummaryOverlayNotification	friend:u IFriendService
+friend:u:IFriendService:21000	GetExternalApplicationCatalog	friend:u IFriendService
+friend:u:IFriendService:22000	GetReceivedFriendInvitationListV1 (GetReceivedFriendInvitationList)	friend:u IFriendService
+friend:u:IFriendService:22001	GetReceivedFriendInvitationDetailedInfoV1 (GetReceivedFriendInvitationDetailedInfo)	friend:u IFriendService
+friend:u:IFriendService:22002	GetReceivedFriendInvitationListV2	friend:u IFriendService
+friend:u:IFriendService:22003	GetReceivedFriendInvitationDetailedInfoV2	friend:u IFriendService
+friend:u:IFriendService:22010	GetReceivedFriendInvitationCountCache	friend:u IFriendService
+friend:u:IFriendService:30100	DropFriendNewlyFlags	friend:u IFriendService
+friend:u:IFriendService:30101	DeleteFriend	friend:u IFriendService
+friend:u:IFriendService:30110	DropFriendNewlyFlag	friend:u IFriendService
+friend:u:IFriendService:30120	ChangeFriendFavoriteFlag	friend:u IFriendService
+friend:u:IFriendService:30121	ChangeFriendOnlineNotificationFlag	friend:u IFriendService
+friend:u:IFriendService:30130	SetFriendNote	friend:u IFriendService
+friend:u:IFriendService:30131	RequestUploadPendingNote	friend:u IFriendService
+friend:u:IFriendService:30190	RequestSyncLocalUpdates	friend:u IFriendService
+friend:u:IFriendService:30200	SendFriendRequest	friend:u IFriendService
+friend:u:IFriendService:30201	SendFriendRequestWithApplicationInfoV1 (SendFriendRequestWithApplicationInfo)	friend:u IFriendService
+friend:u:IFriendService:30202	CancelFriendRequest	friend:u IFriendService
+friend:u:IFriendService:30203	AcceptFriendRequest	friend:u IFriendService
+friend:u:IFriendService:30204	RejectFriendRequest	friend:u IFriendService
+friend:u:IFriendService:30205	ReadFriendRequest	friend:u IFriendService
+friend:u:IFriendService:30210	GetFacedFriendRequestRegistrationKey	friend:u IFriendService
+friend:u:IFriendService:30211	AddFacedFriendRequest	friend:u IFriendService
+friend:u:IFriendService:30212	CancelFacedFriendRequest	friend:u IFriendService
+friend:u:IFriendService:30213	GetFacedFriendRequestProfileImage	friend:u IFriendService
+friend:u:IFriendService:30214	GetFacedFriendRequestProfileImageFromPath	friend:u IFriendService
+friend:u:IFriendService:30215	SendFriendRequestWithExternalApplicationCatalogId	friend:u IFriendService
+friend:u:IFriendService:30216	ResendFacedFriendRequest	friend:u IFriendService
+friend:u:IFriendService:30217	SendFriendRequestWithNintendoNetworkIdInfo	friend:u IFriendService
+friend:u:IFriendService:30218	SendFriendRequestWithApplicationInfoV2	friend:u IFriendService
+friend:u:IFriendService:30300	GetSnsAccountLinkPageUrl	friend:u IFriendService
+friend:u:IFriendService:30301	UnlinkSnsAccount	friend:u IFriendService
+friend:u:IFriendService:30400	BlockUser	friend:u IFriendService
+friend:u:IFriendService:30401	BlockUserWithApplicationInfoV1 (BlockUserWithApplicationInfo)	friend:u IFriendService
+friend:u:IFriendService:30402	UnblockUser	friend:u IFriendService
+friend:u:IFriendService:30403	BlockUserWithApplicationInfoV2	friend:u IFriendService
+friend:u:IFriendService:30500	GetProfileExtraFromFriendCodeV1 (GetProfileExtraFromFriendCode)	friend:u IFriendService
+friend:u:IFriendService:30501	GetProfileExtraFromFriendCodeV2	friend:u IFriendService
+friend:u:IFriendService:30700	DeletePlayHistory	friend:u IFriendService
+friend:u:IFriendService:30701	AddPlayHistoryWithApplication	friend:u IFriendService
+friend:u:IFriendService:30810	ChangePresencePermission	friend:u IFriendService
+friend:u:IFriendService:30811	ChangeFriendRequestReception	friend:u IFriendService
+friend:u:IFriendService:30812	ChangePlayLogPermission	friend:u IFriendService
+friend:u:IFriendService:30820	IssueFriendCode	friend:u IFriendService
+friend:u:IFriendService:30830	ClearPlayLog	friend:u IFriendService
+friend:u:IFriendService:30900	SendFriendInvitationV1 (SendFriendInvitation)	friend:u IFriendService
+friend:u:IFriendService:30901	SendFriendInvitationV2	friend:u IFriendService
+friend:u:IFriendService:30910	ReadFriendInvitation	friend:u IFriendService
+friend:u:IFriendService:30911	ReadAllFriendInvitations	friend:u IFriendService
+friend:u:IFriendService:31000	OpenUser	friend:u IFriendService
+friend:u:IFriendService:31001	OpenUserWithPlayLogPolicy	friend:u IFriendService
+friend:u:IFriendService:40100	DeleteFriendListCache	friend:u IFriendService
+friend:u:IFriendService:40400	DeleteBlockedUserListCache	friend:u IFriendService
+friend:u:IFriendService:49900	DeleteNetworkServiceAccountCache	friend:u IFriendService
+friend:u:INotificationService:0	GetEvent	friend:u INotificationService
+friend:u:INotificationService:1	Clear	friend:u INotificationService
+friend:u:INotificationService:2	Pop	friend:u INotificationService
+nfc:user:*	nfc:user (service)	nfc:user
+nfc:user:0	CreateUserInterface.	nfc:user
+nfc:user:IUser:0	InitializeNfc	nfc:user IUser
+nfc:user:IUser:1	FinalizeNfc	nfc:user IUser
+nfc:user:IUser:2	GetStateNfc	nfc:user IUser
+nfc:user:IUser:3	IsNfcEnabledNfc	nfc:user IUser
+nfc:user:IUser:400	Initialize	nfc:user IUser
+nfc:user:IUser:401	Finalize	nfc:user IUser
+nfc:user:IUser:402	GetState	nfc:user IUser
+nfc:user:IUser:403	IsNfcEnabled	nfc:user IUser
+nfc:user:IUser:404	ListDevices	nfc:user IUser
+nfc:user:IUser:405	GetDeviceState	nfc:user IUser
+nfc:user:IUser:406	GetNpadId	nfc:user IUser
+nfc:user:IUser:407	GetAvailabilityChangeEventHandle	nfc:user IUser
+nfc:user:IUser:408	StartDetection	nfc:user IUser
+nfc:user:IUser:409	StopDetection	nfc:user IUser
+nfc:user:IUser:410	GetTagInfo	nfc:user IUser
+nfc:user:IUser:411	GetActivateEventHandle	nfc:user IUser
+nfc:user:IUser:412	GetDeactivateEventHandle	nfc:user IUser
+nfc:user:IUser:1000	ReadMifare	nfc:user IUser
+nfc:user:IUser:1001	WriteMifare	nfc:user IUser
+nfc:user:IUser:1300	SendCommandByPassThrough	nfc:user IUser
+nfc:user:IUser:1301	KeepPassThroughSession	nfc:user IUser
+nfc:user:IUser:1302	ReleasePassThroughSession	nfc:user IUser
+nfc:mf:u:*	nfc:mf:u (service)	nfc:mf:u
+nfc:mf:u:0	CreateUserInterface	nfc:mf:u
+nfc:mf:u:IUser:0	InitializeNfcMifare	nfc:mf:u IUser
+nfc:mf:u:IUser:1	FinalizeNfcMifare	nfc:mf:u IUser
+nfc:mf:u:IUser:2	ListDevicesNfcMifare	nfc:mf:u IUser
+nfc:mf:u:IUser:3	StartDetectionNfcMifare	nfc:mf:u IUser
+nfc:mf:u:IUser:4	StopDetectionNfcMifare	nfc:mf:u IUser
+nfc:mf:u:IUser:5	ReadNfcMifare	nfc:mf:u IUser
+nfc:mf:u:IUser:6	WriteNfcMifare	nfc:mf:u IUser
+nfc:mf:u:IUser:7	GetTagInfoNfcMifare	nfc:mf:u IUser
+nfc:mf:u:IUser:8	GetActivateEventHandleNfcMifare	nfc:mf:u IUser
+nfc:mf:u:IUser:9	GetDeactivateEventHandleNfcMifare	nfc:mf:u IUser
+nfc:mf:u:IUser:10	GetStateNfcMifare	nfc:mf:u IUser
+nfc:mf:u:IUser:11	GetDeviceStateNfcMifare	nfc:mf:u IUser
+nfc:mf:u:IUser:12	GetNpadIdNfcMifare	nfc:mf:u IUser
+nfc:mf:u:IUser:13	GetAvailabilityChangeEventHandleNfcMifare	nfc:mf:u IUser
+nfp:user:*	nfp:user (service)	nfp:user
+nfp:user:0	CreateUserInterface	nfp:user
+nfp:user:IUser:0	InitializeNfp	nfp:user IUser
+nfp:user:IUser:1	FinalizeNfp	nfp:user IUser
+nfp:user:IUser:2	ListDevicesNfp	nfp:user IUser
+nfp:user:IUser:3	StartDetectionNfp	nfp:user IUser
+nfp:user:IUser:4	StopDetectionNfp	nfp:user IUser
+nfp:user:IUser:5	MountNfp	nfp:user IUser
+nfp:user:IUser:6	UnmountNfp	nfp:user IUser
+nfp:user:IUser:7	OpenApplicationAreaNfp	nfp:user IUser
+nfp:user:IUser:8	GetApplicationAreaNfp	nfp:user IUser
+nfp:user:IUser:9	SetApplicationAreaNfp	nfp:user IUser
+nfp:user:IUser:10	FlushNfp	nfp:user IUser
+nfp:user:IUser:11	RestoreNfp	nfp:user IUser
+nfp:user:IUser:12	CreateApplicationAreaNfp	nfp:user IUser
+nfp:user:IUser:13	GetTagInfoNfp	nfp:user IUser
+nfp:user:IUser:14	GetRegisterInfoNfp	nfp:user IUser
+nfp:user:IUser:15	GetCommonInfoNfp	nfp:user IUser
+nfp:user:IUser:16	GetModelInfoNfp	nfp:user IUser
+nfp:user:IUser:17	GetActivateEventHandleNfp	nfp:user IUser
+nfp:user:IUser:18	GetDeactivateEventHandleNfp	nfp:user IUser
+nfp:user:IUser:19	GetStateNfp	nfp:user IUser
+nfp:user:IUser:20	GetDeviceStateNfp	nfp:user IUser
+nfp:user:IUser:21	GetNpadIdNfp	nfp:user IUser
+nfp:user:IUser:22	GetApplicationAreaSizeNfp	nfp:user IUser
+nfp:user:IUser:23	GetAvailabilityChangeEventHandleNfp	nfp:user IUser
+nfp:user:IUser:24	RecreateApplicationAreaNfp	nfp:user IUser
+nfp:user:IUser:25	StartDetectionWithFilterNfp	nfp:user IUser
+nfp:user:IUser:300	InitializeWithExtendedApplicationArea	nfp:user IUser
+nfp:user:IUser:301	GetExtendedApplicationAreaInfo	nfp:user IUser
+nfp:user:IUser:302	GetExtendedApplicationArea	nfp:user IUser
+nfp:user:IUser:303	SetExtendedApplicationArea	nfp:user IUser
+caps:u:*	caps:u (service)	caps:u
+caps:u:32	SetShimLibraryVersion	caps:u
+caps:u:102	GetAlbumFileList0AafeAruidDeprecated	caps:u
+caps:u:103	DeleteAlbumFileByAruid	caps:u
+caps:u:104	GetAlbumFileSizeByAruid	caps:u
+caps:u:105	DeleteAlbumFileByAruidForDebug	caps:u
+caps:u:110	LoadAlbumScreenShotImageByAruid	caps:u
+caps:u:120	LoadAlbumScreenShotThumbnailImageByAruid	caps:u
+caps:u:130	PrecheckToCreateContentsByAruid	caps:u
+caps:u:140	GetAlbumFileList1AafeAruidDeprecated	caps:u
+caps:u:141	GetAlbumFileList2AafeUidAruidDeprecated	caps:u
+caps:u:142	GetAlbumFileList3AaeAruidDeprecated (#GetAlbumFileList3AaeAruid)	caps:u
+caps:u:143	GetAlbumFileList4AaeUidAruidDeprecated (#GetAlbumFileList4AaeUidAruid)	caps:u
+caps:u:144	GetAllAlbumFileList3AaeAruidDeprecated (GetAllAlbumFileList3AaeAruid)	caps:u
+caps:u:145	GetAlbumFileList5AaeAruid	caps:u
+caps:u:146	GetAlbumFileList6AaeUidAruid	caps:u
+caps:u:147	GetAllAlbumFileList5AaeAruid	caps:u
+caps:u:148	Cmd148	caps:u
+caps:u:60002	OpenAccessorSessionForApplication	caps:u
+caps:u:IAlbumAccessorApplicationSession:2001	OpenAlbumMovieReadStream	caps:u IAlbumAccessorApplicationSession
+caps:u:IAlbumAccessorApplicationSession:2002	CloseAlbumMovieReadStream	caps:u IAlbumAccessorApplicationSession
+caps:u:IAlbumAccessorApplicationSession:2003	GetAlbumMovieReadStreamMovieDataSize	caps:u IAlbumAccessorApplicationSession
+caps:u:IAlbumAccessorApplicationSession:2004	ReadMovieDataFromAlbumMovieReadStream	caps:u IAlbumAccessorApplicationSession
+caps:u:IAlbumAccessorApplicationSession:2005	GetAlbumMovieReadStreamBrokenReason	caps:u IAlbumAccessorApplicationSession
+caps:su:*	caps:su (service)	caps:su
+caps:su:32	SetShimLibraryVersion	caps:su
+caps:su:201	SaveScreenShot	caps:su
+caps:su:203	SaveScreenShotEx0	caps:su
+caps:su:205	SaveScreenShotEx1	caps:su
+caps:su:210	SaveScreenShotEx2	caps:su
+pdm:qry:*	pdm:qry (service)	pdm:qry
+pdm:qry:0	QueryAppletEvent (QueryApplicationEvent)	pdm:qry
+pdm:qry:1	QueryPlayStatistics	pdm:qry
+pdm:qry:2	QueryPlayStatisticsByUserAccountId	pdm:qry
+pdm:qry:3	QueryPlayStatisticsByNetworkServiceAccountId	pdm:qry
+pdm:qry:4	QueryPlayStatisticsByApplicationId	pdm:qry
+pdm:qry:5	QueryPlayStatisticsByApplicationIdAndUserAccountId	pdm:qry
+pdm:qry:6	QueryPlayStatisticsByApplicationIdAndNetworkServiceAccountId	pdm:qry
+pdm:qry:7	QueryLastPlayTimeV0 (QueryLastPlayTime)	pdm:qry
+pdm:qry:8	QueryPlayEvent	pdm:qry
+pdm:qry:9	GetAvailablePlayEventRange	pdm:qry
+pdm:qry:10	QueryAccountEvent	pdm:qry
+pdm:qry:11	QueryAccountPlayEvent	pdm:qry
+pdm:qry:12	GetAvailableAccountPlayEventRange	pdm:qry
+pdm:qry:13	QueryApplicationPlayStatisticsForSystemV0 (QueryApplicationPlayStatisticsForSystem)	pdm:qry
+pdm:qry:14	QueryRecentlyPlayedApplication	pdm:qry
+pdm:qry:15	GetRecentlyPlayedApplicationUpdateEvent	pdm:qry
+pdm:qry:16	QueryApplicationPlayStatisticsByUserAccountIdForSystemV0 (QueryApplicationPlayStatisticsByUserAccountIdForSystem)	pdm:qry
+pdm:qry:17	QueryLastPlayTime	pdm:qry
+pdm:qry:18	QueryApplicationPlayStatisticsForSystem	pdm:qry
+pdm:qry:19	QueryApplicationPlayStatisticsByUserAccountIdForSystem	pdm:qry
+pdm:qry:30	Cmd30	pdm:qry
+pdm:qry:31	Cmd31	pdm:qry
+pdm:qry:32	Cmd32	pdm:qry
+pdm:qry:33	Cmd33	pdm:qry
+pdm:qry:34	Cmd34	pdm:qry
+pdm:qry:35	Cmd35	pdm:qry
+pdm:qry:100	Cmd100	pdm:qry
+pdm:qry:110	Cmd110	pdm:qry
+pdm:qry:118	Cmd118	pdm:qry
+pdm:qry:119	Cmd119	pdm:qry
+pdm:qry:130	Cmd130	pdm:qry
+pdm:qry:131	Cmd131	pdm:qry
+mii:u:*	mii:u (service)	mii:u
+mii:u:0	GetDatabaseService	mii:u
+mii:u:IDatabaseService:0	IsUpdated	mii:u IDatabaseService
+mii:u:IDatabaseService:1	IsFullDatabase	mii:u IDatabaseService
+mii:u:IDatabaseService:2	GetCount	mii:u IDatabaseService
+mii:u:IDatabaseService:3	Get	mii:u IDatabaseService
+mii:u:IDatabaseService:4	Get1	mii:u IDatabaseService
+mii:u:IDatabaseService:5	UpdateLatest	mii:u IDatabaseService
+mii:u:IDatabaseService:6	BuildRandom	mii:u IDatabaseService
+mii:u:IDatabaseService:7	BuildDefault	mii:u IDatabaseService
+mii:u:IDatabaseService:8	Get2	mii:u IDatabaseService
+mii:u:IDatabaseService:9	Get3	mii:u IDatabaseService
+mii:u:IDatabaseService:10	UpdateLatest1	mii:u IDatabaseService
+mii:u:IDatabaseService:11	FindIndex	mii:u IDatabaseService
+mii:u:IDatabaseService:12	Move	mii:u IDatabaseService
+mii:u:IDatabaseService:13	AddOrReplace	mii:u IDatabaseService
+mii:u:IDatabaseService:14	Delete	mii:u IDatabaseService
+mii:u:IDatabaseService:15	DestroyFile	mii:u IDatabaseService
+mii:u:IDatabaseService:16	DeleteFile	mii:u IDatabaseService
+mii:u:IDatabaseService:17	Format	mii:u IDatabaseService
+mii:u:IDatabaseService:18	Import	mii:u IDatabaseService
+mii:u:IDatabaseService:19	Export	mii:u IDatabaseService
+mii:u:IDatabaseService:20	IsBrokenDatabaseWithClearFlag	mii:u IDatabaseService
+mii:u:IDatabaseService:21	GetIndex	mii:u IDatabaseService
+mii:u:IDatabaseService:22	SetInterfaceVersion	mii:u IDatabaseService
+mii:u:IDatabaseService:23	Convert	mii:u IDatabaseService
+mii:u:IDatabaseService:24	ConvertCoreDataToCharInfo	mii:u IDatabaseService
+mii:u:IDatabaseService:25	ConvertCharInfoToCoreData	mii:u IDatabaseService
+mii:u:IDatabaseService:26	Append	mii:u IDatabaseService
+mii:u:IDatabaseService:27	Wrap (ImportMigrationData)	mii:u IDatabaseService
+mii:u:IDatabaseService:28	Unwrap	mii:u IDatabaseService
+prepo:u:*	prepo:u (service)	prepo:u
+prepo:u:10100	SaveReportOld (SaveReport)	prepo:u
+prepo:u:10101	SaveReportWithUserOld (SaveReportWithUser)	prepo:u
+prepo:u:10102	SaveReportOld2 (SaveReport)	prepo:u
+prepo:u:10103	SaveReportWithUserOld2 (SaveReportWithUser)	prepo:u
+prepo:u:10104	SaveReportOld3 (SaveReport)	prepo:u
+prepo:u:10105	SaveReportWithUserOld3 (SaveReportWithUser)	prepo:u
+prepo:u:10106	SaveReport	prepo:u
+prepo:u:10107	SaveReportWithUser	prepo:u
+prepo:u:10200	RequestImmediateTransmission	prepo:u
+prepo:u:10300	GetTransmissionStatus	prepo:u
+prepo:u:10400	GetSystemSessionId	prepo:u
+prepo:u:10500	SendReportWithUser	prepo:u
+prepo:u:10501	SendReport	prepo:u
+prepo:u:20100	SaveSystemReportOld (SaveSystemReport)	prepo:u
+prepo:u:20101	SaveSystemReportWithUserOld (SaveSystemReportWithUser)	prepo:u
+prepo:u:20102	SaveSystemReport	prepo:u
+prepo:u:20103	SaveSystemReportWithUser	prepo:u
+prepo:u:20200	SetOperationMode	prepo:u
+prepo:u:30100	ClearStorage	prepo:u
+prepo:u:30200	ClearStatistics	prepo:u
+prepo:u:30300	GetStorageUsage	prepo:u
+prepo:u:30400	GetStatistics	prepo:u
+prepo:u:30401	GetThroughputHistory	prepo:u
+prepo:u:30500	GetLastUploadError	prepo:u
+prepo:u:30600	GetApplicationUploadSummary	prepo:u
+prepo:u:40100	IsUserAgreementCheckEnabled	prepo:u
+prepo:u:40101	SetUserAgreementCheckEnabled	prepo:u
+prepo:u:50100	ReadAllApplicationReportFiles	prepo:u
+prepo:u:90100	ReadAllReportFiles (GetStorageUsage)	prepo:u
+prepo:u:90101	Cmd90101	prepo:u
+prepo:u:90102	Cmd90102	prepo:u
+prepo:u:90200	GetStatistics	prepo:u
+prepo:u:90201	GetThroughputHistory	prepo:u
+prepo:u:90300	GetLastUploadError	prepo:u
+mnpp:app:*	mnpp:app (service)	mnpp:app
+mnpp:app:0	Initialize	mnpp:app
+mnpp:app:1	SubmitEvent	mnpp:app
+bcat:u:*	bcat:u (service)	bcat:u
+bcat:u:0	CreateBcatService	bcat:u
+bcat:u:1	CreateDeliveryCacheStorageService	bcat:u
+bcat:u:2	CreateDeliveryCacheStorageServiceWithApplicationId	bcat:u
+bcat:u:3	CreateDeliveryCacheProgressService	bcat:u
+bcat:u:4	CreateDeliveryCacheProgressServiceWithApplicationId	bcat:u
+bcat:u:IBcatService:10100	RequestSyncDeliveryCache	bcat:u IBcatService
+bcat:u:IBcatService:10101	RequestSyncDeliveryCacheWithDirectoryName	bcat:u IBcatService
+bcat:u:IBcatService:10200	CancelSyncDeliveryCacheRequest	bcat:u IBcatService
+bcat:u:IBcatService:20100	RequestSyncDeliveryCacheWithApplicationId	bcat:u IBcatService
+bcat:u:IBcatService:20101	RequestSyncDeliveryCacheWithApplicationIdAndDirectoryName	bcat:u IBcatService
+bcat:u:IBcatService:20300	GetDeliveryCacheStorageUpdateNotifier	bcat:u IBcatService
+bcat:u:IBcatService:20301	RequestSuspendDeliveryTask	bcat:u IBcatService
+bcat:u:IBcatService:20400	RegisterSystemApplicationDeliveryTask	bcat:u IBcatService
+bcat:u:IBcatService:20401	UnregisterSystemApplicationDeliveryTask	bcat:u IBcatService
+bcat:u:IBcatService:20410	SetSystemApplicationDeliveryTaskTimer	bcat:u IBcatService
+bcat:u:IBcatService:20500	StopBackgroundService	bcat:u IBcatService
+bcat:u:IBcatService:30100	SetPassphrase	bcat:u IBcatService
+bcat:u:IBcatService:30101	Cmd30101	bcat:u IBcatService
+bcat:u:IBcatService:30102	Cmd30102	bcat:u IBcatService
+bcat:u:IBcatService:30200	RegisterDeliveryTask	bcat:u IBcatService
+bcat:u:IBcatService:30201	UnregisterDeliveryTask	bcat:u IBcatService
+bcat:u:IBcatService:30202	BlockDeliveryTask	bcat:u IBcatService
+bcat:u:IBcatService:30203	UnblockDeliveryTask	bcat:u IBcatService
+bcat:u:IBcatService:30210	SetDeliveryTaskTimer	bcat:u IBcatService
+bcat:u:IBcatService:30300	RegisterSystemApplicationDeliveryTasks	bcat:u IBcatService
+bcat:u:IBcatService:90100	GetDeliveryTaskList	bcat:u IBcatService
+bcat:u:IBcatService:90101	GetDeliveryTaskListForSystem	bcat:u IBcatService
+bcat:u:IBcatService:90200	GetDeliveryList	bcat:u IBcatService
+bcat:u:IBcatService:90201	ClearDeliveryCacheStorage	bcat:u IBcatService
+bcat:u:IBcatService:90202	ClearDeliveryTaskSubscriptionStatus	bcat:u IBcatService
+bcat:u:IBcatService:90300	GetPushNotificationLog	bcat:u IBcatService
+bcat:u:IBcatService:90301	GetDeliveryCacheStorageUsage	bcat:u IBcatService
+bcat:u:IDeliveryCacheStorageService:0	CreateFileService	bcat:u IDeliveryCacheStorageService
+bcat:u:IDeliveryCacheStorageService:1	CreateDirectoryService	bcat:u IDeliveryCacheStorageService
+bcat:u:IDeliveryCacheStorageService:10	EnumerateDeliveryCacheDirectory	bcat:u IDeliveryCacheStorageService
+bcat:u:IDeliveryCacheProgressService:0	GetEvent	bcat:u IDeliveryCacheProgressService
+bcat:u:IDeliveryCacheProgressService:1	GetImpl	bcat:u IDeliveryCacheProgressService
+bcat:u:IDeliveryCacheFileService:0	Open	bcat:u IDeliveryCacheFileService
+bcat:u:IDeliveryCacheFileService:1	Read	bcat:u IDeliveryCacheFileService
+bcat:u:IDeliveryCacheFileService:2	GetSize	bcat:u IDeliveryCacheFileService
+bcat:u:IDeliveryCacheFileService:3	GetDigest	bcat:u IDeliveryCacheFileService
+bcat:u:IDeliveryCacheDirectoryService:0	Open	bcat:u IDeliveryCacheDirectoryService
+bcat:u:IDeliveryCacheDirectoryService:1	Read	bcat:u IDeliveryCacheDirectoryService
+bcat:u:IDeliveryCacheDirectoryService:2	GetCount	bcat:u IDeliveryCacheDirectoryService
+bcat:u:INotifierService:0	GetEvent	bcat:u INotifierService
+bcat:u:IDeliveryTaskSuspensionService:0	GetEvent	bcat:u IDeliveryTaskSuspensionService
+stpl:u:*	stpl:u (service)	stpl:u
+stpl:u:0	Cmd0	stpl:u
+stpl:u:IUserShimScopedObject:450	InitializeForSaveData	stpl:u IUserShimScopedObject
+stpl:u:IUserShimScopedObject:451	FinalizeForSaveData	stpl:u IUserShimScopedObject
+stpl:u:IUserShimScopedObject:452	OpenSaveData	stpl:u IUserShimScopedObject
+stpl:u:IUserShimScopedObject:453	CloseSaveData	stpl:u IUserShimScopedObject
+stpl:u:IUserShimScopedObject:454	ReadSaveSlot	stpl:u IUserShimScopedObject
+stpl:u:IUserShimScopedObject:455	WriteSaveSlot	stpl:u IUserShimScopedObject
+stpl:u:IUserShimScopedObject:456	FlushSaveSlot	stpl:u IUserShimScopedObject
+stpl:u:IUserShimScopedObject:457	CommitSaveData	stpl:u IUserShimScopedObject
+ngc:u:*	ngc:u (service)	ngc:u
+ngc:u:0	GetContentVersion	ngc:u
+ngc:u:1	Check	ngc:u
+ngc:u:2	Mask	ngc:u
+ngc:u:3	Reload	ngc:u
+ngc:u:4	Check2	ngc:u
+ngc:u:5	Mask2	ngc:u
+ngct:u:*	ngct:u (service)	ngct:u
+ngct:u:0	Match	ngct:u
+ngct:u:1	Filter	ngct:u
+pctl:*	pctl (service)	pctl
+pctl:0	CreateService	pctl
+pctl:1	CreateServiceWithoutInitialize	pctl
+pctl:IParentalControlService:1	Initialize	pctl IParentalControlService
+pctl:IParentalControlService:1001	CheckFreeCommunicationPermission	pctl IParentalControlService
+pctl:IParentalControlService:1002	ConfirmLaunchApplicationPermission	pctl IParentalControlService
+pctl:IParentalControlService:1003	ConfirmResumeApplicationPermission	pctl IParentalControlService
+pctl:IParentalControlService:1004	ConfirmSnsPostPermission	pctl IParentalControlService
+pctl:IParentalControlService:1005	ConfirmSystemSettingsPermission	pctl IParentalControlService
+pctl:IParentalControlService:1006	IsRestrictionTemporaryUnlocked	pctl IParentalControlService
+pctl:IParentalControlService:1007	RevertRestrictionTemporaryUnlocked	pctl IParentalControlService
+pctl:IParentalControlService:1008	EnterRestrictedSystemSettings	pctl IParentalControlService
+pctl:IParentalControlService:1009	LeaveRestrictedSystemSettings	pctl IParentalControlService
+pctl:IParentalControlService:1010	IsRestrictedSystemSettingsEntered	pctl IParentalControlService
+pctl:IParentalControlService:1011	RevertRestrictedSystemSettingsEntered	pctl IParentalControlService
+pctl:IParentalControlService:1012	GetRestrictedFeatures	pctl IParentalControlService
+pctl:IParentalControlService:1013	ConfirmStereoVisionPermission	pctl IParentalControlService
+pctl:IParentalControlService:1014	ConfirmPlayableApplicationVideoOld	pctl IParentalControlService
+pctl:IParentalControlService:1015	ConfirmPlayableApplicationVideo	pctl IParentalControlService
+pctl:IParentalControlService:1016	ConfirmShowNewsPermission	pctl IParentalControlService
+pctl:IParentalControlService:1017	EndFreeCommunication	pctl IParentalControlService
+pctl:IParentalControlService:1018	IsFreeCommunicationAvailable	pctl IParentalControlService
+pctl:IParentalControlService:1019	ConfirmLaunchApplicationPermission	pctl IParentalControlService
+pctl:IParentalControlService:1020	ConfirmLaunchSharedApplicationPermission	pctl IParentalControlService
+pctl:IParentalControlService:1021	TryBeginFreeCommunicationForStreamPlay	pctl IParentalControlService
+pctl:IParentalControlService:1022	EndFreeCommunicationForStreamPlay	pctl IParentalControlService
+pctl:IParentalControlService:1023	GetRestrictedFeatureFlagSet	pctl IParentalControlService
+pctl:IParentalControlService:1031	IsRestrictionEnabled	pctl IParentalControlService
+pctl:IParentalControlService:1032	GetSafetyLevel	pctl IParentalControlService
+pctl:IParentalControlService:1033	SetSafetyLevel	pctl IParentalControlService
+pctl:IParentalControlService:1034	GetSafetyLevelSettings	pctl IParentalControlService
+pctl:IParentalControlService:1035	GetCurrentSettings	pctl IParentalControlService
+pctl:IParentalControlService:1036	SetCustomSafetyLevelSettings	pctl IParentalControlService
+pctl:IParentalControlService:1037	GetDefaultRatingOrganization	pctl IParentalControlService
+pctl:IParentalControlService:1038	SetDefaultRatingOrganization	pctl IParentalControlService
+pctl:IParentalControlService:1039	GetFreeCommunicationApplicationListCount	pctl IParentalControlService
+pctl:IParentalControlService:1042	AddToFreeCommunicationApplicationList	pctl IParentalControlService
+pctl:IParentalControlService:1043	DeleteSettings	pctl IParentalControlService
+pctl:IParentalControlService:1044	GetFreeCommunicationApplicationList	pctl IParentalControlService
+pctl:IParentalControlService:1045	UpdateFreeCommunicationApplicationList	pctl IParentalControlService
+pctl:IParentalControlService:1046	DisableFeaturesForReset	pctl IParentalControlService
+pctl:IParentalControlService:1047	NotifyApplicationDownloadStartedOld (NotifyApplicationDownloadStarted)	pctl IParentalControlService
+pctl:IParentalControlService:1048	NotifyNetworkProfileCreated	pctl IParentalControlService
+pctl:IParentalControlService:1049	ResetFreeCommunicationApplicationList	pctl IParentalControlService
+pctl:IParentalControlService:1050	AddToFreeCommunicationApplicationList	pctl IParentalControlService
+pctl:IParentalControlService:1051	NotifyApplicationDownloadStarted	pctl IParentalControlService
+pctl:IParentalControlService:1061	ConfirmStereoVisionRestrictionConfigurable	pctl IParentalControlService
+pctl:IParentalControlService:1062	GetStereoVisionRestriction	pctl IParentalControlService
+pctl:IParentalControlService:1063	SetStereoVisionRestriction	pctl IParentalControlService
+pctl:IParentalControlService:1064	ResetConfirmedStereoVisionPermission	pctl IParentalControlService
+pctl:IParentalControlService:1065	IsStereoVisionPermitted	pctl IParentalControlService
+pctl:IParentalControlService:1201	UnlockRestrictionTemporarily	pctl IParentalControlService
+pctl:IParentalControlService:1202	UnlockSystemSettingsRestriction	pctl IParentalControlService
+pctl:IParentalControlService:1203	SetPinCode	pctl IParentalControlService
+pctl:IParentalControlService:1204	GenerateInquiryCode	pctl IParentalControlService
+pctl:IParentalControlService:1205	CheckMasterKey	pctl IParentalControlService
+pctl:IParentalControlService:1206	GetPinCodeLength	pctl IParentalControlService
+pctl:IParentalControlService:1207	GetPinCodeChangedEvent	pctl IParentalControlService
+pctl:IParentalControlService:1208	GetPinCode	pctl IParentalControlService
+pctl:IParentalControlService:1209	UnlockSystemSettingsRestriction	pctl IParentalControlService
+pctl:IParentalControlService:1403	IsPairingActive	pctl IParentalControlService
+pctl:IParentalControlService:1406	GetSettingsLastUpdated	pctl IParentalControlService
+pctl:IParentalControlService:1411	GetPairingAccountInfo	pctl IParentalControlService
+pctl:IParentalControlService:1412	GetAllPairingAccountInfos	pctl IParentalControlService
+pctl:IParentalControlService:1421	GetAccountNickname	pctl IParentalControlService
+pctl:IParentalControlService:1424	GetAccountState	pctl IParentalControlService
+pctl:IParentalControlService:1425	RequestPostEvents	pctl IParentalControlService
+pctl:IParentalControlService:1426	GetPostEventInterval	pctl IParentalControlService
+pctl:IParentalControlService:1427	SetPostEventInterval	pctl IParentalControlService
+pctl:IParentalControlService:1432	GetSynchronizationEvent	pctl IParentalControlService
+pctl:IParentalControlService:1451	StartPlayTimer	pctl IParentalControlService
+pctl:IParentalControlService:1452	StopPlayTimer	pctl IParentalControlService
+pctl:IParentalControlService:1453	IsPlayTimerEnabled	pctl IParentalControlService
+pctl:IParentalControlService:1454	GetPlayTimerRemainingTime	pctl IParentalControlService
+pctl:IParentalControlService:1455	IsRestrictedByPlayTimer	pctl IParentalControlService
+pctl:IParentalControlService:1456	GetPlayTimerSettingsOld (GetPlayTimerSettings)	pctl IParentalControlService
+pctl:IParentalControlService:1457	GetPlayTimerEventToRequestSuspension	pctl IParentalControlService
+pctl:IParentalControlService:1458	IsPlayTimerAlarmDisabled	pctl IParentalControlService
+pctl:IParentalControlService:1459	GetPlayTimerRemainingTimeDisplayInfo	pctl IParentalControlService
+pctl:IParentalControlService:1460	GetWatcherStatusDisplayInfo	pctl IParentalControlService
+pctl:IParentalControlService:1471	NotifyWrongPinCodeInputManyTimes	pctl IParentalControlService
+pctl:IParentalControlService:1472	CancelNetworkRequest	pctl IParentalControlService
+pctl:IParentalControlService:1473	GetUnlinkedEvent	pctl IParentalControlService
+pctl:IParentalControlService:1474	ClearUnlinkedEvent	pctl IParentalControlService
+pctl:IParentalControlService:1475	GetExtendedPlayTimerEvent	pctl IParentalControlService
+pctl:IParentalControlService:1501	SetTimerEventEnabled	pctl IParentalControlService
+pctl:IParentalControlService:1601	DisableAllFeatures	pctl IParentalControlService
+pctl:IParentalControlService:1602	PostEnableAllFeatures	pctl IParentalControlService
+pctl:IParentalControlService:1603	IsAllFeaturesDisabled	pctl IParentalControlService
+pctl:IParentalControlService:1901	DeleteFromFreeCommunicationApplicationListForDebug	pctl IParentalControlService
+pctl:IParentalControlService:1902	ClearFreeCommunicationApplicationListForDebug	pctl IParentalControlService
+pctl:IParentalControlService:1903	GetExemptApplicationListCountForDebug	pctl IParentalControlService
+pctl:IParentalControlService:1904	GetExemptApplicationListForDebug	pctl IParentalControlService
+pctl:IParentalControlService:1905	UpdateExemptApplicationListForDebug	pctl IParentalControlService
+pctl:IParentalControlService:1906	AddToExemptApplicationListForDebug	pctl IParentalControlService
+pctl:IParentalControlService:1907	DeleteFromExemptApplicationListForDebug	pctl IParentalControlService
+pctl:IParentalControlService:1908	ClearExemptApplicationListForDebug	pctl IParentalControlService
+pctl:IParentalControlService:1941	DeletePairing	pctl IParentalControlService
+pctl:IParentalControlService:1951	SetPlayTimerSettingsForDebugOld (SetPlayTimerSettingsForDebug)	pctl IParentalControlService
+pctl:IParentalControlService:1952	GetPlayTimerSpentTimeForTest	pctl IParentalControlService
+pctl:IParentalControlService:1953	SetPlayTimerAlarmDisabledForDebug	pctl IParentalControlService
+pctl:IParentalControlService:1954	IsBedtimeAlarmEnabled	pctl IParentalControlService
+pctl:IParentalControlService:1955	GetBedtimeAlarmTime	pctl IParentalControlService
+pctl:IParentalControlService:1956	GetBedtimeAlarmTimeHour	pctl IParentalControlService
+pctl:IParentalControlService:1957	GetBedtimeAlarmTimeMinute	pctl IParentalControlService
+pctl:IParentalControlService:1958	GetBedtimeAlarmResetTimeHour	pctl IParentalControlService
+pctl:IParentalControlService:1959	GetBedtimeAlarmResetTimeMinute	pctl IParentalControlService
+pctl:IParentalControlService:1960	GetExtraPlayingTimeForDebug	pctl IParentalControlService
+pctl:IParentalControlService:2001	RequestPairingAsync	pctl IParentalControlService
+pctl:IParentalControlService:2002	FinishRequestPairing	pctl IParentalControlService
+pctl:IParentalControlService:2003	AuthorizePairingAsyncOld (AuthorizePairingAsync)	pctl IParentalControlService
+pctl:IParentalControlService:2004	FinishAuthorizePairing	pctl IParentalControlService
+pctl:IParentalControlService:2005	RetrievePairingInfoAsync	pctl IParentalControlService
+pctl:IParentalControlService:2006	FinishRetrievePairingInfo	pctl IParentalControlService
+pctl:IParentalControlService:2007	UnlinkPairingAsync	pctl IParentalControlService
+pctl:IParentalControlService:2008	FinishUnlinkPairing	pctl IParentalControlService
+pctl:IParentalControlService:2009	GetAccountMiiImageAsync	pctl IParentalControlService
+pctl:IParentalControlService:2010	FinishGetAccountMiiImage	pctl IParentalControlService
+pctl:IParentalControlService:2011	GetAccountMiiImageContentTypeAsync	pctl IParentalControlService
+pctl:IParentalControlService:2012	FinishGetAccountMiiImageContentType	pctl IParentalControlService
+pctl:IParentalControlService:2013	SynchronizeParentalControlSettingsAsync	pctl IParentalControlService
+pctl:IParentalControlService:2014	FinishSynchronizeParentalControlSettings	pctl IParentalControlService
+pctl:IParentalControlService:2015	FinishSynchronizeParentalControlSettingsWithLastUpdated	pctl IParentalControlService
+pctl:IParentalControlService:2016	RequestUpdateExemptionListAsync	pctl IParentalControlService
+pctl:IParentalControlService:2017	AuthorizePairingAsync	pctl IParentalControlService
+pctl:IParentalControlService:2019	RequestUpdateDeviceUsersBackground	pctl IParentalControlService
+pctl:IParentalControlService:2021	RequestCopyPairingAsync	pctl IParentalControlService
+pctl:IParentalControlService:2022	FinishRequestCopyPairing	pctl IParentalControlService
+pctl:IParentalControlService:2023	IsFromPairingActiveDevice	pctl IParentalControlService
+pctl:IParentalControlService:2024	RollbackCopyPairing	pctl IParentalControlService
+pctl:IParentalControlService:2025	DownloadAllAccountMiiImagesAsync	pctl IParentalControlService
+pctl:IParentalControlService:2026	FinishDownloadAllAccountMiiImagesAsync	pctl IParentalControlService
+pctl:IParentalControlService:2027	GetPairingAccountChangedEvent	pctl IParentalControlService
+pctl:IParentalControlService:3001	GetErrorContextChangedEvent	pctl IParentalControlService
+pctl:IParentalControlService:9401	GetEvents	pctl IParentalControlService
+pctl:IParentalControlService:9402	GetEventsWithJson	pctl IParentalControlService
+pctl:IParentalControlService:9403	RequestPostEvents	pctl IParentalControlService
+pctl:IParentalControlService:9404	GetPostEventInterval	pctl IParentalControlService
+pctl:IParentalControlService:9405	SetPostEventInterval	pctl IParentalControlService
+pctl:IParentalControlService:9406	GetDeviceIdForDebug	pctl IParentalControlService
+pctl:IParentalControlService:9407	PrepareMigrationWithEmulatedOldSaveDataForDebug	pctl IParentalControlService
+pctl:IParentalControlService:145601	GetPlayTimerSettings	pctl IParentalControlService
+pctl:IParentalControlService:195101	SetPlayTimerSettingsForDebug	pctl IParentalControlService
+ldn:u:*	ldn:u (service)	ldn:u
+ldn:u:0	CreateUserLocalCommunicationService	ldn:u
+ldn:u:1	CreateClientProcessMonitor	ldn:u
+ldn:u:IUserLocalCommunicationService:0	GetState	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:1	GetNetworkInfo	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:2	GetIpv4Address	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:3	GetDisconnectReason	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:4	GetSecurityParameter	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:5	GetNetworkConfig	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:100	GetStateChangeEvent	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:101	GetNetworkInfoAndHistory	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:102	Scan	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:103	ScanPrivate	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:104	SetWirelessControllerPolicy	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:105	SetWirelessAudioPolicy	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:106	SetProtocol	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:200	OpenAccessPoint	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:201	CloseAccessPoint	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:202	CreateNetwork	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:203	CreateNetworkPrivate	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:204	DestroyNetwork	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:205	Reject	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:206	SetAdvertiseData	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:207	SetStationAcceptPolicy	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:208	AddAcceptFilterEntry	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:209	ClearAcceptFilter	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:300	OpenStation	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:301	CloseStation	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:302	Connect	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:303	ConnectPrivate	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:304	Disconnect	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:400	Initialize	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:401	Finalize	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:402	InitializeWithVersion	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:403	SetOperationMode	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:500	EnableActionFrame	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:501	DisableActionFrame	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:502	SendActionFrame	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:503	RecvActionFrame	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:505	SetHomeChannel	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:600	SetTxPower	ldn:u IUserLocalCommunicationService
+ldn:u:IUserLocalCommunicationService:601	ResetTxPower	ldn:u IUserLocalCommunicationService
+ldn:u:IClientProcessMonitor:0	RegisterClient	ldn:u IClientProcessMonitor
+lm:*	lm (service)	lm
+lm:0	OpenLogger	lm
+lm:ILogger:0	Log	lm ILogger
+lm:ILogger:1	SetDestination	lm ILogger
+lm:ILogger:2	TransmitHashedLog	lm ILogger
+lm:ILogger:3	DevNotify	lm ILogger
+lm:ILogger:11	OpenSharedMemoryAccessorForHashedLog	lm ILogger
+mm:u:*	mm:u (service)	mm:u
+mm:u:0	InitializeOld	mm:u
+mm:u:1	FinalizeOld	mm:u
+mm:u:2	SetAndWaitOld	mm:u
+mm:u:3	GetOld	mm:u
+mm:u:4	Initialize	mm:u
+mm:u:5	Finalize	mm:u
+mm:u:6	SetAndWait	mm:u
+mm:u:7	Get	mm:u
+csrng:*	csrng (service)	csrng
+csrng:0	GenerateRandomBytes	csrng
+spl::*	spl: (service)	spl:
+spl::0	GetConfig	spl:
+spl::1	ModularExponentiate	spl:
+spl::5	SetConfig	spl:
+spl::7	GenerateRandomBytes	spl:
+spl::11	IsDevelopment	spl:
+spl::24	SetBootReason	spl:
+spl::25	GetBootReason	spl:
+spl:@s2:*	spl:@s2 (service)	spl:@s2
+spl:@s2:0	GenerateRandomBytes	spl:@s2
+spl:@s2:1	GetConfig	spl:@s2
+spl:@s2:2	Cmd2	spl:@s2
+spl:@s2:3	IsDevelopment	spl:@s2
+spl:@s2:4	Cmd4	spl:@s2
+spl:@s2:5	GetConfigWithBuffer	spl:@s2
+srepo:u:*	srepo:u (service)	srepo:u
+srepo:u:10100	SaveReport	srepo:u
+srepo:u:10101	SaveReportWithUser	srepo:u
+srepo:u:10200	SaveReportForAntiPiracy	srepo:u
+srepo:u:10201	SaveReportWithUserForAntiPiracy	srepo:u
+srepo:u:10300	SendReportWithUser	srepo:u
+srepo:u:11000	NotifyUserList	srepo:u
+srepo:u:11001	NotifyUserDeleted	srepo:u
+srepo:u:11002	NotifyUserRegistered	srepo:u
+srepo:u:11003	NotifyUserClosed	srepo:u
+srepo:u:11004	NotifyUserOpened	srepo:u
+srepo:u:11005	NotifyUserClosedWithApplicationId	srepo:u
+srepo:u:11006	NotifyUserOpenedWithApplicationId	srepo:u
+srepo:u:11100	NotifyCompletedNetworkRequestChanged	srepo:u
+srepo:u:11200	NotifyFriendPresenceChanged	srepo:u
+srepo:u:11300	NotifyNotificationConnectivityChanged	srepo:u
+srepo:u:11400	NotifyDeviceOperationModeChanged	srepo:u
+srepo:u:11500	NotifySystemPowerStateChanged	srepo:u
+srepo:u:11600	NotifyAppletLaunched	srepo:u
+srepo:u:11601	NotifyAppletExited	srepo:u
+srepo:u:11602	NotifyForegroundAppletChanged	srepo:u
+srepo:u:11700	NotifyControllerCountChanged	srepo:u
+srepo:u:11800	NotifyAudioInStarted	srepo:u
+srepo:u:11801	NotifyAudioInStopped	srepo:u
+srepo:u:11810	NotifyLaunchApplicationStorage	srepo:u
+srepo:u:11811	NotifyApplicationRightsInfo	srepo:u
+srepo:u:12000	RegisterWatchdog	srepo:u
+srepo:u:12001	UnregisterWatchdog	srepo:u
+srepo:u:12010	Cmd12010	srepo:u
+srepo:u:13000	GetSyslogLogger	srepo:u
+srepo:u:13001	SaveSyslogReport	srepo:u
+srepo:u:13002	Cmd13002	srepo:u
+srepo:u:13003	Cmd13003	srepo:u
+srepo:u:13004	Cmd13004	srepo:u
+srepo:u:13005	Cmd13005	srepo:u
+srepo:u:20100	PopReport	srepo:u
+srepo:u:20200	GetPushEventReadableHandle	srepo:u
+srepo:u:20300	Shutdown	srepo:u
+srepo:u:20400	PopLostByBufferShortageInfo	srepo:u
+srepo:u:20401	GetBufferUsageInfo	srepo:u
+srepo:u:20402	SetDurationReportChatteringDetectionThreshold	srepo:u
+srepo:u:20500	GetWatchdogStatistics	srepo:u
+srepo:u:20600	NotifyForegroundTransmissionResult	srepo:u
+srepo:u:IAsyncContext:0	GetSystemEvent	srepo:u IAsyncContext
+srepo:u:IAsyncContext:1	Cancel	srepo:u IAsyncContext
+srepo:u:IAsyncContext:2	GetResult	srepo:u IAsyncContext
+fatal:u:*	fatal:u (service)	fatal:u
+fatal:u:0	ThrowFatal	fatal:u
+fatal:u:1	ThrowFatalWithPolicy	fatal:u
+fatal:u:2	ThrowFatalWithCpuContext	fatal:u
+fatal:u:3	Cmd3	fatal:u
+btm:u:*	btm:u (service)	btm:u
+btm:u:0	GetCore	btm:u
+btm:u:IBtmUserCore:0	AcquireBleScanEvent	btm:u IBtmUserCore
+btm:u:IBtmUserCore:1	GetBleScanFilterParameter	btm:u IBtmUserCore
+btm:u:IBtmUserCore:2	GetBleScanFilterParameter2	btm:u IBtmUserCore
+btm:u:IBtmUserCore:3	StartBleScanForGeneral	btm:u IBtmUserCore
+btm:u:IBtmUserCore:4	StopBleScanForGeneral	btm:u IBtmUserCore
+btm:u:IBtmUserCore:5	GetBleScanResultsForGeneral	btm:u IBtmUserCore
+btm:u:IBtmUserCore:6	StartBleScanForPaired	btm:u IBtmUserCore
+btm:u:IBtmUserCore:7	StopBleScanForPaired	btm:u IBtmUserCore
+btm:u:IBtmUserCore:8	StartBleScanForSmartDevice	btm:u IBtmUserCore
+btm:u:IBtmUserCore:9	StopBleScanForSmartDevice	btm:u IBtmUserCore
+btm:u:IBtmUserCore:10	GetBleScanResultsForSmartDevice	btm:u IBtmUserCore
+btm:u:IBtmUserCore:17	AcquireBleConnectionEvent	btm:u IBtmUserCore
+btm:u:IBtmUserCore:18	BleConnect	btm:u IBtmUserCore
+btm:u:IBtmUserCore:19	BleDisconnect	btm:u IBtmUserCore
+btm:u:IBtmUserCore:20	BleGetConnectionState	btm:u IBtmUserCore
+btm:u:IBtmUserCore:21	AcquireBlePairingEvent	btm:u IBtmUserCore
+btm:u:IBtmUserCore:22	BlePairDevice	btm:u IBtmUserCore
+btm:u:IBtmUserCore:23	BleUnPairDevice	btm:u IBtmUserCore
+btm:u:IBtmUserCore:24	BleUnPairDevice2	btm:u IBtmUserCore
+btm:u:IBtmUserCore:25	BleGetPairedDevices	btm:u IBtmUserCore
+btm:u:IBtmUserCore:26	AcquireBleServiceDiscoveryEvent	btm:u IBtmUserCore
+btm:u:IBtmUserCore:27	GetGattServices	btm:u IBtmUserCore
+btm:u:IBtmUserCore:28	GetGattService	btm:u IBtmUserCore
+btm:u:IBtmUserCore:29	GetGattIncludedServices	btm:u IBtmUserCore
+btm:u:IBtmUserCore:30	GetBelongingGattService	btm:u IBtmUserCore
+btm:u:IBtmUserCore:31	GetGattCharacteristics	btm:u IBtmUserCore
+btm:u:IBtmUserCore:32	GetGattDescriptors	btm:u IBtmUserCore
+btm:u:IBtmUserCore:33	AcquireBleMtuConfigEvent	btm:u IBtmUserCore
+btm:u:IBtmUserCore:34	ConfigureBleMtu	btm:u IBtmUserCore
+btm:u:IBtmUserCore:35	GetBleMtu	btm:u IBtmUserCore
+btm:u:IBtmUserCore:36	RegisterBleGattDataPath	btm:u IBtmUserCore
+btm:u:IBtmUserCore:37	UnregisterBleGattDataPath	btm:u IBtmUserCore
+nvdrv:a:*	nvdrv:a (service)	nvdrv:a
+nvdrv:s:*	nvdrv:s (service)	nvdrv:s
+nvdrv:t:*	nvdrv:t (service)	nvdrv:t
+time:a:*	time:a (service)	time:a
+time:r:*	time:r (service)	time:r
+time:s:*	time:s (service)	time:s
+time:su:*	time:su (service)	time:su
+bsd:s:*	bsd:s (service)	bsd:s
+prepo:a:*	prepo:a (service)	prepo:a
+prepo:s:*	prepo:s (service)	prepo:s
+prepo:m:*	prepo:m (service)	prepo:m
+pctl:a:*	pctl:a (service)	pctl:a
+pctl:r:*	pctl:r (service)	pctl:r
+pctl:s:*	pctl:s (service)	pctl:s
+nsd:a:*	nsd:a (service)	nsd:a

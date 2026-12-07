@@ -1,0 +1,19 @@
+# title: The guests Jacob plans that have no folder on this branch yet
+# source: Jacob's guest plan (GAPS.md, "New guests"), 2026-12-07
+# scope: One row per planned guest; `branch` names the branch that holds code for it (empty when none), and the README shows such a guest as on a branch instead of planned. A guest with a spec table has a folder of the same name here, and its coverage is derived like any other (every entry reads missing until code lands); a guest whose row says no public spec table yet has no folder until a source is chosen. When a guest's folder lands on this branch, drop its row and write guests/<guest>/STATE.md.
+guest	name	cpu	state	branch
+gamecube	GameCube and Wii	PowerPC 750 (Gekko, Broadway)	On a branch, not on main. Work on a PowerPC CPU and a libogc runtime is there (GAPS.md).	ppc
+ps2	PlayStation 2	R5900 (EE), R3000A (IOP), VU0 and VU1	On a branch, not on main. The R5900 decode, lift templates and FPU circuits are there; main has only part of the R5900 in cpus/mips.	ps2-fpu-vu
+ps3	PlayStation 3	Cell PPU, SPU	On a branch, not on main. The PPU and SPU lifters and a shim LV2 that runs an SDK sample are there; main has only the SPU lifter in cpus/spu.	ps3-ppu
+xbox	Xbox	Pentium III (x86), NV2A	Planned; not on main.	
+xbox360	Xbox 360	Xenon (PowerPC, 3 cores), Xenos	Planned; not on main.	
+3ds	Nintendo 3DS	ARM11 MPCore, ARM9, PICA200	Planned; not on main.	
+dreamcast	Dreamcast	SH-4, ARM7 (AICA), PowerVR2	Planned; not on main.	
+nes	NES and Famicom	6502 (2A03)	Planned; not on main.	
+snes	SNES and Super Famicom	65C816, SPC700	Planned; not on main.	
+genesis	Genesis and Mega Drive	68000, Z80	Planned; not on main.	
+saturn	Saturn	SH-2 x2, 68000 (SCSP), SCU DSP	Planned; not on main.	
+ps4	PlayStation 4	x86-64 (Jaguar), GCN	Planned; not on main.	
+ps5	PlayStation 5	x86-64 (Zen 2), RDNA 2	Planned; not on main. Library functions and the AGC graphics API have no public spec yet.	
+xboxone	Xbox One	x86-64 (Jaguar), GCN	Planned; not on main. Only the CPU and GPU ISAs are tabled; the OS and graphics have no public spec yet.	
+xboxseries	Xbox Series X and S	x86-64 (Zen 2), RDNA 2	Planned; not on main. Only the CPU and GPU ISAs are tabled; the OS and graphics have no public spec yet.	

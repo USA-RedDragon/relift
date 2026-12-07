@@ -1,0 +1,73 @@
+# title: NES and Famicom CPU-visible registers: PPU $2000-$2007, 2A03 APU and I/O $4000-$4017, 2A03 test and timer registers $4018-$401F, Famicom Disk System $4020-$4097
+# source: nesdev wiki, https://www.nesdev.org/wiki/PPU_registers (oldid 24601), https://www.nesdev.org/wiki/2A03 (oldid 24459), https://www.nesdev.org/wiki/CPU_Test_Mode (oldid 21837), https://www.nesdev.org/wiki/RP2A03_Programmable_Interval_Timer, https://www.nesdev.org/wiki/Family_Computer_Disk_System (oldid 24640), https://www.nesdev.org/wiki/FDS_audio, retrieved 2026-12-07
+# scope: one row per register address as the pages list it (one row for the FDS wavetable RAM range $4040-$407F); mirrors ($2008-$3FFF) are not rows; mapper registers ($4020-$FFFF on cartridges) differ per board and are covered by mappers.tsv; expansion audio chips are in modes.tsv; $401B is not documented. No nes guest in relift yet: every entry is missing.
+id	name	group
+0x2000	PPUCTRL (W): NMI enable (V), PPU master/slave (P), sprite height (H), background tile select (B), sprite tile select (S), increment mode (I), nametable select / X and Y scroll bit 8 (NN)	PPU
+0x2001	PPUMASK (W): color emphasis (BGR), sprite enable (s), background enable (b), sprite left column enable (M), background left column enable (m), greyscale (G)	PPU
+0x2002	PPUSTATUS (R): vblank (V), sprite 0 hit (S), sprite overflow (O); read resets write pair for $2005/$2006	PPU
+0x2003	OAMADDR (W): OAM read/write address	PPU
+0x2004	OAMDATA (RW): OAM data read/write	PPU
+0x2005	PPUSCROLL (Wx2): X and Y scroll bits 7-0 (two writes: X scroll, then Y scroll)	PPU
+0x2006	PPUADDR (Wx2): VRAM address (two writes: most significant byte, then least significant byte)	PPU
+0x2007	PPUDATA (RW): VRAM data read/write	PPU
+0x4000	SQ1_VOL: Duty cycle and volume	2A03 Pulse 1
+0x4001	SQ1_SWEEP: Sweep control register	2A03 Pulse 1
+0x4002	SQ1_LO: Low byte of period	2A03 Pulse 1
+0x4003	SQ1_HI: High byte of period and length counter value	2A03 Pulse 1
+0x4004	SQ2_VOL: Duty cycle and volume	2A03 Pulse 2
+0x4005	SQ2_SWEEP: Sweep control register	2A03 Pulse 2
+0x4006	SQ2_LO: Low byte of period	2A03 Pulse 2
+0x4007	SQ2_HI: High byte of period and length counter value	2A03 Pulse 2
+0x4008	TRI_LINEAR: Linear counter	2A03 Triangle
+0x4009	Unused	2A03 Triangle
+0x400A	TRI_LO: Low byte of period	2A03 Triangle
+0x400B	TRI_HI: High byte of period and length counter value	2A03 Triangle
+0x400C	NOISE_VOL: Volume	2A03 Noise
+0x400D	Unused	2A03 Noise
+0x400E	NOISE_LO: Period and waveform shape	2A03 Noise
+0x400F	NOISE_HI: Length counter value	2A03 Noise
+0x4010	DMC_FREQ: IRQ flag, loop flag and frequency	2A03 DMC
+0x4011	DMC_RAW: 7-bit DAC	2A03 DMC
+0x4012	DMC_START: Start address = $C000 + $40*$xx	2A03 DMC
+0x4013	DMC_LEN: Sample length = $10*$xx + 1 bytes (128*$xx + 8 samples)	2A03 DMC
+0x4014	OAMDMA: OAM DMA: Copy 256 bytes from $xx00-$xxFF into OAM via OAMDATA ($2004)	2A03 OAM DMA
+0x4015	SND_CHN: Sound channels enable; Sound channel and IRQ status	2A03 APU and I/O
+0x4016	JOY1: Joystick strobe; Joystick 1 data	2A03 APU and I/O
+0x4017	JOY2: Frame counter control; Joystick 2 data	2A03 APU and I/O
+0x4018	CPU test mode register, R: current instant DAC value of B=pulse2 and A=pulse1 (either 0 or current volume)	2A03 test mode (pin 30)
+0x4019	CPU test mode register, R: current instant DAC value of N=noise (either 0 or current volume)	2A03 test mode (pin 30)
+0x401A	CPU test mode register, R: current instant DAC value of DPCM channel (same as value written to $4011); W: set state of triangle's sequencer to T, and lock all channels if L=1	2A03 test mode (pin 30)
+0x401C	RP2A03 interval timer: Counter reload value (write); Current counter value (read)	2A03 interval timer (disconnected)
+0x401D	RP2A03 interval timer: Counter reload value (write); Current counter value (read)	2A03 interval timer (disconnected)
+0x401E	RP2A03 interval timer: Counter reload value (write); Current counter value (read)	2A03 interval timer (disconnected)
+0x401F	RP2A03 interval timer: Timer settings (write); Timer status (read)	2A03 interval timer (disconnected)
+0x4020	Timer IRQ reload value low	FDS RAM adapter
+0x4021	Timer IRQ reload value high	FDS RAM adapter
+0x4022	Timer IRQ control	FDS RAM adapter
+0x4023	Master I/O enable	FDS RAM adapter
+0x4024	Write data register	FDS RAM adapter
+0x4025	FDS Control	FDS RAM adapter
+0x4026	External connector	FDS RAM adapter
+0x4030	Disk Status register	FDS RAM adapter
+0x4031	Read data register	FDS RAM adapter
+0x4032	Disk drive status register	FDS RAM adapter
+0x4033	External connector read	FDS RAM adapter
+0x4040	Wavetable RAM ($4040-$407F)	FDS audio
+0x4080	Volume envelope	FDS audio
+0x4082	Frequency low	FDS audio
+0x4083	Frequency high	FDS audio
+0x4084	Mod envelope	FDS audio
+0x4085	Mod counter	FDS audio
+0x4086	Mod frequency low	FDS audio
+0x4087	Mod frequency high	FDS audio
+0x4088	Mod table write	FDS audio
+0x4089	Wave write / master volume	FDS audio
+0x408A	Envelope speed	FDS audio
+0x4090	Volume gain	FDS audio
+0x4091	Wave accumulator	FDS audio
+0x4092	Mod gain	FDS audio
+0x4093	Mod table address accumulator	FDS audio
+0x4094	Mod counter*gain result	FDS audio
+0x4095	Mod counter increment	FDS audio
+0x4096	Wavetable value	FDS audio
+0x4097	Mod counter value	FDS audio

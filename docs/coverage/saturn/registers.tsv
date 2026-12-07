@@ -1,0 +1,731 @@
+# title: Sega Saturn registers: VDP1, VDP2, SCU, SMPC, SCSP, CD block host interface and the SH-2 on-chip modules
+# source: Sega VDP1 User's Manual ST-013-R3-061694 (https://segaretro.org/images/8/8b/ST-013-R3-061694.pdf), VDP2 User's Manual ST-058-R2-060194 (https://segaretro.org/images/c/c1/ST-058-R2-060194.pdf), SCU User's Manual ST-097-R5-072694 (https://segaretro.org/images/8/8b/ST-097-R5-072694.pdf), SMPC User's Manual ST-169-R1-072694 (https://segaretro.org/images/9/9b/ST-169-R1-072694.pdf), Saturn SCSP User's Manual ST-077-R2-052594 (https://segaretro.org/images/2/2f/ST-077-R2-052594.pdf), Hitachi SH7604 Hardware Manual (https://segaretro.org/images/2/2c/SH7604_Hardware_Manual.pdf), all from Sega Retro, retrieved 2026-12-07; CD block: Yabause wiki CDBlock, https://wiki.yabause.org/index.php5?title=CDBlock (oldid 5672), retrieved 2026-12-07
+# scope: every register of the six chips at its SH-2 cache-through address (VDP1 0x25D00000, VDP2 0x25F80000, SCU 0x25FE0000, SMPC 0x20100000 odd bytes, SCSP 0x25B00000, CD block 0x25890000; SH-2 on-chip 0xFFFFFE00-0xFFFFFFFF, one set per CPU), one row per register word; SCSP slot registers are one row per slot and word (32 x 12) and the SCSP DSP arrays one row each; the 68000's view of the SCSP (0x100000) and register mirrors are not listed; VDP2 addresses 0x0C and 0xFE are reserved and left out; the CD block's own SH-1 side is out of scope (relift would replace it at the host command level). No saturn guest in relift yet: every entry is missing.
+id	name	group
+0x25D00000	TVMR: TV mode selection	VDP1
+0x25D00002	FBCR: Frame buffer switch mode	VDP1
+0x25D00004	PTMR: Plot trigger	VDP1
+0x25D00006	EWDR: Erase/write data	VDP1
+0x25D00008	EWLR: Erase/write upper-left coordinate	VDP1
+0x25D0000A	EWRR: Erase/write lower-right coordinate	VDP1
+0x25D0000C	ENDR: Draw forced termination	VDP1
+0x25D00010	EDSR: Transfer end status	VDP1
+0x25D00012	LOPR: Last operation command address	VDP1
+0x25D00014	COPR: Current operation command address	VDP1
+0x25D00016	MODR: Mode status	VDP1
+0x25F80000	TVMD: TV screen mode	VDP2
+0x25F80002	EXTEN: External signal enable	VDP2
+0x25F80004	TVSTAT: Screen status	VDP2
+0x25F80006	VRSIZE: VRAM size	VDP2
+0x25F80008	HCNT: H-counter	VDP2
+0x25F8000A	VCNT: V-counter	VDP2
+0x25F8000E	RAMCTL: RAM control	VDP2
+0x25F80010	CYCA0L: VRAM cycle pattern (bank A0, lower)	VDP2
+0x25F80012	CYCA0U: VRAM cycle pattern (bank A0, upper)	VDP2
+0x25F80014	CYCA1L: VRAM cycle pattern (bank A1, lower)	VDP2
+0x25F80016	CYCA1U: VRAM cycle pattern (bank A1, upper)	VDP2
+0x25F80018	CYCB0L: VRAM cycle pattern (bank B0, lower)	VDP2
+0x25F8001A	CYCB0U: VRAM cycle pattern (bank B0, upper)	VDP2
+0x25F8001C	CYCB1L: VRAM cycle pattern (bank B1, lower)	VDP2
+0x25F8001E	CYCB1U: VRAM cycle pattern (bank B1, upper)	VDP2
+0x25F80020	BGON: Screen display enable	VDP2
+0x25F80022	MZCTL: Mosaic control	VDP2
+0x25F80024	SFSEL: Special function code select	VDP2
+0x25F80026	SFCODE: Special function code	VDP2
+0x25F80028	CHCTLA: Character control (NBG0, NBG1)	VDP2
+0x25F8002A	CHCTLB: Character control (NBG2, NBG3, RBG0)	VDP2
+0x25F8002C	BMPNA: Bitmap palette number (NBG0, NBG1)	VDP2
+0x25F8002E	BMPNB: Bitmap palette number (RBG0)	VDP2
+0x25F80030	PNCN0: Pattern name control (NBG0)	VDP2
+0x25F80032	PNCN1: Pattern name control (NBG1)	VDP2
+0x25F80034	PNCN2: Pattern name control (NBG2)	VDP2
+0x25F80036	PNCN3: Pattern name control (NBG3)	VDP2
+0x25F80038	PNCR: Pattern name control (RBG0)	VDP2
+0x25F8003A	PLSZ: Plane size	VDP2
+0x25F8003C	MPOFN: Map offset (NBG0-NBG3)	VDP2
+0x25F8003E	MPOFR: Map offset (rotation parameter A, B)	VDP2
+0x25F80040	MPABN0: Map (NBG0 planes A, B)	VDP2
+0x25F80042	MPCDN0: Map (NBG0 planes C, D)	VDP2
+0x25F80044	MPABN1: Map (NBG1 planes A, B)	VDP2
+0x25F80046	MPCDN1: Map (NBG1 planes C, D)	VDP2
+0x25F80048	MPABN2: Map (NBG2 planes A, B)	VDP2
+0x25F8004A	MPCDN2: Map (NBG2 planes C, D)	VDP2
+0x25F8004C	MPABN3: Map (NBG3 planes A, B)	VDP2
+0x25F8004E	MPCDN3: Map (NBG3 planes C, D)	VDP2
+0x25F80050	MPABRA: Map (rotation parameter A planes A, B)	VDP2
+0x25F80052	MPCDRA: Map (rotation parameter A planes C, D)	VDP2
+0x25F80054	MPEFRA: Map (rotation parameter A planes E, F)	VDP2
+0x25F80056	MPGHRA: Map (rotation parameter A planes G, H)	VDP2
+0x25F80058	MPIJRA: Map (rotation parameter A planes I, J)	VDP2
+0x25F8005A	MPKLRA: Map (rotation parameter A planes K, L)	VDP2
+0x25F8005C	MPMNRA: Map (rotation parameter A planes M, N)	VDP2
+0x25F8005E	MPOPRA: Map (rotation parameter A planes O, P)	VDP2
+0x25F80060	MPABRB: Map (rotation parameter B planes A, B)	VDP2
+0x25F80062	MPCDRB: Map (rotation parameter B planes C, D)	VDP2
+0x25F80064	MPEFRB: Map (rotation parameter B planes E, F)	VDP2
+0x25F80066	MPGHRB: Map (rotation parameter B planes G, H)	VDP2
+0x25F80068	MPIJRB: Map (rotation parameter B planes I, J)	VDP2
+0x25F8006A	MPKLRB: Map (rotation parameter B planes K, L)	VDP2
+0x25F8006C	MPMNRB: Map (rotation parameter B planes M, N)	VDP2
+0x25F8006E	MPOPRB: Map (rotation parameter B planes O, P)	VDP2
+0x25F80070	SCXIN0: Screen scroll value X (NBG0, integer part)	VDP2
+0x25F80072	SCXDN0: Screen scroll value X (NBG0, fraction part)	VDP2
+0x25F80074	SCYIN0: Screen scroll value Y (NBG0, integer part)	VDP2
+0x25F80076	SCYDN0: Screen scroll value Y (NBG0, fraction part)	VDP2
+0x25F80078	ZMXIN0: Coordinate increment X (NBG0, integer part)	VDP2
+0x25F8007A	ZMXDN0: Coordinate increment X (NBG0, fraction part)	VDP2
+0x25F8007C	ZMYIN0: Coordinate increment Y (NBG0, integer part)	VDP2
+0x25F8007E	ZMYDN0: Coordinate increment Y (NBG0, fraction part)	VDP2
+0x25F80080	SCXIN1: Screen scroll value X (NBG1, integer part)	VDP2
+0x25F80082	SCXDN1: Screen scroll value X (NBG1, fraction part)	VDP2
+0x25F80084	SCYIN1: Screen scroll value Y (NBG1, integer part)	VDP2
+0x25F80086	SCYDN1: Screen scroll value Y (NBG1, fraction part)	VDP2
+0x25F80088	ZMXIN1: Coordinate increment X (NBG1, integer part)	VDP2
+0x25F8008A	ZMXDN1: Coordinate increment X (NBG1, fraction part)	VDP2
+0x25F8008C	ZMYIN1: Coordinate increment Y (NBG1, integer part)	VDP2
+0x25F8008E	ZMYDN1: Coordinate increment Y (NBG1, fraction part)	VDP2
+0x25F80090	SCXN2: Screen scroll value X (NBG2)	VDP2
+0x25F80092	SCYN2: Screen scroll value Y (NBG2)	VDP2
+0x25F80094	SCXN3: Screen scroll value X (NBG3)	VDP2
+0x25F80096	SCYN3: Screen scroll value Y (NBG3)	VDP2
+0x25F80098	ZMCTL: Reduction enable	VDP2
+0x25F8009A	SCRCTL: Line and vertical cell scroll control (NBG0, NBG1)	VDP2
+0x25F8009C	VCSTAU: Vertical cell scroll table address (upper)	VDP2
+0x25F8009E	VCSTAL: Vertical cell scroll table address (lower)	VDP2
+0x25F800A0	LSTA0U: Line scroll table address (NBG0, upper)	VDP2
+0x25F800A2	LSTA0L: Line scroll table address (NBG0, lower)	VDP2
+0x25F800A4	LSTA1U: Line scroll table address (NBG1, upper)	VDP2
+0x25F800A6	LSTA1L: Line scroll table address (NBG1, lower)	VDP2
+0x25F800A8	LCTAU: Line color screen table address (upper)	VDP2
+0x25F800AA	LCTAL: Line color screen table address (lower)	VDP2
+0x25F800AC	BKTAU: Back screen table address (upper)	VDP2
+0x25F800AE	BKTAL: Back screen table address (lower)	VDP2
+0x25F800B0	RPMD: Rotation parameter mode	VDP2
+0x25F800B2	RPRCTL: Rotation parameter read control	VDP2
+0x25F800B4	KTCTL: Coefficient table control	VDP2
+0x25F800B6	KTAOF: Coefficient table address offset	VDP2
+0x25F800B8	OVPNRA: Screen over pattern name (rotation parameter A)	VDP2
+0x25F800BA	OVPNRB: Screen over pattern name (rotation parameter B)	VDP2
+0x25F800BC	RPTAU: Rotation parameter table address (upper)	VDP2
+0x25F800BE	RPTAL: Rotation parameter table address (lower)	VDP2
+0x25F800C0	WPSX0: Window position (W0, start X)	VDP2
+0x25F800C2	WPSY0: Window position (W0, start Y)	VDP2
+0x25F800C4	WPEX0: Window position (W0, end X)	VDP2
+0x25F800C6	WPEY0: Window position (W0, end Y)	VDP2
+0x25F800C8	WPSX1: Window position (W1, start X)	VDP2
+0x25F800CA	WPSY1: Window position (W1, start Y)	VDP2
+0x25F800CC	WPEX1: Window position (W1, end X)	VDP2
+0x25F800CE	WPEY1: Window position (W1, end Y)	VDP2
+0x25F800D0	WCTLA: Window control (NBG0, NBG1)	VDP2
+0x25F800D2	WCTLB: Window control (NBG2, NBG3)	VDP2
+0x25F800D4	WCTLC: Window control (RBG0, sprite)	VDP2
+0x25F800D6	WCTLD: Window control (rotation window, color calculation window)	VDP2
+0x25F800D8	LWTA0U: Line window table address (W0, upper)	VDP2
+0x25F800DA	LWTA0L: Line window table address (W0, lower)	VDP2
+0x25F800DC	LWTA1U: Line window table address (W1, upper)	VDP2
+0x25F800DE	LWTA1L: Line window table address (W1, lower)	VDP2
+0x25F800E0	SPCTL: Sprite control	VDP2
+0x25F800E2	SDCTL: Shadow control	VDP2
+0x25F800E4	CRAOFA: Color RAM address offset (NBG0-NBG3)	VDP2
+0x25F800E6	CRAOFB: Color RAM address offset (RBG0, sprite)	VDP2
+0x25F800E8	LNCLEN: Line color screen enable	VDP2
+0x25F800EA	SFPRMD: Special priority mode	VDP2
+0x25F800EC	CCCTL: Color calculation control	VDP2
+0x25F800EE	SFCCMD: Special color calculation mode	VDP2
+0x25F800F0	PRISA: Priority number (sprite 0, 1)	VDP2
+0x25F800F2	PRISB: Priority number (sprite 2, 3)	VDP2
+0x25F800F4	PRISC: Priority number (sprite 4, 5)	VDP2
+0x25F800F6	PRISD: Priority number (sprite 6, 7)	VDP2
+0x25F800F8	PRINA: Priority number (NBG0, NBG1)	VDP2
+0x25F800FA	PRINB: Priority number (NBG2, NBG3)	VDP2
+0x25F800FC	PRIR: Priority number (RBG0)	VDP2
+0x25F80100	CCRSA: Color calculation ratio (sprite 0, 1)	VDP2
+0x25F80102	CCRSB: Color calculation ratio (sprite 2, 3)	VDP2
+0x25F80104	CCRSC: Color calculation ratio (sprite 4, 5)	VDP2
+0x25F80106	CCRSD: Color calculation ratio (sprite 6, 7)	VDP2
+0x25F80108	CCRNA: Color calculation ratio (NBG0, NBG1)	VDP2
+0x25F8010A	CCRNB: Color calculation ratio (NBG2, NBG3)	VDP2
+0x25F8010C	CCRR: Color calculation ratio (RBG0)	VDP2
+0x25F8010E	CCRLB: Color calculation ratio (line color, back screen)	VDP2
+0x25F80110	CLOFEN: Color offset enable	VDP2
+0x25F80112	CLOFSL: Color offset select	VDP2
+0x25F80114	COAR: Color offset A (red)	VDP2
+0x25F80116	COAG: Color offset A (green)	VDP2
+0x25F80118	COAB: Color offset A (blue)	VDP2
+0x25F8011A	COBR: Color offset B (red)	VDP2
+0x25F8011C	COBG: Color offset B (green)	VDP2
+0x25F8011E	COBB: Color offset B (blue)	VDP2
+0x25FE0000	D0R: Level 0 DMA read address	SCU
+0x25FE0004	D0W: Level 0 DMA write address	SCU
+0x25FE0008	D0C: Level 0 DMA transfer byte count	SCU
+0x25FE000C	D0AD: Level 0 DMA address add value	SCU
+0x25FE0010	D0EN: Level 0 DMA enable	SCU
+0x25FE0014	D0MD: Level 0 DMA mode, address update, start factor	SCU
+0x25FE0020	D1R: Level 1 DMA read address	SCU
+0x25FE0024	D1W: Level 1 DMA write address	SCU
+0x25FE0028	D1C: Level 1 DMA transfer byte count	SCU
+0x25FE002C	D1AD: Level 1 DMA address add value	SCU
+0x25FE0030	D1EN: Level 1 DMA enable	SCU
+0x25FE0034	D1MD: Level 1 DMA mode, address update, start factor	SCU
+0x25FE0040	D2R: Level 2 DMA read address	SCU
+0x25FE0044	D2W: Level 2 DMA write address	SCU
+0x25FE0048	D2C: Level 2 DMA transfer byte count	SCU
+0x25FE004C	D2AD: Level 2 DMA address add value	SCU
+0x25FE0050	D2EN: Level 2 DMA enable	SCU
+0x25FE0054	D2MD: Level 2 DMA mode, address update, start factor	SCU
+0x25FE0060	DSTP: DMA forced stop	SCU
+0x25FE007C	DSTA: DMA status	SCU
+0x25FE0080	PPAF: DSP program control port	SCU
+0x25FE0084	PPD: DSP program RAM data port	SCU
+0x25FE0088	PDA: DSP data RAM address port	SCU
+0x25FE008C	PDD: DSP data RAM data port	SCU
+0x25FE0090	T0C: Timer 0 compare	SCU
+0x25FE0094	T1S: Timer 1 set data	SCU
+0x25FE0098	T1MD: Timer 1 mode	SCU
+0x25FE00A0	IMS: Interrupt mask	SCU
+0x25FE00A4	IST: Interrupt status	SCU
+0x25FE00A8	AIACK: A-Bus interrupt acknowledge	SCU
+0x25FE00B0	ASR0: A-Bus set (CS0, CS1)	SCU
+0x25FE00B4	ASR1: A-Bus set (CS2, dummy)	SCU
+0x25FE00B8	AREF: A-Bus refresh	SCU
+0x25FE00C4	RSEL: SCU SDRAM select	SCU
+0x25FE00C8	VER: SCU version	SCU
+0x20100001	IREG0: Input register 0	SMPC
+0x20100003	IREG1: Input register 1	SMPC
+0x20100005	IREG2: Input register 2	SMPC
+0x20100007	IREG3: Input register 3	SMPC
+0x20100009	IREG4: Input register 4	SMPC
+0x2010000B	IREG5: Input register 5	SMPC
+0x2010000D	IREG6: Input register 6	SMPC
+0x2010001F	COMREG: Command register	SMPC
+0x20100021	OREG0: Output register 0	SMPC
+0x20100023	OREG1: Output register 1	SMPC
+0x20100025	OREG2: Output register 2	SMPC
+0x20100027	OREG3: Output register 3	SMPC
+0x20100029	OREG4: Output register 4	SMPC
+0x2010002B	OREG5: Output register 5	SMPC
+0x2010002D	OREG6: Output register 6	SMPC
+0x2010002F	OREG7: Output register 7	SMPC
+0x20100031	OREG8: Output register 8	SMPC
+0x20100033	OREG9: Output register 9	SMPC
+0x20100035	OREG10: Output register 10	SMPC
+0x20100037	OREG11: Output register 11	SMPC
+0x20100039	OREG12: Output register 12	SMPC
+0x2010003B	OREG13: Output register 13	SMPC
+0x2010003D	OREG14: Output register 14	SMPC
+0x2010003F	OREG15: Output register 15	SMPC
+0x20100041	OREG16: Output register 16	SMPC
+0x20100043	OREG17: Output register 17	SMPC
+0x20100045	OREG18: Output register 18	SMPC
+0x20100047	OREG19: Output register 19	SMPC
+0x20100049	OREG20: Output register 20	SMPC
+0x2010004B	OREG21: Output register 21	SMPC
+0x2010004D	OREG22: Output register 22	SMPC
+0x2010004F	OREG23: Output register 23	SMPC
+0x20100051	OREG24: Output register 24	SMPC
+0x20100053	OREG25: Output register 25	SMPC
+0x20100055	OREG26: Output register 26	SMPC
+0x20100057	OREG27: Output register 27	SMPC
+0x20100059	OREG28: Output register 28	SMPC
+0x2010005B	OREG29: Output register 29	SMPC
+0x2010005D	OREG30: Output register 30	SMPC
+0x2010005F	OREG31: Output register 31	SMPC
+0x20100061	SR: Status register	SMPC
+0x20100063	SF: Status flag	SMPC
+0x20100075	PDR1: Port data register 1	SMPC
+0x20100077	PDR2: Port data register 2	SMPC
+0x20100079	DDR1: Data direction register 1	SMPC
+0x2010007B	DDR2: Data direction register 2	SMPC
+0x2010007D	IOSEL: I/O select (SMPC or SH-2 direct mode)	SMPC
+0x2010007F	EXLE: External latch enable	SMPC
+0x25B00000	Slot 0 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 0
+0x25B00002	Slot 0 +0x02: SA (start address low)	SCSP slot 0
+0x25B00004	Slot 0 +0x04: LSA (loop start address)	SCSP slot 0
+0x25B00006	Slot 0 +0x06: LEA (loop end address)	SCSP slot 0
+0x25B00008	Slot 0 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 0
+0x25B0000A	Slot 0 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 0
+0x25B0000C	Slot 0 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 0
+0x25B0000E	Slot 0 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 0
+0x25B00010	Slot 0 +0x10: OCT FNS (octave, frequency number)	SCSP slot 0
+0x25B00012	Slot 0 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 0
+0x25B00014	Slot 0 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 0
+0x25B00016	Slot 0 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 0
+0x25B00020	Slot 1 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 1
+0x25B00022	Slot 1 +0x02: SA (start address low)	SCSP slot 1
+0x25B00024	Slot 1 +0x04: LSA (loop start address)	SCSP slot 1
+0x25B00026	Slot 1 +0x06: LEA (loop end address)	SCSP slot 1
+0x25B00028	Slot 1 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 1
+0x25B0002A	Slot 1 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 1
+0x25B0002C	Slot 1 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 1
+0x25B0002E	Slot 1 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 1
+0x25B00030	Slot 1 +0x10: OCT FNS (octave, frequency number)	SCSP slot 1
+0x25B00032	Slot 1 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 1
+0x25B00034	Slot 1 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 1
+0x25B00036	Slot 1 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 1
+0x25B00040	Slot 2 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 2
+0x25B00042	Slot 2 +0x02: SA (start address low)	SCSP slot 2
+0x25B00044	Slot 2 +0x04: LSA (loop start address)	SCSP slot 2
+0x25B00046	Slot 2 +0x06: LEA (loop end address)	SCSP slot 2
+0x25B00048	Slot 2 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 2
+0x25B0004A	Slot 2 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 2
+0x25B0004C	Slot 2 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 2
+0x25B0004E	Slot 2 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 2
+0x25B00050	Slot 2 +0x10: OCT FNS (octave, frequency number)	SCSP slot 2
+0x25B00052	Slot 2 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 2
+0x25B00054	Slot 2 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 2
+0x25B00056	Slot 2 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 2
+0x25B00060	Slot 3 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 3
+0x25B00062	Slot 3 +0x02: SA (start address low)	SCSP slot 3
+0x25B00064	Slot 3 +0x04: LSA (loop start address)	SCSP slot 3
+0x25B00066	Slot 3 +0x06: LEA (loop end address)	SCSP slot 3
+0x25B00068	Slot 3 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 3
+0x25B0006A	Slot 3 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 3
+0x25B0006C	Slot 3 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 3
+0x25B0006E	Slot 3 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 3
+0x25B00070	Slot 3 +0x10: OCT FNS (octave, frequency number)	SCSP slot 3
+0x25B00072	Slot 3 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 3
+0x25B00074	Slot 3 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 3
+0x25B00076	Slot 3 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 3
+0x25B00080	Slot 4 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 4
+0x25B00082	Slot 4 +0x02: SA (start address low)	SCSP slot 4
+0x25B00084	Slot 4 +0x04: LSA (loop start address)	SCSP slot 4
+0x25B00086	Slot 4 +0x06: LEA (loop end address)	SCSP slot 4
+0x25B00088	Slot 4 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 4
+0x25B0008A	Slot 4 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 4
+0x25B0008C	Slot 4 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 4
+0x25B0008E	Slot 4 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 4
+0x25B00090	Slot 4 +0x10: OCT FNS (octave, frequency number)	SCSP slot 4
+0x25B00092	Slot 4 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 4
+0x25B00094	Slot 4 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 4
+0x25B00096	Slot 4 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 4
+0x25B000A0	Slot 5 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 5
+0x25B000A2	Slot 5 +0x02: SA (start address low)	SCSP slot 5
+0x25B000A4	Slot 5 +0x04: LSA (loop start address)	SCSP slot 5
+0x25B000A6	Slot 5 +0x06: LEA (loop end address)	SCSP slot 5
+0x25B000A8	Slot 5 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 5
+0x25B000AA	Slot 5 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 5
+0x25B000AC	Slot 5 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 5
+0x25B000AE	Slot 5 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 5
+0x25B000B0	Slot 5 +0x10: OCT FNS (octave, frequency number)	SCSP slot 5
+0x25B000B2	Slot 5 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 5
+0x25B000B4	Slot 5 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 5
+0x25B000B6	Slot 5 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 5
+0x25B000C0	Slot 6 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 6
+0x25B000C2	Slot 6 +0x02: SA (start address low)	SCSP slot 6
+0x25B000C4	Slot 6 +0x04: LSA (loop start address)	SCSP slot 6
+0x25B000C6	Slot 6 +0x06: LEA (loop end address)	SCSP slot 6
+0x25B000C8	Slot 6 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 6
+0x25B000CA	Slot 6 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 6
+0x25B000CC	Slot 6 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 6
+0x25B000CE	Slot 6 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 6
+0x25B000D0	Slot 6 +0x10: OCT FNS (octave, frequency number)	SCSP slot 6
+0x25B000D2	Slot 6 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 6
+0x25B000D4	Slot 6 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 6
+0x25B000D6	Slot 6 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 6
+0x25B000E0	Slot 7 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 7
+0x25B000E2	Slot 7 +0x02: SA (start address low)	SCSP slot 7
+0x25B000E4	Slot 7 +0x04: LSA (loop start address)	SCSP slot 7
+0x25B000E6	Slot 7 +0x06: LEA (loop end address)	SCSP slot 7
+0x25B000E8	Slot 7 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 7
+0x25B000EA	Slot 7 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 7
+0x25B000EC	Slot 7 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 7
+0x25B000EE	Slot 7 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 7
+0x25B000F0	Slot 7 +0x10: OCT FNS (octave, frequency number)	SCSP slot 7
+0x25B000F2	Slot 7 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 7
+0x25B000F4	Slot 7 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 7
+0x25B000F6	Slot 7 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 7
+0x25B00100	Slot 8 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 8
+0x25B00102	Slot 8 +0x02: SA (start address low)	SCSP slot 8
+0x25B00104	Slot 8 +0x04: LSA (loop start address)	SCSP slot 8
+0x25B00106	Slot 8 +0x06: LEA (loop end address)	SCSP slot 8
+0x25B00108	Slot 8 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 8
+0x25B0010A	Slot 8 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 8
+0x25B0010C	Slot 8 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 8
+0x25B0010E	Slot 8 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 8
+0x25B00110	Slot 8 +0x10: OCT FNS (octave, frequency number)	SCSP slot 8
+0x25B00112	Slot 8 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 8
+0x25B00114	Slot 8 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 8
+0x25B00116	Slot 8 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 8
+0x25B00120	Slot 9 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 9
+0x25B00122	Slot 9 +0x02: SA (start address low)	SCSP slot 9
+0x25B00124	Slot 9 +0x04: LSA (loop start address)	SCSP slot 9
+0x25B00126	Slot 9 +0x06: LEA (loop end address)	SCSP slot 9
+0x25B00128	Slot 9 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 9
+0x25B0012A	Slot 9 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 9
+0x25B0012C	Slot 9 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 9
+0x25B0012E	Slot 9 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 9
+0x25B00130	Slot 9 +0x10: OCT FNS (octave, frequency number)	SCSP slot 9
+0x25B00132	Slot 9 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 9
+0x25B00134	Slot 9 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 9
+0x25B00136	Slot 9 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 9
+0x25B00140	Slot 10 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 10
+0x25B00142	Slot 10 +0x02: SA (start address low)	SCSP slot 10
+0x25B00144	Slot 10 +0x04: LSA (loop start address)	SCSP slot 10
+0x25B00146	Slot 10 +0x06: LEA (loop end address)	SCSP slot 10
+0x25B00148	Slot 10 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 10
+0x25B0014A	Slot 10 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 10
+0x25B0014C	Slot 10 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 10
+0x25B0014E	Slot 10 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 10
+0x25B00150	Slot 10 +0x10: OCT FNS (octave, frequency number)	SCSP slot 10
+0x25B00152	Slot 10 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 10
+0x25B00154	Slot 10 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 10
+0x25B00156	Slot 10 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 10
+0x25B00160	Slot 11 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 11
+0x25B00162	Slot 11 +0x02: SA (start address low)	SCSP slot 11
+0x25B00164	Slot 11 +0x04: LSA (loop start address)	SCSP slot 11
+0x25B00166	Slot 11 +0x06: LEA (loop end address)	SCSP slot 11
+0x25B00168	Slot 11 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 11
+0x25B0016A	Slot 11 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 11
+0x25B0016C	Slot 11 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 11
+0x25B0016E	Slot 11 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 11
+0x25B00170	Slot 11 +0x10: OCT FNS (octave, frequency number)	SCSP slot 11
+0x25B00172	Slot 11 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 11
+0x25B00174	Slot 11 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 11
+0x25B00176	Slot 11 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 11
+0x25B00180	Slot 12 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 12
+0x25B00182	Slot 12 +0x02: SA (start address low)	SCSP slot 12
+0x25B00184	Slot 12 +0x04: LSA (loop start address)	SCSP slot 12
+0x25B00186	Slot 12 +0x06: LEA (loop end address)	SCSP slot 12
+0x25B00188	Slot 12 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 12
+0x25B0018A	Slot 12 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 12
+0x25B0018C	Slot 12 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 12
+0x25B0018E	Slot 12 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 12
+0x25B00190	Slot 12 +0x10: OCT FNS (octave, frequency number)	SCSP slot 12
+0x25B00192	Slot 12 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 12
+0x25B00194	Slot 12 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 12
+0x25B00196	Slot 12 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 12
+0x25B001A0	Slot 13 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 13
+0x25B001A2	Slot 13 +0x02: SA (start address low)	SCSP slot 13
+0x25B001A4	Slot 13 +0x04: LSA (loop start address)	SCSP slot 13
+0x25B001A6	Slot 13 +0x06: LEA (loop end address)	SCSP slot 13
+0x25B001A8	Slot 13 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 13
+0x25B001AA	Slot 13 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 13
+0x25B001AC	Slot 13 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 13
+0x25B001AE	Slot 13 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 13
+0x25B001B0	Slot 13 +0x10: OCT FNS (octave, frequency number)	SCSP slot 13
+0x25B001B2	Slot 13 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 13
+0x25B001B4	Slot 13 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 13
+0x25B001B6	Slot 13 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 13
+0x25B001C0	Slot 14 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 14
+0x25B001C2	Slot 14 +0x02: SA (start address low)	SCSP slot 14
+0x25B001C4	Slot 14 +0x04: LSA (loop start address)	SCSP slot 14
+0x25B001C6	Slot 14 +0x06: LEA (loop end address)	SCSP slot 14
+0x25B001C8	Slot 14 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 14
+0x25B001CA	Slot 14 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 14
+0x25B001CC	Slot 14 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 14
+0x25B001CE	Slot 14 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 14
+0x25B001D0	Slot 14 +0x10: OCT FNS (octave, frequency number)	SCSP slot 14
+0x25B001D2	Slot 14 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 14
+0x25B001D4	Slot 14 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 14
+0x25B001D6	Slot 14 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 14
+0x25B001E0	Slot 15 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 15
+0x25B001E2	Slot 15 +0x02: SA (start address low)	SCSP slot 15
+0x25B001E4	Slot 15 +0x04: LSA (loop start address)	SCSP slot 15
+0x25B001E6	Slot 15 +0x06: LEA (loop end address)	SCSP slot 15
+0x25B001E8	Slot 15 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 15
+0x25B001EA	Slot 15 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 15
+0x25B001EC	Slot 15 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 15
+0x25B001EE	Slot 15 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 15
+0x25B001F0	Slot 15 +0x10: OCT FNS (octave, frequency number)	SCSP slot 15
+0x25B001F2	Slot 15 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 15
+0x25B001F4	Slot 15 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 15
+0x25B001F6	Slot 15 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 15
+0x25B00200	Slot 16 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 16
+0x25B00202	Slot 16 +0x02: SA (start address low)	SCSP slot 16
+0x25B00204	Slot 16 +0x04: LSA (loop start address)	SCSP slot 16
+0x25B00206	Slot 16 +0x06: LEA (loop end address)	SCSP slot 16
+0x25B00208	Slot 16 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 16
+0x25B0020A	Slot 16 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 16
+0x25B0020C	Slot 16 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 16
+0x25B0020E	Slot 16 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 16
+0x25B00210	Slot 16 +0x10: OCT FNS (octave, frequency number)	SCSP slot 16
+0x25B00212	Slot 16 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 16
+0x25B00214	Slot 16 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 16
+0x25B00216	Slot 16 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 16
+0x25B00220	Slot 17 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 17
+0x25B00222	Slot 17 +0x02: SA (start address low)	SCSP slot 17
+0x25B00224	Slot 17 +0x04: LSA (loop start address)	SCSP slot 17
+0x25B00226	Slot 17 +0x06: LEA (loop end address)	SCSP slot 17
+0x25B00228	Slot 17 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 17
+0x25B0022A	Slot 17 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 17
+0x25B0022C	Slot 17 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 17
+0x25B0022E	Slot 17 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 17
+0x25B00230	Slot 17 +0x10: OCT FNS (octave, frequency number)	SCSP slot 17
+0x25B00232	Slot 17 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 17
+0x25B00234	Slot 17 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 17
+0x25B00236	Slot 17 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 17
+0x25B00240	Slot 18 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 18
+0x25B00242	Slot 18 +0x02: SA (start address low)	SCSP slot 18
+0x25B00244	Slot 18 +0x04: LSA (loop start address)	SCSP slot 18
+0x25B00246	Slot 18 +0x06: LEA (loop end address)	SCSP slot 18
+0x25B00248	Slot 18 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 18
+0x25B0024A	Slot 18 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 18
+0x25B0024C	Slot 18 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 18
+0x25B0024E	Slot 18 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 18
+0x25B00250	Slot 18 +0x10: OCT FNS (octave, frequency number)	SCSP slot 18
+0x25B00252	Slot 18 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 18
+0x25B00254	Slot 18 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 18
+0x25B00256	Slot 18 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 18
+0x25B00260	Slot 19 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 19
+0x25B00262	Slot 19 +0x02: SA (start address low)	SCSP slot 19
+0x25B00264	Slot 19 +0x04: LSA (loop start address)	SCSP slot 19
+0x25B00266	Slot 19 +0x06: LEA (loop end address)	SCSP slot 19
+0x25B00268	Slot 19 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 19
+0x25B0026A	Slot 19 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 19
+0x25B0026C	Slot 19 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 19
+0x25B0026E	Slot 19 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 19
+0x25B00270	Slot 19 +0x10: OCT FNS (octave, frequency number)	SCSP slot 19
+0x25B00272	Slot 19 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 19
+0x25B00274	Slot 19 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 19
+0x25B00276	Slot 19 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 19
+0x25B00280	Slot 20 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 20
+0x25B00282	Slot 20 +0x02: SA (start address low)	SCSP slot 20
+0x25B00284	Slot 20 +0x04: LSA (loop start address)	SCSP slot 20
+0x25B00286	Slot 20 +0x06: LEA (loop end address)	SCSP slot 20
+0x25B00288	Slot 20 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 20
+0x25B0028A	Slot 20 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 20
+0x25B0028C	Slot 20 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 20
+0x25B0028E	Slot 20 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 20
+0x25B00290	Slot 20 +0x10: OCT FNS (octave, frequency number)	SCSP slot 20
+0x25B00292	Slot 20 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 20
+0x25B00294	Slot 20 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 20
+0x25B00296	Slot 20 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 20
+0x25B002A0	Slot 21 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 21
+0x25B002A2	Slot 21 +0x02: SA (start address low)	SCSP slot 21
+0x25B002A4	Slot 21 +0x04: LSA (loop start address)	SCSP slot 21
+0x25B002A6	Slot 21 +0x06: LEA (loop end address)	SCSP slot 21
+0x25B002A8	Slot 21 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 21
+0x25B002AA	Slot 21 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 21
+0x25B002AC	Slot 21 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 21
+0x25B002AE	Slot 21 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 21
+0x25B002B0	Slot 21 +0x10: OCT FNS (octave, frequency number)	SCSP slot 21
+0x25B002B2	Slot 21 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 21
+0x25B002B4	Slot 21 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 21
+0x25B002B6	Slot 21 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 21
+0x25B002C0	Slot 22 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 22
+0x25B002C2	Slot 22 +0x02: SA (start address low)	SCSP slot 22
+0x25B002C4	Slot 22 +0x04: LSA (loop start address)	SCSP slot 22
+0x25B002C6	Slot 22 +0x06: LEA (loop end address)	SCSP slot 22
+0x25B002C8	Slot 22 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 22
+0x25B002CA	Slot 22 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 22
+0x25B002CC	Slot 22 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 22
+0x25B002CE	Slot 22 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 22
+0x25B002D0	Slot 22 +0x10: OCT FNS (octave, frequency number)	SCSP slot 22
+0x25B002D2	Slot 22 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 22
+0x25B002D4	Slot 22 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 22
+0x25B002D6	Slot 22 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 22
+0x25B002E0	Slot 23 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 23
+0x25B002E2	Slot 23 +0x02: SA (start address low)	SCSP slot 23
+0x25B002E4	Slot 23 +0x04: LSA (loop start address)	SCSP slot 23
+0x25B002E6	Slot 23 +0x06: LEA (loop end address)	SCSP slot 23
+0x25B002E8	Slot 23 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 23
+0x25B002EA	Slot 23 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 23
+0x25B002EC	Slot 23 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 23
+0x25B002EE	Slot 23 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 23
+0x25B002F0	Slot 23 +0x10: OCT FNS (octave, frequency number)	SCSP slot 23
+0x25B002F2	Slot 23 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 23
+0x25B002F4	Slot 23 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 23
+0x25B002F6	Slot 23 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 23
+0x25B00300	Slot 24 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 24
+0x25B00302	Slot 24 +0x02: SA (start address low)	SCSP slot 24
+0x25B00304	Slot 24 +0x04: LSA (loop start address)	SCSP slot 24
+0x25B00306	Slot 24 +0x06: LEA (loop end address)	SCSP slot 24
+0x25B00308	Slot 24 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 24
+0x25B0030A	Slot 24 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 24
+0x25B0030C	Slot 24 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 24
+0x25B0030E	Slot 24 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 24
+0x25B00310	Slot 24 +0x10: OCT FNS (octave, frequency number)	SCSP slot 24
+0x25B00312	Slot 24 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 24
+0x25B00314	Slot 24 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 24
+0x25B00316	Slot 24 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 24
+0x25B00320	Slot 25 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 25
+0x25B00322	Slot 25 +0x02: SA (start address low)	SCSP slot 25
+0x25B00324	Slot 25 +0x04: LSA (loop start address)	SCSP slot 25
+0x25B00326	Slot 25 +0x06: LEA (loop end address)	SCSP slot 25
+0x25B00328	Slot 25 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 25
+0x25B0032A	Slot 25 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 25
+0x25B0032C	Slot 25 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 25
+0x25B0032E	Slot 25 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 25
+0x25B00330	Slot 25 +0x10: OCT FNS (octave, frequency number)	SCSP slot 25
+0x25B00332	Slot 25 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 25
+0x25B00334	Slot 25 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 25
+0x25B00336	Slot 25 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 25
+0x25B00340	Slot 26 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 26
+0x25B00342	Slot 26 +0x02: SA (start address low)	SCSP slot 26
+0x25B00344	Slot 26 +0x04: LSA (loop start address)	SCSP slot 26
+0x25B00346	Slot 26 +0x06: LEA (loop end address)	SCSP slot 26
+0x25B00348	Slot 26 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 26
+0x25B0034A	Slot 26 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 26
+0x25B0034C	Slot 26 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 26
+0x25B0034E	Slot 26 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 26
+0x25B00350	Slot 26 +0x10: OCT FNS (octave, frequency number)	SCSP slot 26
+0x25B00352	Slot 26 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 26
+0x25B00354	Slot 26 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 26
+0x25B00356	Slot 26 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 26
+0x25B00360	Slot 27 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 27
+0x25B00362	Slot 27 +0x02: SA (start address low)	SCSP slot 27
+0x25B00364	Slot 27 +0x04: LSA (loop start address)	SCSP slot 27
+0x25B00366	Slot 27 +0x06: LEA (loop end address)	SCSP slot 27
+0x25B00368	Slot 27 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 27
+0x25B0036A	Slot 27 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 27
+0x25B0036C	Slot 27 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 27
+0x25B0036E	Slot 27 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 27
+0x25B00370	Slot 27 +0x10: OCT FNS (octave, frequency number)	SCSP slot 27
+0x25B00372	Slot 27 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 27
+0x25B00374	Slot 27 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 27
+0x25B00376	Slot 27 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 27
+0x25B00380	Slot 28 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 28
+0x25B00382	Slot 28 +0x02: SA (start address low)	SCSP slot 28
+0x25B00384	Slot 28 +0x04: LSA (loop start address)	SCSP slot 28
+0x25B00386	Slot 28 +0x06: LEA (loop end address)	SCSP slot 28
+0x25B00388	Slot 28 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 28
+0x25B0038A	Slot 28 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 28
+0x25B0038C	Slot 28 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 28
+0x25B0038E	Slot 28 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 28
+0x25B00390	Slot 28 +0x10: OCT FNS (octave, frequency number)	SCSP slot 28
+0x25B00392	Slot 28 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 28
+0x25B00394	Slot 28 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 28
+0x25B00396	Slot 28 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 28
+0x25B003A0	Slot 29 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 29
+0x25B003A2	Slot 29 +0x02: SA (start address low)	SCSP slot 29
+0x25B003A4	Slot 29 +0x04: LSA (loop start address)	SCSP slot 29
+0x25B003A6	Slot 29 +0x06: LEA (loop end address)	SCSP slot 29
+0x25B003A8	Slot 29 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 29
+0x25B003AA	Slot 29 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 29
+0x25B003AC	Slot 29 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 29
+0x25B003AE	Slot 29 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 29
+0x25B003B0	Slot 29 +0x10: OCT FNS (octave, frequency number)	SCSP slot 29
+0x25B003B2	Slot 29 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 29
+0x25B003B4	Slot 29 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 29
+0x25B003B6	Slot 29 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 29
+0x25B003C0	Slot 30 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 30
+0x25B003C2	Slot 30 +0x02: SA (start address low)	SCSP slot 30
+0x25B003C4	Slot 30 +0x04: LSA (loop start address)	SCSP slot 30
+0x25B003C6	Slot 30 +0x06: LEA (loop end address)	SCSP slot 30
+0x25B003C8	Slot 30 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 30
+0x25B003CA	Slot 30 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 30
+0x25B003CC	Slot 30 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 30
+0x25B003CE	Slot 30 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 30
+0x25B003D0	Slot 30 +0x10: OCT FNS (octave, frequency number)	SCSP slot 30
+0x25B003D2	Slot 30 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 30
+0x25B003D4	Slot 30 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 30
+0x25B003D6	Slot 30 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 30
+0x25B003E0	Slot 31 +0x00: KYONEX KYONB SBCTL SSCTL LPCTL PCM8B SA[19:16] (key on, source, loop control, start address high)	SCSP slot 31
+0x25B003E2	Slot 31 +0x02: SA (start address low)	SCSP slot 31
+0x25B003E4	Slot 31 +0x04: LSA (loop start address)	SCSP slot 31
+0x25B003E6	Slot 31 +0x06: LEA (loop end address)	SCSP slot 31
+0x25B003E8	Slot 31 +0x08: D2R D1R EGHOLD AR (envelope decay 2, decay 1, hold, attack)	SCSP slot 31
+0x25B003EA	Slot 31 +0x0A: LPSLNK KRS DL RR (loop start link, key rate scaling, decay level, release)	SCSP slot 31
+0x25B003EC	Slot 31 +0x0C: STWINH SDIR TL (stack write inhibit, sound direct, total level)	SCSP slot 31
+0x25B003EE	Slot 31 +0x0E: MDL MDXSL MDYSL (modulation level and input selects)	SCSP slot 31
+0x25B003F0	Slot 31 +0x10: OCT FNS (octave, frequency number)	SCSP slot 31
+0x25B003F2	Slot 31 +0x12: LFORE LFOF PLFOWS PLFOS ALFOWS ALFOS (LFO reset, frequency, pitch and amplitude LFO)	SCSP slot 31
+0x25B003F4	Slot 31 +0x14: ISEL IMXL (DSP input select and mix level)	SCSP slot 31
+0x25B003F6	Slot 31 +0x16: DISDL DIPAN EFSDL EFPAN (direct and effect send levels and pans)	SCSP slot 31
+0x25B00400	MEM4MB DAC18B VER MVOL (memory size, DAC mode, version, master volume)	SCSP
+0x25B00402	RBL RBP (ring buffer length and pointer)	SCSP
+0x25B00404	MOFULL MOEMP MIOVF MIFULL MIEMP MIBUF (MIDI status and input buffer)	SCSP
+0x25B00406	MOBUF (MIDI output buffer)	SCSP
+0x25B00408	MSLC CA (monitor slot and call address)	SCSP
+0x25B00412	DMEA (DMA memory address low)	SCSP
+0x25B00414	DMEA DRGA (DMA memory address high, register address)	SCSP
+0x25B00416	DGATE DDIR DEXE DTLG (DMA gate, direction, execute, transfer length)	SCSP
+0x25B00418	TACTL TIMA (timer A)	SCSP
+0x25B0041A	TBCTL TIMB (timer B)	SCSP
+0x25B0041C	TCCTL TIMC (timer C)	SCSP
+0x25B0041E	SCIEB (68000 interrupt enable)	SCSP
+0x25B00420	SCIPD (68000 interrupt pending)	SCSP
+0x25B00422	SCIRE (68000 interrupt reset)	SCSP
+0x25B00424	SCILV0 (68000 interrupt level bit 0)	SCSP
+0x25B00426	SCILV1 (68000 interrupt level bit 1)	SCSP
+0x25B00428	SCILV2 (68000 interrupt level bit 2)	SCSP
+0x25B0042A	MCIEB (SH-2 (main CPU) interrupt enable)	SCSP
+0x25B0042C	MCIPD (SH-2 (main CPU) interrupt pending)	SCSP
+0x25B0042E	MCIRE (SH-2 (main CPU) interrupt reset)	SCSP
+0x25B00600	SOUS (sound stack, 64 words)	SCSP
+0x25B00700	COEF (DSP coefficients, 64 words)	SCSP
+0x25B00780	MADRS (DSP memory addresses, 32 words)	SCSP
+0x25B00800	MPRO (DSP microprogram, 128 steps of 64 bits)	SCSP
+0x25B00C00	TEMP (DSP temporary work area, 128 entries)	SCSP
+0x25B00E00	MEMS (DSP memory data stack, 32 entries)	SCSP
+0x25B00E80	MIXS (DSP mixer input stack, 16 entries)	SCSP
+0x25B00EC0	EFREG (DSP effect output, 16 words)	SCSP
+0x25B00EE0	EXTS (DSP external input (CD audio), 2 words)	SCSP
+0x25818000	Data transfer window (32-bit sector reads)	CD block
+0x25890000	DTR: Data transfer register	CD block
+0x25890008	HIRQ: Interrupt status register	CD block
+0x2589000C	HIRQ mask: Interrupt mask register	CD block
+0x25890018	CR1: Command register 1	CD block
+0x2589001C	CR2: Command register 2	CD block
+0x25890020	CR3: Command register 3	CD block
+0x25890024	CR4: Command register 4	CD block
+0x25890028	MPEGRGB: MPEG RGB data transfer register	CD block
+0xFFFFFE00	SMR: Serial mode	SH-2 SCI
+0xFFFFFE01	BRR: Bit rate	SH-2 SCI
+0xFFFFFE02	SCR: Serial control	SH-2 SCI
+0xFFFFFE03	TDR: Transmit data	SH-2 SCI
+0xFFFFFE04	SSR: Serial status	SH-2 SCI
+0xFFFFFE05	RDR: Receive data	SH-2 SCI
+0xFFFFFE10	TIER: Timer interrupt enable	SH-2 FRT
+0xFFFFFE11	FTCSR: Free-running timer control/status	SH-2 FRT
+0xFFFFFE12	FRC: Free-running counter (H, L)	SH-2 FRT
+0xFFFFFE14	OCRA/B: Output compare A or B (H, L; selected by TOCR.OCRS)	SH-2 FRT
+0xFFFFFE16	TCR: Timer control	SH-2 FRT
+0xFFFFFE17	TOCR: Timer output compare control	SH-2 FRT
+0xFFFFFE18	FICR: Input capture (H, L)	SH-2 FRT
+0xFFFFFE60	IPRB: Interrupt priority level B	SH-2 INTC
+0xFFFFFE62	VCRA: Vector number A	SH-2 INTC
+0xFFFFFE64	VCRB: Vector number B	SH-2 INTC
+0xFFFFFE66	VCRC: Vector number C	SH-2 INTC
+0xFFFFFE68	VCRD: Vector number D	SH-2 INTC
+0xFFFFFE71	DRCR0: DMA request/response selection 0	SH-2 DMAC
+0xFFFFFE72	DRCR1: DMA request/response selection 1	SH-2 DMAC
+0xFFFFFE80	WTCSR: Watchdog timer control/status (WTCNT written here too)	SH-2 WDT
+0xFFFFFE81	WTCNT: Watchdog timer counter (read)	SH-2 WDT
+0xFFFFFE83	RSTCSR: Reset control/status (read; written at 0xFFFFFE82)	SH-2 WDT
+0xFFFFFE91	SBYCR: Standby control	SH-2 Power-down
+0xFFFFFE92	CCR: Cache control	SH-2 Cache
+0xFFFFFEE0	ICR: Interrupt control	SH-2 INTC
+0xFFFFFEE2	IPRA: Interrupt priority level A	SH-2 INTC
+0xFFFFFEE4	VCRWDT: Vector number WDT	SH-2 INTC
+0xFFFFFF00	DVSR: Divisor	SH-2 DIVU
+0xFFFFFF04	DVDNT: Dividend L for 32-bit division	SH-2 DIVU
+0xFFFFFF08	DVCR: Division control	SH-2 DIVU
+0xFFFFFF0C	VCRDIV: Vector number DIV	SH-2 DIVU
+0xFFFFFF10	DVDNTH: Dividend H	SH-2 DIVU
+0xFFFFFF14	DVDNTL: Dividend L	SH-2 DIVU
+0xFFFFFF40	BARAH: Break address A H	SH-2 UBC
+0xFFFFFF42	BARAL: Break address A L	SH-2 UBC
+0xFFFFFF44	BAMRAH: Break address mask A H	SH-2 UBC
+0xFFFFFF46	BAMRAL: Break address mask A L	SH-2 UBC
+0xFFFFFF48	BBRA: Break bus cycle A	SH-2 UBC
+0xFFFFFF60	BARBH: Break address B H	SH-2 UBC
+0xFFFFFF62	BARBL: Break address B L	SH-2 UBC
+0xFFFFFF64	BAMRBH: Break address mask B H	SH-2 UBC
+0xFFFFFF66	BAMRBL: Break address mask B L	SH-2 UBC
+0xFFFFFF68	BBRB: Break bus cycle B	SH-2 UBC
+0xFFFFFF70	BDRBH: Break data B H	SH-2 UBC
+0xFFFFFF72	BDRBL: Break data B L	SH-2 UBC
+0xFFFFFF74	BDMRBH: Break data mask B H	SH-2 UBC
+0xFFFFFF76	BDMRBL: Break data mask B L	SH-2 UBC
+0xFFFFFF78	BRCR: Break control	SH-2 UBC
+0xFFFFFF80	SAR0: DMA source address 0	SH-2 DMAC
+0xFFFFFF84	DAR0: DMA destination address 0	SH-2 DMAC
+0xFFFFFF88	TCR0: DMA transfer count 0	SH-2 DMAC
+0xFFFFFF8C	CHCR0: DMA channel control 0	SH-2 DMAC
+0xFFFFFF90	SAR1: DMA source address 1	SH-2 DMAC
+0xFFFFFF94	DAR1: DMA destination address 1	SH-2 DMAC
+0xFFFFFF98	TCR1: DMA transfer count 1	SH-2 DMAC
+0xFFFFFF9C	CHCR1: DMA channel control 1	SH-2 DMAC
+0xFFFFFFA0	VCRDMA0: DMA vector number 0	SH-2 DMAC
+0xFFFFFFA8	VCRDMA1: DMA vector number 1	SH-2 DMAC
+0xFFFFFFB0	DMAOR: DMA operation	SH-2 DMAC
+0xFFFFFFE0	BCR1: Bus control 1	SH-2 BSC
+0xFFFFFFE4	BCR2: Bus control 2	SH-2 BSC
+0xFFFFFFE8	WCR: Wait control	SH-2 BSC
+0xFFFFFFEC	MCR: Individual memory control	SH-2 BSC
+0xFFFFFFF0	RTCSR: Refresh timer control/status	SH-2 BSC
+0xFFFFFFF4	RTCNT: Refresh timer counter	SH-2 BSC
+0xFFFFFFF8	RTCOR: Refresh time constant	SH-2 BSC
+0x21000000	MINIT: master SH-2 FRT input capture trigger (write from slave)	SH-2 system
+0x21800000	SINIT: slave SH-2 FRT input capture trigger (write from master)	SH-2 system

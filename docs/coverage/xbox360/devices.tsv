@@ -1,0 +1,74 @@
+# title: Xbox 360 system devices: register blocks, address windows and attached devices
+# source: Free60 wiki, https://github.com/Free60Project/wiki docs/Hardware at f3d099ff10b732c6b5685ffbb1a9f50c66ae08b1 (2026-11-08); libxenon drivers, https://github.com/Free60Project/libxenon at 6be28d945d6a26919ec451db62c2b23bda0cd6a4 (2026-12-01); title-visible windows from xenia https://github.com/xenia-project/xenia at 95a5c3ee250f80c3b9d139658649d9ffb6db3eec; facts only
+# scope: One row per register block at the granularity the sources document: soc:<addr> are the 32-bit bus addresses libxenon uses (CPU real-mode view of the 0x200_xxxx_xxxx I/O space), single registers where the sources name them (SMC FIFOs, UART, SATA, Ethernet, audio DMA, SFCX); va:<addr> are the windows titles see through the kernel; dev:<key> are attached devices with no register block of their own. Titles reach almost all of these only through xboxkrnl and xam, so a game guest needs the GPU and XMA windows directly and the rest only to the depth the kernel layer needs. Hypervisor-only blocks (fuses, IRQ, power) are listed for completeness. Per-register bit fields are left out. No xbox360 guest in relift yet: every entry is missing.
+id	name	group
+soc:0x20000000	Xenon SoC register space (CPU internal)	xenon.soc
+soc:0x20020000	security OTP fuse rows (one 64-bit row per 0x200)	xenon.secotp
+soc:0x20050000	interrupt controller (per hardware thread blocks)	xenon.irq
+soc:0x20060000	CPU power and clock registers (block 0)	xenon.power
+soc:0x20061000	CPU power and clock registers (block 1)	xenon.power
+soc:0xc8000000	NAND flash, memory-mapped read window	flash
+soc:0xd0000000	PCI configuration space (host bridge and southbridge functions)	pci.config
+soc:0xd0108000	PCI config: SATA controller, optical drive port	pci.config
+soc:0xd0110000	PCI config: SATA controller, hard disk port	pci.config
+soc:0xd0120000	PCI config: USB controller 0 (OHCI/EHCI)	pci.config
+soc:0xd0128000	PCI config: USB controller 1 (OHCI/EHCI)	pci.config
+soc:0xe0000000	PCI memory space	pci.mem
+soc:0xea001000	SMC block base	smc
+soc:0xea001010	UART receive data	smc.uart
+soc:0xea001014	UART transmit data	smc.uart
+soc:0xea001018	UART status	smc.uart
+soc:0xea001020	GPIO output / control	smc.gpio
+soc:0xea001034	GPIO direction / control	smc.gpio
+soc:0xea001080	SMC command FIFO data (16-byte messages)	smc.fifo
+soc:0xea001084	SMC command FIFO control (ready, start, end)	smc.fifo
+soc:0xea001090	SMC reply FIFO data (16-byte messages)	smc.fifo
+soc:0xea001094	SMC reply FIFO control (ready, start, end)	smc.fifo
+smc:cmd	SMC command protocol (power, LEDs, temperatures, tray, AV pack, RTC, IR, I2C to ANA/HANA)	smc
+smc:i2c	I2C bus behind the SMC (video encoder ANA/HANA, audio DAC)	smc
+soc:0xea001200	SATA optical drive: ATA task-file registers	sata.odd
+soc:0xea001218	SATA optical drive: SStatus/SControl	sata.odd
+soc:0xea001220	SATA optical drive: bus-master DMA registers	sata.odd
+soc:0xea001300	SATA hard disk: ATA task-file registers	sata.hdd
+soc:0xea001318	SATA hard disk: SStatus/SControl	sata.hdd
+soc:0xea001320	SATA hard disk: bus-master DMA registers	sata.hdd
+dev:odd	DVD drive (ATAPI, MMC command set plus Xbox security commands)	sata.odd
+dev:hdd	hard disk (ATA, FATX)	sata.hdd
+soc:0xea001400	Ethernet TX control / queue	enet
+soc:0xea001404	Ethernet TX descriptor base	enet
+soc:0xea001410	Ethernet RX control	enet
+soc:0xea001414	Ethernet RX descriptor base	enet
+soc:0xea001424	Ethernet interrupt enable	enet
+soc:0xea001428	Ethernet MAC configuration	enet
+soc:0xea001440	Ethernet PHY / link configuration	enet
+soc:0xea001444	Ethernet MDIO (PHY register access)	enet
+soc:0xea001450	Ethernet MAC control	enet
+soc:0xea001460	Ethernet MAC address filter	enet
+soc:0xea001478	Ethernet station MAC address	enet
+soc:0xea001600	audio output DMA (descriptor ring, 32 descriptors)	audio
+soc:0xea001604	audio output DMA current/valid descriptor	audio
+soc:0xea001608	audio output DMA control	audio
+soc:0xea00160c	audio output DMA configuration	audio
+dev:dac	stereo DAC (analog audio out, configured over SMC I2C)	audio
+dev:spdif	S/PDIF digital audio out (AV pack)	audio
+soc:0xea002000	USB controller 0 OHCI registers	usb
+soc:0xea003000	USB controller 0 EHCI registers	usb
+soc:0xea004000	USB controller 1 OHCI registers	usb
+soc:0xea005000	USB controller 1 EHCI registers	usb
+dev:usb.gamepad	wired controller (XInput class device)	usb
+dev:usb.rf	RF module (wireless controllers, front panel)	usb
+dev:usb.memunit	memory unit (USB mass storage, FATX)	usb
+dev:usb.camera	Xbox Live Vision camera	usb
+dev:usb.headset	headset / chatpad (via controller)	usb
+dev:usb.kinect	Kinect sensor (NUI)	usb
+dev:usb.wifi	wireless network adapter	usb
+soc:0xea00c000	SFCX NAND flash controller (config, status, command, address, data, DMA)	flash
+soc:0xea00c0fc	SFCX Phison / eMMC identification	flash
+dev:emmc	eMMC flash (Corona 4GB), behind the same controller window	flash
+soc:0xec800000	Xenos GPU register aperture (dword register index x4, see gpu.tsv)	gpu
+dev:edram	Xenos daughter die: 10 MiB eDRAM, render backends, resolve	gpu
+dev:video_encoder	ANA / HANA / Kronos video encoder and scaler (I2C over SMC)	video
+va:0x7fc80000	GPU registers as titles see them (64 KiB window)	gpu
+va:0x7fea0000	XMA audio decoder registers as titles see them (64 KiB window)	audio.xma
+dev:xma	XMA hardware audio decoder contexts	audio.xma
+dev:memory	512 MiB unified GDDR3 (physical, shared CPU/GPU)	memory

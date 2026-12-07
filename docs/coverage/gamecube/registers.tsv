@@ -1,0 +1,471 @@
+# title: GameCube and Wii: hardware registers, memory map, Gekko SPRs, Hollywood and IOS
+# source: YAGCD chapter 5 (https://www.gc-forever.com/yagcd/chap5.html), libogc headers (https://github.com/devkitPro/libogc, gc/ogc), WiiBrew Hollywood Registers and IOS pages (https://wiibrew.org), retrieved 2026-12-06
+# scope: In: every hardware register block at register granularity (CP, PE, VI, PI, MI, DSP and ARAM and audio DMA, DI, SI, EXI, AI), the memory map regions, Gekko SPRs, the Hollywood register list (Wii), the IOS device resources and IPC commands. Out: the video encoder and DVD firmware internals. relift has no PowerPC CPU on main, so all rows are missing.
+id	name	group
+0xCC000000	CP_SR status	CP command processor
+0xCC000002	CP_CR control	CP command processor
+0xCC000004	CP_CLEAR clear	CP command processor
+0xCC00000E	CP_TOKEN	CP command processor
+0xCC000010	CP_BBOX_LEFT	CP command processor
+0xCC000012	CP_BBOX_RIGHT	CP command processor
+0xCC000014	CP_BBOX_TOP	CP command processor
+0xCC000016	CP_BBOX_BOTTOM	CP command processor
+0xCC000020	CP_FIFO_BASE_LO	CP command processor
+0xCC000022	CP_FIFO_BASE_HI	CP command processor
+0xCC000024	CP_FIFO_END_LO	CP command processor
+0xCC000026	CP_FIFO_END_HI	CP command processor
+0xCC000028	CP_FIFO_HIWMARK_LO	CP command processor
+0xCC00002A	CP_FIFO_HIWMARK_HI	CP command processor
+0xCC00002C	CP_FIFO_LOWMARK_LO	CP command processor
+0xCC00002E	CP_FIFO_LOWMARK_HI	CP command processor
+0xCC000030	CP_FIFO_RWDISTANCE_LO	CP command processor
+0xCC000032	CP_FIFO_RWDISTANCE_HI	CP command processor
+0xCC000034	CP_FIFO_WRPTR_LO	CP command processor
+0xCC000036	CP_FIFO_WRPTR_HI	CP command processor
+0xCC000038	CP_FIFO_RDPTR_LO	CP command processor
+0xCC00003A	CP_FIFO_RDPTR_HI	CP command processor
+0xCC00003C	CP_FIFO_BP_LO	CP command processor
+0xCC00003E	CP_FIFO_BP_HI	CP command processor
+0xCC000040	CP_PERF_40	CP command processor
+0xCC000042	CP_PERF_42	CP command processor
+0xCC000044	CP_PERF_44	CP command processor
+0xCC000046	CP_PERF_46	CP command processor
+0xCC000048	CP_PERF_48	CP command processor
+0xCC00004A	CP_PERF_4A	CP command processor
+0xCC00004C	CP_PERF_4C	CP command processor
+0xCC00004E	CP_PERF_4E	CP command processor
+0xCC000050	CP_PERF_50	CP command processor
+0xCC000052	CP_PERF_52	CP command processor
+0xCC000054	CP_PERF_54	CP command processor
+0xCC000056	CP_PERF_56	CP command processor
+0xCC000058	CP_PERF_58	CP command processor
+0xCC00005A	CP_PERF_5A	CP command processor
+0xCC00005C	CP_PERF_5C	CP command processor
+0xCC00005E	CP_PERF_5E	CP command processor
+0xCC001000	PE_ZCONF z config	PE pixel engine
+0xCC001002	PE_ALPHACONF alpha config	PE pixel engine
+0xCC001004	PE_DSTALPHACONF dest alpha	PE pixel engine
+0xCC001006	PE_ALPHAMODE alpha mode	PE pixel engine
+0xCC001008	PE_ALPHAREAD alpha read mode	PE pixel engine
+0xCC00100A	PE_CTRL interrupt status and control	PE pixel engine
+0xCC00100E	PE_TOKEN	PE pixel engine
+0xCC001010	PE_TOKEN_DRAW_DONE	PE pixel engine
+0xCC001012	PE_PERF_12	PE pixel engine
+0xCC001014	PE_PERF_14	PE pixel engine
+0xCC001016	PE_PERF_16	PE pixel engine
+0xCC001018	PE_PERF_18	PE pixel engine
+0xCC00101A	PE_PERF_1A	PE pixel engine
+0xCC00101C	PE_PERF_1C	PE pixel engine
+0xCC00101E	PE_PERF_1E	PE pixel engine
+0xCC002000	VI_VTR vertical timing	VI video interface
+0xCC002002	VI_DCR display config	VI video interface
+0xCC002004	VI_HTR0 horizontal timing 0	VI video interface
+0xCC002008	VI_HTR1 horizontal timing 1	VI video interface
+0xCC00200C	VI_VTO odd field vertical timing	VI video interface
+0xCC002010	VI_VTE even field vertical timing	VI video interface
+0xCC002014	VI_BBEI even field burst blank	VI video interface
+0xCC002018	VI_BBOI odd field burst blank	VI video interface
+0xCC00201C	VI_TFBL top field base left	VI video interface
+0xCC002020	VI_TFBR top field base right	VI video interface
+0xCC002024	VI_BFBL bottom field base left	VI video interface
+0xCC002028	VI_BFBR bottom field base right	VI video interface
+0xCC00202C	VI_DPV current vertical position	VI video interface
+0xCC00202E	VI_DPH current horizontal position	VI video interface
+0xCC002030	VI_DI0 display interrupt 0	VI video interface
+0xCC002034	VI_DI1 display interrupt 1	VI video interface
+0xCC002038	VI_DI2 display interrupt 2	VI video interface
+0xCC00203C	VI_DI3 display interrupt 3	VI video interface
+0xCC002040	VI_DL0 display latch 0	VI video interface
+0xCC002044	VI_DL1 display latch 1	VI video interface
+0xCC002048	VI_HSW scaling width	VI video interface
+0xCC00204A	VI_HSR horizontal scaling	VI video interface
+0xCC00204C	VI_FCT0 filter coefficient table 0	VI video interface
+0xCC002050	VI_FCT1	VI video interface
+0xCC002054	VI_FCT2	VI video interface
+0xCC002058	VI_FCT3	VI video interface
+0xCC00205C	VI_FCT4	VI video interface
+0xCC002060	VI_FCT5	VI video interface
+0xCC002064	VI_FCT6	VI video interface
+0xCC002068	VI_unused 0x68	VI video interface
+0xCC00206C	VI_VICLK clock select	VI video interface
+0xCC00206E	VI_VISEL video select	VI video interface
+0xCC002070	VI_JIGAD	VI video interface
+0xCC002072	VI_HBE border HBE	VI video interface
+0xCC002074	VI_HBS border HBS	VI video interface
+0xCC003000	PI_INTSR interrupt cause	PI processor interface
+0xCC003004	PI_INTMR interrupt mask	PI processor interface
+0xCC00300C	PI_FIFO_BASE	PI processor interface
+0xCC003010	PI_FIFO_END	PI processor interface
+0xCC003014	PI_FIFO_WRPTR write gather pointer	PI processor interface
+0xCC003018	PI_FIFO_RESET	PI processor interface
+0xCC00301C	PI_unknown_1C	PI processor interface
+0xCC003020	PI_unknown_20	PI processor interface
+0xCC003024	PI_RESET_CODE	PI processor interface
+0xCC00302C	PI_FLIPPER_REV	PI processor interface
+0xCC004000	MI_PROT_REGION0	MI memory interface
+0xCC004004	MI_PROT_REGION1	MI memory interface
+0xCC004008	MI_PROT_REGION2	MI memory interface
+0xCC00400C	MI_PROT_REGION3	MI memory interface
+0xCC004010	MI_PROT_TYPE	MI memory interface
+0xCC00401C	MI_INTMR interrupt mask	MI memory interface
+0xCC00401E	MI_INTSR interrupt cause	MI memory interface
+0xCC004020	MI_VIOLATION_ADDR_LO	MI memory interface
+0xCC004022	MI_VIOLATION_ADDR_HI	MI memory interface
+0xCC004024	MI_unknown_24	MI memory interface
+0xCC004032	MI_TIMER_32	MI memory interface
+0xCC004034	MI_TIMER_34	MI memory interface
+0xCC004036	MI_TIMER_36	MI memory interface
+0xCC004038	MI_TIMER_38	MI memory interface
+0xCC00403A	MI_TIMER_3A	MI memory interface
+0xCC00403C	MI_TIMER_3C	MI memory interface
+0xCC00403E	MI_TIMER_3E	MI memory interface
+0xCC004040	MI_TIMER_40	MI memory interface
+0xCC004042	MI_TIMER_42	MI memory interface
+0xCC004044	MI_TIMER_44	MI memory interface
+0xCC004046	MI_TIMER_46	MI memory interface
+0xCC004048	MI_TIMER_48	MI memory interface
+0xCC00404A	MI_TIMER_4A	MI memory interface
+0xCC005000	DSP_MAILBOX_IN_HI mailbox to DSP high	DSP interface
+0xCC005002	DSP_MAILBOX_IN_LO mailbox to DSP low	DSP interface
+0xCC005004	DSP_MAILBOX_OUT_HI mailbox from DSP high	DSP interface
+0xCC005006	DSP_MAILBOX_OUT_LO mailbox from DSP low	DSP interface
+0xCC00500A	DSP_CONTROL control and status	DSP interface
+0xCC005012	AR_SIZE	ARAM interface
+0xCC005016	AR_MODE	ARAM interface
+0xCC00501A	AR_REFRESH	ARAM interface
+0xCC005020	AR_DMA_MMADDR_H	ARAM interface
+0xCC005022	AR_DMA_MMADDR_L	ARAM interface
+0xCC005024	AR_DMA_ARADDR_H	ARAM interface
+0xCC005026	AR_DMA_ARADDR_L	ARAM interface
+0xCC005028	AR_DMA_CNT_H	ARAM interface
+0xCC00502A	AR_DMA_CNT_L	ARAM interface
+0xCC005030	AUDIO_DMA_START_HI	AI audio DMA
+0xCC005032	AUDIO_DMA_START_LO	AI audio DMA
+0xCC005034	AUDIO_DMA_CONTROL_LENGTH	AI audio DMA
+0xCC005036	AUDIO_DMA_BLOCKS_LEFT	AI audio DMA
+0xCC006000	DISR status	DI disc interface
+0xCC006004	DICVR cover	DI disc interface
+0xCC006008	DICMDBUF0 command 0	DI disc interface
+0xCC00600C	DICMDBUF1 command 1 (offset)	DI disc interface
+0xCC006010	DICMDBUF2 command 2 (length)	DI disc interface
+0xCC006014	DIMAR DMA address	DI disc interface
+0xCC006018	DILENGTH DMA length	DI disc interface
+0xCC00601C	DICR control	DI disc interface
+0xCC006020	DIIMMBUF immediate data	DI disc interface
+0xCC006024	DICFG configuration	DI disc interface
+0xCC006400	SIC0OUTBUF channel 0 output	SI serial interface
+0xCC006404	SIC0INBUFH channel 0 input high	SI serial interface
+0xCC006408	SIC0INBUFL channel 0 input low	SI serial interface
+0xCC00640C	SIC1OUTBUF channel 1 output	SI serial interface
+0xCC006410	SIC1INBUFH channel 1 input high	SI serial interface
+0xCC006414	SIC1INBUFL channel 1 input low	SI serial interface
+0xCC006418	SIC2OUTBUF channel 2 output	SI serial interface
+0xCC00641C	SIC2INBUFH channel 2 input high	SI serial interface
+0xCC006420	SIC2INBUFL channel 2 input low	SI serial interface
+0xCC006424	SIC3OUTBUF channel 3 output	SI serial interface
+0xCC006428	SIC3INBUFH channel 3 input high	SI serial interface
+0xCC00642C	SIC3INBUFL channel 3 input low	SI serial interface
+0xCC006430	SIPOLL poll	SI serial interface
+0xCC006434	SICOMCSR communication control and status	SI serial interface
+0xCC006438	SISR status	SI serial interface
+0xCC00643C	SIEXILK EXI lock	SI serial interface
+0xCC006480	SI I/O buffer (0x80 bytes)	SI serial interface
+0xCC006800	EXI0CSR channel 0 status	EXI external interface
+0xCC006804	EXI0MAR channel 0 DMA address	EXI external interface
+0xCC006808	EXI0LENGTH channel 0 DMA length	EXI external interface
+0xCC00680C	EXI0CR channel 0 control	EXI external interface
+0xCC006810	EXI0DATA channel 0 immediate data	EXI external interface
+0xCC006814	EXI1CSR channel 1 status	EXI external interface
+0xCC006818	EXI1MAR channel 1 DMA address	EXI external interface
+0xCC00681C	EXI1LENGTH channel 1 DMA length	EXI external interface
+0xCC006820	EXI1CR channel 1 control	EXI external interface
+0xCC006824	EXI1DATA channel 1 immediate data	EXI external interface
+0xCC006828	EXI2CSR channel 2 status	EXI external interface
+0xCC00682C	EXI2MAR channel 2 DMA address	EXI external interface
+0xCC006830	EXI2LENGTH channel 2 DMA length	EXI external interface
+0xCC006834	EXI2CR channel 2 control	EXI external interface
+0xCC006838	EXI2DATA channel 2 immediate data	EXI external interface
+0xCC006C00	AICR control	AI audio interface
+0xCC006C04	AIVR volume	AI audio interface
+0xCC006C08	AISCNT sample counter	AI audio interface
+0xCC006C0C	AIIT interrupt timing	AI audio interface
+0xCC008000	GX write-gather pipe (FIFO port)	CP command processor
+0x0C008000	GX write-gather pipe, physical alias	CP command processor
+0xE0000000	Locked cache window (L1 data cache as scratch, 16 KiB)	Gekko memory map
+0x80000000	MEM1 cached mirror (24 MiB)	Gekko memory map
+0xC0000000	MEM1 uncached mirror	Gekko memory map
+0xCC000000-area	Hardware register area (0xCC000000-0xCC008FFF)	Gekko memory map
+0xCD000000	Wii hardware register area base (Hollywood mirror 0xCD...)	Gekko memory map
+0xFFF00000	IPL boot ROM mapping (2 MiB, descrambled)	Gekko memory map
+0x81800000	ARAM (16 MiB, DSP-side RAM), accessed only through DMA	Gekko memory map
+spr:1	XER	Gekko SPR/HID/GQR
+spr:8	LR	Gekko SPR/HID/GQR
+spr:9	CTR	Gekko SPR/HID/GQR
+spr:18	DSISR	Gekko SPR/HID/GQR
+spr:19	DAR	Gekko SPR/HID/GQR
+spr:22	DEC	Gekko SPR/HID/GQR
+spr:25	SDR1	Gekko SPR/HID/GQR
+spr:26	SRR0	Gekko SPR/HID/GQR
+spr:27	SRR1	Gekko SPR/HID/GQR
+spr:272	SPRG0	Gekko SPR/HID/GQR
+spr:273	SPRG1	Gekko SPR/HID/GQR
+spr:274	SPRG2	Gekko SPR/HID/GQR
+spr:275	SPRG3	Gekko SPR/HID/GQR
+spr:282	EAR	Gekko SPR/HID/GQR
+spr:268	TBL read	Gekko SPR/HID/GQR
+spr:269	TBU read	Gekko SPR/HID/GQR
+spr:284	TBL write	Gekko SPR/HID/GQR
+spr:285	TBU write	Gekko SPR/HID/GQR
+spr:287	PVR	Gekko SPR/HID/GQR
+spr:528	IBAT0U	Gekko SPR/HID/GQR
+spr:529	IBAT0L	Gekko SPR/HID/GQR
+spr:530	IBAT1U	Gekko SPR/HID/GQR
+spr:531	IBAT1L	Gekko SPR/HID/GQR
+spr:532	IBAT2U	Gekko SPR/HID/GQR
+spr:533	IBAT2L	Gekko SPR/HID/GQR
+spr:534	IBAT3U	Gekko SPR/HID/GQR
+spr:535	IBAT3L	Gekko SPR/HID/GQR
+spr:536	DBAT0U	Gekko SPR/HID/GQR
+spr:537	DBAT0L	Gekko SPR/HID/GQR
+spr:538	DBAT1U	Gekko SPR/HID/GQR
+spr:539	DBAT1L	Gekko SPR/HID/GQR
+spr:540	DBAT2U	Gekko SPR/HID/GQR
+spr:541	DBAT2L	Gekko SPR/HID/GQR
+spr:542	DBAT3U	Gekko SPR/HID/GQR
+spr:543	DBAT3L	Gekko SPR/HID/GQR
+spr:560	IBAT4U	Gekko SPR/HID/GQR
+spr:561	IBAT4L	Gekko SPR/HID/GQR
+spr:562	IBAT5U	Gekko SPR/HID/GQR
+spr:563	IBAT5L	Gekko SPR/HID/GQR
+spr:564	IBAT6U	Gekko SPR/HID/GQR
+spr:565	IBAT6L	Gekko SPR/HID/GQR
+spr:566	IBAT7U	Gekko SPR/HID/GQR
+spr:567	IBAT7L	Gekko SPR/HID/GQR
+spr:568	DBAT4U	Gekko SPR/HID/GQR
+spr:569	DBAT4L	Gekko SPR/HID/GQR
+spr:570	DBAT5U	Gekko SPR/HID/GQR
+spr:571	DBAT5L	Gekko SPR/HID/GQR
+spr:572	DBAT6U	Gekko SPR/HID/GQR
+spr:573	DBAT6L	Gekko SPR/HID/GQR
+spr:574	DBAT7U	Gekko SPR/HID/GQR
+spr:575	DBAT7L	Gekko SPR/HID/GQR
+spr:912	GQR0	Gekko SPR/HID/GQR
+spr:913	GQR1	Gekko SPR/HID/GQR
+spr:914	GQR2	Gekko SPR/HID/GQR
+spr:915	GQR3	Gekko SPR/HID/GQR
+spr:916	GQR4	Gekko SPR/HID/GQR
+spr:917	GQR5	Gekko SPR/HID/GQR
+spr:918	GQR6	Gekko SPR/HID/GQR
+spr:919	GQR7	Gekko SPR/HID/GQR
+spr:920	HID2	Gekko SPR/HID/GQR
+spr:921	WPAR	Gekko SPR/HID/GQR
+spr:922	DMA_U	Gekko SPR/HID/GQR
+spr:923	DMA_L	Gekko SPR/HID/GQR
+spr:936	UMMCR0	Gekko SPR/HID/GQR
+spr:937	UPMC1	Gekko SPR/HID/GQR
+spr:938	UPMC2	Gekko SPR/HID/GQR
+spr:939	USIA	Gekko SPR/HID/GQR
+spr:940	UMMCR1	Gekko SPR/HID/GQR
+spr:941	UPMC3	Gekko SPR/HID/GQR
+spr:942	UPMC4	Gekko SPR/HID/GQR
+spr:952	MMCR0	Gekko SPR/HID/GQR
+spr:953	PMC1	Gekko SPR/HID/GQR
+spr:954	PMC2	Gekko SPR/HID/GQR
+spr:955	SIA	Gekko SPR/HID/GQR
+spr:956	MMCR1	Gekko SPR/HID/GQR
+spr:957	PMC3	Gekko SPR/HID/GQR
+spr:958	PMC4	Gekko SPR/HID/GQR
+spr:1008	HID0	Gekko SPR/HID/GQR
+spr:1009	HID1	Gekko SPR/HID/GQR
+spr:1010	IABR	Gekko SPR/HID/GQR
+spr:1013	DABR	Gekko SPR/HID/GQR
+spr:1017	L2CR	Gekko SPR/HID/GQR
+spr:1019	ICTC	Gekko SPR/HID/GQR
+spr:1020	THRM1	Gekko SPR/HID/GQR
+spr:1021	THRM2	Gekko SPR/HID/GQR
+spr:1022	THRM3	Gekko SPR/HID/GQR
+gekko:msr	MSR	Gekko SPR/HID/GQR
+gekko:cr	CR	Gekko SPR/HID/GQR
+gekko:fpscr	FPSCR	Gekko SPR/HID/GQR
+gekko:sr0-sr15	SR0-SR15	Gekko SPR/HID/GQR
+gekko:tb	TB	Gekko SPR/HID/GQR
+0x0D800000	HW_IPC_PPCMSG	Hollywood (Wii only)
+0x0D800004	HW_IPC_PPCCTRL	Hollywood (Wii only)
+0x0D800008	HW_IPC_ARMMSG	Hollywood (Wii only)
+0x0D80000C	HW_IPC_ARMCTRL	Hollywood (Wii only)
+0x0D800010	HW_TIMER	Hollywood (Wii only)
+0x0D800014	HW_ALARM	Hollywood (Wii only)
+0x0D800018	HW_VI1CFG	Hollywood (Wii only)
+0x0D80001C	HW_VIDIM	Hollywood (Wii only)
+0x0D800024	HW_VISOLID	Hollywood (Wii only)
+0x0D800030	HW_PPCIRQFLAG	Hollywood (Wii only)
+0x0D800034	HW_PPCIRQMASK	Hollywood (Wii only)
+0x0D800038	HW_ARMIRQFLAG	Hollywood (Wii only)
+0x0D80003C	HW_ARMIRQMASK	Hollywood (Wii only)
+0x0D800040	HW_ARMFIQMASK	Hollywood (Wii only)
+0x0D800044	HW_IOPINTPPC	Hollywood (Wii only)
+0x0D800048	HW_WDGINTSTS	Hollywood (Wii only)
+0x0D80004C	HW_WDGCFG	Hollywood (Wii only)
+0x0D800050	HW_DMAADRINTSTS	Hollywood (Wii only)
+0x0D800054	HW_CPUADRINTSTS	Hollywood (Wii only)
+0x0D800058	HW_DBGINTSTS	Hollywood (Wii only)
+0x0D80005C	HW_DBGINTEN	Hollywood (Wii only)
+0x0D800060	HW_SRNPROT	Hollywood (Wii only)
+0x0D800064	HW_AHBPROT	Hollywood (Wii only)
+0x0D800068	HW_I2CIOPINTEN	Hollywood (Wii only)
+0x0D80006C	HW_I2CIOPINTSTS	Hollywood (Wii only)
+0x0D800070	HW_AIPPROT	Hollywood (Wii only)
+0x0D800074	HW_AIPIOCTRL	Hollywood (Wii only)
+0x0D800078	HW_VIINTEN	Hollywood (Wii only)
+0x0D80007C	HW_VIINTSTS	Hollywood (Wii only)
+0x0D800080	HW_USBDBG0	Hollywood (Wii only)
+0x0D800084	HW_USBDBG1	Hollywood (Wii only)
+0x0D800088	HW_USBFRCRST	Hollywood (Wii only)
+0x0D80008C	HW_USBIOTEST	Hollywood (Wii only)
+0x0D800090	HW_ELA_REG_ADDR	Hollywood (Wii only)
+0x0D800094	HW_ELA_REG_DATA	Hollywood (Wii only)
+0x0D800098	HW_MEMTSTN	Hollywood (Wii only)
+0x0D80009C	HW_MEMTSTP	Hollywood (Wii only)
+0x0D8000C0	HW_GPIOB_OUT	Hollywood (Wii only)
+0x0D8000C4	HW_GPIOB_DIR	Hollywood (Wii only)
+0x0D8000C8	HW_GPIOB_IN	Hollywood (Wii only)
+0x0D8000CC	HW_GPIOB_INTLVL	Hollywood (Wii only)
+0x0D8000D0	HW_GPIOB_INTFLAG	Hollywood (Wii only)
+0x0D8000D4	HW_GPIOB_INTMASK	Hollywood (Wii only)
+0x0D8000D8	HW_GPIOB_STRAPS	Hollywood (Wii only)
+0x0D8000DC	HW_GPIO_ENABLE	Hollywood (Wii only)
+0x0D8000E0	HW_GPIO_OUT	Hollywood (Wii only)
+0x0D8000E4	HW_GPIO_DIR	Hollywood (Wii only)
+0x0D8000E8	HW_GPIO_IN	Hollywood (Wii only)
+0x0D8000EC	HW_GPIO_INTLVL	Hollywood (Wii only)
+0x0D8000F0	HW_GPIO_INTFLAG	Hollywood (Wii only)
+0x0D8000F4	HW_GPIO_INTMASK	Hollywood (Wii only)
+0x0D8000F8	HW_GPIO_STRAPS	Hollywood (Wii only)
+0x0D8000FC	HW_GPIO_OWNER	Hollywood (Wii only)
+0x0D800100	HW_ARB_CFG_M0	Hollywood (Wii only)
+0x0D800104	HW_ARB_CFG_M1	Hollywood (Wii only)
+0x0D800108	HW_ARB_CFG_M2	Hollywood (Wii only)
+0x0D80010C	HW_ARB_CFG_M3	Hollywood (Wii only)
+0x0D800110	HW_ARB_CFG_M4	Hollywood (Wii only)
+0x0D800114	HW_ARB_CFG_M5	Hollywood (Wii only)
+0x0D800118	HW_ARB_CFG_M6	Hollywood (Wii only)
+0x0D80011C	HW_ARB_CFG_M7	Hollywood (Wii only)
+0x0D800120	HW_ARB_CFG_M8	Hollywood (Wii only)
+0x0D800124	HW_ARB_CFG_M9	Hollywood (Wii only)
+0x0D800130	HW_ARB_CFG_MC	Hollywood (Wii only)
+0x0D800134	HW_ARB_CFG_MD	Hollywood (Wii only)
+0x0D800138	HW_ARB_CFG_ME	Hollywood (Wii only)
+0x0D80013C	HW_ARB_CFG_MF	Hollywood (Wii only)
+0x0D800140	HW_ARB_CFG_CPU	Hollywood (Wii only)
+0x0D800144	HW_ARB_CFG_DMA	Hollywood (Wii only)
+0x0D800148	HW_ARB_PCNTCFG	Hollywood (Wii only)
+0x0D80014C	HW_ARB_PCNTSTS	Hollywood (Wii only)
+0x0D800150	HW_I2CSCTRL	Hollywood (Wii only)
+0x0D800154	HW_I2CSSTS	Hollywood (Wii only)
+0x0D800158	HW_I2CSRDEN	Hollywood (Wii only)
+0x0D800160	HW_I2CSTRAP	Hollywood (Wii only)
+0x0D800164	HW_I2CSCTRL	Hollywood (Wii only)
+0x0D800168	HW_I2CSVISETYUV	Hollywood (Wii only)
+0x0D80016C	HW_I2CSVISETFILT	Hollywood (Wii only)
+0x0D800170	HW_SPARE2	Hollywood (Wii only)
+0x0D800174	HW_SPARE3	Hollywood (Wii only)
+0x0D800180	HW_COMPAT	Hollywood (Wii only)
+0x0D800184	HW_RESET_AHB	Hollywood (Wii only)
+0x0D800188	HW_SPARE0	Hollywood (Wii only)
+0x0D80018C	HW_BOOT0	Hollywood (Wii only)
+0x0D800190	HW_CLOCKS	Hollywood (Wii only)
+0x0D800194	HW_RESETS	Hollywood (Wii only)
+0x0D800198	HW_IFPOWER	Hollywood (Wii only)
+0x0D80019C	HW_PLLDR	Hollywood (Wii only)
+0x0D8001A0	HW_PLLSYSEXT1	Hollywood (Wii only)
+0x0D8001A4	HW_PLLSYSEXT2	Hollywood (Wii only)
+0x0D8001A8	HW_PLLAIEXT1	Hollywood (Wii only)
+0x0D8001AC	HW_PLLATEXT2	Hollywood (Wii only)
+0x0D8001B0	HW_PLLSYS	Hollywood (Wii only)
+0x0D8001B4	HW_PLLSYSEXT	Hollywood (Wii only)
+0x0D8001B8	HW_PLLDSK	Hollywood (Wii only)
+0x0D8001BC	HW_PLLDDR	Hollywood (Wii only)
+0x0D8001C0	HW_PLLDDREXT	Hollywood (Wii only)
+0x0D8001C4	HW_PLLVI	Hollywood (Wii only)
+0x0D8001C8	HW_PLLVIEXT	Hollywood (Wii only)
+0x0D8001CC	HW_PLLAI	Hollywood (Wii only)
+0x0D8001D0	HW_PLLAIEXT	Hollywood (Wii only)
+0x0D8001D4	HW_PLLUSB	Hollywood (Wii only)
+0x0D8001D8	HW_PLLUSBEXT	Hollywood (Wii only)
+0x0D8001DC	HW_IOPWRCTRL	Hollywood (Wii only)
+0x0D8001E0	HW_IOSTRCTRL0	Hollywood (Wii only)
+0x0D8001E4	HW_IOSTRCTRL1	Hollywood (Wii only)
+0x0D8001E8	HW_CLKSTRCTRL	Hollywood (Wii only)
+0x0D8001EC	HW_OTPCMD	Hollywood (Wii only)
+0x0D8001F0	HW_OTPDATA	Hollywood (Wii only)
+0x0D8001F4	HW_DBGCLK	Hollywood (Wii only)
+0x0D8001F8	HW_OBSCLKOCTRL	Hollywood (Wii only)
+0x0D8001FC	HW_OBSCLKICTRL	Hollywood (Wii only)
+0x0D800200	HW_DBGPORT	Hollywood (Wii only)
+0x0D800204	HW_SICLKDIV	Hollywood (Wii only)
+0x0D800208	HW_SICTRL	Hollywood (Wii only)
+0x0D80020C	HW_SIDATA	Hollywood (Wii only)
+0x0D800210	HW_SIINT	Hollywood (Wii only)
+0x0D800214	HW_VERSION	Hollywood (Wii only)
+0x0D800218	HW_DBGBUSRD	Hollywood (Wii only)
+0x0D800250	HW_I2CMCTRL	Hollywood (Wii only)
+0x0D800254	HW_I2CMWRDATA	Hollywood (Wii only)
+0x0D800258	HW_I2CMWREN	Hollywood (Wii only)
+0x0D80025C	HW_I2CMRDDATA	Hollywood (Wii only)
+0x0D000000	IPC mirror of the Hollywood register area (0x0D800000)	Hollywood (Wii only)
+0x0D010000	NAND interface (NAND_CTRL, NAND_CMD, NAND_ADDR0/1, NAND_DATA, NAND_CONFIG)	Hollywood (Wii only)
+0x0D020000	AES engine (AES_CTRL, AES_SRC, AES_DEST, AES_KEY, AES_IV)	Hollywood (Wii only)
+0x0D030000	SHA-1 engine (SHA_CTRL, SHA_SRC, SHA_H0-H4)	Hollywood (Wii only)
+0x0D040000	EHCI USB host controller	Hollywood (Wii only)
+0x0D050000	OHCI0 USB host controller	Hollywood (Wii only)
+0x0D060000	OHCI1 USB host controller	Hollywood (Wii only)
+0x0D070000	SDHC slot 0 (SD card)	Hollywood (Wii only)
+0x0D080000	SDHC slot 1 (WLAN)	Hollywood (Wii only)
+0x0D8B0000	Hollywood memory controller (MEM_*, DDR timing)	Hollywood (Wii only)
+0x0D8B4000	GPU-side memory compat registers	Hollywood (Wii only)
+0x0D800500	LT_ registers (Starlet GPIO and bus)	Hollywood (Wii only)
+0x0D806000	Wii EXI/SI/AI mirrors for Starlet (0x0D806000 range)	Hollywood (Wii only)
+ios:/dev/aes	/dev/aes	IOS resources (Wii only)
+ios:/dev/boot2	/dev/boot2	IOS resources (Wii only)
+ios:/dev/di	/dev/di	IOS resources (Wii only)
+ios:/dev/es	/dev/es	IOS resources (Wii only)
+ios:/dev/flash	/dev/flash	IOS resources (Wii only)
+ios:/dev/fs	/dev/fs	IOS resources (Wii only)
+ios:/dev/hmac	/dev/hmac	IOS resources (Wii only)
+ios:/dev/listen	/dev/listen	IOS resources (Wii only)
+ios:/dev/net/ip/bottom	/dev/net/ip/bottom	IOS resources (Wii only)
+ios:/dev/net/ip/top	/dev/net/ip/top	IOS resources (Wii only)
+ios:/dev/net/kd/request	/dev/net/kd/request	IOS resources (Wii only)
+ios:/dev/net/kd/time	/dev/net/kd/time	IOS resources (Wii only)
+ios:/dev/net/ncd/manage	/dev/net/ncd/manage	IOS resources (Wii only)
+ios:/dev/net/ssl	/dev/net/ssl	IOS resources (Wii only)
+ios:/dev/net/usbeth/top	/dev/net/usbeth/top	IOS resources (Wii only)
+ios:/dev/net/wd/command	/dev/net/wd/command	IOS resources (Wii only)
+ios:/dev/net/wd/top	/dev/net/wd/top	IOS resources (Wii only)
+ios:/dev/printserver	/dev/printserver	IOS resources (Wii only)
+ios:/dev/sdio/slot0	/dev/sdio/slot0	IOS resources (Wii only)
+ios:/dev/sdio/slot1	/dev/sdio/slot1	IOS resources (Wii only)
+ios:/dev/sha	/dev/sha	IOS resources (Wii only)
+ios:/dev/stm/eventhook	/dev/stm/eventhook	IOS resources (Wii only)
+ios:/dev/stm/immediate	/dev/stm/immediate	IOS resources (Wii only)
+ios:/dev/usb/ehc	/dev/usb/ehc	IOS resources (Wii only)
+ios:/dev/usb/hid	/dev/usb/hid	IOS resources (Wii only)
+ios:/dev/usb/hub	/dev/usb/hub	IOS resources (Wii only)
+ios:/dev/usb/kbd	/dev/usb/kbd	IOS resources (Wii only)
+ios:/dev/usb/msc	/dev/usb/msc	IOS resources (Wii only)
+ios:/dev/usb/oh0	/dev/usb/oh0	IOS resources (Wii only)
+ios:/dev/usb/oh1	/dev/usb/oh1	IOS resources (Wii only)
+ios:/dev/usb/shared	/dev/usb/shared	IOS resources (Wii only)
+ios:/dev/usb/usb	/dev/usb/usb	IOS resources (Wii only)
+ios:/dev/usb/ven	/dev/usb/ven	IOS resources (Wii only)
+ios:/dev/usb/wfssrv	/dev/usb/wfssrv	IOS resources (Wii only)
+ios:/dev/wfsi	/dev/wfsi	IOS resources (Wii only)
+ios:/dev/wl0	/dev/wl0	IOS resources (Wii only)
+ipc:1	IOS_OPEN	IPC commands (Wii only)
+ipc:2	IOS_CLOSE	IPC commands (Wii only)
+ipc:3	IOS_READ	IPC commands (Wii only)
+ipc:4	IOS_WRITE	IPC commands (Wii only)
+ipc:5	IOS_SEEK	IPC commands (Wii only)
+ipc:6	IOS_IOCTL	IPC commands (Wii only)
+ipc:7	IOS_IOCTLV	IPC commands (Wii only)
+ipc:8	IOS_REPLY	IPC commands (Wii only)

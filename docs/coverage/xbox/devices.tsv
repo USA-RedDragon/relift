@@ -1,0 +1,388 @@
+# title: Original Xbox devices other than the NV2A: memory and I/O map, PCI functions, PIC/PIT/RTC, SMBus and its devices, IDE, USB OHCI, NVNet, APU, ACI
+# source: xboxdevwiki Memory (revid 7416), SMBus (revid 7433), System Management Controller (revid 7399), PCI (revid 6609), APU, https://xboxdevwiki.net/, retrieved 2026-12-07; xemu hw/xbox (mcpx/apu/apu_regs.h, mcpx/nvnet/nvnet_regs.h, smbus_xbox_smc.c, amd_smbus.c, acpi_xbox.c, xbox.c), https://github.com/xemu-project/xemu, commit 04ff7fb4a750496e311498550bfb8ce5f54b7534; OpenHCI 1.0a operational registers; ATA/ATAPI and bus-master IDE (SFF-8038i) task files; AC'97 2.x register set
+# scope: One row per memory or I/O range of the map (mem:, io:), per PCI function (pci:bus.dev.fn), and per register at its absolute address or port for the PIC, PIT, RTC, PCI config, SMBus controller, IDE, both OHCI controllers, NVNet and the APU (global, VP front-end PIO methods at +0x20000, GP and EP DSP windows). SMBus devices by 7-bit address and the SMC by command number. ACI rows are the AC'97 NAM and NABM offsets (ports 0xD000 and 0xD200). Bit fields, APU voice structure fields, DSP56300 instructions and the EEPROM layout are not enumerated; USB device classes and DSP cores are one row each. The NV2A is in gpu.tsv. Retail ranges only; devkit/Chihiro-only devices are listed but marked in the name. No xbox guest in relift yet: every entry is missing.
+id	name	group
+mem:0x00000000	Main memory 64 MiB (128 MiB devkit/Chihiro)	map.memory
+mem:0xF0000000	Shadow RAM	map.memory
+mem:0xFD000000	NV2A registers	map.memory
+mem:0xFE800000	APU registers	map.memory
+mem:0xFEC00000	ACI (AC97) registers	map.memory
+mem:0xFED00000	USB 0 (OHCI) registers	map.memory
+mem:0xFED08000	USB 1 (OHCI) registers	map.memory
+mem:0xFEF00000	NIC (NVNet) registers	map.memory
+mem:0xFF000000	Flash ROM	map.memory
+mem:0xFFFFFE00	MCPX ROM (retail only)	map.memory
+io:0x0000	DMA channels 0-3	map.io.isa.dma
+io:0x0020	Master PIC	map.io.pic
+io:0x002E	Super I/O configuration (devkit/Chihiro)	map.io.superio
+io:0x0040	PIT	map.io.pit
+io:0x0060	A20 gate / speaker	map.io.isa.misc
+io:0x0070	CMOS / RTC	map.io.rtc
+io:0x0080	DMA page address	map.io.isa.dma
+io:0x00A0	Slave PIC	map.io.pic
+io:0x00C0	DMA channels 4-7	map.io.isa.dma
+io:0x00F0	FPU error control	map.io.isa.misc
+io:0x01F0	IDE primary task file	map.io.ide
+io:0x03C0	VGA ports	map.io.nv2a.vga
+io:0x03F6	IDE device control	map.io.ide
+io:0x03F8	Super I/O serial (devkit/Chihiro)	map.io.superio
+io:0x0CF8	PCI configuration	map.io.pci
+io:0x1000	SMBus (I2C)	map.io.smbus
+io:0x1080	Modem (MC97)	map.io.mc97
+io:0x1400	Modem (MC97)	map.io.mc97
+io:0x8000	LPC power management (ACPI)	map.io.lpc.pm
+io:0xC000	SMBus (I2C)	map.io.smbus
+io:0xC200	SMBus (I2C) second block	map.io.smbus
+io:0xD000	ACI (AC97) mixer NAM	map.io.aci
+io:0xD200	ACI (AC97) bus master NABM	map.io.aci
+io:0xE000	NIC (NVNet) I/O	map.io.nvnet
+io:0xFF60	IDE bus master	map.io.ide
+pci:00.00.0	Host bridge	pci
+pci:00.00.3	DRAM controller	pci
+pci:00.01.0	ISA (LPC) bridge	pci
+pci:00.01.1	SMBus controller	pci
+pci:00.02.0	First OHCI controller	pci
+pci:00.03.0	Second OHCI controller	pci
+pci:00.04.0	Network adapter (NVNet)	pci
+pci:00.05.0	APU	pci
+pci:00.06.0	AC97 controller (ACI)	pci
+pci:00.08.0	PCI-PCI bridge	pci
+pci:00.09.0	IDE controller	pci
+pci:00.1e.0	AGP bridge	pci
+pci:01.00.0	NV2A GPU	pci
+pic:0x20	Master PIC ICW1/OCW2/OCW3 command	pic
+pic:0x21	Master PIC ICW2-4/OCW1 data (mask)	pic
+pic:0xA0	Slave PIC ICW1/OCW2/OCW3 command	pic
+pic:0xA1	Slave PIC ICW2-4/OCW1 data (mask)	pic
+pit:0x40	PIT counter 0	pit
+pit:0x41	PIT counter 1	pit
+pit:0x42	PIT counter 2	pit
+pit:0x43	PIT mode/command	pit
+rtc:0x70	CMOS index	rtc
+rtc:0x71	CMOS data	rtc
+rtc:0x72	CMOS extended index	rtc
+rtc:0x73	CMOS extended data	rtc
+pci:0xCF8	CONFIG_ADDRESS	pci
+pci:0xCFC	CONFIG_DATA	pci
+smbus:0xC000	SMBus status (GLOBAL_STATUS)	smbus.controller
+smbus:0xC002	SMBus control (GLOBAL_ENABLE)	smbus.controller
+smbus:0xC004	SMBus address	smbus.controller
+smbus:0xC006	SMBus data	smbus.controller
+smbus:0xC008	SMBus command	smbus.controller
+smbus:0xC009	SMBus block data	smbus.controller
+smbus:0xC00A	SMBus has data	smbus.controller
+smbus:0xC00C	SMBus has device address	smbus.controller
+smbus:0xC00E	SMBus has host address	smbus.controller
+smbus:0xC00F	SMBus snoop address	smbus.controller
+smbus.dev:0x10	PIC16LC system management controller (SMC)	smbus.devices
+smbus.dev:0x4C	ADM1032 temperature monitor	smbus.devices
+smbus.dev:0x54	serial EEPROM	smbus.devices
+smbus.dev:0x45	Conexant CX25871 video encoder	smbus.devices
+smbus.dev:0x6A	Focus FS454 video encoder	smbus.devices
+smbus.dev:0x70	Xcalibur video encoder	smbus.devices
+smc:0x01	SMC_REG_VER	smbus.smc
+smc:0x02	SMC_REG_POWER	smbus.smc
+smc:0x03	SMC_REG_TRAYSTATE	smbus.smc
+smc:0x04	SMC_REG_AVPACK	smbus.smc
+smc:0x05	SMC_REG_FANMODE	smbus.smc
+smc:0x06	SMC_REG_FANSPEED	smbus.smc
+smc:0x07	SMC_REG_LEDMODE	smbus.smc
+smc:0x08	SMC_REG_LEDSEQ	smbus.smc
+smc:0x09	SMC_REG_CPUTEMP	smbus.smc
+smc:0x0A	SMC_REG_BOARDTEMP	smbus.smc
+smc:0x0C	SMC_REG_TRAYEJECT	smbus.smc
+smc:0x0D	SMC_REG_INTACK	smbus.smc
+smc:0x0E	SMC_REG_ERROR_WRITE	smbus.smc
+smc:0x0F	SMC_REG_ERROR_READ	smbus.smc
+smc:0x11	SMC_REG_INTSTATUS	smbus.smc
+smc:0x19	SMC_REG_RESETONEJECT	smbus.smc
+smc:0x1A	SMC_REG_INTEN	smbus.smc
+smc:0x1B	SMC_REG_SCRATCH	smbus.smc
+smc:0x20	SMC_REG_CHALLENGE_20	smbus.smc
+smc:0x21	SMC_REG_CHALLENGE_21	smbus.smc
+eeprom:0x00	EEPROM contents (256 bytes: encrypted, factory and user settings)	smbus.eeprom
+adm1032:regs	ADM1032 temperature registers	smbus.adm1032
+encoder:regs	Video encoder registers (CX25871, FS454 or Xcalibur by board revision)	smbus.encoder
+ide:0x01F0	ATA DATA	ide.taskfile
+ide:0x01F1	ATA ERROR/FEATURES	ide.taskfile
+ide:0x01F2	ATA SECTOR_COUNT	ide.taskfile
+ide:0x01F3	ATA LBA_LOW	ide.taskfile
+ide:0x01F4	ATA LBA_MID	ide.taskfile
+ide:0x01F5	ATA LBA_HIGH	ide.taskfile
+ide:0x01F6	ATA DEVICE	ide.taskfile
+ide:0x01F7	ATA STATUS/COMMAND	ide.taskfile
+ide:0x03F6	ATA ALT_STATUS/DEVICE_CONTROL	ide.taskfile
+ide:0xFF60	Bus master BMICOM primary command	ide.busmaster
+ide:0xFF62	Bus master BMISTA primary status	ide.busmaster
+ide:0xFF64	Bus master BMIDTP primary PRD table	ide.busmaster
+ide:0xFF68	Bus master BMICOM secondary command	ide.busmaster
+ide:0xFF6A	Bus master BMISTA secondary status	ide.busmaster
+ide:0xFF6C	Bus master BMIDTP secondary PRD table	ide.busmaster
+ide:atapi	ATAPI packet commands for the DVD drive (incl. Xbox security mode page)	ide.atapi
+usb0:0xFED00000	HcRevision	usb0.ohci
+usb0:0xFED00004	HcControl	usb0.ohci
+usb0:0xFED00008	HcCommandStatus	usb0.ohci
+usb0:0xFED0000C	HcInterruptStatus	usb0.ohci
+usb0:0xFED00010	HcInterruptEnable	usb0.ohci
+usb0:0xFED00014	HcInterruptDisable	usb0.ohci
+usb0:0xFED00018	HcHCCA	usb0.ohci
+usb0:0xFED0001C	HcPeriodCurrentED	usb0.ohci
+usb0:0xFED00020	HcControlHeadED	usb0.ohci
+usb0:0xFED00024	HcControlCurrentED	usb0.ohci
+usb0:0xFED00028	HcBulkHeadED	usb0.ohci
+usb0:0xFED0002C	HcBulkCurrentED	usb0.ohci
+usb0:0xFED00030	HcDoneHead	usb0.ohci
+usb0:0xFED00034	HcFmInterval	usb0.ohci
+usb0:0xFED00038	HcFmRemaining	usb0.ohci
+usb0:0xFED0003C	HcFmNumber	usb0.ohci
+usb0:0xFED00040	HcPeriodicStart	usb0.ohci
+usb0:0xFED00044	HcLSThreshold	usb0.ohci
+usb0:0xFED00048	HcRhDescriptorA	usb0.ohci
+usb0:0xFED0004C	HcRhDescriptorB	usb0.ohci
+usb0:0xFED00050	HcRhStatus	usb0.ohci
+usb0:0xFED00054	HcRhPortStatus[0]	usb0.ohci
+usb0:0xFED00058	HcRhPortStatus[1]	usb0.ohci
+usb0:0xFED0005C	HcRhPortStatus[2]	usb0.ohci
+usb0:0xFED00060	HcRhPortStatus[3]	usb0.ohci
+usb1:0xFED08000	HcRevision	usb1.ohci
+usb1:0xFED08004	HcControl	usb1.ohci
+usb1:0xFED08008	HcCommandStatus	usb1.ohci
+usb1:0xFED0800C	HcInterruptStatus	usb1.ohci
+usb1:0xFED08010	HcInterruptEnable	usb1.ohci
+usb1:0xFED08014	HcInterruptDisable	usb1.ohci
+usb1:0xFED08018	HcHCCA	usb1.ohci
+usb1:0xFED0801C	HcPeriodCurrentED	usb1.ohci
+usb1:0xFED08020	HcControlHeadED	usb1.ohci
+usb1:0xFED08024	HcControlCurrentED	usb1.ohci
+usb1:0xFED08028	HcBulkHeadED	usb1.ohci
+usb1:0xFED0802C	HcBulkCurrentED	usb1.ohci
+usb1:0xFED08030	HcDoneHead	usb1.ohci
+usb1:0xFED08034	HcFmInterval	usb1.ohci
+usb1:0xFED08038	HcFmRemaining	usb1.ohci
+usb1:0xFED0803C	HcFmNumber	usb1.ohci
+usb1:0xFED08040	HcPeriodicStart	usb1.ohci
+usb1:0xFED08044	HcLSThreshold	usb1.ohci
+usb1:0xFED08048	HcRhDescriptorA	usb1.ohci
+usb1:0xFED0804C	HcRhDescriptorB	usb1.ohci
+usb1:0xFED08050	HcRhStatus	usb1.ohci
+usb1:0xFED08054	HcRhPortStatus[0]	usb1.ohci
+usb1:0xFED08058	HcRhPortStatus[1]	usb1.ohci
+usb1:0xFED0805C	HcRhPortStatus[2]	usb1.ohci
+usb1:0xFED08060	HcRhPortStatus[3]	usb1.ohci
+xid:gamepad	XID gamepad (Duke/Controller S) input and rumble reports	usb.xid
+xid:memunit	Memory unit (USB mass storage in a controller slot)	usb.xid
+xid:headset	Xbox Communicator (USB audio headset)	usb.xid
+nvnet:0xFEF00000	NVNET_IRQ_STATUS	nvnet
+nvnet:0xFEF00004	NVNET_IRQ_MASK	nvnet
+nvnet:0xFEF00008	NVNET_UNKNOWN_SETUP_REG6	nvnet
+nvnet:0xFEF0000C	NVNET_POLLING_INTERVAL	nvnet
+nvnet:0xFEF00080	NVNET_MISC1	nvnet
+nvnet:0xFEF00084	NVNET_TRANSMITTER_CONTROL	nvnet
+nvnet:0xFEF00088	NVNET_TRANSMITTER_STATUS	nvnet
+nvnet:0xFEF0008C	NVNET_PACKET_FILTER	nvnet
+nvnet:0xFEF00090	NVNET_OFFLOAD	nvnet
+nvnet:0xFEF00094	NVNET_RECEIVER_CONTROL	nvnet
+nvnet:0xFEF00098	NVNET_RECEIVER_STATUS	nvnet
+nvnet:0xFEF0009C	NVNET_RANDOM_SEED	nvnet
+nvnet:0xFEF000A0	NVNET_UNKNOWN_SETUP_REG1	nvnet
+nvnet:0xFEF000A4	NVNET_UNKNOWN_SETUP_REG2	nvnet
+nvnet:0xFEF000A8	NVNET_MAC_ADDR_A	nvnet
+nvnet:0xFEF000AC	NVNET_MAC_ADDR_B	nvnet
+nvnet:0xFEF000B0	NVNET_MULTICAST_ADDR_A	nvnet
+nvnet:0xFEF000B4	NVNET_MULTICAST_ADDR_B	nvnet
+nvnet:0xFEF000B8	NVNET_MULTICAST_MASK_A	nvnet
+nvnet:0xFEF000BC	NVNET_MULTICAST_MASK_B	nvnet
+nvnet:0xFEF00100	NVNET_TX_RING_PHYS_ADDR	nvnet
+nvnet:0xFEF00104	NVNET_RX_RING_PHYS_ADDR	nvnet
+nvnet:0xFEF00108	NVNET_RING_SIZE	nvnet
+nvnet:0xFEF0010C	NVNET_UNKNOWN_TRANSMITTER_REG	nvnet
+nvnet:0xFEF00110	NVNET_LINKSPEED	nvnet
+nvnet:0xFEF0011C	NVNET_TX_RING_CURRENT_DESC_PHYS_ADDR	nvnet
+nvnet:0xFEF00120	NVNET_RX_RING_CURRENT_DESC_PHYS_ADDR	nvnet
+nvnet:0xFEF00124	NVNET_TX_CURRENT_BUFFER_PHYS_ADDR	nvnet
+nvnet:0xFEF0012C	NVNET_RX_CURRENT_BUFFER_PHYS_ADDR	nvnet
+nvnet:0xFEF00130	NVNET_UNKNOWN_SETUP_REG5	nvnet
+nvnet:0xFEF00134	NVNET_TX_RING_NEXT_DESC_PHYS_ADDR	nvnet
+nvnet:0xFEF00138	NVNET_RX_RING_NEXT_DESC_PHYS_ADDR	nvnet
+nvnet:0xFEF0013C	NVNET_UNKNOWN_SETUP_REG8	nvnet
+nvnet:0xFEF00140	NVNET_UNKNOWN_SETUP_REG7	nvnet
+nvnet:0xFEF00144	NVNET_TX_RX_CONTROL	nvnet
+nvnet:0xFEF00180	NVNET_MII_STATUS	nvnet
+nvnet:0xFEF00184	NVNET_UNKNOWN_SETUP_REG4	nvnet
+nvnet:0xFEF00188	NVNET_ADAPTER_CONTROL	nvnet
+nvnet:0xFEF0018C	NVNET_MII_SPEED	nvnet
+nvnet:0xFEF00190	NVNET_MDIO_ADDR	nvnet
+nvnet:0xFEF00194	NVNET_MDIO_DATA	nvnet
+nvnet:0xFEF00200	NVNET_WAKEUPFLAGS	nvnet
+nvnet:0xFEF00204	NVNET_PATTERN_CRC	nvnet
+nvnet:0xFEF00208	NVNET_PATTERN_MASK	nvnet
+nvnet:0xFEF00268	NVNET_POWERCAP	nvnet
+nvnet:0xFEF0026C	NVNET_POWERSTATE	nvnet
+apu:0xFE801000	NV_PAPU_ISTS	apu.global
+apu:0xFE801004	NV_PAPU_IEN	apu.global
+apu:0xFE801100	NV_PAPU_FECTL	apu.fe
+apu:0xFE801110	NV_PAPU_FECV	apu.fe
+apu:0xFE801118	NV_PAPU_FEAV	apu.fe
+apu:0xFE80115C	NV_PAPU_FENADDR	apu.fe
+apu:0xFE801300	NV_PAPU_FEDECMETH	apu.fe
+apu:0xFE801304	NV_PAPU_FEDECPARAM	apu.fe
+apu:0xFE801324	NV_PAPU_FEMEMADDR	apu.fe
+apu:0xFE801334	NV_PAPU_FEMEMDATA	apu.fe
+apu:0xFE801500	NV_PAPU_FETFORCE0	apu.fe
+apu:0xFE801504	NV_PAPU_FETFORCE1	apu.fe
+apu:0xFE802000	NV_PAPU_SECTL	apu.se
+apu:0xFE80200C	NV_PAPU_XGSCNT	apu.se
+apu:0xFE80202C	NV_PAPU_VPVADDR	apu.se
+apu:0xFE802030	NV_PAPU_VPSGEADDR	apu.se
+apu:0xFE802034	NV_PAPU_VPSSLADDR	apu.se
+apu:0xFE802040	NV_PAPU_GPSADDR	apu.gp
+apu:0xFE802044	NV_PAPU_GPFADDR	apu.gp
+apu:0xFE802048	NV_PAPU_EPSADDR	apu.ep
+apu:0xFE80204C	NV_PAPU_EPFADDR	apu.ep
+apu:0xFE802054	NV_PAPU_TVL2D	apu.se
+apu:0xFE802058	NV_PAPU_CVL2D	apu.se
+apu:0xFE80205C	NV_PAPU_NVL2D	apu.se
+apu:0xFE802060	NV_PAPU_TVL3D	apu.se
+apu:0xFE802064	NV_PAPU_CVL3D	apu.se
+apu:0xFE802068	NV_PAPU_NVL3D	apu.se
+apu:0xFE80206C	NV_PAPU_TVLMP	apu.se
+apu:0xFE802070	NV_PAPU_CVLMP	apu.se
+apu:0xFE802074	NV_PAPU_NVLMP	apu.se
+apu:0xFE8020D4	NV_PAPU_GPSMAXSGE	apu.gp
+apu:0xFE8020D8	NV_PAPU_GPFMAXSGE	apu.gp
+apu:0xFE8020DC	NV_PAPU_EPSMAXSGE	apu.ep
+apu:0xFE8020E0	NV_PAPU_EPFMAXSGE	apu.ep
+apu:0xFE803024	NV_PAPU_GPOFBASE0	apu.gp
+apu:0xFE803028	NV_PAPU_GPOFEND0	apu.gp
+apu:0xFE80302C	NV_PAPU_GPOFCUR0	apu.gp
+apu:0xFE803034	NV_PAPU_GPOFBASE1	apu.gp
+apu:0xFE803038	NV_PAPU_GPOFEND1	apu.gp
+apu:0xFE80303C	NV_PAPU_GPOFCUR1	apu.gp
+apu:0xFE803044	NV_PAPU_GPOFBASE2	apu.gp
+apu:0xFE803048	NV_PAPU_GPOFEND2	apu.gp
+apu:0xFE80304C	NV_PAPU_GPOFCUR2	apu.gp
+apu:0xFE803054	NV_PAPU_GPOFBASE3	apu.gp
+apu:0xFE803058	NV_PAPU_GPOFEND3	apu.gp
+apu:0xFE80305C	NV_PAPU_GPOFCUR3	apu.gp
+apu:0xFE803064	NV_PAPU_GPIFBASE0	apu.gp
+apu:0xFE803068	NV_PAPU_GPIFEND0	apu.gp
+apu:0xFE80306C	NV_PAPU_GPIFCUR0	apu.gp
+apu:0xFE803074	NV_PAPU_GPIFBASE1	apu.gp
+apu:0xFE803078	NV_PAPU_GPIFEND1	apu.gp
+apu:0xFE80307C	NV_PAPU_GPIFCUR1	apu.gp
+apu:0xFE804024	NV_PAPU_EPOFBASE0	apu.ep
+apu:0xFE804028	NV_PAPU_EPOFEND0	apu.ep
+apu:0xFE80402C	NV_PAPU_EPOFCUR0	apu.ep
+apu:0xFE804064	NV_PAPU_EPIFBASE0	apu.ep
+apu:0xFE804068	NV_PAPU_EPIFEND0	apu.ep
+apu:0xFE80406C	NV_PAPU_EPIFCUR0	apu.ep
+apu:0xFE830000	NV_PAPU_GPXMEM	apu.gp
+apu:0xFE835000	NV_PAPU_GPMIXBUF	apu.gp
+apu:0xFE836000	NV_PAPU_GPYMEM	apu.gp
+apu:0xFE83A000	NV_PAPU_GPPMEM	apu.gp
+apu:0xFE83FFFC	NV_PAPU_GPRST	apu.gp
+apu:0xFE850000	NV_PAPU_EPXMEM	apu.ep
+apu:0xFE856000	NV_PAPU_EPYMEM	apu.ep
+apu:0xFE85A000	NV_PAPU_EPPMEM	apu.ep
+apu:0xFE85FFFC	NV_PAPU_EPRST	apu.ep
+apu.vp:0x0010	NV1BA0_PIO_FREE	apu.vp.pio
+apu.vp:0x0120	NV1BA0_PIO_SET_ANTECEDENT_VOICE	apu.vp.pio
+apu.vp:0x0124	NV1BA0_PIO_VOICE_ON	apu.vp.pio
+apu.vp:0x0128	NV1BA0_PIO_VOICE_OFF	apu.vp.pio
+apu.vp:0x012C	NV1BA0_PIO_VOICE_RELEASE	apu.vp.pio
+apu.vp:0x0130	NV1BA0_PIO_GET_VOICE_POSITION	apu.vp.pio
+apu.vp:0x0140	NV1BA0_PIO_VOICE_PAUSE	apu.vp.pio
+apu.vp:0x0160	NV1BA0_PIO_SET_CURRENT_HRTF_ENTRY	apu.vp.pio
+apu.vp:0x0180	NV1BA0_PIO_SET_CONTEXT_DMA_NOTIFY	apu.vp.pio
+apu.vp:0x018C	NV1BA0_PIO_SET_CURRENT_SSL_CONTEXT_DMA	apu.vp.pio
+apu.vp:0x0190	NV1BA0_PIO_SET_CURRENT_SSL	apu.vp.pio
+apu.vp:0x0600	NV1BA0_PIO_SET_SSL_SEGMENT_OFFSET	apu.vp.pio
+apu.vp:0x0604	NV1BA0_PIO_SET_SSL_SEGMENT_LENGTH	apu.vp.pio
+apu.vp:0x0200	NV1BA0_PIO_SET_SUBMIX_HEADROOM	apu.vp.pio
+apu.vp:0x0280	NV1BA0_PIO_SET_HRTF_HEADROOM	apu.vp.pio
+apu.vp:0x02C0	NV1BA0_PIO_SET_HRTF_SUBMIXES	apu.vp.pio
+apu.vp:0x02F8	NV1BA0_PIO_SET_CURRENT_VOICE	apu.vp.pio
+apu.vp:0x02FC	NV1BA0_PIO_VOICE_LOCK	apu.vp.pio
+apu.vp:0x0300	NV1BA0_PIO_SET_VOICE_CFG_VBIN	apu.vp.pio
+apu.vp:0x0304	NV1BA0_PIO_SET_VOICE_CFG_FMT	apu.vp.pio
+apu.vp:0x0308	NV1BA0_PIO_SET_VOICE_CFG_ENV0	apu.vp.pio
+apu.vp:0x030C	NV1BA0_PIO_SET_VOICE_CFG_ENVA	apu.vp.pio
+apu.vp:0x0310	NV1BA0_PIO_SET_VOICE_CFG_ENV1	apu.vp.pio
+apu.vp:0x0314	NV1BA0_PIO_SET_VOICE_CFG_ENVF	apu.vp.pio
+apu.vp:0x0318	NV1BA0_PIO_SET_VOICE_CFG_MISC	apu.vp.pio
+apu.vp:0x031C	NV1BA0_PIO_SET_VOICE_TAR_HRTF	apu.vp.pio
+apu.vp:0x0320	NV1BA0_PIO_SET_VOICE_SSL_A	apu.vp.pio
+apu.vp:0x035C	NV1BA0_PIO_SET_VOICE_SSL_B	apu.vp.pio
+apu.vp:0x0360	NV1BA0_PIO_SET_VOICE_TAR_VOLA	apu.vp.pio
+apu.vp:0x0364	NV1BA0_PIO_SET_VOICE_TAR_VOLB	apu.vp.pio
+apu.vp:0x0368	NV1BA0_PIO_SET_VOICE_TAR_VOLC	apu.vp.pio
+apu.vp:0x036C	NV1BA0_PIO_SET_VOICE_LFO_ENV	apu.vp.pio
+apu.vp:0x0374	NV1BA0_PIO_SET_VOICE_TAR_FCA	apu.vp.pio
+apu.vp:0x0378	NV1BA0_PIO_SET_VOICE_TAR_FCB	apu.vp.pio
+apu.vp:0x037C	NV1BA0_PIO_SET_VOICE_TAR_PITCH	apu.vp.pio
+apu.vp:0x03A0	NV1BA0_PIO_SET_VOICE_CFG_BUF_BASE	apu.vp.pio
+apu.vp:0x03A4	NV1BA0_PIO_SET_VOICE_CFG_BUF_LBO	apu.vp.pio
+apu.vp:0x03D8	NV1BA0_PIO_SET_VOICE_BUF_CBO	apu.vp.pio
+apu.vp:0x03DC	NV1BA0_PIO_SET_VOICE_CFG_BUF_EBO	apu.vp.pio
+apu.vp:0x0400	NV1BA0_PIO_SET_HRIR	apu.vp.pio
+apu.vp:0x043C	NV1BA0_PIO_SET_HRIR_X	apu.vp.pio
+apu.vp:0x0804	NV1BA0_PIO_SET_CURRENT_INBUF_SGE	apu.vp.pio
+apu.vp:0x0808	NV1BA0_PIO_SET_CURRENT_INBUF_SGE_OFFSET	apu.vp.pio
+apu.vp:0x1000	NV1BA0_PIO_SET_OUTBUF_BA	apu.vp.pio
+apu.vp:0x1004	NV1BA0_PIO_SET_OUTBUF_LEN	apu.vp.pio
+apu.vp:0x1800	NV1BA0_PIO_SET_CURRENT_OUTBUF_SGE	apu.vp.pio
+apu.vp:0x1808	NV1BA0_PIO_SET_CURRENT_OUTBUF_SGE_OFFSET	apu.vp.pio
+apu.gp:dsp	GP DSP56300 core (program execution)	apu.gp
+apu.ep:dsp	EP DSP56300 core (AC3 encode)	apu.ep
+aci.nam:0x00	Reset	aci.nam
+aci.nam:0x02	Master Volume	aci.nam
+aci.nam:0x04	Aux Out Volume	aci.nam
+aci.nam:0x06	Mono Volume	aci.nam
+aci.nam:0x0A	PC Beep Volume	aci.nam
+aci.nam:0x0C	Phone Volume	aci.nam
+aci.nam:0x0E	Mic Volume	aci.nam
+aci.nam:0x10	Line In Volume	aci.nam
+aci.nam:0x12	CD Volume	aci.nam
+aci.nam:0x14	Video Volume	aci.nam
+aci.nam:0x16	Aux In Volume	aci.nam
+aci.nam:0x18	PCM Out Volume	aci.nam
+aci.nam:0x1A	Record Select	aci.nam
+aci.nam:0x1C	Record Gain	aci.nam
+aci.nam:0x20	General Purpose	aci.nam
+aci.nam:0x22	3D Control	aci.nam
+aci.nam:0x26	Powerdown Ctrl/Stat	aci.nam
+aci.nam:0x28	Extended Audio ID	aci.nam
+aci.nam:0x2A	Extended Audio Ctrl/Stat	aci.nam
+aci.nam:0x2C	PCM Front DAC Rate	aci.nam
+aci.nam:0x32	PCM L/R ADC Rate	aci.nam
+aci.nam:0x7C	Vendor ID1	aci.nam
+aci.nam:0x7E	Vendor ID2	aci.nam
+aci.nabm:0x00	PI_BDBAR	aci.nabm
+aci.nabm:0x04	PI_CIV	aci.nabm
+aci.nabm:0x05	PI_LVI	aci.nabm
+aci.nabm:0x06	PI_SR	aci.nabm
+aci.nabm:0x08	PI_PICB	aci.nabm
+aci.nabm:0x0A	PI_PIV	aci.nabm
+aci.nabm:0x0B	PI_CR	aci.nabm
+aci.nabm:0x10	PO_BDBAR	aci.nabm
+aci.nabm:0x14	PO_CIV	aci.nabm
+aci.nabm:0x15	PO_LVI	aci.nabm
+aci.nabm:0x16	PO_SR	aci.nabm
+aci.nabm:0x18	PO_PICB	aci.nabm
+aci.nabm:0x1A	PO_PIV	aci.nabm
+aci.nabm:0x1B	PO_CR	aci.nabm
+aci.nabm:0x70	SPDIF_BDBAR	aci.nabm
+aci.nabm:0x74	SPDIF_CIV	aci.nabm
+aci.nabm:0x75	SPDIF_LVI	aci.nabm
+aci.nabm:0x76	SPDIF_SR	aci.nabm
+aci.nabm:0x78	SPDIF_PICB	aci.nabm
+aci.nabm:0x7A	SPDIF_PIV	aci.nabm
+aci.nabm:0x7B	SPDIF_CR	aci.nabm
+aci.nabm:0x2C	GLOB_CNT	aci.nabm
+aci.nabm:0x30	GLOB_STA	aci.nabm
+aci.nabm:0x34	CAS	aci.nabm
+lpc.pm:0x8000	ACPI PM1 event/control block	lpc.pm
+lpc.pm:0x8020	ACPI GPE0 block	lpc.pm
+lpc.pm:0x80C0	GPIO block (26 bytes)	lpc.pm
+lpc.pm:0x80D6	GPIO aspect ratio (widescreen) bit	lpc.pm
+flash:bank	Flash ROM mapping and the 2BL/kernel image (read only to a title)	flash

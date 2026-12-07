@@ -1,0 +1,5 @@
+# title: ps4: the entries relift handles only in part (partial) and the spec entries that do not apply (n/a)
+# source: relift's code, read by hand; every other status is derived from the code by relift-coverage
+# scope: one row per table, status and reason, with the ids it applies to (space-separated)
+table	status	ids	note
+syscalls	n/a	537 589	the wiki says these always return ENOSYS on retail consoles (devkit only at most)

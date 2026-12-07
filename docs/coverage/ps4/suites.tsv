@@ -1,0 +1,6 @@
+# title: PlayStation 4 public conformance suites
+# source: OpenOrbis PS4 toolchain, https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain at 0a1aaf9dd4a92695538bdeb09fb056d06dd11725, retrieved 2026-12-07
+# scope: Public tests with a known answer for the PS4 kernel, libraries or GPU. None is known; homebrew sample programs are the nearest thing. None is wired.
+suite	source	license	status	runs	results	note
+PS4 homebrew test programs (OpenOrbis toolchain samples)	https://github.com/OpenOrbis/OpenOrbis-PS4-Toolchain samples/ at 0a1aaf9dd4a92695538bdeb09fb056d06dd11725	GPL-3.0	missing	build the samples with the OpenOrbis toolchain, lift the resulting ELF and compare its output with a run on a console; the samples print or draw, they carry no expected-output files		homebrew demos of libkernel, video out, pad and audio; not a conformance suite: no known-answer files, so a console run gives the answers
+AMD GCN ISA conformance	none known		missing	no public suite		no public known-answer test set for GCN shader instructions is known

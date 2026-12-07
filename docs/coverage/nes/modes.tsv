@@ -1,0 +1,153 @@
+# title: NES and Famicom behaviors: CPU features and unofficial opcodes, memory map, DMA, PPU behaviors, APU channels and units, region timings, expansion audio chips, systems and file formats, input devices
+# source: nesdev wiki, https://www.nesdev.org/wiki/CPU_unofficial_opcodes (oldid 23975), https://www.nesdev.org/wiki/CPU_memory_map (oldid 24447), https://www.nesdev.org/wiki/PPU_registers (oldid 24601), https://www.nesdev.org/wiki/PPU_rendering, https://www.nesdev.org/wiki/PPU_scrolling, https://www.nesdev.org/wiki/APU (oldid 24458), https://www.nesdev.org/wiki/Cycle_reference_chart (oldid 24433), https://www.nesdev.org/wiki/DMA, https://www.nesdev.org/wiki/Category:Expansion_audio, https://www.nesdev.org/wiki/Input_devices, retrieved 2026-12-07
+# scope: observable behaviors one row each; unofficial opcodes one row per mnemonic with its opcodes (105 opcodes); per-register detail is in registers.tsv and per-board detail in mappers.tsv. No nes guest in relift yet: every entry is missing.
+id	name	group
+cpu.official	6502 official instruction set (151 opcodes)	CPU (2A03 6502 core)
+cpu.nodecimal	Decimal mode disabled in the 2A03 (D flag stored, no BCD arithmetic)	CPU (2A03 6502 core)
+cpu.reset	Reset sequence and vector $FFFC	CPU (2A03 6502 core)
+cpu.nmi	NMI from the PPU, vector $FFFA	CPU (2A03 6502 core)
+cpu.irq	IRQ (APU frame counter, DMC, cartridge) and BRK, vector $FFFE	CPU (2A03 6502 core)
+cpu.interrupt.hijack	Interrupt hijacking and polling timing	CPU (2A03 6502 core)
+cpu.dummy	Dummy reads and writes of read-modify-write and indexed instructions	CPU (2A03 6502 core)
+cpu.openbus	Open bus reads of unmapped addresses	CPU (2A03 6502 core)
+cpu.unofficial.ahx	AHX: opcodes $93 $9F	CPU unofficial opcodes
+cpu.unofficial.alr	ALR: opcodes $4B	CPU unofficial opcodes
+cpu.unofficial.anc	ANC: opcodes $0B $2B	CPU unofficial opcodes
+cpu.unofficial.arr	ARR: opcodes $6B	CPU unofficial opcodes
+cpu.unofficial.axs	AXS: opcodes $CB	CPU unofficial opcodes
+cpu.unofficial.dcp	DCP: opcodes $C3 $C7 $CF $D3 $D7 $DB $DF	CPU unofficial opcodes
+cpu.unofficial.isc	ISC: opcodes $E3 $E7 $EF $F3 $F7 $FB $FF	CPU unofficial opcodes
+cpu.unofficial.las	LAS: opcodes $BB	CPU unofficial opcodes
+cpu.unofficial.lax	LAX: opcodes $A3 $A7 $AB $AF $B3 $B7 $BF	CPU unofficial opcodes
+cpu.unofficial.nop	NOP: opcodes $04 $0C $14 $1A $1C $34 $3A $3C $44 $54 $5A $5C $64 $74 $7A $7C $80 $82 $89 $C2 $D4 $DA $DC $E2 $F4 $FA $FC	CPU unofficial opcodes
+cpu.unofficial.rla	RLA: opcodes $23 $27 $2F $33 $37 $3B $3F	CPU unofficial opcodes
+cpu.unofficial.rra	RRA: opcodes $63 $67 $6F $73 $77 $7B $7F	CPU unofficial opcodes
+cpu.unofficial.sax	SAX: opcodes $83 $87 $8F $97	CPU unofficial opcodes
+cpu.unofficial.sbc	SBC: opcodes $EB	CPU unofficial opcodes
+cpu.unofficial.shx	SHX: opcodes $9E	CPU unofficial opcodes
+cpu.unofficial.shy	SHY: opcodes $9C	CPU unofficial opcodes
+cpu.unofficial.slo	SLO: opcodes $03 $07 $0F $13 $17 $1B $1F	CPU unofficial opcodes
+cpu.unofficial.sre	SRE: opcodes $43 $47 $4F $53 $57 $5B $5F	CPU unofficial opcodes
+cpu.unofficial.stp	STP: opcodes $02 $12 $22 $32 $42 $52 $62 $72 $92 $B2 $D2 $F2	CPU unofficial opcodes
+cpu.unofficial.tas	TAS: opcodes $9B	CPU unofficial opcodes
+cpu.unofficial.xaa	XAA: opcodes $8B	CPU unofficial opcodes
+mem.ram	2 KB internal RAM $0000-$07FF	CPU memory map
+mem.ram.mirror	Mirrors of internal RAM $0800-$1FFF	CPU memory map
+mem.ppu.mirror	Mirrors of the PPU registers $2008-$3FFF (every 8 bytes)	CPU memory map
+mem.cart	Cartridge space $4020-$FFFF (PRG RAM $6000-$7FFF, PRG ROM and mapper registers $8000-$FFFF)	CPU memory map
+mem.busconflict	Bus conflicts on discrete-logic boards	CPU memory map
+dma.oam	OAM DMA ($4014): 256 bytes, 513 or 514 cycles	DMA
+dma.dmc	DMC DMA sample fetches stealing CPU cycles	DMA
+dma.dmc_during_oam	DMC DMA during OAM DMA	DMA
+dma.conflicts	Register conflicts: DMA reads repeating $2007, $4016, $4017 reads	DMA
+ppu.nmi	Vblank NMI enable and NMI timing (PPUCTRL bit 7)	PPU (2C02)
+ppu.masterslave	PPU master/slave mode and EXT pins	PPU (2C02)
+ppu.ctrl.race	PPUCTRL bit 0 race condition at dot 257	PPU (2C02)
+ppu.render.enable	Background and sprite rendering enable, left-column masks	PPU (2C02)
+ppu.greyscale	Greyscale (PPUMASK bit 0)	PPU (2C02)
+ppu.emphasis	Color emphasis bits (PPUMASK bits 5-7)	PPU (2C02)
+ppu.vblank	Vblank flag set and clear timing, read suppression	PPU (2C02)
+ppu.sprite0	Sprite 0 hit	PPU (2C02)
+ppu.overflow	Sprite overflow flag, including the hardware evaluation bug	PPU (2C02)
+ppu.2c05id	2C05 PPUSTATUS identifier bits	PPU (2C02)
+ppu.oamaddr.render	OAMADDR values and OAM corruption during rendering	PPU (2C02)
+ppu.oamdata.read	OAMDATA reads during rendering and attribute byte bits	PPU (2C02)
+ppu.readbuffer	PPUDATA read buffer	PPU (2C02)
+ppu.palette.read	Palette reads and the buffer filled from the nametable underneath	PPU (2C02)
+ppu.palette.corrupt	Palette corruption when PPUADDR leaves the palette during rendering	PPU (2C02)
+ppu.dpcm.conflict	PPUDATA read conflict with DPCM sample fetches	PPU (2C02)
+ppu.openbus	PPU open bus (I/O latch decay)	PPU (2C02)
+ppu.reg.v	Internal register v (current VRAM address, 15 bits)	PPU (2C02)
+ppu.reg.t	Internal register t (temporary VRAM address, 15 bits)	PPU (2C02)
+ppu.reg.x	Internal register x (fine X scroll, 3 bits)	PPU (2C02)
+ppu.reg.w	Internal register w (first/second write toggle)	PPU (2C02)
+ppu.scroll.split	Mid-frame scroll splits through $2005/$2006 writes	PPU (2C02)
+ppu.line.prerender	Pre-render scanline (-1 or 261), odd-frame dot skip on NTSC	PPU (2C02)
+ppu.line.visible	Visible scanlines 0-239: tile fetches, sprite evaluation, sprite fetches	PPU (2C02)
+ppu.line.postrender	Post-render scanline 240	PPU (2C02)
+ppu.line.vblank	Vertical blanking lines (241-260 NTSC)	PPU (2C02)
+ppu.disabled	Rendering disabled: backdrop or the palette entry v points at	PPU (2C02)
+ppu.addrbus	PPU address bus contents (seen by mapper IRQ counters such as MMC3 A12)	PPU (2C02)
+ppu.sprites8x16	8x16 sprites	PPU (2C02)
+ppu.mirroring	Nametable mirroring: horizontal, vertical, single-screen, four-screen	PPU (2C02)
+ppu.palette	Master palette and NTSC video signal decoding	PPU (2C02)
+ppu.rgb	RGB PPUs 2C03, 2C04 (Vs. System palettes), 2C05	PPU (2C02)
+apu.pulse1	Pulse 1 channel ($4000-$4003)	APU (2A03)
+apu.pulse2	Pulse 2 channel ($4004-$4007), sweep uses two's complement	APU (2A03)
+apu.triangle	Triangle channel ($4008-$400B)	APU (2A03)
+apu.noise	Noise channel ($400C-$400F), long and short mode	APU (2A03)
+apu.dmc	Delta modulation channel ($4010-$4013): sample playback, loop, IRQ	APU (2A03)
+apu.dmc.raw	DMC direct load ($4011) as a PCM output	APU (2A03)
+apu.envelope	Envelope generator	APU (2A03)
+apu.sweep	Sweep unit	APU (2A03)
+apu.length	Length counter and halt	APU (2A03)
+apu.linear	Triangle linear counter	APU (2A03)
+apu.frame.4step	Frame counter 4-step sequence	APU (2A03)
+apu.frame.5step	Frame counter 5-step sequence	APU (2A03)
+apu.frame.irq	Frame counter IRQ and inhibit	APU (2A03)
+apu.status	Status register $4015: enables, length status, IRQ flags	APU (2A03)
+apu.mixer	Non-linear mixer	APU (2A03)
+apu.reset	APU state at power and reset	APU (2A03)
+region.ntsc	NTSC: 2A03 + 2C02, 21.477272 MHz master clock, CPU ÷12, 262 lines, 60.1 Hz	Region timings
+region.pal	PAL: 2A07 + 2C07, 26.601712 MHz master clock, CPU ÷16, 312 lines, 50 Hz	Region timings
+region.dendy	Dendy PAL famiclone: UA6527P + UA6538, PAL clock, CPU ÷15, 312 lines with vblank NMI at line 291	Region timings
+region.rgb	RGB PPUs 2C03/4/5 (Vs. System, PlayChoice-10, Famicom Titler): NTSC timing, no odd-frame skip	Region timings
+region.brazil	Brazil famiclone: UA6527 + UA6548, 21.453671 MHz	Region timings
+region.argentina	Argentina famiclone: UA6527 + UA6528P, 21.492338 MHz	Region timings
+audio.fds	FDS audio: wavetable with modulation unit (2C33)	Expansion audio
+audio.mmc5	MMC5 audio: two pulse channels and PCM	Expansion audio
+audio.n163	Namco 163 audio: up to 8 wavetable channels	Expansion audio
+audio.5b	Sunsoft 5B audio: YM2149F-compatible PSG (with FME-7)	Expansion audio
+audio.vrc6	Konami VRC6 audio: two pulse and one sawtooth channel	Expansion audio
+audio.vrc7	Konami VRC7 audio: YM2413-derived FM, 6 channels	Expansion audio
+audio.upd7756	Jaleco boards with a NEC uPD7755/7756 ADPCM speech chip (mappers 18, 72, 86, 92)	Expansion audio
+audio.epsm	EPSM: homebrew Yamaha YMF288 (OPN family) module	Expansion audio
+audio.fcns	Family Computer Network System audio	Expansion audio
+audio.other	Other mapper boards in the category (mappers 3, 296, 419, 515, 594)	Expansion audio
+sys.fds	Famicom Disk System: RAM adapter, BIOS, disk drive and its timer IRQ	Systems and formats
+sys.vs	Vs. System arcade: DIP switches, coin inputs, dual-system boards	Systems and formats
+sys.playchoice	PlayChoice-10 arcade	Systems and formats
+sys.famicom.expansion	Famicom expansion port and $4016 OUT bits	Systems and formats
+fmt.ines	iNES file header	Systems and formats
+fmt.nes2	NES 2.0 file header (submappers, RAM sizes, timing, console type)	Systems and formats
+fmt.fds	FDS disk image (.fds)	Systems and formats
+fmt.nsf	NSF music file	Systems and formats
+input.arkanoid_controller	Arkanoid controller	Input and I/O devices
+input.bandai_hyper_shot	Bandai Hyper Shot	Input and I/O devices
+input.coconuts_pachinko	Coconuts Pachinko	Input and I/O devices
+input.doremikko_keyboard	Doremikko Keyboard	Input and I/O devices
+input.exciting_boxing_punching_bag	Exciting Boxing Punching Bag	Input and I/O devices
+input.family_basic_keyboard	Family BASIC Keyboard	Input and I/O devices
+input.four_score	Four Score, NES Satellite	Input and I/O devices
+input.hori_4_players_adapter	Hori 4 Players Adapter	Input and I/O devices
+input.jissen_mahjong_controller	Jissen Mahjong controller	Input and I/O devices
+input.konami_hyper_shot	Konami Hyper Shot	Input and I/O devices
+input.miracle_piano	Miracle Piano	Input and I/O devices
+input.mouse	Mouse	Input and I/O devices
+input.oeka_kids_tablet	Oeka Kids tablet	Input and I/O devices
+input.partytap	Partytap	Input and I/O devices
+input.power_glove	Power Glove	Input and I/O devices
+input.power_pad	Power Pad, Family Trainer, Pokkun Moguraa Tap-tap	Input and I/O devices
+input.racermate_bicycle	RacerMate Bicycle	Input and I/O devices
+input.snes_controller	SNES controller	Input and I/O devices
+input.top_rider_bike	Top Rider Bike	Input and I/O devices
+input.u_force	U-Force	Input and I/O devices
+input.virtual_boy_controller	Virtual Boy controller	Input and I/O devices
+input.zapper	Zapper	Input and I/O devices
+input.infrared_controllers	Infrared controllers	Input and I/O devices
+input.famicom_3d_glasses	Famicom 3D glasses	Input and I/O devices
+input.family_basic_data_recorder	Family BASIC Data Recorder	Input and I/O devices
+input.r_o_b	R.O.B.	Input and I/O devices
+input.battle_box	Battle Box	Input and I/O devices
+input.turbo_file	Turbo File	Input and I/O devices
+input.barcode_battler	Barcode Battler	Input and I/O devices
+input.tv_net_controller	TV-NET controller	Input and I/O devices
+input.tv_net_rank_2_controller	TV-NET Rank 2 controller	Input and I/O devices
+input.fam_net_keyboard	FAM-NET Keyboard	Input and I/O devices
+input.family_computer_network_adapter	Family Computer Network Adapter	Input and I/O devices
+input.famicom_network_controller	Famicom Network System controller	Input and I/O devices
+input.super_famicom_ntt_data_keypad	Super Famicom NTT Data Keypad	Input and I/O devices
+input.namco_serial_checker_interface	Namco Serial Checker Interface	Input and I/O devices
+input.namco_ipl_interface	Namco IPL Interface	Input and I/O devices
+input.sunsoft_disk_control_interface	Sunsoft Disk Control Interface	Input and I/O devices
+input.port_test_controller	Port test controller	Input and I/O devices

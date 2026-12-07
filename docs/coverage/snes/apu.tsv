@@ -1,0 +1,123 @@
+# title: SNES audio unit: SPC700 (S-SMP) I/O registers $F0-$FF and the S-DSP registers by index
+# source: fullsnes (nocash), https://problemkaputt.de/fullsnes.htm, retrieved 2026-12-07 (SNES APU Memory and I/O Map)
+# scope: Every S-SMP I/O port $00F0-$00FF (smp:) and every S-DSP register 00h-7Fh with a function (dsp:), the per-voice block expanded for voices 0-7 and FIR0-FIR7 at x Fh; the unused DSP bytes (xAh, xBh, xEh, 1Dh: plain RAM) and the read-only mirrors 80h-FFh are left out; the main-CPU side ports $2140-$2143 are in registers.tsv. No snes guest in relift yet: every entry is missing.
+id	name	group
+smp:0xF0	TEST - Testing functions	smp.io
+smp:0xF1	CONTROL - Timer, I/O and ROM Control	smp.io
+smp:0xF2	DSPADDR - DSP Register Index	smp.io
+smp:0xF3	DSPDATA - DSP Register Data	smp.io
+smp:0xF4	CPUIO0 - CPU Input and Output Register 0	smp.io
+smp:0xF5	CPUIO1 - CPU Input and Output Register 1	smp.io
+smp:0xF6	CPUIO2 - CPU Input and Output Register 2	smp.io
+smp:0xF7	CPUIO3 - CPU Input and Output Register 3	smp.io
+smp:0xF8	AUXIO4 - External I/O Port P4 (S-SMP Pins 34-27) (unused)	smp.io
+smp:0xF9	AUXIO5 - External I/O Port P5 (S-SMP Pins 25-18) (unused)	smp.io
+smp:0xFA	T0DIV - Timer 0 Divider (for 8000Hz clock source)	smp.io
+smp:0xFB	T1DIV - Timer 1 Divider (for 8000Hz clock source)	smp.io
+smp:0xFC	T2DIV - Timer 2 Divider (for 64000Hz clock source)	smp.io
+smp:0xFD	T0OUT - Timer 0 Output	smp.io
+smp:0xFE	T1OUT - Timer 1 Output	smp.io
+smp:0xFF	T2OUT - Timer 2 Output	smp.io
+dsp:0x00	V0VOLL - Left volume for Voice 0	dsp.voice0
+dsp:0x01	V0VOLR - Right volume for Voice 0	dsp.voice0
+dsp:0x02	V0PITCHL - Pitch scaler for Voice 0, lower 8bit	dsp.voice0
+dsp:0x03	V0PITCHH - Pitch scaler for Voice 0, upper 6bit	dsp.voice0
+dsp:0x04	V0SRCN - Source number for Voice 0	dsp.voice0
+dsp:0x05	V0ADSR1 - ADSR settings for Voice 0, lower 8bit	dsp.voice0
+dsp:0x06	V0ADSR2 - ADSR settings for Voice 0, upper 8bit	dsp.voice0
+dsp:0x07	V0GAIN - Gain settings for Voice 0	dsp.voice0
+dsp:0x08	V0ENVX - Current envelope value for Voice 0	dsp.voice0
+dsp:0x09	V0OUTX - Current sample value for Voice 0	dsp.voice0
+dsp:0x0C	MVOLL - Left channel master volume	dsp.global
+dsp:0x0D	EFB - Echo feedback volume	dsp.echo
+dsp:0x0F	FIR0 - Echo FIR filter coefficient 0	dsp.echo
+dsp:0x10	V1VOLL - Left volume for Voice 1	dsp.voice1
+dsp:0x11	V1VOLR - Right volume for Voice 1	dsp.voice1
+dsp:0x12	V1PITCHL - Pitch scaler for Voice 1, lower 8bit	dsp.voice1
+dsp:0x13	V1PITCHH - Pitch scaler for Voice 1, upper 6bit	dsp.voice1
+dsp:0x14	V1SRCN - Source number for Voice 1	dsp.voice1
+dsp:0x15	V1ADSR1 - ADSR settings for Voice 1, lower 8bit	dsp.voice1
+dsp:0x16	V1ADSR2 - ADSR settings for Voice 1, upper 8bit	dsp.voice1
+dsp:0x17	V1GAIN - Gain settings for Voice 1	dsp.voice1
+dsp:0x18	V1ENVX - Current envelope value for Voice 1	dsp.voice1
+dsp:0x19	V1OUTX - Current sample value for Voice 1	dsp.voice1
+dsp:0x1C	MVOLR - Right channel master volume	dsp.global
+dsp:0x1F	FIR1 - Echo FIR filter coefficient 1	dsp.echo
+dsp:0x20	V2VOLL - Left volume for Voice 2	dsp.voice2
+dsp:0x21	V2VOLR - Right volume for Voice 2	dsp.voice2
+dsp:0x22	V2PITCHL - Pitch scaler for Voice 2, lower 8bit	dsp.voice2
+dsp:0x23	V2PITCHH - Pitch scaler for Voice 2, upper 6bit	dsp.voice2
+dsp:0x24	V2SRCN - Source number for Voice 2	dsp.voice2
+dsp:0x25	V2ADSR1 - ADSR settings for Voice 2, lower 8bit	dsp.voice2
+dsp:0x26	V2ADSR2 - ADSR settings for Voice 2, upper 8bit	dsp.voice2
+dsp:0x27	V2GAIN - Gain settings for Voice 2	dsp.voice2
+dsp:0x28	V2ENVX - Current envelope value for Voice 2	dsp.voice2
+dsp:0x29	V2OUTX - Current sample value for Voice 2	dsp.voice2
+dsp:0x2C	EVOLL - Left channel echo volume	dsp.echo
+dsp:0x2D	PMON - Pitch Modulation Enable Flags for Voice 1..7	dsp.global
+dsp:0x2F	FIR2 - Echo FIR filter coefficient 2	dsp.echo
+dsp:0x30	V3VOLL - Left volume for Voice 3	dsp.voice3
+dsp:0x31	V3VOLR - Right volume for Voice 3	dsp.voice3
+dsp:0x32	V3PITCHL - Pitch scaler for Voice 3, lower 8bit	dsp.voice3
+dsp:0x33	V3PITCHH - Pitch scaler for Voice 3, upper 6bit	dsp.voice3
+dsp:0x34	V3SRCN - Source number for Voice 3	dsp.voice3
+dsp:0x35	V3ADSR1 - ADSR settings for Voice 3, lower 8bit	dsp.voice3
+dsp:0x36	V3ADSR2 - ADSR settings for Voice 3, upper 8bit	dsp.voice3
+dsp:0x37	V3GAIN - Gain settings for Voice 3	dsp.voice3
+dsp:0x38	V3ENVX - Current envelope value for Voice 3	dsp.voice3
+dsp:0x39	V3OUTX - Current sample value for Voice 3	dsp.voice3
+dsp:0x3C	EVOLR - Right channel echo volume	dsp.echo
+dsp:0x3D	NON - Noise Enable Flags for Voice 0..7	dsp.global
+dsp:0x3F	FIR3 - Echo FIR filter coefficient 3	dsp.echo
+dsp:0x40	V4VOLL - Left volume for Voice 4	dsp.voice4
+dsp:0x41	V4VOLR - Right volume for Voice 4	dsp.voice4
+dsp:0x42	V4PITCHL - Pitch scaler for Voice 4, lower 8bit	dsp.voice4
+dsp:0x43	V4PITCHH - Pitch scaler for Voice 4, upper 6bit	dsp.voice4
+dsp:0x44	V4SRCN - Source number for Voice 4	dsp.voice4
+dsp:0x45	V4ADSR1 - ADSR settings for Voice 4, lower 8bit	dsp.voice4
+dsp:0x46	V4ADSR2 - ADSR settings for Voice 4, upper 8bit	dsp.voice4
+dsp:0x47	V4GAIN - Gain settings for Voice 4	dsp.voice4
+dsp:0x48	V4ENVX - Current envelope value for Voice 4	dsp.voice4
+dsp:0x49	V4OUTX - Current sample value for Voice 4	dsp.voice4
+dsp:0x4C	KON - Key On Flags for Voice 0..7	dsp.global
+dsp:0x4D	EON - Echo Enable Flags for Voice 0..7	dsp.echo
+dsp:0x4F	FIR4 - Echo FIR filter coefficient 4	dsp.echo
+dsp:0x50	V5VOLL - Left volume for Voice 5	dsp.voice5
+dsp:0x51	V5VOLR - Right volume for Voice 5	dsp.voice5
+dsp:0x52	V5PITCHL - Pitch scaler for Voice 5, lower 8bit	dsp.voice5
+dsp:0x53	V5PITCHH - Pitch scaler for Voice 5, upper 6bit	dsp.voice5
+dsp:0x54	V5SRCN - Source number for Voice 5	dsp.voice5
+dsp:0x55	V5ADSR1 - ADSR settings for Voice 5, lower 8bit	dsp.voice5
+dsp:0x56	V5ADSR2 - ADSR settings for Voice 5, upper 8bit	dsp.voice5
+dsp:0x57	V5GAIN - Gain settings for Voice 5	dsp.voice5
+dsp:0x58	V5ENVX - Current envelope value for Voice 5	dsp.voice5
+dsp:0x59	V5OUTX - Current sample value for Voice 5	dsp.voice5
+dsp:0x5C	KOFF - Key Off Flags for Voice 0..7	dsp.global
+dsp:0x5D	DIR - Sample table address	dsp.global
+dsp:0x5F	FIR5 - Echo FIR filter coefficient 5	dsp.echo
+dsp:0x60	V6VOLL - Left volume for Voice 6	dsp.voice6
+dsp:0x61	V6VOLR - Right volume for Voice 6	dsp.voice6
+dsp:0x62	V6PITCHL - Pitch scaler for Voice 6, lower 8bit	dsp.voice6
+dsp:0x63	V6PITCHH - Pitch scaler for Voice 6, upper 6bit	dsp.voice6
+dsp:0x64	V6SRCN - Source number for Voice 6	dsp.voice6
+dsp:0x65	V6ADSR1 - ADSR settings for Voice 6, lower 8bit	dsp.voice6
+dsp:0x66	V6ADSR2 - ADSR settings for Voice 6, upper 8bit	dsp.voice6
+dsp:0x67	V6GAIN - Gain settings for Voice 6	dsp.voice6
+dsp:0x68	V6ENVX - Current envelope value for Voice 6	dsp.voice6
+dsp:0x69	V6OUTX - Current sample value for Voice 6	dsp.voice6
+dsp:0x6C	FLG - Reset, Mute, Echo-Write flags and Noise Clock	dsp.global
+dsp:0x6D	ESA - Echo ring buffer address	dsp.echo
+dsp:0x6F	FIR6 - Echo FIR filter coefficient 6	dsp.echo
+dsp:0x70	V7VOLL - Left volume for Voice 7	dsp.voice7
+dsp:0x71	V7VOLR - Right volume for Voice 7	dsp.voice7
+dsp:0x72	V7PITCHL - Pitch scaler for Voice 7, lower 8bit	dsp.voice7
+dsp:0x73	V7PITCHH - Pitch scaler for Voice 7, upper 6bit	dsp.voice7
+dsp:0x74	V7SRCN - Source number for Voice 7	dsp.voice7
+dsp:0x75	V7ADSR1 - ADSR settings for Voice 7, lower 8bit	dsp.voice7
+dsp:0x76	V7ADSR2 - ADSR settings for Voice 7, upper 8bit	dsp.voice7
+dsp:0x77	V7GAIN - Gain settings for Voice 7	dsp.voice7
+dsp:0x78	V7ENVX - Current envelope value for Voice 7	dsp.voice7
+dsp:0x79	V7OUTX - Current sample value for Voice 7	dsp.voice7
+dsp:0x7C	ENDX - Voice End Flags for Voice 0..7	dsp.global
+dsp:0x7D	EDL - Echo delay (ring buffer size)	dsp.echo
+dsp:0x7F	FIR7 - Echo FIR filter coefficient 7	dsp.echo

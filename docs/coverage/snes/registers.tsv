@@ -1,0 +1,212 @@
+# title: SNES main-CPU address space registers: PPU $2100-$213F, APU ports $2140-$2143, WRAM port $2180-$2183, joypad $4016/$4017, 5A22 CPU $4200-$421F and the 8 DMA channels $43x0-$43xF
+# source: fullsnes (nocash), https://problemkaputt.de/fullsnes.htm, retrieved 2026-12-07 (SNES I/O Map); names cross-checked with the SNESdev wiki, https://snes.nesdev.org/wiki/MMIO_register_table (MMIO_register_table/PPU oldid 1437, /MMIO oldid 1438, /DMA oldid 943)
+# scope: One row per register address as the fullsnes I/O map lists it; a write-twice register is one row; $4016 is one row for its write (JOYWR) and read (JOYA) halves; the DMA block is expanded per channel (x = 0..7) with $43xB and its mirror $43xF; mirrors ($2144-$217F APU ports), open-bus gaps ($420E-$420F, $43xC-$43xE) and expansion/cartridge areas are left out (cartridge chips are in coprocessors.tsv). No snes guest in relift yet: every entry is missing.
+id	name	group
+0x2100	INIDISP - Display Control 1	ppu.write
+0x2101	OBSEL - Object Size and Object Base	ppu.write
+0x2102	OAMADDL - OAM Address (lower 8bit)	ppu.write
+0x2103	OAMADDH - OAM Address (upper 1bit) and Priority Rotation	ppu.write
+0x2104	OAMDATA - OAM Data Write (write-twice)	ppu.write
+0x2105	BGMODE - BG Mode and BG Character Size	ppu.write
+0x2106	MOSAIC - Mosaic Size and Mosaic Enable	ppu.write
+0x2107	BG1SC - BG1 Screen Base and Screen Size	ppu.write
+0x2108	BG2SC - BG2 Screen Base and Screen Size	ppu.write
+0x2109	BG3SC - BG3 Screen Base and Screen Size	ppu.write
+0x210A	BG4SC - BG4 Screen Base and Screen Size	ppu.write
+0x210B	BG12NBA - BG Character Data Area Designation	ppu.write
+0x210C	BG34NBA - BG Character Data Area Designation	ppu.write
+0x210D	BG1HOFS - BG1 Horizontal Scroll (X) (write-twice) / M7HOFS	ppu.write
+0x210E	BG1VOFS - BG1 Vertical Scroll (Y) (write-twice) / M7VOFS	ppu.write
+0x210F	BG2HOFS - BG2 Horizontal Scroll (X) (write-twice)	ppu.write
+0x2110	BG2VOFS - BG2 Vertical Scroll (Y) (write-twice)	ppu.write
+0x2111	BG3HOFS - BG3 Horizontal Scroll (X) (write-twice)	ppu.write
+0x2112	BG3VOFS - BG3 Vertical Scroll (Y) (write-twice)	ppu.write
+0x2113	BG4HOFS - BG4 Horizontal Scroll (X) (write-twice)	ppu.write
+0x2114	BG4VOFS - BG4 Vertical Scroll (Y) (write-twice)	ppu.write
+0x2115	VMAIN - VRAM Address Increment Mode	ppu.write
+0x2116	VMADDL - VRAM Address (lower 8bit)	ppu.write
+0x2117	VMADDH - VRAM Address (upper 8bit)	ppu.write
+0x2118	VMDATAL - VRAM Data Write (lower 8bit)	ppu.write
+0x2119	VMDATAH - VRAM Data Write (upper 8bit)	ppu.write
+0x211A	M7SEL - Rotation/Scaling Mode Settings	ppu.write
+0x211B	M7A - Rotation/Scaling Parameter A & Maths 16bit operand	ppu.write
+0x211C	M7B - Rotation/Scaling Parameter B & Maths 8bit operand	ppu.write
+0x211D	M7C - Rotation/Scaling Parameter C (write-twice)	ppu.write
+0x211E	M7D - Rotation/Scaling Parameter D (write-twice)	ppu.write
+0x211F	M7X - Rotation/Scaling Center Coordinate X (write-twice)	ppu.write
+0x2120	M7Y - Rotation/Scaling Center Coordinate Y (write-twice)	ppu.write
+0x2121	CGADD - Palette CGRAM Address	ppu.write
+0x2122	CGDATA - Palette CGRAM Data Write (write-twice)	ppu.write
+0x2123	W12SEL - Window BG1/BG2 Mask Settings	ppu.write
+0x2124	W34SEL - Window BG3/BG4 Mask Settings	ppu.write
+0x2125	WOBJSEL - Window OBJ/MATH Mask Settings	ppu.write
+0x2126	WH0 - Window 1 Left Position (X1)	ppu.write
+0x2127	WH1 - Window 1 Right Position (X2)	ppu.write
+0x2128	WH2 - Window 2 Left Position (X1)	ppu.write
+0x2129	WH3 - Window 2 Right Position (X2)	ppu.write
+0x212A	WBGLOG - Window 1/2 Mask Logic (BG1-BG4)	ppu.write
+0x212B	WOBJLOG - Window 1/2 Mask Logic (OBJ/MATH)	ppu.write
+0x212C	TM - Main Screen Designation	ppu.write
+0x212D	TS - Sub Screen Designation	ppu.write
+0x212E	TMW - Window Area Main Screen Disable	ppu.write
+0x212F	TSW - Window Area Sub Screen Disable	ppu.write
+0x2130	CGWSEL - Color Math Control Register A	ppu.write
+0x2131	CGADSUB - Color Math Control Register B	ppu.write
+0x2132	COLDATA - Color Math Sub Screen Backdrop Color	ppu.write
+0x2133	SETINI - Display Control 2	ppu.write
+0x2134	MPYL - PPU1 Signed Multiply Result (lower 8bit)	ppu.read
+0x2135	MPYM - PPU1 Signed Multiply Result (middle 8bit)	ppu.read
+0x2136	MPYH - PPU1 Signed Multiply Result (upper 8bit)	ppu.read
+0x2137	SLHV - PPU1 Latch H/V-Counter by Software (Read=Strobe)	ppu.read
+0x2138	RDOAM - PPU1 OAM Data Read	ppu.read
+0x2139	RDVRAML - PPU1 VRAM Data Read (lower 8bits)	ppu.read
+0x213A	RDVRAMH - PPU1 VRAM Data Read (upper 8bits)	ppu.read
+0x213B	RDCGRAM - PPU2 CGRAM Data Read (Palette)(read-twice)	ppu.read
+0x213C	OPHCT - PPU2 Horizontal Counter Latch (read-twice)	ppu.read
+0x213D	OPVCT - PPU2 Vertical Counter Latch (read-twice)	ppu.read
+0x213E	STAT77 - PPU1 Status and PPU1 Version Number	ppu.read
+0x213F	STAT78 - PPU2 Status and PPU2 Version Number	ppu.read
+0x2140	APUI00 - Main CPU to Sound CPU Communication Port 0	apu.ports
+0x2141	APUI01 - Main CPU to Sound CPU Communication Port 1	apu.ports
+0x2142	APUI02 - Main CPU to Sound CPU Communication Port 2	apu.ports
+0x2143	APUI03 - Main CPU to Sound CPU Communication Port 3	apu.ports
+0x2180	WMDATA - WRAM Data Read/Write	wram
+0x2181	WMADDL - WRAM Address (lower 8bit)	wram
+0x2182	WMADDM - WRAM Address (middle 8bit)	wram
+0x2183	WMADDH - WRAM Address (upper 1bit)	wram
+0x4016	JOYWR - Joypad Output (W) / JOYA - Joypad Input Register A (R)	cpu.joypad
+0x4017	JOYB - Joypad Input Register B (R)	cpu.joypad
+0x4200	NMITIMEN - Interrupt Enable and Joypad Request	cpu.write
+0x4201	WRIO - Joypad Programmable I/O Port (Open-Collector Output)	cpu.write
+0x4202	WRMPYA - Set unsigned 8bit Multiplicand	cpu.write
+0x4203	WRMPYB - Set unsigned 8bit Multiplier and Start Multiplication	cpu.write
+0x4204	WRDIVL - Set unsigned 16bit Dividend (lower 8bit)	cpu.write
+0x4205	WRDIVH - Set unsigned 16bit Dividend (upper 8bit)	cpu.write
+0x4206	WRDIVB - Set unsigned 8bit Divisor and Start Division	cpu.write
+0x4207	HTIMEL - H-Count Timer Setting (lower 8bits)	cpu.write
+0x4208	HTIMEH - H-Count Timer Setting (upper 1bit)	cpu.write
+0x4209	VTIMEL - V-Count Timer Setting (lower 8bits)	cpu.write
+0x420A	VTIMEH - V-Count Timer Setting (upper 1bit)	cpu.write
+0x420B	MDMAEN - Select General Purpose DMA Channel(s) and Start Transfer 0	cpu.write
+0x420C	HDMAEN - Select H-Blank DMA (H-DMA) Channel(s)	cpu.write
+0x420D	MEMSEL - Memory-2 Waitstate Control	cpu.write
+0x4210	RDNMI - V-Blank NMI Flag and CPU Version Number (Read/Ack)	cpu.read
+0x4211	TIMEUP - H/V-Timer IRQ Flag (Read/Ack)	cpu.read
+0x4212	HVBJOY - H/V-Blank flag and Joypad Busy flag	cpu.read
+0x4213	RDIO - Joypad Programmable I/O Port (Input)	cpu.read
+0x4214	RDDIVL - Unsigned Division Result (Quotient) (lower 8bit)	cpu.read
+0x4215	RDDIVH - Unsigned Division Result (Quotient) (upper 8bit)	cpu.read
+0x4216	RDMPYL - Unsigned Division Remainder / Multiply Product (lower 8bit)	cpu.read
+0x4217	RDMPYH - Unsigned Division Remainder / Multiply Product (upper 8bit)	cpu.read
+0x4218	JOY1L - Joypad 1 (gameport 1, pin 4) (lower 8bit)	cpu.read
+0x4219	JOY1H - Joypad 1 (gameport 1, pin 4) (upper 8bit)	cpu.read
+0x421A	JOY2L - Joypad 2 (gameport 2, pin 4) (lower 8bit)	cpu.read
+0x421B	JOY2H - Joypad 2 (gameport 2, pin 4) (upper 8bit)	cpu.read
+0x421C	JOY3L - Joypad 3 (gameport 1, pin 5) (lower 8bit)	cpu.read
+0x421D	JOY3H - Joypad 3 (gameport 1, pin 5) (upper 8bit)	cpu.read
+0x421E	JOY4L - Joypad 4 (gameport 2, pin 5) (lower 8bit)	cpu.read
+0x421F	JOY4H - Joypad 4 (gameport 2, pin 5) (upper 8bit)	cpu.read
+0x4300	DMAP0 - DMA/HDMA Parameters	dma.ch0
+0x4301	BBAD0 - DMA/HDMA I/O-Bus Address (PPU-Bus aka B-Bus)	dma.ch0
+0x4302	A1T0L - HDMA Table Start Address (low) / DMA Curr Addr (low)	dma.ch0
+0x4303	A1T0H - HDMA Table Start Address (high) / DMA Curr Addr (high)	dma.ch0
+0x4304	A1B0 - HDMA Table Start Address (bank) / DMA Curr Addr (bank)	dma.ch0
+0x4305	DAS0L - Indirect HDMA Address (low) / DMA Byte-Counter (low)	dma.ch0
+0x4306	DAS0H - Indirect HDMA Address (high) / DMA Byte-Counter (high)	dma.ch0
+0x4307	DASB0 - Indirect HDMA Address (bank)	dma.ch0
+0x4308	A2A0L - HDMA Table Current Address (low)	dma.ch0
+0x4309	A2A0H - HDMA Table Current Address (high)	dma.ch0
+0x430A	NTRL0 - HDMA Line-Counter (from current Table entry)	dma.ch0
+0x430B	UNUSED0 - Unused byte (read/write-able)	dma.ch0
+0x430F	MIRR0 - Mirror of 43xBh (R/W)	dma.ch0
+0x4310	DMAP1 - DMA/HDMA Parameters	dma.ch1
+0x4311	BBAD1 - DMA/HDMA I/O-Bus Address (PPU-Bus aka B-Bus)	dma.ch1
+0x4312	A1T1L - HDMA Table Start Address (low) / DMA Curr Addr (low)	dma.ch1
+0x4313	A1T1H - HDMA Table Start Address (high) / DMA Curr Addr (high)	dma.ch1
+0x4314	A1B1 - HDMA Table Start Address (bank) / DMA Curr Addr (bank)	dma.ch1
+0x4315	DAS1L - Indirect HDMA Address (low) / DMA Byte-Counter (low)	dma.ch1
+0x4316	DAS1H - Indirect HDMA Address (high) / DMA Byte-Counter (high)	dma.ch1
+0x4317	DASB1 - Indirect HDMA Address (bank)	dma.ch1
+0x4318	A2A1L - HDMA Table Current Address (low)	dma.ch1
+0x4319	A2A1H - HDMA Table Current Address (high)	dma.ch1
+0x431A	NTRL1 - HDMA Line-Counter (from current Table entry)	dma.ch1
+0x431B	UNUSED1 - Unused byte (read/write-able)	dma.ch1
+0x431F	MIRR1 - Mirror of 43xBh (R/W)	dma.ch1
+0x4320	DMAP2 - DMA/HDMA Parameters	dma.ch2
+0x4321	BBAD2 - DMA/HDMA I/O-Bus Address (PPU-Bus aka B-Bus)	dma.ch2
+0x4322	A1T2L - HDMA Table Start Address (low) / DMA Curr Addr (low)	dma.ch2
+0x4323	A1T2H - HDMA Table Start Address (high) / DMA Curr Addr (high)	dma.ch2
+0x4324	A1B2 - HDMA Table Start Address (bank) / DMA Curr Addr (bank)	dma.ch2
+0x4325	DAS2L - Indirect HDMA Address (low) / DMA Byte-Counter (low)	dma.ch2
+0x4326	DAS2H - Indirect HDMA Address (high) / DMA Byte-Counter (high)	dma.ch2
+0x4327	DASB2 - Indirect HDMA Address (bank)	dma.ch2
+0x4328	A2A2L - HDMA Table Current Address (low)	dma.ch2
+0x4329	A2A2H - HDMA Table Current Address (high)	dma.ch2
+0x432A	NTRL2 - HDMA Line-Counter (from current Table entry)	dma.ch2
+0x432B	UNUSED2 - Unused byte (read/write-able)	dma.ch2
+0x432F	MIRR2 - Mirror of 43xBh (R/W)	dma.ch2
+0x4330	DMAP3 - DMA/HDMA Parameters	dma.ch3
+0x4331	BBAD3 - DMA/HDMA I/O-Bus Address (PPU-Bus aka B-Bus)	dma.ch3
+0x4332	A1T3L - HDMA Table Start Address (low) / DMA Curr Addr (low)	dma.ch3
+0x4333	A1T3H - HDMA Table Start Address (high) / DMA Curr Addr (high)	dma.ch3
+0x4334	A1B3 - HDMA Table Start Address (bank) / DMA Curr Addr (bank)	dma.ch3
+0x4335	DAS3L - Indirect HDMA Address (low) / DMA Byte-Counter (low)	dma.ch3
+0x4336	DAS3H - Indirect HDMA Address (high) / DMA Byte-Counter (high)	dma.ch3
+0x4337	DASB3 - Indirect HDMA Address (bank)	dma.ch3
+0x4338	A2A3L - HDMA Table Current Address (low)	dma.ch3
+0x4339	A2A3H - HDMA Table Current Address (high)	dma.ch3
+0x433A	NTRL3 - HDMA Line-Counter (from current Table entry)	dma.ch3
+0x433B	UNUSED3 - Unused byte (read/write-able)	dma.ch3
+0x433F	MIRR3 - Mirror of 43xBh (R/W)	dma.ch3
+0x4340	DMAP4 - DMA/HDMA Parameters	dma.ch4
+0x4341	BBAD4 - DMA/HDMA I/O-Bus Address (PPU-Bus aka B-Bus)	dma.ch4
+0x4342	A1T4L - HDMA Table Start Address (low) / DMA Curr Addr (low)	dma.ch4
+0x4343	A1T4H - HDMA Table Start Address (high) / DMA Curr Addr (high)	dma.ch4
+0x4344	A1B4 - HDMA Table Start Address (bank) / DMA Curr Addr (bank)	dma.ch4
+0x4345	DAS4L - Indirect HDMA Address (low) / DMA Byte-Counter (low)	dma.ch4
+0x4346	DAS4H - Indirect HDMA Address (high) / DMA Byte-Counter (high)	dma.ch4
+0x4347	DASB4 - Indirect HDMA Address (bank)	dma.ch4
+0x4348	A2A4L - HDMA Table Current Address (low)	dma.ch4
+0x4349	A2A4H - HDMA Table Current Address (high)	dma.ch4
+0x434A	NTRL4 - HDMA Line-Counter (from current Table entry)	dma.ch4
+0x434B	UNUSED4 - Unused byte (read/write-able)	dma.ch4
+0x434F	MIRR4 - Mirror of 43xBh (R/W)	dma.ch4
+0x4350	DMAP5 - DMA/HDMA Parameters	dma.ch5
+0x4351	BBAD5 - DMA/HDMA I/O-Bus Address (PPU-Bus aka B-Bus)	dma.ch5
+0x4352	A1T5L - HDMA Table Start Address (low) / DMA Curr Addr (low)	dma.ch5
+0x4353	A1T5H - HDMA Table Start Address (high) / DMA Curr Addr (high)	dma.ch5
+0x4354	A1B5 - HDMA Table Start Address (bank) / DMA Curr Addr (bank)	dma.ch5
+0x4355	DAS5L - Indirect HDMA Address (low) / DMA Byte-Counter (low)	dma.ch5
+0x4356	DAS5H - Indirect HDMA Address (high) / DMA Byte-Counter (high)	dma.ch5
+0x4357	DASB5 - Indirect HDMA Address (bank)	dma.ch5
+0x4358	A2A5L - HDMA Table Current Address (low)	dma.ch5
+0x4359	A2A5H - HDMA Table Current Address (high)	dma.ch5
+0x435A	NTRL5 - HDMA Line-Counter (from current Table entry)	dma.ch5
+0x435B	UNUSED5 - Unused byte (read/write-able)	dma.ch5
+0x435F	MIRR5 - Mirror of 43xBh (R/W)	dma.ch5
+0x4360	DMAP6 - DMA/HDMA Parameters	dma.ch6
+0x4361	BBAD6 - DMA/HDMA I/O-Bus Address (PPU-Bus aka B-Bus)	dma.ch6
+0x4362	A1T6L - HDMA Table Start Address (low) / DMA Curr Addr (low)	dma.ch6
+0x4363	A1T6H - HDMA Table Start Address (high) / DMA Curr Addr (high)	dma.ch6
+0x4364	A1B6 - HDMA Table Start Address (bank) / DMA Curr Addr (bank)	dma.ch6
+0x4365	DAS6L - Indirect HDMA Address (low) / DMA Byte-Counter (low)	dma.ch6
+0x4366	DAS6H - Indirect HDMA Address (high) / DMA Byte-Counter (high)	dma.ch6
+0x4367	DASB6 - Indirect HDMA Address (bank)	dma.ch6
+0x4368	A2A6L - HDMA Table Current Address (low)	dma.ch6
+0x4369	A2A6H - HDMA Table Current Address (high)	dma.ch6
+0x436A	NTRL6 - HDMA Line-Counter (from current Table entry)	dma.ch6
+0x436B	UNUSED6 - Unused byte (read/write-able)	dma.ch6
+0x436F	MIRR6 - Mirror of 43xBh (R/W)	dma.ch6
+0x4370	DMAP7 - DMA/HDMA Parameters	dma.ch7
+0x4371	BBAD7 - DMA/HDMA I/O-Bus Address (PPU-Bus aka B-Bus)	dma.ch7
+0x4372	A1T7L - HDMA Table Start Address (low) / DMA Curr Addr (low)	dma.ch7
+0x4373	A1T7H - HDMA Table Start Address (high) / DMA Curr Addr (high)	dma.ch7
+0x4374	A1B7 - HDMA Table Start Address (bank) / DMA Curr Addr (bank)	dma.ch7
+0x4375	DAS7L - Indirect HDMA Address (low) / DMA Byte-Counter (low)	dma.ch7
+0x4376	DAS7H - Indirect HDMA Address (high) / DMA Byte-Counter (high)	dma.ch7
+0x4377	DASB7 - Indirect HDMA Address (bank)	dma.ch7
+0x4378	A2A7L - HDMA Table Current Address (low)	dma.ch7
+0x4379	A2A7H - HDMA Table Current Address (high)	dma.ch7
+0x437A	NTRL7 - HDMA Line-Counter (from current Table entry)	dma.ch7
+0x437B	UNUSED7 - Unused byte (read/write-able)	dma.ch7
+0x437F	MIRR7 - Mirror of 43xBh (R/W)	dma.ch7

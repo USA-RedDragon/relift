@@ -1,0 +1,240 @@
+# title: PlayStation 3 libraries, RSX method groups, SPU channels, MFC commands and SPU instruction classes
+# source: PS3 Developer wiki (https://www.psdevwiki.com/ps3/), Cell Broadband Engine Programming Handbook (channel and MFC command tables), Synergistic Processor Unit ISA 1.2; retrieved 2026-12-07
+# scope: One row per PRX or HLE library by name (functions inside each library are not enumerated), RSX method groups (not each NV4097 method), every documented SPU channel and every MFC command, and the SPU ISA as classes. SPU channels 5, 6, 9, 10 and 12 are not listed because the handbook does not define them. The first use of these rows is the SPU lifter in cpus/spu
+id	name	group
+lib.cellGcmSys	cellGcmSys	ppu.libraries
+lib.cellSysutil	cellSysutil	ppu.libraries
+lib.cellFs	cellFs	ppu.libraries
+lib.cellSpurs	cellSpurs	ppu.libraries
+lib.cellAudio	cellAudio	ppu.libraries
+lib.sys_net	sys_net	ppu.libraries
+lib.sysPrxForUser	sysPrxForUser	ppu.libraries
+lib.cellPad	cellPad	ppu.libraries
+lib.cellKb	cellKb	ppu.libraries
+lib.cellMouse	cellMouse	ppu.libraries
+lib.cellResc	cellResc	ppu.libraries
+lib.cellGifDec	cellGifDec	ppu.libraries
+lib.cellPngDec	cellPngDec	ppu.libraries
+lib.cellJpgDec	cellJpgDec	ppu.libraries
+lib.cellDmux	cellDmux	ppu.libraries
+lib.cellVdec	cellVdec	ppu.libraries
+lib.cellAdec	cellAdec	ppu.libraries
+lib.cellSail	cellSail	ppu.libraries
+lib.cellCelp	cellCelp	ppu.libraries
+lib.cellCelpEnc	cellCelpEnc	ppu.libraries
+lib.cellSaveData	cellSaveData	ppu.libraries
+lib.cellMsgDialog	cellMsgDialog	ppu.libraries
+lib.cellVpost	cellVpost	ppu.libraries
+lib.cellL10n	cellL10n	ppu.libraries
+lib.cellFont	cellFont	ppu.libraries
+lib.cellFontFT	cellFontFT	ppu.libraries
+lib.cellFiber	cellFiber	ppu.libraries
+lib.cellSync	cellSync	ppu.libraries
+lib.cellSync2	cellSync2	ppu.libraries
+lib.cellSpursJq	cellSpursJq	ppu.libraries
+lib.cellRtc	cellRtc	ppu.libraries
+lib.cellOvis	cellOvis	ppu.libraries
+lib.cellSysmodule	cellSysmodule	ppu.libraries
+lib.cellHttp	cellHttp	ppu.libraries
+lib.cellHttps	cellHttps	ppu.libraries
+lib.cellSsl	cellSsl	ppu.libraries
+lib.cellNetCtl	cellNetCtl	ppu.libraries
+lib.cellMic	cellMic	ppu.libraries
+lib.cellCamera	cellCamera	ppu.libraries
+lib.cellGem	cellGem	ppu.libraries
+lib.cellPhotoExport	cellPhotoExport	ppu.libraries
+lib.cellPhotoImport	cellPhotoImport	ppu.libraries
+lib.cellPhotoDecode	cellPhotoDecode	ppu.libraries
+lib.cellMusic	cellMusic	ppu.libraries
+lib.cellMusicExport	cellMusicExport	ppu.libraries
+lib.cellVideoExport	cellVideoExport	ppu.libraries
+lib.cellVideoUpload	cellVideoUpload	ppu.libraries
+lib.cellUserInfo	cellUserInfo	ppu.libraries
+lib.cellSubdisplay	cellSubdisplay	ppu.libraries
+lib.cellSearch	cellSearch	ppu.libraries
+lib.cellScreenshot	cellScreenshot	ppu.libraries
+lib.cellRudp	cellRudp	ppu.libraries
+lib.cellUsbd	cellUsbd	ppu.libraries
+lib.cellUsbPspcm	cellUsbPspcm	ppu.libraries
+lib.cellPamf	cellPamf	ppu.libraries
+lib.cellDaisy	cellDaisy	ppu.libraries
+lib.cellAtrac	cellAtrac	ppu.libraries
+lib.cellAtracMulti	cellAtracMulti	ppu.libraries
+lib.cellAacDec	cellAacDec	ppu.libraries
+lib.cellAc3Dec	cellAc3Dec	ppu.libraries
+lib.cellDtsDec	cellDtsDec	ppu.libraries
+lib.cellMp3Dec	cellMp3Dec	ppu.libraries
+lib.cellWmaDec	cellWmaDec	ppu.libraries
+lib.cellM4aacDec	cellM4aacDec	ppu.libraries
+lib.cellVoice	cellVoice	ppu.libraries
+lib.cellSysutilAvc	cellSysutilAvc	ppu.libraries
+lib.cellSysutilAvc2	cellSysutilAvc2	ppu.libraries
+lib.cellSysutilAp	cellSysutilAp	ppu.libraries
+lib.cellGame	cellGame	ppu.libraries
+lib.cellGameExec	cellGameExec	ppu.libraries
+lib.cellDiscGame	cellDiscGame	ppu.libraries
+lib.cellBgdl	cellBgdl	ppu.libraries
+lib.cellOskDialog	cellOskDialog	ppu.libraries
+lib.cellImeJp	cellImeJp	ppu.libraries
+lib.cellKey2char	cellKey2char	ppu.libraries
+lib.cellPrint	cellPrint	ppu.libraries
+lib.cellStorage	cellStorage	ppu.libraries
+lib.cellSpudll	cellSpudll	ppu.libraries
+lib.cellAvconfExt	cellAvconfExt	ppu.libraries
+lib.cellVideoOut	cellVideoOut	ppu.libraries
+lib.cellAudioOut	cellAudioOut	ppu.libraries
+lib.cellHddGame	cellHddGame	ppu.libraries
+lib.cellCrossController	cellCrossController	ppu.libraries
+lib.cellRemotePlay	cellRemotePlay	ppu.libraries
+lib.cellWebBrowser	cellWebBrowser	ppu.libraries
+lib.cellWebBrowser2	cellWebBrowser2	ppu.libraries
+lib.cellJpgEnc	cellJpgEnc	ppu.libraries
+lib.cellPngEnc	cellPngEnc	ppu.libraries
+lib.cellFtp	cellFtp	ppu.libraries
+lib.cellMediaExport	cellMediaExport	ppu.libraries
+lib.cellSheap	cellSheap	ppu.libraries
+lib.cellLv2dbg	cellLv2dbg	ppu.libraries
+lib.cellSysconf	cellSysconf	ppu.libraries
+lib.cellLibprof	cellLibprof	ppu.libraries
+lib.libsre	libsre	ppu.libraries
+lib.libgcm_sys	libgcm_sys	ppu.libraries
+lib.libsysmodule	libsysmodule	ppu.libraries
+lib.libio	libio	ppu.libraries
+lib.libl10n	libl10n	ppu.libraries
+lib.sceNp	sceNp	ppu.libraries
+lib.sceNpTrophy	sceNpTrophy	ppu.libraries
+lib.sceNpClans	sceNpClans	ppu.libraries
+lib.sceNpCommerce2	sceNpCommerce2	ppu.libraries
+lib.sceNpMatching2	sceNpMatching2	ppu.libraries
+lib.sceNpUtil	sceNpUtil	ppu.libraries
+lib.sceNpSns	sceNpSns	ppu.libraries
+lib.sceNpDrm	sceNpDrm	ppu.libraries
+lib.sceNpAuth	sceNpAuth	ppu.libraries
+lib.sceNpBasic	sceNpBasic	ppu.libraries
+lib.sceNpFriendlist	sceNpFriendlist	ppu.libraries
+lib.cellSvc_	cellSvc_	ppu.libraries
+lib.cellVdecMpeg2	cellVdecMpeg2	ppu.libraries
+lib.cellL10n_iconv	cellL10n_iconv	ppu.libraries
+lib.libmixer	libmixer	ppu.libraries
+lib.libpngdec_ppu	libpngdec_ppu	ppu.libraries
+lib.libresc	libresc	ppu.libraries
+lib.cellCelpEnc2	cellCelpEnc2	ppu.libraries
+lib.cellLwMutex	cellLwMutex	ppu.libraries
+lib.cellLwCond	cellLwCond	ppu.libraries
+lib.cellSpursCell	cellSpursCell	ppu.libraries
+lib.cellSyncLwmutex	cellSyncLwmutex	ppu.libraries
+lib.cellSpuPrintf	cellSpuPrintf	ppu.libraries
+lib.cellDecoder	cellDecoder	ppu.libraries
+lib.sys_io	sys_io	ppu.libraries
+lib.sys_fs_prx	sys_fs_prx	ppu.libraries
+lib.sys_lv2coredump	sys_lv2coredump	ppu.libraries
+lib.sys_prx_for_user	sys_prx_for_user	ppu.libraries
+lib.sys_libc	sys_libc	ppu.libraries
+lib.sys_math	sys_math	ppu.libraries
+lib.libstdc++_ps3	libstdc++_ps3	ppu.libraries
+lib.libm_ps3	libm_ps3	ppu.libraries
+rsx.fifo	RSX FIFO control (put, get, reference, jump, call, return, increment and non-increment methods)	rsx.nv406e-and-fifo
+rsx.channel	NV406E channel methods (SET_REFERENCE, SEMAPHORE_ACQUIRE, SEMAPHORE_RELEASE, SET_CONTEXT_DMA_SEMAPHORE)	rsx.nv406e
+rsx.surface	Render target and depth surface (NV4097 SET_SURFACE_*)	rsx.nv4097
+rsx.viewport	Viewport, scissor and clip (NV4097 SET_VIEWPORT_*, SET_SCISSOR_*, clip planes)	rsx.nv4097
+rsx.vertex-attrib	Vertex attribute arrays and immediate attributes (NV4097 SET_VERTEX_DATA_*)	rsx.nv4097
+rsx.vertex-program	Vertex program upload and constants (NV4097 SET_TRANSFORM_PROGRAM_*)	rsx.nv4097
+rsx.fragment-program	Fragment program and control (NV4097 SET_SHADER_PROGRAM, SHADER_CONTROL)	rsx.nv4097
+rsx.texture	Textures, samplers and control (NV4097 SET_TEXTURE_*)	rsx.nv4097
+rsx.vertex-texture	Vertex textures (NV4097 SET_VERTEX_TEXTURE_*)	rsx.nv4097
+rsx.blend	Blend and color mask (NV4097 SET_BLEND_*, SET_COLOR_MASK)	rsx.nv4097
+rsx.depth-stencil	Depth and stencil tests (NV4097 SET_DEPTH_*, SET_STENCIL_*)	rsx.nv4097
+rsx.raster	Rasterizer state (cull, front face, polygon mode, offset, line and point size)	rsx.nv4097
+rsx.draw	Draw (NV4097 SET_BEGIN_END, DRAW_ARRAYS, DRAW_INDEX_ARRAY, INLINE_ARRAY)	rsx.nv4097
+rsx.clear	Clear (NV4097 CLEAR_SURFACE, SET_ZSTENCIL_CLEAR_VALUE, SET_COLOR_CLEAR_VALUE)	rsx.nv4097
+rsx.query	Reports and occlusion queries (NV4097 GET_REPORT, CLEAR_REPORT_VALUE)	rsx.nv4097
+rsx.semaphore	Semaphores and back-end write (NV4097 SET_SEMAPHORE_OFFSET, BACK_END_WRITE_SEMAPHORE_RELEASE, TEXTURE_READ_SEMAPHORE_RELEASE)	rsx.nv4097
+rsx.flip	Flip and display (driver flip queue, cellGcmSetFlip, vsync and flip handlers)	rsx.driver
+rsx.transform-feedback	Cache invalidation and vertex cache control (INVALIDATE_*, TRANSFORM_PROGRAM_START)	rsx.nv4097
+rsx.dma-copy	NV0039 memory to memory copy (OFFSET_IN, OFFSET_OUT, BUFFER_NOTIFY)	rsx.nv0039
+rsx.image-in	NV3089 scaled image from memory (SET_COLOR_FORMAT, IMAGE_IN, scaling)	rsx.nv3089
+rsx.swizzle	NV309E swizzled surface (SET_FORMAT, SET_OFFSET)	rsx.nv309e
+rsx.inline-xfer	NV308A inline transfer (POINT, COLOR)	rsx.nv308a
+rsx.context-dma	Context DMA objects and memory mapping (IO address space, local memory, report area)	rsx.driver
+rsx.registers	Control register block (PUT, GET, REF, device registers)	rsx.driver
+spu.ch.0	SPU_RdEventStat	spu.channels
+spu.ch.1	SPU_WrEventMask	spu.channels
+spu.ch.2	SPU_WrEventAck	spu.channels
+spu.ch.3	SPU_RdSigNotify1	spu.channels
+spu.ch.4	SPU_RdSigNotify2	spu.channels
+spu.ch.7	SPU_WrDec	spu.channels
+spu.ch.8	SPU_RdDec	spu.channels
+spu.ch.11	SPU_RdEventMask	spu.channels
+spu.ch.13	SPU_RdMachStat	spu.channels
+spu.ch.14	SPU_WrSRR0	spu.channels
+spu.ch.15	SPU_RdSRR0	spu.channels
+spu.ch.16	MFC_LSA	spu.channels
+spu.ch.17	MFC_EAH	spu.channels
+spu.ch.18	MFC_EAL	spu.channels
+spu.ch.19	MFC_Size	spu.channels
+spu.ch.20	MFC_TagID	spu.channels
+spu.ch.21	MFC_Cmd	spu.channels
+spu.ch.22	MFC_WrTagMask	spu.channels
+spu.ch.23	MFC_WrTagUpdate	spu.channels
+spu.ch.24	MFC_RdTagStat	spu.channels
+spu.ch.25	MFC_RdListStallStat	spu.channels
+spu.ch.26	MFC_WrListStallAck	spu.channels
+spu.ch.27	MFC_RdAtomicStat	spu.channels
+spu.ch.28	SPU_WrOutMbox	spu.channels
+spu.ch.29	SPU_RdInMbox	spu.channels
+spu.ch.30	SPU_WrOutIntrMbox	spu.channels
+mfc.0x20	MFC_PUT_CMD	spu.mfc
+mfc.0x21	MFC_PUTB_CMD	spu.mfc
+mfc.0x22	MFC_PUTF_CMD	spu.mfc
+mfc.0x24	MFC_PUTL_CMD	spu.mfc
+mfc.0x25	MFC_PUTLB_CMD	spu.mfc
+mfc.0x26	MFC_PUTLF_CMD	spu.mfc
+mfc.0x30	MFC_PUTR_CMD	spu.mfc
+mfc.0x31	MFC_PUTRB_CMD	spu.mfc
+mfc.0x32	MFC_PUTRF_CMD	spu.mfc
+mfc.0x34	MFC_PUTRL_CMD	spu.mfc
+mfc.0x35	MFC_PUTRLB_CMD	spu.mfc
+mfc.0x36	MFC_PUTRLF_CMD	spu.mfc
+mfc.0x40	MFC_GET_CMD	spu.mfc
+mfc.0x41	MFC_GETB_CMD	spu.mfc
+mfc.0x42	MFC_GETF_CMD	spu.mfc
+mfc.0x44	MFC_GETL_CMD	spu.mfc
+mfc.0x45	MFC_GETLB_CMD	spu.mfc
+mfc.0x46	MFC_GETLF_CMD	spu.mfc
+mfc.0xA0	MFC_SNDSIG_CMD	spu.mfc
+mfc.0xA1	MFC_SNDSIGB_CMD	spu.mfc
+mfc.0xA2	MFC_SNDSIGF_CMD	spu.mfc
+mfc.0xB0	MFC_PUTLLUC_CMD	spu.mfc
+mfc.0xB4	MFC_PUTLLC_CMD	spu.mfc
+mfc.0xB8	MFC_PUTQLLUC_CMD	spu.mfc
+mfc.0xC0	MFC_BARRIER_CMD	spu.mfc
+mfc.0xC8	MFC_EIEIO_CMD	spu.mfc
+mfc.0xCC	MFC_SYNC_CMD	spu.mfc
+mfc.0xD0	MFC_GETLLAR_CMD	spu.mfc
+spu.isa.ldst	SPU instructions: LQD LQX LQA LQR STQD STQX STQA STQR CBD to CDX	spu.isa
+spu.isa.const	SPU instructions: IL ILH ILHU ILA IOHL FSMBI	spu.isa
+spu.isa.int	SPU instructions: add, subtract, carry, multiplies, CLZ CNTB FSM GB AVGB ABSDB SUMB, extends, logical, ORX	spu.isa
+spu.isa.shift	SPU instructions: shifts, rotates, quadword shifts, SELB SHUFB	spu.isa
+spu.isa.cmp	SPU instructions: CEQ CGT CLGT on bytes, halfwords, words	spu.isa
+spu.isa.branch	SPU instructions: BR BRA BRSL BRASL BI BISL BISLED IRET BRZ BRNZ BRHZ BRHNZ BIZ BINZ BIHZ BIHNZ	spu.isa
+spu.isa.halt	SPU instructions: HEQ HGT HLGT and immediates	spu.isa
+spu.isa.hint	SPU instructions: HBR HBRA HBRR	spu.isa
+spu.isa.control	SPU instructions: STOP STOPD NOP LNOP SYNC DSYNC MFSPR MTSPR	spu.isa
+spu.isa.channel	SPU instructions: RDCH WRCH RCHCNT	spu.isa
+spu.isa.fp	SPU instructions: single and double precision floating point, FSCRRD FSCRWR, conversions, estimates	spu.isa
+spu.isa.dfp-optional	SPU optional double compares DFCEQ DFCMEQ DFCGT DFCMGT DFTSV (absent on the PS3's SPU)	spu.isa
+spu.ls	SPU local store (256 KiB, LSLR masking, 16 byte alignment)	spu.core
+spu.regs	SPU register file (128 registers of 128 bits, SRR0, FPSCR)	spu.core
+spu.channel-lift	SPU channel instructions lifted to the spu.rdch, spu.wrch, spu.rchcnt intrinsics	spu.core
+spu.interrupts	SPU interrupt enable and BISLED external condition (spu.set_interrupts, spu.ext_cond)	spu.core
+spu.mfc.queue	MFC DMA queue (16 entries), tag groups, lists, atomic reservation unit	spu.core
+spu.mailbox	SPU mailboxes and signal notification registers	spu.core
+spu.threads	SPU thread groups, raw SPUs, SPU interrupt threads (kernel side)	spu.core
+spu.loader	SPU ELF image loading into the local store (sys_spu_image_*)	spu.core
+ppu.isa	PPU instruction set (PowerPC 64 with AltiVec/VMX, 970 to Cell differences)	ppu.cpu
+ppu.loader	SELF and ELF loading, NPDRM and decrypted-only inputs, PRX relocation	ppu.loader
+ppu.tls	PPU thread local storage and TOC (OPD) calling convention	ppu.loader
+ppu.cell-timing	Cell timebase (79.8 MHz) and PPU scheduling model	ppu.cpu
+xmb.sysutil-callbacks	cellSysutil callback slots (exit, drawing begin and end, XMB menu)	ppu.libraries
+rsx.shaders	RSX vertex and fragment programs translated to the host GPU's shader language	rsx.translation
+rsx.lmem	RSX local memory (GDDR3 256 MiB) and main-memory I/O mapping	rsx.translation

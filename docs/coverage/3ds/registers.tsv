@@ -1,0 +1,67 @@
+# title: Nintendo 3DS I/O register blocks (physical addresses)
+# source: 3dbrew I/O Registers page, https://www.3dbrew.org/wiki/IO_Registers, raw wikitext retrieved 2026-12-07
+# scope: One row per I/O block of the overview table, by its first physical address; the registers inside each block are on per-block pages and are not rows (the GPU block 0x10400000 is split out in gpu.tsv). group is the CPU that can map the block and whether it exists only on New 3DS. An application never touches these directly: the ARM11 sysmodules relift replaces (gsp, hid, dsp, csnd, y2r, cam, mic) do, and the ARM9-only blocks belong to Process9, so most rows will end up n/a or covered through a service; they are listed so the hardware side of each replaced service has a target. No 3ds guest in relift yet: every entry is missing.
+id	name	group
+0x10000000	CONFIG9 Registers	ARM9-only
+0x10001000	IRQ Registers	ARM9-only
+0x10002000	NDMA Registers	ARM9-only
+0x10003000	TIMER Registers	ARM9-only
+0x10004000	CTRCARD Registers (0x10004000 / 0x10005000)	ARM9-only
+0x10006000	EMMC Registers (0x10006000 / 0x10007000)	ARM9-only
+0x10008000	PXI Registers	ARM9-only
+0x10009000	AES Registers	ARM9-only
+0x1000A000	SHA Registers	ARM9-only
+0x1000B000	RSA Registers	ARM9-only
+0x1000C000	XDMA Registers	ARM9-only
+0x1000D800	SPICARD Registers	ARM9-only
+0x10010000	CONFIG Registers	ARM9-only
+0x10011000	PRNG Registers	ARM9-only
+0x10012000	OTP Registers	ARM9-only
+0x10018000	ARM7 Registers	ARM9-only
+0x10100000	TMIO SD(IO) controller 3	ARM11 and ARM9
+0x10101000	HASH Registers	ARM11 and ARM9
+0x10102000	Y2R Registers	ARM11 and ARM9
+0x10103000	CSND Registers	ARM11 and ARM9
+0x10110000	LgyFb bottom screen	ARM11 and ARM9
+0x10111000	LgyFb top screen	ARM11 and ARM9
+0x10120000	Camera Registers	ARM11 and ARM9
+0x10121000	Camera Registers	ARM11 and ARM9
+0x10122000	WIFI Registers	ARM11 and ARM9
+0x10123000	unknown	ARM11 and ARM9
+0x10130000	MVD Registers	ARM11 and ARM9, New 3DS only
+0x10131000	MVD Registers	ARM11 and ARM9, New 3DS only
+0x10132000	MVD Registers	ARM11 and ARM9, New 3DS only
+0x10140000	CONFIG11 Registers	ARM11 and ARM9
+0x10141000	PDN Registers	ARM11 and ARM9
+0x10142000	SPI Registers	ARM11 and ARM9
+0x10143000	SPI Registers	ARM11 and ARM9
+0x10144000	I2C Registers	ARM11 and ARM9
+0x10145000	I2S Registers	ARM11 and ARM9
+0x10146000	HID Registers	ARM11 and ARM9
+0x10147000	GPIO Registers	ARM11 and ARM9
+0x10148000	I2C Registers	ARM11 and ARM9
+0x10160000	SPI Registers	ARM11 and ARM9
+0x10161000	I2C Registers	ARM11 and ARM9
+0x10162000	MIC Registers	ARM11 and ARM9
+0x10163000	PXI Registers	ARM11 and ARM9
+0x10164000	NTRCARD Registers	ARM11 and ARM9
+0x10165000	MP Registers	ARM11 and ARM9
+0x10170000	MP Registers	ARM11 and ARM9
+0x10171000	MP Registers	ARM11 and ARM9
+0x10172000	unknown	ARM11 and ARM9
+0x10173000	unknown	ARM11 and ARM9
+0x10174000	MP Registers	ARM11 and ARM9
+0x10175000	MP Registers	ARM11 and ARM9
+0x10176000	MP Registers	ARM11 and ARM9
+0x10177000	MP Registers	ARM11 and ARM9
+0x10178000	MP Registers (0x10178000 - 0x10180000)	ARM11 and ARM9
+0x10200000	CDMA	ARM11-only
+0x10201000	FCRAM configuration	ARM11-only
+0x10202000	LCD Registers	ARM11-only
+0x10203000	DSP Registers	ARM11-only
+0x10204000	unknown	ARM11-only, New 3DS only
+0x10206000	CDMA	ARM11-only, New 3DS only
+0x10207000	MVD Registers	ARM11-only, New 3DS only
+0x1020F000	AXI	ARM11-only
+0x10300000	AHB (or AXI?) FIFOs region (0x10300000-0x10340000)	ARM11-only
+0x10400000	GPU Registers	ARM11-only

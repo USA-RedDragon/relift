@@ -1,0 +1,57 @@
+# title: switch: the entries relift handles only in part (partial) and the spec entries that do not apply (n/a)
+# source: relift's code, read by hand; every other status is derived from the code by relift-coverage
+# scope: one row per table, status and reason, with the ids it applies to (space-separated)
+table	status	ids	note
+ipc	partial	fsp-srv:1 fsp-srv:IStorage:2 fsp-srv:IFile:2 appletOE:IGraphicsScalingParametersFunctions:1050 notif:a:1000 ectx:aw:1 nifm:u:IRequest:3 nifm:u:IRequest:6 nifm:u:IRequest:8 nifm:u:IRequest:9 nifm:u:IRequest:10 nifm:u:IRequest:11 nifm:u:IRequest:12 nifm:u:IRequest:13 nifm:u:IRequest:14 nifm:u:IRequest:15 nifm:u:IRequest:16 nifm:u:IRequest:17 bsd:u:1 ssl:ISslContext:6 ssl:ISslContext:7 ssl:ISslContext:9 ssl:ISslConnection:15 ssl:ISslConnection:19 ssl:ISslConnection:22 friend:u:IFriendService:10610 friend:u:IFriendService:10702 nfp:user:IUser:0 nfp:user:IUser:1 prepo:u:10200 ldn:u:IUserLocalCommunicationService:208 ldn:u:IUserLocalCommunicationService:209 ldn:u:IClientProcessMonitor:0	handler returns success and does nothing
+ipc	partial	fsp-srv:1003	handler returns success and does nothing; wiki: 1.0.0-21.2.0
+ipc	partial	fsp-srv:1004 fsp-srv:1006 hid:51 hid:66 hid:67 hid:91 hid:104 hid:107 hid:125 hid:126 hid:127 hid:130 hid:IActiveVibrationDeviceList:0 irs:302 irs:303 irs:305 irs:306 irs:307 irs:308 irs:310 vi:u:IApplicationDisplayService:1101 vi:u:IApplicationDisplayService:2101 vi:u:IApplicationDisplayService:2450 nvdrv:9 appletOE:IApplicationFunctions:30 appletOE:IApplicationFunctions:31 appletOE:IApplicationFunctions:33 appletOE:ILibraryAppletAccessor:50 appletOE:ICommonStateGetter:10 appletOE:IWindowController:10 appletOE:IWindowController:11 appletOE:IWindowController:12 psm:5 psm:6 psm:8 psm:9 psm:10 psm:11 psm:IPsmSession:2 psm:IPsmSession:3 psm:IPsmSession:4 acc:u0:100 aoc:u:7 aoc:u:IPurchaseEventManager:0 aoc:u:IPurchaseEventManager:1 pctl:IParentalControlService:1001	stub: returns success and does nothing
+ipc	partial	fsp-srv:IStorage:1 fsp-srv:IStorage:3	handler always returns FS_WRITE_NOT_PERMITTED
+ipc	partial	hid:32 hid:310 acc:u0:140	stub: returns success and does nothing; wiki: 6.0.0+
+ipc	partial	hid:41 hid:56 hid:58 hid:60 hid:61 hid:62 hid:63 hid:64 hid:65	stub: returns success and does nothing; wiki: 1.0.0-22.5.0
+ipc	partial	hid:55 hid:82	stub: returns a fixed value and does nothing else
+ipc	partial	hid:59	stub: returns a fixed value and does nothing else; wiki: 1.0.0-22.5.0
+ipc	partial	hid:83	stub: returns a fixed value and does nothing else; wiki: 6.0.0+
+ipc	partial	hid:87 hid:88 aoc:u:11 aoc:u:12 aoc:u:50	stub: returns success and does nothing; wiki: 13.0.0+
+ipc	partial	hid:92	stub: returns success and does nothing; wiki: 18.0.0+
+ipc	partial	hid:207 hid:209 hid:210 irs:318 irs:319	stub: returns success and does nothing; wiki: 4.0.0+
+ipc	partial	hid:208 hid:403 hid:404 hid:405 hid:406	stub: returns a fixed value and does nothing else; wiki: 4.0.0+
+ipc	partial	hid:211	stub: returns a fixed value and does nothing else; wiki: 7.0.0+
+ipc	partial	hid:214	stub: returns success and does nothing; wiki: 17.0.0+
+ipc	partial	hid:300 hid:301 hid:302 irs:314 nvdrv:13 appletOE:IApplicationFunctions:66 lm:ILogger:1	stub: returns success and does nothing; wiki: 3.0.0+
+ipc	partial	hid:303 hid:304 hid:305 hid:306 hid:307 hid:506 hid:509 hid:511 hid:512 appletOE:IApplicationFunctions:1001 acc:u0:IManagerForApplication:160 pctl:IParentalControlService:1064	stub: returns success and does nothing; wiki: 5.0.0+
+ipc	partial	hid:402	stub: returns a fixed value and does nothing else; wiki: 3.0.0+
+ipc	partial	hid:500 hid:503	stub: returns a fixed value and does nothing else; wiki: 5.0.0+
+ipc	partial	hid:522 hid:525	stub: returns success and does nothing; wiki: 5.1.0+
+ipc	partial	hid:1002	stub: returns success and does nothing; wiki: 9.0.0+
+ipc	partial	hid:1004	stub: returns success and does nothing; wiki: 20.0.0+ 17.0.0-19.0.1
+ipc	partial	hid:3110	stub: returns success and does nothing; wiki: S2
+ipc	partial	hid:3135 hid:3136 hid:3137 hid:3138 hid:3139	stub: returns success and does nothing; wiki: S2 20.0.0+
+ipc	partial	hid:3150	stub: returns success and does nothing; wiki: 21.0.0+
+ipc	partial	nvdrv:v:INvDrv2User:9 nvdrv:v:INvDrv2User:10 nvdrv:v:INvDrv2User:13	stub: returns success and does nothing; Switch 2 only
+ipc	partial	appletOE:IApplicationFunctions:141	handler always returns AM_NOT_AVAILABLE; wiki: 9.0.0+
+ipc	partial	appletOE:ILibraryAppletAccessor:60 pctl:IParentalControlService:1017 pctl:IParentalControlService:1018	stub: returns success and does nothing; wiki: 10.0.0+
+ipc	partial	appletOE:ILibraryAppletAccessor:110 appletOE:ILibraryAppletAccessor:150	handler always returns AM_STUBBED
+ipc	partial	appletOE:ICommonStateGetter:61	handler always returns am_push_event(r, am_resolution_event()); wiki: 3.0.0+
+ipc	partial	appletOE:ISelfController:41	handler always returns AM_NOT_IMPLEMENTED; wiki: 4.0.0+
+ipc	partial	appletOE:ISelfController:65	stub: returns success and does nothing; wiki: 2.0.0+
+ipc	partial	appletOE:IDisplayController:16 appletOE:IDisplayController:18	handler always returns AM_NOT_AVAILABLE
+ipc	partial	audsmx:u:IExternalStreamSession:6	handler returns success and does nothing; Switch 2 only
+ipc	partial	aoc:u:6	stub: returns success and does nothing; wiki: 1.0.0-6.2.0
+ipc	partial	nifm:u:IGeneralService:5 nifm:u:IGeneralService:12 nifm:u:IGeneralService:15	handler always returns NIFM_RESULT_NETWORK_COMMUNICATION_DISABLED
+ipc	partial	nifm:u:IGeneralService:34	handler returns success and does nothing; wiki: 4.0.0+
+ipc	partial	ssl:ISslContext:11	handler returns success and does nothing; wiki: 3.0.0+
+ipc	partial	ssl:ISslConnection:3 ssl:ISslConnection:8	handler always returns SSL_RESULT_NO_SOCKET
+ipc	partial	nfp:user:IUser:3 nfp:user:IUser:4 nfp:user:IUser:5 nfp:user:IUser:6 nfp:user:IUser:13 nfp:user:IUser:14 nfp:user:IUser:15 nfp:user:IUser:16 nfp:user:IUser:17 nfp:user:IUser:18 nfp:user:IUser:20 nfp:user:IUser:21	handler always returns NFP_RESULT_DEVICE_NOT_FOUND
+ipc	partial	prepo:u:10100 prepo:u:10101	handler returns success and does nothing; wiki: 1.0.0-5.1.0
+ipc	partial	prepo:u:10102 prepo:u:10103	handler returns success and does nothing; wiki: 6.0.0+ 1.0.0-9.2.0
+ipc	partial	prepo:u:10104 prepo:u:10105	handler returns success and does nothing; wiki: 21.0.0+ 10.0.0-20.5.0
+ipc	partial	prepo:u:10106 prepo:u:10107 prepo:u:20102 prepo:u:20103	handler returns success and does nothing; wiki: 21.0.0+
+ipc	partial	prepo:u:20100 prepo:u:20101	handler returns success and does nothing; wiki: 1.0.0-20.5.0
+svc	partial	0x29	GetInfo ids 0 to 33 that relift knows are answered; id 17 and 28 return 0 and 8 to 11 accept only the current process; an unknown id is reported and returns an enum error; ids 29 to 33 exist only in Switch 2 mode
+svc	partial	0x30	Limits are fixed constants for the process limit handle (events 700, transfer memory 200, others 900), not the console values for every title
+svc	partial	0x31	Only memory and thread counts are real; every other resource reports 0 current use
+svc	partial	0x36	No-op that returns success; relift preempts at its own preemption points, so no preemption state is synchronized
+svc	partial	0x37	Returns the limit value, not a peak value; the peak is not tracked
+svc	n/a	0x3C	DumpInfo and KernelDebug only work on a debug kernel; a retail program cannot use them
+svc	n/a	0x3D	ChangeKernelTraceState only works on a debug kernel; a retail program cannot use it
+svc	n/a	0x87 0x88	The spec lists this Switch 2 number with no name or signature; no program use is known

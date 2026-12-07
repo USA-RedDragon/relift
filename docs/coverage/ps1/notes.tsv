@@ -1,0 +1,69 @@
+# title: ps1: the entries relift handles only in part (partial) and the spec entries that do not apply (n/a)
+# source: relift's code, read by hand; every other status is derived from the code by relift-coverage
+# scope: one row per table, status and reason, with the ids it applies to (space-separated)
+table	status	ids	note
+modes	partial	gp0.01	accepted and dropped; no texture or CLUT cache is modeled (ps1-tests gpu/clut-cache)
+modes	n/a	gp0.03	psx-spx lists it as unused; relift takes it as a one word no-op
+modes	n/a	gp0.04-1E	psx-spx: no operation; accepted as one word
+modes	partial	gp0.1F	sets GPUSTAT bit 24 but never raises I_STAT bit 1
+modes	partial	gp0.C0-DF	data is correct; the busy bits during the read are not modeled
+modes	n/a	gp0.E0 gp0.E7-EF gp0.F0-FF	psx-spx: no operation
+modes	partial	gp0.E1	draw to display area (bit 10) is not modeled
+modes	partial	gp0.fifo	commands take effect on arrival; drawing time is per pixel, inferred from ps1-tests gpu/bandwidth
+modes	partial	gp1.06	stored; the picture does not apply the range (no borders)
+modes	partial	gp1.07	stored; the picture does not apply the range
+modes	partial	gp1.10-1F	only 10h is decoded; indexes 2 to 5 and 7 answer, index 8 and others leave GPUREAD unchanged
+modes	partial	disp.vres480	picture is the full frame; the field bit and interlace timing are not modeled
+modes	partial	disp.ntsc disp.pal	mode bit stored; no scanline, hblank or vblank timing
+modes	partial	cd.cmd.03	report interrupts (Setmode bit 2) and auto-pause (bit 1) are not modeled
+modes	partial	cd.cmd.0E	bit 4 (ignore bit) and bit 2 (report) have no effect
+modes	partial	cd.cmd.19	see the cd.test rows
+modes	n/a	cd.cmd.20-4F	unused numbers; relift answers the invalid-command error (INT5, 40h) as the drive does
+modes	partial	cd.stat	shell open and disc swap are not modeled
+modes	partial	cd.mode.bit0	audio plays under Play whatever the bit says
+modes	partial	cd.mode.bit6	8-bit XA-ADPCM plays as silence; XA emphasis not applied
+modes	partial	cd.disc.licensed	region check on unlicensed discs is skipped (reads always work)
+modes	n/a	mdec.cmd.0	psx-spx: no effect on the decoder; relift takes the words as parameters of an unknown command
+modes	partial	spu.mode.dmar	unstable read with DEV4 bits 24 to 27 zero is not modeled
+modes	partial	spu.out	stream is produced; no host player is attached yet
+modes	partial	dma.sync1	GPU timing fitted to a hardware log; other channels use psx-spx rates; chopping not modeled
+modes	partial	dma.stall	CPU stalls for the whole transfer; running on from cache or scratchpad is not modeled
+modes	partial	tmr.src.t0	dot clock source counts nothing
+modes	partial	tmr.src.t1	hblank source counts nothing
+modes	partial	cop0.r3 cop0.r5 cop0.r9 cop0.r11	value kept; the breakpoint never fires
+modes	partial	cop0.r6	reads the stored value; hardware updates it on each branch
+modes	partial	cop0.r7	writable bits kept; breakpoints never fire
+modes	n/a	cop0.other	unused or garbage on the R3000A; reads give 0
+modes	partial	cop0.sr	cache isolate (IsC) handled; swap caches (SwC) and cache tag test mode are not
+modes	partial	cpu.icache	isolation handled; fetch timing for hits and misses is not modeled
+modes	partial	cpu.timing	DRAM refresh and non-BIOS delay values are not modeled
+modes	n/a	gte.other	psx-spx: undefined numbers do nothing but clear FLAG
+modes	partial	bios.rom	an image can be mapped and read; nothing lifts or boots it
+modes	partial	sio.pad.ports	/ACK delay and width are inferred from an oracle, no hardware log
+modes	partial	sio.card.read	the Sony card's late /ACK after the 7th byte is a known difference
+modes	partial	sio.card.id	the reply is relift's reading of psx-spx, unverified on hardware
+registers	partial	0x1F000000	no cartridge: reads give all ones, writes are dropped; no expansion ROM can be attached
+registers	partial	0x1FC00000	an image can be mapped (rl_ps1_set_bios); relift ships none and no run layer boots it
+registers	partial	0xFFFE0130	the value is stored and read back and isolate-cache stores are handled; instruction cache hits and misses are not modeled
+registers	partial	0x1F801000 0x1F801004	stored and read back with reset values; the map stays at its standard addresses
+registers	partial	0x1F801008 0x1F80100C 0x1F801010 0x1F801014 0x1F801018 0x1F80101C 0x1F801020	stored and read back; access cycles use the BIOS's settings, other delay values are not modeled
+registers	partial	0x1F801060	stored and read back (reset 0xB88); the RAM window does not change with it
+registers	partial	0x1F801044	SR bits 0 and 2 against hardware are unchecked
+registers	n/a	0x1F80104C	unused address between JOY_CTRL and JOY_BAUD
+registers	partial	0x1F801070	write-to-acknowledge works; sources raised are DMA, CD-ROM, timers, pad and SPU; VBLANK, GPU, SIO and lightpen are never raised
+registers	partial	0x1F801088 0x1F801098 0x1F8010A8 0x1F8010B8 0x1F8010C8	chopping bits (8, 16 to 22) are stored but chopping is not modeled
+registers	n/a	0x1F80108C 0x1F80109C 0x1F8010AC 0x1F8010BC 0x1F8010CC 0x1F8010DC 0x1F8010EC	address is not a register; reads 0
+registers	partial	0x1F8010D8	channel has no device: a started transfer is counted and dropped
+registers	partial	0x1F8010F0	enable bits gate channels; channel priorities have no effect
+registers	partial	0x1F801104 0x1F801114	sources from the GPU (dot clock, hblank) and the sync modes need video timing, which is not emulated
+registers	n/a	0x1F80110C 0x1F80111C 0x1F80112C	address is not a register
+registers	partial	0x1F801803.0	BFRD is handled; SMEN (sound map enable) is ignored
+registers	partial	0x1F801814.R	interlace field bit, FIFO state and display timing bits are not modeled
+registers	partial	0x1F801824.R	queue depths inferred from one 15-bit status capture
+registers	partial	0x1F801DA8	unstable DMA read with DEV4 bits 24 to 27 zero is not modeled
+registers	partial	0x1F801DAC	only RAM_CTRL 0004h is checked; other values are not modeled
+registers	n/a	0x1F801DA0 0x1F801DBC 0x1F801DBE	psx-spx lists it as unknown; the value is stored and read back
+registers	n/a	0x1F801E60	psx-spx lists the range as unknown; values are stored and read back
+registers	n/a	0x1F801E80	unused addresses
+registers	partial	0x1F802000	reads and writes go to the host io hook when one is set, else are counted in io_unhandled
+registers	partial	0x1F802041	a write reaches the host io hook only

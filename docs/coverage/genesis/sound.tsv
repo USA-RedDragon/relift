@@ -1,0 +1,220 @@
+# title: Mega Drive / Genesis sound registers: YM2612 ports and registers by bank, PSG
+# source: plutiedev, https://plutiedev.com/ym2612-registers (Last-Modified 05 Jan 2023), https://plutiedev.com/psg (Last-Modified 21 Aug 2021), https://plutiedev.com/hardware-issues (Last-Modified 21 Aug 2021); pages fetched 2026-12-07
+# scope: every YM2612 register of plutiedev's register reference, expanded per channel and operator exactly as its tables list them (bank 0 holds channels 1-3 and the global registers, bank 1 channels 4-6), the four ports, the status register, the PSG port and the PSG sections of its page; the undocumented test registers ($21, $2C) are not on that page and are not listed. Chip behaviors are in modes.tsv. The Mega-CD (Sega CD) and 32X add-ons are out of scope: their address ranges ($400000-$9FFFFF, $A12000-$A120FF, $A130EC 'MARS', $A15100+) and chips are not listed. No genesis guest in relift yet: every entry is missing.
+id	name	group
+ym:addr0	Bank 0 address port ($A04000)	YM2612 ports
+ym:data0	Bank 0 data port ($A04001)	YM2612 ports
+ym:addr1	Bank 1 address port ($A04002)	YM2612 ports
+ym:data1	Bank 1 data port ($A04003)	YM2612 ports
+ym:status	Status register, read from $A04000 (YM2612 status register)	YM2612 ports
+ym:0:0x22	Low frequency oscillator	YM2612 global
+ym:0:0x24	Timer A frequency	YM2612 global
+ym:0:0x25	Timer A frequency	YM2612 global
+ym:0:0x26	Timer B frequency	YM2612 global
+ym:0:0x27	Channel 3 mode and timer control	YM2612 global
+ym:0:0x28	Key-on and key-off	YM2612 global
+ym:0:0x2a	DAC output	YM2612 global
+ym:0:0x2b	DAC enable	YM2612 global
+ym:0:0x30	MUL (multiply) and DT (detune), channel 1 operator S1	YM2612 bank 0 operator
+ym:1:0x30	MUL (multiply) and DT (detune), channel 4 operator S1	YM2612 bank 1 operator
+ym:0:0x38	MUL (multiply) and DT (detune), channel 1 operator S2	YM2612 bank 0 operator
+ym:1:0x38	MUL (multiply) and DT (detune), channel 4 operator S2	YM2612 bank 1 operator
+ym:0:0x34	MUL (multiply) and DT (detune), channel 1 operator S3	YM2612 bank 0 operator
+ym:1:0x34	MUL (multiply) and DT (detune), channel 4 operator S3	YM2612 bank 1 operator
+ym:0:0x3c	MUL (multiply) and DT (detune), channel 1 operator S4	YM2612 bank 0 operator
+ym:1:0x3c	MUL (multiply) and DT (detune), channel 4 operator S4	YM2612 bank 1 operator
+ym:0:0x31	MUL (multiply) and DT (detune), channel 2 operator S1	YM2612 bank 0 operator
+ym:1:0x31	MUL (multiply) and DT (detune), channel 5 operator S1	YM2612 bank 1 operator
+ym:0:0x39	MUL (multiply) and DT (detune), channel 2 operator S2	YM2612 bank 0 operator
+ym:1:0x39	MUL (multiply) and DT (detune), channel 5 operator S2	YM2612 bank 1 operator
+ym:0:0x35	MUL (multiply) and DT (detune), channel 2 operator S3	YM2612 bank 0 operator
+ym:1:0x35	MUL (multiply) and DT (detune), channel 5 operator S3	YM2612 bank 1 operator
+ym:0:0x3d	MUL (multiply) and DT (detune), channel 2 operator S4	YM2612 bank 0 operator
+ym:1:0x3d	MUL (multiply) and DT (detune), channel 5 operator S4	YM2612 bank 1 operator
+ym:0:0x32	MUL (multiply) and DT (detune), channel 3 operator S1	YM2612 bank 0 operator
+ym:1:0x32	MUL (multiply) and DT (detune), channel 6 operator S1	YM2612 bank 1 operator
+ym:0:0x3a	MUL (multiply) and DT (detune), channel 3 operator S2	YM2612 bank 0 operator
+ym:1:0x3a	MUL (multiply) and DT (detune), channel 6 operator S2	YM2612 bank 1 operator
+ym:0:0x36	MUL (multiply) and DT (detune), channel 3 operator S3	YM2612 bank 0 operator
+ym:1:0x36	MUL (multiply) and DT (detune), channel 6 operator S3	YM2612 bank 1 operator
+ym:0:0x3e	MUL (multiply) and DT (detune), channel 3 operator S4	YM2612 bank 0 operator
+ym:1:0x3e	MUL (multiply) and DT (detune), channel 6 operator S4	YM2612 bank 1 operator
+ym:0:0x40	TL (total level), channel 1 operator S1	YM2612 bank 0 operator
+ym:1:0x40	TL (total level), channel 4 operator S1	YM2612 bank 1 operator
+ym:0:0x48	TL (total level), channel 1 operator S2	YM2612 bank 0 operator
+ym:1:0x48	TL (total level), channel 4 operator S2	YM2612 bank 1 operator
+ym:0:0x44	TL (total level), channel 1 operator S3	YM2612 bank 0 operator
+ym:1:0x44	TL (total level), channel 4 operator S3	YM2612 bank 1 operator
+ym:0:0x4c	TL (total level), channel 1 operator S4	YM2612 bank 0 operator
+ym:1:0x4c	TL (total level), channel 4 operator S4	YM2612 bank 1 operator
+ym:0:0x41	TL (total level), channel 2 operator S1	YM2612 bank 0 operator
+ym:1:0x41	TL (total level), channel 5 operator S1	YM2612 bank 1 operator
+ym:0:0x49	TL (total level), channel 2 operator S2	YM2612 bank 0 operator
+ym:1:0x49	TL (total level), channel 5 operator S2	YM2612 bank 1 operator
+ym:0:0x45	TL (total level), channel 2 operator S3	YM2612 bank 0 operator
+ym:1:0x45	TL (total level), channel 5 operator S3	YM2612 bank 1 operator
+ym:0:0x4d	TL (total level), channel 2 operator S4	YM2612 bank 0 operator
+ym:1:0x4d	TL (total level), channel 5 operator S4	YM2612 bank 1 operator
+ym:0:0x42	TL (total level), channel 3 operator S1	YM2612 bank 0 operator
+ym:1:0x42	TL (total level), channel 6 operator S1	YM2612 bank 1 operator
+ym:0:0x4a	TL (total level), channel 3 operator S2	YM2612 bank 0 operator
+ym:1:0x4a	TL (total level), channel 6 operator S2	YM2612 bank 1 operator
+ym:0:0x46	TL (total level), channel 3 operator S3	YM2612 bank 0 operator
+ym:1:0x46	TL (total level), channel 6 operator S3	YM2612 bank 1 operator
+ym:0:0x4e	TL (total level), channel 3 operator S4	YM2612 bank 0 operator
+ym:1:0x4e	TL (total level), channel 6 operator S4	YM2612 bank 1 operator
+ym:0:0x50	AR (attack rate) and RS (rate scaling), channel 1 operator S1	YM2612 bank 0 operator
+ym:1:0x50	AR (attack rate) and RS (rate scaling), channel 4 operator S1	YM2612 bank 1 operator
+ym:0:0x58	AR (attack rate) and RS (rate scaling), channel 1 operator S2	YM2612 bank 0 operator
+ym:1:0x58	AR (attack rate) and RS (rate scaling), channel 4 operator S2	YM2612 bank 1 operator
+ym:0:0x54	AR (attack rate) and RS (rate scaling), channel 1 operator S3	YM2612 bank 0 operator
+ym:1:0x54	AR (attack rate) and RS (rate scaling), channel 4 operator S3	YM2612 bank 1 operator
+ym:0:0x5c	AR (attack rate) and RS (rate scaling), channel 1 operator S4	YM2612 bank 0 operator
+ym:1:0x5c	AR (attack rate) and RS (rate scaling), channel 4 operator S4	YM2612 bank 1 operator
+ym:0:0x51	AR (attack rate) and RS (rate scaling), channel 2 operator S1	YM2612 bank 0 operator
+ym:1:0x51	AR (attack rate) and RS (rate scaling), channel 5 operator S1	YM2612 bank 1 operator
+ym:0:0x59	AR (attack rate) and RS (rate scaling), channel 2 operator S2	YM2612 bank 0 operator
+ym:1:0x59	AR (attack rate) and RS (rate scaling), channel 5 operator S2	YM2612 bank 1 operator
+ym:0:0x55	AR (attack rate) and RS (rate scaling), channel 2 operator S3	YM2612 bank 0 operator
+ym:1:0x55	AR (attack rate) and RS (rate scaling), channel 5 operator S3	YM2612 bank 1 operator
+ym:0:0x5d	AR (attack rate) and RS (rate scaling), channel 2 operator S4	YM2612 bank 0 operator
+ym:1:0x5d	AR (attack rate) and RS (rate scaling), channel 5 operator S4	YM2612 bank 1 operator
+ym:0:0x52	AR (attack rate) and RS (rate scaling), channel 3 operator S1	YM2612 bank 0 operator
+ym:1:0x52	AR (attack rate) and RS (rate scaling), channel 6 operator S1	YM2612 bank 1 operator
+ym:0:0x5a	AR (attack rate) and RS (rate scaling), channel 3 operator S2	YM2612 bank 0 operator
+ym:1:0x5a	AR (attack rate) and RS (rate scaling), channel 6 operator S2	YM2612 bank 1 operator
+ym:0:0x56	AR (attack rate) and RS (rate scaling), channel 3 operator S3	YM2612 bank 0 operator
+ym:1:0x56	AR (attack rate) and RS (rate scaling), channel 6 operator S3	YM2612 bank 1 operator
+ym:0:0x5e	AR (attack rate) and RS (rate scaling), channel 3 operator S4	YM2612 bank 0 operator
+ym:1:0x5e	AR (attack rate) and RS (rate scaling), channel 6 operator S4	YM2612 bank 1 operator
+ym:0:0x60	DR (decay rate) and AM enable, channel 1 operator S1	YM2612 bank 0 operator
+ym:1:0x60	DR (decay rate) and AM enable, channel 4 operator S1	YM2612 bank 1 operator
+ym:0:0x68	DR (decay rate) and AM enable, channel 1 operator S2	YM2612 bank 0 operator
+ym:1:0x68	DR (decay rate) and AM enable, channel 4 operator S2	YM2612 bank 1 operator
+ym:0:0x64	DR (decay rate) and AM enable, channel 1 operator S3	YM2612 bank 0 operator
+ym:1:0x64	DR (decay rate) and AM enable, channel 4 operator S3	YM2612 bank 1 operator
+ym:0:0x6c	DR (decay rate) and AM enable, channel 1 operator S4	YM2612 bank 0 operator
+ym:1:0x6c	DR (decay rate) and AM enable, channel 4 operator S4	YM2612 bank 1 operator
+ym:0:0x61	DR (decay rate) and AM enable, channel 2 operator S1	YM2612 bank 0 operator
+ym:1:0x61	DR (decay rate) and AM enable, channel 5 operator S1	YM2612 bank 1 operator
+ym:0:0x69	DR (decay rate) and AM enable, channel 2 operator S2	YM2612 bank 0 operator
+ym:1:0x69	DR (decay rate) and AM enable, channel 5 operator S2	YM2612 bank 1 operator
+ym:0:0x65	DR (decay rate) and AM enable, channel 2 operator S3	YM2612 bank 0 operator
+ym:1:0x65	DR (decay rate) and AM enable, channel 5 operator S3	YM2612 bank 1 operator
+ym:0:0x6d	DR (decay rate) and AM enable, channel 2 operator S4	YM2612 bank 0 operator
+ym:1:0x6d	DR (decay rate) and AM enable, channel 5 operator S4	YM2612 bank 1 operator
+ym:0:0x62	DR (decay rate) and AM enable, channel 3 operator S1	YM2612 bank 0 operator
+ym:1:0x62	DR (decay rate) and AM enable, channel 6 operator S1	YM2612 bank 1 operator
+ym:0:0x6a	DR (decay rate) and AM enable, channel 3 operator S2	YM2612 bank 0 operator
+ym:1:0x6a	DR (decay rate) and AM enable, channel 6 operator S2	YM2612 bank 1 operator
+ym:0:0x66	DR (decay rate) and AM enable, channel 3 operator S3	YM2612 bank 0 operator
+ym:1:0x66	DR (decay rate) and AM enable, channel 6 operator S3	YM2612 bank 1 operator
+ym:0:0x6e	DR (decay rate) and AM enable, channel 3 operator S4	YM2612 bank 0 operator
+ym:1:0x6e	DR (decay rate) and AM enable, channel 6 operator S4	YM2612 bank 1 operator
+ym:0:0x70	SR (sustain rate), channel 1 operator S1	YM2612 bank 0 operator
+ym:1:0x70	SR (sustain rate), channel 4 operator S1	YM2612 bank 1 operator
+ym:0:0x78	SR (sustain rate), channel 1 operator S2	YM2612 bank 0 operator
+ym:1:0x78	SR (sustain rate), channel 4 operator S2	YM2612 bank 1 operator
+ym:0:0x74	SR (sustain rate), channel 1 operator S3	YM2612 bank 0 operator
+ym:1:0x74	SR (sustain rate), channel 4 operator S3	YM2612 bank 1 operator
+ym:0:0x7c	SR (sustain rate), channel 1 operator S4	YM2612 bank 0 operator
+ym:1:0x7c	SR (sustain rate), channel 4 operator S4	YM2612 bank 1 operator
+ym:0:0x71	SR (sustain rate), channel 2 operator S1	YM2612 bank 0 operator
+ym:1:0x71	SR (sustain rate), channel 5 operator S1	YM2612 bank 1 operator
+ym:0:0x79	SR (sustain rate), channel 2 operator S2	YM2612 bank 0 operator
+ym:1:0x79	SR (sustain rate), channel 5 operator S2	YM2612 bank 1 operator
+ym:0:0x75	SR (sustain rate), channel 2 operator S3	YM2612 bank 0 operator
+ym:1:0x75	SR (sustain rate), channel 5 operator S3	YM2612 bank 1 operator
+ym:0:0x7d	SR (sustain rate), channel 2 operator S4	YM2612 bank 0 operator
+ym:1:0x7d	SR (sustain rate), channel 5 operator S4	YM2612 bank 1 operator
+ym:0:0x72	SR (sustain rate), channel 3 operator S1	YM2612 bank 0 operator
+ym:1:0x72	SR (sustain rate), channel 6 operator S1	YM2612 bank 1 operator
+ym:0:0x7a	SR (sustain rate), channel 3 operator S2	YM2612 bank 0 operator
+ym:1:0x7a	SR (sustain rate), channel 6 operator S2	YM2612 bank 1 operator
+ym:0:0x76	SR (sustain rate), channel 3 operator S3	YM2612 bank 0 operator
+ym:1:0x76	SR (sustain rate), channel 6 operator S3	YM2612 bank 1 operator
+ym:0:0x7e	SR (sustain rate), channel 3 operator S4	YM2612 bank 0 operator
+ym:1:0x7e	SR (sustain rate), channel 6 operator S4	YM2612 bank 1 operator
+ym:0:0x80	RR (release rate) and SL (sustain level), channel 1 operator S1	YM2612 bank 0 operator
+ym:1:0x80	RR (release rate) and SL (sustain level), channel 4 operator S1	YM2612 bank 1 operator
+ym:0:0x88	RR (release rate) and SL (sustain level), channel 1 operator S2	YM2612 bank 0 operator
+ym:1:0x88	RR (release rate) and SL (sustain level), channel 4 operator S2	YM2612 bank 1 operator
+ym:0:0x84	RR (release rate) and SL (sustain level), channel 1 operator S3	YM2612 bank 0 operator
+ym:1:0x84	RR (release rate) and SL (sustain level), channel 4 operator S3	YM2612 bank 1 operator
+ym:0:0x8c	RR (release rate) and SL (sustain level), channel 1 operator S4	YM2612 bank 0 operator
+ym:1:0x8c	RR (release rate) and SL (sustain level), channel 4 operator S4	YM2612 bank 1 operator
+ym:0:0x81	RR (release rate) and SL (sustain level), channel 2 operator S1	YM2612 bank 0 operator
+ym:1:0x81	RR (release rate) and SL (sustain level), channel 5 operator S1	YM2612 bank 1 operator
+ym:0:0x89	RR (release rate) and SL (sustain level), channel 2 operator S2	YM2612 bank 0 operator
+ym:1:0x89	RR (release rate) and SL (sustain level), channel 5 operator S2	YM2612 bank 1 operator
+ym:0:0x85	RR (release rate) and SL (sustain level), channel 2 operator S3	YM2612 bank 0 operator
+ym:1:0x85	RR (release rate) and SL (sustain level), channel 5 operator S3	YM2612 bank 1 operator
+ym:0:0x8d	RR (release rate) and SL (sustain level), channel 2 operator S4	YM2612 bank 0 operator
+ym:1:0x8d	RR (release rate) and SL (sustain level), channel 5 operator S4	YM2612 bank 1 operator
+ym:0:0x82	RR (release rate) and SL (sustain level), channel 3 operator S1	YM2612 bank 0 operator
+ym:1:0x82	RR (release rate) and SL (sustain level), channel 6 operator S1	YM2612 bank 1 operator
+ym:0:0x8a	RR (release rate) and SL (sustain level), channel 3 operator S2	YM2612 bank 0 operator
+ym:1:0x8a	RR (release rate) and SL (sustain level), channel 6 operator S2	YM2612 bank 1 operator
+ym:0:0x86	RR (release rate) and SL (sustain level), channel 3 operator S3	YM2612 bank 0 operator
+ym:1:0x86	RR (release rate) and SL (sustain level), channel 6 operator S3	YM2612 bank 1 operator
+ym:0:0x8e	RR (release rate) and SL (sustain level), channel 3 operator S4	YM2612 bank 0 operator
+ym:1:0x8e	RR (release rate) and SL (sustain level), channel 6 operator S4	YM2612 bank 1 operator
+ym:0:0x90	SSG-EG, channel 1 operator S1	YM2612 bank 0 operator
+ym:1:0x90	SSG-EG, channel 4 operator S1	YM2612 bank 1 operator
+ym:0:0x98	SSG-EG, channel 1 operator S2	YM2612 bank 0 operator
+ym:1:0x98	SSG-EG, channel 4 operator S2	YM2612 bank 1 operator
+ym:0:0x94	SSG-EG, channel 1 operator S3	YM2612 bank 0 operator
+ym:1:0x94	SSG-EG, channel 4 operator S3	YM2612 bank 1 operator
+ym:0:0x9c	SSG-EG, channel 1 operator S4	YM2612 bank 0 operator
+ym:1:0x9c	SSG-EG, channel 4 operator S4	YM2612 bank 1 operator
+ym:0:0x91	SSG-EG, channel 2 operator S1	YM2612 bank 0 operator
+ym:1:0x91	SSG-EG, channel 5 operator S1	YM2612 bank 1 operator
+ym:0:0x99	SSG-EG, channel 2 operator S2	YM2612 bank 0 operator
+ym:1:0x99	SSG-EG, channel 5 operator S2	YM2612 bank 1 operator
+ym:0:0x95	SSG-EG, channel 2 operator S3	YM2612 bank 0 operator
+ym:1:0x95	SSG-EG, channel 5 operator S3	YM2612 bank 1 operator
+ym:0:0x9d	SSG-EG, channel 2 operator S4	YM2612 bank 0 operator
+ym:1:0x9d	SSG-EG, channel 5 operator S4	YM2612 bank 1 operator
+ym:0:0x92	SSG-EG, channel 3 operator S1	YM2612 bank 0 operator
+ym:1:0x92	SSG-EG, channel 6 operator S1	YM2612 bank 1 operator
+ym:0:0x9a	SSG-EG, channel 3 operator S2	YM2612 bank 0 operator
+ym:1:0x9a	SSG-EG, channel 6 operator S2	YM2612 bank 1 operator
+ym:0:0x96	SSG-EG, channel 3 operator S3	YM2612 bank 0 operator
+ym:1:0x96	SSG-EG, channel 6 operator S3	YM2612 bank 1 operator
+ym:0:0x9e	SSG-EG, channel 3 operator S4	YM2612 bank 0 operator
+ym:1:0x9e	SSG-EG, channel 6 operator S4	YM2612 bank 1 operator
+ym:0:0xa4	Frequency high half, channel 1	YM2612 bank 0 channel
+ym:1:0xa4	Frequency high half, channel 4	YM2612 bank 1 channel
+ym:0:0xa0	Frequency low half, channel 1	YM2612 bank 0 channel
+ym:1:0xa0	Frequency low half, channel 4	YM2612 bank 1 channel
+ym:0:0xa5	Frequency high half, channel 2	YM2612 bank 0 channel
+ym:1:0xa5	Frequency high half, channel 5	YM2612 bank 1 channel
+ym:0:0xa1	Frequency low half, channel 2	YM2612 bank 0 channel
+ym:1:0xa1	Frequency low half, channel 5	YM2612 bank 1 channel
+ym:0:0xa6	Frequency high half, channel 3	YM2612 bank 0 channel
+ym:1:0xa6	Frequency high half, channel 6	YM2612 bank 1 channel
+ym:0:0xa2	Frequency low half, channel 3	YM2612 bank 0 channel
+ym:1:0xa2	Frequency low half, channel 6	YM2612 bank 1 channel
+ym:0:0xad	Channel 3 special mode frequency high half, operator S1	YM2612 bank 0 channel 3 special mode
+ym:0:0xa9	Channel 3 special mode frequency low half, operator S1	YM2612 bank 0 channel 3 special mode
+ym:0:0xae	Channel 3 special mode frequency high half, operator S2	YM2612 bank 0 channel 3 special mode
+ym:0:0xaa	Channel 3 special mode frequency low half, operator S2	YM2612 bank 0 channel 3 special mode
+ym:0:0xac	Channel 3 special mode frequency high half, operator S3	YM2612 bank 0 channel 3 special mode
+ym:0:0xa8	Channel 3 special mode frequency low half, operator S3	YM2612 bank 0 channel 3 special mode
+ym:0:0xb0	algorithm and feedback, channel 1	YM2612 bank 0 channel
+ym:1:0xb0	algorithm and feedback, channel 4	YM2612 bank 1 channel
+ym:0:0xb1	algorithm and feedback, channel 2	YM2612 bank 0 channel
+ym:1:0xb1	algorithm and feedback, channel 5	YM2612 bank 1 channel
+ym:0:0xb2	algorithm and feedback, channel 3	YM2612 bank 0 channel
+ym:1:0xb2	algorithm and feedback, channel 6	YM2612 bank 1 channel
+ym:0:0xb4	panning, PMS, AMS, channel 1	YM2612 bank 0 channel
+ym:1:0xb4	panning, PMS, AMS, channel 4	YM2612 bank 1 channel
+ym:0:0xb5	panning, PMS, AMS, channel 2	YM2612 bank 0 channel
+ym:1:0xb5	panning, PMS, AMS, channel 5	YM2612 bank 1 channel
+ym:0:0xb6	panning, PMS, AMS, channel 3	YM2612 bank 0 channel
+ym:1:0xb6	panning, PMS, AMS, channel 6	YM2612 bank 1 channel
+psg:port	PSG write port ($C00011; Z80 $7F11)	PSG
+psg:changing-the-volume	Changing the volume	PSG
+psg:changing-the-pitch	Changing the pitch	PSG
+psg:noise-channel	Noise channel	PSG
+psg:psg-envelopes	PSG envelopes	PSG

@@ -1,0 +1,16 @@
+# title: sms: the entries relift handles only in part (partial) and the spec entries that do not apply (n/a)
+# source: relift's code, read by hand; every other status is derived from the code by relift-coverage
+# scope: one row per table, status and reason, with the ids it applies to (space-separated)
+table	status	ids	note
+modes	partial	vdp.mode1	drawn as backdrop only on the SMS VDP; the SG-1000's TMS9918A has text mode
+modes	partial	vdp.mode3	drawn as backdrop only on the SMS VDP
+modes	partial	vdp.invalid	treated as mode 4 with 192 lines; per-combination glitches of the real VDP are not modeled
+modes	partial	vdp.rev	only the 192-line restriction and the color widening of Game Gear modes; other revision quirks are unchecked
+modes	partial	sys.bios	a BIOS image can run as the BIOS (mapper = bios); the usual start skips it to the post-BIOS state
+registers	n/a	vdp:r11 vdp:r12 vdp:r13 vdp:r14 vdp:r15	unused by the spec; writes are ignored
+registers	partial	tms:vramsize	the bit is stored; VRAM is always 16 KiB addressed as the SG-1000 wires it
+registers	partial	0x03	the byte is stored; no transfer happens and no link partner exists
+registers	partial	0x04	reads the stored byte; nothing ever fills it
+registers	partial	0x05	stored only; no baud rate timing or interrupt
+registers	partial	pad:phaser	the H counter latch on TH is modeled; no light gun input or screen sensing exists
+registers	partial	cardram	mapped and writable; the battery save of the .sav file is not written by the Master System program (not found in guests/sms)

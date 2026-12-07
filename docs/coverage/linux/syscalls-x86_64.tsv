@@ -1,0 +1,386 @@
+# title: Linux system calls of the x86-64 ABI (common and 64 entries of syscall_64.tbl)
+# source: Linux kernel arch/x86/entry/syscalls/syscall_64.tbl, https://github.com/torvalds/linux/blob/v6.18/arch/x86/entry/syscalls/syscall_64.tbl, tag v6.18
+# scope: Every number the table lists for the x86-64 ABI (abi common and 64). The x32 entries are left out: relift runs x86-64 and i386 programs, not x32. Status is read from the x86-64 map in runtime/guests/linux/arch_x64.c and the shared handlers behind it. A number with no case label there reaches the dispatcher unmapped and gets ENOSYS with a named report.
+id	name	group
+0	read	file system
+1	write	file system
+2	open	file system
+3	close	file system
+4	stat	file system
+5	fstat	file system
+6	lstat	file system
+7	poll	file system
+8	lseek	file system
+9	mmap	memory
+10	mprotect	memory
+11	munmap	memory
+12	brk	memory
+13	rt_sigaction	signals
+14	rt_sigprocmask	signals
+15	rt_sigreturn	signals
+16	ioctl	file system
+17	pread64	file system
+18	pwrite64	file system
+19	readv	file system
+20	writev	file system
+21	access	file system
+22	pipe	file system
+23	select	file system
+24	sched_yield	process
+25	mremap	memory
+26	msync	memory
+27	mincore	memory
+28	madvise	memory
+29	shmget	ipc
+30	shmat	ipc
+31	shmctl	ipc
+32	dup	file system
+33	dup2	file system
+34	pause	signals
+35	nanosleep	time
+36	getitimer	time
+37	alarm	time
+38	setitimer	time
+39	getpid	process
+40	sendfile	file system
+41	socket	net
+42	connect	net
+43	accept	net
+44	sendto	net
+45	recvfrom	net
+46	sendmsg	net
+47	recvmsg	net
+48	shutdown	net
+49	bind	net
+50	listen	net
+51	getsockname	net
+52	getpeername	net
+53	socketpair	net
+54	setsockopt	net
+55	getsockopt	net
+56	clone	process
+57	fork	process
+58	vfork	process
+59	execve	process
+60	exit	process
+61	wait4	process
+62	kill	signals
+63	uname	process
+64	semget	ipc
+65	semop	ipc
+66	semctl	ipc
+67	shmdt	ipc
+68	msgget	ipc
+69	msgsnd	ipc
+70	msgrcv	ipc
+71	msgctl	ipc
+72	fcntl	file system
+73	flock	process
+74	fsync	file system
+75	fdatasync	file system
+76	truncate	file system
+77	ftruncate	file system
+78	getdents	file system
+79	getcwd	file system
+80	chdir	file system
+81	fchdir	file system
+82	rename	file system
+83	mkdir	file system
+84	rmdir	file system
+85	creat	file system
+86	link	file system
+87	unlink	file system
+88	symlink	file system
+89	readlink	file system
+90	chmod	file system
+91	fchmod	file system
+92	chown	file system
+93	fchown	file system
+94	lchown	file system
+95	umask	file system
+96	gettimeofday	time
+97	getrlimit	process
+98	getrusage	process
+99	sysinfo	process
+100	times	time
+101	ptrace	process
+102	getuid	process
+103	syslog	process
+104	getgid	process
+105	setuid	process
+106	setgid	process
+107	geteuid	process
+108	getegid	process
+109	setpgid	process
+110	getppid	process
+111	getpgrp	process
+112	setsid	process
+113	setreuid	process
+114	setregid	process
+115	getgroups	process
+116	setgroups	process
+117	setresuid	process
+118	getresuid	process
+119	setresgid	process
+120	getresgid	process
+121	getpgid	process
+122	setfsuid	file system
+123	setfsgid	file system
+124	getsid	process
+125	capget	process
+126	capset	process
+127	rt_sigpending	signals
+128	rt_sigtimedwait	signals
+129	rt_sigqueueinfo	signals
+130	rt_sigsuspend	signals
+131	sigaltstack	signals
+132	utime	time
+133	mknod	file system
+134	uselib	file system
+135	personality	process
+136	ustat	file system
+137	statfs	file system
+138	fstatfs	file system
+139	sysfs	file system
+140	getpriority	process
+141	setpriority	process
+142	sched_setparam	process
+143	sched_getparam	process
+144	sched_setscheduler	process
+145	sched_getscheduler	process
+146	sched_get_priority_max	process
+147	sched_get_priority_min	process
+148	sched_rr_get_interval	process
+149	mlock	memory
+150	munlock	memory
+151	mlockall	memory
+152	munlockall	memory
+153	vhangup	process
+154	modify_ldt	process
+155	pivot_root	file system
+156	_sysctl	file system
+157	prctl	process
+158	arch_prctl	process
+159	adjtimex	time
+160	setrlimit	process
+161	chroot	file system
+162	sync	file system
+163	acct	process
+164	settimeofday	time
+165	mount	file system
+166	umount2	file system
+167	swapon	file system
+168	swapoff	file system
+169	reboot	process
+170	sethostname	process
+171	setdomainname	process
+172	iopl	process
+173	ioperm	process
+174	create_module	file system
+175	init_module	process
+176	delete_module	process
+177	get_kernel_syms	process
+178	query_module	process
+179	quotactl	file system
+180	nfsservctl	file system
+181	getpmsg	ipc
+182	putpmsg	ipc
+183	afs_syscall	file system
+184	tuxcall	process
+185	security	process
+186	gettid	process
+187	readahead	memory
+188	setxattr	file system
+189	lsetxattr	file system
+190	fsetxattr	file system
+191	getxattr	file system
+192	lgetxattr	file system
+193	fgetxattr	file system
+194	listxattr	file system
+195	llistxattr	file system
+196	flistxattr	file system
+197	removexattr	file system
+198	lremovexattr	file system
+199	fremovexattr	file system
+200	tkill	signals
+201	time	time
+202	futex	process
+203	sched_setaffinity	process
+204	sched_getaffinity	process
+205	set_thread_area	file system
+206	io_setup	file system
+207	io_destroy	file system
+208	io_getevents	file system
+209	io_submit	file system
+210	io_cancel	file system
+211	get_thread_area	file system
+212	lookup_dcookie	file system
+213	epoll_create	file system
+214	epoll_ctl_old	file system
+215	epoll_wait_old	file system
+216	remap_file_pages	memory
+217	getdents64	file system
+218	set_tid_address	process
+219	restart_syscall	process
+220	semtimedop	ipc
+221	fadvise64	memory
+222	timer_create	time
+223	timer_settime	time
+224	timer_gettime	time
+225	timer_getoverrun	time
+226	timer_delete	time
+227	clock_settime	time
+228	clock_gettime	time
+229	clock_getres	time
+230	clock_nanosleep	time
+231	exit_group	process
+232	epoll_wait	file system
+233	epoll_ctl	file system
+234	tgkill	signals
+235	utimes	time
+236	vserver	process
+237	mbind	memory
+238	set_mempolicy	memory
+239	get_mempolicy	memory
+240	mq_open	ipc
+241	mq_unlink	ipc
+242	mq_timedsend	ipc
+243	mq_timedreceive	ipc
+244	mq_notify	ipc
+245	mq_getsetattr	ipc
+246	kexec_load	process
+247	waitid	process
+248	add_key	keys
+249	request_key	keys
+250	keyctl	keys
+251	ioprio_set	file system
+252	ioprio_get	file system
+253	inotify_init	file system
+254	inotify_add_watch	file system
+255	inotify_rm_watch	file system
+256	migrate_pages	memory
+257	openat	file system
+258	mkdirat	file system
+259	mknodat	file system
+260	fchownat	file system
+261	futimesat	process
+262	newfstatat	file system
+263	unlinkat	file system
+264	renameat	file system
+265	linkat	file system
+266	symlinkat	file system
+267	readlinkat	file system
+268	fchmodat	file system
+269	faccessat	file system
+270	pselect6	file system
+271	ppoll	file system
+272	unshare	process
+273	set_robust_list	process
+274	get_robust_list	process
+275	splice	file system
+276	tee	file system
+277	sync_file_range	file system
+278	vmsplice	file system
+279	move_pages	memory
+280	utimensat	time
+281	epoll_pwait	file system
+282	signalfd	file system
+283	timerfd_create	time
+284	eventfd	file system
+285	fallocate	file system
+286	timerfd_settime	time
+287	timerfd_gettime	time
+288	accept4	net
+289	signalfd4	file system
+290	eventfd2	file system
+291	epoll_create1	file system
+292	dup3	file system
+293	pipe2	file system
+294	inotify_init1	file system
+295	preadv	file system
+296	pwritev	file system
+297	rt_tgsigqueueinfo	signals
+298	perf_event_open	file system
+299	recvmmsg	net
+300	fanotify_init	file system
+301	fanotify_mark	file system
+302	prlimit64	process
+303	name_to_handle_at	file system
+304	open_by_handle_at	file system
+305	clock_adjtime	time
+306	syncfs	file system
+307	sendmmsg	net
+308	setns	process
+309	getcpu	process
+310	process_vm_readv	file system
+311	process_vm_writev	file system
+312	kcmp	process
+313	finit_module	process
+314	sched_setattr	process
+315	sched_getattr	process
+316	renameat2	file system
+317	seccomp	process
+318	getrandom	process
+319	memfd_create	file system
+320	kexec_file_load	file system
+321	bpf	process
+322	execveat	process
+323	userfaultfd	file system
+324	membarrier	memory
+325	mlock2	memory
+326	copy_file_range	file system
+327	preadv2	file system
+328	pwritev2	file system
+329	pkey_mprotect	memory
+330	pkey_alloc	memory
+331	pkey_free	memory
+332	statx	file system
+333	io_pgetevents	file system
+334	rseq	process
+335	uretprobe	process
+336	uprobe	process
+424	pidfd_send_signal	signals
+425	io_uring_setup	file system
+426	io_uring_enter	file system
+427	io_uring_register	file system
+428	open_tree	file system
+429	move_mount	file system
+430	fsopen	file system
+431	fsconfig	file system
+432	fsmount	file system
+433	fspick	file system
+434	pidfd_open	file system
+435	clone3	process
+436	close_range	file system
+437	openat2	file system
+438	pidfd_getfd	file system
+439	faccessat2	file system
+440	process_madvise	memory
+441	epoll_pwait2	file system
+442	mount_setattr	file system
+443	quotactl_fd	file system
+444	landlock_create_ruleset	file system
+445	landlock_add_rule	process
+446	landlock_restrict_self	process
+447	memfd_secret	file system
+448	process_mrelease	memory
+449	futex_waitv	process
+450	set_mempolicy_home_node	memory
+451	cachestat	memory
+452	fchmodat2	file system
+453	map_shadow_stack	memory
+454	futex_wake	process
+455	futex_wait	process
+456	futex_requeue	process
+457	statmount	file system
+458	listmount	file system
+459	lsm_get_self_attr	process
+460	lsm_set_self_attr	process
+461	lsm_list_modules	process
+463	setxattrat	file system
+464	getxattrat	file system
+465	listxattrat	file system
+466	removexattrat	file system
+467	open_tree_attr	file system
+468	file_getattr	file system
+469	file_setattr	file system

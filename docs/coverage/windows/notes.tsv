@@ -1,0 +1,38 @@
+# title: windows: the entries relift handles only in part (partial) and the spec entries that do not apply (n/a)
+# source: relift's code, read by hand; every other status is derived from the code by relift-coverage
+# scope: one row per table, status and reason, with the ids it applies to (space-separated)
+table	status	ids	note
+ntdll-syscalls	partial	0x0005	Forwarded, but it returns from a win32k kernel callback frame the guest never built; only user32's own callbacks use it.
+ntdll-syscalls	partial	0x0043	The CONTEXT of a guest caller holds host registers around lifted code; a Rip in guest code lands on non-executable pages (safety net). No corpus program calls it.
+ntdll-syscalls	partial	0x0045	The APC routine is not in the callback table (QueueUserAPC is); a guest routine runs through the safety net.
+ntdll-syscalls	partial	0x004e	Takes the start address in a CONTEXT; the guest function is not turned into its reverse stub. A thread starting in guest code runs only through the safety net.
+ntdll-syscalls	partial	0x0062	Only the Zw name of the timer APC routine is in the callback table; an import by the Nt name passes the guest function raw (safety net).
+ntdll-syscalls	partial	0x00a5	Same as NtContinue: guest and host registers differ in a CONTEXT; no corpus program.
+ntdll-syscalls	partial	0x00c9	The start routine argument is not in the callback table (CreateThread is); a guest function passed here reaches the system as a non-executable address and runs through the safety net, counted.
+ntdll-syscalls	partial	0x00fb	Returns host registers of the target thread, not guest registers, for a thread inside lifted code.
+ntdll-syscalls	partial	0x0121 0x0122 0x0173	The APC routine is not in the callback table; a guest routine runs through the safety net.
+ntdll-syscalls	partial	0x0123	Only the Zw name is in the callback table; an import by the Nt name passes the guest APC routine raw (safety net).
+ntdll-syscalls	partial	0x0172	The APC routine is not in the callback table (QueueUserAPC2 is); a guest routine runs through the safety net.
+ntdll-syscalls	partial	0x0174	Forwarded; the CONTEXT must describe guest state, which only RtlCaptureContext builds exactly. No corpus program.
+ntdll-syscalls	partial	0x019a	Sets host registers; a guest register value set this way is not seen by lifted code.
+runtime	partial	exc.rtlvirtualunwind	Forwarded to the system with the guest's .pdata intact, so it works on guest addresses; no corpus program calls it directly, and a context taken at a host frame holds host registers.
+runtime	partial	exc.rtlrestorecontext	Forwarded; a target Rip in guest code lands on non-executable pages and is served by the safety net. No corpus program.
+runtime	partial	exc.veh-rtl	The callback table names the kernel32 forms only; a call by the Rtl name passes the guest handler raw (safety net).
+runtime	partial	exc.cxx-msvc	Only the LSDA and C_SCOPE_TABLE forms give landing pads; MSVC's FuncInfo and unwind maps are not read, and the corpus has no MSVC-built program.
+runtime	partial	exc.guard-page	The system's guard-page logic runs on the real thread stack; a guest handler for the overflow does not run, the runtime reports it.
+runtime	partial	exc.context-registers	Rsp and Rip are the guest's at a forwarded call; the other registers are the host's values unless the handler reads a context captured by RtlCaptureContext.
+runtime	partial	tls.cxx-thread-local	Resolved through the PE TLS directory like any implicit TLS; no corpus program exercises it, and the dynamic initializers' guard variables run lifted.
+runtime	partial	tls.emutls	Built on the TLS API, so it works as far as the API does; no corpus program.
+runtime	partial	thr.exit	The thread ends normally through the system, but the thread object and its 16 MiB side stack are not freed (no detach hook), and a guest-requested thread exit ends the process.
+runtime	partial	thr.fibers	The fiber start routine is a reverse stub, but the runtime's side stack and entry chain are per thread, not per fiber; a switch while two fibers are inside lifted calls would share one side stack. No corpus program.
+runtime	partial	thr.suspend	The system stops the host thread and reports host registers, not guest registers.
+runtime	partial	thr.preempt	The host scheduler preempts at any instruction; the runtime's own preemption check is off (budget unlimited), which matters only for guest-visible timing.
+runtime	partial	ldr.imports	The loader binds every import to the real DLL. An import by ordinal is not entered in the callback table (named imports only), so a guest function passed through an ordinal-imported system function is not turned into a stub.
+runtime	partial	ldr.delay	Own DLLs named by the delay table are imported with the program, and the guest's lifted helper loads the rest through LoadLibrary and GetProcAddress; no corpus program uses delay loading.
+runtime	partial	ldr.reloc	The image keeps its preferred base with ASLR flags cleared and the loader relocates through the merged .reloc, but lifted code has absolute addresses, so an image the loader must move is not supported.
+runtime	partial	ldr.getprocaddress	A name result is mapped to the callback table. An ordinal result and LdrGetProcedureAddress are forwarded without a mapping, so a callback argument of that function is not translated.
+runtime	partial	ldr.dll-notify	Not in the callback table: the guest callback is passed raw (safety net).
+runtime	partial	ldr.own-headers	The loaded headers are the merged host PE's: the section count, import, exception and relocation directories, and code section permissions differ from the original; a program that walks its own headers sees those.
+runtime	partial	ldr.jit	On an x86-64 host the code runs natively and its calls into lifted functions go through the safety net; it is never lifted, so it runs unlifted and not on a non-x86 host. Design: .work/design/guest-jit.md.
+runtime	partial	ldr.dynamic-functiontable	The callback is a reverse stub; the unwind data of run-time code is whatever the program registers, and nothing lifts the code it describes.
+runtime	partial	rtl.createuserthread rtl.timers	Not in the callback table; the guest routine is passed raw (safety net).

@@ -1,0 +1,5 @@
+# title: PlayStation 5 public conformance suites
+# source: public search, 2026-12-07
+# scope: Public tests with a known answer for the PS5 kernel, libraries or GPU. None is known. None is wired.
+suite	source	license	status	runs	results	note
+none known	no public PS5 test suite found, 2026-12-07		missing	no public suite		no public known-answer tests for the PS5 kernel, libraries or AGC; RDNA 2 shader instructions have none either

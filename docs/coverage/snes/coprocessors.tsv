@@ -1,0 +1,307 @@
+# title: SNES cartridge enhancement chips: one row per chip, then each chip's SNES-side I/O registers and, for the pre-programmed uPD77C25 chips, their command set
+# source: fullsnes (nocash), https://problemkaputt.de/fullsnes.htm, retrieved 2026-12-07 (SNES Cart SA-1 I/O Map, GSU-n I/O Map, CX4 I/O Ports, DSP-n/ST010/ST011 registers and BIOS Functions, ST018, OBC1, S-DD1, SPC7110, S-RTC, Super Gameboy)
+# scope: Chip rows (chip:) for SA-1, GSU-1/MC1, GSU-2, CX4, DSP-1/1A, DSP-1B, DSP-2..4, ST010, ST011, ST018, OBC1, S-DD1, SPC7110 (+RTC-4513), S-RTC and the Super Game Boy ICD2; register rows keyed <chip>:<address> as fullsnes lists them (a 16-bit GSU register pair and a multi-byte CX4 field are one row at its first address; SA-1 BRF expanded to 16 bytes; SGB player ports expanded); DSP-n DR/SR have no fixed address (board-dependent mapping) and are keyed :dr/:sr; DSP-n/ST010/ST011 commands are <chip>:cmd:<n>, without mirrors and entries fullsnes marks unused or unknown (ST011 '?', DSP4 'xxh'). Left out: the chips' own instruction sets (GSU, CX4, uPD77C25, ARM), the ST018 ARM-side ports, undocumented SA-1 $2261/$2262, mirrors and unknown/unused CX4 ranges; MSU-1 is homebrew, not hardware, and Satellaview, X-Band, Nintendo Power, Sufami Turbo, cheat devices and copiers are add-ons, not enhancement chips. No snes guest in relift yet: every entry is missing.
+id	name	group
+chip:sa1	SA-1 (programmable 65C816 CPU, aka Super Accelerator)	sa1
+chip:gsu1	GSU-1 / MC1 (Super FX, Mario Chip) programmable RISC CPU	gsu
+chip:gsu2	GSU-2 (Super FX 2) programmable RISC CPU	gsu
+chip:cx4	Capcom CX4 (programmable RISC CPU)	cx4
+chip:dsp1	DSP-1 / DSP-1A (NEC uPD77C25)	dspn
+chip:dsp1b	DSP-1B (NEC uPD77C25, bug-fixed DSP-1)	dspn
+chip:dsp2	DSP-2 (NEC uPD77C25)	dspn
+chip:dsp3	DSP-3 (NEC uPD77C25)	dspn
+chip:dsp4	DSP-4 (NEC uPD77C25)	dspn
+chip:st010	Seta ST010 (extended NEC uPD77C25)	st01x
+chip:st011	Seta ST011 (extended NEC uPD77C25)	st01x
+chip:st018	Seta ST018 (pre-programmed ARM CPU)	st018
+chip:obc1	OBC1 (OBJ Controller)	obc1
+chip:sdd1	S-DD1 (Data Decompressor)	sdd1
+chip:spc7110	SPC7110 (Data Decompressor)	spc7110
+chip:rtc4513	RTC-4513 Real Time Clock (on SPC7110 boards)	spc7110
+chip:srtc	S-RTC (Realtime Clock)	srtc
+chip:sgb	Super Game Boy (ICD2 chip)	sgb
+sa1:0x2200	CCNT - SA-1 CPU Control [SNES side]	sa1.write
+sa1:0x2201	SIE - SNES CPU Int Enable [SNES side]	sa1.write
+sa1:0x2202	SIC - SNES CPU Int Clear [SNES side]	sa1.write
+sa1:0x2203	CRV - SA-1 CPU Reset Vector Lsb [SNES side]	sa1.write
+sa1:0x2204	CRV - SA-1 CPU Reset Vector Msb [SNES side]	sa1.write
+sa1:0x2205	CNV - SA-1 CPU NMI Vector Lsb [SNES side]	sa1.write
+sa1:0x2206	CNV - SA-1 CPU NMI Vector Msb [SNES side]	sa1.write
+sa1:0x2207	CIV - SA-1 CPU IRQ Vector Lsb [SNES side]	sa1.write
+sa1:0x2208	CIV - SA-1 CPU IRQ Vector Msb [SNES side]	sa1.write
+sa1:0x2209	SCNT - SNES CPU Control [SA-1 side]	sa1.write
+sa1:0x220A	CIE - SA-1 CPU Int Enable [SA-1 side]	sa1.write
+sa1:0x220B	CIC - SA-1 CPU Int Clear [SA-1 side]	sa1.write
+sa1:0x220C	SNV - SNES CPU NMI Vector Lsb [SA-1 side]	sa1.write
+sa1:0x220D	SNV - SNES CPU NMI Vector Msb [SA-1 side]	sa1.write
+sa1:0x220E	SIV - SNES CPU IRQ Vector Lsb [SA-1 side]	sa1.write
+sa1:0x220F	SIV - SNES CPU IRQ Vector Msb [SA-1 side]	sa1.write
+sa1:0x2210	TMC - H/V Timer Control [SA-1 side]	sa1.write
+sa1:0x2211	CTR - SA-1 CPU Timer Restart [SA-1 side]	sa1.write
+sa1:0x2212	HCNT - Set H-Count Lsb [SA-1 side]	sa1.write
+sa1:0x2213	HCNT - Set H-Count Msb [SA-1 side]	sa1.write
+sa1:0x2214	VCNT - Set V-Count Lsb [SA-1 side]	sa1.write
+sa1:0x2215	VCNT - Set V-Count Msb [SA-1 side]	sa1.write
+sa1:0x2220	CXB - MMC Bank C - Hirom C0h-CFh / LoRom 00h-1Fh [SNES side]	sa1.write
+sa1:0x2221	DXB - MMC Bank D - Hirom D0h-DFh / LoRom 20h-3Fh [SNES side]	sa1.write
+sa1:0x2222	EXB - MMC Bank E - Hirom E0h-EFh / LoRom 80h-9Fh [SNES side]	sa1.write
+sa1:0x2223	FXB - MMC Bank F - Hirom F0h-FFh / LoRom A0h-BFh [SNES side]	sa1.write
+sa1:0x2224	BMAPS - SNES CPU BW-RAM Mapping to 6000h-7FFFh [SNES side]	sa1.write
+sa1:0x2225	BMAP - SA-1 CPU BW-RAM Mapping to 6000h-7FFFh [SA-1 side]	sa1.write
+sa1:0x2226	SBWE - SNES CPU BW-RAM Write Enable [SNES side]	sa1.write
+sa1:0x2227	CBWE - SA-1 CPU BW-RAM Write Enable [SA-1 side]	sa1.write
+sa1:0x2228	BWPA - BW-RAM Write-Protected Area [SNES side]	sa1.write
+sa1:0x2229	SIWP - SNES I-RAM Write-Protection [SNES side]	sa1.write
+sa1:0x222A	CIWP - SA-1 I-RAM Write-Protection [SA-1 side]	sa1.write
+sa1:0x2230	DCNT - DMA Control [SA-1 side]	sa1.write
+sa1:0x2231	CDMA - Character Conversion DMA Parameters [Both side]	sa1.write
+sa1:0x2232	SDA - DMA Source Device Start Address Lsb [Both side]	sa1.write
+sa1:0x2233	SDA - DMA Source Device Start Address Mid [Both side]	sa1.write
+sa1:0x2234	SDA - DMA Source Device Start Address Msb [Both side]	sa1.write
+sa1:0x2235	DDA - DMA Dest Device Start Address Lsb [Both side]	sa1.write
+sa1:0x2236	DDA - DMA Dest Device Start Address Mid (Start/I-RAM) [Both side]	sa1.write
+sa1:0x2237	DDA - DMA Dest Device Start Address Msb (Start/BW-RAM) [Both side]	sa1.write
+sa1:0x2238	DTC - DMA Terminal Counter Lsb [SA-1 side]	sa1.write
+sa1:0x2239	DTC - DMA Terminal Counter Msb [SA-1 side]	sa1.write
+sa1:0x223F	BBF - BW-RAM Bit Map Format for 600000h-6FFFFFh [SA-1 side]	sa1.write
+sa1:0x2240	BRF0 - Bit Map Register File byte 0	sa1.write
+sa1:0x2241	BRF1 - Bit Map Register File byte 1	sa1.write
+sa1:0x2242	BRF2 - Bit Map Register File byte 2	sa1.write
+sa1:0x2243	BRF3 - Bit Map Register File byte 3	sa1.write
+sa1:0x2244	BRF4 - Bit Map Register File byte 4	sa1.write
+sa1:0x2245	BRF5 - Bit Map Register File byte 5	sa1.write
+sa1:0x2246	BRF6 - Bit Map Register File byte 6	sa1.write
+sa1:0x2247	BRF7 - Bit Map Register File byte 7	sa1.write
+sa1:0x2248	BRF8 - Bit Map Register File byte 8	sa1.write
+sa1:0x2249	BRF9 - Bit Map Register File byte 9	sa1.write
+sa1:0x224A	BRF10 - Bit Map Register File byte 10	sa1.write
+sa1:0x224B	BRF11 - Bit Map Register File byte 11	sa1.write
+sa1:0x224C	BRF12 - Bit Map Register File byte 12	sa1.write
+sa1:0x224D	BRF13 - Bit Map Register File byte 13	sa1.write
+sa1:0x224E	BRF14 - Bit Map Register File byte 14	sa1.write
+sa1:0x224F	BRF15 - Bit Map Register File byte 15	sa1.write
+sa1:0x2250	MCNT - Arithmetic Control [SA-1 side]	sa1.write
+sa1:0x2251	MA - Arithmetic Param A Lsb (Multiplicand/Dividend) [SA-1 side]	sa1.write
+sa1:0x2252	MA - Arithmetic Param A Msb (Multiplicand/Dividend) [SA-1 side]	sa1.write
+sa1:0x2253	MB - Arithmetic Param B Lsb (Multiplier/Divisor) [SA-1 side]	sa1.write
+sa1:0x2254	MB - Arithmetic Param B Msb (Multiplier/Divisor)/Start [SA-1 side]	sa1.write
+sa1:0x2258	VBD - Variable-Length Bit Processing [SA-1 side]	sa1.write
+sa1:0x2259	VDA - Var-Length Bit Game Pak ROM Start Address Lsb [SA-1 side]	sa1.write
+sa1:0x225A	VDA - Var-Length Bit Game Pak ROM Start Address Mid [SA-1 side]	sa1.write
+sa1:0x225B	VDA - Var-Length Bit Game Pak ROM Start Address Msb & Kick [SA-1 side]	sa1.write
+sa1:0x2300	SFR - SNES CPU Flag Read [SNES side]	sa1.read
+sa1:0x2301	CFR - SA-1 CPU Flag Read [SA-1 side]	sa1.read
+sa1:0x2302	HCR - H-Count Read Lsb / Do Latching [SA-1 side]	sa1.read
+sa1:0x2303	HCR - H-Count Read Msb [SA-1 side]	sa1.read
+sa1:0x2304	VCR - V-Count Read Lsb [SA-1 side]	sa1.read
+sa1:0x2305	VCR - V-Count Read Msb [SA-1 side]	sa1.read
+sa1:0x2306	MR - Arithmetic Result, bit0-7 (Sum/Product/Quotient) [SA-1 side]	sa1.read
+sa1:0x2307	MR - Arithmetic Result, bit8-15 (Sum/Product/Quotient) [SA-1 side]	sa1.read
+sa1:0x2308	MR - Arithmetic Result, bit16-23 (Sum/Product/Remainder) [SA-1 side]	sa1.read
+sa1:0x2309	MR - Arithmetic Result, bit24-31 (Sum/Product/Remainder) [SA-1 side]	sa1.read
+sa1:0x230A	MR - Arithmetic Result, bit32-39 (Sum) [SA-1 side]	sa1.read
+sa1:0x230B	OF - Arithmetic Overflow Flag [SA-1 side]	sa1.read
+sa1:0x230C	VDP - Variable-Length Data Read Port Lsb [SA-1 side]	sa1.read
+sa1:0x230D	VDP - Variable-Length Data Read Port Msb [SA-1 side]	sa1.read
+sa1:0x230E	VC - Version Code Register [SNES side]	sa1.read
+gsu:0x3000	R0 - Default source/destination register (Sreg/Dreg)	gsu.io
+gsu:0x3002	R1 - PLOT opcode: X coordinate (0000h on reset)	gsu.io
+gsu:0x3004	R2 - PLOT opcode: Y coordinate (0000h on reset)	gsu.io
+gsu:0x3006	R3 - General purpose	gsu.io
+gsu:0x3008	R4 - LMULT opcode: lower 16bits of result	gsu.io
+gsu:0x300A	R5 - General purpose	gsu.io
+gsu:0x300C	R6 - LMULT and FMULT opcodes: multiplier	gsu.io
+gsu:0x300E	R7 - MERGE opcode	gsu.io
+gsu:0x3010	R8 - MERGE opcode	gsu.io
+gsu:0x3012	R9 - General purpose	gsu.io
+gsu:0x3014	R10 - General purpose (conventionally stack pointer)	gsu.io
+gsu:0x3016	R11 - LINK opcode: destination	gsu.io
+gsu:0x3018	R12 - LOOP opcode: counter	gsu.io
+gsu:0x301A	R13 - LOOP opcode: address	gsu.io
+gsu:0x301C	R14 - GETxx opcodes: Game Pak ROM Address Pointer	gsu.io
+gsu:0x301E	R15 - Program Counter, writing MSB starts GSU operation	gsu.io
+gsu:0x3030	SFR - Status/Flag Register (Bit1-5: R/W)	gsu.io
+gsu:0x3033	BRAMR - Back-up RAM Register	gsu.io
+gsu:0x3034	PBR - Program Bank Register (8bit, bank 00h..FFh)	gsu.io
+gsu:0x3036	ROMBR - Game Pak ROM Bank Register (8bit, bank 00h..FFh)	gsu.io
+gsu:0x3037	CFGR - Config Register	gsu.io
+gsu:0x3038	SCBR - Screen Base Register (8bit, in 1Kbyte units)	gsu.io
+gsu:0x3039	CLSR - Clock Select Register	gsu.io
+gsu:0x303A	SCMR - Screen Mode Register	gsu.io
+gsu:0x303B	VCR - Version Code Register	gsu.io
+gsu:0x303C	RAMBR - Game Pak RAM Bank Register (1bit, bank 70h/71h)	gsu.io
+gsu:0x303E	CBR - Cache Base Register (in upper 12bit; lower 4bit=unused)	gsu.io
+gsu:0x3100	Cache RAM ($3100-$32FF)	gsu.io
+cx4:0x6000	CX4RAM (3Kbytes) ($6000-$6BFF)	cx4.io
+cx4:0x7F40	DMA source, 24bit SNES LoROM address ($7F40-$7F42)	cx4.io
+cx4:0x7F43	DMA length, 16bit, in bytes (eg. 0800h = 2Kbytes) ($7F43-$7F44)	cx4.io
+cx4:0x7F45	DMA destination, 16bit in CX4RAM (6000h = 1st byte) ($7F45-$7F46)	cx4.io
+cx4:0x7F47	DMA start (write 00h to transfer direction SNES-to-CX4)	cx4.io
+cx4:0x7F48	Unknown "toggle" (set to 00h/01h, maybe cache load/on/off?)	cx4.io
+cx4:0x7F49	Program ROM Base, 24bit LoROM addr (028000h in Mega Man) ($7F49-$7F4B)	cx4.io
+cx4:0x7F4C	Unknown (set to 00h or 01h) soft_reset? maybe flush_cache?	cx4.io
+cx4:0x7F4D	Program ROM Instruction Page (PC/200h) ($7F4D-$7F4E)	cx4.io
+cx4:0x7F4F	Program ROM Instruction Pointer (PC/2), starts execution	cx4.io
+cx4:0x7F50	Unknown, set to 0144h (maybe config flags or waitstates?) ($7F50-$7F51)	cx4.io
+cx4:0x7F52	Unknown (set to 00h) hard_reset? maybe force stop?	cx4.io
+cx4:0x7F5E	Status (bit6=busy, set upon [7F47],[7F48],[7F4F] writes)	cx4.io
+cx4:0x7F6A	SNES NMI Vector [FFEA..FFEB] ($7F6A-$7F6B)	cx4.io
+cx4:0x7F6E	SNES IRQ Vector [FFEE..FFEF] ($7F6E-$7F6F)	cx4.io
+cx4:0x7F80	Sixteen 24bit CX4 registers (R0..R15, at 7F80h+N*3) ($7F80-$7FAF)	cx4.io
+dsp1:dr	DR - Data Register (parallel I/O, 8/16 bit)	dsp1.io
+dsp1:sr	SR - Status Register	dsp1.io
+dsp2:dr	DR - Data Register (parallel I/O, 8/16 bit)	dsp2.io
+dsp2:sr	SR - Status Register	dsp2.io
+dsp3:dr	DR - Data Register (parallel I/O, 8/16 bit)	dsp3.io
+dsp3:sr	SR - Status Register	dsp3.io
+dsp4:dr	DR - Data Register (parallel I/O, 8/16 bit)	dsp4.io
+dsp4:sr	SR - Status Register	dsp4.io
+st010:dr	DR - Data Register (bank 60h-6xh:0000h)	st010.io
+st010:sr	SR - Status Register (bank 60h-6xh:0001h)	st010.io
+st010:ram	On-chip battery-backed RAM (banks 68h-6Fh:0000h-0FFFh)	st010.io
+st011:dr	DR - Data Register (bank 60h-6xh:0000h)	st011.io
+st011:sr	SR - Status Register (bank 60h-6xh:0001h)	st011.io
+st011:ram	On-chip battery-backed RAM (banks 68h-6Fh:0000h-0FFFh)	st011.io
+dsp1:cmd:0x00	16-bit Multiplication	dsp1.cmd
+dsp1:cmd:0x10	Inverse Calculation	dsp1.cmd
+dsp1:cmd:0x20	16-bit Multiplication	dsp1.cmd
+dsp1:cmd:0x01	Set Attitude A	dsp1.cmd
+dsp1:cmd:0x11	Set Attitude B	dsp1.cmd
+dsp1:cmd:0x21	Set Attitude C	dsp1.cmd
+dsp1:cmd:0x02	Projection Parameter Setting	dsp1.cmd
+dsp1:cmd:0x03	Convert from Object to Global Coordinate A	dsp1.cmd
+dsp1:cmd:0x13	Convert from Object to Global Coordinate B	dsp1.cmd
+dsp1:cmd:0x23	Convert from Object to Global Coordinate C	dsp1.cmd
+dsp1:cmd:0x04	Trigonometric Calculation	dsp1.cmd
+dsp1:cmd:0x14	3D Angle Rotation	dsp1.cmd
+dsp1:cmd:0x06	Object Projection Calculation	dsp1.cmd
+dsp1:cmd:0x08	Vector Size Calculation	dsp1.cmd
+dsp1:cmd:0x18	Vector Size Comparison	dsp1.cmd
+dsp1:cmd:0x28	Vector Absolute Value Calculation (bugged) (fixed in DSP1B)	dsp1.cmd
+dsp1:cmd:0x38	Vector Size Comparison	dsp1.cmd
+dsp1:cmd:0x0A	Raster Data Calculation	dsp1.cmd
+dsp1:cmd:0x0B	Calculation of Inner Product with the Forward Attitude A and a Vector	dsp1.cmd
+dsp1:cmd:0x1B	Calculation of Inner Product with the Forward Attitude B and a Vector	dsp1.cmd
+dsp1:cmd:0x2B	Calculation of Inner Product with the Forward Attitude C and a Vector	dsp1.cmd
+dsp1:cmd:0x0C	2D Coordinate Rotation	dsp1.cmd
+dsp1:cmd:0x1C	3D Coordinate Rotation	dsp1.cmd
+dsp1:cmd:0x0D	Convert from Global to Object Coordinate A	dsp1.cmd
+dsp1:cmd:0x1D	Convert from Global to Object Coordinate B	dsp1.cmd
+dsp1:cmd:0x2D	Convert from Global to Object Coordinate C	dsp1.cmd
+dsp1:cmd:0x0E	Coordinate Calculation of a selected point on the Screen	dsp1.cmd
+dsp1:cmd:0x0F	Test Memory Test	dsp1.cmd
+dsp1:cmd:0x1F	Test Transfer DATA ROM	dsp1.cmd
+dsp1:cmd:0x2F	Test ROM Version (0100h=DSP1/DSP1A, 0101h=DSP1B)	dsp1.cmd
+dsp2:cmd:0x01	Convert Bitmap to Bitplane Tile	dsp2.cmd
+dsp2:cmd:0x03	Set Transparent Color	dsp2.cmd
+dsp2:cmd:0x05	Replace Bitmap using Transparent Color	dsp2.cmd
+dsp2:cmd:0x06	Reverse Bitmap	dsp2.cmd
+dsp2:cmd:0x07	Add	dsp2.cmd
+dsp2:cmd:0x08	Subtract	dsp2.cmd
+dsp2:cmd:0x09	Multiply (bugged) (used in Dungeon Master japanese/v1.0)	dsp2.cmd
+dsp2:cmd:0x0D	Scale Bitmap	dsp2.cmd
+dsp2:cmd:0x0F	Process Command (dummy NOP command for re-synchronisation)	dsp2.cmd
+dsp3:cmd:0x02	Unknown	dsp3.cmd
+dsp3:cmd:0x03	Calculate Cell Offset	dsp3.cmd
+dsp3:cmd:0x06	Set Board Dimensions	dsp3.cmd
+dsp3:cmd:0x07	Calculate Adjacent Cell	dsp3.cmd
+dsp3:cmd:0x18	Convert Bitmap to Bitplane	dsp3.cmd
+dsp3:cmd:0x38	Decode Shannon-Fano Bitstream (USF1 bit in SR register = direction)	dsp3.cmd
+dsp3:cmd:0x1E	Calculate Path of Least Travel	dsp3.cmd
+dsp3:cmd:0x3E	Set Start Cell	dsp3.cmd
+dsp3:cmd:0x0F	Test Memory Test	dsp3.cmd
+dsp3:cmd:0x1F	Test Transfer DATA ROM	dsp3.cmd
+dsp3:cmd:0x2F	Test ROM Version (0300h=DSP3)	dsp3.cmd
+dsp4:cmd:0x13	Test Transfer DATA ROM	dsp4.cmd
+dsp4:cmd:0x14	Test ROM Version (0400h=DSP4)	dsp4.cmd
+st010:cmd:0x00	Set RAM[0010h]=0000h	st010.cmd
+st010:cmd:0x01	Unknown Command	st010.cmd
+st010:cmd:0x02	Sort Driver Placements	st010.cmd
+st010:cmd:0x03	2D Coordinate Scale	st010.cmd
+st010:cmd:0x04	Unknown Command	st010.cmd
+st010:cmd:0x05	Simulated Driver Coordinate Calculation	st010.cmd
+st010:cmd:0x06	Multiply	st010.cmd
+st010:cmd:0x07	Raster Data Calculation	st010.cmd
+st010:cmd:0x08	2D Coordinate Rotation	st010.cmd
+st011:cmd:0xF1	Selftest1 ?	st011.cmd
+st011:cmd:0xF2	Selftest2 ?	st011.cmd
+st011:cmd:0xF3	Dump Data ROM (bugged, doesn't work due to wrong loop address)	st011.cmd
+st018:0x3800	R: Data to SNES (reset STAT.0 and get latched data-from-arm)	st018.io
+st018:0x3802	R: Ack Flag (reset STAT.2 and get dummy data?) / W: Data from SNES (set STAT.3 and latch data-from-snes)	st018.io
+st018:0x3804	R: Status (get STAT) / W: Reset ARM (00h=Normal, 01h=HardReset, FFh=SoftReset?)	st018.io
+obc1:0x7FF0	OAM Xloc = [Base+Index*4+0]	obc1.io
+obc1:0x7FF1	OAM Yloc = [Base+Index*4+1]	obc1.io
+obc1:0x7FF2	OAM Tile = [Base+Index*4+2]	obc1.io
+obc1:0x7FF3	OAM Attr = [Base+Index*4+3]	obc1.io
+obc1:0x7FF4	OAM Bits = [Base+Index/4+200h].Bit((Index AND 3)*2+0..1)	obc1.io
+obc1:0x7FF5	Base for 220h-byte region (bit0: 0=7C00h, 1=7800h)	obc1.io
+obc1:0x7FF6	Index (OBJ Number) (0..127)	obc1.io
+obc1:0x7FF7	Unknown (set to 00h or 0Ah) (maybe SRAM vs I/O mode select)	obc1.io
+sdd1:0x4800	DMA Enable 1 (bit0..7 = DMA 0..7) (unchanged after DMA)	sdd1.io
+sdd1:0x4801	DMA Enable 2 (bit0..7 = DMA 0..7) (automatically cleared after DMA)	sdd1.io
+sdd1:0x4802	Unknown	sdd1.io
+sdd1:0x4803	Unknown	sdd1.io
+sdd1:0x4804	ROM Bank for C00000h-CFFFFFh (in 1MByte units)	sdd1.io
+sdd1:0x4805	ROM Bank for D00000h-DFFFFFh (in 1MByte units)	sdd1.io
+sdd1:0x4806	ROM Bank for E00000h-EFFFFFh (in 1MByte units)	sdd1.io
+sdd1:0x4807	ROM Bank for F00000h-FFFFFFh (in 1MByte units)	sdd1.io
+spc7110:0x4800	Decompressed Data Read	spc7110.io
+spc7110:0x4801	Compressed Data ROM Directory Base, bit0-7	spc7110.io
+spc7110:0x4802	Compressed Data ROM Directory Base, bit8-15	spc7110.io
+spc7110:0x4803	Compressed Data ROM Directory Base, bit16-23	spc7110.io
+spc7110:0x4804	Compressed Data ROM Directory Index	spc7110.io
+spc7110:0x4805	Decompressed Data RAM Target Offset, bit0-7	spc7110.io
+spc7110:0x4806	Decompressed Data RAM Target Offset, bit8-15	spc7110.io
+spc7110:0x4807	Unknown ("DMA Channel for Decompression")	spc7110.io
+spc7110:0x4808	Unknown ("C r/w option, unknown")	spc7110.io
+spc7110:0x4809	Decompressed Data Length Counter, bit0-7	spc7110.io
+spc7110:0x480A	Decompressed Data Length Counter, bit8-15	spc7110.io
+spc7110:0x480B	Unknown ("Decompression Mode")	spc7110.io
+spc7110:0x480C	Decompression Status (bit7: 0=Busy/Inactive, 1=Ready/DataAvailable)	spc7110.io
+spc7110:0x4810	Data ROM Read from [Base] or [Base+Offs], and increase Base or Offs	spc7110.io
+spc7110:0x4811	Data ROM Base, bit0-7	spc7110.io
+spc7110:0x4812	Data ROM Base, bit8-15	spc7110.io
+spc7110:0x4813	Data ROM Base, bit16-23 (R/W)	spc7110.io
+spc7110:0x4814	Data ROM Offset, bit0-7	spc7110.io
+spc7110:0x4815	Data ROM Offset, bit8-15	spc7110.io
+spc7110:0x4816	Data ROM Step, bit0-7	spc7110.io
+spc7110:0x4817	Data ROM Step, bit8-15	spc7110.io
+spc7110:0x4818	Data ROM Mode	spc7110.io
+spc7110:0x481A	Data ROM Read from [Base+Offset], and optionally set Base=Base+Offs	spc7110.io
+spc7110:0x4820	Dividend, Bit0-7 / Multiplicand, Bit0-7	spc7110.io
+spc7110:0x4821	Dividend, Bit8-15 / Multiplicand, Bit8-15	spc7110.io
+spc7110:0x4822	Dividend, Bit16-23	spc7110.io
+spc7110:0x4823	Dividend, Bit24-31	spc7110.io
+spc7110:0x4824	Multiplier, Bit0-7	spc7110.io
+spc7110:0x4825	Multiplier, Bit8-15, Start Multiply on write to this register	spc7110.io
+spc7110:0x4826	Divisor, Bit0-7	spc7110.io
+spc7110:0x4827	Divisor, Bit8-15, Start Division on write to this register	spc7110.io
+spc7110:0x4828	Multiply/Divide Result, Bit0-7	spc7110.io
+spc7110:0x4829	Multiply/Divide Result, Bit8-15	spc7110.io
+spc7110:0x482A	Multiply/Divide Result, Bit16-23	spc7110.io
+spc7110:0x482B	Multiply/Divide Result, Bit24-31	spc7110.io
+spc7110:0x482C	Divide Remainder, Bit0-7	spc7110.io
+spc7110:0x482D	Divide Remainder, Bit8-15	spc7110.io
+spc7110:0x482E	Multiply/Divide Reset	spc7110.io
+spc7110:0x482F	Multiply/Divide Status (bit7: 0=Ready, 1=Busy)	spc7110.io
+spc7110:0x4830	SRAM Chip Enable/Disable (bit7: 0=Disable, 1=Enable)	spc7110.io
+spc7110:0x4831	Data ROM Bank for D00000h-DFFFFFh (1MByte, using HiROM mapping)	spc7110.io
+spc7110:0x4832	Data ROM Bank for E00000h-EFFFFFh (1MByte, using HiROM mapping)	spc7110.io
+spc7110:0x4833	Data ROM Bank for F00000h-FFFFFFh (1MByte, using HiROM mapping)	spc7110.io
+spc7110:0x4834	SRAM Bank Mapping?, workings unknown	spc7110.io
+spc7110:0x4840	RTC Chip Enable/Disable (bit0: 0=Disable, 1=Enable)	spc7110.rtc
+spc7110:0x4841	RTC Command/Index/Data Port	spc7110.rtc
+spc7110:0x4842	RTC Ready Status	spc7110.rtc
+srtc:0x2800	S-RTC Read (R)	srtc.io
+srtc:0x2801	S-RTC Write (W)	srtc.io
+sgb:0x6000	LCD Character Row and Buffer Write-Row (R)	sgb.io
+sgb:0x6001	Character Buffer Read Row Select (W)	sgb.io
+sgb:0x6002	16-Byte Packet Available Flag (R)	sgb.io
+sgb:0x6003	Reset/Multiplayer/Speed Control (W)	sgb.io
+sgb:0x6004	Controller Data for Player 1 (W)	sgb.io
+sgb:0x6005	Controller Data for Player 2 (W)	sgb.io
+sgb:0x6006	Controller Data for Player 3 (W)	sgb.io
+sgb:0x6007	Controller Data for Player 4 (W)	sgb.io
+sgb:0x600F	Chip Version (R)	sgb.io
+sgb:0x7000	16-byte Command Packet (R) ($7000-$700F)	sgb.io
+sgb:0x7800	Character Buffer Data (R)	sgb.io
