@@ -362,6 +362,53 @@ pub fn vertex(c: &Config) -> Result<Vec<u32>, Unsupported> {
         let w = g.e(op::F_NEGATE, f, &[pv[2]]);
         (x, y, z, w)
     };
+    // The rasterizer takes screen positions in 1/16 pixels (rounded) and
+    // tests coverage 9/16 of a pixel right of and below each pixel's
+    // corner (top-left fill rule); Vulkan tests at 8/16. So the position
+    // snaps to 1/16 and moves 1/16 up and left. Attributes are read at the
+    // moved triangle's pixel centre: reading them 1/16 up and left instead
+    // (InterpolateAtOffset) measured worse against Dolphin's software
+    // renderer (sweep 805 vs 807 cells, lesson10 0.55 vs 0.34), so the
+    // exact attribute sample point is still open. EFB x = x/w * xscale +
+    // xorig - the scissor offset (BP 0x59, halved).
+    let (cx, cy) = {
+        let off = g.reg_c(REGS_BP + 0x59);
+        let m = g.cu(0x3FF);
+        let ten = g.cu(10);
+        let xo = g.e(op::BITWISE_AND, u, &[off, m]);
+        let yo = g.e(op::SHIFT_RIGHT_LOGICAL, u, &[off, ten]);
+        let yo = g.e(op::BITWISE_AND, u, &[yo, m]);
+        let snap = |g: &mut G, c: u32, scale: u16, orig: u16, o: u32| -> u32 {
+            let sc = g.regf_c(scale.into());
+            let or = g.regf_c(orig.into());
+            let o = g.e(op::CONVERT_U_TO_F, f, &[o]);
+            let two = g.cf(2.0);
+            let o = g.fbin(op::F_MUL, o, two);
+            let or = g.fbin(op::F_SUB, or, o);
+            let n = g.fbin(op::F_DIV, c, cw);
+            let s = g.fbin(op::F_MUL, n, sc);
+            let s = g.fbin(op::F_ADD, s, or);
+            let k16 = g.cf(16.0);
+            let h = g.cf(0.5);
+            let s16 = g.fbin(op::F_MUL, s, k16);
+            let s16 = g.fbin(op::F_ADD, s16, h);
+            let s16 = g.ext(f, glsl::FLOOR, &[s16]);
+            let one = g.cf(1.0);
+            let s16 = g.fbin(op::F_SUB, s16, one);
+            let s = g.fbin(op::F_DIV, s16, k16);
+            let n2 = g.fbin(op::F_SUB, s, or);
+            let n2 = g.fbin(op::F_DIV, n2, sc);
+            let c2 = g.fbin(op::F_MUL, n2, cw);
+            // Only in front of the eye: the clipper handles the rest.
+            let z = g.cf(0.0);
+            let front = g.e(op::F_ORD_GREATER_THAN, g.b, &[cw, z]);
+            g.e(op::SELECT, f, &[front, c2, c])
+        };
+        (
+            snap(&mut g, cx, 0x101A, 0x101D, xo),
+            snap(&mut g, cy, 0x101B, 0x101E, yo),
+        )
+    };
     let zr = g.regf_c(0x101C);
     let far = g.regf_c(0x101F);
     let a = g.fbin(op::F_MUL, far, cw);
