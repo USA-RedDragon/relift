@@ -8,6 +8,7 @@
  */
 #include "am.h"
 #include "vi.h"
+#include <relift/window.h>
 
 #include "srv_link.h"
 
@@ -136,6 +137,12 @@ void vi_script_frame(uint64_t n)
         unfocused = held;
         rl_am_set_focus(!held);
     }
+    /* console.close: the window is closed (or Leave game chosen) when it rises: the same event as the window's X. */
+    static bool closed;
+    bool close_held = rl_ports_script_value("console", "close", &v) && v > 0.5f;
+    if (close_held && !closed)
+        rl_window_emit(NULL, RL_WINDOW_CLOSE);
+    closed = close_held;
 }
 
 uint64_t vi_vsync_tick(int64_t t)
