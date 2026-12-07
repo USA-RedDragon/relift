@@ -363,7 +363,7 @@ fn corpus_half(half: usize) {
         return;
     }
     let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../guests/linux/guest/corpus");
-    let root = tiny::scratch("e2e-linux-corpus");
+    let root = tiny::scratch(&format!("e2e-linux-corpus-{half}"));
     std::fs::create_dir_all(&root).expect("the scratch dir is creatable");
     let programs = root.join("programs");
     let status = relift_proc::command("sh")
