@@ -536,9 +536,15 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-wiiu",
-        why: "the Wii U guest: Cafe OS RPX programs over the RPX reader and the PowerPC frontend (Espresso, a 750CL)",
-        normal: &["relift-cpu-ppc", "relift-wiiu-formats"],
-        dev: NONE,
+        why: "the Wii U guest: an RPX lifted and emitted as one unit over the RPX reader, discovery, the C emitter and the PowerPC frontend (Espresso, a 750CL)",
+        normal: &[
+            "relift-analyze",
+            "relift-cpu-ppc",
+            "relift-emit",
+            "relift-guest",
+            "relift-wiiu-formats",
+        ],
+        dev: &["relift-cache", "relift-proc"],
         build: NONE,
     },
     Charter {
