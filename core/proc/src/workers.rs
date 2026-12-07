@@ -86,6 +86,137 @@ pub fn parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Ve
     parallel_with(jobs(), items, f)
 }
 
+/// What the workers of [`ordered_with`] share.
+struct Line<R> {
+    /// The next item to start.
+    next: usize,
+    /// How many results the caller has taken.
+    taken: usize,
+    /// Finished results not yet taken, by item.
+    ready: std::collections::BTreeMap<usize, R>,
+    /// A worker panicked: stop.
+    failed: bool,
+}
+
+/// Marks the line failed when a worker unwinds, so the caller stops waiting.
+struct Unwind<'a, R>(&'a std::sync::Mutex<Line<R>>, &'a std::sync::Condvar);
+
+impl<R> Drop for Unwind<'_, R> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .failed = true;
+            self.1.notify_all();
+        }
+    }
+}
+
+/// Gives `take` the result of `f` for every item of `items`, in order, on
+/// the calling thread, while up to `n` worker threads compute them. A
+/// worker starts an item only while fewer than `ahead` (at least `n`)
+/// items are started and not yet taken, so at most `ahead` results plus
+/// the one `take` has are held at once, whatever the speed of `take`.
+pub fn ordered_with<T: Sync, R: Send>(
+    n: usize,
+    items: &[T],
+    ahead: usize,
+    f: impl Fn(&T) -> R + Sync,
+    mut take: impl FnMut(R),
+) {
+    use std::sync::{Condvar, Mutex, PoisonError};
+    let n = n.min(items.len());
+    if n <= 1 {
+        for item in items {
+            take(f(item));
+        }
+        return;
+    }
+    let ahead = ahead.max(n);
+    let line = Mutex::new(Line {
+        next: 0,
+        taken: 0,
+        ready: std::collections::BTreeMap::new(),
+        failed: false,
+    });
+    let moved = Condvar::new();
+    let lock = || line.lock().unwrap_or_else(PoisonError::into_inner);
+    let (line, moved, f) = (&line, &moved, &f);
+    std::thread::scope(|s| {
+        let work = move || {
+            let _unwind = Unwind(line, moved);
+            loop {
+                let i = {
+                    let mut l = line.lock().unwrap_or_else(PoisonError::into_inner);
+                    while !l.failed && l.next < items.len() && l.next >= l.taken + ahead {
+                        l = moved.wait(l).unwrap_or_else(PoisonError::into_inner);
+                    }
+                    if l.failed || l.next >= items.len() {
+                        return;
+                    }
+                    l.next += 1;
+                    l.next - 1
+                };
+                let r = f(&items[i]);
+                line.lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .ready
+                    .insert(i, r);
+                moved.notify_all();
+            }
+        };
+        let mut started = 0;
+        for _ in 0..n {
+            if std::thread::Builder::new().spawn_scoped(s, work).is_ok() {
+                started += 1;
+            }
+        }
+        if started == 0 {
+            // No thread would start: the caller does the work.
+            let mut l = lock();
+            l.failed = true;
+            let from = l.next;
+            drop(l);
+            for item in &items[from..] {
+                take(f(item));
+            }
+            return;
+        }
+        for i in 0..items.len() {
+            let r = {
+                let mut l = lock();
+                loop {
+                    if let Some(r) = l.ready.remove(&i) {
+                        break Some(r);
+                    }
+                    if l.failed {
+                        break None;
+                    }
+                    l = moved.wait(l).unwrap_or_else(PoisonError::into_inner);
+                }
+                .map(|r| {
+                    l.taken = i + 1;
+                    r
+                })
+            };
+            let Some(r) = r else { return };
+            moved.notify_all();
+            take(r);
+        }
+    });
+}
+
+/// [`ordered_with`] on [`jobs`] threads.
+pub fn ordered<T: Sync, R: Send>(
+    items: &[T],
+    ahead: usize,
+    f: impl Fn(&T) -> R + Sync,
+    take: impl FnMut(R),
+) {
+    ordered_with(jobs(), items, ahead, f, take);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,6 +256,49 @@ mod tests {
         let r = run(4, || 7);
         assert!(!r.is_empty() && r.len() <= 4);
         assert_eq!(run(0, || 1).len(), 1);
+    }
+
+    #[test]
+    fn ordered_takes_in_order_and_holds_at_most_ahead() {
+        use std::sync::atomic::AtomicIsize;
+        for n in [1, 2, 4, 8] {
+            let items: Vec<u64> = (0..300).collect();
+            // Started and not yet taken.
+            let open = AtomicIsize::new(0);
+            let most = AtomicIsize::new(0);
+            let mut got = Vec::new();
+            ordered_with(
+                n,
+                &items,
+                6,
+                |&x| {
+                    let o = open.fetch_add(1, Ordering::SeqCst) + 1;
+                    most.fetch_max(o, Ordering::SeqCst);
+                    std::thread::sleep(std::time::Duration::from_micros(50 + (x % 7) * 30));
+                    x * 3
+                },
+                |r| {
+                    open.fetch_sub(1, Ordering::SeqCst);
+                    std::thread::sleep(std::time::Duration::from_micros(20));
+                    got.push(r);
+                },
+            );
+            assert_eq!(got, items.iter().map(|x| x * 3).collect::<Vec<_>>());
+            // The one `take` holds plus `ahead` started after it.
+            assert!(
+                most.load(Ordering::SeqCst) <= 6.max(n as isize) + 1,
+                "n {n}"
+            );
+        }
+    }
+
+    #[test]
+    fn ordered_passes_a_worker_panic_on() {
+        let items: Vec<u32> = (0..50).collect();
+        let r = std::panic::catch_unwind(|| {
+            ordered_with(4, &items, 4, |&x| assert!(x != 20, "boom"), |()| {});
+        });
+        assert!(r.is_err());
     }
 
     #[test]
