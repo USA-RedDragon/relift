@@ -1580,7 +1580,7 @@ fn stack_frames_follow_a_truncated_stack_through_io_stores() {
         BASE,
         &Toy.preserved(),
         &BTreeSet::new(),
-        Reg(2),
+        (Reg(2), 32),
         &|_| None,
     );
     assert_eq!(
