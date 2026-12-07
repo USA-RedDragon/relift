@@ -20,7 +20,7 @@ use relift_ir::{Block, Flow, Next, Op, Reg};
 use crate::func::Env;
 
 /// A set of registers, by index, as bits.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct Regs(Vec<u64>);
 
 impl Regs {
@@ -98,9 +98,14 @@ pub(crate) struct Plan {
     kept: Vec<Option<(u64, Regs)>>,
     lp_reg: Option<Reg>,
     empty: Regs,
-    /// Whether the guards share slow paths (each of at most
-    /// `SHARED_GUARDS` guards), and what each stores and reloads.
-    shared: Option<(Regs, Regs)>,
+    /// Whether the guards share slow paths, and the classes they share
+    /// them by: what each class stores and reloads. A class holds the
+    /// guards whose instructions start with the same registers dirty, so
+    /// its slow path stores exactly what each of its guards needs stored
+    /// and no guard makes a register live that it does not hold dirty.
+    shared: Option<Vec<(Regs, Regs)>>,
+    /// The class of each instruction with a guard, when they share.
+    class: Vec<usize>,
     /// Whether the sync points [`shares_sync`] picks share slow paths, and
     /// what each stores and reloads.
     shared_sync: Option<(Regs, Regs)>,
@@ -159,10 +164,16 @@ impl Plan {
         &self.empty
     }
 
-    /// The stores and reloads of the slow paths the piece's guards share,
-    /// when they share them.
-    pub(crate) fn shared(&self) -> Option<&(Regs, Regs)> {
-        self.shared.as_ref()
+    /// The stores and reloads of each class of slow paths the piece's
+    /// guards share, when they share them.
+    pub(crate) fn shared(&self) -> Option<&[(Regs, Regs)]> {
+        self.shared.as_deref()
+    }
+
+    /// The class of the slow path the guards of the instruction at `pc`
+    /// share ([`Plan::shared`]).
+    pub(crate) fn class(&self, pc: u64) -> usize {
+        self.at.get(&pc).map_or(0, |&k| self.class[k])
     }
 
     /// The stores and reloads of the slow paths the piece's sync points
@@ -234,6 +245,7 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
         lp_reg,
         empty,
         shared: None,
+        class: vec![0; pcs.len()],
         shared_sync: None,
     };
     let blocks: Vec<Option<&Block>> = pcs.iter().map(|pc| env.blocks.get(pc)).collect();
@@ -278,9 +290,12 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
             }
         }
     }
-    // With more than one guard, the guards jump to one slow path that
-    // stores what any of them may find dirty; each guard then reads all of
-    // it, so those locals hold their values wherever a guard runs.
+    // With more than one guard, the guards jump to slow paths they share,
+    // one per set of registers dirty where their instructions start: each
+    // stores that set, which its guards hold in their locals anyway. (One
+    // path storing what any guard may find dirty would make every such
+    // register live at every guard, and so loaded at every entry and
+    // reloaded after every call.)
     let guards: usize = blocks
         .iter()
         .flatten()
@@ -292,13 +307,18 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
         })
         .sum();
     let shared_store = (guards > 1).then(|| {
-        let mut u = p.empty.clone();
+        let mut classes: Vec<Regs> = Vec::new();
+        let mut of: HashMap<&Regs, usize> = HashMap::new();
         for (k, s) in p.shapes.iter().enumerate() {
             if s.guard {
-                u.union(&p.dirty_in[k]);
+                let c = *of.entry(&p.dirty_in[k]).or_insert_with(|| {
+                    classes.push(p.dirty_in[k].clone());
+                    classes.len() - 1
+                });
+                p.class[k] = c;
             }
         }
-        u
+        classes
     });
     // Likewise, with more than one sync point picked, they jump to one slow
     // path that stores what any of them may find dirty after its writes.
@@ -351,7 +371,7 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
             }
             let mut live = s.gets.with(&end.without(&s.sets));
             if s.guard {
-                live.union(shared_store.as_ref().unwrap_or(&p.dirty_in[k]));
+                live.union(&p.dirty_in[k]);
             }
             for &a in &pre[k] {
                 live.union(&p.live_in[a]);
@@ -378,16 +398,19 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
         }
         (u, r)
     });
-    p.shared = shared_store.map(|u| {
-        let mut r = p.empty.clone();
+    p.shared = shared_store.map(|classes| {
+        let mut out: Vec<(Regs, Regs)> =
+            classes.into_iter().map(|u| (u, p.empty.clone())).collect();
         for (k, b) in blocks.iter().enumerate() {
             if let Some(b) = b
                 && p.shapes[k].guard
             {
-                r.union(p.live_at(crate::func::cont(env.alts, pcs[k], b.pc + u64::from(b.len))));
+                let to = crate::func::cont(env.alts, pcs[k], b.pc + u64::from(b.len));
+                let r = p.live_at(to).clone();
+                out[p.class[k]].1.union(&r);
             }
         }
-        (u, r)
+        out
     });
     p
 }

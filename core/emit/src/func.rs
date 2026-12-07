@@ -107,9 +107,10 @@ struct Ctx<'a> {
     written: &'a BTreeSet<Reg>,
     /// The registers the piece has locals for.
     used: &'a BTreeSet<Reg>,
-    /// The slow calls of the guards that share the slow path, with the
-    /// address each continues at and the guard's own address.
-    slow: Vec<(String, u64, u64)>,
+    /// The slow calls of the guards that share slow paths, with the
+    /// address each continues at, the guard's own address and the class of
+    /// slow path it shares ([`Plan::class`]).
+    slow: Vec<(String, u64, u64, usize)>,
     /// The sync points that share slow paths: each one's call and the
     /// statements that go on after it.
     sync_slow: Vec<(String, String)>,
@@ -130,6 +131,12 @@ struct Ctx<'a> {
     resume: bool,
     /// The function's alternatives.
     alts: Option<&'a Expanded>,
+}
+
+/// The label of the slow path that the `n`th guard (from 0) of `class`
+/// shares ([`Plan::class`]): each holds at most [`SHARED_GUARDS`] guards.
+fn slow_label(class: usize, n: usize) -> String {
+    format!("rl_slow{class}_{}", n / SHARED_GUARDS)
 }
 
 /// The C local holding whether hoisted guard register `r` is nonzero.
@@ -1286,33 +1293,35 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
         t.push_str("}\n");
         sizes.insert(pc, t.len() - start);
     }
-    if let Some((store, reload)) = plan.shared() {
+    if let Some(classes) = plan.shared() {
         let slow = std::mem::take(&mut cx.slow);
-        let st = cx.store(store);
-        let rl = cx.reload(reload);
-        let groups = slow.len().div_ceil(SHARED_GUARDS).max(1);
         cx.dirty = Regs::new(regs.len());
-        for g in 0..groups {
-            let ks = g * SHARED_GUARDS..((g + 1) * SHARED_GUARDS).min(slow.len());
-            let _ = writeln!(
-                t,
-                "rl_slow{g}:\n{}    switch (rl_k) {{",
-                Ctx::line(&st, "    ")
-            );
-            for k in ks.clone() {
-                let _ = writeln!(t, "    case {k}: rc = {}; break;", slow[k].0);
+        for (class, (store, reload)) in classes.iter().enumerate() {
+            let st = cx.store(store);
+            let rl = cx.reload(reload);
+            let mine: Vec<usize> = (0..slow.len()).filter(|&k| slow[k].3 == class).collect();
+            for (g, ks) in mine.chunks(SHARED_GUARDS).enumerate() {
+                let _ = writeln!(
+                    t,
+                    "{}:\n{}    switch (rl_k) {{",
+                    slow_label(class, g * SHARED_GUARDS),
+                    Ctx::line(&st, "    ")
+                );
+                for &k in ks {
+                    let _ = writeln!(t, "    case {k}: rc = {}; break;", slow[k].0);
+                }
+                let _ = writeln!(
+                    t,
+                    "    default: __builtin_unreachable();\n    }}\n    if (RL_UNLIKELY(rc))\n        return RL_PENDING;\n{}    switch (rl_k) {{",
+                    Ctx::line(&rl, "    ")
+                );
+                for &k in ks {
+                    let (_, to, at, _) = &slow[k];
+                    cx.site = *at;
+                    let _ = writeln!(t, "    case {k}: {}", cx.jump(*to));
+                }
+                t.push_str("    default: __builtin_unreachable();\n    }\n");
             }
-            let _ = writeln!(
-                t,
-                "    default: __builtin_unreachable();\n    }}\n    if (RL_UNLIKELY(rc))\n        return RL_PENDING;\n{}    switch (rl_k) {{",
-                Ctx::line(&rl, "    ")
-            );
-            for k in ks {
-                let (_, to, at) = &slow[k];
-                cx.site = *at;
-                let _ = writeln!(t, "    case {k}: {}", cx.jump(*to));
-            }
-            t.push_str("    default: __builtin_unreachable();\n    }\n");
         }
     }
     if let Some((store, reload)) = plan.shared_sync() {
@@ -1787,11 +1796,13 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
                 let to = cont(cx.alts, key, b.pc + u64::from(b.len));
                 if cx.plan.shared().is_some() {
                     let k = cx.slow.len();
-                    cx.slow.push((slow, to, b.pc));
+                    let class = cx.plan.class(key);
+                    let n = cx.slow.iter().filter(|s| s.3 == class).count();
+                    cx.slow.push((slow, to, b.pc, class));
                     let _ = writeln!(
                         s,
-                        "    if (RL_UNLIKELY({cond})) {{ rl_k = {k}; goto rl_slow{}; }}",
-                        k / SHARED_GUARDS
+                        "    if (RL_UNLIKELY({cond})) {{ rl_k = {k}; goto {}; }}",
+                        slow_label(class, n)
                     );
                     continue;
                 }

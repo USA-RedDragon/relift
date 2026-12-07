@@ -593,7 +593,7 @@ fn guards_leave_for_the_slow_path_and_continue_after() {
 }
 
 #[test]
-fn guards_share_one_slow_path_that_continues_after_each() {
+fn guards_share_slow_paths_by_what_they_find_dirty() {
     let guarded = |pc: u64, r: u16, w: u16| {
         let mut b = relift_ir::Builder::new(Toy.regs(), relift_ir::Width::W64, pc);
         let x = b.get(relift_ir::Reg(r));
@@ -641,22 +641,28 @@ fn guards_share_one_slow_path_that_continues_after_each() {
     };
     let out = emit(&Toy, &[f], &[], &Options::default());
     let s = shard(&out);
+    // The guard at 0x200 finds nothing dirty, the one at 0x204 finds r2
+    // dirty: two slow paths, each storing only what its guard needs, so r2
+    // (written before it is read) is not loaded at the entry.
     assert!(
-        s.contains("if (RL_UNLIKELY(v2)) { rl_k = 0; goto rl_slow0; }"),
+        s.contains("if (RL_UNLIKELY(v2)) { rl_k = 0; goto rl_slow0_0; }"),
         "{s}"
     );
     assert!(
-        s.contains("if (RL_UNLIKELY(v2)) { rl_k = 1; goto rl_slow0; }"),
+        s.contains("if (RL_UNLIKELY(v2)) { rl_k = 1; goto rl_slow1_0; }"),
         "{s}"
     );
     assert!(
-        s.contains("rl_slow0:\n    c->x[2] = r2;\n    switch (rl_k) {\n    case 0: rc = toy_slow(c, mem, UINT64_C(0x200), 0x55u); break;\n    case 1: rc = toy_slow(c, mem, UINT64_C(0x204), 0x66u); break;"),
+        s.contains("rl_slow0_0:\n    switch (rl_k) {\n    case 0: rc = toy_slow(c, mem, UINT64_C(0x200), 0x55u); break;"),
         "{s}"
     );
     assert!(
-        s.contains("    case 0: goto L_204;\n    case 1: goto L_208;"),
+        s.contains("rl_slow1_0:\n    c->x[2] = r2;\n    switch (rl_k) {\n    case 1: rc = toy_slow(c, mem, UINT64_C(0x204), 0x66u); break;"),
         "{s}"
     );
+    assert!(s.contains("    case 0: goto L_204;\n"), "{s}");
+    assert!(s.contains("    case 1: goto L_208;\n"), "{s}");
+    assert!(s.contains("    uint64_t r2;\n"), "{s}");
 }
 
 #[test]
@@ -701,19 +707,28 @@ fn many_guards_share_slow_paths_of_at_most_64() {
     };
     let out = emit(&Toy, &[f], &[], &Options::default());
     let s = shard(&out);
-    for (k, g) in [(0, 0), (63, 0), (64, 1), (127, 1), (128, 2), (129, 2)] {
+    // Guard 0 finds nothing dirty; guards 1 to 129 find r2 dirty and share
+    // paths of at most 64 of them.
+    for (k, g) in [
+        (0, "0_0"),
+        (1, "1_0"),
+        (64, "1_0"),
+        (65, "1_1"),
+        (128, "1_1"),
+        (129, "1_2"),
+    ] {
         assert!(
             s.contains(&format!("{{ rl_k = {k}; goto rl_slow{g}; }}")),
             "{s}"
         );
     }
-    assert_eq!(s.matches("switch (rl_k) {").count(), 6, "{s}");
-    assert!(!s.contains("rl_slow3"), "{s}");
-    let path1 = &s[s.find("rl_slow1:").expect("path 1")..s.find("rl_slow2:").expect("path 2")];
-    assert!(path1.contains("case 64: rc = "), "{s}");
-    assert!(path1.contains("case 127: goto L_400;"), "{s}");
+    assert_eq!(s.matches("switch (rl_k) {").count(), 8, "{s}");
+    assert!(!s.contains("rl_slow1_3"), "{s}");
+    let path1 = &s[s.find("rl_slow1_1:").expect("path 1")..s.find("rl_slow1_2:").expect("path 2")];
+    assert!(path1.contains("case 65: rc = "), "{s}");
+    assert!(path1.contains("case 128: goto L_404;"), "{s}");
     assert!(
-        !path1.contains("case 63:") && !path1.contains("case 128:"),
+        !path1.contains("case 64:") && !path1.contains("case 129:"),
         "{s}"
     );
 }
