@@ -61,6 +61,11 @@ fn the_rpx_lifts_with_every_instruction() {
 
 /// Lifts `rpx`, links it with the runtime and runs it; what it prints.
 fn run_rpx(name: &str, rpx: &[u8]) -> String {
+    run_rpx_env(name, rpx, &[])
+}
+
+/// [`run_rpx`] with environment variables for the run.
+fn run_rpx_env(name: &str, rpx: &[u8], env: &[(&str, &str)]) -> String {
     let p = Program::load(rpx).expect("loads");
     let l = lift(&p);
     assert!(l.failed.is_empty(), "{:?}", l.failed);
@@ -115,7 +120,12 @@ fn run_rpx(name: &str, rpx: &[u8]) -> String {
         .args(["-lpthread", "-lm", "-ldl", "-o"])
         .arg(&bin);
     run(&mut cc);
-    run(relift_proc::command(&bin).arg(dir.join(format!("{name}.rlwu"))))
+    let mut cmd = relift_proc::command(&bin);
+    cmd.arg(dir.join(format!("{name}.rlwu")));
+    for (k, v) in env {
+        cmd.env(k, v);
+    }
+    run(&mut cmd)
 }
 
 #[test]
@@ -154,3 +164,54 @@ oracle_program!(thread_specific_values_are_per_thread, "tls");
 oracle_program!(osdynload_gives_system_exports, "dynload");
 oracle_program!(osdynload_of_a_missing_module_fails_like_cemu, "dynload_err");
 oracle_program!(lswx_and_stswx_run_in_a_lifted_program, "strx");
+oracle_program!(gx2_surface_layouts_are_cemus, "surfaces");
+
+/// The RGB bytes and size of a PNG.
+fn png_rgb(path: &std::path::Path) -> (u32, u32, Vec<u8>) {
+    let file = std::fs::File::open(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let mut dec = png::Decoder::new(std::io::BufReader::new(file));
+    dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut r = dec.read_info().expect("a PNG");
+    let mut buf = vec![0; r.output_buffer_size().expect("a size")];
+    let info = r.next_frame(&mut buf).expect("a frame");
+    let ch = info.color_type.samples();
+    let rgb = buf[..info.buffer_size()]
+        .chunks(ch)
+        .flat_map(|p| [p[0], p[1], p[2]])
+        .collect();
+    (info.width, info.height, rgb)
+}
+
+/// `fixture/clear.c` clears a 1280x720 colour buffer to blue with GX2 and
+/// shows it: the first TV frame equals Cemu's capture of the same program
+/// (its F12 screenshot, the TV texture at its own size) byte for byte, and
+/// the buffer layouts it prints are the ones Cemu's GX2 gives.
+#[test]
+fn the_gx2_clear_frame_is_cemus() {
+    let dump = tmp("wiiu-clear-dump");
+    let _ = std::fs::remove_file(dump.join("tv-0001.png"));
+    let got = run_rpx_env(
+        "clear",
+        include_bytes!("fixture/clear.rpx"),
+        &[
+            ("RELIFT_WIIU_FRAMES", "1"),
+            ("RELIFT_WIIU_VSYNC", "free"),
+            ("RELIFT_WIIU_DUMP", dump.to_str().expect("a UTF-8 path")),
+        ],
+    );
+    assert_eq!(got, format!("{}done\n", expected("clear")));
+    let ours = png_rgb(&dump.join("tv-0001.png"));
+    let cemu = png_rgb(std::path::Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixture/expected/clear-cemu-tv.png"
+    )));
+    assert_eq!((ours.0, ours.1), (1280, 720));
+    assert_eq!((ours.0, ours.1), (cemu.0, cemu.1));
+    let differ = ours
+        .2
+        .chunks(3)
+        .zip(cemu.2.chunks(3))
+        .filter(|(a, b)| a != b)
+        .count();
+    assert_eq!(differ, 0, "{differ} pixels differ from Cemu's frame");
+}

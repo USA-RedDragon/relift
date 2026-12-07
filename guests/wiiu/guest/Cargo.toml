@@ -18,6 +18,7 @@ relift-guest = { workspace = true }
 relift-wiiu-formats = { workspace = true }
 
 [dev-dependencies]
+png = { workspace = true }
 relift-cache = { workspace = true }
 relift-proc = { workspace = true }
 
