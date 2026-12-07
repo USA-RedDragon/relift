@@ -81,7 +81,7 @@ negate flips it (§4.7.2), so they are exact for every value.
 | OMOD, CLAMP | float results only: scale, then clamp to [0, 1] with NaN to 0 | §4.9.1 |
 | GPR writes | dropped outside the declared GPRs and the clause temporaries; ALU.Trans wins an element a vector unit also writes | §4.9.2 |
 | KILL* | ends the pixel when the test passes (non-pixel programs ignore it) | §9.2 KILLE |
-| PRED_SET* | dst 0.0 where the predicate says execute, else 1.0 (decaf-emu writes 1.0/0.0; the pages are followed); INV, POP, CLR, RESTORE as their pages | §9.2 PRED_SETE..PRED_SET_RESTORE |
+| PRED_SET* | dst 0.0 where the predicate says execute, else 1.0; INV, POP, CLR, RESTORE as their pages (see below) | §9.2 PRED_SETE..PRED_SET_RESTORE |
 | UPDATE_PRED | the predicate bit (1 at the clause start) changes from the next group | §4.9.3, §4.10 |
 | UPDATE_EXEC_MASK | the pixel becomes Active where the predicate executes, else InactiveBranch | §4.9.3, Table 3.7 ALU |
 | PRED_SEL | an instruction that is off writes no GPR, leaves PV/PS as they were and has no KILL or PRED_SET effect | §4.10 |
@@ -90,6 +90,30 @@ negate flips it (§4.7.2), so they are exact for every value.
 | PRED_SET\*_PUSH\* | a predicate counter, no stack effect: execute (dst 0.0) where src1 compares with zero (float; `_INT` signed) and src0 == 0.0, else dst = src0 + 1.0; SETNE_PUSH unordered; PRED_SETGT_PUSH's "src0.W" read as src0 | §9.2 pages |
 | MOVA, MOVA_FLOOR, MOVA_INT | AR element of the issuing unit = FLOOR(src0 + 0.5), FLOOR(src0), the integer; anything outside [-256, 255] (NaN too) is -256 (decaf-emu clamps instead; Cemu follows the page); from the next group of the clause; a GPR write is refused and PV holds nothing (both undefined) | §9.2, §4.9.5 |
 | AR-relative operands | GPRs add AR.X for every AR mode, constants AR.X..W by INDEX_MODE; kcache cannot; an AR index with no MOVA\* earlier in the clause, or in a group with a MOVA\*, is refused; out of range as for aL | §4.6.1 Table 4.2 |
+
+### The PRED_SET* written value
+
+decaf-emu writes 1.0 where a PRED_SET* compare holds and 0.0 where it
+fails (`src/libgpu/src/spirv/spirv_helpers.cpp:57-71`, fact only); relift
+writes 0.0 and 1.0, as the pages do. The pages are right:
+
+- Every PRED_SETE..PRED_SETNE page, in the R700 document (§9.2, e.g.
+  PRED_SETE p. 9-126) and in the R600 one alike, says `dst = 0.0f;
+  predicate_result = execute` when the compare holds, else `dst = 1.0f;
+  skip`; the _INT and _64 pages say the same (0 / 0xFFFFFFFF for _64).
+- The value is a predicate counter, 0 meaning execute, and the other
+  PRED_SET* pages only make sense that way: PRED_SET_INV turns 1.0 into
+  0.0 (execute) and 0.0 into 1.0 (skip), PRED_SET_POP takes `src0 -
+  src1` down to 0, PRED_SET_RESTORE executes at 0.0, and the *_PUSH forms
+  count up by 1.0 from 0.0. A compiler's else is PRED_SETxx then
+  PRED_SET_INV on its dst: with the page's values the pixels that failed
+  the if run the else; with decaf-emu's they would not (INV of 0.0 is
+  1.0, skip, so both sides skip). `tests/flow.rs` `pred_set_counter_else`
+  runs that chain.
+- Cemu gives no counter-evidence: its decompiler writes no GPR for
+  PRED_SET* at all and asserts the write mask is clear
+  (`LatteDecompilerEmitGLSL.cpp:1555-1597`, fact only), so the games it
+  runs never write the value it would have to choose.
 
 ### Flow control
 
