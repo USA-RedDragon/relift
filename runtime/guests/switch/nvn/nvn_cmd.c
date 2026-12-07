@@ -61,7 +61,7 @@ static struct {
     nvn_cmdset **liv;
     uint32_t nliv, capliv;
     /** @brief Who wrote over each ended set, by slot: the recording's buffer and first byte; for naming a handle called after. */
-    struct { uint64_t buffer, start; } *tomb;
+    struct { uint64_t buffer, start, span, vbuffer, vstart, vspan; uint32_t vn; } *tomb;
     uint64_t live, bytes, made, overwritten;
     /**
      * @brief The sets alive with command memory, by the page of their first byte (pool and start >> 12, hashed), so a
@@ -191,6 +191,18 @@ static nvn_cmdset *unlist_locked(uint32_t idx)
  * them: on the console their handles now name garbage, so they end here (runs still replaying one keep it until they
  * finish). sets.lock held; the ended sets are returned in *gone for the caller to release after unlocking.
  */
+/** @brief Notes in o's tomb that s wrote over it: both sets' buffers and command memory. */
+static void tomb_note(const nvn_cmdset *s, const nvn_cmdset *o)
+{
+    sets.tomb[o->slot].buffer = s->buffer;
+    sets.tomb[o->slot].start = s->start;
+    sets.tomb[o->slot].span = s->span;
+    sets.tomb[o->slot].vbuffer = o->buffer;
+    sets.tomb[o->slot].vstart = o->start;
+    sets.tomb[o->slot].vspan = o->span;
+    sets.tomb[o->slot].vn = o->n;
+}
+
 static uint32_t overwrite_locked(const nvn_cmdset *s, nvn_cmdset ***gone)
 {
     uint32_t ngone = 0;
@@ -211,8 +223,7 @@ static uint32_t overwrite_locked(const nvn_cmdset *s, nvn_cmdset ***gone)
                 if (!g)
                     return ngone;
                 *gone = g;
-                sets.tomb[o->slot].buffer = s->buffer;
-                sets.tomb[o->slot].start = s->start;
+                tomb_note(s, o);
                 (*gone)[ngone++] = unlist_locked(o->slot);
                 sets.overwritten++;
             }
@@ -225,8 +236,7 @@ static uint32_t overwrite_locked(const nvn_cmdset *s, nvn_cmdset ***gone)
             if (!g)
                 return ngone;
             *gone = g;
-            sets.tomb[o->slot].buffer = s->buffer;
-            sets.tomb[o->slot].start = s->start;
+            tomb_note(s, o);
             (*gone)[ngone++] = unlist_locked(o->slot);
             sets.overwritten++;
             continue;
@@ -242,8 +252,12 @@ bool nvn_cmdset_gone_note(uint64_t handle, char *out, size_t n)
     pthread_mutex_lock(&sets.lock);
     uint32_t i = HANDLE_INDEX(handle);
     if (i < sets.n && !sets.sets[i] && sets.tomb[i].start + 1) {
-        snprintf(out, n, "buffer 0x%llx recorded over its bytes at pool offset 0x%llx", (unsigned long long)sets.tomb[i].buffer,
-                 (unsigned long long)sets.tomb[i].start);
+        snprintf(out, n,
+                 "buffer 0x%llx recorded over its bytes at pool offset 0x%llx (+0x%llx); the set was buffer 0x%llx's, "
+                 "%u commands at 0x%llx (+0x%llx)",
+                 (unsigned long long)sets.tomb[i].buffer, (unsigned long long)sets.tomb[i].start,
+                 (unsigned long long)sets.tomb[i].span, (unsigned long long)sets.tomb[i].vbuffer, sets.tomb[i].vn,
+                 (unsigned long long)sets.tomb[i].vstart, (unsigned long long)sets.tomb[i].vspan);
         found = true;
     } else if (i >= sets.n) {
         snprintf(out, n, "only %u sets were made", sets.n);
