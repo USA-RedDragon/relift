@@ -257,6 +257,14 @@ typedef struct rt {
  */
 bool nvn_vk_block_alias(const nvn_tex_desc *d, uint32_t view_format, nvn_tex_desc *ad);
 
+/**
+ * @brief Whether a texture view of target view_target can name a render target over a texture of target tex_target:
+ * the same target, or another of its shape family (1D; single-sample 2D, rectangle, 2D array, cubemaps and 3D; 2D
+ * multisample and its array), never a 3D view of a non-3D texture. *single is true when the view draws only its first
+ * layer (a 1D, 2D, rectangle or 2D multisample view of a layered texture).
+ */
+bool nvn_vk_rt_view_target(uint32_t tex_target, uint32_t view_target, bool *single);
+
 /** @brief A host-visible buffer, mapped. */
 typedef struct staging {
     VkBuffer buf;

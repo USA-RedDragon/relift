@@ -771,6 +771,36 @@ TEST(nvn_a_compressed_texture_is_drawn_through_an_integer_texture_of_its_blocks)
     CHECK(!nvn_vk_block_alias(&plain, 44, &ad));
 }
 
+TEST(nvn_a_render_target_view_may_name_one_layer_or_another_target_of_its_shape)
+{
+    bool single = true;
+    /* Scarlet: a 2D view of layer 0 of a 2D array draws that layer alone */
+    CHECK(nvn_vk_rt_view_target(4, 1, &single));
+    CHECK(single);
+    CHECK(nvn_vk_rt_view_target(4, 4, &single));
+    CHECK(!single);
+    CHECK(nvn_vk_rt_view_target(NVN_TARGET_CUBEMAP, 1, &single));
+    CHECK(single);
+    CHECK(nvn_vk_rt_view_target(NVN_TARGET_CUBEMAP_ARRAY, 4, &single));
+    CHECK(!single);
+    CHECK(nvn_vk_rt_view_target(NVN_TARGET_3D, 1, &single));
+    CHECK(single);
+    CHECK(nvn_vk_rt_view_target(1, 4, &single));
+    CHECK(!single);
+    CHECK(nvn_vk_rt_view_target(1, 7, &single));
+    CHECK(single);
+    CHECK(nvn_vk_rt_view_target(NVN_TARGET_2D_MULTISAMPLE_ARRAY, NVN_TARGET_2D_MULTISAMPLE, &single));
+    CHECK(single);
+    CHECK(nvn_vk_rt_view_target(3, 0, &single));
+    CHECK(single);
+    /* other sample counts, a 3D view of a non-3D texture, and buffers are not the same drawing shape */
+    CHECK(!nvn_vk_rt_view_target(4, NVN_TARGET_2D_MULTISAMPLE, &single));
+    CHECK(!nvn_vk_rt_view_target(NVN_TARGET_2D_MULTISAMPLE, 1, &single));
+    CHECK(!nvn_vk_rt_view_target(4, NVN_TARGET_3D, &single));
+    CHECK(!nvn_vk_rt_view_target(1, 0, &single));
+    CHECK(!nvn_vk_rt_view_target(NVN_TARGET_BUFFER, NVN_TARGET_BUFFER, &single));
+}
+
 TEST(nvn_replay_shading_rate_palettes_fill_the_rest_with_full_rate)
 {
     static nvn_gfx st;
