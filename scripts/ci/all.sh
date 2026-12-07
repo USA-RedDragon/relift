@@ -97,7 +97,7 @@ main() {
     for t in "${image_targets[@]}"; do jobs+=("image-$t"); done
   fi
   jobs+=(mac-tests-workspace-cpus mac-tests-workspace-switch mac-tests-workspace-rest mac-tests-workspace-x86 mac-release-aarch64-apple-darwin mac-release-x86_64-apple-darwin mac-tests-relift-1 mac-tests-relift-2)
-  jobs+=(mac-tests-relift-e2e-slow mac-tests-relift-e2e-gb-1 mac-tests-relift-e2e-gb-2 mac-tests-relift-e2e-tiny mac-tests-relift-e2e-tools mac-tests-relift-e2e-rest mac-tests-relift-e2e-linux-corpus mac-tests-relift-e2e-linux-dynamic mac-tests-relift-e2e-linux-small mac-tests-relift-e2e-mods mac-cross-ios-arm64 mac-cross-gba-ios-arm64)
+  jobs+=(mac-tests-relift-e2e-slow mac-tests-relift-e2e-gb-1 mac-tests-relift-e2e-gb-2 mac-tests-relift-e2e-tiny mac-tests-relift-e2e-tools mac-tests-relift-e2e-rest mac-tests-relift-e2e-linux-corpus-1 mac-tests-relift-e2e-linux-corpus-2 mac-tests-relift-e2e-linux-dynamic mac-tests-relift-e2e-linux-small mac-tests-relift-e2e-mods mac-cross-ios-arm64 mac-cross-gba-ios-arm64)
   jobs+=(mac-cross-n64-ios-arm64 mac-cross-sms-ios-arm64 mac-cross-macos-x64 mac-cross-gba-macos-x64)
   jobs+=(mac-cross-n64-macos-x64 mac-cross-sms-macos-x64 mac-runtime-tests)
 

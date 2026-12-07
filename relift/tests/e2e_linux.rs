@@ -186,7 +186,8 @@ fn a_hand_assembled_program_builds_and_exits_with_its_status() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// A program whose code is `code` and whose page at `BASE + 0x1000` is writable.
+/// A program whose code is `code` and whose page at `BASE + 0x4000` is writable (a 16 KB page
+/// boundary, so the data never shares a page with the code on macOS).
 fn program_with_data(code: &[u32]) -> Vec<u8> {
     let mut text: Vec<u8> = code.iter().flat_map(|w| w.to_le_bytes()).collect();
     text.extend_from_slice(&0xd503_201fu32.to_le_bytes());
@@ -201,7 +202,7 @@ fn program_with_data(code: &[u32]) -> Vec<u8> {
                 flags: 5,
             },
             SegmentSpec {
-                addr: BASE + 0x1000,
+                addr: BASE + 0x4000,
                 data: vec![0; 8],
                 mem_size: 0x1000,
                 flags: 6,
@@ -240,13 +241,13 @@ fn a_tagged_pointer_loads_and_stores_as_on_hardware() {
     let Some(out) = run_raw(
         "e2e-linux-tbi-data",
         &[
-            0xd282_0001, // movz x1, #0x1000
+            0xd288_0001, // movz x1, #0x4000
             0xf2a0_0801, // movk x1, #0x40, lsl 16
-            0xf2eb_4001, // movk x1, #0x5a00, lsl 48: x1 = 0x5a00_0000_0040_1000
+            0xf2eb_4001, // movk x1, #0x5a00, lsl 48: x1 = 0x5a00_0000_0040_4000
             0xd280_0f62, // movz x2, #0x7b
             0xf900_0022, // str x2, [x1]
-            0xd282_0003, // movz x3, #0x1000
-            0xf2a0_0803, // movk x3, #0x40, lsl 16: x3 = 0x40_1000
+            0xd288_0003, // movz x3, #0x4000
+            0xf2a0_0803, // movk x3, #0x40, lsl 16: x3 = 0x40_4000
             0xf940_0060, // ldr x0, [x3]: the untagged load sees the tagged store
             0xf940_0024, // ldr x4, [x1]: the tagged load sees it too
             0x8b04_0000, // add x0, x0, x4
@@ -340,6 +341,18 @@ fn dir_slug(dir: &str) -> String {
 
 #[test]
 fn corpus_programs_print_what_they_printed_on_arm64_linux() {
+    corpus_half(0);
+}
+
+/// The other half of the corpus programs, a test of its own so that CI runs the two in jobs of their
+/// own: together on four cores they pass 15 minutes.
+#[test]
+fn corpus_programs_print_what_they_printed_on_arm64_linux_second_half() {
+    corpus_half(1);
+}
+
+/// The corpus programs whose index in the list is `half` modulo 2.
+fn corpus_half(half: usize) {
     let have = |t: &str| relift_build::find_tool(t).is_some();
     if !have("clang") || !have("zig") {
         assert!(
@@ -380,6 +393,9 @@ fn corpus_programs_print_what_they_printed_on_arm64_linux() {
             .into_iter()
             .chain(both.then_some((name, true)))
     })
+    .enumerate()
+    .filter(|(i, _)| i % 2 == half)
+    .map(|(_, w)| w)
     .collect();
     let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|scope| {
