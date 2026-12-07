@@ -267,11 +267,50 @@ static bool host_zone_is(const char *name)
     return g_host_zone.ok && strncmp(g_host_zone.name, name, LOCATION_NAME_SIZE) == 0;
 }
 
-static void zone_rule_of(const char *name, tz_rule *rule)
+/* The console's location list holds every tz database name, so a game may ask for a zone that is neither UTC nor the
+ * host's (Scarlet loads "GMT"). Zero-offset names are UTC; any other name is read from the host's zoneinfo. */
+static bool zone_is_utc_alias(const char *name)
+{
+    static const char *const k_utc[] = { "GMT", "Etc/GMT", "GMT0", "Etc/GMT0", "Etc/GMT+0", "Etc/GMT-0", "Greenwich",
+                                         "Etc/Greenwich", "UCT", "Etc/UCT", "Zulu", "Etc/Zulu", "Universal",
+                                         "Etc/Universal" };
+    for (size_t i = 0; i < sizeof k_utc / sizeof k_utc[0]; i++)
+        if (strncmp(k_utc[i], name, LOCATION_NAME_SIZE) == 0)
+            return true;
+    return false;
+}
+
+static bool zone_from_host_files(const char *name, tz_rule *rule)
+{
+#ifndef _WIN32
+    char path[512];
+    if (!zone_name_ok(name))
+        return false;
+    snprintf(path, sizeof path, "/usr/share/zoneinfo/%s", name);
+    return load_zone_file(path, rule);
+#else
+    (void)name;
+    (void)rule;
+    return false;
+#endif
+}
+
+static bool zone_rule_lookup(const char *name, tz_rule *rule)
 {
     if (host_zone_is(name))
         *rule = g_host_zone.rule;
+    else if (zone_from_host_files(name, rule))
+        return true;
+    else if (zone_is_utc_alias(name))
+        tz_utc(rule);
     else
+        return false;
+    return true;
+}
+
+static void zone_rule_of(const char *name, tz_rule *rule)
+{
+    if (!zone_rule_lookup(name, rule))
         tz_utc(rule);
 }
 
@@ -617,13 +656,11 @@ static rl_result zone_load_time_zone_rule(rl_ipc_req *r)
         return TIME_NOT_IMPLEMENTED;
     if (!read_location(r, name))
         return SF_RESULT_INVALID_HEADER;
-    if (!location_known(name))
-        return TIME_ZONE_NOT_FOUND;
     tz_rule *rule = malloc(sizeof *rule);
     if (!rule)
         return KR_OUT_OF_RESOURCE;
-    zone_rule_of(name, rule);
-    rl_result rc = write_rule(r, rule);
+    bool known = zone_rule_lookup(name, rule) || (location_known(name) && (tz_utc(rule), true));
+    rl_result rc = known ? write_rule(r, rule) : TIME_ZONE_NOT_FOUND;
     free(rule);
     return rc;
 }
