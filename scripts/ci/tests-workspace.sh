@@ -6,17 +6,19 @@
 # runner. A crate lands in a part by where its manifest lives:
 #   cpus    cpus/ (but the x86 crates): the CPU lifters, generators and KATs
 #   switch  gpus/ and guests/switch/: the GPU translators and the Switch guest
+#   core    core/, override/ and testguest: the lifter's own crates
+#   handhelds  guests/gb, gba, n64, nds and sms: the handheld guests
 #   rest    every other crate
 # Every crate is in exactly one part: rest takes what the others do not, so a
 # new crate needs no entry here; the script fails when the parts do not cover
 # the crates exactly once. With no argument, or all, every part runs in one go.
-# Usage: tests-workspace.sh [cpus|switch|rest|all]
+# Usage: tests-workspace.sh [cpus|switch|core|handhelds|rest|all]
 . "$(dirname "$0")/lib.sh"
 
 part=${1:-all}
 case $part in
-  cpus | switch | rest | all) ;;
-  *) echo "usage: tests-workspace.sh [cpus|switch|rest|all]" >&2; exit 2 ;;
+  cpus | switch | core | handhelds | rest | all) ;;
+  *) echo "usage: tests-workspace.sh [cpus|switch|core|handhelds|rest|all]" >&2; exit 2 ;;
 esac
 
 # part_of RELATIVE-MANIFEST-DIR: the part the crate there belongs to, or
@@ -26,6 +28,8 @@ part_of() {
     relift | cpus/x86 | cpus/x86/rt | cpus/x86/gen | guests/linux/guest) echo elsewhere ;;
     cpus/*) echo cpus ;;
     gpus/* | guests/switch/*) echo switch ;;
+    core/* | override/* | testguest) echo core ;;
+    guests/gb/* | guests/gba/* | guests/n64/* | guests/nds/* | guests/sms/*) echo handhelds ;;
     *) echo rest ;;
   esac
 }
@@ -42,7 +46,7 @@ done < <(cargo metadata --no-deps --format-version 1 --locked |
   jq -r '.workspace_members as $m | .packages[] | select(.id as $i | $m | index($i)) | [.name, (.manifest_path | rtrimstr("/Cargo.toml"))] | @tsv')
 [ "${seen[elsewhere]:-0}" -eq 5 ] || { echo "tests-workspace.sh: ${seen[elsewhere]:-0} crates tested elsewhere, want 5 (relift, the 3 x86 crates, relift-linux)" >&2; exit 1; }
 [ ${#args[@]} -gt 0 ] || { echo "tests-workspace.sh: no crates in part $part" >&2; exit 1; }
-echo "part $part: $((${#args[@]} / 2)) crates (cpus ${seen[cpus]:-0}, switch ${seen[switch]:-0}, rest ${seen[rest]:-0})"
+echo "part $part: $((${#args[@]} / 2)) crates (cpus ${seen[cpus]:-0}, switch ${seen[switch]:-0}, core ${seen[core]:-0}, handhelds ${seen[handhelds]:-0}, rest ${seen[rest]:-0})"
 
 # The SPIR-V the GPU translator writes is checked by the pinned spirv-val,
 # never skipped.
