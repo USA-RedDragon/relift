@@ -138,6 +138,8 @@ fn build_prints_plain_lines_that_match_the_snapshot() {
     let want = format!(
         "relift build: tiny (1 module, {}-{})\n\
         \x20 main discover 2 functions  <time>\n\
+        entry guard: none (Horizon keeps every module's text read and execute: no module calls svcSetProcessMemoryPermission, or the NPDM does not grant it); \
+        run-time code engine: not needed (the NPDM grants no code memory call and no jit:u)\n\
         \x20 main lift     2 functions, 0 unlifted  <time>\n\
         \x20 main emit     1 shard, 0 overrides, 0 of 2 reused  <time>\n\
         \x20 main cold     1 cold shard, 0 superset functions  <time>\n\
