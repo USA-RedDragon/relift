@@ -568,10 +568,15 @@ pub fn emit_with(
                     })
                     .collect()
             },
-            &mut |ks, targets| {
-                ks.iter()
-                    .map(|&k| func::emit_function(fe, &fns[k], &Targets::new(targets), opts))
-                    .collect()
+            &mut |ks, targets, take| {
+                for &k in ks {
+                    take(func::emit_function(
+                        fe,
+                        &fns[k],
+                        &Targets::new(targets),
+                        opts,
+                    ));
+                }
             },
         ),
         &mut |f| out.files.push(f),
@@ -614,11 +619,13 @@ impl Head {
 /// function more than once (the callee analysis, then the C).
 pub type Lend<'l> = dyn Fn(&[usize], &mut dyn FnMut(usize, &Function<'_>)) + Sync + 'l;
 
-/// How many functions [`emit_streamed`] emits between two shard packings.
-const BATCH: usize = 1024;
-
 /// How many neighboring functions one thread takes at a time.
 const GROUP: usize = 16;
+
+/// How many groups of [`GROUP`] functions per worker thread may be
+/// emitted ahead of the shard being packed: the C of at most this many
+/// groups per thread is held at once.
+const AHEAD: usize = 2;
 
 /// As [`emit_with`], for the functions `heads` whose code `lend` gives a
 /// few at a time, so that only those are held; `fe` turns them into C on
@@ -695,9 +702,10 @@ pub fn emit_reusing(
                 .flatten()
                 .collect()
             },
-            &mut |ks, targets| {
+            &mut |ks, targets, take| {
                 let groups: Vec<&[usize]> = ks.chunks(GROUP).collect();
-                parallel(&groups, |g| {
+                let ahead = AHEAD * relift_proc::workers::jobs();
+                let one = |g: &&[usize]| {
                     let mut out = Vec::with_capacity(g.len());
                     lend(g, &mut |_, f| {
                         let fault = opts.test_fault == Some(f.entry);
@@ -719,16 +727,20 @@ pub fn emit_reusing(
                         out.push((e, kept));
                     });
                     out
-                })
-                .into_iter()
-                .flatten()
-                .map(|(e, kept): (func::Emitted1, Kept)| {
-                    if let (Some(s), Some((entry, key, bytes, reused))) = (store, kept) {
-                        s.keep(entry, &key, bytes, reused);
-                    }
-                    e
-                })
-                .collect()
+                };
+                relift_proc::workers::ordered(
+                    &groups,
+                    ahead,
+                    one,
+                    |out: Vec<(func::Emitted1, Kept)>| {
+                        for (e, kept) in out {
+                            if let (Some(s), Some((entry, key, bytes, reused))) = (store, kept) {
+                                s.keep(entry, &key, bytes, reused);
+                            }
+                            take(e);
+                        }
+                    },
+                );
             },
         ),
         sink,
@@ -744,9 +756,9 @@ fn parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R>
 /// and whether they came from the store.
 type Kept = Option<(u64, Key, Vec<u8>, bool)>;
 
-/// Gives the C of a run of functions, by index, with the direct-call
-/// targets of the module.
-type Compute<'c> = dyn FnMut(&[usize], &BTreeMap<u64, Target>) -> Vec<func::Emitted1> + 'c;
+/// Gives `take` the C of each of a run of functions, by index and in
+/// order, with the direct-call targets of the module.
+type Compute<'c> = dyn FnMut(&[usize], &BTreeMap<u64, Target>, &mut dyn FnMut(func::Emitted1)) + 'c;
 
 /// Gives the [`callee::Prog`] of each of a run of functions, by index,
 /// with the direct-call targets of the module.
@@ -845,15 +857,12 @@ fn emit_core(
     let mut flags: Vec<&'static str> = Vec::with_capacity(fns.len());
     let mut inner: BTreeMap<u64, String> = BTreeMap::new();
     let budget = opts.shard_bytes.max(1);
-    let mut done = std::collections::VecDeque::new();
-    for (k, f) in fns.iter().enumerate() {
-        if done.is_empty() {
-            let end = kept.len().min(k + BATCH);
-            done.extend(compute(&kept[k..end], &targets));
-        }
-        let Some(e) = done.pop_front() else {
-            break;
-        };
+    let mut next = 0;
+    // Each function's C goes into its shard as soon as it is emitted.
+    compute(&kept, &targets, &mut |e| {
+        let k = next;
+        next += 1;
+        let f = fns[k];
         let window =
             (opts.window > 0).then(|| f.entry.saturating_sub(opts.module_base) / opts.window);
         if window != w.window && !w.cur.fns.is_empty() {
@@ -899,7 +908,7 @@ fn emit_core(
                 host: f.name.clone(),
                 ..entry
             });
-            continue;
+            return;
         }
         // A split function: its pieces fill shards of their own, and each
         // piece has a map entry over the guest range it holds. The stub
@@ -972,7 +981,7 @@ fn emit_core(
             w.flush();
             on(k + 1, fns.len());
         }
-    }
+    });
     if !w.cur.fns.is_empty() {
         w.flush();
         on(fns.len(), fns.len());
