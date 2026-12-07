@@ -431,8 +431,11 @@ static void kept_release(uint64_t memory, uint64_t size, bool keep_exact, bool k
             pools_remove(gone[i].gpu, gone_size[i], gone[i].buf);
             if (gone_mirror[i])
                 nvn_mirror_free(&gone[i]);
-            else
+            else if (gone[i].placed)
                 nvn_vk_unimport_keep(&gone[i], keep_bytes);
+            else
+                /* the batch being recorded may read it (a texture refresh looked its span up): it goes after that */
+                nvn_vk_unimport_late(&gone[i]);
         }
     } while (n == 16);
 }

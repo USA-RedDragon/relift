@@ -1175,6 +1175,17 @@ typedef struct nvn_import {
  */
 bool nvn_vk_import(uint64_t guest, uint64_t size, const nvn_import *again, nvn_import *out);
 /**
+ * @brief Releases an import whose span is already out of the pool table while work recorded before may still read it
+ * (a kept import the guest discards or a pool over it replaces): its buffer and memory go once every batch up to the one
+ * being recorded at the release has finished (nvn_vk_late_drain), not before. A placement goes at once, as before.
+ */
+void nvn_vk_unimport_late(nvn_import *im);
+/** @brief Frees the late imports whose batches have finished; the replay calls it as each batch begins. */
+void nvn_vk_late_drain(void);
+/** @brief Late imports not freed yet, and how many were freed so far (tests). */
+uint32_t nvn_vk_late_count(void);
+uint64_t nvn_vk_late_freed(void);
+/**
  * @brief The lock over allocations with capture-replay device addresses (imports, nvn_mirror_make_at): held from
  * freeing an import to taking its address again, no other allocation takes the address. Recursive.
  */

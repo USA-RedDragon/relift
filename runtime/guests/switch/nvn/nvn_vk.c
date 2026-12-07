@@ -516,6 +516,7 @@ void nvn_vk_wait_idle(void)
 {
     submit_drain();
     rl_vkdev_wait_idle(rl_vkdev());
+    nvn_vk_late_drain();
 }
 
 /** @brief Waits until the batch that signals timeline value v is on the queue. */
@@ -2552,6 +2553,88 @@ static void unplace(nvn_import *im, bool keep)
 
 void nvn_vk_unimport(nvn_import *im) { nvn_vk_unimport_keep(im, true); }
 
+/**
+ * @brief Imports released while work recorded before the release may still read them (nvn_vk_unimport_late): their
+ * buffer and memory, and the batch number up to which every batch must have finished before they go.
+ */
+static struct {
+    pthread_mutex_t mu;
+    struct late_free {
+        VkBuffer buf;
+        VkDeviceMemory mem;
+        uint64_t after;
+    } *v;
+    uint32_t n, cap;
+    uint64_t freed;
+} late_imports = { .mu = PTHREAD_MUTEX_INITIALIZER };
+
+void nvn_vk_late_drain(void)
+{
+    if (!__atomic_load_n(&late_imports.n, __ATOMIC_ACQUIRE))
+        return;
+    uint64_t fin = nvn_vk_finished();
+    pthread_mutex_lock(&late_imports.mu);
+    for (uint32_t i = 0; i < late_imports.n;) {
+        if (late_imports.v[i].after > fin) {
+            i++;
+            continue;
+        }
+        if (late_imports.v[i].buf)
+            VK(vkDestroyBuffer)(g.dev, late_imports.v[i].buf, NULL);
+        if (late_imports.v[i].mem)
+            VK(vkFreeMemory)(g.dev, late_imports.v[i].mem, NULL);
+        late_imports.freed++;
+        late_imports.v[i] = late_imports.v[--late_imports.n];
+    }
+    pthread_mutex_unlock(&late_imports.mu);
+}
+
+uint32_t nvn_vk_late_count(void) { return __atomic_load_n(&late_imports.n, __ATOMIC_ACQUIRE); }
+
+uint64_t nvn_vk_late_freed(void)
+{
+    pthread_mutex_lock(&late_imports.mu);
+    uint64_t n = late_imports.freed;
+    pthread_mutex_unlock(&late_imports.mu);
+    return n;
+}
+
+void nvn_vk_unimport_late(nvn_import *im)
+{
+    /* A placement gives its range back to the guest now (its pages are the guest's): that path waits as before. */
+    if (im->placed || !g.dev) {
+        nvn_vk_unimport_keep(im, false);
+        return;
+    }
+    if (im->stamped)
+        placed_remove(im->place_guest);
+    if (im->direct)
+        __atomic_sub_fetch(&g_direct, 1, __ATOMIC_ACQ_REL);
+    /* Any batch that may read the import was recorded by now: it is the one being recorded (it gets the next number
+     * when it is submitted) or one submitted before it. A command looked the import up before its span went and may
+     * record it into the next batch even when none is recording now, so that one counts too. */
+    uint64_t after = nvn_vk_submitted() + 1;
+    if (im->buf || im->memory) {
+        pthread_mutex_lock(&late_imports.mu);
+        if (late_imports.n == late_imports.cap) {
+            uint32_t cap = late_imports.cap ? 2 * late_imports.cap : 64;
+            struct late_free *v = realloc(late_imports.v, cap * sizeof *v);
+            if (!v) {
+                pthread_mutex_unlock(&late_imports.mu);
+                nvn_vk_unimport_keep(im, false);
+                return;
+            }
+            late_imports.v = v;
+            late_imports.cap = cap;
+        }
+        late_imports.v[late_imports.n] = (struct late_free){ (VkBuffer)im->buf, (VkDeviceMemory)im->memory, after };
+        __atomic_store_n(&late_imports.n, late_imports.n + 1, __ATOMIC_RELEASE);
+        pthread_mutex_unlock(&late_imports.mu);
+    }
+    memset(im, 0, sizeof *im);
+    nvn_vk_late_drain();
+}
+
 void nvn_vk_unimport_keep(nvn_import *im, bool keep)
 {
     if (im->buf || im->memory)
@@ -3366,6 +3449,7 @@ bool nvn_vk_begin(replay *r)
     }
     VkCommandBufferBeginInfo bi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
                                     .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT };
+    nvn_vk_late_drain();
     nvn_dyn_reset();
     if (VK(vkResetCommandBuffer)(g.cb, 0) != VK_SUCCESS || VK(vkBeginCommandBuffer)(g.cb, &bi) != VK_SUCCESS)
         return false;
