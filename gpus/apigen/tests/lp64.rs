@@ -102,3 +102,64 @@ fn refusals() {
     let e = generate_from(&[XML.to_string()], &c);
     assert!(e.unwrap_err().0.contains("glMapBuffer: pointer result"));
 }
+
+/// Every entry point of GLX 1.0 to 1.4 (the spec's list: what libGL exports) has a thunk in the x86-64 table and a
+/// hand-written body, so `glXGetProcAddress` and a link against libGL resolve each to a non-NULL address.
+#[test]
+fn every_glx_1_4_entry_point_has_a_thunk_and_a_body() {
+    const GLX_1_4: [&str; 39] = [
+        "glXChooseVisual",
+        "glXCreateContext",
+        "glXDestroyContext",
+        "glXMakeCurrent",
+        "glXCopyContext",
+        "glXSwapBuffers",
+        "glXCreateGLXPixmap",
+        "glXDestroyGLXPixmap",
+        "glXQueryExtension",
+        "glXQueryVersion",
+        "glXIsDirect",
+        "glXGetConfig",
+        "glXGetCurrentContext",
+        "glXGetCurrentDrawable",
+        "glXWaitGL",
+        "glXWaitX",
+        "glXUseXFont",
+        "glXQueryExtensionsString",
+        "glXQueryServerString",
+        "glXGetClientString",
+        "glXGetCurrentDisplay",
+        "glXChooseFBConfig",
+        "glXGetFBConfigAttrib",
+        "glXGetFBConfigs",
+        "glXGetVisualFromFBConfig",
+        "glXCreateWindow",
+        "glXDestroyWindow",
+        "glXCreatePixmap",
+        "glXDestroyPixmap",
+        "glXCreatePbuffer",
+        "glXDestroyPbuffer",
+        "glXQueryDrawable",
+        "glXCreateNewContext",
+        "glXMakeContextCurrent",
+        "glXGetCurrentReadDrawable",
+        "glXQueryContext",
+        "glXSelectEvent",
+        "glXGetSelectedEvent",
+        "glXGetProcAddress",
+    ];
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../runtime/gpuapi");
+    let table = std::fs::read_to_string(root.join("gl/gen/x86_64/gl.c")).expect("gl.c");
+    let hand = std::fs::read_to_string(root.join("lp64/egl_hand.c")).expect("egl_hand.c")
+        + &std::fs::read_to_string(root.join("lp64/gl_hand.c")).expect("gl_hand.c");
+    for name in GLX_1_4 {
+        assert!(
+            table.contains(&format!("\"{name}\",")),
+            "{name} has no entry in the thunk table"
+        );
+        assert!(
+            hand.contains(&format!("uint64_t tgh_{name}(")),
+            "{name} has no hand-written body"
+        );
+    }
+}

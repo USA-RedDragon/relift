@@ -1108,3 +1108,87 @@ uint64_t tgh_glXQueryDrawable(rl_ctx *c, uint8_t *mem)
         *out = (uint32_t)v;
     return tg64_end(k);
 }
+
+/* The rest of GLX 1.0 to 1.4: every entry point libGL exports resolves to a thunk. What relift cannot serve stops the
+ * program by name (exact only: no silent wrong answer); what has nothing to do is a no-op. */
+
+/** @brief glXCopyContext: a host EGL context cannot copy state from another (EGL has no such call). */
+uint64_t tgh_glXCopyContext(rl_ctx *c, uint8_t *mem)
+{
+    (void)c;
+    (void)mem;
+    tg64_fail("glXCopyContext", "EGL cannot copy the state of one context into another");
+}
+
+/** @brief The X pixmap forms: a host driver cannot draw into the guest's own X pixmap (its memory is the X server's). */
+uint64_t tgh_glXCreateGLXPixmap(rl_ctx *c, uint8_t *mem)
+{
+    (void)c;
+    (void)mem;
+    tg64_fail("glXCreateGLXPixmap", "a GLX pixmap is an X pixmap in the X server, which the host driver cannot draw into");
+}
+
+uint64_t tgh_glXCreatePixmap(rl_ctx *c, uint8_t *mem)
+{
+    (void)c;
+    (void)mem;
+    tg64_fail("glXCreatePixmap", "a GLX pixmap is an X pixmap in the X server, which the host driver cannot draw into");
+}
+
+/** @brief Nothing creates a GLX pixmap here, so there is nothing to destroy. */
+uint64_t tgh_glXDestroyGLXPixmap(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    return tg64_end(k);
+}
+
+uint64_t tgh_glXDestroyPixmap(rl_ctx *c, uint8_t *mem) { return tgh_glXDestroyGLXPixmap(c, mem); }
+
+/** @brief glXUseXFont builds bitmap display lists from an X server font, whose glyphs only the X server has. */
+uint64_t tgh_glXUseXFont(rl_ctx *c, uint8_t *mem)
+{
+    (void)c;
+    (void)mem;
+    tg64_fail("glXUseXFont", "the glyph bitmaps of an X server font are not available to the host driver");
+}
+
+/** @brief glXGetSelectedEvent (display, drawable, mask*): relift selects no GLX events, so the mask is 0. */
+uint64_t tgh_glXGetSelectedEvent(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    uint64_t *mask = tg64_ptr(k, tg64_ai(k, 2));
+    if (mask)
+        *mask = 0;
+    return tg64_end(k);
+}
+
+/** @brief glXQueryContext (display, context, attribute, value*): the one config, RGBA, screen 0, no shared context. */
+uint64_t tgh_glXQueryContext(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    int32_t *out = tg64_ptr(k, tg64_ai(k, 3));
+    int32_t v = 0, rc = 0;
+    switch ((int32_t)tg64_ai(k, 2)) {
+    case 0x8013: v = 1; break;      /* GLX_FBCONFIG_ID */
+    case 0x8011: v = 0x8014; break; /* GLX_RENDER_TYPE: GLX_RGBA_TYPE */
+    case 0x800C: v = 0; break;      /* GLX_SCREEN */
+    case 0x800A: v = 0; break;      /* GLX_SHARE_CONTEXT_EXT */
+    default: rc = TG64_GLX_BAD_ATTRIBUTE;
+    }
+    if (out && !rc)
+        *out = v;
+    tg64_set_ret(c, (uint64_t)(uint32_t)rc);
+    return tg64_end(k);
+}
+
+/** @brief glXGetSwapIntervalMESA: relift presents every frame, so the interval is 0 whatever was set. */
+uint64_t tgh_glXGetSwapIntervalMESA(rl_ctx *c, uint8_t *mem)
+{
+    tg64_call kk, *k = &kk;
+    tg64_begin(k, c, mem);
+    tg64_set_ret(c, 0);
+    return tg64_end(k);
+}
