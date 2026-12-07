@@ -467,7 +467,7 @@ fn switch_site(settings: &Settings, out: &Path, site: &Place) -> Vec<String> {
     let Some(outline) = layout.functions.values().find(|o| {
         o.runs
             .iter()
-            .any(|&(first, n)| site.addr >= first && site.addr < first + 4 * u64::from(n))
+            .any(|(first, n)| site.addr >= first && site.addr < first + 4 * u64::from(n))
     }) else {
         return vec![format!(
             "no function the build lifted holds 0x{:x}: discovery never reached the site",

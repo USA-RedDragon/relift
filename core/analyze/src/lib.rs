@@ -22,6 +22,7 @@ mod incremental;
 mod inline;
 mod keeps;
 mod ranges;
+mod runs;
 mod slots;
 pub mod stack;
 mod tables;
@@ -40,6 +41,8 @@ use std::sync::Arc;
 
 use relift_guest::{Frontend, LiftFailure, Module, RootKind};
 use relift_ir::{Block, Flow, Next, Reg};
+
+pub use runs::Runs;
 
 /// Why analysis treats an address as a function entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -758,7 +761,7 @@ pub struct Outline {
     pub kind: EntryKind,
     /// The instruction addresses, as runs of `(first, count)` addresses one
     /// granule apart, in address order.
-    pub runs: Vec<(u64, u32)>,
+    pub runs: Runs,
     /// The targets of the jump tables, by the address of their computed jump.
     pub tables: BTreeMap<u64, Vec<u64>>,
     /// The landing pads that serve a call in the function and lie in its
@@ -796,15 +799,24 @@ impl Outline {
         tables: &BTreeMap<u64, Vec<u64>>,
         pads: &BTreeSet<u64>,
     ) -> Outline {
-        let mut runs: Vec<(u64, u32)> = Vec::new();
+        let mut runs = Runs::new(entry);
+        let mut open: Option<(u64, u32)> = None;
         for &pc in insts.keys() {
-            match runs.last_mut() {
-                Some((first, n)) if *first + u64::from(*n) * granule == pc && *n < u32::MAX => {
-                    *n += 1;
+            open = match open {
+                Some((first, n)) if first + u64::from(n) * granule == pc && n < u32::MAX => {
+                    Some((first, n + 1))
                 }
-                _ => runs.push((pc, 1)),
-            }
+                Some((first, n)) => {
+                    runs.push(first, n);
+                    Some((pc, 1))
+                }
+                None => Some((pc, 1)),
+            };
         }
+        if let Some((first, n)) = open {
+            runs.push(first, n);
+        }
+        runs.shrink();
         let failed = insts
             .iter()
             .filter_map(|(&pc, i)| match i {
@@ -848,7 +860,7 @@ impl Outline {
         let g = self.granule;
         self.runs
             .iter()
-            .flat_map(move |&(first, n)| (0..u64::from(n)).map(move |k| first + k * g))
+            .flat_map(move |(first, n)| (0..u64::from(n)).map(move |k| first + k * g))
     }
 
     /// The number of instructions.
@@ -863,12 +875,16 @@ impl Outline {
 
     /// Whether `pc` is one of the function's instructions.
     pub fn contains(&self, pc: u64) -> bool {
-        let i = self.runs.partition_point(|r| r.0 <= pc);
-        i > 0 && {
-            let (first, n) = self.runs[i - 1];
+        for (first, n) in self.runs.iter() {
+            if first > pc {
+                return false;
+            }
             let off = pc - first;
-            off.is_multiple_of(self.granule) && off / self.granule < u64::from(n)
+            if off.is_multiple_of(self.granule) && off / self.granule < u64::from(n) {
+                return true;
+            }
         }
+        false
     }
 
     /// The guest bytes from the entry to the end of the last instruction,
@@ -924,7 +940,14 @@ pub fn lift_each(
     for (k, o) in outlines.iter().enumerate() {
         f(o, &o.lift_with(&mut lifter));
         match outlines.get(k + 1) {
-            Some(next) => lifter.cache.retain(|pc, _| next.contains(*pc)),
+            Some(next) => {
+                // Both are in address order: one walk along `next`.
+                let mut at = next.pcs().peekable();
+                lifter.cache.retain(|pc, _| {
+                    while at.next_if(|a| a < pc).is_some() {}
+                    at.peek() == Some(pc)
+                });
+            }
             None => lifter.cache.clear(),
         }
     }

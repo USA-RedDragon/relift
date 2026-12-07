@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use relift_guest::{LiftFailure, RootKind};
 use relift_ir::{BinError, Reader, put_str, put_uvar};
 
-use crate::{EntryKind, Layout, Outline};
+use crate::{EntryKind, Layout, Outline, Runs};
 
 const MAGIC: &[u8; 4] = b"RLLO";
 
@@ -72,7 +72,7 @@ fn put_outline(out: &mut Vec<u8>, o: &Outline) {
     put_uvar(out, o.granule);
     put_uvar(out, o.runs.len() as u64);
     let mut last = o.entry;
-    for &(first, n) in &o.runs {
+    for (first, n) in o.runs.iter() {
         put_uvar(out, first.wrapping_sub(last));
         put_uvar(out, u64::from(n));
         last = first;
@@ -107,12 +107,12 @@ fn outline(r: &mut Reader<'_>, entry: u64) -> Result<Outline, BinError> {
     };
     let granule = r.uvar()?;
     let n = r.count()?;
-    let mut runs = Vec::with_capacity(n);
+    let mut runs = Runs::new(entry);
     let mut last = entry;
     for _ in 0..n {
         let first = last.wrapping_add(r.uvar()?);
         let k = u32::try_from(r.uvar()?).map_err(|_| BinError("bad run"))?;
-        runs.push((first, k));
+        runs.push(first, k);
         last = first;
     }
     let mut tables = BTreeMap::new();
