@@ -572,6 +572,28 @@ fn a_channel_from_an_absent_vertex_colour_reads_white() {
     }
 }
 
+#[test]
+fn colours_interpolate_with_perspective() {
+    // No NoPerspective (decoration 13) on any vertex output or fragment
+    // input: the rasterizer interpolates colours perspective-correct, and
+    // screen-space colours brightened neheGX lesson 10's floor.
+    let c = Config::of(&lesson8_state(), 0).expect("drawable");
+    for (name, w) in [
+        ("vertex", shader::vertex(&c).unwrap()),
+        ("fragment", shader::fragment(&c).unwrap()),
+    ] {
+        let mut at = 5;
+        while at < w.len() {
+            let (n, opc) = ((w[at] >> 16) as usize, w[at] & 0xFFFF);
+            assert!(
+                !(opc == 71 && n >= 3 && w[at + 2] == 13),
+                "{name} program has a NoPerspective decoration"
+            );
+            at += n.max(1);
+        }
+    }
+}
+
 /// Programs for `c` validate (when spirv-val is there) and exist.
 fn drawable(name: &str, c: &Config) {
     let v = shader::vertex(c).unwrap_or_else(|e| panic!("{name}: vertex: {e}"));
