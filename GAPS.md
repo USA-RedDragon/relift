@@ -557,6 +557,14 @@ The Windows guest (`guests/windows`, `runtime/guests/windows`, `relift/src/windo
 
 ## 3. Runtime and hosts
 
+### Switch NVN: a target-less draw that something observes (small, needs a source)
+
+- Missing: a draw with no color or depth target and no viewport set on its queue stops (`nvn_draw.c`, "a draw with no render target and no viewport that something observes") when its programs write memory, a counter query is open or transform feedback captures. Unobserved ones are skipped exactly (`nvn_draw_unobservable`); Pokémon Scarlet's boot only meets that case.
+- Why: running it attachment-less needs the render area the console gives a fresh queue, and no source found names it: NVN's documentation is not public, Longshot, metrist38 and Ryujinx's HLE have no such default, and Eden's `Maxwell3D::InitializeRegisterDefaults` seeds depth ranges and viewport swizzles but not viewport extents. A guessed size would change counter results.
+- Where: `runtime/guests/switch/nvn/nvn_draw.c` (`draw`), `nvn_vk.c` (`begin_rendering`).
+- Read first: what `nvnQueueInitialize` writes to the 3D class on the console (the driver's queue init command stream), or a hardware trace of a fresh queue.
+- Verify: a test that draws with no target and an occlusion query on a fresh queue and checks the samples and primitives counted against the console.
+
 ### Windows arm64: built, never run (medium)
 
 - Missing: Windows arm64 programs for the Game Boy, GBA, N64 and Master System guests build in CI (`cross-*-windows-arm64`) but no job runs one.
