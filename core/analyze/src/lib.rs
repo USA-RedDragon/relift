@@ -1043,6 +1043,24 @@ pub fn discover_more_leaving(
     covered: &BTreeSet<u64>,
     roots: &[u64],
 ) -> Analysis {
+    let layout = outline_more_leaving(fe, module, known, covered, roots);
+    Analysis {
+        functions: lift_all(fe, module, &layout.functions.values().collect::<Vec<_>>())
+            .into_iter()
+            .map(|f| (f.entry, f))
+            .collect(),
+    }
+}
+
+/// As [`discover_more_leaving`], keeping only the outlines of the functions
+/// it finds: the same functions, unlifted.
+pub fn outline_more_leaving(
+    fe: &(dyn Frontend + Sync),
+    module: &Module,
+    known: &BTreeMap<u64, EntryKind>,
+    covered: &BTreeSet<u64>,
+    roots: &[u64],
+) -> Layout {
     let granule = fe.granule();
     let mut kinds = known.clone();
     for &r in roots {
@@ -1062,12 +1080,7 @@ pub fn discover_more_leaving(
         &mut |_| {},
         &|_| (),
     );
-    Analysis {
-        functions: lift_all(fe, module, &layout.functions.values().collect::<Vec<_>>())
-            .into_iter()
-            .map(|f| (f.entry, f))
-            .collect(),
-    }
+    layout
 }
 
 /// How many entries one parallel step explores before reporting progress.

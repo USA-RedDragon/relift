@@ -1204,6 +1204,11 @@ fn discover_more_returns_only_what_a_new_root_reaches() {
     let two = discover_more(&Toy, &m, &known, &[BASE + 24]);
     assert_eq!(entries(&two), [BASE + 24, BASE + 32]);
     assert_eq!(two.functions[&(BASE + 32)].kind, EntryKind::Called);
+    assert_eq!(
+        crate::outline_more_leaving(&Toy, &m, &known, &BTreeSet::new(), &[BASE + 24]),
+        Layout::of(&two, Toy.granule()),
+        "the outlines are those of the lifted functions"
+    );
     assert!(
         discover_more(&Toy, &m, &known, &[BASE, BASE + 2])
             .functions
