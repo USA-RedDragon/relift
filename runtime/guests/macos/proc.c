@@ -20,6 +20,7 @@ enum {
     MAC_EPERM = 1,
     MAC_EINVAL = 22,
     MAC_ENOTSUP = 45,
+    MAC_ENOSYS_PROC = 78,
     MAC_ENOSYS = 78,
 };
 
@@ -94,3 +95,20 @@ int mac_csrctl(const uint64_t a[8])
 }
 
 int mac_crossarch_trap(void) { return MAC_ENOTSUP; }
+
+/** @brief The thread's SA_ONSTACK flag as sigreturn's alternate-stack forms leave it. */
+static _Thread_local bool g_on_alt_stack;
+
+bool mac_on_alt_stack(void) { return g_on_alt_stack; }
+
+int mac_sigreturn(const uint64_t a[8])
+{
+    uint32_t style = (uint32_t)a[1];
+    if (style == MAC_UC_SET_ALT_STACK || style == MAC_UC_RESET_ALT_STACK) {
+        g_on_alt_stack = style == MAC_UC_SET_ALT_STACK;
+        return 0;
+    }
+    rl_report_unknown(0x5349475200000000ull | style, "macos",
+                      "sigreturn from a signal frame (infostyle %u): relift delivers no signals yet (ENOSYS)", style);
+    return MAC_ENOSYS_PROC;
+}
