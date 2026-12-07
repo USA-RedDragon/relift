@@ -90,6 +90,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/wine-debs
+          # One key for every guest: the packages are the same, and the five guests' jobs run at once, so a
+          # per-guest key saved five copies (the first to save under the shared key wins, the rest are no-ops).
           key: wine-debs-${{ runner.os }}-${{ hashFiles(format('.github/workflows/{0}', 'cross.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
           restore-keys: wine-debs-${{ runner.os }}-
 
@@ -104,7 +106,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/wine-debs
-          key: wine-debs-${{ runner.os }}-${{ hashFiles(format('.github/workflows/{0}', 'cross.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}-${{ matrix.guest }}
+          key: wine-debs-${{ runner.os }}-${{ hashFiles(format('.github/workflows/{0}', 'cross.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
 
       - name: Show the Android NDK
         if: matrix.target == 'android-arm64'
