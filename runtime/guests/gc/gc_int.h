@@ -34,6 +34,8 @@ struct rl_gc {
     size_t uart_len, uart_cap;
     /** @brief PI INTSR and INTMR. */
     uint32_t intsr, intmr;
+    /** @brief The real-time clock's seconds since 2000-01-01 at time base 0 (RELIFT_GC_RTC, in Unix seconds, else the host's clock). */
+    uint64_t rtc_base;
     /** @brief The time base now, set by the run layer before each device access. */
     uint64_t now;
     /** @brief Whether a DSP mail waits, its value and the time base it arrives at. */

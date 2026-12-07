@@ -7,6 +7,15 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+
+/** @brief The real-time clock's start: RELIFT_GC_RTC (Unix seconds, for repeatable runs), else the host's clock; the RTC counts from 2000-01-01. */
+static uint64_t rtc_start(void)
+{
+    const char *e = getenv("RELIFT_GC_RTC");
+    uint64_t unix_s = e && *e ? strtoull(e, NULL, 10) : (uint64_t)time(NULL);
+    return unix_s > 946684800u ? unix_s - 946684800u : 0;
+}
 
 rl_gc *rl_gc_create(void)
 {
@@ -19,14 +28,17 @@ rl_gc *rl_gc_create(void)
         return NULL;
     }
     m->owns_mem1 = true;
+    m->rtc_base = rtc_start();
     return m;
 }
 
 rl_gc *rl_gc_create_on(uint8_t *mem1)
 {
     rl_gc *m = calloc(1, sizeof *m);
-    if (m)
+    if (m) {
         m->mem1 = mem1;
+        m->rtc_base = rtc_start();
+    }
     return m;
 }
 
@@ -145,6 +157,8 @@ int rl_gc_lc_dma(rl_gc *m, uint32_t dmau, uint32_t dmal)
     }
     return 0;
 }
+
+void rl_gc_set_rtc(rl_gc *m, uint64_t unix_s) { m->rtc_base = unix_s > 946684800u ? unix_s - 946684800u : 0; }
 
 void rl_gc_set_now(rl_gc *m, uint64_t tb) { m->now = tb; }
 

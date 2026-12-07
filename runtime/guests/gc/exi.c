@@ -47,6 +47,11 @@ static void transfer(rl_gc *m, unsigned ch, uint32_t cr)
     rl_gc_exi *x = &m->exi;
     bool ipl = ch == 0 && (x->ch[0].csr & CS_MASK) == CS_DEV1;
     bool write = ((cr >> 2) & 3) == 1;
+    if (ipl && !(cr & DMA) && !write && x->ipl_have_cmd && (x->ipl_cmd & 0xFFFFFF00u) == RL_GC_IPL_RTC) {
+        /* The real-time clock: seconds since 2000-01-01, the machine's RTC base (the guest's time base is its own: it sets it from this once at start). */
+        x->ch[0].data = (uint32_t)m->rtc_base;
+        return;
+    }
     if (!ipl || (cr & DMA) || !write)
         return;
     uint32_t d = x->ch[0].data;

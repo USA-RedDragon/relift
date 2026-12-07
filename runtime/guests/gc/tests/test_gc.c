@@ -134,6 +134,26 @@ TEST(gc_the_ipl_chips_uart_takes_writes_to_its_address)
     CHECK_EQ(rl_gc_unmapped(m), 1);
     rl_gc_destroy(m);
 }
+TEST(gc_the_ipl_chips_rtc_reads_the_machines_seconds_since_2000)
+{
+    rl_gc *m = rl_gc_create();
+    rl_gc_set_rtc(m, 1767225600u); /* 2026-01-01 */
+    for (int k = 0; k < 2; k++) { /* each read selects the chip afresh, as libogc does twice */
+        rl_gc_write(m, CSR, 4, 1u << 8 | 3u << 4);
+        imm_write(m, 0x20000000u, 4); /* the RTC read command */
+        rl_gc_write(m, CSR + 0x10, 4, 0);
+        rl_gc_write(m, CSR + 0xC, 4, 1u | 0u << 2 | 3u << 4); /* immediate read, 4 bytes */
+        CHECK_EQ(rl_gc_read(m, CSR + 0x10, 4), 1767225600u - 946684800u);
+        rl_gc_write(m, CSR, 4, 0);
+    }
+    /* The SRAM's address is not the clock. */
+    rl_gc_write(m, CSR, 4, 1u << 8 | 3u << 4);
+    imm_write(m, 0x20000100u, 4);
+    rl_gc_write(m, CSR + 0xC, 4, 1u | 0u << 2 | 3u << 4);
+    CHECK(rl_gc_read(m, CSR + 0x10, 4) != 1767225600u - 946684800u);
+    rl_gc_destroy(m);
+}
+
 TEST(gc_the_locked_cache_is_its_own_store_and_dma_moves_lines)
 {
     rl_gc *m = rl_gc_create();
