@@ -442,6 +442,22 @@ impl Program {
                 })
             }
         };
+        // A leaf function the code before it ends with a return: the
+        // pointer to it in a table names no frame to recognize.
+        let after_return = |l: Loc| {
+            let prev = Loc {
+                addr: l.addr.wrapping_sub(if l.thumb { 2 } else { 4 }),
+                ..l
+            };
+            if l.thumb {
+                at(prev, 2).is_some_and(|b| b == [0x70, 0x47] || (b[1] == 0xBD))
+            } else {
+                at(prev, 4).is_some_and(|b| {
+                    let w = u32::from_le_bytes([b[0], b[1], b[2], b[3]]);
+                    w == 0xE12F_FF1E || w == 0xE1A0_F00E || w & 0xFFFF_8000 == 0xE8BD_8000
+                })
+            }
+        };
         let others = self
             .units
             .iter()
@@ -451,14 +467,13 @@ impl Program {
         let statics = self
             .processor(cpu)
             .into_iter()
-            .filter(|_| matches!(u.id, UnitId::Overlay(..)))
             .flat_map(|p| p.segments.iter().map(|(_, d)| d.as_slice()));
         let mut out = BTreeSet::new();
         for bytes in others.chain(statics) {
             for w in bytes.as_chunks::<4>().0 {
                 let v = u32::from_le_bytes(*w);
                 let l = Loc::rom(v & !1, v & 1 != 0);
-                if (l.thumb || v & 3 == 0) && opens_frame(l) {
+                if (l.thumb || v & 3 == 0) && (opens_frame(l) || after_return(l)) {
                     out.insert(l);
                 }
             }
