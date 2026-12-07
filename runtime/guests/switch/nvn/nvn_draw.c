@@ -577,6 +577,14 @@ static module *module_keyed(replay *r, uint64_t code, int stage, const char key[
     }
     char why[800];
     m = nvn_module_get(key, stage, why, sizeof why);
+    if (!m && strstr(why, "is not in the build's shader table")) {
+        /* a program the table lacks: translate it here, the draw waits (never skipped) */
+        char xwhy[700];
+        if (nvn_xlate_missing(key, xwhy, sizeof xwhy))
+            m = nvn_module_get(key, stage, why, sizeof why);
+        else
+            snprintf(why, sizeof why, "program %s is not in the build's shader table, and %s", key, xwhy);
+    }
     if (m) {
         memcpy(last[ls].key, key, 65);
         last[ls].m = m;

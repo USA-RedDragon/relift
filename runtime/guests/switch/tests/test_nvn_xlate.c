@@ -11,6 +11,7 @@
 #include "nvn/nvn_priv.h"
 #include "tc.h"
 
+#include <dirent.h>
 #include <ftw.h>
 #include <limits.h>
 #include <stdio.h>
@@ -21,6 +22,7 @@
 
 #ifdef RL_NVN_XLATE
 #include "rlx.h"
+#include <relift/datacheck.h>
 #endif
 
 static int rm_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
@@ -256,6 +258,169 @@ TEST(nvn_the_device_makes_its_tables_and_keeps_them_until_the_device_changes)
     CHECK(marked(table));
     CHECK(fopen(path, "rb") == NULL);
 
+    rl_nvn_set_table_stamp(NULL);
+    unsetenv("RELIFT_NVN_SHADERS");
+    nftw(dir, rm_entry, 8, FTW_DEPTH | FTW_PHYS);
+}
+
+/** @brief The bytes of path (malloc'd, *n long), or NULL. */
+static uint8_t *bytes_of(const char *path, size_t *n)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return NULL;
+    fseek(f, 0, SEEK_END);
+    long len = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    uint8_t *b = len > 0 ? malloc((size_t)len) : NULL;
+    if (b && fread(b, 1, (size_t)len, f) != (size_t)len) {
+        free(b);
+        b = NULL;
+    }
+    fclose(f);
+    *n = b ? (size_t)len : 0;
+    return b;
+}
+
+/**
+ * @brief A program the table lacks is translated on the device when a draw needs it: the module is the one the
+ * translator gives that program in a table of the whole set (byte for byte), it is kept in <shader folder>/added and
+ * programs/ so a second start finds it without translating, and a program the translator refuses still stops,
+ * naming the refusal.
+ */
+TEST(nvn_a_program_missing_from_the_table_is_translated_at_run_time_and_kept)
+{
+    const char *kat = getenv("RELIFT_XLATE_KAT");
+    if (!kat) {
+        fprintf(stderr, "RELIFT_XLATE_KAT unset: skipped\n");
+        return;
+    }
+    char dir[PATH_MAX], path[PATH_MAX + 128], from[PATH_MAX + 128];
+    CHECK(make_scratch(dir));
+    /* the one modules of the whole set; the missing program is the first of them that is in the set */
+    snprintf(from, sizeof from, "%s/one", kat);
+    DIR *d = opendir(from);
+    CHECK(d != NULL);
+    char key[65] = "";
+    struct dirent *e;
+    while ((e = readdir(d)) && !key[0]) {
+        if (strlen(e->d_name) != 68 || strcmp(e->d_name + 64, ".spv"))
+            continue;
+        snprintf(path, sizeof path, "%s/programs/%.64s.bin", kat, e->d_name);
+        if (access(path, R_OK) == 0) {
+            memcpy(key, e->d_name, 64);
+            key[64] = 0;
+        }
+    }
+    closedir(d);
+    CHECK(key[0]);
+    /* the shader folder: every program but key, and the device */
+    snprintf(path, sizeof path, "%s/programs", dir);
+    CHECK(mkdir(path, 0755) == 0);
+    snprintf(from, sizeof from, "%s/programs", kat);
+    d = opendir(from);
+    CHECK(d != NULL);
+    uint32_t linked = 0;
+    while ((e = readdir(d))) {
+        if (e->d_name[0] == '.' || !strncmp(e->d_name, key, 64))
+            continue;
+        char a[PATH_MAX + 300], b[PATH_MAX + 300];
+        snprintf(a, sizeof a, "%s/programs/%s", kat, e->d_name);
+        snprintf(b, sizeof b, "%s/programs/%s", dir, e->d_name);
+        CHECK(symlink(a, b) == 0);
+        linked++;
+    }
+    closedir(d);
+    CHECK(linked > 0);
+    snprintf(from, sizeof from, "%s/device.json", kat);
+    snprintf(path, sizeof path, "%s/device.json", dir);
+    CHECK(copy(from, path));
+    /* the scan's files of the set (beside its programs folder), as the whole set's table had them */
+    static const char *const sections[] = { "meshes.json", "kernels.json", "xfb.json", "arch.txt" };
+    for (int i = 0; i < 4; i++) {
+        snprintf(from, sizeof from, "%s/programs/../%s", kat, sections[i]);
+        snprintf(path, sizeof path, "%s/%s", dir, sections[i]);
+        if (access(from, R_OK) == 0)
+            CHECK(copy(from, path));
+    }
+    setenv("RELIFT_NVN_SHADERS", dir, 1);
+    unsetenv("RELIFT_NVN_TABLES");
+    unsetenv("RELIFT_NVN_XLATE");
+    rl_nvn_set_table_stamp(rlx_stamp());
+    nvn_xlate_added_reset();
+    nvn_xlate_start();
+    nvn_xlate_wait();
+    char why[800] = "";
+    CHECK(nvn_shader_stamp_check(why, sizeof why));
+    size_t n = 0;
+    CHECK(nvn_shader_spirv(key, &n) == NULL);
+    CHECK(nvn_module_get(key, -1, why, sizeof why) == NULL);
+    CHECK(strstr(why, "is not in the build's shader table") != NULL);
+
+    /* the run kept its bytes at nvnProgramSetShaders */
+    snprintf(from, sizeof from, "%s/programs/%s.bin", kat, key);
+    size_t pn;
+    uint8_t *prog = bytes_of(from, &pn);
+    CHECK(prog != NULL);
+    nvn_shader_pending_note(key, prog, pn);
+    free(prog);
+    CHECK(nvn_xlate_missing(key, why, sizeof why));
+    uint32_t translated, refused;
+    uint64_t longest;
+    nvn_xlate_added_stats(&translated, &refused, &longest);
+    CHECK(translated == 1 && refused == 0 && longest > 0);
+    uint32_t *w = nvn_shader_spirv(key, &n);
+    CHECK(w != NULL);
+    snprintf(from, sizeof from, "%s/one/%s.spv", kat, key);
+    size_t wn;
+    uint8_t *want = bytes_of(from, &wn);
+    CHECK(want && wn == 4 * n && !memcmp(want, w, wn));
+    free(w);
+    CHECK(nvn_shader_iface(key, NULL, 0) > 0);
+    snprintf(path, sizeof path, "%s/added/%s/table.rlspv", dir, key);
+    CHECK(access(path, R_OK) == 0);
+    snprintf(path, sizeof path, "%s/programs/%s.bin", dir, key);
+    CHECK(access(path, R_OK) == 0);
+
+    /* a second start reads it from the added tables, translating nothing */
+    nvn_xlate_added_reset();
+    CHECK(nvn_shader_spirv(key, &n) != NULL);
+    w = nvn_shader_spirv(key, &n);
+    CHECK(w && wn == 4 * n && !memcmp(want, w, wn));
+    free(w);
+    free(want);
+    nvn_xlate_added_stats(&translated, &refused, &longest);
+    CHECK(translated == 0);
+
+    /* added tables of another translator are left alone */
+    snprintf(path, sizeof path, "%s/added/%s/table.stamp", dir, key);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    fputs("0000000000000000\n", f);
+    fclose(f);
+    nvn_xlate_added_reset();
+    CHECK(nvn_shader_spirv(key, &n) == NULL);
+
+    /* a program the translator refuses still stops, naming why */
+    uint8_t junk[64];
+    memset(junk, 0xff, sizeof junk);
+    char bad[65];
+    rl_data_sha256(junk, sizeof junk, bad);
+    nvn_shader_pending_note(bad, junk, sizeof junk);
+    CHECK(nvn_xlate_missing(bad, why, sizeof why));
+    nvn_xlate_added_stats(&translated, &refused, &longest);
+    CHECK(refused == 1);
+    CHECK(nvn_module_get(bad, -1, why, sizeof why) == NULL);
+    CHECK(strstr(why, "the translator refused program") != NULL);
+
+    /* without the bytes it cannot translate, and says so */
+    char none[65];
+    memset(none, 'c', 64);
+    none[64] = 0;
+    CHECK(!nvn_xlate_missing(none, why, sizeof why));
+    CHECK(strstr(why, "bytes") != NULL);
+
+    nvn_xlate_added_reset();
     rl_nvn_set_table_stamp(NULL);
     unsetenv("RELIFT_NVN_SHADERS");
     nftw(dir, rm_entry, 8, FTW_DEPTH | FTW_PHYS);
