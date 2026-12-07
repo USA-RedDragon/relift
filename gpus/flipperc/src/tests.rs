@@ -83,7 +83,7 @@ fn mem1() -> Vec<u8> {
 
 #[test]
 fn the_abi_hands_lesson8s_frame_to_the_sink() {
-    assert_eq!(rlfl_abi(), 2);
+    assert_eq!(rlfl_abi(), 3);
     let mem = mem1();
     let mut seen = Seen::default();
     let sink = RlflSink {

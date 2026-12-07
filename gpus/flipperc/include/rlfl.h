@@ -19,7 +19,7 @@ extern "C" {
 #endif
 
 /** @brief The ABI version this header describes; rlfl_abi() must equal it. */
-#define RLFL_ABI 2
+#define RLFL_ABI 3
 
 /** @brief Floats a vertex takes (relift_gpu_flipper::shader::VERTEX_FLOATS). */
 #define RLFL_VERTEX_FLOATS 32
@@ -115,6 +115,11 @@ typedef struct rlfl_sink {
 
 /** @brief Chooses the EFB access of the fragment programs made from now on (rlfl_pe); 0, or -1 for an unknown one. */
 int rlfl_set_pe(rlfl *g, uint32_t mode);
+
+/** @brief Gives the front end the host's write stamps of physical main memory [addr, addr + len): a value that changes
+ *  whenever a byte of it is written (rl_wstamp_arm, which also starts watching it). A texture drawn again with the same
+ *  registers and stamp is not read again. stamp NULL: none (each draw compares the bytes). 0, or -1 for NULL g. */
+int rlfl_set_stamps(rlfl *g, uint64_t (*stamp)(void *user, uint32_t addr, uint32_t len), void *user);
 
 /** @brief The library's ABI version (RLFL_ABI). */
 uint32_t rlfl_abi(void);

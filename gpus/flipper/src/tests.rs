@@ -524,6 +524,86 @@ fn lesson8s_frame_drives_the_gpu_to_a_draw_two_copies_and_a_finish() {
 }
 
 #[test]
+fn a_texture_drawn_again_unchanged_is_not_hashed_again() {
+    // lesson 8's frame over a memory with its texture's bytes set.
+    let mut mem = vec![0u8; 0x18_0000];
+    let tex = 0xE86usize << 5;
+    for (i, b) in mem[tex..tex + 128 * 128 * 2].iter_mut().enumerate() {
+        *b = (i * 7) as u8;
+    }
+    let mut gpu = Gpu::default();
+    let mut ids = Vec::new();
+    let run = |gpu: &mut Gpu, mem: &[u8], ids: &mut Vec<u64>| {
+        let mut addr = 0;
+        gpu.write(LESSON8_FIFO, mem, &mut |e| {
+            if let Event::Draw(d) = e {
+                let m = d.maps[0].as_ref().expect("map 0");
+                ids.push(m.id);
+                addr = m.map.addr;
+            }
+        })
+        .expect("the stream decodes");
+        addr
+    };
+    let addr = run(&mut gpu, &mem, &mut ids);
+    let first = gpu.texture_bytes_hashed();
+    assert!(first > 0);
+    // The same frame again: no texture byte hashed, the same id.
+    run(&mut gpu, &mem, &mut ids);
+    assert_eq!(gpu.texture_bytes_hashed(), first);
+    assert_eq!(ids[1], ids[0]);
+    // One texel byte changed: hashed again, a new id.
+    assert_eq!(addr as usize & 0x3FFF_FFFF, tex);
+    mem[tex + 5] ^= 0xFF;
+    run(&mut gpu, &mem, &mut ids);
+    assert_eq!(gpu.texture_bytes_hashed(), 2 * first);
+    assert_ne!(ids[2], ids[0]);
+}
+
+#[test]
+fn with_write_stamps_a_texture_rewritten_between_draws_is_read_again() {
+    use std::sync::Arc as A;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let mut mem = vec![0u8; 0x18_0000];
+    let tex = 0xE86usize << 5;
+    for (i, b) in mem[tex..tex + 128 * 128 * 2].iter_mut().enumerate() {
+        *b = (i * 7) as u8;
+    }
+    // The host's stamp of the texture's pages: moved by hand where a write happens.
+    let stamp = A::new(AtomicU64::new(1));
+    let seen = stamp.clone();
+    let mut gpu = Gpu::default();
+    gpu.set_stamps(Some(Box::new(move |addr, n| {
+        assert_eq!((addr as usize & 0x3FFF_FFFF, n), (tex, 128 * 128 * 2));
+        seen.load(Ordering::Relaxed)
+    })));
+    let run = |gpu: &mut Gpu, mem: &[u8]| {
+        let mut ids = Vec::new();
+        gpu.write(LESSON8_FIFO, mem, &mut |e| {
+            if let Event::Draw(d) = e {
+                let m = d.maps[0].as_ref().expect("map 0");
+                ids.push((m.id, m.rgba[0..4].to_vec()));
+            }
+        })
+        .expect("the stream decodes");
+        ids.pop().expect("a draw")
+    };
+    let a = run(&mut gpu, &mem);
+    let hashed = gpu.texture_bytes_hashed();
+    // Drawn again, stamp unchanged: no byte compared or hashed.
+    assert_eq!(run(&mut gpu, &mem), a);
+    assert_eq!(gpu.texture_bytes_hashed(), hashed);
+    assert_eq!(gpu.texture_bytes_compared(), 0);
+    // Texel (0, 0) rewritten between the draws, its stamp moved: read again.
+    mem[tex] ^= 0xFF;
+    stamp.fetch_add(1, Ordering::Relaxed);
+    let b = run(&mut gpu, &mem);
+    assert_ne!(b.0, a.0);
+    assert_ne!(b.1, a.1, "the new texel is sampled");
+    assert_eq!(gpu.texture_bytes_hashed(), 2 * hashed);
+}
+
+#[test]
 fn a_bad_opcode_is_reported_and_the_stream_goes_on() {
     let mut gpu = Gpu::default();
     let mut n = 0;

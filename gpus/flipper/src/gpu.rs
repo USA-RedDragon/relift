@@ -198,8 +198,49 @@ pub struct Gpu {
     st: State,
     pe: shader::Pe,
     programs: HashMap<Config, Result<Arc<Programs>, Unsupported>>,
-    textures: HashMap<u64, Arc<Vec<u8>>>,
+    textures: Textures,
     frame: u64,
+}
+
+/// The textures decoded so far, by [`TexMap::id`], and per texture map the
+/// last one sampled with a copy of the bytes it was decoded from.
+#[derive(Default)]
+struct Textures {
+    by_id: HashMap<u64, Arc<Vec<u8>>>,
+    last: [Option<Last>; 8],
+    /// Image and palette bytes hashed for ids so far.
+    hashed: u64,
+    /// Image bytes compared with a map's last ones so far.
+    compared: u64,
+    /// The host's write stamps of main memory ([`Gpu::set_stamps`]).
+    stamps: Option<Stamps>,
+}
+
+/// A source of write stamps: for a physical range of main memory, a value that
+/// changes whenever a byte of it is written, and stays the same otherwise
+/// (the runtime's rl_wstamp_arm, which also starts watching the range).
+pub type Stamps = Box<dyn FnMut(u32, usize) -> u64 + Send>;
+
+/// The last texture a map sampled: its registers, palette and image bytes as
+/// they were, and what they decoded to.
+struct Last {
+    map: TexMap,
+    pal: Vec<u8>,
+    bytes: Vec<u8>,
+    /// The image range's write stamp when `bytes` were read, if the host gives stamps.
+    stamp: Option<u64>,
+    id: u64,
+    rgba: Arc<Vec<u8>>,
+}
+
+/// `n` bytes of `mem` at `addr` (as [`read`]) without a copy when they are
+/// all inside it.
+fn view(mem: &[u8], addr: u32, n: usize) -> std::borrow::Cow<'_, [u8]> {
+    let a = (addr & 0x3FFF_FFFF) as usize;
+    match mem.get(a..a.saturating_add(n)) {
+        Some(b) => std::borrow::Cow::Borrowed(b),
+        None => std::borrow::Cow::Owned(read(mem, addr, n)),
+    }
 }
 
 impl Default for Gpu {
@@ -209,7 +250,7 @@ impl Default for Gpu {
             st: State::default(),
             pe: shader::Pe::Interlock,
             programs: HashMap::new(),
-            textures: HashMap::new(),
+            textures: Textures::default(),
             frame: 0,
         }
     }
@@ -226,6 +267,27 @@ impl Gpu {
             self.pe = pe;
             self.programs.clear();
         }
+    }
+
+    /// Gives the front end write stamps of main memory: a texture map whose
+    /// registers, palette and image range's stamp are those of its last draw
+    /// is the same texture, with no byte read. Without them each draw
+    /// compares the image bytes with the last ones.
+    pub fn set_stamps(&mut self, stamps: Option<Stamps>) {
+        self.textures.stamps = stamps;
+        self.textures.last = Default::default();
+    }
+
+    /// Texture image bytes compared with a map's last draw so far.
+    pub fn texture_bytes_compared(&self) -> u64 {
+        self.textures.compared
+    }
+
+    /// Texture bytes (image and palette) hashed to identify contents so far:
+    /// a draw whose map has the registers, palette and bytes of that map's
+    /// last draw hashes none.
+    pub fn texture_bytes_hashed(&self) -> u64 {
+        self.textures.hashed
     }
 
     /// The register files.
@@ -303,7 +365,7 @@ fn draw(
     data: &[u8],
     mem: &[u8],
     programs: &mut HashMap<Config, Result<Arc<Programs>, Unsupported>>,
-    textures: &mut HashMap<u64, Arc<Vec<u8>>>,
+    textures: &mut Textures,
 ) -> Result<Draw, Unsupported> {
     let c = Config::of(s, vat)?;
     let p = programs
@@ -330,7 +392,7 @@ fn draw(
         let size = map
             .chain_size()
             .ok_or_else(|| Unsupported(format!("texture map {m}'s format {}", map.format)))?;
-        let bytes = read(mem, map.addr, size);
+        let bytes = view(mem, map.addr, size);
         let pal: &[u8] = if (8..=10).contains(&map.format) {
             let n = match map.format {
                 8 => 32,
@@ -342,21 +404,55 @@ fn draw(
         } else {
             &[]
         };
-        let mut hashed = bytes.clone();
-        hashed.extend_from_slice(pal);
-        let id = map.id(&hashed);
-        if textures.len() >= TEXTURES_KEPT && !textures.contains_key(&id) {
-            textures.clear();
-        }
-        let rgba = match textures.get(&id) {
-            Some(t) => t.clone(),
-            None => {
-                let t = Arc::new(
-                    map.decode_chain(&bytes, pal)
-                        .expect("a format with a size decodes"),
-                );
-                textures.insert(id, t.clone());
-                t
+        // The same registers, palette and image as this map's last draw: the
+        // same contents, so the same id and texels, with no hash of the bytes
+        // (a program drawing one quad at a time samples one texture in each).
+        // With write stamps an unchanged stamp says the image was not written;
+        // without them the bytes are compared.
+        let stamp = textures.stamps.as_mut().map(|f| f(map.addr, size));
+        let last = &mut textures.last[usize::from(m)];
+        let same = match last {
+            Some(l) if l.map == map && l.pal == pal => match (stamp, l.stamp) {
+                (Some(a), Some(b)) => a == b,
+                _ => {
+                    textures.compared += bytes.len() as u64;
+                    *l.bytes == *bytes
+                }
+            },
+            _ => false,
+        };
+        let (id, rgba) = match last {
+            Some(l) if same => (l.id, l.rgba.clone()),
+            _ => {
+                let mut hashed = bytes.to_vec();
+                hashed.extend_from_slice(pal);
+                let id = map.id(&hashed);
+                textures.hashed += hashed.len() as u64;
+                let by_id = &mut textures.by_id;
+                if by_id.len() >= TEXTURES_KEPT && !by_id.contains_key(&id) {
+                    by_id.clear();
+                }
+                let rgba = match by_id.get(&id) {
+                    Some(t) => t.clone(),
+                    None => {
+                        let t = Arc::new(
+                            map.decode_chain(&bytes, pal)
+                                .expect("a format with a size decodes"),
+                        );
+                        by_id.insert(id, t.clone());
+                        t
+                    }
+                };
+                hashed.truncate(bytes.len());
+                *last = Some(Last {
+                    map,
+                    pal: pal.to_vec(),
+                    bytes: if stamp.is_some() { Vec::new() } else { hashed },
+                    stamp,
+                    id,
+                    rgba: rgba.clone(),
+                });
+                (id, rgba)
             }
         };
         maps[usize::from(m)] = Some(Map {
