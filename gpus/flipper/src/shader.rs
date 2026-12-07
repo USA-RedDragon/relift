@@ -42,6 +42,7 @@ const DECO_ARRAY_STRIDE: u32 = 6;
 const DECO_BUILTIN: u32 = 11;
 const DECO_NON_WRITABLE: u32 = 24;
 const DECO_LOCATION: u32 = 30;
+const DECO_NO_PERSPECTIVE: u32 = 13;
 const DECO_BINDING: u32 = 33;
 const DECO_SET: u32 = 34;
 const DECO_OFFSET: u32 = 35;
@@ -52,6 +53,14 @@ const GLSL_SQRT: u32 = 31;
 const GLSL_NORMALIZE: u32 = 69;
 const GLSL_FMAX: u32 = 40;
 const GLSL_FCLAMP: u32 = 43;
+const GLSL_FABS: u32 = 4;
+const GLSL_SMIN: u32 = 39;
+const GLSL_SMAX: u32 = 42;
+const GLSL_FIND_UMSB: u32 = 75;
+const OP_IMAGE: u16 = 100;
+const OP_DPDX_COARSE: u16 = 213;
+const OP_DPDY_COARSE: u16 = 214;
+const CAP_DERIVATIVE_CONTROL: u32 = 51;
 const OP_VECTOR_TIMES_SCALAR: u16 = 142;
 const OP_DOT: u16 = 148;
 /// `OpLogicalEqual`, which relift-gpu-nv's opcode list has no name for.
@@ -217,6 +226,22 @@ impl G {
         self.e(op::LOAD, ty, &[v])
     }
 
+    /// A vertex output or fragment input the rasterizer interpolates in
+    /// screen space (the hardware does so for colours).
+    fn output_np(&mut self, ty: u32, loc: u32, val: u32) {
+        let v = self.var(OUTPUT, ty);
+        self.m.deco(v, DECO_LOCATION, &[loc]);
+        self.m.deco(v, DECO_NO_PERSPECTIVE, &[]);
+        self.m.emit_void(op::STORE, &[v, val]);
+    }
+
+    fn input_np(&mut self, ty: u32, loc: u32) -> u32 {
+        let v = self.var(INPUT, ty);
+        self.m.deco(v, DECO_LOCATION, &[loc]);
+        self.m.deco(v, DECO_NO_PERSPECTIVE, &[]);
+        self.e(op::LOAD, ty, &[v])
+    }
+
     fn output(&mut self, ty: u32, loc: u32, val: u32) {
         let v = self.var(OUTPUT, ty);
         self.m.deco(v, DECO_LOCATION, &[loc]);
@@ -378,7 +403,7 @@ pub fn vertex(c: &Config) -> Result<Vec<u32>, Unsupported> {
         let a3 = g.extract(f, a, 3);
         let v = g.e(op::COMPOSITE_CONSTRUCT, v4, &[r0, r1, r2, a3]);
         chan_out.push(v);
-        g.output(v4, k as u32, v);
+        g.output_np(v4, k as u32, v);
     }
     // The texture coordinates.
     for (t, tg) in c.texgens.iter().enumerate() {
@@ -391,6 +416,7 @@ pub fn vertex(c: &Config) -> Result<Vec<u32>, Unsupported> {
             o[0] = g.extract(f, col, 0);
             o[1] = g.extract(f, col, 1);
         } else {
+            let zero_f0 = g.cf(0.0);
             let (a, b, cc) = match tg.source {
                 0 => (px, py, pz),
                 1 => {
@@ -407,6 +433,9 @@ pub fn vertex(c: &Config) -> Result<Vec<u32>, Unsupported> {
                     let tc = g.input(v2, 4 + k);
                     (g.extract(f, tc, 0), g.extract(f, tc, 1), one)
                 }
+                // Binormal and tangent rows: the vertices carry no such
+                // normals here, so the hardware reads zeros.
+                3 | 4 => (zero_f0, zero_f0, zero_f0),
                 s => return Err(Unsupported(format!("texgen {t} source {s}"))),
             };
             let cc = if tg.abc1 { cc } else { one };
@@ -515,12 +544,25 @@ fn channel(
     if !ch.lit {
         return Ok(mat);
     }
-    let mut sum = if ch.amb_vertex {
+    // Lighting sums in 0..255 units, as whole numbers (the hardware's
+    // colours are 8-bit): ambient plus each light's colour scaled by its
+    // attenuation and diffuse term, then truncated and clamped.
+    let to255 = |g: &mut G, v: u32| -> u32 {
+        let k = g.cf(255.0);
+        let k4 = g.e(op::COMPOSITE_CONSTRUCT, g.v4, &[k, k, k, k]);
+        let x = g.e(op::F_MUL, g.v4, &[v, k4]);
+        let h = g.cf(0.5);
+        let h4 = g.e(op::COMPOSITE_CONSTRUCT, g.v4, &[h, h, h, h]);
+        let x = g.e(op::F_ADD, g.v4, &[x, h4]);
+        g.ext(g.v4, glsl::FLOOR, &[x])
+    };
+    let amb = if ch.amb_vertex {
         vertex_colour(g)?
     } else {
         let w = g.reg_c(0x100A + k as u32);
         g.rgba(w)
     };
+    let mut sum = to255(g, amb);
     let pos = g.e(op::COMPOSITE_CONSTRUCT, v3, pv);
     for n in 0..8u32 {
         if ch.lights >> n & 1 == 0 {
@@ -529,6 +571,7 @@ fn channel(
         let base = 0x600 + 16 * n;
         let w = g.reg_c(base + 3);
         let lc = g.rgba(w);
+        let lc = to255(g, lc);
         let lp: Vec<u32> = (10..13).map(|o| g.regf_c(base + o)).collect();
         let lp = g.e(op::COMPOSITE_CONSTRUCT, v3, &lp);
         let ld = g.e(op::F_SUB, v3, &[lp, pos]);
@@ -586,22 +629,48 @@ fn channel(
                 } else {
                     g.e(op::COMPOSITE_CONSTRUCT, v3, &[one, x, dist2])
                 };
+                // The specular function normalizes the distance
+                // coefficients unless the diffuse function is none.
+                let distatt = if kind == 1 && ch.diffuse != 0 {
+                    g.ext(v3, GLSL_NORMALIZE, &[distatt])
+                } else {
+                    distatt
+                };
                 let num = g.e(OP_DOT, f, &[cosatt, cp]);
                 let num = g.ext(f, GLSL_FMAX, &[num, zero]);
                 let den = g.e(OP_DOT, f, &[distatt, dp]);
-                g.fbin(op::F_DIV, num, den)
+                // A zero denominator gives 1 for a positive numerator, else 0.
+                let d0 = g.e(op::F_ORD_EQUAL, g.b, &[den, zero]);
+                let pos = g.e(op::F_ORD_GREATER_THAN, g.b, &[num, zero]);
+                let alt = g.e(op::SELECT, f, &[pos, one, zero]);
+                let q = g.fbin(op::F_DIV, num, den);
+                g.e(op::SELECT, f, &[d0, alt, q])
             }
         };
         let da = g.fbin(op::F_MUL, d, attn);
         let t = g.e(OP_VECTOR_TIMES_SCALAR, v4, &[lc, da]);
         sum = g.e(op::F_ADD, v4, &[sum, t]);
     }
-    let z = g.cf(0.0);
-    let o = g.cf(1.0);
-    let z4 = g.e(op::COMPOSITE_CONSTRUCT, v4, &[z, z, z, z]);
-    let o4 = g.e(op::COMPOSITE_CONSTRUCT, v4, &[o, o, o, o]);
-    let sum = g.ext(v4, GLSL_FCLAMP, &[sum, z4, o4]);
-    Ok(g.e(op::F_MUL, v4, &[mat, sum]))
+    // Truncate toward zero, clamp to 0..255, then the material times
+    // (light + light >> 7), >> 8, per lane.
+    let m4 = to255(g, mat);
+    let (i32t, zi, c255, c7, c8) = (g.i, g.ci(0), g.ci(255), g.ci(7), g.ci(8));
+    let mut out = [0; 4];
+    for (l, o) in out.iter_mut().enumerate() {
+        let x = g.extract(f, sum, l as u32);
+        let x = g.e(op::CONVERT_F_TO_S, i32t, &[x]);
+        let x = g.ext(i32t, glsl::S_CLAMP, &[x, zi, c255]);
+        let hi = g.ibin(op::SHIFT_RIGHT_ARITHMETIC, x, c7);
+        let x = g.ibin(op::I_ADD, x, hi);
+        let mm = g.extract(f, m4, l as u32);
+        let mm = g.e(op::CONVERT_F_TO_S, i32t, &[mm]);
+        let p = g.ibin(op::I_MUL, mm, x);
+        let p = g.ibin(op::SHIFT_RIGHT_ARITHMETIC, p, c8);
+        let pf = g.e(op::CONVERT_S_TO_F, f, &[p]);
+        let k = g.cf(255.0);
+        *o = g.fbin(op::F_DIV, pf, k);
+    }
+    Ok(g.e(op::COMPOSITE_CONSTRUCT, v4, &out))
 }
 
 /// Four integer lanes (R, G, B, A).
@@ -612,6 +681,9 @@ pub fn fragment(c: &Config) -> Result<Vec<u32>, Unsupported> {
     let mut g = G::new();
     // Textures: binding 1 + map, declared before main's body.
     let mut maps = [0u32; 8];
+    if c.stages.iter().any(|s| s.texmap.is_some()) {
+        inst(&mut g.m.caps, op::CAPABILITY, &[CAP_DERIVATIVE_CONTROL]);
+    }
     for s in &c.stages {
         if let Some(m) = s.texmap
             && maps[m as usize] == 0
@@ -628,7 +700,7 @@ pub fn fragment(c: &Config) -> Result<Vec<u32>, Unsupported> {
     let main = g.begin();
     let (f, i, v3, v4) = (g.f, g.i, g.v3, g.v4);
     let cols: Vec<u32> = (0..c.channels.len())
-        .map(|k| g.input(v4, k as u32))
+        .map(|k| g.input_np(v4, k as u32))
         .collect();
     let coords: Vec<u32> = (0..c.texgens.len())
         .map(|t| g.input(v3, 2 + t as u32))
@@ -640,7 +712,9 @@ pub fn fragment(c: &Config) -> Result<Vec<u32>, Unsupported> {
         let x = g.ext(f, GLSL_FCLAMP, &[x, z, o]);
         let s = g.cf(255.0);
         let x = g.fbin(op::F_MUL, x, s);
-        let h = g.cf(0.5);
+        // The hardware truncates the interpolated 0..255 value; the
+        // epsilon absorbs float interpolation error.
+        let h = g.cf(0.001);
         let x = g.fbin(op::F_ADD, x, h);
         let x = g.ext(f, glsl::FLOOR, &[x]);
         g.e(op::CONVERT_F_TO_S, i, &[x])
@@ -686,6 +760,9 @@ pub fn fragment(c: &Config) -> Result<Vec<u32>, Unsupported> {
                     .ok_or_else(|| Unsupported(format!("stage {n} reads absent channel {ch}")))?;
                 swap(&lanes_of(&mut g, v), &c.swaps[s.ras_swap as usize])
             }
+            // The alpha bump channels: zero without an indirect stage (which
+            // Config refuses).
+            5 | 6 => [zero; 4],
             ch => return Err(Unsupported(format!("stage {n}'s rasterized input {ch}"))),
         };
         let tex: Lanes = match s.texmap {
@@ -704,16 +781,11 @@ pub fn fragment(c: &Config) -> Result<Vec<u32>, Unsupported> {
                 let td = g.fbin(op::F_DIV, tt, q);
                 let sc = g.e(op::SELECT, f, &[q0, sc, sd]);
                 let tt = g.e(op::SELECT, f, &[q0, tt, td]);
-                let v2 = g.v2;
-                let uv = g.e(op::COMPOSITE_CONSTRUCT, v2, &[sc, tt]);
                 let var = maps[m as usize];
-                let ty = {
-                    let img = g.m.t_image([f, 1, 0, 0, 0, 1, 0]);
-                    g.m.t_sampled_image(img)
-                };
-                let smp = g.e(op::LOAD, ty, &[var]);
-                let texel = g.e(op::IMAGE_SAMPLE_IMPLICIT_LOD, v4, &[smp, uv]);
-                swap(&lanes_of(&mut g, texel), &c.swaps[s.tex_swap as usize])
+                swap(
+                    &sample_map(&mut g, var, m, s.texcoord, sc, tt),
+                    &c.swaps[s.tex_swap as usize],
+                )
             }
             None => [zero; 4],
         };
@@ -775,7 +847,13 @@ pub fn fragment(c: &Config) -> Result<Vec<u32>, Unsupported> {
             }
         }
         let ia: Vec<u32> = s.alpha.abcd.iter().map(|&x| pick_a(x, &regs)).collect();
-        out[3] = if s.alpha.bias == 3 {
+        out[3] = if s.alpha.bias == 3 && s.alpha.scale < 3 {
+            // R8, GR16 and BGR24 compare the colour inputs a and b (the
+            // hardware's alpha compare shares the colour side's operands);
+            // c and d are the alpha inputs.
+            let (c3, d3) = ([ia[2]; 3], [ia[3]; 3]);
+            compare(&mut g, &s.alpha, [&ins[0], &ins[1], &c3, &d3])[0]
+        } else if s.alpha.bias == 3 {
             compare(
                 &mut g,
                 &s.alpha,
@@ -793,17 +871,18 @@ pub fn fragment(c: &Config) -> Result<Vec<u32>, Unsupported> {
     let last = c.stages.last().expect("one stage at least");
     let mut px = regs[last.color.dest as usize];
     px[3] = regs[last.alpha.dest as usize][3];
-    let mut o = [0; 4];
-    for (k, out) in o.iter_mut().enumerate() {
-        let x = g.ext(i, glsl::S_CLAMP, &[px[k], zero, c255]);
-        px[k] = x;
-        let x = g.e(op::CONVERT_S_TO_F, f, &[x]);
-        let d = g.cf(255.0);
-        *out = g.fbin(op::F_DIV, x, d);
+    for p in px.iter_mut() {
+        *p = g.ext(i, glsl::S_CLAMP, &[*p, zero, c255]);
     }
     alpha_test(&mut g, c, px[3]);
     if let Some((kind, ortho)) = c.fog {
-        fog(&mut g, kind, ortho, &mut o);
+        fog(&mut g, kind, ortho, &mut px);
+    }
+    let mut o = [0; 4];
+    for (k, out) in o.iter_mut().enumerate() {
+        let x = g.e(op::CONVERT_S_TO_F, f, &[px[k]]);
+        let d = g.cf(255.0);
+        *out = g.fbin(op::F_DIV, x, d);
     }
     let v = g.e(op::COMPOSITE_CONSTRUCT, v4, &o);
     g.output(v4, 0, v);
@@ -817,7 +896,7 @@ pub fn fragment(c: &Config) -> Result<Vec<u32>, Unsupported> {
 /// BP 0xF2. Linear fog takes `ze - c` clamped to 0..1; the others curve
 /// it: 4 `1 - 2^(-8f)`, 5 `1 - 2^(-8f^2)`, 6 `2^(8(f-1))`, 7 with `1 - f`
 /// squared (Dolphin's software renderer is the oracle).
-fn fog(g: &mut G, kind: u8, ortho: bool, o: &mut [u32; 4]) {
+fn fog(g: &mut G, kind: u8, ortho: bool, px: &mut [u32; 4]) {
     let (f, u, v4) = (g.f, g.u, g.v4);
     let fc = g.builtin_input(v4, BUILTIN_FRAG_COORD);
     let z = g.extract(f, fc, 2);
@@ -852,7 +931,9 @@ fn fog(g: &mut G, kind: u8, ortho: bool, o: &mut [u32; 4]) {
         let bf = g.e(op::CONVERT_U_TO_F, f, &[bmag]);
         let zf = g.e(op::CONVERT_U_TO_F, f, &[zs]);
         let d = g.fbin(op::F_SUB, bf, zf);
-        g.fbin(op::F_DIV, a, d)
+        let big = g.cf(16_777_215.0);
+        let n = g.fbin(op::F_MUL, a, big);
+        g.fbin(op::F_DIV, n, d)
     };
     let x = g.fbin(op::F_SUB, ze, c);
     let (zero, one) = (g.cf(0.0), g.cf(1.0));
@@ -885,21 +966,25 @@ fn fog(g: &mut G, kind: u8, ortho: bool, o: &mut [u32; 4]) {
         }
         _ => x,
     };
+    // The blend in 8.8 fixed point: fog scaled to 0..256 (truncated), then
+    // (pixel * (256 - fog) + fog * colour) >> 8 per lane.
+    let k256 = g.cf(256.0);
+    let fi = g.fbin(op::F_MUL, fogv, k256);
+    let fi = g.e(op::CONVERT_F_TO_S, g.i, &[fi]);
+    let c256 = g.ci(256);
+    let inv = g.ibin(op::I_SUB, c256, fi);
     let fw = g.reg_c(REGS_BP + 0xF2);
-    let mut fcol = [0; 3];
-    for (k, out) in fcol.iter_mut().enumerate() {
-        let sh = g.cu(16 - 8 * k as u32);
-        let m = g.cu(255);
-        let x = g.e(op::SHIFT_RIGHT_LOGICAL, u, &[fw, sh]);
-        let x = g.e(op::BITWISE_AND, u, &[x, m]);
-        let x = g.e(op::CONVERT_U_TO_F, f, &[x]);
-        let d = g.cf(255.0);
-        *out = g.fbin(op::F_DIV, x, d);
-    }
-    for k in 0..3 {
-        let d = g.fbin(op::F_SUB, fcol[k], o[k]);
-        let t = g.fbin(op::F_MUL, d, fogv);
-        o[k] = g.fbin(op::F_ADD, o[k], t);
+    let fwi = g.e(op::BITCAST, g.i, &[fw]);
+    for (k, p) in px.iter_mut().enumerate().take(3) {
+        let sh = g.ci(16 - 8 * k as i32);
+        let m = g.ci(255);
+        let x = g.ibin(op::SHIFT_RIGHT_LOGICAL, fwi, sh);
+        let x = g.ibin(op::BITWISE_AND, x, m);
+        let a = g.ibin(op::I_MUL, *p, inv);
+        let b = g.ibin(op::I_MUL, fi, x);
+        let t = g.ibin(op::I_ADD, a, b);
+        let e = g.ci(8);
+        *p = g.ibin(op::SHIFT_RIGHT_ARITHMETIC, t, e);
     }
 }
 
@@ -1100,4 +1185,271 @@ fn alpha_test(g: &mut G, c: &Config, a: u32) {
     g.m.emit_void(op::LABEL, &[kill]);
     g.m.emit_void(op::KILL, &[]);
     g.m.emit_void(op::LABEL, &[cont]);
+}
+
+/// The texture lookup of map `m` for the texture coordinate `k` (s and t
+/// already divided by q, as 0..1 over the coordinate's scale), done as the
+/// hardware does it in fixed point: the coordinate scaled to texels by
+/// SU_SSIZE/TSIZE (BP 0x30 + 2k, 0x31 + 2k), the level of detail from the
+/// quad's coordinate steps (log2 in 28.4 from the float's exponent and top
+/// four mantissa bits, TX_MODE0's bias in 1/32), the filter chosen by it,
+/// 7-bit fractions, the wrap modes by mask and clamp, and the two mip
+/// levels mixed in 16ths. Texels come from `OpImageFetch` on the level
+/// images of the decoded chain. Returns the four 8-bit lanes.
+fn sample_map(g: &mut G, var: u32, m: u8, k: u8, sc: u32, tt: u32) -> Lanes {
+    let (f, i, v2i, v4) = (g.f, g.i, g.m.t_vec(g.i, 2), g.v4);
+    let bank = if m < 4 {
+        u32::from(m)
+    } else {
+        0x20 + u32::from(m) - 4
+    };
+    let ri = |g: &mut G, w: u32| -> u32 {
+        let r = g.reg_c(REGS_BP + w);
+        g.e(op::BITCAST, i, &[r])
+    };
+    let c = |g: &mut G, v: i32| g.ci(v);
+    let and = |g: &mut G, a: u32, v: i32| {
+        let k = g.ci(v);
+        g.ibin(op::BITWISE_AND, a, k)
+    };
+    let sra = |g: &mut G, a: u32, n: u32| g.ibin(op::SHIFT_RIGHT_ARITHMETIC, a, n);
+    let img = ri(g, 0x88 + bank);
+    let m0 = ri(g, 0x80 + bank);
+    let m1 = ri(g, 0x84 + bank);
+    let w = {
+        let x = and(g, img, 0x3FF);
+        let o = c(g, 1);
+        g.ibin(op::I_ADD, x, o)
+    };
+    let h = {
+        let ten = c(g, 10);
+        let x = sra(g, img, ten);
+        let x = and(g, x, 0x3FF);
+        let o = c(g, 1);
+        g.ibin(op::I_ADD, x, o)
+    };
+    // The coordinate in texels: the scale registers hold size - 1.
+    let sz = |g: &mut G, reg: u32| -> u32 {
+        let x = ri(g, reg);
+        let x = and(g, x, 0xFFFF);
+        let o = g.ci(1);
+        let x = g.ibin(op::I_ADD, x, o);
+        g.e(op::CONVERT_S_TO_F, f, &[x])
+    };
+    let ssz = sz(g, 0x30 + 2 * u32::from(k));
+    let tsz = sz(g, 0x31 + 2 * u32::from(k));
+    let sf = g.fbin(op::F_MUL, sc, ssz);
+    let tf = g.fbin(op::F_MUL, tt, tsz);
+    let q128 = g.cf(128.0);
+    let sx = g.fbin(op::F_MUL, sf, q128);
+    let sx = g.e(op::CONVERT_F_TO_S, i, &[sx]);
+    let tx = g.fbin(op::F_MUL, tf, q128);
+    let tx = g.e(op::CONVERT_F_TO_S, i, &[tx]);
+    // LOD from the coarse (per quad) steps.
+    let step = |g: &mut G, opc: u16, x: u32| -> u32 {
+        let d = g.e(opc, f, &[x]);
+        g.ext(f, GLSL_FABS, &[d])
+    };
+    let dudx = step(g, OP_DPDX_COARSE, sf);
+    let dvdx = step(g, OP_DPDX_COARSE, tf);
+    let dudy = step(g, OP_DPDY_COARSE, sf);
+    let dvdy = step(g, OP_DPDY_COARSE, tf);
+    let diag = {
+        let b = and(g, m0, 0x100);
+        let z = c(g, 0);
+        g.e(op::I_NOT_EQUAL, g.b, &[b, z])
+    };
+    let sum_u = g.fbin(op::F_ADD, dudx, dudy);
+    let sum_v = g.fbin(op::F_ADD, dvdx, dvdy);
+    let max_u = g.ext(f, GLSL_FMAX, &[dudx, dudy]);
+    let max_v = g.ext(f, GLSL_FMAX, &[dvdx, dvdy]);
+    let sd = g.e(op::SELECT, f, &[diag, sum_u, max_u]);
+    let td = g.e(op::SELECT, f, &[diag, sum_v, max_v]);
+    let d = g.ext(f, GLSL_FMAX, &[sd, td]);
+    let bits = g.e(op::BITCAST, g.u, &[d]);
+    let nineteen = g.cu(19);
+    let e = g.e(op::SHIFT_RIGHT_LOGICAL, g.u, &[bits, nineteen]);
+    let e = g.e(op::BITCAST, i, &[e]);
+    let e = and(g, e, 0xFFF);
+    let k2032 = c(g, 2032);
+    let raw = g.ibin(op::I_SUB, e, k2032);
+    // The bias: TX_MODE0 bits 9-16, signed, in 1/32; halved to 1/16.
+    let nine = g.cu(9);
+    let eight = g.cu(8);
+    let bias = g.e(op::BIT_FIELD_S_EXTRACT, i, &[m0, nine, eight]);
+    let one_i = c(g, 1);
+    let bias = sra(g, bias, one_i);
+    let lod = g.ibin(op::I_ADD, raw, bias);
+    let zero = c(g, 0);
+    let bit = |g: &mut G, x: u32, at: u32| -> u32 {
+        let a = g.cu(at);
+        let one = g.cu(1);
+        let t = g.e(op::BIT_FIELD_U_EXTRACT, g.i, &[x, a, one]);
+        g.e(op::I_NOT_EQUAL, g.b, &[t, zero])
+    };
+    let mag_lin = bit(g, m0, 4);
+    let min_lin = bit(g, m0, 7);
+    let pos = g.e(op::S_GREATER_THAN, g.b, &[lod, zero]);
+    let linear = g.e(op::SELECT, g.b, &[pos, min_lin, mag_lin]);
+    // Clamp to TX_MODE1's min and max (max first, as the hardware's order).
+    let minl = and(g, m1, 0xFF);
+    let eight_i = c(g, 8);
+    let maxl = sra(g, m1, eight_i);
+    let maxl = and(g, maxl, 0xFF);
+    let over = g.e(op::S_GREATER_THAN, g.b, &[lod, maxl]);
+    let under = g.e(op::S_LESS_THAN, g.b, &[lod, minl]);
+    let lo_c = g.e(op::SELECT, i, &[under, minl, lod]);
+    let lod = g.e(op::SELECT, i, &[over, maxl, lo_c]);
+    // The mip choice.
+    let five = c(g, 5);
+    let mipf = sra(g, m0, five);
+    let mipf = and(g, mipf, 3);
+    let mip_on = {
+        let nz = g.e(op::I_NOT_EQUAL, g.b, &[mipf, zero]);
+        let p = g.e(op::S_GREATER_THAN, g.b, &[lod, zero]);
+        g.e(op::LOGICAL_AND, g.b, &[nz, p])
+    };
+    let lf = and(g, lod, 15);
+    let four = c(g, 4);
+    let lod_int = sra(g, lod, four);
+    let base0 = g.e(op::SELECT, i, &[mip_on, lod_int, zero]);
+    let two = c(g, 2);
+    let one = c(g, 1);
+    let mip_lin = {
+        let nz = g.e(op::I_NOT_EQUAL, g.b, &[lf, zero]);
+        let l = g.e(op::I_EQUAL, g.b, &[mipf, two]);
+        let a = g.e(op::LOGICAL_AND, g.b, &[nz, l]);
+        g.e(op::LOGICAL_AND, g.b, &[mip_on, a])
+    };
+    let round_up = {
+        let p = g.e(op::I_EQUAL, g.b, &[mipf, one]);
+        let c8 = c(g, 8);
+        let ge = g.e(op::S_GREATER_THAN_EQUAL, g.b, &[lf, c8]);
+        let a = g.e(op::LOGICAL_AND, g.b, &[p, ge]);
+        g.e(op::LOGICAL_AND, g.b, &[mip_on, a])
+    };
+    let up = g.e(op::SELECT, i, &[round_up, one, zero]);
+    let base = g.ibin(op::I_ADD, base0, up);
+    // Levels the chain has: the larger side's log2 plus one, one without a
+    // mipmap filter.
+    let big = g.ext(i, GLSL_SMAX, &[w, h]);
+    let msb = g.ext(i, GLSL_FIND_UMSB, &[big]);
+    let nl = g.ibin(op::I_ADD, msb, one);
+    let has_mips = g.e(op::I_NOT_EQUAL, g.b, &[mipf, zero]);
+    let nlev = g.e(op::SELECT, i, &[has_mips, nl, one]);
+    let last = g.ibin(op::I_SUB, nlev, one);
+    let base = g.ext(i, GLSL_SMIN, &[base, last]);
+    let b1 = g.ibin(op::I_ADD, base, one);
+    let base2 = g.ext(i, GLSL_SMIN, &[b1, last]);
+    let wrap_s = and(g, m0, 3);
+    let t2 = sra(g, m0, two);
+    let wrap_t = and(g, t2, 3);
+    let ity = {
+        let img = g.m.t_image([f, 1, 0, 0, 0, 1, 0]);
+        let ty = g.m.t_sampled_image(img);
+        (img, ty)
+    };
+    let smp = g.e(op::LOAD, ity.1, &[var]);
+    let im = g.e(OP_IMAGE, ity.0, &[smp]);
+    let m255 = g.cf(255.0);
+    let half = g.cf(0.5);
+    let at_level = |g: &mut G, lv: u32| -> Lanes {
+        let one = g.ci(1);
+        let dim = |g: &mut G, x: u32| {
+            let s = g.ibin(op::SHIFT_RIGHT_ARITHMETIC, x, lv);
+            g.ext(g.i, GLSL_SMAX, &[s, one])
+        };
+        let wl = dim(g, w);
+        let hl = dim(g, h);
+        let sl = g.ibin(op::SHIFT_RIGHT_ARITHMETIC, sx, lv);
+        let tl = g.ibin(op::SHIFT_RIGHT_ARITHMETIC, tx, lv);
+        let k64 = g.ci(64);
+        let z = g.ci(0);
+        let sl = {
+            let t = g.ibin(op::I_SUB, sl, k64);
+            g.e(op::SELECT, g.i, &[linear, t, sl])
+        };
+        let tl = {
+            let t = g.ibin(op::I_SUB, tl, k64);
+            g.e(op::SELECT, g.i, &[linear, t, tl])
+        };
+        let seven = g.ci(7);
+        let m127 = g.ci(127);
+        let xs = g.ibin(op::SHIFT_RIGHT_ARITHMETIC, sl, seven);
+        let ys = g.ibin(op::SHIFT_RIGHT_ARITHMETIC, tl, seven);
+        let fs = {
+            let t = g.ibin(op::BITWISE_AND, sl, m127);
+            g.e(op::SELECT, g.i, &[linear, t, z])
+        };
+        let ft = {
+            let t = g.ibin(op::BITWISE_AND, tl, m127);
+            g.e(op::SELECT, g.i, &[linear, t, z])
+        };
+        let wrap = |g: &mut G, x: u32, size: u32, mode: u32| -> u32 {
+            let one = g.ci(1);
+            let sm1 = g.ibin(op::I_SUB, size, one);
+            let z = g.ci(0);
+            let clamp = g.ext(g.i, glsl::S_CLAMP, &[x, z, sm1]);
+            let rep = g.ibin(op::BITWISE_AND, x, sm1);
+            let bs = g.ibin(op::BITWISE_AND, x, size);
+            let flip = g.e(op::I_NOT_EQUAL, g.b, &[bs, z]);
+            let nx = g.e(op::NOT, g.i, &[x]);
+            let mx = g.e(op::SELECT, g.i, &[flip, nx, x]);
+            let mir = g.ibin(op::BITWISE_AND, mx, sm1);
+            let is_rep = g.e(op::I_EQUAL, g.b, &[mode, one]);
+            let two = g.ci(2);
+            let is_mir = g.e(op::I_EQUAL, g.b, &[mode, two]);
+            let r = g.e(op::SELECT, g.i, &[is_mir, mir, clamp]);
+            g.e(op::SELECT, g.i, &[is_rep, rep, r])
+        };
+        let x1 = g.ibin(op::I_ADD, xs, one);
+        let y1 = g.ibin(op::I_ADD, ys, one);
+        let xa = wrap(g, xs, wl, wrap_s);
+        let xb = wrap(g, x1, wl, wrap_s);
+        let ya = wrap(g, ys, hl, wrap_t);
+        let yb = wrap(g, y1, hl, wrap_t);
+        let k128 = g.ci(128);
+        let ifs = g.ibin(op::I_SUB, k128, fs);
+        let ift = g.ibin(op::I_SUB, k128, ft);
+        let taps = [
+            (xa, ya, g.ibin(op::I_MUL, ifs, ift)),
+            (xb, ya, g.ibin(op::I_MUL, fs, ift)),
+            (xa, yb, g.ibin(op::I_MUL, ifs, ft)),
+            (xb, yb, g.ibin(op::I_MUL, fs, ft)),
+        ];
+        let mut acc = [z; 4];
+        for (x, y, wt) in taps {
+            let co = g.e(op::COMPOSITE_CONSTRUCT, v2i, &[x, y]);
+            let t = g.e(op::IMAGE_FETCH, v4, &[im, co, 2, lv]);
+            for (l, a) in acc.iter_mut().enumerate() {
+                let c = g.extract(f, t, l as u32);
+                let c = g.fbin(op::F_MUL, c, m255);
+                let c = g.fbin(op::F_ADD, c, half);
+                let c = g.ext(f, glsl::FLOOR, &[c]);
+                let c = g.e(op::CONVERT_F_TO_S, g.i, &[c]);
+                let p = g.ibin(op::I_MUL, c, wt);
+                *a = g.ibin(op::I_ADD, *a, p);
+            }
+        }
+        let k14 = g.ci(14);
+        let mut out = [z; 4];
+        for (o, a) in out.iter_mut().zip(acc) {
+            *o = g.ibin(op::SHIFT_RIGHT_ARITHMETIC, a, k14);
+        }
+        out
+    };
+    let a = at_level(g, base);
+    let b = at_level(g, base2);
+    let k16 = g.ci(16);
+    let wa = g.ibin(op::I_SUB, k16, lf);
+    let mut out = [zero; 4];
+    for l in 0..4 {
+        let pa = g.ibin(op::I_MUL, a[l], wa);
+        let pb = g.ibin(op::I_MUL, b[l], lf);
+        let s = g.ibin(op::I_ADD, pa, pb);
+        let four = g.ci(4);
+        let s = g.ibin(op::SHIFT_RIGHT_ARITHMETIC, s, four);
+        out[l] = g.e(op::SELECT, i, &[mip_lin, s, a[l]]);
+    }
+    out
 }

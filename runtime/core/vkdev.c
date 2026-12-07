@@ -401,9 +401,19 @@ static bool make_device(rlvk_dev *d)
     bool present_wait = add_present_wait(d, &b);
     rl_gpu_floor_build(d, &b);
     rl_lowlat_build(d, &b);
+    /* Core features: logicOp (index 8 of VkPhysicalDeviceFeatures) when the device has it; GameCube logic ops need it. */
+    uint32_t have[55] = { 0 }, want[55] = { 0 };
+    typedef void(RLVK_CALL * features_fn)(rlvk_handle, void *);
+    features_fn getf = (features_fn)d->gipa(d->instance, "vkGetPhysicalDeviceFeatures");
+    if (getf) {
+        getf(d->phys, have);
+        want[8] = have[8];
+    }
+    d->has_logic_op = want[8] != 0;
     rlvk_device_create_info ci = {
         .sType = RLVK_ST_DEVICE_CREATE_INFO,
         .pNext = b.pnext,
+        .pEnabledFeatures = want,
         .queueCreateInfoCount = 1,
         .pQueueCreateInfos = &q,
         .enabledExtensionCount = b.nexts,

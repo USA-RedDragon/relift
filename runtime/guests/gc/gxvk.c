@@ -40,7 +40,7 @@
 
 typedef struct gx_tex {
     uint64_t id;
-    uint32_t w, h;
+    uint32_t w, h, levels;
     rlvk_handle img, mem, view;
     uint64_t used;
 } gx_tex;
@@ -105,15 +105,15 @@ void rl_gxvk_require(void)
 
 /* ---- images ---- */
 
-static bool image_make(rl_gxvk *g, uint32_t w, uint32_t h, int32_t format, uint32_t usage, uint32_t aspect,
-                       rlvk_handle *img, rlvk_handle *mem, rlvk_handle *view)
+static bool image_make_levels(rl_gxvk *g, uint32_t w, uint32_t h, uint32_t levels, int32_t format, uint32_t usage,
+                              uint32_t aspect, rlvk_handle *img, rlvk_handle *mem, rlvk_handle *view)
 {
     const rlvk_dev *d = g->d;
     rlvk_image_create_info ii = { .sType = RLVK_ST_IMAGE_CREATE_INFO,
                                   .imageType = RLVK_IMAGE_TYPE_2D,
                                   .format = format,
                                   .extent = { w, h, 1 },
-                                  .mipLevels = 1,
+                                  .mipLevels = levels,
                                   .arrayLayers = 1,
                                   .samples = 1,
                                   .tiling = RLVK_IMAGE_TILING_OPTIMAL,
@@ -137,8 +137,14 @@ static bool image_make(rl_gxvk *g, uint32_t w, uint32_t h, int32_t format, uint3
                                        .image = *img,
                                        .viewType = RLVK_IMAGE_VIEW_TYPE_2D,
                                        .format = format,
-                                       .subresourceRange = { aspect, 0, 1, 0, 1 } };
+                                       .subresourceRange = { aspect, 0, levels, 0, 1 } };
     return ok(g->f.vkCreateImageView(d->device, &vi, NULL, view), "vkCreateImageView");
+}
+
+static bool image_make(rl_gxvk *g, uint32_t w, uint32_t h, int32_t format, uint32_t usage, uint32_t aspect,
+                       rlvk_handle *img, rlvk_handle *mem, rlvk_handle *view)
+{
+    return image_make_levels(g, w, h, 1, format, usage, aspect, img, mem, view);
 }
 
 static void image_free(rl_gxvk *g, rlvk_handle *img, rlvk_handle *mem, rlvk_handle *view)
@@ -153,8 +159,8 @@ static void image_free(rl_gxvk *g, rlvk_handle *img, rlvk_handle *mem, rlvk_hand
     *view = *img = *mem = 0;
 }
 
-static void barrier(rl_gxvk *g, rlvk_handle cmd, rlvk_handle img, uint32_t aspect, int32_t from, int32_t to,
-                    uint32_t src_stage, uint32_t src_access, uint32_t dst_stage, uint32_t dst_access)
+static void barrier_levels(rl_gxvk *g, rlvk_handle cmd, rlvk_handle img, uint32_t aspect, uint32_t levels, int32_t from,
+                           int32_t to, uint32_t src_stage, uint32_t src_access, uint32_t dst_stage, uint32_t dst_access)
 {
     rlvk_image_memory_barrier b = { .sType = RLVK_ST_IMAGE_MEMORY_BARRIER,
                                     .srcAccessMask = src_access,
@@ -164,8 +170,14 @@ static void barrier(rl_gxvk *g, rlvk_handle cmd, rlvk_handle img, uint32_t aspec
                                     .srcQueueFamilyIndex = ~0u,
                                     .dstQueueFamilyIndex = ~0u,
                                     .image = img,
-                                    .subresourceRange = { aspect, 0, 1, 0, 1 } };
+                                    .subresourceRange = { aspect, 0, levels, 0, 1 } };
     g->d->vkCmdPipelineBarrier(cmd, src_stage, dst_stage, 0, 0, NULL, 0, NULL, 1, &b);
+}
+
+static void barrier(rl_gxvk *g, rlvk_handle cmd, rlvk_handle img, uint32_t aspect, int32_t from, int32_t to,
+                    uint32_t src_stage, uint32_t src_access, uint32_t dst_stage, uint32_t dst_access)
+{
+    barrier_levels(g, cmd, img, aspect, 1, from, to, src_stage, src_access, dst_stage, dst_access);
 }
 
 /* ---- batches ---- */
@@ -250,21 +262,36 @@ static uint64_t mix64(uint64_t x)
     return x;
 }
 
-/** @brief Uploads w x h RGBA8 texels into t's image through the staging arena (room checked by the caller). */
+/** @brief Bytes of a chain of n levels of w x h RGBA8 texels, each level halved (at least 1). */
+static size_t chain_bytes(uint32_t w, uint32_t h, uint32_t n)
+{
+    size_t b = 0;
+    for (uint32_t l = 0; l < n; l++)
+        b += (size_t)(w >> l ? w >> l : 1) * (h >> l ? h >> l : 1) * 4;
+    return b;
+}
+
+/** @brief Uploads t's levels of RGBA8 texels (back to back) into its image through the staging arena (room checked by the caller). */
 static void tex_upload(rl_gxvk *g, gx_tex *t, const uint8_t *rgba)
 {
-    size_t n = (size_t)t->w * t->h * 4;
+    size_t n = chain_bytes(t->w, t->h, t->levels);
     size_t off = (g->stage_used + 15) & ~(size_t)15;
     memcpy((uint8_t *)g->stage.map + off, rgba, n);
     g->stage_used = off + n;
-    barrier(g, g->cmd_up, t->img, RLVK_IMAGE_ASPECT_COLOR_BIT, RLVK_IMAGE_LAYOUT_UNDEFINED, GXV_LAYOUT_TRANSFER_DST,
-            GXV_STAGE_TOP_OF_PIPE, 0, GXV_STAGE_TRANSFER, GXV_ACCESS_TRANSFER_WRITE);
-    rlvk_buffer_image_copy c = { .bufferOffset = off,
-                                 .imageSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
-                                 .imageExtent = { t->w, t->h, 1 } };
-    g->d->vkCmdCopyBufferToImage(g->cmd_up, g->stage.buffer, t->img, GXV_LAYOUT_TRANSFER_DST, 1, &c);
-    barrier(g, g->cmd_up, t->img, RLVK_IMAGE_ASPECT_COLOR_BIT, GXV_LAYOUT_TRANSFER_DST, GXV_LAYOUT_SHADER_READ_ONLY,
-            GXV_STAGE_TRANSFER, GXV_ACCESS_TRANSFER_WRITE, GXV_STAGE_FRAGMENT_SHADER, GXV_ACCESS_SHADER_READ);
+    barrier_levels(g, g->cmd_up, t->img, RLVK_IMAGE_ASPECT_COLOR_BIT, t->levels, RLVK_IMAGE_LAYOUT_UNDEFINED,
+                   GXV_LAYOUT_TRANSFER_DST, GXV_STAGE_TOP_OF_PIPE, 0, GXV_STAGE_TRANSFER, GXV_ACCESS_TRANSFER_WRITE);
+    size_t at = off;
+    for (uint32_t l = 0; l < t->levels; l++) {
+        uint32_t lw = t->w >> l ? t->w >> l : 1, lh = t->h >> l ? t->h >> l : 1;
+        rlvk_buffer_image_copy c = { .bufferOffset = at,
+                                     .imageSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, l, 0, 1 },
+                                     .imageExtent = { lw, lh, 1 } };
+        g->d->vkCmdCopyBufferToImage(g->cmd_up, g->stage.buffer, t->img, GXV_LAYOUT_TRANSFER_DST, 1, &c);
+        at += (size_t)lw * lh * 4;
+    }
+    barrier_levels(g, g->cmd_up, t->img, RLVK_IMAGE_ASPECT_COLOR_BIT, t->levels, GXV_LAYOUT_TRANSFER_DST,
+                   GXV_LAYOUT_SHADER_READ_ONLY, GXV_STAGE_TRANSFER, GXV_ACCESS_TRANSFER_WRITE, GXV_STAGE_FRAGMENT_SHADER,
+                   GXV_ACCESS_SHADER_READ);
     g->up_used = true;
 }
 
@@ -300,7 +327,8 @@ static gx_tex *tex_get(rl_gxvk *g, const rlfl_map *m)
                 return &g->texs[j];
             }
     }
-    size_t bytes = (size_t)m->width * m->height * 4;
+    uint32_t lv = m->levels ? m->levels : 1;
+    size_t bytes = chain_bytes(m->width, m->height, lv);
     if (bytes + 16 > STAGE_BYTES)
         return &g->dummy;
     if (g->stage_used + bytes + 16 > STAGE_BYTES && !flush(g))
@@ -309,8 +337,8 @@ static gx_tex *tex_get(rl_gxvk *g, const rlfl_map *m)
         return NULL;
     if ((g->ntex + 1) * 2 > g->captex && !tex_table_grow(g))
         return NULL;
-    gx_tex t = { .id = m->id, .w = m->width, .h = m->height, .used = g->batch };
-    if (!image_make(g, t.w, t.h, RLVK_FORMAT_R8G8B8A8_UNORM, RLVK_IMAGE_USAGE_TRANSFER_DST_BIT | RLVK_IMAGE_USAGE_SAMPLED_BIT,
+    gx_tex t = { .id = m->id, .w = m->width, .h = m->height, .levels = lv, .used = g->batch };
+    if (!image_make_levels(g, t.w, t.h, lv, RLVK_FORMAT_R8G8B8A8_UNORM, RLVK_IMAGE_USAGE_TRANSFER_DST_BIT | RLVK_IMAGE_USAGE_SAMPLED_BIT,
                     RLVK_IMAGE_ASPECT_COLOR_BIT, &t.img, &t.mem, &t.view)) {
         image_free(g, &t.img, &t.mem, &t.view);
         return NULL;
@@ -352,7 +380,7 @@ static void tex_trim(rl_gxvk *g)
             j = (j + 1) & (g->captex - 1);
         g->texs[j] = *t;
         g->ntex++;
-        g->tex_bytes += (size_t)t->w * t->h * 4;
+        g->tex_bytes += chain_bytes(t->w, t->h, t->levels);
     }
     free(old);
 }
@@ -390,9 +418,10 @@ static uint32_t bp(const rlfl_draw *d, uint32_t n)
 static uint32_t draw_state(const rlfl_draw *d)
 {
     uint32_t z = bp(d, 0x40) & 0x1F;
-    uint32_t cm = bp(d, 0x41) & 0xFFF;
+    uint32_t cm = bp(d, 0x41) & 0xFFFF;
     uint32_t cull = d->prim == RLFL_TRIANGLES ? (bp(d, 0x00) >> 14) & 3 : 0;
-    return z | cm << 5 | cull << 17 | ((uint32_t)d->prim & 3) << 19;
+    uint32_t has_alpha = (bp(d, 0x43) & 7) == 1; /* RGBA6_Z24: the only format with destination alpha */
+    return z | cm << 5 | cull << 21 | ((uint32_t)d->prim & 3) << 23 | has_alpha << 25;
 }
 
 static int32_t blend_src(uint32_t f, bool alpha)
@@ -452,11 +481,11 @@ static rlvk_handle pipe_make(rl_gxvk *g, const rlfl_draw *dr, uint32_t state)
                                       .pVertexBindingDescriptions = &vb,
                                       .vertexAttributeDescriptionCount = 13,
                                       .pVertexAttributeDescriptions = va };
-        uint32_t prim = (state >> 19) & 3;
+        uint32_t prim = (state >> 23) & 3;
         gxv_input_assembly_state ia = { .sType = GXV_ST_PIPELINE_INPUT_ASSEMBLY_STATE, .topology = topo[prim < 3 ? prim : 0] };
         gxv_viewport_state vps = { .sType = GXV_ST_PIPELINE_VIEWPORT_STATE, .viewportCount = 1, .scissorCount = 1 };
         gxv_rasterization_state rs = { .sType = GXV_ST_PIPELINE_RASTERIZATION_STATE,
-                                       .cullMode = cull[(state >> 17) & 3],
+                                       .cullMode = cull[(state >> 21) & 3],
                                        .frontFace = GXV_FRONT_FACE_CLOCKWISE,
                                        .lineWidth = 1.0f };
         gxv_multisample_state ms = { .sType = GXV_ST_PIPELINE_MULTISAMPLE_STATE, .rasterizationSamples = 1 };
@@ -466,7 +495,7 @@ static rlvk_handle pipe_make(rl_gxvk *g, const rlfl_draw *dr, uint32_t state)
                                        .depthWriteEnable = (z & 1) && (z >> 4 & 1),
                                        .depthCompareOp = (int32_t)(z >> 1 & 7),
                                        .maxDepthBounds = 1.0f };
-        uint32_t cm = state >> 5 & 0xFFF;
+        uint32_t cm = state >> 5 & 0xFFFF;
         bool sub = cm >> 11 & 1;
         gxv_blend_attachment ba = { .blendEnable = (cm & 1) || sub,
                                     .colorWriteMask = ((cm >> 3 & 1) ? 7u : 0u) | ((cm >> 4 & 1) ? 8u : 0u) };
@@ -481,12 +510,29 @@ static rlvk_handle pipe_make(rl_gxvk *g, const rlfl_draw *dr, uint32_t state)
             ba.srcAlphaBlendFactor = blend_src(sf, true);
             ba.dstAlphaBlendFactor = blend_dst(df, true);
             ba.colorBlendOp = ba.alphaBlendOp = GXV_BLEND_OP_ADD;
+            if (!(state >> 25 & 1)) {
+                /* No destination alpha in RGB8_Z24: the framebuffer's alpha reads as 1. */
+                int32_t *f[4] = { &ba.srcColorBlendFactor, &ba.dstColorBlendFactor, &ba.srcAlphaBlendFactor,
+                                  &ba.dstAlphaBlendFactor };
+                for (int k = 0; k < 4; k++) {
+                    if (*f[k] == GXV_BLEND_DST_ALPHA)
+                        *f[k] = GXV_BLEND_ONE;
+                    else if (*f[k] == GXV_BLEND_ONE_MINUS_DST_ALPHA)
+                        *f[k] = GXV_BLEND_ZERO;
+                }
+            }
         }
-        if ((cm >> 1 & 1) && !ba.blendEnable && !g->warned_logic) {
+        bool logic = (cm >> 1 & 1) && !ba.blendEnable;
+        if (logic && !d->has_logic_op && !g->warned_logic) {
             g->warned_logic = true;
-            rl_log(RL_LOG_WARN, "gc-gx", "PE logic op %u is not drawn yet; drawing as copy", cm >> 12 & 15);
+            rl_log(RL_LOG_WARN, "gc-gx", "PE logic op %u needs the logicOp feature, which the device lacks; drawing as copy", cm >> 12 & 15);
         }
-        gxv_color_blend_state cb = { .sType = GXV_ST_PIPELINE_COLOR_BLEND_STATE, .attachmentCount = 1, .pAttachments = &ba };
+        /* GX's logic op numbers (BP 0x41 bits 12-15) are Vulkan's VkLogicOp order. */
+        gxv_color_blend_state cb = { .sType = GXV_ST_PIPELINE_COLOR_BLEND_STATE,
+                                     .logicOpEnable = logic && d->has_logic_op,
+                                     .logicOp = (int32_t)(cm >> 12 & 15),
+                                     .attachmentCount = 1,
+                                     .pAttachments = &ba };
         int32_t dyn[2] = { GXV_DYNAMIC_VIEWPORT, GXV_DYNAMIC_SCISSOR };
         gxv_dynamic_state dy = { .sType = GXV_ST_PIPELINE_DYNAMIC_STATE, .dynamicStateCount = 2, .pDynamicStates = dyn };
         gxv_graphics_pipeline_create_info pi = { .sType = GXV_ST_GRAPHICS_PIPELINE_CREATE_INFO,

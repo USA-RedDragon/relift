@@ -18,6 +18,8 @@ use crate::{Command, Decoder, Error};
 pub const XF_REGS: u16 = 0x1000;
 /// XF registers 0x1000 to 0x1057.
 pub const XF_REG_COUNT: usize = 0x58;
+/// Bytes of palette memory kept (offsets are `addr << 9`, 10 bits).
+pub const TLUT_BYTES: usize = 1 << 19;
 /// The BP mask register.
 pub const BP_MASK: u8 = 0xFE;
 /// The CP register of array `n`'s base (0xA0 + n) and stride (0xB0 + n).
@@ -40,6 +42,9 @@ pub struct State {
     /// (the same addresses with it clear are the colour registers, kept
     /// in `bp`).
     pub konst: [u32; 8],
+    /// The palette memory (TLUT): BP 0x65 copies `count` 32-byte lines
+    /// from the address BP 0x64 holds (<< 5) to byte offset `addr << 9`.
+    pub tlut: Vec<u8>,
     bp_mask: u32,
 }
 
@@ -60,6 +65,7 @@ impl Default for State {
             xf_mem: vec![0; 0x1000],
             xf_regs: [0; XF_REG_COUNT],
             konst: [0; 8],
+            tlut: vec![0; TLUT_BYTES],
             bp_mask: 0xFF_FFFF,
         }
     }
@@ -121,6 +127,16 @@ impl State {
                     *r = (*r & !self.bp_mask) | (value & self.bp_mask);
                     self.bp_mask = 0xFF_FFFF;
                 }
+                if *reg == 0x65 {
+                    let v = self.bp[0x65];
+                    let (dst, n) = (
+                        ((v & 0x3FF) << 9) as usize,
+                        ((v >> 10 & 0x7FF) * 32) as usize,
+                    );
+                    let n = n.min(TLUT_BYTES.saturating_sub(dst));
+                    let bytes = mem((self.bp[0x64] & 0xFF_FFFF) << 5, n);
+                    self.tlut[dst..dst + n].copy_from_slice(&bytes);
+                }
                 on_event(self, cmd);
             }
             Command::Xf { addr, values } => {
@@ -161,5 +177,45 @@ impl State {
             Command::Nop | Command::InvalidateVertexCache => {}
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tlut_tests {
+    use super::*;
+
+    #[test]
+    fn bp_0x65_copies_lines_into_palette_memory() {
+        let mut st = State::default();
+        let mut dec = Decoder::default();
+        let mem = |a: u32, n: usize| -> Vec<u8> {
+            assert_eq!(a, 0x100 << 5);
+            (0..n).map(|i| i as u8).collect()
+        };
+        let mut m = mem;
+        st.apply(
+            &Command::Bp {
+                reg: 0x64,
+                value: 0x100,
+            },
+            &mut dec,
+            &mut m,
+            &mut |_, _| {},
+        )
+        .unwrap();
+        // 2 lines of 32 bytes to offset 3 << 9.
+        st.apply(
+            &Command::Bp {
+                reg: 0x65,
+                value: 2 << 10 | 3,
+            },
+            &mut dec,
+            &mut m,
+            &mut |_, _| {},
+        )
+        .unwrap();
+        assert_eq!(&st.tlut[3 << 9..(3 << 9) + 4], &[0, 1, 2, 3]);
+        assert_eq!(st.tlut[(3 << 9) + 63], 63);
+        assert_eq!(st.tlut[(3 << 9) + 64], 0, "only the lines asked for");
     }
 }

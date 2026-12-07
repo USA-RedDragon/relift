@@ -32,11 +32,16 @@ for n in frames:
         if k < 1 or not os.path.exists(d_p):
             continue
         d = load(d_p)
-        rows = [min(a.shape[0] - 1, (2 * y + 1) * a.shape[0] // (2 * d.shape[0])) for y in range(d.shape[0])]
-        diff = np.abs(a[rows] - d)
+        n0, h = a.shape[0], d.shape[0]  # Dolphin's dump stretches the XFB linearly
+        sy = (np.arange(h) + 0.5) * n0 / h - 0.5
+        i0 = np.clip(np.floor(sy).astype(int), 0, n0 - 1)
+        i1 = np.clip(i0 + 1, 0, n0 - 1)
+        wy = (sy - np.floor(sy))[:, None, None]
+        rows = np.floor(a[i0] * (1 - wy) + a[i1] * wy + 0.5).astype(a.dtype)
+        diff = np.abs(rows - d)
         m = diff.mean()
         if best is None or m < best[0]:
-            best = (m, k, a[rows], d, diff)
+            best = (m, k, rows, d, diff)
     if best is None:
         print("%s\t%d\t-\tMISSING-DOLPHIN" % (name, n))
         continue
