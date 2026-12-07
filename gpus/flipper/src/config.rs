@@ -33,19 +33,26 @@ pub struct Channel {
     pub amb_vertex: bool,
     /// The diffuse function: 0 none (1.0), 1 signed, 2 clamped.
     pub diffuse: u8,
+    /// The attenuation: 0 none, 1 specular, 2 spotlight and distance.
+    pub attn: u8,
 }
 
 impl Channel {
     fn of(v: u32) -> Result<Channel, Unsupported> {
-        if v >> 9 & 1 != 0 {
-            return Err(Unsupported("light attenuation".into()));
-        }
+        // Bit 9 enables the attenuation, bit 10 picks the spotlight and
+        // distance function (clear: the specular one).
+        let attn = match (v >> 9 & 1 != 0, v >> 10 & 1 != 0) {
+            (false, _) => 0,
+            (true, false) => 1,
+            (true, true) => 2,
+        };
         Ok(Channel {
             mat_vertex: v & 1 != 0,
             lit: v >> 1 & 1 != 0,
             lights: ((v >> 2 & 0xF) | (v >> 11 & 0xF) << 4) as u8,
             amb_vertex: v >> 6 & 1 != 0,
             diffuse: (v >> 7 & 3) as u8,
+            attn,
         })
     }
 }
@@ -53,6 +60,15 @@ impl Channel {
 /// A texture coordinate generator (XF 0x1040 + n), regular kind only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TexGen {
+    /// The kind: 0 regular, 1 emboss, 2 and 3 the colour of channel 0
+    /// and 1 (s and t from its red and green).
+    pub kind: u8,
+    /// The post-transform matrix (XF 0x1050 + n: bits 0-5), when dual
+    /// texture transforms are on (XF 0x1012).
+    pub post: Option<u8>,
+    /// Normalize the transformed coordinate before the post matrix
+    /// (XF 0x1050 + n bit 8).
+    pub normalize: bool,
     /// Three rows of the matrix (STQ) or two (ST).
     pub stq: bool,
     /// The input is (A, B, C, 1) rather than (A, B, 1, 1).
@@ -91,9 +107,12 @@ pub struct Stage {
 pub struct Combiner {
     /// The four inputs.
     pub abcd: [u8; 4],
-    /// 0 none, 1 +0.5, 2 -0.5 (3, the compare mode, is refused).
+    /// 0 none, 1 +0.5, 2 -0.5, 3 the compare mode (then `sub` is the
+    /// equality test and `scale` the compared width: 0 R8, 1 GR16, 2
+    /// BGR24, 3 each channel).
     pub bias: u8,
-    /// Subtract instead of add.
+    /// Subtract instead of add (in the compare mode: test equal, else
+    /// greater than).
     pub sub: bool,
     /// Clamp to 0..255 (else -1024..1023).
     pub clamp: bool,
@@ -153,6 +172,9 @@ pub struct Config {
     pub alpha_test: (u8, u8, u8),
     /// Orthographic projection (XF 0x1026), else perspective.
     pub ortho: bool,
+    /// Fog: its type (2 linear, 4 exponential, 5 squared exponential, 6
+    /// and 7 their reverses) and whether its depth is orthographic.
+    pub fog: Option<(u8, bool)>,
 }
 
 /// GX BP registers.
@@ -191,13 +213,19 @@ impl Config {
         let mut texgens = Vec::new();
         for t in 0..ntex {
             let v = st.xf(0x1040 + t as u16);
-            if v >> 4 & 7 != 0 {
-                return Err(Unsupported(format!("texgen {t} of kind {}", v >> 4 & 7)));
+            let kind = (v >> 4 & 7) as u8;
+            if kind == 1 {
+                return Err(Unsupported(format!("texgen {t} is an emboss map")));
             }
-            if st.xf(0x1050 + t as u16) >> 8 & 1 != 0 {
-                return Err(Unsupported(format!("texgen {t}'s post-transform")));
+            if kind > 3 {
+                return Err(Unsupported(format!("texgen {t} of kind {kind}")));
             }
+            let dual = st.xf(0x1012) & 1 != 0;
+            let d = st.xf(0x1050 + t as u16);
             texgens.push(TexGen {
+                kind,
+                post: dual.then_some((d & 0x3F) as u8),
+                normalize: dual && d >> 8 & 1 != 0,
                 stq: v >> 1 & 1 != 0,
                 abc1: v >> 2 & 1 != 0,
                 source: (v >> 7 & 0x1F) as u8,
@@ -208,9 +236,6 @@ impl Config {
             let tref = st.bp[BP_TREF0 + s / 2] >> (12 * (s % 2)) & 0xFFF;
             let cv = st.bp[BP_TEV_COLOR0 + 2 * s];
             let av = st.bp[BP_TEV_COLOR0 + 2 * s + 1];
-            if cv >> 16 & 3 == 3 || av >> 16 & 3 == 3 {
-                return Err(Unsupported(format!("TEV stage {s}'s compare mode")));
-            }
             if st.bp[BP_IND_CMD0 + s] != 0 {
                 return Err(Unsupported(format!("TEV stage {s}'s indirect lookup")));
             }
@@ -238,9 +263,11 @@ impl Config {
                 (hi >> 2 & 3) as u8,
             ];
         }
-        if st.bp[BP_FOG_TYPE] >> 21 & 7 != 0 {
-            return Err(Unsupported("fog".into()));
-        }
+        let fog = match st.bp[BP_FOG_TYPE] >> 21 & 7 {
+            0 => None,
+            t @ (2 | 4..=7) => Some((t as u8, st.bp[BP_FOG_TYPE] >> 20 & 1 != 0)),
+            t => return Err(Unsupported(format!("fog type {t}"))),
+        };
         let ac = st.bp[BP_ALPHA_COMPARE];
         let v = (vat & 7) as usize;
         Ok(Config {
@@ -260,6 +287,7 @@ impl Config {
                 (ac >> 22 & 3) as u8,
             ),
             ortho: st.xf(0x1026) & 1 != 0,
+            fog,
         })
     }
 }

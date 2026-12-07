@@ -46,6 +46,9 @@ const DECO_BINDING: u32 = 33;
 const DECO_SET: u32 = 34;
 const DECO_OFFSET: u32 = 35;
 const BUILTIN_POSITION: u32 = 0;
+const BUILTIN_FRAG_COORD: u32 = 15;
+const GLSL_EXP2: u32 = 29;
+const GLSL_SQRT: u32 = 31;
 const GLSL_NORMALIZE: u32 = 69;
 const GLSL_FMAX: u32 = 40;
 const GLSL_FCLAMP: u32 = 43;
@@ -207,6 +210,13 @@ impl G {
         self.e(op::LOAD, t, &[v])
     }
 
+    /// A built-in input (FragCoord is 15).
+    fn builtin_input(&mut self, ty: u32, builtin: u32) -> u32 {
+        let v = self.var(INPUT, ty);
+        self.m.deco(v, DECO_BUILTIN, &[builtin]);
+        self.e(op::LOAD, ty, &[v])
+    }
+
     fn output(&mut self, ty: u32, loc: u32, val: u32) {
         let v = self.var(OUTPUT, ty);
         self.m.deco(v, DECO_LOCATION, &[loc]);
@@ -356,6 +366,7 @@ pub fn vertex(c: &Config) -> Result<Vec<u32>, Unsupported> {
     g.m.deco(pos_out, DECO_BUILTIN, &[BUILTIN_POSITION]);
     g.m.emit_void(op::STORE, &[pos_out, clip]);
     // The colour channels.
+    let mut chan_out: Vec<u32> = Vec::new();
     for (k, (col, alp)) in c.channels.iter().enumerate() {
         let rgb = channel(&mut g, c, k, col, &pv, normal)?;
         let a = channel(&mut g, c, k, alp, &pv, normal)?;
@@ -366,54 +377,96 @@ pub fn vertex(c: &Config) -> Result<Vec<u32>, Unsupported> {
         );
         let a3 = g.extract(f, a, 3);
         let v = g.e(op::COMPOSITE_CONSTRUCT, v4, &[r0, r1, r2, a3]);
+        chan_out.push(v);
         g.output(v4, k as u32, v);
     }
     // The texture coordinates.
     for (t, tg) in c.texgens.iter().enumerate() {
-        let (a, b, cc) = match tg.source {
-            0 => (px, py, pz),
-            1 => {
-                let n = normal.ok_or_else(|| Unsupported("texgen from an absent normal".into()))?;
-                (g.extract(f, n, 0), g.extract(f, n, 1), g.extract(f, n, 2))
-            }
-            s @ 5..=12 => {
-                let k = u32::from(s - 5);
-                if c.vcd[1] >> (2 * k) & 3 == 0 {
-                    return Err(Unsupported(format!("texgen {t} from absent texcoord {k}")));
-                }
-                let v2 = g.v2;
-                let tc = g.input(v2, 4 + k);
-                (g.extract(f, tc, 0), g.extract(f, tc, 1), one)
-            }
-            s => return Err(Unsupported(format!("texgen {t} source {s}"))),
-        };
-        let cc = if tg.abc1 { cc } else { one };
-        let (w, sh) = if t < 4 {
-            (0x1018, 6 + 6 * t as u32)
-        } else {
-            (0x1019, 6 * (t as u32 - 4))
-        };
-        let r = g.reg_c(w);
-        let sh = g.cu(sh);
-        let x = g.e(op::SHIFT_RIGHT_LOGICAL, u, &[r, sh]);
-        let m = g.cu(0x3F);
-        let mi = g.e(op::BITWISE_AND, u, &[x, m]);
-        let mb = g.e(op::I_MUL, u, &[mi, four]);
         let mut o = [one; 3];
-        for (r, out) in o.iter_mut().enumerate().take(if tg.stq { 3 } else { 2 }) {
-            let row = g.uadd(mb, 4 * r as u32);
-            let mut acc = 0;
-            for (k, x) in [a, b, cc, one].into_iter().enumerate() {
-                let ad = g.uadd(row, k as u32);
-                let mv = g.regf(ad);
-                let tm = g.fbin(op::F_MUL, mv, x);
-                acc = if k == 0 {
-                    tm
-                } else {
-                    g.fbin(op::F_ADD, acc, tm)
-                };
+        if tg.kind >= 2 {
+            // The colour of channel 0 or 1 as s and t, untransformed.
+            let col = *chan_out
+                .get(usize::from(tg.kind - 2))
+                .ok_or_else(|| Unsupported(format!("texgen {t} from the absent colour channel")))?;
+            o[0] = g.extract(f, col, 0);
+            o[1] = g.extract(f, col, 1);
+        } else {
+            let (a, b, cc) = match tg.source {
+                0 => (px, py, pz),
+                1 => {
+                    let n =
+                        normal.ok_or_else(|| Unsupported("texgen from an absent normal".into()))?;
+                    (g.extract(f, n, 0), g.extract(f, n, 1), g.extract(f, n, 2))
+                }
+                s @ 5..=12 => {
+                    let k = u32::from(s - 5);
+                    if c.vcd[1] >> (2 * k) & 3 == 0 {
+                        return Err(Unsupported(format!("texgen {t} from absent texcoord {k}")));
+                    }
+                    let v2 = g.v2;
+                    let tc = g.input(v2, 4 + k);
+                    (g.extract(f, tc, 0), g.extract(f, tc, 1), one)
+                }
+                s => return Err(Unsupported(format!("texgen {t} source {s}"))),
+            };
+            let cc = if tg.abc1 { cc } else { one };
+            let (w, sh) = if t < 4 {
+                (0x1018, 6 + 6 * t as u32)
+            } else {
+                (0x1019, 6 * (t as u32 - 4))
+            };
+            let r = g.reg_c(w);
+            let sh = g.cu(sh);
+            let x = g.e(op::SHIFT_RIGHT_LOGICAL, u, &[r, sh]);
+            let m = g.cu(0x3F);
+            let mi = g.e(op::BITWISE_AND, u, &[x, m]);
+            let mb = g.e(op::I_MUL, u, &[mi, four]);
+            for (r, out) in o.iter_mut().enumerate().take(if tg.stq { 3 } else { 2 }) {
+                let row = g.uadd(mb, 4 * r as u32);
+                let mut acc = 0;
+                for (k, x) in [a, b, cc, one].into_iter().enumerate() {
+                    let ad = g.uadd(row, k as u32);
+                    let mv = g.regf(ad);
+                    let tm = g.fbin(op::F_MUL, mv, x);
+                    acc = if k == 0 {
+                        tm
+                    } else {
+                        g.fbin(op::F_ADD, acc, tm)
+                    };
+                }
+                *out = acc;
             }
-            *out = acc;
+        }
+        // The dual transform: normalize, then the post matrix (3x4 from
+        // XF 0x500 + 4 * its index, which counts from 0x100 in XF's own
+        // numbering).
+        if let Some(pi) = tg.post {
+            if tg.normalize {
+                let v = g.e(op::COMPOSITE_CONSTRUCT, v3, &o);
+                let nv = g.ext(v3, GLSL_NORMALIZE, &[v]);
+                for (k, out) in o.iter_mut().enumerate() {
+                    *out = g.extract(f, nv, k as u32);
+                }
+            }
+            let base = g.cu(0x500 + 4 * u32::from(pi));
+            let src = [o[0], o[1], o[2], one];
+            let mut po = [one; 3];
+            for (r, out) in po.iter_mut().enumerate() {
+                let row = g.uadd(base, 4 * r as u32);
+                let mut acc = 0;
+                for (k, &x) in src.iter().enumerate() {
+                    let ad = g.uadd(row, k as u32);
+                    let mv = g.regf(ad);
+                    let tm = g.fbin(op::F_MUL, mv, x);
+                    acc = if k == 0 {
+                        tm
+                    } else {
+                        g.fbin(op::F_ADD, acc, tm)
+                    };
+                }
+                *out = acc;
+            }
+            o = po;
         }
         // Q = 0 is a special case in the hardware (neheGX lesson 8 depends
         // on it: its texture matrix's third row gives q = 0 for every
@@ -476,15 +529,20 @@ fn channel(
         let base = 0x600 + 16 * n;
         let w = g.reg_c(base + 3);
         let lc = g.rgba(w);
+        let lp: Vec<u32> = (10..13).map(|o| g.regf_c(base + o)).collect();
+        let lp = g.e(op::COMPOSITE_CONSTRUCT, v3, &lp);
+        let ld = g.e(op::F_SUB, v3, &[lp, pos]);
+        let dist2 = g.e(OP_DOT, f, &[ld, ld]);
+        let dist = g.ext(f, GLSL_SQRT, &[dist2]);
+        let l = g.ext(v3, GLSL_NORMALIZE, &[ld]);
+        let ndl = |g: &mut G| -> Result<u32, Unsupported> {
+            let nv = normal.ok_or_else(|| Unsupported("lighting without a normal".into()))?;
+            Ok(g.e(OP_DOT, f, &[nv, l]))
+        };
         let d = match ch.diffuse {
             0 => g.cf(1.0),
             mode => {
-                let nv = normal.ok_or_else(|| Unsupported("lighting without a normal".into()))?;
-                let lp: Vec<u32> = (10..13).map(|o| g.regf_c(base + o)).collect();
-                let lp = g.e(op::COMPOSITE_CONSTRUCT, v3, &lp);
-                let l = g.e(op::F_SUB, v3, &[lp, pos]);
-                let l = g.ext(v3, GLSL_NORMALIZE, &[l]);
-                let d = g.e(OP_DOT, f, &[nv, l]);
+                let d = ndl(g)?;
                 if mode == 2 {
                     let z = g.cf(0.0);
                     g.ext(f, GLSL_FMAX, &[d, z])
@@ -493,7 +551,49 @@ fn channel(
                 }
             }
         };
-        let t = g.e(OP_VECTOR_TIMES_SCALAR, v4, &[lc, d]);
+        let attn = match ch.attn {
+            0 => g.cf(1.0),
+            kind => {
+                let one = g.cf(1.0);
+                let zero = g.cf(0.0);
+                let dir: Vec<u32> = (13..16).map(|o| g.regf_c(base + o)).collect();
+                let dir = g.e(op::COMPOSITE_CONSTRUCT, v3, &dir);
+                let cosatt: Vec<u32> = (4..7).map(|o| g.regf_c(base + o)).collect();
+                let cosatt = g.e(op::COMPOSITE_CONSTRUCT, v3, &cosatt);
+                let distatt: Vec<u32> = (7..10).map(|o| g.regf_c(base + o)).collect();
+                let distatt = g.e(op::COMPOSITE_CONSTRUCT, v3, &distatt);
+                // a: the cosine term; x: what the distance polynomial takes.
+                let (a, x) = if kind == 1 {
+                    // Specular: the normal's dot with the half-angle
+                    // direction, zero for a light behind the surface.
+                    let nv = normal
+                        .ok_or_else(|| Unsupported("specular lighting without a normal".into()))?;
+                    let nl = g.e(OP_DOT, f, &[nv, l]);
+                    let nd = g.e(OP_DOT, f, &[nv, dir]);
+                    let nd = g.ext(f, GLSL_FMAX, &[nd, zero]);
+                    let front = g.e(op::F_ORD_GREATER_THAN_EQUAL, g.b, &[nl, zero]);
+                    let a = g.e(op::SELECT, f, &[front, nd, zero]);
+                    (a, a)
+                } else {
+                    let c = g.e(OP_DOT, f, &[l, dir]);
+                    let a = g.ext(f, GLSL_FMAX, &[c, zero]);
+                    (a, dist)
+                };
+                let a2 = g.fbin(op::F_MUL, a, a);
+                let cp = g.e(op::COMPOSITE_CONSTRUCT, v3, &[one, a, a2]);
+                let dp = if kind == 1 {
+                    cp
+                } else {
+                    g.e(op::COMPOSITE_CONSTRUCT, v3, &[one, x, dist2])
+                };
+                let num = g.e(OP_DOT, f, &[cosatt, cp]);
+                let num = g.ext(f, GLSL_FMAX, &[num, zero]);
+                let den = g.e(OP_DOT, f, &[distatt, dp]);
+                g.fbin(op::F_DIV, num, den)
+            }
+        };
+        let da = g.fbin(op::F_MUL, d, attn);
+        let t = g.e(OP_VECTOR_TIMES_SCALAR, v4, &[lc, da]);
         sum = g.e(op::F_ADD, v4, &[sum, t]);
     }
     let z = g.cf(0.0);
@@ -662,15 +762,28 @@ pub fn fragment(c: &Config) -> Result<Vec<u32>, Unsupported> {
             .map(|&x| pick_c(&mut g, x, &regs))
             .collect();
         let mut out = [0; 4];
-        for l in 0..3 {
-            out[l] = combine(
-                &mut g,
-                &s.color,
-                [ins[0][l], ins[1][l], ins[2][l], ins[3][l]],
-            );
+        if s.color.bias == 3 {
+            let r = compare(&mut g, &s.color, [&ins[0], &ins[1], &ins[2], &ins[3]]);
+            out[..3].copy_from_slice(&r);
+        } else {
+            for l in 0..3 {
+                out[l] = combine(
+                    &mut g,
+                    &s.color,
+                    [ins[0][l], ins[1][l], ins[2][l], ins[3][l]],
+                );
+            }
         }
         let ia: Vec<u32> = s.alpha.abcd.iter().map(|&x| pick_a(x, &regs)).collect();
-        out[3] = combine(&mut g, &s.alpha, [ia[0], ia[1], ia[2], ia[3]]);
+        out[3] = if s.alpha.bias == 3 {
+            compare(
+                &mut g,
+                &s.alpha,
+                [&ia[0..1], &ia[1..2], &ia[2..3], &ia[3..4]],
+            )[0]
+        } else {
+            combine(&mut g, &s.alpha, [ia[0], ia[1], ia[2], ia[3]])
+        };
         let dc = s.color.dest as usize;
         regs[dc][0] = out[0];
         regs[dc][1] = out[1];
@@ -689,9 +802,105 @@ pub fn fragment(c: &Config) -> Result<Vec<u32>, Unsupported> {
         *out = g.fbin(op::F_DIV, x, d);
     }
     alpha_test(&mut g, c, px[3]);
+    if let Some((kind, ortho)) = c.fog {
+        fog(&mut g, kind, ortho, &mut o);
+    }
     let v = g.e(op::COMPOSITE_CONSTRUCT, v4, &o);
     g.output(v4, 0, v);
     Ok(g.finish(main, 4))
+}
+
+/// Mixes the fog colour into `o` (the colour as floats 0..1). The depth
+/// the fog reads is the pixel's 24-bit Z; FOG_PARAM0 to 3 (BP 0xEE to
+/// 0xF1) hold A and C as floats (24 bits, the top bits of an f32 with the
+/// low 12 zero), B as an integer magnitude and a shift; the fog colour is
+/// BP 0xF2. Linear fog takes `ze - c` clamped to 0..1; the others curve
+/// it: 4 `1 - 2^(-8f)`, 5 `1 - 2^(-8f^2)`, 6 `2^(8(f-1))`, 7 with `1 - f`
+/// squared (Dolphin's software renderer is the oracle).
+fn fog(g: &mut G, kind: u8, ortho: bool, o: &mut [u32; 4]) {
+    let (f, u, v4) = (g.f, g.u, g.v4);
+    let fc = g.builtin_input(v4, BUILTIN_FRAG_COORD);
+    let z = g.extract(f, fc, 2);
+    let big = g.cf(16_777_215.0);
+    let z24f = g.fbin(op::F_MUL, z, big);
+    let half = g.cf(0.5);
+    let z24f = g.fbin(op::F_ADD, z24f, half);
+    let z24f = g.ext(f, glsl::FLOOR, &[z24f]);
+    let float_of = |g: &mut G, w: u32| -> u32 {
+        let r = g.reg_c(REGS_BP + w);
+        let m = g.cu(0xF_FFFF);
+        let r = g.e(op::BITWISE_AND, g.u, &[r, m]);
+        let sh = g.cu(12);
+        let r = g.e(op::SHIFT_LEFT_LOGICAL, g.u, &[r, sh]);
+        g.e(op::BITCAST, g.f, &[r])
+    };
+    let a = float_of(g, 0xEE);
+    let c = float_of(g, 0xF1);
+    let bmag = g.reg_c(REGS_BP + 0xEF);
+    let m24 = g.cu(0xFF_FFFF);
+    let bmag = g.e(op::BITWISE_AND, u, &[bmag, m24]);
+    let bshift = g.reg_c(REGS_BP + 0xF0);
+    let m5 = g.cu(0x1F);
+    let bshift = g.e(op::BITWISE_AND, u, &[bshift, m5]);
+    let ze = if ortho {
+        let den = g.cf(16_777_215.0);
+        let zn = g.fbin(op::F_DIV, z24f, den);
+        g.fbin(op::F_MUL, a, zn)
+    } else {
+        let zu = g.e(op::CONVERT_F_TO_U, u, &[z24f]);
+        let zs = g.e(op::SHIFT_RIGHT_LOGICAL, u, &[zu, bshift]);
+        let bf = g.e(op::CONVERT_U_TO_F, f, &[bmag]);
+        let zf = g.e(op::CONVERT_U_TO_F, f, &[zs]);
+        let d = g.fbin(op::F_SUB, bf, zf);
+        g.fbin(op::F_DIV, a, d)
+    };
+    let x = g.fbin(op::F_SUB, ze, c);
+    let (zero, one) = (g.cf(0.0), g.cf(1.0));
+    let x = g.ext(f, GLSL_FCLAMP, &[x, zero, one]);
+    let eight = g.cf(-8.0);
+    let curve = |g: &mut G, e: u32| -> u32 {
+        let p = g.fbin(op::F_MUL, e, eight);
+        g.ext(f, GLSL_EXP2, &[p])
+    };
+    let fogv = match kind {
+        4 => {
+            let e = curve(g, x);
+            g.fbin(op::F_SUB, one, e)
+        }
+        5 => {
+            let x2 = g.fbin(op::F_MUL, x, x);
+            let e = curve(g, x2);
+            g.fbin(op::F_SUB, one, e)
+        }
+        6 => {
+            let m = g.fbin(op::F_SUB, x, one);
+            let n8 = g.cf(8.0);
+            let p = g.fbin(op::F_MUL, m, n8);
+            g.ext(f, GLSL_EXP2, &[p])
+        }
+        7 => {
+            let r = g.fbin(op::F_SUB, one, x);
+            let r2 = g.fbin(op::F_MUL, r, r);
+            curve(g, r2)
+        }
+        _ => x,
+    };
+    let fw = g.reg_c(REGS_BP + 0xF2);
+    let mut fcol = [0; 3];
+    for (k, out) in fcol.iter_mut().enumerate() {
+        let sh = g.cu(16 - 8 * k as u32);
+        let m = g.cu(255);
+        let x = g.e(op::SHIFT_RIGHT_LOGICAL, u, &[fw, sh]);
+        let x = g.e(op::BITWISE_AND, u, &[x, m]);
+        let x = g.e(op::CONVERT_U_TO_F, f, &[x]);
+        let d = g.cf(255.0);
+        *out = g.fbin(op::F_DIV, x, d);
+    }
+    for k in 0..3 {
+        let d = g.fbin(op::F_SUB, fcol[k], o[k]);
+        let t = g.fbin(op::F_MUL, d, fogv);
+        o[k] = g.fbin(op::F_ADD, o[k], t);
+    }
 }
 
 /// `l` through swap table `sw` (each entry names the source lane).
@@ -731,6 +940,60 @@ fn konst_sel(g: &mut G, konst: &[Lanes; 4], s: &Stage) -> Result<Lanes, Unsuppor
         one(g, kc, 2)?,
         one(g, ka, 3)?,
     ])
+}
+
+/// A compare-mode combiner (bias 3): `d + (a > b or a == b ? c : 0)` per
+/// lane, the compared value one 8-bit channel (R8), two (GR16), three
+/// (BGR24) or each lane on its own (scale 3). `ins` are the inputs a to d
+/// per lane (red, green, blue; one lane for alpha). The result is clamped
+/// as the combiner says.
+fn compare(g: &mut G, cb: &Combiner, ins: [&[u32]; 4]) -> Vec<u32> {
+    let m255 = g.ci(255);
+    let eq = cb.sub;
+    let lanes = ins[0].len();
+    let val = |g: &mut G, x: &[u32], n: usize| -> u32 {
+        // The first n colour lanes as one number, red lowest.
+        let mut v = g.ibin(op::BITWISE_AND, x[0], m255);
+        for (k, &l) in x.iter().enumerate().take(n).skip(1) {
+            let l = g.ibin(op::BITWISE_AND, l, m255);
+            let sh = g.ci(8 * k as i32);
+            let l = g.ibin(op::SHIFT_LEFT_LOGICAL, l, sh);
+            v = g.ibin(op::BITWISE_OR, v, l);
+        }
+        v
+    };
+    let cmp = |g: &mut G, a: u32, b: u32| -> u32 {
+        let (bl, opc) = (g.b, if eq { op::I_EQUAL } else { op::S_GREATER_THAN });
+        g.e(opc, bl, &[a, b])
+    };
+    let width = if lanes == 1 { 3 } else { cb.scale as usize };
+    let shared = if width == 3 {
+        None
+    } else {
+        let n = width + 1;
+        let (a, b) = (val(g, ins[0], n), val(g, ins[1], n));
+        Some(cmp(g, a, b))
+    };
+    let zero = g.ci(0);
+    let (lo, hi) = if cb.clamp { (0, 255) } else { (-1024, 1023) };
+    let (lo, hi) = (g.ci(lo), g.ci(hi));
+    (0..lanes)
+        .map(|l| {
+            let c = match shared {
+                Some(c) => c,
+                None => {
+                    let a = g.ibin(op::BITWISE_AND, ins[0][l], m255);
+                    let b = g.ibin(op::BITWISE_AND, ins[1][l], m255);
+                    cmp(g, a, b)
+                }
+            };
+            let cm = g.ibin(op::BITWISE_AND, ins[2][l], m255);
+            let i = g.i;
+            let t = g.e(op::SELECT, i, &[c, cm, zero]);
+            let r = g.ibin(op::I_ADD, ins[3][l], t);
+            g.ext(i, glsl::S_CLAMP, &[r, lo, hi])
+        })
+        .collect()
 }
 
 /// One lane of a TEV combiner: `d ± lerp(a, b, c)`, biased, scaled,

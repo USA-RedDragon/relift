@@ -273,11 +273,15 @@ fn lesson8s_draw_is_one_lit_channel_one_texgen_and_a_blend_stage() {
         lights: 1,
         amb_vertex: false,
         diffuse: 2,
+        attn: 0,
     };
     assert_eq!(c.channels, [(lit, lit)]);
     assert_eq!(
         c.texgens,
         [config::TexGen {
+            kind: 0,
+            post: None,
+            normalize: false,
             stq: true,
             abc1: false,
             source: 5
@@ -299,12 +303,6 @@ fn lesson8s_draw_is_one_lit_channel_one_texgen_and_a_blend_stage() {
 
 #[test]
 fn configurations_not_drawn_yet_are_named() {
-    let mut st = lesson8_state();
-    st.bp[0xC0] |= 3 << 16;
-    assert_eq!(
-        Config::of(&st, 0),
-        Err(Unsupported("TEV stage 0's compare mode".into()))
-    );
     let mut st = lesson8_state();
     st.bp[0x00] |= 1 << 16;
     assert!(Config::of(&st, 0).is_err(), "indirect stages");
@@ -349,15 +347,22 @@ fn harder_config() -> Config {
         lights: 0,
         amb_vertex: true,
         diffuse: 0,
+        attn: 0,
     };
     c.channels = vec![(lit, lit), (plain, plain)];
     c.texgens = vec![
         config::TexGen {
+            kind: 0,
+            post: None,
+            normalize: false,
             stq: true,
             abc1: false,
             source: 5,
         },
         config::TexGen {
+            kind: 0,
+            post: None,
+            normalize: false,
             stq: false,
             abc1: true,
             source: 1,
@@ -565,4 +570,69 @@ fn a_channel_from_an_absent_vertex_colour_reads_white() {
     if !validates("absent-colour", &v) {
         eprintln!("spirv-val not on PATH: program generated, not validated");
     }
+}
+
+/// Programs for `c` validate (when spirv-val is there) and exist.
+fn drawable(name: &str, c: &Config) {
+    let v = shader::vertex(c).unwrap_or_else(|e| panic!("{name}: vertex: {e}"));
+    let f = shader::fragment(c).unwrap_or_else(|e| panic!("{name}: fragment: {e}"));
+    if !validates(&format!("{name}-v"), &v) || !validates(&format!("{name}-f"), &f) {
+        eprintln!("spirv-val not on PATH: {name} generated, not validated");
+    }
+}
+
+#[test]
+fn a_tev_compare_mode_is_configured_and_generated() {
+    for (bias_scale, eq) in [(0, false), (1, true), (2, false), (3, true)] {
+        let mut st = lesson8_state();
+        st.bp[0xC0] = st.bp[0xC0] & !(0x3F << 16) | 3 << 16 | (eq as u32) << 18 | bias_scale << 20;
+        st.bp[0xC1] = st.bp[0xC1] & !(0x3F << 16) | 3 << 16 | (eq as u32) << 18 | bias_scale << 20;
+        let c = Config::of(&st, 0).expect("the compare mode is drawn");
+        assert_eq!(c.stages[0].color.bias, 3);
+        drawable(&format!("cmp{bias_scale}{eq}"), &c);
+    }
+}
+
+#[test]
+fn light_attenuation_is_configured_and_generated() {
+    for (bits, want) in [(0u32, 0u8), (1 << 9, 1), (1 << 9 | 1 << 10, 2)] {
+        let mut st = lesson8_state();
+        for a in [0x100E_u16, 0x1010] {
+            let v = st.xf(a) & !(3 << 9) | bits;
+            st.xf_regs[usize::from(a - 0x1000)] = v;
+        }
+        let c = Config::of(&st, 0).expect("attenuation is drawn");
+        assert_eq!(c.channels[0].0.attn, want);
+        drawable(&format!("attn{want}"), &c);
+    }
+}
+
+#[test]
+fn fog_of_every_type_is_configured_and_generated() {
+    for t in [2u32, 4, 5, 6, 7] {
+        for ortho in [false, true] {
+            let mut st = lesson8_state();
+            st.bp[0xF1] = t << 21 | (ortho as u32) << 20;
+            let c = Config::of(&st, 0).expect("fog is drawn");
+            assert_eq!(c.fog, Some((t as u8, ortho)));
+            drawable(&format!("fog{t}{ortho}"), &c);
+        }
+    }
+    let mut st = lesson8_state();
+    st.bp[0xF1] = 3 << 21;
+    assert!(Config::of(&st, 0).is_err(), "type 3 does not exist");
+}
+
+#[test]
+fn texgen_from_a_colour_channel_and_a_post_matrix_are_configured() {
+    let mut st = lesson8_state();
+    // Kind 2: the colour of channel 0 (SRTG), and a dual transform.
+    st.xf_regs[0x40] = st.xf_regs[0x40] & !(7 << 4) | 2 << 4 | 2 << 7;
+    st.xf_regs[0x12] = 1;
+    st.xf_regs[0x50] = 3 | 1 << 8;
+    let c = Config::of(&st, 0).expect("drawn");
+    assert_eq!(c.texgens[0].kind, 2);
+    assert_eq!(c.texgens[0].post, Some(3));
+    assert!(c.texgens[0].normalize);
+    drawable("srtg-post", &c);
 }
