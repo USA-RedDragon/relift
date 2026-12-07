@@ -1280,7 +1280,7 @@ static t_probe tbl_read(uint64_t a, bool *guard, uint8_t *v)
 /**
  * A space with an address table (the x86_64 Mac guest's layout: slot 0 and slot 0x7ff): guest addresses go through
  * every rl_vm call and the table to the same bytes, a fault in a used slot names its exact guest address, a fault in
- * a slot nothing is mapped in is flagged as known only modulo 2^36, and the high half reaches the guard too.
+ * a slot nothing is mapped in is flagged as known only modulo the slot size, and the high half reaches the guard too.
  */
 TEST(an_address_table_space_maps_two_far_slots_and_faults_exactly_in_them)
 {
