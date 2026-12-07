@@ -530,14 +530,10 @@ pub fn dump_cpuexact(root: &Path) -> PathBuf {
 }
 
 /// Whether `cpuexact.bin` is what `cpuexact.sh` builds from `cpuexact.c`;
-/// `None` without clang, ld.lld or llvm-objcopy. The bytes are the compiler's:
-/// with another clang major than `cpuexact.clang` records (the one that built
-/// the committed file), the build must still succeed and give a file, since
-/// another version may order the same instructions otherwise.
+/// `None` without zig. `zig cc` is the compiler of the committed file, so CI
+/// installs the same version (`ZIG_VERSION` in `scripts/ci/lib.sh`).
 pub fn cpuexact_matches_source() -> Option<bool> {
-    for tool in ["clang", "ld.lld", "llvm-objcopy"] {
-        relift_build::find_tool(tool)?;
-    }
+    relift_build::find_tool("zig")?;
     let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/tiny");
     let out = scratch("cpuexact-source");
     let ok = relift_proc::command("sh")
@@ -547,17 +543,7 @@ pub fn cpuexact_matches_source() -> Option<bool> {
         .status()
         .ok()?
         .success();
-    let built = std::fs::read(out.join("cpuexact.bin")).ok()?;
-    let major =
-        |dir: &Path| std::fs::read_to_string(dir.join("cpuexact.clang")).unwrap_or_default();
-    let same_clang = major(&out).trim() == include_str!("cpuexact.clang").trim();
-    Some(
-        ok && if same_clang {
-            built == CPUEXACT
-        } else {
-            !built.is_empty()
-        },
-    )
+    Some(ok && std::fs::read(out.join("cpuexact.bin")).ok()? == CPUEXACT)
 }
 
 fn dump_nso(root: &Path, spec: &NsoSpec) -> PathBuf {
