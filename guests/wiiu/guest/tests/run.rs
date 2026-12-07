@@ -306,3 +306,41 @@ fn the_gx2_triangle_frame_is_cemus() {
     let n = differing(&ours, &cemu);
     assert_eq!(n, 0, "{n} pixels differ from Cemu's frame");
 }
+
+/// wut's gx2_gyro_cube sample: an indexed cube (36 big-endian 16-bit
+/// indices), its model-view-projection matrix in the vertex constant file
+/// and a FLOAT_R32 depth buffer with the LESS test. With a still GamePad
+/// every frame is the same; TV frame 2 on llvmpipe equals Cemu's F12
+/// capture in every pixel.
+#[test]
+fn the_gx2_gyro_cube_frame_is_cemus() {
+    let dump = tmp("wiiu-cube-dump");
+    let _ = std::fs::remove_file(dump.join("tv-0002.png"));
+    let content = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixture/gx2_gyro_cube");
+    let lib = r700_lib();
+    let (_, log) = run_rpx_with(
+        "gx2_gyro_cube",
+        include_bytes!("fixture/gx2_gyro_cube/gx2_gyro_cube.rpx"),
+        &[
+            ("RELIFT_WIIU_FRAMES", "2"),
+            ("RELIFT_WIIU_DUMP_FRAMES", "2"),
+            ("RELIFT_WIIU_VSYNC", "free"),
+            ("RELIFT_WIIU_CONTENT", content),
+            ("RELIFT_VK_DEVICE", "llvmpipe"),
+            ("RELIFT_WIIU_DUMP", dump.to_str().expect("a UTF-8 path")),
+        ],
+        Some(&lib),
+    );
+    assert!(
+        log.contains("gx2: draws run on llvmpipe"),
+        "the draws did not run on llvmpipe (install Mesa's lavapipe):\n{log}"
+    );
+    let ours = png_rgb(&dump.join("tv-0002.png"));
+    let cemu = png_rgb(std::path::Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixture/expected/gx2_gyro_cube-cemu-tv.png"
+    )));
+    assert_eq!((ours.0, ours.1), (1920, 1080));
+    let n = differing(&ours, &cemu);
+    assert_eq!(n, 0, "{n} pixels differ from Cemu's frame");
+}
