@@ -11,10 +11,12 @@
  * (culling), DB_DEPTH_CONTROL (depth),
  * CB_COLOR_CONTROL / CB_BLEND* / CB_TARGET_MASK (colour) and VGT_PRIMITIVE_TYPE.
  *
- * Colour exports never pass through the host's float-to-UNORM conversion or blender: the pixel program converts
+ * A target without blending never passes through the host's float-to-UNORM conversion: the pixel program converts
  * each export by the colour block's rule for its CB_COLORn_INFO (gpus/r700/src/export.rs, from AMD's register guide;
- * unconfirmed on hardware) and writes the integer through an R8G8B8A8_UINT image. Blending, whose precision the
- * guide does not give, stops the draw. RELIFT_WIIU_EXPORT_RAW=<dir> (diagnostic) also keeps each colour buffer's
+ * unconfirmed on hardware) and writes the integer through an R8G8B8A8_UINT image. A target with blending on is drawn
+ * through its UNORM view with the host's blender configured from CB_BLEND*_CONTROL and CB_BLEND_RED..ALPHA
+ * (gpus/r700/src/blend.rs): the guide gives no blend-unit precision, so it is approximate, not proven exact. A state
+ * Vulkan cannot express stops the draw with its name. RELIFT_WIIU_EXPORT_RAW=<dir> (diagnostic) also keeps each colour buffer's
  * exported floats, before the conversion, as <dir>/raw-<base>.bin (RGBA32 words per pixel, row-major at the buffer's
  * pitch, 0xffffffff where nothing was drawn), rewritten after each draw.
  *
@@ -73,6 +75,7 @@ typedef struct viewport_depth_clip_control {
     X(vkCmdEndRendering)                                                                                               \
     X(vkCmdSetViewport)                                                                                                \
     X(vkCmdSetScissor)                                                                                                 \
+    X(vkCmdSetBlendConstants)                                                                                          \
     X(vkCmdDraw)                                                                                                       \
     X(vkCmdDrawIndexed)                                                                                                \
     X(vkCmdBindIndexBuffer)                                                                                            \
@@ -500,7 +503,7 @@ static int raster_state(const rl_wiiu_draw *d, pipe_state *ps, char *why, size_t
     ps->depth_write = FIELD(DB_DEPTH_CONTROL, Z_WRITE_ENABLE, dc);
     ps->depth_op = FIELD(DB_DEPTH_CONTROL, ZFUNC, dc); /* FRAG_NEVER..FRAG_ALWAYS = VK_COMPARE_OP_NEVER..ALWAYS */
     uint32_t cc = R(d, LATTE_CB_COLOR_CONTROL);
-    /* Blending, fog, dither and degamma are the colour export rule's (the translator decides, from this register). */
+    /* Blending, fog, dither and degamma: blend.rs and the colour export rule decide (draw() asks rlr7_blend). */
     if (FIELD(CB_COLOR_CONTROL, ROP3, cc) != 0xCC || FIELD(CB_COLOR_CONTROL, SPECIAL_OP, cc) != 0 ||
         (cc & LATTE_CB_COLOR_CONTROL__MULTIWRITE_ENABLE_MASK))
         return fail(why, n, "CB_COLOR_CONTROL 0x%08x (only ROP3 copy, normal writes)", cc);
@@ -556,9 +559,9 @@ static VkPipeline pipeline(VkShaderModule vs, VkShaderModule fs, const pipe_stat
     VkPipelineColorBlendStateCreateInfo cb = {.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
                                               .attachmentCount = natt,
                                               .pAttachments = att};
-    VkDynamicState dyn[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkDynamicState dyn[3] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_BLEND_CONSTANTS};
     VkPipelineDynamicStateCreateInfo dy = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
-                                           .dynamicStateCount = 2,
+                                           .dynamicStateCount = 3,
                                            .pDynamicStates = dyn};
     VkPipelineRenderingCreateInfo ri = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
                                         .colorAttachmentCount = natt,
@@ -647,7 +650,16 @@ static int draw(const rl_wiiu_draw *d, uint8_t *mem, char *why, size_t n)
      * number types and CB states have a defined conversion is the translator's call (it names the others). */
     if (fmt != 0x1A || FIELD(CB_COLOR_n_INFO, COMP_SWAP, info) != 0 || FIELD(CB_COLOR_n_INFO, ENDIAN, info) != 0)
         return fail(why, n, "colour buffer CB_COLOR0_INFO 0x%08x (only COLOR_8_8_8_8, SWAP_STD)", info);
-    VkFormat cfmt = VK_FORMAT_R8G8B8A8_UINT;
+    /* Blending on: the host converts and blends through the UNORM view (approximate); else the export rule's UINT view. */
+    rlr7_blend_state bl;
+    uint32_t cc0 = R(d, LATTE_CB_COLOR_CONTROL);
+    /* GX2 writes CB_BLEND<n>_CONTROL only and never PER_MRT_BLEND (Cemu reads the per-target registers as well):
+     * the target's own register, not the guide's CB_BLEND_CONTROL fallback. */
+    uint32_t bctl = R(d, LATTE_CB_BLEND_n_CONTROL(0));
+    char berr[256];
+    if (rlr7_blend(cc0, info, bctl, 0, &bl, berr, sizeof berr) != 0)
+        return fail(why, n, "%s", berr);
+    VkFormat cfmt = bl.enable ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_R8G8B8A8_UINT;
     surface cs, zs;
     if (surface_of(&cs, R(d, LATTE_CB_COLOR_n_BASE(0)), R(d, LATTE_CB_COLOR_n_SIZE(0)),
                    FIELD(CB_COLOR_n_INFO, ARRAY_MODE, info), 0, why, n) != 0)
@@ -655,6 +667,16 @@ static int draw(const rl_wiiu_draw *d, uint8_t *mem, char *why, size_t n)
     pipe_state ps;
     if (raster_state(d, &ps, why, n) != 0)
         return -1;
+    if (bl.enable) {
+        /* rlr7_blend gives VkBlendFactor / VkBlendOp numbers. */
+        ps.blend.blendEnable = VK_TRUE;
+        ps.blend.srcColorBlendFactor = (VkBlendFactor)bl.color_src;
+        ps.blend.dstColorBlendFactor = (VkBlendFactor)bl.color_dst;
+        ps.blend.colorBlendOp = (VkBlendOp)bl.color_op;
+        ps.blend.srcAlphaBlendFactor = (VkBlendFactor)bl.alpha_src;
+        ps.blend.dstAlphaBlendFactor = (VkBlendFactor)bl.alpha_dst;
+        ps.blend.alphaBlendOp = (VkBlendOp)bl.alpha_op;
+    }
     /* Depth buffer, when the depth test or depth writes are on. */
     if (ps.depth_test || ps.depth_write) {
         uint32_t dinfo = R(d, LATTE_DB_DEPTH_INFO);
@@ -888,6 +910,9 @@ static int draw(const rl_wiiu_draw *d, uint8_t *mem, char *why, size_t n)
     g.vkCmdBindPipeline(g.cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pl);
     g.vkCmdSetViewport(g.cb, 0, 1, &vp);
     g.vkCmdSetScissor(g.cb, 0, 1, &sc);
+    const float bc[4] = {F(d, LATTE_CB_BLEND_RED), F(d, LATTE_CB_BLEND_GREEN), F(d, LATTE_CB_BLEND_BLUE),
+                         F(d, LATTE_CB_BLEND_ALPHA)};
+    g.vkCmdSetBlendConstants(g.cb, bc);
     g.vkCmdBindDescriptorSets(g.cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g.layout, 0, 2, sets, 0, NULL);
     if (d->indices) {
         g.vkCmdBindIndexBuffer(g.cb, hb, i_off, VK_INDEX_TYPE_UINT32);

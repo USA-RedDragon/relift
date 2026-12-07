@@ -1259,6 +1259,52 @@ static uint64_t gx2_set_cull_only_control(rl_ctx *c, uint8_t *mem)
     return c->lr;
 }
 
+/** @brief GX2SetColorControl(rop3, targetBlendEnable, multiWriteEnable, colorWriteEnable): CB_COLOR_CONTROL's ROP3,
+ * TARGET_BLEND_ENABLE, MULTIWRITE_ENABLE and SPECIAL_OP (NORMAL, or DISABLE without colorWriteEnable), the other
+ * fields zero (decaf-emu gx2_registers.cpp:365-385, as fact). */
+static uint64_t gx2_set_color_control(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    pthread_mutex_lock(&g_lock);
+    reg(LATTE_CB_COLOR_CONTROL,
+        LATTE_CB_COLOR_CONTROL__ROP3(arg(c, 0) & 0xFF) | LATTE_CB_COLOR_CONTROL__TARGET_BLEND_ENABLE(arg(c, 1) & 0xFF) |
+            LATTE_CB_COLOR_CONTROL__MULTIWRITE_ENABLE(arg(c, 2) ? 1 : 0) |
+            LATTE_CB_COLOR_CONTROL__SPECIAL_OP(arg(c, 3) ? 0 : 1));
+    pthread_mutex_unlock(&g_lock);
+    return c->lr;
+}
+
+/** @brief GX2SetBlendControl(target, colorSrc, colorDst, colorCombine, useAlpha, alphaSrc, alphaDst, alphaCombine):
+ * CB_BLEND<target>_CONTROL (decaf-emu gx2_registers.cpp:294-317, as fact). */
+static uint64_t gx2_set_blend_control(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    uint32_t t = arg(c, 0);
+    pthread_mutex_lock(&g_lock);
+    if (t < LATTE_CB_BLEND_n_CONTROL_COUNT)
+        reg(LATTE_CB_BLEND_n_CONTROL(t),
+            LATTE_CB_BLEND_CONTROL__COLOR_SRCBLEND(arg(c, 1)) | LATTE_CB_BLEND_CONTROL__COLOR_COMB_FCN(arg(c, 3)) |
+                LATTE_CB_BLEND_CONTROL__COLOR_DESTBLEND(arg(c, 2)) |
+                LATTE_CB_BLEND_CONTROL__SEPARATE_ALPHA_BLEND(arg(c, 4) ? 1 : 0) |
+                LATTE_CB_BLEND_CONTROL__ALPHA_SRCBLEND(arg(c, 5)) | LATTE_CB_BLEND_CONTROL__ALPHA_DESTBLEND(arg(c, 6)) |
+                LATTE_CB_BLEND_CONTROL__ALPHA_COMB_FCN(arg(c, 7)));
+    pthread_mutex_unlock(&g_lock);
+    return c->lr;
+}
+
+/** @brief GX2SetBlendConstantColor(red, green, blue, alpha): CB_BLEND_RED..ALPHA. */
+static uint64_t gx2_set_blend_constant_color(rl_ctx *c, uint8_t *mem)
+{
+    g_mem = mem;
+    pthread_mutex_lock(&g_lock);
+    reg(LATTE_CB_BLEND_RED, fbits(argf(c, 0)));
+    reg(LATTE_CB_BLEND_GREEN, fbits(argf(c, 1)));
+    reg(LATTE_CB_BLEND_BLUE, fbits(argf(c, 2)));
+    reg(LATTE_CB_BLEND_ALPHA, fbits(argf(c, 3)));
+    pthread_mutex_unlock(&g_lock);
+    return c->lr;
+}
+
 /* ---- GX2: shaders and vertex data ---- */
 
 static uint64_t gx2_calc_fetch_size(rl_ctx *c, uint8_t *mem)
@@ -1660,6 +1706,9 @@ static const struct {
     {"GX2SetScissor", gx2_set_scissor},
     {"GX2SetDepthOnlyControl", gx2_set_depth_only_control},
     {"GX2SetCullOnlyControl", gx2_set_cull_only_control},
+    {"GX2SetColorControl", gx2_set_color_control},
+    {"GX2SetBlendControl", gx2_set_blend_control},
+    {"GX2SetBlendConstantColor", gx2_set_blend_constant_color},
     {"GX2CalcFetchShaderSizeEx", gx2_calc_fetch_size},
     {"GX2InitFetchShaderEx", gx2_init_fetch_shader},
     {"GX2SetFetchShader", gx2_set_fetch_shader},

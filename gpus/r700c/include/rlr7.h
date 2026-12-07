@@ -60,7 +60,7 @@ typedef struct rlr7_blend {
     uint32_t enable;
     uint32_t color_src, color_dst, color_op;
     uint32_t alpha_src, alpha_dst, alpha_op;
-} rlr7_blend;
+} rlr7_blend_state;
 
 /**
  * @brief The host blend state of colour target `target` from CB_COLOR_CONTROL, its CB_COLORn_INFO and the blend control
@@ -69,7 +69,7 @@ typedef struct rlr7_blend {
  * state the host cannot express. A target that blends keeps float pixel exports (rlr7_in skips its integer rule).
  */
 int rlr7_blend(uint32_t cb_color_control, uint32_t cb_color_info, uint32_t cb_blend_control, uint32_t target,
-               rlr7_blend *out, char *why, size_t n);
+               rlr7_blend_state *out, char *why, size_t n);
 
 /** @brief The ABI version (RLR7_ABI). */
 uint32_t rlr7_abi(void);
