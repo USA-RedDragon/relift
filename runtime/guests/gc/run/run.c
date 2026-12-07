@@ -6,6 +6,8 @@
  * the time base, the supervisor operations (decrementer, locked-cache DMA,
  * instruction cache invalidation) and the binding of lifted code.
  */
+#include <stdio.h>
+#include <stdlib.h>
 #include "gcmain.h"
 #include "ppc.h"
 
@@ -17,6 +19,9 @@ static rl_gc_run_stats g_stats;
 /* The scheduler's CPU, when the program runs on one (rl_gc_main); tests
  * without one count the time base by the guest clock. */
 static rl_sched_cpu *g_k;
+
+/* MSR[EE]: external interrupts enabled. */
+#define MSR_EE 0x8000u
 
 /* CPU cycles per time base tick: 486 MHz over the bus clock / 4. */
 #define TB_CYCLES (RL_GC_CPU_HZ / (RL_GC_BUS_HZ / 4u))
@@ -279,9 +284,47 @@ void rl_gc_cpu_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint
     rl_gc_write(g_m, a, size, (uint32_t)swap(value, size));
 }
 
+rl_u128 rl_gc_load_if(rl_ctx *c, uint8_t *mem, unsigned cond, uint64_t addr, unsigned bytes)
+{
+    if (!cond)
+        return 0;
+    if (bytes > 8)
+        return rl_ppc_load_if(mem, cond, addr, bytes);
+    return swap(rl_gc_cpu_read(c, mem, addr, bytes), bytes);
+}
+
+void rl_gc_store_if(rl_ctx *c, uint8_t *mem, unsigned cond, uint64_t addr, rl_u128 v, unsigned bytes)
+{
+    if (!cond)
+        return;
+    if (bytes > 8) {
+        rl_ppc_store_if(mem, cond, addr, v, bytes);
+        return;
+    }
+    rl_gc_cpu_write(c, mem, addr, bytes, swap((uint64_t)v, bytes));
+}
+
 int rl_gc_halt(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
+    /* A branch to itself with interrupts enabled is an idle loop (libogc's
+     * idle thread), not the end of the program: the clock runs on by one
+     * field and the loop is entered again, where the budget check takes
+     * the interrupt that is due. With them masked nothing can end it. */
+    if ((c->msr & MSR_EE) && g_k) {
+        static unsigned n;
+        if (getenv("RELIFT_GC_IDLE_TRACE") && ++n % 200 == 1)
+            fprintf(stderr, "gc idle %u: irqs %llu switches %llu intsr %#x intmr %#x pc %#llx\n", n, (unsigned long long)g_stats.irqs,
+                    (unsigned long long)g_stats.switches, rl_gc_read(g_m, RL_GC_PI_INTSR, 4), rl_gc_read(g_m, RL_GC_PI_INTMR, 4),
+                    (unsigned long long)c->pc);
+        rl_sched_stall(g_k, (uint64_t)RL_GC_VI_FIELD * TB_CYCLES);
+        rl_gc_set_now(g_m, timebase(c));
+        c->pend.kind = RL_PEND_REDIRECT;
+        c->pend.pc = c->pc;
+        c->pend.sp = RL_SP_NONE;
+        c->pend.code = 0;
+        return RL_PENDING;
+    }
     c->pend.kind = RL_PEND_EXIT_PROCESS;
     c->pend.code = 0;
     return RL_PENDING;
@@ -327,7 +370,6 @@ void rl_gc_boot_cpu(rl_ctx *c)
 }
 
 /* MSR[EE]. */
-#define MSR_EE 0x8000u
 
 /* An interrupt's entry as the 750 makes it (750CL manual, section 4.4):
  * SRR0 the next instruction, SRR1 the MSR's bits 0x87C0FFFF (no cause bits
@@ -351,6 +393,7 @@ uint64_t rl_gc_irq(rl_ctx *c, uint8_t *mem, uint64_t next)
 {
     if (!(c->msr & MSR_EE))
         return RL_NO_IRQ;
+    rl_gc_set_now(g_m, timebase(c));
     uint64_t vector;
     if (rl_gc_external(g_m))
         vector = 0x500u;

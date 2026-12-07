@@ -179,7 +179,18 @@ impl Frontend for Gekko {
         if name == MSR_WRITTEN {
             return Some(format!("({BUDGET} = rl_gc_msr_written(c, {BUDGET}), 0)"));
         }
-        self.cpu.intrinsic(name, args)
+        // The quantized loads and stores (and the byte-wise ones) reach the
+        // machine's devices too: psq_st to the gather pipe is how libogc
+        // sends vertices.
+        match (name, args) {
+            (relift_cpu_ppc::lift::LOAD_IF, [g, a, n]) => Some(format!(
+                "rl_gc_load_if(c, mem, (unsigned)({g}), (uint64_t)({a}), (unsigned)({n}))"
+            )),
+            (relift_cpu_ppc::lift::STORE_IF, [g, a, v, n]) => Some(format!(
+                "rl_gc_store_if(c, mem, (unsigned)({g}), (uint64_t)({a}), (rl_u128)({v}), (unsigned)({n}))"
+            )),
+            _ => self.cpu.intrinsic(name, args),
+        }
     }
 
     fn clocked_intrinsic(&self, name: &str) -> bool {
