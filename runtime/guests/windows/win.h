@@ -235,7 +235,13 @@ const rl_win_desc *rl_win_module_of(uint64_t a);
 const rl_win_desc *rl_win_find_module(uint64_t a);
 /** @brief Runs guest code from fn until it returns to the address at the guest stack pointer. */
 void rl_win_run(win_thread *w, uint64_t fn);
-/** @brief The run counters for RELIFT_STATS. */
-extern uint64_t rl_win_stat_calls, rl_win_stat_callbacks, rl_win_stat_net, rl_win_stat_slab;
+/** @brief The run counters for RELIFT_STATS; rl_win_stat_query counts the runtime's address queries (rl_win_query). */
+extern uint64_t rl_win_stat_calls, rl_win_stat_callbacks, rl_win_stat_net, rl_win_stat_slab, rl_win_stat_query;
+struct _MEMORY_BASIC_INFORMATION;
+/** @brief VirtualQuery of guest or system address a, counted in rl_win_stat_query: nonzero when it answered. */
+int rl_win_query(uint64_t a, struct _MEMORY_BASIC_INFORMATION *m);
+/** @brief The loader generation: bumped at every image load and unload once the runtime started; UINT32_MAX while
+ * loads are not watched, when nothing may be kept across calls. */
+uint32_t rl_win_load_gen(void);
 
 #endif
