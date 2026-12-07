@@ -1336,6 +1336,9 @@ jobs:
           path: ~/.cache/relift/sdk/fonts
           key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
 
+      - name: Install the pinned zig for the CPU-exact program
+        run: scripts/ci/install-zig.sh
+
       - name: Put LLVM's tools on PATH for the programs built from source
         run: scripts/ci/macos-llvm.sh
 
