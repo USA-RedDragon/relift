@@ -59,16 +59,19 @@ typedef struct rlfl_draw {
     const uint32_t *frag;
     size_t frag_words;
     rlfl_prim prim;
-    /** @brief Vertices, RLFL_VERTEX_FLOATS floats each, laid out per relift_gpu_flipper::shader::LOC_OFFSETS. */
+    /** @brief Set-up vertices (three a triangle, always triangles), RLFL_VERTEX_FLOATS floats each, laid out per
+     * relift_gpu_flipper::shader::LOC_OFFSETS: the position is x / 2048 and -y / 2048 for EFB pixels x, y. */
     const float *vertices;
     uint32_t vertex_count;
-    /** @brief The register buffer (set 0, binding 0, a read-only storage buffer): 0x1208 words. XF memory words at 0,
+    /** @brief The register buffer (set 0, binding 0, a read-only storage buffer): 0x1208 words,
+     * then one record of planes per triangle. XF memory words at 0,
      * XF registers at 0x1000, BP register n at 0x1100 + n, TEV konst registers at 0x1200. */
     const uint32_t *regs;
     uint32_t regs_words;
     /** @brief Map n is binding 1 + n of set 0 (a combined image sampler). */
     rlfl_map maps[RLFL_MAPS];
-    /** @brief Viewport in EFB pixels (from the XF viewport registers) and its depth range, 0..1. */
+    /** @brief The viewport the set-up vertices are drawn with, always -2048 -2048 4096 4096 (the guest's XF viewport is
+     * applied by the front end), and its depth range, 0..1. */
     float vp_x, vp_y, vp_w, vp_h, vp_near, vp_far;
     /** @brief Scissor box in EFB pixels, inclusive-exclusive: x0 y0 x1 y1. */
     uint32_t scissor[4];
