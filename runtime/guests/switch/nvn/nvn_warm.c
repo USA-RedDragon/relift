@@ -482,6 +482,29 @@ uint64_t nvn_gate_footprint(void) { return G.est; }
 uint32_t nvn_gate_high_water(void) { return G.high; }
 
 
+bool nvn_warm_translate_missing(const char *key, char *why, size_t why_n)
+{
+    char xwhy[700];
+    if (nvn_xlate_missing(key, xwhy, sizeof xwhy))
+        return true;
+    snprintf(why, why_n, "program %s is not in the build's shader table, and %s", key, xwhy);
+    return false;
+}
+
+nvn_module *nvn_warm_lookup(nvn_module *(*get)(const char key[65], int stage, char *why, size_t why_n), const char *key,
+                            int stage, char *why, size_t why_n)
+{
+    nvn_module *m = get(key, stage, why, why_n);
+    if (!m && strstr(why, "is not in the build's shader table") && nvn_warm_translate_missing(key, why, why_n))
+        return get(key, stage, why, why_n);
+    return m;
+}
+
+nvn_module *nvn_warm_module_get(const char *key, int stage, char *why, size_t why_n)
+{
+    return nvn_warm_lookup(nvn_module_get, key, stage, why, why_n);
+}
+
 /**
  * @brief Makes what the driver compiles of the program with key and stage
  * (negative: the stage its translation names; wg: a compute program's
@@ -499,7 +522,7 @@ static bool warm_program_inner(const char *key, int stage, const uint32_t wg[3])
         ready = true;
     }
     char why[200];
-    nvn_module *m = nvn_module_get(key, stage == (int)NVN_STAGE_COMPUTE ? stage : -1, why, sizeof why);
+    nvn_module *m = nvn_warm_module_get(key, stage == (int)NVN_STAGE_COMPUTE ? stage : -1, why, sizeof why);
     if (!m) {
         rl_log(RL_LOG_ERROR, "nvn", "warm-up: %s", why);
         fail_why(why);
@@ -553,7 +576,7 @@ bool nvn_warm_check(const char *key, char *why, size_t why_n)
         return false;
     }
     char reason[200] = "";
-    if (!nvn_module_get(key, -1, reason, sizeof reason)) {
+    if (!nvn_warm_module_get(key, -1, reason, sizeof reason)) {
         snprintf(why, why_n, "module: %s", reason);
         return false;
     }
@@ -619,7 +642,7 @@ static bool make_recorded(const nvn_pipe_rec *rec)
     if (rec->kind == NVN_REC_PROGRAM)
         return warm_program(rec->keys[5], (int)rec->k.topology, rec->k.spec[0]);
     if (rec->kind == NVN_REC_COMPUTE) {
-        nvn_module *m = nvn_module_get(rec->keys[5], (int)NVN_STAGE_COMPUTE, why, sizeof why);
+        nvn_module *m = nvn_warm_module_get(rec->keys[5], (int)NVN_STAGE_COMPUTE, why, sizeof why);
         if (!m) {
             fail_why(why);
             return false;
@@ -638,7 +661,7 @@ static bool make_recorded(const nvn_pipe_rec *rec)
     for (uint32_t s = 0; s < 5; s++) {
         if (!rec->keys[s][0])
             continue;
-        if (!(mods[s] = nvn_module_get(rec->keys[s], (int)s, why, sizeof why))) {
+        if (!(mods[s] = nvn_warm_module_get(rec->keys[s], (int)s, why, sizeof why))) {
             char stage_why[220];
             snprintf(stage_why, sizeof stage_why, "stage %u: %s", s, why);
             fail_why(stage_why);

@@ -282,6 +282,24 @@ static uint8_t *bytes_of(const char *path, size_t *n)
     return b;
 }
 
+/** @brief A module lookup without a Vulkan device: a module of the table's program (a dummy), or why not, as nvn_module_get says. */
+static nvn_module *standin_get(const char key[65], int stage, char *why, size_t why_n)
+{
+    static nvn_module dummy;
+    (void)stage;
+    size_t n;
+    uint32_t *w = nvn_shader_spirv(key, &n);
+    if (w) {
+        free(w);
+        return &dummy;
+    }
+    if (nvn_shader_added_has(key))
+        snprintf(why, why_n, "the translator refused program %s", key);
+    else
+        snprintf(why, why_n, "program %s is not in the build's shader table", key);
+    return NULL;
+}
+
 /**
  * @brief A program the table lacks is translated on the device when a draw needs it: the module is the one the
  * translator gives that program in a table of the whole set (byte for byte), it is kept in <shader folder>/added and
@@ -411,6 +429,21 @@ TEST(nvn_a_program_missing_from_the_table_is_translated_at_run_time_and_kept)
     nvn_xlate_added_stats(&translated, &refused, &longest);
     CHECK(refused == 1);
     CHECK(nvn_module_get(bad, -1, why, sizeof why) == NULL);
+    CHECK(strstr(why, "the translator refused program") != NULL);
+
+    /* the warm-up's list holds a program the table lacks (its bytes kept by an earlier run): translated, kept, none refused */
+    snprintf(path, sizeof path, "%s/added/%s", dir, key);
+    nftw(path, rm_entry, 8, FTW_DEPTH | FTW_PHYS);
+    nvn_xlate_added_reset();
+    CHECK(nvn_shader_spirv(key, &n) == NULL);
+    CHECK(nvn_warm_lookup(standin_get, key, -1, why, sizeof why) != NULL);
+    CHECK(nvn_shader_spirv(key, &n) != NULL);
+    nvn_xlate_added_stats(&translated, &refused, &longest);
+    CHECK(translated == 1 && refused == 0);
+    snprintf(path, sizeof path, "%s/added/%s/table.rlspv", dir, key);
+    CHECK(access(path, R_OK) == 0);
+    /* and the warm-up names a refusal as a draw does */
+    CHECK(nvn_warm_lookup(standin_get, bad, -1, why, sizeof why) == NULL);
     CHECK(strstr(why, "the translator refused program") != NULL);
 
     /* without the bytes it cannot translate, and says so */
