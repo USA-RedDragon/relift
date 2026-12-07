@@ -89,15 +89,44 @@ InstanceIndex)`, `CALL_FS` loads GPR `k + 1` from the input at location
 its bits), `PIXn` is colour output `n`, `PIX61` FragDepth. The constant
 file is set 0 binding 0; kcache bank `b` is set 0 binding `1 + b`.
 
+## Fetch shaders
+
+`Options::fetch` holds the fetch shader GX2 built
+(`decode::decode_fetch_shader`, which ends at its RETURN); `CALL_FS` then
+runs its vertex fetches (§10.3) instead of reading plain inputs. Each
+fetch reads attribute buffer `BUFFER_ID - 160` as a storage buffer of
+little-endian words (the guest memory's bytes as they are, binding 32 +
+slot), at `(index + base) * stride + OFFSET`, where the index is the
+source GPR element, `base` is SQ_VTX_BASE_VTX_LOC (vertex data) or
+SQ_VTX_START_INST_LOC (instance data), and the stride and size come from
+the resource's SQ_VTX_CONSTANT words (binding 30). Then:
+
+- ENDIAN_SWAP 8IN16 / 8IN32 / 8IN64 per word;
+- 32-bit floats as bits; halves converted exactly (denormals included);
+- INT keeps the field (sign-extended when FORMAT_COMP is signed), SCALED
+  converts it, NORM uses a table of the single nearest `v / (2^n - 1)` or
+  `max(v / (2^(n-1) - 1), -1)` for fields up to 10 bits;
+- missing components read (0, 0, 0, 1), with an integer 1 for INT;
+- DST_SEL picks components, 0, 1, or leaves the element (MASK).
+
+A semantic fetch writes GPR `k + 1` for every `SQ_VTX_SEMANTIC_k` naming
+its semantic. A fetch any byte of which lies past the buffer's size reads
+zero words (relift's choice: the document does not say; the R6xx register
+guide's CLAMP_X field is for the index, and GX2 never sets it).
+
+`Options::locations` links a vertex and a pixel program by semantic: an
+output whose semantic is not listed is not written and a pixel input whose
+semantic is not listed reads its DEFAULT_VAL ((0,0,0,0), (0,0,0,1),
+(1,1,1,0), (1,1,1,1)).
+
 ## Gaps
 
 - Flow control: only straight-line programs translate (NOP, CALL_FS, ALU,
   EXP/EXP_DONE). PUSH/POP/JUMP/ELSE, loops, CALL/RETURN, the ALU clause
   stack forms, predication (PRED_SET*, PRED_SEL) and the per-pixel
   active/valid masks (§3.6, §3.7, §4.10) stop with an error.
-- Fetch clauses (TEX, VTX) decode and list but do not translate; the
-  fetch shader is modelled by CALL_FS only, so attribute formats and
-  endian swaps are the runtime's vertex input formats.
+- TEX clauses decode and list but do not translate. VTX clauses
+  translate only inside a fetch shader (below).
 - Relative addressing (AR, aL), MOVA*, CUBE, MUL_LIT, 64-bit
   instructions, RECIP_INT/UINT, memory exports, POS1..3 and the indexed
   export forms stop with an error.
