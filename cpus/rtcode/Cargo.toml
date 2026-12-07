@@ -12,6 +12,8 @@ description = "The run-time code engine (relift-rtcode) with the program's CPU f
 [lib]
 name = "relift_rtcode_ffi"
 crate-type = ["staticlib", "rlib"]
+doctest = false
+test = false
 
 [features]
 default = ["arm64"]
