@@ -72,6 +72,8 @@ uint32_t rl_gxvk_pe(const rl_gxvk *g);
 /** @brief Counters for tests and logs; barriers counts the ordered access's waits between triangles. */
 typedef struct rl_gxvk_stats {
     uint64_t draws, dropped, pipelines, textures, submits, barriers;
+    /* Register blocks written to the GPU's buffer: a draw with the last draw's registers reuses them. */
+    uint64_t regs_uploads;
 } rl_gxvk_stats;
 void rl_gxvk_get_stats(rl_gxvk *g, rl_gxvk_stats *s);
 

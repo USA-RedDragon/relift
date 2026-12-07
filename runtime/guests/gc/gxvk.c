@@ -84,6 +84,10 @@ struct rl_gxvk {
     size_t last_regs_off;
     uint32_t last_regs_words;
     bool have_last_regs;
+    /* The last draw's register words in host memory: the reuse check compares with these, never with the mapped
+     * buffer, which is write-combined and slow to read (18 KiB a draw made lesson11 spend 70% of its time there). */
+    uint32_t *last_regs;
+    size_t last_regs_cap;
     uint32_t sets_used;
     bool recording, pass_open, up_used;
     gx_tex dummy;
@@ -761,8 +765,7 @@ static void draw_locked(rl_gxvk *g, const rlfl_draw *dr)
         g->stats.dropped++;
         return;
     }
-    bool reuse = g->have_last_regs && g->last_regs_words == dr->regs_words &&
-                 !memcmp((uint8_t *)g->regs.map + g->last_regs_off, dr->regs, rbytes);
+    bool reuse = g->have_last_regs && g->last_regs_words == dr->regs_words && !memcmp(g->last_regs, dr->regs, rbytes);
     size_t roff = (g->regs_used + REGS_ALIGN - 1) & ~(size_t)(REGS_ALIGN - 1);
     if (g->vtx_used + vbytes > VTX_BYTES || (!reuse && roff + rbytes > REGS_BYTES) || g->sets_used == SETS) {
         if (!flush(g))
@@ -773,7 +776,18 @@ static void draw_locked(rl_gxvk *g, const rlfl_draw *dr)
     if (!begin(g))
         return;
     if (!reuse) {
+        if (g->last_regs_cap < dr->regs_words) {
+            uint32_t *n = realloc(g->last_regs, rbytes);
+            if (!n) {
+                g->stats.dropped++;
+                return;
+            }
+            g->last_regs = n;
+            g->last_regs_cap = dr->regs_words;
+        }
+        memcpy(g->last_regs, dr->regs, rbytes);
         memcpy((uint8_t *)g->regs.map + roff, dr->regs, rbytes);
+        g->stats.regs_uploads++;
         g->regs_used = roff + rbytes;
         g->last_regs_off = roff;
         g->last_regs_words = dr->regs_words;
@@ -1403,6 +1417,7 @@ void rl_gxvk_destroy(rl_gxvk *g)
             image_free(g, &g->efb[k], &g->efb_mem[k], &g->efb_view[k]);
     }
     free(g->frame);
+    free(g->last_regs);
     pthread_mutex_destroy(&g->lock);
     free(g);
 }
