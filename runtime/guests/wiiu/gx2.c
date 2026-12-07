@@ -112,7 +112,7 @@ static const section g_sections[] = {
     {0x08000u, 0x0000u, g_config_ranges, NR(g_config_ranges)},
     {0x28000u, 0x2C00u, g_context_ranges, NR(g_context_ranges)},
     {0x30000u, 0x3C00u, g_alu_ranges, NR(g_alu_ranges)},
-    {LR_SQ_LOOP_CONST_0, 0x5C00u, g_loop_ranges, NR(g_loop_ranges)},
+    {LATTE_SQ_LOOP_CONST_0, 0x5C00u, g_loop_ranges, NR(g_loop_ranges)},
     {0x38000u, 0x5E00u, g_resource_ranges, NR(g_resource_ranges)},
     {0x3C000u, 0x9500u, g_sampler_ranges, NR(g_sampler_ranges)},
 };
@@ -739,9 +739,9 @@ static int submit(rl_ctx *c)
                 g_draws_logged++;
                 fprintf(g_log, "draw prim %u count %u offset %u instances %u fs 0x%08x vs 0x%08x ps 0x%08x cb0 0x%08x"
                                " (recorded, not rasterized: no R700 shader translator yet)\n",
-                        r->u[0], r->u[1], r->u[2], r->u[3], r->ctx[(LR_SQ_PGM_START_FS - 0x28000) / 4] << 8,
-                        r->ctx[(LR_SQ_PGM_START_VS - 0x28000) / 4] << 8, r->ctx[(LR_SQ_PGM_START_PS - 0x28000) / 4] << 8,
-                        r->ctx[(LR_CB_COLOR0_BASE - 0x28000) / 4] << 8);
+                        r->u[0], r->u[1], r->u[2], r->u[3], r->ctx[(LATTE_SQ_PGM_START_FS - 0x28000) / 4] << 8,
+                        r->ctx[(LATTE_SQ_PGM_START_VS - 0x28000) / 4] << 8, r->ctx[(LATTE_SQ_PGM_START_PS - 0x28000) / 4] << 8,
+                        r->ctx[(LATTE_CB_COLOR_n_BASE(0) - 0x28000) / 4] << 8);
             }
             free(r->ctx);
             r->ctx = NULL;
@@ -1099,13 +1099,13 @@ static uint64_t gx2_set_color_buffer(rl_ctx *c, uint8_t *mem)
         frag = ld(cb + CB_AA_BUFFER);
         tile = frag + ld(cb + CB_REGS + 0x10);
     }
-    reg(LR_CB_COLOR0_BASE + 4 * t, view_base(cb, CB_VIEW_MIP));
-    reg(LR_CB_COLOR0_SIZE + 4 * t, ld(cb + CB_REGS + 0x0));
-    reg(LR_CB_COLOR0_INFO + 4 * t, ld(cb + CB_REGS + 0x4));
-    reg(LR_CB_COLOR0_TILE + 4 * t, tile >> 8);
-    reg(LR_CB_COLOR0_FRAG + 4 * t, frag >> 8);
-    reg(LR_CB_COLOR0_VIEW + 4 * t, ld(cb + CB_REGS + 0x8));
-    reg(LR_CB_COLOR0_MASK + 4 * t, ld(cb + CB_REGS + 0xC));
+    reg(LATTE_CB_COLOR_n_BASE(0) + 4 * t, view_base(cb, CB_VIEW_MIP));
+    reg(LATTE_CB_COLOR_n_SIZE(0) + 4 * t, ld(cb + CB_REGS + 0x0));
+    reg(LATTE_CB_COLOR_n_INFO(0) + 4 * t, ld(cb + CB_REGS + 0x4));
+    reg(LATTE_CB_COLOR_n_TILE(0) + 4 * t, tile >> 8);
+    reg(LATTE_CB_COLOR_n_FRAG(0) + 4 * t, frag >> 8);
+    reg(LATTE_CB_COLOR_n_VIEW(0) + 4 * t, ld(cb + CB_REGS + 0x8));
+    reg(LATTE_CB_COLOR_n_MASK(0) + 4 * t, ld(cb + CB_REGS + 0xC));
     pthread_mutex_unlock(&g_lock);
     return c->lr;
 }
@@ -1115,17 +1115,17 @@ static uint64_t gx2_set_depth_buffer(rl_ctx *c, uint8_t *mem)
     g_mem = mem;
     uint32_t db = arg(c, 0);
     pthread_mutex_lock(&g_lock);
-    reg(LR_DB_DEPTH_SIZE, ld(db + DB_REGS + 0x00));
-    reg(LR_DB_DEPTH_VIEW, ld(db + DB_REGS + 0x04));
-    reg(LR_DB_DEPTH_BASE, view_base(db, DB_VIEW_MIP));
-    reg(LR_DB_DEPTH_INFO, ld(db + DB_REGS + 0x08));
-    reg(LR_DB_HTILE_DATA_BASE, ld(db + DB_HIZ) >> 8);
-    reg(LR_DB_HTILE_SURFACE, ld(db + DB_REGS + 0x0C));
-    reg(LR_DB_PREFETCH_LIMIT, ld(db + DB_REGS + 0x10));
-    reg(LR_DB_PRELOAD_CONTROL, ld(db + DB_REGS + 0x14));
-    reg(LR_PA_SU_POLY_OFFSET_DB_FMT_CNTL, ld(db + DB_REGS + 0x18));
-    reg(LR_DB_STENCIL_CLEAR, ld(db + DB_STENCIL_CLEAR));
-    reg(LR_DB_DEPTH_CLEAR, ld(db + DB_DEPTH_CLEAR));
+    reg(LATTE_DB_DEPTH_SIZE, ld(db + DB_REGS + 0x00));
+    reg(LATTE_DB_DEPTH_VIEW, ld(db + DB_REGS + 0x04));
+    reg(LATTE_DB_DEPTH_BASE, view_base(db, DB_VIEW_MIP));
+    reg(LATTE_DB_DEPTH_INFO, ld(db + DB_REGS + 0x08));
+    reg(LATTE_DB_HTILE_DATA_BASE, ld(db + DB_HIZ) >> 8);
+    reg(LATTE_DB_HTILE_SURFACE, ld(db + DB_REGS + 0x0C));
+    reg(LATTE_DB_PREFETCH_LIMIT, ld(db + DB_REGS + 0x10));
+    reg(LATTE_DB_PRELOAD_CONTROL, ld(db + DB_REGS + 0x14));
+    reg(LATTE_PA_SU_POLY_OFFSET_DB_FMT_CNTL, ld(db + DB_REGS + 0x18));
+    reg(LATTE_DB_STENCIL_CLEAR, ld(db + DB_STENCIL_CLEAR));
+    reg(LATTE_DB_DEPTH_CLEAR, ld(db + DB_DEPTH_CLEAR));
     pthread_mutex_unlock(&g_lock);
     return c->lr;
 }
@@ -1135,14 +1135,14 @@ static uint64_t gx2_set_viewport(rl_ctx *c, uint8_t *mem)
     g_mem = mem;
     float x = argf(c, 0), y = argf(c, 1), w = argf(c, 2), h = argf(c, 3), n = argf(c, 4), f = argf(c, 5);
     pthread_mutex_lock(&g_lock);
-    reg(LR_PA_CL_VPORT_XSCALE_0, fbits(w * 0.5f));
-    reg(LR_PA_CL_VPORT_XOFFSET_0, fbits(x + w * 0.5f));
-    reg(LR_PA_CL_VPORT_YSCALE_0, fbits(h * -0.5f));
-    reg(LR_PA_CL_VPORT_YOFFSET_0, fbits(y + h * 0.5f));
-    reg(LR_PA_CL_VPORT_ZSCALE_0, fbits((f - n) * 0.5f));
-    reg(LR_PA_CL_VPORT_ZOFFSET_0, fbits((f + n) * 0.5f));
-    reg(LR_PA_SC_VPORT_ZMIN_0, fbits(n < f ? n : f));
-    reg(LR_PA_SC_VPORT_ZMAX_0, fbits(n < f ? f : n));
+    reg(LATTE_PA_CL_VPORT_XSCALE_n(0), fbits(w * 0.5f));
+    reg(LATTE_PA_CL_VPORT_XOFFSET_n(0), fbits(x + w * 0.5f));
+    reg(LATTE_PA_CL_VPORT_YSCALE_n(0), fbits(h * -0.5f));
+    reg(LATTE_PA_CL_VPORT_YOFFSET_n(0), fbits(y + h * 0.5f));
+    reg(LATTE_PA_CL_VPORT_ZSCALE_n(0), fbits((f - n) * 0.5f));
+    reg(LATTE_PA_CL_VPORT_ZOFFSET_n(0), fbits((f + n) * 0.5f));
+    reg(LATTE_PA_SC_VPORT_ZMIN_n(0), fbits(n < f ? n : f));
+    reg(LATTE_PA_SC_VPORT_ZMAX_n(0), fbits(n < f ? f : n));
     pthread_mutex_unlock(&g_lock);
     return c->lr;
 }
@@ -1152,8 +1152,8 @@ static uint64_t gx2_set_scissor(rl_ctx *c, uint8_t *mem)
     g_mem = mem;
     uint32_t x = arg(c, 0), y = arg(c, 1), w = arg(c, 2), h = arg(c, 3);
     pthread_mutex_lock(&g_lock);
-    reg(LR_PA_SC_GENERIC_SCISSOR_TL, (x & 0x3FFF) | (y & 0x3FFF) << 16);
-    reg(LR_PA_SC_GENERIC_SCISSOR_BR, ((x + w) & 0x3FFF) | ((y + h) & 0x3FFF) << 16);
+    reg(LATTE_PA_SC_GENERIC_SCISSOR_TL, (x & 0x3FFF) | (y & 0x3FFF) << 16);
+    reg(LATTE_PA_SC_GENERIC_SCISSOR_BR, ((x + w) & 0x3FFF) | ((y + h) & 0x3FFF) << 16);
     pthread_mutex_unlock(&g_lock);
     return c->lr;
 }
@@ -1162,9 +1162,9 @@ static uint64_t gx2_set_depth_only_control(rl_ctx *c, uint8_t *mem)
 {
     g_mem = mem;
     pthread_mutex_lock(&g_lock);
-    uint32_t v = rl_wiiu_gx2_reg(LR_DB_DEPTH_CONTROL) & ~0x76u;
+    uint32_t v = rl_wiiu_gx2_reg(LATTE_DB_DEPTH_CONTROL) & ~0x76u;
     v |= (arg(c, 0) ? 1u : 0u) << 1 | (arg(c, 1) ? 1u : 0u) << 2 | (arg(c, 2) & 7) << 4;
-    reg(LR_DB_DEPTH_CONTROL, v);
+    reg(LATTE_DB_DEPTH_CONTROL, v);
     pthread_mutex_unlock(&g_lock);
     return c->lr;
 }
@@ -1232,11 +1232,11 @@ static uint64_t gx2_set_fetch_shader(rl_ctx *c, uint8_t *mem)
     g_mem = mem;
     uint32_t fs = arg(c, 0);
     pthread_mutex_lock(&g_lock);
-    reg(LR_SQ_PGM_START_FS, ld(fs + 0x0C) >> 8);
+    reg(LATTE_SQ_PGM_START_FS, ld(fs + 0x0C) >> 8);
     reg(LR_SQ_PGM_SIZE_FS, ld(fs + 0x08) >> 3);
-    reg(LR_SQ_PGM_RESOURCES_FS, ld(fs + 0x04));
-    reg(LR_VGT_INSTANCE_STEP_RATE_0, ld(fs + 0x18));
-    reg(LR_VGT_INSTANCE_STEP_RATE_1, ld(fs + 0x1C));
+    reg(LATTE_SQ_PGM_RESOURCES_FS, ld(fs + 0x04));
+    reg(LATTE_VGT_INSTANCE_STEP_RATE_0, ld(fs + 0x18));
+    reg(LATTE_VGT_INSTANCE_STEP_RATE_1, ld(fs + 0x1C));
     pthread_mutex_unlock(&g_lock);
     return c->lr;
 }
@@ -1247,22 +1247,22 @@ static uint64_t gx2_set_vertex_shader(rl_ctx *c, uint8_t *mem)
     uint32_t vs = arg(c, 0);
     pthread_mutex_lock(&g_lock);
     uint32_t prog = ld(vs + 0xD4);
-    reg(LR_SQ_PGM_START_VS, prog >> 8);
+    reg(LATTE_SQ_PGM_START_VS, prog >> 8);
     reg(LR_SQ_PGM_SIZE_VS, ld(vs + 0xD0) >> 3);
-    reg(LR_SQ_PGM_RESOURCES_VS, ld(vs + 0x00));
-    reg(LR_VGT_PRIMITIVEID_EN, ld(vs + 0x04));
-    reg(LR_SPI_VS_OUT_CONFIG, ld(vs + 0x08));
+    reg(LATTE_SQ_PGM_RESOURCES_VS, ld(vs + 0x00));
+    reg(LATTE_VGT_PRIMITIVEID_EN, ld(vs + 0x04));
+    reg(LATTE_SPI_VS_OUT_CONFIG, ld(vs + 0x08));
     uint32_t nid = ld(vs + 0x0C);
     for (uint32_t i = 0; i < 10; i++)
-        reg(LR_SPI_VS_OUT_ID_0 + 4 * i, i < nid ? ld(vs + 0x10 + 4 * i) : 0xFFFFFFFFu);
-    reg(LR_PA_CL_VS_OUT_CNTL, ld(vs + 0x38));
-    reg(LR_SQ_VTX_SEMANTIC_CLEAR, ld(vs + 0x3C));
+        reg(LATTE_SPI_VS_OUT_ID_n(0) + 4 * i, i < nid ? ld(vs + 0x10 + 4 * i) : 0xFFFFFFFFu);
+    reg(LATTE_PA_CL_VS_OUT_CNTL, ld(vs + 0x38));
+    reg(LATTE_SQ_VTX_SEMANTIC_CLEAR, ld(vs + 0x3C));
     uint32_t nsem = ld(vs + 0x40);
     for (uint32_t i = 0; i < 32; i++)
-        reg(LR_SQ_VTX_SEMANTIC_0 + 4 * i, i < nsem ? ld(vs + 0x44 + 4 * i) : 0xFFu);
-    reg(LR_VGT_STRMOUT_BUFFER_EN, ld(vs + 0xC4));
-    reg(LR_VGT_VERTEX_REUSE_BLOCK_CNTL, ld(vs + 0xC8));
-    reg(LR_VGT_HOS_REUSE_DEPTH, ld(vs + 0xCC));
+        reg(LATTE_SQ_VTX_SEMANTIC_n(0) + 4 * i, i < nsem ? ld(vs + 0x44 + 4 * i) : 0xFFu);
+    reg(LATTE_VGT_STRMOUT_BUFFER_EN, ld(vs + 0xC4));
+    reg(LATTE_VGT_VERTEX_REUSE_BLOCK_CNTL, ld(vs + 0xC8));
+    reg(LATTE_VGT_HOS_REUSE_DEPTH, ld(vs + 0xCC));
     pthread_mutex_unlock(&g_lock);
     return c->lr;
 }
@@ -1272,19 +1272,19 @@ static uint64_t gx2_set_pixel_shader(rl_ctx *c, uint8_t *mem)
     g_mem = mem;
     uint32_t ps = arg(c, 0);
     pthread_mutex_lock(&g_lock);
-    reg(LR_SQ_PGM_START_PS, ld(ps + 0xA8) >> 8);
+    reg(LATTE_SQ_PGM_START_PS, ld(ps + 0xA8) >> 8);
     reg(LR_SQ_PGM_SIZE_PS, ld(ps + 0xA4) >> 3);
-    reg(LR_SQ_PGM_RESOURCES_PS, ld(ps + 0x00));
-    reg(LR_SQ_PGM_EXPORTS_PS, ld(ps + 0x04));
-    reg(LR_SPI_PS_IN_CONTROL_0, ld(ps + 0x08));
-    reg(LR_SPI_PS_IN_CONTROL_1, ld(ps + 0x0C));
+    reg(LATTE_SQ_PGM_RESOURCES_PS, ld(ps + 0x00));
+    reg(LATTE_SQ_PGM_EXPORTS_PS, ld(ps + 0x04));
+    reg(LATTE_SPI_PS_IN_CONTROL_0, ld(ps + 0x08));
+    reg(LATTE_SPI_PS_IN_CONTROL_1, ld(ps + 0x0C));
     uint32_t n = ld(ps + 0x10);
     for (uint32_t i = 0; i < 32; i++)
-        reg(LR_SPI_PS_INPUT_CNTL_0 + 4 * i, i < n ? ld(ps + 0x14 + 4 * i) : 0);
-    reg(LR_CB_SHADER_MASK, ld(ps + 0x94));
+        reg(LATTE_SPI_PS_INPUT_CNTL_n(0) + 4 * i, i < n ? ld(ps + 0x14 + 4 * i) : 0);
+    reg(LATTE_CB_SHADER_MASK, ld(ps + 0x94));
     reg(LR_CB_SHADER_CONTROL, ld(ps + 0x98));
-    reg(LR_DB_SHADER_CONTROL, ld(ps + 0x9C));
-    reg(LR_SPI_INPUT_Z, ld(ps + 0xA0));
+    reg(LATTE_DB_SHADER_CONTROL, ld(ps + 0x9C));
+    reg(LATTE_SPI_INPUT_Z, ld(ps + 0xA0));
     pthread_mutex_unlock(&g_lock);
     return c->lr;
 }
@@ -1303,7 +1303,7 @@ static uint64_t gx2_set_vertex_uniform_reg(rl_ctx *c, uint8_t *mem)
 /** @brief GX2SetAttribBuffer's registers: the 7-word vertex fetch resource of attribute buffer `index`. */
 static void set_attrib_buffer(uint32_t index, uint32_t size, uint32_t stride, uint32_t buffer)
 {
-    uint32_t r = LR_SQ_RESOURCE_WORD0_0 + 4 * 7 * (LR_VS_ATTRIB_RESOURCE_0 + index);
+    uint32_t r = LATTE_SQ_VTX_CONSTANT_WORD0_0 + 4 * 7 * (LR_VS_ATTRIB_RESOURCE_0 + index);
     reg(r + 0x00, buffer);
     reg(r + 0x04, size - 1);
     reg(r + 0x08, (stride & 0x7FF) << 8);
@@ -1316,10 +1316,10 @@ static void set_attrib_buffer(uint32_t index, uint32_t size, uint32_t stride, ui
 static void draw_record(uint32_t mode, uint32_t count, uint32_t offset, uint32_t instances, uint32_t indices,
                         uint32_t index_type)
 {
-    reg(LR_SQ_VTX_BASE_VTX_LOC, offset);
-    reg(LR_VGT_PRIMITIVE_TYPE, mode);
-    reg(LR_VGT_DMA_NUM_INSTANCES, instances);
-    reg(LR_VGT_NUM_INDICES, count);
+    reg(LATTE_SQ_VTX_BASE_VTX_LOC, offset);
+    reg(LATTE_VGT_PRIMITIVE_TYPE, mode);
+    reg(LATTE_VGT_DMA_NUM_INSTANCES, instances);
+    reg(LATTE_VGT_NUM_INDICES, count);
     rec *r = rec_new(R_DRAW);
     r->u[0] = mode;
     r->u[1] = count;

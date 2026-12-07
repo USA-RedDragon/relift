@@ -15,3 +15,6 @@ workspace = true
 
 [lib]
 doctest = false
+
+[dev-dependencies]
+relift-cache = { workspace = true }
