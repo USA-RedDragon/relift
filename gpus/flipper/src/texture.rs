@@ -312,8 +312,13 @@ fn cmpr_palette(b: &[u8]) -> [[u8; 4]; 4] {
     if c0 > c1 {
         [p0, p1, mix(p0, p1), mix(p1, p0)]
     } else {
-        // std::midpoint of the two ints: a + (b - a) / 2, rounding toward a.
-        let h = |x: u8, y: u8| (i32::from(x) + (i32::from(y) - i32::from(x)) / 2) as u8;
+        // The half colour is the floor of the average of the 8-bit colours:
+        // (c0 + c1) / 2 per channel, as the software renderer the sweep is
+        // checked against decodes it (Dolphin 2609 TextureDecoder_Common.cpp
+        // :605 and :610, TexDecoder_DecodeTexel). Dolphin master's
+        // std::midpoint (eb956a158c, a refactor) rounds toward c0 instead and
+        // differs when c0's channel is the larger by an odd amount.
+        let h = |x: u8, y: u8| ((u32::from(x) + u32::from(y)) / 2) as u8;
         let m = [h(p0[0], p1[0]), h(p0[1], p1[1]), h(p0[2], p1[2])];
         [p0, p1, [m[0], m[1], m[2], 255], [m[0], m[1], m[2], 0]]
     }
@@ -557,22 +562,25 @@ mod tests {
     }
 
     #[test]
-    fn cmpr_two_colour_mode_midpoint_rounds_toward_the_first() {
+    fn cmpr_two_colour_mode_half_colour_is_the_floor_of_the_average() {
         let mut b = vec![0u8; 32];
-        // c0 = black (0) <= c1 = RGB565 0x0821 (r 1, g 1, b 1 -> 8, 4, 8).
-        b[2..4].copy_from_slice(&0x0821u16.to_be_bytes());
+        // c0 = RGB565 0x0004 (blue 4 -> 33) <= c1 = 0x0020 (green 1 -> 4):
+        // the two-colour mode.
+        b[0..2].copy_from_slice(&0x0004u16.to_be_bytes());
+        b[2..4].copy_from_slice(&0x0020u16.to_be_bytes());
         b[4] = 0b00_01_10_11;
         let img = map(TF_CMPR, 8, 8).decode(&b, &[]).unwrap();
-        assert_eq!(px(&img, 8, 0, 0), [0, 0, 0, 255]);
-        // c1 is (8, 4, 8); the midpoint rounds toward c0 as a + (b - a) / 2.
+        assert_eq!(px(&img, 8, 0, 0), [0, 0, 33, 255]);
+        assert_eq!(px(&img, 8, 1, 0), [0, 4, 0, 255]);
+        // Blue (33 + 0) / 2 = 16, not 17 (rounding toward c0).
         assert_eq!(
             px(&img, 8, 2, 0),
-            [4, 2, 4, 255],
+            [0, 2, 16, 255],
             "the half colour is opaque"
         );
         assert_eq!(
             px(&img, 8, 3, 0),
-            [4, 2, 4, 0],
+            [0, 2, 16, 0],
             "index 3 is the half colour, transparent"
         );
     }
