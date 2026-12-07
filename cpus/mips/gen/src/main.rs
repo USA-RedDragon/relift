@@ -268,6 +268,10 @@ fn write_class(
             Err(err) => fails.push((e.name.clone(), err)),
         }
     }
+    for t in relift_sail::outline::take::<Mips>() {
+        s.push_str(&flat::flatten(&t));
+        s.push('\n');
+    }
     s.push_str("/// The generated template of `enc`, if there is one.\npub(crate) fn template(enc: Encoding) -> Option<GenFn> {\n    Some(match enc {\n");
     for n in &ok {
         let _ = writeln!(s, "        Encoding::{n} => {n},");

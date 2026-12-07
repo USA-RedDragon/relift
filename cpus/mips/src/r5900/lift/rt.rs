@@ -20,7 +20,9 @@ use relift_ir::{Builder, CmpOp, Endian, IoKind, Reg, Value, Width};
 pub const VU0_MEM: u128 = 0x1100_4000;
 
 use crate::common::rt::Core;
-pub use crate::common::rt::{Access, EXC_GUARD, Exc, IN_DELAY, Target, sext, sint};
+pub use crate::common::rt::{
+    Access, EXC_GUARD, Exc, IN_DELAY, Target, ashr, lshr, mask, sext, shl, sint,
+};
 use crate::r5900::regs;
 
 /// The lift-time state of one block.

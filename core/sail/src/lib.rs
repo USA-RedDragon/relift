@@ -11,6 +11,7 @@ pub mod eval;
 pub mod ir;
 pub mod model;
 pub mod ops;
+pub mod outline;
 pub mod parse;
 pub mod stage;
 pub mod tables;

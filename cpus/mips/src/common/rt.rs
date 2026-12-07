@@ -124,6 +124,36 @@ pub fn sext(x: u128, from: u32, to: u32) -> u128 {
     }
 }
 
+/// The all-ones value of `w` bits.
+pub fn mask(w: u32) -> u128 {
+    if w >= 128 {
+        u128::MAX
+    } else {
+        (1u128 << w) - 1
+    }
+}
+
+fn amount(n: i128) -> u32 {
+    n.clamp(0, 255) as u32
+}
+
+/// `x >> n`, 0 once `n` reaches 128 (a template's static shift, as in a
+/// loop the generator kept as a loop).
+pub fn lshr(x: u128, n: i128) -> u128 {
+    x.checked_shr(amount(n)).unwrap_or(0)
+}
+
+/// `x << n` within `w` bits.
+pub fn shl(x: u128, n: i128, w: u32) -> u128 {
+    x.checked_shl(amount(n)).unwrap_or(0) & mask(w)
+}
+
+/// Arithmetic `x >> n` within `w` bits.
+pub fn ashr(x: u128, n: i128, w: u32) -> u128 {
+    let s = sint(x, w);
+    (s >> amount(n).min(127)) as u128 & mask(w)
+}
+
 /// `x` of width `w` as a signed integer.
 pub fn sint(x: u128, w: u32) -> i128 {
     let s = 128 - w;
