@@ -344,3 +344,44 @@ fn the_gx2_gyro_cube_frame_is_cemus() {
     let n = differing(&ours, &cemu);
     assert_eq!(n, 0, "{n} pixels differ from Cemu's frame");
 }
+
+/// `fixture/gx2_cull/main.c` (built from wut's gx2_triangle sample): four
+/// quadrants, each drawing a red triangle counter-clockwise in clip space
+/// and a green one clockwise, under GX2SetCullOnlyControl front CCW / CW
+/// with back / front culling. Cemu keeps red top left, green top right,
+/// green bottom left and red bottom right, with clip-space y up the
+/// screen: PA_SU_SC_MODE_CNTL.FACE 0 makes a triangle counter-clockwise on
+/// screen the front one. TV frame 2 on llvmpipe equals Cemu's F12 capture
+/// in every pixel.
+#[test]
+fn the_gx2_cull_frame_is_cemus() {
+    let dump = tmp("wiiu-cull-dump");
+    let _ = std::fs::remove_file(dump.join("tv-0002.png"));
+    let content = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixture/gx2_cull");
+    let lib = r700_lib();
+    let (_, log) = run_rpx_with(
+        "gx2_cull",
+        include_bytes!("fixture/gx2_cull/gx2_cull.rpx"),
+        &[
+            ("RELIFT_WIIU_FRAMES", "2"),
+            ("RELIFT_WIIU_DUMP_FRAMES", "2"),
+            ("RELIFT_WIIU_VSYNC", "free"),
+            ("RELIFT_WIIU_CONTENT", content),
+            ("RELIFT_VK_DEVICE", "llvmpipe"),
+            ("RELIFT_WIIU_DUMP", dump.to_str().expect("a UTF-8 path")),
+        ],
+        Some(&lib),
+    );
+    assert!(
+        log.contains("gx2: draws run on llvmpipe"),
+        "the draws did not run on llvmpipe (install Mesa's lavapipe):\n{log}"
+    );
+    let ours = png_rgb(&dump.join("tv-0002.png"));
+    let cemu = png_rgb(std::path::Path::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixture/expected/gx2_cull-cemu-tv.png"
+    )));
+    assert_eq!((ours.0, ours.1), (1920, 1080));
+    let n = differing(&ours, &cemu);
+    assert_eq!(n, 0, "{n} pixels differ from Cemu's frame");
+}
