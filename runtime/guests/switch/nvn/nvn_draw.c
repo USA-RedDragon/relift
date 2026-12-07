@@ -6134,6 +6134,10 @@ static int stage_of(const replay *r, uint64_t code, uint64_t ctl)
         if (s == NVN_STAGE_TASK || s == NVN_STAGE_MESH)
             return s;
     }
+    /* the stage SetShaders found with the program's key, as a draw takes the key (module_of): no walk of the code */
+    int kept = nvn_set_key_on() ? nvn_set_key_stage(code) : -1;
+    if (kept >= 0)
+        return kept;
     nvn_rd_seen("program code header", r->mem, code, 0x50);
     return nvn_shader_stage(r->mem, code);
 }
@@ -6148,6 +6152,10 @@ static int bind_program(replay *r, const nvn_cmd *e)
         return nvn_vk_stop(r, "nvnCommandBufferBindProgram: 0x%llx is not a program", (unsigned long long)e->x[1]);
     if (mask & (1u << 1))
         r->st->sample_shading = e->x[1] ? nvn_program_sample_shading(e->x[1]) : 0;
+    /* each code's stage once per bind, not once per stage bit */
+    int stage[NVN_PROGRAM_STAGES];
+    for (uint32_t i = 0; i < n && i < NVN_PROGRAM_STAGES; i++)
+        stage[i] = mask ? stage_of(r, code[i], control ? control[i] : 0) : -1;
     for (uint32_t s = 0; s < NVN_STAGES; s++) {
         if (!(mask & (1u << s)))
             continue;
@@ -6155,7 +6163,7 @@ static int bind_program(replay *r, const nvn_cmd *e)
         r->st->consts[s] = (nvn_consts){ 0, 0 };
         r->st->control[s] = 0;
         for (uint32_t i = 0; i < n; i++)
-            if (stage_of(r, code[i], control ? control[i] : 0) == (int)s) {
+            if ((i < NVN_PROGRAM_STAGES ? stage[i] : stage_of(r, code[i], control ? control[i] : 0)) == (int)s) {
                 r->st->code[s] = code[i];
                 r->st->consts[s] = consts[i];
                 r->st->control[s] = control[i];
