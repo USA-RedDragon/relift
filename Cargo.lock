@@ -1830,6 +1830,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-gpu-latte"
+version = "0.1.0"
+
+[[package]]
 name = "relift-gpu-nv"
 version = "0.1.0"
 dependencies = [
