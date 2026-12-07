@@ -1379,6 +1379,9 @@ fn emit_piece(env: &Env<'_>, pcs: &[u64], split: Option<(&Split, usize)>) -> Wri
         let _ = writeln!(t, "#undef {}", reg(r));
     }
     t.push_str("}\n");
+    // The text grew by doubling: keep only what it holds, as every piece of a
+    // group waits in memory until the sink takes it.
+    t.shrink_to_fit();
     Written {
         text: t,
         callees: cx.callees,
