@@ -598,7 +598,7 @@ fn resolve_with(
         let mut slots = BTreeMap::new();
         let (mut frame_at_, mut mask) = frame_at(64);
         if let Some((r, s)) = frame_base(&body, &seeds, frame, stack) {
-            (frame_at_, mask) = frame_at(body[0].regs.width(r).bits());
+            (frame_at_, mask) = frame_at(body[0].regs.width(r).bits().min(fe.address_bits()));
             seeds.insert(r, u128::from(frame_at_));
             slots = s;
         }
@@ -891,7 +891,7 @@ fn slot_index(
     if !check.iter().any(|b| loads_slot(b)) {
         return None;
     }
-    let width = branch.regs.width(r).bits();
+    let width = branch.regs.width(r).bits().min(all.fe.address_bits());
     let (at, mask) = if width >= 64 {
         (SLOT_FRAME, u64::MAX)
     } else {

@@ -84,6 +84,10 @@ impl Frontend for Ppc {
         regs::regs()
     }
 
+    fn address_bits(&self) -> u32 {
+        if self.opts.mode64 { 64 } else { 32 }
+    }
+
     fn stack_pointer(&self) -> Option<Reg> {
         Some(regs::gpr(1))
     }

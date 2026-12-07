@@ -1282,7 +1282,7 @@ fn stack_frames_follow_the_stack_and_frame_pointers_across_calls() {
         BASE,
         &Toy.preserved(),
         &BTreeSet::new(),
-        Reg(2),
+        (Reg(2), 64),
         &|_| None,
     );
     let v = 0x1234u64.to_le_bytes().to_vec();

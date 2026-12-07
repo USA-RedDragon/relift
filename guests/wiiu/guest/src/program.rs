@@ -119,15 +119,48 @@ impl Program {
                 }
             }
         }
+        // The read-only data goes into the image too, at its own address, so
+        // the jump-table pass can read the tables (newlib's printf switches
+        // through a table in .rodata). The gap between the code and the data
+        // is zero pages the allocator never touches.
+        let rodata: Vec<_> = self
+            .image
+            .segments
+            .iter()
+            .filter(|s| {
+                !s.exec
+                    && s.name.starts_with(".rodata")
+                    && u64::from(s.addr) >= hi
+                    && s.addr < 0xC000_0000
+                    && !s.data.is_empty()
+            })
+            .collect();
+        let end = rodata
+            .iter()
+            .map(|s| u64::from(s.addr) + s.data.len() as u64)
+            .max()
+            .unwrap_or(hi);
+        let mut image = vec![0u8; usize::try_from(end - lo).expect("the image fits")];
+        image[..t.data.len()].copy_from_slice(&t.data);
+        let mut sections = vec![Section {
+            addr: lo,
+            size: hi - lo,
+            kind: SectionKind::Code,
+        }];
+        for s in rodata {
+            let o = usize::try_from(u64::from(s.addr) - lo).expect("the image fits");
+            image[o..o + s.data.len()].copy_from_slice(&s.data);
+            sections.push(Section {
+                addr: u64::from(s.addr),
+                size: s.data.len() as u64,
+                kind: SectionKind::ReadOnly,
+            });
+        }
         Module {
             name: "rpx".into(),
             base: lo,
-            image: t.data.clone(),
-            sections: vec![Section {
-                addr: lo,
-                size: hi - lo,
-                kind: SectionKind::Code,
-            }],
+            image,
+            sections,
             roots,
             pads: Vec::new(),
         }

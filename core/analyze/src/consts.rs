@@ -432,9 +432,11 @@ pub(crate) fn stack_frames(
     entry: u64,
     preserved: &[Reg],
     dead: &BTreeSet<u64>,
-    sp: Reg,
+    (sp, address_bits): (Reg, u32),
     kept_by: &dyn Fn(u64) -> Option<Vec<Reg>>,
 ) -> Frames {
+    // The stack pointer holds an address: in a register wider than the
+    // CPU's addresses its values wrap at the address width.
     let bits = insts
         .get(&entry)
         .and_then(|i| match i {
@@ -442,6 +444,7 @@ pub(crate) fn stack_frames(
             Insn::Failed(_) => None,
         })
         .unwrap_or(64)
+        .min(address_bits)
         .clamp(8, 64);
     let (stack, reach): (u128, u128) = if bits >= 64 {
         // Low 32 bits 0xE0000000, so a 32-bit guest's truncation of a
