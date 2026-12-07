@@ -402,6 +402,17 @@ typedef void rl_gba_timer_fn(void *user, unsigned timer, uint64_t when);
 /** @brief Sets the timer overflow callback (fn NULL clears it). */
 void rl_gba_set_timer_hook(rl_gba *g, rl_gba_timer_fn *fn, void *user);
 
+/** @brief The sound unit's output rate: the mixer's samples at the lowest resolution, per second. */
+#define RL_GBA_AUDIO_RATE 32768u
+/** @brief Runs the built-in sound unit up to tick until, so the samples made by then can be taken. */
+void rl_gba_audio_sync(rl_gba *g, uint64_t until);
+/** @brief Takes up to max stereo frames (interleaved, 16-bit, 6 bits scaled up from the mixer's 10) made since the last call; the count taken. */
+uint32_t rl_gba_audio_take(rl_gba *g, int16_t *pcm, uint32_t max);
+/** @brief Frames dropped because rl_gba_audio_take did not keep up. */
+uint64_t rl_gba_audio_dropped(const rl_gba *g);
+/** @brief FNV-1a 64 over every mixer sample made (left then right, signed 16-bit, little endian), and their count in *count. */
+uint64_t rl_gba_audio_hash(const rl_gba *g, uint64_t *count);
+
 /** @brief Called at a display edge, at tick when (line is the new VCOUNT). */
 typedef void rl_gba_line_fn(void *user, unsigned line, uint64_t when);
 /** @brief Sets the callback run at the start of VBlank (line 160), for presenting a frame (fn NULL clears it). */

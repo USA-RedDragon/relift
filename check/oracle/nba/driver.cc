@@ -91,12 +91,16 @@ struct Audio : StereoResampler<float> {
 
   u64 samples = 0;
   u64 hash = kFnvBasis;
+  std::vector<s16> pcm;
 
   void SetSampleRates(float, float) override {}
 
   void Write(StereoSample<float> const& s) override {
     for(float f : {s.left, s.right}) {
       s32 v = s32(f * 512.0f);
+      if(pcm.size() < (1u << 24)) {
+        pcm.push_back(s16(v));
+      }
       fnv(hash, u8(v));
       fnv(hash, u8(v >> 8));
     }
@@ -590,6 +594,15 @@ struct Server {
       o << "\n";
     } else if(c == "AUDIO") {
       o << "AUDIO samples=" << m.audio->samples << " hash=" << Hex(m.audio->hash, 16) << "\n";
+    } else if(c == "AUDIOPCM") {
+      need(2);
+      u64 from = ParseHex(w[1]);
+      u64 n = ParseHex(w[2]);
+      o << "AUDIOPCM ";
+      for(u64 i = from * 2; i < (from + n) * 2 && i < m.audio->pcm.size(); i++) {
+        o << Hex(u16(m.audio->pcm[i]), 4);
+      }
+      o << "\n";
     } else if(c == "SAVE") {
       need(1);
       if(!m.sram) {

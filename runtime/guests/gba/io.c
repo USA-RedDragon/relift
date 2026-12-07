@@ -214,24 +214,31 @@ static void serial_set(rl_gba *g, uint32_t addr, uint8_t v, uint64_t now)
 /* coverage: gba/registers 0x04000090 */
 static void apu_set(rl_gba *g, uint32_t addr, uint8_t v, uint64_t now)
 {
-    if ((addr & 0x3FFu) == 0x83) {
+    uint32_t off = addr & 0x3FFu;
+    if (off == 0x83) {
         gba_fifo_control(g, v);
         v &= 0x77u;
     }
+    if (off == 0x84 && !(v & 0x80) && gba_apu_master(g))
+        gba_fifo_control(g, 0x88);
+    if (off >= 0x60 && off <= 0x9F)
+        gba_apu_write(g, off, v, now);
     stub_set(g, addr, v, now);
 }
+
+static uint8_t apu_byte(rl_gba *g, uint32_t addr, uint64_t now) { return gba_apu_read(g, addr & 0x3FFu, now); }
 
 DEVICE_RW(stub, stub_byte, stub_set)
 
 static uint64_t apu_read(rl_device *d, uint64_t addr, uint32_t size, uint64_t now)
 {
-    return split_read(gba_of(d), stub_byte, addr, size, now);
+    return split_read(gba_of(d), apu_byte, addr, size, now);
 }
 
 static void apu_write(rl_device *d, uint64_t addr, uint32_t size, uint64_t value, uint64_t now)
 {
     uint32_t off = (uint32_t)addr & 0x3FFu;
-    if (off >= 0xA0 && off <= 0xA7)
+    if (off >= 0xA0 && off <= 0xA7 && gba_apu_master(gba_of(d)))
         gba_fifo_write(gba_of(d), off, size, (uint32_t)value);
     split_write(gba_of(d), apu_set, addr, size, value, now);
 }
