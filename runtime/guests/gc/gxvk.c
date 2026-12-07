@@ -10,10 +10,11 @@
  * The EFB is two R32_UINT images, the colour (the pixel format's packed word, 24 bits) and the depth (24 bits). The
  * fragment programs run the whole pixel engine on them themselves (z test, blend, logic op, dither, the format's store:
  * gpus/flipper's shader::pixel_engine), exactly; no fixed-function blending or depth test is used. They reach the
- * images one of two ways, both exact, chosen when the device is made (rlfl_pe): a fragment shader pixel interlock on
- * storage images (VK_EXT_fragment_shader_interlock), or plain storage images with this file ordering the work: a
- * draw's triangles whose pixels may overlap earlier unsynchronized ones get a barrier in between (a by-region
- * self-dependency). RELIFT_GC_PE=interlock|ordered picks one the device has. Culling and clipping
+ * images one of three ways, all exact, chosen when the device is made (rlfl_pe): framebuffer fetch (colour attachments
+ * read as input attachments in rasterization order, VK_EXT/ARM rasterization_order_attachment_access), a fragment
+ * shader pixel interlock on storage images (VK_EXT_fragment_shader_interlock), or plain storage images with this file
+ * ordering the work: a draw's triangles whose pixels may overlap earlier unsynchronized ones get a barrier in between
+ * (a by-region self-dependency). RELIFT_GC_PE=fetch|interlock|ordered picks one the device has. Culling and clipping
  * happened in the front end; the vertex program's clip y points up, so the viewport is flipped (negative height) to put
  * EFB row 0 at the top.
  */
@@ -126,17 +127,34 @@ typedef struct gx_interlock_features {
     uint32_t sample, pixel, shading_rate;
 } gx_interlock_features;
 
+/** @brief VkPhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT (the ARM extension's struct is the same). */
+typedef struct gx_order_features {
+    int32_t sType;
+    void *pNext;
+    uint32_t color, depth, stencil;
+} gx_order_features;
+
 #define GX_ST_FEATURES2 1000059000
 #define GX_ST_INTERLOCK_FEATURES 1000251000
+#define GX_ST_ORDER_FEATURES 1000342000
 /** @brief VkPhysicalDeviceFeatures' fragmentStoresAndAtomics. */
 #define GX_FEATURE_FRAGMENT_STORES 26
+/** @brief VK_SUBPASS_DESCRIPTION_RASTERIZATION_ORDER_ATTACHMENT_COLOR_ACCESS_BIT_EXT (and the ARM one). */
+#define GX_SUBPASS_ORDER_COLOR 0x10u
+/** @brief
+ * VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT.
+ */
+#define GX_BLEND_ORDER 0x1u
 #define GX_IMAGE_USAGE_STORAGE 0x8u
+#define GX_IMAGE_USAGE_INPUT_ATTACHMENT 0x80u
+#define GX_DESCRIPTOR_INPUT_ATTACHMENT 10
 #define GX_ACCESS_SHADER_WRITE 0x40u
 #define GX_STAGE_COMPUTE 0x800u
 #define GX_BY_REGION 0x1u
 
 static uint32_t g_pe;
 static gx_interlock_features g_interlock_on = { .sType = GX_ST_INTERLOCK_FEATURES, .pixel = 1 };
+static gx_order_features g_order_on = { .sType = GX_ST_ORDER_FEATURES, .color = 1 };
 
 static bool has_ext(rl_vkdev_build *b, const char *name)
 {
@@ -158,42 +176,64 @@ static bool has_ext(rl_vkdev_build *b, const char *name)
     return found;
 }
 
-/** @brief The requirement hook: picks the EFB access (the interlock, else ordering) and enables what it needs.
- * RELIFT_GC_PE names one; a named access the device lacks stops the device. */
+/** @brief The requirement hook: picks the EFB access (framebuffer fetch, else the interlock, else ordering) and enables
+ * what it needs. RELIFT_GC_PE names one; a named access the device lacks stops the device. */
 static bool gxvk_hook(void *user, rl_vkdev_build *b)
 {
     (void)user;
     typedef void(RLVK_CALL * features2_fn)(rlvk_handle, void *);
     features2_fn getf = (features2_fn)b->gipa(b->instance, "vkGetPhysicalDeviceFeatures2");
+    gx_order_features order = { .sType = GX_ST_ORDER_FEATURES };
     gx_interlock_features il = { .sType = GX_ST_INTERLOCK_FEATURES };
+    const char *order_ext =
+        has_ext(b, "VK_EXT_rasterization_order_attachment_access")   ? "VK_EXT_rasterization_order_attachment_access"
+        : has_ext(b, "VK_ARM_rasterization_order_attachment_access") ? "VK_ARM_rasterization_order_attachment_access"
+                                                                     : NULL;
     bool il_ext = has_ext(b, "VK_EXT_fragment_shader_interlock");
-    if (getf && il_ext) {
-        gx_features2 f2 = { .sType = GX_ST_FEATURES2, .pNext = &il };
+    if (getf) {
+        gx_features2 f2 = { .sType = GX_ST_FEATURES2 };
+        void **tail = &f2.pNext;
+        if (order_ext) {
+            *tail = &order;
+            tail = &order.pNext;
+        }
+        if (il_ext)
+            *tail = &il;
         getf(b->phys, &f2);
     }
     bool stores = b->have[GX_FEATURE_FRAGMENT_STORES] != 0;
-    bool interlock = il_ext && il.pixel && stores;
+    bool fetch = order_ext && order.color, interlock = il_ext && il.pixel && stores;
     const char *e = getenv("RELIFT_GC_PE");
     uint32_t want = !e || !*e                 ? 0
+                    : !strcmp(e, "fetch")     ? RLFL_PE_FETCH
                     : !strcmp(e, "interlock") ? RLFL_PE_INTERLOCK
                     : !strcmp(e, "ordered")   ? RLFL_PE_ORDERED
                                               : 99;
     if (want == 99) {
-        rl_log(RL_LOG_ERROR, "gc-gx", "RELIFT_GC_PE=%s is not interlock or ordered", e);
+        rl_log(RL_LOG_ERROR, "gc-gx", "RELIFT_GC_PE=%s is not fetch, interlock or ordered", e);
         return false;
     }
     if (!want)
-        want = interlock ? RLFL_PE_INTERLOCK : RLFL_PE_ORDERED;
-    if ((want == RLFL_PE_INTERLOCK && !interlock) || !stores) {
+        want = fetch ? RLFL_PE_FETCH : interlock ? RLFL_PE_INTERLOCK : RLFL_PE_ORDERED;
+    if ((want == RLFL_PE_FETCH && !fetch) || (want == RLFL_PE_INTERLOCK && !interlock) ||
+        (want == RLFL_PE_ORDERED && !stores)) {
         rl_log(RL_LOG_ERROR, "gc-gx", "the device cannot reach the EFB by %s",
-               want == RLFL_PE_INTERLOCK ? "a pixel interlock" : "storage images");
+               want == RLFL_PE_FETCH       ? "framebuffer fetch"
+               : want == RLFL_PE_INTERLOCK ? "a pixel interlock"
+                                           : "storage images");
         return false;
     }
-    b->want[GX_FEATURE_FRAGMENT_STORES] = 1;
-    if (want == RLFL_PE_INTERLOCK) {
-        if (!rl_vkdev_add_ext(b, "VK_EXT_fragment_shader_interlock"))
+    if (want == RLFL_PE_FETCH) {
+        if (!rl_vkdev_add_ext(b, order_ext))
             return false;
-        rl_vkdev_chain(b, &g_interlock_on);
+        rl_vkdev_chain(b, &g_order_on);
+    } else {
+        b->want[GX_FEATURE_FRAGMENT_STORES] = 1;
+        if (want == RLFL_PE_INTERLOCK) {
+            if (!rl_vkdev_add_ext(b, "VK_EXT_fragment_shader_interlock"))
+                return false;
+            rl_vkdev_chain(b, &g_interlock_on);
+        }
     }
     g_pe = want;
     return true;
@@ -570,8 +610,13 @@ static rlvk_handle pipe_make(rl_gxvk *g, const rlfl_draw *dr, uint32_t state)
                                        .frontFace = GXV_FRONT_FACE_CLOCKWISE,
                                        .lineWidth = 1.0f };
         gxv_multisample_state ms = { .sType = GXV_ST_PIPELINE_MULTISAMPLE_STATE, .rasterizationSamples = 1 };
-        /* No colour attachments: the fragment program writes the EFB's images itself. */
-        gxv_color_blend_state cb = { .sType = GXV_ST_PIPELINE_COLOR_BLEND_STATE };
+        /* Framebuffer fetch writes the EFB's two words as colour attachments, unblended, in rasterization order. */
+        gxv_blend_attachment ba[2] = { { .colorWriteMask = 0xF }, { .colorWriteMask = 0xF } };
+        bool fetch = g->pe == RLFL_PE_FETCH;
+        gxv_color_blend_state cb = { .sType = GXV_ST_PIPELINE_COLOR_BLEND_STATE,
+                                     .flags = fetch ? GX_BLEND_ORDER : 0,
+                                     .attachmentCount = fetch ? 2 : 0,
+                                     .pAttachments = ba };
         int32_t dyn[2] = { GXV_DYNAMIC_VIEWPORT, GXV_DYNAMIC_SCISSOR };
         gxv_dynamic_state dy = { .sType = GXV_ST_PIPELINE_DYNAMIC_STATE, .dynamicStateCount = 2, .pDynamicStates = dyn };
         gxv_graphics_pipeline_create_info pi = { .sType = GXV_ST_GRAPHICS_PIPELINE_CREATE_INFO,
@@ -749,7 +794,7 @@ static void draw_locked(rl_gxvk *g, const rlfl_draw *dr)
     rlvk_descriptor_buffer_info bi = { g->regs.buffer, g->last_regs_off, rbytes };
     rlvk_descriptor_image_info efb[2] = { { 0, g->efb_view[0], RLVK_IMAGE_LAYOUT_GENERAL },
                                           { 0, g->efb_view[1], RLVK_IMAGE_LAYOUT_GENERAL } };
-    int32_t efb_type = RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    int32_t efb_type = g->pe == RLFL_PE_FETCH ? GX_DESCRIPTOR_INPUT_ATTACHMENT : RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     rlvk_write_descriptor_set w[3 + RLFL_MAPS];
     w[0] = (rlvk_write_descriptor_set){ .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = set, .dstBinding = 0,
                                         .descriptorCount = 1, .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
@@ -1146,7 +1191,9 @@ static bool setup(rl_gxvk *g)
         return false;
     }
     g->pe = g_pe ? g_pe : RLFL_PE_ORDERED;
-    uint32_t efb_usage = GX_IMAGE_USAGE_STORAGE | GXV_IMAGE_USAGE_TRANSFER_SRC | RLVK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    bool fetch = g->pe == RLFL_PE_FETCH;
+    uint32_t efb_usage = GX_IMAGE_USAGE_STORAGE | GXV_IMAGE_USAGE_TRANSFER_SRC | RLVK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                         (fetch ? GXV_IMAGE_USAGE_COLOR_ATTACHMENT | GX_IMAGE_USAGE_INPUT_ATTACHMENT : 0);
     for (int k = 0; k < 2; k++)
         if (!image_make(g, RL_GXVK_EFB_W, RL_GXVK_EFB_H, RLVK_FORMAT_R32_UINT, efb_usage, RLVK_IMAGE_ASPECT_COLOR_BIT,
                         &g->efb[k], &g->efb_mem[k], &g->efb_view[k]))
@@ -1157,20 +1204,42 @@ static bool setup(rl_gxvk *g)
         return false;
     g->dummy.w = g->dummy.h = 1;
 
-    /* No attachments: the fragment programs reach the EFB's storage images; the ordered access waits on its own
-     * earlier fragment work through a by-region self-dependency. */
-    gxv_subpass_description sp = { .pipelineBindPoint = GXV_PIPELINE_BIND_POINT_GRAPHICS };
-    uint32_t efb_stages = GXV_STAGE_FRAGMENT_SHADER;
-    uint32_t efb_access = GXV_ACCESS_SHADER_READ | GX_ACCESS_SHADER_WRITE;
+    /* Framebuffer fetch: the EFB's words are colour attachments 0 and 1 and input attachments 0 and 1 of the one
+     * subpass, read in rasterization order. The storage-image accesses have no attachments; the ordered one waits on
+     * its own earlier fragment work through a by-region self-dependency. */
+    gxv_attachment_description at[2];
+    gxv_attachment_reference refs[2];
+    for (int k = 0; k < 2; k++) {
+        at[k] = (gxv_attachment_description) { .format = RLVK_FORMAT_R32_UINT,
+                                               .samples = 1,
+                                               .loadOp = GXV_LOAD_OP_LOAD,
+                                               .storeOp = GXV_STORE_OP_STORE,
+                                               .stencilLoadOp = GXV_LOAD_OP_DONT_CARE,
+                                               .stencilStoreOp = GXV_STORE_OP_DONT_CARE,
+                                               .initialLayout = RLVK_IMAGE_LAYOUT_GENERAL,
+                                               .finalLayout = RLVK_IMAGE_LAYOUT_GENERAL };
+        refs[k] = (gxv_attachment_reference) { (uint32_t)k, RLVK_IMAGE_LAYOUT_GENERAL };
+    }
+    gxv_subpass_description sp = { .flags = fetch ? GX_SUBPASS_ORDER_COLOR : 0,
+                                   .pipelineBindPoint = GXV_PIPELINE_BIND_POINT_GRAPHICS,
+                                   .inputAttachmentCount = fetch ? 2 : 0,
+                                   .pInputAttachments = refs,
+                                   .colorAttachmentCount = fetch ? 2 : 0,
+                                   .pColorAttachments = refs };
+    uint32_t efb_stages = GXV_STAGE_FRAGMENT_SHADER | GXV_STAGE_COLOR_ATTACHMENT_OUTPUT;
+    uint32_t efb_access = GXV_ACCESS_SHADER_READ | GX_ACCESS_SHADER_WRITE | GXV_ACCESS_COLOR_ATTACHMENT_READ |
+                          GXV_ACCESS_COLOR_ATTACHMENT_WRITE;
     gxv_subpass_dependency dep[3] = {
         { GXV_SUBPASS_EXTERNAL, 0, efb_stages | GXV_STAGE_TRANSFER | GX_STAGE_COMPUTE, efb_stages,
-          GX_ACCESS_SHADER_WRITE | GXV_ACCESS_TRANSFER_WRITE, efb_access, 0 },
+          GX_ACCESS_SHADER_WRITE | GXV_ACCESS_COLOR_ATTACHMENT_WRITE | GXV_ACCESS_TRANSFER_WRITE, efb_access, 0 },
         { 0, GXV_SUBPASS_EXTERNAL, efb_stages, efb_stages | GXV_STAGE_TRANSFER | GX_STAGE_COMPUTE,
-          GX_ACCESS_SHADER_WRITE, efb_access | GXV_ACCESS_TRANSFER_READ, 0 },
+          GX_ACCESS_SHADER_WRITE | GXV_ACCESS_COLOR_ATTACHMENT_WRITE, efb_access | GXV_ACCESS_TRANSFER_READ, 0 },
         { 0, 0, GXV_STAGE_FRAGMENT_SHADER, GXV_STAGE_FRAGMENT_SHADER, GX_ACCESS_SHADER_WRITE,
           GXV_ACCESS_SHADER_READ | GX_ACCESS_SHADER_WRITE, GX_BY_REGION },
     };
     gxv_render_pass_create_info rpi = { .sType = GXV_ST_RENDER_PASS_CREATE_INFO,
+                                        .attachmentCount = fetch ? 2 : 0,
+                                        .pAttachments = at,
                                         .subpassCount = 1,
                                         .pSubpasses = &sp,
                                         .dependencyCount = g->pe == RLFL_PE_ORDERED ? 3 : 2,
@@ -1179,6 +1248,8 @@ static bool setup(rl_gxvk *g)
         return false;
     gxv_framebuffer_create_info fi = { .sType = GXV_ST_FRAMEBUFFER_CREATE_INFO,
                                        .renderPass = g->rp,
+                                       .attachmentCount = fetch ? 2 : 0,
+                                       .pAttachments = g->efb_view,
                                        .width = RL_GXVK_EFB_W,
                                        .height = RL_GXVK_EFB_H,
                                        .layers = 1 };
@@ -1187,7 +1258,7 @@ static bool setup(rl_gxvk *g)
 
     /* Binding 0 the register buffer; map n is its own binding 1 + n; the EFB's words 9 and 10, as the programs declare
      * them. */
-    int32_t efb_type = RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    int32_t efb_type = fetch ? GX_DESCRIPTOR_INPUT_ATTACHMENT : RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     rlvk_descriptor_set_layout_binding b[3 + RLFL_MAPS];
     b[0] = (rlvk_descriptor_set_layout_binding){ 0, RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
                                                  GXV_SHADER_STAGE_VERTEX | GXV_SHADER_STAGE_FRAGMENT, NULL };

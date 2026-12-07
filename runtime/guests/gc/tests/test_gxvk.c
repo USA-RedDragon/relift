@@ -1,7 +1,7 @@
 /**
  * @file test_gxvk.c
  * @brief The GameCube renderer (gxvk.c) on a real Vulkan device (lavapipe when it is installed): hand-written
- * draws in rlfl_draw form, with the stand-in programs of tests/gxvk (gxvk_spv.h), checked pixel
+ * draws in rlfl_draw form, with the stand-in programs of tests/gxvk (gxvk_spv.h, one per EFB access), checked pixel
  * by pixel in the EFB and in the XFB frame. The pixel engine (z test, blending, culling) runs in gpus/flipper's
  * programs and is tested there; here the renderer's own parts: the EFB images, scissor, readback and the format's
  * decode, the copy's clears, pipelines, and the ordered access's barriers. RELIFT_GC_PE picks the access (run once
@@ -36,6 +36,9 @@ typedef struct scene {
     uint8_t tex[2 * 2 * 4];
 } scene;
 
+/** @brief Whether the renderer reaches the EFB by framebuffer fetch (the stand-in fragment program differs). */
+static bool g_fetch;
+
 static rl_gxvk *up(void)
 {
     setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0);
@@ -43,6 +46,8 @@ static rl_gxvk *up(void)
     rl_gxvk *g = rl_gxvk_create();
     if (!g)
         printf("    (no Vulkan device: skipped)\n");
+    else
+        g_fetch = rl_gxvk_pe(g) == RLFL_PE_FETCH;
     return g;
 }
 
@@ -81,8 +86,8 @@ static void scene_init(scene *s, const quad *q)
     d->key = 0x6a7e57;
     d->vert = gxvk_test_vert;
     d->vert_words = sizeof gxvk_test_vert / 4;
-    d->frag = gxvk_test_frag_image;
-    d->frag_words = sizeof gxvk_test_frag_image / 4;
+    d->frag = g_fetch ? gxvk_test_frag_fetch : gxvk_test_frag_image;
+    d->frag_words = g_fetch ? sizeof gxvk_test_frag_fetch / 4 : sizeof gxvk_test_frag_image / 4;
     d->prim = RLFL_TRIANGLES;
     d->vertices = s->v;
     d->vertex_count = 6;

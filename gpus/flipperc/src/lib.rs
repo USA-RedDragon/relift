@@ -275,7 +275,7 @@ pub unsafe extern "C" fn rlfl_new(
 }
 
 /// Chooses how the fragment programs made from now on reach the EFB
-/// (`rlfl_pe`: 2 interlock, 3 ordered storage images);
+/// (`rlfl_pe`: 1 framebuffer fetch, 2 interlock, 3 ordered storage images);
 /// 0, or -1 for an unknown mode or a NULL front end.
 ///
 /// # Safety
@@ -289,6 +289,7 @@ pub unsafe extern "C" fn rlfl_set_pe(g: *mut Rlfl, mode: u32) -> c_int {
         return -1;
     };
     let pe = match mode {
+        1 => Pe::Fetch,
         2 => Pe::Interlock,
         3 => Pe::Ordered,
         _ => return -1,

@@ -1244,3 +1244,23 @@ fn the_interlocked_efb_images_are_coherent_and_ordered() {
     assert_eq!(coherent, 2);
     assert!(ordered);
 }
+
+#[test]
+fn framebuffer_fetch_programs_read_input_attachments_and_validate() {
+    // Pe::Fetch: the EFB's words are input attachments 0 and 1 (decoration
+    // InputAttachmentIndex, 43) written back as colour outputs 0 and 1; the
+    // program validates for Vulkan 1.2.
+    let (_, c) = screen(false);
+    let w = shader::fragment(&c, shader::Pe::Fetch).unwrap();
+    let mut index = 0;
+    let mut at = 5;
+    while at < w.len() {
+        let (n, opc) = ((w[at] >> 16) as usize, w[at] & 0xFFFF);
+        index += usize::from(opc == 71 && n == 4 && w[at + 2] == 43);
+        at += n.max(1);
+    }
+    assert_eq!(index, 2);
+    if !validates("fetch-f", &w) {
+        eprintln!("spirv-val not on PATH: generated, not validated");
+    }
+}
