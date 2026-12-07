@@ -468,6 +468,7 @@ fn run_module(m: &Module, inp: &Inputs) -> Vec<[u32; 4]> {
             ((0, 32), FBUF0),
         ]),
         arrays: HashMap::new(),
+        io: HashMap::new(),
         images: HashMap::new(),
         log_stores: false,
         local_id: [0; 3],
