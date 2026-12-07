@@ -18,8 +18,9 @@
 
 use relift_gpu_nv::spirv::{Module, glsl, inst, op, str_words};
 
-use crate::config::{Channel, Combiner, Config, Stage, Unsupported};
-use crate::state::{REGS_BP, REGS_KONST};
+use crate::config::{Combiner, Config, Stage, Unsupported};
+use crate::setup;
+use crate::state::{REGS_BP, REGS_KONST, REGS_WORDS};
 
 /// Floats a vertex takes in the vertex buffer the caller fills.
 pub const VERTEX_FLOATS: usize = 32;
@@ -31,6 +32,8 @@ pub const LOC_POS: u32 = 0;
 pub const LOC_OFFSETS: [u32; 13] = [0, 3, 6, 10, 14, 16, 18, 20, 22, 24, 26, 28, 30];
 /// The components of each location.
 pub const LOC_SIZES: [u32; 13] = [3, 3, 4, 4, 2, 2, 2, 2, 2, 2, 2, 2, 1];
+/// Location 12 carries, after setup, the triangle's number (as a float).
+pub const LOC_TRIANGLE: u32 = 12;
 
 const CAP_SHADER: u32 = 1;
 const STORAGE_BUFFER: u32 = 12;
@@ -40,6 +43,8 @@ const OUTPUT: u32 = 3;
 const DECO_BLOCK: u32 = 2;
 const DECO_ARRAY_STRIDE: u32 = 6;
 const DECO_BUILTIN: u32 = 11;
+const DECO_FLAT: u32 = 14;
+const DECO_NO_CONTRACTION: u32 = 42;
 const DECO_NON_WRITABLE: u32 = 24;
 const DECO_LOCATION: u32 = 30;
 const DECO_BINDING: u32 = 33;
@@ -48,8 +53,6 @@ const DECO_OFFSET: u32 = 35;
 const BUILTIN_POSITION: u32 = 0;
 const BUILTIN_FRAG_COORD: u32 = 15;
 const GLSL_EXP2: u32 = 29;
-const GLSL_SQRT: u32 = 31;
-const GLSL_NORMALIZE: u32 = 69;
 const GLSL_FMAX: u32 = 40;
 const GLSL_FCLAMP: u32 = 43;
 const GLSL_FABS: u32 = 4;
@@ -57,11 +60,6 @@ const GLSL_SMIN: u32 = 39;
 const GLSL_SMAX: u32 = 42;
 const GLSL_FIND_UMSB: u32 = 75;
 const OP_IMAGE: u16 = 100;
-const OP_DPDX_COARSE: u16 = 213;
-const OP_DPDY_COARSE: u16 = 214;
-const CAP_DERIVATIVE_CONTROL: u32 = 51;
-const OP_VECTOR_TIMES_SCALAR: u16 = 142;
-const OP_DOT: u16 = 148;
 /// `OpLogicalEqual`, which relift-gpu-nv's opcode list has no name for.
 const OP_LOGICAL_EQUAL: u16 = 164;
 
@@ -73,7 +71,6 @@ struct G {
     i: u32,
     u: u32,
     b: u32,
-    v2: u32,
     v3: u32,
     v4: u32,
     regs: u32,
@@ -97,7 +94,6 @@ impl G {
         let i = m.t_i32();
         let u = m.t_u32();
         let b = m.t_bool();
-        let v2 = m.t_vec(f, 2);
         let v3 = m.t_vec(f, 3);
         let v4 = m.t_vec(f, 4);
         // The register buffer: struct { uint words[]; }, read-only.
@@ -119,7 +115,6 @@ impl G {
             i,
             u,
             b,
-            v2,
             v3,
             v4,
             regs,
@@ -172,11 +167,6 @@ impl G {
         self.e(op::BITCAST, f, &[w])
     }
 
-    fn regf_c(&mut self, w: u32) -> u32 {
-        let i = self.cu(w);
-        self.regf(i)
-    }
-
     fn uadd(&mut self, a: u32, k: u32) -> u32 {
         let c = self.cu(k);
         let u = self.u;
@@ -218,10 +208,19 @@ impl G {
         self.e(op::LOAD, t, &[v])
     }
 
-    /// A built-in input (FragCoord is 15).
+    /// A built-in input (FragCoord is 15), declared once however often it
+    /// is read.
     fn builtin_input(&mut self, ty: u32, builtin: u32) -> u32 {
-        let v = self.var(INPUT, ty);
-        self.m.deco(v, DECO_BUILTIN, &[builtin]);
+        let key = 0x8000_0000 | builtin;
+        let v = match self.inputs.iter().find(|(l, _)| *l == key) {
+            Some(&(_, v)) => v,
+            None => {
+                let v = self.var(INPUT, ty);
+                self.m.deco(v, DECO_BUILTIN, &[builtin]);
+                self.inputs.push((key, v));
+                v
+            }
+        };
         self.e(op::LOAD, ty, &[v])
     }
 
@@ -254,455 +253,150 @@ impl G {
         }
         self.m.finish()
     }
-
-    /// A register word holding RGBA8 (R in the top byte) as a vec4 of
-    /// 0 to 1.
-    fn rgba(&mut self, w: u32) -> u32 {
-        let mut c = [0; 4];
-        for (k, out) in c.iter_mut().enumerate() {
-            let sh = self.cu(24 - 8 * k as u32);
-            let m = self.cu(255);
-            let u = self.u;
-            let x = self.e(op::SHIFT_RIGHT_LOGICAL, u, &[w, sh]);
-            let x = self.e(op::BITWISE_AND, u, &[x, m]);
-            let f = self.f;
-            let x = self.e(op::CONVERT_U_TO_F, f, &[x]);
-            let d = self.cf(255.0);
-            *out = self.fbin(op::F_DIV, x, d);
-        }
-        let v4 = self.v4;
-        self.e(op::COMPOSITE_CONSTRUCT, v4, &c)
-    }
 }
 
-/// The vertex program of `c`.
-pub fn vertex(c: &Config) -> Result<Vec<u32>, Unsupported> {
+/// The vertex program of `c`: the front end has transformed, lit,
+/// clipped and set up every triangle on the CPU ([`crate::setup`]), so the
+/// position arrives ready (clip coordinates for [`crate::setup::VIEWPORT`],
+/// w = 1) and the only other output is the triangle's number, flat, for
+/// the fragment program to find its record. `c` does not change it.
+pub fn vertex(_c: &Config) -> Result<Vec<u32>, Unsupported> {
     let mut g = G::new();
     let main = g.begin();
-    let vcd = c.vcd[0];
     let (f, v3, v4, u) = (g.f, g.v3, g.v4, g.u);
-    let pos = g.input(v3, 0);
-    let px = g.extract(f, pos, 0);
-    let py = g.extract(f, pos, 1);
-    let pz = g.extract(f, pos, 2);
-    // The position and normal matrix index: from the vertex, or the
-    // matrix index register (XF 0x1018 bits 0-5).
-    let idx = if vcd & 1 != 0 {
-        let x = g.input(f, 12);
-        g.e(op::CONVERT_F_TO_U, u, &[x])
-    } else {
-        let w = g.reg_c(0x1018);
-        let m = g.cu(0x3F);
-        g.e(op::BITWISE_AND, u, &[w, m])
-    };
-    let four = g.cu(4);
-    let base = g.e(op::I_MUL, u, &[idx, four]);
+    let pos = g.input(v3, LOC_POS);
+    let x = g.extract(f, pos, 0);
+    let y = g.extract(f, pos, 1);
+    let z = g.extract(f, pos, 2);
     let one = g.cf(1.0);
-    let mut pv = [0; 3];
-    for (r, out) in pv.iter_mut().enumerate() {
-        let row = g.uadd(base, 4 * r as u32);
-        let mut acc = 0;
-        for (k, x) in [px, py, pz, one].into_iter().enumerate() {
-            let a = g.uadd(row, k as u32);
-            let m = g.regf(a);
-            let t = g.fbin(op::F_MUL, m, x);
-            acc = if k == 0 { t } else { g.fbin(op::F_ADD, acc, t) };
-        }
-        *out = acc;
-    }
-    let has_normal = vcd >> 11 & 3 != 0;
-    let normal = if has_normal {
-        let n = g.input(v3, 1);
-        let nx = g.extract(f, n, 0);
-        let ny = g.extract(f, n, 1);
-        let nz = g.extract(f, n, 2);
-        let m31 = g.cu(31);
-        let i31 = g.e(op::BITWISE_AND, u, &[idx, m31]);
-        let three = g.cu(3);
-        let nb = g.e(op::I_MUL, u, &[i31, three]);
-        let nb = g.uadd(nb, 0x400);
-        let mut nv = [0; 3];
-        for (r, out) in nv.iter_mut().enumerate() {
-            let row = g.uadd(nb, 3 * r as u32);
-            let mut acc = 0;
-            for (k, x) in [nx, ny, nz].into_iter().enumerate() {
-                let a = g.uadd(row, k as u32);
-                let m = g.regf(a);
-                let t = g.fbin(op::F_MUL, m, x);
-                acc = if k == 0 { t } else { g.fbin(op::F_ADD, acc, t) };
-            }
-            *out = acc;
-        }
-        let v = g.e(op::COMPOSITE_CONSTRUCT, v3, &nv);
-        Some(g.ext(v3, GLSL_NORMALIZE, &[v]))
-    } else {
-        None
-    };
-    // The projection (XF 0x1020-0x1025) and the depth range the viewport
-    // gives (XF 0x101C zrange, 0x101F farz), as Vulkan clip coordinates
-    // whose z over w is the 24-bit depth scaled to 0..1.
-    let p: Vec<u32> = (0..6).map(|k| g.regf_c(0x1020 + k)).collect();
-    let (cx, cy, cz, cw) = if c.ortho {
-        let x = g.fbin(op::F_MUL, p[0], pv[0]);
-        let x = g.fbin(op::F_ADD, x, p[1]);
-        let y = g.fbin(op::F_MUL, p[2], pv[1]);
-        let y = g.fbin(op::F_ADD, y, p[3]);
-        let z = g.fbin(op::F_MUL, p[4], pv[2]);
-        let z = g.fbin(op::F_ADD, z, p[5]);
-        (x, y, z, one)
-    } else {
-        let x = g.fbin(op::F_MUL, p[0], pv[0]);
-        let t = g.fbin(op::F_MUL, p[1], pv[2]);
-        let x = g.fbin(op::F_ADD, x, t);
-        let y = g.fbin(op::F_MUL, p[2], pv[1]);
-        let t = g.fbin(op::F_MUL, p[3], pv[2]);
-        let y = g.fbin(op::F_ADD, y, t);
-        let z = g.fbin(op::F_MUL, p[4], pv[2]);
-        let z = g.fbin(op::F_ADD, z, p[5]);
-        let w = g.e(op::F_NEGATE, f, &[pv[2]]);
-        (x, y, z, w)
-    };
-    // The rasterizer takes screen positions in 1/16 pixels (rounded) and
-    // tests coverage 9/16 of a pixel right of and below each pixel's
-    // corner (top-left fill rule); Vulkan tests at 8/16. So the position
-    // snaps to 1/16 and moves 1/16 up and left. Attributes are read at the
-    // moved triangle's pixel centre: reading them 1/16 up and left instead
-    // (InterpolateAtOffset) measured worse against Dolphin's software
-    // renderer (sweep 805 vs 807 cells, lesson10 0.55 vs 0.34), so the
-    // exact attribute sample point is still open. EFB x = x/w * xscale +
-    // xorig - the scissor offset (BP 0x59, halved).
-    let (cx, cy) = {
-        let off = g.reg_c(REGS_BP + 0x59);
-        let m = g.cu(0x3FF);
-        let ten = g.cu(10);
-        let xo = g.e(op::BITWISE_AND, u, &[off, m]);
-        let yo = g.e(op::SHIFT_RIGHT_LOGICAL, u, &[off, ten]);
-        let yo = g.e(op::BITWISE_AND, u, &[yo, m]);
-        let snap = |g: &mut G, c: u32, scale: u16, orig: u16, o: u32| -> u32 {
-            let sc = g.regf_c(scale.into());
-            let or = g.regf_c(orig.into());
-            let o = g.e(op::CONVERT_U_TO_F, f, &[o]);
-            let two = g.cf(2.0);
-            let o = g.fbin(op::F_MUL, o, two);
-            let or = g.fbin(op::F_SUB, or, o);
-            let n = g.fbin(op::F_DIV, c, cw);
-            let s = g.fbin(op::F_MUL, n, sc);
-            let s = g.fbin(op::F_ADD, s, or);
-            let k16 = g.cf(16.0);
-            let h = g.cf(0.5);
-            let s16 = g.fbin(op::F_MUL, s, k16);
-            let s16 = g.fbin(op::F_ADD, s16, h);
-            let s16 = g.ext(f, glsl::FLOOR, &[s16]);
-            let one = g.cf(1.0);
-            let s16 = g.fbin(op::F_SUB, s16, one);
-            let s = g.fbin(op::F_DIV, s16, k16);
-            let n2 = g.fbin(op::F_SUB, s, or);
-            let n2 = g.fbin(op::F_DIV, n2, sc);
-            let c2 = g.fbin(op::F_MUL, n2, cw);
-            // Only in front of the eye: the clipper handles the rest.
-            let z = g.cf(0.0);
-            let front = g.e(op::F_ORD_GREATER_THAN, g.b, &[cw, z]);
-            g.e(op::SELECT, f, &[front, c2, c])
-        };
-        (
-            snap(&mut g, cx, 0x101A, 0x101D, xo),
-            snap(&mut g, cy, 0x101B, 0x101E, yo),
-        )
-    };
-    let zr = g.regf_c(0x101C);
-    let far = g.regf_c(0x101F);
-    let a = g.fbin(op::F_MUL, far, cw);
-    let b = g.fbin(op::F_MUL, zr, cz);
-    let z = g.fbin(op::F_ADD, a, b);
-    let s = g.cf(16_777_215.0);
-    let z = g.fbin(op::F_DIV, z, s);
-    let clip = g.e(op::COMPOSITE_CONSTRUCT, v4, &[cx, cy, z, cw]);
+    let clip = g.e(op::COMPOSITE_CONSTRUCT, v4, &[x, y, z, one]);
     let pos_out = g.var(OUTPUT, v4);
     g.m.deco(pos_out, DECO_BUILTIN, &[BUILTIN_POSITION]);
     g.m.emit_void(op::STORE, &[pos_out, clip]);
-    // The colour channels.
-    let mut chan_out: Vec<u32> = Vec::new();
-    for (k, (col, alp)) in c.channels.iter().enumerate() {
-        let rgb = channel(&mut g, c, k, col, &pv, normal)?;
-        let a = channel(&mut g, c, k, alp, &pv, normal)?;
-        let (r0, r1, r2) = (
-            g.extract(f, rgb, 0),
-            g.extract(f, rgb, 1),
-            g.extract(f, rgb, 2),
-        );
-        let a3 = g.extract(f, a, 3);
-        let v = g.e(op::COMPOSITE_CONSTRUCT, v4, &[r0, r1, r2, a3]);
-        chan_out.push(v);
-        // Perspective-correct, as the rasterizer interpolates colours
-        // (screen-space colours brightened lesson 10's receding floor).
-        g.output(v4, k as u32, v);
-    }
-    // The texture coordinates.
-    for (t, tg) in c.texgens.iter().enumerate() {
-        let mut o = [one; 3];
-        if tg.kind >= 2 {
-            // The colour of channel 0 or 1 as s and t, untransformed.
-            let col = *chan_out
-                .get(usize::from(tg.kind - 2))
-                .ok_or_else(|| Unsupported(format!("texgen {t} from the absent colour channel")))?;
-            o[0] = g.extract(f, col, 0);
-            o[1] = g.extract(f, col, 1);
-        } else {
-            let zero_f0 = g.cf(0.0);
-            let (a, b, cc) = match tg.source {
-                0 => (px, py, pz),
-                1 => {
-                    let n =
-                        normal.ok_or_else(|| Unsupported("texgen from an absent normal".into()))?;
-                    (g.extract(f, n, 0), g.extract(f, n, 1), g.extract(f, n, 2))
-                }
-                s @ 5..=12 => {
-                    let k = u32::from(s - 5);
-                    if c.vcd[1] >> (2 * k) & 3 == 0 {
-                        return Err(Unsupported(format!("texgen {t} from absent texcoord {k}")));
-                    }
-                    let v2 = g.v2;
-                    let tc = g.input(v2, 4 + k);
-                    (g.extract(f, tc, 0), g.extract(f, tc, 1), one)
-                }
-                // Binormal and tangent rows: the vertices carry no such
-                // normals here, so the hardware reads zeros.
-                3 | 4 => (zero_f0, zero_f0, zero_f0),
-                s => return Err(Unsupported(format!("texgen {t} source {s}"))),
-            };
-            let cc = if tg.abc1 { cc } else { one };
-            let (w, sh) = if t < 4 {
-                (0x1018, 6 + 6 * t as u32)
-            } else {
-                (0x1019, 6 * (t as u32 - 4))
-            };
-            let r = g.reg_c(w);
-            let sh = g.cu(sh);
-            let x = g.e(op::SHIFT_RIGHT_LOGICAL, u, &[r, sh]);
-            let m = g.cu(0x3F);
-            let mi = g.e(op::BITWISE_AND, u, &[x, m]);
-            let mb = g.e(op::I_MUL, u, &[mi, four]);
-            for (r, out) in o.iter_mut().enumerate().take(if tg.stq { 3 } else { 2 }) {
-                let row = g.uadd(mb, 4 * r as u32);
-                let mut acc = 0;
-                for (k, x) in [a, b, cc, one].into_iter().enumerate() {
-                    let ad = g.uadd(row, k as u32);
-                    let mv = g.regf(ad);
-                    let tm = g.fbin(op::F_MUL, mv, x);
-                    acc = if k == 0 {
-                        tm
-                    } else {
-                        g.fbin(op::F_ADD, acc, tm)
-                    };
-                }
-                *out = acc;
-            }
-        }
-        // The dual transform: normalize, then the post matrix (3x4 from
-        // XF 0x500 + 4 * its index, which counts from 0x100 in XF's own
-        // numbering).
-        if let Some(pi) = tg.post {
-            if tg.normalize {
-                let v = g.e(op::COMPOSITE_CONSTRUCT, v3, &o);
-                let nv = g.ext(v3, GLSL_NORMALIZE, &[v]);
-                for (k, out) in o.iter_mut().enumerate() {
-                    *out = g.extract(f, nv, k as u32);
-                }
-            }
-            let base = g.cu(0x500 + 4 * u32::from(pi));
-            let src = [o[0], o[1], o[2], one];
-            let mut po = [one; 3];
-            for (r, out) in po.iter_mut().enumerate() {
-                let row = g.uadd(base, 4 * r as u32);
-                let mut acc = 0;
-                for (k, &x) in src.iter().enumerate() {
-                    let ad = g.uadd(row, k as u32);
-                    let mv = g.regf(ad);
-                    let tm = g.fbin(op::F_MUL, mv, x);
-                    acc = if k == 0 {
-                        tm
-                    } else {
-                        g.fbin(op::F_ADD, acc, tm)
-                    };
-                }
-                *out = acc;
-            }
-            o = po;
-        }
-        // Q = 0 is a special case in the hardware (neheGX lesson 8 depends
-        // on it: its texture matrix's third row gives q = 0 for every
-        // vertex): s and t halved and clamped to -1..1.
-        let zero_f = g.cf(0.0);
-        let q0 = g.e(op::F_ORD_EQUAL, g.b, &[o[2], zero_f]);
-        let (half, lo, hi) = (g.cf(0.5), g.cf(-1.0), g.cf(1.0));
-        for out in o.iter_mut().take(2) {
-            let h = g.fbin(op::F_MUL, *out, half);
-            let h = g.ext(f, GLSL_FCLAMP, &[h, lo, hi]);
-            *out = g.e(op::SELECT, f, &[q0, h, *out]);
-        }
-        let v = g.e(op::COMPOSITE_CONSTRUCT, v3, &o);
-        g.output(v3, 2 + t as u32, v);
-    }
+    let t = g.input(f, LOC_TRIANGLE);
+    let t = g.e(op::CONVERT_F_TO_U, u, &[t]);
+    let out = g.var(OUTPUT, u);
+    g.m.deco(out, DECO_LOCATION, &[0]);
+    g.m.deco(out, DECO_FLAT, &[]);
+    g.m.emit_void(op::STORE, &[out, t]);
     Ok(g.finish(main, 0))
 }
 
-/// One lighting channel's colour (all four components; the caller takes
-/// the colour or the alpha part).
-fn channel(
-    g: &mut G,
-    c: &Config,
-    k: usize,
-    ch: &Channel,
-    pv: &[u32; 3],
-    normal: Option<u32>,
-) -> Result<u32, Unsupported> {
-    let (f, v3, v4) = (g.f, g.v3, g.v4);
-    // A colour the vertex descriptor leaves out reads as opaque white (the
-    // hardware's default for a missing attribute; Dolphin's software
-    // renderer, the oracle, does the same).
-    let vertex_colour = |g: &mut G| -> Result<u32, Unsupported> {
-        if c.vcd[0] >> (13 + 2 * k) & 3 == 0 {
-            let o = g.cf(1.0);
-            return Ok(g.e(op::COMPOSITE_CONSTRUCT, v4, &[o, o, o, o]));
+/// A texture coordinate at the pixel: s and t in s17.7 texels, and the
+/// absolute steps du/dx, dv/dx, du/dy, dv/dy across the pixel's 2x2
+/// block.
+#[derive(Clone, Copy)]
+struct TexAt {
+    s: u32,
+    t: u32,
+    d: [u32; 4],
+}
+
+/// A triangle's record in the register buffer ([`crate::setup`]).
+struct Record {
+    base: u32,
+    x0: u32,
+    y0: u32,
+    x_off: u32,
+    y_off: u32,
+}
+
+impl Record {
+    fn read(g: &mut G, base: u32) -> Record {
+        let i = g.i;
+        let x0 = g.reg(base);
+        let x0 = g.e(op::BITCAST, i, &[x0]);
+        let a = g.uadd(base, 1);
+        let y0 = g.reg(a);
+        let y0 = g.e(op::BITCAST, i, &[y0]);
+        let a = g.uadd(base, 2);
+        let x_off = g.regf(a);
+        let a = g.uadd(base, 3);
+        let y_off = g.regf(a);
+        Record {
+            base,
+            x0,
+            y0,
+            x_off,
+            y_off,
         }
-        Ok(g.input(v4, 2 + k as u32))
-    };
-    let mat = if ch.mat_vertex {
-        vertex_colour(g)?
-    } else {
-        let w = g.reg_c(0x100C + k as u32);
-        g.rgba(w)
-    };
-    if !ch.lit {
-        return Ok(mat);
     }
-    // Lighting sums in 0..255 units, as whole numbers (the hardware's
-    // colours are 8-bit): ambient plus each light's colour scaled by its
-    // attenuation and diffuse term, then truncated and clamped.
-    let to255 = |g: &mut G, v: u32| -> u32 {
-        let k = g.cf(255.0);
-        let k4 = g.e(op::COMPOSITE_CONSTRUCT, g.v4, &[k, k, k, k]);
-        let x = g.e(op::F_MUL, g.v4, &[v, k4]);
-        let h = g.cf(0.5);
-        let h4 = g.e(op::COMPOSITE_CONSTRUCT, g.v4, &[h, h, h, h]);
-        let x = g.e(op::F_ADD, g.v4, &[x, h4]);
-        g.ext(g.v4, glsl::FLOOR, &[x])
-    };
-    let amb = if ch.amb_vertex {
-        vertex_colour(g)?
-    } else {
-        let w = g.reg_c(0x100A + k as u32);
-        g.rgba(w)
-    };
-    let mut sum = to255(g, amb);
-    let pos = g.e(op::COMPOSITE_CONSTRUCT, v3, pv);
-    for n in 0..8u32 {
-        if ch.lights >> n & 1 == 0 {
-            continue;
+
+    /// Plane `p` at pixel (x, y): `f0 + dfdx * dx + dfdy * dy` with
+    /// `dx = xOff + (x - x0)`, in that order and unfused, as
+    /// [`setup::plane_at`].
+    fn at(&self, g: &mut G, p: usize, x: u32, y: u32) -> u32 {
+        let f = g.f;
+        let k = |g: &mut G, j: u32| {
+            let a = g.uadd(self.base, 4 + 3 * p as u32 + j);
+            g.regf(a)
+        };
+        let (f0, fx, fy) = (k(g, 0), k(g, 1), k(g, 2));
+        let dx = g.ibin(op::I_SUB, x, self.x0);
+        let dx = g.e(op::CONVERT_S_TO_F, f, &[dx]);
+        let dx = g.fbin(op::F_ADD, self.x_off, dx);
+        let dy = g.ibin(op::I_SUB, y, self.y0);
+        let dy = g.e(op::CONVERT_S_TO_F, f, &[dy]);
+        let dy = g.fbin(op::F_ADD, self.y_off, dy);
+        let a = g.fbin(op::F_MUL, fx, dx);
+        let s = g.fbin(op::F_ADD, f0, a);
+        let b = g.fbin(op::F_MUL, fy, dy);
+        let v = g.fbin(op::F_ADD, s, b);
+        for id in [dx, dy, a, s, b, v] {
+            g.m.deco(id, DECO_NO_CONTRACTION, &[]);
         }
-        let base = 0x600 + 16 * n;
-        let w = g.reg_c(base + 3);
-        let lc = g.rgba(w);
-        let lc = to255(g, lc);
-        let lp: Vec<u32> = (10..13).map(|o| g.regf_c(base + o)).collect();
-        let lp = g.e(op::COMPOSITE_CONSTRUCT, v3, &lp);
-        let ld = g.e(op::F_SUB, v3, &[lp, pos]);
-        let dist2 = g.e(OP_DOT, f, &[ld, ld]);
-        let dist = g.ext(f, GLSL_SQRT, &[dist2]);
-        let l = g.ext(v3, GLSL_NORMALIZE, &[ld]);
-        let ndl = |g: &mut G| -> Result<u32, Unsupported> {
-            let nv = normal.ok_or_else(|| Unsupported("lighting without a normal".into()))?;
-            Ok(g.e(OP_DOT, f, &[nv, l]))
-        };
-        let d = match ch.diffuse {
-            0 => g.cf(1.0),
-            mode => {
-                let d = ndl(g)?;
-                if mode == 2 {
-                    let z = g.cf(0.0);
-                    g.ext(f, GLSL_FMAX, &[d, z])
-                } else {
-                    d
-                }
-            }
-        };
-        let attn = match ch.attn {
-            0 => g.cf(1.0),
-            kind => {
-                let one = g.cf(1.0);
-                let zero = g.cf(0.0);
-                let dir: Vec<u32> = (13..16).map(|o| g.regf_c(base + o)).collect();
-                let dir = g.e(op::COMPOSITE_CONSTRUCT, v3, &dir);
-                let cosatt: Vec<u32> = (4..7).map(|o| g.regf_c(base + o)).collect();
-                let cosatt = g.e(op::COMPOSITE_CONSTRUCT, v3, &cosatt);
-                let distatt: Vec<u32> = (7..10).map(|o| g.regf_c(base + o)).collect();
-                let distatt = g.e(op::COMPOSITE_CONSTRUCT, v3, &distatt);
-                // a: the cosine term; x: what the distance polynomial takes.
-                let (a, x) = if kind == 1 {
-                    // Specular: the normal's dot with the half-angle
-                    // direction, zero for a light behind the surface.
-                    let nv = normal
-                        .ok_or_else(|| Unsupported("specular lighting without a normal".into()))?;
-                    let nl = g.e(OP_DOT, f, &[nv, l]);
-                    let nd = g.e(OP_DOT, f, &[nv, dir]);
-                    let nd = g.ext(f, GLSL_FMAX, &[nd, zero]);
-                    let front = g.e(op::F_ORD_GREATER_THAN_EQUAL, g.b, &[nl, zero]);
-                    let a = g.e(op::SELECT, f, &[front, nd, zero]);
-                    (a, a)
-                } else {
-                    let c = g.e(OP_DOT, f, &[l, dir]);
-                    let a = g.ext(f, GLSL_FMAX, &[c, zero]);
-                    (a, dist)
-                };
-                let a2 = g.fbin(op::F_MUL, a, a);
-                let cp = g.e(op::COMPOSITE_CONSTRUCT, v3, &[one, a, a2]);
-                let dp = if kind == 1 {
-                    cp
-                } else {
-                    g.e(op::COMPOSITE_CONSTRUCT, v3, &[one, x, dist2])
-                };
-                // The specular function normalizes the distance
-                // coefficients unless the diffuse function is none.
-                let distatt = if kind == 1 && ch.diffuse != 0 {
-                    g.ext(v3, GLSL_NORMALIZE, &[distatt])
-                } else {
-                    distatt
-                };
-                let num = g.e(OP_DOT, f, &[cosatt, cp]);
-                let num = g.ext(f, GLSL_FMAX, &[num, zero]);
-                let den = g.e(OP_DOT, f, &[distatt, dp]);
-                // A zero denominator gives 1 for a positive numerator, else 0.
-                let d0 = g.e(op::F_ORD_EQUAL, g.b, &[den, zero]);
-                let pos = g.e(op::F_ORD_GREATER_THAN, g.b, &[num, zero]);
-                let alt = g.e(op::SELECT, f, &[pos, one, zero]);
-                let q = g.fbin(op::F_DIV, num, den);
-                g.e(op::SELECT, f, &[d0, alt, q])
-            }
-        };
-        let da = g.fbin(op::F_MUL, d, attn);
-        let t = g.e(OP_VECTOR_TIMES_SCALAR, v4, &[lc, da]);
-        sum = g.e(op::F_ADD, v4, &[sum, t]);
+        v
     }
-    // Truncate toward zero, clamp to 0..255, then the material times
-    // (light + light >> 7), >> 8, per lane.
-    let m4 = to255(g, mat);
-    let (i32t, zi, c255, c7, c8) = (g.i, g.ci(0), g.ci(255), g.ci(7), g.ci(8));
-    let mut out = [0; 4];
-    for (l, o) in out.iter_mut().enumerate() {
-        let x = g.extract(f, sum, l as u32);
-        let x = g.e(op::CONVERT_F_TO_S, i32t, &[x]);
-        let x = g.ext(i32t, glsl::S_CLAMP, &[x, zi, c255]);
-        let hi = g.ibin(op::SHIFT_RIGHT_ARITHMETIC, x, c7);
-        let x = g.ibin(op::I_ADD, x, hi);
-        let mm = g.extract(f, m4, l as u32);
-        let mm = g.e(op::CONVERT_F_TO_S, i32t, &[mm]);
-        let p = g.ibin(op::I_MUL, mm, x);
-        let p = g.ibin(op::SHIFT_RIGHT_ARITHMETIC, p, c8);
-        let pf = g.e(op::CONVERT_S_TO_F, f, &[p]);
-        let k = g.cf(255.0);
-        *o = g.fbin(op::F_DIV, pf, k);
+}
+
+/// `a / b` rounded to nearest as the CPU divides (Vulkan only bounds a
+/// division's error): the quotient corrected by its exact remainder, the
+/// product `q * b` split exactly by Dekker's method (no fused operations
+/// needed). Correct unless the true quotient lies within about 2^-46 of
+/// it of a rounding midpoint.
+fn div_rn(g: &mut G, a: u32, b: u32) -> u32 {
+    let f = g.f;
+    let mut ops = Vec::new();
+    let mut e = |g: &mut G, opc: u16, x: u32, y: u32| {
+        let r = g.fbin(opc, x, y);
+        ops.push(r);
+        r
+    };
+    let q = e(g, op::F_DIV, a, b);
+    let p = e(g, op::F_MUL, q, b);
+    let k = g.cf(4097.0);
+    let mut split = |g: &mut G, x: u32| {
+        let c = e(g, op::F_MUL, k, x);
+        let d = e(g, op::F_SUB, c, x);
+        let hi = e(g, op::F_SUB, c, d);
+        let lo = e(g, op::F_SUB, x, hi);
+        (hi, lo)
+    };
+    let (qh, ql) = split(g, q);
+    let (bh, bl) = split(g, b);
+    let hh = e(g, op::F_MUL, qh, bh);
+    let t = e(g, op::F_SUB, hh, p);
+    let hl = e(g, op::F_MUL, qh, bl);
+    let t = e(g, op::F_ADD, t, hl);
+    let lh = e(g, op::F_MUL, ql, bh);
+    let t = e(g, op::F_ADD, t, lh);
+    let ll = e(g, op::F_MUL, ql, bl);
+    let err = e(g, op::F_ADD, t, ll);
+    let r = e(g, op::F_SUB, a, p);
+    let r = e(g, op::F_SUB, r, err);
+    let corr = e(g, op::F_DIV, r, b);
+    let out = e(g, op::F_ADD, q, corr);
+    for id in ops {
+        g.m.deco(id, DECO_NO_CONTRACTION, &[]);
     }
-    Ok(g.e(op::COMPOSITE_CONSTRUCT, v4, &out))
+    // A quotient that is not finite (b = 0, overflow) stays as divided.
+    let fin = {
+        let inf = g.e(op::IS_INF, g.b, &[q]);
+        let nan = g.e(op::IS_NAN, g.b, &[q]);
+        let bad = g.e(op::LOGICAL_OR, g.b, &[inf, nan]);
+        g.e(op::LOGICAL_NOT, g.b, &[bad])
+    };
+    g.e(op::SELECT, f, &[fin, out, q])
 }
 
 /// Four integer lanes (R, G, B, A).
@@ -713,9 +407,6 @@ pub fn fragment(c: &Config) -> Result<Vec<u32>, Unsupported> {
     let mut g = G::new();
     // Textures: binding 1 + map, declared before main's body.
     let mut maps = [0u32; 8];
-    if c.stages.iter().any(|s| s.texmap.is_some()) {
-        inst(&mut g.m.caps, op::CAPABILITY, &[CAP_DERIVATIVE_CONTROL]);
-    }
     for s in &c.stages {
         if let Some(m) = s.texmap
             && maps[m as usize] == 0
@@ -730,35 +421,118 @@ pub fn fragment(c: &Config) -> Result<Vec<u32>, Unsupported> {
         }
     }
     let main = g.begin();
-    let (f, i, v3, v4) = (g.f, g.i, g.v3, g.v4);
-    let cols: Vec<u32> = (0..c.channels.len())
-        .map(|k| g.input(v4, k as u32))
-        .collect();
-    let coords: Vec<u32> = (0..c.texgens.len())
-        .map(|t| g.input(v3, 2 + t as u32))
-        .collect();
-    // A float of 0..1 as the 8-bit integer the hardware has.
-    let q8 = |g: &mut G, x: u32| -> u32 {
-        let z = g.cf(0.0);
-        let o = g.cf(1.0);
-        let x = g.ext(f, GLSL_FCLAMP, &[x, z, o]);
-        let s = g.cf(255.0);
-        let x = g.fbin(op::F_MUL, x, s);
-        // The hardware truncates the interpolated 0..255 value; the
-        // epsilon absorbs float interpolation error.
-        let h = g.cf(0.001);
-        let x = g.fbin(op::F_ADD, x, h);
-        let x = g.ext(f, glsl::FLOOR, &[x]);
+    let (f, i, u, v4) = (g.f, g.i, g.u, g.v4);
+    // The triangle's record (crate::setup) and the pixel.
+    let tri = {
+        let v = g.var(INPUT, u);
+        g.m.deco(v, DECO_LOCATION, &[0]);
+        g.m.deco(v, DECO_FLAT, &[]);
+        g.e(op::LOAD, u, &[v])
+    };
+    let words = g.cu(setup::record_words(c) as u32);
+    let rec = g.e(op::I_MUL, u, &[tri, words]);
+    let rec = g.uadd(rec, REGS_WORDS as u32);
+    let fc = g.builtin_input(v4, BUILTIN_FRAG_COORD);
+    let px = {
+        let x = g.extract(f, fc, 0);
         g.e(op::CONVERT_F_TO_S, i, &[x])
     };
-    let lanes_of = |g: &mut G, v: u32| -> Lanes {
-        let mut l = [0; 4];
-        for (k, out) in l.iter_mut().enumerate() {
-            let x = g.extract(f, v, k as u32);
-            *out = q8(g, x);
-        }
-        l
+    let py = {
+        let y = g.extract(f, fc, 1);
+        g.e(op::CONVERT_F_TO_S, i, &[y])
     };
+    let r = Record::read(&mut g, rec);
+    // Colours: each component's plane at the pixel, clamped to 0..255 and
+    // truncated (Rasterizer.cpp:175-182).
+    let mut cols: Vec<Lanes> = Vec::new();
+    for k in 0..c.channels.len() {
+        let mut l = [0; 4];
+        for (comp, out) in l.iter_mut().enumerate() {
+            let v = r.at(&mut g, setup::color_plane(k, comp), px, py);
+            let (z, m) = (g.cf(0.0), g.cf(255.0));
+            let v = g.ext(f, GLSL_FCLAMP, &[v, z, m]);
+            *out = g.e(op::CONVERT_F_TO_S, i, &[v]);
+        }
+        cols.push(l);
+    }
+    // Texture coordinates at the pixel and at the 2x2 block's pixels (0,
+    // 0), (1, 0) and (0, 1), which give the level of detail
+    // (Rasterizer.cpp:216-239, :416-417).
+    let used: Vec<u8> = {
+        let mut v: Vec<u8> = c
+            .stages
+            .iter()
+            .filter(|s| s.texmap.is_some())
+            .map(|s| s.texcoord)
+            .collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    };
+    for &t in &used {
+        if usize::from(t) >= c.texgens.len() {
+            return Err(Unsupported(format!("a stage reads absent texcoord {t}")));
+        }
+    }
+    let mut coords: Vec<Option<TexAt>> = vec![None; c.texgens.len()];
+    if !used.is_empty() {
+        let m2 = g.ci(-2);
+        let bx = g.ibin(op::BITWISE_AND, px, m2);
+        let by = g.ibin(op::BITWISE_AND, py, m2);
+        let one = g.ci(1);
+        let bx1 = g.ibin(op::I_ADD, bx, one);
+        let by1 = g.ibin(op::I_ADD, by, one);
+        let points = [(px, py), (bx, by), (bx1, by), (bx, by1)];
+        let inv_w: Vec<u32> = points
+            .iter()
+            .map(|&(x, y)| {
+                let w = r.at(&mut g, 0, x, y);
+                let one = g.cf(1.0);
+                div_rn(&mut g, one, w)
+            })
+            .collect();
+        for &t in &used {
+            let t = usize::from(t);
+            let mut uv = [[0u32; 2]; 4];
+            for (k, &(x, y)) in points.iter().enumerate() {
+                let iw = inv_w[k];
+                let q = r.at(&mut g, setup::tex_plane(c, t, 2), x, y);
+                let q = g.fbin(op::F_MUL, q, iw);
+                g.m.deco(q, DECO_NO_CONTRACTION, &[]);
+                let zf = g.cf(0.0);
+                let nz = g.e(op::F_ORD_NOT_EQUAL, g.b, &[q, zf]);
+                let d = div_rn(&mut g, iw, q);
+                let proj = g.e(op::SELECT, f, &[nz, d, iw]);
+                for (j, o) in uv[k].iter_mut().enumerate() {
+                    let v = r.at(&mut g, setup::tex_plane(c, t, j), x, y);
+                    *o = g.fbin(op::F_MUL, v, proj);
+                    g.m.deco(*o, DECO_NO_CONTRACTION, &[]);
+                }
+            }
+            // (s32)(uv * 128): s17.7, truncated toward zero.
+            let k128 = g.cf(128.0);
+            let fixed = |g: &mut G, x: u32| {
+                let x = g.fbin(op::F_MUL, x, k128);
+                g.e(op::CONVERT_F_TO_S, i, &[x])
+            };
+            let s7 = fixed(&mut g, uv[0][0]);
+            let t7 = fixed(&mut g, uv[0][1]);
+            let step = |g: &mut G, a: u32, b: u32| {
+                let d = g.fbin(op::F_SUB, a, b);
+                g.m.deco(d, DECO_NO_CONTRACTION, &[]);
+                g.ext(f, GLSL_FABS, &[d])
+            };
+            let dudx = step(&mut g, uv[1][0], uv[2][0]);
+            let dvdx = step(&mut g, uv[1][1], uv[2][1]);
+            let dudy = step(&mut g, uv[1][0], uv[3][0]);
+            let dvdy = step(&mut g, uv[1][1], uv[3][1]);
+            coords[t] = Some(TexAt {
+                s: s7,
+                t: t7,
+                d: [dudx, dvdx, dudy, dvdy],
+            });
+        }
+    }
     // The TEV registers' starting values: BP 0xE0 + 2r (R bits 0-10, A
     // bits 12-22) and 0xE1 + 2r (B, G), 11-bit signed; the constants
     // likewise from the konst words.
@@ -790,7 +564,7 @@ pub fn fragment(c: &Config) -> Result<Vec<u32>, Unsupported> {
                 let v = *cols
                     .get(ch as usize)
                     .ok_or_else(|| Unsupported(format!("stage {n} reads absent channel {ch}")))?;
-                swap(&lanes_of(&mut g, v), &c.swaps[s.ras_swap as usize])
+                swap(&v, &c.swaps[s.ras_swap as usize])
             }
             // The alpha bump channels: zero without an indirect stage (which
             // Config refuses).
@@ -799,23 +573,10 @@ pub fn fragment(c: &Config) -> Result<Vec<u32>, Unsupported> {
         };
         let tex: Lanes = match s.texmap {
             Some(m) => {
-                let tc = *coords.get(s.texcoord as usize).ok_or_else(|| {
-                    Unsupported(format!("stage {n} reads absent texcoord {}", s.texcoord))
-                })?;
-                let sc = g.extract(f, tc, 0);
-                let tt = g.extract(f, tc, 1);
-                let q = g.extract(f, tc, 2);
-                // The interpolated q of 0 means no divide (see the vertex
-                // program's q = 0 case).
-                let zero_f = g.cf(0.0);
-                let q0 = g.e(op::F_ORD_EQUAL, g.b, &[q, zero_f]);
-                let sd = g.fbin(op::F_DIV, sc, q);
-                let td = g.fbin(op::F_DIV, tt, q);
-                let sc = g.e(op::SELECT, f, &[q0, sc, sd]);
-                let tt = g.e(op::SELECT, f, &[q0, tt, td]);
+                let tc = coords[s.texcoord as usize].expect("checked above");
                 let var = maps[m as usize];
                 swap(
-                    &sample_map(&mut g, var, m, s.texcoord, sc, tt),
+                    &sample_map(&mut g, var, m, &tc),
                     &c.swaps[s.tex_swap as usize],
                 )
             }
@@ -1219,16 +980,16 @@ fn alpha_test(g: &mut G, c: &Config, a: u32) {
     g.m.emit_void(op::LABEL, &[cont]);
 }
 
-/// The texture lookup of map `m` for the texture coordinate `k` (s and t
-/// already divided by q, as 0..1 over the coordinate's scale), done as the
-/// hardware does it in fixed point: the coordinate scaled to texels by
-/// SU_SSIZE/TSIZE (BP 0x30 + 2k, 0x31 + 2k), the level of detail from the
-/// quad's coordinate steps (log2 in 28.4 from the float's exponent and top
-/// four mantissa bits, TX_MODE0's bias in 1/32), the filter chosen by it,
-/// 7-bit fractions, the wrap modes by mask and clamp, and the two mip
-/// levels mixed in 16ths. Texels come from `OpImageFetch` on the level
-/// images of the decoded chain. Returns the four 8-bit lanes.
-fn sample_map(g: &mut G, var: u32, m: u8, k: u8, sc: u32, tt: u32) -> Lanes {
+/// The texture lookup of map `m` at the coordinate `tc` (s17.7 texels and
+/// the block's steps), done as the hardware does it in fixed point
+/// (Dolphin's software renderer, the oracle: Rasterizer.cpp:207-256 and
+/// TextureSampler.cpp): the level of detail from the steps (log2 in 28.4
+/// from the float's exponent and top four mantissa bits, TX_MODE0's bias
+/// in 1/32), the filter chosen by it, 7-bit fractions, the wrap modes by
+/// mask and clamp, and the two mip levels mixed in 16ths. Texels come
+/// from `OpImageFetch` on the level images of the decoded chain. Returns
+/// the four 8-bit lanes.
+fn sample_map(g: &mut G, var: u32, m: u8, tc: &TexAt) -> Lanes {
     let (f, i, v2i, v4) = (g.f, g.i, g.m.t_vec(g.i, 2), g.v4);
     let bank = if m < 4 {
         u32::from(m)
@@ -1260,32 +1021,8 @@ fn sample_map(g: &mut G, var: u32, m: u8, k: u8, sc: u32, tt: u32) -> Lanes {
         let o = c(g, 1);
         g.ibin(op::I_ADD, x, o)
     };
-    // The coordinate in texels: the scale registers hold size - 1.
-    let sz = |g: &mut G, reg: u32| -> u32 {
-        let x = ri(g, reg);
-        let x = and(g, x, 0xFFFF);
-        let o = g.ci(1);
-        let x = g.ibin(op::I_ADD, x, o);
-        g.e(op::CONVERT_S_TO_F, f, &[x])
-    };
-    let ssz = sz(g, 0x30 + 2 * u32::from(k));
-    let tsz = sz(g, 0x31 + 2 * u32::from(k));
-    let sf = g.fbin(op::F_MUL, sc, ssz);
-    let tf = g.fbin(op::F_MUL, tt, tsz);
-    let q128 = g.cf(128.0);
-    let sx = g.fbin(op::F_MUL, sf, q128);
-    let sx = g.e(op::CONVERT_F_TO_S, i, &[sx]);
-    let tx = g.fbin(op::F_MUL, tf, q128);
-    let tx = g.e(op::CONVERT_F_TO_S, i, &[tx]);
-    // LOD from the coarse (per quad) steps.
-    let step = |g: &mut G, opc: u16, x: u32| -> u32 {
-        let d = g.e(opc, f, &[x]);
-        g.ext(f, GLSL_FABS, &[d])
-    };
-    let dudx = step(g, OP_DPDX_COARSE, sf);
-    let dvdx = step(g, OP_DPDX_COARSE, tf);
-    let dudy = step(g, OP_DPDY_COARSE, sf);
-    let dvdy = step(g, OP_DPDY_COARSE, tf);
+    let (sx, tx) = (tc.s, tc.t);
+    let [dudx, dvdx, dudy, dvdy] = tc.d;
     let diag = {
         let b = and(g, m0, 0x100);
         let z = c(g, 0);
@@ -1293,6 +1030,8 @@ fn sample_map(g: &mut G, var: u32, m: u8, k: u8, sc: u32, tt: u32) -> Lanes {
     };
     let sum_u = g.fbin(op::F_ADD, dudx, dudy);
     let sum_v = g.fbin(op::F_ADD, dvdx, dvdy);
+    g.m.deco(sum_u, DECO_NO_CONTRACTION, &[]);
+    g.m.deco(sum_v, DECO_NO_CONTRACTION, &[]);
     let max_u = g.ext(f, GLSL_FMAX, &[dudx, dudy]);
     let max_v = g.ext(f, GLSL_FMAX, &[dvdx, dvdy]);
     let sd = g.e(op::SELECT, f, &[diag, sum_u, max_u]);

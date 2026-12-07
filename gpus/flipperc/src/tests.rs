@@ -44,7 +44,7 @@ unsafe extern "C" fn on_draw(user: *mut c_void, d: *const RlflDraw) {
         d.vert_words,
         d.frag_words,
         d.prim as u32,
-        verts[..16].to_vec(),
+        verts[..VERTEX_FLOATS].to_vec(),
         d.regs_words,
         [m.used, m.width],
         [d.vp_x, d.vp_y, d.vp_w, d.vp_h],
@@ -108,11 +108,14 @@ fn the_abi_hands_lesson8s_frame_to_the_sink() {
     assert_ne!(key, 0);
     assert!(vw > 100 && fw > 100);
     assert_eq!(prim, 0, "triangles");
-    assert_eq!(&verts[..3], &[-1.0, 1.0, 1.0]);
-    assert_eq!(&verts[14..16], &[1.0, 0.0]);
-    assert_eq!(regs, 0x1208);
+    // Set up on the CPU (relift_gpu_flipper::setup): positions in EFB
+    // pixels over 2048, triangle 0's number at location 12, a record of
+    // planes a triangle after the register words.
+    assert_eq!(verts[30], 0.0, "triangle 0");
+    assert!(verts[0].abs() < 1.0 && verts[1].abs() < 1.0);
+    assert!(regs > 0x1208);
     assert_eq!(map, [1, 128]);
-    assert_eq!(vp, [0.0, 0.0, 640.0, 480.0]);
+    assert_eq!(vp, [-2048.0, -2048.0, 4096.0, 4096.0]);
     assert_eq!(sc, [0, 0, 640, 480]);
     // Texel (5, 9): tile 65, blue 1 and green 2 widened: R 0, G 8, B 8, A 255.
     assert_eq!(px.to_ne_bytes(), [0, 8, 8, 255]);

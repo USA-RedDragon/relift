@@ -16,6 +16,7 @@
 pub mod clip;
 pub mod config;
 pub mod gpu;
+pub mod setup;
 pub mod shader;
 pub mod state;
 pub mod texture;

@@ -489,19 +489,13 @@ fn lesson8s_frame_drives_the_gpu_to_a_draw_two_copies_and_a_finish() {
     );
     let (_, vert, frag, topo, verts, maps, vp, sc, nregs) = &draws[0];
     assert_eq!(*topo, vertex::Topology::Triangles);
-    assert_eq!(
-        verts.len(),
-        36 * shader::VERTEX_FLOATS,
-        "6 quads, 12 triangles"
-    );
-    assert_eq!(
-        &verts[0..3],
-        &[-1.0, 1.0, 1.0],
-        "the first vertex's position"
-    );
-    assert_eq!(&verts[14..16], &[1.0, 0.0], "and its texture coordinate");
-    assert_eq!(*nregs, state::REGS_WORDS);
-    assert_eq!(*vp, [0.0, 0.0, 640.0, 480.0, 0.0, 1.0]);
+    // 6 quads, 12 triangles, some culled or clipped away: three vertices
+    // and one record a triangle.
+    let tris = verts.len() / (3 * shader::VERTEX_FLOATS);
+    assert!(tris > 0 && verts.len() % (3 * shader::VERTEX_FLOATS) == 0);
+    let c = Config::of(&lesson8_state(), 0).unwrap();
+    assert_eq!(*nregs, state::REGS_WORDS + tris * setup::record_words(&c));
+    assert_eq!(*vp, setup::VIEWPORT);
     assert_eq!(*sc, [0, 0, 640, 480]);
     let m = maps[0].as_ref().expect("map 0 sampled");
     assert!(maps[1..].iter().all(Option::is_none));
@@ -559,39 +553,15 @@ fn a_draw_not_drawn_yet_is_named_and_skipped() {
 fn a_channel_from_an_absent_vertex_colour_reads_white() {
     // neheGX lesson 2: the channel takes the vertex colour (GX_Init's
     // default) but the descriptor has only a position.
-    let mut c = Config::of(&lesson8_state(), 0).expect("drawable");
+    let (st, mut c) = screen(false);
     c.vcd[0] &= !(3 << 13 | 3 << 15);
-    c.channels[0].0.mat_vertex = true;
-    c.channels[0].0.lit = false;
-    c.channels[0].1.mat_vertex = true;
-    c.channels[0].1.lit = false;
-    let v = shader::vertex(&c).expect("an absent vertex colour is white, not unsupported");
-    assert!(!v.is_empty());
-    if !validates("absent-colour", &v) {
-        eprintln!("spirv-val not on PATH: program generated, not validated");
-    }
-}
-
-#[test]
-fn colours_interpolate_with_perspective() {
-    // No NoPerspective (decoration 13) on any vertex output or fragment
-    // input: the rasterizer interpolates colours perspective-correct, and
-    // screen-space colours brightened neheGX lesson 10's floor.
-    let c = Config::of(&lesson8_state(), 0).expect("drawable");
-    for (name, w) in [
-        ("vertex", shader::vertex(&c).unwrap()),
-        ("fragment", shader::fragment(&c).unwrap()),
-    ] {
-        let mut at = 5;
-        while at < w.len() {
-            let (n, opc) = ((w[at] >> 16) as usize, w[at] & 0xFFFF);
-            assert!(
-                !(opc == 71 && n >= 3 && w[at + 2] == 13),
-                "{name} program has a NoPerspective decoration"
-            );
-            at += n.max(1);
-        }
-    }
+    let mut raw = [0f32; shader::VERTEX_FLOATS];
+    raw[6..10].copy_from_slice(&[0.1, 0.2, 0.3, 0.4]);
+    let v = xf::transform(&st, &c, &raw);
+    assert_eq!(v.color[0], [255; 4]);
+    c.vcd[0] |= 2 << 13;
+    let v = xf::transform(&st, &c, &raw);
+    assert_eq!(v.color[0], [26, 51, 77, 102], "present: the vertex's bytes");
 }
 
 /// Programs for `c` validate (when spirv-val is there) and exist.
@@ -659,13 +629,79 @@ fn texgen_from_a_colour_channel_and_a_post_matrix_are_configured() {
     drawable("srtg-post", &c);
 }
 
-/// Runs the vertex program of `c` once on the SPIR-V interpreter, with the
-/// register buffer `regs` and the vertex inputs `ins` (location, floats).
-/// Returns the clip position and the outputs at locations 0 to 9 (four
-/// floats each, unwritten ones zero).
-fn run_vertex(c: &Config, regs: &[u32], ins: &[(u32, &[f32])]) -> ([f32; 4], Vec<[f32; 4]>) {
+/// A state drawing to a 640x480 EFB through an identity position matrix
+/// 0: orthographic (clip x, y in -1..1 over the screen) or perspective
+/// (GX's projection for a 90 degree view, near 1, far 100). Scissor offset
+/// 342 as libogc sets it; the scissor is the whole EFB. Its configuration:
+/// one unlit channel from the vertex colour (RGBA8), one stage whose
+/// colour and alpha are the rasterized ones (no texture).
+fn screen(persp: bool) -> (State, Config) {
+    let mut st = lesson8_state();
+    st.cp[CP_VCD_LO as usize] = 1 << 13 | 1 << 9;
+    st.cp[CP_VCD_HI as usize] = 0;
+    st.cp[CP_VAT_A as usize] = 1 | 4 << 1 | 1 << 13 | 5 << 14;
+    st.xf_mem[..12]
+        .copy_from_slice(&[1.0f32, 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.].map(f32::to_bits));
+    let f = |v: f32| v.to_bits();
+    let x = |a: usize| a - 0x1000;
+    st.xf_regs[x(0x1018)] = 0;
+    for (k, v) in [
+        320.0f32,
+        -240.0,
+        16_777_215.0,
+        342.0 + 320.0,
+        342.0 + 240.0,
+        16_777_215.0,
+    ]
+    .iter()
+    .enumerate()
+    {
+        st.xf_regs[x(0x101A) + k] = f(*v);
+    }
+    let proj = if persp {
+        // libogc's guPerspective: z' = -(n/(f-n)) z - fn/(f-n), w = -z.
+        PERSP
+    } else {
+        [1.0, 0.0, 1.0, 0.0, 1.0, 0.0]
+    };
+    for (k, v) in proj.iter().enumerate() {
+        st.xf_regs[x(0x1020) + k] = f(*v);
+    }
+    st.xf_regs[x(0x1026)] = u32::from(!persp);
+    // Channel 0 unlit, from the vertex colour; no texgens.
+    st.xf_regs[x(0x100E)] = 1;
+    st.xf_regs[x(0x1010)] = 1;
+    st.xf_regs[x(0x103F)] = 0;
+    st.bp[0x00] = 1 << 4;
+    st.bp[0x28] = 0x038; // TREF: no map, colour channel 0.
+    st.bp[0xC0] = 0xFFFA | 1 << 19;
+    st.bp[0xC1] = 7 << 13 | 7 << 10 | 7 << 7 | 5 << 4 | 1 << 19;
+    st.bp[0x20] = 342 | 342 << 12;
+    st.bp[0x21] = (342 + 479) | (342 + 639) << 12;
+    st.bp[0x59] = 171 | 171 << 10;
+    let c = Config::of(&st, 0).expect("drawable");
+    (st, c)
+}
+
+/// [`screen`]'s perspective projection: near 1, far 100.
+const PERSP: [f32; 6] = [1.0, 0.0, 1.0, 0.0, -1.0 / 99.0, -100.0 / 99.0];
+
+/// An unpacked vertex: position and colour 0 (bytes).
+fn raw_vertex(pos: [f32; 3], rgba: [u8; 4]) -> [f32; shader::VERTEX_FLOATS] {
+    let mut r = [0f32; shader::VERTEX_FLOATS];
+    r[..3].copy_from_slice(&pos);
+    for k in 0..4 {
+        r[6 + k] = f32::from(rgba[k]) / 255.0;
+    }
+    r
+}
+
+/// Runs the fragment program of `c` on the SPIR-V interpreter for pixel
+/// (x, y) of triangle `tri` with the register buffer `regs` (records
+/// appended). Returns the colour output, 0..255.
+fn run_fragment(c: &Config, regs: &[u32], tri: u32, x: i32, y: i32) -> [u8; 4] {
     use relift_gpu_spvi::{Env, Memory, Module, Run, io_key};
-    let words = shader::vertex(c).expect("a vertex program");
+    let words = shader::fragment(c).expect("a fragment program");
     let m = Module::parse(&words);
     let mut regions = Vec::new();
     let mut io = std::collections::HashMap::new();
@@ -678,14 +714,16 @@ fn run_vertex(c: &Config, regs: &[u32], ins: &[(u32, &[f32])]) -> ([f32; 4], Vec
     };
     let rb: Vec<u8> = regs.iter().flat_map(|w| w.to_le_bytes()).collect();
     let regs_at = place(rb, &mut regions);
-    for &(loc, v) in ins {
-        let b: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
-        io.insert(io_key(1, loc, false), place(b, &mut regions));
-    }
-    io.insert(io_key(3, 0, true), place(vec![0; 16], &mut regions));
-    for loc in 0..10 {
-        io.insert(io_key(3, loc, false), place(vec![0; 16], &mut regions));
-    }
+    io.insert(
+        io_key(1, 0, false),
+        place(tri.to_le_bytes().to_vec(), &mut regions),
+    );
+    let fc: Vec<u8> = [x as f32 + 0.5, y as f32 + 0.5, 0.5, 1.0]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    io.insert(io_key(1, 15, true), place(fc, &mut regions));
+    io.insert(io_key(3, 0, false), place(vec![0; 16], &mut regions));
     let env = Env {
         denorm: relift_gpu_spvi::Denorm::Preserve,
         canonical_nan: false,
@@ -703,41 +741,11 @@ fn run_vertex(c: &Config, regs: &[u32], ins: &[(u32, &[f32])]) -> ([f32; 4], Vec
     };
     let mut run = Run::new(&m, &env, Memory { regions });
     run.main();
-    let mut read4 = |addr: u64| -> [f32; 4] {
-        std::array::from_fn(|k| f32::from_bits(run.mem.read(addr + 4 * k as u64, 4) as u32))
-    };
-    let pos = read4(io[&io_key(3, 0, true)]);
-    let outs = (0..10).map(|l| read4(io[&io_key(3, l, false)])).collect();
-    (pos, outs)
-}
-
-/// lesson 8's state with an identity position matrix 0, an orthographic
-/// identity projection and a 640x480 viewport (scissor offset 342, as
-/// libogc sets it): clip x and y map to EFB x * 320 + 320, 240 - y * 240.
-fn flat_screen() -> (Config, Vec<u32>) {
-    let mut c = Config::of(&lesson8_state(), 0).expect("drawable");
-    c.ortho = true;
-    c.vcd[0] &= !1;
-    let mut r = lesson8_state().regs_words();
-    r[..12]
-        .copy_from_slice(&[1.0f32, 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.].map(f32::to_bits));
-    r[0x1018] = 0;
-    let vp = [
-        320.0f32,
-        -240.0,
-        0.0,
-        342.0 + 320.0,
-        342.0 + 240.0,
-        16_777_215.0,
-    ];
-    for (k, v) in vp.iter().enumerate() {
-        r[0x101A + k] = v.to_bits();
-    }
-    for (k, v) in [1.0f32, 0.0, 1.0, 0.0, 1.0, 0.0].iter().enumerate() {
-        r[0x1020 + k] = v.to_bits();
-    }
-    r[crate::state::REGS_BP as usize + 0x59] = 171 | 171 << 10;
-    (c, r)
+    let o = io[&io_key(3, 0, false)];
+    std::array::from_fn(|k| {
+        let v = f32::from_bits(run.mem.read(o + 4 * k as u64, 4) as u32);
+        (v * 255.0).round() as u8
+    })
 }
 
 #[test]
@@ -747,13 +755,152 @@ fn vertices_snap_to_sixteenths_a_sixteenth_up_and_left() {
     // samples at 8/16. So an edge at x = 416.53 (6664.48 sixteenths) is at
     // 6664/16 and covers like Vulkan's at 6663/16 = 416.4375: pixel 416 is
     // out (lesson 10's doorway edge was a column too wide).
-    let (c, r) = flat_screen();
+    let (st, c) = screen(false);
     for (x, want) in [(416.53f32, 416.4375f32), (100.0, 99.9375), (7.25, 7.1875)] {
-        let clip = (x - 320.0) / 320.0;
-        let (p, _) = run_vertex(&c, &r, &[(0, &[clip, 0.0, 0.0])]);
-        let sx = p[0] / p[3] * 320.0 + 320.0;
-        assert!((sx - want).abs() < 1e-3, "x {x}: screen {sx}, want {want}");
-        let sy = 240.0 - p[1] / p[3] * 240.0;
-        assert!((sy - 239.9375).abs() < 1e-3, "y 240: screen {sy}");
+        let cx = (x - 320.0) / 320.0;
+        let raw: Vec<f32> = [[cx, 0.0, 0.0], [cx, -0.5, 0.0], [cx + 0.25, 0.0, 0.0]]
+            .iter()
+            .flat_map(|p| raw_vertex(*p, [0; 4]))
+            .collect();
+        let s = setup::setup(&st, &c, Primitive::Triangles, &raw).expect("set up");
+        assert_eq!(s.vertices.len(), 3 * shader::VERTEX_FLOATS, "x {x}");
+        let sx = s.vertices[0] * 2048.0;
+        let sy = -s.vertices[1] * 2048.0;
+        assert_eq!(sx, want, "x {x}");
+        assert_eq!(sy, 239.9375, "y 240");
+    }
+}
+
+#[test]
+fn colours_are_screen_linear_planes_read_0_495_in_and_truncated() {
+    // A perspective triangle whose vertices differ in depth: the
+    // rasterizer's colour is the screen-linear plane of the 8-bit vertex
+    // colours (no w), read 0.495 px right of and below each pixel's
+    // corner, truncated. The fragment program evaluates the set-up record
+    // exactly as setup::plane_at does.
+    let (st, c) = screen(true);
+    let raw: Vec<f32> = [
+        ([-1.0f32, -1.0, -2.0], [0u8, 0, 0, 255]),
+        ([4.0, -4.0, -8.0], [255, 0, 0, 255]),
+        ([-1.0, 1.0, -2.0], [0, 255, 100, 255]),
+    ]
+    .iter()
+    .flat_map(|(p, c)| raw_vertex(*p, *c))
+    .collect();
+    let s = setup::setup(&st, &c, Primitive::Triangles, &raw).expect("set up");
+    assert_eq!(s.records.len(), setup::record_words(&c));
+    let rec = &s.records[..];
+    // The screen positions: (160, 360), (480, 360), (160, 120); at pixel
+    // (320, 300) the point is (320.495, 300.495).
+    let (x, y) = (320, 300);
+    let fx = (320.495f32 - 160.0) / 320.0;
+    let fy = (360.0f32 - 300.495) / 240.0;
+    let want_r = (255.0 * fx) as u8;
+    let want_g = (255.0 * fy) as u8;
+    let got = setup::color_at(rec, 0, x, y);
+    assert_eq!(got[0], want_r, "screen-linear red");
+    assert_eq!(got[1], want_g, "screen-linear green");
+    assert_ne!(
+        got[0],
+        {
+            // Perspective-correct red at that point (w: 2 and 8).
+            let (a, b) = (fx / 8.0, (1.0 - fx - fy) / 2.0 + fy / 2.0);
+            (255.0 * a / (a + b)) as u8
+        },
+        "perspective would differ"
+    );
+    let mut regs = st.regs_words();
+    regs.extend_from_slice(&s.records);
+    for (px, py) in [(x, y), (161, 359), (170, 130), (400, 355), (162, 300)] {
+        let want = setup::color_at(rec, 0, px, py);
+        assert_eq!(
+            run_fragment(&c, &regs, 0, px, py),
+            want,
+            "pixel ({px}, {py})"
+        );
+    }
+}
+
+#[test]
+fn a_triangle_through_the_near_plane_is_clipped_with_truncated_colours() {
+    // Vertex 0 lies behind the eye (z = +1, w = -1): the clipper cuts the
+    // two edges at the near plane z = -w, and the new vertices take the
+    // clip-space (perspective) colour, truncated to 8 bits. Then the
+    // colours are screen-linear between those vertices.
+    let (st, c) = screen(true);
+    let raw: Vec<f32> = [
+        ([0.0f32, 0.0, -0.5], [0u8, 0, 0, 255]),
+        ([2.0, -2.0, -4.0], [255, 255, 255, 255]),
+        ([-2.0, -2.0, -4.0], [255, 255, 255, 255]),
+    ]
+    .iter()
+    .flat_map(|(p, c)| raw_vertex(*p, *c))
+    .collect();
+    let s = setup::setup(&st, &c, Primitive::Triangles, &raw).expect("set up");
+    let n = s.records.len() / setup::record_words(&c);
+    assert_eq!(s.vertices.len(), 3 * n * shader::VERTEX_FLOATS);
+    assert_eq!(n, 2, "cut into a polygon of 4 vertices");
+    // Each new vertex lies where z + w = 0, at t = d0 / (d0 - d1) from
+    // vertex 0 (outside) toward the other end, its colour std::lerp's,
+    // truncated.
+    let pz = |z: f32| (PERSP[4] * z + PERSP[5]) * (1.0f32 - 1e-7);
+    let (d0, d1) = (pz(-0.5) + 0.5, pz(-4.0) + 4.0);
+    let t = d0 / (d0 - d1);
+    let new = (f64::from(t) * 255.0) as u8;
+    let mut regs = st.regs_words();
+    regs.extend_from_slice(&s.records);
+    let mut seen = false;
+    for tri in 0..n {
+        let rec = &s.records[tri * setup::record_words(&c)..][..setup::record_words(&c)];
+        // Colour plane f0 is vertex 0's colour.
+        let f0 = f32::from_bits(rec[4 + 3 * setup::color_plane(0, 0)]);
+        seen |= f0 == f32::from(new);
+        assert!(
+            f0 == f32::from(new) || f0 == 255.0,
+            "vertex 0 colour {f0}, new {new}"
+        );
+        let (x, y) = (320, 340);
+        if tri == 0 {
+            assert_eq!(
+                run_fragment(&c, &regs, tri as u32, x, y),
+                setup::color_at(rec, 0, x, y)
+            );
+        }
+    }
+    assert!(seen, "a triangle starts at a new vertex");
+}
+
+#[test]
+fn texture_coordinates_are_read_0_495_in_from_the_pixel_corner() {
+    // One texgen from texture coordinate 0 through identity matrix 0, the
+    // texel scale 16: an orthographic triangle whose s runs 0..1 over
+    // x = 160..480 gives s = 16 (x - 160 + 0.495) / 320 texels at pixel x
+    // (Rasterizer.cpp:33-37, :269-281), not the pixel centre's.
+    let (mut st, _) = screen(false);
+    st.xf_regs[0x3F] = 1;
+    st.xf_regs[0x40] = 5 << 7;
+    st.bp[0x00] = 1 << 4 | 1;
+    st.bp[0x30] = 15;
+    st.bp[0x31] = 15;
+    st.cp[CP_VCD_HI as usize] = 1;
+    let c = Config::of(&st, 0).expect("drawable");
+    let mut raw = Vec::new();
+    for (p, tc) in [
+        ([-0.5f32, -0.5, 0.0], [0.0f32, 1.0]),
+        ([0.5, -0.5, 0.0], [1.0, 1.0]),
+        ([-0.5, 0.5, 0.0], [0.0, 0.0]),
+    ] {
+        let mut v = raw_vertex(p, [255; 4]);
+        v[14..16].copy_from_slice(&tc);
+        raw.extend(v);
+    }
+    let set = setup::setup(&st, &c, Primitive::Triangles, &raw).expect("set up");
+    assert_eq!(set.records.len(), setup::record_words(&c));
+    for x in [160, 200, 333] {
+        let [s, t] = setup::tex_at(&c, &set.records, 0, x, 300);
+        let want = 16.0 * (x as f32 - 160.0 + 0.495) / 320.0;
+        assert!((s - want).abs() < 1e-4, "x {x}: s {s}, want {want}");
+        let want_t = 16.0 * (300.0 - 120.0 + 0.495) / 240.0;
+        assert!((t - want_t).abs() < 1e-4, "t {t}, want {want_t}");
     }
 }
