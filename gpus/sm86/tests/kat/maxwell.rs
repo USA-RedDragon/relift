@@ -15,6 +15,7 @@ use relift_gpu_sm53::lower::flow::Flow;
 use relift_gpu_sm53::lower::{Lowered, lower, lower_with};
 use relift_gpu_sm53::{Op, Src};
 use relift_gpu_spvi::{Denorm, Module};
+use std::collections::HashMap;
 
 /// The Maxwell instruction of `op` in form `src` with `fields` (unguarded).
 fn maxwell(op: Op, src: Src, fields: &[(&str, u64)]) -> relift_gpu_sm53::Inst {
@@ -875,4 +876,1058 @@ fn maxwell_y_direction_is_its_specialization_constant() {
         w.windows(4)
             .any(|x| x[0] == (4 << 16 | 50) && x[2] == id && x[3] == 0xbf80_0000)
     );
+}
+
+// ---- Compute forms: special registers, warp votes, bit counts, shared and global memory, atomics, barriers. ----
+
+/// `MOV Rd, c[0][off]`.
+fn movc(d: u64, off: u64) -> Inst {
+    ok(lower(&maxwell(
+        Op::Mov,
+        Src::CBuf,
+        &[
+            ("Dest", d),
+            ("CbufSlot", 0),
+            ("CbufOffset", off / 4),
+            ("QuadMask", 0xf),
+        ],
+    )))
+}
+
+/// `MOV Rd, Rs`.
+fn movr(d: u64, s: u64) -> Inst {
+    ok(lower(&maxwell(
+        Op::Mov,
+        Src::Reg,
+        &[("Dest", d), ("SrcA", s), ("QuadMask", 0xf)],
+    )))
+}
+
+/// The address of the thread's input row (`c[0][0x160]`, R20:R21) and its output slots (`c[0][0x168]`, R22:R23).
+fn bases() -> Vec<Inst> {
+    vec![
+        movc(20, 0x160),
+        movc(21, 0x164),
+        movc(22, 0x168),
+        movc(23, 0x16c),
+    ]
+}
+
+/// Sign-extends the low `bits` of `v`.
+fn sx(v: u32, bits: u32) -> u32 {
+    (((v << (32 - bits)) as i32) >> (32 - bits)) as u32
+}
+
+/// Lane `k`'s 16 output words of a workgroup run: R12 is the first.
+struct Group {
+    words: Vec<u32>,
+    outs: usize,
+}
+
+/// `seq` in place of the recorded IMAD, translated for a workgroup run.
+fn group_module(seq: &[Inst]) -> Group {
+    group_module_on(seq, HostProfile::preset("lavapipe").unwrap())
+}
+
+/// [`group_module`] for `host`.
+fn group_module_on(seq: &[Inst], host: HostProfile) -> Group {
+    let f = file::load("int");
+    let v = f
+        .variants
+        .iter()
+        .find(|v| v.label == "IMAD")
+        .expect("IMAD recorded");
+    let mut p = relift_gpu_sm86::program::parse(&v.code);
+    let k = p
+        .code
+        .iter()
+        .position(|d| {
+            d.as_ref().is_ok_and(|i| {
+                i.mnemonic == "IMAD"
+                    && i.ops.first() == Some(&relift_gpu_nv::Operand::Reg(12, Default::default()))
+            })
+        })
+        .expect("an IMAD");
+    p.code.splice(k..=k, seq.iter().cloned().map(Ok));
+    let o = Options {
+        host,
+        ..Options::default()
+    };
+    let s = translate_with(&p, &o).unwrap_or_else(|e| panic!("{seq:?}: {e}"));
+    Group {
+        words: s.spirv,
+        outs: v.outs,
+    }
+}
+
+/// Runs `g` as one workgroup of `n` lanes (`n` of x, a multiple of 32), lane `k` reading `rows[k]`, with the
+/// workgroup id `group` (its x 0: the wrapper indexes rows by the global x). Gives each lane's R12.
+fn run_group(g: &Group, n: u32, group: [u32; 3], rows: &[[u32; 4]]) -> Vec<u32> {
+    use relift_gpu_nv::translate::{
+        GUEST_MEMORY_SET, POOL_ARRAY_BINDING, POOL_SET, POOL_TABLE_BINDING, POOL_TABLE_FIRST,
+        POOL_TABLE_STRIDE, TRACE_BINDING,
+    };
+    use relift_gpu_spvi::group::run_workgroup;
+    use relift_gpu_spvi::{Env, Memory, specialize};
+    assert_eq!(rows.len(), n as usize);
+    assert_eq!(group[0], 0);
+    let (cbuf, inp, out, pool) = (super::CBUF, super::IN, super::OUT, super::POOL_TABLE);
+    let mut words = g.words.clone();
+    for (k, v) in [n, 1, 1].into_iter().enumerate() {
+        assert!(
+            specialize(&mut words, k as u32, v),
+            "workgroup size spec {k}"
+        );
+    }
+    let mut cb = vec![0u8; 0x10000];
+    for (k, v) in [n, 1, 1].into_iter().enumerate() {
+        cb[4 * k..4 * k + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    cb[0x160..0x168].copy_from_slice(&inp.to_le_bytes());
+    cb[0x168..0x170].copy_from_slice(&out.to_le_bytes());
+    let input: Vec<u8> = rows
+        .iter()
+        .flatten()
+        .flat_map(|x| x.to_le_bytes())
+        .collect();
+    let out_bytes = 64 * n as usize;
+    let (mut uniforms, table) = super::base_bindings(&cb);
+    let mut pool_table = vec![0u8; 4 * (POOL_TABLE_FIRST + 2 * POOL_TABLE_STRIDE) as usize];
+    let mut arrays = HashMap::new();
+    pool_table[..4].copy_from_slice(&2u32.to_le_bytes());
+    for (k, (at, size)) in [(inp, input.len() as u32), (out, out_bytes as u32)]
+        .into_iter()
+        .enumerate()
+    {
+        let w = 4 * (POOL_TABLE_FIRST + POOL_TABLE_STRIDE * k as u32) as usize;
+        pool_table[w..w + 8].copy_from_slice(&at.to_le_bytes());
+        pool_table[w + 8..w + 12].copy_from_slice(&size.to_le_bytes());
+        arrays.insert((POOL_SET, POOL_ARRAY_BINDING, k as u64), at);
+    }
+    uniforms.insert((POOL_SET, POOL_TABLE_BINDING), pool);
+    uniforms.insert((GUEST_MEMORY_SET, TRACE_BINDING), super::TRACE);
+    let mem = Memory {
+        regions: vec![
+            (cbuf, cb),
+            (inp, input),
+            (out, vec![0; out_bytes]),
+            (super::BASE_TABLE, table),
+            (pool, pool_table),
+            (super::TRACE, vec![]),
+        ],
+    };
+    let env = Env {
+        denorm: Denorm::Preserve,
+        canonical_nan: false,
+        mul_zero_positive: false,
+        uniforms,
+        arrays,
+        local_id: [0; 3],
+        group_id: group,
+        local_index: 0,
+        subgroup_size: 32,
+        fold_identity: true,
+        images: HashMap::new(),
+        log_stores: false,
+    };
+    let mut done = run_workgroup(
+        &words,
+        &env,
+        &Memory::default(),
+        mem,
+        [n, 1, 1],
+        32,
+        10_000_000,
+    )
+    .unwrap_or_else(|f| panic!("invocation {} failed: {}", f.invocation, f.message));
+    let _ = g.outs;
+    (0..n as u64)
+        .map(|k| done.mem.read(out + 64 * k, 4) as u32)
+        .collect()
+}
+
+/// Rows for a workgroup of `n` lanes, varied per lane.
+fn lane_rows(n: usize, seed: u32) -> Vec<[u32; 4]> {
+    let mut x = seed | 1;
+    let mut next = || {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        x
+    };
+    (0..n).map(|_| [next(), next(), next(), next()]).collect()
+}
+
+/// `S2R` of the lane id, the thread and workgroup ids and the lane masks reads what Ryujinx's S2r and the SM86
+/// registers give: lane k of a 64-lane workgroup is thread k, lane k % 32 of its warp.
+#[test]
+fn maxwell_s2r_reads_the_compute_ids_and_lane_masks() {
+    let rows = lane_rows(64, 7);
+    let group = [0, 5, 9];
+    let cases: [(u64, fn(u32, [u32; 3]) -> u32); 12] = [
+        (0, |k, _| k % 32),
+        (33, |k, _| k),
+        (34, |_, _| 0),
+        (35, |_, _| 0),
+        (37, |_, g| g[0]),
+        (38, |_, g| g[1]),
+        (39, |_, g| g[2]),
+        (56, |k, _| 1 << (k % 32)),
+        (57, |k, _| (1u32 << (k % 32)) - 1),
+        (58, |k, _| ((1u64 << (k % 32 + 1)) - 1) as u32),
+        (59, |k, _| !(((1u64 << (k % 32 + 1)) - 1) as u32)),
+        (60, |k, _| !((1u32 << (k % 32)) - 1)),
+    ];
+    for (sr, want) in cases {
+        let g = group_module(&[ok(lower(&maxwell(
+            Op::S2r,
+            Src::None,
+            &[("Dest", 12), ("SReg", sr)],
+        )))]);
+        let got = run_group(&g, 64, group, &rows);
+        for (k, r) in got.iter().enumerate() {
+            assert_eq!(*r, want(k as u32, group), "S2R {sr:#x} lane {k}");
+        }
+    }
+}
+
+/// `VOTE.mode Rd, Pd, Ps`: the ballot of Ps over the warp in Rd and the vote in Pd (ALL, ANY, EQ), each lane's
+/// predicate from its row (`ISETP.LT.U32 P0, R4, R5`), possibly inverted. The interpreter has no subgroup votes,
+/// so the program is translated for a host without subgroups, whose warps the translator keeps in workgroup memory
+/// (`WarpPath::Shared`); SM86 VOTE on host subgroups has its own known answers.
+#[test]
+fn maxwell_vote_takes_the_warp_ballot_and_vote() {
+    let shared = || HostProfile {
+        warp_compute: relift_gpu_nv::translate::Warp::Absent,
+        ..HostProfile::preset("lavapipe").unwrap()
+    };
+    let mut rows = lane_rows(64, 11);
+    // The second warp: every lane true, so ALL and EQ hold there.
+    for r in &mut rows[32..] {
+        r[0] = 1;
+        r[1] = 2;
+    }
+    let isetp = ok(lower(&maxwell(
+        Op::Isetp,
+        Src::Reg,
+        &[
+            ("SrcA", 4),
+            ("SrcB", 5),
+            ("IComp", 1),
+            ("Bop", 0),
+            ("SrcPred", 7),
+            ("DestPred", 0),
+            ("DestPredInv", 7),
+        ],
+    )));
+    let p = |r: &[u32; 4]| r[0] < r[1];
+    for mode in 0..3u64 {
+        for inv in [0, 1] {
+            let vote = |dest: u64, vp: u64| {
+                ok(lower(&maxwell(
+                    Op::Vote,
+                    Src::None,
+                    &[
+                        ("Dest", dest),
+                        ("VpDest", vp),
+                        ("SrcPred", 0),
+                        ("SrcPredInv", inv),
+                        ("VoteMode", mode),
+                    ],
+                )))
+            };
+            let sel = ok(lower(&maxwell(
+                Op::Sel,
+                Src::Imm,
+                &[("Dest", 12), ("SrcA", 255), ("Imm20", 1), ("SrcPred", 1)],
+            )));
+            let ballot = run_group(
+                &group_module_on(&[isetp.clone(), vote(12, 7)], shared()),
+                64,
+                [0; 3],
+                &rows,
+            );
+            let voted = run_group(
+                &group_module_on(&[isetp.clone(), vote(255, 1), sel], shared()),
+                64,
+                [0; 3],
+                &rows,
+            );
+            for w in 0..2 {
+                let lanes = &rows[32 * w..32 * w + 32];
+                let bits: Vec<bool> = lanes.iter().map(|r| p(r) != (inv == 1)).collect();
+                let mask = bits
+                    .iter()
+                    .enumerate()
+                    .fold(0u32, |m, (k, b)| m | (u32::from(*b) << k));
+                let v = match mode {
+                    0 => bits.iter().all(|b| *b),
+                    1 => bits.iter().any(|b| *b),
+                    _ => bits.iter().all(|b| *b == bits[0]),
+                };
+                for k in 0..32 {
+                    assert_eq!(
+                        ballot[32 * w + k],
+                        mask,
+                        "VOTE {mode} inv {inv} ballot, warp {w}"
+                    );
+                    // SEL R12, RZ, 1, P1: 0 where the vote holds, else 1.
+                    assert_eq!(
+                        voted[32 * w + k],
+                        u32::from(!v),
+                        "VOTE {mode} inv {inv}, warp {w}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Maxwell's FLO: the most significant set bit of the source (signed: of the first bit that differs from the
+/// sign), 0xffffffff for none, with `.SH` 31 less it; bit 40 inverts the source first.
+fn flo_ref(x: u32, signed: bool, sh: bool, inv: bool) -> u32 {
+    let x = if inv { !x } else { x };
+    let y = if signed && (x as i32) < 0 { !x } else { x };
+    if y == 0 {
+        return u32::MAX;
+    }
+    let msb = 31 - y.leading_zeros();
+    if sh { 31 - msb } else { msb }
+}
+
+#[test]
+fn maxwell_flo_and_popc_count_the_bits_of_the_maybe_inverted_source() {
+    let rows = int_rows();
+    for (signed, sh, inv) in [
+        (false, false, false),
+        (false, false, true),
+        (false, true, false),
+        (false, true, true),
+        (true, false, false),
+        (true, false, true),
+    ] {
+        let i = maxwell(
+            Op::Flo,
+            Src::Reg,
+            &[
+                ("Dest", 12),
+                ("SrcB", 5),
+                ("Signed", u64::from(signed)),
+                ("Sh", u64::from(sh)),
+                ("NegB", u64::from(inv)),
+            ],
+        );
+        let m = module(&[ok(lower(&i))]);
+        for r in &rows {
+            assert_eq!(
+                run(&m, *r),
+                flo_ref(r[1], signed, sh, inv),
+                "FLO {signed} {sh} {inv} on {r:08x?}"
+            );
+        }
+    }
+    for inv in [0, 1] {
+        let m = module(&[ok(lower(&maxwell(
+            Op::Popc,
+            Src::Reg,
+            &[("Dest", 12), ("SrcB", 6), ("NegB", inv)],
+        )))]);
+        for r in &rows {
+            let x = if inv == 1 { !r[2] } else { r[2] };
+            assert_eq!(run(&m, *r), x.count_ones(), "POPC inv {inv} on {r:08x?}");
+        }
+    }
+    // The constant and immediate forms read c[0][0x160] (the low word of the input address) and Imm20.
+    let m = module(&[ok(lower(&maxwell(
+        Op::Popc,
+        Src::Imm,
+        &[("Dest", 12), ("Imm20", 0x8_0f0f)],
+    )))]);
+    assert_eq!(run(&m, [0; 4]), 0xfff8_0f0fu32.count_ones());
+    let m = module(&[ok(lower(&maxwell(
+        Op::Flo,
+        Src::CBuf,
+        &[("Dest", 12), ("CbufSlot", 0), ("CbufOffset", 0x164 / 4)],
+    )))]);
+    assert_eq!(
+        run(&m, [0; 4]),
+        flo_ref((super::IN >> 32) as u32, true, false, false)
+    );
+}
+
+/// `LDG.E` of every size from the thread's input row: the loaded words, sign- or zero-extended for the small
+/// sizes; size 7 (UB128) loads the same four words as B128. `STG.E` of each size writes back what `LDG` reads.
+#[test]
+fn maxwell_global_loads_and_stores_of_every_size() {
+    let rows = int_rows();
+    let ldg = |d: u64, size: u64, off: u64, base: u64| {
+        ok(lower(&maxwell(
+            Op::Ldg,
+            Src::None,
+            &[
+                ("Dest", d),
+                ("SrcA", base),
+                ("LsSize", size),
+                ("Imm24", off),
+                ("E", 1),
+            ],
+        )))
+    };
+    let stg = |s: u64, size: u64, off: u64| {
+        ok(lower(&maxwell(
+            Op::Stg,
+            Src::None,
+            &[
+                ("Dest", s),
+                ("SrcA", 22),
+                ("LsSize", size),
+                ("Imm24", off),
+                ("E", 1),
+            ],
+        )))
+    };
+    for (size, off, want) in [
+        (
+            0u64,
+            1u64,
+            (|r: [u32; 4]| (r[0] >> 8) & 0xff) as fn([u32; 4]) -> u32,
+        ),
+        (1, 3, |r| sx(r[0] >> 24, 8)),
+        (2, 2, |r| r[0] >> 16),
+        (3, 6, |r| sx(r[1] >> 16, 16)),
+        (4, 8, |r| r[2]),
+    ] {
+        let mut seq = bases();
+        seq.push(ldg(12, size, off, 20));
+        let m = module(&seq);
+        for r in &rows {
+            assert_eq!(
+                run(&m, *r),
+                want(*r),
+                "LDG size {size} at {off} on {r:08x?}"
+            );
+        }
+    }
+    for size in [5u64, 6, 7] {
+        let n = if size == 5 { 2 } else { 4 };
+        for w in 0..n {
+            let mut seq = bases();
+            seq.push(ldg(24, size, 0, 20));
+            seq.push(movr(12, 24 + w));
+            let m = module(&seq);
+            for r in &rows {
+                assert_eq!(
+                    run(&m, *r),
+                    r[w as usize],
+                    "LDG size {size} word {w} on {r:08x?}"
+                );
+            }
+        }
+    }
+    // Stores: the row's words to the output slot past R12's, read back.
+    for (size, n) in [(4u64, 1u64), (5, 2), (6, 4)] {
+        for w in 0..n {
+            let mut seq = bases();
+            seq.push(stg(4, size, 0x20));
+            seq.push(ldg(12, 4, 0x20 + 4 * w, 22));
+            let m = module(&seq);
+            for r in &rows {
+                assert_eq!(
+                    run(&m, *r),
+                    r[w as usize],
+                    "STG size {size} word {w} on {r:08x?}"
+                );
+            }
+        }
+    }
+    for (size, want) in [
+        (
+            0u64,
+            (|r: [u32; 4]| (r[1] & !0xff) | (r[0] & 0xff)) as fn([u32; 4]) -> u32,
+        ),
+        (2, |r| (r[1] & !0xffff) | (r[0] & 0xffff)),
+    ] {
+        let mut seq = bases();
+        seq.push(stg(5, 4, 0x20));
+        seq.push(stg(4, size, 0x20));
+        seq.push(ldg(12, 4, 0x20, 22));
+        let m = module(&seq);
+        for r in &rows {
+            assert_eq!(run(&m, *r), want(*r), "STG size {size} on {r:08x?}");
+        }
+    }
+}
+
+/// `STS` then `LDS` of every size at a shared address, in one lane; across lanes, each lane's word read back by
+/// its neighbour after `BAR.SYNC 0`.
+#[test]
+fn maxwell_shared_memory_and_the_barrier() {
+    let rows = int_rows();
+    let sts = |s: u64, size: u64, a: u64, off: u64| {
+        ok(lower(&maxwell(
+            Op::Sts,
+            Src::None,
+            &[("Dest", s), ("SrcA", a), ("LsSize", size), ("Imm24", off)],
+        )))
+    };
+    let lds = |d: u64, size: u64, a: u64, off: u64, u: u64| {
+        ok(lower(&maxwell(
+            Op::Lds,
+            Src::None,
+            &[
+                ("Dest", d),
+                ("SrcA", a),
+                ("LsSize", size),
+                ("Imm24", off),
+                ("U", u),
+            ],
+        )))
+    };
+    for (size, want) in [
+        (0u64, (|r: [u32; 4]| r[0] & 0xff) as fn([u32; 4]) -> u32),
+        (1, |r| sx(r[0], 8)),
+        (2, |r| r[0] & 0xffff),
+        (3, |r| sx(r[0], 16)),
+        (4, |r| r[0]),
+    ] {
+        let seq = [sts(4, size, 255, 0x40), lds(12, size, 255, 0x40, 1)];
+        let m = module(&seq);
+        for r in &rows {
+            assert_eq!(run(&m, *r), want(*r), "STS/LDS size {size} on {r:08x?}");
+        }
+    }
+    for (size, n) in [(5u64, 2u64), (6, 4)] {
+        for w in 0..n {
+            let seq = [
+                sts(4, size, 255, 0x10),
+                lds(24, size, 255, 0x10, 0),
+                movr(12, 24 + w),
+            ];
+            let m = module(&seq);
+            for r in &rows {
+                assert_eq!(
+                    run(&m, *r),
+                    r[w as usize],
+                    "STS/LDS size {size} word {w} on {r:08x?}"
+                );
+            }
+        }
+    }
+    // Lane k stores its R4 at 4k; after the barrier it reads lane (k + 1) % 64's.
+    let s2r = ok(lower(&maxwell(
+        Op::S2r,
+        Src::None,
+        &[("Dest", 30), ("SReg", 33)],
+    )));
+    let shl = ok(lower(&maxwell(
+        Op::Shl,
+        Src::Imm,
+        &[("Dest", 31), ("SrcA", 30), ("Imm20", 2)],
+    )));
+    let next = ok(lower(&maxwell(
+        Op::Iadd,
+        Src::Imm32,
+        &[("Dest", 32), ("SrcA", 31), ("Imm32", 4)],
+    )));
+    let wrap = ok(lower(&maxwell(
+        Op::Lop,
+        Src::Imm32,
+        &[("Dest", 32), ("SrcA", 32), ("Imm32", 0xff), ("LogicOp", 0)],
+    )));
+    let bar = ok(lower(&maxwell(
+        Op::Bar,
+        Src::None,
+        &[("SrcA", 0), ("AFixBar", 1), ("Imm12", 0xff), ("SrcPred", 7)],
+    )));
+    let g = group_module(&[
+        s2r,
+        shl,
+        next,
+        wrap,
+        sts(4, 4, 31, 0),
+        bar,
+        lds(12, 4, 32, 0, 0),
+    ]);
+    let lrows = lane_rows(64, 23);
+    let got = run_group(&g, 64, [0; 3], &lrows);
+    for k in 0..64 {
+        assert_eq!(got[k], lrows[(k + 1) % 64][0], "lane {k} after the barrier");
+    }
+}
+
+/// PTX's `atom` operations on 32-bit words: the new value from the old one and the operand.
+fn atom32(op: u64, signed: bool, old: u32, b: u32) -> u32 {
+    match op {
+        0 => old.wrapping_add(b),
+        1 if signed => (old as i32).min(b as i32) as u32,
+        1 => old.min(b),
+        2 if signed => (old as i32).max(b as i32) as u32,
+        2 => old.max(b),
+        3 => {
+            if old >= b {
+                0
+            } else {
+                old + 1
+            }
+        }
+        4 => {
+            if old == 0 || old > b {
+                b
+            } else {
+                old - 1
+            }
+        }
+        5 => old & b,
+        6 => old | b,
+        7 => old ^ b,
+        _ => b,
+    }
+}
+
+/// `ATOMS.op.type Rd, [Ra+imm], Rb` on a word `STS` set: the old value in Rd and the new one in memory, for every
+/// operation and both 32-bit types; and 64 lanes each adding one to one word see every old value from 0 to 63
+/// once.
+#[test]
+fn maxwell_shared_atomics_apply_every_operation() {
+    let rows = int_rows();
+    let sts = ok(lower(&maxwell(
+        Op::Sts,
+        Src::None,
+        &[("Dest", 4), ("SrcA", 255), ("LsSize", 4), ("Imm24", 0x30)],
+    )));
+    let lds = ok(lower(&maxwell(
+        Op::Lds,
+        Src::None,
+        &[("Dest", 12), ("SrcA", 255), ("LsSize", 4), ("Imm24", 0x30)],
+    )));
+    for op in 0..9u64 {
+        for size in [0u64, 1] {
+            let atoms = |d: u64| {
+                ok(lower(&maxwell(
+                    Op::Atoms,
+                    Src::None,
+                    &[
+                        ("Dest", d),
+                        ("SrcA", 255),
+                        ("SrcB", 5),
+                        ("Imm22", 0x30 / 4),
+                        ("AtomsSize", size),
+                        ("AtomOp", op),
+                    ],
+                )))
+            };
+            let old = module(&[sts.clone(), atoms(12)]);
+            let new = module(&[sts.clone(), atoms(13), lds.clone()]);
+            for r in &rows {
+                assert_eq!(run(&old, *r), r[0], "ATOMS {op} {size} old on {r:08x?}");
+                assert_eq!(
+                    run(&new, *r),
+                    atom32(op, size == 1, r[0], r[1]),
+                    "ATOMS {op} {size} new on {r:08x?}"
+                );
+            }
+        }
+    }
+    let one = ok(lower(&maxwell(
+        Op::Mov,
+        Src::Imm32,
+        &[("Dest", 5), ("Imm32", 1), ("QuadMask", 0xf)],
+    )));
+    let add = ok(lower(&maxwell(
+        Op::Atoms,
+        Src::None,
+        &[
+            ("Dest", 12),
+            ("SrcA", 255),
+            ("SrcB", 5),
+            ("Imm22", 0),
+            ("AtomOp", 0),
+        ],
+    )));
+    let got = run_group(&group_module(&[one, add]), 64, [0; 3], &lane_rows(64, 5));
+    let mut seen = got.clone();
+    seen.sort_unstable();
+    assert_eq!(seen, (0..64).collect::<Vec<u32>>(), "64 shared adds");
+}
+
+/// `ATOM.E.op.type Rd, [Ra+imm], Rb` and `RED.E.op.type [Ra+imm], Rb` on a global word `STG` set: the old value
+/// and the new one, for every operation of the 32-bit types, ADD.F32.FTZ.RN, and the 64-bit types' operations
+/// on register pairs; 64 lanes adding one to one word through `RED` leave 64.
+#[test]
+fn maxwell_global_atomics_apply_every_operation() {
+    let rows = int_rows();
+    let stg = |s: u64, size: u64| {
+        ok(lower(&maxwell(
+            Op::Stg,
+            Src::None,
+            &[
+                ("Dest", s),
+                ("SrcA", 22),
+                ("LsSize", size),
+                ("Imm24", 0x20),
+                ("E", 1),
+            ],
+        )))
+    };
+    let ldg = |d: u64| {
+        ok(lower(&maxwell(
+            Op::Ldg,
+            Src::None,
+            &[
+                ("Dest", d),
+                ("SrcA", 22),
+                ("LsSize", 4),
+                ("Imm24", 0x20),
+                ("E", 1),
+            ],
+        )))
+    };
+    let atom = |d: u64, op: u64, size: u64, b: u64| {
+        ok(lower(&maxwell(
+            Op::Atom,
+            Src::None,
+            &[
+                ("Dest", d),
+                ("SrcA", 22),
+                ("SrcB", b),
+                ("Imm20", 0x20),
+                ("Size", size),
+                ("Op", op),
+                ("E", 1),
+            ],
+        )))
+    };
+    let red = |op: u64, size: u64| {
+        ok(lower(&maxwell(
+            Op::Red,
+            Src::None,
+            &[
+                ("SrcB", 5),
+                ("SrcA", 22),
+                ("Imm20", 0x20),
+                ("RedSize", size),
+                ("RedOp", op),
+                ("E", 1),
+            ],
+        )))
+    };
+    for op in 0..9u64 {
+        for size in [0u64, 1] {
+            let mut old = bases();
+            old.extend([stg(4, 4), atom(12, op, size, 5)]);
+            let mut new = bases();
+            new.extend([stg(4, 4), atom(13, op, size, 5), ldg(12)]);
+            let (old, new) = (module(&old), module(&new));
+            let reduced = (op < 8).then(|| {
+                let mut v = bases();
+                v.extend([stg(4, 4), red(op, size), ldg(12)]);
+                module(&v)
+            });
+            for r in &rows {
+                let want = atom32(op, size == 1, r[0], r[1]);
+                assert_eq!(run(&old, *r), r[0], "ATOM {op} {size} old on {r:08x?}");
+                assert_eq!(run(&new, *r), want, "ATOM {op} {size} new on {r:08x?}");
+                if let Some(m) = &reduced {
+                    assert_eq!(run(m, *r), want, "RED {op} {size} on {r:08x?}");
+                }
+            }
+        }
+    }
+    // ADD.F32.FTZ.RN: the sum rounded to nearest, a denormal operand or result flushed to zero.
+    let mut seq = bases();
+    seq.extend([stg(4, 4), atom(13, 0, 3, 5), ldg(12)]);
+    let m = module(&seq);
+    let ftz = |x: f32| {
+        if x.is_subnormal() {
+            0.0f32.copysign(x)
+        } else {
+            x
+        }
+    };
+    for r in float_rows() {
+        let (a, b) = (ftz(f32::from_bits(r[0])), ftz(f32::from_bits(r[1])));
+        let want = ftz(a + b);
+        let got = run(&m, r);
+        assert!(
+            got == want.to_bits() || (is_nan(got) && want.is_nan()),
+            "ATOM.ADD.F32 on {r:08x?}: {got:08x} want {:08x}",
+            want.to_bits()
+        );
+    }
+    // 64-bit: R4:R5 the old pair, R6:R7 the operand.
+    for (op, size) in [
+        (0u64, 2u64),
+        (1, 2),
+        (2, 2),
+        (5, 2),
+        (6, 2),
+        (7, 2),
+        (8, 2),
+        (1, 5),
+        (2, 5),
+        (0, 5),
+    ] {
+        for w in 0..2u64 {
+            let mut seq = bases();
+            seq.extend([stg(4, 5), atom(14, op, size, 6), movr(12, 14 + w)]);
+            let old = module(&seq);
+            let mut seq = bases();
+            seq.extend([stg(4, 5), atom(14, op, size, 6)]);
+            seq.push(ok(lower(&maxwell(
+                Op::Ldg,
+                Src::None,
+                &[
+                    ("Dest", 12),
+                    ("SrcA", 22),
+                    ("LsSize", 4),
+                    ("Imm24", 0x20 + 4 * w),
+                    ("E", 1),
+                ],
+            ))));
+            let new = module(&seq);
+            for r in &rows {
+                let a = u64::from(r[0]) | (u64::from(r[1]) << 32);
+                let b = u64::from(r[2]) | (u64::from(r[3]) << 32);
+                let n = match op {
+                    0 => a.wrapping_add(b),
+                    1 if size == 5 => (a as i64).min(b as i64) as u64,
+                    1 => a.min(b),
+                    2 if size == 5 => (a as i64).max(b as i64) as u64,
+                    2 => a.max(b),
+                    5 => a & b,
+                    6 => a | b,
+                    7 => a ^ b,
+                    _ => b,
+                };
+                assert_eq!(
+                    run(&old, *r),
+                    (a >> (32 * w)) as u32,
+                    "ATOM {op} {size} old word {w}"
+                );
+                assert_eq!(
+                    run(&new, *r),
+                    (n >> (32 * w)) as u32,
+                    "ATOM {op} {size} new word {w}"
+                );
+            }
+        }
+    }
+    // Every lane of a workgroup adds one to lane 0's slot past R12.
+    let mut seq = bases();
+    seq.push(ok(lower(&maxwell(
+        Op::Mov,
+        Src::Imm32,
+        &[("Dest", 5), ("Imm32", 1), ("QuadMask", 0xf)],
+    ))));
+    seq.push(red(0, 0));
+    seq.push(ok(lower(&maxwell(
+        Op::Bar,
+        Src::None,
+        &[("SrcA", 0), ("AFixBar", 1), ("Imm12", 0xff), ("SrcPred", 7)],
+    ))));
+    seq.push(ldg(12));
+    let g = group_module(&seq);
+    let got = run_group(&g, 64, [0; 3], &lane_rows(64, 3));
+    assert!(
+        got.iter().all(|x| *x == 64),
+        "64 global reductions: {got:?}"
+    );
+}
+
+/// Ryujinx's `SetIaddFlags` for `d = a + b (+ carry)`: zero (and-ed with the old zero flag for `.X`), sign,
+/// carry, overflow.
+fn iadd_flags(a: u32, b: u32, x: bool, cin: bool, zin: bool) -> (u32, [bool; 4]) {
+    let d = a.wrapping_add(b).wrapping_add(u32::from(x && cin));
+    let c = if x { d < a || (d == a && cin) } else { d < a };
+    let v = ((d ^ a) & !(a ^ b)) >> 31 == 1;
+    let z = d == 0 && (!x || zin);
+    (d, [z, (d as i32) < 0, c, v])
+}
+
+/// `IADD.CC` in a program that reads the zero, sign or overflow flag sets all four flags (Ryujinx's
+/// `SetIaddFlags`), and `IADD.X.CC` after it chains the carry and the zero flag; every condition code test then
+/// reads them.
+#[test]
+fn maxwell_iadd_cc_sets_every_flag_where_a_program_reads_them() {
+    let rows = int_rows();
+    let tests: Vec<u64> = (1..15).chain(16..24).chain(30..32).collect();
+    let mask = tests.iter().fold(0u32, |m, t| m | (1 << t));
+    let fl = flow(mask, true);
+    let iadd = |d: u64, a: u64, b: u64, x: u64| {
+        ok(lower_with(
+            &maxwell(
+                Op::Iadd,
+                Src::Reg,
+                &[
+                    ("Dest", d),
+                    ("SrcA", a),
+                    ("SrcB", b),
+                    ("WriteCC", 1),
+                    ("X", x),
+                ],
+            ),
+            &fl,
+        ))
+    };
+    let read = |t: u64| {
+        vec![
+            ok(lower_with(
+                &maxwell(
+                    Op::Csetp,
+                    Src::None,
+                    &[
+                        ("Ccc", t),
+                        ("DestPred", 0),
+                        ("DestPredInv", 7),
+                        ("SrcPred", 7),
+                    ],
+                ),
+                &fl,
+            )),
+            ok(lower(&maxwell(
+                Op::Sel,
+                Src::Imm,
+                &[("Dest", 12), ("SrcA", 255), ("Imm20", 1), ("SrcPred", 0)],
+            ))),
+        ]
+    };
+    for &t in &tests {
+        let mut one = vec![iadd(13, 4, 5, 0)];
+        one.extend(read(t));
+        let mut two = vec![iadd(13, 4, 5, 0), iadd(14, 6, 7, 1)];
+        two.extend(read(t));
+        let (one, two) = (module(&one), module(&two));
+        for r in &rows {
+            let (_, f1) = iadd_flags(r[0], r[1], false, false, false);
+            let want = u32::from(!cc_ref(t, f1[0], f1[1], f1[2], f1[3]));
+            assert_eq!(run(&one, *r), want, "IADD.CC then test {t} on {r:08x?}");
+            let (_, f2) = iadd_flags(r[2], r[3], true, f1[2], f1[0]);
+            let want = u32::from(!cc_ref(t, f2[0], f2[1], f2[2], f2[3]));
+            assert_eq!(run(&two, *r), want, "IADD.X.CC then test {t} on {r:08x?}");
+        }
+    }
+    // The sums themselves.
+    let m = module(&[iadd(13, 4, 5, 0), iadd(12, 6, 7, 1)]);
+    for r in &rows {
+        let (_, f1) = iadd_flags(r[0], r[1], false, false, false);
+        assert_eq!(run(&m, *r), iadd_flags(r[2], r[3], true, f1[2], f1[0]).0);
+    }
+}
+
+/// Ryujinx's `Vmnmx` (see the lowering): the selected parts extended, their maximum (`mx`) or minimum, then the
+/// secondary operation with C.
+fn vmnmx_ref(a: u32, b: u32, c: u32, asel: u64, bsel: u64, mx: bool, vop: u64, ds: bool) -> u32 {
+    let ext = |v: u32, sel: u64| -> i64 {
+        let signed = sel & 8 != 0;
+        let (at, w) = match sel & 7 {
+            s @ 0..=3 => (8 * s as u32, 8),
+            s @ 4..=5 => (16 * (s as u32 - 4), 16),
+            _ => (0, 32),
+        };
+        let x = if w == 32 {
+            v
+        } else {
+            (v >> at) & ((1 << w) - 1)
+        };
+        if signed {
+            i64::from(sx(x, w) as i32)
+        } else {
+            i64::from(x)
+        }
+    };
+    let (x, y) = (ext(a, asel), ext(b, bsel));
+    let r = (if mx { x.max(y) } else { x.min(y) }) as u32;
+    let ins = |at: u32, w: u32| {
+        let m = (((1u64 << w) - 1) as u32) << at;
+        (c & !m) | ((r << at) & m)
+    };
+    match vop {
+        0 => ins(16, 16),
+        1 => ins(0, 16),
+        2 => ins(0, 8),
+        3 => ins(16, 8),
+        4 => r.wrapping_add(c),
+        5 if ds => (r as i32).min(c as i32) as u32,
+        5 => r.min(c),
+        6 if ds => (r as i32).max(c as i32) as u32,
+        _ => r.max(c),
+    }
+}
+
+#[test]
+fn maxwell_vmnmx_selects_compares_and_combines() {
+    let rows = int_rows();
+    for (asel, bsel) in [
+        (6u64, 6u64),
+        (14, 14),
+        (0, 3),
+        (9, 10),
+        (4, 5),
+        (13, 12),
+        (14, 8),
+    ] {
+        for mx in [0u64, 1] {
+            for vop in 0..7u64 {
+                for ds in [0u64, 1] {
+                    let i = maxwell(
+                        Op::Vmnmx,
+                        Src::None,
+                        &[
+                            ("Dest", 12),
+                            ("SrcA", 4),
+                            ("SrcB", 5),
+                            ("SrcC", 6),
+                            ("ASelect", asel),
+                            ("BSelect", bsel),
+                            ("Mn", mx),
+                            ("VideoOp", vop),
+                            ("DFormat", ds),
+                            ("BVideo", 1),
+                        ],
+                    );
+                    let m = module(&[ok(lower(&i))]);
+                    for r in &rows {
+                        let want = vmnmx_ref(r[0], r[1], r[2], asel, bsel, mx == 1, vop, ds == 1);
+                        assert_eq!(
+                            run(&m, *r),
+                            want,
+                            "VMNMX {asel} {bsel} mx {mx} op {vop} ds {ds} on {r:08x?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    // The immediate B: Imm16, sign-extended where B's select is signed.
+    for (bsign, imm) in [(0u64, 0x8001u64), (8, 0x8001), (8, 0x0002)] {
+        let i = maxwell(
+            Op::Vmnmx,
+            Src::None,
+            &[
+                ("Dest", 12),
+                ("SrcA", 4),
+                ("Imm16", imm),
+                ("SrcC", 6),
+                ("ASelect", 6 | bsign),
+                ("BSelect", bsign),
+                ("Mn", 1),
+                ("VideoOp", 6),
+                ("DFormat", 1),
+            ],
+        );
+        let m = module(&[ok(lower(&i))]);
+        let b = if bsign != 0 {
+            sx(imm as u32, 16)
+        } else {
+            imm as u32
+        };
+        for r in &rows {
+            let want = vmnmx_ref(r[0], b, r[2], 6 | bsign, 6 | bsign, true, 6, true);
+            assert_eq!(
+                run(&m, *r),
+                want,
+                "VMNMX imm {imm:#x} sign {bsign} on {r:08x?}"
+            );
+        }
+    }
 }

@@ -73,6 +73,12 @@ pub(crate) fn inst(c: &mut Ctx, i: &Inst) -> Option<Res<()>> {
     if i.mnemonic == "I2I" && i.has(I2I_MAXWELL) {
         return Some(i2i(c, i));
     }
+    if i.mnemonic == "IADD3" && i.has(IADD_FLAGS) {
+        return Some(iadd_flags(c, i));
+    }
+    if i.mnemonic == VMNMX {
+        return Some(vmnmx(c, i));
+    }
     if i.mnemonic == "IADD3" && i.mods.iter().any(|m| IADD3_MODS.contains(m)) {
         return Some(iadd3(c, i));
     }
@@ -524,6 +530,146 @@ fn i2i(c: &mut Ctx, i: &Inst) -> Res<()> {
         cc_write_zn(c, x, &i.ops[2])?;
     }
     c.store_dst(&i.ops[0], x)
+}
+
+/// The modifier of Maxwell's `IADD.CC` in a program that reads the zero, sign or overflow flag:
+/// `IADD3.CCF[.X] Rd, A, B, mask` writes `Rd = A + B` (plus the carry flag with `.X`) and all four flags as
+/// Ryujinx's `SetIaddFlags` sets them: the carry from the unsigned wrap (`d < a`, with `.X` `d < a || (d == a &&
+/// carry in)`), the overflow from the signs (`(d ^ a) & ~(a ^ b)` negative), the sign from the result, and the
+/// zero flag from the result (with `.X` and-ed with the zero flag before, so a multi-word sum is zero only where
+/// every word is). Then the tests of `mask` are computed again (see [`CC_ZERO`]).
+pub const IADD_FLAGS: &str = "CCF";
+
+fn iadd_flags(c: &mut Ctx, i: &Inst) -> Res<()> {
+    use crate::spirv::op;
+    for m in &i.mods {
+        if !matches!(*m, IADD_FLAGS | "X") {
+            return bad(format!("IADD3.CCF.{m}"));
+        }
+    }
+    if i.ops.len() != 4 {
+        return bad("IADD3.CCF form");
+    }
+    let x = i.has("X");
+    let a = c.usrc(&i.ops[1])?;
+    let b = c.usrc(&i.ops[2])?;
+    let mut d = c.ib(op::I_ADD, a, b);
+    let cin = c.load_pred(CC_C, false);
+    if x {
+        let ci = c.b2u(cin);
+        d = c.ib(op::I_ADD, d, ci);
+    }
+    let t = c.boolt();
+    let lt = c.icmp_op(op::U_LESS_THAN, d, a);
+    let carry = if x {
+        let eq = c.icmp_op(op::I_EQUAL, d, a);
+        let eqc = c.m.emit(op::LOGICAL_AND, t, &[eq, cin]);
+        c.m.emit(op::LOGICAL_OR, t, &[lt, eqc])
+    } else {
+        lt
+    };
+    let da = c.ib(op::BITWISE_XOR, d, a);
+    let ab = c.ib(op::BITWISE_XOR, a, b);
+    let nab = c.inot(ab);
+    let vv = c.ib(op::BITWISE_AND, da, nab);
+    let zero = c.kc(0);
+    let v = c.icmp_op(op::S_LESS_THAN, vv, zero);
+    let mut z = c.icmp_op(op::I_EQUAL, d, zero);
+    if x {
+        let oz = c.load_pred(CC_Z, false);
+        z = c.m.emit(op::LOGICAL_AND, t, &[z, oz]);
+    }
+    let n = c.icmp_op(op::S_LESS_THAN, d, zero);
+    c.store_pred(CC_C, carry);
+    c.store_pred(CC_V, v);
+    c.store_pred(CC_Z, z);
+    c.store_pred(CC_N, n);
+    let crate::Operand::Hex(mask) = i.ops[3] else {
+        return bad("IADD3.CCF without its test mask");
+    };
+    let flags = [
+        c.load_pred(CC_Z, false),
+        c.load_pred(CC_N, false),
+        c.load_pred(CC_C, false),
+        c.load_pred(CC_V, false),
+    ];
+    for k in 0..32u8 {
+        if mask >> k & 1 == 0 {
+            continue;
+        }
+        let Some(r) = cc_test(c, k, flags) else {
+            return bad(format!("condition code test {k}"));
+        };
+        c.store_pred(cc_test_pred(k), r);
+    }
+    c.store_dst(&i.ops[0], d)
+}
+
+/// Maxwell's `VMNMX Rd, A, B, C, asel, bsel, op, flags` (no SM86 form): Ryujinx's `Vmnmx`. A and B are each
+/// extended from their select (`VectorSelect`: bytes 0 to 3, halves 4 and 5, the word 6; plus 8 signed), the
+/// maximum (`flags` bit 0) or minimum taken by that signedness (the lowering stops mixed signs), then the
+/// secondary `op` with C: 0 to 3 merge the result's low 16 or 8 bits into C's high half, low half, byte 0 or
+/// byte 2, 4 adds C, 5 and 6 take the minimum or maximum with C, signed where `flags` bit 1 (DFormat) is set.
+pub const VMNMX: &str = "VMNMX";
+
+fn vmnmx(c: &mut Ctx, i: &Inst) -> Res<()> {
+    use crate::spirv::{glsl, op};
+    if !i.mods.is_empty() || i.ops.len() != 8 {
+        return bad("VMNMX form");
+    }
+    let k = |o: &crate::Operand| match *o {
+        crate::Operand::Hex(v) => Ok(v as u32),
+        _ => bad("VMNMX field"),
+    };
+    let (asel, bsel, vop, flags) = (k(&i.ops[4])?, k(&i.ops[5])?, k(&i.ops[6])?, k(&i.ops[7])?);
+    let ext = |c: &mut Ctx, v: u32, sel: u32| -> Res<u32> {
+        let signed = sel & 8 != 0;
+        let (at, w) = match sel & 7 {
+            s @ 0..=3 => (8 * s, 8),
+            s @ 4..=5 => (16 * (s - 4), 16),
+            6 => return Ok(v),
+            _ => return bad("VMNMX select"),
+        };
+        let (o, n) = (c.kc(at), c.kc(w));
+        let u = c.u32t();
+        let opc = if signed {
+            op::BIT_FIELD_S_EXTRACT
+        } else {
+            op::BIT_FIELD_U_EXTRACT
+        };
+        Ok(c.m.emit(opc, u, &[v, o, n]))
+    };
+    let a0 = c.usrc(&i.ops[1])?;
+    let b0 = c.usrc(&i.ops[2])?;
+    let cv = c.usrc(&i.ops[3])?;
+    let a = ext(c, a0, asel)?;
+    let b = ext(c, b0, bsel)?;
+    let u = c.u32t();
+    let signed = asel & 8 != 0;
+    let f = match (flags & 1 != 0, signed) {
+        (true, true) => glsl::S_MAX,
+        (true, false) => glsl::U_MAX,
+        (false, true) => glsl::S_MIN,
+        (false, false) => glsl::U_MIN,
+    };
+    let r = c.ext(u, f, &[a, b]);
+    let ds = flags & 2 != 0;
+    let ins = |c: &mut Ctx, at: u32, w: u32| {
+        let (o, n) = (c.kc(at), c.kc(w));
+        let u = c.u32t();
+        c.m.emit(op::BIT_FIELD_INSERT, u, &[cv, r, o, n])
+    };
+    let out = match vop {
+        0 => ins(c, 16, 16),
+        1 => ins(c, 0, 16),
+        2 => ins(c, 0, 8),
+        3 => ins(c, 16, 8),
+        4 => c.ib(op::I_ADD, r, cv),
+        5 => c.ext(u, if ds { glsl::S_MIN } else { glsl::U_MIN }, &[r, cv]),
+        6 => c.ext(u, if ds { glsl::S_MAX } else { glsl::U_MAX }, &[r, cv]),
+        _ => return bad("VMNMX secondary operation"),
+    };
+    c.store_dst(&i.ops[0], out)
 }
 
 /// The modifiers of Maxwell's `IADD3` that SM86's lacks: the sum of A and B shifted right (`RS`) or left (`LS`)

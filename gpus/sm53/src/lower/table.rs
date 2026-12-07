@@ -72,8 +72,9 @@ pub fn row(op: Op, src: Src) -> Row {
                        predicate other than PT stop; operands equal envydis on every census \
                        word",
         },
-        (Op::Iadd, _) => Row::Exact {
+        (Op::Iadd, _) => Row::Split {
             to: "IADD3",
+            pseudo: "IADD3.CCF",
             evidence: "Ryujinx's EmitIadd adds SrcA and the second source (register, Imm20 \
                        sign-extended, Imm32 or constant), plus the carry flag for .X, and with \
                        .CC sets the carry flag from the unsigned wrap of the sum; SM86 IADD3 of \
@@ -82,9 +83,13 @@ pub fn row(op: Op, src: Src) -> Row {
                        carry out, .X reads it as IADD3.X's carry in. A negated operand (AvgMode \
                        NegA, NegB) is IADD3's negated operand (Ryujinx negates it before the \
                        add); with a carry it stops (the carries differ at -0), as do .PO \
-                       (Ryujinx does not add the one), .SAT, and .CC in a program that reads \
-                       the zero, sign or overflow flag (Ryujinx's SetIaddFlags also sets them; \
-                       the lowering keeps the carry only)",
+                       (Ryujinx does not add the one) and .SAT. In a program that reads the \
+                       zero, sign or overflow flag, .CC is the pseudo-instruction IADD3.CCF, \
+                       which sets all four flags as Ryujinx's SetIaddFlags does (carry d < a, \
+                       with .X d < a or d == a and the carry in; overflow (d ^ a) & ~(a ^ b) \
+                       negative; sign of d; zero of d, with .X and-ed with the zero flag \
+                       before) and computes the program's tests again (sm86 maxwell known \
+                       answers)",
         },
         (Op::Iscadd, _) => Row::Exact {
             to: "LEA",
@@ -122,8 +127,10 @@ pub fn row(op: Op, src: Src) -> Row {
             evidence: "Ryujinx's EmitLdg loads the words of the size (U8, S8, U16, S16, 32, 64, \
                        128 bits) at the 64-bit address of the register pair (.E) plus Imm24 \
                        sign-extended and does not read the cache operation; SM86 LDG.E of the \
-                       same size at [Ra.64+imm] is a weak load of the same bytes. A 32-bit \
-                       address, an RZ base, UB128 and .CV stop",
+                       same size at [Ra.64+imm] is a weak load of the same bytes. Size 7 \
+                       (envydis's u b128, Ryujinx's UB128) loads the same four words as B128 \
+                       (Ryujinx's GetVectorCount); the sm86 maxwell compute known answers run \
+                       every size. A 32-bit address, an RZ base and .CV stop",
         },
         (Op::Stg, _) => Row::Exact {
             to: "STG",
@@ -438,17 +445,123 @@ pub fn row(op: Op, src: Src) -> Row {
                        envydis on every census word",
         },
         (Op::S2r, _) => Row::Split {
-            to: "MOV",
+            to: "S2R, MOV",
             pseudo: "S2R.YDIR",
-            evidence: "the W scale factors (SR_WSCALEFACTOR_XY and _Z) read 1.0 unless the \
-                       viewport scales W, which this runtime never sets; every census vertex \
-                       program reads them in its cull pass only, to test the clip planes \
-                       (inferred from the programs' code, not run on hardware). SR_Y_DIRECTION \
-                       (0x12) is the pseudo-instruction S2R.YDIR: 1.0, or -1.0 where the draw \
-                       negates Y (the 3D window origin's NegateY, Ryujinx's YControl; NVN sets \
-                       it for the lower-left window origin mode; yuzu's EmitYDirection), a \
-                       specialization constant the runtime sets from the device's origin mode \
-                       (Ryujinx itself reads 1.0, a TODO). Other special registers stop",
+            evidence: "the lane id (0), thread ids (0x21 to 0x23), workgroup ids (0x25 to \
+                       0x27) and lane masks (EQ, LT, LE, GT, GE: 0x38 to 0x3c) are SM86 S2R of \
+                       the same register: Ryujinx's S2r reads them as ThreadId, CtaId, the \
+                       subgroup id and masks, envydis names the same numbers (laneid, tid.x, \
+                       ctaid.x, eqmask...), and both warps are 32 lanes (sm86 maxwell compute \
+                       known answers). The W scale factors (SR_WSCALEFACTOR_XY and _Z) read \
+                       1.0 unless the viewport scales W, which this runtime never sets; every \
+                       census vertex program reads them in its cull pass only, to test the \
+                       clip planes (inferred from the programs' code, not run on hardware): \
+                       MOV of 1.0. SR_Y_DIRECTION (0x12) is the pseudo-instruction S2R.YDIR: \
+                       1.0, or -1.0 where the draw negates Y (the 3D window origin's NegateY, \
+                       Ryujinx's YControl; NVN sets it for the lower-left window origin mode; \
+                       yuzu's EmitYDirection), a specialization constant the runtime sets from \
+                       the device's origin mode (Ryujinx itself reads 1.0, a TODO). Other \
+                       special registers stop",
+        },
+        (Op::Vote, _) => Row::Exact {
+            to: "VOTE",
+            evidence: "Ryujinx's Vote writes the vote (ALL, ANY, EQ) of the possibly inverted \
+                       source predicate over the warp's active lanes to VpDest and their \
+                       ballot to Dest (RZ for none); envydis's vote prints the same fields \
+                       (mode at 48, REG_00, PRED45, pred39) and nouveau's emitVOTE writes them \
+                       there; SM86 VOTE Rd, Pd, Ps of the same mode is the same vote over a \
+                       32-lane warp (sm86 maxwell compute known answers)",
+        },
+        (Op::Flo, _) => Row::Exact {
+            to: "FLO",
+            evidence: "Ryujinx's EmitFlo gives the index of the most significant set bit of the \
+                       source, inverted with bit 40 (envydis's inv, nouveau's emitINV(0x28)), \
+                       the signed form's of the first bit that differs from the sign, \
+                       0xffffffff for none, and with .SH (bit 41) 31 less it; SM86 FLO and \
+                       FLO.SH compute the same (sm86 maxwell known answers). .SH of a signed \
+                       source (Ryujinx drops the sign there) and .CC stop",
+        },
+        (Op::Popc, _) => Row::Exact {
+            to: "POPC",
+            evidence: "Ryujinx's EmitPopc counts the set bits of the source, inverted with bit \
+                       40 (envydis's inv, nouveau's emitINV(0x28)); SM86 POPC of the same \
+                       possibly inverted operand counts the same (sm86 maxwell known answers)",
+        },
+        (Op::Lds | Op::Sts, _) => Row::Exact {
+            to: "LDS, STS",
+            evidence: "Ryujinx's EmitLoad and EmitStore read and write shared memory at Ra \
+                       (RZ for none) plus Imm24 sign-extended, of the size (U8, S8, U16, S16, \
+                       32, 64, 128 bits); SM86 LDS and STS of the same size at the same byte \
+                       address do the same (sm86 maxwell compute known answers). LDS.U (bit \
+                       44, envydis's u) marks a warp-uniform address, which Ryujinx does not \
+                       read and which changes no value; a negative address without a \
+                       register stops",
+        },
+        (Op::Atoms, _) => Row::Exact {
+            to: "ATOMS",
+            evidence: "Ryujinx's Atoms applies the operation (ADD, MIN, MAX, INC, DEC, AND, \
+                       OR, XOR, EXCH; nouveau's NV50_IR_SUBOP_ATOM numbers) of the type \
+                       (U32, S32) to the shared word at Ra plus Imm22 words sign-extended \
+                       (nouveau's emitADDR(0x08, 0x1e, 22, 2) keeps the byte offset shifted \
+                       right 2) and returns the old value; SM86 ATOMS of the same operation, \
+                       type and byte address does the same at workgroup scope, INC and DEC as \
+                       PTX's atom defines them (sm86 maxwell compute known answers). The \
+                       64-bit types and SAFEADD stop",
+        },
+        (Op::Atom, _) => Row::Exact {
+            to: "ATOMG",
+            evidence: "Ryujinx's Atom applies the operation to the word at the 64-bit address \
+                       (.E) plus Imm20 sign-extended and returns the old value; nouveau's \
+                       emitATOM numbers the types U32 0, S32 1, U64 2, F32 3, S64 5 and the \
+                       operations as Ryujinx's AtomOp, and envydis's atom reads the same \
+                       fields. SM86 ATOMG.E of the same operation and type at [Ra.64+imm] does \
+                       the same at device scope: ADD, MIN, MAX, AND, OR, XOR, EXCH of every \
+                       integer type, INC and DEC of 32-bit words and ADD.F32.FTZ.RN, as PTX's \
+                       atom defines each (sm86 maxwell compute known answers). Type 4 (F16x2 \
+                       to Ryujinx, B128 to nouveau), a 32-bit address, an RZ base and SAFEADD \
+                       stop",
+        },
+        (Op::Red, _) => Row::Exact {
+            to: "RED",
+            evidence: "Ryujinx's Red is Atom without a result (operation at 23, type at 20, \
+                       data register at 0, as nouveau's emitRED writes them); SM86 RED.E of the \
+                       same operation and type at [Ra.64+imm] (sm86 maxwell compute known \
+                       answers). Ryujinx adds Imm20 unsigned where Atom sign-extends it, so an \
+                       offset with bit 19 set stops, as do the cases ATOM stops",
+        },
+        (Op::AtomCas | Op::AtomsCas, _) => Row::Stop {
+            reason: "compare-and-swap: Ryujinx has no emitter for it, and nouveau's \
+                     handleCasExch says the Maxwell instruction sometimes returns the new \
+                     value instead of the old one, so its result is not settled",
+        },
+        (Op::Bar, _) => Row::Exact {
+            to: "BAR",
+            evidence: "Ryujinx's Bar emits a workgroup barrier for SYNC (BarOp 0); envydis's \
+                       bar reads the barrier id as the immediate at 8 when bit 44 is set (else \
+                       the register) and the thread count as the immediate at 20 when bit 43 \
+                       is set (else the register there), and its sync has bit 39 set, which \
+                       the source predicate PT gives. SM86 BAR.SYNC is the same workgroup \
+                       barrier (sm86 maxwell compute known answers). A thread count, ARV, \
+                       RED, SCAN, SYNCALL and a source predicate other than PT stop",
+        },
+        (Op::Membar, _) => Row::Exact {
+            to: "MEMBAR",
+            evidence: "Ryujinx's Membar is a workgroup memory barrier for CTA and a device one \
+                       for GL, SYS and VC; SM86 MEMBAR of the same scope (CTA, GPU, SYS, VC) \
+                       is the same acquire-release fence in the translator (SYS listed \
+                       inexact as there). An invalidation (Ivall) stops",
+        },
+        (Op::Vmnmx, _) => Row::Pseudo {
+            name: "VMNMX",
+            evidence: "SM86 has no video min/max: a pseudo-instruction of Ryujinx's Vmnmx, the \
+                       maximum (bit 56 set) or minimum of A and B each extended from its \
+                       select (byte, half or word, signed or unsigned; B the register or \
+                       Imm16, sign-extended where its select is signed), then the secondary \
+                       operation with C (merge into C's high or low half, byte 0 or 2, add, \
+                       minimum or maximum signed by DFormat). INFERRED from Ryujinx: envydis \
+                       names the selects and secondary operations but not bit 56. Operands \
+                       of different signedness, .SAT and .CC stop (sm86 maxwell known \
+                       answers)",
         },
         (Op::Votevtg, _) => Row::Exact {
             to: "NOP",

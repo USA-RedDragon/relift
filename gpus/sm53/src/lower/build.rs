@@ -9,7 +9,8 @@
 use relift_gpu_nv::fields::{Cbuf, CbufIndex, Fields, Handle, Tex};
 use relift_gpu_nv::translate::pseudo::{
     CC_ZERO, FCMP as FCMP_OP, FRND_SAT, HADD2_MRG_H0, HADD2_MRG_H1, I2F_IABS, I2F_INEG,
-    I2I_MAXWELL, IPA_MUL, IPA_SAT, MUFU_SAT, RRO_EX2, RRO_SINCOS, XMAD, cc_test_pred,
+    I2I_MAXWELL, IADD_FLAGS, IPA_MUL, IPA_SAT, MUFU_SAT, RRO_EX2, RRO_SINCOS, VMNMX, XMAD,
+    cc_test_pred,
 };
 use relift_gpu_nv::{CBank, Inst as Inst86, Operand, RegMods};
 
@@ -170,7 +171,7 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         (Op::Lop, _) => lop(i),
         (Op::S2r, _) => {
             return Some(match s2r(i) {
-                Ok(p) if p.mnemonic == "S2R" => Lowered::Pseudo(p),
+                Ok(p) if p.has(relift_gpu_nv::translate::pseudo::Y_DIRECTION) => Lowered::Pseudo(p),
                 r => r.map_or_else(Lowered::Stop, Lowered::Exact),
             });
         }
@@ -189,7 +190,12 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         (Op::TxqB, _) => txq(i, true),
         (Op::Ald, _) => ald(i),
         (Op::Ipa, _) => return Some(ipa(i)),
-        (Op::Iadd, _) => iadd(i, f),
+        (Op::Iadd, _) => {
+            return Some(match iadd(i, f) {
+                Ok(p) if p.has(IADD_FLAGS) => Lowered::Pseudo(p),
+                r => r.map_or_else(Lowered::Stop, Lowered::Exact),
+            });
+        }
         (Op::Iscadd, _) => iscadd(i, f),
         (Op::Fcmp, _) => return Some(fcmp(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
         (Op::I2i, _) => return Some(i2i(i, f).map_or_else(Lowered::Stop, Lowered::Pseudo)),
@@ -204,6 +210,17 @@ pub fn lower(i: &Inst, f: Option<&Flow>) -> Option<Lowered> {
         (Op::Stg, _) => stg(i),
         (Op::SustB, _) => sust_b(i),
         (Op::SuredB, _) => sured_b(i),
+        (Op::Vote, _) => vote(i),
+        (Op::Flo, _) => flo(i),
+        (Op::Popc, _) => popc(i),
+        (Op::Lds, _) => shared(i, false),
+        (Op::Sts, _) => shared(i, true),
+        (Op::Atoms, _) => atoms(i),
+        (Op::Atom, _) => atom(i),
+        (Op::Red, _) => red(i),
+        (Op::Bar, _) => bar(i),
+        (Op::Membar, _) => membar(i),
+        (Op::Vmnmx, _) => return Some(vmnmx(i).map_or_else(Lowered::Stop, Lowered::Pseudo)),
         _ => return None,
     };
     Some(r.map_or_else(Lowered::Stop, Lowered::Exact))
@@ -332,7 +349,14 @@ fn iadd(i: &Inst, fl: Option<&Flow>) -> Res {
         None
     };
     if cc_out && fl.is_some_and(|w| w.cc_znv) {
-        return Err(CARRY_WITH_ZNV);
+        // Every flag: the pseudo-instruction `IADD3.CCF` (see `relift_gpu_nv::translate::pseudo::IADD_FLAGS`).
+        let mut p = with(inst(i, "IADD3"), &[IADD_FLAGS, if x { "X" } else { "" }]);
+        p.ops.push(reg(f(i, "Dest")));
+        p.ops.push(reg(f(i, "SrcA")));
+        p.ops.push(int_b(i)?);
+        p.ops
+            .push(Operand::Hex(u64::from(fl.map_or(0, |w| w.cc_tests))));
+        return Ok(p);
     }
     let mut p = if x {
         with(inst(i, "IADD3"), &["X"])
@@ -523,12 +547,18 @@ fn global_addr(i: &Inst) -> Result<Operand, &'static str> {
 
 /// `LDG.E Rd, [Ra+imm]`: SM86 `LDG.E Rd, [Ra.64+imm]` of the same size, a
 /// weak load. Ryujinx's EmitLdg loads each word of the size at the address
-/// and does not read the cache operation; `.CV` (volatile) stops.
+/// and does not read the cache operation; `.CV` (volatile) stops. Size 7
+/// (envydis's `u b128`, Ryujinx's `UB128`) loads the same four words as
+/// `B128` (Ryujinx's `GetVectorCount` gives both 4).
 fn ldg(i: &Inst) -> Res {
     if f(i, "CacheOp") == 3 {
         return Err("LDG.CV");
     }
-    let mut p = with(inst(i, "LDG"), &["E", ls_size(f(i, "LsSize"))?]);
+    let size = match f(i, "LsSize") {
+        7 => "128",
+        s => ls_size(s)?,
+    };
+    let mut p = with(inst(i, "LDG"), &["E", size]);
     p.ops.push(reg(f(i, "Dest")));
     p.ops.push(global_addr(i)?);
     Ok(p)
@@ -2253,9 +2283,37 @@ const WSCALE_Z: u64 = 31;
 /// `SR_Y_DIRECTION`, 1.0 or -1.0 by the draw's window origin (envydis's special register 0x12).
 const Y_DIRECTION_SR: u64 = 0x12;
 
+/// The SM86 name of a Maxwell special register that both read the same way (Ryujinx's `SReg` numbers, envydis's
+/// `sreg` names): the lane, the thread and workgroup ids and the lane masks. A warp is 32 lanes on both, so the
+/// lane id and masks are the same bits.
+fn sreg86(n: u64) -> Option<&'static str> {
+    Some(match n {
+        0 => "SR_LANEID",
+        33 => "SR_TID.X",
+        34 => "SR_TID.Y",
+        35 => "SR_TID.Z",
+        37 => "SR_CTAID.X",
+        38 => "SR_CTAID.Y",
+        39 => "SR_CTAID.Z",
+        56 => "SR_EQMASK",
+        57 => "SR_LTMASK",
+        58 => "SR_LEMASK",
+        59 => "SR_GTMASK",
+        60 => "SR_GEMASK",
+        _ => return None,
+    })
+}
+
 /// `S2R` of a W scale factor: `MOV` of 1.0; of `SR_Y_DIRECTION` the pseudo-instruction `S2R.YDIR` (see
-/// `relift_gpu_nv::translate::pseudo::Y_DIRECTION`). Other registers stop.
+/// `relift_gpu_nv::translate::pseudo::Y_DIRECTION`); of the lane, thread and workgroup ids and the lane masks
+/// SM86 `S2R` of the same register ([`sreg86`]). Other registers stop.
 fn s2r(i: &Inst) -> Res {
+    if let Some(name) = sreg86(f(i, "SReg")) {
+        let mut p = inst(i, "S2R");
+        p.ops.push(reg(f(i, "Dest")));
+        p.ops.push(Operand::Sym(name.into()));
+        return Ok(p);
+    }
     if f(i, "SReg") == Y_DIRECTION_SR {
         let mut p = with(
             inst(i, "S2R"),
@@ -2472,5 +2530,311 @@ fn local(i: &Inst, store: bool) -> Res {
         p.ops.push(reg(f(i, "Dest")));
         p.ops.push(Operand::Sym(addr));
     }
+    Ok(p)
+}
+
+/// A scratch (local or shared) byte address `[Ra+off]` in SM86's spelling, RZ for no register; `None` for a
+/// negative address with no register.
+fn scratch_addr(ra: u64, off: i64) -> Option<String> {
+    Some(match (ra, off) {
+        (RZ, o) if o < 0 => return None,
+        (RZ, o) => format!("[{o:#x}]"),
+        (r, 0) => format!("[R{r}]"),
+        (r, o) if o < 0 => format!("[R{r}-{:#x}]", -o),
+        (r, o) => format!("[R{r}+{o:#x}]"),
+    })
+}
+
+/// `v`, `bits` wide, sign-extended.
+fn sext(v: u64, bits: u32) -> i64 {
+    let s = 64 - bits;
+    ((v << s) as i64) >> s
+}
+
+/// `VOTE.mode Rd, Pd, Ps`: SM86 `VOTE` of the same mode (ALL, ANY, EQ) and operands. Ryujinx's Vote writes the
+/// vote of the (possibly inverted) source predicate over the warp's active lanes to `VpDest` and their ballot to
+/// `Dest` (RZ for none); envydis's `vote` prints the same fields (mode at 48, REG_00, PRED45, pred39), and SM86
+/// VOTE reads them so too. A warp is 32 lanes on both.
+fn vote(i: &Inst) -> Res {
+    let mode = match f(i, "VoteMode") {
+        0 => "ALL",
+        1 => "ANY",
+        2 => "EQ",
+        _ => return Err("VOTE with an invalid mode"),
+    };
+    let mut p = with(inst(i, "VOTE"), &[mode]);
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(pred(f(i, "VpDest"), false));
+    p.ops.push(pred(f(i, "SrcPred"), f(i, "SrcPredInv") != 0));
+    Ok(p)
+}
+
+/// The integer source of `FLO` and `POPC`: register, Imm20 sign-extended or constant, inverted with `NegB`
+/// (bit 40: envydis's `inv`, nouveau's `emitINV(0x28)`, Ryujinx's `BitwiseNot`).
+fn inverted_b(i: &Inst) -> Result<Operand, &'static str> {
+    let inv = f(i, "NegB") != 0;
+    Ok(match int_b(i)? {
+        Operand::Reg(n, m) => Operand::Reg(n, RegMods { not: inv, ..m }),
+        Operand::Hex(v) if inv => Operand::Hex(!v & 0xffff_ffff),
+        Operand::CBuf {
+            bank,
+            index,
+            offset,
+            mods,
+            space,
+        } => Operand::CBuf {
+            bank,
+            index,
+            offset,
+            mods: RegMods { not: inv, ..mods },
+            space,
+        },
+        o => o,
+    })
+}
+
+/// `FLO Rd, B`: SM86 `FLO` of the same signedness and `.SH`. Ryujinx's EmitFlo gives the index of the most
+/// significant set bit (signed: of the first bit that differs from the sign, GLSL's findMSB) and 0xffffffff for
+/// none, and with `.SH` 31 less it (FindLSB of the reversed bits), as the SM86 translator's FLO. `.SH` of a signed
+/// source (Ryujinx ignores the sign there) and `.CC` stop.
+fn flo(i: &Inst) -> Res {
+    if f(i, "WriteCC") != 0 {
+        return Err("FLO with the condition code");
+    }
+    let signed = f(i, "Signed") != 0;
+    let sh = f(i, "Sh") != 0;
+    if signed && sh {
+        return Err("FLO.SH of a signed source");
+    }
+    let mut p = with(
+        inst(i, "FLO"),
+        &[if signed { "" } else { "U32" }, if sh { "SH" } else { "" }],
+    );
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(inverted_b(i)?);
+    Ok(p)
+}
+
+/// `POPC Rd, B`: SM86 `POPC` of the same (possibly inverted) source, Ryujinx's EmitPopc (bit count of B, of ~B
+/// with `NegB`).
+fn popc(i: &Inst) -> Res {
+    let mut p = inst(i, "POPC");
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(inverted_b(i)?);
+    Ok(p)
+}
+
+/// `LDS Rd, [Ra+imm]` and `STS [Ra+imm], Rd`: SM86 `LDS` and `STS` of the same size (U8, S8, U16, S16, 32, 64,
+/// 128 bits) at the same shared byte address, Ra (RZ for none) plus Imm24 sign-extended, as Ryujinx's EmitLoad and
+/// EmitStore read and write shared memory. `LDS.U` (bit 44, envydis's `u`) is a hint of a warp-uniform address
+/// that Ryujinx does not read; it changes no value.
+fn shared(i: &Inst, store: bool) -> Res {
+    let size = ls_size(f(i, "LsSize"))?;
+    let Some(addr) = scratch_addr(f(i, "SrcA"), sext(f(i, "Imm24"), 24)) else {
+        return Err("shared access at a negative address");
+    };
+    let mut p = with(inst(i, if store { "STS" } else { "LDS" }), &[size]);
+    if store {
+        p.ops.push(Operand::Sym(addr));
+        p.ops.push(reg(f(i, "Dest")));
+    } else {
+        p.ops.push(reg(f(i, "Dest")));
+        p.ops.push(Operand::Sym(addr));
+    }
+    Ok(p)
+}
+
+/// SM86's name of a Maxwell atomic operation (Ryujinx's `AtomOp`, nouveau's `NV50_IR_SUBOP_ATOM_*` numbers):
+/// ADD, MIN, MAX, INC, DEC, AND, OR, XOR, EXCH. `SAFEADD` (10) and the unnamed codes stop.
+fn atom_op(v: u64) -> Result<&'static str, &'static str> {
+    Ok(match v {
+        0 => "ADD",
+        1 => "MIN",
+        2 => "MAX",
+        3 => "INC",
+        4 => "DEC",
+        5 => "AND",
+        6 => "OR",
+        7 => "XOR",
+        8 => "EXCH",
+        _ => return Err("an atomic operation SM86 does not have (SAFEADD or an unnamed code)"),
+    })
+}
+
+/// SM86's type modifier of a Maxwell global atomic's `AtomSize` (Ryujinx's names; nouveau's `emitATOM` numbers
+/// U32 0, S32 1, U64 2, F32 3, S64 5 the same): none, S32, 64, F32.FTZ.RN, S64, with the operations each type
+/// has in PTX's `atom` (INC and DEC only on 32-bit words, the float only ADD). Type 4 is F16x2 to Ryujinx and
+/// B128 to nouveau: it stops.
+fn atom_type(size: u64, op: &str) -> Result<&'static str, &'static str> {
+    let ty = match size {
+        0 => "",
+        1 => "S32",
+        2 => "64",
+        3 => "F32.FTZ.RN",
+        5 => "S64",
+        _ => return Err("an atomic type the sources disagree on (F16x2 or B128)"),
+    };
+    match (ty, op) {
+        ("F32.FTZ.RN", "ADD") => Ok(ty),
+        ("F32.FTZ.RN", _) => Err("a float atomic other than ADD"),
+        ("64" | "S64", "INC" | "DEC") => Err("a 64-bit atomic INC or DEC"),
+        _ => Ok(ty),
+    }
+}
+
+/// The SM86 address `[Ra.64+off]` of a Maxwell global atomic: a 64-bit register pair (`.E`) plus `off`. A 32-bit
+/// address and an RZ base stop.
+fn atom_addr(i: &Inst, off: i64) -> Result<Operand, &'static str> {
+    if f(i, "E") == 0 {
+        return Err("global atomic through a 32-bit address");
+    }
+    let ra = f(i, "SrcA");
+    if ra == RZ {
+        return Err("global atomic at an absolute address");
+    }
+    Ok(Operand::Sym(match off {
+        0 => format!("[R{ra}.64]"),
+        o if o < 0 => format!("[R{ra}.64-{:#x}]", -o),
+        o => format!("[R{ra}.64+{o:#x}]"),
+    }))
+}
+
+/// `ATOM.E.op.type Rd, [Ra+imm], Rb`: SM86 `ATOMG.E.op.type.STRONG.GPU PT, Rd, [Ra.64+imm], Rb`. Ryujinx's Atom
+/// applies the operation to the word at the 64-bit address plus Imm20 sign-extended and returns the old value;
+/// nouveau's `emitATOM` and envydis's `atom` name the same fields. Both run at device scope (the translator's
+/// global atomics). PTX's `atom` defines each operation the same on both (INC: old >= b ? 0 : old + 1, DEC:
+/// old == 0 || old > b ? b : old - 1).
+fn atom(i: &Inst) -> Res {
+    let op = atom_op(f(i, "Op"))?;
+    let ty = atom_type(f(i, "Size"), op)?;
+    let mut p = with(inst(i, "ATOMG"), &["E", op, ty, "STRONG.GPU"]);
+    p.ops.push(pred(PT, false));
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(atom_addr(i, sext(f(i, "Imm20"), 20))?);
+    p.ops.push(reg(f(i, "SrcB")));
+    Ok(p)
+}
+
+/// `RED.E.op.type [Ra+imm], Rb`: SM86 `RED.E.op.type.STRONG.GPU [Ra.64+imm], Rb`, the atomic without its result
+/// (Ryujinx's Red; nouveau's `emitRED`: operation at 23, type at 20, data register at 0, as Ryujinx's fields).
+/// Ryujinx adds Imm20 unsigned where Atom sign-extends it, so an offset with bit 19 set stops.
+fn red(i: &Inst) -> Res {
+    let op = atom_op(f(i, "RedOp"))?;
+    let ty = atom_type(f(i, "RedSize"), op)?;
+    let imm = f(i, "Imm20");
+    if imm & 0x8_0000 != 0 {
+        return Err("RED with an offset the sources read differently (bit 19 set)");
+    }
+    let mut p = with(inst(i, "RED"), &["E", op, ty, "STRONG.GPU"]);
+    p.ops.push(atom_addr(i, imm as i64)?);
+    p.ops.push(reg(f(i, "SrcB")));
+    Ok(p)
+}
+
+/// `ATOMS.op.type Rd, [Ra+imm], Rb`: SM86 `ATOMS.op.type Rd, [Ra+imm*4], Rb`. Ryujinx's Atoms addresses the shared
+/// word at Ra plus Imm22 words (sign-extended; nouveau's `emitADDR(0x08, 0x1e, 22, 2)` stores the byte offset
+/// shifted right 2) and applies the operation at workgroup scope, as the translator's ATOMS does. The 64-bit
+/// types stop (the translator has no 64-bit shared atomic).
+fn atoms(i: &Inst) -> Res {
+    let op = atom_op(f(i, "AtomOp"))?;
+    let ty = match f(i, "AtomsSize") {
+        0 => "",
+        1 => "S32",
+        _ => return Err("a 64-bit shared atomic"),
+    };
+    let Some(addr) = scratch_addr(f(i, "SrcA"), 4 * sext(f(i, "Imm22"), 22)) else {
+        return Err("shared atomic at a negative address");
+    };
+    let mut p = with(inst(i, "ATOMS"), &[op, ty]);
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(Operand::Sym(addr));
+    p.ops.push(reg(f(i, "SrcB")));
+    Ok(p)
+}
+
+/// `BAR.SYNC a`: SM86 `BAR.SYNC a`, a barrier of the whole workgroup (Ryujinx's Bar; the translator's BAR). The
+/// barrier id is the immediate at 8 when bit 44 is set (Ryujinx's AFixBar, envydis's `U08_08`), else the register
+/// SrcA; the thread count is the immediate at 20 when bit 43 is set (BFixBar, envydis's `U12_20`), else the
+/// register there, RZ for none. envydis's `sync` is BarOp 0 with bit 39 set, which the source predicate PT gives.
+/// A thread count, the other operations (ARV, RED, SCAN, SYNCALL) and a source predicate other than PT stop.
+fn bar(i: &Inst) -> Res {
+    if f(i, "BarOp") != 0 || f(i, "BarRedOp") != 0 {
+        return Err("BAR other than SYNC");
+    }
+    if f(i, "SrcPred") != PT || f(i, "SrcPredInv") != 0 {
+        return Err("BAR with a source predicate");
+    }
+    if f(i, "BFixBar") != 0 || (f(i, "Imm12") & 0xff) != RZ {
+        return Err("BAR with a thread count");
+    }
+    let mut p = with(inst(i, "BAR"), &["SYNC"]);
+    p.ops.push(if f(i, "AFixBar") != 0 {
+        Operand::Hex(f(i, "SrcA"))
+    } else {
+        reg(f(i, "SrcA"))
+    });
+    Ok(p)
+}
+
+/// `MEMBAR.scope`: SM86 `MEMBAR` of the same scope (CTA, GL as GPU, SYS, VC), an acquire-release fence as
+/// Ryujinx's Membar (GroupMemoryBarrier for CTA, MemoryBarrier otherwise). An invalidation (`Ivall`) stops.
+fn membar(i: &Inst) -> Res {
+    if f(i, "Ivall") != 0 {
+        return Err("MEMBAR with a cache invalidation");
+    }
+    let scope = match f(i, "Membar") {
+        0 => "CTA",
+        1 => "GPU",
+        2 => "SYS",
+        _ => "VC",
+    };
+    Ok(with(inst(i, "MEMBAR"), &[scope]))
+}
+
+/// `VMNMX Rd, A, B, C`: the pseudo-instruction `VMNMX Rd, A, B, C, asel, bsel, op, flags` (see
+/// `relift_gpu_nv::translate::pseudo::VMNMX`): Ryujinx's Vmnmx extends the selected byte, half or word of A and of
+/// B (BVideo: the register, else Imm16, sign-extended where B's select is signed), takes their maximum with
+/// bit 56 (Ryujinx's `Mn`; set gives the maximum) or minimum, then applies the secondary operation with C (ACC,
+/// MIN, MAX, signed by DFormat, or a merge into C). `flags` bit 0 is the maximum, bit 1 DFormat. A and B of
+/// different signedness (Ryujinx's own reasoning there is unchecked), `.SAT`, `.CC` and the eighth secondary
+/// operation stop. INFERRED from Ryujinx: envydis names the selects and secondary operations but not bit 56.
+fn vmnmx(i: &Inst) -> Res {
+    if f(i, "Sat") != 0 || f(i, "WriteCC") != 0 {
+        return Err("VMNMX with .SAT or the condition code");
+    }
+    let (asel, bsel, vop) = (f(i, "ASelect"), f(i, "BSelect"), f(i, "VideoOp"));
+    if asel & 8 != bsel & 8 {
+        return Err("VMNMX of a signed and an unsigned operand");
+    }
+    if vop > 6 {
+        return Err("VMNMX with an unnamed secondary operation");
+    }
+    if matches!(asel & 7, 7) || matches!(bsel & 7, 7) {
+        return Err("VMNMX with an invalid select");
+    }
+    let b = if f(i, "BVideo") != 0 {
+        reg(f(i, "SrcB"))
+    } else {
+        let v = f(i, "Imm16");
+        Operand::Hex(if bsel & 8 != 0 {
+            (sext(v, 16) as u64) & 0xffff_ffff
+        } else {
+            v
+        })
+    };
+    let flags = u64::from(f(i, "Mn") != 0) | (u64::from(f(i, "DFormat") != 0) << 1);
+    let mut p = inst(i, VMNMX);
+    p.ops.push(reg(f(i, "Dest")));
+    p.ops.push(reg(f(i, "SrcA")));
+    p.ops.push(b);
+    p.ops.push(reg(f(i, "SrcC")));
+    p.ops.push(Operand::Hex(asel));
+    p.ops.push(Operand::Hex(if f(i, "BVideo") != 0 {
+        bsel
+    } else {
+        6 | (bsel & 8)
+    }));
+    p.ops.push(Operand::Hex(vop));
+    p.ops.push(Operand::Hex(flags));
     Ok(p)
 }
