@@ -129,7 +129,10 @@ static void cv_init(void)
         return;
     pthread_condattr_t a;
     pthread_condattr_init(&a);
+#if !defined(__APPLE__)
+    /* macOS has no condition-variable clock: its timed waits are relative (block() below). */
     pthread_condattr_setclock(&a, CLOCK_MONOTONIC);
+#endif
     pthread_cond_init(&g_cv, &a);
     g_cv_ready = 1;
 }
@@ -223,8 +226,15 @@ static void block(wthr *t, uint64_t until)
     core_release(t);
     t->st = ST_WAIT;
     if (until) {
+#if defined(__APPLE__)
+        uint64_t now = now_ns();
+        uint64_t rel = until > now ? until - now : 0;
+        struct timespec ts = {(time_t)(rel / 1000000000ull), (long)(rel % 1000000000ull)};
+        pthread_cond_timedwait_relative_np(&g_cv, &g_lock, &ts);
+#else
         struct timespec ts = {(time_t)(until / 1000000000ull), (long)(until % 1000000000ull)};
         pthread_cond_timedwait(&g_cv, &g_lock, &ts);
+#endif
     } else {
         pthread_cond_wait(&g_cv, &g_lock);
     }

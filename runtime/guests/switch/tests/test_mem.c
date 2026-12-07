@@ -747,7 +747,11 @@ TEST(code_memory_views_share_bytes_and_the_slave_is_run_time_code)
 {
     rl_ctx *c = t_boot(NULL);
     uint64_t heap = t_heap(c, 0x200000);
-    uint64_t src = heap + 0x20000, size = 0x2000;
+    /* Two host pages at a host-page boundary: with 16 KiB host pages (macOS, RELIFT_HOST_PAGE) a smaller range
+     * shares its host page with guest pages that stay readable, and the borrowed source is only unreadable
+     * when the host page holds nothing else. */
+    const uint64_t hp = hos.vm.host_page;
+    uint64_t src = (heap + 0x20000 + hp - 1) & ~(hp - 1), size = 2 * hp;
     t_mem()[src + 5] = 0x5A;
     CHECK_EQ(t_svc(c, 0x4B, 0, src, size, 0, 0, 0), 0);
     uint32_t h = (uint32_t)c->x[1];
@@ -760,8 +764,8 @@ TEST(code_memory_views_share_bytes_and_the_slave_is_run_time_code)
     CHECK_EQ(t_svc(c, 0x4C, h, 1, rx, size, HOS_PERM_R | HOS_PERM_X, 0), 0);
     CHECK_EQ(t_mem()[rw + 5], 0x5A);
     CHECK_EQ(t_mem()[rx + 5], 0x5A);
-    CHECK(!t_write(rw + 0x1000, 0x77).faulted);
-    CHECK_EQ(t_mem()[rx + 0x1000], 0x77);
+    CHECK(!t_write(rw + hp, 0x77).faulted);
+    CHECK_EQ(t_mem()[rx + hp], 0x77);
     CHECK(t_write(rx, 1).faulted);
     rl_cw_page p = rl_cw_query(rx);
     CHECK_EQ(p.kind, RL_CW_RUN);
@@ -774,6 +778,6 @@ TEST(code_memory_views_share_bytes_and_the_slave_is_run_time_code)
     CHECK_EQ(t_svc(c, 0x4C, h, 2, rw, size, 0, 0), 0);
     CHECK_EQ(t_svc(c, SVC_CLOSE_HANDLE, h, 0, 0, 0, 0, 0), 0);
     CHECK(!t_read(src).faulted);
-    CHECK_EQ(t_mem()[src + 0x1000], 0x77);
+    CHECK_EQ(t_mem()[src + hp], 0x77);
     CHECK_EQ(t_mem()[src + 5], 0x5A);
 }
