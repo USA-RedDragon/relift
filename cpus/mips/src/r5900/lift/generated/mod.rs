@@ -1,6 +1,7 @@
 //! The generator's output (`cpus/mips/gen`), one file per template class.
 
 mod cop1;
+mod cop2;
 mod int;
 mod mmi;
 
@@ -12,4 +13,5 @@ pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
     int::template(enc)
         .or_else(|| mmi::template(enc))
         .or_else(|| cop1::template(enc))
+        .or_else(|| cop2::template(enc))
 }

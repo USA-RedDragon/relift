@@ -52,7 +52,7 @@ pub static R5900: Profile = Profile {
     name: "r5900",
     title: "R5900",
     module: "crate::r5900",
-    classes: &["int", "mmi", "cop1"],
+    classes: &["int", "mmi", "cop1", "cop2"],
     mnemonics: R5900_MNEMONICS,
     has_slot: |n| r5900::regs::slot(n).is_some(),
 };
@@ -252,8 +252,8 @@ const R3000A_MNEMONICS: Mnemonics = &[
 /// The R5900 table: MIPS III without the 64-bit multiply and divide, LL
 /// and SC, plus MOVN, MOVZ, PREF, the three-operand MULT and MULTU, and
 /// the MMI with the second pipeline and SA (`r5900-mmi.sail`) and the
-/// non-IEEE FPU (`r5900-fpu.sail`). Only the `int`, `mmi` and `cop1`
-/// classes are generated so far.
+/// non-IEEE FPU (`r5900-fpu.sail`) and VU0 macro mode (`vu.sail`). Only
+/// the `int`, `mmi`, `cop1` and `cop2` classes are generated so far.
 const R5900_MNEMONICS: Mnemonics = &[
     ("DADDIU", &["DADDIU"], "int"),
     ("DADDU", &["DADDU"], "int"),
@@ -472,4 +472,39 @@ const R5900_MNEMONICS: Mnemonics = &[
         "cop1",
     ),
     ("EE_COP1_W", &["CVT.S.W"], "cop1"),
+    ("VU_Move", &["QMFC2", "CFC2", "QMTC2", "CTC2"], "cop2"),
+    ("VU_BC", &["BC2F", "BC2T", "BC2FL", "BC2TL"], "branch"),
+    ("VU_Mem", &["LQC2", "SQC2"], "ldst"),
+    (
+        "VU_Int",
+        &["VIADD", "VISUB", "VIADDI", "VIAND", "VIOR"],
+        "cop2",
+    ),
+    ("VU_Call", &["VCALLMS", "VCALLMSR"], "cop2"),
+    (
+        "VU_S1",
+        &[
+            "VADDx", "VADDy", "VADDz", "VADDw", "VSUBx", "VSUBy", "VSUBz", "VSUBw", "VMADDx",
+            "VMADDy", "VMADDz", "VMADDw", "VMSUBx", "VMSUBy", "VMSUBz", "VMSUBw", "VMAXx", "VMAXy",
+            "VMAXz", "VMAXw", "VMINIx", "VMINIy", "VMINIz", "VMINIw", "VMULx", "VMULy", "VMULz",
+            "VMULw", "VMULq", "VMAXi", "VMULi", "VMINIi", "VADDq", "VMADDq", "VADDi", "VMADDi",
+            "VSUBq", "VMSUBq", "VSUBi", "VMSUBi", "VADD", "VMADD", "VMUL", "VMAX", "VSUB", "VMSUB",
+            "VOPMSUB", "VMINI",
+        ],
+        "cop2",
+    ),
+    (
+        "VU_S2",
+        &[
+            "VADDAx", "VADDAy", "VADDAz", "VADDAw", "VSUBAx", "VSUBAy", "VSUBAz", "VSUBAw",
+            "VMADDAx", "VMADDAy", "VMADDAz", "VMADDAw", "VMSUBAx", "VMSUBAy", "VMSUBAz", "VMSUBAw",
+            "VITOF0", "VITOF4", "VITOF12", "VITOF15", "VFTOI0", "VFTOI4", "VFTOI12", "VFTOI15",
+            "VMULAx", "VMULAy", "VMULAz", "VMULAw", "VMULAq", "VABS", "VMULAi", "VCLIPw", "VADDAq",
+            "VMADDAq", "VADDAi", "VMADDAi", "VSUBAq", "VMSUBAq", "VSUBAi", "VMSUBAi", "VADDA",
+            "VMADDA", "VMULA", "VSUBA", "VMSUBA", "VOPMULA", "VNOP", "VMOVE", "VMR32", "VLQI",
+            "VSQI", "VLQD", "VSQD", "VDIV", "VSQRT", "VRSQRT", "VWAITQ", "VMTIR", "VMFIR", "VILWR",
+            "VISWR", "VRNEXT", "VRGET", "VRINIT", "VRXOR",
+        ],
+        "cop2",
+    ),
 ];
