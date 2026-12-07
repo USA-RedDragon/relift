@@ -92,6 +92,14 @@ pub const LOAD_IF: &str = "x86.load_if";
 /// can only use it to measure time, never to know a fixed value).
 pub const RDTSC: &str = "x86.rdtsc";
 
+/// The intrinsic of `SGDT` and `SIDT` in 64-bit mode: `x86.desc(which)`
+/// gives the descriptor-table register `which` (0 GDTR, 1 IDTR) as user
+/// code reads it, the limit in bits 15:0 and the base in bits 79:16. What a
+/// user process sees is the guest system's choice (UMIP emulation on Linux,
+/// a CPU number in the IDT limit on macOS), so the runtime's guest layer
+/// sets it.
+pub const DESC: &str = "x86.desc";
+
 /// The intrinsic of `CPUID`: `x86.cpuid(leaf, subleaf, reg)` gives register
 /// `reg` (0 EAX, 1 EBX, 2 ECX, 3 EDX) of the answer the runtime reports for
 /// the leaf, the same on every host so a lifted program sees one CPU.

@@ -170,6 +170,12 @@ uint64_t rl_x64_pad_resume(rl_ctx *c, uint8_t *mem)
     return RL_PENDING;
 }
 
+static rl_u128 (*g_desc)(unsigned which);
+
+void rl_x64_set_desc_hook(rl_u128 (*hook)(unsigned which)) { g_desc = hook; }
+
+rl_u128 rl_x64_desc(unsigned which) { return g_desc ? g_desc(which) : 0; }
+
 uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem)
 {
     rl_fn h = g_miss ? g_miss(c, c->pc) : NULL;
