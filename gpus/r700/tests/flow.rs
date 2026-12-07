@@ -570,6 +570,62 @@ fn refused() {
     assert!(relift_gpu_r700::translate(&p, &kat_options(Stage::Vertex)).is_err());
 }
 
+/// The two lowerings: a program whose CF graph is structured becomes
+/// SPIR-V selections and loops (and `run` checks it against the dispatch
+/// loop); a subroutine that pushes the stack (here an if inside it,
+/// ALU_PUSH_BEFORE then ALU_POP_AFTER) keeps the dispatch loop, since its
+/// RETURN pops whatever entry is on top (§3.7.6). R1.x = c1.x when c0.x >
+/// c0.y; R1.y = c1.y after the RETURN in every case.
+#[test]
+fn flow_paths() {
+    use relift_gpu_r700::{FlowPath, flow_path};
+    let w = assemble_eop(
+        &[
+            Cf::Flow(F {
+                inst: CALL,
+                addr: 3,
+                call_count: 1,
+                ..F::default()
+            }),
+            Cf::Alu(vec![group(vec![op2(MOV, 1, 1, c1(1), S::default())])]),
+            exp(1, 0, 0),
+            Cf::AluAs(
+                ALU_PUSH_BEFORE,
+                vec![group(vec![
+                    op2(PRED_SETGT, 2, 0, c(0), c(1)).upd_exec().nowrite(),
+                ])],
+            ),
+            Cf::AluAs(
+                ALU_POP_AFTER,
+                vec![group(vec![op2(MOV, 1, 0, c1(0), S::default())])],
+            ),
+            fl(RETURN, 0),
+        ],
+        2,
+    );
+    let p = relift_gpu_r700::decode(&w).unwrap();
+    assert_eq!(flow_path(&p), FlowPath::Dispatch);
+    let c1v = [A1, A2, 0, 0];
+    assert_eq!(run_vs(&w, [TWO, ONE, 0, 0], c1v, vec![])[0], [A1, A2, 0, 0]);
+    assert_eq!(run_vs(&w, [ONE, TWO, 0, 0], c1v, vec![])[0], [0, A2, 0, 0]);
+    // The same if in the main program is structured.
+    let w = assemble(&[
+        Cf::AluAs(
+            ALU_PUSH_BEFORE,
+            vec![group(vec![
+                op2(PRED_SETGT, 2, 0, c(0), c(1)).upd_exec().nowrite(),
+            ])],
+        ),
+        Cf::AluAs(
+            ALU_POP_AFTER,
+            vec![group(vec![op2(MOV, 1, 0, c1(0), S::default())])],
+        ),
+        exp(1, 0, 0),
+    ]);
+    let p = relift_gpu_r700::decode(&w).unwrap();
+    assert_eq!(flow_path(&p), FlowPath::Structured);
+}
+
 /// Nested DX9 loops: relative addressing uses the innermost loop's aL and
 /// the outer loop's comes back when the inner loop exits (§3.7.3; LOOP_END
 /// pops the loop state). Outer: 2 iterations, aL = 0, 1; inner: 3
