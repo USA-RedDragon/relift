@@ -49,3 +49,4 @@ RtlUnwind role:unwind
 RtlCaptureContext role:capture
 # coverage: windows/runtime ldr.getproc-role
 GetProcAddress role:getproc
+AddVectoredExceptionHandler role:veh

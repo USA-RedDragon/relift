@@ -44,6 +44,8 @@ pub enum Role {
     Capture,
     /// GetProcAddress.
     GetProc,
+    /// AddVectoredExceptionHandler: the runtime's own handler stays first.
+    Veh,
 }
 
 impl Role {
@@ -53,6 +55,7 @@ impl Role {
             Role::Unwind => 1,
             Role::Capture => 2,
             Role::GetProc => 3,
+            Role::Veh => 4,
         }
     }
 }
@@ -112,6 +115,7 @@ pub fn parse_callbacks(text: &str) -> Result<Vec<Func>, String> {
                         Some("unwind") => Role::Unwind,
                         Some("capture") => Role::Capture,
                         Some("getproc") => Role::GetProc,
+                        Some("veh") => Role::Veh,
                         _ => return Err(bad()),
                     };
                     None
@@ -285,7 +289,7 @@ mod tests {
     #[test]
     fn the_callback_table_reads_every_item_kind() {
         let f = parse_callbacks(
-            "# c\nqsort arg:3\nRegisterClassExW field:0:8\n_initterm array:0:1\nSetWindowLongPtrW argif:2:1:-4\nRtlUnwindEx role:unwind\n",
+            "# c\nqsort arg:3\nRegisterClassExW field:0:8\n_initterm array:0:1\nSetWindowLongPtrW argif:2:1:-4\nRtlUnwindEx role:unwind\nAddVectoredExceptionHandler arg:1\nAddVectoredExceptionHandler role:veh\n",
         )
         .expect("reads");
         let by: BTreeMap<_, _> = f.iter().map(|f| (f.name.as_str(), f)).collect();
@@ -300,6 +304,11 @@ mod tests {
             vec![Callback::ArgIf(2, 1, -4)]
         );
         assert_eq!(by["RtlUnwindEx"].role, Role::Unwind);
+        assert_eq!(by["AddVectoredExceptionHandler"].role, Role::Veh);
+        assert_eq!(
+            by["AddVectoredExceptionHandler"].callbacks,
+            [Callback::Arg(1)]
+        );
         assert!(parse_callbacks("x what:1").is_err());
     }
 
