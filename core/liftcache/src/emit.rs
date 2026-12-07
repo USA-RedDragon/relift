@@ -23,6 +23,9 @@ const MAGIC: &[u8; 4] = b"RLES";
 const FORMAT: u32 = 1;
 const INDEX: &str = "index.zst";
 const WORKERS: usize = 8;
+/// Frames held waiting for a worker: one, so the C of the window being
+/// filled and of one more is all a build keeps for the store.
+const QUEUED: usize = 1;
 
 /// One frame of an index.
 struct Frame {
@@ -48,7 +51,7 @@ struct Job {
     content: Vec<Vec<u8>>,
 }
 
-/// The frames waiting to be compressed: at most [`WORKERS`], so a build
+/// The frames waiting to be compressed: at most [`QUEUED`], so a build
 /// that emits faster than it compresses holds a bounded amount of C.
 struct Queue {
     state: Mutex<(VecDeque<Job>, bool)>,
@@ -67,7 +70,7 @@ impl Queue {
 
     fn push(&self, job: Job) {
         let mut st = lock(&self.state);
-        while st.0.len() >= WORKERS {
+        while st.0.len() >= QUEUED {
             st = self.room.wait(st).unwrap_or_else(PoisonError::into_inner);
         }
         st.0.push_back(job);
