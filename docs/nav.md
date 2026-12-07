@@ -35,6 +35,8 @@ This page lists the pages of the docs site in reading order, by section; the sit
   - [Control bridge](reference/control.md)
   - [Runtime ABI contract](abi.md)
   - [The IR](reference/ir.md)
+  - [Spec coverage](reference/coverage.md)
+  - [Coverage table format](coverage/README.md)
   - [ARM64 CPU](../cpus/arm64/README.md)
   - [ARMv4T CPU](../cpus/arm32/README.md)
   - [SM83 CPU](../cpus/sm83/README.md)

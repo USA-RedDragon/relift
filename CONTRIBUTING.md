@@ -121,8 +121,8 @@ The docs site builds from the README, the `docs` folder and the `README.md` of e
 Facts that come from the repository (a settings table, a crate table, a file excerpt, a command's usage) sit inside docgen markers, `<!-- docgen:... -->`. Never edit the text inside a marker by hand. Change the source and run:
 
 ```sh
-go run github.com/USA-RedDragon/docgen@v0.1.0 update
-go run github.com/USA-RedDragon/docgen@v0.1.0 check -diff
+go run github.com/USA-RedDragon/docgen@v0.2.3 update
+go run github.com/USA-RedDragon/docgen@v0.2.3 check -diff
 ```
 
 Write plain US English, with no em-dashes and no filler words. Describe code by what it does. A folder's `README.md` says what the folder holds and how to test it; update it when your change makes it wrong. [Tooling and checks](docs/project/tooling.md) has more on the docs build.
