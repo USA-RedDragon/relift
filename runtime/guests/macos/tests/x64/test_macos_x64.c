@@ -32,9 +32,9 @@ static void make_space(void)
         mac.fds[i].host = i;
     }
     CHECK_EQ(rl_core_init(&x64_guest, rl_x64_cpu()), 0);
-    static const uint16_t used[2] = { MAC_SLOT_LO, MAC_SLOT_HI };
-    CHECK_EQ(rl_vm_init_size(&mac.vm, 3ull << RL_SLOT_SHIFT, 0), 0);
-    CHECK_EQ(rl_vm_slots_init(&mac.vm, used, 2), 0);
+    static const uint16_t used[3] = { MAC_SLOT_LO, MAC_SLOT_NANO, MAC_SLOT_HI };
+    CHECK_EQ(rl_vm_init_size(&mac.vm, 4ull << RL_SLOT_SHIFT, 0), 0);
+    CHECK_EQ(rl_vm_slots_init(&mac.vm, used, 3), 0);
     rl_set_mem_base(mac.vm.base);
     mac_commpage();
     mac_x64_install();
@@ -97,7 +97,10 @@ TEST(the_x86_64_commpage_is_the_macs_with_nanosecond_ticks)
     CHECK(rl_vm_contains(&mac.vm, MAC_COMMPAGE, MAC_PAGE));
     CHECK(!mac_beyond_window(0x7ff800000000ull, MAC_PAGE));
     CHECK(!mac_beyond_window(0x100000000ull, MAC_PAGE));
-    CHECK(mac_beyond_window(0x600000000000ull, MAC_PAGE));
+    /* libmalloc's nano region maps where the Mac puts it. */
+    CHECK(!mac_beyond_window(0x600000000000ull, 0x20000000ull));
+    CHECK_EQ(mac_map_anon(0x600000000000ull, 0x20000000ull, 0, 0, 3), 0x600000000000ull);
+    CHECK(mac_beyond_window(0x500000000000ull, MAC_PAGE));
     CHECK(mac_beyond_window(0xfffff000ull + (1ull << 36), MAC_PAGE));
     done();
 }
@@ -136,6 +139,18 @@ TEST(syscall_classes_reach_bsd_mach_and_machdep)
     c->r[RL_X64_RDI] = 0x310004000ull;
     CHECK_EQ(sys(c, 0x3000003), RL_OK);
     CHECK_EQ(c->gs_base, 0x310004000ull);
+    /* dyld's Rosetta trap number through the indirect call: ENOSYS, as an Intel Mac's xnu answers it. */
+    c->r[RL_X64_RDI] = 0x7000004;
+    c->cf = 0;
+    CHECK_EQ(sys(c, 0x2000000), RL_OK);
+    CHECK_EQ(c->r[RL_X64_RAX], 78);
+    CHECK_EQ(c->cf, 1);
+    /* The process is not translated. */
+    const void *pv;
+    uint32_t pn = 0;
+    CHECK(mac_cpu_sysctl("sysctl.proc_translated", &pv, &pn));
+    CHECK_EQ(pn, 4);
+    CHECK_EQ(*(const uint32_t *)pv, 0);
     /* No class 7: ENOSYS with the carry set. */
     c->cf = 0;
     CHECK_EQ(sys(c, 0x7000001), RL_OK);

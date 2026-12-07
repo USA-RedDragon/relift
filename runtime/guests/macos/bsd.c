@@ -368,6 +368,13 @@ bool mac_cpu_sysctl(const char *name, const void **v, uint32_t *size)
 #if defined(RL_MAC_X64)
     /* An x86_64 process gets the Mac's own answers (sysctl_table_x86.c), but the CPU features are relift's. */
     static uint32_t val;
+    /* relift is no translator: the process is not translated, whatever Rosetta told the captured one. */
+    static const uint32_t not_translated = 0;
+    if (strcmp(name, "sysctl.proc_translated") == 0) {
+        *v = &not_translated;
+        *size = 4;
+        return true;
+    }
     if (!mac_x86_feature_sysctl(name, &val))
         return false;
     *v = &val;

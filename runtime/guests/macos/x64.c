@@ -49,6 +49,18 @@ static int unix_call(rl_ctx *c, uint8_t *mem, uint32_t nr)
         skip = 1;
     }
     call_args(c, a, skip);
+    /*
+     * An indirect number past the BSD table is SYS_invalid on an Intel Mac's xnu (unix_syscall64): ENOSYS. dyld makes
+     * one, 0x7000004, a trap only Rosetta answers, and only for dyld's own AOT region (runtime/tools/macos/sys7.c);
+     * relift is no translator, so the kernel's own answer is the one to give, not an unknown call.
+     */
+    if (nr >= 0x1000000u) {
+        if (rl_cfg()->trace_os)
+            rl_log(RL_LOG_INFO, "macos", "bsd 0x%x past the table: ENOSYS, as xnu", nr);
+        c->r[RL_X64_RAX] = MAC_ENOSYS;
+        c->cf = 1;
+        return RL_OK;
+    }
     bool trace = rl_cfg()->trace_os;
     if (trace)
         mac_log_call("bsd", mac_bsd_name(nr), nr, a);
