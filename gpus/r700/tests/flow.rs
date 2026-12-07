@@ -569,3 +569,38 @@ fn refused() {
     let p = relift_gpu_r700::decode(&w).unwrap();
     assert!(relift_gpu_r700::translate(&p, &kat_options(Stage::Vertex)).is_err());
 }
+
+/// Nested DX9 loops: relative addressing uses the innermost loop's aL and
+/// the outer loop's comes back when the inner loop exits (§3.7.3; LOOP_END
+/// pops the loop state). Outer: 2 iterations, aL = 0, 1; inner: 3
+/// iterations from aL = 5. R1.x counts inner iterations (2 * 3 = 6); R1.y
+/// adds R[aL + 2].z after each inner loop: R2.z + R3.z = 1 + 2 = 3.
+#[test]
+fn nested_loops_restore_al() {
+    let set = |g: u32, v: u32| (vec![op2(MOV, g, 2, k(LIT, 0), S::default())], vec![v, 0]);
+    let w = assemble(&[
+        Cf::Alu(vec![set(2, ONE), set(3, TWO), set(7, EIGHT)]),
+        Cf::Flow(F {
+            inst: LOOP_START,
+            addr: 7,
+            cf_const: 0,
+            ..F::default()
+        }),
+        Cf::Flow(F {
+            inst: LOOP_START,
+            addr: 5,
+            cf_const: 1,
+            ..F::default()
+        }),
+        Cf::Alu(vec![group(vec![op2(ADD, 1, 0, r(1, 0), one_s())])]),
+        fl(LOOP_END, 3),
+        Cf::Alu(vec![group(vec![
+            op2(ADD, 1, 1, r(1, 1), r(2, 2)).src_al(1),
+        ])]),
+        fl(LOOP_END, 2),
+        exp(1, 0, 0),
+    ]);
+    let flow = vec![(0, [loop_const(2, 0, 1), loop_const(3, 5, 1), 0, 0])];
+    let o = run_vs(&w, [0; 4], [0; 4], flow);
+    assert_eq!(&o[0][..2], &[0x40c0_0000, THREE]);
+}
