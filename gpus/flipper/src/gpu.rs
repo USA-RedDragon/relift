@@ -14,7 +14,7 @@ use std::sync::Arc;
 use crate::config::{Config, Unsupported};
 use crate::texture::TexMap;
 use crate::vertex::{self, Topology};
-use crate::{Command, Decoder, Error, State, shader};
+use crate::{Command, Decoder, Error, State, setup, shader};
 
 /// A draw's two programs and their key.
 #[derive(Debug)]
@@ -45,15 +45,20 @@ pub struct Map {
 pub struct Draw {
     /// The programs.
     pub programs: Arc<Programs>,
-    /// What the vertices make.
+    /// What the vertices make: always triangles (lines and points are
+    /// set up as triangles, [`setup`]).
     pub topology: Topology,
-    /// [`shader::VERTEX_FLOATS`] floats a vertex, in list order.
+    /// [`shader::VERTEX_FLOATS`] floats a vertex, three a triangle, as
+    /// [`setup::Setup::vertices`].
     pub vertices: Vec<f32>,
-    /// The register buffer ([`State::regs_words`]).
+    /// The register buffer ([`State::regs_words`]) with GEN_MODE's cull
+    /// bits cleared (setup has culled), then the triangles' records
+    /// ([`setup::Setup::records`]).
     pub regs: Vec<u32>,
     /// The maps the programs sample, by map number.
     pub maps: [Option<Map>; 8],
-    /// See [`viewport`].
+    /// [`setup::VIEWPORT`] (the set-up vertices are in EFB pixels; see
+    /// [`viewport`] for the guest's).
     pub viewport: [f32; 6],
     /// See [`scissor`].
     pub scissor: [u32; 4],
@@ -286,7 +291,7 @@ fn draw(
     let verts = vertex::unpack(&s.cp, vat, usize::from(count), data, &mut |a, n| {
         read(mem, a, n)
     });
-    let (topology, order) = vertex::expand(prim, usize::from(count));
+    let set = setup::setup(s, &c, prim, &verts)?;
     let mut maps: [Option<Map>; 8] = Default::default();
     for st in &c.stages {
         let Some(m) = st.texmap else { continue };
@@ -333,13 +338,16 @@ fn draw(
             levels: map.levels() as u8,
         });
     }
+    let mut regs = s.regs_words();
+    regs[crate::state::REGS_BP as usize] &= !(3 << 14);
+    regs.extend_from_slice(&set.records);
     Ok(Draw {
         programs: p,
-        topology,
-        vertices: vertex::gather(&verts, &order),
-        regs: s.regs_words(),
+        topology: Topology::Triangles,
+        vertices: set.vertices,
+        regs,
         maps,
-        viewport: viewport(s),
+        viewport: setup::VIEWPORT,
         scissor: scissor(s),
     })
 }
