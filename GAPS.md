@@ -187,7 +187,7 @@ The NVN2 graphics layer and the services it needs are in the coordinate-first li
 
 - Missing: `doom.gba` (the GBA port of Doom, homebrew; sha256 584552a46d15c6df...) stops at frame 4 with "missed code: no function at guest 0x2000000" (EWRAM+0x0, reached by an entry transfer; the words there start `eb00017a e28f7b03 e2877f63`, an ARM branch and the start of a relocatable routine). The program copies its code to EWRAM before entering it, and neither the analysis's RAM-code prediction nor a dev-run capture lifts it ahead; `relift-gbarom` lists 73 unresolved transfers for it, among them the IWRAM routines' `BX` to a register at 0x030001DC and 0x03000204.
 - Why: a program that runs its code from EWRAM cannot run past its start.
-- Where: `guests/gba/analyze` (RAM-code prediction); a build-time boot trace with EWRAM as a watched range is the other route (the GameCube lane's `core/analyze` trace, branch gc-wii).
+- Where: `guests/gba/analyze` (RAM-code prediction); a build-time boot trace with EWRAM as a watched range is the other route (the GameCube guest's boot trace in `core/analyze`).
 - Verify: `doom.gba` runs past frame 4 headless with `misses 0` (`--stats`).
 
 #### Sound unit: game-level proof over one alignment (small, check first)
@@ -507,7 +507,7 @@ The Windows guest (`guests/windows`, `runtime/guests/windows`, `relift/src/windo
 - Where: `guests/gc/guest/src/bus.rs` (the interpreter's bus), `runtime/guests/gc` (the runtime's machine).
 - Verify: `cargo test -p relift-gc` (`the_dsp_boot_mail_arrives_after_its_delay`, the hello against Dolphin); for the DSP piece, a test DOL that uploads a microcode and checks its mails against a console record.
 
-### GameCube: EFB copies do not write main memory (medium, next on branch `gc-wii`)
+### GameCube: EFB copies do not write main memory (medium)
 
 - Missing: an EFB copy to a texture (BP 0x52 bit 14 clear) only clears the EFB, and a copy to the XFB is kept as the frame without the YUV 4:2:2 bytes reaching main memory (`runtime/guests/gc/gxvk.c` `rl_gxvk_copy`). On the console the copy writes the converted texels into RAM in the copy's texture format (box filter, gamma, clamps, intensity, the depth formats, y-scale for the XFB), so a later draw sampling them, or the CPU reading them, sees the copy. relift sees the bytes that were there before.
 - Why: render-to-texture effects (shadows, reflections, blur, menus drawn into a texture) show stale or zero texels; a program that reads its XFB back (screenshots, some fades) reads old memory.
@@ -841,11 +841,13 @@ Where no Sail model of a CPU exists, relift writes its own: `cpus/sm83/sail/sm83
 - The conditional-return gap: a conditional return or call through a register (`beqlr`, `bnectr`) leaves through a select of LR or CTR against the next address, which discovery treated as fully dynamic, so the fall-through was never lifted and the run stopped as missed code. 781fb6f4c gives that select its constant arm (also on branch `analyze-fallthrough`, 94cee4b9c); it is checked for no change on 56 arm64 and x86-64 programs, and how many PowerPC failures it closes is not recorded.
 - Also open there: ALSA and netlink ioctls refuse big-endian guests; 64-bit PowerPC.
 
-### GameCube (medium, on branch `gc-wii`, not on main)
+### GameCube and Wii: what the guest does not do (medium)
 
-- On branch `gc-wii` (tip 96916a4ac): a supervisor test DOL's 33 UART lines equal Dolphin's interpreter and JIT, both on relift's IR interpreter and as emitted C; the 19 exception vectors libogc copies at start-up are lifted at build time from a boot trace; libogc's hello prints Dolphin's five lines on the IR interpreter only. Missing: hello lifted and run as emitted C (it needs a C runtime for the processor interface, the DSP mailbox, the decrementer and interrupts), and the hardware registers other than the UART only read back what was written.
+- On main: a supervisor test DOL's UART lines equal Dolphin's interpreter, libogc's hello and thread programs run as emitted C, and the GPU is lifted into the program: `gpus/flipper` decodes the command stream, `gpus/flipperc` is its C front end behind `rlfl.h`, and `runtime/guests/gc` draws it on Vulkan with the pixel engine in the fragment program. The GX conformance sweep and the devkitPro GX examples are compared with Dolphin's software renderer; the sweep result committed in `guests/gc/formats/tests/sweep/` is the evidence.
+- Missing: the DSP and audio, the Wii's Hollywood and IOS, and the items under the headings above.
+- Verify: `cargo test -p relift-gc`, `cargo test -p relift-gpu-flipper`, and the sweep scripts in `guests/gc/formats/tests/sweep`.
 
-### Wii U: Latte colour export unconfirmed on hardware (small once a console is available; on branch `wiiu-r15`)
+### Wii U: Latte colour export unconfirmed on hardware (small once a console is available)
 
 - Latte colour export follows AMD's documented rule; unconfirmed on hardware (open: 11 vs 12 mantissa bits, tie direction); interpolation uses the host GPU's.
 - The rule (`gpus/r700/src/export.rs`, from AMD's R6xx/R7xx 3D register reference, CB_COLORn_INFO pp. 158-161): EXPORT_NORM flushes |x| < 2^-15 to zero, BLEND_FLOAT32 0 cuts the export to a 12-bit mantissa, then clamp, scale by 2^n - 1 (SNORM 2^(n-1) - 1), and ROUND_BY_HALF adds 1/2 LSB and truncates (ROUND_TRUNCATE truncates toward negative). The pixel program does this in integer arithmetic and writes the result through an R8G8B8A8_UINT view, so no host conversion runs. Dither, fog, degamma, sRGB, float and integer targets stop the draw with a named error: the documents give no precision for them. Latte blending runs on the host GPU and is not proven exact (blend unit precision undocumented): a target with CB blending on is drawn through its UNORM view with the host blender set from CB_BLENDn_CONTROL (`gpus/r700/src/blend.rs`: every factor and combine function of the guide, separate alpha, CB_BLEND_RED..ALPHA); dual-source factors, OPACITY_WEIGHT, fog, degamma, dither and non-UNORM/SNORM targets stop the draw by name. Unblended targets keep the rule above.

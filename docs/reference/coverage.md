@@ -17,15 +17,15 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | dreamcast | modes | 298 | 0 | 0 | 291 | 7 | 0% |
 | dreamcast | registers | 1545 | 0 | 0 | 1545 | 0 | 0% |
 | **dreamcast** | all | **1843** | **0** | **0** | **1836** | **7** | **0%** |
-| gamecube | modes | 325 | 0 | 0 | 325 | 0 | 0% |
-| gamecube | registers | 467 | 0 | 0 | 467 | 0 | 0% |
-| **gamecube** | all | **792** | **0** | **0** | **792** | **0** | **0%** |
 | gb | modes | 308 | 44 | 7 | 256 | 1 | 14% |
 | gb | registers | 217 | 105 | 31 | 32 | 49 | 62% |
 | **gb** | all | **525** | **149** | **38** | **288** | **50** | **31%** |
 | gba | modes | 140 | 96 | 8 | 33 | 3 | 70% |
 | gba | registers | 139 | 78 | 29 | 9 | 23 | 67% |
 | **gba** | all | **279** | **174** | **37** | **42** | **26** | **68%** |
+| gc | modes | 325 | 0 | 0 | 325 | 0 | 0% |
+| gc | registers | 467 | 0 | 0 | 467 | 0 | 0% |
+| **gc** | all | **792** | **0** | **0** | **792** | **0** | **0%** |
 | genesis | modes | 256 | 0 | 0 | 256 | 0 | 0% |
 | genesis | registers | 85 | 0 | 0 | 83 | 2 | 0% |
 | genesis | sound | 216 | 0 | 0 | 216 | 0 | 0% |
@@ -125,12 +125,6 @@ How to read the numbers per guest:
 | dreamcast | KallistiOS kernel tests | missing | BSD-3-Clause | self-checking programs that print pass/fail to the dcload or SCIF console; run headless by lifting each ELF and diffing stdout against a console run | FPU exceptions, MMU, threads, TMU timers, watchdog, DMA and memory; few touch Holly |
 | dreamcast | flycast unit tests | missing | GPL-2.0-only | C++ gtest cases against flycast's own SH-4 interpreter, MMU and AICA ARM; usable only as a source of known answers (facts, no code copied) | SH-4 instruction semantics (Sh4InterpreterTest), MMU/UTLB (MmuTest), div32 sequences, AICA ARM7, translucent sorter |
 | dreamcast | 240p Test Suite (Dreamcast) | missing | GPL-2.0-only | on-screen patterns; reference would be framebuffer captures from a console or a recorded flycast run | video modes (240p, 480i, 480p, VGA, PAL), scaler, framebuffer formats, audio sync and controller lag; LICENSE is the GPL v2 text (no or-later grant found) |
-| gamecube | Dolphin hwtests | missing | unclear (check repository LICENSE per test) | Build with devkitPPC, run on a real console (or the recorded console log in the repository), compare relift output line by line; no harness yet. | Per-subsystem tests: FPU and paired singles, cache and DMA, MI, PI, EXI, DSP, GX bounding box, CP FIFO behavior. |
-| gamecube | libogc examples | missing | unclear (libogc is zlib-style; examples vary) | Build with devkitPPC; hello world and console examples print text compared with the recorded console text; branch gc-wii reaches hello on the IR interpreter only. | Smallest first target: hello world; then video, pad and audio examples. |
-| gamecube | gc-forever tests (YAGCD documentation corpus) | missing | unclear | By hand against real console output posted with each test; nothing is wired. | Documentation, not a harness; pick programs that print results. |
-| gamecube | devkitPro gamecube-examples | missing | unclear (per example) | Build with devkitPPC; graphics examples compared by frame hash against a console capture or an oracle emulator run; audio by sample hash. | GX (triangles, textures, lighting, TEV), audio, pad and memory card examples. |
-| gamecube | Wii homebrew tests (wii-examples) | missing | unclear (per example) | Build with devkitPPC; IOS-dependent examples run only after a Hollywood and IPC layer exists. | Wiimote, network, USB, SD and IPC behavior; start only after the GameCube core runs. |
-| gamecube | Gekko instruction tests (own set) | missing | n/a | Run the same ELF on the oracle emulator and on lifted code, compare register dumps; no harness. | Integer, FP rounding and estimates, paired singles, quantization, cache, SPR access. |
 | gb | Blargg cpu_instrs | partial | unclear | relift builds each ROM and runs it headless with --case, graded by the pass protocol named in parentheses against the c-sp release's own expected result (scripts/ci/gb-corpus.sh, runtime/guests/gb/devtests/ci_corpus.py); scripts/ci/gb-cdev.sh runs the same ROMs in lockstep against the rustyboi oracle (runtime/guests/gb/devtests/devcmp_corpus.py). ROMs: blargg/cpu_instrs/cpu_instrs.gb (dmg, dmg, serial); blargg/cpu_instrs/individual/01-special.gb (dmg, dmg, serial) | all 11 sub-tests in the combined ROM and the 01-special single; the other 10 single ROMs are not listed separately but the combined ROM covers them |
 | gb | Blargg instr_timing | missing | unclear | would run headless with --case through runtime/guests/gb/devtests/ci_corpus.py, graded by the ROM's serial output (Passed) as the reference | instruction timing of all opcodes; wire instr_timing.gb with the serial protocol |
 | gb | Blargg interrupt_time | missing | unclear | would run headless with --case on DMG and CGB, graded by the ROM's result screen against its published reference picture | interrupt dispatch timing against the clock; needs the png protocol on DMG and CGB |
@@ -170,6 +164,12 @@ How to read the numbers per guest:
 | gba | AGS aging cartridge | missing | unclear | Not available; a run would compare the cartridge's own pass screen | Console aging test, not a software conformance suite; kept as a row so the gap is explicit |
 | gba | tonc demos | missing | unclear | Not run. Demos are interactive; a headless run would script input and compare frame hashes against the oracle | BG modes 0-5, affine, windows, blending, mosaic, sprites, DMA, timers, sound, serial. Frame hashes cover the PPU demos; sound and serial demos stay blocked on those units |
 | gba | relift synthetic ROMs and device tests | used | MIT | relift/tests/e2e_gba.rs builds a synthetic ROM with synth and runs it; runtime/guests/gba/tests holds the console-timing, I/O, PPU, DMA, IRQ, save and BIOS vectors, run by scripts/ci/runtime-tests.sh | Not a public suite; listed because it is the only GBA check in CI today |
+| gc | Dolphin hwtests | missing | unclear (check repository LICENSE per test) | Build with devkitPPC, run on a real console (or the recorded console log in the repository), compare relift output line by line; no harness yet. | Per-subsystem tests: FPU and paired singles, cache and DMA, MI, PI, EXI, DSP, GX bounding box, CP FIFO behavior. |
+| gc | libogc examples | missing | unclear (libogc is zlib-style; examples vary) | Build with devkitPPC; hello world and console examples print text compared with the recorded console text; branch gc-wii reaches hello on the IR interpreter only. | Smallest first target: hello world; then video, pad and audio examples. |
+| gc | gc-forever tests (YAGCD documentation corpus) | missing | unclear | By hand against real console output posted with each test; nothing is wired. | Documentation, not a harness; pick programs that print results. |
+| gc | devkitPro gamecube-examples | missing | unclear (per example) | Build with devkitPPC; graphics examples compared by frame hash against a console capture or an oracle emulator run; audio by sample hash. | GX (triangles, textures, lighting, TEV), audio, pad and memory card examples. |
+| gc | Wii homebrew tests (wii-examples) | missing | unclear (per example) | Build with devkitPPC; IOS-dependent examples run only after a Hollywood and IPC layer exists. | Wiimote, network, USB, SD and IPC behavior; start only after the GameCube core runs. |
+| gc | Gekko instruction tests (own set) | missing | n/a | Run the same ELF on the oracle emulator and on lifted code, compare register dumps; no harness. | Integer, FP rounding and estimates, paired singles, quantization, cache, SPR access. |
 | genesis | VDPFIFOTesting | missing | unclear | self-judging: run headless until the result screen and read the per-test pass flags (122 tests) from VRAM; reference is the ROM's own expectations measured on a Mega Drive | VDP ports, FIFO, read buffer, DMA, status bits, H/V counter, interrupts |
 | genesis | r57shell smd_emu_tests | missing | MIT | frame hashes of each result screen against an oracle emulator; the BCD and opcode size tests print their own verdict | 68000 BCD and opcode sizes, VDP behaviors, 6-button pad response, Team Player and 4-Way Play reading |
 | genesis | 240p Test Suite (Mega Drive) | missing | GPL-3.0-only | frame hashes of each pattern against an oracle emulator; no self-check | H32/H40, interlace, scroll, sprites, sound tests |
@@ -326,9 +326,9 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 |---|---:|---:|---:|---:|---|---|
 | 3ds | 2272 | 0 | 0 | 2272 | 0 / 0 / 9 | gpu pica fragment lighting registers: 192, ipc fs:USER: 137, gpu pica geometry pipeline registers: 128 |
 | dreamcast | 1836 | 0 | 0 | 1836 | 0 / 0 / 4 | registers aica.channel: 1152, registers holly.sb.g2: 50, registers aica.common: 25 |
-| gamecube | 792 | 0 | 0 | 792 | 0 / 0 / 6 | registers Hollywood (Wii only): 136, registers Gekko SPR/HID/GQR: 91, modes BP registers: 73 |
 | gb | 475 | 149 | 38 | 288 | 8 / 14 / 8 | modes ppu: 70, modes sgb: 34, modes serial: 29 |
 | gba | 253 | 174 | 37 | 42 | 1 / 5 / 3 | modes BIOS: 13, registers Cartridge: 9, modes Cartridge: 7 |
+| gc | 792 | 0 | 0 | 792 | 0 / 0 / 6 | registers Hollywood (Wii only): 136, registers Gekko SPR/HID/GQR: 91, modes BP registers: 73 |
 | genesis | 555 | 0 | 0 | 555 | 0 / 0 / 6 | sound YM2612 bank 0 operator: 84, sound YM2612 bank 1 operator: 84, modes VDP register fields: 51 |
 | linux | 1124 | 408 | 8 | 708 | 1 / 0 / 4 | syscalls-i386 file system: 130, syscalls-x86_64 file system: 107, syscalls-i386 process: 87 |
 | macos | 811 | 68 | 42 | 701 | 0 / 1 / 3 | bsd-syscalls AUE_NULL: 98, mig task: 61, mig mach_port: 43 |
@@ -356,8 +356,8 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 
 ### GameCube and Wii
 
-<!-- docgen:output crate=relift-coverage bin=relift-coverage args="guest gamecube" code=false -->
-#### gamecube `modes`
+<!-- docgen:output crate=relift-coverage bin=relift-coverage args="guest gc" code=false -->
+#### gc `modes`
 
 GameCube and Wii: GX, TEV, textures, VI, DSP, DI, EXI, SI and Gekko modes. Source: YAGCD (https://www.gc-forever.com/yagcd/), libogc gx.h (https://github.com/devkitPro/libogc), WiiBrew (https://wiibrew.org), retrieved 2026-12-06. Scope: In: GX command opcodes, CP, XF and BP register sets at register or contiguous-range granularity, TEV as a group, one row per texture format, EFB copy, VI modes, DSP microcode classes, DI commands, EXI and SI devices, Paired Singles and CPU modes, program formats. relift has no PowerPC CPU on main, so all rows are missing.
 
@@ -387,7 +387,7 @@ Status read from: none.
 | XF memory | 4 | 0 | 0 | 4 | 0 |
 | XF registers | 36 | 0 | 0 | 36 | 0 |
 
-#### gamecube `registers`
+#### gc `registers`
 
 GameCube and Wii: hardware registers, memory map, Gekko SPRs, Hollywood and IOS. Source: YAGCD chapter 5 (https://www.gc-forever.com/yagcd/chap5.html), libogc headers (https://github.com/devkitPro/libogc, gc/ogc), WiiBrew Hollywood Registers and IOS pages (https://wiibrew.org), retrieved 2026-12-06. Scope: In: every hardware register block at register granularity (CP, PE, VI, PI, MI, DSP and ARAM and audio DMA, DI, SI, EXI, AI), the memory map regions, Gekko SPRs, the Hollywood register list (Wii), the IOS device resources and IPC commands. Out: the video encoder and DVD firmware internals. relift has no PowerPC CPU on main, so all rows are missing.
 
