@@ -34,6 +34,8 @@ pub(crate) enum PEffect {
     Store(Abs, Abs),
 }
 
+/// The farthest a computed return may go on past its call, in bytes.
+const MAX_RETURN_SKIP: u32 = 0x400;
 /// The most argument-dependent effects a summary holds.
 pub(crate) const MAX_EFFECTS: usize = 256;
 
@@ -2236,6 +2238,13 @@ impl Run<'_> {
             let Some(t) = crate::conc::run_return(self.env, site, callee, args) else {
                 return false;
             };
+            // A callee that only ends in a conditional `BX LR` is no
+            // computed return: where it goes on lies past the call and
+            // within reach of the caller's own code.
+            let past = t.addr.wrapping_sub(site.addr.wrapping_add(site.size()));
+            if t.copy != site.copy || past > MAX_RETURN_SKIP {
+                return false;
+            }
             to.insert(t);
         }
         if to.is_empty() {
