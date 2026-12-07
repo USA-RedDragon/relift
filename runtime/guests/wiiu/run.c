@@ -79,7 +79,7 @@ int rl_wiiu_main(const rl_unit *unit, const uint8_t *bytes, size_t len)
     uint64_t lo = RL_WIIU_CELL_BASE, hi = 0;
     rl_vm_set(&g_vm, SYS_BASE, SYS_SIZE, RL_VM_RW, 1, RL_VM_FRESH);
     rl_vm_set(&g_vm, 0xF4000000u, 0x02000000u, RL_VM_RW, 1, RL_VM_FRESH);
-    rl_vm_set(&g_vm, 0xE0000000u, 0x00800000u, RL_VM_RW, 1, RL_VM_FRESH);
+    rl_vm_set(&g_vm, 0xE0000000u, RL_WIIU_FG_SIZE, RL_VM_RW, 1, RL_VM_FRESH);
     rl_vm_set(&g_vm, 0x20000000u, 0x04000000u, RL_VM_RW, 1, RL_VM_FRESH);
     uint64_t stack = im.stack < 0x100000u ? 0x100000u : im.stack;
     rl_vm_set(&g_vm, STACK_TOP - stack, stack, RL_VM_RW, 1, RL_VM_FRESH);

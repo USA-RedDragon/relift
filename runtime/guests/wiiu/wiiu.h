@@ -18,6 +18,12 @@
 /** @brief Ticks per second of OSGetTime: the bus clock (248.625 MHz) over four. */
 #define RL_WIIU_TICK_HZ 62156250ull
 
+/** @brief Size of the foreground bucket at 0xE0000000 (40 MiB, as the console and Cemu give it). */
+#define RL_WIIU_FG_SIZE 0x02800000u
+
+/** @brief The title id OSGetTitleID answers: a plain application's (not the Homebrew Launcher's). */
+#define RL_WIIU_TITLE_ID 0x0005000010FFFF00ull
+
 /** @brief First address of the data-import cells (the function pointers a data import names). */
 #define RL_WIIU_CELL_BASE 0x01FE0000u
 /** @brief First address of the host functions' slots that data-import cells point to. */
@@ -84,6 +90,13 @@ const char *rl_wiiu_dyn_name(uint32_t pc);
 int rl_wiiu_dyn_init(void);
 /** @brief The thread layer's host function for a coreinit import name, or NULL. */
 rl_fn rl_wiiu_threads_find(const char *name);
+/** @brief The GX2 layer's host function for an import name (gx2.rpl), or NULL. */
+rl_fn rl_wiiu_gx2_find(const char *name);
+/** @brief The system modules' host function for an import name (proc_ui, sysapp, nn_ac, nsysnet, FSA files), or NULL. */
+rl_fn rl_wiiu_sys_find(const char *name);
+/** @brief The number of TV scan buffer flips so far (GX2SwapScanBuffers that reached the display). */
+uint32_t rl_wiiu_gx2_flips(void);
+
 /** @brief Makes the calling thread the main thread at guest address `at` (the OSThread) on the main core. */
 int rl_wiiu_threads_init(rl_ctx *c, uint8_t *mem, uint32_t at, uint32_t stack_top, uint32_t stack_size, uint32_t sysinfo);
 /** @brief Sets up coreinit's state in the address space (the heaps, the main thread's OSThread); 0 or -1. */
@@ -102,6 +115,21 @@ static inline uint32_t rl_wiiu_ld32(const uint8_t *mem, uint32_t a)
     uint32_t v;
     memcpy(&v, mem + a, 4);
     return __builtin_bswap32(v);
+}
+/** @brief A big-endian halfword. */
+static inline uint16_t rl_wiiu_ld16(const uint8_t *mem, uint32_t a)
+{
+    uint16_t v;
+    memcpy(&v, mem + a, 2);
+    return __builtin_bswap16(v);
+}
+/** @brief A big-endian float at guest address a. */
+static inline float rl_wiiu_ldf(const uint8_t *mem, uint32_t a)
+{
+    uint32_t v = rl_wiiu_ld32(mem, a);
+    float f;
+    memcpy(&f, &v, 4);
+    return f;
 }
 /** @brief A big-endian store. */
 static inline void rl_wiiu_st32(uint8_t *mem, uint32_t a, uint32_t v)

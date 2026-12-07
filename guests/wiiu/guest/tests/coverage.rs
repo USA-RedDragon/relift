@@ -1,5 +1,6 @@
 //! The coverage table (`.work/design/wiiu-cafeos-coverage.md`) lists exactly
-//! the functions `runtime/guests/wiiu/coreinit.c` implements, every
+//! the functions `runtime/guests/wiiu`'s tables implement (coreinit and the
+//! system modules: coreinit.c, threads.c, gx2.c, sysmods.c), every
 //! implemented function is bound to a name an RPX of the fixtures imports or
 //! to a name wut declares, and each fixture's imports split into the ones
 //! with a function and the ones that would stop the program.
@@ -26,7 +27,7 @@ fn table() -> BTreeSet<String> {
 
 fn bound() -> BTreeSet<String> {
     let mut names = BTreeSet::new();
-    for file in ["coreinit.c", "threads.c"] {
+    for file in ["coreinit.c", "threads.c", "gx2.c", "sysmods.c"] {
         let src = std::fs::read_to_string(format!("{ROOT}/runtime/guests/wiiu/{file}"))
             .unwrap_or_else(|e| panic!("reads {file}: {e}"));
         let tab = src
