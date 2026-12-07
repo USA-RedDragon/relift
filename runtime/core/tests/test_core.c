@@ -1399,3 +1399,40 @@ TEST(an_address_table_refuses_a_space_with_write_marks_and_bad_sizes)
     CHECK_EQ(rl_cw_init(&vm), -1);
     rl_vm_destroy(&vm);
 }
+
+/** A write stamp moves when an armed page is written, by a store into the space or the runtime's own copy, and only then. */
+TEST(core_write_stamps_see_every_write_to_an_armed_range)
+{
+    rl_vm vm;
+    CHECK_EQ(boot(&vm), 0);
+    uint64_t hp = vm.host_page;
+    CHECK_EQ(rl_vm_set(&vm, 8 * hp, 4 * hp, RL_VM_RW, 0, RL_VM_FRESH), 0);
+    rl_wstamp *w = rl_wstamp_new(&vm, 8 * hp, 4 * hp);
+    CHECK(w != NULL);
+    CHECK(rl_wstamp_new(&vm, 8 * hp + 1, hp) == NULL); /* unaligned */
+    uint64_t s0 = rl_wstamp_arm(w, 9 * hp + 16, 2 * hp - 16);
+    CHECK_EQ(s0, 0);
+    /* Reads change nothing. */
+    CHECK(!t_read(9 * hp + 20).faulted);
+    CHECK_EQ(rl_wstamp_arm(w, 9 * hp + 16, 2 * hp - 16), s0);
+    /* A store into the range retries after the hook and moves the stamp; the byte is written. */
+    CHECK(!t_write(10 * hp + 3, 0x5A).faulted);
+    CHECK_EQ(vm.base[10 * hp + 3], 0x5A);
+    uint64_t s1 = rl_wstamp_arm(w, 9 * hp + 16, 2 * hp - 16);
+    CHECK(s1 > s0);
+    CHECK_EQ(rl_wstamp_arm(w, 9 * hp + 16, 2 * hp - 16), s1);
+    /* A store outside the range (still in the tracker) leaves the range's stamp alone. */
+    CHECK_EQ(rl_wstamp_arm(w, 11 * hp, hp), 0);
+    CHECK(!t_write(11 * hp + 1, 1).faulted);
+    CHECK_EQ(rl_wstamp_arm(w, 9 * hp + 16, 2 * hp - 16), s1);
+    /* The runtime's own copy into an armed page (a DMA, an EFB copy) faults into the hook too. */
+    memset(vm.base + 9 * hp + 100, 7, 8);
+    uint64_t s2 = rl_wstamp_arm(w, 9 * hp + 16, 2 * hp - 16);
+    CHECK(s2 > s1);
+    /* A write the tracker is told of. */
+    rl_wstamp_wrote(w, 10 * hp, 1);
+    CHECK(rl_wstamp_arm(w, 9 * hp + 16, 2 * hp - 16) > s2);
+    rl_wstamp_free(w);
+    CHECK(!t_write(9 * hp, 1).faulted);
+    rl_vm_destroy(&vm);
+}

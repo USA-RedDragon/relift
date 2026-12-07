@@ -539,6 +539,25 @@ RL_RUNTIME_API void rl_vm_kernel_write(rl_vm *vm, uint64_t dst, const void *src,
  * makes for the guest). Nothing when no space has marks. Any thread; lock-free.
  */
 RL_RUNTIME_API void rl_dirty_mark(uint64_t addr, uint64_t size);
+/**
+ * @brief Write stamps by write faults (wstamp.c): for a guest without write marks, which host pages of a guest range
+ * were written since a reader looked. rl_wstamp_arm makes the range's pages read-only; the first write to one, by
+ * lifted code or the runtime, faults, stamps the page with a process-wide counter and lets the write go on. Needs
+ * rl_fault_install. At most 4 trackers. Not for code pages the code watch keeps (codewatch.c).
+ */
+typedef struct rl_wstamp rl_wstamp;
+/** @brief A tracker over guest [addr, addr + size), host-page aligned; NULL on a bad range, no fault handler, or 4 made. */
+RL_RUNTIME_API rl_wstamp *rl_wstamp_new(rl_vm *vm, uint64_t addr, uint64_t size);
+/** @brief Frees a tracker (NULL is fine) and gives its armed pages their write access back. */
+RL_RUNTIME_API void rl_wstamp_free(rl_wstamp *w);
+/**
+ * @brief Arms every page of guest [addr, addr + size) the tracker covers, then returns the largest stamp among them
+ * (0 when none was written since the tracker was made). Read the range after this call: when a later call returns the
+ * same value, no byte of it was written in between.
+ */
+RL_RUNTIME_API uint64_t rl_wstamp_arm(rl_wstamp *w, uint64_t addr, uint64_t size);
+/** @brief Stamps the pages of guest [addr, addr + size) as written: for a write that reaches the bytes another way. */
+RL_RUNTIME_API void rl_wstamp_wrote(rl_wstamp *w, uint64_t addr, uint64_t size);
 /** @brief rl_dirty_mark in the marks of vm (nothing when it keeps none). */
 RL_RUNTIME_API void rl_dirty_mark_vm(const rl_vm *vm, uint64_t addr, uint64_t size);
 /** @brief True when vm keeps write marks. */
