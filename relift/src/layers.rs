@@ -830,10 +830,14 @@ fn includes(text: &[u8]) -> Vec<(String, bool)> {
 /// compiler stands for them. Every `#include` counts, whatever conditional
 /// it sits in, so the set may be larger than what one compile reads, never
 /// smaller.
+/// An `#include` still to read: its name, whether it is quoted, and where it came from (the root index
+/// and the file).
+type Pending = (String, bool, Option<(usize, PathBuf)>);
+
 fn header_closure(sources: &[&[u8]], roots: &[PathBuf]) -> Vec<(String, [u8; 32])> {
     let mut found: std::collections::BTreeMap<String, [u8; 32]> = std::collections::BTreeMap::new();
     let mut seen: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
-    let mut todo: Vec<(String, bool, Option<(usize, PathBuf)>)> = sources
+    let mut todo: Vec<Pending> = sources
         .iter()
         .flat_map(|t| includes(t))
         .map(|(n, q)| (n, q, None))
@@ -900,7 +904,7 @@ fn prune_store(store: &Path, keep: usize) {
     let Ok(dir) = std::fs::read_dir(store) else {
         return;
     };
-    let mut entries: Vec<(u64, PathBuf)> = dir
+    let entries: Vec<(u64, PathBuf)> = dir
         .flatten()
         .map(|e| e.path())
         .filter(|p| p.is_dir())
@@ -1066,6 +1070,11 @@ fn build_shared<W: std::io::Write>(
 
 #[cfg(test)]
 mod tests {
+    /// A test file, written through the one writer.
+    fn put(path: impl AsRef<std::path::Path>, bytes: impl AsRef<[u8]>) -> std::io::Result<bool> {
+        relift_cache::write_if_changed(path.as_ref(), bytes.as_ref())
+    }
+
     use super::*;
 
     /// A store entry `name` with its object and lock file, last used at
@@ -1134,7 +1143,7 @@ echo obj > "$out"
 "#,
             log = log.display()
         );
-        std::fs::write(&cc, script).unwrap();
+        put(&cc, script).unwrap();
         std::fs::set_permissions(&cc, std::fs::Permissions::from_mode(0o755)).unwrap();
         cc.display().to_string()
     }
@@ -1175,10 +1184,10 @@ echo obj > "$out"
         ] {
             let dir = base.join("c").join(unit);
             std::fs::create_dir_all(&dir).unwrap();
-            std::fs::write(dir.join(relift_emit::PRELUDE_NAME), "").unwrap();
+            put(dir.join(relift_emit::PRELUDE_NAME), "").unwrap();
             let paths: Vec<PathBuf> = files.iter().map(|f| dir.join(f)).collect();
             for p in &paths {
-                std::fs::write(
+                put(
                     p,
                     format!("int {};", p.file_stem().unwrap().to_string_lossy()),
                 )
@@ -1261,15 +1270,15 @@ echo obj > "$out"
         let store = base.join("store");
         let dir = base.join("c");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join(relift_emit::PRELUDE_NAME), "").unwrap();
+        put(dir.join(relift_emit::PRELUDE_NAME), "").unwrap();
         let names = ["s0.c", "s1.c", "s2.c"];
         let paths: Vec<PathBuf> = names.iter().map(|n| dir.join(n)).collect();
         for (p, n) in paths.iter().zip(names) {
-            std::fs::write(p, format!("#include <rt.h>\nint {};\n", &n[..2])).unwrap();
+            put(p, format!("#include <rt.h>\nint {};\n", &n[..2])).unwrap();
         }
         let build = |inc: &Path| {
             std::fs::create_dir_all(inc).unwrap();
-            std::fs::write(inc.join("rt.h"), "int rt;\n").unwrap();
+            put(inc.join("rt.h"), "int rt;\n").unwrap();
             let _ = std::fs::remove_file(&log);
             let flags = [format!("-I{}", inc.display())];
             let e = shared_lifted(&cc, &flags, &store, &dir, paths.iter().collect(), 1).unwrap();
@@ -1291,18 +1300,18 @@ echo obj > "$out"
             }
         };
         assert_eq!(build(&base.join("rt1")).len(), 3);
-        std::fs::write(&paths[1], "#include <rt.h>\nint changed;\n").unwrap();
+        put(&paths[1], "#include <rt.h>\nint changed;\n").unwrap();
         assert_eq!(build(&base.join("rt1")), ["s1.c"], "one file changed");
         assert!(
             build(&base.join("rt2")).is_empty(),
             "the same runtime elsewhere"
         );
-        std::fs::write(&paths[1], "#include <rt.h>\nint s1;\n").unwrap();
+        put(&paths[1], "#include <rt.h>\nint s1;\n").unwrap();
         assert!(
             build(&base.join("rt3")).is_empty(),
             "back to a module built before"
         );
-        std::fs::write(base.join("rt3/rt.h"), "int other;\n").unwrap();
+        put(base.join("rt3/rt.h"), "int other;\n").unwrap();
         let flags = [format!("-I{}", base.join("rt3").display())];
         let e = shared_lifted(&cc, &flags, &store, &dir, paths.iter().collect(), 1).unwrap();
         assert_eq!(e.compiles.len(), 3, "a changed header the files include");
@@ -1319,12 +1328,12 @@ echo obj > "$out"
         std::fs::create_dir_all(&objs).unwrap();
         let (kept, gone) = (objs.join("abk.o"), objs.join("abg.o"));
         for o in [&kept, &gone] {
-            std::fs::write(o, "o").unwrap();
+            put(o, "o").unwrap();
         }
         let new = entry(&store, "new", Some(500));
-        std::fs::write(new.join(OBJECTS_FILE), format!("{}\n", kept.display())).unwrap();
+        put(new.join(OBJECTS_FILE), format!("{}\n", kept.display())).unwrap();
         let old = entry(&store, "old", Some(100));
-        std::fs::write(old.join(OBJECTS_FILE), format!("{}\n", gone.display())).unwrap();
+        put(old.join(OBJECTS_FILE), format!("{}\n", gone.display())).unwrap();
         prune_store(&store, 1);
         assert!(kept.exists() && !gone.exists() && !old.exists());
         let _ = std::fs::remove_dir_all(&base);
@@ -1335,14 +1344,14 @@ echo obj > "$out"
         let _ = std::fs::remove_dir_all(&base);
         let inc = base.join("inc");
         std::fs::create_dir_all(inc.join("relift/x64")).unwrap();
-        std::fs::write(inc.join("relift/x64/abi.h"), "#include \"../core.h\"\n").unwrap();
-        std::fs::write(inc.join("relift/core.h"), "int a;\n").unwrap();
-        std::fs::write(inc.join("other.h"), "int b;\n").unwrap();
+        put(inc.join("relift/x64/abi.h"), "#include \"../core.h\"\n").unwrap();
+        put(inc.join("relift/core.h"), "int a;\n").unwrap();
+        put(inc.join("other.h"), "int b;\n").unwrap();
         let dir = base.join("c");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join(relift_emit::PRELUDE_NAME), "#include <stdint.h>\n").unwrap();
+        put(dir.join(relift_emit::PRELUDE_NAME), "#include <stdint.h>\n").unwrap();
         let src = dir.join("shard0000.c");
-        std::fs::write(&src, "#include <relift/x64/abi.h>\nint f;\n").unwrap();
+        put(&src, "#include <relift/x64/abi.h>\nint f;\n").unwrap();
         let flags = [format!("-I{}", inc.display())];
         let store = base.join("store");
         let key = || {
@@ -1350,9 +1359,9 @@ echo obj > "$out"
             e.output.parent().unwrap().to_path_buf()
         };
         let first = key();
-        std::fs::write(inc.join("other.h"), "int c;\n").unwrap();
+        put(inc.join("other.h"), "int c;\n").unwrap();
         assert_eq!(key(), first, "a header no file includes keeps the key");
-        std::fs::write(inc.join("relift/core.h"), "int d;\n").unwrap();
+        put(inc.join("relift/core.h"), "int d;\n").unwrap();
         assert_ne!(key(), first, "a header included through another moves it");
         let _ = std::fs::remove_dir_all(&base);
     }
@@ -1367,19 +1376,19 @@ echo obj > "$out"
             std::fs::create_dir_all(dir.join(d)).unwrap();
         }
         let real = dir.join("real/clang");
-        std::fs::write(
+        put(
             &real,
             "#!/bin/sh\n# needs libLLVM.so.99\ncase \"$1\" in\n  -print-resource-dir) echo \"$(dirname \"$0\")/../lib/clang/99\";;\n  *) echo \" \\\"$0\\\" \\\"-cc1\\\"\" >&2;;\nesac\n",
         )
         .unwrap();
-        std::fs::write(dir.join("lib/libLLVM.so.99"), llvm).unwrap();
-        std::fs::write(
+        put(dir.join("lib/libLLVM.so.99"), llvm).unwrap();
+        put(
             dir.join("lib/clang/99/include/stddef.h"),
             "typedef long size_t;",
         )
         .unwrap();
         let wrap = dir.join("bin/clang");
-        std::fs::write(
+        put(
             &wrap,
             format!("#!/bin/sh\nexec {} \"$@\"\n", real.display()),
         )
@@ -1410,7 +1419,7 @@ echo obj > "$out"
         assert_eq!(id(&a), id(&b), "the same files in another folder");
         assert_ne!(id(&a), id(&c), "another build of the library");
         assert!(std::fs::read_to_string(&memo).unwrap().lines().count() >= 3);
-        std::fs::write(
+        put(
             base.join("tc-1/lib/clang/99/include/stddef.h"),
             "typedef int size_t;",
         )

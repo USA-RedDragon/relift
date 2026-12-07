@@ -226,8 +226,8 @@ fn psn00b_pad_driver_on_the_runtime() {
 /// CloseEvent) and the syscalls of EnterCriticalSection and
 /// ExitCriticalSection. It reports 753 = 0xF1 (the event handle's top byte)
 /// + 0x200 (TestEvent: 0 before DeliverEvent, 1 once after, 0 again, 0 after
-/// CloseEvent) and 11: Status.IEc was on, EnterCriticalSection returned 1,
-/// IEc was off inside, ExitCriticalSection turned it on.
+///   CloseEvent) and 11: Status.IEc was on, EnterCriticalSection returned 1,
+///   IEc was off inside, ExitCriticalSection turned it on.
 #[test]
 fn the_kernel_calls_run_on_the_runtime() {
     let text = run_on_runtime("kern", None);
@@ -564,7 +564,11 @@ fn ps1_tests_suite_lifts() {
         eprintln!("{name}: {} words did not lift", l.failed);
         let o = PathBuf::from(&out).join(&name);
         std::fs::create_dir_all(&o).expect("makes the dir");
-        std::fs::copy(&p, o.join("prog.exe")).expect("copies the exe");
+        relift_cache::write_if_changed(
+            &o.join("prog.exe"),
+            &std::fs::read(&p).expect("reads the exe"),
+        )
+        .expect("copies the exe");
         for f in &l.output.files {
             relift_cache::write_if_changed(&o.join(&f.name), f.text.as_bytes()).expect("writes");
         }
