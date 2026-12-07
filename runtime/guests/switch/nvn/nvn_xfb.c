@@ -445,8 +445,11 @@ int nvn_xfb_draw_prepare(replay *r, const nvn_module *last, uint32_t mode, uint3
         nvn_vk_mark_write_range(guest, st->xfb.size[i]);
         x->n = i + 1;
     }
+    /* The draw writes guest memory only in the buffers' ranges marked above: Vulkan writes no vertex past a buffer's
+     * size (as the hardware's write pointer stops), the byte counts go to the runtime's own counter buffer (the
+     * control buffer's words are written on the CPU by Begin, End and Pause, after a flush), and the stages' own
+     * stores are marked by their programs (module_keyed). So the batch does not write anywhere. */
     if (x->n) {
-        nvn_vk_mark_write();
         for (uint32_t i = 0; i < x->n; i++)
             if (!x->buf[i]) {
                 x->buf[i] = x->buf[0];
