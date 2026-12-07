@@ -11,6 +11,7 @@
 #include "srv_am_priv.h"
 
 #include <relift/settings.h>
+#include <relift/window.h>
 
 #include <pthread.h>
 #include <stdlib.h>
@@ -35,6 +36,10 @@ static uint64_t am_user_low;
 static uint64_t am_pids[AM_PIDS];
 static uint32_t am_npids;
 static bool am_exit_locked, am_exit_requested;
+/** @brief How long a program that locked exit has after the request before the system ends it (switchbrew LockExit: 15 s). */
+static uint32_t am_exit_timeout_ms = 15000;
+static uint32_t am_exit_gen;
+static int am_closes;
 
 rl_result (*rl_srv_vi_layer_hook)(uint64_t *layer_id);
 
@@ -143,10 +148,36 @@ bool rl_am_is_docked(void)
     return d;
 }
 
+static void *am_exit_timer(void *p)
+{
+    uint32_t gen = (uint32_t)(uintptr_t)p, ms;
+    pthread_mutex_lock(&am_mu);
+    ms = am_exit_timeout_ms;
+    pthread_mutex_unlock(&am_mu);
+    rl_sleep_ns((uint64_t)ms * 1000000ull);
+    pthread_mutex_lock(&am_mu);
+    bool fire = gen == am_exit_gen && am_exit_requested;
+    pthread_mutex_unlock(&am_mu);
+    if (fire) {
+        rl_log(RL_LOG_INFO, "am", "the program did not leave %u ms after the exit request: ending it, as the system does", ms);
+        rl_process_exit(0);
+    }
+    return NULL;
+}
+
+void rl_am_set_exit_timeout_ms(uint32_t ms)
+{
+    pthread_mutex_lock(&am_mu);
+    am_exit_timeout_ms = ms;
+    pthread_mutex_unlock(&am_mu);
+}
+
 bool rl_am_request_exit(void)
 {
     pthread_mutex_lock(&am_mu);
     bool locked = am_exit_locked;
+    bool first = locked && !am_exit_requested;
+    uint32_t gen = am_exit_gen;
     if (locked) {
         am_exit_requested = true;
         ensure_events();
@@ -156,7 +187,42 @@ bool rl_am_request_exit(void)
     pthread_mutex_unlock(&am_mu);
     if (!locked)
         rl_process_exit(0);
+    if (first) {
+        pthread_t t;
+        pthread_attr_t attr;
+        pthread_attr_init(&attr);
+        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+        if (pthread_create(&t, &attr, am_exit_timer, (void *)(uintptr_t)gen) != 0)
+            rl_process_exit(0);
+        pthread_attr_destroy(&attr);
+    }
     return locked;
+}
+
+/** @brief The window listener of every Switch program: a close asks or ends it (as HOME's X does), focus follows the window. */
+void rl_am_on_window(void *user, rl_window *w, int event)
+{
+    (void)user;
+    (void)w;
+    switch (event) {
+    case RL_WINDOW_CLOSE:
+        if (__atomic_add_fetch(&am_closes, 1, __ATOMIC_RELAXED) == 1) {
+            rl_log(RL_LOG_INFO, "am", "window closed: a program in an exit handling section is asked to exit, any other ends now (close again to quit at once)");
+            rl_am_request_exit();
+        } else {
+            rl_log(RL_LOG_INFO, "am", "window closed again: quitting");
+            rl_process_exit(0);
+        }
+        break;
+    case RL_WINDOW_FOCUS_GAINED:
+        rl_am_set_focus(true);
+        break;
+    case RL_WINDOW_FOCUS_LOST:
+        rl_am_set_focus(false);
+        break;
+    default:
+        break;
+    }
 }
 
 void rl_am_lock_exit(bool lock)
@@ -460,8 +526,12 @@ void rl_srv_install_am(void)
     am_qhead = 0;
     am_qcount = 0;
     am_focus = RL_AM_FOCUS_IN;
+    am_exit_locked = am_exit_requested = false;
+    am_exit_gen++;
+    am_closes = 0;
     am_docked = rl_setting_enum("system.console_mode") == 1;
     rl_settings_watch(console_mode_changed, NULL);
+    rl_window_set_events(rl_am_on_window, NULL);
     rl_log(RL_LOG_INFO, "am", "console mode at start: %s", am_docked ? "docked" : "handheld");
     am_language = rl_switch_language();
     am_user_high = 1;

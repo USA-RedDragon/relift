@@ -139,6 +139,8 @@ void rl_window_emit(rl_window *w, int event)
     pthread_mutex_unlock(&g_lock);
     if (fn)
         fn(user, w, event);
+    else if (event == RL_WINDOW_CLOSE)
+        rl_process_exit(0); /* nobody listens (a Linux, macOS, Windows or PS1 guest): the close ends the program */
 }
 
 /** @brief How long the guest gets to leave after a quit signal asked it to (rl_window_set_quit_grace), in milliseconds. */

@@ -44,7 +44,6 @@ static vkw_layer g_layers[MAX_LAYERS];
 static uint32_t g_nlayers;
 static vkw_surface g_surfaces[MAX_SURFACES];
 static uint32_t g_nsurfaces;
-static int g_closes;
 
 static vkw_layer *layer_of_window(uint64_t guest_window)
 {
@@ -163,31 +162,6 @@ const rl_vk_surface_provider *rl_vk_window_surfaces(void)
     return g_window_provider.instance_extensions ? &g_window_provider : NULL;
 }
 
-static void on_window(void *user, rl_window *w, int event)
-{
-    (void)user;
-    (void)w;
-    switch (event) {
-    case RL_WINDOW_CLOSE:
-        if (__atomic_add_fetch(&g_closes, 1, __ATOMIC_RELAXED) == 1) {
-            rl_log(RL_LOG_INFO, "vk", "window closed: a program in an exit handling section is asked to exit, any other ends now (close again to quit at once)");
-            rl_am_request_exit();
-        } else {
-            rl_log(RL_LOG_INFO, "vk", "window closed again: quitting");
-            rl_process_exit(0);
-        }
-        break;
-    case RL_WINDOW_FOCUS_GAINED:
-        rl_am_set_focus(true);
-        break;
-    case RL_WINDOW_FOCUS_LOST:
-        rl_am_set_focus(false);
-        break;
-    default:
-        break;
-    }
-}
-
 static bool g_up;
 
 static int hook_vm_set(void *user, uint64_t addr, uint64_t size, uint32_t perm, int content)
@@ -232,8 +206,6 @@ static int hook_start(void *user, uint64_t *code_free)
     const rl_unit *u = rl_vk_unit();
     if (rl_units_register(&u, 1) != 0)
         return -1;
-    if (surfaces)
-        rl_window_set_events(on_window, NULL);
     rl_log(RL_LOG_INFO, "vk", "Vulkan forwarding up: thunks at 0x%llx, mapped memory at 0x%llx, %s surfaces",
            (unsigned long long)cfg.thunk_base, (unsigned long long)map_base, surfaces ? b->name : "headless");
     g_up = true;
