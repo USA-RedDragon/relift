@@ -218,19 +218,40 @@ fn function(fe: &dyn Frontend, f: &Function) -> (usize, Vec<u64>) {
 /// The writes of the stack pointer in the functions of `a`, and the ones
 /// that are not relative to the entry value.
 pub fn stack_writes(fe: &dyn Frontend, a: &Analysis) -> StackWrites {
-    let mut out = StackWrites::default();
     if fe.stack_pointer().is_none() {
-        return out;
+        return StackWrites::default();
     }
-    for f in a.functions.values() {
-        let (writes, bad) = function(fe, f);
-        out.writes += writes;
-        out.unproven.extend(bad.into_iter().map(|at| Unproven {
-            function: f.entry,
-            at,
-        }));
+    StackWrites::of(
+        a.functions
+            .values()
+            .map(|f| (f.entry, function_writes(fe, f))),
+    )
+}
+
+/// The stack pointer writes of one function: how many, and the addresses
+/// of the ones not relative to the entry value. None without a stack
+/// pointer.
+pub fn function_writes(fe: &dyn Frontend, f: &Function) -> (usize, Vec<u64>) {
+    if fe.stack_pointer().is_none() {
+        return (0, Vec::new());
     }
-    out.unproven.sort_by_key(|u| u.at);
-    out.unproven.dedup();
-    out
+    function(fe, f)
+}
+
+impl StackWrites {
+    /// [`stack_writes`] from each function's [`function_writes`], by entry
+    /// in address order.
+    pub fn of(functions: impl Iterator<Item = (u64, (usize, Vec<u64>))>) -> StackWrites {
+        let mut out = StackWrites::default();
+        for (entry, (writes, bad)) in functions {
+            out.writes += writes;
+            out.unproven.extend(bad.into_iter().map(|at| Unproven {
+                function: entry,
+                at,
+            }));
+        }
+        out.unproven.sort_by_key(|u| u.at);
+        out.unproven.dedup();
+        out
+    }
 }

@@ -16,4 +16,5 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
     Command::new(program)
 }
 
+pub mod memlog;
 pub mod workers;

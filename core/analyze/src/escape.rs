@@ -78,8 +78,11 @@ impl V {
     }
 }
 
-/// What one function does that the analysis cares about.
-#[derive(Default)]
+/// What one function does that the analysis cares about. Its calls and
+/// tail jumps go to any constant target, entry or not: only those to an
+/// escaper count, and every escaper is an entry, so the summary needs no
+/// view of the other functions.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Summary {
     escapes: bool,
     calls: Vec<(u64, u64)>,
@@ -158,12 +161,7 @@ fn state_after(b: &Block, entry: &[V], sum: &mut Summary, on_stack: bool) -> Vec
     out
 }
 
-fn summarize(
-    fe: &dyn Frontend,
-    f: &Function,
-    known: &dyn Fn(u64) -> bool,
-    via: &BTreeMap<u64, u64>,
-) -> Summary {
+fn summarize(fe: &dyn Frontend, f: &Function, via: &BTreeMap<u64, u64>) -> Summary {
     let regs = fe.regs().len();
     let sp = fe.stack_pointer().map(|r| usize::from(r.0));
     let link = fe.link_register().map(|r| usize::from(r.0));
@@ -193,8 +191,7 @@ fn summarize(
         match (b.exit.flow, b.exit.next) {
             (Flow::Call { ret }, n) => {
                 match n {
-                    Next::Const(t) if known(t) => sum.calls.push((ret, t)),
-                    Next::Const(_) => {}
+                    Next::Const(t) => sum.calls.push((ret, t)),
                     _ => match via.get(&pc) {
                         Some(&t) => sum.calls.push((ret, t)),
                         None => sum.indirect.push(ret),
@@ -229,7 +226,7 @@ fn summarize(
             (Flow::Jump, Next::Const(t)) => {
                 if f.insts.contains_key(&t) {
                     next.push(t);
-                } else if known(t) {
+                } else {
                     sum.tails.push(t);
                 }
             }
@@ -242,7 +239,7 @@ fn summarize(
                 for t in [taken, not_taken] {
                     if f.insts.contains_key(&t) {
                         next.push(t);
-                    } else if known(t) {
+                    } else {
                         sum.tails.push(t);
                     }
                 }
@@ -280,6 +277,56 @@ pub struct Linked<'a> {
     pub slots: &'a BTreeMap<u64, u64>,
 }
 
+/// What [`return_escapes_of`] needs of one function, read from its lifted
+/// code alone ([`facts`]): a few addresses per function, so a program's
+/// functions need not stay lifted until every module is discovered.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Facts {
+    summary: Summary,
+    /// The functions bound to the slots whose value or address escapes.
+    escaped: Vec<u64>,
+    /// The code addresses the function computes ([`crate::address_taken`]).
+    taken: Vec<u64>,
+}
+
+/// The [`Facts`] of `f`, a function of `module` whose slots are bound as
+/// `slots` says ([`Linked::slots`]); `slot_set` is the set of their keys.
+pub fn facts(
+    fe: &dyn Frontend,
+    module: &Module,
+    f: &Function,
+    slots: &BTreeMap<u64, u64>,
+    slot_set: &BTreeSet<u64>,
+) -> Facts {
+    let uses = crate::slots::slot_uses(f, slot_set, 8);
+    let escaped = uses
+        .escaped
+        .iter()
+        .filter_map(|s| slots.get(s).copied())
+        .collect();
+    let via: BTreeMap<u64, u64> = uses
+        .transfers
+        .iter()
+        .filter_map(|(pc, s)| Some((*pc, *slots.get(s)?)))
+        .collect();
+    Facts {
+        summary: summarize(fe, f, &via),
+        escaped,
+        taken: crate::address_taken(module, fe.granule(), f, &fe.bookkeeping())
+            .into_iter()
+            .collect(),
+    }
+}
+
+/// One module of a program for [`return_escapes_of`]: the module and the
+/// [`Facts`] of each of its functions, by entry.
+pub struct Found<'a> {
+    /// The module.
+    pub module: &'a Module,
+    /// The facts of its functions, by entry address.
+    pub functions: &'a BTreeMap<u64, Facts>,
+}
+
 /// The resume points and continuations of `a`'s functions.
 pub fn return_escapes(fe: &dyn Frontend, module: &Module, a: &Analysis) -> Escapes {
     let slots = BTreeMap::new();
@@ -300,42 +347,54 @@ pub fn return_escapes_linked(fe: &dyn Frontend, mods: &[Linked<'_>]) -> Vec<Esca
     if fe.link_register().is_none() && !fe.return_on_stack() {
         return vec![Escapes::default(); mods.len()];
     }
+    let all: Vec<BTreeMap<u64, Facts>> = mods
+        .iter()
+        .map(|m| {
+            let slot_set: BTreeSet<u64> = m.slots.keys().copied().collect();
+            m.analysis
+                .functions
+                .iter()
+                .map(|(&e, f)| (e, facts(fe, m.module, f, m.slots, &slot_set)))
+                .collect()
+        })
+        .collect();
+    let found: Vec<Found<'_>> = mods
+        .iter()
+        .zip(&all)
+        .map(|(m, functions)| Found {
+            module: m.module,
+            functions,
+        })
+        .collect();
+    return_escapes_of(fe, &found)
+}
+
+/// [`return_escapes_linked`] from the [`Facts`] of each module's functions.
+pub fn return_escapes_of(fe: &dyn Frontend, mods: &[Found<'_>]) -> Vec<Escapes> {
+    if fe.link_register().is_none() && !fe.return_on_stack() {
+        return vec![Escapes::default(); mods.len()];
+    }
     // Without a landing-pad resume the code after a call to an escaper is
     // reached as a function of its own, as a continuation is.
     let pads = fe.pad_resume().is_some();
     let known: BTreeSet<u64> = mods
         .iter()
-        .flat_map(|m| m.analysis.functions.keys().copied())
+        .flat_map(|m| m.functions.keys().copied())
         .collect();
     let is_known = |a: u64| known.contains(&a);
-    let mut sums: Vec<BTreeMap<u64, Summary>> = Vec::new();
-    let mut escaped_targets: BTreeSet<u64> = BTreeSet::new();
-    for m in mods {
-        let slot_set: BTreeSet<u64> = m.slots.keys().copied().collect();
-        let mut sm = BTreeMap::new();
-        for (&e, f) in &m.analysis.functions {
-            let uses = crate::slots::slot_uses(f, &slot_set, 8);
-            escaped_targets.extend(uses.escaped.iter().filter_map(|s| m.slots.get(s).copied()));
-            let via: BTreeMap<u64, u64> = uses
-                .transfers
-                .iter()
-                .filter_map(|(pc, s)| Some((*pc, *m.slots.get(s)?)))
-                .collect();
-            sm.insert(e, summarize(fe, f, &is_known, &via));
-        }
-        sums.push(sm);
-    }
-    let mut escapers: BTreeSet<u64> = sums
+    let mut escapers: BTreeSet<u64> = mods
         .iter()
-        .flatten()
-        .filter(|(_, s)| s.escapes)
+        .flat_map(|m| m.functions.iter())
+        .filter(|(_, f)| f.summary.escapes)
         .map(|(&e, _)| e)
         .collect();
     loop {
-        let more: Vec<u64> = sums
+        let more: Vec<u64> = mods
             .iter()
-            .flatten()
-            .filter(|(e, s)| !escapers.contains(e) && s.tails.iter().any(|t| escapers.contains(t)))
+            .flat_map(|m| m.functions.iter())
+            .filter(|(e, f)| {
+                !escapers.contains(e) && f.summary.tails.iter().any(|t| escapers.contains(t))
+            })
             .map(|(&e, _)| e)
             .collect();
         if more.is_empty() {
@@ -343,8 +402,11 @@ pub fn return_escapes_linked(fe: &dyn Frontend, mods: &[Linked<'_>]) -> Vec<Esca
         }
         escapers.extend(more);
     }
-    let mut taken: BTreeSet<u64> = escaped_targets;
-    let bookkeeping = fe.bookkeeping();
+    let mut taken: BTreeSet<u64> = mods
+        .iter()
+        .flat_map(|m| m.functions.values())
+        .flat_map(|f| f.escaped.iter().copied())
+        .collect();
     for m in mods {
         taken.extend(
             m.module
@@ -353,20 +415,16 @@ pub fn return_escapes_linked(fe: &dyn Frontend, mods: &[Linked<'_>]) -> Vec<Esca
                 .filter(|r| r.kind == RootKind::Pointer)
                 .map(|r| r.addr),
         );
-        for f in m.analysis.functions.values() {
-            taken.extend(crate::address_taken(
-                m.module,
-                fe.granule(),
-                f,
-                &bookkeeping,
-            ));
+        for f in m.functions.values() {
+            taken.extend(f.taken.iter().copied());
         }
     }
     let escaper_taken = escapers.iter().any(|e| taken.contains(e));
-    sums.iter()
-        .map(|sm| {
+    mods.iter()
+        .map(|m| {
             let mut out = Escapes::default();
-            for (&g, s) in sm {
+            for (&g, f) in m.functions {
+                let s = &f.summary;
                 if escaper_taken {
                     for &ret in &s.indirect {
                         if is_known(ret) {
@@ -402,6 +460,17 @@ pub fn apply(a: &mut Analysis, e: &Escapes) {
             && f.insts.contains_key(&ret)
         {
             f.pads.insert(ret);
+        }
+    }
+}
+
+/// [`apply`] to the outlines of `layout`.
+pub fn apply_layout(layout: &mut crate::Layout, e: &Escapes) {
+    for &(g, ret) in &e.resume_points {
+        if let Some(o) = layout.functions.get_mut(&g)
+            && o.contains(ret)
+        {
+            o.pads.insert(ret);
         }
     }
 }
