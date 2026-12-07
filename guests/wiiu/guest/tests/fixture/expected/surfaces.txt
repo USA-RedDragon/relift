@@ -1,0 +1,50 @@
+tv1080: tile 4 mips 1 size 8355840 align 2048 pitch 1920 swizzle 000d0000 mipsize 0
+tv720: tile 4 mips 1 size 3686400 align 2048 pitch 1280 swizzle 000d0000 mipsize 0
+drc: tile 4 mips 1 size 1658880 align 2048 pitch 864 swizzle 000d0000 mipsize 0
+depth: tile 4 mips 1 size 8355840 align 2048 pitch 1920 swizzle 000d0000 mipsize 0
+tex64mips: tile 4 mips 7 size 16384 align 2048 pitch 64 swizzle 00020000 mipsize 6144
+tex64mips: mip offset 0 = 16384
+tex64mips: mip offset 1 = 4096
+tex64mips: mip offset 2 = 5120
+tex64mips: mip offset 3 = 5376
+tex64mips: mip offset 4 = 5632
+tex64mips: mip offset 5 = 5888
+tex300x200mips: tile 4 mips 9 size 266240 align 2048 pitch 320 swizzle 00050000 mipsize 175360
+tex300x200mips: mip offset 0 = 266240
+tex300x200mips: mip offset 1 = 131072
+tex300x200mips: mip offset 2 = 163840
+tex300x200mips: mip offset 3 = 172032
+tex300x200mips: mip offset 4 = 174080
+tex300x200mips: mip offset 5 = 174592
+tex300x200mips: mip offset 6 = 174848
+tex300x200mips: mip offset 7 = 175104
+bc1: tile 4 mips 9 size 32768 align 4096 pitch 64 swizzle 00020000 mipsize 13312
+bc1: mip offset 0 = 32768
+bc1: mip offset 1 = 8192
+bc1: mip offset 2 = 10240
+bc1: mip offset 3 = 10752
+bc1: mip offset 4 = 11264
+bc1: mip offset 5 = 11776
+bc1: mip offset 6 = 12288
+bc1: mip offset 7 = 12800
+bc3: tile 4 mips 4 size 65536 align 8192 pitch 128 swizzle 00020000 mipsize 22528
+bc3: mip offset 0 = 65536
+bc3: mip offset 1 = 16384
+bc3: mip offset 2 = 20480
+linear: tile 1 mips 1 size 15360 align 256 pitch 128 swizzle 00000000 mipsize 0
+tex1d: tile 1 mips 1 size 1024 align 256 pitch 256 swizzle 00000000 mipsize 0
+r8small: tile 4 mips 1 size 2048 align 2048 pitch 128 swizzle 000d0000 mipsize 0
+rgba16f: tile 4 mips 1 size 1884160 align 4096 pitch 640 swizzle 000d0000 mipsize 0
+array: tile 4 mips 1 size 393216 align 2048 pitch 128 swizzle 000d0000 mipsize 0
+cube: tile 4 mips 7 size 98304 align 2048 pitch 64 swizzle 00020000 mipsize 49152
+cube: mip offset 0 = 98304
+cube: mip offset 1 = 32768
+cube: mip offset 2 = 40960
+cube: mip offset 3 = 43008
+cube: mip offset 4 = 45056
+cube: mip offset 5 = 47104
+tex3d: tile 7 mips 1 size 131072 align 8192 pitch 32 swizzle 000d0000 mipsize 0
+msaa4: tile 4 mips 1 size 14745600 align 8192 pitch 1280 swizzle 000d0000 mipsize 0
+tv size 1080p double 16711680
+tv size 720p double 7372800
+drc size double 3317760

@@ -72,3 +72,30 @@ Target: wut's GX2 clear + triangle sample, headless, one frame compared with Cem
 2. Register shadow + context state; log of register writes of the sample equals Cemu's PM4 capture of the same calls. (1)
 3. R700 decode with AMD tables; the sample's two GFD shaders disassemble and match the docs by hand. (1-2)
 4. Translate, Vulkan pipeline, triangle drawn, compared with Cemu's frame. (2)
+
+## Step 1 landed (lane wiiu2, 2026-12-07)
+- `runtime/guests/wiiu/gx2.c` binds the 48 GX2/GX2R imports of wut's gx2_triangle and gx2_gyro_cube samples (the two
+  import lists are the same plus GX2SetVertexUniformReg, GX2SetDepthOnlyControl, GX2DrawIndexedImmediateEx). Each
+  setter writes its Latte registers by byte offset (`gx2.h`) into a 64Ki-word shadow, and into the current
+  GX2ContextState's GX2ShadowState at the place the command processor's LOAD_*_REG ranges give it; GX2SetContextState
+  loads them back. Clears, the scan-buffer copy, draws and swaps are records run at GX2Flush/DrawDone/Swap.
+- The GPU side is headless and on the CPU: colour (RGBA8) and depth (FLOAT_R32) clears and the copy to the scan
+  buffer write guest memory in the surfaces' tiled layout; `RELIFT_WIIU_DUMP=DIR` writes the shown TV/DRC scan
+  buffers as PNG per flip. Draws keep the 0x28000 context page and are counted, not rasterized (step 3/4).
+- `surface.c`: AMD's R600 address library rules (MIT) for the Wii U's one configuration (GB_TILING_CONFIG 0x44902,
+  R7xx): sizes, alignment, tile-mode degrades, mip offsets, macro/micro-tiled addresses. Checked against Cemu on 16
+  surfaces (`tests/fixture/surfaces.c`: 2D/1D/array/cube/3D/MSAA4, BC1/BC3, RGBA16F, R8, linear) plus TV/DRC sizes.
+- `sysmods.c`: proc_ui (foreground until `RELIFT_WIIU_FRAMES` flips), nn_ac + nsysnet (no network), vpad (a still
+  GamePad), FSA reads of `/vol/content` from `RELIFT_WIIU_CONTENT`. coreinit gained frame heaps, MEMCreateExpHeapEx,
+  MEMGetBaseHeapHandle, OSGetTitleID (a plain app id, so WHB takes the ProcUI path), a 40 MiB foreground bucket.
+- Frame check: `tests/fixture/clear.c` (720p, blue clear) gives a TV frame byte-equal to Cemu's own F12 capture of
+  the TV texture (`check/oracle/wiiu/cemu-frame.sh`), test `the_gx2_clear_frame_is_cemus`. gx2_triangle.rpx runs
+  headless at 1920x1080 (Cemu's scan mode); its frame matches Cemu everywhere outside the triangle.
+- Needed on the way: the analysis now tracks the stack pointer at the CPU's address width (`Frontend::address_bits`,
+  32 on the Espresso), and the wiiu Module carries .rodata, so newlib's printf jump table (a relative table whose
+  base is spilled to the frame) resolves.
+
+Left for steps 2-4: PM4-free register log compared with Cemu's (Cemu's log has no register dump; a PM4 capture or
+decaf's pm4 capture is the oracle), the R700 decoder/translator (`gpus/r700`), fetch shader program words (the
+streams are kept; GX2InitFetchShaderEx writes zero words), Vulkan presentation, GX2CalcTVSize of 480p (the oracles
+disagree), DRC scaling, MSAA and other clear formats (they stop with the name).

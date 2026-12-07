@@ -21,3 +21,10 @@ Known differences between the oracles (each checked against the ISA or wut's hea
 - decaf-emu stops (abort) on `OSDynLoad_Acquire` of a module that does not exist; `dynload_err` is Cemu only.
 - decaf-emu aborts at process exit (`std::system_error` in ATEXIT teardown) after the program's output: the
   output is complete by then.
+
+Frames: `cemu-frame.sh RPX OUTDIR [seconds] [shots]` presses Cemu's screenshot key (F12, with `save_screenshot` on),
+which saves the TV texture at its own size, not the window, so `OUTDIR/tv-cemu-N.png` compares pixel for pixel with
+relift's `RELIFT_WIIU_DUMP=DIR` frames (`DIR/tv-NNNN.png`). The window shot the old `SHOT=` of `cemu-run.sh` takes has
+the menu bar and is scaled; use it for a look only. Cemu answers GX2GetSystemTVScanMode with 1080p, so a WHB program
+renders 1920x1080 there; `tests/fixture/clear.c` sets 720p itself. `expected/clear-cemu-tv.png` is the first such
+capture of `clear.rpx`.
