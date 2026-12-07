@@ -13,7 +13,7 @@ use relift_gpu_flipper::shader::VERTEX_FLOATS;
 use relift_gpu_flipper::vertex::Topology;
 
 /// The version of this ABI; `rlfl.h`'s `RLFL_ABI` must equal it.
-pub const ABI: u32 = 2;
+pub const ABI: u32 = 3;
 /// `RLFL_MAPS`.
 const MAPS: usize = 8;
 
@@ -295,6 +295,43 @@ pub unsafe extern "C" fn rlfl_set_pe(g: *mut Rlfl, mode: u32) -> c_int {
         _ => return -1,
     };
     g.gpu.set_pe(pe);
+    0
+}
+
+/// A host function giving the write stamp of physical main memory
+/// [addr, addr + len): a value that changes whenever a byte of it is
+/// written (the runtime's `rl_wstamp_arm`, which also starts watching it).
+pub type RlflStampFn = unsafe extern "C" fn(user: *mut c_void, addr: u32, len: u32) -> u64;
+
+/// Gives the front end the host's write stamps of main memory (`stamp` NULL:
+/// none), so a texture drawn again unwritten is not read again; 0, or -1 for
+/// a NULL front end.
+///
+/// # Safety
+///
+/// `g` is NULL or came from `rlfl_new`; `stamp` stays callable with `user`
+/// for the front end's life.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlfl_set_stamps(
+    g: *mut Rlfl,
+    stamp: Option<RlflStampFn>,
+    user: *mut c_void,
+) -> c_int {
+    // SAFETY: the caller passes a live front end or NULL.
+    let Some(g) = (unsafe { g.as_mut() }) else {
+        return -1;
+    };
+    struct User(*mut c_void);
+    // SAFETY: the host's function is called only from the front end's calls, on the caller's thread.
+    unsafe impl Send for User {}
+    let u = User(user);
+    g.gpu.set_stamps(stamp.map(|f| {
+        Box::new(move |addr: u32, len: usize| {
+            let u = &u;
+            // SAFETY: the caller keeps `stamp` callable with `user`.
+            unsafe { f(u.0, addr, u32::try_from(len).unwrap_or(u32::MAX)) }
+        }) as relift_gpu_flipper::Stamps
+    }));
     0
 }
 

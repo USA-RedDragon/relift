@@ -24,7 +24,7 @@ pub mod vertex;
 pub mod xf;
 
 pub use config::{Config, Unsupported};
-pub use gpu::{Event, Gpu};
+pub use gpu::{Event, Gpu, Stamps};
 pub use state::State;
 
 /// A CP register number: the vertex descriptor's low word.

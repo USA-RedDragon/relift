@@ -416,7 +416,7 @@ fn lesson08_renders_its_cube_headless() {
     let extra = vec![
         // The runtime refers to the GPU library weakly, which pulls no
         // archive member: name its entry points.
-        "-Wl,-u,rlfl_new,-u,rlfl_free,-u,rlfl_write,-u,rlfl_error,-u,rlfl_set_pe".into(),
+        "-Wl,-u,rlfl_new,-u,rlfl_free,-u,rlfl_write,-u,rlfl_error,-u,rlfl_set_pe,-u,rlfl_set_stamps".into(),
         lib.display().to_string(),
         "-ldl".into(),
         "-lpthread".into(),
@@ -492,7 +492,7 @@ fn gx_dols_from_the_environment() {
         let dir = out.join(name);
         std::fs::create_dir_all(&dir).expect("the program folder");
         let extra = vec![
-            "-Wl,-u,rlfl_new,-u,rlfl_free,-u,rlfl_write,-u,rlfl_error,-u,rlfl_set_pe".into(),
+            "-Wl,-u,rlfl_new,-u,rlfl_free,-u,rlfl_write,-u,rlfl_error,-u,rlfl_set_pe,-u,rlfl_set_stamps".into(),
             lib.display().to_string(),
             "-ldl".into(),
             "-lpthread".into(),

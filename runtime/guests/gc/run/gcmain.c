@@ -22,19 +22,37 @@ extern void rlfl_free(rlfl *g) __attribute__((weak));
 extern int rlfl_write(rlfl *g, const uint8_t *bytes, size_t n) __attribute__((weak));
 extern const char *rlfl_error(const rlfl *g) __attribute__((weak));
 extern int rlfl_set_pe(rlfl *g, uint32_t mode) __attribute__((weak));
+extern int rlfl_set_stamps(rlfl *g, uint64_t (*stamp)(void *user, uint32_t addr, uint32_t len), void *user)
+    __attribute__((weak));
 
 static rl_gc *g_mach;
 static rlfl *g_fl;
 static rl_gxvk *g_vk;
 static uint64_t g_stop_frame;
 static FILE *g_log;
+/* Write stamps of MEM1's cached window, for the GPU's textures (rl_wstamp): lifted stores and the runtime's own writes
+ * into MEM1 (uncached and physical accesses, DMA) all reach these host pages. */
+static rl_wstamp *g_stamps;
+
+/* The write stamp of physical MEM1 [addr, addr + len), the pages armed (rlfl_set_stamps). */
+static uint64_t mem1_stamp(void *user, uint32_t addr, uint32_t len)
+{
+    rl_wstamp *w = user;
+    uint64_t off = addr & 0x3FFFFFFFu;
+    if (off >= RL_GC_MEM1_SIZE)
+        return 0;
+    return rl_wstamp_arm(w, RL_GC_MEM1_CACHED + off, len);
+}
 
 static void gx_bytes(void *user, const uint8_t *bytes, size_t n)
 {
     (void)user;
     static uint64_t total;
+    static int trace = -1; /* RELIFT_GC_GX_TRACE, read once: a getenv per gather-pipe write was a tenth of lesson11's time */
+    if (trace < 0)
+        trace = getenv("RELIFT_GC_GX_TRACE") != NULL;
     total += n;
-    if (getenv("RELIFT_GC_GX_TRACE") && (total < 64 || total % 4096 < n))
+    if (trace && (total < 64 || total % 4096 < n))
         fprintf(stderr, "gx bytes %llu\n", (unsigned long long)total);
     if (rlfl_write(g_fl, bytes, n) != 0)
         fprintf(stderr, "relift-gc: gpu: %s\n", rlfl_error(g_fl));
@@ -76,6 +94,8 @@ static bool gx_attach(rl_gc *m)
     const char *f = getenv("RELIFT_GC_FRAMES");
     g_stop_frame = f ? strtoull(f, NULL, 10) : 0;
     rl_gc_set_gx(m, gx_bytes, NULL);
+    if (g_stamps && rlfl_set_stamps)
+        rlfl_set_stamps(g_fl, mem1_stamp, g_stamps);
     return true;
 }
 
@@ -107,6 +127,8 @@ int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
         fprintf(stderr, "relift-gc: cannot map MEM1\n");
         return 1;
     }
+    rl_fault_install(&vm);
+    g_stamps = rl_wstamp_new(&vm, RL_GC_MEM1_CACHED, RL_GC_MEM1_SIZE);
     rl_gc *m = rl_gc_create_on(vm.base + RL_GC_MEM1_CACHED);
     if (!m) {
         fprintf(stderr, "relift-gc: cannot create the machine\n");
