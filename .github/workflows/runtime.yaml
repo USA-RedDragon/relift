@@ -38,11 +38,17 @@ jobs:
         run: scripts/ci/runtime-charter.sh
 
   c-tests:
-    name: C runtime (${{ matrix.os }})
+    name: C runtime (${{ matrix.os }}, ${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # The Linux layouts run apart (the three together took 10 minutes with the packages cached and over 15 with
+        # them downloaded cold); macOS runs its two layouts in one job.
+        include:
+          - {os: ubuntu-latest, part: default}
+          - {os: ubuntu-latest, part: pages16}
+          - {os: ubuntu-latest, part: bits36}
+          - {os: macos-latest, part: all}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -67,7 +73,7 @@ jobs:
           echo "VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" >> "$GITHUB_ENV"
 
       - name: Install gdb
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.part == 'default'
         run: scripts/ci/apt-install.sh gdb gdb-multiarch
 
       - name: Save the packages the install downloaded
@@ -78,4 +84,4 @@ jobs:
           key: apt-runtime-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'runtime.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
 
       - name: Build the runtime and run its tests in every layout
-        run: scripts/ci/runtime-tests.sh
+        run: scripts/ci/runtime-tests.sh ${{ matrix.part }}
