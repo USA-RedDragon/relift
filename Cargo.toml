@@ -110,7 +110,7 @@ image-webp = "=0.2.5"
 png = "=0.18.1"
 read-fonts = "=0.47.0"
 roxmltree = "=0.21.2"
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 # The in-process code generator of relift-rtjit (Jacob 2026-12-05: shipped
 # for the JIT tier, never on iOS); the versions wasmtime already locks.
 cranelift-codegen = { version = "=0.137.4", default-features = false, features = ["std", "unwind", "host-arch"] }
