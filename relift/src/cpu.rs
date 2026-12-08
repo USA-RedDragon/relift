@@ -806,6 +806,58 @@ pub fn host(settings: &Settings) -> Result<Target, BoxError> {
     Ok(t)
 }
 
+/// The file in a project's host build folder that remembers the CPU of its
+/// last build.
+const STICKY: &str = "cpu";
+
+/// Whether `value` names the default (the computer that builds).
+fn is_default(value: &str) -> bool {
+    matches!(value.trim(), "" | "native" | THIS_COMPUTER)
+}
+
+/// The CPU a build of the project in `out` uses: `requested` when it was
+/// given (`explicit`: on the command line, or set to anything but the
+/// default), else the one the project last built for, so a build without
+/// `--cpu` keeps the target of the cached objects instead of recompiling
+/// every one of them. Returns the CPU and a line to print when it differs
+/// from the one remembered. The choice is written back.
+///
+/// # Errors
+///
+/// The remembered file cannot be written.
+pub fn sticky(
+    out: &Path,
+    requested: &str,
+    explicit: bool,
+) -> Result<(String, Option<String>), BoxError> {
+    let file = out.join(STICKY);
+    let old = std::fs::read_to_string(&file)
+        .ok()
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty());
+    let (cpu, note) = match old {
+        Some(o) if !explicit && is_default(requested) => (o, None),
+        Some(o) if o != requested.trim() && !(is_default(&o) && is_default(requested)) => (
+            requested.trim().to_string(),
+            Some(format!(
+                "cpu: {} (was {o}): the compiled objects are rebuilt",
+                requested.trim()
+            )),
+        ),
+        _ => (requested.trim().to_string(), None),
+    };
+    if std::fs::read_to_string(&file)
+        .ok()
+        .as_deref()
+        .map(str::trim)
+        != Some(cpu.as_str())
+    {
+        std::fs::create_dir_all(out)?;
+        relift_cache::write_if_changed(&file, format!("{cpu}\n").as_bytes())?;
+    }
+    Ok((cpu, note))
+}
+
 /// Records the CPU of a host build (`host`) in the info document; a build
 /// for another target records none.
 ///
@@ -1172,5 +1224,25 @@ mod tests {
         assert_eq!(check_flags(&flags, &cpu, false), ["-O2", "-mcx16"]);
         assert!(is_check_source(Path::new("/r/runtime/core/cpucheck.c")));
         assert!(!is_check_source(Path::new("/r/runtime/core/crash.c")));
+    }
+
+    #[test]
+    fn a_build_without_cpu_keeps_the_projects_target() {
+        let d = std::env::temp_dir().join(format!("relift-sticky-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (c, n) = sticky(&d, "modern-pc", true).unwrap();
+        assert_eq!((c.as_str(), n), ("modern-pc", None));
+        let (c, n) = sticky(&d, THIS_COMPUTER, false).unwrap();
+        assert_eq!(
+            (c.as_str(), n),
+            ("modern-pc", None),
+            "omitted --cpu keeps it"
+        );
+        let (c, n) = sticky(&d, "any-pc", true).unwrap();
+        assert_eq!(c, "any-pc");
+        assert!(n.unwrap().contains("was modern-pc"));
+        let (c, _) = sticky(&d, THIS_COMPUTER, true).unwrap();
+        assert_eq!(c, THIS_COMPUTER, "an explicit default resets it");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

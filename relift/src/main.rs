@@ -48,6 +48,12 @@ fn main() -> ExitCode {
         Ok(cli) => cli,
         Err(e) => e.exit(),
     };
+    if matches!(cli.command, Command::Build { .. })
+        && let Err(e) = relift::build::keep_cpu(&mut settings)
+    {
+        eprintln!("relift: {e}");
+        return ExitCode::FAILURE;
+    }
     relift_proc::workers::set_jobs(settings.jobs);
     let mut ui = relift::ui::open(&settings, &cli);
     let result = match &cli.command {
