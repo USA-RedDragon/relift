@@ -187,6 +187,11 @@ void nvn_set_key_note(const uint8_t *mem, uint64_t code)
         return;
     uint64_t hp = hos.vm.host_page ? hos.vm.host_page : 0x1000;
     uint64_t lo = code / hp * hp, hi = (code + len + hp - 1) / hp * hp;
+    /* replay reads program code through the program, not an address a command names (pool span waits) */
+    nvn_span_indirect(lo, hi);
+    uint64_t g = nvn_gpu_guest(code);
+    if (g != code)
+        nvn_span_indirect(g, g + len);
     pthread_mutex_lock(&g_set.mu);
     if ((g_set.n + 1) * 2 > g_set.cap && !set_grow()) {
         pthread_mutex_unlock(&g_set.mu);

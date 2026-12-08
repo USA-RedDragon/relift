@@ -204,6 +204,75 @@ typedef struct nvn_span_result {
 bool nvn_span_last(nvn_span_result *out);
 /** @} */
 
+/**
+ * @name Pool span waits (RELIFT_NVN_POOL_SPAN, a dev-only nvn_flag; always on in player builds): a pool initialize or
+ * finalize waits for the last queued item that may reach the pool's span, not for every item, and its device wait
+ * for the batch that item and the finished replay that reached the span recorded into, not for an idle device.
+ * An item may reach the span when it is not a submit, fence, sync wait, present, texture registration or command
+ * handle finalize; or when a command of its submit names an address in the span (an argument or recorded bytes);
+ * or when a draw or dispatch runs while the queue's bound state may name one (the state after the last finished
+ * item, or any bind queued since); or when a draw or dispatch runs a program whose module reaches memory through the
+ * pool table, built addresses or bindless handles, or whose module the replay has not met yet (WIDE). A span that
+ * holds texture storage, a texture or sampler pool or program code (reached through objects, not addresses) keeps
+ * the full drain and device idle.
+ * @{
+ */
+struct nvn_cmdset;
+/** @brief Whether pool span waits are on. */
+bool nvn_pool_span_on(void);
+/** @brief Test hook: force on (1) or off (0); -1 back to the flag. */
+void nvn_pool_span_force(int on);
+/** @brief nvn_async_post_at for a submit of command set s to queue: the span wait reads its commands. */
+bool nvn_async_post_submit(const char *entry, nvn_async_fn run, void *arg, uint64_t queue, const struct nvn_cmdset *s);
+/** @brief Guest bytes [lo, hi) are reached through objects (texture storage, descriptor pools, program code). */
+void nvn_span_indirect(uint64_t lo, uint64_t hi);
+/** @brief Whether any of [lo, hi) was named by nvn_span_indirect. */
+bool nvn_span_indirect_in(uint64_t lo, uint64_t hi);
+/** @brief On the worker: the replay met the module with key key; wide when it reaches memory without an address. */
+void nvn_span_learn(const char *key, bool wide);
+/** @brief What a span wait found. */
+typedef struct nvn_span_wait {
+    /** @brief Whether the narrow wait was made (false: the caller keeps the full drain and device idle). */
+    bool narrow;
+    /** @brief Items unfinished at the call, the post number waited for (0: none), and the place of that item. */
+    uint32_t items, upto_pos;
+    uint64_t upto;
+    /** @brief Items that may reach the span, by reason: a named address, the queue's bound state, a wide program, an
+     * item kind that names nothing. */
+    uint32_t named, carried, wide, other;
+    /** @brief What ended the wait: "named", "carried", "wide", "entry" or "none"; the wide program's key (16 hex). */
+    const char *ended_by;
+    char wide_key[17];
+    const char *entry;
+    /** @brief The batch the device must finish before the span's pages go (0: none in flight). */
+    uint64_t vk;
+} nvn_span_wait;
+/**
+ * @brief Waits for the items that may reach guest [lo, hi) (pool object obj) to finish replay. Fills out; when
+ * out->narrow is false nothing was waited for and the caller drains as before.
+ */
+void nvn_async_wait_span(const char *proc, uint64_t lo, uint64_t hi, uint64_t obj, nvn_span_wait *out);
+/** @brief Waits for the device through batch vk (nvn_span_wait.vk); false when it cannot and the caller idles it. */
+bool nvn_span_device_wait(uint64_t vk);
+/** @brief nvn_vk.c, on the worker: copies the queue states for a span wait (the worker alone writes them). */
+void nvn_vk_span_snap(void);
+/** @brief The copied state's index of queue, -1 when the replay never ran it. */
+int nvn_vk_span_queue(uint64_t queue);
+/** @brief Whether a word of copied state qi lies in one of the n ranges [lo[i], hi[i]). */
+bool nvn_vk_span_state_names(int qi, const uint64_t *lo, const uint64_t *hi, uint32_t n);
+/** @brief The code address the copied state qi binds to stage. */
+uint64_t nvn_vk_span_code(int qi, uint32_t stage);
+/**
+ * @brief nvn_dev.c: the GPU address ranges of the pool table's spans over guest [lo, hi), at most max (UINT32_MAX
+ * when more); last_vk is set to 0 (reserved).
+ */
+uint32_t nvn_pool_gpu_spans(uint64_t lo, uint64_t hi, uint64_t *glo, uint64_t *ghi, uint32_t max, uint64_t *last_vk);
+/** @brief The last span wait (tests). */
+bool nvn_span_wait_last(nvn_span_wait *out);
+/** @brief Per-present report line (RELIFT_NVN_DRAIN_WHY): span waits and what ended them. */
+void nvn_span_wait_report(uint64_t present);
+/** @} */
+
 struct rl_ctx;
 /** @brief The guest address just above the worker's scratch stack (0 until the layer reserved it). */
 void nvn_async_set_stack(uint64_t top);

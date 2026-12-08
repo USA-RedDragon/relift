@@ -11092,6 +11092,47 @@ static int run_cmd(replay *r, const nvn_cmd *e)
     return rc;
 }
 
+/** @brief The queue states as an item left them, copied on the worker when a pool span wait asks (nvn_async.c). */
+static struct {
+    uint64_t queue;
+    nvn_gfx st;
+} span_snap[MAX_QUEUES];
+static uint32_t span_snap_n;
+
+void nvn_vk_span_snap(void)
+{
+    uint32_t i = 0;
+    for (; i < MAX_QUEUES && queues[i].st; i++) {
+        span_snap[i].queue = queues[i].queue;
+        span_snap[i].st = *queues[i].st;
+    }
+    span_snap_n = i;
+}
+
+int nvn_vk_span_queue(uint64_t queue)
+{
+    for (uint32_t i = 0; i < span_snap_n; i++)
+        if (span_snap[i].queue == queue)
+            return (int)i;
+    return -1;
+}
+
+/** @brief Whether any 8-byte word of queue qi's copied state lies in one of the n ranges: an address it binds. */
+bool nvn_vk_span_state_names(int qi, const uint64_t *lo, const uint64_t *hi, uint32_t n)
+{
+    const uint8_t *b = (const uint8_t *)&span_snap[qi].st;
+    for (size_t k = 0; k + 8 <= sizeof(nvn_gfx); k += 8) {
+        uint64_t w;
+        memcpy(&w, b + k, 8);
+        for (uint32_t i = 0; i < n; i++)
+            if (w - lo[i] < hi[i] - lo[i])
+                return true;
+    }
+    return false;
+}
+
+uint64_t nvn_vk_span_code(int qi, uint32_t stage) { return stage < NVN_STAGES ? span_snap[qi].st.code[stage] : 0; }
+
 /** @brief The draw state of queue, made the first time. */
 static nvn_gfx *state_of(uint64_t queue)
 {

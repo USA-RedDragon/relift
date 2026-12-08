@@ -34,10 +34,35 @@ typedef struct item {
     const char *entry;
     uint32_t nr;
     nvn_async_range r[8];
+    /** @brief What the pool span wait reads of it (nvn_async_wait_span): its kind, and a submit's set and queue. */
+    uint8_t cls;
+    const struct nvn_cmdset *set;
+    uint64_t queue;
     struct item *next;
     /** @brief The entry point that posted it (a string literal), or NULL. */
     const char *entry;
 } item;
+
+/** @brief Item kinds for the pool span wait: may reach anything; reaches no pool memory; a submit (its commands say). */
+enum { CLS_ANY = 0, CLS_NONE, CLS_SUBMIT };
+
+static uint8_t item_cls(const char *entry)
+{
+    static const char *const none[] = { "nvnQueueFenceSync", "nvnQueueWaitSync", "nvnQueuePresentTexture",
+                                        "nvnDeviceFinalizeCommandHandle", "nvnTexturePoolRegisterTexture" };
+    for (size_t i = 0; entry && i < sizeof none / sizeof none[0]; i++)
+        if (!strcmp(entry, none[i]))
+            return CLS_NONE;
+    return CLS_ANY;
+}
+
+/** @brief The batch each item's replay recorded into last (nvn_vk_fence_seq at its end), by post number. */
+#define VK_RING 4096u
+static uint64_t vk_end[VK_RING];
+/** @brief The queue states after an item, asked for by a span wait (under A.mu). */
+static bool snap_want;
+static uint64_t snap_seq;
+static void span_snap_take(uint64_t seq);
 
 static struct {
     pthread_mutex_t mu;
@@ -208,7 +233,13 @@ static void *worker_main(void *arg)
             rl_place_render_tick(render_place_on(), ++presents);
         t_seq = 0;
         nvn_capture_replay_begin(0);
+        __atomic_store_n(&vk_end[it->seq % VK_RING], nvn_vk_fence_seq(), __ATOMIC_RELEASE);
         pthread_mutex_lock(&A.mu);
+        if (snap_want) {
+            /* a span wait asked for the queue states as this item left them: the worker alone writes them */
+            span_snap_take(it->seq);
+            snap_want = false;
+        }
         if (A.run_t0)
             kind_note(it->entry, rl_clock_ns() - A.run_t0);
         A.running = NULL;
@@ -246,12 +277,16 @@ static void job_note(const char *name, int64_t ns)
 /** @brief The post numbers of the last two presents handed to the worker (under A.mu). */
 static uint64_t present_last, present_prev;
 
-bool nvn_async_post_ranges(const char *entry, nvn_async_fn run, void *arg, const nvn_async_range *r, uint32_t n)
+static bool post_item(const char *entry, nvn_async_fn run, void *arg, const nvn_async_range *r, uint32_t n,
+                      const struct nvn_cmdset *set, uint64_t queue)
 {
     item *it = calloc(1, sizeof *it);
     if (!it)
         return false;
     it->entry = entry;
+    it->cls = set ? CLS_SUBMIT : item_cls(entry);
+    it->set = set;
+    it->queue = queue;
     it->nr = n < 8 ? n : 8;
     if (r && it->nr)
         memcpy(it->r, r, it->nr * sizeof *r);
@@ -301,6 +336,16 @@ bool nvn_async_post_ranges(const char *entry, nvn_async_fn run, void *arg, const
     pthread_mutex_unlock(&A.mu);
     nvn_core_return();
     return true;
+}
+
+bool nvn_async_post_ranges(const char *entry, nvn_async_fn run, void *arg, const nvn_async_range *r, uint32_t n)
+{
+    return post_item(entry, run, arg, r, n, NULL, 0);
+}
+
+bool nvn_async_post_submit(const char *entry, nvn_async_fn run, void *arg, uint64_t queue, const struct nvn_cmdset *s)
+{
+    return post_item(entry, run, arg, NULL, 0, s, queue);
 }
 
 bool nvn_async_post_at(const char *entry, nvn_async_fn run, void *arg)
@@ -792,6 +837,7 @@ void nvn_why_present(void)
     pthread_mutex_lock(&W.mu);
     uint64_t present = W.present++;
     nvn_span_present(present);
+    nvn_span_wait_report(present);
     char line[1400];
     int len = 0;
     uint64_t total = 0;
@@ -1038,4 +1084,479 @@ void nvn_span_present(uint64_t present)
            (unsigned long long)present, (unsigned long long)n, (unsigned long long)(n - w), (unsigned long long)w,
            (unsigned long long)t, (unsigned long long)st, (unsigned long long)b, (unsigned long long)touches,
            (unsigned long long)atomic_exchange_explicit(&sc_ranged, 0, memory_order_relaxed));
+}
+
+/* ---- pool span waits (RELIFT_NVN_POOL_SPAN): see nvn_async.h ---- */
+
+#include "nvn_sched.h"
+
+#include "nvn_vk.h"
+
+static int ps_force = -1;
+
+void nvn_pool_span_force(int on) { ps_force = on; }
+
+bool nvn_pool_span_on(void)
+{
+    if (ps_force >= 0)
+        return ps_force != 0;
+#if defined(RL_NO_DEBUG_STUB)
+    return true;
+#else
+    static int on = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_POOL_SPAN", &on, &is_ab) != 0;
+#endif
+}
+
+static void span_snap_take(uint64_t seq)
+{
+    nvn_vk_span_snap();
+    snap_seq = seq;
+}
+
+/** @brief Guest spans reached through objects (nvn_span_indirect), merged and sorted; a failed grow makes every span so. */
+static struct {
+    pthread_mutex_t mu;
+    uint64_t (*v)[2];
+    uint32_t n, cap;
+    bool all;
+} IND = { .mu = PTHREAD_MUTEX_INITIALIZER };
+
+void nvn_span_indirect(uint64_t lo, uint64_t hi)
+{
+    if (hi <= lo)
+        return;
+    pthread_mutex_lock(&IND.mu);
+    uint32_t i = 0;
+    while (i < IND.n && IND.v[i][1] < lo)
+        i++;
+    if (i < IND.n && IND.v[i][0] <= hi) {
+        /* overlaps or touches entry i: widen it and swallow the entries it now reaches */
+        if (lo < IND.v[i][0])
+            IND.v[i][0] = lo;
+        if (hi > IND.v[i][1])
+            IND.v[i][1] = hi;
+        uint32_t j = i + 1;
+        while (j < IND.n && IND.v[j][0] <= IND.v[i][1]) {
+            if (IND.v[j][1] > IND.v[i][1])
+                IND.v[i][1] = IND.v[j][1];
+            j++;
+        }
+        memmove(&IND.v[i + 1], &IND.v[j], (IND.n - j) * sizeof IND.v[0]);
+        IND.n -= j - i - 1;
+    } else {
+        if (IND.n == IND.cap) {
+            uint32_t cap = IND.cap ? IND.cap * 2 : 256;
+            void *nv = realloc(IND.v, cap * sizeof IND.v[0]);
+            if (!nv) {
+                IND.all = true;
+                pthread_mutex_unlock(&IND.mu);
+                return;
+            }
+            IND.v = nv;
+            IND.cap = cap;
+        }
+        memmove(&IND.v[i + 1], &IND.v[i], (IND.n - i) * sizeof IND.v[0]);
+        IND.v[i][0] = lo;
+        IND.v[i][1] = hi;
+        IND.n++;
+    }
+    pthread_mutex_unlock(&IND.mu);
+}
+
+bool nvn_span_indirect_in(uint64_t lo, uint64_t hi)
+{
+    pthread_mutex_lock(&IND.mu);
+    bool in = IND.all;
+    for (uint32_t i = 0; !in && i < IND.n && IND.v[i][0] < hi; i++)
+        in = lo < IND.v[i][1];
+    pthread_mutex_unlock(&IND.mu);
+    return in;
+}
+
+/** @brief Modules the replay met, by the first 16 hex digits of the key: 1 narrow, 2 wide (open addressing). */
+#define LEARN_CAP 32768u
+static struct {
+    pthread_mutex_t mu;
+    uint64_t k[LEARN_CAP];
+    uint8_t v[LEARN_CAP];
+    uint32_t n;
+} LRN = { .mu = PTHREAD_MUTEX_INITIALIZER };
+
+static uint64_t key16(const char *key)
+{
+    uint64_t h = 0;
+    for (int i = 0; i < 16 && key[i]; i++) {
+        char c = key[i];
+        h = h << 4 | (uint64_t)(c >= 'a' ? c - 'a' + 10 : c >= 'A' ? c - 'A' + 10 : c - '0');
+    }
+    return h | 1; /* 0 marks a free slot */
+}
+
+void nvn_span_learn(const char *key, bool wide)
+{
+    if (!key)
+        return;
+    uint64_t k = key16(key);
+    pthread_mutex_lock(&LRN.mu);
+    uint32_t i = (uint32_t)(k * 0x9E3779B97F4A7C15ull >> 49) & (LEARN_CAP - 1);
+    while (LRN.k[i] && LRN.k[i] != k)
+        i = (i + 1) & (LEARN_CAP - 1);
+    if (!LRN.k[i] && LRN.n < LEARN_CAP / 2) {
+        LRN.k[i] = k;
+        LRN.n++;
+    }
+    if (LRN.k[i] == k)
+        LRN.v[i] = wide ? 2 : (LRN.v[i] == 2 ? 2 : 1);
+    pthread_mutex_unlock(&LRN.mu);
+}
+
+/** @brief 1 narrow, 2 wide, 0 not met yet (a wide one for the wait), for the module of the code at code. */
+static int code_wide(uint64_t code, char key_out[17])
+{
+    if (!code)
+        return 1;
+    char key[65];
+    uint64_t len;
+    if (!nvn_set_key_get(code, key, &len))
+        return 0;
+    uint64_t k = key16(key);
+    pthread_mutex_lock(&LRN.mu);
+    uint32_t i = (uint32_t)(k * 0x9E3779B97F4A7C15ull >> 49) & (LEARN_CAP - 1);
+    while (LRN.k[i] && LRN.k[i] != k)
+        i = (i + 1) & (LEARN_CAP - 1);
+    int v = LRN.k[i] == k ? LRN.v[i] : 0;
+    pthread_mutex_unlock(&LRN.mu);
+    if (v != 1 && key_out) {
+        memcpy(key_out, key, 16);
+        key_out[16] = 0;
+    }
+    return v;
+}
+
+/** @brief Whether a word names the span: inside one of the n ranges. */
+static bool word_in(uint64_t w, const uint64_t *lo, const uint64_t *hi, uint32_t n)
+{
+    for (uint32_t i = 0; i < n; i++)
+        if (w - lo[i] < hi[i] - lo[i])
+            return true;
+    return false;
+}
+
+static bool op_draws(uint32_t op)
+{
+    switch (op) {
+    case NVN_CMD_DRAW_ARRAYS:
+    case NVN_CMD_DRAW_ARRAYS_INSTANCED:
+    case NVN_CMD_DRAW_ELEMENTS_INSTANCED:
+    case NVN_CMD_DRAW_ELEMENTS:
+    case NVN_CMD_DRAW_ELEMENTS_BASE_VERTEX:
+    case NVN_CMD_DRAW_ARRAYS_INDIRECT:
+    case NVN_CMD_DRAW_ELEMENTS_INDIRECT:
+    case NVN_CMD_MULTI_DRAW_ARRAYS_INDIRECT_COUNT:
+    case NVN_CMD_MULTI_DRAW_ELEMENTS_INDIRECT_COUNT:
+    case NVN_CMD_DRAW_MESH_TASKS:
+    case NVN_CMD_DRAW_MESH_TASKS_3D:
+    case NVN_CMD_DRAW_MESH_TASKS_INDIRECT:
+    case NVN_CMD_DRAW_MESH_TASKS_3D_INDIRECT:
+    case NVN_CMD_MULTI_DRAW_MESH_TASKS_INDIRECT:
+    case NVN_CMD_MULTI_DRAW_MESH_TASKS_INDIRECT_COUNT:
+    case NVN_CMD_MULTI_DRAW_MESH_TASKS_3D_INDIRECT:
+    case NVN_CMD_MULTI_DRAW_MESH_TASKS_3D_INDIRECT_COUNT:
+    case NVN_CMD_DRAW_TRANSFORM_FEEDBACK:
+    case NVN_CMD_BEGIN_TRANSFORM_FEEDBACK:
+    case NVN_CMD_RESUME_TRANSFORM_FEEDBACK:
+    case NVN_CMD_PAUSE_TRANSFORM_FEEDBACK:
+    case NVN_CMD_END_TRANSFORM_FEEDBACK:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static bool op_dispatches(uint32_t op)
+{
+    return op == NVN_CMD_DISPATCH_COMPUTE || op == NVN_CMD_DISPATCH_COMPUTE_INDIRECT || op == NVN_CMD_CUDA_LAUNCH;
+}
+
+#define SPAN_QUEUES 16u
+/** @brief Per queue while a span wait walks the items: whether its bound state may name the span, and each stage's
+ * program kind (code_wide: 0 not met, 1 narrow, 2 wide) with a wide one's key. */
+typedef struct walk_q {
+    uint64_t queue;
+    bool carried;
+    int8_t wide[NVN_STAGES];
+    char key[NVN_STAGES][17];
+} walk_q;
+
+typedef struct walk {
+    const uint64_t *lo, *hi;
+    uint32_t n;
+    walk_q q[SPAN_QUEUES];
+    uint32_t nq;
+    char why_key[17];
+} walk;
+
+static walk_q *walk_queue(walk *w, uint64_t queue)
+{
+    for (uint32_t i = 0; i < w->nq; i++)
+        if (w->q[i].queue == queue)
+            return &w->q[i];
+    if (w->nq == SPAN_QUEUES)
+        return NULL;
+    walk_q *q = &w->q[w->nq++];
+    memset(q, 0, sizeof *q);
+    q->queue = queue;
+    int qi = nvn_vk_span_queue(queue);
+    if (qi < 0) {
+        /* a queue the replay has not run yet: its state is the initial one, which names nothing */
+        for (uint32_t s = 0; s < NVN_STAGES; s++)
+            q->wide[s] = 1;
+        return q;
+    }
+    q->carried = nvn_vk_span_state_names(qi, w->lo, w->hi, w->n);
+    for (uint32_t s = 0; s < NVN_STAGES; s++)
+        q->wide[s] = (int8_t)code_wide(nvn_vk_span_code(qi, s), q->key[s]);
+    return q;
+}
+
+/** @brief A queued submit's reach: 0 none, else 1 named, 2 carried, 3 wide, 4 unreadable (as any). */
+static int walk_submit(walk *w, const item *it)
+{
+    walk_q *q = walk_queue(w, it->queue);
+    if (!q)
+        return 4;
+    nvn_sched_item *items = NULL;
+    uint32_t n = 0;
+    uint64_t bad = 0;
+    if (nvn_sched_flatten(it->set, &items, &n, &bad))
+        return 4;
+    int reach = 0;
+    const nvn_cmdset *scanned = NULL;
+    uint64_t base = (uint64_t)(uintptr_t)rl_mem_base();
+    for (uint32_t i = 0; i < n; i++) {
+        const nvn_cmd *e = items[i].e;
+        if (items[i].s != scanned) {
+            /* the bytes the set's commands point at (arrays of bound ranges, kept views): any word naming the span */
+            scanned = items[i].s;
+            const uint8_t *b = scanned->bytes;
+            for (uint32_t k = 0; k + 8 <= scanned->nbytes; k += 8) {
+                uint64_t v;
+                memcpy(&v, b + k, 8);
+                if (word_in(v, w->lo, w->hi, w->n)) {
+                    q->carried = true;
+                    if (!reach)
+                        reach = 1;
+                    break;
+                }
+            }
+        }
+        bool named = false;
+        for (unsigned k = 1; k < 8 && !named; k++) {
+            uint64_t v = e->x[k];
+            if (e->op == NVN_CMD_WAIT_EVENT || e->op == NVN_CMD_SIGNAL_EVENT)
+                v = k == 1 && v ? v - base : v; /* an event word is kept as a host pointer */
+            named = !(v & NVN_SNAP) && word_in(v, w->lo, w->hi, w->n);
+        }
+        if (named) {
+            q->carried = true;
+            if (!reach)
+                reach = 1;
+        }
+        if (e->op == NVN_CMD_BIND_PROGRAM) {
+            uint32_t nc = 0, mask = (uint32_t)e->x[2] & 0xffu;
+            const nvn_consts *consts = NULL;
+            const uint64_t *control = NULL;
+            const uint64_t *code = e->x[1] ? nvn_program_code(e->x[1], &nc, &consts, &control) : NULL;
+            int8_t kind = 1;
+            char key[17] = "";
+            for (uint32_t c = 0; c < nc && code; c++) {
+                char k1[17] = "";
+                int v = code_wide(code[c], k1);
+                if (v != 1 && (kind == 1 || (kind == 0 && v == 2))) {
+                    kind = (int8_t)v;
+                    memcpy(key, k1, sizeof key);
+                }
+            }
+            if (e->x[1] && !code)
+                kind = 0;
+            for (uint32_t s = 0; s < NVN_STAGES; s++)
+                if (mask & (1u << s)) {
+                    q->wide[s] = kind;
+                    memcpy(q->key[s], key, sizeof key);
+                }
+        }
+        bool draws = op_draws(e->op), disp = op_dispatches(e->op);
+        if (!draws && !disp)
+            continue;
+        if (q->carried && !reach)
+            reach = 2;
+        for (uint32_t s = 0; s < NVN_STAGES; s++) {
+            if ((s == NVN_STAGE_COMPUTE) != disp || q->wide[s] == 1)
+                continue;
+            if (reach != 3)
+                memcpy(w->why_key, q->key[s][0] ? q->key[s] : "unmet", 17);
+            reach = 3;
+        }
+    }
+    nvn_sched_items_release(items, n);
+    free(items);
+    return reach;
+}
+
+static struct {
+    pthread_mutex_t mu;
+    bool have;
+    nvn_span_wait last;
+    uint64_t waits, narrow, ended[5], items, upto_pos, ns, dev_ns, dev_fallback;
+    char wide_key[17];
+} SW = { .mu = PTHREAD_MUTEX_INITIALIZER };
+
+void nvn_async_wait_span(const char *proc, uint64_t lo, uint64_t hi, uint64_t obj, nvn_span_wait *out)
+{
+    memset(out, 0, sizeof *out);
+    out->ended_by = "none";
+    if (t_worker || !nvn_pool_span_on() || nvn_span_indirect_in(lo, hi))
+        return;
+    uint64_t rlo[18], rhi[18], last_vk = 0;
+    uint32_t nr = nvn_pool_gpu_spans(lo, hi, rlo, rhi, 16, &last_vk);
+    if (nr == UINT32_MAX)
+        return;
+    rlo[nr] = lo;
+    rhi[nr++] = hi;
+    if (obj) {
+        rlo[nr] = obj;
+        rhi[nr++] = obj + 0x100; /* the pool object: SetShaderScratchMemory and the like name it */
+    }
+    int64_t t0 = rl_clock_ns();
+    walk w = { .lo = rlo, .hi = rhi, .n = nr };
+    pthread_mutex_lock(&A.mu);
+    /* the batches of the items finished before the call may still run on the device: they are waited for whole */
+    uint64_t upto = 0, from = 0, fin0 = A.finished;
+    if (A.running || A.head) {
+        /* the queue states as the running item leaves them; the items after it are read against them */
+        snap_want = true;
+        A.waiters++;
+        uint64_t f0 = A.finished;
+        while (snap_want && A.finished == f0)
+            pthread_cond_wait(&A.idle, &A.mu);
+        while (snap_want && (A.running || A.head))
+            pthread_cond_wait(&A.idle, &A.mu);
+        A.waiters--;
+        if (snap_want) {
+            /* the worker ran dry before it could take them: every item finished, the state is the live one */
+            snap_want = false;
+            span_snap_take(A.finished);
+        }
+        from = snap_seq;
+        const item *it = A.running ? A.running : A.head;
+        uint32_t pos = 0;
+        for (; it; it = it == A.running ? A.head : it->next) {
+            if (it->seq <= from)
+                continue;
+            pos++;
+            int reach = it->cls == CLS_NONE ? 0 : it->cls == CLS_ANY ? 4 : walk_submit(&w, it);
+            if (!reach)
+                continue;
+            out->named += reach == 1;
+            out->carried += reach == 2;
+            out->wide += reach == 3;
+            out->other += reach == 4;
+            upto = it->seq;
+            out->upto_pos = pos;
+            out->ended_by = reach == 1 ? "named" : reach == 2 ? "carried" : reach == 3 ? "wide" : "entry";
+            out->entry = it->entry ? it->entry : "other";
+            if (reach == 3)
+                memcpy(out->wide_key, w.why_key, sizeof out->wide_key);
+        }
+        out->items = pos;
+        A.waiters++;
+        while (A.finished < upto)
+            pthread_cond_wait(&A.idle, &A.mu);
+        A.waiters--;
+    }
+    pthread_mutex_unlock(&A.mu);
+    out->narrow = true;
+    out->upto = upto;
+    uint64_t vk = upto ? __atomic_load_n(&vk_end[upto % VK_RING], __ATOMIC_ACQUIRE) : 0;
+    uint64_t v0 = fin0 ? __atomic_load_n(&vk_end[fin0 % VK_RING], __ATOMIC_ACQUIRE) : 0;
+    (void)last_vk;
+    if (v0 > vk)
+        vk = v0;
+    if (!fin0 && !upto)
+        vk = nvn_vk_fence_seq(); /* nothing finished through the worker: the device as the replay left it */
+    out->vk = vk;
+    int64_t ns = rl_clock_ns() - t0;
+    pthread_mutex_lock(&SW.mu);
+    SW.have = true;
+    SW.last = *out;
+    SW.waits++;
+    SW.narrow++;
+    SW.items += out->items;
+    SW.upto_pos += out->upto_pos;
+    SW.ns += (uint64_t)(ns > 0 ? ns : 0);
+    int e = !upto ? 0 : !strcmp(out->ended_by, "named") ? 1 : !strcmp(out->ended_by, "carried") ? 2
+            : !strcmp(out->ended_by, "wide") ? 3 : 4;
+    SW.ended[e]++;
+    if (e == 3)
+        memcpy(SW.wide_key, out->wide_key, sizeof SW.wide_key);
+    pthread_mutex_unlock(&SW.mu);
+    if (nvn_why_on() && (int64_t)(ns / 1000) >= why_threshold())
+        rl_log(RL_LOG_INFO, "nvn",
+               "span-wait %s [0x%llx,0x%llx): %.3f ms for %u of %u items (ended by %s%s%s, item %s); reaching: named "
+               "%u, carried %u, wide %u, other %u; device through batch %llu (finished %llu)",
+               proc, (unsigned long long)lo, (unsigned long long)hi, (double)ns / 1e6, out->upto_pos, out->items,
+               out->ended_by, out->wide_key[0] ? " " : "", out->wide_key, out->entry ? out->entry : "-", out->named,
+               out->carried, out->wide, out->other, (unsigned long long)vk, (unsigned long long)nvn_vk_finished());
+}
+
+bool nvn_span_device_wait(uint64_t vk)
+{
+    int64_t t0 = rl_clock_ns();
+    bool ok = true;
+    if (vk && !nvn_vk_seq_met(vk)) {
+        if (vk > nvn_vk_submitted()) {
+            ok = false; /* still in the batch being recorded: the caller idles the device as before */
+        } else if (!nvn_vk_sync_retire(vk)) {
+            nvn_lock();
+            ok = nvn_vk_settle_through(vk);
+            nvn_unlock();
+        }
+    }
+    int64_t ns = rl_clock_ns() - t0;
+    pthread_mutex_lock(&SW.mu);
+    SW.dev_ns += (uint64_t)(ns > 0 ? ns : 0);
+    SW.dev_fallback += !ok;
+    pthread_mutex_unlock(&SW.mu);
+    if (nvn_why_on() && (int64_t)(ns / 1000) >= why_threshold())
+        nvn_why_wait("span-device", ns, 0, NULL);
+    return ok;
+}
+
+bool nvn_span_wait_last(nvn_span_wait *out)
+{
+    pthread_mutex_lock(&SW.mu);
+    bool have = SW.have;
+    if (have)
+        *out = SW.last;
+    pthread_mutex_unlock(&SW.mu);
+    return have;
+}
+
+void nvn_span_wait_report(uint64_t present)
+{
+    pthread_mutex_lock(&SW.mu);
+    uint64_t n = SW.narrow;
+    if (n)
+        rl_log(RL_LOG_INFO, "nvn",
+               "span-wait present %llu: %llu narrow waits %.2f ms (device %.2f ms, %llu device fallbacks), mean place "
+               "%.1f of %.1f items; ended by none %llu, named %llu, carried %llu, wide %llu (last %s), entry %llu",
+               (unsigned long long)present, (unsigned long long)n, (double)SW.ns / 1e6, (double)SW.dev_ns / 1e6,
+               (unsigned long long)SW.dev_fallback, (double)SW.upto_pos / (double)n, (double)SW.items / (double)n,
+               (unsigned long long)SW.ended[0], (unsigned long long)SW.ended[1], (unsigned long long)SW.ended[2],
+               (unsigned long long)SW.ended[3], SW.wide_key[0] ? SW.wide_key : "-", (unsigned long long)SW.ended[4]);
+    SW.narrow = SW.items = SW.upto_pos = SW.ns = SW.dev_ns = SW.dev_fallback = 0;
+    memset(SW.ended, 0, sizeof SW.ended);
+    pthread_mutex_unlock(&SW.mu);
 }

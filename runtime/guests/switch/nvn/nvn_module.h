@@ -82,6 +82,8 @@ typedef struct nvn_module {
      * dispatch (the NVN_IFACE_GLOBAL_STORE record's spec is 1).
      */
     bool store_ranged;
+    /** @brief The replay told the pool span waits whether it reaches memory without an address (nvn_span_learn). */
+    bool span_learned;
     /**
      * @brief It stores through its storage slot or compute base descriptors (NVN_IFACE_BOUND_STORE), and each such
      * write marks its pages in the written-page bitmap (the record's second word is 1).
