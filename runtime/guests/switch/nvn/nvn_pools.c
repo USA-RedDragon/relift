@@ -30,7 +30,7 @@ static struct {
     staging table[NVN_SLOTS];
     uint64_t gen[NVN_SLOTS];
     bool written[NVN_SLOTS];
-    uint32_t cap, pieces, spans, dropped;
+    uint32_t cap, pieces, spans, dropped, regions;
     bool failed;
 } P;
 
@@ -97,7 +97,7 @@ VkDescriptorSetLayout nvn_pools_layout(void)
                                        .pSetLayouts = ls };
     bool ok = VK(vkAllocateDescriptorSets)(g.dev, &ai, P.set) == VK_SUCCESS;
     for (uint32_t i = 0; ok && i < NVN_SLOTS; i++)
-        ok = nvn_vk_staging_new(&P.table[i], 4ull * (NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * P.cap));
+        ok = nvn_vk_staging_new(&P.table[i], 4ull * (NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * P.cap + NVN_POOL_INDEX_WORDS));
     if (!ok) {
         P.failed = true;
         rl_log(RL_LOG_WARN, "nvn", "no pool table: the device cannot make its set or table");
@@ -136,6 +136,70 @@ uint32_t nvn_pool_pieces(const nvn_span *sp, uint32_t n, uint64_t range, uint64_
     }
     qsort(pc, np, sizeof *pc, piece_cmp);
     return np;
+}
+
+/** @brief The pieces of pc (n, sorted by address) that start at or below address a. */
+static uint32_t count_at_or_below(const nvn_pool_piece *pc, uint32_t n, uint64_t a)
+{
+    uint32_t lo = 0, hi = n;
+    while (lo < hi) {
+        uint32_t mid = lo + (hi - lo) / 2;
+        if (pc[mid].gpu <= a)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return lo;
+}
+
+/** @brief Writes the count of the pieces at or below each of the n units of 1 << shift bytes from start into w + at. */
+static void unit_counts(uint32_t *w, uint32_t at, const nvn_pool_piece *pc, uint32_t n, uint64_t start, uint32_t units,
+                        uint32_t shift)
+{
+    for (uint32_t u = 0; u < units; u++)
+        w[at + u] = count_at_or_below(pc, n, start + ((uint64_t)u << shift));
+}
+
+/** @brief Whether more than one piece starts in [start, start + (1 << shift)): a unit the next level splits. */
+static bool splits(const nvn_pool_piece *pc, uint32_t n, uint64_t start, uint32_t shift)
+{
+    return count_at_or_below(pc, n, start + ((uint64_t)1 << shift) - 1) - count_at_or_below(pc, n, start) > 1;
+}
+
+uint32_t nvn_pool_index(uint32_t *w, const nvn_pool_piece *pc, uint32_t n, uint32_t first, uint32_t words)
+{
+    const uint32_t top = 1u << NVN_POOL_TOP_BITS;
+    const uint32_t per2 = 1u << (NVN_POOL_TOP_SHIFT - NVN_POOL_REGION_SHIFT);
+    const uint32_t per3 = 1u << (NVN_POOL_REGION_SHIFT - NVN_POOL_CHUNK_SHIFT);
+    if (words < top) {
+        w[1] = w[2] = w[3] = 0;
+        return 0;
+    }
+    uint32_t next = first + top;
+    unit_counts(w, first, pc, n, 0, top, NVN_POOL_TOP_SHIFT);
+    for (uint32_t t = 0; t < top; t++) {
+        uint64_t gs = (uint64_t)t << NVN_POOL_TOP_SHIFT;
+        if (!splits(pc, n, gs, NVN_POOL_TOP_SHIFT) || next + per2 > first + words)
+            continue;
+        uint32_t b2 = next;
+        next += per2;
+        unit_counts(w, b2, pc, n, gs, per2, NVN_POOL_REGION_SHIFT);
+        w[first + t] = b2 | 1u << 31;
+        for (uint32_t r = 0; r < per2; r++) {
+            uint64_t rs = gs + ((uint64_t)r << NVN_POOL_REGION_SHIFT);
+            if (!splits(pc, n, rs, NVN_POOL_REGION_SHIFT) || next + per3 > first + words)
+                continue;
+            unit_counts(w, next, pc, n, rs, per3, NVN_POOL_CHUNK_SHIFT);
+            w[b2 + r] = next | 1u << 31;
+            next += per3;
+        }
+    }
+    w[1] = top;
+    w[2] = first;
+    /* past the 43 bits the top level covers: the pieces below that, the search going on from there (host
+     * addresses as gpu addresses, e.g. llvmpipe, sit past it) */
+    w[3] = count_at_or_below(pc, n, ((uint64_t)top << NVN_POOL_TOP_SHIFT) - 1);
+    return next - first;
 }
 
 /**
@@ -193,6 +257,7 @@ static bool write_pieces(uint32_t slot, nvn_span *sp, uint32_t n, uint64_t gen)
         if (!pc[k].gpu)
             nvn_mirror_check_null("a pool table piece", NULL, 0, k, 0, pc[k].size, NULL);
     }
+    P.regions = nvn_pool_index(w, pc, np, NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * cap, NVN_POOL_INDEX_WORDS);
     if (np)
         VK(vkUpdateDescriptorSets)(g.dev, 2, wr, 0, NULL);
     else

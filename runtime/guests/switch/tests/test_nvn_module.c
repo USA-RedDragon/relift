@@ -603,6 +603,96 @@ TEST(nvn_pool_pieces_reach_each_address_at_its_byte)
     CHECK(dropped > 0);
 }
 
+/**
+ * @brief The translation's lookup of the pool table (gpus/nv translate/mem/pools.rs pieces_at_or_below), on the CPU:
+ * the pieces at or below a, and in *counted the pieces its count-on step read.
+ */
+static uint32_t index_lookup(const uint32_t *w, uint64_t a, uint32_t *counted)
+{
+    uint32_t n = w[0], lo = (uint32_t)a, hi = (uint32_t)(a >> 32);
+    bool intop = hi < (1u << (NVN_POOL_TOP_BITS + NVN_POOL_TOP_SHIFT - 32));
+    uint32_t gb = (hi << (32 - NVN_POOL_TOP_SHIFT)) | (lo >> NVN_POOL_TOP_SHIFT);
+    uint32_t v1 = w[intop ? w[2] + gb : 0];
+    bool p1 = intop && (v1 >> 31);
+    uint32_t r = (lo >> NVN_POOL_REGION_SHIFT) & ((1u << (NVN_POOL_TOP_SHIFT - NVN_POOL_REGION_SHIFT)) - 1);
+    uint32_t v2 = w[p1 ? (v1 & 0x7fffffffu) + r : 0];
+    bool p2 = p1 && (v2 >> 31);
+    uint32_t c = (lo >> NVN_POOL_CHUNK_SHIFT) & ((1u << (NVN_POOL_REGION_SHIFT - NVN_POOL_CHUNK_SHIFT)) - 1);
+    uint32_t v3 = w[p2 ? (v2 & 0x7fffffffu) + c : 0];
+    uint32_t first = intop ? (p2 ? v3 : p1 ? v2 : v1) : w[3];
+    *counted = 0;
+    for (;;) {
+        bool more = first < n;
+        const uint32_t *e = w + NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * (more ? first : 0);
+        uint64_t start = e[0] | (uint64_t)e[1] << 32;
+        first++;
+        (*counted)++;
+        if (!(more && start <= a))
+            break;
+    }
+    return first - 1;
+}
+
+TEST(nvn_the_pool_index_finds_the_piece_a_binary_search_finds_in_a_few_steps)
+{
+    /* Ocarina's layout: imported pools of 8 KiB to 88 MiB from 0x8000000 to 0x10a7..., several starting in one 64 KiB,
+     * and pools moved to device memory at 0xe1... (above 512 GiB), many small ones next to each other */
+    enum { N = 2048 };
+    static uint64_t starts[N];
+    uint32_t n = 0;
+    starts[n++] = 0x8000000ull;
+    for (uint64_t a = 0x1042f80000ull; n < 1200; a += 0x2000 + (n % 7) * 0x40000)
+        starts[n++] = a;
+    starts[n++] = 0x10a762dd00ull;
+    for (uint64_t a = 0xe0a9010540ull; n < 1700; a += 0x2000)
+        starts[n++] = a; /* 8 KiB pools back to back: 8 start in each 64 KiB */
+    for (uint64_t a = 0xe16e760000ull; n < N; a += 0x10000 * (1 + n % 3))
+        starts[n++] = a;
+    nvn_pool_piece *pc = calloc(N, sizeof *pc);
+    CHECK(pc != NULL);
+    if (!pc)
+        return;
+    for (uint32_t k = 0; k < n; k++)
+        pc[k] = (nvn_pool_piece){ starts[k], 0x2000, 0, NULL };
+    uint32_t first = NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * N;
+    uint32_t *w = calloc(first + NVN_POOL_INDEX_WORDS, 4);
+    CHECK(w != NULL);
+    if (!w) {
+        free(pc);
+        return;
+    }
+    w[0] = n;
+    for (uint32_t k = 0; k < n; k++) {
+        w[NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * k] = (uint32_t)starts[k];
+        w[NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * k + 1] = (uint32_t)(starts[k] >> 32);
+    }
+    uint32_t used = nvn_pool_index(w, pc, n, first, NVN_POOL_INDEX_WORDS);
+    CHECK(used > 0 && used <= NVN_POOL_INDEX_WORDS);
+    /* the count-on step reads at most the pieces starting in the address's 64 KiB, plus the one that ends it: 9 here */
+    uint32_t worst = 0;
+    for (uint32_t k = 0; k < n; k++) {
+        const uint64_t probe[] = { starts[k], starts[k] - 1, starts[k] + 0x1000, starts[k] + 0x1fff };
+        for (uint32_t i = 0; i < 4; i++) {
+            uint32_t want = 0, counted;
+            while (want < n && starts[want] <= probe[i])
+                want++;
+            CHECK_EQ(index_lookup(w, probe[i], &counted), want);
+            worst = counted > worst ? counted : worst;
+        }
+    }
+    const uint64_t outside[] = { 0, 0x2000000000ull, 0x7fffffffff000ull, 0xffffffffffffffffull };
+    for (uint32_t i = 0; i < 4; i++) {
+        uint32_t want = 0, counted;
+        while (want < n && starts[want] <= outside[i])
+            want++;
+        CHECK_EQ(index_lookup(w, outside[i], &counted), want);
+        worst = counted > worst ? counted : worst;
+    }
+    CHECK(worst <= 9);
+    free(w);
+    free(pc);
+}
+
 TEST(nvn_a_program_that_searches_the_pools_binds_the_pool_table)
 {
     uint32_t words[sizeof slot_vertex / 4];

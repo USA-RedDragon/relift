@@ -128,6 +128,13 @@ static inline uint32_t nvn_slot_binding(uint32_t s) { return NVN_SLOT_BINDING_BA
 #define NVN_POOL_SEARCH_STEPS 16u
 #define NVN_POOL_TABLE_FIRST 4u
 #define NVN_POOL_TABLE_STRIDE 4u
+/** @brief The translator's POOL_TOP_SHIFT, POOL_TOP_BITS, POOL_REGION_SHIFT and POOL_CHUNK_SHIFT: the pool table's index (nvn_pool_index). */
+#define NVN_POOL_TOP_SHIFT 30u
+#define NVN_POOL_TOP_BITS 13u
+#define NVN_POOL_REGION_SHIFT 21u
+#define NVN_POOL_CHUNK_SHIFT 16u
+/** @brief Words of a pool table kept for its index after the pieces. */
+#define NVN_POOL_INDEX_WORDS (1u << 18)
 /** @brief The translator's COMPUTE_BASE_BINDING: binding NVN_COMPUTE_BASE_BINDING + offset / 8 of set 1 is the compute base at c[0] byte offset. */
 #define NVN_COMPUTE_BASE_BINDING 128u
 /** @brief The translator's COMPUTE_BASE_BYTES: compute bases lie below this c[0] byte. */
@@ -2567,6 +2574,15 @@ typedef struct nvn_pool_piece {
  */
 uint32_t nvn_pool_pieces(const nvn_span *sp, uint32_t n, uint64_t range, uint64_t align, nvn_pool_piece *pc,
                          uint32_t cap, uint32_t *dropped);
+/**
+ * @brief Writes the index of the n pieces pc (sorted by address) into table words w, whose pieces start at word
+ * NVN_POOL_TABLE_FIRST and whose index may use words [first, first + words): word 1 the top level's entries, word 2
+ * first, word 3 the pieces at or below an address past the top level. A top entry covers 1 << NVN_POOL_TOP_SHIFT
+ * bytes, a block entry of the next level 1 << NVN_POOL_REGION_SHIFT, of the last 1 << NVN_POOL_CHUNK_SHIFT; an entry
+ * is the pieces starting at or below its first byte, or with bit 31 set the word its block starts at. Returns the
+ * words used.
+ */
+uint32_t nvn_pool_index(uint32_t *w, const nvn_pool_piece *pc, uint32_t n, uint32_t first, uint32_t words);
 /** @brief The pool table's set layout (set NVN_POOL_SET), made once; NULL when the device cannot make it. */
 VkDescriptorSetLayout nvn_pools_layout(void);
 /** @brief An empty set layout, for the set numbers a pipeline layout skips. */
