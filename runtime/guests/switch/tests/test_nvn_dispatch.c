@@ -479,6 +479,145 @@ TEST(nvn_driver_bank_1_binds_the_pool_buffer_and_reads_in_stream_order)
 }
 
 /**
+ * Begin, Resume and End move transform feedback byte counts on the device in command order, with no submit: Resume
+ * loads the counts from a control buffer's words 1 to 4 as the GPU finds them, End writes them to another control
+ * buffer (whose words the batch then holds, so a CPU read waits for it), Begin resets them and writes the shadow stride
+ * to word 0. After the batch runs, the words hold what the console's GPU would have written.
+ */
+TEST(nvn_xfb_counts_move_on_the_device_in_command_order)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x40000 + hp - 1) / hp * hp, size = 4 * hp, pool = heap + 0x200;
+    uint8_t *m = t_mem();
+    CHECK(nvn_pool_make(pool, at, size, 0));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    if (gpu == at || !g.transform_feedback) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE") || g.transform_feedback);
+        printf("  skipped: no host Vulkan device imports the pool or has transform feedback\n");
+        return;
+    }
+    replay r;
+    memset(&r, 0, sizeof r);
+    nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    r.c = c;
+    r.mem = m;
+    r.st = &st;
+    memset(m + at, 0xee, 0x1000);
+    uint64_t a = gpu + 0x400, b = gpu + 0x600, k = gpu + 0x800;
+    for (uint32_t i = 0; i < 4; i++)
+        rl_st32(m, at + 0x404 + 4 * i, 12u + 4 * i);
+    CHECK(nvn_vk_begin(&r));
+    uint64_t before = nvn_vk_submitted(), mv0[2], mv1[2];
+    nvn_xfb_moves(mv0);
+    nvn_cmd e;
+    memset(&e, 0, sizeof e);
+    e.op = NVN_CMD_RESUME_TRANSFORM_FEEDBACK;
+    e.x[1] = a;
+    CHECK_EQ(nvn_xfb_cmd(&r, &e), RL_OK);
+    e.op = NVN_CMD_END_TRANSFORM_FEEDBACK;
+    e.x[1] = b;
+    CHECK_EQ(nvn_xfb_cmd(&r, &e), RL_OK);
+    CHECK(nvn_vk_unsettled(nvn_gpu_guest(b + 4), 16));
+    CHECK(!nvn_vk_unsettled(nvn_gpu_guest(b), 4));
+    st.xfb.stride0 = 24;
+    e.op = NVN_CMD_BEGIN_TRANSFORM_FEEDBACK;
+    e.x[1] = k;
+    CHECK_EQ(nvn_xfb_cmd(&r, &e), RL_OK);
+    CHECK(st.xfb.on);
+    e.op = NVN_CMD_END_TRANSFORM_FEEDBACK;
+    CHECK_EQ(nvn_xfb_cmd(&r, &e), RL_OK);
+    nvn_xfb_moves(mv1);
+    CHECK_EQ(mv1[1], mv0[1] + 4);
+    CHECK_EQ(mv1[0], mv0[0]);
+    CHECK(nvn_vk_recording());
+    CHECK_EQ(nvn_vk_submitted(), before);
+    CHECK_EQ(rl_ld32(m, at + 0x604), 0xeeeeeeeeu);
+    CHECK(nvn_vk_flush(&r));
+    for (uint32_t i = 0; i < 4; i++) {
+        CHECK_EQ(rl_ld32(m, at + 0x604 + 4 * i), 12u + 4 * i);
+        CHECK_EQ(rl_ld32(m, at + 0x804 + 4 * i), 0u);
+    }
+    CHECK_EQ(rl_ld32(m, at + 0x600), 0xeeeeeeeeu);
+    CHECK_EQ(rl_ld32(m, at + 0x800), 24u);
+    c->x[0] = pool;
+    nvnh_nvnMemoryPoolFinalize(c, t_mem());
+}
+
+/**
+ * An indirect draw's count and records read on the CPU hold what the GPU would read when the draw runs: a write
+ * recorded into the open batch submits and waits for it; a write in a batch already submitted and maybe still running
+ * is waited for, leaving the open batch open; bytes no recorded or running work writes are read at once, with no
+ * submit. Each read finds the value the device wrote.
+ */
+TEST(nvn_indirect_draw_reads_wait_only_for_the_work_that_writes_them)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, size = 4 * hp, pool = heap + 0x100;
+    uint8_t *m = t_mem();
+    CHECK(nvn_pool_make(pool, at, size, 0));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    if (gpu == at) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        printf("  skipped: no host Vulkan device imports the pool\n");
+        return;
+    }
+    void *buf = NULL;
+    uint64_t off = 0;
+    CHECK(nvn_guest_buffer(nvn_gpu_guest(gpu), 16, &buf, &off));
+    memset(m + at, 0, 0x1000);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    uint64_t n0[3], n1[3];
+    /* a batch already submitted writes the count: the read waits for it, the batch recorded after stays open */
+    CHECK(nvn_vk_begin(&r));
+    VK(vkCmdFillBuffer)(g.cb, (VkBuffer)buf, off + 0x100, 4, 7u);
+    nvn_vk_mark_write_range(nvn_gpu_guest(gpu + 0x100), 4);
+    CHECK(nvn_vk_submit(&r));
+    CHECK(nvn_vk_pending_write(nvn_gpu_guest(gpu + 0x100), 4) || rl_ld32(m, at + 0x100) == 7u);
+    CHECK(nvn_vk_begin(&r));
+    VK(vkCmdFillBuffer)(g.cb, (VkBuffer)buf, off + 0x800, 4, 1u);
+    nvn_draw_indirect_counts(n0);
+    uint64_t before = nvn_vk_submitted();
+    CHECK(nvn_draw_indirect_settle(&r, nvn_gpu_guest(gpu + 0x100), 4));
+    nvn_draw_indirect_counts(n1);
+    CHECK_EQ(rl_ld32(m, at + 0x100), 7u);
+    CHECK(nvn_vk_recording());
+    CHECK_EQ(nvn_vk_submitted(), before);
+    CHECK_EQ(n1[0], n0[0]); /* waited in flight, or read at once once the batch had retired; never submitted */
+    CHECK_EQ(n1[1] + n1[2], n0[1] + n0[2] + 1);
+    /* the open batch writes the records: it is submitted and waited for */
+    VK(vkCmdFillBuffer)(g.cb, (VkBuffer)buf, off + 0x200, 20, 9u);
+    nvn_vk_mark_write_range(nvn_gpu_guest(gpu + 0x200), 20);
+    nvn_draw_indirect_counts(n0);
+    CHECK(nvn_draw_indirect_settle(&r, nvn_gpu_guest(gpu + 0x200), 20));
+    nvn_draw_indirect_counts(n1);
+    CHECK_EQ(n1[0], n0[0] + 1);
+    CHECK(!nvn_vk_recording());
+    CHECK_EQ(rl_ld32(m, at + 0x200), 9u);
+    CHECK_EQ(rl_ld32(m, at + 0x210), 9u);
+    /* nothing recorded or running writes them: read at once, nothing submitted */
+    CHECK(nvn_vk_begin(&r));
+    VK(vkCmdFillBuffer)(g.cb, (VkBuffer)buf, off + 0x800, 4, 2u);
+    nvn_draw_indirect_counts(n0);
+    before = nvn_vk_submitted();
+    CHECK(nvn_draw_indirect_settle(&r, nvn_gpu_guest(gpu + 0x300), 20));
+    nvn_draw_indirect_counts(n1);
+    CHECK_EQ(n1[2], n0[2] + 1);
+    CHECK(nvn_vk_recording());
+    CHECK_EQ(nvn_vk_submitted(), before);
+    CHECK(nvn_vk_flush(&r));
+    c->x[0] = pool;
+    nvnh_nvnMemoryPoolFinalize(c, t_mem());
+}
+
+/**
  * @brief Compute program (glslang, SPIR-V 1.5), 64 invocations, its shared array as long as specialization constant 3
  * says: invocation i writes i * 7 + 1 to the array's word length - 64 + i, then after a barrier copies the word of
  * invocation (i + 1) % 64 to out[i]; invocation 0 writes the length to out[64].
