@@ -1014,7 +1014,7 @@ bool nvn_shader_math_native(void);
 void nvn_shader_tables_repick(void);
 /** @brief The translation of the program with key (malloc'd SPIR-V words), or NULL. */
 uint32_t *nvn_shader_spirv(const char *key, size_t *words);
-/** @brief An interface record of a translation (relift build's "RLSPI003" table). */
+/** @brief An interface record of a translation (relift build's "RLSPI004" table). */
 typedef struct nvn_iface_rec {
     /** @brief NVN_IFACE_*. */
     uint32_t kind;
@@ -1084,6 +1084,17 @@ void nvn_shader_gs_key(const char *name, const char *key, char gs_key[65]);
  * NVN_IFACE_GLOBAL_STORE record's spec is 1 when these records hold every such store of the program.
  */
 #define NVN_IFACE_STORE_RANGE 19u
+/**
+ * @brief Record kind: the program's stores and atomics through the address that is the 64-bit c[0] word at a byte plus
+ * a 32-bit offset affine in the workgroup and thread ids. Each entry is five records in a row, each with the c[0] byte
+ * in bank's low 16 bits and the part (0..4) in its bits 16..23, offset and spec two signed 32-bit words: part 0 the
+ * least and greatest constant k of the offset, part 1 the lowest and highest byte (inclusive) past the base plus
+ * sum(stride * id) a write reaches, parts 2..4 the strides of ctaid x, y, z then tid x, y, z in pairs. The offset is
+ * sum(stride * id) + k modulo 2^32, so an entry holds only for a dispatch whose ids keep it in [0, 2^32)
+ * (nvn_store_ranges). The NVN_IFACE_GLOBAL_STORE record's spec is 1 when these and the NVN_IFACE_STORE_RANGE records
+ * hold every such store of the program.
+ */
+#define NVN_IFACE_STORE_AFFINE 24u
 /**
  * @brief Record kind: every load, store and atomic of a compute program through the descriptor of its base at the c[0]
  * byte in bank reaches only the bytes from the base plus offset to the base plus spec (both signed 32-bit, inclusive).

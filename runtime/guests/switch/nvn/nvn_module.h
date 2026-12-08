@@ -308,12 +308,15 @@ const nvn_module *nvn_draw_module(replay *r, uint32_t s);
 bool nvn_cuda_shared_words(const nvn_module *m, uint32_t dynamic, uint32_t limit, uint32_t *words);
 /**
  * @brief The GPU address ranges [lo[i], hi[i]) m's stores through built addresses write at a dispatch whose c[0] is
- * c0 (c0_size bytes) and whose c[1] is c1 (c1_size bytes; NULL for none), from its NVN_IFACE_STORE_RANGE records; the
- * count, at most max. UINT32_MAX when m's records do not hold every such store (store_ranged), a record reads a bank
- * other than c[0] and c[1] or past its end, a range wraps, or there are more than max.
+ * c0 (c0_size bytes), whose c[1] is c1 (c1_size bytes; NULL for none) and whose workgroup counts x, y, z then
+ * workgroup size x, y, z are dims (NULL when not known, an indirect dispatch), from its NVN_IFACE_STORE_RANGE and
+ * NVN_IFACE_STORE_AFFINE records; the count, at most max. An affine entry gives [base + min, base + max + 1) over every
+ * id below its count; a dispatch with a zero count writes nothing through it. UINT32_MAX when m's records do not hold
+ * every such store (store_ranged), a record reads a bank other than c[0] and c[1] or past its end, an affine entry
+ * has no dims or its 32-bit offset could wrap at these dims, a range wraps, or there are more than max.
  */
 uint32_t nvn_store_ranges(const nvn_module *m, const uint8_t *c0, uint32_t c0_size, const uint8_t *c1,
-                          uint32_t c1_size, uint64_t *lo, uint64_t *hi, uint32_t max);
+                          uint32_t c1_size, const uint32_t *dims, uint64_t *lo, uint64_t *hi, uint32_t max);
 /**
  * @brief The GPU bytes [*start, *start + *bytes) m's loads, stores and atomics through its compute base at c[0] byte
  * off reach at a dispatch whose c[0] is c0 (c0_size bytes), from its NVN_IFACE_BASE_RANGE record. False when the base

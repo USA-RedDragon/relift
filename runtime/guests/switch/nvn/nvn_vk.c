@@ -6510,7 +6510,7 @@ static int write_set_check(void)
     free(g_writes.lo);
     free(g_writes.hi);
     g_writes = (write_set){ 0 };
-    if (!rc && nvn_store_ranges(&m, c0, sizeof c0, c1, sizeof c1, &lo, &hi, 1) != 1)
+    if (!rc && nvn_store_ranges(&m, c0, sizeof c0, c1, sizeof c1, NULL, &lo, &hi, 1) != 1)
         rc = 5;
     if (!rc)
         nvn_vk_mark_write_range(lo, hi - lo);

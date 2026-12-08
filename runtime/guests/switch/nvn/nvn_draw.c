@@ -221,16 +221,17 @@ static void mirror_program(const nvn_module *m, uint32_t stage)
 
 /**
  * @brief The write set of a dispatch of m whose built-address stores store_deferred kept from the batch: the ranges
- * its NVN_IFACE_STORE_RANGE records give from c0 and the dispatch's c[1] k, or memory anywhere when one cannot be
- * computed or is not in mapped guest memory. True when the ranges were noted.
+ * its NVN_IFACE_STORE_RANGE and NVN_IFACE_STORE_AFFINE records give from c0, the dispatch's c[1] k and its workgroup
+ * counts and size dims (NULL for an indirect dispatch), or memory anywhere when one cannot be computed or is not in
+ * mapped guest memory. True when the ranges were noted.
  */
-static bool store_ranges(replay *r, const nvn_module *m, const uint8_t *c0, const nvn_consts *k)
+static bool store_ranges(replay *r, const nvn_module *m, const uint8_t *c0, const nvn_consts *k, const uint32_t *dims)
 {
     uint64_t lo[16], hi[16];
     const uint8_t *c1 = k->addr && k->size && !nvn_vk_pending_write(k->addr, k->size)
                             ? nvn_rd("c1 for store ranges", r->mem, k->addr, k->size)
                             : NULL;
-    uint32_t n = nvn_store_ranges(m, c0, NVN_BANK2_BYTES, c1, c1 ? k->size : 0, lo, hi, 16);
+    uint32_t n = nvn_store_ranges(m, c0, NVN_BANK2_BYTES, c1, c1 ? k->size : 0, dims, lo, hi, 16);
     bool unmapped = false;
     for (uint32_t i = 0; n != UINT32_MAX && i < n; i++)
         if (!nvn_gpu_mapped(lo[i], hi[i] - lo[i]))
@@ -275,13 +276,14 @@ static bool store_ranges(replay *r, const nvn_module *m, const uint8_t *c0, cons
  * @brief For RELIFT_NVN_WR_PROOF with a marking table: notes the ranges store_ranges would give a dispatch of m whose
  * stores also mark their pages, so the proof compares the marked pages with them. Changes nothing else.
  */
-static void store_ranges_proof(replay *r, const nvn_module *m, const uint8_t *c0, const nvn_consts *k)
+static void store_ranges_proof(replay *r, const nvn_module *m, const uint8_t *c0, const nvn_consts *k,
+                               const uint32_t *dims)
 {
     uint64_t lo[16], hi[16];
     const uint8_t *c1 = k->addr && k->size && !nvn_vk_pending_write(k->addr, k->size)
                             ? nvn_rd("c1 for store ranges proof", r->mem, k->addr, k->size)
                             : NULL;
-    uint32_t n = nvn_store_ranges(m, c0, NVN_BANK2_BYTES, c1, c1 ? k->size : 0, lo, hi, 16);
+    uint32_t n = nvn_store_ranges(m, c0, NVN_BANK2_BYTES, c1, c1 ? k->size : 0, dims, lo, hi, 16);
     if (n == UINT32_MAX) {
         rl_log(RL_LOG_INFO, "nvn", "write proof: program %.8s: no ranges computed at this dispatch", m->key);
         return;
@@ -5892,6 +5894,8 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
         map[i] = (VkSpecializationMapEntry){ i, 4 * i, 4 };
         vals[i] = rl_ld32(ctlw, cl.workgroup + 4 * i);
     }
+    /* the workgroup counts and size for affine store ranges; an indirect dispatch's counts are not known here */
+    const uint32_t dims_v[6] = { x, y, z, vals[0], vals[1], vals[2] }, *dims = ibuf ? NULL : dims_v;
     map[3] = (VkSpecializationMapEntry){ NVN_SHARED_SPEC, 4 * 3, 4 };
     if (!nvn_compute_shared_words(ctlw - ctl, ctl, cl.shared, g.max_compute_shared, &vals[3]))
         return nvn_vk_stop(r, "compute program %s declares %u bytes of shared memory, more than the device's %u", m->key,
@@ -6011,7 +6015,7 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
             nvn_vk_mark_write_range(nvn_gpu_guest(gpu), bytes);
         }
     }
-    if (store_deferred(m, NVN_STAGE_COMPUTE) && store_ranges(r, m, c0, &st->consts[NVN_STAGE_COMPUTE])) {
+    if (store_deferred(m, NVN_STAGE_COMPUTE) && store_ranges(r, m, c0, &st->consts[NVN_STAGE_COMPUTE], dims)) {
         if (m->bound_store && m->bound_marked)
             nvn_mirror_written_marked();
     } else {
@@ -6020,7 +6024,7 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
             store_ranges_note(r, m, c0, &st->consts[NVN_STAGE_COMPUTE]);
         mirror_program(m, NVN_STAGE_COMPUTE);
         if (m->store_ranged && store_marked(m) && nvn_vk_wr_proof_on())
-            store_ranges_proof(r, m, c0, &st->consts[NVN_STAGE_COMPUTE]);
+            store_ranges_proof(r, m, c0, &st->consts[NVN_STAGE_COMPUTE], dims);
     }
     pool_store_dispatch(st, m, c0, nssbo);
     if (nvn_pool_use_on())
