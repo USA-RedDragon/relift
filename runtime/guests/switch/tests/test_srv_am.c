@@ -4,6 +4,8 @@
  * appletInitialize and a typical game use them: appletOE, appletAE, the
  * proxies and their objects, the message queue and the events.
  */
+#include "vi.h"
+#include <relift/ports.h>
 #include "am.h"
 #include "services.h"
 #include "srv_am_priv.h"
@@ -1486,4 +1488,25 @@ TEST(am_error_applet_ends_as_dismissed)
     CHECK_EQ(rc_of(tc_send(e.c, la, tc_new(10))), 0);
     CHECK(signaled(&e, changed));
     CHECK_EQ(rc_of(tc_send(e.c, la, tc_new(30))), 0);
+}
+
+/** @brief An input script's console.close step is the window's close: it rises once (a held step does not close again)
+ * and a program without LockExit ends at once, as for the window's X or Leave game. */
+TEST(an_input_script_console_close_step_closes_the_window_once)
+{
+    env e;
+    libnx_init_application(&e);
+    CHECK(e.ok);
+    uint32_t msg;
+    while (recv_msg(&e, e.csg, &msg) == 0)
+        ;
+    g_exits = 0;
+    CHECK(rl_ports_set_script("2+3:console.close"));
+    rl_set_exit_hook(record_exit);
+    for (uint64_t i = 0; i <= 6; i++)
+        vi_script_frame(i);
+    rl_set_exit_hook(NULL);
+    rl_ports_script_reset();
+    CHECK_EQ(g_exits, 1u);
+    CHECK_EQ(g_exit_codes[0], 0u);
 }
