@@ -5,6 +5,7 @@
  * device into a color and a depth target, with clears before, depth testing, order-dependent blending and a sample
  * count around the split: the pixels and the count are the same as the unsplit pass's.
  */
+#include "nvn/nvn_attr.h"
 #include "nvn/nvn_priv.h"
 #include "nvn/nvn_vk.h"
 #include "tc.h"
@@ -288,9 +289,29 @@ TEST(nvn_a_chunk_handed_off_inside_a_pass_draws_what_the_unsplit_pass_draws)
     nvn_lock();
     nvn_counters_query_in_pass_force(1);
     int rc_whole = midpass_run(&r, at, false, v, &whole);
+    /* Known answer for the frame attribution: the chunk submit is its own exact phase. A 1 ms spin injected where it
+     * begins must show as one 'submit: chunk' entry of at least 1 ms on the frame's busy part, the parts still summing
+     * to the frame (before, a chunk submit hid inside a sampled pump piece). */
+    nvn_attr_force(1);
+    nvn_attr_thread();
+    nvn_attr_present(-1);
+    nvn_attr_spin_set("submit: chunk", 1000000);
     int rc_split = midpass_run(&r, at + 0x100, true, v, &split);
+    nvn_attr_spin_set(NULL, 0);
+    nvn_attr_present(-1);
+    nvn_attr_totals at_t;
+    nvn_attr_totals_get(-1, &at_t);
+    uint64_t chunk_ns = 0, chunk_n = 0;
+    bool chunk_seen = nvn_attr_part_get(-1, "submit: chunk", &chunk_ns, &chunk_n);
+    nvn_attr_force(0);
     nvn_counters_query_in_pass_force(-1);
     nvn_unlock();
+    CHECK(chunk_seen);
+    CHECK_EQ(chunk_n, 1u);
+    CHECK(chunk_ns >= 1000000u);
+    CHECK_EQ(at_t.presents, 1u);
+    CHECK(at_t.busy_ns >= chunk_ns);
+    CHECK_EQ(at_t.frame_ns, at_t.game_ns + at_t.gpu_ns + at_t.display_ns + at_t.busy_ns);
     CHECK_EQ(rc_whole, 0);
     CHECK_EQ(rc_split, 0);
     printf("  whole: %llu submits, %llu passes, %llu samples; split: %llu submits, %llu passes, %llu samples\n",

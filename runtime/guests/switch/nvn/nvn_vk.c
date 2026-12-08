@@ -3394,6 +3394,8 @@ void nvn_vk_assume_recording(bool on) { g_recording = on; }
 
 /** @brief When the batch being recorded began (host clock, ns); chunked submission measures its age from here. */
 static int64_t g_batch_t0;
+/** @brief Draws and dispatches replayed into the batch being recorded (reset when a batch begins; RELIFT_NVN_CHUNK_WORK). */
+static uint32_t g_batch_work;
 
 /**
  * @brief How long a command set's batch records before it is submitted at the next render-pass boundary, so the GPU
@@ -3505,6 +3507,7 @@ bool nvn_vk_begin(replay *r)
     nvn_counters_batch_begin(g.cb);
     g_recording = true;
     g_batch_t0 = now_ns();
+    g_batch_work = 0;
     if (!gpu_ts.pool && !gpu_ts.failed && gpu_ts.period_ns > 0 && !g.device_on_cpu) {
         VkQueryPoolCreateInfo qi = { .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
                                      .queryType = VK_QUERY_TYPE_TIMESTAMP,
@@ -4100,6 +4103,8 @@ static bool submit_recorded(replay *r)
     if (readback && nvn_mirror_batch_writes(nvn_vk_mark_write_range))
         g_writes.marks = true;
     done_mark(g.slot, __atomic_load_n(&g_submitted, __ATOMIC_ACQUIRE) + 1);
+    if (NVN_ATTR_ON())
+        nvn_attr_mark("submit: close the batch");
     VkResult vr = VK(vkEndCommandBuffer)(g.cb);
     if (vr != VK_SUCCESS) {
         rl_log(RL_LOG_ERROR, "nvn", "vkEndCommandBuffer failed (%d)", (int)vr);
@@ -4199,12 +4204,20 @@ static bool submit_recorded(replay *r)
     g.arena_used = 0;
     g.flushes++;
     nvn_gpuprof_batch_site();
+    if (NVN_ATTR_ON())
+        nvn_attr_mark("submit: after the queue submit");
     uint32_t next = next_slot(s);
+    if (NVN_ATTR_ON())
+        nvn_attr_mark("submit: pick the next slot");
     const char *site = nvn_wait_site;
     nvn_wait_site = "the next batch slot";
     bool ok = wait_slot(next);
+    if (NVN_ATTR_ON())
+        nvn_attr_mark("submit: slot wait (cpu)");
     nvn_wait_site = site;
     use_slot(next);
+    if (NVN_ATTR_ON())
+        nvn_attr_mark("submit: use the slot");
     return ok;
 }
 
@@ -12091,10 +12104,72 @@ bool nvn_vk_chunk_split(replay *r)
         __atomic_fetch_add(&midpass_handoffs, 1, __ATOMIC_RELAXED);
         __atomic_add_fetch(&nvn_ab_engaged, 1, __ATOMIC_RELAXED);
     }
+    /* its own exact phase in the frame attribution: a chunk submit (tens of us, with its slot wait on the GPU part
+     * as 'gpu wait in submit: chunk') is never hidden inside a sampled pump piece */
+    if (NVN_ATTR_ON())
+        nvn_attr_begin("submit: chunk");
     g_chunk_submit = true;
     bool ok = nvn_vk_submit(r);
     g_chunk_submit = false;
+    if (NVN_ATTR_ON())
+        nvn_attr_end();
     return ok;
+}
+
+/**
+ * @brief RELIFT_NVN_CHUNK_WORK (dev A/B, off by default): an early hand-off (chunk) also needs at least
+ * RELIFT_NVN_CHUNK_WORK_MIN (120) draws and dispatches recorded in the batch, as Longshot's parts (maybe_split,
+ * kPartMin 120), and the clock and the device's done word are read only then. Fewer, larger chunks.
+ */
+static int chunk_work_cache = -1;
+static int8_t chunk_work_ab = -1;
+static bool chunk_work_on(void) { return nvn_flag("RELIFT_NVN_CHUNK_WORK", &chunk_work_cache, &chunk_work_ab) == 1; }
+
+static uint32_t chunk_work_min(void)
+{
+    static int64_t v = -1;
+    if (v < 0) {
+        const char *e = getenv("RELIFT_NVN_CHUNK_WORK_MIN");
+        v = e && *e ? atoll(e) : 120;
+        if (v < 0)
+            v = 0;
+    }
+    return (uint32_t)v;
+}
+
+/** @brief Whether op is a draw or a dispatch (what a chunk's work is counted in, RELIFT_NVN_CHUNK_WORK). */
+static bool op_is_work(uint32_t op)
+{
+    switch (op) {
+    case NVN_CMD_DISPATCH_COMPUTE:
+    case NVN_CMD_DISPATCH_COMPUTE_INDIRECT:
+    case NVN_CMD_DRAW_ARRAYS:
+    case NVN_CMD_DRAW_ARRAYS_INSTANCED:
+    case NVN_CMD_DRAW_ELEMENTS_INSTANCED:
+    case NVN_CMD_DRAW_ELEMENTS:
+    case NVN_CMD_DRAW_ELEMENTS_BASE_VERTEX:
+    case NVN_CMD_DRAW_ARRAYS_INDIRECT:
+    case NVN_CMD_DRAW_ELEMENTS_INDIRECT:
+    case NVN_CMD_MULTI_DRAW_ARRAYS_INDIRECT_COUNT:
+    case NVN_CMD_MULTI_DRAW_ELEMENTS_INDIRECT_COUNT:
+    case NVN_CMD_DRAW_MESH_TASKS:
+    case NVN_CMD_DRAW_MESH_TASKS_INDIRECT:
+    case NVN_CMD_MULTI_DRAW_MESH_TASKS_INDIRECT:
+    case NVN_CMD_MULTI_DRAW_MESH_TASKS_INDIRECT_COUNT:
+    case NVN_CMD_DRAW_TRANSFORM_FEEDBACK: return true;
+    default: return false;
+    }
+}
+
+/** @brief Whether a chunk is due after the command just replayed (nvn_vk_chunk_due on the live state). */
+static bool chunk_due_now(int rc)
+{
+    if (rc != RL_OK || !g_recording || chunk_ns() <= 0)
+        return false;
+    if (chunk_work_on() && g_batch_work < chunk_work_min())
+        return false;
+    return nvn_vk_chunk_due(now_ns() - g_batch_t0, open_pass.open && !midpass_on(), open_cs.open, chunk_ns(),
+                            device_busy_now());
 }
 
 /**
@@ -12147,6 +12222,7 @@ static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
     uint32_t sampled = pump_sampling;
     pump_sampling = false;
     int rc = run_cmd(r, e);
+    g_batch_work += op_is_work(e->op);
     pump_sampling = sampled;
     int64_t ps1 = pump_sampling == PP_AFTER ? now_ns() : 0;
     /* A command that made the batch one that may write anywhere ends it: reads of guest memory then wait through this
@@ -12155,8 +12231,11 @@ static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
     if (rc == RL_OK && !any_before && g_recording && g_writes.all && !g_writes.overflow && split_any_on()) {
         /* a hand-off within the set, as the early one: its mirror readback goes with the set's end or a read */
         g_chunk_submit = true;
-        bool ok;
-        PUMP_ATTR(PP_SPLIT, "pump: split submit", ok = nvn_vk_submit(r));
+        if (NVN_ATTR_ON())
+            nvn_attr_begin("submit: split any");
+        bool ok = nvn_vk_submit(r);
+        if (NVN_ATTR_ON())
+            nvn_attr_end();
         g_chunk_submit = false;
         if (!ok)
             rc = nvn_vk_stop(r, "the host device failed a submit after %s", nvn_cmd_name(e->op));
@@ -12165,11 +12244,10 @@ static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
         nvn_trace_command(r, e, true);
     if (g_want_retire)
         PUMP_ATTR(PP_RETIRE, "pump: retire poll", nvn_vk_retire_poll());
-    bool split_failed = false;
-    PUMP_ATTR(PP_CHUNK, "pump: chunk split", split_failed = rc == RL_OK && g_recording && chunk_ns() > 0 &&
-                                                  nvn_vk_chunk_due(now_ns() - g_batch_t0, open_pass.open && !midpass_on(),
-                                                                   open_cs.open, chunk_ns(), device_busy_now()) &&
-                                                  !nvn_vk_chunk_split(r));
+    /* the check is sampled; the split it asks for is its own exact phase (nvn_vk_chunk_split) */
+    bool due = false;
+    PUMP_ATTR(PP_CHUNK, "pump: chunk check", due = chunk_due_now(rc));
+    bool split_failed = due && !nvn_vk_chunk_split(r);
     if (split_failed)
         rc = nvn_vk_stop(r, "the host device failed a chunk submit after %s", nvn_cmd_name(e->op));
     if (rc == RL_OK && nvn_pool_migrations_due())
