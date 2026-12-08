@@ -132,13 +132,19 @@ fn a_link_longer_than_one_argument_reads_a_response_file() {
         } else {
             "long-direct"
         });
-        // About 1000 bytes per object path, 150 objects: 150 KB of objects.
+        // Object paths near 900 bytes, the most every host's PATH_MAX (macOS: 1024) lets a file name be under this
+        // scratch folder, and as many objects as put the list over 128 KiB: the component length follows the length
+        // of the folder's own path, so a long CI work folder does not push a path past the limit.
         let mut deep = dir.join("obj");
+        let room = 900usize.saturating_sub(deep.as_os_str().len() + 16);
+        let part = (room / 4).saturating_sub(2).max(8);
         for k in 0..4 {
-            deep = deep.join(format!("{k}{}", "d".repeat(230)));
+            deep = deep.join(format!("{k}{}", "d".repeat(part)));
         }
+        let each = deep.as_os_str().len() + 16;
+        let count = 128 * 1024 / each + 20;
         let mut bodies = vec![MAIN.to_string()];
-        bodies.extend((0..149).map(|i| format!("int f{i}(void) {{ return {i}; }}\n")));
+        bodies.extend((0..count).map(|i| format!("int f{i}(void) {{ return {i}; }}\n")));
         let refs: Vec<&str> = bodies.iter().map(String::as_str).collect();
         let mut p = plan(&dir, &clang, &refs);
         for c in &mut p.compiles {
