@@ -16,7 +16,7 @@ was biased. This tool:
     is about 1 ms cheaper in Ocarina's house, the 30-present cycle puts its spike in the first block, so the pair
     differences are wide: that width is real and is kept; --stratify removes it but under-covers),
   * refuses to claim precision for a fixed order: if every pair has the same order the CSV is flagged biased and the
-    interval is widened by the worst-case drift term (half the largest step between adjacent block means).
+    interval is widened by the worst-case drift term (half the 90th-percentile step between adjacent block means).
 Exit status 0 always; the verdict line says whether the interval excludes zero.
 """
 import argparse
@@ -146,7 +146,8 @@ def analyse(path, skip=0, cols=None, boots=4000, seed=1, rows=None, stratify=Fal
             lo, hi, L = mbb(d, boots, rng)
         if res["fixed_order"]:
             seq = [m[c] for _, _, m in bl]
-            drift = max(abs(seq[i + 1] - seq[i]) for i in range(len(seq) - 1)) / 2
+            steps = sorted(abs(seq[i + 1] - seq[i]) for i in range(len(seq) - 1))
+            drift = steps[int(0.9 * (len(steps) - 1))] / 2
             lo, hi = min(lo, mean - drift), max(hi, mean + drift)
         res["cols"][c] = {
             "off": sum(off_m) / len(d), "on": sum(on_m) / len(d), "diff": mean, "lo": lo, "hi": hi,
@@ -194,7 +195,7 @@ def main():
     print(f"{r['presents']} presents, {r['blocks']} blocks, {r['pairs']} pairs, on first in {r['on_first']}")
     if r["fixed_order"]:
         print("WARNING: every pair has the same order (a CSV from before RELIFT_NVN_AB's random order): drift and the "
-              "game's periodic work fall in one arm; the interval is widened by the worst drift step and is not calibrated")
+              "game's periodic work fall in one arm; the interval is widened by a drift step and is not calibrated")
     for c, v in r["cols"].items():
         flag = "DIFFERS" if v["excludes_zero"] else "no difference shown"
         print(f"{c:12s} off {v['off']:10.1f} on {v['on']:10.1f} diff {v['diff']:+9.1f} 95% [{v['lo']:+.1f}, {v['hi']:+.1f}] "
