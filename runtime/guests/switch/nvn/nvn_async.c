@@ -11,7 +11,13 @@
 #include "nvn_priv.h"
 #include "place.h"
 
+#include "hos.h"
+
 #include <pthread.h>
+#if defined(__linux__)
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,6 +30,10 @@ typedef struct item {
     uint64_t seq;
     /** @brief The last capture when it was posted: what it reads guest memory as (nvn_capture_view). */
     uint64_t take;
+    /** @brief The entry point that posted it and the guest ranges it names (RELIFT_NVN_DRAIN_WHY's range rule). */
+    const char *entry;
+    uint32_t nr;
+    nvn_async_range r[8];
     struct item *next;
     /** @brief The entry point that posted it (a string literal), or NULL. */
     const char *entry;
@@ -34,6 +44,10 @@ static struct {
     pthread_cond_t work, idle;
     item *head, *tail;
     bool busy, started;
+    /** @brief The item the worker runs (under mu, NULL between items): the range rule and wait records see it. */
+    item *running;
+    /** @brief When the running item started (RELIFT_NVN_DRAIN_WHY only). */
+    int64_t run_t0;
     /** @brief Items posted and items finished, in post order; posters waiting for their own item (render thread). */
     uint64_t posted, finished;
     uint32_t waiters;
@@ -44,6 +58,35 @@ static struct {
 static _Thread_local bool t_worker;
 /** @brief Whether this worker made itself the frame attribution's thread (nvn_attr_thread). */
 static _Thread_local bool t_attr_joined;
+
+/** @brief Under A.mu: each item kind's mean run time on the worker (RELIFT_NVN_DRAIN_WHY), for the work-ahead estimate. */
+static struct {
+    const char *entry[32];
+    double mean_ns[32];
+    uint32_t used;
+} K;
+
+static int kind_slot(const char *entry)
+{
+    const char *e = entry ? entry : "other";
+    for (uint32_t i = 0; i < K.used; i++)
+        if (K.entry[i] == e || !strcmp(K.entry[i], e))
+            return (int)i;
+    if (K.used == 32)
+        return -1;
+    K.entry[K.used] = e;
+    K.mean_ns[K.used] = 0;
+    return (int)K.used++;
+}
+
+static void kind_note(const char *entry, int64_t ns)
+{
+    int k = kind_slot(entry);
+    if (k < 0)
+        return;
+    double v = (double)(ns > 0 ? ns : 0);
+    K.mean_ns[k] = K.mean_ns[k] ? K.mean_ns[k] * 0.9 + v * 0.1 : v;
+}
 
 /** @brief The post number of the item the worker is running, 0 between items. */
 static _Thread_local uint64_t t_seq;
@@ -147,6 +190,8 @@ static void *worker_main(void *arg)
         if (!A.head)
             A.tail = NULL;
         A.busy = true;
+        A.running = it;
+        A.run_t0 = nvn_why_on() ? rl_clock_ns() : 0;
         pthread_mutex_unlock(&A.mu);
         nvn_capture_replay_begin(it->take);
         t_seq = it->seq;
@@ -162,8 +207,11 @@ static void *worker_main(void *arg)
             rl_place_render_tick(render_place_on(), ++presents);
         t_seq = 0;
         nvn_capture_replay_begin(0);
-        free(it);
         pthread_mutex_lock(&A.mu);
+        if (A.run_t0)
+            kind_note(it->entry, rl_clock_ns() - A.run_t0);
+        A.running = NULL;
+        free(it);
         A.busy = false;
         A.finished++;
         atomic_fetch_sub_explicit(&A.pending, 1, memory_order_release);
@@ -197,11 +245,15 @@ static void job_note(const char *name, int64_t ns)
 /** @brief The post numbers of the last two presents handed to the worker (under A.mu). */
 static uint64_t present_last, present_prev;
 
-bool nvn_async_post_at(const char *entry, nvn_async_fn run, void *arg)
+bool nvn_async_post_ranges(const char *entry, nvn_async_fn run, void *arg, const nvn_async_range *r, uint32_t n)
 {
     item *it = calloc(1, sizeof *it);
     if (!it)
         return false;
+    it->entry = entry;
+    it->nr = n < 8 ? n : 8;
+    if (r && it->nr)
+        memcpy(it->r, r, it->nr * sizeof *r);
     it->run = run;
     it->arg = arg;
     it->entry = entry;
@@ -250,6 +302,11 @@ bool nvn_async_post_at(const char *entry, nvn_async_fn run, void *arg)
     return true;
 }
 
+bool nvn_async_post_at(const char *entry, nvn_async_fn run, void *arg)
+{
+    return nvn_async_post_ranges(entry, run, arg, NULL, 0);
+}
+
 bool nvn_async_post(nvn_async_fn run, void *arg) { return nvn_async_post_at(NULL, run, arg); }
 
 void nvn_render_thread_report(double frames)
@@ -283,6 +340,60 @@ void nvn_render_thread_report(double frames)
                sites);
 }
 
+/** @brief Under A.mu: the items queued or running and the entry point of the oldest. */
+static void queue_census(nvn_why_ahead *a)
+{
+    uint32_t n = 0, cnt[32] = { 0 };
+    double ms[32] = { 0 };
+    const item *first = A.running;
+    a->ms = 0;
+    a->kinds[0] = 0;
+    a->running = A.running ? (A.running->entry ? A.running->entry : "other") : NULL;
+    a->running_ms = A.running && A.run_t0 ? (double)(rl_clock_ns() - A.run_t0) / 1e6 : 0;
+    if (A.running) {
+        int k = kind_slot(A.running->entry);
+        double left = 0;
+        if (k >= 0) {
+            left = K.mean_ns[k] - (double)(A.run_t0 ? rl_clock_ns() - A.run_t0 : 0);
+            left = left > 0 ? left / 1e6 : 0;
+            cnt[k]++;
+            ms[k] += left;
+        }
+        a->ms += left;
+    }
+    for (const item *it = A.head; it; it = it->next) {
+        if (!first)
+            first = it;
+        n++;
+        int k = kind_slot(it->entry);
+        if (k >= 0) {
+            cnt[k]++;
+            ms[k] += K.mean_ns[k] / 1e6;
+            a->ms += K.mean_ns[k] / 1e6;
+        }
+    }
+    a->queued = n + (A.running ? 1u : 0u);
+    a->oldest = first ? (first->entry ? first->entry : "other") : NULL;
+    int len = 0;
+    for (int t = 0; t < 3; t++) {
+        int best = -1;
+        for (uint32_t i = 0; i < K.used; i++)
+            if (cnt[i] && (best < 0 || ms[i] > ms[best]))
+                best = (int)i;
+        if (best < 0)
+            break;
+        const char *nm = K.entry[best] + (strncmp(K.entry[best], "nvn", 3) ? 0 : 3);
+        int w = snprintf(a->kinds + len, sizeof a->kinds - (size_t)len, "%s%s x%u %.2f ms", t ? ", " : "", nm,
+                         cnt[best], ms[best]);
+        if (w < 0 || len + w >= (int)sizeof a->kinds)
+            break;
+        len += w;
+        cnt[best] = 0;
+    }
+}
+
+static void why_wait_ahead(const char *site, int64_t ns, const nvn_why_ahead *a);
+
 static _Atomic uint64_t drain_ns;
 
 uint64_t nvn_async_drain_ns(void) { return atomic_load_explicit(&drain_ns, memory_order_relaxed); }
@@ -291,11 +402,19 @@ void nvn_async_drain_prev_present(void)
 {
     if (t_worker || !atomic_load_explicit(&A.pending, memory_order_acquire))
         return;
+    bool why = nvn_why_on();
+    int64_t t0 = why ? rl_clock_ns() : 0;
     pthread_mutex_lock(&A.mu);
     uint64_t upto = present_prev;
+    nvn_why_ahead ah = { 0 };
+    if (why)
+        queue_census(&ah);
+    bool waited = A.finished < upto;
     while (A.finished < upto)
         pthread_cond_wait(&A.idle, &A.mu);
     pthread_mutex_unlock(&A.mu);
+    if (why && waited)
+        why_wait_ahead("drain-prev-present", rl_clock_ns() - t0, &ah);
 }
 
 void nvn_async_drain(void)
@@ -303,12 +422,20 @@ void nvn_async_drain(void)
     if (t_worker || !atomic_load_explicit(&A.pending, memory_order_acquire))
         return;
     struct timespec t0, t1;
+    bool why = nvn_why_on();
+    nvn_why_ahead ah = { 0 };
     clock_gettime(CLOCK_MONOTONIC, &t0);
     pthread_mutex_lock(&A.mu);
+    uint64_t posted0 = A.posted;
+    if (why)
+        queue_census(&ah);
     while (A.head || A.busy)
         pthread_cond_wait(&A.idle, &A.mu);
+    ah.posted_during = (uint32_t)(A.posted - posted0);
     pthread_mutex_unlock(&A.mu);
     clock_gettime(CLOCK_MONOTONIC, &t1);
+    if (why)
+        why_wait_ahead("drain", (t1.tv_sec - t0.tv_sec) * 1000000000ll + (t1.tv_nsec - t0.tv_nsec), &ah);
     atomic_fetch_add_explicit(&drain_ns, (uint64_t)((t1.tv_sec - t0.tv_sec) * 1000000000ll + (t1.tv_nsec - t0.tv_nsec)),
                               memory_order_relaxed);
 }
@@ -433,4 +560,253 @@ bool nvn_async_narrow_drains(void)
         on = e && !strcmp(e, "narrow");
     }
     return on != 0;
+}
+/* ---- RELIFT_NVN_DRAIN_WHY: the reason behind each wait made on the guest's behalf ---- */
+
+static const char *const why_names[NVN_WHY_KINDS] = { "unconditional", "range", "remade", "gpu-write", "idle" };
+
+/** @brief -2 unread; -1 off; else the dump threshold in µs (INT64_MAX: per-present summaries only). */
+static int64_t why_dump_us = -2;
+static int64_t why_force_us = -1;
+
+void nvn_why_force(int64_t dump_us) { why_force_us = dump_us; }
+
+static int64_t why_threshold(void)
+{
+    if (why_force_us >= 0)
+        return why_force_us;
+    if (why_dump_us == -2) {
+        const char *e = getenv("RELIFT_NVN_DRAIN_WHY");
+        if (!e || !*e || !strcmp(e, "0"))
+            why_dump_us = -1;
+        else if (!strcmp(e, "1"))
+            why_dump_us = INT64_MAX; /* summaries only */
+        else
+            why_dump_us = (int64_t)(strtod(e, NULL) * 1000.0);
+    }
+    return why_dump_us;
+}
+
+bool nvn_why_on(void) { return why_threshold() >= 0; }
+
+static _Thread_local const char *t_why_proc;
+/** @brief The DRAIN-class proc the thread is inside (named by its wrap until it returns). */
+static _Thread_local const char *t_why_wrap;
+
+void nvn_why_wrap(const char *proc)
+{
+    if (nvn_why_on())
+        t_why_wrap = t_why_proc = proc;
+}
+static _Thread_local struct {
+    bool set;
+    nvn_why_kind kind;
+    uint64_t lo, hi, obj, seq;
+    int64_t cmd;
+    const char *what;
+} t_why;
+
+void nvn_why_proc(const char *proc)
+{
+    if (nvn_why_on())
+        t_why_proc = proc;
+}
+
+void nvn_why_set(nvn_why_kind kind, uint64_t lo, uint64_t hi, uint64_t obj, const char *what)
+{
+    if (!nvn_why_on())
+        return;
+    t_why.set = true;
+    t_why.kind = kind;
+    t_why.lo = lo;
+    t_why.hi = hi;
+    t_why.obj = obj;
+    t_why.seq = 0;
+    t_why.cmd = -1;
+    t_why.what = what;
+}
+
+bool nvn_why_object(uint64_t addr, uint64_t size)
+{
+    if (!nvn_why_on() || !size)
+        return false;
+    bool hit = false;
+    pthread_mutex_lock(&A.mu);
+    const item *it = A.running ? A.running : A.head;
+    while (it && !hit) {
+        for (uint32_t i = 0; i < it->nr && !hit; i++)
+            if (it->r[i].lo < addr + size && addr < it->r[i].hi) {
+                hit = true;
+                t_why.set = true;
+                t_why.kind = NVN_WHY_RANGE;
+                t_why.lo = it->r[i].lo;
+                t_why.hi = it->r[i].hi;
+                t_why.obj = addr;
+                t_why.seq = it->seq;
+                t_why.cmd = it->r[i].cmd;
+                t_why.what = it->entry ? it->entry : "other";
+            }
+        it = it == A.running ? A.head : it->next;
+    }
+    pthread_mutex_unlock(&A.mu);
+    return hit;
+}
+
+/** @brief Per-present totals by (proc, reason), under W.mu; the last record for the tests. */
+static struct {
+    pthread_mutex_t mu;
+    uint64_t present;
+    struct {
+        const char *proc;
+        nvn_why_kind kind;
+        uint32_t n;
+        uint64_t ns, max_ns;
+        nvn_why_rec last;
+    } e[64];
+    uint32_t used;
+    bool have_last;
+    nvn_why_rec last;
+} W = { .mu = PTHREAD_MUTEX_INITIALIZER };
+
+static void why_describe(const nvn_why_rec *r, char *buf, size_t size)
+{
+    int n = snprintf(buf, size, "%s", why_names[r->kind]);
+    if (n < 0 || (size_t)n >= size)
+        return;
+    switch (r->kind) {
+    case NVN_WHY_RANGE:
+        snprintf(buf + n, size - (size_t)n, " [0x%llx,0x%llx) by queued item %llu (%s) cmd %lld, object 0x%llx",
+                 (unsigned long long)r->lo, (unsigned long long)r->hi, (unsigned long long)r->seq,
+                 r->what ? r->what : "?", (long long)r->cmd, (unsigned long long)r->obj);
+        break;
+    case NVN_WHY_REMADE:
+        snprintf(buf + n, size - (size_t)n, " object 0x%llx%s%s", (unsigned long long)r->obj, r->what ? " " : "",
+                 r->what ? r->what : "");
+        break;
+    case NVN_WHY_GPU_WRITE:
+        snprintf(buf + n, size - (size_t)n, " [0x%llx,0x%llx)%s%s", (unsigned long long)r->lo,
+                 (unsigned long long)r->hi, r->what ? " " : "", r->what ? r->what : "");
+        break;
+    default:
+        if (r->what)
+            snprintf(buf + n, size - (size_t)n, " (%s)", r->what);
+        break;
+    }
+}
+
+void nvn_why_wait(const char *site, int64_t ns, uint32_t queued, const char *oldest)
+{
+    nvn_why_ahead a = { .queued = queued, .oldest = oldest };
+    why_wait_ahead(site, ns, &a);
+}
+
+static void why_wait_ahead(const char *site, int64_t ns, const nvn_why_ahead *ah)
+{
+    uint32_t queued = ah->queued;
+    const char *oldest = ah->oldest;
+    int64_t thr = why_threshold();
+    if (thr < 0)
+        return;
+    nvn_why_rec r = { .kind = t_why.set ? t_why.kind : NVN_WHY_UNCOND,
+                      .proc = t_why_proc ? t_why_proc : "runtime",
+                      .site = site,
+                      .what = t_why.set ? t_why.what : NULL,
+                      .lo = t_why.lo,
+                      .hi = t_why.hi,
+                      .seq = t_why.seq,
+                      .obj = t_why.obj,
+                      .cmd = t_why.set ? t_why.cmd : -1,
+                      .wait_ns = (uint64_t)(ns > 0 ? ns : 0),
+                      .queued = queued,
+                      .oldest = oldest,
+                      .ahead_ms = ah->ms,
+                      .running = ah->running,
+                      .running_ms = ah->running_ms,
+                      .posted_during = ah->posted_during };
+    snprintf(r.ahead, sizeof r.ahead, "%s", ah->kinds);
+    t_why.set = false;
+    t_why_proc = t_why_wrap;
+    /* the guest thread: its svcGetThreadId id and entry; the host thread id beside it */
+    hos_thread *gt = hos_current();
+    r.guest_tid = gt ? gt->id : 0;
+    r.guest_entry = gt ? gt->entry : 0;
+#if defined(__linux__)
+    r.host_tid = (uint64_t)syscall(SYS_gettid);
+#else
+    r.host_tid = 0;
+#endif
+    pthread_mutex_lock(&W.mu);
+    r.present = W.present;
+    W.last = r;
+    W.have_last = true;
+    uint32_t i = 0;
+    while (i < W.used && !(W.e[i].proc == r.proc && W.e[i].kind == r.kind))
+        i++;
+    if (i == W.used && W.used < 64)
+        W.e[W.used++] = (__typeof__(W.e[0])){ .proc = r.proc, .kind = r.kind };
+    if (i < W.used) {
+        W.e[i].n++;
+        W.e[i].ns += r.wait_ns;
+        if (r.wait_ns >= W.e[i].max_ns) {
+            W.e[i].max_ns = r.wait_ns;
+            W.e[i].last = r;
+        }
+    }
+    pthread_mutex_unlock(&W.mu);
+    if ((int64_t)(r.wait_ns / 1000) >= thr) {
+        char why[256];
+        why_describe(&r, why, sizeof why);
+        rl_log(RL_LOG_INFO, "nvn",
+               "drain-why present %llu: %s waited %.3f ms at %s, why %s; ahead %u items ~%.2f ms (oldest %s; %s; "
+               "running %s for %.2f ms; %u posted during the wait); guest thread %llu (entry 0x%llx, host tid %llu)",
+               (unsigned long long)r.present, r.proc, (double)r.wait_ns / 1e6, r.site, why, r.queued, r.ahead_ms,
+               r.oldest ? r.oldest : "none", *r.ahead ? r.ahead : "-", r.running ? r.running : "none", r.running_ms,
+               r.posted_during, (unsigned long long)r.guest_tid,
+               (unsigned long long)r.guest_entry, (unsigned long long)r.host_tid);
+    }
+}
+
+void nvn_why_present(void)
+{
+    if (!nvn_why_on())
+        return;
+    pthread_mutex_lock(&W.mu);
+    uint64_t present = W.present++;
+    char line[1400];
+    int len = 0;
+    uint64_t total = 0;
+    for (uint32_t i = 0; i < W.used; i++)
+        total += W.e[i].ns;
+    line[0] = 0;
+    for (int k = 0; k < 5 && len < (int)sizeof line - 300; k++) {
+        uint32_t best = UINT32_MAX;
+        for (uint32_t i = 0; i < W.used; i++)
+            if (W.e[i].n && (best == UINT32_MAX || W.e[i].ns > W.e[best].ns))
+                best = i;
+        if (best == UINT32_MAX)
+            break;
+        char why[256];
+        why_describe(&W.e[best].last, why, sizeof why);
+        len += snprintf(line + len, sizeof line - (size_t)len,
+                        "%s%s %ux %.2f ms (max %.2f, %s, ahead %u ~%.2f ms: %s)", k ? "; " : "", W.e[best].proc,
+                        W.e[best].n, (double)W.e[best].ns / 1e6, (double)W.e[best].max_ns / 1e6, why,
+                        W.e[best].last.queued, W.e[best].last.ahead_ms,
+                        *W.e[best].last.ahead ? W.e[best].last.ahead : "-");
+        W.e[best].n = 0;
+    }
+    W.used = 0;
+    pthread_mutex_unlock(&W.mu);
+    if (*line)
+        rl_log(RL_LOG_INFO, "nvn", "drain-why present %llu: waits %.2f ms: %s", (unsigned long long)present,
+               (double)total / 1e6, line);
+}
+
+bool nvn_why_last(nvn_why_rec *out)
+{
+    pthread_mutex_lock(&W.mu);
+    bool have = W.have_last;
+    if (have)
+        *out = W.last;
+    pthread_mutex_unlock(&W.mu);
+    return have;
 }

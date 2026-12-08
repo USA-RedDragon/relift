@@ -66,6 +66,85 @@ void nvn_drain_count(const char *name, int *slot, int64_t waited, bool drained);
 void nvn_async_drain_prev_present(void);
 /** @brief Logs the draining procs by calls per present over frames presents and clears the counts. */
 void nvn_drain_stats_report(double frames);
+/**
+ * @brief Why a wait made on the guest's behalf was made (RELIFT_NVN_DRAIN_WHY): the rule that forced it. A wait with
+ * no rule named before it is NVN_WHY_UNCOND (the code waits with no condition, e.g. every DRAIN-class proc).
+ */
+typedef enum {
+    NVN_WHY_UNCOND = 0,
+    /** @brief A queued item names a range overlapping the object's: range, item post number and command index. */
+    NVN_WHY_RANGE,
+    /** @brief The object is made again over a live one (obj). */
+    NVN_WHY_REMADE,
+    /** @brief A GPU write to the range may be pending. */
+    NVN_WHY_GPU_WRITE,
+    /** @brief The call needs the worker or device idle (a finish, a fence, a finalize returning the memory). */
+    NVN_WHY_IDLE,
+    NVN_WHY_KINDS
+} nvn_why_kind;
+
+/** @brief One recorded wait. */
+typedef struct nvn_why_rec {
+    nvn_why_kind kind;
+    /** @brief The proc the guest called (or the runtime site) and the wait's own site (drain, prev-present, idle). */
+    const char *proc, *site, *what;
+    /** @brief RANGE: the overlapping queued range [lo, hi), the item's post number and its command index (-1 none). */
+    uint64_t lo, hi, seq, obj;
+    int64_t cmd;
+    uint64_t wait_ns, present, host_tid, guest_tid, guest_entry;
+    /** @brief The items the wait found queued (and running) and the entry point of the oldest. */
+    uint32_t queued;
+    const char *oldest;
+    /** @brief The render work ahead of the wait: estimated ms (each item kind's mean run time, the running item's
+     * time left) and the top kinds with their counts and estimated ms. */
+    double ahead_ms;
+    char ahead[200];
+    /** @brief The item the worker was running when the wait began and how long it had run (ms). */
+    const char *running;
+    double running_ms;
+    /** @brief Items other threads posted while the wait ran (a drain to idle waits for those too). */
+    uint32_t posted_during;
+} nvn_why_rec;
+
+/** @brief A range a queued item names, for the range rule: [lo, hi) and the command index within the item. */
+typedef struct nvn_async_range {
+    uint64_t lo, hi;
+    int64_t cmd;
+} nvn_async_range;
+
+/** @brief RELIFT_NVN_DRAIN_WHY=1 or =<dump ms> (debug only; off costs one load per wait). */
+bool nvn_why_on(void);
+/** @brief Test hook: forces the recorder on with a dump threshold in µs (>= 0), or back to the setting (-1). */
+void nvn_why_force(int64_t dump_us);
+/** @brief Names the proc the calling thread is in, for the waits it makes next (the DRAIN wrap calls it). */
+void nvn_why_proc(const char *proc);
+/** @brief nvn_why_proc for the whole of a DRAIN-class proc's call: every wait inside it is named after it; NULL ends it. */
+void nvn_why_wrap(const char *proc);
+/** @brief Names the rule that forces the calling thread's next wait. */
+void nvn_why_set(nvn_why_kind kind, uint64_t lo, uint64_t hi, uint64_t obj, const char *what);
+/**
+ * @brief The range rule's check: if a queued item names a range overlapping [addr, addr + size), names it as the
+ * reason for the calling thread's next wait and returns true. Nothing when the recorder is off.
+ */
+bool nvn_why_object(uint64_t addr, uint64_t size);
+/** @brief nvn_async_post_at for an item that names guest ranges (n at most 8, copied). */
+bool nvn_async_post_ranges(const char *entry, nvn_async_fn run, void *arg, const nvn_async_range *r, uint32_t n);
+/** @brief Records a wait of ns made at site (the reason set before it, else unconditional). */
+void nvn_why_wait(const char *site, int64_t ns, uint32_t queued, const char *oldest);
+/** @brief The census of the work ahead of a wait (queued, oldest, ahead_ms, ahead); filled by the drains. */
+typedef struct nvn_why_ahead {
+    uint32_t queued;
+    const char *oldest;
+    double ms;
+    char kinds[200];
+    const char *running;
+    double running_ms;
+    uint32_t posted_during;
+} nvn_why_ahead;
+/** @brief A present passed: logs the summary of the present's waits and moves the present number on. */
+void nvn_why_present(void);
+/** @brief Test hook: the last wait recorded (false when none since the recorder came on). */
+bool nvn_why_last(nvn_why_rec *out);
 /** @brief Whether the calling thread is the worker. */
 bool nvn_async_on_worker(void);
 /** @brief On the worker, the post number of the item it runs (items posted before it have smaller ones); 0 elsewhere. */
