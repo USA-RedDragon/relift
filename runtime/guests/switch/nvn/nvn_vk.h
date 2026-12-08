@@ -1137,6 +1137,15 @@ uint32_t nvn_objmotion_file(const struct rl_drawkey *k);
 void nvn_objmotion_field_for(uint64_t gen);
 void nvn_objmotion_field_done(void);
 /**
+ * @brief The scene of frame gen ended and its motion field is due: with object motion the field is made at the
+ * frame's present instead, from every capture the frame recorded against that depth (a game may draw its characters
+ * into another colour target over the scene's depth after the scene ends). Records gen and returns true; the caller
+ * makes no field now. nvn_objmotion_field_due (after nvn_objmotion_frame_end) hands the frame back once.
+ */
+bool nvn_objmotion_field_defer(uint64_t gen);
+/** @brief A deferred field's frame (true, *gen) once, at the present; false when none is pending. */
+bool nvn_objmotion_field_due(uint64_t *gen);
+/**
  * @brief The draws of frame gen to give object motion and their pairs: the count (0 none, UINT32_MAX when the pairing
  * does not match the captures), the frame's ring slot and the slot before, and *before (malloc'd, the caller frees)
  * each draw's index in the frame before's or RL_DRAWPAIR_NONE. Frame gen may be open or ended.

@@ -331,6 +331,27 @@ void nvn_objmotion_field_for(uint64_t gen) { O.want = gen + 1; }
 
 void nvn_objmotion_field_done(void) { O.want = 0; }
 
+static struct {
+    bool pending;
+    uint64_t gen;
+} D;
+
+bool nvn_objmotion_field_defer(uint64_t gen)
+{
+    D.pending = true;
+    D.gen = gen;
+    return true;
+}
+
+bool nvn_objmotion_field_due(uint64_t *gen)
+{
+    if (!D.pending)
+        return false;
+    D.pending = false;
+    *gen = D.gen;
+    return true;
+}
+
 uint32_t nvn_objmotion_field_pairs(uint64_t gen, uint32_t *slot, uint32_t *slot_before, uint32_t **before)
 {
     *before = NULL;

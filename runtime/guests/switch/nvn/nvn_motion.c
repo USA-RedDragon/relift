@@ -101,6 +101,8 @@ static struct {
      * call (then the game's own motion serves, and this file makes none). */
     uint64_t own_fields;
     bool upscaler_fields;
+    /* the scene whose motion field waits for the present (object motion on), and its frame before */
+    record *deferred, *deferred_before;
     /** @brief RELIFT_NVN_MOTION_LOG was read (log_read) and its level (nvn_motion_log_level: 0 off). */
     bool log_read;
     int log;
@@ -323,6 +325,13 @@ static void end_scene(replay *r)
     /* The motion field from the depth as the scene left it, once a frame, unless the frame's upscaler call made one. */
     record *before = &M.rec[(M.frames + RECORDS - 1) % RECORDS];
     if (first && rc->sampled && M.found && !M.upscaler_fields && before->valid && before->frame + 1 == M.frames) {
+        /* With object motion the field waits for the present: the frame's captures against this depth may come
+         * after its scene ends (Scarlet draws its characters into another colour target over the same depth). */
+        if (nvn_objmotion_on() && nvn_objmotion_field_defer(rc->om_gen)) {
+            M.deferred = rc;
+            M.deferred_before = before;
+            return;
+        }
         uint64_t had = rl_fg_latest();
         field(r, rc, before);
         M.own_fields += rl_fg_latest() - had;
@@ -866,6 +875,14 @@ void nvn_motion_present(replay *r)
     if (now && M.draws >= MIN_DRAWS && M.depth) {
         if (M.in_scene)
             end_scene(r);
+        /* the frame's deferred field, now that every capture of the frame is in (nvn_objmotion_frame_end ran) */
+        uint64_t due;
+        if (nvn_objmotion_field_due(&due) && M.deferred == now && now->om_gen == due) {
+            uint64_t had = rl_fg_latest();
+            field(r, now, M.deferred_before);
+            M.own_fields += rl_fg_latest() - had;
+        }
+        M.deferred = M.deferred_before = NULL;
         now->frame = M.frames;
         now->have_depth = false;
         now->value = 0;
