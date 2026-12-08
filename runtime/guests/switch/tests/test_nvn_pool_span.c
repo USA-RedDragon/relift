@@ -150,6 +150,33 @@ TEST(nvn_pool_span_wait_waits_for_a_wide_item)
     nvn_cmdset_release(sc);
 }
 
+TEST(nvn_pool_span_wait_waits_only_for_binds_of_code_in_a_code_span)
+{
+    span_begin();
+    /* program code at 0xc0000 (a code pool): one queued set binds a program whose code is there, a later one another */
+    nvn_span_indirect(NVN_IND_CODE, 0xc0000, 0xc1000);
+    CHECK(nvn_program_test_make(0x5100, 0xc0400));
+    CHECK(nvn_program_test_make(0x5200, 0x900400));
+    const uint64_t in_rows[][4] = { { NVN_CMD_BIND_PROGRAM, 0x5100, 1u << 0, 0 } };
+    const uint64_t out_rows[][4] = { { NVN_CMD_BIND_PROGRAM, 0x5200, 1u << 0, 0 } };
+    span_job a = { .ms = 20 }, b = { .ms = 60 }, c = { .ms = 300 };
+    nvn_cmdset *sa = span_set(2, other_rows), *sb = span_set(1, in_rows), *sc = span_set(1, out_rows);
+    CHECK(sa && sb && sc);
+    CHECK(nvn_async_post_submit("nvnQueueSubmitCommands", span_job_run, &a, QUEUE + 2, sa));
+    CHECK(nvn_async_post_submit("nvnQueueSubmitCommands", span_job_run, &b, QUEUE + 2, sb));
+    CHECK(nvn_async_post_submit("nvnQueueSubmitCommands", span_job_run, &c, QUEUE + 3, sc));
+    nvn_span_wait w;
+    nvn_async_wait_span("nvnMemoryPoolFinalize", 0xc0000, 0xc1000, 0, &w);
+    CHECK(w.narrow);
+    CHECK(atomic_load(&b.done));
+    CHECK(!atomic_load(&c.done));
+    CHECK(!strcmp(w.ended_by, "named"));
+    span_end();
+    nvn_cmdset_release(sa);
+    nvn_cmdset_release(sb);
+    nvn_cmdset_release(sc);
+}
+
 TEST(nvn_pool_span_wait_keeps_the_full_drain_for_texture_spans)
 {
     span_begin();

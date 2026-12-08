@@ -1534,6 +1534,8 @@ nvn_consts nvn_v1_consts(const uint8_t *mem, uint64_t code, uint64_t control);
  * control section (0 for none).
  */
 const uint64_t *nvn_program_code(uint64_t prog, uint32_t *n, const nvn_consts **consts, const uint64_t **control);
+/** @brief Test hook: a program object at prog with one stage whose code is at GPU address code. */
+bool nvn_program_test_make(uint64_t prog, uint64_t code);
 /** @brief A BindProgram of prog was recorded: its stage changes wait for queued replay from now on. */
 void nvn_program_bound(uint64_t prog);
 /**

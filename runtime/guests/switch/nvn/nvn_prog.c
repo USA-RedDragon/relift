@@ -393,6 +393,16 @@ uint64_t nvnh_nvnProgramInitializeFromBuilder(rl_ctx *c, uint8_t *mem)
     return set_shaders(c, mem, prog, (int32_t)count, shaders);
 }
 
+bool nvn_program_test_make(uint64_t prog, uint64_t code)
+{
+    nvn_program *p = (nvn_program *)nvn_obj_new(prog, NVN_PROGRAM, sizeof *p);
+    if (!p)
+        return false;
+    p->n = 1;
+    p->code[0] = code;
+    return nvn_obj_publish((nvn_obj *)p) != NULL;
+}
+
 const uint64_t *nvn_program_code(uint64_t prog, uint32_t *n, const nvn_consts **consts, const uint64_t **control)
 {
     nvn_program *p = (nvn_program *)nvn_obj_get(prog, NVN_PROGRAM);
