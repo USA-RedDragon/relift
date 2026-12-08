@@ -1066,7 +1066,37 @@ void nvn_motion_draw(replay *r, bool depth_test, uint32_t vk_compare);
  * @brief Notes a draw's shape for per-object motion (nvn_motion.c): its index buffer (0 for none), index count and base
  * vertex; replay thread, right after nvn_motion_draw.
  */
-void nvn_motion_draw_shape(replay *r, uint64_t iaddr, uint32_t count, int32_t base);
+void nvn_motion_draw_shape(replay *r, const char *vs_key, uint64_t iaddr, uint32_t count, int32_t base);
+/**
+ * @brief The position capture variant of vertex program vs_key (gpus/nv io::poscap, table key nvn_shader_helper_key
+ * "poscap"), or NULL when the table has none (that program's draws keep camera motion). Cached per program.
+ */
+struct nvn_module *nvn_motion_poscap(const char *vs_key);
+/** @brief Per-object motion (nvn_objmotion.c) is on: frame generation wanted and RELIFT_OBJECT_MOTION not 0. */
+bool nvn_objmotion_on(void);
+/**
+ * @brief A depth-tested draw's position capture slot: the scratch device address the variant writes (header filled),
+ * or 0 when it gets none. The draw is added to this frame's pairing.
+ */
+uint64_t nvn_objmotion_slot(replay *r, uint64_t vbuf, uint64_t iaddr, uint64_t program, bool indexed, uint32_t itype,
+                            uint32_t count, int32_t first, int32_t base, uint32_t topology, uint32_t restart,
+                            VkBuffer ibuf, VkDeviceSize ioff, uint32_t ivk, uint64_t depth_image);
+/** @brief Counts a depth-tested draw with no capture. */
+void nvn_objmotion_skip(int why);
+/**
+ * @brief The records an indexed draw's position capture needs: the largest index of count indices of itype (0 u8,
+ * 1 u16, 2 u32, little-endian) at p, primitive restart's index skipped when restart, plus 1.
+ */
+uint32_t nvn_objmotion_span(const uint8_t *p, uint32_t itype, uint32_t count, bool restart);
+/** @brief Writes io::poscap's scratch header at h (4096 bytes): record 0's vertex index, records, no remaps. */
+void nvn_objmotion_header(uint8_t *h, int32_t first, uint32_t capacity);
+/**
+ * @brief objmotion.frag's motion for a point at clip position now this frame and then the frame before, in w by h
+ * render pixels towards the frame before (y down; y_up when clip y points up): false where the shader discards.
+ */
+bool nvn_objmotion_pixel(const float now[4], const float then[4], uint32_t w, uint32_t h, bool y_up, float out[2]);
+/** @brief Ends the frame's object motion (at its present). */
+void nvn_objmotion_frame_end(void);
 /** @brief The frame's end for nvn_motion.c: keeps its banks and depth samples, checks, makes its motion field. */
 void nvn_motion_present(replay *r);
 /** @brief RELIFT_NVN_MOTION_LOG's level from its value (NULL: unset): 0 logs nothing, 1 logs every check, 2

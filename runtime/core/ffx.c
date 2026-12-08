@@ -108,6 +108,12 @@ rlvk_handle rl_ffx_view(const rl_ffx_vk *vk, rlvk_handle img, int32_t format, ui
 
 bool rl_ffx_image_new(const rl_ffx_vk *vk, int32_t format, uint32_t w, uint32_t h, uint32_t mips, rl_ffx_image *im)
 {
+    return rl_ffx_image_new_usage(vk, format, w, h, mips, 0, im);
+}
+
+bool rl_ffx_image_new_usage(const rl_ffx_vk *vk, int32_t format, uint32_t w, uint32_t h, uint32_t mips, uint32_t usage,
+                            rl_ffx_image *im)
+{
     rlvk_image_create_info ci = {
         .sType = RLVK_ST_IMAGE_CREATE_INFO,
         .imageType = RLVK_IMAGE_TYPE_2D,
@@ -118,7 +124,7 @@ bool rl_ffx_image_new(const rl_ffx_vk *vk, int32_t format, uint32_t w, uint32_t 
         .samples = RLVK_SAMPLE_COUNT_1_BIT,
         .tiling = RLVK_IMAGE_TILING_OPTIMAL,
         .usage = RLVK_IMAGE_USAGE_SAMPLED_BIT | RLVK_IMAGE_USAGE_STORAGE_BIT | RLVK_IMAGE_USAGE_TRANSFER_DST_BIT |
-                 RLVK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                 RLVK_IMAGE_USAGE_TRANSFER_SRC_BIT | usage,
         .initialLayout = RLVK_IMAGE_LAYOUT_UNDEFINED,
     };
     if (vk->vkCreateImage(vk->device, &ci, NULL, &im->image) != RLVK_SUCCESS)

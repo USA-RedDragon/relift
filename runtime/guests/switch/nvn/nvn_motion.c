@@ -9,6 +9,7 @@
  * RELIFT_NVN_MOTION_LOG=1 logs every check.
  */
 #include "nvn_vk.h"
+#include "nvn_module.h"
 
 #include <relift/camfind.h>
 #include <relift/drawpair.h>
@@ -123,7 +124,65 @@ static struct {
     uint32_t row_changed[NVN_UBO_SLOTS][COPY_BYTES / 16];
     uint64_t rows_hist[4];
     double obj_ns;
+    uint64_t obj_variant, obj_no_variant;
+    /* nvn_motion_poscap's cache: vertex program key -> its variant module, or none */
+    struct poscap_seen {
+        char key[65];
+        nvn_module *m;
+        bool used;
+    } *seen;
+    uint32_t seen_cap, seen_n;
+    uint64_t programs_variant, programs_no_variant;
 } M;
+
+static uint32_t key_hash(const char *k)
+{
+    uint32_t h = 2166136261u;
+    for (; *k; k++)
+        h = (h ^ (uint8_t)*k) * 16777619u;
+    return h;
+}
+
+struct nvn_module *nvn_motion_poscap(const char *vs_key)
+{
+    if (!vs_key || strlen(vs_key) != 64)
+        return NULL;
+    if (M.seen_n * 2 >= M.seen_cap) {
+        uint32_t cap = M.seen_cap ? M.seen_cap * 2 : 256;
+        struct poscap_seen *t = calloc(cap, sizeof *t);
+        if (!t)
+            return NULL;
+        for (uint32_t i = 0; i < M.seen_cap; i++)
+            if (M.seen[i].used)
+                for (uint32_t j = key_hash(M.seen[i].key) & (cap - 1);; j = (j + 1) & (cap - 1))
+                    if (!t[j].used) {
+                        t[j] = M.seen[i];
+                        break;
+                    }
+        free(M.seen);
+        M.seen = t;
+        M.seen_cap = cap;
+    }
+    uint32_t j = key_hash(vs_key) & (M.seen_cap - 1);
+    for (; M.seen[j].used; j = (j + 1) & (M.seen_cap - 1))
+        if (!strcmp(M.seen[j].key, vs_key))
+            return M.seen[j].m;
+    char hkey[65], why[200];
+    nvn_shader_helper_key("poscap", vs_key, hkey);
+    nvn_module *m = nvn_module_get(hkey, NVN_STAGE_VERTEX, why, sizeof why);
+    /* never one that writes guest memory: the variant sends every store to its scratch sink */
+    if (m && (m->global_store || m->bound_store))
+        m = NULL;
+    memcpy(M.seen[j].key, vs_key, 65);
+    M.seen[j].m = m;
+    M.seen[j].used = true;
+    M.seen_n++;
+    if (m)
+        M.programs_variant++;
+    else
+        M.programs_no_variant++;
+    return m;
+}
 
 int nvn_motion_log_level(const char *env)
 {
@@ -343,7 +402,7 @@ static uint64_t hash_range(replay *r, uint64_t h, uint64_t gpu, uint64_t size, u
     return hash_words(h, r->mem + nvn_gpu_guest(gpu), size);
 }
 
-void nvn_motion_draw_shape(replay *r, uint64_t iaddr, uint32_t count, int32_t base)
+void nvn_motion_draw_shape(replay *r, const char *vs_key, uint64_t iaddr, uint32_t count, int32_t base)
 {
     /* Measuring only (about 2 ms a frame in Scarlet): with RELIFT_NVN_MOTION_LOG=objects. */
     if (M.log != 2 || !rl_fg_wanted())
@@ -352,6 +411,10 @@ void nvn_motion_draw_shape(replay *r, uint64_t iaddr, uint32_t count, int32_t ba
     if (!gs->ncolor || !gs->color[0].v)
         return;
     double t0 = now_s();
+    if (nvn_motion_poscap(vs_key))
+        M.obj_variant++;
+    else
+        M.obj_no_variant++;
     if (!M.pairs) {
         M.pairs = rl_drawpair_new(1.0f);
         if (!M.pairs)
@@ -762,6 +825,7 @@ static void field(replay *r, const record *now, const record *before)
 
 void nvn_motion_present(replay *r)
 {
+    nvn_objmotion_frame_end();
     if (!rl_fg_wanted()) {
         M.cur = NULL;
         M.area = 0;
@@ -835,6 +899,12 @@ void nvn_motion_present(replay *r)
                    "storage (%.1f KiB hashed)",
                    M.obj_bank_moved / fr, M.obj_storage_moved / fr, M.obj_storage_draws / fr,
                    M.obj_storage_bytes / 1024.0 / fr);
+            rl_log(RL_LOG_INFO, "nvn",
+                   "objects: %.1f depth-tested draws a frame with a position capture variant, %.1f without; vertex "
+                   "programs seen %llu with a variant, %llu without",
+                   M.obj_variant / fr, M.obj_no_variant / fr, (unsigned long long)M.programs_variant,
+                   (unsigned long long)M.programs_no_variant);
+            M.obj_variant = M.obj_no_variant = 0;
             rl_log(RL_LOG_INFO, "nvn",
                    "objects: camera unchanged in %llu frames (%.1f draws, %.1f with changed banks a frame), changed in "
                    "%llu (%.1f draws, %.1f with changed banks a frame)",

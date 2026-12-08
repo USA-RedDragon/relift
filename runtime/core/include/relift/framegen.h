@@ -25,6 +25,16 @@ RL_RUNTIME_API bool rl_fg_wanted(void);
  */
 RL_RUNTIME_API bool rl_fg_capture_camera(const rl_post_device *d, uint64_t cmd, const rl_upscale_inputs *in);
 
+/**
+ * @brief Called right after the camera motion pass (cammotion.comp) wrote a frame's motion image, to draw objects' own
+ * motion over it: cmd records, image and view are the RG16F motion image (VkImage, VkImageView, GENERAL layout, also a
+ * colour target) of w by h render pixels, in the frame's inputs (depth, render rectangle, flags).
+ */
+typedef void (*rl_scenein_motion_hook)(void *user, uint64_t cmd, uint64_t image, uint64_t view, uint32_t w, uint32_t h,
+                                       const rl_upscale_inputs *in);
+/** @brief Sets the hook (NULL for none); one per process. */
+RL_RUNTIME_API void rl_scenein_set_motion_hook(rl_scenein_motion_hook hook, void *user);
+
 /** @brief The newest field's number, 0 for none (a frame whose upscaler call made one need not make another). */
 RL_RUNTIME_API uint64_t rl_fg_latest(void);
 

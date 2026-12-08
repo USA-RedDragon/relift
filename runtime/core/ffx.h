@@ -104,6 +104,9 @@ rlvk_handle rl_ffx_view(const rl_ffx_vk *vk, rlvk_handle img, int32_t format, ui
 
 /** @brief Makes a w by h image of format with mips levels (sampled, storage, transfer destination) into *im. */
 bool rl_ffx_image_new(const rl_ffx_vk *vk, int32_t format, uint32_t w, uint32_t h, uint32_t mips, rl_ffx_image *im);
+/** @brief As rl_ffx_image_new, with extra VkImageUsageFlags usage. */
+bool rl_ffx_image_new_usage(const rl_ffx_vk *vk, int32_t format, uint32_t w, uint32_t h, uint32_t mips, uint32_t usage,
+                            rl_ffx_image *im);
 
 /** @brief Frees *im and zeroes it. */
 void rl_ffx_image_free(const rl_ffx_vk *vk, rl_ffx_image *im);

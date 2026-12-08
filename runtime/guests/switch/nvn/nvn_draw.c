@@ -4258,7 +4258,8 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     }
     nvn_motion_draw(r, k.depth_test, k.depth_func);
     if (k.depth_test)
-        nvn_motion_draw_shape(r, indexed ? iaddr : 0, count, indexed ? base : (int32_t)first);
+        nvn_motion_draw_shape(r, mods[0] ? mods[0]->key : NULL, indexed ? iaddr : 0, count,
+                              indexed ? base : (int32_t)first);
     if (gsc)
         return draw_gs_compute(r, &k, mods, mode, indexed, itype, iaddr, base, first, count, &fp);
     if (ph.on > 0 || NVN_ATTR_ON())
@@ -4392,6 +4393,49 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     AMARK("record: texset uses");
     nvn_xfb_draw_end(g.cb, &xd);
     nvn_counters_end(counted);
+    if (k.depth_test && st->ncolor && st->color[0].v && !traced && nvn_objmotion_on()) {
+        /* per-object motion: the same draw again with the vertex program's position capture variant, rasterizer
+         * discard and no other stage; it writes only relift's scratch (nvn_objmotion.c), so nothing is marked */
+        module *pc = !mods[2] && !mods[3] && !mods[4] && !st->xfb.on && st->inst_count == 1 &&
+                             k.topology >= VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST &&
+                             k.topology <= VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN && mods[0]
+                         ? nvn_motion_poscap(mods[0]->key)
+                         : NULL;
+        uint64_t at = pc ? nvn_objmotion_slot(r, st->vb[0].addr, indexed ? iaddr : 0, st->code[NVN_STAGE_VERTEX],
+                                              indexed, itype, count, (int32_t)first, base, k.topology,
+                                              k.primitive_restart, indexed ? dd.ibuf : NULL, dd.ioff, dd.ivk,
+                                              st->depth.v ? (uint64_t)(uintptr_t)st->depth.v->image : 0)
+                         : 0;
+        if (!at)
+            nvn_objmotion_skip(mods[2] || mods[3] || mods[4] ? 0 : st->xfb.on ? 1 : st->inst_count != 1 ? 3 : k.topology < VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST || k.topology > VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN ? 4 : !pc ? 5 : 6);
+        pipe_key kv = k;
+        VkPipeline pv = NULL;
+        if (at) {
+            kv.mods[0] = pc->id;
+            for (uint32_t s = 1; s < NVN_STAGES; s++)
+                kv.mods[s] = 0;
+            for (uint32_t s = 1; s < 5; s++)
+                kv.nspec[s] = 0;
+            kv.rasterizer_discard = 1;
+            kv.sample_shading = 0;
+            kv.alpha_to_coverage = 0;
+            kv.capture_stats = 0;
+            pv = nvn_pipe_graphics(&kv);
+        }
+        if (pv) {
+            /* the queue's counting queries stay open across its draws: close them so this draw is never counted */
+            nvn_counters_close_query();
+            fixed_push cp = fp;
+            cp.xfb_scratch = at;
+            nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pv);
+            nvn_pipe_set_dynamic(g.cb, &kv);
+            nvn_cmd_push(d.layout, FIXED_STAGES, sizeof cp, &cp);
+            if (indexed)
+                VK(vkCmdDrawIndexed)(g.cb, count, 1, 0, base, st->inst_base);
+            else
+                VK(vkCmdDraw)(g.cb, count, 1, first, st->inst_base);
+        }
+    }
     if (traced) {
         if (!nvn_vk_flush(r))
             return nvn_vk_stop(r, "the host device failed the traced draw (%s)", d.last);
