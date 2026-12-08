@@ -53,6 +53,11 @@ typedef struct om_frame {
     om_draw draws[MAX_DRAWS];
     uint32_t n;
     VkDescriptorPool pool;
+    /* the frame's number (nvn_objmotion_gen while it was open) and, once ended, its pairing (npaired entries) */
+    uint64_t gen;
+    bool ended;
+    uint32_t npaired;
+    uint32_t *before;
 } om_frame;
 
 static struct {
@@ -60,6 +65,7 @@ static struct {
     rl_drawpair *pairs;
     om_frame f[RING];
     uint32_t cur;
+    uint64_t gen, want;
     bool failed;
     VkDescriptorSetLayout set_layout;
     VkPipelineLayout layout;
@@ -69,6 +75,9 @@ static struct {
     /* frames whose motion draw did not run: no captures this frame, the pairing's count not this frame's, none the
      * frame before, the field a reset; and frames with captures whose field never came (no hook call) */
     uint64_t hook_none, hook_count, hook_before, hook_reset, hook_calls, frames_captured;
+    /* hook calls for a frame already ended (its field made after its present), and the last one's frame numbers:
+     * the one the field is for and the one open when it came */
+    uint64_t hook_ended, hook_gen, hook_open;
     char dump_dir[400];
     uint32_t dump_every;
     bool dump_read;
@@ -216,6 +225,74 @@ static om_frame *frame_now(void)
     return f;
 }
 
+uint32_t nvn_objmotion_file(const rl_drawkey *k)
+{
+    if (!O.pairs) {
+        O.pairs = rl_drawpair_new(1.0f);
+        if (!O.pairs) {
+            O.failed = true;
+            return RL_DRAWPAIR_NONE;
+        }
+        rl_drawpair_begin(O.pairs);
+    }
+    om_frame *f = &O.f[O.cur];
+    if (f->n >= MAX_DRAWS)
+        return RL_DRAWPAIR_NONE;
+    const float place[3] = { 0, 0, 0 };
+    uint32_t i = rl_drawpair_add(O.pairs, k, place);
+    if (i == RL_DRAWPAIR_NONE || i != f->n)
+        return RL_DRAWPAIR_NONE;
+    f->draws[f->n++] = (om_draw){ 0 };
+    return i;
+}
+
+uint64_t nvn_objmotion_gen(void) { return O.gen; }
+
+void nvn_objmotion_field_for(uint64_t gen) { O.want = gen + 1; }
+
+void nvn_objmotion_field_done(void) { O.want = 0; }
+
+uint32_t nvn_objmotion_field_pairs(uint64_t gen, uint32_t *slot, uint32_t *slot_before, uint32_t **before)
+{
+    *before = NULL;
+    if (!O.pairs)
+        return 0;
+    uint32_t s = RING;
+    for (uint32_t i = 0; i < RING; i++)
+        if (O.f[i].gen == gen && (i == O.cur || O.f[i].ended))
+            s = i;
+    if (s == RING)
+        return 0;
+    om_frame *f = &O.f[s];
+    uint32_t sb = (s + RING - 1) % RING;
+    *slot = s;
+    *slot_before = sb;
+    uint32_t n;
+    if (s == O.cur && !f->ended) {
+        n = rl_drawpair_count(O.pairs);
+        if (n != f->n)
+            return n ? UINT32_MAX : 0;
+        *before = n ? malloc(n * sizeof **before) : NULL;
+        if (n && !*before)
+            return 0;
+        if (n)
+            rl_drawpair_pair(O.pairs, *before);
+        return n;
+    }
+    O.hook_ended++;
+    O.hook_gen = gen;
+    O.hook_open = O.gen;
+    n = f->npaired;
+    if (n != f->n)
+        return n ? UINT32_MAX : 0;
+    *before = n ? malloc(n * sizeof **before) : NULL;
+    if (n && !*before)
+        return 0;
+    if (n)
+        memcpy(*before, f->before, n * sizeof **before);
+    return n;
+}
+
 uint64_t nvn_objmotion_slot(replay *r, uint64_t vbuf, uint64_t iaddr, uint64_t program, bool indexed, uint32_t itype,
                             uint32_t count, int32_t first, int32_t base, uint32_t topology, uint32_t restart,
                             VkBuffer ibuf, VkDeviceSize ioff, uint32_t ivk, uint64_t depth_image)
@@ -246,13 +323,11 @@ uint64_t nvn_objmotion_slot(replay *r, uint64_t vbuf, uint64_t iaddr, uint64_t p
         return 0;
     }
     rl_drawkey k = { .vbuf = vbuf, .ibuf = iaddr, .program = program, .count = count, .base_vertex = indexed ? base : first };
-    const float place[3] = { 0, 0, 0 };
-    uint32_t i = rl_drawpair_add(O.pairs, &k, place);
-    if (i == RL_DRAWPAIR_NONE || i != f->n)
+    if (nvn_objmotion_file(&k) == RL_DRAWPAIR_NONE)
         return 0;
     if (indexed && (!ibuf || ibuf == g.arena.buf)) /* indices in the upload arena are gone by the motion draw */
         ibuf = NULL;
-    om_draw *d = &f->draws[f->n++];
+    om_draw *d = &f->draws[f->n - 1];
     *d = (om_draw){ .at = f->used, .capacity = capacity, .count = count, .first = first, .base = base,
                     .indexed = indexed, .topology = topology, .restart = restart, .ibuf = ibuf, .ioff = ioff,
                     .ivk = ivk, .depth = depth_image };
@@ -657,24 +732,26 @@ static void hook(void *user, uint64_t cmd, uint64_t image, uint64_t view, uint32
     (void)user;
     if (!nvn_objmotion_on() || !O.pairs || O.on >= 3)
         return;
-    om_frame *f = &O.f[O.cur], *fb = &O.f[(O.cur + RING - 1) % RING];
-    uint32_t n = rl_drawpair_count(O.pairs);
+    /* the field is for the frame nvn_objmotion_field_for named, which may have ended already (its scene's depth
+     * bound up to its present, so the field comes after nvn_objmotion_frame_end) */
+    uint32_t s = 0, sb = 0, *before = NULL;
+    /* O.want 0: a field made in the frame (a game's upscaler call), for the open frame */
+    uint32_t n = nvn_objmotion_field_pairs(O.want ? O.want - 1 : O.gen, &s, &sb, &before);
     O.hook_calls++;
-    if (n != f->n || !n || !fb->n || in->reset) {
+    om_frame *f = &O.f[s], *fb = &O.f[sb];
+    bool fb_ok = n && n != UINT32_MAX && fb->ended && fb->gen + 1 == f->gen && fb->n;
+    if (!n || n == UINT32_MAX || !fb_ok || in->reset) {
         if (!n)
             O.hook_none++;
-        else if (n != f->n)
+        else if (n == UINT32_MAX)
             O.hook_count++;
-        else if (!fb->n)
+        else if (!fb_ok)
             O.hook_before++;
         else
             O.hook_reset++;
+        free(before);
         return;
     }
-    uint32_t *before = malloc(n * sizeof *before);
-    if (!before)
-        return;
-    rl_drawpair_pair(O.pairs, before);
     if (!O.layout && !make_layout()) {
         O.failed = true;
         free(before);
@@ -788,20 +865,42 @@ static void hook(void *user, uint64_t cmd, uint64_t image, uint64_t view, uint32
 void nvn_objmotion_frame_end(void)
 {
     mv_frame_end();
-    if (!O.pairs)
+    if (!O.pairs) {
+        O.gen++;
+        O.f[O.cur].gen = O.gen;
         return;
+    }
+    {
+        /* keep the ended frame's pairing: its field may come after this (see the hook) */
+        om_frame *e = &O.f[O.cur];
+        uint32_t n = rl_drawpair_count(O.pairs);
+        e->npaired = 0;
+        if (n) {
+            uint32_t *b = realloc(e->before, n * sizeof *b);
+            if (b) {
+                e->before = b;
+                rl_drawpair_pair(O.pairs, b);
+                e->npaired = n;
+            }
+        }
+        e->ended = true;
+    }
+    O.gen++;
     O.frames++;
     if (O.f[O.cur].n)
         O.frames_captured++;
     if (O.frames % 300 == 0)
         rl_log(RL_LOG_INFO, "nvn",
                "object motion: of 300 frames %llu had captures; motion hook called %llu times, skipped for no "
-               "captures %llu, pairing count %llu, none the frame before %llu, field reset %llu",
+               "captures %llu, pairing count %llu, none the frame before %llu, field reset %llu; for an ended frame %llu "
+               "(last: field for frame %llu, frame %llu open)",
                (unsigned long long)O.frames_captured, (unsigned long long)O.hook_calls,
                (unsigned long long)O.hook_none, (unsigned long long)O.hook_count, (unsigned long long)O.hook_before,
-               (unsigned long long)O.hook_reset);
+               (unsigned long long)O.hook_reset, (unsigned long long)O.hook_ended, (unsigned long long)O.hook_gen,
+               (unsigned long long)O.hook_open);
     if (O.frames % 300 == 0)
-        O.frames_captured = O.hook_calls = O.hook_none = O.hook_count = O.hook_before = O.hook_reset = 0;
+        O.frames_captured = O.hook_calls = O.hook_none = O.hook_count = O.hook_before = O.hook_reset =
+            O.hook_ended = 0;
     if (O.frames % 300 == 0)
         rl_log(RL_LOG_INFO, "nvn",
                "object motion: %.1f draws captured a frame, %.1f drawn with a pair, %.1f with no pair, %.1f without a "
@@ -828,6 +927,9 @@ void nvn_objmotion_frame_end(void)
     dump_write(f);
     f->n = 0;
     f->used = 0;
+    f->gen = O.gen;
+    f->ended = false;
+    f->npaired = 0;
     if (f->pool)
         VK(vkResetDescriptorPool)(g.dev, f->pool, 0);
     rl_drawpair_begin(O.pairs);

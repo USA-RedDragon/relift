@@ -1125,6 +1125,23 @@ void nvn_objmotion_header(uint8_t *h, int32_t first, uint32_t capacity);
 bool nvn_objmotion_pixel(const float now[4], const float then[4], uint32_t w, uint32_t h, bool y_up, float out[2]);
 /** @brief Ends the frame's object motion (at its present). */
 void nvn_objmotion_frame_end(void);
+/** @brief The open frame's number for object motion (counts nvn_objmotion_frame_end calls). */
+uint64_t nvn_objmotion_gen(void);
+/**
+ * @brief Adds a capture to the open frame's draws and pairing (nvn_objmotion_slot's bookkeeping): its index, or
+ * RL_DRAWPAIR_NONE when it gets no record.
+ */
+struct rl_drawkey;
+uint32_t nvn_objmotion_file(const struct rl_drawkey *k);
+/** @brief The motion field about to be made is frame gen's (nvn_objmotion_gen when it was open); done: none named. */
+void nvn_objmotion_field_for(uint64_t gen);
+void nvn_objmotion_field_done(void);
+/**
+ * @brief The draws of frame gen to give object motion and their pairs: the count (0 none, UINT32_MAX when the pairing
+ * does not match the captures), the frame's ring slot and the slot before, and *before (malloc'd, the caller frees)
+ * each draw's index in the frame before's or RL_DRAWPAIR_NONE. Frame gen may be open or ended.
+ */
+uint32_t nvn_objmotion_field_pairs(uint64_t gen, uint32_t *slot, uint32_t *slot_before, uint32_t **before);
 /** @brief The frame's end for nvn_motion.c: keeps its banks and depth samples, checks, makes its motion field. */
 void nvn_motion_present(replay *r);
 /** @brief RELIFT_NVN_MOTION_LOG's level from its value (NULL: unset): 0 logs nothing, 1 logs every check, 2

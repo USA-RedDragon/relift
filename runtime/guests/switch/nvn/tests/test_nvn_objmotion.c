@@ -9,7 +9,10 @@
 #include "nvn_vk.h"
 #include "runner.h"
 
+#include <relift/drawpair.h>
+
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 TEST(objmotion_span_is_largest_index_plus_one_without_restart)
@@ -237,4 +240,42 @@ TEST(objmotion_camera_pan_alone_does_not_move_a_camera_composed_matrix)
     CHECK(!nvn_objmotion_camera_explains(b, a, cp, cn));
     CHECK(memcmp(bank0, bank1, sizeof bank0));
     CHECK(nvn_objmotion_moved_banks(0x77, bank, len, cp, cn));
+}
+/* The motion field of a frame whose scene depth stays bound to its present is made after that present's
+ * nvn_objmotion_frame_end (nvn_motion_present ends object motion, then the scene, which makes the field): the field
+ * must still get that frame's captures and pairing, not the next frame's empty ones. */
+TEST(objmotion_field_made_after_its_present_gets_that_frames_pairs)
+{
+    rl_drawkey a = { .vbuf = 0x1000, .program = 0xa, .count = 36 }, b = { .vbuf = 0x2000, .program = 0xb, .count = 6 };
+    nvn_objmotion_frame_end();
+    uint64_t g0 = nvn_objmotion_gen();
+    CHECK_EQ(nvn_objmotion_file(&a), 0u);
+    CHECK_EQ(nvn_objmotion_file(&b), 1u);
+    nvn_objmotion_frame_end();
+    uint64_t g1 = nvn_objmotion_gen();
+    CHECK_EQ(g1, g0 + 1);
+    CHECK_EQ(nvn_objmotion_file(&b), 0u);
+    CHECK_EQ(nvn_objmotion_file(&a), 1u);
+    nvn_objmotion_frame_end(); /* the present: the field for g1 comes after this */
+    uint32_t s, sb, *before = NULL;
+    CHECK_EQ(nvn_objmotion_field_pairs(g1, &s, &sb, &before), 2u);
+    CHECK(before != NULL);
+    if (before) {
+        CHECK_EQ(before[0], 1u); /* b was the frame before's second draw */
+        CHECK_EQ(before[1], 0u);
+    }
+    free(before);
+    CHECK(s != sb);
+    /* a field inside the open frame gets the open frame's captures so far */
+    CHECK_EQ(nvn_objmotion_file(&a), 0u);
+    before = NULL;
+    CHECK_EQ(nvn_objmotion_field_pairs(nvn_objmotion_gen(), &s, &sb, &before), 1u);
+    if (before)
+        CHECK_EQ(before[0], 1u);
+    free(before);
+    /* frame g0 is still in the ring, but its pairing is against its own frame before, kept as it was */
+    before = NULL;
+    CHECK_EQ(nvn_objmotion_field_pairs(g0, &s, &sb, &before), 2u);
+    free(before);
+    nvn_objmotion_frame_end();
 }
