@@ -1026,6 +1026,33 @@ void nvn_module_default_spec(const nvn_module *m, uint32_t *n, VkSpecializationM
     nvn_module_origin_spec(m, n, map, vals);
 }
 
+int nvn_affine_range(const nvn_iface_rec *r, uint64_t base, const uint32_t *dims, uint64_t *l, uint64_t *h)
+{
+    int64_t smin = 0, smax = 0;
+    for (uint32_t j = 0; j < 6; j++) {
+        const nvn_iface_rec *s = &r[2 + j / 2];
+        int64_t stride = (int32_t)(j % 2 ? s->spec : s->offset);
+        if (!dims[j])
+            return 1;
+        int64_t t;
+        if (__builtin_mul_overflow(stride, (int64_t)dims[j] - 1, &t) ||
+            __builtin_add_overflow(t < 0 ? smin : smax, t, t < 0 ? &smin : &smax))
+            return -1;
+    }
+    int64_t k_lo = (int32_t)r[0].offset, k_hi = (int32_t)r[0].spec;
+    int64_t b_lo = (int32_t)r[1].offset, b_hi = (int32_t)r[1].spec;
+    /* the 32-bit offset sum(stride * id) + k is that sum exactly only where it stays in [0, 2^32) */
+    if (smin + k_lo < 0 || smax + k_hi > (int64_t)UINT32_MAX || b_lo > b_hi)
+        return -1;
+    int64_t first = smin + b_lo, last = smax + b_hi;
+    if ((first < 0 && (uint64_t)-first > base) || base + (uint64_t)last + 1 <= base + (uint64_t)first ||
+        (last >= 0 && base + (uint64_t)last + 1 < base))
+        return -1;
+    *l = base + (uint64_t)first;
+    *h = base + (uint64_t)last + 1;
+    return 0;
+}
+
 /**
  * @brief The range [*l, *h) of the NVN_IFACE_STORE_AFFINE entry whose part 0 is m->recs[i], at a dispatch of c0 and
  * dims (see nvn_store_ranges). 0 with the range, 1 when the dispatch has a zero count (no write), -1 when it cannot be
@@ -1041,31 +1068,9 @@ static int store_affine_range(const nvn_module *m, uint32_t i, const uint8_t *c0
     for (uint32_t p = 1; p < 5; p++)
         if (m->recs[i + p].kind != NVN_IFACE_STORE_AFFINE || m->recs[i + p].bank != (at | p << 16))
             return -1;
-    int64_t smin = 0, smax = 0;
-    for (uint32_t j = 0; j < 6; j++) {
-        const nvn_iface_rec *s = &m->recs[i + 2 + j / 2];
-        int64_t stride = (int32_t)(j % 2 ? s->spec : s->offset);
-        if (!dims[j])
-            return 1;
-        int64_t t;
-        if (__builtin_mul_overflow(stride, (int64_t)dims[j] - 1, &t) ||
-            __builtin_add_overflow(t < 0 ? smin : smax, t, t < 0 ? &smin : &smax))
-            return -1;
-    }
-    int64_t k_lo = (int32_t)r->offset, k_hi = (int32_t)r->spec;
-    int64_t b_lo = (int32_t)m->recs[i + 1].offset, b_hi = (int32_t)m->recs[i + 1].spec;
-    /* the 32-bit offset sum(stride * id) + k is that sum exactly only where it stays in [0, 2^32) */
-    if (smin + k_lo < 0 || smax + k_hi > (int64_t)UINT32_MAX || b_lo > b_hi)
-        return -1;
     uint64_t base;
     memcpy(&base, c0 + at, 8);
-    int64_t first = smin + b_lo, last = smax + b_hi;
-    if ((first < 0 && (uint64_t)-first > base) || base + (uint64_t)last + 1 <= base + (uint64_t)first ||
-        (last >= 0 && base + (uint64_t)last + 1 < base))
-        return -1;
-    *l = base + (uint64_t)first;
-    *h = base + (uint64_t)last + 1;
-    return 0;
+    return nvn_affine_range(r, base, dims, l, h);
 }
 
 uint32_t nvn_store_ranges(const nvn_module *m, const uint8_t *c0, uint32_t c0_size, const uint8_t *c1,

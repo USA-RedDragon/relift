@@ -1097,6 +1097,7 @@ void nvn_span_present(uint64_t present)
 
 /* ---- pool span waits (RELIFT_NVN_POOL_SPAN): see nvn_async.h ---- */
 
+#include "nvn_module.h"
 #include "nvn_sched.h"
 
 #include "nvn_vk.h"
@@ -1203,9 +1204,20 @@ int nvn_span_indirect_in_kinds(uint64_t lo, uint64_t hi, unsigned kinds)
 static struct {
     pthread_mutex_t mu;
     uint64_t k[LEARN_CAP];
-    uint8_t v[LEARN_CAP];
+    /** @brief Memory reach (1 narrow, 2 wide) and texture reach (0 not learned: wide, 1 bank 2 handles only, 2 wide). */
+    uint8_t v[LEARN_CAP], t[LEARN_CAP];
     uint32_t n;
 } LRN = { .mu = PTHREAD_MUTEX_INITIALIZER };
+
+/** @brief Modules whose stores through built addresses are affine entries from compute storage slots
+ * (nvn_span_learn_affine). */
+#define AFFINE_CAP 64u
+static struct {
+    uint64_t k;
+    uint32_t block[3], n, slot[4];
+    nvn_iface_rec recs[4][5];
+} AFF[AFFINE_CAP];
+static uint32_t AFF_N;
 
 static uint64_t key16(const char *key)
 {
@@ -1235,13 +1247,67 @@ void nvn_span_learn(const char *key, bool wide)
     pthread_mutex_unlock(&LRN.mu);
 }
 
-/** @brief 1 narrow, 2 wide, 0 not met yet (a wide one for the wait), for the module of the code at code. */
-static int code_wide(uint64_t code, char key_out[17])
+/** @brief The learn slot of k (LRN.mu held), adding it; LEARN_CAP when full. */
+static uint32_t learn_slot(uint64_t k)
 {
+    uint32_t i = (uint32_t)(k * 0x9E3779B97F4A7C15ull >> 49) & (LEARN_CAP - 1);
+    while (LRN.k[i] && LRN.k[i] != k)
+        i = (i + 1) & (LEARN_CAP - 1);
+    if (!LRN.k[i] && LRN.n < LEARN_CAP / 2) {
+        LRN.k[i] = k;
+        LRN.n++;
+    }
+    return LRN.k[i] == k ? i : LEARN_CAP;
+}
+
+void nvn_span_learn_tex(const char *key, bool tex_wide)
+{
+    if (!key)
+        return;
+    pthread_mutex_lock(&LRN.mu);
+    uint32_t i = learn_slot(key16(key));
+    if (i < LEARN_CAP)
+        LRN.t[i] = tex_wide ? 2 : (LRN.t[i] == 2 ? 2 : 1);
+    pthread_mutex_unlock(&LRN.mu);
+}
+
+void nvn_span_learn_affine(const char *key, const uint32_t block[3], uint32_t n, const uint32_t *slot,
+                           const nvn_iface_rec *recs)
+{
+    if (!key || n > 4)
+        return;
+    uint64_t k = key16(key);
+    pthread_mutex_lock(&LRN.mu);
+    uint32_t i = 0;
+    while (i < AFF_N && AFF[i].k != k)
+        i++;
+    if (i == AFF_N && AFF_N < AFFINE_CAP) {
+        AFF[i].k = k;
+        memcpy(AFF[i].block, block, sizeof AFF[i].block);
+        AFF[i].n = n;
+        for (uint32_t e = 0; e < n; e++) {
+            AFF[i].slot[e] = slot[e];
+            memcpy(AFF[i].recs[e], recs + 5 * e, sizeof AFF[i].recs[e]);
+        }
+        __atomic_store_n(&AFF_N, AFF_N + 1, __ATOMIC_RELEASE);
+    }
+    pthread_mutex_unlock(&LRN.mu);
+}
+
+/**
+ * @brief 1 narrow, 2 wide, 0 not met yet (a wide one for the wait), for the module of the code at code; *tex the same
+ * for its texture reach (1 only through bank 2 handles).
+ */
+static int code_wide_tex(uint64_t code, char key_out[17], int *tex)
+{
+    if (tex)
+        *tex = 1;
     if (!code)
         return 1;
     char key[65];
     uint64_t len;
+    if (tex)
+        *tex = 0;
     if (!nvn_set_key_get(code, key, &len))
         return 0;
     uint64_t k = key16(key);
@@ -1250,6 +1316,8 @@ static int code_wide(uint64_t code, char key_out[17])
     while (LRN.k[i] && LRN.k[i] != k)
         i = (i + 1) & (LEARN_CAP - 1);
     int v = LRN.k[i] == k ? LRN.v[i] : 0;
+    if (tex)
+        *tex = LRN.k[i] == k && LRN.t[i] == 1 ? 1 : LRN.k[i] == k && LRN.t[i] == 2 ? 2 : 0;
     pthread_mutex_unlock(&LRN.mu);
     if (v != 1 && key_out) {
         memcpy(key_out, key, 16);
@@ -1257,6 +1325,8 @@ static int code_wide(uint64_t code, char key_out[17])
     }
     return v;
 }
+
+static int code_wide(uint64_t code, char key_out[17]) { return code_wide_tex(code, key_out, NULL); }
 
 /** @brief Whether a word names the span: inside one of the n ranges. */
 static bool word_in(uint64_t w, const uint64_t *lo, const uint64_t *hi, uint32_t n)
@@ -1311,6 +1381,13 @@ typedef struct walk_q {
     bool carried;
     int8_t wide[NVN_STAGES];
     char key[NVN_STAGES][17];
+    /** @brief Texture spans: the bound state may name a texture with storage in the span (a handle, an image or a
+     * render target), and each stage's program's texture reach (code_wide_tex). */
+    bool tcarried;
+    int8_t texw[NVN_STAGES];
+    /** @brief The compute storage slots' addresses, for affine stores; sknown bit k: slot k's address is known. */
+    uint64_t saddr[NVN_STORAGE_SLOTS];
+    uint32_t sknown;
 } walk_q;
 
 typedef struct walk {
@@ -1318,10 +1395,117 @@ typedef struct walk {
     uint32_t n;
     /** @brief Program code lies in the span: a recorded BindProgram whose stages' code is in it names the span. */
     bool code;
+    /** @brief Texture storage lies in the guest span [tlo, thi): tbits holds the texture ids that may name it. */
+    bool tex;
+    uint64_t tlo, thi;
+    uint8_t *tbits;
     walk_q q[SPAN_QUEUES];
     uint32_t nq;
     char why_key[17];
+    /** @brief Dispatches of affine-store programs found to stay out of the span. */
+    uint32_t affine_clear;
 } walk;
+
+static bool tid_in(const walk *w, uint32_t h) { return w->tbits[(h & 0xfffffu) >> 3] >> (h & 7u) & 1u; }
+
+static bool rng_hits(const walk *w, uint64_t l, uint64_t h)
+{
+    for (uint32_t i = 0; i < w->n; i++)
+        if (l < w->hi[i] && w->lo[i] < h)
+            return true;
+    return false;
+}
+
+/**
+ * @brief Whether a direct dispatch (groups x, y, z) of the affine-store program key on queue q writes nothing in the
+ * span: every entry's range from its storage slot's address, as nvn_store_ranges gives it at the replay.
+ */
+static bool affine_clear(walk *w, const walk_q *q, const char *key, const nvn_cmd *e)
+{
+    if (!key[0])
+        return false;
+    uint64_t k = key16(key);
+    uint32_t na = __atomic_load_n(&AFF_N, __ATOMIC_ACQUIRE);
+    for (uint32_t i = 0; i < na; i++) {
+        if (AFF[i].k != k)
+            continue;
+        const uint32_t dims[6] = { (uint32_t)e->x[1], (uint32_t)e->x[2], (uint32_t)e->x[3],
+                                   AFF[i].block[0], AFF[i].block[1], AFF[i].block[2] };
+        for (uint32_t j = 0; j < AFF[i].n; j++) {
+            uint32_t sl = AFF[i].slot[j];
+            if (sl >= NVN_STORAGE_SLOTS || !(q->sknown >> sl & 1u))
+                return false;
+            uint64_t l, h;
+            int got = nvn_affine_range(AFF[i].recs[j], q->saddr[sl], dims, &l, &h);
+            if (got < 0 || (got == 0 && rng_hits(w, l, h)))
+                return false;
+        }
+        w->affine_clear++;
+        return true;
+    }
+    return false;
+}
+
+/** @brief Whether a texture object at t may have storage in the texture span (not a texture: no). */
+static bool tobj_in(const walk *w, uint64_t t) { return t && !(t & NVN_SNAP) && nvn_tex_obj_in(t, w->tlo, w->thi) == 1; }
+
+static bool op_tex_bind(uint32_t op)
+{
+    return op == NVN_CMD_BIND_TEXTURE || op == NVN_CMD_BIND_IMAGE || op == NVN_CMD_BIND_SEPARATE_TEXTURE;
+}
+
+static bool op_tex_binds(uint32_t op)
+{
+    return op == NVN_CMD_BIND_TEXTURES || op == NVN_CMD_BIND_SEPARATE_TEXTURES || op == NVN_CMD_BIND_IMAGES;
+}
+
+static bool op_tex_deferred(uint32_t op)
+{
+    return op == NVN_CMD_BIND_TEXTURES_DEFERRED || op == NVN_CMD_BIND_IMAGES_DEFERRED ||
+           op == NVN_CMD_BIND_SEPARATE_TEXTURES_DEFERRED;
+}
+
+/** @brief Commands that take texture objects as arguments. */
+static bool op_tex_objects(uint32_t op)
+{
+    switch (op) {
+    case NVN_CMD_CLEAR_TEXTURE:
+    case NVN_CMD_CLEAR_TEXTUREI:
+    case NVN_CMD_CLEAR_TEXTUREUI:
+    case NVN_CMD_COPY_BUFFER_TO_TEXTURE:
+    case NVN_CMD_COPY_TEXTURE_TO_BUFFER:
+    case NVN_CMD_COPY_TEXTURE_TO_TEXTURE:
+    case NVN_CMD_DOWNSAMPLE:
+    case NVN_CMD_DOWNSAMPLE_TEXTURE_VIEW:
+    case NVN_CMD_TILED_DOWNSAMPLE:
+    case NVN_CMD_TILED_DOWNSAMPLE_TEXTURE_VIEW:
+    case NVN_CMD_SET_RENDER_TARGETS:
+    case NVN_CMD_BIND_SHADING_RATE_IMAGE:
+    case NVN_CMD_SAVE_ZCULL_DATA:
+    case NVN_CMD_RESTORE_ZCULL_DATA:
+        return true;
+    default:
+        return false;
+    }
+}
+
+/** @brief Commands that read or write the bound render targets (besides draws). */
+static bool op_uses_targets(uint32_t op)
+{
+    switch (op) {
+    case NVN_CMD_CLEAR_COLOR:
+    case NVN_CMD_CLEAR_COLORI:
+    case NVN_CMD_CLEAR_COLORUI:
+    case NVN_CMD_CLEAR_DEPTH_STENCIL:
+    case NVN_CMD_SAVE_ZCULL_DATA:
+    case NVN_CMD_RESTORE_ZCULL_DATA:
+    case NVN_CMD_SET_TILED_CACHE_ACTION:
+    case NVN_CMD_BARRIER:
+        return true;
+    default:
+        return false;
+    }
+}
 
 static walk_q *walk_queue(walk *w, uint64_t queue)
 {
@@ -1333,16 +1517,31 @@ static walk_q *walk_queue(walk *w, uint64_t queue)
     walk_q *q = &w->q[w->nq++];
     memset(q, 0, sizeof *q);
     q->queue = queue;
+    q->sknown = (uint32_t)((1ull << NVN_STORAGE_SLOTS) - 1);
     int qi = nvn_vk_span_queue(queue);
     if (qi < 0) {
         /* a queue the replay has not run yet: its state is the initial one, which names nothing */
         for (uint32_t s = 0; s < NVN_STAGES; s++)
-            q->wide[s] = 1;
+            q->wide[s] = q->texw[s] = 1;
         return q;
     }
     q->carried = nvn_vk_span_state_names(qi, w->lo, w->hi, w->n);
-    for (uint32_t s = 0; s < NVN_STAGES; s++)
-        q->wide[s] = (int8_t)code_wide(nvn_vk_span_code(qi, s), q->key[s]);
+    for (uint32_t s = 0; s < NVN_STAGES; s++) {
+        int t;
+        q->wide[s] = (int8_t)code_wide_tex(nvn_vk_span_code(qi, s), q->key[s], &t);
+        q->texw[s] = (int8_t)t;
+    }
+    for (uint32_t k = 0; k < NVN_STORAGE_SLOTS; k++)
+        q->saddr[k] = nvn_vk_span_storage(qi, k);
+    if (w->tex) {
+        uint32_t n;
+        const uint64_t *rt = nvn_vk_span_rts(qi, &n);
+        for (uint32_t k = 0; k < n && !q->tcarried; k++)
+            q->tcarried = rt[2 * k] < rt[2 * k + 1] && rt[2 * k] < w->thi && w->tlo < rt[2 * k + 1];
+        const uint32_t *hw = nvn_vk_span_handles(qi, &n);
+        for (uint32_t k = 0; k < n && !q->tcarried; k++)
+            q->tcarried = tid_in(w, hw[k]);
+    }
     return q;
 }
 
@@ -1389,14 +1588,75 @@ static int walk_submit(walk *w, const item *it)
             if (!reach)
                 reach = 1;
         }
+        if (e->op == NVN_CMD_BIND_STORAGE_BUFFER && e->x[1] == NVN_STAGE_COMPUTE && e->x[2] < NVN_STORAGE_SLOTS) {
+            q->saddr[e->x[2]] = e->x[3];
+            q->sknown |= 1u << e->x[2];
+        } else if (e->op == NVN_CMD_BIND_STORAGE_BUFFERS && e->x[1] == NVN_STAGE_COMPUTE) {
+            uint32_t first = (uint32_t)e->x[2], cnt = (uint32_t)e->x[3];
+            const uint8_t *v = nvn_cmd_bytes(items[i].s, e->x[4]);
+            for (uint32_t k = 0; k < cnt && first + k < NVN_STORAGE_SLOTS; k++) {
+                if (v) {
+                    memcpy(&q->saddr[first + k], v + 16u * k, 8);
+                    q->sknown |= 1u << (first + k);
+                } else {
+                    q->sknown &= ~(1u << (first + k));
+                }
+            }
+        } else if (e->op == NVN_CMD_BIND_STORAGE_BUFFERS_DEFERRED && e->x[1] == NVN_STAGE_COMPUTE) {
+            q->sknown = 0; /* the array is read at the replay */
+        }
+        if (w->tex) {
+            /* texture storage is reached only through texture ids and objects the commands name */
+            bool tnamed = false;
+            if (op_tex_bind(e->op)) {
+                tnamed = tid_in(w, (uint32_t)e->x[3]) ||
+                         (e->op == NVN_CMD_BIND_SEPARATE_TEXTURE && tid_in(w, (uint32_t)e->x[2]));
+            } else if (op_tex_binds(e->op)) {
+                const uint8_t *v = nvn_cmd_bytes(items[i].s, e->x[4]);
+                uint32_t cnt = (uint32_t)e->x[3];
+                if (!v && cnt)
+                    tnamed = true;
+                for (uint32_t k = 0; v && k < cnt && !tnamed; k++) {
+                    uint64_t h;
+                    memcpy(&h, v + 8u * k, 8);
+                    tnamed = tid_in(w, (uint32_t)h);
+                }
+            } else if (op_tex_deferred(e->op)) {
+                tnamed = true; /* the handles are read at the replay */
+            } else if (op_tex_objects(e->op)) {
+                for (unsigned k = 1; k < 8 && !tnamed; k++)
+                    tnamed = tobj_in(w, e->x[k]);
+                if (e->op == NVN_CMD_SET_RENDER_TARGETS && !tnamed) {
+                    const uint8_t *v = nvn_cmd_bytes(items[i].s, e->x[2]);
+                    for (uint32_t k = 0; v && k < (uint32_t)e->x[1] && !tnamed; k++) {
+                        uint64_t t;
+                        memcpy(&t, v + 8u * k, 8);
+                        tnamed = tobj_in(w, t);
+                    }
+                }
+            } else if (e->op == NVN_CMD_EVALUATE_DLSS) {
+                tnamed = true;
+            }
+            if (tnamed) {
+                q->tcarried = true;
+                if (!reach)
+                    reach = 1;
+            }
+            if (q->tcarried && op_uses_targets(e->op) && !reach)
+                reach = 2;
+        }
         if (e->op == NVN_CMD_BIND_PROGRAM) {
             uint32_t nc = 0, mask = (uint32_t)e->x[2] & 0xffu;
             const nvn_consts *consts = NULL;
             const uint64_t *control = NULL;
             const uint64_t *code = e->x[1] ? nvn_program_code(e->x[1], &nc, &consts, &control) : NULL;
-            int8_t kind = 1;
+            int8_t kind = 1, tkind = 1;
             char key[17] = "";
             for (uint32_t c = 0; c < nc && code; c++) {
+                int tk;
+                (void)code_wide_tex(code[c], NULL, &tk);
+                if (tk != 1 && (tkind == 1 || (tkind == 0 && tk == 2)))
+                    tkind = (int8_t)tk;
                 if (w->code && word_in(code[c], w->lo, w->hi, w->n)) {
                     /* the program's code is in the span: the bind reads it at its draws */
                     q->carried = true;
@@ -1411,23 +1671,30 @@ static int walk_submit(walk *w, const item *it)
                 }
             }
             if (e->x[1] && !code)
-                kind = 0;
+                kind = tkind = 0;
             for (uint32_t s = 0; s < NVN_STAGES; s++)
                 if (mask & (1u << s)) {
                     q->wide[s] = kind;
+                    q->texw[s] = tkind;
                     memcpy(q->key[s], key, sizeof key);
                 }
         }
         bool draws = op_draws(e->op), disp = op_dispatches(e->op);
         if (!draws && !disp)
             continue;
-        if (q->carried && !reach)
+        if ((q->carried || (w->tex && q->tcarried)) && !reach)
             reach = 2;
         for (uint32_t s = 0; s < NVN_STAGES; s++) {
-            if ((s == NVN_STAGE_COMPUTE) != disp || q->wide[s] == 1)
+            if ((s == NVN_STAGE_COMPUTE) != disp)
+                continue;
+            bool mem_wide = q->wide[s] != 1, tex_wide = w->tex && q->texw[s] != 1;
+            /* a program whose only reach past its binds is affine stores from its storage slots: their ranges */
+            if (mem_wide && q->wide[s] == 2 && e->op == NVN_CMD_DISPATCH_COMPUTE && affine_clear(w, q, q->key[s], e))
+                mem_wide = false;
+            if (!mem_wide && !tex_wide)
                 continue;
             if (reach != 3)
-                memcpy(w->why_key, q->key[s][0] ? q->key[s] : "unmet", 17);
+                memcpy(w->why_key, q->key[s][0] ? q->key[s] : mem_wide ? "unmet" : "texture", 17);
             reach = 3;
         }
     }
@@ -1454,8 +1721,21 @@ void nvn_async_wait_span(const char *proc, uint64_t lo, uint64_t hi, uint64_t ob
     uint64_t rlo[18], rhi[18], last_vk = 0;
     uint32_t nr = 0;
     /* program code is reached only through binds of programs (walk.code), so only the other kinds fall back */
-    int ind = nvn_span_indirect_in_kinds(lo, hi, ~(1u << NVN_IND_CODE));
+    int ind = nvn_span_indirect_in_kinds(lo, hi, ~((1u << NVN_IND_CODE) | (1u << NVN_IND_TEXTURE)));
     bool code = nvn_span_indirect_in_kinds(lo, hi, 1u << NVN_IND_CODE) >= 0;
+    /* texture storage is reached only through texture ids and objects commands name (walk.tex) */
+    bool tex = nvn_span_indirect_in_kinds(lo, hi, 1u << NVN_IND_TEXTURE) >= 0;
+    uint8_t *tbits = NULL;
+    if (ind < 0 && tex) {
+        uint32_t nt;
+        uint32_t *ids = nvn_tex_ids_in(lo, hi, &nt);
+        tbits = ids ? calloc(1u << 17, 1) : NULL;
+        for (uint32_t i = 0; tbits && i < nt; i++)
+            tbits[(ids[i] & 0xfffffu) >> 3] |= (uint8_t)(1u << (ids[i] & 7u));
+        free(ids);
+        if (!tbits)
+            ind = NVN_IND_TEXTURE;
+    }
     static const char *const ind_why[NVN_IND_KINDS] = { "texture storage in the span", "a descriptor pool in the span",
                                                         "program code in the span" };
     if (ind >= 0)
@@ -1469,6 +1749,7 @@ void nvn_async_wait_span(const char *proc, uint64_t lo, uint64_t hi, uint64_t ob
         if (nvn_why_on())
             rl_log(RL_LOG_INFO, "nvn", "span-wait %s [0x%llx,0x%llx): full drain: %s", proc, (unsigned long long)lo,
                    (unsigned long long)hi, fb);
+        free(tbits);
         return;
     }
     rlo[nr] = lo;
@@ -1478,7 +1759,7 @@ void nvn_async_wait_span(const char *proc, uint64_t lo, uint64_t hi, uint64_t ob
         rhi[nr++] = obj + 0x100; /* the pool object: SetShaderScratchMemory and the like name it */
     }
     int64_t t0 = rl_clock_ns();
-    walk w = { .lo = rlo, .hi = rhi, .n = nr, .code = code };
+    walk w = { .lo = rlo, .hi = rhi, .n = nr, .code = code, .tex = tbits != NULL, .tlo = lo, .thi = hi, .tbits = tbits };
     pthread_mutex_lock(&A.mu);
     /* the batches of the items finished before the call may still run on the device: they are waited for whole */
     uint64_t upto = 0, from = 0, fin0 = A.finished;
@@ -1505,6 +1786,18 @@ void nvn_async_wait_span(const char *proc, uint64_t lo, uint64_t hi, uint64_t ob
                 continue;
             pos++;
             int reach = it->cls == CLS_NONE ? 0 : it->cls == CLS_ANY ? 4 : walk_submit(&w, it);
+            if (w.tex && it->cls == CLS_NONE) {
+                uint32_t id;
+                uint64_t t;
+                int in;
+                if (nvn_tex_reg_item(it->run, it->arg, &id, &t, &in, lo, hi)) {
+                    /* a later bind of the id names the texture this registration gives it */
+                    if (in)
+                        w.tbits[(id & 0xfffffu) >> 3] |= (uint8_t)(1u << (id & 7u));
+                } else if (nvn_window_present_item(it->run, it->arg, &t) && nvn_tex_obj_in(t, lo, hi) != 0) {
+                    reach = 4; /* the present reads the window texture */
+                }
+            }
             if (!reach)
                 continue;
             out->named += reach == 1;
@@ -1525,7 +1818,10 @@ void nvn_async_wait_span(const char *proc, uint64_t lo, uint64_t hi, uint64_t ob
         A.waiters--;
     }
     pthread_mutex_unlock(&A.mu);
+    free(tbits);
     out->narrow = true;
+    out->texture = w.tex;
+    out->affine_clear = w.affine_clear;
     out->upto = upto;
     uint64_t vk = upto ? __atomic_load_n(&vk_end[upto % VK_RING], __ATOMIC_ACQUIRE) : 0;
     uint64_t v0 = fin0 ? __atomic_load_n(&vk_end[fin0 % VK_RING], __ATOMIC_ACQUIRE) : 0;
@@ -1583,10 +1879,12 @@ void nvn_async_wait_span(const char *proc, uint64_t lo, uint64_t hi, uint64_t ob
     if (nvn_why_on() && (int64_t)(ns / 1000) >= why_threshold())
         rl_log(RL_LOG_INFO, "nvn",
                "span-wait %s [0x%llx,0x%llx): %.3f ms for %u of %u items (ended by %s%s%s, item %s); reaching: named "
-               "%u, carried %u, wide %u, other %u; device through batch %llu (finished %llu)",
+               "%u, carried %u, wide %u, other %u; device through batch %llu (finished %llu); texture span %d, affine-clear "
+               "dispatches %u",
                proc, (unsigned long long)lo, (unsigned long long)hi, (double)ns / 1e6, out->upto_pos, out->items,
                out->ended_by, out->wide_key[0] ? " " : "", out->wide_key, out->entry ? out->entry : "-", out->named,
-               out->carried, out->wide, out->other, (unsigned long long)vk, (unsigned long long)nvn_vk_finished());
+               out->carried, out->wide, out->other, (unsigned long long)vk, (unsigned long long)nvn_vk_finished(),
+               (int)out->texture, out->affine_clear);
 }
 
 bool nvn_span_device_wait(uint64_t vk)

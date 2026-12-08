@@ -1108,6 +1108,65 @@ static void reg_job_run(void *arg)
     free(j);
 }
 
+static bool tex_overlaps(const nvn_tex_desc *d, uint64_t lo, uint64_t hi)
+{
+    uint64_t storage = nvn_tex_storage(d);
+    /* a texture whose storage is unknown may lie anywhere */
+    return !storage || (storage < hi && lo < storage + d->size);
+}
+
+uint32_t *nvn_tex_ids_in(uint64_t lo, uint64_t hi, uint32_t *n)
+{
+    uint32_t cap = 64, k = 0;
+    uint32_t *ids = malloc(cap * sizeof *ids);
+    *n = UINT32_MAX;
+    if (!ids)
+        return NULL;
+    pthread_mutex_lock(&reg_lock);
+    for (uint32_t id = 0; id < reg.ntex; id++) {
+        if (!reg.tex[id])
+            continue;
+        nvn_tex_desc d;
+        bool in = reg.has_desc[id] ? tex_overlaps(&reg.desc[id], lo, hi)
+                                   : !nvn_texture_desc(reg.tex[id], &d) || tex_overlaps(&d, lo, hi);
+        if (!in)
+            continue;
+        if (k == cap) {
+            uint32_t *nv = realloc(ids, 2 * cap * sizeof *ids);
+            if (!nv) {
+                pthread_mutex_unlock(&reg_lock);
+                free(ids);
+                return NULL;
+            }
+            ids = nv;
+            cap *= 2;
+        }
+        ids[k++] = id;
+    }
+    pthread_mutex_unlock(&reg_lock);
+    *n = k;
+    return ids;
+}
+
+int nvn_tex_obj_in(uint64_t tex, uint64_t lo, uint64_t hi)
+{
+    nvn_tex_desc d;
+    if (!tex || !nvn_texture_desc(tex, &d))
+        return -1;
+    return tex_overlaps(&d, lo, hi);
+}
+
+bool nvn_tex_reg_item(nvn_async_fn run, void *arg, uint32_t *id, uint64_t *tex, int *in, uint64_t lo, uint64_t hi)
+{
+    if (run != reg_job_run || !arg)
+        return false;
+    const reg_job *j = arg;
+    *id = j->id;
+    *tex = j->tex;
+    *in = j->has_snap ? tex_overlaps(&j->snap, lo, hi) : 1;
+    return true;
+}
+
 /**
  * @brief Measuring switch RELIFT_NVN_REG_QUEUED=0: registrations wait for the render thread to be idle and apply at
  * once, as before they were queued.
