@@ -15,6 +15,7 @@
 #include "nvn_priv.h"
 #include "nvn_vk.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -33,7 +34,7 @@ static struct {
     nvn_pool_pt pt[NVN_SLOTS];
     uint64_t page_words, page_writes;
     uint32_t cap, pieces, spans, dropped, regions, page_blocks;
-    bool failed;
+    bool failed, page_full_warned;
 } P;
 
 VkDescriptorSetLayout nvn_empty_layout(void)
@@ -235,146 +236,147 @@ uint32_t nvn_pool_index_lookup(const uint32_t *w, uint64_t a, uint32_t *counted)
     return first - 1;
 }
 
-/** @brief The entry of the page at s (whose last byte is s + page - 1) for the pieces counted c0 at or below s and c1
- * at or below its last byte. */
-static void page_entry(uint32_t *e, const nvn_pool_piece *pc, uint32_t c0, uint32_t c1, uint64_t s)
-{
-    const uint64_t last = ((uint64_t)1 << NVN_POOL_PAGE_SHIFT) - 1;
-    e[1] = 0;
-    if (c1 != c0) {
-        /* a piece starts inside the page: the answer changes within it */
-        e[0] = NVN_POOL_PAGE_SLOW;
-        return;
-    }
-    if (!c0) {
-        e[0] = NVN_POOL_PAGE_MISS;
-        return;
-    }
-    const nvn_pool_piece *p = &pc[c0 - 1];
-    uint64_t d = s - p->gpu;
-    bool first_in = d < p->size, last_in = d + last < p->size;
-    if (first_in && last_in) {
-        e[0] = p->slot;
-        e[1] = (uint32_t)d;
-    } else {
-        e[0] = first_in || last_in ? NVN_POOL_PAGE_SLOW : NVN_POOL_PAGE_MISS;
-    }
-}
-
-/** @brief The sub-page entry of the 4 KiB at s: the search's answer below and from the one piece starting inside. */
-static void sub_entry(uint32_t *e, const nvn_pool_piece *pc, uint32_t n, uint64_t s)
-{
-    const uint64_t len = (uint64_t)1 << NVN_POOL_SUB_SHIFT;
-    uint32_t c0 = count_at_or_below(pc, n, s), c1 = count_at_or_below(pc, n, s + len - 1);
-    memset(e, 0, NVN_POOL_SUB_WORDS * sizeof *e);
-    if (c1 - c0 > 1) {
-        /* both halves searched (split 0 picks the second) */
-        e[0] = e[3] = NVN_POOL_PAGE_SLOW;
-        return;
-    }
-    uint64_t split = c1 > c0 ? pc[c1 - 1].gpu - s : len;
-    e[6] = (uint32_t)split;
-    if (c0) {
-        const nvn_pool_piece *p = &pc[c0 - 1];
-        uint64_t end = p->gpu + p->size; /* hits below end */
-        e[0] = p->slot;
-        e[1] = (uint32_t)(s - p->gpu);
-        e[2] = end <= s ? 0 : end - s >= split ? (uint32_t)split : (uint32_t)(end - s);
-    }
-    if (c1 > c0) {
-        const nvn_pool_piece *p = &pc[c1 - 1];
-        uint64_t end = p->gpu + p->size - s;
-        e[3] = p->slot;
-        e[4] = (uint32_t)(s - p->gpu); /* wraps: the split's byte is 0 */
-        e[5] = end >= len ? (uint32_t)len : (uint32_t)end;
-    }
-}
-
-/** @brief Units, pages of a block and sub-pages of a page of the page table. */
+/** @brief Units and top entries of a block of the page table. */
 #define PT_UNITS (1u << NVN_POOL_TOP_BITS)
 #define PT_PER NVN_POOL_PAGES_PER_BLOCK
-#define PT_PER_SUB (1u << (NVN_POOL_PAGE_SHIFT - NVN_POOL_SUB_SHIFT))
+#define PT_FAN (1u << NVN_POOL_FAN_BITS)
 
-/** @brief The word the sub-pages of sub-page group i start at, for a page table at dir with blocks blocks. */
-static uint32_t sub_word(uint32_t dir, uint32_t blocks, uint32_t i)
+static uint64_t piece_last(const nvn_pool_piece *p);
+
+/** @brief The word block b's entries start at, for a page table at dir. */
+static uint32_t block_word(uint32_t dir, uint32_t b)
 {
-    return dir + PT_UNITS + blocks * 2u * PT_PER + i * PT_PER_SUB * NVN_POOL_SUB_WORDS;
+    return dir + PT_UNITS + NVN_POOL_ENTRY_WORDS + b * NVN_POOL_ENTRY_WORDS * PT_PER;
 }
 
-/** @brief A free sub-page group of st (its number), or UINT32_MAX when all are taken. */
-static uint32_t sub_take(nvn_pool_pt *st)
+/** @brief The word child group g starts at, for a page table at dir with blocks blocks. */
+static uint32_t group_word(uint32_t dir, uint32_t blocks, uint32_t gi)
+{
+    return block_word(dir, blocks) + gi * NVN_POOL_GROUP_WORDS;
+}
+
+/** @brief A free child group of st, or UINT32_MAX when all are taken. */
+static uint32_t group_take(nvn_pool_pt *st)
 {
     if (st->nfree)
-        return st->free_subs[--st->nfree];
-    return st->subs_next < NVN_POOL_SUB_PAGES ? st->subs_next++ : UINT32_MAX;
+        return st->free_groups[--st->nfree];
+    return st->groups_next < NVN_POOL_PAGE_GROUPS ? st->groups_next++ : UINT32_MAX;
+}
+
+/** @brief Frees the child groups top entry t owns. */
+static void groups_free(nvn_pool_pt *st, uint32_t t)
+{
+    for (uint32_t gi = st->head[t]; gi; gi = st->gnext[gi - 1u])
+        st->free_groups[st->nfree++] = gi - 1u;
+    st->head[t] = 0;
+}
+
+/** @brief The hits of piece p from byte s: the bytes from s it holds, at most cap (0 when it ends before s). */
+static uint32_t hits_from(const nvn_pool_piece *p, uint64_t s, uint32_t cap)
+{
+    if (!p->size)
+        return 0;
+    uint64_t last = piece_last(p);
+    if (last < s)
+        return 0;
+    return last - s >= cap ? cap : (uint32_t)(last - s + 1u);
 }
 
 /**
- * @brief Writes the entries of pages p0..p1 of the block b of unit u (and their sub-pages) for the n pieces pc: a page
- * keeps the sub-page group it had when it is still split, frees it when not. Returns the words written.
+ * @brief Writes at e the entry of the 1 << sh bytes from s for the n pieces pc (children from st's free groups, owned
+ * by top entry t): the search's answer below and from the one piece start past s, or children when two or more
+ * distinct starts lie past s. Returns the words written.
  */
+static uint64_t entry(nvn_pool_pt *st, uint32_t *w, const nvn_pool_piece *pc, uint32_t n, uint32_t dir, uint32_t t,
+                      uint32_t *e, uint64_t s, uint32_t sh)
+{
+    const uint64_t len = (uint64_t)1 << sh;
+    uint32_t c0 = count_at_or_below(pc, n, s), c1 = count_at_or_below(pc, n, s + (len - 1));
+    uint32_t x[NVN_POOL_ENTRY_WORDS] = { 0 };
+    uint64_t words = NVN_POOL_ENTRY_WORDS;
+    if (c1 > c0 && pc[c0].gpu != pc[c1 - 1].gpu) {
+        /* two or more starts past s: children (a byte has none past it, so sh >= NVN_POOL_FAN_BITS here) */
+        uint32_t gi = group_take(st);
+        if (gi == UINT32_MAX) {
+            st->missing++;
+        } else {
+            st->gnext[gi] = st->head[t];
+            st->head[t] = gi + 1u;
+            uint32_t at = group_word(dir, st->blocks, gi);
+            x[7] = at;
+            for (uint32_t q = 0; q < PT_FAN; q++)
+                words += entry(st, w, pc, n, dir, t, w + at + q * NVN_POOL_ENTRY_WORDS,
+                               s + ((uint64_t)q << (sh - NVN_POOL_FAN_BITS)), sh - NVN_POOL_FAN_BITS);
+        }
+    } else {
+        uint32_t split = c1 > c0 ? (uint32_t)(pc[c1 - 1].gpu - s) : (uint32_t)len;
+        x[6] = split;
+        if (c0) {
+            const nvn_pool_piece *p = &pc[c0 - 1];
+            x[0] = p->slot;
+            x[1] = (uint32_t)(s - p->gpu);
+            x[2] = hits_from(p, s, split);
+        }
+        if (c1 > c0) {
+            /* the hits of a piece starting at the split end where it does (from s), at most the entry's end */
+            const nvn_pool_piece *p = &pc[c1 - 1];
+            x[3] = p->slot;
+            x[4] = (uint32_t)(s - p->gpu); /* wraps: the split's byte is 0 */
+            x[5] = p->size ? split + hits_from(p, p->gpu, (uint32_t)len - split) : split;
+        }
+    }
+    memcpy(e, x, sizeof x);
+    return words;
+}
+
+/** @brief Writes top entries p0..p1 of block b of unit u (and their children) for the n pieces pc; returns the words. */
 static uint64_t write_pages(nvn_pool_pt *st, uint32_t *w, const nvn_pool_piece *pc, uint32_t n, uint32_t dir,
-                            uint32_t blocks, uint32_t u, uint32_t b, uint32_t p0, uint32_t p1)
+                            uint32_t u, uint32_t b, uint32_t p0, uint32_t p1)
 {
     uint64_t start = (uint64_t)u << NVN_POOL_TOP_SHIFT, words = 0;
-    uint32_t *e = w + dir + PT_UNITS + b * 2u * PT_PER;
-    uint32_t c0 = count_at_or_below(pc, n, start + ((uint64_t)p0 << NVN_POOL_PAGE_SHIFT)), c1 = c0;
+    uint32_t *e = w + block_word(dir, b);
     for (uint32_t p = p0; p <= p1; p++) {
-        uint64_t s = start + ((uint64_t)p << NVN_POOL_PAGE_SHIFT);
-        uint64_t last = s + ((1u << NVN_POOL_PAGE_SHIFT) - 1);
-        while (c0 < n && pc[c0].gpu <= s)
-            c0++;
-        if (c1 < c0)
-            c1 = c0;
-        while (c1 < n && pc[c1].gpu <= last)
-            c1++;
-        uint32_t x[2];
-        page_entry(x, pc, c0, c1, s);
-        uint16_t *had = &st->sub[b * PT_PER + p];
-        if (x[0] == NVN_POOL_PAGE_SLOW) {
-            uint32_t i = *had ? *had - 1u : sub_take(st);
-            if (i != UINT32_MAX) {
-                uint32_t at = sub_word(dir, blocks, i);
-                for (uint32_t q = 0; q < PT_PER_SUB; q++)
-                    sub_entry(w + at + q * NVN_POOL_SUB_WORDS, pc, n, s + ((uint64_t)q << NVN_POOL_SUB_SHIFT));
-                words += PT_PER_SUB * NVN_POOL_SUB_WORDS;
-                x[0] = NVN_POOL_PAGE_SUB;
-                x[1] = at;
-                *had = (uint16_t)(i + 1u);
-            }
-        } else if (*had) {
-            st->free_subs[st->nfree++] = *had - 1u;
-            *had = 0;
-        }
-        e[2 * p] = x[0];
-        e[2 * p + 1] = x[1];
-        words += 2;
+        uint32_t t = b * PT_PER + p;
+        groups_free(st, t);
+        words += entry(st, w, pc, n, dir, t, e + p * NVN_POOL_ENTRY_WORDS, start + ((uint64_t)p << NVN_POOL_PAGE_SHIFT),
+                       NVN_POOL_PAGE_SHIFT);
     }
     return words;
 }
 
-/** @brief The directory the n pieces pc give (a block number for at most blocks units some piece overlaps). */
-static void directory(uint32_t *d, const nvn_pool_piece *pc, uint32_t n, uint32_t blocks)
+/**
+ * @brief The directory the n pieces pc give (a block number + 2 for at most blocks units some piece overlaps, else
+ * NVN_POOL_PAGE_DIR_MISS); units over the room and a piece reaching past the 43 bits count in *missing.
+ */
+static void directory(uint32_t *d, const nvn_pool_piece *pc, uint32_t n, uint32_t blocks, uint64_t *missing)
 {
     for (uint32_t u = 0; u < PT_UNITS; u++)
         d[u] = NVN_POOL_PAGE_DIR_MISS;
     for (uint32_t k = 0; k < n; k++) {
         if (!pc[k].size)
             continue;
-        uint64_t a = pc[k].gpu >> NVN_POOL_TOP_SHIFT, z = (pc[k].gpu + (pc[k].size - 1)) >> NVN_POOL_TOP_SHIFT;
-        if (pc[k].gpu + (pc[k].size - 1) < pc[k].gpu)
-            z = PT_UNITS;
+        uint64_t last = piece_last(&pc[k]);
+        uint64_t a = pc[k].gpu >> NVN_POOL_TOP_SHIFT, z = last >> NVN_POOL_TOP_SHIFT;
+        if (z >= PT_UNITS)
+            (*missing)++; /* past the 43 bits every address answers no piece */
         for (uint64_t u = a; u <= z && u < PT_UNITS; u++)
-            d[u] = NVN_POOL_PAGE_DIR_SLOW;
+            d[u] = UINT32_MAX;
     }
-    for (uint32_t u = 0, used = 0; u < PT_UNITS; u++)
-        if (d[u] == NVN_POOL_PAGE_DIR_SLOW && used < blocks)
-            d[u] = 2u + used++; /* block number + 2, made a word by the caller */
+    for (uint32_t u = 0, used = 0; u < PT_UNITS; u++) {
+        if (d[u] != UINT32_MAX)
+            continue;
+        if (used < blocks) {
+            d[u] = 2u + used++; /* block number + 2 */
+        } else {
+            d[u] = NVN_POOL_PAGE_DIR_MISS;
+            (*missing)++;
+        }
+    }
 }
 
-/** @brief Rewrites the pages of the blocks the addresses [a, z] meet; returns the words written. */
+/** @brief Rewrites the top entries of the blocks the addresses [a, z] meet; returns the words written. */
 static uint64_t write_range(nvn_pool_pt *st, uint32_t *w, const nvn_pool_piece *pc, uint32_t n, uint32_t dir,
-                            uint32_t blocks, uint64_t a, uint64_t z)
+                            uint64_t a, uint64_t z)
 {
     uint64_t words = 0, top = ((uint64_t)PT_UNITS << NVN_POOL_TOP_SHIFT) - 1;
     if (a > top)
@@ -387,8 +389,8 @@ static uint64_t write_range(nvn_pool_pt *st, uint32_t *w, const nvn_pool_piece *
             continue;
         uint64_t us = u << NVN_POOL_TOP_SHIFT, ue = us + ((uint64_t)1 << NVN_POOL_TOP_SHIFT) - 1;
         uint64_t lo = a > us ? a : us, hi = z < ue ? z : ue;
-        words += write_pages(st, w, pc, n, dir, blocks, (uint32_t)u, dv - 2u,
-                             (uint32_t)((lo - us) >> NVN_POOL_PAGE_SHIFT), (uint32_t)((hi - us) >> NVN_POOL_PAGE_SHIFT));
+        words += write_pages(st, w, pc, n, dir, (uint32_t)u, dv - 2u, (uint32_t)((lo - us) >> NVN_POOL_PAGE_SHIFT),
+                             (uint32_t)((hi - us) >> NVN_POOL_PAGE_SHIFT));
     }
     return words;
 }
@@ -417,16 +419,18 @@ static uint64_t piece_reach(const nvn_pool_piece *pc, uint32_t n, uint32_t k, ui
 
 static bool pt_alloc(nvn_pool_pt *st, uint32_t cap)
 {
-    if (st->sub && st->cap >= cap)
+    if (st->head && st->cap >= cap)
         return true;
-    free(st->sub);
-    free(st->free_subs);
+    free(st->head);
+    free(st->gnext);
+    free(st->free_groups);
     free(st->prev);
     free(st->mnew);
     free(st->mold);
     free(st->used);
-    st->sub = calloc((size_t)NVN_POOL_PAGE_BLOCKS * PT_PER, sizeof *st->sub);
-    st->free_subs = malloc(NVN_POOL_SUB_PAGES * sizeof *st->free_subs);
+    st->head = calloc((size_t)NVN_POOL_PAGE_BLOCKS * PT_PER, sizeof *st->head);
+    st->gnext = malloc(NVN_POOL_PAGE_GROUPS * sizeof *st->gnext);
+    st->free_groups = malloc(NVN_POOL_PAGE_GROUPS * sizeof *st->free_groups);
     st->prev = malloc((cap ? cap : 1) * sizeof *st->prev);
     st->mnew = malloc(cap ? cap : 1);
     st->mold = malloc(cap ? cap : 1);
@@ -434,7 +438,7 @@ static bool pt_alloc(nvn_pool_pt *st, uint32_t cap)
     st->cap = cap;
     st->valid = false;
     st->nprev = 0;
-    return st->sub && st->free_subs && st->prev && st->mnew && st->mold && st->used;
+    return st->head && st->gnext && st->free_groups && st->prev && st->mnew && st->mold && st->used;
 }
 
 /** @brief Whether pieces a and b are the same piece (the slot aside). */
@@ -498,8 +502,9 @@ uint32_t nvn_pool_pt_slots(nvn_pool_pt *st, nvn_pool_piece *pc, uint32_t n, uint
 
 void nvn_pool_pt_free(nvn_pool_pt *st)
 {
-    free(st->sub);
-    free(st->free_subs);
+    free(st->head);
+    free(st->gnext);
+    free(st->free_groups);
     free(st->prev);
     free(st->mnew);
     free(st->mold);
@@ -514,50 +519,53 @@ uint32_t nvn_pool_pages_update(nvn_pool_pt *st, uint32_t *w, const nvn_pool_piec
     if (blocks > NVN_POOL_PAGE_BLOCKS)
         blocks = NVN_POOL_PAGE_BLOCKS;
     if (!pt_alloc(st, n > st->cap ? n : st->cap)) {
-        /* no state: every unit searched */
+        /* no state: no unit has a block (every address answers no piece) */
         for (uint32_t u = 0; u < PT_UNITS; u++)
-            w[dir + u] = NVN_POOL_PAGE_DIR_SLOW;
+            w[dir + u] = NVN_POOL_PAGE_DIR_MISS;
+        memset(w + dir + PT_UNITS, 0, NVN_POOL_ENTRY_WORDS * sizeof *w);
         st->valid = false;
+        st->missing++;
         if (written)
             *written = PT_UNITS;
         return 0;
     }
     uint32_t *d = st->dnew;
-    directory(d, pc, n, blocks);
+    uint64_t dir_missing = 0;
+    directory(d, pc, n, blocks, &dir_missing);
     bool full = !st->valid || st->blocks != blocks || st->dir_at != dir || memcmp(d, st->dir, sizeof st->dir);
     uint32_t used = 0;
     for (uint32_t u = 0; u < PT_UNITS; u++)
         used += d[u] >= 2;
     if (full) {
         memcpy(st->dir, d, sizeof st->dir);
-        memset(st->sub, 0, (size_t)NVN_POOL_PAGE_BLOCKS * PT_PER * sizeof *st->sub);
-        st->nfree = st->subs_next = 0;
+        memset(st->head, 0, (size_t)NVN_POOL_PAGE_BLOCKS * PT_PER * sizeof *st->head);
+        st->nfree = st->groups_next = 0;
         st->blocks = blocks;
         st->dir_at = dir;
+        st->missing = dir_missing;
+        memset(w + dir + PT_UNITS, 0, NVN_POOL_ENTRY_WORDS * sizeof *w);
         for (uint32_t u = 0; u < PT_UNITS; u++) {
             uint32_t dv = d[u];
-            w[dir + u] = dv >= 2 ? dir + PT_UNITS + (dv - 2u) * 2u * PT_PER : dv;
+            w[dir + u] = dv >= 2 ? block_word(dir, dv - 2u) : dv;
             if (dv >= 2)
-                words += write_pages(st, w, pc, n, dir, blocks, u, dv - 2u, 0, PT_PER - 1);
+                words += write_pages(st, w, pc, n, dir, u, dv - 2u, 0, PT_PER - 1);
         }
-        words += PT_UNITS;
+        words += PT_UNITS + NVN_POOL_ENTRY_WORDS;
     } else {
-        /* the pieces whose index, start or size changed decide the pages to rewrite, in both lists */
-        /* the pieces that came or went decide the pages to rewrite, each up to where its answer ends */
+        /* the pieces that came or went decide the entries to rewrite, each up to where its answer ends */
         match_pieces((nvn_pool_piece *)pc, n, st->prev, st->nprev, st->mnew, NULL, false);
         match_pieces(st->prev, st->nprev, pc, n, st->mold, NULL, false);
         uint64_t before = 0; /* the furthest last byte of the pieces before k */
         for (uint32_t k = 0; k < n; k++) {
             if (!st->mnew[k])
-                words += write_range(st, w, pc, n, dir, blocks, pc[k].gpu, piece_reach(pc, n, k, before));
+                words += write_range(st, w, pc, n, dir, pc[k].gpu, piece_reach(pc, n, k, before));
             if (pc[k].size && piece_last(&pc[k]) > before)
                 before = piece_last(&pc[k]);
         }
         before = 0;
         for (uint32_t k = 0; k < st->nprev; k++) {
             if (!st->mold[k])
-                words += write_range(st, w, pc, n, dir, blocks, st->prev[k].gpu,
-                                     piece_reach(st->prev, st->nprev, k, before));
+                words += write_range(st, w, pc, n, dir, st->prev[k].gpu, piece_reach(st->prev, st->nprev, k, before));
             if (st->prev[k].size && piece_last(&st->prev[k]) > before)
                 before = piece_last(&st->prev[k]);
         }
@@ -580,35 +588,26 @@ uint32_t nvn_pool_pages(uint32_t *w, const nvn_pool_piece *pc, uint32_t n, uint3
 
 nvn_page_answer nvn_pool_page_lookup(const uint32_t *w, uint64_t a, uint32_t *piece, uint32_t *off)
 {
-    uint32_t lo = (uint32_t)a, hi = (uint32_t)(a >> 32), first = w[2];
-    if (!first || hi >= (1u << (NVN_POOL_TOP_BITS + NVN_POOL_TOP_SHIFT - 32)))
-        return NVN_PAGE_SEARCH;
-    uint32_t unit = (hi << (32 - NVN_POOL_TOP_SHIFT)) | (lo >> NVN_POOL_TOP_SHIFT);
-    uint32_t d = w[first + NVN_POOL_INDEX_WORDS + unit];
-    if (d == NVN_POOL_PAGE_DIR_MISS)
-        return NVN_PAGE_MISS;
-    if (d == NVN_POOL_PAGE_DIR_SLOW)
-        return NVN_PAGE_SEARCH;
-    const uint32_t *e = w + d + 2 * ((lo >> NVN_POOL_PAGE_SHIFT) & (NVN_POOL_PAGES_PER_BLOCK - 1));
-    if (e[0] & NVN_POOL_PAGE_SUB) {
-        const uint32_t *s = w + e[1] + NVN_POOL_SUB_WORDS * ((lo >> NVN_POOL_SUB_SHIFT) &
-                                                            ((1u << (NVN_POOL_PAGE_SHIFT - NVN_POOL_SUB_SHIFT)) - 1));
-        if (s[0] & NVN_POOL_PAGE_SLOW)
-            return NVN_PAGE_SEARCH;
-        uint32_t in = lo & ((1u << NVN_POOL_SUB_SHIFT) - 1), k = in >= s[6] ? 3 : 0;
-        if (in >= s[k + 2])
-            return NVN_PAGE_MISS;
-        *piece = s[k];
-        *off = s[k + 1] + in;
-        return NVN_PAGE_HIT;
+    /* the translator's walk (pool_page), word for word */
+    uint32_t lo = (uint32_t)a, hi = (uint32_t)(a >> 32), dir = w[2] + NVN_POOL_INDEX_WORDS;
+    bool intop = hi < (1u << (NVN_POOL_TOP_BITS + NVN_POOL_TOP_SHIFT - 32));
+    uint32_t unit = intop ? (hi << (32 - NVN_POOL_TOP_SHIFT)) | (lo >> NVN_POOL_TOP_SHIFT) : 0;
+    uint32_t d = w[dir + unit];
+    uint32_t at = intop && d != NVN_POOL_PAGE_DIR_MISS
+                      ? d + NVN_POOL_ENTRY_WORDS * ((lo >> NVN_POOL_PAGE_SHIFT) & (NVN_POOL_PAGES_PER_BLOCK - 1))
+                      : dir + PT_UNITS;
+    uint32_t sh = NVN_POOL_PAGE_SHIFT;
+    for (;;) {
+        const uint32_t *e = w + at;
+        uint32_t in = lo & ((1u << sh) - 1u), k = in >= e[6] ? 3 : 0;
+        *piece = e[k];
+        *off = e[k + 1] + in;
+        bool hit = in < e[k + 2];
+        if (!e[7] || sh < NVN_POOL_FAN_BITS)
+            return hit ? NVN_PAGE_HIT : NVN_PAGE_MISS;
+        sh -= NVN_POOL_FAN_BITS;
+        at = e[7] + NVN_POOL_ENTRY_WORDS * ((lo >> sh) & (PT_FAN - 1u));
     }
-    if (e[0] & NVN_POOL_PAGE_SLOW)
-        return NVN_PAGE_SEARCH;
-    if (e[0] & NVN_POOL_PAGE_MISS)
-        return NVN_PAGE_MISS;
-    *piece = e[0];
-    *off = e[1] + (lo & ((1u << NVN_POOL_PAGE_SHIFT) - 1));
-    return NVN_PAGE_HIT;
 }
 
 uint32_t nvn_pool_table_words(uint32_t *w, const nvn_pool_piece *pc, uint32_t n, uint32_t cap, uint32_t index_words)
@@ -636,6 +635,31 @@ static bool write_slot(uint32_t slot)
     bool ok = write_slot_held(slot);
     nvn_pools_release();
     return ok;
+}
+
+/**
+ * @brief With RELIFT_NVN_POOL_DUMP=<file>, the latest piece set the pool table was written for, one line per piece
+ * ("<gpu hex> <size hex>", sorted by address), for the page table's equality test (runtime/guests/switch/tests).
+ */
+static void pieces_dump(const nvn_pool_piece *pc, uint32_t n)
+{
+    static const char *path;
+    static bool read;
+    if (!read) {
+        path = getenv("RELIFT_NVN_POOL_DUMP");
+        read = true;
+    }
+    if (!path || !*path)
+        return;
+    char tmp[4096];
+    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    FILE *f = fopen(tmp, "w");
+    if (!f)
+        return;
+    for (uint32_t k = 0; k < n; k++)
+        fprintf(f, "%llx %llx\n", (unsigned long long)pc[k].gpu, (unsigned long long)pc[k].size);
+    fclose(f);
+    rename(tmp, path);
 }
 
 /** @brief Writes slot's table and descriptors for the n spans sp (generation gen), which it frees. */
@@ -678,6 +702,7 @@ static bool write_pieces(uint32_t slot, nvn_span *sp, uint32_t n, uint64_t gen)
         if (!pc[k].gpu)
             nvn_mirror_check_null("a pool table piece", NULL, 0, k, 0, pc[k].size, NULL);
     }
+    pieces_dump(pc, np);
     P.regions = nvn_pool_table_words(w, pc, np, cap, NVN_POOL_INDEX_WORDS);
     if (w[2]) {
         uint64_t words = 0;
@@ -685,6 +710,12 @@ static bool write_pieces(uint32_t slot, nvn_span *sp, uint32_t n, uint64_t gen)
                                               NVN_POOL_PAGE_BLOCKS, &words);
         P.page_words += words;
         P.page_writes++;
+        if (P.pt[slot].missing && !P.page_full_warned) {
+            P.page_full_warned = true;
+            rl_log(RL_LOG_WARN, "nvn",
+                   "pool page table full: %llu entries or units without room answer no piece (not the search)",
+                   (unsigned long long)P.pt[slot].missing);
+        }
     } else {
         P.pt[slot].valid = false;
     }
