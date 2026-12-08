@@ -72,8 +72,25 @@ static float sample(const float *grid, double u, double v)
     return (float)(top * (1 - fy) + bottom * fy);
 }
 
-double rl_camfind_score(const float *cur, const float *prev, uint32_t flags, const float *cur_depth,
-                        const float *prev_depth, float tol)
+/** @brief The lowest and highest of the frame before's four samples around uv (edges clamped); false outside it. */
+static bool around(const float *grid, double u, double v, double *lo, double *hi)
+{
+    if (u < 0 || v < 0 || u >= 1 || v >= 1)
+        return false;
+    double gx = u * RL_CAMFIND_W - 0.5, gy = v * RL_CAMFIND_H - 0.5;
+    gx = gx < 0 ? 0 : gx > RL_CAMFIND_W - 1 ? RL_CAMFIND_W - 1 : gx;
+    gy = gy < 0 ? 0 : gy > RL_CAMFIND_H - 1 ? RL_CAMFIND_H - 1 : gy;
+    uint32_t x0 = (uint32_t)gx, y0 = (uint32_t)gy;
+    uint32_t x1 = x0 + 1 < RL_CAMFIND_W ? x0 + 1 : x0, y1 = y0 + 1 < RL_CAMFIND_H ? y0 + 1 : y0;
+    float a = grid[y0 * RL_CAMFIND_W + x0], b = grid[y0 * RL_CAMFIND_W + x1], c = grid[y1 * RL_CAMFIND_W + x0],
+          d = grid[y1 * RL_CAMFIND_W + x1];
+    *lo = fminf(fminf(a, b), fminf(c, d));
+    *hi = fmaxf(fmaxf(a, b), fmaxf(c, d));
+    return true;
+}
+
+static double score(const float *cur, const float *prev, uint32_t flags, const float *cur_depth,
+                    const float *prev_depth, float tol, bool range)
 {
     float rep[16];
     if (cur) {
@@ -102,14 +119,39 @@ double rl_camfind_score(const float *cur, const float *prev, uint32_t flags, con
                 continue;
             double nx = q[0] / q[3], ny = q[1] / q[3], nz = q[2] / q[3];
             double pu = (nx + 1) / 2, pv = y_up ? (1 - ny) / 2 : (ny + 1) / 2;
+            double want = m1 ? (nz + 1) / 2 : nz;
+            if (range) {
+                double lo, hi;
+                if (!around(prev_depth, pu, pv, &lo, &hi))
+                    continue;
+                in++;
+                good += want >= lo - tol && want <= hi + tol;
+                continue;
+            }
             float before = sample(prev_depth, pu, pv);
             if (isnan(before))
                 continue;
             in++;
-            double want = m1 ? (nz + 1) / 2 : nz;
             good += fabs(want - before) <= tol;
         }
     if (in < RL_CAMFIND_W * RL_CAMFIND_H / 4)
         return -1;
     return (double)good / in;
+}
+
+double rl_camfind_score(const float *cur, const float *prev, uint32_t flags, const float *cur_depth,
+                        const float *prev_depth, float tol)
+{
+    return score(cur, prev, flags, cur_depth, prev_depth, tol, false);
+}
+
+bool rl_camfind_holds(double held, double still)
+{
+    return held > RL_CAMFIND_HOLD_MIN && (still >= RL_CAMFIND_HOLD_STILL || held - still >= RL_CAMFIND_HOLD_MARGIN);
+}
+
+double rl_camfind_hold_score(const float *cur, const float *prev, uint32_t flags, const float *cur_depth,
+                             const float *prev_depth, float tol)
+{
+    return score(cur, prev, flags, cur_depth, prev_depth, tol, true);
 }
