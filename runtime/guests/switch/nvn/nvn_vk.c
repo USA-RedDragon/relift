@@ -10382,6 +10382,10 @@ static bool image_move(replay *r, vimg *v, bool to_sys)
     husk->sub = v->sub;
     husk->nsub = v->nsub;
     husk->capsub = v->capsub;
+    /* the kept views are of the old image: they go with it */
+    husk->kept = v->kept;
+    husk->nkept = v->nkept;
+    husk->capkept = v->capkept;
     husk->retire_after = nvn_vk_submitted() + 1;
     g.retired[g.nretired++] = husk;
     image_bytes_live += req.size;
@@ -10402,6 +10406,8 @@ static bool image_move(replay *r, vimg *v, bool to_sys)
     v->rate_view = NULL;
     v->sub = NULL;
     v->nsub = v->capsub = 0;
+    v->kept = NULL;
+    v->nkept = v->capkept = 0;
     nvn_label_object(VK_OBJECT_TYPE_IMAGE, (uint64_t)v->image, "nvn 0x%llx format %u %ux%ux%u", (unsigned long long)v->storage,
                      v->d.format, v->d.width, v->d.height, v->d.depth ? v->d.depth : 1);
     if (main_view(v) != VK_SUCCESS) {
