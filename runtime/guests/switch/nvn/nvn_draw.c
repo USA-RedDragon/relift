@@ -35,6 +35,7 @@
  */
 #include <relift/frame.h>
 
+#include "nvn_async.h"
 #include "nvn_attr.h"
 #include "nvn_capture.h"
 #include "nvn_gs_table.h"
@@ -3785,6 +3786,15 @@ static void check_slots(const nvn_gfx *st, module *const *mods, uint32_t first, 
  * mirror and the guest. With RELIFT_NVN_POOL_USE, the stages' uniform and storage buffers count as pool reads, and the
  * storage buffers of a storing program as pool writes.
  */
+/** @brief Whether m reads texture handles from memory (an NVN_IFACE_BINDLESS record): a span check's wide case. */
+static bool module_bindless(const module *m)
+{
+    for (uint32_t i = 0; i < m->nrecs; i++)
+        if (m->recs[i].kind == NVN_IFACE_BINDLESS)
+            return true;
+    return false;
+}
+
 static void mark_stage_writes(const nvn_gfx *st, module *const *mods, uint32_t first, uint32_t last)
 {
     bool use = nvn_pool_use_on();
@@ -3801,6 +3811,7 @@ static void mark_stage_writes(const nvn_gfx *st, module *const *mods, uint32_t f
         if (!use)
             continue;
         nvn_pool_use_wide(mods[s]->pools, mods[s]->global_store);
+        nvn_span_wide(false, false, module_bindless(mods[s]));
         for (uint32_t j = 0; j < NVN_UBO_SLOTS; j++)
             nvn_pool_use_read(st->ubo[s][j].addr, st->ubo[s][j].size);
         for (uint32_t j = 0; j < NVN_STORAGE_SLOTS; j++) {
@@ -5731,6 +5742,7 @@ static void pool_store_dispatch(const nvn_gfx *st, const module *m, const uint8_
 static void pool_use_dispatch(const nvn_gfx *st, const module *m, const uint8_t *c0, uint32_t nubo, uint32_t nssbo)
 {
     nvn_pool_use_wide(m->pools, m->global_store);
+    nvn_span_wide(false, false, module_bindless(m));
     for (uint32_t j = 0; j < m->ncbase; j++) {
         void *buf;
         uint64_t boff, gpu, bytes;

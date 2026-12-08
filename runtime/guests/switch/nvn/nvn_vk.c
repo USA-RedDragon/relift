@@ -8678,6 +8678,7 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
 {
     nvn_vk_retire_images();
     uint64_t storage = nvn_tex_storage(d);
+    nvn_span_touch(storage, d->size);
     if (!storage) {
         rl_guest_fatal(r->c, "nvn",
                        "texture 0x%llx lies in memory pool 0x%llx, which no longer exists, and no pool covers its "
@@ -8913,6 +8914,7 @@ vimg *nvn_vk_image(replay *r, uint64_t tex)
     uint32_t k = (uint32_t)((tex >> 4) * 0x9E3779B97F4A7C15ull >> 54);
     if (image_memo[k].tex == tex && image_memo[k].epoch == g.image_epoch && image_memo[k].gen == gen) {
         vimg *m = image_memo[k].v;
+        nvn_span_touch(m->storage, m->d.size);
         if (m->sysmem && !nvn_texset_syncing() && !nvn_vk_to_device(r, m))
             return NULL;
         return sync_alias(r, m);
@@ -11049,6 +11051,7 @@ static void kind_report(double frames, double replay_ms)
 static int run_cmd(replay *r, const nvn_cmd *e)
 {
     ab.cmds++;
+    nvn_span_cmd(e->op);
     if (__builtin_expect(nvn_vk_count_on != 0, 0))
         __atomic_fetch_add(&nvn_vk_count_cmds, 1, __ATOMIC_RELAXED);
     bool timed = kind_on() && !ks.depth++ && e->op < NVN_CMD_COUNT;

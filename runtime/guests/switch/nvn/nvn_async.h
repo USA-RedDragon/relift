@@ -167,6 +167,41 @@ uint64_t nvn_async_finished(void);
 /** @brief Items posted and not finished. */
 uint32_t nvn_async_pending(void);
 
+/**
+ * @name Span checks (RELIFT_NVN_POOL_USE=1 with RELIFT_NVN_DRAIN_WHY): for each pool initialize or finalize that waits
+ * for the worker, whether the items it waited for touched the pool's guest span when they replayed (buffer and texture
+ * addresses the replay resolved), which item and command first did, and how many ran a WIDE program (one reaching
+ * memory through the pool table, built addresses or bindless handles, which no address list names). Per present, the
+ * submits that ran a wide program and those whose every reach was a resolved address.
+ * @{
+ */
+/** @brief Whether span checks are on (both RELIFT_NVN_POOL_USE and RELIFT_NVN_DRAIN_WHY). */
+bool nvn_span_on(void);
+/** @brief Before a wait: checks the items queued now (and the one running) against [lo, hi) as they replay. */
+void nvn_span_check_begin(const char *proc, uint64_t lo, uint64_t hi);
+/** @brief After the wait: logs what the check found (every checked item has finished by then) and ends it. */
+void nvn_span_check_end(void);
+/** @brief On the worker: the replay resolved guest bytes [guest, guest + size). */
+void nvn_span_touch(uint64_t guest, uint64_t size);
+/** @brief On the worker: the replay ran a program reaching memory through the pool table, built stores or bindless. */
+void nvn_span_wide(bool table, bool store, bool bindless);
+/** @brief On the worker: the command the replay runs now (for naming the first touch). */
+void nvn_span_cmd(uint32_t op);
+/** @brief The per-present line of submit counts (named vs wide); called at each present. */
+void nvn_span_present(uint64_t present);
+/** @brief Test hooks: force on or off (-1: from the environment) and run item-end accounting. */
+void nvn_span_force(int on);
+void nvn_span_item_done(uint64_t seq, const char *entry);
+/** @brief What the last ended check found. */
+typedef struct nvn_span_result {
+    uint32_t items, hits, wide;
+    uint64_t first_seq;
+    uint32_t first_op;
+} nvn_span_result;
+/** @brief The last ended check's result; false when none ended yet. */
+bool nvn_span_last(nvn_span_result *out);
+/** @} */
+
 struct rl_ctx;
 /** @brief The guest address just above the worker's scratch stack (0 until the layer reserved it). */
 void nvn_async_set_stack(uint64_t top);

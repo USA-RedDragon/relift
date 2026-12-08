@@ -1307,6 +1307,8 @@ typedef struct nvn_pool_use {
 } nvn_pool_use;
 /** @brief Whether RELIFT_NVN_POOL_USE is on: per pool GPU and CPU use counts and a ranking per report. */
 bool nvn_pool_use_on(void);
+/** @brief Whether RELIFT_NVN_POOL_USE also tracks CPU writes (=1; =gpu counts the GPU side only). */
+bool nvn_pool_use_cpu_on(void);
 /** @brief Sets RELIFT_NVN_POOL_USE as if read from the environment and forgets the counts, for tests. */
 void nvn_pool_use_force(int on);
 /** @brief A draw or dispatch binds size bytes at GPU address gpu for reading: counted on the pool that holds it. */
