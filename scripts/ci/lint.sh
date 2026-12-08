@@ -3,6 +3,8 @@
 # generated docs and GPU-API forwarding, deny. The tests run in tests-*.sh.
 . "$(dirname "$0")/lib.sh"
 
+scripts/ci/conflict-markers.sh
+
 cargo fmt --all --check
 cargo fmt --manifest-path check/Cargo.toml --all --check
 cargo fmt --manifest-path guests/gb/devices/Cargo.toml --all --check
