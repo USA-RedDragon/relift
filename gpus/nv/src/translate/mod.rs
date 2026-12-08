@@ -507,6 +507,10 @@ pub(crate) struct Ctx {
     pub io: io::State,
     /// Function-scope `u32` variables beyond the registers, zeroed at entry.
     pub locals: Vec<u32>,
+    /// The main function's page cache locals (see `Ctx::pool_page_cached`).
+    pub page_cache: Option<[u32; 5]>,
+    /// How many shared function bodies are being emitted: 0 in `main`.
+    pub fn_depth: u32,
     /// The local that holds the result of the last `BAR.RED`, which
     /// `B2R.RESULT` reads (see the warp module).
     pub bar_result: Option<u32>,
@@ -676,7 +680,10 @@ impl Ctx {
                 let entry = self.m.id();
                 self.m.emit_void(op::LABEL, &[entry]);
                 let at = self.m.body.len();
-                let r = match body(self, &ps) {
+                self.fn_depth += 1;
+                let r = body(self, &ps);
+                self.fn_depth -= 1;
+                let r = match r {
                     Ok(r) => r,
                     Err(e) => {
                         self.m.body = saved;
@@ -1435,6 +1442,8 @@ impl Ctx {
             tex,
             io: io::State::default(),
             locals: Vec::new(),
+            page_cache: None,
+            fn_depth: 0,
             bar_result: None,
             bar_live: None,
             exact_mufu: o.math == Math::Exact && (o.exact_mufu || !o.host.native_mufu),

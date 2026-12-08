@@ -200,9 +200,99 @@ impl Ctx {
     /// unit's directory word, then one entry per level (all eight words of
     /// an entry are independent loads) until an entry that does not split.
     pub(crate) fn pool_page(&mut self, addr: u32) -> (u32, u32, u32) {
+        let (lo, hi) = self.addr_words(addr);
+        let (hit, idx, off, _, _) = self.pool_page_walk(lo, hi);
+        (hit, idx, off)
+    }
+
+    /// [`Self::pool_page`] behind a one-entry cache in `main`'s locals:
+    /// the run of addresses the last walk's entry gives one piece for (its
+    /// high word, the low word it starts at, its length, the piece's
+    /// descriptor slot and the descriptor's byte minus the address). An
+    /// address in that run takes the walk's answer from it, exactly: the
+    /// run lies inside one entry, whose answer for every byte of the run is
+    /// that piece at that byte. Any other address walks and, on a hit,
+    /// keeps its run. The cache starts empty (length 0); shared function
+    /// bodies walk without it.
+    pub(crate) fn pool_page_cached(&mut self, addr: u32) -> (u32, u32, u32) {
+        if self.fn_depth > 0 {
+            return self.pool_page(addr);
+        }
         let u = self.u32t();
         let b = self.boolt();
         let (lo, hi) = self.addr_words(addr);
+        let c = match self.page_cache {
+            Some(c) => c,
+            None => {
+                let c = [0; 5].map(|_| {
+                    let v = self.m.id();
+                    self.locals.push(v);
+                    v
+                });
+                self.page_cache = Some(c);
+                c
+            }
+        };
+        let [c_hi, c_lo, c_len, c_slot, c_delta] = c;
+        let r = [0; 3].map(|_| {
+            let v = self.m.id();
+            self.locals.push(v);
+            v
+        });
+        let z = self.m.c_u32(0);
+        let one = self.m.c_u32(1);
+        let khi = self.m.emit(op::LOAD, u, &[c_hi]);
+        let klo = self.m.emit(op::LOAD, u, &[c_lo]);
+        let klen = self.m.emit(op::LOAD, u, &[c_len]);
+        let d = self.m.emit(op::I_SUB, u, &[lo, klo]);
+        let same = self.m.emit(op::I_EQUAL, b, &[hi, khi]);
+        let within = self.m.emit(op::U_LESS_THAN, b, &[d, klen]);
+        let cached = self.m.emit(op::LOGICAL_AND, b, &[same, within]);
+        let take = self.m.id();
+        let walk = self.m.id();
+        let done = self.m.id();
+        self.m.emit_void(op::SELECTION_MERGE, &[done, 0]);
+        self.m
+            .emit_void(op::BRANCH_CONDITIONAL, &[cached, take, walk]);
+        self.m.emit_void(op::LABEL, &[take]);
+        let slot = self.m.emit(op::LOAD, u, &[c_slot]);
+        let delta = self.m.emit(op::LOAD, u, &[c_delta]);
+        let off = self.m.emit(op::I_ADD, u, &[lo, delta]);
+        self.m.emit_void(op::STORE, &[r[0], one]);
+        self.m.emit_void(op::STORE, &[r[1], slot]);
+        self.m.emit_void(op::STORE, &[r[2], off]);
+        self.m.emit_void(op::BRANCH, &[done]);
+        self.m.emit_void(op::LABEL, &[walk]);
+        let (hit, idx, off, seg, len) = self.pool_page_walk(lo, hi);
+        let hitw = self.select(u, hit, one, z);
+        self.m.emit_void(op::STORE, &[r[0], hitw]);
+        self.m.emit_void(op::STORE, &[r[1], idx]);
+        self.m.emit_void(op::STORE, &[r[2], off]);
+        // keep the run on a hit (a miss leaves the cache as it was)
+        let delta = self.m.emit(op::I_SUB, u, &[off, lo]);
+        for (v, new) in [(c_hi, hi), (c_lo, seg), (c_slot, idx), (c_delta, delta)] {
+            let old = self.m.emit(op::LOAD, u, &[v]);
+            let w = self.select(u, hit, new, old);
+            self.m.emit_void(op::STORE, &[v, w]);
+        }
+        let w = self.select(u, hit, len, klen);
+        self.m.emit_void(op::STORE, &[c_len, w]);
+        self.m.emit_void(op::BRANCH, &[done]);
+        self.m.emit_void(op::LABEL, &[done]);
+        let hitw = self.m.emit(op::LOAD, u, &[r[0]]);
+        let hit = self.m.emit(op::I_NOT_EQUAL, b, &[hitw, z]);
+        let idx = self.m.emit(op::LOAD, u, &[r[1]]);
+        let off = self.m.emit(op::LOAD, u, &[r[2]]);
+        (hit, idx, off)
+    }
+
+    /// The walk of [`Self::pool_page`] for the address (`lo`, `hi`): also
+    /// the low word of the first address of its run (the bytes of the
+    /// last entry's half that holds it, up to where its hits end) and the
+    /// run's length, meaningful on a hit.
+    fn pool_page_walk(&mut self, lo: u32, hi: u32) -> (u32, u32, u32, u32, u32) {
+        let u = self.u32t();
+        let b = self.boolt();
         let table = self.pool_table();
         let z = self.m.c_u32(0);
         let one = self.m.c_u32(1);
@@ -244,6 +334,10 @@ impl Ctx {
         self.locals.push(v_idx);
         let v_off = self.m.id();
         self.locals.push(v_off);
+        let v_seg = self.m.id();
+        self.locals.push(v_seg);
+        let v_len = self.m.id();
+        self.locals.push(v_len);
         self.m.emit_void(op::STORE, &[v_at, e]);
         self.m.emit_void(op::STORE, &[v_sh, ps]);
         let header = self.m.id();
@@ -275,6 +369,12 @@ impl Ctx {
         let hit = self.m.emit(op::U_LESS_THAN, b, &[inside, end]);
         let hitw = self.select(u, hit, one, z);
         self.m.emit_void(op::STORE, &[v_hit, hitw]);
+        let begin = self.select(u, upper, w[6], z);
+        let start = self.m.emit(op::I_SUB, u, &[lo, inside]);
+        let seg = self.m.emit(op::I_ADD, u, &[start, begin]);
+        let len = self.m.emit(op::I_SUB, u, &[end, begin]);
+        self.m.emit_void(op::STORE, &[v_seg, seg]);
+        self.m.emit_void(op::STORE, &[v_len, len]);
         self.m.emit_void(op::STORE, &[v_idx, idx]);
         self.m.emit_void(op::STORE, &[v_off, off]);
         let fb = self.m.c_u32(POOL_FAN_BITS);
@@ -299,7 +399,9 @@ impl Ctx {
         let hit = self.m.emit(op::I_NOT_EQUAL, b, &[hitw, z]);
         let idx = self.m.emit(op::LOAD, u, &[v_idx]);
         let off = self.m.emit(op::LOAD, u, &[v_off]);
-        (hit, idx, off)
+        let seg = self.m.emit(op::LOAD, u, &[v_seg]);
+        let len = self.m.emit(op::LOAD, u, &[v_len]);
+        (hit, idx, off, seg, len)
     }
 
     /// The number of pieces that start at or below the 64-bit address
