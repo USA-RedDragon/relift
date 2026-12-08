@@ -963,32 +963,51 @@ TEST(nvn_bank_hash_sees_every_byte_and_the_length)
     }
 }
 
+/**
+ * @brief CPU time of the calling thread, in ns: time spent descheduled under load does not count, so the comparison
+ * below holds at any load.
+ */
+static double thread_cpu_ns(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+    return (double)t.tv_sec * 1e9 + (double)t.tv_nsec;
+}
+
 TEST(nvn_bank_hash_is_faster_than_one_serial_chain_positive_control)
 {
     static uint8_t b[NVN_BANK2_BYTES];
     for (uint32_t i = 0; i < sizeof b; i++)
         b[i] = (uint8_t)(i * 7);
     volatile uint64_t sink = 0;
-    struct timespec t0, t1, t2;
-    clock_gettime(CLOCK_MONOTONIC, &t0);
-    for (uint32_t k = 0; k < 200000; k++) {
-        b[0] = (uint8_t)k;
-        sink += nvn_bank_hash(b, sizeof b);
-    }
-    clock_gettime(CLOCK_MONOTONIC, &t1);
-    for (uint32_t k = 0; k < 200000; k++) {
-        b[0] = (uint8_t)k;
-        uint64_t h = 0x9e3779b97f4a7c15ull ^ sizeof b, w;
-        for (uint32_t i = 0; i < sizeof b; i += 8) {
-            memcpy(&w, b + i, 8);
-            h = (h ^ w) * 0xff51afd7ed558ccdull;
-            h ^= h >> 32;
+    enum { ROUNDS = 7, ITERS = 20000 };
+    /* The two loops alternate and each keeps its best round: a round hit by a cache or frequency disturbance is
+     * dropped for both, so the comparison does not depend on the machine being quiet. */
+    double fast = 1e30, serial = 1e30;
+    for (uint32_t r = 0; r < ROUNDS; r++) {
+        double t0 = thread_cpu_ns();
+        for (uint32_t k = 0; k < ITERS; k++) {
+            b[0] = (uint8_t)k;
+            sink += nvn_bank_hash(b, sizeof b);
         }
-        sink += h;
+        double t1 = thread_cpu_ns();
+        for (uint32_t k = 0; k < ITERS; k++) {
+            b[0] = (uint8_t)k;
+            uint64_t h = 0x9e3779b97f4a7c15ull ^ sizeof b, w;
+            for (uint32_t i = 0; i < sizeof b; i += 8) {
+                memcpy(&w, b + i, 8);
+                h = (h ^ w) * 0xff51afd7ed558ccdull;
+                h ^= h >> 32;
+            }
+            sink += h;
+        }
+        double t2 = thread_cpu_ns();
+        if (t1 - t0 < fast)
+            fast = t1 - t0;
+        if (t2 - t1 < serial)
+            serial = t2 - t1;
     }
-    clock_gettime(CLOCK_MONOTONIC, &t2);
-    double fast = (t1.tv_sec - t0.tv_sec) * 1e9 + (t1.tv_nsec - t0.tv_nsec);
-    double serial = (t2.tv_sec - t1.tv_sec) * 1e9 + (t2.tv_nsec - t1.tv_nsec);
-    fprintf(stderr, "bank2 hash: %.0f ns serial, %.0f ns four chains\n", serial / 200000, fast / 200000);
+    fprintf(stderr, "bank2 hash: %.0f ns serial, %.0f ns four chains (thread CPU time, best of %d)\n", serial / ITERS,
+            fast / ITERS, (int)ROUNDS);
     CHECK(fast < serial);
 }
