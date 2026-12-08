@@ -193,6 +193,20 @@ pub struct Interface {
     /// [`Self::store_ranges`] or [`Self::store_affine`], so the program may
     /// write anywhere.
     pub unranged_stores: bool,
+    /// The read ranges of a compute program's loads through a built address
+    /// that is the c\[0\] doubleword at a byte plus a constant: for each such
+    /// byte, the lowest and highest byte past that address any such load
+    /// reads, inclusive.
+    pub load_ranges: BTreeMap<u32, (i64, i64)>,
+    /// The read ranges of a compute program's loads through a built address
+    /// that is a c\[0\] base plus a 32-bit offset affine in the ids, as
+    /// [`Self::store_affine`] gives them for stores.
+    pub load_affine: BTreeMap<tex::affine::AffineStore, tex::affine::AffineSpan>,
+    /// Some load through a built address (of guest memory, not a storage
+    /// slot or compute base descriptor) has no entry in
+    /// [`Self::load_ranges`] or [`Self::load_affine`], so the program may
+    /// read anywhere.
+    pub unranged_loads: bool,
     /// The program stores to, or does an atomic read-modify-write on,
     /// guest memory through a storage slot or compute base descriptor
     /// (see [`mem::slots`]); such writes are not counted in
@@ -505,6 +519,16 @@ pub(crate) struct Ctx {
     /// The access's address when it is a c\[0\] base plus an offset affine
     /// in the ids, and its constant offset past that (see [`tex::affine`]).
     pub affine: Option<(tex::affine::AffineAddr, i64)>,
+    /// The access's address when it is the c\[0\] doubleword at a byte plus
+    /// a constant (see [`tex::Prep::c0_pair`]), and that constant.
+    pub c0_pair: Option<(u32, i64)>,
+    /// The instruction (`pc`) whose built-address load ranges were noted
+    /// (see `Ctx::note_load_range`): a guest memory load through a built
+    /// address at any other one makes the loads unranged.
+    pub load_noted: Option<u64>,
+    /// A store or atomic is building its pointers (`Ctx::global_ptr_w`):
+    /// the pointers it makes are not loads.
+    pub in_store: bool,
     /// Per instruction, whether control flow may reach it with only part
     /// of the warp (see `mem::lanes::divergent`).
     pub divergent: Vec<bool>,
@@ -1405,6 +1429,9 @@ impl Ctx {
             route: None,
             sum: None,
             affine: None,
+            c0_pair: None,
+            load_noted: None,
+            in_store: false,
             divergent: Vec::new(),
             mem: mem::order::Plan::default(),
             read_only: mem::readonly::Tags::default(),

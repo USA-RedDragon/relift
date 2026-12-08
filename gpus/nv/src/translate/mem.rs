@@ -199,6 +199,16 @@ impl Ctx {
             }
             _ => None,
         };
+        self.c0_pair = match (self.route, self.sum, a.reg, a.ureg) {
+            (None, None, Some((r, true)), None)
+                if self.stage == super::Stage::Compute && a.shift == 0 =>
+            {
+                self.tex
+                    .c0_pair((self.pc / 16) as usize, r)
+                    .map(|x| (x, a.offset))
+            }
+            _ => None,
+        };
         let mut parts = Vec::new();
         if let Some(u) = a.ureg {
             let lo = self.load_ureg(u);
@@ -233,6 +243,11 @@ impl Ctx {
         {
             return p;
         }
+        // a guest memory load through a built address its instruction did
+        // not bound (Ctx::note_load_range) may read anywhere
+        if !self.in_store && self.load_noted != Some(self.pc) {
+            self.iface.unranged_loads = true;
+        }
         if !self.host.bda {
             return self.segment_ptr(addr, ty);
         }
@@ -253,6 +268,13 @@ impl Ctx {
     /// base descriptor is recorded apart (`Interface::bound_stores`) and,
     /// where memory is mirrored, marks the pages of the bytes it writes.
     pub(crate) fn global_ptr_w(&mut self, addr: u32, ty: u32) -> u32 {
+        let was = std::mem::replace(&mut self.in_store, true);
+        let p = self.global_ptr_w_in(addr, ty);
+        self.in_store = was;
+        p
+    }
+
+    fn global_ptr_w_in(&mut self, addr: u32, ty: u32) -> u32 {
         if let Some(r) = self.route
             && let Some(p) = self.routed_ptr(r, addr, ty)
         {
@@ -327,6 +349,52 @@ impl Ctx {
             .and_modify(|e| *e = e.union(span))
             .or_insert(span);
         true
+    }
+
+    /// Notes the bytes a load through the address [`Self::global_address`]
+    /// just built reads, `[lo, hi]` past it (inclusive), in
+    /// [`super::Interface::load_ranges`] when the address is the c\[0\]
+    /// doubleword at a byte plus a constant, in
+    /// [`super::Interface::load_affine`] when it is a c\[0\] base plus an
+    /// offset affine in the ids, and otherwise that the program may read
+    /// anywhere. An access through a storage slot or compute base
+    /// descriptor needs no note: the binding bounds it.
+    pub(crate) fn note_load_range(&mut self, lo: i64, hi: i64) {
+        if self.route.is_some() {
+            return;
+        }
+        const SPAN: i64 = 0x7fff_0000;
+        let noted = match (self.c0_pair, self.affine) {
+            (Some((at, off)), _) if (-SPAN..SPAN).contains(&off) => {
+                let e = self
+                    .iface
+                    .load_ranges
+                    .entry(at)
+                    .or_insert((off + lo, off + hi));
+                e.0 = e.0.min(off + lo);
+                e.1 = e.1.max(off + hi);
+                true
+            }
+            (None, Some((a, off))) => {
+                match super::tex::affine::AffineSpan::of(&a, off + lo, off + hi) {
+                    Some((key, span)) => {
+                        self.iface
+                            .load_affine
+                            .entry(key)
+                            .and_modify(|e| *e = e.union(span))
+                            .or_insert(span);
+                        true
+                    }
+                    None => false,
+                }
+            }
+            _ => false,
+        };
+        if noted {
+            self.load_noted = Some(self.pc);
+        } else {
+            self.iface.unranged_loads = true;
+        }
     }
 
     /// Sets the bit of the page of `addr` in the written-page bitmap (see
@@ -502,6 +570,12 @@ fn ldg(c: &mut Ctx, i: &Inst) -> Res<()> {
     let d = Ctx::dst_reg(&i.ops[0])?;
     let a = addr_operand(i, 1)?;
     let addr = c.global_address(&a)?;
+    if m.size.sub() {
+        // the word holding the bytes, read whole
+        c.note_load_range(-3, 3);
+    } else {
+        c.note_load_range(0, 4 * i64::from(m.size.words()) - 1);
+    }
     let scope = c.access_scope(i, m.order);
     c.read_only.constant = m.order == Order::Constant;
     let vals = if m.size.sub() {
@@ -629,6 +703,11 @@ fn ldgsts(c: &mut Ctx, i: &Inst) -> Res<()> {
     let ga = parse_addr(gs, true)?;
     let sa = c.scratch_address(&da, 4 * n, scratch::Space::Shared)?;
     let mut ga_addr = c.global_address(&ga)?;
+    // .ZFILL reads the 16 bytes from the 16-byte aligned address below it
+    c.note_load_range(
+        if zfill { -15 } else { 0 },
+        if zfill { 15 } else { 4 * i64::from(n) - 1 },
+    );
     let pred = match i.ops.get(2) {
         Some(o) => Some(c.pred_operand(o)?),
         None => None,
