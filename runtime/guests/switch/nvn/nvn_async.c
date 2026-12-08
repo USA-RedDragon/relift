@@ -1764,6 +1764,14 @@ void nvn_async_wait_span(const char *proc, uint64_t lo, uint64_t hi, uint64_t ob
     /* the batches of the items finished before the call may still run on the device: they are waited for whole */
     uint64_t upto = 0, from = 0, fin0 = A.finished;
     if (A.running || A.head) {
+        /* registrations queued at the call may run before the state copy: their ids count from now */
+        for (const item *it = A.running ? A.running : A.head; w.tex && it; it = it == A.running ? A.head : it->next) {
+            uint32_t id;
+            uint64_t t;
+            int in;
+            if (it->cls == CLS_NONE && nvn_tex_reg_item(it->run, it->arg, &id, &t, &in, lo, hi) && in)
+                w.tbits[(id & 0xfffffu) >> 3] |= (uint8_t)(1u << (id & 7u));
+        }
         /* the queue states as the running item leaves them; the items after it are read against them */
         snap_want = true;
         A.waiters++;
