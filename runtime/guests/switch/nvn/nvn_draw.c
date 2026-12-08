@@ -5851,7 +5851,7 @@ static void dispatch_log(const module *m, const uint8_t *c0, const uint32_t grid
  * bindless handles. The waits then compute each dispatch's ranges as nvn_store_ranges does here.
  */
 static void span_learn_affine(const module *m, const nvn_gfx *st, const uint8_t *c0, uint32_t storage_at,
-                              uint32_t nssbo, const uint32_t block[3])
+                              uint32_t nssbo, const uint32_t block[3], bool v1)
 {
     const char *why = NULL;
 #define SPAN_NO(w)                                                                                                     \
@@ -5859,19 +5859,54 @@ static void span_learn_affine(const module *m, const nvn_gfx *st, const uint8_t 
         why = (w);                                                                                                     \
         goto out;                                                                                                      \
     } while (0)
-    if (!m->global_store || !m->store_ranged)
+    bool loads = false;
+    for (uint32_t i = 0; i < m->nrecs; i++)
+        loads |= m->recs[i].kind == NVN_IFACE_GLOBAL_MEMORY;
+    if ((!m->global_store && !loads) || (m->global_store && !m->store_ranged))
         return;
     if (m->pools || module_bindless(m))
         SPAN_NO("pool table or bindless");
-    for (uint32_t i = 0; i < m->nrecs; i++)
-        if (m->recs[i].kind == NVN_IFACE_GLOBAL_MEMORY)
-            SPAN_NO("built-address loads no record bounds");
-    uint32_t slot[4], n = 0;
+    if (!nvn_loads_ranged(m))
+        SPAN_NO("built-address loads no record bounds");
+    uint32_t slot[4], n = 0, nl = 0;
     nvn_iface_rec recs[20];
+    nvn_span_load ld[NVN_SPAN_LOADS];
     for (uint32_t i = 0; i < m->nrecs; i++) {
         const nvn_iface_rec *r = &m->recs[i];
         if (r->kind == NVN_IFACE_STORE_RANGE)
             SPAN_NO("a store range record");
+        if (r->kind == NVN_IFACE_LOAD_RANGE || (r->kind == NVN_IFACE_LOAD_AFFINE && !(r->bank >> 16))) {
+            /* a load from the c[0] word of a bound slot: a v1 table's compute uniform buffer row, or a storage slot */
+            uint32_t at = r->bank & 0xffffu;
+            bool affine = r->kind == NVN_IFACE_LOAD_AFFINE;
+            if (nl == NVN_SPAN_LOADS || at + 8 > NVN_BANK2_BYTES || (affine && i + 5 > m->nrecs))
+                SPAN_NO("too many load ranges or a short load entry");
+            nvn_span_load e = { .affine = affine, .lo = (int32_t)r->offset, .hi = (int32_t)r->spec };
+            uint64_t bound, base;
+            if (!affine && v1 && at >= NVN_V1_C0_UNIFORM && (at - NVN_V1_C0_UNIFORM) % 16u == 0 &&
+                (at - NVN_V1_C0_UNIFORM) / 16u < NVN_UBO_SLOTS) {
+                e.from = NVN_SPAN_LOAD_UBO;
+                e.slot = (uint8_t)((at - NVN_V1_C0_UNIFORM) / 16u);
+                bound = st->ubo[NVN_STAGE_COMPUTE][e.slot].addr;
+            } else if (at >= storage_at && (at - storage_at) % 16u == 0 && (at - storage_at) / 16u < nssbo) {
+                e.from = NVN_SPAN_LOAD_STORAGE;
+                e.slot = (uint8_t)((at - storage_at) / 16u);
+                bound = st->storage[e.slot].addr;
+            } else {
+                SPAN_NO("a load range not on a bound slot's address");
+            }
+            memcpy(&base, c0 + at, 8);
+            if (base != bound)
+                SPAN_NO("a load base word not the slot's bound address");
+            if (affine) {
+                for (uint32_t p = 1; p < 5; p++)
+                    if (m->recs[i + p].kind != NVN_IFACE_LOAD_AFFINE || m->recs[i + p].bank != (at | p << 16))
+                        SPAN_NO("a short load entry");
+                memcpy(e.recs, r, sizeof e.recs);
+            }
+            ld[nl++] = e;
+            continue;
+        }
         if (r->kind != NVN_IFACE_STORE_AFFINE || r->bank >> 16)
             continue;
         uint32_t at = r->bank & 0xffffu;
@@ -5890,13 +5925,14 @@ static void span_learn_affine(const module *m, const nvn_gfx *st, const uint8_t 
         memcpy(&recs[5 * n], r, 5 * sizeof *r);
         n++;
     }
-    if (n)
-        nvn_span_learn_affine(m->key, block, n, slot, recs);
+    if (n || nl)
+        nvn_span_learn_affine(m->key, block, n, slot, recs, nl, ld);
     else
         why = "no affine entries";
 out:
     if (nvn_why_on())
-        rl_log(RL_LOG_INFO, "nvn", "span-learn %.16s: %s", m->key, why ? why : "stores are affine from storage slots");
+        rl_log(RL_LOG_INFO, "nvn", "span-learn %.16s: %s (%u load ranges)", m->key,
+               why ? why : "stores are affine and loads ranged from bound slots", nl);
 #undef SPAN_NO
 }
 
@@ -5983,7 +6019,7 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
     if (!m->span_affine_learned) {
         m->span_affine_learned = true;
         /* the Switch 1 table fills every storage slot (nvn_compute_table_v1), whatever nssbo counts */
-        span_learn_affine(m, st, c0, storage_at, cl.gen == 1 ? NVN_STORAGE_SLOTS : nssbo, vals);
+        span_learn_affine(m, st, c0, storage_at, cl.gen == 1 ? NVN_STORAGE_SLOTS : nssbo, vals, cl.gen == 1);
     }
     map[3] = (VkSpecializationMapEntry){ NVN_SHARED_SPEC, 4 * 3, 4 };
     if (!nvn_compute_shared_words(ctlw - ctl, ctl, cl.shared, g.max_compute_shared, &vals[3]))
@@ -6114,6 +6150,14 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
         mirror_program(m, NVN_STAGE_COMPUTE);
         if (m->store_ranged && store_marked(m) && nvn_vk_wr_proof_on())
             store_ranges_proof(r, m, c0, &st->consts[NVN_STAGE_COMPUTE], dims);
+    }
+    if (nvn_span_on()) {
+        /* the span checks see what the ranged loads read, as they see the stores' ranges (store_ranges) */
+        uint64_t llo[16], lhi[16];
+        uint32_t nl = nvn_load_ranges(m, c0, NVN_BANK2_BYTES, dims, llo, lhi, 16);
+        for (uint32_t i = 0; nl != UINT32_MAX && i < nl; i++)
+            if (nvn_gpu_mapped(llo[i], lhi[i] - llo[i]))
+                nvn_span_touch(nvn_gpu_guest(llo[i]), lhi[i] - llo[i]);
     }
     pool_store_dispatch(st, m, c0, nssbo);
     if (nvn_pool_use_on())

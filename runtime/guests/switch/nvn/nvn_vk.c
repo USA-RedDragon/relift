@@ -11133,6 +11133,11 @@ uint64_t nvn_vk_span_storage(int qi, uint32_t slot)
     return slot < NVN_STORAGE_SLOTS ? span_snap[qi].st.storage[slot].addr : 0;
 }
 
+uint64_t nvn_vk_span_ubo(int qi, uint32_t slot)
+{
+    return slot < NVN_UBO_SLOTS ? span_snap[qi].st.ubo[NVN_STAGE_COMPUTE][slot].addr : 0;
+}
+
 const uint64_t *nvn_vk_span_rts(int qi, uint32_t *n)
 {
     *n = MAX_RT + 1;

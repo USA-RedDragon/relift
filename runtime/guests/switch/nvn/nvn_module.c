@@ -1086,7 +1086,7 @@ static int store_affine_range(const nvn_module *m, uint32_t i, const uint8_t *c0
     if (i + 5 > m->nrecs || !dims || (uint64_t)at + 8 > c0_size)
         return -1;
     for (uint32_t p = 1; p < 5; p++)
-        if (m->recs[i + p].kind != NVN_IFACE_STORE_AFFINE || m->recs[i + p].bank != (at | p << 16))
+        if (m->recs[i + p].kind != r->kind || m->recs[i + p].bank != (at | p << 16))
             return -1;
     uint64_t base;
     memcpy(&base, c0 + at, 8);
@@ -1134,6 +1134,92 @@ uint32_t nvn_store_ranges(const nvn_module *m, const uint8_t *c0, uint32_t c0_si
         hi[n++] = h;
     }
     return n;
+}
+
+bool nvn_loads_ranged(const nvn_module *m)
+{
+    for (uint32_t i = 0; i < m->nrecs; i++)
+        if (m->recs[i].kind == NVN_IFACE_GLOBAL_MEMORY && m->recs[i].bank != 1)
+            return false;
+    return true;
+}
+
+/** @brief [base + lo, base + hi + 1) into *l, *h; false when it wraps. */
+static bool span_of(uint64_t base, int64_t lo, int64_t hi, uint64_t *l, uint64_t *h)
+{
+    if (lo > hi)
+        return false;
+    uint64_t a = base + (uint64_t)lo, b = base + (uint64_t)hi + 1;
+    if ((lo < 0 && a > base) || (lo >= 0 && a < base) || b <= a)
+        return false;
+    *l = a;
+    *h = b;
+    return true;
+}
+
+uint32_t nvn_load_ranges(const nvn_module *m, const uint8_t *c0, uint32_t c0_size, const uint32_t *dims, uint64_t *lo,
+                         uint64_t *hi, uint32_t max)
+{
+    if (!nvn_loads_ranged(m))
+        return UINT32_MAX;
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < m->nrecs; i++) {
+        const nvn_iface_rec *r = &m->recs[i];
+        uint64_t l, h;
+        if (r->kind == NVN_IFACE_LOAD_AFFINE && r->bank >> 16 == 0) {
+            int got = store_affine_range(m, i, c0, c0_size, dims, &l, &h);
+            if (got < 0 || (got == 0 && n == max))
+                return UINT32_MAX;
+            if (got == 0) {
+                lo[n] = l;
+                hi[n++] = h;
+            }
+            continue;
+        }
+        if (r->kind != NVN_IFACE_LOAD_RANGE)
+            continue;
+        uint64_t base;
+        if (n == max || (uint64_t)r->bank + 8 > c0_size)
+            return UINT32_MAX;
+        memcpy(&base, c0 + r->bank, 8);
+        if (!span_of(base, (int32_t)r->offset, (int32_t)r->spec, &l, &h))
+            return UINT32_MAX;
+        lo[n] = l;
+        hi[n++] = h;
+    }
+    return n;
+}
+
+static bool hits(uint64_t l, uint64_t h, const uint64_t *lo, const uint64_t *hi, uint32_t n)
+{
+    for (uint32_t i = 0; i < n; i++)
+        if (l < hi[i] && lo[i] < h)
+            return true;
+    return false;
+}
+
+bool nvn_span_loads_clear(const nvn_span_load *ld, uint32_t nl, const uint64_t *ubo, uint32_t uknown,
+                          const uint64_t *ssbo, uint32_t sknown, const uint32_t dims[6], const uint64_t *lo,
+                          const uint64_t *hi, uint32_t n)
+{
+    for (uint32_t i = 0; i < nl; i++) {
+        const nvn_span_load *e = &ld[i];
+        bool ub = e->from == NVN_SPAN_LOAD_UBO;
+        if (ub ? e->slot >= NVN_UBO_SLOTS || !(uknown >> e->slot & 1u)
+               : e->slot >= NVN_STORAGE_SLOTS || !(sknown >> e->slot & 1u))
+            return false;
+        uint64_t base = ub ? ubo[e->slot] : ssbo[e->slot], l, h;
+        if (e->affine) {
+            if (ub || !dims)
+                return false;
+            int got = nvn_affine_range(e->recs, base, dims, &l, &h);
+            if (got < 0 || (got == 0 && hits(l, h, lo, hi, n)))
+                return false;
+        } else if (!span_of(base, e->lo, e->hi, &l, &h) || hits(l, h, lo, hi, n)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool nvn_cuda_shared_words(const nvn_module *m, uint32_t dynamic, uint32_t limit, uint32_t *words)

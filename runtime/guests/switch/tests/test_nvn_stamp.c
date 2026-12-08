@@ -210,7 +210,7 @@ TEST(nvn_tables_without_the_image_array_records_are_refused_by_name)
     rl_nvn_set_table_stamp("0123456789abcdef");
     CHECK(!nvn_shader_stamp_check(why, sizeof why));
     CHECK(strstr(why, "storage image array records") != NULL);
-    CHECK(strstr(why, "RLSPI004") != NULL);
+    CHECK(strstr(why, "RLSPI005") != NULL);
     /* RLSPI002 numbered the GS-compute and word-mask records alike: refused too. */
     f = fopen(path, "wb");
     CHECK(f && fwrite("RLSPI002\0\0\0\0", 1, 12, f) == 12);
@@ -225,6 +225,13 @@ TEST(nvn_tables_without_the_image_array_records_are_refused_by_name)
     why[0] = 0;
     CHECK(!nvn_shader_stamp_check(why, sizeof why));
     CHECK(strstr(why, "RLSPI003") != NULL && strstr(why, "affine store records") != NULL);
+    /* RLSPI004 has no load range records: its built-address readers would all count as reading anywhere. Refused. */
+    f = fopen(path, "wb");
+    CHECK(f && fwrite("RLSPI004\0\0\0\0", 1, 12, f) == 12);
+    CHECK(fclose(f) == 0);
+    why[0] = 0;
+    CHECK(!nvn_shader_stamp_check(why, sizeof why));
+    CHECK(strstr(why, "RLSPI004") != NULL && strstr(why, "load range records") != NULL);
     rl_nvn_set_table_stamp(NULL);
     unsetenv("RELIFT_NVN_TABLES");
     nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);

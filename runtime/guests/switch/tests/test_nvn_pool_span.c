@@ -337,3 +337,69 @@ TEST(nvn_pool_span_a_built_address_reader_is_wide)
     m.global_store = true;
     CHECK(nvn_span_module_wide(&m));
 }
+
+/* e446ca06's shape: a word of compute uniform buffer slot 7 at + 0x24, and 16 bytes per id from storage slot 0 */
+static void span_loads(nvn_span_load ld[2])
+{
+    memset(ld, 0, 2 * sizeof *ld);
+    ld[0] = (nvn_span_load){ .from = NVN_SPAN_LOAD_UBO, .slot = 7, .lo = 0x24, .hi = 0x27 };
+    const nvn_iface_rec a[5] = {
+        { NVN_IFACE_LOAD_AFFINE, 0x310u, 0x0u, 0x0u },   { NVN_IFACE_LOAD_AFFINE, 0x10310u, 0x0u, 0xfu },
+        { NVN_IFACE_LOAD_AFFINE, 0x20310u, 0x200u, 0x0u }, { NVN_IFACE_LOAD_AFFINE, 0x30310u, 0x0u, 0x10u },
+        { NVN_IFACE_LOAD_AFFINE, 0x40310u, 0x0u, 0x0u },
+    };
+    ld[1] = (nvn_span_load){ .from = NVN_SPAN_LOAD_STORAGE, .slot = 0, .affine = true };
+    memcpy(ld[1].recs, a, sizeof a);
+}
+
+TEST(nvn_pool_span_a_ranged_load_outside_the_span_is_not_waited_for)
+{
+    nvn_span_load ld[2];
+    span_loads(ld);
+    uint64_t ubo[NVN_UBO_SLOTS] = { 0 }, ssbo[NVN_STORAGE_SLOTS] = { 0 }, lo = SPAN_LO, hi = SPAN_HI;
+    ubo[7] = 0x900000;
+    ssbo[0] = 0x910000;
+    const uint32_t dims[6] = { 10, 1, 1, 32, 1, 1 };
+    CHECK(nvn_span_loads_clear(ld, 2, ubo, ~0u, ssbo, ~0u, dims, &lo, &hi, 1));
+}
+
+TEST(nvn_pool_span_a_ranged_load_inside_the_span_is_waited_for)
+{
+    nvn_span_load ld[2];
+    span_loads(ld);
+    uint64_t ubo[NVN_UBO_SLOTS] = { 0 }, ssbo[NVN_STORAGE_SLOTS] = { 0 }, lo = SPAN_LO, hi = SPAN_HI;
+    const uint32_t dims[6] = { 10, 1, 1, 32, 1, 1 };
+    /* the uniform buffer's word at + 0x24 is the span's first word; the bytes before it are not */
+    ubo[7] = SPAN_LO - 0x24;
+    ssbo[0] = 0x910000;
+    CHECK(!nvn_span_loads_clear(ld, 2, ubo, ~0u, ssbo, ~0u, dims, &lo, &hi, 1));
+    ubo[7] = SPAN_LO - 0x28;
+    CHECK(nvn_span_loads_clear(ld, 2, ubo, ~0u, ssbo, ~0u, dims, &lo, &hi, 1));
+    /* the affine entry's last element (320 of 16 bytes) ends in the span */
+    ssbo[0] = SPAN_LO - 320 * 16 + 1;
+    CHECK(!nvn_span_loads_clear(ld, 2, ubo, ~0u, ssbo, ~0u, dims, &lo, &hi, 1));
+}
+
+TEST(nvn_pool_span_a_load_whose_base_the_gpu_may_write_stays_wide)
+{
+    nvn_span_load ld[2];
+    span_loads(ld);
+    uint64_t ubo[NVN_UBO_SLOTS] = { 0 }, ssbo[NVN_STORAGE_SLOTS] = { 0 }, lo = SPAN_LO, hi = SPAN_HI;
+    ubo[7] = 0x900000;
+    ssbo[0] = 0x910000;
+    const uint32_t dims[6] = { 10, 1, 1, 32, 1, 1 };
+    /* after a deferred bind the slot's address is read at the replay from guest memory the GPU may write: unknown */
+    CHECK(!nvn_span_loads_clear(ld, 2, ubo, ~0u & ~(1u << 7), ssbo, ~0u, dims, &lo, &hi, 1));
+    CHECK(!nvn_span_loads_clear(ld, 2, ubo, ~0u, ssbo, ~0u & ~1u, dims, &lo, &hi, 1));
+    /* an indirect dispatch (counts in GPU memory): no affine range */
+    CHECK(!nvn_span_loads_clear(ld, 2, ubo, ~0u, ssbo, ~0u, NULL, &lo, &hi, 1));
+    /* a load the translator could not bound (a base loaded from memory, or a c[1] word): the program is wide */
+    nvn_iface_rec recs[1] = { { .kind = NVN_IFACE_GLOBAL_MEMORY, .bank = 0 } };
+    nvn_module m;
+    memset(&m, 0, sizeof m);
+    m.recs = recs;
+    m.nrecs = 1;
+    CHECK(!nvn_loads_ranged(&m));
+    recs[0].bank = 1;
+    CHECK(nvn_loads_ranged(&m));
+}

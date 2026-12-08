@@ -1216,6 +1216,9 @@ static struct {
     uint64_t k;
     uint32_t block[3], n, slot[4];
     nvn_iface_rec recs[4][5];
+    /** @brief Its built-address loads (nvn_span_loads_clear). */
+    uint32_t nl;
+    nvn_span_load ld[NVN_SPAN_LOADS];
 } AFF[AFFINE_CAP];
 static uint32_t AFF_N;
 
@@ -1272,9 +1275,9 @@ void nvn_span_learn_tex(const char *key, bool tex_wide)
 }
 
 void nvn_span_learn_affine(const char *key, const uint32_t block[3], uint32_t n, const uint32_t *slot,
-                           const nvn_iface_rec *recs)
+                           const nvn_iface_rec *recs, uint32_t nl, const nvn_span_load *loads)
 {
-    if (!key || n > 4)
+    if (!key || n > 4 || nl > NVN_SPAN_LOADS)
         return;
     uint64_t k = key16(key);
     pthread_mutex_lock(&LRN.mu);
@@ -1289,6 +1292,9 @@ void nvn_span_learn_affine(const char *key, const uint32_t block[3], uint32_t n,
             AFF[i].slot[e] = slot[e];
             memcpy(AFF[i].recs[e], recs + 5 * e, sizeof AFF[i].recs[e]);
         }
+        AFF[i].nl = nl;
+        if (nl)
+            memcpy(AFF[i].ld, loads, nl * sizeof *loads);
         __atomic_store_n(&AFF_N, AFF_N + 1, __ATOMIC_RELEASE);
     }
     pthread_mutex_unlock(&LRN.mu);
@@ -1388,6 +1394,9 @@ typedef struct walk_q {
     /** @brief The compute storage slots' addresses, for affine stores; sknown bit k: slot k's address is known. */
     uint64_t saddr[NVN_STORAGE_SLOTS];
     uint32_t sknown;
+    /** @brief The compute uniform buffer slots' addresses, for ranged loads; uknown as sknown. */
+    uint64_t uaddr[NVN_UBO_SLOTS];
+    uint32_t uknown;
 } walk_q;
 
 typedef struct walk {
@@ -1440,6 +1449,10 @@ static bool affine_clear(walk *w, const walk_q *q, const char *key, const nvn_cm
             if (got < 0 || (got == 0 && rng_hits(w, l, h)))
                 return false;
         }
+        /* its loads through built addresses, from the slots bound at the dispatch */
+        if (!nvn_span_loads_clear(AFF[i].ld, AFF[i].nl, q->uaddr, q->uknown, q->saddr, q->sknown, dims, w->lo, w->hi,
+                                  w->n))
+            return false;
         w->affine_clear++;
         return true;
     }
@@ -1518,6 +1531,7 @@ static walk_q *walk_queue(walk *w, uint64_t queue)
     memset(q, 0, sizeof *q);
     q->queue = queue;
     q->sknown = (uint32_t)((1ull << NVN_STORAGE_SLOTS) - 1);
+    q->uknown = (uint32_t)((1ull << NVN_UBO_SLOTS) - 1);
     int qi = nvn_vk_span_queue(queue);
     if (qi < 0) {
         /* a queue the replay has not run yet: its state is the initial one, which names nothing */
@@ -1533,6 +1547,8 @@ static walk_q *walk_queue(walk *w, uint64_t queue)
     }
     for (uint32_t k = 0; k < NVN_STORAGE_SLOTS; k++)
         q->saddr[k] = nvn_vk_span_storage(qi, k);
+    for (uint32_t k = 0; k < NVN_UBO_SLOTS; k++)
+        q->uaddr[k] = nvn_vk_span_ubo(qi, k);
     if (w->tex) {
         uint32_t n;
         const uint64_t *rt = nvn_vk_span_rts(qi, &n);
@@ -1604,6 +1620,22 @@ static int walk_submit(walk *w, const item *it)
             }
         } else if (e->op == NVN_CMD_BIND_STORAGE_BUFFERS_DEFERRED && e->x[1] == NVN_STAGE_COMPUTE) {
             q->sknown = 0; /* the array is read at the replay */
+        } else if (e->op == NVN_CMD_BIND_UNIFORM_BUFFER && e->x[1] == NVN_STAGE_COMPUTE && e->x[2] < NVN_UBO_SLOTS) {
+            q->uaddr[e->x[2]] = e->x[3];
+            q->uknown |= 1u << e->x[2];
+        } else if (e->op == NVN_CMD_BIND_UNIFORM_BUFFERS && e->x[1] == NVN_STAGE_COMPUTE) {
+            uint32_t first = (uint32_t)e->x[2], cnt = (uint32_t)e->x[3];
+            const uint8_t *v = nvn_cmd_bytes(items[i].s, e->x[4]);
+            for (uint32_t k = 0; k < cnt && first + k < NVN_UBO_SLOTS; k++) {
+                if (v) {
+                    memcpy(&q->uaddr[first + k], v + 16u * k, 8);
+                    q->uknown |= 1u << (first + k);
+                } else {
+                    q->uknown &= ~(1u << (first + k));
+                }
+            }
+        } else if (e->op == NVN_CMD_BIND_UNIFORM_BUFFERS_DEFERRED && e->x[1] == NVN_STAGE_COMPUTE) {
+            q->uknown = 0; /* the array is read at the replay, from guest memory the GPU may write */
         }
         if (w->tex) {
             /* texture storage is reached only through texture ids and objects the commands name */

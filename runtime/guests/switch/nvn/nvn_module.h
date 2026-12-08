@@ -329,6 +329,45 @@ int nvn_affine_range(const nvn_iface_rec *r, uint64_t base, const uint32_t *dims
  * every such store (store_ranged), a record reads a bank other than c[0] and c[1] or past its end, an affine entry
  * has no dims or its 32-bit offset could wrap at these dims, a range wraps, or there are more than max.
  */
+/** @brief Whether every load m makes through a built address has a NVN_IFACE_LOAD_RANGE or NVN_IFACE_LOAD_AFFINE
+ * record (its NVN_IFACE_GLOBAL_MEMORY record's bank is 1, or it has none). */
+bool nvn_loads_ranged(const nvn_module *m);
+/**
+ * @brief The GPU address ranges [lo[i], hi[i]) m's loads through built addresses read at a dispatch whose c[0] is c0
+ * (c0_size bytes) and whose workgroup counts and size are dims (NULL when not known), from its NVN_IFACE_LOAD_RANGE
+ * and NVN_IFACE_LOAD_AFFINE records; the count, at most max. UINT32_MAX when the records do not hold every such load
+ * (nvn_loads_ranged), a record is past c0, an affine entry has no dims or could wrap, a range wraps, or there are
+ * more than max.
+ */
+uint32_t nvn_load_ranges(const nvn_module *m, const uint8_t *c0, uint32_t c0_size, const uint32_t *dims, uint64_t *lo,
+                         uint64_t *hi, uint32_t max);
+/** @brief Where a compute program's ranged load takes its base: a compute uniform buffer slot's bound address, or a
+ * storage slot's (nvn_span_load.from). */
+#define NVN_SPAN_LOAD_UBO 0u
+#define NVN_SPAN_LOAD_STORAGE 1u
+/**
+ * @brief A load range of a compute program for the pool span waits: the bound address of slot slot (from: UBO or
+ * storage) plus [lo, hi] (inclusive), or, for an affine entry (affine), recs (its five NVN_IFACE_LOAD_AFFINE records)
+ * from the storage slot's address.
+ */
+typedef struct nvn_span_load {
+    uint8_t from, slot;
+    bool affine;
+    int64_t lo, hi;
+    nvn_iface_rec recs[5];
+} nvn_span_load;
+/** @brief Most load ranges the pool span waits keep per program; a program with more is wide. */
+#define NVN_SPAN_LOADS 16u
+/**
+ * @brief Whether a dispatch (workgroup counts and size dims) of a program with the nl load ranges ld reads nothing in
+ * the n ranges [lo[i], hi[i]), from the compute uniform buffer addresses ubo (bit k of uknown: slot k is known) and
+ * storage addresses ssbo (sknown) bound at it. False when a slot an entry needs is not known (a deferred bind reads
+ * its array from guest memory at the replay, which the GPU may write), a range cannot be computed, or one reaches the
+ * span.
+ */
+bool nvn_span_loads_clear(const nvn_span_load *ld, uint32_t nl, const uint64_t *ubo, uint32_t uknown,
+                          const uint64_t *ssbo, uint32_t sknown, const uint32_t dims[6], const uint64_t *lo,
+                          const uint64_t *hi, uint32_t n);
 uint32_t nvn_store_ranges(const nvn_module *m, const uint8_t *c0, uint32_t c0_size, const uint8_t *c1,
                           uint32_t c1_size, const uint32_t *dims, uint64_t *lo, uint64_t *hi, uint32_t max);
 /**
