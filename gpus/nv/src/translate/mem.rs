@@ -231,6 +231,9 @@ impl Ctx {
         for &p in &parts[1..] {
             acc = self.addr_add(acc, p);
         }
+        if self.pos_capture && self.route.is_none() {
+            acc = self.poscap_remap(acc);
+        }
         Ok(acc)
     }
 
@@ -268,6 +271,9 @@ impl Ctx {
     /// base descriptor is recorded apart (`Interface::bound_stores`) and,
     /// where memory is mirrored, marks the pages of the bytes it writes.
     pub(crate) fn global_ptr_w(&mut self, addr: u32, ty: u32) -> u32 {
+        if self.pos_capture {
+            return self.poscap_sink(ty);
+        }
         let was = std::mem::replace(&mut self.in_store, true);
         let p = self.global_ptr_w_in(addr, ty);
         self.in_store = was;

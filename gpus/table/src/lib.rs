@@ -706,7 +706,21 @@ impl Translator {
         gs_input: Option<GsInput>,
         stash: bool,
     ) -> Result<(Vec<u32>, Interface), String> {
+        self.raw_full(key, code, gs_input, stash, false)
+    }
+
+    /// As [`Translator::raw_opts`], with `pos_capture` the vertex
+    /// program's position capture variant (`Options::pos_capture`).
+    fn raw_full(
+        &self,
+        key: [u8; 32],
+        code: Vec<u8>,
+        gs_input: Option<GsInput>,
+        stash: bool,
+        pos_capture: bool,
+    ) -> Result<(Vec<u32>, Interface), String> {
         let mut options = Options {
+            pos_capture,
             math: self.math,
             trace: self.trace.as_ref().and_then(|t| t.of(&key)),
             xfb: self.xfb.get(&key).cloned(),
@@ -748,6 +762,19 @@ impl Translator {
         {
             variants.push((
                 lead_key(VS_STASH, &key),
+                compress(&w)?,
+                w.len() as u32,
+                records(&i),
+            ));
+        }
+        // per-object motion reruns a vertex program as its position
+        // capture variant; a program it cannot capture exactly has none
+        if self.host.bda
+            && is_stage(&code, 1)
+            && let Ok((w, i)) = self.raw_full(key, code.clone(), None, false, true)
+        {
+            variants.push((
+                lead_key(VS_POSCAP, &key),
                 compress(&w)?,
                 w.len() as u32,
                 records(&i),
@@ -810,6 +837,10 @@ impl Translator {
 /// is the SHA-256 of, ahead of the program's key (the runtime makes it
 /// alike, nvn_shader_helper_key).
 const VS_STASH: &[u8] = b"relift vs stash";
+/// What the key of a vertex program's position capture variant (for
+/// per-object motion, `Options::pos_capture`) is the SHA-256 of, ahead of
+/// the program's key.
+pub const VS_POSCAP: &[u8] = b"relift vs poscap";
 /// What the key of the vertex program that draws a geometry program's
 /// rasterized output is the SHA-256 of, ahead of the program's key.
 const GS_PASS: &[u8] = b"relift gs pass";
@@ -1473,6 +1504,20 @@ pub(crate) mod tests {
         assert_eq!(ours, theirs);
         i.unranged_loads = true;
         assert!(records(&i).contains(&[RECORD_GLOBAL_MEMORY, 0, 0, 0]));
+    }
+
+    /// The runtime finds a vertex program's position capture variant at
+    /// the SHA-256 of "relift vs poscap" and the program's key.
+    #[test]
+    fn a_vertex_programs_position_capture_variant_has_its_key() {
+        let key: [u8; 32] = std::array::from_fn(|i| i as u8);
+        let mut b = b"relift vs poscap".to_vec();
+        b.extend_from_slice(&key);
+        assert_eq!(super::lead_key(super::VS_POSCAP, &key), super::sha256(&b));
+        assert_ne!(
+            super::lead_key(super::VS_POSCAP, &key),
+            super::lead_key(super::VS_STASH, &key)
+        );
     }
 
     #[test]
