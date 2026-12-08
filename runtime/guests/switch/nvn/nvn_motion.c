@@ -94,8 +94,12 @@ static struct {
      * call (then the game's own motion serves, and this file makes none). */
     uint64_t own_fields;
     bool upscaler_fields;
+    /** @brief RELIFT_NVN_MOTION_LOG was read (log_read) and its level (nvn_motion_log_level: 0 off). */
+    bool log_read;
     int log;
 } M;
+
+int nvn_motion_log_level(const char *env) { return env && *env && strcmp(env, "0") ? 1 : 0; }
 
 static double now_s(void)
 {
@@ -571,9 +575,10 @@ void nvn_motion_present(replay *r)
         M.color = M.depth = NULL;
         return;
     }
-    if (M.log == 0) {
+    if (!M.log_read) {
+        M.log_read = true;
         const char *e = getenv("RELIFT_NVN_MOTION_LOG");
-        M.log = e && *e && strcmp(e, "0") ? 1 : -1;
+        M.log = nvn_motion_log_level(e);
         const char *d = getenv("RELIFT_NVN_MOTION_DUMP");
         if (d && *d)
             snprintf(M.dump, sizeof M.dump, "%s", d);
