@@ -806,6 +806,33 @@ pub fn host(settings: &Settings) -> Result<Target, BoxError> {
     Ok(t)
 }
 
+/// The CPU a build.ninja was compiled for: the choice whose compiler name is
+/// its first `-march=` / `-mcpu=`, `this-computer` when it carries the
+/// native tag, else that compiler name itself. `None` when it names none.
+#[must_use]
+pub fn infer(ninja: &str, arch: Arch) -> Option<String> {
+    let line = ninja
+        .lines()
+        .find(|l| l.contains("-march=") || l.contains("-mcpu="))?;
+    if line.contains("-DRL_NATIVE_CPU=") {
+        return Some(THIS_COMPUTER.into());
+    }
+    let name = line.split_whitespace().find_map(|w| {
+        w.strip_prefix("-march=")
+            .or_else(|| w.strip_prefix("-mcpu="))
+    })?;
+    let pick = |c: &Choice| match arch {
+        Arch::X86_64 => c.x86_64,
+        Arch::Aarch64 => c.aarch64,
+    };
+    Some(
+        CHOICES
+            .iter()
+            .find(|c| c.key != THIS_COMPUTER && pick(c) == Some(name))
+            .map_or_else(|| name.to_string(), |c| c.key.to_string()),
+    )
+}
+
 /// The file in a project's host build folder that remembers the CPU of its
 /// last build.
 const STICKY: &str = "cpu";
@@ -834,7 +861,11 @@ pub fn sticky(
     let old = std::fs::read_to_string(&file)
         .ok()
         .map(|t| t.trim().to_string())
-        .filter(|t| !t.is_empty());
+        .filter(|t| !t.is_empty())
+        .or_else(|| {
+            let text = std::fs::read_to_string(out.join("build.ninja")).ok()?;
+            infer(&text, Arch::host()?)
+        });
     let (cpu, note) = match old {
         Some(o) if !explicit && is_default(requested) => (o, None),
         Some(o) if o != requested.trim() && !(is_default(&o) && is_default(requested)) => (
@@ -1243,6 +1274,35 @@ mod tests {
         assert!(n.unwrap().contains("was modern-pc"));
         let (c, _) = sticky(&d, THIS_COMPUTER, true).unwrap();
         assert_eq!(c, THIS_COMPUTER, "an explicit default resets it");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_project_without_a_cpu_file_keeps_the_target_its_build_used() {
+        let d = std::env::temp_dir().join(format!("relift-infer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        // The build's flag names the target in the host architecture's terms, as sticky reads it.
+        let (key, flag) = match Arch::host().unwrap() {
+            Arch::X86_64 => ("modern-pc", "-march=x86-64-v3 -mcx16"),
+            Arch::Aarch64 => ("apple-silicon", "-mcpu=apple-m1"),
+        };
+        relift_cache::write_if_changed(
+            &d.join("build.ninja"),
+            format!("build a.o: cc a.c\n  flags = -std=c11 -Os {flag}\n").as_bytes(),
+        )
+        .unwrap();
+        let (c, n) = sticky(&d, THIS_COMPUTER, false).unwrap();
+        assert_eq!((c.as_str(), n), (key, None));
+        assert_eq!(std::fs::read_to_string(d.join("cpu")).unwrap().trim(), key);
+        assert_eq!(
+            infer(
+                "x\n  flags = -march=znver4 -DRL_NATIVE_CPU=znver4_ab",
+                Arch::X86_64
+            )
+            .as_deref(),
+            Some(THIS_COMPUTER)
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 }
