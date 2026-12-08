@@ -841,7 +841,7 @@ typedef struct span_chk {
     uint64_t lo, hi, from, upto, present;
     bool partial;
     uint32_t items, submits, hits, wide, wide_table, wide_store, wide_bindless;
-    uint64_t first_seq, first_addr;
+    uint64_t first_seq, first_addr, last_wide_seq;
     const char *first_entry;
     uint32_t first_op;
 } span_chk;
@@ -870,6 +870,10 @@ static _Thread_local int t_chk = -1;
 static _Thread_local uint32_t t_touch, t_op, t_first_op[SC_MAX];
 static _Thread_local uint64_t t_first_addr[SC_MAX];
 static _Thread_local uint8_t t_wide;
+static _Thread_local bool t_ranged;
+static _Atomic uint64_t sc_ranged;
+
+void nvn_span_store_ranged(void) { t_ranged = true; }
 
 bool nvn_span_on(void)
 {
@@ -886,6 +890,11 @@ void nvn_span_wide(bool table, bool store, bool bindless)
 {
     if (sc_on <= 0 || !t_worker)
         return;
+    if (store && t_ranged) {
+        store = false;
+        atomic_fetch_add_explicit(&sc_ranged, 1, memory_order_relaxed);
+    }
+    t_ranged = false;
     t_wide |= (uint8_t)((table ? 1u : 0u) | (store ? 2u : 0u) | (bindless ? 4u : 0u));
 }
 
@@ -931,6 +940,8 @@ void nvn_span_item_done(uint64_t seq, const char *entry)
         s->items++;
         s->submits += submit;
         s->wide += t_wide != 0;
+        if (t_wide)
+            s->last_wide_seq = seq;
         s->wide_table += (t_wide & 1) != 0;
         s->wide_store += (t_wide & 2) != 0;
         s->wide_bindless += (t_wide & 4) != 0;
@@ -995,6 +1006,10 @@ void nvn_span_check_end(void)
     sc_last_set = true;
     atomic_fetch_sub_explicit(&SC.active, 1, memory_order_release);
     pthread_mutex_unlock(&SC.mu);
+    char lastw[64] = "";
+    if (s.last_wide_seq)
+        snprintf(lastw, sizeof lastw, ", last wide item %llu of %u", (unsigned long long)(s.last_wide_seq - s.from + 1),
+                 s.items);
     char first[200] = "none";
     if (s.first_seq)
         snprintf(first, sizeof first, "item %llu of %u (seq %llu, %s) cmd %s at 0x%llx",
@@ -1002,10 +1017,10 @@ void nvn_span_check_end(void)
                  s.first_entry ? s.first_entry : "other", nvn_cmd_name(s.first_op), (unsigned long long)s.first_addr);
     rl_log(RL_LOG_INFO, "nvn",
            "span-check present %llu: %s [0x%llx,0x%llx) waited for %u items (%u submits, seq %llu..%llu%s): touched by "
-           "%u, first %s; wide %u (table %u, store %u, bindless %u)",
+           "%u, first %s; wide %u (table %u, store %u, bindless %u)%s",
            (unsigned long long)s.present, s.proc, (unsigned long long)s.lo, (unsigned long long)s.hi, s.items, s.submits,
            (unsigned long long)s.from, (unsigned long long)s.upto, s.partial ? ", first one running at the call" : "",
-           s.hits, first, s.wide, s.wide_table, s.wide_store, s.wide_bindless);
+           s.hits, first, s.wide, s.wide_table, s.wide_store, s.wide_bindless, lastw);
 }
 
 void nvn_span_present(uint64_t present)
@@ -1019,7 +1034,8 @@ void nvn_span_present(uint64_t present)
     pthread_mutex_unlock(&SC.mu);
     rl_log(RL_LOG_INFO, "nvn",
            "span-use present %llu: submits %llu, named %llu, wide %llu (table %llu, store %llu, bindless %llu); %llu "
-           "addresses resolved",
+           "addresses resolved, %llu built-address stores bounded by their records",
            (unsigned long long)present, (unsigned long long)n, (unsigned long long)(n - w), (unsigned long long)w,
-           (unsigned long long)t, (unsigned long long)st, (unsigned long long)b, (unsigned long long)touches);
+           (unsigned long long)t, (unsigned long long)st, (unsigned long long)b, (unsigned long long)touches,
+           (unsigned long long)atomic_exchange_explicit(&sc_ranged, 0, memory_order_relaxed));
 }
