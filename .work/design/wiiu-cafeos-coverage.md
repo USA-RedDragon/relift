@@ -108,8 +108,12 @@ IMPLEMENTED_BEGIN
 - `GX2RSetAttributeBuffer`
 - `GX2RUnlockBufferEx`
 - `GX2ResetGPU`
+- `GX2SetBlendConstantColor`
+- `GX2SetBlendControl`
 - `GX2SetColorBuffer`
+- `GX2SetColorControl`
 - `GX2SetContextState`
+- `GX2SetCullOnlyControl`
 - `GX2SetDRCBuffer`
 - `GX2SetDRCEnable`
 - `GX2SetDRCScale`
