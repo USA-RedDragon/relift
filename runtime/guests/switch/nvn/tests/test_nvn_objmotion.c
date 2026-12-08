@@ -279,6 +279,53 @@ TEST(objmotion_field_made_after_its_present_gets_that_frames_pairs)
     free(before);
     nvn_objmotion_frame_end();
 }
+/* nvn_motion.c's order of one frame in Scarlet (W16b/W16c counters): the scene's draws, the scene ends at a colour
+ * target change (its field due), the characters are drawn into another colour target over the same depth (captured),
+ * then the present. The field must get every capture of the frame, whichever side of the scene's end it came. */
+static uint32_t field_at(uint64_t gen)
+{
+    uint32_t s, sb, *before = NULL, n = nvn_objmotion_field_pairs(gen, &s, &sb, &before);
+    free(before);
+    return n;
+}
+
+TEST(objmotion_captures_after_the_colour_target_change_still_get_paired)
+{
+    rl_drawkey ground = { .vbuf = 0x3000, .program = 0xc, .count = 300 };
+    rl_drawkey player = { .vbuf = 0x4000, .program = 0xd, .count = 900 };
+    uint32_t got = 0;
+    for (int fr = 0; fr < 2; fr++) {
+        uint64_t gen = nvn_objmotion_gen();
+        CHECK_EQ(nvn_objmotion_file(&ground), 0u);
+        /* end_scene: the field is due; made now only when not deferred (the camera-only path) */
+        bool made = false;
+        if (!nvn_objmotion_field_defer(gen)) {
+            got = field_at(gen);
+            made = true;
+        }
+        CHECK_EQ(nvn_objmotion_file(&player), 1u); /* the characters, after the colour target changed */
+        /* nvn_motion_present: object motion's frame ends, then the deferred field is made */
+        nvn_objmotion_frame_end();
+        uint64_t due = ~0ull;
+        if (nvn_objmotion_field_due(&due)) {
+            CHECK_EQ(due, gen);
+            CHECK(!made);
+            got = field_at(due);
+        }
+        CHECK(!nvn_objmotion_field_due(&due)); /* once */
+    }
+    /* the second frame's field pairs both draws, the player included */
+    CHECK_EQ(got, 2u);
+    uint32_t s, sb, *before = NULL;
+    CHECK_EQ(nvn_objmotion_field_pairs(nvn_objmotion_gen() - 1, &s, &sb, &before), 2u);
+    if (before) {
+        CHECK_EQ(before[0], 0u);
+        CHECK_EQ(before[1], 1u);
+    }
+    free(before);
+    nvn_objmotion_frame_end();
+}
+
 /* A block holding the found camera transposed times an unchanged matrix (cam^T K: the layout W14's bank 5 row 8
  * kept, K equal to 1e-11 each frame) is camera motion; the same block with K changed is not. */
 TEST(objmotion_camera_explains_a_block_with_the_camera_transposed)
