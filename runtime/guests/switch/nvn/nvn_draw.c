@@ -513,6 +513,8 @@ static module *module_keyed(replay *r, uint64_t code, int stage, const char key[
 static bool module_bindless(const module *m);
 
 /** @brief Tells the pool span waits, once per module, whether it reaches memory without an address it is bound. */
+static void span_learn_as(const module *m, const char *key);
+
 static inline void span_learn(module *m)
 {
     if (m && !m->span_learned) {
@@ -526,6 +528,24 @@ static inline void span_learn(module *m)
             tex_wide = m->recs[i].kind == NVN_IFACE_TEXTURE && (m->recs[i].bank & 0xffu) != 2;
         nvn_span_learn_tex(m->key, tex_wide);
     }
+}
+
+/**
+ * @brief Learns m for the program key key as well, when the module table gave a module of another key (a variant):
+ * the pool span waits look modules up by the key SetShaders kept, not the variant's.
+ */
+static void span_learn_as(const module *m, const char *key)
+{
+    if (!m || !key || !strncmp(m->key, key, 16))
+        return;
+    bool wide = m->pools || m->global_store || module_bindless(m);
+    nvn_span_learn(key, wide);
+    bool tex_wide = module_bindless(m) || m->register_handles;
+    for (uint32_t i = 0; i < m->nrecs && !tex_wide; i++)
+        tex_wide = m->recs[i].kind == NVN_IFACE_TEXTURE && (m->recs[i].bank & 0xffu) != 2;
+    nvn_span_learn_tex(key, tex_wide);
+    if (nvn_why_on())
+        rl_log(RL_LOG_INFO, "nvn", "span-learn %.16s as module %.16s: %s", key, m->key, wide ? "wide" : "narrow");
 }
 
 #define MODULE_MEMO 64u
@@ -642,6 +662,7 @@ static module *module_keyed(replay *r, uint64_t code, int stage, const char key[
             snprintf(why, sizeof why, "program %s is not in the build's shader table, and %s", key, xwhy);
     }
     if (m) {
+        span_learn_as(m, key);
         memcpy(last[ls].key, key, 65);
         last[ls].m = m;
         if (memo) {

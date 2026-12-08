@@ -3,6 +3,7 @@
  * @brief Shader modules of translated programs (see nvn_module.h).
  */
 #include "nvn_module.h"
+#include "nvn_async.h"
 #include "nvn_pipe.h"
 #include "nvn_priv.h"
 #include "spirvval.h"
@@ -819,6 +820,16 @@ nvn_module *nvn_module_get(const char key[65], int stage, char *why, size_t why_
         free(m);
         why_set(why, why_n, "vkCreateShaderModule failed for %s", key);
         return NULL;
+    }
+    /* the pool span waits learn every module where it is made: a draw whose pipeline is cached takes no module_keyed */
+    {
+        bool bindless = false, tex_wide = m->register_handles;
+        for (uint32_t i = 0; i < m->nrecs; i++) {
+            bindless |= m->recs[i].kind == NVN_IFACE_BINDLESS;
+            tex_wide |= m->recs[i].kind == NVN_IFACE_TEXTURE && (m->recs[i].bank & 0xffu) != 2;
+        }
+        nvn_span_learn(key, m->pools || m->global_store || bindless);
+        nvn_span_learn_tex(key, tex_wide || bindless);
     }
     pthread_mutex_lock(&g_lock);
     have = find_locked(key, stage);
