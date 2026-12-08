@@ -518,6 +518,9 @@ static inline void span_learn(module *m)
     if (m && !m->span_learned) {
         m->span_learned = true;
         nvn_span_learn(m->key, m->pools || m->global_store || module_bindless(m));
+        if (nvn_why_on() && (m->pools || m->global_store || module_bindless(m)))
+            rl_log(RL_LOG_INFO, "nvn", "span-learn %.16s: wide (pool table %d, built-address stores %d, bindless %d)",
+                   m->key, (int)m->pools, (int)m->global_store, (int)module_bindless(m));
         bool tex_wide = module_bindless(m) || m->register_handles;
         for (uint32_t i = 0; i < m->nrecs && !tex_wide; i++)
             tex_wide = m->recs[i].kind == NVN_IFACE_TEXTURE && (m->recs[i].bank & 0xffu) != 2;
@@ -5829,34 +5832,48 @@ static void dispatch_log(const module *m, const uint8_t *c0, const uint32_t grid
 static void span_learn_affine(const module *m, const nvn_gfx *st, const uint8_t *c0, uint32_t storage_at,
                               uint32_t nssbo, const uint32_t block[3])
 {
-    if (!m->global_store || !m->store_ranged || m->pools || module_bindless(m))
+    const char *why = NULL;
+#define SPAN_NO(w)                                                                                                     \
+    do {                                                                                                               \
+        why = (w);                                                                                                     \
+        goto out;                                                                                                      \
+    } while (0)
+    if (!m->global_store || !m->store_ranged)
         return;
+    if (m->pools || module_bindless(m))
+        SPAN_NO("pool table or bindless");
     uint32_t slot[4], n = 0;
     nvn_iface_rec recs[20];
     for (uint32_t i = 0; i < m->nrecs; i++) {
         const nvn_iface_rec *r = &m->recs[i];
         if (r->kind == NVN_IFACE_STORE_RANGE)
-            return;
+            SPAN_NO("a store range record");
         if (r->kind != NVN_IFACE_STORE_AFFINE || r->bank >> 16)
             continue;
         uint32_t at = r->bank & 0xffffu;
         if (n == 4 || i + 5 > m->nrecs || at < storage_at || (at - storage_at) % 16u || (at - storage_at) / 16u >= nssbo ||
             at + 8 > NVN_BANK2_BYTES)
-            return;
+            SPAN_NO("an entry not on a storage slot");
         uint32_t k = (at - storage_at) / 16u;
         uint64_t base;
         memcpy(&base, c0 + at, 8);
         if (base != st->storage[k].addr)
-            return;
+            SPAN_NO("a base word not the slot's bound address");
         for (uint32_t p = 1; p < 5; p++)
             if (m->recs[i + p].kind != NVN_IFACE_STORE_AFFINE || m->recs[i + p].bank != (at | p << 16))
-                return;
+                SPAN_NO("a short entry");
         slot[n] = k;
         memcpy(&recs[5 * n], r, 5 * sizeof *r);
         n++;
     }
     if (n)
         nvn_span_learn_affine(m->key, block, n, slot, recs);
+    else
+        why = "no affine entries";
+out:
+    if (nvn_why_on())
+        rl_log(RL_LOG_INFO, "nvn", "span-learn %.16s: %s", m->key, why ? why : "stores are affine from storage slots");
+#undef SPAN_NO
 }
 
 static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer ibuf, VkDeviceSize ioff)
@@ -5941,7 +5958,8 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
     const uint32_t dims_v[6] = { x, y, z, vals[0], vals[1], vals[2] }, *dims = ibuf ? NULL : dims_v;
     if (!m->span_affine_learned) {
         m->span_affine_learned = true;
-        span_learn_affine(m, st, c0, storage_at, nssbo, vals);
+        /* the Switch 1 table fills every storage slot (nvn_compute_table_v1), whatever nssbo counts */
+        span_learn_affine(m, st, c0, storage_at, cl.gen == 1 ? NVN_STORAGE_SLOTS : nssbo, vals);
     }
     map[3] = (VkSpecializationMapEntry){ NVN_SHARED_SPEC, 4 * 3, 4 };
     if (!nvn_compute_shared_words(ctlw - ctl, ctl, cl.shared, g.max_compute_shared, &vals[3]))
