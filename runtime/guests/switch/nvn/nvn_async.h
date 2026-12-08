@@ -250,6 +250,16 @@ typedef struct nvn_span_wait {
     const char *entry;
     /** @brief The batch the device must finish before the span's pages go (0: none in flight). */
     uint64_t vk;
+    /** @brief Where the replay wait went (ms): the item running at the call, the items after it up to the one waited
+     * for (their own run time on the render thread), and the rest (the render thread between items). */
+    double total_ms, running_ms, items_ms, gap_ms;
+    /** @brief The three longest items waited for: entry, run ms, place in the queue (1 = first after the running one),
+     * commands (submits). */
+    struct {
+        const char *entry;
+        double ms;
+        uint32_t pos, cmds;
+    } top[3];
 } nvn_span_wait;
 /**
  * @brief Waits for the items that may reach guest [lo, hi) (pool object obj) to finish replay. Fills out; when
