@@ -9,7 +9,8 @@ pub use relift_liftcache::outlines::{key, read, superset_key, write};
 use crate::import::BoxError;
 
 /// The key of every cache that holds what the analyzer and the lifter made:
-/// the SHA-256 of their sources (`relift/lift_hash.rs`),
+/// the SHA-256 of the sources of the Switch lift path: the dependency closure
+/// of `lift_hash::SWITCH_ROOTS` (`relift/lift_hash.rs`),
 /// so a cache from a relift whose lifting code differs is never read, and
 /// one from a relift that only differs elsewhere is.
 ///
@@ -17,7 +18,7 @@ use crate::import::BoxError;
 ///
 /// Never fails; the signature is kept for the callers that propagate.
 pub fn tool_hash() -> Result<[u8; 32], BoxError> {
-    Ok(lift_hash())
+    Ok(lift_hash_switch())
 }
 
 /// [`tool_hash`] for callers that cannot fail.
@@ -30,4 +31,12 @@ pub fn lift_hash() -> [u8; 32] {
 /// or to a comment, keeps its outlines and emitted C.
 pub fn lift_hash_linux() -> [u8; 32] {
     relift_liftcache::sha256(env!("RELIFT_LIFT_HASH_LINUX").as_bytes())
+}
+
+/// [`lift_hash`] of the Switch guest: the hash of the dependency closure of
+/// its lifting crates, so a change to the Linux guest, ppc, n64 or any other
+/// CPU or guest keeps its outlines and emitted C, and a change to the shared
+/// core re-lifts it.
+pub fn lift_hash_switch() -> [u8; 32] {
+    relift_liftcache::sha256(env!("RELIFT_LIFT_HASH_SWITCH").as_bytes())
 }

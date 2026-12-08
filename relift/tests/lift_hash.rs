@@ -8,6 +8,17 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// The relift crates that the Switch glue (`lift_hash::GLUE`, `lift_hash::GLUE_FILES`) names
+/// and that are not Switch lifting code: other guests' helpers and
+/// presentation. The test `the_switch_glue_links_only_hashed_or_listed_crates`
+/// below keeps this list honest.
+const SWITCH_GLUE_OTHER: &[&str] = &[
+    "relift-cpu-x86",
+    "relift-gb-formats",
+    "relift-info",
+    "relift-progress",
+];
+
 fn workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -244,5 +255,141 @@ fn every_crate_the_linux_guest_links_is_in_its_hash() {
                 None => path_of(&d),
             });
         }
+    }
+}
+
+/// A scratch tree with the real manifests of every hashed crate (so the
+/// dependency closure is the real one) and a stub source file in each.
+fn switch_tree(name: &str) -> PathBuf {
+    let real = workspace();
+    let root = scratch(name);
+    put(
+        &root,
+        "Cargo.toml",
+        &fs::read(real.join("Cargo.toml")).expect("workspace manifest"),
+    );
+    let mut all: BTreeSet<String> = lift_hash::CRATES.iter().map(|c| (*c).to_string()).collect();
+    all.extend(lift_hash::switch_crates(&real).expect("closure"));
+    for c in &all {
+        put(
+            &root,
+            &format!("{c}/Cargo.toml"),
+            &fs::read(real.join(c).join("Cargo.toml")).expect("manifest"),
+        );
+        put(&root, &format!("{c}/src/lib.rs"), c.as_bytes());
+    }
+    for c in lift_hash::GLUE {
+        put(&root, &format!("{c}/x.rs"), c.as_bytes());
+    }
+    for f in lift_hash::GLUE_FILES {
+        put(&root, f, f.as_bytes());
+    }
+    root
+}
+
+fn switch_hash(root: &Path) -> [u8; 32] {
+    lift_hash::switch_hash(root).expect("hash")
+}
+
+#[test]
+fn the_switch_closure_has_the_shared_core_and_leaves_other_guests_out() {
+    let c = lift_hash::switch_crates(&workspace()).expect("closure");
+    for need in [
+        "core/emit",
+        "core/ir",
+        "core/analyze",
+        "core/guest",
+        "cpus/arm64",
+        "guests/switch/guest",
+        "guests/switch/formats",
+        "core/liftcache",
+    ] {
+        assert!(c.iter().any(|x| x == need), "{need} missing from {c:?}");
+    }
+    for out in [
+        "cpus/ppc",
+        "cpus/x86",
+        "cpus/mips",
+        "guests/linux/guest",
+        "guests/n64/guest",
+        "guests/gba/guest",
+    ] {
+        assert!(
+            !c.iter().any(|x| x == out),
+            "{out} is in the Switch closure"
+        );
+    }
+}
+
+#[test]
+fn the_switch_hash_moves_with_its_closure_and_not_with_other_guests() {
+    let root = switch_tree("lift-hash-switch");
+    let before = switch_hash(&root);
+    for other in [
+        "cpus/ppc/src/lib.rs",
+        "guests/linux/guest/src/lib.rs",
+        "guests/n64/guest/src/lib.rs",
+        "cpus/x86/src/lib.rs",
+    ] {
+        put(&root, other, b"fn changed() {}");
+    }
+    assert_eq!(switch_hash(&root), before, "another guest or CPU");
+
+    for c in lift_hash::switch_crates(&workspace()).expect("closure") {
+        let root = switch_tree("lift-hash-switch-inside");
+        let before = switch_hash(&root);
+        put(&root, &format!("{c}/src/lib.rs"), b"fn changed() {}");
+        assert_ne!(switch_hash(&root), before, "{c}");
+    }
+    for f in lift_hash::GLUE_FILES {
+        let root = switch_tree("lift-hash-switch-glue");
+        let before = switch_hash(&root);
+        put(&root, f, b"fn changed() {}");
+        assert_ne!(switch_hash(&root), before, "{f}");
+    }
+}
+
+#[test]
+fn the_switch_glue_links_only_hashed_or_listed_crates() {
+    let root = workspace();
+    let closure = lift_hash::switch_crates(&root).expect("closure");
+    let mut names = BTreeSet::new();
+    let mut files = lift_hash::files(&root).expect("files");
+    files.retain(|f| {
+        let rel = f.strip_prefix(&root).expect("under root");
+        lift_hash::GLUE.iter().any(|g| rel.starts_with(g))
+            || lift_hash::GLUE_FILES.iter().any(|g| rel == Path::new(g))
+    });
+    assert!(!files.is_empty());
+    for f in files {
+        let t = fs::read_to_string(&f).expect("source");
+        for w in t.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
+            if let Some(rest) = w.strip_prefix("relift_")
+                && t.contains(&format!("{w}::"))
+                && !rest.starts_with("setting")
+                && !rest.starts_with("parts")
+            {
+                names.insert(w.replace('_', "-"));
+            }
+        }
+    }
+    assert!(names.len() > 5, "{names:?}");
+    for n in names {
+        if SWITCH_GLUE_OTHER.contains(&n.as_str()) {
+            continue;
+        }
+        let ws = fs::read_to_string(root.join("Cargo.toml")).expect("manifest");
+        let Some(path) = ws
+            .lines()
+            .find(|l| l.starts_with(&format!("{n} = ")))
+            .and_then(|l| l.split("path = \"").nth(1))
+            .and_then(|r| r.split('"').next())
+        else {
+            continue;
+        };
+        assert!(
+            closure.iter().any(|c| c == path),
+            "the Switch glue uses {n} ({path}), which its hash leaves out"
+        );
     }
 }
