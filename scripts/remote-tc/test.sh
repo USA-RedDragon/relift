@@ -25,4 +25,15 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 "$t/bin/zig" cc -target x86-linux-musl a.c -o z || fail "zig cc link"
 set +e; ./z; rc=$?; set -e
 [ "$rc" = 7 ] || fail "the zig-built program returned $rc, not 7"
+# Every library the tree carries must come from the copy, not from where this host has its own (the test would pass on a
+# host with the same libraries, as the tree's own PC has): the loader names each library it initializes. The wrapper
+# scripts' own helpers (bash, md5sum) load system libraries, so only the toolchain's own libraries (LLVM, clang, lld, and
+# what they need: libxml2, ICU) count.
+outside() {
+  LD_DEBUG=libs "$@" 2>&1 | sed -n 's/.*calling init: //p' | while read -r l; do
+    case $l in "$copy"/*) ;; */libLLVM*|*/libclang-cpp*|*/liblld*|*/libxml2*|*/libicu*) echo "$l" ;; esac
+  done
+}
+o=$(outside "$t/bin/zig" version; outside "$t/bin/clang" --version)
+[ -z "$o" ] || fail "libraries loaded from outside the copy: $o"
 echo "remote-tc: ok from $copy"
