@@ -1038,7 +1038,7 @@ int nvn_cmd_submit(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t handle)
             for (uint32_t i = 0; i < s->n; i++)
                 if (s->cmds[i].op == NVN_CMD_FENCE_SYNC)
                     nvn_sync_queue_mark(s->cmds[i].x[1], 1);
-            if (nvn_async_post_at("nvnQueueSubmitCommands", async_submit_run, a))
+            if (nvn_async_post_submit("nvnQueueSubmitCommands", async_submit_run, a, queue, s))
                 return RL_OK;
             for (uint32_t i = 0; i < s->n; i++)
                 if (s->cmds[i].op == NVN_CMD_FENCE_SYNC)

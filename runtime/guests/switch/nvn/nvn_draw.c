@@ -508,6 +508,16 @@ static bool store_deferred(const module *m, int stage)
 
 /** @brief The module of the program with key key at code for stage (module_of, after its key is known). */
 static module *module_keyed(replay *r, uint64_t code, int stage, const char key[65]);
+static bool module_bindless(const module *m);
+
+/** @brief Tells the pool span waits, once per module, whether it reaches memory without an address it is bound. */
+static inline void span_learn(module *m)
+{
+    if (m && !m->span_learned) {
+        m->span_learned = true;
+        nvn_span_learn(m->key, m->pools || m->global_store || module_bindless(m));
+    }
+}
 
 #define MODULE_MEMO 64u
 
@@ -609,6 +619,7 @@ static module *module_keyed(replay *r, uint64_t code, int stage, const char key[
             }
             store_note(m, stage);
         }
+        span_learn(m);
         return m;
     }
     char why[800];
@@ -643,6 +654,7 @@ static module *module_keyed(replay *r, uint64_t code, int stage, const char key[
         }
         store_note(m, stage);
     }
+    span_learn(m);
     return m;
 }
 

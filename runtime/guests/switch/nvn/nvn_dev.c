@@ -443,12 +443,18 @@ static void kept_release(uint64_t memory, uint64_t size, bool keep_exact, bool k
 /** @brief The guest discards pages: kept imports over them would hold the old pages, so they go. */
 static void kept_discard(uint64_t addr, uint64_t size) { kept_release(addr, size, false, false, -1); }
 
+/** @brief A pool finalize's narrow span wait (nvn_async_wait_span) on this thread, and the batch it must see finish. */
+static _Thread_local bool t_span_narrow;
+static _Thread_local uint64_t t_span_vk;
+
 static void kept_put(uint64_t memory, uint64_t size, const nvn_import *im, bool mirror)
 {
     /* A finalize returns after the device is done with the pool, as it did when the import was freed: the game may
-     * write the pages at once. */
+     * write the pages at once. After a narrow span wait only the batches that may reach the span need to be done:
+     * kept_put frees nothing the device could still use. */
     nvn_why_set(NVN_WHY_IDLE, memory, memory + size, 0, "kept_put: a finalize returns the pool's pages");
-    nvn_vk_wait_idle();
+    if (!t_span_narrow || !nvn_span_device_wait(t_span_vk))
+        nvn_vk_wait_idle();
     pthread_mutex_lock(&g_kept_lock);
     if (g_kept_n == g_kept_cap) {
         uint32_t cap = g_kept_cap ? 2 * g_kept_cap : 64;
@@ -877,6 +883,29 @@ uint64_t nvn_gpu_guest(uint64_t gpu)
     uint64_t g = gpu_guest(gpu);
     nvn_span_touch(g, 1);
     return g;
+}
+
+uint32_t nvn_pool_gpu_spans(uint64_t lo, uint64_t hi, uint64_t *glo, uint64_t *ghi, uint32_t max, uint64_t *last_vk)
+{
+    uint32_t n = 0;
+    uint64_t vk = 0;
+    pthread_rwlock_rdlock(&g_pools.lock);
+    for (uint32_t i = 0; i < g_pools.n; i++) {
+        const struct pool_span *p = &g_pools.v[i];
+        if (!(p->memory < hi && lo < p->memory + p->size))
+            continue;
+        if (n == max) {
+            n = UINT32_MAX;
+            break;
+        }
+        /* the GPU addresses of the part of the span inside [lo, hi) */
+        uint64_t a = p->memory > lo ? p->memory : lo, b = p->memory + p->size < hi ? p->memory + p->size : hi;
+        glo[n] = p->gpu + (a - p->memory);
+        ghi[n++] = p->gpu + (b - p->memory);
+    }
+    pthread_rwlock_unlock(&g_pools.lock);
+    *last_vk = vk;
+    return n;
 }
 
 static uint64_t gpu_guest(uint64_t gpu)
@@ -2353,7 +2382,10 @@ uint64_t nvnh_nvnMemoryPoolInitialize(rl_ctx *c, uint8_t *mem)
             nvn_why_object(memory, size);
         }
         nvn_span_check_begin("nvnMemoryPoolInitialize", memory, memory + size);
-        nvn_async_drain();
+        nvn_span_wait sw;
+        nvn_async_wait_span("nvnMemoryPoolInitialize", memory, memory + size, pool, &sw);
+        if (!sw.narrow)
+            nvn_async_drain();
         nvn_span_check_end();
     }
     bool ok = nvn_pool_make(pool, memory, size, (uint32_t)flags);
@@ -2421,14 +2453,20 @@ uint64_t nvnh_nvnMemoryPoolFinalize(rl_ctx *c, uint8_t *mem)
      * Submits do not name the ranges they read, so the drain before it has no narrower rule. */
     nvn_why_proc("nvnMemoryPoolFinalize");
     nvn_why_set(NVN_WHY_IDLE, 0, 0, c->x[0], "a finalize returns the pool's pages after the device is done");
-    if (nvn_span_on()) {
-        const nvn_pool *sp = (const nvn_pool *)nvn_obj_get(c->x[0], NVN_POOL);
-        if (sp)
-            nvn_span_check_begin("nvnMemoryPoolFinalize", sp->memory, sp->memory + sp->size);
-    }
-    nvn_async_drain();
+    const nvn_pool *sp = (const nvn_pool *)nvn_obj_get(c->x[0], NVN_POOL);
+    if (sp && nvn_span_on())
+        nvn_span_check_begin("nvnMemoryPoolFinalize", sp->memory, sp->memory + sp->size);
+    nvn_span_wait sw = { 0 };
+    if (sp)
+        nvn_async_wait_span("nvnMemoryPoolFinalize", sp->memory, sp->memory + sp->size, c->x[0], &sw);
+    if (!sw.narrow)
+        nvn_async_drain();
     nvn_span_check_end();
+    /* the device wait of the release (kept_put) is for the batches that may reach the span, not an idle device */
+    t_span_vk = sw.narrow ? sw.vk : 0;
+    t_span_narrow = sw.narrow;
     pool_finalize((void *)(uintptr_t)c->x[0]);
+    t_span_narrow = false;
     return nvn_ret(c);
 }
 
