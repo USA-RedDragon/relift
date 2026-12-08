@@ -66,6 +66,9 @@ static struct {
     VkPipeline pipes[3][2];
     VkShaderModule vs, fs;
     uint64_t captured, skipped, full, drawn, unpaired, frames, other_target;
+    /* frames whose motion draw did not run: no captures this frame, the pairing's count not this frame's, none the
+     * frame before, the field a reset; and frames with captures whose field never came (no hook call) */
+    uint64_t hook_none, hook_count, hook_before, hook_reset, hook_calls, frames_captured;
     char dump_dir[400];
     uint32_t dump_every;
     bool dump_read;
@@ -621,8 +624,18 @@ static void hook(void *user, uint64_t cmd, uint64_t image, uint64_t view, uint32
         return;
     om_frame *f = &O.f[O.cur], *fb = &O.f[(O.cur + RING - 1) % RING];
     uint32_t n = rl_drawpair_count(O.pairs);
-    if (n != f->n || !n || !fb->n || in->reset)
+    O.hook_calls++;
+    if (n != f->n || !n || !fb->n || in->reset) {
+        if (!n)
+            O.hook_none++;
+        else if (n != f->n)
+            O.hook_count++;
+        else if (!fb->n)
+            O.hook_before++;
+        else
+            O.hook_reset++;
         return;
+    }
     uint32_t *before = malloc(n * sizeof *before);
     if (!before)
         return;
@@ -743,6 +756,17 @@ void nvn_objmotion_frame_end(void)
     if (!O.pairs)
         return;
     O.frames++;
+    if (O.f[O.cur].n)
+        O.frames_captured++;
+    if (O.frames % 300 == 0)
+        rl_log(RL_LOG_INFO, "nvn",
+               "object motion: of 300 frames %llu had captures; motion hook called %llu times, skipped for no "
+               "captures %llu, pairing count %llu, none the frame before %llu, field reset %llu",
+               (unsigned long long)O.frames_captured, (unsigned long long)O.hook_calls,
+               (unsigned long long)O.hook_none, (unsigned long long)O.hook_count, (unsigned long long)O.hook_before,
+               (unsigned long long)O.hook_reset);
+    if (O.frames % 300 == 0)
+        O.frames_captured = O.hook_calls = O.hook_none = O.hook_count = O.hook_before = O.hook_reset = 0;
     if (O.frames % 300 == 0)
         rl_log(RL_LOG_INFO, "nvn",
                "object motion: %.1f draws captured a frame, %.1f drawn with a pair, %.1f with no pair, %.1f without a "
