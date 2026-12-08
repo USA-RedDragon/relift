@@ -518,6 +518,10 @@ static inline void span_learn(module *m)
     if (m && !m->span_learned) {
         m->span_learned = true;
         nvn_span_learn(m->key, m->pools || m->global_store || module_bindless(m));
+        bool tex_wide = module_bindless(m) || m->register_handles;
+        for (uint32_t i = 0; i < m->nrecs && !tex_wide; i++)
+            tex_wide = m->recs[i].kind == NVN_IFACE_TEXTURE && (m->recs[i].bank & 0xffu) != 2;
+        nvn_span_learn_tex(m->key, tex_wide);
     }
 }
 
@@ -5816,6 +5820,45 @@ static void dispatch_log(const module *m, const uint8_t *c0, const uint32_t grid
     rl_log(RL_LOG_INFO, "nvn", "%s", line);
 }
 
+/**
+ * @brief Tells the pool span waits, once per compute module, when its only reach past its binds is affine stores from
+ * its storage slots: every built-address store is a NVN_IFACE_STORE_AFFINE entry (no STORE_RANGE ones), each based
+ * on the c[0] word of a storage slot (checked against the slot's bound address), and it reads no pool table nor
+ * bindless handles. The waits then compute each dispatch's ranges as nvn_store_ranges does here.
+ */
+static void span_learn_affine(const module *m, const nvn_gfx *st, const uint8_t *c0, uint32_t storage_at,
+                              uint32_t nssbo, const uint32_t block[3])
+{
+    if (!m->global_store || !m->store_ranged || m->pools || module_bindless(m))
+        return;
+    uint32_t slot[4], n = 0;
+    nvn_iface_rec recs[20];
+    for (uint32_t i = 0; i < m->nrecs; i++) {
+        const nvn_iface_rec *r = &m->recs[i];
+        if (r->kind == NVN_IFACE_STORE_RANGE)
+            return;
+        if (r->kind != NVN_IFACE_STORE_AFFINE || r->bank >> 16)
+            continue;
+        uint32_t at = r->bank & 0xffffu;
+        if (n == 4 || i + 5 > m->nrecs || at < storage_at || (at - storage_at) % 16u || (at - storage_at) / 16u >= nssbo ||
+            at + 8 > NVN_BANK2_BYTES)
+            return;
+        uint32_t k = (at - storage_at) / 16u;
+        uint64_t base;
+        memcpy(&base, c0 + at, 8);
+        if (base != st->storage[k].addr)
+            return;
+        for (uint32_t p = 1; p < 5; p++)
+            if (m->recs[i + p].kind != NVN_IFACE_STORE_AFFINE || m->recs[i + p].bank != (at | p << 16))
+                return;
+        slot[n] = k;
+        memcpy(&recs[5 * n], r, 5 * sizeof *r);
+        n++;
+    }
+    if (n)
+        nvn_span_learn_affine(m->key, block, n, slot, recs);
+}
+
 static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer ibuf, VkDeviceSize ioff)
 {
     nvn_lookups[6]++;
@@ -5896,6 +5939,10 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
     }
     /* the workgroup counts and size for affine store ranges; an indirect dispatch's counts are not known here */
     const uint32_t dims_v[6] = { x, y, z, vals[0], vals[1], vals[2] }, *dims = ibuf ? NULL : dims_v;
+    if (!m->span_affine_learned) {
+        m->span_affine_learned = true;
+        span_learn_affine(m, st, c0, storage_at, nssbo, vals);
+    }
     map[3] = (VkSpecializationMapEntry){ NVN_SHARED_SPEC, 4 * 3, 4 };
     if (!nvn_compute_shared_words(ctlw - ctl, ctl, cl.shared, g.max_compute_shared, &vals[3]))
         return nvn_vk_stop(r, "compute program %s declares %u bytes of shared memory, more than the device's %u", m->key,

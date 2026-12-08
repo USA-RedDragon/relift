@@ -84,6 +84,8 @@ typedef struct nvn_module {
     bool store_ranged;
     /** @brief The replay told the pool span waits whether it reaches memory without an address (nvn_span_learn). */
     bool span_learned;
+    /** @brief The replay told them whether its stores are affine from its storage slots (span_learn_affine). */
+    bool span_affine_learned;
     /**
      * @brief It stores through its storage slot or compute base descriptors (NVN_IFACE_BOUND_STORE), and each such
      * write marks its pages in the written-page bitmap (the record's second word is 1).
@@ -306,6 +308,12 @@ const nvn_module *nvn_draw_module(replay *r, uint32_t s);
  * table from before the record) or the total is more than limit bytes, the device's maxComputeSharedMemorySize.
  */
 bool nvn_cuda_shared_words(const nvn_module *m, uint32_t dynamic, uint32_t limit, uint32_t *words);
+/**
+ * @brief The GPU range [*l, *h) the NVN_IFACE_STORE_AFFINE entry r[0..4] (part 0 to 4) writes from base at a dispatch
+ * of dims (workgroup counts x, y, z then size x, y, z). 0 with the range, 1 when a count is zero (no write), -1 when it
+ * cannot be computed (an offset that could wrap, a range that wraps).
+ */
+int nvn_affine_range(const nvn_iface_rec *r, uint64_t base, const uint32_t *dims, uint64_t *l, uint64_t *h);
 /**
  * @brief The GPU address ranges [lo[i], hi[i]) m's stores through built addresses write at a dispatch whose c[0] is
  * c0 (c0_size bytes), whose c[1] is c1 (c1_size bytes; NULL for none) and whose workgroup counts x, y, z then

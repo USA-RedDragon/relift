@@ -11093,9 +11093,14 @@ static int run_cmd(replay *r, const nvn_cmd *e)
 }
 
 /** @brief The queue states as an item left them, copied on the worker when a pool span wait asks (nvn_async.c). */
+#define SPAN_HANDLES (NVN_STAGES * (NVN_BANK2_BYTES / 4u + NVN_IMAGE_SLOTS))
 static struct {
     uint64_t queue;
     nvn_gfx st;
+    /** @brief Its render targets' storage [lo, hi) pairs (colors then depth; empty for none, [0, max) unknown), read
+     * here on the worker where the images live. */
+    uint64_t rts[2 * (MAX_RT + 1)];
+    uint32_t handles[SPAN_HANDLES];
 } span_snap[MAX_QUEUES];
 static uint32_t span_snap_n;
 
@@ -11105,8 +11110,39 @@ void nvn_vk_span_snap(void)
     for (; i < MAX_QUEUES && queues[i].st; i++) {
         span_snap[i].queue = queues[i].queue;
         span_snap[i].st = *queues[i].st;
+        const nvn_gfx *gs = queues[i].st;
+        for (uint32_t k = 0; k <= MAX_RT; k++) {
+            const vimg *im = k < MAX_RT ? gs->color[k].v : gs->depth.v;
+            /* [lo, hi) of its storage; an image whose storage is unknown may lie anywhere */
+            span_snap[i].rts[2 * k] = !im ? 0 : im->storage;
+            span_snap[i].rts[2 * k + 1] = !im ? 0 : im->storage ? im->storage + im->d.size : UINT64_MAX;
+        }
+        uint32_t n = 0;
+        for (uint32_t s = 0; s < NVN_STAGES; s++) {
+            memcpy(&span_snap[i].handles[n], gs->bank2[s], NVN_BANK2_BYTES);
+            n += NVN_BANK2_BYTES / 4u;
+            memcpy(&span_snap[i].handles[n], gs->image[s], sizeof gs->image[s]);
+            n += NVN_IMAGE_SLOTS;
+        }
     }
     span_snap_n = i;
+}
+
+uint64_t nvn_vk_span_storage(int qi, uint32_t slot)
+{
+    return slot < NVN_STORAGE_SLOTS ? span_snap[qi].st.storage[slot].addr : 0;
+}
+
+const uint64_t *nvn_vk_span_rts(int qi, uint32_t *n)
+{
+    *n = MAX_RT + 1;
+    return span_snap[qi].rts;
+}
+
+const uint32_t *nvn_vk_span_handles(int qi, uint32_t *n)
+{
+    *n = SPAN_HANDLES;
+    return span_snap[qi].handles;
 }
 
 int nvn_vk_span_queue(uint64_t queue)

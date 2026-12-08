@@ -212,12 +212,17 @@ bool nvn_span_last(nvn_span_result *out);
  * handle finalize; or when a command of its submit names an address in the span (an argument or recorded bytes);
  * or when a draw or dispatch runs while the queue's bound state may name one (the state after the last finished
  * item, or any bind queued since); or when a draw or dispatch runs a program whose module reaches memory through the
- * pool table, built addresses or bindless handles, or whose module the replay has not met yet (WIDE). A span that
- * holds texture storage, a texture or sampler pool or program code (reached through objects, not addresses) keeps
- * the full drain and device idle.
+ * pool table, built addresses or bindless handles, or whose module the replay has not met yet (WIDE), except a direct
+ * dispatch of a program whose built-address stores are affine entries from its storage slots, all outside the span.
+ * A span holding texture storage is reached only through the textures commands name: a bank 2 handle or image id
+ * bound (registered to a texture with storage in the span at the call or by a queued registration), a texture object
+ * (copies, clears, downsamples, render targets), a draw or dispatch while the queue's state names one, a present of
+ * a window texture in it; a program reading handles it cannot name (bindless, register, other banks) is WIDE there.
+ * A span holding a texture or sampler pool keeps the full drain and device idle.
  * @{
  */
 struct nvn_cmdset;
+struct nvn_iface_rec;
 /** @brief Whether pool span waits are on. */
 bool nvn_pool_span_on(void);
 /** @brief Test hook: force on (1) or off (0); -1 back to the flag. */
@@ -234,6 +239,30 @@ int nvn_span_indirect_in(uint64_t lo, uint64_t hi);
 int nvn_span_indirect_in_kinds(uint64_t lo, uint64_t hi, unsigned kinds);
 /** @brief On the worker: the replay met the module with key key; wide when it reaches memory without an address. */
 void nvn_span_learn(const char *key, bool wide);
+/** @brief On the worker: the module with key key reaches textures it cannot name by bank 2 handle (register or
+ * bindless handles, handles in other banks): it may reach any texture's storage. */
+void nvn_span_learn_tex(const char *key, bool tex_wide);
+/** @brief On the worker: every store of the module with key key through a built address is one of its n (at most 4)
+ * NVN_IFACE_STORE_AFFINE entries recs[5 * i..] from compute storage slot slot[i]'s address, with workgroup size
+ * block (from its control section); it reaches memory otherwise only through what it binds. */
+void nvn_span_learn_affine(const char *key, const uint32_t block[3], uint32_t n, const uint32_t *slot,
+                           const struct nvn_iface_rec *recs);
+/** @brief nvn_tex.c: the registered texture ids whose storage may lie in [lo, hi), malloc'd (n of them); NULL with n
+ * UINT32_MAX when out of memory. */
+uint32_t *nvn_tex_ids_in(uint64_t lo, uint64_t hi, uint32_t *n);
+/** @brief nvn_tex.c: 1 when the texture object at tex has storage that may lie in [lo, hi), 0 not, -1 not a texture. */
+int nvn_tex_obj_in(uint64_t tex, uint64_t lo, uint64_t hi);
+/** @brief nvn_tex.c: for a queued texture registration (run, arg): its id and texture, and in = whether that texture's
+ * storage may lie in [lo, hi). False for any other item. */
+bool nvn_tex_reg_item(nvn_async_fn run, void *arg, uint32_t *id, uint64_t *tex, int *in, uint64_t lo, uint64_t hi);
+/** @brief nvn_window.c: for a queued present (run, arg): the texture it presents. False for any other item. */
+bool nvn_window_present_item(nvn_async_fn run, void *arg, uint64_t *texture);
+/** @brief The compute storage slot address of copied state qi, and its render targets' storage as n [lo, hi) pairs
+ * (colors then depth; an empty pair for none). */
+uint64_t nvn_vk_span_storage(int qi, uint32_t slot);
+const uint64_t *nvn_vk_span_rts(int qi, uint32_t *n);
+/** @brief The texture and image handle words of copied state qi (every stage's bank 2 and image ids), n words. */
+const uint32_t *nvn_vk_span_handles(int qi, uint32_t *n);
 /** @brief What a span wait found. */
 typedef struct nvn_span_wait {
     /** @brief Whether the narrow wait was made (false: the caller keeps the full drain and device idle). */
@@ -248,6 +277,10 @@ typedef struct nvn_span_wait {
     const char *ended_by;
     char wide_key[17];
     const char *entry;
+    /** @brief The span holds texture storage and the wait named its textures (texture ids and objects); dispatches of
+     * affine-store programs the wait found to write outside the span. */
+    bool texture;
+    uint32_t affine_clear;
     /** @brief The batch the device must finish before the span's pages go (0: none in flight). */
     uint64_t vk;
     /** @brief Where the replay wait went (ms): the item running at the call, the items after it up to the one waited

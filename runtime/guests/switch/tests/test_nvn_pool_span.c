@@ -5,6 +5,7 @@
  */
 #include "nvn/nvn_async.h"
 #include "nvn/nvn_priv.h"
+#include "t.h"
 #include "tc.h"
 
 #include <stdatomic.h>
@@ -201,10 +202,118 @@ TEST(nvn_pool_span_wait_waits_only_for_binds_of_code_in_a_code_span)
     nvn_cmdset_release(sc);
 }
 
-TEST(nvn_pool_span_wait_keeps_the_full_drain_for_texture_spans)
+#define TRET 0x7000000ull
+
+static uint64_t tcall(rl_ctx *c, rl_fn_t *fn, uint64_t x0, uint64_t x1, uint64_t x2, uint64_t x3)
+{
+    c->x[0] = x0;
+    c->x[1] = x1;
+    c->x[2] = x2;
+    c->x[3] = x3;
+    c->x[30] = TRET;
+    return fn(c, t_mem());
+}
+
+/**
+ * @brief Two textures registered as ids 300 (storage in the pool at storage) and 301 (storage in another pool), with
+ * their objects at heap + 0x800 and + 0x900; the pool's guest span in *lo, *hi.
+ */
+static bool tex_span_setup(rl_ctx *c, uint64_t heap, uint64_t *lo, uint64_t *hi)
+{
+    uint64_t pool = heap, other = heap + 0x100, ta = heap + 0x800, tb = heap + 0x900;
+    uint64_t storage = heap + 0x100000, storage2 = heap + 0x200000;
+    if (!nvn_pool_make(pool, storage, 0x40000, 0x24) || !nvn_pool_make(other, storage2, 0x40000, 0x24))
+        return false;
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 8, .height = 8, .depth = 1, .levels = 1, .flags = 1u << 4,
+                       .stride = 32, .swizzle = { 2, 3, 4, 5 }, .pool = pool, .offset = 0x1000 };
+    if (!nvn_tex_layout(&d))
+        return false;
+    d.storage = storage + 0x1000;
+    if (!nvn_texture_record(ta, &d, NULL))
+        return false;
+    d.pool = other;
+    d.storage = storage2 + 0x1000;
+    if (!nvn_texture_record(tb, &d, NULL))
+        return false;
+    uint64_t texpool = heap + 0x1800, view = 0;
+    if (tcall(c, nvnh_nvnTexturePoolRegisterTexture, texpool, 300, ta, view) != TRET ||
+        tcall(c, nvnh_nvnTexturePoolRegisterTexture, texpool, 301, tb, view) != TRET)
+        return false;
+    *lo = storage;
+    *hi = storage + 0x40000;
+    return true;
+}
+
+static void tex_span_teardown(rl_ctx *c, uint64_t heap)
+{
+    tcall(c, nvnh_nvnMemoryPoolFinalize, heap, 0, 0, 0);
+    tcall(c, nvnh_nvnMemoryPoolFinalize, heap + 0x100, 0, 0, 0);
+}
+
+TEST(nvn_pool_span_texture_wait_skips_queued_work_on_other_textures)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000), lo, hi;
+    CHECK(tex_span_setup(c, heap, &lo, &hi));
+    span_begin();
+    /* texture 301 (storage in the other pool) bound and drawn with, then a draw */
+    const uint64_t bind_rows[][4] = { { NVN_CMD_BIND_TEXTURE, 0, 0, 301 }, { NVN_CMD_DRAW_ARRAYS, 0, 0, 3 } };
+    span_job a = { .ms = 30 }, b = { .ms = 300 }, d = { .ms = 300 };
+    nvn_cmdset *sa = span_set(2, other_rows), *sb = span_set(2, bind_rows), *sd = span_set(1, draw_rows);
+    CHECK(sa && sb && sd);
+    CHECK(nvn_async_post_submit("nvnQueueSubmitCommands", span_job_run, &a, QUEUE + 6, sa));
+    CHECK(nvn_async_post_submit("nvnQueueSubmitCommands", span_job_run, &b, QUEUE + 6, sb));
+    CHECK(nvn_async_post_submit("nvnQueueSubmitCommands", span_job_run, &d, QUEUE + 6, sd));
+    nvn_span_wait w;
+    nvn_async_wait_span("nvnMemoryPoolFinalize", lo, hi, 0, &w);
+    CHECK(w.narrow);
+    CHECK(w.texture);
+    CHECK(!atomic_load(&b.done));
+    CHECK(!strcmp(w.ended_by, "none"));
+    span_end();
+    nvn_cmdset_release(sa);
+    nvn_cmdset_release(sb);
+    nvn_cmdset_release(sd);
+    tex_span_teardown(c, heap);
+}
+
+TEST(nvn_pool_span_texture_wait_waits_for_work_binding_a_texture_in_the_span)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000), lo, hi;
+    CHECK(tex_span_setup(c, heap, &lo, &hi));
+    span_begin();
+    /* texture 300 (storage in the span) bound in one set, drawn with in the next; then other work */
+    const uint64_t bind_rows[][4] = { { NVN_CMD_BIND_TEXTURE, 0, 0, 300 | 5u << 20 } };
+    span_job a = { .ms = 30 }, b = { .ms = 40 }, d = { .ms = 60 }, e = { .ms = 300 };
+    nvn_cmdset *sa = span_set(2, other_rows), *sb = span_set(1, bind_rows), *sd = span_set(1, draw_rows);
+    nvn_cmdset *se = span_set(2, other_rows);
+    CHECK(sa && sb && sd && se);
+    CHECK(nvn_async_post_submit("nvnQueueSubmitCommands", span_job_run, &a, QUEUE + 7, sa));
+    CHECK(nvn_async_post_submit("nvnQueueSubmitCommands", span_job_run, &b, QUEUE + 7, sb));
+    CHECK(nvn_async_post_submit("nvnQueueSubmitCommands", span_job_run, &d, QUEUE + 7, sd));
+    CHECK(nvn_async_post_submit("nvnQueueSubmitCommands", span_job_run, &e, QUEUE + 8, se));
+    nvn_span_wait w;
+    nvn_async_wait_span("nvnMemoryPoolInitialize", lo, hi, 0, &w);
+    CHECK(w.narrow);
+    CHECK(w.texture);
+    CHECK(atomic_load(&b.done));
+    /* the draw runs with the bound texture: carried */
+    CHECK(atomic_load(&d.done));
+    CHECK(!strcmp(w.ended_by, "carried"));
+    CHECK(!atomic_load(&e.done));
+    span_end();
+    nvn_cmdset_release(sa);
+    nvn_cmdset_release(sb);
+    nvn_cmdset_release(sd);
+    nvn_cmdset_release(se);
+    tex_span_teardown(c, heap);
+}
+
+TEST(nvn_pool_span_wait_keeps_the_full_drain_for_descriptor_spans)
 {
     span_begin();
-    nvn_span_indirect(NVN_IND_TEXTURE, 0x80000, 0x81000);
+    nvn_span_indirect(NVN_IND_DESCRIPTORS, 0x80000, 0x81000);
     nvn_span_wait w;
     nvn_async_wait_span("nvnMemoryPoolFinalize", 0x80800, 0x90000, 0, &w);
     CHECK(!w.narrow);

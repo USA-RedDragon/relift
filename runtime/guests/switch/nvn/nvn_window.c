@@ -283,6 +283,14 @@ static void async_present_run(void *arg)
     free(a);
 }
 
+bool nvn_window_present_item(nvn_async_fn run, void *arg, uint64_t *texture)
+{
+    if (run != async_present_run || !arg)
+        return false;
+    *texture = ((const async_present *)arg)->texture;
+    return true;
+}
+
 static bool present_posted(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const nvn_window *w)
 {
     if (!nvn_async_enabled())
