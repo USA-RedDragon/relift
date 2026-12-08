@@ -36,11 +36,21 @@ bool rl_camfind_perspective(const float m[16], uint32_t flags)
         return false;
     double det = r[0] * det3(r, 1, 2, 3, 1, 2, 3) - r[1] * det3(r, 0, 2, 3, 1, 2, 3) +
                  r[2] * det3(r, 0, 1, 3, 1, 2, 3) - r[3] * det3(r, 0, 1, 2, 1, 2, 3);
-    if (!isfinite(det) || fabs(det) < 1e-12 * scale * scale * scale * scale)
+    if (!isfinite(det))
         return false;
-    /* An affine w row (0, 0, 0, 1) is no perspective: model matrices, orthographic cameras, UI transforms. */
+    /* Singular: the determinant against the product of the column lengths (scale free per column: a camera far from
+     * the world's origin has a translation column thousands of times longer than the others, which a bound on the
+     * largest element alone took for singular). The old bound on the largest element still accepts what it did. */
+    double cols = 1;
+    for (int c = 0; c < 4; c++)
+        cols *= sqrt((double)r[c] * r[c] + (double)r[4 + c] * r[4 + c] + (double)r[8 + c] * r[8 + c] +
+                     (double)r[12 + c] * r[12 + c]);
+    if (fabs(det) < 1e-12 * scale * scale * scale * scale && fabs(det) < 1e-9 * cols)
+        return false;
+    /* An affine w row (0, 0, 0, 1) is no perspective: model matrices, orthographic cameras, UI transforms. The w row's
+     * direction part is measured against the matrix and, for a camera far from the origin, against the row itself. */
     double w = fabs(r[12]) + fabs(r[13]) + fabs(r[14]);
-    return w > 1e-4 * scale;
+    return w > 1e-4 * scale || w > 1e-4 * fabs(r[15]);
 }
 
 /**
