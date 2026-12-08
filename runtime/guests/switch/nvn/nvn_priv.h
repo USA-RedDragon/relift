@@ -794,6 +794,11 @@ enum { NVN_GATE_FAST = 1u, NVN_GATE_OWED_CHECK = 2u, NVN_STORE_FAST_RUN_MAX = 64
 unsigned nvn_pump_gate_before(nvn_pump_gate *g, uint32_t op, bool fast_allowed);
 /** @brief Whether op's replay handler only stores the command's values into the replay state. */
 bool nvn_op_store_only(uint32_t op);
+/** @brief Scheduler pumps made through the direct loop (RELIFT_NVN_SCHED_DIRECT) since the start. */
+uint64_t nvn_vk_sched_direct_pumps(void);
+/** @brief Deferred binds that found their snapshot entry at the cursor, by a search, and slots stored by the direct
+ * loop (RELIFT_NVN_DEFER_FAST), since the start (nvn_draw.c). */
+void nvn_draw_defer_counts(uint64_t *cursor_hits, uint64_t *searched, uint64_t *direct_slots);
 /** @brief Things the running A/B's setting did (nvn_vk.c). */
 extern uint64_t nvn_ab_engaged;
 /** @brief Ends present n's A/B sample and flips the arm every N presents (RELIFT_NVN_AB). */
