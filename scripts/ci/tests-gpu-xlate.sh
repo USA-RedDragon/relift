@@ -48,7 +48,7 @@ make -C runtime -j "$(getconf _NPROCESSORS_ONLN)" CC=clang BUILD="$work/runtime"
 RELIFT_XLATE_KAT="$dev" RELIFT_XLATE_KAT_RUST="$dev/rust" "$work/runtime/switch_tests" nvn_
 # Again with no Vulkan loader (the hosted runner has none; this host may), and once per program as the one the
 # run-time translation test picks (its listing order is the machine's).
-RELIFT_VULKAN_LIBRARY=/nonexistent/libvulkan RELIFT_XLATE_KAT="$dev" RELIFT_XLATE_KAT_RUST="$dev/rust" \
+env -u RELIFT_VK_REQUIRE RELIFT_VULKAN_LIBRARY=/nonexistent/libvulkan RELIFT_XLATE_KAT="$dev" RELIFT_XLATE_KAT_RUST="$dev/rust" \
   "$work/runtime/switch_tests" nvn_
 for spv in "$dev"/one/*.spv; do
   key=$(basename "$spv" .spv)
