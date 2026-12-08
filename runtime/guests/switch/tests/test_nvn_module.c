@@ -1025,6 +1025,117 @@ TEST(nvn_the_page_table_answers_as_the_search_on_the_house_pieces)
     free(pc);
 }
 
+/** @brief The translator's one-entry page cache (pool_page_cached): the last hit's run and its piece. */
+typedef struct {
+    uint32_t hi, lo, len, slot, delta;
+} pt_cache;
+
+/**
+ * @brief The translator's pool_page_cached, word for word, on table w: an address in the cached run takes its answer
+ * from the cache, any other walks (as nvn_pool_page_lookup) and, on a hit, keeps the run of the last entry's half that
+ * holds it (from the half's first byte, its length up to where its hits end). Counts the cache's answers in *cached.
+ */
+static nvn_page_answer pt_lookup_cached(pt_cache *c, const uint32_t *w, uint64_t a, uint32_t *piece, uint32_t *off,
+                                        uint32_t *cached)
+{
+    uint32_t lo = (uint32_t)a, hi = (uint32_t)(a >> 32);
+    if (hi == c->hi && lo - c->lo < c->len) {
+        (*cached)++;
+        *piece = c->slot;
+        *off = lo + c->delta;
+        return NVN_PAGE_HIT;
+    }
+    uint32_t dir = w[2] + NVN_POOL_INDEX_WORDS;
+    bool intop = hi < (1u << (NVN_POOL_TOP_BITS + NVN_POOL_TOP_SHIFT - 32));
+    uint32_t unit = intop ? (hi << (32 - NVN_POOL_TOP_SHIFT)) | (lo >> NVN_POOL_TOP_SHIFT) : 0;
+    uint32_t d = w[dir + unit];
+    uint32_t at = intop && d != NVN_POOL_PAGE_DIR_MISS
+                      ? d + NVN_POOL_ENTRY_WORDS * ((lo >> NVN_POOL_PAGE_SHIFT) & ((1u << (NVN_POOL_TOP_SHIFT -
+                                                                                              NVN_POOL_PAGE_SHIFT)) -
+                                                                                     1u))
+                      : dir + (1u << NVN_POOL_TOP_BITS);
+    uint32_t sh = NVN_POOL_PAGE_SHIFT, seg = 0, len = 0;
+    bool hit = false;
+    for (;;) {
+        const uint32_t *e = w + at;
+        uint32_t in = lo & ((1u << sh) - 1u), k = in >= e[6] ? 3 : 0, begin = k ? e[6] : 0;
+        *piece = e[k];
+        *off = e[k + 1] + in;
+        hit = in < e[k + 2];
+        seg = lo - in + begin;
+        len = e[k + 2] - begin;
+        if (!e[7] || sh < NVN_POOL_FAN_BITS)
+            break;
+        sh -= NVN_POOL_FAN_BITS;
+        at = e[7] + NVN_POOL_ENTRY_WORDS * ((lo >> sh) & ((1u << NVN_POOL_FAN_BITS) - 1u));
+    }
+    if (hit)
+        *c = (pt_cache){ hi, seg, len, *piece, *off - lo };
+    return hit ? NVN_PAGE_HIT : NVN_PAGE_MISS;
+}
+
+/** @brief Whether the cached lookup answers at a as the search of the np pieces pc does. */
+static bool pt_cached_exact(pt_cache *c, const uint32_t *w, const nvn_pool_piece *pc, uint32_t np, uint64_t a,
+                            uint32_t *cached)
+{
+    uint32_t piece = 0, off = 0, want = pt_search(pc, np, a);
+    if (pt_lookup_cached(c, w, a, &piece, &off, cached) == NVN_PAGE_HIT)
+        return want && piece == pc[want - 1].slot && off == (uint32_t)(a - pc[want - 1].gpu);
+    return !want;
+}
+
+/**
+ * The translator's page cache answers as the search does on the house's piece set: accesses off one base (16-byte
+ * elements from each piece's start, from 64 bytes below it to past its end and across 64 KiB entry edges, as a mesh
+ * program's matrix reads) take most answers from the cache, and every access past the cached run (a piece's end, an
+ * entry's split or edge, a neighbour piece) walks and gets the search's answer; so does the probe pattern of pt_probe
+ * through one shared cache.
+ */
+TEST(nvn_the_page_cache_answers_as_the_search_on_the_house_pieces)
+{
+    const uint32_t np = sizeof oot_house_pieces / sizeof *oot_house_pieces;
+    nvn_pool_piece *pc = calloc(np, sizeof *pc);
+    uint32_t first = NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * np;
+    uint32_t *w = calloc(first + NVN_POOL_INDEX_WORDS + NVN_POOL_PAGE_WORDS, 4);
+    nvn_pool_pt *st = calloc(1, sizeof *st);
+    CHECK(pc && w && st);
+    if (!pc || !w || !st) {
+        free(pc);
+        free(w);
+        free(st);
+        return;
+    }
+    for (uint32_t k = 0; k < np; k++)
+        pc[k] = (nvn_pool_piece){ oot_house_pieces[k][0], oot_house_pieces[k][1], 0, NULL, k };
+    nvn_pool_table_words(w, pc, np, np, NVN_POOL_INDEX_WORDS);
+    uint64_t written = 0;
+    CHECK(nvn_pool_pages_update(st, w, pc, np, first + NVN_POOL_INDEX_WORDS, NVN_POOL_PAGE_BLOCKS, &written) > 0);
+    pt_cache c = { 0 };
+    uint32_t bad = 0, cached = 0, steps = 0;
+    for (uint32_t k = 0; k < np; k++) {
+        uint64_t s0 = pc[k].gpu, z = s0 + pc[k].size;
+        /* every 16 bytes near the start and end, and across each 64 KiB edge inside (bounded per piece) */
+        for (uint64_t a = s0 - 64; a < s0 + 0x1000 && a < z + 64; a += 16, steps++)
+            bad += !pt_cached_exact(&c, w, pc, np, a, &cached);
+        for (uint64_t a = z > 0x1000 ? z - 0x1000 : s0; a < z + 64; a += 16, steps++)
+            bad += !pt_cached_exact(&c, w, pc, np, a, &cached);
+        uint64_t e = (s0 | 0xffffull) + 1;
+        for (uint32_t n = 0; e < z && n < 8; e += 0x10000, n++)
+            for (uint64_t a = e - 48; a < e + 48; a += 16, steps++)
+                bad += !pt_cached_exact(&c, w, pc, np, a, &cached);
+        /* odd offsets off the base, back and forth (wider and narrower than the run) */
+        for (uint32_t i = 0; i < 64; i++, steps++)
+            bad += !pt_cached_exact(&c, w, pc, np, s0 + (uint64_t)(i * 0x2c3 % 0x3000) - 0x80, &cached);
+    }
+    CHECK_EQ(bad, 0u);
+    CHECK(cached > steps / 2);
+    CHECK(cached < steps);
+    nvn_pool_pt_free(st);
+    free(st);
+    free(w);
+    free(pc);
+}
+
 /**
  * @brief The pieces of the n spans sp into pc, sorted, with the descriptor slots st keeps (when st), and the table
  * words of them into w (cap pieces).

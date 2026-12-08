@@ -540,7 +540,7 @@ impl Ctx {
             }
         };
         // the page table, complete: a piece's descriptor or the address
-        let (hit, page_idx, page_off) = self.pool_page(addr);
+        let (hit, page_idx, page_off) = self.pool_page_cached(addr);
         let on_page = self.m.id();
         let off_page = self.m.id();
         let page_done = self.m.id();

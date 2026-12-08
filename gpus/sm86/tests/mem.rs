@@ -1409,6 +1409,32 @@ fn graphics_accesses_read_only_the_page_table() {
     assert!(insts(&s.spirv, 128).iter().any(|a| a[3] == k || a[4] == k));
 }
 
+/// Graphics accesses share one page cache: each access first checks the
+/// run the last walk kept (its high word, first low word and length: an
+/// unsigned `d < len` compare) and walks only off it, so two loads keep
+/// one walk loop and one descriptor access each, and the cache's locals
+/// are declared once for the program, not per access.
+#[test]
+fn graphics_accesses_share_one_page_cache() {
+    let one = staged(SPH_FRAGMENT, &[ldg(SIZE_32, 2, 4, 0)], &[""]);
+    let two = staged(
+        SPH_FRAGMENT,
+        &[ldg(SIZE_32, 2, 4, 0), ldg(SIZE_32, 2, 4, 0x10)],
+        &["", ""],
+    );
+    assert_eq!(insts(&one.spirv, 246).len(), 1);
+    assert_eq!(insts(&two.spirv, 246).len(), 2, "one walk per access");
+    assert_eq!(pool_piece_chains(&two), 2);
+    // OpVariable Function: the cache adds 5 for the program, none a site
+    let vars = |s: &relift_gpu_nv::translate::Shader| {
+        insts(&s.spirv, 59).iter().filter(|v| v[3] == 7).count()
+    };
+    let per_site = vars(&two) - vars(&one);
+    // the cached answer, the walk's own locals, the loaded word
+    let site_locals = 3 + 7 + 1;
+    assert_eq!(per_site, site_locals, "the cache's 5 locals are shared");
+}
+
 /// Graphics accesses no route takes search the pools in every kind of
 /// access: a load, a sub-word store and an atomic.
 #[test]
