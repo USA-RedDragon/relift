@@ -1069,7 +1069,8 @@ void nvn_motion_draw(replay *r, bool depth_test, uint32_t vk_compare);
 void nvn_motion_draw_shape(replay *r, uint64_t iaddr, uint32_t count, int32_t base);
 /** @brief The frame's end for nvn_motion.c: keeps its banks and depth samples, checks, makes its motion field. */
 void nvn_motion_present(replay *r);
-/** @brief RELIFT_NVN_MOTION_LOG's level from its value (NULL: unset): 0 logs nothing, 1 logs every check. */
+/** @brief RELIFT_NVN_MOTION_LOG's level from its value (NULL: unset): 0 logs nothing, 1 logs every check, 2
+ * ("objects") also counts each draw's own inputs (about 2 ms a frame). */
 int nvn_motion_log_level(const char *env);
 /** @brief A device-local buffer of size bytes with the given usage (storage, index, indirect and transfer ones). */
 bool nvn_vk_gpu_buffer(VkBuffer *buf, VkDeviceMemory *memory, uint64_t size);

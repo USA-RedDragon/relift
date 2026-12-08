@@ -12,4 +12,5 @@ TEST(nvn_motion_log_unset_or_zero_logs_nothing)
     CHECK_EQ(nvn_motion_log_level(""), 0);
     CHECK_EQ(nvn_motion_log_level("0"), 0);
     CHECK_EQ(nvn_motion_log_level("1"), 1);
+    CHECK_EQ(nvn_motion_log_level("objects"), 2);
 }

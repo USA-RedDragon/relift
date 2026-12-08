@@ -29,6 +29,7 @@
 #define MIN_DRAWS 8u
 #define MAX_CANDIDATES 128u
 #define TOL 2e-5f
+#define COPY_BYTES 512u
 
 /** @brief One frame's scene: its banks as at its first draw, which ones its draws shared, and its depth samples. */
 typedef struct record {
@@ -108,10 +109,28 @@ static struct {
     uint64_t obj_draws, obj_same, obj_moved, obj_new, obj_bytes;
     /** @brief Of the moved: banks changed, storage changed; draws reading storage; bytes of storage hashed. */
     uint64_t obj_bank_moved, obj_storage_moved, obj_storage_draws, obj_storage_bytes;
+    /** @brief The found camera's 64 bytes as the frame's draws saw them (hash; 0 none), this frame's and the frame
+     * before's; frames whose camera was unchanged, and their draws with changed banks and their draws. */
+    uint64_t cam_hash[2];
+    uint64_t still_frames, still_bank_moved, still_draws, moving_frames, moving_bank_moved, moving_draws;
+    /** @brief Copies of each draw's own banks (up to COPY_BYTES each): blob, and per draw and bank its offset in the
+     * blob and its length (0: none); per (bank, row) how often a paired draw's row changed on still-camera frames, a
+     * histogram of changed rows per changed draw (1, 2-4, 5-8, 9+), and one example of the most changed row. */
+    uint8_t *blob[2];
+    uint32_t blob_len[2], blob_cap[2];
+    uint32_t *copy_off[2];
+    uint16_t *copy_len[2];
+    uint32_t row_changed[NVN_UBO_SLOTS][COPY_BYTES / 16];
+    uint64_t rows_hist[4];
     double obj_ns;
 } M;
 
-int nvn_motion_log_level(const char *env) { return env && *env && strcmp(env, "0") ? 1 : 0; }
+int nvn_motion_log_level(const char *env)
+{
+    if (env && !strcmp(env, "objects"))
+        return 2;
+    return env && *env && strcmp(env, "0") ? 1 : 0;
+}
 
 static double now_s(void)
 {
@@ -326,7 +345,8 @@ static uint64_t hash_range(replay *r, uint64_t h, uint64_t gpu, uint64_t size, u
 
 void nvn_motion_draw_shape(replay *r, uint64_t iaddr, uint32_t count, int32_t base)
 {
-    if (!rl_fg_wanted())
+    /* Measuring only (about 2 ms a frame in Scarlet): with RELIFT_NVN_MOTION_LOG=objects. */
+    if (M.log != 2 || !rl_fg_wanted())
         return;
     nvn_gfx *gs = r->st;
     if (!gs->ncolor || !gs->color[0].v)
@@ -351,13 +371,46 @@ void nvn_motion_draw_shape(replay *r, uint64_t iaddr, uint32_t count, int32_t ba
         if (!h)
             return;
         M.in_hash[c] = h;
+        uint32_t *o = realloc(M.copy_off[c], (size_t)cap * NVN_UBO_SLOTS * sizeof *o);
+        if (o)
+            M.copy_off[c] = o;
+        uint16_t *l = realloc(M.copy_len[c], (size_t)cap * NVN_UBO_SLOTS * sizeof *l);
+        if (l)
+            M.copy_len[c] = l;
+        if (!o || !l)
+            return;
         M.in_cap[c] = cap;
     }
+    if (M.found && !M.cam_hash[c]) {
+        uint64_t a = gs->ubo[NVN_STAGE_VERTEX][M.bank].addr + M.off;
+        if (gs->ubo[NVN_STAGE_VERTEX][M.bank].addr && nvn_gpu_mapped(a, 64))
+            M.cam_hash[c] = hash_words(1, r->mem + nvn_gpu_guest(a), 64);
+    }
     uint64_t h = 0xcbf29ce484222325ull;
+    if (i == 0)
+        M.blob_len[c] = 0;
     for (uint32_t b = 0; b < NVN_UBO_SLOTS; b++) {
         uint64_t a = gs->ubo[NVN_STAGE_VERTEX][b].addr;
-        if (a && a != M.addr[b])
-            h = hash_range(r, h, a, gs->ubo[NVN_STAGE_VERTEX][b].size, 4096);
+        M.copy_len[c][i * NVN_UBO_SLOTS + b] = 0;
+        if (!a || a == M.addr[b])
+            continue;
+        h = hash_range(r, h, a, gs->ubo[NVN_STAGE_VERTEX][b].size, 4096);
+        uint32_t n = (uint32_t)(gs->ubo[NVN_STAGE_VERTEX][b].size < COPY_BYTES ? gs->ubo[NVN_STAGE_VERTEX][b].size
+                                                                                 : COPY_BYTES);
+        if (!n || !nvn_gpu_mapped(a, n))
+            continue;
+        if (M.blob_len[c] + n > M.blob_cap[c]) {
+            uint32_t cap = M.blob_cap[c] ? M.blob_cap[c] * 2 : 1u << 20;
+            uint8_t *nb = realloc(M.blob[c], cap);
+            if (!nb)
+                continue;
+            M.blob[c] = nb;
+            M.blob_cap[c] = cap;
+        }
+        memcpy(M.blob[c] + M.blob_len[c], r->mem + nvn_gpu_guest(a), n);
+        M.copy_off[c][i * NVN_UBO_SLOTS + b] = M.blob_len[c];
+        M.copy_len[c][i * NVN_UBO_SLOTS + b] = (uint16_t)n;
+        M.blob_len[c] += n;
     }
     uint64_t hs = 0xcbf29ce484222325ull, before = M.obj_bytes;
     for (uint32_t s = 0; s < NVN_STORAGE_SLOTS; s++)
@@ -379,6 +432,8 @@ static void objects_end_frame(void)
     double t0 = now_s();
     uint32_t n = rl_drawpair_count(M.pairs), c = M.in_cur;
     uint32_t *before = n ? malloc(n * sizeof *before) : NULL;
+    bool known = M.cam_hash[c] && M.cam_hash[c ^ 1], still = known && M.cam_hash[c] == M.cam_hash[c ^ 1];
+    uint64_t bank_before = M.obj_bank_moved;
     if (before) {
         rl_drawpair_pair(M.pairs, before);
         for (uint32_t i = 0; i < n; i++) {
@@ -386,6 +441,21 @@ static void objects_end_frame(void)
                 M.obj_new++;
             else {
                 bool bank = M.in_hash[c][2 * i] != M.in_hash[c ^ 1][2 * before[i]];
+                if (still && bank) {
+                    uint32_t changed = 0;
+                    for (uint32_t b = 0; b < NVN_UBO_SLOTS; b++) {
+                        uint32_t la = M.copy_len[c][i * NVN_UBO_SLOTS + b];
+                        uint32_t lb = M.copy_len[c ^ 1][before[i] * NVN_UBO_SLOTS + b];
+                        const uint8_t *pa = M.blob[c] + M.copy_off[c][i * NVN_UBO_SLOTS + b];
+                        const uint8_t *pb = M.blob[c ^ 1] + M.copy_off[c ^ 1][before[i] * NVN_UBO_SLOTS + b];
+                        for (uint32_t w = 0; w < (la < lb ? la : lb) / 16; w++)
+                            if (memcmp(pa + 16 * w, pb + 16 * w, 16)) {
+                                M.row_changed[b][w]++;
+                                changed++;
+                            }
+                    }
+                    M.rows_hist[changed <= 1 ? 0 : changed <= 4 ? 1 : changed <= 8 ? 2 : 3]++;
+                }
                 bool storage = M.in_hash[c][2 * i + 1] != M.in_hash[c ^ 1][2 * before[i] + 1];
                 M.obj_bank_moved += bank;
                 M.obj_storage_moved += storage;
@@ -397,7 +467,13 @@ static void objects_end_frame(void)
         }
         M.obj_draws += n;
         free(before);
+        if (known) {
+            *(still ? &M.still_frames : &M.moving_frames) += 1;
+            *(still ? &M.still_bank_moved : &M.moving_bank_moved) += M.obj_bank_moved - bank_before;
+            *(still ? &M.still_draws : &M.moving_draws) += n;
+        }
     }
+    M.cam_hash[c ^ 1] = 0;
     rl_drawpair_begin(M.pairs);
     M.in_cur ^= 1;
     M.obj_ns += (now_s() - t0) * 1e9;
@@ -503,7 +579,7 @@ static void check(const record *a, const record *b)
             }
         }
     M.checks++;
-    if (M.log) {
+    if (M.log > 0) {
         uint32_t zero = 0, one = 0, inside = 0;
         float lo = 2, hi = -1;
         for (uint32_t i = 0; i < SAMPLES; i++) {
@@ -522,7 +598,7 @@ static void check(const record *a, const record *b)
                a->w, a->h, a->x, a->y, M.depth ? M.depth->d.width : 0, M.depth ? M.depth->d.height : 0, (int)a->format,
                a->inverted ? " reversed" : "", zero, one, inside, (double)lo, (double)hi);
     }
-    if (M.log && !moved) {
+    if (M.log > 0 && !moved) {
         uint32_t shared = 0;
         for (uint32_t k = 0; k < NVN_UBO_SLOTS; k++)
             shared += (uint32_t)__builtin_popcountll(a->shared[k]);
@@ -564,7 +640,7 @@ static void check(const record *a, const record *b)
      * still camera (a fast pan leaves more samples disoccluded or between depth samples). */
     bool good = moved && still >= 0 && still <= 0.95 && 1.0 - best <= 0.5 * (1.0 - still) &&
                 (best > 0.85 || (best > 0.6 && best - still >= 0.25));
-    if (M.log)
+    if (M.log > 0)
         rl_log(RL_LOG_INFO, "nvn",
                "motion check: %u candidates, best bank %u +0x%x flags %u scores %.3f, still camera %.3f%s", n, bb, bo,
                bf, best, still, moved ? "" : " (no candidate moved)");
@@ -747,20 +823,60 @@ void nvn_motion_present(replay *r)
                "against still %.3f",
                M.spent_ns / 1e6 / (double)(M.frames - M.since_log), (unsigned long long)M.checks,
                M.found ? "found" : "not found", M.last_score, M.last_still);
-        double fr = (double)(M.frames - M.since_log);
-        rl_log(RL_LOG_INFO, "nvn",
-               "objects: %.1f depth-tested draws a frame: %.1f paired with the same inputs, %.1f paired with changed "
-               "inputs (moved), %.1f with no pair; %.1f KiB inputs hashed, %.3f ms a frame",
-               M.obj_draws / fr, M.obj_same / fr, M.obj_moved / fr, M.obj_new / fr, M.obj_bytes / 1024.0 / fr,
-               M.obj_ns / 1e6 / fr);
-        rl_log(RL_LOG_INFO, "nvn",
-               "objects: of the moved, %.1f a frame with changed banks, %.1f with changed storage; %.1f draws read "
-               "storage (%.1f KiB hashed)",
-               M.obj_bank_moved / fr, M.obj_storage_moved / fr, M.obj_storage_draws / fr,
-               M.obj_storage_bytes / 1024.0 / fr);
-        M.obj_bank_moved = M.obj_storage_moved = M.obj_storage_draws = M.obj_storage_bytes = 0;
-        M.obj_draws = M.obj_same = M.obj_moved = M.obj_new = M.obj_bytes = 0;
-        M.obj_ns = 0;
+        if (M.log == 2) {
+            double fr = (double)(M.frames - M.since_log);
+            rl_log(RL_LOG_INFO, "nvn",
+                   "objects: %.1f depth-tested draws a frame: %.1f paired with the same inputs, %.1f paired with changed "
+                   "inputs (moved), %.1f with no pair; %.1f KiB inputs hashed, %.3f ms a frame",
+                   M.obj_draws / fr, M.obj_same / fr, M.obj_moved / fr, M.obj_new / fr, M.obj_bytes / 1024.0 / fr,
+                   M.obj_ns / 1e6 / fr);
+            rl_log(RL_LOG_INFO, "nvn",
+                   "objects: of the moved, %.1f a frame with changed banks, %.1f with changed storage; %.1f draws read "
+                   "storage (%.1f KiB hashed)",
+                   M.obj_bank_moved / fr, M.obj_storage_moved / fr, M.obj_storage_draws / fr,
+                   M.obj_storage_bytes / 1024.0 / fr);
+            rl_log(RL_LOG_INFO, "nvn",
+                   "objects: camera unchanged in %llu frames (%.1f draws, %.1f with changed banks a frame), changed in "
+                   "%llu (%.1f draws, %.1f with changed banks a frame)",
+                   (unsigned long long)M.still_frames, M.still_frames ? M.still_draws / (double)M.still_frames : 0.0,
+                   M.still_frames ? M.still_bank_moved / (double)M.still_frames : 0.0,
+                   (unsigned long long)M.moving_frames, M.moving_frames ? M.moving_draws / (double)M.moving_frames : 0.0,
+                   M.moving_frames ? M.moving_bank_moved / (double)M.moving_frames : 0.0);
+            {
+                char top[512];
+                size_t top_at = 0;
+                top[0] = 0;
+                for (int k = 0; k < 10; k++) {
+                    uint32_t bb = 0, bw = 0, best = 0;
+                    for (uint32_t ub = 0; ub < NVN_UBO_SLOTS; ub++)
+                        for (uint32_t w = 0; w < COPY_BYTES / 16; w++)
+                            if (M.row_changed[ub][w] > best) {
+                                best = M.row_changed[ub][w];
+                                bb = ub;
+                                bw = w;
+                            }
+                    if (!best)
+                        break;
+                    M.row_changed[bb][bw] = 0;
+                    top_at += (size_t)snprintf(top + top_at, sizeof top - top_at, " c%u+0x%x:%.1f", bb + 3, bw * 16,
+                                           M.still_frames ? best / (double)M.still_frames : 0.0);
+                    if (top_at >= sizeof top)
+                        break;
+                }
+                rl_log(RL_LOG_INFO, "nvn",
+                       "objects: still-camera frames, changed draws by rows changed 1: %llu, 2-4: %llu, 5-8: %llu, 9+: "
+                       "%llu; most changed rows (bank+offset: draws a frame):%s",
+                       (unsigned long long)M.rows_hist[0], (unsigned long long)M.rows_hist[1],
+                       (unsigned long long)M.rows_hist[2], (unsigned long long)M.rows_hist[3], top);
+                memset(M.row_changed, 0, sizeof M.row_changed);
+                memset(M.rows_hist, 0, sizeof M.rows_hist);
+            }
+            M.still_frames = M.still_bank_moved = M.still_draws = M.moving_frames = M.moving_bank_moved = 0;
+            M.moving_draws = 0;
+            M.obj_bank_moved = M.obj_storage_moved = M.obj_storage_draws = M.obj_storage_bytes = 0;
+            M.obj_draws = M.obj_same = M.obj_moved = M.obj_new = M.obj_bytes = 0;
+            M.obj_ns = 0;
+        }
         M.spent_ns = 0;
         M.since_log = M.frames;
     }
