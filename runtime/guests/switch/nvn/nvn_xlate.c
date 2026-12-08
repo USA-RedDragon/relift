@@ -515,6 +515,13 @@ bool nvn_xlate_missing(const char *key, char *why, size_t why_n)
     bool done = nvn_shader_added_has(key);
     if (!done && !M.x && !M.tried) {
         M.tried = true;
+        if (nvn_generation() == 1) {
+            /* the programs folder this translation keeps its bytes in, marked Maxwell before the translator opens it:
+             * unmarked, it reads every NVN1 program as SM86 and refuses it at the SPH's first word */
+            snprintf(path, sizeof path, "%s/programs", shaders);
+            nvn_mkdirs(path);
+            nvn_shader_mark_arch(shaders);
+        }
         size_t dn;
         uint8_t *device = table_device(&dn);
         char programs[1200];

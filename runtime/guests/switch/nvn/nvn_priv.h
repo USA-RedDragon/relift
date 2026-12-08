@@ -681,6 +681,12 @@ uint16_t nvn_half_of(double x);
 /** @brief Makes folder dir and the folders above it. */
 void nvn_mkdirs(const char *dir);
 /**
+ * @brief On an NVN1 (Switch) driver, writes dir/arch.txt saying "sm53" when it is missing: the programs the runtime
+ * keeps in dir/programs are Maxwell (SPH version 3, then bundles), and a translator opened over a folder without it
+ * reads them as SM86 (relift-gpu-table's Programs::arch) and refuses every one at its SPH word. Nothing on NVN2.
+ */
+void nvn_shader_mark_arch(const char *dir);
+/**
  * @brief The shader folder, where programs the table lacks and device.json are written: $RELIFT_NVN_SHADERS, else
  * "shaders" beside the executable (nvn_shader.c).
  */
