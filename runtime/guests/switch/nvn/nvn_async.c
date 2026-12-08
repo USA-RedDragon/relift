@@ -1171,11 +1171,15 @@ void nvn_span_indirect(int kind, uint64_t lo, uint64_t hi)
     pthread_mutex_unlock(&ind_mu);
 }
 
-int nvn_span_indirect_in(uint64_t lo, uint64_t hi)
+int nvn_span_indirect_in(uint64_t lo, uint64_t hi) { return nvn_span_indirect_in_kinds(lo, hi, ~0u); }
+
+int nvn_span_indirect_in_kinds(uint64_t lo, uint64_t hi, unsigned kinds)
 {
     pthread_mutex_lock(&ind_mu);
     int kind = -1;
     for (int k = 0; k < NVN_IND_KINDS && kind < 0; k++) {
+        if (!(kinds & (1u << k)))
+            continue;
         bool in = IND[k].all;
         for (uint32_t i = 0; !in && i < IND[k].n && IND[k].v[i][0] < hi; i++)
             in = lo < IND[k].v[i][1];
@@ -1304,6 +1308,8 @@ typedef struct walk_q {
 typedef struct walk {
     const uint64_t *lo, *hi;
     uint32_t n;
+    /** @brief Program code lies in the span: a recorded BindProgram whose stages' code is in it names the span. */
+    bool code;
     walk_q q[SPAN_QUEUES];
     uint32_t nq;
     char why_key[17];
@@ -1383,6 +1389,12 @@ static int walk_submit(walk *w, const item *it)
             int8_t kind = 1;
             char key[17] = "";
             for (uint32_t c = 0; c < nc && code; c++) {
+                if (w->code && word_in(code[c], w->lo, w->hi, w->n)) {
+                    /* the program's code is in the span: the bind reads it at its draws */
+                    q->carried = true;
+                    if (!reach)
+                        reach = 1;
+                }
                 char k1[17] = "";
                 int v = code_wide(code[c], k1);
                 if (v != 1 && (kind == 1 || (kind == 0 && v == 2))) {
@@ -1433,7 +1445,9 @@ void nvn_async_wait_span(const char *proc, uint64_t lo, uint64_t hi, uint64_t ob
     const char *fb = NULL;
     uint64_t rlo[18], rhi[18], last_vk = 0;
     uint32_t nr = 0;
-    int ind = nvn_span_indirect_in(lo, hi);
+    /* program code is reached only through binds of programs (walk.code), so only the other kinds fall back */
+    int ind = nvn_span_indirect_in_kinds(lo, hi, ~(1u << NVN_IND_CODE));
+    bool code = nvn_span_indirect_in_kinds(lo, hi, 1u << NVN_IND_CODE) >= 0;
     static const char *const ind_why[NVN_IND_KINDS] = { "texture storage in the span", "a descriptor pool in the span",
                                                         "program code in the span" };
     if (ind >= 0)
@@ -1456,7 +1470,7 @@ void nvn_async_wait_span(const char *proc, uint64_t lo, uint64_t hi, uint64_t ob
         rhi[nr++] = obj + 0x100; /* the pool object: SetShaderScratchMemory and the like name it */
     }
     int64_t t0 = rl_clock_ns();
-    walk w = { .lo = rlo, .hi = rhi, .n = nr };
+    walk w = { .lo = rlo, .hi = rhi, .n = nr, .code = code };
     pthread_mutex_lock(&A.mu);
     /* the batches of the items finished before the call may still run on the device: they are waited for whole */
     uint64_t upto = 0, from = 0, fin0 = A.finished;

@@ -230,6 +230,8 @@ enum { NVN_IND_TEXTURE, NVN_IND_DESCRIPTORS, NVN_IND_CODE, NVN_IND_KINDS };
 void nvn_span_indirect(int kind, uint64_t lo, uint64_t hi);
 /** @brief The first kind with bytes in [lo, hi) named by nvn_span_indirect, or -1. */
 int nvn_span_indirect_in(uint64_t lo, uint64_t hi);
+/** @brief nvn_span_indirect_in over the kinds whose bit is set in kinds. */
+int nvn_span_indirect_in_kinds(uint64_t lo, uint64_t hi, unsigned kinds);
 /** @brief On the worker: the replay met the module with key key; wide when it reaches memory without an address. */
 void nvn_span_learn(const char *key, bool wide);
 /** @brief What a span wait found. */
