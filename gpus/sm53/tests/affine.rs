@@ -299,3 +299,104 @@ fn near_misses_keep_the_program_unranged() {
     c.push(stg(2, 32, 5, 0));
     assert!(!ranged(&compute(c)), "a multiplier that is an id");
 }
+
+/// `MOV Rd, c[0][off]`.
+fn mov_c0(d: u64, off: u64) -> I {
+    i(
+        Op::Mov,
+        Src::CBuf,
+        &[
+            ("Dest", d),
+            ("CbufSlot", 0),
+            ("CbufOffset", off / 4),
+            ("QuadMask", 0xf),
+        ],
+    )
+}
+
+/// `LDG.E` of `size` (`LsSize`: 4 a word, 6 16 bytes) at `[Ra + off]`.
+fn ldg_at(d: u64, a: u64, size: u64, off: u64) -> I {
+    i(
+        Op::Ldg,
+        Src::None,
+        &[
+            ("Dest", d),
+            ("SrcA", a),
+            ("E", 1),
+            ("LsSize", size),
+            ("Imm24", off),
+        ],
+    )
+}
+
+fn guarded(x: I) -> I {
+    let mut f = x.fields.clone();
+    f.push(("Pred", 0));
+    I { fields: f, ..x }
+}
+
+/// Pokemon Scarlet's e446ca06 loads: a word at `c[0][0x280] + 0x24` (compute
+/// uniform buffer slot 7 of the Switch 1 table), 16 bytes at `+ 0x40`, and
+/// 16 bytes at `c[0][0x310] + (ctaid.x * 32 + tid.x) * 16`: each recorded
+/// with its exact bytes, and the program's loads all ranged.
+#[test]
+fn loads_from_a_c0_pair_or_affine_ids_record_their_bytes() {
+    let mut c = ids();
+    c.extend([mov_c0(44, 0x280), mov_c0(45, 0x284)]);
+    c.push(ldg_at(0, 44, 4, 0x24));
+    c.push(ldg_at(4, 44, 6, 0x40));
+    c.extend([iscadd(38, 38, 1, 5), shl(38, 38, 4)]);
+    c.extend(base_pair(32, 38, 0x310));
+    c.push(ldg_at(8, 32, 6, 0));
+    let i = interface(&compute(c));
+    assert!(i.global_memory);
+    assert!(!i.unranged_loads);
+    assert_eq!(
+        i.load_ranges
+            .iter()
+            .map(|(&k, &v)| (k, v))
+            .collect::<Vec<_>>(),
+        vec![(0x280, (0x24, 0x4f))]
+    );
+    let a: Vec<Entry> = i
+        .load_affine
+        .iter()
+        .map(|(s, a)| (s.c0, s.ids, (a.k_lo, a.k_hi, a.lo, a.hi)))
+        .collect();
+    assert_eq!(a, vec![(0x310, [512, 0, 0, 16, 0, 0], (0, 0, 0, 0xf))]);
+}
+
+/// A load whose base came from memory, a pair under a guard the load does
+/// not share, or a pair of words not next to each other reads anywhere,
+/// beside its twin that is ranged.
+#[test]
+fn load_near_misses_keep_the_loads_unranged() {
+    let unranged = |c: Vec<I>| {
+        let l = relift_gpu_sm53::lower::program(&compute(c)).expect("lowers");
+        relift_gpu_nv::translate::translate(&l)
+            .expect("translates")
+            .interface
+            .unranged_loads
+    };
+    let pair = || vec![mov_c0(44, 0x280), mov_c0(45, 0x284)];
+    let mut twin = pair();
+    twin.push(ldg_at(0, 44, 4, 0x24));
+    assert!(!unranged(twin), "the twin");
+    // the base loaded from memory (dbbf1482's shape)
+    let mut c = pair();
+    c.push(ldg_at(2, 44, 5, 0));
+    c.push(ldg_at(0, 2, 4, 0));
+    assert!(unranged(c), "a base loaded from memory");
+    // a guarded pair read by an unguarded load
+    let mut c = vec![guarded(mov_c0(44, 0x280)), guarded(mov_c0(45, 0x284))];
+    c.push(ldg_at(0, 44, 4, 0x24));
+    assert!(unranged(c), "a guarded pair");
+    // the same guard on the pair and the load (e446ca06's @P0 MOV, @P0 LDG)
+    let mut c = vec![guarded(mov_c0(4, 0x340)), guarded(mov_c0(5, 0x344))];
+    c.push(guarded(ldg_at(0, 4, 4, 0)));
+    assert!(!unranged(c), "one guard");
+    // words that are not a doubleword
+    let mut c = vec![mov_c0(44, 0x280), mov_c0(45, 0x28c)];
+    c.push(ldg_at(0, 44, 4, 0x24));
+    assert!(unranged(c), "a split pair");
+}

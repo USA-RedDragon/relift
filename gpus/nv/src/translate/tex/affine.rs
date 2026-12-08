@@ -287,6 +287,63 @@ impl Prep {
         }
     }
 
+    /// The last writer of register `reg` before a guarded instruction `k`
+    /// when it runs under the same guard: `k` and the writer lie in one
+    /// straight run of instructions (each the only predecessor of the
+    /// next), the writer is the last in it to write `reg`, and nothing
+    /// between writes the guard's predicate. Wherever `k` runs, the writer
+    /// ran just before with the value `k` reads.
+    fn same_guard_writer(&self, k: usize, reg: u8) -> Option<usize> {
+        let preds = self.preds.as_ref()?;
+        let g = self.insts.get(k)?.guard.as_ref()?;
+        let crate::Operand::Pred(p, _) = g else {
+            return None;
+        };
+        let mut t = k;
+        for _ in 0..64 {
+            if t == 0 || preds[t].as_slice() != [t - 1] {
+                return None;
+            }
+            let j = t - 1;
+            if self.writes[j].contains(&reg) {
+                return (self.insts[j].guard.as_ref() == Some(g)).then_some(j);
+            }
+            if self.writes_pred(j, *p) {
+                return None;
+            }
+            t = j;
+        }
+        None
+    }
+
+    /// The c\[0\] byte `c0` whose doubleword register pair `r`, `r + 1`
+    /// holds before instruction `k`: each register's only writer on every
+    /// path from the entry is an unguarded `MOV` of the c\[0\] word at
+    /// `c0` and `c0 + 4` respectively (Maxwell's way to take a base
+    /// address from the driver bank).
+    pub(crate) fn c0_pair(&self, k: usize, r: u8) -> Option<u32> {
+        if r >= 254 {
+            return None;
+        }
+        let word = |reg: u8| {
+            let j = self
+                .sole_writer(k, |j| self.writes[j].contains(&reg))
+                .or_else(|| self.same_guard_writer(k, reg))?;
+            let i = &self.insts[j];
+            if self.writes[j].len() != 1 || !self.pwrites[j].is_empty() || !i.mods.is_empty() {
+                return None;
+            }
+            match i.ops.as_slice() {
+                [Operand::Reg(d, _), v] if *d == reg => c0_word(v),
+                [Operand::Reg(d, _), v, m] if *d == reg && imm_of(m) == Some(0xf) => c0_word(v),
+                _ => None,
+            }
+            .filter(|_| i.mnemonic == "MOV")
+        };
+        let lo = word(r)?;
+        (lo.is_multiple_of(8) && word(r + 1)? == lo + 4).then_some(lo)
+    }
+
     /// The [`AffineAddr`] register pair `r`, `r + 1` holds before
     /// instruction `k`: its low word is the c\[0\] word at `c0` plus an
     /// [`Affine`] value with the carry out (`IADD3.CCF lo, x, c[0][c0],

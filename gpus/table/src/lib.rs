@@ -104,7 +104,10 @@ pub const RECORD_TEXTURE_KIND: u32 = 0;
 /// An interface record: the specialization constant that gives the
 /// dimension of the texture a bound handle names.
 pub const RECORD_TEXTURE_DIM: u32 = 1;
-/// An interface record: the program dereferences guest GPU addresses.
+/// An interface record: the program dereferences guest GPU addresses. The
+/// second field is 1 when every load through a built address has a
+/// [`RECORD_LOAD_RANGE`] or [`RECORD_LOAD_AFFINE`] entry
+/// (`!Interface::unranged_loads`).
 pub const RECORD_GLOBAL_MEMORY: u32 = 2;
 /// An interface record: the program reads a bound texture handle.
 pub const RECORD_TEXTURE: u32 = 3;
@@ -326,6 +329,21 @@ pub const RECORD_WORD_MASK: u32 = 22;
 /// the [`RECORD_STORE_RANGE`] records hold every store through a built
 /// address the program makes.
 pub const RECORD_STORE_AFFINE: u32 = 24;
+
+/// Record kind: a compute program's loads through a built address that is
+/// the 64-bit c\[0\] word at the byte in the second field plus a constant
+/// (`Interface::load_ranges`) read only the bytes from that address plus
+/// the third field to it plus the fourth, both signed 32-bit and
+/// inclusive. [`RECORD_GLOBAL_MEMORY`]'s second field is 1 when these and
+/// the [`RECORD_LOAD_AFFINE`] records hold every load through a built
+/// address the program makes.
+pub const RECORD_LOAD_RANGE: u32 = 25;
+
+/// Record kind: a compute program's loads through a built address that is
+/// a c\[0\] base plus a 32-bit offset affine in the ids
+/// (`Interface::load_affine`), five records per entry laid out as
+/// [`RECORD_STORE_AFFINE`]'s.
+pub const RECORD_LOAD_AFFINE: u32 = 26;
 
 /// Record kind: a texture handle in a register is loaded from the word of
 /// storage buffer slot `bank` (second field) of the program's stage at
@@ -1079,12 +1097,13 @@ fn write_table(
 
 /// The magic of the interface table: the one writer constant. The runtime
 /// (`nvn_shader.c`) opens only this version; a test keeps the two equal.
-pub const INTERFACE_MAGIC: &[u8; 8] = b"RLSPI004";
+pub const INTERFACE_MAGIC: &[u8; 8] = b"RLSPI005";
 
 /// What the runtime needs of each translation's interface, all
-/// little-endian: the magic `RLSPI004` (`RLSPI001` before storage image array
+/// little-endian: the magic `RLSPI005` (`RLSPI001` before storage image array
 /// records, `RLSPI002` before every record kind had its own number, `RLSPI003`
-/// before [`RECORD_STORE_AFFINE`]), the entry count (u32), per entry
+/// before [`RECORD_STORE_AFFINE`], `RLSPI004` before [`RECORD_LOAD_RANGE`]
+/// and [`RECORD_LOAD_AFFINE`]), the entry count (u32), per entry
 /// sorted by key the key (32 bytes), the index of its first record and its
 /// record count (u32 each), then the records, four u32 each: the record kind
 /// (`RECORD_*`), the constant bank and byte offset of the bound handle, and
@@ -1105,6 +1124,30 @@ pub fn interface_table(entries: &[([u8; 32], Vec<[u32; 4]>)]) -> Vec<u8> {
     head
 }
 
+/// The five records of an affine entry of kind `kind` (see
+/// [`RECORD_STORE_AFFINE`]).
+fn affine_records(
+    recs: &mut Vec<[u32; 4]>,
+    kind: u32,
+    s: &relift_gpu_nv::translate::AffineStore,
+    a: &relift_gpu_nv::translate::AffineSpan,
+) {
+    let at = s.c0 & 0xffff;
+    let ids = s.ids.map(|v| v as u32);
+    for (part, (x, y)) in [
+        (a.k_lo as u32, a.k_hi as u32),
+        (a.lo as u32, a.hi as u32),
+        (ids[0], ids[1]),
+        (ids[2], ids[3]),
+        (ids[4], ids[5]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        recs.push([kind, at | (part as u32) << 16, x, y]);
+    }
+}
+
 /// The interface records of one translation (see [`interface_table`]).
 #[must_use]
 pub fn records(i: &Interface) -> Vec<[u32; 4]> {
@@ -1119,7 +1162,13 @@ pub fn records(i: &Interface) -> Vec<[u32; 4]> {
         recs.push([RECORD_TEXTURE_DIM, bank, off, spec]);
     }
     if i.global_memory {
-        recs.push([RECORD_GLOBAL_MEMORY, 0, 0, 0]);
+        recs.push([RECORD_GLOBAL_MEMORY, u32::from(!i.unranged_loads), 0, 0]);
+    }
+    for (&at, &(lo, hi)) in &i.load_ranges {
+        recs.push([RECORD_LOAD_RANGE, at, lo as i32 as u32, hi as i32 as u32]);
+    }
+    for (s, a) in &i.load_affine {
+        affine_records(&mut recs, RECORD_LOAD_AFFINE, s, a);
     }
     if i.global_store {
         recs.push([
@@ -1139,20 +1188,7 @@ pub fn records(i: &Interface) -> Vec<[u32; 4]> {
             ]);
         }
         for (s, a) in &i.store_affine {
-            let at = s.c0 & 0xffff;
-            let ids = s.ids.map(|v| v as u32);
-            for (part, (x, y)) in [
-                (a.k_lo as u32, a.k_hi as u32),
-                (a.lo as u32, a.hi as u32),
-                (ids[0], ids[1]),
-                (ids[2], ids[3]),
-                (ids[4], ids[5]),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                recs.push([RECORD_STORE_AFFINE, at | (part as u32) << 16, x, y]);
-            }
+            affine_records(&mut recs, RECORD_STORE_AFFINE, s, a);
         }
     }
     for (&at, &(lo, hi)) in &i.base_ranges {
@@ -1379,6 +1415,66 @@ pub(crate) mod tests {
         assert_eq!(ours, theirs);
     }
 
+    /// The writer's load records for Pokemon Scarlet's e446ca06 shapes (a
+    /// compute uniform buffer word plus constants, and an affine load from
+    /// a storage slot) are, word for word, the records the runtime's test of
+    /// `nvn_load_ranges` reads (between the markers in test_nvn_module.c).
+    #[test]
+    fn load_records_are_the_runtimes() {
+        use relift_gpu_nv::translate::{AffineSpan, AffineStore};
+        let mut i = Interface {
+            global_memory: true,
+            ..Interface::default()
+        };
+        i.load_ranges.insert(0x280, (0x20, 0x6f));
+        i.load_ranges.insert(0x260, (-8, 0x12f));
+        i.load_affine.insert(
+            AffineStore {
+                c0: 0x310,
+                ids: [512, 0, 0, 16, 0, 0],
+            },
+            AffineSpan {
+                k_lo: 0,
+                k_hi: 0,
+                lo: 0,
+                hi: 0xf,
+            },
+        );
+        let ours = records(&i);
+        let c = include_str!("../../../runtime/guests/switch/tests/test_nvn_module.c");
+        let (_, rest) = c
+            .split_once("/* load records: begin */")
+            .expect("the begin marker");
+        let (body, _) = rest
+            .split_once("/* load records: end */")
+            .expect("the end marker");
+        let kinds = record_kinds();
+        let num = |t: &str| -> u32 {
+            let t = t.trim().trim_end_matches('u');
+            if let Some(name) = t.strip_prefix("NVN_IFACE_") {
+                let want = format!("RECORD_{name}");
+                return kinds.iter().find(|(n, _)| *n == want).expect("a kind").1;
+            }
+            u32::from_str_radix(t.trim_start_matches("0x"), 16).expect("a hex word")
+        };
+        let theirs: Vec<[u32; 4]> = body
+            .lines()
+            .filter_map(|l| {
+                let l = l
+                    .trim()
+                    .strip_prefix('{')?
+                    .trim_end_matches(',')
+                    .strip_suffix('}')?;
+                let w: Vec<u32> = l.split(',').map(num).collect();
+                Some([w[0], w[1], w[2], w[3]])
+            })
+            .collect();
+        assert_eq!(theirs.len(), 8);
+        assert_eq!(ours, theirs);
+        i.unranged_loads = true;
+        assert!(records(&i).contains(&[RECORD_GLOBAL_MEMORY, 0, 0, 0]));
+    }
+
     #[test]
     fn the_interface_table_has_the_magic_the_runtime_opens() {
         assert!(super::interface_table(&[]).starts_with(super::INTERFACE_MAGIC));
@@ -1394,6 +1490,7 @@ pub(crate) mod tests {
         );
         assert!(!c.contains("\"rlspi\", \"RLSPI002\", true"));
         assert!(!c.contains("\"rlspi\", \"RLSPI003\", true"));
+        assert!(!c.contains("\"rlspi\", \"RLSPI004\", true"));
     }
 
     use super::*;
