@@ -6,6 +6,7 @@
  * worker to be idle.
  */
 #include "nvn_async.h"
+#include "nvn_attr.h"
 #include "nvn_capture.h"
 #include "nvn_priv.h"
 
@@ -23,6 +24,8 @@ typedef struct item {
     /** @brief The last capture when it was posted: what it reads guest memory as (nvn_capture_view). */
     uint64_t take;
     struct item *next;
+    /** @brief The entry point that posted it (a string literal), or NULL. */
+    const char *entry;
 } item;
 
 static struct {
@@ -38,6 +41,8 @@ static struct {
 } A = { .mu = PTHREAD_MUTEX_INITIALIZER, .work = PTHREAD_COND_INITIALIZER, .idle = PTHREAD_COND_INITIALIZER };
 
 static _Thread_local bool t_worker;
+/** @brief Whether this worker made itself the frame attribution's thread (nvn_attr_thread). */
+static _Thread_local bool t_attr_joined;
 
 /** @brief The post number of the item the worker is running, 0 between items. */
 static _Thread_local uint64_t t_seq;
@@ -104,6 +109,18 @@ static void *worker_main(void *arg)
     t_worker = true;
     pthread_mutex_lock(&A.mu);
     for (;;) {
+        if (NVN_ATTR_ON() && !t_attr_joined) {
+            /* Attribution turned on after this thread started (a test): it becomes the attributed thread now. */
+            t_attr_joined = true;
+            nvn_attr_thread();
+        }
+        if (NVN_ATTR_ON() && !A.head) {
+            /* No job: the render thread waits for a game thread to post one (the frame's game part). */
+            uint64_t w0 = rl_clock_ns();
+            while (!A.head)
+                pthread_cond_wait(&A.work, &A.mu);
+            nvn_attr_span_ending_now(NVN_ATTR_IDLE, (int64_t)(rl_clock_ns() - w0));
+        }
         while (!A.head)
             pthread_cond_wait(&A.work, &A.mu);
         item *it = A.head;
@@ -114,7 +131,14 @@ static void *worker_main(void *arg)
         pthread_mutex_unlock(&A.mu);
         nvn_capture_replay_begin(it->take);
         t_seq = it->seq;
+        if (NVN_ATTR_ON())
+            nvn_attr_begin(it->entry ? it->entry : "job");
         it->run(it->arg);
+        if (NVN_ATTR_ON()) {
+            nvn_attr_end();
+            if (it->entry && !strcmp(it->entry, "nvnQueuePresentTexture"))
+                nvn_attr_present(nvn_ab_arm_now());
+        }
         t_seq = 0;
         nvn_capture_replay_begin(0);
         free(it);
@@ -159,6 +183,7 @@ bool nvn_async_post_at(const char *entry, nvn_async_fn run, void *arg)
         return false;
     it->run = run;
     it->arg = arg;
+    it->entry = entry;
     it->take = nvn_capture_last();
     bool wait = !t_worker && nvn_render_thread_on() && !(nvn_rt_ahead_entry(entry) && nvn_rt_ahead_on());
     pthread_mutex_lock(&A.mu);
