@@ -181,3 +181,106 @@ TEST(camfind_holds_reversed_depth_far_from_the_origin)
     CHECK(still < 0.5);
     CHECK(minus_one < right);
 }
+
+/**
+ * @brief Depth samples of a camera at (cx, 0, 0) looking down -z (projection p, reversed infinite: clip depth 0 to 1)
+ * at a row of upright cylinders of radius r spaced 2r apart along x, standing before a wall at z = -12; also the
+ * view-projection into vp. A bumpy surface: its depth curves between the samples.
+ */
+static void bumps(const float p[16], float cx, float r, float *depth, float vp[16])
+{
+    float v[16];
+    translate(-cx, 0, 0, v);
+    mul(p, v, vp);
+    float tx = 1.0f / p[0], ty = 1.0f / p[5];
+    for (uint32_t y = 0; y < RL_CAMFIND_H; y++)
+        for (uint32_t x = 0; x < RL_CAMFIND_W; x++) {
+            double nx = 2 * (x + 0.5) / RL_CAMFIND_W - 1, ny = 1 - 2 * (y + 0.5) / RL_CAMFIND_H;
+            double dx = nx * tx, dy = ny * ty, dz = -1;
+            double t = 12; /* the wall */
+            for (int k = -12; k <= 12; k++) {
+                /* cylinder axis along y through (k * 2r, -6): solve |(cx + t dx - ax, t dz + 6)| = r */
+                double ax = k * 2.0 * r, ox = cx - ax, oz = 6;
+                double a = dx * dx + dz * dz, b = 2 * (ox * dx + oz * dz), c = ox * ox + oz * oz - (double)r * r;
+                double disc = b * b - 4 * a * c;
+                if (disc < 0)
+                    continue;
+                double h = (-b - sqrt(disc)) / (2 * a);
+                if (h > 0 && h < t)
+                    t = h;
+            }
+            double wx = cx + t * dx, wy = t * dy, wz = t * dz;
+            double c[4];
+            for (int i = 0; i < 4; i++)
+                c[i] = vp[i * 4] * wx + vp[i * 4 + 1] * wy + vp[i * 4 + 2] * wz + vp[i * 4 + 3];
+            depth[y * RL_CAMFIND_W + x] = (float)(c[2] / c[3]);
+        }
+}
+
+TEST(camfind_a_found_camera_holds_through_a_fast_pan_over_bumps)
+{
+    /* Pokemon Scarlet's full-speed pan: every sample lands a fraction of a spacing from the frame before's, over
+     * terrain whose depth curves between samples. Read bilinearly within the tolerance only about half the samples
+     * match (the camera was dropped at 0.47-0.58); within the range of the four samples around each landing point
+     * the camera holds, a still camera does not beat it, and a wrong move does not hold. */
+    static float d0[RL_CAMFIND_W * RL_CAMFIND_H], d1[RL_CAMFIND_W * RL_CAMFIND_H];
+    float p[16], vp0[16], vp1[16], wrong0[16], wrong1[16];
+    perspective(1.0f, 16.0f / 9, 0.32f, 1000, p);
+    p[10] = 0;
+    p[11] = 0.32f;
+    bumps(p, 0.0f, 1.5f, d0, vp0);
+    bumps(p, 0.25f, 1.5f, d1, vp1);
+    const uint32_t f = RL_CAMFIND_Y_UP;
+    double bilinear = rl_camfind_score(vp1, vp0, f, d1, d0, 2e-5f);
+    double hold = rl_camfind_hold_score(vp1, vp0, f, d1, d0, 2e-5f);
+    double still = rl_camfind_hold_score(NULL, NULL, f, d1, d0, 2e-5f);
+    /* a wrong candidate: the camera moving the other way, four times as far */
+    float v[16];
+    translate(0, 0, 0, v);
+    mul(p, v, wrong0);
+    translate(0.28f, 0, 0, v);
+    mul(p, v, wrong1);
+    double wrong = rl_camfind_hold_score(wrong1, wrong0, f, d1, d0, 2e-5f);
+    printf("    camfind bumps, camera panned 0.25 (about 1.4 samples): bilinear %.3f, within range %.3f, still camera %.3f, wrong move %.3f\n",
+           bilinear, hold, still, wrong);
+    CHECK(hold > 0.9);
+    CHECK(rl_camfind_holds(hold, still));
+    CHECK(bilinear < 0.6);
+    CHECK(hold > bilinear);
+    CHECK(wrong < 0.6);
+}
+
+TEST(camfind_a_held_camera_is_dropped_after_a_cut)
+{
+    /* The game cuts to another camera: the held bank keeps its last matrices (or moves the wrong way) while the
+     * picture changes. Neither holds against a still camera; a still picture keeps it. */
+    static float d0[RL_CAMFIND_W * RL_CAMFIND_H], d1[RL_CAMFIND_W * RL_CAMFIND_H];
+    float p[16], vp0[16], vp1[16];
+    perspective(1.0f, 16.0f / 9, 0.32f, 1000, p);
+    p[10] = 0;
+    p[11] = 0.32f;
+    const uint32_t f = RL_CAMFIND_Y_UP;
+    bumps(p, 0.0f, 1.5f, d0, vp0);
+    bumps(p, 0.25f, 1.5f, d1, vp1);
+    double still = rl_camfind_hold_score(NULL, NULL, f, d1, d0, 2e-5f);
+    CHECK(rl_camfind_holds(rl_camfind_hold_score(vp1, vp0, f, d1, d0, 2e-5f), still));
+    /* the new camera sees other terrain (thinner bumps): the old bank did not change (it scores as still) */
+    static float d2[RL_CAMFIND_W * RL_CAMFIND_H];
+    float vp2[16];
+    bumps(p, 1.1f, 0.9f, d2, vp2);
+    double cut_still = rl_camfind_hold_score(NULL, NULL, f, d2, d1, 2e-5f);
+    double frozen = rl_camfind_hold_score(vp1, vp1, f, d2, d1, 2e-5f);
+    /* or the old bank keeps panning slowly the way it did */
+    float vp3[16], v[16];
+    translate(-0.14f, 0, 0, v);
+    mul(p, v, vp3);
+    double stale = rl_camfind_hold_score(vp3, vp1, f, d2, d1, 2e-5f);
+    printf("    camfind cut: still camera %.3f, frozen camera %.3f, stale pan %.3f (hold over %.2f, %.2f above still "
+           "unless still %.2f)\n", cut_still, frozen, stale, RL_CAMFIND_HOLD_MIN, RL_CAMFIND_HOLD_MARGIN,
+           RL_CAMFIND_HOLD_STILL);
+    CHECK(!rl_camfind_holds(frozen, cut_still));
+    CHECK(!rl_camfind_holds(stale, cut_still));
+    /* a still picture: the camera keeps */
+    CHECK(rl_camfind_holds(rl_camfind_hold_score(vp1, vp1, f, d1, d1, 2e-5f),
+                           rl_camfind_hold_score(NULL, NULL, f, d1, d1, 2e-5f)));
+}

@@ -16,6 +16,7 @@
 #include <relift/upscale.h>
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -41,6 +42,10 @@ typedef struct record {
     uint64_t shared[NVN_UBO_SLOTS];
     uint8_t bank[NVN_UBO_SLOTS][BANK_BYTES];
     uint32_t len[NVN_UBO_SLOTS];
+    /** @brief Each bank's GPU address, and whether guest memory there still held the snapshot when the scene's
+     * draws ended (false: the game wrote the bank while the frame replayed). */
+    uint64_t addr[NVN_UBO_SLOTS];
+    bool held_to_end[NVN_UBO_SLOTS];
     staging st;
     uint64_t value;
     VkFormat format;
@@ -78,6 +83,10 @@ static struct {
     int votes, fails;
     uint32_t cand_bank, cand_off, cand_flags;
     double spent_ns, last_score, last_still;
+    /** @brief The best candidate of the last check (bank, offset, flags). */
+    uint32_t last_bank, last_off, last_flags;
+    /** @brief RELIFT_NVN_MOTION_DUMP: the folder each check is written to, or empty. */
+    char dump[512];
     uint64_t checks, since_log;
     /** @brief rl_fg_latest at the last present: a newer one means the frame's upscaler call made a field. */
     uint64_t field_seen;
@@ -147,6 +156,7 @@ static void snapshot(replay *r, record *rc)
             continue;
         memcpy(rc->bank[b], r->mem + nvn_gpu_guest(gpu), n);
         rc->len[b] = n;
+        rc->addr[b] = gpu;
         uint32_t rows = n / 16;
         M.live[b] = rows >= 64 ? ~0ull : (1ull << rows) - 1;
         for (uint32_t i = 0; i < rows; i++)
@@ -186,6 +196,9 @@ static void end_scene(replay *r)
                 rc->shared[b] |= 1ull << i;
     }
     scene_rect(rc);
+    for (uint32_t b = 0; b < NVN_UBO_SLOTS; b++)
+        rc->held_to_end[b] = rc->len[b] && nvn_gpu_mapped(rc->addr[b], rc->len[b]) &&
+                             !memcmp(rc->bank[b], r->mem + nvn_gpu_guest(rc->addr[b]), rc->len[b]);
     bool first = !rc->sampled;
     rc->sampled = sample_depth(r, rc, M.depth);
     /* The motion field from the depth as the scene left it, once a frame, unless the frame's upscaler call made one. */
@@ -396,8 +409,35 @@ static void check(const record *a, const record *b)
                (unsigned long long)b->frame, (unsigned long long)a->frame, shared,
                mat_at(a, 0, 0x30) && mat_at(b, 0, 0x30) ? (memcmp(mat_at(a, 0, 0x30), mat_at(b, 0, 0x30), 64) ? "moved" : "same") : "not shared");
     }
+    /* A camera found stays while it holds (rl_camfind_holds): judged within the range of the frame before's samples
+     * around each landing point (rl_camfind_hold_score), since a fast pan lands every sample between them, where the
+     * bilinear blend misses curved and stepped surfaces. It is judged even when its matrices did not change: a game
+     * that cut to another camera leaves the old one as it was while the picture moves. 3 failed checks drop it. */
+    double held_best = best, held_still = still;
+    bool judged = false;
+    if (M.found) {
+        const float *cur = mat_at(a, M.bank, M.off), *prev = mat_at(b, M.bank, M.off);
+        held_still = rl_camfind_hold_score(NULL, NULL, M.flags, a->depth, b->depth, TOL);
+        held_best = !cur || !prev ? -1
+                    : !memcmp(cur, prev, 64) ? held_still
+                                              : rl_camfind_hold_score(cur, prev, M.flags, a->depth, b->depth, TOL);
+        judged = held_still >= 0;
+        if (judged && !rl_camfind_holds(held_best, held_still)) {
+            if (++M.fails >= 3) {
+                rl_log(RL_LOG_INFO, "nvn", "motion: the camera at vertex bank %u +0x%x no longer holds (%.3f against "
+                       "%.3f for a still camera)", M.bank, M.off, held_best, held_still);
+                M.found = false;
+                M.votes = 0;
+            }
+        } else if (judged) {
+            M.fails = 0;
+        }
+    }
     M.last_score = best;
     M.last_still = still;
+    M.last_bank = bb;
+    M.last_off = bo;
+    M.last_flags = bf;
     /* The camera moved enough to tell (a still camera's reprojection misses 5% of samples or more), and the candidate
      * at least halves what a still camera misses; it holds for over 85% of samples, or over 60% and 25 points above a
      * still camera (a fast pan leaves more samples disoccluded or between depth samples). */
@@ -433,17 +473,45 @@ static void check(const record *a, const record *b)
             M.cand_off = bo;
             M.cand_flags = bf;
         }
-        /* A camera found stays while its own reprojection holds: a nearly still frame cannot beat a still camera by
-         * the margin finding it took, and is no evidence against it. */
-        bool holds = M.found && best > 0.6 && best + 0.02 >= still;
-        if (M.found && !holds && ++M.fails >= 3) {
-            rl_log(RL_LOG_INFO, "nvn", "motion: the camera at vertex bank %u +0x%x no longer holds (best %.3f)",
-                   M.bank, M.off, best);
-            M.found = false;
-        }
     }
-    if (M.found && best > 0.6 && best + 0.02 >= still)
-        M.fails = 0;
+}
+
+/**
+ * @brief RELIFT_NVN_MOTION_DUMP=<dir>: writes one check to <dir>/check-<frame>.bin for runtime/tools/camdump.py: the
+ * best candidate's matrices and both frames' depth samples, render rectangles and whether guest memory at the
+ * candidate's bank still held the snapshot when the scene's draws ended and now (two frames later).
+ */
+static void dump_check(replay *r, const record *a, const record *b)
+{
+    if (!M.dump[0])
+        return;
+    char path[600];
+    snprintf(path, sizeof path, "%s/check-%08llu.bin", M.dump, (unsigned long long)a->frame);
+    FILE *f = fopen(path, "wb");
+    if (!f)
+        return;
+    uint32_t hdr[8] = { 0x46434c52u, 1, (uint32_t)a->frame, (uint32_t)b->frame, M.last_bank, M.last_off,
+                        M.last_flags, M.found };
+    double sc[2] = { M.last_score, M.last_still };
+    fwrite(hdr, sizeof hdr, 1, f);
+    fwrite(sc, sizeof sc, 1, f);
+    const record *rs[2] = { a, b };
+    for (int i = 0; i < 2; i++) {
+        const record *rc = rs[i];
+        uint32_t k = M.last_bank < NVN_UBO_SLOTS ? M.last_bank : 0;
+        bool now = rc->len[k] && nvn_gpu_mapped(rc->addr[k], rc->len[k]) &&
+                   !memcmp(rc->bank[k], r->mem + nvn_gpu_guest(rc->addr[k]), rc->len[k]);
+        uint32_t meta[8] = { rc->x, rc->y, rc->w, rc->h, rc->inverted, rc->held_to_end[k], now,
+                             (uint32_t)(rc->addr[k] & 0xffffffffu) };
+        float m[16] = { 0 };
+        const float *p = mat_at(rc, k, M.last_off);
+        if (p)
+            memcpy(m, p, sizeof m);
+        fwrite(meta, sizeof meta, 1, f);
+        fwrite(m, sizeof m, 1, f);
+        fwrite(rc->depth, sizeof rc->depth, 1, f);
+    }
+    fclose(f);
 }
 
 /** @brief The device as relift's stages take it. */
@@ -506,6 +574,9 @@ void nvn_motion_present(replay *r)
     if (M.log == 0) {
         const char *e = getenv("RELIFT_NVN_MOTION_LOG");
         M.log = e && *e && strcmp(e, "0") ? 1 : -1;
+        const char *d = getenv("RELIFT_NVN_MOTION_DUMP");
+        if (d && *d)
+            snprintf(M.dump, sizeof M.dump, "%s", d);
     }
     double t0 = now_s();
     record *now = M.cur;
@@ -528,6 +599,7 @@ void nvn_motion_present(replay *r)
     if (M.frames >= 2 && a->valid && b->valid && b->frame + 1 == a->frame && samples_ready(a) && samples_ready(b) &&
         a->value != (uint64_t)-1) {
         check(a, b);
+        dump_check(r, a, b);
         a->value = (uint64_t)-1; /* checked: never again */
         a->have_depth = true;
     }

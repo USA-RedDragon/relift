@@ -51,6 +51,27 @@ RL_RUNTIME_API void rl_camfind_row_major(const float m[16], uint32_t flags, floa
 RL_RUNTIME_API double rl_camfind_score(const float *cur, const float *prev, uint32_t flags, const float *cur_depth,
                                        const float *prev_depth, float tol);
 
+/**
+ * @brief As rl_camfind_score, but a sample holds when its reprojected depth lies within the range of the frame
+ * before's four samples around where it lands (widened by tol), not only near their bilinear blend. A camera that
+ * moves a fraction of a sample spacing lands every sample between the frame before's, where the blend misses a
+ * curved or stepped surface by far more than tol (Pokemon Scarlet's full-speed pan: 0.47-0.55 bilinear against 0.92-0.94
+ * within range). Weaker at telling a camera from others, so it only judges whether a camera already found still holds.
+ */
+/**
+ * @brief Whether a found camera still holds, from its rl_camfind_hold_score (held) and a still camera's (still): over
+ * RL_CAMFIND_HOLD_MIN, and either the picture barely moved (still at least RL_CAMFIND_HOLD_STILL: a nearly still frame
+ * is no evidence against it) or it beats a still camera by RL_CAMFIND_HOLD_MARGIN. A camera the game stopped updating
+ * (a cut to another camera) scores what a still camera does, so a moving picture drops it.
+ */
+#define RL_CAMFIND_HOLD_MIN 0.88
+#define RL_CAMFIND_HOLD_STILL 0.95
+#define RL_CAMFIND_HOLD_MARGIN 0.03
+RL_RUNTIME_API bool rl_camfind_holds(double held, double still);
+
+RL_RUNTIME_API double rl_camfind_hold_score(const float *cur, const float *prev, uint32_t flags, const float *cur_depth,
+                                            const float *prev_depth, float tol);
+
 #ifdef __cplusplus
 }
 #endif
