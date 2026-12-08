@@ -12221,13 +12221,20 @@ bool nvn_vk_chunk_split(replay *r)
 }
 
 /**
- * @brief RELIFT_NVN_CHUNK_WORK (dev A/B, off by default): an early hand-off (chunk) also needs at least
+ * @brief RELIFT_NVN_CHUNK_WORK (dev A/B, off by default; off in player builds): an early hand-off (chunk) also needs at least
  * RELIFT_NVN_CHUNK_WORK_MIN (120) draws and dispatches recorded in the batch, as Longshot's parts (maybe_split,
  * kPartMin 120), and the clock and the device's done word are read only then. Fewer, larger chunks.
  */
-static int chunk_work_cache = -1;
-static int8_t chunk_work_ab = -1;
-static bool chunk_work_on(void) { return nvn_flag("RELIFT_NVN_CHUNK_WORK", &chunk_work_cache, &chunk_work_ab) == 1; }
+static bool chunk_work_on(void)
+{
+#if defined(RL_NO_DEBUG_STUB)
+    return false;
+#else
+    static int chunk_work_cache = -1;
+    static int8_t chunk_work_ab = -1;
+    return nvn_flag("RELIFT_NVN_CHUNK_WORK", &chunk_work_cache, &chunk_work_ab) == 1;
+#endif
+}
 
 static uint32_t chunk_work_min(void)
 {
