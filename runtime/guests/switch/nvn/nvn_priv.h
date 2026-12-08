@@ -779,6 +779,21 @@ uint32_t nvn_tex_reg_serial(uint32_t id);
 int nvn_flag(const char *name, int *cache, int8_t *is_ab);
 /** @brief nvn_flag for what is on unless the variable is 0 (a measurement of the path without it). */
 int nvn_flag_on(const char *name, int *cache, int8_t *is_ab);
+/**
+ * @brief The replay pump's store-only gate (RELIFT_NVN_STORE_FAST, nvn_vk.c sched_exec_body). A command whose handler
+ * only stores state (bool op_store_only) takes the fast path (NVN_GATE_FAST): no present yield, no chunk check, no
+ * split-any check; the gate then owes a chunk check, which the next full command takes before anything else
+ * (NVN_GATE_OWED_CHECK), at the same place in the recording since store-only commands record nothing. At most
+ * NVN_STORE_FAST_RUN_MAX fast commands run in a row, so a present waiting to park waits at most that many commands.
+ */
+typedef struct nvn_pump_gate {
+    bool owed;
+    uint32_t run;
+} nvn_pump_gate;
+enum { NVN_GATE_FAST = 1u, NVN_GATE_OWED_CHECK = 2u, NVN_STORE_FAST_RUN_MAX = 64 };
+unsigned nvn_pump_gate_before(nvn_pump_gate *g, uint32_t op, bool fast_allowed);
+/** @brief Whether op's replay handler only stores the command's values into the replay state. */
+bool nvn_op_store_only(uint32_t op);
 /** @brief Things the running A/B's setting did (nvn_vk.c). */
 extern uint64_t nvn_ab_engaged;
 /** @brief Ends present n's A/B sample and flips the arm every N presents (RELIFT_NVN_AB). */
