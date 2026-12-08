@@ -89,6 +89,45 @@ fn run_rpx_with(
     env: &[(&str, &str)],
     r700: Option<&std::path::Path>,
 ) -> (String, String) {
+    let (ok, out, err) = run_rpx_status(name, rpx, env, r700);
+    assert!(ok, "{name} failed\n{out}{err}");
+    (out, err)
+}
+
+/// A GX2 frame test's run. `None` is a skip: this host has no Vulkan loader or device (the macOS runner), so the
+/// draws cannot run at all, and the run's own error says so. `RELIFT_REQUIRE_NATIVE` (set by the Linux CI jobs,
+/// which install lavapipe) turns that skip into a failure, so those jobs still run every frame test.
+fn run_gx2_frame(
+    name: &str,
+    rpx: &[u8],
+    env: &[(&str, &str)],
+    r700: &std::path::Path,
+) -> Option<String> {
+    let (ok, out, err) = run_rpx_status(name, rpx, env, Some(r700));
+    let log = format!("{out}{err}");
+    if ok {
+        return Some(log);
+    }
+    let no_device = log.contains("no Vulkan loader found")
+        || log.contains("gx2: draw 1: no host Vulkan device");
+    assert!(
+        no_device,
+        "{name} failed for a reason other than a missing Vulkan device\n{log}"
+    );
+    assert!(
+        std::env::var_os("RELIFT_REQUIRE_NATIVE").is_none(),
+        "RELIFT_REQUIRE_NATIVE is set and the host has no Vulkan device (install Mesa's lavapipe):\n{log}"
+    );
+    eprintln!("{name}: no host Vulkan device, skipped");
+    None
+}
+
+fn run_rpx_status(
+    name: &str,
+    rpx: &[u8],
+    env: &[(&str, &str)],
+    r700: Option<&std::path::Path>,
+) -> (bool, String, String) {
     let p = Program::load(rpx).expect("loads");
     let l = lift(&p);
     assert!(l.failed.is_empty(), "{:?}", l.failed);
@@ -156,13 +195,8 @@ fn run_rpx_with(
         cmd.env(k, v);
     }
     let out = cmd.output().expect("runs");
-    assert!(
-        out.status.success(),
-        "{cmd:?}\n{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
     (
+        out.status.success(),
         String::from_utf8_lossy(&out.stdout).into_owned(),
         String::from_utf8_lossy(&out.stderr).into_owned(),
     )
@@ -362,7 +396,7 @@ fn the_gx2_triangle_frame_is_cemus() {
     let _ = std::fs::remove_file(dump.join("tv-0046.png"));
     let content = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixture/gx2_triangle");
     let lib = r700_lib();
-    let (_, log) = run_rpx_with(
+    let Some(log) = run_gx2_frame(
         "gx2_triangle",
         include_bytes!("fixture/gx2_triangle/gx2_triangle.rpx"),
         &[
@@ -377,8 +411,10 @@ fn the_gx2_triangle_frame_is_cemus() {
                 dump.to_str().expect("a UTF-8 path"),
             ),
         ],
-        Some(&lib),
-    );
+        &lib,
+    ) else {
+        return;
+    };
     // A host without llvmpipe falls back to its GPU, whose interpolation
     // differs in the last bit: the comparison holds only for llvmpipe.
     if no_llvmpipe_here(&log) {
@@ -410,7 +446,7 @@ fn the_gx2_gyro_cube_frame_is_cemus() {
     let _ = std::fs::remove_file(dump.join("tv-0002.png"));
     let content = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixture/gx2_gyro_cube");
     let lib = r700_lib();
-    let (_, log) = run_rpx_with(
+    let Some(log) = run_gx2_frame(
         "gx2_gyro_cube",
         include_bytes!("fixture/gx2_gyro_cube/gx2_gyro_cube.rpx"),
         &[
@@ -425,8 +461,10 @@ fn the_gx2_gyro_cube_frame_is_cemus() {
                 dump.to_str().expect("a UTF-8 path"),
             ),
         ],
-        Some(&lib),
-    );
+        &lib,
+    ) else {
+        return;
+    };
     if no_llvmpipe_here(&log) {
         return;
     }
@@ -458,7 +496,7 @@ fn the_gx2_cull_frame_is_cemus() {
     let _ = std::fs::remove_file(dump.join("tv-0002.png"));
     let content = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixture/gx2_cull");
     let lib = r700_lib();
-    let (_, log) = run_rpx_with(
+    let Some(log) = run_gx2_frame(
         "gx2_cull",
         include_bytes!("fixture/gx2_cull/gx2_cull.rpx"),
         &[
@@ -473,8 +511,10 @@ fn the_gx2_cull_frame_is_cemus() {
                 dump.to_str().expect("a UTF-8 path"),
             ),
         ],
-        Some(&lib),
-    );
+        &lib,
+    ) else {
+        return;
+    };
     if no_llvmpipe_here(&log) {
         return;
     }
@@ -506,7 +546,7 @@ fn the_gx2_blend_frame_is_close_to_cemus() {
     let _ = std::fs::remove_file(dump.join("tv-0002.png"));
     let content = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixture/gx2_blend");
     let lib = r700_lib();
-    let (_, log) = run_rpx_with(
+    let Some(log) = run_gx2_frame(
         "gx2_blend",
         include_bytes!("fixture/gx2_blend/gx2_blend.rpx"),
         &[
@@ -517,8 +557,10 @@ fn the_gx2_blend_frame_is_close_to_cemus() {
             ("RELIFT_VK_DEVICE", "llvmpipe"),
             ("RELIFT_WIIU_DUMP", dump.to_str().expect("a UTF-8 path")),
         ],
-        Some(&lib),
-    );
+        &lib,
+    ) else {
+        return;
+    };
     if no_llvmpipe_here(&log) {
         return;
     }
