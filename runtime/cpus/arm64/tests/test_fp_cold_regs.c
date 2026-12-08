@@ -9,6 +9,7 @@
 #include "runner.h"
 
 #include <relift/arm64/abi.h>
+#include <relift/coldcall.h>
 
 #include <stdint.h>
 #include <stdio.h>
@@ -37,7 +38,7 @@ TEST(fp_cold_keeps_ymm_registers_and_returns_its_result)
                      "subq $8, %%rsp\n"
                      "movl $0x3fc00000, %%edi\n"
                      "movl $0x40100000, %%esi\n"
-                     "call rl_fp32_add_cold\n"
+                     "call " RL_CC_SYM(rl_fp32_add_cold) "\n"
                      "addq $8, %%rsp\n"
                      "popq %%rdx\n"
                      ".irp r,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15\n"
