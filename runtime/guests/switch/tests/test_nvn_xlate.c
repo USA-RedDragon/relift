@@ -302,6 +302,34 @@ static nvn_module *standin_get(const char key[65], int stage, char *why, size_t 
 }
 
 /**
+ * @brief How many interface records the Rust table (relift-gpu-table) holds for key, or -1 when it has no such entry.
+ * The program the test picks depends on the directory order of the machine, and a program may have no records.
+ */
+static int64_t rust_iface_count(const char *kat, const char *key)
+{
+    char path[PATH_MAX + 64];
+    snprintf(path, sizeof path, "%s/rust/table.rlspi", kat);
+    size_t n;
+    uint8_t *t = bytes_of(path, &n);
+    int64_t found = -1;
+    if (t && n >= 12 && !memcmp(t, "RLSPI002", 8)) {
+        uint32_t count = (uint32_t)t[8] | (uint32_t)t[9] << 8 | (uint32_t)t[10] << 16 | (uint32_t)t[11] << 24;
+        for (uint32_t i = 0; i < count && 12 + 40 * (size_t)(i + 1) <= n; i++) {
+            const uint8_t *e = t + 12 + 40 * (size_t)i;
+            char hex[65];
+            for (int k = 0; k < 32; k++)
+                snprintf(hex + 2 * k, 3, "%02x", e[k]);
+            if (!memcmp(hex, key, 64)) {
+                found = (int64_t)((uint32_t)e[36] | (uint32_t)e[37] << 8 | (uint32_t)e[38] << 16 | (uint32_t)e[39] << 24);
+                break;
+            }
+        }
+    }
+    free(t);
+    return found;
+}
+
+/**
  * @brief A program the table lacks is translated on the device when a draw needs it: the module is the one the
  * translator gives that program in a table of the whole set (byte for byte), it is kept in <shader folder>/added and
  * programs/ so a second start finds it without translating, and a program the translator refuses still stops,
@@ -322,7 +350,10 @@ TEST(nvn_a_program_missing_from_the_table_is_translated_at_run_time_and_kept)
     CHECK(d != NULL);
     char key[65] = "";
     struct dirent *e;
+    const char *want_key = getenv("RELIFT_XLATE_KAT_KEY");
     while ((e = readdir(d)) && !key[0]) {
+        if (want_key && *want_key && strncmp(e->d_name, want_key, 64))
+            continue;
         if (strlen(e->d_name) != 68 || strcmp(e->d_name + 64, ".spv"))
             continue;
         snprintf(path, sizeof path, "%s/programs/%.64s.bin", kat, e->d_name);
@@ -395,7 +426,8 @@ TEST(nvn_a_program_missing_from_the_table_is_translated_at_run_time_and_kept)
     uint8_t *want = bytes_of(from, &wn);
     CHECK(want && wn == 4 * n && !memcmp(want, w, wn));
     free(w);
-    CHECK(nvn_shader_iface(key, NULL, 0) > 0);
+    CHECK(rust_iface_count(kat, key) >= 0);
+    CHECK_EQ((int64_t)nvn_shader_iface(key, NULL, 0), rust_iface_count(kat, key));
     snprintf(path, sizeof path, "%s/added/%s/table.rlspv", dir, key);
     CHECK(access(path, R_OK) == 0);
     snprintf(path, sizeof path, "%s/programs/%s.bin", dir, key);
