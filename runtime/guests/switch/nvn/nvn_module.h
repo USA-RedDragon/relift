@@ -313,6 +313,12 @@ bool nvn_cuda_shared_words(const nvn_module *m, uint32_t dynamic, uint32_t limit
  * of dims (workgroup counts x, y, z then size x, y, z). 0 with the range, 1 when a count is zero (no write), -1 when it
  * cannot be computed (an offset that could wrap, a range that wraps).
  */
+/**
+ * @brief Whether m may reach guest memory no command names (pool span waits): it searches the pool table, stores or
+ * loads through built addresses (NVN_IFACE_GLOBAL_STORE, NVN_IFACE_GLOBAL_MEMORY) or reads bindless handles. A pending
+ * built-address read of a span being finalized reads freed pages, so loads count as stores do.
+ */
+bool nvn_span_module_wide(const nvn_module *m);
 int nvn_affine_range(const nvn_iface_rec *r, uint64_t base, const uint32_t *dims, uint64_t *l, uint64_t *h);
 /**
  * @brief The GPU address ranges [lo[i], hi[i]) m's stores through built addresses write at a dispatch whose c[0] is

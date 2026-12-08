@@ -823,13 +823,12 @@ nvn_module *nvn_module_get(const char key[65], int stage, char *why, size_t why_
     }
     /* the pool span waits learn every module where it is made: a draw whose pipeline is cached takes no module_keyed */
     {
-        bool bindless = false, tex_wide = m->register_handles;
-        for (uint32_t i = 0; i < m->nrecs; i++) {
-            bindless |= m->recs[i].kind == NVN_IFACE_BINDLESS;
-            tex_wide |= m->recs[i].kind == NVN_IFACE_TEXTURE && (m->recs[i].bank & 0xffu) != 2;
-        }
-        nvn_span_learn(key, m->pools || m->global_store || bindless);
-        nvn_span_learn_tex(key, tex_wide || bindless);
+        bool tex_wide = m->register_handles;
+        for (uint32_t i = 0; i < m->nrecs; i++)
+            tex_wide |= m->recs[i].kind == NVN_IFACE_BINDLESS ||
+                        (m->recs[i].kind == NVN_IFACE_TEXTURE && (m->recs[i].bank & 0xffu) != 2);
+        nvn_span_learn(key, nvn_span_module_wide(m));
+        nvn_span_learn_tex(key, tex_wide);
     }
     pthread_mutex_lock(&g_lock);
     have = find_locked(key, stage);
@@ -1035,6 +1034,16 @@ void nvn_module_default_spec(const nvn_module *m, uint32_t *n, VkSpecializationM
         }
     }
     nvn_module_origin_spec(m, n, map, vals);
+}
+
+bool nvn_span_module_wide(const nvn_module *m)
+{
+    if (m->pools || m->global_store)
+        return true;
+    for (uint32_t i = 0; i < m->nrecs; i++)
+        if (m->recs[i].kind == NVN_IFACE_BINDLESS || m->recs[i].kind == NVN_IFACE_GLOBAL_MEMORY)
+            return true;
+    return false;
 }
 
 int nvn_affine_range(const nvn_iface_rec *r, uint64_t base, const uint32_t *dims, uint64_t *l, uint64_t *h)

@@ -519,8 +519,8 @@ static inline void span_learn(module *m)
 {
     if (m && !m->span_learned) {
         m->span_learned = true;
-        nvn_span_learn(m->key, m->pools || m->global_store || module_bindless(m));
-        if (nvn_why_on() && (m->pools || m->global_store || module_bindless(m)))
+        nvn_span_learn(m->key, nvn_span_module_wide(m));
+        if (nvn_why_on() && nvn_span_module_wide(m))
             rl_log(RL_LOG_INFO, "nvn", "span-learn %.16s: wide (pool table %d, built-address stores %d, bindless %d)",
                    m->key, (int)m->pools, (int)m->global_store, (int)module_bindless(m));
         bool tex_wide = module_bindless(m) || m->register_handles;
@@ -538,7 +538,7 @@ static void span_learn_as(const module *m, const char *key)
 {
     if (!m || !key || !strncmp(m->key, key, 16))
         return;
-    bool wide = m->pools || m->global_store || module_bindless(m);
+    bool wide = nvn_span_module_wide(m);
     nvn_span_learn(key, wide);
     bool tex_wide = module_bindless(m) || m->register_handles;
     for (uint32_t i = 0; i < m->nrecs && !tex_wide; i++)
@@ -5863,6 +5863,9 @@ static void span_learn_affine(const module *m, const nvn_gfx *st, const uint8_t 
         return;
     if (m->pools || module_bindless(m))
         SPAN_NO("pool table or bindless");
+    for (uint32_t i = 0; i < m->nrecs; i++)
+        if (m->recs[i].kind == NVN_IFACE_GLOBAL_MEMORY)
+            SPAN_NO("built-address loads no record bounds");
     uint32_t slot[4], n = 0;
     nvn_iface_rec recs[20];
     for (uint32_t i = 0; i < m->nrecs; i++) {
