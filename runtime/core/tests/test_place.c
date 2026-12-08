@@ -153,3 +153,54 @@ TEST(place_reads_sysfs_smt_and_capacity)
     CHECK_EQ(c[1].capacity, 512u);
     CHECK_EQ(c[3].capacity, 1024u);
 }
+
+#if defined(__linux__)
+#include <pthread.h>
+#include <sched.h>
+#include <semaphore.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+static sem_t g_ready, g_go;
+static volatile pid_t g_child_tid;
+
+static void *child_main(void *a)
+{
+    (void)a;
+    g_child_tid = (pid_t)syscall(SYS_gettid);
+    sem_post(&g_ready);
+    sem_wait(&g_go);
+    return NULL;
+}
+
+TEST(place_keeps_each_ab_arm_pure_when_threads_start_mid_arm)
+{
+    if (rl_place_impure(true) < 0) {
+        fprintf(stderr, "place: this host keeps no core (fewer than 4 big cores); the arm check does not apply\n");
+        return;
+    }
+    sem_init(&g_ready, 0, 0);
+    sem_init(&g_go, 0, 0);
+    rl_place_render_tick(true, 0);
+    cpu_set_t kept;
+    CHECK(sched_getaffinity(0, sizeof kept, &kept) == 0);
+    pthread_t t;
+    CHECK(pthread_create(&t, NULL, child_main, NULL) == 0); /* inherits the kept core, as a driver worker does */
+    sem_wait(&g_ready);
+    CHECK_EQ(rl_place_impure(true), 1);
+    rl_place_render_tick(true, 60);
+    CHECK_EQ(rl_place_impure(true), 0);
+    rl_place_render_tick(false, 61);
+    CHECK_EQ(rl_place_impure(false), 0);
+    /* A thread started during the off flip's pass keeps the mask without the core: the off arm's own passes fix it. */
+    cpu_set_t all, rest;
+    CHECK(sched_getaffinity(0, sizeof all, &all) == 0);
+    CPU_XOR(&rest, &all, &kept);
+    CHECK(sched_setaffinity(g_child_tid, sizeof rest, &rest) == 0);
+    CHECK_EQ(rl_place_impure(false), 1);
+    rl_place_render_tick(false, 121);
+    CHECK_EQ(rl_place_impure(false), 0);
+    sem_post(&g_go);
+    pthread_join(t, NULL);
+}
+#endif

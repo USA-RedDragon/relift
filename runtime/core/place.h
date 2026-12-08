@@ -65,4 +65,8 @@ void rl_place_guest_thread(void);
  */
 void rl_place_render_tick(bool on, uint64_t presents);
 
+/** @brief Threads other than the caller whose mask breaks the arm (on: may run on the kept core; off: held off it);
+ * -1 when no core is kept or the host has no per-thread masks. */
+int rl_place_impure(bool on);
+
 #endif
