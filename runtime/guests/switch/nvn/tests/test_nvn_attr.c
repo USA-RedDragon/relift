@@ -1,0 +1,104 @@
+/**
+ * @file test_nvn_attr.c
+ * @brief Frame time attribution (RELIFT_NVN_FRAME_ATTR): known answers through the real render thread.
+ *
+ * A 2 ms spin injected in one named phase must show as +2 ms in that phase and in the frame's render-busy part, and a
+ * game thread that posts its next job 3 ms late must show as 3 ms of the frame's game part. With the attribution's
+ * hooks removed (nvn_attr_begin or the idle span doing nothing) both fail: the phase reads 0 and the game part 0.
+ */
+#include "nvn_async.h"
+#include "nvn_attr.h"
+#include "runner.h"
+
+#include <string.h>
+#include <time.h>
+
+static void sleep_us(long us)
+{
+    struct timespec ts = { us / 1000000, (us % 1000000) * 1000 };
+    nanosleep(&ts, NULL);
+}
+
+/** @brief A job standing in for a submit's replay: a named phase with a little work. */
+static void work_run(void *arg)
+{
+    (void)arg;
+    nvn_attr_begin("test: record");
+    volatile unsigned x = 0;
+    for (unsigned i = 0; i < 20000; i++)
+        x += i;
+    nvn_attr_end();
+}
+
+static void present_run(void *arg) { (void)arg; }
+
+/** @brief Runs n frames: each a submit job then a present job, the game thread pausing gap_us before each submit. */
+static void frames(int n, long gap_us)
+{
+    for (int i = 0; i < n; i++) {
+        if (gap_us)
+            sleep_us(gap_us);
+        nvn_async_post_at("nvnQueueSubmitCommands", work_run, NULL);
+        nvn_async_post_at("nvnQueuePresentTexture", present_run, NULL);
+        nvn_async_drain();
+    }
+}
+
+/** @brief ms per present of the phase, and the totals, over the frames run since the last reset. */
+static double phase_ms(nvn_attr_totals *t)
+{
+    nvn_attr_totals_get(-1, t);
+    uint64_t ns = 0, n = 0;
+    if (!nvn_attr_part_get(-1, "test: record", &ns, &n) || !t->presents)
+        return 0;
+    return (double)ns / 1e6 / (double)t->presents;
+}
+
+TEST(nvn_attr_injected_spin_shows_in_its_phase_and_on_the_render_busy_part)
+{
+    nvn_attr_force(1);
+    nvn_attr_spin_set(NULL, 0);
+    frames(12, 0);
+    nvn_attr_force(1); /* drop the warm-up: the first present only starts a frame */
+    frames(20, 0);
+    nvn_attr_totals base;
+    double ph0 = phase_ms(&base);
+    CHECK(base.presents >= 19);
+
+    nvn_attr_spin_set("test: record", 2000000);
+    nvn_attr_force(1);
+    frames(1, 0);
+    nvn_attr_force(1);
+    frames(20, 0);
+    nvn_attr_totals spun;
+    double ph1 = phase_ms(&spun);
+    nvn_attr_spin_set(NULL, 0);
+    nvn_attr_force(0);
+    CHECK(spun.presents >= 19);
+
+    double dph = ph1 - ph0;
+    double dbusy = (double)spun.busy_ns / 1e6 / (double)spun.presents - (double)base.busy_ns / 1e6 / (double)base.presents;
+    /* +2 ms in the phase and on the render-busy part, within 0.3 ms (scheduling noise on a loaded machine). */
+    CHECK(dph > 1.9 && dph < 2.3);
+    CHECK(dbusy > 1.8 && dbusy < 2.3);
+    /* The parts sum to the frame. */
+    CHECK_EQ(spun.frame_ns, spun.game_ns + spun.gpu_ns + spun.display_ns + spun.busy_ns);
+}
+
+TEST(nvn_attr_a_late_game_post_shows_as_the_game_part)
+{
+    nvn_attr_force(1);
+    frames(2, 0);
+    nvn_attr_force(1);
+    frames(20, 3000);
+    nvn_attr_totals t;
+    nvn_attr_totals_get(-1, &t);
+    nvn_attr_force(0);
+    CHECK(t.presents >= 19);
+    double game = (double)t.game_ns / 1e6 / (double)t.presents;
+    double frame = (double)t.frame_ns / 1e6 / (double)t.presents;
+    /* The game thread slept 3 ms before each submit: at least that much of each frame waited for the game. */
+    CHECK(game > 2.9);
+    CHECK(game <= frame);
+    CHECK_EQ(t.frame_ns, t.game_ns + t.gpu_ns + t.display_ns + t.busy_ns);
+}

@@ -10,8 +10,10 @@
  * that runs the guest's NVN commands) and for all threads.
  */
 #include "nvn_vk.h"
+#include "nvn_attr.h"
 #include "crash.h"
 
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,10 +40,16 @@ static inline int64_t clock_ns(void)
     return (int64_t)ts.tv_sec * 1000000000ll + ts.tv_nsec;
 }
 
+/** @brief Set on the thread whose frame time is attributed (nvn_attr_thread). */
+static _Thread_local bool t_attr;
+
 /** @brief Adds one call of cmd that took ns. */
 static inline void note(unsigned cmd, int64_t t0)
 {
-    uint64_t ns = (uint64_t)(clock_ns() - t0);
+    int64_t t1 = clock_ns();
+    uint64_t ns = (uint64_t)(t1 - t0);
+    if (NVN_ATTR_ON() && t_attr)
+        nvn_attr_span(cmd, t0, t1);
     __atomic_fetch_add(&stats[0][cmd].calls, 1, __ATOMIC_RELAXED);
     __atomic_fetch_add(&stats[0][cmd].ns, ns, __ATOMIC_RELAXED);
     if (on_replay) {
@@ -160,12 +168,68 @@ WRAP_V(vkResetQueryPool, (VkDevice d, VkQueryPool p, uint32_t first, uint32_t n)
 WRAP_R(vkQueuePresentKHR, VkResult, (VkQueue q, const VkPresentInfoKHR *i), (q, i))
 WRAP_R(vkAcquireNextImageKHR, VkResult, (VkDevice d, VkSwapchainKHR s, uint64_t t, VkSemaphore sem, VkFence f, uint32_t *idx),
        (d, s, t, sem, f, idx))
+WRAP_R(vkFreeDescriptorSets, VkResult, (VkDevice d, VkDescriptorPool p, uint32_t n, const VkDescriptorSet *s), (d, p, n, s))
+WRAP_R(vkResetDescriptorPool, VkResult, (VkDevice d, VkDescriptorPool p, VkDescriptorPoolResetFlags f), (d, p, f))
+/* The command buffer calls, wrapped only for the frame attribution (they are many: each costs two clock reads). */
+WRAP_V(vkCmdPipelineBarrier,
+       (VkCommandBuffer c, VkPipelineStageFlags s, VkPipelineStageFlags t, VkDependencyFlags dep, uint32_t nm,
+        const VkMemoryBarrier *m, uint32_t nb, const VkBufferMemoryBarrier *b, uint32_t ni, const VkImageMemoryBarrier *i),
+       (c, s, t, dep, nm, m, nb, b, ni, i))
+WRAP_V(vkCmdPipelineBarrier2, (VkCommandBuffer c, const VkDependencyInfo *i), (c, i))
+WRAP_V(vkCmdBindPipeline, (VkCommandBuffer c, VkPipelineBindPoint at, VkPipeline p), (c, at, p))
+WRAP_V(vkCmdBindDescriptorSets,
+       (VkCommandBuffer c, VkPipelineBindPoint at, VkPipelineLayout l, uint32_t first, uint32_t n, const VkDescriptorSet *s,
+        uint32_t nd, const uint32_t *d),
+       (c, at, l, first, n, s, nd, d))
+WRAP_V(vkCmdPushDescriptorSetKHR,
+       (VkCommandBuffer c, VkPipelineBindPoint at, VkPipelineLayout l, uint32_t set, uint32_t n, const VkWriteDescriptorSet *w),
+       (c, at, l, set, n, w))
+WRAP_V(vkCmdBindVertexBuffers,
+       (VkCommandBuffer c, uint32_t first, uint32_t n, const VkBuffer *b, const VkDeviceSize *o), (c, first, n, b, o))
+WRAP_V(vkCmdBindIndexBuffer, (VkCommandBuffer c, VkBuffer b, VkDeviceSize o, VkIndexType t), (c, b, o, t))
+WRAP_V(vkCmdPushConstants,
+       (VkCommandBuffer c, VkPipelineLayout l, VkShaderStageFlags s, uint32_t off, uint32_t n, const void *v),
+       (c, l, s, off, n, v))
+WRAP_V(vkCmdDraw, (VkCommandBuffer c, uint32_t v, uint32_t i, uint32_t fv, uint32_t fi), (c, v, i, fv, fi))
+WRAP_V(vkCmdDrawIndexed, (VkCommandBuffer c, uint32_t n, uint32_t i, uint32_t fi, int32_t vo, uint32_t fin),
+       (c, n, i, fi, vo, fin))
+WRAP_V(vkCmdDrawIndirect, (VkCommandBuffer c, VkBuffer b, VkDeviceSize o, uint32_t n, uint32_t s), (c, b, o, n, s))
+WRAP_V(vkCmdDrawIndexedIndirect, (VkCommandBuffer c, VkBuffer b, VkDeviceSize o, uint32_t n, uint32_t s), (c, b, o, n, s))
+WRAP_V(vkCmdDispatch, (VkCommandBuffer c, uint32_t x, uint32_t y, uint32_t z), (c, x, y, z))
+WRAP_V(vkCmdDispatchIndirect, (VkCommandBuffer c, VkBuffer b, VkDeviceSize o), (c, b, o))
+WRAP_V(vkCmdBeginRendering, (VkCommandBuffer c, const VkRenderingInfo *i), (c, i))
+WRAP_V(vkCmdEndRendering, (VkCommandBuffer c), (c))
+WRAP_V(vkCmdCopyBuffer, (VkCommandBuffer c, VkBuffer s, VkBuffer d, uint32_t n, const VkBufferCopy *r), (c, s, d, n, r))
+WRAP_V(vkCmdCopyBufferToImage,
+       (VkCommandBuffer c, VkBuffer s, VkImage d, VkImageLayout l, uint32_t n, const VkBufferImageCopy *r), (c, s, d, l, n, r))
+WRAP_V(vkCmdCopyImageToBuffer,
+       (VkCommandBuffer c, VkImage s, VkImageLayout l, VkBuffer d, uint32_t n, const VkBufferImageCopy *r), (c, s, l, d, n, r))
+WRAP_V(vkCmdCopyImage,
+       (VkCommandBuffer c, VkImage s, VkImageLayout sl, VkImage d, VkImageLayout dl, uint32_t n, const VkImageCopy *r),
+       (c, s, sl, d, dl, n, r))
+WRAP_V(vkCmdBlitImage,
+       (VkCommandBuffer c, VkImage s, VkImageLayout sl, VkImage d, VkImageLayout dl, uint32_t n, const VkImageBlit *r,
+        VkFilter f),
+       (c, s, sl, d, dl, n, r, f))
+WRAP_V(vkCmdUpdateBuffer, (VkCommandBuffer c, VkBuffer b, VkDeviceSize o, VkDeviceSize n, const void *d), (c, b, o, n, d))
+WRAP_V(vkCmdFillBuffer, (VkCommandBuffer c, VkBuffer b, VkDeviceSize o, VkDeviceSize n, uint32_t d), (c, b, o, n, d))
+WRAP_V(vkCmdClearColorImage,
+       (VkCommandBuffer c, VkImage i, VkImageLayout l, const VkClearColorValue *v, uint32_t n, const VkImageSubresourceRange *r),
+       (c, i, l, v, n, r))
+WRAP_V(vkCmdClearAttachments,
+       (VkCommandBuffer c, uint32_t na, const VkClearAttachment *a, uint32_t nr, const VkClearRect *r), (c, na, a, nr, r))
+WRAP_V(vkCmdSetViewport, (VkCommandBuffer c, uint32_t first, uint32_t n, const VkViewport *v), (c, first, n, v))
+WRAP_V(vkCmdSetScissor, (VkCommandBuffer c, uint32_t first, uint32_t n, const VkRect2D *r), (c, first, n, r))
+WRAP_V(vkCmdResetQueryPool, (VkCommandBuffer c, VkQueryPool p, uint32_t first, uint32_t n), (c, p, first, n))
+WRAP_V(vkCmdWriteTimestamp, (VkCommandBuffer c, VkPipelineStageFlagBits s, VkQueryPool p, uint32_t q), (c, s, p, q))
+WRAP_V(vkCmdBeginQuery, (VkCommandBuffer c, VkQueryPool p, uint32_t q, VkQueryControlFlags f), (c, p, q, f))
+WRAP_V(vkCmdEndQuery, (VkCommandBuffer c, VkQueryPool p, uint32_t q), (c, p, q))
 #undef A
 
 bool nvn_vkcalls_wanted(void)
 {
     const char *e = getenv("RELIFT_NVN_VK_CALLS");
-    return e && *e && *e != '0';
+    return (e && *e && *e != '0') || nvn_attr_setup();
 }
 
 void nvn_vkcalls_replay_thread(void)
@@ -222,6 +286,41 @@ void nvn_vkcalls_install(void)
     HOOK(vkResetQueryPool);
     HOOK(vkQueuePresentKHR);
     HOOK(vkAcquireNextImageKHR);
+    HOOK(vkFreeDescriptorSets);
+    HOOK(vkResetDescriptorPool);
+    if (nvn_attr_setup()) {
+        HOOK(vkCmdPipelineBarrier);
+        HOOK(vkCmdPipelineBarrier2);
+        HOOK(vkCmdBindPipeline);
+        HOOK(vkCmdBindDescriptorSets);
+        HOOK(vkCmdPushDescriptorSetKHR);
+        HOOK(vkCmdBindVertexBuffers);
+        HOOK(vkCmdBindIndexBuffer);
+        HOOK(vkCmdPushConstants);
+        HOOK(vkCmdDraw);
+        HOOK(vkCmdDrawIndexed);
+        HOOK(vkCmdDrawIndirect);
+        HOOK(vkCmdDrawIndexedIndirect);
+        HOOK(vkCmdDispatch);
+        HOOK(vkCmdDispatchIndirect);
+        HOOK(vkCmdBeginRendering);
+        HOOK(vkCmdEndRendering);
+        HOOK(vkCmdCopyBuffer);
+        HOOK(vkCmdCopyBufferToImage);
+        HOOK(vkCmdCopyImageToBuffer);
+        HOOK(vkCmdCopyImage);
+        HOOK(vkCmdBlitImage);
+        HOOK(vkCmdUpdateBuffer);
+        HOOK(vkCmdFillBuffer);
+        HOOK(vkCmdClearColorImage);
+        HOOK(vkCmdClearAttachments);
+        HOOK(vkCmdSetViewport);
+        HOOK(vkCmdSetScissor);
+        HOOK(vkCmdResetQueryPool);
+        HOOK(vkCmdWriteTimestamp);
+        HOOK(vkCmdBeginQuery);
+        HOOK(vkCmdEndQuery);
+    }
 #undef HOOK
     installed = true;
 }
@@ -320,4 +419,371 @@ void nvn_vkcalls_report(double frames)
     report_set("all threads", last[0], snap[0], frames);
     sites_report("vkAllocateMemory", alloc_sites, frames);
     sites_report("vkFreeMemory", free_sites, frames);
+    nvn_attr_report();
+}
+
+/* ---- Frame time attribution of the render thread (nvn_attr.h) ---- */
+
+/** @brief Phases with a name: at most this many distinct ones. */
+#define ATTR_PHASES 64
+/** @brief Parts: the Vulkan commands, then idle, lock, then the phases. */
+#define P_IDLE VKG_COUNT
+#define P_LOCK (VKG_COUNT + 1)
+#define P_PH0 (VKG_COUNT + 2)
+#define ATTR_PARTS (P_PH0 + ATTR_PHASES)
+/** @brief Arms: 0 and 1 of an A/B, 2 without one. */
+#define ARMS 3
+
+int nvn_attr_active = -1;
+static const char *ph_name[ATTR_PHASES];
+static unsigned ph_used;
+static pthread_mutex_t attr_mu = PTHREAD_MUTEX_INITIALIZER;
+/** @brief Per arm: totals since the start (or the last nvn_attr_force), and the totals at the last report. */
+static struct {
+    nvn_attr_totals t;
+    uint64_t ns[ATTR_PARTS], n[ATTR_PARTS];
+} tot[ARMS], tot_last[ARMS];
+static FILE *attr_csv;
+static char attr_csv_path[512];
+static const char *spin_phase;
+static int64_t spin_ns;
+/** @brief The clock read's own cost in ns (measured at setup): what the wrappers add per call. */
+static double clock_cost_ns;
+/** @brief Bumped by nvn_attr_force: the attributed thread drops the frame it has in progress. */
+static unsigned attr_gen;
+
+/** @brief The attributed thread's frame so far: ns and entries per part since its last present, the clock mark, the
+ * phase stack (part numbers, innermost last), its last present and thread CPU then, and the attr_gen it counts for. */
+typedef struct attr_thread {
+    uint64_t ns[ATTR_PARTS], n[ATTR_PARTS];
+    int64_t mark, last_present, cpu0;
+    unsigned stack[32];
+    unsigned depth, gen;
+} attr_thread;
+static _Thread_local attr_thread *A_t;
+
+static unsigned ph_between = ~0u;
+
+static int64_t thread_cpu_ns(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+    return (int64_t)ts.tv_sec * 1000000000ll + ts.tv_nsec;
+}
+
+/** @brief The part of phase name (a string literal: compared by address, then by text), made on first use. */
+static unsigned ph_part(const char *name)
+{
+    unsigned n = __atomic_load_n(&ph_used, __ATOMIC_ACQUIRE);
+    for (unsigned i = 0; i < n; i++)
+        if (ph_name[i] == name)
+            return P_PH0 + i;
+    pthread_mutex_lock(&attr_mu);
+    unsigned i = 0;
+    for (; i < ph_used; i++)
+        if (!strcmp(ph_name[i], name))
+            break;
+    if (i == ph_used && ph_used < ATTR_PHASES) {
+        ph_name[ph_used] = name;
+        __atomic_store_n(&ph_used, ph_used + 1, __ATOMIC_RELEASE);
+    }
+    pthread_mutex_unlock(&attr_mu);
+    return i < ATTR_PHASES ? P_PH0 + i : P_PH0 + ATTR_PHASES - 1;
+}
+
+static const char *part_name(unsigned p)
+{
+    if (p < VKG_COUNT)
+        return vkg_cmds[p].name ? vkg_cmds[p].name : "vk?";
+    if (p == P_IDLE)
+        return "wait: no job posted (game)";
+    if (p == P_LOCK)
+        return "wait: nvn lock held by a game thread";
+    return p - P_PH0 < ph_used ? ph_name[p - P_PH0] : "?";
+}
+
+/** @brief 0 game, 1 GPU, 2 display, 3 busy: what a part is on the critical path. */
+static int part_kind(unsigned p)
+{
+    if (p == P_IDLE || p == P_LOCK)
+        return 0;
+    if (p == VKG_vkWaitForFences || p == VKG_vkWaitSemaphores || p == VKG_vkQueueWaitIdle || p == VKG_vkDeviceWaitIdle)
+        return 1;
+    if (p == VKG_vkQueuePresentKHR || p == VKG_vkAcquireNextImageKHR)
+        return 2;
+    return 3;
+}
+
+bool nvn_attr_setup(void)
+{
+#if defined(RL_NO_DEBUG_STUB)
+    return false;
+#else
+    if (nvn_attr_active >= 0)
+        return nvn_attr_active > 0;
+    const char *e = getenv("RELIFT_NVN_FRAME_ATTR");
+    int on = e && *e && strcmp(e, "0");
+    if (on) {
+        ph_between = ph_part("between jobs");
+        const char *c = getenv("RELIFT_NVN_ATTR_CSV");
+        if (c && *c) {
+            snprintf(attr_csv_path, sizeof attr_csv_path, "%s", c);
+            attr_csv = fopen(c, "w");
+        }
+        if (attr_csv)
+            fprintf(attr_csv, "present,arm,frame_ns,game_ns,gpu_ns,display_ns,busy_ns,cpu_ns,civ_ns,civ_n,ads_ns,ads_n,"
+                              "uds_ns,uds_n,bar_ns,bar_n,wrapped_n\n");
+        const char *s = getenv("RELIFT_NVN_ATTR_SPIN");
+        const char *colon = s ? strchr(s, ':') : NULL;
+        if (colon && colon > s) {
+            static char name[64];
+            size_t len = (size_t)(colon - s) < sizeof name - 1 ? (size_t)(colon - s) : sizeof name - 1;
+            memcpy(name, s, len);
+            name[len] = 0;
+            spin_phase = name;
+            spin_ns = (int64_t)atoll(colon + 1) * 1000;
+        }
+        int64_t t0 = clock_ns();
+        for (int i = 0; i < 100000; i++)
+            (void)clock_ns();
+        clock_cost_ns = (double)(clock_ns() - t0) / 100000.0;
+        rl_log(RL_LOG_INFO, "nvn",
+               "frame attribution on: render thread time per present split into game / GPU / display / busy; a clock "
+               "read costs %.1f ns%s%s",
+               clock_cost_ns, spin_phase ? ", spin in phase " : "", spin_phase ? spin_phase : "");
+    }
+    __atomic_store_n(&nvn_attr_active, on, __ATOMIC_RELEASE);
+    return on;
+#endif
+}
+
+void nvn_attr_force(int on)
+{
+    if (on)
+        ph_between = ph_part("between jobs");
+    pthread_mutex_lock(&attr_mu);
+    memset(tot, 0, sizeof tot);
+    memset(tot_last, 0, sizeof tot_last);
+    pthread_mutex_unlock(&attr_mu);
+    __atomic_add_fetch(&attr_gen, 1, __ATOMIC_RELEASE);
+    nvn_attr_active = on ? 1 : 0;
+}
+
+void nvn_attr_spin_set(const char *phase, int64_t ns)
+{
+    spin_phase = phase;
+    spin_ns = ns;
+}
+
+void nvn_attr_thread(void)
+{
+    if (nvn_attr_active <= 0)
+        return;
+    if (!A_t)
+        A_t = calloc(1, sizeof *A_t);
+    if (!A_t)
+        return;
+    memset(A_t, 0, sizeof *A_t);
+    A_t->mark = clock_ns();
+    A_t->cpu0 = thread_cpu_ns();
+    A_t->gen = __atomic_load_n(&attr_gen, __ATOMIC_ACQUIRE);
+    t_attr = true;
+}
+
+/** @brief Charges the time from the mark to now to the innermost phase (or 'between jobs'). */
+static inline void charge(int64_t now)
+{
+    unsigned p = A_t->depth ? A_t->stack[(A_t->depth > 32 ? 32 : A_t->depth) - 1] : ph_between;
+    if (now > A_t->mark) {
+        A_t->ns[p] += (uint64_t)(now - A_t->mark);
+        A_t->mark = now;
+    }
+}
+
+void nvn_attr_span(unsigned part, int64_t t0, int64_t t1)
+{
+    if (!t_attr || !A_t)
+        return;
+    unsigned p = part == NVN_ATTR_IDLE ? P_IDLE : part == NVN_ATTR_LOCK ? P_LOCK : part;
+    if (p >= ATTR_PARTS)
+        return;
+    if (t0 < A_t->mark)
+        t0 = A_t->mark;
+    charge(t0);
+    if (t1 > t0) {
+        A_t->ns[p] += (uint64_t)(t1 - t0);
+        A_t->mark = t1;
+    }
+    A_t->n[p]++;
+}
+
+void nvn_attr_span_ending_now(unsigned part, int64_t ns)
+{
+    if (!t_attr)
+        return;
+    int64_t now = clock_ns();
+    nvn_attr_span(part, now - (ns > 0 ? ns : 0), now);
+}
+
+void nvn_attr_begin(const char *phase)
+{
+    if (!t_attr || !A_t)
+        return;
+    unsigned p = ph_part(phase);
+    charge(clock_ns());
+    if (A_t->depth < sizeof A_t->stack / sizeof *A_t->stack)
+        A_t->stack[A_t->depth] = p;
+    A_t->depth++;
+    A_t->n[p]++;
+    if (__builtin_expect(spin_ns > 0, 0) && spin_phase && !strcmp(spin_phase, phase)) {
+        int64_t until = clock_ns() + spin_ns;
+        while (clock_ns() < until)
+            ;
+    }
+}
+
+void nvn_attr_end(void)
+{
+    if (!t_attr || !A_t || !A_t->depth)
+        return;
+    charge(clock_ns());
+    A_t->depth--;
+}
+
+void nvn_attr_present(int arm)
+{
+    if (!t_attr || !A_t)
+        return;
+    int64_t now = clock_ns();
+    charge(now);
+    int64_t cpu = thread_cpu_ns();
+    unsigned gen = __atomic_load_n(&attr_gen, __ATOMIC_ACQUIRE);
+    if (A_t->gen != gen) {
+        A_t->gen = gen;
+        A_t->last_present = 0;
+    }
+    if (A_t->last_present) {
+        uint64_t k[4] = { 0, 0, 0, 0 }, frame = 0, wrapped = 0;
+        for (unsigned p = 0; p < ATTR_PARTS; p++) {
+            k[part_kind(p)] += A_t->ns[p];
+            frame += A_t->ns[p];
+            if (p < VKG_COUNT)
+                wrapped += A_t->n[p];
+        }
+        int a = arm == 0 || arm == 1 ? arm : 2;
+        pthread_mutex_lock(&attr_mu);
+        tot[a].t.presents++;
+        tot[a].t.frame_ns += frame;
+        tot[a].t.game_ns += k[0];
+        tot[a].t.gpu_ns += k[1];
+        tot[a].t.display_ns += k[2];
+        tot[a].t.busy_ns += k[3];
+        tot[a].t.cpu_ns += (uint64_t)(cpu - A_t->cpu0);
+        for (unsigned p = 0; p < ATTR_PARTS; p++) {
+            tot[a].ns[p] += A_t->ns[p];
+            tot[a].n[p] += A_t->n[p];
+        }
+        uint64_t present = tot[0].t.presents + tot[1].t.presents + tot[2].t.presents;
+        pthread_mutex_unlock(&attr_mu);
+        if (attr_csv)
+            fprintf(attr_csv, "%llu,%d,%llu,%llu,%llu,%llu,%llu,%lld,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu\n",
+                    (unsigned long long)present, arm, (unsigned long long)frame, (unsigned long long)k[0],
+                    (unsigned long long)k[1], (unsigned long long)k[2], (unsigned long long)k[3],
+                    (long long)(cpu - A_t->cpu0), (unsigned long long)A_t->ns[VKG_vkCreateImageView],
+                    (unsigned long long)A_t->n[VKG_vkCreateImageView],
+                    (unsigned long long)A_t->ns[VKG_vkAllocateDescriptorSets],
+                    (unsigned long long)A_t->n[VKG_vkAllocateDescriptorSets],
+                    (unsigned long long)A_t->ns[VKG_vkUpdateDescriptorSets],
+                    (unsigned long long)A_t->n[VKG_vkUpdateDescriptorSets],
+                    (unsigned long long)(A_t->ns[VKG_vkCmdPipelineBarrier] + A_t->ns[VKG_vkCmdPipelineBarrier2]),
+                    (unsigned long long)(A_t->n[VKG_vkCmdPipelineBarrier] + A_t->n[VKG_vkCmdPipelineBarrier2]),
+                    (unsigned long long)wrapped);
+    }
+    memset(A_t->ns, 0, sizeof A_t->ns);
+    memset(A_t->n, 0, sizeof A_t->n);
+    A_t->last_present = now;
+    A_t->cpu0 = cpu;
+}
+
+void nvn_attr_totals_get(int arm, nvn_attr_totals *out)
+{
+    int a = arm == 0 || arm == 1 ? arm : 2;
+    pthread_mutex_lock(&attr_mu);
+    *out = tot[a].t;
+    pthread_mutex_unlock(&attr_mu);
+}
+
+bool nvn_attr_part_get(int arm, const char *name, uint64_t *ns, uint64_t *n)
+{
+    int a = arm == 0 || arm == 1 ? arm : 2;
+    for (unsigned p = 0; p < P_PH0 + ph_used; p++) {
+        if (strcmp(part_name(p), name))
+            continue;
+        pthread_mutex_lock(&attr_mu);
+        *ns = tot[a].ns[p];
+        *n = tot[a].n[p];
+        pthread_mutex_unlock(&attr_mu);
+        return true;
+    }
+    return false;
+}
+
+void nvn_attr_report(void)
+{
+    if (nvn_attr_active <= 0)
+        return;
+    pthread_mutex_lock(&attr_mu);
+    for (int a = 0; a < ARMS; a++) {
+        double np = (double)(tot[a].t.presents - tot_last[a].t.presents);
+        if (np <= 0)
+            continue;
+        uint64_t d[ATTR_PARTS], dn[ATTR_PARTS], wrapped = 0;
+        for (unsigned p = 0; p < ATTR_PARTS; p++) {
+            d[p] = tot[a].ns[p] - tot_last[a].ns[p];
+            dn[p] = tot[a].n[p] - tot_last[a].n[p];
+            if (p < VKG_COUNT)
+                wrapped += dn[p];
+        }
+#define DT(f) ((double)(tot[a].t.f - tot_last[a].t.f) / 1e6 / np)
+        rl_log(RL_LOG_INFO, "nvn",
+               "frame attribution arm %d, %.0f presents: frame %.3f ms = game %.3f + gpu %.3f + display %.3f + render busy "
+               "%.3f; render thread cpu %.3f; wrapped calls %.0f (clock reads add about %.3f ms)",
+               a == 2 ? -1 : a, np, DT(frame_ns), DT(game_ns), DT(gpu_ns), DT(display_ns), DT(busy_ns), DT(cpu_ns),
+               (double)wrapped / np, (double)wrapped / np * 2 * clock_cost_ns / 1e6);
+#undef DT
+        char line[1800];
+        size_t l = 0;
+        for (int shown = 0; shown < 20 && l + 120 < sizeof line; shown++) {
+            unsigned best = ATTR_PARTS;
+            for (unsigned p = 0; p < ATTR_PARTS; p++)
+                if (part_kind(p) == 3 && d[p] && (best == ATTR_PARTS || d[p] > d[best]))
+                    best = p;
+            if (best == ATTR_PARTS)
+                break;
+            l += (size_t)snprintf(line + l, sizeof line - l, "%s%s %.3f ms (%.1f)", l ? "; " : "", part_name(best),
+                                  (double)d[best] / 1e6 / np, (double)dn[best] / np);
+            d[best] = 0;
+        }
+        rl_log(RL_LOG_INFO, "nvn", "frame attribution arm %d render busy by part: %s", a == 2 ? -1 : a, l ? line : "none");
+        tot_last[a] = tot[a];
+    }
+    if (*attr_csv_path) {
+        char path[600];
+        snprintf(path, sizeof path, "%s.totals", attr_csv_path);
+        FILE *f = fopen(path, "w");
+        if (f) {
+            fprintf(f, "arm,kind,part,ns,n,presents\n");
+            static const char *const kinds[4] = { "game", "gpu", "display", "busy" };
+            for (int a = 0; a < ARMS; a++)
+                for (unsigned p = 0; p < ATTR_PARTS; p++)
+                    if (tot[a].ns[p] || tot[a].n[p])
+                        fprintf(f, "%d,%s,\"%s\",%llu,%llu,%llu\n", a == 2 ? -1 : a, kinds[part_kind(p)], part_name(p),
+                                (unsigned long long)tot[a].ns[p], (unsigned long long)tot[a].n[p],
+                                (unsigned long long)tot[a].t.presents);
+            fclose(f);
+        }
+    }
+    pthread_mutex_unlock(&attr_mu);
+    if (attr_csv)
+        fflush(attr_csv);
 }

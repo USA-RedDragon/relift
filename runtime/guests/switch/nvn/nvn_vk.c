@@ -21,6 +21,7 @@
 #include "nvn_astc.h"
 #include "nvn_async.h"
 #include "nvn_vk.h"
+#include "nvn_attr.h"
 #include "nvn_capture.h"
 #include "nvn_sched.h"
 #include "hostlib.h"
@@ -320,6 +321,8 @@ static void set_key_report(uint64_t n)
     rl_log(RL_LOG_INFO, "nvn", "program keys per present: from SetShaders %.1f, read from guest %.1f, waits %.2f", f[0],
            f[1], f[2]);
 }
+
+int nvn_ab_arm_now(void) { return ab.on > 0 ? __atomic_load_n(&ab.arm, __ATOMIC_RELAXED) : -1; }
 
 void nvn_ab_present(uint64_t n)
 {
@@ -10714,6 +10717,14 @@ static uint32_t kind_of(uint32_t op)
     return memo[op] - 1u;
 }
 
+/** @brief The frame attribution's phase of a replayed command: its kind (nvn_attr.h). */
+static const char *kind_attr_name(uint32_t op)
+{
+    static const char *const names[KIND_N] = { "replay: draw", "replay: bind", "replay: state",
+                                               "replay: copy", "replay: barrier", "replay: query" };
+    return names[kind_of(op)];
+}
+
 static uint32_t kind_of_name(uint32_t op)
 {
     const char *nm = nvn_cmd_name(op);
@@ -11032,7 +11043,12 @@ static int run_cmd(replay *r, const nvn_cmd *e)
     unhandled = false;
     uint32_t op_was = cur_op;
     cur_op = e->op;
+    bool attr = NVN_ATTR_ON();
+    if (attr)
+        nvn_attr_begin(kind_attr_name(e->op));
     int rc = run_one(r, e);
+    if (attr)
+        nvn_attr_end();
     cur_op = op_was;
     nvn_stats_end(e->op, rc, unhandled);
     if (ks.on > 0)
@@ -11655,6 +11671,8 @@ static struct {
 static void lock_waited(int64_t ns)
 {
     int k = nvn_async_on_worker();
+    if (NVN_ATTR_ON() && k)
+        nvn_attr_span_ending_now(NVN_ATTR_LOCK, ns);
     atomic_fetch_add_explicit(&lks.wait_n[k], 1, memory_order_relaxed);
     atomic_fetch_add_explicit(&lks.wait_ns[k], (uint64_t)(ns > 0 ? ns : 0), memory_order_relaxed);
 }
@@ -12331,10 +12349,18 @@ int nvn_vk_run(rl_ctx *c, uint8_t *mem, uint64_t queue, const nvn_cmdset *s)
     if (kind_on())
         nvn_vk_thread_misses(m0);
     nvn_vkcalls_replay_thread();
+    if (NVN_ATTR_ON())
+        nvn_attr_begin("replay: pump");
     int rc = pump_all(c, mem, &done);
+    if (NVN_ATTR_ON()) {
+        nvn_attr_end();
+        nvn_attr_begin("replay: submit");
+    }
     lp.submit = false;
     if (rc == RL_OK && !nvn_vk_submit(&u->r))
         rc = nvn_vk_fatal(c, "the host device failed a submit");
+    if (NVN_ATTR_ON())
+        nvn_attr_end();
     if (kind_on()) {
         ks.insns += nvn_vk_thread_insns() - i0;
         uint64_t m1[2];
