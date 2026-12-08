@@ -425,7 +425,7 @@ void nvn_vkcalls_report(double frames)
 /* ---- Frame time attribution of the render thread (nvn_attr.h) ---- */
 
 /** @brief Phases with a name: at most this many distinct ones. */
-#define ATTR_PHASES 64
+#define ATTR_PHASES 256
 /** @brief Parts: the Vulkan commands, then idle, lock, then the phases. */
 #define P_IDLE VKG_COUNT
 #define P_LOCK (VKG_COUNT + 1)
@@ -457,8 +457,11 @@ static unsigned attr_gen;
 typedef struct attr_thread {
     uint64_t ns[ATTR_PARTS], n[ATTR_PARTS];
     int64_t mark, last_present, cpu0;
+    uint64_t ic0[2];
     unsigned stack[32];
     unsigned depth, gen;
+    /** @brief Per stack level: whether the level's code has made a mark (nvn_attr_mark) since it began. */
+    uint64_t marked;
 } attr_thread;
 static _Thread_local attr_thread *A_t;
 
@@ -532,7 +535,7 @@ bool nvn_attr_setup(void)
         }
         if (attr_csv)
             fprintf(attr_csv, "present,arm,frame_ns,game_ns,gpu_ns,display_ns,busy_ns,cpu_ns,civ_ns,civ_n,ads_ns,ads_n,"
-                              "uds_ns,uds_n,bar_ns,bar_n,wrapped_n,idle_ns,lock_ns,draw_n\n");
+                              "uds_ns,uds_n,bar_ns,bar_n,wrapped_n,idle_ns,lock_ns,draw_n,insns,cycles\n");
         const char *s = getenv("RELIFT_NVN_ATTR_SPIN");
         const char *colon = s ? strchr(s, ':') : NULL;
         if (colon && colon > s) {
@@ -609,6 +612,22 @@ void nvn_attr_span(unsigned part, int64_t t0, int64_t t1)
         return;
     if (t0 < A_t->mark)
         t0 = A_t->mark;
+    if (p < VKG_COUNT && A_t->depth && A_t->depth <= 64 && (A_t->marked >> (A_t->depth - 1) & 1)) {
+        /* In code split by marks: the time since the last mark leads up to this call, so it is the call's own
+         * segment ('to vkX'), not the phase's. */
+        static const char *to[VKG_COUNT];
+        if (!to[p]) {
+            char buf[96];
+            snprintf(buf, sizeof buf, "to %s", vkg_cmds[p].name ? vkg_cmds[p].name : "vk?");
+            to[p] = strdup(buf);
+        }
+        if (to[p] && t0 > A_t->mark) {
+            unsigned q = ph_part(to[p]);
+            A_t->ns[q] += (uint64_t)(t0 - A_t->mark);
+            A_t->n[q]++;
+            A_t->mark = t0;
+        }
+    }
     charge(t0);
     if (t1 > t0) {
         A_t->ns[p] += (uint64_t)(t1 - t0);
@@ -633,6 +652,8 @@ void nvn_attr_begin(const char *phase)
     charge(clock_ns());
     if (A_t->depth < sizeof A_t->stack / sizeof *A_t->stack)
         A_t->stack[A_t->depth] = p;
+    if (A_t->depth < 64)
+        A_t->marked &= ~(1ull << A_t->depth);
     A_t->depth++;
     A_t->n[p]++;
     if (__builtin_expect(spin_ns > 0, 0) && spin_phase && !strcmp(spin_phase, phase)) {
@@ -648,12 +669,51 @@ void nvn_attr_mark(const char *segment)
     if (!t_attr || !A_t)
         return;
     unsigned p = ph_part(segment);
+    if (A_t->depth && A_t->depth <= 64)
+        A_t->marked |= 1ull << (A_t->depth - 1);
     int64_t now = clock_ns();
     if (now > A_t->mark) {
         A_t->ns[p] += (uint64_t)(now - A_t->mark);
         A_t->mark = now;
     }
     A_t->n[p]++;
+}
+
+/** @brief Sampled pump pieces (nvn_attr_sample): ns and samples per part since the last report, all arms together. */
+static uint64_t samp_ns[ATTR_PARTS], samp_n[ATTR_PARTS], samp_presents[ARMS];
+
+void nvn_attr_sample(const char *piece, int64_t ns)
+{
+    if (!t_attr || !A_t)
+        return;
+    unsigned p = ph_part(piece);
+    samp_ns[p] += (uint64_t)(ns > 0 ? ns : 0);
+    samp_n[p]++;
+}
+
+#if defined(__linux__) && !defined(__ANDROID__)
+#include <linux/perf_event.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
+
+/** @brief The calling thread's user-mode instructions and cycles so far (zeros without counters). */
+static void thread_insns_cycles(uint64_t out[2])
+{
+    out[0] = out[1] = 0;
+#if defined(__linux__) && !defined(__ANDROID__)
+    static _Thread_local int fd[2] = { -2, -2 };
+    for (int i = 0; i < 2; i++) {
+        if (fd[i] == -2) {
+            struct perf_event_attr a = { .type = PERF_TYPE_HARDWARE, .size = sizeof a,
+                                         .config = i ? PERF_COUNT_HW_CPU_CYCLES : PERF_COUNT_HW_INSTRUCTIONS,
+                                         .exclude_kernel = 1, .exclude_hv = 1 };
+            fd[i] = (int)syscall(SYS_perf_event_open, &a, 0, -1, -1, 0);
+        }
+        if (fd[i] >= 0 && read(fd[i], &out[i], sizeof out[i]) != (ssize_t)sizeof out[i])
+            out[i] = 0;
+    }
+#endif
 }
 
 void nvn_attr_end(void)
@@ -671,6 +731,8 @@ void nvn_attr_present(int arm)
     int64_t now = clock_ns();
     charge(now);
     int64_t cpu = thread_cpu_ns();
+    uint64_t ic[2];
+    thread_insns_cycles(ic);
     unsigned gen = __atomic_load_n(&attr_gen, __ATOMIC_ACQUIRE);
     if (A_t->gen != gen) {
         A_t->gen = gen;
@@ -700,7 +762,7 @@ void nvn_attr_present(int arm)
         uint64_t present = tot[0].t.presents + tot[1].t.presents + tot[2].t.presents;
         pthread_mutex_unlock(&attr_mu);
         if (attr_csv)
-            fprintf(attr_csv, "%llu,%d,%llu,%llu,%llu,%llu,%llu,%lld,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu\n",
+            fprintf(attr_csv, "%llu,%d,%llu,%llu,%llu,%llu,%llu,%lld,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu\n",
                     (unsigned long long)present, arm, (unsigned long long)frame, (unsigned long long)k[0],
                     (unsigned long long)k[1], (unsigned long long)k[2], (unsigned long long)k[3],
                     (long long)(cpu - A_t->cpu0), (unsigned long long)A_t->ns[VKG_vkCreateImageView],
@@ -712,12 +774,15 @@ void nvn_attr_present(int arm)
                     (unsigned long long)(A_t->ns[VKG_vkCmdPipelineBarrier] + A_t->ns[VKG_vkCmdPipelineBarrier2]),
                     (unsigned long long)(A_t->n[VKG_vkCmdPipelineBarrier] + A_t->n[VKG_vkCmdPipelineBarrier2]),
                     (unsigned long long)wrapped, (unsigned long long)A_t->ns[P_IDLE], (unsigned long long)A_t->ns[P_LOCK],
-                    (unsigned long long)A_t->n[ph_part("replay: draw")]);
+                    (unsigned long long)A_t->n[ph_part("replay: draw")], (unsigned long long)(ic[0] - A_t->ic0[0]),
+                    (unsigned long long)(ic[1] - A_t->ic0[1]));
     }
     memset(A_t->ns, 0, sizeof A_t->ns);
     memset(A_t->n, 0, sizeof A_t->n);
     A_t->last_present = now;
     A_t->cpu0 = cpu;
+    A_t->ic0[0] = ic[0];
+    A_t->ic0[1] = ic[1];
 }
 
 void nvn_attr_totals_get(int arm, nvn_attr_totals *out)
@@ -781,6 +846,29 @@ void nvn_attr_report(void)
         }
         rl_log(RL_LOG_INFO, "nvn", "frame attribution arm %d render busy by part: %s", a == 2 ? -1 : a, l ? line : "none");
         tot_last[a] = tot[a];
+    }
+    {
+        double np = 0;
+        for (int a = 0; a < ARMS; a++)
+            np += (double)(tot[a].t.presents - samp_presents[a]), samp_presents[a] = tot[a].t.presents;
+        char line[1200];
+        size_t l = 0;
+        /* One command in 256 times one of 7 pieces in turn: each sample stands for 1792 runs of its piece; one clock read
+         * of the two around it is the piece's own overhead and is taken off. */
+        const double scale = 256.0 * 7.0;
+        for (unsigned p = P_PH0; p < ATTR_PARTS && np > 0 && l + 120 < sizeof line; p++)
+            if (samp_n[p]) {
+                double ns = (double)samp_ns[p] - clock_cost_ns * (double)samp_n[p];
+                l += (size_t)snprintf(line + l, sizeof line - l, "%s%s %.3f ms (%.0f ns x %.0f)", l ? "; " : "",
+                                      part_name(p), ns * scale / 1e6 / np, ns / (double)samp_n[p],
+                                      (double)samp_n[p] * scale / np);
+            }
+        if (l)
+            rl_log(RL_LOG_INFO, "nvn",
+                   "frame attribution pump sampled, per present (estimate, not in the split; one clock read taken off): %s",
+                   line);
+        memset(samp_ns, 0, sizeof samp_ns);
+        memset(samp_n, 0, sizeof samp_n);
     }
     if (*attr_csv_path) {
         char path[600];

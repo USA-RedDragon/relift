@@ -2020,6 +2020,13 @@ static const char *const ph_attr[PH_N] = { "draw: programs", "draw: registered s
                                            "draw: mirror sync", "draw: vertex streams", "draw: bank uploads",
                                            "draw: descriptor sets", "draw: writes+rendering", "draw: vk record" };
 
+/** @brief A frame attribution mark (nvn_attr_mark) without a RELIFT_NVN_DRAW_PHASES phase. */
+#define AMARK(segment)                                                                                                 \
+    do {                                                                                                               \
+        if (NVN_ATTR_ON())                                                                                             \
+            nvn_attr_mark(segment);                                                                                    \
+    } while (0)
+
 static void ph_mark(uint32_t p)
 {
     if (NVN_ATTR_ON())
@@ -4094,8 +4101,10 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
                 uint32_t count)
 {
     nvn_gfx *st = r->st;
+    AMARK("draw: before draw()");
     bool run;
     int cond = nvn_draw_render_enabled_gpu(r, &run);
+    AMARK("draw: render enable");
     if (cond != RL_OK || !run)
         return cond;
     if (__builtin_expect(nvn_vk_count_on != 0, 0))
@@ -4116,6 +4125,7 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     count_command();
     if (nvn_trace_active)
         nvn_trace_begin(r, "draw");
+    AMARK("draw: layouts+scene+motion");
     pipe_key k;
     memset(&k, 0, sizeof k);
     VkPrimitiveTopology topo;
@@ -4123,6 +4133,7 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
         return nvn_vk_stop(r, "draw primitive %u", mode);
     k.topology = topo;
     module *mods[NVN_STAGES] = { NULL };
+    AMARK("draw: key clear");
     for (uint32_t s = 0; s < 5; s++) {
         int prc = prepare_stage(r, &k, mods, s, mode);
         if (prc != RL_OK)
@@ -4231,12 +4242,14 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_STAGE);
     mark_stage_writes(st, mods, 0, 4);
+    AMARK("draw: mark stage writes");
     if (nvn_pool_use_on()) {
         for (uint32_t s = 0; s < NVN_VERTEX_BUFFERS; s++)
             nvn_pool_use_read(st->vb[s].addr, st->vb[s].size);
         if (indexed && itype < 3)
             nvn_pool_use_read(iaddr, (uint64_t)count << itype);
     }
+    AMARK("draw: pool use");
     nvn_xfb_draw xd;
     if ((rc = nvn_xfb_draw_prepare(r, last, mode, count, &xd)) != RL_OK)
         return rc;
@@ -4244,6 +4257,7 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     VkRect2D area;
     if ((rc = nvn_counters_prepare(r)) != RL_OK)
         return rc;
+    AMARK("draw: xfb+counters prepare");
     if (nvn_vk_no_targets(st->ncolor, st->color, st->depth.v) &&
         !(st->viewports[0][2] >= 1 && st->viewports[0][3] >= 1)) {
         /* No target, and no viewport to size a pass by: the draw shows only through its programs' memory writes,
@@ -4274,21 +4288,27 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_RENDER);
     nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, p);
+    AMARK("record: bind pipeline");
     nvn_pipe_set_dynamic(g.cb, &k);
     if (k.shading_rate)
         nvn_shading_rate_bind(st);
+    AMARK("record: pipe dynamic state");
     nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, 0, 3, dd.sets);
     bind_pools(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, d.set_layout[4]);
     if (traced)
         nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, NVN_TRACE_SET, 1, &d.tset);
+    AMARK("record: bind sets+pools");
     nvn_cmd_push(d.layout, FIXED_STAGES, sizeof fp, &fp);
+    AMARK("record: push");
     dynamic_state(r, area);
+    AMARK("record: dynamic_state");
     for (uint32_t i = 0; i < dd.nb; i++)
         nvn_cmd_bind_vertex(dd.binding[i], dd.vbuf[i], dd.offs[i]);
     if (dd.has_def)
         nvn_cmd_bind_vertex(DEFAULT_BINDING, g.arena.buf, dd.def_off);
     for (uint32_t j = 0; j < k.nint; j++)
         nvn_cmd_bind_vertex(NVN_VERTEX_BUFFERS + j, g.arena.buf, dd.int_off[j]);
+    AMARK("record: vertex binds");
     if (nvn_label_on()) {
         const char *keys[6] = { NULL };
         for (uint32_t s = 0; s < 5; s++)
@@ -4298,14 +4318,18 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     nvn_xfb_draw_begin(g.cb, &xd);
     if (indexed)
         nvn_cmd_bind_index(dd.ibuf, dd.ioff, dd.ivk);
+    AMARK("record: label+xfb+index");
     nvn_cond_begin(st);
     if (indexed)
         VK(vkCmdDrawIndexed)(g.cb, count, st->inst_count, 0, base, st->inst_base);
     else
         VK(vkCmdDraw)(g.cb, count, st->inst_count, first, st->inst_base);
     nvn_cond_end(st);
+    AMARK("record: cond+draw");
     nvn_vk_pass_drew(mods[0] ? mods[0]->key : NULL, mods[1] ? mods[1]->key : NULL, count);
+    AMARK("record: pass drew");
     nvn_texset_uses_recorded();
+    AMARK("record: texset uses");
     nvn_xfb_draw_end(g.cb, &xd);
     nvn_counters_end(counted);
     if (traced) {
@@ -4323,6 +4347,7 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
             tc.keys[s] = mods[s] ? mods[s]->key : NULL;
         nvn_trace_end(r, &tc);
     }
+    AMARK("record: end");
     if (ph.on > 0) {
         ph_mark(PH_RECORD);
         if (ph.on > 1)
