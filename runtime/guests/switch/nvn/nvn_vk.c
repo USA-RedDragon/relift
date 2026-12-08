@@ -175,7 +175,11 @@ static void tline_block_hook(int64_t lo, int64_t mid, int64_t hi) { nvn_vk_tline
  * @brief RELIFT_NVN_AB=<setting>[+<setting>...]:<N>: an A/B of replay settings inside one run. The settings (names
  * nvn_flag reads, with or without RELIFT_NVN_, joined by +, flipped together as one arm) are off for N presents, then
  * on for N, and so on, flipped at the present on the thread
- * that replays, so each present's commands run with one arm. Per present the replay time, its thread's CPU time and
+ * that replays, so each present's commands run with one arm. The blocks come in pairs (one block of each arm); the
+ * order inside a pair is random (a fixed xorshift sequence, RELIFT_NVN_AB_SEED=<n> to change it), so work that repeats
+ * every 2N presents (the game's own periodic work) lands in either arm with equal odds and drift does not push one arm
+ * the same way in every pair. RELIFT_NVN_AB_ORDER=fixed keeps off-then-on in every pair (the old, biased order, for the
+ * tests). Per present the replay time, its thread's CPU time and
  * the commands are summed by arm; the rate line logs the arms, and RELIFT_NVN_AB_CSV=<path> gets one row per present.
  */
 static struct {
@@ -194,7 +198,21 @@ static struct {
     int64_t last_present;
     uint64_t sum_frame[2];
     FILE *csv;
+    /** @brief The block being run (pair = blk / 2), its presents left, the pair's first arm and the order's state. */
+    uint32_t blk, left;
+    int first;
+    bool fixed;
+    uint64_t rng;
 } ab = { .on = -1 };
+
+/** @brief The next bit of the order's xorshift64* sequence. */
+static int ab_coin(void)
+{
+    ab.rng ^= ab.rng >> 12;
+    ab.rng ^= ab.rng << 25;
+    ab.rng ^= ab.rng >> 27;
+    return (int)((ab.rng * 0x2545f4914f6cdd1dull) >> 63);
+}
 
 static void ab_init(void)
 {
@@ -205,6 +223,11 @@ static void ab_init(void)
     snprintf(seen, sizeof seen, "%s", v ? v : "");
     ab.on = 0;
     ab.arm = 0;
+    ab.blk = 0;
+    const char *ord = getenv("RELIFT_NVN_AB_ORDER");
+    ab.fixed = ord && !strcmp(ord, "fixed");
+    const char *seed = getenv("RELIFT_NVN_AB_SEED");
+    ab.rng = 0x9e3779b97f4a7c15ull ^ (seed ? strtoull(seed, NULL, 0) * 0xbf58476d1ce4e5b9ull : 0);
     const char *colon = v ? strchr(v, ':') : NULL;
     if (!v || !colon || colon == v)
         return;
@@ -216,9 +239,12 @@ static void ab_init(void)
     ab.every = (uint32_t)atoi(colon + 1);
     if (!ab.every)
         ab.every = 1;
+    ab.left = ab.every;
+    ab.first = ab.fixed ? 0 : ab_coin();
+    ab.arm = ab.first;
     const char *path = getenv("RELIFT_NVN_AB_CSV");
     if (!ab.csv && path && *path && (ab.csv = fopen(path, "w")))
-        fprintf(ab.csv, "present,arm,replay_us,cpu_us,commands,frame_us,read_waits,code_reads,engaged,sweeps,named,sync_us,unknown_refills,upload_us,uploads,upload_mib\n");
+        fprintf(ab.csv, "present,arm,replay_us,cpu_us,commands,frame_us,read_waits,code_reads,engaged,sweeps,named,sync_us,unknown_refills,upload_us,uploads,upload_mib,blk\n");
     ab.on = 1;
     rl_log(RL_LOG_INFO, "nvn", "A/B of %s: off and on in turn every %u presents", ab.name, ab.every);
 }
@@ -331,12 +357,17 @@ void nvn_ab_present(uint64_t n)
     uint64_t ub = nvn_vk_image_upload_bytes - last_bytes;
     last_bytes = nvn_vk_image_upload_bytes;
     if (ab.csv)
-        fprintf(ab.csv, "%llu,%d,%.1f,%.1f,%llu,%.1f,%llu,%llu,%llu,%llu,%llu,%.1f,%llu,%.1f,%llu,%.3f\n", (unsigned long long)n, a, run / 1e3, cpu / 1e3,
+        fprintf(ab.csv, "%llu,%d,%.1f,%.1f,%llu,%.1f,%llu,%llu,%llu,%llu,%llu,%.1f,%llu,%.1f,%llu,%.3f,%u\n", (unsigned long long)n, a, run / 1e3, cpu / 1e3,
                 (unsigned long long)cmds, frame / 1e3, (unsigned long long)reads, (unsigned long long)creads,
                 (unsigned long long)engaged, (unsigned long long)dc[0], (unsigned long long)dc[1], dc[2] / 1e3,
-                (unsigned long long)dc[3], dc[4] / 1e3, (unsigned long long)dc[5], ub / 1048576.0);
-    if (n % ab.every == 0)
-        __atomic_store_n(&ab.arm, !a, __ATOMIC_RELAXED);
+                (unsigned long long)dc[3], dc[4] / 1e3, (unsigned long long)dc[5], ub / 1048576.0, ab.blk);
+    if (--ab.left == 0) {
+        ab.left = ab.every;
+        ab.blk++;
+        if (!(ab.blk & 1))
+            ab.first = ab.fixed ? 0 : ab_coin();
+        __atomic_store_n(&ab.arm, (ab.blk & 1) ? !ab.first : ab.first, __ATOMIC_RELAXED);
+    }
 }
 
 /** @brief Logs the arms' means since the last line. */
