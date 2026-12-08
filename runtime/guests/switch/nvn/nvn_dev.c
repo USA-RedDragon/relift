@@ -2355,13 +2355,13 @@ uint64_t nvnh_nvnMemoryPoolInitialize(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnMemoryPoolFinalize(NVNmemoryPool *). */
-uint64_t nvnh_nvnMemoryPoolFinalize(rl_ctx *c, uint8_t *mem)
+static void pool_finalize(void *arg)
 {
-    (void)mem;
+    uint64_t addr = (uint64_t)(uintptr_t)arg;
     /* no move to a mirror (nvn_pool_migrate_due) runs on the pool while it goes */
     pthread_mutex_lock(&g_migrate);
-    nvn_pool *p = (nvn_pool *)nvn_obj_get(c->x[0], NVN_POOL);
-    pool_log("final", c->x[0], p);
+    nvn_pool *p = (nvn_pool *)nvn_obj_get(addr, NVN_POOL);
+    pool_log("final", addr, p);
     if (p)
         rl_prompts_unloaded(p->memory);
     if (p && !p->im.gpu && !(p->flags & NVN_POOL_VIRTUAL))
@@ -2394,6 +2394,19 @@ uint64_t nvnh_nvnMemoryPoolFinalize(rl_ctx *c, uint8_t *mem)
     }
     nvn_obj_free(p ? &p->o : NULL);
     pthread_mutex_unlock(&g_migrate);
+}
+
+uint64_t nvnh_nvnMemoryPoolFinalize(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    /* Queued replay resolves the pool's span, mirror or placement until the pool goes: the release runs after the
+     * work queued before the finalize, and a pool made again at the address or over the span waits for it there
+     * (nvnh_nvnMemoryPoolInitialize: the object or span still exists until then). */
+    if (!nvn_async_narrow_drains()) {
+        nvn_why_proc("nvnMemoryPoolFinalize");
+        nvn_async_drain();
+    }
+    nvn_async_defer("nvnMemoryPoolFinalize", pool_finalize, (void *)(uintptr_t)c->x[0]);
     return nvn_ret(c);
 }
 

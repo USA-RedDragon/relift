@@ -562,12 +562,22 @@ void nvn_drain_stats_report(double frames)
 
 bool nvn_async_narrow_drains(void)
 {
+#if defined(RL_NO_DEBUG_STUB)
+    return true;
+#else
     static int on = -1;
-    if (on < 0) {
-        const char *e = getenv("RELIFT_NVN_DRAIN");
-        on = e && !strcmp(e, "narrow");
+    static int8_t is_ab = -1;
+    return nvn_flag_on("RELIFT_NVN_DRAIN_NARROW", &on, &is_ab) != 0;
+#endif
+}
+
+bool nvn_async_defer(const char *entry, nvn_async_fn run, void *arg)
+{
+    if (t_worker || !atomic_load_explicit(&A.pending, memory_order_acquire) || !nvn_async_post_at(entry, run, arg)) {
+        run(arg);
+        return false;
     }
-    return on != 0;
+    return true;
 }
 /* ---- RELIFT_NVN_DRAIN_WHY: the reason behind each wait made on the guest's behalf ---- */
 
