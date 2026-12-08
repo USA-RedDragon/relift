@@ -86,7 +86,7 @@ jobs:
       matrix:
         # The parts and their crates are listed in tests-workspace.sh, which
         # puts every crate in exactly one of them and fails otherwise.
-        part: [cpus, switch, core, handhelds, gc, gc-emitted, wiiu, rest]
+        part: [cpus, switch, core, handhelds, gc, gc-emitted, wiiu-1, wiiu-2, wiiu-3, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,7 +113,7 @@ jobs:
           key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
 
       - name: Install Mesa's lavapipe for the Wii U frame tests
-        if: matrix.part == 'wiiu'
+        if: startsWith(matrix.part, 'wiiu')
         run: |
           scripts/ci/apt-install.sh libvulkan1 mesa-vulkan-drivers
           echo "RELIFT_REQUIRE_NATIVE=1" >> "$GITHUB_ENV"
@@ -1245,7 +1245,7 @@ jobs:
       matrix:
         # The parts and their crates are listed in tests-workspace-part.sh,
         # which puts every crate in exactly one of them.
-        part: [cpus, switch, core, handhelds, gc, gc-emitted, wiiu, rest, x86]
+        part: [cpus, switch, core, handhelds, gc, gc-emitted, wiiu-1, wiiu-2, wiiu-3, rest, x86]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
