@@ -97,7 +97,7 @@ VkDescriptorSetLayout nvn_pools_layout(void)
                                        .pSetLayouts = ls };
     bool ok = VK(vkAllocateDescriptorSets)(g.dev, &ai, P.set) == VK_SUCCESS;
     for (uint32_t i = 0; ok && i < NVN_SLOTS; i++)
-        ok = nvn_vk_staging_new(&P.table[i], 4ull * (NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * P.cap + NVN_POOL_INDEX_WORDS));
+        ok = nvn_vk_staging_new_gpu(&P.table[i], 4ull * (NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * P.cap + NVN_POOL_INDEX_WORDS));
     if (!ok) {
         P.failed = true;
         rl_log(RL_LOG_WARN, "nvn", "no pool table: the device cannot make its set or table");

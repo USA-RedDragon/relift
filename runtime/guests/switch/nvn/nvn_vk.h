@@ -1103,6 +1103,14 @@ bool nvn_vk_staging_new(staging *s, uint64_t size);
 /** @brief A staging buffer the CPU reads after the device writes it: host-cached memory where the device has it. */
 bool nvn_vk_readback_new(staging *s, uint64_t size);
 /**
+ * @brief A staging buffer the CPU writes and the device reads, made apart from the staging pool: in device-local
+ * memory the host maps where the device has a large one (resizable BAR), else as nvn_vk_staging_new. The upload arena
+ * and the pool table, which translated programs read at every bank and global access.
+ */
+bool nvn_vk_staging_new_gpu(staging *s, uint64_t size);
+/** @brief The memory type nvn_vk_staging_new_gpu takes for size bytes on a device with memory mp, or -1 (host memory). */
+int32_t nvn_vk_gpu_staging_type(const VkPhysicalDeviceMemoryProperties *mp, uint32_t bits, uint64_t size);
+/**
  * @brief Notes a draw for finding the scene's camera (nvn_motion.c), with its depth test (on, and its VkCompareOp: a
  * greater test is reversed depth); replay thread, before the draw is recorded.
  */

@@ -603,6 +603,56 @@ TEST(nvn_pool_pieces_reach_each_address_at_its_byte)
     CHECK(dropped > 0);
 }
 
+/** @brief Memory properties: heap 0 device-local of vram bytes, heap 1 system memory; types as an RTX 3090 lists them,
+ * with the host-mappable device-local type 5 on heap 0 when bar. */
+static VkPhysicalDeviceMemoryProperties discrete(uint64_t vram, bool bar)
+{
+    VkPhysicalDeviceMemoryProperties mp = { 0 };
+    mp.memoryHeapCount = 2;
+    mp.memoryHeaps[0] = (VkMemoryHeap){ vram, VK_MEMORY_HEAP_DEVICE_LOCAL_BIT };
+    mp.memoryHeaps[1] = (VkMemoryHeap){ 64ull << 30, 0 };
+    const VkMemoryPropertyFlags vis = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    mp.memoryTypeCount = bar ? 6 : 5;
+    mp.memoryTypes[0] = (VkMemoryType){ 0, 1 };
+    mp.memoryTypes[1] = (VkMemoryType){ VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0 };
+    mp.memoryTypes[2] = (VkMemoryType){ VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0 };
+    mp.memoryTypes[3] = (VkMemoryType){ vis, 1 };
+    mp.memoryTypes[4] = (VkMemoryType){ vis | VK_MEMORY_PROPERTY_HOST_CACHED_BIT, 1 };
+    mp.memoryTypes[5] = (VkMemoryType){ vis | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0 };
+    return mp;
+}
+
+TEST(nvn_the_upload_arena_and_pool_table_live_in_vram_behind_a_resizable_bar)
+{
+    /* A discrete GPU with a full resizable BAR: the 64 MiB arena and the pool table go to its host-mappable VRAM, so
+     * translated programs read banks and the pool table without a bus round trip per cold line. */
+    VkPhysicalDeviceMemoryProperties mp = discrete(24ull << 30, true);
+    CHECK_EQ(nvn_vk_gpu_staging_type(&mp, 0x3f, 64ull << 20), 5);
+    /* a type the buffer cannot use */
+    CHECK_EQ(nvn_vk_gpu_staging_type(&mp, 0x1f, 64ull << 20), -1);
+    /* no host-mappable VRAM, or only a 256 MiB BAR (not exhausted): host memory */
+    mp = discrete(24ull << 30, false);
+    CHECK_EQ(nvn_vk_gpu_staging_type(&mp, 0x3f, 64ull << 20), -1);
+    mp = discrete(24ull << 30, true);
+    mp.memoryHeapCount = 3;
+    mp.memoryHeaps[2] = (VkMemoryHeap){ 256ull << 20, VK_MEMORY_HEAP_DEVICE_LOCAL_BIT };
+    mp.memoryTypes[5].heapIndex = 2;
+    CHECK_EQ(nvn_vk_gpu_staging_type(&mp, 0x3f, 64ull << 20), -1);
+    /* a buffer over 1/16 of the BAR heap */
+    mp = discrete(4ull << 30, true);
+    CHECK_EQ(nvn_vk_gpu_staging_type(&mp, 0x3f, 512ull << 20), -1);
+    CHECK_EQ(nvn_vk_gpu_staging_type(&mp, 0x3f, 64ull << 20), 5);
+    /* unified memory (one device-local heap, every type on it): nothing to gain, host type kept */
+    VkPhysicalDeviceMemoryProperties um = { 0 };
+    um.memoryHeapCount = 1;
+    um.memoryHeaps[0] = (VkMemoryHeap){ 16ull << 30, VK_MEMORY_HEAP_DEVICE_LOCAL_BIT };
+    um.memoryTypeCount = 1;
+    um.memoryTypes[0] = (VkMemoryType){ VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
+                                            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
+                                        0 };
+    CHECK_EQ(nvn_vk_gpu_staging_type(&um, 1, 64ull << 20), -1);
+}
+
 #define index_lookup nvn_pool_index_lookup
 
 TEST(nvn_the_pool_index_finds_the_piece_a_binary_search_finds_in_a_few_steps)
