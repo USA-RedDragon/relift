@@ -746,6 +746,8 @@ nvn_module *nvn_module_get(const char key[65], int stage, char *why, size_t why_
     }
     nvn_shader_iface(key, m->recs, m->nrecs);
     memset(m->xfb_select, 0xff, sizeof m->xfb_select);
+    uint32_t loads = 0;
+    bool untraced = false;
     for (uint32_t i = 0; i < m->nrecs; i++) {
         m->global_store |= m->recs[i].kind == NVN_IFACE_GLOBAL_STORE;
         m->marks_pages |= m->recs[i].kind == NVN_IFACE_GLOBAL_STORE && m->recs[i].bank == 1;
@@ -758,6 +760,9 @@ nvn_module *nvn_module_get(const char key[65], int stage, char *why, size_t why_
             m->bound_marked = m->recs[i].bank == 1;
         }
         m->register_handles |= m->recs[i].kind == NVN_IFACE_REGISTER_HANDLES;
+        if (m->recs[i].kind == NVN_IFACE_HANDLE_LOAD)
+            loads++;
+        untraced |= m->recs[i].kind == NVN_IFACE_HANDLE_UNTRACED;
         if (m->recs[i].kind == NVN_IFACE_TRACE)
             m->trace_words = m->recs[i].bank;
         if (m->recs[i].kind == NVN_IFACE_XFB_MEMORY) {
@@ -798,6 +803,7 @@ nvn_module *nvn_module_get(const char key[65], int stage, char *why, size_t why_
             return NULL;
         }
     }
+    m->handles_traced = m->register_handles && loads && !untraced;
     if (!patch_spirv(w, n, stage, m)) {
         free(w);
         free(m->recs);

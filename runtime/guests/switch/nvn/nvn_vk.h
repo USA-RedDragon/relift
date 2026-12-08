@@ -1856,6 +1856,23 @@ int nvn_texset_separate_texture(replay *r, uint32_t handle, uint32_t *slot);
  * its own stops, naming the id and the limit. Returns RL_OK, or RL_PENDING after a stop.
  */
 int nvn_texset_sync_registered(replay *r);
+/**
+ * @brief nvn_texset_sync_registered for a draw whose register handles name only the n ids in ids (the program's
+ * handle loads, evaluated at the draw): takes pending registrations the same way, then refreshes only those of the
+ * ids that are synced, each again only after a guest or GPU write since its last refresh in this present.
+ */
+int nvn_texset_sync_named(replay *r, const uint32_t *ids, uint32_t n);
+/** @brief Refreshes nvn_texset_sync_named made since the start, which tests count. */
+uint64_t nvn_texset_named_refreshes(void);
+/** @brief Bytes of image uploads from guest bytes since the start (the frame trace's per-present Y bytes, summed). */
+extern uint64_t nvn_vk_image_upload_bytes;
+struct nvn_module;
+/**
+ * @brief The texture ids the register handles of m (stage s's program) may name at this draw, from its
+ * NVN_IFACE_HANDLE_LOAD records evaluated over the stage's banks and storage slots (nvn_draw.c), into ids (256). 0 when
+ * some load cannot be evaluated exactly, with *why 1 (not evaluated), 2 (slot unreadable) or 3 (a GPU write pending).
+ */
+uint32_t nvn_draw_handle_load_ids(replay *r, const struct nvn_module *m, uint32_t s, uint32_t *ids, int *why);
 /** @brief Image uploads from guest bytes since the start: the work a refresh did, which tests count. */
 uint64_t nvn_vk_uploads(void);
 /**

@@ -7,6 +7,7 @@
  */
 #include "nvn/nvn_priv.h"
 #include "nvn/nvn_vk.h"
+#include "nvn/nvn_module.h"
 #include "tc.h"
 
 #include <math.h>
@@ -621,4 +622,89 @@ TEST(nvn_a_program_writing_at_the_top_of_its_declared_shared_memory_keeps_its_da
     VK(vkDestroyPipeline)(g.dev, pipe, NULL);
     VK(vkDestroyPipelineLayout)(g.dev, pl, NULL);
     VK(vkDestroyShaderModule)(g.dev, sm, NULL);
+}
+
+/**
+ * A register-handle program's handle loads (NVN_IFACE_HANDLE_LOAD) name the ids at the offsets their ops compute from
+ * the stage's banks, in its storage slot: SEL's two sides both, no other entry of the table; a load whose word a GPU
+ * write recorded earlier may still change, or an op the runtime does not know, names none (the caller sweeps all).
+ */
+TEST(nvn_handle_loads_name_the_ids_their_table_entries_hold)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, size = 4 * hp, pool = heap + 0x100;
+    uint8_t *m = t_mem();
+    CHECK(nvn_pool_make(pool, at, size, 0));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    if (gpu == at) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        printf("  skipped: no host Vulkan device imports the pool\n");
+        return;
+    }
+    memset(m + at, 0, 0x1000);
+    for (uint32_t e = 0; e < 16; e++) {
+        uint32_t w = (7000u + e) | 3u << 20;
+        memcpy(m + at + 0x10 + 32 * e, &w, 4);
+    }
+    static nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    r.st = &st;
+    st.gstorage[1][1].addr = gpu;
+    st.gstorage[1][1].size = 0x1000;
+    uint32_t idx = 3u | 0x80000000u, add = 2;
+    memcpy(st.bank2[1] + 0x84, &idx, 4);
+    memcpy(st.bank2[1] + 0x2ec, &add, 4);
+    /* program 006ad758's: SEL(((c2[0x84] & 0xfffff) + c2[0x2ec]) << 5 + 0x10, 0x10) + 0 */
+    nvn_iface_rec recs[] = {
+        { NVN_IFACE_REGISTER_HANDLES, 0, 0, 0 }, { NVN_IFACE_HANDLE_LOAD, 1, 15, 0 },
+        { NVN_IFACE_HANDLE_OP, NVN_HOP_CBUF, 2, 0x84 }, { NVN_IFACE_HANDLE_OP, NVN_HOP_IMM, 0xfffff, 0 },
+        { NVN_IFACE_HANDLE_OP, NVN_HOP_IMM, 0, 0 }, { NVN_IFACE_HANDLE_OP, NVN_HOP_LOP3, 0xc0, 0 },
+        { NVN_IFACE_HANDLE_OP, NVN_HOP_CBUF, 2, 0x2ec }, { NVN_IFACE_HANDLE_OP, NVN_HOP_ADD, 0, 0 },
+        { NVN_IFACE_HANDLE_OP, NVN_HOP_IMM, 0, 0 }, { NVN_IFACE_HANDLE_OP, NVN_HOP_ADD, 0, 0 },
+        { NVN_IFACE_HANDLE_OP, NVN_HOP_SHL, 5, 0 }, { NVN_IFACE_HANDLE_OP, NVN_HOP_IMM, 0x10, 0 },
+        { NVN_IFACE_HANDLE_OP, NVN_HOP_ADD, 0, 0 }, { NVN_IFACE_HANDLE_OP, NVN_HOP_IMM, 0x10, 0 },
+        { NVN_IFACE_HANDLE_OP, NVN_HOP_UNION, 2, 0 }, { NVN_IFACE_HANDLE_OP, NVN_HOP_IMM, 0, 0 },
+        { NVN_IFACE_HANDLE_OP, NVN_HOP_ADD, 0, 0 },
+    };
+    nvn_module mod;
+    memset(&mod, 0, sizeof mod);
+    mod.recs = recs;
+    mod.nrecs = sizeof recs / sizeof recs[0];
+    mod.register_handles = mod.handles_traced = true;
+    uint32_t ids[256];
+    int why = -1;
+    CHECK_EQ(nvn_draw_handle_load_ids(&r, &mod, 1, ids, &why), 2u);
+    CHECK_EQ(why, 0);
+    /* entry 5 (3 + 2) and the SEL's other side, entry 0 */
+    CHECK((ids[0] == 7005 && ids[1] == 7000) || (ids[0] == 7000 && ids[1] == 7005));
+    /* the bank word names another entry: the ids follow it */
+    idx = 9u | 0x80000000u;
+    memcpy(st.bank2[1] + 0x84, &idx, 4);
+    CHECK_EQ(nvn_draw_handle_load_ids(&r, &mod, 1, ids, &why), 2u);
+    CHECK(ids[0] == 7011 || ids[1] == 7011);
+    CHECK(ids[0] != 7005 && ids[1] != 7005);
+    /* a slot too short for the entry: none, the caller sweeps */
+    st.gstorage[1][1].size = 0x100;
+    CHECK_EQ(nvn_draw_handle_load_ids(&r, &mod, 1, ids, &why), 0u);
+    CHECK_EQ(why, 2);
+    st.gstorage[1][1].size = 0x1000;
+    /* an op it does not know: none */
+    recs[5].bank = 99;
+    CHECK_EQ(nvn_draw_handle_load_ids(&r, &mod, 1, ids, &why), 0u);
+    CHECK_EQ(why, 1);
+    recs[5].bank = NVN_HOP_LOP3;
+    /* a GPU write recorded into the batch over the entry: none, so every registered texture is swept */
+    CHECK(nvn_vk_begin(&r));
+    nvn_vk_mark_write_range(nvn_gpu_guest(gpu + 0x10 + 32 * 11), 4);
+    CHECK_EQ(nvn_draw_handle_load_ids(&r, &mod, 1, ids, &why), 0u);
+    CHECK_EQ(why, 3);
+    CHECK(nvn_vk_flush(&r));
+    c->x[0] = pool;
+    nvnh_nvnMemoryPoolFinalize(c, m);
 }

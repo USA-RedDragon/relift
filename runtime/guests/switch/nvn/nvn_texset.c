@@ -43,6 +43,11 @@ enum { DIM_1D, DIM_2D, DIM_3D, DIM_CUBE, DIM_1D_ARRAY, DIM_2D_ARRAY, DIM_CUBE_AR
 /** @brief How many replaced views one batch holds before the replacing bind waits for the device instead. */
 #define DEAD_VIEWS 512u
 
+/** @brief When nvn_texset_sync_named last refreshed an id: the frame (present + 1), watch stamp and GPU write stamp. */
+struct named_stamp {
+    uint64_t frame, watch, written;
+};
+
 static struct {
     bool tried, ok;
     /**
@@ -75,6 +80,10 @@ static struct {
     uint32_t *synced, nsynced, capsynced;
     bool *is_synced;
     uint64_t sync_frame;
+    /** @brief The frame (present + 1) the full sweep of the synced ids last ran in. */
+    uint64_t swept_frame;
+    /** @brief By id: when nvn_texset_sync_named last refreshed it (NULL until its first use). */
+    struct named_stamp *named_at;
     /**
      * @brief What the last refresh of every synced id saw: the watch stamp (nvn_watch_stamp), the synced count and the
      * GPU write stamp; and the synced ids whose image has no write watch, which every frame checks by their bytes.
@@ -2127,7 +2136,44 @@ static bool loose_note(const vimg *v, uint32_t id)
     return true;
 }
 
-static int sync_registered_body(replay *r)
+/** @brief Registered textures the exact path (nvn_texset_sync_named) refreshed, since the start. */
+static uint64_t named_refreshes;
+
+/**
+ * @brief nvn_texset_sync_named's refresh: each synced id in named is brought up to date unless it was already this
+ * present with no guest write (watch stamp) and no GPU write (write stamp) since. Images aliasing GPU-written ones are
+ * synced once per present (first) as the full sweep does.
+ */
+static int sync_named(replay *r, const uint32_t *named, uint32_t nnamed, bool first)
+{
+    uint64_t stamp = nvn_watch_stamp(), ws = g.write_stamp, frame = g.presents + 1;
+    for (uint32_t i = 0; i < nnamed; i++) {
+        uint32_t id = named[i];
+        if (id >= t.ntex || !t.is_synced[id])
+            continue;
+        if (!t.named_at) {
+            t.named_at = calloc(t.ntex, sizeof *t.named_at);
+            if (!t.named_at)
+                return nvn_vk_stop(r, "out of memory");
+        }
+        struct named_stamp *a = &t.named_at[id];
+        if (a->frame == frame && a->watch == stamp && a->written == ws)
+            continue;
+        int rc = refresh_synced(r, id);
+        if (rc != RL_OK)
+            return rc;
+        named_refreshes++;
+        *a = (struct named_stamp){ frame, nvn_watch_stamp(), g.write_stamp };
+    }
+    if (first) {
+        if (!nvn_vk_sync_aliases(r, t.seen_written))
+            return RL_PENDING;
+        t.seen_written = g.write_stamp;
+    }
+    return RL_OK;
+}
+
+static int sync_registered_body(replay *r, const uint32_t *named, uint32_t nnamed)
 {
     if (__builtin_expect(rsp.on < 0, 0)) {
         const char *v = getenv("RELIFT_NVN_DRAW_PHASES");
@@ -2199,8 +2245,11 @@ static int sync_registered_body(replay *r)
                 t.tex_img[slot]->synced = true;
         }
     rsp_mark(0);
-    if (!refresh)
+    if (named)
+        return sync_named(r, named, nnamed, refresh);
+    if (!refresh && t.swept_frame == g.presents + 1)
         return RL_OK;
+    t.swept_frame = g.presents + 1;
     rsp.sweeps++;
     sw.sweeps++;
     sw.ids += t.nsynced;
@@ -2328,11 +2377,26 @@ int nvn_texset_sync_registered(replay *r)
     /* The slots this rewrites are read only by work recorded before it: the binds are not uses (the programs that read
      * handles from memory are, once they are recorded: bindless_busy until the next draw is in its batch). */
     t.syncing = true;
-    int rc = sync_registered_body(r);
+    int rc = sync_registered_body(r, NULL, 0);
     t.syncing = false;
     if (rc == RL_OK)
         t.bindless_busy = true;
     return rc;
+}
+
+int nvn_texset_sync_named(replay *r, const uint32_t *ids, uint32_t n)
+{
+    t.syncing = true;
+    int rc = sync_registered_body(r, ids, n);
+    t.syncing = false;
+    if (rc == RL_OK)
+        t.bindless_busy = true;
+    return rc;
+}
+
+uint64_t nvn_texset_named_refreshes(void)
+{
+    return named_refreshes;
 }
 
 /** @brief Handle-source counts for RELIFT_NVN_KIND_STATS (nvn_texset_words_stats). */

@@ -1085,6 +1085,17 @@ void nvn_shader_gs_key(const char *name, const char *key, char gs_key[65]);
  * any word from there to the bank's end (see nvn_texset_bind_words).
  */
 #define NVN_IFACE_HANDLE_SOURCE 9u
+/**
+ * @brief Record kind: a handle in a register is loaded from the word of storage buffer slot `bank` of the program's
+ * stage at the offset the next `offset` NVN_IFACE_HANDLE_OP records compute (gpus/nv tex::HandleLoad).
+ */
+#define NVN_IFACE_HANDLE_LOAD 40u
+/** @brief Record kind: one op of an NVN_IFACE_HANDLE_LOAD offset: code in `bank`, operands in `offset` and `spec`. */
+#define NVN_IFACE_HANDLE_OP 41u
+/** @brief Record kind: some handle in a register comes from a source no record names. */
+#define NVN_IFACE_HANDLE_UNTRACED 42u
+/** @brief NVN_IFACE_HANDLE_OP codes (gpus/nv's HOP_*). */
+enum { NVN_HOP_IMM, NVN_HOP_CBUF, NVN_HOP_LOP3, NVN_HOP_ADD, NVN_HOP_NEG, NVN_HOP_SHL, NVN_HOP_MUL, NVN_HOP_UNION };
 /** @brief Record kind: the program reads or writes the storage image array at binding `bank` of the texture set. */
 #define NVN_IFACE_IMAGE_BINDING 12u
 /**
