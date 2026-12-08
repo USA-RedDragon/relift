@@ -791,6 +791,10 @@ typedef struct replay {
  * DrawTransformFeedback; NVN_UNHANDLED for any other.
  */
 int nvn_xfb_cmd(replay *r, const nvn_cmd *e);
+/** @brief Transform feedback count moves since the start: [0] waits for the work before (CPU), [1] on the device. */
+void nvn_xfb_moves(uint64_t out[2]);
+/** @brief Logs nvn_xfb_moves per present since the last report, when there were any. */
+void nvn_xfb_report(double frames);
 /** @brief Binds x's buffers and begins transform feedback with the queue's counters (inside the draw's rendering). */
 void nvn_xfb_draw_begin(VkCommandBuffer cb, const nvn_xfb_draw *x);
 /** @brief Ends transform feedback after the draw, writing the counters. */
@@ -2277,6 +2281,23 @@ bool nvn_vk_unsettled_ranged(uint64_t guest, uint64_t size);
  * addresses, n of them; n UINT32_MAX when they cannot be named), which nvn_vk_unsettled_ranged then takes instead.
  */
 void nvn_vk_mark_write_ranged(const uint64_t *lo, const uint64_t *hi, uint32_t n);
+/** @brief Whether work recorded into the open batch (not yet submitted) may write guest bytes [guest, guest + size). */
+bool nvn_vk_recording_writes(uint64_t guest, uint64_t size);
+/**
+ * @brief Before an indirect draw reads its count or records, guest bytes [guest, guest + size), on the CPU: makes them
+ * hold what the GPU would read when the draw runs. Submits and waits for the recorded batch (as every indirect draw did
+ * before) only when a counter report still due, the recorded batch's writes or a pool mirror may hold them; waits for
+ * the batches in flight that may write them (and no others) when only those may; otherwise reads at once. False when
+ * the device failed.
+ */
+bool nvn_draw_indirect_settle(replay *r, uint64_t guest, uint64_t size);
+/**
+ * @brief Indirect draw settles since the start: [0] submitted and waited, [1] waited for batches in flight only, [2]
+ * read at once.
+ */
+void nvn_draw_indirect_counts(uint64_t out[3]);
+/** @brief Logs nvn_draw_indirect_counts per present since the last report, when there were any. */
+void nvn_draw_indirect_report(double frames);
 /** @brief Before a draw's rendering opens: makes room for its queries (submits and reads back a full batch). */
 int nvn_counters_prepare(replay *r);
 /** @brief Inside the draw's rendering, before the draw: starts its queries; the slot to hand to nvn_counters_end, or UINT32_MAX when the queue is not counting. */

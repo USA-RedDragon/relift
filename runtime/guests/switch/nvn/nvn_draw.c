@@ -6496,6 +6496,40 @@ void nvn_indirect_record(const uint8_t *rec, bool indexed, nvn_indirect_draw *ou
     out->base_instance = rl_ld32(rec, indexed ? 16 : 12);
 }
 
+/** @brief nvn_draw_indirect_settle's outcomes since the start (nvn_draw_indirect_counts). */
+static uint64_t ind_counts[3];
+
+bool nvn_draw_indirect_settle(replay *r, uint64_t guest, uint64_t size)
+{
+    int k = 0;
+    if (!nvn_counters_report_due(guest, size) && !nvn_vk_recording_writes(guest, size) &&
+        !nvn_mirror_guest(guest, size))
+        k = nvn_vk_pending_write(guest, size) ? 1 : 2;
+    __atomic_fetch_add(&ind_counts[k], 1, __ATOMIC_RELAXED);
+    /* k 1: only batches already submitted may write the bytes; waiting for them leaves the batch being recorded open */
+    return k == 2 ? true : k == 1 ? nvn_vk_reading_guest(guest, size) : nvn_vk_flush(r);
+}
+
+void nvn_draw_indirect_counts(uint64_t out[3])
+{
+    for (int i = 0; i < 3; i++)
+        out[i] = __atomic_load_n(&ind_counts[i], __ATOMIC_RELAXED);
+}
+
+void nvn_draw_indirect_report(double frames)
+{
+    static uint64_t was[3];
+    uint64_t now[3];
+    nvn_draw_indirect_counts(now);
+    if (frames > 0 && now[0] + now[1] + now[2] != was[0] + was[1] + was[2])
+        rl_log(RL_LOG_INFO, "nvn",
+               "indirect draw reads per present: %.1f submitted and waited, %.1f waited for batches in flight, %.1f "
+               "read at once",
+               (double)(now[0] - was[0]) / frames, (double)(now[1] - was[1]) / frames,
+               (double)(now[2] - was[2]) / frames);
+    memcpy(was, now, sizeof was);
+}
+
 /**
  * @brief nvnCommandBufferDrawArraysIndirect(cb, mode, indirect), DrawElementsIndirect(cb, mode, type, index, indirect),
  * MultiDrawArraysIndirectCount(cb, mode, indirect, parameter, max, stride) and MultiDrawElementsIndirectCount(cb, mode,
@@ -6503,9 +6537,9 @@ void nvn_indirect_record(const uint8_t *rec, bool indexed, nvn_indirect_draw *ou
  * NVN takes (NVNdrawArraysIndirectData: count, instance count, first, base instance; NVNdrawElementsIndirectData: count,
  * instance count, first index, base vertex, base instance), stride bytes apart (0: packed, 16 or 20 bytes); the multi
  * forms draw the smaller of max and the u32 at parameter. The GPU reads them when the draw runs, after the work before
- * it (which may write them), so the replay submits and waits for that work first, then draws each record as the direct
- * draw with the same values: first index i reads the index buffer from index + i * the index size. Records or a count
- * outside one memory pool stop, naming what holds the address.
+ * it (which may write them), so the replay waits for the work that may write them first (nvn_draw_indirect_settle),
+ * then draws each record as the direct draw with the same values: first index i reads the index buffer from index +
+ * i * the index size. Records or a count outside one memory pool stop, naming what holds the address.
  */
 static int draw_indirect(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t index, uint64_t indirect,
                          uint64_t count_addr, uint32_t max, uint64_t stride_in)
@@ -6513,8 +6547,6 @@ static int draw_indirect(replay *r, uint32_t mode, bool indexed, uint32_t itype,
     nvn_gfx *st = r->st;
     uint32_t stride = nvn_indirect_stride(indexed, (int64_t)stride_in);
     uint32_t size = indexed ? 20u : 16u;
-    if (!nvn_vk_flush(r))
-        return nvn_vk_stop(r, "the host device failed a submit");
     uint32_t n = max;
     if (count_addr) {
         if (!nvn_gpu_mapped(count_addr, 4)) {
@@ -6523,6 +6555,8 @@ static int draw_indirect(replay *r, uint32_t mode, bool indexed, uint32_t itype,
             return nvn_vk_stop(r, "an indirect draw's count at 0x%llx is in no pool: %s",
                                (unsigned long long)count_addr, where);
         }
+        if (!nvn_draw_indirect_settle(r, nvn_gpu_guest(count_addr), 4))
+            return nvn_vk_stop(r, "the host device failed a submit");
         uint32_t c = rl_ld32(nvn_rd("indirect draw count", r->mem, nvn_gpu_guest(count_addr), 4), 0);
         n = c < max ? c : max;
     }
@@ -6532,6 +6566,8 @@ static int draw_indirect(replay *r, uint32_t mode, bool indexed, uint32_t itype,
         return nvn_vk_stop(r, "an indirect draw's %u records of %u bytes at 0x%llx are in no one pool: %s", n, stride,
                            (unsigned long long)indirect, where);
     }
+    if (n && !nvn_draw_indirect_settle(r, nvn_gpu_guest(indirect), (uint64_t)(n - 1) * stride + size))
+        return nvn_vk_stop(r, "the host device failed a submit");
     for (uint32_t i = 0; i < n; i++) {
         nvn_indirect_draw rec;
         nvn_indirect_record(nvn_rd("indirect draw record", r->mem, nvn_gpu_guest(indirect + (uint64_t)i * stride), size),

@@ -5028,6 +5028,11 @@ static void event_wait_report(double frames)
     memset(&evw, 0, sizeof evw);
 }
 
+bool nvn_vk_recording_writes(uint64_t guest, uint64_t size)
+{
+    return g_recording && writes_into(&g_writes, guest, guest + (size ? size : 1));
+}
+
 bool nvn_vk_unsettled(uint64_t guest, uint64_t size)
 {
     return (g_recording && writes_into(&g_writes, guest, guest + (size ? size : 1))) || nvn_vk_pending_write(guest, size);
@@ -7828,6 +7833,8 @@ void nvn_vk_alias_report(double frames)
     nvn_vk_pass_report(frames);
     nvn_draw_cond_report(frames);
     nvn_draw_mesh_ind_report(frames);
+    nvn_draw_indirect_report(frames);
+    nvn_xfb_report(frames);
     nvn_draw_store_report(frames);
     nvn_draw_reach_report(frames);
     nvn_vk_spec_report(frames);
