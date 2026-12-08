@@ -13,7 +13,8 @@ import sys
 
 COLS = [("frame_ns", "frame"), ("game_ns", "game"), ("gpu_ns", "gpu"), ("display_ns", "display"), ("busy_ns", "render busy"),
         ("cpu_ns", "render cpu"), ("civ_ns", "vkCreateImageView"), ("ads_ns", "vkAllocateDescriptorSets"),
-        ("uds_ns", "vkUpdateDescriptorSets"), ("bar_ns", "vkCmdPipelineBarrier")]
+        ("uds_ns", "vkUpdateDescriptorSets"), ("bar_ns", "vkCmdPipelineBarrier"),
+        ("idle_ns", "game: no job posted"), ("lock_ns", "game: nvn lock held")]
 
 
 def main():
@@ -37,7 +38,7 @@ def main():
     print(f"{path}: presents ({lo}, {hi}], {len(rows)} rows")
     for a in arms:
         A = [r for r in rows if int(r["arm"]) == a]
-        parts = ", ".join(f"{name} {st.mean(r[c] for r in A) / 1e6:.3f}" for c, name in COLS)
+        parts = ", ".join(f"{name} {st.mean(r[c] for r in A) / 1e6:.3f}" for c, name in COLS if c in A[0])
         n = {k: st.mean(r[k] for r in A) for k in ("civ_n", "ads_n", "uds_n", "bar_n")}
         print(f"arm {a} n={len(A)} ms/present: {parts}; calls/present: civ {n['civ_n']:.1f} ads {n['ads_n']:.1f} "
               f"uds {n['uds_n']:.1f} barrier {n['bar_n']:.1f}")
@@ -52,6 +53,8 @@ def main():
             cur[1].append(r)
         seg = [s for s in seg if len(s[1]) > 50]
         for c, name in COLS:
+            if c not in rows[0]:
+                continue
             d = []
             for x, y in zip(seg, seg[1:]):
                 m = st.mean(r[c] for r in y[1]) - st.mean(r[c] for r in x[1])

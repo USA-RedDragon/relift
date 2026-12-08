@@ -12085,9 +12085,21 @@ bool nvn_vk_chunk_split(replay *r)
     return ok;
 }
 
+/** @brief Brackets a piece of the pump for the frame attribution (nvn_attr.h). */
+#define PUMP_ATTR(name, stmt)                                                                                          \
+    do {                                                                                                               \
+        if (NVN_ATTR_ON()) {                                                                                           \
+            nvn_attr_begin(name);                                                                                      \
+            stmt;                                                                                                      \
+            nvn_attr_end();                                                                                            \
+        } else {                                                                                                       \
+            stmt;                                                                                                      \
+        }                                                                                                              \
+    } while (0)
+
 static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
 {
-    nvn_vk_replay_yield();
+    PUMP_ATTR("pump: yield", nvn_vk_replay_yield());
     replay *r = &((vk_run *)user)->r;
     r->s = s;
     tm.cmds++;
@@ -12106,7 +12118,7 @@ static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
         nvn_trace_ring_note(r, e);
     bool any_before = g_recording && g_writes.all;
     if (e->op != NVN_CMD_UPDATE_UNIFORM_BUFFER && g_recording)
-        ubo_pay();
+        PUMP_ATTR("pump: ubo_pay", ubo_pay());
     int rc = run_cmd(r, e);
     /* A command that made the batch one that may write anywhere ends it: reads of guest memory then wait through this
      * batch only, which the device usually finished by then, not through the work recorded after it.
@@ -12114,7 +12126,8 @@ static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
     if (rc == RL_OK && !any_before && g_recording && g_writes.all && !g_writes.overflow && split_any_on()) {
         /* a hand-off within the set, as the early one: its mirror readback goes with the set's end or a read */
         g_chunk_submit = true;
-        bool ok = nvn_vk_submit(r);
+        bool ok;
+        PUMP_ATTR("pump: split submit", ok = nvn_vk_submit(r));
         g_chunk_submit = false;
         if (!ok)
             rc = nvn_vk_stop(r, "the host device failed a submit after %s", nvn_cmd_name(e->op));
@@ -12122,11 +12135,13 @@ static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
     if (nvn_trace_active)
         nvn_trace_command(r, e, true);
     if (g_want_retire)
-        nvn_vk_retire_poll();
-    if (rc == RL_OK && g_recording && chunk_ns() > 0 &&
-        nvn_vk_chunk_due(now_ns() - g_batch_t0, open_pass.open && !midpass_on(), open_cs.open, chunk_ns(),
-                         device_busy_now()) &&
-        !nvn_vk_chunk_split(r))
+        PUMP_ATTR("pump: retire poll", nvn_vk_retire_poll());
+    bool split_failed = false;
+    PUMP_ATTR("pump: chunk split", split_failed = rc == RL_OK && g_recording && chunk_ns() > 0 &&
+                                                  nvn_vk_chunk_due(now_ns() - g_batch_t0, open_pass.open && !midpass_on(),
+                                                                   open_cs.open, chunk_ns(), device_busy_now()) &&
+                                                  !nvn_vk_chunk_split(r));
+    if (split_failed)
         rc = nvn_vk_stop(r, "the host device failed a chunk submit after %s", nvn_cmd_name(e->op));
     if (rc == RL_OK && nvn_pool_migrations_due())
         rc = migrate_between(r);
@@ -12139,7 +12154,12 @@ static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
     return rc;
 }
 
-static bool sched_flush(void *user) { return nvn_vk_flush(&((vk_run *)user)->r); }
+static bool sched_flush(void *user)
+{
+    bool ok;
+    PUMP_ATTR("pump: flush", ok = nvn_vk_flush(&((vk_run *)user)->r));
+    return ok;
+}
 
 /** @brief Notes the command the replay reaches in the frame trace's order file (nvn_trace_order). */
 static void sched_note(void *user, const nvn_cmd *e, uint32_t pos, uint32_t value, bool met)
