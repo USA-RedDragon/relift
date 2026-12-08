@@ -62,7 +62,9 @@ extern __attribute__((visibility("hidden"))) uint32_t rl_coldcall_xsave_bytes;
 #define RL_CC_CFI(s) s "\n"
 #elif defined(_WIN32)
 #define RL_CC_SYM(x) RL_CC_STR(x)
-#define RL_CC_HEAD(x) ".globl " RL_CC_SYM(x) "\n.def " RL_CC_SYM(x) "; .scl 2; .type 32; .endef\n.p2align 4\n" RL_CC_SYM(x) ":\n"
+#define RL_CC_HEAD(x)                                                                                                  \
+    ".section .drectve,\"yni\"\n.ascii \" -export:" RL_CC_SYM(x) "\"\n.text\n.globl " RL_CC_SYM(x) "\n.def " RL_CC_SYM(x) \
+    "; .scl 2; .type 32; .endef\n.p2align 4\n" RL_CC_SYM(x) ":\n"
 #define RL_CC_TAIL(x) ""
 #define RL_CC_CFI(s) ""
 #else
