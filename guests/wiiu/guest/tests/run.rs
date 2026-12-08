@@ -226,6 +226,21 @@ fn png_rgb(path: &std::path::Path) -> (u32, u32, Vec<u8>) {
 /// shows it: the first TV frame equals Cemu's capture of the same program
 /// (its F12 screenshot, the TV texture at its own size) byte for byte, and
 /// the buffer layouts it prints are the ones Cemu's GX2 gives.
+/// The frame tests that compare with Cemu's llvmpipe captures need Mesa's lavapipe. A host without it (macOS: Apple's
+/// Vulkan is MoltenVK) reports a skip, as the native-library tests do (`RELIFT_REQUIRE_NATIVE`, set by the Linux CI
+/// jobs, turns that skip into a failure).
+fn no_llvmpipe_here(log: &str) -> bool {
+    if log.contains("gx2: draws run on llvmpipe") {
+        return false;
+    }
+    assert!(
+        std::env::var_os("RELIFT_REQUIRE_NATIVE").is_none(),
+        "RELIFT_REQUIRE_NATIVE is set and the draws did not run on llvmpipe (install Mesa's lavapipe):\n{log}"
+    );
+    eprintln!("skipped: the draws did not run on llvmpipe");
+    true
+}
+
 #[test]
 fn the_gx2_clear_frame_is_cemus() {
     let dump = tmp("wiiu-clear-dump");
@@ -366,6 +381,9 @@ fn the_gx2_triangle_frame_is_cemus() {
     );
     // A host without llvmpipe falls back to its GPU, whose interpolation
     // differs in the last bit: the comparison holds only for llvmpipe.
+    if no_llvmpipe_here(&log) {
+        return;
+    }
     assert!(
         log.contains("gx2: draws run on llvmpipe"),
         "the draws did not run on llvmpipe (install Mesa's lavapipe):\n{log}"
@@ -409,6 +427,9 @@ fn the_gx2_gyro_cube_frame_is_cemus() {
         ],
         Some(&lib),
     );
+    if no_llvmpipe_here(&log) {
+        return;
+    }
     assert!(
         log.contains("gx2: draws run on llvmpipe"),
         "the draws did not run on llvmpipe (install Mesa's lavapipe):\n{log}"
@@ -454,6 +475,9 @@ fn the_gx2_cull_frame_is_cemus() {
         ],
         Some(&lib),
     );
+    if no_llvmpipe_here(&log) {
+        return;
+    }
     assert!(
         log.contains("gx2: draws run on llvmpipe"),
         "the draws did not run on llvmpipe (install Mesa's lavapipe):\n{log}"
@@ -495,6 +519,9 @@ fn the_gx2_blend_frame_is_close_to_cemus() {
         ],
         Some(&lib),
     );
+    if no_llvmpipe_here(&log) {
+        return;
+    }
     assert!(
         log.contains("gx2: draws run on llvmpipe"),
         "the draws did not run on llvmpipe (install Mesa's lavapipe):\n{log}"
