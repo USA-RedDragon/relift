@@ -141,7 +141,7 @@ pub const RECORD_SHARED_DECLARED: u32 = 14;
 /// An interface record: the program is the CUDA kernel whose symbol name
 /// has the FNV-1a hash ([`kernel_name_hash`]) in the second field, so the
 /// runtime finds the translation of a kernel a library loads by its name.
-pub const RECORD_KERNEL_NAME: u32 = 15;
+pub const RECORD_KERNEL_NAME: u32 = 23;
 
 /// The 32-bit FNV-1a hash of a CUDA kernel's symbol name, as
 /// [`RECORD_KERNEL_NAME`] holds it.
@@ -309,7 +309,7 @@ pub const RECORD_GS_COMPUTE: u32 = 21;
 /// compute bases sets the bits of the words it writes in the written-word
 /// mask (`Interface::word_mask`; the push constant layout at
 /// `PUSH_WORD_MASK`). Absent when one writes less than a word.
-pub const RECORD_WORD_MASK: u32 = 21;
+pub const RECORD_WORD_MASK: u32 = 22;
 
 /// Record kind: a texture handle in a register is loaded from the word of
 /// storage buffer slot `bank` (second field) of the program's stage at
@@ -1063,11 +1063,11 @@ fn write_table(
 
 /// The magic of the interface table: the one writer constant. The runtime
 /// (`nvn_shader.c`) opens only this version; a test keeps the two equal.
-pub const INTERFACE_MAGIC: &[u8; 8] = b"RLSPI002";
+pub const INTERFACE_MAGIC: &[u8; 8] = b"RLSPI003";
 
 /// What the runtime needs of each translation's interface, all
-/// little-endian: the magic `RLSPI002` (`RLSPI001` before storage image array
-/// records), the entry count (u32), per entry
+/// little-endian: the magic `RLSPI003` (`RLSPI001` before storage image array
+/// records, `RLSPI002` before every record kind had its own number), the entry count (u32), per entry
 /// sorted by key the key (32 bytes), the index of its first record and its
 /// record count (u32 each), then the records, four u32 each: the record kind
 /// (`RECORD_*`), the constant bank and byte offset of the bound handle, and
@@ -1205,6 +1205,76 @@ pub(crate) mod tests {
         );
     }
 
+    /// Every `RECORD_*` kind of the table writer, by name and number.
+    fn record_kinds() -> Vec<(String, u32)> {
+        let mut out = Vec::new();
+        for src in [include_str!("lib.rs"), include_str!("mesh.rs")] {
+            for l in src.lines() {
+                let l = l
+                    .trim_start_matches("pub(crate) ")
+                    .trim_start_matches("pub ");
+                let Some(l) = l.strip_prefix("const RECORD_") else {
+                    continue;
+                };
+                let Some((name, rest)) = l.split_once(": u32 = ") else {
+                    continue;
+                };
+                if let Ok(n) = rest.trim_end_matches(';').parse::<u32>() {
+                    out.push((format!("RECORD_{name}"), n));
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn every_record_kind_has_its_own_number() {
+        let kinds = record_kinds();
+        assert!(kinds.len() >= 20, "found only {} record kinds", kinds.len());
+        for (i, (a, n)) in kinds.iter().enumerate() {
+            for (b, m) in &kinds[i + 1..] {
+                assert_ne!(n, m, "{a} and {b} are both record kind {n}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_runtimes_record_kinds_are_the_writers() {
+        let h = include_str!("../../../runtime/guests/switch/nvn/nvn_priv.h");
+        let mut c: Vec<(String, u32)> = Vec::new();
+        for l in h.lines() {
+            if let Some(r) = l.strip_prefix("#define NVN_IFACE_") {
+                let mut it = r.split_whitespace();
+                if let (Some(name), Some(n)) = (it.next(), it.next())
+                    && let Some(n) = n.strip_suffix('u').and_then(|n| n.parse::<u32>().ok())
+                {
+                    c.push((format!("RECORD_{name}"), n));
+                }
+            }
+        }
+        for (i, (a, n)) in c.iter().enumerate() {
+            for (b, m) in &c[i + 1..] {
+                assert_ne!(n, m, "the runtime numbers {a} and {b} alike ({n})");
+            }
+        }
+        let rust = record_kinds();
+        for (name, n) in &c {
+            if let Some((_, r)) = rust.iter().find(|(r, _)| r == name) {
+                assert_eq!(r, n, "{name}: the writer says {r}, the runtime {n}");
+            }
+        }
+        for (name, n) in &rust {
+            if !name.starts_with("RECORD_MESH") {
+                let found = c.iter().find(|(c, _)| c == name);
+                assert_eq!(
+                    found.map(|f| f.1),
+                    Some(*n),
+                    "{name} is not in nvn_priv.h as {n}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn the_interface_table_has_the_magic_the_runtime_opens() {
         assert!(super::interface_table(&[]).starts_with(super::INTERFACE_MAGIC));
@@ -1218,7 +1288,7 @@ pub(crate) mod tests {
             c.contains(&format!("\"rlspi\", \"{magic}\", true")),
             "the runtime reads the interface table with magic {magic}"
         );
-        assert!(!c.contains("\"rlspi\", \"RLSPI001\", true"));
+        assert!(!c.contains("\"rlspi\", \"RLSPI002\", true"));
     }
 
     use super::*;

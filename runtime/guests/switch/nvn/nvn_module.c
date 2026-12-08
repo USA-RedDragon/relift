@@ -770,6 +770,7 @@ nvn_module *nvn_module_get(const char key[65], int stage, char *why, size_t why_
             m->xfb_slots = m->recs[i].offset;
             m->xfb_topology = m->recs[i].spec;
         }
+        m->word_mask |= m->recs[i].kind == NVN_IFACE_WORD_MASK;
         if (m->recs[i].kind == NVN_IFACE_GS_COMPUTE) {
             m->gs_row_words = m->recs[i].bank;
             m->gs_max_vertices = m->recs[i].offset;

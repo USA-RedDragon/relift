@@ -120,6 +120,8 @@ typedef struct nvn_module {
      * primitive and its output topology.
      */
     uint32_t gs_row_words, gs_max_vertices, gs_invocations, gs_topology;
+    /** @brief A compute program whose stores set the written-word mask (NVN_IFACE_WORD_MASK). */
+    bool word_mask;
     uint8_t xfb_select[4][512];
     /** @brief The program computes the console's alpha to coverage mask itself (A2C_SPEC). */
     bool a2c;

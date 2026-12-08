@@ -50,7 +50,15 @@ static const uint32_t empty_compute[] = {
  * Writes dir/table.rlspv holding empty_compute under the keys 0xa0.. and 0xb0.., and dir/table.rlspi giving the first
  * a register handle record and the second a bound handle record (c[3] byte 0x10).
  */
+static bool write_tables_with_records(const char *dir, const nvn_iface_rec recs[2]);
+
 static bool write_handle_tables(const char *dir)
+{
+    const nvn_iface_rec recs[2] = { { NVN_IFACE_REGISTER_HANDLES, 0, 0, 0 }, { NVN_IFACE_TEXTURE, 3, 0x10, 0 } };
+    return write_tables_with_records(dir, recs);
+}
+
+static bool write_tables_with_records(const char *dir, const nvn_iface_rec recs[2])
 {
     enum { WORDS = sizeof empty_compute / 4, FRAME = 4 + 2 + 3 + sizeof empty_compute };
     uint8_t frame[FRAME] = { 0x28, 0xb5, 0x2f, 0xfd, 0x20, sizeof empty_compute };
@@ -61,7 +69,7 @@ static bool write_handle_tables(const char *dir)
     memset(spi, 0, sizeof spi);
     memcpy(spv, "RLSPV002", 8);
     put_le(spv + 8, 2, 4);
-    memcpy(spi, "RLSPI002", 8);
+    memcpy(spi, "RLSPI003", 8);
     put_le(spi + 8, 2, 4);
     for (int e = 0; e < 2; e++) {
         uint8_t *v = spv + 12 + 48 * e, *s = spi + 12 + 40 * e, *rec = spi + 12 + 80 + 16 * e;
@@ -73,9 +81,10 @@ static bool write_handle_tables(const char *dir)
         memcpy(spv + 12 + 2 * 48 + e * FRAME, frame, FRAME);
         put_le(s + 32, (uint64_t)e, 4);
         put_le(s + 36, 1, 4);
-        put_le(rec, e ? NVN_IFACE_TEXTURE : NVN_IFACE_REGISTER_HANDLES, 4);
-        put_le(rec + 4, e ? 3 : 0, 4);
-        put_le(rec + 8, e ? 0x10 : 0, 4);
+        put_le(rec, recs[e].kind, 4);
+        put_le(rec + 4, recs[e].bank, 4);
+        put_le(rec + 8, recs[e].offset, 4);
+        put_le(rec + 12, recs[e].spec, 4);
     }
     bool ok = true;
     const struct { const char *name; const uint8_t *bytes; size_t n; } files[2] = {
@@ -90,6 +99,43 @@ static bool write_handle_tables(const char *dir)
         ok = fclose(f) == 0 && ok;
     }
     return ok;
+}
+
+/**
+ * @brief A word-mask record and a geometry-compute record on two programs are each read as their own kind: they once
+ * shared the number 21, so the mask program read as a geometry program (and its mask was never seen).
+ */
+TEST(nvn_word_mask_and_gs_compute_records_are_read_as_their_own_kinds)
+{
+    char dir[PATH_MAX];
+    CHECK(make_scratch(dir));
+    const nvn_iface_rec recs[2] = { { NVN_IFACE_WORD_MASK, 0, 0, 0 }, { NVN_IFACE_GS_COMPUTE, 8, 3, 7u | 2u << 8 } };
+    CHECK(write_tables_with_records(dir, recs));
+    setenv("RELIFT_NVN_SHADERS", dir, 1);
+    if (!nvn_vk_ready()) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        printf("  skipped: no host Vulkan device\n");
+        nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
+        return;
+    }
+    char key[65], why[256] = "";
+    for (int i = 0; i < 32; i++)
+        snprintf(key + 2 * i, 3, "%02x", 0xa0 + i);
+    nvn_module *mask = nvn_module_get(key, (int)NVN_STAGE_COMPUTE, why, sizeof why);
+    for (int i = 0; i < 32; i++)
+        snprintf(key + 2 * i, 3, "%02x", 0xb0 + i);
+    nvn_module *gs = nvn_module_get(key, (int)NVN_STAGE_COMPUTE, why, sizeof why);
+    CHECK(mask != NULL && gs != NULL);
+    if (mask && gs) {
+        CHECK(mask->word_mask);
+        CHECK_EQ(mask->gs_row_words, 0u);
+        CHECK(!gs->word_mask);
+        CHECK_EQ(gs->gs_row_words, 8u);
+        CHECK_EQ(gs->gs_max_vertices, 3u);
+        CHECK_EQ(gs->gs_topology, 7u);
+        CHECK_EQ(gs->gs_invocations, 2u);
+    }
+    nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
 }
 
 TEST(nvn_programs_that_read_handles_from_registers_say_so)
@@ -409,7 +455,7 @@ static bool write_one_table(const char *dir, const uint32_t *words, size_t bytes
     memset(spi, 0, sizeof spi);
     memcpy(spv, "RLSPV002", 8);
     put_le(spv + 8, 1, 4);
-    memcpy(spi, "RLSPI002", 8);
+    memcpy(spi, "RLSPI003", 8);
     put_le(spi + 8, 1, 4);
     for (int i = 0; i < 32; i++)
         spv[12 + i] = spi[12 + i] = (uint8_t)(key0 + i);

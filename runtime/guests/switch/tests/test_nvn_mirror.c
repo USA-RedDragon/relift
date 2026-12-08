@@ -3272,7 +3272,7 @@ TEST(nvn_an_rgb9e5_image_moves_raw_texels)
 static bool write_image_iface(const char *dir, uint32_t binding)
 {
     uint8_t b[12 + 40 + 16] = { 0 };
-    memcpy(b, "RLSPI002", 8);
+    memcpy(b, "RLSPI003", 8);
     b[8] = 1;
     b[48] = 1;
     b[52] = 12;

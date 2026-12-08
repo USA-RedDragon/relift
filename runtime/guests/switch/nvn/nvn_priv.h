@@ -1014,7 +1014,7 @@ bool nvn_shader_math_native(void);
 void nvn_shader_tables_repick(void);
 /** @brief The translation of the program with key (malloc'd SPIR-V words), or NULL. */
 uint32_t *nvn_shader_spirv(const char *key, size_t *words);
-/** @brief An interface record of a translation (relift build's "RLSPI002" table). */
+/** @brief An interface record of a translation (relift build's "RLSPI003" table). */
 typedef struct nvn_iface_rec {
     /** @brief NVN_IFACE_*. */
     uint32_t kind;
@@ -1125,7 +1125,7 @@ enum { NVN_HOP_IMM, NVN_HOP_CBUF, NVN_HOP_LOP3, NVN_HOP_ADD, NVN_HOP_NEG, NVN_HO
  */
 #define NVN_IFACE_SHARED_DECLARED 14u
 /** @brief Record kind: the program is the CUDA kernel whose symbol name has the FNV-1a hash `bank` (nvn_kernel_name_hash). */
-#define NVN_IFACE_KERNEL_NAME 15u
+#define NVN_IFACE_KERNEL_NAME 23u
 
 /** @brief The 32-bit FNV-1a hash of a CUDA kernel's symbol name, as NVN_IFACE_KERNEL_NAME records hold it. */
 static inline uint32_t nvn_kernel_name_hash(const char *name)
@@ -1155,6 +1155,8 @@ bool nvn_shader_find_kernel(uint32_t name_hash, char key[65]);
  * runs over it.
  */
 #define NVN_IFACE_GS_COMPUTE 21u
+/** @brief Record kind: every store and atomic of the compute program sets its written-word mask bits (the table's RECORD_WORD_MASK). */
+#define NVN_IFACE_WORD_MASK 22u
 /** @brief Record kind: memory capture buffer `bank`'s words from `offset` take the four select bytes of `spec`. */
 #define NVN_IFACE_XFB_SELECT 17u
 /**
