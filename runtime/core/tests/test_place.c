@@ -1,0 +1,155 @@
+/**
+ * @file test_place.c
+ * @brief The render thread's core (place.h): which core is kept on SMT,
+ * big.LITTLE and hybrid CPUs, none with few cores, and the sysfs reading.
+ */
+#include "place.h"
+#include "runner.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+/** @brief n cores of one or two logical processors (second = first + smt when smt), capacity caps[i] (1024 when NULL). */
+static int cores_of(rl_place_core *c, int n, int smt, const uint32_t *caps)
+{
+    for (int i = 0; i < n; i++) {
+        memset(&c[i], 0, sizeof c[i]);
+        c[i].cpu[c[i].n++] = (uint16_t)i;
+        if (smt)
+            c[i].cpu[c[i].n++] = (uint16_t)(i + smt);
+        c[i].capacity = caps ? caps[i] : 1024;
+        c[i].allowed = true;
+    }
+    return n;
+}
+
+TEST(place_keeps_the_last_core_with_its_smt_sibling)
+{
+    rl_place_core c[16];
+    /* A 7950X: 16 cores, siblings n and n+16. */
+    CHECK_EQ(rl_place_pick(c, cores_of(c, 16, 16, NULL)), 15);
+    CHECK_EQ(c[15].cpu[1], 31);
+    /* An 8-core: core 7 (logical 7 and 15). */
+    CHECK_EQ(rl_place_pick(c, cores_of(c, 8, 8, NULL)), 7);
+}
+
+TEST(place_keeps_nothing_below_four_cores)
+{
+    rl_place_core c[4];
+    CHECK_EQ(rl_place_pick(c, cores_of(c, 3, 3, NULL)), -1);
+    CHECK_EQ(rl_place_pick(c, cores_of(c, 4, 0, NULL)), 3);
+    CHECK_EQ(rl_place_pick(c, 0), -1);
+}
+
+TEST(place_picks_a_big_core_on_big_little)
+{
+    rl_place_core c[8];
+    /* Snapdragon 8 Gen 2 (the Thor): 3 little, 4 big, 1 prime. */
+    const uint32_t thor[8] = { 325, 325, 325, 825, 825, 825, 825, 1024 };
+    CHECK_EQ(rl_place_pick(c, cores_of(c, 8, 0, thor)), 7);
+    /* Prime first in numbering: still the prime. */
+    const uint32_t first[8] = { 1024, 825, 825, 825, 825, 325, 325, 325 };
+    CHECK_EQ(rl_place_pick(c, cores_of(c, 8, 0, first)), 0);
+    /* 2 big and 6 little: too few big cores to give one away. */
+    const uint32_t two[8] = { 400, 400, 400, 400, 400, 400, 1024, 1024 };
+    CHECK_EQ(rl_place_pick(c, cores_of(c, 8, 0, two)), -1);
+}
+
+TEST(place_picks_a_performance_core_on_a_hybrid_cpu)
+{
+    rl_place_core c[20];
+    /* An i7-13700K: 8 P cores with SMT (0-15), 12 E cores (16-27); E cores listed last. */
+    for (int i = 0; i < 20; i++) {
+        memset(&c[i], 0, sizeof c[i]);
+        c[i].allowed = true;
+        if (i < 8) {
+            c[i].cpu[c[i].n++] = (uint16_t)(2 * i);
+            c[i].cpu[c[i].n++] = (uint16_t)(2 * i + 1);
+            c[i].capacity = 1024;
+        } else {
+            c[i].cpu[c[i].n++] = (uint16_t)(8 + i);
+            c[i].capacity = 512;
+        }
+    }
+    CHECK_EQ(rl_place_pick(c, 20), 7);
+}
+
+TEST(place_only_counts_cores_the_process_may_run_on_wholly)
+{
+    rl_place_core c[16];
+    cores_of(c, 16, 16, NULL);
+    /* Kept off logical 31 (taskset): core 15 is not wholly allowed, core 14 is kept. */
+    c[15].allowed = false;
+    CHECK_EQ(rl_place_pick(c, 16), 14);
+    /* Kept to 3 cores: none. */
+    for (int i = 3; i < 16; i++)
+        c[i].allowed = false;
+    CHECK_EQ(rl_place_pick(c, 16), -1);
+}
+
+TEST(place_parses_cpu_lists)
+{
+    uint64_t b[RL_PLACE_CPUS / 64];
+    CHECK(rl_place_parse_list("0-3,8,10-11\n", b));
+    CHECK_EQ(b[0], 0xd0full);
+    CHECK(rl_place_parse_list("64", b));
+    CHECK_EQ(b[1], 1ull);
+    CHECK(!rl_place_parse_list("3-1", b));
+    CHECK(!rl_place_parse_list("x", b));
+}
+
+static void put_file(const char *root, const char *rel, const char *text)
+{
+    char path[512];
+    snprintf(path, sizeof path, "%s/%s", root, rel);
+    for (char *p = path + strlen(root) + 1; *p; p++)
+        if (*p == '/') {
+            *p = 0;
+            mkdir(path, 0700);
+            *p = '/';
+        }
+    FILE *f = fopen(path, "w");
+    CHECK(f != NULL);
+    fputs(text, f);
+    fclose(f);
+}
+
+TEST(place_reads_sysfs_smt_and_capacity)
+{
+    const char *tmp = getenv("TMPDIR");
+    char root[256];
+    snprintf(root, sizeof root, "%s/rl-place-XXXXXX", tmp && *tmp ? tmp : ".");
+    CHECK(mkdtemp(root) != NULL);
+    /* 4 cores, SMT pairs n and n+4, core 1 faster; cpu 3 and 7 use the older file name. */
+    put_file(root, "devices/system/cpu/possible", "0-7\n");
+    for (int i = 0; i < 8; i++) {
+        char rel[128], list[16];
+        snprintf(rel, sizeof rel, "devices/system/cpu/cpu%d/topology/%s", i,
+                 i % 4 == 3 ? "thread_siblings_list" : "core_cpus_list");
+        snprintf(list, sizeof list, "%d,%d\n", i % 4, i % 4 + 4);
+        put_file(root, rel, list);
+        snprintf(rel, sizeof rel, "devices/system/cpu/cpu%d/cpu_capacity", i);
+        put_file(root, rel, i % 4 == 1 ? "1024\n" : "900\n");
+    }
+    uint64_t allowed[RL_PLACE_CPUS / 64] = { 0xff };
+    rl_place_core c[8];
+    int n = rl_place_read_sysfs(root, allowed, c, 8);
+    CHECK_EQ(n, 4);
+    CHECK_EQ(c[3].n, 2);
+    CHECK_EQ(c[3].cpu[1], 7);
+    CHECK_EQ(c[1].capacity, 1024u);
+    CHECK_EQ(rl_place_pick(c, n), 1);
+    /* Logical 5 not allowed: core 1 is out, the last core of the rest is kept. */
+    allowed[0] = 0xdf;
+    n = rl_place_read_sysfs(root, allowed, c, 8);
+    CHECK(!c[1].allowed);
+    CHECK_EQ(rl_place_pick(c, n), -1);
+    /* Intel hybrid: cpu_core/cpus marks the performance cores over cpu_capacity. */
+    allowed[0] = 0xff;
+    put_file(root, "devices/cpu_core/cpus", "0,2-4,6-7\n");
+    n = rl_place_read_sysfs(root, allowed, c, 8);
+    CHECK_EQ(c[1].capacity, 512u);
+    CHECK_EQ(c[3].capacity, 1024u);
+}

@@ -7,6 +7,7 @@
 #define _CRT_RAND_S
 #endif
 #include "core.h"
+#include "place.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -39,6 +40,8 @@ void rl_thread_bind(struct rl_thread *t)
     const rl_cpu_desc *cpu = rl_core_cpu();
     t_self = t;
     rl_fault_thread_init();
+    if (t)
+        rl_place_guest_thread(); /* once per host thread: off the render thread's core */
     if (t && t->ctx && cpu && cpu->bind)
         cpu->bind(t->ctx);
 }
