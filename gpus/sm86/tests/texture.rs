@@ -935,3 +935,46 @@ fn trace_mode_records_register_handles_of_texture_reads() {
     assert!(!ids_at(&bound), "no id bitmap for a bound texture");
     assert!(Trace::parse("handle").unwrap().handle);
 }
+
+/// A fragment program's handle loaded from storage slot 1 (`ULDC.64 UR4,
+/// c[0x0][0x520]`, `LDG.E R4, [R5.U32+UR4+0x20]`) at an offset no bank word
+/// names (R5 is never written: any value) is traced as a load whose offset is
+/// any value plus 0x20 (`HOP_ANY`, 8), not left untraced.
+#[test]
+fn a_handle_loaded_at_any_offset_of_a_slot_is_traced() {
+    let mut b = sph_fragment();
+    b.extend(word(
+        0x0b9,
+        5,
+        &[(16, 6, 4), (24, 6, 63), (38, 16, 0x520), (54, 5, 0), (73, 3, 5)],
+    ));
+    b.extend(word(
+        0x181,
+        4,
+        &[
+            (16, 8, 4),
+            (24, 8, 5),
+            (32, 6, 4),
+            (40, 24, 0x20),
+            (72, 1, 1),
+            (73, 3, 4),
+            (81, 3, 7),
+            (91, 1, 1),
+        ],
+    ));
+    let mut t = tex(0x161, &[(59, 1, 1), (61, 3, 1), (87, 3, 1)]);
+    t[1] = (t[1] & !0x0e) | (1 << 1);
+    b.extend(t);
+    exit_and_halt(&mut b);
+    let p = relift_gpu_sm86::program::parse(&b);
+    let s = translate(&p).unwrap_or_else(|e| panic!("{e}"));
+    assert!(s.interface.register_handles);
+    assert!(!s.interface.handle_untraced);
+    let loads: Vec<_> = s
+        .interface
+        .handle_loads
+        .iter()
+        .map(|l| (l.slot, l.ops.clone()))
+        .collect();
+    assert_eq!(loads, [(1, vec![[8, 0, 0], [0, 0x20, 0], [3, 0, 0]])]);
+}
