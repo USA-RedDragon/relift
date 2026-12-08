@@ -83,6 +83,8 @@ static struct {
     /* the camera found: bank, offset, flags; votes for and against */
     bool found;
     uint32_t bank, off, flags;
+    /** @brief The camera's matrix when it was found: the kind it must keep (rl_camfind_same_kind). */
+    float ref[16];
     int votes, fails;
     uint32_t cand_bank, cand_off, cand_flags;
     double spent_ns, last_score, last_still;
@@ -690,28 +692,18 @@ static void check(const record *a, const record *b)
                (unsigned long long)b->frame, (unsigned long long)a->frame, shared,
                mat_at(a, 0, 0x30) && mat_at(b, 0, 0x30) ? (memcmp(mat_at(a, 0, 0x30), mat_at(b, 0, 0x30), 64) ? "moved" : "same") : "not shared");
     }
-    /* A camera found stays while it holds (rl_camfind_holds): judged within the range of the frame before's samples
-     * around each landing point (rl_camfind_hold_score), since a fast pan lands every sample between them, where the
-     * bilinear blend misses curved and stepped surfaces. It is judged even when its matrices did not change: a game
-     * that cut to another camera leaves the old one as it was while the picture moves. 3 failed checks drop it. */
-    double held_best = best, held_still = still;
-    bool judged = false;
+    /* A camera found stays while the bank slot the scene's draws read still carries the same kind of camera
+     * (rl_camfind_same_kind: a finite perspective with a rigid view, the projection's aspect, centre and depth row as
+     * when it was found; a zoom keeps it). Anything else written there is a cut: the search runs again. A frame whose
+     * draws did not read the slot (not shared) says nothing. Never judged from depth scores: while the player walks,
+     * the player, other characters and grass moving on their own pull a right camera's score under a still one's. */
     if (M.found) {
-        const float *cur = mat_at(a, M.bank, M.off), *prev = mat_at(b, M.bank, M.off);
-        held_still = rl_camfind_hold_score(NULL, NULL, M.flags, a->depth, b->depth, TOL);
-        held_best = !cur || !prev ? -1
-                    : !memcmp(cur, prev, 64) ? held_still
-                                              : rl_camfind_hold_score(cur, prev, M.flags, a->depth, b->depth, TOL);
-        judged = held_still >= 0;
-        if (judged && !rl_camfind_holds(held_best, held_still)) {
-            if (++M.fails >= 3) {
-                rl_log(RL_LOG_INFO, "nvn", "motion: the camera at vertex bank %u +0x%x no longer holds (%.3f against "
-                       "%.3f for a still camera)", M.bank, M.off, held_best, held_still);
-                M.found = false;
-                M.votes = 0;
-            }
-        } else if (judged) {
-            M.fails = 0;
+        const float *cur = mat_at(a, M.bank, M.off);
+        if (cur && !rl_camfind_same_kind(cur, M.ref, M.flags)) {
+            rl_log(RL_LOG_INFO, "nvn", "motion: the camera at vertex bank %u +0x%x is no longer the camera it was found "
+                   "as (another kind of matrix written there)", M.bank, M.off);
+            M.found = false;
+            M.votes = 0;
         }
     }
     M.last_score = best;
@@ -736,6 +728,7 @@ static void check(const record *a, const record *b)
         M.cand_flags = bf;
         if (++M.votes >= 3 && !M.found) {
             M.found = true;
+            memcpy(M.ref, mat_at(a, bb, bo), sizeof M.ref);
             M.bank = bb;
             M.off = bo;
             M.flags = bf;

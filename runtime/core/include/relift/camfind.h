@@ -72,6 +72,19 @@ RL_RUNTIME_API bool rl_camfind_holds(double held, double still);
 RL_RUNTIME_API double rl_camfind_hold_score(const float *cur, const float *prev, uint32_t flags, const float *cur_depth,
                                             const float *prev_depth, float tol);
 
+/**
+ * @brief Whether m (as stored, flags' layout) is the same kind of camera as ref, the matrix the camera was found
+ * with: both finite perspectives (rl_camfind_perspective) whose view part is rigid (the two image rows, taken apart
+ * from the depth direction, are orthogonal) and whose projection has the same shape: aspect ratio, image centre and
+ * depth row (near, far, reversed or not) within RL_CAMFIND_KIND_TOL. The focal length may change: a zoom is the same
+ * camera (Scarlet's battle intro narrows it 2.7 times and eases back). A found camera holds while the bank slot the
+ * scene's draws read carries this kind; anything else written there (a model or UI matrix, another projection, a
+ * transposed layout) is a cut and the search runs again. Judged from the matrix only, never from depth scores, which
+ * objects moving on their own pull down while the camera is right.
+ */
+RL_RUNTIME_API bool rl_camfind_same_kind(const float m[16], const float ref[16], uint32_t flags);
+#define RL_CAMFIND_KIND_TOL 1e-3
+
 #ifdef __cplusplus
 }
 #endif
