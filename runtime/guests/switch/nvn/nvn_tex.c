@@ -489,6 +489,12 @@ uint64_t nvnh_nvnTextureInitialize(rl_ctx *c, uint8_t *mem)
 uint64_t nvnh_nvnTextureFinalize(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
+    /* Queued replay reads texture ids as their registration snapshots hold them, which a finalize does not change
+     * (nvn_texset_texture_gone is a no-op with snapshots, and snapshots cannot be turned off outside a test hook). */
+    if (!nvn_async_narrow_drains() && nvn_async_pending()) {
+        nvn_why_proc("nvnTextureFinalize");
+        nvn_async_drain();
+    }
     nvn_texset_texture_gone(c->x[0]);
     nvn_texture *t = (nvn_texture *)nvn_obj_get(c->x[0], NVN_TEXTURE);
     if (t)
@@ -762,6 +768,13 @@ uint64_t nvnh_nvnTextureGetStride(rl_ctx *c, uint8_t *mem) { (void)mem; return t
 uint64_t nvnh_nvnSamplerInitialize(rl_ctx *c, uint8_t *mem)
 {
     uint64_t args[2] = { c->x[0], c->x[1] }, init = 0, ok = 0;
+    /* replay reads a sampler through its registered id's address: only a sampler still there can change under it */
+    if (nvn_async_pending() && (!nvn_async_narrow_drains() || nvn_obj_get(c->x[0], NVN_SAMPLER))) {
+        nvn_why_proc("nvnSamplerInitialize");
+        if (nvn_async_narrow_drains())
+            nvn_why_set(NVN_WHY_REMADE, 0, 0, c->x[0], "sampler");
+        nvn_async_drain();
+    }
     int rc = nvn_driver_lookup(c, mem, "nvnSamplerInitialize", &init);
     if (rc == RL_OK && !init)
         rc = rl_guest_fatal(c, "nvn", "the driver has no nvnSamplerInitialize");
@@ -779,10 +792,16 @@ uint64_t nvnh_nvnSamplerInitialize(rl_ctx *c, uint8_t *mem)
 }
 
 /** @brief nvnSamplerFinalize(NVNsampler *). */
+static void sampler_free(void *arg) { nvn_obj_free(nvn_obj_get((uint64_t)(uintptr_t)arg, NVN_SAMPLER)); }
+
 uint64_t nvnh_nvnSamplerFinalize(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
-    nvn_obj_free(nvn_obj_get(c->x[0], NVN_SAMPLER));
+    if (!nvn_async_narrow_drains()) {
+        nvn_why_proc("nvnSamplerFinalize");
+        nvn_async_drain();
+    }
+    nvn_async_defer("nvnSamplerFinalize", sampler_free, (void *)(uintptr_t)c->x[0]);
     return nvn_ret(c);
 }
 

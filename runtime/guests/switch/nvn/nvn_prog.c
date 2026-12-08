@@ -17,6 +17,7 @@
  * bank c[1]; code addresses are kept as guest addresses.
  */
 #include "nvn_priv.h"
+#include "nvn_async.h"
 #include <relift/progconst.h>
 #include "nvn_watch.h"
 #include "hos.h"
@@ -51,15 +52,30 @@ typedef struct nvn_program {
 uint64_t nvnh_nvnProgramInitialize(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
+    /* Queued replay looks a program up by address (BindProgram): only a program still at this address (made again
+     * over a live one, or its queued finalize not yet run) is something it could see change. */
+    if (nvn_async_pending() && (!nvn_async_narrow_drains() || nvn_obj_get(c->x[0], NVN_PROGRAM))) {
+        nvn_why_proc("nvnProgramInitialize");
+        if (nvn_async_narrow_drains())
+            nvn_why_set(NVN_WHY_REMADE, 0, 0, c->x[0], "program");
+        nvn_async_drain();
+    }
     c->x[0] = nvn_obj_publish(nvn_obj_new(c->x[0], NVN_PROGRAM, sizeof(nvn_program))) != NULL;
     return nvn_ret(c);
 }
 
 /** @brief nvnProgramFinalize(NVNprogram *). */
+static void program_free(void *arg) { nvn_obj_free(nvn_obj_get((uint64_t)(uintptr_t)arg, NVN_PROGRAM)); }
+
 uint64_t nvnh_nvnProgramFinalize(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
-    nvn_obj_free(nvn_obj_get(c->x[0], NVN_PROGRAM));
+    /* queued binds of it still find it: the free runs after them */
+    if (!nvn_async_narrow_drains()) {
+        nvn_why_proc("nvnProgramFinalize");
+        nvn_async_drain();
+    }
+    nvn_async_defer("nvnProgramFinalize", program_free, (void *)(uintptr_t)c->x[0]);
     return nvn_ret(c);
 }
 

@@ -48,8 +48,19 @@ void nvn_render_thread_report(double frames);
 void nvn_async_drain(void);
 /** @brief Total time guest threads waited in nvn_async_drain, ns. */
 uint64_t nvn_async_drain_ns(void);
-/** @brief RELIFT_NVN_DRAIN=narrow (default off): nvnMemoryPoolInitialize and nvnTextureInitialize drain the worker only when the new object could be seen by queued replay. */
+/**
+ * @brief Whether object lifetimes wait only for the queued replay that can see them (pool, texture, program and
+ * sampler initialize; program, sampler and pool finalize queued behind replay). Always in player packages
+ * (RL_NO_DEBUG_STUB); dev, lane and debug-key builds take RELIFT_NVN_DRAIN_NARROW=0 for the old unconditional drains
+ * and RELIFT_NVN_AB=DRAIN_NARROW:<n> for an in-run A/B.
+ */
 bool nvn_async_narrow_drains(void);
+/**
+ * @brief Runs run(arg) where queued replay sees it in post order: as an item behind the work queued now, or at once
+ * when none is queued (or on the worker). For a change queued replay must not see early (an object's free): the work
+ * posted before it still sees the object, the game does not wait. True when it was queued.
+ */
+bool nvn_async_defer(const char *entry, nvn_async_fn run, void *arg);
 /**
  * @brief RELIFT_NVN_DRAIN_STATS=1: every proc that drains the worker is counted, with or without the worker: its calls,
  * the calls that found work pending and the time they waited. The census of what a render thread with no drains must
