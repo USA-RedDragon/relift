@@ -721,6 +721,7 @@ TEST(nvn_watch_sees_writes_across_stamp_groups)
 TEST(nvn_ab_flips_one_setting_every_n_presents)
 {
     setenv("RELIFT_NVN_AB", "AB_TEST_FLAG:2", 1);
+    setenv("RELIFT_NVN_AB_ORDER", "fixed", 1);
     setenv("RELIFT_NVN_AB_OTHER_FLAG", "1", 1);
     int c = -1, o = -1;
     int8_t a = -1, b = -1;
@@ -732,10 +733,38 @@ TEST(nvn_ab_flips_one_setting_every_n_presents)
     }
 }
 
+/** The default A/B order puts one block of each arm in every pair of blocks, in random order, and not always off first. */
+TEST(nvn_ab_pairs_hold_one_block_of_each_arm_in_random_order)
+{
+    setenv("RELIFT_NVN_AB", "AB_PAIR_FLAG:3", 1);
+    unsetenv("RELIFT_NVN_AB_ORDER");
+    int c = -1;
+    int8_t a = -1;
+    int arms[120], on_first = 0;
+    for (uint32_t i = 0; i < 120; i++) {
+        arms[i] = nvn_flag("RELIFT_NVN_AB_PAIR_FLAG", &c, &a);
+        nvn_ab_present(i + 1);
+    }
+    for (int p = 0; p < 20; p++) {
+        int sum = 0;
+        for (int k = 0; k < 6; k++)
+            sum += arms[p * 6 + k];
+        CHECK_EQ(sum, 3);
+        for (int k = 1; k < 3; k++) {
+            CHECK_EQ(arms[p * 6 + k], arms[p * 6]);
+            CHECK_EQ(arms[p * 6 + 3 + k], arms[p * 6 + 3]);
+        }
+        on_first += arms[p * 6];
+    }
+    CHECK(on_first > 3 && on_first < 17);
+    setenv("RELIFT_NVN_AB_ORDER", "fixed", 1);
+}
+
 /** RELIFT_NVN_AB=<a>+<b>:N flips both settings together, each named with or without RELIFT_NVN_. */
 TEST(nvn_ab_flips_settings_joined_by_plus_together)
 {
     setenv("RELIFT_NVN_AB", "AB_JOIN_ONE+RELIFT_NVN_AB_JOIN_TWO:1", 1);
+    setenv("RELIFT_NVN_AB_ORDER", "fixed", 1);
     setenv("RELIFT_NVN_AB_JOIN_THREE", "1", 1);
     int c1 = -1, c2 = -1, c3 = -1;
     int8_t a1 = -1, a2 = -1, a3 = -1;
