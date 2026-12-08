@@ -509,6 +509,64 @@ TEST(nvn_a_program_missing_from_the_table_is_translated_at_run_time_and_kept)
 }
 
 /**
+ * @brief On an NVN1 (Switch) driver a program the table lacks is a Maxwell program (SPH version 3, then bundles):
+ * the run-time translation reads it as one, in a shader folder that had no programs and no arch.txt (as Pokémon
+ * Scarlet's walk found program 2c6511cf, refused at its SPH word as an SM86 'opcode 0x461'), and marks the folder.
+ */
+TEST(nvn1_a_missing_maxwell_program_is_translated_as_maxwell_at_run_time)
+{
+    const char *kat = getenv("RELIFT_XLATE_KAT");
+    if (!kat) {
+        fprintf(stderr, "RELIFT_XLATE_KAT unset: skipped\n");
+        return;
+    }
+    static const struct rl_nvn_driver nvn1 = { .generation = 1, .api_major = 55, .api_minor = 15, .sdk = "16.2.0" };
+    char dir[PATH_MAX], path[PATH_MAX + 128], from[PATH_MAX + 128], why[800] = "";
+    CHECK(make_scratch(dir));
+    snprintf(from, sizeof from, "%s/device.json", kat);
+    snprintf(path, sizeof path, "%s/device.json", dir);
+    CHECK(copy(from, path));
+    setenv("RELIFT_NVN_SHADERS", dir, 1);
+    unsetenv("RELIFT_NVN_TABLES");
+    unsetenv("RELIFT_NVN_XLATE");
+    rl_nvn_set_table_stamp(rlx_stamp());
+    nvn_xlate_added_reset();
+    rl_nvn_set_driver(&nvn1);
+    /* a carved Maxwell fragment program: SPH (kind 2, version 3, stage 5), then one bundle of three EXITs */
+    uint8_t prog[0x50 + 32];
+    memset(prog, 0, sizeof prog);
+    uint32_t sph = 2u | 3u << 5 | 5u << 10;
+    memcpy(prog, &sph, 4);
+    for (int i = 0; i < 3; i++) {
+        uint64_t exit_pt = 0xe30000000007000full;
+        memcpy(prog + 0x50 + 8 + 8 * i, &exit_pt, 8);
+    }
+    char key[65];
+    rl_data_sha256(prog, sizeof prog, key);
+    nvn_shader_pending_note(key, prog, sizeof prog);
+    CHECK(nvn_xlate_missing(key, why, sizeof why));
+    uint32_t translated, refused;
+    uint64_t longest;
+    nvn_xlate_added_stats(&translated, &refused, &longest);
+    CHECK(translated == 1 && refused == 0);
+    CHECK(!nvn_shader_refusal(key, why, sizeof why));
+    size_t n = 0;
+    uint32_t *w = nvn_shader_spirv(key, &n);
+    CHECK(w != NULL && n > 5 && w[0] == 0x07230203u);
+    free(w);
+    snprintf(path, sizeof path, "%s/arch.txt", dir);
+    size_t an;
+    uint8_t *arch = bytes_of(path, &an);
+    CHECK(arch && an == 4 && !memcmp(arch, "sm53", 4));
+    free(arch);
+    rl_nvn_set_driver(NULL);
+    nvn_xlate_added_reset();
+    rl_nvn_set_table_stamp(NULL);
+    unsetenv("RELIFT_NVN_SHADERS");
+    nftw(dir, rm_entry, 8, FTW_DEPTH | FTW_PHYS);
+}
+
+/**
  * @brief A trace-mode table in RELIFT_NVN_TABLES is never replaced: though it fits neither the device (no
  * table.device) nor the translator (another stamp) while <shader folder>/tables fits both, the translation leaves
  * the trace table as the table folder, so the stamp check takes it or stops the run.

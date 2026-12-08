@@ -867,6 +867,24 @@ static bool exists(const char *path)
     return stat(path, &st) == 0;
 }
 
+void nvn_shader_mark_arch(const char *dir)
+{
+    if (nvn_generation() != 1)
+        return;
+    char path[1100];
+    snprintf(path, sizeof path, "%s/arch.txt", dir);
+    if (exists(path))
+        return;
+    nvn_mkdirs(dir);
+    FILE *f = fopen(path, "wb");
+    if (!f) {
+        rl_log(RL_LOG_ERROR, "nvn", "cannot write %s: %s", path, strerror(errno));
+        return;
+    }
+    fputs("sm53", f);
+    fclose(f);
+}
+
 /** @brief Where the bytes of the program at code start and how many there are;
  * false when it has no end. */
 static bool program_span(const uint8_t *mem, uint64_t code, uint64_t *start, uint64_t *len)
@@ -1112,6 +1130,7 @@ bool nvn_shader_note(const uint8_t *mem, uint64_t code, char key[65])
     pthread_mutex_lock(&g_lock);
     if (!exists(bin)) {
         nvn_mkdirs(sub);
+        nvn_shader_mark_arch(dir);
         FILE *f = fopen(bin, "wb");
         if (f) {
             fwrite(bytes, 1, n, f);
