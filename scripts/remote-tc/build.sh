@@ -42,13 +42,13 @@ EOF
 for n in clang ld.lld; do wrap bin/$n real glibc ..; done
 # zig: `zig cc` runs itself again as `/proc/self/exe clang ...`. Under the loader that is the loader, which reads "clang" as
 # the program to load ("clang: error while loading shared libraries: clang: cannot open shared object file"). So the kernel
-# must exec zig itself: the bundled loader is its interpreter and its libraries come from a RUNPATH of $ORIGIN. The
+# must exec zig itself: the bundled loader is its interpreter and its libraries come from an RPATH of $ORIGIN (RPATH, not RUNPATH: only RPATH reaches the libraries' own dependencies). The
 # interpreter has to be an absolute path, so the wrapper keeps a per-tree symlink /tmp/.rl-ld-<hash of the tree's path> to
 # the tree's loader and makes real/zig.<hash>, a copy of real/zig whose interpreter string (the same 28 bytes) names that
 # symlink. Any directory the tree is copied to works; the host gets a symlink in /tmp and nothing else.
 if [ ! -L bin/zig ]; then
   if head -c4 bin/zig | grep -q ELF; then mv bin/zig real/zig; fi
-  patchelf --set-rpath '$ORIGIN/../glibc:$ORIGIN/../lib:$ORIGIN/../rust/lib' --set-interpreter /tmp/.rl-ld-0000000000000000 real/zig
+  patchelf --force-rpath --set-rpath '$ORIGIN/../glibc:$ORIGIN/../lib:$ORIGIN/../rust/lib' --set-interpreter /tmp/.rl-ld-0000000000000000 real/zig
   hex=$(readelf -SW real/zig | sed -n 's/.*\.interp *PROGBITS *[0-9a-f]* *\([0-9a-f]*\) .*/\1/p')
   echo $((16#$hex)) > real/zig.interp-off
   rm -f real/zig.????????????????
