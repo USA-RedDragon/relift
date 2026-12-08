@@ -86,7 +86,7 @@ jobs:
       matrix:
         # The parts and their crates are listed in tests-workspace.sh, which
         # puts every crate in exactly one of them and fails otherwise.
-        part: [cpus, switch, core, handhelds, rest]
+        part: [cpus, switch, core, handhelds, gc, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1239,7 +1239,7 @@ jobs:
       matrix:
         # The parts and their crates are listed in tests-workspace-part.sh,
         # which puts every crate in exactly one of them.
-        part: [cpus, switch, core, handhelds, rest, x86]
+        part: [cpus, switch, core, handhelds, gc, rest, x86]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
