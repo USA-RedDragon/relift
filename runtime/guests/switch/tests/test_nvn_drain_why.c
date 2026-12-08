@@ -5,6 +5,8 @@
 #include "nvn/nvn_async.h"
 #include "tc.h"
 
+#include <pthread.h>
+#include <stdatomic.h>
 #include <string.h>
 #include <time.h>
 
@@ -54,5 +56,43 @@ TEST(nvn_drain_why_labels_a_drain_with_no_rule_unconditional)
     CHECK(rec.oldest && !strcmp(rec.oldest, "nvnQueuePresentTexture"));
     CHECK(rec.wait_ns > 1000000ull);
     nvn_why_force(-1);
+    nvn_render_thread_force(-1);
+}
+static atomic_int drain_scope_a, drain_scope_b, drain_scope_seen_a, drain_scope_seen_b;
+
+static void drain_scope_item(void *arg)
+{
+    atomic_int *done = arg;
+    struct timespec ts = { 0, (done == &drain_scope_a ? 100 : 300) * 1000 * 1000 };
+    nanosleep(&ts, NULL);
+    atomic_store(done, 1);
+}
+
+static void *drain_scope_thread(void *arg)
+{
+    (void)arg;
+    nvn_async_drain();
+    atomic_store(&drain_scope_seen_a, atomic_load(&drain_scope_a));
+    atomic_store(&drain_scope_seen_b, atomic_load(&drain_scope_b));
+    return NULL;
+}
+
+TEST(nvn_drain_waits_for_items_posted_before_it_not_after)
+{
+    nvn_render_thread_force(0);
+    atomic_store(&drain_scope_a, 0);
+    atomic_store(&drain_scope_b, 0);
+    CHECK(nvn_async_post_at("nvnQueueSubmitCommands", drain_scope_item, &drain_scope_a));
+    pthread_t th;
+    CHECK(pthread_create(&th, NULL, drain_scope_thread, NULL) == 0);
+    struct timespec ts = { 0, 30 * 1000 * 1000 };
+    nanosleep(&ts, NULL);
+    /* posted by another thread while the drain waits: the drain must not wait for it */
+    CHECK(nvn_async_post_at("nvnQueueSubmitCommands", drain_scope_item, &drain_scope_b));
+    pthread_join(th, NULL);
+    CHECK(atomic_load(&drain_scope_seen_a));
+    CHECK(!atomic_load(&drain_scope_seen_b));
+    nvn_async_drain();
+    CHECK(atomic_load(&drain_scope_b));
     nvn_render_thread_force(-1);
 }

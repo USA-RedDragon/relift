@@ -44,7 +44,7 @@ bool nvn_render_thread_configured(void);
 void nvn_render_thread_force(int on);
 /** @brief Logs the render thread's jobs by entry point and the NVN lock's waits by thread kind per present over frames presents. */
 void nvn_render_thread_report(double frames);
-/** @brief Waits until every posted item has finished; at once from the worker itself or when none is pending. */
+/** @brief Waits until every item posted before the call has finished (not ones posted while it waits); at once from the worker itself or when none is pending. */
 void nvn_async_drain(void);
 /** @brief Total time guest threads waited in nvn_async_drain, ns. */
 uint64_t nvn_async_drain_ns(void);
