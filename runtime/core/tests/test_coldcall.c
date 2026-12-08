@@ -13,6 +13,7 @@
 #include "runner.h"
 
 #include <relift/abi_core.h>
+#include <relift/coldcall.h>
 
 #include "core.h"
 
@@ -66,7 +67,7 @@ static void call_with_ymm(rl_ctx *c, const uint8_t *in, uint8_t *out, const uint
                      "pushq %[out]\npushq %[gout]\n"
                      "movq 8(%[gin]), %%rdx\nmovq 16(%[gin]), %%rsi\nmovq 24(%[gin]), %%r8\n"
                      "movq 32(%[gin]), %%r9\nmovq 40(%[gin]), %%r10\nmovq 0(%[gin]), %%rcx\n"
-                     "call rl_preempt\n"
+                     "call " RL_CC_SYM(rl_preempt) "\n"
                      "popq %%rax\n"
                      "movq %%rcx, 0(%%rax)\nmovq %%rdx, 8(%%rax)\nmovq %%rsi, 16(%%rax)\nmovq %%r8, 24(%%rax)\n"
                      "movq %%r9, 32(%%rax)\nmovq %%r10, 40(%%rax)\n"
@@ -125,7 +126,7 @@ static void call_with_zmm(rl_ctx *c, const uint8_t *in, uint8_t *out, const uint
                      "movq %[c], %%rdi\n"
                      "subq $128, %%rsp\n"
                      "pushq %[out]\npushq %[kout]\n"
-                     "call rl_preempt\n"
+                     "call " RL_CC_SYM(rl_preempt) "\n"
                      "popq %%rax\n"
                      ".irp k,1,2,3,4,5,6,7\n"
                      "kmovw %%k\\k, (\\k-1)*2(%%rax)\n"
