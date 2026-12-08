@@ -2580,6 +2580,14 @@ VkDescriptorSet nvn_pools_set(uint32_t slot);
 void nvn_pools_counts(uint32_t *pieces, uint32_t *spans, uint32_t *dropped);
 /** @brief Counts a draw into the open render pass, naming the pass by its first fragment program (gpu.profile). */
 void nvn_vk_pass_drew(const char *vs, const char *fs, uint32_t count);
+/**
+ * @brief Counts a native mesh draw into the open render pass and leaves the pass open, as an ordinary draw does: the
+ * next draw into the same targets runs in it, and what ends an ordinary draw's pass (new targets, a barrier, a read of
+ * a target, any command outside a pass) ends this one. Counted for nvn_vk_pass_report.
+ */
+void nvn_vk_mesh_drew(const char *ms, const char *fs, uint32_t count);
+/** @brief Native mesh draws nvn_vk_mesh_drew left in their pass since the start. */
+uint64_t nvn_vk_mesh_draws_kept(void);
 /** @brief With RELIFT_GPU_PROFILE_DRAWS=1 (2 adds the vertex count): a timestamp after a draw, labelled by its programs and the pass's size. */
 void nvn_gpuprof_draw(const char *vs, const char *fs, uint32_t w, uint32_t h, uint32_t count);
 /**

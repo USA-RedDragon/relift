@@ -4918,8 +4918,10 @@ static int draw_mesh_native(replay *r, module *const *mods, pipe_key *k, uint32_
         nvn_mesh_ind_draw(g.cb, ind);
     nvn_cond_end(st);
     nvn_counters_end(counted);
-    nvn_vk_end_rendering();
+    /* The pass stays open as after an ordinary draw (nvn_vk_mesh_drew); a traced draw ends it for its flush. */
+    nvn_vk_mesh_drew(mods[NVN_STAGE_MESH] ? mods[NVN_STAGE_MESH]->key : NULL, mods[1] ? mods[1]->key : NULL, count);
     if (traced) {
+        nvn_vk_end_rendering();
         if (!nvn_vk_flush(r))
             return nvn_vk_stop(r, "the host device failed the traced mesh draw (%s)", d.last);
         for (uint32_t s = 1; s < NVN_STAGES; s++)

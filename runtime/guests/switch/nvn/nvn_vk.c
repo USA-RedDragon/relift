@@ -3263,6 +3263,17 @@ void nvn_vk_pass_drew(const char *vs, const char *fs, uint32_t count)
     nvn_gpuprof_draw(vs, fs, open_pass.area.extent.width, open_pass.area.extent.height, count);
 }
 
+static uint64_t mesh_draws_kept;
+
+void nvn_vk_mesh_drew(const char *ms, const char *fs, uint32_t count)
+{
+    if (open_pass.open)
+        __atomic_fetch_add(&mesh_draws_kept, 1, __ATOMIC_RELAXED);
+    nvn_vk_pass_drew(ms, fs, count);
+}
+
+uint64_t nvn_vk_mesh_draws_kept(void) { return __atomic_load_n(&mesh_draws_kept, __ATOMIC_RELAXED); }
+
 void nvn_vk_dispatched(void)
 {
     open_cs.open = true;
@@ -3340,7 +3351,8 @@ static void pass_sites_report(double frames);
 
 void nvn_vk_pass_report(double frames)
 {
-    static uint64_t begun_was, ended_was, breaks_was, kept_was, mid_was;
+    static uint64_t begun_was, ended_was, breaks_was, kept_was, mid_was, mesh_was;
+    uint64_t mesh = __atomic_load_n(&mesh_draws_kept, __ATOMIC_RELAXED);
     uint64_t begun = __atomic_load_n(&passes_begun, __ATOMIC_RELAXED);
     uint64_t ended = __atomic_load_n(&passes_ended, __ATOMIC_RELAXED);
     uint64_t mid = __atomic_load_n(&midpass_handoffs, __ATOMIC_RELAXED);
@@ -3348,10 +3360,11 @@ void nvn_vk_pass_report(double frames)
     nvn_counters_pass_counts(&breaks, &kept);
     rl_log(RL_LOG_INFO, "nvn",
            "render passes per present: %.1f begun, %.1f ended (%.1f at a counter event, %.1f otherwise); %.1f counter "
-           "events kept inside a pass; %.1f mid-pass hand-offs",
+           "events kept inside a pass; %.1f mid-pass hand-offs; %.1f mesh draws left in their pass",
            (double)(begun - begun_was) / frames, (double)(ended - ended_was) / frames,
            (double)(breaks - breaks_was) / frames, (double)(ended - ended_was - (breaks - breaks_was)) / frames,
-           (double)(kept - kept_was) / frames, (double)(mid - mid_was) / frames);
+           (double)(kept - kept_was) / frames, (double)(mid - mid_was) / frames, (double)(mesh - mesh_was) / frames);
+    mesh_was = mesh;
     mid_was = mid;
     begun_was = begun;
     ended_was = ended;

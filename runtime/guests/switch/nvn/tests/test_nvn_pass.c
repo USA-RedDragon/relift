@@ -122,6 +122,31 @@ TEST(nvn_draws_into_the_same_targets_share_one_pass)
     CHECK_EQ(calls.barriers, 1u);
 }
 
+TEST(nvn_mesh_draws_into_the_same_targets_share_the_pass_of_the_draws)
+{
+    static fixture f;
+    setup(&f);
+    VkRect2D area;
+    uint64_t kept = nvn_vk_mesh_draws_kept();
+    CHECK(nvn_vk_begin_rendering(&f.r, &area));
+    nvn_vk_pass_drew(NULL, NULL, 3);
+    for (unsigned i = 0; i < 3; i++) {
+        CHECK(nvn_vk_begin_rendering(&f.r, &area));
+        nvn_vk_mesh_drew(NULL, NULL, 1);
+    }
+    CHECK(nvn_vk_begin_rendering(&f.r, &area));
+    nvn_vk_pass_drew(NULL, NULL, 3);
+    CHECK_EQ(calls.begins, 1u);
+    CHECK_EQ(calls.ends, 0u);
+    CHECK_EQ(nvn_vk_mesh_draws_kept() - kept, 3u);
+    /* What ends an ordinary draw's pass ends it: new targets. */
+    target(&f, &f.b, 0x20);
+    CHECK(nvn_vk_begin_rendering(&f.r, &area));
+    CHECK_EQ(calls.begins, 2u);
+    CHECK_EQ(calls.ends, 1u);
+    teardown(&f);
+}
+
 TEST(nvn_a_layered_draw_renders_every_layer_the_targets_share)
 {
     static fixture f;
