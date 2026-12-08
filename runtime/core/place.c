@@ -1,0 +1,472 @@
+/**
+ * @file place.c
+ * @brief The render thread's core and priority (place.h).
+ */
+#if !defined(_WIN32) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
+#include "place.h"
+#include "core.h"
+
+#include <errno.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <pthread.h>
+#endif
+#if defined(__linux__)
+#include <dirent.h>
+#include <sched.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
+#if defined(__APPLE__)
+#include <pthread/qos.h>
+#endif
+
+#define WORDS (RL_PLACE_CPUS / 64)
+
+static bool has(const uint64_t *b, unsigned i) { return i < RL_PLACE_CPUS && (b[i / 64] >> (i % 64)) & 1; }
+static void put(uint64_t *b, unsigned i)
+{
+    if (i < RL_PLACE_CPUS)
+        b[i / 64] |= 1ull << (i % 64);
+}
+
+int rl_place_pick(const rl_place_core *cores, int n)
+{
+    uint32_t most = 0;
+    for (int i = 0; i < n; i++)
+        if (cores[i].allowed && cores[i].n && cores[i].capacity > most)
+            most = cores[i].capacity;
+    int big = 0, best = -1;
+    unsigned best_cpu = 0;
+    for (int i = 0; i < n; i++) {
+        const rl_place_core *c = &cores[i];
+        if (!c->allowed || !c->n || (uint64_t)c->capacity * 4 < (uint64_t)most * 3)
+            continue;
+        big++;
+        unsigned top = 0;
+        for (int k = 0; k < c->n; k++)
+            if (c->cpu[k] > top)
+                top = c->cpu[k];
+        if (best < 0 || c->capacity > cores[best].capacity || (c->capacity == cores[best].capacity && top > best_cpu)) {
+            best = i;
+            best_cpu = top;
+        }
+    }
+    return big >= 4 ? best : -1;
+}
+
+bool rl_place_parse_list(const char *s, uint64_t *bits)
+{
+    memset(bits, 0, WORDS * sizeof *bits);
+    bool any = false;
+    while (*s && *s != '\n') {
+        char *end;
+        long a = strtol(s, &end, 10), b = a;
+        if (end == s || a < 0)
+            return false;
+        s = end;
+        if (*s == '-') {
+            b = strtol(++s, &end, 10);
+            if (end == s || b < a)
+                return false;
+            s = end;
+        }
+        for (long i = a; i <= b && i < RL_PLACE_CPUS; i++)
+            put(bits, (unsigned)i), any = true;
+        if (*s == ',')
+            s++;
+        else if (*s && *s != '\n')
+            return false;
+    }
+    return any;
+}
+
+/** @brief The first line of root/rel, or false. */
+static bool read_line(const char *root, const char *rel, char *buf, size_t size)
+{
+    char path[512];
+    snprintf(path, sizeof path, "%s/%s", root, rel);
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return false;
+    bool ok = fgets(buf, (int)size, f) != NULL;
+    fclose(f);
+    return ok;
+}
+
+int rl_place_read_sysfs(const char *root, const uint64_t *allowed, rl_place_core *out, int max)
+{
+    char line[1024], rel[160];
+    uint64_t present[WORDS], sib[WORDS], fast[WORDS];
+    if (!read_line(root, "devices/system/cpu/possible", line, sizeof line) || !rl_place_parse_list(line, present))
+        return 0;
+    bool hybrid = read_line(root, "devices/cpu_core/cpus", line, sizeof line) && rl_place_parse_list(line, fast);
+    int n = 0;
+    for (unsigned i = 0; i < RL_PLACE_CPUS && n < max; i++) {
+        if (!has(present, i))
+            continue;
+        snprintf(rel, sizeof rel, "devices/system/cpu/cpu%u/topology/core_cpus_list", i);
+        if (!read_line(root, rel, line, sizeof line)) {
+            snprintf(rel, sizeof rel, "devices/system/cpu/cpu%u/topology/thread_siblings_list", i);
+            if (!read_line(root, rel, line, sizeof line))
+                continue; /* offline */
+        }
+        if (!rl_place_parse_list(line, sib))
+            continue;
+        unsigned first = RL_PLACE_CPUS;
+        for (unsigned k = 0; k < RL_PLACE_CPUS && first == RL_PLACE_CPUS; k++)
+            if (has(sib, k))
+                first = k;
+        if (first != i)
+            continue; /* listed with its core's first logical processor */
+        rl_place_core *c = &out[n];
+        memset(c, 0, sizeof *c);
+        c->allowed = true;
+        for (unsigned k = 0; k < RL_PLACE_CPUS; k++)
+            if (has(sib, k)) {
+                if (c->n < RL_PLACE_SIBLINGS)
+                    c->cpu[c->n++] = (uint16_t)k;
+                if (!has(allowed, k))
+                    c->allowed = false;
+            }
+        c->capacity = 1024;
+        snprintf(rel, sizeof rel, "devices/system/cpu/cpu%u/cpu_capacity", i);
+        if (hybrid)
+            c->capacity = has(fast, i) ? 1024 : 512;
+        else if (read_line(root, rel, line, sizeof line) && atoi(line) > 0)
+            c->capacity = (uint32_t)atoi(line);
+        n++;
+    }
+    return n;
+}
+
+/* ---- the process's placement ---------------------------------------------------------------------------- */
+
+#define MAX_CORES 512
+#define MAX_GUESTS 512
+
+static struct {
+    atomic_int state; /* 0 not read, 1 reading, 2 read */
+    int reserved;     /* core index, -1 for none */
+    rl_place_core cores[MAX_CORES];
+    int ncores;
+    uint64_t allowed[WORDS], keep[WORDS], big[WORDS];
+    atomic_int on; /* what guest threads starting now get */
+} P = { .on = 1, .reserved = -1 };
+
+static _Thread_local bool t_placed, t_render;
+
+static void describe(char *buf, size_t size, const uint64_t *bits)
+{
+    size_t at = 0;
+    buf[0] = 0;
+    for (unsigned i = 0; i < RL_PLACE_CPUS && at + 8 < size; i++)
+        if (has(bits, i))
+            at += (size_t)snprintf(buf + at, size - at, "%s%u", at ? "," : "", i);
+}
+
+static void read_topology(void)
+{
+    int n = 0;
+#if defined(__linux__)
+    cpu_set_t s;
+    CPU_ZERO(&s);
+    if (sched_getaffinity(0, sizeof s, &s) == 0)
+        for (unsigned i = 0; i < RL_PLACE_CPUS && i < CPU_SETSIZE; i++)
+            if (CPU_ISSET(i, &s))
+                put(P.allowed, i);
+    n = rl_place_read_sysfs("/sys", P.allowed, P.cores, MAX_CORES);
+#elif defined(_WIN32)
+    DWORD_PTR proc = 0, sys = 0;
+    GROUP_AFFINITY ga;
+    WORD group = GetThreadGroupAffinity(GetCurrentThread(), &ga) ? ga.Group : 0;
+    if (GetProcessAffinityMask(GetCurrentProcess(), &proc, &sys) && proc)
+        P.allowed[0] = (uint64_t)proc;
+    DWORD len = 0;
+    GetLogicalProcessorInformationEx(RelationProcessorCore, NULL, &len);
+    char *buf = len ? malloc(len) : NULL;
+    if (buf && P.allowed[0] &&
+        GetLogicalProcessorInformationEx(RelationProcessorCore, (SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *)buf, &len))
+        for (DWORD at = 0; at < len && n < MAX_CORES;) {
+            const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *e = (const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX *)(buf + at);
+            if (!e->Size)
+                break;
+            if (e->Processor.GroupCount && e->Processor.GroupMask[0].Group == group) {
+                uint64_t m = (uint64_t)e->Processor.GroupMask[0].Mask;
+                rl_place_core *c = &P.cores[n++];
+                memset(c, 0, sizeof *c);
+                c->allowed = (m & ~P.allowed[0]) == 0;
+                /* EfficiencyClass is higher the faster the core; every core of a CPU of one kind is 0. */
+                c->capacity = 512u + 256u * e->Processor.EfficiencyClass;
+                for (unsigned k = 0; k < 64; k++)
+                    if (m >> k & 1 && c->n < RL_PLACE_SIBLINGS)
+                        c->cpu[c->n++] = (uint16_t)k;
+            }
+            at += e->Size;
+        }
+    free(buf);
+#endif
+    P.ncores = n;
+    P.reserved = rl_place_pick(P.cores, n);
+    if (P.reserved >= 0) {
+        uint32_t most = P.cores[P.reserved].capacity;
+        for (int i = 0; i < n; i++)
+            if (P.cores[i].allowed && (uint64_t)P.cores[i].capacity * 4 >= (uint64_t)most * 3)
+                for (int k = 0; k < P.cores[i].n; k++)
+                    put(P.big, P.cores[i].cpu[k]);
+        for (int k = 0; k < P.cores[P.reserved].n; k++)
+            put(P.keep, P.cores[P.reserved].cpu[k]);
+        char a[256], b[64];
+        describe(a, sizeof a, P.allowed);
+        describe(b, sizeof b, P.keep);
+        rl_log(RL_LOG_INFO, "place", "the render thread's core: logical processors %s (capacity %u), kept from the game's "
+               "threads (%d cores, logical processors %s)", b, most, n, a);
+    } else {
+        rl_log(RL_LOG_INFO, "place", "no core kept for the render thread (%d cores read; fewer than 4 of the big kind, or "
+               "no topology on this host): it only gets its priority", n);
+    }
+}
+
+static void ensure_topology(void)
+{
+    int s = atomic_load(&P.state);
+    if (s == 2)
+        return;
+    int zero = 0;
+    if (atomic_compare_exchange_strong(&P.state, &zero, 1)) {
+        read_topology();
+        atomic_store(&P.state, 2);
+        return;
+    }
+    while (atomic_load(&P.state) != 2)
+        ;
+}
+
+#if defined(__linux__)
+static int self_tid(void) { return (int)syscall(SYS_gettid); }
+
+/** @brief Guest threads' ids and their run-queue wait at the last report. */
+static struct {
+    pthread_mutex_t mu;
+    int tid[MAX_GUESTS];
+    uint64_t last[MAX_GUESTS];
+    int n;
+} G = { .mu = PTHREAD_MUTEX_INITIALIZER };
+
+/** @brief ns tid has waited runnable on a run queue (schedstat's second field); false when it is gone. */
+static bool run_wait(int tid, uint64_t *ns)
+{
+    char path[64], line[128];
+    snprintf(path, sizeof path, "/proc/self/task/%d/schedstat", tid);
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return false;
+    unsigned long long run = 0, wait = 0;
+    bool ok = fgets(line, sizeof line, f) && sscanf(line, "%llu %llu", &run, &wait) == 2;
+    fclose(f);
+    *ns = wait;
+    return ok;
+}
+
+static void to_set(const uint64_t *bits, cpu_set_t *s)
+{
+    CPU_ZERO(s);
+    for (unsigned i = 0; i < RL_PLACE_CPUS && i < CPU_SETSIZE; i++)
+        if (has(bits, i))
+            CPU_SET(i, s);
+}
+
+/** @brief Every thread of the process but the caller: with on, off the kept core when it may run elsewhere; else back to
+ * the whole mask when it had exactly the mask without the kept core. Returns how many moved. */
+static int sweep(bool on)
+{
+    int self = self_tid(), moved = 0;
+    DIR *d = opendir("/proc/self/task");
+    if (!d)
+        return 0;
+    cpu_set_t keep, all, rest;
+    to_set(P.keep, &keep);
+    to_set(P.allowed, &all);
+    CPU_XOR(&rest, &all, &keep);
+    CPU_AND(&rest, &rest, &all);
+    for (struct dirent *e; (e = readdir(d));) {
+        int tid = atoi(e->d_name);
+        if (tid <= 0 || tid == self)
+            continue;
+        cpu_set_t m, x;
+        if (sched_getaffinity(tid, sizeof m, &m) != 0)
+            continue;
+        if (on) {
+            CPU_AND(&x, &m, &keep);
+            if (!CPU_COUNT(&x))
+                continue;
+            CPU_XOR(&x, &m, &x); /* m without the kept core; only the kept core (inherited from this thread): the rest */
+            if (!CPU_COUNT(&x))
+                x = rest;
+            if (CPU_COUNT(&x) && sched_setaffinity(tid, sizeof x, &x) == 0)
+                moved++;
+        } else if (CPU_EQUAL(&m, &rest) && sched_setaffinity(tid, sizeof all, &all) == 0) {
+            moved++;
+        }
+    }
+    closedir(d);
+    return moved;
+}
+#endif
+
+void rl_place_guest_thread(void)
+{
+    if (t_placed || t_render)
+        return;
+    t_placed = true;
+    ensure_topology();
+#if defined(__linux__)
+    pthread_mutex_lock(&G.mu);
+    if (G.n < MAX_GUESTS) {
+        G.tid[G.n] = self_tid();
+        run_wait(G.tid[G.n], &G.last[G.n]);
+        G.n++;
+    }
+    pthread_mutex_unlock(&G.mu);
+    if (P.reserved < 0 || !atomic_load(&P.on))
+        return;
+    cpu_set_t m, keep, x;
+    if (sched_getaffinity(0, sizeof m, &m) != 0)
+        return;
+    to_set(P.keep, &keep);
+    CPU_AND(&x, &m, &keep);
+    CPU_XOR(&x, &m, &x);
+    if (CPU_COUNT(&x) && !CPU_EQUAL(&x, &m))
+        sched_setaffinity(0, sizeof x, &x);
+#elif defined(_WIN32)
+    if (P.reserved >= 0 && atomic_load(&P.on) && (P.allowed[0] & ~P.keep[0]))
+        SetThreadAffinityMask(GetCurrentThread(), (DWORD_PTR)(P.allowed[0] & ~P.keep[0]));
+#endif
+}
+
+/** @brief The render thread's own state: what is applied (-1 none yet), its nice before, the report's last numbers. */
+static struct {
+    int applied;
+    int nice0;
+    uint64_t presents_at, sweep_at, render_wait;
+    int moved;
+} R = { .applied = -1 };
+
+static void set_render(bool on)
+{
+#if defined(__linux__)
+    int tid = self_tid();
+    cpu_set_t s;
+    to_set(on && P.reserved >= 0 ? P.keep : P.allowed, &s);
+    if (P.reserved >= 0 && sched_setaffinity(0, sizeof s, &s) != 0)
+        rl_log(RL_LOG_WARN, "place", "the render thread could not be kept to its core: it runs where the process may");
+    if (R.applied < 0) {
+        errno = 0;
+        int cur = getpriority(PRIO_PROCESS, (id_t)tid);
+        R.nice0 = errno ? 0 : cur;
+    }
+    int want = R.nice0;
+    if (on) {
+        /* Above normal within what the process may do: RLIMIT_NICE lets it go to 20 - limit without privileges. */
+        struct rlimit rl;
+        int floor = R.nice0;
+        if (getrlimit(RLIMIT_NICE, &rl) == 0)
+            floor = rl.rlim_cur == RLIM_INFINITY || rl.rlim_cur >= 40 ? -20 : 20 - (int)rl.rlim_cur;
+        want = R.nice0 - 5 < floor ? floor : R.nice0 - 5;
+        if (want > R.nice0)
+            want = R.nice0;
+    }
+    bool got = setpriority(PRIO_PROCESS, (id_t)tid, want) == 0;
+    if (on)
+        rl_log(RL_LOG_INFO, "place", "the render thread: nice %d%s (was %d)", got ? want : R.nice0,
+               want == R.nice0 ? ", the process may not raise it" : got ? "" : ", refused", R.nice0);
+#elif defined(_WIN32)
+    HANDLE h = GetCurrentThread();
+    if (P.reserved >= 0) {
+        /* Its ideal processor is the kept core, and it may go to the other big cores when another program's thread takes
+           it (Longshot measured a thread kept to one core alone waiting 30-40 ms behind a higher-priority service). */
+        uint64_t m = on ? (P.keep[0] | (P.big[0] & P.allowed[0])) : P.allowed[0];
+        SetThreadAffinityMask(h, (DWORD_PTR)m);
+        if (on)
+            for (unsigned k = 0; k < 64; k++)
+                if (P.keep[0] >> k & 1) {
+                    SetThreadIdealProcessor(h, k);
+                    break;
+                }
+    }
+    SetThreadPriority(h, on ? THREAD_PRIORITY_ABOVE_NORMAL : THREAD_PRIORITY_NORMAL);
+#elif defined(__APPLE__)
+    /* No affinity on Apple's systems: the user-interactive class keeps it on the performance cores, ahead of default work. */
+    pthread_set_qos_class_self_np(on ? QOS_CLASS_USER_INTERACTIVE : QOS_CLASS_DEFAULT, 0);
+#else
+    (void)on;
+#endif
+}
+
+/** @brief Logs the run-queue wait of the render thread and the guest threads since the last report, per present. */
+static void report(uint64_t presents)
+{
+#if defined(__linux__)
+    uint64_t n = presents - R.presents_at, rw = 0, gw = 0, v;
+    if (run_wait(self_tid(), &v)) {
+        rw = v - R.render_wait;
+        R.render_wait = v;
+    }
+    int alive = 0;
+    pthread_mutex_lock(&G.mu);
+    for (int i = 0; i < G.n; i++)
+        if (run_wait(G.tid[i], &v)) {
+            gw += v - G.last[i];
+            G.last[i] = v;
+            alive++;
+        }
+    pthread_mutex_unlock(&G.mu);
+    if (n && R.applied >= 0)
+        rl_log(RL_LOG_INFO, "place", "placement %s over %llu presents: runnable-not-running per present: render thread %.3f ms, "
+               "guest threads %.3f ms (%d of them); %d inherited threads moved off the core",
+               R.applied ? "on" : "off", (unsigned long long)n, (double)rw / 1e6 / (double)n, (double)gw / 1e6 / (double)n,
+               alive, R.moved);
+    R.moved = 0;
+    R.presents_at = presents;
+#else
+    (void)presents;
+#endif
+}
+
+void rl_place_render_tick(bool on, uint64_t presents)
+{
+    if (!t_render) {
+        t_render = true;
+        ensure_topology();
+    }
+    if (R.applied != (int)on) {
+        report(presents);
+        atomic_store(&P.on, on);
+        set_render(on);
+#if defined(__linux__)
+        if (P.reserved >= 0)
+            R.moved += sweep(on);
+#endif
+        R.applied = on;
+        R.sweep_at = presents;
+        return;
+    }
+#if defined(__linux__)
+    /* Threads the render thread starts (the driver's workers) inherit its core: move them off it now and then. */
+    if (on && P.reserved >= 0 && presents - R.sweep_at >= 60) {
+        R.sweep_at = presents;
+        R.moved += sweep(true);
+    }
+#endif
+    if (presents - R.presents_at >= 1800)
+        report(presents);
+}

@@ -9,6 +9,7 @@
 #include "nvn_attr.h"
 #include "nvn_capture.h"
 #include "nvn_priv.h"
+#include "place.h"
 
 #include <pthread.h>
 #include <stdatomic.h>
@@ -100,6 +101,22 @@ bool nvn_async_enabled(void)
     return false;
 }
 
+/**
+ * @brief RELIFT_NVN_RENDER_PLACE=0 (dev, lane and debug-key builds only; player packages always place it,
+ * RL_NO_DEBUG_STUB): the render thread keeps no core of its own and no raised priority (place.h), as before. An in-run
+ * A/B takes it (RELIFT_NVN_AB=RENDER_PLACE:<n>): the placement is applied and undone at the arm's presents.
+ */
+static bool render_place_on(void)
+{
+#if defined(RL_NO_DEBUG_STUB)
+    return true;
+#else
+    static int on = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag_on("RELIFT_NVN_RENDER_PLACE", &on, &is_ab) != 0;
+#endif
+}
+
 static void *worker_main(void *arg)
 {
     (void)arg;
@@ -107,6 +124,8 @@ static void *worker_main(void *arg)
     pthread_setname_np(pthread_self(), "relift-render");
 #endif
     t_worker = true;
+    uint64_t presents = 0;
+    rl_place_render_tick(render_place_on(), presents);
     pthread_mutex_lock(&A.mu);
     for (;;) {
         if (NVN_ATTR_ON() && !t_attr_joined) {
@@ -139,6 +158,8 @@ static void *worker_main(void *arg)
             if (it->entry && !strcmp(it->entry, "nvnQueuePresentTexture"))
                 nvn_attr_present(nvn_ab_arm_now());
         }
+        if (it->entry && !strcmp(it->entry, "nvnQueuePresentTexture"))
+            rl_place_render_tick(render_place_on(), ++presents);
         t_seq = 0;
         nvn_capture_replay_begin(0);
         free(it);

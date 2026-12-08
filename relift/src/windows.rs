@@ -33,7 +33,7 @@ const CALLBACKS: &str = include_str!("../../runtime/guests/windows/callbacks.txt
 const WIN32_CALLBACKS: &str = include_str!("../../runtime/guests/windows/gen/win32-callbacks.txt");
 
 /// The runtime files of `relift_win.dll`, below the runtime root.
-const RUNTIME: [&str; 24] = [
+const RUNTIME: [&str; 25] = [
     "cpus/x64/x64.c",
     "cpus/x86/fp.c",
     "cpus/x64/cpuid.c",
@@ -46,6 +46,7 @@ const RUNTIME: [&str; 24] = [
     "core/desc.c",
     "core/log.c",
     "core/thread.c",
+    "core/place.c",
     "core/sched.c",
     "core/fiber.c",
     "core/fiber_x86_64_win.S",
