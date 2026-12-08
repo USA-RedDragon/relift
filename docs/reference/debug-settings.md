@@ -242,6 +242,7 @@ source declares them.
 | `RELIFT_NVN_LOCK_LOG` | `runtime/guests/switch/nvn/nvn_vk.c` | RELIFT_NVN_LOCK_LOG=1: who waits for the NVN lock (the calling function and whether it is the replay worker), summed and logged every 2000 waits. |
 | `RELIFT_NVN_MEM_CHECK` | `runtime/guests/switch/nvn/nvn_mirror.c` | RELIFT_NVN_MEM_CHECK: 0 off, 1 on, 2 stop; the first violation's text, and the test forcing |
 | `RELIFT_NVN_MOTION_DUMP` | `runtime/guests/switch/nvn/nvn_motion.c` | RELIFT_NVN_MOTION_DUMP: the folder each check is written to, or empty. |
+| `RELIFT_NVN_POOL_DUMP` | `runtime/guests/switch/nvn/nvn_pools.c` | With RELIFT_NVN_POOL_DUMP=<file>, the latest piece set the pool table was written for, one line per piece |
 | `RELIFT_NVN_PRESENT_LOG` | `runtime/guests/switch/nvn/nvn_vk.c` | RELIFT_NVN_PRESENT_LOG=1: notes window present n of texture idx, the last acquired index (nvn_vk.c). |
 | `RELIFT_NVN_REPEAT_STATS` | `runtime/guests/switch/nvn/nvn_vk.c` | RELIFT_NVN_REPEAT_STATS=1 (with RELIFT_NVN_KIND_STATS): the repeat count, which hashes every set it runs. |
 | `RELIFT_NVN_SET_LOG` | `runtime/guests/switch/nvn/nvn_cmd.c` | RELIFT_NVN_SET_LOG=1: a log line when a command set ends recording and when it is submitted, to read how long a set waits between. |

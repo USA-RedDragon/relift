@@ -32,7 +32,6 @@ const DECO_BINDING: u32 = 33;
 const DECO_SET: u32 = 34;
 const DECO_OFFSET: u32 = 35;
 const VIEW_KEY: u32 = 0x4_0000;
-const DECO_NON_UNIFORM: u32 = 5300;
 const CAP_SHADER_NON_UNIFORM: u32 = 5301;
 const CAP_STORAGE_BUFFER_NON_UNIFORM: u32 = 5308;
 
@@ -540,14 +539,14 @@ impl Ctx {
                 c.m.emit_void(op::STORE, &[v, w]);
             }
         };
-        // the page table first: one directory word and one page entry
-        let (fast, page_miss, page_idx, page_off) = self.pool_page(addr);
+        // the page table, complete: a piece's descriptor or the address
+        let (hit, page_idx, page_off) = self.pool_page(addr);
         let on_page = self.m.id();
         let off_page = self.m.id();
         let page_done = self.m.id();
         self.m.emit_void(op::SELECTION_MERGE, &[page_done, 0]);
         self.m
-            .emit_void(op::BRANCH_CONDITIONAL, &[fast, on_page, off_page]);
+            .emit_void(op::BRANCH_CONDITIONAL, &[hit, on_page, off_page]);
         self.m.emit_void(op::LABEL, &[on_page]);
         let p = self
             .pool_ptr_at(page_idx, page_off, ty)
@@ -559,42 +558,9 @@ impl Ctx {
         keep(self, words, &mut vars);
         self.m.emit_void(op::BRANCH, &[page_done]);
         self.m.emit_void(op::LABEL, &[off_page]);
-        let no_pool = self.m.id();
-        let search = self.m.id();
-        let searched = self.m.id();
-        self.m.emit_void(op::SELECTION_MERGE, &[searched, 0]);
-        self.m
-            .emit_void(op::BRANCH_CONDITIONAL, &[page_miss, no_pool, search]);
-        self.m.emit_void(op::LABEL, &[no_pool]);
+        // no piece holds it (it faults on the console): the address
         let words = direct(self, op_fn);
         keep(self, words, &mut vars);
-        self.m.emit_void(op::BRANCH, &[searched]);
-        self.m.emit_void(op::LABEL, &[search]);
-        // a page the pieces split, or a unit without a block: the search
-        let (found, idx, base) = self.pool_search(addr);
-        let hit = self.m.id();
-        let miss = self.m.id();
-        let inner = self.m.id();
-        self.m.emit_void(op::SELECTION_MERGE, &[inner, 0]);
-        self.m
-            .emit_void(op::BRANCH_CONDITIONAL, &[found, hit, miss]);
-        self.m.emit_void(op::LABEL, &[hit]);
-        let p = self
-            .pool_ptr(idx, base, addr, ty)
-            .expect("the size is a power of two");
-        if write {
-            self.mark_pool_write(addr, super::super::UNMARKED_POOL);
-        }
-        let words = op_fn(self, p);
-        keep(self, words, &mut vars);
-        self.m.emit_void(op::BRANCH, &[inner]);
-        self.m.emit_void(op::LABEL, &[miss]);
-        let words = direct(self, op_fn);
-        keep(self, words, &mut vars);
-        self.m.emit_void(op::BRANCH, &[inner]);
-        self.m.emit_void(op::LABEL, &[inner]);
-        self.m.emit_void(op::BRANCH, &[searched]);
-        self.m.emit_void(op::LABEL, &[searched]);
         self.m.emit_void(op::BRANCH, &[page_done]);
         self.m.emit_void(op::LABEL, &[page_done]);
         let u = self.u32t();

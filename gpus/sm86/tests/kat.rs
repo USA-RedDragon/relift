@@ -176,11 +176,12 @@ fn exec_traced(
 /// top level, one word per `1 << POOL_TOP_SHIFT` bytes holding the pieces
 /// starting at or below its unit's first byte (no lower levels: the
 /// lookup counts on through the pieces in the unit), each piece's
-/// descriptor slot its own place, and a page table that searches.
+/// descriptor slot its own place, and room for the page table (zero:
+/// only graphics accesses read it, and these programs are compute).
 fn pool_table_bytes(pieces: &[(u64, u32)]) -> Vec<u8> {
     let first = POOL_TABLE_FIRST + POOL_TABLE_STRIDE * pieces.len() as u32;
     let top = 1u32 << POOL_TOP_BITS;
-    // the page table after the index stays zero: every unit searched
+    // the page table after the index stays zero: compute never reads it
     let pages = first + relift_gpu_nv::translate::POOL_INDEX_WORDS + top;
     let mut w = vec![0u32; pages as usize];
     w[0] = pieces.len() as u32;

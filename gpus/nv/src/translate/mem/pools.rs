@@ -71,35 +71,28 @@ pub const POOL_TABLE_STRIDE: u32 = 4;
 /// Words kept for the index after the pieces (word 2 is where it starts).
 pub const POOL_INDEX_WORDS: u32 = 1 << 18;
 /// The page table after the index (from word 2's value plus
-/// [`POOL_INDEX_WORDS`]): a directory of one word per
-/// `1 << POOL_TOP_SHIFT` bytes of the 43-bit space ([`POOL_PAGE_DIR_SLOW`],
-/// [`POOL_PAGE_DIR_MISS`] or the word a block starts at), each block two
-/// words per `1 << POOL_PAGE_SHIFT`-byte page of its unit: the descriptor
-/// slot (table word 3) of the piece that holds the whole page (or a flag, [`POOL_PAGE_SLOW`],
-/// [`POOL_PAGE_MISS`]) and the byte of that descriptor the page starts at.
-/// A page entry gives the search's own answer for every address in the
-/// page; a page where the answer differs within it, or a unit without a
-/// block, is marked slow and searched as before.
+/// [`POOL_INDEX_WORDS`]), complete: every address has its answer in it,
+/// so a graphics access reads only the table, never the search. A
+/// directory word per `1 << POOL_TOP_SHIFT` bytes of the 43-bit space
+/// names the word the unit's block of entries starts at, or
+/// [`POOL_PAGE_DIR_MISS`]; after the directory one all-zero entry answers
+/// no piece (unpieced units and addresses past the 43 bits). A block holds
+/// one entry of [`POOL_ENTRY_WORDS`] words per `1 << POOL_PAGE_SHIFT`
+/// bytes. An entry for the bytes `[s, s + (1 << S))` in which at most one
+/// piece start lies past `s` gives the search's answer for every byte `s +
+/// i`: words 0-2 for `i` below the split (word 6), the descriptor slot of
+/// the piece the search finds, that descriptor's byte at `s` (wrapping) and
+/// the `i` its hits end at; words 3-5 the same for `i` at or past the
+/// split. An entry with two or more starts past `s` names in word 7 the
+/// first of its `1 << POOL_FAN_BITS` children, the entries of its
+/// `1 << (S - POOL_FAN_BITS)`-byte parts (word 7 is 0 otherwise).
 pub const POOL_PAGE_SHIFT: u32 = 16;
-/// A directory word: the unit has no block, search it.
-pub const POOL_PAGE_DIR_SLOW: u32 = 0;
 /// A directory word: no piece holds any byte of the unit.
 pub const POOL_PAGE_DIR_MISS: u32 = 1;
-/// A page entry flag: search the page's addresses.
-pub const POOL_PAGE_SLOW: u32 = 1 << 31;
-/// A page entry flag: no piece holds any byte of the page.
-pub const POOL_PAGE_MISS: u32 = 1 << 30;
-/// A page entry flag: the page is split into `1 << POOL_SUB_SHIFT`-byte
-/// sub-pages of [`POOL_SUB_WORDS`] words from the entry's second word:
-/// the piece the search finds below the sub-page's split, its
-/// descriptor's byte at the sub-page's first byte and the sub-page byte its
-/// hits end at, then the same three for the piece starting at the split,
-/// then the split. A piece word with [`POOL_PAGE_SLOW`] is searched.
-pub const POOL_PAGE_SUB: u32 = 1 << 29;
-/// See [`POOL_PAGE_SUB`].
-pub const POOL_SUB_SHIFT: u32 = 12;
-/// See [`POOL_PAGE_SUB`].
-pub const POOL_SUB_WORDS: u32 = 8;
+/// Words of a page table entry (see [`POOL_PAGE_SHIFT`]).
+pub const POOL_ENTRY_WORDS: u32 = 8;
+/// Children of an entry that splits (see [`POOL_PAGE_SHIFT`]): log2.
+pub const POOL_FAN_BITS: u32 = 4;
 
 impl Ctx {
     fn pool_table(&mut self) -> u32 {
@@ -202,12 +195,11 @@ impl Ctx {
     }
 
     /// The page table's answer for the 64-bit `addr` (see
-    /// [`POOL_PAGE_SHIFT`]): whether a piece's descriptor holds the
-    /// address's whole page, whether no piece holds any of it, that piece
-    /// and the address's byte in its descriptor. Two table words in
-    /// order (the unit's directory word, then the page's two words), where
-    /// the search reads its index and counts on through the pieces.
-    pub(crate) fn pool_page(&mut self, addr: u32) -> (u32, u32, u32, u32) {
+    /// [`POOL_PAGE_SHIFT`]): whether a piece holds it (the search's hit),
+    /// that piece's descriptor slot and the address's byte in it. The
+    /// unit's directory word, then one entry per level (all eight words of
+    /// an entry are independent loads) until an entry that does not split.
+    pub(crate) fn pool_page(&mut self, addr: u32) -> (u32, u32, u32) {
         let u = self.u32t();
         let b = self.boolt();
         let (lo, hi) = self.addr_words(addr);
@@ -216,93 +208,98 @@ impl Ctx {
         let one = self.m.c_u32(1);
         let k2 = self.m.c_u32(2);
         let first = self.table_word(table, k2);
-        let has_index = self.m.emit(op::I_NOT_EQUAL, b, &[first, z]);
         let top = self.m.c_u32(1 << (POOL_TOP_BITS + POOL_TOP_SHIFT - 32));
         let in_top = self.m.emit(op::U_LESS_THAN, b, &[hi, top]);
-        let in_top = self.m.emit(op::LOGICAL_AND, b, &[in_top, has_index]);
         let s1 = self.m.c_u32(POOL_TOP_SHIFT);
         let s1h = self.m.c_u32(32 - POOL_TOP_SHIFT);
         let glo = self.m.emit(op::SHIFT_RIGHT_LOGICAL, u, &[lo, s1]);
         let ghi = self.m.emit(op::SHIFT_LEFT_LOGICAL, u, &[hi, s1h]);
         let g = self.m.emit(op::BITWISE_OR, u, &[ghi, glo]);
+        let g = self.select(u, in_top, g, z);
         let iw = self.m.c_u32(POOL_INDEX_WORDS);
         let dir = self.m.emit(op::I_ADD, u, &[first, iw]);
         let at = self.m.emit(op::I_ADD, u, &[dir, g]);
-        let at = self.select(u, in_top, at, z);
         let d = self.table_word(table, at);
-        let slow_d = self.m.c_u32(POOL_PAGE_DIR_SLOW);
-        let d = self.select(u, in_top, d, slow_d);
         let miss_d = self.m.c_u32(POOL_PAGE_DIR_MISS);
-        let unit_miss = self.m.emit(op::I_EQUAL, b, &[d, miss_d]);
-        let block = self.m.emit(op::U_GREATER_THAN, b, &[d, miss_d]);
+        let block = self.m.emit(op::I_NOT_EQUAL, b, &[d, miss_d]);
+        let block = self.m.emit(op::LOGICAL_AND, b, &[block, in_top]);
+        let units = self.m.c_u32(1 << POOL_TOP_BITS);
+        let miss_at = self.m.emit(op::I_ADD, u, &[dir, units]);
         let ps = self.m.c_u32(POOL_PAGE_SHIFT);
         let pm = self.m.c_u32((1 << (POOL_TOP_SHIFT - POOL_PAGE_SHIFT)) - 1);
+        let ew = self.m.c_u32(POOL_ENTRY_WORDS.trailing_zeros());
         let pg = self.m.emit(op::SHIFT_RIGHT_LOGICAL, u, &[lo, ps]);
         let pg = self.m.emit(op::BITWISE_AND, u, &[pg, pm]);
-        let pg = self.m.emit(op::SHIFT_LEFT_LOGICAL, u, &[pg, one]);
+        let pg = self.m.emit(op::SHIFT_LEFT_LOGICAL, u, &[pg, ew]);
         let e = self.m.emit(op::I_ADD, u, &[d, pg]);
-        let e = self.select(u, block, e, z);
-        let x = self.table_word(table, e);
-        let e1 = self.m.emit(op::I_ADD, u, &[e, one]);
-        let y = self.table_word(table, e1);
-        // a split page: the sub-page's half the address lies in
-        let sf = self.m.c_u32(POOL_PAGE_SUB);
-        let is_sub = self.m.emit(op::BITWISE_AND, u, &[x, sf]);
-        let is_sub = self.m.emit(op::I_NOT_EQUAL, b, &[is_sub, z]);
-        let is_sub = self.m.emit(op::LOGICAL_AND, b, &[block, is_sub]);
-        let ss = self.m.c_u32(POOL_SUB_SHIFT);
-        let sm = self.m.c_u32((1 << (POOL_PAGE_SHIFT - POOL_SUB_SHIFT)) - 1);
-        let q = self.m.emit(op::SHIFT_RIGHT_LOGICAL, u, &[lo, ss]);
-        let q = self.m.emit(op::BITWISE_AND, u, &[q, sm]);
-        let sw = self.m.c_u32(POOL_SUB_WORDS);
-        let q = self.m.emit(op::I_MUL, u, &[q, sw]);
-        let sat = self.m.emit(op::I_ADD, u, &[y, q]);
-        let sat = self.select(u, is_sub, sat, z);
-        let k6 = self.m.c_u32(6);
-        let at6 = self.m.emit(op::I_ADD, u, &[sat, k6]);
-        let split = self.table_word(table, at6);
-        let sl = self.m.c_u32((1 << POOL_SUB_SHIFT) - 1);
-        let insub = self.m.emit(op::BITWISE_AND, u, &[lo, sl]);
-        let upper = self.m.emit(op::U_GREATER_THAN_EQUAL, b, &[insub, split]);
-        let k3 = self.m.c_u32(3);
-        let half = self.select(u, upper, k3, z);
-        let h0 = self.m.emit(op::I_ADD, u, &[sat, half]);
-        let sp = self.table_word(table, h0);
-        let h1 = self.m.emit(op::I_ADD, u, &[h0, one]);
-        let sy = self.table_word(table, h1);
-        let h2 = self.m.emit(op::I_ADD, u, &[h1, one]);
-        let send = self.table_word(table, h2);
-        let slowf = self.m.c_u32(POOL_PAGE_SLOW);
-        let sslow = self.m.emit(op::BITWISE_AND, u, &[sp, slowf]);
-        let sslow = self.m.emit(op::I_NOT_EQUAL, b, &[sslow, z]);
-        let sin = self.m.emit(op::U_LESS_THAN, b, &[insub, send]);
-        let not_slow = self.m.emit(op::LOGICAL_NOT, b, &[sslow]);
-        let shit = self.m.emit(op::LOGICAL_AND, b, &[not_slow, sin]);
-        let shit = self.m.emit(op::LOGICAL_AND, b, &[is_sub, shit]);
-        let smiss = self.m.emit(op::LOGICAL_NOT, b, &[sin]);
-        let smiss = self.m.emit(op::LOGICAL_AND, b, &[not_slow, smiss]);
-        let smiss = self.m.emit(op::LOGICAL_AND, b, &[is_sub, smiss]);
-        let flags = self
-            .m
-            .c_u32(POOL_PAGE_SLOW | POOL_PAGE_MISS | POOL_PAGE_SUB);
-        let fl = self.m.emit(op::BITWISE_AND, u, &[x, flags]);
-        let plain = self.m.emit(op::I_EQUAL, b, &[fl, z]);
-        let whole = self.m.emit(op::LOGICAL_AND, b, &[block, plain]);
-        let fast = self.m.emit(op::LOGICAL_OR, b, &[whole, shit]);
-        let mf = self.m.c_u32(POOL_PAGE_MISS);
-        let pmiss = self.m.emit(op::BITWISE_AND, u, &[x, mf]);
-        let pmiss = self.m.emit(op::I_NOT_EQUAL, b, &[pmiss, z]);
-        let pmiss = self.m.emit(op::LOGICAL_AND, b, &[block, pmiss]);
-        let miss = self.m.emit(op::LOGICAL_OR, b, &[unit_miss, pmiss]);
-        let miss = self.m.emit(op::LOGICAL_OR, b, &[miss, smiss]);
-        let piece = self.select(u, is_sub, sp, x);
-        let idx = self.select(u, fast, piece, z);
-        let low = self.m.c_u32((1 << POOL_PAGE_SHIFT) - 1);
-        let inpage = self.m.emit(op::BITWISE_AND, u, &[lo, low]);
-        let off = self.m.emit(op::I_ADD, u, &[y, inpage]);
-        let soff = self.m.emit(op::I_ADD, u, &[sy, insub]);
-        let off = self.select(u, is_sub, soff, off);
-        (fast, miss, idx, off)
+        let e = self.select(u, block, e, miss_at);
+        // the entry walk: `at` the entry, `sh` its level's shift
+        let v_at = self.m.id();
+        self.locals.push(v_at);
+        let v_sh = self.m.id();
+        self.locals.push(v_sh);
+        let v_hit = self.m.id();
+        self.locals.push(v_hit);
+        let v_idx = self.m.id();
+        self.locals.push(v_idx);
+        let v_off = self.m.id();
+        self.locals.push(v_off);
+        self.m.emit_void(op::STORE, &[v_at, e]);
+        self.m.emit_void(op::STORE, &[v_sh, ps]);
+        let header = self.m.id();
+        let body = self.m.id();
+        let cont = self.m.id();
+        let merge = self.m.id();
+        self.m.emit_void(op::BRANCH, &[header]);
+        self.m.emit_void(op::LABEL, &[header]);
+        self.m.emit_void(op::LOOP_MERGE, &[merge, cont, 0]);
+        self.m.emit_void(op::BRANCH, &[body]);
+        self.m.emit_void(op::LABEL, &[body]);
+        let at = self.m.emit(op::LOAD, u, &[v_at]);
+        let sh = self.m.emit(op::LOAD, u, &[v_sh]);
+        let w: Vec<u32> = (0..POOL_ENTRY_WORDS)
+            .map(|k| {
+                let kk = self.m.c_u32(k);
+                let a = self.m.emit(op::I_ADD, u, &[at, kk]);
+                self.table_word(table, a)
+            })
+            .collect();
+        let size = self.m.emit(op::SHIFT_LEFT_LOGICAL, u, &[one, sh]);
+        let mask = self.m.emit(op::I_SUB, u, &[size, one]);
+        let inside = self.m.emit(op::BITWISE_AND, u, &[lo, mask]);
+        let upper = self.m.emit(op::U_GREATER_THAN_EQUAL, b, &[inside, w[6]]);
+        let idx = self.select(u, upper, w[3], w[0]);
+        let base = self.select(u, upper, w[4], w[1]);
+        let end = self.select(u, upper, w[5], w[2]);
+        let off = self.m.emit(op::I_ADD, u, &[base, inside]);
+        let hit = self.m.emit(op::U_LESS_THAN, b, &[inside, end]);
+        let hitw = self.select(u, hit, one, z);
+        self.m.emit_void(op::STORE, &[v_hit, hitw]);
+        self.m.emit_void(op::STORE, &[v_idx, idx]);
+        self.m.emit_void(op::STORE, &[v_off, off]);
+        let fb = self.m.c_u32(POOL_FAN_BITS);
+        let deep = self.m.emit(op::I_NOT_EQUAL, b, &[w[7], z]);
+        let can = self.m.emit(op::U_GREATER_THAN_EQUAL, b, &[sh, fb]);
+        let deep = self.m.emit(op::LOGICAL_AND, b, &[deep, can]);
+        let nsh = self.m.emit(op::I_SUB, u, &[sh, fb]);
+        let nsh = self.select(u, deep, nsh, z);
+        let fm = self.m.c_u32((1 << POOL_FAN_BITS) - 1);
+        let part = self.m.emit(op::SHIFT_RIGHT_LOGICAL, u, &[lo, nsh]);
+        let part = self.m.emit(op::BITWISE_AND, u, &[part, fm]);
+        let part = self.m.emit(op::SHIFT_LEFT_LOGICAL, u, &[part, ew]);
+        let next = self.m.emit(op::I_ADD, u, &[w[7], part]);
+        self.m.emit_void(op::STORE, &[v_at, next]);
+        self.m.emit_void(op::STORE, &[v_sh, nsh]);
+        self.m
+            .emit_void(op::BRANCH_CONDITIONAL, &[deep, cont, merge]);
+        self.m.emit_void(op::LABEL, &[cont]);
+        self.m.emit_void(op::BRANCH, &[header]);
+        self.m.emit_void(op::LABEL, &[merge]);
+        let hitw = self.m.emit(op::LOAD, u, &[v_hit]);
+        let hit = self.m.emit(op::I_NOT_EQUAL, b, &[hitw, z]);
+        let idx = self.m.emit(op::LOAD, u, &[v_idx]);
+        let off = self.m.emit(op::LOAD, u, &[v_off]);
+        (hit, idx, off)
     }
 
     /// The number of pieces that start at or below the 64-bit address
@@ -416,22 +413,6 @@ impl Ctx {
         self.builtins.insert(key, var);
         self.globals.push(var);
         var
-    }
-
-    /// A pointer to `ty` at `addr` through pool piece `idx` (its descriptor
-    /// is the one its table word 3 names), whose descriptor starts at the address with low word `base_lo`; `None` for
-    /// a type whose size is not a power of two.
-    pub(crate) fn pool_ptr(&mut self, idx: u32, base_lo: u32, addr: u32, ty: u32) -> Option<u32> {
-        let bytes = self.access_bytes(ty);
-        if !bytes.is_power_of_two() {
-            return None;
-        }
-        let u = self.u32t();
-        let lo = self.addr_low(addr);
-        let off = self.m.emit(op::I_SUB, u, &[lo, base_lo]);
-        let table = self.pool_table();
-        let slot = self.piece_word(table, idx, 3);
-        self.pool_ptr_at(slot, off, ty)
     }
 
     /// A pointer to `ty` at byte `off` of the pool descriptor `idx` (a
