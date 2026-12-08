@@ -8,6 +8,7 @@
  * none) does not hide them.
  */
 #include "nvn/nvn_module.h"
+#include "nvn/nvn_pipe.h"
 #include "nvn/nvn_priv.h"
 #include "tc.h"
 
@@ -452,6 +453,22 @@ TEST(nvn_a_program_missing_from_the_table_is_translated_at_run_time_and_kept)
     none[64] = 0;
     CHECK(!nvn_xlate_missing(none, why, sizeof why));
     CHECK(strstr(why, "bytes") != NULL);
+
+    /* a program an earlier launch recorded whose bytes this run has not seen yet (the game has not set it) is not a
+     * refusal: the warm-up leaves it to the draw that first needs it and goes on (it used to name it and stop) */
+    if (nvn_vk_ready()) {
+        nvn_pipe_rec *rec = calloc(1, sizeof *rec);
+        CHECK(rec != NULL);
+        rec->kind = NVN_REC_PROGRAM;
+        memcpy(rec->keys[5], none, 65);
+        rec->k.topology = NVN_STAGE_COMPUTE;
+        nvn_pipe_recorded_take(rec, 1);
+        CHECK(nvn_warm_check_recorded(0, why, sizeof why));
+        nvn_pipe_recorded_take(NULL, 0);
+    } else {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        printf("  unseen-bytes warm-up step skipped: no host Vulkan device\n");
+    }
 
     nvn_xlate_added_reset();
     rl_nvn_set_table_stamp(NULL);
