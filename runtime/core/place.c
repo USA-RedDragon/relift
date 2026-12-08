@@ -321,6 +321,34 @@ static int sweep(bool on)
     closedir(d);
     return moved;
 }
+
+/** @brief Threads of the process, the caller excepted, whose mask breaks the arm: on, any that may run on the kept core;
+ * off, any held to the mask without it. An A/B arm is pure only when this is 0 at its reports. */
+static int impure(bool on)
+{
+    int self = self_tid(), bad = 0;
+    DIR *d = opendir("/proc/self/task");
+    if (!d)
+        return 0;
+    cpu_set_t keep, all, rest;
+    to_set(P.keep, &keep);
+    to_set(P.allowed, &all);
+    CPU_XOR(&rest, &all, &keep);
+    CPU_AND(&rest, &rest, &all);
+    for (struct dirent *e; (e = readdir(d));) {
+        int tid = atoi(e->d_name);
+        if (tid <= 0 || tid == self)
+            continue;
+        cpu_set_t m, x;
+        if (sched_getaffinity(tid, sizeof m, &m) != 0)
+            continue;
+        CPU_AND(&x, &m, &keep);
+        if (on ? CPU_COUNT(&x) != 0 : CPU_EQUAL(&m, &rest))
+            bad++;
+    }
+    closedir(d);
+    return bad;
+}
 #endif
 
 void rl_place_guest_thread(void)
@@ -432,9 +460,9 @@ static void report(uint64_t presents)
     pthread_mutex_unlock(&G.mu);
     if (n && R.applied >= 0)
         rl_log(RL_LOG_INFO, "place", "placement %s over %llu presents: runnable-not-running per present: render thread %.3f ms, "
-               "guest threads %.3f ms (%d of them); %d inherited threads moved off the core",
+               "guest threads %.3f ms (%d of them); %d threads moved; %d threads off the arm's placement now",
                R.applied ? "on" : "off", (unsigned long long)n, (double)rw / 1e6 / (double)n, (double)gw / 1e6 / (double)n,
-               alive, R.moved);
+               alive, R.moved, P.reserved >= 0 ? impure(R.applied) : 0);
     R.moved = 0;
     R.presents_at = presents;
 #else
@@ -453,20 +481,34 @@ void rl_place_render_tick(bool on, uint64_t presents)
         atomic_store(&P.on, on);
         set_render(on);
 #if defined(__linux__)
+        /* Until a pass moves none: a thread started during a pass inherits its parent's old mask. */
         if (P.reserved >= 0)
-            R.moved += sweep(on);
+            for (int k, i = 0; i < 8 && (k = sweep(on)) > 0; i++)
+                R.moved += k;
 #endif
         R.applied = on;
         R.sweep_at = presents;
         return;
     }
 #if defined(__linux__)
-    /* Threads the render thread starts (the driver's workers) inherit its core: move them off it now and then. */
-    if (on && P.reserved >= 0 && presents - R.sweep_at >= 60) {
+    /* Threads started since the last pass inherit their parent's mask: the render thread's workers its core, threads a
+       guest thread started before an off flip the mask without the core. Put them back now and then, in both arms. */
+    if (P.reserved >= 0 && presents - R.sweep_at >= 60) {
         R.sweep_at = presents;
-        R.moved += sweep(true);
+        R.moved += sweep(on);
     }
 #endif
     if (presents - R.presents_at >= 1800)
         report(presents);
+}
+
+int rl_place_impure(bool on)
+{
+    ensure_topology();
+#if defined(__linux__)
+    return P.reserved >= 0 ? impure(on) : -1;
+#else
+    (void)on;
+    return -1;
+#endif
 }
