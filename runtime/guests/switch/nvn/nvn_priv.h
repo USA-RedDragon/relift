@@ -1095,7 +1095,7 @@ void nvn_shader_gs_key(const char *name, const char *key, char gs_key[65]);
 /** @brief Record kind: some handle in a register comes from a source no record names. */
 #define NVN_IFACE_HANDLE_UNTRACED 42u
 /** @brief NVN_IFACE_HANDLE_OP codes (gpus/nv's HOP_*). */
-enum { NVN_HOP_IMM, NVN_HOP_CBUF, NVN_HOP_LOP3, NVN_HOP_ADD, NVN_HOP_NEG, NVN_HOP_SHL, NVN_HOP_MUL, NVN_HOP_UNION };
+enum { NVN_HOP_IMM, NVN_HOP_CBUF, NVN_HOP_LOP3, NVN_HOP_ADD, NVN_HOP_NEG, NVN_HOP_SHL, NVN_HOP_MUL, NVN_HOP_UNION, NVN_HOP_ANY };
 /** @brief Record kind: the program reads or writes the storage image array at binding `bank` of the texture set. */
 #define NVN_IFACE_IMAGE_BINDING 12u
 /**

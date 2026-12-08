@@ -677,7 +677,7 @@ TEST(nvn_handle_loads_name_the_ids_their_table_entries_hold)
     mod.recs = recs;
     mod.nrecs = sizeof recs / sizeof recs[0];
     mod.register_handles = mod.handles_traced = true;
-    uint32_t ids[256];
+    uint32_t ids[4096];
     int why = -1;
     CHECK_EQ(nvn_draw_handle_load_ids(&r, &mod, 1, ids, &why), 2u);
     CHECK_EQ(why, 0);
@@ -699,6 +699,39 @@ TEST(nvn_handle_loads_name_the_ids_their_table_entries_hold)
     CHECK_EQ(nvn_draw_handle_load_ids(&r, &mod, 1, ids, &why), 0u);
     CHECK_EQ(why, 1);
     recs[5].bank = NVN_HOP_LOP3;
+    /* program b0389b0e's light loop: an entry index loaded from memory (any value) times 0x60 plus 0x60. 0x60 is 3 << 5
+     * and 3 is odd, so the offset is any multiple of 32: every such word of the slot, and no other */
+    uint32_t w6[3] = { 6001, 6002, 6003 };
+    memcpy(m + at + 0x120, &w6[0], 4);
+    memcpy(m + at + 0x140, &w6[1], 4);
+    memcpy(m + at + 0x124, &w6[2], 4);
+    nvn_iface_rec any[] = {
+        { NVN_IFACE_REGISTER_HANDLES, 0, 0, 0 },      { NVN_IFACE_HANDLE_LOAD, 1, 5, 0 },
+        { NVN_IFACE_HANDLE_OP, NVN_HOP_ANY, 0, 0 },   { NVN_IFACE_HANDLE_OP, NVN_HOP_IMM, 0x60, 0 },
+        { NVN_IFACE_HANDLE_OP, NVN_HOP_MUL, 0, 0 },   { NVN_IFACE_HANDLE_OP, NVN_HOP_IMM, 0x60, 0 },
+        { NVN_IFACE_HANDLE_OP, NVN_HOP_ADD, 0, 0 },
+    };
+    mod.recs = any;
+    mod.nrecs = sizeof any / sizeof any[0];
+    CHECK_EQ(nvn_draw_handle_load_ids(&r, &mod, 1, ids, &why), 3u);
+    CHECK_EQ(why, 0);
+    bool saw[3] = { false, false, false };
+    for (uint32_t k = 0; k < 3; k++) {
+        CHECK(ids[k] != 6003 && ids[k] < 7000);
+        saw[0] |= ids[k] == 0;
+        saw[1] |= ids[k] == 6001;
+        saw[2] |= ids[k] == 6002;
+    }
+    CHECK(saw[0] && saw[1] && saw[2]);
+    /* any value shifted left by 4: every 16-byte word, which reaches the 7000 entries too */
+    any[1].offset = 2;
+    any[3] = (nvn_iface_rec){ NVN_IFACE_HANDLE_OP, NVN_HOP_SHL, 4, 0 };
+    mod.nrecs = 4;
+    /* 0, 7000..7015, 6001 and 6002 */
+    CHECK_EQ(nvn_draw_handle_load_ids(&r, &mod, 1, ids, &why), 19u);
+    memset(m + at + 0x120, 0, 0x30);
+    mod.recs = recs;
+    mod.nrecs = sizeof recs / sizeof recs[0];
     /* a GPU write recorded into the batch over the entry: none, so every registered texture is swept */
     CHECK(nvn_vk_begin(&r));
     nvn_vk_mark_write_range(nvn_gpu_guest(gpu + 0x10 + 32 * 11), 4);

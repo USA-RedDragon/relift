@@ -3211,6 +3211,9 @@ pub const HOP_SHL: u32 = 5;
 pub const HOP_MUL: u32 = 6;
 /// Pops `a` sets; pushes their union.
 pub const HOP_UNION: u32 = 7;
+/// Pushes every 32-bit value: a value the walk cannot name (a load from
+/// memory, a program input, an op with no `HOP_*` code).
+pub const HOP_ANY: u32 = 8;
 
 /// Most ops of one [`HandleLoad`] offset; more is untraced.
 const HANDLE_OPS: usize = 96;
@@ -3376,10 +3379,26 @@ impl Prep {
     }
 
     /// Pushes the ops of the values `r` (uniform with `uniform`) may hold
-    /// before instruction `k`; `None` for a value made by anything but
+    /// before instruction `k`: [`HOP_ANY`] for a value made by anything but
     /// constant bank words, constants and the integer ops the `HOP_*`
-    /// codes have.
+    /// codes have. `None` only past [`HANDLE_OPS`].
     fn int_value(
+        &self,
+        k: usize,
+        r: u8,
+        uniform: bool,
+        ops: &mut Vec<[u32; 3]>,
+        depth: u32,
+    ) -> Option<()> {
+        let mark = ops.len();
+        if self.int_value_in(k, r, uniform, ops, depth).is_none() {
+            ops.truncate(mark);
+            ops.push([HOP_ANY, 0, 0]);
+        }
+        (ops.len() <= HANDLE_OPS).then_some(())
+    }
+
+    fn int_value_in(
         &self,
         k: usize,
         r: u8,
