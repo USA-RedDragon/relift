@@ -7,6 +7,9 @@
  * be. Where they disagree, the side whose own motion holds wins: the new frame where its motion field agrees (the
  * frame before showed something in front), else the frame before. A pixel equal in both frames stays as it is, so a
  * still HUD over moving 3D does not move with it. Pictures outside the motion field's rectangle do not move.
+ * When the field has unknown texels (fg_splat.comp's count in the key's texel (0, fsize.y)), nothing moves: the made
+ * frame is the frame before up to half way and the new frame after, as without frame generation, never a block moved
+ * by a guess.
  */
 #extension GL_EXT_samplerless_texture_functions : require
 
@@ -48,6 +51,25 @@ bool field_at(vec2 uv, out ivec2 p)
     return all(greaterThanEqual(f, vec2(0.0))) && all(lessThan(f, vec2(1.0)));
 }
 
+/**
+ * @brief The field texel at g, or for an unknown one (w 0, fg_flow.comp) on the field's border its inner neighbour's
+ * when that one is known: a border block in a pan shows the picture coming in, found nowhere in the frame before, and
+ * moves with what is next to it.
+ */
+vec4 field_known(ivec2 g, ivec2 fs)
+{
+    vec4 f = texelFetch(field, g, 0);
+    if (f.w >= 0.5)
+        return f;
+    ivec2 n = g + ivec2(g.x == 0 ? 1 : (g.x == fs.x - 1 ? -1 : 0), g.y == 0 ? 1 : (g.y == fs.y - 1 ? -1 : 0));
+    if (n != g && all(greaterThanEqual(n, ivec2(0))) && all(lessThan(n, fs))) {
+        vec4 m = texelFetch(field, n, 0);
+        if (m.w >= 0.5)
+            return m;
+    }
+    return f;
+}
+
 void main()
 {
     ivec2 q = ivec2(gl_GlobalInvocationID.xy);
@@ -59,7 +81,9 @@ void main()
     vec4 cq = textureLod(sampler2D(cur_img, smp), uv, 0.0);
     vec4 col = cq;
     ivec2 fp;
-    if (any(greaterThan(abs(pq - cq), vec4(1.5 / 255.0))) && field_at(uv, fp)) {
+    if (texelFetch(key, ivec2(0, pc.fsize.y), 0).x != 0u)
+        col = pc.t < 0.5 ? pq : cq;
+    else if (any(greaterThan(abs(pq - cq), vec4(1.5 / 255.0))) && field_at(uv, fp)) {
         uint best = texelFetch(key, fp, 0).x;
         vec2 m = texelFetch(mid, fp, 0).xy;
         for (int dy = -1; dy <= 1 && best == 0u; dy++)
@@ -72,7 +96,7 @@ void main()
                 }
             }
         if (best == 0u)
-            m = texelFetch(field, fp, 0).xy;
+            m = field_known(fp, pc.fsize).xy;
         m *= pc.rect.zw;
         vec2 up = uv + m * pc.t, uc = uv - m * (1.0 - pc.t);
         vec4 p = textureLod(sampler2D(prev_img, smp), up, 0.0);
@@ -80,7 +104,7 @@ void main()
         ivec2 cp;
         bool c_holds = true;
         if (field_at(uc, cp)) {
-            vec2 mc = texelFetch(field, cp, 0).xy * pc.rect.zw;
+            vec2 mc = field_known(cp, pc.fsize).xy * pc.rect.zw;
             c_holds = length((mc - m) * vec2(pc.size)) < 2.0;
         }
         float apart = max(max(abs(p.r - c.r), abs(p.g - c.g)), abs(p.b - c.b));

@@ -6,6 +6,11 @@
  * whose block of the frame before matches best (sum of absolute differences, ties to the smaller offset), and writes
  * it as a motion field texel (fg_field.comp's format: uv + field.xy is where the block was the frame before, nearness
  * 0.5). Only for made frames: the game's own frames are never changed by it.
+ *
+ * A block whose best offset is no real match is written as unknown (w 0): its mean luma difference there is above
+ * MATCH, or the offset lies on the search's edge, where the block may have moved further than the search reaches (a
+ * camera pan at 15-20 game frames a second moves more than 32 px). Moving it by that offset would show a square of
+ * another place in the made frame; fg_splat.comp counts unknown blocks and fg_resolve.comp then moves nothing.
  */
 #extension GL_EXT_samplerless_texture_functions : require
 
@@ -24,6 +29,13 @@ layout(binding = 4, std140) uniform Params {
 
 const int BLOCK = 8;   /* quarter-size pixels: 32 full-size */
 const int RADIUS = 8;  /* quarter-size pixels: 32 full-size */
+/**
+ * Mean luma difference (0-1) a block may keep at its best offset and still count as found: 10/255. A block found at
+ * the right offset differs only by the motion's remainder under 4 px (the search steps a quarter-size pixel) and by
+ * shading that changed between the frames, a few levels on smooth or settled content; one at a wrong offset differs
+ * by the picture's own contrast, tens of levels on anything with detail.
+ */
+const float MATCH = 10.0 / 255.0;
 
 float luma(texture2D t, vec2 qpx, vec2 qsize)
 {
@@ -58,5 +70,6 @@ void main()
                     at = ivec2(dx, dy);
                 }
             }
-    imageStore(field, g, vec4(vec2(at) * 4.0 / vec2(pc.size), 0.5, 1.0));
+    bool found = best <= MATCH * float(BLOCK * BLOCK) && max(abs(at.x), abs(at.y)) < RADIUS;
+    imageStore(field, g, vec4(vec2(at) * 4.0 / vec2(pc.size), 0.5, found ? 1.0 : 0.0));
 }

@@ -626,15 +626,16 @@ bool rl_fg_make(const rl_post_device *dev, uint64_t cmd, uint64_t number, const 
     drop_views();
     G.vk.vkResetDescriptorPool(G.vk.device, G.mk.pool, 0);
     G.mk.used = 0;
-    if (G.key_w < f->w || G.key_h < f->h) {
+    /* The key has a row past the field: its texel (0, field height) counts the field's unknown texels (fg_splat). */
+    if (G.key_w < f->w || G.key_h < f->h + 1) {
         rl_ffx_image_free(&G.vk, &G.key);
         rl_ffx_image_free(&G.vk, &G.mid);
         G.key_w = G.key_h = 0;
-        if (!rl_ffx_image_new(&G.vk, RLVK_FORMAT_R32_UINT, f->w, f->h, 1, &G.key) ||
+        if (!rl_ffx_image_new(&G.vk, RLVK_FORMAT_R32_UINT, f->w, f->h + 1, 1, &G.key) ||
             !rl_ffx_image_new(&G.vk, RLVK_FORMAT_R16G16_SFLOAT, f->w, f->h, 1, &G.mid))
             goto out;
         G.key_w = f->w;
-        G.key_h = f->h;
+        G.key_h = f->h + 1;
         G.key_fresh = true;
     }
     for (uint32_t k = 0; k < made; k++)
