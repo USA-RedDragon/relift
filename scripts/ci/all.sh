@@ -264,9 +264,16 @@ main() {
   # on_mac JOB KIND CMD: run CMD on the mac in the copied tree (see
   # mac-run.sh), with the target cache of what KIND builds.
   mac_run=$mac_dir-$$-$(date +%s)
+  # The macOS e2e jobs fail a test that cannot run instead of skipping it, as the workflow's
+  # RELIFT_CI=1 does for those jobs: without it a missing tool turns the job into a 1 second pass.
   on_mac() {
+    local mac_ci=
+    case $1 in
+      mac-tests-relift-e2e-mods) ;;
+      mac-tests-relift-e2e-*) mac_ci=1 ;;
+    esac
     ssh -tt -o BatchMode=yes "$CI_MAC" "eval \"\$(/opt/homebrew/bin/brew shellenv 2>/dev/null || true)\"
-      cd \"\$HOME/$mac_dir/src\" && CI_MAC_WORK=\"\$HOME/$mac_dir/work\" CI_MAC_RUN=$mac_run ${CI_MAC_CACHE_GB:+CI_MAC_CACHE_GB=$CI_MAC_CACHE_GB} ${CI_MAC_JOB_MIN_FREE_GB:+CI_MAC_JOB_MIN_FREE_GB=$CI_MAC_JOB_MIN_FREE_GB} scripts/ci/mac-run.sh $1 $2 $3"
+      cd \"\$HOME/$mac_dir/src\" && CI_MAC_WORK=\"\$HOME/$mac_dir/work\" CI_MAC_RUN=$mac_run ${mac_ci:+RELIFT_CI=1} ${CI_MAC_CACHE_GB:+CI_MAC_CACHE_GB=$CI_MAC_CACHE_GB} ${CI_MAC_JOB_MIN_FREE_GB:+CI_MAC_JOB_MIN_FREE_GB=$CI_MAC_JOB_MIN_FREE_GB} scripts/ci/mac-run.sh $1 $2 $3"
   }
 
   # job NAME: run one job; exit 77 means skipped, with the reason on stdout.
