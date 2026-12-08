@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ftw.h>
 #include <sys/stat.h>
 
 /** @brief n cores of one or two logical processors (second = first + smt when smt), capacity caps[i] (1024 when NULL). */
@@ -116,12 +117,16 @@ static void put_file(const char *root, const char *rel, const char *text)
     fclose(f);
 }
 
-TEST(place_reads_sysfs_smt_and_capacity)
+static int remove_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
 {
-    const char *tmp = getenv("TMPDIR");
-    char root[256];
-    snprintf(root, sizeof root, "%s/rl-place-XXXXXX", tmp && *tmp ? tmp : ".");
-    CHECK(mkdtemp(root) != NULL);
+    (void)st;
+    (void)flag;
+    (void)ftw;
+    return remove(path);
+}
+
+static void sysfs_checks(const char *root)
+{
     /* 4 cores, SMT pairs n and n+4, core 1 faster; cpu 3 and 7 use the older file name. */
     put_file(root, "devices/system/cpu/possible", "0-7\n");
     for (int i = 0; i < 8; i++) {
@@ -152,6 +157,16 @@ TEST(place_reads_sysfs_smt_and_capacity)
     n = rl_place_read_sysfs(root, allowed, c, 8);
     CHECK_EQ(c[1].capacity, 512u);
     CHECK_EQ(c[3].capacity, 1024u);
+}
+
+TEST(place_reads_sysfs_smt_and_capacity)
+{
+    const char *tmp = getenv("TMPDIR");
+    char root[256];
+    snprintf(root, sizeof root, "%s/rl-place-XXXXXX", tmp && *tmp ? tmp : ".");
+    CHECK(mkdtemp(root) != NULL);
+    sysfs_checks(root);
+    nftw(root, remove_entry, 16, FTW_DEPTH | FTW_PHYS);
 }
 
 #if defined(__linux__)
