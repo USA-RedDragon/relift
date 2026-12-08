@@ -1971,6 +1971,8 @@ void nvn_draw_reset(uint32_t slot);
 /** @brief Makes what batch slot slot needs from the draw module (on its first use); false when the device refused. */
 bool nvn_draw_slot_ready(uint32_t slot);
 void nvn_draw_slot(uint32_t slot);
+/** @brief Tests only: whether the batch slot draws record into has its descriptor pool. */
+bool nvn_draw_test_slot_has_pool(void);
 /** @brief Runs a recorded nvnCommandBufferEvaluateDlss with the player's upscaler (nvn_dlss.c); RL_OK or a pending stop. */
 int nvn_dlss_run(replay *r, const nvn_cmd *e);
 

@@ -11,6 +11,8 @@
 #include "nvn_vk.h"
 #include "runner.h"
 
+#include "core.h"
+
 #include <pthread.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -21,6 +23,7 @@
 #include <sys/wait.h>
 #endif
 #include <unistd.h>
+#include <limits.h>
 
 /** @brief The cache folder name the tests pick (nvn_pipe_cache_uuid_for_test with zero bytes). */
 #define ZU "00000000000000000000000000000000"
@@ -991,3 +994,54 @@ TEST(nvn_a_draw_without_its_exact_library_reads_texture_kinds_at_run_time)
     CHECK_EQ(vals[2], NVN_KIND_AT_RUN_TIME);
     CHECK(!nvn_spec_at_run_time(3, map, vals));
 }
+
+#if !defined(_WIN32) && !defined(__APPLE__)
+/**
+ * The child of nvn_draw_slots_made_before_the_layouts_get_their_pools, run in a fresh process (the layouts are made
+ * once per process): batches are submitted before anything makes the draw layouts, so batch slots grow first (the
+ * game's first nvnQueueFinish does this with the pipeline warm-up off). Then the layouts are made and every slot
+ * a later batch records into must have its descriptor pool, slot 0 too. Each slot made before the layouts once kept a
+ * null pool, and the first draw recorded into one crashed in vkAllocateDescriptorSets (Ocarina with the pipeline
+ * warm-up off).
+ * Without RL_SLOT_POOLS_CHILD it is a test that passes.
+ */
+TEST(nvn_draw_slots_made_before_the_layouts_child)
+{
+    if (!getenv("RL_SLOT_POOLS_CHILD"))
+        return;
+    /* three batches: the slots grow to two and slot 1 records when the layouts are made, so slot 0, made at bring-up,
+     * and slot 1 both predate them */
+    for (int i = 0; i < 3; i++)
+        CHECK(nvn_vk_test_submit_batch() != 0);
+    CHECK(nvn_vk_ready());
+    CHECK(nvn_draw_test_slot_has_pool());
+    for (uint32_t i = 0; i < 2 * NVN_SLOTS; i++) {
+        CHECK(nvn_vk_test_submit_batch() != 0);
+        CHECK(nvn_draw_test_slot_has_pool());
+    }
+}
+
+TEST(nvn_draw_slots_made_before_the_layouts_get_their_pools)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes) || !nvn_vk_test_submit_batch())
+        return;
+    char me[PATH_MAX];
+    CHECK(rl_exe_path(me, sizeof me));
+    fflush(stdout);
+    fflush(stderr);
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (pid == 0) {
+        setenv("RELIFT_TEST_ONE", "nvn_draw_slots_made_before_the_layouts_child", 1);
+        setenv("RL_SLOT_POOLS_CHILD", "1", 1);
+        char *argv[] = { me, NULL };
+        execv(me, argv);
+        _exit(126);
+    }
+    int st = 0;
+    CHECK(waitpid(pid, &st, 0) == pid);
+    CHECK(WIFEXITED(st));
+    CHECK_EQ(WEXITSTATUS(st), 0);
+}
+#endif

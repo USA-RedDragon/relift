@@ -416,6 +416,11 @@ static struct {
     uint32_t mstatus_n_of[NVN_SLOTS];
     /** @brief The descriptor pool of each slot's batch; pool is the recording slot's. */
     VkDescriptorPool pools[NVN_SLOTS];
+    /**
+     * @brief The batch slots made so far (bit i: slot i), also those made before the layouts, slot 0 included: layouts
+     * and mesh_layouts make their pools and mesh status buffers then, or a later switch to one finds none.
+     */
+    uint32_t slots_made;
     uint32_t slot;
     bool moverflow;
     bool mready;
@@ -719,8 +724,11 @@ static bool layouts(void)
                                        .pPushConstantRanges = &fixed };
     if (VK(vkCreatePipelineLayout)(g.dev, &pli, NULL, &d.layout) != VK_SUCCESS)
         return false;
-    if (!slot_pool(d.slot))
-        return false;
+    /* slot 0 is made at bring-up, without nvn_draw_slot_ready */
+    d.slots_made |= 1u | 1u << d.slot;
+    for (uint32_t i = 0; i < NVN_SLOTS; i++)
+        if ((d.slots_made >> i & 1) && !slot_pool(i))
+            return false;
     d.pool = d.pools[d.slot];
     d.ready = true;
     nvn_pipe_set_layouts(d.layout, d.clayout);
@@ -815,8 +823,9 @@ static bool mesh_layouts(void)
         bytes = (uint64_t)g.max_index_value * 4;
     if (!nvn_vk_gpu_buffer(&d.mbuf, &d.mmem, bytes))
         return false;
-    if (!slot_mstatus(d.slot))
-        return false;
+    for (uint32_t i = 0; i < NVN_SLOTS; i++)
+        if ((d.slots_made >> i & 1) && !slot_mstatus(i))
+            return false;
     d.mstatus = d.mstatus_of[d.slot];
     VkDescriptorPoolSize ps = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1 };
     VkDescriptorPoolCreateInfo pci = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
@@ -870,8 +879,11 @@ void nvn_draw_reset(uint32_t slot)
 
 bool nvn_draw_slot_ready(uint32_t slot)
 {
+    d.slots_made |= 1u << slot;
     return (!d.ready || slot_pool(slot)) && (!d.mready || slot_mstatus(slot));
 }
+
+bool nvn_draw_test_slot_has_pool(void) { return d.pool && d.pool == d.pools[d.slot]; }
 
 void nvn_draw_slot(uint32_t slot)
 {
