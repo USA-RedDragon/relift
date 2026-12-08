@@ -145,6 +145,60 @@ double rl_camfind_score(const float *cur, const float *prev, uint32_t flags, con
     return score(cur, prev, flags, cur_depth, prev_depth, tol, false);
 }
 
+/**
+ * @brief The projection shape of m (row major): aspect (x focal over y focal), the image centre (x, y), the depth
+ * row's direction part and its constant, all against the w row's length; false when the w row or a focal length is
+ * zero or the view rows are not orthogonal.
+ */
+static bool kind_of(const float m[16], double out[5])
+{
+    double w[3] = { m[12], m[13], m[14] };
+    double g = sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+    if (!(g > 0))
+        return false;
+    double u[3] = { w[0] / g, w[1] / g, w[2] / g }, perp[2][3], focal[2], centre[2];
+    for (int i = 0; i < 2; i++) {
+        const float *r = m + 4 * i;
+        double along = r[0] * u[0] + r[1] * u[1] + r[2] * u[2];
+        for (int k = 0; k < 3; k++)
+            perp[i][k] = r[k] - along * u[k];
+        focal[i] = sqrt(perp[i][0] * perp[i][0] + perp[i][1] * perp[i][1] + perp[i][2] * perp[i][2]) / g;
+        centre[i] = along / g;
+    }
+    if (!(focal[0] > 0 && focal[1] > 0))
+        return false;
+    double dot = perp[0][0] * perp[1][0] + perp[0][1] * perp[1][1] + perp[0][2] * perp[1][2];
+    if (fabs(dot) > RL_CAMFIND_KIND_TOL * focal[0] * focal[1] * g * g)
+        return false;
+    double e = (m[8] * u[0] + m[9] * u[1] + m[10] * u[2]) / g;
+    out[0] = focal[0] / focal[1];
+    out[1] = centre[0];
+    out[2] = centre[1];
+    out[3] = e;
+    out[4] = m[11] - e * m[15];
+    return true;
+}
+
+bool rl_camfind_same_kind(const float m[16], const float ref[16], uint32_t flags)
+{
+    if (!rl_camfind_perspective(m, flags) || !rl_camfind_perspective(ref, flags))
+        return false;
+    float a[16], b[16];
+    rl_camfind_row_major(m, flags, a);
+    rl_camfind_row_major(ref, flags, b);
+    double ka[5], kb[5];
+    if (!kind_of(a, ka) || !kind_of(b, kb))
+        return false;
+    /* aspect, depth row: relative (the float matrix carries them to about 1e-7); the image centre: absolute, wide
+     * enough for a temporal upscaler's sub-pixel jitter (under 1e-2 of the half-image at 200 pixels and over) */
+    if (fabs(ka[0] - kb[0]) > RL_CAMFIND_KIND_TOL * kb[0] || fabs(ka[1] - kb[1]) > 1e-2 || fabs(ka[2] - kb[2]) > 1e-2)
+        return false;
+    for (int i = 3; i < 5; i++)
+        if (fabs(ka[i] - kb[i]) > RL_CAMFIND_KIND_TOL * fmax(fabs(ka[i]), fabs(kb[i])))
+            return false;
+    return true;
+}
+
 bool rl_camfind_holds(double held, double still)
 {
     return held > RL_CAMFIND_HOLD_MIN && (still >= RL_CAMFIND_HOLD_STILL || held - still >= RL_CAMFIND_HOLD_MARGIN);

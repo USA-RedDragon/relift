@@ -284,3 +284,45 @@ TEST(camfind_a_held_camera_is_dropped_after_a_cut)
     CHECK(rl_camfind_holds(rl_camfind_hold_score(vp1, vp1, f, d1, d1, 2e-5f),
                            rl_camfind_hold_score(NULL, NULL, f, d1, d1, 2e-5f)));
 }
+
+#include "camfind_walk.h"
+
+static void walk_m(const uint32_t w[16], float m[16]) { memcpy(m, w, 64); }
+
+TEST(camfind_a_found_camera_holds_while_its_slot_carries_the_same_kind)
+{
+    /* Pokemon Scarlet's walk (camfind_walk.h): the frames the whole-frame depth score dropped the camera on still
+     * carry the camera it was found as, and so does the battle intro's zoom. */
+    const uint32_t f = RL_CAMFIND_Y_UP | RL_CAMFIND_COLUMN_MAJOR;
+    float ref[16], m[16];
+    walk_m(w7_481, ref);
+    const uint32_t *held[] = { w7_1458, w7_1487, w8_1689, w10_1621, w7_1807 };
+    for (int i = 0; i < 5; i++) {
+        walk_m(held[i], m);
+        CHECK(rl_camfind_same_kind(m, ref, f));
+    }
+    /* a cut: another kind written into the slot. A model's own matrix (recorded in W8, an affine world transform) */
+    static const uint32_t model[16] = { 0x3f33e629, 0xb7e28a3b, 0x3e0be8f0, 0x00000000, 0x380f6090, 0x3f374491,
+                                        0xb80ff0c7, 0x00000000, 0xbe0be8f0, 0x3828a8a9, 0x3f33e629, 0x00000000,
+                                        0xc4844173, 0xc3110bb9, 0x44cb6d40, 0x3f800000 };
+    walk_m(model, m);
+    CHECK(!rl_camfind_same_kind(m, ref, f));
+    /* another projection: a 4:3 aspect (the x row scaled) */
+    walk_m(w7_1458, m);
+    for (int c = 0; c < 4; c++)
+        m[c * 4] *= 0.75f;
+    CHECK(!rl_camfind_same_kind(m, ref, f));
+    /* another depth range: the depth row's constant changed (a near plane 4 times as far) */
+    walk_m(w7_1458, m);
+    m[14] *= 4;
+    CHECK(!rl_camfind_same_kind(m, ref, f));
+    /* the camera stored in the other layout, and a non-finite write */
+    float t[16];
+    walk_m(w7_1458, m);
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++)
+            t[r * 4 + c] = m[c * 4 + r];
+    CHECK(!rl_camfind_same_kind(t, ref, f));
+    m[5] = NAN;
+    CHECK(!rl_camfind_same_kind(m, ref, f));
+}
