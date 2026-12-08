@@ -672,7 +672,7 @@ pub fn row(op: Op, src: Src) -> Row {
         },
         (Op::Tmml | Op::TmmlB, _) => Row::Exact {
             to: "TMML",
-            evidence: "SM86 TMML.LOD on the bound handle c[2][TidB * 4] (TMML) or a register handle (TMML.B) \
+            evidence: "SM86 TMML.LOD on the bound handle `c[2][TidB * 4]` (TMML) or a register handle (TMML.B) \
                        with the same dimension and component mask. Ryujinx's EmitTmml (Maxwell) and ATmml \
                        (Ampere) read the array index and coordinates from Ra on and the handle from Rb, and give \
                        both the same result: component 0 the LOD relative to the base level, component 1 the \
