@@ -42,6 +42,9 @@ void nvn_attr_span_ending_now(unsigned part, int64_t ns);
 /** @brief Enters and leaves a named phase (a string literal; phases nest, time goes to the innermost). */
 void nvn_attr_begin(const char *phase);
 void nvn_attr_end(void);
+/** @brief Charges the time since the last mark (a phase change, a Vulkan call's end or a mark) to segment (a string
+ * literal), inside the current phase: for code already split by marks, such as a draw's phases. */
+void nvn_attr_mark(const char *segment);
 /** @brief Ends a present on the attributed thread: the frame since the last one is split and filed under arm (-1: no A/B). */
 void nvn_attr_present(int arm);
 /** @brief Logs the per-present split since the last report, per arm, and rewrites the totals file. */

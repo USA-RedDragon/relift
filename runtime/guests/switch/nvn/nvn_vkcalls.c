@@ -532,7 +532,7 @@ bool nvn_attr_setup(void)
         }
         if (attr_csv)
             fprintf(attr_csv, "present,arm,frame_ns,game_ns,gpu_ns,display_ns,busy_ns,cpu_ns,civ_ns,civ_n,ads_ns,ads_n,"
-                              "uds_ns,uds_n,bar_ns,bar_n,wrapped_n\n");
+                              "uds_ns,uds_n,bar_ns,bar_n,wrapped_n,idle_ns,lock_ns,draw_n\n");
         const char *s = getenv("RELIFT_NVN_ATTR_SPIN");
         const char *colon = s ? strchr(s, ':') : NULL;
         if (colon && colon > s) {
@@ -639,7 +639,21 @@ void nvn_attr_begin(const char *phase)
         int64_t until = clock_ns() + spin_ns;
         while (clock_ns() < until)
             ;
+        charge(clock_ns()); /* the spin is the phase's own time, not the next mark's segment */
     }
+}
+
+void nvn_attr_mark(const char *segment)
+{
+    if (!t_attr || !A_t)
+        return;
+    unsigned p = ph_part(segment);
+    int64_t now = clock_ns();
+    if (now > A_t->mark) {
+        A_t->ns[p] += (uint64_t)(now - A_t->mark);
+        A_t->mark = now;
+    }
+    A_t->n[p]++;
 }
 
 void nvn_attr_end(void)
@@ -686,7 +700,7 @@ void nvn_attr_present(int arm)
         uint64_t present = tot[0].t.presents + tot[1].t.presents + tot[2].t.presents;
         pthread_mutex_unlock(&attr_mu);
         if (attr_csv)
-            fprintf(attr_csv, "%llu,%d,%llu,%llu,%llu,%llu,%llu,%lld,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu\n",
+            fprintf(attr_csv, "%llu,%d,%llu,%llu,%llu,%llu,%llu,%lld,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu\n",
                     (unsigned long long)present, arm, (unsigned long long)frame, (unsigned long long)k[0],
                     (unsigned long long)k[1], (unsigned long long)k[2], (unsigned long long)k[3],
                     (long long)(cpu - A_t->cpu0), (unsigned long long)A_t->ns[VKG_vkCreateImageView],
@@ -697,7 +711,8 @@ void nvn_attr_present(int arm)
                     (unsigned long long)A_t->n[VKG_vkUpdateDescriptorSets],
                     (unsigned long long)(A_t->ns[VKG_vkCmdPipelineBarrier] + A_t->ns[VKG_vkCmdPipelineBarrier2]),
                     (unsigned long long)(A_t->n[VKG_vkCmdPipelineBarrier] + A_t->n[VKG_vkCmdPipelineBarrier2]),
-                    (unsigned long long)wrapped);
+                    (unsigned long long)wrapped, (unsigned long long)A_t->ns[P_IDLE], (unsigned long long)A_t->ns[P_LOCK],
+                    (unsigned long long)A_t->n[ph_part("replay: draw")]);
     }
     memset(A_t->ns, 0, sizeof A_t->ns);
     memset(A_t->n, 0, sizeof A_t->n);

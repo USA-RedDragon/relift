@@ -35,6 +35,7 @@
  */
 #include <relift/frame.h>
 
+#include "nvn_attr.h"
 #include "nvn_capture.h"
 #include "nvn_gs_table.h"
 #include "nvn_module.h"
@@ -2012,8 +2013,19 @@ static bool ph_on(void)
     return ph.on;
 }
 
+/** @brief The frame attribution's segment of each draw phase (nvn_attr_mark: the time since the last mark). */
+static const char *const ph_attr[PH_N] = { "draw: programs", "draw: registered sync", "draw: bank 2 textures",
+                                           "draw: separate textures", "draw: user textures", "draw: handle sources+spec",
+                                           "draw: link", "draw: fixed state", "draw: vertex key", "draw: pipeline",
+                                           "draw: mirror sync", "draw: vertex streams", "draw: bank uploads",
+                                           "draw: descriptor sets", "draw: writes+rendering", "draw: vk record" };
+
 static void ph_mark(uint32_t p)
 {
+    if (NVN_ATTR_ON())
+        nvn_attr_mark(ph_attr[p]);
+    if (ph.on <= 0)
+        return;
     uint64_t now = nvn_vk_thread_insns(), m[2];
     nvn_vk_thread_misses(m);
     ph.insns[p] += now - ph.t;
@@ -2078,8 +2090,13 @@ static void cph_start(void)
     }
 }
 
+static const char *const cph_attr[CPH_N] = { "dispatch: table", "dispatch: buffers", "dispatch: textures",
+                                             "dispatch: pipeline", "dispatch: stage", "dispatch: writes", "dispatch: record" };
+
 static void cph_mark(uint32_t p)
 {
+    if (NVN_ATTR_ON())
+        nvn_attr_mark(cph_attr[p]);
     if (!ph_on())
         return;
     uint64_t now = nvn_vk_thread_insns(), m[2];
@@ -2329,7 +2346,7 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
     }
     if (g.flushes != flushes)
         return RL_OK;
-    if (ph.on > 0)
+    if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_BANKS);
     return constant_sets(r, layouts_in, wr, which, n, sets);
 }
@@ -3174,7 +3191,7 @@ VkBuffer nvn_draw_pool_span(uint64_t addr, uint64_t n, uint64_t align, VkDeviceS
 /** @brief Puts a draw's vertices, indices and constant banks into the batch being recorded (an nvn_vk_stage step). */
 static int stage_draw(replay *r, void *arg)
 {
-    if (ph.on > 0)
+    if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_MIRROR);
     draw_data *dd = arg;
     const pipe_key *kp = dd->k;
@@ -3298,7 +3315,7 @@ static int stage_draw(replay *r, void *arg)
                 return nvn_vk_stop(r, "the upload arena is full");
         }
     }
-    if (ph.on > 0)
+    if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_STREAMS);
     return write_constants(r, dd->mods, 0, d.set_layout, dd->sets);
 }
@@ -3623,7 +3640,7 @@ static int prepare_stage(replay *r, pipe_key *k, module **mods, uint32_t s, uint
         return RL_OK;
     if (!(mods[s] = s == 2 ? geometry_of(r, st->code[s], mode) : module_of(r, st->code[s], (int)s)))
         return RL_PENDING;
-    if (ph.on > 0)
+    if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_MODULE);
     if (mods[s]->user >> USER_BINDINGS)
         return nvn_vk_stop(r, "program %s reads constant bank c[%d], past the %u user banks the layer binds", mods[s]->key,
@@ -3636,7 +3653,7 @@ static int prepare_stage(replay *r, pipe_key *k, module **mods, uint32_t s, uint
         if (src != RL_OK)
             return src;
     }
-    if (ph.on > 0)
+    if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_TEX_SYNC);
     /* RELIFT_NVN_BANK2_COPY=written: the host copy of bank 2 is made again only after a write to bank 2 or when the
      * stage's program changed. Handles are read from bank 2 itself, so the words the same program rewrote with slots
@@ -3651,18 +3668,18 @@ static int prepare_stage(replay *r, pipe_key *k, module **mods, uint32_t s, uint
                                  k->spec_map[s], k->spec[s], NVN_BANK2_IMAGES, NVN_BANK2_IMAGES + 8u * NVN_IMAGE_SLOTS);
     if (trc != RL_OK)
         return trc;
-    if (ph.on > 0)
+    if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_TEX_BANK2);
     if (mods[s]->driver & 1u << 2)
         trc = nvn_separate_handles(r, s);
     if (trc != RL_OK)
         return trc;
-    if (ph.on > 0)
+    if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_TEX_SEPARATE);
     trc = bind_user_textures(r, mods[s], s, &k->nspec[s], k->spec_map[s], k->spec[s]);
     if (trc != RL_OK)
         return trc;
-    if (ph.on > 0)
+    if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_TEX_USER);
     trc = bind_handle_sources(r, mods[s], s, NULL, 0, NULL);
     if (trc != RL_OK)
@@ -3670,7 +3687,7 @@ static int prepare_stage(replay *r, pipe_key *k, module **mods, uint32_t s, uint
     nvn_module_origin_spec(mods[s], &k->nspec[s], k->spec_map[s], k->spec[s]);
     nvn_spec_sort(&k->nspec[s], k->spec_map[s], k->spec[s]);
     k->mods[s] = mods[s]->id;
-    if (ph.on > 0)
+    if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_TEXTURES);
     return RL_OK;
 }
@@ -4144,18 +4161,18 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
         .alpha_ref = st->alpha_ref,
         .written_pages = nvn_mirror_written_pages_address(),
     };
-    if (ph.on > 0)
+    if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_LINK);
     state_memo *sm = state_memo_find(st, &k, mods);
     if (sm && sm->valid) {
         k = sm->after;
         fp.scaled_unsigned = sm->scaled_unsigned;
         fp.scaled_signed = sm->scaled_signed;
-        if (ph.on > 0)
+        if (ph.on > 0 || NVN_ATTR_ON())
             ph_mark(PH_FIXED);
     } else {
         rc = fixed_state(r, &k);
-        if (ph.on > 0)
+        if (ph.on > 0 || NVN_ATTR_ON())
             ph_mark(PH_FIXED);
         if (rc == RL_OK)
             rc = a2c_spec(r, mods[1], &k);
@@ -4173,7 +4190,7 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     nvn_motion_draw(r, k.depth_test, k.depth_func);
     if (gsc)
         return draw_gs_compute(r, &k, mods, mode, indexed, itype, iaddr, base, first, count, &fp);
-    if (ph.on > 0)
+    if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_VERTEX_KEY);
     k.capture_stats = g.pipe_exec && nvn_pipe_stats_wants(mods[1] ? mods[1]->key : NULL);
     VkPipeline p = nvn_pipe_graphics(&k);
@@ -4207,11 +4224,11 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
         memset(d.tbuf.map, 0, 4u * trace_words);
     draw_data dd = { .k = &k, .mods = mods, .indexed = indexed, .itype = itype, .first = first, .count = count,
                      .base = base, .iaddr = iaddr };
-    if (ph.on > 0)
+    if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_PIPELINE);
     if ((rc = nvn_vk_stage(r, stage_draw, &dd, "a draw")) != RL_OK)
         return rc;
-    if (ph.on > 0)
+    if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_STAGE);
     mark_stage_writes(st, mods, 0, 4);
     if (nvn_pool_use_on()) {
@@ -4254,7 +4271,7 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     if (!nvn_vk_begin_rendering_layered(r, &area, last->writes_layer))
         return stop_no_targets(r);
     uint32_t counted = nvn_counters_begin(st, mods[2] != NULL, mods[3] != NULL || mods[4] != NULL);
-    if (ph.on > 0)
+    if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_RENDER);
     nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, p);
     nvn_pipe_set_dynamic(g.cb, &k);

@@ -27,6 +27,7 @@ static void work_run(void *arg)
     volatile unsigned x = 0;
     for (unsigned i = 0; i < 20000; i++)
         x += i;
+    nvn_attr_mark("test: loop");
     nvn_attr_end();
 }
 
@@ -73,7 +74,6 @@ TEST(nvn_attr_injected_spin_shows_in_its_phase_and_on_the_render_busy_part)
     nvn_attr_totals spun;
     double ph1 = phase_ms(&spun);
     nvn_attr_spin_set(NULL, 0);
-    nvn_attr_force(0);
     CHECK(spun.presents >= 19);
 
     double dph = ph1 - ph0;
@@ -83,6 +83,11 @@ TEST(nvn_attr_injected_spin_shows_in_its_phase_and_on_the_render_busy_part)
     CHECK(dbusy > 1.8 && dbusy < 2.3);
     /* The parts sum to the frame. */
     CHECK_EQ(spun.frame_ns, spun.game_ns + spun.gpu_ns + spun.display_ns + spun.busy_ns);
+    /* A mark charges the loop after the spin to its own segment, once per frame, and leaves the spin in the phase. */
+    uint64_t lns = 0, ln = 0;
+    CHECK(nvn_attr_part_get(-1, "test: loop", &lns, &ln));
+    CHECK_EQ(ln, spun.presents);
+    nvn_attr_force(0);
 }
 
 TEST(nvn_attr_a_late_game_post_shows_as_the_game_part)
