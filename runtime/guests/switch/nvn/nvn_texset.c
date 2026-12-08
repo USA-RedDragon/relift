@@ -1007,10 +1007,12 @@ static int bind_image(replay *r, uint32_t id, uint32_t slot, vimg *v, uint32_t l
                 }
                 t.img_views[slot][at] = NULL;
             }
-            VkImageView iv = nvn_vk_storage_view(v, types[d], f, level, layer, layers);
+            bool own;
+            VkImageView iv = nvn_vk_storage_view_kept(v, types[d], f, level, layer, layers, &own);
             if (!iv)
                 return nvn_vk_stop(r, "cannot make a storage view of image id %u", id);
-            t.img_views[slot][at] = iv;
+            if (own)
+                t.img_views[slot][at] = iv;
             ii[n] = (VkDescriptorImageInfo){ NULL, iv, VK_IMAGE_LAYOUT_GENERAL };
             w[n] = (VkWriteDescriptorSet){ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
                                            .dstSet = t.set,
@@ -1437,10 +1439,12 @@ static uint32_t write_sampled(uint32_t sl, vimg *v, uint32_t kind, uint32_t dim,
     for (uint32_t d = 0; d < DIMS; d++) {
         if (!(fit & (1u << d)))
             continue;
-        VkImageView iv = nvn_vk_view(v, view_types[d], nv);
+        /* a view made for nv is kept by v and destroyed with it, as the image's own views are */
+        bool own;
+        VkImageView iv = nvn_vk_view_kept(v, view_types[d], nv, &own);
         if (!iv)
             return d;
-        if (nv)
+        if (own)
             t.tex_views[sl][d] = iv;
         ii[n] = (VkDescriptorImageInfo){ NULL, iv, VK_IMAGE_LAYOUT_GENERAL };
         w[n] = (VkWriteDescriptorSet){ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
