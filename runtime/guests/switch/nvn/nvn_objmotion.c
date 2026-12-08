@@ -18,6 +18,7 @@
 #include <relift/framegen.h>
 #include <relift/upscale.h>
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -187,7 +188,14 @@ bool nvn_objmotion_on(void)
 {
     if (!O.on) {
         const char *e = getenv("RELIFT_OBJECT_MOTION");
-        O.on = e && !strcmp(e, "0") ? -1 : 1;
+        /* 0 off; all: every capturable draw (no moved-draw test); capture and allcapture: the same captures with
+         * no motion draw (to time the two parts) */
+        O.on = !e ? 1
+               : !strcmp(e, "0") ? -1
+               : !strcmp(e, "all") ? 2
+               : !strcmp(e, "capture") ? 3
+               : !strcmp(e, "allcapture") ? 4
+                                          : 1;
         if (O.on > 0)
             rl_scenein_set_motion_hook(hook, NULL);
     }
@@ -256,6 +264,273 @@ void nvn_objmotion_skip(int why)
 {
     O.skipped++;
     g_why[why & 7]++;
+}
+
+/* The moved-draw test's copies of each draw's own banks, this frame's and the frame before's */
+#define MV_BANK_BYTES 512u
+#define MV_CAP 8192u
+typedef struct mv_entry {
+    uint64_t key;
+    uint32_t nth, off;
+    uint16_t len[NVN_UBO_SLOTS];
+    bool used;
+} mv_entry;
+typedef struct mv_table {
+    mv_entry *e;
+    uint32_t n;
+    uint8_t *blob;
+    uint32_t blob_len, blob_cap;
+} mv_table;
+static struct {
+    mv_table t[2];
+    uint32_t cur;
+    uint64_t tested, moved, explained, unexplained;
+    /* the found camera as stored, per frame (read at the frame's first tested draw) */
+    float cam[2][16];
+    bool cam_ok[2], cam_read;
+} MV;
+
+static bool inv4(const float m[16], double o[16])
+{
+    double a[4][8];
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 8; c++)
+            a[r][c] = c < 4 ? m[4 * r + c] : (c - 4 == r);
+    for (int c = 0; c < 4; c++) {
+        int p = c;
+        for (int r = c + 1; r < 4; r++)
+            if (fabs(a[r][c]) > fabs(a[p][c]))
+                p = r;
+        if (fabs(a[p][c]) < 1e-30)
+            return false;
+        for (int k = 0; k < 8; k++) {
+            double t = a[c][k];
+            a[c][k] = a[p][k];
+            a[p][k] = t;
+        }
+        double d = a[c][c];
+        for (int k = 0; k < 8; k++)
+            a[c][k] /= d;
+        for (int r = 0; r < 4; r++)
+            if (r != c && a[r][c] != 0) {
+                double f = a[r][c];
+                for (int k = 0; k < 8; k++)
+                    a[r][k] -= f * a[c][k];
+            }
+    }
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++)
+            o[4 * r + c] = a[r][c + 4];
+    return true;
+}
+
+/* out = x * y (left: x a double matrix and y floats; else y doubles and x floats) */
+static void mul_df(const double x[16], const float y[16], double out[16])
+{
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++)
+            out[4 * r + c] = x[4 * r] * y[c] + x[4 * r + 1] * y[4 + c] + x[4 * r + 2] * y[8 + c] + x[4 * r + 3] * y[12 + c];
+}
+static void mul_fd(const float x[16], const double y[16], double out[16])
+{
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++)
+            out[4 * r + c] = x[4 * r] * y[c] + x[4 * r + 1] * y[4 + c] + x[4 * r + 2] * y[8 + c] + x[4 * r + 3] * y[12 + c];
+}
+
+static bool near16(const double a[16], const double b[16])
+{
+    double big = 0, diff = 0;
+    for (int i = 0; i < 16; i++) {
+        big = fmax(big, fmax(fabs(a[i]), fabs(b[i])));
+        diff = fmax(diff, fabs(a[i] - b[i]));
+    }
+    return diff <= 1e-3 * big + 1e-6;
+}
+
+bool nvn_objmotion_camera_explains(const float now[16], const float before[16], const float cam_now[16],
+                                   const float cam_prev[16])
+{
+    for (int i = 0; i < 16; i++)
+        if (!isfinite(now[i]) || !isfinite(before[i]))
+            return false;
+    double in[16], ip[16], a[16], b[16];
+    if (!inv4(cam_now, in) || !inv4(cam_prev, ip))
+        return false;
+    mul_df(in, now, a);
+    mul_df(ip, before, b);
+    if (near16(a, b))
+        return true;
+    mul_fd(now, in, a);
+    mul_fd(before, ip, b);
+    return near16(a, b);
+}
+
+bool nvn_objmotion_block_changed(const uint8_t *a, uint32_t la, const uint8_t *b, uint32_t lb)
+{
+    if (la != lb)
+        return true;
+    uint32_t run = 0;
+    for (uint32_t w = 0; w < la / 16; w++) {
+        run = memcmp(a + 16 * w, b + 16 * w, 16) ? run + 1 : 0;
+        if (run >= 4)
+            return true;
+    }
+    return false;
+}
+
+static uint64_t mv_mix(uint64_t h)
+{
+    h ^= h >> 31;
+    h *= 0x7fb5d329728ea185ull;
+    h ^= h >> 27;
+    h *= 0x81dadef4bc2dd44dull;
+    return h ^ (h >> 33);
+}
+
+static mv_entry *mv_find(mv_table *t, uint64_t key, uint32_t nth, bool *fresh)
+{
+    if (!t->e) {
+        t->e = calloc(MV_CAP, sizeof *t->e);
+        if (!t->e)
+            return NULL;
+    }
+    for (uint32_t i = (uint32_t)mv_mix(key + nth) & (MV_CAP - 1), k = 0; k < MV_CAP; k++, i = (i + 1) & (MV_CAP - 1)) {
+        mv_entry *e = &t->e[i];
+        if (!e->used) {
+            if (!fresh || t->n >= MV_CAP / 2)
+                return NULL;
+            *fresh = true;
+            memset(e, 0, sizeof *e);
+            e->used = true;
+            e->key = key;
+            e->nth = nth;
+            t->n++;
+            return e;
+        }
+        if (e->key == key && e->nth == nth)
+            return e;
+    }
+    return NULL;
+}
+
+bool nvn_objmotion_moved(replay *r, uint64_t vbuf, uint64_t iaddr, uint64_t program, uint32_t count, int32_t base)
+{
+    if (O.on == 2 || O.on == 4)
+        return true;
+    bool camera = false;
+    for (uint32_t b = 0; b < NVN_UBO_SLOTS && !camera; b++)
+        camera = nvn_motion_shared_bank(b) != 0;
+    if (!camera)
+        return false;
+    nvn_gfx *gs = r->st;
+    const uint8_t *bank[NVN_UBO_SLOTS];
+    uint32_t len[NVN_UBO_SLOTS];
+    for (uint32_t b = 0; b < NVN_UBO_SLOTS; b++) {
+        uint64_t a = gs->ubo[NVN_STAGE_VERTEX][b].addr, size = gs->ubo[NVN_STAGE_VERTEX][b].size;
+        uint32_t n = size < MV_BANK_BYTES ? (uint32_t)size : MV_BANK_BYTES;
+        bool own = a && a != nvn_motion_shared_bank(b) && n && nvn_gpu_mapped(a, n);
+        bank[b] = own ? r->mem + nvn_gpu_guest(a) : NULL;
+        len[b] = own ? n : 0;
+    }
+    uint64_t key = mv_mix(mv_mix(mv_mix(vbuf) ^ iaddr) ^ program) ^ ((uint64_t)count << 32 | (uint32_t)base);
+    if (!MV.cam_read) {
+        MV.cam_read = true;
+        MV.cam_ok[MV.cur] = nvn_motion_camera_raw(r, MV.cam[MV.cur]);
+    }
+    bool both = MV.cam_ok[MV.cur] && MV.cam_ok[MV.cur ^ 1];
+    return nvn_objmotion_moved_banks(key, bank, len, both ? MV.cam[MV.cur] : NULL, both ? MV.cam[MV.cur ^ 1] : NULL);
+}
+
+/** @brief Rows of a and b (n of them) differ in a run of 4 that the camera does not explain. */
+static bool rows_moved(const uint8_t *a, const uint8_t *b, uint32_t rows, const float *cn, const float *cp)
+{
+    uint32_t i = 0;
+    while (i + 4 <= rows) {
+        if (memcmp(a + 16 * i, b + 16 * i, 16)) {
+            uint32_t run = 1;
+            while (i + run < rows && memcmp(a + 16 * (i + run), b + 16 * (i + run), 16))
+                run++;
+            /* cover the run with camera-explained 4-row blocks; rows left over (under 4) count as single rows */
+            uint32_t j = i;
+            while (j + 4 <= i + run) {
+                float x[16], y[16];
+                memcpy(x, a + 16 * j, 64);
+                memcpy(y, b + 16 * j, 64);
+                if (!cn || !nvn_objmotion_camera_explains(x, y, cn, cp)) {
+                    MV.unexplained++;
+                    return true;
+                }
+                MV.explained++;
+                j += 4;
+            }
+            i += run;
+        } else {
+            i++;
+        }
+    }
+    return false;
+}
+
+bool nvn_objmotion_moved_banks(uint64_t key, const uint8_t *const bank[], const uint32_t len[], const float *cam_now,
+                               const float *cam_prev)
+{
+    mv_table *t = &MV.t[MV.cur];
+    mv_entry *e = NULL;
+    for (uint32_t nth = 0;; nth++) {
+        bool fresh = false;
+        e = mv_find(t, key, nth, &fresh);
+        if (!e)
+            return false;
+        if (fresh)
+            break;
+    }
+    e->off = t->blob_len;
+    for (uint32_t b = 0; b < NVN_UBO_SLOTS; b++) {
+        uint32_t n = len[b] < MV_BANK_BYTES ? len[b] : MV_BANK_BYTES;
+        if (!bank[b] || !n)
+            continue;
+        if (t->blob_len + n > t->blob_cap) {
+            uint32_t cap = t->blob_cap ? t->blob_cap * 2 : 1u << 20;
+            uint8_t *nb = realloc(t->blob, cap);
+            if (!nb)
+                return false;
+            t->blob = nb;
+            t->blob_cap = cap;
+        }
+        memcpy(t->blob + t->blob_len, bank[b], n);
+        t->blob_len += n;
+        e->len[b] = (uint16_t)n;
+    }
+    MV.tested++;
+    mv_table *pt = &MV.t[MV.cur ^ 1];
+    mv_entry *p = pt->n ? mv_find(pt, key, e->nth, NULL) : NULL;
+    if (!p)
+        return false;
+    const uint8_t *pa = t->blob + e->off, *pb = pt->blob + p->off;
+    for (uint32_t b = 0; b < NVN_UBO_SLOTS; b++) {
+        if ((e->len[b] || p->len[b]) &&
+            (e->len[b] != p->len[b] || rows_moved(pa, pb, e->len[b] / 16, cam_now, cam_prev))) {
+            MV.moved++;
+            return true;
+        }
+        pa += e->len[b];
+        pb += p->len[b];
+    }
+    return false;
+}
+
+/** @brief Starts the moved-draw test's next frame. */
+static void mv_frame_end(void)
+{
+    MV.cur ^= 1;
+    MV.cam_read = false;
+    MV.cam_ok[MV.cur] = false;
+    mv_table *t = &MV.t[MV.cur];
+    if (t->e && t->n)
+        memset(t->e, 0, MV_CAP * sizeof *t->e);
+    t->n = 0;
+    t->blob_len = 0;
 }
 
 /** @brief The motion draw's pipeline for triangle topology t (list, strip, fan) with primitive restart or not. */
@@ -342,7 +617,7 @@ static void hook(void *user, uint64_t cmd, uint64_t image, uint64_t view, uint32
                  const rl_upscale_inputs *in)
 {
     (void)user;
-    if (!nvn_objmotion_on() || !O.pairs)
+    if (!nvn_objmotion_on() || !O.pairs || O.on >= 3)
         return;
     om_frame *f = &O.f[O.cur], *fb = &O.f[(O.cur + RING - 1) % RING];
     uint32_t n = rl_drawpair_count(O.pairs);
@@ -464,22 +739,27 @@ static void hook(void *user, uint64_t cmd, uint64_t image, uint64_t view, uint32
 
 void nvn_objmotion_frame_end(void)
 {
+    mv_frame_end();
     if (!O.pairs)
         return;
     O.frames++;
     if (O.frames % 300 == 0)
         rl_log(RL_LOG_INFO, "nvn",
                "object motion: %.1f draws captured a frame, %.1f drawn with a pair, %.1f with no pair, %.1f without a "
-               "variant or not capturable, %.1f over the arena, %.1f on another depth target",
+               "variant or not capturable, %.1f over the arena, %.1f on another depth target; moved test: %.1f "
+               "tested, %.1f moved a frame (4x4 blocks: %.1f explained by the camera, %.1f not)",
                O.captured / 300.0, O.drawn / 300.0, O.unpaired / 300.0, O.skipped / 300.0, O.full / 300.0,
-               O.other_target / 300.0);
+               O.other_target / 300.0, MV.tested / 300.0, MV.moved / 300.0, MV.explained / 300.0,
+               MV.unexplained / 300.0);
+    if (O.frames % 300 == 0)
+        MV.tested = MV.moved = MV.explained = MV.unexplained = 0;
     if (O.frames % 300 == 0)
         rl_log(RL_LOG_INFO, "nvn",
                "object motion: not captured for: other stages %llu, xfb %llu, counters %llu, instanced %llu, not "
-               "triangles %llu, no variant %llu, no slot %llu",
+               "triangles %llu, no variant %llu, no slot %llu, not moved %llu",
                (unsigned long long)g_why[0], (unsigned long long)g_why[1], (unsigned long long)g_why[2],
                (unsigned long long)g_why[3], (unsigned long long)g_why[4], (unsigned long long)g_why[5],
-               (unsigned long long)g_why[6]);
+               (unsigned long long)g_why[6], (unsigned long long)g_why[7]);
     if (O.frames % 300 == 0)
         memset(g_why, 0, sizeof g_why);
     if (O.frames % 300 == 0)

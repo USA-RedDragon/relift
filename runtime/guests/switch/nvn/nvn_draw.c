@@ -4401,12 +4401,20 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
                              k.topology <= VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN && mods[0]
                          ? nvn_motion_poscap(mods[0]->key)
                          : NULL;
+        /* only draws that moved on their own: the others keep the camera's motion */
+        /* only the scene's own depth: a shadow map's positions are in the light's clip space and never drawn */
+        if (pc && !nvn_motion_scene_depth(st->depth.v))
+            pc = NULL;
+        bool still = pc && !nvn_objmotion_moved(r, st->vb[0].addr, indexed ? iaddr : 0, st->code[NVN_STAGE_VERTEX],
+                                                count, indexed ? base : (int32_t)first);
+        if (still)
+            pc = NULL, nvn_objmotion_skip(7);
         uint64_t at = pc ? nvn_objmotion_slot(r, st->vb[0].addr, indexed ? iaddr : 0, st->code[NVN_STAGE_VERTEX],
                                               indexed, itype, count, (int32_t)first, base, k.topology,
                                               k.primitive_restart, indexed ? dd.ibuf : NULL, dd.ioff, dd.ivk,
                                               st->depth.v ? (uint64_t)(uintptr_t)st->depth.v->image : 0)
                          : 0;
-        if (!at)
+        if (!at && !still)
             nvn_objmotion_skip(mods[2] || mods[3] || mods[4] ? 0 : st->xfb.on ? 1 : st->inst_count != 1 ? 3 : k.topology < VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST || k.topology > VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN ? 4 : !pc ? 5 : 6);
         pipe_key kv = k;
         VkPipeline pv = NULL;

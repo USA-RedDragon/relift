@@ -235,6 +235,27 @@ static void note_viewport(const nvn_gfx *gs)
 }
 
 
+uint64_t nvn_motion_shared_bank(uint32_t b)
+{
+    return M.found && b < NVN_UBO_SLOTS ? M.addr[b] : 0;
+}
+
+bool nvn_motion_scene_depth(const void *depth)
+{
+    return M.found && depth && depth == (const void *)M.depth;
+}
+
+bool nvn_motion_camera_raw(replay *r, float out[16])
+{
+    if (!M.found || !M.addr[M.bank])
+        return false;
+    uint64_t a = M.addr[M.bank] + M.off;
+    if (!nvn_gpu_mapped(a, 64))
+        return false;
+    memcpy(out, r->mem + nvn_gpu_guest(a), 64);
+    return true;
+}
+
 static void snapshot(replay *r, record *rc)
 {
     nvn_gfx *gs = r->st;

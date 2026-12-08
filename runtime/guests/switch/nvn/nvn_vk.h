@@ -1083,6 +1083,34 @@ uint64_t nvn_objmotion_slot(replay *r, uint64_t vbuf, uint64_t iaddr, uint64_t p
                             VkBuffer ibuf, VkDeviceSize ioff, uint32_t ivk, uint64_t depth_image);
 /** @brief Counts a depth-tested draw with no capture. */
 void nvn_objmotion_skip(int why);
+/** @brief The found camera's scene-shared vertex bank address in slot b (0: none, or no camera found). */
+uint64_t nvn_motion_shared_bank(uint32_t b);
+/** @brief The found camera's 16 floats as the guest stores them now (false: none found). */
+bool nvn_motion_camera_raw(replay *r, float out[16]);
+/** @brief depth (a vimg) is the scene's depth image of the found camera (shadow maps and others are not). */
+bool nvn_motion_scene_depth(const void *depth);
+/**
+ * @brief Whether a draw moved on its own since the frame before (replay thread, every depth-tested draw that could
+ * be captured): its own vertex banks (those not shared with the scene) are kept per draw (key plus its place among
+ * same-key draws in draw order), and it moved when a bank has 4 consecutive 16-byte rows (a 4x4 matrix) that differ
+ * from the frame before's. A draw seen first, single changed rows (time, wind) and no found camera are not moves.
+ */
+bool nvn_objmotion_moved(replay *r, uint64_t vbuf, uint64_t iaddr, uint64_t program, uint32_t count, int32_t base);
+/**
+ * @brief nvn_objmotion_moved's test for a draw keyed key whose own banks (NVN_UBO_SLOTS entries, NULL or length 0:
+ * none) hold bank[b] of len[b] bytes (the first 512 kept); nvn_objmotion_frame_end starts the next frame.
+ */
+bool nvn_objmotion_moved_banks(uint64_t key, const uint8_t *const bank[], const uint32_t len[], const float *cam_now,
+                               const float *cam_prev);
+/**
+ * @brief Whether a 4x4 block of a draw's own bank that changed from before to now is explained by the camera alone:
+ * the block is the camera matrix composed with an unchanged one (C_now^-1 A_now == C_prev^-1 A_prev, or the other
+ * order for the transposed layout), so camera motion is exact for the draw. cam_now and cam_prev as stored.
+ */
+bool nvn_objmotion_camera_explains(const float now[16], const float before[16], const float cam_now[16],
+                                   const float cam_prev[16]);
+/** @brief 4 consecutive 16-byte rows of a and b differ, over their common length (different lengths: moved). */
+bool nvn_objmotion_block_changed(const uint8_t *a, uint32_t la, const uint8_t *b, uint32_t lb);
 /**
  * @brief The records an indexed draw's position capture needs: the largest index of count indices of itype (0 u8,
  * 1 u16, 2 u32, little-endian) at p, primitive restart's index skipped when restart, plus 1.
