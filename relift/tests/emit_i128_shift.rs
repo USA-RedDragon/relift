@@ -77,7 +77,7 @@ fn sqshl_by_register_compiles_at_avx2_and_avx512() {
     let mut shards = Vec::new();
     for f in &out.files {
         let p = work.join(&f.name);
-        std::fs::write(&p, &f.text).expect("writable");
+        relift_cache::write_if_changed(&p, f.text.as_bytes()).expect("writable");
         if f.name.starts_with("shard") {
             assert!(
                 !f.text.contains(">> (v") && f.text.contains("rl_e_ashr128("),
