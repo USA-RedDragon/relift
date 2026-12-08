@@ -430,6 +430,72 @@ TEST(the_inline_ops_of_lifted_code_under_fz_equal_the_exact_path)
     CHECK_EQ(bad, 0u);
 }
 
+/*
+ * The inline operations as lifted code without FPSR flags compiles them, fpcr a run-time value as there, in a section of
+ * their own so the test can read their machine code (the slow paths are calls out of it).
+ */
+#define FZ_OPS_SECTION __attribute__((noinline, used, section("rl_test_fz_ops")))
+uint32_t fz_ops_add32(uint32_t a, uint32_t b, uint32_t fpcr);
+uint32_t fz_ops_sub32(uint32_t a, uint32_t b, uint32_t fpcr);
+uint32_t fz_ops_mul32(uint32_t a, uint32_t b, uint32_t fpcr);
+uint32_t fz_ops_div32(uint32_t a, uint32_t b, uint32_t fpcr);
+uint32_t fz_ops_sqrt32(uint32_t a, uint32_t fpcr);
+uint32_t fz_ops_fma32(uint32_t k, uint32_t a, uint32_t b, uint32_t fpcr);
+uint64_t fz_ops_add64(uint64_t a, uint64_t b, uint32_t fpcr);
+uint64_t fz_ops_mul64(uint64_t a, uint64_t b, uint32_t fpcr);
+uint64_t fz_ops_fma64(uint64_t k, uint64_t a, uint64_t b, uint32_t fpcr);
+FZ_OPS_SECTION uint32_t fz_ops_add32(uint32_t a, uint32_t b, uint32_t fpcr) { return rl_fadd32(a, b, fpcr, 0); }
+FZ_OPS_SECTION uint32_t fz_ops_sub32(uint32_t a, uint32_t b, uint32_t fpcr) { return rl_fsub32(a, b, fpcr, 0); }
+FZ_OPS_SECTION uint32_t fz_ops_mul32(uint32_t a, uint32_t b, uint32_t fpcr) { return rl_fmul32(a, b, fpcr, 0); }
+FZ_OPS_SECTION uint32_t fz_ops_div32(uint32_t a, uint32_t b, uint32_t fpcr) { return rl_fdiv32(a, b, fpcr, 0); }
+FZ_OPS_SECTION uint32_t fz_ops_sqrt32(uint32_t a, uint32_t fpcr) { return rl_fsqrt32(a, fpcr, 0); }
+FZ_OPS_SECTION uint32_t fz_ops_fma32(uint32_t k, uint32_t a, uint32_t b, uint32_t fpcr) { return rl_fmuladd32(k, a, b, fpcr, 0); }
+FZ_OPS_SECTION uint64_t fz_ops_add64(uint64_t a, uint64_t b, uint32_t fpcr) { return rl_fadd64(a, b, fpcr, 0); }
+FZ_OPS_SECTION uint64_t fz_ops_mul64(uint64_t a, uint64_t b, uint32_t fpcr) { return rl_fmul64(a, b, fpcr, 0); }
+FZ_OPS_SECTION uint64_t fz_ops_fma64(uint64_t k, uint64_t a, uint64_t b, uint32_t fpcr) { return rl_fmuladd64(k, a, b, fpcr, 0); }
+extern const unsigned char __start_rl_test_fz_ops[], __stop_rl_test_fz_ops[];
+
+/** @brief LDMXCSR and STMXCSR in the code from p to e, legacy (0F AE /2, /3) and VEX (C5 F8 AE /2, /3) forms. */
+static unsigned mxcsr_insns(const unsigned char *p, const unsigned char *e)
+{
+    unsigned n = 0;
+    for (; p + 3 <= e; p++) {
+        const unsigned char *m = NULL;
+        if (p[0] == 0x0F && p[1] == 0xAE)
+            m = p + 2;
+        else if (p + 4 <= e && p[0] == 0xC5 && p[1] == 0xF8 && p[2] == 0xAE)
+            m = p + 3;
+        if (m && (*m >> 6) != 3 && (((*m >> 3) & 7) == 2 || ((*m >> 3) & 7) == 3))
+            n++;
+    }
+    return n;
+}
+
+TEST(lifted_fp_without_flags_writes_no_mxcsr_per_operation_under_fz)
+{
+    /* Setting the host's flush mode around each operation cost 5 to 10 ns where the operand checks cost under 1 ns; in
+     * Scarlet's FP-heavy main-thread functions every scalar operation paid it. The operations must still be exact. */
+    CHECK(__stop_rl_test_fz_ops > __start_rl_test_fz_ops);
+    unsigned n = mxcsr_insns(__start_rl_test_fz_ops, __stop_rl_test_fz_ops);
+    printf("  %u MXCSR loads and stores in %zu bytes of inline FP operations\n", n,
+           (size_t)(__stop_rl_test_fz_ops - __start_rl_test_fz_ops));
+    CHECK_EQ(n, 0u);
+    /* and the scan sees one: a function that sets the mode */
+    static const unsigned char ld[] = {0x0F, 0xAE, 0x54, 0x24, 0x0C, 0xC5, 0xF8, 0xAE, 0x5C, 0x24, 0x08};
+    CHECK_EQ(mxcsr_insns(ld, ld + sizeof ld), 2u);
+    const uint32_t fz = RL_FPCR_FZ, one = 0x3F800000u, tiny = 0x00400000u, minn = 0x00800000u;
+    CHECK_EQ(fz_ops_add32(one, one, fz), 0x40000000u);
+    CHECK_EQ(fz_ops_sub32(minn | 0x1u, minn, fz), 0u);
+    CHECK_EQ(fz_ops_mul32(tiny, one, fz), 0u);
+    CHECK_EQ(fz_ops_mul32(tiny, one, 0), tiny);
+    CHECK_EQ(fz_ops_div32(minn, 0x40000000u, fz), 0u);
+    CHECK_EQ(fz_ops_sqrt32(tiny, fz), 0u);
+    CHECK_EQ(fz_ops_fma32(tiny, one, one, fz), one);
+    CHECK_EQ(fz_ops_add64(0x0008000000000000ull, 0x0008000000000000ull, fz), 0u);
+    CHECK_EQ(fz_ops_mul64(0x3FF0000000000000ull, 0x0010000000000001ull, fz), 0x0010000000000001ull);
+    CHECK_EQ(fz_ops_fma64(0, 0x1FF0000000000000ull, 0x1FF0000000000000ull, fz), 0u);
+}
+
 #elif defined(__aarch64__)
 #include <math.h>
 #include <stdio.h>
