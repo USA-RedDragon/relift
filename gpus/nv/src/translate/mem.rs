@@ -189,6 +189,16 @@ impl Ctx {
         } else {
             None
         };
+        self.affine = match (self.route, self.sum, a.reg, a.ureg) {
+            (None, None, Some((r, true)), None)
+                if self.stage == super::Stage::Compute && a.shift == 0 =>
+            {
+                self.tex
+                    .affine_addr((self.pc / 16) as usize, r)
+                    .map(|x| (x, a.offset))
+            }
+            _ => None,
+        };
         let mut parts = Vec::new();
         if let Some(u) = a.ureg {
             let lo = self.load_ureg(u);
@@ -289,8 +299,34 @@ impl Ctx {
                 e.0 = e.0.min(off - 3);
                 e.1 = e.1.max(off + 15);
             }
-            _ => self.iface.unranged_stores = true,
+            _ => {
+                if !self.note_store_affine() {
+                    self.iface.unranged_stores = true;
+                }
+            }
         }
+    }
+
+    /// Notes the bytes a store or atomic through a c\[0\] base plus an
+    /// offset affine in the ids reaches, in
+    /// [`super::Interface::store_affine`]: the offset's constant, and the
+    /// access's constant offset plus its bytes (see
+    /// [`super::tex::Prep::write_bytes`]). False when the address is not
+    /// of that shape.
+    fn note_store_affine(&mut self) -> bool {
+        let Some((a, off)) = self.affine else {
+            return false;
+        };
+        let (blo, bhi) = self.tex.write_bytes((self.pc / 16) as usize);
+        let Some((key, span)) = super::tex::affine::AffineSpan::of(&a, off + blo, off + bhi) else {
+            return false;
+        };
+        self.iface
+            .store_affine
+            .entry(key)
+            .and_modify(|e| *e = e.union(span))
+            .or_insert(span);
+        true
     }
 
     /// Sets the bit of the page of `addr` in the written-page bitmap (see

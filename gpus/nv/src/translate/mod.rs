@@ -49,6 +49,7 @@ pub use io::{A2C_SPEC, ALPHA_FUNC_SPEC};
 pub use io::{
     PUSH_FIRST_TASKS, PUSH_WORD_MASK, PUSH_WORD_WINDOW, PUSH_WRITTEN_PAGES, WRITTEN_PAGE_BITS,
 };
+pub use tex::affine::{AFFINE_IDS, AffineSpan, AffineStore};
 
 /// [`Interface::unmarked_stores`]: a store or atomic through a buffer
 /// device address (an address no slot or pool holds, every global write of
@@ -181,8 +182,16 @@ pub struct Interface {
     /// (`tex::BankSum`): for each sum, the lowest and highest byte past
     /// the sum any such write reaches, inclusive.
     pub store_ranges: BTreeMap<tex::BankSum, (i64, i64)>,
+    /// The write ranges of the program's stores and atomics through a
+    /// built address that is a c\[0\] base plus a 32-bit offset affine in
+    /// the workgroup and thread ids (see [`tex::affine`]): for each base and
+    /// set of id strides, the least and greatest constant of the offset and
+    /// the lowest and highest byte past the base plus the strided ids any
+    /// such write reaches, inclusive.
+    pub store_affine: BTreeMap<tex::affine::AffineStore, tex::affine::AffineSpan>,
     /// Some store or atomic through a built address has no entry in
-    /// [`Self::store_ranges`], so the program may write anywhere.
+    /// [`Self::store_ranges`] or [`Self::store_affine`], so the program may
+    /// write anywhere.
     pub unranged_stores: bool,
     /// The program stores to, or does an atomic read-modify-write on,
     /// guest memory through a storage slot or compute base descriptor
@@ -493,6 +502,9 @@ pub(crate) struct Ctx {
     /// The [`tex::BankSum`] and constant offset of the global address being
     /// translated, when it is one (see [`Interface::store_ranges`]).
     pub sum: Option<(tex::BankSum, i64)>,
+    /// The access's address when it is a c\[0\] base plus an offset affine
+    /// in the ids, and its constant offset past that (see [`tex::affine`]).
+    pub affine: Option<(tex::affine::AffineAddr, i64)>,
     /// Per instruction, whether control flow may reach it with only part
     /// of the warp (see `mem::lanes::divergent`).
     pub divergent: Vec<bool>,
@@ -1166,6 +1178,7 @@ impl Ctx {
         self.pc = pc;
         self.route = None;
         self.sum = None;
+        self.affine = None;
         self.trace_begin(i.mnemonic, pc);
         self.debug_line(pc);
         match self.simt_pass() {
@@ -1391,6 +1404,7 @@ impl Ctx {
             clock_vars: None,
             route: None,
             sum: None,
+            affine: None,
             divergent: Vec::new(),
             mem: mem::order::Plan::default(),
             read_only: mem::readonly::Tags::default(),
