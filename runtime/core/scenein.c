@@ -9,6 +9,8 @@
 #include "core.h"
 #include "post_data.h"
 
+#include <relift/framegen.h>
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -41,6 +43,15 @@ static const rl_ffx_bind g_decode_binds[] = {
     { 0, 1, RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE },
     { 0, 2, RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER },
 };
+
+static rl_scenein_motion_hook g_hook;
+static void *g_hook_user;
+
+void rl_scenein_set_motion_hook(rl_scenein_motion_hook hook, void *user)
+{
+    g_hook = hook;
+    g_hook_user = user;
+}
 
 struct rl_scenein {
     rl_ffx_vk vk;
@@ -98,7 +109,8 @@ rl_scenein *rl_scenein_new(const rl_post_device *d)
 }
 
 /** @brief Makes *im at least w x h of format (sizes in size), unless records still use the old one. */
-static bool fit(rl_scenein *s, rl_ffx_image *im, uint32_t size[2], int32_t format, uint32_t w, uint32_t h, bool *fresh)
+static bool fit(rl_scenein *s, rl_ffx_image *im, uint32_t size[2], int32_t format, uint32_t w, uint32_t h, bool *fresh,
+                bool target)
 {
     if (size[0] >= w && size[1] >= h && im->image)
         return true;
@@ -106,7 +118,8 @@ static bool fit(rl_scenein *s, rl_ffx_image *im, uint32_t size[2], int32_t forma
         return false;
     rl_ffx_image_free(&s->vk, im);
     size[0] = size[1] = 0;
-    if (!rl_ffx_image_new(&s->vk, format, w, h, 1, im)) {
+    /* the motion image is also a colour target: a motion hook draws objects' own motion over the camera's */
+    if (!rl_ffx_image_new_usage(&s->vk, format, w, h, 1, target ? RLVK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : 0, im)) {
         rl_ffx_image_free(&s->vk, im);
         return false;
     }
@@ -177,10 +190,10 @@ bool rl_scenein_before(rl_scenein *s, uint64_t cmd, const rl_upscale_inputs *in,
     uint32_t rw = in->in.width, rh = in->in.height, ow = in->out_rect.width, oh = in->out_rect.height;
     if (!rw || !rh || !ow || !oh || s->used + 2 > RECORDS)
         return false;
-    if (motion && !fit(s, &s->motion, s->motion_size, RLVK_FORMAT_R16G16_SFLOAT, rw, rh, &s->motion_fresh))
+    if (motion && !fit(s, &s->motion, s->motion_size, RLVK_FORMAT_R16G16_SFLOAT, rw, rh, &s->motion_fresh, true))
         return false;
     if (rl_scenein_decodes(in) &&
-        !fit(s, &s->picture, s->picture_size, RLVK_FORMAT_R16G16B16A16_SFLOAT, ow, oh, &s->picture_fresh))
+        !fit(s, &s->picture, s->picture_size, RLVK_FORMAT_R16G16B16A16_SFLOAT, ow, oh, &s->picture_fresh, false))
         return false;
     const uint32_t cs = RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, xfer = RLVK_PIPELINE_STAGE_TRANSFER_BIT;
     const uint32_t rw_access = RLVK_ACCESS_SHADER_READ_BIT | RLVK_ACCESS_SHADER_WRITE_BIT;
@@ -215,6 +228,8 @@ bool rl_scenein_before(rl_scenein *s, uint64_t cmd, const rl_upscale_inputs *in,
                                       NULL);
         s->vk.vkCmdDispatch(cmd, (rw + 7) / 8, (rh + 7) / 8, 1);
         rl_ffx_barrier(&s->vk, cmd, cs, rw_access, cs, rw_access);
+        if (g_hook)
+            g_hook(g_hook_user, cmd, (uint64_t)s->motion.image, (uint64_t)s->motion.view, rw, rh, in);
         stage->motion = (rl_upscale_image){ .handle = s->motion.view,
                                             .width = s->motion_size[0],
                                             .height = s->motion_size[1],
