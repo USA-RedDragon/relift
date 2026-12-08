@@ -975,3 +975,148 @@ TEST(nvn_xfb_draw_holds_only_its_buffers)
     c->x[0] = pool;
     nvnh_nvnMemoryPoolFinalize(c, t_mem());
 }
+
+/*
+ * The replay pump's store-only gate (nvn_pump_gate_before, RELIFT_NVN_STORE_FAST), run over a command stream the way
+ * sched_exec_body runs it: a full command takes an owed chunk check first, then yields to a waiting present, runs, and
+ * checks the chunk after; a fast (store-only) command only runs. A command that is not store-only records one item.
+ * Chunk-due events come at given command times and are taken by the first check at or after them; a waiting present
+ * parks at the first yield at or after its request. The stream is Ocarina's house frame order: per draw a program
+ * bind, uniform, texture and storage binds and fixed-function sets, uniform updates, queries, render targets.
+ */
+typedef struct {
+    uint32_t bounds[64], nbounds, items, park_items;
+    int64_t park_at, park_delay;
+} gate_sim;
+
+static void gate_run(const uint32_t *ops, uint32_t n, bool fast, const uint32_t *due, uint32_t ndue, int64_t park_req,
+                     gate_sim *out)
+{
+    memset(out, 0, sizeof *out);
+    out->park_at = out->park_delay = -1;
+    nvn_pump_gate gate = { 0 };
+    uint32_t di = 0;
+#define GATE_CHECK(t)                                                                                                  \
+    do {                                                                                                               \
+        if (di < ndue && due[di] <= (t)) {                                                                             \
+            di++;                                                                                                      \
+            if (out->nbounds < 64)                                                                                     \
+                out->bounds[out->nbounds++] = out->items;                                                              \
+        }                                                                                                              \
+    } while (0)
+    for (uint32_t t = 0; t < n; t++) {
+        unsigned f = nvn_pump_gate_before(&gate, ops[t], fast);
+        if (f & NVN_GATE_FAST)
+            continue; /* the handler stores state: nothing recorded */
+        if (f & NVN_GATE_OWED_CHECK && t)
+            GATE_CHECK(t - 1); /* before command t: the moment the check after command t - 1 ran without the fast path */
+        if (park_req >= 0 && (int64_t)t >= park_req && out->park_at < 0) {
+            out->park_at = t;
+            out->park_delay = (int64_t)t - park_req;
+            out->park_items = out->items;
+        }
+        if (!nvn_op_store_only(ops[t]))
+            out->items++;
+        GATE_CHECK(t);
+    }
+#undef GATE_CHECK
+}
+
+static uint32_t gate_stream(uint32_t *ops, uint32_t cap, uint32_t draws, uint32_t long_run)
+{
+    static const uint32_t per_draw[] = {
+        NVN_CMD_BIND_PROGRAM,          NVN_CMD_BIND_UNIFORM_BUFFER,     NVN_CMD_BIND_UNIFORM_BUFFER,
+        NVN_CMD_BIND_UNIFORM_BUFFER,   NVN_CMD_BIND_UNIFORM_BUFFER,     NVN_CMD_BIND_UNIFORM_BUFFER,
+        NVN_CMD_BIND_TEXTURE,          NVN_CMD_BIND_TEXTURE,            NVN_CMD_BIND_TEXTURE,
+        NVN_CMD_BIND_STORAGE_BUFFER,   NVN_CMD_BIND_STORAGE_BUFFER,     NVN_CMD_BIND_VERTEX_BUFFER,
+        NVN_CMD_BIND_VERTEX_ATTRIB_STATE, NVN_CMD_BIND_VERTEX_STREAM_STATE, NVN_CMD_BIND_BLEND_STATE,
+        NVN_CMD_BIND_COLOR_STATE,      NVN_CMD_BIND_DEPTH_STENCIL_STATE, NVN_CMD_SET_SCISSOR,
+        NVN_CMD_SET_VIEWPORT,          NVN_CMD_SET_DEPTH_RANGE,         NVN_CMD_SET_BLEND_COLOR,
+        NVN_CMD_DRAW_ELEMENTS_INSTANCED,
+    };
+    uint32_t n = 0;
+    for (uint32_t d = 0; d < draws; d++) {
+        if (d % 7 == 0 && n < cap)
+            ops[n++] = NVN_CMD_UPDATE_UNIFORM_BUFFER;
+        if (d % 11 == 0 && n < cap)
+            ops[n++] = NVN_CMD_SET_RENDER_TARGETS;
+        if (d % 5 == 0 && n < cap)
+            ops[n++] = NVN_CMD_REPORT_COUNTER;
+        if (d == draws / 2)
+            for (uint32_t i = 0; i < long_run && n < cap; i++)
+                ops[n++] = i % 2 ? NVN_CMD_BIND_TEXTURE : NVN_CMD_BIND_UNIFORM_BUFFER;
+        for (uint32_t i = 0; i < sizeof per_draw / sizeof *per_draw && n < cap; i++)
+            ops[n++] = per_draw[i];
+    }
+    return n;
+}
+
+/**
+ * With the store-only fast path, a chunk that comes due anywhere (inside a run of binds, at a draw, at an update, in
+ * a run longer than the gate's limit) is handed off after exactly the same recorded commands as without it: the same
+ * number of submits at the same points of the recording. Every due time from 0 to the end is tried, one at a time and
+ * in sets. The ops the gate calls store-only are the ones whose handlers only store (no draw, update, query, render
+ * target, program or blend-state bind).
+ */
+TEST(nvn_store_only_commands_leave_chunk_boundaries_where_they_were)
+{
+    CHECK(nvn_op_store_only(NVN_CMD_BIND_UNIFORM_BUFFER));
+    CHECK(nvn_op_store_only(NVN_CMD_SET_SCISSOR));
+    CHECK(!nvn_op_store_only(NVN_CMD_DRAW_ELEMENTS_INSTANCED));
+    CHECK(!nvn_op_store_only(NVN_CMD_UPDATE_UNIFORM_BUFFER));
+    CHECK(!nvn_op_store_only(NVN_CMD_SET_RENDER_TARGETS));
+    CHECK(!nvn_op_store_only(NVN_CMD_BIND_PROGRAM));
+    CHECK(!nvn_op_store_only(NVN_CMD_BIND_TEXTURES_DEFERRED));
+    CHECK(!nvn_op_store_only(NVN_CMD_REPORT_COUNTER));
+    static uint32_t ops[4096];
+    uint32_t n = gate_stream(ops, 4096, 60, 200);
+    CHECK(n > 1500);
+    gate_sim a, b;
+    uint32_t fast_cmds = 0;
+    for (uint32_t t = 0; t < n; t++)
+        fast_cmds += nvn_op_store_only(ops[t]);
+    CHECK(fast_cmds * 10 > n * 7); /* most of the stream is store-only, as Ocarina's 12k of 15.5k */
+    for (uint32_t at = 0; at < n; at++) {
+        uint32_t due[1] = { at };
+        gate_run(ops, n, false, due, 1, -1, &a);
+        gate_run(ops, n, true, due, 1, -1, &b);
+        CHECK_EQ(a.nbounds, 1u);
+        CHECK_EQ(b.nbounds, a.nbounds);
+        CHECK_EQ(b.bounds[0], a.bounds[0]);
+        CHECK_EQ(b.items, a.items);
+    }
+    for (uint32_t step = 37; step < 400; step += 61) {
+        uint32_t due[48], nd = 0;
+        for (uint32_t t = step; t < n && nd < 48; t += step)
+            due[nd++] = t;
+        gate_run(ops, n, false, due, nd, -1, &a);
+        gate_run(ops, n, true, due, nd, -1, &b);
+        CHECK_EQ(b.nbounds, a.nbounds);
+        for (uint32_t i = 0; i < a.nbounds; i++)
+            CHECK_EQ(b.bounds[i], a.bounds[i]);
+    }
+}
+
+/**
+ * A present that asks to park while the replay is in a run of store-only commands parks at the next full command,
+ * after the same recorded commands as without the fast path (its frame has the same content), and never more than
+ * NVN_STORE_FAST_RUN_MAX commands after it asked, even inside a run of 200 binds.
+ */
+TEST(nvn_a_present_parks_within_the_fast_run_limit_after_the_same_commands)
+{
+    static uint32_t ops[4096];
+    uint32_t n = gate_stream(ops, 4096, 60, 200);
+    gate_sim a, b;
+    int64_t worst = 0;
+    for (uint32_t at = 0; at + 300 < n; at++) {
+        gate_run(ops, n, false, NULL, 0, at, &a);
+        gate_run(ops, n, true, NULL, 0, at, &b);
+        CHECK_EQ(a.park_delay, 0);
+        CHECK(b.park_at >= 0);
+        CHECK(b.park_delay <= NVN_STORE_FAST_RUN_MAX);
+        CHECK_EQ(b.park_items, a.park_items);
+        worst = b.park_delay > worst ? b.park_delay : worst;
+    }
+    CHECK_EQ(worst, NVN_STORE_FAST_RUN_MAX); /* reached inside the long run of binds */
+}
+

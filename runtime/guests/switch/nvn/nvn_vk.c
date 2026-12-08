@@ -12318,10 +12318,188 @@ static bool pump_exact_on(void)
             nvn_attr_mark(name);                                                                                       \
     } while (0)
 
+/**
+ * @brief Whether op's handler only stores the command's values into the replay state (nvn_draw_cmd and run_one): it
+ * records no Vulkan work, submits nothing, reads no guest or GPU memory and changes no batch flag. Such commands
+ * (about 12k of Ocarina's 15.5k a present: plain binds and fixed-function sets) take the store-only fast path.
+ */
+static bool op_store_only(uint32_t op)
+{
+    switch (op) {
+    case NVN_CMD_BIND_UNIFORM_BUFFER:
+    case NVN_CMD_BIND_UNIFORM_BUFFERS:
+    case NVN_CMD_BIND_STORAGE_BUFFER:
+    case NVN_CMD_BIND_STORAGE_BUFFERS:
+    case NVN_CMD_BIND_TEXTURE:
+    case NVN_CMD_BIND_TEXTURES:
+    case NVN_CMD_BIND_IMAGE:
+    case NVN_CMD_BIND_IMAGES:
+    case NVN_CMD_BIND_VERTEX_BUFFER:
+    case NVN_CMD_BIND_VERTEX_BUFFERS:
+    case NVN_CMD_BIND_SEPARATE_TEXTURE:
+    case NVN_CMD_BIND_SEPARATE_TEXTURES:
+    case NVN_CMD_BIND_SEPARATE_SAMPLER:
+    case NVN_CMD_BIND_SEPARATE_SAMPLERS:
+    case NVN_CMD_BIND_VERTEX_ATTRIB_STATE:
+    case NVN_CMD_BIND_VERTEX_STREAM_STATE:
+    case NVN_CMD_BIND_DEPTH_STENCIL_STATE:
+    case NVN_CMD_BIND_COLOR_STATE:
+    case NVN_CMD_BIND_CHANNEL_MASK_STATE:
+    case NVN_CMD_BIND_POLYGON_STATE:
+    case NVN_CMD_BIND_MULTISAMPLE_STATE:
+    case NVN_CMD_SET_SCISSOR:
+    case NVN_CMD_SET_SCISSORS:
+    case NVN_CMD_SET_VIEWPORT:
+    case NVN_CMD_SET_VIEWPORTS:
+    case NVN_CMD_SET_DEPTH_RANGE:
+    case NVN_CMD_SET_DEPTH_RANGES:
+    case NVN_CMD_SET_STENCIL_VALUE_MASK:
+    case NVN_CMD_SET_STENCIL_MASK:
+    case NVN_CMD_SET_STENCIL_REF:
+    case NVN_CMD_SET_POLYGON_OFFSET_CLAMP:
+    case NVN_CMD_SET_DEPTH_CLAMP:
+    case NVN_CMD_SET_RASTERIZER_DISCARD:
+    case NVN_CMD_SET_SAMPLE_MASK:
+    case NVN_CMD_SET_ALPHA_REF:
+    case NVN_CMD_SET_POINT_SIZE:
+    case NVN_CMD_SET_LINE_WIDTH:
+    case NVN_CMD_SET_BLEND_COLOR:
+    case NVN_CMD_SET_RENDER_ENABLE:
+    case NVN_CMD_SET_RENDER_ENABLE_CONDITIONAL:
+    case NVN_CMD_SET_PRIMITIVE_RESTART:
+    case NVN_CMD_SET_PROVOKING_VERTEX_MODE:
+    case NVN_CMD_PUSH_GRAPHICS_CONSTANTS:
+    case NVN_CMD_PUSH_COMPUTE_CONSTANTS:
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool nvn_op_store_only(uint32_t op) { return op_store_only(op); }
+
+/**
+ * @brief RELIFT_NVN_STORE_FAST (on; 0 off; always on in player packages): a store-only command (op_store_only) skips
+ * the per-command present yield, the chunk check (a clock read) and the split-any check. Nothing is recorded between
+ * two commands that do record, so a chunk that comes due during store-only commands is handed off before the next
+ * recording command (before its ubo_pay, where the original order had it), with the same batch contents; a present
+ * waiting to park does so before that command too.
+ */
+static bool store_fast_on(void)
+{
+#if defined(RL_NO_DEBUG_STUB)
+    return true;
+#else
+    static int on = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag_on("RELIFT_NVN_STORE_FAST", &on, &is_ab) == 1;
+#endif
+}
+
+unsigned nvn_pump_gate_before(nvn_pump_gate *gate, uint32_t op, bool fast_allowed)
+{
+    if (fast_allowed && op_store_only(op) && gate->run < NVN_STORE_FAST_RUN_MAX) {
+        gate->run++;
+        gate->owed = true;
+        return NVN_GATE_FAST;
+    }
+    unsigned f = gate->owed ? NVN_GATE_OWED_CHECK : 0u;
+    gate->owed = false;
+    gate->run = 0;
+    return f;
+}
+
+/** @brief The replay's gate (render thread only, under the NVN lock). */
+static nvn_pump_gate pump_gate;
+/**
+ * @brief Store-only runs, logged per report window (nvn_vk_store_run_report): runs ended by a full command, counted by
+ * length bucket (1-7, 8-15, 16-31, 32-63, 64 = cut at the cap), and the longest run counted without the cap (store-only
+ * commands in a row in the stream, whether or not the fast path took them).
+ */
+static struct {
+    uint64_t hist[5], runs, presents;
+    uint32_t cur, longest;
+} srun;
+
+static void store_run_note(bool store_only)
+{
+    if (store_only) {
+        srun.cur++;
+        return;
+    }
+    if (srun.cur) {
+        uint32_t n = srun.cur;
+        srun.hist[n >= 64 ? 4 : n >= 32 ? 3 : n >= 16 ? 2 : n >= 8 ? 1 : 0]++;
+        srun.runs++;
+        if (n > srun.longest)
+            srun.longest = n;
+    }
+    srun.cur = 0;
+}
+
+void nvn_vk_store_run_report(double frames);
+void nvn_vk_store_run_report(double frames)
+{
+    if (!srun.runs || frames <= 0)
+        return;
+    rl_log(RL_LOG_INFO, "nvn",
+           "store-only runs per present: %.1f (1-7 %.1f, 8-15 %.1f, 16-31 %.1f, 32-63 %.1f, 64+ %.1f); longest %u "
+           "(fast path cap %u)",
+           (double)srun.runs / frames, (double)srun.hist[0] / frames, (double)srun.hist[1] / frames,
+           (double)srun.hist[2] / frames, (double)srun.hist[3] / frames, (double)srun.hist[4] / frames, srun.longest,
+           (unsigned)NVN_STORE_FAST_RUN_MAX);
+    memset(&srun, 0, sizeof srun);
+}
+/** @brief Commands that took the store-only fast path since the last full one (added to nvn_ab_engaged there, one
+ * atomic add per run of them). */
+static uint64_t store_fast_n;
+
 static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
 {
     bool px = NVN_ATTR_ON() && pump_exact_on();
     PX("pump: scheduler between commands");
+    static int gpu_trace_env = -1;
+    if (__builtin_expect(gpu_trace_env < 0, 0)) {
+        const char *on = getenv("RELIFT_NVN_GPU_TRACE");
+        gpu_trace_env = on && *on && strcmp(on, "0");
+    }
+    bool fast_allowed = !nvn_trace_active && !nvn_trace_watching && !gpu_trace_env && !sync_each_command() &&
+                        op_store_only(e->op) && store_fast_on();
+    unsigned gate = nvn_pump_gate_before(&pump_gate, e->op, fast_allowed);
+    store_run_note(op_store_only(e->op));
+    if (gate & NVN_GATE_FAST) {
+        replay *r = &((vk_run *)user)->r;
+        r->s = s;
+        tm.cmds++;
+        watch_op = e->op;
+        g_exec_ctx = r->c;
+        if (s && e >= s->cmds && e < s->cmds + s->n)
+            nvn_label_command(s, (uint32_t)(e - s->cmds), e->op);
+        if (g_recording)
+            ubo_pay();
+        PX("pump: fast path before the command");
+        int rc = run_cmd(r, e);
+        PX("pump: run_cmd exit (stats, counters)");
+        store_fast_n++;
+        if (g_want_retire)
+            nvn_vk_retire_poll();
+        if (rc == RL_OK && nvn_pool_migrations_due())
+            rc = migrate_between(r);
+        PX("pump: fast path after the command");
+        return rc;
+    }
+    if (store_fast_n) {
+        __atomic_fetch_add(&nvn_ab_engaged, store_fast_n, __ATOMIC_RELAXED);
+        store_fast_n = 0;
+    }
+    if (gate & NVN_GATE_OWED_CHECK) {
+        /* the check the store-only commands since the last recording command skipped, at the same place in the
+         * recording (nothing was recorded since), before this command's ubo_pay as in the original order */
+        replay *r0 = &((vk_run *)user)->r;
+        if (chunk_due_now(RL_OK) && !nvn_vk_chunk_split(r0))
+            return nvn_vk_stop(r0, "the host device failed a chunk submit after a store-only command");
+        PX("pump: owed chunk check");
+    }
     pump_sampling = NVN_ATTR_ON() && !px && !(pump_sample_n++ & 255u) ? 1u + (pump_sample_n >> 8) % PUMP_PIECES : 0u;
     int64_t ps0 = pump_sampling == PP_BEFORE ? now_ns() : 0;
     PUMP_ATTR(PP_YIELD, "pump: yield", nvn_vk_replay_yield());
@@ -13621,6 +13799,7 @@ void nvn_vk_frame_end_reports(double frames, double replay_ms)
         kind_report(frames, replay_ms);
     else
         nvn_draw_phase_report(frames);
+    nvn_vk_store_run_report(frames);
 }
 
 static void present_rate(uint64_t total)
