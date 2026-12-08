@@ -352,6 +352,11 @@ def rust_library(args, tool, env, manifest, name):
         os.chmod(wrapper, 0o755)
         e["CC_" + triple] = wrapper
         e["AR_" + triple] = " ".join(tool.ar)
+    elif tool.target["kind"] == "android":
+        # the NDK's clang for the target, named for cc-rs (the NDK has no <rust triple>-clang)
+        triple = tool.target["rust"].replace("-", "_")
+        e["CC_" + triple] = tool.cc[0]
+        e["AR_" + triple] = tool.ar[0]
     if args.rust_toolchain:
         e["RUSTUP_TOOLCHAIN"] = args.rust_toolchain
     r = run(cmd, env=e)
