@@ -1427,7 +1427,7 @@ static void bring_up(void)
             g.placed_align = hos.vm.host_page;
         g.placed = VK(vkMapMemory2KHR) && VK(vkUnmapMemory2KHR);
     }
-    if (!nvn_vk_staging_new(&g.arenas[0], 64ull << 20)) {
+    if (!nvn_vk_staging_new_gpu(&g.arenas[0], 64ull << 20)) {
         rl_log(RL_LOG_ERROR, "nvn", "cannot allocate the upload arena");
         return;
     }
@@ -2754,7 +2754,7 @@ void nvn_vk_unimport_keep(nvn_import *im, bool keep)
 }
 
 static bool staging_with(staging *s, uint64_t size, bool read, VkBufferUsageFlags extra);
-static bool staging_make(staging *s, uint64_t size, bool read, VkBufferUsageFlags extra);
+static bool staging_make(staging *s, uint64_t size, bool read, bool gpu, VkBufferUsageFlags extra);
 static void staging_destroy(staging *s);
 bool nvn_vk_gpu_buffer(VkBuffer *buf, VkDeviceMemory *memory, uint64_t size)
 {
@@ -2829,6 +2829,41 @@ bool nvn_vk_staging_new(staging *s, uint64_t size)
 bool nvn_vk_readback_new(staging *s, uint64_t size)
 {
     return staging_with(s, size, true, 0);
+}
+
+bool nvn_vk_staging_new_gpu(staging *s, uint64_t size)
+{
+    return staging_make(s, size, false, true, 0);
+}
+
+/**
+ * @brief A memory type for a buffer of size bytes the CPU writes and the device reads, in device-local memory the
+ * host can map (resizable BAR), or -1 where the device has none worth using. The CPU's reads of it (the arena's
+ * speculative-read checks) are uncached there: exact, only slower. On a discrete GPU, host-visible system
+ * memory is read over the bus at every cache miss: the upload arena's constant banks and the pool table, which every
+ * global access of a translated program walks, cost a bus round trip per cold line (Longshot keeps its staging arenas in
+ * VRAM behind a resizable BAR for this). A BAR heap is used only when it is large (a full resizable BAR, at least
+ * 1 GiB) and the buffer is at most 1/16 of it, so a 256 MiB BAR is never exhausted. A device whose only memory is one
+ * device-local heap (integrated, unified memory) gains nothing and keeps its host type.
+ */
+int32_t nvn_vk_gpu_staging_type(const VkPhysicalDeviceMemoryProperties *mp, uint32_t bits, uint64_t size)
+{
+    const VkMemoryPropertyFlags want = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
+                                       VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    bool sysmem = false;
+    for (uint32_t h = 0; h < mp->memoryHeapCount; h++)
+        sysmem |= !(mp->memoryHeaps[h].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT);
+    if (!sysmem)
+        return -1;
+    for (uint32_t i = 0; i < mp->memoryTypeCount; i++) {
+        const VkMemoryType *m = &mp->memoryTypes[i];
+        if (!(bits & (1u << i)) || (m->propertyFlags & want) != want || m->heapIndex >= mp->memoryHeapCount)
+            continue;
+        uint64_t heap = mp->memoryHeaps[m->heapIndex].size;
+        if (heap >= (1ull << 30) && size <= heap / 16)
+            return (int32_t)i;
+    }
+    return -1;
 }
 
 /**
@@ -2968,7 +3003,7 @@ static bool staging_with(staging *s, uint64_t size, bool read, VkBufferUsageFlag
     uint64_t c = pool ? pool_class(size ? size : 4) : 0;
     if (pool && pool_take(s, c, read, size))
         return true;
-    if (!staging_make(s, pool ? c : size, read, extra))
+    if (!staging_make(s, pool ? c : size, read, false, extra))
         return false;
     if (pool) {
         s->size = size;
@@ -2978,7 +3013,7 @@ static bool staging_with(staging *s, uint64_t size, bool read, VkBufferUsageFlag
 }
 
 /** @brief Makes a mapped host-visible buffer of size bytes with the staging usages (host-cached when read). */
-static bool staging_make(staging *s, uint64_t size, bool read, VkBufferUsageFlags extra)
+static bool staging_make(staging *s, uint64_t size, bool read, bool gpu, VkBufferUsageFlags extra)
 {
     memset(s, 0, sizeof *s);
     VkBufferCreateInfo bci = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
@@ -2992,13 +3027,20 @@ static bool staging_make(staging *s, uint64_t size, bool read, VkBufferUsageFlag
     VK(vkGetBufferMemoryRequirements)(g.dev, s->buf, &req);
     const VkMemoryPropertyFlags host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
     int32_t t = read ? nvn_vk_mem_type(req.memoryTypeBits, host | VK_MEMORY_PROPERTY_HOST_CACHED_BIT) : -1;
+    int32_t dev = gpu ? nvn_vk_gpu_staging_type(&g.memprops, req.memoryTypeBits, req.size) : -1;
     if (t < 0)
         t = nvn_vk_mem_type(req.memoryTypeBits, host);
     VkMemoryAllocateInfo mai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
                                  .allocationSize = req.size,
-                                 .memoryTypeIndex = (uint32_t)t };
+                                 .memoryTypeIndex = (uint32_t)(dev >= 0 ? dev : t) };
+    /* A full BAR heap falls back to the host type. */
+    if (dev >= 0 && VK(vkAllocateMemory)(g.dev, &mai, NULL, &s->memory) != VK_SUCCESS) {
+        s->memory = NULL;
+        mai.memoryTypeIndex = (uint32_t)t;
+        dev = -1;
+    }
     void *p = NULL;
-    if (t < 0 || VK(vkAllocateMemory)(g.dev, &mai, NULL, &s->memory) != VK_SUCCESS ||
+    if ((dev < 0 && (t < 0 || VK(vkAllocateMemory)(g.dev, &mai, NULL, &s->memory) != VK_SUCCESS)) ||
         VK(vkBindBufferMemory)(g.dev, s->buf, s->memory, 0) != VK_SUCCESS ||
         VK(vkMapMemory)(g.dev, s->memory, 0, VK_WHOLE_SIZE, 0, &p) != VK_SUCCESS) {
         staging_destroy(s);
@@ -4090,7 +4132,7 @@ static bool slot_done(uint32_t s)
 /** @brief Makes slot s's command buffer, fence, upload arena and per-module state; false when the device refused. */
 static bool make_slot(uint32_t s)
 {
-    if (!g.arenas[s].buf && !nvn_vk_staging_new(&g.arenas[s], 64ull << 20))
+    if (!g.arenas[s].buf && !nvn_vk_staging_new_gpu(&g.arenas[s], 64ull << 20))
         return false;
     return nvn_draw_slot_ready(s);
 }
