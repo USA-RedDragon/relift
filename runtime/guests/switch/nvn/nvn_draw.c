@@ -235,6 +235,11 @@ static bool store_ranges(replay *r, const nvn_module *m, const uint8_t *c0, cons
     for (uint32_t i = 0; n != UINT32_MAX && i < n; i++)
         if (!nvn_gpu_mapped(lo[i], hi[i] - lo[i]))
             unmapped = true;
+    if (n != UINT32_MAX && !unmapped && nvn_span_on()) {
+        for (uint32_t i = 0; i < n; i++)
+            nvn_span_touch(nvn_gpu_guest(lo[i]), hi[i] - lo[i]);
+        nvn_span_store_ranged();
+    }
     if (n == UINT32_MAX || unmapped) {
         static uint32_t told;
         if (nvn_vk_wait_why_on() && told < 60 && c1) {

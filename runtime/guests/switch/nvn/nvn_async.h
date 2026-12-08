@@ -185,6 +185,8 @@ void nvn_span_check_end(void);
 void nvn_span_touch(uint64_t guest, uint64_t size);
 /** @brief On the worker: the replay ran a program reaching memory through the pool table, built stores or bindless. */
 void nvn_span_wide(bool table, bool store, bool bindless);
+/** @brief On the worker: the next program's built-address stores were bounded by its store-range records (and touched). */
+void nvn_span_store_ranged(void);
 /** @brief On the worker: the command the replay runs now (for naming the first touch). */
 void nvn_span_cmd(uint32_t op);
 /** @brief The per-present line of submit counts (named vs wide); called at each present. */
