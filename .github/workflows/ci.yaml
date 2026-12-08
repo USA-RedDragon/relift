@@ -950,8 +950,10 @@ jobs:
       fail-fast: false
       matrix:
         # windows-corpus.sh deals the programs to the parts by name, every
-        # program to exactly one.
-        part: [1/2, 2/2]
+        # program to exactly one. Each lift takes 45 to 80 s on a runner
+        # (cxx twice that), so four parts of 3 to 5 lifts end in about 10
+        # minutes on the slowest runner seen; two parts hit the 15.
+        part: [1/4, 2/4, 3/4, 4/4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

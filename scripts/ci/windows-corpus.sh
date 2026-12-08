@@ -17,7 +17,7 @@
 # Needs: the pinned wine-stable in /opt/wine-stable, Xvfb (xvfb-run), zig, the
 # Vulkan loader, the relift binary (RELIFT) and the lavapipe build of
 # windows-lavapipe.sh.
-# With PART/PARTS (such as 1/2), only the programs dealt to that part, by name
+# With PART/PARTS (such as 1/4), only the programs dealt to that part, by name
 # in order: the lift of each takes about a minute.
 # Usage: [RELIFT=path] windows-corpus.sh [PART/PARTS]
 . "$(dirname "$0")/lib.sh"
