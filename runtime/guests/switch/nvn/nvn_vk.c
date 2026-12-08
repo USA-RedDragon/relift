@@ -11047,8 +11047,20 @@ static int run_cmd(replay *r, const nvn_cmd *e)
     if (attr)
         nvn_attr_begin(kind_attr_name(e->op));
     int rc = run_one(r, e);
-    if (attr)
+    if (attr) {
+        if (kind_of(e->op) == KIND_DRAW && e->op < NVN_CMD_COUNT) {
+            /* The time after the command's last mark, by command: what the marks inside it do not cover. */
+            static const char *rest[NVN_CMD_COUNT];
+            if (!rest[e->op]) {
+                char buf[96];
+                snprintf(buf, sizeof buf, "rest: %s", nvn_cmd_name(e->op) ? nvn_cmd_name(e->op) : "?");
+                rest[e->op] = strdup(buf);
+            }
+            if (rest[e->op])
+                nvn_attr_mark(rest[e->op]);
+        }
         nvn_attr_end();
+    }
     cur_op = op_was;
     nvn_stats_end(e->op, rc, unhandled);
     if (ks.on > 0)
@@ -12085,13 +12097,22 @@ bool nvn_vk_chunk_split(replay *r)
     return ok;
 }
 
-/** @brief Brackets a piece of the pump for the frame attribution (nvn_attr.h). */
-#define PUMP_ATTR(name, stmt)                                                                                          \
+/**
+ * @brief Times a piece of the pump on one command in 256 for the frame attribution (nvn_attr_sample): the pieces run
+ * once per command, so clock reads around every one would cost more than the pieces. The sampled time is not in the
+ * frame's split (it stays in 'replay: pump'); the report scales it by 256 as an estimate.
+ */
+static _Thread_local uint32_t pump_sample_n;
+/** @brief The piece this command times (1..PUMP_PIECES), 0 for none: one piece per sampled command, in turn, so a
+ * sample holds two clock reads and no other piece's (nvn_attr_sample subtracts one read's cost). */
+static _Thread_local uint32_t pump_sampling;
+enum { PP_YIELD = 1, PP_UBO, PP_RETIRE, PP_CHUNK, PP_SPLIT, PP_BEFORE, PP_AFTER, PUMP_PIECES = PP_AFTER };
+#define PUMP_ATTR(piece, name, stmt)                                                                                   \
     do {                                                                                                               \
-        if (NVN_ATTR_ON()) {                                                                                           \
-            nvn_attr_begin(name);                                                                                      \
+        if (__builtin_expect(pump_sampling == (piece), 0)) {                                                          \
+            int64_t pa0_ = now_ns();                                                                                   \
             stmt;                                                                                                      \
-            nvn_attr_end();                                                                                            \
+            nvn_attr_sample(name, now_ns() - pa0_);                                                                    \
         } else {                                                                                                       \
             stmt;                                                                                                      \
         }                                                                                                              \
@@ -12099,7 +12120,9 @@ bool nvn_vk_chunk_split(replay *r)
 
 static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
 {
-    PUMP_ATTR("pump: yield", nvn_vk_replay_yield());
+    pump_sampling = NVN_ATTR_ON() && !(pump_sample_n++ & 255u) ? 1u + (pump_sample_n >> 8) % PUMP_PIECES : 0u;
+    int64_t ps0 = pump_sampling == PP_BEFORE ? now_ns() : 0;
+    PUMP_ATTR(PP_YIELD, "pump: yield", nvn_vk_replay_yield());
     replay *r = &((vk_run *)user)->r;
     r->s = s;
     tm.cmds++;
@@ -12118,8 +12141,14 @@ static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
         nvn_trace_ring_note(r, e);
     bool any_before = g_recording && g_writes.all;
     if (e->op != NVN_CMD_UPDATE_UNIFORM_BUFFER && g_recording)
-        PUMP_ATTR("pump: ubo_pay", ubo_pay());
+        PUMP_ATTR(PP_UBO, "pump: ubo_pay", ubo_pay());
+    if (pump_sampling == PP_BEFORE)
+        nvn_attr_sample("pump: before the command (all)", now_ns() - ps0);
+    uint32_t sampled = pump_sampling;
+    pump_sampling = false;
     int rc = run_cmd(r, e);
+    pump_sampling = sampled;
+    int64_t ps1 = pump_sampling == PP_AFTER ? now_ns() : 0;
     /* A command that made the batch one that may write anywhere ends it: reads of guest memory then wait through this
      * batch only, which the device usually finished by then, not through the work recorded after it.
      * RELIFT_NVN_SPLIT_ANY=0 keeps recording into it. */
@@ -12127,7 +12156,7 @@ static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
         /* a hand-off within the set, as the early one: its mirror readback goes with the set's end or a read */
         g_chunk_submit = true;
         bool ok;
-        PUMP_ATTR("pump: split submit", ok = nvn_vk_submit(r));
+        PUMP_ATTR(PP_SPLIT, "pump: split submit", ok = nvn_vk_submit(r));
         g_chunk_submit = false;
         if (!ok)
             rc = nvn_vk_stop(r, "the host device failed a submit after %s", nvn_cmd_name(e->op));
@@ -12135,9 +12164,9 @@ static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
     if (nvn_trace_active)
         nvn_trace_command(r, e, true);
     if (g_want_retire)
-        PUMP_ATTR("pump: retire poll", nvn_vk_retire_poll());
+        PUMP_ATTR(PP_RETIRE, "pump: retire poll", nvn_vk_retire_poll());
     bool split_failed = false;
-    PUMP_ATTR("pump: chunk split", split_failed = rc == RL_OK && g_recording && chunk_ns() > 0 &&
+    PUMP_ATTR(PP_CHUNK, "pump: chunk split", split_failed = rc == RL_OK && g_recording && chunk_ns() > 0 &&
                                                   nvn_vk_chunk_due(now_ns() - g_batch_t0, open_pass.open && !midpass_on(),
                                                                    open_cs.open, chunk_ns(), device_busy_now()) &&
                                                   !nvn_vk_chunk_split(r));
@@ -12145,6 +12174,9 @@ static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
         rc = nvn_vk_stop(r, "the host device failed a chunk submit after %s", nvn_cmd_name(e->op));
     if (rc == RL_OK && nvn_pool_migrations_due())
         rc = migrate_between(r);
+    if (pump_sampling == PP_AFTER)
+        nvn_attr_sample("pump: after the command (all)", now_ns() - ps1);
+    pump_sampling = 0;
     if (rc == RL_OK && sync_each_command() && !nvn_vk_flush(r)) {
         rl_log(RL_LOG_ERROR, "nvn", "the host device failed after %s; last %s", nvn_cmd_name(e->op), nvn_draw_last());
         if (gpu_trace)
@@ -12154,12 +12186,7 @@ static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
     return rc;
 }
 
-static bool sched_flush(void *user)
-{
-    bool ok;
-    PUMP_ATTR("pump: flush", ok = nvn_vk_flush(&((vk_run *)user)->r));
-    return ok;
-}
+static bool sched_flush(void *user) { return nvn_vk_flush(&((vk_run *)user)->r); }
 
 /** @brief Notes the command the replay reaches in the frame trace's order file (nvn_trace_order). */
 static void sched_note(void *user, const nvn_cmd *e, uint32_t pos, uint32_t value, bool met)

@@ -45,6 +45,9 @@ void nvn_attr_end(void);
 /** @brief Charges the time since the last mark (a phase change, a Vulkan call's end or a mark) to segment (a string
  * literal), inside the current phase: for code already split by marks, such as a draw's phases. */
 void nvn_attr_mark(const char *segment);
+/** @brief Adds ns to the sampled estimate of piece (one call in 256 of a per-command piece; reported times 256, outside
+ * the frame's split). Each call counts one sample. */
+void nvn_attr_sample(const char *piece, int64_t ns);
 /** @brief Ends a present on the attributed thread: the frame since the last one is split and filed under arm (-1: no A/B). */
 void nvn_attr_present(int arm);
 /** @brief Logs the per-present split since the last report, per arm, and rewrites the totals file. */
