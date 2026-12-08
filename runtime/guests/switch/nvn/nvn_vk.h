@@ -1050,8 +1050,11 @@ void nvn_vk_demoted_stats(uint64_t *images, uint64_t *bytes);
 bool nvn_vk_staging_new(staging *s, uint64_t size);
 /** @brief A staging buffer the CPU reads after the device writes it: host-cached memory where the device has it. */
 bool nvn_vk_readback_new(staging *s, uint64_t size);
-/** @brief Notes a draw for finding the scene's camera (nvn_motion.c); replay thread, before the draw is recorded. */
-void nvn_motion_draw(replay *r);
+/**
+ * @brief Notes a draw for finding the scene's camera (nvn_motion.c), with its depth test (on, and its VkCompareOp: a
+ * greater test is reversed depth); replay thread, before the draw is recorded.
+ */
+void nvn_motion_draw(replay *r, bool depth_test, uint32_t vk_compare);
 /** @brief The frame's end for nvn_motion.c: keeps its banks and depth samples, checks, makes its motion field. */
 void nvn_motion_present(replay *r);
 /** @brief A device-local buffer of size bytes with the given usage (storage, index, indirect and transfer ones). */

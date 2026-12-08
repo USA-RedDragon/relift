@@ -8,6 +8,7 @@
 #include <relift/camfind.h>
 
 #include <math.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -47,10 +48,11 @@ static void translate(float x, float y, float z, float m[16])
  * @brief The depth samples of a camera at (cx, cy, 0) looking down -z at a tilted wall z = -6 - k x: depth image
  * values (0 to 1) of the projection p; also its view-projection into vp.
  */
-static void slope(const float p[16], float cx, float cy, double k, float *depth, float vp[16])
+static void slope_at(const float p[16], float ox, float oz, float cx, float cy, double k, bool zero_one, float *depth,
+                     float vp[16])
 {
     float v[16];
-    translate(-cx, -cy, 0, v);
+    translate(-cx - ox, -cy, -oz, v);
     mul(p, v, vp);
     float tx = 1.0f / p[0], ty = 1.0f / p[5];
     for (uint32_t y = 0; y < RL_CAMFIND_H; y++)
@@ -58,12 +60,17 @@ static void slope(const float p[16], float cx, float cy, double k, float *depth,
             double nx = 2 * (x + 0.5) / RL_CAMFIND_W - 1, ny = 1 - 2 * (y + 0.5) / RL_CAMFIND_H;
             double dx = nx * tx, dy = ny * ty, dz = -1;
             double t = (-6 - k * cx) / (dz + k * dx);
-            double wx = cx + t * dx, wy = cy + t * dy, wz = t * dz;
+            double wx = cx + ox + t * dx, wy = cy + t * dy, wz = oz + t * dz;
             double c[4];
             for (int r = 0; r < 4; r++)
                 c[r] = vp[r * 4] * wx + vp[r * 4 + 1] * wy + vp[r * 4 + 2] * wz + vp[r * 4 + 3];
-            depth[y * RL_CAMFIND_W + x] = (float)((c[2] / c[3] + 1) / 2);
+            depth[y * RL_CAMFIND_W + x] = (float)(zero_one ? c[2] / c[3] : (c[2] / c[3] + 1) / 2);
         }
+}
+
+static void slope(const float p[16], float cx, float cy, double k, float *depth, float vp[16])
+{
+    slope_at(p, 0, 0, cx, cy, k, false, depth, vp);
 }
 
 /** @brief slope() at the gentle tilt most checks use. */
@@ -135,4 +142,42 @@ TEST(camfind_holds_a_small_move_over_a_steep_surface)
     printf("    camfind steep surface, camera moved 0.03: view-projection %.3f, still camera %.3f\n", right, still);
     CHECK(right > 0.95);
     CHECK(1 - right <= 0.5 * (1 - still));
+}
+TEST(camfind_takes_a_view_projection_far_from_the_origin)
+{
+    /* Pokemon Scarlet's scene view-projection as its vertex bank 2 holds it (column major, a frame of the overworld):
+     * the camera is about 2,700 units from the world's origin, so the translation column is thousands of times longer
+     * than the others. A singularity bound on the largest element alone took it for singular. */
+    static const float scarlet[16] = { -1.19104f,  -0.10277f, 0.00002f,  -0.43622f, -0.0f,      2.34416f,
+                                       0.00001f,   -0.0995f,  -0.58095f, 0.21069f,  -0.00005f,  0.89432f,
+                                       -199.86775f, 148.33514f, 0.17697f, 2681.9312f };
+    CHECK(rl_camfind_perspective(scarlet, RL_CAMFIND_COLUMN_MAJOR));
+    /* An affine matrix far from the origin is still no perspective. */
+    float m[16];
+    translate(-2000, 150, 2700, m);
+    CHECK(!rl_camfind_perspective(m, 0));
+}
+
+TEST(camfind_holds_reversed_depth_far_from_the_origin)
+{
+    /* A reversed, infinite projection (depth = near / distance: 1 near, 0 far, clip depth 0 to 1, Scarlet's) and a
+     * camera 2,600 units from the origin: the view-projection is found and a still camera is not. */
+    static float d0[RL_CAMFIND_W * RL_CAMFIND_H], d1[RL_CAMFIND_W * RL_CAMFIND_H];
+    float p[16], vp0[16], vp1[16];
+    perspective(1.0f, 16.0f / 9, 0.32f, 1000, p);
+    p[10] = 0;
+    p[11] = 0.32f;
+    CHECK(rl_camfind_perspective(p, 0));
+    slope_at(p, -1000, 2400, 0.0f, 0.0f, 0.3, true, d0, vp0);
+    slope_at(p, -1000, 2400, 0.4f, 0.1f, 0.3, true, d1, vp1);
+    CHECK(rl_camfind_perspective(vp0, 0));
+    const uint32_t f = RL_CAMFIND_Y_UP;
+    double right = rl_camfind_score(vp1, vp0, f, d1, d0, 2e-5f);
+    double still = rl_camfind_score(NULL, NULL, f, d1, d0, 2e-5f);
+    double minus_one = rl_camfind_score(vp1, vp0, f | RL_CAMFIND_DEPTH_MINUS_ONE, d1, d0, 2e-5f);
+    printf("    camfind reversed depth far from the origin: view-projection %.3f, still camera %.3f, -1..1 read %.3f\n",
+           right, still, minus_one);
+    CHECK(right > 0.95);
+    CHECK(still < 0.5);
+    CHECK(minus_one < right);
 }
