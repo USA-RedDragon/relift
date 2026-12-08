@@ -107,3 +107,134 @@ TEST(objmotion_behind_the_camera_is_discarded)
     float mv[2];
     CHECK(!nvn_objmotion_pixel(a, b, 100, 100, false, mv));
 }
+
+
+TEST(objmotion_block_change_needs_four_consecutive_rows)
+{
+    uint8_t a[256], b[256];
+    memset(a, 0, sizeof a);
+    memcpy(b, a, sizeof b);
+    CHECK(!nvn_objmotion_block_changed(a, 256, b, 256));
+    b[2 * 16 + 3] = 1; /* one row: time or wind */
+    CHECK(!nvn_objmotion_block_changed(a, 256, b, 256));
+    b[3 * 16] = 1, b[4 * 16 + 15] = 1; /* three rows in a row */
+    CHECK(!nvn_objmotion_block_changed(a, 256, b, 256));
+    b[9 * 16 + 1] = 1; /* a fourth row, not next to them */
+    CHECK(!nvn_objmotion_block_changed(a, 256, b, 256));
+    b[5 * 16 + 8] = 1; /* rows 2..5: a 4x4 matrix */
+    CHECK(nvn_objmotion_block_changed(a, 256, b, 256));
+    CHECK(nvn_objmotion_block_changed(a, 256, a, 240));
+}
+
+/** @brief One frame of draws: draw d's own bank (slot 3) is banks[d]; returns which draws moved, as bits. */
+static uint32_t frame(uint8_t banks[][128], uint32_t n)
+{
+    uint32_t moved = 0;
+    for (uint32_t d = 0; d < n; d++) {
+        const uint8_t *bank[NVN_UBO_SLOTS] = { NULL };
+        uint32_t len[NVN_UBO_SLOTS] = { 0 };
+        bank[3] = banks[d];
+        len[3] = 128;
+        /* draws 1 and 2 share a key (the same mesh twice): told apart by their place in draw order */
+        uint64_t key = d == 2 ? 0x1111 : 0x1000 + d;
+        if (nvn_objmotion_moved_banks(key, bank, len, NULL, NULL))
+            moved |= 1u << d;
+    }
+    nvn_objmotion_frame_end();
+    return moved;
+}
+
+TEST(objmotion_captures_only_draws_whose_own_banks_changed_a_4x4_block)
+{
+    static uint8_t banks[4][128];
+    memset(banks, 0, sizeof banks);
+    /* the frame before every frame of the test starts clean */
+    nvn_objmotion_frame_end();
+    nvn_objmotion_frame_end();
+    CHECK_EQ(frame(banks, 4), 0u); /* seen first: no move */
+    CHECK_EQ(frame(banks, 4), 0u); /* nothing changed */
+    banks[0][0x20] ^= 1;           /* draw 0: one row (a time value) */
+    banks[1][0x40] ^= 1, banks[1][0x50] ^= 1, banks[1][0x60] ^= 1, banks[1][0x70] ^= 1; /* draw 1: a matrix */
+    CHECK_EQ(frame(banks, 4), 1u << 1);
+    CHECK_EQ(frame(banks, 4), 0u); /* held still again */
+    for (uint32_t r = 0; r < 4; r++)
+        banks[2][0x10 * r + 4] ^= 0x80; /* draw 2, the second draw with draw 1's key */
+    CHECK_EQ(frame(banks, 4), 1u << 2);
+}
+
+/** @brief out = a * b, row major. */
+static void mm(const float a[16], const float b[16], float out[16])
+{
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++)
+            out[4 * r + c] = a[4 * r] * b[c] + a[4 * r + 1] * b[4 + c] + a[4 * r + 2] * b[8 + c] + a[4 * r + 3] * b[12 + c];
+}
+
+static void world(float x, float m[16])
+{
+    memset(m, 0, 16 * sizeof *m);
+    m[0] = m[5] = m[10] = m[15] = 1;
+    m[3] = x, m[7] = 0.5f, m[11] = -3 - x;
+}
+
+/** @brief A camera at (cx, 0, 0) turned by angle a about y: every row of an MVP built on it changes with a. */
+static void camera_turned(float cx, float a, float m[16])
+{
+    float c[16], r[16], x[16], t[16];
+    camera(cx, c);
+    memset(r, 0, sizeof r);
+    r[0] = cosf(a), r[2] = sinf(a), r[5] = 1, r[8] = -sinf(a), r[10] = cosf(a), r[15] = 1;
+    memset(x, 0, sizeof x);
+    x[0] = 1, x[5] = cosf(a), x[6] = -sinf(a), x[9] = sinf(a), x[10] = cosf(a), x[15] = 1;
+    mm(c, r, t);
+    mm(t, x, m);
+}
+
+TEST(objmotion_camera_pan_alone_does_not_move_a_camera_composed_matrix)
+{
+    float cn[16], cp[16], w0[16], w1[16], a[16], b[16];
+    camera_turned(0.4f, 0.2f, cn);
+    camera_turned(0.0f, 0.0f, cp);
+    world(1.0f, w0);
+    world(1.2f, w1);
+    /* MVP = camera * world: the pan changes every element, the object did not move */
+    mm(cn, w0, a);
+    mm(cp, w0, b);
+    CHECK(nvn_objmotion_camera_explains(a, b, cn, cp));
+    /* the object moved as well */
+    mm(cn, w1, a);
+    CHECK(!nvn_objmotion_camera_explains(a, b, cn, cp));
+    /* the transposed layout: world * camera */
+    mm(w0, cn, a);
+    mm(w0, cp, b);
+    CHECK(nvn_objmotion_camera_explains(a, b, cn, cp));
+    /* a matrix that is not camera-composed and changed: not explained */
+    CHECK(!nvn_objmotion_camera_explains(w1, w0, cn, cp));
+
+    /* through the per-draw test: the bank holds the MVP at row 2; the camera pans */
+    static uint8_t bank0[128], bank1[128];
+    memset(bank0, 0, sizeof bank0);
+    const uint8_t *bank[NVN_UBO_SLOTS] = { NULL };
+    uint32_t len[NVN_UBO_SLOTS] = { 0 };
+    len[3] = 128;
+    nvn_objmotion_frame_end();
+    nvn_objmotion_frame_end();
+    mm(cp, w0, b);
+    memcpy(bank0 + 32, b, 64);
+    bank[3] = bank0;
+    CHECK(!nvn_objmotion_moved_banks(0x77, bank, len, cp, cp));
+    nvn_objmotion_frame_end();
+    memcpy(bank1, bank0, sizeof bank1);
+    mm(cn, w0, a);
+    memcpy(bank1 + 32, a, 64);
+    bank[3] = bank1;
+    CHECK(!nvn_objmotion_moved_banks(0x77, bank, len, cn, cp));
+    CHECK(nvn_objmotion_block_changed(bank0, 128, bank1, 128)); /* the pan changed a whole 4x4 */
+    nvn_objmotion_frame_end();
+    mm(cp, w1, b);
+    memcpy(bank0 + 32, b, 64);
+    bank[3] = bank0;
+    CHECK(!nvn_objmotion_camera_explains(b, a, cp, cn));
+    CHECK(memcmp(bank0, bank1, sizeof bank0));
+    CHECK(nvn_objmotion_moved_banks(0x77, bank, len, cp, cn));
+}
