@@ -4442,6 +4442,8 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
                 VK(vkCmdDrawIndexed)(g.cb, count, 1, 0, base, st->inst_base);
             else
                 VK(vkCmdDraw)(g.cb, count, 1, first, st->inst_base);
+            /* RELIFT_GPU_PROFILE_DRAWS: the capture's own time, apart from the game's draws */
+            nvn_gpuprof_draw("objcap", NULL, 0, 0, count);
         }
     }
     if (traced) {
