@@ -1369,6 +1369,45 @@ fn searches_pools(s: &relift_gpu_nv::translate::Shader) -> bool {
     bound(0) && bound(1) && insts(&s.spirv, DECORATE).iter().any(|d| d[2] == 5300) && has_psb(s)
 }
 
+/// The access chains into the pool pieces' descriptor array (set 4
+/// binding 0).
+fn pool_piece_chains(s: &relift_gpu_nv::translate::Shader) -> usize {
+    let decos = insts(&s.spirv, DECORATE);
+    let set4: Vec<u32> = decos
+        .iter()
+        .filter(|d| d[2] == 34 && d[3] == 4)
+        .map(|d| d[1])
+        .collect();
+    let arrays: Vec<u32> = decos
+        .iter()
+        .filter(|d| d[2] == DECO_BINDING && d[3] == 0 && set4.contains(&d[1]))
+        .map(|d| d[1])
+        .collect();
+    insts(&s.spirv, 65)
+        .iter()
+        .filter(|a| arrays.contains(&a[3]))
+        .count()
+}
+
+/// A graphics access no route takes reads the page table first: the
+/// unit's directory word (at the index's first word plus the index's
+/// size), and on a page a piece holds whole it goes through that piece at
+/// the page entry's byte, so it reaches a piece's descriptor twice, once
+/// from the page entry and once from the search of a page it splits.
+#[test]
+fn graphics_accesses_read_the_page_table_before_the_search() {
+    let s = staged(SPH_FRAGMENT, &[ldg(SIZE_S16, 2, 4, 2)], &["S16"]);
+    assert!(searches_pools(&s));
+    assert_eq!(pool_piece_chains(&s), 2);
+    let index_words = relift_gpu_nv::translate::POOL_INDEX_WORDS;
+    let k = insts(&s.spirv, 43)
+        .iter()
+        .find(|c| c.len() == 4 && c[3] == index_words)
+        .map(|c| c[2]);
+    let k = k.expect("the index size constant");
+    assert!(insts(&s.spirv, 128).iter().any(|a| a[3] == k || a[4] == k));
+}
+
 /// Graphics accesses no route takes search the pools in every kind of
 /// access: a load, a sub-word store and an atomic.
 #[test]
@@ -1395,8 +1434,9 @@ fn graphics_slot_misses_search_the_pools() {
 
 /// Where guest memory is mirrored, a graphics store marks its pages on
 /// every path, so one that goes through a slot or pool descriptor is
-/// copied back too: two marks (first and last byte) on each of the pool
-/// and address paths.
+/// copied back too: two marks (first and last byte) on each of the four
+/// paths (the page table's piece, its no-piece address, the search's
+/// piece and its miss's address).
 #[test]
 fn stores_through_slots_and_pools_mark_their_pages() {
     use relift_gpu_nv::translate::{HostProfile, Options};
@@ -1419,7 +1459,7 @@ fn stores_through_slots_and_pools_mark_their_pages() {
     let s = common::translate_with(&p, &o).unwrap_or_else(|e| panic!("{e}"));
     assert!(s.interface.marks_written_pages);
     let marks = spirv_ops(&s.spirv).iter().filter(|&&o| o == 241).count();
-    assert_eq!(marks, 4, "page marks");
+    assert_eq!(marks, 8, "page marks");
 }
 
 /// A store and an atomic through a built address: where guest memory is
@@ -1474,7 +1514,7 @@ fn stores_and_atomics_through_built_addresses_mark_where_memory_is_mirrored() {
             if mirrored {
                 assert!(i.marks_written_pages, "{name}");
                 assert_eq!(i.unmarked_stores, 0, "{name}");
-                assert_eq!(marks, if graphics { 8 } else { 4 }, "{name} page marks");
+                assert_eq!(marks, if graphics { 16 } else { 4 }, "{name} page marks");
             } else {
                 assert!(!i.marks_written_pages, "{name}");
                 let paths = if graphics {

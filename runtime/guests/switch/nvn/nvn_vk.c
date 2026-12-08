@@ -14415,6 +14415,14 @@ static void present_rate(uint64_t total)
             else
                 rl_log(RL_LOG_INFO, "nvn", "pool table: %u pieces of %u pools", pieces, spans);
         }
+        static uint64_t last_words, last_writes;
+        uint64_t words, writes;
+        nvn_pools_page_stats(&words, &writes);
+        if (writes != last_writes)
+            rl_log(RL_LOG_INFO, "nvn", "pool page table: %.1f writes, %.0f words written per present",
+                   (double)(writes - last_writes) / frames, (double)(words - last_words) / frames);
+        last_words = words;
+        last_writes = writes;
     }
     uint64_t exact, exact_armed;
     nvn_watch_exact_pages(&exact, &exact_armed);

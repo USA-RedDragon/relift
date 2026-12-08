@@ -12,7 +12,8 @@ use std::collections::HashMap;
 
 use relift_gpu_nv::program::Program;
 use relift_gpu_nv::translate::{
-    Options, POOL_SET, POOL_TABLE_BINDING, POSCAP_CAPACITY, POSCAP_RECORDS, POSCAP_REMAP_TABLE,
+    Options, POOL_ENTRY_WORDS, POOL_INDEX_WORDS, POOL_PAGE_DIR_MISS, POOL_SET, POOL_TABLE_BINDING,
+    POOL_TABLE_FIRST, POOL_TOP_BITS, POSCAP_CAPACITY, POSCAP_RECORDS, POSCAP_REMAP_TABLE,
     POSCAP_REMAPS, POSCAP_SINK, translate_with as raw_translate_with,
 };
 use relift_gpu_spvi::{Denorm, Env, Memory, Module, Run, io_key};
@@ -146,7 +147,23 @@ const IID: u64 = 0x10_3100;
 const BIID: u64 = 0x10_3200;
 const BANK: u64 = 0x20_0000;
 const DRIVER: u64 = 0x30_0000;
-const POOLS: u64 = 0x40_0000;
+const POOLS: u64 = 0x100_0000;
+
+/// The pool table the runtime writes with no pool imported
+/// (nvn_pool_table_words): no pieces, an index that counts none, and a
+/// page directory whose every unit misses, then the all-zero entry that
+/// answers no piece. A graphics access reads the directory, so the table
+/// must hold all of it, over a MiB, so [`POOLS`] lies above every other
+/// region.
+fn empty_pool_table() -> Vec<u8> {
+    let top = 1u32 << POOL_TOP_BITS;
+    let dir = POOL_TABLE_FIRST + POOL_INDEX_WORDS;
+    let mut w = vec![0u32; (dir + top + POOL_ENTRY_WORDS) as usize];
+    w[1] = top;
+    w[2] = POOL_TABLE_FIRST;
+    w[dir as usize..(dir + top) as usize].fill(POOL_PAGE_DIR_MISS);
+    w.iter().flat_map(|x| x.to_le_bytes()).collect()
+}
 const DATA: u64 = 0x50_0000;
 
 struct Inputs {
@@ -191,7 +208,7 @@ fn run(spv: &[u32], i: &Inputs) -> ([u32; 4], [u32; 4], Memory) {
         (BIID, words(&[0])),
         (BANK, i.bank.clone()),
         (DRIVER, vec![0; 0x1_0000]),
-        (POOLS, vec![0; 0x100]),
+        (POOLS, empty_pool_table()),
     ];
     regions.extend(i.data.iter().cloned());
     let mut io = HashMap::new();

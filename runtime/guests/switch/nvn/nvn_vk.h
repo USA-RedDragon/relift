@@ -135,6 +135,35 @@ static inline uint32_t nvn_slot_binding(uint32_t s) { return NVN_SLOT_BINDING_BA
 #define NVN_POOL_CHUNK_SHIFT 16u
 /** @brief Words of a pool table kept for its index after the pieces. */
 #define NVN_POOL_INDEX_WORDS (1u << 18)
+/**
+ * @brief The translator's POOL_PAGE_SHIFT and its flags: the page table after the index (nvn_pool_pages), read by
+ * every graphics access before the index. A flat table of 64 KiB pages over the 43 bits the index covers would be
+ * 2^27 entries (1 GiB of two-word entries a batch slot), so a directory word per 1 << NVN_POOL_TOP_SHIFT bytes names
+ * a block of page entries, at most NVN_POOL_PAGE_BLOCKS of them; units past that are searched as before.
+ */
+#define NVN_POOL_PAGE_SHIFT 16u
+#define NVN_POOL_PAGE_DIR_SLOW 0u
+#define NVN_POOL_PAGE_DIR_MISS 1u
+#define NVN_POOL_PAGE_SLOW (1u << 31)
+#define NVN_POOL_PAGE_MISS (1u << 30)
+#define NVN_POOL_PAGE_BLOCKS 32u
+/**
+ * @brief A 64 KiB page entry flag: the page is split into 4 KiB sub-pages of NVN_POOL_SUB_WORDS words each, from the
+ * word in the entry's second word: the piece the search finds below the sub-page's split, its descriptor's byte at
+ * the sub-page's first byte, the sub-page byte its hits end at, then the same three for the piece starting at the
+ * split, then the split (4096: none). A sub-page two or more pieces start in is NVN_POOL_PAGE_SLOW.
+ */
+#define NVN_POOL_PAGE_SUB (1u << 29)
+#define NVN_POOL_SUB_SHIFT 12u
+#define NVN_POOL_SUB_WORDS 8u
+/** @brief 64 KiB pages a table can split into sub-pages. */
+#define NVN_POOL_SUB_PAGES 4096u
+/** @brief Page entries of a block: the pages of one directory unit. */
+#define NVN_POOL_PAGES_PER_BLOCK (1u << (NVN_POOL_TOP_SHIFT - NVN_POOL_PAGE_SHIFT))
+/** @brief Words of the page table: the directory, then NVN_POOL_PAGE_BLOCKS blocks of two words a page. */
+#define NVN_POOL_PAGE_WORDS                                                                                     \
+    ((1u << NVN_POOL_TOP_BITS) + NVN_POOL_PAGE_BLOCKS * 2u * NVN_POOL_PAGES_PER_BLOCK +                       \
+     NVN_POOL_SUB_PAGES * NVN_POOL_SUB_WORDS * (1u << (NVN_POOL_PAGE_SHIFT - NVN_POOL_SUB_SHIFT)))
 /** @brief The translator's COMPUTE_BASE_BINDING: binding NVN_COMPUTE_BASE_BINDING + offset / 8 of set 1 is the compute base at c[0] byte offset. */
 #define NVN_COMPUTE_BASE_BINDING 128u
 /** @brief The translator's COMPUTE_BASE_BYTES: compute bases lie below this c[0] byte. */
@@ -2574,6 +2603,8 @@ void nvn_trace_image_gone(const vimg *v);
 typedef struct nvn_pool_piece {
     uint64_t gpu, size, off;
     void *buf;
+    /** @brief The piece's descriptor in the array (table word 3): its place unless nvn_pool_pt_slots kept another. */
+    uint32_t slot;
 } nvn_pool_piece;
 /**
  * @brief The pieces of the n spans sp (at most cap into pc, sorted by address; *dropped those left out): each span cut
@@ -2601,6 +2632,51 @@ uint32_t nvn_pool_table_words(uint32_t *w, const nvn_pool_piece *pc, uint32_t n,
  * the pieces that start at or below GPU address a, and in *counted (when not NULL) the pieces its count-on step read.
  */
 uint32_t nvn_pool_index_lookup(const uint32_t *w, uint64_t a, uint32_t *counted);
+/**
+ * @brief Writes the page table of the n pieces pc (sorted by address) at word dir of w (the directory, then at most
+ * blocks blocks): for each 64 KiB page of a unit some piece overlaps, the search's answer when it is the same for
+ * every address of the page (a piece holding the whole page with the byte of its descriptor the page starts at, or no
+ * piece), else slow. Returns the blocks written.
+ */
+uint32_t nvn_pool_pages(uint32_t *w, const nvn_pool_piece *pc, uint32_t n, uint32_t dir, uint32_t blocks);
+/**
+ * @brief What a page table's writer keeps between writes, so a write after the pools changed rewrites only the pages
+ * whose answer can have changed: the directory it wrote (block number + 2 per unit, else the directory flag), the
+ * sub-page group each page of the blocks holds (+1, 0 none), the free groups and the pieces it was written for.
+ */
+typedef struct nvn_pool_pt {
+    uint32_t dir[1u << NVN_POOL_TOP_BITS], dnew[1u << NVN_POOL_TOP_BITS];
+    uint16_t *sub;
+    uint32_t *free_subs, nfree, subs_next;
+    nvn_pool_piece *prev;
+    uint8_t *mnew, *mold, *used;
+    uint32_t nprev, cap, blocks, dir_at;
+    bool valid;
+} nvn_pool_pt;
+/**
+ * @brief Gives each of the n pieces pc the descriptor slot (below cap) it had in st's last write when a piece of the
+ * same address, size, buffer and offset was there, else a free one, so a page entry (which names the slot) stays
+ * right when other pieces come or go. Without st's state the slots are the pieces' places. Returns the slots in use
+ * (one past the highest).
+ */
+uint32_t nvn_pool_pt_slots(nvn_pool_pt *st, nvn_pool_piece *pc, uint32_t n, uint32_t cap);
+/**
+ * @brief nvn_pool_pages for the table st last wrote: when the units some piece overlaps are the ones of its last write,
+ * it rewrites only the pages from each piece that came or went (by address, size, buffer, offset and slot) to
+ * where the piece's answer ends (the next piece's start, or its own or the piece before's end), else the whole
+ * table. The words written go in *written. Returns the blocks in use.
+ */
+uint32_t nvn_pool_pages_update(nvn_pool_pt *st, uint32_t *w, const nvn_pool_piece *pc, uint32_t n, uint32_t dir,
+                               uint32_t blocks, uint64_t *written);
+/** @brief Frees st's buffers and clears it. */
+void nvn_pool_pt_free(nvn_pool_pt *st);
+/** @brief What the page table answers for an access: a piece's descriptor holds it, no piece holds it, or search. */
+typedef enum { NVN_PAGE_HIT, NVN_PAGE_MISS, NVN_PAGE_SEARCH } nvn_page_answer;
+/**
+ * @brief The translation's page table lookup (gpus/nv translate/mem/pools.rs pool_page) of table w on the CPU, for
+ * GPU address a: on NVN_PAGE_HIT the piece in *piece and the byte of its descriptor in *off.
+ */
+nvn_page_answer nvn_pool_page_lookup(const uint32_t *w, uint64_t a, uint32_t *piece, uint32_t *off);
 /** @brief The pool table's set layout (set NVN_POOL_SET), made once; NULL when the device cannot make it. */
 VkDescriptorSetLayout nvn_pools_layout(void);
 /** @brief An empty set layout, for the set numbers a pipeline layout skips. */
@@ -2612,6 +2688,8 @@ VkDescriptorSetLayout nvn_empty_layout(void);
 VkDescriptorSet nvn_pools_set(uint32_t slot);
 /** @brief The pieces of the pool table as written last, and the spans left out of it (no room), for the log. */
 void nvn_pools_counts(uint32_t *pieces, uint32_t *spans, uint32_t *dropped);
+/** @brief The page table words written (nvn_pool_pages_update) and the table writes, since the start. */
+void nvn_pools_page_stats(uint64_t *words, uint64_t *writes);
 /** @brief Counts a draw into the open render pass, naming the pass by its first fragment program (gpu.profile). */
 void nvn_vk_pass_drew(const char *vs, const char *fs, uint32_t count);
 /**
