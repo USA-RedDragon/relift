@@ -40,6 +40,13 @@ pub use io::mesh::{
     Component, MESH_FIRST_TASK_OFFSET, MeshPath, MeshPipeline, MeshTopology,
     fallback as mesh_fallback, mesh_components,
 };
+pub use io::poscap::{
+    CAPACITY as POSCAP_CAPACITY, FIRST as POSCAP_FIRST, MAX_REMAPS as POSCAP_MAX_REMAPS,
+    PER_INSTANCE as POSCAP_PER_INSTANCE, RECORD_BYTES as POSCAP_RECORD_BYTES,
+    RECORDS as POSCAP_RECORDS, REMAP_BYTES as POSCAP_REMAP_BYTES,
+    REMAP_TABLE as POSCAP_REMAP_TABLE, REMAPS as POSCAP_REMAPS, SINK as POSCAP_SINK,
+    refusal as poscap_refusal,
+};
 pub use io::vtg::{GsInput, Pipeline, TESS_LEVEL_SPEC, TessDomain, TessOutput, TessSpacing};
 pub use io::xfb::{
     Buffer as XfbBuffer, GlslcBuffer as XfbGlslcBuffer, Layout as XfbLayout, PUSH_XFB_SCRATCH,
@@ -141,6 +148,8 @@ pub struct Interface {
     /// The translation captures through memory instead of the host's
     /// transform feedback (see the `io::xfb` module), with this record form.
     pub xfb_memory: Option<XfbMemory>,
+    /// The translation is a position capture variant ([`Options::pos_capture`]).
+    pub pos_capture: bool,
     /// A geometry program running as a compute shader: the rows it stores
     /// for the rasterizer.
     pub gs_compute: Option<io::gscomp::GsOut>,
@@ -396,6 +405,11 @@ pub struct Options {
     /// the record of its vertex too, for a geometry program that runs as
     /// a compute shader after it ([`io::gscomp`]).
     pub vs_stash: bool,
+    /// Translate a vertex program as its position capture variant for
+    /// per-object motion (see [`io::poscap`]): the clip-space position goes
+    /// to a relift-owned record per vertex, guest stores are dropped and
+    /// global reads go through the runtime's remap table.
+    pub pos_capture: bool,
     /// Compute back end: guest task or mesh workgroups to run in one
     /// workgroup, each in its own 32 invocations (1, 2 or 4; 0 takes the
     /// host's [`HostProfile::mesh_slots`]), so that a workgroup fills a host
@@ -465,6 +479,8 @@ pub(crate) struct Ctx {
     pub(crate) gs_compute: bool,
     /// A vertex program that stashes its outputs ([`Options::vs_stash`]).
     pub(crate) vs_stash: bool,
+    /// A vertex program's position capture variant ([`Options::pos_capture`]).
+    pub(crate) pos_capture: bool,
     pub m: Module,
     pub glsl: u32,
     pub stage: Stage,
@@ -1346,6 +1362,7 @@ fn translate_once(p: &Program, o: &Options, split: bool) -> Res<Shader> {
     c.io.mesh.pipe = o.pipeline.mesh.clone();
     io::mesh::prescan(&mut c, o.mesh_compute)?;
     io::vtg::prescan(&mut c, &code.insts)?;
+    io::poscap::prescan(&mut c, &code.insts)?;
     c.denorm_plan(&code.insts);
     c.warp_plan(&code);
     io::mesh::pack_plan(&mut c, &code.insts, o.mesh_slots)?;
@@ -1360,6 +1377,7 @@ fn translate_once(p: &Program, o: &Options, split: bool) -> Res<Shader> {
     c.tcs_prologue()?;
     c.gs_prologue();
     c.position_defaults();
+    c.poscap_defaults();
     let body = c.m.id();
     c.m.emit_void(op::BRANCH, &[body]);
     if c.iface.host.warp == WarpPath::Simt {
@@ -1423,6 +1441,7 @@ impl Ctx {
             host: o.host.clone(),
             gs_compute: stage == Stage::Geometry && (o.gs_compute || !o.host.geometry_shader),
             vs_stash: stage == Stage::Vertex && o.vs_stash,
+            pos_capture: stage == Stage::Vertex && o.pos_capture,
             denorm: denorm::State::default(),
             funcs: Vec::new(),
             clock_vars: None,

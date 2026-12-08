@@ -582,6 +582,10 @@ impl Ctx {
         write: bool,
         op_fn: &mut dyn FnMut(&mut Ctx, u32) -> Vec<u32>,
     ) -> Vec<u32> {
+        if write && self.pos_capture {
+            let p = self.poscap_sink(ty);
+            return op_fn(self, p);
+        }
         let direct = |c: &mut Ctx, op_fn: &mut dyn FnMut(&mut Ctx, u32) -> Vec<u32>| {
             c.trace_raw_access(addr, ty);
             let p = if write {

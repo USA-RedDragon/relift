@@ -54,6 +54,7 @@ use super::Ctx;
 
 pub mod gscomp;
 pub(crate) mod mesh;
+pub mod poscap;
 pub(crate) mod vtg;
 pub mod xfb;
 
@@ -651,7 +652,7 @@ impl Ctx {
         let f = self.f32t();
         let u = self.u32t();
         let gs = self.gs_compute || self.vs_stash;
-        let xfb = self.xfb_memory() || gs;
+        let xfb = self.xfb_memory() || gs || self.pos_capture;
         let v2 = self.m.t_vec(u, 2);
         let first_tasks = self.io.mesh.first_tasks();
         let word_mask = self.word_mask_on();
@@ -1089,6 +1090,7 @@ fn ast(c: &mut Ctx, i: &Inst) -> Res<()> {
         c.store_slot(&slot, u);
         c.xfb_store(off + 4 * k, u);
         c.stash_store(off + 4 * k, u);
+        c.poscap_store(off + 4 * k, u);
     }
     Ok(())
 }
