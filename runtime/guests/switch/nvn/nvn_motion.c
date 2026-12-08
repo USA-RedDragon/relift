@@ -36,6 +36,8 @@
 typedef struct record {
     bool valid;
     uint64_t frame;
+    /** @brief nvn_objmotion_gen while the record was the open frame's (its object motion captures' frame). */
+    uint64_t om_gen;
     /** @brief The scene's render rectangle in its depth image (the viewport of its draws: a game with dynamic
      * resolution draws only part of its targets): origin x, y and size w, h. The depth samples cover it. */
     uint32_t x, y, w, h;
@@ -380,8 +382,10 @@ void nvn_motion_draw(replay *r, bool depth_test, uint32_t vk_compare)
         /* The largest target wins; one as large replaces a pass of too few draws to be the scene. */
         if (area < M.area || (area == M.area && M.draws >= MIN_DRAWS))
             return;
-        if (!M.cur)
+        if (!M.cur) {
             M.cur = &M.rec[M.frames % RECORDS];
+            M.cur->om_gen = nvn_objmotion_gen();
+        }
         M.color = c;
         M.depth = gs->depth.v;
         M.area = area;
@@ -833,7 +837,9 @@ static void field(replay *r, const record *now, const record *before)
     if (!nvn_vk_begin(r))
         return;
     nvn_vk_barrier(g.cb);
+    nvn_objmotion_field_for(now->om_gen);
     rl_fg_capture_camera(&d, (uint64_t)(uintptr_t)g.cb, &in);
+    nvn_objmotion_field_done();
     nvn_vk_barrier(g.cb);
 }
 
@@ -886,6 +892,7 @@ void nvn_motion_present(replay *r)
     M.field_seen = latest;
     M.frames++;
     M.cur = &M.rec[M.frames % RECORDS];
+    M.cur->om_gen = nvn_objmotion_gen();
     M.cur->valid = false;
     M.cur->sampled = false;
     M.in_scene = false;
