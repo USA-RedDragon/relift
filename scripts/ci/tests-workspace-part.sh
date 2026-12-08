@@ -9,18 +9,18 @@
 #   handhelds  guests/gb, gba, n64, nds and sms
 #   gc      guests/gc: the GameCube guest without relift-gc's emitted-C tests
 #   gc-emitted  relift-gc's emitted-C tests alone
-#   wiiu    guests/wiiu: the Wii U guest
+#   wiiu-1/2/3  guests/wiiu: the Wii U guest, its five GX2 frame tests dealt 1/2/2 over three parts
 #   rest    every other crate
 # Every crate is in exactly one part: the others' crates are matched first and
 # rest takes the remainder, so a new crate needs no entry here. With no
 # argument, or all, every part's crates run in one go.
-# Usage: tests-workspace-part.sh [cpus|switch|x86|core|handhelds|gc|gc-emitted|wiiu|rest|all]
+# Usage: tests-workspace-part.sh [cpus|switch|x86|core|handhelds|gc|gc-emitted|wiiu-1|wiiu-2|wiiu-3|rest|all]
 . "$(dirname "$0")/lib.sh"
 
 part=${1:-all}
 case $part in
-  cpus | switch | core | handhelds | gc | gc-emitted | wiiu | rest | x86 | all) ;;
-  *) echo "usage: tests-workspace-part.sh [cpus|switch|core|handhelds|gc|gc-emitted|wiiu|rest|x86|all]" >&2; exit 2 ;;
+  cpus | switch | core | handhelds | gc | gc-emitted | wiiu-1 | wiiu-2 | wiiu-3 | rest | x86 | all) ;;
+  *) echo "usage: tests-workspace-part.sh [cpus|switch|core|handhelds|gc|gc-emitted|wiiu-1|wiiu-2|wiiu-3|rest|x86|all]" >&2; exit 2 ;;
 esac
 
 # part_of RELATIVE-MANIFEST-DIR: the part the crate there belongs to.
@@ -42,7 +42,7 @@ count=0
 while IFS=$'\t' read -r name dir; do
   [ "$name" != relift ] || continue
   count=$((count + 1))
-  [ "$part" = all ] || [ "$(part_of "${dir#"$ROOT"/}")" = "${part%-emitted}" ] || continue
+  [ "$part" = all ] || [ "$(part_of "${dir#"$ROOT"/}")" = "$(echo "$part" | sed -e s/-emitted$// -e s/-[0-9]$//)" ] || continue
   args+=(-p "$name")
 done < <(cargo metadata --no-deps --format-version 1 --locked |
   jq -r '.workspace_members as $m | .packages[] | select(.id as $i | $m | index($i)) | [.name, (.manifest_path | rtrimstr("/Cargo.toml"))] | @tsv')
@@ -50,6 +50,9 @@ done < <(cargo metadata --no-deps --format-version 1 --locked |
 
 case $part in
   gc-emitted) cargo test --locked -p relift-gc --test emitted ;;
+  wiiu-1) cargo test --locked -p relift-wiiu-formats -p relift-wiiu -- --skip the_gx2_triangle_frame_is_cemus --skip the_gx2_gyro_cube_frame_is_cemus --skip the_gx2_cull_frame_is_cemus --skip the_gx2_blend_frame_is_close_to_cemus ;;
+  wiiu-2) cargo test --locked -p relift-wiiu --test run -- --exact the_gx2_triangle_frame_is_cemus the_gx2_gyro_cube_frame_is_cemus ;;
+  wiiu-3) cargo test --locked -p relift-wiiu --test run -- --exact the_gx2_cull_frame_is_cemus the_gx2_blend_frame_is_close_to_cemus ;;
   gc) cargo test --locked -p relift-gc-formats && cargo test --locked -p relift-gc --lib --test discovery --test spike --test trace ;;
   *) cargo test --locked "${args[@]}" ;;
 esac

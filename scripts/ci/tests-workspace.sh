@@ -10,18 +10,18 @@
 #   handhelds  guests/gb, gba, n64, nds and sms: the handheld guests
 #   gc      guests/gc: the GameCube guest without relift-gc's emitted-C tests
 #   gc-emitted  relift-gc's emitted-C tests alone (they compile tens of MB of C: a part of their own)
-#   wiiu    guests/wiiu: the Wii U guest (its GX2 frame tests render on lavapipe)
+#   wiiu-1/2/3  guests/wiiu: the Wii U guest, its five GX2 frame tests (lavapipe) dealt 1/2/2 over three parts
 #   rest    every other crate
 # Every crate is in exactly one part: rest takes what the others do not, so a
 # new crate needs no entry here; the script fails when the parts do not cover
 # the crates exactly once. With no argument, or all, every part runs in one go.
-# Usage: tests-workspace.sh [cpus|switch|core|handhelds|gc|gc-emitted|wiiu|rest|all]
+# Usage: tests-workspace.sh [cpus|switch|core|handhelds|gc|gc-emitted|wiiu-1|wiiu-2|wiiu-3|rest|all]
 . "$(dirname "$0")/lib.sh"
 
 part=${1:-all}
 case $part in
-  cpus | switch | core | handhelds | gc | gc-emitted | wiiu | rest | all) ;;
-  *) echo "usage: tests-workspace.sh [cpus|switch|core|handhelds|gc|gc-emitted|wiiu|rest|all]" >&2; exit 2 ;;
+  cpus | switch | core | handhelds | gc | gc-emitted | wiiu-1 | wiiu-2 | wiiu-3 | rest | all) ;;
+  *) echo "usage: tests-workspace.sh [cpus|switch|core|handhelds|gc|gc-emitted|wiiu-1|wiiu-2|wiiu-3|rest|all]" >&2; exit 2 ;;
 esac
 
 # part_of RELATIVE-MANIFEST-DIR: the part the crate there belongs to, or
@@ -45,7 +45,7 @@ while IFS=$'\t' read -r name dir; do
   p=$(part_of "${dir#"$ROOT"/}")
   seen[$p]=$((${seen[$p]:-0} + 1))
   [ "$p" != elsewhere ] || continue
-  [ "$part" = all ] || [ "$p" = "${part%-emitted}" ] || continue
+  [ "$part" = all ] || [ "$p" = "$(echo "$part" | sed -e s/-emitted$// -e s/-[0-9]$//)" ] || continue
   args+=(-p "$name")
 done < <(cargo metadata --no-deps --format-version 1 --locked |
   jq -r '.workspace_members as $m | .packages[] | select(.id as $i | $m | index($i)) | [.name, (.manifest_path | rtrimstr("/Cargo.toml"))] | @tsv')
@@ -59,6 +59,9 @@ spirv_val=$(spirv_val_dir)
 export PATH="$spirv_val:$PATH" RELIFT_SPIRV_VAL_REQUIRE=1
 case $part in
   gc-emitted) cargo test --locked -p relift-gc --test emitted ;;
+  wiiu-1) cargo test --locked -p relift-wiiu-formats -p relift-wiiu -- --skip the_gx2_triangle_frame_is_cemus --skip the_gx2_gyro_cube_frame_is_cemus --skip the_gx2_cull_frame_is_cemus --skip the_gx2_blend_frame_is_close_to_cemus ;;
+  wiiu-2) cargo test --locked -p relift-wiiu --test run -- --exact the_gx2_triangle_frame_is_cemus the_gx2_gyro_cube_frame_is_cemus ;;
+  wiiu-3) cargo test --locked -p relift-wiiu --test run -- --exact the_gx2_cull_frame_is_cemus the_gx2_blend_frame_is_close_to_cemus ;;
   gc) cargo test --locked -p relift-gc-formats && cargo test --locked -p relift-gc --lib --test discovery --test spike --test trace ;;
   all) cargo test --locked "${args[@]}" ;;
   *) cargo test --locked "${args[@]}" ;;
