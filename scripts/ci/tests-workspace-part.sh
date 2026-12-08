@@ -9,17 +9,18 @@
 #   handhelds  guests/gb, gba, n64, nds and sms
 #   gc      guests/gc: the GameCube guest without relift-gc's emitted-C tests
 #   gc-emitted  relift-gc's emitted-C tests alone
+#   wiiu    guests/wiiu: the Wii U guest
 #   rest    every other crate
 # Every crate is in exactly one part: the others' crates are matched first and
 # rest takes the remainder, so a new crate needs no entry here. With no
 # argument, or all, every part's crates run in one go.
-# Usage: tests-workspace-part.sh [cpus|switch|x86|core|handhelds|gc|gc-emitted|rest|all]
+# Usage: tests-workspace-part.sh [cpus|switch|x86|core|handhelds|gc|gc-emitted|wiiu|rest|all]
 . "$(dirname "$0")/lib.sh"
 
 part=${1:-all}
 case $part in
-  cpus | switch | core | handhelds | gc | gc-emitted | rest | x86 | all) ;;
-  *) echo "usage: tests-workspace-part.sh [cpus|switch|core|handhelds|gc|gc-emitted|rest|x86|all]" >&2; exit 2 ;;
+  cpus | switch | core | handhelds | gc | gc-emitted | wiiu | rest | x86 | all) ;;
+  *) echo "usage: tests-workspace-part.sh [cpus|switch|core|handhelds|gc|gc-emitted|wiiu|rest|x86|all]" >&2; exit 2 ;;
 esac
 
 # part_of RELATIVE-MANIFEST-DIR: the part the crate there belongs to.
@@ -31,6 +32,7 @@ part_of() {
     core/* | override/* | testguest) echo core ;;
     guests/gb/* | guests/gba/* | guests/n64/* | guests/nds/* | guests/sms/*) echo handhelds ;;
     guests/gc/*) echo gc ;;
+    guests/wiiu/*) echo wiiu ;;
     *) echo rest ;;
   esac
 }
