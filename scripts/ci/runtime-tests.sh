@@ -28,7 +28,7 @@ if want default; then
 make -C runtime ${flipperc[@]+"${flipperc[@]}"} test CC=clang
 # The same Switch tests with no Vulkan loader, as on a hosted runner without a GPU stack: a test that needs a
 # host device must skip, not stop on a worker (a host with a device or MoltenVK hides that).
-RELIFT_VIDEO=headless RELIFT_REPORT_DIR="$PWD/runtime/build/host/reports" \
+env -u RELIFT_VK_REQUIRE RELIFT_VIDEO=headless RELIFT_REPORT_DIR="$PWD/runtime/build/host/reports" \
   RELIFT_VULKAN_LIBRARY=/nonexistent/libvulkan runtime/build/host/switch_tests nvn_
 # The desktop host backends against SDL3 and opus: the installed packages, or the pinned release headers.
 if pkg-config --exists sdl3 opus 2>/dev/null; then
