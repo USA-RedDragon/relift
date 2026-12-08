@@ -95,6 +95,8 @@ typedef struct nvn_module {
     bool plain_stores_guest;
     /** @brief Its translation reads texture handles from registers (NVN_IFACE_REGISTER_HANDLES). */
     bool register_handles;
+    /** @brief Its register handles all come from NVN_IFACE_HANDLE_LOAD records (or bank sources): none untraced. */
+    bool handles_traced;
     /** @brief Output locations the program declares (a vertex program's varyings). */
     uint32_t outputs;
     /** @brief The program writes the Layer or the ViewportIndex built-in (a geometry program's layered output). */

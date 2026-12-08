@@ -2624,6 +2624,216 @@ static int stop_no_targets(replay *r)
                        st->rasterizer_discard);
 }
 
+/** @brief Exact registered sync counts (RELIFT_NVN_KIND_STATS-free): draws by named ids, fallbacks by why, ids named. */
+static struct {
+    uint64_t named, ids, untraced, unresolved, pending, at;
+} hl;
+
+/** @brief Most values one handle-load op set holds; more falls back to the full sweep. */
+#define HL_SET 16u
+/** @brief Most ids one draw names through its handle loads. */
+#define HL_IDS 256u
+
+/** @brief The word of bank b of stage s at byte off for a handle-load offset; false when it cannot be read exactly. */
+static bool hl_bank_word(replay *r, uint32_t s, uint32_t b, uint32_t off, uint32_t *out)
+{
+    nvn_gfx *st = r->st;
+    if (off % 4)
+        return false;
+    if (b == 2 && s < NVN_STAGE_COMPUTE) {
+        if (off + 4 > NVN_BANK2_BYTES)
+            return false;
+        memcpy(out, st->bank2[s] + off, 4);
+        return true;
+    }
+    if (b < 3 || b >= 3 + NVN_UBO_SLOTS)
+        return false;
+    uint64_t addr = st->ubo[s][b - 3].addr, size = st->ubo[s][b - 3].size;
+    if (!addr || off + 4 > size || !nvn_gpu_mapped(addr + off, 4))
+        return false;
+    if (!nvn_vk_sync_uniforms(r))
+        return false;
+    if (nvn_vk_unsettled(nvn_gpu_guest(addr + off), 4))
+        return false;
+    memcpy(out, nvn_rd("handle load bank word", r->mem, nvn_gpu_guest(addr + off), 4), 4);
+    return true;
+}
+
+/**
+ * @brief The texture ids m's register handles may name at this draw of stage s (NVN_IFACE_HANDLE_LOAD records): each
+ * load's offset evaluated over the stage's banks as a set of values, and the words there in its storage slot. 0 when
+ * some load cannot be evaluated exactly (an unknown op, too many values, an unbound or short slot, a word work recorded
+ * or in flight may still write), with *why set (1 not evaluated, 2 slot unreadable, 3 a GPU write pending): the caller
+ * then sweeps every registered texture. ids holds HL_IDS (256).
+ */
+uint32_t nvn_draw_handle_load_ids(replay *r, const module *m, uint32_t s, uint32_t *ids, int *why)
+{
+    uint32_t stack[8][HL_SET], depth[8], sp = 0, n = 0;
+    *why = 1;
+    for (uint32_t i = 0; i < m->nrecs; i++) {
+        const nvn_iface_rec *h = &m->recs[i];
+        if (h->kind != NVN_IFACE_HANDLE_LOAD)
+            continue;
+        uint32_t slot = h->bank, nops = h->offset;
+        if (i + nops >= m->nrecs || slot >= NVN_STORAGE_SLOTS)
+            return 0;
+        sp = 0;
+        for (uint32_t k = 1; k <= nops; k++) {
+            const nvn_iface_rec *o = &m->recs[i + k];
+            if (o->kind != NVN_IFACE_HANDLE_OP)
+                return 0;
+            uint32_t a = o->offset, b = o->spec;
+            switch (o->bank) {
+            case NVN_HOP_IMM:
+            case NVN_HOP_CBUF: {
+                if (sp == 8)
+                    return 0;
+                uint32_t v = a;
+                if (o->bank == NVN_HOP_CBUF && !hl_bank_word(r, s, a, b, &v))
+                    return 0;
+                stack[sp][0] = v;
+                depth[sp++] = 1;
+                break;
+            }
+            case NVN_HOP_NEG:
+            case NVN_HOP_SHL:
+                if (sp < 1 || (o->bank == NVN_HOP_SHL && a >= 32))
+                    return 0;
+                for (uint32_t x = 0; x < depth[sp - 1]; x++)
+                    stack[sp - 1][x] = o->bank == NVN_HOP_NEG ? 0u - stack[sp - 1][x] : stack[sp - 1][x] << a;
+                break;
+            case NVN_HOP_ADD:
+            case NVN_HOP_MUL: {
+                if (sp < 2 || depth[sp - 2] * depth[sp - 1] > HL_SET)
+                    return 0;
+                uint32_t res[HL_SET], nr = 0;
+                for (uint32_t x = 0; x < depth[sp - 2]; x++)
+                    for (uint32_t y = 0; y < depth[sp - 1]; y++)
+                        res[nr++] = o->bank == NVN_HOP_ADD ? stack[sp - 2][x] + stack[sp - 1][y]
+                                                           : stack[sp - 2][x] * stack[sp - 1][y];
+                sp--;
+                memcpy(stack[sp - 1], res, nr * 4);
+                depth[sp - 1] = nr;
+                break;
+            }
+            case NVN_HOP_LOP3: {
+                if (sp < 3 || depth[sp - 3] * depth[sp - 2] * depth[sp - 1] > HL_SET)
+                    return 0;
+                uint32_t res[HL_SET], nr = 0;
+                for (uint32_t x = 0; x < depth[sp - 3]; x++)
+                    for (uint32_t y = 0; y < depth[sp - 2]; y++)
+                        for (uint32_t z = 0; z < depth[sp - 1]; z++) {
+                            uint32_t va = stack[sp - 3][x], vb = stack[sp - 2][y], vc = stack[sp - 1][z], v = 0;
+                            for (uint32_t bit = 0; bit < 32; bit++) {
+                                uint32_t idx = (va >> bit & 1) << 2 | (vb >> bit & 1) << 1 | (vc >> bit & 1);
+                                v |= (a >> idx & 1u) << bit;
+                            }
+                            res[nr++] = v;
+                        }
+                sp -= 2;
+                memcpy(stack[sp - 1], res, nr * 4);
+                depth[sp - 1] = nr;
+                break;
+            }
+            case NVN_HOP_UNION: {
+                if (a < 1 || sp < a)
+                    return 0;
+                uint32_t res[HL_SET], nr = 0;
+                for (uint32_t e = sp - a; e < sp; e++)
+                    for (uint32_t x = 0; x < depth[e]; x++) {
+                        bool dup = false;
+                        for (uint32_t y = 0; y < nr && !dup; y++)
+                            dup = res[y] == stack[e][x];
+                        if (dup)
+                            continue;
+                        if (nr == HL_SET)
+                            return 0;
+                        res[nr++] = stack[e][x];
+                    }
+                sp -= a - 1;
+                memcpy(stack[sp - 1], res, nr * 4);
+                depth[sp - 1] = nr;
+                break;
+            }
+            default:
+                return 0;
+            }
+        }
+        if (sp != 1)
+            return 0;
+        uint64_t base = r->st->gstorage[s][slot].addr, size = r->st->gstorage[s][slot].size;
+        *why = 2;
+        for (uint32_t x = 0; x < depth[0]; x++) {
+            uint64_t off = stack[0][x];
+            if (!base || off + 4 > size || !nvn_gpu_mapped(base + off, 4))
+                return 0;
+            if (nvn_vk_unsettled(nvn_gpu_guest(base + off), 4)) {
+                *why = 3;
+                return 0;
+            }
+            uint32_t w;
+            memcpy(&w, nvn_rd("texture handle load", r->mem, nvn_gpu_guest(base + off), 4), 4);
+            if (n == HL_IDS)
+                return 0;
+            ids[n++] = w & 0xfffffu;
+        }
+        *why = 1;
+        i += nops;
+    }
+    *why = n ? 0 : 1;
+    return n;
+}
+
+/**
+ * @brief The registered sync of a draw whose stage s program m reads handles from registers: by the ids its handle
+ * loads name when it has them all (exact), else the sweep of every registered texture.
+ */
+static int sync_register_handles(replay *r, const module *m, uint32_t s)
+{
+    if (m->handles_traced && s < NVN_STAGE_COMPUTE) {
+        uint32_t ids[HL_IDS];
+        int why;
+        uint32_t n = nvn_draw_handle_load_ids(r, m, s, ids, &why);
+        if (n) {
+            hl.named++;
+            hl.ids += n;
+            return nvn_texset_sync_named(r, ids, n);
+        }
+        hl.unresolved += why != 3;
+        hl.pending += why == 3;
+    } else {
+        hl.untraced++;
+    }
+    return nvn_texset_sync_registered(r);
+}
+
+/**
+ * @brief RELIFT_NVN_HANDLE_STATS=1: every 600 presents logs the registered syncs by path and the image upload MiB per
+ * present.
+ */
+static void handle_load_report(void)
+{
+    static int on = -1;
+    static uint64_t bytes_at;
+    if (on < 0) {
+        const char *v = getenv("RELIFT_NVN_HANDLE_STATS");
+        on = v && *v && strcmp(v, "0") != 0;
+    }
+    if (on <= 0 || g.presents < hl.at + 600)
+        return;
+    uint64_t n = g.presents - hl.at;
+    hl.at = g.presents;
+    rl_log(RL_LOG_INFO, "nvn",
+           "register handle syncs: %llu exact (%.1f ids each, %llu refreshes so far); full sweeps by %llu untraced, "
+           "%llu unresolved, %llu pending GPU write; image uploads %.2f MiB per present",
+           (unsigned long long)hl.named, hl.named ? (double)hl.ids / (double)hl.named : 0.0,
+           (unsigned long long)nvn_texset_named_refreshes(), (unsigned long long)hl.untraced,
+           (unsigned long long)hl.unresolved, (unsigned long long)hl.pending,
+           (double)(nvn_vk_image_upload_bytes - bytes_at) / 1048576.0 / (double)n);
+    bytes_at = nvn_vk_image_upload_bytes;
+    hl.named = hl.ids = hl.untraced = hl.unresolved = hl.pending = 0;
+}
+
 static void dynamic_state(replay *r, VkRect2D area)
 {
     nvn_gfx *st = r->st;
@@ -3189,7 +3399,8 @@ static int prepare_stage(replay *r, pipe_key *k, module **mods, uint32_t s, uint
     if (mods[s]->other_sets)
         return nvn_vk_stop(r, "program %s uses a guest memory set, which draws do not bind yet", mods[s]->key);
     if (mods[s]->register_handles) {
-        int src = nvn_texset_sync_registered(r);
+        handle_load_report();
+        int src = sync_register_handles(r, mods[s], s);
         if (src != RL_OK)
             return src;
     }

@@ -311,6 +311,18 @@ pub const RECORD_GS_COMPUTE: u32 = 21;
 /// `PUSH_WORD_MASK`). Absent when one writes less than a word.
 pub const RECORD_WORD_MASK: u32 = 21;
 
+/// Record kind: a texture handle in a register is loaded from the word of
+/// storage buffer slot `bank` (second field) of the program's stage at
+/// the offset the next `offset` (third field) [`RECORD_HANDLE_OP`]
+/// records compute (`Interface::handle_loads`).
+pub const RECORD_HANDLE_LOAD: u32 = 40;
+/// Record kind: one op of a [`RECORD_HANDLE_LOAD`] offset: code, a, b
+/// (the translator's `HOP_*`).
+pub const RECORD_HANDLE_OP: u32 = 41;
+/// Record kind: some texture handle in a register comes from a source no
+/// record names (`Interface::handle_untraced`).
+pub const RECORD_HANDLE_UNTRACED: u32 = 42;
+
 /// The transform feedback layout of each program the scan's xfb JSON names
 /// (empty for none), as the driver programs it ([`XfbLayout::from_glslc`]).
 fn xfb_layouts(json: &[u8]) -> Result<HashMap<[u8; 32], XfbLayout>, BoxError> {
@@ -1122,6 +1134,15 @@ pub fn records(i: &Interface) -> Vec<[u32; 4]> {
     }
     if i.register_handles {
         recs.push([RECORD_REGISTER_HANDLES, 0, 0, 0]);
+    }
+    if i.register_handles && i.handle_untraced {
+        recs.push([RECORD_HANDLE_UNTRACED, 0, 0, 0]);
+    }
+    for l in &i.handle_loads {
+        recs.push([RECORD_HANDLE_LOAD, l.slot, l.ops.len() as u32, 0]);
+        for o in &l.ops {
+            recs.push([RECORD_HANDLE_OP, o[0], o[1], o[2]]);
+        }
     }
     for h in &i.handle_sources {
         recs.push([RECORD_HANDLE_SOURCE, h.bank, h.offset, u32::from(h.indexed)]);

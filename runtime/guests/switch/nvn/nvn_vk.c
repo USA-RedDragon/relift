@@ -241,6 +241,8 @@ static bool ab_names(const char *name)
 /** @brief Things the A/B's setting did, counted by its code (the CSV's engaged column, per present). */
 uint64_t nvn_ab_engaged;
 
+uint64_t nvn_vk_image_upload_bytes;
+
 int nvn_flag(const char *name, int *cache, int8_t *is_ab)
 {
     if (__builtin_expect(*cache < 0, 0)) {
@@ -7064,6 +7066,7 @@ static bool upload(replay *r, vimg *v, tx_cause cause)
     ppc.upload_ns += (uint64_t)(now_ns() - t0);
     ppc.uploads++;
     ppc.upload_bytes += v->d.size;
+    nvn_vk_image_upload_bytes += v->d.size;
     rl_gpumem_count(RL_GPUMEM_UPLOAD_BYTES, v->d.size);
     if (ok && nvn_flash_on()) {
         nvn_trace_note("upload", "\"storage\":\"0x%llx\",\"format\":%u,\"width\":%u,\"height\":%u,\"size\":%llu,\"hash\":\"%016llx\",\"path\":\"%s\",\"alias\":%d,\"written\":%llu,\"cause\":\"%s\"",

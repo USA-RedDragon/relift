@@ -1332,6 +1332,83 @@ TEST(nvn_the_dirty_sweep_revisits_only_a_texture_the_cpu_wrote)
     CHECK(nvn_vk_flush(&r));
 }
 
+/**
+ * The exact registered sync (nvn_texset_sync_named) refreshes the ids a draw's handle loads name and no other; an id
+ * the CPU writes again after its refresh in the same present is refreshed again by the next draw naming it, and one
+ * with no write since is not.
+ */
+TEST(nvn_the_named_sync_refreshes_the_named_texture_not_another)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up || !nvn_texset_layout())
+        return;
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x80000 + hp - 1) / hp * hp, size = 64 * hp, pool = heap + 0x300;
+    uint8_t *m = t_mem();
+    CHECK(nvn_pool_make(pool, at, size, 0));
+    nvn_tex_desc da = { .target = 1, .format = 37, .width = 64, .height = 64, .depth = 1, .levels = 1, .flags = 1u << 4,
+                        .stride = 256, .pool = pool, .offset = 0 };
+    nvn_tex_desc db = da;
+    db.offset = 16 * hp;
+    CHECK(nvn_tex_layout(&da));
+    CHECK(nvn_tex_layout(&db));
+    const uint64_t ta = heap + 0x400, tb = heap + 0x500;
+    CHECK(nvn_texture_record(ta, &da, NULL));
+    CHECK(nvn_texture_record(tb, &db, NULL));
+    static nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    r.st = &st;
+    c->x[3] = 0;
+    c->x[1] = 61;
+    c->x[2] = ta;
+    nvnh_nvnTexturePoolRegisterTexture(c, m);
+    c->x[1] = 62;
+    c->x[2] = tb;
+    nvnh_nvnTexturePoolRegisterTexture(c, m);
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    CHECK(nvn_vk_flush(&r));
+    /* both written; a draw naming 61 uploads 61 only: 62 still has its change, which a draw naming it takes */
+    m[at + 100] ^= 0x5a;
+    m[at + 16 * hp + 100] ^= 0x33;
+    g.presents++;
+    const uint32_t a61 = 61, a62 = 62;
+    uint64_t u0 = nvn_vk_uploads(), n0 = nvn_texset_named_refreshes();
+    CHECK_EQ(nvn_texset_sync_named(&r, &a61, 1), RL_OK);
+    uint64_t u1 = nvn_vk_uploads();
+    CHECK(u1 > u0);
+    CHECK_EQ(nvn_texset_named_refreshes() - n0, 1u);
+    CHECK_EQ(nvn_texset_sync_named(&r, &a62, 1), RL_OK);
+    uint64_t u2 = nvn_vk_uploads();
+    CHECK(u2 > u1);
+    /* nothing written since: a second draw naming 61 in this present does nothing */
+    n0 = nvn_texset_named_refreshes();
+    CHECK_EQ(nvn_texset_sync_named(&r, &a61, 1), RL_OK);
+    CHECK_EQ(nvn_texset_named_refreshes(), n0);
+    CHECK_EQ(nvn_vk_uploads(), u2);
+    /* the CPU writes 61 again mid-present: the next draw naming it visits it again (nvn_vk_refresh decides, as for a
+     * bound texture), and the next present's draw naming it uploads the new bytes */
+    m[at + 200] ^= 0x11;
+    CHECK_EQ(nvn_texset_sync_named(&r, &a61, 1), RL_OK);
+    CHECK_EQ(nvn_texset_named_refreshes() - n0, 1u);
+    g.presents++;
+    uint64_t u3 = nvn_vk_uploads();
+    CHECK_EQ(nvn_texset_sync_named(&r, &a61, 1), RL_OK);
+    CHECK(nvn_vk_uploads() > u3);
+    /* exactness: the full sweep finds nothing left to upload for either */
+    g.presents++;
+    u3 = nvn_vk_uploads();
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    CHECK_EQ(nvn_vk_uploads(), u3);
+    CHECK(nvn_vk_flush(&r));
+}
+
 TEST(nvn_the_narrowed_sweep_finds_nothing_a_full_sweep_would_change)
 {
     rl_ctx *c = t_boot(NULL);

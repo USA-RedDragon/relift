@@ -302,6 +302,8 @@ pub(crate) struct Prep {
     umovs: Vec<Option<(u8, u8)>>,
     /// The uniform register and constant of each unguarded `UMOV URd, imm`.
     uimms: Vec<Option<(u8, i64)>>,
+    /// The program's instructions, for [`Prep::handle_loads`].
+    insts: Vec<Inst>,
     /// The destination and source of each unguarded `UMOV URd, URs` (see
     /// [`Prep::ubase`]).
     ucopies: Vec<Option<(u8, u8)>>,
@@ -852,6 +854,7 @@ impl Prep {
             base_words: insts.iter().map(base_word).collect(),
             umovs: insts.iter().map(umov).collect(),
             uimms: insts.iter().map(uimm).collect(),
+            insts: insts.clone(),
             ucopies: insts.iter().map(ucopy).collect(),
             guards: insts.iter().map(guard_of).collect(),
             umads: insts.iter().map(umad).collect(),
@@ -1504,7 +1507,13 @@ fn note_register_handle(c: &mut Ctx, r: Option<u8>, uniform: bool) {
     let k = (c.pc / 16) as usize;
     match r.and_then(|r| c.tex.handle_sources(k, r, uniform)) {
         Some(found) => c.iface.handle_sources.extend(found),
-        None => c.iface.register_handles = true,
+        None => {
+            c.iface.register_handles = true;
+            match r.and_then(|r| c.tex.handle_loads(k, r, uniform, c.stage)) {
+                Some(found) => c.iface.handle_loads.extend(found),
+                None => c.iface.handle_untraced = true,
+            }
+        }
     }
 }
 
@@ -3173,4 +3182,372 @@ fn surface(c: &mut Ctx, i: &Inst) -> Res<()> {
         c.store_reg(rd, r);
     }
     Ok(())
+}
+
+/// A texture handle loaded from guest memory: the 32-bit word at the
+/// offset [`HandleLoad::ops`] computes past the base of storage buffer slot
+/// [`HandleLoad::slot`] of the program's stage. The ops are a postfix
+/// program over sets of 32-bit values (see the `HOP_*` codes), each
+/// `[code, a, b]`; a set stands for every value the offset may have.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct HandleLoad {
+    pub slot: u32,
+    pub ops: Vec<[u32; 3]>,
+}
+
+/// Pushes the constant `a`.
+pub const HOP_IMM: u32 = 0;
+/// Pushes the word of constant bank `a` at byte `b`.
+pub const HOP_CBUF: u32 = 1;
+/// Pops c, b, a; pushes LOP3 with truth table `a` (bit `x<<2|y<<1|z`).
+pub const HOP_LOP3: u32 = 2;
+/// Pops two values; pushes their sum (mod 2^32).
+pub const HOP_ADD: u32 = 3;
+/// Pops one; pushes its negation (mod 2^32).
+pub const HOP_NEG: u32 = 4;
+/// Pops one; pushes it shifted left by `a` (below 32).
+pub const HOP_SHL: u32 = 5;
+/// Pops two; pushes their product (mod 2^32).
+pub const HOP_MUL: u32 = 6;
+/// Pops `a` sets; pushes their union.
+pub const HOP_UNION: u32 = 7;
+
+/// Most ops of one [`HandleLoad`] offset; more is untraced.
+const HANDLE_OPS: usize = 96;
+
+impl Prep {
+    /// Writers of `r` (a uniform register with `uniform`) that may reach
+    /// instruction `k`, walking past guarded ones. `None` when a path
+    /// reaches the program's entry or the control flow is not followed.
+    fn writers_of(&self, k: usize, r: u8, uniform: bool) -> Option<Vec<usize>> {
+        let preds = self.preds.as_ref()?;
+        let names = |j: usize| {
+            if uniform {
+                self.uwrites[j].contains(&r)
+            } else {
+                self.writes[j].contains(&r)
+            }
+        };
+        let mut seen = vec![false; preds.len()];
+        let mut todo = vec![k];
+        let mut out = Vec::new();
+        while let Some(at) = todo.pop() {
+            if preds[at].is_empty() {
+                return None;
+            }
+            for &j in &preds[at] {
+                if std::mem::replace(&mut seen[j], true) {
+                    continue;
+                }
+                if !names(j) {
+                    todo.push(j);
+                    continue;
+                }
+                out.push(j);
+                if self.insts[j].guard.is_some() {
+                    todo.push(j);
+                }
+            }
+        }
+        out.sort_unstable();
+        Some(out)
+    }
+
+    /// The loads from guest memory the handle in `r` (uniform with
+    /// `uniform`) before instruction `k` comes from, following register
+    /// copies; `None` when any source is something else.
+    pub(crate) fn handle_loads(
+        &self,
+        k: usize,
+        r: u8,
+        uniform: bool,
+        stage: Stage,
+    ) -> Option<Vec<HandleLoad>> {
+        let mut out = Vec::new();
+        self.handle_loads_in(k, r, uniform, stage, &mut out, 0)?;
+        out.sort();
+        out.dedup();
+        Some(out)
+    }
+
+    fn handle_loads_in(
+        &self,
+        k: usize,
+        r: u8,
+        uniform: bool,
+        stage: Stage,
+        out: &mut Vec<HandleLoad>,
+        depth: u32,
+    ) -> Option<()> {
+        if depth > 8 || (uniform && r == 63) || (!uniform && r == 255) {
+            return None;
+        }
+        for j in self.writers_of(k, r, uniform)? {
+            let i = &self.insts[j];
+            let src = |o: Option<&Operand>| match o {
+                Some(Operand::Reg(s, m)) if !m.neg && !m.not && !m.abs => Some((*s, false)),
+                Some(Operand::UReg(s, m)) if !m.neg && !m.not && !m.abs => Some((*s, true)),
+                _ => None,
+            };
+            let dst_ok = match i.ops.first() {
+                Some(Operand::Reg(d, _)) => !uniform && *d == r,
+                Some(Operand::UReg(d, _)) => uniform && *d == r,
+                _ => false,
+            };
+            match i.mnemonic {
+                "R2UR" | "UMOV" | "MOV"
+                    if dst_ok && i.ops.len() == 2
+                        || (i.mnemonic == "MOV"
+                            && dst_ok
+                            && i.ops.len() == 3
+                            && imm_of(&i.ops[2]) == Some(0xf)) =>
+                {
+                    let (s, u) = src(i.ops.get(1))?;
+                    self.handle_loads_in(j, s, u, stage, out, depth + 1)?;
+                }
+                "LDG" if !uniform => {
+                    let Some(Operand::Reg(d, _)) = i.ops.first() else {
+                        return None;
+                    };
+                    let mut words = 1u8;
+                    for m in &i.mods {
+                        match *m {
+                            "64" => words = 2,
+                            "128" => words = 4,
+                            "U8" | "S8" | "U16" | "S16" => return None,
+                            _ => {}
+                        }
+                    }
+                    if r < *d || r - *d >= words {
+                        return None;
+                    }
+                    let Some(Operand::Sym(s)) = i.ops.get(1) else {
+                        return None;
+                    };
+                    let a = super::mem::parse_addr(s, true).ok()?;
+                    let u = a.ureg?;
+                    if a.shift != 0 {
+                        return None;
+                    }
+                    // The base: the pair a ULDC.64 loads from a slot row of c[0].
+                    let ws = self.writers_of(j, u, true)?;
+                    let [w] = ws.as_slice() else { return None };
+                    if !self.uwrites[*w].contains(&(u + 1)) || self.insts[*w].guard.is_some() {
+                        return None;
+                    }
+                    let l = self.loads[*w]?;
+                    if !l.uniform
+                        || l.bank != 0
+                        || l.indexed
+                        || l.dst != u
+                        || l.words != 2
+                        || l.offset % 16 != 0
+                    {
+                        return None;
+                    }
+                    let first = super::mem::slots::slot_row(stage)?;
+                    let row = u32::try_from(l.offset / 16).ok()?;
+                    if !(first..first + super::mem::slots::STORAGE_SLOTS).contains(&row) {
+                        return None;
+                    }
+                    let add = a.offset + 4 * i64::from(r - *d);
+                    let mut ops = Vec::new();
+                    match a.reg {
+                        Some((rr, false)) => {
+                            self.int_value(j, rr, false, &mut ops, 0)?;
+                            ops.push([HOP_IMM, add as u32, 0]);
+                            ops.push([HOP_ADD, 0, 0]);
+                        }
+                        None => ops.push([HOP_IMM, add as u32, 0]),
+                        _ => return None,
+                    }
+                    if ops.len() > HANDLE_OPS {
+                        return None;
+                    }
+                    out.push(HandleLoad {
+                        slot: row - first,
+                        ops,
+                    });
+                }
+                _ => return None,
+            }
+        }
+        Some(())
+    }
+
+    /// Pushes the ops of the values `r` (uniform with `uniform`) may hold
+    /// before instruction `k`; `None` for a value made by anything but
+    /// constant bank words, constants and the integer ops the `HOP_*`
+    /// codes have.
+    fn int_value(
+        &self,
+        k: usize,
+        r: u8,
+        uniform: bool,
+        ops: &mut Vec<[u32; 3]>,
+        depth: u32,
+    ) -> Option<()> {
+        if (uniform && r == 63) || (!uniform && r == 255) {
+            ops.push([HOP_IMM, 0, 0]);
+            return Some(());
+        }
+        if depth > 12 || ops.len() > HANDLE_OPS {
+            return None;
+        }
+        let ws = self.writers_of(k, r, uniform)?;
+        for &j in &ws {
+            self.int_writer(j, r, uniform, ops, depth)?;
+        }
+        if ws.len() > 1 {
+            ops.push([HOP_UNION, ws.len() as u32, 0]);
+        }
+        Some(())
+    }
+
+    /// The ops of one operand's value at instruction `j`.
+    fn int_operand(
+        &self,
+        j: usize,
+        o: &Operand,
+        ops: &mut Vec<[u32; 3]>,
+        depth: u32,
+    ) -> Option<()> {
+        let neg = match o {
+            Operand::Reg(s, m) | Operand::UReg(s, m) => {
+                if m.not || m.abs {
+                    return None;
+                }
+                self.int_value(j, *s, matches!(o, Operand::UReg(..)), ops, depth + 1)?;
+                m.neg
+            }
+            Operand::Int(v) => {
+                ops.push([HOP_IMM, *v as u32, 0]);
+                false
+            }
+            Operand::Hex(v) => {
+                ops.push([HOP_IMM, *v as u32, 0]);
+                false
+            }
+            Operand::CBuf {
+                bank: crate::inst::CBank::Imm(b),
+                index: None,
+                offset,
+                mods,
+                ..
+            } => {
+                if mods.not || mods.abs || offset % 4 != 0 {
+                    return None;
+                }
+                ops.push([HOP_CBUF, *b, u32::try_from(*offset).ok()?]);
+                mods.neg
+            }
+            _ => return None,
+        };
+        if neg {
+            ops.push([HOP_NEG, 0, 0]);
+        }
+        Some(())
+    }
+
+    fn int_writer(
+        &self,
+        j: usize,
+        r: u8,
+        uniform: bool,
+        ops: &mut Vec<[u32; 3]>,
+        depth: u32,
+    ) -> Option<()> {
+        let i = &self.insts[j];
+        if let Some(l) = self.loads[j] {
+            if l.indexed || l.uniform != uniform || r < l.dst || r - l.dst >= l.words {
+                return None;
+            }
+            let at = l.offset + 4 * i64::from(r - l.dst);
+            ops.push([HOP_CBUF, l.bank, u32::try_from(at).ok()?]);
+            return Some(());
+        }
+        match i.ops.first() {
+            Some(Operand::Reg(d, _)) if !uniform && *d == r => {}
+            Some(Operand::UReg(d, _)) if uniform && *d == r => {}
+            _ => return None,
+        }
+        // Sources past the destination, with no predicate operands (carry
+        // outputs or inputs make the value depend on more than this).
+        let srcs: Vec<&Operand> = i.ops[1..].iter().collect();
+        if srcs
+            .iter()
+            .any(|o| matches!(o, Operand::Pred(..) | Operand::UPred(..)))
+            && !matches!(i.mnemonic, "SEL" | "USEL" | "LOP3" | "ULOP3")
+        {
+            return None;
+        }
+        let only = |allowed: &[&str]| i.mods.iter().all(|m| allowed.contains(m));
+        match (i.mnemonic, srcs.as_slice()) {
+            ("MOV" | "UMOV" | "R2UR", [v]) if i.mods.is_empty() => {
+                self.int_operand(j, v, ops, depth)
+            }
+            ("MOV" | "UMOV", [v, m]) if i.mods.is_empty() && imm_of(m) == Some(0xf) => {
+                self.int_operand(j, v, ops, depth)
+            }
+            ("IADD3" | "UIADD3", [a, b, c]) if i.mods.is_empty() => {
+                self.int_operand(j, a, ops, depth)?;
+                self.int_operand(j, b, ops, depth)?;
+                ops.push([HOP_ADD, 0, 0]);
+                self.int_operand(j, c, ops, depth)?;
+                ops.push([HOP_ADD, 0, 0]);
+                Some(())
+            }
+            (
+                "LOP3" | "ULOP3",
+                [
+                    a,
+                    b,
+                    c,
+                    lut,
+                    Operand::Pred(7, true) | Operand::UPred(7, true),
+                ],
+            ) if only(&["LUT"]) => {
+                let lut = imm_of(lut)?;
+                self.int_operand(j, a, ops, depth)?;
+                self.int_operand(j, b, ops, depth)?;
+                self.int_operand(j, c, ops, depth)?;
+                ops.push([HOP_LOP3, lut & 0xff, 0]);
+                Some(())
+            }
+            ("SHF" | "USHF", [a, s, Operand::Reg(255, _) | Operand::UReg(63, _)])
+                if only(&["L", "U32"]) && i.has("L") =>
+            {
+                let s = imm_of(s).filter(|&s| s < 32)?;
+                self.int_operand(j, a, ops, depth)?;
+                ops.push([HOP_SHL, s, 0]);
+                Some(())
+            }
+            ("LEA" | "ULEA", [a, b, s]) if i.mods.is_empty() => {
+                let s = imm_of(s).filter(|&s| s < 32)?;
+                self.int_operand(j, a, ops, depth)?;
+                ops.push([HOP_SHL, s, 0]);
+                self.int_operand(j, b, ops, depth)?;
+                ops.push([HOP_ADD, 0, 0]);
+                Some(())
+            }
+            ("IMAD" | "UIMAD", [a, b, c]) if only(&["MOV", "SHL", "U32", "IADD"]) => {
+                self.int_operand(j, a, ops, depth)?;
+                self.int_operand(j, b, ops, depth)?;
+                ops.push([HOP_MUL, 0, 0]);
+                self.int_operand(j, c, ops, depth)?;
+                ops.push([HOP_ADD, 0, 0]);
+                Some(())
+            }
+            // Either source, whatever the predicate.
+            ("SEL" | "USEL", [a, b, Operand::Pred(..) | Operand::UPred(..)])
+                if i.mods.is_empty() =>
+            {
+                self.int_operand(j, a, ops, depth)?;
+                self.int_operand(j, b, ops, depth)?;
+                ops.push([HOP_UNION, 2, 0]);
+                Some(())
+            }
+            _ => None,
+        }
+    }
 }

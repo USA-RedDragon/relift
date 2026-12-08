@@ -233,6 +233,14 @@ pub struct Interface {
     /// where every load that reaches the texture instruction is known: the
     /// runtime keeps the textures those words name in their slots.
     pub handle_sources: BTreeSet<tex::HandleSource>,
+    /// Handles in registers loaded from guest memory through a storage
+    /// buffer slot of the program's stage at an offset made from constant
+    /// bank words (see [`tex::HandleLoad`]): with [`Self::handle_untraced`]
+    /// false these name every texture a register handle may read.
+    pub handle_loads: BTreeSet<tex::HandleLoad>,
+    /// Some handle in a register has a source neither
+    /// [`Self::handle_sources`] nor [`Self::handle_loads`] names.
+    pub handle_untraced: bool,
     /// Storage buffer slots of the program's stage it reaches through a
     /// storage buffer descriptor instead of a buffer device address (see
     /// [`mem::slots`]).
