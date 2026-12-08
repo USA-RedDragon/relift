@@ -598,6 +598,11 @@ TEST(nvn_render_thread_submits_of_two_threads_wait_on_the_device_only_on_the_ren
  */
 TEST(nvn_a_finished_submit_releases_the_set_it_held_not_the_last_called_one)
 {
+    /* a submit runs on the host device: with none, the replay stops the game, as it should */
+    if (!nvn_vk_ready()) {
+        fprintf(stderr, "nvn_a_finished_submit_releases_the_set_it_held_not_the_last_called_one: no host Vulkan device, skipped\n");
+        return;
+    }
     RECORDING(c, heap, cb);
     CHECK_EQ(call(c, nvnh_nvnCommandBufferSetSampleMask, cb, 0xffff, 0, 0), RET);
     CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
