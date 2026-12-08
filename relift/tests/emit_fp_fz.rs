@@ -151,6 +151,7 @@ void rl_wfe(rl_ctx *c) { (void)c; }
 void rl_preempt(rl_ctx *c) { c->time.budget = INT64_MAX; }
 _Noreturn void rl_bad_resume(rl_ctx *c, uint8_t *mem, uint64_t fn) { (void)c; (void)mem; (void)fn; abort(); }
 int rl_arm64_fp_flags_on;
+uint32_t rl_coldcall_xsave_bytes;
 int rl_arm64_fp_flags(void) { return rl_arm64_fp_flags_on; }
 uint64_t rl_arm64_ret_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc) { (void)c; (void)to; (void)pc; fatal = 1; return RL_PENDING; }
 
