@@ -4,6 +4,7 @@
  * reach its span, not for the whole queue.
  */
 #include "nvn/nvn_async.h"
+#include "nvn/nvn_module.h"
 #include "nvn/nvn_priv.h"
 #include "t.h"
 #include "tc.h"
@@ -318,4 +319,21 @@ TEST(nvn_pool_span_wait_keeps_the_full_drain_for_descriptor_spans)
     nvn_async_wait_span("nvnMemoryPoolFinalize", 0x80800, 0x90000, 0, &w);
     CHECK(!w.narrow);
     span_end();
+}
+
+TEST(nvn_pool_span_a_built_address_reader_is_wide)
+{
+    /* a program whose only reach past its binds is loads through built addresses: a pending read of a span being
+     * finalized reads freed pages, so its draws and dispatches must be waited for */
+    nvn_iface_rec recs[1] = { { .kind = NVN_IFACE_GLOBAL_MEMORY } };
+    nvn_module m;
+    memset(&m, 0, sizeof m);
+    m.recs = recs;
+    m.nrecs = 1;
+    CHECK(nvn_span_module_wide(&m));
+    recs[0].kind = NVN_IFACE_TEXTURE;
+    recs[0].bank = 2;
+    CHECK(!nvn_span_module_wide(&m));
+    m.global_store = true;
+    CHECK(nvn_span_module_wide(&m));
 }
