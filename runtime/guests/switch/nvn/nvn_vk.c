@@ -9542,6 +9542,21 @@ bool nvn_vk_refresh(replay *r, vimg *v)
 }
 
 /**
+ * @brief RELIFT_NVN_VIEW_CACHE=0 (dev, lane and debug-key builds only; player packages always keep views,
+ * RL_NO_DEBUG_STUB): a view per slot write, as before. An in-run A/B takes it (RELIFT_NVN_AB=VIEW_CACHE:<n>).
+ */
+static bool view_cache_on(void)
+{
+#if defined(RL_NO_DEBUG_STUB)
+    return true;
+#else
+    static int on = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag_on("RELIFT_NVN_VIEW_CACHE", &on, &is_ab) != 0;
+#endif
+}
+
+/**
  * @brief The view of ci (usage: its view usage, 0 for none given) that v keeps, made and kept the first time (*own
  * false); once v keeps NVN_VK_KEPT_MAX views, a new view the caller destroys (*own true). NULL when it cannot be made.
  */
@@ -9550,6 +9565,11 @@ static VkImageView kept_view(vimg *v, const VkImageViewCreateInfo *ci, VkImageUs
     *own = false;
     struct vkept k;
     memset(&k, 0, sizeof k);
+    if (!view_cache_on()) {
+        /* the path before: a view per slot write, destroyed by the slot */
+        *own = true;
+        return VK(vkCreateImageView)(g.dev, ci, NULL, &k.view) == VK_SUCCESS ? k.view : NULL;
+    }
     k.type = ci->viewType;
     k.format = ci->format;
     k.comp = ci->components;
