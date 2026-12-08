@@ -603,35 +603,7 @@ TEST(nvn_pool_pieces_reach_each_address_at_its_byte)
     CHECK(dropped > 0);
 }
 
-/**
- * @brief The translation's lookup of the pool table (gpus/nv translate/mem/pools.rs pieces_at_or_below), on the CPU:
- * the pieces at or below a, and in *counted the pieces its count-on step read.
- */
-static uint32_t index_lookup(const uint32_t *w, uint64_t a, uint32_t *counted)
-{
-    uint32_t n = w[0], lo = (uint32_t)a, hi = (uint32_t)(a >> 32);
-    bool intop = hi < (1u << (NVN_POOL_TOP_BITS + NVN_POOL_TOP_SHIFT - 32));
-    uint32_t gb = (hi << (32 - NVN_POOL_TOP_SHIFT)) | (lo >> NVN_POOL_TOP_SHIFT);
-    uint32_t v1 = w[intop ? w[2] + gb : 0];
-    bool p1 = intop && (v1 >> 31);
-    uint32_t r = (lo >> NVN_POOL_REGION_SHIFT) & ((1u << (NVN_POOL_TOP_SHIFT - NVN_POOL_REGION_SHIFT)) - 1);
-    uint32_t v2 = w[p1 ? (v1 & 0x7fffffffu) + r : 0];
-    bool p2 = p1 && (v2 >> 31);
-    uint32_t c = (lo >> NVN_POOL_CHUNK_SHIFT) & ((1u << (NVN_POOL_REGION_SHIFT - NVN_POOL_CHUNK_SHIFT)) - 1);
-    uint32_t v3 = w[p2 ? (v2 & 0x7fffffffu) + c : 0];
-    uint32_t first = intop ? (p2 ? v3 : p1 ? v2 : v1) : w[3];
-    *counted = 0;
-    for (;;) {
-        bool more = first < n;
-        const uint32_t *e = w + NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * (more ? first : 0);
-        uint64_t start = e[0] | (uint64_t)e[1] << 32;
-        first++;
-        (*counted)++;
-        if (!(more && start <= a))
-            break;
-    }
-    return first - 1;
-}
+#define index_lookup nvn_pool_index_lookup
 
 TEST(nvn_the_pool_index_finds_the_piece_a_binary_search_finds_in_a_few_steps)
 {
@@ -689,6 +661,170 @@ TEST(nvn_the_pool_index_finds_the_piece_a_binary_search_finds_in_a_few_steps)
         worst = counted > worst ? counted : worst;
     }
     CHECK(worst <= 9);
+    free(w);
+    free(pc);
+}
+
+/**
+ * @brief The slot search a graphics program made for an address no route takes, before the pool index replaced it
+ * (gpus/nv translate/mem/slots.rs, slot_search until 2026-12-08): the last of the 16 slots (base, size) whose base is
+ * at or below a with a less than size past it, or -1.
+ */
+static int32_t slot_search_twin(const uint64_t base[16], const uint64_t size[16], uint64_t a)
+{
+    int32_t r = -1;
+    for (int32_t k = 0; k < 16; k++)
+        if (a >= base[k] && a - base[k] < size[k])
+            r = k;
+    return r;
+}
+
+/**
+ * @brief Where an access reaches through the pool table w over pieces pc: the piece's buffer and byte, or false for an
+ * address in no piece (the buffer device address).
+ */
+static bool pool_reach(const uint32_t *w, const nvn_pool_piece *pc, uint64_t a, void **buf, uint64_t *off,
+                       uint32_t *counted)
+{
+    uint32_t idx = nvn_pool_index_lookup(w, a, counted);
+    if (!idx || a - pc[idx - 1].gpu >= pc[idx - 1].size)
+        return false;
+    *buf = pc[idx - 1].buf;
+    *off = pc[idx - 1].off + (a - pc[idx - 1].gpu);
+    return true;
+}
+
+/**
+ * @brief Checks every slot boundary of the 16 slots (base, size, each a range of one span of sp) and the addresses
+ * just outside them and outside every span: the pool index reaches the byte the slot search's descriptor reached
+ * (the span's buffer at the slot's byte), and a slot miss gets the pool answer, as it did before. Returns the most
+ * pieces a lookup counted.
+ */
+static uint32_t check_slots_against_index(const uint32_t *w, const nvn_pool_piece *pc, const nvn_span *sp,
+                                          uint32_t nsp, const uint64_t base[16], const uint64_t size[16],
+                                          const uint64_t *extra, uint32_t nextra, uint32_t *bad)
+{
+    uint32_t worst = 0;
+    for (uint32_t k = 0; k < 16 + nextra; k++) {
+        uint64_t probe[6];
+        uint32_t np = 0;
+        if (k < 16) {
+            if (!size[k])
+                continue;
+            probe[np++] = base[k];
+            probe[np++] = base[k] + size[k] - 1;
+            probe[np++] = base[k] + size[k] / 2;
+            probe[np++] = base[k] - 1;
+            probe[np++] = base[k] + size[k];
+        } else {
+            probe[np++] = extra[k - 16];
+        }
+        for (uint32_t i = 0; i < np; i++) {
+            uint64_t a = probe[i];
+            void *pb = NULL, *sb = NULL;
+            uint64_t po = 0, so = 0;
+            uint32_t counted;
+            bool pool = pool_reach(w, pc, a, &pb, &po, &counted);
+            worst = counted > worst ? counted : worst;
+            int32_t s = slot_search_twin(base, size, a);
+            if (s >= 0) {
+                /* the slot's descriptor: its span's buffer from the slot's first byte (nvn_draw_pool_span) */
+                const nvn_span *owner = NULL;
+                for (uint32_t j = 0; j < nsp; j++)
+                    if (base[s] >= sp[j].gpu && base[s] - sp[j].gpu + size[s] <= sp[j].size)
+                        owner = &sp[j];
+                if (!owner) {
+                    (*bad)++;
+                    continue;
+                }
+                sb = owner->buf;
+                so = owner->memory - owner->base + (base[s] - owner->gpu) + (a - base[s]);
+                if (!pool || pb != sb || po != so)
+                    (*bad)++;
+            } else {
+                /* a slot miss searched the pools: the same lookup */
+                uint32_t idx = 0;
+                while (idx < w[0] && pc[idx].gpu <= a)
+                    idx++;
+                bool want = idx && a - pc[idx - 1].gpu < pc[idx - 1].size;
+                if (pool != want || (want && (pb != pc[idx - 1].buf || po != pc[idx - 1].off + (a - pc[idx - 1].gpu))))
+                    (*bad)++;
+            }
+        }
+    }
+    return worst;
+}
+
+/**
+ * Accesses no route takes go through the pool index instead of a scan of the stage's 16 storage slots: on Ocarina's
+ * pool layout, with slots at the starts, ends and middles of pools, two slots overlapping (the scan took the later
+ * one) and slots sharing a pool, the index reaches the byte each slot's descriptor reached at every slot boundary, the
+ * pool answer just outside them, no pool outside every pool, and counts at most 9 pieces a lookup; without the index's
+ * lower levels the count exceeds that.
+ */
+TEST(nvn_the_pool_index_reaches_the_byte_the_storage_slot_search_reached)
+{
+    enum { N = 1600 };
+    static nvn_span sp[N];
+    uint32_t n = 0;
+    /* imported pools of Ocarina: one at 0x8000000, many from 0x1042f80000, 8 KiB pools back to back above 512 GiB */
+    sp[n] = (nvn_span){ 0x8000000ull, 0x5800000, 0x8000000ull, (void *)(uintptr_t)(n + 1), 0x8000000ull };
+    n++;
+    for (uint64_t a = 0x1042f80000ull; n < 900; a += 0x2000 + (n % 7) * 0x40000, n++)
+        sp[n] = (nvn_span){ a, 0x2000 + (n % 7) * 0x40000 - 0x40 * (n % 3), 0x400000000ull + a, (void *)(uintptr_t)(n + 1),
+                            0x400000000ull + a - 0x40 * (n % 5) };
+    for (uint64_t a = 0xe0a9010540ull; n < 1300; a += 0x2000, n++)
+        sp[n] = (nvn_span){ a, 0x2000, 0x900000000ull + a, (void *)(uintptr_t)(n + 1), 0x900000000ull + a - 0x540 };
+    for (uint64_t a = 0xe16e760000ull; n < N; a += 0x10000 * (1 + n % 3), n++)
+        sp[n] = (nvn_span){ a, 0x10000, 0xa00000000ull + a, (void *)(uintptr_t)(n + 1), 0xa00000000ull + a };
+    nvn_pool_piece *pc = calloc(2 * N, sizeof *pc);
+    uint32_t first = NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * 2 * N;
+    uint32_t *w = calloc(first + NVN_POOL_INDEX_WORDS, 4);
+    CHECK(pc && w);
+    if (!pc || !w) {
+        free(pc);
+        free(w);
+        return;
+    }
+    uint32_t dropped, np = nvn_pool_pieces(sp, n, 128u << 20, 64, pc, 2 * N, &dropped);
+    CHECK_EQ(dropped, 0u);
+    CHECK(nvn_pool_table_words(w, pc, np, 2 * N, NVN_POOL_INDEX_WORDS) > 0);
+    const uint64_t outside[] = { 0, 0x7fffff, 0x2000000000ull, 0xe0a9010540ull - 1, 0x7fffffffff000ull,
+                                 0xffffffffffffffffull };
+    uint32_t bad = 0, worst = 0;
+    /* slot sets: each slot a range of one pool, as nvn_draw_pool_span requires of a slot a program reaches */
+    for (uint32_t set = 0; set < 64; set++) {
+        uint64_t base[16] = { 0 }, size[16] = { 0 };
+        for (uint32_t k = 0; k < 16; k++) {
+            const nvn_span *s = &sp[(set * 37 + k * 101) % n];
+            uint64_t cut = (k % 4 == 0) ? 0 : (k % 4 == 1) ? s->size / 2 : 0x40;
+            base[k] = s->gpu + (k % 4 == 3 ? 0 : cut & ~0xfull);
+            size[k] = k % 4 == 2 ? s->size - (base[k] - s->gpu) : (s->size - (base[k] - s->gpu)) / 2 + 1;
+        }
+        /* overlapping slots (the scan's last-k rule) and an empty slot */
+        base[14] = base[13] + 0x10;
+        size[14] = size[13] > 0x20 ? size[13] - 0x10 : size[13];
+        if (base[14] + size[14] > base[13] + size[13])
+            size[14] = base[13] + size[13] - base[14];
+        size[15] = set % 2 ? 0 : size[15];
+        uint32_t c = check_slots_against_index(w, pc, sp, n, base, size, outside, 6, &bad);
+        worst = c > worst ? c : worst;
+    }
+    CHECK_EQ(bad, 0u);
+    CHECK(worst <= 9);
+    /* the bound needs the index's lower levels: with only the 1 GiB level a lookup counts on through hundreds */
+    uint32_t *w1 = calloc(first + (1u << NVN_POOL_TOP_BITS), 4);
+    CHECK(w1 != NULL);
+    if (w1) {
+        nvn_pool_table_words(w1, pc, np, 2 * N, 1u << NVN_POOL_TOP_BITS);
+        uint32_t c1, most = 0;
+        for (uint32_t k = 0; k < np; k += 7) {
+            nvn_pool_index_lookup(w1, pc[k].gpu + 1, &c1);
+            most = c1 > most ? c1 : most;
+        }
+        CHECK(most > 9);
+        free(w1);
+    }
     free(w);
     free(pc);
 }

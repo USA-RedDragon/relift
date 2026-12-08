@@ -202,6 +202,47 @@ uint32_t nvn_pool_index(uint32_t *w, const nvn_pool_piece *pc, uint32_t n, uint3
     return next - first;
 }
 
+uint32_t nvn_pool_index_lookup(const uint32_t *w, uint64_t a, uint32_t *counted)
+{
+    uint32_t n = w[0], lo = (uint32_t)a, hi = (uint32_t)(a >> 32);
+    bool intop = hi < (1u << (NVN_POOL_TOP_BITS + NVN_POOL_TOP_SHIFT - 32));
+    uint32_t gb = (hi << (32 - NVN_POOL_TOP_SHIFT)) | (lo >> NVN_POOL_TOP_SHIFT);
+    uint32_t v1 = w[intop ? w[2] + gb : 0];
+    bool p1 = intop && (v1 >> 31);
+    uint32_t r = (lo >> NVN_POOL_REGION_SHIFT) & ((1u << (NVN_POOL_TOP_SHIFT - NVN_POOL_REGION_SHIFT)) - 1);
+    uint32_t v2 = w[p1 ? (v1 & 0x7fffffffu) + r : 0];
+    bool p2 = p1 && (v2 >> 31);
+    uint32_t c = (lo >> NVN_POOL_CHUNK_SHIFT) & ((1u << (NVN_POOL_REGION_SHIFT - NVN_POOL_CHUNK_SHIFT)) - 1);
+    uint32_t v3 = w[p2 ? (v2 & 0x7fffffffu) + c : 0];
+    uint32_t first = intop ? (p2 ? v3 : p1 ? v2 : v1) : w[3];
+    uint32_t steps = 0;
+    for (;;) {
+        bool more = first < n;
+        const uint32_t *e = w + NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * (more ? first : 0);
+        uint64_t start = e[0] | (uint64_t)e[1] << 32;
+        first++;
+        steps++;
+        if (!(more && start <= a))
+            break;
+    }
+    if (counted)
+        *counted = steps;
+    return first - 1;
+}
+
+uint32_t nvn_pool_table_words(uint32_t *w, const nvn_pool_piece *pc, uint32_t n, uint32_t cap, uint32_t index_words)
+{
+    w[0] = n;
+    for (uint32_t k = 0; k < n; k++) {
+        uint32_t *e = w + NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * k;
+        e[0] = (uint32_t)pc[k].gpu;
+        e[1] = (uint32_t)(pc[k].gpu >> 32);
+        e[2] = (uint32_t)pc[k].size;
+        e[3] = 0;
+    }
+    return nvn_pool_index(w, pc, n, NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * cap, index_words);
+}
+
 /**
  * @brief Writes slot's table and descriptors for the current pools. The pool table's read lock is held from the spans'
  * snapshot through the descriptor update: a finalized or discarded pool leaves the table under its write lock before
@@ -231,7 +272,6 @@ static bool write_pieces(uint32_t slot, nvn_span *sp, uint32_t n, uint64_t gen)
     }
     uint32_t np = nvn_pool_pieces(sp, n, range, g.storage_align, pc, cap, &P.dropped);
     uint32_t *w = (uint32_t *)(void *)P.table[slot].map;
-    w[0] = np;
     VkWriteDescriptorSet wr[2] = {
         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
           .dstSet = P.set[slot],
@@ -247,17 +287,12 @@ static bool write_pieces(uint32_t slot, nvn_span *sp, uint32_t n, uint64_t gen)
           .pBufferInfo = &(VkDescriptorBufferInfo){ P.table[slot].buf, 0, VK_WHOLE_SIZE } },
     };
     for (uint32_t k = 0; k < np; k++) {
-        uint32_t *e = w + NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * k;
-        e[0] = (uint32_t)pc[k].gpu;
-        e[1] = (uint32_t)(pc[k].gpu >> 32);
-        e[2] = (uint32_t)pc[k].size;
-        e[3] = 0;
         bi[k] = (VkDescriptorBufferInfo){ (VkBuffer)pc[k].buf, pc[k].off, pc[k].size };
         /* a piece at 0 matches a null address a program searches for (the check stops at the next sync) */
         if (!pc[k].gpu)
             nvn_mirror_check_null("a pool table piece", NULL, 0, k, 0, pc[k].size, NULL);
     }
-    P.regions = nvn_pool_index(w, pc, np, NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * cap, NVN_POOL_INDEX_WORDS);
+    P.regions = nvn_pool_table_words(w, pc, np, cap, NVN_POOL_INDEX_WORDS);
     if (np)
         VK(vkUpdateDescriptorSets)(g.dev, 2, wr, 0, NULL);
     else

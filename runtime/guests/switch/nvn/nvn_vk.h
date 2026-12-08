@@ -2583,6 +2583,16 @@ uint32_t nvn_pool_pieces(const nvn_span *sp, uint32_t n, uint64_t range, uint64_
  * words used.
  */
 uint32_t nvn_pool_index(uint32_t *w, const nvn_pool_piece *pc, uint32_t n, uint32_t first, uint32_t words);
+/**
+ * @brief Writes the pool table words w for the n pieces pc (sorted by address) of a table with room for cap pieces:
+ * the count, the pieces and their index of index_words words (nvn_pool_index). Returns the index words used.
+ */
+uint32_t nvn_pool_table_words(uint32_t *w, const nvn_pool_piece *pc, uint32_t n, uint32_t cap, uint32_t index_words);
+/**
+ * @brief The translation's lookup of the pool table w (gpus/nv translate/mem/pools.rs pieces_at_or_below) on the CPU:
+ * the pieces that start at or below GPU address a, and in *counted (when not NULL) the pieces its count-on step read.
+ */
+uint32_t nvn_pool_index_lookup(const uint32_t *w, uint64_t a, uint32_t *counted);
 /** @brief The pool table's set layout (set NVN_POOL_SET), made once; NULL when the device cannot make it. */
 VkDescriptorSetLayout nvn_pools_layout(void);
 /** @brief An empty set layout, for the set numbers a pipeline layout skips. */

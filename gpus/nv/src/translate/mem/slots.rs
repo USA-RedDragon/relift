@@ -33,8 +33,6 @@ const DECO_SET: u32 = 34;
 const DECO_OFFSET: u32 = 35;
 const VIEW_KEY: u32 = 0x4_0000;
 const DECO_NON_UNIFORM: u32 = 5300;
-const FUNCTION_INLINE: u32 = 1;
-const FUNCTION_DONT_INLINE: u32 = 2;
 const CAP_SHADER_NON_UNIFORM: u32 = 5301;
 const CAP_STORAGE_BUFFER_NON_UNIFORM: u32 = 5308;
 
@@ -327,7 +325,7 @@ impl Ctx {
             View::Slot(k) => Some(self.m.c_u32(k)),
             View::Binding(_) => None,
         };
-        let p = self.view_ptr(r.view, k, r.base_lo, addr, ty, false);
+        let p = self.view_ptr(r.view, k, r.base_lo, addr, ty);
         if matches!(r.view, View::Binding(_)) {
             self.note_base_range(r, p.is_some(), ty);
         }
@@ -435,8 +433,7 @@ impl Ctx {
 
     /// A pointer to `ty` at `addr` through `view` (slot array element `k`
     /// when it is the slot array) whose descriptor starts at the address
-    /// with low word `base_lo`; `nonuniform` when `k` may differ between
-    /// invocations.
+    /// with low word `base_lo`.
     fn view_ptr(
         &mut self,
         view: View,
@@ -444,7 +441,6 @@ impl Ctx {
         base_lo: u32,
         addr: u32,
         ty: u32,
-        nonuniform: bool,
     ) -> Option<u32> {
         let bytes = self.access_bytes(ty);
         if !bytes.is_power_of_two() {
@@ -463,88 +459,12 @@ impl Ctx {
             None => self.m.emit(op::ACCESS_CHAIN, p, &[var, z, elem]),
         };
         self.read_only.note(ptr);
-        if nonuniform {
-            self.nonuniform_caps();
-            self.m.deco(ptr, DECO_NON_UNIFORM, &[]);
-        }
         Some(ptr)
     }
 
     pub(crate) fn nonuniform_caps(&mut self) {
         self.cap(CAP_SHADER_NON_UNIFORM);
         self.cap(CAP_STORAGE_BUFFER_NON_UNIFORM);
-    }
-
-    /// Whether global accesses that no slot route takes search the
-    /// stage's slots at run time (see [`Ctx::global_op`]): graphics
-    /// stages, where the slots' bases and sizes are in c\[0\].
-    fn searches(&self) -> bool {
-        self.host.bda && slot_row(self.stage).is_some()
-    }
-
-    /// The run-time search of the stage's storage buffer slots for
-    /// `addr`: whether one holds it (its base at or below `addr` and the
-    /// offset below its size), the last such slot, and the low word of its
-    /// base. Every slot is then recorded, so the runtime binds them all.
-    /// The search is one function per program, as the other recompilers
-    /// keep theirs: kept a call (`DontInline`) where NVIDIA's compiler
-    /// took tens of seconds on programs with every access's search
-    /// inlined, and inlined in task and mesh programs, where NVIDIA's
-    /// compiler gave a call's result to the wrong load.
-    fn slot_search(&mut self, addr: u32) -> Option<(u32, u32, u32)> {
-        let first = slot_row(self.stage)?;
-        let u = self.u32t();
-        let b = self.boolt();
-        let (lo, hi) = self.addr_words(addr);
-        let control = if matches!(self.stage, Stage::Task | Stage::Mesh) {
-            FUNCTION_INLINE
-        } else {
-            FUNCTION_DONT_INLINE
-        };
-        let r = self
-            .shared_fn::<super::super::Unsupported>(
-                format!("slot_search_{first}"),
-                &[lo, hi],
-                control,
-                |c, p| {
-                    let (lo, hi) = (p[0], p[1]);
-                    let z = c.m.c_u32(0);
-                    let one = c.m.c_u32(1);
-                    let mut r = z;
-                    for k in 0..STORAGE_SLOTS {
-                        let row = i64::from(16 * (first + k));
-                        let blo = c.load_cbuf(0, row)?;
-                        let bhi = c.load_cbuf(0, row + 4)?;
-                        let size = c.load_cbuf(0, row + 8)?;
-                        let dlo = c.m.emit(op::I_SUB, u, &[lo, blo]);
-                        let borrow = c.m.emit(op::U_LESS_THAN, b, &[lo, blo]);
-                        let bv = c.select(u, borrow, one, z);
-                        let dhi = c.m.emit(op::I_SUB, u, &[hi, bhi]);
-                        let dhi = c.m.emit(op::I_SUB, u, &[dhi, bv]);
-                        let high_ok = c.m.emit(op::I_EQUAL, b, &[dhi, z]);
-                        let low_ok = c.m.emit(op::U_LESS_THAN, b, &[dlo, size]);
-                        let hit = c.m.emit(op::LOGICAL_AND, b, &[high_ok, low_ok]);
-                        let kv = c.m.c_u32(k + 1);
-                        r = c.select(u, hit, kv, r);
-                    }
-                    Ok(r)
-                },
-            )
-            .ok()?;
-        for k in 0..STORAGE_SLOTS {
-            self.iface.storage_slots.insert(k);
-        }
-        let z = self.m.c_u32(0);
-        let one = self.m.c_u32(1);
-        let found = self.m.emit(op::I_NOT_EQUAL, b, &[r, z]);
-        let idx = self.m.emit(op::I_SUB, u, &[r, one]);
-        let idx = self.select(u, found, idx, z);
-        let sixteen = self.m.c_u32(16);
-        let at = self.m.emit(op::I_MUL, u, &[idx, sixteen]);
-        let row0 = self.m.c_u32(16 * first);
-        let at = self.m.emit(op::I_ADD, u, &[at, row0]);
-        let base = self.load_cbuf_dyn(0, at).ok()?;
-        Some((found, idx, base))
     }
 
     /// Marks the page of a store or atomic at `addr` (and of its last
@@ -569,12 +489,14 @@ impl Ctx {
 
     /// Does `op` on the pointer to `ty` at global address `addr` (a store
     /// or atomic when `write`) and gives back the words it returns. An
-    /// access no slot route takes searches the stage's slots at run time,
-    /// as the other recompilers do, and on a miss the table of every guest
-    /// memory pool (see [`super::pools`]): the slot or pool that holds the
-    /// address is accessed through its descriptor. Only an address in no
-    /// pool, which faults on the console, goes through the buffer device
-    /// address.
+    /// access no slot route takes looks the address up in the index of
+    /// every guest memory pool (see [`super::pools`]) and goes through the
+    /// descriptor of the pool piece that holds it. A storage buffer slot
+    /// is a range of one pool, bound at its own byte of that pool's
+    /// buffer, so the piece reaches the byte the slot's descriptor
+    /// reached, for any slot holding the address; the stage's 16 slots
+    /// are not scanned per access. Only an address in no pool, which
+    /// faults on the console, goes through the buffer device address.
     pub(crate) fn global_op(
         &mut self,
         addr: u32,
@@ -618,34 +540,10 @@ impl Ctx {
                 c.m.emit_void(op::STORE, &[v, w]);
             }
         };
-        let slots = if self.searches() {
-            self.slot_search(addr)
-        } else {
-            None
-        };
-        let outer = self.m.id();
-        if let Some((found, idx, base)) = slots {
-            let hit = self.m.id();
-            let miss = self.m.id();
-            self.m.emit_void(op::SELECTION_MERGE, &[outer, 0]);
-            self.m
-                .emit_void(op::BRANCH_CONDITIONAL, &[found, hit, miss]);
-            self.m.emit_void(op::LABEL, &[hit]);
-            let p = self
-                .view_ptr(View::Slot(0), Some(idx), base, addr, ty, true)
-                .expect("the size is a power of two");
-            if write {
-                self.mark_pool_write(addr, super::super::UNMARKED_SLOT);
-            }
-            let words = op_fn(self, p);
-            keep(self, words, &mut vars);
-            self.m.emit_void(op::BRANCH, &[outer]);
-            self.m.emit_void(op::LABEL, &[miss]);
-        }
         let (found, idx, base) = self.pool_search(addr);
         let hit = self.m.id();
         let miss = self.m.id();
-        let inner = if slots.is_some() { self.m.id() } else { outer };
+        let inner = self.m.id();
         self.m.emit_void(op::SELECTION_MERGE, &[inner, 0]);
         self.m
             .emit_void(op::BRANCH_CONDITIONAL, &[found, hit, miss]);
@@ -664,10 +562,6 @@ impl Ctx {
         keep(self, words, &mut vars);
         self.m.emit_void(op::BRANCH, &[inner]);
         self.m.emit_void(op::LABEL, &[inner]);
-        if slots.is_some() {
-            self.m.emit_void(op::BRANCH, &[outer]);
-            self.m.emit_void(op::LABEL, &[outer]);
-        }
         let u = self.u32t();
         vars.iter()
             .map(|&v| self.m.emit(op::LOAD, u, &[v]))

@@ -417,6 +417,94 @@ TEST(nvn_a_kept_import_discarded_under_a_recording_batch_goes_after_the_batch)
 }
 
 /**
+ * Storage slots over imported pools: the pool table the runtime writes for the current pools, looked up through its
+ * index as a program looks up an access no route takes, reaches the buffer byte each slot's descriptor
+ * (nvn_draw_pool_span) reaches, at each slot's first and last byte, and finds no pool past a pool's end. After a pool
+ * is finalized and another made in its place, the span list's generation changes, and the rewritten table and the
+ * slot rebound from the new pool agree again.
+ */
+TEST(nvn_the_pool_table_reaches_the_storage_slot_descriptors_bytes_across_a_pool_replacement)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x800000);
+    uint64_t hp = hos.vm.host_page;
+    enum { POOLS = 12 };
+    uint64_t pool[POOLS], mem[POOLS], size = 4 * hp;
+    for (uint32_t i = 0; i < POOLS; i++) {
+        pool[i] = heap + 0x100 * (i + 1);
+        mem[i] = (heap + 0x20000 + hp - 1) / hp * hp + (uint64_t)i * 2 * size;
+        CHECK(nvn_pool_make(pool[i], mem[i], size, 0));
+        if (nvn_pool_gpu(pool[i]) == mem[i]) {
+            CHECK(!getenv("RELIFT_VK_REQUIRE"));
+            printf("  skipped: no host Vulkan device imports the pool\n");
+            return;
+        }
+    }
+    for (uint32_t round = 0; round < 2; round++) {
+        uint32_t n = 0;
+        nvn_pools_hold();
+        nvn_pool_spans_held(NULL, 0, &n);
+        nvn_span *sp = calloc(n ? n : 1, sizeof *sp);
+        nvn_pool_piece *pc = calloc(n ? n : 1, sizeof *pc);
+        uint32_t first = NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * n;
+        uint32_t *w = calloc(first + NVN_POOL_INDEX_WORDS, 4);
+        CHECK(sp && pc && w);
+        uint64_t gen = sp && pc && w ? nvn_pool_spans_held(sp, n, &n) : 0;
+        nvn_pools_release();
+        if (!sp || !pc || !w) {
+            free(sp);
+            free(pc);
+            free(w);
+            return;
+        }
+        uint32_t dropped, np = nvn_pool_pieces(sp, n, g.max_storage_range ? g.max_storage_range : UINT32_MAX,
+                                               g.storage_align, pc, n, &dropped);
+        CHECK_EQ(dropped, 0u);
+        nvn_pool_table_words(w, pc, np, n, NVN_POOL_INDEX_WORDS);
+        for (uint32_t i = 0; i < POOLS; i++) {
+            uint64_t gpu = nvn_pool_gpu(pool[i]);
+            /* slots at the pool's start and at an aligned middle, the second overlapping the first's end */
+            const uint64_t at[2] = { 0, size / 2 / g.storage_align * g.storage_align };
+            for (uint32_t s = 0; s < 2; s++) {
+                uint64_t base = gpu + at[s], len = size - at[s];
+                VkDeviceSize off;
+                VkBuffer b = nvn_draw_pool_span(base, len, g.storage_align, &off);
+                CHECK(b != NULL);
+                const uint64_t probe[] = { base, base + len - 1, base + len / 3 };
+                for (uint32_t j = 0; b && j < 3; j++) {
+                    uint32_t idx = nvn_pool_index_lookup(w, probe[j], NULL);
+                    CHECK(idx > 0 && probe[j] - pc[idx - 1].gpu < pc[idx - 1].size);
+                    if (!idx)
+                        continue;
+                    CHECK((VkBuffer)pc[idx - 1].buf == b);
+                    CHECK_EQ(pc[idx - 1].off + (probe[j] - pc[idx - 1].gpu), off + (probe[j] - base));
+                }
+            }
+            uint32_t idx = nvn_pool_index_lookup(w, gpu + size, NULL);
+            bool past = idx && gpu + size - pc[idx - 1].gpu < pc[idx - 1].size;
+            VkDeviceSize off;
+            CHECK_EQ(past, nvn_draw_pool_span(gpu + size, 16, 1, &off) != NULL);
+        }
+        free(sp);
+        free(pc);
+        free(w);
+        if (round == 0) {
+            /* replace pool 3 with one at another place: the slot is rebound from the new pool */
+            c->x[0] = pool[3];
+            nvnh_nvnMemoryPoolFinalize(c, t_mem());
+            mem[3] = mem[POOLS - 1] + 2 * size;
+            CHECK(nvn_pool_make(pool[3], mem[3], size, 0));
+            /* the table a batch slot holds is rewritten for the new span list (nvn_pools_set) */
+            CHECK(nvn_pool_generation() != gen);
+        }
+    }
+    for (uint32_t i = 0; i < POOLS; i++) {
+        c->x[0] = pool[i];
+        nvnh_nvnMemoryPoolFinalize(c, t_mem());
+    }
+}
+
+/**
  * Driver bank c[1] in imported guest memory binds from the pool's own buffer with no wait: a GPU write earlier in the
  * batch being recorded is not submitted for it, and a GPU read through the descriptor's range finds the bytes that
  * write left. Unaligned bytes take the copy, which waits for the write first and finds it too.
