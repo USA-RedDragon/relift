@@ -340,6 +340,18 @@ def rust_library(args, tool, env, manifest, name):
     target_dir = os.path.join(args.work, "rustlib", name)
     cmd = ["cargo", "build", "--release", "--locked", "--quiet", "--manifest-path", manifest, "--target", tool.target["rust"]]
     e = dict(env, CARGO_TARGET_DIR=target_dir)
+    if os.path.basename(tool.cc[0]).startswith("zig"):
+        # a crate with C code (zstd-sys) is compiled by cc-rs for the target: with zig as the cross compiler there is no
+        # <triple>-clang on PATH, so name zig's, as the runtime's own objects are built.
+        # cc-rs adds its own --target=<rust triple>, which zig does not parse: a wrapper drops it.
+        triple = tool.target["rust"].replace("-", "_")
+        os.makedirs(args.work, exist_ok=True)
+        wrapper = os.path.join(args.work, f"zigcc-{triple}.sh")
+        with open(wrapper, "w") as f:
+            f.write('#!/bin/sh\nargs=\nfor a in "$@"; do\n  case $a in --target=*) ;; *) args="$args \'$a\'" ;; esac\ndone\neval exec ' + " ".join(map(shlex.quote, tool.cc)) + ' $args\n')
+        os.chmod(wrapper, 0o755)
+        e["CC_" + triple] = wrapper
+        e["AR_" + triple] = " ".join(tool.ar)
     if args.rust_toolchain:
         e["RUSTUP_TOOLCHAIN"] = args.rust_toolchain
     r = run(cmd, env=e)
