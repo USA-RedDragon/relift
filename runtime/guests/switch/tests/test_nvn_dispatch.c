@@ -738,6 +738,54 @@ TEST(nvn_handle_loads_name_the_ids_their_table_entries_hold)
     CHECK_EQ(nvn_draw_handle_load_ids(&r, &mod, 1, ids, &why), 0u);
     CHECK_EQ(why, 3);
     CHECK(nvn_vk_flush(&r));
+    /* a batch that may write anywhere only through a dispatch whose store records range every store (af94d6df's
+     * append counter): its ranges stand for it. A range that ends at the entry's first byte leaves it settled; one
+     * that reaches its last byte does not. */
+    uint64_t e5 = nvn_gpu_guest(gpu + 0x10 + 32 * 5), e0 = nvn_gpu_guest(gpu + 0x10);
+    uint64_t lo1[1] = { e5 - 75 }, hi1[1] = { e5 };
+    CHECK(nvn_vk_begin(&r));
+    nvn_vk_mark_write();
+    nvn_vk_mark_write_ranged(lo1, hi1, 1);
+    CHECK_EQ(nvn_draw_handle_load_ids(&r, &mod, 1, ids, &why), 2u);
+    CHECK_EQ(why, 0);
+    CHECK(nvn_vk_flush(&r));
+    lo1[0] = e0 + 3;
+    hi1[0] = e0 + 4;
+    CHECK(nvn_vk_begin(&r));
+    nvn_vk_mark_write();
+    nvn_vk_mark_write_ranged(lo1, hi1, 1);
+    CHECK_EQ(nvn_draw_handle_load_ids(&r, &mod, 1, ids, &why), 0u);
+    CHECK_EQ(why, 3);
+    CHECK(nvn_vk_flush(&r));
+    /* a store that may escape its range (no records, or ranges it could not read: n UINT32_MAX), another mark
+     * without ranges, or a second dispatch with no bind mark of its own: the batch writes anywhere */
+    lo1[0] = e5 - 75;
+    hi1[0] = e5;
+    CHECK(nvn_vk_begin(&r));
+    nvn_vk_mark_write();
+    CHECK_EQ(nvn_draw_handle_load_ids(&r, &mod, 1, ids, &why), 0u);
+    CHECK_EQ(why, 3);
+    CHECK(nvn_vk_flush(&r));
+    CHECK(nvn_vk_begin(&r));
+    nvn_vk_mark_write();
+    nvn_vk_mark_write_ranged(lo1, hi1, UINT32_MAX);
+    CHECK_EQ(nvn_draw_handle_load_ids(&r, &mod, 1, ids, &why), 0u);
+    CHECK_EQ(why, 3);
+    CHECK(nvn_vk_flush(&r));
+    CHECK(nvn_vk_begin(&r));
+    nvn_vk_mark_write();
+    nvn_vk_mark_write_ranged(lo1, hi1, 1);
+    nvn_vk_mark_write();
+    CHECK_EQ(nvn_draw_handle_load_ids(&r, &mod, 1, ids, &why), 0u);
+    CHECK_EQ(why, 3);
+    CHECK(nvn_vk_flush(&r));
+    CHECK(nvn_vk_begin(&r));
+    nvn_vk_mark_write();
+    nvn_vk_mark_write_ranged(lo1, hi1, 1);
+    nvn_vk_mark_write_ranged(lo1, hi1, 1);
+    CHECK_EQ(nvn_draw_handle_load_ids(&r, &mod, 1, ids, &why), 0u);
+    CHECK_EQ(why, 3);
+    CHECK(nvn_vk_flush(&r));
     c->x[0] = pool;
     nvnh_nvnMemoryPoolFinalize(c, m);
 }
