@@ -279,3 +279,39 @@ TEST(objmotion_field_made_after_its_present_gets_that_frames_pairs)
     free(before);
     nvn_objmotion_frame_end();
 }
+/* A block holding the found camera transposed times an unchanged matrix (cam^T K: the layout W14's bank 5 row 8
+ * kept, K equal to 1e-11 each frame) is camera motion; the same block with K changed is not. */
+TEST(objmotion_camera_explains_a_block_with_the_camera_transposed)
+{
+    float cn[16], cp[16], k[16], k2[16], tn[16], tp[16], x[16], y[16], z[16];
+    camera_turned(0.0f, 0.10f, cn);
+    camera_turned(0.5f, 0.12f, cp);
+    world(3.0f, k);
+    world(3.5f, k2);
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++) {
+            tn[4 * r + c] = cn[4 * c + r];
+            tp[4 * r + c] = cp[4 * c + r];
+        }
+    mm(tn, k, x);
+    mm(tp, k, y);
+    mm(tp, k2, z);
+    CHECK(nvn_objmotion_camera_explains(x, y, cn, cp));
+    CHECK(!nvn_objmotion_camera_explains(x, z, cn, cp));
+}
+/* A world matrix with a large translation (W14: ~2700) whose rotation changed by 1e-2 under a moving camera is an
+ * object move, not camera motion: the translation's size must not hide the rotation terms. */
+TEST(objmotion_large_translation_does_not_hide_a_rotation_change)
+{
+    float cn[16], cp[16], k[16], k2[16], x[16], y[16], z[16];
+    camera_turned(0.0f, 0.10f, cn);
+    camera_turned(0.5f, 0.12f, cp);
+    world(2700.0f, k);
+    memcpy(k2, k, sizeof k2);
+    k2[0] = cosf(1e-2f), k2[2] = sinf(1e-2f), k2[8] = -sinf(1e-2f), k2[10] = cosf(1e-2f);
+    mm(cn, k, x);
+    mm(cp, k, y);
+    mm(cp, k2, z);
+    CHECK(nvn_objmotion_camera_explains(x, y, cn, cp));
+    CHECK(!nvn_objmotion_camera_explains(x, z, cn, cp));
+}

@@ -34,6 +34,7 @@
 #define RING 3u
 #define ARENA_BYTES (96u << 20)
 #define MAX_DRAWS 4096u
+#define MV_BANK_BYTES 512u
 
 typedef struct om_draw {
     uint64_t at, depth;
@@ -43,6 +44,10 @@ typedef struct om_draw {
     uint32_t topology, restart;
     VkBuffer ibuf;
     VkDeviceSize ioff;
+    /* RELIFT_OBJECT_MOTION_RECORDS: the key and the vertex banks as the guest held them at the draw */
+    uint64_t key[3];
+    uint32_t bank_at;
+    uint16_t bank_len[NVN_UBO_SLOTS];
 } om_draw;
 
 typedef struct om_frame {
@@ -58,6 +63,8 @@ typedef struct om_frame {
     bool ended;
     uint32_t npaired;
     uint32_t *before;
+    uint8_t *banks;
+    uint32_t banks_len, banks_cap;
 } om_frame;
 
 static struct {
@@ -81,6 +88,9 @@ static struct {
     char dump_dir[400];
     uint32_t dump_every;
     bool dump_read;
+    /* RELIFT_OBJECT_MOTION_RECORDS=<dir>:<first frame>:<frames> */
+    char rec_dir[400];
+    uint64_t rec_from, rec_to;
 } O;
 
 /**
@@ -93,6 +103,20 @@ static void dump_setup(void)
     if (O.dump_read)
         return;
     O.dump_read = true;
+    const char *rc = getenv("RELIFT_OBJECT_MOTION_RECORDS");
+    if (rc && *rc) {
+        snprintf(O.rec_dir, sizeof O.rec_dir, "%s", rc);
+        char *c2 = strrchr(O.rec_dir, ':');
+        if (c2) {
+            *c2 = 0;
+            char *c1 = strrchr(O.rec_dir, ':');
+            if (c1) {
+                *c1 = 0;
+                O.rec_from = strtoull(c1 + 1, NULL, 10);
+                O.rec_to = O.rec_from + strtoull(c2 + 1, NULL, 10);
+            }
+        }
+    }
     const char *e = getenv("RELIFT_OBJECT_MOTION_DUMP");
     if (!e || !*e)
         return;
@@ -135,6 +159,55 @@ static bool dump_buffer_new(staging *s, uint64_t size)
     s->map = p;
     s->size = size;
     return true;
+}
+
+/** @brief The frame is in RELIFT_OBJECT_MOTION_RECORDS' window. */
+static bool rec_on(uint64_t gen)
+{
+    dump_setup();
+    return O.rec_dir[0] && gen >= O.rec_from && gen < O.rec_to;
+}
+
+/**
+ * @brief RELIFT_OBJECT_MOTION_RECORDS: writes an ended frame's captures (when its ring slot is taken again, its
+ * device work long done) to <dir>/rec-<frame>.bin: u32 'OMRC', u32 version 1, u64 frame, u32 draws, u32 paired (0:
+ * no pairing kept); per draw: u64 vbuf, ibuf, program, depth image; u32 count, i32 first, i32 base, u32 capacity,
+ * u32 indexed, u32 before (its pair's index in the frame before, ~0 none), u32 records written (at most 4096);
+ * u16 bank bytes per vertex bank slot (14), then those bytes (the guest's, at the draw), then the records (vec4
+ * clip positions by vertex index - first). runtime/tools/objrec.py reads it.
+ */
+static void rec_write(om_frame *f)
+{
+    if (!f->n || !rec_on(f->gen))
+        return;
+    char path[480];
+    snprintf(path, sizeof path, "%s/rec-%06llu.bin", O.rec_dir, (unsigned long long)f->gen);
+    FILE *o = fopen(path, "wb");
+    if (!o)
+        return;
+    uint32_t hd[2] = { 0x43524d4fu, 1 };
+    uint64_t gen = f->gen;
+    uint32_t nn[2] = { f->n, f->ended && f->npaired == f->n ? f->n : 0 };
+    fwrite(hd, sizeof hd, 1, o);
+    fwrite(&gen, 8, 1, o);
+    fwrite(nn, sizeof nn, 1, o);
+    for (uint32_t i = 0; i < f->n; i++) {
+        const om_draw *d = &f->draws[i];
+        uint64_t q[4] = { d->key[0], d->key[1], d->key[2], d->depth };
+        uint32_t recs = d->capacity < 4096 ? d->capacity : 4096;
+        int32_t v[7] = { (int32_t)d->count, d->first, d->base, (int32_t)d->capacity, d->indexed,
+                         (int32_t)(nn[1] ? f->before[i] : RL_DRAWPAIR_NONE), (int32_t)recs };
+        fwrite(q, sizeof q, 1, o);
+        fwrite(v, sizeof v, 1, o);
+        fwrite(d->bank_len, sizeof d->bank_len, 1, o);
+        uint32_t bl = 0;
+        for (uint32_t b = 0; b < NVN_UBO_SLOTS; b++)
+            bl += d->bank_len[b];
+        if (bl)
+            fwrite(f->banks + d->bank_at, bl, 1, o);
+        fwrite(f->arena.map + d->at + PC_RECORDS, PC_RECORD_BYTES, recs, o);
+    }
+    fclose(o);
 }
 
 static void dump_write(om_frame *f)
@@ -332,6 +405,30 @@ uint64_t nvn_objmotion_slot(replay *r, uint64_t vbuf, uint64_t iaddr, uint64_t p
                     .indexed = indexed, .topology = topology, .restart = restart, .ibuf = ibuf, .ioff = ioff,
                     .ivk = ivk, .depth = depth_image };
     nvn_objmotion_header(f->arena.map + f->used, indexed ? base : first, capacity);
+    d->key[0] = vbuf;
+    d->key[1] = iaddr;
+    d->key[2] = program;
+    if (rec_on(O.gen)) {
+        nvn_gfx *gs = r->st;
+        d->bank_at = f->banks_len;
+        for (uint32_t b = 0; b < NVN_UBO_SLOTS; b++) {
+            uint64_t a = gs->ubo[NVN_STAGE_VERTEX][b].addr, size = gs->ubo[NVN_STAGE_VERTEX][b].size;
+            uint32_t len = size < MV_BANK_BYTES ? (uint32_t)size : MV_BANK_BYTES;
+            if (!a || !len || !nvn_gpu_mapped(a, len))
+                continue;
+            if (f->banks_len + len > f->banks_cap) {
+                uint32_t cap = f->banks_cap ? f->banks_cap * 2 : 1u << 20;
+                uint8_t *nb = realloc(f->banks, cap);
+                if (!nb)
+                    break;
+                f->banks = nb;
+                f->banks_cap = cap;
+            }
+            memcpy(f->banks + f->banks_len, r->mem + nvn_gpu_guest(a), len);
+            f->banks_len += len;
+            d->bank_len[b] = (uint16_t)len;
+        }
+    }
     f->used += need;
     O.captured++;
     return f->gpu + d->at;
@@ -345,7 +442,6 @@ void nvn_objmotion_skip(int why)
 }
 
 /* The moved-draw test's copies of each draw's own banks, this frame's and the frame before's */
-#define MV_BANK_BYTES 512u
 #define MV_CAP 8192u
 typedef struct mv_entry {
     uint64_t key;
@@ -368,7 +464,7 @@ static struct {
     bool cam_ok[2], cam_read;
 } MV;
 
-static bool inv4(const float m[16], double o[16])
+static bool inv4_d(const double m[16], double o[16])
 {
     double a[4][8];
     for (int r = 0; r < 4; r++)
@@ -402,46 +498,82 @@ static bool inv4(const float m[16], double o[16])
     return true;
 }
 
-/* out = x * y (left: x a double matrix and y floats; else y doubles and x floats) */
-static void mul_df(const double x[16], const float y[16], double out[16])
-{
-    for (int r = 0; r < 4; r++)
-        for (int c = 0; c < 4; c++)
-            out[4 * r + c] = x[4 * r] * y[c] + x[4 * r + 1] * y[4 + c] + x[4 * r + 2] * y[8 + c] + x[4 * r + 3] * y[12 + c];
-}
-static void mul_fd(const float x[16], const double y[16], double out[16])
+/* gamma_4 for float: the rounding bound of a 4-term float dot product, 4u / (1 - 4u) with u = 2^-24 (Higham) */
+#define GAMMA4 (4.0 / 16777216.0 / (1.0 - 4.0 / 16777216.0))
+
+static void mul_dd(const double x[16], const double y[16], double out[16])
 {
     for (int r = 0; r < 4; r++)
         for (int c = 0; c < 4; c++)
             out[4 * r + c] = x[4 * r] * y[c] + x[4 * r + 1] * y[4 + c] + x[4 * r + 2] * y[8 + c] + x[4 * r + 3] * y[12 + c];
 }
 
-static bool near16(const double a[16], const double b[16])
+static void absm(const double x[16], double out[16])
 {
-    double big = 0, diff = 0;
-    for (int i = 0; i < 16; i++) {
-        big = fmax(big, fmax(fabs(a[i]), fabs(b[i])));
-        diff = fmax(diff, fabs(a[i] - b[i]));
+    for (int i = 0; i < 16; i++)
+        out[i] = fabs(x[i]);
+}
+
+/**
+ * @brief now == cn K and before == cp K for one K (left), or now == K cn and before == K cp (right), up to the float
+ * rounding of the game's own products: K from before (K = cp^-1 before, in double), now predicted as cn K, and each
+ * element's difference held to the error bound of the two float products: gamma_4 (|cn| |K| + |cn cp^-1| |cp| |K|)
+ * (the second term is before's rounding carried through cp^-1 to cn). No tolerance relative to the largest element:
+ * that let a translation of ~2700 hide rotation terms off by ~2.7 (W14).
+ */
+static bool same_k(const float now[16], const float before[16], const double cn[16], const double cp[16], bool right)
+{
+    double ip[16], k[16], pred[16], m[16], t[16], ac[16], ak[16], am[16], ap[16], e1[16], e2[16], b[16];
+    if (!inv4_d(cp, ip))
+        return false;
+    for (int i = 0; i < 16; i++)
+        b[i] = before[i];
+    if (!right) {
+        mul_dd(ip, b, k);
+        mul_dd(cn, k, pred);
+        mul_dd(cn, ip, m);
+    } else {
+        mul_dd(b, ip, k);
+        mul_dd(k, cn, pred);
+        mul_dd(ip, cn, m);
     }
-    return diff <= 1e-3 * big + 1e-6;
+    absm(cn, ac);
+    absm(k, ak);
+    absm(m, am);
+    absm(cp, ap);
+    if (!right) {
+        mul_dd(ac, ak, e1);
+        mul_dd(ap, ak, t);
+        mul_dd(am, t, e2);
+    } else {
+        mul_dd(ak, ac, e1);
+        mul_dd(ak, ap, t);
+        mul_dd(t, am, e2);
+    }
+    for (int i = 0; i < 16; i++)
+        if (fabs(now[i] - pred[i]) > GAMMA4 * (e1[i] + e2[i]) + 1e-30)
+            return false;
+    return true;
 }
 
 bool nvn_objmotion_camera_explains(const float now[16], const float before[16], const float cam_now[16],
                                    const float cam_prev[16])
 {
     for (int i = 0; i < 16; i++)
-        if (!isfinite(now[i]) || !isfinite(before[i]))
+        if (!isfinite(now[i]) || !isfinite(before[i]) || !isfinite(cam_now[i]) || !isfinite(cam_prev[i]))
             return false;
-    double in[16], ip[16], a[16], b[16];
-    if (!inv4(cam_now, in) || !inv4(cam_prev, ip))
-        return false;
-    mul_df(in, now, a);
-    mul_df(ip, before, b);
-    if (near16(a, b))
-        return true;
-    mul_fd(now, in, a);
-    mul_fd(before, ip, b);
-    return near16(a, b);
+    /* the block is the camera times an unchanged matrix, on either side, with the camera in the found layout or
+     * transposed (W14: bank 5 row 8 stores cam^T K, K equal every frame) */
+    double cn[16], cp[16], tn[16], tp[16];
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++) {
+            cn[4 * r + c] = cam_now[4 * r + c];
+            cp[4 * r + c] = cam_prev[4 * r + c];
+            tn[4 * r + c] = cam_now[4 * c + r];
+            tp[4 * r + c] = cam_prev[4 * c + r];
+        }
+    return same_k(now, before, cn, cp, false) || same_k(now, before, cn, cp, true) ||
+           same_k(now, before, tn, tp, false) || same_k(now, before, tn, tp, true);
 }
 
 bool nvn_objmotion_block_changed(const uint8_t *a, uint32_t la, const uint8_t *b, uint32_t lb)
@@ -925,8 +1057,10 @@ void nvn_objmotion_frame_end(void)
     O.cur = (O.cur + 1) % RING;
     om_frame *f = &O.f[O.cur];
     dump_write(f);
+    rec_write(f);
     f->n = 0;
     f->used = 0;
+    f->banks_len = 0;
     f->gen = O.gen;
     f->ended = false;
     f->npaired = 0;
