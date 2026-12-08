@@ -79,9 +79,18 @@ TEST(nvn_attr_injected_spin_shows_in_its_phase_and_on_the_render_busy_part)
 
     double dph = ph1 - ph0;
     double dbusy = (double)spun.busy_ns / 1e6 / (double)spun.presents - (double)base.busy_ns / 1e6 / (double)base.presents;
-    /* +2 ms in the phase and on the render-busy part, within 0.3 ms (scheduling noise on a loaded machine). */
-    CHECK(dph > 1.9 && dph < 2.3);
-    CHECK(dbusy > 1.8 && dbusy < 2.3);
+    /* The parts are wall time, so a render thread the scheduler takes off its core while busy (a loaded machine) shows
+     * that time in whatever phase it was in. Busy wall time minus the thread's CPU time is that off-core time (the busy
+     * part never sleeps; its waits are the gpu, display and game parts), per present in each window: the bounds below
+     * widen by exactly what was measured, and are the unloaded 0.3 ms ones when nothing was preempted. */
+    double off_base = base.busy_ns > base.cpu_ns ? (double)(base.busy_ns - base.cpu_ns) / 1e6 / (double)base.presents : 0;
+    double off_spun = spun.busy_ns > spun.cpu_ns ? (double)(spun.busy_ns - spun.cpu_ns) / 1e6 / (double)spun.presents : 0;
+    /* +2 ms in the phase and on the render-busy part: the spin is 2 ms of wall time, so never less in the phase. */
+    CHECK(dph > 1.9 && dph < 2.3 + off_spun);
+    CHECK(dbusy > 1.8 - off_base && dbusy < 2.3 + off_spun);
+    if (!(dph > 1.9 && dph < 2.3 + off_spun) || !(dbusy > 1.8 - off_base && dbusy < 2.3 + off_spun))
+        printf("  phase +%.3f ms, busy +%.3f ms, off core %.3f ms (base) %.3f ms (spun) per present\n", dph, dbusy, off_base,
+               off_spun);
     /* The parts sum to the frame. */
     CHECK_EQ(spun.frame_ns, spun.game_ns + spun.gpu_ns + spun.display_ns + spun.busy_ns);
     /* A mark charges the loop after the spin to its own segment, once per frame, and leaves the spin in the phase. */
