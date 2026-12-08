@@ -434,7 +434,16 @@ TEST(the_inline_ops_of_lifted_code_under_fz_equal_the_exact_path)
  * The inline operations as lifted code without FPSR flags compiles them, fpcr a run-time value as there, in a section of
  * their own so the test can read their machine code (the slow paths are calls out of it).
  */
+#if defined(__APPLE__)
+/* Mach-O sections are segment,section; the linker names their bounds. */
+#define FZ_OPS_SECTION __attribute__((noinline, used, section("__TEXT,rl_fz_ops")))
+#define FZ_OPS_START __asm("section$start$__TEXT$rl_fz_ops")
+#define FZ_OPS_STOP __asm("section$end$__TEXT$rl_fz_ops")
+#else
 #define FZ_OPS_SECTION __attribute__((noinline, used, section("rl_test_fz_ops")))
+#define FZ_OPS_START
+#define FZ_OPS_STOP
+#endif
 uint32_t fz_ops_add32(uint32_t a, uint32_t b, uint32_t fpcr);
 uint32_t fz_ops_sub32(uint32_t a, uint32_t b, uint32_t fpcr);
 uint32_t fz_ops_mul32(uint32_t a, uint32_t b, uint32_t fpcr);
@@ -453,7 +462,8 @@ FZ_OPS_SECTION uint32_t fz_ops_fma32(uint32_t k, uint32_t a, uint32_t b, uint32_
 FZ_OPS_SECTION uint64_t fz_ops_add64(uint64_t a, uint64_t b, uint32_t fpcr) { return rl_fadd64(a, b, fpcr, 0); }
 FZ_OPS_SECTION uint64_t fz_ops_mul64(uint64_t a, uint64_t b, uint32_t fpcr) { return rl_fmul64(a, b, fpcr, 0); }
 FZ_OPS_SECTION uint64_t fz_ops_fma64(uint64_t k, uint64_t a, uint64_t b, uint32_t fpcr) { return rl_fmuladd64(k, a, b, fpcr, 0); }
-extern const unsigned char __start_rl_test_fz_ops[], __stop_rl_test_fz_ops[];
+extern const unsigned char __start_rl_test_fz_ops[] FZ_OPS_START;
+extern const unsigned char __stop_rl_test_fz_ops[] FZ_OPS_STOP;
 
 /** @brief LDMXCSR and STMXCSR in the code from p to e, legacy (0F AE /2, /3) and VEX (C5 F8 AE /2, /3) forms. */
 static unsigned mxcsr_insns(const unsigned char *p, const unsigned char *e)
