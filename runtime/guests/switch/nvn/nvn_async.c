@@ -60,6 +60,10 @@ static uint8_t item_cls(const char *entry)
 /** @brief The batch each item's replay recorded into last (nvn_vk_fence_seq at its end), by post number. */
 #define VK_RING 4096u
 static uint64_t vk_end[VK_RING];
+/** @brief Each item's run on the render thread (start, end ns), entry and command count, by post number. */
+static int64_t run_t0[VK_RING], run_t1[VK_RING];
+static const char *run_entry[VK_RING];
+static uint32_t run_cmds[VK_RING];
 /** @brief The queue states after an item, asked for by a span wait (under A.mu). */
 static bool snap_want;
 static uint64_t snap_seq;
@@ -223,7 +227,11 @@ static void *worker_main(void *arg)
         t_seq = it->seq;
         if (NVN_ATTR_ON())
             nvn_attr_begin(it->entry ? it->entry : "job");
+        run_t0[it->seq % VK_RING] = rl_clock_ns();
+        run_entry[it->seq % VK_RING] = it->entry;
+        run_cmds[it->seq % VK_RING] = it->set ? it->set->n : 0;
         it->run(it->arg);
+        run_t1[it->seq % VK_RING] = rl_clock_ns();
         if (NVN_ATTR_ON()) {
             nvn_attr_end();
             if (it->entry && !strcmp(it->entry, "nvnQueuePresentTexture"))
@@ -1528,6 +1536,36 @@ void nvn_async_wait_span(const char *proc, uint64_t lo, uint64_t hi, uint64_t ob
         vk = nvn_vk_fence_seq(); /* nothing finished through the worker: the device as the replay left it */
     out->vk = vk;
     int64_t ns = rl_clock_ns() - t0;
+    /* where the replay wait went: the item whose end the state copy waited for, then each item up to upto */
+    out->total_ms = (double)ns / 1e6;
+    if (from) {
+        int64_t e = run_t1[from % VK_RING] - t0;
+        out->running_ms = e > 0 ? (double)e / 1e6 : 0;
+    }
+    for (uint64_t q = from + 1; upto && q <= upto && upto - q < VK_RING; q++) {
+        double d = (double)(run_t1[q % VK_RING] - run_t0[q % VK_RING]) / 1e6;
+        if (d < 0)
+            d = 0;
+        out->items_ms += d;
+        for (int k = 0; k < 3; k++)
+            if (d > out->top[k].ms) {
+                memmove(&out->top[k + 1], &out->top[k], (size_t)(2 - k) * sizeof out->top[0]);
+                out->top[k].entry = run_entry[q % VK_RING] ? run_entry[q % VK_RING] : "other";
+                out->top[k].ms = d;
+                out->top[k].pos = (uint32_t)(q - from);
+                out->top[k].cmds = run_cmds[q % VK_RING];
+                break;
+            }
+    }
+    out->gap_ms = out->total_ms - out->running_ms - out->items_ms;
+    if (nvn_why_on() && (int64_t)(ns / 1000) >= why_threshold())
+        rl_log(RL_LOG_INFO, "nvn",
+               "span-time %s: %.3f ms = running item %.3f + %u items ahead %.3f + other %.3f; top %s %.3f ms (place %u, "
+               "%u cmds), %s %.3f (place %u, %u cmds), %s %.3f (place %u, %u cmds)",
+               proc, out->total_ms, out->running_ms, out->upto_pos, out->items_ms, out->gap_ms,
+               out->top[0].entry ? out->top[0].entry : "-", out->top[0].ms, out->top[0].pos, out->top[0].cmds,
+               out->top[1].entry ? out->top[1].entry : "-", out->top[1].ms, out->top[1].pos, out->top[1].cmds,
+               out->top[2].entry ? out->top[2].entry : "-", out->top[2].ms, out->top[2].pos, out->top[2].cmds);
     pthread_mutex_lock(&SW.mu);
     SW.have = true;
     SW.last = *out;
@@ -1569,8 +1607,9 @@ bool nvn_span_device_wait(uint64_t vk)
     SW.dev_ns += (uint64_t)(ns > 0 ? ns : 0);
     SW.dev_fallback += !ok;
     pthread_mutex_unlock(&SW.mu);
-    if (nvn_why_on() && (int64_t)(ns / 1000) >= why_threshold())
-        nvn_why_wait("span-device", ns, 0, NULL);
+    if (nvn_why_on())
+        rl_log(RL_LOG_INFO, "nvn", "span-device: %.3f ms for the device through batch %llu (%s)", (double)ns / 1e6,
+               (unsigned long long)vk, ok ? "waited" : "in the batch being recorded: device idle instead");
     return ok;
 }
 

@@ -127,6 +127,30 @@ TEST(nvn_pool_span_wait_waits_for_queued_work_naming_the_span)
     nvn_cmdset_release(sc);
 }
 
+TEST(nvn_pool_span_wait_says_where_its_time_went)
+{
+    span_begin();
+    span_job a = { .ms = 30 }, b = { .ms = 10 }, c = { .ms = 80 };
+    nvn_cmdset *sa = span_set(2, other_rows), *sb = span_set(2, other_rows), *sc = span_set(2, named_rows);
+    CHECK(sa && sb && sc);
+    CHECK(nvn_async_post_submit("nvnQueueSubmitCommands", span_job_run, &a, QUEUE + 4, sa));
+    CHECK(nvn_async_post_submit("nvnQueueSubmitCommands", span_job_run, &b, QUEUE + 4, sb));
+    CHECK(nvn_async_post_submit("nvnQueueSubmitCommands", span_job_run, &c, QUEUE + 4, sc));
+    nvn_span_wait w;
+    nvn_async_wait_span("nvnMemoryPoolFinalize", SPAN_LO, SPAN_HI, 0, &w);
+    CHECK(atomic_load(&c.done));
+    /* a runs at the call, then b and c are the items ahead: c is the longest */
+    CHECK(w.running_ms > 5 && w.running_ms < 40);
+    CHECK(w.items_ms >= 85 && w.items_ms < 140);
+    CHECK(w.top[0].ms >= 75 && w.top[0].pos == 2 && w.top[0].cmds == 2);
+    CHECK(w.top[1].ms >= 8 && w.top[1].pos == 1);
+    CHECK(w.gap_ms > -1 && w.gap_ms < 15);
+    span_end();
+    nvn_cmdset_release(sa);
+    nvn_cmdset_release(sb);
+    nvn_cmdset_release(sc);
+}
+
 TEST(nvn_pool_span_wait_waits_for_a_wide_item)
 {
     span_begin();
