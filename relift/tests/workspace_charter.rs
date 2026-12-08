@@ -81,6 +81,8 @@ const STANDALONE: &[&str] = &[
     "relift-gc",
     "relift-gc-formats",
     "relift-gpu-flipper",
+    "relift-gpu-latte",
+    "relift-gpu-r700",
     "relift-linux-thunkgen",
     "relift-n64-tools",
     "relift-ps2",
@@ -345,6 +347,20 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-gpu-latte",
+        why: "the Wii U GPU (Latte, an AMD R7xx part): its register table from AMD's public register guide and GX2 surface sizes and tiling; a leaf of tables and arithmetic",
+        normal: NONE,
+        dev: &["relift-cache"],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-gpu-r700",
+        why: "AMD R600/R700 (Wii U Latte) shader microcode: decoder, GX2-style listing, GFD parser and translation to SPIR-V with relift-gpu-nv's module builder; its tests run the programs on relift-gpu-spvi",
+        normal: &["relift-gpu-nv"],
+        dev: &["relift-cache", "relift-gpu-spvi", "relift-proc"],
+        build: NONE,
+    },
+    Charter {
         member: "relift-gpu-nv",
         why: "what the NVIDIA front ends share: decoded instructions, programs and the translator from them to SPIR-V; reads the target device's capabilities as JSON, writes the translation table zstd-compressed",
         normal: &["serde_json", "zstd"],
@@ -365,6 +381,7 @@ const CHARTERS: &[Charter] = &[
         dev: &[
             "relift-cache",
             "relift-gpu-spvi",
+            "relift-gpu-sm53",
             "relift-proc",
             "serde_json",
             "zstd",
@@ -577,7 +594,7 @@ const CHARTERS: &[Charter] = &[
             "relift-guest",
             "relift-wiiu-formats",
         ],
-        dev: &["relift-cache", "relift-proc"],
+        dev: &["png", "relift-cache", "relift-proc"],
         build: NONE,
     },
     Charter {
