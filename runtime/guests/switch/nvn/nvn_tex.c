@@ -643,9 +643,9 @@ bool nvn_texture_record(uint64_t tex, const nvn_tex_desc *d, const uint8_t *buil
             nvn_vk_arm_aliases(storage, d->size);
         /* queued replay reaches it through the texture, not an address a command names (pool span waits) */
         if (storage)
-            nvn_span_indirect(storage, storage + d->size);
+            nvn_span_indirect(NVN_IND_TEXTURE, storage, storage + d->size);
         else
-            nvn_span_indirect(0, UINT64_MAX);
+            nvn_span_indirect(NVN_IND_TEXTURE, 0, UINT64_MAX);
     }
     return nvn_obj_publish((nvn_obj *)t) != NULL;
 }
@@ -820,9 +820,9 @@ static uint64_t pool_init(rl_ctx *c, uint32_t kind)
         /* descriptors replay reads through the pool object (pool span waits): the whole memory pool */
         uint64_t msize = 0, mem0 = nvn_pool_memory(p->pool, &msize);
         if (mem0 && msize)
-            nvn_span_indirect(mem0, mem0 + msize);
+            nvn_span_indirect(NVN_IND_DESCRIPTORS, mem0, mem0 + msize);
         else
-            nvn_span_indirect(0, UINT64_MAX);
+            nvn_span_indirect(NVN_IND_DESCRIPTORS, 0, UINT64_MAX);
         if (rl_cfg()->trace_os)
             rl_log(RL_LOG_INFO, "nvn", "%s pool 0x%llx: %d descriptors", kind == NVN_TEXTURE_POOL ? "texture" : "sampler",
                    (unsigned long long)c->x[0], p->count);

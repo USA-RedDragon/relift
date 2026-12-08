@@ -224,10 +224,12 @@ bool nvn_pool_span_on(void);
 void nvn_pool_span_force(int on);
 /** @brief nvn_async_post_at for a submit of command set s to queue: the span wait reads its commands. */
 bool nvn_async_post_submit(const char *entry, nvn_async_fn run, void *arg, uint64_t queue, const struct nvn_cmdset *s);
-/** @brief Guest bytes [lo, hi) are reached through objects (texture storage, descriptor pools, program code). */
-void nvn_span_indirect(uint64_t lo, uint64_t hi);
-/** @brief Whether any of [lo, hi) was named by nvn_span_indirect. */
-bool nvn_span_indirect_in(uint64_t lo, uint64_t hi);
+/** @brief Kinds of guest bytes reached through objects. */
+enum { NVN_IND_TEXTURE, NVN_IND_DESCRIPTORS, NVN_IND_CODE, NVN_IND_KINDS };
+/** @brief Guest bytes [lo, hi) are reached through objects of kind (NVN_IND_*), not addresses commands name. */
+void nvn_span_indirect(int kind, uint64_t lo, uint64_t hi);
+/** @brief The first kind with bytes in [lo, hi) named by nvn_span_indirect, or -1. */
+int nvn_span_indirect_in(uint64_t lo, uint64_t hi);
 /** @brief On the worker: the replay met the module with key key; wide when it reaches memory without an address. */
 void nvn_span_learn(const char *key, bool wide);
 /** @brief What a span wait found. */
