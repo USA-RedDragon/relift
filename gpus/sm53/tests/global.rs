@@ -209,8 +209,9 @@ fn the_carry_predicate_is_not_one_of_the_programs() {
     );
 }
 
-/// An address outside the slots still lowers and translates (the slot
-/// search finds it at run time); a 32-bit address stops.
+/// An address outside the slots still lowers and translates (the pool
+/// index finds it at run time, no slot is scanned); a 32-bit address
+/// stops.
 #[test]
 fn other_addresses_search_and_a_32_bit_one_stops() {
     let add = word(
@@ -224,7 +225,8 @@ fn other_addresses_search_and_a_32_bit_one_stops() {
         &[("Dest", 3), ("SrcA", 9), ("SrcB", 11), ("X", 1)],
     );
     let s = translated(&program(5, &[add, addx, ldg(4, 2, 4)]));
-    assert_eq!(s.interface.storage_slots.len(), 16);
+    assert!(s.interface.storage_slots.is_empty());
+    assert!(s.interface.pools);
     let short = word(
         Op::Ldg,
         Src::None,

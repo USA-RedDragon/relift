@@ -686,7 +686,7 @@ fn a_vertex_load_from_a_storage_slot_base_reads_the_slot_descriptor() {
     assert!(ops.contains(&ACCESS_CHAIN));
     assert!(decorated_binding(&s.spirv, 64));
     let other = vertex_slot_load(0x100);
-    assert_eq!(other.interface.storage_slots.len(), 16, "no slot search");
+    assert!(searches(&other), "the pool search, not a slot scan");
     assert!(spirv_ops(&other.spirv).contains(&CONVERT_U_TO_PTR));
 }
 
@@ -740,17 +740,11 @@ fn has_psb(s: &relift_gpu_nv::translate::Shader) -> bool {
     spirv_ops(&s.spirv).contains(&CONVERT_U_TO_PTR)
 }
 
-/// Whether the program searches its stage's slots at run time for an
-/// access no route takes: every slot recorded, a selection on the hit, an
-/// access chain into the slot array decorated NonUniform, and the buffer
-/// device address only on the miss.
+/// Whether the program looks an access no route takes up in the pool
+/// index at run time and not in its stage's slots: the pool search (see
+/// [`searches_pools`]) and no access through the slot array (binding 64).
 fn searches(s: &relift_gpu_nv::translate::Shader) -> bool {
-    let ops = spirv_ops(&s.spirv);
-    s.interface.storage_slots.len() == 16
-        && ops.contains(&247)
-        && insts(&s.spirv, DECORATE).iter().any(|d| d[2] == 5300)
-        && decorated_binding(&s.spirv, 64)
-        && has_psb(s)
+    s.interface.storage_slots.len() < 16 && !decorated_binding(&s.spirv, 64) && searches_pools(s)
 }
 
 fn slots_of(s: &relift_gpu_nv::translate::Shader) -> Vec<u32> {
@@ -1322,9 +1316,10 @@ fn compute_stores_at_a_base_plus_a_uniform_value_without_its_carry_keep_the_addr
 }
 
 /// Plain loads and stores, sub-word stores and atomics through addresses no
-/// route takes, in a graphics stage, all search the slots.
+/// route takes, in a graphics stage, all look the address up in the pool
+/// index and none scans the slots.
 #[test]
-fn graphics_accesses_off_the_slot_routes_search_the_slots() {
+fn graphics_accesses_off_the_slot_routes_search_the_pools_not_the_slots() {
     let s = staged(SPH_FRAGMENT, &[ldg(SIZE_S16, 2, 4, 2)], &["S16"]);
     assert!(searches(&s), "sub-word load");
     let s = staged(SPH_FRAGMENT, &[stg(SIZE_U8, 4, 1, 2)], &["STG.E.EF.U8"]);
@@ -1374,8 +1369,8 @@ fn searches_pools(s: &relift_gpu_nv::translate::Shader) -> bool {
     bound(0) && bound(1) && insts(&s.spirv, DECORATE).iter().any(|d| d[2] == 5300) && has_psb(s)
 }
 
-/// Graphics accesses that miss the slots search the pools too, in every
-/// kind of access: a load, a sub-word store and an atomic.
+/// Graphics accesses no route takes search the pools in every kind of
+/// access: a load, a sub-word store and an atomic.
 #[test]
 fn graphics_slot_misses_search_the_pools() {
     let s = staged(SPH_FRAGMENT, &[ldg(SIZE_S16, 2, 4, 2)], &["S16"]);
@@ -1400,8 +1395,8 @@ fn graphics_slot_misses_search_the_pools() {
 
 /// Where guest memory is mirrored, a graphics store marks its pages on
 /// every path, so one that goes through a slot or pool descriptor is
-/// copied back too: two marks (first and last byte) on each of the slot,
-/// pool and address paths.
+/// copied back too: two marks (first and last byte) on each of the pool
+/// and address paths.
 #[test]
 fn stores_through_slots_and_pools_mark_their_pages() {
     use relift_gpu_nv::translate::{HostProfile, Options};
@@ -1424,19 +1419,17 @@ fn stores_through_slots_and_pools_mark_their_pages() {
     let s = common::translate_with(&p, &o).unwrap_or_else(|e| panic!("{e}"));
     assert!(s.interface.marks_written_pages);
     let marks = spirv_ops(&s.spirv).iter().filter(|&&o| o == 241).count();
-    assert_eq!(marks, 6, "page marks");
+    assert_eq!(marks, 4, "page marks");
 }
 
 /// A store and an atomic through a built address: where guest memory is
 /// mirrored each marks the pages of its first and last byte and the program
 /// records no unmarked path; elsewhere nothing marks and the program names
-/// the paths whose writes do not (the address path in compute; slots, pools
-/// and the address in a graphics stage).
+/// the paths whose writes do not (the address path in compute; pools and
+/// the address in a graphics stage).
 #[test]
 fn stores_and_atomics_through_built_addresses_mark_where_memory_is_mirrored() {
-    use relift_gpu_nv::translate::{
-        HostProfile, Options, UNMARKED_ADDRESS, UNMARKED_POOL, UNMARKED_SLOT,
-    };
+    use relift_gpu_nv::translate::{HostProfile, Options, UNMARKED_ADDRESS, UNMARKED_POOL};
     let atom = word(
         0x1a8,
         1,
@@ -1481,11 +1474,11 @@ fn stores_and_atomics_through_built_addresses_mark_where_memory_is_mirrored() {
             if mirrored {
                 assert!(i.marks_written_pages, "{name}");
                 assert_eq!(i.unmarked_stores, 0, "{name}");
-                assert_eq!(marks, if graphics { 12 } else { 4 }, "{name} page marks");
+                assert_eq!(marks, if graphics { 8 } else { 4 }, "{name} page marks");
             } else {
                 assert!(!i.marks_written_pages, "{name}");
                 let paths = if graphics {
-                    UNMARKED_ADDRESS | UNMARKED_SLOT | UNMARKED_POOL
+                    UNMARKED_ADDRESS | UNMARKED_POOL
                 } else {
                     UNMARKED_ADDRESS
                 };

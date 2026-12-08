@@ -15,7 +15,8 @@ use relift_gpu_nv::translate::pseudo::{I2F_IABS, I2F_INEG, MUFU_SAT, RRO_EX2, RR
 use relift_gpu_nv::translate::{
     Denorm as HostDenorm, FIX_ROUND_AFTER, FIX_ZERO_SIGN, GUEST_MEMORY_SET, HostProfile, Math,
     Options, POOL_ARRAY_BINDING, POOL_SET, POOL_TABLE_BINDING, POOL_TABLE_FIRST, POOL_TABLE_STRIDE,
-    TRACE_BINDING, TRACE_HEADER_WORDS, TRACE_SLOT_WORDS, TRACE_STAGE_WORDS, Trace,
+    POOL_TOP_BITS, POOL_TOP_SHIFT, TRACE_BINDING, TRACE_HEADER_WORDS, TRACE_SLOT_WORDS,
+    TRACE_STAGE_WORDS, Trace,
 };
 use relift_gpu_nv::{Inst, Operand, RegMods};
 use relift_gpu_spvi::{Denorm, Env, Memory, Module, Run};
@@ -169,6 +170,32 @@ fn exec_traced(
     exec_pools(m, behavior, canonical_nan, row, outs, true, trace_words)
 }
 
+/// The pool table the runtime writes (nvn_pool_table_words) for `pieces`
+/// (start, size; sorted by start): the count, the pieces, and the index's
+/// top level, one word per `1 << POOL_TOP_SHIFT` bytes holding the pieces
+/// starting at or below its unit's first byte (no lower levels: the
+/// lookup counts on through the pieces in the unit).
+fn pool_table_bytes(pieces: &[(u64, u32)]) -> Vec<u8> {
+    let first = POOL_TABLE_FIRST + POOL_TABLE_STRIDE * pieces.len() as u32;
+    let top = 1u32 << POOL_TOP_BITS;
+    let mut w = vec![0u32; (first + top) as usize];
+    w[0] = pieces.len() as u32;
+    w[1] = top;
+    w[2] = first;
+    w[3] = pieces.len() as u32;
+    for (k, &(at, size)) in pieces.iter().enumerate() {
+        let e = (POOL_TABLE_FIRST + POOL_TABLE_STRIDE * k as u32) as usize;
+        w[e] = at as u32;
+        w[e + 1] = (at >> 32) as u32;
+        w[e + 2] = size;
+    }
+    for t in 0..top {
+        let start = u64::from(t) << POOL_TOP_SHIFT;
+        w[(first + t) as usize] = pieces.iter().filter(|p| p.0 <= start).count() as u32;
+    }
+    w.iter().flat_map(|x| x.to_le_bytes()).collect()
+}
+
 /// [`exec`] with the input and output regions in the pool table as two
 /// pools when `pools`, as the runtime binds every imported pool, or with
 /// an empty table, and a trace buffer of `trace_words` at [`TRACE`].
@@ -189,17 +216,12 @@ fn exec_pools(
     cb[0x168..0x170].copy_from_slice(&OUT.to_le_bytes());
     let input: Vec<u8> = row.iter().flat_map(|x| x.to_le_bytes()).collect();
     let (mut uniforms, table) = base_bindings(&cb);
-    let mut pool_table = vec![0u8; 4 * (POOL_TABLE_FIRST + 2 * POOL_TABLE_STRIDE) as usize];
+    let pieces: &[(u64, u32)] = if pools { &[(IN, 16), (OUT, 64)] } else { &[] };
     let mut arrays = HashMap::new();
-    if pools {
-        pool_table[..4].copy_from_slice(&2u32.to_le_bytes());
-        for (k, (at, size)) in [(IN, 16u32), (OUT, 64)].into_iter().enumerate() {
-            let w = 4 * (POOL_TABLE_FIRST + POOL_TABLE_STRIDE * k as u32) as usize;
-            pool_table[w..w + 8].copy_from_slice(&at.to_le_bytes());
-            pool_table[w + 8..w + 12].copy_from_slice(&size.to_le_bytes());
-            arrays.insert((POOL_SET, POOL_ARRAY_BINDING, k as u64), at);
-        }
+    for (k, &(at, _)) in pieces.iter().enumerate() {
+        arrays.insert((POOL_SET, POOL_ARRAY_BINDING, k as u64), at);
     }
+    let pool_table = pool_table_bytes(pieces);
     uniforms.insert((POOL_SET, POOL_TABLE_BINDING), POOL_TABLE);
     uniforms.insert((GUEST_MEMORY_SET, TRACE_BINDING), TRACE);
     let mem = Memory {

@@ -114,7 +114,10 @@ impl Ctx {
     /// The run-time search of the pool table for the 64-bit `addr`:
     /// whether a piece holds it, that piece, and the low word of the
     /// address its descriptor starts at. One function per program, kept a
-    /// call but in task and mesh programs, as the slot search.
+    /// call (`DontInline`) where NVIDIA's compiler took tens of seconds on
+    /// programs with every access's search inlined, and inlined in task and
+    /// mesh programs, where NVIDIA's compiler gave a call's result to the
+    /// wrong load.
     pub(crate) fn pool_search(&mut self, addr: u32) -> (u32, u32, u32) {
         let u = self.u32t();
         let b = self.boolt();
