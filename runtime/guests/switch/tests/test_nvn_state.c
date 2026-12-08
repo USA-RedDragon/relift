@@ -437,6 +437,60 @@ TEST(nvn_update_uniform_buffer_in_a_pool_lands_in_the_order_the_commands_run)
     }
 }
 
+/** @brief The number of times needle is in the file at path (0 when it cannot be read). */
+static uint32_t count_in_file(const char *path, const char *needle)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return 0;
+    static char buf[1 << 16];
+    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    uint32_t k = 0;
+    for (const char *p = buf; (p = strstr(p, needle)) != NULL; p += strlen(needle))
+        k++;
+    return k;
+}
+
+/** With a frame trace on, the replay notes every command it reaches in the order file, through the direct pump too. */
+TEST(nvn_a_traced_replay_notes_every_command_in_the_order_file)
+{
+    RECORDING(c, heap, cb);
+    IMPORTED_POOL(c, heap, gpu, mem, nvn_a_traced_replay_notes_every_command_in_the_order_file);
+    char dir[512];
+    const char *base = getenv("TMPDIR");
+    snprintf(dir, sizeof dir, "%s/relift-order-XXXXXX", base && *base ? base : "/tmp");
+    CHECK(mkdtemp(dir) != NULL);
+    char spec[600];
+    snprintf(spec, sizeof spec, "%s:0", dir);
+    setenv("RELIFT_NVN_TRACE", spec, 1);
+    nvn_trace_present(NULL);
+    CHECK(nvn_trace_active);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetSampleMask, cb, 0x5, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferClearBuffer, cb, gpu + 0x100, 32, 0x11223344), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetSampleMask, cb, 0x7, 0, 0), RET);
+    FINISHED(s, c, cb);
+    CHECK_EQ(s->n, 3);
+    uint64_t pumps = nvn_vk_sched_direct_pumps();
+    CHECK_EQ(nvn_vk_run(c, t_mem(), heap + 0x800, s), RL_OK);
+    CHECK(nvn_vk_settle());
+    nvn_trace_present(NULL);
+    CHECK(!nvn_trace_active);
+    /* RELIFT_NVN_SCHED_DIRECT is on by default: the run went through the direct pump */
+    CHECK(nvn_vk_sched_direct_pumps() > pumps);
+    char path[700];
+    snprintf(path, sizeof path, "%s/frame-0/order.jsonl", dir);
+    CHECK_EQ(count_in_file(path, "\"kind\":\"command\""), 3u);
+    CHECK_EQ(count_in_file(path, "\"name\":\"nvnCommandBufferSetSampleMask\""), 2u);
+    CHECK_EQ(count_in_file(path, "\"name\":\"nvnCommandBufferClearBuffer\""), 1u);
+    CHECK_EQ(count_in_file(path, "\"pos\":2,"), 1u);
+    unsetenv("RELIFT_NVN_TRACE");
+    char rm[800];
+    snprintf(rm, sizeof rm, "rm -rf '%s'", dir);
+    CHECK_EQ(system(rm), 0);
+}
+
 /** @brief Records into cb a wait for an event's value to equal value, or a signal writing it (the event is set later). */
 static void record_event(rl_ctx *c, uint64_t cb, bool wait, uint32_t value)
 {

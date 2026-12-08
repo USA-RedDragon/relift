@@ -6486,6 +6486,33 @@ static int bind_many(replay *r, const nvn_cmd *e)
     return bind_slots(r, e, single, e->x[reg], count, v);
 }
 
+/** @brief Deferred binds found at the cursor, found by a search, and slots stored directly (nvn_draw_defer_counts). */
+static uint64_t defer_cursor_hits, defer_searched, defer_direct_slots;
+
+void nvn_draw_defer_counts(uint64_t *cursor_hits, uint64_t *searched, uint64_t *direct_slots)
+{
+    *cursor_hits = defer_cursor_hits;
+    *searched = defer_searched;
+    *direct_slots = defer_direct_slots;
+}
+
+/**
+ * @brief RELIFT_NVN_DEFER_FAST (on; 0 off; always on in player packages): a deferred bind takes its snapshot entry
+ * at a cursor that follows the replay (a search only when the cursor does not match), and a deferred texture bind
+ * stores each slot's handle as nvn_draw_cmd's single texture bind does, with the same checks, without making and
+ * dispatching a command per slot. Same entry, same bytes, same slots.
+ */
+static bool defer_fast_on(void)
+{
+#if defined(RL_NO_DEBUG_STUB)
+    return true;
+#else
+    static int on = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag_on("RELIFT_NVN_DEFER_FAST", &on, &is_ab) == 1;
+#endif
+}
+
 /** @brief The most slots a deferred bind may name: the arrays the console's binds fill have far fewer. */
 #define DEFERRED_SLOTS 0x1000u
 
@@ -6505,6 +6532,49 @@ static int bind_deferred(replay *r, const nvn_cmd *e)
     if (count && !addr)
         return nvn_vk_stop(r, "%s without its array", nvn_cmd_name(e->op));
     const nvn_deferred_snap *snap = nvn_deferred_now;
+    if (count && snap && defer_fast_on()) {
+        /* the snapshot's binds are in flatten order, the order the replay reaches them: the next one is at the
+         * cursor; a search finds any other (the same entry the search below finds, or one copied from the same
+         * address at the same moment) */
+        static _Thread_local const nvn_deferred_snap *cur_snap;
+        static _Thread_local uint32_t cur;
+        if (cur_snap != snap) {
+            cur_snap = snap;
+            cur = 0;
+        }
+        uint32_t at = UINT32_MAX;
+        if (cur < snap->n && snap->e[cur] == e) {
+            at = cur;
+            defer_cursor_hits++;
+        } else {
+            for (uint32_t i = 0; i < snap->n; i++)
+                if (snap->e[i] == e) {
+                    at = i;
+                    break;
+                }
+            defer_searched++;
+        }
+        if (at != UINT32_MAX) {
+            cur = at + 1;
+            __atomic_fetch_add(&nvn_ab_engaged, 1, __ATOMIC_RELAXED);
+            const uint8_t *v = snap->bytes + snap->at[at];
+            if (single != NVN_CMD_BIND_TEXTURE)
+                return bind_slots(r, e, single, e->x[2], count, v);
+            /* nvn_draw_cmd's NVN_CMD_BIND_TEXTURE case for each slot, without building and dispatching a command */
+            uint32_t s = (uint32_t)e->x[1];
+            nvn_gfx *st = r->st;
+            for (uint32_t i = 0; i < count; i++) {
+                uint32_t slot = (uint32_t)(e->x[2] + i), h;
+                if (s >= NVN_STAGES || NVN_BANK2_TEXTURES + 8u * slot + 4 > NVN_BANK2_BYTES)
+                    return nvn_vk_stop(r, "texture of stage %u slot %u", s, slot);
+                memcpy(&h, v + 8u * i, 4);
+                memcpy(st->bank2[s] + NVN_BANK2_TEXTURES + 8u * slot, &h, 4);
+                st->bank2_dirty |= 1u << s;
+            }
+            defer_direct_slots += count;
+            return RL_OK;
+        }
+    }
     for (uint32_t i = 0; count && snap && i < snap->n; i++)
         if (snap->e[i] == e) {
             __atomic_fetch_add(&nvn_ab_engaged, 1, __ATOMIC_RELAXED);

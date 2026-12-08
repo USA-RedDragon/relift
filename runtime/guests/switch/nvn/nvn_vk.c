@@ -24,6 +24,7 @@
 #include "nvn_attr.h"
 #include "nvn_capture.h"
 #include "nvn_sched.h"
+#include "nvn_sched_loop.h"
 #include "hostlib.h"
 #include "nvn_watch.h"
 #include "vkdev.h"
@@ -12640,6 +12641,52 @@ static bool sched_defer(void *user, uint32_t *word, uint32_t value, bool add)
 static const nvn_sched_ops sched_ops = { sched_exec,     sched_flush,    sched_word,  sched_note,
                                          sched_signaled, sched_finished, sched_settled, sched_defer };
 
+/**
+ * @brief sched_note for the direct pump: the same r->pos and r->seq, with nvn_trace_order called only while a frame
+ * trace is on (nvn_trace_order's own first step is the same acquire load, returning 0 when it is off).
+ */
+static inline __attribute__((always_inline)) void sched_note_direct(void *user, const nvn_cmd *e, uint32_t pos,
+                                                                     uint32_t value, bool met)
+{
+    replay *r = &((vk_run *)user)->r;
+    r->pos = pos;
+    r->seq = __atomic_load_n(&nvn_trace_active, __ATOMIC_ACQUIRE)
+                 ? nvn_trace_order("command", nvn_cmd_name(e->op), r->queue, r->submit, pos, &e->x[1], 5, value, met)
+                 : 0;
+}
+
+static const nvn_sched_ops sched_ops_direct = { sched_exec,     sched_flush,    sched_word,    sched_note_direct,
+                                                sched_signaled, sched_finished, sched_settled, sched_defer };
+
+/** @brief Pumps passed to the direct loop (sched_pump_direct), counted for the A/B's engaged line. */
+static uint64_t sched_direct_pumps;
+
+/**
+ * @brief RELIFT_NVN_SCHED_DIRECT (on; 0 off; always on in player packages): the replay pumps the scheduler through
+ * an inline copy of its loop over the constant sched_ops_direct (nvn_sched_loop.h), so the step from one command to
+ * the next makes no indirect call and calls nvn_trace_order only while a frame trace is on. Same items, same order,
+ * same r->pos and r->seq, same notes while tracing.
+ */
+static bool sched_direct_on(void)
+{
+#if defined(RL_NO_DEBUG_STUB)
+    return true;
+#else
+    static int on = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag_on("RELIFT_NVN_SCHED_DIRECT", &on, &is_ab) == 1;
+#endif
+}
+
+static int sched_pump_direct(nvn_sched *s, nvn_sched_run **done)
+{
+    sched_direct_pumps++;
+    __atomic_add_fetch(&nvn_ab_engaged, 1, __ATOMIC_RELAXED);
+    return nvn_sched_pump_inline(s, &sched_ops_direct, done);
+}
+
+uint64_t nvn_vk_sched_direct_pumps(void) { return sched_direct_pumps; }
+
 /** @brief Signals the fence syncs of the finished runs, frees them, and returns the first stop a pump found. */
 static void finish_runs(nvn_sched_run *done)
 {
@@ -12705,7 +12752,7 @@ static int pump_all(rl_ctx *c, uint8_t *mem, nvn_sched_run **done)
     for (;;) {
         lp.repump = false;
         nvn_sched_run *d = NULL;
-        rc = sched.head ? nvn_sched_pump(&sched, &sched_ops, &d) : RL_OK;
+        rc = !sched.head ? RL_OK : sched_direct_on() ? sched_pump_direct(&sched, &d) : nvn_sched_pump(&sched, &sched_ops, &d);
         if (d) {
             if (tail)
                 tail->next = d;
@@ -13807,6 +13854,20 @@ void nvn_vk_frame_end_reports(double frames, double replay_ms)
     else
         nvn_draw_phase_report(frames);
     nvn_vk_store_run_report(frames);
+    {
+        /* RELIFT_NVN_SCHED_DIRECT and DEFER_FAST: what each path took this window */
+        static uint64_t last[4];
+        uint64_t now[4];
+        now[0] = sched_direct_pumps;
+        nvn_draw_defer_counts(&now[1], &now[2], &now[3]);
+        if (frames > 0)
+            rl_log(RL_LOG_INFO, "nvn",
+                   "decode paths per present: direct pumps %.1f; deferred binds at the cursor %.1f, searched %.1f, "
+                   "slots stored directly %.1f",
+                   (double)(now[0] - last[0]) / frames, (double)(now[1] - last[1]) / frames,
+                   (double)(now[2] - last[2]) / frames, (double)(now[3] - last[3]) / frames);
+        memcpy(last, now, sizeof last);
+    }
 }
 
 static void present_rate(uint64_t total)

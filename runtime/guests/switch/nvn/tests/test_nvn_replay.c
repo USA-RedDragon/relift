@@ -730,6 +730,68 @@ TEST(nvn_replay_deferred_binds_read_their_array_when_replayed)
     CHECK_EQ(nvn_draw_cmd(&r, &none), RL_OK);
 }
 
+/**
+ * The deferred binds of a submit's snapshot bind the bytes copied at the submit, whether the replay reaches them in
+ * snapshot order (the cursor) or not (a search), and a deferred texture bind stores the same slots as the single
+ * binds did.
+ */
+TEST(nvn_replay_deferred_binds_take_their_snapshot_bytes_in_and_out_of_order)
+{
+    static nvn_gfx st;
+    static uint8_t mem[0x1000];
+    memset(&st, 0, sizeof st);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.st = &st;
+    r.mem = mem;
+    nvn_cmd cmds[3] = {
+        { .op = NVN_CMD_BIND_TEXTURES_DEFERRED, .x = { 0, 4, 1, 2, 0x100 } },
+        { .op = NVN_CMD_BIND_TEXTURES_DEFERRED, .x = { 0, 0, 3, 3, 0x100 } },
+        { .op = NVN_CMD_BIND_UNIFORM_BUFFERS_DEFERRED, .x = { 0, 1, 2, 1, 0x200 } },
+    };
+    /* the snapshot holds other bytes than memory does now: the binds must take the snapshot's */
+    uint64_t bytes[2 + 3 + 2] = { 41, 42, 51, 52, 53, 0x7000, 0x30 };
+    const nvn_cmd *es[3] = { &cmds[0], &cmds[1], &cmds[2] };
+    uint64_t at[3] = { 0, 2 * 8, 5 * 8 };
+    nvn_deferred_snap snap = { .e = es, .at = at, .bytes = (uint8_t *)bytes, .n = 3 };
+    memset(mem, 0xee, sizeof mem);
+    nvn_deferred_now = &snap;
+    uint64_t hit0, searched0, slots0, hit1, searched1, slots1;
+    nvn_draw_defer_counts(&hit0, &searched0, &slots0);
+    /* out of order first: the second entry, then the first, then the third */
+    CHECK_EQ(nvn_draw_cmd(&r, &cmds[1]), RL_OK);
+    CHECK_EQ(nvn_draw_cmd(&r, &cmds[0]), RL_OK);
+    CHECK_EQ(nvn_draw_cmd(&r, &cmds[2]), RL_OK);
+    CHECK_EQ(word_at(&st, 0, 0x20 + 8 * 3), 51u);
+    CHECK_EQ(word_at(&st, 0, 0x20 + 8 * 4), 52u);
+    CHECK_EQ(word_at(&st, 0, 0x20 + 8 * 5), 53u);
+    CHECK_EQ(word_at(&st, 4, 0x20 + 8 * 1), 41u);
+    CHECK_EQ(word_at(&st, 4, 0x20 + 8 * 2), 42u);
+    CHECK_EQ(st.ubo[1][2].addr, 0x7000u);
+    CHECK_EQ(st.ubo[1][2].size, 0x30u);
+    CHECK_EQ(st.bank2_dirty & 0x11u, 0x11u);
+    /* the next submit's snapshot, replayed in order: every one at the cursor */
+    nvn_deferred_snap next = snap;
+    nvn_deferred_now = &next;
+    memset(&st, 0, sizeof st);
+    bytes[0] = 61;
+    bytes[4] = 63;
+    for (uint32_t i = 0; i < 3; i++)
+        CHECK_EQ(nvn_draw_cmd(&r, &cmds[i]), RL_OK);
+    CHECK_EQ(word_at(&st, 4, 0x20 + 8 * 1), 61u);
+    CHECK_EQ(word_at(&st, 4, 0x20 + 8 * 2), 42u);
+    CHECK_EQ(word_at(&st, 0, 0x20 + 8 * 5), 63u);
+    CHECK_EQ(word_at(&st, 0, 0x20 + 8 * 2), 0u);
+    CHECK_EQ(st.ubo[1][2].addr, 0x7000u);
+    nvn_draw_defer_counts(&hit1, &searched1, &slots1);
+    nvn_deferred_now = NULL;
+    /* RELIFT_NVN_DEFER_FAST (on by default): the in-order pass found all three at the cursor, and the texture binds'
+     * ten slots were stored directly */
+    CHECK(hit1 - hit0 >= 3);
+    CHECK(searched1 - searched0 >= 1);
+    CHECK_EQ(slots1 - slots0, 10u);
+}
+
 TEST(nvn_separate_handles_of_unregistered_textures_read_a_null_texture)
 {
     nvn_probes probes;
