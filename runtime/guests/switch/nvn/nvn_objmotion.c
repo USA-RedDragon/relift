@@ -85,6 +85,11 @@ static struct {
     /* hook calls for a frame already ended (its field made after its present), and the last one's frame numbers:
      * the one the field is for and the one open when it came */
     uint64_t hook_ended, hook_gen, hook_open;
+    /* the window's first hook call: the frame it asked for (0: none named), the open frame, the pairing's count and
+     * the open slot's captures; and records files written */
+    uint64_t first_want, first_gen, recs_written;
+    uint32_t first_count, first_n, first_prev_n, first_prev_depth;
+    bool first_seen;
     char dump_dir[400];
     uint32_t dump_every;
     bool dump_read;
@@ -185,6 +190,7 @@ static void rec_write(om_frame *f)
     FILE *o = fopen(path, "wb");
     if (!o)
         return;
+    O.recs_written++;
     uint32_t hd[2] = { 0x43524d4fu, 1 };
     uint64_t gen = f->gen;
     uint32_t nn[2] = { f->n, f->ended && f->npaired == f->n ? f->n : 0 };
@@ -868,6 +874,19 @@ static void hook(void *user, uint64_t cmd, uint64_t image, uint64_t view, uint32
      * bound up to its present, so the field comes after nvn_objmotion_frame_end) */
     uint32_t s = 0, sb = 0, *before = NULL;
     /* O.want 0: a field made in the frame (a game's upscaler call), for the open frame */
+    if (!O.first_seen) {
+        O.first_seen = true;
+        O.first_want = O.want;
+        O.first_gen = O.gen;
+        O.first_count = rl_drawpair_count(O.pairs);
+        O.first_n = O.f[O.cur].n;
+        /* the frame ended last: its captures, and how many were drawn on this field's depth image */
+        const om_frame *pf = &O.f[(O.cur + RING - 1) % RING];
+        O.first_prev_n = pf->n;
+        O.first_prev_depth = 0;
+        for (uint32_t i = 0; i < pf->n; i++)
+            O.first_prev_depth += pf->draws[i].depth == in->depth.image;
+    }
     uint32_t n = nvn_objmotion_field_pairs(O.want ? O.want - 1 : O.gen, &s, &sb, &before);
     O.hook_calls++;
     om_frame *f = &O.f[s], *fb = &O.f[sb];
@@ -997,11 +1016,8 @@ static void hook(void *user, uint64_t cmd, uint64_t image, uint64_t view, uint32
 void nvn_objmotion_frame_end(void)
 {
     mv_frame_end();
-    if (!O.pairs) {
-        O.gen++;
-        O.f[O.cur].gen = O.gen;
+    if (!O.pairs) /* frame numbers start with the first capture, like O.frames (dump and records names) */
         return;
-    }
     {
         /* keep the ended frame's pairing: its field may come after this (see the hook) */
         om_frame *e = &O.f[O.cur];
@@ -1025,14 +1041,18 @@ void nvn_objmotion_frame_end(void)
         rl_log(RL_LOG_INFO, "nvn",
                "object motion: of 300 frames %llu had captures; motion hook called %llu times, skipped for no "
                "captures %llu, pairing count %llu, none the frame before %llu, field reset %llu; for an ended frame %llu "
-               "(last: field for frame %llu, frame %llu open)",
+               "(last: field for frame %llu, frame %llu open); first call: asked %llu (0 none), open %llu, pairing %u, "
+               "captures %u, frame ended last %u captures (%u on this depth); records files %llu",
                (unsigned long long)O.frames_captured, (unsigned long long)O.hook_calls,
                (unsigned long long)O.hook_none, (unsigned long long)O.hook_count, (unsigned long long)O.hook_before,
                (unsigned long long)O.hook_reset, (unsigned long long)O.hook_ended, (unsigned long long)O.hook_gen,
-               (unsigned long long)O.hook_open);
+               (unsigned long long)O.hook_open, (unsigned long long)O.first_want, (unsigned long long)O.first_gen,
+               O.first_count, O.first_n, O.first_prev_n, O.first_prev_depth, (unsigned long long)O.recs_written);
     if (O.frames % 300 == 0)
         O.frames_captured = O.hook_calls = O.hook_none = O.hook_count = O.hook_before = O.hook_reset =
             O.hook_ended = 0;
+    if (O.frames % 300 == 0)
+        O.first_seen = false;
     if (O.frames % 300 == 0)
         rl_log(RL_LOG_INFO, "nvn",
                "object motion: %.1f draws captured a frame, %.1f drawn with a pair, %.1f with no pair, %.1f without a "
