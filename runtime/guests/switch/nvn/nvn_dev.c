@@ -447,6 +447,7 @@ static void kept_put(uint64_t memory, uint64_t size, const nvn_import *im, bool 
 {
     /* A finalize returns after the device is done with the pool, as it did when the import was freed: the game may
      * write the pages at once. */
+    nvn_why_set(NVN_WHY_IDLE, memory, memory + size, 0, "kept_put: a finalize returns the pool's pages");
     nvn_vk_wait_idle();
     pthread_mutex_lock(&g_kept_lock);
     if (g_kept_n == g_kept_cap) {
@@ -2327,8 +2328,17 @@ uint64_t nvnh_nvnMemoryPoolInitialize(rl_ctx *c, uint8_t *mem)
     }
     /* Queued replay can see a pool only through commands recorded before it; a pool over bytes no pool or kept import
      * has covered, at an address with no pool object, is invisible to them, so only the other cases wait for the worker. */
-    if (!nvn_async_narrow_drains() || nvn_obj_get(pool, NVN_POOL) || !nvn_pool_range_fresh(memory, size))
+    if (!nvn_async_narrow_drains() || nvn_obj_get(pool, NVN_POOL) || !nvn_pool_range_fresh(memory, size)) {
+        if (nvn_why_on()) {
+            nvn_why_proc("nvnMemoryPoolInitialize");
+            if (nvn_async_narrow_drains() && nvn_obj_get(pool, NVN_POOL))
+                nvn_why_set(NVN_WHY_REMADE, memory, memory + size, pool, "pool");
+            else if (nvn_async_narrow_drains())
+                nvn_why_set(NVN_WHY_RANGE, memory, memory + size, pool, "an existing pool or kept import covers it");
+            nvn_why_object(memory, size);
+        }
         nvn_async_drain();
+    }
     bool ok = nvn_pool_make(pool, memory, size, (uint32_t)flags);
     if (ok && (rc = pool_fields(c, mem, pool, builder)) != RL_OK)
         return (uint64_t)rc;
@@ -2412,6 +2422,8 @@ uint64_t nvnh_nvnMemoryPoolFlushMappedRange(rl_ctx *c, uint8_t *mem)
  */
 static void invalidate_wait(void)
 {
+    nvn_why_proc("nvnMemoryPoolInvalidateMappedRange");
+    nvn_why_set(NVN_WHY_GPU_WRITE, 0, 0, 0, "a readback of the pool: queued work may write it");
     if (nvn_rt_ahead_on())
         nvn_async_drain_prev_present();
     else
@@ -2842,6 +2854,8 @@ static uint64_t sync_wait_body(rl_ctx *c, uint8_t *mem)
             c->x[0] = SYNC_TIMEOUT_EXPIRED;
             return nvn_ret(c);
         }
+        nvn_why_proc("nvnSyncWait");
+        nvn_why_set(NVN_WHY_IDLE, 0, 0, c->x[0], "fence wait: the sync is still queued");
         nvn_async_drain();
     }
     (void)mem;

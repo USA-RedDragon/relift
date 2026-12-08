@@ -562,9 +562,12 @@ static VkResult submit_queue(VkCommandBuffer cb, VkFence fence, uint64_t signal,
 
 void nvn_vk_wait_idle(void)
 {
+    int64_t t0 = nvn_why_on() ? rl_clock_ns() : 0;
     submit_drain();
     rl_vkdev_wait_idle(rl_vkdev());
     nvn_vk_late_drain();
+    if (t0)
+        nvn_why_wait("device-idle", rl_clock_ns() - t0, 0, NULL);
 }
 
 /** @brief Waits until the batch that signals timeline value v is on the queue. */

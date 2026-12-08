@@ -36,7 +36,11 @@ typedef struct nvn_impl {
     { \
         static int slot_##name = -1; \
         nvn_drain_count(#name, &slot_##name, 0, false); \
+        if (nvn_why_on()) \
+            nvn_why_wrap(#name); \
         if (nvn_async_pending()) { \
+            if (nvn_why_on() && strstr(#name, "Finish")) \
+                nvn_why_set(NVN_WHY_IDLE, 0, 0, 0, "the call waits for all queued work"); \
             static bool first_##name = true; \
             int64_t t0 = rl_clock_ns(); \
             nvn_async_drain(); \
@@ -49,7 +53,11 @@ typedef struct nvn_impl {
                        (double)(rl_clock_ns() - t0) / 1e6); \
             } \
         } \
-        return nvnh_##name(c, mem); \
+        if (!nvn_why_on()) \
+            return nvnh_##name(c, mem); \
+        uint64_t r_##name = nvnh_##name(c, mem); \
+        nvn_why_wrap(NULL); \
+        return r_##name; \
     }
 #define NVN_DRAIN_WRAP_RECORDED(op, name) NVN_DRAIN_WRAP(name)
 NVN_PROCS(NVN_DRAIN_WRAP)

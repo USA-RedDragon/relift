@@ -312,6 +312,7 @@ uint64_t nvnh_nvnQueuePresentTexture(rl_ctx *c, uint8_t *mem)
     if (idx >= w->n)
         return (uint64_t)rl_guest_fatal(c, "nvn", "nvnQueuePresentTexture of texture %u of %u", idx, w->n);
     nvn_evlog("PresentTexture", c->x[2]);
+    nvn_why_present();
     nvn_vk_present_note(w->presents, idx, w->acquired, w->textures[idx]);
     int rc = present_posted(c, mem, c->x[0], w->textures[idx], w) ? RL_OK : (nvn_async_drain(), nvn_present(c, mem, c->x[0], w->textures[idx], w->crop, w->interval));
     if (rc != RL_OK)
