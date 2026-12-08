@@ -23,6 +23,7 @@
 #include "hos.h"
 
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -46,6 +47,8 @@ typedef struct nvn_program {
     uint64_t sets;
     /** @brief The NVNsampleShadingMode nvnProgramSetSampleShading last set, and the one SetShaders took up. */
     uint32_t shading_mode, shading;
+    /** @brief A BindProgram of it was recorded since it was made: queued replay may read its stages. */
+    _Atomic bool bound;
 } nvn_program;
 
 /** @brief nvnProgramInitialize(NVNprogram *, NVNdevice *): NVNboolean. */
@@ -90,6 +93,27 @@ static void learn_stage(const uint8_t *mem, uint64_t code, uint64_t ctl, const c
     rl_prog_const_learn(key, rl_stage_hash(mem + ctl, mem + code, end));
 }
 
+void nvn_program_bound(uint64_t prog)
+{
+    nvn_program *p = (nvn_program *)nvn_obj_get(prog, NVN_PROGRAM);
+    if (p && !atomic_load_explicit(&p->bound, memory_order_relaxed))
+        atomic_store_explicit(&p->bound, true, memory_order_release);
+}
+
+/**
+ * @brief Before a program's stages change: queued replay reads them only through a recorded BindProgram of it
+ * (bind_program), so the wait is for the work queued now only once such a bind was recorded.
+ */
+static void stages_wait(nvn_program *p, const char *proc)
+{
+    if (!nvn_async_pending() || (nvn_async_narrow_drains() && !atomic_load_explicit(&p->bound, memory_order_acquire)))
+        return;
+    nvn_why_proc(proc);
+    if (nvn_async_narrow_drains())
+        nvn_why_set(NVN_WHY_REMADE, 0, 0, 0, "a bind of the program was recorded");
+    nvn_async_drain();
+}
+
 /** @brief Gives program prog the n stages at guest address shaders (NVNshaderData each); sets x0 to true. */
 static uint64_t set_shaders(rl_ctx *c, uint8_t *mem, uint64_t prog, int32_t n, uint64_t shaders)
 {
@@ -97,6 +121,7 @@ static uint64_t set_shaders(rl_ctx *c, uint8_t *mem, uint64_t prog, int32_t n, u
     if (!p || n < 0 || (uint32_t)n > NVN_PROGRAM_STAGES)
         return (uint64_t)rl_guest_fatal(c, "nvn", "nvnProgramSetShaders(0x%llx, %d): not a program or too many stages",
                                         (unsigned long long)prog, n);
+    stages_wait(p, "nvnProgramSetShaders");
     memcpy(p->stages, mem + shaders, (size_t)n * sizeof(shader_data));
     return set_stages(c, mem, p, prog, n);
 }
@@ -319,6 +344,7 @@ uint64_t nvnh_nvnProgramSetShadersExt(rl_ctx *c, uint8_t *mem)
                                             (unsigned long long)rl_ld64(mem, more + 16));
         plain[i] = (shader_data){ rl_ld64(mem, e), rl_ld64(mem, e + 8) };
     }
+    stages_wait(p, "nvnProgramSetShadersExt");
     memcpy(p->stages, plain, (size_t)n * sizeof *plain);
     return set_stages(c, mem, p, prog, n);
 }

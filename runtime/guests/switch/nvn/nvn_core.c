@@ -72,10 +72,11 @@ NVN_RECORDED(NVN_DRAIN_WRAP_RECORDED)
  *    has run, as on the console, instead of waiting for every queued item (27.8 ms a present on the presenting
  *    thread with the render thread).
  *    A texture registration is free too: it waits or queues by itself (register_texture in nvn_tex.c).
- *    Object lifetimes are free too, each with its own exact rule: a program's, sampler's or pool's finalize is queued
+ *    Object lifetimes are free too, each with its own exact rule: a program's or sampler's finalize is queued
  *    behind the replay that may still look the object up by address (nvn_async_defer), so the game waits for
  *    nothing; their initialize waits only when an object still lives at that address (made again, or its queued
- *    free not yet run). A texture's finalize changes nothing replay reads while registration snapshots are on.
+ *    free not yet run). A program's SetShaders waits only once a bind of it was recorded (no queued item names a
+ *    program nothing bound). A pool's finalize drains in its handler (it returns the pages after a device idle). A texture's finalize changes nothing replay reads while registration snapshots are on.
  *    A flush of a mapped range is free too: it only tells the driver the CPU wrote the range (here: a capture take,
  *    made on the game's thread by design), and as a drain each of the ~80 a frame held the game behind the worker.
  *  - QUEUED: becomes an item of the worker, behind the items before it (submit, present, fence and wait syncs, the
@@ -116,12 +117,12 @@ static const nvn_async_entry async_table[] = {
     AD(nvnDlssNetworkInitialize), AD(nvnDlssNetworkResize),
     AD(nvnEventFinalize), AF(nvnEventGetMemoryOffset), AF(nvnEventGetMemoryPool), AF(nvnEventGetValue),
     AD(nvnEventInitialize), AQ(nvnEventSignal),
-    AD(nvnMemoryPoolBuilderSetNativeHandleNVX), AF(nvnMemoryPoolFinalize), AF(nvnMemoryPoolFlushMappedRange),
+    AD(nvnMemoryPoolBuilderSetNativeHandleNVX), AF(nvnMemoryPoolFinalize) /* drains itself */, AF(nvnMemoryPoolFlushMappedRange),
     AF(nvnMemoryPoolGetBufferAddress), AF(nvnMemoryPoolGetFlags), AF(nvnMemoryPoolGetSize), AF(nvnMemoryPoolInitialize),
     AF(nvnMemoryPoolInvalidateMappedRange), AF(nvnMemoryPoolMap), AD(nvnMemoryPoolMapVirtual),
     AF(nvnMemoryPoolSetDebugLabel),
     AF(nvnProgramFinalize), AF(nvnProgramInitialize), AD(nvnProgramInitializeFromBuilder), AF(nvnProgramSetDebugLabel),
-    AD(nvnProgramSetSampleShading), AD(nvnProgramSetShaders), AD(nvnProgramSetShadersExt),
+    AF(nvnProgramSetSampleShading), AF(nvnProgramSetShaders), AF(nvnProgramSetShadersExt),
     AQ(nvnQueueAcquireTexture), AQ(nvnQueueFenceSync), AD(nvnQueueFinalize), AD(nvnQueueFinish), AF(nvnQueueFlush),
     AF(nvnQueueGetError), AF(nvnQueueGetTotalCommandMemoryUsed), AF(nvnQueueGetTotalComputeMemoryUsed),
     AF(nvnQueueGetTotalControlMemoryUsed), AD(nvnQueueInitialize), AQ(nvnQueuePresentTexture),

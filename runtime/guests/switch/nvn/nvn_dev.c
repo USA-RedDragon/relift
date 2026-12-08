@@ -2399,14 +2399,13 @@ static void pool_finalize(void *arg)
 uint64_t nvnh_nvnMemoryPoolFinalize(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
-    /* Queued replay resolves the pool's span, mirror or placement until the pool goes: the release runs after the
-     * work queued before the finalize, and a pool made again at the address or over the span waits for it there
-     * (nvnh_nvnMemoryPoolInitialize: the object or span still exists until then). */
-    if (!nvn_async_narrow_drains()) {
-        nvn_why_proc("nvnMemoryPoolFinalize");
-        nvn_async_drain();
-    }
-    nvn_async_defer("nvnMemoryPoolFinalize", pool_finalize, (void *)(uintptr_t)c->x[0]);
+    /* Not queued: the release waits for the device to be idle (kept_put, nvn_mirror_free, unimports) so the game may
+     * write the pages at once, and on the render thread that wait stalled replay 39-105 ms (Scarlet drain-fix d7).
+     * Submits do not name the ranges they read, so the drain before it has no narrower rule. */
+    nvn_why_proc("nvnMemoryPoolFinalize");
+    nvn_why_set(NVN_WHY_IDLE, 0, 0, c->x[0], "a finalize returns the pool's pages after the device is done");
+    nvn_async_drain();
+    pool_finalize((void *)(uintptr_t)c->x[0]);
     return nvn_ret(c);
 }
 

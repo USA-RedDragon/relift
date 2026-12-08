@@ -1,8 +1,9 @@
 /**
  * @file test_nvn_lifetimes.c
- * @brief Object lifetimes and the replay worker: a program's, sampler's or pool's finalize reaches queued replay only
- * after the work queued before it (which still finds the object), the game waits for none of it, and an initialize
- * waits only when an object still lives at its address.
+ * @brief Object lifetimes and the replay worker: a program's or sampler's finalize reaches queued replay only after
+ * the work queued before it (which still finds the object) and the game waits for none of it; an initialize waits only
+ * when an object still lives at its address; a program's stages change without a wait until a bind of it is recorded;
+ * a pool's finalize returns after the work queued before it.
  */
 #include "nvn/nvn_async.h"
 #include "nvn/nvn_priv.h"
@@ -112,30 +113,46 @@ TEST(nvn_sampler_finalize_reaches_queued_replay_after_the_work_before_it)
     nvn_render_thread_force(-1);
 }
 
-TEST(nvn_pool_finalize_reaches_queued_replay_after_the_work_before_it)
+TEST(nvn_pool_finalize_returns_after_the_work_queued_before_it)
 {
     rl_ctx *c = t_boot(NULL);
     nvn_render_thread_force(0);
     uint64_t heap = t_heap(c, 0x200000), pool = heap, storage = heap + 0x100000;
     CHECK(nvn_pool_make(pool, storage, 0x40000, 0x18c));
-    finalize_behind_lookup(c, nvnh_nvnMemoryPoolFinalize, pool, NVN_POOL);
-    /* its span is free again once the queued release ran */
-    CHECK(nvn_pool_range_fresh(storage, 0x40000) || nvn_pools_kept() > 0);
+    static lookup l;
+    l.addr = pool;
+    l.kind = NVN_POOL;
+    atomic_store(&l.found, 0);
+    CHECK(nvn_async_post_at("nvnQueueSubmitCommands", lookup_item, &l));
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool, 0, 0), RET);
+    /* the pages go back to the game when it returns: the work queued before it ran, with the pool there */
+    CHECK_EQ(atomic_load(&l.found), 1);
+    CHECK_EQ(nvn_async_pending(), 0u);
+    CHECK(nvn_obj_get(pool, NVN_POOL) == NULL);
     nvn_render_thread_force(-1);
 }
 
-TEST(nvn_pool_initialize_over_a_span_whose_finalize_is_queued_waits_for_it)
+TEST(nvn_program_set_shaders_waits_only_once_a_bind_of_it_was_recorded)
 {
     rl_ctx *c = t_boot(NULL);
     nvn_render_thread_force(0);
-    uint64_t heap = t_heap(c, 0x200000), pool = heap, storage = heap + 0x100000;
-    CHECK(nvn_pool_make(pool, storage, 0x40000, 0x18c));
+    uint64_t prog = t_heap(c, 0x1000);
+    CHECK_EQ(call(c, nvnh_nvnProgramInitialize, prog, 0, 0), RET);
+    /* nothing bound it: queued work cannot read its stages, so it does not wait */
     CHECK(nvn_async_post_at("nvnQueueSubmitCommands", slow_item, NULL));
-    CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool, 0, 0), RET);
-    /* the queued release has not run: the span is still a pool's, so a pool over it is not fresh */
-    CHECK(nvn_obj_get(pool, NVN_POOL) != NULL);
-    CHECK(!nvn_pool_range_fresh(storage, 0x40000));
+    int64_t t0 = rl_clock_ns();
+    call(c, nvnh_nvnProgramSetShaders, prog, 0, 0);
+    CHECK(ms_since(t0) < SLOW_MS / 2);
+    CHECK(nvn_async_pending() > 0);
     nvn_async_drain();
-    CHECK(nvn_obj_get(pool, NVN_POOL) == NULL);
+    /* a bind of it recorded: the queued work that may replay it finishes before its stages change */
+    nvn_program_bound(prog);
+    CHECK(nvn_async_post_at("nvnQueueSubmitCommands", slow_item, NULL));
+    t0 = rl_clock_ns();
+    call(c, nvnh_nvnProgramSetShaders, prog, 0, 0);
+    CHECK(ms_since(t0) >= SLOW_MS / 2);
+    CHECK_EQ(nvn_async_pending(), 0u);
+    call(c, nvnh_nvnProgramFinalize, prog, 0, 0);
+    nvn_async_drain();
     nvn_render_thread_force(-1);
 }

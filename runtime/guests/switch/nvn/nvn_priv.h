@@ -1532,6 +1532,8 @@ nvn_consts nvn_v1_consts(const uint8_t *mem, uint64_t code, uint64_t control);
  * control section (0 for none).
  */
 const uint64_t *nvn_program_code(uint64_t prog, uint32_t *n, const nvn_consts **consts, const uint64_t **control);
+/** @brief A BindProgram of prog was recorded: its stage changes wait for queued replay from now on. */
+void nvn_program_bound(uint64_t prog);
 /**
  * @brief The sample shading of the program at guest address prog as its last nvnProgramSetShaders took it up: 1
  * forced per sample, 2 forced per fragment, 0 the program's own (which the translation decides: a program reading

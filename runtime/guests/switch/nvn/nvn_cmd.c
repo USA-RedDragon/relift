@@ -811,6 +811,8 @@ uint64_t nvn_cmd_record(rl_ctx *c, uint8_t *mem, uint32_t op)
 {
     if (op == NVN_CMD_EVALUATE_DLSS && nvn_dlss_game())
         return nvn_dlss_evaluate(c, mem);
+    if (op == NVN_CMD_BIND_PROGRAM)
+        nvn_program_bound(c->x[1]);
     nvn_cmdbuf *b = cb_of(c);
     if (!b)
         return (uint64_t)rl_guest_fatal(c, "nvn", "%s on 0x%llx, not a command buffer", nvn_cmd_name(op),
