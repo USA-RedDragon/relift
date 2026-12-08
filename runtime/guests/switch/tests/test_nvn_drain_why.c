@@ -6,6 +6,7 @@
 #include "tc.h"
 
 #include <pthread.h>
+#include <stdint.h>
 #include <stdatomic.h>
 #include <string.h>
 #include <time.h>
@@ -94,5 +95,55 @@ TEST(nvn_drain_waits_for_items_posted_before_it_not_after)
     CHECK(!atomic_load(&drain_scope_seen_b));
     nvn_async_drain();
     CHECK(atomic_load(&drain_scope_b));
+    nvn_render_thread_force(-1);
+}
+
+
+/* Span checks: an item that resolves an address in the span is named; one that resolves only other bytes is not. */
+static void span_touch_item(void *arg)
+{
+    uint64_t at = (uint64_t)(uintptr_t)arg;
+    struct timespec ts = { 0, 5 * 1000 * 1000 };
+    nanosleep(&ts, NULL);
+    nvn_span_cmd(7);
+    nvn_span_touch(at, 0x100);
+}
+
+static void span_wide_item(void *arg)
+{
+    (void)arg;
+    nvn_span_wide(true, false, false);
+}
+
+TEST(nvn_span_check_names_the_item_that_touched_the_span)
+{
+    nvn_render_thread_force(0);
+    nvn_why_force(0);
+    nvn_span_force(1);
+    nvn_async_drain();
+    uint64_t before = nvn_async_posted();
+    CHECK(nvn_async_post_at("nvnQueueSubmitCommands", span_touch_item, (void *)(uintptr_t)0x900000));
+    CHECK(nvn_async_post_at("nvnQueueSubmitCommands", span_touch_item, (void *)(uintptr_t)0x40100));
+    CHECK(nvn_async_post_at("nvnQueueSubmitCommands", span_wide_item, NULL));
+    nvn_span_check_begin("nvnMemoryPoolFinalize", 0x40000, 0x48000);
+    nvn_async_drain();
+    nvn_span_check_end();
+    nvn_span_result r;
+    CHECK(nvn_span_last(&r));
+    CHECK_EQ(r.hits, 1u);
+    CHECK_EQ(r.first_seq, before + 2);
+    CHECK_EQ(r.first_op, 7u);
+    CHECK_EQ(r.wide, 1u);
+    CHECK(r.items >= 2u);
+    /* nothing in the span: no hit */
+    CHECK(nvn_async_post_at("nvnQueueSubmitCommands", span_touch_item, (void *)(uintptr_t)0x900000));
+    nvn_span_check_begin("nvnMemoryPoolInitialize", 0x40000, 0x48000);
+    nvn_async_drain();
+    nvn_span_check_end();
+    CHECK(nvn_span_last(&r));
+    CHECK_EQ(r.hits, 0u);
+    CHECK_EQ(r.first_seq, 0ull);
+    nvn_span_force(-1);
+    nvn_why_force(-1);
     nvn_render_thread_force(-1);
 }

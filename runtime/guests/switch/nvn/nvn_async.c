@@ -203,6 +203,7 @@ static void *worker_main(void *arg)
             if (it->entry && !strcmp(it->entry, "nvnQueuePresentTexture"))
                 nvn_attr_present(nvn_ab_arm_now());
         }
+        nvn_span_item_done(it->seq, it->entry);
         if (it->entry && !strcmp(it->entry, "nvnQueuePresentTexture"))
             rl_place_render_tick(render_place_on(), ++presents);
         t_seq = 0;
@@ -790,6 +791,7 @@ void nvn_why_present(void)
         return;
     pthread_mutex_lock(&W.mu);
     uint64_t present = W.present++;
+    nvn_span_present(present);
     char line[1400];
     int len = 0;
     uint64_t total = 0;
@@ -827,4 +829,197 @@ bool nvn_why_last(nvn_why_rec *out)
         *out = W.last;
     pthread_mutex_unlock(&W.mu);
     return have;
+}
+
+/* ---- span checks (RELIFT_NVN_POOL_USE=1 with RELIFT_NVN_DRAIN_WHY): see nvn_async.h ---- */
+
+#define SC_MAX 16u
+
+typedef struct span_chk {
+    bool used;
+    const char *proc;
+    uint64_t lo, hi, from, upto, present;
+    bool partial;
+    uint32_t items, submits, hits, wide, wide_table, wide_store, wide_bindless;
+    uint64_t first_seq, first_addr;
+    const char *first_entry;
+    uint32_t first_op;
+} span_chk;
+
+static struct {
+    pthread_mutex_t mu;
+    span_chk c[SC_MAX];
+    _Atomic uint32_t active;
+    uint64_t sub, sub_wide, sub_table, sub_store, sub_bindless;
+    _Atomic uint64_t touches;
+} SC = { .mu = PTHREAD_MUTEX_INITIALIZER };
+
+static int sc_on = -1;
+static nvn_span_result sc_last;
+static bool sc_last_set;
+
+bool nvn_span_last(nvn_span_result *out)
+{
+    pthread_mutex_lock(&SC.mu);
+    bool ok = sc_last_set;
+    *out = sc_last;
+    pthread_mutex_unlock(&SC.mu);
+    return ok;
+}
+static _Thread_local int t_chk = -1;
+static _Thread_local uint32_t t_touch, t_op, t_first_op[SC_MAX];
+static _Thread_local uint64_t t_first_addr[SC_MAX];
+static _Thread_local uint8_t t_wide;
+
+bool nvn_span_on(void)
+{
+    if (__builtin_expect(sc_on < 0, 0))
+        sc_on = nvn_pool_use_on() && nvn_why_on();
+    return sc_on > 0;
+}
+
+void nvn_span_force(int on) { sc_on = on; }
+
+void nvn_span_cmd(uint32_t op) { t_op = op; }
+
+void nvn_span_wide(bool table, bool store, bool bindless)
+{
+    if (sc_on <= 0 || !t_worker)
+        return;
+    t_wide |= (uint8_t)((table ? 1u : 0u) | (store ? 2u : 0u) | (bindless ? 4u : 0u));
+}
+
+void nvn_span_touch(uint64_t guest, uint64_t size)
+{
+    if (sc_on <= 0 || !t_worker || !t_seq || !guest)
+        return;
+    atomic_fetch_add_explicit(&SC.touches, 1, memory_order_relaxed);
+    if (!atomic_load_explicit(&SC.active, memory_order_acquire))
+        return;
+    uint64_t end = guest + (size ? size : 1);
+    pthread_mutex_lock(&SC.mu);
+    for (uint32_t k = 0; k < SC_MAX; k++) {
+        const span_chk *s = &SC.c[k];
+        if (!s->used || t_seq < s->from || t_seq > s->upto || (t_touch & (1u << k)))
+            continue;
+        if (guest < s->hi && s->lo < end) {
+            t_touch |= 1u << k;
+            t_first_op[k] = t_op;
+            t_first_addr[k] = guest;
+        }
+    }
+    pthread_mutex_unlock(&SC.mu);
+}
+
+void nvn_span_item_done(uint64_t seq, const char *entry)
+{
+    if (sc_on <= 0)
+        return;
+    bool submit = entry && !strcmp(entry, "nvnQueueSubmitCommands");
+    pthread_mutex_lock(&SC.mu);
+    if (submit) {
+        SC.sub++;
+        SC.sub_wide += t_wide != 0;
+        SC.sub_table += (t_wide & 1) != 0;
+        SC.sub_store += (t_wide & 2) != 0;
+        SC.sub_bindless += (t_wide & 4) != 0;
+    }
+    for (uint32_t k = 0; k < SC_MAX; k++) {
+        span_chk *s = &SC.c[k];
+        if (!s->used || seq < s->from || seq > s->upto)
+            continue;
+        s->items++;
+        s->submits += submit;
+        s->wide += t_wide != 0;
+        s->wide_table += (t_wide & 1) != 0;
+        s->wide_store += (t_wide & 2) != 0;
+        s->wide_bindless += (t_wide & 4) != 0;
+        if (t_touch & (1u << k)) {
+            s->hits++;
+            if (!s->first_seq) {
+                s->first_seq = seq;
+                s->first_entry = entry;
+                s->first_op = t_first_op[k];
+                s->first_addr = t_first_addr[k];
+            }
+        }
+    }
+    pthread_mutex_unlock(&SC.mu);
+    t_touch = 0;
+    t_wide = 0;
+}
+
+void nvn_span_check_begin(const char *proc, uint64_t lo, uint64_t hi)
+{
+    t_chk = -1;
+    if (!nvn_span_on() || t_worker || hi <= lo)
+        return;
+    pthread_mutex_lock(&A.mu);
+    uint64_t from = A.finished + 1, upto = A.posted;
+    bool partial = A.running != NULL;
+    pthread_mutex_unlock(&A.mu);
+    if (from > upto)
+        return;
+    pthread_mutex_lock(&SC.mu);
+    for (uint32_t k = 0; k < SC_MAX; k++)
+        if (!SC.c[k].used) {
+            SC.c[k] = (span_chk){ .used = true, .proc = proc, .lo = lo, .hi = hi, .from = from, .upto = upto,
+                                  .present = W.present, .partial = partial };
+            t_chk = (int)k;
+            atomic_fetch_add_explicit(&SC.active, 1, memory_order_release);
+            break;
+        }
+    pthread_mutex_unlock(&SC.mu);
+}
+
+void nvn_span_check_end(void)
+{
+    if (t_chk < 0)
+        return;
+    uint32_t k = (uint32_t)t_chk;
+    t_chk = -1;
+    pthread_mutex_lock(&SC.mu);
+    uint64_t upto = SC.c[k].upto;
+    pthread_mutex_unlock(&SC.mu);
+    /* every checked item must have run (the drain made sure; a caller that did not drain waits here) */
+    pthread_mutex_lock(&A.mu);
+    A.waiters++;
+    while (A.finished < upto)
+        pthread_cond_wait(&A.idle, &A.mu);
+    A.waiters--;
+    pthread_mutex_unlock(&A.mu);
+    pthread_mutex_lock(&SC.mu);
+    span_chk s = SC.c[k];
+    SC.c[k].used = false;
+    sc_last = (nvn_span_result){ s.items, s.hits, s.wide, s.first_seq, s.first_op };
+    sc_last_set = true;
+    atomic_fetch_sub_explicit(&SC.active, 1, memory_order_release);
+    pthread_mutex_unlock(&SC.mu);
+    char first[200] = "none";
+    if (s.first_seq)
+        snprintf(first, sizeof first, "item %llu of %u (seq %llu, %s) cmd %s at 0x%llx",
+                 (unsigned long long)(s.first_seq - s.from + 1), s.items, (unsigned long long)s.first_seq,
+                 s.first_entry ? s.first_entry : "other", nvn_cmd_name(s.first_op), (unsigned long long)s.first_addr);
+    rl_log(RL_LOG_INFO, "nvn",
+           "span-check present %llu: %s [0x%llx,0x%llx) waited for %u items (%u submits, seq %llu..%llu%s): touched by "
+           "%u, first %s; wide %u (table %u, store %u, bindless %u)",
+           (unsigned long long)s.present, s.proc, (unsigned long long)s.lo, (unsigned long long)s.hi, s.items, s.submits,
+           (unsigned long long)s.from, (unsigned long long)s.upto, s.partial ? ", first one running at the call" : "",
+           s.hits, first, s.wide, s.wide_table, s.wide_store, s.wide_bindless);
+}
+
+void nvn_span_present(uint64_t present)
+{
+    if (sc_on <= 0)
+        return;
+    pthread_mutex_lock(&SC.mu);
+    uint64_t n = SC.sub, w = SC.sub_wide, t = SC.sub_table, st = SC.sub_store, b = SC.sub_bindless;
+    uint64_t touches = atomic_exchange_explicit(&SC.touches, 0, memory_order_relaxed);
+    SC.sub = SC.sub_wide = SC.sub_table = SC.sub_store = SC.sub_bindless = 0;
+    pthread_mutex_unlock(&SC.mu);
+    rl_log(RL_LOG_INFO, "nvn",
+           "span-use present %llu: submits %llu, named %llu, wide %llu (table %llu, store %llu, bindless %llu); %llu "
+           "addresses resolved",
+           (unsigned long long)present, (unsigned long long)n, (unsigned long long)(n - w), (unsigned long long)w,
+           (unsigned long long)t, (unsigned long long)st, (unsigned long long)b, (unsigned long long)touches);
 }

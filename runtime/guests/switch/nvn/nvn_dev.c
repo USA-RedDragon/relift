@@ -120,7 +120,7 @@ bool nvn_capture_stats_on(void)
 
 static void capst_track(nvn_pool *p)
 {
-    if (!(nvn_capture_stats_on() || nvn_capture_on() || nvn_pool_use_on()) || p->mirrored || p->alias || !p->size)
+    if (!(nvn_capture_stats_on() || nvn_capture_on() || nvn_pool_use_cpu_on()) || p->mirrored || p->alias || !p->size)
         return;
     pthread_mutex_lock(&capst.mu);
     p->cap_tracked = nvn_track_add_marks(p->memory, p->size);
@@ -870,7 +870,16 @@ static __thread uint32_t gg_next;
 
 static bool gg_cache_on(void) { return true; }
 
+static uint64_t gpu_guest(uint64_t gpu);
+
 uint64_t nvn_gpu_guest(uint64_t gpu)
+{
+    uint64_t g = gpu_guest(gpu);
+    nvn_span_touch(g, 1);
+    return g;
+}
+
+static uint64_t gpu_guest(uint64_t gpu)
 {
     nvn_lookups[2]++;
     uint64_t out = gpu;
@@ -1734,12 +1743,16 @@ bool nvn_pool_use_on(void)
     if (__builtin_expect(pu.on < 0, 0)) {
         const char *e = getenv("RELIFT_NVN_POOL_USE");
         bool on = e && *e && strcmp(e, "0") != 0;
-        pu.on = on;
-        if (on && !nvn_track_use_on())
+        /* =gpu: the GPU side only (bindings, wide programs, span checks), without the CPU write tracking, whose
+         * faults made Scarlet's frames ~10x slower (176 ms median, drain-why s1) */
+        pu.on = on ? (!strcmp(e, "gpu") ? 2 : 1) : 0;
+        if (pu.on == 1 && !nvn_track_use_on())
             rl_log(RL_LOG_WARN, "nvn", "RELIFT_NVN_POOL_USE: write tracking is unavailable; CPU counts stay 0");
     }
     return pu.on > 0;
 }
+
+bool nvn_pool_use_cpu_on(void) { return nvn_pool_use_on() && pu.on == 1; }
 
 void nvn_pool_use_force(int on)
 {
@@ -1836,6 +1849,7 @@ void nvn_pool_use_read(uint64_t gpu, uint64_t size)
     if (pu.on <= 0 || !gpu)
         return;
     uint64_t guest = nvn_gpu_guest(gpu);
+    nvn_span_touch(guest, size);
     pthread_mutex_lock(&pu.mu);
     pu_pool *e = pu_find(guest);
     if (e) {
@@ -1860,6 +1874,7 @@ void nvn_pool_use_write(uint64_t gpu)
 
 void nvn_pool_use_wide(bool table, bool anywhere)
 {
+    nvn_span_wide(table, anywhere, false);
     if (pu.on <= 0)
         return;
     pthread_mutex_lock(&pu.mu);
@@ -1876,7 +1891,7 @@ void nvn_pool_use_present(void)
     for (uint32_t i = 0; i < pu.n; i++)
         if (!pu.v[i].gone) {
             pu.v[i].t_presents++;
-            if (strcmp(pu.v[i].backend, "mirror"))
+            if (pu.on == 1 && strcmp(pu.v[i].backend, "mirror"))
                 nvn_track_rearm(pu.v[i].lo, pu.v[i].hi - pu.v[i].lo);
         }
     pthread_mutex_unlock(&pu.mu);
@@ -2337,7 +2352,9 @@ uint64_t nvnh_nvnMemoryPoolInitialize(rl_ctx *c, uint8_t *mem)
                 nvn_why_set(NVN_WHY_RANGE, memory, memory + size, pool, "an existing pool or kept import covers it");
             nvn_why_object(memory, size);
         }
+        nvn_span_check_begin("nvnMemoryPoolInitialize", memory, memory + size);
         nvn_async_drain();
+        nvn_span_check_end();
     }
     bool ok = nvn_pool_make(pool, memory, size, (uint32_t)flags);
     if (ok && (rc = pool_fields(c, mem, pool, builder)) != RL_OK)
@@ -2404,7 +2421,13 @@ uint64_t nvnh_nvnMemoryPoolFinalize(rl_ctx *c, uint8_t *mem)
      * Submits do not name the ranges they read, so the drain before it has no narrower rule. */
     nvn_why_proc("nvnMemoryPoolFinalize");
     nvn_why_set(NVN_WHY_IDLE, 0, 0, c->x[0], "a finalize returns the pool's pages after the device is done");
+    if (nvn_span_on()) {
+        const nvn_pool *sp = (const nvn_pool *)nvn_obj_get(c->x[0], NVN_POOL);
+        if (sp)
+            nvn_span_check_begin("nvnMemoryPoolFinalize", sp->memory, sp->memory + sp->size);
+    }
     nvn_async_drain();
+    nvn_span_check_end();
     pool_finalize((void *)(uintptr_t)c->x[0]);
     return nvn_ret(c);
 }
