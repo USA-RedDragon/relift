@@ -284,6 +284,30 @@ static void store_ranges_proof(replay *r, const nvn_module *m, const uint8_t *c0
             nvn_vk_mark_write_range(nvn_gpu_guest(lo[i]), hi[i] - lo[i]);
 }
 
+/**
+ * @brief For a dispatch of m whose bind marked the batch write-anywhere (module_keyed) and whose records range every
+ * store: names those ranges to the batch (nvn_vk_mark_write_ranged), so the texture ids of register-handle draws can
+ * be read from words the dispatch does not reach. Every other reader still takes the batch as writing anywhere.
+ */
+static void store_ranges_note(replay *r, const nvn_module *m, const uint8_t *c0, const nvn_consts *k)
+{
+    uint64_t lo[16], hi[16];
+    const uint8_t *c1 = k->addr && k->size && !nvn_vk_pending_write(k->addr, k->size)
+                            ? nvn_rd("c1 for store ranges", r->mem, k->addr, k->size)
+                            : NULL;
+    uint32_t n = nvn_store_ranges(m, c0, NVN_BANK2_BYTES, c1, c1 ? k->size : 0, lo, hi, 16);
+    for (uint32_t i = 0; n != UINT32_MAX && i < n; i++) {
+        if (!nvn_gpu_mapped(lo[i], hi[i] - lo[i])) {
+            n = UINT32_MAX;
+            break;
+        }
+        uint64_t ga = nvn_gpu_guest(lo[i]);
+        hi[i] = ga + (hi[i] - lo[i]);
+        lo[i] = ga;
+    }
+    nvn_vk_mark_write_ranged(lo, hi, n);
+}
+
 static void store_note(const nvn_module *m, uint32_t stage)
 {
     uint32_t free_at = 16;
@@ -2660,6 +2684,23 @@ static void hl_note(const module *m, uint32_t s, int why)
 /** @brief Most ids one draw names through its handle loads. */
 #define HL_IDS 4096u
 
+/**
+ * @brief RELIFT_NVN_HANDLE_RANGED=0 (dev, lane and debug-key builds only; player packages
+ * have the fix always, RL_NO_DEBUG_STUB): a handle load's words under a batch that may write anywhere are unknown even when
+ * that batch's write-anywhere marks all come from dispatches with exact store ranges (nvn_vk_unsettled_ranged).
+ */
+static bool hl_unsettled(uint64_t guest, uint64_t size)
+{
+#if defined(RL_NO_DEBUG_STUB)
+    return nvn_vk_unsettled_ranged(guest, size);
+#else
+    static int on = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag_on("RELIFT_NVN_HANDLE_RANGED", &on, &is_ab) ? nvn_vk_unsettled_ranged(guest, size)
+                                                                 : nvn_vk_unsettled(guest, size);
+#endif
+}
+
 /** @brief The word of bank b of stage s at byte off for a handle-load offset; false when it cannot be read exactly. */
 static bool hl_bank_word(replay *r, uint32_t s, uint32_t b, uint32_t off, uint32_t *out)
 {
@@ -2679,7 +2720,7 @@ static bool hl_bank_word(replay *r, uint32_t s, uint32_t b, uint32_t off, uint32
         return false;
     if (!nvn_vk_sync_uniforms(r))
         return false;
-    if (nvn_vk_unsettled(nvn_gpu_guest(addr + off), 4))
+    if (hl_unsettled(nvn_gpu_guest(addr + off), 4))
         return false;
     memcpy(out, nvn_rd("handle load bank word", r->mem, nvn_gpu_guest(addr + off), 4), 4);
     return true;
@@ -2874,7 +2915,7 @@ uint32_t nvn_draw_handle_load_ids(replay *r, const module *m, uint32_t s, uint32
             }
             if (!nvn_gpu_mapped(base + first, (uint32_t)(last + 4 - first)))
                 goto out;
-            if (nvn_vk_unsettled(nvn_gpu_guest(base + first), last + 4 - first)) {
+            if (hl_unsettled(nvn_gpu_guest(base + first), last + 4 - first)) {
                 *why = 3;
                 goto out;
             }
@@ -2925,7 +2966,20 @@ static bool handle_exact_on(void)
 #endif
 }
 
+static int sync_register_handles_body(replay *r, const module *m, uint32_t s);
+
+/** @brief sync_register_handles_body, timed into the A/B CSV's per-present sync_us column (nvn_ab_ctr[2]). */
 static int sync_register_handles(replay *r, const module *m, uint32_t s)
+{
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    int rc = sync_register_handles_body(r, m, s);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    nvn_ab_ctr[2] += (uint64_t)((t1.tv_sec - t0.tv_sec) * 1000000000ll + (t1.tv_nsec - t0.tv_nsec));
+    return rc;
+}
+
+static int sync_register_handles_body(replay *r, const module *m, uint32_t s)
 {
     if (m->handles_traced && s < NVN_STAGE_COMPUTE && handle_exact_on()) {
         uint32_t ids[HL_IDS];
@@ -2933,6 +2987,7 @@ static int sync_register_handles(replay *r, const module *m, uint32_t s)
         uint32_t n = nvn_draw_handle_load_ids(r, m, s, ids, &why);
         if (n) {
             hl.named++;
+            nvn_ab_ctr[1]++;
             hl.ids += n;
             return nvn_texset_sync_named(r, ids, n);
         }
@@ -2943,6 +2998,7 @@ static int sync_register_handles(replay *r, const module *m, uint32_t s)
         hl.untraced++;
         hl_note(m, s, 0);
     }
+    nvn_ab_ctr[0]++;
     return nvn_texset_sync_registered(r);
 }
 
@@ -5876,6 +5932,9 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
         if (m->bound_store && m->bound_marked)
             nvn_mirror_written_marked();
     } else {
+        if (m->global_store && m->store_ranged && !store_deferred(m, NVN_STAGE_COMPUTE) &&
+            !(store_marked(m) && nvn_vk_marks_cover_stores()))
+            store_ranges_note(r, m, c0, &st->consts[NVN_STAGE_COMPUTE]);
         mirror_program(m, NVN_STAGE_COMPUTE);
         if (m->store_ranged && store_marked(m) && nvn_vk_wr_proof_on())
             store_ranges_proof(r, m, c0, &st->consts[NVN_STAGE_COMPUTE]);

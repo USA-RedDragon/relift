@@ -1866,6 +1866,8 @@ int nvn_texset_sync_named(replay *r, const uint32_t *ids, uint32_t n);
 uint64_t nvn_texset_named_refreshes(void);
 /** @brief Bytes of image uploads from guest bytes since the start (the frame trace's per-present Y bytes, summed). */
 extern uint64_t nvn_vk_image_upload_bytes;
+extern uint64_t nvn_ab_ctr[8];
+void nvn_vk_diag_who(const char *what, uint64_t lo, uint64_t hi);
 struct nvn_module;
 /**
  * @brief The texture ids the register handles of m (stage s's program) may name at this draw, from its
@@ -2264,6 +2266,17 @@ bool nvn_counters_report_due(uint64_t guest, uint64_t size);
  * (nvn_vk_mark_write and the write ranges of nvn_vk_pending_write), so a read of them on the CPU must wait.
  */
 bool nvn_vk_unsettled(uint64_t guest, uint64_t size);
+/**
+ * @brief nvn_vk_unsettled, but a batch that may write anywhere only because of compute dispatches whose programs'
+ * NVN_IFACE_STORE_RANGE records hold every store counts as writing only those ranges (nvn_vk_mark_write_ranged). For
+ * the texture ids of register-handle draws, not for reads the guest sees.
+ */
+bool nvn_vk_unsettled_ranged(uint64_t guest, uint64_t size);
+/**
+ * @brief After a compute dispatch whose program's bind marked the batch write-anywhere: its store ranges (guest
+ * addresses, n of them; n UINT32_MAX when they cannot be named), which nvn_vk_unsettled_ranged then takes instead.
+ */
+void nvn_vk_mark_write_ranged(const uint64_t *lo, const uint64_t *hi, uint32_t n);
 /** @brief Before a draw's rendering opens: makes room for its queries (submits and reads back a full batch). */
 int nvn_counters_prepare(replay *r);
 /** @brief Inside the draw's rendering, before the draw: starts its queries; the slot to hand to nvn_counters_end, or UINT32_MAX when the queue is not counting. */

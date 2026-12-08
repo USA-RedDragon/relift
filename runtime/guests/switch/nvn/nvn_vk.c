@@ -218,7 +218,7 @@ static void ab_init(void)
         ab.every = 1;
     const char *path = getenv("RELIFT_NVN_AB_CSV");
     if (!ab.csv && path && *path && (ab.csv = fopen(path, "w")))
-        fprintf(ab.csv, "present,arm,replay_us,cpu_us,commands,frame_us,read_waits,code_reads,engaged\n");
+        fprintf(ab.csv, "present,arm,replay_us,cpu_us,commands,frame_us,read_waits,code_reads,engaged,sweeps,named,sync_us,unknown_refills,upload_us,uploads,upload_mib\n");
     ab.on = 1;
     rl_log(RL_LOG_INFO, "nvn", "A/B of %s: off and on in turn every %u presents", ab.name, ab.every);
 }
@@ -242,6 +242,8 @@ static bool ab_names(const char *name)
 uint64_t nvn_ab_engaged;
 
 uint64_t nvn_vk_image_upload_bytes;
+/** @brief Per-present counters of the CSV (diffed at each present): 0 sweeps, 1 named syncs, 2 sync ns, 3 unknown-hash refills, 4 upload ns, 5 uploads. */
+uint64_t nvn_ab_ctr[8];
 
 int nvn_flag(const char *name, int *cache, int8_t *is_ab)
 {
@@ -319,10 +321,20 @@ void nvn_ab_present(uint64_t n)
     ab.last_code_reads = cr;
     uint64_t eng = __atomic_load_n(&nvn_ab_engaged, __ATOMIC_RELAXED), engaged = eng - ab.last_engaged;
     ab.last_engaged = eng;
+    static uint64_t last_ctr[8], last_bytes;
+    uint64_t dc[8];
+    for (int i = 0; i < 8; i++) {
+        uint64_t c = __atomic_load_n(&nvn_ab_ctr[i], __ATOMIC_RELAXED);
+        dc[i] = c - last_ctr[i];
+        last_ctr[i] = c;
+    }
+    uint64_t ub = nvn_vk_image_upload_bytes - last_bytes;
+    last_bytes = nvn_vk_image_upload_bytes;
     if (ab.csv)
-        fprintf(ab.csv, "%llu,%d,%.1f,%.1f,%llu,%.1f,%llu,%llu,%llu\n", (unsigned long long)n, a, run / 1e3, cpu / 1e3,
+        fprintf(ab.csv, "%llu,%d,%.1f,%.1f,%llu,%.1f,%llu,%llu,%llu,%llu,%llu,%.1f,%llu,%.1f,%llu,%.3f\n", (unsigned long long)n, a, run / 1e3, cpu / 1e3,
                 (unsigned long long)cmds, frame / 1e3, (unsigned long long)reads, (unsigned long long)creads,
-                (unsigned long long)engaged);
+                (unsigned long long)engaged, (unsigned long long)dc[0], (unsigned long long)dc[1], dc[2] / 1e3,
+                (unsigned long long)dc[3], dc[4] / 1e3, (unsigned long long)dc[5], ub / 1048576.0);
     if (n % ab.every == 0)
         __atomic_store_n(&ab.arm, !a, __ATOMIC_RELAXED);
 }
@@ -3580,6 +3592,9 @@ static void fault_report(void)
  * them and a lookup is a binary search; only a failed allocation makes it all.
  */
 #define WRITE_RANGES 64u
+/** @brief The ranges of ranged write-anywhere marks a write set keeps (write_set rlo/rhi). */
+#define RANGED_MARKS 8u
+
 typedef struct write_set {
     /** @brief all: anything may be written; overflow: because the ranges could not be kept (not only by marking stores). */
     bool all, overflow;
@@ -3595,6 +3610,15 @@ typedef struct write_set {
     /** @brief For RELIFT_NVN_CODE_WAIT_LOG: the program (key prefix) and the line that first set all. */
     char all_key[24];
     int all_line;
+    /**
+     * @brief Of the marks that set all: all_marks counts them, ranged_marks those a compute dispatch of a program whose
+     * NVN_IFACE_STORE_RANGE records hold every store then named by its ranges (rlo/rhi, guest addresses, rn of them);
+     * unranged: all was set another way, or a ranged dispatch could not name its ranges. Only the texture id
+     * evaluation of register-handle draws reads these (nvn_vk_unsettled_ranged).
+     */
+    uint32_t all_marks, ranged_marks, rn;
+    bool unranged;
+    uint64_t rlo[RANGED_MARKS], rhi[RANGED_MARKS];
 } write_set;
 
 static struct {
@@ -3648,8 +3672,13 @@ void nvn_vk_mark_program(const char *key, int stage)
     snprintf(mark_key, sizeof mark_key, "%.8s stage %d", key ? key : "", stage);
 }
 
+/** @brief g_writes_gen counts the batches recorded (g_writes resets); ranged_arm is the one whose last mark is unclaimed. */
+static uint64_t g_writes_gen = 1, ranged_arm;
+
 void nvn_vk_mark_write_at(const char *file, int line)
 {
+    g_writes.all_marks++;
+    ranged_arm = g_writes_gen;
     if (!g_writes.all) {
         memcpy(g_writes.all_key, mark_key, sizeof mark_key);
         g_writes.all_line = line;
@@ -3663,6 +3692,50 @@ void nvn_vk_mark_write_at(const char *file, int line)
         }
     }
     g_writes.all = true;
+}
+
+void nvn_vk_mark_write_ranged(const uint64_t *lo, const uint64_t *hi, uint32_t n)
+{
+    bool armed = ranged_arm == g_writes_gen;
+    ranged_arm = 0;
+    if (!armed || !g_writes.all || n == UINT32_MAX || g_writes.rn + n > RANGED_MARKS) {
+        g_writes.unranged = true;
+        return;
+    }
+    for (uint32_t i = 0; i < n; i++) {
+        g_writes.rlo[g_writes.rn] = lo[i];
+        g_writes.rhi[g_writes.rn++] = hi[i];
+    }
+    g_writes.ranged_marks++;
+}
+
+static bool writes_into(const write_set *w, uint64_t lo, uint64_t hi);
+static bool writes_into_read(const write_set *w, uint64_t lo, uint64_t hi);
+
+/** @brief Whether w may write [lo, hi), taking a write-anywhere set all of whose marks were ranged by its ranges. */
+static bool writes_into_ranged(const write_set *w, uint64_t lo, uint64_t hi, bool read)
+{
+    if (!w->all)
+        return read ? writes_into_read(w, lo, hi) : writes_into(w, lo, hi);
+    if (w->overflow || w->unranged || !w->all_marks || w->all_marks != w->ranged_marks)
+        return true;
+    for (uint32_t i = 0; i < w->rn; i++)
+        if (w->rlo[i] < hi && w->rhi[i] > lo)
+            return true;
+    write_set k = *w;
+    k.all = false;
+    return writes_into(&k, lo, hi);
+}
+
+bool nvn_vk_unsettled_ranged(uint64_t guest, uint64_t size)
+{
+    uint64_t lo = guest, hi = guest + (size ? size : 1);
+    if (g_recording && writes_into_ranged(&g_writes, lo, hi, false))
+        return true;
+    for (uint32_t s = 0; s < NVN_SLOTS; s++)
+        if (pending[s].on && writes_into_ranged(&pending[s].w, lo, hi, true))
+            return true;
+    return false;
 }
 
 bool nvn_vk_marks_cover_stores(void)
@@ -4076,10 +4149,12 @@ static bool submit_recorded(replay *r)
     rl_gpumem_count(RL_GPUMEM_FALLBACK_OVERFLOW, g_writes.overflow);
     if (!g.unused_while_pending) {
         pending[s].w.all = true;
+        pending[s].w.unranged = true;
         tm.all_device++;
         rl_gpumem_count(RL_GPUMEM_FALLBACK_DEVICE, 1);
     }
     g_writes = (write_set){ .cap = spare.cap, .lo = spare.lo, .hi = spare.hi };
+    g_writes_gen++;
     g.uniform_pending = false;
     pending[s].seq = __atomic_add_fetch(&g_submitted, 1, __ATOMIC_ACQ_REL);
     g_newest_slot = (int)s;
@@ -7066,6 +7141,8 @@ static bool upload(replay *r, vimg *v, tx_cause cause)
     ppc.upload_ns += (uint64_t)(now_ns() - t0);
     ppc.uploads++;
     ppc.upload_bytes += v->d.size;
+    nvn_ab_ctr[4] += (uint64_t)(now_ns() - t0);
+    nvn_ab_ctr[5]++;
     nvn_vk_image_upload_bytes += v->d.size;
     rl_gpumem_count(RL_GPUMEM_UPLOAD_BYTES, v->d.size);
     if (ok && nvn_flash_on()) {
@@ -8904,6 +8981,7 @@ bool nvn_vk_refresh(replay *r, vimg *v)
         __atomic_fetch_add(&nvn_ab_engaged, 1, __ATOMIC_RELAXED);
         watch_storage(v);
         v->hash_unknown = true;
+        nvn_ab_ctr[3]++;
         v->hash_frame = g.presents + 1;
         return upload(r, v, TX_CONTENT);
     }
@@ -8939,6 +9017,7 @@ bool nvn_vk_refresh(replay *r, vimg *v)
     if (gpu_refill_on() && covers && gpu_moves() && !nvn_watch_cpu_changed(&v->watch) && nvn_untile_can_upload(v)) {
         watch_storage(v);
         v->hash_unknown = true;
+        nvn_ab_ctr[3]++;
         return upload(r, v, TX_CONTENT);
     }
     bool inner = !v->watch.on || (hi > lo && nvn_watch_changed_in(&v->watch, lo, hi - lo));
