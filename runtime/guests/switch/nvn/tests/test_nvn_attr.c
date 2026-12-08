@@ -8,6 +8,7 @@
  */
 #include "nvn_async.h"
 #include "nvn_attr.h"
+#include "nvn_vk.h"
 #include "runner.h"
 
 #include <string.h>
@@ -88,6 +89,51 @@ TEST(nvn_attr_injected_spin_shows_in_its_phase_and_on_the_render_busy_part)
     CHECK(nvn_attr_part_get(-1, "test: loop", &lns, &ln));
     CHECK_EQ(ln, spun.presents);
     nvn_attr_force(0);
+}
+
+/** @brief A job standing in for a submit: a 'submit: test' phase holding a 1 ms fence wait. */
+static void submit_wait_run(void *arg)
+{
+    (void)arg;
+    nvn_attr_begin("submit: test");
+    struct timespec a, b;
+    clock_gettime(CLOCK_MONOTONIC, &a);
+    sleep_us(1000);
+    clock_gettime(CLOCK_MONOTONIC, &b);
+    nvn_attr_span(VKG_vkWaitForFences, (int64_t)a.tv_sec * 1000000000 + a.tv_nsec,
+                  (int64_t)b.tv_sec * 1000000000 + b.tv_nsec);
+    nvn_attr_end();
+}
+
+TEST(nvn_attr_a_fence_wait_inside_a_submit_phase_shows_as_its_own_gpu_part)
+{
+    nvn_attr_force(1);
+    for (int i = 0; i < 2; i++) {
+        nvn_async_post_at("nvnQueueSubmitCommands", submit_wait_run, NULL);
+        nvn_async_post_at("nvnQueuePresentTexture", present_run, NULL);
+        nvn_async_drain();
+    }
+    nvn_attr_force(1);
+    for (int i = 0; i < 10; i++) {
+        nvn_async_post_at("nvnQueueSubmitCommands", submit_wait_run, NULL);
+        nvn_async_post_at("nvnQueuePresentTexture", present_run, NULL);
+        nvn_async_drain();
+    }
+    nvn_attr_totals t;
+    nvn_attr_totals_get(-1, &t);
+    uint64_t wns = 0, wn = 0, fns = 0, fn = 0;
+    bool w = nvn_attr_part_get(-1, "gpu wait in submit: test", &wns, &wn);
+    bool f = nvn_attr_part_get(-1, "vkWaitForFences", &fns, &fn);
+    nvn_attr_force(0);
+    CHECK(t.presents >= 9);
+    /* every wait is filed under the submit's own GPU part, on the frame's GPU part, none under the entry point */
+    CHECK(w);
+    CHECK(wn >= t.presents && wn <= t.presents + 1);
+    double ms = (double)wns / 1e6 / (double)t.presents;
+    CHECK(ms > 0.95 && ms < 3.0);
+    CHECK(t.gpu_ns >= wns);
+    CHECK(!f || fns == 0);
+    CHECK_EQ(t.frame_ns, t.game_ns + t.gpu_ns + t.display_ns + t.busy_ns);
 }
 
 TEST(nvn_attr_a_late_game_post_shows_as_the_game_part)

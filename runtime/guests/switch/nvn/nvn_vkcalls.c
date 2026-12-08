@@ -437,6 +437,10 @@ void nvn_vkcalls_report(double frames)
 int nvn_attr_active = -1;
 static const char *ph_name[ATTR_PHASES];
 static unsigned ph_used;
+/** @brief Phases that are GPU waits ('gpu wait in <phase>', attr_wait_part): on the frame's GPU part, not busy. */
+static bool ph_gpu[ATTR_PHASES];
+/** @brief Per phase: the part its GPU waits go to (0: not made yet, ~0u: the wait's own Vulkan entry). */
+static unsigned ph_wait[ATTR_PHASES];
 static pthread_mutex_t attr_mu = PTHREAD_MUTEX_INITIALIZER;
 /** @brief Per arm: totals since the start (or the last nvn_attr_force), and the totals at the last report. */
 static struct {
@@ -510,6 +514,8 @@ static int part_kind(unsigned p)
 {
     if (p == P_IDLE || p == P_LOCK)
         return 0;
+    if (p >= P_PH0 && p - P_PH0 < ATTR_PHASES && ph_gpu[p - P_PH0])
+        return 1;
     if (p == VKG_vkWaitForFences || p == VKG_vkWaitSemaphores || p == VKG_vkQueueWaitIdle || p == VKG_vkDeviceWaitIdle)
         return 1;
     if (p == VKG_vkQueuePresentKHR || p == VKG_vkAcquireNextImageKHR)
@@ -603,6 +609,34 @@ static inline void charge(int64_t now)
     }
 }
 
+/**
+ * @brief The part a GPU wait (part_kind 1) made inside phase q goes to: for a submit phase ('submit: ...' or the
+ * set's own 'replay: submit'), its own
+ * 'gpu wait in <phase>' part (on the frame's GPU part), so a submit's slot wait shows per kind of submit; for any
+ * other phase, the wait's Vulkan entry.
+ */
+static unsigned attr_wait_part(unsigned p, unsigned q)
+{
+    if (q < P_PH0 || q - P_PH0 >= ATTR_PHASES)
+        return p;
+    unsigned i = q - P_PH0;
+    if (!ph_wait[i]) {
+        const char *name = ph_name[i];
+        ph_wait[i] = ~0u;
+        if (name && (!strncmp(name, "submit:", 7) || !strcmp(name, "replay: submit"))) {
+            char buf[96];
+            snprintf(buf, sizeof buf, "gpu wait in %s", name);
+            char *s = strdup(buf);
+            unsigned w = s ? ph_part(s) : 0;
+            if (w >= P_PH0 && w - P_PH0 < ATTR_PHASES) {
+                ph_gpu[w - P_PH0] = true;
+                ph_wait[i] = w;
+            }
+        }
+    }
+    return ph_wait[i] == ~0u ? p : ph_wait[i];
+}
+
 void nvn_attr_span(unsigned part, int64_t t0, int64_t t1)
 {
     if (!t_attr || !A_t)
@@ -610,6 +644,8 @@ void nvn_attr_span(unsigned part, int64_t t0, int64_t t1)
     unsigned p = part == NVN_ATTR_IDLE ? P_IDLE : part == NVN_ATTR_LOCK ? P_LOCK : part;
     if (p >= ATTR_PARTS)
         return;
+    if (p < VKG_COUNT && part_kind(p) == 1 && A_t->depth && A_t->depth <= 32)
+        p = attr_wait_part(p, A_t->stack[A_t->depth - 1]);
     if (t0 < A_t->mark)
         t0 = A_t->mark;
     if (p < VKG_COUNT && A_t->depth && A_t->depth <= 64 && (A_t->marked >> (A_t->depth - 1) & 1)) {
@@ -845,6 +881,19 @@ void nvn_attr_report(void)
             d[best] = 0;
         }
         rl_log(RL_LOG_INFO, "nvn", "frame attribution arm %d render busy by part: %s", a == 2 ? -1 : a, l ? line : "none");
+        l = 0;
+        for (int shown = 0; shown < 8 && l + 120 < sizeof line; shown++) {
+            unsigned best = ATTR_PARTS;
+            for (unsigned p = 0; p < ATTR_PARTS; p++)
+                if (part_kind(p) == 1 && d[p] && (best == ATTR_PARTS || d[p] > d[best]))
+                    best = p;
+            if (best == ATTR_PARTS)
+                break;
+            l += (size_t)snprintf(line + l, sizeof line - l, "%s%s %.3f ms (%.1f)", l ? "; " : "", part_name(best),
+                                  (double)d[best] / 1e6 / np, (double)dn[best] / np);
+            d[best] = 0;
+        }
+        rl_log(RL_LOG_INFO, "nvn", "frame attribution arm %d gpu wait by part: %s", a == 2 ? -1 : a, l ? line : "none");
         tot_last[a] = tot[a];
     }
     {
