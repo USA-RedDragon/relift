@@ -481,10 +481,20 @@ static int64_t thread_cpu_ns(void)
 /** @brief The part of phase name (a string literal: compared by address, then by text), made on first use. */
 static unsigned ph_part(const char *name)
 {
+    /* A per-thread direct-mapped memo by address, so a phase or mark costs the same however many names exist (the
+     * scan below grows with every name, and its time lands in the part before the mark). */
+    static _Thread_local const char *memo_k[256];
+    static _Thread_local unsigned memo_v[256];
+    unsigned h = (unsigned)(((uintptr_t)name >> 3) ^ ((uintptr_t)name >> 11)) & 255u;
+    if (memo_k[h] == name)
+        return memo_v[h];
     unsigned n = __atomic_load_n(&ph_used, __ATOMIC_ACQUIRE);
     for (unsigned i = 0; i < n; i++)
-        if (ph_name[i] == name)
+        if (ph_name[i] == name) {
+            memo_k[h] = name;
+            memo_v[h] = P_PH0 + i;
             return P_PH0 + i;
+        }
     pthread_mutex_lock(&attr_mu);
     unsigned i = 0;
     for (; i < ph_used; i++)
