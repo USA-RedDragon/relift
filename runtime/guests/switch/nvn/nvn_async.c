@@ -410,8 +410,11 @@ void nvn_async_drain_prev_present(void)
     if (why)
         queue_census(&ah);
     bool waited = A.finished < upto;
+    /* the worker wakes waiters on each item only while one is counted (else only when it runs dry) */
+    A.waiters++;
     while (A.finished < upto)
         pthread_cond_wait(&A.idle, &A.mu);
+    A.waiters--;
     pthread_mutex_unlock(&A.mu);
     if (why && waited)
         why_wait_ahead("drain-prev-present", rl_clock_ns() - t0, &ah);
@@ -426,11 +429,16 @@ void nvn_async_drain(void)
     nvn_why_ahead ah = { 0 };
     clock_gettime(CLOCK_MONOTONIC, &t0);
     pthread_mutex_lock(&A.mu);
+    /* Only the items posted before the call: work another thread posts while it waits cannot be something the call
+     * needs (it was not queued when the call began), and chasing it made drains with ~1 ms queued wait 19-25 ms
+     * (Scarlet, drain-why d5: 110-115 items posted during each wait). */
     uint64_t posted0 = A.posted;
     if (why)
         queue_census(&ah);
-    while (A.head || A.busy)
+    A.waiters++;
+    while (A.finished < posted0)
         pthread_cond_wait(&A.idle, &A.mu);
+    A.waiters--;
     ah.posted_during = (uint32_t)(A.posted - posted0);
     pthread_mutex_unlock(&A.mu);
     clock_gettime(CLOCK_MONOTONIC, &t1);
