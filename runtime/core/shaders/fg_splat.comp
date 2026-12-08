@@ -4,7 +4,8 @@
  * @brief Frame generation's motion at a made frame's time t (framegen.c), written for relift: each motion field texel
  * moves to where its point is at t (t 0 the frame before, 1 the new frame) and the nearest point there wins. Mode 0
  * takes the largest key (nearness in the high 16 bits) at each target texel; mode 1 has the texel whose key won write
- * its motion there. 32-bit atomics only.
+ * its motion there. 32-bit atomics only. Mode 0 also counts the field's unknown texels (w 0, fg_flow.comp's blocks
+ * with no real match, but for the border ones next to a known one) in the key's texel (0, size.y), a row past the field that the make clears with the rest.
  */
 #extension GL_EXT_samplerless_texture_functions : require
 
@@ -20,12 +21,33 @@ layout(binding = 3, std140) uniform Params {
     int mode;
 } pc;
 
+/**
+ * @brief The field texel at g, or for an unknown one (w 0, fg_flow.comp) on the field's border its inner neighbour's
+ * when that one is known: a border block in a pan shows the picture coming in, found nowhere in the frame before, and
+ * moves with what is next to it.
+ */
+vec4 field_known(ivec2 g, ivec2 fs)
+{
+    vec4 f = texelFetch(field, g, 0);
+    if (f.w >= 0.5)
+        return f;
+    ivec2 n = g + ivec2(g.x == 0 ? 1 : (g.x == fs.x - 1 ? -1 : 0), g.y == 0 ? 1 : (g.y == fs.y - 1 ? -1 : 0));
+    if (n != g && all(greaterThanEqual(n, ivec2(0))) && all(lessThan(n, fs))) {
+        vec4 m = texelFetch(field, n, 0);
+        if (m.w >= 0.5)
+            return m;
+    }
+    return f;
+}
+
 void main()
 {
     ivec2 g = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(g, pc.size)))
         return;
-    vec4 f = texelFetch(field, g, 0);
+    vec4 f = field_known(g, pc.size);
+    if (pc.mode == 0 && f.w < 0.5)
+        imageAtomicAdd(key, ivec2(0, pc.size.y), 1u);
     vec2 at = (vec2(g) + 0.5) / vec2(pc.size) + f.xy * (1.0 - pc.t);
     ivec2 p = ivec2(floor(at * vec2(pc.size)));
     if (any(lessThan(p, ivec2(0))) || any(greaterThanEqual(p, pc.size)))

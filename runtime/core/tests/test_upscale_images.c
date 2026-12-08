@@ -1282,6 +1282,73 @@ TEST(framegen_optical_flow_makes_a_pan_halfway_without_motion_vectors)
     rl_fg_reset();
 }
 
+/**
+ * @brief Makes one frame at t = 1/2 from optical flow alone between prev and cur (W x H RGBA8) into got, and counts its
+ * pixels that are neither prev's nor cur's at the same place (*mixed) and those that are not cur's (*not_cur).
+ */
+static bool fg_flow_one(const uint32_t *prev, const uint32_t *cur, uint32_t w, uint32_t h, uint32_t *got, int *mixed,
+                        int *not_cur)
+{
+    static float mv[256 * 128 * 2], depth[256 * 128];
+    /* A capture starts the stage on this device; its own field is then left out (RL_FG_FLOW). */
+    if (!fg_one(prev, cur, mv, depth, w, h, false, got))
+        return false;
+    img a = image(w, h, VK_FORMAT_R8G8B8A8_UNORM, 4), b = image(w, h, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    fill(&a, prev);
+    fill(&b, cur);
+    to_transfer_src(a.image);
+    to_transfer_src(b.image);
+    rl_fg_frame fp = { (uint64_t)(uintptr_t)a.image, VK_FORMAT_R8G8B8A8_UNORM, w, h };
+    rl_fg_frame fc = { (uint64_t)(uintptr_t)b.image, VK_FORMAT_R8G8B8A8_UNORM, w, h };
+    uint64_t out[RL_FG_MADE_MAX] = { 0 };
+    rl_post_device dev_fg = device();
+    begin();
+    bool made = rl_fg_make(&dev_fg, (uint64_t)(uintptr_t)T.cb, RL_FG_FLOW, &fp, &fc, 1, out);
+    submit();
+    *mixed = *not_cur = 0;
+    if (made) {
+        read_src((VkImage)(uintptr_t)out[0], w, h, got);
+        for (uint32_t i = 0; i < w * h; i++) {
+            *mixed += got[i] != prev[i] && got[i] != cur[i];
+            *not_cur += got[i] != cur[i];
+        }
+    }
+    image_free(&a);
+    image_free(&b);
+    return made;
+}
+
+TEST(framegen_optical_flow_moves_no_block_it_could_not_match)
+{
+    if (!start())
+        return;
+    fg_fresh("2x");
+    enum { W = 256, H = 128, FAR = 48 };
+    static uint32_t prev[W * H], cur[W * H], got[W * H];
+    /* A pan of 48 px, past the flow's 32 px search: no block finds where it was, so a made frame that moved blocks by
+     * their best (wrong) offsets shows squares of other places (Pokemon Scarlet's camera pans at 15-20 frames/s). */
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++) {
+            prev[y * W + x] = pattern(x, y);
+            cur[y * W + x] = pattern(x - FAR, y);
+        }
+    int mixed = 0, not_cur = 0;
+    bool made = fg_flow_one(prev, cur, W, H, got, &mixed, &not_cur);
+    printf("    framegen optical flow, a pan of %d px: %d pixels neither frame's, %d not the new frame's\n", FAR, mixed,
+           not_cur);
+    CHECK(made);
+    CHECK_EQ(not_cur, 0);
+    /* No match at all: the new frame is another picture (a cut the game did not flag). */
+    for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++)
+            cur[y * W + x] = pattern(y * 3 + 500, x * 2 + 300) ^ 0x00ff00ffu;
+    made = fg_flow_one(prev, cur, W, H, got, &mixed, &not_cur);
+    printf("    framegen optical flow, no match: %d pixels neither frame's, %d not the new frame's\n", mixed, not_cur);
+    CHECK(made);
+    CHECK_EQ(not_cur, 0);
+    rl_fg_reset();
+}
+
 TEST(framegen_makes_nothing_off_or_after_a_camera_cut)
 {
     if (!start())
