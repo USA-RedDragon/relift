@@ -54,27 +54,6 @@
 #define RL_FPCR_MODE (RL_FPCR_AHP | RL_FPCR_DN | RL_FPCR_FZ | RL_FPCR_RMODE)
 
 /**
- * @brief 1 where lifted scalar arithmetic runs on the host's own flush-to-zero when the guest's FPCR.FZ is set: x86-64
- * programs that do not produce FPSR flags (the host raises no IDC for a flushed input). Elsewhere FZ takes the exact slow path.
- */
-#if defined(__x86_64__) && !defined(RL_FP_FLAGS)
-#define RL_FP_FZ_HOST 1
-#else
-#define RL_FP_FZ_HOST 0
-#endif
-/**
- * @brief 1 where, in programs that produce FPSR flags on x86-64, FZ runs on the host's default mode: the host result and flags
- * equal A64's whenever no operand and no result is denormal, nothing tiny underflowed to zero and the result is not the
- * smallest normal (rl_fz_slow); those cases take the exact path. No MXCSR write is needed and the sticky flags stay the host's.
- */
-#if defined(__x86_64__) && defined(RL_FP_FLAGS)
-#define RL_FP_FZ_CHECK 1
-#else
-#define RL_FP_FZ_CHECK 0
-#endif
-/** @brief 1 on x86-64, where FZ is the host's default mode plus exact-path checks or the MXCSR flush. */
-#define RL_FP_FZ_X86 (RL_FP_FZ_HOST || RL_FP_FZ_CHECK)
-/**
  * @brief 1 in lifted code built for x86-64 with RL_FP_MXCSR_ENTRY (the build setting emit.fp-mxcsr-entry): while lifted
  * code runs, MXCSR holds the guest's flush mode, FTZ and DAZ (RL_CSR_FZ) exactly when FPCR.FZ is set, so the FZ fast paths
  * write no MXCSR. The runtime keeps the mode once program.c calls rl_arm64_set_fp_mxcsr(1): an MSR FPCR sets it
@@ -87,6 +66,30 @@
 #else
 #define RL_FP_MXCSR 0
 #endif
+/**
+ * @brief 1 where lifted scalar arithmetic runs on the host's own flush-to-zero when the guest's FPCR.FZ is set: x86-64
+ * programs that do not produce FPSR flags (the host raises no IDC for a flushed input) and whose MXCSR holds the guest's
+ * flush mode already (RL_FP_MXCSR), so an operation writes no MXCSR. Setting the host's flush mode around each operation
+ * instead (stmxcsr, two ldmxcsr) cost 5 to 10 ns per operation, where RL_FP_FZ_CHECK's integer checks cost under 1 ns.
+ */
+#if defined(__x86_64__) && !defined(RL_FP_FLAGS) && RL_FP_MXCSR
+#define RL_FP_FZ_HOST 1
+#else
+#define RL_FP_FZ_HOST 0
+#endif
+/**
+ * @brief 1 where FZ runs on the host's default mode on x86-64 (every program but RL_FP_FZ_HOST's): the host result (and in
+ * programs that produce FPSR flags, its flags) equals A64's whenever no operand is denormal and the exact result cannot be
+ * tiny (rl_fz_pre, decided on the operands' bits before the host operation; rl_fz_slow for the rest); those cases take
+ * the exact path. No MXCSR write is needed.
+ */
+#if defined(__x86_64__) && !RL_FP_FZ_HOST
+#define RL_FP_FZ_CHECK 1
+#else
+#define RL_FP_FZ_CHECK 0
+#endif
+/** @brief 1 on x86-64, where FZ is the host's default mode plus exact-path checks or the MXCSR flush. */
+#define RL_FP_FZ_X86 (RL_FP_FZ_HOST || RL_FP_FZ_CHECK)
 
 /**
  * @brief Exact-flags mode: a bit of c->fpcr that is RES0 in the architecture
@@ -1143,7 +1146,7 @@ RL_RUNTIME_API RL_FP_COLD uint64_t rl_fp64_div_cold_fpcr(uint64_t a, uint64_t b,
 RL_RUNTIME_API RL_FP_COLD uint32_t rl_fp32_muladd_cold_fpcr(uint32_t addend, uint32_t a, uint32_t b, uint32_t fpcr);
 /** @brief rl_fp64_muladd, as rl_fp32_add_cold_fpcr. */
 RL_RUNTIME_API RL_FP_COLD uint64_t rl_fp64_muladd_cold_fpcr(uint64_t addend, uint64_t a, uint64_t b, uint32_t fpcr);
-#if RL_FP_FZ_HOST
+#if defined(__x86_64__) && !defined(RL_FP_FLAGS)
 /**
  * @brief FMADD/FMLA single (addend + a * b, one rounding) under FPCR.FZ and no flags: the host's fused multiply-add in its
  * own flush-to-zero mode, with the exact path for a NaN, an operand or result at the smallest normal boundary, or a host
