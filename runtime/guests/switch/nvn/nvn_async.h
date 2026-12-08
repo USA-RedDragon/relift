@@ -223,6 +223,7 @@ bool nvn_span_last(nvn_span_result *out);
  */
 struct nvn_cmdset;
 struct nvn_iface_rec;
+struct nvn_span_load;
 /** @brief Whether pool span waits are on. */
 bool nvn_pool_span_on(void);
 /** @brief Test hook: force on (1) or off (0); -1 back to the flag. */
@@ -246,7 +247,9 @@ void nvn_span_learn_tex(const char *key, bool tex_wide);
  * NVN_IFACE_STORE_AFFINE entries recs[5 * i..] from compute storage slot slot[i]'s address, with workgroup size
  * block (from its control section); it reaches memory otherwise only through what it binds. */
 void nvn_span_learn_affine(const char *key, const uint32_t block[3], uint32_t n, const uint32_t *slot,
-                           const struct nvn_iface_rec *recs);
+                           const struct nvn_iface_rec *recs, uint32_t nl, const struct nvn_span_load *loads);
+/** @brief nvn_vk.c: the address bound to compute uniform buffer slot slot in queue qi's copied state. */
+uint64_t nvn_vk_span_ubo(int qi, uint32_t slot);
 /** @brief nvn_tex.c: the registered texture ids whose storage may lie in [lo, hi), malloc'd (n of them); NULL with n
  * UINT32_MAX when out of memory. */
 uint32_t *nvn_tex_ids_in(uint64_t lo, uint64_t hi, uint32_t *n);
@@ -260,6 +263,7 @@ bool nvn_window_present_item(nvn_async_fn run, void *arg, uint64_t *texture);
 /** @brief The compute storage slot address of copied state qi, and its render targets' storage as n [lo, hi) pairs
  * (colors then depth; an empty pair for none). */
 uint64_t nvn_vk_span_storage(int qi, uint32_t slot);
+
 const uint64_t *nvn_vk_span_rts(int qi, uint32_t *n);
 /** @brief The texture and image handle words of copied state qi (every stage's bank 2 and image ids), n words. */
 const uint32_t *nvn_vk_span_handles(int qi, uint32_t *n);

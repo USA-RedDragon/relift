@@ -69,7 +69,7 @@ static bool write_tables_with_records(const char *dir, const nvn_iface_rec recs[
     memset(spi, 0, sizeof spi);
     memcpy(spv, "RLSPV002", 8);
     put_le(spv + 8, 2, 4);
-    memcpy(spi, "RLSPI004", 8);
+    memcpy(spi, "RLSPI005", 8);
     put_le(spi + 8, 2, 4);
     for (int e = 0; e < 2; e++) {
         uint8_t *v = spv + 12 + 48 * e, *s = spi + 12 + 40 * e, *rec = spi + 12 + 80 + 16 * e;
@@ -455,7 +455,7 @@ static bool write_one_table(const char *dir, const uint32_t *words, size_t bytes
     memset(spi, 0, sizeof spi);
     memcpy(spv, "RLSPV002", 8);
     put_le(spv + 8, 1, 4);
-    memcpy(spi, "RLSPI004", 8);
+    memcpy(spi, "RLSPI005", 8);
     put_le(spi + 8, 1, 4);
     for (int i = 0; i < 32; i++)
         spv[12 + i] = spi[12 + i] = (uint8_t)(key0 + i);
@@ -872,4 +872,53 @@ TEST(nvn_module_y_direction_follows_the_window_origin)
     CHECK_EQ(map[0].constantID, Y_DIRECTION_SPEC);
     CHECK_EQ(map[0].offset, 0u);
     CHECK_EQ(vals[0], nvn_y_direction_bits(nvn_device_origin_mode()));
+}
+
+/*
+ * The load records relift's table writer gives Pokemon Scarlet's e446ca06 shapes: words of compute uniform buffer
+ * slots 5 and 7 (c[0][0x260] and c[0][0x280] in the Switch 1 table) plus constants, and a doubleword at the storage
+ * slot c[0][0x310] + (ctaid.x * 32 + tid.x) * 16. gpus/table's test reads the lines between the markers and checks its
+ * writer gives exactly these records.
+ */
+static const nvn_iface_rec load_recs[] = {
+    /* load records: begin */
+    { NVN_IFACE_GLOBAL_MEMORY, 0x1u, 0x0u, 0x0u },
+    { NVN_IFACE_LOAD_RANGE, 0x260u, 0xfffffff8u, 0x12fu },
+    { NVN_IFACE_LOAD_RANGE, 0x280u, 0x20u, 0x6fu },
+    { NVN_IFACE_LOAD_AFFINE, 0x310u, 0x0u, 0x0u },
+    { NVN_IFACE_LOAD_AFFINE, 0x10310u, 0x0u, 0xfu },
+    { NVN_IFACE_LOAD_AFFINE, 0x20310u, 0x200u, 0x0u },
+    { NVN_IFACE_LOAD_AFFINE, 0x30310u, 0x0u, 0x10u },
+    { NVN_IFACE_LOAD_AFFINE, 0x40310u, 0x0u, 0x0u },
+    /* load records: end */
+};
+
+TEST(nvn_load_ranges_read_the_bases_from_c0_plus_their_constants)
+{
+    nvn_iface_rec recs[sizeof load_recs / sizeof load_recs[0]];
+    memcpy(recs, load_recs, sizeof recs);
+    nvn_module m;
+    memset(&m, 0, sizeof m);
+    m.recs = recs;
+    m.nrecs = sizeof recs / sizeof recs[0];
+    uint8_t c0[0x400] = { 0 };
+    uint64_t u5 = 0x70001000, u7 = 0x70002000, s0 = 0x81230000, lo[3], hi[3];
+    memcpy(c0 + 0x260, &u5, 8);
+    memcpy(c0 + 0x280, &u7, 8);
+    memcpy(c0 + 0x310, &s0, 8);
+    uint32_t dims[6] = { 10, 1, 1, 32, 1, 1 };
+    CHECK(nvn_loads_ranged(&m));
+    CHECK_EQ(nvn_load_ranges(&m, c0, sizeof c0, dims, lo, hi, 3), 3u);
+    CHECK_EQ(lo[0], u5 - 8);
+    CHECK_EQ(hi[0], u5 + 0x130);
+    CHECK_EQ(lo[1], u7 + 0x20);
+    CHECK_EQ(hi[1], u7 + 0x70);
+    CHECK_EQ(lo[2], s0);
+    CHECK_EQ(hi[2], s0 + 320 * 16);
+    /* an indirect dispatch: the affine entry has no range */
+    CHECK_EQ(nvn_load_ranges(&m, c0, sizeof c0, NULL, lo, hi, 3), UINT32_MAX);
+    /* a program with a load no record bounds reads anywhere */
+    recs[0].bank = 0;
+    CHECK(!nvn_loads_ranged(&m));
+    CHECK_EQ(nvn_load_ranges(&m, c0, sizeof c0, dims, lo, hi, 3), UINT32_MAX);
 }

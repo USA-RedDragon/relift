@@ -312,7 +312,7 @@ static int64_t rust_iface_count(const char *kat, const char *key)
     size_t n;
     uint8_t *t = bytes_of(path, &n);
     int64_t found = -1;
-    if (t && n >= 12 && !memcmp(t, "RLSPI004", 8)) {
+    if (t && n >= 12 && !memcmp(t, "RLSPI005", 8)) {
         uint32_t count = (uint32_t)t[8] | (uint32_t)t[9] << 8 | (uint32_t)t[10] << 16 | (uint32_t)t[11] << 24;
         for (uint32_t i = 0; i < count && 12 + 40 * (size_t)(i + 1) <= n; i++) {
             const uint8_t *e = t + 12 + 40 * (size_t)i;

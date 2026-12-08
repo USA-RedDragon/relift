@@ -1014,7 +1014,7 @@ bool nvn_shader_math_native(void);
 void nvn_shader_tables_repick(void);
 /** @brief The translation of the program with key (malloc'd SPIR-V words), or NULL. */
 uint32_t *nvn_shader_spirv(const char *key, size_t *words);
-/** @brief An interface record of a translation (relift build's "RLSPI004" table). */
+/** @brief An interface record of a translation (relift build's "RLSPI005" table). */
 typedef struct nvn_iface_rec {
     /** @brief NVN_IFACE_*. */
     uint32_t kind;
@@ -1095,6 +1095,16 @@ void nvn_shader_gs_key(const char *name, const char *key, char gs_key[65]);
  * hold every such store of the program.
  */
 #define NVN_IFACE_STORE_AFFINE 24u
+/**
+ * @brief Record kind: a compute program's loads through the address that is the 64-bit c[0] word at the byte in bank
+ * plus a constant read only the bytes from that address plus offset to it plus spec (both signed 32-bit, inclusive).
+ * The NVN_IFACE_GLOBAL_MEMORY record's bank is 1 when these and the NVN_IFACE_LOAD_AFFINE records hold every load
+ * through a built address the program makes (nvn_load_ranges).
+ */
+#define NVN_IFACE_LOAD_RANGE 25u
+/** @brief Record kind: a compute program's loads through a c[0] base plus an offset affine in the ids, five records
+ * per entry laid out as NVN_IFACE_STORE_AFFINE's. */
+#define NVN_IFACE_LOAD_AFFINE 26u
 /**
  * @brief Record kind: every load, store and atomic of a compute program through the descriptor of its base at the c[0]
  * byte in bank reaches only the bytes from the base plus offset to the base plus spec (both signed 32-bit, inclusive).
