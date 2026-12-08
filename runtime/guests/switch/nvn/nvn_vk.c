@@ -11047,6 +11047,8 @@ static void kind_report(double frames, double replay_ms)
     memset(ks.wait, 0, sizeof ks.wait);
 }
 
+static bool pump_exact_on(void);
+
 /** @brief Runs one command (run_one) and counts how it ran for RELIFT_NVN_STATS. */
 static int run_cmd(replay *r, const nvn_cmd *e)
 {
@@ -11063,8 +11065,22 @@ static int run_cmd(replay *r, const nvn_cmd *e)
     uint32_t op_was = cur_op;
     cur_op = e->op;
     bool attr = NVN_ATTR_ON();
-    if (attr)
-        nvn_attr_begin(kind_attr_name(e->op));
+    if (attr) {
+        const char *ph = kind_attr_name(e->op);
+        if (pump_exact_on() && e->op < NVN_CMD_COUNT) {
+            static const char *opn[NVN_CMD_COUNT];
+            if (!opn[e->op]) {
+                char buf[96];
+                const char *nm = nvn_cmd_name(e->op) ? nvn_cmd_name(e->op) : "?";
+                snprintf(buf, sizeof buf, "op: %s", strncmp(nm, "nvnCommandBuffer", 16) ? nm : nm + 16);
+                opn[e->op] = strdup(buf);
+            }
+            if (opn[e->op])
+                ph = opn[e->op];
+            nvn_attr_mark("pump: run_cmd entry (stats begin)");
+        }
+        nvn_attr_begin(ph);
+    }
     int rc = run_one(r, e);
     if (attr) {
         if (kind_of(e->op) == KIND_DRAW && e->op < NVN_CMD_COUNT) {
@@ -12281,11 +12297,36 @@ enum { PP_YIELD = 1, PP_UBO, PP_RETIRE, PP_CHUNK, PP_SPLIT, PP_BEFORE, PP_AFTER,
         }                                                                                                              \
     } while (0)
 
+/**
+ * @brief RELIFT_NVN_PUMP_EXACT=1 (with RELIFT_NVN_FRAME_ATTR=1): every pump piece of every command is an exact mark
+ * (nvn_attr_mark) instead of the 1-in-256 sample, and each command runs in a phase named by its op ('op: <name>')
+ * instead of its kind. A mark costs about one clock read; 'pump: (one mark)' is a mark right after another, so its
+ * ns per entry is what each mark adds to the segment it ends.
+ */
+static int pump_exact = -1;
+static bool pump_exact_on(void)
+{
+    if (__builtin_expect(pump_exact < 0, 0)) {
+        const char *v = getenv("RELIFT_NVN_PUMP_EXACT");
+        pump_exact = v && *v && strcmp(v, "0");
+    }
+    return pump_exact > 0;
+}
+#define PX(name)                                                                                                       \
+    do {                                                                                                               \
+        if (__builtin_expect(px, 0))                                                                                   \
+            nvn_attr_mark(name);                                                                                       \
+    } while (0)
+
 static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
 {
-    pump_sampling = NVN_ATTR_ON() && !(pump_sample_n++ & 255u) ? 1u + (pump_sample_n >> 8) % PUMP_PIECES : 0u;
+    bool px = NVN_ATTR_ON() && pump_exact_on();
+    PX("pump: scheduler between commands");
+    pump_sampling = NVN_ATTR_ON() && !px && !(pump_sample_n++ & 255u) ? 1u + (pump_sample_n >> 8) % PUMP_PIECES : 0u;
     int64_t ps0 = pump_sampling == PP_BEFORE ? now_ns() : 0;
     PUMP_ATTR(PP_YIELD, "pump: yield", nvn_vk_replay_yield());
+    PX("pump: yield");
+    PX("pump: (one mark)");
     replay *r = &((vk_run *)user)->r;
     r->s = s;
     tm.cmds++;
@@ -12303,14 +12344,17 @@ static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
     if (gpu_trace)
         nvn_trace_ring_note(r, e);
     bool any_before = g_recording && g_writes.all;
+    PX("pump: label and trace checks");
     if (e->op != NVN_CMD_UPDATE_UNIFORM_BUFFER && g_recording)
         PUMP_ATTR(PP_UBO, "pump: ubo_pay", ubo_pay());
+    PX("pump: ubo_pay");
     if (pump_sampling == PP_BEFORE)
         nvn_attr_sample("pump: before the command (all)", now_ns() - ps0);
     uint32_t sampled = pump_sampling;
     pump_sampling = false;
     int rc = run_cmd(r, e);
     g_batch_work += op_is_work(e->op);
+    PX("pump: run_cmd exit (stats, counters)");
     pump_sampling = sampled;
     int64_t ps1 = pump_sampling == PP_AFTER ? now_ns() : 0;
     /* A command that made the batch one that may write anywhere ends it: reads of guest memory then wait through this
@@ -12328,18 +12372,23 @@ static int sched_exec_body(void *user, const nvn_cmd *e, const nvn_cmdset *s)
         if (!ok)
             rc = nvn_vk_stop(r, "the host device failed a submit after %s", nvn_cmd_name(e->op));
     }
+    PX("pump: split-any check");
     if (nvn_trace_active)
         nvn_trace_command(r, e, true);
     if (g_want_retire)
         PUMP_ATTR(PP_RETIRE, "pump: retire poll", nvn_vk_retire_poll());
+    PX("pump: retire poll");
     /* the check is sampled; the split it asks for is its own exact phase (nvn_vk_chunk_split) */
     bool due = false;
     PUMP_ATTR(PP_CHUNK, "pump: chunk check", due = chunk_due_now(rc));
+    PX("pump: chunk check");
     bool split_failed = due && !nvn_vk_chunk_split(r);
     if (split_failed)
         rc = nvn_vk_stop(r, "the host device failed a chunk submit after %s", nvn_cmd_name(e->op));
+    PX("pump: after chunk split");
     if (rc == RL_OK && nvn_pool_migrations_due())
         rc = migrate_between(r);
+    PX("pump: migrations check");
     if (pump_sampling == PP_AFTER)
         nvn_attr_sample("pump: after the command (all)", now_ns() - ps1);
     pump_sampling = 0;
