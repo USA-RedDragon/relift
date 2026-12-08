@@ -53,6 +53,42 @@ fn scratch(name: &str) -> PathBuf {
     base
 }
 
+/// Runs a GPU program with a deadline: a program that never gets its frames (no Vulkan device found) must fail
+/// the test, not hold the job until its time limit. On macOS the Vulkan loader is where Homebrew puts it, which
+/// dlopen does not search.
+fn run_gpu(cmd: &mut std::process::Command, what: &str) {
+    if cfg!(target_os = "macos") && Path::new("/opt/homebrew/lib").is_dir() {
+        cmd.env("DYLD_FALLBACK_LIBRARY_PATH", "/opt/homebrew/lib");
+    }
+    let mut child = cmd
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|e| panic!("{what}: {e}"));
+    let start = std::time::Instant::now();
+    let status = loop {
+        if let Some(s) = child.try_wait().expect("polls the program") {
+            break s;
+        }
+        if start.elapsed() > std::time::Duration::from_secs(300) {
+            let _ = child.kill();
+            let out = child.wait_with_output().expect("collects the output");
+            panic!(
+                "{what}: no frames after 300 s (is a Vulkan loader found?):\n{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    };
+    let out = child.wait_with_output().expect("collects the output");
+    assert!(
+        status.success(),
+        "{what} failed:\n{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
 fn run_ok(cmd: &mut std::process::Command, what: &str) {
     let out = cmd.output().unwrap_or_else(|e| panic!("{what}: {e}"));
     assert!(
@@ -461,7 +497,7 @@ fn lesson08_renders_its_cube_headless() {
     let mut cmd = relift_proc::command(&exe);
     cmd.env("RELIFT_GC_DUMP", format!("{}:2,61", out.display()))
         .env("RELIFT_GC_FRAMES", "61");
-    run_ok(&mut cmd, "lesson08");
+    run_gpu(&mut cmd, "lesson08");
     for (ours, dolphin, name) in [
         (2, LESSON08_DOLPHIN_1, "Dolphin frame 1"),
         (61, LESSON08_DOLPHIN_60, "Dolphin frame 60"),
@@ -532,6 +568,6 @@ fn gx_dols_from_the_environment() {
         let mut cmd = relift_proc::command(&exe);
         cmd.env("RELIFT_GC_DUMP", format!("{}:{frames}", dir.display()))
             .env("RELIFT_GC_FRAMES", &copies);
-        run_ok(&mut cmd, name);
+        run_gpu(&mut cmd, name);
     }
 }
