@@ -7,18 +7,19 @@
 #           the one crate besides relift that builds on them
 #   core    core/, override/ and testguest
 #   handhelds  guests/gb, gba, n64, nds and sms
-#   gc      guests/gc: the GameCube guest
+#   gc      guests/gc: the GameCube guest without relift-gc's emitted-C tests
+#   gc-emitted  relift-gc's emitted-C tests alone
 #   rest    every other crate
 # Every crate is in exactly one part: the others' crates are matched first and
 # rest takes the remainder, so a new crate needs no entry here. With no
 # argument, or all, every part's crates run in one go.
-# Usage: tests-workspace-part.sh [cpus|switch|x86|core|handhelds|gc|rest|all]
+# Usage: tests-workspace-part.sh [cpus|switch|x86|core|handhelds|gc|gc-emitted|rest|all]
 . "$(dirname "$0")/lib.sh"
 
 part=${1:-all}
 case $part in
-  cpus | switch | core | handhelds | gc | rest | x86 | all) ;;
-  *) echo "usage: tests-workspace-part.sh [cpus|switch|core|handhelds|gc|rest|x86|all]" >&2; exit 2 ;;
+  cpus | switch | core | handhelds | gc | gc-emitted | rest | x86 | all) ;;
+  *) echo "usage: tests-workspace-part.sh [cpus|switch|core|handhelds|gc|gc-emitted|rest|x86|all]" >&2; exit 2 ;;
 esac
 
 # part_of RELATIVE-MANIFEST-DIR: the part the crate there belongs to.
@@ -39,12 +40,16 @@ count=0
 while IFS=$'\t' read -r name dir; do
   [ "$name" != relift ] || continue
   count=$((count + 1))
-  [ "$part" = all ] || [ "$(part_of "${dir#"$ROOT"/}")" = "$part" ] || continue
+  [ "$part" = all ] || [ "$(part_of "${dir#"$ROOT"/}")" = "${part%-emitted}" ] || continue
   args+=(-p "$name")
 done < <(cargo metadata --no-deps --format-version 1 --locked |
   jq -r '.workspace_members as $m | .packages[] | select(.id as $i | $m | index($i)) | [.name, (.manifest_path | rtrimstr("/Cargo.toml"))] | @tsv')
 [ ${#args[@]} -gt 0 ] || { echo "no crates in part $part ($count crates in the workspace)" >&2; exit 1; }
 
-cargo test --locked "${args[@]}"
+case $part in
+  gc-emitted) cargo test --locked -p relift-gc --test emitted ;;
+  gc) cargo test --locked -p relift-gc-formats && cargo test --locked -p relift-gc --lib --test discovery --test spike --test trace ;;
+  *) cargo test --locked "${args[@]}" ;;
+esac
 # The x86 part also runs relift's emitted x86 C tests (tests-x86.sh).
 [ "$part" != x86 ] || cargo test --locked -p relift --test emit_x86 --test emit_x86_fp --test emit_x86_avx --test emit_x64
