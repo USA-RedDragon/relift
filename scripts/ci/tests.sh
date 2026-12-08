@@ -28,5 +28,5 @@ case ${1:-} in
   e2e-tools) scripts/ci/tests-relift-e2e.sh tools ;;
   e2e-linux) scripts/ci/tests-relift-e2e.sh "linux-${2:?usage: tests.sh e2e-linux build|corpus-1..6|dynamic|small}" ;;
   e2e-mods) scripts/ci/tests-relift-e2e.sh mods ;;
-  *) echo "usage: tests.sh workspace cpus|workspace switch|workspace core|workspace handhelds|workspace gc|workspace gc-emitted|workspace rest|workspace x86|relift 1|relift 2|e2e-slow|e2e-gb 1|e2e-gb 2|e2e-tiny|e2e-tools|e2e-rest|e2e-linux build|e2e-linux corpus-1..6|e2e-linux dynamic|e2e-linux small|e2e-mods" >&2; exit 2 ;;
+  *) echo "usage: tests.sh workspace cpus|workspace switch|workspace core|workspace handhelds|workspace gc|workspace gc-emitted|workspace wiiu|workspace rest|workspace x86|relift 1|relift 2|e2e-slow|e2e-gb 1|e2e-gb 2|e2e-tiny|e2e-tools|e2e-rest|e2e-linux build|e2e-linux corpus-1..6|e2e-linux dynamic|e2e-linux small|e2e-mods" >&2; exit 2 ;;
 esac

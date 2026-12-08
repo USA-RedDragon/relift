@@ -86,7 +86,7 @@ jobs:
       matrix:
         # The parts and their crates are listed in tests-workspace.sh, which
         # puts every crate in exactly one of them and fails otherwise.
-        part: [cpus, switch, core, handhelds, gc, gc-emitted, rest]
+        part: [cpus, switch, core, handhelds, gc, gc-emitted, wiiu, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -112,6 +112,12 @@ jobs:
           path: ~/.cache/relift/sdk/fonts
           key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
 
+      - name: Install Mesa's lavapipe for the Wii U frame tests
+        if: matrix.part == 'wiiu'
+        run: |
+          scripts/ci/apt-install.sh libvulkan1 mesa-vulkan-drivers
+          echo "RELIFT_REQUIRE_NATIVE=1" >> "$GITHUB_ENV"
+
       - name: Restore the cached packages
         id: apt-restore-1
         if: matrix.part == 'rest'
@@ -126,7 +132,7 @@ jobs:
         run: |
           sudo dpkg --add-architecture i386
           scripts/ci/apt-install.sh lib32z1 libsdl2-dev libasound2-dev libx11-dev mesa-common-dev \
-            libegl-dev libegl1 libgl1 libegl-mesa0 libgl1-mesa-dri libvulkan1 mesa-vulkan-drivers libegl1:i386 libgl1:i386 libegl-mesa0:i386 libgl1-mesa-dri:i386 \
+            libegl-dev libegl1 libgl1 libegl-mesa0 libgl1-mesa-dri libegl1:i386 libgl1:i386 libegl-mesa0:i386 libgl1-mesa-dri:i386 \
             libsdl2-2.0-0 libsdl2-2.0-0:i386
           echo "RELIFT_REQUIRE_NATIVE=1" >> "$GITHUB_ENV"
 
@@ -1239,7 +1245,7 @@ jobs:
       matrix:
         # The parts and their crates are listed in tests-workspace-part.sh,
         # which puts every crate in exactly one of them.
-        part: [cpus, switch, core, handhelds, gc, gc-emitted, rest, x86]
+        part: [cpus, switch, core, handhelds, gc, gc-emitted, wiiu, rest, x86]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
