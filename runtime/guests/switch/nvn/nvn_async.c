@@ -49,7 +49,8 @@ enum { CLS_ANY = 0, CLS_NONE, CLS_SUBMIT };
 static uint8_t item_cls(const char *entry)
 {
     static const char *const none[] = { "nvnQueueFenceSync", "nvnQueueWaitSync", "nvnQueuePresentTexture",
-                                        "nvnDeviceFinalizeCommandHandle", "nvnTexturePoolRegisterTexture" };
+                                        "nvnDeviceFinalizeCommandHandle", "nvnTexturePoolRegisterTexture",
+                                        "nvnWindowAcquireTexture", "nvnSyncWait", "nvnQueueFinish" };
     for (size_t i = 0; entry && i < sizeof none / sizeof none[0]; i++)
         if (!strcmp(entry, none[i]))
             return CLS_NONE;
@@ -1115,64 +1116,74 @@ static void span_snap_take(uint64_t seq)
     snap_seq = seq;
 }
 
-/** @brief Guest spans reached through objects (nvn_span_indirect), merged and sorted; a failed grow makes every span so. */
-static struct {
-    pthread_mutex_t mu;
+/** @brief Guest spans reached through objects (nvn_span_indirect), merged and sorted, per kind (NVN_IND_*); a failed
+ * grow makes every span so. */
+static struct ind_set {
     uint64_t (*v)[2];
     uint32_t n, cap;
     bool all;
-} IND = { .mu = PTHREAD_MUTEX_INITIALIZER };
+} IND[NVN_IND_KINDS];
+static pthread_mutex_t ind_mu = PTHREAD_MUTEX_INITIALIZER;
 
-void nvn_span_indirect(uint64_t lo, uint64_t hi)
+static void ind_add(struct ind_set *I, uint64_t lo, uint64_t hi)
 {
-    if (hi <= lo)
-        return;
-    pthread_mutex_lock(&IND.mu);
     uint32_t i = 0;
-    while (i < IND.n && IND.v[i][1] < lo)
+    while (i < I->n && I->v[i][1] < lo)
         i++;
-    if (i < IND.n && IND.v[i][0] <= hi) {
+    if (i < I->n && I->v[i][0] <= hi) {
         /* overlaps or touches entry i: widen it and swallow the entries it now reaches */
-        if (lo < IND.v[i][0])
-            IND.v[i][0] = lo;
-        if (hi > IND.v[i][1])
-            IND.v[i][1] = hi;
+        if (lo < I->v[i][0])
+            I->v[i][0] = lo;
+        if (hi > I->v[i][1])
+            I->v[i][1] = hi;
         uint32_t j = i + 1;
-        while (j < IND.n && IND.v[j][0] <= IND.v[i][1]) {
-            if (IND.v[j][1] > IND.v[i][1])
-                IND.v[i][1] = IND.v[j][1];
+        while (j < I->n && I->v[j][0] <= I->v[i][1]) {
+            if (I->v[j][1] > I->v[i][1])
+                I->v[i][1] = I->v[j][1];
             j++;
         }
-        memmove(&IND.v[i + 1], &IND.v[j], (IND.n - j) * sizeof IND.v[0]);
-        IND.n -= j - i - 1;
-    } else {
-        if (IND.n == IND.cap) {
-            uint32_t cap = IND.cap ? IND.cap * 2 : 256;
-            void *nv = realloc(IND.v, cap * sizeof IND.v[0]);
-            if (!nv) {
-                IND.all = true;
-                pthread_mutex_unlock(&IND.mu);
-                return;
-            }
-            IND.v = nv;
-            IND.cap = cap;
-        }
-        memmove(&IND.v[i + 1], &IND.v[i], (IND.n - i) * sizeof IND.v[0]);
-        IND.v[i][0] = lo;
-        IND.v[i][1] = hi;
-        IND.n++;
+        memmove(&I->v[i + 1], &I->v[j], (I->n - j) * sizeof I->v[0]);
+        I->n -= j - i - 1;
+        return;
     }
-    pthread_mutex_unlock(&IND.mu);
+    if (I->n == I->cap) {
+        uint32_t cap = I->cap ? I->cap * 2 : 256;
+        void *nv = realloc(I->v, cap * sizeof I->v[0]);
+        if (!nv) {
+            I->all = true;
+            return;
+        }
+        I->v = nv;
+        I->cap = cap;
+    }
+    memmove(&I->v[i + 1], &I->v[i], (I->n - i) * sizeof I->v[0]);
+    I->v[i][0] = lo;
+    I->v[i][1] = hi;
+    I->n++;
 }
 
-bool nvn_span_indirect_in(uint64_t lo, uint64_t hi)
+void nvn_span_indirect(int kind, uint64_t lo, uint64_t hi)
 {
-    pthread_mutex_lock(&IND.mu);
-    bool in = IND.all;
-    for (uint32_t i = 0; !in && i < IND.n && IND.v[i][0] < hi; i++)
-        in = lo < IND.v[i][1];
-    pthread_mutex_unlock(&IND.mu);
-    return in;
+    if (hi <= lo || kind < 0 || kind >= NVN_IND_KINDS)
+        return;
+    pthread_mutex_lock(&ind_mu);
+    ind_add(&IND[kind], lo, hi);
+    pthread_mutex_unlock(&ind_mu);
+}
+
+int nvn_span_indirect_in(uint64_t lo, uint64_t hi)
+{
+    pthread_mutex_lock(&ind_mu);
+    int kind = -1;
+    for (int k = 0; k < NVN_IND_KINDS && kind < 0; k++) {
+        bool in = IND[k].all;
+        for (uint32_t i = 0; !in && i < IND[k].n && IND[k].v[i][0] < hi; i++)
+            in = lo < IND[k].v[i][1];
+        if (in)
+            kind = k;
+    }
+    pthread_mutex_unlock(&ind_mu);
+    return kind;
 }
 
 /** @brief Modules the replay met, by the first 16 hex digits of the key: 1 narrow, 2 wide (open addressing). */
@@ -1409,7 +1420,7 @@ static struct {
     pthread_mutex_t mu;
     bool have;
     nvn_span_wait last;
-    uint64_t waits, narrow, ended[5], items, upto_pos, ns, dev_ns, dev_fallback;
+    uint64_t waits, narrow, ended[5], items, upto_pos, ns, dev_ns, dev_fallback, fallback[NVN_IND_KINDS + 1];
     char wide_key[17];
 } SW = { .mu = PTHREAD_MUTEX_INITIALIZER };
 
@@ -1417,12 +1428,27 @@ void nvn_async_wait_span(const char *proc, uint64_t lo, uint64_t hi, uint64_t ob
 {
     memset(out, 0, sizeof *out);
     out->ended_by = "none";
-    if (t_worker || !nvn_pool_span_on() || nvn_span_indirect_in(lo, hi))
+    if (t_worker || !nvn_pool_span_on())
         return;
+    const char *fb = NULL;
     uint64_t rlo[18], rhi[18], last_vk = 0;
-    uint32_t nr = nvn_pool_gpu_spans(lo, hi, rlo, rhi, 16, &last_vk);
-    if (nr == UINT32_MAX)
+    uint32_t nr = 0;
+    int ind = nvn_span_indirect_in(lo, hi);
+    static const char *const ind_why[NVN_IND_KINDS] = { "texture storage in the span", "a descriptor pool in the span",
+                                                        "program code in the span" };
+    if (ind >= 0)
+        fb = ind_why[ind];
+    else if ((nr = nvn_pool_gpu_spans(lo, hi, rlo, rhi, 16, &last_vk)) == UINT32_MAX)
+        fb = "more than 16 pool-table spans";
+    if (fb) {
+        pthread_mutex_lock(&SW.mu);
+        SW.fallback[ind >= 0 ? ind : NVN_IND_KINDS]++;
+        pthread_mutex_unlock(&SW.mu);
+        if (nvn_why_on())
+            rl_log(RL_LOG_INFO, "nvn", "span-wait %s [0x%llx,0x%llx): full drain: %s", proc, (unsigned long long)lo,
+                   (unsigned long long)hi, fb);
         return;
+    }
     rlo[nr] = lo;
     rhi[nr++] = hi;
     if (obj) {
@@ -1548,6 +1574,13 @@ void nvn_span_wait_report(uint64_t present)
 {
     pthread_mutex_lock(&SW.mu);
     uint64_t n = SW.narrow;
+    if (SW.fallback[0] || SW.fallback[1] || SW.fallback[2] || SW.fallback[3])
+        rl_log(RL_LOG_INFO, "nvn",
+               "span-wait present %llu: full drains: texture storage %llu, descriptor pool %llu, program code %llu, "
+               "over 16 pool-table spans %llu",
+               (unsigned long long)present, (unsigned long long)SW.fallback[0], (unsigned long long)SW.fallback[1],
+               (unsigned long long)SW.fallback[2], (unsigned long long)SW.fallback[3]);
+    memset(SW.fallback, 0, sizeof SW.fallback);
     if (n)
         rl_log(RL_LOG_INFO, "nvn",
                "span-wait present %llu: %llu narrow waits %.2f ms (device %.2f ms, %llu device fallbacks), mean place "

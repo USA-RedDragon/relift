@@ -153,7 +153,7 @@ TEST(nvn_pool_span_wait_waits_for_a_wide_item)
 TEST(nvn_pool_span_wait_keeps_the_full_drain_for_texture_spans)
 {
     span_begin();
-    nvn_span_indirect(0x80000, 0x81000);
+    nvn_span_indirect(NVN_IND_TEXTURE, 0x80000, 0x81000);
     nvn_span_wait w;
     nvn_async_wait_span("nvnMemoryPoolFinalize", 0x80800, 0x90000, 0, &w);
     CHECK(!w.narrow);
