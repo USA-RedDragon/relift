@@ -311,6 +311,22 @@ pub const RECORD_GS_COMPUTE: u32 = 21;
 /// `PUSH_WORD_MASK`). Absent when one writes less than a word.
 pub const RECORD_WORD_MASK: u32 = 22;
 
+/// Record kind: the program's stores and atomics through a built address
+/// that is the 64-bit c\[0\] word at a byte plus a 32-bit offset affine in
+/// the workgroup and thread ids (`Interface::store_affine`). Each entry is
+/// five records in a row, all with the c\[0\] byte in the low 16 bits of
+/// the second field and the part (0 to 4) in its bits 16 to 23, and two
+/// signed 32-bit words in the third and fourth: part 0 the least and
+/// greatest constant `k` of the offset, part 1 the lowest and highest byte
+/// (inclusive) past the base plus `sum(stride * id)` a write reaches, parts
+/// 2 to 4 the strides of `SR_CTAID.X`, `.Y`, `.Z`, `SR_TID.X`, `.Y`, `.Z`
+/// in pairs. The offset is the 32-bit `sum(stride * id) + k` modulo 2^32:
+/// a runtime uses an entry only for a dispatch whose ids keep it in
+/// `0..2^32`. [`RECORD_GLOBAL_STORE`]'s fourth field is 1 when these and
+/// the [`RECORD_STORE_RANGE`] records hold every store through a built
+/// address the program makes.
+pub const RECORD_STORE_AFFINE: u32 = 24;
+
 /// Record kind: a texture handle in a register is loaded from the word of
 /// storage buffer slot `bank` (second field) of the program's stage at
 /// the offset the next `offset` (third field) [`RECORD_HANDLE_OP`]
@@ -1063,11 +1079,12 @@ fn write_table(
 
 /// The magic of the interface table: the one writer constant. The runtime
 /// (`nvn_shader.c`) opens only this version; a test keeps the two equal.
-pub const INTERFACE_MAGIC: &[u8; 8] = b"RLSPI003";
+pub const INTERFACE_MAGIC: &[u8; 8] = b"RLSPI004";
 
 /// What the runtime needs of each translation's interface, all
-/// little-endian: the magic `RLSPI003` (`RLSPI001` before storage image array
-/// records, `RLSPI002` before every record kind had its own number), the entry count (u32), per entry
+/// little-endian: the magic `RLSPI004` (`RLSPI001` before storage image array
+/// records, `RLSPI002` before every record kind had its own number, `RLSPI003`
+/// before [`RECORD_STORE_AFFINE`]), the entry count (u32), per entry
 /// sorted by key the key (32 bytes), the index of its first record and its
 /// record count (u32 each), then the records, four u32 each: the record kind
 /// (`RECORD_*`), the constant bank and byte offset of the bound handle, and
@@ -1109,7 +1126,9 @@ pub fn records(i: &Interface) -> Vec<[u32; 4]> {
             RECORD_GLOBAL_STORE,
             u32::from(i.marks_written_pages),
             i.unmarked_stores,
-            u32::from(!i.unranged_stores && !i.store_ranges.is_empty()),
+            u32::from(
+                !i.unranged_stores && (!i.store_ranges.is_empty() || !i.store_affine.is_empty()),
+            ),
         ]);
         for (s, &(lo, hi)) in &i.store_ranges {
             recs.push([
@@ -1118,6 +1137,22 @@ pub fn records(i: &Interface) -> Vec<[u32; 4]> {
                 s.offset,
                 u32::from(lo as i16 as u16) | u32::from(hi as i16 as u16) << 16,
             ]);
+        }
+        for (s, a) in &i.store_affine {
+            let at = s.c0 & 0xffff;
+            let ids = s.ids.map(|v| v as u32);
+            for (part, (x, y)) in [
+                (a.k_lo as u32, a.k_hi as u32),
+                (a.lo as u32, a.hi as u32),
+                (ids[0], ids[1]),
+                (ids[2], ids[3]),
+                (ids[4], ids[5]),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                recs.push([RECORD_STORE_AFFINE, at | (part as u32) << 16, x, y]);
+            }
         }
     }
     for (&at, &(lo, hi)) in &i.base_ranges {
@@ -1275,6 +1310,75 @@ pub(crate) mod tests {
         }
     }
 
+    /// The writer's records for an affine store of Pokemon Scarlet's shape
+    /// and one with y and z ids are, word for word, the records the
+    /// runtime's test of `nvn_store_ranges` reads (between the markers in
+    /// test_nvn_module.c), so both sides agree on the layout.
+    #[test]
+    fn affine_store_records_are_the_runtimes() {
+        use relift_gpu_nv::translate::{AffineSpan, AffineStore};
+        let mut i = Interface {
+            global_store: true,
+            unmarked_stores: 1,
+            ..Interface::default()
+        };
+        i.store_affine.insert(
+            AffineStore {
+                c0: 0x310,
+                ids: [512, 0, 0, 16, 0, 0],
+            },
+            AffineSpan {
+                k_lo: 0,
+                k_hi: 0xc,
+                lo: 0,
+                hi: 0xf,
+            },
+        );
+        i.store_affine.insert(
+            AffineStore {
+                c0: 0x320,
+                ids: [0, 32, 4096, 0, 4, 512],
+            },
+            AffineSpan {
+                k_lo: 0,
+                k_hi: 0,
+                lo: 0x10,
+                hi: 0x13,
+            },
+        );
+        let ours = records(&i);
+        let c = include_str!("../../../runtime/guests/switch/tests/test_nvn_module.c");
+        let (_, rest) = c
+            .split_once("/* affine records: begin */")
+            .expect("the begin marker");
+        let (body, _) = rest
+            .split_once("/* affine records: end */")
+            .expect("the end marker");
+        let kinds = record_kinds();
+        let num = |t: &str| -> u32 {
+            let t = t.trim().trim_end_matches('u');
+            if let Some(name) = t.strip_prefix("NVN_IFACE_") {
+                let want = format!("RECORD_{name}");
+                return kinds.iter().find(|(n, _)| *n == want).expect("a kind").1;
+            }
+            u32::from_str_radix(t.trim_start_matches("0x"), 16).expect("a hex word")
+        };
+        let theirs: Vec<[u32; 4]> = body
+            .lines()
+            .filter_map(|l| {
+                let l = l
+                    .trim()
+                    .strip_prefix('{')?
+                    .trim_end_matches(',')
+                    .strip_suffix('}')?;
+                let w: Vec<u32> = l.split(',').map(num).collect();
+                Some([w[0], w[1], w[2], w[3]])
+            })
+            .collect();
+        assert_eq!(theirs.len(), 11);
+        assert_eq!(ours, theirs);
+    }
+
     #[test]
     fn the_interface_table_has_the_magic_the_runtime_opens() {
         assert!(super::interface_table(&[]).starts_with(super::INTERFACE_MAGIC));
@@ -1289,6 +1393,7 @@ pub(crate) mod tests {
             "the runtime reads the interface table with magic {magic}"
         );
         assert!(!c.contains("\"rlspi\", \"RLSPI002\", true"));
+        assert!(!c.contains("\"rlspi\", \"RLSPI003\", true"));
     }
 
     use super::*;

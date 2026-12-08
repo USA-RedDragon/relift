@@ -210,7 +210,7 @@ TEST(nvn_tables_without_the_image_array_records_are_refused_by_name)
     rl_nvn_set_table_stamp("0123456789abcdef");
     CHECK(!nvn_shader_stamp_check(why, sizeof why));
     CHECK(strstr(why, "storage image array records") != NULL);
-    CHECK(strstr(why, "RLSPI003") != NULL);
+    CHECK(strstr(why, "RLSPI004") != NULL);
     /* RLSPI002 numbered the GS-compute and word-mask records alike: refused too. */
     f = fopen(path, "wb");
     CHECK(f && fwrite("RLSPI002\0\0\0\0", 1, 12, f) == 12);
@@ -218,6 +218,13 @@ TEST(nvn_tables_without_the_image_array_records_are_refused_by_name)
     why[0] = 0;
     CHECK(!nvn_shader_stamp_check(why, sizeof why));
     CHECK(strstr(why, "RLSPI002") != NULL && strstr(why, "numbers two record kinds alike") != NULL);
+    /* RLSPI003 has no affine store records: its programs would count their stores as unranged. Refused too. */
+    f = fopen(path, "wb");
+    CHECK(f && fwrite("RLSPI003\0\0\0\0", 1, 12, f) == 12);
+    CHECK(fclose(f) == 0);
+    why[0] = 0;
+    CHECK(!nvn_shader_stamp_check(why, sizeof why));
+    CHECK(strstr(why, "RLSPI003") != NULL && strstr(why, "affine store records") != NULL);
     rl_nvn_set_table_stamp(NULL);
     unsetenv("RELIFT_NVN_TABLES");
     nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);

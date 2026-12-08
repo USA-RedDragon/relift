@@ -370,13 +370,14 @@ bool nvn_shader_stamp_check(char *why, size_t why_n)
         char path[1100], magic[8] = { 0 };
         table_path(path, sizeof path, "rlspi");
         FILE *spi = fopen(path, "rb");
-        bool old = spi && fread(magic, 1, 8, spi) == 8 && !memcmp(magic, "RLSPI00", 7) && memcmp(magic, "RLSPI003", 8);
+        bool old = spi && fread(magic, 1, 8, spi) == 8 && !memcmp(magic, "RLSPI00", 7) && memcmp(magic, "RLSPI004", 8);
         if (spi)
             fclose(spi);
         if (old) {
             snprintf(g_stamp_why, sizeof g_stamp_why,
-                     "the shader tables in %s are of an older interface format (%.8s, this runtime needs RLSPI003: "
-                     "RLSPI001 lacks the storage image array records, RLSPI002 numbers two record kinds alike): they "
+                     "the shader tables in %s are of an older interface format (%.8s, this runtime needs RLSPI004: "
+                     "RLSPI001 lacks the storage image array records, RLSPI002 numbers two record kinds alike, RLSPI003 lacks "
+                     "the affine store records): they "
                      "were made by an older relift; run relift shaders with this one",
                      dir, magic);
             g_stamp_state = 2;
@@ -623,7 +624,7 @@ int nvn_shader_added_read(const char *dir)
     uint8_t *ifc = read_all(path, &in);
     int listed = 0;
     bool ok = v && ifc && vn >= TABLE_HEAD && in >= TABLE_HEAD && !memcmp(v, "RLSPV002", 8) &&
-              !memcmp(ifc, "RLSPI003", 8);
+              !memcmp(ifc, "RLSPI004", 8);
     uint32_t nv = ok ? le32(v + 8) : 0, ni = ok ? le32(ifc + 8) : 0;
     ok = ok && TABLE_HEAD + (size_t)nv * TABLE_ENTRY_ZSTD <= vn && TABLE_HEAD + (size_t)ni * TABLE_ENTRY <= in;
     size_t recs = TABLE_HEAD + (size_t)ni * TABLE_ENTRY;
@@ -1330,7 +1331,7 @@ uint32_t nvn_shader_iface(const char *key, nvn_iface_rec *out, uint32_t max)
 {
     nvn_xlate_wait();
     pthread_mutex_lock(&g_lock);
-    table *t = open_table(&g_iface, "rlspi", "RLSPI003", true);
+    table *t = open_table(&g_iface, "rlspi", "RLSPI004", true);
     pthread_mutex_unlock(&g_lock);
     const uint8_t *e = t ? table_find(t, key) : NULL;
     if (!e) {
@@ -1355,7 +1356,7 @@ uint32_t nvn_shader_iface(const char *key, nvn_iface_rec *out, uint32_t max)
 bool nvn_shader_find_kernel(uint32_t name_hash, char key[65])
 {
     pthread_mutex_lock(&g_lock);
-    table *t = open_table(&g_iface, "rlspi", "RLSPI003", true);
+    table *t = open_table(&g_iface, "rlspi", "RLSPI004", true);
     pthread_mutex_unlock(&g_lock);
     if (!t)
         return false;
@@ -1382,7 +1383,7 @@ bool nvn_shader_image_arrays(uint64_t *used)
     *used = 0;
     nvn_xlate_wait();
     pthread_mutex_lock(&g_lock);
-    table *t = open_table(&g_iface, "rlspi", "RLSPI003", true);
+    table *t = open_table(&g_iface, "rlspi", "RLSPI004", true);
     pthread_mutex_unlock(&g_lock);
     if (!t)
         return false;

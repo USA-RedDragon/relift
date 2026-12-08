@@ -69,7 +69,7 @@ static bool write_tables_with_records(const char *dir, const nvn_iface_rec recs[
     memset(spi, 0, sizeof spi);
     memcpy(spv, "RLSPV002", 8);
     put_le(spv + 8, 2, 4);
-    memcpy(spi, "RLSPI003", 8);
+    memcpy(spi, "RLSPI004", 8);
     put_le(spi + 8, 2, 4);
     for (int e = 0; e < 2; e++) {
         uint8_t *v = spv + 12 + 48 * e, *s = spi + 12 + 40 * e, *rec = spi + 12 + 80 + 16 * e;
@@ -455,7 +455,7 @@ static bool write_one_table(const char *dir, const uint32_t *words, size_t bytes
     memset(spi, 0, sizeof spi);
     memcpy(spv, "RLSPV002", 8);
     put_le(spv + 8, 1, 4);
-    memcpy(spi, "RLSPI003", 8);
+    memcpy(spi, "RLSPI004", 8);
     put_le(spi + 8, 1, 4);
     for (int i = 0; i < 32; i++)
         spv[12 + i] = spi[12 + i] = (uint8_t)(key0 + i);
@@ -754,7 +754,7 @@ TEST(nvn_store_ranges_add_a_c1_word_to_a_c0_base_or_fail_whole)
     memcpy(c0 + 0x48, &b1, 8);
     memcpy(c0 + 0x50, &inner, 8);
     memcpy(c1, &add, 8);
-    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, c1, sizeof c1, lo, hi, 2), 2u);
+    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, c1, sizeof c1, NULL, lo, hi, 2), 2u);
     CHECK_EQ(lo[0], 0x1000100ull - 0x44);
     CHECK_EQ(hi[0], 0x1000100ull + 0x48);
     CHECK_EQ(lo[1], 0x2000030ull);
@@ -767,20 +767,90 @@ TEST(nvn_store_ranges_add_a_c1_word_to_a_c0_base_or_fail_whole)
     recs[1].spec = (uint16_t)-15 | 47u << 16;
     add = 0xc;
     memcpy(c1, &add, 8);
-    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, c1, sizeof c1, lo, hi, 2), 2u);
+    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, c1, sizeof c1, NULL, lo, hi, 2), 2u);
     CHECK_EQ(lo[0], 0x1000000ull);
     CHECK_EQ(hi[0], 0x1000000ull + 0xc + 48);
     /* No room, no c[1], a word past c[1]'s end, another bank, or records that do not hold every store. */
-    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, c1, sizeof c1, lo, hi, 1), UINT32_MAX);
-    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, NULL, 0, lo, hi, 2), UINT32_MAX);
+    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, c1, sizeof c1, NULL, lo, hi, 1), UINT32_MAX);
+    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, NULL, 0, NULL, lo, hi, 2), UINT32_MAX);
     recs[1].offset = 4;
-    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, c1, sizeof c1, lo, hi, 2), UINT32_MAX);
+    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, c1, sizeof c1, NULL, lo, hi, 2), UINT32_MAX);
     recs[1].offset = 0;
     recs[1].bank = 0x40u | 3u << 16;
-    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, c1, sizeof c1, lo, hi, 2), UINT32_MAX);
+    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, c1, sizeof c1, NULL, lo, hi, 2), UINT32_MAX);
     recs[1].bank = 0x40u | 1u << 16;
     m.store_ranged = false;
-    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, c1, sizeof c1, lo, hi, 2), UINT32_MAX);
+    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, c1, sizeof c1, NULL, lo, hi, 2), UINT32_MAX);
+}
+
+/*
+ * The records relift's table writer gives a program with Pokemon Scarlet's shape (a doubleword at c[0][0x310] +
+ * (ctaid.x * 32 + tid.x) * 16 and a word at + 0xc) and one with y and z ids (a word at c[0][0x320] + (ctaid.y * 8 +
+ * tid.y + tid.z * 128 + ctaid.z * 1024) * 4 + 0x10). gpus/table's test reads the lines between the markers and checks
+ * its writer gives exactly these records, so the two sides agree on the layout.
+ */
+static const nvn_iface_rec affine_recs[] = {
+    /* affine records: begin */
+    { NVN_IFACE_GLOBAL_STORE, 0x0u, 0x1u, 0x1u },
+    { NVN_IFACE_STORE_AFFINE, 0x310u, 0x0u, 0xcu },
+    { NVN_IFACE_STORE_AFFINE, 0x10310u, 0x0u, 0xfu },
+    { NVN_IFACE_STORE_AFFINE, 0x20310u, 0x200u, 0x0u },
+    { NVN_IFACE_STORE_AFFINE, 0x30310u, 0x0u, 0x10u },
+    { NVN_IFACE_STORE_AFFINE, 0x40310u, 0x0u, 0x0u },
+    { NVN_IFACE_STORE_AFFINE, 0x320u, 0x0u, 0x0u },
+    { NVN_IFACE_STORE_AFFINE, 0x10320u, 0x10u, 0x13u },
+    { NVN_IFACE_STORE_AFFINE, 0x20320u, 0x0u, 0x20u },
+    { NVN_IFACE_STORE_AFFINE, 0x30320u, 0x1000u, 0x0u },
+    { NVN_IFACE_STORE_AFFINE, 0x40320u, 0x4u, 0x200u },
+    /* affine records: end */
+};
+
+TEST(nvn_store_ranges_of_affine_stores_span_every_id_below_its_count)
+{
+    nvn_iface_rec recs[sizeof affine_recs / sizeof affine_recs[0]];
+    memcpy(recs, affine_recs, sizeof recs);
+    nvn_module m;
+    memset(&m, 0, sizeof m);
+    m.global_store = m.store_ranged = true;
+    m.recs = recs;
+    m.nrecs = sizeof recs / sizeof recs[0];
+    uint8_t c0[0x400] = { 0 };
+    uint64_t b0 = 0x81230000, b1 = 0x95550000, lo[2], hi[2];
+    memcpy(c0 + 0x310, &b0, 8);
+    memcpy(c0 + 0x320, &b1, 8);
+    /* Scarlet's dispatch: 10 x 1 x 1 workgroups of 32 x 1 x 1: 320 elements of 16 bytes, exactly. The y and z entry:
+     * 1 x 3 x 2 workgroups of 1 x 4 x 5: ctaid.y <= 2, ctaid.z <= 1, tid.y <= 3, tid.z <= 4. */
+    uint32_t dims[6] = { 10, 1, 1, 32, 1, 1 };
+    uint32_t dims_yz[6] = { 1, 3, 2, 1, 4, 5 };
+    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, NULL, 0, dims, lo, hi, 2), 2u);
+    CHECK_EQ(lo[0], b0);
+    CHECK_EQ(hi[0], b0 + 320 * 16);
+    CHECK_EQ(lo[1], b1 + 0x10); /* no y or z id but 0: the one word */
+    CHECK_EQ(hi[1], b1 + 0x14);
+    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, NULL, 0, dims_yz, lo, hi, 2), 2u);
+    CHECK_EQ(lo[0], b0); /* ctaid.x and tid.x 0: the one element */
+    CHECK_EQ(hi[0], b0 + 16);
+    CHECK_EQ(lo[1], b1 + 0x10);
+    CHECK_EQ(hi[1], b1 + 0x10 + 4 * (2 * 8 + 3 + 4 * 128 + 1 * 1024) + 4);
+    /* An indirect dispatch (no dims) or no room: written anywhere. */
+    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, NULL, 0, NULL, lo, hi, 2), UINT32_MAX);
+    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, NULL, 0, dims, lo, hi, 1), UINT32_MAX);
+    /* A zero count: no invocation, no write. */
+    dims[1] = 0;
+    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, NULL, 0, dims, lo, hi, 2), 0u);
+    dims[1] = 1;
+    /* The 32-bit offset of the last invocation is 0xfffffff0 + 0xc at 2^23 workgroups, and wraps at one more. */
+    dims[0] = 0x800000;
+    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, NULL, 0, dims, lo, hi, 2), 2u);
+    CHECK_EQ(hi[0], b0 + 0x100000000ull);
+    dims[0] = 0x800001;
+    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, NULL, 0, dims, lo, hi, 2), UINT32_MAX);
+    dims[0] = 10;
+    /* An entry missing a part, or a base past c[0]'s end. */
+    m.nrecs--;
+    CHECK_EQ(nvn_store_ranges(&m, c0, sizeof c0, NULL, 0, dims, lo, hi, 2), UINT32_MAX);
+    m.nrecs++;
+    CHECK_EQ(nvn_store_ranges(&m, c0, 0x318, NULL, 0, dims, lo, hi, 2), UINT32_MAX);
 }
 
 /* SR_Y_DIRECTION (Y_DIRECTION_SPEC): -1.0 for the lower-left window origin, where the draw negates Y, and 1.0 for the
