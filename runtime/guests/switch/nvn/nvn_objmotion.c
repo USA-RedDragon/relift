@@ -445,8 +445,42 @@ bool nvn_objmotion_moved(replay *r, uint64_t vbuf, uint64_t iaddr, uint64_t prog
     return nvn_objmotion_moved_banks(key, bank, len, both ? MV.cam[MV.cur] : NULL, both ? MV.cam[MV.cur ^ 1] : NULL);
 }
 
+/**
+ * @brief RELIFT_OBJECT_MOTION_BLOCKS=<file>: appends the first 4 blocks a frame that the camera did not explain (for
+ * telling why a draw counts as moved): frame, bank, row, the block now and before, the camera now and before (0s for
+ * none), 16 floats each.
+ */
+static void mv_dump_block(uint32_t bank, uint32_t row, const float *x, const float *y, const float *cn, const float *cp)
+{
+    static FILE *f;
+    static bool read;
+    static uint64_t frame = ~0ull;
+    static uint32_t n;
+    if (!read) {
+        read = true;
+        const char *e = getenv("RELIFT_OBJECT_MOTION_BLOCKS");
+        if (e && *e)
+            f = fopen(e, "wb");
+    }
+    if (!f)
+        return;
+    if (frame != O.frames)
+        frame = O.frames, n = 0;
+    if (n++ >= 4)
+        return;
+    uint32_t hdr[4] = { 0x4b4c424du, (uint32_t)frame, bank, row };
+    static const float zero[16];
+    fwrite(hdr, sizeof hdr, 1, f);
+    fwrite(x, 64, 1, f);
+    fwrite(y, 64, 1, f);
+    fwrite(cn ? cn : zero, 64, 1, f);
+    fwrite(cp ? cp : zero, 64, 1, f);
+    fflush(f);
+}
+
 /** @brief Rows of a and b (n of them) differ in a run of 4 that the camera does not explain. */
-static bool rows_moved(const uint8_t *a, const uint8_t *b, uint32_t rows, const float *cn, const float *cp)
+static bool rows_moved(const uint8_t *a, const uint8_t *b, uint32_t rows, const float *cn, const float *cp,
+                       uint32_t bank)
 {
     uint32_t i = 0;
     while (i + 4 <= rows) {
@@ -461,6 +495,7 @@ static bool rows_moved(const uint8_t *a, const uint8_t *b, uint32_t rows, const 
                 memcpy(x, a + 16 * j, 64);
                 memcpy(y, b + 16 * j, 64);
                 if (!cn || !nvn_objmotion_camera_explains(x, y, cn, cp)) {
+                    mv_dump_block(bank, j, x, y, cn, cp);
                     MV.unexplained++;
                     return true;
                 }
@@ -513,7 +548,7 @@ bool nvn_objmotion_moved_banks(uint64_t key, const uint8_t *const bank[], const 
     const uint8_t *pa = t->blob + e->off, *pb = pt->blob + p->off;
     for (uint32_t b = 0; b < NVN_UBO_SLOTS; b++) {
         if ((e->len[b] || p->len[b]) &&
-            (e->len[b] != p->len[b] || rows_moved(pa, pb, e->len[b] / 16, cam_now, cam_prev))) {
+            (e->len[b] != p->len[b] || rows_moved(pa, pb, e->len[b] / 16, cam_now, cam_prev, b))) {
             MV.moved++;
             return true;
         }
