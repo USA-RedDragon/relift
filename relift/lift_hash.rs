@@ -157,6 +157,111 @@ pub const LINUX_CRATES: &[&str] = &[
 /// driver (emit options, the cold copy) and the cold superset's discovery.
 pub const LINUX_GLUE_FILES: &[&str] = &["relift/src/linux.rs", "relift/src/total.rs"];
 
+/// The crates whose dependency closure decides what the Switch guest's
+/// analysis and emit make. The closure, not a list, is hashed
+/// ([`switch_crates`]): a change to the shared core (`core/emit`, `core/ir`)
+/// moves it, one to another CPU or guest (ppc, n64, linux) does not.
+pub const SWITCH_ROOTS: &[&str] = &[
+    "core/analyze",
+    "core/emit",
+    "core/liftcache",
+    "core/patch",
+    "cpus/arm64",
+    "guests/switch/guest",
+];
+
+fn workspace_path(root: &Path, name: &str) -> io::Result<String> {
+    let ws = fs::read_to_string(root.join("Cargo.toml"))?;
+    ws.lines()
+        .find(|l| l.starts_with(&format!("{name} = ")))
+        .and_then(|l| l.split("path = \"").nth(1))
+        .and_then(|r| r.split('"').next())
+        .map(String::from)
+        .ok_or_else(|| io::Error::other(format!("{name} has no path in the workspace manifest")))
+}
+
+/// The relift crates `krate` links (not its dev-dependencies): the folder of
+/// each, relative to `root`.
+fn deps_of(root: &Path, krate: &str) -> io::Result<BTreeSet<String>> {
+    let t = fs::read_to_string(root.join(krate).join("Cargo.toml"))?;
+    let mut out = BTreeSet::new();
+    let mut on = false;
+    for line in t.lines() {
+        if line.starts_with('[') {
+            on = line.contains("dependencies") && !line.contains("dev-dependencies");
+        } else if on
+            && line.starts_with("relift-")
+            && let Some(n) = line.split(['=', ' ']).next()
+        {
+            let own = line
+                .split("path = \"")
+                .nth(1)
+                .and_then(|r| r.split('"').next());
+            out.insert(match own {
+                Some(rel) => normal(&Path::new(krate).join(rel)),
+                None => workspace_path(root, n)?,
+            });
+        }
+    }
+    Ok(out)
+}
+
+fn normal(p: &Path) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for c in p.components() {
+        match c.as_os_str().to_string_lossy().as_ref() {
+            "." => {}
+            ".." => {
+                parts.pop();
+            }
+            o => parts.push(o.to_string()),
+        }
+    }
+    parts.join("/")
+}
+
+/// `roots` and every relift crate they link, transitively, sorted: the
+/// folders under `root`.
+///
+/// # Errors
+///
+/// A manifest cannot be read.
+pub fn closure(root: &Path, roots: &[&str]) -> io::Result<Vec<String>> {
+    let mut seen = BTreeSet::new();
+    let mut todo: Vec<String> = roots.iter().map(|r| (*r).to_string()).collect();
+    while let Some(c) = todo.pop() {
+        if seen.insert(c.clone()) {
+            todo.extend(deps_of(root, &c)?);
+        }
+    }
+    Ok(seen.into_iter().collect())
+}
+
+/// The crates [`switch_hash`] reads: the closure of [`SWITCH_ROOTS`].
+///
+/// # Errors
+///
+/// A manifest cannot be read.
+pub fn switch_crates(root: &Path) -> io::Result<Vec<String>> {
+    closure(root, SWITCH_ROOTS)
+}
+
+/// [`hash`] of the Switch guest's lifting sources only: the dependency
+/// closure of [`SWITCH_ROOTS`] and the same glue.
+///
+/// # Errors
+///
+/// A manifest, folder or file cannot be read.
+pub fn switch_hash(root: &Path) -> io::Result<[u8; 32]> {
+    let crates = switch_crates(root)?;
+    let dirs: Vec<&str> = crates
+        .iter()
+        .map(String::as_str)
+        .chain(GLUE.iter().copied())
+        .collect();
+    hash_files(root, &files_of(root, dirs.iter(), GLUE_FILES)?)
+}
+
 fn skip(rel: &str) -> bool {
     rel.split('/')
         .any(|c| matches!(c, "target" | "tests" | "benches" | ".git"))

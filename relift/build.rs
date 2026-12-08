@@ -38,4 +38,10 @@ fn main() {
     let h = lift_hash::linux_hash(root).expect("the Linux lifting sources can be read");
     let hex: String = h.iter().map(|b| format!("{b:02x}")).collect();
     println!("cargo:rustc-env=RELIFT_LIFT_HASH_LINUX={hex}");
+    for c in lift_hash::switch_crates(root).expect("the Switch crates can be listed") {
+        println!("cargo:rerun-if-changed=../{c}");
+    }
+    let h = lift_hash::switch_hash(root).expect("the Switch lifting sources can be read");
+    let hex: String = h.iter().map(|b| format!("{b:02x}")).collect();
+    println!("cargo:rustc-env=RELIFT_LIFT_HASH_SWITCH={hex}");
 }
