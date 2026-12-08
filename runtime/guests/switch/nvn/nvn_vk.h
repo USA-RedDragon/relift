@@ -1062,6 +1062,11 @@ bool nvn_vk_readback_new(staging *s, uint64_t size);
  * greater test is reversed depth); replay thread, before the draw is recorded.
  */
 void nvn_motion_draw(replay *r, bool depth_test, uint32_t vk_compare);
+/**
+ * @brief Notes a draw's shape for per-object motion (nvn_motion.c): its index buffer (0 for none), index count and base
+ * vertex; replay thread, right after nvn_motion_draw.
+ */
+void nvn_motion_draw_shape(replay *r, uint64_t iaddr, uint32_t count, int32_t base);
 /** @brief The frame's end for nvn_motion.c: keeps its banks and depth samples, checks, makes its motion field. */
 void nvn_motion_present(replay *r);
 /** @brief RELIFT_NVN_MOTION_LOG's level from its value (NULL: unset): 0 logs nothing, 1 logs every check. */

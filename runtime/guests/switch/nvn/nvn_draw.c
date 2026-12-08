@@ -4257,6 +4257,8 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
         }
     }
     nvn_motion_draw(r, k.depth_test, k.depth_func);
+    if (k.depth_test)
+        nvn_motion_draw_shape(r, indexed ? iaddr : 0, count, indexed ? base : (int32_t)first);
     if (gsc)
         return draw_gs_compute(r, &k, mods, mode, indexed, itype, iaddr, base, first, count, &fp);
     if (ph.on > 0 || NVN_ATTR_ON())

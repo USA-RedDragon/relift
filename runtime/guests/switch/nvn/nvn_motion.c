@@ -11,6 +11,7 @@
 #include "nvn_vk.h"
 
 #include <relift/camfind.h>
+#include <relift/drawpair.h>
 #include <relift/frame.h>
 #include <relift/framegen.h>
 #include <relift/upscale.h>
@@ -97,6 +98,17 @@ static struct {
     /** @brief RELIFT_NVN_MOTION_LOG was read (log_read) and its level (nvn_motion_log_level: 0 off). */
     bool log_read;
     int log;
+    /* Per-object motion (step 1, measuring): each depth-tested draw keyed (relift/drawpair.h) with a hash of its own
+     * vertex-stage inputs (its banks other than the scene's shared one, its storage buffers), paired with the frame
+     * before's; per log period: draws paired with the same inputs, paired with changed inputs (moved: a second vertex
+     * pass would give them their own motion), and with no pair (camera motion). */
+    rl_drawpair *pairs;
+    uint64_t *in_hash[2];
+    uint32_t in_cap[2], in_cur;
+    uint64_t obj_draws, obj_same, obj_moved, obj_new, obj_bytes;
+    /** @brief Of the moved: banks changed, storage changed; draws reading storage; bytes of storage hashed. */
+    uint64_t obj_bank_moved, obj_storage_moved, obj_storage_draws, obj_storage_bytes;
+    double obj_ns;
 } M;
 
 int nvn_motion_log_level(const char *env) { return env && *env && strcmp(env, "0") ? 1 : 0; }
@@ -284,6 +296,111 @@ void nvn_motion_draw(replay *r, bool depth_test, uint32_t vk_compare)
         snapshot(r, M.cur);
     }
     M.spent_ns += (now_s() - t0) * 1e9;
+}
+
+static uint64_t hash_words(uint64_t h, const uint8_t *p, uint64_t n)
+{
+    uint64_t w;
+    for (; n >= 8; n -= 8, p += 8) {
+        memcpy(&w, p, 8);
+        h = (h ^ w) * 0x100000001b3ull;
+        h ^= h >> 29;
+    }
+    for (; n; n--, p++)
+        h = (h ^ *p) * 0x100000001b3ull;
+    return h;
+}
+
+/** @brief A range of guest GPU memory a draw reads, into its input hash (at most cap bytes of it). */
+static uint64_t hash_range(replay *r, uint64_t h, uint64_t gpu, uint64_t size, uint64_t cap)
+{
+    if (!gpu || !size)
+        return h;
+    if (size > cap)
+        size = cap;
+    if (!nvn_gpu_mapped(gpu, size))
+        return h ^ gpu;
+    M.obj_bytes += size;
+    return hash_words(h, r->mem + nvn_gpu_guest(gpu), size);
+}
+
+void nvn_motion_draw_shape(replay *r, uint64_t iaddr, uint32_t count, int32_t base)
+{
+    if (!rl_fg_wanted())
+        return;
+    nvn_gfx *gs = r->st;
+    if (!gs->ncolor || !gs->color[0].v)
+        return;
+    double t0 = now_s();
+    if (!M.pairs) {
+        M.pairs = rl_drawpair_new(1.0f);
+        if (!M.pairs)
+            return;
+        rl_drawpair_begin(M.pairs);
+    }
+    rl_drawkey k = { .vbuf = gs->vb[0].addr, .ibuf = iaddr, .program = gs->code[NVN_STAGE_VERTEX], .count = count,
+                     .base_vertex = base };
+    const float place[3] = { 0, 0, 0 };
+    uint32_t i = rl_drawpair_add(M.pairs, &k, place);
+    if (i == RL_DRAWPAIR_NONE)
+        return;
+    uint32_t c = M.in_cur;
+    if (i >= M.in_cap[c]) {
+        uint32_t cap = M.in_cap[c] ? M.in_cap[c] * 2 : 1024;
+        uint64_t *h = realloc(M.in_hash[c], 2 * cap * sizeof *h);
+        if (!h)
+            return;
+        M.in_hash[c] = h;
+        M.in_cap[c] = cap;
+    }
+    uint64_t h = 0xcbf29ce484222325ull;
+    for (uint32_t b = 0; b < NVN_UBO_SLOTS; b++) {
+        uint64_t a = gs->ubo[NVN_STAGE_VERTEX][b].addr;
+        if (a && a != M.addr[b])
+            h = hash_range(r, h, a, gs->ubo[NVN_STAGE_VERTEX][b].size, 4096);
+    }
+    uint64_t hs = 0xcbf29ce484222325ull, before = M.obj_bytes;
+    for (uint32_t s = 0; s < NVN_STORAGE_SLOTS; s++)
+        hs = hash_range(r, hs, gs->gstorage[NVN_STAGE_VERTEX][s].addr, gs->gstorage[NVN_STAGE_VERTEX][s].size, 65536);
+    if (M.obj_bytes != before) {
+        M.obj_storage_draws++;
+        M.obj_storage_bytes += M.obj_bytes - before;
+    }
+    M.in_hash[c][2 * i] = h;
+    M.in_hash[c][2 * i + 1] = hs;
+    M.obj_ns += (now_s() - t0) * 1e9;
+}
+
+/** @brief Pairs the frame's draws with the frame before's and counts the moved ones; starts the next frame. */
+static void objects_end_frame(void)
+{
+    if (!M.pairs)
+        return;
+    double t0 = now_s();
+    uint32_t n = rl_drawpair_count(M.pairs), c = M.in_cur;
+    uint32_t *before = n ? malloc(n * sizeof *before) : NULL;
+    if (before) {
+        rl_drawpair_pair(M.pairs, before);
+        for (uint32_t i = 0; i < n; i++) {
+            if (before[i] == RL_DRAWPAIR_NONE)
+                M.obj_new++;
+            else {
+                bool bank = M.in_hash[c][2 * i] != M.in_hash[c ^ 1][2 * before[i]];
+                bool storage = M.in_hash[c][2 * i + 1] != M.in_hash[c ^ 1][2 * before[i] + 1];
+                M.obj_bank_moved += bank;
+                M.obj_storage_moved += storage;
+                if (bank || storage)
+                    M.obj_moved++;
+                else
+                    M.obj_same++;
+            }
+        }
+        M.obj_draws += n;
+        free(before);
+    }
+    rl_drawpair_begin(M.pairs);
+    M.in_cur ^= 1;
+    M.obj_ns += (now_s() - t0) * 1e9;
 }
 
 /** @brief Records the copy of the depth samples of the scene's depth image into rc's staging (g.cb open). */
@@ -584,6 +701,7 @@ void nvn_motion_present(replay *r)
             snprintf(M.dump, sizeof M.dump, "%s", d);
     }
     double t0 = now_s();
+    objects_end_frame();
     record *now = M.cur;
     if (now && M.draws >= MIN_DRAWS && M.depth) {
         if (M.in_scene)
@@ -629,6 +747,20 @@ void nvn_motion_present(replay *r)
                "against still %.3f",
                M.spent_ns / 1e6 / (double)(M.frames - M.since_log), (unsigned long long)M.checks,
                M.found ? "found" : "not found", M.last_score, M.last_still);
+        double fr = (double)(M.frames - M.since_log);
+        rl_log(RL_LOG_INFO, "nvn",
+               "objects: %.1f depth-tested draws a frame: %.1f paired with the same inputs, %.1f paired with changed "
+               "inputs (moved), %.1f with no pair; %.1f KiB inputs hashed, %.3f ms a frame",
+               M.obj_draws / fr, M.obj_same / fr, M.obj_moved / fr, M.obj_new / fr, M.obj_bytes / 1024.0 / fr,
+               M.obj_ns / 1e6 / fr);
+        rl_log(RL_LOG_INFO, "nvn",
+               "objects: of the moved, %.1f a frame with changed banks, %.1f with changed storage; %.1f draws read "
+               "storage (%.1f KiB hashed)",
+               M.obj_bank_moved / fr, M.obj_storage_moved / fr, M.obj_storage_draws / fr,
+               M.obj_storage_bytes / 1024.0 / fr);
+        M.obj_bank_moved = M.obj_storage_moved = M.obj_storage_draws = M.obj_storage_bytes = 0;
+        M.obj_draws = M.obj_same = M.obj_moved = M.obj_new = M.obj_bytes = 0;
+        M.obj_ns = 0;
         M.spent_ns = 0;
         M.since_log = M.frames;
     }
