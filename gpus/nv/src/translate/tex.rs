@@ -84,6 +84,8 @@
 //! never compressed, so SUQUERY `COMP_STATUS` reads 0, what the hardware
 //! returns for an uncompressed surface.
 
+pub mod affine;
+
 use super::mem::tuple_reg;
 use super::uniform;
 use super::{Code, Ctx, Res, TEXTURE_SET, UNIFORM, bad, cfg};
