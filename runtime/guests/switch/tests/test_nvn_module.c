@@ -675,7 +675,7 @@ TEST(nvn_the_pool_index_finds_the_piece_a_binary_search_finds_in_a_few_steps)
     if (!pc)
         return;
     for (uint32_t k = 0; k < n; k++)
-        pc[k] = (nvn_pool_piece){ starts[k], 0x2000, 0, NULL };
+        pc[k] = (nvn_pool_piece){ starts[k], 0x2000, 0, NULL, k };
     uint32_t first = NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * N;
     uint32_t *w = calloc(first + NVN_POOL_INDEX_WORDS, 4);
     CHECK(w != NULL);
@@ -876,6 +876,215 @@ TEST(nvn_the_pool_index_reaches_the_byte_the_storage_slot_search_reached)
         free(w1);
     }
     free(w);
+    free(pc);
+}
+
+/**
+ * The page table answers as the search does: on Ocarina's pool layout (pools at 128 MiB, from 0x1042f80000 and 8 KiB
+ * pools back to back above 512 GiB, pieces cut at 128 MiB inside one pool), at every piece's first and last byte,
+ * the bytes around them and every page start of the pools, a page hit reaches the piece and byte the search reaches,
+ * a page miss is an address the search finds in no piece, and the middle of every piece of 8 KiB or more is a hit:
+ * a 64 KiB page several pieces start in is split into 4 KiB sub-pages, each answering for the piece below and the
+ * piece starting inside it (8 KiB pools back to back start 8 to a 64 KiB page). With one
+ * block, the units past it are searched and still answer the same.
+ */
+TEST(nvn_the_page_table_answers_as_the_pool_search_does)
+{
+    enum { N = 1600, CAP = 2 * N };
+    static nvn_span sp[N];
+    uint32_t n = 0;
+    sp[n] = (nvn_span){ 0x8000000ull, 0x15800000, 0x8000000ull, (void *)(uintptr_t)(n + 1), 0x8000000ull };
+    n++;
+    for (uint64_t a = 0x1042f80000ull; n < 900; a += 0x2000 + (n % 7) * 0x40000, n++)
+        sp[n] = (nvn_span){ a, 0x2000 + (n % 7) * 0x40000 - 0x40 * (n % 3), 0x400000000ull + a, (void *)(uintptr_t)(n + 1),
+                            0x400000000ull + a - 0x40 * (n % 5) };
+    for (uint64_t a = 0xe0a9010540ull; n < 1300; a += 0x2000, n++)
+        sp[n] = (nvn_span){ a, 0x2000, 0x900000000ull + a, (void *)(uintptr_t)(n + 1), 0x900000000ull + a - 0x540 };
+    for (uint64_t a = 0xe16e760000ull; n < N; a += 0x10000 * (1 + n % 3), n++)
+        sp[n] = (nvn_span){ a, 0x10000 * (1 + n % 2), 0xa00000000ull + a, (void *)(uintptr_t)(n + 1),
+                            0xa00000000ull + a };
+    nvn_pool_piece *pc = calloc(CAP, sizeof *pc);
+    uint32_t first = NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * CAP;
+    uint32_t *w = calloc(first + NVN_POOL_INDEX_WORDS + NVN_POOL_PAGE_WORDS, 4);
+    CHECK(pc && w);
+    if (!pc || !w) {
+        free(pc);
+        free(w);
+        return;
+    }
+    uint32_t dropped, np = nvn_pool_pieces(sp, n, 128u << 20, 64, pc, CAP, &dropped);
+    CHECK_EQ(dropped, 0u);
+    CHECK(nvn_pool_table_words(w, pc, np, CAP, NVN_POOL_INDEX_WORDS) > 0);
+    CHECK_EQ(w[2], first);
+    for (uint32_t pass = 0; pass < 2; pass++) {
+        uint32_t blocks = pass ? 1 : NVN_POOL_PAGE_BLOCKS;
+        uint32_t used = nvn_pool_pages(w, pc, np, first + NVN_POOL_INDEX_WORDS, blocks);
+        CHECK(used > 0 && used <= blocks);
+        uint32_t bad = 0, hits = 0, inside = 0, wide = 0;
+        for (uint32_t k = 0; k < np; k++) {
+            uint64_t page = (uint64_t)1 << NVN_POOL_PAGE_SHIFT;
+            uint64_t probe[8] = { pc[k].gpu, pc[k].gpu - 1, pc[k].gpu + pc[k].size - 1, pc[k].gpu + pc[k].size,
+                                  pc[k].gpu + pc[k].size - 16, (pc[k].gpu + page - 1) & ~(page - 1),
+                                  ((pc[k].gpu + page - 1) & ~(page - 1)) + page - 4, pc[k].gpu + pc[k].size / 2 };
+            for (uint32_t i = 0; i < 8; i++) {
+                uint64_t a = probe[i];
+                uint32_t want = 0;
+                while (want < np && pc[want].gpu <= a)
+                    want++;
+                bool found = want && a - pc[want - 1].gpu < pc[want - 1].size;
+                uint32_t piece = 0, off = 0;
+                nvn_page_answer r = nvn_pool_page_lookup(w, a, &piece, &off);
+                /* the middle of a piece of three pages or more lies in a page the piece holds whole */
+                if (i == 7 && (pass == 0 ? pc[k].size >= 0x2000 : pc[k].size >= 3 * page &&
+                                                                     pc[k].gpu < (1ull << NVN_POOL_TOP_SHIFT))) {
+                    inside++;
+                    wide += r == NVN_PAGE_HIT;
+                }
+                if (r == NVN_PAGE_HIT) {
+                    hits++;
+                    if (!found || piece != pc[want - 1].slot || off != (uint32_t)(a - pc[want - 1].gpu))
+                        bad++;
+                } else if (r == NVN_PAGE_MISS && found) {
+                    bad++;
+                }
+            }
+        }
+        const uint64_t outside[] = { 0, 0x7fffff, 0x2000000000ull, 0x7fffffffff000ull, 0xffffffffffffffffull };
+        for (uint32_t i = 0; i < 5; i++) {
+            uint32_t piece, off;
+            if (nvn_pool_page_lookup(w, outside[i], &piece, &off) == NVN_PAGE_HIT)
+                bad++;
+        }
+        CHECK_EQ(bad, 0u);
+        /* with one block only the first unit's pieces (the pool at 128 MiB) are hits */
+        CHECK(inside > 0 && wide == inside);
+        CHECK(pass ? hits < 64 : hits > 4000);
+    }
+    free(w);
+    free(pc);
+}
+
+/**
+ * @brief The pieces of the n spans sp into pc, sorted, with the descriptor slots st keeps (when st), and the table
+ * words of them into w (cap pieces).
+ */
+static uint32_t pt_pieces(nvn_pool_pt *st, const nvn_span *sp, uint32_t n, nvn_pool_piece *pc, uint32_t cap,
+                          uint32_t *w)
+{
+    uint32_t dropped, np = nvn_pool_pieces(sp, n, 128u << 20, 64, pc, cap, &dropped);
+    if (st)
+        nvn_pool_pt_slots(st, pc, np, cap);
+    nvn_pool_table_words(w, pc, np, cap, NVN_POOL_INDEX_WORDS);
+    return np;
+}
+
+/** @brief Whether tables a and b answer alike at a, and as the search of the np pieces pc does; counts hits. */
+static bool pt_same(const uint32_t *a, const uint32_t *b, const nvn_pool_piece *pc, uint32_t np, uint64_t at,
+                    uint32_t *hits)
+{
+    uint32_t pa = 0, oa = 0, pb = 0, ob = 0, want = 0;
+    nvn_page_answer ra = nvn_pool_page_lookup(a, at, &pa, &oa), rb = nvn_pool_page_lookup(b, at, &pb, &ob);
+    while (want < np && pc[want].gpu <= at)
+        want++;
+    bool found = want && at - pc[want - 1].gpu < pc[want - 1].size;
+    if (ra == NVN_PAGE_HIT && (!found || pa != pc[want - 1].slot || oa != (uint32_t)(at - pc[want - 1].gpu)))
+        return false;
+    if (ra == NVN_PAGE_MISS && found)
+        return false;
+    *hits += ra == NVN_PAGE_HIT;
+    return ra == rb && (ra != NVN_PAGE_HIT || (pa == pb && oa == ob));
+}
+
+/**
+ * A page table brought up to date after pools are mapped and unmapped (8 KiB pools mapped above the others and one
+ * unmapped, then a pool mapped low, which moves every piece above to the next index, one unmapped, one mapped over
+ * another, one grown) answers at every 4 KiB
+ * (and its middle) of the pools and around every piece as a table written whole for the new pools does, and as the
+ * search does; it writes under a sixteenth of a whole table's words when only pools above the others change; a change to the units some
+ * piece overlaps rewrites the whole table.
+ */
+TEST(nvn_a_page_table_updated_after_map_and_unmap_answers_as_one_written_whole)
+{
+    enum { N = 700, CAP = 2 * N + 64 };
+    static nvn_span sp[N + 64];
+    uint32_t n = 0;
+    sp[n] = (nvn_span){ 0x8000000ull, 0x15800000, 0x8000000ull, (void *)(uintptr_t)(n + 1), 0x8000000ull };
+    n++;
+    for (uint64_t a = 0x1042f80000ull; n < 400; a += 0x2000 + (n % 7) * 0x40000, n++)
+        sp[n] = (nvn_span){ a, 0x2000 + (n % 7) * 0x40000 - 0x40 * (n % 3), 0x400000000ull + a,
+                            (void *)(uintptr_t)(n + 1), 0x400000000ull + a - 0x40 * (n % 5) };
+    for (uint64_t a = 0xe0a9010540ull; n < N; a += 0x2000, n++)
+        sp[n] = (nvn_span){ a, 0x2000, 0x900000000ull + a, (void *)(uintptr_t)(n + 1), 0x900000000ull + a - 0x540 };
+    nvn_pool_piece *pc = calloc(CAP, sizeof *pc);
+    uint32_t first = NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * CAP;
+    size_t words = (size_t)first + NVN_POOL_INDEX_WORDS + NVN_POOL_PAGE_WORDS;
+    uint32_t *w = calloc(words, 4), *full = calloc(words, 4);
+    nvn_pool_pt *st = calloc(1, sizeof *st);
+    CHECK(pc && w && full && st);
+    if (!pc || !w || !full || !st) {
+        free(pc);
+        free(w);
+        free(full);
+        free(st);
+        return;
+    }
+    uint64_t written = 0, whole = 0;
+    uint32_t np = pt_pieces(st, sp, n, pc, CAP, w);
+    CHECK(nvn_pool_pages_update(st, w, pc, np, first + NVN_POOL_INDEX_WORDS, NVN_POOL_PAGE_BLOCKS, &whole) > 0);
+    for (uint32_t step = 0; step < 5; step++) {
+        if (step == 0) /* 8 KiB pools mapped above every piece, in a unit the pools overlap: no piece moves */
+            for (uint32_t i = 0; i < 6; i++)
+                sp[n++] = (nvn_span){ 0x1060000540ull + 0x2000ull * i, 0x2000, 0x700000000ull + i * 0x2000,
+                                      (void *)(uintptr_t)(900 + i), 0x700000000ull + i * 0x2000 - 0x540 };
+        if (step == 1) { /* one of them unmapped */
+            n--;
+            sp[n - 3] = sp[n];
+        }
+        if (step == 2) { /* a pool mapped low (every piece above moves up), one unmapped, one over another, one grown */
+            sp[n++] = (nvn_span){ 0x1042f00000ull, 0x2000, 0x700000000ull, (void *)(uintptr_t)940, 0x700000000ull };
+            n--;
+            sp[5] = sp[n];
+            sp[n++] = (nvn_span){ sp[20].gpu + 0x1000, 0x3000, 0x800000000ull, (void *)(uintptr_t)950, 0x800000000ull };
+            sp[30].size += 0x10000;
+        }
+        if (step == 3) /* nothing changed */
+            ;
+        if (step == 4) /* a pool in a unit no piece overlapped */
+            sp[n++] = (nvn_span){ 0x3000000000ull, 0x20000, 0xb00000000ull, (void *)(uintptr_t)960, 0xb00000000ull };
+        np = pt_pieces(st, sp, n, pc, CAP, w);
+        memcpy(full, w, (size_t)first * 4 + NVN_POOL_INDEX_WORDS * 4);
+        nvn_pool_pages_update(st, w, pc, np, first + NVN_POOL_INDEX_WORDS, NVN_POOL_PAGE_BLOCKS, &written);
+        nvn_pool_pages(full, pc, np, first + NVN_POOL_INDEX_WORDS, NVN_POOL_PAGE_BLOCKS);
+        uint32_t bad = 0, hits = 0;
+        for (uint64_t a = 0x1042e00000ull; a < 0x1042e00000ull + (96ull << 20); a += 0x800)
+            bad += !pt_same(w, full, pc, np, a, &hits);
+        for (uint64_t a = 0x105ff00000ull; a < 0x1060100000ull; a += 0x200)
+            bad += !pt_same(w, full, pc, np, a, &hits);
+        for (uint64_t a = 0xe0a9000000ull; a < 0xe0a9000000ull + (3ull << 20); a += 0x800)
+            bad += !pt_same(w, full, pc, np, a, &hits);
+        for (uint32_t k = 0; k < np; k++) {
+            uint64_t pr[6] = { pc[k].gpu, pc[k].gpu - 1, pc[k].gpu + pc[k].size - 1, pc[k].gpu + pc[k].size,
+                               pc[k].gpu + pc[k].size / 2, pc[k].gpu + 0xffff };
+            for (uint32_t i = 0; i < 6; i++)
+                bad += !pt_same(w, full, pc, np, pr[i], &hits);
+        }
+        /* every piece's slot is its own */
+        for (uint32_t k = 0; k < np; k++)
+            for (uint32_t j = k + 1; j < np && j < k + 64; j++)
+                bad += pc[k].slot == pc[j].slot;
+        CHECK_EQ(bad, 0u);
+        CHECK(hits > 10000);
+        if (step != 3 && step != 4) /* only the pages of the pieces that came or went */
+            CHECK(written < whole / 16);
+        if (step == 3)
+            CHECK_EQ(written, 0u);
+        if (step == 4)
+            CHECK(written >= whole);
+    }
+    nvn_pool_pt_free(st);
+    free(st);
+    free(w);
+    free(full);
     free(pc);
 }
 

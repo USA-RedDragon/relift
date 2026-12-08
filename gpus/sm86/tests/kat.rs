@@ -21,6 +21,7 @@ use relift_gpu_nv::translate::{
 use relift_gpu_nv::{Inst, Operand, RegMods};
 use relift_gpu_spvi::{Denorm, Env, Memory, Module, Run};
 use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
 
 /// Variants the translator rejects, as it should: it cannot do them exactly
 /// yet. Their vectors stay for when it learns them.
@@ -174,11 +175,14 @@ fn exec_traced(
 /// (start, size; sorted by start): the count, the pieces, and the index's
 /// top level, one word per `1 << POOL_TOP_SHIFT` bytes holding the pieces
 /// starting at or below its unit's first byte (no lower levels: the
-/// lookup counts on through the pieces in the unit).
+/// lookup counts on through the pieces in the unit), each piece's
+/// descriptor slot its own place, and a page table that searches.
 fn pool_table_bytes(pieces: &[(u64, u32)]) -> Vec<u8> {
     let first = POOL_TABLE_FIRST + POOL_TABLE_STRIDE * pieces.len() as u32;
     let top = 1u32 << POOL_TOP_BITS;
-    let mut w = vec![0u32; (first + top) as usize];
+    // the page table after the index stays zero: every unit searched
+    let pages = first + relift_gpu_nv::translate::POOL_INDEX_WORDS + top;
+    let mut w = vec![0u32; pages as usize];
     w[0] = pieces.len() as u32;
     w[1] = top;
     w[2] = first;
@@ -188,6 +192,7 @@ fn pool_table_bytes(pieces: &[(u64, u32)]) -> Vec<u8> {
         w[e] = at as u32;
         w[e + 1] = (at >> 32) as u32;
         w[e + 2] = size;
+        w[e + 3] = k as u32;
     }
     for t in 0..top {
         let start = u64::from(t) << POOL_TOP_SHIFT;
@@ -221,7 +226,12 @@ fn exec_pools(
     for (k, &(at, _)) in pieces.iter().enumerate() {
         arrays.insert((POOL_SET, POOL_ARRAY_BINDING, k as u64), at);
     }
-    let pool_table = pool_table_bytes(pieces);
+    // The table holds the whole index and page table (over a MiB): made once per layout, not per row.
+    static WITH_POOLS: OnceLock<Vec<u8>> = OnceLock::new();
+    static WITHOUT: OnceLock<Vec<u8>> = OnceLock::new();
+    let pool_table = if pools { &WITH_POOLS } else { &WITHOUT }
+        .get_or_init(|| pool_table_bytes(pieces))
+        .clone();
     uniforms.insert((POOL_SET, POOL_TABLE_BINDING), POOL_TABLE);
     uniforms.insert((GUEST_MEMORY_SET, TRACE_BINDING), TRACE);
     let mem = Memory {
