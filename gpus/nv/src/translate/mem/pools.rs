@@ -10,9 +10,13 @@
 //! into pieces), and at binding [`POOL_TABLE_BINDING`] a buffer of words:
 //! word 0 the number of pieces, then from word 4 four words a piece, the
 //! low and high words of the GPU address its descriptor starts at and its
-//! size, sorted by address, piece `k` element `k` of the array. The search
-//! finds the last piece that starts at or below the address, in
-//! [`POOL_SEARCH_STEPS`] steps; the access goes through that piece when
+//! size, sorted by address, piece `k` element `k` of the array, then an
+//! index of the address space by region and chunk (see
+//! [`POOL_REGION_SHIFT`]). The search finds the last piece that starts at
+//! or below the address: the index gives the count of pieces starting at
+//! or below the address's chunk or region, and the pieces starting between
+//! there and the address are counted on, so an access costs a few loads
+//! whatever the number of pieces. The access goes through that piece when
 //! the address lies inside it. An address in no piece, which faults on the
 //! console, keeps the buffer device address. Graphics programs search the
 //! table where they miss the slots; compute programs keep the buffer
@@ -43,9 +47,23 @@ pub const POOL_ARRAY_BINDING: u32 = 0;
 /// The binding of set [`POOL_SET`] that holds the sorted table of the
 /// pieces' ranges.
 pub const POOL_TABLE_BINDING: u32 = 1;
-/// The search's steps: the table holds at most `1 << POOL_SEARCH_STEPS`
-/// pieces.
+/// The table holds at most `1 << POOL_SEARCH_STEPS` pieces.
 pub const POOL_SEARCH_STEPS: u32 = 16;
+/// The index after the pieces, three levels: table word 2 is the word the
+/// top level starts at, one word for each `1 << POOL_TOP_SHIFT` bytes of
+/// the first [`POOL_TOP_BITS`] + [`POOL_TOP_SHIFT`] bits of address; a
+/// word is the pieces starting at or below its unit's first byte, or, with
+/// bit 31 set, the word a block of the next level starts at: one word per
+/// `1 << POOL_REGION_SHIFT` bytes of the unit, then likewise one per
+/// `1 << POOL_CHUNK_SHIFT`. Word 3 is the pieces at or below an address
+/// past the top level (all of them).
+pub const POOL_TOP_SHIFT: u32 = 30;
+/// See [`POOL_TOP_SHIFT`]: the top level covers 43 bits.
+pub const POOL_TOP_BITS: u32 = 13;
+/// See [`POOL_TOP_SHIFT`].
+pub const POOL_REGION_SHIFT: u32 = 21;
+/// See [`POOL_REGION_SHIFT`].
+pub const POOL_CHUNK_SHIFT: u32 = 16;
 /// The first word of the pieces in the table.
 pub const POOL_TABLE_FIRST: u32 = 4;
 /// Words of the table per piece.
@@ -116,23 +134,7 @@ impl Ctx {
                 let z = c.m.c_u32(0);
                 let one = c.m.c_u32(1);
                 let n = c.table_word(table, z);
-                let mut idx = z;
-                for step in (0..POOL_SEARCH_STEPS).rev() {
-                    let s = c.m.c_u32(1 << step);
-                    let cand = c.m.emit(op::I_ADD, u, &[idx, s]);
-                    let ok = c.m.emit(op::U_LESS_THAN_EQUAL, b, &[cand, n]);
-                    let e = c.m.emit(op::I_SUB, u, &[cand, one]);
-                    let e = c.select(u, ok, e, z);
-                    let blo = c.piece_word(table, e, 0);
-                    let bhi = c.piece_word(table, e, 1);
-                    let hi_lt = c.m.emit(op::U_LESS_THAN, b, &[bhi, hi]);
-                    let hi_eq = c.m.emit(op::I_EQUAL, b, &[bhi, hi]);
-                    let lo_le = c.m.emit(op::U_LESS_THAN_EQUAL, b, &[blo, lo]);
-                    let eq_le = c.m.emit(op::LOGICAL_AND, b, &[hi_eq, lo_le]);
-                    let le = c.m.emit(op::LOGICAL_OR, b, &[hi_lt, eq_le]);
-                    let take = c.m.emit(op::LOGICAL_AND, b, &[ok, le]);
-                    idx = c.select(u, take, cand, idx);
-                }
+                let idx = c.pieces_at_or_below(table, n, lo, hi);
                 let any = c.m.emit(op::I_NOT_EQUAL, b, &[idx, z]);
                 let e = c.m.emit(op::I_SUB, u, &[idx, one]);
                 let e = c.select(u, any, e, z);
@@ -162,6 +164,101 @@ impl Ctx {
         let idx = self.select(u, found, idx, z);
         let base = self.piece_word(table, idx, 0);
         (found, idx, base)
+    }
+
+    /// The number of pieces that start at or below the 64-bit address
+    /// (`lo`, `hi`), of the `n` in the table: what a binary search of the
+    /// sorted starts gives, from the index instead (see
+    /// [`POOL_TOP_SHIFT`]): the entry of the address's 1 GiB unit, then of
+    /// its 2 MiB unit and its 64 KiB unit where the unit above splits, is
+    /// the pieces starting at or below that unit's first byte; the pieces
+    /// starting between there and the address are counted on, at most the
+    /// pieces that start in the address's last unit. Past 43 bits every
+    /// piece is below.
+    fn pieces_at_or_below(&mut self, table: u32, n: u32, lo: u32, hi: u32) -> u32 {
+        let u = self.u32t();
+        let b = self.boolt();
+        let z = self.m.c_u32(0);
+        let one = self.m.c_u32(1);
+        let k2 = self.m.c_u32(2);
+        let index = self.table_word(table, k2);
+        let k3 = self.m.c_u32(3);
+        let past = self.table_word(table, k3);
+        let top = self.m.c_u32(1 << (POOL_TOP_BITS + POOL_TOP_SHIFT - 32));
+        let in_top = self.m.emit(op::U_LESS_THAN, b, &[hi, top]);
+        let s1 = self.m.c_u32(POOL_TOP_SHIFT);
+        let s1h = self.m.c_u32(32 - POOL_TOP_SHIFT);
+        let glo = self.m.emit(op::SHIFT_RIGHT_LOGICAL, u, &[lo, s1]);
+        let ghi = self.m.emit(op::SHIFT_LEFT_LOGICAL, u, &[hi, s1h]);
+        let g = self.m.emit(op::BITWISE_OR, u, &[ghi, glo]);
+        let at1 = self.m.emit(op::I_ADD, u, &[index, g]);
+        let at1 = self.select(u, in_top, at1, z);
+        let v1 = self.table_word(table, at1);
+        let flag = self.m.c_u32(1 << 31);
+        let mask = self.m.c_u32(!(1u32 << 31));
+        let f1 = self.m.emit(op::BITWISE_AND, u, &[v1, flag]);
+        let p1 = self.m.emit(op::I_NOT_EQUAL, b, &[f1, z]);
+        let p1 = self.m.emit(op::LOGICAL_AND, b, &[in_top, p1]);
+        let blk1 = self.m.emit(op::BITWISE_AND, u, &[v1, mask]);
+        let s2 = self.m.c_u32(POOL_REGION_SHIFT);
+        let m2 = self
+            .m
+            .c_u32((1 << (POOL_TOP_SHIFT - POOL_REGION_SHIFT)) - 1);
+        let r = self.m.emit(op::SHIFT_RIGHT_LOGICAL, u, &[lo, s2]);
+        let r = self.m.emit(op::BITWISE_AND, u, &[r, m2]);
+        let at2 = self.m.emit(op::I_ADD, u, &[blk1, r]);
+        let at2 = self.select(u, p1, at2, z);
+        let v2 = self.table_word(table, at2);
+        let f2 = self.m.emit(op::BITWISE_AND, u, &[v2, flag]);
+        let p2 = self.m.emit(op::I_NOT_EQUAL, b, &[f2, z]);
+        let p2 = self.m.emit(op::LOGICAL_AND, b, &[p1, p2]);
+        let blk2 = self.m.emit(op::BITWISE_AND, u, &[v2, mask]);
+        let s3 = self.m.c_u32(POOL_CHUNK_SHIFT);
+        let m3 = self
+            .m
+            .c_u32((1 << (POOL_REGION_SHIFT - POOL_CHUNK_SHIFT)) - 1);
+        let c = self.m.emit(op::SHIFT_RIGHT_LOGICAL, u, &[lo, s3]);
+        let c = self.m.emit(op::BITWISE_AND, u, &[c, m3]);
+        let at3 = self.m.emit(op::I_ADD, u, &[blk2, c]);
+        let at3 = self.select(u, p2, at3, z);
+        let v3 = self.table_word(table, at3);
+        let first = self.select(u, p1, v2, v1);
+        let first = self.select(u, p2, v3, first);
+        let first = self.select(u, in_top, first, past);
+        // count on: while piece `count` starts at or below the address
+        let var = self.m.id();
+        self.locals.push(var);
+        self.m.emit_void(op::STORE, &[var, first]);
+        let header = self.m.id();
+        let body = self.m.id();
+        let cont = self.m.id();
+        let merge = self.m.id();
+        self.m.emit_void(op::BRANCH, &[header]);
+        self.m.emit_void(op::LABEL, &[header]);
+        self.m.emit_void(op::LOOP_MERGE, &[merge, cont, 0]);
+        self.m.emit_void(op::BRANCH, &[body]);
+        self.m.emit_void(op::LABEL, &[body]);
+        let cnt = self.m.emit(op::LOAD, u, &[var]);
+        let more = self.m.emit(op::U_LESS_THAN, b, &[cnt, n]);
+        let e = self.select(u, more, cnt, z);
+        let blo = self.piece_word(table, e, 0);
+        let bhi = self.piece_word(table, e, 1);
+        let hi_lt = self.m.emit(op::U_LESS_THAN, b, &[bhi, hi]);
+        let hi_eq = self.m.emit(op::I_EQUAL, b, &[bhi, hi]);
+        let lo_le = self.m.emit(op::U_LESS_THAN_EQUAL, b, &[blo, lo]);
+        let eq_le = self.m.emit(op::LOGICAL_AND, b, &[hi_eq, lo_le]);
+        let le = self.m.emit(op::LOGICAL_OR, b, &[hi_lt, eq_le]);
+        let take = self.m.emit(op::LOGICAL_AND, b, &[more, le]);
+        let next = self.m.emit(op::I_ADD, u, &[cnt, one]);
+        self.m.emit_void(op::STORE, &[var, next]);
+        self.m
+            .emit_void(op::BRANCH_CONDITIONAL, &[take, cont, merge]);
+        self.m.emit_void(op::LABEL, &[cont]);
+        self.m.emit_void(op::BRANCH, &[header]);
+        self.m.emit_void(op::LABEL, &[merge]);
+        let after = self.m.emit(op::LOAD, u, &[var]);
+        // the last pass stored one past the count
+        self.m.emit(op::I_SUB, u, &[after, one])
     }
 
     fn pool_view(&mut self, ty: u32, size: u32) -> u32 {
