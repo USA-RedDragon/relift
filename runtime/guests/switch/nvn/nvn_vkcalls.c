@@ -146,6 +146,7 @@ WRAP_R(vkCreateImage, VkResult, (VkDevice d, const VkImageCreateInfo *i, const A
 WRAP_V(vkDestroyImage, (VkDevice d, VkImage m, const A *a), (d, m, a))
 WRAP_R(vkBindImageMemory, VkResult, (VkDevice d, VkImage i, VkDeviceMemory m, VkDeviceSize o), (d, i, m, o))
 WRAP_R(vkCreateImageView, VkResult, (VkDevice d, const VkImageViewCreateInfo *i, const A *a, VkImageView *v), (d, i, a, v))
+WRAP_V(vkDestroyImageView, (VkDevice d, VkImageView v, const A *a), (d, v, a))
 WRAP_R(vkAllocateDescriptorSets, VkResult, (VkDevice d, const VkDescriptorSetAllocateInfo *i, VkDescriptorSet *s), (d, i, s))
 WRAP_V(vkUpdateDescriptorSets,
        (VkDevice d, uint32_t nw, const VkWriteDescriptorSet *w, uint32_t nc, const VkCopyDescriptorSet *c), (d, nw, w, nc, c))
@@ -273,6 +274,7 @@ void nvn_vkcalls_install(void)
     HOOK(vkDestroyImage);
     HOOK(vkBindImageMemory);
     HOOK(vkCreateImageView);
+    HOOK(vkDestroyImageView);
     HOOK(vkAllocateDescriptorSets);
     HOOK(vkUpdateDescriptorSets);
     HOOK(vkResetCommandPool);

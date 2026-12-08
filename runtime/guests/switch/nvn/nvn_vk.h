@@ -248,6 +248,19 @@ typedef struct vimg {
     uint32_t nsub, capsub;
     /** @brief Sampling views by VkImageViewType (1D to cube array), made when first asked for. */
     VkImageView views[7];
+    /**
+     * @brief Views the texture set binds through a texture view or as a storage image, by their whole create info
+     * (type, format, swizzle, subresource range, usage): made the first time, destroyed with the image.
+     */
+    struct vkept {
+        VkImageViewType type;
+        VkFormat format;
+        VkComponentMapping comp;
+        VkImageSubresourceRange range;
+        VkImageUsageFlags usage;
+        VkImageView view;
+    } *kept;
+    uint32_t nkept, capkept;
     /** @brief The view a shading-rate image is bound through (nvn_vk_rate_view), made when first asked for. */
     VkImageView rate_view;
     /** @brief The texture set keeps it for a registered texture's id (nvn_texset_sync_registered). */
@@ -1964,6 +1977,17 @@ VkImageView nvn_vk_rate_view(vimg *v);
  * failure.
  */
 VkImageView nvn_vk_view(vimg *v, VkImageViewType t, const nvn_view *nv);
+/** @brief The most views an image keeps (vimg.kept); a view past them is made for the caller, as before. */
+#define NVN_VK_KEPT_MAX 64u
+/**
+ * @brief nvn_vk_view, but a view made for nv is kept by v (looked up by its create info, destroyed with v) and
+ * *own is false. Only when v already keeps NVN_VK_KEPT_MAX others is a new one made that the caller destroys
+ * (*own true).
+ */
+VkImageView nvn_vk_view_kept(vimg *v, VkImageViewType t, const nvn_view *nv, bool *own);
+/** @brief nvn_vk_storage_view, but the view is kept by v the same way, *own as in nvn_vk_view_kept. */
+VkImageView nvn_vk_storage_view_kept(vimg *v, VkImageViewType t, VkFormat f, uint32_t level, uint32_t layer,
+                                     uint32_t layers, bool *own);
 /** @brief A new storage view of level level of v as type t in format f (the caller destroys it), or NULL. */
 /** @brief Notes that v is written now (it becomes the image the textures sharing its storage copy from). */
 void nvn_vk_written(vimg *v);

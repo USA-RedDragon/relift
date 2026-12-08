@@ -7032,6 +7032,9 @@ static void image_free(vimg *v)
             VK(vkDestroyImageView)(g.dev, v->views[i], NULL);
     for (uint32_t i = 0; i < v->nsub; i++)
         VK(vkDestroyImageView)(g.dev, v->sub[i].view, NULL);
+    for (uint32_t i = 0; i < v->nkept; i++)
+        VK(vkDestroyImageView)(g.dev, v->kept[i].view, NULL);
+    free(v->kept);
     nvn_msaa_free(v);
     nvn_untile_depth_free(v);
     free(v->sub);
@@ -9538,28 +9541,88 @@ bool nvn_vk_refresh(replay *r, vimg *v)
     return v->aspect != VK_IMAGE_ASPECT_COLOR_BIT || upload(r, v, TX_CONTENT);
 }
 
-VkImageView nvn_vk_storage_view(const vimg *v, VkImageViewType t, VkFormat f, uint32_t level, uint32_t layer,
-                                uint32_t layers)
+/**
+ * @brief The view of ci (usage: its view usage, 0 for none given) that v keeps, made and kept the first time (*own
+ * false); once v keeps NVN_VK_KEPT_MAX views, a new view the caller destroys (*own true). NULL when it cannot be made.
+ */
+static VkImageView kept_view(vimg *v, const VkImageViewCreateInfo *ci, VkImageUsageFlags usage, bool *own)
+{
+    *own = false;
+    struct vkept k;
+    memset(&k, 0, sizeof k);
+    k.type = ci->viewType;
+    k.format = ci->format;
+    k.comp = ci->components;
+    k.range = ci->subresourceRange;
+    k.usage = usage;
+    for (uint32_t i = 0; i < v->nkept; i++) {
+        struct vkept *e = &v->kept[i];
+        if (e->type == k.type && e->format == k.format && !memcmp(&e->comp, &k.comp, sizeof k.comp) &&
+            !memcmp(&e->range, &k.range, sizeof k.range) && e->usage == k.usage)
+            return e->view;
+    }
+    if (v->nkept >= NVN_VK_KEPT_MAX) {
+        *own = true;
+        return VK(vkCreateImageView)(g.dev, ci, NULL, &k.view) == VK_SUCCESS ? k.view : NULL;
+    }
+    if (v->nkept == v->capkept) {
+        uint32_t cap = v->capkept ? 2 * v->capkept : 4;
+        struct vkept *n = realloc(v->kept, cap * sizeof *n);
+        if (!n)
+            return NULL;
+        v->kept = n;
+        v->capkept = cap;
+    }
+    if (VK(vkCreateImageView)(g.dev, ci, NULL, &k.view) != VK_SUCCESS)
+        return NULL;
+    v->kept[v->nkept++] = k;
+    return k.view;
+}
+
+/** @brief The storage view create info nvn_vk_storage_view makes (u is its usage struct); false when there is none. */
+static bool storage_info(const vimg *v, VkImageViewType t, VkFormat f, uint32_t level, uint32_t layer, uint32_t layers,
+                         VkImageViewUsageCreateInfo *u, VkImageViewCreateInfo *vci)
 {
     if (!v->storage_ok)
-        return NULL;
+        return false;
     VkImageSubresourceRange rr = range_of(v);
     rr.baseMipLevel = level;
     rr.levelCount = 1;
     if (layer >= rr.layerCount)
-        return NULL;
+        return false;
     rr.baseArrayLayer = layer;
     rr.layerCount = layers && layers < rr.layerCount - layer ? layers : rr.layerCount - layer;
     if (t == VK_IMAGE_VIEW_TYPE_1D || t == VK_IMAGE_VIEW_TYPE_2D)
         rr.layerCount = 1;
-    VkImageViewUsageCreateInfo u = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO,
-                                     .usage = VK_IMAGE_USAGE_STORAGE_BIT };
-    VkImageViewCreateInfo vci = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-                                  .pNext = &u,
-                                  .image = v->image,
-                                  .viewType = t,
-                                  .format = f,
-                                  .subresourceRange = rr };
+    *u = (VkImageViewUsageCreateInfo){ .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO,
+                                       .usage = VK_IMAGE_USAGE_STORAGE_BIT };
+    *vci = (VkImageViewCreateInfo){ .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+                                    .pNext = u,
+                                    .image = v->image,
+                                    .viewType = t,
+                                    .format = f,
+                                    .subresourceRange = rr };
+    return true;
+}
+
+VkImageView nvn_vk_storage_view_kept(vimg *v, VkImageViewType t, VkFormat f, uint32_t level, uint32_t layer,
+                                     uint32_t layers, bool *own)
+{
+    VkImageViewUsageCreateInfo u;
+    VkImageViewCreateInfo vci;
+    *own = false;
+    if (!storage_info(v, t, f, level, layer, layers, &u, &vci))
+        return NULL;
+    return kept_view(v, &vci, u.usage, own);
+}
+
+VkImageView nvn_vk_storage_view(const vimg *v, VkImageViewType t, VkFormat f, uint32_t level, uint32_t layer,
+                                uint32_t layers)
+{
+    VkImageViewUsageCreateInfo u;
+    VkImageViewCreateInfo vci;
+    if (!storage_info(v, t, f, level, layer, layers, &u, &vci))
+        return NULL;
     VkImageView out;
     return VK(vkCreateImageView)(g.dev, &vci, NULL, &out) == VK_SUCCESS ? out : NULL;
 }
@@ -9576,7 +9639,18 @@ VkFormat nvn_vk_view_format(const vimg *v, uint32_t format, VkImageAspectFlags *
     return f;
 }
 
-VkImageView nvn_vk_view(vimg *v, VkImageViewType t, const nvn_view *nv)
+static VkImageView view_of(vimg *v, VkImageViewType t, const nvn_view *nv, bool *own);
+
+VkImageView nvn_vk_view(vimg *v, VkImageViewType t, const nvn_view *nv) { return view_of(v, t, nv, NULL); }
+
+VkImageView nvn_vk_view_kept(vimg *v, VkImageViewType t, const nvn_view *nv, bool *own)
+{
+    *own = false;
+    return view_of(v, t, nv, own);
+}
+
+/** @brief nvn_vk_view; with own, a view made for nv is kept by v (nvn_vk_view_kept). */
+static VkImageView view_of(vimg *v, VkImageViewType t, const nvn_view *nv, bool *own)
 {
     if ((uint32_t)t >= 7)
         return NULL;
@@ -9618,6 +9692,8 @@ VkImageView nvn_vk_view(vimg *v, VkImageViewType t, const nvn_view *nv)
                                   .format = f,
                                   .components = { sw[0], sw[1], sw[2], sw[3] },
                                   .subresourceRange = rr };
+    if (nv && own)
+        return kept_view(v, &vci, vci.pNext ? vu.usage : 0, own);
     VkImageView out;
     if (VK(vkCreateImageView)(g.dev, &vci, NULL, &out) != VK_SUCCESS)
         return NULL;

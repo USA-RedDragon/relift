@@ -1775,3 +1775,105 @@ TEST(nvn_texset_every_registered_texture_reads_its_texels_and_an_unchanged_frame
     CHECK_EQ(nvn_vk_uploads(), uploads + 1);
     printf("  images %u for %u registered textures\n", g.nimages, COUNT);
 }
+
+/** @brief Host vkCreateImageView or vkDestroyImageView calls so far (nvn_vkcalls.c counts them once installed). */
+static uint64_t view_calls(const char *name)
+{
+    uint64_t n = 0;
+    double ns;
+    return nvn_vkcalls_total(name, false, &n, &ns) ? n : UINT64_MAX;
+}
+
+TEST(nvn_an_image_keeps_one_view_per_view_key_up_to_a_bound_and_destroys_them_when_it_is_freed)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    CHECK(nvn_texset_layout());
+    if (!hos.vm.host_page) {
+        hos.vm.host_page = 4096;
+        hos.vm.size = 0x10000;
+    }
+    static rl_ctx c;
+    static uint8_t mem[0x10000];
+    nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    static replay r;
+    memset(&r, 0, sizeof r);
+    r.c = &c;
+    r.mem = mem;
+    r.st = &st;
+    const uint64_t pool = 0x1e0, tex = 0x2e0;
+    CHECK(nvn_pool_make(pool, 0, 0x10000, 0x2a1));
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 4, .height = 4, .depth = 1, .levels = 1, .flags = 1u << 4,
+                       .stride = 32, .pool = pool, .offset = 0x4000 };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    c.x[1] = 29;
+    c.x[2] = tex;
+    c.x[3] = 0;
+    nvnh_nvnTexturePoolRegisterTexture(&c, mem);
+    CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+    uint32_t kind = 9, dim = 9, slot = UINT32_MAX;
+    CHECK_EQ(nvn_texset_bind(&r, 29u, &kind, &dim, &slot), RL_OK);
+    vimg *v = nvn_vk_image(&r, tex);
+    CHECK(v != NULL);
+    if (!v)
+        return;
+    nvn_vkcalls_install();
+    uint64_t made = view_calls("vkCreateImageView");
+
+    /* the same view key twice: one view, kept by the image */
+    nvn_view nv = { .has_swizzle = true, .swizzle = { 4, 3, 2, 5 } };
+    bool own = true;
+    VkImageView a = nvn_vk_view_kept(v, VK_IMAGE_VIEW_TYPE_2D, &nv, &own);
+    CHECK(a != NULL);
+    CHECK(!own);
+    VkImageView b = nvn_vk_view_kept(v, VK_IMAGE_VIEW_TYPE_2D, &nv, &own);
+    CHECK(a == b);
+    CHECK(!own);
+    CHECK_EQ(view_calls("vkCreateImageView") - made, 1u);
+    CHECK_EQ(v->nkept, 1u);
+
+    /* another swizzle is another key: a new view */
+    nvn_view other = { .has_swizzle = true, .swizzle = { 2, 3, 4, 5 } };
+    VkImageView o = nvn_vk_view_kept(v, VK_IMAGE_VIEW_TYPE_2D, &other, &own);
+    CHECK(o != NULL && o != a);
+    CHECK(!own);
+    CHECK_EQ(view_calls("vkCreateImageView") - made, 2u);
+    CHECK_EQ(v->nkept, 2u);
+    CHECK(nvn_vk_view_kept(v, VK_IMAGE_VIEW_TYPE_2D, &nv, &own) == a);
+
+    /* the list stops at NVN_VK_KEPT_MAX: a key past it gets a view the caller destroys, the list stays */
+    for (uint32_t i = 0; v->nkept < NVN_VK_KEPT_MAX; i++) {
+        nvn_view k = { .has_swizzle = true, .swizzle = { i % 6, i / 6 % 6, i / 36 % 6, 0 } };
+        CHECK(nvn_vk_view_kept(v, VK_IMAGE_VIEW_TYPE_2D, &k, &own) != NULL);
+        CHECK(!own);
+        if (i > 1000)
+            break;
+    }
+    CHECK_EQ(v->nkept, NVN_VK_KEPT_MAX);
+    nvn_view past = { .has_swizzle = true, .swizzle = { 1, 1, 1, 1 } };
+    VkImageView p = nvn_vk_view_kept(v, VK_IMAGE_VIEW_TYPE_2D, &past, &own);
+    CHECK(p != NULL);
+    CHECK(own);
+    CHECK_EQ(v->nkept, NVN_VK_KEPT_MAX);
+    VK(vkDestroyImageView)(g.dev, p, NULL);
+
+    /* freeing the image destroys every view it keeps, with its own ones */
+    uint64_t expect = v->nkept + v->nsub + (v->view != NULL) + (v->rate_view != NULL);
+    for (uint32_t i = 0; i < 7; i++)
+        expect += v->views[i] != NULL;
+    uint64_t gone = view_calls("vkDestroyImageView");
+    CHECK(nvn_vk_begin(&r));
+    nvn_obj_free(nvn_obj_get(pool, NVN_POOL));
+    nvn_vk_retire_images();
+    CHECK(nvn_vk_flush(&r));
+    nvn_vk_retire_images();
+    CHECK_EQ(nvn_vk_retired_count(), 0u);
+    CHECK_EQ(view_calls("vkDestroyImageView") - gone, expect);
+
+    /* the slot that named the freed image binds again */
+    CHECK_EQ(nvn_texset_bind(&r, 29u, &kind, &dim, &slot), RL_OK);
+    CHECK(nvn_vk_flush(&r));
+}
