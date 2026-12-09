@@ -68,8 +68,9 @@ static uint64_t pick64(void)
             for (unsigned i = 0; i < N; i++) {                                                             \
                 U a[lanes], b[lanes], want[lanes], got[lanes];                                             \
                 uint32_t wflags = 0;                                                                       \
-                for (int l = 0; l < (lanes); l++) {                                                        \
+                for (int l = 0; l < (lanes); l++)                                                         \
                     a[l] = pick();                                                                         \
+                for (int l = 0; l < (lanes); l++) {                                                        \
                     b[l] = i & 1 ? pick() : a[(l + 1) % (lanes)];                                          \
                     uint32_t fl = 0;                                                                       \
                     want[l] = slow(a[l], b[l], fpcrs[f], &fl);                                             \
