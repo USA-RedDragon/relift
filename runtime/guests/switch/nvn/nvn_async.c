@@ -30,7 +30,7 @@ typedef struct item {
     uint64_t seq;
     /** @brief The last capture when it was posted: what it reads guest memory as (nvn_capture_view). */
     uint64_t take;
-    /** @brief The entry point that posted it and the guest ranges it names (RELIFT_NVN_DRAIN_WHY's range rule). */
+    /** @brief The entry point that posted it (a string literal), or NULL, and the guest ranges it names (DRAIN_WHY's range rule). */
     const char *entry;
     uint32_t nr;
     nvn_async_range r[8];
@@ -39,8 +39,6 @@ typedef struct item {
     const struct nvn_cmdset *set;
     uint64_t queue;
     struct item *next;
-    /** @brief The entry point that posted it (a string literal), or NULL. */
-    const char *entry;
 } item;
 
 /** @brief Item kinds for the pool span wait: may reach anything; reaches no pool memory; a submit (its commands say). */
@@ -301,7 +299,6 @@ static bool post_item(const char *entry, nvn_async_fn run, void *arg, const nvn_
         memcpy(it->r, r, it->nr * sizeof *r);
     it->run = run;
     it->arg = arg;
-    it->entry = entry;
     it->take = nvn_capture_last();
     bool wait = !t_worker && nvn_render_thread_on() && !(nvn_rt_ahead_entry(entry) && nvn_rt_ahead_on());
     pthread_mutex_lock(&A.mu);
