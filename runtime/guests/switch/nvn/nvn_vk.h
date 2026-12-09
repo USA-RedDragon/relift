@@ -1493,6 +1493,9 @@ void nvn_vk_mark_uniform_update(uint64_t guest, uint64_t size, const void *data)
  * wait: the range's earlier writers are waited for too (nvn_vk_reading_guest). NULL when the device failed.
  */
 const uint8_t *nvn_vk_uniform_view(replay *r, uint64_t guest, uint64_t size, bool wait, uint8_t *scratch);
+/** @brief Tests: RELIFT_NVN_SUBMIT_IDLE on or off (-1 the environment's); the submits it let return since the start. */
+void nvn_vk_submit_idle_force(int on);
+uint64_t nvn_vk_submit_idle_skips(void);
 /** @brief Tests: RELIFT_NVN_UB_OVERLAY as mode (0 off, 1 on, 2 check; -1 the environment's). */
 void nvn_vk_ub_overlay_force(int mode);
 /** @brief Since the start: views laid over, check differences, views that submitted, views a wait submitted. */
