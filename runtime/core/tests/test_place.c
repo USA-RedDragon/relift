@@ -11,6 +11,7 @@
 #include <string.h>
 #include <ftw.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 /** @brief n cores of one or two logical processors (second = first + smt when smt), capacity caps[i] (1024 when NULL). */
 static int cores_of(rl_place_core *c, int n, int smt, const uint32_t *caps)
