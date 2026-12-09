@@ -182,7 +182,8 @@ typedef struct vimg {
     uint64_t sync_since;
     /**
      * @brief The other images over any byte of its storage, in g.images order: current while alias_epoch is
-     * g.alias_epoch + 1 (an image made since adds itself; a retirement makes every list be listed again).
+     * g.alias_epoch + 1 (an image made since adds itself; a retired image is taken out of every current list with
+     * RELIFT_NVN_ALIAS_KEEP, and makes every list be listed again without it).
      */
     struct vimg **aliases;
     uint32_t naliases;
@@ -996,6 +997,12 @@ void nvn_texset_sweep_counts(uint64_t *visited, uint64_t *skipped, uint64_t *dif
 void nvn_texset_phase_report(double draws);
 /** @brief Sets RELIFT_NVN_ALIAS_ONE_UPLOAD as if read from the environment (1 on, 0 off), for tests. */
 void nvn_vk_alias_one_upload_force(int on);
+/** @brief Forces RELIFT_NVN_ALIAS_KEEP on (1), off (0) or back to the setting (-1), for tests. */
+void nvn_vk_alias_keep_force(int on);
+/** @brief The current alias lists that differ from what listing them again over the images would give (tests). */
+uint32_t nvn_vk_alias_lists_check(void);
+/** @brief Alias lists made and alias sync steps taken since boot (tests). */
+void nvn_vk_alias_counts(uint64_t *lists, uint64_t *steps);
 /** @brief Writes the ring's lines of the present drawn under frame number frame to path; false when the ring no longer has them. */
 bool nvn_trace_ring_write(uint64_t frame, const char *path);
 /** @brief The levels and layers of an image's host image (nvn_vk.c). */

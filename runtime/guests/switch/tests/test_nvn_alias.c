@@ -552,3 +552,92 @@ TEST(nvn_a_texture_read_after_its_superseded_image_went_gets_what_the_alias_mode
     CHECK(gone >= 1u);
     CHECK(!memcmp(kept, freed, SPAN));
 }
+
+TEST(nvn_a_superseded_read_with_alias_lists_kept_gets_the_same_bytes)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    static uint8_t kept[SPAN], freed[SPAN];
+    uint32_t none = 0, gone = 0;
+    nvn_vk_alias_keep_force(1);
+    CHECK(superseded_read(c, false, kept, &none));
+    CHECK(superseded_read(c, true, freed, &gone));
+    CHECK(nvn_vk_alias_lists_check() == 0u);
+    nvn_vk_alias_keep_force(-1);
+    CHECK(gone >= 1u);
+    CHECK(!memcmp(kept, freed, SPAN));
+}
+
+/**
+ * @brief RELIFT_NVN_ALIAS_KEEP: a supersede takes the retired image out of the alias lists that held it and lists
+ * nothing again; a write into an alias between two binds still reaches the second bind, and an image made over the
+ * storage after the supersede joins the current lists at once.
+ */
+TEST(nvn_alias_lists_stay_current_through_a_supersede)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    nvn_vk_alias_keep_force(1);
+    static pair p;
+    CHECK(pair_make(&p, c, t_heap(c, 0x200000)));
+    memset(t_mem() + p.at, 0, SPAN);
+    CHECK(cpu_fill(p.at, SPAN, 0x11));
+    CHECK(nvn_texture_record(p.glyphs, &p.dglyphs, NULL) && nvn_texture_record(p.low, &p.dlow, NULL));
+    vimg *old = nvn_vk_image(&p.r, p.glyphs);
+    CHECK(old != NULL);
+    if (!old)
+        goto out;
+    nvn_vk_written(old);
+    CHECK(nvn_vk_flush(&p.r));
+    g.presents++;
+    vimg *rt = nvn_vk_image(&p.r, p.rt);
+    CHECK(rt != NULL);
+    if (!rt)
+        goto out;
+    nvn_vk_written(rt);
+    CHECK(nvn_vk_flush(&p.r));
+    vimg *lo = nvn_vk_image(&p.r, p.low);
+    CHECK(lo != NULL);
+    if (!lo)
+        goto out;
+    g.presents += 200;
+    /* the target and the texture are in use; the first image over the bytes is idle and covered by the target */
+    CHECK(nvn_vk_image(&p.r, p.rt) == rt && nvn_vk_image(&p.r, p.low) == lo);
+    uint64_t lists0, steps0;
+    nvn_vk_alias_counts(&lists0, &steps0);
+    CHECK(nvn_vk_retire_superseded(100) == 1u);
+    CHECK(nvn_vk_flush(&p.r));
+    CHECK(nvn_vk_alias_lists_check() == 0u);
+    CHECK(lo->naliases == 1u && lo->aliases[0] == rt);
+    /* the GPU writes the target between two binds of the texture: the second bind takes it, with no list made again */
+    nvn_vk_written(rt);
+    CHECK(nvn_vk_image(&p.r, p.low) == lo);
+    uint64_t lists1, steps1;
+    nvn_vk_alias_counts(&lists1, &steps1);
+    printf("    after the supersede: %llu alias lists made, %llu sync steps\n", (unsigned long long)(lists1 - lists0),
+           (unsigned long long)(steps1 - steps0));
+    CHECK(lists1 == lists0);
+    CHECK(steps1 > steps0);
+    /* a new image over the bytes, made mid-frame: the texture's current list has it, and its write reaches the texture */
+    vimg *again = nvn_vk_image(&p.r, p.glyphs);
+    CHECK(again != NULL);
+    if (!again)
+        goto out;
+    CHECK(nvn_vk_alias_lists_check() == 0u);
+    CHECK(lo->naliases == 2u && lo->aliases[1] == again);
+    nvn_vk_written(again);
+    CHECK(nvn_vk_image(&p.r, p.low) == lo);
+    uint64_t lists2, steps2;
+    nvn_vk_alias_counts(&lists2, &steps2);
+    CHECK(lists2 == lists1 + 1u); /* the new image's own list only */
+    CHECK(steps2 > steps1);
+    CHECK(nvn_vk_flush(&p.r));
+out:
+    nvn_vk_alias_keep_force(-1);
+}

@@ -7779,8 +7779,27 @@ static bool copy_keeps_bytes(const vimg *u, const vimg *v)
 }
 
 /** @brief Lists the other images over any byte of v's storage (vimg.aliases); false with the game stopped. */
+/** @brief [DEBUG-alias] counters of the alias machinery since the last report (nvn_vk_alias_dbg_report). */
+static struct {
+    uint64_t lists, list_walked, list_found, lists_new, lists_epoch;
+    uint64_t bump_retire, bump_super, img_retire, img_super, new_added;
+    uint64_t syncs, syncs_deferred, sync_aliases_sum, sync_found, steps, copies, guest_moves, skip_fmt, skip_dead,
+        written_newer;
+    uint64_t sa_calls, sa_listed;
+} adbg;
+
+/** @brief Alias lists made (list_aliases) and sync steps taken (a source found) since boot, for tests. */
+static uint64_t alias_lists_made, alias_sync_steps;
+
 static bool list_aliases(replay *r, vimg *v)
 {
+    alias_lists_made++;
+    adbg.lists++;
+    adbg.list_walked += g.nimages;
+    if (v->alias_epoch)
+        adbg.lists_epoch++;
+    else
+        adbg.lists_new++;
     {
         uint32_t n = 0;
         for (uint32_t i = 0; i < g.nimages; i++)
@@ -7798,6 +7817,7 @@ static bool list_aliases(replay *r, vimg *v)
             if (g.images[i] != v && overlaps(g.images[i], v))
                 v->aliases[v->naliases++] = g.images[i];
         v->alias_epoch = g.alias_epoch + 1;
+        adbg.list_found += v->naliases;
     }
     return true;
 }
@@ -8156,31 +8176,60 @@ static bool alias_fill(replay *r, vimg *v, const vimg *src)
 
 static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
 {
-    if (v->alias_epoch != g.alias_epoch + 1 && !list_aliases(r, v))
-        return NULL;
+    adbg.syncs++;
+    adbg.syncs_deferred += deferred;
+    if (NVN_ATTR_ON())
+        nvn_attr_mark("sync_from: enter");
+    if (v->alias_epoch != g.alias_epoch + 1) {
+        if (!list_aliases(r, v))
+            return NULL;
+        if (NVN_ATTR_ON())
+            nvn_attr_mark("sync_from: list_aliases rebuild");
+    } else if (NVN_ATTR_ON()) {
+        nvn_attr_mark("sync_from: list current");
+    }
+    adbg.sync_aliases_sum += v->naliases;
     const vimg *unfilled = NULL;
     bool once = one_upload();
+    bool found = false;
     for (;;) {
         vimg *src = NULL;
         for (uint32_t i = 0; i < v->naliases; i++) {
             vimg *u = v->aliases[i];
+            adbg.written_newer += u->written > since;
             if (u->written > since && (!deferred || u->written < v->written) && (!src || u->written < src->written) &&
                 !cpu_superseded(u))
                 src = u;
         }
+        if (NVN_ATTR_ON())
+            nvn_attr_mark("sync_from: alias loop");
         if (!src) {
             if (unfilled && !alias_fill(r, v, unfilled))
                 return NULL;
+            if (NVN_ATTR_ON())
+                nvn_attr_mark("sync_from: tail fill");
             return v;
         }
+        if (!found) {
+            found = true;
+            adbg.sync_found++;
+        }
+        adbg.steps++;
+        alias_sync_steps++;
         /* a render target drawn from another start in another format over part of v's storage (a frame's scratch
          * heap): its texels are not v's in any layout v reads, so v keeps its own (the reference's rule: memory a
          * target drew belongs to that target) */
         if (src->drawn && src->storage != v->storage && src->d.format != v->d.format) {
+            adbg.skip_fmt++;
             since = src->written;
+            if (NVN_ATTR_ON())
+                nvn_attr_mark("sync_from: skip other format");
             continue;
         }
         if (target_dead(r, src)) {
+            adbg.skip_dead++;
+            if (NVN_ATTR_ON())
+                nvn_attr_mark("sync_from: dead check+skip");
             if (nvn_flash_on())
                 nvn_trace_note("sync_step", "\"to\":\"0x%llx\",\"to_format\":%u,\"from\":\"0x%llx\",\"from_format\":%u,"
                                "\"from_w\":%u,\"from_h\":%u,\"from_written\":%llu,\"path\":\"dead\"",
@@ -8234,6 +8283,9 @@ static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
             VK(vkCmdCopyImage)(g.cb, src->image, VK_IMAGE_LAYOUT_GENERAL, v->image, VK_IMAGE_LAYOUT_GENERAL, 1, &ic);
             nvn_vk_barrier(g.cb);
             ppc.gpu_alias++;
+            adbg.copies++;
+            if (NVN_ATTR_ON())
+                nvn_attr_mark("sync_from: copy+barriers");
             if (nvn_flash_on()) {
                 nvn_trace_note("alias", "\"storage\":\"0x%llx\",\"from_format\":%u,\"to_format\":%u,\"rows\":%u",
                                (unsigned long long)v->storage, src->d.format, v->d.format, h);
@@ -8247,6 +8299,9 @@ static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
             moving_for_alias = false;
             if (moved && once)
                 unfilled = src;
+            adbg.guest_moves++;
+            if (NVN_ATTR_ON())
+                nvn_attr_mark("sync_from: guest move");
             if (!moved) {
                 nvn_vk_stop(r,
                             "texture storage 0x%llx (format %u, %ux%u) was written as format %u, %ux%u, which cannot "
@@ -8260,6 +8315,87 @@ static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
         if (!deferred)
             v->written = since;
     }
+}
+
+/** @brief RELIFT_NVN_ALIAS_KEEP (dev builds; always on in player packages): see alias_keep_retired. -1 until read. */
+static int alias_keep_forced = -1;
+
+void nvn_vk_alias_keep_force(int on) { alias_keep_forced = on; }
+
+static bool alias_keep_on(void)
+{
+#if defined(RL_NO_DEBUG_STUB)
+    return true;
+#else
+    if (alias_keep_forced >= 0)
+        return alias_keep_forced;
+    static int on = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag_on("RELIFT_NVN_ALIAS_KEEP", &on, &is_ab) != 0;
+#endif
+}
+
+/** @brief Takes v out of every current alias list that holds it, keeping each list's order. */
+static void alias_unlist(vimg *v)
+{
+    uint64_t cur = g.alias_epoch + 1;
+    bool mine = v->alias_epoch == cur;
+    uint32_t n = mine ? v->naliases : g.nimages;
+    for (uint32_t k = 0; k < n; k++) {
+        vimg *u = mine ? v->aliases[k] : g.images[k];
+        if (u == v || u->alias_epoch != cur || !overlaps(u, v))
+            continue;
+        uint32_t w = 0;
+        for (uint32_t i = 0; i < u->naliases; i++)
+            if (u->aliases[i] != v)
+                u->aliases[w++] = u->aliases[i];
+        u->naliases = w;
+    }
+    v->alias_epoch = 0;
+}
+
+/**
+ * @brief After images left g.images (the last `count` of g.retired): with RELIFT_NVN_ALIAS_KEEP each current alias
+ * list drops them and stays current, which is exactly what listing it again over g.images would give (the overlap
+ * relation of the images left is unchanged, and the order of g.images is kept); without it every list is made again
+ * when next read (alias_epoch moves). A retired image's own list is made again if it is ever read. Measured
+ * (oot-alias2 d1, 3090): one supersede every ~30 presents made ~21 lists a present again at ~36 us each, 0.77 ms.
+ */
+static void alias_keep_retired(uint32_t count)
+{
+    if (!alias_keep_on()) {
+        g.alias_epoch++;
+        return;
+    }
+    for (uint32_t i = g.nretired - count; i < g.nretired; i++)
+        alias_unlist(g.retired[i]);
+}
+
+uint32_t nvn_vk_alias_lists_check(void)
+{
+    uint32_t bad = 0;
+    for (uint32_t k = 0; k < g.nimages; k++) {
+        vimg *v = g.images[k];
+        if (v->alias_epoch != g.alias_epoch + 1)
+            continue;
+        uint32_t n = 0;
+        bool ok = true;
+        for (uint32_t i = 0; i < g.nimages && ok; i++) {
+            vimg *u = g.images[i];
+            if (u == v || !overlaps(u, v))
+                continue;
+            ok = n < v->naliases && v->aliases[n] == u;
+            n++;
+        }
+        bad += !ok || n != v->naliases;
+    }
+    return bad;
+}
+
+void nvn_vk_alias_counts(uint64_t *lists, uint64_t *steps)
+{
+    *lists = alias_lists_made;
+    *steps = alias_sync_steps;
 }
 
 /** @brief Takes v out of the images the GPU has written (it is retired or freed). */
@@ -8401,7 +8537,7 @@ void nvn_vk_retire_images(void)
     if (removed == g.pools_seen)
         return;
     g.pools_seen = removed;
-    uint32_t n = 0;
+    uint32_t n = 0, listed = g.nretired;
     uint64_t next = nvn_vk_submitted() + 1;
     for (uint32_t i = 0; i < g.nimages; i++) {
         vimg *v = g.images[i];
@@ -8421,11 +8557,18 @@ void nvn_vk_retire_images(void)
         unlist_written(v);
         g.retired[g.nretired++] = v;
     }
-    if (g.nimages != n) {
-        g.image_epoch++;
-        g.alias_epoch++;
-    }
+    uint32_t went = g.nimages - n;
     g.nimages = n;
+    if (went) {
+        g.image_epoch++;
+        /* an image left out of g.retired (out of memory) is in no list of its own: every list is made again */
+        if (g.nretired - listed == went)
+            alias_keep_retired(went);
+        else
+            g.alias_epoch++;
+        adbg.bump_retire++;
+        adbg.img_retire += went;
+    }
 }
 
 uint32_t nvn_vk_retired_count(void) { return g.nretired; }
@@ -8535,7 +8678,9 @@ uint32_t nvn_vk_retire_superseded(uint64_t idle)
     if (retired) {
         g.nimages = kept;
         g.image_epoch++;
-        g.alias_epoch++;
+        alias_keep_retired(retired);
+        adbg.bump_super++;
+        adbg.img_super += retired;
         superseded_images += retired;
         /* Slots and memoized handle sets naming a retired image look their textures up again before the next draw. */
         nvn_texset_touch();
@@ -8575,8 +8720,10 @@ bool nvn_vk_target_samples(const nvn_gfx *st, uint32_t *samples)
 
 bool nvn_vk_sync_aliases(replay *r, uint64_t since)
 {
+    adbg.sa_calls++;
     if (g.write_stamp == since)
         return true;
+    adbg.sa_listed++;
     for (uint32_t k = 0; k < g.nimages; k++) {
         vimg *u = g.images[k];
         if (u->written <= since)
@@ -8856,6 +9003,7 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
         if (u->alias_epoch != g.alias_epoch + 1 || !overlaps(u, v))
             continue;
         vimg **a = realloc(u->aliases, (u->naliases + 1) * sizeof *a);
+        adbg.new_added++;
         if (!a) {
             u->alias_epoch = 0;
             continue;
@@ -13961,6 +14109,29 @@ static void present_rate(uint64_t total)
            (double)(now - last_ns) / 1e9, (unsigned long long)starts, (unsigned long long)faults,
            (unsigned long long)exact, (unsigned long long)exact_armed,
            (unsigned long long)rl_input_host_events(RL_INPUT_HOST_KINDS));
+    {
+        static uint64_t vc0[8], pg1;
+        uint64_t pgn = nvn_pool_generation();
+        double f = frames > 0 ? frames : 1;
+#define D(i) (double)(nvn_valid_causes[i] >= vc0[i] ? nvn_valid_causes[i] - vc0[i] : nvn_valid_causes[i])
+        rl_log(RL_LOG_INFO, "nvn",
+               "[DEBUG-alias] per present: alias_epoch bumps %.2f (retire_images %.2f for %.1f images, retire_superseded "
+               "%.2f for %.1f images); alias lists made %.1f (first %.1f, after a bump %.1f), images walked %.0f, aliases "
+               "found %.1f; new images appended to lists %.1f; syncs %.1f (deferred %.1f), aliases scanned %.1f, written "
+               "after since %.1f, syncs finding a source %.1f, steps %.1f: copies %.1f, guest moves %.1f, skipped other "
+               "format %.1f, dead %.1f; registered sync calls %.1f (%.1f past the stamp check); images %u; valid gen "
+               "causes tex reg %.1f, sampler reg %.1f, made %.1f, freed %.1f, host image freed %.1f; pool generation %.1f",
+               adbg.bump_retire / f + adbg.bump_super / f, adbg.bump_retire / f, adbg.img_retire / f, adbg.bump_super / f,
+               adbg.img_super / f, adbg.lists / f, adbg.lists_new / f, adbg.lists_epoch / f, adbg.list_walked / f,
+               adbg.list_found / f, adbg.new_added / f, adbg.syncs / f, adbg.syncs_deferred / f,
+               adbg.sync_aliases_sum / f, adbg.written_newer / f, adbg.sync_found / f, adbg.steps / f, adbg.copies / f,
+               adbg.guest_moves / f, adbg.skip_fmt / f, adbg.skip_dead / f, adbg.sa_calls / f, adbg.sa_listed / f,
+               g.nimages, D(0) / f, D(1) / f, D(2) / f, D(3) / f, D(4) / f, (double)(pgn - pg1) / f);
+#undef D
+        pg1 = pgn;
+        memcpy(vc0, nvn_valid_causes, sizeof vc0);
+        memset(&adbg, 0, sizeof adbg);
+    }
     tx_report(frames);
 #if defined(__GLIBC__)
     {
