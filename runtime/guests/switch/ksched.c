@@ -35,10 +35,27 @@
 #define LATE_LOG_NS 1000000ull
 #define STATS_NS 1000000000ull
 
+static uint64_t yield_calls[3], yield_changes[3];
+static uint64_t yield_epoch = 1;
+static bool yield_cache_enabled;
+static _Thread_local struct {
+    hos_thread *thread;
+    uint64_t epoch;
+} yield_cache;
+
+/** @brief Invalidate before changing queues, selections, ownership or pending preemption. A matching epoch lets
+ * a thread linearize a repeated no-change balancing yield at its acquire load, before any later mutation. */
+static void yield_invalidate(void)
+{
+    if (yield_cache_enabled)
+        __atomic_add_fetch(&yield_epoch, 1, __ATOMIC_RELEASE);
+}
+
 static int32_t rr_prio(int32_t core) { return core == hos_cores() - 1 ? 63 : 59; }
 
 static void q_add(hos_runq *q, int32_t c, int32_t p, hos_thread *t, bool front)
 {
+    yield_invalidate();
     if (front) {
         t->qprev[c] = NULL;
         t->qnext[c] = q->head[c][p];
@@ -61,6 +78,7 @@ static void q_add(hos_runq *q, int32_t c, int32_t p, hos_thread *t, bool front)
 
 static void q_del(hos_runq *q, int32_t c, int32_t p, hos_thread *t)
 {
+    yield_invalidate();
     if (t->qprev[c])
         t->qprev[c]->qnext[c] = t->qnext[c];
     else
@@ -98,6 +116,8 @@ static hos_thread *q_at(const hos_runq *q, int32_t c, int n)
 
 static hos_thread *q_requeue(hos_runq *q, int32_t c, int32_t p, hos_thread *t)
 {
+    if (q->head[c][p] == t && q->tail[c][p] == t)
+        return t;
     q_del(q, c, p, t);
     q_add(q, c, p, t, false);
     return q->head[c][p];
@@ -111,6 +131,7 @@ static void transfer(int32_t p, int32_t dst, hos_thread *t)
     int32_t src = t->active_core;
     if (src == dst)
         return;
+    yield_invalidate();
     t->active_core = dst;
     if (src >= 0)
         q_del(&s->scheduled, src, p, t);
@@ -149,6 +170,7 @@ static void set_selected(int32_t c, hos_thread *t)
     hos_core *k = &hos.sched.cores[c];
     if (k->selected == t)
         return;
+    yield_invalidate();
     if (k->selected)
         k->selected->last_sched_ns = hos_clock_ns();
     k->selected = t;
@@ -212,6 +234,12 @@ static void stat_tick(uint64_t now)
            (unsigned long long)((now - s->stat_start_ns) / 1000000ull), (unsigned long long)(s->sum_late_ns / 1000ull),
            (unsigned long long)(s->late_ns / 1000ull),
            (unsigned long long)(s->late_max_ns / 1000ull));
+    rl_log(RL_LOG_INFO, "sched", "yield calls/queue changes: same %llu/%llu, balance %llu/%llu, any %llu/%llu",
+           (unsigned long long)yield_calls[0], (unsigned long long)yield_changes[0],
+           (unsigned long long)yield_calls[1], (unsigned long long)yield_changes[1],
+           (unsigned long long)yield_calls[2], (unsigned long long)yield_changes[2]);
+    memset(yield_calls, 0, sizeof yield_calls);
+    memset(yield_changes, 0, sizeof yield_changes);
     s->stat_start_ns = now;
     s->handovers = s->preempts = s->late_ns = s->sum_late_ns = 0;
 }
@@ -220,6 +248,7 @@ static void grant(int32_t c, hos_thread *t)
 {
     hos_sched *s = &hos.sched;
     hos_core *k = &s->cores[c];
+    yield_invalidate();
     k->holder = t;
     t->cur_core = c;
     if (s->fixed) {
@@ -256,6 +285,7 @@ static void kick(int32_t c)
     }
     if (h) {
         if (!k->preempt_ns) {
+            yield_invalidate();
             k->preempt_ns = rl_clock_ns();
             rl_preempt_request(h->rt->ctx);
         }
@@ -304,7 +334,7 @@ static void update(void)
 
 void hos_sched_kick(void) { update(); }
 
-void hos_sched_hold(void) { hos.sched.hold++; }
+void hos_sched_hold(void) { yield_invalidate(); hos.sched.hold++; }
 
 void hos_sched_unhold(void)
 {
@@ -320,6 +350,7 @@ static void release(hos_thread *t)
     rl_trace('L', (uint64_t)c, t->id, k->preempt_ns);
     if (t == hos_current())
         rl_trace_cpu('C', t->id);
+    yield_invalidate();
     k->holder = NULL;
     t->cur_core = -1;
     rl_preempt_clear(t->rt->ctx);
@@ -366,6 +397,11 @@ static uint64_t trace_thread_id(void)
 
 void hos_sched_init(void)
 {
+    const char *cache = getenv("RELIFT_SCHED_YIELD_CACHE");
+    yield_cache_enabled = cache && strcmp(cache, "1") == 0;
+    __atomic_add_fetch(&yield_epoch, 1, __ATOMIC_RELEASE);
+    yield_cache.thread = NULL;
+    yield_cache.epoch = 0;
     rl_trace_set_thread_id(trace_thread_id);
     const char *e = getenv("RELIFT_SCHED");
     hos.sched.fixed = rl_setting_bool("clock.fixed_step");
@@ -668,9 +704,17 @@ static void fs_yield(hos_thread *t)
     hos_lock();
 }
 
+bool hos_sched_yield_cached(hos_thread *t)
+{
+    return yield_cache_enabled && t && yield_cache.thread == t && yield_cache.epoch &&
+           yield_cache.epoch == __atomic_load_n(&yield_epoch, __ATOMIC_ACQUIRE);
+}
+
 void hos_sched_yield(int64_t ns)
 {
     hos_thread *t = hos_current();
+    if (ns == -1 && hos_sched_yield_cached(t))
+        return;
     if (!t || hos.sched.free) {
         rl_host_yield();
         return;
@@ -678,6 +722,10 @@ void hos_sched_yield(int64_t ns)
     hos_lock();
     if (t->runnable) {
         bool changed = ns == 0 ? yield_same(t) : ns == -1 ? yield_balance(t) : ns == -2 ? yield_any(t) : false;
+        if (hos.sched.stats && ns <= 0 && ns >= -2) {
+            yield_calls[-ns]++;
+            yield_changes[-ns] += changed;
+        }
         if (changed)
             hos.sched.reselect = true;
         if (hos.sched.fixed) {
@@ -686,6 +734,14 @@ void hos_sched_yield(int64_t ns)
                 release(t);
         }
         hos_sched_run(t);
+        if (yield_cache_enabled && ns == -1 && !changed && !hos.sched.fixed && !hos.sched.free &&
+            !hos.sched.stats && !hos.sched.hold && t->runnable && t->cur_core >= 0 &&
+            hos.sched.cores[t->cur_core].selected == t && hos.sched.cores[t->cur_core].holder == t) {
+            yield_cache.thread = t;
+            yield_cache.epoch = __atomic_load_n(&yield_epoch, __ATOMIC_RELAXED);
+        } else {
+            yield_cache.epoch = 0;
+        }
     }
     hos_unlock();
 }

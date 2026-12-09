@@ -756,6 +756,8 @@ void hos_sched_leave(void);
 void hos_sched_return(void);
 /** @brief svcSleepThread with ns 0 (yield), -1 (yield with migration) or -2 (yield to any thread). */
 void hos_sched_yield(int64_t ns);
+/** @brief Whether this thread can reuse its last unchanged balancing-yield decision without locking. */
+bool hos_sched_yield_cached(hos_thread *t);
 /** @brief Sets t's dynamic priority and moves it in the queues. Lock held. */
 void hos_sched_set_prio(hos_thread *t, int32_t prio);
 /** @brief Sets t's preferred core and affinity mask, moving it as Horizon does. Lock held. */
