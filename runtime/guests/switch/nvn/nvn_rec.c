@@ -41,6 +41,7 @@
  */
 #include "nvn_rec.h"
 #include "nvn_vk.h"
+#include "nvn_pipe.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -140,6 +141,9 @@ static struct {
 } V = { .force = -1 };
 
 static int split_mode(void);
+
+/** @brief The recorder's: the graphics pipeline its batch has bound (RELIFT_NVN_SPLIT_PIPE dedupe), NULL when unknown. */
+static VkPipeline rec_gfx;
 
 /** @brief The thread started a batch with the recorder (the replay thread); it stays a recording thread. */
 static __thread bool t_owner;
@@ -371,6 +375,8 @@ void nvn_rec_start(VkCommandBuffer cb)
         stop();
     V.on = false;
     V.next = 0;
+    /* the ring is drained (stop above): the recorder is idle, and the new command buffer has nothing bound */
+    rec_gfx = NULL;
     nvn_rec_init();
     int m = mode();
     if (m <= 0)
@@ -616,7 +622,6 @@ V4(vkCmdDrawIndirect, VkBuffer, VkDeviceSize, uint32_t, uint32_t)
 V4(vkCmdDrawIndexedIndirect, VkBuffer, VkDeviceSize, uint32_t, uint32_t)
 V3(vkCmdDispatch, uint32_t, uint32_t, uint32_t)
 V2(vkCmdDispatchIndirect, VkBuffer, VkDeviceSize)
-V2(vkCmdBindPipeline, VkPipelineBindPoint, VkPipeline)
 V3(vkCmdBindIndexBuffer, VkBuffer, VkDeviceSize, VkIndexType)
 V4(vkCmdFillBuffer, VkBuffer, VkDeviceSize, VkDeviceSize, uint32_t)
 V0(vkCmdEndRendering)
@@ -640,6 +645,35 @@ V2(vkCmdSetDepthBounds, float, float)
 V1(vkCmdSetDepthBiasEnable, VkBool32)
 V3(vkCmdSetDepthBias, float, float, float)
 V1(vkCmdSetCullMode, VkCullModeFlags)
+
+/* vkCmdBindPipeline: by value, and the graphics pipeline it binds is what a split draw's bind compares with. */
+typedef struct {
+    VkCommandBuffer cb;
+    VkPipelineBindPoint at;
+    VkPipeline p;
+} A_vkCmdBindPipeline;
+static void x_vkCmdBindPipeline(const void *p)
+{
+    const A_vkCmdBindPipeline *a = p;
+    run_hash(VKG_vkCmdBindPipeline, a, sizeof *a);
+    if (a->at == VK_PIPELINE_BIND_POINT_GRAPHICS)
+        rec_gfx = a->p;
+    FN(vkCmdBindPipeline)(a->cb, a->at, a->p);
+}
+static void t_vkCmdBindPipeline(VkCommandBuffer cb, VkPipelineBindPoint at, VkPipeline pl)
+{
+    A_vkCmdBindPipeline *a = take(cb, sizeof(A_vkCmdBindPipeline), true);
+    if (!a) {
+        /* made at once, after a drain when the recorder is busy: it sees nothing of this bind */
+        if (at == VK_PIPELINE_BIND_POINT_GRAPHICS && nvn_rec_busy && producer())
+            rec_gfx = NULL;
+        FN(vkCmdBindPipeline)(cb, at, pl);
+        return;
+    }
+    memset(a, 0, sizeof *a);
+    a->cb = cb, a->at = at, a->p = pl;
+    give(VKG_vkCmdBindPipeline, x_vkCmdBindPipeline, a, sizeof *a);
+}
 
 /* Commands with pointers: the record is the arguments, then each array in order, its pointer zeroed in the copy. */
 
@@ -1427,6 +1461,81 @@ void nvn_rec_sets_reset(uint32_t slot)
 
 uint64_t nvn_rec_sets_made(void) { return V.made; }
 
+/* ---- A draw's pipeline looked up, noted and bound on the recorder (RELIFT_NVN_SPLIT_PIPE). ---- */
+
+typedef struct {
+    VkCommandBuffer cb;
+    char keys[5][65];
+    uint8_t has[5];
+    nvn_pipe_key k;
+} A_pipe;
+
+static int pipe_failed;
+/** @brief Draws whose pipeline the recorder looked up (the replay's count of records handed on). */
+static uint64_t pipes_made;
+#if defined(RL_NO_DEBUG_STUB)
+void nvn_rec_split_pipe_test_mode(int on) { (void)on; }
+
+bool nvn_rec_split_pipe_on(void) { return false; }
+#else
+static int pipe_force = -1;
+
+void nvn_rec_split_pipe_test_mode(int on) { pipe_force = on; }
+
+bool nvn_rec_split_pipe_on(void)
+{
+    if (pipe_force >= 0)
+        return pipe_force > 0;
+    static int cache = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_SPLIT_PIPE", &cache, &is_ab) > 0;
+}
+#endif
+
+bool nvn_rec_pipe_failed(void) { return __atomic_load_n(&pipe_failed, __ATOMIC_ACQUIRE) != 0; }
+
+static void x_pipe(const void *p)
+{
+    const A_pipe *a = p;
+    run_hash(VKG_vkCreateGraphicsPipelines, a, sizeof *a);
+    VkPipeline pl = nvn_pipe_graphics(&a->k);
+    if (!pl) {
+        if (!__atomic_exchange_n(&pipe_failed, 1, __ATOMIC_RELEASE))
+            rl_log(RL_LOG_ERROR, "nvn", "the host driver cannot make a pipeline for a draw (vertex %s, fragment %s): %s",
+                   a->has[0] ? a->keys[0] : "none", a->has[1] ? a->keys[1] : "none", nvn_pipe_why());
+        return;
+    }
+    const char *keys[5];
+    for (int i = 0; i < 5; i++)
+        keys[i] = a->has[i] ? a->keys[i] : NULL;
+    nvn_pipe_record_graphics(keys, &a->k);
+    if (pl != rec_gfx) {
+        rec_gfx = pl;
+        FN(vkCmdBindPipeline)(a->cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pl);
+    }
+}
+
+bool nvn_rec_bind_graphics(VkCommandBuffer cb, const struct nvn_pipe_key *k, const char *const keys[5])
+{
+    if (!__atomic_load_n(&nvn_rec_busy, __ATOMIC_RELAXED) || !producer() || !R.ring_on || cb != R.cb)
+        return false;
+    A_pipe *a = take(cb, sizeof(A_pipe), true);
+    if (!a)
+        return false;
+    a->cb = cb;
+    for (int i = 0; i < 5; i++) {
+        a->has[i] = keys[i] != NULL;
+        if (keys[i])
+            memcpy(a->keys[i], keys[i], 65);
+        else
+            memset(a->keys[i], 0, 65);
+    }
+    a->k = *k;
+    give(VKG_vkCreateGraphicsPipelines, x_pipe, a, sizeof *a);
+    pipes_made++;
+    return true;
+}
+
 /* The extension commands the layer calls through g's own pointers. Their ids are numbers past VKG_COUNT. */
 enum {
     X_BEGIN_COND = VKG_COUNT,
@@ -1813,15 +1922,19 @@ void nvn_rec_report(uint64_t presents)
             break;
     }
     memcpy(last_by, drain_by, sizeof last_by);
-    static uint64_t last_sets, last_pools;
+    static uint64_t last_sets, last_pools, last_pipes;
+    uint64_t pipes = pipes_made - last_pipes;
+    last_pipes = pipes_made;
     uint64_t pm = __atomic_load_n(&V.pools_made, __ATOMIC_RELAXED);
     uint64_t sets = V.made - last_sets, pools = pm - last_pools;
     last_sets = V.made, last_pools = pm;
     rl_log(RL_LOG_INFO, "nvn",
            "recorder per present: %.1f batches, %.0f calls handed on, %.1f made at once, %.1f drains (%s), %.1f waits; "
-           "%llu check mismatches; split: %.1f draws' sets made on the recorder, %llu pools made",
+           "%llu check mismatches; split: %.1f draws' sets made on the recorder, %llu pools made, %.1f draws' pipelines "
+           "looked up on the recorder",
            (double)d.batches / 300, (double)d.calls / 300, (double)d.direct / 300, (double)d.drains / 300, top,
-           (double)d.waits / 300, (unsigned long long)d.mismatches, (double)sets / 300, (unsigned long long)pools);
+           (double)d.waits / 300, (unsigned long long)d.mismatches, (double)sets / 300, (unsigned long long)pools,
+           (double)pipes / 300);
 }
 
 void nvn_rec_test_mode(int mode, bool ring)

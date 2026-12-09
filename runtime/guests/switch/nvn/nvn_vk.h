@@ -533,6 +533,8 @@ VkPipeline nvn_astc_gpu_pipeline(void);
  * never misses one.
  */
 void nvn_cmd_bind_pipeline(VkPipelineBindPoint at, VkPipeline p);
+/** @brief Forgets which pipeline is bound at at: one was bound another way (the recorder's RELIFT_NVN_SPLIT_PIPE). */
+void nvn_cmd_forget_pipeline(VkPipelineBindPoint at);
 /** @brief Sets [first, first + n) of layout, binding only the span from the first changed set to the last. */
 void nvn_cmd_bind_sets(VkPipelineBindPoint at, VkPipelineLayout layout, uint32_t first, uint32_t n, const VkDescriptorSet *sets);
 void nvn_cmd_push(VkPipelineLayout layout, VkShaderStageFlags flags, uint32_t nbytes, const void *bytes);

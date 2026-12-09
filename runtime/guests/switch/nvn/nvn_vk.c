@@ -13899,6 +13899,12 @@ void nvn_dyn_reset(void)
 
 VkPipeline nvn_cmd_held_pipeline(VkPipelineBindPoint at) { return at <= VK_PIPELINE_BIND_POINT_COMPUTE ? held.pipe[at] : NULL; }
 
+void nvn_cmd_forget_pipeline(VkPipelineBindPoint at)
+{
+    if (at <= VK_PIPELINE_BIND_POINT_COMPUTE)
+        held.pipe[at] = NULL;
+}
+
 void nvn_cmd_bind_pipeline(VkPipelineBindPoint at, VkPipeline p)
 {
     if (at <= VK_PIPELINE_BIND_POINT_COMPUTE && held.pipe[at] == p)
