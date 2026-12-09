@@ -5653,14 +5653,18 @@ void nvn_vk_submit_idle_force(int on)
 uint64_t nvn_vk_submit_idle_skips(void) { return submit_idle_skips; }
 
 /** @brief Whether a submit with nothing recorded may return without waiting (submit_idle). */
+/** @brief Submits with nothing recorded by what kept their wait: 0 deferred readback, 1 staging in use, 2 a landing,
+ * 3 a readback pending, 4 a batch in flight copying mirrors back, 5 none (submit_idle returned at once). */
+static uint64_t submit_idle_why[6];
+
 static bool submit_idle_ok(void)
 {
-    if (g_readback_deferred || g.arena_used || landing_slot() >= 0 || nvn_mirror_readback_pending())
-        return false;
-    for (uint32_t s = 0; s < NVN_SLOTS; s++)
+    int why = g_readback_deferred ? 0 : g.arena_used ? 1 : landing_slot() >= 0 ? 2 : nvn_mirror_readback_pending() ? 3 : 5;
+    for (uint32_t s = 0; why == 5 && s < NVN_SLOTS; s++)
         if (pending[s].on && pending[s].copies)
-            return false;
-    return true;
+            why = 4;
+    submit_idle_why[why]++;
+    return why == 5;
 }
 
 bool(nvn_vk_submit)(replay *r)
@@ -8162,6 +8166,14 @@ void nvn_vk_alias_report(double frames)
     sm_was = sm;
     sw_was = sw;
     {
+        static uint64_t si0[6];
+        rl_log(RL_LOG_INFO, "nvn",
+               "submits with nothing recorded per present: %.1f deferred readback, %.1f staging in use, %.1f landing, "
+               "%.1f readback pending, %.1f copying mirrors back, %.1f returned at once",
+               (double)(submit_idle_why[0] - si0[0]) / frames, (double)(submit_idle_why[1] - si0[1]) / frames,
+               (double)(submit_idle_why[2] - si0[2]) / frames, (double)(submit_idle_why[3] - si0[3]) / frames,
+               (double)(submit_idle_why[4] - si0[4]) / frames, (double)(submit_idle_why[5] - si0[5]) / frames);
+        memcpy(si0, submit_idle_why, sizeof si0);
         static uint64_t ub0[4];
         if (ub_stat[0] + ub_stat[2] + ub_stat[3] != ub0[0] + ub0[2] + ub0[3])
             rl_log(RL_LOG_INFO, "nvn",
