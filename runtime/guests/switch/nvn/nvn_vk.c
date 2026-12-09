@@ -5631,8 +5631,45 @@ static bool submit_lazy(void) { return nvn_flag("RELIFT_NVN_SUBMIT_LAZY", &submi
 
 void nvn_vk_submit_lazy_force(int on) { submit_lazy_flag = on; }
 
+/**
+ * @brief RELIFT_NVN_SUBMIT_IDLE (dev flag, off by default): a submit with nothing recorded (the batch already went at
+ * a batch end) submits nothing and returns, as one with a batch does, instead of waiting for every batch in flight
+ * (1.9 a present, 2.05 ms of the render thread in Ocarina's house on the 3090). The guest reads GPU-written bytes
+ * only through waits that wait for their writers; a batch in flight that copies mirrors back, a readback still to
+ * land or deferred, and staging in use keep the wait.
+ */
+static int submit_idle_flag = -1;
+static int8_t submit_idle_ab = -1;
+static uint64_t submit_idle_skips;
+
+static bool submit_idle(void) { return nvn_flag("RELIFT_NVN_SUBMIT_IDLE", &submit_idle_flag, &submit_idle_ab) == 1; }
+
+void nvn_vk_submit_idle_force(int on)
+{
+    submit_idle_flag = on;
+    submit_idle_ab = on < 0 ? -1 : 0;
+}
+
+uint64_t nvn_vk_submit_idle_skips(void) { return submit_idle_skips; }
+
+/** @brief Whether a submit with nothing recorded may return without waiting (submit_idle). */
+static bool submit_idle_ok(void)
+{
+    if (g_readback_deferred || g.arena_used || landing_slot() >= 0 || nvn_mirror_readback_pending())
+        return false;
+    for (uint32_t s = 0; s < NVN_SLOTS; s++)
+        if (pending[s].on && pending[s].copies)
+            return false;
+    return true;
+}
+
 bool(nvn_vk_submit)(replay *r)
 {
+    if (!g_recording && submit_idle() && submit_idle_ok()) {
+        submit_idle_skips++;
+        __atomic_add_fetch(&nvn_ab_engaged, 1, __ATOMIC_RELAXED);
+        return true;
+    }
     if (!g_recording)
         return (nvn_vk_flush)(r);
     uint32_t s = g.slot;
