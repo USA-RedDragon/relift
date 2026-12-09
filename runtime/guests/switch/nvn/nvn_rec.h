@@ -49,6 +49,25 @@ void nvn_rec_unwrap_ext(void);
 /** @brief Whether every loaded extension command pointer (NVN_EXT_CMDS) points at its encoder. */
 bool nvn_rec_ext_wrapped(void);
 
+/** @brief What nvn_rec_sets did: made the sets on the recorder, not taken (the caller makes them), the batch has no
+ * room for more virtual sets (the caller ends the batch and stages again), or the recorder failed (the caller stops). */
+enum { NVN_REC_SETS_OK, NVN_REC_SETS_NO, NVN_REC_SETS_FULL, NVN_REC_SETS_FAILED };
+/**
+ * @brief RELIFT_NVN_SPLIT: hands the recorder a draw's two descriptor sets of layouts (allocated from its pools for
+ * batch slot slot) and their n buffer writes (which[i]: the set write i is for), and gives the two virtual sets the
+ * batch binds them as (nvn_rec.c, V).
+ */
+int nvn_rec_sets(uint32_t slot, const VkDescriptorSetLayout layouts[2], uint32_t n, const VkWriteDescriptorSet *wr,
+                 const uint8_t *which, VkDescriptorSet out[2]);
+/** @brief Resets batch slot slot's recorder pools when the slot is used again (its batch finished and drained). */
+void nvn_rec_sets_reset(uint32_t slot);
+/** @brief Records of sets handed to the recorder since the start. */
+uint64_t nvn_rec_sets_made(void);
+/** @brief Test hook: RELIFT_NVN_SPLIT forced on (1), off (0) or read (-1). */
+void nvn_rec_split_test_mode(int on);
+/** @brief Makes a descriptor pool of a batch slot's size for the draws' sets (nvn_draw.c); false when refused. */
+bool nvn_draw_set_pool_new(VkDescriptorPool *out);
+
 /** @brief The recorder's counts since the start. */
 typedef struct nvn_rec_stats {
     /** @brief Batches started with the recorder, calls encoded, calls made at once, drains that waited, waits for the recorder. */
