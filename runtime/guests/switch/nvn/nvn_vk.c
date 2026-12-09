@@ -57,7 +57,9 @@
 #if defined(__linux__) && !defined(__ANDROID__)
 #include <linux/perf_event.h>
 #include <sys/syscall.h>
-#include <unistd.h>
+#endif
+#if defined(__linux__)
+#include <unistd.h> /* gettid, on Android too */
 #endif
 #ifndef _WIN32
 #include <sys/resource.h>
@@ -150,8 +152,13 @@ static long tline_tid(void)
 {
     static _Atomic long next;
     static __thread long id;
-    if (!id)
+    if (!id) {
         id = atomic_fetch_add(&next, 1) + 1;
+#if defined(__linux__)
+        /* T id ostid: the host thread behind a timeline id, so a host profile can be split by it */
+        tline_put("T %ld %ld\n", id, (long)gettid());
+#endif
+    }
     return id;
 }
 

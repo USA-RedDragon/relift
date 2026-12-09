@@ -412,6 +412,10 @@ impl interp::Intrinsics for Raised {
             self.0 |= args[0] as u32;
             return Ok(0);
         }
+        // the vector FP intrinsics' values are the runtime's (abi.h rl_vf*); these tests look at where blocks go
+        if relift_cpu_arm64::lift::native::VFP_NAMES.contains(&name) {
+            return Ok(0);
+        }
         system::InterpIntrinsics.call(name, args)
     }
 }

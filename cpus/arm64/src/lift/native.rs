@@ -58,7 +58,7 @@ pub fn c_call(name: &str, args: &[String]) -> Option<String> {
 }
 
 fn intrinsic_name_known(name: &str) -> bool {
-    Encoding::all().any(|e| intrinsic_name(e) == Some(name))
+    VFP_NAMES.contains(&name) || Encoding::all().any(|e| intrinsic_name(e) == Some(name))
 }
 
 /// Lifts `insn` at `pc` as one intrinsic call, or `None` when it is not a
@@ -135,4 +135,47 @@ pub fn lift(insn: Insn, pc: u64) -> Option<Block> {
             flow: Flow::Jump,
         },
     ))
+}
+
+/// The intrinsic of a whole-register vector FADD, FSUB or FMUL (.4S or .2D, `Q` set), or `None`. Each lane of the
+/// intrinsic is the scalar operation the generated template runs on that lane, so the template's guards hold for it.
+pub fn vfp_intrinsic(insn: &Insn) -> Option<&'static str> {
+    use Encoding::*;
+    if !matches!(
+        insn.encoding,
+        FADD_asimdsame_only | FSUB_asimdsame_only | FMUL_asimdsame_only
+    ) || insn.get("Q") != 1
+    {
+        return None;
+    }
+    let d = insn.get("sz") == 1;
+    Some(match (insn.encoding, d) {
+        (FADD_asimdsame_only, false) => "arm64.vfadd32x4",
+        (FSUB_asimdsame_only, false) => "arm64.vfsub32x4",
+        (FMUL_asimdsame_only, false) => "arm64.vfmul32x4",
+        (FADD_asimdsame_only, true) => "arm64.vfadd64x2",
+        (FSUB_asimdsame_only, true) => "arm64.vfsub64x2",
+        (FMUL_asimdsame_only, true) => "arm64.vfmul64x2",
+        _ => return None,
+    })
+}
+
+/// The vector FP intrinsic names of [`vfp_intrinsic`].
+pub const VFP_NAMES: [&str; 6] = [
+    "arm64.vfadd32x4",
+    "arm64.vfsub32x4",
+    "arm64.vfmul32x4",
+    "arm64.vfadd64x2",
+    "arm64.vfsub64x2",
+    "arm64.vfmul64x2",
+];
+
+/// Lifts the body of a vector FP instruction `vfp_intrinsic` named `name` into `b`, after its guards: `Vd` is the
+/// intrinsic of `Vn`, `Vm` and FPCR.
+pub fn lift_vfp(insn: &Insn, name: &'static str, b: &mut Builder) {
+    let n = b.get(regs::vreg(insn.get("Rn")));
+    let m = b.get(regs::vreg(insn.get("Rm")));
+    let fpcr = b.get(regs::FPCR);
+    let r = b.intrinsic(name, &[n, m, fpcr], Some(Width::W128));
+    b.set(regs::vreg(insn.get("Rd")), r);
 }
