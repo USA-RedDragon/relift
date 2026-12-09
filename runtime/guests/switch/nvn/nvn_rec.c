@@ -3,7 +3,8 @@
  * @brief The recorder: a thread that makes the layer's command buffer calls (vkCmd*) for the thread that replays.
  *
  * The replay thread spends a fifth of its time inside the host driver recording commands. With the recorder on
- * (RELIFT_NVN_RECORDER=1; off by default: measured on Ocarina it cost 0.3 ms a present), VK() hands every vkCmd* the layer makes on the batch's command buffer to an
+ * (the default; RELIFT_NVN_RECORDER=0 turns it off in dev, lane and debug-key builds, player packages built with
+ * RL_NO_DEBUG_STUB always have it), VK() hands every vkCmd* the layer makes on the batch's command buffer to an
  * encoder (the thunk below of that command) that copies the call, its by-value arguments and every array or struct
  * they point to, into a byte ring; the recorder thread takes the records out in the order they were put in and makes
  * the same calls on the same command buffer. The device gets the same calls in the same order, so what it runs is
@@ -25,6 +26,11 @@
  *
  * Only the threads that record the batch (the one that began it, and those holding the layer's lock) encode or
  * wait; any other thread's calls are made at once, as they were.
+ *
+ * It was off by default once: an early Ocarina measurement found it cost 0.3 ms a present, before a texture slot's
+ * replaced views stopped draining it at each rebind. Measured since on the same binary in one run (in-run A/B r1/r2,
+ * Link's house on downstairs' RTX 3070, 240 s, frame attribution off): frame -1.48 ms [-1.70, -1.25] a present over
+ * 37 pairs, mean 21.70 -> 20.31 ms, p95 30.7 -> 29.0 ms; on the RTX 3090 (tlrec1, 82 pairs) -0.30 ms [-0.51, -0.07].
  *
  * The switch is read when a batch begins, so an A/B (RELIFT_NVN_AB=RELIFT_NVN_RECORDER:30) flips it between
  * batches. RELIFT_NVN_RECORDER=check runs the recorder and hashes every call twice, as encoded and as the recorder
@@ -287,9 +293,13 @@ static int mode(void)
 {
     if (R.force >= 0)
         return R.force;
+#if defined(RL_NO_DEBUG_STUB)
+    return 1;
+#else
     static int cache = -1;
     static int8_t is_ab = -1;
-    return nvn_flag("RELIFT_NVN_RECORDER", &cache, &is_ab);
+    return nvn_flag_on("RELIFT_NVN_RECORDER", &cache, &is_ab);
+#endif
 }
 
 /**
