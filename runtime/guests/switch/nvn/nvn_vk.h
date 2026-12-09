@@ -1483,6 +1483,20 @@ uint64_t nvn_untile_moves(void);
  * next shows it.
  */
 bool nvn_vk_sync_uniforms(replay *r);
+/** @brief Marks a uniform update of the recording batch (nvnCommandBufferUpdateUniformBuffer on the GPU): its range,
+ * and its bytes for nvn_vk_uniform_view. */
+void nvn_vk_mark_uniform_update(uint64_t guest, uint64_t size, const void *data);
+/**
+ * @brief Guest bytes [guest, guest + size) as the work recorded so far leaves them, for a CPU copy of uniform data: the
+ * batch's uniform updates are laid over guest memory in scratch (size bytes) when RELIFT_NVN_UB_OVERLAY is on and
+ * nothing else in the batch writes the range, else the batch is submitted and waited for as nvn_vk_sync_uniforms does.
+ * wait: the range's earlier writers are waited for too (nvn_vk_reading_guest). NULL when the device failed.
+ */
+const uint8_t *nvn_vk_uniform_view(replay *r, uint64_t guest, uint64_t size, bool wait, uint8_t *scratch);
+/** @brief Tests: RELIFT_NVN_UB_OVERLAY as mode (0 off, 1 on, 2 check; -1 the environment's). */
+void nvn_vk_ub_overlay_force(int mode);
+/** @brief Since the start: views laid over, check differences, views that submitted, views a wait submitted. */
+void nvn_vk_ub_overlay_counts(uint64_t out[4]);
 /**
  * @brief Runs stage(r, arg), which puts one command's data into the batch
  * being recorded (uploads, descriptor sets), before the command records
