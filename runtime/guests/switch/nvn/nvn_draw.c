@@ -785,22 +785,25 @@ static bool layouts(void)
     return true;
 }
 
-/** @brief Makes batch slot i's descriptor pool, the first time the slot is used. */
-static bool slot_pool(uint32_t i)
+bool nvn_draw_set_pool_new(VkDescriptorPool *out)
 {
-    if (d.pools[i])
-        return true;
     VkDescriptorPoolSize ps[2] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, SET_POOL_SETS * 8 },
                                    { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, SET_POOL_SETS / 2 * NVN_STORAGE_SLOTS * NVN_STAGES } };
     VkDescriptorPoolCreateInfo pci = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
                                        .maxSets = SET_POOL_SETS,
                                        .poolSizeCount = 2,
                                        .pPoolSizes = ps };
-    if (VK(vkCreateDescriptorPool)(g.dev, &pci, NULL, &d.pools[i]) != VK_SUCCESS) {
-        d.pools[i] = NULL;
+    if (VK(vkCreateDescriptorPool)(g.dev, &pci, NULL, out) != VK_SUCCESS) {
+        *out = NULL;
         return false;
     }
     return true;
+}
+
+/** @brief Makes batch slot i's descriptor pool, the first time the slot is used. */
+static bool slot_pool(uint32_t i)
+{
+    return d.pools[i] || nvn_draw_set_pool_new(&d.pools[i]);
 }
 
 /** @brief Makes batch slot i's mesh status buffer, the first time the slot is used. */
@@ -925,6 +928,7 @@ void nvn_draw_reset(uint32_t slot)
         mesh_flushed(slot);
     if (d.pools[slot])
         VK(vkResetDescriptorPool)(g.dev, d.pools[slot], 0);
+    nvn_rec_sets_reset(slot);
 }
 
 bool nvn_draw_slot_ready(uint32_t slot)
@@ -2007,6 +2011,20 @@ static int constant_sets(replay *r, const VkDescriptorSetLayout *layouts_in, VkW
         return RL_OK;
     }
     set_stat[3]++;
+    /* RELIFT_NVN_SPLIT: the recorder allocates and writes the sets; the batch binds the virtual sets it gives. */
+    int vs = nvn_rec_sets(d.slot, layouts_in, n, wr, which, sets);
+    if (vs == NVN_REC_SETS_FULL) {
+        if (!nvn_vk_flush(r))
+            return nvn_vk_stop(r, "cannot allocate descriptor sets");
+        return RL_OK;
+    }
+    if (vs == NVN_REC_SETS_FAILED)
+        return nvn_vk_stop(r, "the command recorder could not allocate a draw's descriptor sets");
+    if (vs == NVN_REC_SETS_OK) {
+        sets_made += 2;
+        set_writes += n;
+        goto keep;
+    }
     VkDescriptorSetAllocateInfo ai = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
                                        .descriptorPool = d.pool,
                                        .descriptorSetCount = 2,
@@ -2023,6 +2041,7 @@ static int constant_sets(replay *r, const VkDescriptorSetLayout *layouts_in, VkW
     set_writes += n;
     if (n)
         VK(vkUpdateDescriptorSets)(g.dev, n, wr, 0, NULL);
+keep:;
     uint64_t *copy = realloc(e->key, (size_t)(n ? n : 1) * KEY_WORDS * sizeof key[0]);
     if (copy) {
         memcpy(copy, key, (size_t)n * KEY_WORDS * sizeof key[0]);

@@ -614,3 +614,189 @@ TEST(nvn_recorder_hands_the_batch_back_before_an_external_capture)
     nvn_rec_test_mode(-1, true);
     g.fns = saved;
 }
+
+
+/* ---- RELIFT_NVN_SPLIT: a draw's descriptor sets made on the recorder ---- */
+
+/** @brief The stand-in driver's sets: each set's written buffer offset, what the bound set 0 holds, what draws saw. */
+static struct {
+    uint64_t next_set, next_pool, pool_used[64], content[8192];
+    uint64_t bound, seen[4096];
+    uint32_t draws, virt, allocs, pools, resets, fails;
+} ds;
+
+static VkResult f_create_pool(VkDevice dev, const VkDescriptorPoolCreateInfo *ci, const VkAllocationCallbacks *a, VkDescriptorPool *out)
+{
+    (void)dev, (void)ci, (void)a;
+    *out = (VkDescriptorPool)(uintptr_t)(0x9000 + ++ds.next_pool);
+    ds.pools++;
+    return VK_SUCCESS;
+}
+static VkResult f_reset_pool(VkDevice dev, VkDescriptorPool p, VkDescriptorPoolResetFlags f)
+{
+    (void)dev, (void)f;
+    ds.pool_used[((uintptr_t)p - 0x9000) % 64] = 0;
+    ds.resets++;
+    return VK_SUCCESS;
+}
+/** @brief Each stand-in pool holds 300 sets, so a batch of 500 draws needs a second pool. */
+static VkResult f_alloc_sets(VkDevice dev, const VkDescriptorSetAllocateInfo *ai, VkDescriptorSet *out)
+{
+    (void)dev;
+    uint64_t *used = &ds.pool_used[((uintptr_t)ai->descriptorPool - 0x9000) % 64];
+    if (*used + ai->descriptorSetCount > 300) {
+        ds.fails++;
+        return VK_ERROR_OUT_OF_POOL_MEMORY;
+    }
+    *used += ai->descriptorSetCount;
+    note(40);
+    mix(ai->pSetLayouts, ai->descriptorSetCount * sizeof *ai->pSetLayouts);
+    for (uint32_t i = 0; i < ai->descriptorSetCount; i++)
+        out[i] = (VkDescriptorSet)(uintptr_t)(0x100000 + (++ds.next_set % 8192));
+    ds.allocs++;
+    return VK_SUCCESS;
+}
+static void f_update_sets(VkDevice dev, uint32_t n, const VkWriteDescriptorSet *w, uint32_t nc, const VkCopyDescriptorSet *c)
+{
+    f_update(dev, n, w, nc, c);
+    for (uint32_t i = 0; i < n; i++)
+        if (w[i].dstBinding == 0)
+            ds.content[((uintptr_t)w[i].dstSet - 0x100000) % 8192] = w[i].pBufferInfo->offset;
+}
+static void f_bind_sets2(VkCommandBuffer cb, VkPipelineBindPoint at, VkPipelineLayout l, uint32_t first, uint32_t n,
+                         const VkDescriptorSet *sets, uint32_t nd, const uint32_t *dyn)
+{
+    f_bind_sets(cb, at, l, first, n, sets, nd, dyn);
+    for (uint32_t i = 0; i < n; i++)
+        ds.virt += ((uint64_t)(uintptr_t)sets[i] >> 48) == 0xfff5u;
+    if (first == 0 && n)
+        ds.bound = ds.content[((uintptr_t)sets[0] - 0x100000) % 8192];
+}
+static void f_draw2(VkCommandBuffer cb, uint32_t a, uint32_t b, uint32_t c, uint32_t d)
+{
+    f_draw(cb, a, b, c, d);
+    if (ds.draws < 4096)
+        ds.seen[ds.draws] = ds.bound;
+    ds.draws++;
+}
+
+/**
+ * @brief Batches of draws as constant_sets and draw() make them: each draw's sets are new (their set 0 written with
+ * the draw's own offset), or, every third draw, the sets of two draws before bound again (a memo hit); then the bind
+ * and the draw. With split, the sets come from the recorder (nvn_rec_sets) and the batch binds virtual sets.
+ */
+static void split_scene(bool split, uint32_t batches, uint32_t draws, uint64_t *expect)
+{
+    static const VkDescriptorSetLayout lay[2] = { (VkDescriptorSetLayout)(uintptr_t)0x41, (VkDescriptorSetLayout)(uintptr_t)0x42 };
+    VkDescriptorPool pool = NULL;
+    if (!split)
+        f_create_pool(NULL, NULL, NULL, &pool);
+    uint32_t k = 0;
+    for (uint32_t b = 0; b < batches; b++) {
+        VkCommandBuffer cb = (VkCommandBuffer)H(0x77 + b % 2);
+        VkCommandBufferBeginInfo bi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+        /* the slot is used again: its pools are reset as wait_slot does through nvn_draw_reset */
+        if (split)
+            nvn_rec_sets_reset(b % 2);
+        else
+            f_reset_pool(NULL, pool, 0);
+        VK(vkResetCommandBuffer)(cb, 0);
+        VK(vkBeginCommandBuffer)(cb, &bi);
+        nvn_rec_start(cb);
+        VkDescriptorSet keep[4096][2];
+        for (uint32_t i = 0; i < draws; i++, k++) {
+            VkDescriptorSet sets[3] = { NULL, NULL, (VkDescriptorSet)H(0x600) };
+            if (i % 3 == 2) {
+                sets[0] = keep[i - 2][0], sets[1] = keep[i - 2][1];
+                expect[k] = expect[k - 2];
+            } else {
+                VkDescriptorBufferInfo bufs[3] = { { (VkBuffer)H(0x1200), k * 256ull, 256 },
+                                                   { (VkBuffer)H(0x1201), k * 16ull, 64 },
+                                                   { (VkBuffer)H(0x1202), 0, VK_WHOLE_SIZE } };
+                VkWriteDescriptorSet wr[3];
+                uint8_t which[3] = { 0, 1, 1 };
+                for (int w = 0; w < 3; w++)
+                    wr[w] = (VkWriteDescriptorSet){ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                                                    .dstBinding = (uint32_t)w,
+                                                    .descriptorCount = 1,
+                                                    .descriptorType = w == 2 ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
+                                                                             : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                                                    .pBufferInfo = &bufs[w] };
+                expect[k] = k * 256ull;
+                if (split) {
+                    CHECK_EQ(nvn_rec_sets(b % 2, lay, 3, wr, which, sets), NVN_REC_SETS_OK);
+                } else {
+                    VkDescriptorSetAllocateInfo ai = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+                                                       .descriptorPool = pool, .descriptorSetCount = 2, .pSetLayouts = lay };
+                    /* the stand-in pool is full: a second pool, as the recorder's chain takes one */
+                    if (VK(vkAllocateDescriptorSets)(NULL, &ai, sets) != VK_SUCCESS) {
+                        f_create_pool(NULL, NULL, NULL, &pool);
+                        ai.descriptorPool = pool;
+                        CHECK_EQ(VK(vkAllocateDescriptorSets)(NULL, &ai, sets), VK_SUCCESS);
+                    }
+                    for (int w = 0; w < 3; w++)
+                        wr[w].dstSet = sets[which[w]];
+                    VK(vkUpdateDescriptorSets)(NULL, 3, wr, 0, NULL);
+                }
+            }
+            keep[i][0] = sets[0], keep[i][1] = sets[1];
+            VK(vkCmdBindDescriptorSets)(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, (VkPipelineLayout)H(0x700), 0, 3, sets, 0, NULL);
+            VK(vkCmdDraw)(cb, 3, 1, k, 0);
+        }
+        VK(vkEndCommandBuffer)(cb);
+    }
+}
+
+static void split_run(int split, int rec, uint64_t *h, uint64_t *expect)
+{
+    memset(&drv, 0, sizeof drv);
+    memset(&ds, 0, sizeof ds);
+    drv.h = 0xcbf29ce484222325ull;
+    drv.main = pthread_self();
+    nvn_rec_test_mode(rec, true);
+    nvn_rec_split_test_mode(split);
+    split_scene(split > 0, 4, 500, expect);
+    *h = drv.h;
+    nvn_rec_split_test_mode(-1);
+    nvn_rec_test_mode(-1, true);
+}
+
+TEST(nvn_split_sets_made_on_the_recorder_reach_each_draw_in_order)
+{
+    vkf_fns saved = g.fns;
+    install();
+    SET(vkCreateDescriptorPool, f_create_pool);
+    SET(vkResetDescriptorPool, f_reset_pool);
+    SET(vkAllocateDescriptorSets, f_alloc_sets);
+    SET(vkUpdateDescriptorSets, f_update_sets);
+    SET(vkCmdBindDescriptorSets, f_bind_sets2);
+    SET(vkCmdDraw, f_draw2);
+    static uint64_t e_off[2000], e_on[2000], e_chk[2000];
+    uint64_t h_off, h_on, h_chk;
+    uint64_t made0 = nvn_rec_sets_made();
+    split_run(0, 0, &h_off, e_off);
+    uint32_t draws_off = ds.draws;
+    split_run(1, 1, &h_on, e_on);
+    uint32_t draws_on = ds.draws, virt_on = ds.virt, pools_on = ds.pools, fails_on = ds.fails;
+    /* every draw bound the set written with its own offset, or the one of two draws before (rebound) */
+    for (uint32_t i = 0; i < draws_on && i < 2000; i++)
+        CHECK_EQ(ds.seen[i], e_on[i]);
+    split_run(1, 2, &h_chk, e_chk);
+    uint32_t virt_chk = ds.virt;
+    nvn_rec_stats st;
+    nvn_rec_stats_get(&st);
+    g.fns = saved;
+    CHECK_EQ(draws_off, 2000u);
+    CHECK_EQ(draws_on, 2000u);
+    /* the driver got no virtual set, and the same allocations, writes, binds and draws in the same order */
+    CHECK_EQ(virt_on, 0u);
+    CHECK_EQ(virt_chk, 0u);
+    CHECK_EQ(h_on, h_off);
+    CHECK_EQ(h_chk, h_off);
+    /* 2/3 of the draws made sets on the recorder (two runs of 4 batches of 334); a batch's 334 allocations take
+     * three 150-allocation pools per slot, kept and reset when the slot is used again */
+    CHECK_EQ(nvn_rec_sets_made() - made0, 2u * 4u * 334u);
+    CHECK(fails_on > 0);
+    CHECK_EQ(pools_on, 6u);
+    CHECK_EQ(st.mismatches, 0u);
+}

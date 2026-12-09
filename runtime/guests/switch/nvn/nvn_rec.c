@@ -106,6 +106,41 @@ static struct {
 
 uint32_t nvn_rec_busy;
 
+/**
+ * @brief Per-draw descriptor sets made on the recorder (RELIFT_NVN_SPLIT, the render split's first stage, see
+ * .work/design/render-split.md). The replay keeps deciding which sets a draw needs (constant_sets' memo); on a miss it
+ * hands the recorder one record with the two layouts and the writes, and binds two virtual sets: VSET_TAG with the
+ * set's number in the batch. The recorder allocates the real sets from its own pools for the batch's slot, writes
+ * them, and notes them in map; each vkCmdBindDescriptorSets it makes swaps a virtual set for its real one. The device
+ * sees the same allocations, writes and binds in the same order as before; only the pool that holds the sets differs.
+ * A virtual set is valid for its batch only, as the memo's sets are (it is keyed by g.flushes).
+ */
+#define VSET_TAG 0xfff5000000000000ull
+#define VSET_CAP (1u << 15)
+/** @brief The most writes one record holds (constant_sets makes at most (14+4+16)*8 = 272). */
+#define VSET_MAXW 320u
+#define VSET_POOLS 64u
+static struct {
+    /** @brief The real set of each virtual set of the batch: the recorder writes it, the replay reads it drained. */
+    VkDescriptorSet map[VSET_CAP];
+    /** @brief The replay's: virtual sets handed out in the batch. */
+    uint32_t next;
+    /** @brief This batch's sets are made on the recorder (read when it begins). */
+    bool on;
+    /** @brief The recorder could not allocate sets (it logged why); the replay stops at its next set. */
+    int failed;
+    /** @brief Each slot's pools, used in turn as one fills; reset when the slot is next used. */
+    struct {
+        VkDescriptorPool p[VSET_POOLS];
+        uint32_t n, cur;
+    } pools[NVN_SLOTS];
+    /** @brief Records handed on (the replay's) and pools made (the recorder's). */
+    uint64_t made, pools_made;
+    int force;
+} V = { .force = -1 };
+
+static int split_mode(void);
+
 /** @brief The thread started a batch with the recorder (the replay thread); it stays a recording thread. */
 static __thread bool t_owner;
 
@@ -334,6 +369,8 @@ void nvn_rec_start(VkCommandBuffer cb)
 {
     if (nvn_rec_busy)
         stop();
+    V.on = false;
+    V.next = 0;
     nvn_rec_init();
     int m = mode();
     if (m <= 0)
@@ -371,6 +408,7 @@ void nvn_rec_start(VkCommandBuffer cb)
     R.h_enc = R.h_run = 0xcbf29ce484222325ull;
     R.n_enc = R.n_run = 0;
     R.st.batches++;
+    V.on = split_mode() > 0;
     nvn_ab_engaged++;
     __atomic_store_n(&nvn_rec_busy, 1, __ATOMIC_RELAXED);
 }
@@ -723,6 +761,28 @@ static size_t e_vkCmdBindDescriptorSets(uint8_t *w, VkCommandBuffer cb, VkPipeli
     put(&w, dyn, nd * sizeof *dyn);
     return (size_t)(w - s);
 }
+/** @brief The real set of a virtual one (V), or s itself. */
+static inline VkDescriptorSet vset_real(VkDescriptorSet s)
+{
+    uint64_t v = (uint64_t)(uintptr_t)s;
+    return (v & 0xffff000000000000ull) == VSET_TAG ? V.map[v & (VSET_CAP - 1u)] : s;
+}
+
+/** @brief sets with each virtual set swapped for its real one, in tmp (of 16) when any is; else sets. */
+static const VkDescriptorSet *vset_reals(const VkDescriptorSet *sets, uint32_t n, VkDescriptorSet *tmp)
+{
+    if (n > 16)
+        return sets;
+    bool any = false;
+    for (uint32_t i = 0; i < n; i++)
+        any |= ((uint64_t)(uintptr_t)sets[i] & 0xffff000000000000ull) == VSET_TAG;
+    if (!any)
+        return sets;
+    for (uint32_t i = 0; i < n; i++)
+        tmp[i] = vset_real(sets[i]);
+    return tmp;
+}
+
 static void x_vkCmdBindDescriptorSets(const void *p)
 {
     const uint8_t *r = p;
@@ -732,7 +792,9 @@ static void x_vkCmdBindDescriptorSets(const void *p)
     if (R.check)
         run_hash(VKG_vkCmdBindDescriptorSets, R.chk,
                  e_vkCmdBindDescriptorSets(R.chk, a->cb, a->at, a->layout, a->first, a->n, sets, a->nd, dyn));
-    FN(vkCmdBindDescriptorSets)(a->cb, a->at, a->layout, a->first, a->n, sets, a->nd, a->nd ? dyn : NULL);
+    VkDescriptorSet tmp[16];
+    FN(vkCmdBindDescriptorSets)(a->cb, a->at, a->layout, a->first, a->n, vset_reals(sets, a->n, tmp), a->nd,
+                                a->nd ? dyn : NULL);
 }
 static void t_vkCmdBindDescriptorSets(VkCommandBuffer cb, VkPipelineBindPoint at,
                                                             VkPipelineLayout layout, uint32_t first, uint32_t n,
@@ -740,8 +802,12 @@ static void t_vkCmdBindDescriptorSets(VkCommandBuffer cb, VkPipelineBindPoint at
                                                             const uint32_t *dyn)
 {
     uint8_t *w = take(cb, sizeof(A_vkCmdBindDescriptorSets) + A8(n * sizeof *sets) + A8(nd * sizeof *dyn), true);
-    if (!w)
-        { FN(vkCmdBindDescriptorSets)(cb, at, layout, first, n, sets, nd, dyn); return; }
+    if (!w) {
+        /* made at once after a drain (take drained): the map holds every virtual set handed on before */
+        VkDescriptorSet tmp[16];
+        FN(vkCmdBindDescriptorSets)(cb, at, layout, first, n, vset_reals(sets, n, tmp), nd, dyn);
+        return;
+    }
     give(VKG_vkCmdBindDescriptorSets, x_vkCmdBindDescriptorSets, w,
          e_vkCmdBindDescriptorSets(w, cb, at, layout, first, n, sets, nd, dyn));
 }
@@ -1222,6 +1288,145 @@ static void t_update(VkDevice dev, uint32_t n, const VkWriteDescriptorSet *wr, u
     give(VKG_vkUpdateDescriptorSets, x_update, w, e_update(w, dev, n, wr));
 }
 
+/* ---- Per-draw descriptor sets made on the recorder (V above). ---- */
+
+typedef struct {
+    uint32_t slot, n, id;
+    uint32_t pad;
+    VkDescriptorSetLayout layouts[2];
+} A_sets;
+
+static size_t e_sets(uint8_t *w, uint32_t slot, uint32_t id, const VkDescriptorSetLayout layouts[2], uint32_t n,
+                     const VkWriteDescriptorSet *wr, const uint8_t *which)
+{
+    uint8_t *s = w;
+    A_sets *a = put(&w, &(A_sets){ 0 }, sizeof *a);
+    a->slot = slot, a->n = n, a->id = id;
+    a->layouts[0] = layouts[0], a->layouts[1] = layouts[1];
+    VkWriteDescriptorSet *c = put(&w, wr, n * sizeof *wr);
+    canon(c, n, sizeof *c, 0);
+    VkDescriptorBufferInfo *bi = (VkDescriptorBufferInfo *)(void *)w;
+    memset(w, 0, A8(n * sizeof *bi));
+    w += A8(n * sizeof *bi);
+    for (uint32_t i = 0; i < n; i++) {
+        bi[i] = *wr[i].pBufferInfo;
+        c[i].pBufferInfo = NULL;
+        c[i].pImageInfo = NULL;
+        c[i].pTexelBufferView = NULL;
+        c[i].dstSet = (VkDescriptorSet)(uintptr_t)which[i];
+    }
+    return (size_t)(w - s);
+}
+
+/** @brief The recorder: a pool of the slot with room, made when none is left. */
+static bool vset_alloc(uint32_t slot, const VkDescriptorSetLayout layouts[2], VkDescriptorSet out[2])
+{
+    VkDescriptorSetAllocateInfo ai = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+                                       .descriptorSetCount = 2,
+                                       .pSetLayouts = layouts };
+    for (;;) {
+        uint32_t c = V.pools[slot].cur;
+        if (c >= VSET_POOLS)
+            return false;
+        if (c == V.pools[slot].n) {
+            if (!nvn_draw_set_pool_new(&V.pools[slot].p[c]))
+                return false;
+            V.pools[slot].n++;
+            __atomic_fetch_add(&V.pools_made, 1, __ATOMIC_RELAXED);
+        }
+        ai.descriptorPool = V.pools[slot].p[c];
+        if (FN(vkAllocateDescriptorSets)(g.dev, &ai, out) == VK_SUCCESS)
+            return true;
+        V.pools[slot].cur++;
+    }
+}
+
+static void x_sets(const void *p)
+{
+    const uint8_t *r = p;
+    const A_sets *a = get(&r, sizeof *a);
+    const VkWriteDescriptorSet *c = get(&r, a->n * sizeof *c);
+    const VkDescriptorBufferInfo *bi = get(&r, a->n * sizeof *bi);
+    run_hash(VKG_vkAllocateDescriptorSets, p, (size_t)(r - (const uint8_t *)p));
+    VkDescriptorSet s[2];
+    if (!vset_alloc(a->slot, a->layouts, s)) {
+        if (!__atomic_exchange_n(&V.failed, 1, __ATOMIC_RELEASE))
+            rl_log(RL_LOG_ERROR, "nvn", "the recorder could not allocate a draw's descriptor sets (%u pools)",
+                   V.pools[a->slot].n);
+        V.map[a->id] = V.map[a->id + 1] = NULL;
+        return;
+    }
+    V.map[a->id] = s[0];
+    V.map[a->id + 1] = s[1];
+    VkWriteDescriptorSet wr[VSET_MAXW];
+    for (uint32_t i = 0; i < a->n; i++) {
+        wr[i] = c[i];
+        wr[i].dstSet = s[(uintptr_t)c[i].dstSet ? 1 : 0];
+        wr[i].pBufferInfo = &bi[i];
+    }
+    if (a->n)
+        FN(vkUpdateDescriptorSets)(g.dev, a->n, wr, 0, NULL);
+}
+
+static int split_mode(void)
+{
+#if defined(RL_NO_DEBUG_STUB) || UINTPTR_MAX != UINT64_MAX
+    return 0; /* off in player packages until it is proven; needs 64-bit handles for the virtual sets */
+#else
+    if (V.force >= 0)
+        return V.force;
+    static int cache = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_SPLIT", &cache, &is_ab);
+#endif
+}
+
+void nvn_rec_split_test_mode(int on)
+{
+    /* a test's stand-in pools are forgotten, not reset, so a later batch on a real device makes its own */
+    V.force = on;
+    memset(V.pools, 0, sizeof V.pools);
+}
+
+int nvn_rec_sets(uint32_t slot, const VkDescriptorSetLayout layouts[2], uint32_t n, const VkWriteDescriptorSet *wr,
+                 const uint8_t *which, VkDescriptorSet out[2])
+{
+    if (!V.on || !__atomic_load_n(&nvn_rec_busy, __ATOMIC_RELAXED) || !producer() || n > VSET_MAXW ||
+        slot >= NVN_SLOTS)
+        return NVN_REC_SETS_NO;
+    if (__atomic_load_n(&V.failed, __ATOMIC_ACQUIRE))
+        return NVN_REC_SETS_FAILED;
+    if (V.next + 2 > VSET_CAP)
+        return NVN_REC_SETS_FULL;
+    for (uint32_t i = 0; i < n; i++)
+        if (wr[i].pNext || write_kind(wr[i].descriptorType) != 2 || wr[i].descriptorCount != 1)
+            return NVN_REC_SETS_NO;
+    size_t size = sizeof(A_sets) + A8(n * sizeof *wr) + A8(n * sizeof(VkDescriptorBufferInfo));
+    uint8_t *w = take(R.cb, size, true);
+    if (!w)
+        return NVN_REC_SETS_NO;
+    uint32_t id = V.next;
+    V.next += 2;
+    V.made++;
+    give(VKG_vkAllocateDescriptorSets, x_sets, w, e_sets(w, slot, id, layouts, n, wr, which));
+    out[0] = (VkDescriptorSet)(uintptr_t)(VSET_TAG | id);
+    out[1] = (VkDescriptorSet)(uintptr_t)(VSET_TAG | (id + 1));
+    return NVN_REC_SETS_OK;
+}
+
+void nvn_rec_sets_reset(uint32_t slot)
+{
+    /* The slot's batch finished and was drained at its end (its submit drains), so the recorder is past every
+     * record naming these pools; it only touches the pools of the batch being recorded, in another slot. */
+    if (slot >= NVN_SLOTS)
+        return;
+    for (uint32_t i = 0; i < V.pools[slot].n && i <= V.pools[slot].cur; i++)
+        FN(vkResetDescriptorPool)(g.dev, V.pools[slot].p[i], 0);
+    V.pools[slot].cur = 0;
+}
+
+uint64_t nvn_rec_sets_made(void) { return V.made; }
+
 /* The extension commands the layer calls through g's own pointers. Their ids are numbers past VKG_COUNT. */
 enum {
     X_BEGIN_COND = VKG_COUNT,
@@ -1608,11 +1813,15 @@ void nvn_rec_report(uint64_t presents)
             break;
     }
     memcpy(last_by, drain_by, sizeof last_by);
+    static uint64_t last_sets, last_pools;
+    uint64_t pm = __atomic_load_n(&V.pools_made, __ATOMIC_RELAXED);
+    uint64_t sets = V.made - last_sets, pools = pm - last_pools;
+    last_sets = V.made, last_pools = pm;
     rl_log(RL_LOG_INFO, "nvn",
            "recorder per present: %.1f batches, %.0f calls handed on, %.1f made at once, %.1f drains (%s), %.1f waits; "
-           "%llu check mismatches",
+           "%llu check mismatches; split: %.1f draws' sets made on the recorder, %llu pools made",
            (double)d.batches / 300, (double)d.calls / 300, (double)d.direct / 300, (double)d.drains / 300, top,
-           (double)d.waits / 300, (unsigned long long)d.mismatches);
+           (double)d.waits / 300, (unsigned long long)d.mismatches, (double)sets / 300, (unsigned long long)pools);
 }
 
 void nvn_rec_test_mode(int mode, bool ring)
