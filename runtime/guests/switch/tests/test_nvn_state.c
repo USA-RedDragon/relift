@@ -24,6 +24,7 @@
 #include <unistd.h>
 #include <sys/wait.h>
 #include <stdlib.h>
+#include <ftw.h>
 #include <pthread.h>
 #include <time.h>
 
@@ -453,6 +454,14 @@ static uint32_t count_in_file(const char *path, const char *needle)
     return k;
 }
 
+static int remove_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
+{
+    (void)st;
+    (void)flag;
+    (void)ftw;
+    return remove(path);
+}
+
 /** With a frame trace on, the replay notes every command it reaches in the order file, through the direct pump too. */
 TEST(nvn_a_traced_replay_notes_every_command_in_the_order_file)
 {
@@ -486,9 +495,7 @@ TEST(nvn_a_traced_replay_notes_every_command_in_the_order_file)
     CHECK_EQ(count_in_file(path, "\"name\":\"nvnCommandBufferClearBuffer\""), 1u);
     CHECK_EQ(count_in_file(path, "\"pos\":2,"), 1u);
     unsetenv("RELIFT_NVN_TRACE");
-    char rm[800];
-    snprintf(rm, sizeof rm, "rm -rf '%s'", dir);
-    CHECK_EQ(system(rm), 0);
+    CHECK_EQ(nftw(dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS), 0);
 }
 
 /** @brief Records into cb a wait for an event's value to equal value, or a signal writing it (the event is set later). */
