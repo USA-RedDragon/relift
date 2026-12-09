@@ -23,11 +23,23 @@ esac
 # no debug info, which is a large share of a cold compile.
 profile=(CARGO_PROFILE_NDSTIMING_INHERITS=dev CARGO_PROFILE_NDSTIMING_OPT_LEVEL=2 CARGO_PROFILE_NDSTIMING_DEBUG=0)
 
+# The crates of the other guests' CPUs, GPUs and fonts only have to link: the
+# relift that lifts the DS ROM never runs them, so they build at opt-level 0.
+# relift-cpu-mips alone took 162 s at opt-level 2, the tail of a cold 4-core
+# build that nothing else could overlap.
+unused=(relift-cpu-mips relift-cpu-arm64 relift-cpu-ppc relift-cpu-x86-t64-shared
+  relift-cpu-x86-t32-shared relift-gpu-nv relift-gpu-sm86
+  write-fonts read-fonts skera skrifa)
+cfg=()
+for c in "${unused[@]}"; do
+  cfg+=(--config "profile.ndstiming.package.$c.opt-level=0")
+done
+
 if [ "$part" = build ]; then
   out=${NDS_BUILD_DIR:-$CI_WORK/nds-build}
   rm -rf "$out"
   mkdir -p "$out"
-  exe=$(env "${profile[@]}" cargo test -p relift --locked --profile ndstiming --test e2e_nds_timing \
+  exe=$(env "${profile[@]}" cargo test -p relift --locked "${cfg[@]}" --profile ndstiming --test e2e_nds_timing \
     --no-run --message-format json |
     python3 -I -c 'import json, sys
 for line in sys.stdin:
@@ -35,7 +47,7 @@ for line in sys.stdin:
     if m.get("reason") == "compiler-artifact" and m.get("executable") and m["target"]["name"] == "e2e_nds_timing":
         print(m["executable"])')
   [ -n "$exe" ] || { echo "no e2e_nds_timing executable built" >&2; exit 1; }
-  env "${profile[@]}" cargo build -p relift --locked --profile ndstiming --bin relift
+  env "${profile[@]}" cargo build -p relift --locked "${cfg[@]}" --profile ndstiming --bin relift
   cp "$exe" "$out/e2e_nds_timing"
   cp "$ROOT/target/ndstiming/relift" "$out/relift"
   ls -l "$out"
@@ -79,5 +91,5 @@ if [ -n "${NDS_BUILD_DIR:-}" ]; then
   grep -Eq '^test result: ok\. [1-9][0-9]* passed' "$CI_WORK/nds-test.out"
 else
   env "${roms[@]}" "${profile[@]}" \
-    cargo test -p relift --locked --profile ndstiming --test e2e_nds_timing -- --nocapture "${filter[@]}"
+    cargo test -p relift --locked "${cfg[@]}" --profile ndstiming --test e2e_nds_timing -- --nocapture "${filter[@]}"
 fi
