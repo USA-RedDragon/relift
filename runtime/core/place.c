@@ -254,13 +254,16 @@ static void ensure_topology(void)
 #if defined(__linux__)
 static int self_tid(void) { return (int)syscall(SYS_gettid); }
 
-/** @brief Guest threads' ids and their run-queue wait at the last report. */
+/**
+ * @brief Guest threads' ids and their run-queue wait at the last report. No lock: a forked child inherits a mutex
+ * another thread held at the fork and its first thread then waits on it forever (a guest's signal thread did).
+ * A slot is claimed by n, its wait is written, and its tid is published last (0 until then).
+ */
 static struct {
-    pthread_mutex_t mu;
-    int tid[MAX_GUESTS];
+    _Atomic int tid[MAX_GUESTS];
     uint64_t last[MAX_GUESTS];
-    int n;
-} G = { .mu = PTHREAD_MUTEX_INITIALIZER };
+    atomic_int n;
+} G;
 
 /** @brief ns tid has waited runnable on a run queue (schedstat's second field); false when it is gone. */
 static bool run_wait(int tid, uint64_t *ns)
@@ -358,13 +361,12 @@ void rl_place_guest_thread(void)
     t_placed = true;
     ensure_topology();
 #if defined(__linux__)
-    pthread_mutex_lock(&G.mu);
-    if (G.n < MAX_GUESTS) {
-        G.tid[G.n] = self_tid();
-        run_wait(G.tid[G.n], &G.last[G.n]);
-        G.n++;
+    int slot = atomic_fetch_add(&G.n, 1);
+    if (slot < MAX_GUESTS) {
+        int tid = self_tid();
+        run_wait(tid, &G.last[slot]);
+        atomic_store(&G.tid[slot], tid);
     }
-    pthread_mutex_unlock(&G.mu);
     if (P.reserved < 0 || !atomic_load(&P.on))
         return;
     cpu_set_t m, keep, x;
@@ -450,14 +452,15 @@ static void report(uint64_t presents)
         R.render_wait = v;
     }
     int alive = 0;
-    pthread_mutex_lock(&G.mu);
-    for (int i = 0; i < G.n; i++)
-        if (run_wait(G.tid[i], &v)) {
+    int gn = atomic_load(&G.n);
+    for (int i = 0; i < gn && i < MAX_GUESTS; i++) {
+        int tid = atomic_load(&G.tid[i]);
+        if (tid && run_wait(tid, &v)) {
             gw += v - G.last[i];
             G.last[i] = v;
             alive++;
         }
-    pthread_mutex_unlock(&G.mu);
+    }
     if (n && R.applied >= 0)
         rl_log(RL_LOG_INFO, "place", "placement %s over %llu presents: runnable-not-running per present: render thread %.3f ms, "
                "guest threads %.3f ms (%d of them); %d threads moved; %d threads off the arm's placement now",
