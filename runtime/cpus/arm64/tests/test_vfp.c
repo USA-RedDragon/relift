@@ -59,8 +59,9 @@ static int check32(vec v, scal32 s, const char *name)
             /* An arm64 host computes in its own FPCR, the guest's while lifted code runs: the scalar reference too. */
             rl_host_set_fpcr(fpcrs[f]);
             uint32_t a[4], b[4], want[4], got[4];
-            for (int i = 0; i < 4; i++) {
+            for (int i = 0; i < 4; i++)
                 a[i] = pick32();
+            for (int i = 0; i < 4; i++) {
                 b[i] = k & 1 ? pick32() : a[(i + 1) & 3] ^ (uint32_t)(next() & 3);
                 want[i] = s(a[i], b[i], fpcrs[f], 0);
             }
@@ -85,8 +86,9 @@ static int check64(vec v, scal64 s, const char *name)
             /* An arm64 host computes in its own FPCR, the guest's while lifted code runs: the scalar reference too. */
             rl_host_set_fpcr(fpcrs[f]);
             uint64_t a[2], b[2], want[2], got[2];
-            for (int i = 0; i < 2; i++) {
+            for (int i = 0; i < 2; i++)
                 a[i] = pick64();
+            for (int i = 0; i < 2; i++) {
                 b[i] = k & 1 ? pick64() : a[i ^ 1] ^ (next() & 3);
                 want[i] = s(a[i], b[i], fpcrs[f], 0);
             }
