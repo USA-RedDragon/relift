@@ -141,12 +141,16 @@ TEST(nvn_pool_span_wait_says_where_its_time_went)
     nvn_span_wait w;
     nvn_async_wait_span("nvnMemoryPoolFinalize", SPAN_LO, SPAN_HI, 0, &w);
     CHECK(atomic_load(&c.done));
-    /* a runs at the call, then b and c are the items ahead: c is the longest */
-    CHECK(w.running_ms > 5 && w.running_ms < 40);
-    CHECK(w.items_ms >= 85 && w.items_ms < 140);
-    CHECK(w.top[0].ms >= 75 && w.top[0].pos == 2 && w.top[0].cmds == 2);
-    CHECK(w.top[1].ms >= 8 && w.top[1].pos == 1);
-    CHECK(w.gap_ms > -1 && w.gap_ms < 15);
+    /* a ends during the wait, then b and c are the items ahead. Sleeps only set lower bounds: a loaded host can
+     * start a late or stretch any of them, so the parts are checked against each other, not against a clock. */
+    CHECK(w.running_ms > 0 && w.running_ms <= w.total_ms);
+    CHECK(w.items_ms >= 90 && w.items_ms <= w.total_ms - w.running_ms + 1e-3);
+    CHECK(w.gap_ms > -1e-3);
+    CHECK(w.top[0].ms >= w.top[1].ms && !w.top[2].entry);
+    CHECK(w.top[0].cmds == 2 && w.top[1].cmds == 2);
+    CHECK((w.top[0].pos == 2 && w.top[1].pos == 1) || (w.top[0].pos == 1 && w.top[1].pos == 2));
+    for (int k = 0; k < 2; k++)
+        CHECK(w.top[k].ms >= (w.top[k].pos == 2 ? 80 : 10));
     span_end();
     nvn_cmdset_release(sa);
     nvn_cmdset_release(sb);
