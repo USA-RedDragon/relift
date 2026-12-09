@@ -185,6 +185,9 @@ typedef struct vimg {
     VkImageUsageFlags usage;
     /** @brief When the GPU last wrote it (a render target, copy or storage binding), from a running count. */
     uint64_t written;
+    /** @brief RELIFT_NVN_TRIM: the last sync_from of it found no newer image, at these stamps (nvn_vk.c sync_from). */
+    uint64_t nosrc_stamp, nosrc_moves, nosrc_alias, nosrc_since, nosrc_written;
+    bool nosrc_deferred;
     /** @brief The write-tracking stamp (nvn_watch_now) at its last GPU write: a guest CPU write after it supersedes it. */
     uint64_t gpu_wstamp;
     /** @brief The guest CPU wrote its storage after gpu_wstamp (nvn_vk.c cpu_superseded): its bytes are never written back. */

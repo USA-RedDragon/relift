@@ -8473,10 +8473,27 @@ static bool alias_fill(replay *r, vimg *v, const vimg *src)
     return ok;
 }
 
+/** @brief Counts the writes of v->written that take an older image's stamp (sync_from's tail), which g.write_stamp does not. */
+static uint64_t sync_moves;
+
+/** @brief Whether v's last sync_from found no source and nothing it read has changed since (RELIFT_NVN_TRIM). */
+static bool nosrc_still(const vimg *v, uint64_t since, bool deferred)
+{
+    return v->nosrc_stamp && v->nosrc_stamp == g.write_stamp && v->nosrc_moves == sync_moves &&
+           v->nosrc_alias == g.alias_epoch + 1 && v->alias_epoch == g.alias_epoch + 1 && v->nosrc_since == since &&
+           v->nosrc_deferred == deferred && v->nosrc_written == v->written;
+}
+
 static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
 {
     adbg.syncs++;
     adbg.syncs_deferred += deferred;
+    /* With RELIFT_NVN_TRIM a sync that found no newer image is not walked again until a stamp it read moves: every
+     * alias's written stamp is at most g.write_stamp and is raised only by a new stamp or by sync_moves. */
+    int trim = nvn_trim_mode();
+    bool still = trim && nosrc_still(v, since, deferred);
+    if (still && trim == 1)
+        return v;
     if (NVN_ATTR_ON())
         nvn_attr_mark("sync_from: enter");
     if (v->alias_epoch != g.alias_epoch + 1) {
@@ -8507,8 +8524,19 @@ static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
                 return NULL;
             if (NVN_ATTR_ON())
                 nvn_attr_mark("sync_from: tail fill");
+            if (!found && trim) {
+                v->nosrc_stamp = g.write_stamp;
+                v->nosrc_moves = sync_moves;
+                v->nosrc_alias = g.alias_epoch + 1;
+                v->nosrc_since = since;
+                v->nosrc_written = v->written;
+                v->nosrc_deferred = deferred;
+            }
             return v;
         }
+        if (still)
+            rl_log(RL_LOG_ERROR, "nvn", "RELIFT_NVN_TRIM=check: texture 0x%llx had no newer image, now one is found",
+                   (unsigned long long)v->storage);
         if (!found) {
             found = true;
             adbg.sync_found++;
@@ -8611,8 +8639,10 @@ static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
             }
         }
         since = src->written;
-        if (!deferred)
+        if (!deferred) {
             v->written = since;
+            sync_moves++;
+        }
     }
 }
 
