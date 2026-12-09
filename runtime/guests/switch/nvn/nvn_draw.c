@@ -304,7 +304,7 @@ static void store_ranges_note(replay *r, const nvn_module *m, const uint8_t *c0,
     const uint8_t *c1 = k->addr && k->size && !nvn_vk_pending_write(k->addr, k->size)
                             ? nvn_rd("c1 for store ranges", r->mem, k->addr, k->size)
                             : NULL;
-    uint32_t n = nvn_store_ranges(m, c0, NVN_BANK2_BYTES, c1, c1 ? k->size : 0, lo, hi, 16);
+    uint32_t n = nvn_store_ranges(m, c0, NVN_BANK2_BYTES, c1, c1 ? k->size : 0, NULL, lo, hi, 16);
     for (uint32_t i = 0; n != UINT32_MAX && i < n; i++) {
         if (!nvn_gpu_mapped(lo[i], hi[i] - lo[i])) {
             n = UINT32_MAX;
