@@ -1636,6 +1636,96 @@ RL_FP_BINOP(rl_fdiv64, rl_fp64_div, double, uint64_t, x / y, 1, RL_FZ_DIV, "fdiv
 
 #undef RL_FP_BINOP
 
+/*
+ * Vector FADD, FSUB and FMUL of a whole 128-bit register (.4S and .2D), as the lifter's arm64.vf* intrinsics: each lane
+ * is the scalar helper's result on that lane (rl_fadd32 and the rest), so the A64 semantics are the scalar ones. On an
+ * arm64 host the instruction itself, as the scalar helpers. On x86-64 in programs that do not
+ * hold the guest's flush mode in MXCSR: one packed host operation when every lane would take the scalar fast path
+ * there (FPCR zero or FZ alone, no lane's operands failing rl_fz_pre under FZ, no lane's result needing the fix-up of
+ * RL_FP_NEEDS_SLOW_), else the scalar helper on each lane. In programs that keep FPSR flags the packed operation raises
+ * the union of the host flags the lanes' scalar operations raise (MXCSR's flags are sticky), and a lane that leaves for
+ * the scalar helper raises its own again, as the scalar path does. Elsewhere the scalar helper on each lane.
+ */
+typedef float rl_vf32x4 __attribute__((vector_size(16)));
+typedef double rl_vf64x2 __attribute__((vector_size(16)));
+
+#if RL_FP_HOST_INSN
+#define RL_VFP_HOST(insn, r, x, y) __asm__ volatile(insn : "=w"(r) : "w"(x), "w"(y))
+#define RL_VFP_FAST 1
+#elif defined(__x86_64__) && !RL_FP_MXCSR
+#define RL_VFP_FAST 1
+#else
+#define RL_VFP_FAST 0
+#endif
+
+#define RL_VFP_BINOP(name, scal, T, V, U, n, expr, tiny, op, insn)                                   \
+    RL_FP_INLINE rl_u128 name(rl_u128 a, rl_u128 b, uint32_t fpcr)                                \
+    {                                                                                             \
+        U ua[n], ub[n], ur[n];                                                                    \
+        memcpy(ua, &a, 16);                                                                       \
+        memcpy(ub, &b, 16);                                                                       \
+        if (RL_FP_HOST_INSN) {                                                                    \
+            V x, y, r;                                                                            \
+            memcpy(&x, &a, 16);                                                                   \
+            memcpy(&y, &b, 16);                                                                   \
+            RL_VFP_HOST2_(insn, r, x, y);                                                         \
+            rl_u128 o;                                                                            \
+            memcpy(&o, &r, 16);                                                                   \
+            return o;                                                                             \
+        }                                                                                         \
+        if (RL_VFP_FAST && RL_LIKELY(rl_fp_fastz(fpcr, 0))) {                                     \
+            int pre = 0;                                                                          \
+            if (RL_FP_FZ_CHECK && (fpcr & RL_FPCR_FZ))                                            \
+                for (int i = 0; i < (n); i++)                                                     \
+                    pre |= rl_fz_pre(op, sizeof(U) * 8, ua[i], ub[i]);                            \
+            if (RL_LIKELY(!pre)) {                                                                \
+                V x, y, r;                                                                        \
+                memcpy(&x, &a, 16);                                                               \
+                memcpy(&y, &b, 16);                                                               \
+                r = (expr);                                                                       \
+                int slow_ = 0;                                                                    \
+                for (int i = 0; i < (n); i++) {                                                   \
+                    T ri_ = r[i];                                                                 \
+                    U ui_;                                                                        \
+                    memcpy(&ui_, &ri_, sizeof ui_);                                               \
+                    slow_ |= RL_FP_NEEDS_SLOW_(U, ui_, ri_, tiny);                                \
+                }                                                                                 \
+                if (RL_LIKELY(!slow_)) {                                                          \
+                    rl_u128 o;                                                                    \
+                    memcpy(&o, &r, 16);                                                           \
+                    RL_FP_OPAQUE(o);                                                              \
+                    return o;                                                                     \
+                }                                                                                 \
+            }                                                                                     \
+        }                                                                                         \
+        for (int i = 0; i < (n); i++)                                                             \
+            ur[i] = scal(ua[i], ub[i], fpcr, 0);                                                  \
+        rl_u128 o;                                                                                \
+        memcpy(&o, ur, 16);                                                                       \
+        return o;                                                                                 \
+    }
+
+#if RL_FP_HOST_INSN
+#define RL_VFP_HOST2_(insn, r, x, y) RL_VFP_HOST(insn, r, x, y)
+#else
+#define RL_VFP_HOST2_(insn, r, x, y) ((void)(x), (void)(y), (r) = (x))
+#endif
+
+/** @brief FADD .4S of a 128-bit register, inline fast path. */
+RL_VFP_BINOP(rl_vfadd32x4, rl_fadd32, float, rl_vf32x4, uint32_t, 4, x + y, 0, RL_FZ_ADD, "fadd %0.4s, %1.4s, %2.4s")
+/** @brief FSUB .4S, inline fast path. */
+RL_VFP_BINOP(rl_vfsub32x4, rl_fsub32, float, rl_vf32x4, uint32_t, 4, x - y, 0, RL_FZ_ADD, "fsub %0.4s, %1.4s, %2.4s")
+/** @brief FMUL .4S, inline fast path. */
+RL_VFP_BINOP(rl_vfmul32x4, rl_fmul32, float, rl_vf32x4, uint32_t, 4, x * y, 1, RL_FZ_MUL, "fmul %0.4s, %1.4s, %2.4s")
+/** @brief FADD .2D, inline fast path. */
+RL_VFP_BINOP(rl_vfadd64x2, rl_fadd64, double, rl_vf64x2, uint64_t, 2, x + y, 0, RL_FZ_ADD, "fadd %0.2d, %1.2d, %2.2d")
+/** @brief FSUB .2D, inline fast path. */
+RL_VFP_BINOP(rl_vfsub64x2, rl_fsub64, double, rl_vf64x2, uint64_t, 2, x - y, 0, RL_FZ_ADD, "fsub %0.2d, %1.2d, %2.2d")
+/** @brief FMUL .2D, inline fast path. */
+RL_VFP_BINOP(rl_vfmul64x2, rl_fmul64, double, rl_vf64x2, uint64_t, 2, x * y, 1, RL_FZ_MUL, "fmul %0.2d, %1.2d, %2.2d")
+
+#undef RL_VFP_BINOP
+
 /**
  * @brief FMADD/FMLA single, scalar or one lane, inline fast path: addend +
  * a * b with one rounding. The result can round up to the smallest normal,

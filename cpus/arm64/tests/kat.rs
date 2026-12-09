@@ -94,6 +94,8 @@ impl Intrinsics for Arm64Intrinsics {
                 self.host = 0;
                 Ok(0)
             }
+            // the value is not compared: a block with one is left to the emitted-C replay (fp_ops)
+            _ if relift_cpu_arm64::lift::native::VFP_NAMES.contains(&name) => Ok(0),
             _ => system::InterpIntrinsics.call(name, args),
         }
     }
@@ -141,9 +143,15 @@ fn replay(c: &Case, cpu: &Cpu) -> Run {
         },
         code: c.words.iter().flat_map(|w| w.to_le_bytes()).collect(),
     };
-    let fp_ops = blocks
-        .iter()
-        .any(|b| b.insts.iter().any(|i| matches!(i.op, Op::Fp(..))));
+    // Host floating point: the IR's FP operations and the vector FP intrinsics (abi.h rl_vf*), which the emitted-C
+    // replay runs.
+    let fp_ops = blocks.iter().any(|b| {
+        b.insts.iter().any(|i| match &i.op {
+            Op::Fp(..) => true,
+            Op::Intrinsic(c) => relift_cpu_arm64::lift::native::VFP_NAMES.contains(&c.name),
+            _ => false,
+        })
+    });
     let mut pc = CODE;
     for b in &blocks {
         if b.pc != pc {

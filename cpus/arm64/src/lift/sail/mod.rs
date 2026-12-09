@@ -182,7 +182,15 @@ pub fn lift_insn(insn: Insn, pc: u64, cpu: &Cpu) -> Result<Block, LiftError> {
                 b.guard(on, SLOW_FLAGS);
             }
             let mut st = St::new(*cpu);
-            let (r, fz_exact) = rt::fz_scope(flush, || f(insn.word, &mut b, &mut st));
+            let (r, fz_exact) = match (guard, crate::lift::native::vfp_intrinsic(&insn)) {
+                // A whole-register vector FADD, FSUB or FMUL, once the template has shown which guards it needs: one
+                // intrinsic whose lanes are the template's per-lane operations (abi.h rl_vf*), under the same guards.
+                (true, Some(name)) => {
+                    crate::lift::native::lift_vfp(&insn, name, &mut b);
+                    (Ok(()), fz)
+                }
+                _ => rt::fz_scope(flush, || f(insn.word, &mut b, &mut st)),
+            };
             r?;
             st.bti_check(&mut b, insn.word);
             let fp = st.assumes_default_fpcr();
