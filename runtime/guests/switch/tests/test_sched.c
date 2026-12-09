@@ -338,6 +338,88 @@ static hos_thread *thread_of(uint32_t h)
     return t;
 }
 
+TEST(unchanged_balancing_yield_can_use_cached_decision)
+{
+    setenv("RELIFT_SCHED_YIELD_CACHE", "1", 1);
+    uint64_t heap;
+    setup(&heap);
+    hos_sched_yield(-1);
+    bool cached = hos_sched_yield_cached(hos_current());
+    unsetenv("RELIFT_SCHED_YIELD_CACHE");
+    CHECK(cached);
+}
+
+TEST(balancing_yield_cache_is_invalidated_by_new_runnable_thread)
+{
+    setenv("RELIFT_SCHED_YIELD_CACHE", "1", 1);
+    uint64_t heap;
+    rl_ctx *c = setup(&heap);
+    uint32_t h = spawn(c, heap, F_FLAG, 0, 50, 0);
+    hos_sched_yield(-1);
+    bool before = hos_sched_yield_cached(hos_current());
+    uint32_t started = start(c, h);
+    bool after = hos_sched_yield_cached(hos_current());
+    uint32_t joined = join(c, heap, h);
+    unsetenv("RELIFT_SCHED_YIELD_CACHE");
+    CHECK(before);
+    CHECK_EQ(started, 0);
+    CHECK(!after);
+    CHECK_EQ(joined, 0);
+    CHECK_EQ(get(&S.flag[0]), 1);
+}
+
+TEST(balancing_yield_cache_is_invalidated_by_priority_change)
+{
+    setenv("RELIFT_SCHED_YIELD_CACHE", "1", 1);
+    uint64_t heap;
+    setup(&heap);
+    hos_thread *t = hos_current();
+    hos_sched_yield(-1);
+    bool before = hos_sched_yield_cached(t);
+    hos_lock();
+    hos_sched_set_prio(t, t->prio - 1);
+    hos_unlock();
+    bool after = hos_sched_yield_cached(t);
+    unsetenv("RELIFT_SCHED_YIELD_CACHE");
+    CHECK(before);
+    CHECK(!after);
+}
+
+TEST(balancing_yield_cache_is_invalidated_by_affinity_change)
+{
+    setenv("RELIFT_SCHED_YIELD_CACHE", "1", 1);
+    uint64_t heap;
+    setup(&heap);
+    hos_thread *t = hos_current();
+    hos_sched_yield(-1);
+    bool before = hos_sched_yield_cached(t);
+    hos_lock();
+    rl_result rc = hos_sched_set_affinity(t, 0, 3);
+    hos_unlock();
+    bool after = hos_sched_yield_cached(t);
+    unsetenv("RELIFT_SCHED_YIELD_CACHE");
+    CHECK(before);
+    CHECK_EQ(rc, KR_SUCCESS);
+    CHECK(!after);
+}
+
+TEST(balancing_yield_cache_is_invalidated_by_scheduler_hold)
+{
+    setenv("RELIFT_SCHED_YIELD_CACHE", "1", 1);
+    uint64_t heap;
+    setup(&heap);
+    hos_sched_yield(-1);
+    bool before = hos_sched_yield_cached(hos_current());
+    hos_lock();
+    hos_sched_hold();
+    bool after = hos_sched_yield_cached(hos_current());
+    hos_sched_unhold();
+    hos_unlock();
+    unsetenv("RELIFT_SCHED_YIELD_CACHE");
+    CHECK(before);
+    CHECK(!after);
+}
+
 TEST(equal_priority_threads_of_one_core_never_interleave)
 {
     uint64_t heap;
