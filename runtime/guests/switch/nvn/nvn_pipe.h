@@ -121,6 +121,14 @@ bool nvn_pipe_uses_libraries(void);
  * driver refuses.
  */
 VkPipeline nvn_pipe_graphics(const nvn_pipe_key *k);
+/** @brief k without what its counts leave unused, into out (at most sizeof *k bytes); returns the length. Two keys made
+ * from zeros are equal exactly when their packed forms are. */
+uint32_t nvn_pipe_pack(const nvn_pipe_key *k, uint8_t *out);
+/** @brief The key nvn_pipe_pack packed into pk, zeros past its counts. */
+void nvn_pipe_unpack(const uint8_t *pk, nvn_pipe_key *k);
+/** @brief nvn_pipe_graphics and nvn_pipe_record_graphics for the key packed into pk (len bytes), unpacking it only when
+ * a pipeline is made or the whole key is recorded. */
+VkPipeline nvn_pipe_graphics_packed(const uint8_t *pk, uint32_t len, const char *const keys[5]);
 
 /** @brief The VkResult of the calling thread's last pipeline the driver was asked to create (VK_SUCCESS before any). */
 int nvn_pipe_last_result(void);

@@ -71,6 +71,8 @@ bool nvn_draw_set_pool_new(VkDescriptorPool *out);
 struct nvn_pipe_key;
 /** @brief RELIFT_NVN_SPLIT_PIPE (dev only, off by default): draws leave their pipeline lookup to the recorder. */
 bool nvn_rec_split_pipe_on(void);
+/** @brief RELIFT_NVN_LEAN (dev, A/B): packed pipeline keys in the recorder's ring, the frame generation setting read once a present. */
+bool nvn_lean_on(void);
 /**
  * @brief Hands the recorder a draw's pipeline key and program keys: it looks the pipeline up (nvn_pipe_graphics),
  * notes it (nvn_pipe_record_graphics) and binds it on cb when it is not bound already. False when the batch is not

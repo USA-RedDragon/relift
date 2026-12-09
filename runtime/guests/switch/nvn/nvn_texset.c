@@ -18,6 +18,7 @@
  * partially bound), and the programs only read the ones their handles name.
  */
 #include "nvn_vk.h"
+#include "nvn_rec.h"
 #include "nvn_slots.h"
 
 #include <relift/frame.h>
@@ -1693,9 +1694,11 @@ uint64_t nvn_texset_bind_set_hits, nvn_texset_bind_set_calls;
  * texture object generation when a handle took its live texture object rather than its registration snapshot (else 0),
  * and per handle its id's registration serial and its slot's write serial after the binds.
  */
-#define FINE_SLOTS 1024u
+#define FINE_SLOTS 4096u
 typedef struct fine_set {
     const void *owner;
+    /** @brief The memo's call count when the set was last bound through this entry: a miss replaces the older of two. */
+    uint64_t used;
     uint32_t bank, n;
     uint64_t rare, texobj;
     uint32_t handle[BIND_SET_MAX], kind[BIND_SET_MAX], dim[BIND_SET_MAX], slot[BIND_SET_MAX];
@@ -1711,6 +1714,8 @@ static struct {
      * long way that were not kept, by why: a handle left without an image (unregistered, or its storage gone), a
      * slot or registration that moved during the binds, the rare key or texture object generation that moved. */
     uint64_t evicted, nk_null, nk_moved, nk_rare;
+    /** @brief calls before the last report (fine_n is cleared at each), so an entry's use stamps keep growing. */
+    uint64_t total;
 } fine_n;
 
 void nvn_texset_bind_set_report(double frames)
@@ -1725,7 +1730,9 @@ void nvn_texset_bind_set_report(double frames)
                fine_n.calls / frames, fine_n.hits / frames, fine_n.empty / frames, fine_n.rare / frames,
                fine_n.reg / frames, fine_n.slot / frames, fine_n.kept / frames, fine_n.evicted / frames,
                fine_n.nk_null / frames, fine_n.nk_moved / frames, fine_n.nk_rare / frames);
+    uint64_t total = fine_n.total + fine_n.calls;
     memset(&fine_n, 0, sizeof fine_n);
+    fine_n.total = total;
 }
 
 static int bind_set_fine(replay *r, const void *owner, uint32_t bank, uint32_t n, const uint32_t *handles, uint32_t *kind,
@@ -1739,7 +1746,22 @@ static int bind_set_fine(replay *r, const void *owner, uint32_t bank, uint32_t n
     uint64_t h = ((uintptr_t)owner >> 4) * 0x9E3779B97F4A7C15ull ^ bank * 0xC2B2AE3D27D4EB4Full;
     for (uint32_t i = 0; i < n; i++)
         h = (h ^ handles[i]) * 0x100000001b3ull;
-    fine_set *b = &memo[(h * 0x9E3779B97F4A7C15ull) >> 54];
+    /* RELIFT_NVN_LEAN: a set may sit in either of two entries (a pair), so two sets whose hashes meet no longer evict
+     * each other every draw; without it, one entry of the first 1024, as before */
+    fine_set *b;
+    if (nvn_lean_on()) {
+        uint32_t at = (uint32_t)((h * 0x9E3779B97F4A7C15ull) >> 52) & ~1u;
+        fine_set *e0 = &memo[at], *e1 = &memo[at + 1];
+        b = e1->owner == owner && e1->bank == bank && e1->n == n && !memcmp(e1->handle, handles, 4u * n) ? e1
+            : e0->owner == owner && e0->bank == bank && e0->n == n && !memcmp(e0->handle, handles, 4u * n) ? e0
+            : !e0->owner ? e0
+            : !e1->owner ? e1
+            : e0->used <= e1->used ? e0
+                                   : e1;
+    } else {
+        b = &memo[(h * 0x9E3779B97F4A7C15ull) >> 54];
+    }
+    b->used = fine_n.calls + fine_n.total;
     uint64_t rare = nvn_texset_rare_key(), texobj = __atomic_load_n(&nvn_texset_texobj_gen, __ATOMIC_ACQUIRE);
     uint32_t reg[BIND_SET_MAX];
     for (uint32_t i = 0; i < n; i++)

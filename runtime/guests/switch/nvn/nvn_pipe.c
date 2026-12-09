@@ -1409,6 +1409,70 @@ VkPipeline nvn_pipe_graphics(const nvn_pipe_key *k)
     return p;
 }
 
+uint32_t nvn_pipe_pack(const nvn_pipe_key *k, uint8_t *out) { return pack_key(k, out); }
+
+void nvn_pipe_unpack(const uint8_t *pk, nvn_pipe_key *k)
+{
+    memset(k, 0, sizeof *k);
+    uint32_t n = 0;
+#define GET(dst, bytes)                                                                                                \
+    do {                                                                                                               \
+        memcpy((dst), pk + n, (bytes));                                                                                \
+        n += (uint32_t)(bytes);                                                                                        \
+    } while (0)
+    GET(k, offsetof(nvn_pipe_key, attr));
+    GET(k->attr, (k->nattr < NVN_VERTEX_ATTRIBS ? k->nattr : NVN_VERTEX_ATTRIBS) * sizeof k->attr[0]);
+    uint32_t nb = k->nbind < NVN_VERTEX_BUFFERS + NVN_VERTEX_ATTRIBS ? k->nbind : NVN_VERTEX_BUFFERS + NVN_VERTEX_ATTRIBS;
+    GET(k->bind, nb * sizeof k->bind[0]);
+    GET(&k->nint, sizeof k->nint);
+    GET(k->ints, (k->nint < NVN_VERTEX_ATTRIBS ? k->nint : NVN_VERTEX_ATTRIBS) * sizeof k->ints[0]);
+    GET(&k->ncolor, offsetof(nvn_pipe_key, spec_map) - offsetof(nvn_pipe_key, ncolor));
+    for (uint32_t s = 0; s < NVN_STAGES; s++) {
+        uint32_t c = k->nspec[s] < NVN_MAX_SPECS ? k->nspec[s] : NVN_MAX_SPECS;
+        GET(k->spec_map[s], c * sizeof k->spec_map[s][0]);
+        GET(k->spec[s], c * sizeof k->spec[s][0]);
+    }
+#undef GET
+}
+
+VkPipeline nvn_pipe_graphics_packed(const uint8_t *pk, uint32_t len, const char *const keys[5])
+{
+    uint64_t gen = atomic_load_explicit(&g_gen, memory_order_acquire);
+    nvn_shader_id mods[2];
+    memcpy(mods, pk + offsetof(nvn_pipe_key, mods), sizeof mods);
+    uintptr_t m = (uintptr_t)mods[0] * 31u + (uintptr_t)mods[1];
+    uint32_t i = (uint32_t)((m >> 4) ^ (m >> 9)) % GFX_MEMO;
+    static _Thread_local nvn_pipe_key *k;
+    if (!k && !(k = malloc(sizeof *k)))
+        return NULL;
+    if (t_gfx_memo[i].p && t_gfx_memo[i].gen == gen && t_gfx_memo[i].len == len && !memcmp(t_gfx_memo[i].pk, pk, len)) {
+        /* nvn_pipe_record_graphics returns at once for a pipeline nothing was made for, unless the key has stages
+         * the libraries do not cover: only then does it need the whole key */
+        if (P.gpl) {
+            nvn_pipe_key head;
+            memcpy(&head, pk, offsetof(nvn_pipe_key, attr));
+            if (!extra_stages(&head)) {
+                t_made_stage = false;
+                return t_gfx_memo[i].p;
+            }
+        }
+        nvn_pipe_unpack(pk, k);
+        nvn_pipe_record_graphics(keys, k);
+        return t_gfx_memo[i].p;
+    }
+    nvn_pipe_unpack(pk, k);
+    VkPipeline p = graphics_made(k);
+    if (p && !k->capture_stats && atomic_load_explicit(&g_gen, memory_order_acquire) == gen) {
+        memcpy(t_gfx_memo[i].pk, pk, len);
+        t_gfx_memo[i].len = len;
+        t_gfx_memo[i].p = p;
+        t_gfx_memo[i].gen = gen;
+    }
+    if (p)
+        nvn_pipe_record_graphics(keys, k);
+    return p;
+}
+
 static VkPipeline graphics_made(const nvn_pipe_key *k)
 {
     maybe_save();

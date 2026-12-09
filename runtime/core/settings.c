@@ -1245,11 +1245,54 @@ static bool def_ok(const rl_setting_def *d, const char **why)
     return true;
 }
 
+/** @brief The slots by name: an open-addressed table of slot index + 1, made for g_index_slots slots and g_index_resets. */
+static uint32_t *g_index;
+static size_t g_index_cap, g_index_slots;
+static uint64_t g_index_resets = UINT64_MAX;
+
+static uint64_t key_hash(const char *s)
+{
+    uint64_t h = 0xcbf29ce484222325ull;
+    for (; *s; s++)
+        h = (h ^ (uint8_t)*s) * 0x100000001b3ull;
+    return h;
+}
+
+static bool index_make(void)
+{
+    size_t cap = 64;
+    while (cap < g_nslots * 2)
+        cap *= 2;
+    uint32_t *t = calloc(cap, sizeof *t);
+    if (!t)
+        return false;
+    for (size_t i = 0; i < g_nslots; i++) {
+        size_t at = (size_t)key_hash(slot_at(i)->def->key) & (cap - 1);
+        while (t[at])
+            at = (at + 1) & (cap - 1);
+        t[at] = (uint32_t)i + 1;
+    }
+    free(g_index);
+    g_index = t;
+    g_index_cap = cap;
+    g_index_slots = g_nslots;
+    g_index_resets = g_resets;
+    return true;
+}
+
 static slot *find(const char *key)
 {
-    for (size_t i = 0; key && i < g_nslots; i++)
-        if (!strcmp(slot_at(i)->def->key, key))
-            return slot_at(i);
+    if (!key)
+        return NULL;
+    if ((g_index_slots != g_nslots || g_index_resets != g_resets) && !index_make()) {
+        for (size_t i = 0; i < g_nslots; i++)
+            if (!strcmp(slot_at(i)->def->key, key))
+                return slot_at(i);
+        return NULL;
+    }
+    for (size_t at = (size_t)key_hash(key) & (g_index_cap - 1); g_index[at]; at = (at + 1) & (g_index_cap - 1))
+        if (!strcmp(slot_at(g_index[at] - 1)->def->key, key))
+            return slot_at(g_index[at] - 1);
     return NULL;
 }
 
