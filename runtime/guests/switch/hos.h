@@ -281,7 +281,7 @@ typedef struct hos_sched {
     /** @brief Fixed step: the holder's core selected another thread; it gives the token up at its next point. */
     bool resched;
     /** @brief Statistics of the current second. */
-    uint64_t stat_start_ns, handovers, preempts, late_ns;
+    uint64_t stat_start_ns, handovers, preempts, late_ns, sum_late_ns;
     /** @brief Longest preemption delay seen (ns). */
     uint64_t late_max_ns;
 } hos_sched;
