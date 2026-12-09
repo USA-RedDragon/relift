@@ -1658,52 +1658,87 @@ typedef double rl_vf64x2 __attribute__((vector_size(16)));
 #define RL_VFP_FAST 0
 #endif
 
-#define RL_VFP_BINOP(name, scal, T, V, U, n, expr, tiny, op, insn)                                   \
-    RL_FP_INLINE rl_u128 name(rl_u128 a, rl_u128 b, uint32_t fpcr)                                \
-    {                                                                                             \
-        U ua[n], ub[n], ur[n];                                                                    \
-        memcpy(ua, &a, 16);                                                                       \
-        memcpy(ub, &b, 16);                                                                       \
-        if (RL_FP_HOST_INSN) {                                                                    \
-            V x, y, r;                                                                            \
-            memcpy(&x, &a, 16);                                                                   \
-            memcpy(&y, &b, 16);                                                                   \
-            RL_VFP_HOST2_(insn, r, x, y);                                                         \
-            rl_u128 o;                                                                            \
-            memcpy(&o, &r, 16);                                                                   \
-            return o;                                                                             \
-        }                                                                                         \
-        if (RL_VFP_FAST && RL_LIKELY(rl_fp_fastz(fpcr, 0))) {                                     \
-            int pre = 0;                                                                          \
-            if (RL_FP_FZ_CHECK && (fpcr & RL_FPCR_FZ))                                            \
-                for (int i = 0; i < (n); i++)                                                     \
-                    pre |= rl_fz_pre(op, sizeof(U) * 8, ua[i], ub[i]);                            \
-            if (RL_LIKELY(!pre)) {                                                                \
-                V x, y, r;                                                                        \
-                memcpy(&x, &a, 16);                                                               \
-                memcpy(&y, &b, 16);                                                               \
-                r = (expr);                                                                       \
-                int slow_ = 0;                                                                    \
-                for (int i = 0; i < (n); i++) {                                                   \
-                    T ri_ = r[i];                                                                 \
-                    U ui_;                                                                        \
-                    memcpy(&ui_, &ri_, sizeof ui_);                                               \
-                    slow_ |= RL_FP_NEEDS_SLOW_(U, ui_, ri_, tiny);                                \
-                }                                                                                 \
-                if (RL_LIKELY(!slow_)) {                                                          \
-                    rl_u128 o;                                                                    \
-                    memcpy(&o, &r, 16);                                                           \
-                    RL_FP_OPAQUE(o);                                                              \
-                    return o;                                                                     \
-                }                                                                                 \
-            }                                                                                     \
-        }                                                                                         \
-        for (int i = 0; i < (n); i++)                                                             \
-            ur[i] = scal(ua[i], ub[i], fpcr, 0);                                                  \
-        rl_u128 o;                                                                                \
-        memcpy(&o, ur, 16);                                                                       \
-        return o;                                                                                 \
+/*
+ * The checks of the packed path, on all lanes at once (each lane exactly as the scalar helper decides it): Vu is the
+ * lanes' unsigned vector type, bits the width, op the rl_fz_pre class, tiny the result rule. An operand check (FZ
+ * only): a lane leaves when an operand is denormal, or, both nonzero, the exact result may be tiny (rl_fz_pre). A
+ * result check: a lane leaves when the result is a NaN, or, with tiny, of the smallest normal magnitude
+ * (RL_FP_NEEDS_SLOW_; on x86-64 in flag-keeping programs, and every NaN otherwise).
+ */
+#define RL_VFP_ANY_(Vu, v) ((v)[0] | (v)[1] | (sizeof(Vu) / sizeof((v)[0]) > 2 ? (v)[sizeof(Vu) / sizeof((v)[0]) > 2 ? 2 : 0] | (v)[sizeof(Vu) / sizeof((v)[0]) > 2 ? 3 : 1] : 0))
+#define RL_VFP_PRE_(Vu, bits, op, ua, ub)                                                                        \
+    ({                                                                                                       \
+        const Vu m_ = (Vu){} + ((bits) == 32 ? 0x7FFFFFFFull : 0x7FFFFFFFFFFFFFFFull);                    \
+        const Vu one_ = (Vu){} + ((bits) == 32 ? 0x00800000ull : 0x0010000000000000ull);                   \
+        const unsigned frac_ = (bits) == 32 ? 23 : 52;                                                       \
+        const Vu ma_ = (ua) & m_, mb_ = (ub) & m_;                                                           \
+        Vu den_ = (Vu)((ma_ - 1) < (one_ - 1)) | (Vu)((mb_ - 1) < (one_ - 1));                               \
+        Vu nz_ = (Vu)(ma_ != 0) & (Vu)(mb_ != 0);                                                            \
+        Vu ea_ = ma_ >> frac_, eb_ = mb_ >> frac_;                                                           \
+        Vu t_ = (op) == RL_FZ_MUL ? (Vu)(ea_ + eb_ < ((Vu){} + ((bits) == 32 ? 128u : 1024u)))              \
+                                  : (Vu)(ea_ < ((Vu){} + frac_ + 2)) & (Vu)(eb_ < ((Vu){} + frac_ + 2));     \
+        Vu p_ = den_ | (nz_ & t_);                                                                           \
+        RL_VFP_ANY_(Vu, p_) != 0;                                                                            \
+    })
+#if defined(RL_FP_FLAGS) && !defined(__aarch64__)
+#define RL_VFP_POST_TINY_ 1
+#else
+#define RL_VFP_POST_TINY_ 0
+#endif
+#define RL_VFP_POST_(Vu, bits, tiny, ur)                                                                         \
+    ({                                                                                                       \
+        const Vu m_ = (Vu){} + ((bits) == 32 ? 0x7FFFFFFFull : 0x7FFFFFFFFFFFFFFFull);                    \
+        const Vu inf_ = (Vu){} + ((bits) == 32 ? 0x7F800000ull : 0x7FF0000000000000ull);                  \
+        const Vu min_ = (Vu){} + ((bits) == 32 ? 0x00800000ull : 0x0010000000000000ull);                   \
+        Vu mag_ = (ur) & m_;                                                                                 \
+        Vu q_ = (Vu)(mag_ > inf_);                                                                           \
+        if (RL_VFP_POST_TINY_ && (tiny))                                                                     \
+            q_ |= (Vu)(mag_ == min_);                                                                        \
+        RL_VFP_ANY_(Vu, q_) != 0;                                                                            \
+    })
+
+#define RL_VFP_BINOP(name, scal, T, V, Vu, U, n, expr, tiny, op, insn)                                           \
+    RL_FP_INLINE rl_u128 name(rl_u128 a, rl_u128 b, uint32_t fpcr)                                           \
+    {                                                                                                        \
+        if (RL_FP_HOST_INSN) {                                                                               \
+            V x, y, r;                                                                                       \
+            memcpy(&x, &a, 16);                                                                              \
+            memcpy(&y, &b, 16);                                                                              \
+            RL_VFP_HOST2_(insn, r, x, y);                                                                    \
+            rl_u128 o;                                                                                       \
+            memcpy(&o, &r, 16);                                                                              \
+            return o;                                                                                        \
+        }                                                                                                    \
+        Vu ua, ub;                                                                                           \
+        memcpy(&ua, &a, 16);                                                                                 \
+        memcpy(&ub, &b, 16);                                                                                 \
+        if (RL_VFP_FAST && RL_LIKELY(rl_fp_fastz(fpcr, 0)) &&                                                \
+            RL_LIKELY(!(RL_FP_FZ_CHECK && (fpcr & RL_FPCR_FZ) && RL_VFP_PRE_(Vu, sizeof(U) * 8, op, ua, ub)))) { \
+            V x, y, r;                                                                                       \
+            memcpy(&x, &a, 16);                                                                              \
+            memcpy(&y, &b, 16);                                                                              \
+            r = (expr);                                                                                      \
+            Vu ur;                                                                                           \
+            memcpy(&ur, &r, 16);                                                                             \
+            if (RL_LIKELY(!RL_VFP_POST_(Vu, sizeof(U) * 8, tiny, ur))) {                                     \
+                rl_u128 o;                                                                                   \
+                memcpy(&o, &ur, 16);                                                                         \
+                RL_FP_OPAQUE(o);                                                                             \
+                return o;                                                                                    \
+            }                                                                                                \
+        }                                                                                                    \
+        U la[n], lb[n], lr[n];                                                                               \
+        memcpy(la, &a, 16);                                                                                  \
+        memcpy(lb, &b, 16);                                                                                  \
+        for (int i = 0; i < (n); i++)                                                                        \
+            lr[i] = scal(la[i], lb[i], fpcr, 0);                                                             \
+        rl_u128 o;                                                                                           \
+        memcpy(&o, lr, 16);                                                                                  \
+        return o;                                                                                            \
     }
+
+typedef uint32_t rl_vu32x4 __attribute__((vector_size(16)));
+typedef uint64_t rl_vu64x2 __attribute__((vector_size(16)));
 
 #if RL_FP_HOST_INSN
 #define RL_VFP_HOST2_(insn, r, x, y) RL_VFP_HOST(insn, r, x, y)
@@ -1712,19 +1747,22 @@ typedef double rl_vf64x2 __attribute__((vector_size(16)));
 #endif
 
 /** @brief FADD .4S of a 128-bit register, inline fast path. */
-RL_VFP_BINOP(rl_vfadd32x4, rl_fadd32, float, rl_vf32x4, uint32_t, 4, x + y, 0, RL_FZ_ADD, "fadd %0.4s, %1.4s, %2.4s")
+RL_VFP_BINOP(rl_vfadd32x4, rl_fadd32, float, rl_vf32x4, rl_vu32x4, uint32_t, 4, x + y, 0, RL_FZ_ADD, "fadd %0.4s, %1.4s, %2.4s")
 /** @brief FSUB .4S, inline fast path. */
-RL_VFP_BINOP(rl_vfsub32x4, rl_fsub32, float, rl_vf32x4, uint32_t, 4, x - y, 0, RL_FZ_ADD, "fsub %0.4s, %1.4s, %2.4s")
+RL_VFP_BINOP(rl_vfsub32x4, rl_fsub32, float, rl_vf32x4, rl_vu32x4, uint32_t, 4, x - y, 0, RL_FZ_ADD, "fsub %0.4s, %1.4s, %2.4s")
 /** @brief FMUL .4S, inline fast path. */
-RL_VFP_BINOP(rl_vfmul32x4, rl_fmul32, float, rl_vf32x4, uint32_t, 4, x * y, 1, RL_FZ_MUL, "fmul %0.4s, %1.4s, %2.4s")
+RL_VFP_BINOP(rl_vfmul32x4, rl_fmul32, float, rl_vf32x4, rl_vu32x4, uint32_t, 4, x * y, 1, RL_FZ_MUL, "fmul %0.4s, %1.4s, %2.4s")
 /** @brief FADD .2D, inline fast path. */
-RL_VFP_BINOP(rl_vfadd64x2, rl_fadd64, double, rl_vf64x2, uint64_t, 2, x + y, 0, RL_FZ_ADD, "fadd %0.2d, %1.2d, %2.2d")
+RL_VFP_BINOP(rl_vfadd64x2, rl_fadd64, double, rl_vf64x2, rl_vu64x2, uint64_t, 2, x + y, 0, RL_FZ_ADD, "fadd %0.2d, %1.2d, %2.2d")
 /** @brief FSUB .2D, inline fast path. */
-RL_VFP_BINOP(rl_vfsub64x2, rl_fsub64, double, rl_vf64x2, uint64_t, 2, x - y, 0, RL_FZ_ADD, "fsub %0.2d, %1.2d, %2.2d")
+RL_VFP_BINOP(rl_vfsub64x2, rl_fsub64, double, rl_vf64x2, rl_vu64x2, uint64_t, 2, x - y, 0, RL_FZ_ADD, "fsub %0.2d, %1.2d, %2.2d")
 /** @brief FMUL .2D, inline fast path. */
-RL_VFP_BINOP(rl_vfmul64x2, rl_fmul64, double, rl_vf64x2, uint64_t, 2, x * y, 1, RL_FZ_MUL, "fmul %0.2d, %1.2d, %2.2d")
+RL_VFP_BINOP(rl_vfmul64x2, rl_fmul64, double, rl_vf64x2, rl_vu64x2, uint64_t, 2, x * y, 1, RL_FZ_MUL, "fmul %0.2d, %1.2d, %2.2d")
 
 #undef RL_VFP_BINOP
+#undef RL_VFP_PRE_
+#undef RL_VFP_POST_
+#undef RL_VFP_ANY_
 
 /**
  * @brief FMADD/FMLA single, scalar or one lane, inline fast path: addend +
