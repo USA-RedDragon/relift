@@ -4294,17 +4294,23 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_VERTEX_KEY);
     k.capture_stats = g.pipe_exec && nvn_pipe_stats_wants(mods[1] ? mods[1]->key : NULL);
-    VkPipeline p = nvn_pipe_graphics(&k);
+    /* RELIFT_NVN_SPLIT_PIPE: the recorder looks the pipeline up, notes it and binds it (nvn_rec_bind_graphics); a
+     * draw whose batch is not recorded with the recorder looks it up at the bind, below. */
+    if (nvn_rec_pipe_failed())
+        return nvn_vk_stop(r, "the host driver cannot make a pipeline for a draw (the command recorder made it)");
+    bool split_pipe = !k.capture_stats && ph.on <= 1 && nvn_rec_split_pipe_on();
+    VkPipeline p = split_pipe ? NULL : nvn_pipe_graphics(&k);
     if (k.capture_stats)
         nvn_pipe_stats_log(p, mods[0] ? mods[0]->key : NULL, mods[1] ? mods[1]->key : NULL);
-    if (!p)
+    if (!p && !split_pipe)
         return nvn_vk_stop(r, "the host driver cannot make a pipeline for this draw (vertex %s, fragment %s, geometry %s): %s",
                            mods[0] ? mods[0]->key : "none", mods[1] ? mods[1]->key : "none",
                            mods[2] ? mods[2]->key : "none", nvn_pipe_why());
     const char *program_keys[5];
     for (uint32_t s = 0; s < 5; s++)
         program_keys[s] = mods[s] ? mods[s]->key : NULL;
-    nvn_pipe_record_graphics(program_keys, &k);
+    if (!split_pipe)
+        nvn_pipe_record_graphics(program_keys, &k);
     note_last("draw", mods, 5);
     check_slots(st, mods, 0, 4);
     /* GPU trace: each traced stage records into its own region of the buffer */
@@ -4377,7 +4383,19 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     uint32_t counted = nvn_counters_begin(st, mods[2] != NULL, mods[3] != NULL || mods[4] != NULL);
     if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_RENDER);
-    nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, p);
+    if (split_pipe && !nvn_rec_bind_graphics(g.cb, &k, program_keys)) {
+        if (!(p = nvn_pipe_graphics(&k)))
+            return nvn_vk_stop(r, "the host driver cannot make a pipeline for this draw (vertex %s, fragment %s, geometry "
+                                  "%s): %s",
+                               mods[0] ? mods[0]->key : "none", mods[1] ? mods[1]->key : "none",
+                               mods[2] ? mods[2]->key : "none", nvn_pipe_why());
+        nvn_pipe_record_graphics(program_keys, &k);
+        split_pipe = false;
+    }
+    if (split_pipe)
+        nvn_cmd_forget_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS);
+    else
+        nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, p);
     AMARK("record: bind pipeline");
     nvn_pipe_set_dynamic(g.cb, &k);
     if (k.shading_rate)
