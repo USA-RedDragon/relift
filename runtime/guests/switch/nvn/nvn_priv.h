@@ -2420,4 +2420,7 @@ uint64_t nvn_vk_supersede_cpu_wbs(void);
 /** @brief Whether the host device runs on the host CPU (a software device), for tests. */
 bool nvn_vk_device_on_cpu(void);
 
+/** @brief RELIFT_NVN_TRIM (dev, A/B): 0 off, 1 on, 2 check: exact cuts of repeated work on the render thread. */
+int nvn_trim_mode(void);
+
 #endif

@@ -1078,7 +1078,43 @@ static bool index_spans(void)
 /** @brief Guest span lookups, last-span hits (none: the index has no cache), and index searches. */
 uint64_t nvn_span_stat[3];
 
+static const struct pool_span *guest_span_search(uint64_t guest, uint64_t size, bool whole);
+
+/**
+ * @brief The thread's last answers of guest_span by its inputs, valid for the span list they were found in (idx.gen):
+ * a scene binds the same uniform ranges draw after draw (RELIFT_NVN_TRIM; =check searches too and logs a difference).
+ */
+#define SPAN_MEMO 64u
+static _Thread_local struct {
+    uint64_t gen, guest, size;
+    bool whole;
+    int32_t at;
+} span_memo[SPAN_MEMO];
+
 static const struct pool_span *guest_span(uint64_t guest, uint64_t size, bool whole)
+{
+    int trim = nvn_trim_mode();
+    if (!trim || !index_spans())
+        return guest_span_search(guest, size, whole);
+    uint32_t i = (uint32_t)(((guest >> 4) ^ (size * 0x9E3779B1u) ^ whole) % SPAN_MEMO);
+    if (span_memo[i].gen == idx.gen && span_memo[i].guest == guest && span_memo[i].size == size &&
+        span_memo[i].whole == whole) {
+        const struct pool_span *p = span_memo[i].at < 0 ? NULL : &g_pools.v[span_memo[i].at];
+        if (trim == 2 && guest_span_search(guest, size, whole) != p)
+            rl_log(RL_LOG_ERROR, "nvn", "RELIFT_NVN_TRIM=check: the span memo of 0x%llx+0x%llx differs from a search",
+                   (unsigned long long)guest, (unsigned long long)size);
+        return p;
+    }
+    const struct pool_span *p = guest_span_search(guest, size, whole);
+    span_memo[i].gen = idx.gen;
+    span_memo[i].guest = guest;
+    span_memo[i].size = size;
+    span_memo[i].whole = whole;
+    span_memo[i].at = p ? (int32_t)(p - g_pools.v) : -1;
+    return p;
+}
+
+static const struct pool_span *guest_span_search(uint64_t guest, uint64_t size, bool whole)
 {
     nvn_span_stat[0]++;
     nvn_span_stat[2]++;

@@ -1722,6 +1722,27 @@ void nvn_pipe_record_graphics(const char *const keys[5], const nvn_pipe_key *k)
 
 void nvn_pipe_record_compute(const char *key, uint32_t n, const VkSpecializationMapEntry *map, const uint32_t *vals)
 {
+    /* RELIFT_NVN_TRIM: the thread's compute records already made, by their program key and constants: a record is
+     * the same bytes when these are (the rest of it is zeros), and record() adds a record once per launch. */
+    static _Thread_local struct {
+        char key[65];
+        uint32_t n;
+        VkSpecializationMapEntry map[NVN_MAX_SPECS];
+        uint32_t vals[NVN_MAX_SPECS];
+    } done[128];
+    uint32_t slot = 0;
+    bool trim = nvn_trim_mode() == 1 && n <= NVN_MAX_SPECS;
+    if (trim) {
+        uint64_t h = 0xcbf29ce484222325ull;
+        for (const char *c = key; *c; c++)
+            h = (h ^ (uint8_t)*c) * 0x100000001b3ull;
+        for (uint32_t i = 0; i < n; i++)
+            h = (h ^ vals[i] ^ ((uint64_t)map[i].constantID << 32)) * 0x100000001b3ull;
+        slot = (uint32_t)(h % 128);
+        if (done[slot].n == n && !strncmp(done[slot].key, key, 65) && !memcmp(done[slot].map, map, n * sizeof *map) &&
+            !memcmp(done[slot].vals, vals, n * sizeof *vals))
+            return;
+    }
     nvn_pipe_rec rec;
     memset(&rec, 0, sizeof rec);
     rec.kind = NVN_REC_COMPUTE;
@@ -1730,6 +1751,12 @@ void nvn_pipe_record_compute(const char *key, uint32_t n, const VkSpecialization
     memcpy(rec.k.spec_map[0], map, n * sizeof map[0]);
     memcpy(rec.k.spec[0], vals, n * sizeof vals[0]);
     record(&rec);
+    if (trim) {
+        memcpy(done[slot].key, rec.keys[5], 65);
+        done[slot].n = n;
+        memcpy(done[slot].map, map, n * sizeof *map);
+        memcpy(done[slot].vals, vals, n * sizeof *vals);
+    }
 }
 
 uint32_t nvn_pipe_recorded(void) { return P.nold; }

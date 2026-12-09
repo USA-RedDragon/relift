@@ -298,6 +298,13 @@ int nvn_flag(const char *name, int *cache, int8_t *is_ab)
     return *is_ab ? __atomic_load_n(&ab.arm, __ATOMIC_RELAXED) : *cache;
 }
 
+int nvn_trim_mode(void)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_TRIM", &on, &is_ab);
+}
+
 int nvn_flag_on(const char *name, int *cache, int8_t *is_ab)
 {
     if (__builtin_expect(*cache < 0, 0)) {
@@ -8936,14 +8943,32 @@ uint32_t nvn_vk_retire_superseded(uint64_t idle)
                 covered[y->i] = true;
         }
     /* An image starting before a covered one is visited from it only in the loop above when the covering one starts no
-     * later; an image that starts earlier and covers it is found here. */
-    for (uint32_t b = 0; b < n; b++)
-        for (uint32_t a = b; a-- > 0 && rows[a].pool == rows[b].pool;) {
-            if (rows[a].hi >= rows[b].hi && rows[b].written && rows[a].written > rows[b].written)
-                covered[rows[b].i] = true;
-            if (rows[a].lo + (1ull << 31) < rows[b].lo)
-                break;
-        }
+     * later; an image that starts earlier and covers it is found here. With RELIFT_NVN_TRIM this pass is not made: an
+     * image a covers b only when a starts no later than b and ends no earlier, so b starts inside a and the loop above,
+     * which visits every later image that starts inside a, found it already (=check makes the pass and logs a
+     * difference). The pass walks back over every earlier image of the pool, millions of steps a sweep. */
+    int trim = nvn_trim_mode();
+    bool *again = trim == 2 ? calloc(n, sizeof *again) : NULL;
+    if (trim != 1 || again) {
+        bool *into = again ? again : covered;
+        if (again)
+            memcpy(again, covered, n * sizeof *again);
+        for (uint32_t b = 0; b < n; b++)
+            for (uint32_t a = b; a-- > 0 && rows[a].pool == rows[b].pool;) {
+                if (rows[a].hi >= rows[b].hi && rows[b].written && rows[a].written > rows[b].written)
+                    into[rows[b].i] = true;
+                if (rows[a].lo + (1ull << 31) < rows[b].lo)
+                    break;
+            }
+    }
+    if (again) {
+        uint32_t diff = 0;
+        for (uint32_t i = 0; i < n; i++)
+            diff += again[i] != covered[i];
+        if (diff)
+            rl_log(RL_LOG_ERROR, "nvn", "RELIFT_NVN_TRIM=check: the covered pass differs for %u of %u images", diff, n);
+        free(again);
+    }
     free(rows);
     uint64_t next = nvn_vk_submitted() + 1;
     uint32_t kept = 0, retired = 0;
