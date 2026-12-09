@@ -2435,7 +2435,10 @@ static void keys_load(void)
     free(r);
     for (uint32_t i = 0; i < P.nold; i++)
         record(&P.old[i]);
+    /* under the lock: a saver thread already running (a second init in one process) reads dirty under it */
+    pthread_mutex_lock(&P.lock);
     P.dirty = false;
+    pthread_mutex_unlock(&P.lock);
 }
 
 nvn_pipe_rec *nvn_pipe_keys_read(const char *path, uint32_t *count, bool *same, char *why, size_t why_n)
