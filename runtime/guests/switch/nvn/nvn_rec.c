@@ -1322,6 +1322,36 @@ static void t_update(VkDevice dev, uint32_t n, const VkWriteDescriptorSet *wr, u
     give(VKG_vkUpdateDescriptorSets, x_update, w, e_update(w, dev, n, wr));
 }
 
+/* ---- vkDestroyImageView in order with the calls (RELIFT_NVN_LEAN): the recorder destroys the view after every call
+ * handed to it before, as the drain before an at-once destroy made sure; the replay no longer waits for the ring. ---- */
+
+typedef struct {
+    VkDevice dev;
+    VkImageView view;
+} A_destroy_view;
+
+static void x_destroy_view(const void *p)
+{
+    const A_destroy_view *a = p;
+    run_hash(VKG_vkDestroyImageView, a, sizeof *a);
+    FN(vkDestroyImageView)(a->dev, a->view, NULL);
+}
+
+static void t_destroy_view(VkDevice dev, VkImageView view, const VkAllocationCallbacks *alloc)
+{
+    if (!alloc && nvn_lean_on() && __atomic_load_n(&nvn_rec_busy, __ATOMIC_RELAXED) && producer() && R.ring_on) {
+        A_destroy_view *a = take(R.cb, sizeof *a, true);
+        if (a) {
+            a->dev = dev;
+            a->view = view;
+            give(VKG_vkDestroyImageView, x_destroy_view, a, sizeof *a);
+            return;
+        }
+    }
+    nvn_rec_sync_call(VKG_vkDestroyImageView);
+    FN(vkDestroyImageView)(dev, view, alloc);
+}
+
 /* ---- Per-draw descriptor sets made on the recorder (V above). ---- */
 
 typedef struct {
@@ -1515,10 +1545,66 @@ static void x_pipe(const void *p)
     }
 }
 
+/** @brief A draw's pipeline key in its packed form (nvn_pipe_pack): len bytes after the header. */
+typedef struct {
+    VkCommandBuffer cb;
+    char keys[5][65];
+    uint8_t has[5];
+    uint32_t len;
+    uint8_t pk[];
+} A_pipe_packed;
+
+static void x_pipe_packed(const void *p)
+{
+    const A_pipe_packed *a = p;
+    run_hash(VKG_vkCreateGraphicsPipelines, a, sizeof *a + a->len);
+    const char *keys[5];
+    for (int i = 0; i < 5; i++)
+        keys[i] = a->has[i] ? a->keys[i] : NULL;
+    VkPipeline pl = nvn_pipe_graphics_packed(a->pk, a->len, keys);
+    if (!pl) {
+        if (!__atomic_exchange_n(&pipe_failed, 1, __ATOMIC_RELEASE))
+            rl_log(RL_LOG_ERROR, "nvn", "the host driver cannot make a pipeline for a draw (vertex %s, fragment %s): %s",
+                   a->has[0] ? a->keys[0] : "none", a->has[1] ? a->keys[1] : "none", nvn_pipe_why());
+        return;
+    }
+    if (pl != rec_gfx) {
+        rec_gfx = pl;
+        FN(vkCmdBindPipeline)(a->cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pl);
+    }
+}
+
+/** @brief RELIFT_NVN_LEAN=1: a draw hands the recorder its pipeline key packed, not whole (and nvn_motion.c reads the frame generation setting once a present). */
+bool nvn_lean_on(void)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag("RELIFT_NVN_LEAN", &on, &is_ab) > 0;
+}
+
 bool nvn_rec_bind_graphics(VkCommandBuffer cb, const struct nvn_pipe_key *k, const char *const keys[5])
 {
     if (!__atomic_load_n(&nvn_rec_busy, __ATOMIC_RELAXED) || !producer() || !R.ring_on || cb != R.cb)
         return false;
+    if (nvn_lean_on()) {
+        /* room for the whole key; the record is as long as the packed form */
+        A_pipe_packed *a = take(cb, sizeof(A_pipe_packed) + sizeof *k, true);
+        if (!a)
+            return false;
+        uint32_t len = nvn_pipe_pack(k, a->pk);
+        a->cb = cb;
+        for (int i = 0; i < 5; i++) {
+            a->has[i] = keys[i] != NULL;
+            if (keys[i])
+                memcpy(a->keys[i], keys[i], 65);
+            else
+                memset(a->keys[i], 0, 65);
+        }
+        a->len = len;
+        give(VKG_vkCreateGraphicsPipelines, x_pipe_packed, a, sizeof(A_pipe_packed) + len);
+        pipes_made++;
+        return true;
+    }
     A_pipe *a = take(cb, sizeof(A_pipe), true);
     if (!a)
         return false;
@@ -1841,6 +1927,7 @@ void (*const nvn_rec_thunks[VKG_COUNT])(void) = {
     T(vkCmdSetViewport), T(vkCmdSetScissor), T(vkCmdCopyBuffer), T(vkCmdCopyImageToBuffer), T(vkCmdCopyBufferToImage),
     T(vkCmdCopyImage), T(vkCmdBlitImage), T(vkCmdUpdateBuffer), T(vkCmdClearColorImage), T(vkCmdClearDepthStencilImage),
     T(vkCmdClearAttachments), T(vkCmdBeginRendering), [VKG_vkUpdateDescriptorSets] = (void (*)(void))t_update,
+    [VKG_vkDestroyImageView] = (void (*)(void))t_destroy_view,
 };
 #undef T
 

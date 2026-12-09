@@ -339,9 +339,12 @@ static void end_scene(replay *r)
     }
 }
 
+/** @brief rl_fg_wanted as of the last present (RELIFT_NVN_LEAN): a draw reads this, not the setting. */
+static bool want_now;
+
 void nvn_motion_draw(replay *r, bool depth_test, uint32_t vk_compare)
 {
-    if (!rl_fg_wanted())
+    if (nvn_lean_on() ? !want_now : !rl_fg_wanted())
         return;
     double t0 = now_s();
     nvn_gfx *gs = r->st;
@@ -859,7 +862,8 @@ static void field(replay *r, const record *now, const record *before)
 void nvn_motion_present(replay *r)
 {
     nvn_objmotion_frame_end();
-    if (!rl_fg_wanted()) {
+    want_now = rl_fg_wanted();
+    if (!want_now) {
         M.cur = NULL;
         M.area = 0;
         M.color = M.depth = NULL;

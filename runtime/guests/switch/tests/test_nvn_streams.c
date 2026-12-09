@@ -8,6 +8,7 @@
 #include "tc.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 TEST(nvn_the_attribute_padding_an_odd_count_is_the_constant_default)
 {
@@ -83,4 +84,47 @@ TEST(nvn_pipe_stats_names_the_fragment_programs_it_wants_by_key_prefix)
     setenv("RELIFT_PIPE_STATS", "0", 1);
     CHECK(!nvn_pipe_stats_on());
     unsetenv("RELIFT_PIPE_STATS");
+}
+
+TEST(nvn_a_packed_pipeline_key_unpacks_to_the_key_it_was_packed_from)
+{
+    nvn_pipe_key *k = calloc(1, sizeof *k), *back = malloc(sizeof *back);
+    uint8_t *pk = malloc(sizeof *k);
+    CHECK(k && back && pk);
+    k->mods[0] = (nvn_shader_id)7;
+    k->mods[1] = (nvn_shader_id)9;
+    k->topology = 3;
+    k->nattr = 2;
+    k->attr[0] = (VkVertexInputAttributeDescription){ 0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0 };
+    k->attr[1] = (VkVertexInputAttributeDescription){ 1, 1, VK_FORMAT_R8G8B8A8_UNORM, 12 };
+    k->nbind = 2;
+    k->bind[1] = (VkVertexInputBindingDescription){ 1, 16, VK_VERTEX_INPUT_RATE_INSTANCE };
+    k->nint = 1;
+    k->ints[0].stream = 2;
+    k->ints[0].format = VK_FORMAT_R32_UINT;
+    k->ncolor = 1;
+    k->color[0] = VK_FORMAT_B8G8R8A8_UNORM;
+    k->depth_test = 1;
+    k->nspec[1] = 3;
+    for (uint32_t i = 0; i < 3; i++) {
+        k->spec_map[1][i] = (VkSpecializationMapEntry){ i, 4 * i, 4 };
+        k->spec[1][i] = 100 + i;
+    }
+    k->nspec[5] = 1;
+    k->spec_map[5][0] = (VkSpecializationMapEntry){ 9, 0, 4 };
+    k->spec[5][0] = 0xdeadbeef;
+    memset(back, 0xa5, sizeof *back);
+    uint32_t len = nvn_pipe_pack(k, pk);
+    CHECK(len < sizeof *k / 4);
+    nvn_pipe_unpack(pk, back);
+    CHECK(!memcmp(k, back, sizeof *k));
+    k->spec[1][2] = 7;
+    uint8_t *pk2 = malloc(sizeof *k);
+    CHECK(pk2);
+    CHECK_EQ(nvn_pipe_pack(k, pk2), len);
+    CHECK(memcmp(pk, pk2, len) != 0);
+    free(pk2);
+    free(pk);
+    free(back);
+    free(k);
 }
