@@ -3746,6 +3746,21 @@ static int landing_slot(void)
 static uint64_t seq_signal[SEQ_RING];
 /** @brief What the batch being recorded may write (nvn_vk_mark_write, nvn_vk_mark_write_range). */
 static write_set g_writes;
+/**
+ * @brief The batch being recorded's ranged writes other than uniform updates (g_writes holds both), and its uniform
+ * updates in record order with their bytes (nvn_vk_mark_uniform_update): nvn_vk_uniform_view lays these over guest
+ * memory instead of submitting the batch and waiting for it (Longshot's ub_overlay).
+ */
+static write_set g_other;
+#define UB_UPDATES 1024u
+#define UB_ARENA (1u << 20)
+static struct {
+    uint32_t n, used;
+    bool full;
+    uint64_t at[UB_UPDATES], size[UB_UPDATES], off[UB_UPDATES];
+    uint8_t *bytes;
+} g_ub;
+static bool marking_uniform;
 
 /** @brief The call sites that made a batch one that may write anywhere (its first such mark), by count. */
 static struct {
@@ -3877,44 +3892,71 @@ static uint32_t first_ending_from(const write_set *w, uint64_t lo)
     return a;
 }
 
+/** @brief Adds [lo, hi) to w's ranges; with no room for them w may write anything. */
+static void ws_add(write_set *w, uint64_t lo, uint64_t hi)
+{
+    if (w->all)
+        return;
+    /* The ranges stay sorted and apart, so a range that touches the new one is next to its place: they merge. */
+    uint32_t i = first_ending_from(w, lo), j = i;
+    while (j < w->n && w->lo[j] <= hi) {
+        lo = lo < w->lo[j] ? lo : w->lo[j];
+        hi = hi > w->hi[j] ? hi : w->hi[j];
+        j++;
+    }
+    if (j == i) {
+        if (w->n == w->cap) {
+            uint32_t cap = w->cap ? 2 * w->cap : WRITE_RANGES;
+            uint64_t *l = realloc(w->lo, sizeof *l * cap);
+            if (l)
+                w->lo = l;
+            uint64_t *h = l ? realloc(w->hi, sizeof *h * cap) : NULL;
+            if (h)
+                w->hi = h;
+            if (!l || !h) {
+                w->all = w->overflow = true;
+                return;
+            }
+            w->cap = cap;
+        }
+        memmove(w->lo + i + 1, w->lo + i, sizeof *w->lo * (w->n - i));
+        memmove(w->hi + i + 1, w->hi + i, sizeof *w->hi * (w->n - i));
+        w->n++;
+    } else if (j - i > 1) {
+        memmove(w->lo + i + 1, w->lo + j, sizeof *w->lo * (w->n - j));
+        memmove(w->hi + i + 1, w->hi + j, sizeof *w->hi * (w->n - j));
+        w->n -= j - i - 1;
+    }
+    w->lo[i] = lo;
+    w->hi[i] = hi;
+}
+
 void nvn_vk_mark_write_range(uint64_t guest, uint64_t size)
 {
     nvn_wwatch_note(guest, size, "a GPU batch (storage buffer, uniform update or copy)");
     if (!size || g_writes.all)
         return;
-    uint64_t lo = guest, hi = guest + size;
-    /* The ranges stay sorted and apart, so a range that touches the new one is next to its place: they merge. */
-    uint32_t i = first_ending_from(&g_writes, lo), j = i;
-    while (j < g_writes.n && g_writes.lo[j] <= hi) {
-        lo = lo < g_writes.lo[j] ? lo : g_writes.lo[j];
-        hi = hi > g_writes.hi[j] ? hi : g_writes.hi[j];
-        j++;
+    ws_add(&g_writes, guest, guest + size);
+    if (!marking_uniform)
+        ws_add(&g_other, guest, guest + size);
+}
+
+void nvn_vk_mark_uniform_update(uint64_t guest, uint64_t size, const void *data)
+{
+    marking_uniform = true;
+    nvn_vk_mark_write_range(guest, size);
+    marking_uniform = false;
+    if (!g_ub.bytes && !(g_ub.bytes = malloc(UB_ARENA)))
+        g_ub.full = true;
+    if (g_ub.full || g_ub.n == UB_UPDATES || size > UB_ARENA - g_ub.used) {
+        g_ub.full = true;
+        return;
     }
-    if (j == i) {
-        if (g_writes.n == g_writes.cap) {
-            uint32_t cap = g_writes.cap ? 2 * g_writes.cap : WRITE_RANGES;
-            uint64_t *l = realloc(g_writes.lo, sizeof *l * cap);
-            if (l)
-                g_writes.lo = l;
-            uint64_t *h = l ? realloc(g_writes.hi, sizeof *h * cap) : NULL;
-            if (h)
-                g_writes.hi = h;
-            if (!l || !h) {
-                g_writes.all = g_writes.overflow = true;
-                return;
-            }
-            g_writes.cap = cap;
-        }
-        memmove(g_writes.lo + i + 1, g_writes.lo + i, sizeof *g_writes.lo * (g_writes.n - i));
-        memmove(g_writes.hi + i + 1, g_writes.hi + i, sizeof *g_writes.hi * (g_writes.n - i));
-        g_writes.n++;
-    } else if (j - i > 1) {
-        memmove(g_writes.lo + i + 1, g_writes.lo + j, sizeof *g_writes.lo * (g_writes.n - j));
-        memmove(g_writes.hi + i + 1, g_writes.hi + j, sizeof *g_writes.hi * (g_writes.n - j));
-        g_writes.n -= j - i - 1;
-    }
-    g_writes.lo[i] = lo;
-    g_writes.hi[i] = hi;
+    memcpy(g_ub.bytes + g_ub.used, data, (size_t)size);
+    g_ub.at[g_ub.n] = guest;
+    g_ub.size[g_ub.n] = size;
+    g_ub.off[g_ub.n++] = g_ub.used;
+    g_ub.used += (uint32_t)size;
 }
 
 /** @brief Whether the set's ranges hold any byte of [lo, hi): a binary search over the sorted ranges. */
@@ -4248,6 +4290,10 @@ static bool submit_recorded(replay *r)
     g_writes = (write_set){ .cap = spare.cap, .lo = spare.lo, .hi = spare.hi };
     g_writes_gen++;
     g.uniform_pending = false;
+    g_other.n = 0;
+    g_other.all = g_other.overflow = false;
+    g_ub.n = g_ub.used = 0;
+    g_ub.full = false;
     pending[s].seq = __atomic_add_fetch(&g_submitted, 1, __ATOMIC_ACQ_REL);
     g_newest_slot = (int)s;
     __atomic_store_n(&seq_signal[pending[s].seq % SEQ_RING], pending[s].signal, __ATOMIC_RELEASE);
@@ -5588,7 +5634,7 @@ void nvn_vk_submit_lazy_force(int on) { submit_lazy_flag = on; }
 bool(nvn_vk_submit)(replay *r)
 {
     if (!g_recording)
-        return nvn_vk_flush(r);
+        return (nvn_vk_flush)(r);
     uint32_t s = g.slot;
     if (!submit_recorded(r))
         return false;
@@ -5655,8 +5701,88 @@ static bool flush_once(replay *r)
 bool(nvn_vk_sync_uniforms)(replay *r)
 {
     if (g.uniform_pending)
-        return nvn_vk_flush(r);
+        return (nvn_vk_flush)(r);
     return true;
+}
+
+/**
+ * @brief RELIFT_NVN_UB_OVERLAY (dev flag, off by default): CPU reads of uniform bytes while the recording batch holds
+ * uniform updates take guest memory with the batch's updates laid over it in record order, instead of submitting the
+ * batch and waiting for the device (2.8 waits a present, 1.3 ms in Ocarina's house on the 3090). =check also submits
+ * and waits, and compares the bytes.
+ */
+static int ub_overlay_flag = -1;
+static int8_t ub_overlay_ab = -1;
+static uint64_t ub_stat[4];
+
+static int ub_overlay_mode(void) { return nvn_flag("RELIFT_NVN_UB_OVERLAY", &ub_overlay_flag, &ub_overlay_ab); }
+
+void nvn_vk_ub_overlay_force(int mode)
+{
+    ub_overlay_flag = mode;
+    ub_overlay_ab = mode < 0 ? -1 : 0;
+}
+
+void nvn_vk_ub_overlay_counts(uint64_t out[4]) { memcpy(out, ub_stat, sizeof ub_stat); }
+
+/** @brief Lays the recording batch's uniform updates over [guest, guest + size) of dst, in record order. */
+static void ub_apply(uint64_t guest, uint64_t size, uint8_t *dst)
+{
+    for (uint32_t i = 0; i < g_ub.n; i++) {
+        uint64_t lo = g_ub.at[i] > guest ? g_ub.at[i] : guest;
+        uint64_t hi = g_ub.at[i] + g_ub.size[i] < guest + size ? g_ub.at[i] + g_ub.size[i] : guest + size;
+        if (lo < hi)
+            memcpy(dst + (lo - guest), g_ub.bytes + g_ub.off[i] + (lo - g_ub.at[i]), (size_t)(hi - lo));
+    }
+}
+
+const uint8_t *nvn_vk_uniform_view(replay *r, uint64_t guest, uint64_t size, bool wait, uint8_t *scratch)
+{
+    uint64_t lo = guest, hi = guest + (size ? size : 1);
+    int mode = g.uniform_pending ? ub_overlay_mode() : 0;
+    /* only uniform updates of this batch may have written the range, and earlier batches' writers are waited for */
+    bool exact = mode && g_recording && !g_ub.full && !g_writes.all && !g_other.all && !ranges_into(&g_other, lo, hi) &&
+                 !(g_writes.marks && nvn_mirror_guest(lo, hi - lo));
+    if (!exact) {
+        if (g.uniform_pending) {
+            ub_stat[2]++;
+            if (!(nvn_vk_sync_uniforms)(r))
+                return NULL;
+        }
+        if (wait && !(nvn_vk_reading_guest)(guest, size))
+            return NULL;
+        return nvn_rd("uniform bytes", r->mem, guest, size);
+    }
+    uint64_t gen = g_writes_gen;
+    if (!wait_writers(lo, hi, false))
+        return NULL;
+    if (nvn_mirror_owed_at(lo, hi - lo)) {
+        nvn_vk_land_note(NVN_LANDRULE_READ);
+        if (!nvn_vk_land_complete_here())
+            return NULL;
+    }
+    const uint8_t *live = nvn_rd("uniform bytes", r->mem, guest, size);
+    /* a wait that submitted the batch leaves its updates in guest memory */
+    if (gen != g_writes_gen || !g_recording) {
+        ub_stat[3]++;
+        return live;
+    }
+    memcpy(scratch, live, (size_t)size);
+    ub_apply(guest, size, scratch);
+    ub_stat[0]++;
+    if (mode == 2) {
+        if (!(nvn_vk_flush)(r))
+            return NULL;
+        if (memcmp(scratch, nvn_rd("uniform bytes", r->mem, guest, size), (size_t)size)) {
+            ub_stat[1]++;
+            static uint32_t told;
+            if (told++ < 16)
+                rl_log(RL_LOG_WARN, "nvn", "uniform overlay check: bytes at 0x%llx+0x%llx differ from the device's",
+                       (unsigned long long)guest, (unsigned long long)size);
+        }
+        return nvn_rd("uniform bytes", r->mem, guest, size);
+    }
+    return scratch;
 }
 
 int nvn_vk_keep_check(void)
@@ -7998,6 +8124,16 @@ void nvn_vk_alias_report(double frames)
            (double)(sw - sw_was) / frames);
     sm_was = sm;
     sw_was = sw;
+    {
+        static uint64_t ub0[4];
+        if (ub_stat[0] + ub_stat[2] + ub_stat[3] != ub0[0] + ub0[2] + ub0[3])
+            rl_log(RL_LOG_INFO, "nvn",
+                   "uniform reads per present while the batch held uniform updates: %.1f laid over guest memory (%.1f "
+                   "differed from the device's), %.1f submitted the batch, %.1f found it submitted by their wait",
+                   (double)(ub_stat[0] - ub0[0]) / frames, (double)(ub_stat[1] - ub0[1]) / frames,
+                   (double)(ub_stat[2] - ub0[2]) / frames, (double)(ub_stat[3] - ub0[3]) / frames);
+        memcpy(ub0, ub_stat, sizeof ub0);
+    }
     rl_log(RL_LOG_INFO, "nvn", "write-backs per present: %.1f through write_back (%.1f asked by an alias sync, %.1f multisample), %.1f for a buffer read; %.1f dead alias sources skipped",
            (double)wb_total / frames, (double)wb_by_alias / frames, (double)wb_msaa / frames, (double)wb_buffer / frames,
            (double)dead_skips / frames);
@@ -10273,7 +10409,7 @@ static int update_uniform_buffer(replay *r, const nvn_cmd *e)
         VK(vkCmdUpdateBuffer)(g.cb, (VkBuffer)pool, off, size, data);
         if (mirror)
             nvn_mirror_written_by(e->x[1] + e->x[3], size, NVN_MW_UNIFORM);
-        nvn_vk_mark_write_range(at, size);
+        nvn_vk_mark_uniform_update(at, size, data);
         ubo_owed.lo[ubo_owed.n] = at;
         ubo_owed.hi[ubo_owed.n] = at + size;
         ubo_owed.n++;

@@ -1997,9 +1997,10 @@ static int nvn_ubo_bind(replay *r, uint32_t s, uint32_t b, uint64_t addr, uint64
     if (key && addr && size && rl_prog_const_wants(key, b + 3)) {
         static _Thread_local uint8_t patched[UBO_BYTES];
         uint64_t n = size > UBO_BYTES ? UBO_BYTES : size;
-        if (!nvn_vk_sync_uniforms(r))
+        const void *src = user_bank(r, s, b, addr, size);
+        if (!src)
             return nvn_vk_stop(r, "the host device failed a submit");
-        memcpy(patched, user_bank(r, s, b, addr, size), (size_t)n);
+        memcpy(patched, src, (size_t)n);
         rl_prog_const_apply(key, b + 3, patched, (size_t)n);
         return bank_of(r, patched, n, bi);
     }
@@ -2008,9 +2009,10 @@ static int nvn_ubo_bind(replay *r, uint32_t s, uint32_t b, uint64_t addr, uint64
         *bi = (VkDescriptorBufferInfo){ (VkBuffer)pool, off, size > UBO_BYTES ? UBO_BYTES : size };
         return RL_OK;
     }
-    if (!nvn_vk_sync_uniforms(r))
+    const void *src = user_bank(r, s, b, addr, size);
+    if (addr && !src)
         return nvn_vk_stop(r, "the host device failed a submit");
-    return bank_of(r, user_bank(r, s, b, addr, size), addr ? size : 0, bi);
+    return bank_of(r, src, addr ? size : 0, bi);
 }
 
 /**
@@ -2694,7 +2696,8 @@ static const void *user_bank(replay *r, uint32_t s, uint32_t b, uint64_t addr, u
         return NULL;
     if (r->st->ubo_patched[s] & 1u << b)
         return r->st->ubo_host[s][b];
-    return nvn_rd("uniform bank copy", r->mem, nvn_gpu_guest(addr), size > UBO_BYTES ? UBO_BYTES : size);
+    static _Thread_local uint8_t view[UBO_BYTES];
+    return nvn_vk_uniform_view(r, nvn_gpu_guest(addr), size > UBO_BYTES ? UBO_BYTES : size, false, view);
 }
 
 /**
@@ -2728,11 +2731,11 @@ static int bind_user_textures(replay *r, const module *m, uint32_t s, uint32_t *
             size = UBO_BYTES;
         if (!st->ubo_host[s][b] && !(st->ubo_host[s][b] = malloc(UBO_BYTES)))
             return nvn_vk_stop(r, "out of memory");
-        if (!nvn_vk_sync_uniforms(r))
+        static _Thread_local uint8_t view[UBO_BYTES];
+        const uint8_t *src = nvn_vk_uniform_view(r, nvn_gpu_guest(addr), size, true, view);
+        if (!src)
             return nvn_vk_stop(r, "the host device failed a submit");
-        if (!nvn_vk_reading_guest(nvn_gpu_guest(addr), size))
-            return nvn_vk_stop(r, "the host device failed a submit");
-        memcpy(st->ubo_host[s][b], nvn_rd("uniform bank with texture handles", r->mem, nvn_gpu_guest(addr), size), size);
+        memcpy(st->ubo_host[s][b], src, size);
         /* Nothing reads the copy past size (bank_of uploads size bytes and the arena pads the rest with zeros):
          * RELIFT_NVN_UBO_TAIL=skip leaves the tail as it is instead of clearing up to 64 KiB per draw. */
         if (!ubo_tail_skip())
@@ -2796,10 +2799,10 @@ static int bind_handle_sources(replay *r, const module *m, uint32_t s, const uin
             uint64_t addr = st->ubo[s][h->bank - 3].addr, ubo = st->ubo[s][h->bank - 3].size;
             if (!addr)
                 continue;
-            if (!nvn_vk_sync_uniforms(r))
-                return nvn_vk_stop(r, "the host device failed a submit");
+            static _Thread_local uint8_t view[UBO_BYTES];
             size = ubo > UBO_BYTES ? UBO_BYTES : (uint32_t)ubo;
-            bytes = nvn_rd("texture handle source bank", r->mem, nvn_gpu_guest(addr), size);
+            if (!(bytes = nvn_vk_uniform_view(r, nvn_gpu_guest(addr), size, false, view)))
+                return nvn_vk_stop(r, "the host device failed a submit");
         } else {
             return nvn_vk_stop(r, "program %s loads a texture handle from c[%u][0x%x]", m->key, h->bank, h->offset);
         }
@@ -2921,11 +2924,12 @@ static bool hl_bank_word(replay *r, uint32_t s, uint32_t b, uint32_t off, uint32
     uint64_t addr = st->ubo[s][b - 3].addr, size = st->ubo[s][b - 3].size;
     if (!addr || off + 4 > size || !nvn_gpu_mapped(addr + off, 4))
         return false;
-    if (!nvn_vk_sync_uniforms(r))
+    uint8_t view[4];
+    const uint8_t *src = nvn_vk_uniform_view(r, nvn_gpu_guest(addr + off), 4, false, view);
+    /* laid over (src is view): the batch's uniform updates are its only writes there and earlier writers finished */
+    if (!src || (src != view && hl_unsettled(nvn_gpu_guest(addr + off), 4)))
         return false;
-    if (hl_unsettled(nvn_gpu_guest(addr + off), 4))
-        return false;
-    memcpy(out, nvn_rd("handle load bank word", r->mem, nvn_gpu_guest(addr + off), 4), 4);
+    memcpy(out, src, 4);
     return true;
 }
 
