@@ -207,12 +207,13 @@ static void stat_tick(uint64_t now)
     }
     if (now - s->stat_start_ns < STATS_NS)
         return;
-    rl_log(RL_LOG_INFO, "sched", "%llu hand-overs, %llu preemptions in %llu ms; longest preemption delay %llu us (run %llu us)",
+    rl_log(RL_LOG_INFO, "sched", "%llu hand-overs, %llu preemptions in %llu ms (delays %llu us in all); longest preemption delay %llu us (run %llu us)",
            (unsigned long long)s->handovers, (unsigned long long)s->preempts,
-           (unsigned long long)((now - s->stat_start_ns) / 1000000ull), (unsigned long long)(s->late_ns / 1000ull),
+           (unsigned long long)((now - s->stat_start_ns) / 1000000ull), (unsigned long long)(s->sum_late_ns / 1000ull),
+           (unsigned long long)(s->late_ns / 1000ull),
            (unsigned long long)(s->late_max_ns / 1000ull));
     s->stat_start_ns = now;
-    s->handovers = s->preempts = s->late_ns = 0;
+    s->handovers = s->preempts = s->late_ns = s->sum_late_ns = 0;
 }
 
 static void grant(int32_t c, hos_thread *t)
@@ -332,6 +333,7 @@ static void release(hos_thread *t)
         uint64_t d = rl_clock_ns() - k->preempt_ns;
         k->preempt_ns = 0;
         s->preempts++;
+        s->sum_late_ns += d;
         if (d > s->late_ns)
             s->late_ns = d;
         if (d > s->late_max_ns) {
