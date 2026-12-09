@@ -1149,6 +1149,74 @@ static int blend_factor(uint32_t f)
     }
 }
 
+/**
+ * @brief RELIFT_NVN_SHADOW_STATE (render rebuild S1): a state getter's answer is kept with the stamp of the state
+ * object's bytes it was read from (gpustate.h), and a draw whose bound object still has that stamp takes the kept
+ * answer instead of calling the driver's getter. Exact: the binds copy the objects' bytes from the command set, which
+ * nvnCommandBuffer* recording copied from the game's object (nvn_cmd.c snap_rules), and the getters read only those
+ * bytes and their arguments. =check calls the getter as well, counts every answer and pipeline key that differs, and
+ * draws with the getter's.
+ */
+static int shadow_on = -1;
+static int8_t shadow_is_ab = -1;
+
+static int shadow_mode(void) { return nvn_flag("RELIFT_NVN_SHADOW_STATE", &shadow_on, &shadow_is_ab); }
+
+void nvn_draw_shadow_force(int mode)
+{
+    shadow_on = mode;
+    shadow_is_ab = mode < 0 ? -1 : 0;
+}
+
+/** @brief The clock of every queue's shadow-state stamps. */
+static rl_gen_clock shadow_clock;
+/** @brief Set while check mode makes the getters' key to compare with: every answer comes from a getter. */
+static _Thread_local bool shadow_bypass;
+
+static void shadow_mismatch(const char *what)
+{
+    static uint32_t logged;
+    if (logged < 16) {
+        logged++;
+        rl_log(RL_LOG_WARN, "nvn", "shadow state check: %s differs from the driver's answer", what);
+    }
+}
+
+/** @brief nvn_vk_getter through the answer d kept for the state stamped gen (see shadow_mode). */
+static int sgetter(replay *r, nvn_sdec *kept, rl_gen gen, const char *name, const void *blob, size_t n,
+                   const uint64_t *args, unsigned nargs, unsigned out_n, uint32_t *out, uint64_t *ret)
+{
+    int mode = shadow_bypass ? 0 : shadow_mode();
+    size_t ob = out_n == 0 ? 0 : out_n == 1 ? 16u : 4u * out_n;
+    if (mode && rl_gen_memo_hit(&kept->m, gen)) {
+        if (mode == 2) {
+            uint32_t o2[4] = { 0 };
+            uint64_t r2 = 0;
+            int rc = nvn_vk_getter(r, name, blob, n, args, nargs, out_n, o2, ret ? &r2 : NULL);
+            if (rc != RL_OK)
+                return rc;
+            if ((ob && memcmp(o2, kept->out, ob)) || (ret && r2 != kept->ret)) {
+                NVN_S1_ADD(mismatches);
+                shadow_mismatch(name);
+            }
+        }
+        if (ob)
+            memcpy(out, kept->out, ob);
+        if (ret)
+            *ret = kept->ret;
+        return RL_OK;
+    }
+    int rc = nvn_vk_getter(r, name, blob, n, args, nargs, out_n, out, ret);
+    if (rc == RL_OK && mode) {
+        if (ob)
+            memcpy(kept->out, out, ob);
+        kept->ret = ret ? *ret : 0;
+        rl_gen_memo_set(&kept->m, gen);
+        NVN_S1_ADD(decodes);
+    }
+    return rc;
+}
+
 /** @brief Fills the blend and channel mask of target t of k; RL_OK or a stop. */
 static int blend_of(replay *r, uint32_t t, VkPipelineColorBlendAttachmentState *b)
 {
@@ -1158,12 +1226,14 @@ static int blend_of(replay *r, uint32_t t, VkPipelineColorBlendAttachmentState *
     int rc;
     memset(b, 0, sizeof *b);
     if (st->have_channel_mask &&
-        (rc = nvn_vk_getter(r, "nvnChannelMaskStateGetChannelMask", st->channel_mask, 4, &idx, 1, 4, m, NULL)) != RL_OK)
+        (rc = sgetter(r, &st->dec.cmask[t], st->gen_channel_mask, "nvnChannelMaskStateGetChannelMask",
+                      st->channel_mask, 4, &idx, 1, 4, m, NULL)) != RL_OK)
         return rc;
     b->colorWriteMask = (m[0] & 0xff ? VK_COLOR_COMPONENT_R_BIT : 0) | (m[1] & 0xff ? VK_COLOR_COMPONENT_G_BIT : 0) |
                         (m[2] & 0xff ? VK_COLOR_COMPONENT_B_BIT : 0) | (m[3] & 0xff ? VK_COLOR_COMPONENT_A_BIT : 0);
     if (st->have_color_state &&
-        (rc = nvn_vk_getter(r, "nvnColorStateGetBlendEnable", st->color_state, 4, &idx, 1, 0, NULL, &on)) != RL_OK)
+        (rc = sgetter(r, &st->dec.benable[t], st->gen_color_state, "nvnColorStateGetBlendEnable", st->color_state, 4,
+                      &idx, 1, 0, NULL, &on)) != RL_OK)
         return rc;
     if (!(on & 0xff))
         return RL_OK;
@@ -1171,9 +1241,13 @@ static int blend_of(replay *r, uint32_t t, VkPipelineColorBlendAttachmentState *
         return nvn_vk_stop(r, "blending on target %u without a blend state bound for it", t);
     uint32_t f[4], e[2];
     uint64_t adv = 0;
-    if ((rc = nvn_vk_getter(r, "nvnBlendStateGetBlendFunc", st->blend[t], 8, NULL, 0, 4, f, NULL)) != RL_OK ||
-        (rc = nvn_vk_getter(r, "nvnBlendStateGetBlendEquation", st->blend[t], 8, NULL, 0, 2, e, NULL)) != RL_OK ||
-        (rc = nvn_vk_getter(r, "nvnBlendStateGetAdvancedMode", st->blend[t], 8, NULL, 0, 0, NULL, &adv)) != RL_OK)
+    rl_gen bg = st->gen_blend[t];
+    if ((rc = sgetter(r, &st->dec.bfunc[t], bg, "nvnBlendStateGetBlendFunc", st->blend[t], 8, NULL, 0, 4, f, NULL)) !=
+            RL_OK ||
+        (rc = sgetter(r, &st->dec.bequ[t], bg, "nvnBlendStateGetBlendEquation", st->blend[t], 8, NULL, 0, 2, e,
+                      NULL)) != RL_OK ||
+        (rc = sgetter(r, &st->dec.badv[t], bg, "nvnBlendStateGetAdvancedMode", st->blend[t], 8, NULL, 0, 0, NULL,
+                      &adv)) != RL_OK)
         return rc;
     if ((uint32_t)adv)
         return nvn_vk_stop(r, "advanced blend mode %u on target %u", (uint32_t)adv, t);
@@ -1200,10 +1274,12 @@ static int stencil_ops(replay *r, uint64_t face, VkStencilOpState *s)
     uint32_t o[3];
     uint64_t func = 0;
     int rc;
-    if ((rc = nvn_vk_getter(r, "nvnDepthStencilStateGetStencilOp", r->st->depth_stencil, 8, &face, 1, 3, o, NULL)) !=
-            RL_OK ||
-        (rc = nvn_vk_getter(r, "nvnDepthStencilStateGetStencilFunc", r->st->depth_stencil, 8, &face, 1, 0, NULL,
-                            &func)) != RL_OK)
+    nvn_gfx *st = r->st;
+    uint32_t fi = face == 1 ? 0 : 1;
+    if ((rc = sgetter(r, &st->dec.sop[fi], st->gen_depth_stencil, "nvnDepthStencilStateGetStencilOp", st->depth_stencil,
+                      8, &face, 1, 3, o, NULL)) != RL_OK ||
+        (rc = sgetter(r, &st->dec.sfunc[fi], st->gen_depth_stencil, "nvnDepthStencilStateGetStencilFunc",
+                      st->depth_stencil, 8, &face, 1, 0, NULL, &func)) != RL_OK)
         return rc;
     for (int i = 0; i < 3; i++)
         if (o[i] < 1 || o[i] > 8)
@@ -1453,10 +1529,19 @@ static int tir_targets(replay *r, uint32_t samples, uint32_t raster)
     return RL_OK;
 }
 
+static int fixed_state(replay *r, pipe_key *k);
+
+int nvn_draw_fixed_key(replay *r, nvn_pipe_key *k)
+{
+    memset(k, 0, sizeof *k);
+    return fixed_state(r, k);
+}
+
 static int fixed_state(replay *r, pipe_key *k)
 {
     nvn_gfx *st = r->st;
     int rc;
+    NVN_S1_ADD(fixed);
     k->ncolor = st->ncolor;
     for (uint32_t i = 0; i < st->ncolor; i++) {
         k->color[i] = st->color[i].v ? st->color[i].format : VK_FORMAT_UNDEFINED;
@@ -1472,12 +1557,15 @@ static int fixed_state(replay *r, pipe_key *k)
     k->polygon = VK_POLYGON_MODE_FILL;
     if (st->have_polygon) {
         uint64_t cull, front, mode, bias;
-        if ((rc = nvn_vk_getter(r, "nvnPolygonStateGetCullFace", st->polygon, 4, NULL, 0, 0, NULL, &cull)) != RL_OK ||
-            (rc = nvn_vk_getter(r, "nvnPolygonStateGetFrontFace", st->polygon, 4, NULL, 0, 0, NULL, &front)) != RL_OK ||
-            (rc = nvn_vk_getter(r, "nvnPolygonStateGetPolygonMode", st->polygon, 4, NULL, 0, 0, NULL, &mode)) !=
-                RL_OK ||
-            (rc = nvn_vk_getter(r, "nvnPolygonStateGetPolygonOffsetEnables", st->polygon, 4, NULL, 0, 0, NULL,
-                                &bias)) != RL_OK)
+        rl_gen pg = st->gen_polygon;
+        if ((rc = sgetter(r, &st->dec.poly[0], pg, "nvnPolygonStateGetCullFace", st->polygon, 4, NULL, 0, 0, NULL,
+                          &cull)) != RL_OK ||
+            (rc = sgetter(r, &st->dec.poly[1], pg, "nvnPolygonStateGetFrontFace", st->polygon, 4, NULL, 0, 0, NULL,
+                          &front)) != RL_OK ||
+            (rc = sgetter(r, &st->dec.poly[2], pg, "nvnPolygonStateGetPolygonMode", st->polygon, 4, NULL, 0, 0, NULL,
+                          &mode)) != RL_OK ||
+            (rc = sgetter(r, &st->dec.poly[3], pg, "nvnPolygonStateGetPolygonOffsetEnables", st->polygon, 4, NULL, 0,
+                          0, NULL, &bias)) != RL_OK)
             return rc;
         if ((uint32_t)mode > 2)
             return nvn_vk_stop(r, "polygon mode %u", (uint32_t)mode);
@@ -1494,13 +1582,15 @@ static int fixed_state(replay *r, pipe_key *k)
     if (st->have_depth_stencil) {
         uint64_t test, write, func, stencil;
         const uint8_t *ds = st->depth_stencil;
-        if ((rc = nvn_vk_getter(r, "nvnDepthStencilStateGetDepthTestEnable", ds, 8, NULL, 0, 0, NULL, &test)) !=
-                RL_OK ||
-            (rc = nvn_vk_getter(r, "nvnDepthStencilStateGetDepthWriteEnable", ds, 8, NULL, 0, 0, NULL, &write)) !=
-                RL_OK ||
-            (rc = nvn_vk_getter(r, "nvnDepthStencilStateGetDepthFunc", ds, 8, NULL, 0, 0, NULL, &func)) != RL_OK ||
-            (rc = nvn_vk_getter(r, "nvnDepthStencilStateGetStencilTestEnable", ds, 8, NULL, 0, 0, NULL, &stencil)) !=
-                RL_OK)
+        rl_gen dg = st->gen_depth_stencil;
+        if ((rc = sgetter(r, &st->dec.depth[0], dg, "nvnDepthStencilStateGetDepthTestEnable", ds, 8, NULL, 0, 0, NULL,
+                          &test)) != RL_OK ||
+            (rc = sgetter(r, &st->dec.depth[1], dg, "nvnDepthStencilStateGetDepthWriteEnable", ds, 8, NULL, 0, 0, NULL,
+                          &write)) != RL_OK ||
+            (rc = sgetter(r, &st->dec.depth[2], dg, "nvnDepthStencilStateGetDepthFunc", ds, 8, NULL, 0, 0, NULL,
+                          &func)) != RL_OK ||
+            (rc = sgetter(r, &st->dec.depth[3], dg, "nvnDepthStencilStateGetStencilTestEnable", ds, 8, NULL, 0, 0,
+                          NULL, &stencil)) != RL_OK)
             return rc;
         if ((uint32_t)func < 1 || (uint32_t)func > 8)
             return nvn_vk_stop(r, "depth function %u", (uint32_t)func);
@@ -1666,10 +1756,10 @@ static int vertex_state(replay *r, const module *vs, pipe_key *k, fixed_push *fp
         uint32_t fo[2] = { 0, 0 };
         uint64_t stream = 0;
         if (source == NVN_ATTRIB_BOUND &&
-            ((rc = nvn_vk_getter(r, "nvnVertexAttribStateGetFormat", st->attribs[i], 4, NULL, 0, 2, fo, NULL)) !=
-                 RL_OK ||
-             (rc = nvn_vk_getter(r, "nvnVertexAttribStateGetStreamIndex", st->attribs[i], 4, NULL, 0, 0, NULL,
-                                 &stream)) != RL_OK))
+            ((rc = sgetter(r, &st->dec.afmt[i], st->gen_attribs[i], "nvnVertexAttribStateGetFormat", st->attribs[i], 4,
+                           NULL, 0, 2, fo, NULL)) != RL_OK ||
+             (rc = sgetter(r, &st->dec.astream[i], st->gen_attribs[i], "nvnVertexAttribStateGetStreamIndex",
+                           st->attribs[i], 4, NULL, 0, 0, NULL, &stream)) != RL_OK))
             return rc;
         if (fo[0] == 0) {
             def = true;
@@ -1722,10 +1812,10 @@ static int vertex_state(replay *r, const module *vs, pipe_key *k, fixed_push *fp
         if (!((streams | int_streams) & (1u << s)) || (def && s == DEFAULT_BINDING))
             continue;
         uint64_t stride = 0, div = 0;
-        if ((rc = nvn_vk_getter(r, "nvnVertexStreamStateGetStride", st->streams[s], 8, NULL, 0, 0, NULL, &stride)) !=
-                RL_OK ||
-            (rc = nvn_vk_getter(r, "nvnVertexStreamStateGetDivisor", st->streams[s], 8, NULL, 0, 0, NULL, &div)) !=
-                RL_OK)
+        if ((rc = sgetter(r, &st->dec.stride[s], st->gen_streams[s], "nvnVertexStreamStateGetStride", st->streams[s], 8,
+                          NULL, 0, 0, NULL, &stride)) != RL_OK ||
+            (rc = sgetter(r, &st->dec.div[s], st->gen_streams[s], "nvnVertexStreamStateGetDivisor", st->streams[s], 8,
+                          NULL, 0, 0, NULL, &div)) != RL_OK)
             return rc;
         if ((uint32_t)div > 1)
             return nvn_vk_stop(r, "vertex stream %u with divisor %u", s, (uint32_t)div);
@@ -4196,6 +4286,7 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
         return cond;
     if (__builtin_expect(nvn_vk_count_on != 0, 0))
         __atomic_fetch_add(&nvn_vk_count_draws, 1, __ATOMIC_RELAXED);
+    NVN_S1_ADD(draws);
     if (!nvn_geometry_mode_draws(st->geometry_mode, false))
         return nvn_vk_stop(r, "a vertex draw in geometry processing mode %u, which runs the mesh pipeline",
                            st->geometry_mode);
@@ -4230,7 +4321,8 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     if (mods[1] && mods[1]->alpha_test) {
         uint64_t func = NVN_ALPHA_ALWAYS;
         if (st->have_color_state &&
-            (rc = nvn_vk_getter(r, "nvnColorStateGetAlphaTest", st->color_state, 4, NULL, 0, 0, NULL, &func)) != RL_OK)
+            (rc = sgetter(r, &st->dec.alpha, st->gen_color_state, "nvnColorStateGetAlphaTest", st->color_state, 4, NULL, 0, 0,
+                      NULL, &func)) != RL_OK)
             return rc;
         if ((uint32_t)func < 1 || (uint32_t)func > 8)
             return nvn_vk_stop(r, "alpha test function %u", (uint32_t)func);
@@ -4269,6 +4361,8 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
         if (ph.on > 0 || NVN_ATTR_ON())
             ph_mark(PH_FIXED);
     } else {
+        pipe_key k0 = k;
+        fixed_push fp0 = fp;
         rc = fixed_state(r, &k);
         if (ph.on > 0 || NVN_ATTR_ON())
             ph_mark(PH_FIXED);
@@ -4278,6 +4372,25 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
             rc = vertex_state(r, mods[0], &k, &fp);
         if (rc != RL_OK)
             return rc;
+        if (shadow_mode() == 2) {
+            /* check: the same key from the getters alone, byte for byte; the draw takes the getters' */
+            shadow_bypass = true;
+            rc = fixed_state(r, &k0);
+            if (rc == RL_OK)
+                rc = a2c_spec(r, mods[1], &k0);
+            if (rc == RL_OK)
+                rc = vertex_state(r, mods[0], &k0, &fp0);
+            shadow_bypass = false;
+            if (rc != RL_OK)
+                return rc;
+            if (memcmp(&k0, &k, sizeof k) || fp0.scaled_unsigned != fp.scaled_unsigned ||
+                fp0.scaled_signed != fp.scaled_signed) {
+                NVN_S1_ADD(key_mismatches);
+                shadow_mismatch("a draw's pipeline key");
+            }
+            k = k0;
+            fp = fp0;
+        }
         if (sm) {
             sm->after = k;
             sm->scaled_unsigned = fp.scaled_unsigned;
@@ -4732,7 +4845,8 @@ static int mesh_alpha(replay *r, pipe_key *k, module *frag)
     uint64_t func = 8;
     int rc;
     if (st->have_color_state &&
-        (rc = nvn_vk_getter(r, "nvnColorStateGetAlphaTest", st->color_state, 4, NULL, 0, 0, NULL, &func)) != RL_OK)
+        (rc = sgetter(r, &st->dec.alpha, st->gen_color_state, "nvnColorStateGetAlphaTest", st->color_state, 4, NULL, 0, 0,
+                      NULL, &func)) != RL_OK)
         return rc;
     if ((uint32_t)func < 1 || (uint32_t)func > 8)
         return nvn_vk_stop(r, "alpha test function %u", (uint32_t)func);
@@ -6506,6 +6620,23 @@ static int keep(replay *r, const nvn_cmd *e, unsigned reg, void *dst, size_t n, 
     return RL_OK;
 }
 
+/**
+ * @brief keep for state objects the getters read: count objects of elem bytes each, each stamped anew in gens only
+ * when its bytes differ from the ones it holds (RELIFT_NVN_SHADOW_STATE).
+ */
+static int keep_stamped(replay *r, const nvn_cmd *e, unsigned reg, uint8_t *dst, size_t elem, uint32_t count,
+                        rl_gen *gens, bool *have)
+{
+    const uint8_t *b = nvn_cmd_bytes(r->s, e->x[reg]);
+    if (!b)
+        return nvn_vk_stop(r, "%s without its state", nvn_cmd_name(e->op));
+    for (uint32_t i = 0; i < count; i++)
+        rl_gen_store(&shadow_clock, &gens[i], dst + elem * i, b + elem * i, elem);
+    if (have)
+        *have = true;
+    return RL_OK;
+}
+
 static void faces(uint32_t face, uint32_t v, uint32_t out[2])
 {
     if (face & 1)
@@ -7078,21 +7209,21 @@ int nvn_draw_cmd(replay *r, const nvn_cmd *e)
     case NVN_CMD_BIND_VERTEX_ATTRIB_STATE:
         st->nattribs = (uint32_t)e->x[1] > NVN_VERTEX_ATTRIBS ? NVN_VERTEX_ATTRIBS : (uint32_t)e->x[1];
         nvn_vertex_attribs_bound(&st->attrib_state, &st->attrib_constant, st->nattribs);
-        return st->nattribs ? keep(r, e, 2, st->attribs, 4u * st->nattribs, NULL) : RL_OK;
+        return st->nattribs ? keep_stamped(r, e, 2, st->attribs[0], 4, st->nattribs, st->gen_attribs, NULL) : RL_OK;
     case NVN_CMD_BIND_VERTEX_STREAM_STATE:
         st->nstreams = (uint32_t)e->x[1] > NVN_VERTEX_BUFFERS ? NVN_VERTEX_BUFFERS : (uint32_t)e->x[1];
         nvn_vertex_streams_bound(&st->stream_state, st->nstreams);
-        return st->nstreams ? keep(r, e, 2, st->streams, 8u * st->nstreams, NULL) : RL_OK;
+        return st->nstreams ? keep_stamped(r, e, 2, st->streams[0], 8, st->nstreams, st->gen_streams, NULL) : RL_OK;
     case NVN_CMD_BIND_DEPTH_STENCIL_STATE:
-        return keep(r, e, 1, st->depth_stencil, 8, &st->have_depth_stencil);
+        return keep_stamped(r, e, 1, st->depth_stencil, 8, 1, &st->gen_depth_stencil, &st->have_depth_stencil);
     case NVN_CMD_BIND_COLOR_STATE:
-        return keep(r, e, 1, st->color_state, 4, &st->have_color_state);
+        return keep_stamped(r, e, 1, st->color_state, 4, 1, &st->gen_color_state, &st->have_color_state);
     case NVN_CMD_BIND_CHANNEL_MASK_STATE:
-        return keep(r, e, 1, st->channel_mask, 4, &st->have_channel_mask);
+        return keep_stamped(r, e, 1, st->channel_mask, 4, 1, &st->gen_channel_mask, &st->have_channel_mask);
     case NVN_CMD_BIND_POLYGON_STATE:
-        return keep(r, e, 1, st->polygon, 4, &st->have_polygon);
+        return keep_stamped(r, e, 1, st->polygon, 4, 1, &st->gen_polygon, &st->have_polygon);
     case NVN_CMD_BIND_MULTISAMPLE_STATE:
-        return keep(r, e, 1, st->multisample, 24, &st->have_multisample);
+        return keep_stamped(r, e, 1, st->multisample, 24, 1, &st->gen_multisample, &st->have_multisample);
     case NVN_CMD_BIND_BLEND_STATE: {
         uint8_t b[8];
         uint64_t t = 0;
@@ -7103,7 +7234,7 @@ int nvn_draw_cmd(replay *r, const nvn_cmd *e)
             return rc;
         if ((uint32_t)t >= MAX_RT)
             return nvn_vk_stop(r, "blend state for target %u", (uint32_t)t);
-        memcpy(st->blend[(uint32_t)t], b, 8);
+        rl_gen_store(&shadow_clock, &st->gen_blend[(uint32_t)t], st->blend[(uint32_t)t], b, 8);
         st->have_blend[(uint32_t)t] = true;
         return RL_OK;
     }

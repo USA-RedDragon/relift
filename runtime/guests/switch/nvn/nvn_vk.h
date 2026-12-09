@@ -8,6 +8,7 @@
 
 #include "nvn_priv.h"
 #include "gpumem.h"
+#include "gpustate.h"
 #include "nvn_watch.h"
 #include "nvn_rec.h"
 #include "vkf.h"
@@ -602,6 +603,36 @@ bool nvn_vk_ready(void);
 #define NVN_BUFFER_USAGE_XFB 0x00000800u
 #define NVN_BUFFER_USAGE_XFB_COUNTER 0x00001000u
 
+/** @brief One state getter's answer kept for the stamped bytes it was read from (nvn_draw.c sgetter). */
+typedef struct nvn_sdec {
+    rl_gen_memo m;
+    uint32_t out[4];
+    uint64_t ret;
+} nvn_sdec;
+
+/**
+ * @brief The getters' answers for a queue's bound state objects, each valid while the object's stamp is the one it
+ * was read at (RELIFT_NVN_SHADOW_STATE): by render target, polygon (cull, front, mode, offset enables), depth (test,
+ * write, func, stencil test), stencil faces 1 and 2, vertex attribute and stream.
+ */
+typedef struct nvn_state_dec {
+    nvn_sdec cmask[MAX_RT], benable[MAX_RT], bfunc[MAX_RT], bequ[MAX_RT], badv[MAX_RT];
+    nvn_sdec poly[4], depth[4], sop[2], sfunc[2], alpha;
+    nvn_sdec afmt[NVN_VERTEX_ATTRIBS], astream[NVN_VERTEX_ATTRIBS];
+    nvn_sdec stride[NVN_VERTEX_BUFFERS], div[NVN_VERTEX_BUFFERS];
+} nvn_state_dec;
+
+/**
+ * @brief Render-rebuild S1 counters (R0), always on, read per present: guest getter calls replay made, vertex draws,
+ * fixed_state runs, getter answers read through a getter because their stamp had none kept (decodes), and, in
+ * RELIFT_NVN_SHADOW_STATE=check, kept answers and pipeline keys that differed from the getters'.
+ */
+typedef struct nvn_s1_counts {
+    uint64_t getters, draws, fixed, decodes, mismatches, key_mismatches;
+} nvn_s1_counts;
+extern nvn_s1_counts nvn_s1;
+#define NVN_S1_ADD(f) __atomic_fetch_add(&nvn_s1.f, 1, __ATOMIC_RELAXED)
+
 typedef struct nvn_gfx {
     uint32_t ncolor;
     rt color[MAX_RT];
@@ -664,6 +695,11 @@ typedef struct nvn_gfx {
     uint8_t blend[MAX_RT][8];
     bool have_depth_stencil, have_color_state, have_channel_mask, have_polygon, have_multisample;
     bool have_blend[MAX_RT];
+    /** @brief The stamps of the state objects' bytes above (gpustate.h): a bind of different bytes stamps anew. */
+    rl_gen gen_depth_stencil, gen_color_state, gen_channel_mask, gen_polygon, gen_multisample;
+    rl_gen gen_blend[MAX_RT], gen_attribs[NVN_VERTEX_ATTRIBS], gen_streams[NVN_VERTEX_BUFFERS];
+    /** @brief The getters' answers for those stamps. */
+    nvn_state_dec dec;
     float viewports[16][4], depth_ranges[16][2];
     VkRect2D scissors[16];
     uint32_t stencil_value_mask[2], stencil_mask[2], stencil_ref[2];
@@ -2144,6 +2180,11 @@ void nvn_dlss_slot(uint32_t slot);
  * a draw has run on stops, since the host device does not count.
  */
 int nvn_draw_cmd(replay *r, const nvn_cmd *e);
+struct nvn_pipe_key;
+/** @brief The fixed-function part of a draw's pipeline key from r's draw state (as a draw makes it); for tests. */
+int nvn_draw_fixed_key(replay *r, struct nvn_pipe_key *k);
+/** @brief Sets RELIFT_NVN_SHADOW_STATE's mode (0 off, 1 on, 2 check) in place of the environment; for tests. */
+void nvn_draw_shadow_force(int mode);
 /** @brief The conservative raster mode (mode, n) that is post-snap rasterization, which the host has. */
 /**
  * @brief The value the driver's default-state stream writes to SET_CONSERVATIVE_RASTER_CONTROL before any draw (a

@@ -246,7 +246,7 @@ static void ab_init(void)
     ab.arm = ab.first;
     const char *path = getenv("RELIFT_NVN_AB_CSV");
     if (!ab.csv && path && *path && (ab.csv = fopen(path, "w")))
-        fprintf(ab.csv, "present,arm,replay_us,cpu_us,commands,frame_us,read_waits,code_reads,engaged,sweeps,named,sync_us,unknown_refills,upload_us,uploads,upload_mib,blk\n");
+        fprintf(ab.csv, "present,arm,replay_us,cpu_us,commands,frame_us,read_waits,code_reads,engaged,sweeps,named,sync_us,unknown_refills,upload_us,uploads,upload_mib,blk,getters,draws,fixed_builds,decodes,check_mismatches\n");
     ab.on = 1;
     rl_log(RL_LOG_INFO, "nvn", "A/B of %s: off and on in turn every %u presents", ab.name, ab.every);
 }
@@ -272,6 +272,18 @@ uint64_t nvn_ab_engaged;
 uint64_t nvn_vk_image_upload_bytes;
 /** @brief Per-present counters of the CSV (diffed at each present): 0 sweeps, 1 named syncs, 2 sync ns, 3 unknown-hash refills, 4 upload ns, 5 uploads. */
 uint64_t nvn_ab_ctr[8];
+
+nvn_s1_counts nvn_s1;
+
+static void s1_snap(nvn_s1_counts *o)
+{
+    o->getters = __atomic_load_n(&nvn_s1.getters, __ATOMIC_RELAXED);
+    o->draws = __atomic_load_n(&nvn_s1.draws, __ATOMIC_RELAXED);
+    o->fixed = __atomic_load_n(&nvn_s1.fixed, __ATOMIC_RELAXED);
+    o->decodes = __atomic_load_n(&nvn_s1.decodes, __ATOMIC_RELAXED);
+    o->mismatches = __atomic_load_n(&nvn_s1.mismatches, __ATOMIC_RELAXED);
+    o->key_mismatches = __atomic_load_n(&nvn_s1.key_mismatches, __ATOMIC_RELAXED);
+}
 
 int nvn_flag(const char *name, int *cache, int8_t *is_ab)
 {
@@ -360,11 +372,19 @@ void nvn_ab_present(uint64_t n)
     }
     uint64_t ub = nvn_vk_image_upload_bytes - last_bytes;
     last_bytes = nvn_vk_image_upload_bytes;
+    static nvn_s1_counts s1_last;
+    nvn_s1_counts s1_now;
+    s1_snap(&s1_now);
     if (ab.csv)
-        fprintf(ab.csv, "%llu,%d,%.1f,%.1f,%llu,%.1f,%llu,%llu,%llu,%llu,%llu,%.1f,%llu,%.1f,%llu,%.3f,%u\n", (unsigned long long)n, a, run / 1e3, cpu / 1e3,
+        fprintf(ab.csv, "%llu,%d,%.1f,%.1f,%llu,%.1f,%llu,%llu,%llu,%llu,%llu,%.1f,%llu,%.1f,%llu,%.3f,%u,%llu,%llu,%llu,%llu,%llu\n", (unsigned long long)n, a, run / 1e3, cpu / 1e3,
                 (unsigned long long)cmds, frame / 1e3, (unsigned long long)reads, (unsigned long long)creads,
                 (unsigned long long)engaged, (unsigned long long)dc[0], (unsigned long long)dc[1], dc[2] / 1e3,
-                (unsigned long long)dc[3], dc[4] / 1e3, (unsigned long long)dc[5], ub / 1048576.0, ab.blk);
+                (unsigned long long)dc[3], dc[4] / 1e3, (unsigned long long)dc[5], ub / 1048576.0, ab.blk,
+                (unsigned long long)(s1_now.getters - s1_last.getters), (unsigned long long)(s1_now.draws - s1_last.draws),
+                (unsigned long long)(s1_now.fixed - s1_last.fixed), (unsigned long long)(s1_now.decodes - s1_last.decodes),
+                (unsigned long long)(s1_now.mismatches + s1_now.key_mismatches - s1_last.mismatches -
+                                     s1_last.key_mismatches));
+    s1_last = s1_now;
     if (--ab.left == 0) {
         ab.left = ab.every;
         ab.blk++;
@@ -11634,6 +11654,7 @@ int nvn_vk_getter(replay *r, const char *name, const void *blob, size_t n, const
 {
     rl_ctx *c = r->c;
     getter_count(name);
+    NVN_S1_ADD(getters);
     static _Thread_local getter_memo *memo;
     getter_memo *gm = NULL;
     if (getter_memo_on() && n <= 256 && nargs <= 8 && out_n <= 4 &&
@@ -14076,6 +14097,20 @@ static void present_rate(uint64_t total)
     double cpu_ms = (double)(cpu.tv_sec - cpu_prev.tv_sec) * 1e3 + (double)(cpu.tv_nsec - cpu_prev.tv_nsec) / 1e6;
     cpu_prev = cpu;
     double frames = (double)(total - last_total);
+    {
+        static nvn_s1_counts last;
+        nvn_s1_counts s1n;
+        s1_snap(&s1n);
+        double draws = (double)(s1n.draws - last.draws);
+        if (draws > 0)
+            rl_log(RL_LOG_INFO, "nvn",
+                   "state per draw: %.2f getter calls, %.2f fixed-state builds, %.2f getter decodes (%.1f draws per "
+                   "present); shadow-state check mismatches: %llu answers, %llu keys (run totals)",
+                   (double)(s1n.getters - last.getters) / draws, (double)(s1n.fixed - last.fixed) / draws,
+                   (double)(s1n.decodes - last.decodes) / draws, draws / frames, (unsigned long long)s1n.mismatches,
+                   (unsigned long long)s1n.key_mismatches);
+        last = s1n;
+    }
     if (!nvn_vk_count_on && nvn_gpuprof_on())
         nvn_vk_count_on = 1;
     else if (nvn_vk_count_on)
