@@ -8320,7 +8320,13 @@ static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
 /** @brief RELIFT_NVN_ALIAS_KEEP (dev builds; always on in player packages): see alias_keep_retired. -1 until read. */
 static int alias_keep_forced = -1;
 
-void nvn_vk_alias_keep_force(int on) { alias_keep_forced = on; }
+void nvn_vk_alias_keep_force(int on)
+{
+    alias_keep_forced = on;
+#if defined(RL_NO_DEBUG_STUB)
+    (void)alias_keep_forced;
+#endif
+}
 
 static bool alias_keep_on(void)
 {
