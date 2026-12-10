@@ -630,7 +630,7 @@ void nvn_pool_migrate_fail_force(bool on) { g_migrate_fail = on; }
  */
 static bool migrate_on_with(bool replay)
 {
-    if (!replay || nvn_flag_on("RELIFT_NVN_MIGRATE", &migrate_cache, &migrate_ab) <= 0 || rl_gpumem_on())
+    if (!replay || nvn_flag_on("RELIFT_NVN_MIGRATE", &migrate_cache, &migrate_ab) <= 0)
         return false;
     int mode = nvn_memory_mode();
     return mode == MEMORY_AUTO || mode == MEMORY_IMPORT;

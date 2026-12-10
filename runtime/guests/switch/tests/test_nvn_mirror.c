@@ -5277,6 +5277,28 @@ static bool migrate_up(rl_ctx **c, uint64_t *heap)
     return true;
 }
 
+TEST(nvn_memory_reporting_preserves_pool_migration)
+{
+    rl_ctx *c;
+    uint64_t heap;
+    if (!migrate_up(&c, &heap))
+        return;
+    CHECK(nvn_pools_may_mirror(true));
+    CHECK_EQ(rl_settings_set("gpu.profile", "true"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("gpu.profile_memory", "true"), RL_SETTING_OK);
+    rl_gpumem_reset();
+    nvn_gpuprof_reset();
+    CHECK(rl_gpumem_on());
+    CHECK(nvn_pools_may_mirror(true));
+    nvn_pool_migrate_force(0);
+    CHECK(!nvn_pools_may_mirror(true));
+    nvn_pool_migrate_force(-1);
+    CHECK_EQ(rl_settings_set("gpu.profile_memory", "false"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("gpu.profile", "false"), RL_SETTING_OK);
+    rl_gpumem_reset();
+    nvn_gpuprof_reset();
+}
+
 /* A mirror made at a freed import's device address by the import's opaque capture addresses takes that address, and
  * after its first sync a program reading through the address sees the guest's bytes. */
 TEST(nvn_mirror_made_at_a_freed_imports_address_takes_it_and_holds_the_guests_bytes)
