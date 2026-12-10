@@ -139,6 +139,12 @@ class Pieces(unittest.TestCase):
 
 
 class Bindings(unittest.TestCase):
+    def test_vulkan_color_format_sizes_match_component_widths(self):
+        for fmt, size in ((37, 4), (77, 4), (81, 4), (83, 4), (84, 6), (91, 8),
+                          (101, 8), (104, 12), (107, 16), (110, 8), (122, 4)):
+            with self.subTest(format=fmt):
+                self.assertEqual(nvn_diff.BPP[fmt], size)
+
     def test_storage_images_bind_at_the_translators_image_dimension(self):
         # A 2D texture's Dim is 1; its storage binding of kind Float is 32 + 0 + ImageDim D2 (3).
         self.assertEqual(nvn_diff.image_dim({"dim": 1, "target": 1}), 3)
@@ -232,6 +238,54 @@ class Verdicts(unittest.TestCase):
         self.assertIn("pushhex 0 0000803f000000000000000000000000", spec)
         self.assertIn("push 16 addr 1", spec, "the bitmap address points at the replay's own bitmap")
         self.assertNotIn("specs_not_captured", rep["dispatches"][1])
+
+    def test_replay_uses_captured_texture_slots(self):
+        pre = b"".join(struct.pack("<I", i) for i in range(16))
+        image = bytes([9]) * (32 * 16 * 4)
+
+        def edit(cap):
+            path = os.path.join(cap, "capture.json")
+            with open(path) as f:
+                value = json.load(f)
+            texture = value["dispatches"][1]["textures"][0]
+            texture["image"] = 0
+            texture["slot"] = 20000
+            with open(path, "w") as f:
+                json.dump(value, f)
+
+        _, _, directory = self.run_tool(plus_one(pre), image=(image, image), extra=["--all"], edit=edit)
+        with open(os.path.join(directory, "out", "d001", "gpu0", "spec")) as f:
+            spec = f.read().splitlines()
+        self.assertIn("view 2 20000", spec)
+        self.assertIn("texcount 20001", spec)
+        dims = next(line.split(" ", 1)[1] for line in spec if line.startswith("texdims "))
+        with open(dims, "rb") as f:
+            data = f.read()
+        self.assertGreaterEqual(len(data), 4 * 20001)
+        self.assertEqual(struct.unpack_from("<I", data, 4 * 20000)[0], 1)
+
+    def test_replay_storage_image_binding_matches_the_translator(self):
+        pre = b"".join(struct.pack("<I", i) for i in range(16))
+        image = bytes([9]) * (32 * 16 * 4)
+        _, _, directory = self.run_tool(plus_one(pre), image=(image, image), extra=["--all"])
+        with open(os.path.join(directory, "out", "d001", "gpu0", "spec")) as f:
+            spec = f.read().splitlines()
+        self.assertIn("view 35 0", spec)
+
+    def test_unsupported_image_format_refuses_gpu_replay(self):
+        pre = b"".join(struct.pack("<I", i) for i in range(16))
+        image = bytes([9]) * (32 * 16 * 4)
+
+        def edit(cap):
+            path = os.path.join(cap, "capture.json")
+            with open(path) as f:
+                value = json.load(f)
+            value["dispatches"][1]["textures"][0]["vk_format"] = 130
+            with open(path, "w") as f:
+                json.dump(value, f)
+
+        _, report, _ = self.run_tool(plus_one(pre), image=(image, image), extra=["--all"], edit=edit)
+        self.assertEqual(report["dispatches"][1]["verdict"], "incomplete")
 
     def test_specs_the_capture_lacks_are_named(self):
         pre = b"".join(struct.pack("<I", i) for i in range(16))

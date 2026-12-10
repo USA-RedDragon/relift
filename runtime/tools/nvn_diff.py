@@ -40,11 +40,14 @@ import struct
 import subprocess
 import sys
 
-# Bytes per texel of the VkFormat numbers (as nvn_replay.py).
-BPP = {37: 4, 43: 4, 44: 4, 50: 4, 64: 4, 76: 2, 83: 2, 91: 8, 97: 8, 98: 4, 99: 4, 100: 4, 103: 8, 106: 8, 107: 12,
-       109: 16, 110: 16, 122: 4, 9: 1, 16: 2, 70: 2, 81: 2, 124: 2, 126: 4, 129: 4, 130: 5, 58: 4, 59: 4,
-       13: 1, 14: 1, 15: 1, 20: 2, 21: 2, 22: 2, 74: 2, 75: 2, 77: 2, 82: 2, 84: 2, 88: 2, 95: 8, 96: 8,
-       101: 4, 102: 8, 104: 8, 105: 8, 108: 12, 111: 16, 112: 16, 113: 16}
+# Bytes per texel of uncompressed Vulkan color and single-aspect depth/stencil formats.
+BPP = {fmt: size for first, last, size in (
+    (1, 1, 1), (2, 8, 2), (9, 15, 1), (16, 22, 2), (23, 36, 3), (37, 69, 4),
+    (70, 76, 2), (77, 83, 4), (84, 90, 6), (91, 97, 8), (98, 100, 4),
+    (101, 103, 8), (104, 106, 12), (107, 109, 16), (110, 112, 8),
+    (113, 115, 16), (116, 118, 24), (119, 121, 32), (122, 123, 4),
+) for fmt in range(first, last + 1)}
+BPP.update({124: 2, 125: 4, 126: 4, 127: 1})
 # The unsigned VkFormat of each texel size: R8, R16, R32, R32G32, R32G32B32A32 UINT.
 RAW_FORMATS = {1: 13, 2: 74, 4: 98, 8: 101, 16: 107}
 TYPES = {0: "1d", 1: "2d", 2: "3d", 3: "cube", 4: "1darr", 5: "2darr", 6: "cubearr"}
@@ -182,10 +185,20 @@ def zero_bands(b, t, bpp, prev):
     return [tuple(bd) for bd in bands if bd[1] - bd[0] <= w // 8]
 
 
+def descriptor_slot(texture):
+    return texture.get("slot", texture["id"])
+
+
+def image_dim(texture):
+    if texture.get("target") == 10:
+        return 1
+    return {0: 0, 1: 3, 2: 5, 3: 4, 4: 2, 5: 4, 6: 4, 7: 3, 8: 4}[texture["dim"]]
+
+
 def dims_bytes(e):
     """Bytes of the texture dimension table both replays get: a whole number of 64 KiB (wgrun's least uniform block)
     holding every bound id, so a translation that clamps ids to the table's length clamps none of them."""
-    top = max([t["id"] + 1 for t in e["textures"]] + [1])
+    top = max([descriptor_slot(t) + 1 for t in e["textures"]] + [1])
     return (4 * top + 0xFFFF) & ~0xFFFF
 
 
@@ -291,7 +304,8 @@ class Replayer:
         for ti, t in enumerate(e["textures"]):
             bpp = BPP.get(t["vk_format"])
             if not bpp or not t["bytes"] or t["storage"] not in imgs:
-                continue
+                print("incomplete image input: format %s, storage %#x" % (t["vk_format"], t["storage"]), file=sys.stderr)
+                return None
             p = os.path.join(d, "tex%d.bin" % ti)
             with open(p, "wb") as f:
                 f.write(imgs[t["storage"]])
@@ -301,14 +315,14 @@ class Replayer:
                 TYPES.get(t["dim"] if not t["image"] else 1, "2d"), lw, lh,
                 t["depth"] if t["target"] == 2 else t["layers"], t["copy_levels"], t["vk_format"], bpp, p))
             if t["image"]:
-                spec.append("view %d %d" % (32 + 8 * t["kind"] + t["dim"], t["id"]))
+                spec.append("view %d %d" % (32 + 8 * t["kind"] + image_dim(t), descriptor_slot(t)))
                 o = os.path.join(d, "img%d.bin" % ti)
                 spec.append("imageout " + o)
                 outs.append((ti, o))
             else:
-                spec.append("view %d %d" % (1 + 10 * t["kind"] + t["dim"], t["id"]))
-            top = max(top, t["id"] + 1)
-        if top > 4:
+                spec.append("view %d %d" % (1 + 10 * t["kind"] + t["dim"], descriptor_slot(t)))
+            top = max(top, descriptor_slot(t) + 1)
+        if e["textures"]:
             spec.insert(1, "texcount %d" % top)
             samplers = {t["sampler"]["id"]: t["sampler"] for t in e["textures"] if t.get("sampler")}
             if not samplers:
@@ -334,7 +348,7 @@ class Replayer:
         dims = bytearray(dims_bytes(e))
         for t in e["textures"]:
             if not t["image"]:
-                struct.pack_into("<I", dims, 4 * t["id"], t["dim"] | t["kind"] << 8)
+                struct.pack_into("<I", dims, 4 * descriptor_slot(t), t["dim"] | t["kind"] << 8)
         dp = os.path.join(d, "texdims.bin")
         with open(dp, "wb") as f:
             f.write(dims)
@@ -437,7 +451,7 @@ class Replayer:
             # A translation picks the array by the access's kind: every kind's binding of the dimension views the
             # same texels (wgrun shares one file's texels).
             if t["image"]:
-                bindings = [32 + 8 * k + t["dim"] for k in range(9)]
+                bindings = [32 + 8 * k + image_dim(t) for k in range(9)]
             else:
                 bindings = [1 + 10 * k + t["dim"] for k in range(3)]
             binding = bindings[min(t["kind"], len(bindings) - 1)]
@@ -453,14 +467,14 @@ class Replayer:
                         continue
                     fmt = RAW_FORMATS[size]
                 args += ["--image", "2,%d,%d=%d,%d,%d,%d,%d,%d,%s" % (
-                    bnd, t["id"], fmt, lw, lh, t["depth"] if t["target"] == 2 else 1,
+                    bnd, descriptor_slot(t), fmt, lw, lh, t["depth"] if t["target"] == 2 else 1,
                     1 if t["target"] == 2 else t["layers"], t["copy_levels"], p)]
             if t["image"]:
                 o = os.path.join(d, "img%d.bin" % ti)
-                args += ["--image-dump", "2,%d,%d=%s" % (binding, t["id"], o)]
+                args += ["--image-dump", "2,%d,%d=%s" % (binding, descriptor_slot(t), o)]
                 outs.append((t["storage"], o))
             else:
-                struct.pack_into("<I", dims, 4 * t["id"], t["dim"] | t["kind"] << 8)
+                struct.pack_into("<I", dims, 4 * descriptor_slot(t), t["dim"] | t["kind"] << 8)
         dp = os.path.join(d, "texdims.bin")
         with open(dp, "wb") as f:
             f.write(dims)
