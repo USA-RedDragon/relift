@@ -87,8 +87,9 @@ extern __attribute__((visibility("hidden"))) uint32_t rl_coldcall_xsave_bytes;
  * header starts zeroed, since XRSTOR faults on reserved header bytes that
  * XSAVE leaves as they were.
  */
-#define RL_COLDCALL_ENTRY_(name, keep)                                                                                 \
-    __asm__(".text\n" RL_CC_HEAD(name) RL_CC_CFI(".cfi_startproc") "pushq %rbp\n" RL_CC_CFI(".cfi_def_cfa_offset 16")    \
+#define RL_COLDCALL_ENTRY_(name, keep, prefix)                                                                       \
+    __asm__(".text\n" RL_CC_HEAD(name) RL_CC_CFI(".cfi_startproc") prefix                                            \
+            "pushq %rbp\n" RL_CC_CFI(".cfi_def_cfa_offset 16")                                                       \
             RL_CC_CFI(".cfi_offset %rbp, -16") "movq %rsp, %rbp\n" RL_CC_CFI(".cfi_def_cfa_register %rbp")                \
             "pushq %rax\npushq %rcx\npushq %rdx\npushq %rsi\npushq %rdi\npushq %r8\npushq %r9\npushq %r10\n"         \
             "pushq %r11\npushq $0\n"                                                                                 \
@@ -126,9 +127,11 @@ extern __attribute__((visibility("hidden"))) uint32_t rl_coldcall_xsave_bytes;
             "popq %rbp\n" RL_CC_CFI(".cfi_def_cfa %rsp, 8") "ret\n" RL_CC_CFI(".cfi_endproc") RL_CC_TAIL(name))
 
 /** @brief The entry of a cold call that returns nothing: every register comes back as it went in. */
-#define RL_COLDCALL_ENTRY(name) RL_COLDCALL_ENTRY_(name, "")
+#define RL_COLDCALL_ENTRY(name) RL_COLDCALL_ENTRY_(name, "", "")
 /** @brief The entry of a cold call with a result in rax: every other register comes back as it went in. */
-#define RL_COLDCALL_ENTRY_RET(name) RL_COLDCALL_ENTRY_(name, "movq %rax, -8(%rbp)\n")
+#define RL_COLDCALL_ENTRY_RET(name) RL_COLDCALL_ENTRY_(name, "movq %rax, -8(%rbp)\n", "")
+/** @brief An integer-only prefix may return early or fall through, preserving the entry contract. */
+#define RL_COLDCALL_ENTRY_RET_PREFIX(name, prefix) RL_COLDCALL_ENTRY_(name, "movq %rax, -8(%rbp)\n", prefix)
 
 #else
 

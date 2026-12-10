@@ -1260,9 +1260,47 @@ FP_COLD_BODY(uint64_t, rl_fp64_muladd_cold, (uint64_t addend, uint64_t a, uint64
 #define COLD_FPCR(name, U) \
     FP_COLD_BODY(U, name##_cold_fpcr, (U a, U b, uint32_t fpcr)) { return name(a, b, fpcr, NULL); }
 
-COLD_FPCR(rl_fp32_add, uint32_t)
-COLD_FPCR(rl_fp32_sub, uint32_t)
-COLD_FPCR(rl_fp32_mul, uint32_t)
+#if defined(RL_COLDCALL_SPLIT)
+#if defined(_WIN32)
+#define FP_QNAN_A "%ecx"
+#define FP_QNAN_B "%edx"
+#define FP_QNAN_FPCR "%r8d"
+#else
+#define FP_QNAN_A "%edi"
+#define FP_QNAN_B "%esi"
+#define FP_QNAN_FPCR "%edx"
+#endif
+
+/* Quiet NaNs need neither arithmetic nor flags here. Other modes and exceptional partners retain the full entry. */
+#define FP_QNAN_PREFIX \
+    "cmpl $0x01000000, " FP_QNAN_FPCR "\njne 19f\n" \
+    "pushq %r11\n" RL_CC_CFI(".cfi_adjust_cfa_offset 8") RL_CC_CFI(".cfi_offset %r11, -16") \
+    "movl " FP_QNAN_A ", %eax\nandl $0x7fffffff, %eax\n" \
+    "movl " FP_QNAN_B ", %r11d\nandl $0x7fffffff, %r11d\n" \
+    "cmpl $0x7fc00000, %eax\njae 10f\n" \
+    "cmpl $0x7fc00000, %r11d\njb 14f\n" \
+    "testl %eax, %eax\nje 12f\ncmpl $0x00800000, %eax\njb 14f\n" \
+    "cmpl $0x7f800000, %eax\nja 14f\njmp 12f\n" \
+    "10:\ntestl %r11d, %r11d\nje 11f\ncmpl $0x00800000, %r11d\njb 14f\n" \
+    "cmpl $0x7f800000, %r11d\njbe 11f\ncmpl $0x7fc00000, %r11d\njb 14f\n" \
+    "11:\nmovl " FP_QNAN_A ", %eax\njmp 13f\n" \
+    "12:\nmovl " FP_QNAN_B ", %eax\n" \
+    "13:\nclc\njmp 15f\n14:\nstc\n15:\npopq %r11\n" \
+    RL_CC_CFI(".cfi_adjust_cfa_offset -8") RL_CC_CFI(".cfi_restore %r11") \
+    "jc 19f\nret\n19:\n"
+
+#define COLD_QNAN_FPCR(name) \
+    RL_COLDCALL_ENTRY_RET_PREFIX(name##_cold_fpcr, FP_QNAN_PREFIX); \
+    RL_COLDCALL_BODY_ATTR uint32_t name##_cold_fpcr_body(uint32_t a, uint32_t b, uint32_t fpcr); \
+    RL_COLDCALL_BODY_ATTR uint32_t name##_cold_fpcr_body(uint32_t a, uint32_t b, uint32_t fpcr) \
+    { return name(a, b, fpcr, NULL); }
+#else
+#define COLD_QNAN_FPCR(name) COLD_FPCR(name, uint32_t)
+#endif
+
+COLD_QNAN_FPCR(rl_fp32_add)
+COLD_QNAN_FPCR(rl_fp32_sub)
+COLD_QNAN_FPCR(rl_fp32_mul)
 COLD_FPCR(rl_fp32_div, uint32_t)
 COLD_FPCR(rl_fp64_add, uint64_t)
 COLD_FPCR(rl_fp64_sub, uint64_t)

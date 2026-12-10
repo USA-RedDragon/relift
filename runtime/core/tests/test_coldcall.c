@@ -165,4 +165,38 @@ TEST(coldcall_rl_preempt_keeps_the_avx512_registers)
         CHECK(kin[i] == kout[i]);
 }
 
+#ifndef RL_COLDCALL_ENTRY_RET_PREFIX
+#define RL_COLDCALL_ENTRY_RET_PREFIX(name, prefix) RL_COLDCALL_ENTRY_RET(name)
+#endif
+
+static unsigned prefix_body_calls;
+
+RL_COLDCALL_BODY_ATTR uint64_t rl_coldcall_test_prefix_body(uint64_t mode);
+RL_COLDCALL_BODY_ATTR uint64_t rl_coldcall_test_prefix_body(uint64_t mode)
+{
+    (void)mode;
+    prefix_body_calls++;
+    return 99;
+}
+
+#if defined(_WIN32)
+#define PREFIX_TEST_ARG "%rcx"
+#else
+#define PREFIX_TEST_ARG "%rdi"
+#endif
+
+RL_COLDCALL_ENTRY_RET_PREFIX(rl_coldcall_test_prefix, "cmpq $1, " PREFIX_TEST_ARG "\n"
+                                                      "jne 9f\nmovl $42, %eax\nret\n9:\n");
+
+extern uint64_t rl_coldcall_test_prefix(uint64_t mode);
+
+TEST(coldcall_prefix_can_return_without_entering_the_body)
+{
+    prefix_body_calls = 0;
+    CHECK(rl_coldcall_test_prefix(1) == 42);
+    CHECK(prefix_body_calls == 0);
+    CHECK(rl_coldcall_test_prefix(0) == 99);
+    CHECK(prefix_body_calls == 1);
+}
+
 #endif
