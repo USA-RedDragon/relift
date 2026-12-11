@@ -249,6 +249,7 @@ source declares them.
 | `RELIFT_NVN_TRACE_GBUFFER` | `runtime/guests/switch/nvn/nvn_trace.c` | RELIFT_NVN_TRACE_GBUFFER (set to any value): with RELIFT_NVN_TRACE, trace only the presents whose frame drew a wide-target pass (the G-buffer pass of a deferred renderer). |
 | `RELIFT_NVN_TRACE_WATCH_POISON` | `runtime/guests/switch/nvn/nvn_trace.c` | RELIFT_NVN_TRACE_WATCH_POISON=<hex word>: the word the watched range is filled with at each present (0: off). |
 | `RELIFT_NVN_WATCH_MAP_ANY` | `runtime/guests/switch/nvn/nvn_watch.c` | RELIFT_NVN_WATCH_MAP_ANY=1: any map change anywhere makes every watch changed (the path before). |
+| `RELIFT_OBJECT_MOTION_DUMP` | `runtime/guests/switch/nvn/nvn_objmotion.c` | RELIFT_OBJECT_MOTION_DUMP=<dir>[:<every>]: every <every> frames (default 60) the motion image after the |
 | `RELIFT_PIPE_STATS` | `runtime/guests/switch/nvn/nvn_pipe.c` | RELIFT_PIPE_STATS: the driver's statistics and the dispatch's shape, once per pipeline |
 | `RELIFT_PROFILE_FILE` | `runtime/core/hwprofile.c` | (none) |
 | `RELIFT_PROFILE_VRAM_MB` | `runtime/core/hwprofile.c` | (none) |
