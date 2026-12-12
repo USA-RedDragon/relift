@@ -3837,6 +3837,19 @@ typedef struct write_set {
     uint32_t all_marks, ranged_marks, rn;
     bool unranged;
     uint64_t rlo[RANGED_MARKS], rhi[RANGED_MARKS];
+    /**
+     * @brief Ranges a dispatch's stores were given from c[1] words that a batch before it may still write
+     * (nvn_vk_mark_write_verified): the words, their bytes as read and the CPU write stamp then. The set writes only
+     * its ranges once no other batch may write the words and they still hold those bytes; until then anywhere.
+     */
+    uint32_t nv;
+    /** @brief The verify entries held once (ws_verified): no batch before can change the words, so only CPU writes are checked again. */
+    bool vok;
+    struct {
+        uint64_t addr, stamp;
+        uint32_t size;
+        uint8_t b[16];
+    } v[4];
 } write_set;
 
 static struct {
@@ -4097,11 +4110,109 @@ static bool ranges_into(const write_set *w, uint64_t lo, uint64_t hi)
 }
 
 /** @brief Whether the set may write any byte of [lo, hi): anything, a mirror page while marks, or its ranges. */
-static bool writes_into(const write_set *w, uint64_t lo, uint64_t hi)
+/** @brief writes_into, taking a set with ranges still to verify (write_set.nv) as writing anywhere. */
+static bool writes_into_raw(const write_set *w, uint64_t lo, uint64_t hi)
 {
-    if (w->all)
+    if (w->all || w->nv)
         return true;
     return ranges_into(w, lo, hi) || (w->marks && nvn_mirror_guest(lo, hi - lo));
+}
+
+/** @brief The guest bytes a verified range compares (a test points it at its own bytes). */
+static const uint8_t *verify_bytes(uint64_t addr) { return rl_mem_base() + addr; }
+static const uint8_t *(*verify_mem)(uint64_t addr) = verify_bytes;
+
+static bool ws_verified_d(const write_set *w, uint32_t depth);
+static bool ws_verified(const write_set *w) { return ws_verified_d(w, 0); }
+
+/**
+ * @brief Whether o may write [lo, hi), taking a set with ranges to verify by its ranges once they verify (to depth
+ * VERIFY_DEPTH), else as writing anywhere.
+ */
+#define VERIFY_DEPTH 4u
+static bool writes_into_v(const write_set *o, uint64_t lo, uint64_t hi, uint32_t depth)
+{
+    if (o->all || (o->nv && (depth >= VERIFY_DEPTH || !ws_verified_d(o, depth + 1))))
+        return true;
+    return ranges_into(o, lo, hi) || (o->marks && nvn_mirror_guest(lo, hi - lo));
+}
+
+/** @brief The bytes write_set_check's verified words read: words at guest 0x9000. */
+static const uint8_t *test_words;
+static const uint8_t *test_word_bytes(uint64_t addr) { return test_words + (addr - 0x9000); }
+
+static bool writes_into(const write_set *w, uint64_t lo, uint64_t hi)
+{
+    if (w->all || (w->nv && !ws_verified(w)))
+        return true;
+    return ranges_into(w, lo, hi) || (w->marks && nvn_mirror_guest(lo, hi - lo));
+}
+
+/**
+ * @brief Whether the ranges of w that came from c[1] words still to verify are its whole writes: no batch in flight or
+ * being recorded besides w may write the words, the CPU wrote none of them since they were read, and they hold the
+ * bytes the ranges came from. The dispatch read the words, bound in place, after every batch before it, so it read
+ * these bytes and wrote only its ranges.
+ */
+static bool ws_verified_d(const write_set *w, uint32_t depth)
+{
+    if (w->vok) {
+        for (uint32_t i = 0; i < w->nv; i++)
+            if (verify_mem == verify_bytes && nvn_watch_cpu_after(w->v[i].addr, w->v[i].size, w->v[i].stamp))
+                return false;
+        return true;
+    }
+    for (uint32_t i = 0; i < w->nv; i++) {
+        uint64_t lo = w->v[i].addr, hi = lo + w->v[i].size;
+        if (g_recording && &g_writes != w && writes_into_v(&g_writes, lo, hi, depth))
+            return false;
+        for (uint32_t s = 0; s < NVN_SLOTS; s++)
+            if (pending[s].on && &pending[s].w != w && writes_into_v(&pending[s].w, lo, hi, depth))
+                return false;
+        if (verify_mem == verify_bytes && nvn_watch_cpu_after(lo, w->v[i].size, w->v[i].stamp))
+            return false;
+        if (memcmp(verify_mem(lo), w->v[i].b, w->v[i].size))
+            return false;
+    }
+    /* a batch in flight is verified for good: every batch before it is older than any that may still be submitted */
+    if (w != &g_writes)
+        ((write_set *)w)->vok = true;
+    return true;
+}
+
+/** @brief The newest batch in flight, besides the one holding w, that may write a word w verifies; 0 for none. */
+static uint64_t ws_holder(const write_set *w)
+{
+    uint64_t seq = 0;
+    for (uint32_t i = 0; i < w->nv; i++)
+        for (uint32_t s = 0; s < NVN_SLOTS; s++)
+            if (pending[s].on && &pending[s].w != w && pending[s].seq > seq &&
+                writes_into_v(&pending[s].w, w->v[i].addr, w->v[i].addr + w->v[i].size, 0))
+                seq = pending[s].seq;
+    return seq;
+}
+
+bool nvn_vk_mark_write_verified(const uint64_t *lo, const uint64_t *hi, uint32_t n, uint64_t word, uint32_t size,
+                                const uint8_t *bytes, uint64_t stamp)
+{
+    if (g_writes.all || g_writes.nv == sizeof g_writes.v / sizeof g_writes.v[0] || !size ||
+        size > sizeof g_writes.v[0].b ||
+        (g_writes.nv ? ranges_into(&g_writes, word, word + size) || (g_writes.marks && nvn_mirror_guest(word, size))
+                     : writes_into_raw(&g_writes, word, word + size)))
+        return false;
+    for (uint32_t i = 0; i < n; i++)
+        if (lo[i] < word + size && hi[i] > word)
+            return false;
+    uint32_t k = g_writes.nv;
+    g_writes.v[k].addr = word;
+    g_writes.v[k].size = size;
+    g_writes.v[k].stamp = stamp;
+    memcpy(g_writes.v[k].b, bytes, size);
+    for (uint32_t i = 0; i < n; i++)
+        nvn_vk_mark_write_range(lo[i], hi[i] - lo[i]);
+    g_writes.nv = k + 1;
+    g_writes.vok = false;
+    return true;
 }
 
 /** @brief The slot whose mirror readback lands now (wait_slot), for RELIFT_NVN_WR_PROOF; -1 when none. */
@@ -4128,7 +4239,7 @@ bool nvn_vk_wr_predicted(uint64_t lo, uint64_t hi, bool *anywhere)
         if (!pending[o].seq || pending[o].seq > seq)
             continue;
         *anywhere = *anywhere || w->all || w->overflow;
-        in = in || ranges_into(w, lo, hi);
+        in = in || ranges_into(w, lo, hi) || (w->marks && nvn_mirror_guest(lo, hi - lo));
     }
     return in;
 }
@@ -5193,9 +5304,31 @@ static bool read_past_readback_on(void)
 static bool wait_writers(uint64_t lo, uint64_t hi, bool all)
 {
     uint64_t seq = 0;
-    for (uint32_t s = 0; s < NVN_SLOTS; s++)
-        if (pending[s].on && (all ? pending[s].w.all : writes_into_read(&pending[s].w, lo, hi)) && pending[s].seq > seq)
-            seq = pending[s].seq;
+    /* A set that writes [lo, hi) only while its ranges are not verified waits for the batch that may write their
+     * words instead (ws_holder), and is asked again: that wait is the one the read makes anyway when those words are
+     * written by a batch that may write anywhere. */
+    for (uint32_t round = 0;; round++) {
+        uint64_t held = 0;
+        seq = 0;
+        for (uint32_t s = 0; s < NVN_SLOTS; s++) {
+            const write_set *w = &pending[s].w;
+            if (!pending[s].on || !(all ? w->all : writes_into_read(w, lo, hi)))
+                continue;
+            uint64_t h = !all && round < 8 && w->nv && !w->all && !ranges_into(w, lo, hi) &&
+                                 !(w->marks && nvn_mirror_guest(lo, hi - lo))
+                             ? ws_holder(w)
+                             : 0;
+            if (h && h < pending[s].seq) {
+                held = held > h ? held : h;
+                continue;
+            }
+            seq = seq > pending[s].seq ? seq : pending[s].seq;
+        }
+        if (seq || !held)
+            break;
+        if (!(wait_all_on() ? wait_submitted() : wait_through(held)))
+            return false;
+    }
     if (!seq)
         return true;
     /* A writer may have written mirrors whose readback no batch carries yet: it goes now, and lands. A readback
@@ -6863,6 +6996,55 @@ static int write_set_check(void)
                 !writes_into(&g_writes, 0x70200, 0x70204) || writes_into(&g_writes, 0x70248, 0x70300) ||
                 writes_into(&g_writes, 0x70000, 0x701f4)))
         rc = 6;
+    /* Ranges from c[1] words a batch in flight may write: the set writes only them once no other batch may write the
+     * words and they hold the bytes read; while one may, or once the words differ, it writes anywhere. */
+    free(g_writes.lo);
+    free(g_writes.hi);
+    g_writes = (write_set){ 0 };
+    static uint8_t words[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+    test_words = words;
+    verify_mem = test_word_bytes;
+    __typeof__(pending) psaved;
+    memcpy(psaved, pending, sizeof pending);
+    for (uint32_t s = 0; s < NVN_SLOTS; s++)
+        pending[s].on = false;
+    uint64_t vlo = 0x80000, vhi = 0x80040;
+    if (!rc && !nvn_vk_mark_write_verified(&vlo, &vhi, 1, 0x9000, 8, words, 0))
+        rc = 7;
+    if (!rc && (writes_into(&g_writes, 0x70000, 0x70004) || !writes_into(&g_writes, 0x80010, 0x80014)))
+        rc = 8;
+    pending[0].on = true;
+    pending[0].seq = 41;
+    pending[0].w = (write_set){ .all = true };
+    if (!rc && (!writes_into(&g_writes, 0x70000, 0x70004) || ws_holder(&g_writes) != 41))
+        rc = 9;
+    pending[0].on = false;
+    words[3] ^= 0xff;
+    if (!rc && !writes_into(&g_writes, 0x70000, 0x70004))
+        rc = 10;
+    words[3] ^= 0xff;
+    if (!rc && (nvn_vk_mark_write_verified(&vlo, &vhi, 1, 0x80020, 8, words, 0) ||
+                writes_into(&g_writes, 0x70000, 0x70004)))
+        rc = 11;
+    /* A chain: a second dispatch's words outside the first's ranges, in the same batch; then the first batch in
+     * flight, its words verified, holding the words of the next batch's dispatch only through its ranges. */
+    uint64_t v2lo = 0xa0000, v2hi = 0xa0010;
+    if (!rc && (!nvn_vk_mark_write_verified(&v2lo, &v2hi, 1, 0x9004, 4, words + 4, 0) ||
+                writes_into(&g_writes, 0x70000, 0x70004) || !writes_into(&g_writes, 0xa0000, 0xa0004)))
+        rc = 12;
+    pending[1].on = true;
+    pending[1].seq = 42;
+    pending[1].w = g_writes;
+    g_writes = (write_set){ 0 };
+    uint64_t v3lo = 0xb0000, v3hi = 0xb0010;
+    if (!rc && (!nvn_vk_mark_write_verified(&v3lo, &v3hi, 1, 0x9000, 4, words, 0) ||
+                writes_into(&g_writes, 0x70000, 0x70004) || ws_holder(&g_writes) != 0))
+        rc = 13;
+    free(pending[1].w.lo);
+    free(pending[1].w.hi);
+    pending[1].w = (write_set){ 0 };
+    memcpy(pending, psaved, sizeof pending);
+    verify_mem = verify_bytes;
     free(g_writes.lo);
     free(g_writes.hi);
     g_writes = saved;

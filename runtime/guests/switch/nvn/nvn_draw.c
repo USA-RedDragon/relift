@@ -226,12 +226,41 @@ static void mirror_program(const nvn_module *m, uint32_t stage)
  * counts and size dims (NULL for an indirect dispatch), or memory anywhere when one cannot be computed or is not in
  * mapped guest memory. True when the ranges were noted.
  */
+/**
+ * @brief store_ranges for a dispatch whose c[1] words a batch before it may still write: the ranges the words give
+ * now, kept to verify (nvn_vk_mark_write_verified) instead of making the batch write anywhere. False when they cannot
+ * be computed or kept.
+ */
+static bool store_chained(const nvn_module *m, const uint8_t *c0, const nvn_consts *k, const uint32_t *dims)
+{
+    uint8_t c1[16];
+    uint64_t lo[16], hi[16], glo[16], ghi[16];
+    uint64_t stamp = nvn_track_stamp();
+    memcpy(c1, rl_mem_base() + k->addr, k->size);
+    uint32_t n = nvn_store_ranges(m, c0, NVN_BANK2_BYTES, c1, k->size, dims, lo, hi, 16);
+    if (n == UINT32_MAX)
+        return false;
+    for (uint32_t i = 0; i < n; i++) {
+        if (!nvn_gpu_mapped(lo[i], hi[i] - lo[i]))
+            return false;
+        glo[i] = nvn_gpu_guest(lo[i]);
+        ghi[i] = glo[i] + (hi[i] - lo[i]);
+    }
+    if (!nvn_vk_mark_write_verified(glo, ghi, n, k->addr, k->size, c1, stamp))
+        return false;
+    for (uint32_t i = 0; i < n; i++)
+        nvn_draw_mirror_storage(m, lo[i], hi[i] - lo[i], NVN_MW_BASE);
+    return true;
+}
+
 static bool store_ranges(replay *r, const nvn_module *m, const uint8_t *c0, const nvn_consts *k, const uint32_t *dims)
 {
     uint64_t lo[16], hi[16];
     const uint8_t *c1 = k->addr && k->size && !nvn_vk_pending_write(k->addr, k->size)
                             ? nvn_rd("c1 for store ranges", r->mem, k->addr, k->size)
                             : NULL;
+    if (!c1 && k->addr && k->size && k->size <= 16 && store_chained(m, c0, k, dims))
+        return true;
     uint32_t n = nvn_store_ranges(m, c0, NVN_BANK2_BYTES, c1, c1 ? k->size : 0, dims, lo, hi, 16);
     bool unmapped = false;
     for (uint32_t i = 0; n != UINT32_MAX && i < n; i++)
@@ -489,18 +518,6 @@ static void code_check_done(const replay *r)
 }
 
 /**
- * @brief RELIFT_NVN_STORE_RANGE=1 (off by default until a proof attributes marked pages per program; RELIFT_NVN_AB can
- * name it): a compute program whose records give the ranges of all its built-address stores writes only those ranges
- * (store_ranges), not memory anywhere.
- */
-static bool store_range_on(void)
-{
-    static int on = -1;
-    static int8_t is_ab = -1;
-    return nvn_flag("RELIFT_NVN_STORE_RANGE", &on, &is_ab) != 0;
-}
-
-/**
  * @brief Whether a task or mesh program's stores through built addresses leave the batch's write set to its draw
  * (mesh_store_ranges): its records give the ranges of all of them, and the host draws it natively, with the stage's
  * c[0] and c[1] the records read. Marked or not: the marks still bring the pages back; the ranges only tell a reader
@@ -510,13 +527,14 @@ static bool mesh_store_deferred(const module *m) { return m->store_ranged && g.m
 
 /**
  * @brief Whether a program's stores through built addresses leave the batch's write set to its dispatch: a compute
- * program whose records give the ranges of all of them (store_ranges), where its stores mark no pages.
+ * program whose records give the ranges of all of them (store_ranges). Stores that also mark their pages still bring
+ * them back; the ranges tell a reader of other memory that the batch cannot write it.
  */
 static bool store_deferred(const module *m, int stage)
 {
     if (stage == (int)NVN_STAGE_TASK || stage == (int)NVN_STAGE_MESH)
         return mesh_store_deferred(m);
-    return stage == (int)NVN_STAGE_COMPUTE && m->store_ranged && !store_marked(m) && store_range_on();
+    return stage == (int)NVN_STAGE_COMPUTE && m->store_ranged;
 }
 
 /** @brief The module of the program with key key at code for stage (module_of, after its key is known). */

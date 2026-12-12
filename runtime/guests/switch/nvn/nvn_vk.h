@@ -1429,6 +1429,14 @@ int nvn_counters_stamp_check(replay *r);
 /** @brief Marks guest bytes [guest, guest + size) as ones the batch being recorded may write (a storage buffer a storing program has bound, a uniform update into a pool). */
 void nvn_vk_mark_write_range(uint64_t guest, uint64_t size);
 /**
+ * @brief Notes guest ranges [lo[i], hi[i]) a dispatch writes, computed from the size bytes at guest word that a batch in
+ * flight may still write (bytes, read after CPU write stamp stamp): the batch writes only them once the words are
+ * verified (no other batch may write them, they still hold bytes, no CPU write since), anywhere until then. False when
+ * they cannot be kept (the caller makes the batch write anywhere).
+ */
+bool nvn_vk_mark_write_verified(const uint64_t *lo, const uint64_t *hi, uint32_t n, uint64_t word, uint32_t size,
+                                const uint8_t *bytes, uint64_t stamp);
+/**
  * @brief Before replay reads guest bytes [guest, guest + size): waits for the batches in flight that may write them,
  * so the read sees what the GPU wrote there, as the console's in-order GPU would have by then. False on a failure.
  */
