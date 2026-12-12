@@ -14,6 +14,15 @@
 #include <pthread.h>
 #include <string.h>
 
+/** @brief nvn_vk_retire_superseded with no superseded image kept for reuse (the retire rule alone). */
+static uint32_t retire_keeping_none(uint64_t idle)
+{
+    nvn_vk_supersede_keep_set(0);
+    uint32_t n = nvn_vk_retire_superseded(idle);
+    nvn_vk_supersede_keep_set(UINT64_MAX);
+    return n;
+}
+
 /** @brief Bytes the render target and the glyph texture share: one 64x64 RGBA8 or 128x128 R8 pitch-linear image. */
 #define SPAN 0x4000u
 
@@ -525,7 +534,7 @@ static bool superseded_read(rl_ctx *c, bool retire, uint8_t *out, uint32_t *reti
         return false;
     g.presents += 200;
     if (retire) {
-        *retired = nvn_vk_retire_superseded(100);
+        *retired = retire_keeping_none(100);
         if (!nvn_vk_flush(&p.r))
             return false;
         nvn_vk_retire_images();
@@ -611,7 +620,7 @@ TEST(nvn_alias_lists_stay_current_through_a_supersede)
     CHECK(nvn_vk_image(&p.r, p.rt) == rt && nvn_vk_image(&p.r, p.low) == lo);
     uint64_t lists0, steps0;
     nvn_vk_alias_counts(&lists0, &steps0);
-    CHECK(nvn_vk_retire_superseded(100) == 1u);
+    CHECK(retire_keeping_none(100) == 1u);
     CHECK(nvn_vk_flush(&p.r));
     CHECK(nvn_vk_alias_lists_check() == 0u);
     CHECK(lo->naliases == 1u && lo->aliases[0] == rt);

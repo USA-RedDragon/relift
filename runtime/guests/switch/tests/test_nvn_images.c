@@ -12,6 +12,15 @@
 
 #include <stdlib.h>
 
+/** @brief nvn_vk_retire_superseded with no superseded image kept for reuse (the retire rule alone). */
+static uint32_t retire_keeping_none(uint64_t idle)
+{
+    nvn_vk_supersede_keep_set(0);
+    uint32_t n = nvn_vk_retire_superseded(idle);
+    nvn_vk_supersede_keep_set(UINT64_MAX);
+    return n;
+}
+
 #define RET 0x7000000ull
 
 static uint64_t call(rl_ctx *c, rl_fn_t *fn, uint64_t x0)
@@ -202,7 +211,7 @@ TEST(nvn_a_heap_that_reuses_one_address_for_many_textures_keeps_only_the_newest_
         v[i] = heap_image(pool, at + (i % 3) * 0x800, 0x2000, 100 + i, 100 + i);
     vimg *apart = heap_image(pool, at + 0x10000, 0x2000, 50, 50);
     CHECK_EQ(listed_count(), (uint32_t)N + 1);
-    uint32_t gone = nvn_vk_retire_superseded(120);
+    uint32_t gone = retire_keeping_none(120);
     printf("    %u textures over one reused range: %u retired, %u listed\n", N, gone, listed_count());
     CHECK_EQ(gone, (uint32_t)N - 1);
     CHECK(listed(v[N - 1]));
@@ -224,12 +233,47 @@ TEST(nvn_a_superseded_image_used_lately_or_holding_gpu_bytes_stays)
     vimg *drawn = heap_image(pool, at + 0x4000, 0x2000, 100, 100);
     nvn_vk_written(drawn);
     vimg *newer[2] = { heap_image(pool, at, 0x2000, 200, 200), heap_image(pool, at + 0x4000, 0x2000, 200, 200) };
-    CHECK_EQ(nvn_vk_retire_superseded(120), 0u);
+    CHECK_EQ(retire_keeping_none(120), 0u);
     CHECK(listed(recent) && listed(drawn) && listed(newer[0]) && listed(newer[1]));
     nvn_vk_wb_note(drawn);
     g.presents = 1200;
-    CHECK_EQ(nvn_vk_retire_superseded(120), 2u);
+    CHECK_EQ(retire_keeping_none(120), 2u);
     CHECK(!listed(recent) && !listed(drawn));
     CHECK(listed(newer[0]) && listed(newer[1]));
+    forget_images();
+}
+
+TEST(nvn_superseded_images_within_the_keep_budget_stay_and_the_longest_idle_go_past_it)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), pool = heap + 0x100, at = heap + 0x40000;
+    CHECK(nvn_pool_make(pool, heap + 0x10000, 0x100000, 0));
+    g.nimages = 0;
+    g.nretired = 0;
+    g.presents = 1000;
+    enum { N = 12 };
+    vimg *v[N];
+    for (uint32_t i = 0; i < N; i++) {
+        v[i] = heap_image(pool, at + (i % 3) * 0x800, 0x2000, 100 + i, 100 + i);
+        v[i]->memory_size = 1u << 20;
+    }
+    /* 11 superseded images of 1 MiB each, idle: a 5 MiB budget keeps the 5 used last and retires the 6 idle longest */
+    nvn_vk_supersede_keep_set(5u << 20);
+    uint32_t gone = nvn_vk_retire_superseded(120);
+    printf("    11 superseded MiB, 5 MiB kept: %u retired, %u listed\n", gone, listed_count());
+    CHECK_EQ(gone, 6u);
+    for (uint32_t i = 0; i < 6; i++)
+        CHECK(!listed(v[i]));
+    for (uint32_t i = 6; i < N; i++)
+        CHECK(listed(v[i]));
+    /* within the budget, nothing more goes */
+    g.presents = 2000;
+    CHECK_EQ(nvn_vk_retire_superseded(120), 0u);
+    /* a budget of 0 keeps none: every superseded idle image goes, the newest stays */
+    nvn_vk_supersede_keep_set(0);
+    CHECK_EQ(nvn_vk_retire_superseded(120), 5u);
+    CHECK(listed(v[N - 1]));
+    CHECK_EQ(listed_count(), 1u);
+    nvn_vk_supersede_keep_set(UINT64_MAX);
     forget_images();
 }

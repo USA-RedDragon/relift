@@ -8940,6 +8940,41 @@ static int span_order(const void *a, const void *b)
 /** @brief Whether v holds no bytes its guest storage lacks: the GPU never wrote it, or its last write went back. */
 static bool image_bytes_in_guest(const vimg *v) { return !v->written || nvn_vk_wb_current(v); }
 
+/** @brief nvn_vk_supersede_keep_set's bytes, UINT64_MAX when unset (the device's own budget). */
+static uint64_t supersede_keep_forced = UINT64_MAX;
+
+void nvn_vk_supersede_keep_set(uint64_t bytes) { supersede_keep_forced = bytes; }
+
+/**
+ * @brief The bytes of superseded host images kept for reuse: an eighth of the device's largest device-local heap, 0
+ * (every superseded image goes once idle) before the device is up. A game cycles render targets of a few layouts over
+ * one storage (Ocarina's Hyrule Field keeps about 700 MiB of them idle at a time, a fixed set); retiring them makes
+ * the game's next use of each layout make, hash and upload it again.
+ */
+static uint64_t supersede_budget(void)
+{
+    if (supersede_keep_forced != UINT64_MAX)
+        return supersede_keep_forced;
+    uint64_t largest = 0;
+    for (uint32_t h = 0; h < g.memprops.memoryHeapCount; h++)
+        if (g.memprops.memoryHeaps[h].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT && g.memprops.memoryHeaps[h].size > largest)
+            largest = g.memprops.memoryHeaps[h].size;
+    return largest / 8;
+}
+
+/** @brief A retirable image in the budget pass: when it was last used, and its index in g.images. */
+typedef struct idle_row {
+    uint64_t used;
+    uint32_t i;
+} idle_row;
+
+/** @brief qsort order of idle rows: the longest unused first. */
+static int idle_order(const void *a, const void *b)
+{
+    const idle_row *x = a, *y = b;
+    return x->used < y->used ? -1 : x->used > y->used;
+}
+
 uint32_t nvn_vk_retire_superseded(uint64_t idle)
 {
     uint32_t n = g.nimages;
@@ -9007,12 +9042,37 @@ uint32_t nvn_vk_retire_superseded(uint64_t idle)
         free(again);
     }
     free(rows);
+    /* Superseded images a game draws again (render targets of a few layouts the game cycles over one storage) are kept
+     * while the bytes of all retirable ones stay within supersede_budget(): the longest idle go first, so a layout that
+     * comes back is not made, hashed and uploaded again, and the memory they hold stays bounded. */
+    uint64_t keep_bytes = 0, budget = supersede_budget();
+    idle_row *cand = budget ? malloc((size_t)n * sizeof *cand) : NULL;
+    bool *pick = cand ? calloc(n, sizeof *pick) : NULL;
+    uint32_t ncand = 0;
+    for (uint32_t i = 0; pick && i < n; i++) {
+        vimg *v = g.images[i];
+        if (gone[i] && g.presents - v->used_present >= idle && (image_bytes_in_guest(v) || covered[i]) && !image_named(v)) {
+            cand[ncand++] = (idle_row){ v->used_present, i };
+            keep_bytes += v->memory_size;
+        }
+    }
+    if (pick && keep_bytes > budget) {
+        qsort(cand, ncand, sizeof *cand, idle_order);
+        for (uint32_t c = 0; c < ncand && keep_bytes > budget; c++) {
+            keep_bytes -= g.images[cand[c].i]->memory_size;
+            pick[cand[c].i] = true;
+        }
+    }
+    free(cand);
     uint64_t next = nvn_vk_submitted() + 1;
     uint32_t kept = 0, retired = 0;
     for (uint32_t i = 0; i < n; i++) {
         vimg *v = g.images[i];
         bool go = gone[i] && g.presents - v->used_present >= idle && (image_bytes_in_guest(v) || covered[i]) &&
                   !image_named(v);
+        /* with a budget, only those the longest-idle pass above chose go */
+        if (pick)
+            go = go && pick[i];
         if (go && g.nretired == g.capretired) {
             uint32_t cap = g.capretired ? 2 * g.capretired : 64;
             vimg **grown = realloc(g.retired, cap * sizeof *grown);
@@ -9035,6 +9095,7 @@ uint32_t nvn_vk_retire_superseded(uint64_t idle)
     }
     free(gone);
     free(covered);
+    free(pick);
     if (retired) {
         g.nimages = kept;
         g.image_epoch++;

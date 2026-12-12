@@ -2590,6 +2590,11 @@ void nvn_astc_gpu_counts(uint64_t *dispatches, uint64_t *blocks);
  * finished. The game's next use of the old texture makes its image again from the guest bytes. Returns how many.
  */
 uint32_t nvn_vk_retire_superseded(uint64_t idle);
+/**
+ * @brief Sets the bytes of superseded images nvn_vk_retire_superseded keeps for reuse, the longest idle retired first
+ * past it (0: none kept); UINT64_MAX goes back to the device's own budget. For tests.
+ */
+void nvn_vk_supersede_keep_set(uint64_t bytes);
 
 /**
  * @brief Drops every slot that holds image v before v is freed: its views made for the slots are destroyed and the
