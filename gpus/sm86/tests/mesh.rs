@@ -565,3 +565,62 @@ fn the_compute_back_end_follows_the_host_limits() {
     }
     assert_eq!(HostProfile::adreno().mesh_slots, 2);
 }
+
+/// Atomics of a task program at a c[0] doubleword plus a doubleword of bank 1
+/// (a culling counter) record the bytes they reach past that sum, as a compute
+/// program's do, on every host and back end: the program writes only those, so
+/// work that reads other memory after it need not wait for it.
+#[test]
+fn task_atomics_at_a_base_plus_a_bank_word_record_their_range() {
+    let c = cases()
+        .into_iter()
+        .find(|c| c.name == "ext-cull")
+        .expect("ext-cull");
+    let task = include_str!("kat/mesh.txt")
+        .lines()
+        .skip_while(|l| *l != "case ext-cull")
+        .find_map(|l| l.strip_prefix("program task "))
+        .expect("the ext-cull task program");
+    let mut b = hex(task)[..relift_gpu_nv::program::SPH_SIZE].to_vec();
+    for w in [
+        "82780600010000000000000000e20f00", // UMOV UR6, 0x1
+        "b97a040000004000000a000000e40f00", // ULDC.64 UR4, c[0x1][0x0]
+        "b97a080000240000000a000000c40f00", // ULDC.64 UR8, c[0x0][0x90]
+        "a57204060800000004008e0f00e40f00", // UIMAD.WIDE.U32 UR4, UR6, UR8, UR4
+        "a4720606090000003f028e0f00c60f00", // UIMAD UR6, UR6, UR9, URZ
+        "90720605060000003fe0ff0f00e20f00", // UIADD3 UR6, UR5, UR6, URZ
+        "027c070006000000000f000800d00f00", // MOV R7, UR6
+        "027c060004000000000f000800c41f00", // MOV R6, UR4
+        "8e7900060bf4ffff00e1100100e20100", // RED.E.MAX [R6+-0xc]
+    ] {
+        b.extend(hex(w));
+    }
+    b.extend(hex("4d790000000000000000800300c00f00")); // EXIT
+    b.extend(hex("47790000f0ffffffffff830300c00f00")); // BRA self
+    let p = relift_gpu_sm86::program::parse(&b);
+    assert_eq!(p.stage(), Stage::Task);
+    for host in HostProfile::presets() {
+        for compute in [false, true] {
+            let s = translate_with(&p, &options(host.clone(), &c.pipe, compute))
+                .unwrap_or_else(|e| panic!("{}: {e}", host.name));
+            let i = &s.interface;
+            assert!(i.global_store, "{}", host.name);
+            assert!(
+                !i.unranged_stores,
+                "{} {compute}: {:?}",
+                host.name, i.store_ranges
+            );
+            let r: Vec<_> = i
+                .store_ranges
+                .iter()
+                .map(|(s, &r)| (s.c0, s.bank, s.offset, r))
+                .collect();
+            assert_eq!(
+                r,
+                vec![(0x90, 1, 0, (-0xc - 3, -0xc + 15))],
+                "{} {compute}",
+                host.name
+            );
+        }
+    }
+}

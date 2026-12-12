@@ -309,6 +309,62 @@ TEST(nvn_a_mesh_pass_storing_through_slots_writes_only_their_ranges)
     nvnh_nvnMemoryPoolFinalize(c, t_mem());
 }
 
+/**
+ * A native mesh draw whose records range every store it makes through a built address (a slot's base plus a c[1]
+ * word, Ocarina's culling program's shape) makes its batch write those bytes only: a read beside them leaves the batch
+ * open. Without the records' ranges the same draw makes the batch one that may write anywhere.
+ */
+TEST(nvn_a_mesh_draw_with_ranged_stores_writes_only_their_ranges)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, size = 4 * hp, pool = heap + 0x100;
+    CHECK(nvn_pool_make(pool, at, size, 0));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    if (gpu == at) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        printf("  skipped: no host Vulkan device imports the pool\n");
+        return;
+    }
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = t_mem();
+    nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    /* mesh slot 3 is c[0][0x7a0] (nvn_graphics_table); c[1] holds the word the stores add, 0x40 */
+    st.gstorage[NVN_STAGE_MESH][3].addr = gpu + 0x1000;
+    st.gstorage[NVN_STAGE_MESH][3].size = 0x200;
+    uint64_t c1 = heap + 0x800, add = 0x40;
+    memcpy(t_mem() + c1, &add, 8);
+    st.consts[NVN_STAGE_MESH].addr = c1;
+    st.consts[NVN_STAGE_MESH].size = 16;
+    nvn_iface_rec recs[2] = { { NVN_IFACE_GLOBAL_STORE, 0, NVN_UNMARKED_ADDRESS, 1 },
+                              { NVN_IFACE_STORE_RANGE, 0x7a0u | 1u << 16, 0, 0x8u << 16 } };
+    nvn_module m;
+    memset(&m, 0, sizeof m);
+    memcpy(m.key, "5c50ead8", 9);
+    m.global_store = m.store_ranged = true;
+    m.recs = recs;
+    m.nrecs = 2;
+    CHECK(nvn_vk_begin(&r));
+    nvn_draw_mesh_store_ranges_at(&r, &st, &m, NVN_STAGE_MESH);
+    CHECK(!nvn_vk_unsettled(nvn_gpu_guest(gpu + 0x2000), 0x100));
+    CHECK(!nvn_vk_unsettled(nvn_gpu_guest(gpu + 0x1000), 0x40));
+    CHECK(nvn_vk_unsettled(nvn_gpu_guest(gpu + 0x1040), 4));
+    CHECK(nvn_vk_reading_guest(nvn_gpu_guest(gpu + 0x2000), 0x100));
+    CHECK(nvn_vk_recording());
+    CHECK(nvn_vk_flush(&r));
+    m.store_ranged = false;
+    CHECK(nvn_vk_begin(&r));
+    nvn_draw_mesh_store_ranges_at(&r, &st, &m, NVN_STAGE_MESH);
+    CHECK(nvn_vk_unsettled(nvn_gpu_guest(gpu + 0x2000), 0x100));
+    CHECK(nvn_vk_flush(&r));
+    c->x[0] = pool;
+    nvnh_nvnMemoryPoolFinalize(c, t_mem());
+}
+
 /** Replay ms per 1000 commands drops the device waits, never goes below zero, and is 0 with no commands. */
 TEST(nvn_replay_per_1000_commands_drops_the_waits_and_clamps)
 {

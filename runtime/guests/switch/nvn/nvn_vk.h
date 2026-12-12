@@ -2331,6 +2331,12 @@ int nvn_vk_cmd(replay *r, const nvn_cmd *e);
  */
 void nvn_draw_mesh_mark_writes(const nvn_gfx *st, bool stores);
 /**
+ * @brief The write set a native task or mesh draw of stage s of m adds to the batch being recorded when its records
+ * range every built-address store: those ranges from the stage's c[0] and c[1], or the bind's rule when one cannot be
+ * computed (mesh_store_ranges, for the tests).
+ */
+void nvn_draw_mesh_store_ranges_at(replay *r, const nvn_gfx *st, const struct nvn_module *m, uint32_t s);
+/**
  * @brief Notes a storage range [gpu, gpu + size) program m binds for the mirror readback (cause NVN_MW_*) when m can
  * store to guest memory (its stores_guest); a read-only program's bindings are never copied back. A program whose
  * writes all mark their pages (nvn_draw_writes_marked) has the bitmap's pages read back instead of the whole range;

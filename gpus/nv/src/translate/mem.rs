@@ -182,7 +182,11 @@ impl Ctx {
     /// slot base plus an offset (see [`slots`]).
     pub(crate) fn global_address(&mut self, a: &Addr) -> Res<u32> {
         self.route = self.slot_route(a);
-        self.sum = if self.route.is_none() && self.stage == super::Stage::Compute {
+        self.sum = if self.route.is_none()
+            && matches!(
+                self.stage,
+                super::Stage::Compute | super::Stage::Mesh | super::Stage::Task
+            ) {
             self.tex
                 .bank_sum((self.pc / 16) as usize, a.reg, a.ureg, a.shift)
                 .map(|s| (s, a.offset))
@@ -315,7 +319,7 @@ impl Ctx {
     /// may write anywhere. A write through that address is of at most 16
     /// bytes from the address and, for a sub-word write, from the word
     /// below it, so `[offset - 3, offset + 15]` holds it.
-    fn note_store_range(&mut self) {
+    pub(crate) fn note_store_range(&mut self) {
         const SPAN: i64 = 0x7f00;
         match self.sum {
             Some((s, off)) if (-SPAN..SPAN).contains(&off) => {
