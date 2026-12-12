@@ -868,7 +868,7 @@ bool nvn_pool_migrate_due(void)
  * generation then. A span changes only with the generation (it moves after each change is made), so a hit is the
  * answer the locked search gives, as of a moment before any change still in progress.
  */
-#define GG_CACHE 4u
+#define GG_CACHE 16u
 static __thread struct {
     uint64_t gpu, size, memory, gen;
 } gg_cache[GG_CACHE];
@@ -1084,7 +1084,7 @@ static const struct pool_span *guest_span_search(uint64_t guest, uint64_t size, 
  * @brief The thread's last answers of guest_span by its inputs, valid for the span list they were found in (idx.gen):
  * a scene binds the same uniform ranges draw after draw (RELIFT_NVN_TRIM; =check searches too and logs a difference).
  */
-#define SPAN_MEMO 64u
+#define SPAN_MEMO 1024u
 static _Thread_local struct {
     uint64_t gen, guest, size;
     bool whole;
@@ -1096,7 +1096,7 @@ static const struct pool_span *guest_span(uint64_t guest, uint64_t size, bool wh
     int trim = nvn_trim_mode();
     if (!trim || !index_spans())
         return guest_span_search(guest, size, whole);
-    uint32_t i = (uint32_t)(((guest >> 4) ^ (size * 0x9E3779B1u) ^ whole) % SPAN_MEMO);
+    uint32_t i = (uint32_t)((((guest >> 4) ^ size ^ whole) * 0x9E3779B97F4A7C15ull) >> 54);
     if (span_memo[i].gen == idx.gen && span_memo[i].guest == guest && span_memo[i].size == size &&
         span_memo[i].whole == whole) {
         const struct pool_span *p = span_memo[i].at < 0 ? NULL : &g_pools.v[span_memo[i].at];
