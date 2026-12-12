@@ -5,7 +5,7 @@
 # Usage: cross-image.sh TARGET
 . "$(dirname "$0")/lib.sh"
 
-CROSS_IMAGE=ghcr.io/usa-reddragon/rust-cross:1.100.1@sha256:174237ee23a3224fce3db48d249c5fc0d54480f1421d9c80a1dd221a2b1786e3
+CROSS_IMAGE=ghcr.io/usa-reddragon/rust-cross:1.100.1@sha256:d2f29f83b7f786c00878b9023608dfa2e07e853d6967b25da3ed1953751b618d
 TARGET=${1:?usage: cross-image.sh TARGET}
 OWNER="$(id -u):$(id -g)"
 CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-$(nproc)}
