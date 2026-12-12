@@ -1200,6 +1200,8 @@ TEST(nvn_counter_queries_stay_open_across_draws_of_one_queue_and_close_at_a_repo
     memset(&st, 0, sizeof st);
     memset(&other, 0, sizeof other);
     st.counting = other.counting = true;
+    /* a statistics counter reset on each queue (input vertices): every pair has both queries */
+    st.counter_valid = other.counter_valid = 1u << 2;
     replay r;
     memset(&r, 0, sizeof r);
     r.c = c;
@@ -1243,7 +1245,6 @@ TEST(nvn_counter_statistics_queries_run_only_while_a_statistics_counter_is_reset
     r.c = c;
     r.mem = t_mem();
     r.st = &st;
-    nvn_counters_stats_when_used_force(1);
     CHECK(nvn_vk_begin(&r));
     memset(nvn_vk_calls, 0, sizeof nvn_vk_calls);
     nvn_vk_count_on = 1;
@@ -1261,7 +1262,6 @@ TEST(nvn_counter_statistics_queries_run_only_while_a_statistics_counter_is_reset
     /* The completion reads a batch with slots of both kinds (a WAIT on the slot with no statistics query would not
      * return). */
     CHECK(nvn_vk_flush(&r));
-    nvn_counters_stats_when_used_force(0);
 }
 
 TEST(nvn_the_dirty_sweep_revisits_only_a_texture_the_cpu_wrote)
