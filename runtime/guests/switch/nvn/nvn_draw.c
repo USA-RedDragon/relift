@@ -501,11 +501,21 @@ static bool store_range_on(void)
 }
 
 /**
+ * @brief Whether a task or mesh program's stores through built addresses leave the batch's write set to its draw
+ * (mesh_store_ranges): its records give the ranges of all of them, and the host draws it natively, with the stage's
+ * c[0] and c[1] the records read. Marked or not: the marks still bring the pages back; the ranges only tell a reader
+ * of other memory that the batch cannot write it.
+ */
+static bool mesh_store_deferred(const module *m) { return m->store_ranged && g.mesh_shader; }
+
+/**
  * @brief Whether a program's stores through built addresses leave the batch's write set to its dispatch: a compute
  * program whose records give the ranges of all of them (store_ranges), where its stores mark no pages.
  */
 static bool store_deferred(const module *m, int stage)
 {
+    if (stage == (int)NVN_STAGE_TASK || stage == (int)NVN_STAGE_MESH)
+        return mesh_store_deferred(m);
     return stage == (int)NVN_STAGE_COMPUTE && m->store_ranged && !store_marked(m) && store_range_on();
 }
 
@@ -3965,7 +3975,42 @@ static bool module_bindless(const module *m)
     return false;
 }
 
-static void mark_stage_writes(const nvn_gfx *st, module *const *mods, uint32_t first, uint32_t last)
+/**
+ * @brief The write set of a native task or mesh draw stage s of m whose built-address stores mesh_store_deferred kept
+ * from the bind: the ranges its records give from the stage's c[0] (nvn_graphics_table) and c[1], or, when one cannot
+ * be computed, the bind's rule (marked writes, else anywhere).
+ */
+static void mesh_store_ranges(replay *r, const nvn_gfx *st, const module *m, uint32_t s)
+{
+    uint8_t c0[NVN_GFX_C0_BYTES];
+    nvn_graphics_table(st, s, c0);
+    const nvn_consts *k = &st->consts[s];
+    const uint8_t *c1 = k->addr && k->size && !nvn_vk_pending_write(k->addr, k->size)
+                            ? nvn_rd("c1 for mesh store ranges", r->mem, k->addr, k->size)
+                            : NULL;
+    uint64_t lo[16], hi[16];
+    uint32_t n = nvn_store_ranges(m, c0, NVN_GFX_C0_BYTES, c1, c1 ? k->size : 0, NULL, lo, hi, 16);
+    for (uint32_t i = 0; n != UINT32_MAX && i < n; i++)
+        if (!nvn_gpu_mapped(lo[i], hi[i] - lo[i]))
+            n = UINT32_MAX;
+    if (n == UINT32_MAX) {
+        nvn_vk_mark_program(m->key, (int)s);
+        nvn_vk_mark_store(store_marked(m));
+        return;
+    }
+    for (uint32_t i = 0; i < n; i++) {
+        nvn_draw_mirror_storage(m, lo[i], hi[i] - lo[i], NVN_MW_BASE);
+        nvn_vk_mark_write_range(nvn_gpu_guest(lo[i]), hi[i] - lo[i]);
+    }
+}
+
+void nvn_draw_mesh_store_ranges_at(replay *r, const nvn_gfx *st, const nvn_module *m, uint32_t s)
+{
+    mesh_store_ranges(r, st, m, s);
+}
+
+static void mark_stage_writes(replay *r, const nvn_gfx *st, module *const *mods, uint32_t first, uint32_t last,
+                              bool native)
 {
     bool use = nvn_pool_use_on();
     for (uint32_t s = first; s <= last && s < NVN_STAGES; s++) {
@@ -3974,6 +4019,15 @@ static void mark_stage_writes(const nvn_gfx *st, module *const *mods, uint32_t f
         if (rl_gpumem_on())
             memrep_anywhere(mods[s]);
         mirror_program(mods[s], s);
+        if ((s == NVN_STAGE_TASK || s == NVN_STAGE_MESH) && mods[s]->global_store && store_deferred(mods[s], (int)s)) {
+            /* the compute back end draws it through helpers whose banks are not the stage's: the bind's rule */
+            if (native) {
+                mesh_store_ranges(r, st, mods[s], s);
+            } else {
+                nvn_vk_mark_program(mods[s]->key, (int)s);
+                nvn_vk_mark_store(store_marked(mods[s]));
+            }
+        }
         for (uint32_t j = 0; mods[s]->stores_guest && j < NVN_STORAGE_SLOTS; j++) {
             nvn_vk_mark_write_range(nvn_gpu_guest(st->gstorage[s][j].addr), st->gstorage[s][j].size);
             nvn_pool_stored(st->gstorage[s][j].addr);
@@ -4183,7 +4237,7 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
                      .base = base, .iaddr = iaddr };
     if ((rc = nvn_vk_stage(r, stage_draw, &dd, "a draw")) != RL_OK)
         return rc;
-    mark_stage_writes(st, mods, 0, 4);
+    mark_stage_writes(r, st, mods, 0, 4, true);
     if (!nvn_vk_flush(r))
         return nvn_vk_stop(r, "the host device failed a submit");
     if (indexed && !nvn_vk_reading_guest(nvn_gpu_guest(iaddr), (uint64_t)count * (itype == 0 ? 1 : itype == 1 ? 2 : 4)))
@@ -4454,7 +4508,7 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
         return rc;
     if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_STAGE);
-    mark_stage_writes(st, mods, 0, 4);
+    mark_stage_writes(r, st, mods, 0, 4, true);
     AMARK("draw: mark stage writes");
     if (nvn_pool_use_on()) {
         for (uint32_t s = 0; s < NVN_VERTEX_BUFFERS; s++)
@@ -5191,7 +5245,7 @@ static int draw_mesh(replay *r, uint32_t first, uint32_t count, mesh_ind *ind)
         rc = draw_mesh_compute(r, mods, &k, &mi, task ? &ti : NULL, first, count);
     }
     if (rc == RL_OK)
-        mark_stage_writes(st, mods, 1, NVN_STAGES - 1);
+        mark_stage_writes(r, st, mods, 1, NVN_STAGES - 1, mi.native);
     if (rc == RL_OK && nvn_trace_active) {
         nvn_trace_cmd tc = { .first = first, .count = count };
         for (uint32_t s = 0; s < NVN_STAGES; s++)
