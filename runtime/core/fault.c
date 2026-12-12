@@ -93,7 +93,8 @@ static LONG CALLBACK handler(EXCEPTION_POINTERS *ep)
         f.in_guest = true;
         f.guest_addr = guest_of(a, &f);
     }
-    if (f.in_guest && run_hooks(&f))
+    /* a fetch (an execute violation) from guest memory is a host bug, never a guest access: as on POSIX below */
+    if (f.in_guest && er->ExceptionInformation[0] != 8 && run_hooks(&f))
         return EXCEPTION_CONTINUE_EXECUTION;
     if (t_catch) {
         rl_fault_catch *c = t_catch;
@@ -218,10 +219,13 @@ static void handler(int sig, siginfo_t *si, void *uc)
         f.in_guest = true;
         f.guest_addr = guest_of(a, &f);
     }
+    /* Guest memory is never executed (the code is lifted): a fetch from it is a host bug, which no hook may take for a
+     * guest access and retry forever. */
+    bool fetch = f.host_pc && f.host_pc == a;
     rl_fault_debug_hook *dbg = __atomic_load_n(&g_debug, __ATOMIC_ACQUIRE);
-    if (f.in_guest && dbg && dbg(&f, uc))
+    if (f.in_guest && !fetch && dbg && dbg(&f, uc))
         return;
-    if (f.in_guest && run_hooks(&f))
+    if (f.in_guest && !fetch && run_hooks(&f))
         return;
     if (f.in_guest && rl_cw_self_written()) {
         rl_crash_signal_kind(sig, si, uc, "self-written code");

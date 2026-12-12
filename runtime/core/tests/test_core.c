@@ -198,6 +198,45 @@ TEST(core_faults_report_guest_addresses)
     rl_vm_destroy(&vm);
 }
 
+static int g_exec_hook_calls;
+
+static bool exec_hook(const rl_fault *f)
+{
+    (void)f;
+    /* a hook that takes every fault on its page, as the GPU layer's watch does: the second call lets it go */
+    return ++g_exec_hook_calls == 1;
+}
+
+/**
+ * Guest memory is never executed (the code is lifted): an instruction fetch from it is a host bug, not a guest
+ * access. The hooks never see it, so none can take it for a write and retry it forever; it reaches the catch (in a
+ * run, the crash report) with its guest address.
+ */
+TEST(core_an_instruction_fetch_from_guest_memory_skips_the_hooks)
+{
+    rl_vm vm;
+    CHECK_EQ(boot(&vm), 0);
+    uint64_t hp = vm.host_page;
+    CHECK_EQ(rl_vm_set(&vm, 4 * hp, hp, RL_VM_RW, 0, RL_VM_FRESH), 0);
+    g_exec_hook_calls = 0;
+    rl_fault_set_hook(exec_hook);
+    rl_fault_catch fc;
+    rl_fault_catch *prev = rl_fault_arm(&fc);
+    bool faulted = false;
+    if (RL_FAULT_SETJMP(fc.jb) == 0) {
+        void (*fn)(void) = (void (*)(void))(uintptr_t)(t_mem() + 4 * hp);
+        fn();
+    } else {
+        faulted = true;
+    }
+    rl_fault_disarm(prev);
+    rl_fault_set_hook(NULL);
+    CHECK(faulted);
+    CHECK_EQ(fc.fault.guest_addr, 4 * hp);
+    CHECK_EQ(g_exec_hook_calls, 0);
+    rl_vm_destroy(&vm);
+}
+
 /** A corrupted value is found wherever else readable guest memory holds it, 8-byte aligned, and nowhere unreadable. */
 TEST(core_fault_finds_every_readable_copy_of_a_word)
 {
