@@ -54,18 +54,6 @@ static struct qslot {
 /** @brief The counter types the pipeline statistics query feeds: all but the timestamps and samples passed. */
 #define STATS_TYPES (~((1u << 0) | (1u << NVN_COUNTER_SAMPLES_PASSED) | (1u << NVN_COUNTER_TIMESTAMP_TOP)))
 
-/**
- * @brief RELIFT_NVN_STATS_WHEN_USED=1: a draw runs inside a pipeline statistics query only while its queue has a
- * counter the statistics feed (one reset since the queue began); with only samples passed (Ocarina: 320 resets and
- * reports a present, all of type 1) the occlusion query alone runs. Exact: a statistics counter starts at its reset,
- * which closes the open query pair, so every draw after it is counted.
- */
-static int stats_on = -1;
-static int8_t stats_ab = -1;
-
-static bool stats_when_used(void) { return nvn_flag("RELIFT_NVN_STATS_WHEN_USED", &stats_on, &stats_ab); }
-
-void nvn_counters_stats_when_used_force(int on) { stats_on = on; }
 /** @brief The slot the counters record into (nvn_counters_slot). */
 static uint32_t rec;
 
@@ -811,7 +799,9 @@ uint32_t nvn_counters_begin(nvn_gfx *st, bool has_geometry, bool has_tessellatio
     qs[rec].owner[slot] = st;
     qs[rec].geom[slot] = has_geometry;
     qs[rec].tess[slot] = has_tessellation;
-    qs[rec].has_stats[slot] = !stats_when_used() || (st->counter_valid & STATS_TYPES) != 0;
+    /* A pipeline statistics query only while the queue has a counter it feeds (one reset since the queue began): a
+     * statistics counter starts at its reset, which closes the open pair, so every draw after it is counted. */
+    qs[rec].has_stats[slot] = (st->counter_valid & STATS_TYPES) != 0;
     VK(vkCmdBeginQuery)(g.cb, qs[rec].occ, slot, g.occlusion_precise ? VK_QUERY_CONTROL_PRECISE_BIT : 0);
     if (qs[rec].has_stats[slot])
         VK(vkCmdBeginQuery)(g.cb, qs[rec].stats, slot, 0);
