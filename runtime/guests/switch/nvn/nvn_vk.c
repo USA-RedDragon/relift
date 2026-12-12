@@ -3173,7 +3173,45 @@ static struct {
     /** @brief For gpu.profile: its draws, and the first draw's fragment program key. */
     uint32_t draws;
     char fs[9];
+    /**
+     * @brief Attachments (bit i: color i, bit MAX_RT: depth and stencil) that an op recorded into the pass may write,
+     * and those a draw of the pass samples as a texture. A pass holds a sampled attachment only while no op of the pass
+     * writes it: a write after the read ends the pass, and so does a read after the write (nvn_vk_reading).
+     */
+    uint32_t wrote, read;
 } open_pass;
+
+/** @brief Every attachment bit of open_pass.wrote and read. */
+#define ALL_ATTACHMENTS ((1u << (MAX_RT + 1)) - 1)
+
+/** @brief Attachments the next op begin_rendering opens or keeps a pass for may write (nvn_vk_pass_next_writes). */
+static uint32_t next_writes = ALL_ATTACHMENTS;
+
+void nvn_vk_pass_next_writes(uint32_t mask) { next_writes = mask & ALL_ATTACHMENTS; }
+
+/**
+ * @brief The images the op being prepared samples (nvn_vk_reading), so the pass begin_rendering opens or keeps for it
+ * notes which of its attachments the op reads; full: more than fit, every attachment taken as read. Taken by
+ * begin_rendering and cleared after a dispatch.
+ */
+static struct {
+    const vimg *v[32];
+    uint32_t n;
+    bool full;
+} op_reads;
+
+/** @brief The attachment bits of the open pass that op_reads holds. */
+static uint32_t op_read_bits(void)
+{
+    if (op_reads.full)
+        return ALL_ATTACHMENTS;
+    uint32_t bits = 0;
+    for (uint32_t j = 0; j < op_reads.n; j++)
+        for (uint32_t i = 0; i <= MAX_RT; i++)
+            if (open_pass.images[i] == op_reads.v[j])
+                bits |= 1u << i;
+    return bits;
+}
 
 static VkImageSubresourceRange range_of(const vimg *v);
 
@@ -3332,6 +3370,8 @@ uint64_t nvn_vk_mesh_draws_kept(void) { return __atomic_load_n(&mesh_draws_kept,
 
 void nvn_vk_dispatched(void)
 {
+    op_reads.n = 0;
+    op_reads.full = false;
     open_cs.open = true;
     for (uint32_t i = 0; i < open_cs.next.n; i++)
         cs_add(&open_cs.done, open_cs.next.r[i].lo, open_cs.next.r[i].hi - open_cs.next.r[i].lo, open_cs.next.r[i].write);
@@ -3349,12 +3389,22 @@ static uint64_t pend_by_op[NVN_CMD_COUNT + 1], pend_reading;
 
 void nvn_vk_reading(const vimg *v)
 {
-    if (!open_pass.open || !v)
+    if (!v)
+        return;
+    if (op_reads.n < sizeof op_reads.v / sizeof *op_reads.v)
+        op_reads.v[op_reads.n++] = v;
+    else
+        op_reads.full = true;
+    if (!open_pass.open)
         return;
     for (uint32_t i = 0; i <= MAX_RT; i++)
         if (open_pass.images[i] == v) {
-            pend_reading++;
-            nvn_vk_end_rendering();
+            if (open_pass.wrote & (1u << i)) {
+                pend_reading++;
+                nvn_vk_end_rendering();
+            } else {
+                open_pass.read |= 1u << i;
+            }
             return;
         }
 }
@@ -3393,8 +3443,11 @@ void nvn_vk_game_barrier(replay *r)
         nvn_vk_barrier(g.cb);
 }
 
-/** @brief Render passes begun and ended since the start (nvn_vk_pass_report). */
-static uint64_t passes_begun, passes_ended;
+/**
+ * @brief Render passes begun and ended since the start (nvn_vk_pass_report); ended_rw: ended because an op writes an
+ * attachment a draw of the pass sampled.
+ */
+static uint64_t passes_begun, passes_ended, passes_ended_rw;
 
 /** @brief Chunk hand-offs made inside an open render pass (nvn_vk_chunk_split), for nvn_vk_pass_report. */
 static uint64_t midpass_handoffs;
@@ -3407,7 +3460,13 @@ static void pass_sites_report(double frames);
 
 void nvn_vk_pass_report(double frames)
 {
-    static uint64_t begun_was, ended_was, breaks_was, kept_was, mid_was, mesh_was;
+    static uint64_t begun_was, ended_was, breaks_was, kept_was, mid_was, mesh_was, rw_was, rd_was;
+    uint64_t rw = __atomic_load_n(&passes_ended_rw, __ATOMIC_RELAXED), rd = __atomic_load_n(&pend_reading, __ATOMIC_RELAXED);
+    rl_log(RL_LOG_INFO, "nvn",
+           "render passes ended per present for a sampled attachment: %.1f read after a write, %.1f written after a read",
+           (double)(rd - rd_was) / frames, (double)(rw - rw_was) / frames);
+    rw_was = rw;
+    rd_was = rd;
     uint64_t mesh = __atomic_load_n(&mesh_draws_kept, __ATOMIC_RELAXED);
     uint64_t begun = __atomic_load_n(&passes_begun, __ATOMIC_RELAXED);
     uint64_t ended = __atomic_load_n(&passes_ended, __ATOMIC_RELAXED);
@@ -9908,6 +9967,8 @@ static bool rect_holds(VkRect2D a, VkRect2D b)
 
 static bool begin_rendering(replay *r, VkRect2D *area, bool layered, const VkRect2D *part)
 {
+    uint32_t writes = next_writes;
+    next_writes = ALL_ATTACHMENTS;
     for (uint32_t i = 0; i < r->st->ncolor; i++)
         if (r->st->color[i].v && r->st->color[i].v->sync_pending && !sync_alias(r, r->st->color[i].v))
             return false;
@@ -9969,8 +10030,18 @@ static bool begin_rendering(replay *r, VkRect2D *area, bool layered, const VkRec
         bool same = true;
         for (uint32_t i = 0; i < r->st->ncolor && same; i++)
             same = open_pass.color[i] == cv[i];
-        if (same)
+        if (same && !(open_pass.read & writes)) {
+            open_pass.wrote |= writes;
+            open_pass.read |= op_read_bits();
+            op_reads.n = 0;
+            op_reads.full = false;
             return true;
+        }
+        if (same) {
+            /* the op writes an attachment a draw of the pass sampled: the read must see what came before the write */
+            passes_ended_rw++;
+            nvn_vk_end_rendering();
+        }
     }
     VkRenderingInfo ri = { .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
                            .renderArea = ra,
@@ -10002,6 +10073,10 @@ static bool begin_rendering(replay *r, VkRect2D *area, bool layered, const VkRec
     open_pass.has_depth = depth;
     open_pass.has_stencil = stencil;
     open_pass.area = ra;
+    open_pass.wrote = writes;
+    open_pass.read = op_read_bits();
+    op_reads.n = 0;
+    op_reads.full = false;
     return true;
 }
 

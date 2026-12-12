@@ -1795,9 +1795,16 @@ bool nvn_vk_begin_rendering_layered(replay *r, VkRect2D *area, bool layered);
 void nvn_vk_end_rendering(void);
 /**
  * @brief A command about to read v (a texture or image binding of a draw or dispatch): when v is an attachment of
- * the open render pass, the pass ends with its barrier first, so the read sees what the pass drew.
+ * the open render pass that an op of the pass may have written, the pass ends with its barrier first, so the read
+ * sees what the pass drew. An attachment no op of the pass wrote stays attached and is noted as sampled; an op that
+ * then writes it ends the pass first (begin_rendering).
  */
 void nvn_vk_reading(const vimg *v);
+/**
+ * @brief The attachments the next op that opens or keeps a render pass may write (bit i: color target i, bit
+ * MAX_RT: depth and stencil); every one when not set. One op only: begin_rendering takes it.
+ */
+void nvn_vk_pass_next_writes(uint32_t mask);
 /**
  * @brief The ranges a dispatch about to be recorded touches: nvn_vk_dispatch_reset starts them, the buffer and image
  * calls add guest address ranges it reads or writes: an image by the bytes of its storage that the levels (one, or
