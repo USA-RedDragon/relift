@@ -13,6 +13,7 @@
 #include "nvn/nvn_priv.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 #define HAS_LISTENERS 0x40000000u
 #define SLEEP_FLAG_NS 10000000ull
@@ -498,6 +499,45 @@ TEST(a_thread_that_wakes_preempts_a_lower_one_at_its_next_preemption_point)
     CHECK_EQ(points, 1);
     CHECK_EQ(S.cpu[0], 0);
     CHECK(!rl_time_spent(&c->time));
+    CHECK_EQ(join(c, heap, h), 0);
+}
+
+static uint16_t tls_u16(rl_ctx *c, uint64_t off)
+{
+    uint16_t v;
+    memcpy(&v, t_mem() + c->tpidrro_el0 + off, sizeof v);
+    return v;
+}
+
+static void tls_set_u16(rl_ctx *c, uint64_t off, uint16_t v) { memcpy(t_mem() + c->tpidrro_el0 + off, &v, sizeof v); }
+
+TEST(a_thread_that_disabled_preemption_keeps_its_core_until_it_synchronizes)
+{
+    uint64_t heap;
+    rl_ctx *c = setup(&heap);
+    uint32_t h = 0;
+    bool timely = false;
+    tls_set_u16(c, 0x100, 1);
+    for (int attempt = 0; attempt < 100 && !timely; attempt++) {
+        set(&S.flag[0], 0);
+        h = spawn(c, heap, F_SLEEP_FLAG, 0, 30, 0);
+        uint64_t t_start = rl_clock_ns();
+        CHECK_EQ(start(c, h), 0);
+        timely = rl_clock_ns() - t_start < SLEEP_FLAG_NS && !get(&S.flag[0]);
+        if (!timely)
+            CHECK_EQ(join(c, heap, h), 0);
+    }
+    CHECK(timely);
+    while (!rl_time_spent(&c->time)) {
+    }
+    rl_preempt(c);
+    CHECK_EQ(get(&S.flag[0]), 0);
+    CHECK_EQ(tls_u16(c, 0x102), 1);
+    CHECK(!rl_time_spent(&c->time));
+    tls_set_u16(c, 0x100, 0);
+    CHECK_EQ(t_svc(c, 0x36, 0, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(get(&S.flag[0]), 1);
+    CHECK_EQ(tls_u16(c, 0x102), 0);
     CHECK_EQ(join(c, heap, h), 0);
 }
 

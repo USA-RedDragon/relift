@@ -251,6 +251,9 @@ typedef struct hos_core {
     hos_thread *last;
     /** @brief When the holder was asked to give the core up (ns), 0 when not. */
     uint64_t preempt_ns;
+    /** @brief The holder while it is pinned: it disabled preemption (its thread-local disable count), so it keeps
+     * the core past a preemption request until its next svc. */
+    hos_thread *pinned;
 } hos_core;
 
 /** @brief Scheduler state (KScheduler); guarded by hos.lock. */
