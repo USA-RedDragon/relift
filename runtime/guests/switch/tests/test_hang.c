@@ -317,6 +317,8 @@ TEST(hang_report_on_sigusr2)
     close(fd);
     unlink(path);
     CHECK(strstr(buf, "hang report: begin (SIGUSR2): 1 guest threads, 0 blocked in svcArbitrateLock") != NULL);
+    CHECK(strstr(buf, "hang report: core 0: idle, chosen no thread") != NULL);
+    CHECK(strstr(buf, "active core 0, cores 0x") != NULL);
 }
 #endif
 
