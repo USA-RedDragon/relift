@@ -195,8 +195,9 @@ static void thread_line(rep *r, const hos_thread *t, int64_t now)
     char st[400];
     state_text(t, st, sizeof st, now);
     uint32_t h = handle_of(t);
-    line(r, "thread %llu (handle 0x%x, priority %d base %d, core %d ideal %d): %s", (unsigned long long)t->id, h, t->prio,
-         t->base_prio, t->cur_core, t->core, st);
+    line(r, "thread %llu (handle 0x%x, priority %d base %d, core %d ideal %d, active core %d, cores 0x%llx): %s",
+         (unsigned long long)t->id, h, t->prio, t->base_prio, t->cur_core, t->core, t->active_core,
+         (unsigned long long)t->affinity, st);
 }
 
 /** @brief Follows the holder chain from a thread blocked in svcArbitrateLock. */
@@ -470,6 +471,17 @@ void hos_hang_report(const char *reason, bool host_stacks, hos_hang_out *out, vo
     }
     line(&r, "begin (%s): %d guest threads, %d blocked in svcArbitrateLock%s", reason ? reason : "asked", n, mutex_waits,
          locked ? "" : "; the kernel lock stayed held for 1 s, so this is read without it");
+    for (int32_t c = 0; c < hos_cores(); c++) {
+        const hos_core *k = &hos.sched.cores[c];
+        char held[48] = "idle", chosen[48] = "no thread";
+        if (k->holder)
+            snprintf(held, sizeof held, "held by thread %llu", (unsigned long long)k->holder->id);
+        if (k->selected)
+            snprintf(chosen, sizeof chosen, "thread %llu", (unsigned long long)k->selected->id);
+        line(&r, "core %d: %s, chosen %s%s%s", c, held, chosen,
+             k->pinned ? "; the holder is pinned (it disabled preemption)" : "",
+             k->preempt_ns ? "; the holder was asked to give the core up" : "");
+    }
     for (hos_thread *t = hos.threads; t; t = t->next_all) {
         thread_line(&r, t, now);
         if (t->state == HT_RUNNING && t->rt && t->rt->ctx) {
