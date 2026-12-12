@@ -239,6 +239,45 @@ TEST(nvn_reading_a_target_of_the_open_pass_ends_it_first)
     teardown(&f);
 }
 
+/**
+ * Draws that sample the depth target without writing it (soft particles) stay in the pass, as no op of the pass wrote
+ * those bytes; a draw that writes depth after them ends the pass first, and a read after that write ends it again.
+ */
+TEST(nvn_sampling_an_attachment_no_op_of_the_pass_wrote_keeps_the_pass)
+{
+    static fixture f;
+    setup(&f);
+    f.st.depth = (rt){ .v = &f.b, .view = (VkImageView)(uintptr_t)0x20 };
+    f.b.aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
+    const uint32_t color = 1u, depth = 1u << MAX_RT;
+    VkRect2D area;
+    nvn_vk_pass_next_writes(color);
+    CHECK(nvn_vk_begin_rendering(&f.r, &area));
+    for (unsigned i = 0; i < 4; i++) {
+        nvn_vk_reading(&f.b);
+        nvn_vk_pass_next_writes(color);
+        CHECK(nvn_vk_begin_rendering(&f.r, &area));
+    }
+    CHECK_EQ(calls.begins, 1u);
+    CHECK_EQ(calls.ends, 0u);
+    /* a depth write after the reads: the pass ends with its barrier before it */
+    nvn_vk_pass_next_writes(color | depth);
+    CHECK(nvn_vk_begin_rendering(&f.r, &area));
+    CHECK_EQ(calls.begins, 2u);
+    CHECK_EQ(calls.ends, 1u);
+    CHECK(!strncmp(calls.order, "BE|B", 4));
+    /* a read after that write ends the pass, as before */
+    nvn_vk_reading(&f.b);
+    CHECK_EQ(calls.ends, 2u);
+    /* a draw that samples depth and writes it itself opens a pass of its own; the next reader ends that one */
+    nvn_vk_pass_next_writes(color | depth);
+    CHECK(nvn_vk_begin_rendering(&f.r, &area));
+    CHECK_EQ(calls.begins, 3u);
+    nvn_vk_reading(&f.b);
+    CHECK_EQ(calls.ends, 3u);
+    teardown(&f);
+}
+
 TEST(nvn_a_command_outside_a_pass_ends_the_open_one)
 {
     static fixture f;

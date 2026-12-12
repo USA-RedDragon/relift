@@ -4495,6 +4495,13 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
                            "counters %d, transform feedback %d; vs %s fs %s): it needs the console's default viewport",
                            fx, st->counting, st->xfb.on, mods[0] ? mods[0]->key : "-", mods[1] ? mods[1]->key : "-");
     }
+    {
+        /* every color target may be written; depth and stencil only by a depth write or a stencil test */
+        uint32_t writes = (1u << st->ncolor) - 1;
+        if (k.depth_write || k.stencil_test)
+            writes |= 1u << MAX_RT;
+        nvn_vk_pass_next_writes(writes);
+    }
     if (!nvn_vk_begin_rendering_layered(r, &area, last->writes_layer))
         return stop_no_targets(r);
     uint32_t counted = nvn_counters_begin(st, mods[2] != NULL, mods[3] != NULL || mods[4] != NULL);
