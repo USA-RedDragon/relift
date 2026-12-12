@@ -13,6 +13,12 @@
  * preemption point (docs/abi.md section 14.1), and the round robin of
  * priorities 59 and 63 runs at the holder's svcs.
  *
+ * A thread that disabled preemption (a non-zero disable count in its
+ * thread-local region, as the SDK's spin locks set) is pinned as Horizon pins
+ * it at an interrupt: at a preemption point it keeps its core, with its
+ * interrupt flag set, until its next svc (svcSynchronizePreemptionState, which
+ * the SDK calls when it finds the flag set).
+ *
  * In fixed-step mode (clock.fixed_step, fixed_step.c) the cores keep their
  * selections but only one thread runs guest code at a time: the holder of
  * the token. It gives the token up when it blocks or yields, when its core
@@ -34,6 +40,8 @@
 #define RR_NS 10000000ull
 #define LATE_LOG_NS 1000000ull
 #define STATS_NS 1000000000ull
+#define TLS_DISABLE_COUNT 0x100
+#define TLS_INTERRUPT_FLAG 0x102
 
 static uint64_t yield_calls[3], yield_changes[3];
 static uint64_t yield_epoch = 1;
@@ -272,10 +280,37 @@ static void grant(int32_t c, hos_thread *t)
     hos_signal(t);
 }
 
+static uint16_t tls_u16(const hos_thread *t, uint64_t off)
+{
+    uint16_t v = 0;
+    if (t->tls)
+        memcpy(&v, rl_mem_base() + t->tls + off, sizeof v);
+    return v;
+}
+
+static void tls_set_u16(const hos_thread *t, uint64_t off, uint16_t v)
+{
+    if (t->tls)
+        memcpy(rl_mem_base() + t->tls + off, &v, sizeof v);
+}
+
+/** @brief Ends t's pin, if it is pinned: its core is chosen again at the next update. */
+static void unpin(hos_thread *t)
+{
+    int32_t c = t->cur_core;
+    if (c < 0 || hos.sched.cores[c].pinned != t)
+        return;
+    yield_invalidate();
+    hos.sched.cores[c].pinned = NULL;
+    tls_set_u16(t, TLS_INTERRUPT_FLAG, 0);
+}
+
 static void kick(int32_t c)
 {
     hos_core *k = &hos.sched.cores[c];
     hos_thread *sel = k->selected, *h = k->holder;
+    if (h && k->pinned == h)
+        return;
     if (h == sel) {
         if (h) {
             rl_preempt_clear(h->rt->ctx);
@@ -347,6 +382,7 @@ static void release(hos_thread *t)
     hos_sched *s = &hos.sched;
     int32_t c = t->cur_core;
     hos_core *k = &s->cores[c];
+    unpin(t);
     rl_trace('L', (uint64_t)c, t->id, k->preempt_ns);
     if (t == hos_current())
         rl_trace_cpu('C', t->id);
@@ -377,14 +413,14 @@ static void release(hos_thread *t)
     kick(c);
 }
 
-static void sched_point(hos_thread *t);
+static void sched_point(hos_thread *t, bool interrupt);
 
 static void preempted(rl_ctx *c)
 {
     /* The registers live in the lifted function's locals here; the context holds those of its last call. */
     uint32_t mode = rl_arm64_host_enter();
     rl_gdb_point(c, false);
-    sched_point(hos_current());
+    sched_point(hos_current(), true);
     rl_arm64_host_leave(mode);
 }
 
@@ -473,7 +509,8 @@ void hos_sched_run(hos_thread *t)
     for (;;) {
         update();
         int32_t c = t->active_core;
-        if (t->cur_core >= 0 && (t->cur_core != c || s->cores[t->cur_core].selected != t))
+        if (t->cur_core >= 0 && s->cores[t->cur_core].pinned != t &&
+            (t->cur_core != c || s->cores[t->cur_core].selected != t))
             release(t);
         if (t->cur_core >= 0) {
             if (waited)
@@ -565,8 +602,30 @@ static void fs_point(hos_thread *t)
     hos_unlock();
 }
 
-/** @brief hos_sched_point after its debugger safe point. */
-static void sched_point(hos_thread *t)
+/**
+ * @brief Pins t to its core when the scheduler chose another thread for it while t has preemption disabled.
+ * Called at t's preemption point, the place of Horizon's interrupt. Lock held.
+ */
+static void pin_if_disabled(hos_thread *t)
+{
+    hos_sched *s = &hos.sched;
+    int32_t c = t->cur_core;
+    if (c < 0 || s->cores[c].pinned)
+        return;
+    update();
+    if (t->active_core == c && s->cores[c].selected == t)
+        return;
+    if (!tls_u16(t, TLS_DISABLE_COUNT))
+        return;
+    yield_invalidate();
+    s->cores[c].pinned = t;
+    s->cores[c].preempt_ns = 0;
+    tls_set_u16(t, TLS_INTERRUPT_FLAG, 1);
+    rl_preempt_clear(t->rt->ctx);
+}
+
+/** @brief hos_sched_point after its debugger safe point; interrupt at a preemption point, not after an svc. */
+static void sched_point(hos_thread *t, bool interrupt)
 {
     hos_sched *s = &hos.sched;
     if (t && s->fixed) {
@@ -576,12 +635,17 @@ static void sched_point(hos_thread *t)
     if (!t || s->free)
         return;
     bool rr = t->prio >= 59;
-    if (!rl_time_spent(&t->rt->ctx->time) && !rr && !s->stats)
+    bool pinned = !interrupt && t->cur_core >= 0 && s->cores[t->cur_core].pinned == t;
+    if (!rl_time_spent(&t->rt->ctx->time) && !rr && !s->stats && !pinned)
         return;
     hos_lock();
     if (!t->runnable)
         rl_preempt_clear(t->rt->ctx);
     else {
+        if (interrupt)
+            pin_if_disabled(t);
+        else
+            unpin(t);
         uint64_t now = hos_clock_ns();
         int32_t c = t->cur_core;
         if (rr && c >= 0 && t->prio == rr_prio(c) && now - t->slice_ns >= RR_NS) {
@@ -599,7 +663,7 @@ void hos_sched_point(void)
     hos_thread *t = hos_current();
     if (t)
         rl_gdb_point(t->rt->ctx, true);
-    sched_point(t);
+    sched_point(t, false);
 }
 
 void hos_sched_leave(void)
