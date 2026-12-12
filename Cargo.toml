@@ -109,12 +109,12 @@ jpeg-decoder = { version = "=0.3.2", default-features = false }
 image-webp = "=0.2.5"
 png = "=0.18.1"
 read-fonts = "=0.47.0"
-roxmltree = "=0.21.2"
+roxmltree = "=0.21.3"
 serde = { version = "=1.0.230", features = ["derive"] }
 # The in-process code generator of relift-rtjit (Jacob 2026-12-05: shipped
 # for the JIT tier, never on iOS); the versions wasmtime already locks.
-cranelift-codegen = { version = "=0.137.4", default-features = false, features = ["std", "unwind", "host-arch"] }
-cranelift-frontend = { version = "=0.137.4", default-features = false, features = ["std"] }
+cranelift-codegen = { version = "=0.138.1", default-features = false, features = ["std", "unwind", "host-arch"] }
+cranelift-frontend = { version = "=0.138.1", default-features = false, features = ["std"] }
 serde_json = "=1.0.157"
 uds_windows = "=1.2.1"
 sha2 = "=0.11.3"
