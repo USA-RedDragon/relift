@@ -48,6 +48,21 @@ static uint64_t host_export(rl_ctx *restrict c, uint8_t *mem)
     return RL_OK;
 }
 
+static uint64_t guarded_entry(rl_ctx *restrict c, uint8_t *mem)
+{
+    bool hooked_direct = !rl_switch_hooked[0] || rl_indirect(c, BASE + 0x100) == lifted_export;
+    bool ordinary_direct = !rl_switch_hooked[0] || rl_indirect(c, BASE + 0x200) == lifted_export;
+    rl_fn hooked = hooked_direct ? lifted_export : rl_indirect(c, BASE + 0x100);
+    rl_fn ordinary = ordinary_direct ? lifted_export : rl_indirect(c, BASE + 0x200);
+    bool ok = rl_switch_hooked[0] && !hooked_direct && ordinary_direct;
+    ok = ok && hooked(c, mem) == RL_OK && c->x[0] == 2;
+    ok = ok && ordinary(c, mem) == RL_OK && c->x[0] == 1;
+    if (ok)
+        say(c, mem, BASE + 0x1F00, 9);
+    c->x[0] = ok ? 0 : 1;
+    return rl_svc(c, mem, 0x07);
+}
+
 static uint64_t linked_entry(rl_ctx *restrict c, uint8_t *mem)
 {
     if (rl_ld64(mem, BASE + 0x2800) == IMPORTED && rl_ld64(mem, BASE + 0x2808) == IMPORTED + 0x10 &&
@@ -85,6 +100,8 @@ static uint64_t plt_left_entry(rl_ctx *restrict c, uint8_t *mem)
 static uint64_t fake_entry(rl_ctx *restrict c, uint8_t *mem)
 {
     uint64_t x1 = c->x[1];
+    if (g_mode == 5)
+        return guarded_entry(c, mem);
     if (g_mode == 2)
         return linked_entry(c, mem);
     if (g_mode == 3)
@@ -473,6 +490,21 @@ TEST(loader_leaves_plt_slots_to_rtld)
     CHECK(strstr(out, "resolved imports: 1") != NULL);
     g_mode = 0;
     remove_base();
+}
+
+TEST(loader_target_guard_preserves_hooks_without_disabling_other_exports)
+{
+    char out[8192];
+    int status = 0;
+    CHECK_EQ(rl_switch_add_hook(&g_hook), 0);
+    fill_linked_image();
+    g_mode = 5;
+    run_program(&g_program, out, sizeof out, &status);
+    g_mode = 0;
+    remove_base();
+    CHECK(WIFEXITED(status));
+    CHECK_EQ(WEXITSTATUS(status), 0);
+    CHECK_EQ(count_lines(out, "PASS link"), 1);
 }
 
 TEST(loader_links_hook_symbols)

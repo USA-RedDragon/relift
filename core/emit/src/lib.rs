@@ -414,6 +414,8 @@ pub struct GuessRange {
     pub hi: u64,
     /// A C expression, nonzero at run time when a direct transfer to a
     /// function of the range is the transfer dispatch makes to its entry.
+    /// `$target` expands to the guest address as a C constant; `$function`
+    /// expands to the target's C function name.
     pub cond: String,
 }
 

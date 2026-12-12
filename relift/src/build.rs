@@ -351,7 +351,7 @@ fn emit_modules(
         .map(|(j, p)| relift_emit::GuessRange {
             lo: p.base,
             hi: p.base + p.nso.image.len() as u64,
-            cond: format!("!rl_switch_hooked[{j}]"),
+            cond: format!("(!rl_switch_hooked[{j}] || rl_indirect(c, $target) == $function)"),
         })
         .collect();
     let mut analyses = Vec::with_capacity(placed.len());
