@@ -317,6 +317,8 @@ void nvn_track_pend_release(uint64_t addr, bool pend);
  * have missed their F_PEND has ended: from then on any access to them faults and lands them. Not in a fault hook.
  */
 void nvn_track_pend_protect(uint64_t addr, uint64_t size);
+/** @brief Host protection changes nvn_track_pend_protect has made: one per run of adjacent pending pages. */
+uint64_t nvn_track_pend_protects(void);
 /** @brief Lands every pending page that [addr, addr + size) touches, for cause (NVN_LAND_*). */
 void nvn_track_pend_land(uint64_t addr, uint64_t size, int cause);
 /**
