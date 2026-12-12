@@ -2076,8 +2076,9 @@ typedef struct set_entry {
     uint64_t flushes;
     VkDescriptorSetLayout layout[2];
     uint32_t n;
-    /** @brief The writes as (set, binding, element, type, buffer, offset, range), 7 words each. */
+    /** @brief The writes as (set, binding, element, type, buffer, offset, range), 7 words each; room for cap writes. */
     uint64_t *key;
+    uint32_t cap;
     VkDescriptorSet set[2];
 } set_entry;
 
@@ -2162,10 +2163,16 @@ static int constant_sets(replay *r, const VkDescriptorSetLayout *layouts_in, VkW
     if (n)
         VK(vkUpdateDescriptorSets)(g.dev, n, wr, 0, NULL);
 keep:;
-    uint64_t *copy = realloc(e->key, (size_t)(n ? n : 1) * KEY_WORDS * sizeof key[0]);
+    /* The entry's key keeps its room: a replaced entry is rewritten in place unless it needs more. */
+    uint64_t *copy = e->key;
+    uint32_t cap = e->cap;
+    if (!copy || cap < n) {
+        cap = n > 16 ? n : 16;
+        copy = realloc(e->key, (size_t)cap * KEY_WORDS * sizeof key[0]);
+    }
     if (copy) {
         memcpy(copy, key, (size_t)n * KEY_WORDS * sizeof key[0]);
-        *e = (set_entry){ g.flushes, { layouts_in[0], layouts_in[1] }, n, copy, { sets[0], sets[1] } };
+        *e = (set_entry){ g.flushes, { layouts_in[0], layouts_in[1] }, n, copy, cap, { sets[0], sets[1] } };
     } else {
         e->flushes = ~0ull;
     }
