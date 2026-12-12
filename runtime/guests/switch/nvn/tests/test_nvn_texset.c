@@ -14,6 +14,15 @@
 #include <string.h>
 #include <time.h>
 
+/** @brief nvn_vk_retire_superseded with no superseded image kept for reuse (the retire rule alone). */
+static uint32_t retire_keeping_none(uint64_t idle)
+{
+    nvn_vk_supersede_keep_set(0);
+    uint32_t n = nvn_vk_retire_superseded(idle);
+    nvn_vk_supersede_keep_set(UINT64_MAX);
+    return n;
+}
+
 /** @brief Binds sampled image 3D element 5 and storage image 2D element 7 (set 0, bindings 3 and 35) and writes the fetched texel to a buffer. */
 static const uint32_t never_bound_spv[] = {
     0x07230203, 0x00010600, 0x000d000b, 0x00000047, 0x00000000, 0x00020011, 0x00000001, 0x00020011,
@@ -1577,7 +1586,7 @@ TEST(nvn_a_superseded_image_still_bound_by_an_unfinished_batch_is_freed_after_it
     uint32_t before = nvn_vk_retired_count();
     /* the old image is bound by the batch being recorded: retired, not freed until that batch has finished */
     g.presents += 1000;
-    CHECK(nvn_vk_retire_superseded(120) >= 1u);
+    CHECK(retire_keeping_none(120) >= 1u);
     CHECK(nvn_vk_retired_count() > before);
     nvn_vk_retire_images();
     CHECK(nvn_vk_retired_count() > before);
