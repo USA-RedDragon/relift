@@ -854,6 +854,11 @@ static const rl_vm_change_hook g_vm_hook = { vm_change_begin, vm_change_end };
 
 uint64_t nvn_track_pend_map_unlanded(void) { return __atomic_load_n(&g_map_unlanded, __ATOMIC_RELAXED); }
 
+/** @brief Protection changes nvn_track_pend_protect made (nvn_track_pend_protects; a measurement). */
+static uint64_t g_pend_protects;
+
+uint64_t nvn_track_pend_protects(void) { return __atomic_load_n(&g_pend_protects, __ATOMIC_RELAXED); }
+
 void nvn_track_pend_protect(uint64_t addr, uint64_t size)
 {
     if (!g_ready || !size)
@@ -862,16 +867,40 @@ void nvn_track_pend_protect(uint64_t addr, uint64_t size)
      * that started before is waited for, so none makes the page accessible after it is made no access. */
     while (__atomic_load_n(&g_raising, __ATOMIC_SEQ_CST))
         ;
+    /* One protection change per run of pending pages in a chunk, not per page: each change is a system call with a
+     * TLB shootdown, and a readback's pages come in runs. The run's claims are taken in ascending order, as
+     * nvn_track_write_quiet_range takes them, and held through its change, as one page's was. */
     uint64_t hp = hos.vm.host_page;
-    for (uint64_t p = addr / hp, end = (addr + size + hp - 1) / hp; p < end; p++) {
-        uint32_t i;
-        chunk *ck = page_chunk(p, &i);
-        if (!ck)
-            continue;
-        claim_take(ck, i);
-        if (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_PEND)
-            rl_vm_host_access(&hos.vm, p * hp, hp, false);
-        claim_drop(ck, i);
+    chunk *rck = NULL;
+    uint32_t r0 = 0, rn = 0;
+    uint64_t rp = 0;
+    for (uint64_t p = addr / hp, end = (addr + size + hp - 1) / hp;; p++) {
+        uint32_t i = 0;
+        chunk *ck = p < end ? page_chunk(p, &i) : NULL;
+        if (ck)
+            claim_take(ck, i);
+        bool pend = ck && (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_PEND);
+        if (rn && (!pend || ck != rck || i != r0 + rn)) {
+            __atomic_add_fetch(&g_pend_protects, 1, __ATOMIC_RELAXED);
+            if (rl_vm_host_access(&hos.vm, rp * hp, rn * hp, false) != 0)
+                for (uint32_t j = 0; j < rn; j++)
+                    rl_vm_host_access(&hos.vm, (rp + j) * hp, hp, false);
+            for (uint32_t j = 0; j < rn; j++)
+                claim_drop(rck, r0 + j);
+            rn = 0;
+        }
+        if (pend) {
+            if (!rn) {
+                rck = ck;
+                r0 = i;
+                rp = p;
+            }
+            rn++;
+        } else if (ck) {
+            claim_drop(ck, i);
+        }
+        if (p >= end)
+            break;
     }
 }
 

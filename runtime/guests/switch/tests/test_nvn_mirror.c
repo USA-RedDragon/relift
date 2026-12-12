@@ -4386,6 +4386,41 @@ TEST(nvn_mirror_on_demand_a_cpu_read_with_no_sync_gets_the_gpu_write_through_the
 }
 
 /**
+ * A device write over four adjacent pages leaves them pending with one protection change for the run, not one per
+ * page; each page still faults on its first CPU read and reads the device's bytes.
+ */
+TEST(nvn_mirror_on_demand_a_run_of_pending_pages_takes_one_protection_change)
+{
+    od_env e;
+    od_boot(&e);
+    if (!e.up) {
+        od_end();
+        return;
+    }
+    uint64_t words = 4 * e.hp / 4;
+    for (uint64_t i = 0; i < words; i++)
+        rl_st32(e.m, e.at + 4 * i, 0x1000 + (uint32_t)i);
+    uint64_t p8 = e.at + 8 * e.hp;
+    uint64_t before = nvn_track_pend_protects();
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, (uint32_t)words));
+    uint64_t made = nvn_track_pend_protects() - before;
+    printf("    4 pending pages: %llu protection changes\n", (unsigned long long)made);
+    for (uint64_t pg = 0; pg < 4; pg++)
+        CHECK(nvn_track_pend_any(p8 + pg * e.hp, 4));
+    CHECK_EQ(made, 1u);
+    for (uint64_t pg = 0; pg < 4; pg++) {
+        uint64_t w = pg * e.hp / 4 + 7;
+        /* run_copy's program writes each word plus one */
+        CHECK_EQ(rl_ld32(e.m, p8 + 4 * w), 0x1001u + (uint32_t)w);
+        CHECK(!nvn_track_pend_any(p8 + pg * e.hp, 4));
+    }
+    nvn_mirror_check k;
+    nvn_mirror_check_take(&k);
+    CHECK(od_clean(&k));
+    od_end();
+}
+
+/**
  * A device write of a word and a CPU write of another byte of the same page with no sync between: the store faults,
  * the device's bytes land under it, and both survive; the next GPU read of the page sees the CPU's byte.
  */
