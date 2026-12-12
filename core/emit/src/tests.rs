@@ -2129,6 +2129,37 @@ fn a_guessed_computed_jump_goes_to_its_guess_by_name_under_the_condition() {
 }
 
 #[test]
+fn guessed_target_condition_can_check_the_actual_function() {
+    let blocks = lift_all(&[word(0x06, 2, 0), word(0x03, 0, 0)], 0x100);
+    let mut caller = function(0x100, &blocks[..1]);
+    caller.guesses.insert(0x100, 0x104);
+    let opts = Options {
+        guess_ranges: vec![GuessRange {
+            lo: 0x100,
+            hi: 0x200,
+            cond: "(!hooked || rl_indirect(c, $target) == $function)".into(),
+        }],
+        trampoline: false,
+        ..Options::default()
+    };
+    let out = emit(
+        &PREEMPT,
+        &[caller, function(0x104, &blocks[1..])],
+        &[],
+        &opts,
+    );
+    let text = shard(&out);
+    assert!(
+        text.contains("(!hooked || rl_indirect(c, UINT64_C(0x104)) == F_104)"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("$target") && !text.contains("$function"),
+        "{text}"
+    );
+}
+
+#[test]
 fn a_call_or_jump_back_to_a_leaf_is_no_preemption_point() {
     let code = [
         word(0x03, 0, 0),    // 0x100 ret: a leaf

@@ -277,14 +277,18 @@ impl Ctx<'_> {
     /// the target, the C function it names and the condition under which
     /// it may be taken. Only a target outside the function, in one of
     /// [`Options::guess_ranges`], called by name and not a resume point.
-    fn guess(&self, pc: u64) -> Option<(u64, String, &str)> {
+    fn guess(&self, pc: u64) -> Option<(u64, String, String)> {
         let &t = self.f.guesses.get(&pc)?;
         if self.inside(t) {
             return None;
         }
         let range = self.ranges.iter().find(|g| (g.lo..g.hi).contains(&t))?;
         let target = self.targets.get(&t).filter(|t| !t.resume_point)?;
-        Some((t, target.name.clone(), range.cond.as_str()))
+        let cond = range
+            .cond
+            .replace("$target", &format!("UINT64_C({t:#x})"))
+            .replace("$function", &target.name);
+        Some((t, target.name.clone(), cond))
     }
 
     /// Whether `t` is the entry of a lifted function that leaves only by
