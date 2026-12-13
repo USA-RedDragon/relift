@@ -1264,3 +1264,17 @@ TEST(nvn_a_present_parks_within_the_fast_run_limit_after_the_same_commands)
     CHECK_EQ(worst, NVN_STORE_FAST_RUN_MAX); /* reached inside the long run of binds */
 }
 
+
+/** @brief Recording a draw or dispatch only stores the note; the text is made when nvn_draw_last is read, and reads the same. */
+TEST(nvn_the_last_draw_note_is_formatted_only_when_read)
+{
+    const char *keys[3] = { "0123456789abcdef", NULL, "xyz" };
+    uint64_t before = nvn_draw_note_formats();
+    for (int i = 0; i < 100; i++)
+        nvn_draw_note("draw", keys, 3);
+    CHECK_EQ(nvn_draw_note_formats(), before);
+    CHECK(strcmp(nvn_draw_last(), "draw 01234567 xyz") == 0);
+    CHECK_EQ(nvn_draw_note_formats(), before + 1);
+    nvn_draw_note("dispatch", keys, 1);
+    CHECK(strcmp(nvn_draw_last(), "dispatch 01234567") == 0);
+}

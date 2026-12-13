@@ -438,8 +438,23 @@ static struct {
     bool trace_on;
     /** @brief The present and the draw or dispatch index in it of the last command (the trace's command index). */
     uint64_t cmd_present, cmd_index;
-    /** @brief The program keys of the last draw or dispatch recorded (nvn_draw_last), for a device loss report. */
+    /** @brief The last draw or dispatch recorded as raw fields (nvn_draw_note), made into text only by last_text. */
+    struct {
+        const char *kind;
+        uint32_t n;
+        char key[NVN_STAGES][9];
+        bool mesh;
+        struct {
+            uint64_t addr;
+            uint32_t size, w[4];
+            struct {
+                uint64_t addr, size;
+            } slot[4];
+        } c1[NVN_STAGES];
+    } note;
+    /** @brief last_text's text, for a device loss report. */
     char last[512];
+    uint64_t note_formats;
     /** @brief A 16-byte buffer for the storage slots a program never reaches (blank_buffer). */
     VkBuffer blank;
     VkDeviceMemory blank_mem;
@@ -4072,6 +4087,7 @@ static void mark_stage_writes(replay *r, const nvn_gfx *st, module *const *mods,
     }
 }
 static void note_last(const char *kind, module *const *mods, uint32_t n);
+static const char *last_text(void);
 static bool trace_buffer(void);
 static void trace_report(const replay *r, const char *key, uint32_t stage, uint32_t words);
 /** @brief Bytes of the GPU trace buffer: room for a program of 16383 instructions. */
@@ -4697,7 +4713,7 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     }
     if (traced) {
         if (!nvn_vk_flush(r))
-            return nvn_vk_stop(r, "the host device failed the traced draw (%s)", d.last);
+            return nvn_vk_stop(r, "the host device failed the traced draw (%s)", last_text());
         for (uint32_t s = 0; s < 5; s++)
             if (mods[s] && mods[s]->trace_words)
                 trace_report(r, mods[s]->key, s, mods[s]->trace_words);
@@ -5008,7 +5024,7 @@ static int draw_mesh_native(replay *r, module *const *mods, pipe_key *k, uint32_
     if (traced) {
         nvn_vk_end_rendering();
         if (!nvn_vk_flush(r))
-            return nvn_vk_stop(r, "the host device failed the traced mesh draw (%s)", d.last);
+            return nvn_vk_stop(r, "the host device failed the traced mesh draw (%s)", last_text());
         for (uint32_t s = 1; s < NVN_STAGES; s++)
             if (mods[s] && mods[s]->trace_words && (s == 1 || s >= NVN_STAGE_TASK))
                 trace_report(r, mods[s]->key, s, mods[s]->trace_words);
@@ -5238,20 +5254,18 @@ static int draw_mesh(replay *r, uint32_t first, uint32_t count, mesh_ind *ind)
 #undef MESH_IND_STOP
     note_last("mesh draw", mods, NVN_STAGES);
     check_slots(st, mods, NVN_STAGE_TASK, NVN_STAGE_MESH);
-    {
-        size_t at = strlen(d.last);
-        for (uint32_t s = NVN_STAGES; s-- > NVN_STAGE_TASK && at < sizeof d.last;) {
-            const nvn_consts *cb = &st->consts[s];
-            uint32_t w[4] = { 0 };
-            if (cb->addr && cb->size >= 16)
-                memcpy(w, nvn_rd("mesh draw c1 log", r->mem, cb->addr, 16), 16);
-            at += (size_t)snprintf(d.last + at, sizeof d.last - at, "; %s c1 0x%llx+0x%x: %08x %08x %08x %08x",
-                                   s == NVN_STAGE_TASK ? "task" : "mesh", (unsigned long long)cb->addr, cb->size, w[0],
-                                   w[1], w[2], w[3]);
-            for (uint32_t j = 0; j < 4 && at < sizeof d.last; j++)
-                at += (size_t)snprintf(d.last + at, sizeof d.last - at, "; slot %u 0x%llx+0x%llx", j,
-                                       (unsigned long long)st->gstorage[s][j].addr,
-                                       (unsigned long long)st->gstorage[s][j].size);
+    d.note.mesh = true;
+    for (uint32_t s = NVN_STAGES; s-- > NVN_STAGE_TASK;) {
+        const nvn_consts *cb = &st->consts[s];
+        uint32_t w[4] = { 0 };
+        if (cb->addr && cb->size >= 16)
+            memcpy(w, nvn_rd("mesh draw c1 log", r->mem, cb->addr, 16), 16);
+        d.note.c1[s].addr = cb->addr;
+        d.note.c1[s].size = cb->size;
+        memcpy(d.note.c1[s].w, w, sizeof w);
+        for (uint32_t j = 0; j < 4; j++) {
+            d.note.c1[s].slot[j].addr = st->gstorage[s][j].addr;
+            d.note.c1[s].slot[j].size = st->gstorage[s][j].size;
         }
     }
     if (mi.native) {
@@ -5989,19 +6003,56 @@ static void trace_report(const replay *r, const char *key, uint32_t stage, uint3
     }
 }
 
-const char *nvn_draw_last(void) { return d.last; }
+const char *nvn_draw_last(void) { return last_text(); }
 
-/** @brief Notes the programs of the draw or dispatch being recorded (nvn_draw_last). */
 static void note_last(const char *kind, module *const *mods, uint32_t n)
 {
-    int at = snprintf(d.last, sizeof d.last, "%s", kind);
-    for (uint32_t s = 0; s < n && at > 0 && (size_t)at < sizeof d.last; s++)
-        if (mods[s])
-            at += snprintf(d.last + at, sizeof d.last - (size_t)at, " %.8s", mods[s]->key);
+    const char *keys[NVN_STAGES] = { NULL };
+    for (uint32_t s = 0; s < n && s < NVN_STAGES; s++)
+        keys[s] = mods[s] ? mods[s]->key : NULL;
+    nvn_draw_note(kind, keys, n);
     for (uint32_t s = 0; s < n; s++)
         if (mods[s])
             rl_frame_program_ran(mods[s]->key);
 }
+
+void nvn_draw_note(const char *kind, const char *const *keys, uint32_t n)
+{
+    d.note.kind = kind;
+    d.note.n = n < NVN_STAGES ? n : NVN_STAGES;
+    d.note.mesh = false;
+    for (uint32_t s = 0; s < d.note.n; s++) {
+        if (keys[s])
+            strncpy(d.note.key[s], keys[s], 8);
+        d.note.key[s][keys[s] ? 8 : 0] = 0;
+    }
+}
+
+/** @brief The text of the last note (the kind, the program keys, a mesh draw's task and mesh constants), made now. */
+static const char *last_text(void)
+{
+    d.note_formats++;
+    if (!d.note.kind) {
+        d.last[0] = 0;
+        return d.last;
+    }
+    int at = snprintf(d.last, sizeof d.last, "%s", d.note.kind);
+    for (uint32_t s = 0; s < d.note.n && at > 0 && (size_t)at < sizeof d.last; s++)
+        if (d.note.key[s][0])
+            at += snprintf(d.last + at, sizeof d.last - (size_t)at, " %.8s", d.note.key[s]);
+    for (uint32_t s = NVN_STAGES; d.note.mesh && s-- > NVN_STAGE_TASK && at > 0 && (size_t)at < sizeof d.last;) {
+        const __typeof__(d.note.c1[0]) *c = &d.note.c1[s];
+        at += snprintf(d.last + at, sizeof d.last - (size_t)at, "; %s c1 0x%llx+0x%x: %08x %08x %08x %08x",
+                       s == NVN_STAGE_TASK ? "task" : "mesh", (unsigned long long)c->addr, c->size, c->w[0], c->w[1],
+                       c->w[2], c->w[3]);
+        for (uint32_t j = 0; j < 4 && at > 0 && (size_t)at < sizeof d.last; j++)
+            at += snprintf(d.last + at, sizeof d.last - (size_t)at, "; slot %u 0x%llx+0x%llx", j,
+                           (unsigned long long)c->slot[j].addr, (unsigned long long)c->slot[j].size);
+    }
+    return d.last;
+}
+
+uint64_t nvn_draw_note_formats(void) { return d.note_formats; }
 
 bool nvn_compute_shared_words(const uint8_t *mem, uint64_t ctl, uint32_t at, uint32_t limit, uint32_t *words)
 {
