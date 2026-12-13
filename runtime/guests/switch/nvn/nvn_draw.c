@@ -33,6 +33,7 @@
  * logs one warning and draws without the effect, except a swizzle that is not
  * the identity, which stops.
  */
+#include <stdatomic.h>
 #include <relift/frame.h>
 
 #include "nvn_async.h"
@@ -1213,16 +1214,23 @@ static int stencil_ops(replay *r, uint64_t face, VkStencilOpState *s)
 /** @brief Fills the fixed-function part of k from the queue's state objects. */
 /**
  * @brief For a draw whose host alpha to coverage is not the console's (nvn_a2c_native), gives fragment program frag
- * the draw's samples and dither as its A2C_SPEC, which makes it compute the console's mask; a stop when it has no
- * such constant (it writes no alpha to render target 0).
+ * the draw's samples and dither as its A2C_SPEC, which makes it compute the console's mask; a program with no such
+ * constant (it writes no alpha to render target 0) has no coverage to compute, so the draw draws every sample.
  */
 static int a2c_spec(replay *r, const module *frag, pipe_key *k)
 {
     if (!k->alpha_to_coverage || nvn_a2c_native(k->alpha_to_coverage))
         return RL_OK;
-    if (!frag || !frag->a2c)
-        return nvn_vk_stop(r, "alpha to coverage with fragment program %s, which computes no coverage of its own",
-                           frag ? frag->key : "none");
+    if (!frag || !frag->a2c) {
+        static _Atomic uint32_t said;
+        if (atomic_fetch_add(&said, 1) < 8)
+            rl_log(RL_LOG_INFO, "nvn",
+                   "alpha to coverage with fragment program %s, which writes no alpha to render target 0: no coverage "
+                   "mask, every sample drawn",
+                   frag ? frag->key : "none");
+        k->alpha_to_coverage = 0;
+        return RL_OK;
+    }
     if (k->nspec[1] == MAX_SPECS)
         return nvn_vk_stop(r, "program %s has no room for its alpha to coverage constant", frag->key);
     k->spec_map[1][k->nspec[1]] = (VkSpecializationMapEntry){ A2C_SPEC, 4 * k->nspec[1], 4 };
@@ -1230,6 +1238,8 @@ static int a2c_spec(replay *r, const module *frag, pipe_key *k)
     nvn_spec_sort(&k->nspec[1], k->spec_map[1], k->spec[1]);
     return RL_OK;
 }
+
+int nvn_draw_a2c_spec_for_test(replay *r, const nvn_module *frag, struct nvn_pipe_key *k) { return a2c_spec(r, frag, k); }
 
 /** @brief Logs each distinct coverage modulation table the game binds, with its 16 entries. */
 static void log_coverage_table(const float v[16])

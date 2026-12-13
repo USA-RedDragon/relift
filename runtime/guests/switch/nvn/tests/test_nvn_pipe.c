@@ -197,6 +197,23 @@ TEST(nvn_pipe_stats_take_a_key_list_that_starts_with_zero)
         unsetenv("RELIFT_PIPE_STATS");
 }
 
+/* A draw with alpha to coverage whose fragment program writes no alpha to render target 0 has no coverage to compute:
+ * every sample is drawn, the draw goes on. */
+TEST(nvn_a2c_with_a_program_that_writes_no_alpha_draws_every_sample)
+{
+    static nvn_module frag;
+    memset(&frag, 0, sizeof frag);
+    snprintf(frag.key, sizeof frag.key, "a2cnoalpha");
+    nvn_pipe_key k;
+    memset(&k, 0, sizeof k);
+    k.alpha_to_coverage = 16;
+    replay r;
+    memset(&r, 0, sizeof r);
+    CHECK_EQ(nvn_draw_a2c_spec_for_test(&r, &frag, &k), RL_OK);
+    CHECK_EQ(k.alpha_to_coverage, 0u);
+    CHECK_EQ(k.nspec[1], 0u);
+}
+
 /* RDNA GPUs have no D24S8: the console's 24-bit depth with stencil takes D32 float with stencil there. */
 TEST(nvn_depth24_stencil8_takes_d32_where_the_device_has_no_d24s8)
 {
