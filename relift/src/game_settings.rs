@@ -840,6 +840,16 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &["Auto", "Off", "Peak", "Standard"],
             &[],
         ),
+        "gpu.compress_textures" => ui(
+            Audience::Advanced,
+            "Graphics",
+            49,
+            &["desktop"],
+            Scope::Game,
+            "Uses a quarter of the video memory for big textures, at a small cost in sharpness",
+            &[],
+            &[],
+        ),
         "video.low_latency" => ui(
             Audience::Player,
             "Graphics",
@@ -1285,6 +1295,13 @@ pub fn runtime_settings() -> Vec<Setting> {
             SettingKind::Enum {
                 choices: ["auto", "off", "peak", "standard"].map(String::from).into(),
             },
+        ),
+        s(
+            "gpu.compress_textures",
+            "Compress large textures",
+            "Keeps the game's large compressed textures (ASTC) at 8 bits a texel in the GPU's memory instead of 32, on a GPU that cannot sample them as they are (desktop NVIDIA and AMD): each is decoded, then re-encoded as BC3 on the GPU, a quarter of the memory. The encoding is lossy: textures look a little softer and blockier, so it is off unless the game runs out of video memory. A GPU that samples ASTC itself keeps every texture exact and ignores it. Takes effect for textures made after the change, at start",
+            Value::Bool(false),
+            SettingKind::Bool,
         ),
         s(
             "video.low_latency",
@@ -3522,8 +3539,8 @@ default = "gamepad:south,key:z"
         let listed: Vec<String> = runtime_settings().into_iter().map(|s| s.key).collect();
         assert_eq!(declared, listed);
         assert!(runtime_settings().iter().all(|s| key_ok(&s.key)));
-        assert_eq!(switch_section(Vec::new()).runtime.len(), 94);
-        assert_eq!(section(Vec::new()).runtime.len(), 92);
+        assert_eq!(switch_section(Vec::new()).runtime.len(), 95);
+        assert_eq!(section(Vec::new()).runtime.len(), 93);
     }
 
     #[test]

@@ -52,6 +52,7 @@
 #include <sys/mman.h>
 #endif
 #include <sys/stat.h>
+#include <relift/settings.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -7822,7 +7823,7 @@ static bool astc_reuse_copy(replay *r, vimg *v)
         if (u == v || !u->decoded || u->written || u->hash_unknown || u->hash != v->hash || u->d.size != d->size ||
             u->d.format != d->format || u->d.width != d->width || u->d.height != d->height || u->d.depth != d->depth ||
             u->d.levels != d->levels || u->d.target != d->target || u->d.samples != d->samples ||
-            u->format != v->format || u->ci.arrayLayers != v->ci.arrayLayers || u->ci.mipLevels != v->ci.mipLevels)
+            u->format != v->format || u->bc3 != v->bc3 || u->ci.arrayLayers != v->ci.arrayLayers || u->ci.mipLevels != v->ci.mipLevels)
             continue;
         if (!nvn_vk_begin(r))
             return false;
@@ -7842,6 +7843,72 @@ static bool astc_reuse_copy(replay *r, vimg *v)
         return true;
     }
     return false;
+}
+
+/**
+ * @brief Whether the guest ASTC texture d, which the host cannot sample, is held as BC3 (gpu.compress_textures on and
+ * the encoder up): a 2D texture of at most 2048 x 2048 whose RGBA8 level 0 takes at least 1 MiB (blocks of 6x6 texels
+ * and up) or 16 MiB (finer blocks: UI and characters), with at most 64 level-layers.
+ */
+static bool astc_bc_wanted(const nvn_tex_desc *d)
+{
+    uint32_t bpb, bw, bh;
+    if (!rl_setting_bool("gpu.compress_textures") || d->target != 1 || d->samples > 1 || d->width > 2048 ||
+        d->height > 2048 || (d->depth > 1 && d->target != 1) || !nvn_tex_format(d->format, &bpb, &bw, &bh))
+        return false;
+    uint64_t rgba = (uint64_t)d->width * d->height * 4;
+    if (rgba < (bw * bh >= 36 ? 1ull << 20 : 16ull << 20) || (uint64_t)d->levels > 64)
+        return false;
+    return nvn_astc_bc_on();
+}
+
+/**
+ * @brief Uploads the BC3 image v: each level-layer's blocks go to a staging buffer as nvn_tex_read lays them out, and
+ * nvn_astc_bc_level decodes, encodes and copies it into the image.
+ */
+static bool upload_astc_bc(replay *r, vimg *v, VkImageSubresourceRange rr, uint32_t bpb, uint32_t bw, uint32_t bh)
+{
+    const nvn_tex_desc *d = &v->d;
+    uint64_t total = 0, at[NVN_TEX_MAX_LEVELS];
+    for (uint32_t l = 0; l < rr.levelCount && l < NVN_TEX_MAX_LEVELS; l++) {
+        uint32_t w = d->width >> l ? d->width >> l : 1, h = d->height >> l ? d->height >> l : 1;
+        at[l] = total;
+        total += (uint64_t)((w + bw - 1) / bw) * ((h + bh - 1) / bh) * bpb * rr.layerCount;
+    }
+    if (!nvn_astc_gpu_room(rr.levelCount * rr.layerCount) && !nvn_vk_flush(r))
+        return false;
+    staging s;
+    if (!nvn_vk_staging_new(&s, total))
+        return false;
+    const uint8_t *src = nvn_rd("texture upload to encode as BC3", r->mem, v->storage, d->size);
+    for (uint32_t l = 0; l < rr.levelCount && l < NVN_TEX_MAX_LEVELS; l++) {
+        uint32_t w = d->width >> l ? d->width >> l : 1, h = d->height >> l ? d->height >> l : 1;
+        uint64_t layer_bytes = (uint64_t)((w + bw - 1) / bw) * ((h + bh - 1) / bh) * bpb;
+        nvn_region rg = { 0, 0, 0, (int32_t)w, (int32_t)h, 1 };
+        for (uint32_t k = 0; k < rr.layerCount; k++)
+            if (!nvn_tex_read(d, src, l, k, &rg, s.map + at[l] + layer_bytes * k)) {
+                nvn_vk_staging_free(&s);
+                return false;
+            }
+    }
+    nvn_vk_begin(r);
+    bool srgb = astc_srgb(d->format) == 1;
+    for (uint32_t l = 0; l < rr.levelCount && l < NVN_TEX_MAX_LEVELS; l++) {
+        uint32_t w = d->width >> l ? d->width >> l : 1, h = d->height >> l ? d->height >> l : 1;
+        uint64_t layer_bytes = (uint64_t)((w + bw - 1) / bw) * ((h + bh - 1) / bh) * bpb;
+        for (uint32_t k = 0; k < rr.layerCount; k++)
+            if (!nvn_astc_bc_level(g.cb, s.buf, at[l] + layer_bytes * k, v->image, l, k, bw, bh, srgb, w, h)) {
+                nvn_vk_staging_free(&s);
+                return false;
+            }
+    }
+    __atomic_fetch_add(&tx_total.astc, 1, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&tx_total.astc_bytes, total / 16 * bw * bh, __ATOMIC_RELAXED);
+    if (nvn_untile_keep_buffer(s.buf, s.memory))
+        return true;
+    bool ok = nvn_vk_flush(r);
+    nvn_vk_staging_free(&s);
+    return ok;
 }
 
 /** @brief Why the last multisample upload failed, for the message of the image it stops. */
@@ -8090,6 +8157,8 @@ static bool upload_body(replay *r, vimg *v)
      * decodes. */
     if (v->decoded && astc_reuse_for == v && astc_reuse_copy(r, v))
         return true;
+    if (v->bc3)
+        return upload_astc_bc(r, v, rr, bpb, bw, bh);
     bool gpu_astc = v->decoded && v->astc_store && depth_of(d, 0) == 1 && astc_gpu_wanted() &&
                     nvn_astc_gpu_room(rr.levelCount);
     if (gpu_astc)
@@ -9771,6 +9840,10 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
     if (astc_srgb(d->format) >= 0 && !(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) {
         v->decoded = true;
         v->format = f = astc_srgb(d->format) ? VK_FORMAT_R8G8B8A8_SRGB : VK_FORMAT_R8G8B8A8_UNORM;
+        if (!target && astc_bc_wanted(d)) {
+            v->bc3 = true;
+            v->format = f = astc_srgb(d->format) ? VK_FORMAT_BC3_SRGB_BLOCK : VK_FORMAT_BC3_UNORM_BLOCK;
+        }
         VK(vkGetPhysicalDeviceFormatProperties)(g.phys, f, &fp);
     }
     VkImageSubresourceRange rr = range_of(v);
@@ -9794,7 +9867,7 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
     v->storage_ok = can_store;
     /* An ASTC image decoded on the GPU is written by the decoder's compute pass through a 32-bit unsigned view (storage
      * on R32_UINT is required of every device; extended usage covers an sRGB format without it). */
-    bool astc_store = v->decoded && nvn_astc_gpu_on();
+    bool astc_store = v->decoded && !v->bc3 && nvn_astc_gpu_on();
     v->astc_store = astc_store;
     VkImageCreateInfo ci = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
