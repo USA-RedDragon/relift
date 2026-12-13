@@ -71,7 +71,7 @@ bool nvn_draw_set_pool_new(VkDescriptorPool *out);
 struct nvn_pipe_key;
 /** @brief RELIFT_NVN_SPLIT_PIPE (dev only, off by default): draws leave their pipeline lookup to the recorder. */
 bool nvn_rec_split_pipe_on(void);
-/** @brief RELIFT_NVN_LEAN (dev, A/B): packed pipeline keys in the recorder's ring, the frame generation setting read once a present. */
+/** @brief RELIFT_NVN_LEAN (dev, A/B): view destroys in order on the recorder, paired texture set memo entries, the frame generation setting read once a present. */
 bool nvn_lean_on(void);
 /**
  * @brief Hands the recorder a draw's pipeline key and program keys: it looks the pipeline up (nvn_pipe_graphics),
@@ -79,6 +79,8 @@ bool nvn_lean_on(void);
  * recorded with the recorder (the caller looks it up and binds it itself).
  */
 bool nvn_rec_bind_graphics(VkCommandBuffer cb, const struct nvn_pipe_key *k, const char *const keys[5]);
+/** @brief Bytes of the key in the record nvn_rec_bind_graphics hands the recorder for a draw with pipeline key k. */
+uint32_t nvn_rec_pipe_key_bytes(const struct nvn_pipe_key *k);
 /** @brief The recorder could not make a draw's pipeline (logged); the replay stops at its next draw. */
 bool nvn_rec_pipe_failed(void);
 /** @brief Test hook: RELIFT_NVN_SPLIT_PIPE forced on (1), off (0) or read (-1). */

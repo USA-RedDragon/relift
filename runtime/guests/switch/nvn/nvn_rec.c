@@ -1493,13 +1493,6 @@ uint64_t nvn_rec_sets_made(void) { return V.made; }
 
 /* ---- A draw's pipeline looked up, noted and bound on the recorder (RELIFT_NVN_SPLIT_PIPE). ---- */
 
-typedef struct {
-    VkCommandBuffer cb;
-    char keys[5][65];
-    uint8_t has[5];
-    nvn_pipe_key k;
-} A_pipe;
-
 static int pipe_failed;
 /** @brief Draws whose pipeline the recorder looked up (the replay's count of records handed on). */
 static uint64_t pipes_made;
@@ -1523,27 +1516,6 @@ bool nvn_rec_split_pipe_on(void)
 #endif
 
 bool nvn_rec_pipe_failed(void) { return __atomic_load_n(&pipe_failed, __ATOMIC_ACQUIRE) != 0; }
-
-static void x_pipe(const void *p)
-{
-    const A_pipe *a = p;
-    run_hash(VKG_vkCreateGraphicsPipelines, a, sizeof *a);
-    VkPipeline pl = nvn_pipe_graphics(&a->k);
-    if (!pl) {
-        if (!__atomic_exchange_n(&pipe_failed, 1, __ATOMIC_RELEASE))
-            rl_log(RL_LOG_ERROR, "nvn", "the host driver cannot make a pipeline for a draw (vertex %s, fragment %s): %s",
-                   a->has[0] ? a->keys[0] : "none", a->has[1] ? a->keys[1] : "none", nvn_pipe_why());
-        return;
-    }
-    const char *keys[5];
-    for (int i = 0; i < 5; i++)
-        keys[i] = a->has[i] ? a->keys[i] : NULL;
-    nvn_pipe_record_graphics(keys, &a->k);
-    if (pl != rec_gfx) {
-        rec_gfx = pl;
-        FN(vkCmdBindPipeline)(a->cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pl);
-    }
-}
 
 /** @brief A draw's pipeline key in its packed form (nvn_pipe_pack): len bytes after the header. */
 typedef struct {
@@ -1574,7 +1546,7 @@ static void x_pipe_packed(const void *p)
     }
 }
 
-/** @brief RELIFT_NVN_LEAN=1: a draw hands the recorder its pipeline key packed, not whole (and nvn_motion.c reads the frame generation setting once a present). */
+/** @brief RELIFT_NVN_LEAN=1 (dev, A/B): view destroys go to the recorder in order, a texture set may sit in either of two memo entries, and nvn_motion.c reads the frame generation setting once a present. */
 bool nvn_lean_on(void)
 {
     static int on = -1;
@@ -1582,32 +1554,23 @@ bool nvn_lean_on(void)
     return nvn_flag("RELIFT_NVN_LEAN", &on, &is_ab) > 0;
 }
 
+uint32_t nvn_rec_pipe_key_bytes(const struct nvn_pipe_key *k)
+{
+    static _Thread_local uint8_t *pk;
+    if (!pk && !(pk = malloc(sizeof *k)))
+        return (uint32_t)sizeof *k;
+    return nvn_pipe_pack(k, pk);
+}
+
 bool nvn_rec_bind_graphics(VkCommandBuffer cb, const struct nvn_pipe_key *k, const char *const keys[5])
 {
     if (!__atomic_load_n(&nvn_rec_busy, __ATOMIC_RELAXED) || !producer() || !R.ring_on || cb != R.cb)
         return false;
-    if (nvn_lean_on()) {
-        /* room for the whole key; the record is as long as the packed form */
-        A_pipe_packed *a = take(cb, sizeof(A_pipe_packed) + sizeof *k, true);
-        if (!a)
-            return false;
-        uint32_t len = nvn_pipe_pack(k, a->pk);
-        a->cb = cb;
-        for (int i = 0; i < 5; i++) {
-            a->has[i] = keys[i] != NULL;
-            if (keys[i])
-                memcpy(a->keys[i], keys[i], 65);
-            else
-                memset(a->keys[i], 0, 65);
-        }
-        a->len = len;
-        give(VKG_vkCreateGraphicsPipelines, x_pipe_packed, a, sizeof(A_pipe_packed) + len);
-        pipes_made++;
-        return true;
-    }
-    A_pipe *a = take(cb, sizeof(A_pipe), true);
+    /* room for the whole key; the record is as long as the packed form */
+    A_pipe_packed *a = take(cb, sizeof(A_pipe_packed) + sizeof *k, true);
     if (!a)
         return false;
+    uint32_t len = nvn_pipe_pack(k, a->pk);
     a->cb = cb;
     for (int i = 0; i < 5; i++) {
         a->has[i] = keys[i] != NULL;
@@ -1616,8 +1579,8 @@ bool nvn_rec_bind_graphics(VkCommandBuffer cb, const struct nvn_pipe_key *k, con
         else
             memset(a->keys[i], 0, 65);
     }
-    a->k = *k;
-    give(VKG_vkCreateGraphicsPipelines, x_pipe, a, sizeof *a);
+    a->len = len;
+    give(VKG_vkCreateGraphicsPipelines, x_pipe_packed, a, sizeof(A_pipe_packed) + len);
     pipes_made++;
     return true;
 }

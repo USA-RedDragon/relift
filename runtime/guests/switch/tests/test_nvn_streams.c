@@ -4,6 +4,7 @@
  * that pads an odd attribute count (no host device
  * needed: only the pipeline key is read).
  */
+#include "nvn/nvn_rec.h"
 #include "nvn/nvn_pipe.h"
 #include "tc.h"
 
@@ -84,6 +85,36 @@ TEST(nvn_pipe_stats_names_the_fragment_programs_it_wants_by_key_prefix)
     setenv("RELIFT_PIPE_STATS", "0", 1);
     CHECK(!nvn_pipe_stats_on());
     unsetenv("RELIFT_PIPE_STATS");
+}
+
+/**
+ * The record a draw hands the recorder holds its pipeline key packed: for a key with two attributes, two bindings and
+ * a few specialization constants, as many bytes as nvn_pipe_pack gives, a small part of the whole key.
+ */
+TEST(nvn_a_draw_hands_the_recorder_its_pipeline_key_packed)
+{
+    nvn_pipe_key *k = calloc(1, sizeof *k);
+    uint8_t *pk = malloc(sizeof *k);
+    CHECK(k && pk);
+    k->mods[0] = (nvn_shader_id)7;
+    k->mods[1] = (nvn_shader_id)9;
+    k->nattr = 2;
+    k->attr[0] = (VkVertexInputAttributeDescription){ 0, 0, VK_FORMAT_R32G32B32_SFLOAT, 0 };
+    k->attr[1] = (VkVertexInputAttributeDescription){ 1, 0, VK_FORMAT_R32G32_SFLOAT, 12 };
+    k->nbind = 1;
+    k->bind[0] = (VkVertexInputBindingDescription){ 0, 20, VK_VERTEX_INPUT_RATE_VERTEX };
+    k->ncolor = 1;
+    k->color[0] = VK_FORMAT_B8G8R8A8_UNORM;
+    k->nspec[1] = 2;
+    for (uint32_t i = 0; i < 2; i++) {
+        k->spec_map[1][i] = (VkSpecializationMapEntry){ i, 4 * i, 4 };
+        k->spec[1][i] = 40 + i;
+    }
+    uint32_t len = nvn_pipe_pack(k, pk);
+    CHECK(len < sizeof *k / 4);
+    CHECK_EQ(nvn_rec_pipe_key_bytes(k), len);
+    free(pk);
+    free(k);
 }
 
 TEST(nvn_a_packed_pipeline_key_unpacks_to_the_key_it_was_packed_from)
