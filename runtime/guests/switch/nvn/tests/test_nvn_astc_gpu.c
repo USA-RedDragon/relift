@@ -395,6 +395,75 @@ TEST(nvn_a_guest_astc_texture_uploaded_on_a_host_without_astc_holds_the_cpu_deco
     CHECK_EQ(bad, 0u);
 }
 
+/**
+ * On a host that samples ASTC itself, a guest ASTC texture is made in the host's ASTC format with nothing decoded, and
+ * its image holds the guest's blocks bit for bit at every level.
+ */
+TEST(nvn_a_guest_astc_texture_on_a_host_with_astc_keeps_the_guests_blocks)
+{
+    static rig k;
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    if (!hos.vm.host_page) {
+        hos.vm.host_page = 4096;
+        hos.vm.size = sizeof k.mem;
+    }
+    memset(&k, 0, sizeof k);
+    k.r.c = &k.c;
+    k.r.mem = k.mem;
+    k.r.st = &k.st;
+    const uint64_t gpool = 0x1110, tex = 0x1214;
+    CHECK(nvn_pool_make(gpool, 0, sizeof k.mem, 0x2a1));
+    nvn_tex_desc d = { .target = 1, .format = 123, .width = 200, .height = 120, .depth = 1, .levels = 4, .pool = gpool,
+                       .offset = 0x10000 };
+    CHECK(nvn_tex_layout(&d));
+    uint32_t bpb = 0, bw = 0, bh = 0;
+    CHECK(nvn_tex_format(d.format, &bpb, &bw, &bh));
+    for (uint64_t i = 0; i < d.size; i += 16)
+        random_block(k.mem + d.offset + i);
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    vimg *v = nvn_vk_image(&k.r, tex);
+    CHECK(v != NULL);
+    if (!v)
+        return;
+    if (v->decoded) {
+        printf("    the host does not sample ASTC: decoded, skipped\n");
+        CHECK(nvn_vk_flush(&k.r));
+        return;
+    }
+    uint64_t at[4], total = 0, lsize[4];
+    for (uint32_t l = 0; l < 4; l++) {
+        uint32_t w = d.width >> l, h = d.height >> l;
+        lsize[l] = 16ull * ((w + bw - 1) / bw) * ((h + bh - 1) / bh);
+        at[l] = total;
+        total += lsize[l];
+    }
+    staging out;
+    CHECK(nvn_vk_readback_new(&out, total));
+    CHECK(nvn_vk_begin(&k.r));
+    nvn_vk_barrier(g.cb);
+    for (uint32_t l = 0; l < 4; l++) {
+        VkBufferImageCopy bc = { .bufferOffset = at[l], .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, l, 0, 1 },
+                                 .imageExtent = { d.width >> l, d.height >> l, 1 } };
+        VK(vkCmdCopyImageToBuffer)(g.cb, v->image, VK_IMAGE_LAYOUT_GENERAL, out.buf, 1, &bc);
+    }
+    nvn_vk_barrier(g.cb);
+    CHECK(nvn_vk_flush(&k.r));
+    VK(vkQueueWaitIdle)(g.queue);
+    static uint8_t guest_blocks[16 * 50 * 30];
+    uint32_t bad = 0;
+    for (uint32_t l = 0; l < 4; l++) {
+        nvn_region rg = { 0, 0, 0, (int32_t)(d.width >> l), (int32_t)(d.height >> l), 1 };
+        CHECK(nvn_tex_read(&d, k.mem + d.offset, l, 0, &rg, guest_blocks));
+        bad += memcmp(out.map + at[l], guest_blocks, lsize[l]) != 0;
+    }
+    printf("    200x120 %ux%u ASTC texture, 4 levels, kept as ASTC (VkFormat %d): %u of 4 levels differ from the guest's "
+           "blocks\n", bw, bh, (int)v->format, bad);
+    CHECK_EQ(bad, 0u);
+    nvn_vk_staging_free(&out);
+}
+
 /** @brief How many of image v's levels (of texture d over k's memory) differ from the CPU decoder's texels. */
 static uint32_t levels_differing(rig *k, vimg *v, const nvn_tex_desc *d)
 {
