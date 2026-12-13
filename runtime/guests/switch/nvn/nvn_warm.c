@@ -537,7 +537,7 @@ static bool warm_program_inner(const char *key, int stage, const uint32_t wg[3])
     stage = m->stage;
     nvn_pipe_key k;
     if (stage == (int)NVN_STAGE_COMPUTE) {
-        if (!wg[0] && !wg[1] && !wg[2])
+        if (!wg[0] || !wg[1] || !wg[2])
             return true;
         VkSpecializationMapEntry map[NVN_MAX_SPECS];
         uint32_t vals[NVN_MAX_SPECS], n = 3;
@@ -956,6 +956,13 @@ int nvn_program_stage(const uint8_t *mem, uint64_t code, uint64_t control)
     return nvn_shader_stage(mem, code);
 }
 
+void nvn_warm_workgroup(const uint8_t *mem, uint64_t control, uint32_t wg[3])
+{
+    nvn_control_layout lay = nvn_control_layout_of(mem + control);
+    for (uint32_t i = 0; i < 3; i++)
+        wg[i] = rl_ld32(mem, control + lay.workgroup + 4 * i);
+}
+
 void nvn_warm_program(const uint8_t *mem, uint64_t code, uint64_t control)
 {
     job j;
@@ -967,8 +974,7 @@ void nvn_warm_program(const uint8_t *mem, uint64_t code, uint64_t control)
         return;
     j.stage = (uint32_t)stage;
     if (stage == (int)NVN_STAGE_COMPUTE)
-        for (uint32_t i = 0; i < 3; i++)
-            j.wg[i] = rl_ld32(mem, control + 0x58 + 4 * i);
+        nvn_warm_workgroup(mem, control, j.wg);
     const char *mode = getenv("RELIFT_PIPELINE_WARM");
     if (mode && !strcmp(mode, "off"))
         return;
