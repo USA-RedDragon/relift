@@ -197,6 +197,15 @@ TEST(nvn_pipe_stats_take_a_key_list_that_starts_with_zero)
         unsetenv("RELIFT_PIPE_STATS");
 }
 
+/* RDNA GPUs have no D24S8: the console's 24-bit depth with stencil takes D32 float with stencil there. */
+TEST(nvn_depth24_stencil8_takes_d32_where_the_device_has_no_d24s8)
+{
+    const VkFormatFeatureFlags both = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    CHECK_EQ(nvn_vk_depth24_pick(both), VK_FORMAT_D24_UNORM_S8_UINT);
+    CHECK_EQ(nvn_vk_depth24_pick(0), VK_FORMAT_D32_SFLOAT_S8_UINT);
+    CHECK_EQ(nvn_vk_depth24_pick(VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT), VK_FORMAT_D32_SFLOAT_S8_UINT);
+}
+
 TEST(nvn_spec_sort_orders_by_id_and_repacks_the_data)
 {
     VkSpecializationMapEntry map[4] = { { 9, 0, 4 }, { 2, 4, 4 }, { 9, 8, 4 }, { 5, 12, 4 } };
