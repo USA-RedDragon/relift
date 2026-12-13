@@ -276,6 +276,32 @@ TEST(nvn_control_layout_follows_the_sections_header_word)
     CHECK_EQ(l.shared, NVN_CONTROL_SHARED_BYTES);
 }
 
+/* Warm-up makes a compute pipeline at the workgroup size the program's own control section holds: a Switch 1
+ * section keeps it at +0x748, a Switch 2 section at +0x58. */
+TEST(nvn_warm_workgroup_reads_the_sections_own_layout)
+{
+    static uint8_t m[0x800];
+    memset(m, 0, sizeof m);
+    rl_st32(m, 4, NVN_CONTROL_V1_FORMAT);
+    rl_st32(m, 0x748, 64);
+    rl_st32(m, 0x74c, 2);
+    rl_st32(m, 0x750, 1);
+    uint32_t wg[3];
+    nvn_warm_workgroup(m, 0, wg);
+    CHECK_EQ(wg[0], 64u);
+    CHECK_EQ(wg[1], 2u);
+    CHECK_EQ(wg[2], 1u);
+    memset(m, 0, sizeof m);
+    rl_st32(m, 4, 0xc9);
+    rl_st32(m, 0x58, 32);
+    rl_st32(m, 0x5c, 4);
+    rl_st32(m, 0x60, 1);
+    nvn_warm_workgroup(m, 0, wg);
+    CHECK_EQ(wg[0], 32u);
+    CHECK_EQ(wg[1], 4u);
+    CHECK_EQ(wg[2], 1u);
+}
+
 TEST(nvn_graphics_table_puts_storage_buffers_where_the_drivers_table_does)
 {
     static nvn_gfx st;

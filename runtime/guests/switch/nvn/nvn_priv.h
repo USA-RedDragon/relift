@@ -879,6 +879,8 @@ int nvn_program_stage(const uint8_t *mem, uint64_t code, uint64_t control);
  * its pipeline is made at once (on a worker thread).
  */
 void nvn_warm_program(const uint8_t *mem, uint64_t code, uint64_t control);
+/** @brief The workgroup size a compute program's control section at control holds, at its layout's offset. */
+void nvn_warm_workgroup(const uint8_t *mem, uint64_t control, uint32_t wg[3]);
 /**
  * @brief Makes what the launch warm-up makes of the table program with key (hex), by the same path, and tells whether
  * the driver took it. On false, why holds the reason (the module refused, or the pipeline's VkResult). A compute
