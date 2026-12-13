@@ -279,7 +279,7 @@ nvn_obj *nvn_obj_publish(nvn_obj *o)
     return o;
 }
 
-/** @brief [DEBUG-lookup] calls per lookup kind (nvn_priv.h), for the lookup line. */
+/** @brief Calls per lookup kind (nvn_priv.h), for the lookup line. */
 uint64_t nvn_lookups[8];
 
 /** @brief The object at addr in the current table, or NULL; inside a lookup (reader_enter) or under the lock. */

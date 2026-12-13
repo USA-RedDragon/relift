@@ -1997,7 +1997,7 @@ int nvn_texset_bind_words_keyed(replay *r, uint64_t key, const uint8_t *bytes, u
 void nvn_texset_words_stats(uint64_t out[4]);
 /** @brief Instructions the calling thread retired so far (a per-thread hardware counter), 0 where the host has none. */
 uint64_t nvn_vk_thread_insns(void);
-/** @brief [DEBUG-hash] the bank kind of the next bank upload, for the hash counts. */
+/** @brief The bank kind of the next bank upload, for the hash counts. */
 extern uint32_t nvn_bank_kind;
 /** @brief The calling thread's L1 data read misses and last-level cache misses so far (zeros where there are no counters). */
 void nvn_vk_thread_misses(uint64_t out[2]);
