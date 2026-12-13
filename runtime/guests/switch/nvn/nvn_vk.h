@@ -1655,6 +1655,11 @@ int nvn_vk_stop(replay *r, const char *fmt, ...) RL_PRINTF(2, 3);
 /** @brief The host format of an NVNformat; VK_FORMAT_UNDEFINED for one the layer does not map. */
 VkFormat nvn_vk_format(uint32_t f, VkImageAspectFlags *aspect);
 /**
+ * @brief The host format of the console's 24-bit depth with 8-bit stencil from the device's optimal-tiling features
+ * of D24_UNORM_S8_UINT: D24S8 where it samples and renders it, else D32 float with 8-bit stencil.
+ */
+VkFormat nvn_vk_depth24_pick(VkFormatFeatureFlags d24s8);
+/**
  * @brief Begins dynamic rendering on the queue's render targets, or keeps the open pass when it renders to the same
  * attachments; area gets their common extent. A target whose sync is pending (vimg.sync_pending) takes the bytes of
  * the newer images over its storage first, as the pass loads what it holds.

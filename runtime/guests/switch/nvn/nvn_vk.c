@@ -1976,6 +1976,29 @@ static bool up(rl_ctx *c)
     return g.ok;
 }
 
+VkFormat nvn_vk_depth24_pick(VkFormatFeatureFlags d24s8)
+{
+    const VkFormatFeatureFlags need = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    return (d24s8 & need) == need ? VK_FORMAT_D24_UNORM_S8_UINT : VK_FORMAT_D32_SFLOAT_S8_UINT;
+}
+
+/**
+ * @brief The host format of the console's 24-bit depth with 8-bit stencil: D24S8 where the device samples and renders it,
+ * else D32 float with 8-bit stencil, which holds every 24-bit depth value (RDNA GPUs have no D24S8). Chosen once.
+ */
+static VkFormat depth24_stencil8_format(void)
+{
+    static VkFormat chosen;
+    if (!chosen) {
+        VkFormatProperties fp;
+        VK(vkGetPhysicalDeviceFormatProperties)(g.phys, VK_FORMAT_D24_UNORM_S8_UINT, &fp);
+        chosen = nvn_vk_depth24_pick(fp.optimalTilingFeatures);
+        if (chosen != VK_FORMAT_D24_UNORM_S8_UINT)
+            rl_log(RL_LOG_INFO, "nvn", "the device has no 24-bit depth with stencil: depth24_stencil8 images use 32-bit float depth");
+    }
+    return chosen;
+}
+
 /** @brief The host format of an NVNformat, VK_FORMAT_UNDEFINED for one the layer does not map. */
 VkFormat nvn_vk_format(uint32_t f, VkImageAspectFlags *aspect)
 {
@@ -2019,7 +2042,7 @@ VkFormat nvn_vk_format(uint32_t f, VkImageAspectFlags *aspect)
     case 48: return VK_FORMAT_R32G32B32A32_SINT;
     case 50: *aspect = VK_IMAGE_ASPECT_DEPTH_BIT; return VK_FORMAT_D16_UNORM;
     case 52: *aspect = VK_IMAGE_ASPECT_DEPTH_BIT; return VK_FORMAT_D32_SFLOAT;
-    case 53: *aspect = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT; return VK_FORMAT_D24_UNORM_S8_UINT;
+    case 53: *aspect = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT; return depth24_stencil8_format();
     case 54: *aspect = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT; return VK_FORMAT_D32_SFLOAT_S8_UINT;
     case 56: return VK_FORMAT_R8G8B8A8_SRGB;
     case 61: return VK_FORMAT_A2B10G10R10_UNORM_PACK32;
