@@ -4071,8 +4071,10 @@ TEST(nvn_gpu_memory_report_names_each_binding_its_pool_and_where_it_lives)
     CHECK_EQ(rl_settings_set("gpu.profile_memory", "true"), RL_SETTING_OK);
     rl_gpumem_reset();
     nvn_gpuprof_reset();
-    /* the CPU page count below is that of group opening; RELIFT_NVN_TRACK_PAGE=1 opens a mirrored page alone */
+    /* the CPU page count below is that of group opening; RELIFT_NVN_TRACK_PAGE=1 opens a mirrored page alone, and on
+     * demand a page with a pending readback stays closed when its group opens */
     nvn_track_page_force(0);
+    nvn_mirror_on_demand_force(0);
     uint64_t heap = t_heap(c, 0x400000);
     uint64_t hp = hos.vm.host_page;
     /* the pool is one aligned group of 16 host pages, so the group a write opens is the pool */
@@ -4142,6 +4144,7 @@ TEST(nvn_gpu_memory_report_names_each_binding_its_pool_and_where_it_lives)
     rl_gpumem_reset();
     nvn_gpuprof_reset();
     nvn_track_page_force(-1);
+    nvn_mirror_on_demand_force(-1);
 }
 
 TEST(nvn_a_registered_id_samples_the_texture_as_registered_until_it_is_registered_again)
@@ -4333,6 +4336,37 @@ static void od_boot(od_env *e)
 static void od_end(void)
 {
     nvn_mirror_check_force(-1, 0);
+    nvn_mirror_on_demand_force(-1);
+    rl_settings_set("nvn.memory", "auto");
+}
+
+/* With RELIFT_NVN_MIRROR_ON_DEMAND unset, a Linux or Android host lands mirror readbacks on demand. */
+TEST(nvn_mirror_lands_on_demand_by_default_where_a_page_can_move_aside)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up) {
+        rl_settings_set("nvn.memory", "auto");
+        return;
+    }
+    char *was = getenv("RELIFT_NVN_MIRROR_ON_DEMAND") ? strdup(getenv("RELIFT_NVN_MIRROR_ON_DEMAND")) : NULL;
+    unsetenv("RELIFT_NVN_MIRROR_ON_DEMAND");
+    nvn_mirror_on_demand_force(-1);
+    uint64_t heap = t_heap(c, 0x400000), pool = heap + 0x180;
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x40000 + 16 * hp - 1) / (16 * hp) * (16 * hp);
+    CHECK(nvn_pool_make(pool, at, 16 * hp, 0));
+#if defined(__linux__)
+    CHECK(nvn_mirror_on_demand());
+#else
+    CHECK(!nvn_mirror_on_demand());
+#endif
+    if (was) {
+        setenv("RELIFT_NVN_MIRROR_ON_DEMAND", was, 1);
+        free(was);
+    }
     nvn_mirror_on_demand_force(-1);
     rl_settings_set("nvn.memory", "auto");
 }
