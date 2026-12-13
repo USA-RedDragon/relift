@@ -392,4 +392,8 @@ bool nvn_draw_unobservable(bool writes, bool counting, bool xfb);
 /** @brief Draws skipped as unobservable (nvn_draw_unobservable) since the start. */
 extern uint64_t nvn_draws_unobservable;
 
+struct nvn_pipe_key;
+/** @brief The draw's alpha to coverage step for fragment program frag on key k, for the tests. */
+int nvn_draw_a2c_spec_for_test(replay *r, const nvn_module *frag, struct nvn_pipe_key *k);
+
 #endif
