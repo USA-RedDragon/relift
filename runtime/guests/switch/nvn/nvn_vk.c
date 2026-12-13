@@ -13846,7 +13846,10 @@ int nvn_vk_queue_sync(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t sync, bo
     bind_runs(c, mem);
     int64_t t0 = now_ns();
     uint64_t w0 = thr_wait_ns;
+    uint64_t i0 = kind_on() ? nvn_vk_thread_insns() : 0;
     int rc = pump_all(c, mem, &done);
+    if (kind_on())
+        ks.insns += nvn_vk_thread_insns() - i0;
     if (rc == RL_OK && lp.submit) {
         lp.submit = false;
         if (!nvn_vk_submit(&u->r))
@@ -13878,7 +13881,10 @@ void nvn_vk_pump(rl_ctx *c, uint8_t *mem)
     bind_runs(c, mem);
     int64_t t0 = now_ns();
     uint64_t w0 = thr_wait_ns;
+    uint64_t i0 = kind_on() ? nvn_vk_thread_insns() : 0;
     int rc = pump_all(c, mem, &done);
+    if (kind_on())
+        ks.insns += nvn_vk_thread_insns() - i0;
     if (rc == RL_OK && lp.submit) {
         lp.submit = false;
         replay probe = { .c = c, .mem = mem };
