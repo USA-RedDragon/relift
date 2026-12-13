@@ -463,6 +463,22 @@ pub fn tables_for(out: &Path, target: Option<&str>) -> Vec<PathBuf> {
     }
 }
 
+/// The shader files a package for `target` carries (the host's for
+/// `None`): its tables ([`tables_for`]) and the program pack
+/// (`relift_gpu_table::PACK`, [`write_pack`]). The tables are made for the
+/// build machine's GPU or the target's probed device; on any other device the
+/// program makes its own from the pack (the runtime's nvn_xlate.c looks for
+/// it beside the tables), where without it the driver refuses the programs.
+#[must_use]
+pub fn packaged(out: &Path, target: Option<&str>) -> Vec<PathBuf> {
+    let mut files = tables_for(out, target);
+    let pack = out.join(DIR).join(relift_gpu_table::PACK);
+    if pack.is_file() {
+        files.push(pack);
+    }
+    files
+}
+
 fn tables_in(dir: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for m in BOTH {
@@ -748,6 +764,48 @@ mod tests {
             Some(STAMP),
             "a rebuild refreshes an old translator's stamp"
         );
+        std::fs::remove_dir_all(&out).unwrap();
+    }
+
+    /// A table made for the build machine's GPU (Jacob's app build: an RTX
+    /// 3070) is refused by every other device (an RX 7900 XTX turned down
+    /// 5331 of 5331 programs); the program makes tables for the player's
+    /// device from the program pack, so every package carries the pack beside
+    /// the tables, for the host and for a target.
+    #[test]
+    fn a_package_carries_the_program_pack_for_other_devices() {
+        let out = scratch("packaged");
+        let dir = out.join(DIR);
+        std::fs::create_dir_all(dir.join("programs")).unwrap();
+        let code = words(&[exit(), bra_self()]);
+        let key = relift_switch_formats::sha256(&code);
+        relift_cache::write_if_changed(
+            &dir.join("programs").join(format!("{}.bin", hex(&key))),
+            &code,
+        )
+        .unwrap();
+        relift_cache::write_if_changed(&dir.join("device.json"), CAPS.as_bytes()).unwrap();
+        assert_eq!(build(&out, 1, &[Math::Exact]).unwrap().translated, 1);
+        let pack = write_pack(&out).unwrap().unwrap();
+        let host = packaged(&out, None);
+        assert!(
+            host.contains(&pack),
+            "the host package carries {}",
+            pack.display()
+        );
+        assert!(host.contains(&dir.join(TABLE)));
+        let t = "android-arm64";
+        std::fs::create_dir_all(target_dir(&out, t)).unwrap();
+        relift_cache::write_if_changed(&target_dir(&out, t).join("device.json"), CAPS.as_bytes())
+            .unwrap();
+        assert!(matches!(
+            build_target(&out, t, 1).unwrap(),
+            TargetBuilt::Built(_)
+        ));
+        let target = packaged(&out, Some(t));
+        assert!(target.contains(&pack), "a target package carries the pack");
+        assert!(target.contains(&target_dir(&out, t).join(TABLE)));
+        assert!(!target.contains(&dir.join(TABLE)), "never the host's table");
         std::fs::remove_dir_all(&out).unwrap();
     }
 

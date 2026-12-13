@@ -125,7 +125,8 @@ pub struct Request<'a> {
     /// The import directory of a Switch game, whose romfs and DLC go into
     /// the AppImage as plain images (crate::gamedata).
     pub import: Option<&'a Path>,
-    /// The build's shader tables (crate::switch::shaders::tables), which go into the
+    /// The build's shader tables and program pack
+    /// (crate::switch::shaders::packaged), which go into the
     /// AppImage beside the data.
     pub shaders: &'a [PathBuf],
     /// The build's fallback fonts (crate::switch::fonts::packaged), which go into
