@@ -2305,7 +2305,7 @@ static void placed_remove(uint64_t guest)
  * texture over those bytes takes them at its next use, as with a mirror, whose readback writes the guest pages from
  * the CPU.
  */
-/** @brief [DEBUG-placed] calls, pools visited, ranges stamped, bytes stamped. */
+/** @brief Placement stamps: calls, pools visited, ranges stamped, bytes stamped. */
 static uint64_t placed_stat[4];
 
 /** @brief RELIFT_NVN_PLACED_SORTED=1: placed_written finds the placements a range touches by binary search. */
@@ -3227,7 +3227,7 @@ void nvn_vk_dispatched(void)
     }
 }
 
-/** @brief The command run_cmd runs (NVN_CMD_COUNT between commands), and [DEBUG-pend] the pass ends by it. */
+/** @brief The command run_cmd runs (NVN_CMD_COUNT between commands), and the pass ends by it. */
 static uint32_t cur_op = NVN_CMD_COUNT;
 static uint64_t pend_by_op[NVN_CMD_COUNT + 1], pend_reading;
 
@@ -6800,7 +6800,7 @@ VkImageSubresourceRange nvn_vk_barrier_range(const vimg *v)
 }
 
 /** @brief A fast hash of n bytes (whole 8-byte words, then the tail). */
-/** @brief [DEBUG-hash] bytes hashed: by edge_hash, by nvn_vk_bytes_changed, by bank uploads; refreshes with no watch. */
+/** @brief Bytes hashed: by edge_hash, by nvn_vk_bytes_changed, by bank uploads; refreshes with no watch. */
 static uint64_t hash_stat[6];
 /**
  * @brief Texture refreshes that read guest bytes a batch in flight may write (the CPU waits for it), and their bytes,
@@ -6809,7 +6809,7 @@ static uint64_t hash_stat[6];
  */
 static uint64_t refresh_wait[6], refresh_wait_bytes[6];
 
-/** @brief [DEBUG-hash] the bank kind of the next upload: c0, c1, bank 2, user bank, push bank, other. */
+/** @brief The bank kind of the next upload: c0, c1, bank 2, user bank, push bank, other. */
 uint32_t nvn_bank_kind = 5;
 static uint64_t bank_hash[6];
 
@@ -7137,7 +7137,7 @@ static void cpu_move_count(const vimg *v, bool wb, bool waited);
 
 static bool kind_on(void);
 
-/** @brief [DEBUG-upimg] image uploads by target, format and size (RELIFT_NVN_KIND_STATS). */
+/** @brief Image uploads by target, format and size (RELIFT_NVN_KIND_STATS). */
 static struct {
     uint32_t target, format, w, h;
     uint64_t n, bytes;
@@ -7172,7 +7172,7 @@ static void nvn_vk_upimg_report(double frames)
         if (b < 0)
             break;
         rl_log(RL_LOG_INFO, "nvn",
-               "[DEBUG-upimg] %.1f uploads per present, %.0f KiB: target %u format %u %ux%u, from nvn_vk_barrier%+lld",
+               "%.1f uploads per present, %.0f KiB: target %u format %u %ux%u, from nvn_vk_barrier%+lld",
                (double)upimg[b].n / frames, (double)upimg[b].bytes / 1024 / frames, upimg[b].target, upimg[b].format,
                upimg[b].w, upimg[b].h, (long long)((const char *)upimg[b].at - (const char *)(uintptr_t)nvn_vk_barrier));
         upimg[b].n = 0;
@@ -7779,7 +7779,7 @@ static bool copy_keeps_bytes(const vimg *u, const vimg *v)
 }
 
 /** @brief Lists the other images over any byte of v's storage (vimg.aliases); false with the game stopped. */
-/** @brief [DEBUG-alias] counters of the alias machinery since the last report (nvn_vk_alias_dbg_report). */
+/** @brief Counters of the alias machinery since the last report (nvn_vk_alias_dbg_report). */
 static struct {
     uint64_t lists, list_walked, list_found, lists_new, lists_epoch;
     uint64_t bump_retire, bump_super, img_retire, img_super, new_added;
@@ -10170,7 +10170,7 @@ static int clear_buffer(replay *r, const nvn_cmd *e)
  * the pool's buffer, where the draws read their uniform buffers from; elsewhere it is a copy into guest memory. A
  * mirrored pool syncs first and the bytes are noted for the readback, as for ClearBuffer.
  */
-/** @brief [DEBUG-ubo] UpdateUniformBuffer commands by where they fell (RELIFT_NVN_KIND_STATS): with a render pass open,
+/** @brief UpdateUniformBuffer commands by where they fell (RELIFT_NVN_KIND_STATS): with a render pass open,
  * right after another update (no other command between), and the commands between two updates of one set. */
 static struct {
     uint64_t n, in_pass, after_update, same_set;
@@ -10668,7 +10668,7 @@ static bool sync_each_command(void)
 /** @brief Set by run_one when the command reached no host handler. */
 static _Thread_local bool unhandled;
 
-/** @brief [DEBUG-gbar] the game's barriers by their bits and what was open (RELIFT_NVN_KIND_STATS). */
+/** @brief The game's barriers by their bits and what was open (RELIFT_NVN_KIND_STATS). */
 static struct {
     uint32_t bits[16];
     uint64_t n[16], pass[16], cs[16];
@@ -11020,14 +11020,14 @@ static void repeat_note(const nvn_sched_item *items, uint32_t n, uint64_t presen
 /** @brief Bank uploads for RELIFT_NVN_KIND_STATS: found in the arena already, uploaded, bytes uploaded; all uploads and their bytes. */
 static uint64_t up_stat[5];
 
-/** @brief [DEBUG-up] arena upload bytes by caller (RELIFT_NVN_KIND_STATS). */
+/** @brief Arena upload bytes by caller (RELIFT_NVN_KIND_STATS). */
 static struct {
     void *at[64];
     uint64_t n[64], bytes[64];
 } up_sites;
 
 
-/** @brief [DEBUG-bar] barrier calls by caller (RELIFT_NVN_KIND_STATS). */
+/** @brief Barrier calls by caller (RELIFT_NVN_KIND_STATS). */
 static struct {
     void *at[64];
     uint64_t n[64], open[64];
@@ -11079,7 +11079,7 @@ static void kind_report(double frames, double replay_ms)
     ks.l1d = ks.llc = 0;
     nvn_draw_phase_report(frames);
     rl_log(RL_LOG_INFO, "nvn",
-           "[DEBUG-hash] per present: %.1f texture checks, %.1f with no watch; edge hash %.0f KiB, full hash %.0f KiB in %.1f, "
+           "per present: %.1f texture checks, %.1f with no watch; edge hash %.0f KiB, full hash %.0f KiB in %.1f, "
            "banks %.0f KiB",
            (double)hash_stat[3] / frames, (double)hash_stat[4] / frames, (double)hash_stat[0] / 1024 / frames,
            (double)hash_stat[1] / 1024 / frames, (double)hash_stat[5] / frames, (double)hash_stat[2] / 1024 / frames);
@@ -11099,16 +11099,16 @@ static void kind_report(double frames, double replay_ms)
             pend_by_op[best] = 0;
         }
         memset(pend_by_op, 0, sizeof pend_by_op);
-        rl_log(RL_LOG_INFO, "nvn", "[DEBUG-pend] render pass ends per present by command: %s; %.1f by a read of an open target",
+        rl_log(RL_LOG_INFO, "nvn", "render pass ends per present by command: %s; %.1f by a read of an open target",
                po ? pline : "none", pend_reading / frames);
         pend_reading = 0;
     }
     for (uint32_t k = 0; k < 16 && gbar.n[k]; k++) {
-        rl_log(RL_LOG_INFO, "nvn", "[DEBUG-gbar] game barrier bits 0x%x: %.1f per present, %.1f with a pass open, %.1f with "
+        rl_log(RL_LOG_INFO, "nvn", "game barrier bits 0x%x: %.1f per present, %.1f with a pass open, %.1f with "
                "dispatches open", gbar.bits[k], gbar.n[k] / frames, gbar.pass[k] / frames, gbar.cs[k] / frames);
         gbar.n[k] = gbar.pass[k] = gbar.cs[k] = 0;
     }
-    rl_log(RL_LOG_INFO, "nvn", "[DEBUG-ubo] per present: %.1f uniform buffer updates, %.1f with a render pass open, %.1f "
+    rl_log(RL_LOG_INFO, "nvn", "per present: %.1f uniform buffer updates, %.1f with a render pass open, %.1f "
            "right after another update, %.1f after another of the same set", ubo_stat.n / frames,
            ubo_stat.in_pass / frames, ubo_stat.after_update / frames, ubo_stat.same_set / frames);
     ubo_stat.n = ubo_stat.in_pass = ubo_stat.after_update = ubo_stat.same_set = 0;
@@ -11122,11 +11122,11 @@ static void kind_report(double frames, double replay_ms)
            refresh_wait_bytes[4] / 1024.0 / frames, refresh_wait[5] / frames, refresh_wait_bytes[5] / 1024.0 / frames);
     memset(refresh_wait, 0, sizeof refresh_wait);
     memset(refresh_wait_bytes, 0, sizeof refresh_wait_bytes);
-    rl_log(RL_LOG_INFO, "nvn", "[DEBUG-placed] per present: %.1f stamp calls, %.0f pools visited, %.1f ranges stamped, %.0f KiB stamped",
+    rl_log(RL_LOG_INFO, "nvn", "per present: %.1f stamp calls, %.0f pools visited, %.1f ranges stamped, %.0f KiB stamped",
            placed_stat[0] / frames, placed_stat[1] / frames, placed_stat[2] / frames, placed_stat[3] / 1024.0 / frames);
     memset(placed_stat, 0, sizeof placed_stat);
     rl_log(RL_LOG_INFO, "nvn",
-           "[DEBUG-lookup] per present: gpu_guest %.0f, tex_registered %.0f, pool_live %.0f, compute_base_span %.0f, "
+           "per present: gpu_guest %.0f, tex_registered %.0f, pool_live %.0f, compute_base_span %.0f, "
            "dispatches %.0f",
            nvn_lookups[2] / frames, nvn_lookups[3] / frames, nvn_lookups[4] / frames, nvn_lookups[5] / frames,
            nvn_lookups[6] / frames);
@@ -11135,7 +11135,7 @@ static void kind_report(double frames, double replay_ms)
         static uint64_t pg0;
         uint64_t pg = nvn_pool_generation();
         rl_log(RL_LOG_INFO, "nvn",
-               "[DEBUG-gen] per present: valid generation moved by texture registrations %.1f, sampler registrations %.1f, "
+               "per present: valid generation moved by texture registrations %.1f, sampler registrations %.1f, "
                "objects made %.1f (replacing a texture %.1f, another kind %.1f), objects freed %.1f, host images freed %.1f; "
                "pool span generation moved %.1f; registrations and texture inits that changed nothing %.1f",
                nvn_valid_causes[0] / frames, nvn_valid_causes[1] / frames, nvn_valid_causes[2] / frames,
@@ -11144,27 +11144,27 @@ static void kind_report(double frames, double replay_ms)
         pg0 = pg;
         memset(nvn_valid_causes, 0, sizeof nvn_valid_causes);
     }
-    rl_log(RL_LOG_INFO, "nvn", "[DEBUG-hash] bank KiB hashed per present: c0 %.0f, c1 %.0f, bank2 %.0f, user %.0f, push %.0f, other %.0f",
+    rl_log(RL_LOG_INFO, "nvn", "bank KiB hashed per present: c0 %.0f, c1 %.0f, bank2 %.0f, user %.0f, push %.0f, other %.0f",
            bank_hash[0] / 1024.0 / frames, bank_hash[1] / 1024.0 / frames, bank_hash[2] / 1024.0 / frames,
            bank_hash[3] / 1024.0 / frames, bank_hash[4] / 1024.0 / frames, bank_hash[5] / 1024.0 / frames);
     memset(bank_hash, 0, sizeof bank_hash);
     {
         extern uint64_t nvn_span_stat[3];
-        rl_log(RL_LOG_INFO, "nvn", "[DEBUG-span] per present: %.0f guest span lookups, %.0f last-span hits, %.0f searches",
+        rl_log(RL_LOG_INFO, "nvn", "per present: %.0f guest span lookups, %.0f last-span hits, %.0f searches",
                (double)nvn_span_stat[0] / frames, (double)nvn_span_stat[1] / frames, (double)nvn_span_stat[2] / frames);
         memset(nvn_span_stat, 0, sizeof nvn_span_stat);
     }
     nvn_vk_upimg_report(frames);
     for (uint32_t i = 0; i < 64 && up_sites.at[i]; i++) {
         if (up_sites.n[i])
-            rl_log(RL_LOG_INFO, "nvn", "[DEBUG-up] arena upload from %p (nvn_vk_barrier%+lld): %.1f per present, %.0f KiB",
+            rl_log(RL_LOG_INFO, "nvn", "arena upload from %p (nvn_vk_barrier%+lld): %.1f per present, %.0f KiB",
                    up_sites.at[i], (long long)((const char *)up_sites.at[i] - (const char *)(uintptr_t)nvn_vk_barrier),
                    (double)up_sites.n[i] / frames, (double)up_sites.bytes[i] / 1024 / frames);
         up_sites.n[i] = up_sites.bytes[i] = 0;
     }
     for (uint32_t i = 0; i < 64 && bar_sites.at[i]; i++) {
         if (bar_sites.n[i])
-            rl_log(RL_LOG_INFO, "nvn", "[DEBUG-bar] barrier from %p (nvn_vk_barrier%+lld): %.1f per present, %.1f inside a pass",
+            rl_log(RL_LOG_INFO, "nvn", "barrier from %p (nvn_vk_barrier%+lld): %.1f per present, %.1f inside a pass",
                    bar_sites.at[i], (long long)((const char *)bar_sites.at[i] - (const char *)(uintptr_t)nvn_vk_barrier),
                    (double)bar_sites.n[i] / frames, (double)bar_sites.open[i] / frames);
         bar_sites.n[i] = bar_sites.open[i] = 0;
@@ -14121,7 +14121,7 @@ static void present_rate(uint64_t total)
         double f = frames > 0 ? frames : 1;
 #define D(i) (double)(nvn_valid_causes[i] >= vc0[i] ? nvn_valid_causes[i] - vc0[i] : nvn_valid_causes[i])
         rl_log(RL_LOG_INFO, "nvn",
-               "[DEBUG-alias] per present: alias_epoch bumps %.2f (retire_images %.2f for %.1f images, retire_superseded "
+               "per present: alias_epoch bumps %.2f (retire_images %.2f for %.1f images, retire_superseded "
                "%.2f for %.1f images); alias lists made %.1f (first %.1f, after a bump %.1f), images walked %.0f, aliases "
                "found %.1f; new images appended to lists %.1f; syncs %.1f (deferred %.1f), aliases scanned %.1f, written "
                "after since %.1f, syncs finding a source %.1f, steps %.1f: copies %.1f, guest moves %.1f, skipped other "

@@ -2135,7 +2135,7 @@ nvn_obj *nvn_obj_new(uint64_t addr, uint32_t kind, size_t size);
 nvn_obj *nvn_obj_publish(nvn_obj *o);
 /** @brief The object for the NVN object at addr, of kind (0: any kind), or NULL. */
 nvn_obj *nvn_obj_get(uint64_t addr, uint32_t kind);
-/** @brief [DEBUG-lookup] calls: [2] gpu_guest, tex_registered, pool_live, compute_base_span, dispatches. */
+/** @brief Lookup calls: [2] gpu_guest, tex_registered, pool_live, compute_base_span, dispatches. */
 extern uint64_t nvn_lookups[8];
 /** @brief How many acquires met an object whose last reference went while they read it, and looked again. */
 uint64_t nvn_obj_lookup_retries(void);
