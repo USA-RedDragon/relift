@@ -717,12 +717,15 @@ static int make_sampler(replay *r, const uint64_t b[16], VkSampler *out)
     if (rc != RL_OK)
         return rc;
     /* The resolution-share bias applies only when the scene upscale's bias (g_lod_extra) adds none, never both. */
-    if (bias < 0.0f && g_lod_extra == 0.0f && rl_setting_bool("picture.upscale_lod_bias")) {
+    static rl_setting_cache lod_bias_on, upscaler;
+    if (bias < 0.0f && g_lod_extra == 0.0f &&
+        rl_setting_cached("picture.upscale_lod_bias", RL_SETTING_BOOL, &lod_bias_on)) {
         rl_render_size sizes[16];
         size_t ns = rl_render_sizes(sizes, 16);
         uint32_t now = rl_render_resolution_lines(), full = ns ? sizes[0].lines : 0;
         if (now && full && now != full)
-            bias += rl_upscale_lod_bias_share(rl_setting_enum("picture.upscaler"), (float)now / (float)full);
+            bias += rl_upscale_lod_bias_share((uint32_t)rl_setting_cached("picture.upscaler", RL_SETTING_ENUM, &upscaler),
+                                              (float)now / (float)full);
     }
     uint32_t min = mm[0], mag = mm[1];
     if (min > 5 || mag > 1 || (uint32_t)red > 2 || cmp[0] > 1 || (cmp[0] && (cmp[1] < 1 || cmp[1] > 8)))
@@ -1075,7 +1078,10 @@ static bool slot_settle_since(replay *r, uint64_t last_use)
 static bool slot_settle_since_at(replay *r, uint64_t last_use, const char *why)
 {
     uint64_t epoch = nvn_vk_flush_epoch();
-    if (last_use < epoch && !t.bindless_busy && t.bindless_epoch < epoch && !getenv("RELIFT_NVN_SLOT_WAIT"))
+    static int always = -1;
+    if (always < 0)
+        always = getenv("RELIFT_NVN_SLOT_WAIT") != NULL;
+    if (last_use < epoch && !t.bindless_busy && t.bindless_epoch < epoch && !always)
         return slot_settle_since(r, last_use);
     t.rebind_flushed++;
     if (nvn_vk_bound_on() && !nvn_vk_bound_keeps(why)) {

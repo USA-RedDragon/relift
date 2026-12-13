@@ -978,6 +978,10 @@ void nvn_trace_end(replay *r, const nvn_trace_cmd *c);
 void nvn_trace_command(replay *r, const nvn_cmd *e, bool done);
 /** @brief The kind and program keys of the last draw or dispatch the layer recorded (\"draw 1234abcd ...\"). */
 const char *nvn_draw_last(void);
+/** @brief Notes the kind and the first n program keys (NULL for a stage with none) of the draw or dispatch being recorded. */
+void nvn_draw_note(const char *kind, const char *const *keys, uint32_t n);
+/** @brief How many times a note was turned into text: for tests that recording a draw formats nothing. */
+uint64_t nvn_draw_note_formats(void);
 /** @brief Keeps command e in the GPU trace's list of the present's commands (RELIFT_NVN_GPU_TRACE). */
 void nvn_trace_ring_note(replay *r, const nvn_cmd *e);
 /** @brief Logs the present's commands so far (the last most of them, 0 for up to 8192), after the line why. */
