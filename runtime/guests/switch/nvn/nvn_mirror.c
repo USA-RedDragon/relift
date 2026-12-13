@@ -61,7 +61,8 @@
  * order the two land in on the console too, so either outcome is one the console can give: they are not errors of
  * the mirror.
  *
- * On demand (RELIFT_NVN_MIRROR_ON_DEMAND=1, Linux and Android; fixed when the first mirror is made): the readback is
+ * On demand (the default on Linux and Android, RELIFT_NVN_MIRROR_ON_DEMAND=0 turns it off; fixed when the first mirror
+ * is made): the readback is
  * recorded the same way, into banks of host-visible staging, but a completed piece does not land. It is registered as
  * pending on its unit (its bank bytes, its base, its kind) and its page is made no access, so the first CPU access to
  * it, by guest code or by the layer, faults; the tracker's fault hook moves the page aside, lands the pieces with the
@@ -319,7 +320,11 @@ static bool ondemand_wanted(void)
 {
     if (ondemand_env < 0) {
         const char *e = getenv("RELIFT_NVN_MIRROR_ON_DEMAND");
+#if defined(__linux__)
+        ondemand_env = !e || *e != '0';
+#else
         ondemand_env = e && *e == '1';
+#endif
     }
 #if !defined(__linux__)
     if (ondemand_env > 0) {
