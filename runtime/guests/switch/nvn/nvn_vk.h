@@ -2627,6 +2627,8 @@ bool nvn_astc_gpu_decode(VkCommandBuffer cb, VkBuffer blocks, uint64_t offset, V
                          uint32_t layers, uint32_t bw, uint32_t bh, bool srgb, uint32_t w, uint32_t h);
 /** @brief The decode dispatches and blocks recorded so far. */
 void nvn_astc_gpu_counts(uint64_t *dispatches, uint64_t *blocks);
+/** @brief ASTC images made by a GPU copy of an identical decoded one instead of a decode, and the device memory bytes of the images copied. */
+void nvn_vk_astc_reused(uint64_t *images, uint64_t *bytes);
 /**
  * @brief Retires the host images a newer image over the same storage of the same pool superseded (a texture heap that
  * reuses its memory), when they went unused for idle presents, hold no bytes the guest storage lacks (or, written by

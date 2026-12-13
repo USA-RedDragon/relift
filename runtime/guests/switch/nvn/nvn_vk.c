@@ -7796,6 +7796,54 @@ static bool upload_astc_gpu(replay *r, vimg *v, VkImageSubresourceRange rr, uint
     return ok;
 }
 
+/** @brief ASTC images made by copying an identical decoded one (nvn_vk_astc_reused), and the memory bytes of those copied. */
+static uint64_t astc_reused_images, astc_reused_bytes;
+/** @brief The image image_of_desc is making: the one upload_body may fill by a copy of an identical decoded image. */
+static const vimg *astc_reuse_for;
+
+void nvn_vk_astc_reused(uint64_t *images, uint64_t *bytes)
+{
+    *images = astc_reused_images;
+    *bytes = astc_reused_bytes;
+}
+
+/**
+ * @brief Fills the new decoded ASTC image v by a GPU copy of one made earlier from the same blocks (same hash of the
+ * guest bytes, format, size, levels, layers and target, never written by the GPU): the texels are the ones a decode
+ * would give. False when there is none, and nothing was recorded.
+ */
+static bool astc_reuse_copy(replay *r, vimg *v)
+{
+    const nvn_tex_desc *d = &v->d;
+    if (v->hash_unknown)
+        return false;
+    for (uint32_t i = 0; i < g.nimages; i++) {
+        const vimg *u = g.images[i];
+        if (u == v || !u->decoded || u->written || u->hash_unknown || u->hash != v->hash || u->d.size != d->size ||
+            u->d.format != d->format || u->d.width != d->width || u->d.height != d->height || u->d.depth != d->depth ||
+            u->d.levels != d->levels || u->d.target != d->target || u->d.samples != d->samples ||
+            u->format != v->format || u->ci.arrayLayers != v->ci.arrayLayers || u->ci.mipLevels != v->ci.mipLevels)
+            continue;
+        if (!nvn_vk_begin(r))
+            return false;
+        nvn_vk_barrier(g.cb);
+        VkImageCopy rg[NVN_TEX_MAX_LEVELS];
+        uint32_t n = v->ci.mipLevels < NVN_TEX_MAX_LEVELS ? v->ci.mipLevels : NVN_TEX_MAX_LEVELS;
+        for (uint32_t l = 0; l < n; l++) {
+            uint32_t w = v->ci.extent.width >> l, h = v->ci.extent.height >> l, z = v->ci.extent.depth >> l;
+            rg[l] = (VkImageCopy){ .srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, l, 0, v->ci.arrayLayers },
+                                   .dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, l, 0, v->ci.arrayLayers },
+                                   .extent = { w ? w : 1, h ? h : 1, z ? z : 1 } };
+        }
+        VK(vkCmdCopyImage)(g.cb, u->image, VK_IMAGE_LAYOUT_GENERAL, v->image, VK_IMAGE_LAYOUT_GENERAL, n, rg);
+        nvn_vk_barrier(g.cb);
+        astc_reused_images++;
+        astc_reused_bytes += u->memory_size;
+        return true;
+    }
+    return false;
+}
+
 /** @brief Why the last multisample upload failed, for the message of the image it stops. */
 static const char *ms_why = "";
 
@@ -8040,6 +8088,8 @@ static bool upload_body(replay *r, vimg *v)
     /* ASTC on a host without it: the GPU decodes the blocks into the image (nvn_astc_gpu.c), bit for bit the CPU
      * decoder's, unless the image has depth slices, the decoder is not up or the batch has no room for more
      * decodes. */
+    if (v->decoded && astc_reuse_for == v && astc_reuse_copy(r, v))
+        return true;
     bool gpu_astc = v->decoded && v->astc_store && depth_of(d, 0) == 1 && astc_gpu_wanted() &&
                     nvn_astc_gpu_room(rr.levelCount);
     if (gpu_astc)
@@ -9826,12 +9876,14 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
     v->hash = bytes_hash(nvn_rd("texture hash at first use", r->mem, storage, d->size), d->size);
     v->edge_hash = edge_hash(r, v);
     why = "its upload failed";
+    astc_reuse_for = v;
     if ((!depth || samples != VK_SAMPLE_COUNT_1_BIT) &&
         !upload(r, v, tx_seen_before(storage, d) ? TX_GENERATION : TX_FIRST)) {
         if (samples != VK_SAMPLE_COUNT_1_BIT)
             why = ms_why;
         goto fail;
     }
+    astc_reuse_for = NULL;
     why = "the host device failed a submit";
     if (samples != VK_SAMPLE_COUNT_1_BIT && !nvn_vk_flush(r))
         goto fail;
@@ -12878,10 +12930,12 @@ static void images_report(void)
     rl_log(RL_LOG_INFO, "nvn",
            "host images: %u holding %.1f MiB of device memory, %.1f MiB of it in system memory (%llu moved to the device, "
            "%.1f MiB; %llu decoded ASTC moved back to system memory, %.1f MiB; %u retired, waiting to be freed; %llu "
-           "superseded by a newer image over their storage so far, %.1f MiB); %s",
+           "superseded by a newer image over their storage so far, %.1f MiB; %llu ASTC images made by a copy of an identical "
+           "decoded one, %.1f MiB); %s",
            k, (double)live / 1048576.0, (double)sys / 1048576.0, (unsigned long long)moved_images,
            (double)moved_bytes / 1048576.0, (unsigned long long)demoted_images, (double)demoted_bytes / 1048576.0, retired, (unsigned long long)superseded_images,
-           (double)superseded_bytes / 1048576.0, by_pool);
+           (double)superseded_bytes / 1048576.0, (unsigned long long)astc_reused_images,
+           (double)astc_reused_bytes / 1048576.0, by_pool);
 }
 
 static void lock_waited(int64_t ns);

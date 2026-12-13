@@ -510,6 +510,71 @@ TEST(nvn_decoded_astc_moves_between_memories_by_use_with_the_cpu_decoders_texels
 }
 
 /**
+ * A texture the game makes again with the same blocks (same format, size, levels and layout) as one already decoded
+ * takes that image by a GPU copy instead of a decode: the texels are the CPU decoder's, and one with other blocks is
+ * decoded as before.
+ */
+TEST(nvn_a_guest_astc_texture_made_again_with_the_same_blocks_is_copied_not_decoded)
+{
+    static rig k;
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    if (!hos.vm.host_page) {
+        hos.vm.host_page = 4096;
+        hos.vm.size = sizeof k.mem;
+    }
+    memset(&k, 0, sizeof k);
+    k.r.c = &k.c;
+    k.r.mem = k.mem;
+    k.r.st = &k.st;
+    const uint64_t gpool = 0x1110, ta = 0x1410, tb = 0x1420, tc = 0x1430;
+    CHECK(nvn_pool_make(gpool, 0, sizeof k.mem, 0x2a1));
+    nvn_tex_desc a = { .target = 1, .format = 123, .width = 200, .height = 120, .depth = 1, .levels = 4, .pool = gpool,
+                       .offset = 0x10000 };
+    CHECK(nvn_tex_layout(&a));
+    nvn_tex_desc b = a, c = a;
+    b.offset = 0x40000;
+    c.offset = 0x70000;
+    CHECK(nvn_tex_layout(&b));
+    CHECK(nvn_tex_layout(&c));
+    CHECK(c.offset + c.size <= sizeof k.mem);
+    for (uint64_t i = 0; i < a.size; i += 16) {
+        random_block(k.mem + a.offset + i);
+        memcpy(k.mem + b.offset + i, k.mem + a.offset + i, 16);
+        random_block(k.mem + c.offset + i);
+    }
+    CHECK(nvn_texture_record(ta, &a, NULL));
+    CHECK(nvn_texture_record(tb, &b, NULL));
+    CHECK(nvn_texture_record(tc, &c, NULL));
+    uint64_t r0, rb0, r1, rb1, r2;
+    nvn_vk_astc_reused(&r0, &rb0);
+    vimg *va = nvn_vk_image(&k.r, ta);
+    CHECK(va != NULL);
+    if (!va || !va->decoded) {
+        printf("    the host samples ASTC itself: nothing is decoded, skipped\n");
+        return;
+    }
+    nvn_vk_astc_reused(&r1, &rb1);
+    CHECK_EQ(r1 - r0, 0u);
+    vimg *vb = nvn_vk_image(&k.r, tb);
+    CHECK(vb != NULL && vb != va);
+    nvn_vk_astc_reused(&r1, &rb1);
+    CHECK_EQ(r1 - r0, 1u);
+    CHECK_EQ(rb1 - rb0, (uint64_t)va->memory_size);
+    if (vb)
+        CHECK_EQ(levels_differing(&k, vb, &b), 0u);
+    vimg *vc = nvn_vk_image(&k.r, tc);
+    CHECK(vc != NULL);
+    nvn_vk_astc_reused(&r2, &rb1);
+    CHECK_EQ(r2 - r0, 1u);
+    if (vc)
+        CHECK_EQ(levels_differing(&k, vc, &c), 0u);
+    printf("    two 200x120 ASTC textures with the same blocks: the second copied (%llu reused), a third with other "
+           "blocks decoded\n", (unsigned long long)(r2 - r0));
+}
+
+/**
  * A decode binds its own compute pipeline and set: the layer's bound-state cache must not still name what was bound
  * before, or the game's next dispatch with that pipeline skips its bind and runs with the decoder's.
  */
