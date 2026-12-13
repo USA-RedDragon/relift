@@ -2729,7 +2729,8 @@ void nvn_vk_unimport(nvn_import *im) { nvn_vk_unimport_keep(im, true); }
 
 /**
  * @brief Imports released while work recorded before the release may still read them (nvn_vk_unimport_late): their
- * buffer and memory, and the batch number up to which every batch must have finished before they go.
+ * buffer and memory, the batch number up to which every batch must have finished before they go, and the guest range
+ * whose pages the import held (nvn_watch_import), given back once it is freed.
  */
 static struct {
     pthread_mutex_t mu;
@@ -2737,6 +2738,7 @@ static struct {
         VkBuffer buf;
         VkDeviceMemory mem;
         uint64_t after;
+        uint64_t imp_guest, imp_size;
     } *v;
     uint32_t n, cap;
     uint64_t freed;
@@ -2747,20 +2749,31 @@ void nvn_vk_late_drain(void)
     if (!__atomic_load_n(&late_imports.n, __ATOMIC_ACQUIRE))
         return;
     uint64_t fin = nvn_vk_finished();
-    pthread_mutex_lock(&late_imports.mu);
-    for (uint32_t i = 0; i < late_imports.n;) {
-        if (late_imports.v[i].after > fin) {
-            i++;
-            continue;
+    uint64_t held[16][2];
+    uint32_t nheld;
+    do {
+        nheld = 0;
+        pthread_mutex_lock(&late_imports.mu);
+        for (uint32_t i = 0; i < late_imports.n && nheld < 16;) {
+            if (late_imports.v[i].after > fin) {
+                i++;
+                continue;
+            }
+            if (late_imports.v[i].buf)
+                VK(vkDestroyBuffer)(g.dev, late_imports.v[i].buf, NULL);
+            if (late_imports.v[i].mem)
+                VK(vkFreeMemory)(g.dev, late_imports.v[i].mem, NULL);
+            if (late_imports.v[i].imp_size) {
+                held[nheld][0] = late_imports.v[i].imp_guest;
+                held[nheld++][1] = late_imports.v[i].imp_size;
+            }
+            late_imports.freed++;
+            late_imports.v[i] = late_imports.v[--late_imports.n];
         }
-        if (late_imports.v[i].buf)
-            VK(vkDestroyBuffer)(g.dev, late_imports.v[i].buf, NULL);
-        if (late_imports.v[i].mem)
-            VK(vkFreeMemory)(g.dev, late_imports.v[i].mem, NULL);
-        late_imports.freed++;
-        late_imports.v[i] = late_imports.v[--late_imports.n];
-    }
-    pthread_mutex_unlock(&late_imports.mu);
+        pthread_mutex_unlock(&late_imports.mu);
+        for (uint32_t k = 0; k < nheld; k++)
+            nvn_watch_import(held[k][0], held[k][1], false);
+    } while (nheld == 16);
 }
 
 uint32_t nvn_vk_late_count(void) { return __atomic_load_n(&late_imports.n, __ATOMIC_ACQUIRE); }
@@ -2801,7 +2814,8 @@ void nvn_vk_unimport_late(nvn_import *im)
             late_imports.v = v;
             late_imports.cap = cap;
         }
-        late_imports.v[late_imports.n] = (struct late_free){ (VkBuffer)im->buf, (VkDeviceMemory)im->memory, after };
+        late_imports.v[late_imports.n] =
+            (struct late_free){ (VkBuffer)im->buf, (VkDeviceMemory)im->memory, after, im->imp_guest, im->imp_size };
         __atomic_store_n(&late_imports.n, late_imports.n + 1, __ATOMIC_RELEASE);
         pthread_mutex_unlock(&late_imports.mu);
     }

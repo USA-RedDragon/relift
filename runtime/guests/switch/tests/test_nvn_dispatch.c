@@ -17,6 +17,9 @@
 #include <time.h>
 #include <stdio.h>
 #include <stdlib.h>
+#if !defined(_WIN32)
+#include <sys/mman.h>
+#endif
 
 /**
  * @brief Compute program (glslang, SPIR-V 1.6), one invocation a group, buffer references in push constants: mode 0
@@ -470,6 +473,83 @@ TEST(nvn_a_kept_import_discarded_under_a_recording_batch_goes_after_the_batch)
     nvn_vk_late_drain();
     CHECK_EQ(nvn_vk_late_count(), waiting);
     CHECK_EQ(nvn_vk_late_freed(), freed + 1);
+}
+
+/** @brief The host protection the kernel holds for the page at p (PROT_* from /proc/self/maps), or -1 off Linux. */
+static int kernel_prot(const void *p)
+{
+#if defined(__linux__)
+    FILE *f = fopen("/proc/self/maps", "r");
+    char line[512], perm[8];
+    unsigned long lo, hi, at = (unsigned long)p;
+    int prot = -1;
+    while (f && fgets(line, sizeof line, f))
+        if (sscanf(line, "%lx-%lx %7s", &lo, &hi, perm) == 3 && lo <= at && at < hi) {
+            prot = (perm[0] == 'r' ? PROT_READ : 0) | (perm[1] == 'w' ? PROT_WRITE : 0);
+            break;
+        }
+    if (f)
+        fclose(f);
+    return prot;
+#else
+    (void)p;
+    return -1;
+#endif
+}
+
+/**
+ * Transfer memory the guest makes over the pages of a finalized pool (Pokemon Scarlet's hardware Opus decoder, perm 0)
+ * ends the pool's kept import, and the host takes away access to those pages only once the import's buffer is freed:
+ * the buffer goes after the batch being recorded, as for a discard, and the pages stay writable until then. amdgpu
+ * checks every page of a host-pointer import for write access at each submission and refuses it (EPERM, RADV 'The CS
+ * has been rejected') while one is not; with the import kept and its pages made inaccessible, every later submit
+ * failed and the device was lost about 1.5 minutes into each Scarlet run on an RX 7900 XTX.
+ */
+TEST(nvn_transfer_memory_over_a_kept_import_ends_it_before_the_pages_close)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, size = 4 * hp, pool = heap + 0x100;
+    uint8_t *m = t_mem();
+    CHECK(nvn_pool_make(pool, at, size, 0));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    c->x[0] = pool;
+    nvnh_nvnMemoryPoolFinalize(c, m);
+    if (gpu == at) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        printf("  skipped: no host Vulkan device imports the pool\n");
+        return;
+    }
+    void *buf = NULL;
+    uint64_t off = 0;
+    CHECK(nvn_guest_buffer(at, 16, &buf, &off));
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    CHECK(nvn_vk_begin(&r));
+    VK(vkCmdFillBuffer)(g.cb, (VkBuffer)buf, off, 0x100, 0x5a5a1234u);
+    nvn_vk_barrier(g.cb);
+    uint64_t freed = nvn_vk_late_freed();
+    uint32_t waiting = nvn_vk_late_count();
+    uint32_t h = 0;
+    CHECK_EQ(hos_create_transfer_memory(&h, at + hp, 2 * hp, 0), KR_SUCCESS);
+    CHECK(!nvn_guest_buffer(at, 16, &buf, &off));
+    CHECK_EQ(nvn_vk_late_count(), waiting + 1);
+    CHECK_EQ(nvn_vk_late_freed(), freed);
+    if (kernel_prot(m + at + hp) >= 0)
+        CHECK_EQ(kernel_prot(m + at + hp), PROT_READ | PROT_WRITE);
+    CHECK_EQ(rl_vm_host_prot(&hos.vm, at + hp), PROT_NONE);
+    CHECK(nvn_vk_flush(&r));
+    CHECK(nvn_vk_settle());
+    nvn_vk_late_drain();
+    CHECK_EQ(nvn_vk_late_count(), waiting);
+    CHECK_EQ(nvn_vk_late_freed(), freed + 1);
+    if (kernel_prot(m + at + hp) >= 0) {
+        CHECK_EQ(kernel_prot(m + at + hp), PROT_NONE);
+        CHECK_EQ(kernel_prot(m + at), PROT_READ | PROT_WRITE);
+    }
 }
 
 /**

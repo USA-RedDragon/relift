@@ -1467,6 +1467,7 @@ void nvn_watch_import(uint64_t addr, uint64_t size, bool on)
     if (!on)
         harvest_range(first * hp, end * hp, false);
     if (on) {
+        __atomic_store_n(&vm->host_import_hook, imp_any, __ATOMIC_RELEASE);
         static uint64_t spans[STACK_SPANS][2];
         pthread_mutex_lock(&g_stack_mu);
         uint32_t nspans = hos_stack_spans(spans, STACK_SPANS);
@@ -1479,6 +1480,7 @@ void nvn_watch_import(uint64_t addr, uint64_t size, bool on)
         }
         pthread_mutex_unlock(&g_stack_mu);
     }
+    bool closed = false;
     raise_enter();
     for (uint64_t p = first; p < end && p / CHUNK_PAGES < g_nchunks; p++) {
         chunk *ck = chunk_for(p / CHUNK_PAGES);
@@ -1507,10 +1509,20 @@ void nvn_watch_import(uint64_t addr, uint64_t size, bool on)
                 /* the watch goes back on faults: armed again, its marks already taken */
                 if (__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_ON && rl_vm_host_writable(vm, p * hp))
                     rl_vm_host_watch(vm, p * hp, hp, true);
+                else if ((rl_vm_host_prot(vm, p * hp) & (PROT_READ | PROT_WRITE)) != (PROT_READ | PROT_WRITE))
+                    closed = true;
             }
         }
     }
     raise_leave();
+    /* pages the guest closed while the import kept them open (rl_vm.host_import_hook) get the guest's protection */
+    for (uint64_t p = first; closed && p < end && p / CHUNK_PAGES < g_nchunks; p++) {
+        uint32_t i;
+        chunk *ck = page_chunk(p, &i);
+        if (ck && !imp_of(ck, i) && !(__atomic_load_n(&ck->flags[i], __ATOMIC_ACQUIRE) & F_ON) &&
+            (rl_vm_host_prot(vm, p * hp) & (PROT_READ | PROT_WRITE)) != (PROT_READ | PROT_WRITE))
+            rl_vm_host_reapply(vm, p * hp, hp);
+    }
 }
 
 void nvn_watch_wrote(uint64_t addr, uint64_t size, bool before)

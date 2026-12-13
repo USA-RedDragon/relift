@@ -353,11 +353,19 @@ typedef struct rl_vm {
      */
     pthread_mutex_t lock;
     /**
-     * @brief Called with the range before rl_vm_set discards guest pages (RL_VM_DISCARD), before the map lock is
-     * taken: for a host user holding the pages (a device import pins them, and a fresh page under it would go
-     * unseen). NULL for none.
+     * @brief Called with the range before rl_vm_set discards guest pages (RL_VM_DISCARD, keep false) or takes write
+     * access from them keeping their bytes (RL_VM_KEEP without RL_VM_W, keep true), before the map lock is taken: for
+     * a host user holding the pages (a device import pins them, and a fresh page under it would go unseen; the guest
+     * gives pages it takes write access from to another user, as transfer memory). NULL for none.
      */
-    void (*discard_hook)(uint64_t addr, uint64_t size);
+    void (*release_hook)(uint64_t addr, uint64_t size, bool keep);
+    /**
+     * @brief Whether a live host-pointer device import covers a page of guest [addr, addr + size). Such pages keep
+     * host read and write access whatever the guest's permission, until rl_vm_host_reapply after the import ends: a
+     * host driver may check every page of an import for write access at each submission (amdgpu refuses it, EPERM,
+     * when one is not). Called with the map lock held, so it takes no lock. NULL for none.
+     */
+    bool (*host_import_hook)(uint64_t addr, uint64_t size);
     /** @brief Called around each change of the host mapping or protection (rl_vm_change_hook); NULL for none. */
     const rl_vm_change_hook *change_hook;
     /**
