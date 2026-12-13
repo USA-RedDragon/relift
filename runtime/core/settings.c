@@ -615,6 +615,25 @@ game logic too fast at another rate: raise it only with a mod that makes the gam
         .choice_labels = g_ui_gpu_hold_labels,
     },
     {
+        .key = "gpu.compress_textures",
+        .type = RL_SETTING_BOOL,
+        .label = "Compress large textures",
+        .description = "Keeps the game's large compressed textures (ASTC) at 8 bits a texel in the GPU's memory instead of "
+                       "32, on a GPU that cannot sample them as they are (desktop NVIDIA and AMD): each is decoded, then "
+                       "re-encoded as BC3 on the GPU, a quarter of the memory. The encoding is lossy: textures look a "
+                       "little softer and blockier, so it is off unless the game runs out of video memory. A GPU that "
+                       "samples ASTC itself keeps every texture exact and ignores it. Takes effect for textures made after "
+                       "the change, at start",
+        .env = "RELIFT_GPU_COMPRESS_TEXTURES",
+        .def_int = 0,
+        .apply = RL_APPLY_START,
+        .page = "Graphics",
+        .order = 49,
+        .hosts = RL_HOST_DESKTOP,
+        .audience = RL_AUDIENCE_ADVANCED,
+        .help = "Uses a quarter of the video memory for big textures, at a small cost in sharpness",
+    },
+    {
         .key = "video.low_latency",
         .type = RL_SETTING_BOOL,
         .label = "Low latency",

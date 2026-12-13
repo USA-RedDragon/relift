@@ -7,6 +7,7 @@
  * is holds the CPU decoder's texels on a host without ASTC.
  */
 #include "hos.h"
+#include "relift/settings.h"
 #include "bcdec.h"
 #include "nvn/nvn_astc.h"
 #include "nvn/nvn_priv.h"
@@ -689,6 +690,71 @@ TEST(nvn_astc_kept_as_bc3_holds_the_decoders_colours_within_the_blocks_box)
     VK(vkFreeMemory)(g.dev, sm, NULL);
     VK(vkDestroyBuffer)(g.dev, dst, NULL);
     VK(vkFreeMemory)(g.dev, dm, NULL);
+}
+
+/**
+ * With gpu.compress_textures on, a large guest ASTC texture is held as BC3 at a quarter of the RGBA8 memory, filled by
+ * the encoder, and a small one stays RGBA8; with it off the large one is RGBA8 as before.
+ */
+TEST(nvn_gpu_compress_textures_keeps_a_large_astc_texture_as_bc3_and_leaves_a_small_one)
+{
+    static rig k;
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    if (!hos.vm.host_page) {
+        hos.vm.host_page = 4096;
+        hos.vm.size = sizeof k.mem;
+    }
+    memset(&k, 0, sizeof k);
+    k.r.c = &k.c;
+    k.r.mem = k.mem;
+    k.r.st = &k.st;
+    const uint64_t gpool = 0x1110, big = 0x1510, small = 0x1520, off = 0x1530;
+    CHECK(nvn_pool_make(gpool, 0, sizeof k.mem, 0x2a1));
+    nvn_tex_desc b = { .target = 1, .format = 125, .width = 512, .height = 512, .depth = 1, .levels = 2, .pool = gpool,
+                       .offset = 0x10000 };
+    CHECK(nvn_tex_layout(&b));
+    nvn_tex_desc s = b, o = b;
+    s.width = s.height = 64;
+    s.offset = 0x70000;
+    o.offset = 0x80000;
+    CHECK(nvn_tex_layout(&s));
+    CHECK(nvn_tex_layout(&o));
+    CHECK(o.offset + o.size <= sizeof k.mem);
+    for (uint64_t i = 0; i < b.size; i += 16)
+        random_block(k.mem + b.offset + i);
+    for (uint64_t i = 0; i < s.size; i += 16)
+        random_block(k.mem + s.offset + i);
+    for (uint64_t i = 0; i < o.size; i += 16)
+        random_block(k.mem + o.offset + i);
+    CHECK(nvn_texture_record(big, &b, NULL));
+    CHECK(nvn_texture_record(small, &s, NULL));
+    CHECK(nvn_texture_record(off, &o, NULL));
+    CHECK(rl_settings_set("gpu.compress_textures", "true") == RL_SETTING_OK);
+    vimg *vb = nvn_vk_image(&k.r, big);
+    vimg *vs = nvn_vk_image(&k.r, small);
+    CHECK(rl_settings_set("gpu.compress_textures", "false") == RL_SETTING_OK);
+    vimg *vo = nvn_vk_image(&k.r, off);
+    CHECK(vb && vs && vo);
+    if (!vb || !vs || !vo)
+        return;
+    if (!vb->decoded) {
+        printf("    the host samples ASTC itself: nothing is decoded, skipped\n");
+        return;
+    }
+    if (!nvn_astc_bc_on()) {
+        printf("    the host samples no BC3: skipped\n");
+        return;
+    }
+    printf("    512x512 6x6 ASTC: %llu bytes as BC3 against %llu as RGBA8 (setting off), 64x64 stays %llu\n",
+           (unsigned long long)vb->memory_size, (unsigned long long)vo->memory_size,
+           (unsigned long long)vs->memory_size);
+    CHECK(vb->format == VK_FORMAT_BC3_UNORM_BLOCK);
+    CHECK(vs->format == VK_FORMAT_R8G8B8A8_UNORM);
+    CHECK(vo->format == VK_FORMAT_R8G8B8A8_UNORM);
+    CHECK(vb->memory_size * 3 < vo->memory_size);
+    CHECK(nvn_vk_flush(&k.r));
 }
 
 /**

@@ -182,6 +182,8 @@ typedef struct vimg {
     bool storage_ok;
     /** @brief A decoded ASTC image made with storage usage for the GPU decoder (nvn_astc_gpu.c). */
     bool astc_store;
+    /** @brief A decoded ASTC image held as BC3 (gpu.compress_textures): lossy, a quarter of the RGBA8 memory. */
+    bool bc3;
     VkImageUsageFlags usage;
     /** @brief When the GPU last wrote it (a render target, copy or storage binding), from a running count. */
     uint64_t written;
