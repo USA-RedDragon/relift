@@ -372,15 +372,35 @@ static int vm_host_prot_c(const rl_vm *vm, uint64_t addr)
     return prot;
 }
 
-static int host_protect(rl_vm *vm, uint64_t addr, uint64_t len, int prot)
+/** @brief Whether a live host-pointer import covers a page of [addr, addr + len) (rl_vm.host_import_hook). */
+static bool imported(const rl_vm *vm, uint64_t addr, uint64_t len)
 {
-    vm->protect_calls++;
+    bool (*hook)(uint64_t, uint64_t) = __atomic_load_n(&vm->host_import_hook, __ATOMIC_ACQUIRE);
+    return hook && hook(g_of(vm, addr), len);
+}
+
+static int os_protect_one(rl_vm *vm, uint64_t addr, uint64_t len, int prot)
+{
     if (os_protect(vm->base + addr, len, prot) != 0) {
         rl_log(RL_LOG_ERROR, "vm", "protect(0x%llx, 0x%llx, %d) failed: %s", (unsigned long long)addr,
                (unsigned long long)len, prot, os_error());
         return -1;
     }
     return 0;
+}
+
+/** @brief Sets the host protection of [addr, addr + len), but pages a live import covers stay readable and writable. */
+static int host_protect(rl_vm *vm, uint64_t addr, uint64_t len, int prot)
+{
+    vm->protect_calls++;
+    const int rw = PROT_READ | PROT_WRITE;
+    if ((prot & rw) == rw || !imported(vm, addr, len))
+        return os_protect_one(vm, addr, len, prot);
+    int rc = 0;
+    for (uint64_t p = addr, hp = vm->host_page; p < addr + len; p += hp)
+        if (os_protect_one(vm, p, hp, imported(vm, p, hp) ? rw : prot))
+            rc = -1;
+    return rc;
 }
 
 static bool vm_guest_writes_c(const rl_vm *vm, uint64_t addr)
@@ -418,9 +438,13 @@ static int vm_host_reapply_c(rl_vm *vm, uint64_t addr, uint64_t size)
     int rc = 0;
     const rl_vm_change_hook *h = change_begin(vm, addr, size, RL_VM_KEEP);
     vm_lock(vm);
-    for (uint64_t p = addr; p < addr + size; p += hp)
-        if (os_protect(vm->base + p, hp, page_prot(vm, p)) != 0)
+    for (uint64_t p = addr; p < addr + size; p += hp) {
+        int prot = page_prot(vm, p);
+        if ((prot & (PROT_READ | PROT_WRITE)) != (PROT_READ | PROT_WRITE) && imported(vm, p, hp))
+            prot = PROT_READ | PROT_WRITE;
+        if (os_protect(vm->base + p, hp, prot) != 0)
             rc = -1;
+    }
     vm_unlock(vm);
     change_end(h);
     return rc;
@@ -681,9 +705,9 @@ static int vm_set_c(rl_vm *vm, uint64_t addr, uint64_t size, uint32_t perm, uint
     note_change(vm, addr, size);
     if ((addr | size) & (vm->guest_page - 1) || size == 0 || !c_contains(vm, addr, size))
         return -1;
-    void (*hook)(uint64_t, uint64_t) = __atomic_load_n(&vm->discard_hook, __ATOMIC_ACQUIRE);
-    if (content == RL_VM_DISCARD && hook)
-        hook(g_of(vm, addr), size);
+    void (*hook)(uint64_t, uint64_t, bool) = __atomic_load_n(&vm->release_hook, __ATOMIC_ACQUIRE);
+    if (hook && (content == RL_VM_DISCARD || (content == RL_VM_KEEP && !(perm & RL_VM_W))))
+        hook(g_of(vm, addr), size, content == RL_VM_KEEP);
     const rl_vm_change_hook *h = change_begin(vm, addr, size, content);
     vm_lock(vm);
     int rc = set_locked(vm, addr, size, perm, tag, content);

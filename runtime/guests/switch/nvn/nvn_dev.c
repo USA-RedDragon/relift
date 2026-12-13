@@ -440,8 +440,19 @@ static void kept_release(uint64_t memory, uint64_t size, bool keep_exact, bool k
     } while (n == 16);
 }
 
-/** @brief The guest discards pages: kept imports over them would hold the old pages, so they go. */
-static void kept_discard(uint64_t addr, uint64_t size) { kept_release(addr, size, false, false, -1); }
+/**
+ * @brief The guest discards pages (keep false): kept imports over them would hold the old pages, so they go. Or it
+ * takes write access from pages keeping their bytes (keep true), as transfer memory does when it hands them to
+ * another user: kept imports over them go, and a placed one gives the range its bytes back. An import keeps its pages
+ * writable for the host driver (rl_vm.host_import_hook), so the guest's protection applies once its buffer is freed.
+ */
+static void kept_discard(uint64_t addr, uint64_t size, bool keep)
+{
+    if (keep)
+        kept_release(addr, size, false, true, 0);
+    else
+        kept_release(addr, size, false, false, -1);
+}
 
 /** @brief A pool finalize's narrow span wait (nvn_async_wait_span) on this thread, and the batch it must see finish. */
 static _Thread_local bool t_span_narrow;
@@ -473,7 +484,7 @@ static void kept_put(uint64_t memory, uint64_t size, const nvn_import *im, bool 
         g_kept_cap = cap;
     }
     g_kept[g_kept_n++] = (struct kept_import){ memory, size, *im, mirror };
-    __atomic_store_n(&hos.vm.discard_hook, kept_discard, __ATOMIC_RELEASE);
+    __atomic_store_n(&hos.vm.release_hook, kept_discard, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&g_kept_lock);
 }
 
