@@ -2901,7 +2901,7 @@ fn package(settings: &Settings, req: &PackageRequest<'_>, ui: &mut Ui) -> Result
                     relift_proc::workers::jobs().max(1) as usize,
                 )?;
             }
-            crate::switch::shaders::tables_for(&out, target)
+            crate::switch::shaders::packaged(&out, target)
         }
         _ => Vec::new(),
     };

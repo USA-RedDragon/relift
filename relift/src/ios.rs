@@ -719,7 +719,8 @@ pub struct Contents<'a> {
     /// images (a plain image is cloned on APFS), or `None` when the data
     /// goes to Documents later.
     pub data: Option<&'a Path>,
-    /// The build's shader tables (crate::switch::shaders::tables), which go into the
+    /// The build's shader tables and program pack
+    /// (crate::switch::shaders::packaged), which go into the
     /// bundle's `shaders/` folder.
     pub shaders: &'a [PathBuf],
     /// The build's fallback fonts (crate::switch::fonts::packaged), which go into
