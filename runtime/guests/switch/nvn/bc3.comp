@@ -1,0 +1,125 @@
+#version 450
+// BC3 encoder for the RGBA8 texels the ASTC decoder (astc.comp) leaves in a scratch image: one invocation per 4x4
+// block. Written for relift from the S3TC block layout (Khronos Data Format Specification, "S3TC Compressed Texture
+// Image Formats"); no code is taken from another encoder.
+//
+// Colour: the block's per-channel bounding box, pulled in by a sixteenth of its size so outliers do not stretch the
+// endpoints, with the green and blue ends swapped where they run against red (the box diagonal then follows the
+// block's colours); the endpoints are rounded to RGB565, ordered color0 > color1, and each texel takes the nearest
+// of the four palette colours. Alpha: the block's minimum and maximum as the endpoints of the eight-value ramp, each
+// texel the nearest ramp value. Texels past the image's right and bottom edges repeat the edge texel.
+// Rebuild nvn_bc3_spv.h when this file changes (`glslc -O --target-env=vulkan1.3 -fshader-stage=comp`).
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(binding = 0, r32ui) uniform readonly uimage2DArray src;
+layout(std430, binding = 1) writeonly buffer Blocks {
+    uvec4 blocks[];
+};
+
+layout(push_constant) uniform Params {
+    uint nbx, nby, w, h;
+} pc;
+
+uint c565(vec3 c)
+{
+    uvec3 q = uvec3(clamp(round(c * vec3(31.0 / 255.0, 63.0 / 255.0, 31.0 / 255.0)), vec3(0.0), vec3(31.0, 63.0, 31.0)));
+    return (q.r << 11) | (q.g << 5) | q.b;
+}
+
+vec3 expand565(uint c)
+{
+    uint r = c >> 11, g = (c >> 5) & 63u, b = c & 31u;
+    return vec3(float((r << 3) | (r >> 2)), float((g << 2) | (g >> 4)), float((b << 3) | (b >> 2)));
+}
+
+void main()
+{
+    uint bx = gl_GlobalInvocationID.x, by = gl_GlobalInvocationID.y;
+    if (bx >= pc.nbx || by >= pc.nby)
+        return;
+    vec4 t[16];
+    vec3 lo = vec3(255.0), hi = vec3(0.0), sum = vec3(0.0);
+    float alo = 255.0, ahi = 0.0;
+    for (uint i = 0u; i < 16u; i++) {
+        uvec2 p = min(uvec2(bx * 4u + (i & 3u), by * 4u + (i >> 2)), uvec2(pc.w - 1u, pc.h - 1u));
+        uint px = imageLoad(src, ivec3(p, 0)).x;
+        vec4 c = vec4(float(px & 255u), float((px >> 8) & 255u), float((px >> 16) & 255u), float(px >> 24));
+        t[i] = c;
+        lo = min(lo, c.rgb);
+        hi = max(hi, c.rgb);
+        sum += c.rgb;
+        alo = min(alo, c.a);
+        ahi = max(ahi, c.a);
+    }
+    vec3 mid = sum / 16.0;
+    float crg = 0.0, crb = 0.0;
+    for (uint i = 0u; i < 16u; i++) {
+        vec3 d = t[i].rgb - mid;
+        crg += d.r * d.g;
+        crb += d.r * d.b;
+    }
+    vec3 inset = (hi - lo) / 16.0;
+    vec3 e0 = hi - inset, e1 = lo + inset;
+    if (crg < 0.0) {
+        float s = e0.g;
+        e0.g = e1.g;
+        e1.g = s;
+    }
+    if (crb < 0.0) {
+        float s = e0.b;
+        e0.b = e1.b;
+        e1.b = s;
+    }
+    uint c0 = c565(e0), c1 = c565(e1);
+    if (c0 < c1) {
+        uint s = c0;
+        c0 = c1;
+        c1 = s;
+    }
+    vec3 pal[4];
+    pal[0] = expand565(c0);
+    pal[3] = expand565(c1);
+    pal[1] = floor((2.0 * pal[0] + pal[3]) / 3.0);
+    pal[2] = floor((pal[0] + 2.0 * pal[3]) / 3.0);
+    float ramp[8];
+    ramp[0] = ahi;
+    ramp[1] = alo;
+    for (uint k = 2u; k < 8u; k++)
+        ramp[k] = floor((float(8u - k) * ahi + float(k - 1u) * alo) / 7.0);
+    uint cidx = 0u;
+    uint alpha_lo = 0u, alpha_hi = 0u;
+    for (uint i = 0u; i < 16u; i++) {
+        uint best = 0u;
+        float bd = 1e9;
+        for (uint k = 0u; k < 4u; k++) {
+            vec3 d = t[i].rgb - pal[k];
+            float dd = dot(d, d);
+            if (dd < bd) {
+                bd = dd;
+                best = k;
+            }
+        }
+        cidx |= best << (2u * i);
+        uint ab = 0u;
+        float ad = 1e9;
+        for (uint k = 0u; k < 8u; k++) {
+            float d = abs(t[i].a - ramp[k]);
+            if (d < ad) {
+                ad = d;
+                ab = k;
+            }
+        }
+        uint bit = 3u * i;
+        if (bit < 32u)
+            alpha_lo |= ab << bit;
+        if (bit + 3u > 32u)
+            alpha_hi |= bit >= 32u ? ab << (bit - 32u) : ab >> (32u - bit);
+    }
+    uint a0 = uint(ahi), a1 = uint(alo);
+    uvec4 o;
+    o.x = a0 | (a1 << 8) | ((alpha_lo & 0xffffu) << 16);
+    o.y = (alpha_lo >> 16) | (alpha_hi << 16);
+    o.z = c0 | (c1 << 16);
+    o.w = cidx;
+    blocks[by * pc.nbx + bx] = o;
+}

@@ -2625,6 +2625,16 @@ void nvn_astc_gpu_release(uint32_t slot);
  */
 bool nvn_astc_gpu_decode(VkCommandBuffer cb, VkBuffer blocks, uint64_t offset, VkImage image, uint32_t level,
                          uint32_t layers, uint32_t bw, uint32_t bh, bool srgb, uint32_t w, uint32_t h);
+/** @brief Whether ASTC can be kept as BC3 (nvn_astc_bc.c): the decoder is up, the host samples BC3 and the encoder's pipeline and scratch are made. */
+bool nvn_astc_bc_on(void);
+/**
+ * @brief Records into cb the decode of one layer of one level of ASTC blocks (as nvn_astc_gpu_decode, w x h at most
+ * 2048 x 2048) into the shared scratch image, its encoding as BC3 (lossy: the block's colour box and alpha ramp) and the
+ * copy of the BC3 blocks into level level, layer layer of image (a BC3 image in GENERAL layout, usage transfer dst).
+ * False when the decoder or encoder is not up, the level is too large or the batch has no room: nothing is recorded.
+ */
+bool nvn_astc_bc_level(VkCommandBuffer cb, VkBuffer blocks, uint64_t offset, VkImage image, uint32_t level,
+                       uint32_t layer, uint32_t bw, uint32_t bh, bool srgb, uint32_t w, uint32_t h);
 /** @brief The decode dispatches and blocks recorded so far. */
 void nvn_astc_gpu_counts(uint64_t *dispatches, uint64_t *blocks);
 /** @brief ASTC images made by a GPU copy of an identical decoded one instead of a decode, and the device memory bytes of the images copied. */

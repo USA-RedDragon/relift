@@ -7,6 +7,7 @@
  * is holds the CPU decoder's texels on a host without ASTC.
  */
 #include "hos.h"
+#include "bcdec.h"
 #include "nvn/nvn_astc.h"
 #include "nvn/nvn_priv.h"
 #include "nvn/nvn_vk.h"
@@ -572,6 +573,122 @@ TEST(nvn_a_guest_astc_texture_made_again_with_the_same_blocks_is_copied_not_deco
         CHECK_EQ(levels_differing(&k, vc, &c), 0u);
     printf("    two 200x120 ASTC textures with the same blocks: the second copied (%llu reused), a third with other "
            "blocks decoded\n", (unsigned long long)(r2 - r0));
+}
+
+/** @brief A BC3 image of w x h, one level and layer, in GENERAL layout (cb open), with its memory. */
+static bool bc3_image(VkCommandBuffer cb, bool srgb, uint32_t w, uint32_t h, VkImage *img, VkDeviceMemory *mem)
+{
+    VkImageCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+                             .imageType = VK_IMAGE_TYPE_2D,
+                             .format = srgb ? VK_FORMAT_BC3_SRGB_BLOCK : VK_FORMAT_BC3_UNORM_BLOCK,
+                             .extent = { w, h, 1 },
+                             .mipLevels = 1,
+                             .arrayLayers = 1,
+                             .samples = VK_SAMPLE_COUNT_1_BIT,
+                             .tiling = VK_IMAGE_TILING_OPTIMAL,
+                             .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                                      VK_IMAGE_USAGE_SAMPLED_BIT };
+    if (VK(vkCreateImage)(g.dev, &ci, NULL, img) != VK_SUCCESS)
+        return false;
+    VkMemoryRequirements req;
+    VK(vkGetImageMemoryRequirements)(g.dev, *img, &req);
+    int32_t t = nvn_vk_mem_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    VkMemoryAllocateInfo mai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = req.size,
+                                 .memoryTypeIndex = (uint32_t)t };
+    if (t < 0 || VK(vkAllocateMemory)(g.dev, &mai, NULL, mem) != VK_SUCCESS ||
+        VK(vkBindImageMemory)(g.dev, *img, *mem, 0) != VK_SUCCESS)
+        return false;
+    VkImageMemoryBarrier ib = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+                                .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT,
+                                .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+                                .newLayout = VK_IMAGE_LAYOUT_GENERAL,
+                                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                .image = *img,
+                                .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+    VK(vkCmdPipelineBarrier)(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, NULL, 0,
+                             NULL, 1, &ib);
+    return true;
+}
+
+/**
+ * ASTC kept as BC3: 4x4 blocks decoded into the scratch, encoded and copied into a BC3 image. Flat blocks (void
+ * extent) come back within RGB565's rounding (4) with their alpha exact, and every texel of the other blocks lies in
+ * the block's own colour box, to within the endpoints' rounding.
+ */
+TEST(nvn_astc_kept_as_bc3_holds_the_decoders_colours_within_the_blocks_box)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    CHECK(nvn_astc_bc_on());
+    if (!nvn_astc_bc_on())
+        return;
+    enum { NX = 64, NY = 32, N = NX * NY };
+    static uint8_t blocks[16 * N];
+    for (uint32_t i = 0; i < N; i++) {
+        if (i < N / 2) {
+            uint8_t *b = blocks + 16 * i;
+            memset(b, 0xff, 8);
+            b[0] = 0xfc;
+            b[1] = 0xfd;
+            for (int k = 8; k < 16; k++)
+                b[k] = (uint8_t)next();
+        } else {
+            random_block(blocks + 16 * i);
+        }
+    }
+    const uint32_t w = NX * 4, h = NY * 4;
+    VkBuffer src = 0, dst = 0;
+    VkDeviceMemory sm = 0, dm = 0;
+    uint8_t *smap = NULL, *dmap = NULL;
+    VkImage img = 0;
+    VkDeviceMemory im = 0;
+    CHECK(host_buffer(16ull * N, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, &src, &sm, &smap));
+    CHECK(host_buffer(16ull * N, VK_BUFFER_USAGE_TRANSFER_DST_BIT, &dst, &dm, &dmap));
+    memcpy(smap, blocks, sizeof blocks);
+    VkCommandBuffer cb = begin_cb();
+    CHECK(cb && bc3_image(cb, false, w, h, &img, &im));
+    nvn_astc_gpu_slot(0);
+    CHECK(nvn_astc_bc_level(cb, src, 0, img, 0, 0, 4, 4, false, w, h));
+    VkMemoryBarrier mb = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
+                           .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT };
+    VK(vkCmdPipelineBarrier)(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, NULL,
+                             0, NULL);
+    VkBufferImageCopy bc = { .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .imageExtent = { w, h, 1 } };
+    VK(vkCmdCopyImageToBuffer)(cb, img, VK_IMAGE_LAYOUT_GENERAL, dst, 1, &bc);
+    CHECK(run(cb));
+    nvn_astc_gpu_release(0);
+    uint32_t flat_bad = 0, box_bad = 0;
+    for (uint32_t i = 0; i < N; i++) {
+        uint8_t want[64], got[64];
+        nvn_astc_block(4, 4, false, blocks + 16 * i, want);
+        bcdec_bc3(dmap + 16 * i, got, 16);
+        int lo[4] = { 255, 255, 255, 255 }, hi[4] = { 0, 0, 0, 0 };
+        for (int t = 0; t < 16; t++)
+            for (int c = 0; c < 4; c++) {
+                lo[c] = want[4 * t + c] < lo[c] ? want[4 * t + c] : lo[c];
+                hi[c] = want[4 * t + c] > hi[c] ? want[4 * t + c] : hi[c];
+            }
+        for (int t = 0; t < 16; t++)
+            for (int c = 0; c < 4; c++) {
+                int v = got[4 * t + c];
+                if (i < N / 2)
+                    flat_bad += abs(v - want[4 * t + c]) > (c == 3 ? 0 : 4);
+                else
+                    box_bad += v < lo[c] - (c == 3 ? 0 : 8) || v > hi[c] + (c == 3 ? 0 : 8);
+            }
+    }
+    printf("    %u flat and %u random 4x4 ASTC blocks as BC3: %u flat texel channels off, %u outside the box\n", N / 2,
+           N / 2, flat_bad, box_bad);
+    CHECK_EQ(flat_bad, 0u);
+    CHECK_EQ(box_bad, 0u);
+    VK(vkDestroyImage)(g.dev, img, NULL);
+    VK(vkFreeMemory)(g.dev, im, NULL);
+    VK(vkDestroyBuffer)(g.dev, src, NULL);
+    VK(vkFreeMemory)(g.dev, sm, NULL);
+    VK(vkDestroyBuffer)(g.dev, dst, NULL);
+    VK(vkFreeMemory)(g.dev, dm, NULL);
 }
 
 /**
