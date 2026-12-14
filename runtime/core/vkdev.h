@@ -90,6 +90,8 @@ typedef struct rl_vkdev_build {
  * the last struct of head's chain then points at what b->pnext held, and b->pnext at head.
  */
 void rl_vkdev_chain(rl_vkdev_build *b, void *head);
+/** @brief Merge legacy core feature requests into a hook's writable Features2, when present (VUID-00373). */
+void rl_vkdev_merge_features(rlvk_device_create_info *ci);
 
 /** @brief Called while the device is made, with the physical device chosen; false stops the device (the log names who). */
 typedef bool rl_vkdev_hook(void *user, rl_vkdev_build *b);

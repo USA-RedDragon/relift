@@ -1186,6 +1186,32 @@ TEST(present_sdl_window_shows_cpu_and_gpu_frames)
 }
 #endif
 
+TEST(vkdev_create_info_merges_core_features_into_a_chained_features2)
+{
+    uint32_t want[55] = { [8] = 1 };
+    struct {
+        int32_t type;
+        void *next;
+        uint32_t features[55];
+    } f2 = { 1000059000, NULL, { [24] = 1 } };
+    struct {
+        int32_t type;
+        void *next;
+    } before = { 1, &f2 };
+    rlvk_device_create_info ci = { .pNext = &before, .pEnabledFeatures = want };
+    rl_vkdev_merge_features(&ci);
+    CHECK(!ci.pEnabledFeatures);
+    CHECK(ci.pNext == &before && before.next == &f2);
+    CHECK_EQ(f2.features[8], 1u);
+    CHECK_EQ(f2.features[24], 1u);
+    CHECK_EQ(f2.features[0], 0u);
+    before.next = NULL;
+    ci.pEnabledFeatures = want;
+    rl_vkdev_merge_features(&ci);
+    CHECK(ci.pEnabledFeatures == want);
+    CHECK(ci.pNext == &before);
+}
+
 TEST(vkdev_chain_links_a_whole_chain_in_front_of_what_was_there)
 {
     struct link {
