@@ -1,4 +1,4 @@
-# relift
+# <img src="assets/relift.svg" width="36" height="36" alt=""> relift
 
 relift is a static recompiler under the MIT license. It translates a game's
 machine code ahead of time into portable C11, which clang or `zig cc` builds
