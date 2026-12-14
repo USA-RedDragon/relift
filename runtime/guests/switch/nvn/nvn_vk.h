@@ -798,6 +798,8 @@ typedef struct nvn_gfx {
     /** @brief GPU counters (nvn_counters.c): what each has counted since its reset, the types reset (bit n: type n), and the types a draw counted that the host cannot. */
     uint64_t counter_acc[NVN_COUNTERS];
     uint32_t counter_valid, counter_inexact;
+    /** @brief The statistics types a draw made a list (nvn_prim_expand) ran in since their reset: they stop when reported. */
+    uint32_t counter_list;
     /** @brief Draws are counted (a counter was reset), and a draw ran that was not. */
     bool counting, drew_uncounted;
     /** @brief The instances of the draw being replayed: the first and how many. */
@@ -2443,6 +2445,36 @@ void nvn_draw_c1_counts(uint64_t *direct, uint64_t *copied);
 void nvn_draw_set_counts(uint64_t *made, uint64_t *writes);
 /** @brief NVNdrawPrimitive values a draw takes: triangles, triangle strip, triangle fan and patches. */
 enum { NVN_DRAW_TRIANGLES = 4, NVN_DRAW_TRIANGLE_STRIP = 5, NVN_DRAW_TRIANGLE_FAN = 6, NVN_DRAW_PATCHES = 14 };
+/** @brief NVNdrawPrimitive values the host has no topology of: line loop, quads, quad strip and polygon. */
+enum { NVN_DRAW_LINE_LOOP = 2, NVN_DRAW_QUADS = 7, NVN_DRAW_QUAD_STRIP = 8, NVN_DRAW_POLYGON = 9 };
+/** @brief Whether a draw of primitive mode is drawn as a list of the vertices nvn_prim_expand gives (see nvn_prim.c). */
+bool nvn_prim_expands(uint32_t mode);
+/** @brief The most vertices nvn_prim_expand gives for count vertices: three per vertex. */
+uint64_t nvn_prim_expand_max(uint32_t count);
+/**
+ * @brief The vertices of a line loop, quads, quad strip or polygon draw of count vertices as a line list (line loop)
+ * or triangle list (the others), the way the console's GPU draws them (see nvn_prim.c), written to out (room for
+ * nvn_prim_expand_max(count)); returns how many. Each is the index read from idx (itype 0, 1, 2: 8, 16, 32 bits) or,
+ * without idx, the vertex's place in the draw. With restart an index of all ones ends the primitive. guest_last says
+ * which vertex the console takes flat outputs from (the GL rules' last vertex convention); host_last which slot of a
+ * triangle the host takes them from. Line segments keep their direction: the host's convention must be the guest's.
+ */
+uint32_t nvn_prim_expand(uint32_t mode, const void *idx, uint32_t itype, uint32_t count, bool restart, bool guest_last,
+                         bool host_last, uint32_t *out);
+/** @brief What of an expanded draw decides whether its list is exact (nvn_prim_inexact). */
+typedef struct nvn_prim_draw {
+    /** @brief The rasterizer fills polygons (not the line or point polygon mode). */
+    bool fill;
+    /** @brief The fragment program has flat inputs, and reads gl_PrimitiveID. */
+    bool flat_inputs, primitive_id;
+    /** @brief The vertex program has atomics; transform feedback captures the draw. */
+    bool vertex_atomics, xfb;
+} nvn_prim_draw;
+/**
+ * @brief NULL when the list nvn_prim_expand gives for a draw of mode draws what the console's GPU does, with guest_last
+ * the last vertex convention; else why it does not, for the stop.
+ */
+const char *nvn_prim_inexact(uint32_t mode, bool guest_last, const nvn_prim_draw *d);
 /**
  * @brief Whether a geometry program runs after a draw of primitive mode: points, lines, line strips, triangles, their
  * strips and fans and the adjacency forms. NVIDIA's geometry stage takes its input primitive from the draw, so the
@@ -2587,6 +2619,8 @@ void nvn_draw_indirect_report(double frames);
 int nvn_counters_prepare(replay *r);
 /** @brief Inside the draw's rendering, before the draw: starts its queries; the slot to hand to nvn_counters_end, or UINT32_MAX when the queue is not counting. */
 uint32_t nvn_counters_begin(nvn_gfx *st, bool has_geometry, bool has_tessellation);
+/** @brief A draw of a primitive mode the host draws as a list ran: its statistics types stop when reported (counter_list). */
+void nvn_counters_list_draw(nvn_gfx *st);
 /** @brief After a draw: nothing; the draw's queries stay open for the next draw of the queue (nvn_counters_close_query). */
 void nvn_counters_end(uint32_t slot);
 /** @brief Ends the open query pair: before a report or reset is recorded, and where the rendering ends. */
