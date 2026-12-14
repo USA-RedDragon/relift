@@ -1071,6 +1071,31 @@ TEST(nvn_fast_clear_depth_is_accepted_like_the_drivers_while_its_table_has_room)
     CHECK_EQ(c->x[0], 1);
 }
 
+TEST(nvn_color_reduction_hints_keep_their_arguments_in_command_order)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000);
+    uint64_t cb = heap + 0x400;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, cb, heap, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, cb, heap, 0, 0x4000), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetColorReductionThresholds, cb, 3, 7, 11), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetColorReductionEnable, cb, 1, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetColorReductionEnable, cb, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+    const nvn_cmdset *set = nvn_cmdset_of(c->x[0]);
+    CHECK(set != NULL);
+    CHECK_EQ(set->n, 3);
+    CHECK(!strcmp(nvn_cmd_name(set->cmds[0].op), "nvnCommandBufferSetColorReductionThresholds"));
+    CHECK_EQ(set->cmds[0].x[1], 3);
+    CHECK_EQ(set->cmds[0].x[2], 7);
+    CHECK_EQ(set->cmds[0].x[3], 11);
+    CHECK(!strcmp(nvn_cmd_name(set->cmds[1].op), "nvnCommandBufferSetColorReductionEnable"));
+    CHECK_EQ(set->cmds[1].x[1], 1);
+    CHECK_EQ(set->cmds[2].op, set->cmds[1].op);
+    CHECK_EQ(set->cmds[2].x[1], 0);
+}
+
 TEST(nvn_command_buffer_settings_relift_has_no_use_for_return_and_record_nothing)
 {
     rl_ctx *c = t_boot(NULL);
@@ -1079,7 +1104,6 @@ TEST(nvn_command_buffer_settings_relift_has_no_use_for_return_and_record_nothing
     CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, cb, heap, 0, 0), RET);
     CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
     uint64_t (*const procs[])(rl_ctx *, uint8_t *) = {
-        nvnh_nvnCommandBufferSetColorReductionEnable,  nvnh_nvnCommandBufferSetColorReductionThresholds,
         nvnh_nvnCommandBufferSetStencilCullCriteria,   nvnh_nvnCommandBufferOverrideSubtileSize,
         nvnh_nvnCommandBufferSetSubpixelPrecisionBias, nvnh_nvnCommandBufferDiscardColor,
         nvnh_nvnCommandBufferDiscardDepthStencil,
