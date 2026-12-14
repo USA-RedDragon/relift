@@ -4,6 +4,7 @@
  * write reaches a compute program that reads it, and the bytes the program writes reach guest memory when the batch
  * completes; a placement keeps its bytes through a finalize, a remake and its end.
  */
+#include <sys/mman.h>
 #include "nvn/nvn_module.h"
 #include "nvn/nvn_priv.h"
 #include "nvn/nvn_vk.h"
@@ -1896,6 +1897,47 @@ TEST(nvn_mirror_copies_only_written_pages_across_an_unrelated_map_change)
     nvn_mirror_stats(&up1, &down1, &syncs1, &read1, &marked1);
     /* One write opens its group of pages (nvn_watch.c), not the pool. */
     CHECK(up1 - up0 >= hp && up1 - up0 <= 16 * hp);
+    rl_settings_set("nvn.memory", "auto");
+}
+
+/**
+ * A transfer memory with permission 0 (the Opus decoder's) over dirty pages of a mirrored pool makes them PROT_NONE on
+ * the host: the sync skips them (it read them and crashed, 7900 XTX at the Continue load) and uploads them once the
+ * transfer memory is closed.
+ */
+TEST(nvn_mirror_sync_skips_pages_a_transfer_memory_closed_and_uploads_them_after)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up) {
+        rl_settings_set("nvn.memory", "auto");
+        return;
+    }
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + 16 * hp - 1) / (16 * hp) * (16 * hp), pool = heap + 0x100;
+    uint8_t *m = t_mem();
+    CHECK(nvn_pool_make(pool, at, 64 * hp, 0));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = m;
+    CHECK(nvn_mirror_sync(&r, true) && nvn_vk_flush(&r));
+    for (uint32_t i = 0; i < 64; i++)
+        rl_st32(m, at + 4ull * i, 500 + i);
+    CHECK_EQ(t_svc(c, SVC_CREATE_TRANSFER_MEMORY, 0, at, 4 * hp, 0, 0, 0), 0u);
+    uint32_t h = (uint32_t)c->x[1];
+    CHECK_EQ(rl_vm_host_prot(&hos.vm, at), PROT_NONE);
+    CHECK(nvn_mirror_sync(&r, true) && nvn_vk_flush(&r));
+    CHECK_EQ(t_svc(c, SVC_CLOSE_HANDLE, h, 0, 0, 0, 0, 0), 0u);
+    CHECK(rl_vm_host_prot(&hos.vm, at) & PROT_READ);
+    CHECK(run_copy(&r, gpu, gpu + 8 * hp, 64));
+    CHECK(nvn_vk_settle());
+    CHECK_EQ(rl_ld32(m, at + 8 * hp + 4 * 5), 506u); /* the copy program adds 1 */
+    CHECK_EQ(rl_ld32(m, at + 8 * hp + 4 * 63), 564u);
     rl_settings_set("nvn.memory", "auto");
 }
 
