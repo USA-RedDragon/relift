@@ -421,6 +421,19 @@ RL_RUNTIME_API int rl_vm_init_size(rl_vm *vm, uint64_t size, uint64_t host_page)
  * reserved and nothing may be mapped. Returns -1 when the range is taken.
  */
 RL_RUNTIME_API int rl_vm_init_identity(rl_vm *vm, uint64_t lo, uint64_t size, uint64_t host_page);
+/**
+ * @brief Native execution: maps the file pages that hold host [src, src + size) at guest addr, read and execute, from
+ * the file the process mapped them from (the program's own library or executable), so guest code runs from
+ * file-backed pages and never from memory the process wrote. src and addr are host page aligned and the space is an
+ * identity space (rl_vm_init_identity); size rounds up to whole host pages. The file's path goes to path (n bytes).
+ * Returns 0, or -1 when src is not in a file mapping, the file cannot be mapped there, or the host has no such call.
+ */
+RL_RUNTIME_API int rl_vm_map_host_file(rl_vm *vm, uint64_t addr, const void *src, uint64_t size, char *path, size_t n);
+/**
+ * @brief Counts the executable host mappings inside the space's reservation that are also writable, or anonymous
+ * (not from a file). Returns 0, or -1 when the host cannot list its mappings.
+ */
+RL_RUNTIME_API int rl_vm_exec_audit(const rl_vm *vm, uint32_t *writable, uint32_t *anonymous);
 /** @brief Releases the reservation and the map. */
 RL_RUNTIME_API void rl_vm_destroy(rl_vm *vm);
 

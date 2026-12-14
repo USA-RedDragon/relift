@@ -123,14 +123,14 @@ static int map_segment(const rl_switch_module *m, const char *what, uint64_t off
     return 0;
 }
 
-static int load_module(const rl_switch_module *m, const uint8_t *text)
+static int load_module(const rl_switch_module *m, bool native)
 {
     if (map_segment(m, "text", m->text_off, m->text_size, HOS_PERM_RX, MS_CODE_STATIC) != 0 ||
         map_segment(m, "rodata", m->ro_off, m->ro_size, HOS_PERM_R, MS_CODE_STATIC) != 0 ||
         map_segment(m, "data", m->data_off, m->data_size + m->bss_size, HOS_PERM_RW, MS_CODE_MUTABLE) != 0)
         return -1;
-    if (m->text_size)
-        rl_vm_kernel_write(&hos.vm, m->base + m->text_off, text ? text : m->image + m->text_off, m->text_size);
+    if (m->text_size && !native)
+        rl_vm_kernel_write(&hos.vm, m->base + m->text_off, m->image + m->text_off, m->text_size);
     if (m->ro_size)
         rl_vm_kernel_write(&hos.vm, m->base + m->ro_off, m->image + m->ro_off, m->ro_size);
     if (m->data_size)
@@ -149,7 +149,19 @@ static int load_native(const rl_switch_module *m, const rl_switch_native_module 
          map_segment(m, "native slots", n->island_off + n->island_code_size, n->island_size - n->island_code_size,
                      HOS_PERM_RW, MS_CODE_MUTABLE) != 0))
         return -1;
-    rl_vm_kernel_write(&hos.vm, at, n->island, n->island_size);
+    char path[512];
+    if (rl_vm_map_host_file(&hos.vm, m->base + m->text_off, n->text, m->text_size, path, sizeof path) == 0 &&
+        rl_vm_map_host_file(&hos.vm, at, n->island, n->island_code_size, path, sizeof path) == 0) {
+        rl_vm_kernel_write(&hos.vm, at + n->island_code_size, n->island + n->island_code_size,
+                           n->island_size - n->island_code_size);
+        rl_log(RL_LOG_INFO, "loader", "module %s: native text and island mapped from %s", m->name, path);
+    } else {
+        rl_log(RL_LOG_WARN, "loader",
+               "module %s: native text and island copied into anonymous memory (its file pages could not be mapped)",
+               m->name);
+        rl_vm_kernel_write(&hos.vm, m->base + m->text_off, n->text, m->text_size);
+        rl_vm_kernel_write(&hos.vm, at, n->island, n->island_size);
+    }
     if (rl_arm64_native_slots_fill(&s) != 0 || rl_arm64_native_add_sites(n->sites, n->site_count, m->base) != 0) {
         rl_log(RL_LOG_ERROR, "loader", "module %s: this host cannot run its code natively", m->name);
         return -1;
@@ -615,9 +627,15 @@ static int run_program(void *arg)
         rl_log(RL_LOG_WARN, "loader", "no static units are linked into this program");
     }
     for (uint32_t i = 0; i < p->module_count; i++)
-        if (load_module(&p->modules[i], g_native ? g_native[i].text : NULL) != 0 ||
+        if (load_module(&p->modules[i], g_native != NULL) != 0 ||
             (g_native && load_native(&p->modules[i], &g_native[i]) != 0))
             return 1;
+    if (g_native) {
+        uint32_t wx, anon;
+        if (rl_vm_exec_audit(&hos.vm, &wx, &anon) == 0)
+            rl_log(wx ? RL_LOG_ERROR : RL_LOG_INFO, "loader", "executable guest mappings: %u writable, %u anonymous", wx,
+                   anon);
+    }
     for (uint32_t i = 0; i < p->module_count; i++)
         if (link_module(p, i) != 0)
             return 1;

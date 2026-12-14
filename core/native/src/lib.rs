@@ -299,10 +299,17 @@ impl Report {
     }
 }
 
+/// A C array of `data` padded with zeros to whole [`ISLAND_PAGE`]s and aligned to one, so the runtime can map its
+/// file pages straight to the guest address (the zeros keep the rest of the last guest page as the console has it).
 fn blob(out: &mut String, name: &str, data: &[u8]) {
     let _ = writeln!(
         out,
-        "static const uint8_t {name}[] __attribute__((aligned(16))) = {{"
+        "static const uint8_t {name}[] __attribute__((aligned({ISLAND_PAGE}))) = {{"
+    );
+    let mut data = data.to_vec();
+    data.resize(
+        (data.len() as u64).div_ceil(ISLAND_PAGE).max(1) as usize * ISLAND_PAGE as usize,
+        0,
     );
     for (i, chunk) in data.chunks(32).enumerate() {
         let row: Vec<String> = chunk.iter().map(u8::to_string).collect();
@@ -467,7 +474,12 @@ mod tests {
                 module: "module_t",
             },
         );
-        assert!(c.contains("static const uint8_t native_text0[] __attribute__((aligned(16))) = {\n1, 2, 3, 4\n};"), "{c}");
+        assert!(
+            c.contains("static const uint8_t native_text0[] __attribute__((aligned(16384))) = {\n1, 2, 3, 4, 0, 0,"),
+            "{c}"
+        );
+        let text = &c[..c.find("};").unwrap()];
+        assert_eq!(text.matches(',').count() + 1, 0x4000);
         assert!(
             c.contains("    { 6u, 0x0u, UINT64_C(0x4000), UINT64_C(0x4004) },"),
             "{c}"
