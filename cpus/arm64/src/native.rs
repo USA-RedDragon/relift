@@ -1,0 +1,447 @@
+//! The A64 patch table for native execution on an arm64 host (`relift-native`, `runtime/cpus/arm64/native.h`).
+//!
+//! A linear sweep of a module's text, limited to the coverage (discovered functions and the compiler's FDEs),
+//! turns each site into a branch to a stub in the island after the module's bss:
+//!
+//! - `SVC #n`, `MRS` of CNTPCT/CNTVCT, CNTFRQ, CTR, and any other system register move: a trap stub that pushes
+//!   x16/x17 on the guest stack, puts its return label in x17 and branches to the trap entry the slot block names;
+//!   the label pops x16/x17 and branches back to pc + 4.
+//! - `MRS` of TPIDR_EL0/TPIDRRO_EL0 and `MSR` TPIDR_EL0: an inline stub that reaches the guest context through the
+//!   host thread pointer and the slot block's offset, with no host code.
+//!
+//! FPCR, FPSR, NZCV and DCZID_EL0 run natively. Instructions naming x18 run as they are on Linux and Android
+//! hosts, which save and restore x18 at the guest-host boundary; Apple and Windows hosts need them rewritten,
+//! which this table does not do yet ([`Host::Linux`] only).
+
+use relift_native::{Coverage, Island, Label, Module, Report, SiteKind};
+
+/// The host OS family the table is built for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Host {
+    /// Linux and Android: the host keeps x18 across kernel entries; the thread pointer is TPIDR_EL0.
+    Linux,
+}
+
+/// Offset of the guest's TPIDR_EL0 in `rl_ctx` (`relift/arm64/abi.h`).
+pub const CTX_TPIDR: u32 = 792;
+/// Offset of the guest's TPIDRRO_EL0 in `rl_ctx`.
+pub const CTX_TPIDRRO: u32 = 800;
+
+const SCRATCH: [u32; 9] = [16, 17, 15, 14, 13, 12, 11, 10, 9];
+const SP: u32 = 31;
+const NOP: u32 = 0xD503_201F;
+
+enum Sys {
+    Native,
+    Tpidr { field: u32, write: bool },
+    Trap(SiteKind),
+    Undefined,
+}
+
+fn sysreg(w: u32) -> Option<Sys> {
+    if w & 0xFFF0_0000 != 0xD530_0000 && w & 0xFFF0_0000 != 0xD510_0000 {
+        return None;
+    }
+    let read = w & 0x0020_0000 != 0;
+    Some(match ((w >> 5) & 0x7FFF, read) {
+        (0x5A20 | 0x5A21 | 0x5A10 | 0x5807, _) => Sys::Native,
+        (0x5E82, _) => Sys::Tpidr {
+            field: CTX_TPIDR,
+            write: !read,
+        },
+        (0x5E83, true) => Sys::Tpidr {
+            field: CTX_TPIDRRO,
+            write: false,
+        },
+        (0x5F01 | 0x5F02, true) => Sys::Trap(SiteKind::Counter),
+        (0x5F00, true) => Sys::Trap(SiteKind::CounterFrequency),
+        (0x5801, true) => Sys::Trap(SiteKind::CacheType),
+        _ => Sys::Undefined,
+    })
+}
+
+fn stp_pre(a: u32, b: u32) -> u32 {
+    0xA980_0000 | (0x7E << 15) | (b << 10) | (SP << 5) | a
+}
+
+fn ldp_post(a: u32, b: u32) -> u32 {
+    0xA8C0_0000 | (2 << 15) | (b << 10) | (SP << 5) | a
+}
+
+fn ldr_imm(t: u32, n: u32, off: u32) -> u32 {
+    0xF940_0000 | ((off / 8) << 10) | (n << 5) | t
+}
+
+fn str_imm(t: u32, n: u32, off: u32) -> u32 {
+    0xF900_0000 | ((off / 8) << 10) | (n << 5) | t
+}
+
+fn ldr_reg(t: u32, n: u32, m: u32) -> u32 {
+    0xF860_6800 | (m << 16) | (n << 5) | t
+}
+
+fn mrs_tpidr(t: u32) -> u32 {
+    0xD53B_D040 | t
+}
+
+fn br(n: u32) -> u32 {
+    0xD61F_0000 | (n << 5)
+}
+
+fn adr_imm(w: u32, imm: i64) -> u32 {
+    let imm = imm as u32;
+    w | ((imm & 3) << 29) | (((imm >> 2) & 0x7FFFF) << 5)
+}
+
+fn adr_fix(w: u32, at: u64, target: u64) -> u32 {
+    adr_imm(w, target as i64 - at as i64)
+}
+
+fn adrp_fix(w: u32, at: u64, target: u64) -> u32 {
+    adr_imm(w, ((target & !0xFFF) as i64 - (at & !0xFFF) as i64) >> 12)
+}
+
+fn lo12_fix(w: u32, _at: u64, target: u64) -> u32 {
+    w | ((((target & 0xFFF) as u32) / 8) << 10)
+}
+
+/// The unconditional branch from `at` to `target`, or None out of range (±128 MiB).
+pub fn branch(at: u64, target: u64) -> Option<u32> {
+    let d = target as i64 - at as i64;
+    ((-(1 << 27)..(1 << 27)).contains(&d) && d % 4 == 0)
+        .then_some(0x1400_0000 | (((d >> 2) as u32) & 0x03FF_FFFF))
+}
+
+fn b_fix(w: u32, at: u64, target: u64) -> u32 {
+    w | (branch(at, target).expect("island in branch range") & 0x03FF_FFFF)
+}
+
+struct Builder {
+    island: Island,
+    slots: Label,
+    slots_tp: Label,
+}
+
+impl Builder {
+    fn load_slot(&mut self, reg: u32, tp: bool) {
+        let l = if tp { self.slots_tp } else { self.slots };
+        self.island.word_to(0x9000_0000 | reg, l, adrp_fix);
+        self.island.word_to(ldr_imm(reg, reg, 0), l, lo12_fix);
+    }
+
+    fn back(&mut self, pc: u64) {
+        let next = self.island.label_at(pc + 4);
+        self.island.word_to(0x1400_0000, next, b_fix);
+    }
+
+    fn trap_call(&mut self, ret: Label) {
+        self.island.word(stp_pre(16, 17));
+        self.island.word_to(0x1000_0000 | 17, ret, adr_fix);
+        self.load_slot(16, false);
+        self.island.word(br(16));
+        self.island.place(ret);
+    }
+
+    fn exit_stub(&mut self) {
+        let stub = self.island.label();
+        let ret = self.island.label();
+        self.island.place(stub);
+        self.island.set_exit(stub);
+        self.trap_call(ret);
+        self.island.word(0xD420_0000 | (0xDEAD << 5));
+        self.island.site(SiteKind::Exit, 0, None, ret);
+    }
+
+    fn trap(&mut self, kind: SiteKind, arg: u32, pc: u64) -> Label {
+        let stub = self.island.label();
+        let ret = self.island.label();
+        self.island.place(stub);
+        self.trap_call(ret);
+        self.island.word(ldp_post(16, 17));
+        self.back(pc);
+        self.island.site(kind, arg, Some(pc), ret);
+        stub
+    }
+
+    fn tpidr(&mut self, field: u32, reg: u32, write: bool, pc: u64) -> Label {
+        let mut free = SCRATCH.iter().copied().filter(|&s| s != reg);
+        let (a, b) = (free.next().unwrap(), free.next().unwrap());
+        let stub = self.island.label();
+        self.island.place(stub);
+        self.island.word(stp_pre(a, b));
+        self.island.word(mrs_tpidr(a));
+        self.load_slot(b, true);
+        self.island.word(ldr_reg(a, a, b));
+        self.island.word(ldr_imm(a, a, 0));
+        if write {
+            self.island.word(str_imm(reg, a, field));
+        } else if reg != 31 {
+            self.island.word(ldr_imm(reg, a, field));
+        }
+        self.island.word(ldp_post(a, b));
+        self.back(pc);
+        stub
+    }
+}
+
+/// Builds the native module: `image` holds the module from its base (text at `text`), `end` is the end of its bss
+/// (the island goes on the next 16 KiB boundary), and only words inside `coverage` are patched. Errors when a stub
+/// would be out of branch range of its site.
+pub fn build(
+    image: &[u8],
+    text: std::ops::Range<u64>,
+    end: u64,
+    coverage: &Coverage,
+    host: Host,
+) -> Result<Module, String> {
+    let Host::Linux = host;
+    let start = relift_native::island_offset(end);
+    let mut island = Island::new(start);
+    let slots = island.label();
+    let slots_tp = island.label();
+    let mut b = Builder {
+        island,
+        slots,
+        slots_tp,
+    };
+    b.exit_stub();
+    let mut report = Report::default();
+    for off in (text.start..text.end.saturating_sub(3)).step_by(4) {
+        let w = u32::from_le_bytes(image[off as usize..off as usize + 4].try_into().unwrap());
+        report.words += 1;
+        let inside = coverage.contains(off);
+        report.covered += u64::from(inside);
+        let site = if w & 0xFFE0_001F == 0xD400_0001 {
+            Some(("svc", Sys::Trap(SiteKind::Svc)))
+        } else {
+            sysreg(w).map(|s| {
+                (
+                    if matches!(s, Sys::Tpidr { .. }) {
+                        "tpidr"
+                    } else {
+                        "sysreg"
+                    },
+                    s,
+                )
+            })
+        };
+        let Some((class, sys)) = site else { continue };
+        if matches!(sys, Sys::Native) {
+            continue;
+        }
+        if !inside {
+            report.uncovered.push((off, class.to_string()));
+            continue;
+        }
+        let rt = w & 31;
+        let stub = match sys {
+            Sys::Trap(SiteKind::Svc) => {
+                report.count("svc");
+                b.trap(SiteKind::Svc, (w >> 5) & 0xFFFF, off)
+            }
+            Sys::Trap(kind) => {
+                report.count(if kind == SiteKind::CacheType {
+                    "ctr"
+                } else {
+                    "counter"
+                });
+                b.trap(kind, rt, off)
+            }
+            Sys::Undefined => {
+                report.count("undefined");
+                b.trap(SiteKind::Undefined, w, off)
+            }
+            Sys::Tpidr { field, write } => {
+                report.count("tpidr");
+                b.tpidr(field, rt, write, off)
+            }
+            Sys::Native => unreachable!(),
+        };
+        b.island.patch(off, stub);
+    }
+    let slots_at = b.island.slots();
+    b.island.place_at(b.slots, slots_at);
+    b.island.place_at(b.slots_tp, slots_at + 8);
+    let (island, patches, layout) = b.island.finish(NOP);
+    let mut out = image[text.start as usize..text.end as usize].to_vec();
+    for (pc, target) in patches {
+        let w = branch(pc, target)
+            .ok_or_else(|| format!("the stub for 0x{pc:x} is out of branch range"))?;
+        let o = (pc - text.start) as usize;
+        out[o..o + 4].copy_from_slice(&w.to_le_bytes());
+    }
+    Ok(Module {
+        text: out,
+        island,
+        layout,
+        report,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(b: &[u8]) -> Vec<u32> {
+        b.chunks(4)
+            .map(|c| u32::from_le_bytes(c.try_into().unwrap()))
+            .collect()
+    }
+
+    fn module(text: &[u32]) -> Vec<u8> {
+        text.iter().flat_map(|w| w.to_le_bytes()).collect()
+    }
+
+    fn sites(m: &Module) -> Vec<(u32, u32, u64, u64)> {
+        m.layout
+            .sites
+            .iter()
+            .map(|s| (s.kind as u32, s.arg, s.pc, s.ret))
+            .collect()
+    }
+
+    const EXIT: [u32; 6] = [
+        0xA9BF47F0, 0x10000091, 0x90000030, 0xF9400210, 0xD61F0200, 0xD43BD5A0,
+    ];
+
+    /// Builds a module of `text`, all of it covered, and checks it against the island, text and sites the spike's
+    /// patcher (nxnative.py, assembled with GNU as 2.45) made for the same words (tools/fixture.py in the lane).
+    fn check(
+        text: &[u32],
+        island: &[u32],
+        patched: &[u32],
+        want: &[(u32, u32, u64, u64)],
+    ) -> Module {
+        let img = module(text);
+        let n = img.len() as u64;
+        let m = build(
+            &img,
+            0..n,
+            n,
+            &Coverage::new(std::iter::once(0..n)),
+            Host::Linux,
+        )
+        .unwrap();
+        let isl = words(&m.island);
+        assert_eq!(&isl[..6], &EXIT);
+        assert_eq!(&isl[6..6 + island.len()], island);
+        assert!(isl[6 + island.len()..0x1000].iter().all(|&w| w == NOP));
+        assert!(m.island[0x4000..].iter().all(|&b| b == 0));
+        assert_eq!(words(&m.text), patched);
+        assert_eq!(sites(&m), want);
+        assert_eq!(
+            (
+                m.layout.island_off,
+                m.layout.code_size,
+                m.layout.size,
+                m.layout.slots_off,
+                m.layout.exit_off
+            ),
+            (0x4000, 0x4000, 0x8000, 0x4000, 0)
+        );
+        m
+    }
+
+    #[test]
+    fn a_svc_becomes_a_trap_stub_that_returns_after_the_svc() {
+        let m = check(
+            &[0xD503201F, 0xD4000541, 0xD65F03C0],
+            &[
+                0xA9BF47F0, 0x10000091, 0x90000030, 0xF9400210, 0xD61F0200, 0xA8C147F0, 0x17FFEFF6,
+            ],
+            &[0xD503201F, 0x14001005, 0xD65F03C0],
+            &[(1, 0x2a, 0x4, 0x402c), (6, 0, 0x4000, 0x4014)],
+        );
+        assert_eq!(m.report.patched_of("svc"), 1);
+    }
+
+    #[test]
+    fn tpidrro_reads_go_through_the_context_without_a_trap() {
+        let m = check(
+            &[0xD53BD060],
+            &[
+                0xA9BF47F0, 0xD53BD050, 0x90000031, 0xF9400631, 0xF8716A10, 0xF9400210, 0xF9419200,
+                0xA8C147F0, 0x17FFEFF3,
+            ],
+            &[0x14001006],
+            &[(6, 0, 0x4000, 0x4014)],
+        );
+        assert_eq!(m.report.patched_of("tpidr"), 1);
+    }
+
+    #[test]
+    fn the_scratch_pair_avoids_the_instructions_own_register() {
+        check(
+            &[0xD51BD050],
+            &[
+                0xA9BF3FF1, 0xD53BD051, 0x9000002F, 0xF94005EF, 0xF86F6A31, 0xF9400231, 0xF9018E30,
+                0xA8C13FF1, 0x17FFEFF3,
+            ],
+            &[0x14001006],
+            &[(6, 0, 0x4000, 0x4014)],
+        );
+    }
+
+    #[test]
+    fn a_tpidr_read_into_xzr_loads_nothing_and_a_write_of_xzr_stores_zero() {
+        check(
+            &[0xD53BD07F, 0xD51BD05F],
+            &[
+                0xA9BF47F0, 0xD53BD050, 0x90000031, 0xF9400631, 0xF8716A10, 0xF9400210, 0xA8C147F0,
+                0x17FFEFF4, 0xA9BF47F0, 0xD53BD050, 0x90000031, 0xF9400631, 0xF8716A10, 0xF9400210,
+                0xF9018E1F, 0xA8C147F0, 0x17FFEFEC,
+            ],
+            &[0x14001006, 0x1400100D],
+            &[(6, 0, 0x4000, 0x4014)],
+        );
+    }
+
+    #[test]
+    fn counters_and_unknown_system_registers_trap_and_fpcr_runs_natively() {
+        let trap = |back: u32| {
+            [
+                0xA9BF47F0, 0x10000091, 0x90000030, 0xF9400210, 0xD61F0200, 0xA8C147F0, back,
+            ]
+        };
+        let island: Vec<u32> = [0x17FFEFF5, 0x17FFEFEF, 0x17FFEFE9, 0x17FFEFE4]
+            .into_iter()
+            .flat_map(trap)
+            .collect();
+        check(
+            &[0xD53BE023, 0xD53BE005, 0xD53B0021, 0xD53B4400, 0xD5380000],
+            &island,
+            &[0x14001006, 0x1400100C, 0x14001012, 0xD53B4400, 0x14001017],
+            &[
+                (2, 3, 0, 0x402c),
+                (3, 5, 4, 0x4048),
+                (4, 1, 8, 0x4064),
+                (5, 0xd5380000, 0x10, 0x4080),
+                (6, 0, 0x4000, 0x4014),
+            ],
+        );
+    }
+
+    #[test]
+    fn sites_outside_the_coverage_are_reported_and_left_alone() {
+        let img = module(&[0xD4000001, 0xD4000001]);
+        let m = build(
+            &img,
+            0..8,
+            8,
+            &Coverage::new(std::iter::once(0..4)),
+            Host::Linux,
+        )
+        .unwrap();
+        assert_eq!(words(&m.text)[1], 0xD4000001);
+        assert_eq!(m.report.uncovered, vec![(4, "svc".to_string())]);
+        assert_eq!(m.report.covered, 1);
+    }
+
+    #[test]
+    fn branches_reach_128_mib_and_no_further() {
+        assert_eq!(branch(0x100, 0x4000), Some(0x14000FC0));
+        assert_eq!(branch(0, (1 << 27) - 4), Some(0x15FFFFFF));
+        assert_eq!(branch(1 << 27, 0), Some(0x16000000));
+        assert_eq!(branch(0, 1 << 27), None);
+    }
+}

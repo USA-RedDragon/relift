@@ -23,6 +23,7 @@ cargo test --workspace
 | `relift-progress` | `progress` | Progress output for `import` and `build` |
 | `relift-info` | `info` | The `--relift-info` document: types, embedding and reader (`relift info`) |
 | `relift-patch` | `patch` | IPS, IPS32, UPS and BPS patches |
+| `relift-native` | `native` | Native execution's build-time patch table for any same-ISA guest and host: trap sites, the island of stubs beside a module, the C a build links |
 | `relift-coverage` | `coverage` | Spec coverage: the spec tables of `docs/coverage`, the status of each entry derived from relift's dispatch tables, the checker, and the generated coverage page and README guest table |
 | `relift-objfile` | `objfile` | Executable and library file formats (ELF now): segments, symbols, relocations, dynamic tags, unwind tables, discovery seeds |
 | `relift-guest` | `guest` | The guest contract: frontends, naming, program description |

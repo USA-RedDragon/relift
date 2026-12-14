@@ -7,4 +7,5 @@ pub mod fpcr;
 pub mod frontend;
 pub mod idregs;
 pub mod lift;
+pub mod native;
 pub mod regs;

@@ -85,6 +85,7 @@ relift-rtcode = { path = "core/rtcode" }
 relift-rtjit = { path = "core/rtjit" }
 relift-diff = { path = "core/diff" }
 relift-objfile = { path = "core/objfile" }
+relift-native = { path = "core/native" }
 relift-patch = { path = "core/patch" }
 relift-progress = { path = "core/progress" }
 relift-prompts = { path = "core/prompts" }
