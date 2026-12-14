@@ -30,4 +30,6 @@ go run github.com/USA-RedDragon/docgen@v0.2.3 check -diff
 
 `check` fails and lists each stale marker, each unused region and each broken link of a page under `docs`.
 
-`docs/site/build.sh` builds the pages into a static site with pandoc; `scripts/ci/docs.sh` runs docgen, installs the pinned pandoc and builds. The build fails on a page that is in the outline and not written, a Markdown page under `docs` that is not in the outline, and any link, image or heading anchor of a built page that does not resolve.
+`docs/site/build.sh` builds the pages into a static site with pandoc and Graphviz (`dot`); `scripts/ci/docs.sh` runs docgen, installs the pinned pandoc and builds. The build fails on a page that is in the outline and not written, a Markdown page under `docs` that is not in the outline, and any link, image or heading anchor of a built page that does not resolve.
+
+Keep flowcharts in `mermaid` fences for GitHub. The site renders them to inline SVG at build time. Use one `-->` or `-.->` edge per line, alphanumeric node IDs and double-quoted labels as in [Architecture](../concepts/architecture.md). The filter rejects other Mermaid syntax rather than publishing it as code.
