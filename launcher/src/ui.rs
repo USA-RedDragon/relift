@@ -1,0 +1,1138 @@
+use crate::library::{Entry, LibrarySource, LibraryView};
+use crate::queue::{QueueEvent, QueueSink};
+use egui::{Align, Color32, Context, Key, RichText, Sense, Vec2};
+use std::sync::Arc;
+
+/// Window width in points below which the header collapses.
+pub const NARROW_WIDTH: f32 = 520.0;
+
+const ACCENT: Color32 = Color32::from_rgb(0x2f, 0x62, 0xd0);
+const PAPER: Color32 = Color32::WHITE;
+const INK: Color32 = Color32::from_rgb(0x14, 0x16, 0x1a);
+const MUT: Color32 = Color32::from_rgb(0x5b, 0x62, 0x70);
+const LINE: Color32 = Color32::from_rgb(0xc4, 0xc9, 0xd2);
+const SOFT: Color32 = Color32::from_rgb(0xe4, 0xe7, 0xed);
+
+/// Mockup builder-26 light theme: paper card, 8px radius controls, 15px text.
+pub fn apply_theme(ctx: &Context) {
+    let mut v = egui::Visuals::light();
+    v.panel_fill = PAPER;
+    v.window_fill = PAPER;
+    v.extreme_bg_color = PAPER;
+    v.faint_bg_color = SOFT;
+    v.override_text_color = Some(INK);
+    v.selection.bg_fill = ACCENT.gamma_multiply(0.3);
+    v.selection.stroke = egui::Stroke::new(1.0, ACCENT);
+    let r = egui::CornerRadius::same(8);
+    let w = &mut v.widgets;
+    for (x, fill) in [
+        (&mut w.inactive, PAPER),
+        (&mut w.hovered, PAPER),
+        (&mut w.active, SOFT),
+        (&mut w.noninteractive, PAPER),
+    ] {
+        x.corner_radius = r;
+        x.bg_fill = fill;
+        x.weak_bg_fill = fill;
+        x.bg_stroke = egui::Stroke::new(1.0, LINE);
+        x.fg_stroke = egui::Stroke::new(1.0, INK);
+    }
+    w.hovered.bg_stroke = egui::Stroke::new(1.0, ACCENT);
+    ctx.set_visuals_of(egui::Theme::Light, v.clone());
+    ctx.set_visuals_of(egui::Theme::Dark, v);
+    ctx.set_theme(egui::ThemePreference::Light);
+    ctx.global_style_mut(|st| {
+        st.spacing.item_spacing = Vec2::new(12.0, 12.0);
+        st.spacing.button_padding = Vec2::new(13.0, 9.0);
+        st.spacing.interact_size.y = 40.0;
+        st.text_styles
+            .insert(egui::TextStyle::Body, egui::FontId::proportional(15.0));
+        st.text_styles
+            .insert(egui::TextStyle::Button, egui::FontId::proportional(15.0));
+        st.text_styles
+            .insert(egui::TextStyle::Small, egui::FontId::proportional(13.0));
+    });
+}
+
+fn bold(size: f32) -> egui::FontId {
+    egui::FontId::new(size, egui::FontFamily::Name("heading".into()))
+}
+
+fn install_fonts(ctx: &Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    let mut names = fonts.families[&egui::FontFamily::Proportional].clone();
+    // Resolve the platform face once. Fall back to the bundled fonts without fontconfig.
+    if let Some(bytes) = relift_proc::command("fc-match")
+        .args(["-f", "%{file}", "Noto Sans:bold"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| std::fs::read(String::from_utf8(o.stdout).ok()?).ok())
+    {
+        fonts
+            .font_data
+            .insert("heading".into(), egui::FontData::from_owned(bytes).into());
+        names.insert(0, "heading".into());
+    }
+    fonts
+        .families
+        .insert(egui::FontFamily::Name("heading".into()), names);
+    ctx.set_fonts(fonts);
+}
+
+// assets/relift.svg's lift path, partitioned into convex sections, and its reflected compile path.
+fn mark(p: &egui::Painter, c: egui::Pos2, side: f32) {
+    for (sign, color) in [(1., ACCENT), (-1., Color32::from_rgb(15, 118, 110))] {
+        let point = |x: f32, y: f32| c + egui::vec2((x - 16.) * sign, y - 16.) * (side / 32.);
+        for (x, y, r, b) in [
+            (1., 22., 8., 25.),
+            (5., 20., 8., 22.),
+            (5., 17., 12., 20.),
+            (9., 15., 12., 17.),
+            (9., 12., 12., 15.),
+        ] {
+            p.rect_filled(egui::Rect::from_two_pos(point(x, y), point(r, b)), 0, color);
+        }
+        p.add(egui::Shape::convex_polygon(
+            vec![
+                point(12., 9.),
+                point(15., 6.),
+                point(15., 15.),
+                point(12., 15.),
+            ],
+            color,
+            egui::Stroke::NONE,
+        ));
+    }
+}
+
+fn gear(p: &egui::Painter, c: egui::Pos2) {
+    let stroke = egui::Stroke::new(1.6, INK);
+    let ring = (0..8)
+        .flat_map(|i| {
+            [(-0.25, 8.), (-0.17, 10.7), (0.17, 10.7), (0.25, 8.)]
+                .map(|(a, r)| c + Vec2::angled(i as f32 * std::f32::consts::FRAC_PI_4 + a) * r)
+        })
+        .collect();
+    p.add(egui::Shape::closed_line(ring, stroke));
+    p.circle_stroke(c, 3.5, stroke);
+}
+fn download(p: &egui::Painter, c: egui::Pos2, scale: f32) {
+    let v = |x, y| c + egui::vec2(x, y) * scale;
+    let s = egui::Stroke::new(1.5 * scale, ACCENT);
+    p.circle_stroke(
+        c,
+        10. * scale,
+        egui::Stroke::new(s.width, Color32::from_rgb(201, 215, 247)),
+    );
+    p.circle_filled(v(0., -10.), scale, ACCENT);
+    p.line_segment([v(0., -6.), v(0., 3.)], s);
+    p.add(egui::Shape::line(
+        vec![v(-4., -1.), v(0., 3.), v(4., -1.)],
+        s,
+    ));
+    p.line_segment([v(-4., 5.), v(4., 5.)], s);
+}
+fn glyph(p: &egui::Painter, c: egui::Pos2, view: LibraryView) {
+    let s = egui::Stroke::new(1.4, ACCENT);
+    let square = |x, y, size| {
+        p.rect_stroke(
+            egui::Rect::from_center_size(c + egui::vec2(x, y), Vec2::splat(size)),
+            0,
+            s,
+            egui::StrokeKind::Middle,
+        )
+    };
+    match view {
+        LibraryView::Grid => {
+            for x in [-4., 4.] {
+                for y in [-4., 4.] {
+                    square(x, y, 5.5);
+                }
+            }
+        }
+        LibraryView::List => {
+            for y in [-5., 0., 5.] {
+                p.hline(c.x - 6.5..=c.x + 6.5, c.y + y, s);
+            }
+        }
+        LibraryView::Details => {
+            for y in [-4., 4.] {
+                square(-5., y, 3.5);
+                for (dy, w) in [(-1., 7.), (2., 4.)] {
+                    p.hline(c.x - 1.0..=c.x + w, c.y + y + dy, s);
+                }
+            }
+        }
+    }
+}
+fn button(ui: &mut egui::Ui, r: egui::Rect, label: &str) -> bool {
+    let response = ui
+        .interact(r, ui.make_persistent_id(label), Sense::click())
+        .on_hover_text(label)
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if response.hovered() || response.has_focus() {
+        ui.painter().rect_stroke(
+            r.expand(1.),
+            8,
+            egui::Stroke::new(1., ACCENT),
+            egui::StrokeKind::Outside,
+        );
+    }
+    response.clicked()
+}
+fn paint_cover(ui: &egui::Ui, cover: egui::Rect, lib: &dyn LibrarySource, id: &str) {
+    if !ui.is_rect_visible(cover) {
+        return;
+    }
+    ui.painter().rect_filled(cover, 8, SOFT);
+    let Some(image) = lib.artwork(id) else {
+        return;
+    };
+    type Covers =
+        egui::cache::FramePublisher<egui::Id, (Arc<egui::ColorImage>, egui::TextureHandle)>;
+    let key = ui.make_persistent_id(("cover", id));
+    let ctx = ui.ctx();
+    let cached = ctx.memory_mut(|m| {
+        m.caches
+            .cache::<Covers>()
+            .get(&key)
+            .filter(|(source, _)| Arc::ptr_eq(source, &image))
+            .map(|(_, texture)| texture.clone())
+    });
+    let texture =
+        cached.unwrap_or_else(|| ctx.load_texture(id, image.clone(), egui::TextureOptions::LINEAR));
+    let size = texture.size_vec2();
+    let scaled = size * (cover.size() / size).min_elem();
+    let fitted = egui::Rect::from_center_size(cover.center(), scaled);
+    let radius = if fitted.size() == cover.size() { 8 } else { 0 };
+    let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.));
+    ui.painter()
+        .add(egui::epaint::RectShape::filled(fitted, radius, PAPER).with_texture(texture.id(), uv));
+    ctx.memory_mut(|m| m.caches.cache::<Covers>().set(key, (image, texture)));
+}
+
+// Balance two complete lines by measured width. Longer titles keep egui's ellipsis.
+fn balanced_title(p: &egui::Painter, title: &str, font: &egui::FontId, width: f32) -> String {
+    let measure = |s: &str| p.layout_no_wrap(s.to_owned(), font.clone(), INK).size().x;
+    if measure(title) <= width || title.contains('\n') || title.len() > 256 {
+        return title.into();
+    }
+    title
+        .match_indices(' ')
+        .filter_map(|(n, _)| {
+            let (a, b) = title.split_at(n);
+            let (a, b) = (a.trim_end(), b.trim_start());
+            let (left, right) = (measure(a), measure(b));
+            (left.max(right) <= width).then_some(((left - right).abs(), a, b))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map_or_else(|| title.to_owned(), |(_, a, b)| format!("{a}\n{b}"))
+}
+
+type Action = (&'static str, fn(String) -> QueueEvent);
+const ACTIONS: [Action; 3] = [
+    ("Mods", QueueEvent::Mods),
+    ("Build settings", QueueEvent::BuildSettings),
+    ("Runtime", QueueEvent::Runtime),
+];
+
+mod settings_view;
+mod source_view;
+
+pub struct Launcher {
+    source: Option<source_view::SourceView>,
+    /// The relift binary (`--cli`); the Settings step reads its schema.
+    pub relift: Option<std::path::PathBuf>,
+    /// Where new projects are created: the first scanned library path.
+    pub library_root: Option<std::path::PathBuf>,
+    pub view: LibraryView,
+    pub search: String,
+    pub selected: usize,
+    expanded: Option<String>,
+    action: usize,
+}
+
+impl Default for Launcher {
+    fn default() -> Self {
+        Self {
+            source: None,
+            relift: None,
+            library_root: None,
+            view: LibraryView::Grid,
+            search: String::new(),
+            selected: 0,
+            expanded: None,
+            action: 0,
+        }
+    }
+}
+
+impl Launcher {
+    pub fn show(
+        &mut self,
+        root: &mut egui::Ui,
+        lib: &dyn LibrarySource,
+        queue: &mut dyn QueueSink,
+    ) {
+        let ctx = root.ctx().clone();
+        let ctx = &ctx;
+        if ctx.current_pass_index() == 0
+            && self.source.is_none()
+            && ctx.input(|i| {
+                i.key_pressed(Key::PageUp) || (i.modifiers.command && i.key_pressed(Key::N))
+            })
+        {
+            self.source = Some(Default::default());
+        }
+        let mut entries: Vec<Entry> = Vec::new();
+        if self.source.is_none() {
+            entries = lib
+                .entries()
+                .into_iter()
+                .filter(|e| {
+                    self.search.is_empty()
+                        || e.title.to_lowercase().contains(&self.search.to_lowercase())
+                })
+                .collect();
+
+            self.selected = self.selected.min(entries.len().saturating_sub(1));
+            if let Some(id) = &self.expanded {
+                if let Some(index) = entries.iter().position(|entry| &entry.id == id) {
+                    self.selected = index;
+                } else {
+                    self.expanded = None;
+                }
+            }
+            if ctx.current_pass_index() == 0 && !ctx.egui_wants_keyboard_input() {
+                self.keys(ctx, &entries, queue);
+            }
+        }
+        if ctx.cumulative_pass_nr() == 0 {
+            install_fonts(ctx);
+            apply_theme(ctx);
+            ctx.request_discard("load launcher fonts");
+            return;
+        }
+
+        let narrow = root.available_width() < NARROW_WIDTH;
+        let frame = egui::Frame::new().fill(PAPER);
+        egui::CentralPanel::default().frame(frame).show(root, |ui| {
+            let viewport = ui.max_rect();
+            let p = ui.painter().clone();
+            let h: f32 = if narrow { 57. } else { 65. };
+            let mid = viewport.top() + h.floor() / 2. + 0.5;
+            let line = viewport.top() + h;
+            p.hline(viewport.x_range(), line, egui::Stroke::new(1., LINE));
+            let left = viewport.left();
+            let right = viewport.right();
+            let at = |x| egui::pos2(x, mid);
+            mark(
+                &p,
+                at(left + if narrow { 20. } else { 31. }),
+                if narrow { 26. } else { 32. },
+            );
+            let building = self.source.is_some();
+            if !building || !narrow {
+                p.text(
+                    at(left + if narrow { 37. } else { 56. }),
+                    egui::Align2::LEFT_CENTER,
+                    "relift",
+                    bold(15.),
+                    INK,
+                );
+            }
+            if building {
+                let back = egui::Rect::from_center_size(
+                    at(left + if narrow { 78. } else { 150. }),
+                    egui::vec2(84., 40.),
+                );
+                p.text(
+                    back.center(),
+                    egui::Align2::CENTER_CENTER,
+                    "‹ Library",
+                    bold(14.),
+                    ACCENT,
+                );
+                if button(ui, back, "Library")
+                    || (ctx.input(|i| i.key_pressed(Key::Escape)) && !egui::Popup::is_any_open(ctx))
+                {
+                    self.source = None;
+                    return;
+                }
+            }
+            let (settings, q, new) = if building && narrow {
+                (right - 77., right - 29., 0.)
+            } else if building {
+                (right - 138., right - 61., 0.)
+            } else if narrow {
+                (right - 125., right - 77., right - 29.)
+            } else {
+                (right - 246., right - 169., right - 64.5)
+            };
+            gear(&p, at(settings));
+            if button(
+                ui,
+                egui::Rect::from_center_size(at(settings), Vec2::splat(44.)),
+                "App settings",
+            ) {
+                queue.send(QueueEvent::OpenSettings);
+            }
+            let qr = egui::Rect::from_center_size(
+                at(q),
+                if narrow {
+                    Vec2::splat(44.)
+                } else {
+                    egui::vec2(92., 40.)
+                },
+            );
+            let nr = egui::Rect::from_center_size(
+                at(new),
+                if narrow {
+                    Vec2::splat(44.)
+                } else {
+                    egui::vec2(99., 40.)
+                },
+            );
+            if narrow {
+                download(&p, at(q), 1.65);
+                if !building {
+                    p.circle_filled(at(new), 22., ACCENT);
+                    for d in [egui::vec2(7., 0.), egui::vec2(0., 7.)] {
+                        p.line_segment([at(new) - d, at(new) + d], egui::Stroke::new(2.5, PAPER));
+                    }
+                }
+            } else {
+                p.rect_filled(qr, 8, SOFT);
+                download(&p, at(q - 24.), 1.);
+                p.text(
+                    at(q + 15.),
+                    egui::Align2::CENTER_CENTER,
+                    "Queue",
+                    bold(13.),
+                    ACCENT,
+                );
+                if !building {
+                    p.rect_filled(nr, 8, ACCENT);
+                    p.text(
+                        at(new),
+                        egui::Align2::CENTER_CENTER,
+                        "+ New build",
+                        bold(13.),
+                        PAPER,
+                    );
+                }
+            }
+            if queue.pending() > 0 {
+                p.circle_filled(qr.right_top(), 10., ACCENT);
+                p.text(
+                    qr.right_top(),
+                    egui::Align2::CENTER_CENTER,
+                    queue.pending(),
+                    bold(11.),
+                    PAPER,
+                );
+            }
+            if button(ui, qr, "Queue") {
+                queue.send(QueueEvent::OpenQueue);
+            }
+            if let Some(source) = &mut self.source {
+                source.relift.clone_from(&self.relift);
+                source.library = self
+                    .library_root
+                    .clone()
+                    .or_else(settings_view::default_library_root);
+                source.show(
+                    ui,
+                    egui::Rect::from_min_max(egui::pos2(left, line), viewport.max),
+                );
+                return;
+            }
+            if button(ui, nr, "New build") {
+                self.source = Some(Default::default());
+            }
+            let inset = if narrow { 11. } else { 19. };
+            let cy = line + if narrow { 32. } else { 36. };
+            let seg = egui::Rect::from_min_max(
+                egui::pos2(right - inset - if narrow { 130. } else { 227. }, cy - 23.),
+                egui::pos2(right - inset, cy + 23.),
+            );
+            let input = egui::Rect::from_min_max(
+                egui::pos2(left + inset, cy - 20.),
+                egui::pos2(seg.left() - if narrow { 6. } else { 10. }, cy + 20.),
+            );
+            if ui
+                .put(
+                    input,
+                    egui::TextEdit::singleline(&mut self.search)
+                        .vertical_align(Align::Center)
+                        .desired_width(input.width())
+                        .hint_text(RichText::new("Search library").color(MUT))
+                        .margin(egui::Margin::symmetric(11, 0)),
+                )
+                .changed()
+            {
+                self.expanded = None;
+                self.selected = 0;
+                ctx.request_repaint();
+            }
+            p.rect_filled(seg, 9, SOFT);
+            let mut x = seg.left() + 3.;
+            for (view, width) in [
+                (LibraryView::List, 66.),
+                (LibraryView::Details, 86.),
+                (LibraryView::Grid, 69.),
+            ] {
+                let w = if narrow { 124. / 3. } else { width };
+                let r = egui::Rect::from_min_size(egui::pos2(x, cy - 20.), egui::vec2(w, 40.));
+                let active = view == self.view;
+                if active {
+                    p.rect_filled(
+                        r.translate(egui::vec2(0., 1.5)),
+                        8,
+                        Color32::from_black_alpha(18),
+                    );
+                    p.rect_filled(r, 8, PAPER);
+                }
+                glyph(
+                    &p,
+                    egui::pos2(if narrow { r.center().x } else { x + 19. }, cy),
+                    view,
+                );
+                if !narrow {
+                    p.text(
+                        egui::pos2(x + 34., cy),
+                        egui::Align2::LEFT_CENTER,
+                        view.label(),
+                        bold(12.),
+                        if active { ACCENT } else { INK },
+                    );
+                }
+                if button(ui, r, view.label()) {
+                    self.view = view;
+                }
+                x += w;
+            }
+            let focus_margin = if self.view == LibraryView::Grid && !entries.is_empty() {
+                2.
+            } else {
+                0.
+            };
+            let body = egui::Rect::from_min_max(
+                egui::pos2(left + inset, seg.bottom() + 14. - focus_margin),
+                viewport.max - egui::vec2(inset, 12.),
+            );
+            ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
+                if entries.is_empty() {
+                    self.empty(ui);
+                    return;
+                }
+
+                egui::ScrollArea::vertical().show(ui, |ui| match self.view {
+                    LibraryView::Grid => {
+                        ui.add_space(focus_margin);
+                        self.grid(ui, &entries, lib, queue);
+                    }
+                    LibraryView::List => self.rows(ui, &entries, queue, false),
+                    LibraryView::Details => self.rows(ui, &entries, queue, true),
+                });
+            });
+        });
+    }
+
+    fn toggle_menu(&mut self, index: usize, entry: &Entry) {
+        self.selected = index;
+        self.action = 0;
+        self.expanded = (self.expanded.as_ref() != Some(&entry.id)).then(|| entry.id.clone());
+    }
+
+    fn keys(&mut self, ctx: &Context, entries: &[Entry], queue: &mut dyn QueueSink) {
+        let count = entries.len();
+        let (right, left, enter) = ctx.input(|i| {
+            (
+                i.key_pressed(Key::ArrowRight) || i.key_pressed(Key::ArrowDown),
+                i.key_pressed(Key::ArrowLeft) || i.key_pressed(Key::ArrowUp),
+                i.key_pressed(Key::Enter),
+            )
+        });
+        if ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.expanded = None;
+            return;
+        }
+        if let Some(id) = &self.expanded {
+            if ctx.input(|i| i.key_pressed(Key::X)) {
+                self.expanded = None;
+                return;
+            }
+            if right {
+                self.action = (self.action + 1).min(ACTIONS.len() - 1);
+            }
+            if left {
+                self.action = self.action.saturating_sub(1);
+            }
+            if enter {
+                queue.send(ACTIONS[self.action].1(id.clone()));
+                self.expanded = None;
+            }
+            return;
+        }
+        if count > 0 {
+            if right {
+                self.selected = (self.selected + 1).min(count - 1);
+            }
+            if left {
+                self.selected = self.selected.saturating_sub(1);
+            }
+            let entry = &entries[self.selected];
+            if ctx.input(|i| i.key_pressed(Key::X)) {
+                self.toggle_menu(self.selected, entry);
+            } else if enter {
+                queue.send(QueueEvent::Launch(entry.id.clone()));
+            }
+        }
+        if ctx.input(|i| i.key_pressed(Key::F2)) {
+            queue.send(QueueEvent::OpenSettings);
+        }
+    }
+
+    fn empty(&mut self, ui: &mut egui::Ui) {
+        ui.add_space(60.0);
+        ui.vertical_centered(|ui| {
+            ui.label(RichText::new("Your library is empty").font(bold(21.)));
+            ui.label(RichText::new("Builds you finish appear here.").color(MUT));
+            ui.add_space(8.0);
+            if ui
+                .add(
+                    egui::Button::new(
+                        RichText::new("+ New build")
+                            .font(bold(13.))
+                            .color(Color32::WHITE),
+                    )
+                    .fill(ACCENT)
+                    .stroke(egui::Stroke::NONE)
+                    .min_size(Vec2::new(0.0, 40.0)),
+                )
+                .clicked()
+            {
+                self.source = Some(Default::default());
+            }
+        });
+    }
+
+    fn grid(
+        &mut self,
+        ui: &mut egui::Ui,
+        entries: &[Entry],
+        lib: &dyn LibrarySource,
+        queue: &mut dyn QueueSink,
+    ) {
+        let narrow = ui.available_width() < NARROW_WIDTH;
+        let gap = if narrow { 4. } else { 12. };
+        let columns = if narrow {
+            3.0
+        } else {
+            ((ui.available_width() + 12.) / 140.).floor().max(1.)
+        };
+        let width = ((ui.available_width() + gap) / columns - gap)
+            .floor()
+            .max(20.);
+        let art = (width - 12.).min(116.);
+        let height = (art * 4. / 3.).round();
+        let cell = Vec2::new(width, height + if narrow { 55. } else { 61. });
+        let columns = columns as usize;
+        for (row, games) in entries.chunks(columns).enumerate() {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for (column, e) in games.iter().enumerate() {
+                    let i = row * columns + column;
+                    let (_, rect) = ui.allocate_space(cell);
+                    let tile = ui
+                        .interact(
+                            rect,
+                            ui.make_persistent_id(("launch", &e.id)),
+                            Sense::click(),
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if self.expanded.as_ref() == Some(&e.id) {
+                        ui.painter().rect_filled(rect, 8., SOFT);
+                    }
+                    let sel = i == self.selected;
+                    let p = ui.painter();
+                    let cover = egui::Rect::from_min_size(
+                        rect.min + Vec2::new((width - art) / 2., 0.),
+                        Vec2::new(art, height),
+                    );
+                    paint_cover(ui, cover, lib, &e.id);
+                    if sel {
+                        p.rect_stroke(
+                            cover,
+                            8.,
+                            egui::Stroke::new(2., ACCENT),
+                            egui::StrokeKind::Outside,
+                        );
+                    }
+                    let font = bold(if narrow { 11. } else { 12. });
+                    let mut text = egui::text::LayoutJob::simple(
+                        balanced_title(p, &e.title, &font, width),
+                        font,
+                        INK,
+                        width,
+                    );
+                    text.halign = Align::Center;
+                    text.wrap.max_rows = 2;
+                    let galley = p.layout_job(text);
+                    p.galley(
+                        rect.center_top() + egui::vec2(0., height + 10.),
+                        galley,
+                        INK,
+                    );
+                    let side = if narrow { 38. } else { 42. };
+                    let menu = egui::Rect::from_min_size(
+                        cover.right_top() + egui::vec2(-side - 4., 10.),
+                        Vec2::splat(side),
+                    );
+                    let more = ui
+                        .interact(
+                            menu,
+                            ui.make_persistent_id(("manage", &e.id)),
+                            Sense::click(),
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    let active =
+                        more.hovered() || more.has_focus() || self.expanded.as_ref() == Some(&e.id);
+                    p.circle_filled(
+                        menu.center(),
+                        side / 2.,
+                        if active {
+                            ACCENT
+                        } else {
+                            Color32::from_rgba_unmultiplied(18, 25, 35, 223)
+                        },
+                    );
+                    for y in [-6.5, 0., 6.5] {
+                        p.circle_filled(menu.center() + egui::vec2(0., y), 1.9, PAPER);
+                    }
+                    if more.clicked() {
+                        self.toggle_menu(i, e);
+                    } else if tile.clicked() {
+                        self.selected = i;
+                        self.expanded = None;
+                        queue.send(QueueEvent::Launch(e.id.clone()));
+                    }
+                }
+            });
+            if let Some(game) = games.iter().find(|e| self.expanded.as_ref() == Some(&e.id)) {
+                self.actions(ui, game, queue);
+            }
+        }
+    }
+
+    fn actions(&mut self, ui: &mut egui::Ui, game: &Entry, queue: &mut dyn QueueSink) {
+        egui::Frame::new()
+            .fill(SOFT)
+            .corner_radius(8)
+            .inner_margin(egui::Margin::symmetric(6, 8))
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.spacing_mut().item_spacing = Vec2::splat(6.);
+                let info = if game.detail.is_empty() {
+                    game.title.clone()
+                } else if ui.available_width() < NARROW_WIDTH {
+                    format!("{}\n{}", game.title, game.detail)
+                } else {
+                    format!("{} · {}", game.title, game.detail)
+                };
+                ui.label(RichText::new(info).small().color(MUT));
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().button_padding = egui::vec2(8., 6.);
+                    for (i, (name, event)) in ACTIONS.iter().enumerate() {
+                        let mut button = egui::Button::new(RichText::new(*name).font(bold(13.)));
+                        if self.action == i {
+                            button = button.stroke(egui::Stroke::new(1., ACCENT));
+                        }
+                        if ui.add(button).clicked() {
+                            queue.send(event(game.id.clone()));
+                            self.expanded = None;
+                        }
+                    }
+                });
+            });
+    }
+
+    fn rows(
+        &mut self,
+        ui: &mut egui::Ui,
+        entries: &[Entry],
+        queue: &mut dyn QueueSink,
+        details: bool,
+    ) {
+        for (i, e) in entries.iter().enumerate() {
+            let text = if details {
+                format!("{}\n{}", e.title, e.detail)
+            } else {
+                e.title.clone()
+            };
+            ui.horizontal(|ui| {
+                if ui.selectable_label(i == self.selected, text).clicked() {
+                    self.selected = i;
+                    self.expanded = None;
+                    queue.send(QueueEvent::Launch(e.id.clone()));
+                }
+                if ui.button("⋮").clicked() {
+                    self.toggle_menu(i, e);
+                }
+            });
+            if self.expanded.as_ref() == Some(&e.id) {
+                self.actions(ui, e, queue);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::queue::Recorder;
+
+    fn frame(
+        l: &mut Launcher,
+        lib: &dyn LibrarySource,
+        w: f32,
+        q: &mut Recorder,
+        events: Vec<egui::Event>,
+    ) -> usize {
+        let ctx = Context::default();
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                Vec2::new(w, 600.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let out = ctx.run_ui(raw, |ui| l.show(ui, lib, q));
+        let mut textures = out.textures_delta;
+        textures.clear();
+        ctx.tessellate(out.shapes, out.pixels_per_point).len()
+    }
+
+    struct Two;
+    impl LibrarySource for Two {
+        fn entries(&self) -> Vec<Entry> {
+            ["a", "b"]
+                .iter()
+                .map(|t| Entry {
+                    id: t.to_string(),
+                    title: t.to_string(),
+                    detail: String::new(),
+                })
+                .collect()
+        }
+    }
+
+    #[test]
+    fn grid_fits_shared_art_and_refreshes_on_rescan() {
+        struct Library(Arc<egui::ColorImage>);
+        impl LibrarySource for Library {
+            fn entries(&self) -> Vec<Entry> {
+                Two.entries()
+            }
+            fn artwork(&self, id: &str) -> Option<Arc<egui::ColorImage>> {
+                (id == "a").then(|| self.0.clone())
+            }
+        }
+        let ctx = Context::default();
+        let mut launcher = Launcher::default();
+        let mut render = |lib: &Library| {
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(1280., 800.),
+                )),
+                ..Default::default()
+            };
+            ctx.run_ui(raw, |ui| launcher.show(ui, lib, &mut Recorder::default()))
+        };
+        let mut lib = Library(Arc::new(egui::ColorImage::filled([64, 64], INK)));
+        let first = render(&lib);
+        fn art(frame: &egui::FullOutput) -> &egui::epaint::RectShape {
+            frame
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Rect(r) if r.brush.is_some() => Some(r),
+                    _ => None,
+                })
+                .expect("first tile must paint the embedded artwork")
+        }
+        let image = art(&first);
+        assert_eq!(image.rect.size(), Vec2::splat(116.));
+        assert_eq!(image.rect.center(), egui::pos2(91., 215.5));
+        assert_eq!(
+            image.brush.as_ref().unwrap().uv,
+            egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.))
+        );
+        let uploaded = |frame: &egui::FullOutput| {
+            frame
+                .textures_delta
+                .set
+                .iter()
+                .any(|(_, d)| d.image.size() == [64, 64])
+        };
+        assert!(uploaded(&first));
+        assert!(!uploaded(&render(&lib)));
+        lib.0 = Arc::new(egui::ColorImage::filled([64, 64], PAPER));
+        assert!(uploaded(&render(&lib)));
+        lib.0 = Arc::new(egui::ColorImage::filled([32, 64], INK));
+        let portrait = render(&lib);
+        let shape = art(&portrait);
+        assert_eq!(shape.rect.size(), Vec2::new(77.5, 155.));
+        assert_eq!(shape.rect.center(), image.rect.center());
+    }
+
+    #[test]
+    fn manage_click_does_not_launch_filtered_tile() {
+        let (launcher, q) = click_filtered(&[egui::pos2(132., 169.)]);
+        assert!(q.0.is_empty(), "manage must not launch: {:?}", q.0);
+        assert_eq!(launcher.expanded.as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn tile_and_menu_clicks_send_distinct_filtered_actions() {
+        let (_, q) = click_filtered(&[egui::pos2(90., 210.)]);
+        assert_eq!(q.0, vec![QueueEvent::Launch("b".into())]);
+        let (_, q) = click_filtered(&[egui::pos2(132., 169.), egui::pos2(110., 413.)]);
+        assert_eq!(q.0, vec![QueueEvent::BuildSettings("b".into())]);
+    }
+
+    fn click_filtered(positions: &[egui::Pos2]) -> (Launcher, Recorder) {
+        let ctx = Context::default();
+        let mut launcher = Launcher {
+            search: "b".into(),
+            ..Default::default()
+        };
+        let mut q = Recorder::default();
+        let mut render = |events| {
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(1280., 800.),
+                )),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run_ui(raw, |ui| launcher.show(ui, &Two, &mut q));
+        };
+        render(vec![]);
+        for &pos in positions {
+            render(vec![]);
+            for pressed in [true, false] {
+                render(vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: Default::default(),
+                    },
+                ]);
+            }
+        }
+        (launcher, q)
+    }
+
+    #[test]
+    fn phone_balances_title_instead_of_orphaning_sequel_number() {
+        struct Puyo;
+        impl LibrarySource for Puyo {
+            fn entries(&self) -> Vec<Entry> {
+                vec![Entry {
+                    id: "puyo".into(),
+                    title: "Puyo Puyo™ Tetris® 2".into(),
+                    detail: String::new(),
+                }]
+            }
+        }
+        let ctx = Context::default();
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                Vec2::new(360., 800.),
+            )),
+            ..Default::default()
+        };
+        let out = ctx.run_ui(raw, |ui| {
+            Launcher::default().show(ui, &Puyo, &mut Recorder::default())
+        });
+        let title = out
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text().starts_with("Puyo") => Some(&t.galley),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(title.text(), "Puyo Puyo™\nTetris® 2");
+    }
+
+    #[test]
+    fn new_build_and_escape_restore_filtered_library() {
+        let ctx = Context::default();
+        let mut launcher = Launcher {
+            search: "b".into(),
+            view: LibraryView::Details,
+            expanded: Some("b".into()),
+            ..Default::default()
+        };
+        let mut q = Recorder::default();
+        let mut draw = |events| {
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(390., 844.),
+                )),
+                events,
+                ..Default::default()
+            };
+            ctx.run_ui(raw, |ui| launcher.show(ui, &Two, &mut q))
+                .shapes
+                .into_iter()
+                .filter_map(|s| match s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        draw(vec![]);
+        draw(vec![key(Key::PageUp)]);
+        assert!(draw(vec![]).contains(&"Choose a source".to_string()));
+        egui::Popup::open_id(&ctx, egui::Id::new("settings-choice"));
+        assert!(draw(vec![key(Key::Escape)]).contains(&"Choose a source".to_string()));
+        egui::Popup::close_all(&ctx);
+        draw(vec![key(Key::Escape)]);
+        assert!(draw(vec![]).contains(&"Mods".to_string()));
+        assert_eq!(launcher.view, LibraryView::Details);
+        assert_eq!(launcher.search, "b");
+        assert_eq!(launcher.expanded.as_deref(), Some("b"));
+        assert!(q.0.is_empty());
+    }
+
+    #[test]
+    fn keyboard_can_pick_source_without_launching_a_game() {
+        let ctx = Context::default();
+        let mut launcher = Launcher {
+            selected: 1,
+            ..Default::default()
+        };
+        let mut q = Recorder::default();
+        let mut draw = |events| {
+            let raw = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            ctx.run_ui(raw, |ui| launcher.show(ui, &Two, &mut q))
+                .shapes
+                .into_iter()
+                .filter_map(|s| match s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        draw(vec![]);
+        draw(vec![key(Key::PageUp)]);
+        draw(vec![]);
+        draw(vec![key(Key::Enter)]);
+        assert!(draw(vec![]).contains(&"File path".to_string()));
+        draw(vec![egui::Event::Text("Cargo.toml".into())]);
+        draw(vec![key(Key::Enter)]);
+        assert!(draw(vec![]).contains(&"Source system".to_string()));
+        draw(vec![key(Key::Escape)]);
+        draw(vec![]);
+        assert!(launcher.source.is_none());
+        assert_eq!(launcher.selected, 1);
+        assert!(q.0.is_empty());
+    }
+
+    #[test]
+    fn default_view_is_grid() {
+        assert_eq!(Launcher::default().view, LibraryView::Grid);
+    }
+
+    #[test]
+    fn empty_state_renders_wide_and_narrow() {
+        for w in [900.0, 360.0] {
+            let mut q = Recorder::default();
+            assert!(frame(&mut Launcher::default(), &(), w, &mut q, vec![]) > 0);
+        }
+    }
+
+    fn key(k: Key) -> egui::Event {
+        egui::Event::Key {
+            key: k,
+            physical_key: Some(k),
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        }
+    }
+
+    #[test]
+    fn filtered_actions_and_launch_target_the_same_game() {
+        let mut l = Launcher {
+            selected: 1,
+            search: "b".into(),
+            ..Default::default()
+        };
+        let mut q = Recorder::default();
+        for (index, expected) in [
+            QueueEvent::Mods("b".into()),
+            QueueEvent::BuildSettings("b".into()),
+            QueueEvent::Runtime("b".into()),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            frame(&mut l, &Two, 900., &mut q, vec![key(Key::X)]);
+            assert_eq!(l.expanded.as_deref(), Some("b"));
+            assert!(q.0.is_empty());
+            for _ in 0..index {
+                frame(&mut l, &Two, 900., &mut q, vec![key(Key::ArrowRight)]);
+            }
+            frame(&mut l, &Two, 900., &mut q, vec![key(Key::Enter)]);
+            assert_eq!(q.0, vec![expected]);
+            q.0.clear();
+        }
+        frame(&mut l, &Two, 900., &mut q, vec![key(Key::X)]);
+        frame(&mut l, &Two, 900., &mut q, vec![key(Key::Escape)]);
+        assert!(l.expanded.is_none());
+        frame(&mut l, &Two, 900., &mut q, vec![key(Key::Enter)]);
+        assert_eq!(q.0, vec![QueueEvent::Launch("b".into())]);
+    }
+
+    #[test]
+    fn arrow_moves_focus_and_enter_launches() {
+        let mut l = Launcher::default();
+        let mut q = Recorder::default();
+        frame(
+            &mut l,
+            &Two,
+            900.0,
+            &mut q,
+            vec![key(Key::ArrowRight), key(Key::Enter)],
+        );
+        assert_eq!(l.selected, 1);
+        assert_eq!(q.0, vec![QueueEvent::Launch("b".into())]);
+    }
+
+    #[test]
+    fn all_views_render() {
+        for v in LibraryView::ALL {
+            let mut l = Launcher {
+                view: v,
+                ..Default::default()
+            };
+            assert!(frame(&mut l, &Two, 700.0, &mut Recorder::default(), vec![]) > 0);
+        }
+    }
+}

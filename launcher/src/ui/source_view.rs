@@ -1,0 +1,701 @@
+//! Source step of the new-build wizard. Selection is read-only: no import or launch.
+use super::*;
+use crate::{inspect_source, SourceInspection, SOURCE_GUESTS};
+use egui::{pos2, vec2, Align2, Rect, Stroke, Ui};
+use std::path::PathBuf;
+
+const BG: Color32 = Color32::from_rgb(238, 240, 244);
+const ERROR: Color32 = Color32::from_rgb(198, 40, 40);
+const STEPS: [&str; 6] = [
+    "Source",
+    "Settings",
+    "Resources",
+    "Review",
+    "Build",
+    "Result",
+];
+
+#[derive(Default)]
+pub(super) struct SourceView {
+    selection: Option<(PathBuf, SourceInspection)>,
+    manual: Option<&'static str>,
+    picker: Option<Kind>,
+    input: String,
+    focus_input: bool,
+    focused_once: bool,
+    checked: bool,
+    error: Option<String>,
+    /// Step 2, once Continue checked the source: the view, or why relift's
+    /// settings could not be read.
+    settings: Option<Result<super::settings_view::SettingsView, String>>,
+    /// The relift binary that describes the settings (`--cli`).
+    pub(super) relift: Option<PathBuf>,
+    /// Where Continue creates the project folder (`--library`, or the
+    /// platform default).
+    pub(super) library: Option<PathBuf>,
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    File,
+    Folder,
+}
+
+impl SourceView {
+    fn select(&mut self, path: PathBuf) {
+        self.checked = false;
+        self.selection = None;
+        self.manual = None;
+        self.error = None;
+        if let Some(kind) = self.picker {
+            if matches!(kind, Kind::File) && path.is_dir() {
+                self.error = Some("This is a folder. Choose a file instead.".into());
+                return;
+            }
+            if matches!(kind, Kind::Folder) && path.is_file() {
+                self.error = Some("This is a file. Choose a folder instead.".into());
+                return;
+            }
+        }
+        match inspect_source(&path) {
+            Ok(info) => {
+                self.selection = Some((path, info));
+                self.picker = None;
+            }
+            Err(e) => self.error = Some(format!("Cannot read source: {e}")),
+        }
+    }
+
+    pub(super) fn show(&mut self, ui: &mut Ui, body: Rect) {
+        let dropped = ui.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|d| d.path.clone())
+                .collect::<Vec<_>>()
+        });
+        if !dropped.is_empty() {
+            *self = Self {
+                relift: self.relift.take(),
+                library: self.library.take(),
+                ..Self::default()
+            };
+            match dropped.as_slice() {
+                [Some(path)] => self.select(path.clone()),
+                _ => self.error = Some("Drop one file or folder from this device.".into()),
+            }
+        }
+        let phone = body.width() <= 730.;
+        let p = ui.painter().clone();
+        let head = body.top() + 55.;
+        let foot = (body.bottom() - 74.).max(head);
+        p.text(
+            pos2(body.left() + 16., head - 27.),
+            Align2::LEFT_CENTER,
+            "New build",
+            bold(14.),
+            MUT,
+        );
+        p.text(
+            pos2(body.right() - 16., head - 27.),
+            Align2::RIGHT_CENTER,
+            if self.settings.is_some() {
+                "Step 2 of 6"
+            } else {
+                "Step 1 of 6"
+            },
+            egui::FontId::proportional(13.),
+            MUT,
+        );
+        p.hline(body.x_range(), head, Stroke::new(1., SOFT));
+        p.hline(body.x_range(), foot, Stroke::new(1., SOFT));
+        let mid = Rect::from_min_max(pos2(body.left(), head + 1.), pos2(body.right(), foot));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(mid), |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("source-step")
+                .show(ui, |ui| {
+                    let origin = ui.cursor().min;
+                    let width = ui.available_width();
+                    let nav_size = if phone {
+                        vec2(width, 62.)
+                    } else {
+                        vec2(217., mid.height().max(365.))
+                    };
+                    steps(
+                        ui,
+                        Rect::from_min_size(origin, nav_size),
+                        phone,
+                        usize::from(self.settings.is_some()),
+                    );
+                    let inset = if phone {
+                        14.
+                    } else {
+                        (width * 0.05).clamp(24., 64.)
+                    };
+                    let offset = if phone {
+                        vec2(inset, nav_size.y + 20.)
+                    } else {
+                        vec2(nav_size.x + inset, 40.)
+                    };
+                    let area = Rect::from_min_size(
+                        origin + offset,
+                        vec2((width - offset.x - inset).max(1.), 0.),
+                    );
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+                        ui.spacing_mut().item_spacing.y = 8.;
+                        if let Some(settings) = &mut self.settings {
+                            super::settings_view::show(ui, phone, settings);
+                            ui.add_space(18.);
+                            return;
+                        }
+                        ui.label(RichText::new("Choose a source").font(bold(if phone {
+                            24.
+                        } else {
+                            28.
+                        })));
+                        ui.label(
+                            RichText::new(
+                                "Start with a ROM, an executable or an extracted folder.",
+                            )
+                            .color(MUT),
+                        );
+                        ui.add_space(16.);
+                        if self.selection.is_some() {
+                            self.details(ui, phone);
+                        } else if let Some(kind) = self.picker {
+                            self.path_entry(ui, kind);
+                        } else {
+                            self.drop_zone(ui, phone);
+                        }
+                        if let Some(error) = &self.error {
+                            ui.label(RichText::new(error).color(ERROR));
+                        }
+                        ui.add_space(18.);
+                    });
+                });
+        });
+        let y = foot + 37.;
+        let w = if phone { 70. } else { 100. };
+        let x = body.left() + if phone { 14. } else { 24. };
+        let back = Rect::from_center_size(pos2(x + w / 2., y), vec2(w, 44.));
+        let reset = Rect::from_center_size(pos2(back.right() + 54., y), vec2(96., 44.));
+        p.rect_stroke(back, 8, Stroke::new(1., LINE), egui::StrokeKind::Inside);
+        p.text(
+            back.center(),
+            Align2::CENTER_CENTER,
+            "Back",
+            bold(14.),
+            if self.picker.is_some() || self.settings.is_some() {
+                INK
+            } else {
+                LINE
+            },
+        );
+        if self.settings.is_some() && button(ui, back, "Back") {
+            // Back to Source: the selection and manual system are kept.
+            self.settings = None;
+        } else if self.picker.is_some() && button(ui, back, "Back") {
+            *self = Self::default();
+        }
+        p.text(
+            reset.center(),
+            Align2::CENTER_CENTER,
+            "Start over",
+            bold(14.),
+            ACCENT,
+        );
+        if button(ui, reset, "Start over") {
+            *self = Self {
+                relift: self.relift.take(),
+                library: self.library.take(),
+                ..Self::default()
+            };
+        }
+        let next = Rect::from_center_size(
+            pos2(body.right() - if phone { 60. } else { 74. }, y),
+            vec2(if phone { 92. } else { 100. }, 44.),
+        );
+        let ready = self.settings.is_none()
+            && self
+                .selection
+                .as_ref()
+                .is_some_and(|(_, info)| info.selected(self.manual).is_some());
+        if ready && button(ui, next, "Continue") {
+            // Recheck the input without writing a project or starting a job.
+            if let Some((path, previous)) = self.selection.take() {
+                let manual = self.manual;
+                self.select(path);
+                if let Some((_, current)) = &self.selection {
+                    if previous.detected == current.detected
+                        && previous.evidence == current.evidence
+                        && previous.is_project == current.is_project
+                    {
+                        self.manual = manual;
+                        self.checked = true;
+                        let (path, info) = self.selection.as_ref().expect("selected");
+                        match super::settings_view::open_step(
+                            self.relift.as_deref(),
+                            self.library.as_deref(),
+                            path,
+                            info,
+                            info.selected(self.manual),
+                        ) {
+                            Ok(view) => self.settings = Some(Ok(view)),
+                            // No title or no library: stay on Source and say why.
+                            Err(super::settings_view::StepError::Source(e)) => self.error = Some(e),
+                            Err(super::settings_view::StepError::Settings(e)) => {
+                                self.settings = Some(Err(e))
+                            }
+                        }
+                    } else {
+                        self.error = Some("Source changed. Review the new detection.".into());
+                    }
+                }
+            }
+        }
+        p.rect_filled(
+            next,
+            8,
+            if ready {
+                ACCENT
+            } else {
+                Color32::from_rgb(159, 183, 233)
+            },
+        );
+        p.text(
+            next.center(),
+            Align2::CENTER_CENTER,
+            "Continue",
+            bold(14.),
+            PAPER,
+        );
+    }
+
+    fn drop_zone(&mut self, ui: &mut Ui, phone: bool) {
+        let gap = if phone { 8. } else { 20. };
+        let margin = if phone { 14 } else { 25 };
+        let frame = egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.spacing_mut().item_spacing = Vec2::splat(gap);
+            ui.horizontal_wrapped(|ui| {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 4.;
+                    ui.label(RichText::new("Select a file or folder").font(bold(15.)));
+                    ui.label(
+                        RichText::new("Your source stays in place.")
+                            .small()
+                            .color(MUT),
+                    );
+                });
+                for (kind, label) in [
+                    (Kind::File, "Choose file…"),
+                    (Kind::Folder, "Choose folder…"),
+                ] {
+                    let focus = !self.focused_once && matches!(kind, Kind::File);
+                    self.focused_once = true;
+                    if action(ui, label, matches!(kind, Kind::File), focus) {
+                        self.error = None;
+                        self.picker = Some(kind);
+                        self.focus_input = true;
+                    }
+                }
+            });
+        });
+        let r = frame.response.rect;
+        let color = if ui.input(|i| !i.raw.hovered_files.is_empty()) {
+            ACCENT
+        } else {
+            LINE
+        };
+        let mut outline = Vec::new();
+        egui::epaint::tessellator::path::rounded_rectangle(&mut outline, r, 10.0.into());
+        outline.push(outline[0]);
+        ui.painter().extend(egui::Shape::dashed_line(
+            &outline,
+            Stroke::new(1.5, color),
+            5.,
+            4.,
+        ));
+    }
+
+    fn path_entry(&mut self, ui: &mut Ui, kind: Kind) {
+        let label = match kind {
+            Kind::File => "File path",
+            Kind::Folder => "Folder path",
+        };
+        ui.label(RichText::new(label).font(bold(15.)));
+        let edit = ui.add(
+            egui::TextEdit::singleline(&mut self.input)
+                .id_salt("source-path")
+                .min_size(vec2(0., 44.))
+                .vertical_align(Align::Center)
+                .desired_width(f32::INFINITY)
+                .hint_text("Type a path or drop a file or folder"),
+        );
+        if std::mem::take(&mut self.focus_input) {
+            edit.request_focus();
+        }
+        if edit.changed() {
+            self.error = None;
+        }
+        if action(ui, "Select", true, false)
+            || (edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)))
+        {
+            self.select(PathBuf::from(&self.input));
+        }
+    }
+
+    fn details(&mut self, ui: &mut Ui, phone: bool) {
+        let Some((path, info)) = &self.selection else {
+            return;
+        };
+        let mut change = false;
+        egui::Frame::new()
+            .fill(BG)
+            .corner_radius(9)
+            .inner_margin(16)
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal_top(|ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width((ui.available_width() - 96.).max(40.));
+                        ui.label(
+                            RichText::new(
+                                path.file_name()
+                                    .unwrap_or(path.as_os_str())
+                                    .to_string_lossy(),
+                            )
+                            .font(bold(15.)),
+                        );
+                        ui.label(RichText::new(&info.evidence).small().color(MUT));
+                    });
+                    change = ui.link("Change…").clicked();
+                });
+            });
+        if !info.is_project {
+            ui.add_space(4.);
+            ui.label(RichText::new("Source system").font(bold(15.)));
+            let detected = info.detected.map_or_else(
+                || "Could not identify this source.".to_owned(),
+                |s| format!("Detected: {}", guest_name(s)),
+            );
+            ui.label(RichText::new(detected).small().color(MUT));
+            egui::ComboBox::from_id_salt("source-system")
+                .width(if phone { ui.available_width() } else { 240. })
+                .selected_text(
+                    info.selected(self.manual)
+                        .map_or("Choose a system", guest_name),
+                )
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.manual, None, "Automatic");
+                    for &guest in SOURCE_GUESTS {
+                        ui.selectable_value(&mut self.manual, Some(guest), guest_name(guest));
+                    }
+                });
+        }
+        ui.collapsing("Source details", |ui| {
+            ui.monospace(path.display().to_string());
+        });
+        if change {
+            *self = Self::default();
+        }
+    }
+}
+
+fn guest_name(id: &str) -> &str {
+    match id {
+        "switch" => "Nintendo Switch",
+        "linux" => "Linux",
+        "macos" => "macOS",
+        "windows" => "Windows",
+        "gb" => "Game Boy",
+        "gba" => "Game Boy Advance",
+        "nds" => "Nintendo DS",
+        "n64" => "Nintendo 64",
+        "sms" => "Master System",
+        _ => id,
+    }
+}
+
+fn action(ui: &mut Ui, label: &str, primary: bool, focus: bool) -> bool {
+    let text = RichText::new(label)
+        .font(bold(14.))
+        .color(if primary { PAPER } else { INK });
+    let mut b = egui::Button::new(text).min_size(vec2(0., 44.));
+    if primary {
+        b = b.fill(ACCENT).stroke(Stroke::NONE);
+    }
+    let response = ui.add(b);
+    if focus {
+        response.request_focus();
+    }
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            response.rect.expand(2.),
+            8,
+            Stroke::new(2., ACCENT),
+            egui::StrokeKind::Outside,
+        );
+    }
+    response.clicked()
+}
+
+fn steps(ui: &Ui, rect: Rect, phone: bool, active: usize) {
+    let p = ui.painter();
+    p.rect_filled(rect, 0, Color32::from_rgb(247, 248, 250));
+    if !phone {
+        p.vline(rect.right(), rect.y_range(), Stroke::new(1., SOFT));
+    }
+    for (i, name) in STEPS.iter().enumerate() {
+        let r = if phone {
+            // One compact row of six, as in builder-26's phone view.
+            let w = (rect.width() - 12.) / STEPS.len() as f32;
+            Rect::from_min_size(rect.min + vec2(6. + i as f32 * w, 6.), vec2(w - 2., 50.))
+        } else {
+            Rect::from_min_size(rect.min + vec2(15., 30. + i as f32 * 54.), vec2(186., 46.))
+        };
+        let c = if phone {
+            r.center_top() + vec2(0., 15.)
+        } else {
+            r.left_center() + vec2(27., 0.)
+        };
+        if i == active {
+            p.rect_filled(r, 8, Color32::from_rgb(225, 232, 250));
+            p.circle_filled(c, if phone { 11. } else { 13. }, ACCENT);
+        } else {
+            p.circle_stroke(c, if phone { 11. } else { 13. }, Stroke::new(1., SOFT));
+        }
+        let muted = Color32::from_rgb(143, 146, 151);
+        p.text(
+            c,
+            Align2::CENTER_CENTER,
+            i + 1,
+            egui::FontId::proportional(if phone { 11. } else { 13. }),
+            if i == active { PAPER } else { muted },
+        );
+        let (at, align) = if phone {
+            (c + vec2(0., 22.), Align2::CENTER_CENTER)
+        } else {
+            (c + vec2(25., 0.), Align2::LEFT_CENTER)
+        };
+        p.text(
+            at,
+            align,
+            name,
+            bold(if phone { 10. } else { 14. }),
+            if i == active { ACCENT } else { muted },
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::queue::Recorder;
+
+    #[test]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    fn identified_source_enables_continue() {
+        let ctx = Context::default();
+        let mut launcher = Launcher {
+            source: Some(Default::default()),
+            ..Default::default()
+        };
+        let mut draw = |files| {
+            let raw = egui::RawInput {
+                dropped_files: files,
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(960., 640.))),
+                ..Default::default()
+            };
+            ctx.run_ui(raw, |ui| launcher.show(ui, &(), &mut Recorder::default())).shapes.into_iter().any(|s| matches!(s.shape, egui::Shape::Rect(r) if r.rect.contains(pos2(886.,603.)) && r.fill==ACCENT))
+        };
+        assert!(!draw(vec![]));
+        draw(vec![egui::DroppedFile {
+            path: Some(std::env::current_exe().unwrap()),
+            ..Default::default()
+        }]);
+        assert!(draw(vec![]));
+    }
+
+    #[test]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[ignore = "set RELIFT_GBC to a real .gbc dump and RELIFT_BINARY to relift"]
+    fn continue_opens_settings_and_back_keeps_the_source() {
+        let ctx = Context::default();
+        let lib = std::env::temp_dir().join(format!("nav-lib-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&lib);
+        let mut launcher = Launcher {
+            source: Some(Default::default()),
+            library_root: Some(lib.clone()),
+            relift: Some(
+                std::env::var_os("RELIFT_BINARY")
+                    .expect("RELIFT_BINARY")
+                    .into(),
+            ),
+            ..Default::default()
+        };
+        let exe = std::path::PathBuf::from(std::env::var_os("RELIFT_GBC").expect("RELIFT_GBC"));
+        let name = exe.file_name().unwrap().to_string_lossy().into_owned();
+        let mut frame = |files: Vec<egui::DroppedFile>, events: Vec<egui::Event>| {
+            let raw = egui::RawInput {
+                dropped_files: files,
+                events,
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(960., 640.))),
+                ..Default::default()
+            };
+            ctx.run_ui(raw, |ui| launcher.show(ui, &(), &mut Recorder::default()))
+                .shapes
+                .into_iter()
+                .filter_map(|s| match s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let click = |at: egui::Pos2| {
+            let press = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            vec![egui::Event::PointerMoved(at), press(true), press(false)]
+        };
+        frame(vec![], vec![]);
+        frame(
+            vec![egui::DroppedFile {
+                path: Some(exe.clone()),
+                ..Default::default()
+            }],
+            vec![],
+        );
+        frame(vec![], vec![egui::Event::PointerMoved(pos2(886., 603.))]);
+        frame(vec![], click(pos2(886., 603.)));
+        let settings = frame(vec![], vec![]);
+        assert!(settings.contains("Build settings"), "{settings}");
+        assert!(settings.contains("Step 2 of 6"), "{settings}");
+        assert!(
+            settings.contains("Project folder") && settings.contains("Build type"),
+            "{settings}"
+        );
+        assert!(
+            !settings.contains("cache-dir") && !settings.contains("jobs"),
+            "{settings}"
+        );
+        frame(vec![], click(pos2(74., 603.)));
+        let source = frame(vec![], vec![]);
+        assert!(
+            source.contains("Choose a source") && source.contains(&name),
+            "{source}"
+        );
+        let made: Vec<_> = std::fs::read_dir(&lib).unwrap().flatten().collect();
+        assert_eq!(made.len(), 1, "one project folder");
+        assert!(made[0].path().join("relift.toml").is_file());
+        std::fs::remove_dir_all(&lib).unwrap();
+    }
+
+    #[test]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    fn continue_without_a_title_stays_on_source_with_an_error() {
+        let ctx = Context::default();
+        let lib = std::env::temp_dir().join(format!("nav-none-{}", std::process::id()));
+        let mut launcher = Launcher {
+            source: Some(Default::default()),
+            library_root: Some(lib.clone()),
+            ..Default::default()
+        };
+        let mut frame = |files: Vec<egui::DroppedFile>, events: Vec<egui::Event>| {
+            let raw = egui::RawInput {
+                dropped_files: files,
+                events,
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(960., 640.))),
+                ..Default::default()
+            };
+            ctx.run_ui(raw, |ui| launcher.show(ui, &(), &mut Recorder::default()))
+                .shapes
+                .into_iter()
+                .filter_map(|s| match s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let at = pos2(886., 603.);
+        let press = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        frame(vec![], vec![]);
+        frame(
+            vec![egui::DroppedFile {
+                path: Some(std::env::current_exe().unwrap()),
+                ..Default::default()
+            }],
+            vec![],
+        );
+        frame(vec![], vec![egui::Event::PointerMoved(at)]);
+        frame(
+            vec![],
+            vec![egui::Event::PointerMoved(at), press(true), press(false)],
+        );
+        let shown = frame(vec![], vec![]);
+        assert!(
+            shown.contains("Choose a source") && shown.contains("No title found"),
+            "{shown}"
+        );
+        assert!(!lib.exists(), "no folder without a title");
+    }
+
+    #[test]
+    fn source_drop_shows_real_evidence_and_replaces_stale_selection() {
+        let ctx = Context::default();
+        let mut launcher = Launcher {
+            source: Some(Default::default()),
+            ..Default::default()
+        };
+        let mut render = |paths: &[std::path::PathBuf]| {
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(960., 640.),
+                )),
+                dropped_files: paths
+                    .iter()
+                    .map(|path| egui::DroppedFile {
+                        path: Some(path.clone()),
+                        ..Default::default()
+                    })
+                    .collect(),
+                ..Default::default()
+            };
+            ctx.run_ui(raw, |ui| launcher.show(ui, &(), &mut Recorder::default()))
+                .shapes
+                .into_iter()
+                .filter_map(|s| match s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        let info = crate::inspect_source(&path).unwrap();
+        let empty = render(&[]);
+        assert!(empty.contains("Select a file or folder"));
+        render(std::slice::from_ref(&path));
+        let shown = render(&[]);
+        assert!(
+            shown.contains("Cargo.toml") && shown.contains(&info.evidence),
+            "{shown}"
+        );
+        render(&[path.clone(), path.clone()]);
+        let error = render(&[]);
+        assert!(error.contains("Drop one file or folder") && !error.contains(&info.evidence));
+        render(&[path.join("missing")]);
+        assert!(render(&[]).contains("Cannot read source"));
+    }
+}
