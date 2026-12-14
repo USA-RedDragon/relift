@@ -615,7 +615,7 @@ void nvn_vk_op_times_report(double frames);
 int nvn_counters_pending_report(uint64_t guest, uint32_t *type, int32_t *slots);
 /**
  * @brief The value word at guest as the reports not yet written by their completions leave it: 1 with *value when the
- * last of them in stream order writes a value known now (a timestamp counter's 0, an invalid counter's 0, or a counter
+ * last of them in stream order writes a value known now (an immediate, a timestamp or invalid counter's 0, or a counter
  * reset in the same batch with no draw counted since), -1 when one writes a value only the device knows (or covers the
  * word in part), 0 when none writes it.
  */
@@ -1773,6 +1773,7 @@ void nvn_view_settle_target(uint32_t generation, const uint8_t view[NVN_VIEW_BYT
     X(NVN_CMD_EVALUATE_DLSS, nvnCommandBufferEvaluateDlss) \
     X(NVN_CMD_FENCE_SYNC, nvnCommandBufferFenceSync) \
     X(NVN_CMD_REPORT_COUNTER, nvnCommandBufferReportCounter) \
+    X(NVN_CMD_REPORT_VALUE, nvnCommandBufferReportValue) \
     X(NVN_CMD_PUSH_COMPUTE_CONSTANTS, nvnCommandBufferPushComputeConstants) \
     X(NVN_CMD_PUSH_GRAPHICS_CONSTANTS, nvnCommandBufferPushGraphicsConstants) \
     X(NVN_CMD_RESET_COUNTER, nvnCommandBufferResetCounter) \
