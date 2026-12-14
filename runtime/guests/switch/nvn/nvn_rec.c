@@ -1625,7 +1625,8 @@ enum {
     X_MESH_IND,
     X_MESH_IND_COUNT,
     X_MARKER,
-    X_CHECKPOINT
+    X_CHECKPOINT,
+    X_XFB_BYTE_COUNT
 };
 
 /** @brief VkConditionalRenderingBeginInfoEXT. */
@@ -1873,6 +1874,29 @@ static void t_end_xfb(VkCommandBuffer cb, uint32_t first, uint32_t n, const VkBu
     if (!w)
         { R.end_xfb(cb, first, n, b, o); return; }
     give(X_END_XFB, x_end_xfb, w, e_xfb(w, cb, first, n, (const void *const[3]){ b, o, NULL }));
+}
+typedef struct {
+    VkCommandBuffer cb;
+    VkBuffer buf;
+    VkDeviceSize off;
+    uint32_t instances, first_instance, counter_off, stride;
+} A_bytecount;
+static void x_draw_indirect_byte_count(const void *p)
+{
+    const A_bytecount *a = p;
+    run_hash(X_XFB_BYTE_COUNT, a, sizeof *a);
+    R.draw_indirect_byte_count(a->cb, a->instances, a->first_instance, a->buf, a->off, a->counter_off, a->stride);
+}
+static void t_draw_indirect_byte_count(VkCommandBuffer cb, uint32_t instances, uint32_t first_instance, VkBuffer buf,
+                                       VkDeviceSize off, uint32_t counter_off, uint32_t stride)
+{
+    A_bytecount *a = take(cb, sizeof *a, true);
+    if (!a)
+        { R.draw_indirect_byte_count(cb, instances, first_instance, buf, off, counter_off, stride); return; }
+    memset(a, 0, sizeof *a);
+    a->cb = cb, a->buf = buf, a->off = off, a->instances = instances, a->first_instance = first_instance;
+    a->counter_off = counter_off, a->stride = stride;
+    give(X_XFB_BYTE_COUNT, x_draw_indirect_byte_count, a, sizeof *a);
 }
 
 /** @brief vkCmdWriteBufferMarkerAMD (GPU breadcrumbs, nvn_crumb.c). */

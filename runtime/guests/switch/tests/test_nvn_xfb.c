@@ -226,3 +226,30 @@ TEST(nvn_xfb_binds_are_kept_until_a_draw_reads_them)
     CHECK_EQ(nvn_draw_cmd(&r, &z), RL_OK);
     CHECK_EQ(st.xfb.size[2], 0u);
 }
+
+/**
+ * DrawTransformFeedback's vertex count is the byte count of control word 1 over the stride in word 0. A Begin that
+ * wrote word 0 on the device (the shadow stride, in stream order) leaves the CPU's copy stale, so the replay keeps the
+ * value it sent per control buffer: a draw whose control buffer has one needs no wait to learn the stride.
+ */
+TEST(nvn_xfb_remembers_the_stride_each_begin_wrote_to_its_control_buffer)
+{
+    uint32_t s = 7;
+    CHECK(!nvn_xfb_stride_known(0x40000, &s));
+    CHECK_EQ(s, 7u);
+    nvn_xfb_stride_note(0x40000, 32);
+    nvn_xfb_stride_note(0x50000, 48);
+    CHECK(nvn_xfb_stride_known(0x40000, &s));
+    CHECK_EQ(s, 32u);
+    CHECK(nvn_xfb_stride_known(0x50000, &s));
+    CHECK_EQ(s, 48u);
+    CHECK(!nvn_xfb_stride_known(0x60000, &s));
+    nvn_xfb_stride_note(0x40000, 16);
+    CHECK(nvn_xfb_stride_known(0x40000, &s));
+    CHECK_EQ(s, 16u);
+    /* a stride of 0 is no stride: the draw stops on it, so it is left to the CPU path */
+    nvn_xfb_stride_note(0x40000, 0);
+    CHECK(!nvn_xfb_stride_known(0x40000, &s));
+    nvn_xfb_stride_forget_all();
+    CHECK(!nvn_xfb_stride_known(0x50000, &s));
+}

@@ -352,9 +352,10 @@ typedef struct staging {
     X(draw_mesh_indirect_count, (VkCommandBuffer, VkBuffer, VkDeviceSize, VkBuffer, VkDeviceSize, uint32_t, uint32_t)) \
     X(bind_xfb, (VkCommandBuffer, uint32_t, uint32_t, const VkBuffer *, const VkDeviceSize *, const VkDeviceSize *))   \
     X(begin_xfb, (VkCommandBuffer, uint32_t, uint32_t, const VkBuffer *, const VkDeviceSize *))                        \
-    X(end_xfb, (VkCommandBuffer, uint32_t, uint32_t, const VkBuffer *, const VkDeviceSize *))                          \
-    X(write_marker, (VkCommandBuffer, uint32_t, VkBuffer, VkDeviceSize, uint32_t))                                     \
-    X(set_checkpoint, (VkCommandBuffer, const void *))
+    X(end_xfb, (VkCommandBuffer, uint32_t, uint32_t, const VkBuffer *, const VkDeviceSize *)) \
+    X(write_marker, (VkCommandBuffer, uint32_t, VkBuffer, VkDeviceSize, uint32_t))            \
+    X(set_checkpoint, (VkCommandBuffer, const void *))                                        \
+    X(draw_indirect_byte_count, (VkCommandBuffer, uint32_t, uint32_t, VkBuffer, VkDeviceSize, uint32_t, uint32_t))
 /** @brief A struct field of an NVN_EXT_CMDS entry. */
 #define NVN_EXT_CMD_FIELD(name, params) void(*name) params;
 
@@ -472,6 +473,8 @@ typedef struct nvn_vkdev {
     uint32_t max_vertex_output_components;
     /** @brief VK_EXT_transform_feedback's transformFeedback is on, with its commands (nvn_xfb.c). */
     bool transform_feedback;
+    /** @brief vkCmdDrawIndirectByteCountEXT is loaded (the device computes a DrawTransformFeedback's count). */
+    bool xfb_byte_count;
     /** @brief The extension commands (NVN_EXT_CMDS); NULL when not loaded. */
     NVN_EXT_CMDS(NVN_EXT_CMD_FIELD)
     /** @brief VK_EXT_external_memory_host is on, with its pointer alignment. */
@@ -883,6 +886,18 @@ typedef struct nvn_gfx {
         uint64_t addr[NVN_XFB_BUFFERS], size[NVN_XFB_BUFFERS];
         bool on;
         uint32_t stride0;
+        /**
+         * @brief A DrawTransformFeedback whose vertex count the device computes (vkCmdDrawIndirectByteCountEXT over
+         * word 1 of the control buffer, in buf at off, by stride), set by nvn_xfb.c's draw_auto for the next draw
+         * and cleared by it.
+         */
+        struct {
+            bool on;
+            VkBuffer buf;
+            VkDeviceSize off;
+            uint32_t stride;
+            uint64_t w0, w1;
+        } bc;
         staging counters;
         /** @brief The memory path's records (host-visible, with a device address) and their address. */
         staging scratch;
@@ -938,6 +953,15 @@ uint32_t nvn_state_packet(replay *r, const struct nvn_sched_item *items, uint32_
 int nvn_xfb_cmd(replay *r, const nvn_cmd *e);
 /** @brief Transform feedback count moves since the start: [0] waits for the work before (CPU), [1] on the device. */
 void nvn_xfb_moves(uint64_t out[2]);
+/**
+ * @brief The stride a Begin wrote to word 0 of the control buffer at guest address control, in stream order on the
+ * device (the CPU's copy of the word is stale until the batch runs): nvn_xfb_stride_note records it (0 forgets the
+ * buffer), nvn_xfb_stride_known gives it (false for a buffer with none), nvn_xfb_stride_forget_all drops them all.
+ * A DrawTransformFeedback whose control buffer has a known stride lets the device compute its vertex count.
+ */
+void nvn_xfb_stride_note(uint64_t control, uint32_t stride);
+bool nvn_xfb_stride_known(uint64_t control, uint32_t *stride);
+void nvn_xfb_stride_forget_all(void);
 /** @brief Logs nvn_xfb_moves per present since the last report, when there were any. */
 void nvn_xfb_report(double frames);
 /** @brief Binds x's buffers and begins transform feedback with the queue's counters (inside the draw's rendering). */
