@@ -29,6 +29,8 @@ pub enum SiteKind {
     /// A patched function entry (a replaced export or an entry hook): the host runs hook `arg` of the build's
     /// hook table, then the stub returns to the caller (replacement) or runs the displaced first word.
     Entry = 7,
+    /// A guest thread register move on hosts without a fixed TLS offset; `arg` is the word.
+    ThreadRegister = 8,
 }
 
 /// One trap site: offsets from the module base.

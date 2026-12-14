@@ -39,6 +39,9 @@ typedef struct rl_native_thread {
     uint32_t full;
     /** @brief Next thread in the registry the kick searches. */
     struct rl_native_thread *next;
+#if defined(__ANDROID__)
+    void *tp;
+#endif
 } rl_native_thread;
 
 /** @brief rl_native_thread.leave of a guest the preemption took out of guest code; its state is in the context. */
@@ -103,31 +106,65 @@ static int64_t tp_off(void)
     return rl_arm64_native_tp_off;
 }
 #elif NATIVE_HOST
-static __thread rl_native_thread *t_nt __attribute__((tls_model("initial-exec")));
+#if defined(__ANDROID__)
+/* Bionic rejects initial-exec TLS in dlopened libraries, and dynamic TLS can
+ * allocate in a signal handler. The kick registry is append-only: publish the
+ * immutable TP and link together, and always take the newest match (TP reuse).
+ * Assembly performs the same acquire lookup without touching the host ABI. */
+_Static_assert(offsetof(rl_native_thread, next) == 56, "nt next");
+_Static_assert(offsetof(rl_native_thread, tp) == 64, "nt tp");
+__attribute__((visibility("hidden"))) rl_native_thread *rl_arm64_native_threads;
+#define g_threads rl_arm64_native_threads
 
+static rl_native_thread *current_nt(void)
+{
+    void *tp = __builtin_thread_pointer();
+    for (rl_native_thread *nt = __atomic_load_n(&g_threads, __ATOMIC_ACQUIRE); nt; nt = nt->next)
+        if (nt->tp == tp)
+            return nt;
+    return NULL;
+}
+
+static int64_t tp_off(void) { return 0; }
+#else
+static __thread rl_native_thread *t_nt __attribute__((tls_model("initial-exec")));
 static rl_native_thread *g_threads;
 
-static rl_native_thread *thread_nt(void)
-{
-    if (!t_nt) {
-        rl_native_thread *nt = calloc(1, sizeof *nt);
-        if (!nt)
-            return NULL;
-#if defined(__linux__)
-        nt->tid = (int32_t)syscall(SYS_gettid);
-#endif
-        nt->next = __atomic_load_n(&g_threads, __ATOMIC_ACQUIRE);
-        while (!__atomic_compare_exchange_n(&g_threads, &nt->next, nt, true, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
-            ;
-        t_nt = nt;
-    }
-    return t_nt;
-}
+static rl_native_thread *current_nt(void) { return t_nt; }
 
 static int64_t tp_off(void)
 {
     rl_arm64_native_tp_off = (int64_t)((char *)&t_nt - (char *)__builtin_thread_pointer());
     return rl_arm64_native_tp_off;
+}
+#endif
+
+static rl_native_thread *thread_nt(void)
+{
+    rl_native_thread *nt = current_nt();
+#if defined(__ANDROID__)
+    int32_t tid = (int32_t)syscall(SYS_gettid);
+    if (nt && nt->tid != tid)
+        nt = NULL;
+#endif
+    if (!nt) {
+        nt = calloc(1, sizeof *nt);
+        if (!nt)
+            return NULL;
+#if defined(__ANDROID__)
+        nt->tp = __builtin_thread_pointer();
+        nt->tid = tid;
+#elif defined(__linux__)
+        nt->tid = (int32_t)syscall(SYS_gettid);
+#endif
+        nt->next = __atomic_load_n(&g_threads, __ATOMIC_ACQUIRE);
+        while (!__atomic_compare_exchange_n(&g_threads, &nt->next, nt, true, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+            ;
+#if !defined(__ANDROID__)
+        t_nt = nt;
+#endif
+    }
+    return nt;
 }
 #endif
 
@@ -247,6 +284,19 @@ uint64_t rl_arm64_native_trap_site(rl_ctx *c, uint64_t ret, rl_native_thread *nt
     case RL_NATIVE_CTR:
         set_x(c, s->arg, RL_CTR_EL0);
         return s->ret;
+    case RL_NATIVE_THREAD_REGISTER: {
+        uint32_t reg = s->arg & 31;
+        switch (s->arg & ~31u) {
+        case 0xd53bd040: set_x(c, reg, rl_mrs_tpidr_el0(c)); break;
+        case 0xd53bd060: set_x(c, reg, rl_mrs_tpidrro_el0(c)); break;
+        case 0xd51bd040: rl_msr_tpidr_el0(c, reg == 31 ? 0 : c->x[reg]); break;
+        default:
+            rl_undefined(c, rl_mem_base(), s->pc, s->arg);
+            nt->leave = RL_PENDING;
+            return 0;
+        }
+        return s->ret;
+    }
     case RL_NATIVE_ENTRY: {
         if (s->arg >= g_nhooks || !g_hooks[s->arg].fn) {
             rl_guest_fatal(c, "native", "entry hook %u at 0x%llx is not in the host call table (%u entries)", s->arg,
@@ -357,7 +407,7 @@ static void on_kick(int sig, siginfo_t *si, void *uv)
 {
     (void)sig;
     (void)si;
-    rl_native_thread *nt = t_nt;
+    rl_native_thread *nt = current_nt();
     mcontext_t *mc = &((ucontext_t *)uv)->uc_mcontext;
     if (!nt || !nt->c)
         return;
@@ -426,7 +476,7 @@ static struct sigaction g_old_sys;
  */
 static void on_sys(int sig, siginfo_t *si, void *uv)
 {
-    rl_native_thread *nt = t_nt;
+    rl_native_thread *nt = current_nt();
     mcontext_t *mc = &((ucontext_t *)uv)->uc_mcontext;
     uint64_t at = mc->pc - 4;
     if (!nt || !nt->c || !in_guest_code(at)) {
