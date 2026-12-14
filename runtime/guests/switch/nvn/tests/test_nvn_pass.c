@@ -668,6 +668,70 @@ TEST(nvn_clears_obey_the_render_enable)
     free(s);
 }
 
+static void workload_dispatch(fixture *f, bool write)
+{
+    nvn_vk_dispatch_reset();
+    nvn_vk_dispatch_buffer(f->a.storage, f->a.d.size, write);
+    CHECK(nvn_vk_begin_dispatch(&f->r));
+    nvn_vk_dispatched();
+    nvn_vk_call_note();
+    note('D');
+}
+
+static VkClearColorValue workload_color;
+
+static void workload_clear(VkCommandBuffer cb, uint32_t na, const VkClearAttachment *a, uint32_t nr, const VkClearRect *rr)
+{
+    (void)cb, (void)na, (void)nr, (void)rr;
+    workload_color = a->clearValue.color;
+    note('C');
+}
+
+/** @brief Compute writes a target, graphics clears it, then compute reads it. Neither priority nor the share of
+ * resources requested may change the clear data or either dependency compared with the stream without hints. */
+TEST(nvn_workload_hints_preserve_compute_graphics_dependencies_and_color)
+{
+    static fixture f;
+    float rgba[4] = { 0.25f, 0.5f, 0.75f, 1.f };
+    nvn_cmdset set = { .bytes = (uint8_t *)rgba, .nbytes = sizeof rgba };
+    nvn_cmd clear = { .op = NVN_CMD_CLEAR_COLOR, .x = { 0, 0, NVN_SNAP, 0xf } };
+    nvn_stats_reset(NULL, true);
+    for (unsigned i = 0; i < 3; i++) {
+        setup(&f);
+        f.r.s = &set;
+        f.a.aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+        f.a.storage = 0x100000;
+        f.a.d.size = 0x2000;
+        f.st.render_mode = NVN_RENDER_ALWAYS;
+        g.fns.f[VKG_vkCmdClearAttachments] = (void (*)(void))workload_clear;
+        memset(&workload_color, 0, sizeof workload_color);
+        nvn_cmd compute = { .op = NVN_CMD_SET_COMPUTE_WORKLOAD_PRIORITY, .x = { 0, i == 1 } };
+        nvn_cmd graphics = { .op = NVN_CMD_SET_GRAPHICS_WORKLOAD_PRIORITY, .x = { 0, i == 2 } };
+        nvn_cmd occupancy = { .op = NVN_CMD_SET_RESOURCE_OCCUPANCY };
+        float fraction = i == 1 ? 0.25f : 1.f;
+        memcpy(&occupancy.d[0], &fraction, sizeof fraction);
+        if (i)
+            CHECK_EQ(nvn_vk_cmd(&f.r, &compute), RL_OK);
+        workload_dispatch(&f, true);
+        if (i)
+            CHECK_EQ(nvn_vk_cmd(&f.r, &graphics), RL_OK);
+        CHECK(!strcmp(calls.order, "D"));
+        CHECK_EQ(nvn_vk_cmd(&f.r, &clear), RL_OK);
+        if (i)
+            CHECK_EQ(nvn_vk_cmd(&f.r, &occupancy), RL_OK);
+        CHECK(!strcmp(calls.order, "D|BC"));
+        workload_dispatch(&f, false);
+        CHECK(nvn_vk_begin(&f.r));
+        CHECK(!strcmp(calls.order, "D|BCE|D|"));
+        CHECK(!memcmp(&workload_color, rgba, sizeof rgba));
+        teardown(&f);
+    }
+    CHECK_EQ(nvn_stats_count(NVN_CMD_SET_COMPUTE_WORKLOAD_PRIORITY, NVN_STATS_OK), 2);
+    CHECK_EQ(nvn_stats_count(NVN_CMD_SET_GRAPHICS_WORKLOAD_PRIORITY, NVN_STATS_OK), 2);
+    CHECK_EQ(nvn_stats_count(NVN_CMD_SET_RESOURCE_OCCUPANCY, NVN_STATS_OK), 2);
+    nvn_stats_reset(NULL, false);
+}
+
 static unsigned g_blits;
 
 static VkResult fake_image(VkDevice d, const VkImageCreateInfo *ci, const VkAllocationCallbacks *a, VkImage *out)
