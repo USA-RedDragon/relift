@@ -41,6 +41,7 @@ relift-nds = { workspace = true }
 relift-nds-analyze = { workspace = true }
 relift-nds-formats = { workspace = true }
 relift-guest = { workspace = true }
+relift-native = { workspace = true }
 relift-host = { workspace = true }
 relift-info = { workspace = true }
 relift-input = { workspace = true }

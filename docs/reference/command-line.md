@@ -129,6 +129,11 @@ Options:
           
           [default: false]
 
+      --emit.exec <emit.exec>
+          what a Switch build carries to run the program's own A64 code: lifted (C lifted from it), or both (also its native patch table, program_native.c, for an arm64 host that runs the code as it is). native, without the lifted C, is not built yet and stops the build
+          
+          [default: lifted]
+
       --emit.trampoline[=<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
@@ -322,6 +327,11 @@ Options:
           
           [default: false]
 
+      --emit.exec <emit.exec>
+          what a Switch build carries to run the program's own A64 code: lifted (C lifted from it), or both (also its native patch table, program_native.c, for an arm64 host that runs the code as it is). native, without the lifted C, is not built yet and stops the build
+          
+          [default: lifted]
+
       --emit.trampoline[=<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
@@ -503,6 +513,11 @@ Options:
           
           [default: false]
 
+      --emit.exec <emit.exec>
+          what a Switch build carries to run the program's own A64 code: lifted (C lifted from it), or both (also its native patch table, program_native.c, for an arm64 host that runs the code as it is). native, without the lifted C, is not built yet and stops the build
+          
+          [default: lifted]
+
       --emit.trampoline[=<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
@@ -680,6 +695,11 @@ Options:
           on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
           
           [default: false]
+
+      --emit.exec <emit.exec>
+          what a Switch build carries to run the program's own A64 code: lifted (C lifted from it), or both (also its native patch table, program_native.c, for an arm64 host that runs the code as it is). native, without the lifted C, is not built yet and stops the build
+          
+          [default: lifted]
 
       --emit.trampoline[=<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
@@ -869,6 +889,11 @@ Options:
           
           [default: false]
 
+      --emit.exec <emit.exec>
+          what a Switch build carries to run the program's own A64 code: lifted (C lifted from it), or both (also its native patch table, program_native.c, for an arm64 host that runs the code as it is). native, without the lifted C, is not built yet and stops the build
+          
+          [default: lifted]
+
       --emit.trampoline[=<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
@@ -1044,6 +1069,11 @@ Options:
           on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
           
           [default: false]
+
+      --emit.exec <emit.exec>
+          what a Switch build carries to run the program's own A64 code: lifted (C lifted from it), or both (also its native patch table, program_native.c, for an arm64 host that runs the code as it is). native, without the lifted C, is not built yet and stops the build
+          
+          [default: lifted]
 
       --emit.trampoline[=<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
@@ -1246,6 +1276,11 @@ Options:
           
           [default: false]
 
+      --emit.exec <emit.exec>
+          what a Switch build carries to run the program's own A64 code: lifted (C lifted from it), or both (also its native patch table, program_native.c, for an arm64 host that runs the code as it is). native, without the lifted C, is not built yet and stops the build
+          
+          [default: lifted]
+
       --emit.trampoline[=<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
@@ -1422,6 +1457,11 @@ Options:
           
           [default: false]
 
+      --emit.exec <emit.exec>
+          what a Switch build carries to run the program's own A64 code: lifted (C lifted from it), or both (also its native patch table, program_native.c, for an arm64 host that runs the code as it is). native, without the lifted C, is not built yet and stops the build
+          
+          [default: lifted]
+
       --emit.trampoline[=<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
@@ -1597,6 +1637,11 @@ Options:
           on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
           
           [default: false]
+
+      --emit.exec <emit.exec>
+          what a Switch build carries to run the program's own A64 code: lifted (C lifted from it), or both (also its native patch table, program_native.c, for an arm64 host that runs the code as it is). native, without the lifted C, is not built yet and stops the build
+          
+          [default: lifted]
 
       --emit.trampoline[=<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
@@ -1782,6 +1827,11 @@ Options:
           
           [default: false]
 
+      --emit.exec <emit.exec>
+          what a Switch build carries to run the program's own A64 code: lifted (C lifted from it), or both (also its native patch table, program_native.c, for an arm64 host that runs the code as it is). native, without the lifted C, is not built yet and stops the build
+          
+          [default: lifted]
+
       --emit.trampoline[=<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
@@ -1966,6 +2016,11 @@ Options:
           
           [default: false]
 
+      --emit.exec <emit.exec>
+          what a Switch build carries to run the program's own A64 code: lifted (C lifted from it), or both (also its native patch table, program_native.c, for an arm64 host that runs the code as it is). native, without the lifted C, is not built yet and stops the build
+          
+          [default: lifted]
+
       --emit.trampoline[=<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
           
@@ -2142,6 +2197,11 @@ Options:
           on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
           
           [default: false]
+
+      --emit.exec <emit.exec>
+          what a Switch build carries to run the program's own A64 code: lifted (C lifted from it), or both (also its native patch table, program_native.c, for an arm64 host that runs the code as it is). native, without the lifted C, is not built yet and stops the build
+          
+          [default: lifted]
 
       --emit.trampoline[=<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
@@ -2323,6 +2383,11 @@ Options:
           on x86-64 hosts: keep the guest's flush-to-zero mode in MXCSR while lifted code runs, set at every entry into lifted code and every FPCR write, with the host's own mode around runtime calls, so FPCR.FZ operations write no MXCSR
           
           [default: false]
+
+      --emit.exec <emit.exec>
+          what a Switch build carries to run the program's own A64 code: lifted (C lifted from it), or both (also its native patch table, program_native.c, for an arm64 host that runs the code as it is). native, without the lifted C, is not built yet and stops the build
+          
+          [default: lifted]
 
       --emit.trampoline[=<emit.trampoline>]
           make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)
