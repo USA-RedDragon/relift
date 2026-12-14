@@ -370,6 +370,32 @@ TEST(menu_live_switches_sliders_and_rebinding)
     cleanup();
 }
 
+TEST(menu_gamepad_rebinding_is_live_without_a_restart_prompt)
+{
+    fresh(true, "pad_live");
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    for (int i = 0; i < 12 && find("A") < 0; i++)
+        rl_menu_nav(RL_MENU_NEXT);
+    int a = find("A");
+    CHECK(a >= 0);
+    for (int i = 0; i < 10 && rl_menu_test_focus() != a; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    rl_control_ref ref = rl_ports_find("p1", "a");
+    rl_input_snapshot input = { 0 };
+    input.pads[0].connected = true;
+    input.pads[0].buttons = 1u << RL_BTN_NORTH;
+    CHECK(rl_ports_eval(ref, &input) == 0.0f);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK(rl_menu_capturing());
+    rl_menu_capture("gamepad:north");
+    CHECK(rl_ports_eval(ref, &input) == 1.0f);
+    /* Accept must open capture again, not accept a restart dialog. */
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK_EQ(g_restarts, 0);
+    CHECK(rl_menu_capturing());
+    cleanup();
+}
+
 TEST(menu_before_the_game_starts_has_no_next_start_and_starts_it)
 {
     fresh(false, "launch");

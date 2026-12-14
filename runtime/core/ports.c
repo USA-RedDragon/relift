@@ -278,6 +278,7 @@ static void declare_setting(const port *p, const control *c)
         memcpy(t->key, key, sizeof key);
         t->def.key = t->key;
         t->def.type = RL_SETTING_BINDING;
+        t->def.apply = RL_APPLY_LIVE;
         t->def.label = "Binding";
         t->def.page = "Controls";
         t->def.description = "";
