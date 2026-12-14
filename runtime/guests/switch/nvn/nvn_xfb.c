@@ -104,7 +104,7 @@ static int settle(replay *r)
 /**
  * @brief Whether Begin, End, Pause and Resume move the byte counts on the device, in stream order, instead of waiting
  * for the work before them and moving the counts on the CPU: with the host's transform feedback, the control buffer's
- * words 0 to 4 in one pool's own buffer (not a mirror), and replay writes not tracked (RELIFT_NVN_REPLAY_WRITES). The
+ * words 0 to 4 in one pool buffer, and replay writes not tracked (RELIFT_NVN_REPLAY_WRITES). The
  * memory path's draws still settle and move the counts on the CPU (nvn_xfb_draw_finish), in the same counter buffer.
  */
 static bool on_device(replay *r, uint64_t control, VkBuffer *buf, VkDeviceSize *off)
@@ -115,13 +115,19 @@ static bool on_device(replay *r, uint64_t control, VkBuffer *buf, VkDeviceSize *
     uint64_t words = 4u * (1 + NVN_XFB_BUFFERS);
     bool ok = g.transform_feedback && !nvn_replay_writes_on() &&
               (!control || (nvn_gpu_mapped(control, words) &&
-                            nvn_guest_buffer(nvn_gpu_guest(control), words, &b, &o) && !nvn_mirror_buffer(b)));
+                            nvn_guest_buffer(nvn_gpu_guest(control), words, &b, &o)));
     if (!ok)
         return false;
     *buf = (VkBuffer)b;
     *off = o;
     __atomic_fetch_add(&xfb_moves[1], 1, __ATOMIC_RELAXED);
     return true;
+}
+
+/** Upload guest changes before a counter read or partial write, just as for a buffer fill. */
+static bool begin_move(replay *r, VkBuffer buf)
+{
+    return (!buf || !nvn_mirror_buffer(buf) || nvn_mirror_sync(r, false)) && nvn_vk_begin(r);
 }
 
 void nvn_xfb_moves(uint64_t out[2])
@@ -157,13 +163,14 @@ static int begin(replay *r, uint64_t control)
     VkDeviceSize coff;
     if (on_device(r, control, &cbuf, &coff)) {
         /* in stream order: the counts start at 0 and word 0 gets the shadow stride when the GPU gets here */
-        if (!nvn_vk_begin(r))
+        if (!begin_move(r, cbuf))
             return nvn_vk_stop(r, "the host device failed a submit");
         nvn_vk_barrier(g.cb);
         VK(vkCmdFillBuffer)(g.cb, st->xfb.counters.buf, 0, 4u * NVN_XFB_BUFFERS, 0);
         if (control) {
             uint32_t v = st->xfb.stride0;
             VK(vkCmdUpdateBuffer)(g.cb, cbuf, coff, 4, &v);
+            nvn_mirror_written_by(control, 4, NVN_MW_XFB);
             nvn_vk_mark_write_range(at, 4);
         }
         nvn_vk_barrier(g.cb);
@@ -194,11 +201,12 @@ static int stop(replay *r, uint64_t control)
         return rc;
     if (on_device(r, control, &cbuf, &coff)) {
         /* each buffer's byte count to words 1 to 4 when the GPU gets here, after the capturing draws before */
-        if (!nvn_vk_begin(r))
+        if (!begin_move(r, cbuf))
             return nvn_vk_stop(r, "the host device failed a submit");
         nvn_vk_barrier(g.cb);
         VkBufferCopy cp = { 0, coff + 4, 4u * NVN_XFB_BUFFERS };
         VK(vkCmdCopyBuffer)(g.cb, st->xfb.counters.buf, cbuf, 1, &cp);
+        nvn_mirror_written_by(control + 4, 4u * NVN_XFB_BUFFERS, NVN_MW_XFB);
         nvn_vk_mark_write_range(nvn_gpu_guest(control + 4), 4u * NVN_XFB_BUFFERS);
         nvn_vk_barrier(g.cb);
         return RL_OK;
@@ -224,7 +232,7 @@ static int resume(replay *r, uint64_t control)
         return rc;
     if (on_device(r, control, &cbuf, &coff)) {
         /* the counts come from words 1 to 4 as they are when the GPU gets here */
-        if (!nvn_vk_begin(r))
+        if (!begin_move(r, cbuf))
             return nvn_vk_stop(r, "the host device failed a submit");
         nvn_vk_barrier(g.cb);
         VkBufferCopy cp = { coff + 4, 0, 4u * NVN_XFB_BUFFERS };

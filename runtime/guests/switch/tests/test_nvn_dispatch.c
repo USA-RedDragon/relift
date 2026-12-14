@@ -744,9 +744,11 @@ TEST(nvn_driver_bank_1_binds_the_pool_buffer_and_reads_in_stream_order)
  * buffer (whose words the batch then holds, so a CPU read waits for it), Begin resets them and writes the shadow stride
  * to word 0. After the batch runs, the words hold what the console's GPU would have written.
  */
-TEST(nvn_xfb_counts_move_on_the_device_in_command_order)
+static void xfb_counts_in_order(bool mirror)
 {
     rl_ctx *c = t_boot(NULL);
+    if (mirror)
+        CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
     uint64_t heap = t_heap(c, 0x400000);
     uint64_t hp = hos.vm.host_page;
     uint64_t at = (heap + 0x40000 + hp - 1) / hp * hp, size = 4 * hp, pool = heap + 0x200;
@@ -758,6 +760,7 @@ TEST(nvn_xfb_counts_move_on_the_device_in_command_order)
         printf("  skipped: no host Vulkan device imports the pool or has transform feedback\n");
         return;
     }
+    CHECK(!mirror || nvn_mirror_guest(at, size));
     replay r;
     memset(&r, 0, sizeof r);
     nvn_gfx st;
@@ -804,6 +807,15 @@ TEST(nvn_xfb_counts_move_on_the_device_in_command_order)
     CHECK_EQ(rl_ld32(m, at + 0x800), 24u);
     c->x[0] = pool;
     nvnh_nvnMemoryPoolFinalize(c, t_mem());
+}
+
+TEST(nvn_xfb_counts_move_on_the_device_in_command_order) { xfb_counts_in_order(false); }
+
+/** Mirrored control words must not force a CPU round trip either. */
+TEST(nvn_xfb_mirrored_counts_move_on_the_device_in_command_order)
+{
+    xfb_counts_in_order(true);
+    CHECK_EQ(rl_settings_set("nvn.memory", "auto"), RL_SETTING_OK);
 }
 
 /**
