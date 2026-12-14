@@ -284,6 +284,10 @@ bool nvn_module_link(nvn_module *const mods[5], nvn_shader_id out[5]);
  * unknown or the driver refuses the module. Safe from any thread.
  */
 VkShaderModule nvn_module_acquire(nvn_shader_id id);
+/** @brief Swizzle the raster stage's Position at emission, selected by its ViewportIndex. */
+uint32_t *nvn_spirv_swizzle(const uint32_t *w, size_t n, const uint32_t *axes, uint32_t count, size_t *out_n);
+/** @brief Caller-owned swizzled module, retaining the original stage's interface fixups. */
+VkShaderModule nvn_module_swizzled(nvn_shader_id id, const uint32_t *axes, uint32_t count);
 
 /** @brief Drops one holder of module id's handle; the last one destroys it (the id stays valid). */
 void nvn_module_release(nvn_shader_id id);

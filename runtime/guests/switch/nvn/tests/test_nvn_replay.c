@@ -44,6 +44,49 @@ TEST(nvn_replay_set_viewport_and_depth_range_are_kept_in_the_state)
     CHECK_EQ(st.depth_ranges[0][1], 0.75f);
 }
 
+TEST(nvn_replay_indexed_viewports_clip_and_update_independently)
+{
+    nvn_gfx st = { 0 };
+    nvn_gfx_init(&st);
+    float boxes[] = { 0, 0, 50, 40, 50, 2, 50, 38 };
+    float depths[] = { 0, 0.25f, 1, 0.5f };
+    int32_t clips[] = { -3, 4, 33, 15, 60, 10, 70, 33 };
+    uint32_t axes[] = { 1, 2, 4, 6, 2, 0, 4, 6 };
+    nvn_cmdset set = { .bytes = (uint8_t *)boxes, .nbytes = sizeof boxes };
+    replay r = { .st = &st, .s = &set };
+    nvn_cmd e = { .op = NVN_CMD_SET_VIEWPORTS, .x = { 0, 0, 2, NVN_SNAP } };
+    CHECK_EQ(nvn_draw_cmd(&r, &e), RL_OK);
+    set.bytes = (uint8_t *)depths;
+    e.op = NVN_CMD_SET_DEPTH_RANGES;
+    CHECK_EQ(nvn_draw_cmd(&r, &e), RL_OK);
+    set.bytes = (uint8_t *)clips;
+    e.op = NVN_CMD_SET_SCISSORS;
+    CHECK_EQ(nvn_draw_cmd(&r, &e), RL_OK);
+    set.bytes = (uint8_t *)axes;
+    e.op = NVN_CMD_SET_VIEWPORT_SWIZZLES;
+    CHECK_EQ(nvn_draw_cmd(&r, &e), RL_OK);
+    VkViewport vp[16] = { 0 };
+    VkRect2D sc[16] = { 0 }, area = { { 0, 0 }, { 100, 40 } };
+    CHECK_EQ(nvn_draw_viewports(&st, area, NVN_ORIGIN_UPPER_LEFT, vp, sc), 2u);
+    CHECK_EQ(sc[0].extent.width, 30u);
+    CHECK_EQ(sc[1].extent.width, 40u);
+    CHECK_EQ(sc[1].extent.height, 30u);
+    CHECK(vp[0].maxDepth == 0.25f);
+    CHECK(vp[1].minDepth == 1.0f);
+    CHECK(vp[1].maxDepth == 0.5f);
+    CHECK(vp[1].height == -38.0f);
+    CHECK_EQ(st.viewport_swizzle[0], 0x6421u);
+    CHECK_EQ(st.viewport_swizzle[1], 0x6402u);
+    e.x[1] = e.x[2] = 1;
+    e.op = NVN_CMD_SET_SCISSORS;
+    set.bytes = (uint8_t *)clips;
+    clips[2] = 12;
+    CHECK_EQ(nvn_draw_cmd(&r, &e), RL_OK);
+    CHECK_EQ(nvn_draw_viewports(&st, area, NVN_ORIGIN_UPPER_LEFT, vp, sc), 2u);
+    CHECK_EQ(sc[0].extent.width, 30u);
+    CHECK_EQ(sc[1].extent.width, 9u);
+}
+
 TEST(nvn_replay_an_unhandled_command_is_not_a_raised_stop)
 {
     nvn_gfx st;
@@ -483,6 +526,25 @@ static const uint32_t one_output_vert[] = {
     0x0000000bu, 0x0003003eu, 0x00000002u, 0x0000000au, 0x0003003eu, 0x00000003u,
     0x0000000au, 0x000100fdu, 0x00010038u,
 };
+
+TEST(nvn_swizzle_reorders_and_negates_the_final_position)
+{
+    uint32_t axes[] = { 0x6403 };
+    size_t count = 0;
+    uint32_t *words = nvn_spirv_swizzle(one_output_vert, sizeof one_output_vert / 4, axes, 1, &count);
+    CHECK(words != NULL);
+    unsigned stores = 0, negates = 0;
+    for (size_t i = 5; i < count; i += words[i] >> 16) {
+        CHECK(words[i] >> 16);
+        if ((words[i] & 65535) == 62 && words[i + 1] == 2)
+            stores++;
+        if ((words[i] & 65535) == 127)
+            negates++;
+    }
+    free(words);
+    CHECK_EQ(stores, 2u);
+    CHECK_EQ(negates, 1u);
+}
 
 TEST(nvn_a_vertex_program_gets_the_outputs_its_fragment_program_reads_as_never_written)
 {

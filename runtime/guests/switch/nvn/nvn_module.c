@@ -870,6 +870,155 @@ static nvn_module *slot_locked(nvn_shader_id id, VkShaderModule **h, uint32_t **
     return m;
 }
 
+/**
+ * The translator declares Position and ViewportIndex as standalone outputs. Read them together just before
+ * rasterization, not when a component is stored: the guest can still change the index after writing Position.
+ * A geometry stage has one such boundary per EmitVertex, other stages one per return from main.
+ */
+uint32_t *nvn_spirv_swizzle(const uint32_t *w, size_t n, const uint32_t *axes, uint32_t count, size_t *out_n)
+{
+    if (n < 5 || w[0] != 0x07230203 || !count || count > 16)
+        return NULL;
+    uint32_t pos = 0, index = 0, vec = 0, scalar = 0, integer = 0, boolean = 0, main_id = 0, fn = 0;
+    uint32_t pos_ptr = 0, index_ptr = 0, next = w[3];
+    bool geometry = false;
+    size_t sites = 0;
+    for (size_t i = 5; i < n; i += w[i] >> 16) {
+        uint32_t op = w[i] & 65535, len = w[i] >> 16;
+        if (!len || len > n - i)
+            return NULL;
+        if (op == 15 && len >= 4) {
+            main_id = w[i + 2];
+            geometry = w[i + 1] == 3;
+        } else if (op == 71 && len == 4 && w[i + 2] == 11) {
+            if (w[i + 3] == 0)
+                pos = w[i + 1];
+            if (w[i + 3] == 10)
+                index = w[i + 1];
+        } else if (op == 59 && len >= 4 && w[i + 3] == 3) {
+            if (w[i + 2] == pos)
+                pos_ptr = w[i + 1];
+            if (w[i + 2] == index)
+                index_ptr = w[i + 1];
+        } else if (op == 20 && len == 2)
+            boolean = w[i + 1];
+        else if (op == 54 && len >= 5)
+            fn = w[i + 2];
+        else if (geometry ? op == 218 || op == 220 : op == 253 && fn == main_id)
+            sites++;
+    }
+    if (!pos_ptr || !sites || !main_id)
+        return NULL;
+    for (size_t i = 5; i < n; i += w[i] >> 16) {
+        if (w[i] != 0x40020)
+            continue;
+        if (w[i + 1] == pos_ptr)
+            vec = w[i + 3];
+        if (w[i + 1] == index_ptr)
+            integer = w[i + 3];
+    }
+    for (size_t i = 5; i < n; i += w[i] >> 16)
+        if (w[i] == 0x40017 && w[i + 1] == vec && w[i + 3] == 4)
+            scalar = w[i + 2];
+    if (!scalar || (index_ptr && !integer))
+        return NULL;
+    if (!index_ptr)
+        count = 1;
+    /* Per site: two loads, four extracts, up to four negations and four selects per slot, construct/store. */
+    size_t per = 40 + 48 * count;
+    if (n > SIZE_MAX / 8 || sites > (SIZE_MAX / 4 - n - 80) / per)
+        return NULL;
+    uint32_t *out = malloc((n + 80 + sites * per) * sizeof *out);
+    if (!out)
+        return NULL;
+    memcpy(out, w, 5 * sizeof *out);
+    size_t at = 5;
+    uint32_t constants[16] = { 0 };
+    bool declared = false;
+#define EMIT(...) do { const uint32_t inst[] = { __VA_ARGS__ }; memcpy(out + at, inst, sizeof inst); at += sizeof inst / 4; } while (0)
+    fn = 0;
+    for (size_t i = 5; i < n; i += w[i] >> 16) {
+        uint32_t op = w[i] & 65535, len = w[i] >> 16;
+        if (op == 54 && len >= 5) {
+            fn = w[i + 2];
+            if (!declared && count > 1) {
+                if (!boolean) {
+                    boolean = next++;
+                    EMIT(0x20014, boolean);
+                }
+                for (uint32_t j = 1; j < count; j++) {
+                    constants[j] = next++;
+                    EMIT(0x4002b, integer, constants[j], j);
+                }
+                declared = true;
+            }
+        }
+        if (geometry ? op == 218 || op == 220 : op == 253 && fn == main_id) {
+            uint32_t xyz[4], selected[4] = { 0 }, value = next++, slot = 0;
+            EMIT(0x4003d, vec, value, pos);
+            if (count > 1) {
+                slot = next++;
+                EMIT(0x4003d, integer, slot, index);
+            }
+            for (unsigned j = 0; j < 4; j++) {
+                xyz[j] = next++;
+                EMIT(0x50051, scalar, xyz[j], value, j);
+            }
+            for (uint32_t j = 0; j < count; j++) {
+                uint32_t match = 0;
+                if (j) {
+                    match = next++;
+                    EMIT(0x500aa, boolean, match, slot, constants[j]);
+                }
+                for (unsigned c = 0; c < 4; c++) {
+                    uint32_t axis = axes[j] >> (4 * c) & 7u, part = xyz[axis >> 1];
+                    if (axis & 1) {
+                        EMIT(0x4007f, scalar, next, part);
+                        part = next++;
+                    }
+                    if (j) {
+                        EMIT(0x600a9, scalar, next, match, part, selected[c]);
+                        part = next++;
+                    }
+                    selected[c] = part;
+                }
+            }
+            EMIT(0x70050, vec, next, selected[0], selected[1], selected[2], selected[3]);
+            EMIT(0x3003e, pos, next);
+            next++;
+        }
+        memcpy(out + at, w + i, len * sizeof *w);
+        at += len;
+    }
+#undef EMIT
+    out[3] = next;
+    *out_n = at;
+    return out;
+}
+
+VkShaderModule nvn_module_swizzled(nvn_shader_id id, const uint32_t *axes, uint32_t count)
+{
+    VkShaderModule *h;
+    uint32_t *refs, mask;
+    pthread_mutex_lock(&g_lock);
+    nvn_module *m = slot_locked(id, &h, &refs, &mask);
+    pthread_mutex_unlock(&g_lock);
+    if (!m)
+        return NULL;
+    size_t n, out_n;
+    uint32_t *w = (id & 15) ? variant_spirv(m, mask, &n) : nvn_shader_spirv(m->key, &n);
+    if (!w)
+        return NULL;
+    nvn_module scratch = { 0 };
+    uint32_t *out = (id & 15) || patch_spirv(w, n, m->stage, &scratch)
+                        ? nvn_spirv_swizzle(w, n, axes, count, &out_n)
+                        : NULL;
+    free(w);
+    VkShaderModule result = out ? make_handle(out, out_n, m->key) : NULL;
+    free(out);
+    return result;
+}
+
 VkShaderModule nvn_module_acquire(nvn_shader_id id)
 {
     VkShaderModule *h;

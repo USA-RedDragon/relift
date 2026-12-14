@@ -241,6 +241,7 @@ static void make_key(nvn_pipe_key *k, VkShaderModule vs, VkShaderModule fs, VkFo
     memset(k, 0, sizeof *k);
     k->mods[0] = nvn_module_wrap(vs);
     k->mods[1] = nvn_module_wrap(fs);
+    k->viewport_swizzle = NVN_VIEWPORT_SWIZZLE_IDENTITY;
     k->topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     k->nattr = 1;
     k->nbind = 1;
@@ -755,6 +756,60 @@ TEST(nvn_pipe_patch_size_selects_and_reuses_only_patch_pipelines)
     VK(vkDestroyShaderModule)(g.dev, te, NULL);
 }
 
+/** @brief spirv-as: pass location 0 to Position and color; InstanceIndex selects the viewport. */
+static const uint32_t indexed_vert[] = {
+    0x7230203, 0x10500, 0x70000, 19, 0, 0x20011, 1, 0x20011, 57, 0x20011,
+    70, 0x3000e, 0, 1, 0xa000f, 0, 1, 0x6e69616d, 0, 2,
+    3, 4, 5, 6, 0x40047, 2, 11, 0, 0x40047, 3,
+    11, 10, 0x40047, 6, 11, 43, 0x40047, 4, 30, 0,
+    0x40047, 5, 30, 0, 0x20013, 7, 0x30021, 8, 7, 0x30016,
+    9, 32, 0x40017, 10, 9, 4, 0x40015, 11, 32, 1,
+    0x40020, 12, 3, 10, 0x40020, 13, 3, 11, 0x40020, 14,
+    1, 10, 0x40020, 15, 1, 11, 0x4003b, 12, 2, 3,
+    0x4003b, 13, 3, 3, 0x4003b, 14, 4, 1, 0x4003b, 15,
+    6, 1, 0x4003b, 12, 5, 3, 0x50036, 7, 1, 0,
+    8, 0x200f8, 16, 0x4003d, 10, 17, 4, 0x3003e, 2, 17,
+    0x3003e, 5, 17, 0x4003d, 11, 18, 6, 0x3003e, 3, 18,
+    0x100fd, 0x10038,
+};
+
+TEST(nvn_pipe_indexed_swizzle_selects_the_final_position_and_keys_the_count)
+{
+    uint32_t axes[] = { 0x6421, 0x6402 };
+    size_t n = 0;
+    uint32_t *words = nvn_spirv_swizzle(indexed_vert, sizeof indexed_vert / 4, axes, 2, &n);
+    CHECK(words != NULL);
+    unsigned selects = 0, index_loads = 0;
+    for (size_t i = 5; i < n; i += words[i] >> 16) {
+        CHECK(words[i] >> 16);
+        selects += (words[i] & 65535) == 169;
+        index_loads += (words[i] & 65535) == 61 && words[i + 3] == 3;
+    }
+    CHECK_EQ(selects, 4u);
+    CHECK_EQ(index_loads, 1u);
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes) || !g.multi_viewport) {
+        free(words);
+        return;
+    }
+    CHECK(nvn_draw_layouts());
+    VkShaderModule vs = make_module(words, n * 4), fs = make_module(frag_spv, sizeof frag_spv);
+    free(words);
+    CHECK(vs && fs);
+    nvn_pipe_key k;
+    make_key(&k, vs, fs, VK_FORMAT_R8G8B8A8_UNORM, 16);
+    k.last_viewport = 1;
+    k.extra_swizzles[0] = NVN_VIEWPORT_SWIZZLE_IDENTITY;
+    VkPipeline two = nvn_pipe_graphics(&k);
+    CHECK(two != NULL);
+    k.last_viewport = 0;
+    k.extra_swizzles[0] = 0;
+    VkPipeline one = nvn_pipe_graphics(&k);
+    CHECK(one && one != two);
+    VK(vkDestroyShaderModule)(g.dev, vs, NULL);
+    VK(vkDestroyShaderModule)(g.dev, fs, NULL);
+}
+
 TEST(nvn_pipe_a_pipeline_with_a_geometry_program_is_made_whole_once)
 {
     nvn_probes probes;
@@ -974,7 +1029,7 @@ static void keys_older_formats(const char *path)
 {
     const size_t at = offsetof(nvn_pipe_rec, k) + offsetof(nvn_pipe_key, coverage_truncate);
     const size_t grow = offsetof(nvn_pipe_key, alpha_to_coverage) - offsetof(nvn_pipe_key, coverage_truncate);
-    const size_t size = sizeof(nvn_pipe_rec), old_size = size - grow, head_n = 8 + 112 + 8;
+    const size_t size = sizeof(nvn_pipe_rec), old_size = size - 32 - grow, head_n = 8 + 112 + 8;
     CHECK_EQ(grow, 24u);
     FILE *f = fopen(path, "rb");
     CHECK(f != NULL);
@@ -984,7 +1039,7 @@ static void keys_older_formats(const char *path)
     size_t got = fread(cur, 1, sizeof cur, f);
     fclose(f);
     CHECK_EQ(got, head_n + 3 * size);
-    CHECK(!memcmp(cur, "RLPLK002", 8));
+    CHECK(!memcmp(cur, "RLPLK003", 8));
     static uint8_t old[sizeof cur];
     memcpy(old, cur, head_n);
     memcpy(old, "RLPLK001", 8);
@@ -996,7 +1051,7 @@ static void keys_older_formats(const char *path)
         for (size_t j = 0; j < grow; j++)
             CHECK_EQ(from[at + j], 0u);
         memcpy(to, from, at);
-        memcpy(to + at, from + at + grow, size - at - grow);
+        memcpy(to + at, from + at + grow, old_size - at);
     }
     f = fopen(path, "wb");
     CHECK(f && fwrite(old, 1, head_n + 3 * old_size, f) == head_n + 3 * old_size);
@@ -1072,7 +1127,7 @@ static void keys_fill(uint8_t *to, const keys_run *r, size_t n)
 
 TEST(nvn_pipe_a_real_older_keys_file_converts_to_what_this_runtime_records)
 {
-    CHECK_EQ(sizeof(nvn_pipe_rec), 7104u);
+    CHECK_EQ(sizeof(nvn_pipe_rec), 7104u + 32u);
     static uint8_t file[8 + 112 + 8 + 7080];
     memset(file, 0, sizeof file);
     memcpy(file, "RLPLK001", 8);
@@ -1085,7 +1140,7 @@ TEST(nvn_pipe_a_real_older_keys_file_converts_to_what_this_runtime_records)
     memcpy(file + 8 + 112, &size, 4);
     memcpy(file + 8 + 112 + 4, &count, 4);
     keys_fill(file + 8 + 112 + 8, keys_v1_real, sizeof keys_v1_real / sizeof keys_v1_real[0]);
-    static uint8_t want[7104];
+    static uint8_t want[sizeof(nvn_pipe_rec)];
     keys_fill(want, keys_v2_real, sizeof keys_v2_real / sizeof keys_v2_real[0]);
     char dir[] = "nvn_pipe_real_keys_XXXXXX";
     CHECK(mkdtemp(dir) != NULL);
