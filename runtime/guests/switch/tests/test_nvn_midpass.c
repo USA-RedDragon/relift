@@ -8,6 +8,7 @@
 #include "nvn/nvn_attr.h"
 #include "nvn/nvn_priv.h"
 #include "nvn/nvn_vk.h"
+#include "nvn/nvn_pipe.h"
 #include "tc.h"
 
 #include <stdio.h>
@@ -97,9 +98,10 @@ static const uint32_t white_frag_spv[] = {
  * @brief The rectangle pipeline into an RGBA8 color and a D32F depth target, made once: depth test less with writes,
  * and color = k * 1 + (1 - k) * color with k the blend constant, so the result depends on the draws' order.
  */
-static VkPipeline rectz_pipe(VkPipelineLayout *layout)
+static VkPipeline rectz_pipe(VkPipelineLayout *layout, bool lines)
 {
-    static VkPipeline p;
+    static VkPipeline pipes[2];
+    VkPipeline p = pipes[lines];
     static VkPipelineLayout pl;
     *layout = pl;
     if (p)
@@ -124,7 +126,7 @@ static VkPipeline rectz_pipe(VkPipelineLayout *layout)
     };
     VkPipelineVertexInputStateCreateInfo vi = { .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
     VkPipelineInputAssemblyStateCreateInfo ia = { .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
-                                                  .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST };
+                                                  .topology = lines ? VK_PRIMITIVE_TOPOLOGY_LINE_STRIP : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST };
     VkPipelineViewportStateCreateInfo vp = { .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
                                              .viewportCount = 1, .scissorCount = 1 };
     VkPipelineRasterizationStateCreateInfo rs = { .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
@@ -144,9 +146,10 @@ static VkPipeline rectz_pipe(VkPipelineLayout *layout)
                                                .colorWriteMask = 0xf };
     VkPipelineColorBlendStateCreateInfo cb = { .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
                                                .attachmentCount = 1, .pAttachments = &ba };
-    VkDynamicState dyn[3] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_BLEND_CONSTANTS };
+    VkDynamicState dyn[] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_BLEND_CONSTANTS,
+                             VK_DYNAMIC_STATE_LINE_WIDTH };
     VkPipelineDynamicStateCreateInfo ds = { .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
-                                            .dynamicStateCount = 3, .pDynamicStates = dyn };
+                                            .dynamicStateCount = lines ? 4 : 3, .pDynamicStates = dyn };
     VkFormat cf = VK_FORMAT_R8G8B8A8_UNORM;
     VkPipelineRenderingCreateInfo ri = { .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
                                          .colorAttachmentCount = 1, .pColorAttachmentFormats = &cf,
@@ -162,7 +165,7 @@ static VkPipeline rectz_pipe(VkPipelineLayout *layout)
     VK(vkDestroyShaderModule)(g.dev, fm, NULL);
     if (vr != VK_SUCCESS)
         return NULL;
-    p = np;
+    pipes[lines] = p = np;
     *layout = pl;
     return p;
 }
@@ -171,7 +174,7 @@ static VkPipeline rectz_pipe(VkPipelineLayout *layout)
 static bool rectz(replay *r, uint32_t x, uint32_t y, uint32_t w, uint32_t h, float z, float k)
 {
     VkPipelineLayout pl;
-    VkPipeline p = rectz_pipe(&pl);
+    VkPipeline p = rectz_pipe(&pl, false);
     VkRect2D area;
     if (!p || nvn_counters_prepare(r) != RL_OK || !nvn_vk_begin_rendering(r, &area))
         return false;
@@ -392,4 +395,97 @@ TEST(nvn_zcull_zf32_compression_preserves_depth_and_samples)
     if (g.occlusion_precise)
         CHECK_EQ(runs[0].samples, 32u + 32u + 16u + 8u);
     CHECK_EQ(handled, 2u);
+}
+/* The rectangle shader's vertices 1..3 are upper left, upper right, lower left. Each column has one width;
+ * the rows are a horizontal segment, a diagonal, and a strip crossing the left clip plane. */
+static void line_masks(replay *r, bool native, uint8_t masks[24][32][4])
+{
+    VkPipelineLayout pl;
+    VkPipeline pipe = rectz_pipe(&pl, true);
+    CHECK(pipe);
+    VkRect2D area;
+    CHECK(nvn_vk_begin(r));
+    CHECK(nvn_vk_begin_rendering(r, &area));
+    VkClearAttachment ca[] = { { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT },
+                               { .aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT, .clearValue.depthStencil = { 1, 0 } } };
+    VkClearRect cr = { .rect = area, .layerCount = 1 };
+    VK(vkCmdClearAttachments)(g.cb, 2, ca, 1, &cr);
+    nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+    float bc[] = { 1, 1, 1, 1 };
+    VK(vkCmdSetBlendConstants)(g.cb, bc);
+    const float widths[] = { 1, 2, 4, 1 };
+    for (int i = 0; i < 4; i++) {
+        if (native) {
+            VK(vkCmdSetLineWidth)(g.cb, widths[i]);
+        } else {
+            nvn_cmd set = { .op = NVN_CMD_SET_LINE_WIDTH };
+            memcpy(&set.d[0], &widths[i], sizeof(float));
+            CHECK_EQ(nvn_draw_cmd(r, &set), RL_OK);
+            nvn_pipe_key key = { .topology = VK_PRIMITIVE_TOPOLOGY_LINE_STRIP };
+            CHECK_EQ(nvn_draw_fixed_state(r, &key), RL_OK);
+            nvn_draw_line_width(r->st);
+        }
+        for (int j = 0; j < 3; j++) {
+            VkViewport vp = { 8 * i, 8 * j, 8, 8, 0, 1 };
+            VkRect2D sc = { { 8 * i, 8 * j }, { 8, 8 } };
+            VK(vkCmdSetViewport)(g.cb, 0, 1, &vp);
+            VK(vkCmdSetScissor)(g.cb, 0, 1, &sc);
+            float pc[] = { j == 2 ? -1.5f : -0.75f, -0.75f, 0.75f, j ? 0.5f : 0.0625f, 0.5f };
+            nvn_cmd_push(pl, VK_SHADER_STAGE_VERTEX_BIT, sizeof pc, pc);
+            VK(vkCmdDraw)(g.cb, j == 2 ? 3 : 2, 1, j == 1 ? 2 : 1, 0);
+        }
+    }
+    CHECK(nvn_vk_flush(r));
+    CHECK(nvn_vk_settle());
+    uint8_t *px = nvn_vk_read_rgba8(r, r->st->color[0].v);
+    CHECK(px);
+    memcpy(masks, px, 24 * 32 * 4);
+    free(px);
+}
+
+TEST(nvn_wide_lines_match_native_masks_and_reset_without_rebinding)
+{
+    rl_ctx *c = t_boot(NULL);
+    if (!nvn_vk_ready() || !g.wide_lines || g.line_max < 4)
+        return;
+    uint64_t heap = t_heap(c, 0x200000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t tat = (heap + 0x20000 + hp - 1) / hp * hp, pool = heap + 0x100, tex = heap + 0x800, dtex = heap + 0x900;
+    CHECK(nvn_pool_make(pool, tat, 0x20000, 0));
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 32, .height = 24, .depth = 1, .levels = 1,
+                       .flags = 1u << 4, .stride = 128, .swizzle = { 2, 3, 4, 5 }, .pool = pool };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    nvn_tex_desc dd = { .target = 1, .format = 52, .width = 32, .height = 24, .depth = 1, .levels = 1,
+                        .flags = 1u << 4, .stride = 128, .swizzle = { 2, 3, 4, 5 }, .pool = pool, .offset = 0x10000 };
+    CHECK(nvn_tex_layout(&dd));
+    CHECK(nvn_texture_record(dtex, &dd, NULL));
+    static nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    nvn_gfx_init(&st);
+    replay r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.mem = t_mem();
+    r.st = &st;
+    vimg *v = nvn_vk_image(&r, tex), *dv = nvn_vk_image(&r, dtex);
+    CHECK(v != NULL && dv != NULL);
+    if (!v || !dv)
+        return;
+    CHECK_EQ((int)dv->format, (int)VK_FORMAT_D32_SFLOAT);
+    st.ncolor = 1;
+    st.color[0] = (rt){ .v = v, .layers = 1, .view = v->view, .format = v->format };
+    st.depth = (rt){ .v = dv, .layers = 1, .view = dv->view, .format = dv->format };
+    uint8_t expected[24][32][4], actual[24][32][4];
+    line_masks(&r, true, expected);
+    line_masks(&r, false, actual);
+    CHECK(!memcmp(actual, expected, sizeof actual));
+    for (int row = 0; row < 3; row++) {
+        unsigned n[4] = { 0 };
+        for (int y = 0; y < 8; y++)
+            for (int x = 0; x < 32; x++)
+                n[x / 8] += actual[row * 8 + y][x][0] != 0;
+        CHECK(n[0] && n[0] < n[1] && n[1] < n[2]);
+        CHECK_EQ(n[0], n[3]);
+    }
 }

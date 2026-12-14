@@ -1569,15 +1569,29 @@ static int tir_targets(replay *r, uint32_t samples, uint32_t raster)
     return RL_OK;
 }
 
-static int fixed_state(replay *r, pipe_key *k);
-
 int nvn_draw_fixed_key(replay *r, nvn_pipe_key *k)
 {
     memset(k, 0, sizeof *k);
-    return fixed_state(r, k);
+    return nvn_draw_fixed_state(r, k);
 }
 
-static int fixed_state(replay *r, pipe_key *k)
+/* The input topology need not describe the last stage. Native geometry programs do not carry an output
+ * topology record; if the width cannot be represented, do not assume that they only emit triangles. */
+static bool may_draw_lines(const nvn_gfx *st, const pipe_key *k)
+{
+    return k->polygon == VK_POLYGON_MODE_LINE || st->code[2] || k->mesh_mode == 1 ||
+           k->topology == VK_PRIMITIVE_TOPOLOGY_LINE_LIST || k->topology == VK_PRIMITIVE_TOPOLOGY_LINE_STRIP ||
+           k->topology == VK_PRIMITIVE_TOPOLOGY_LINE_LIST_WITH_ADJACENCY ||
+           k->topology == VK_PRIMITIVE_TOPOLOGY_LINE_STRIP_WITH_ADJACENCY;
+}
+
+static bool line_width_supported(float width)
+{
+    return width == 1.0f || (g.wide_lines && width > 0 && width >= g.line_min && width <= g.line_max &&
+                            (g.line_step == 0 || fmodf(width - g.line_min, g.line_step) == 0));
+}
+
+int nvn_draw_fixed_state(replay *r, pipe_key *k)
 {
     nvn_gfx *st = r->st;
     int rc;
@@ -1697,6 +1711,9 @@ static int fixed_state(replay *r, pipe_key *k)
         return nvn_vk_stop(r, "alpha to coverage at one sample without the dither, which is not measured");
     k->primitive_restart = st->primitive_restart;
     k->rasterizer_discard = st->rasterizer_discard;
+    if (!k->rasterizer_discard && !line_width_supported(st->line_width) && may_draw_lines(st, k))
+        return nvn_vk_stop(r, "line width %g is not representable on this host (wideLines %u, range %g..%g, step %g)",
+                           st->line_width, (unsigned)g.wide_lines, g.line_min, g.line_max, g.line_step);
     k->conservative_raster = st->conservative_raster && g.conservative_raster;
     if (st->conservative_raster && !nvn_conservative_control_is_post_snap(st->conservative_control))
         return nvn_vk_stop(r, "conservative raster control 0x%x, which programs pre-snap rasterization: the host has "
@@ -3311,6 +3328,14 @@ static void handle_load_report(void)
     memset(arm_sweeps, 0, sizeof arm_sweeps);
 }
 
+void nvn_draw_line_width(const nvn_gfx *st)
+{
+    /* The fixed-state check permits an unsupported width only when no lines will be rasterized. */
+    float width = line_width_supported(st->line_width) ? st->line_width : 1.0f;
+    if (nvn_dyn_changed(NVN_DYN_LINE_WIDTH, &width, sizeof width))
+        VK(vkCmdSetLineWidth)(g.cb, width);
+}
+
 static void dynamic_state(replay *r, VkRect2D area)
 {
     nvn_gfx *st = r->st;
@@ -3352,9 +3377,7 @@ static void dynamic_state(replay *r, VkRect2D area)
         VK(vkCmdSetDepthBias)(g.cb, st->polygon_offset[1], st->polygon_offset[2], st->polygon_offset[0]);
     if (nvn_dyn_changed(NVN_DYN_BLEND_CONSTANTS, st->blend_color, sizeof st->blend_color))
         VK(vkCmdSetBlendConstants)(g.cb, st->blend_color);
-    float line_width = g.wide_lines ? st->line_width : 1.0f;
-    if (nvn_dyn_changed(NVN_DYN_LINE_WIDTH, &line_width, sizeof line_width))
-        VK(vkCmdSetLineWidth)(g.cb, line_width);
+    nvn_draw_line_width(st);
     if (st->depth_bounds && g.depth_bounds) {
         float lo = st->depth_bounds_range[0], hi = st->depth_bounds_range[1];
         lo = lo < 0.0f ? 0.0f : lo > 1.0f ? 1.0f : lo;
@@ -4491,7 +4514,7 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     } else {
         pipe_key k0 = k;
         fixed_push fp0 = fp;
-        rc = fixed_state(r, &k);
+        rc = nvn_draw_fixed_state(r, &k);
         if (ph.on > 0 || NVN_ATTR_ON())
             ph_mark(PH_FIXED);
         if (rc == RL_OK)
@@ -4503,7 +4526,7 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
         if (shadow_mode() == 2) {
             /* check: the same key from the getters alone, byte for byte; the draw takes the getters' */
             shadow_bypass = true;
-            rc = fixed_state(r, &k0);
+            rc = nvn_draw_fixed_state(r, &k0);
             if (rc == RL_OK)
                 rc = a2c_spec(r, mods[1], &k0);
             if (rc == RL_OK)
@@ -5022,7 +5045,7 @@ static int draw_mesh_native(replay *r, module *const *mods, pipe_key *k, uint32_
     nvn_gfx *st = r->st;
     int rc;
     k->mesh_mode = 1;
-    if ((rc = fixed_state(r, k)) != RL_OK || (rc = a2c_spec(r, mods[1], k)) != RL_OK)
+    if ((rc = nvn_draw_fixed_state(r, k)) != RL_OK || (rc = a2c_spec(r, mods[1], k)) != RL_OK)
         return rc;
     nvn_core_leave();
     VkPipeline p = nvn_pipe_graphics(k);
@@ -5170,7 +5193,7 @@ static int draw_mesh_compute(replay *r, module *const *mods, pipe_key *k, const 
         return nvn_vk_stop(r, "cannot make the fragment program %s for the varyings the helper vertex program writes",
                            mods[1]->key);
     kg.mesh_mode = 2;
-    if ((rc = fixed_state(r, &kg)) != RL_OK || (rc = a2c_spec(r, mods[1], &kg)) != RL_OK)
+    if ((rc = nvn_draw_fixed_state(r, &kg)) != RL_OK || (rc = a2c_spec(r, mods[1], &kg)) != RL_OK)
         return rc;
     kg.topology = list[mi->topology];
     nvn_core_leave();
@@ -7637,7 +7660,7 @@ int nvn_draw_cmd(replay *r, const nvn_cmd *e)
         return RL_OK;
     case NVN_CMD_SET_LINE_WIDTH:
         memcpy(&st->line_width, &e->d[0], 4);
-        return st->line_width != 1.0f && !g.wide_lines ? nvn_stats_mark(NVN_STATS_PARTIAL) : RL_OK;
+        return RL_OK;
     case NVN_CMD_SET_BLEND_COLOR: {
         /* nvnCommandBufferSetBlendColor(cmdBuf, const float *color): four floats behind the pointer, kept when the
          * command was recorded, never the float argument registers. */

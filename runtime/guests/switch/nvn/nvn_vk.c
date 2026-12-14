@@ -1445,6 +1445,9 @@ static void bring_up(void)
     {
         VkPhysicalDeviceProperties dp;
         VK(vkGetPhysicalDeviceProperties)(g.phys, &dp);
+        g.line_min = dp.limits.lineWidthRange[0];
+        g.line_max = dp.limits.lineWidthRange[1];
+        g.line_step = dp.limits.lineWidthGranularity;
         g.max_storage_range = dp.limits.maxStorageBufferRange;
         g.max_draw_indirect = dp.limits.maxDrawIndirectCount;
         g.standard_samples = dp.limits.standardSampleLocations;

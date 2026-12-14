@@ -389,6 +389,11 @@ any storage with no tree.
   first view, so a second view at another offset is refused while the first
   is mapped.
 - The Switch guest does not support 32-bit address spaces (the core does).
+- NVN line widths other than one require Vulkan `wideLines` and a width
+  representable in the device's range and granularity. A draw that may
+  rasterize lines (including wireframe, geometry or native mesh output)
+  stops otherwise. Setting and then resetting a width needs no feature;
+  ordinary filled triangles and rasterizer discard do not consume it.
 - Guest threads run on host threads, scheduled the way Horizon schedules
   them (`guests/switch/ksched.c`, a port of the logic of Ryujinx's
   KScheduler): each of the four cores runs one guest thread at a time, the

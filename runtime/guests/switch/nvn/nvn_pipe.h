@@ -88,6 +88,11 @@ typedef struct nvn_pipe_key {
     uint32_t spec[NVN_STAGES][NVN_MAX_SPECS];
 } nvn_pipe_key;
 
+/** @brief Fill the fixed raster and attachment state for a draw, or stop before creating its pipeline. */
+int nvn_draw_fixed_state(replay *r, nvn_pipe_key *k);
+/** @brief Emit the validated dynamic width into the current command buffer. */
+void nvn_draw_line_width(const nvn_gfx *st);
+
 /** @brief Sorts n specialization constants by id, drops repeated ids, and lays the data out in order (4 bytes each). */
 void nvn_spec_sort(uint32_t *n, VkSpecializationMapEntry *map, uint32_t *vals);
 

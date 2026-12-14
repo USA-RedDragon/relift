@@ -367,6 +367,7 @@ typedef struct nvn_vkdev {
     bool depth_clamp;
     /** @brief Line widths other than 1 are allowed (wideLines). */
     bool wide_lines;
+    float line_min, line_max, line_step;
     /** @brief The device has the depth bounds test (depthBounds). */
     bool depth_bounds;
     /** @brief VK_EXT_conservative_rasterization is on: nvnCommandBufferSetConservativeRasterEnable is honored. */
