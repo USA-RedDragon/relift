@@ -162,7 +162,9 @@ static int load_native(const rl_switch_module *m, const rl_switch_native_module 
         rl_vm_kernel_write(&hos.vm, m->base + m->text_off, n->text, m->text_size);
         rl_vm_kernel_write(&hos.vm, at, n->island, n->island_size);
     }
-    if (rl_arm64_native_slots_fill(&s) != 0 || rl_arm64_native_add_sites(n->sites, n->site_count, m->base) != 0) {
+    if (rl_arm64_native_slots_fill(&s) != 0 || rl_arm64_native_add_sites(n->sites, n->site_count, m->base) != 0 ||
+        rl_arm64_native_add_code(m->base + m->text_off, m->base + m->text_off + m->text_size) != 0 ||
+        rl_arm64_native_add_code(at, at + n->island_code_size) != 0) {
         rl_log(RL_LOG_ERROR, "loader", "module %s: this host cannot run its code natively", m->name);
         return -1;
     }

@@ -37,6 +37,9 @@
 #define NT_HOST_X18 16
 #define NT_HOST_FPCR 24
 #define NT_LEAVE 32
+#define NT_IN_GUEST 40
+#define CTX_PC 768
+#define CTX_BUDGET 896
 #define FRAME 176
 
 .macro LOAD_GUEST
@@ -116,8 +119,68 @@ FN(rl_arm64_native_run)
     mov x17, x0
     ldr x2, [x17, #CTX_SP]
     mov sp, x2
+    b SYM(rl_arm64_native_load_lo)
+
+/*
+ * Enters guest code at x16 with every guest register in the context x17 and sp the guest's: marks the thread as in
+ * guest code, then checks the preemption budget, so a request made before the mark is seen here and one made after
+ * it is sent as a signal (rl_arm64_native_kick). A signal between load_lo and load_hi finds the whole guest state
+ * still in the context, x16 the address to enter at and sp the stack to enter with (below the guest's own by the
+ * x16/x17 pair a trap stub's return label pops).
+ */
+FN(rl_arm64_native_load_lo)
+#if defined(__APPLE__)
+    mrs x0, tpidrro_el0
+    and x0, x0, #0xfffffffffffffff8
+#else
+    mrs x0, tpidr_el0
+#endif
+    adrp x1, PAGE(rl_arm64_native_tp_off)
+    ldr x1, [x1, PAGEOFF(rl_arm64_native_tp_off)]
+    ldr x0, [x0, x1]
+    mov w2, #1
+    str w2, [x0, #NT_IN_GUEST]
+    dmb ish
+    ldr x2, [x17, #CTX_BUDGET]
+    cmp x2, #0
+    b.le LOCAL(preempt_at_load)
     LOAD_GUEST
     br x16
+    .globl SYM(rl_arm64_native_load_hi)
+#if !defined(__APPLE__)
+    .hidden SYM(rl_arm64_native_load_hi)
+#endif
+SYM(rl_arm64_native_load_hi):
+LOCAL(preempt_at_load):
+    str x16, [x17, #CTX_PC]
+    mov x2, sp
+    str x2, [x17, #CTX_SP]
+    str wzr, [x0, #NT_IN_GUEST]
+    mov x1, #-2
+    str x1, [x0, #NT_LEAVE]
+    ldr x2, [x0, #NT_FRAME]
+    mov sp, x2
+    mov x19, x0
+    b SYM(rl_arm64_native_leave)
+
+/*
+ * Full resume: entered as a guest target with the guest registers loaded; asks for the preemption signal, whose
+ * handler replaces the whole interrupted state with the context (pc, sp, every register, NZCV, FPCR, FPSR), so the
+ * kernel's return from the signal resumes the guest exactly where it was preempted.
+ */
+FN(rl_arm64_native_sigresume)
+    mov x8, #178
+    svc #0
+    mov x1, #23
+    mov x8, #130
+    svc #0
+LOCAL(spin):
+    b LOCAL(spin)
+    .globl SYM(rl_arm64_native_sigresume_hi)
+#if !defined(__APPLE__)
+    .hidden SYM(rl_arm64_native_sigresume_hi)
+#endif
+SYM(rl_arm64_native_sigresume_hi):
 
 FN(rl_arm64_native_trap)
     stp x0, x1, [sp, #-16]!
@@ -130,6 +193,7 @@ FN(rl_arm64_native_trap)
     adrp x1, PAGE(rl_arm64_native_tp_off)
     ldr x1, [x1, PAGEOFF(rl_arm64_native_tp_off)]
     ldr x0, [x0, x1]
+    str wzr, [x0, #NT_IN_GUEST]
     ldr x1, [x0, #NT_C]
     stp x2, x3, [x1, #16]
     stp x4, x5, [x1, #32]
@@ -203,9 +267,13 @@ FN(rl_arm64_native_trap)
     ldp x3, x4, [x17, #128]
     stp x3, x4, [x2]
     mov sp, x2
-    LOAD_GUEST
-    br x16
+    b SYM(rl_arm64_native_load_lo)
 LOCAL(leave):
+    .globl SYM(rl_arm64_native_leave)
+#if !defined(__APPLE__)
+    .hidden SYM(rl_arm64_native_leave)
+#endif
+SYM(rl_arm64_native_leave):
     ldr x0, [x19, #NT_LEAVE]
     ldr x2, [sp, #160]
     str x2, [x19, #NT_FRAME]

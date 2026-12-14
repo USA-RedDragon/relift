@@ -176,6 +176,10 @@ typedef void rl_preempt_hook(rl_ctx *c);
 RL_RUNTIME_API void rl_set_preempt_hook(rl_preempt_hook *hook);
 /** @brief Ends the budget of c's clock from any host thread, so c's thread runs the preemption hook at its next preemption point. */
 RL_RUNTIME_API void rl_preempt_request(rl_ctx *c);
+/** @brief Called by rl_preempt_request after it ends c's budget, for a CPU layer whose code checks no budget. */
+typedef void rl_preempt_kick(rl_ctx *c);
+/** @brief Sets the kick rl_preempt_request calls (native execution sends the running host thread a signal). */
+RL_RUNTIME_API void rl_set_preempt_kick(rl_preempt_kick *kick);
 /** @brief Gives c's clock a budget that does not run out: no preemption pending. */
 RL_RUNTIME_API void rl_preempt_clear(rl_ctx *c);
 
