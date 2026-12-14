@@ -165,10 +165,10 @@ static int load_native(const rl_switch_module *m, const rl_switch_native_module 
     uint64_t at = m->base + n->island_off;
     rl_arm64_native_slots s;
     if ((n->island_code_size &&
-         map_segment(m, "native island", n->island_off, n->island_code_size, HOS_PERM_RX, MS_CODE_STATIC) != 0) ||
+         map_segment(m, "native island", n->island_off, n->island_code_size, HOS_PERM_RX, MS_INACCESSIBLE) != 0) ||
         (n->island_size > n->island_code_size &&
          map_segment(m, "native slots", n->island_off + n->island_code_size, n->island_size - n->island_code_size,
-                     HOS_PERM_RW, MS_CODE_MUTABLE) != 0))
+                     HOS_PERM_RW, MS_INACCESSIBLE) != 0))
         return -1;
     char path[512];
     if (rl_vm_map_host_file(&hos.vm, m->base + m->text_off, n->text, m->text_size, path, sizeof path) == 0 &&
