@@ -26,8 +26,25 @@ for _, it in ipairs(nav.missing) do
   report("docs/nav.md lists " .. it.title .. " but its page does not exist")
 end
 for _, it in ipairs(nav.pages) do
-  if not navlib.read_file(outdir .. "/" .. it.out) then
+  local html = navlib.read_file(outdir .. "/" .. it.out)
+  if not html then
     report("page " .. it.out .. " (" .. it.src .. ") is not in the site")
+  else
+    local diagrams = 0
+    pandoc.read(navlib.read_file(it.src), "gfm"):walk({ CodeBlock = function(block)
+      if block.classes:includes("mermaid") then
+        diagrams = diagrams + 1
+      end
+    end })
+    local rendered = 0
+    for svg in html:gmatch('<svg class="flowchart".-</svg>') do
+      if svg:find('class="node"') and svg:find('class="edge"') and svg:find('<text ') then
+        rendered = rendered + 1
+      end
+    end
+    if rendered ~= diagrams or html:match('<pre[^>]*class="[^"]*%f[%w]mermaid%f[%W]') then
+      report(it.out .. ": expected " .. diagrams .. " rendered diagrams, found " .. rendered)
+    end
   end
 end
 for _, p in ipairs(navlib.extra(nav)) do

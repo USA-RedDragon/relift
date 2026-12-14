@@ -5,18 +5,18 @@ C11 and builds it, with a C runtime that replaces the console's operating
 system, into a native program for the host.
 
 ```mermaid
-flowchart LR
+flowchart TB
     dump["Decrypted game<br/>(.nup or exefs/romfs tree)"] --> imp["relift import<br/>(guests/*/formats)"]
-    imp --> ana["Discovery<br/>(core/analyze + guest)"]
-    ana --> lift["Lift<br/>(cpus/*, Sail templates)"]
+    imp --> ana["Discovery<br/>(core/analyze<br/>+ guest)"]
+    ana --> lift["Lift<br/>(cpus/*, Sail<br/>templates)"]
     lift --> ir["IR<br/>(core/ir)"]
-    ir --> emit["Emit<br/>(core/emit): portable C11"]
-    emit --> cc["Compile and link<br/>(core/build: clang or zig cc)"]
+    ir --> emit["Emit<br/>(core/emit):<br/>portable C11"]
+    emit --> cc["Compile and link<br/>(core/build:<br/>clang or zig cc)"]
     rt["C runtime<br/>(runtime/)"] --> cc
     cc --> exe["Native program for the host"]
     imp -.-> shad["GPU programs<br/>(shader scan)"]
     shad -.-> tr["Translate<br/>(gpus/*: to SPIR-V)"]
-    tr -.-> tab["Shader tables,<br/>made on the player's device"]
+    tr -.-> tab["Shader tables,<br/>made on the<br/>player's device"]
     tab -.-> exe
 ```
 
@@ -203,13 +203,13 @@ The C runtime sits outside Cargo, built and tested by `runtime/Makefile`
 flowchart BT
     emitted["Emitted C of the game<br/>(abi.h contract)"] --> rc
     emitted --> rg
-    host["runtime/host<br/>window, audio, input, video decode"] --> core
-    rg["runtime/guests/*<br/>the console's OS and devices"] --> rc["runtime/cpus/*<br/>CPU state, exceptions, FP and crypto helpers"]
-    rg --> gapi["runtime/gpuapi<br/>Vulkan and Metal forwarding"]
+    host["runtime/host<br/>window, audio,<br/>input, video<br/>decode"] --> core
+    rg["runtime/guests/*<br/>the console's OS<br/>and devices"] --> rc["runtime/cpus/*<br/>CPU state,<br/>exceptions, FP<br/>and crypto<br/>helpers"]
+    rg --> gapi["runtime/gpuapi<br/>Vulkan and<br/>Metal<br/>forwarding"]
     rg --> core
-    rc --> core["runtime/core<br/>memory, threads, clock, dispatch, settings;<br/>no guest OS or CPU words"]
+    rc --> core["runtime/core<br/>memory, threads, clock,<br/>dispatch, settings;<br/>no guest OS or CPU words"]
     gapi --> core
-    rg -.->|"through core's host interface"| host
+    rg -.->|"through core's<br/>host interface"| host
 ```
 
 | Layer | Folder | Owns |

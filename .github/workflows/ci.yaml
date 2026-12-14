@@ -731,6 +731,9 @@ jobs:
           path: ~/.cache/relift/sdk/fonts
           key: noto-fonts-${{ hashFiles('guests/switch/fonts/src/lib.rs') }}
 
+      - name: Install Graphviz for the flowcharts
+        run: scripts/ci/apt-install.sh graphviz
+
       - name: Check the generated facts and build the site
         run: scripts/ci/docs.sh
 

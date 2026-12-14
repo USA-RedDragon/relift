@@ -99,6 +99,11 @@ main { min-width: 0; }
 .figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; margin: 12px 0 20px; }
 .figs img { width: 100%; height: auto; background: oklch(0.99 0 0); border: 1px solid var(--line); }
 img { max-width: 100%; }
+.flowchart { display: block; margin: 20px auto; height: auto; max-width: 100%; }
+.flowchart text { fill: var(--ink); font-family: Arial, sans-serif; }
+.flowchart .node path { fill: var(--panel); stroke: var(--accent); }
+.flowchart .edge path, .flowchart .edge polygon { stroke: var(--soft); }
+.flowchart .edge polygon { fill: var(--soft); }
 code { font-family: var(--font-mono); font-size: 0.95em; background: var(--panel); padding: 1px 5px; overflow-wrap: anywhere; }
 pre { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent); padding: 14px 16px; overflow-x: auto; line-height: 1.4; font-size: 16px; }
 pre code { background: none; padding: 0; overflow-wrap: normal; }

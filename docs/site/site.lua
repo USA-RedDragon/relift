@@ -191,6 +191,7 @@ function Pandoc(doc)
         return pandoc.Div(pandoc.Plain(para.content), { class = "figs" })
       end
     end,
+    CodeBlock = require("flowchart"),
     Table = function(tbl)
       return pandoc.Div({ tbl }, { class = "table" })
     end,
