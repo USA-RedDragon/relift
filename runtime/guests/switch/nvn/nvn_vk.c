@@ -564,7 +564,12 @@ static bool submit_threaded(void)
         pthread_cond_init(&sth.cv, NULL);
         const char *e = getenv("RELIFT_NVN_SUBMIT_THREAD");
 #if defined(__ANDROID__)
-        sth.on = !(e && *e == '0');
+        /* On Qualcomm's proprietary driver a wait begun before the submit thread hands over the fence can
+         * stick in the first mirror upload. Submit on the recording thread there; Turnip still overlaps submits. */
+        VkPhysicalDeviceVulkan12Properties p12 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES };
+        VkPhysicalDeviceProperties2 pp = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &p12 };
+        VK(vkGetPhysicalDeviceProperties2)(g.phys, &pp);
+        sth.on = e && (*e == '0' || *e == '1') ? *e == '1' : p12.driverID != VK_DRIVER_ID_QUALCOMM_PROPRIETARY;
 #else
         sth.on = e && *e == '1';
 #endif
