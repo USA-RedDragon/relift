@@ -322,6 +322,101 @@ int rl_vm_init_identity(rl_vm *vm, uint64_t lo, uint64_t size, uint64_t host_pag
 }
 #endif
 
+#if defined(__linux__)
+/** @brief One line of /proc/self/maps. */
+typedef struct maps_line {
+    uintptr_t lo, hi;
+    uint64_t off;
+    unsigned long inode;
+    char perm[5];
+    char path[512];
+} maps_line;
+
+static bool maps_parse(const char *line, maps_line *m)
+{
+    int at = 0;
+    m->path[0] = 0;
+    if (sscanf(line, "%lx-%lx %4s %llx %*s %lu %n", (unsigned long *)&m->lo, (unsigned long *)&m->hi, m->perm,
+               (unsigned long long *)&m->off, &m->inode, &at) < 5)
+        return false;
+    snprintf(m->path, sizeof m->path, "%s", line + at);
+    m->path[strcspn(m->path, "\n")] = 0;
+    return true;
+}
+#endif
+
+#if defined(RL_NATIVE_EXEC) && defined(__linux__)
+int rl_vm_map_host_file(rl_vm *vm, uint64_t addr, const void *src, uint64_t size, char *path, size_t n)
+{
+    uintptr_t s = (uintptr_t)src;
+    uint64_t len = align_up(size, vm->host_page);
+    if (!vm->native_exec || !size || (s & (vm->host_page - 1)) || (addr & (vm->host_page - 1)) || addr + len > vm->size)
+        return -1;
+    FILE *f = fopen("/proc/self/maps", "re");
+    if (!f)
+        return -1;
+    char line[1024];
+    maps_line m, hit = { 0 };
+    bool found = false;
+    while (!found && fgets(line, sizeof line, f))
+        if (maps_parse(line, &m) && s >= m.lo && s < m.hi) {
+            hit = m;
+            found = true;
+        }
+    fclose(f);
+    if (!found || !hit.inode || hit.path[0] != '/' || s + len > hit.hi)
+        return -1;
+    uint64_t off = hit.off + (s - hit.lo);
+    int fd = open(hit.path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0)
+        return -1;
+    void *p = mmap((void *)(uintptr_t)addr, len, PROT_READ | PROT_EXEC, MAP_PRIVATE | MAP_FIXED, fd, (off_t)off);
+    close(fd);
+    if (p == MAP_FAILED || memcmp(p, src, size) != 0) {
+        rl_log(RL_LOG_ERROR, "vm", "mapping %s at 0x%llx from offset 0x%llx failed: %s", hit.path,
+               (unsigned long long)addr, (unsigned long long)off, p == MAP_FAILED ? os_error() : "the bytes differ");
+        return -1;
+    }
+    if (path && n)
+        snprintf(path, n, "%s", hit.path);
+    return 0;
+}
+#else
+int rl_vm_map_host_file(rl_vm *vm, uint64_t addr, const void *src, uint64_t size, char *path, size_t n)
+{
+    (void)vm;
+    (void)addr;
+    (void)src;
+    (void)size;
+    (void)path;
+    (void)n;
+    return -1;
+}
+#endif
+
+int rl_vm_exec_audit(const rl_vm *vm, uint32_t *writable, uint32_t *anonymous)
+{
+    *writable = *anonymous = 0;
+#if defined(__linux__)
+    FILE *f = fopen("/proc/self/maps", "re");
+    if (!f)
+        return -1;
+    uintptr_t lo = (uintptr_t)vm->map_start, hi = lo + vm->map_len;
+    char line[1024];
+    maps_line m;
+    while (fgets(line, sizeof line, f))
+        if (maps_parse(line, &m) && m.lo < hi && m.hi > lo && m.perm[2] == 'x') {
+            *writable += m.perm[1] == 'w';
+            *anonymous += !m.inode;
+        }
+    fclose(f);
+    return 0;
+#else
+    (void)vm;
+    return -1;
+#endif
+}
+
 void rl_vm_destroy(rl_vm *vm)
 {
     regions_free(vm);

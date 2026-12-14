@@ -145,6 +145,19 @@ TEST(native_kat_svc_tpidr_counters_ctr_fpcr_and_x18_across_a_trap)
     CHECK(strstr(out, "FAIL native") == NULL);
 }
 
+TEST(native_code_runs_from_file_pages_and_no_guest_page_is_writable_and_executable)
+{
+    if (!rl_arm64_native_host())
+        return;
+    static char out[1 << 16];
+    int status = 0;
+    CHECK_EQ(run_native(false, out, sizeof out, &status), 0);
+    CHECK_EQ(WEXITSTATUS(status), 0);
+    CHECK(strstr(out, "module main: native text and island mapped from") != NULL);
+    CHECK(strstr(out, "executable guest mappings: 0 writable, 0 anonymous") != NULL);
+    CHECK(strstr(out, "PASS native") != NULL);
+}
+
 TEST(native_counter_reads_follow_the_guest_clock_so_a_stopped_clock_shows_no_tick)
 {
     if (!rl_arm64_native_host())
