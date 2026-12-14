@@ -1,0 +1,535 @@
+//! Resource choices for a build. All probing happens on entry, never during painting.
+
+use super::{bold, settings_view::SettingsView, ACCENT, INK, MUT, SOFT};
+use egui::{pos2, vec2, Align2, Color32, FontId, Key, RichText, Stroke, Ui};
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+
+const GIB: u64 = 1 << 30;
+
+#[derive(serde::Deserialize)]
+struct Probe {
+    available_bytes: Option<u64>,
+    cpus: u32,
+    jobs: u32,
+    job_bytes: u64,
+    logs: Vec<PathBuf>,
+    tools: BTreeMap<String, bool>,
+    work: Option<(String, u64)>,
+}
+
+struct Work {
+    parallel: u64,
+    longest: u64,
+    serial: u64,
+}
+
+impl Work {
+    /// Ninja appends an entry when an output is rebuilt. Retain one cost
+    /// per output, not one per invocation, for a full rebuild estimate.
+    fn history(log: impl BufRead) -> Option<Self> {
+        let mut lines = log.lines();
+        if !lines.next()?.ok()?.starts_with("# ninja log v") {
+            return None;
+        }
+        let mut latest = BTreeMap::new();
+        for line in lines {
+            let line = line.ok()?;
+            let mut cols = line.split('\t');
+            let start = cols.next()?.parse::<u64>().ok()?;
+            let end = cols.next()?.parse::<u64>().ok()?;
+            let file = cols.nth(1)?;
+            latest.insert(file.to_owned(), end.checked_sub(start)?);
+        }
+        let mut work = Self {
+            parallel: 0,
+            longest: 0,
+            serial: 0,
+        };
+        for (name, ms) in latest {
+            if name.ends_with(".o") || name.ends_with(".obj") {
+                work.parallel = work.parallel.checked_add(ms)?;
+                work.longest = work.longest.max(ms);
+            } else {
+                work.serial = work.serial.checked_add(ms)?;
+            }
+        }
+        (work.parallel > 0 && work.serial > 0).then_some(work)
+    }
+
+    /// Reference CPU work, in ms. The 256-bank measurements on eight jobs
+    /// are documented in relift/src/gb.rs. Use this as a rough cartridge
+    /// baseline until this project has compiler timings. For ExeFS, a full
+    /// Switch 2 build measured 70,697,179 object-ms for 38,330,923 bytes
+    /// of modules (585 64 KiB units) and 18,170 ms to link. On de77a72bc
+    /// with the launcher CLI changes, a 256-bank Game Boy Color source took
+    /// 42.4 s to analyze before compilation (Linux x86-64, dev CLI).
+    fn reference(kind: &str, bytes: u64, dev: bool) -> Option<Self> {
+        if bytes == 0 {
+            return None;
+        }
+        let (units, parallel, serial) = if kind == "exefs" {
+            let units = bytes.div_ceil(65536);
+            (units, units.saturating_mul(70_697_179) / 585, 18_170)
+        } else {
+            let units = bytes.div_ceil(16384);
+            (
+                units,
+                units.saturating_mul(if dev { 1700 * 8 } else { 6800 * 8 }) / 256,
+                if kind == "gb" {
+                    units.saturating_mul(42_400) / 256
+                } else {
+                    0
+                },
+            )
+        };
+        Some(Self {
+            parallel,
+            longest: parallel.div_ceil(units),
+            serial,
+        })
+    }
+
+    fn estimate(&self, jobs: u32) -> u64 {
+        self.parallel
+            .div_ceil(u64::from(jobs))
+            .max(self.longest)
+            .saturating_add(self.serial)
+    }
+}
+
+pub(super) struct Resources {
+    probe: Probe,
+    budget: u64,
+    limit: u32,
+    history: bool,
+    work: Option<Vec<Work>>,
+    focus: bool,
+}
+
+impl Resources {
+    pub(super) fn open(cli: &Path, source: &Path, settings: &SettingsView) -> Result<Self, String> {
+        let project = settings
+            .project
+            .as_deref()
+            .ok_or("Choose a project folder.")?;
+        let targets = settings.target_ids().collect::<Vec<_>>().join(",");
+        let cli = if cli.is_relative() && cli.components().count() > 1 {
+            std::path::absolute(cli).map_err(|e| e.to_string())?
+        } else {
+            cli.to_owned()
+        };
+        let out = relift_proc::command(cli)
+            .current_dir(project)
+            .args(["settings", "--resources", &targets, "--source"])
+            .arg(std::path::absolute(source).map_err(|e| e.to_string())?)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
+        }
+        let mut probe: Probe = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+        if settings.game_boy {
+            if let Some((kind, _)) = &mut probe.work {
+                *kind = "gb".into();
+            }
+        }
+        Ok(Self::new(probe, settings.development()))
+    }
+
+    fn new(probe: Probe, dev: bool) -> Self {
+        let mut history = true;
+        let work = probe
+            .logs
+            .iter()
+            .map(|path| {
+                let measured = path
+                    .metadata()
+                    .ok()
+                    .filter(|m| m.is_file() && m.len() < 32 << 20)
+                    .and_then(|_| std::fs::File::open(path).ok())
+                    .and_then(|f| Work::history(BufReader::new(f)));
+                measured.or_else(|| {
+                    history = false;
+                    let (kind, bytes) = probe.work.as_ref()?;
+                    Work::reference(kind, *bytes, dev)
+                })
+            })
+            .collect();
+        let mut view = Self {
+            limit: probe.jobs,
+            probe,
+            budget: 0,
+            focus: true,
+            history,
+            work,
+        };
+        view.budget = view.recommended();
+        view
+    }
+
+    fn ceiling(&self) -> u32 {
+        if self.limit == 0 {
+            self.probe.cpus
+        } else {
+            self.limit
+        }
+        .max(1)
+    }
+
+    fn maximum(&self) -> u64 {
+        self.probe.available_bytes.map_or_else(
+            || {
+                (u64::from(self.probe.cpus.max(self.probe.jobs))
+                    .saturating_mul(self.probe.job_bytes))
+                .div_ceil(GIB)
+            },
+            |n| n / GIB,
+        )
+    }
+
+    fn recommended(&self) -> u64 {
+        let all = (u64::from(self.ceiling()).saturating_mul(self.probe.job_bytes)).div_ceil(GIB);
+        let safe = self
+            .probe
+            .available_bytes
+            .map_or(all, |n| (n / 5 * 3 / GIB).max(1));
+        all.min(safe).max(2).min(self.maximum())
+    }
+
+    fn jobs(&self) -> u32 {
+        (self.budget.saturating_mul(GIB) / self.probe.job_bytes.max(1))
+            .min(u64::from(self.ceiling())) as u32
+    }
+
+    fn time_ms(&self) -> Option<u64> {
+        let jobs = self.jobs();
+        if jobs == 0 {
+            return None;
+        }
+        Some(
+            self.work
+                .as_ref()?
+                .iter()
+                .map(|w| w.estimate(jobs))
+                .fold(0, u64::saturating_add),
+        )
+    }
+}
+
+fn estimate(ms: u64) -> String {
+    let sec = ms.div_ceil(1000);
+    match sec {
+        0..=59 => format!("~{sec} sec"),
+        60..=3599 => format!("~{} min {} sec", sec / 60, sec % 60),
+        _ => format!("~{} h {} min", sec / 3600, sec / 60 % 60),
+    }
+}
+
+fn line(ui: &mut Ui, label: &str, value: &str, color: Color32) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 46.), egui::Sense::hover());
+    ui.painter().text(
+        r.left_center(),
+        Align2::LEFT_CENTER,
+        label,
+        FontId::proportional(15.),
+        INK,
+    );
+    ui.painter().text(
+        r.right_center(),
+        Align2::RIGHT_CENTER,
+        value,
+        bold(15.),
+        color,
+    );
+    ui.painter()
+        .hline(r.x_range(), r.bottom() + 3., Stroke::new(1., SOFT));
+}
+
+impl Resources {
+    fn slider(&mut self, ui: &mut Ui, phone: bool) {
+        let height = if phone { 167. } else { 185. };
+        let (rect, _) =
+            ui.allocate_exact_size(vec2(ui.available_width(), height), egui::Sense::hover());
+        let r = rect.shrink(16.);
+        let track = egui::Rect::from_center_size(
+            pos2(r.center().x, r.bottom() - 46.),
+            vec2(r.width(), 44.),
+        );
+        let min = 2.min(self.maximum());
+        let max = self.maximum();
+        self.budget = self.budget.clamp(min, max);
+        let id = ui.make_persistent_id("ram-budget");
+        let response = ui.interact(track, id, egui::Sense::click_and_drag());
+        if std::mem::take(&mut self.focus) || response.clicked() || response.drag_started() {
+            response.request_focus();
+        }
+        let range = track.x_range().shrink(8.);
+        if let Some(pos) = response.interact_pointer_pos() {
+            let t = egui::remap_clamp(pos.x, range, 0.0..=1.0);
+            self.budget = min + (t * (max - min) as f32).round() as u64;
+        }
+        if response.has_focus() {
+            ui.memory_mut(|m| {
+                m.set_focus_lock_filter(
+                    id,
+                    egui::EventFilter {
+                        horizontal_arrows: true,
+                        ..Default::default()
+                    },
+                )
+            });
+            ui.input(|i| {
+                self.budget = self
+                    .budget
+                    .saturating_sub(i.num_presses(Key::ArrowLeft) as u64)
+                    .saturating_add(i.num_presses(Key::ArrowRight) as u64)
+                    .clamp(min, max);
+            });
+        }
+        response.widget_info(|| {
+            egui::WidgetInfo::slider(ui.is_enabled(), self.budget as f64, "RAM budget in GiB")
+        });
+        let p = ui.painter();
+        p.rect_filled(rect, 9, Color32::from_rgb(237, 240, 244));
+        let eta = self
+            .time_ms()
+            .map(estimate)
+            .unwrap_or_else(|| "Unavailable".into());
+        let size = if phone { 18. } else { 30. };
+        for (x, align, title, value, end, color) in [
+            (
+                r.left(),
+                Align2::LEFT_TOP,
+                "RAM budget",
+                format!("{} GiB", self.budget),
+                min,
+                INK,
+            ),
+            (
+                r.right(),
+                Align2::RIGHT_TOP,
+                "Estimated build time",
+                eta,
+                max,
+                ACCENT,
+            ),
+        ] {
+            p.text(
+                pos2(x, r.top() + 2.),
+                align,
+                title,
+                FontId::proportional(13.),
+                MUT,
+            );
+            p.text(pos2(x, r.top() + 24.), align, value, bold(size), color);
+            p.text(
+                pos2(x, r.bottom() - 17.),
+                align,
+                format!("{end} GiB"),
+                FontId::proportional(13.),
+                MUT,
+            );
+        }
+        let t = (self.budget - min) as f32 / (max - min).max(1) as f32;
+        let knob = pos2(egui::lerp(range, t), track.center().y);
+        let rail = egui::Rect::from_center_size(track.center(), vec2(track.width(), 8.));
+        p.rect_filled(rail, 4, super::LINE);
+        p.rect_filled(rail.with_max_x(knob.x), 4, ACCENT);
+        p.circle_filled(knob, 8., ACCENT);
+        if response.has_focus() {
+            p.circle_stroke(knob, 11., Stroke::new(2., ACCENT));
+        }
+    }
+
+    fn cpu(&mut self, ui: &mut Ui, phone: bool) {
+        let label = |n| match n {
+            0 => "Use available CPUs".to_string(),
+            1 => "1 job".into(),
+            _ => format!("{n} jobs"),
+        };
+        let width = ui.available_width();
+        let content = |ui: &mut Ui, limit: &mut u32| {
+            ui.vertical(|ui| {
+                if !phone {
+                    ui.set_width(width - 252.);
+                }
+                ui.spacing_mut().item_spacing.y = 2.;
+                ui.label(RichText::new("CPU limit").font(bold(15.)));
+                ui.label(RichText::new("Maximum parallel jobs").size(13.).color(MUT));
+            });
+            ui.spacing_mut().interact_size.y = 44.;
+            egui::ComboBox::from_id_salt("cpu-limit")
+                .width(if phone { width } else { 240. })
+                .selected_text(label(*limit))
+                .show_ui(ui, |ui| {
+                    let mut choices = vec![0, self.probe.cpus, self.probe.jobs];
+                    choices.extend(
+                        (0..32)
+                            .map(|i| 1u32 << i)
+                            .take_while(|&i| i < self.probe.cpus),
+                    );
+                    choices.sort_unstable();
+                    choices.dedup();
+                    for n in choices {
+                        ui.selectable_value(limit, n, label(n));
+                    }
+                });
+        };
+        if phone {
+            ui.vertical(|ui| content(ui, &mut self.limit));
+        } else {
+            ui.horizontal(|ui| content(ui, &mut self.limit));
+        }
+    }
+
+    fn show(&mut self, ui: &mut Ui, phone: bool, settings: &mut SettingsView) {
+        let available = self.probe.available_bytes.map_or_else(
+            || "Available memory could not be measured.".into(),
+            |n| format!("{} GiB available.", n / GIB),
+        );
+        ui.label(RichText::new(format!("{available} Builder adjusts how many jobs run at once to fit your RAM budget. Actual memory use can vary.")).color(MUT));
+        ui.add_space(12.);
+        self.slider(ui, phone);
+        ui.add_space(10.);
+        if let Some(n) = self.probe.available_bytes {
+            line(
+                ui,
+                "Available for other apps",
+                &format!("{} GiB", (n / GIB).saturating_sub(self.budget)),
+                INK,
+            );
+        }
+        let jobs = self.jobs();
+        line(ui, "Concurrent jobs", &jobs.to_string(), INK);
+        if jobs > 0 {
+            settings
+                .values
+                .insert("jobs".into(), i64::from(jobs).into());
+        }
+        ui.add_space(5.);
+        let hint = if jobs == 0 {
+            "Not enough RAM for one compiler job."
+        } else if jobs == self.ceiling() {
+            "All available jobs can run. More RAM won’t shorten the estimate."
+        } else {
+            "A larger budget lets more compiler jobs run at once."
+        };
+        ui.label(RichText::new(hint).size(13.).color(MUT));
+        if self.time_ms().is_some() {
+            let basis = if self.history {
+                "Based on your last build."
+            } else {
+                "Based on reference builds. Preparing the code and packaging take extra time."
+            };
+            ui.label(RichText::new(basis).size(13.).color(MUT));
+        }
+        ui.visuals_mut().hyperlink_color = ACCENT;
+        if ui
+            .add_sized([218., 44.], egui::Link::new("Use recommended RAM budget"))
+            .clicked()
+        {
+            self.budget = self.recommended();
+        }
+        self.cpu(ui, phone);
+        ui.separator();
+        ui.label(RichText::new("Runtime and toolchain").font(bold(16.)));
+        for (name, found) in &self.probe.tools {
+            let (status, color) = if *found {
+                ("Ready", Color32::from_rgb(18, 111, 79))
+            } else {
+                ("Not found", Color32::DARK_RED)
+            };
+            line(ui, name, status, color);
+        }
+        if self.probe.tools.values().any(|ok| !ok) {
+            ui.label("Download and install the missing tools before building.");
+        }
+    }
+}
+
+pub(super) fn show(
+    ui: &mut Ui,
+    phone: bool,
+    state: &mut Result<Resources, String>,
+    settings: &mut SettingsView,
+) {
+    ui.label(RichText::new("Build resources").font(bold(if phone { 24. } else { 28. })));
+    match state {
+        Ok(view) => view.show(ui, phone, settings),
+        Err(error) => {
+            ui.colored_label(Color32::DARK_RED, error.as_str());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn first_build_uses_the_shipped_bank_measurement_and_the_selected_budget() {
+        let probe = Probe {
+            available_bytes: Some(20 * GIB),
+            cpus: 8,
+            jobs: 0,
+            job_bytes: GIB,
+            work: Some(("image".into(), 256 * 16384)),
+            logs: vec!["missing".into()],
+            tools: Default::default(),
+        };
+        let mut view = Resources::new(probe, false);
+        assert_eq!(view.budget, 8);
+        assert_eq!(view.jobs(), 8);
+        assert_eq!(view.time_ms(), Some(6800));
+        view.budget = 2;
+        assert_eq!(view.jobs(), 2);
+        assert_eq!(view.time_ms(), Some(27200));
+        view.limit = 1;
+        assert_eq!(view.jobs(), 1);
+        assert_eq!(view.time_ms(), Some(54400));
+    }
+
+    #[test]
+    fn game_boy_includes_analysis_before_the_parallel_compile() {
+        let work = Work::reference("gb", 256 * 16384, false).unwrap();
+        assert_eq!(work.estimate(8), 42_400 + 6800);
+        assert_eq!(work.estimate(1), 42_400 + 54_400);
+    }
+
+    #[test]
+    fn switch_uses_the_effective_modules_and_not_the_romfs() {
+        let work = Work::reference("exefs", 38_330_923, false).unwrap();
+        assert_eq!(work.estimate(1), 70_697_179 + 18_170);
+        assert!(work.estimate(16) < work.estimate(8));
+    }
+
+    #[test]
+    fn an_unmeasurable_host_still_has_a_bounded_budget_after_a_cpu_change() {
+        let mut view = Resources::new(
+            Probe {
+                available_bytes: None,
+                cpus: 8,
+                jobs: 0,
+                job_bytes: GIB,
+                work: Some(("gb".into(), 32768)),
+                logs: vec!["missing".into()],
+                tools: Default::default(),
+            },
+            false,
+        );
+        view.limit = 1;
+        assert!(view.budget <= view.maximum());
+        assert_eq!(view.jobs(), 1);
+    }
+
+    #[test]
+    fn log_keeps_the_latest_cost_for_each_object_and_adds_link_once() {
+        let history = b"# ninja log v7\n1\t9001\t0\ta.o\t123\n1\t501\t0\tb.o\t234\n0\t500\t0\ta.o\t456\n500\t700\t0\tgame\t789\n";
+        let work = Work::history(history.as_slice()).unwrap();
+        assert_eq!(work.estimate(2), 700);
+        assert_eq!(work.estimate(1), 1200);
+        assert!(Work::history(b"not a log".as_slice()).is_none());
+    }
+}

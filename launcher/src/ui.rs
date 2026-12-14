@@ -237,6 +237,7 @@ const ACTIONS: [Action; 3] = [
     ("Runtime", QueueEvent::Runtime),
 ];
 
+mod resources_view;
 mod settings_view;
 mod source_view;
 
