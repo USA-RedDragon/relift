@@ -281,6 +281,14 @@ void nvn_rec_sync(void)
         stop();
 }
 
+void nvn_rec_external(VkCommandBuffer cb)
+{
+    if (nvn_rec_busy && cb == R.cb && producer())
+        stop();
+    else
+        nvn_rec_other(cb);
+}
+
 void nvn_rec_other(VkCommandBuffer cb)
 {
     if (nvn_rec_busy && cb != R.cb && producer()) {

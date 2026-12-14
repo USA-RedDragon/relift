@@ -571,3 +571,46 @@ TEST(nvn_recorder_encodes_every_extension_command)
     CHECK(n >= 10);
     CHECK_EQ(stray_cmd_pointers(), 0u);
 }
+
+/**
+ * A command recorded outside VK() on the batch's command buffer (the frame generation capture records through
+ * rl_post_device on the replay thread) comes after every call the recorder holds, and nothing of the batch is made on
+ * the recorder's thread after it: two threads recording one command buffer put Scarlet's capture dispatch inside a
+ * pass the recorder had begun and froze the GPU.
+ */
+TEST(nvn_recorder_hands_the_batch_back_before_an_external_capture)
+{
+    vkf_fns saved = g.fns;
+    install();
+    memset(&drv, 0, sizeof drv);
+    drv.h = 0xcbf29ce484222325ull;
+    drv.main = pthread_self();
+    nvn_rec_test_mode(1, true);
+    VkCommandBuffer cb = (VkCommandBuffer)H(0x99);
+    VkCommandBufferBeginInfo bi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+    VK(vkResetCommandBuffer)(cb, 0);
+    VK(vkBeginCommandBuffer)(cb, &bi);
+    nvn_rec_start(cb);
+    uint64_t made = drv.calls;
+    for (uint32_t i = 0; i < 20; i++) {
+        VkRenderingInfo ri = { .sType = VK_STRUCTURE_TYPE_RENDERING_INFO, .layerCount = 1 };
+        VK(vkCmdBeginRendering)(cb, &ri);
+        VK(vkCmdDispatch)(cb, i, 1, 1); /* stands in for the pass's draws */
+        VK(vkCmdEndRendering)(cb);
+    }
+    made += 60;
+    nvn_rec_external(cb);
+    /* Every encoded call reached the driver before the external one. */
+    CHECK_EQ(drv.calls, made);
+    uint64_t off = drv.off_thread;
+    f_dispatch(cb, 7, 7, 7); /* the capture, straight to the driver */
+    VkRenderingInfo ri = { .sType = VK_STRUCTURE_TYPE_RENDERING_INFO, .layerCount = 1 };
+    VK(vkCmdBeginRendering)(cb, &ri);
+    VK(vkCmdEndRendering)(cb);
+    /* The rest of the batch is made on the calling thread, in order. */
+    CHECK_EQ(drv.calls, made + 3);
+    CHECK_EQ(drv.off_thread, off);
+    VK(vkEndCommandBuffer)(cb);
+    nvn_rec_test_mode(-1, true);
+    g.fns = saved;
+}
