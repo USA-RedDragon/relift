@@ -374,6 +374,30 @@ static bool add_present_wait(rlvk_dev *d, rl_vkdev_build *b)
     return true;
 }
 
+void rl_vkdev_merge_features(rlvk_device_create_info *ci)
+{
+    /* VkPhysicalDeviceFeatures2 and pEnabledFeatures are mutually exclusive. A hook can supply the former
+     * anywhere in the chain, including behind present-wait or low-latency features added after it. */
+    struct header {
+        int32_t type;
+        const void *next;
+    } node;
+    for (const void *p = ci->pNext; p && ci->pEnabledFeatures; p = node.next) {
+        memcpy(&node, p, sizeof node);
+        if (node.type != 1000059000) /* VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 */
+            continue;
+        uint32_t flags[55]; /* VkPhysicalDeviceFeatures, as in rl_vkdev_build */
+        uint8_t *features = (uint8_t *)p + sizeof node;
+        memcpy(flags, features, sizeof flags);
+        const uint32_t *want = ci->pEnabledFeatures;
+        for (unsigned i = 0; i < 55; i++)
+            flags[i] |= want[i];
+        memcpy(features, flags, sizeof flags);
+        ci->pEnabledFeatures = NULL;
+        break;
+    }
+}
+
 static bool make_device(rlvk_dev *d)
 {
     float prio[2] = { 1.0f, 1.0f };
@@ -421,6 +445,7 @@ static bool make_device(rlvk_dev *d)
         .enabledExtensionCount = b.nexts,
         .ppEnabledExtensionNames = exts,
     };
+    rl_vkdev_merge_features(&ci);
     rlvk_result r = d->vkCreateDevice(d->phys, &ci, NULL, &d->device);
     if (r != RLVK_SUCCESS)
         return fail("vkCreateDevice", r);
