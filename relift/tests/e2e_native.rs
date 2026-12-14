@@ -65,8 +65,31 @@ fn relift(dir: &Path, args: &[&str]) -> std::process::Output {
     })
 }
 
+fn relift_env(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> std::process::Output {
+    let bin = Path::new(env!("CARGO_BIN_EXE_relift"));
+    let mut c = relift_proc::command(bin);
+    c.args(args)
+        .env_remove("RELIFT_JOBS")
+        .env("RELIFT_LIBVPX_DIR", "off")
+        .env("RELIFT_DAV1D_DIR", "off")
+        .current_dir(dir);
+    for (k, v) in env {
+        c.env(k, v);
+    }
+    c.output().expect("the relift binary runs")
+}
+
 /// Imports a one-module program into `root` and runs `relift <flags> -j 4 run`; gives the output and the cache.
 fn run_with(name: &str, flags: &[&str]) -> (std::process::Output, PathBuf) {
+    run_cmd(name, flags, &[], "run")
+}
+
+fn run_cmd(
+    name: &str,
+    flags: &[&str],
+    env: &[(&str, &str)],
+    cmd: &str,
+) -> (std::process::Output, PathBuf) {
     let root = scratch(name);
     let exefs = root.join("dump/exefs");
     std::fs::create_dir_all(&exefs).expect("the dump dir is creatable");
@@ -92,11 +115,17 @@ fn run_with(name: &str, flags: &[&str]) -> (std::process::Output, PathBuf) {
     );
     let mut args = vec!["--cache-dir", cache.as_str(), "-j", "4"];
     args.extend_from_slice(flags);
-    args.push("run");
-    (
-        relift(&project, &args),
-        root.join("cache/projects/native/build/host/c"),
-    )
+    args.push(cmd);
+    for (k, v) in env {
+        // SAFETY-free: the variable is only read by the child, through `relift`'s env below.
+        let _ = (k, v);
+    }
+    let out = if env.is_empty() {
+        relift(&project, &args)
+    } else {
+        relift_env(&project, &args, env)
+    };
+    (out, root.join("cache/projects/native/build/host/c"))
 }
 
 #[test]
@@ -150,4 +179,26 @@ fn exec_native_stops_the_build_and_says_it_is_not_built() {
         "{stderr}"
     );
     assert!(!c.join("program_native.c").exists());
+}
+
+#[test]
+fn table_only_stops_after_analysis_with_the_native_report_and_no_lifted_c() {
+    let (out, c) = run_cmd(
+        "e2e-native-table-only",
+        &["--emit.exec", "both"],
+        &[("RELIFT_NATIVE_TABLE_ONLY", "1")],
+        "build",
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success(),
+        "the build stops after the table: {stderr}"
+    );
+    assert!(
+        stderr.contains("native: main: 2 patched (2 svc), 0 outside"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("table only"), "{stderr}");
+    assert!(c.join("program_native.c").exists());
+    assert!(!c.join("0_main").exists(), "no lifted shards are emitted");
 }
