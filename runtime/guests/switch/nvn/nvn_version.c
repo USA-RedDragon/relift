@@ -17,12 +17,35 @@
 
 #include <stdio.h>
 
-static const struct rl_nvn_driver *g_driver;
+static const struct rl_nvn_driver *g_link_driver, *g_driver;
 
 void rl_nvn_set_driver(const struct rl_nvn_driver *d)
 {
-    g_driver = d;
+    g_link_driver = g_driver = d;
     rl_nvn_set_layout(d ? d->layout : NULL);
+}
+
+void nvn_start_driver(uint64_t origin)
+{
+    /* The generated constructor runs before native execution is selected. Start from its
+     * immutable record each time. Only these two addresses move, not offsets within objects
+     * or the function pointer the SDK itself stores in the settings word at run time. */
+    static struct rl_nvn_driver moved;
+    static struct rl_nvn_layout layout;
+    if (!g_link_driver || !g_link_driver->layout)
+        return;
+    g_driver = g_link_driver;
+    if (origin) {
+        moved = *g_link_driver;
+        layout = *moved.layout;
+        if (layout.settings_hook)
+            layout.settings_hook += origin;
+        if (layout.storage_class)
+            layout.storage_class += origin;
+        moved.layout = &layout;
+        g_driver = &moved;
+    }
+    rl_nvn_set_layout(g_driver->layout);
 }
 
 const void *nvn_driver_record(void) { return g_driver; }

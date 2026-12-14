@@ -41,6 +41,7 @@
 
 #include "hos.h"
 #include "native_kat.h"
+#include "nvn/nvn_priv.h"
 
 #define BASE 0x8000000ull
 #define ORIGIN 0x1000000000ull
@@ -475,6 +476,55 @@ TEST(svc_query_memory_reports_neither_native_island_nor_slots_as_code)
     CHECK_EQ(sscanf(at, "INFO qm island %x slots %x", &ti, &ts), 2);
     CHECK_EQ(ti, MS_INACCESSIBLE);
     CHECK_EQ(ts, MS_INACCESSIBLE);
+}
+
+/* The build registers link-time addresses before the loader chooses the native origin. The SDK
+ * installs a live function pointer at the moved word; only the address of the word needs rebasing. */
+static uint64_t nvn_layout_entry(rl_ctx *c, uint8_t *mem, void *user)
+{
+    (void)c;
+    (void)user;
+    const struct rl_nvn_driver *drv = nvn_driver_record();
+    const uint64_t target = ORIGIN + BASE + 0x84;
+    memcpy(mem + ORIGIN + BASE + 0x2100, &target, sizeof target);
+    if (drv && drv->layout && drv->layout->settings_hook == ORIGIN + BASE + 0x2100 &&
+        rl_ld64(mem, drv->layout->settings_hook) == target && drv->layout->storage_class == ORIGIN + BASE + 0x80)
+        puts("PASS native NVN layout");
+    else if (drv && drv->layout)
+        printf("FAIL NVN settings word %#llx storage %#llx\n", (unsigned long long)drv->layout->settings_hook,
+               (unsigned long long)drv->layout->storage_class);
+    fflush(stdout);
+    return 0;
+}
+
+TEST(native_nvn_layout_finds_the_sdk_settings_word_and_storage_function)
+{
+    if (!rl_arm64_native_host())
+        return;
+    static const struct rl_nvn_layout layout = {.settings_hook = BASE + 0x2100, .storage_class = BASE + 0x80};
+    static const struct rl_nvn_driver driver = {.generation = 2, .layout = &layout};
+    static char out[1 << 16];
+    rl_switch_module m = g_module;
+    m.image = hooke_image;
+    m.image_size = sizeof hooke_image;
+    rl_switch_program p = g_program;
+    p.modules = &m;
+    const rl_arm64_native_hook hook = {nvn_layout_entry, NULL, 0};
+    rl_nvn_set_driver(&driver);
+    g_run_hook = rl_nvn_switch_hook();
+    g_run_hooks = &hook;
+    g_run_nhooks = 1;
+    int status = 0;
+    int rc = run_program_native(&p, hooke_native, false, 60, out, sizeof out, &status);
+    g_run_hook = NULL;
+    g_run_hooks = NULL;
+    g_run_nhooks = 0;
+    rl_nvn_set_driver(NULL);
+    CHECK_EQ(rc, 0);
+    if (!strstr(out, "PASS native NVN layout"))
+        fprintf(stderr, "%s", out);
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    CHECK(strstr(out, "PASS native NVN layout") != NULL);
 }
 
 /* Native callers follow the address rtld reads from dynsym, not the lifted dispatch table. */
