@@ -18,7 +18,9 @@
 //! targets wins. A check that reads a copy of the candidate instead (another
 //! register that the straight-line code before the check, at most
 //! [`COPY_BACK`] instructions, fills from the same value) runs with that copy
-//! set to the index.
+//! set to the index. A body run from a later block (no check found) takes
+//! no candidate whose last write, in a block left out before it, loads: that value is a
+//! table entry, not an index, and its range is only its width.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -668,6 +670,14 @@ fn resolve_with(
                 break;
             }
             if crossed && !fe.preserved().contains(&r) {
+                continue;
+            }
+            if sliced[..skip]
+                .iter()
+                .rev()
+                .find(|b| writes(b, r))
+                .is_some_and(|b| b.insts.iter().any(|i| matches!(i.op, Op::Load { .. })))
+            {
                 continue;
             }
             // The bound of the check that ends in `branch`: the first index at
