@@ -425,3 +425,50 @@ TEST(native_x18_survives_a_write_fault_on_a_write_stamped_page_and_a_wrong_expec
     CHECK(strstr(out, "INFO stamp ") != NULL);
     g_run_hook = NULL;
 }
+
+/* Stage 6: the Entry handler, driven through the trap entry with a synthetic site table (no guest image). */
+uint64_t rl_arm64_native_trap_site(rl_ctx *c, uint64_t ret, void *nt);
+
+static uint64_t hook_add(rl_ctx *c, uint8_t *mem, void *user)
+{
+    (void)mem;
+    (*(int *)user)++;
+    return c->x[0] + c->x[1];
+}
+
+TEST(native_entry_sites_run_the_host_call_table_in_both_modes_and_refuse_an_invalid_index)
+{
+    if (!rl_arm64_native_host())
+        return;
+    int calls = 0;
+    rl_arm64_native_hook tab[2] = {{hook_add, &calls, 1}, {hook_add, &calls, 0}};
+    CHECK_EQ(rl_arm64_native_set_hooks(tab, 2), 0);
+    rl_arm64_native_site sites[3] = {
+        {RL_NATIVE_ENTRY, 0, 0x100, 0x1000},
+        {RL_NATIVE_ENTRY, 1, 0x200, 0x2000},
+        {RL_NATIVE_ENTRY, 2, 0x300, 0x3000},
+    };
+    CHECK_EQ(rl_arm64_native_add_sites(sites, 3, 0), 0);
+    static _Alignas(64) char nt[4096];
+    static rl_ctx c;
+    memset(&c, 0, sizeof c);
+    c.x[0] = 5;
+    c.x[1] = 6;
+    CHECK_EQ(rl_arm64_native_trap_site(&c, 0x1000, nt), 0x1000); /* replacement: result in x0, back to the stub */
+    CHECK_EQ(c.x[0], 11);
+    CHECK_EQ(calls, 1);
+    c.x[0] = 7;
+    CHECK_EQ(rl_arm64_native_trap_site(&c, 0x2000, nt), 0x2000); /* entry hook: x0 left as it was */
+    CHECK_EQ(c.x[0], 7);
+    CHECK_EQ(calls, 2);
+    pid_t pid = fork(); /* index 2 is past the table: fatal, the guest does not resume */
+    if (pid == 0) {
+        uint64_t r = rl_arm64_native_trap_site(&c, 0x3000, nt);
+        _exit(r == 0 ? 42 : 43);
+    }
+    int st = 0;
+    CHECK(waitpid(pid, &st, 0) == pid);
+    CHECK(calls == 2);
+    CHECK(WIFEXITED(st) ? WEXITSTATUS(st) != 43 : 1);
+    CHECK_EQ(rl_arm64_native_set_hooks(NULL, 0), 0);
+}

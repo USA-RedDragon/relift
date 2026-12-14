@@ -56,6 +56,9 @@ __attribute__((visibility("hidden"))) int64_t rl_arm64_native_tp_off;
 
 static rl_arm64_native_site *g_sites;
 static uint32_t g_nsites;
+static rl_arm64_native_hook *g_hooks;
+/* Read only by the native entry handler, which aarch64 hosts build. */
+static uint32_t g_nhooks __attribute__((unused));
 static uint64_t g_exit;
 
 #if defined(__aarch64__) && !defined(_WIN32)
@@ -154,6 +157,19 @@ int rl_arm64_native_add_sites(const rl_arm64_native_site *sites, uint32_t count,
     return 0;
 }
 
+int rl_arm64_native_set_hooks(const rl_arm64_native_hook *hooks, uint32_t count)
+{
+    rl_arm64_native_hook *n = count ? malloc((size_t)count * sizeof *n) : NULL;
+    if (count && !n)
+        return -1;
+    if (count)
+        memcpy(n, hooks, (size_t)count * sizeof *n);
+    free(g_hooks);
+    g_hooks = n;
+    g_nhooks = count;
+    return 0;
+}
+
 void rl_arm64_native_set_exit(uint64_t addr) { g_exit = addr; }
 
 #if NATIVE_HOST
@@ -231,6 +247,20 @@ uint64_t rl_arm64_native_trap_site(rl_ctx *c, uint64_t ret, rl_native_thread *nt
     case RL_NATIVE_CTR:
         set_x(c, s->arg, RL_CTR_EL0);
         return s->ret;
+    case RL_NATIVE_ENTRY: {
+        if (s->arg >= g_nhooks || !g_hooks[s->arg].fn) {
+            rl_guest_fatal(c, "native", "entry hook %u at 0x%llx is not in the host call table (%u entries)", s->arg,
+                           (unsigned long long)s->pc, g_nhooks);
+            nt->leave = RL_PENDING;
+            return 0;
+        }
+        const rl_arm64_native_hook *h = &g_hooks[s->arg];
+        c->pc = s->pc;
+        uint64_t r = h->fn(c, rl_mem_base(), h->user);
+        if (h->replace)
+            c->x[0] = r;
+        return s->ret;
+    }
     case RL_NATIVE_EXIT:
         nt->leave = c->entry_ra;
         return 0;
@@ -239,6 +269,17 @@ uint64_t rl_arm64_native_trap_site(rl_ctx *c, uint64_t ret, rl_native_thread *nt
         nt->leave = RL_PENDING;
         return 0;
     }
+}
+#endif
+
+#if !NATIVE_HOST
+uint64_t rl_arm64_native_trap_site(rl_ctx *c, uint64_t ret, rl_native_thread *nt);
+
+/** @brief No trap entry without native execution: the tests that drive it skip on these hosts. */
+uint64_t rl_arm64_native_trap_site(rl_ctx *c, uint64_t ret, rl_native_thread *nt)
+{
+    (void)c, (void)ret, (void)nt;
+    return 0;
 }
 #endif
 

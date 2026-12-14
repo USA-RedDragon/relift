@@ -28,8 +28,23 @@ enum rl_arm64_native_kind {
     /** @brief An instruction the guest CPU does not have or that must not reach the host: arg is the word (rl_undefined). */
     RL_NATIVE_UNDEF = 5,
     /** @brief The exit stub: the guest returned to the address its host entry gave it. */
-    RL_NATIVE_EXIT = 6
+    RL_NATIVE_EXIT = 6,
+    /** @brief A patched function entry: the host call table's entry arg runs (rl_arm64_native_set_hooks). */
+    RL_NATIVE_ENTRY = 7
 };
+
+/** @brief A host call for a patched function entry: guest registers in c (arguments x0..x7), guest memory at mem. */
+typedef uint64_t (*rl_arm64_native_hook_fn)(rl_ctx *c, uint8_t *mem, void *user);
+
+/** @brief One host call table entry. */
+typedef struct rl_arm64_native_hook {
+    /** @brief The call; NULL entries are invalid. */
+    rl_arm64_native_hook_fn fn;
+    /** @brief Passed to fn. */
+    void *user;
+    /** @brief Nonzero: a replaced export, fn's result goes to x0 and the stub returns to the caller. Zero: an entry hook, registers are left as fn made them and the function then runs. */
+    uint32_t replace;
+} rl_arm64_native_hook;
 
 /** @brief One trap site: the patched instruction and the stub label the trap returns through. */
 typedef struct rl_arm64_native_site {
@@ -56,6 +71,8 @@ typedef struct rl_arm64_native_slots {
  * memory or when called on a host that cannot run A64 code.
  */
 RL_RUNTIME_API int rl_arm64_native_add_sites(const rl_arm64_native_site *sites, uint32_t count, uint64_t base);
+/** @brief Sets the host call table RL_NATIVE_ENTRY sites index (copied). Returns 0, or -1 when out of memory. */
+RL_RUNTIME_API int rl_arm64_native_set_hooks(const rl_arm64_native_hook *hooks, uint32_t count);
 /** @brief Sets the guest address of the exit stub, the return address a host entry hands the guest. */
 RL_RUNTIME_API void rl_arm64_native_set_exit(uint64_t addr);
 /**
