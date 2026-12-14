@@ -354,7 +354,7 @@ TEST(menu_live_switches_sliders_and_rebinding)
     rl_menu_nav(RL_MENU_LEFT);
     rl_menu_nav(RL_MENU_LEFT);
     CHECK_EQ(rl_setting_int("audio.volume"), 90);
-    /* Controls: a button asks for an input and adds it */
+    /* Controls: a button asks for a replacement input. */
     while (strcmp(g_title, "Controls"))
         rl_menu_nav(RL_MENU_NEXT), look();
     int a = find("A");
@@ -365,14 +365,12 @@ TEST(menu_live_switches_sliders_and_rebinding)
     CHECK(rl_menu_capturing());
     rl_menu_capture("key:f");
     CHECK(!rl_menu_capturing());
-    CHECK(strstr(rl_setting_binding("bind.p1.a"), "key:f") != NULL);
-    CHECK(strstr(rl_setting_binding("bind.p1.a"), "key:l") != NULL);
+    CHECK(!strcmp(rl_setting_binding("bind.p1.a"), "key:f"));
     cleanup();
 }
 
-TEST(menu_gamepad_rebinding_is_live_without_a_restart_prompt)
+static void focus_button_a(void)
 {
-    fresh(true, "pad_live");
     rl_menu_open(RL_MENU_SETTINGS, false);
     for (int i = 0; i < 12 && find("A") < 0; i++)
         rl_menu_nav(RL_MENU_NEXT);
@@ -380,6 +378,12 @@ TEST(menu_gamepad_rebinding_is_live_without_a_restart_prompt)
     CHECK(a >= 0);
     for (int i = 0; i < 10 && rl_menu_test_focus() != a; i++)
         rl_menu_nav(RL_MENU_DOWN);
+}
+
+TEST(menu_gamepad_rebinding_is_live_without_a_restart_prompt)
+{
+    fresh(true, "pad_live");
+    focus_button_a();
     rl_control_ref ref = rl_ports_find("p1", "a");
     rl_input_snapshot input = { 0 };
     input.pads[0].connected = true;
@@ -393,6 +397,28 @@ TEST(menu_gamepad_rebinding_is_live_without_a_restart_prompt)
     rl_menu_nav(RL_MENU_ACCEPT);
     CHECK_EQ(g_restarts, 0);
     CHECK(rl_menu_capturing());
+    rl_menu_capture("gamepad:west");
+    CHECK(!strcmp(rl_setting_binding("bind.p1.a"), "gamepad:west"));
+    CHECK(rl_ports_eval(ref, &input) == 0.0f);
+    input.pads[0].buttons = 1u << RL_BTN_WEST;
+    CHECK(rl_ports_eval(ref, &input) == 1.0f);
+    cleanup();
+}
+
+TEST(menu_gamepad_rebinding_moves_the_button_only_on_this_pad)
+{
+    fresh(true, "pad_move");
+    CHECK(rl_settings_save("bind.p1.b", "gamepad2:south, gamepad1:south,key:k,gamepad:south"));
+    focus_button_a();
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK(rl_menu_capturing());
+    rl_menu_capture("gamepad:south");
+    CHECK(!strcmp(rl_setting_binding("bind.p1.b"), "gamepad2:south,key:k"));
+    rl_input_snapshot input = { 0 };
+    input.pads[0].connected = true;
+    input.pads[0].buttons = 1u << RL_BTN_SOUTH;
+    CHECK(rl_ports_eval(rl_ports_find("p1", "a"), &input) == 1.0f);
+    CHECK(rl_ports_eval(rl_ports_find("p1", "b"), &input) == 0.0f);
     cleanup();
 }
 

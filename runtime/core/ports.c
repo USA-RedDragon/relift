@@ -178,6 +178,34 @@ static bool parse_list(const char *text, binding *b, uint8_t *n)
     return true;
 }
 
+bool rl_ports_remove_button(char *text, const char *token, int pad)
+{
+    binding button;
+    if (!text || !token || !parse_one(token, strlen(token), &button) || button.dev != DEV_PAD)
+        return false;
+    int target = button.pad < 0 ? pad : button.pad;
+    bool changed = false;
+    char *out = text;
+    for (const char *p = text; *p;) {
+        const char *end = strchr(p, ',');
+        size_t n = end ? (size_t)(end - p) : strlen(p);
+        binding b;
+        if (parse_one(p, n, &b) && b.dev == DEV_PAD && b.value == button.value && (b.pad < 0 ? pad : b.pad) == target) {
+            changed = true;
+        } else if (n) {
+            if (out != text)
+                *out++ = ',';
+            memmove(out, p, n);
+            out += n;
+        }
+        if (!end)
+            break;
+        p = end + 1;
+    }
+    *out = 0;
+    return changed;
+}
+
 static int pad_of(const char *id)
 {
     if (id[0] == 'p' && id[1] >= '1' && id[1] <= '8' && !id[2])

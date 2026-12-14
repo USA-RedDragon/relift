@@ -11,6 +11,7 @@
 #include <relift/post.h>
 #include <relift/padart.h>
 #include <relift/padview.h>
+#include <relift/ports.h>
 #include <relift/settings.h>
 #include <relift/window.h>
 
@@ -1151,8 +1152,8 @@ static void activate(const row *r, int index)
             binding_words(words_model(), rl_setting_binding(r->d->key), keys, sizeof keys, pads, sizeof pads);
             snprintf(all, sizeof all, "%s%s%s", keys, *keys && *pads ? ", " : "", pads);
             snprintf(g.dlg_title, sizeof g.dlg_title, "Press a key or button for %s", r->title);
-            snprintf(g.dlg_body, sizeof g.dlg_body, "Player %d. It adds to what %s already has%s%s.%s", g.player,
-                     r->title, *all ? ": " : "", *all ? all : " (nothing)",
+            snprintf(g.dlg_body, sizeof g.dlg_body, "Player %d. Replace the binding for %s (now: %s).%s", g.player,
+                     r->title, *all ? all : "none",
                      g.keyboard ? " Esc cancels, Delete clears it." : " B cancels.");
         }
         break;
@@ -1831,19 +1832,27 @@ void rl_menu_capture(const char *token)
 {
     pthread_mutex_lock(&g.lock);
     if (g.capture && token && *token) {
-        const char *cur = rl_setting_binding(g.capture_key);
-        char v[512];
-        bool have = false;
-        const char *s = cur ? cur : "";
-        size_t tn = strlen(token);
-        for (const char *p = s; *p;) {
-            const char *e = strchr(p, ',');
-            size_t n = e ? (size_t)(e - p) : strlen(p);
-            have |= n == tn && !strncmp(p, token, n);
-            p = e ? e + 1 : p + n;
+        if (!strncmp(token, "gamepad", 7)) {
+            char prefix[32];
+            snprintf(prefix, sizeof prefix, "bind.p%d.", g.player);
+            size_t count = rl_settings_count();
+            for (size_t i = 0; i < count; i++) {
+                const rl_setting_def *d = rl_settings_def_at(i);
+                if (!d || strncmp(d->key, prefix, strlen(prefix)) || !strcmp(d->key, g.capture_key))
+                    continue;
+                char other[sizeof g.todo[0].val];
+                const char *cur = rl_setting_binding(d->key);
+                if (!cur || strlen(cur) >= sizeof other)
+                    continue;
+                strcpy(other, cur);
+                if (rl_ports_remove_button(other, token, g.player - 1)) {
+                    queue(d->key, other, false);
+                    if (g.ntodo == PENDING_MAX)
+                        flush();
+                }
+            }
         }
-        snprintf(v, sizeof v, "%s%s%s", s, *s && !have ? "," : "", have ? "" : token);
-        queue(g.capture_key, v, false);
+        queue(g.capture_key, token, false);
         g.capture = false;
         g.dialog = false;
         wake();
