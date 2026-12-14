@@ -1938,8 +1938,11 @@ bool nvn_msaa_write_back(replay *r, vimg *v);
  * their count (nvn_msaa.c downsample_taps).
  */
 bool nvn_msaa_downsample_taps(uint32_t samples, uint32_t *taps, uint32_t *n);
-/** @brief Records Downsample's mean of src's taps into target (format f, w by h from the origin); false with why. */
-bool nvn_msaa_resolve(replay *r, vimg *src, VkImageView target, VkFormat f, uint32_t w, uint32_t h, const char **why);
+/** @brief Replay Downsample with its two decoded views, zero-initialized when absent. */
+int nvn_vk_downsample(replay *r, const nvn_cmd *e, const nvn_view views[2]);
+/** @brief Records the mean of the taps in src's layer into target (format f, w by h); false with why. */
+bool nvn_msaa_resolve(replay *r, vimg *src, uint32_t layer, VkImageView target, VkFormat f, uint32_t w, uint32_t h,
+                      const char **why);
 /** @brief Frees what v's sample moves keep (vimg.msaa). */
 void nvn_msaa_free(vimg *v);
 /**
