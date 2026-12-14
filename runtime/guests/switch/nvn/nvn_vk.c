@@ -11426,6 +11426,43 @@ static int copy_side(replay *r, uint64_t view, const nvn_region *rg, uint32_t *l
     return RL_OK;
 }
 
+/** Check a view-relative slice range before turning it into either array layers or volume coordinates. */
+static bool copy_inside(const vimg *v, uint32_t level, uint32_t first, const nvn_region *rg)
+{
+    if (rg->x < 0 || rg->y < 0 || rg->z < 0 || rg->width <= 0 || rg->height <= 0 || rg->depth <= 0 ||
+        level >= NVN_TEX_MAX_LEVELS || first > UINT32_MAX - (uint32_t)rg->depth ||
+        !nvn_vk_rt_inside(&v->d, level, first + (uint32_t)rg->depth - 1))
+        return false;
+    uint32_t w = v->d.width >> level, h = v->d.height >> level;
+    uint32_t right = (uint32_t)rg->x + (uint32_t)rg->width, bottom = (uint32_t)rg->y + (uint32_t)rg->height;
+    uint32_t bytes, bw, bh;
+    return nvn_tex_format(v->d.format, &bytes, &bw, &bh) && right <= (w ? w : 1) && bottom <= (h ? h : 1) &&
+           !(rg->x % bw) && !(rg->y % bh) && (!(right % bw) || right == (w ? w : 1)) &&
+           (!(bottom % bh) || bottom == (h ? h : 1));
+}
+
+/** Decoding ASTC is not invertible. Keep the guest's blocks authoritative, including for partial writes,
+ * and rebuild the sampled image from them. Never substitute stale blocks for a host-only GPU write. */
+static bool copy_blocks(replay *r, vimg *v, uint32_t level, uint32_t first, const nvn_region *rg,
+                        uint8_t *data, uint64_t slice, bool write)
+{
+    if (v->written || !nvn_vk_reading_guest(v->storage, v->d.size))
+        return false;
+    bool volume = v->d.target == NVN_TARGET_3D;
+    nvn_region one = *rg;
+    one.depth = 1;
+    for (uint32_t i = 0; i < (uint32_t)rg->depth; i++) {
+        one.z = volume ? (int32_t)(first + i) : 0;
+        if (!nvn_tex_copy(&v->d, r->mem + v->storage, level, volume ? 0 : first + i, &one, data + i * slice, write))
+            return false;
+    }
+    if (!write)
+        return true;
+    nvn_wrote(r->mem, v->storage, v->d.size);
+    v->hash_unknown = true;
+    return upload(r, v, TX_CONTENT);
+}
+
 /**
  * @brief nvnCommandBufferCopyTextureToTexture(src, srcView, srcRegion, dst,
  * dstView, dstRegion, flags): a texel copy between same-sized regions of
@@ -11439,7 +11476,7 @@ static int copy_texture_to_texture(replay *r, const nvn_cmd *e)
     uint32_t flags = (uint32_t)e->x[7];
     if (!sr || !dr)
         return nvn_vk_stop(r, "nvnCommandBufferCopyTextureToTexture without a region");
-    if (sr->depth != 1 || dr->depth != 1 || sr->width <= 0 || sr->height <= 0 || dr->width <= 0 || dr->height <= 0)
+    if (sr->depth <= 0 || dr->depth <= 0 || sr->width <= 0 || sr->height <= 0 || dr->width <= 0 || dr->height <= 0)
         return nvn_vk_stop(r, "nvnCommandBufferCopyTextureToTexture of %dx%dx%d to %dx%dx%d texels", sr->width,
                            sr->height, sr->depth, dr->width, dr->height, dr->depth);
     vimg *src = image_of(r, e->x[1]);
@@ -11450,13 +11487,16 @@ static int copy_texture_to_texture(replay *r, const nvn_cmd *e)
         return RL_PENDING;
     if (!nvn_vk_refresh(r, src))
         return nvn_vk_stop(r, "nvnCommandBufferCopyTextureToTexture: the source texture's bytes could not be uploaded");
-    nvn_vk_written(dst);
     uint32_t sl, slayer, dl, dlayer;
     int rc = copy_side(r, e->x[2], sr, &sl, &slayer);
     if (rc == RL_OK)
         rc = copy_side(r, e->x[5], dr, &dl, &dlayer);
     if (rc != RL_OK)
         return rc;
+    bool sv = src->d.target == NVN_TARGET_3D, dv = dst->d.target == NVN_TARGET_3D;
+    if (!copy_inside(src, sl, slayer, sr) || !copy_inside(dst, dl, dlayer, dr) ||
+        (sr->depth != dr->depth && !(sv && dv)))
+        return nvn_vk_stop(r, "nvnCommandBufferCopyTextureToTexture: invalid subresource range");
     uint32_t sb, sw, sh, db, dw, dh;
     if (!nvn_tex_format(src->d.format, &sb, &sw, &sh) || !nvn_tex_format(dst->d.format, &db, &dw, &dh))
         return nvn_vk_stop(r, "nvnCommandBufferCopyTextureToTexture of formats %u and %u", src->d.format,
@@ -11473,20 +11513,42 @@ static int copy_texture_to_texture(replay *r, const nvn_cmd *e)
                            "nvnCommandBufferCopyTextureToTexture from a texture of %u samples to one of %u, other "
                            "than a texel copy between equal sample counts",
                            src->d.samples, dst->d.samples);
+    if (src->decoded || dst->decoded) {
+        nvn_copy_pitch p;
+        if (!src->decoded || !dst->decoded || !plan.texel_copy || !nvn_copy_pitch_of(src->d.format, sr, 0, 0, &p))
+            return nvn_vk_stop(r, "nvnCommandBufferCopyTextureToTexture: incompatible compressed blocks");
+        uint8_t *blocks = malloc(p.span);
+        bool ok = blocks && nvn_vk_flush(r) && copy_blocks(r, src, sl, slayer, sr, blocks, p.image_bytes, false) &&
+                  copy_blocks(r, dst, dl, dlayer, dr, blocks, p.image_bytes, true);
+        free(blocks);
+        return ok ? RL_OK : nvn_vk_stop(r, "nvnCommandBufferCopyTextureToTexture: original blocks unavailable");
+    }
+    nvn_vk_written(dst);
     nvn_vk_begin(r);
     nvn_vk_barrier(g.cb);
-    VkImageSubresourceLayers ss = { src->aspect, sl, slayer, 1 }, ds = { dst->aspect, dl, dlayer, 1 };
-    if (plan.texel_copy) {
-        VkImageCopy ic = { ss, { sr->x, sr->y, 0 }, ds, { dr->x, dr->y, 0 },
-                           { (uint32_t)sr->width, (uint32_t)sr->height, 1 } };
-        VK(vkCmdCopyImage)(g.cb, src->image, VK_IMAGE_LAYOUT_GENERAL, dst->image, VK_IMAGE_LAYOUT_GENERAL, 1, &ic);
-    } else {
-        VkImageBlit ib = { ss,
-                           { { plan.src[0][0], plan.src[0][1], 0 }, { plan.src[1][0], plan.src[1][1], 1 } },
-                           ds,
-                           { { plan.dst[0][0], plan.dst[0][1], 0 }, { plan.dst[1][0], plan.dst[1][1], 1 } } };
-        VK(vkCmdBlitImage)(g.cb, src->image, VK_IMAGE_LAYOUT_GENERAL, dst->image, VK_IMAGE_LAYOUT_GENERAL, 1, &ib,
-                           plan.linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
+    bool flip = (flags & NVN_COPY_MIRROR_Z) && sw == 1 && sh == 1;
+    /* Array layers never interpolate. A volume blit, in contrast, filters across the whole Z interval. */
+    bool volume_blit = sv && dv && !plan.texel_copy;
+    for (int32_t i = 0; i < (volume_blit ? 1 : dr->depth); i++) {
+        uint32_t s = slayer + (uint32_t)(flip && !volume_blit ? sr->depth - 1 - i : i);
+        uint32_t d = dlayer + (uint32_t)i;
+        VkImageSubresourceLayers ss = { src->aspect, sl, sv ? 0 : s, 1 }, ds = { dst->aspect, dl, dv ? 0 : d, 1 };
+        int32_t sz = sv ? (int32_t)s : 0, dz = dv ? (int32_t)d : 0;
+        if (plan.texel_copy) {
+            VkImageCopy ic = { ss, { sr->x, sr->y, sz }, ds, { dr->x, dr->y, dz },
+                               { (uint32_t)sr->width, (uint32_t)sr->height, 1 } };
+            VK(vkCmdCopyImage)(g.cb, src->image, VK_IMAGE_LAYOUT_GENERAL, dst->image, VK_IMAGE_LAYOUT_GENERAL, 1, &ic);
+        } else {
+            int32_t end = sz + (volume_blit ? sr->depth : 1);
+            VkImageBlit ib = { ss,
+                               { { plan.src[0][0], plan.src[0][1], volume_blit && flip ? end : sz },
+                                 { plan.src[1][0], plan.src[1][1], volume_blit && flip ? sz : end } },
+                               ds,
+                               { { plan.dst[0][0], plan.dst[0][1], dz },
+                                 { plan.dst[1][0], plan.dst[1][1], dz + (volume_blit ? dr->depth : 1) } } };
+            VK(vkCmdBlitImage)(g.cb, src->image, VK_IMAGE_LAYOUT_GENERAL, dst->image, VK_IMAGE_LAYOUT_GENERAL, 1, &ib,
+                               plan.linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
+        }
     }
     nvn_vk_barrier(g.cb);
     if (nvn_flash_on()) {
@@ -11594,6 +11656,79 @@ int nvn_vk_downsample(replay *r, const nvn_cmd *e, const nvn_view views[2])
     return RL_OK;
 }
 
+#define COPY_MIRRORS (NVN_COPY_MIRROR_X | NVN_COPY_MIRROR_Y | NVN_COPY_MIRROR_Z)
+
+/** Mirror only the texels in a staging copy. The reflection is its own inverse, so swap each pair once.
+ * The driver ignores mirrors for block-compressed data, as in nvn_copy_plan_of. */
+static void mirror_texels(uint8_t *data, const nvn_region *rg, uint32_t flags, uint32_t bytes,
+                          uint64_t row, uint64_t slice)
+{
+    uint32_t w = (uint32_t)rg->width, h = (uint32_t)rg->height, d = (uint32_t)rg->depth;
+    for (uint32_t z = 0; z < d; z++)
+        for (uint32_t y = 0; y < h; y++) {
+            uint8_t *a = data + z * slice + y * row;
+            uint8_t *b = data + ((flags & NVN_COPY_MIRROR_Z) ? d - z - 1 : z) * slice +
+                         ((flags & NVN_COPY_MIRROR_Y) ? h - y - 1 : y) * row;
+            if (a > b)
+                continue;
+            for (uint32_t x = 0; x < w; x++) {
+                uint8_t *p = a + x * bytes, *q = b + ((flags & NVN_COPY_MIRROR_X) ? w - x - 1 : x) * bytes;
+                if (p >= q)
+                    break;
+                uint8_t tmp[16];
+                memcpy(tmp, p, bytes);
+                memcpy(p, q, bytes);
+                memcpy(q, tmp, bytes);
+            }
+        }
+}
+
+/** Vulkan buffer transfers name just one aspect. Put the stencil bytes after tightly packed depth words. */
+static void copy_ds_regions(VkBufferImageCopy regions[2], uint64_t count)
+{
+    regions[0].bufferRowLength = regions[0].bufferImageHeight = 0;
+    regions[0].imageSubresource.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+    regions[1] = regions[0];
+    regions[1].imageSubresource.aspectMask = VK_IMAGE_ASPECT_STENCIL_BIT;
+    regions[1].bufferOffset += 4 * count;
+}
+
+/** D24S8 has depth in the low 24 bits. D32FS8 has a second word with stencil in its low byte.
+ * A host without D24S8 stores the normalized value in float; round only at the conversion boundary. */
+static void copy_ds_texels(const vimg *v, uint8_t *planes, uint8_t *packed, uint64_t count, bool upload_data)
+{
+    bool d24 = v->d.format == 53, substitute = d24 && v->format == VK_FORMAT_D32_SFLOAT_S8_UINT;
+    uint8_t *stencil = planes + count * 4;
+    for (uint64_t i = 0; i < count; i++, packed += d24 ? 4 : 8) {
+        uint8_t *depth = planes + i * 4;
+        if (upload_data) {
+            stencil[i] = packed[d24 ? 3 : 4];
+            if (substitute) {
+                uint32_t word;
+                memcpy(&word, packed, 4);
+                float f = (float)((word & 0xffffffu) / 16777215.0);
+                memcpy(depth, &f, 4);
+            } else {
+                memcpy(depth, packed, 4);
+                if (d24)
+                    depth[3] = 0;
+            }
+        } else {
+            if (substitute) {
+                float f;
+                memcpy(&f, depth, 4);
+                uint32_t word = !(f > 0) ? 0 : f >= 1 ? 0xffffffu : (uint32_t)(f * 16777215.0 + 0.5);
+                memcpy(packed, &word, 4);
+            } else {
+                memcpy(packed, depth, 4);
+            }
+            if (!d24)
+                memset(packed + 5, 0, 3);
+            packed[d24 ? 3 : 4] = stencil[i];
+        }
+    }
+}
+
 /**
  * @brief nvnCommandBufferCopyBufferToTexture(buffer, dst, dstView,
  * dstRegion, flags): the region's texels from the buffer, laid out with the
@@ -11605,7 +11740,7 @@ static int copy_buffer_to_texture(replay *r, const nvn_cmd *e)
     uint32_t flags = (uint32_t)e->x[5];
     if (!rg)
         return nvn_vk_stop(r, "nvnCommandBufferCopyBufferToTexture without a region");
-    if (flags)
+    if (flags & ~(NVN_COPY_LINEAR_FILTER | COPY_MIRRORS))
         return nvn_vk_stop(r, "nvnCommandBufferCopyBufferToTexture with flags 0x%x", flags);
     vimg *dst = image_of(r, e->x[2]);
     if (!dst)
@@ -11624,28 +11759,65 @@ static int copy_buffer_to_texture(replay *r, const nvn_cmd *e)
     int rc = copy_side(r, e->x[3], rg, &level, &layer);
     if (rc != RL_OK)
         return rc;
+    uint32_t bpb, bw, bh;
+    if (!copy_inside(dst, level, layer, rg) || !nvn_tex_format(dst->d.format, &bpb, &bw, &bh))
+        return nvn_vk_stop(r, "nvnCommandBufferCopyBufferToTexture: invalid subresource range");
     bool is3d = dst->d.target == NVN_TARGET_3D;
-    if (is3d)
-        layer -= (uint32_t)rg->z;
-    if (!nvn_vk_flush(r))
+    bool ds = dst->aspect == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT);
+    uint64_t at = nvn_gpu_guest(e->x[1]), off;
+    if (!nvn_vk_flush(r) || !nvn_vk_reading_guest(at, p.span))
         return nvn_vk_stop(r, "the host device failed a submit");
-    uint64_t off;
-    if (!nvn_vk_reading_guest(nvn_gpu_guest(e->x[1]), p.span) || !nvn_vk_upload_bytes(r, nvn_rd("buffer to texture copy source", r->mem, nvn_gpu_guest(e->x[1]), p.span), p.span, 0,
-                             16, &off))
-        return nvn_vk_stop(r, "nvnCommandBufferCopyBufferToTexture of %llu bytes, more than the upload arena holds",
-                           (unsigned long long)p.span);
+    const uint8_t *from = nvn_rd("buffer to texture copy source", r->mem, at, p.span);
+    if (dst->decoded) {
+        uint64_t row = (uint64_t)((rg->width + bw - 1) / bw) * bpb, rows = (rg->height + bh - 1) / bh;
+        uint8_t *blocks = malloc(row * rows * rg->depth);
+        if (!blocks)
+            return nvn_vk_stop(r, "nvnCommandBufferCopyBufferToTexture: no memory for compressed blocks");
+        for (int32_t z = 0; z < rg->depth; z++)
+            for (uint64_t y = 0; y < rows; y++)
+                memcpy(blocks + (z * rows + y) * row, from + z * p.image_bytes + y * p.row_bytes, row);
+        bool ok = copy_blocks(r, dst, level, layer, rg, blocks, row * rows, true);
+        free(blocks);
+        return ok ? RL_OK : nvn_vk_stop(r, "nvnCommandBufferCopyBufferToTexture: compressed upload failed");
+    }
+    uint64_t count = (uint64_t)rg->width * rg->height * rg->depth;
+    if (ds) {
+        uint8_t *scratch = malloc(count * (bpb + 5));
+        if (!scratch)
+            return nvn_vk_stop(r, "nvnCommandBufferCopyBufferToTexture: no depth/stencil staging memory");
+        uint64_t row = (uint64_t)rg->width * bpb, slice = row * rg->height;
+        for (int32_t z = 0; z < rg->depth; z++)
+            for (int32_t y = 0; y < rg->height; y++)
+                memcpy(scratch + z * slice + y * row, from + z * p.image_bytes + y * p.row_bytes, row);
+        if (flags & COPY_MIRRORS)
+            mirror_texels(scratch, rg, flags, bpb, row, slice);
+        uint8_t *planes = scratch + count * bpb;
+        copy_ds_texels(dst, planes, scratch, count, true);
+        bool ok = nvn_vk_upload_bytes(r, planes, count * 5, 0, 16, &off);
+        free(scratch);
+        if (!ok)
+            return nvn_vk_stop(r, "nvnCommandBufferCopyBufferToTexture: no room for depth/stencil planes");
+    } else {
+        if (!nvn_vk_upload_bytes(r, from, p.span, 0, 16, &off))
+            return nvn_vk_stop(r, "nvnCommandBufferCopyBufferToTexture of %llu bytes, more than the upload arena holds",
+                               (unsigned long long)p.span);
+        if ((flags & COPY_MIRRORS) && bw == 1 && bh == 1)
+            mirror_texels(g.arena.map + off, rg, flags, bpb, p.row_bytes, p.image_bytes);
+    }
     nvn_vk_written(dst);
     nvn_vk_begin(r);
     nvn_vk_barrier(g.cb);
-    VkBufferImageCopy bic = {
+    VkBufferImageCopy bic[2] = { {
         .bufferOffset = off,
         .bufferRowLength = p.row_texels,
         .bufferImageHeight = p.image_rows,
-        .imageSubresource = { dst->aspect, level, layer, is3d ? 1u : (uint32_t)rg->depth },
-        .imageOffset = { rg->x, rg->y, is3d ? rg->z : 0 },
+        .imageSubresource = { dst->aspect, level, is3d ? 0 : layer, is3d ? 1u : (uint32_t)rg->depth },
+        .imageOffset = { rg->x, rg->y, is3d ? (int32_t)layer : 0 },
         .imageExtent = { (uint32_t)rg->width, (uint32_t)rg->height, is3d ? (uint32_t)rg->depth : 1u },
-    };
-    VK(vkCmdCopyBufferToImage)(g.cb, g.arena.buf, dst->image, VK_IMAGE_LAYOUT_GENERAL, 1, &bic);
+    } };
+    if (ds)
+        copy_ds_regions(bic, count);
+    VK(vkCmdCopyBufferToImage)(g.cb, g.arena.buf, dst->image, VK_IMAGE_LAYOUT_GENERAL, ds ? 2 : 1, bic);
     nvn_vk_barrier(g.cb);
     if (nvn_flash_on()) {
         nvn_trace_note("copy_buffer", "\"buffer\":\"0x%llx\",\"to\":\"0x%llx\",\"format\":%u,\"bytes\":%llu",
@@ -11661,11 +11833,9 @@ static int copy_buffer_to_texture(replay *r, const nvn_cmd *e)
  * @brief nvnCommandBufferCopyTextureToBuffer(src, srcView, srcRegion, buffer, flags): the region's texels (blocks of
  * a compressed format) written to the buffer in the copy strides the command buffer had when it was recorded, rows
  * of blocks row_bytes apart and layers or slices image_bytes apart; the bytes between rows and layers are left as
- * they are. The texture's host texels must be its guest bytes: a color or depth-only or stencil-only texture kept in
- * its own format (not a substitute such as decoded ASTC or a combined depth-stencil one). In a pool imported into
- * the host device the copy is a GPU copy into the pool's buffer, in command order; elsewhere the texels are read back
- * and written to guest memory once the work before the copy is done. The linear filter flag does nothing to a copy
- * of the region's own size; a mirror flag or an unknown one stops the game.
+ * they are. A directly representable copy into an imported pool runs on the GPU in command order. Otherwise
+ * stage the rows, reassemble the separate depth/stencil aspects or read the original compressed blocks, and
+ * apply any mirrors before scattering into the guest strides. Linear filtering has no effect without scaling.
  */
 static int copy_texture_to_buffer(replay *r, const nvn_cmd *e)
 {
@@ -11673,15 +11843,14 @@ static int copy_texture_to_buffer(replay *r, const nvn_cmd *e)
     uint32_t flags = (uint32_t)e->x[5];
     if (!rg)
         return nvn_vk_stop(r, "nvnCommandBufferCopyTextureToBuffer without a region");
-    if (flags & ~NVN_COPY_LINEAR_FILTER)
+    if (flags & ~(NVN_COPY_LINEAR_FILTER | COPY_MIRRORS))
         return nvn_vk_stop(r, "nvnCommandBufferCopyTextureToBuffer with flags 0x%x", flags);
     vimg *src = image_of(r, e->x[1]);
     if (!src)
         return RL_PENDING;
     VkImageAspectFlags a;
-    if (src->format != nvn_vk_format(src->d.format, &a) ||
-        (src->aspect != VK_IMAGE_ASPECT_COLOR_BIT && src->aspect != VK_IMAGE_ASPECT_DEPTH_BIT &&
-         src->aspect != VK_IMAGE_ASPECT_STENCIL_BIT))
+    bool ds = src->aspect == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT);
+    if (!src->decoded && (src->format != nvn_vk_format(src->d.format, &a) || src->aspect != a))
         return nvn_vk_stop(r,
                            "nvnCommandBufferCopyTextureToBuffer of format %u, kept on the host device in VkFormat %d "
                            "with aspects 0x%x, whose texels are not its guest bytes",
@@ -11702,20 +11871,20 @@ static int copy_texture_to_buffer(replay *r, const nvn_cmd *e)
     int rc = copy_side(r, e->x[2], rg, &level, &layer);
     if (rc != RL_OK)
         return rc;
+    if (!copy_inside(src, level, layer, rg) || src->d.samples > 1)
+        return nvn_vk_stop(r, "nvnCommandBufferCopyTextureToBuffer: invalid subresource range or sample count");
     bool is3d = src->d.target == NVN_TARGET_3D;
-    if (is3d)
-        layer -= (uint32_t)rg->z;
-    uint32_t layers = rg->depth > 0 ? (uint32_t)rg->depth : 1;
+    bool mirror = (flags & COPY_MIRRORS) && bw == 1 && bh == 1;
+    uint32_t layers = (uint32_t)rg->depth;
     VkBufferImageCopy bic = {
-        .imageSubresource = { src->aspect, level, layer, is3d ? 1u : layers },
-        .imageOffset = { rg->x, rg->y, is3d ? rg->z : 0 },
+        .imageSubresource = { src->aspect, level, is3d ? 0 : layer, is3d ? 1u : layers },
+        .imageOffset = { rg->x, rg->y, is3d ? (int32_t)layer : 0 },
         .imageExtent = { (uint32_t)rg->width, (uint32_t)rg->height, is3d ? layers : 1u },
     };
     uint64_t gpu = e->x[4], at = nvn_gpu_guest(gpu), off;
     void *pool;
     uint32_t align = src->aspect == VK_IMAGE_ASPECT_COLOR_BIT ? bpb : 4;
-    if (nvn_guest_buffer(at, p.span, &pool, &off) && off % align == 0 && p.row_bytes % bpb == 0 &&
-        p.image_bytes % p.row_bytes == 0) {
+    if (!src->decoded && !ds && !mirror && nvn_guest_buffer(at, p.span, &pool, &off) && off % align == 0) {
         /* A mirror takes the CPU's writes, and a new one its first upload, before the device writes it, as before a
          * draw: else a pool made since the last sync took the copy over device bytes never uploaded, its pages dirty
          * with no shadow, and the readback kept the guest's bytes whole, dropping the copy. */
@@ -11737,14 +11906,30 @@ static int copy_texture_to_buffer(replay *r, const nvn_cmd *e)
     }
     uint64_t row = (uint64_t)((rg->width + bw - 1) / bw) * bpb, rows = (uint64_t)(rg->height + bh - 1) / bh;
     staging s;
-    if (!nvn_vk_readback_new(&s, row * rows * layers))
+    uint64_t bytes = row * rows * layers, count = bytes / bpb;
+    if (!nvn_vk_readback_new(&s, bytes + (ds ? count * 5 : 0)))
         return nvn_vk_stop(r, "nvnCommandBufferCopyTextureToBuffer of %llu bytes: no readback buffer",
                            (unsigned long long)(row * rows * layers));
-    nvn_vk_begin(r);
-    nvn_vk_barrier(g.cb);
-    VK(vkCmdCopyImageToBuffer)(g.cb, src->image, VK_IMAGE_LAYOUT_GENERAL, s.buf, 1, &bic);
-    nvn_vk_barrier(g.cb);
-    bool ok = nvn_vk_flush(r) && nvn_vk_reading_guest(at, p.span);
+    bool ok;
+    if (src->decoded) {
+        ok = nvn_vk_flush(r) && copy_blocks(r, src, level, layer, rg, s.map, row * rows, false);
+    } else {
+        nvn_vk_begin(r);
+        nvn_vk_barrier(g.cb);
+        VkBufferImageCopy regions[2] = { bic };
+        if (ds) {
+            regions[0].bufferOffset = bytes;
+            copy_ds_regions(regions, count);
+        }
+        VK(vkCmdCopyImageToBuffer)(g.cb, src->image, VK_IMAGE_LAYOUT_GENERAL, s.buf, ds ? 2 : 1, regions);
+        nvn_vk_barrier(g.cb);
+        ok = nvn_vk_flush(r);
+        if (ok && ds)
+            copy_ds_texels(src, s.map + bytes, s.map, count, false);
+    }
+    ok = ok && nvn_vk_reading_guest(at, p.span);
+    if (ok && mirror)
+        mirror_texels(s.map, rg, flags, bpb, row, row * rows);
     nvn_wwatch_note(at, p.span, "nvnCommandBufferCopyTextureToBuffer by readback");
     nvn_rw_seg *segs = ok && nvn_replay_writes_on() ? malloc(sizeof *segs * rows * layers) : NULL;
     for (uint64_t z = 0; ok && z < layers; z++)
