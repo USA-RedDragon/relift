@@ -912,6 +912,9 @@ static void submit_drain(void)
     pthread_mutex_unlock(&sth.mu);
 }
 static bool rob2_on;
+static bool test_prefer_khr;
+
+void nvn_vk_test_prefer_khr(void) { test_prefer_khr = true; }
 
 /** @brief Feature structs of extensions the generated headers do not hold. */
 typedef struct ext_features {
@@ -1322,7 +1325,7 @@ static bool device_hook(void *user, rl_vkdev_build *b)
     feat.placed.b[1] = VK_FALSE;
     g.transform_feedback = xfb_on && feat.xfb.b[0];
     /* KHR shading-rate features and shadingRateImage cannot both be enabled. */
-    g.shading_rate_image = sri_on && feat.sri.b[0] && shading_texel_16();
+    g.shading_rate_image = !test_prefer_khr && sri_on && feat.sri.b[0] && shading_texel_16();
     feat.fsr.b[0] = feat.fsr.b[1] = VK_FALSE;
     if (g.shading_rate_image)
         feat.fsr.b[2] = VK_FALSE;

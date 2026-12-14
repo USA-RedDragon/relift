@@ -395,6 +395,202 @@ TEST(nvn_khr_rate_compute_maps_packed_indices_without_touching_guard)
     nvn_vk_staging_free(&s);
 }
 
+/** @brief glslc -O -mfmt=num -fshader-stage=vert on this GLSL 450 program:
+ * void main(){gl_Position=vec4(gl_VertexIndex==1?3:-1,gl_VertexIndex==2?3:-1,0,1);} */
+static const uint32_t rate_vert[] = {
+    0x07230203, 0x00010000, 0x000d000b, 0x00000024, 0x00000000, 0x00020011, 0x00000001, 0x0006000b, 0x00000001, 0x4c534c47,
+    0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001, 0x0007000f, 0x00000000, 0x00000004, 0x6e69616d,
+    0x00000000, 0x0000000d, 0x00000011, 0x00030047, 0x0000000b, 0x00000002, 0x00050048, 0x0000000b, 0x00000000, 0x0000000b,
+    0x00000000, 0x00050048, 0x0000000b, 0x00000001, 0x0000000b, 0x00000001, 0x00050048, 0x0000000b, 0x00000002, 0x0000000b,
+    0x00000003, 0x00050048, 0x0000000b, 0x00000003, 0x0000000b, 0x00000004, 0x00040047, 0x00000011, 0x0000000b, 0x0000002a,
+    0x00020013, 0x00000002, 0x00030021, 0x00000003, 0x00000002, 0x00030016, 0x00000006, 0x00000020, 0x00040017, 0x00000007,
+    0x00000006, 0x00000004, 0x00040015, 0x00000008, 0x00000020, 0x00000000, 0x0004002b, 0x00000008, 0x00000009, 0x00000001,
+    0x0004001c, 0x0000000a, 0x00000006, 0x00000009, 0x0006001e, 0x0000000b, 0x00000007, 0x00000006, 0x0000000a, 0x0000000a,
+    0x00040020, 0x0000000c, 0x00000003, 0x0000000b, 0x0004003b, 0x0000000c, 0x0000000d, 0x00000003, 0x00040015, 0x0000000e,
+    0x00000020, 0x00000001, 0x0004002b, 0x0000000e, 0x0000000f, 0x00000000, 0x00040020, 0x00000010, 0x00000001, 0x0000000e,
+    0x0004003b, 0x00000010, 0x00000011, 0x00000001, 0x0004002b, 0x0000000e, 0x00000013, 0x00000001, 0x00020014, 0x00000014,
+    0x0004002b, 0x0000000e, 0x00000016, 0x00000003, 0x0004002b, 0x0000000e, 0x00000017, 0xffffffff, 0x0004002b, 0x0000000e,
+    0x0000001b, 0x00000002, 0x0004002b, 0x00000006, 0x0000001f, 0x00000000, 0x0004002b, 0x00000006, 0x00000020, 0x3f800000,
+    0x00040020, 0x00000022, 0x00000003, 0x00000007, 0x00050036, 0x00000002, 0x00000004, 0x00000000, 0x00000003, 0x000200f8,
+    0x00000005, 0x0004003d, 0x0000000e, 0x00000012, 0x00000011, 0x000500aa, 0x00000014, 0x00000015, 0x00000012, 0x00000013,
+    0x000600a9, 0x0000000e, 0x00000018, 0x00000015, 0x00000016, 0x00000017, 0x0004006f, 0x00000006, 0x00000019, 0x00000018,
+    0x000500aa, 0x00000014, 0x0000001c, 0x00000012, 0x0000001b, 0x000600a9, 0x0000000e, 0x0000001d, 0x0000001c, 0x00000016,
+    0x00000017, 0x0004006f, 0x00000006, 0x0000001e, 0x0000001d, 0x00070050, 0x00000007, 0x00000021, 0x00000019, 0x0000001e,
+    0x0000001f, 0x00000020, 0x00050041, 0x00000022, 0x00000023, 0x0000000d, 0x0000000f, 0x0003003e, 0x00000023, 0x00000021,
+    0x000100fd, 0x00010038,
+};
+
+/** @brief glslc -O -mfmt=num -fshader-stage=frag on this GLSL 450 program:
+ * layout(location=0) out vec4 c;void main(){c=vec4(gl_FragCoord.xy/64.,0.5,1.);} */
+static const uint32_t rate_frag[] = {
+    0x07230203, 0x00010000, 0x000d000b, 0x0000001a, 0x00000000, 0x00020011, 0x00000001, 0x0006000b, 0x00000001, 0x4c534c47,
+    0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001, 0x0007000f, 0x00000004, 0x00000004, 0x6e69616d,
+    0x00000000, 0x00000009, 0x0000000b, 0x00030010, 0x00000004, 0x00000007, 0x00040047, 0x00000009, 0x0000001e, 0x00000000,
+    0x00040047, 0x0000000b, 0x0000000b, 0x0000000f, 0x00020013, 0x00000002, 0x00030021, 0x00000003, 0x00000002, 0x00030016,
+    0x00000006, 0x00000020, 0x00040017, 0x00000007, 0x00000006, 0x00000004, 0x00040020, 0x00000008, 0x00000003, 0x00000007,
+    0x0004003b, 0x00000008, 0x00000009, 0x00000003, 0x00040020, 0x0000000a, 0x00000001, 0x00000007, 0x0004003b, 0x0000000a,
+    0x0000000b, 0x00000001, 0x00040017, 0x0000000c, 0x00000006, 0x00000002, 0x0004002b, 0x00000006, 0x00000012, 0x3f000000,
+    0x0004002b, 0x00000006, 0x00000013, 0x3f800000, 0x0004002b, 0x00000006, 0x00000018, 0x3c800000, 0x0005002c, 0x0000000c,
+    0x00000019, 0x00000018, 0x00000018, 0x00050036, 0x00000002, 0x00000004, 0x00000000, 0x00000003, 0x000200f8, 0x00000005,
+    0x0004003d, 0x00000007, 0x0000000d, 0x0000000b, 0x0007004f, 0x0000000c, 0x0000000e, 0x0000000d, 0x0000000d, 0x00000000,
+    0x00000001, 0x00050085, 0x0000000c, 0x00000011, 0x0000000e, 0x00000019, 0x00050051, 0x00000006, 0x00000014, 0x00000011,
+    0x00000000, 0x00050051, 0x00000006, 0x00000015, 0x00000011, 0x00000001, 0x00070050, 0x00000007, 0x00000016, 0x00000014,
+    0x00000015, 0x00000012, 0x00000013, 0x0003003e, 0x00000009, 0x00000016, 0x000100fd, 0x00010038,
+};
+
+/** @brief Hardware A/B: run this test in two fresh processes with RL_VRS_TEST=nv and RL_VRS_TEST=khr.
+ * Compare nv.bin and khr.bin (64x64 RGBA8 followed by the uint64_t fragment invocation count) in a private
+ * working directory. Opt-in because both extensions, all seven tile rates and pipeline statistics are not portable.
+ * The triangle covers the image; gl_FragCoord makes each invocation's footprint visible in the output. */
+TEST(nvn_shading_rate_hardware_grid)
+{
+    const char *mode = getenv("RL_VRS_TEST");
+    if (!mode)
+        return;
+    bool khr = !strcmp(mode, "khr");
+    CHECK(khr || !strcmp(mode, "nv"));
+    if (khr)
+        nvn_vk_test_prefer_khr();
+    nvn_probes probes;
+    CHECK(nvn_vk_probes(&probes));
+    CHECK(nvn_draw_layouts());
+    CHECK(g.query_ok);
+    CHECK(g.shading_rate_image != khr);
+    uint8_t pal[16] = {5, 5, 5, 5, 7, 7, 7, 7, 8, 8, 8, 10, 10, 11, 8, 11}, lut[16];
+    if (khr)
+        CHECK(nvn_khr_palette(pal, g.khr_rates[0], lut));
+    static nvn_gfx st;
+    replay r = {.st = &st};
+    CHECK(nvn_vk_begin(&r));
+    vimg *ims[2] = {calloc(1, sizeof(vimg)), calloc(1, sizeof(vimg))};
+    CHECK(ims[0] && ims[1]);
+    staging s;
+    CHECK(nvn_vk_staging_new(&s, 16384));
+    for (unsigned i = 0; i < 16; i++)
+        s.map[i] = i;
+    for (unsigned i = 0; i < 2; i++) {
+        vimg *a = ims[i];
+        unsigned w = i ? 64 : 4;
+        a->d.width = a->d.height = w;
+        a->d.target = 1;
+        a->d.samples = 1;
+        a->format = i ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_R8_UINT;
+        a->usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                   (i ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : (khr ? VK_IMAGE_USAGE_SAMPLED_BIT : 0x100u));
+        VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+                                .imageType = VK_IMAGE_TYPE_2D,
+                                .format = a->format,
+                                .extent = {w, w, 1},
+                                .mipLevels = 1,
+                                .arrayLayers = 1,
+                                .samples = VK_SAMPLE_COUNT_1_BIT,
+                                .usage = a->usage};
+        CHECK(!VK(vkCreateImage)(g.dev, &ci, NULL, &a->image));
+        VkMemoryRequirements req;
+        VK(vkGetImageMemoryRequirements)(g.dev, a->image, &req);
+        VkMemoryAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+                                   .allocationSize = req.size,
+                                   .memoryTypeIndex = (uint32_t)nvn_vk_mem_type(req.memoryTypeBits, 0)};
+        CHECK(!VK(vkAllocateMemory)(g.dev, &ai, NULL, &a->memory));
+        CHECK(!VK(vkBindImageMemory)(g.dev, a->image, a->memory, 0));
+        VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+                                    .image = a->image,
+                                    .viewType = VK_IMAGE_VIEW_TYPE_2D,
+                                    .format = a->format,
+                                    .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+        CHECK(!VK(vkCreateImageView)(g.dev, &vi, NULL, &a->view));
+        VkImageMemoryBarrier ib = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+                                   .image = a->image,
+                                   .newLayout = VK_IMAGE_LAYOUT_GENERAL,
+                                   .subresourceRange = vi.subresourceRange,
+                                   .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                   .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                   .dstAccessMask = VK_ACCESS_MEMORY_WRITE_BIT};
+        VK(vkCmdPipelineBarrier)(g.cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, NULL, 0,
+                                 NULL, 1, &ib);
+    }
+    VkBufferImageCopy reg = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {4, 4, 1}};
+    VK(vkCmdCopyBufferToImage)(g.cb, s.buf, ims[0]->image, VK_IMAGE_LAYOUT_GENERAL, 1, &reg);
+    nvn_vk_barrier(g.cb);
+    st.ncolor = 1;
+    st.color[0] = (rt){.v = ims[1], .view = ims[1]->view};
+    memcpy(st.shading.palette[0], pal, 16);
+    if (khr) {
+        st.shading.grid = (VkExtent2D){4, 4};
+        st.shading.attachment = nvn_vk_rate_attachment(&r, ims[0], lut);
+        CHECK(st.shading.attachment);
+    } else
+        st.shading.view = ims[0]->view;
+    VkQueryPool qp;
+    VkQueryPoolCreateInfo qi = {.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+                                .queryType = VK_QUERY_TYPE_PIPELINE_STATISTICS,
+                                .queryCount = 1,
+                                .pipelineStatistics = VK_QUERY_PIPELINE_STATISTIC_FRAGMENT_SHADER_INVOCATIONS_BIT};
+    CHECK(!VK(vkCreateQueryPool)(g.dev, &qi, NULL, &qp));
+    VK(vkCmdResetQueryPool)(g.cb, qp, 0, 1);
+    nvn_pipe_key k;
+    VkShaderModule vs = make_module(rate_vert, sizeof rate_vert), fs = make_module(rate_frag, sizeof rate_frag);
+    CHECK(vs && fs);
+    make_key(&k, vs, fs, ims[1]->format, 16);
+    k.nattr = k.nbind = 0;
+    k.sample_mask = 1;
+    k.viewport_swizzle = NVN_VIEWPORT_SWIZZLE_IDENTITY;
+    k.shading_rate = khr ? 2 : 1;
+    VkPipeline pp = nvn_pipe_graphics(&k);
+    CHECK(pp);
+    VkRect2D area;
+    CHECK(nvn_vk_begin_rendering(&r, &area));
+    nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pp);
+    nvn_pipe_set_dynamic(g.cb, &k);
+    nvn_shading_rate_bind(&st);
+    VkViewport vp = {0, 0, 64, 64, 0, 1};
+    VK(vkCmdSetViewport)(g.cb, 0, 1, &vp);
+    VK(vkCmdSetScissor)(g.cb, 0, 1, &area);
+    VK(vkCmdSetLineWidth)(g.cb, 1);
+    VK(vkCmdSetDepthBias)(g.cb, 0, 0, 0);
+    VK(vkCmdSetBlendConstants)(g.cb, st.blend_color);
+    VK(vkCmdBeginQuery)(g.cb, qp, 0, 0);
+    VK(vkCmdDraw)(g.cb, 3, 1, 0, 0);
+    VK(vkCmdEndQuery)(g.cb, qp, 0);
+    nvn_vk_end_rendering();
+    nvn_vk_barrier(g.cb);
+    reg.imageExtent = (VkExtent3D){64, 64, 1};
+    VK(vkCmdCopyImageToBuffer)(g.cb, ims[1]->image, VK_IMAGE_LAYOUT_GENERAL, s.buf, 1, &reg);
+    CHECK(nvn_vk_flush(&r));
+    uint64_t n = 0;
+    CHECK(!VK(vkGetQueryPoolResults)(g.dev, qp, 0, 1, 8, &n, 8, VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT));
+    CHECK(n > 0 && n < 4096);
+    /* The observed palette 55557777888aab8b selects one invocation per 1, 2, 4, 8 or 16 pixels. */
+    static const unsigned pixels[16] = {1, 1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 8, 8, 16, 4, 16};
+    for (unsigned tile = 0; tile < 16; tile++) {
+        unsigned unique = 0;
+        uint32_t colors[256];
+        for (unsigned j = 0; j < 256; j++) {
+            unsigned x = (tile % 4) * 16 + j % 16, y = (tile / 4) * 16 + j / 16;
+            uint32_t color;
+            memcpy(&color, s.map + 4 * (64 * y + x), 4);
+            unsigned i = 0;
+            while (i < unique && colors[i] != color)
+                i++;
+            if (i == unique)
+                colors[unique++] = color;
+        }
+        CHECK_EQ(unique, 256u / pixels[tile]);
+    }
+    FILE *o = fopen(khr ? "khr.bin" : "nv.bin", "wb");
+    CHECK(o);
+    CHECK_EQ(fwrite(s.map, 1, 16384, o), 16384);
+    CHECK_EQ(fwrite(&n, sizeof n, 1, o), 1);
+    CHECK_EQ(fclose(o), 0);
+    fprintf(stderr, "VRS %s invocations=%llu\n", khr ? "KHR" : "NV", (unsigned long long)n);
+    VK(vkDestroyQueryPool)(g.dev, qp, NULL);
+    VK(vkDestroyShaderModule)(g.dev, vs, NULL);
+    VK(vkDestroyShaderModule)(g.dev, fs, NULL);
+    nvn_vk_staging_free(&s);
+    nvn_vk_image_drop(ims[0]);
+    nvn_vk_image_drop(ims[1]);
+}
+
 TEST(nvn_pipe_a_shading_rate_image_makes_its_own_pre_raster_library_only)
 {
     nvn_probes probes;
