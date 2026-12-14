@@ -412,8 +412,8 @@ typedef struct nvn_vkdev {
     /** @brief Conservative rasterization footprint and post-snap compatibility, in pixels. */
     float conservative_base, conservative_extra_max, conservative_step;
     bool conservative_points_lines, conservative_degenerate_triangles, conservative_degenerate_lines;
-    /** @brief VK_NV_viewport_swizzle is on; whether a swizzle without it was warned of. */
-    bool viewport_swizzle, swizzle_warned;
+    /** @brief Native viewport swizzles and indexed viewport support, respectively. */
+    bool viewport_swizzle, multi_viewport;
     /** @brief VK_EXT_provoking_vertex is on with provokingVertexLast; whether the last-vertex mode without it was warned of. */
     bool provoking_last, provoking_warned;
     /** @brief VK_EXT_robustness2 nullDescriptor is on: a descriptor can be written with no image view. */
@@ -554,7 +554,9 @@ extern nvn_vkdev g;
  */
 typedef enum nvn_dyn {
     NVN_DYN_VIEWPORT,
+    NVN_DYN_VIEWPORT_LAST = NVN_DYN_VIEWPORT + 15,
     NVN_DYN_SCISSOR,
+    NVN_DYN_SCISSOR_LAST = NVN_DYN_SCISSOR + 15,
     NVN_DYN_STENCIL_COMPARE_FRONT,
     NVN_DYN_STENCIL_COMPARE_BACK,
     NVN_DYN_STENCIL_WRITE_FRONT,
@@ -792,6 +794,8 @@ typedef struct nvn_gfx {
     uint64_t cond_off;
     /** @brief The swizzle of each viewport (x, y, z, w selectors packed 4 bits each, as the driver writes them). */
     uint32_t viewport_swizzle[16];
+    /** @brief Highest configured viewport index and explicit scissors beyond the scalar slot. */
+    uint16_t last_viewport, scissor_mask;
     /** @brief The provoking vertex is the last (NVN_PROVOKING_VERTEX_MODE_LAST); false until the game sets it. */
     bool provoking_last;
     /** @brief The default tessellation levels a pass-through control stage writes: inner then outer. */
@@ -873,6 +877,8 @@ typedef struct nvn_xfb_draw {
 
 /** @brief Sets a queue's draw state to the GPU's state before any command (nvn_vk.c). */
 void nvn_gfx_init(nvn_gfx *st);
+/** @brief Builds the dynamic viewport and scissor ranges for this draw. */
+uint32_t nvn_draw_viewports(const nvn_gfx *st, VkRect2D area, uint32_t origin, VkViewport *out, VkRect2D *clips);
 
 /** @brief One command set being replayed. */
 typedef struct replay {
@@ -2344,10 +2350,10 @@ void nvn_draw_shadow_force(int mode);
  */
 #define NVN_SHADING_TABLE_SELECT_DEFAULT 1u
 /**
- * @brief Choose full rate (0), NV dynamic palette (1) or KHR attachment (2) for viewport 0 and the given sample count.
+ * @brief Choose full rate (0), NV dynamic palette (1) or KHR attachment (2) for active viewports and the given sample count.
  */
 int nvn_shading_rate_state(replay *r, nvn_gfx *st, uint32_t samples, uint32_t *on);
-/** @brief Binds st's shading-rate image and viewport 0's palette for a draw whose pipeline has it on. */
+/** @brief Binds the shading-rate image and the selected palette for every active viewport. */
 void nvn_shading_rate_bind(const nvn_gfx *st);
 /**
  * @brief True for a palette rate VK_KHR_fragment_shading_rate can give (one invocation per pixel or per 2x1 to 4x4

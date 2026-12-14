@@ -508,7 +508,8 @@ typedef struct state {
     VkPipelineVertexInputStateCreateInfo vi;
     VkPipelineInputAssemblyStateCreateInfo ia;
     VkPipelineTessellationStateCreateInfo ts;
-    int swizzle_axes[4];
+    int swizzle_axes[16 * 4];
+    VkShaderModule swizzled;
     struct {
         VkStructureType sType;
         const void *pNext;
@@ -608,6 +609,8 @@ static void dyn_states(state *s, bool bounds, bool palette)
 /** @brief Drops the module handles s holds: the modules are destroyed when no other pipeline creation holds them. */
 static void release_modules(state *s)
 {
+    if (s->swizzled)
+        VK(vkDestroyShaderModule)(g.dev, s->swizzled, NULL);
     for (uint32_t i = 0; i < NVN_STAGES; i++)
         if (s->held[i]) {
             nvn_module_release(s->held[i]);
@@ -619,15 +622,31 @@ static void release_modules(state *s)
 static bool fill_state(state *s, const nvn_pipe_key *k)
 {
     memset(s->held, 0, sizeof s->held);
+    s->swizzled = NULL;
+    if (k->last_viewport >= 16 || (k->last_viewport && !g.multi_viewport))
+        return false;
+    uint32_t count = k->last_viewport + 1u, axes[16];
+    bool swizzled = false;
+    for (uint32_t i = 0; i < count; i++) {
+        axes[i] = i ? k->extra_swizzles[i - 1] : k->viewport_swizzle;
+        swizzled |= axes[i] != NVN_VIEWPORT_SWIZZLE_IDENTITY;
+        for (unsigned j = 0; j < 4; j++)
+            s->swizzle_axes[4 * i + j] = (int)(axes[i] >> (4 * j) & 7u);
+    }
+    uint32_t last = k->mods[7] ? 7 : k->mods[2] ? 2 : k->mods[4] ? 4 : 0;
     VkShaderModule handle[NVN_STAGES] = { NULL };
     for (uint32_t i = 0; i < NVN_STAGES; i++)
         if (k->mods[i] && stage_bits[i]) {
-            handle[i] = nvn_module_acquire(k->mods[i]);
+            if (i == last && swizzled && !g.viewport_swizzle)
+                handle[i] = s->swizzled = nvn_module_swizzled(k->mods[i], axes, count);
+            else
+                handle[i] = nvn_module_acquire(k->mods[i]);
             if (!handle[i]) {
                 release_modules(s);
                 return false;
             }
-            s->held[i] = k->mods[i];
+            if (handle[i] != s->swizzled)
+                s->held[i] = k->mods[i];
         }
     s->ns = 0;
     for (uint32_t i = 0; i < NVN_STAGES; i++)
@@ -651,17 +670,12 @@ static bool fill_state(state *s, const nvn_pipe_key *k)
                                                       .primitiveRestartEnable = k->primitive_restart };
     s->ts = (VkPipelineTessellationStateCreateInfo){ .sType = VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_STATE_CREATE_INFO,
                                                      .patchControlPoints = k->patch_points ? k->patch_points : 1 };
-    uint32_t sw = k->viewport_swizzle;
-    s->swizzle_axes[0] = (int)(sw & 7);
-    s->swizzle_axes[1] = (int)(sw >> 4 & 7);
-    s->swizzle_axes[2] = (int)(sw >> 8 & 7);
-    s->swizzle_axes[3] = (int)(sw >> 12 & 7);
+    swizzled &= g.viewport_swizzle;
     s->swizzle.sType = (VkStructureType)1000098000;
     s->swizzle.pNext = NULL;
     s->swizzle.flags = 0;
-    s->swizzle.viewportCount = 1;
+    s->swizzle.viewportCount = count;
     s->swizzle.pViewportSwizzles = s->swizzle_axes;
-    bool swizzled = sw != NVN_VIEWPORT_SWIZZLE_IDENTITY;
     s->clip.sType = (VkStructureType)1000355001;
     s->clip.pNext = swizzled ? &s->swizzle : NULL;
     s->clip.negativeOneToOne = VK_TRUE;
@@ -669,12 +683,12 @@ static bool fill_state(state *s, const nvn_pipe_key *k)
                                                  .pNext = k->negative_one_to_one ? (const void *)&s->clip
                                                           : swizzled             ? (const void *)&s->swizzle
                                                                                  : NULL,
-                                                 .viewportCount = 1,
-                                                 .scissorCount = 1 };
+                                                 .viewportCount = count,
+                                                 .scissorCount = count };
     s->sri.sType = (VkStructureType)1000164000;
     s->sri.pNext = s->vp.pNext;
     s->sri.shadingRateImageEnable = VK_TRUE;
-    s->sri.viewportCount = 1;
+    s->sri.viewportCount = count;
     s->sri.pShadingRatePalettes = NULL;
     if (k->shading_rate == 1)
         s->vp.pNext = &s->sri;
@@ -781,6 +795,7 @@ typedef struct stage_key {
     VkSpecializationMapEntry map[NVN_MAX_SPECS];
     uint32_t val[NVN_MAX_SPECS];
     uint32_t polygon, depth_clamp, conservative, negative_one_to_one, conservative_dilate, viewport_swizzle, provoking_last, sample_mask;
+    uint16_t last_viewport, extra_swizzles[15];
     /** @brief The fragment stage's library holds the depth bounds test (its depth-stencil state). */
     uint32_t depth_bounds;
     /** @brief The pre-raster stage's library has the shading-rate image on (its viewport state). */
@@ -841,6 +856,8 @@ static void stage_of(const nvn_pipe_key *k, uint32_t s, stage_key *o)
         o->negative_one_to_one = k->negative_one_to_one;
         o->conservative_dilate = k->conservative_dilate;
         o->viewport_swizzle = k->viewport_swizzle;
+        o->last_viewport = k->last_viewport;
+        memcpy(o->extra_swizzles, k->extra_swizzles, sizeof o->extra_swizzles);
         o->provoking_last = k->provoking_last;
     }
 }
@@ -1356,6 +1373,7 @@ static uint32_t pack_key(const nvn_pipe_key *k, uint8_t *out)
         PUT(k->spec_map[s], c * sizeof k->spec_map[s][0]);
         PUT(k->spec[s], c * sizeof k->spec[s][0]);
     }
+    PUT(&k->last_viewport, sizeof k->last_viewport + sizeof k->extra_swizzles);
 #undef PUT
     return n;
 }
@@ -2410,18 +2428,20 @@ void nvn_pipe_init(void)
 }
 
 /**
- * @brief The keys file's format: the magic names the layout of its records. RLPLK002 is this runtime's nvn_pipe_rec,
+ * @brief The keys file's format: the magic names the layout of its records. RLPLK003 is this runtime's nvn_pipe_rec,
  * as keys_save writes it. RLPLK001 files hold records of the layout before nvn_pipe_key had coverage truncation and
  * the coverage modulation table (KEYS_V1_BYTES each, which keys_read converts), or, written by runtimes between that
- * change and RLPLK002, this layout already. A change to nvn_pipe_rec takes a new magic and a conversion in keys_read,
+ * change and RLPLK002, the RLPLK002 layout. RLPLK003 appends 32 bytes of viewport state.
+ * A change to nvn_pipe_rec takes a new magic and a conversion in keys_read,
  * or every player's recorded pipelines are lost at the update and the next launch warms nothing.
  */
-#define KEYS_MAGIC "RLPLK002"
+#define KEYS_MAGIC "RLPLK003"
+#define KEYS_V2_BYTES (offsetof(nvn_pipe_rec, k) + offsetof(nvn_pipe_key, last_viewport))
 #define KEYS_MAGIC_V1 "RLPLK001"
 /** @brief Where the fields RLPLK001's first layout lacks start in a record, and how many bytes they take. */
 #define KEYS_V1_AT (offsetof(nvn_pipe_rec, k) + offsetof(nvn_pipe_key, coverage_truncate))
 #define KEYS_V1_GROW (offsetof(nvn_pipe_key, alpha_to_coverage) - offsetof(nvn_pipe_key, coverage_truncate))
-#define KEYS_V1_BYTES (sizeof(nvn_pipe_rec) - KEYS_V1_GROW)
+#define KEYS_V1_BYTES (KEYS_V2_BYTES - KEYS_V1_GROW)
 #define KEYS_HEAD (8u + CACHE_IDENTITY + 8u)
 
 /** @brief The keys file's path, beside the cache file. */
@@ -2465,9 +2485,10 @@ static nvn_pipe_rec *keys_read(const char *path, uint32_t *count, bool *same, ch
                     (uint32_t)head[10 + CACHE_IDENTITY] << 16 | (uint32_t)head[11 + CACHE_IDENTITY] << 24;
     uint32_t n = (uint32_t)head[12 + CACHE_IDENTITY] | (uint32_t)head[13 + CACHE_IDENTITY] << 8 |
                  (uint32_t)head[14 + CACHE_IDENTITY] << 16 | (uint32_t)head[15 + CACHE_IDENTITY] << 24;
-    bool current = size == sizeof(nvn_pipe_rec) && (!memcmp(head, KEYS_MAGIC, 8) || !memcmp(head, KEYS_MAGIC_V1, 8));
+    bool current = size == sizeof(nvn_pipe_rec) && !memcmp(head, KEYS_MAGIC, 8);
+    bool v2 = size == KEYS_V2_BYTES && (!memcmp(head, "RLPLK002", 8) || !memcmp(head, KEYS_MAGIC_V1, 8));
     bool v1 = size == KEYS_V1_BYTES && !memcmp(head, KEYS_MAGIC_V1, 8);
-    if ((!current && !v1) || n >= (1u << 20)) {
+    if ((!current && !v2 && !v1) || n >= (1u << 20)) {
         fclose(f);
         snprintf(why, why_n,
                  "format %.8s with %u records of %u bytes, which this runtime cannot read or convert (it reads %s, "
@@ -2475,12 +2496,12 @@ static nvn_pipe_rec *keys_read(const char *path, uint32_t *count, bool *same, ch
                  (const char *)head, n, size, KEYS_MAGIC, KEYS_MAGIC_V1, (size_t)KEYS_V1_BYTES);
         return NULL;
     }
-    nvn_pipe_rec *r = malloc((size_t)(n ? n : 1) * sizeof *r);
+    nvn_pipe_rec *r = calloc(n ? n : 1, sizeof *r);
     uint8_t *old = v1 ? malloc(KEYS_V1_BYTES) : NULL;
     bool ok = r && (!v1 || old);
     for (uint32_t i = 0; ok && i < n; i++) {
         if (!v1) {
-            ok = fread(&r[i], sizeof *r, 1, f) == 1;
+            ok = fread(&r[i], size, 1, f) == 1;
             continue;
         }
         ok = fread(old, 1, KEYS_V1_BYTES, f) == KEYS_V1_BYTES;
@@ -2499,7 +2520,7 @@ static nvn_pipe_rec *keys_read(const char *path, uint32_t *count, bool *same, ch
     *count = n;
     if (same)
         *same = identity_matches(head + 8);
-    snprintf(why, why_n, "format %.8s, %u records%s", (const char *)head, n, v1 ? ", converted" : "");
+    snprintf(why, why_n, "format %.8s, %u records%s", (const char *)head, n, !current ? ", converted" : "");
     return r;
 }
 

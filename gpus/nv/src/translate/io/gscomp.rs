@@ -206,6 +206,7 @@ pub enum Comp {
     /// Clip distance `n`.
     Clip(u32),
     Layer,
+    ViewportIndex,
 }
 
 impl Comp {
@@ -218,14 +219,15 @@ impl Comp {
             Comp::Generic(l, s) => 0x300 + 16 * (l - 32) + 4 * s,
             Comp::Clip(n) => 0x2c0 + 4 * n,
             Comp::Layer => 0x64,
+            Comp::ViewportIndex => 0x68,
         }
     }
 }
 
 /// The per-vertex outputs of a geometry program, in the order of its rows:
 /// every word its SPH output map names (words 13 to 18, bit `b` for the
-/// attribute at `0x40 + 4 b`) that the rasterizer reads. The viewport
-/// index is refused.
+/// attribute at `0x40 + 4 b`) that the rasterizer reads. Includes the
+/// viewport index selected by the guest.
 ///
 /// # Errors
 ///
@@ -240,11 +242,7 @@ pub fn components(sph: &[u32; 32]) -> super::Res<Vec<Comp>> {
         out.push(match a {
             0x40..=0x60 => continue,
             0x64 => Comp::Layer,
-            0x68 => {
-                return super::bad(
-                    "a geometry program as a compute shader that writes the viewport index",
-                );
-            }
+            0x68 => Comp::ViewportIndex,
             0x6c => Comp::PointSize,
             0x70..0x80 => Comp::Position((a - 0x70) / 4),
             0x80..0x280 => Comp::Generic((a - 0x80) / 16, (a % 16) / 4),
@@ -254,6 +252,14 @@ pub fn components(sph: &[u32; 32]) -> super::Res<Vec<Comp>> {
         });
     }
     Ok(out)
+}
+
+#[test]
+fn geometry_rows_preserve_viewport_index() {
+    let mut sph = [0; 32];
+    sph[13] = 1 << 10;
+    let row = components(&sph).expect("viewport index output");
+    assert_eq!(row[0].address(), 0x68);
 }
 
 /// The rows of a geometry program's output.
@@ -530,11 +536,17 @@ pub fn pass_vertex(sph: &[u32; 32], host: &HostProfile) -> super::Res<Vec<u32>> 
                 let s = c.m.c_u32(s);
                 c.m.emit(op::ACCESS_CHAIN, pf, &[var, s])
             }
-            Comp::Layer => {
+            Comp::Layer | Comp::ViewportIndex => {
                 c.cap(CAP_VIEWPORT_INDEX_LAYER);
                 c.exts.insert("SPV_EXT_shader_viewport_index_layer");
-                let var = c.builtin(B_LAYER, OUTPUT, i32t);
-                c.iface.builtins.insert(B_LAYER);
+                let builtin = if matches!(comp, Comp::ViewportIndex) {
+                    c.cap(super::CAP_MULTI_VIEWPORT);
+                    super::B_VIEWPORT_INDEX
+                } else {
+                    B_LAYER
+                };
+                let var = c.builtin(builtin, OUTPUT, i32t);
+                c.iface.builtins.insert(builtin);
                 let iv = c.m.emit(op::BITCAST, i32t, &[bits]);
                 c.m.emit_void(op::STORE, &[var, iv]);
                 continue;

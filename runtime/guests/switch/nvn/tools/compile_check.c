@@ -796,12 +796,14 @@ static int self_test_recorded(opts *o)
     rec[2].k.attr[0] = (VkVertexInputAttributeDescription){ 0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 0 };
     rec[2].k.nbind = 1;
     rec[2].k.bind[0] = (VkVertexInputBindingDescription){ 0, 16, VK_VERTEX_INPUT_RATE_VERTEX };
+    /* A recording's viewport swizzle is never zero: the state starts at identity (one viewport, no swizzled module). */
+    rec[1].k.viewport_swizzle = rec[2].k.viewport_swizzle = NVN_VIEWPORT_SWIZZLE_IDENTITY;
     char path[1400];
     snprintf(path, sizeof path, "%s/selftest-keys.bin", o->work);
     FILE *f = fopen(path, "wb");
     if (!f)
         return 2;
-    uint8_t head[8 + 112 + 8] = { 'R', 'L', 'P', 'L', 'K', '0', '0', '1' };
+    uint8_t head[8 + 112 + 8] = { 'R', 'L', 'P', 'L', 'K', '0', '0', '3' };
     uint32_t size = (uint32_t)sizeof(nvn_pipe_rec), count = 3;
     memcpy(head + 8 + 112, &size, 4);
     memcpy(head + 8 + 112 + 4, &count, 4);

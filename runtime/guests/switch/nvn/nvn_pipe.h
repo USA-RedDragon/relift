@@ -86,6 +86,8 @@ typedef struct nvn_pipe_key {
     uint32_t nspec[NVN_STAGES];
     VkSpecializationMapEntry spec_map[NVN_STAGES][NVN_MAX_SPECS];
     uint32_t spec[NVN_STAGES][NVN_MAX_SPECS];
+    /** @brief Zero for a single viewport. Slot zero stays in its original cache location. */
+    uint16_t last_viewport, extra_swizzles[15];
 } nvn_pipe_key;
 
 /** @brief Fill the fixed raster and attachment state for a draw, or stop before creating its pipeline. */

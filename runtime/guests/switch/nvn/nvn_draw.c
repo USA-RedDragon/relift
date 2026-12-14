@@ -19,7 +19,7 @@
  * interface names.
  *
  * Fixed-function state the command buffer sets reaches the host three ways.
- * The sample mask (bit 0), the first viewport's swizzle (VK_NV_viewport_swizzle),
+ * The sample mask (bit 0), the viewport count and per-viewport swizzles,
  * the provoking vertex (VK_EXT_provoking_vertex) and the conservative dilate are
  * in the pipeline key. The point size and the alpha reference are push constants
  * every draw sets (the translations of a vertex program that stores no point
@@ -1740,10 +1740,12 @@ int nvn_draw_fixed_state(replay *r, pipe_key *k)
         k->conservative_dilate = st->conservative_dilate;
     }
     k->sample_mask = st->sample_mask & ((1u << positions) - 1u);
+    if (st->last_viewport && !g.multi_viewport)
+        return nvn_vk_stop(r, "indexed viewports need multiViewport");
     k->viewport_swizzle = st->viewport_swizzle[0];
-    if (k->viewport_swizzle != NVN_VIEWPORT_SWIZZLE_IDENTITY && !g.viewport_swizzle)
-        return nvn_vk_stop(r, "viewport swizzle 0x%x, and the host device has no VK_NV_viewport_swizzle",
-                           k->viewport_swizzle);
+    k->last_viewport = st->last_viewport;
+    for (uint32_t i = 1; i <= st->last_viewport; i++)
+        k->extra_swizzles[i - 1] = (uint16_t)st->viewport_swizzle[i];
     k->provoking_last = st->provoking_last;
     if (k->provoking_last && !g.provoking_last) {
         k->provoking_last = 0;
@@ -3343,31 +3345,55 @@ void nvn_draw_line_width(const nvn_gfx *st)
         VK(vkCmdSetLineWidth)(g.cb, width);
 }
 
-static void dynamic_state(replay *r, VkRect2D area)
+uint32_t nvn_draw_viewports(const nvn_gfx *st, VkRect2D area, uint32_t origin, VkViewport *out, VkRect2D *clips)
 {
-    nvn_gfx *st = r->st;
-    uint32_t origin = nvn_device_origin_mode();
     float full[4] = { 0, 0, (float)area.extent.width, (float)area.extent.height };
-    const float *v = st->viewports[0][2] != 0 && st->viewports[0][3] != 0 ? st->viewports[0] : full;
-    float w[4];
-    nvn_window_viewport(origin, area.extent.height, v, w);
-    VkViewport vp = { w[0], w[1], w[2], w[3], v == full ? 0 : st->depth_ranges[0][0], v == full ? 1 : st->depth_ranges[0][1] };
-    if (nvn_dyn_changed(NVN_DYN_VIEWPORT, &vp, sizeof vp))
-        VK(vkCmdSetViewport)(g.cb, 0, 1, &vp);
-    VkRect2D sc = area;
-    if (st->scissor_set) {
-        int64_t x0 = st->scissor.offset.x;
-        int64_t y0 = nvn_window_top(origin, area.extent.height, st->scissor.offset.y, st->scissor.extent.height);
-        int64_t x1 = x0 + st->scissor.extent.width, y1 = y0 + st->scissor.extent.height;
+    for (uint32_t i = 0; i <= st->last_viewport; i++) {
+        const float *v = st->viewports[i];
+        float w[4];
+        nvn_window_viewport(origin, area.extent.height, v[2] && v[3] ? v : full, w);
+        out[i] = (VkViewport){ w[0], w[1], w[2], w[3], st->depth_ranges[i][0], st->depth_ranges[i][1] };
+        clips[i] = area;
+        if (!(i ? st->scissor_mask & (1u << i) : st->scissor_set))
+            continue;
+        VkRect2D sc = i ? st->scissors[i] : st->scissor;
+        int64_t x0 = sc.offset.x;
+        int64_t y0 = nvn_window_top(origin, area.extent.height, sc.offset.y, sc.extent.height);
+        int64_t x1 = x0 + sc.extent.width, y1 = y0 + sc.extent.height;
         x0 = x0 < 0 ? 0 : x0;
         y0 = y0 < 0 ? 0 : y0;
         x1 = x1 > area.extent.width ? area.extent.width : x1;
         y1 = y1 > area.extent.height ? area.extent.height : y1;
-        sc = x1 > x0 && y1 > y0 ? (VkRect2D){ { (int32_t)x0, (int32_t)y0 }, { (uint32_t)(x1 - x0), (uint32_t)(y1 - y0) } }
-                                : (VkRect2D){ { 0, 0 }, { 0, 0 } };
+        clips[i] = x1 > x0 && y1 > y0
+                       ? (VkRect2D){ { (int32_t)x0, (int32_t)y0 }, { (uint32_t)(x1 - x0), (uint32_t)(y1 - y0) } }
+                       : (VkRect2D){ { 0, 0 }, { 0, 0 } };
     }
-    if (nvn_dyn_changed(NVN_DYN_SCISSOR, &sc, sizeof sc))
-        VK(vkCmdSetScissor)(g.cb, 0, 1, &sc);
+    return st->last_viewport + 1u;
+}
+
+static void dynamic_state(replay *r, VkRect2D area)
+{
+    nvn_gfx *st = r->st;
+    VkViewport vp[16];
+    VkRect2D sc[16];
+    uint32_t count = nvn_draw_viewports(st, area, nvn_device_origin_mode(), vp, sc);
+    uint32_t vf = count, ve = 0, sf = count, se = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        if (nvn_dyn_changed((nvn_dyn)(NVN_DYN_VIEWPORT + i), vp + i, sizeof *vp)) {
+            if (!ve)
+                vf = i;
+            ve = i + 1;
+        }
+        if (nvn_dyn_changed((nvn_dyn)(NVN_DYN_SCISSOR + i), sc + i, sizeof *sc)) {
+            if (!se)
+                sf = i;
+            se = i + 1;
+        }
+    }
+    if (ve)
+        VK(vkCmdSetViewport)(g.cb, vf, ve - vf, vp + vf);
+    if (se)
+        VK(vkCmdSetScissor)(g.cb, sf, se - sf, sc + sf);
     if (nvn_dyn_changed(NVN_DYN_STENCIL_COMPARE_FRONT, &st->stencil_value_mask[0], sizeof st->stencil_value_mask[0]))
         VK(vkCmdSetStencilCompareMask)(g.cb, VK_STENCIL_FACE_FRONT_BIT, st->stencil_value_mask[0]);
     if (nvn_dyn_changed(NVN_DYN_STENCIL_COMPARE_BACK, &st->stencil_value_mask[1], sizeof st->stencil_value_mask[1]))
@@ -3981,7 +4007,7 @@ static int prepare_stage(replay *r, pipe_key *k, module **mods, uint32_t s, uint
 
 /**
  * @brief Checks that the host can run geometry program gs after a draw of primitive mode: the device has geometry
- * shaders, the program writes no viewport index (the layer sets one viewport), and the draw's primitives are ones a
+ * shaders, the host supports the viewport index if written, and the draw's primitives are ones a
  * geometry program takes (gs is already the translation for their input primitive, geometry_of).
  *
  * Not done yet: hosts without geometry shaders. MoltenVK on Apple GPUs (the M2) reports geometryShader false, so
@@ -3993,8 +4019,8 @@ static int geometry_draw(replay *r, const module *gs, uint32_t mode)
 {
     if (!g.geometry_shader && !gs->gs_row_words)
         return nvn_vk_stop(r, "geometry program %s: the host device has no geometry shaders", gs->key);
-    if (gs->writes_viewport && !gs->gs_row_words)
-        return nvn_vk_stop(r, "geometry program %s writes the viewport index", gs->key);
+    if (gs->writes_viewport && !g.multi_viewport)
+        return nvn_vk_stop(r, "geometry program %s needs multiViewport", gs->key);
     if (!nvn_draw_geometry_input_ok(mode))
         return nvn_vk_stop(r, "geometry program %s after primitive mode %u, which no geometry program takes", gs->key,
                            mode);
@@ -7084,8 +7110,8 @@ bool nvn_khr_palette(const uint8_t pal[16], uint32_t supported, uint8_t lut[16])
  * 4x4 pixels, the order of VkShadingRatePaletteEntryNV). The image is the bound R8_UINT texture, one index per 16x16
  * pixels (the host checks its texel size is 16x16; inferred: the console's Ampere tile matches the 3090's). The
  * console picks the palette by viewport index or by the VPRS table index a program writes
- * (SET_VARIABLE_PIXEL_RATE_SHADING_TABLE_SELECT); relift draws one viewport, and the translated programs write no
- * table index, which reads as 0 (inferred), so both pick viewport 0's palette, the one the host gets. Without NV,
+ * (SET_VARIABLE_PIXEL_RATE_SHADING_TABLE_SELECT). The translated programs write no table index, which reads as 0
+ * (inferred). In viewport mode each viewport instead gets its own palette. Without NV,
  * convert indices on the GPU when the KHR attachment supports the whole palette at this sample count; otherwise
  * keep full-rate shading and report the partial replay.
  */
@@ -7093,12 +7119,19 @@ int nvn_shading_rate_state(replay *r, nvn_gfx *st, uint32_t samples, uint32_t *o
 {
     *on = 0;
     st->shading.attachment = NULL;
-    if (!st->shading.image || !(st->shading.enabled & 1u))
+    uint32_t active = st->shading.mode ? 1u : (2u << st->last_viewport) - 1u;
+    if (!st->shading.image || !(st->shading.enabled & active))
         return RL_OK;
     uint8_t lut[16];
     if (!g.shading_rate_image) {
         if (!g.khr_rates[0])
             return RL_OK;
+        /* KHR has one attachment for the pass, not one palette per viewport. */
+        if ((st->shading.enabled & active) != active)
+            return nvn_stats_mark(NVN_STATS_PARTIAL);
+        for (uint32_t i = 1; i <= st->last_viewport && !st->shading.mode; i++)
+            if (memcmp(st->shading.palette[0], st->shading.palette[i], sizeof st->shading.palette[0]))
+                return nvn_stats_mark(NVN_STATS_PARTIAL);
         if (!samples || samples > 64 || !nvn_khr_palette(st->shading.palette[0], g.khr_rates[__builtin_ctz(samples)], lut))
             return nvn_stats_mark(NVN_STATS_PARTIAL);
     }
@@ -7131,17 +7164,22 @@ void nvn_shading_rate_bind(const nvn_gfx *st)
 {
     if (!g.shading_rate_image)
         return; /* KHR rates are part of the pass, not dynamic NV state. */
-    uint32_t entries[16];
-    for (uint32_t i = 0; i < 16; i++)
-        entries[i] = st->shading.palette[0][i];
+    uint32_t count = st->last_viewport + 1u, entries[16][16];
     struct {
         uint32_t count;
         const uint32_t *entries;
-    } pal = { 16, entries };
+    } pal[16];
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t slot = st->shading.mode ? 0 : i;
+        for (uint32_t j = 0; j < 16; j++)
+            entries[i][j] = st->shading.enabled & (1u << slot) ? st->shading.palette[slot][j] : 5u;
+        pal[i].count = 16;
+        pal[i].entries = entries[i];
+    }
     nvn_vk_call_note();
     g.bind_shading_rate_image(g.cb, st->shading.view, VK_IMAGE_LAYOUT_GENERAL);
     nvn_vk_call_note();
-    g.set_shading_rate_palette(g.cb, 0, 1, &pal);
+    g.set_shading_rate_palette(g.cb, 0, count, pal);
 }
 
 /**
@@ -7381,6 +7419,19 @@ static int set_depth_bounds(nvn_gfx *st, const nvn_cmd *e)
     return RL_OK;
 }
 
+/** @brief Clamp an indexed update and keep earlier slots active on subsequent partial updates. */
+static uint32_t viewport_range(nvn_gfx *st, uint32_t first, uint32_t count)
+{
+    if (first >= 16 || !count)
+        return 0;
+    if (count > 16 - first)
+        count = 16 - first;
+    uint32_t last = first + count - 1;
+    if (last > st->last_viewport)
+        st->last_viewport = (uint16_t)last;
+    return count;
+}
+
 int nvn_draw_cmd(replay *r, const nvn_cmd *e)
 {
     nvn_gfx *st = r->st;
@@ -7498,7 +7549,8 @@ int nvn_draw_cmd(replay *r, const nvn_cmd *e)
     case NVN_CMD_SET_VIEWPORTS: {
         uint32_t first = (uint32_t)e->x[1], n = (uint32_t)e->x[2];
         const float *v = nvn_cmd_bytes(r->s, e->x[3]);
-        for (uint32_t i = 0; v && i < n && first + i < 16; i++)
+        n = v ? viewport_range(st, first, n) : 0;
+        for (uint32_t i = 0; i < n; i++)
             memcpy(st->viewports[first + i], v + 4 * i, 16);
         return RL_OK;
     }
@@ -7540,16 +7592,20 @@ int nvn_draw_cmd(replay *r, const nvn_cmd *e)
     case NVN_CMD_SET_DEPTH_RANGES: {
         uint32_t first = (uint32_t)e->x[1], n = (uint32_t)e->x[2];
         const float *v = nvn_cmd_bytes(r->s, e->x[3]);
-        for (uint32_t i = 0; v && i < n && first + i < 16; i++)
+        n = v ? viewport_range(st, first, n) : 0;
+        for (uint32_t i = 0; i < n; i++)
             memcpy(st->depth_ranges[first + i], v + 2 * i, 8);
         return RL_OK;
     }
     case NVN_CMD_SET_SCISSORS: {
         uint32_t first = (uint32_t)e->x[1], n = (uint32_t)e->x[2];
         const int32_t *v = nvn_cmd_bytes(r->s, e->x[3]);
-        for (uint32_t i = 0; v && i < n && first + i < 16; i++)
+        n = v ? viewport_range(st, first, n) : 0;
+        for (uint32_t i = 0; i < n; i++) {
+            st->scissor_mask |= (uint16_t)(1u << (first + i));
             st->scissors[first + i] = (VkRect2D){ { v[4 * i], v[4 * i + 1] },
                                                   { (uint32_t)v[4 * i + 2], (uint32_t)v[4 * i + 3] } };
+        }
         if (v && first == 0 && n) {
             st->scissor = st->scissors[0];
             st->scissor_set = true;
@@ -7614,7 +7670,8 @@ int nvn_draw_cmd(replay *r, const nvn_cmd *e)
     case NVN_CMD_SET_VIEWPORT_SWIZZLES: {
         uint32_t first = (uint32_t)e->x[1], n = (uint32_t)e->x[2];
         const uint32_t *v = nvn_cmd_bytes(r->s, e->x[3]);
-        for (uint32_t i = 0; v && i < n && first + i < 16; i++)
+        n = v ? viewport_range(st, first, n) : 0;
+        for (uint32_t i = 0; i < n; i++)
             st->viewport_swizzle[first + i] = (v[4 * i] & 7u) | (v[4 * i + 1] & 7u) << 4 | (v[4 * i + 2] & 7u) << 8 |
                                               (v[4 * i + 3] & 7u) << 12;
         return RL_OK;
