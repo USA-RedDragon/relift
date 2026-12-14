@@ -633,6 +633,12 @@ static int run_program(void *arg)
             (g_native && load_native(&p->modules[i], &g_native[i]) != 0))
             return 1;
     if (g_native) {
+        uint64_t glo = (uint64_t)(uintptr_t)hos.vm.map_start, ghi = glo + hos.vm.map_len;
+        if (rl_arm64_native_guard(glo, ghi) == 0)
+            rl_log(RL_LOG_INFO, "loader", "host system calls from guest code stop the program (0x%llx-0x%llx)",
+                   (unsigned long long)glo, (unsigned long long)ghi);
+        else
+            rl_log(RL_LOG_WARN, "loader", "this host cannot stop host system calls from guest code");
         uint32_t wx, anon;
         if (rl_vm_exec_audit(&hos.vm, &wx, &anon) == 0)
             rl_log(wx ? RL_LOG_ERROR : RL_LOG_INFO, "loader", "executable guest mappings: %u writable, %u anonymous", wx,

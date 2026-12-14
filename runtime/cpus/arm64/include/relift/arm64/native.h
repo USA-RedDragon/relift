@@ -75,6 +75,11 @@ RL_RUNTIME_API uint64_t rl_arm64_native_enter(rl_ctx *c, uint8_t *mem);
  * interrupt and save; installs the signal on first use. Returns 0, or -1 on a host that cannot run A64 code.
  */
 RL_RUNTIME_API int rl_arm64_native_add_code(uint64_t lo, uint64_t hi);
+/**
+ * @brief Makes every host system call whose instruction lies in [lo, hi) (the guest space) stop the guest with a
+ * fatal error naming it, for every thread of the process (seccomp). Returns 0, or -1 when the host cannot.
+ */
+RL_RUNTIME_API int rl_arm64_native_guard(uint64_t lo, uint64_t hi);
 /** @brief True on a host that can run A64 guest code natively. */
 RL_RUNTIME_API int rl_arm64_native_host(void);
 

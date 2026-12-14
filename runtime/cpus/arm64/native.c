@@ -14,6 +14,9 @@
 #include <string.h>
 #if defined(__linux__) && defined(__aarch64__)
 #include <asm/sigcontext.h>
+#include <linux/filter.h>
+#include <linux/seccomp.h>
+#include <sys/prctl.h>
 #include <sys/syscall.h>
 #include <sys/ucontext.h>
 #include <unistd.h>
@@ -371,6 +374,83 @@ static void kick_init(void)
 #else
 #define NATIVE_PREEMPT 0
 #endif
+
+#if NATIVE_PREEMPT
+static struct sigaction g_old_sys;
+
+/**
+ * @brief SIGSYS: a host system call made from guest code (an SVC the patch table missed). It never reaches the host
+ * kernel; the guest stops with a fatal error naming the call and the instruction. Other SIGSYS go to the earlier
+ * handler.
+ */
+static void on_sys(int sig, siginfo_t *si, void *uv)
+{
+    rl_native_thread *nt = t_nt;
+    mcontext_t *mc = &((ucontext_t *)uv)->uc_mcontext;
+    uint64_t at = mc->pc - 4;
+    if (!nt || !nt->c || !in_guest_code(at)) {
+        if (g_old_sys.sa_flags & SA_SIGINFO) {
+            if (g_old_sys.sa_sigaction)
+                g_old_sys.sa_sigaction(sig, si, uv);
+        } else if (g_old_sys.sa_handler != SIG_DFL && g_old_sys.sa_handler != SIG_IGN) {
+            g_old_sys.sa_handler(sig);
+        } else {
+            signal(SIGSYS, SIG_DFL);
+            raise(SIGSYS);
+        }
+        return;
+    }
+    __asm__ volatile("mov x18, %0" ::"r"(nt->host_x18));
+    rl_ctx *c = nt->c;
+    save_guest(c, mc);
+    c->pc = at;
+    __atomic_store_n(&nt->in_guest, 0, __ATOMIC_RELEASE);
+    rl_guest_fatal(c, "native", "host system call %d from guest code at 0x%llx: an SVC outside the patch table",
+                   si->si_syscall, (unsigned long long)at);
+    nt->leave = RL_PENDING;
+    mc->pc = (uint64_t)(uintptr_t)rl_arm64_native_leave;
+    mc->sp = nt->frame;
+    mc->regs[19] = (uint64_t)(uintptr_t)nt;
+    mc->regs[18] = nt->host_x18;
+}
+#endif
+
+int rl_arm64_native_guard(uint64_t lo, uint64_t hi)
+{
+#if NATIVE_PREEMPT
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_sigaction = on_sys;
+    sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    sigemptyset(&sa.sa_mask);
+    if (sigaction(SIGSYS, &sa, &g_old_sys) != 0)
+        return -1;
+    const uint32_t ip = offsetof(struct seccomp_data, instruction_pointer);
+    struct sock_filter f[] = {
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, ip + 4),
+        BPF_JUMP(BPF_JMP | BPF_JGT | BPF_K, (uint32_t)(lo >> 32), 3, 0),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (uint32_t)(lo >> 32), 0, 8),
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, ip),
+        BPF_JUMP(BPF_JMP | BPF_JGE | BPF_K, (uint32_t)lo, 0, 6),
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, ip + 4),
+        BPF_JUMP(BPF_JMP | BPF_JGT | BPF_K, (uint32_t)(hi >> 32), 4, 0),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (uint32_t)(hi >> 32), 0, 2),
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, ip),
+        BPF_JUMP(BPF_JMP | BPF_JGE | BPF_K, (uint32_t)hi, 1, 0),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_TRAP),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+    };
+    struct sock_fprog prog = { (unsigned short)(sizeof f / sizeof f[0]), f };
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 ||
+        syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, SECCOMP_FILTER_FLAG_TSYNC, &prog) != 0)
+        return -1;
+    return 0;
+#else
+    (void)lo;
+    (void)hi;
+    return -1;
+#endif
+}
 
 int rl_arm64_native_add_code(uint64_t lo, uint64_t hi)
 {
