@@ -1794,6 +1794,11 @@ void nvn_mirror_resolve(uint64_t guest, uint64_t size);
 int nvn_vk_stop(replay *r, const char *fmt, ...) RL_PRINTF(2, 3);
 /** @brief The host format of an NVNformat; VK_FORMAT_UNDEFINED for one the layer does not map. */
 VkFormat nvn_vk_format(uint32_t f, VkImageAspectFlags *aspect);
+/** @brief Shader numeric kind of a color view: float 0, signed 1, unsigned 2. */
+uint32_t nvn_vk_format_kind(VkFormat f);
+/** @brief Draw a masked clear in a pass with just target bound. NULL color replaces stencil bits instead. */
+bool nvn_clear_draw(const nvn_gfx *st, const rt *target, VkRect2D rect, const uint8_t *color, uint32_t mask,
+                    uint32_t stencil);
 /**
  * @brief The host format of the console's 24-bit depth with 8-bit stencil from the device's optimal-tiling features
  * of D24_UNORM_S8_UINT: D24S8 where it samples and renders it, else D32 float with 8-bit stencil.

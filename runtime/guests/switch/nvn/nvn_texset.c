@@ -604,7 +604,7 @@ VkDescriptorSetLayout nvn_texset_layout(void) { return make() ? t.layout : NULL;
 VkDescriptorSet nvn_texset(void) { return t.set; }
 
 /** @brief The numeric kind of a host format: 1 signed integer, 2 unsigned integer, else 0. */
-static uint32_t kind_of(VkFormat f)
+uint32_t nvn_vk_format_kind(VkFormat f)
 {
     switch (f) {
     case VK_FORMAT_R8_SINT: case VK_FORMAT_R16_SINT: case VK_FORMAT_R32_SINT: case VK_FORMAT_R8G8_SINT:
@@ -890,7 +890,7 @@ static VkFormat image_format(uint32_t ik, VkFormat f, uint32_t bpb)
     case IK_FLOAT: case IK_SINT: case IK_UINT:
         if (f == VK_FORMAT_R8G8B8A8_SRGB)
             f = VK_FORMAT_R8G8B8A8_UNORM;
-        return kind_of(f) == ik - IK_FLOAT ? f : VK_FORMAT_UNDEFINED;
+        return nvn_vk_format_kind(f) == ik - IK_FLOAT ? f : VK_FORMAT_UNDEFINED;
     case IK_RAW8: return bpb == 1 ? VK_FORMAT_R8_UINT : VK_FORMAT_UNDEFINED;
     case IK_RAW16: return bpb == 2 ? VK_FORMAT_R16_UINT : VK_FORMAT_UNDEFINED;
     case IK_RAW32: case IK_ATOMIC32: return bpb == 4 ? VK_FORMAT_R32_UINT : VK_FORMAT_UNDEFINED;
@@ -1604,7 +1604,7 @@ static int bind_texture_slot(replay *r, uint32_t handle, uint32_t *kind, uint32_
             return nvn_vk_stop(r, "texture id %u is registered with a view of levels %d+%d, layers %d+%d", id,
                                nv.base_level, nv.num_levels, nv.min_layer, nv.num_layers);
     }
-    *kind = kind_of(vf);
+    *kind = nvn_vk_format_kind(vf);
     *dim = dim_of(has_view && nv.has_target ? nv.target : v->d.target);
     if ((*dim == DIM_2D_MS || *dim == DIM_2D_MS_ARRAY) != (nvn_vk_sample_bits(&v->d) != VK_SAMPLE_COUNT_1_BIT))
         return nvn_vk_stop(r, "texture id %u of %u samples is registered as a view of target %u", id, v->d.samples,

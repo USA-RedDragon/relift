@@ -3461,6 +3461,107 @@ TEST(nvn_vk_fill_reaches_past_the_fill_limit_through_copies)
     VK(vkFreeMemory)(g.dev, mem, NULL);
 }
 
+/** @brief Read the cleared aspect immediately, without an intervening submit or draw. */
+static void masked_clear_pixels(uint32_t fmt, uint32_t op, bool volume)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    uint64_t heap = t_heap(c, 0x200000), pool = heap + 0x100, tex = heap + 0x800;
+    CHECK(nvn_pool_make(pool, heap + 0x40000, 0x40000, 0));
+    nvn_tex_desc d = { .target = volume ? NVN_TARGET_3D : 1, .format = fmt, .width = 8, .height = 8,
+                       .depth = volume ? 3 : 1, .levels = 1, .swizzle = { 2, 3, 4, 5 }, .pool = pool };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    nvn_gfx st = { 0 };
+    struct { int32_t color[4]; nvn_region region; } data = { { 1, 2, 3, 4 }, { 0, 0, 0, 8, 8, 3 } };
+    if (fmt == 37)
+        memcpy(data.color, (float[]){ 1.f / 255, 2.f / 255, 3.f / 255, 4.f / 255 }, 16);
+    nvn_cmdset set = { .bytes = (uint8_t *)&data, .nbytes = sizeof data };
+    replay r = { .c = c, .mem = t_mem(), .st = &st, .s = &set };
+    vimg *v = nvn_vk_image(&r, tex);
+    CHECK(v != NULL);
+    if (!v)
+        return;
+    bool ds = op == NVN_CMD_CLEAR_DEPTH_STENCIL;
+    rt target = { .v = v, .layers = 1, .view = v->view, .format = v->format };
+    nvn_cmd e = { .op = op, .x = { 0, 0, NVN_SNAP, 15 } };
+    if (ds) {
+        st.depth = target;
+        e.x[1] = 1;
+        memcpy(&e.d[0], &(float){ 0.25f }, sizeof(float));
+        e.x[2] = 0xa5;
+        e.x[3] = 0xff;
+    } else if (volume) {
+        e.x[1] = tex;
+        e.x[2] = 0;
+        e.x[3] = NVN_SNAP | 16;
+        e.x[4] = NVN_SNAP;
+        e.x[5] = 15;
+    } else {
+        st.ncolor = 1;
+        st.color[0] = target;
+    }
+    CHECK_EQ(nvn_vk_cmd(&r, &e), RL_OK);
+    st.scissor_set = true;
+    st.scissor = (VkRect2D){ { 2, 2 }, { 4, 4 } };
+    data.region = (nvn_region){ 2, 2, 1, 4, 4, 1 };
+    data.color[0] = fmt == 40 ? -7 : 230;
+    data.color[1] = 99;
+    data.color[2] = 12;
+    data.color[3] = 99;
+    if (fmt == 37)
+        memcpy(data.color, (float[]){ 230.f / 255, 1, 12.f / 255, 1 }, 16);
+    if (ds) {
+        e.x[2] = 0x5a;
+        memcpy(&e.d[0], &(float){ 0.75f }, sizeof(float));
+    }
+    e.x[volume ? 5 : 3] = ds ? 0x3c : 5;
+    CHECK_EQ(nvn_vk_cmd(&r, &e), RL_OK);
+    /* Unequal reports: a second clear with a different value must be skipped. */
+    st.render_mode = NVN_RENDER_IF_EQUAL;
+    st.render_addr = nvn_pool_gpu(pool) + 0x30000;
+    rl_st64(t_mem(), heap + 0x70000, 1);
+    rl_st64(t_mem(), heap + 0x70010, 2);
+    data.color[0] = 0;
+    if (ds)
+        e.x[2] = 0;
+    CHECK_EQ(nvn_vk_cmd(&r, &e), RL_OK);
+    nvn_vk_end_rendering();
+    staging out = { 0 };
+    CHECK(nvn_vk_staging_new(&out, 1024));
+    VkBufferImageCopy cp = { .imageSubresource = { ds ? VK_IMAGE_ASPECT_STENCIL_BIT : VK_IMAGE_ASPECT_COLOR_BIT,
+                                                   0, 0, 1 }, .imageExtent = { 8, 8, d.depth } };
+    CHECK(nvn_vk_begin(&r));
+    VK(vkCmdCopyImageToBuffer)(g.cb, v->image, VK_IMAGE_LAYOUT_GENERAL, out.buf, 1, &cp);
+    if (ds) {
+        cp.imageSubresource.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+        cp.bufferOffset = 256;
+        VK(vkCmdCopyImageToBuffer)(g.cb, v->image, VK_IMAGE_LAYOUT_GENERAL, out.buf, 1, &cp);
+    }
+    CHECK(nvn_vk_flush(&r));
+    unsigned wrong = 0;
+    for (uint32_t i = 0; i < 64 * d.depth; i++) {
+        uint32_t x = i % 8, y = i / 8 % 8;
+        bool in = x >= 2 && x < 6 && y >= 2 && y < 6 && (!volume || i / 64 == 1);
+        const uint8_t *p = out.map;
+        const uint8_t rgba[] = { in ? (fmt == 40 ? 249 : 230) : 1, 2, in ? 12 : 3, 4 };
+        if (ds)
+            wrong += ((const float *)(p + 256))[i] != (in ? 0.75f : 0.25f);
+        wrong += ds ? p[i] != (in ? 0x99 : 0xa5) : memcmp(p + 4 * i, rgba, 4) != 0;
+    }
+    CHECK_EQ(wrong, 0u);
+    nvn_vk_staging_free(&out);
+}
+
+TEST(nvn_masked_clear_rgba) { masked_clear_pixels(37, NVN_CMD_CLEAR_COLOR, false); }
+TEST(nvn_masked_clear_signed) { masked_clear_pixels(40, NVN_CMD_CLEAR_COLORI, false); }
+TEST(nvn_masked_clear_unsigned) { masked_clear_pixels(39, NVN_CMD_CLEAR_COLORUI, false); }
+TEST(nvn_masked_clear_stencil) { masked_clear_pixels(54, NVN_CMD_CLEAR_DEPTH_STENCIL, false); }
+TEST(nvn_masked_clear_slice) { masked_clear_pixels(39, NVN_CMD_CLEAR_TEXTUREUI, true); }
+
 TEST(nvn_a_scissored_clear_renders_only_the_scissor_and_keeps_the_pixels_outside)
 {
     rl_ctx *c = t_boot(NULL);
