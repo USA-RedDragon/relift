@@ -132,6 +132,13 @@ RL_RUNTIME_API void rl_menu_wheel(float dy);
 RL_RUNTIME_API bool rl_menu_capturing(void);
 /** @brief The input pressed while the screen asks for one: a binding token such as "key:f" or "gamepad:east". */
 RL_RUNTIME_API void rl_menu_capture(const char *token);
+/** @brief How long a pad button is held to cancel a rebind instead of binding it (rl_menu_capture_held). */
+#define RL_MENU_CAPTURE_CANCEL_NS 1000000000ull
+/**
+ * @brief A pad's back button, released while a control waits for an input: held under RL_MENU_CAPTURE_CANCEL_NS it
+ * binds like any button (rl_menu_capture), held longer it cancels, so a pad alone can bind back and still leave.
+ */
+RL_RUNTIME_API void rl_menu_capture_held(const char *token, uint64_t held_ns);
 
 /**
  * @brief The menu's pixels (premultiplied RGBA8, the window's size) and the rectangle changed since the last call;
