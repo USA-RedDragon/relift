@@ -8,6 +8,7 @@ version = "0.1.0"
 dependencies = [
  "relift-guest",
  "relift-ir",
+ "relift-native",
  "relift-rtables",
 ]
 
@@ -353,6 +354,10 @@ dependencies = [
 
 [[package]]
 name = "relift-ir"
+version = "0.1.0"
+
+[[package]]
+name = "relift-native"
 version = "0.1.0"
 
 [[package]]

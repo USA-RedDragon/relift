@@ -1355,6 +1355,7 @@ version = "0.1.0"
 dependencies = [
  "relift-guest",
  "relift-ir",
+ "relift-native",
  "relift-rtables",
 ]
 
@@ -2174,6 +2175,10 @@ dependencies = [
  "cpp_demangle 0.6.0",
  "relift-guest",
 ]
+
+[[package]]
+name = "relift-native"
+version = "0.1.0"
 
 [[package]]
 name = "relift-nds"

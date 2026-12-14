@@ -55,7 +55,8 @@ list of hard rules; read it before changing anything.
 - **The charter.** `relift/tests/workspace_charter.rs` lists every crate's
   band and exact dependencies, so a new crate or dependency needs a row
   edit. The core never reaches a CPU or a guest, CPUs reach only `core/ir`
-  and `core/guest`, guests never reach each other, `override/` reaches
+  and `core/guest` (plus `core/rtables` and `core/native` where they use
+  them), guests never reach each other, `override/` reaches
   nothing in the tool, and nothing reaches `check/` or a generator.
 - **Generated code is committed.** `cpus/arm64/src/decode/generated.rs`
   (from AARCHMRS) and `cpus/arm64/src/lift/sail/generated/*.rs` (from sail-arm,
@@ -250,7 +251,7 @@ each choice.
 | `relift-cpu-arm32` | `cpus/arm32` | lib | 0.1.0 | `relift-ir` | ARMv4T (Game Boy Advance and NDS ARM7TDMI) and ARMv5TE (NDS ARM946E-S) decoder and lifter to `relift-ir`, with templates generated from sail-arm AArch32 and one overlay per profile, checked against console records and qemu-arm | 2 |
 | `relift-cpu-arm32-analyze` | `cpus/arm32/analyze` | lib | 0.1.0 | `relift-cpu-arm32`, `relift-ir` | Function discovery for ARM and Thumb code on a machine a guest describes (`Platform`: CPU profile, memory map, image bytes, BIOS calls, DMA, IRQ vector): runs the lifted IR of each instruction over abstract values, so the state of every instruction comes from the Thumb bit the code sets; follows calls, Thumb `BL` pairs, `BX` with known registers, returns through the saved link register, shared epilogues reached by `BL`, bounded jump tables, tables of code addresses in the image, pointers stored in RAM and the IRQ vector; lifts code copied to work RAM (BIOS copies, DMA, calls run with constant arguments) at its run address; constants read are data, unknown targets are listed | 2 |
 | `relift-cpu-arm32-gen` | `cpus/arm32/gen` | bin | 0.1.0 | `relift-cpu-arm32`, `relift-sail` | Generates the ARMv4T and ARMv5TE decode tables and lifting templates from sail-arm and `cpus/arm32/gen/armv4t.sail` and `armv5te.sail`: the 32-bit Arm cut and `Form` over `relift-sail`; run by hand, linked by nothing | 3 |
-| `relift-cpu-arm64` | `cpus/arm64` | lib | 0.1.0 | `relift-guest`, `relift-ir`, `relift-rtables` | ARM64 decoder and lifter to `relift-ir`; not tied to one guest | 2 |
+| `relift-cpu-arm64` | `cpus/arm64` | lib | 0.1.0 | `relift-guest`, `relift-ir`, `relift-native`, `relift-rtables` | ARM64 decoder and lifter to `relift-ir`; not tied to one guest | 2 |
 | `relift-cpu-arm64-gen` | `cpus/arm64/gen` | bin | 0.1.0 | `relift-cache`, `relift-cpu-arm64`, `relift-ir`, `relift-sail` | Generates the A64 lifting templates from the sail-arm model: the A64 cut and `Form` over `relift-sail`; run by hand, linked by nothing | 3 |
 | `relift-cpu-mips` | `cpus/mips` | lib | 0.1.0 | `relift-ir` | MIPS decoders and lifters to `relift-ir`, one profile per CPU (VR4300, the Nintendo 64 CPU; an R3000A stub, the PlayStation CPU), with templates generated from sail-cheri-mips and a per-profile overlay; a branch lifts with its delay slot | 2 |
 | `relift-cpu-mips-gen` | `cpus/mips/gen` | bin | 0.1.0 | `relift-cpu-mips`, `relift-sail` | Generates each MIPS profile's decode table and lifting templates from sail-cheri-mips and the profile's overlay (`vr4300.sail`, `r3000a.sail`): the MIPS cut and `Form` over `relift-sail`; run by hand, linked by nothing | 3 |
@@ -337,6 +338,7 @@ each choice.
 | `relift-n64-formats` | `guests/n64/formats` | lib | 0.1.0 |  | Nintendo 64 cartridge format: the three byte orders and normalization to big-endian, the 0x40-byte header, the boot variant named by a CRC-32 of the boot code area (hashed here), CRC1/CRC2, Yay0, Yaz0 and MIO0 decoders and a scan for their streams; reads bytes only | 2 |
 | `relift-n64-tools` | `guests/n64/tools` | lib, bin | 0.1.0 | `relift-cache`, `relift-guest`, `relift-ir`, `relift-n64`, `relift-n64-analyze`, `relift-n64-formats` | `relift-n64rom`: `info` prints byte order, header, boot variant and checksum check as text or JSON, `streams` lists the compressed streams, `normalize` writes a big-endian image, `functions` runs `relift-n64-analyze`, `ir` prints the IR of MIPS and RSP words | 2 |
 | `relift-names` | `core/names` | lib | 0.1.0 | `relift-guest` | Guest symbol names as host names: Itanium names remangled into `guest::<module>`, the address fallback, and the reverse map | 2 |
+| `relift-native` | `core/native` | lib | 0.1.0 |  | Native execution's build-time patch table, for any guest and host of the same ISA: trap sites, the island of stubs beside a module, and the C a build links | 0 |
 | `relift-nds` | `guests/nds/guest` | lib | 0.1.0 | `relift-cpu-arm32`, `relift-emit`, `relift-guest`, `relift-ir`, `relift-nds-analyze`, `relift-nds-formats` | The Nintendo DS guest: the frontend of both CPUs over `relift-cpu-arm32` | 2 |
 | `relift-nds-analyze` | `guests/nds/analyze` | lib | 0.1.0 | `relift-cpu-arm32-analyze`, `relift-nds-formats` | Nintendo DS function discovery: `relift-cpu-arm32-analyze` with the ARM9 (ARMv5TE) and ARM7 (ARMv4T) memory maps, BIOS calls, DMA and IRQ slots; one run per unit (each static binary with its code autoload blocks, each overlay, known by id and content hash, over its processor's static binary), calls into other overlays taken to return, and calls between units fed back as entries until no new one appears | 2 |
 | `relift-nds-formats` | `guests/nds/formats` | lib | 0.1.0 |  | Nintendo DS cartridge format: header with its CRC16s and logo hash, the SDK module parameters (ARM9 footer, marker words, the ARM7 literal-pool search), BLZ compression, static binaries with their autoload blocks, overlay tables and overlay files, file allocation and name tables; decrypted images only, reads bytes only | 2 |
@@ -379,7 +381,7 @@ All of these run in `cargo test` and in CI's checks job.
 | Every member has a charter row with a band and an exact list of declared normal, dev and build dependencies | `relift/tests/workspace_charter.rs`: `every_member_has_a_charter_row`, `every_declared_ceiling_holds` |
 | No member declares a member in a higher band, by any kind of edge | `workspace_charter.rs`: `the_band_order_holds` |
 | Nothing under `core/` reaches anything under `cpus/`, `guests/` or `testguest/` by any route | `workspace_charter.rs`: `core_reaches_no_cpu_and_no_guest` |
-| `cpus/` crates reach only `core/ir` and `core/guest` | `workspace_charter.rs`: `cpus_reach_only_ir_and_guest` |
+| `cpus/` crates reach only `core/ir` and `core/guest` (and `core/rtables`, `core/native`) | `workspace_charter.rs`: `cpus_reach_only_ir_and_guest` |
 | No guest reaches another guest (each `guests/<name>/` is one guest, `testguest/` another) | `workspace_charter.rs`: `no_guest_reaches_another_guest` |
 | `override/` crates reach no tool crate | `workspace_charter.rs`: `override_reaches_no_tool_crate` |
 | Nothing reaches `check/`; it stays its own workspace and is excluded | `workspace_charter.rs`: `nothing_reaches_check` |

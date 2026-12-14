@@ -1,0 +1,19 @@
+[package]
+name = "relift-native"
+description = "Native execution's build-time patch table, for any guest and host of the same ISA: trap sites, the island of stubs beside a module, and the C a build links"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "0"
+
+[dependencies]
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

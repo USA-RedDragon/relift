@@ -129,6 +129,13 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-native",
+        why: "native execution's patch table for any same-ISA guest and host: sites, island layout, the C a build links; a leaf",
+        normal: NONE,
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift-cache",
         why: "the content-addressed store and the one file writer, a leaf",
         normal: NONE,
@@ -278,8 +285,13 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-cpu-arm64",
-        why: "the ARM64 frontend, over the IR and the guest contract only",
-        normal: &["relift-guest", "relift-ir", "relift-rtables"],
+        why: "the ARM64 frontend, over the IR and the guest contract only, and its native-execution patch table",
+        normal: &[
+            "relift-guest",
+            "relift-ir",
+            "relift-native",
+            "relift-rtables",
+        ],
         dev: NONE,
         build: NONE,
     },
@@ -1598,6 +1610,33 @@ fn no_member_reaches_a_generator() {
     report("generators", broken);
 }
 
+/// `core/native` is the same-ISA layer every CPU's native backend shares, so
+/// it names no CPU and no guest: it reaches no member at all, and a CPU
+/// crate does reach it (the edge `cpus_reach_only_ir_and_guest` allows).
+#[test]
+fn native_table_layer_stays_cpu_and_guest_free() {
+    let ws = workspace();
+    let native = ws.id_of("relift-native");
+    let users: Vec<_> = ws
+        .in_folder(|f| *f == Folder::Cpus)
+        .into_iter()
+        .filter(|(id, _)| ws.closure(id).contains_key(native))
+        .collect();
+    assert!(
+        !users.is_empty(),
+        "control: no cpus/ member reaches relift-native, so the allowed edge is never exercised"
+    );
+    let reached: Vec<_> = ws
+        .members_reached(native)
+        .into_iter()
+        .map(|(r, _)| r.rel.clone())
+        .collect();
+    assert!(
+        reached.is_empty(),
+        "relift-native reaches no member, found {reached:?}"
+    );
+}
+
 /// `core/rtables` is lift time only: the crates that write or run emitted
 /// code (the C and WebAssembly emitters, the run-time code interpreter, the
 /// host target list) reach it by no route, and it reaches only `core/ir`.
@@ -1686,8 +1725,9 @@ fn core_reaches_no_cpu_and_no_guest() {
 }
 
 /// `cpus/` crates reach only `core/ir` and `core/guest` among the members
-/// (and `core/rtables`, the lift-time template tables, where they use it),
-/// and the crates of their own CPU: a crate in a folder under `cpus/<cpu>/`
+/// (and `core/rtables`, the lift-time template tables, where they use it, and
+/// `core/native`, the same-ISA patch-table layer a CPU's native-execution
+/// backend builds on), and the crates of their own CPU: a crate in a folder under `cpus/<cpu>/`
 /// (the generator aside) its frontend `cpus/<cpu>`, the frontend its parts
 /// (the x86 frontend dispatches to its generated template crates), and no
 /// other CPU's.
@@ -1695,7 +1735,7 @@ fn core_reaches_no_cpu_and_no_guest() {
 fn cpus_reach_only_ir_and_guest() {
     let ws = workspace();
     let allowed = ["core/ir", "core/guest"];
-    let optional = ["core/rtables"];
+    let optional = ["core/rtables", "core/native"];
     let cpus = ws.in_folder(|f| *f == Folder::Cpus);
     assert!(!cpus.is_empty(), "control: no member under cpus/");
     let frontend = |rel: &str| rel.split('/').take(2).collect::<Vec<_>>().join("/");
