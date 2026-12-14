@@ -101,6 +101,13 @@ pub const ALPHA_FUNC_SPEC: u32 = 0x400;
 /// NVIDIA's with the dither, and NVIDIA's without it or at 16 samples).
 pub const A2C_SPEC: u32 = 0x401;
 
+/// The [`A2C_SPEC`] value of a draw without alpha to coverage: the program
+/// stores every sample's bit to `gl_SampleMask`, so the coverage is the
+/// rasterizer's own. Vulkan leaves the mask undefined in
+/// an invocation that declares it and does not store it, and RADV then drops
+/// every sample of some programs.
+pub const A2C_FULL: u32 = 0xffff_ffff;
+
 /// SPIR-V's Private storage class.
 const PRIVATE: u32 = 6;
 
@@ -907,6 +914,9 @@ impl Ctx {
         let ptr = self.m.emit(op::ACCESS_CHAIN, pu, &[mvar, at]);
         let mask = self.m.emit(op::LOAD, u, &[ptr]);
         let all = self.m.c_u32(u32::MAX);
+        let full_k = self.m.c_u32(A2C_FULL);
+        let full = self.m.spec_op(b, op::I_EQUAL, &[spec, full_k]);
+        let mask = self.m.emit(op::SELECT, u, &[full, all, mask]);
         let i = self.m.t_i32();
         let arr = self.m.t_array(i, 1);
         let var = self.builtin(B_SAMPLE_MASK, OUTPUT, arr);
@@ -916,10 +926,8 @@ impl Ctx {
         let prev_written = self.sph_words[19] & 1 != 0;
         self.iface.builtins.insert(B_SAMPLE_MASK);
         // The mask is stored only for a draw that sets `A2C_SPEC`, in a
-        // branch on the constant the host driver folds away: a fragment
-        // program that stores `gl_SampleMask` at all (even all ones) draws
-        // nothing on the RTX 3090 for some programs, so the off path must
-        // not hold the store.
+        // branch on the constant the host driver folds away: a draw whose
+        // host alpha to coverage is the console's leaves the mask alone.
         let none = self.m.spec_op(b, op::I_EQUAL, &[spec, zero]);
         let then = self.m.id();
         let merge = self.m.id();

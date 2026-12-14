@@ -52,7 +52,7 @@ pub use io::xfb::{
     Buffer as XfbBuffer, GlslcBuffer as XfbGlslcBuffer, Layout as XfbLayout, PUSH_XFB_SCRATCH,
     SKIP as XFB_SKIP, XfbMemory, record_layout as xfb_record_layout,
 };
-pub use io::{A2C_SPEC, ALPHA_FUNC_SPEC};
+pub use io::{A2C_FULL, A2C_SPEC, ALPHA_FUNC_SPEC};
 pub use io::{
     PUSH_FIRST_TASKS, PUSH_WORD_MASK, PUSH_WORD_WINDOW, PUSH_WRITTEN_PAGES, WRITTEN_PAGE_BITS,
 };

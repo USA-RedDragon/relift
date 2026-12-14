@@ -1337,15 +1337,14 @@ static int stencil_ops(replay *r, uint64_t face, VkStencilOpState *s)
 
 /** @brief Fills the fixed-function part of k from the queue's state objects. */
 /**
- * @brief For a draw whose host alpha to coverage is not the console's (nvn_a2c_native), gives fragment program frag
- * the draw's samples and dither as its A2C_SPEC, which makes it compute the console's mask; a program with no such
- * constant (it writes no alpha to render target 0) has no coverage to compute, so the draw draws every sample.
+ * @brief Gives fragment program frag its A2C_SPEC (nvn_a2c_spec_value): for a draw whose host alpha to coverage is not
+ * the console's (nvn_a2c_native), the draw's samples and dither, which make it compute the console's mask; for a draw
+ * without alpha to coverage, NVN_A2C_FULL, so that it stores the gl_SampleMask it declares. A draw with alpha to
+ * coverage whose program writes no alpha to render target 0 has no coverage to compute, so it draws every sample.
  */
 static int a2c_spec(replay *r, const module *frag, pipe_key *k)
 {
-    if (!k->alpha_to_coverage || nvn_a2c_native(k->alpha_to_coverage))
-        return RL_OK;
-    if (!frag || !frag->a2c) {
+    if (k->alpha_to_coverage && !nvn_a2c_native(k->alpha_to_coverage) && (!frag || !frag->a2c)) {
         static _Atomic uint32_t said;
         if (atomic_fetch_add(&said, 1) < 8)
             rl_log(RL_LOG_INFO, "nvn",
@@ -1355,10 +1354,15 @@ static int a2c_spec(replay *r, const module *frag, pipe_key *k)
         k->alpha_to_coverage = 0;
         return RL_OK;
     }
+    if (!frag || !frag->a2c)
+        return RL_OK;
+    uint32_t v = nvn_a2c_spec_value(k->alpha_to_coverage, nvn_a2c_native(k->alpha_to_coverage));
+    if (!v)
+        return RL_OK;
     if (k->nspec[1] == MAX_SPECS)
         return nvn_vk_stop(r, "program %s has no room for its alpha to coverage constant", frag->key);
     k->spec_map[1][k->nspec[1]] = (VkSpecializationMapEntry){ A2C_SPEC, 4 * k->nspec[1], 4 };
-    k->spec[1][k->nspec[1]++] = k->alpha_to_coverage;
+    k->spec[1][k->nspec[1]++] = v;
     nvn_spec_sort(&k->nspec[1], k->spec_map[1], k->spec[1]);
     return RL_OK;
 }
