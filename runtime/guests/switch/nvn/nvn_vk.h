@@ -2519,6 +2519,8 @@ int nvn_counters_reset(replay *r, uint32_t type);
 /** @brief The reports the game has made so far, by counter type (for the call-count log line). */
 void nvn_counters_report_counts(uint64_t out[NVN_COUNTERS]);
 int nvn_counters_report(replay *r, uint32_t type, uint64_t addr);
+/** @brief Writes an immediate value and timestamp at this point in the report stream. */
+int nvn_counters_report_value(replay *r, uint32_t value, uint64_t addr);
 /** @brief Before the batch's command buffer ends: writes the timestamp its reports are put on the guest clock by. */
 void nvn_counters_close(VkCommandBuffer cb);
 /**

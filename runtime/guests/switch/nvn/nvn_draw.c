@@ -7547,6 +7547,8 @@ int nvn_draw_cmd(replay *r, const nvn_cmd *e)
             memcpy(st->blend_color, v, sizeof st->blend_color);
         return RL_OK;
     }
+    case NVN_CMD_REPORT_VALUE:
+        return nvn_counters_report_value(r, (uint32_t)e->x[1], e->x[2]);
     case NVN_CMD_REPORT_COUNTER:
         return nvn_counters_report(r, (uint32_t)e->x[1], e->x[2]);
     case NVN_CMD_RESET_COUNTER:

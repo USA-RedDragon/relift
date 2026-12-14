@@ -86,6 +86,8 @@ typedef struct event {
     nvn_gfx *st;
     uint64_t addr;
     uint32_t type, slot;
+    /** @brief ReportValue's payload (type NVN_COUNTERS); zero for all counter events. */
+    uint32_t immediate;
     /** @brief A report, not a reset; and whether its counter had been reset when it was recorded. */
     bool report, valid;
     /** @brief The take the replay that recorded it read as (RELIFT_NVN_REPLAY_WRITES: its write's place). */
@@ -199,7 +201,7 @@ static void walk(uint32_t s, const uint64_t *occ, const uint64_t (*stats)[STATS]
             continue;
         }
         uint64_t value = e->type == 0 || e->type == NVN_COUNTER_TIMESTAMP_TOP || e->type >= NVN_COUNTERS || !e->valid
-                             ? 0
+                             ? e->immediate
                              : e->st->counter_acc[e->type];
         uint64_t when = seen;
         if (ts && rps[s].cal) {
@@ -647,6 +649,7 @@ int nvn_counters_known(uint64_t guest, uint64_t *value)
                         fixed = rps[s].ev[j].slot == e->slot;
                         break;
                     }
+            *value = e->immediate;
             out = fixed ? 1 : -1;
         }
     }
@@ -706,10 +709,41 @@ static void report_write(replay *r, uint64_t at, uint64_t value)
     nvn_st64(r->mem, at + 8, nvn_gpu_ticks(rl_guest_clock_ns()));
 }
 
+/** @brief Queue one four-word report or, without timestamp queries, write it after the preceding work. */
+static int emit_report(replay *r, event e, bool counted)
+{
+    if (e.addr % 8 == 0 && (!counted || pools()) && deferrable(r)) {
+        add_event(e);
+        if (hos_fixed() && !nvn_vk_flush(r))
+            return nvn_vk_stop(r, "the host device failed a submit");
+        return RL_OK;
+    }
+    uint64_t value = e.immediate;
+    if (counted && e.valid) {
+        int rc = harvest(r);
+        if (rc != RL_OK)
+            return rc;
+        value = e.st->counter_acc[e.type];
+    }
+    if (!nvn_vk_flush(r))
+        return nvn_vk_stop(r, "the host device failed a submit");
+    report_write(r, e.addr, value);
+    return RL_OK;
+}
+
+/**
+ * @brief Both drivers emit SET_REPORT_SEMAPHORE with the 32-bit immediate as payload and a four-word report
+ * (D = 0xf002 on NVN1, 0xf006 on NVN2, bit 28 clear). The value replaces the count, not the timestamp.
+ */
+int nvn_counters_report_value(replay *r, uint32_t value, uint64_t addr)
+{
+    event e = { .st = r->st, .addr = nvn_gpu_guest(addr), .type = NVN_COUNTERS, .report = true, .immediate = value };
+    return emit_report(r, e, false);
+}
+
 int nvn_counters_report(replay *r, uint32_t type, uint64_t addr)
 {
     nvn_gfx *st = r->st;
-    uint64_t value = 0;
     if (type < NVN_COUNTERS)
         __atomic_fetch_add(&reports_by_type[type], 1, __ATOMIC_RELAXED);
     bool counted = type != 0 && type != NVN_COUNTER_TIMESTAMP_TOP;
@@ -731,22 +765,8 @@ int nvn_counters_report(replay *r, uint32_t type, uint64_t addr)
         report_write(r, at, occ_value());
         return RL_OK;
     }
-    if (at % 8 == 0 && (!counted || pools()) && deferrable(r)) {
-        add_event((event){ .st = st, .addr = at, .type = type, .report = true, .valid = (st->counter_valid >> type & 1u) != 0 });
-        if (hos_fixed() && !nvn_vk_flush(r))
-            return nvn_vk_stop(r, "the host device failed a submit");
-        return RL_OK;
-    }
-    if (counted && st->counter_valid & 1u << type) {
-        int rc = harvest(r);
-        if (rc != RL_OK)
-            return rc;
-        value = st->counter_acc[type];
-    }
-    if (!nvn_vk_flush(r))
-        return nvn_vk_stop(r, "the host device failed a submit");
-    report_write(r, at, value);
-    return RL_OK;
+    event e = { .st = st, .addr = at, .type = type, .report = true, .valid = (st->counter_valid >> type & 1u) != 0 };
+    return emit_report(r, e, counted);
 }
 
 int nvn_counters_prepare(replay *r)
