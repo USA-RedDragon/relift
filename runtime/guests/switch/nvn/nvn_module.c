@@ -19,7 +19,7 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 /** @brief What patch_spirv learns of one id: its decorations and, plus one, its storage class. */
 typedef struct spv_var {
     uint32_t set, binding, location, storage, builtin;
-    bool has_set, has_binding, has_location, has_builtin;
+    bool has_set, has_binding, has_location, has_builtin, flat;
 } spv_var;
 
 uint32_t nvn_spirv_writes(const uint32_t *w, size_t n)
@@ -104,6 +104,8 @@ static bool patch_spirv(uint32_t *w, size_t n, int stage, nvn_module *m)
                 m->a2c = true;
             else if (w[i + 2] == 1 && w[i + 3] == Y_DIRECTION_SPEC)
                 m->y_direction = true;
+        } else if (op == 71 && len == 3 && w[i + 1] < bound && w[i + 2] == 14) {
+            v[w[i + 1]].flat = true;
         } else if (op == 59 && len >= 4 && w[i + 2] < bound) {
             v[w[i + 2]].storage = w[i + 3] + 1u;
             m->fixed_push |= w[i + 3] == 9;
@@ -173,6 +175,10 @@ static bool patch_spirv(uint32_t *w, size_t n, int stage, nvn_module *m)
             m->writes_layer |= v[id].builtin == 9;
             m->writes_viewport |= v[id].builtin == 10;
         }
+        if (v[id].storage == 2 && v[id].has_location && v[id].flat)
+            m->flat_inputs = true;
+        if (v[id].storage == 2 && v[id].has_builtin && v[id].builtin == 7)
+            m->reads_primitive_id = true;
     }
     free(v);
     return true;
