@@ -117,6 +117,57 @@ static bool glyphs_seen(pair *p)
     return v && nvn_vk_refresh(&p->r, v) && nvn_vk_store_plain(&p->r, v) && nvn_vk_flush(&p->r);
 }
 
+TEST(nvn_color_reduction_preserves_neighboring_colors_on_the_target_and_its_alias)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    static pair p;
+    CHECK(pair_make(&p, c, t_heap(c, 0x200000)));
+    memset(t_mem() + p.at, 0, SPAN);
+    nvn_cmdset targets = { .bytes = (uint8_t *)&p.rt, .nbytes = sizeof p.rt };
+    p.r.s = &targets;
+    nvn_cmd bind = { .op = NVN_CMD_SET_RENDER_TARGETS, .x = { 0, 1, NVN_SNAP } };
+    CHECK_EQ(nvn_vk_cmd(&p.r, &bind), RL_OK);
+    /* UNORM8: cover both thresholds with differences one below, at and one above them.
+     * Alternate each with the base color so adjacent pixels differ by that amount. */
+    const uint8_t delta[] = { 0, 6, 0, 7, 0, 8, 0, 10, 0, 11, 0, 12, 0, 7, 0, 11 };
+    nvn_cmd thresholds = { .op = NVN_CMD_SET_COLOR_REDUCTION_THRESHOLDS, .x = { 0, 0, 7, 11 } };
+    /* Four identical bands in one pass: no hint, disabled, enabled, disabled again. */
+    float color[] = { 0, 0, 1, 1 };
+    nvn_cmdset set = { .bytes = (uint8_t *)color, .nbytes = sizeof color };
+    p.r.s = &set;
+    for (unsigned x = 0; x < 64; x++) {
+        if (x == sizeof delta)
+            CHECK_EQ(nvn_vk_cmd(&p.r, &thresholds), RL_OK);
+        if (x && x % sizeof delta == 0) {
+            nvn_cmd enable = { .op = NVN_CMD_SET_COLOR_REDUCTION_ENABLE, .x = { 0, x == 2 * sizeof delta } };
+            CHECK_EQ(nvn_vk_cmd(&p.r, &enable), RL_OK);
+            CHECK(nvn_vk_pass_open());
+        }
+        color[0] = (64 + delta[x % sizeof delta]) / 255.0f;
+        nvn_cmd stripe = { .op = NVN_CMD_SET_SCISSOR, .x = { 0, x, 0, 1, 64 } };
+        nvn_cmd clear = { .op = NVN_CMD_CLEAR_COLOR, .x = { 0, 0, NVN_SNAP, 0xf } };
+        CHECK_EQ(nvn_vk_cmd(&p.r, &stripe), RL_OK);
+        CHECK_EQ(nvn_vk_cmd(&p.r, &clear), RL_OK);
+    }
+    nvn_vk_end_rendering();
+    uint8_t *px = nvn_vk_read_rgba8(&p.r, p.st.color[0].v);
+    CHECK(px != NULL);
+    for (unsigned i = 0; i < SPAN; i += 4) {
+        CHECK_EQ(px[i], 64 + delta[(i / 4) % sizeof delta]);
+        CHECK_EQ(px[i + 1], 0);
+        CHECK_EQ(px[i + 2], 255);
+        CHECK_EQ(px[i + 3], 255);
+    }
+    CHECK(made_over(&p));
+    CHECK(glyphs_seen(&p));
+    CHECK(!memcmp(px, t_mem() + p.at, SPAN));
+    free(px);
+}
+
 TEST(nvn_tiled_cache_flushes_end_rendering_before_an_alias_read)
 {
     rl_ctx *c = t_boot(NULL);

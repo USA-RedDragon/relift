@@ -63,8 +63,6 @@
     X(nvnWindowSetNumActiveTextures)                                                                                   \
     X(nvnDeviceRegisterFastClearColor)                                                                                 \
     X(nvnDeviceRegisterFastClearDepth)                                                                                 \
-    X(nvnCommandBufferSetColorReductionEnable)                                                                         \
-    X(nvnCommandBufferSetColorReductionThresholds)                                                                     \
     X(nvnCommandBufferSetStencilCullCriteria)                                                                          \
     X(nvnCommandBufferOverrideSubtileSize)                                                                             \
     X(nvnCommandBufferSetSubpixelPrecisionBias)                                                                        \
@@ -1840,7 +1838,9 @@ void nvn_view_settle_target(uint32_t generation, const uint8_t view[NVN_VIEW_BYT
     X(NVN_CMD_WAIT_SYNC, nvnCommandBufferWaitSync) \
     X(NVN_CMD_WAIT_EVENT, nvnCommandBufferWaitEvent) \
     X(NVN_CMD_SIGNAL_EVENT, nvnCommandBufferSignalEvent) \
-    X(NVN_CMD_CLEAR_BUFFER, nvnCommandBufferClearBuffer)
+    X(NVN_CMD_CLEAR_BUFFER, nvnCommandBufferClearBuffer) \
+    X(NVN_CMD_SET_COLOR_REDUCTION_ENABLE, nvnCommandBufferSetColorReductionEnable) \
+    X(NVN_CMD_SET_COLOR_REDUCTION_THRESHOLDS, nvnCommandBufferSetColorReductionThresholds)
 
 /** @brief Recorded command ops. */
 enum nvn_cmd_op {

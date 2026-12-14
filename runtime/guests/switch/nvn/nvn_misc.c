@@ -296,26 +296,6 @@ uint64_t nvnh_nvnDeviceRegisterFastClearDepth(rl_ctx *c, uint8_t *mem)
 static uint64_t noop(const rl_ctx *c) { return nvn_ret(c); }
 
 /**
- * @brief nvnCommandBufferSetColorReductionEnable(NVNcommandBuffer *, NVNboolean). Does nothing:
- * the driver only appends one GPU method word to the command memory, which relift never writes, and color reduction is a GPU bandwidth optimization of render target writes that a host render target does not have; a full-precision target is within what the optimization may produce (inferred, see .work/s2-console-questions.md).
- */
-uint64_t nvnh_nvnCommandBufferSetColorReductionEnable(rl_ctx *c, uint8_t *mem)
-{
-    (void)mem;
-    return noop(c);
-}
-
-/**
- * @brief nvnCommandBufferSetColorReductionThresholds(NVNcommandBuffer *, ...). Does nothing:
- * the driver only appends two GPU method words to the command memory, which relift never writes: the thresholds of the color reduction that nvnCommandBufferSetColorReductionEnable switches, which a host render target does not have.
- */
-uint64_t nvnh_nvnCommandBufferSetColorReductionThresholds(rl_ctx *c, uint8_t *mem)
-{
-    (void)mem;
-    return noop(c);
-}
-
-/**
  * @brief nvnCommandBufferSetStencilCullCriteria(NVNcommandBuffer *, ...). Does nothing:
  * the driver only appends one GPU method pair to the command memory, which relift never writes: it sets when the GPU may cull a tile early on the stencil value, which is an optimization of the order work is done in that the host's own early tests also take.
  */

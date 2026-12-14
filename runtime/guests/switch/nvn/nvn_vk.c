@@ -12168,6 +12168,13 @@ static int run_one(replay *r, const nvn_cmd *e)
     case NVN_CMD_SET_ZCULL_ZF32_COMPRESSION_ENABLE:
         /* Lossless D32 storage hint: Vulkan owns the encoding. No change to depth or samples passed. */
         return RL_OK;
+    case NVN_CMD_SET_COLOR_REDUCTION_ENABLE:
+    case NVN_CMD_SET_COLOR_REDUCTION_THRESHOLDS:
+        /* The driver sets REDUCE_COLOR_THRESHOLDS_ENABLE and two coverage-dependent
+         * thresholds per format, not a conversion of each output color. Treat reduction
+         * as optional: retaining every sample has zero error for any threshold. No
+         * evidence of a required lossy result; keep destination and alias reads exact. */
+        return RL_OK;
     case NVN_CMD_SET_COMPUTE_WORKLOAD_PRIORITY:
     case NVN_CMD_SET_GRAPHICS_WORKLOAD_PRIORITY:
     case NVN_CMD_SET_RESOURCE_OCCUPANCY:
