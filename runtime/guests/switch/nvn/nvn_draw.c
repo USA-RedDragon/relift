@@ -4646,7 +4646,8 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     }
     if (!nvn_vk_begin_rendering_layered(r, &area, last->writes_layer))
         return stop_no_targets(r);
-    uint32_t counted = nvn_counters_begin(st, mods[2] != NULL, mods[3] != NULL || mods[4] != NULL);
+    uint32_t gs_instances = mods[2] ? (mods[2]->gs_invocations ? mods[2]->gs_invocations : 1) : 0;
+    uint32_t counted = nvn_counters_begin_draw(st, gs_instances, mods[3] != NULL || mods[4] != NULL, xd.n != 0);
     if (xp)
         nvn_counters_list_draw(st);
     if (ph.on > 0 || NVN_ATTR_ON())

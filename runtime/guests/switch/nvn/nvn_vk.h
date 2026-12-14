@@ -2626,7 +2626,12 @@ void nvn_draw_indirect_report(double frames);
 /** @brief Before a draw's rendering opens: makes room for its queries (submits and reads back a full batch). */
 int nvn_counters_prepare(replay *r);
 /** @brief Inside the draw's rendering, before the draw: starts its queries; the slot to hand to nvn_counters_end, or UINT32_MAX when the queue is not counting. */
-uint32_t nvn_counters_begin(nvn_gfx *st, bool has_geometry, bool has_tessellation);
+uint32_t nvn_counters_begin_draw(nvn_gfx *st, uint32_t gs_instances, bool has_tessellation, bool native_xfb);
+/** @brief A draw without a native transform feedback capture. */
+static inline uint32_t nvn_counters_begin(nvn_gfx *st, bool has_geometry, bool has_tessellation)
+{
+    return nvn_counters_begin_draw(st, has_geometry, has_tessellation, false);
+}
 /** @brief A draw of a primitive mode the host draws as a list ran: its statistics types stop when reported (counter_list). */
 void nvn_counters_list_draw(nvn_gfx *st);
 /** @brief After a draw: nothing; the draw's queries stay open for the next draw of the queue (nvn_counters_close_query). */

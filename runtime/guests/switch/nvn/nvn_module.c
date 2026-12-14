@@ -88,6 +88,9 @@ static bool patch_spirv(uint32_t *w, size_t n, int stage, nvn_module *m)
         uint32_t op = w[i] & 0xffff, len = w[i] >> 16;
         if (!len || i + len > n)
             break;
+        /* OpExecutionMode Invocations: pipeline statistics count every instance of a native GS. */
+        if (stage == 2 && op == 16 && len == 4 && w[i + 2] == 0)
+            m->gs_invocations = w[i + 3];
         if (op == 71 && len >= 4 && w[i + 1] < bound) {
             spv_var *x = &v[w[i + 1]];
             if (w[i + 2] == 34)

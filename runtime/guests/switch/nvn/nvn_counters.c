@@ -10,11 +10,10 @@
  * query and a pipeline statistics query, and a report reads the batch back and adds each statistic to the counters it
  * feeds. The timestamp at the top of the pipe (type 16) is the same clock as type 0: relift runs a command set's work in order, so the top and the bottom of the pipe are one moment. The statistic of each NVN counter is the one Vulkan names alike: samples passed, input assembly vertices and
  * primitives, vertex, tessellation control, tessellation evaluation, geometry and fragment invocations, geometry
- * primitives, and the clipper's input and output primitives. Tessellation evaluation primitives have no host
- * statistic, so a counter fed by a tessellated draw stops when it is reported; primitives generated are the geometry
- * primitives, or the input primitives with no geometry stage. Transform feedback primitives written are 0 here
- * because a draw with transform feedback stops earlier. Inferred: a draw with no geometry stage generates what it
- * assembles; the console's counters are hardware's and no capture says otherwise.
+ * primitives, and the clipper's input and output primitives. Without geometry, tessellated primitives are the
+ * clipper's input; ordinary draws generate their assembled primitives. A geometry stage counts its own output.
+ * Native transform feedback contributes the stream query's accepted count; memory captures add complete
+ * primitives after settling the batch (nvn_xfb_draw_finish).
  *
  * A report does not wait for the device: it writes a GPU timestamp query where it sits in the command stream, and
  * once the batch finished, its completion adds the queries of the draws before each report (and zeroes a counter at
@@ -41,14 +40,18 @@
 
 /** @brief Each slot's draws in queries: the pools, the slots used, and each one's queue and stages. */
 static struct qslot {
-    VkQueryPool occ, stats;
+    VkQueryPool occ, stats, xfb;
+    bool xfb_tried, has_xfb[BATCH];
     uint32_t pending;
     /** @brief Queries the completion read, which the slot's next batch resets first. */
     uint32_t dirty;
     nvn_gfx *owner[BATCH];
-    uint8_t tess[BATCH], geom[BATCH];
+    uint8_t tess[BATCH];
+    uint32_t geom[BATCH]; /* GS invocations per input primitive; zero without a GS. */
     /** @brief Whether the slot's draws ran inside a pipeline statistics query too (stats_needed). */
     uint8_t has_stats[BATCH];
+    /** @brief Transform feedback stream query results: primitives written, then primitives needed. */
+    uint64_t feedback[BATCH][2];
 } qs[NVN_SLOTS];
 
 /** @brief The counter types the pipeline statistics query feeds: all but the timestamps and samples passed. */
@@ -75,6 +78,38 @@ static bool pools(void)
     }
     VK(vkResetQueryPool)(g.dev, qs[rec].occ, 0, BATCH);
     VK(vkResetQueryPool)(g.dev, qs[rec].stats, 0, BATCH);
+    return true;
+}
+
+/** @brief The generated Vulkan subset omits VK_EXT_transform_feedback. Stream queries are optional even
+ * on a device that supports capture. Probe and allocate only for an actual capture after a type 14 reset. */
+static bool feedback_pool(void)
+{
+    struct qslot *q = &qs[rec];
+    if (q->xfb_tried)
+        return q->xfb != NULL;
+    q->xfb_tried = true;
+    /* VkPhysicalDeviceTransformFeedbackPropertiesEXT, in Vulkan ABI order. */
+    struct {
+        VkStructureType sType;
+        void *pNext;
+        uint32_t streams, buffers;
+        VkDeviceSize buffer_size;
+        uint32_t stream_data, buffer_data, stride;
+        VkBool32 queries, lines_triangles, stream_select, draw;
+    } props = { .sType = (VkStructureType)1000028001 };
+    VkPhysicalDeviceProperties2 pp = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &props };
+    VK(vkGetPhysicalDeviceProperties2)(g.phys, &pp);
+    if (!props.queries)
+        return false;
+    VkQueryPoolCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+                                 .queryType = (VkQueryType)1000028004, /* TRANSFORM_FEEDBACK_STREAM_EXT */
+                                 .queryCount = BATCH };
+    if (VK(vkCreateQueryPool)(g.dev, &ci, NULL, &q->xfb) != VK_SUCCESS) {
+        q->xfb = NULL;
+        return false;
+    }
+    VK(vkResetQueryPool)(g.dev, q->xfb, 0, BATCH);
     return true;
 }
 
@@ -160,6 +195,7 @@ static void accumulate(uint32_t sl, const uint64_t *occ, const uint64_t (*stats)
         uint64_t *a = qs[sl].owner[i]->counter_acc;
         const uint64_t *s = stats[i];
         a[1] += occ[i];
+        a[14] += qs[sl].feedback[i][0];
         a[2] += s[0];
         a[3] += s[1];
         a[4] += s[2];
@@ -170,7 +206,11 @@ static void accumulate(uint32_t sl, const uint64_t *occ, const uint64_t (*stats)
         a[10] += s[4];
         a[11] += s[5];
         a[12] += s[6];
-        a[13] += qs[sl].geom[i] ? s[4] : s[1];
+        /* With no GS, the clipper receives the tessellator's output, not its input patches or TES vertices. */
+        uint32_t instances = qs[sl].geom[i];
+        if (qs[sl].tess[i])
+            a[9] += instances ? s[3] / instances : s[5];
+        a[13] += instances ? s[4] : qs[sl].tess[i] ? s[5] : s[1];
     }
 }
 
@@ -263,6 +303,16 @@ static void complete(uint32_t s)
         else
             memset(stats[a], 0, sizeof stats[0] * (b - a));
         a = b;
+    }
+    /* WAIT only for slots that actually began a stream query. Stream zero is implicit with vkCmdBeginQuery. */
+    for (uint32_t i = 0; ok && i < np; i++) {
+        if (!qs[s].has_xfb[i]) {
+            qs[s].feedback[i][0] = 0;
+            continue;
+        }
+        ok = VK(vkGetQueryPoolResults)(g.dev, qs[s].xfb, i, 1, sizeof qs[s].feedback[i], qs[s].feedback[i],
+                                       sizeof qs[s].feedback[i], VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT) ==
+             VK_SUCCESS;
     }
     bool stamped = n && !hos_fixed();
     if (ok && stamped)
@@ -510,6 +560,8 @@ static uint64_t occ_value(void)
 
 int nvn_counters_reset(replay *r, uint32_t type)
 {
+    if (type == 15)
+        return nvn_vk_stop(r, "nvnCommandBufferResetCounter: ZCull statistics are unsupported");
     if (type == 0 || type >= NVN_COUNTERS)
         return RL_OK;
     nvn_gfx *st = r->st;
@@ -694,6 +746,8 @@ void nvn_counters_batch_begin(VkCommandBuffer cb)
         return;
     VK(vkCmdResetQueryPool)(cb, qs[rec].occ, 0, qs[rec].dirty);
     VK(vkCmdResetQueryPool)(cb, qs[rec].stats, 0, qs[rec].dirty);
+    if (qs[rec].xfb)
+        VK(vkCmdResetQueryPool)(cb, qs[rec].xfb, 0, qs[rec].dirty);
     qs[rec].dirty = 0;
 }
 
@@ -750,6 +804,10 @@ int nvn_counters_report(replay *r, uint32_t type, uint64_t addr)
         __atomic_fetch_add(&reports_by_type[type], 1, __ATOMIC_RELAXED);
     bool counted = type != 0 && type != NVN_COUNTER_TIMESTAMP_TOP;
     if (counted) {
+        /* The hardware has four ZCull statistics. Their guest layout is not established: never write a
+         * scalar value/timestamp pair over what may be a different record. */
+        if (type == 15)
+            return nvn_vk_stop(r, "nvnCommandBufferReportCounter: unsupported ZCull statistics report layout");
         if (type >= NVN_COUNTERS)
             return nvn_vk_stop(r, "nvnCommandBufferReportCounter of counter type %u, which the layer does not count",
                                type);
@@ -762,6 +820,8 @@ int nvn_counters_report(replay *r, uint32_t type, uint64_t addr)
                                   "a quad strip or a polygon, which the host draws as a list: how the console's GPU "
                                   "counts their vertices and primitives is not measured",
                                type);
+        if (type == 14 && (st->counter_inexact & (1u << type)))
+            return nvn_vk_stop(r, "cannot report transform feedback primitives written without stream queries");
         if (st->counter_valid & 1u << type && st->counter_inexact & 1u << type)
             return nvn_vk_stop(r, "nvnCommandBufferReportCounter of counter type %u after a tessellated draw, whose "
                                   "tessellation primitives the host device does not count",
@@ -792,7 +852,8 @@ int nvn_counters_prepare(replay *r)
  * because a counter is a sum over draws and is read only at a report or a reset, where the pair is closed.
  */
 static struct {
-    bool open, geom, tess;
+    bool open, tess;
+    uint32_t geom;
     uint32_t slot;
     nvn_gfx *owner;
 } oq;
@@ -802,6 +863,8 @@ void nvn_counters_close_query(void)
     if (!oq.open)
         return;
     oq.open = false;
+    if (qs[rec].has_xfb[oq.slot])
+        VK(vkCmdEndQuery)(g.cb, qs[rec].xfb, oq.slot);
     if (qs[rec].has_stats[oq.slot])
         VK(vkCmdEndQuery)(g.cb, qs[rec].stats, oq.slot);
     VK(vkCmdEndQuery)(g.cb, qs[rec].occ, oq.slot);
@@ -809,7 +872,7 @@ void nvn_counters_close_query(void)
 
 void nvn_counters_list_draw(nvn_gfx *st) { st->counter_list |= STATS_TYPES & ((1u << NVN_COUNTERS) - 1u); }
 
-uint32_t nvn_counters_begin(nvn_gfx *st, bool has_geometry, bool has_tessellation)
+uint32_t nvn_counters_begin_draw(nvn_gfx *st, uint32_t gs_instances, bool has_tessellation, bool native_xfb)
 {
     if (st->counting && occ_cpu() && st->counter_valid == 1u << NVN_COUNTER_SAMPLES_PASSED)
         return UINT32_MAX;
@@ -819,14 +882,21 @@ uint32_t nvn_counters_begin(nvn_gfx *st, bool has_geometry, bool has_tessellatio
     }
     if (!pools())
         return UINT32_MAX;
-    if (has_tessellation)
+    /* Discard can bypass clipping. A GS still counts its input and output even without clipping. */
+    if (has_tessellation && !gs_instances && st->rasterizer_discard)
         st->counter_inexact |= 1u << 9 | 1u << 13;
-    if (oq.open && oq.owner == st && oq.geom == has_geometry && oq.tess == has_tessellation)
+    bool xfb = native_xfb && (st->counter_valid & (1u << 14));
+    if (xfb && !feedback_pool()) {
+        st->counter_inexact |= 1u << 14;
+        xfb = false;
+    }
+    if (oq.open && oq.owner == st && oq.geom == gs_instances && oq.tess == has_tessellation &&
+        qs[rec].has_xfb[oq.slot] == xfb)
         return oq.slot;
     nvn_counters_close_query();
     uint32_t slot = qs[rec].pending++;
     qs[rec].owner[slot] = st;
-    qs[rec].geom[slot] = has_geometry;
+    qs[rec].geom[slot] = gs_instances;
     qs[rec].tess[slot] = has_tessellation;
     /* A pipeline statistics query only while the queue has a counter it feeds (one reset since the queue began): a
      * statistics counter starts at its reset, which closes the open pair, so every draw after it is counted. */
@@ -834,8 +904,11 @@ uint32_t nvn_counters_begin(nvn_gfx *st, bool has_geometry, bool has_tessellatio
     VK(vkCmdBeginQuery)(g.cb, qs[rec].occ, slot, g.occlusion_precise ? VK_QUERY_CONTROL_PRECISE_BIT : 0);
     if (qs[rec].has_stats[slot])
         VK(vkCmdBeginQuery)(g.cb, qs[rec].stats, slot, 0);
+    qs[rec].has_xfb[slot] = xfb;
+    if (xfb)
+        VK(vkCmdBeginQuery)(g.cb, qs[rec].xfb, slot, 0);
     oq.open = true;
-    oq.geom = has_geometry;
+    oq.geom = gs_instances;
     oq.tess = has_tessellation;
     oq.slot = slot;
     oq.owner = st;
@@ -1519,8 +1592,18 @@ int nvn_counters_order_check(uint8_t *mem, uint64_t addr)
         for (uint32_t k = 0; k < STATS; k++)
             stats[d][k] = 100 * (d + 1) + k;
         qs[rec].owner[d] = &st;
-        qs[rec].geom[d] = d == 1;
-        qs[rec].tess[d] = 0;
+        /* Five TES primitives, each sent through four GS instances. */
+        qs[rec].geom[d] = d == 1 ? 4 : 0;
+        if (d == 1)
+            stats[d][3] = 20;
+        qs[rec].feedback[d][0] = d == 1 ? 7 : 0;
+        qs[rec].feedback[d][1] = d == 1 ? 20 : 0;
+        /* Last draw: one patch expands to twelve primitives, not twelve TES invocations. */
+        qs[rec].tess[d] = d != 0;
+        if (d == 2) {
+            stats[d][1] = 1;
+            stats[d][5] = 12;
+        }
     }
     for (uint32_t t = 1; t < NVN_COUNTERS; t++)
         rps[rec].ev[rps[rec].n++] = (event){ .st = &st, .type = t, .slot = 0 };
@@ -1542,7 +1625,11 @@ int nvn_counters_order_check(uint8_t *mem, uint64_t addr)
                 else if (k == -2)
                     want += occ[dr];
                 else if (k == -3)
-                    want += dr == 1 ? stats[dr][4] : stats[dr][1];
+                    want += dr == 1 ? stats[dr][4] : dr == 2 ? 12 : stats[dr][1];
+                else if (t == 9 && dr != 0)
+                    want += dr == 1 ? 5 : 12;
+                else if (t == 14 && dr == 1)
+                    want += 7;
             }
             uint64_t got = rl_ld64(mem, addr + 256 * r + 16 * t), when = rl_ld64(mem, addr + 256 * r + 16 * t + 8);
             if (got != want || when != nvn_gpu_ticks(77000000))
