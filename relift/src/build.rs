@@ -565,6 +565,9 @@ fn emit_modules(
         done.unlifted += failed.len();
         done.functions += layout.functions.len();
         ui.done(row, lift_summary(layout.functions.len(), failed.len()));
+        if table_only() {
+            continue;
+        }
         let all: Vec<&Outline> = layout.functions.values().collect();
         let raw = |pc: u64| {
             module.bytes_at(pc).and_then(|b| b.get(..4)).map_or(0, |w| {
@@ -1753,6 +1756,25 @@ fn button_prompts(
     Ok(())
 }
 
+/// `RELIFT_NATIVE_TABLE_ONLY=1` (a dev knob): analyse and make the native patch table, emit no lifted C.
+fn table_only() -> bool {
+    std::env::var("RELIFT_NATIVE_TABLE_ONLY").is_ok_and(|v| v == "1")
+}
+
+/// The build's one line for a module's native table.
+fn native_report_line(module: &str, r: &relift_native::Report) -> String {
+    format!(
+        "native: {module}: {} patched ({}), {} outside the discovered functions",
+        r.patched.iter().map(|(_, n)| n).sum::<u64>(),
+        r.patched
+            .iter()
+            .map(|(k, n)| format!("{n} {k}"))
+            .collect::<Vec<_>>()
+            .join(", "),
+        r.uncovered.len()
+    )
+}
+
 /// Lifts and emits the project (the lifting child's whole job): the C of
 /// every module, the unlifted list and the program files.
 fn lift_and_emit(
@@ -1827,6 +1849,16 @@ fn lift_and_emit(
         ),
         &mut stage,
     )?;
+    if table_only() {
+        let n = crate::switch::native::native_c(&placed, &emitted.coverage)?;
+        std::fs::create_dir_all(&cdir)?;
+        let path = cdir.join("program_native.c");
+        relift_cache::write_if_changed(&path, n.c.as_bytes())?;
+        for (module, r) in &n.reports {
+            ui.note(&Line::new().text(native_report_line(module, r)));
+        }
+        return Err("native: table only (RELIFT_NATIVE_TABLE_ONLY): analysis and the patch table are made, no lifted C and no program files; the build stops here".into());
+    }
     let mut emitted = emitted;
     let cpu = Arm64 { cpu: target_cpu };
     let mods_c = stage.mods_c(cpu.abi_headers());
@@ -1998,16 +2030,7 @@ fn lift_and_emit(
         relift_cache::write_if_changed(&path, n.c.as_bytes())?;
         prog.push(path);
         for (module, r) in &n.reports {
-            ui.note(&Line::new().text(format!(
-                "native: {module}: {} patched ({}), {} outside the discovered functions",
-                r.patched.iter().map(|(_, n)| n).sum::<u64>(),
-                r.patched
-                    .iter()
-                    .map(|(k, n)| format!("{n} {k}"))
-                    .collect::<Vec<_>>()
-                    .join(", "),
-                r.uncovered.len()
-            )));
+            ui.note(&Line::new().text(native_report_line(module, r)));
         }
         ui.note(&Line::new().text(
             "native: program_native.c is linked; the program still runs lifted until cpu.exec picks native at start (not built yet)",
