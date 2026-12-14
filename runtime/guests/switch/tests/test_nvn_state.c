@@ -1016,6 +1016,137 @@ TEST(nvn_copy_texture_to_buffer_returns_the_texels_in_the_strides_rows)
     CHECK_EQ(m[0x3000 + 32], 0xee);
 }
 
+/** A GPU copy from array layers into volume slices reverses Z, with independent X/Y flips on the padded buffers. */
+TEST(nvn_copy_array_to_volume_mirrors_only_region_texels)
+{
+    RECORDING(c, heap, cb);
+    IMPORTED_POOL(c, heap, gpu, mem, nvn_copy_array_to_volume_mirrors_only_region_texels);
+    nvn_tex_desc d = { .target = 4, .format = 37, .width = 8, .height = 8, .depth = 4, .levels = 1,
+                       .swizzle = { 2, 3, 4, 5 }, .pool = heap + 0x100, .offset = 0x8000 };
+    uint64_t src = heap + 0x3000, dst = heap + 0x4000, a = heap + 0x600, b = heap + 0x700;
+    CHECK(nvn_tex_layout(&d));
+    CHECK(d.size <= 0x4000);
+    CHECK(nvn_texture_record(src, &d, NULL));
+    d.target = 2;
+    d.offset = 0xc000;
+    CHECK(nvn_tex_layout(&d));
+    CHECK(d.size <= 0x4000);
+    CHECK(nvn_texture_record(dst, &d, NULL));
+    nvn_region ar = { 1, 2, 1, 3, 2, 3 }, br = { 3, 1, 0, 3, 2, 3 };
+    memcpy(t_mem() + a, &ar, sizeof ar);
+    memcpy(t_mem() + b, &br, sizeof br);
+    uint8_t *m = t_mem() + mem;
+    memset(m, 0xee, 0x8000);
+    for (unsigned z = 0; z < 3; z++)
+        for (unsigned y = 0; y < 2; y++)
+            for (unsigned i = 0; i < 12; i++)
+                m[0x100 + z * 64 + y * 16 + i] = (uint8_t)(z * 32 + y * 16 + i);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetCopyRowStride, cb, 16, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetCopyImageStride, cb, 64, 0, 0), RET);
+    c->x[4] = a;
+    c->x[5] = NVN_COPY_MIRROR_X;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferCopyBufferToTexture, cb, gpu + 0x100, src, 0), RET);
+    c->x[4] = dst;
+    c->x[5] = 0;
+    c->x[6] = b;
+    c->x[7] = NVN_COPY_MIRROR_Z;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferCopyTextureToTexture, cb, src, 0, a), RET);
+    c->x[4] = gpu + 0x1000;
+    c->x[5] = NVN_COPY_MIRROR_Y;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferCopyTextureToBuffer, cb, dst, 0, b), RET);
+    FINISHED(s, c, cb);
+    CHECK_EQ(nvn_vk_run(c, t_mem(), heap + 0x800, s), RL_OK);
+    CHECK(nvn_vk_settle());
+    CHECK_EQ(m[0xfff], 0xee);
+    for (unsigned z = 0; z < 3; z++)
+        for (unsigned i = 0; i < 64; i++) {
+            unsigned want = i < 32 && i % 16 < 12 ? (2 - z) * 32 + (1 - i / 16) * 16 +
+                                                        (2 - i % 16 / 4) * 4 + i % 4 : 0xee;
+            CHECK_EQ(m[0x1000 + z * 64 + i], want);
+        }
+}
+
+/** A stencil-only GPU clear changes just the stencil byte of each packed depth/stencil texel. */
+TEST(nvn_copy_packed_depth_stencil_preserves_depth_across_gpu_clear)
+{
+    RECORDING(c, heap, cb);
+    IMPORTED_POOL(c, heap, gpu, mem, nvn_copy_packed_depth_stencil_preserves_depth_across_gpu_clear);
+    uint64_t region = heap + 0x600;
+    nvn_region rg = { 0, 0, 0, 3, 1, 1 };
+    memcpy(t_mem() + region, &rg, sizeof rg);
+    uint8_t *m = t_mem() + mem;
+    memset(m, 0xee, 0x8000);
+    uint32_t d24[] = { 0x11000001, 0x22876543, 0x33ffffff };
+    uint32_t d32[] = { 0x3e800000, 0x44, 0x3f000000, 0x55, 0x3f800000, 0x66 };
+    memcpy(m + 0x100, d24, sizeof d24);
+    memcpy(m + 0x200, d32, sizeof d32);
+    for (unsigned k = 0; k < 2; k++) {
+        uint64_t tex = heap + 0x3000 + k * 0x1000;
+        nvn_tex_desc d = { .target = 1, .format = 53 + k, .width = 3, .height = 1, .depth = 1, .levels = 1,
+                           .swizzle = { 2, 3, 4, 5 }, .pool = heap + 0x100, .offset = 0x8000 + k * 0x4000 };
+        CHECK(nvn_tex_layout(&d));
+        CHECK(d.size <= 0x4000);
+        CHECK(nvn_texture_record(tex, &d, NULL));
+        c->x[4] = region;
+        c->x[5] = 0;
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferCopyBufferToTexture, cb, gpu + 0x100 + k * 0x100, tex, 0), RET);
+        copy_texture_to_buffer(c, cb, tex, region, gpu + 0x1000 + k * 0x100);
+        c->x[4] = tex;
+        c->x[5] = 0;
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferSetRenderTargets, cb, 0, 0, 0), RET);
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferClearDepthStencil, cb, 0, 0xab, 0xff), RET);
+        copy_texture_to_buffer(c, cb, tex, region, gpu + 0x2000 + k * 0x100);
+    }
+    FINISHED(s, c, cb);
+    CHECK_EQ(nvn_vk_run(c, t_mem(), heap + 0x800, s), RL_OK);
+    CHECK(nvn_vk_settle());
+    for (unsigned k = 0; k < 2; k++) {
+        unsigned bytes = k ? 8 : 4;
+        for (unsigned i = 0; i < 3 * bytes; i++) {
+            uint8_t value = m[0x100 + k * 0x100 + i];
+            CHECK_EQ(m[0x1000 + k * 0x100 + i], value);
+            CHECK_EQ(m[0x2000 + k * 0x100 + i], i % bytes == (k ? 4 : 3) ? 0xab : value);
+        }
+        CHECK_EQ(m[0x2000 + k * 0x100 + 3 * bytes], 0xee);
+    }
+}
+
+/** Different compressed blocks can decode to the same pixels. Copy their exact bytes, including partial-edge blocks. */
+TEST(nvn_copy_astc_preserves_original_blocks_through_two_textures)
+{
+    RECORDING(c, heap, cb);
+    IMPORTED_POOL(c, heap, gpu, mem, nvn_copy_astc_preserves_original_blocks_through_two_textures);
+    uint64_t src = heap + 0x3000, dst = heap + 0x4000, region = heap + 0x600;
+    nvn_tex_desc d = { .target = 1, .format = 121, .width = 7, .height = 6, .depth = 1, .levels = 1,
+                       .swizzle = { 2, 3, 4, 5 }, .pool = heap + 0x100, .offset = 0x8000 };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(d.size <= 0x4000);
+    CHECK(nvn_texture_record(src, &d, NULL));
+    d.offset = 0xc000;
+    CHECK(nvn_texture_record(dst, &d, NULL));
+    nvn_region rg = { 0, 0, 0, 7, 6, 1 };
+    memcpy(t_mem() + region, &rg, sizeof rg);
+    uint8_t *m = t_mem() + mem;
+    memset(m, 0xee, 0x8000);
+    for (unsigned i = 0; i < 64; i++)
+        m[0x100 + i / 32 * 48 + i % 32] = (uint8_t)(i * 3);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetCopyRowStride, cb, 48, 0, 0), RET);
+    c->x[4] = region;
+    c->x[5] = 0;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferCopyBufferToTexture, cb, gpu + 0x100, src, 0), RET);
+    c->x[4] = dst;
+    c->x[5] = 0;
+    c->x[6] = region;
+    c->x[7] = 0;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferCopyTextureToTexture, cb, src, 0, region), RET);
+    copy_texture_to_buffer(c, cb, dst, region, gpu + 0x1000);
+    FINISHED(s, c, cb);
+    CHECK_EQ(nvn_vk_run(c, t_mem(), heap + 0x800, s), RL_OK);
+    CHECK(nvn_vk_settle());
+    for (unsigned i = 0; i < 96; i++)
+        CHECK_EQ(m[0x1000 + i], m[0x100 + i]);
+}
+
 /**
  * The guest write watch names what writes into its range: a write that meets it counts, one beside it does not, and a
  * memory pool made over watched bytes (whose device buffer the GPU writes in place) is one.

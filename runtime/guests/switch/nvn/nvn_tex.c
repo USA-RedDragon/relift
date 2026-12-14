@@ -1569,7 +1569,8 @@ bool nvn_copy_plan_of(const nvn_region *sr, const nvn_region *dr, uint32_t flags
     }
     bool texel_blocks = sw == 1 && sh == 1;
     bool mx = texel_blocks && (flags & NVN_COPY_MIRROR_X), my = texel_blocks && (flags & NVN_COPY_MIRROR_Y);
-    bool same = sr->width == dr->width && sr->height == dr->height && sb == db && sw == dw && sh == dh && same_aspect;
+    bool same = sr->width == dr->width && sr->height == dr->height && sr->depth == dr->depth &&
+                sb == db && sw == dw && sh == dh && same_aspect;
     if (same && !mx && !my) {
         out->texel_copy = true;
         return true;
