@@ -92,6 +92,8 @@
 #include <string.h>
 #if defined(_WIN32)
 #include <windows.h>
+/* The protection bit rl_vm_host_prot reports on Windows (runtime/core/vm.c's own POSIX-valued names). */
+#define PROT_READ 1
 #else
 #include <sys/mman.h>
 #endif
@@ -1060,6 +1062,32 @@ static void upload_run(sync_ctx *c, mirror *m, uint64_t a, uint64_t b, bool fres
     }
 }
 
+static void on_run(void *user, uint64_t addr, uint64_t size, bool fresh);
+
+/**
+ * @brief Splits [addr, addr + size) at host pages the host cannot read (a transfer memory with permission 0 makes them
+ * PROT_NONE) and runs on_run over the readable pieces only. A skipped page keeps the device's last copy; closing the
+ * transfer memory is a map change, so map_dirty marks the page dirty again and the next sync uploads it.
+ */
+static void on_readable_run(void *user, uint64_t addr, uint64_t size, bool fresh)
+{
+    uint64_t hp = hos.vm.host_page, end = addr + size;
+    for (uint64_t p = addr; p < end;) {
+        uint64_t e = (p / hp + 1) * hp;
+        if (e > end)
+            e = end;
+        if (!(rl_vm_host_prot(&hos.vm, p) & PROT_READ)) {
+            p = e;
+            continue;
+        }
+        uint64_t s = p;
+        while (e < end && (rl_vm_host_prot(&hos.vm, e) & PROT_READ))
+            e = e + hp < end ? e + hp : end;
+        on_run(user, s, e - s, fresh);
+        p = e;
+    }
+}
+
 static void on_run(void *user, uint64_t addr, uint64_t size, bool fresh)
 {
     sync_ctx *c = user;
@@ -1162,9 +1190,9 @@ bool nvn_mirror_sync(replay *r, bool may_flush)
         if (c.ok && nvn_vk_recording())
             nvn_vk_barrier(g.cb);
         if (mi.marks)
-            nvn_track_collect_taken(on_run, &c);
+            nvn_track_collect_taken(on_readable_run, &c);
         else
-            nvn_track_collect(on_run, &c);
+            nvn_track_collect(on_readable_run, &c);
         if (nvn_vk_recording())
             copies_out(&c);
         if (c.ok && nvn_vk_recording())
