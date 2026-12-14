@@ -1,7 +1,7 @@
 /**
  * @file test_warmup.c
  * @brief The compile screen: the rate and time left from measured counts, the words, the state machine from
- * measuring to done, the blocking wait and its answers, the corner card's life, and the pixels the screen draws.
+ * compiling to done, the blocking wait and its answers, the corner card's life, and the pixels the screen draws.
  */
 #include "runner.h"
 
@@ -205,7 +205,35 @@ TEST(the_corner_card_is_centered_on_a_tall_window)
     rl_warmup_reset();
 }
 
-TEST(a_screen_is_measuring_until_the_rate_is_measured_then_compiling)
+TEST(the_compile_count_shows_at_once_and_the_estimate_only_when_ready)
+{
+    fresh();
+    rl_warmup_begin(5796, RL_WARMUP_BLOCKING);
+    rl_wu_scene s;
+    rl_wu_test_scene(&s);
+    CHECK_EQ(s.state, RL_WU_COMPILING);
+    CHECK_EQ(s.total, 5796u);
+    CHECK_EQ(s.done, 0u);
+    CHECK_EQ(s.eta_s, 0u);
+    g_now += 111 * SEC;
+    rl_warmup_done(1, 0);
+    rl_wu_test_scene(&s);
+    CHECK_EQ(s.state, RL_WU_COMPILING);
+    CHECK_EQ(s.done, 1u);
+    CHECK_EQ(s.eta_s, 0u);
+    char words[64];
+    CHECK(!rl_wu_right_words(&s, words, sizeof words));
+    CHECK(!strcmp(words, "Elapsed 1:51"));
+    rl_warmup_done(19, 0);
+    rl_wu_test_scene(&s);
+    CHECK_EQ(s.done, 20u);
+    CHECK(s.eta_s > 0);
+    CHECK(rl_wu_right_words(&s, words, sizeof words));
+    CHECK(strstr(words, "left") != NULL);
+    rl_warmup_reset();
+}
+
+TEST(the_corner_card_redraws_when_the_estimate_arrives)
 {
     fresh();
     rl_warmup_begin(1000, RL_WARMUP_BACKGROUND);

@@ -500,12 +500,18 @@ static const char *head_of(int state)
 }
 
 /** @brief The right-hand words of a progress row: time left, or why none (out is set). Returns whether it is the strong color. */
-static bool right_words(const rl_wu_scene *s, char *out, size_t n)
+bool rl_wu_right_words(const rl_wu_scene *s, char *out, size_t n)
 {
     switch (s->state) {
     case RL_WU_COMPILING:
         if (s->open) {
             out[0] = 0;
+            return false;
+        }
+        if (!s->eta_s) {
+            char elapsed[32];
+            rl_wu_time_text(s->elapsed_ns / 1000000000ull, elapsed, sizeof elapsed);
+            snprintf(out, n, "Elapsed %s", elapsed);
             return false;
         }
         rl_wu_eta_text(s->eta_s, out, n);
@@ -514,7 +520,7 @@ static bool right_words(const rl_wu_scene *s, char *out, size_t n)
         snprintf(out, n, "Saving...");
         return false;
     default:
-        snprintf(out, n, "Measuring speed...");
+        out[0] = 0;
         return false;
     }
 }
@@ -658,7 +664,7 @@ static float blocking(ui *u, const rl_wu_scene *s, float x0, float y0, float cw,
         y += row(u, ix, y, iw, px, l, true, t->text, rt, t->muted);
     } else {
         snprintf(l, sizeof l, "%s of %s shaders", done_t, total_t);
-        bool strong = right_words(s, rt, sizeof rt);
+        bool strong = rl_wu_right_words(s, rt, sizeof rt);
         y += row(u, ix, y, iw, px, l, true, t->text, rt, strong ? t->text : t->muted);
         if (!s->open) {
             y += 0.6f * r;
@@ -700,7 +706,7 @@ static float blocking(ui *u, const rl_wu_scene *s, float x0, float y0, float cw,
     }
 
     /* Buttons. */
-    bool quit = !s->starting && (st == RL_WU_MEASURING || st == RL_WU_COMPILING || st == RL_WU_ERROR);
+    bool quit = !s->starting && (st == RL_WU_COMPILING || st == RL_WU_ERROR);
     if (quit) {
         y += 3.0f * r;
         float bh = 2.4f * r * LINE_NORMAL + 2.8f * r, right = ix + iw;
@@ -799,7 +805,7 @@ static float widest_right_words(float px)
     }
     float w = width_of("Saving...", px, false);
     best = w > best ? w : best;
-    w = width_of("Measuring speed...", px, false);
+    w = width_of("Elapsed 99:59:59", px, false);
     return w > best ? w : best;
 }
 
@@ -859,7 +865,7 @@ static float corner(ui *u, const rl_wu_scene *s, float x0, float y0, float pw)
     bar(u, ix, y, iw, 1.2f * r, s, false);
     y += 1.2f * r + r;
     snprintf(l, sizeof l, "%s of %s shaders", done_t, total_t);
-    bool strong = right_words(s, rt, sizeof rt);
+    bool strong = rl_wu_right_words(s, rt, sizeof rt);
     mpx *= corner_fit(u, s, iw, mpx);
     mlh = mpx * LINE_NORMAL;
     float rw = width_of(rt, mpx, false);
