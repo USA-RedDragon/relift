@@ -14,9 +14,7 @@
  * stores in a texture also stay: they read the texture and the device fields
  * the layer writes for that initialization. The debug ids (always 0), the
  * debug database walk and the checkpoints (a constant or nothing) read no
- * state at all, and the two memory callback enables store one byte of the
- * command buffer object that the layer, which keeps its own record of the
- * command buffer, never reads. The list is sorted (strcmp order).
+ * state at all. The list is sorted (strcmp order).
  */
 #include "nvn_priv.h"
 
@@ -56,8 +54,6 @@ static const char *const driver_procs[NVN_DRIVER_PROC_COUNT] = {
     "nvnColorStateSetLogicOp",
     "nvnCommandBufferInsertCheckpointDynamic",
     "nvnCommandBufferInsertCheckpointStatic",
-    "nvnCommandBufferSetCommandMemoryCallbackEnabled",
-    "nvnCommandBufferSetControlMemoryCallbackEnabled",
     "nvnDepthStencilStateGetDepthFunc",
     "nvnDepthStencilStateGetDepthTestEnable",
     "nvnDepthStencilStateGetDepthWriteEnable",

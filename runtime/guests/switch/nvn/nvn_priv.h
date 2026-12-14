@@ -1692,6 +1692,8 @@ void nvn_view_settle_target(uint32_t generation, const uint8_t view[NVN_VIEW_BYT
     X(nvnCommandBufferGetControlMemorySize)                                                                            \
     X(nvnCommandBufferGetControlMemoryUsed)                                                                            \
     X(nvnCommandBufferGetControlMemoryFree)                                                                            \
+    X(nvnCommandBufferSetCommandMemoryCallbackEnabled)                                                                 \
+    X(nvnCommandBufferSetControlMemoryCallbackEnabled)                                                                 \
     X(nvnCommandBufferSetMemoryCallback)                                                                               \
     X(nvnCommandBufferSetMemoryCallbackData)                                                                           \
     X(nvnCommandBufferGetMemoryCallback)                                                                               \
@@ -2244,7 +2246,7 @@ uint32_t nvn_format_count(void);
 bool nvn_version_measured(uint32_t info, int32_t *out);
 
 /** @brief Number of procs that stay the SDK driver's own code (nvn_driver.c). */
-#define NVN_DRIVER_PROC_COUNT 323u
+#define NVN_DRIVER_PROC_COUNT 321u
 
 /**
  * @brief Whether the kept proc name reads what the driver's own

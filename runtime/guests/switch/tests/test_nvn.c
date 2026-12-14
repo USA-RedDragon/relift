@@ -1216,8 +1216,8 @@ TEST(nvn_debug_and_checkpoint_procs_stay_the_drivers_and_the_layers_getters_do_n
     CHECK(nvn_driver_index("nvnDeviceWalkDebugDatabase") >= 0);
     CHECK(nvn_driver_index("nvnCommandBufferInsertCheckpointDynamic") >= 0);
     CHECK(nvn_driver_index("nvnCommandBufferInsertCheckpointStatic") >= 0);
-    CHECK(nvn_driver_index("nvnCommandBufferSetCommandMemoryCallbackEnabled") >= 0);
-    CHECK(nvn_driver_index("nvnCommandBufferSetControlMemoryCallbackEnabled") >= 0);
+    CHECK(nvn_driver_index("nvnCommandBufferSetCommandMemoryCallbackEnabled") < 0);
+    CHECK(nvn_driver_index("nvnCommandBufferSetControlMemoryCallbackEnabled") < 0);
     CHECK_EQ(nvn_driver_index("nvnCommandBufferIsRecording"), -1);
     CHECK_EQ(nvn_driver_index("nvnCommandBufferGetMemoryCallback"), -1);
     CHECK_EQ(nvn_driver_index("nvnTexturePoolGetMemoryPool"), -1);
@@ -1309,13 +1309,13 @@ TEST(nvn_command_buffer_records_and_submits)
     CHECK_EQ(call(c, nvnh_nvnCommandBufferClearColor, cb, 0, heap, 0xf), RET);
     CHECK_EQ(call(c, nvnh_nvnCommandBufferSetStencilRef, cb, 3, 0x80, 0), RET);
     CHECK_EQ(call(c, nvnh_nvnCommandBufferGetCommandMemoryUsed, cb, 0, 0, 0), RET);
-    CHECK_EQ(c->x[0], 32);
+    CHECK_EQ(c->x[0], 64);
     CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
     uint64_t h = c->x[0];
     CHECK_EQ(call(c, nvnh_nvnCommandBufferGetCommandMemoryUsed, cb, 0, 0, 0), RET);
-    CHECK_EQ(c->x[0], 32);
+    CHECK_EQ(c->x[0], 64);
     CHECK_EQ(call(c, nvnh_nvnCommandBufferGetCommandMemoryFree, cb, 0, 0, 0), RET);
-    CHECK_EQ(c->x[0], 0x4000 - 32);
+    CHECK_EQ(c->x[0], 0x4000 - 64);
     const nvn_cmdset *s = nvn_cmdset_of(h);
     CHECK(s != NULL);
     CHECK_EQ(s->n, 2);
@@ -1527,6 +1527,120 @@ TEST(nvn_indirect_draws_are_recorded_with_their_arguments)
     CHECK_EQ(s->cmds[2].x[5], 32);
 }
 
+static unsigned refill_count[2];
+
+/** A guest allocation callback: replacing command storage can itself require control storage. */
+static uint64_t refill_memory(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t cb = c->x[0], event = c->x[1], size = c->x[2], data = c->x[3];
+    if (event > 1 || data != cb + 0x400 || size != (event ? 256 : 512))
+        return c->x[30];
+    refill_count[event]++;
+    nvnh_nvnCommandBufferIsRecording(c, mem);
+    if (c->x[0] != 1)
+        return c->x[30];
+    c->x[0] = cb;
+    c->x[1] = data;
+    c->x[2] = event ? size : 0;
+    c->x[3] = size;
+    c->v[0].d[0] = 42;
+    return event ? nvnh_nvnCommandBufferAddControlMemory(c, mem) : nvnh_nvnCommandBufferAddCommandMemory(c, mem);
+}
+
+static void check_arena(rl_ctx *c, uint64_t cb, bool control, uint64_t size, uint64_t used)
+{
+    CHECK_EQ(call(c, control ? nvnh_nvnCommandBufferGetControlMemorySize : nvnh_nvnCommandBufferGetCommandMemorySize,
+                  cb, 0, 0, 0), RET);
+    CHECK_EQ(c->x[0], size);
+    CHECK_EQ(call(c, control ? nvnh_nvnCommandBufferGetControlMemoryUsed : nvnh_nvnCommandBufferGetCommandMemoryUsed,
+                  cb, 0, 0, 0), RET);
+    CHECK_EQ(c->x[0], used);
+    CHECK_EQ(call(c, control ? nvnh_nvnCommandBufferGetControlMemoryFree : nvnh_nvnCommandBufferGetCommandMemoryFree,
+                  cb, 0, 0, 0), RET);
+    CHECK_EQ(c->x[0] + used, size);
+}
+
+TEST(nvn_command_buffer_refills_and_resumes_the_interrupted_command)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), cb = heap + 0x400;
+    t_guest_fns((const uint64_t[]){ t_code(0) }, (rl_fn[]){ refill_memory }, 1);
+    refill_count[0] = refill_count[1] = 0;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, cb, heap, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetMemoryCallback, cb, t_code(0), 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetMemoryCallbackData, cb, cb + 0x400, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddControlMemory, cb, heap, 32, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, cb, heap, 0, 8), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetStencilRef, cb, 3, 5, 0), RET);
+    CHECK_EQ(refill_count[0] + refill_count[1], 0);
+    c->v[0].d[0] = 99;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetStencilRef, cb, 1, 7, 0), RET);
+    CHECK_EQ(refill_count[0], 1);
+    CHECK_EQ(refill_count[1], 1);
+    check_arena(c, cb, false, 512, 4);
+    check_arena(c, cb, true, 256, 32);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+    const nvn_cmdset *set = nvn_cmdset_of(c->x[0]);
+    CHECK(set && set->n == 2);
+    CHECK_EQ(set->cmds[1].x[2], 7);
+    CHECK_EQ(set->cmds[1].d[0], 99);
+    check_arena(c, cb, true, 256, 64);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+    check_arena(c, cb, false, 512, 4);
+    check_arena(c, cb, true, 256, 80);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+    check_arena(c, cb, true, 256, 88);
+}
+
+TEST(nvn_command_buffer_callback_enables_are_independent)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), cb = heap + 0x400;
+    t_guest_fns((const uint64_t[]){ t_code(0) }, (rl_fn[]){ refill_memory }, 1);
+    refill_count[0] = refill_count[1] = 0;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, cb, heap, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetMemoryCallback, cb, t_code(0), 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetMemoryCallbackData, cb, cb + 0x400, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetCommandMemoryCallbackEnabled, cb, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArrays, cb, 4, 0, 3), RET);
+    CHECK_EQ(refill_count[0], 0);
+    CHECK_EQ(refill_count[1], 1);
+    check_arena(c, cb, false, 0, 0);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetControlMemoryCallbackEnabled, cb, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetCommandMemoryCallbackEnabled, cb, 1, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddControlMemory, cb, heap, 16, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferDrawArrays, cb, 4, 0, 3), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+    CHECK_EQ(refill_count[0], 1);
+    CHECK_EQ(refill_count[1], 1);
+    check_arena(c, cb, false, 512, 16);
+    check_arena(c, cb, true, 16, 16);
+}
+
+TEST(nvn_command_buffer_counts_generation_specific_clear_and_compute_packets)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), cb = heap + 0x400;
+    static const struct rl_nvn_driver first = { .generation = 1 };
+    rl_nvn_set_driver(&first);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, cb, heap, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddControlMemory, cb, heap, 256, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, cb, heap, 0, 128), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferClearColor, cb, 0, heap, 15), RET);
+    rl_nvn_set_driver(NULL);
+    check_arena(c, cb, false, 128, 48);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferDispatchCompute, cb, 1, 1, 1), RET);
+    check_arena(c, cb, false, 128, 48);
+    check_arena(c, cb, true, 256, 64);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+    check_arena(c, cb, true, 256, 72);
+}
+
 TEST(nvn_command_buffer_memory_used_follows_the_recording)
 {
     rl_ctx *c = t_boot(NULL);
@@ -1543,12 +1657,12 @@ TEST(nvn_command_buffer_memory_used_follows_the_recording)
         CHECK_EQ(call(c, nvnh_nvnCommandBufferSetStencilRef, cb, 3, 0x80, 0), RET);
     CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
     CHECK_EQ(call(c, nvnh_nvnCommandBufferGetCommandMemoryUsed, cb, 0, 0, 0), RET);
-    CHECK_EQ(c->x[0], 0x40);
+    CHECK_EQ(c->x[0], 48);
     CHECK_EQ(call(c, nvnh_nvnCommandBufferGetCommandMemoryFree, cb, 0, 0, 0), RET);
-    CHECK_EQ(c->x[0], 0);
+    CHECK_EQ(c->x[0], 16);
     CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
     CHECK_EQ(call(c, nvnh_nvnCommandBufferGetCommandMemoryUsed, cb, 0, 0, 0), RET);
-    CHECK_EQ(c->x[0], 0);
+    CHECK_EQ(c->x[0], 48);
 }
 
 TEST(nvn_command_buffer_getters_read_the_layers_state)
@@ -1559,6 +1673,7 @@ TEST(nvn_command_buffer_getters_read_the_layers_state)
     CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, cb, heap, 0, 0), RET);
     CHECK_EQ(call(c, nvnh_nvnCommandBufferGetMemoryCallback, cb, 0, 0, 0), RET);
     CHECK_EQ(c->x[0], 0);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddControlMemory, cb, heap, 256, 0), RET);
     CHECK_EQ(call(c, nvnh_nvnCommandBufferSetMemoryCallback, cb, 0x1234, 0, 0), RET);
     CHECK_EQ(call(c, nvnh_nvnCommandBufferSetMemoryCallbackData, cb, 0x5678, 0, 0), RET);
     CHECK_EQ(call(c, nvnh_nvnCommandBufferGetMemoryCallback, cb, 0, 0, 0), RET);

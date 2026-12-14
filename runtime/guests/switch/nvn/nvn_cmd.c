@@ -21,7 +21,7 @@
 /** @brief Top bits of a command handle relift returns; the low bits index the set table. */
 #define HANDLE_TAG 0x524c000000000000ull
 #define HANDLE_INDEX(h) ((uint32_t)((h) & 0xffffffffu))
-/** @brief Bytes of command memory one recorded command counts as in the used-memory getters. */
+/** @brief Fallback packet size and the separate command-set overlap index granularity. */
 #define NVN_CMD_BYTES 16u
 
 uint64_t nvn_cmd_span(uint32_t n, uint64_t memory, uint64_t consumed)
@@ -45,8 +45,8 @@ typedef struct nvn_cmdbuf {
     bool recording;
     /** @brief The bytes of the added command memory the recordings since nvnCommandBufferAddCommandMemory took. */
     uint64_t consumed;
-    /** @brief The commands the last recording ended with; the used-memory getters answer from it after EndRecording. */
-    uint32_t ended_n;
+    uint64_t cmd_used, ctl_used;
+    bool cmd_enabled, ctl_enabled, segment, descriptor;
     nvn_cmd *cmds;
     uint32_t n, cap;
     uint8_t *bytes;
@@ -455,6 +455,7 @@ uint64_t nvnh_nvnCommandBufferInitialize(rl_ctx *c, uint8_t *mem)
     nvn_cmdbuf *b = (nvn_cmdbuf *)nvn_obj_new(c->x[0], NVN_CMDBUF, sizeof *b);
     if (b) {
         b->device = c->x[1];
+        b->cmd_enabled = b->ctl_enabled = true;
         b->o.drop = cb_drop;
     }
     c->x[0] = nvn_obj_publish((nvn_obj *)b) != NULL;
@@ -469,6 +470,87 @@ uint64_t nvnh_nvnCommandBufferFinalize(rl_ctx *c, uint8_t *mem)
     return nvn_ret(c);
 }
 
+/**
+ * The NVN1 and NVN2 drivers reserve the last 16 control bytes for a link to the next arena.
+ * The getters include this space. Both call back with (buffer, event, minimum bytes, data):
+ * command event 0 asks for at least 512, control event 1 for at least 256 including the link.
+ * No set-table or object lock may span a guest call. AddCommandMemory can itself need control
+ * memory, so save the interrupted proc's arguments on this stack, not in the command buffer.
+ */
+static int reserve_memory(rl_ctx *c, uint8_t *mem, nvn_cmdbuf *b, bool control, uint64_t need)
+{
+    uint64_t room = control ? b->ctl_size - b->ctl_used : b->cmd_size - b->cmd_used;
+    if (control)
+        need += 16;
+    if (room >= need || !b->callback || !(control ? b->ctl_enabled : b->cmd_enabled))
+        return RL_OK;
+    uint64_t minimum = control ? 256 : 512;
+    uint64_t args[] = { c->x[0], control, need > minimum ? need : minimum, b->callback_data };
+    uint64_t x[8];
+    rl_v128 v[8];
+    memcpy(x, c->x, sizeof x);
+    memcpy(v, c->v, sizeof v);
+    int rc = nvn_guest_call(c, mem, b->callback, args, 4, NULL);
+    if (rc != RL_OK)
+        return rc;
+    memcpy(c->x, x, sizeof x);
+    memcpy(c->v, v, sizeof v);
+    if (cb_of(c) != b)
+        return rl_guest_fatal(c, "nvn", "memory callback destroyed its command buffer");
+    room = control ? b->ctl_size - b->ctl_used : b->cmd_size - b->cmd_used;
+    if (room < need)
+        return rl_guest_fatal(c, "nvn", "memory callback supplied too little %s memory", control ? "control" : "command");
+    return RL_OK;
+}
+
+/** A missing or disabled callback leaves the host recording usable, but cannot grow the guest arena. */
+static int control_record(rl_ctx *c, uint8_t *mem, nvn_cmdbuf *b, uint64_t bytes)
+{
+    int rc = reserve_memory(c, mem, b, true, bytes);
+    if (rc != RL_OK)
+        return rc;
+    uint64_t room = b->ctl_size - b->ctl_used;
+    b->ctl_used += bytes < room ? bytes : room;
+    return RL_OK;
+}
+
+/** A run of command words closes into an eight-byte header followed by 24-byte segment descriptors. */
+static int close_segment(rl_ctx *c, uint8_t *mem, nvn_cmdbuf *b)
+{
+    if (!b->segment)
+        return RL_OK;
+    int rc = reserve_memory(c, mem, b, true, 32);
+    if (rc != RL_OK)
+        return rc;
+    uint64_t bytes = b->descriptor ? 24 : 32, room = b->ctl_size - b->ctl_used;
+    b->ctl_used += bytes < room ? bytes : room;
+    b->descriptor = true;
+    b->segment = false;
+    return RL_OK;
+}
+
+/** @brief nvnCommandBufferSetCommandMemoryCallbackEnabled(NVNcommandBuffer *, NVNboolean). */
+uint64_t nvnh_nvnCommandBufferSetCommandMemoryCallbackEnabled(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    nvn_cmdbuf *b = cb_of(c);
+    if (!b)
+        return not_cb(c, "nvnCommandBufferSetCommandMemoryCallbackEnabled");
+    b->cmd_enabled = (uint8_t)c->x[1] != 0;
+    return nvn_ret(c);
+}
+
+/** @brief nvnCommandBufferSetControlMemoryCallbackEnabled(NVNcommandBuffer *, NVNboolean). */
+uint64_t nvnh_nvnCommandBufferSetControlMemoryCallbackEnabled(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    nvn_cmdbuf *b = cb_of(c);
+    if (!b)
+        return not_cb(c, "nvnCommandBufferSetControlMemoryCallbackEnabled");
+    b->ctl_enabled = (uint8_t)c->x[1] != 0;
+    return nvn_ret(c);
+}
+
 /** @brief nvnCommandBufferAddCommandMemory(NVNcommandBuffer *, const NVNmemoryPool *, ptrdiff_t offset, size_t size). */
 uint64_t nvnh_nvnCommandBufferAddCommandMemory(rl_ctx *c, uint8_t *mem)
 {
@@ -476,6 +558,10 @@ uint64_t nvnh_nvnCommandBufferAddCommandMemory(rl_ctx *c, uint8_t *mem)
     nvn_cmdbuf *b = cb_of(c);
     if (!b)
         return not_cb(c, "nvnCommandBufferAddCommandMemory");
+    int rc = close_segment(c, mem, b);
+    if (rc != RL_OK)
+        return (uint64_t)rc;
+    b->cmd_used = 0;
     b->cmd_pool = c->x[1];
     b->cmd_offset = c->x[2];
     b->cmd_size = c->x[3];
@@ -490,6 +576,8 @@ uint64_t nvnh_nvnCommandBufferAddControlMemory(rl_ctx *c, uint8_t *mem)
     nvn_cmdbuf *b = cb_of(c);
     if (!b)
         return not_cb(c, "nvnCommandBufferAddControlMemory");
+    b->ctl_used = 0;
+    b->descriptor = false;
     b->ctl_memory = c->x[1];
     b->ctl_size = c->x[2];
     return nvn_ret(c);
@@ -504,27 +592,12 @@ uint64_t nvnh_nvnCommandBufferGetCommandMemorySize(rl_ctx *c, uint8_t *mem)
     return nvn_ret(c);
 }
 
-/**
- * @brief The command memory the recorded commands stand for, in bytes. The driver (SDK 22.2.8) answers Used as its
- * write pointer less the start of the command memory, and Free as the end less the write pointer, so Used plus Free
- * is the memory the game added. relift writes none of that memory, but the game's end-of-pass code asks how much a
- * buffer used after EndRecording and submits only a buffer that used some, so a buffer with commands must answer
- * nonzero. Inferred: each command is counted as 16 bytes, where the driver's own encodings run from 4 bytes (a
- * single method word) to 96 (a draw record in control memory); the total stops at the memory the game added, and
- * only grows as commands are recorded.
- */
-static uint64_t cmd_used(const nvn_cmdbuf *b)
-{
-    uint64_t used = (uint64_t)(b->recording ? b->n : b->ended_n) * NVN_CMD_BYTES;
-    return b->cmd_size && used > b->cmd_size ? b->cmd_size : used;
-}
-
 /** @brief nvnCommandBufferGetCommandMemoryUsed(const NVNcommandBuffer *). */
 uint64_t nvnh_nvnCommandBufferGetCommandMemoryUsed(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
     nvn_cmdbuf *b = cb_of(c);
-    c->x[0] = b ? cmd_used(b) : 0;
+    c->x[0] = b ? b->cmd_used : 0;
     return nvn_ret(c);
 }
 
@@ -533,7 +606,7 @@ uint64_t nvnh_nvnCommandBufferGetCommandMemoryFree(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
     nvn_cmdbuf *b = cb_of(c);
-    c->x[0] = b ? b->cmd_size - (b->cmd_size ? cmd_used(b) : 0) : 0;
+    c->x[0] = b ? b->cmd_size - b->cmd_used : 0;
     return nvn_ret(c);
 }
 
@@ -546,18 +619,22 @@ uint64_t nvnh_nvnCommandBufferGetControlMemorySize(rl_ctx *c, uint8_t *mem)
     return nvn_ret(c);
 }
 
-/** @brief nvnCommandBufferGetControlMemoryUsed(const NVNcommandBuffer *): relift writes none of it. */
+/** @brief nvnCommandBufferGetControlMemoryUsed(const NVNcommandBuffer *). */
 uint64_t nvnh_nvnCommandBufferGetControlMemoryUsed(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
-    c->x[0] = 0;
+    nvn_cmdbuf *b = cb_of(c);
+    c->x[0] = b ? b->ctl_used : 0;
     return nvn_ret(c);
 }
 
 /** @brief nvnCommandBufferGetControlMemoryFree(const NVNcommandBuffer *). */
 uint64_t nvnh_nvnCommandBufferGetControlMemoryFree(rl_ctx *c, uint8_t *mem)
 {
-    return nvnh_nvnCommandBufferGetControlMemorySize(c, mem);
+    (void)mem;
+    nvn_cmdbuf *b = cb_of(c);
+    c->x[0] = b ? b->ctl_size - b->ctl_used : 0;
+    return nvn_ret(c);
 }
 
 /** @brief nvnCommandBufferSetMemoryCallback(NVNcommandBuffer *, PFNNVNCOMMANDBUFFERMEMORYCALLBACKPROC). */
@@ -694,7 +771,10 @@ uint64_t nvnh_nvnCommandBufferBeginRecording(rl_ctx *c, uint8_t *mem)
     if (!b)
         return not_cb(c, "nvnCommandBufferBeginRecording");
     b->recording = true;
-    b->ended_n = 0;
+    b->descriptor = b->segment = false;
+    int rc = control_record(c, mem, b, 16);
+    if (rc != RL_OK)
+        return (uint64_t)rc;
     b->n = 0;
     b->nbytes = 0;
     return nvn_ret(c);
@@ -720,6 +800,11 @@ uint64_t nvnh_nvnCommandBufferEndRecording(rl_ctx *c, uint8_t *mem)
     nvn_cmdbuf *b = cb_of(c);
     if (!b)
         return not_cb(c, "nvnCommandBufferEndRecording");
+    int rc = close_segment(c, mem, b);
+    if (rc == RL_OK)
+        rc = control_record(c, mem, b, 8);
+    if (rc != RL_OK)
+        return (uint64_t)rc;
     bool empty = !b->n && !b->nbytes;
     nvn_cmdset *s = empty ? &g_empty : malloc(sizeof *s + (size_t)b->n * sizeof(nvn_cmd) + b->nbytes);
     if (!s)
@@ -740,7 +825,6 @@ uint64_t nvnh_nvnCommandBufferEndRecording(rl_ctx *c, uint8_t *mem)
     }
     b->recording = false;
     b->consumed += empty ? 0 : s->span;
-    b->ended_n = b->n;
     b->n = 0;
     b->nbytes = 0;
     pthread_mutex_lock(&sets.lock);
@@ -807,6 +891,89 @@ uint64_t nvnh_nvnCommandBufferEndRecording(rl_ctx *c, uint8_t *mem)
     return nvn_ret(c);
 }
 
+/** Reserve the driver's worst-case packet, then advance only by the words it actually emits. */
+static int command_words(rl_ctx *c, uint8_t *mem, nvn_cmdbuf *b, uint64_t reserve, uint64_t bytes)
+{
+    int rc = reserve_memory(c, mem, b, false, reserve);
+    if (rc != RL_OK)
+        return rc;
+    uint64_t room = b->cmd_size - b->cmd_used;
+    b->cmd_used += bytes < room ? bytes : room;
+    b->segment |= bytes != 0;
+    return RL_OK;
+}
+
+/**
+ * Packet lengths from the NVN1 and NVN2 write-pointer increments, not sizeof(nvn_cmd).
+ * For example a stencil setter checks space for both faces but emits one word per selected face.
+ * NVN2 brackets a clear with recording-mode words; NVN1 checks 14 words and writes 12.
+ */
+static int account_command(rl_ctx *c, uint8_t *mem, nvn_cmdbuf *b, uint32_t op)
+{
+    uint64_t bytes;
+    switch (op) {
+    case NVN_CMD_SET_STENCIL_REF:
+    case NVN_CMD_SET_STENCIL_MASK:
+    case NVN_CMD_SET_STENCIL_VALUE_MASK:
+        return command_words(c, mem, b, 8, 4 * ((c->x[1] & 1) + ((c->x[1] >> 1) & 1)));
+    case NVN_CMD_CLEAR_COLOR:
+    case NVN_CMD_CLEAR_COLORI:
+    case NVN_CMD_CLEAR_COLORUI: {
+        if (nvn_generation() == 1)
+            return command_words(c, mem, b, 56, 48);
+        uint64_t mode = b->recording_mode <= 4 ? 4 : 0;
+        int rc = command_words(c, mem, b, 4, mode);
+        if (rc == RL_OK)
+            rc = command_words(c, mem, b, 48, 48);
+        return rc == RL_OK ? command_words(c, mem, b, 4, mode) : rc;
+    }
+    case NVN_CMD_DISPATCH_COMPUTE:
+    case NVN_CMD_DISPATCH_COMPUTE_INDIRECT: {
+        int rc = close_segment(c, mem, b);
+        if (rc != RL_OK)
+            return rc;
+        b->descriptor = false;
+        return control_record(c, mem, b, 16);
+    }
+    case NVN_CMD_SET_PATCH_SIZE:
+    case NVN_CMD_SET_RASTERIZER_DISCARD:
+        bytes = 4;
+        break;
+    case NVN_CMD_SET_DEPTH_CLAMP:
+    case NVN_CMD_SET_ALPHA_REF:
+        bytes = 8;
+        break;
+    case NVN_CMD_SET_LINE_WIDTH:
+    case NVN_CMD_SET_POINT_SIZE:
+    case NVN_CMD_SET_PRIMITIVE_RESTART:
+        bytes = 12;
+        break;
+    case NVN_CMD_SET_BLEND_COLOR:
+    case NVN_CMD_SET_SAMPLE_MASK:
+    case NVN_CMD_BIND_STORAGE_BUFFER:
+        bytes = 20;
+        break;
+    case NVN_CMD_DRAW_ELEMENTS:
+    case NVN_CMD_BIND_VERTEX_BUFFER:
+        bytes = 24;
+        break;
+    case NVN_CMD_DRAW_ARRAYS_INSTANCED:
+        return command_words(c, mem, b, 32, (uint32_t)c->x[4] ? 28 : 24);
+    case NVN_CMD_DRAW_ELEMENTS_INSTANCED:
+        return command_words(c, mem, b, 52, (uint32_t)(c->x[5] | c->x[6]) ? 48 : 44);
+    case NVN_CMD_SET_DEPTH_BOUNDS:
+        return command_words(c, mem, b, 16, (uint8_t)c->x[1] ? 16 : 4);
+    case NVN_CMD_DRAW_ARRAYS:
+        bytes = 16;
+        break;
+    default:
+        /* Keep the prior estimate for packets whose encoding depends on other driver state. */
+        bytes = NVN_CMD_BYTES;
+        break;
+    }
+    return command_words(c, mem, b, bytes, bytes);
+}
+
 uint64_t nvn_cmd_record(rl_ctx *c, uint8_t *mem, uint32_t op)
 {
     if (op == NVN_CMD_EVALUATE_DLSS && nvn_dlss_game())
@@ -817,6 +984,9 @@ uint64_t nvn_cmd_record(rl_ctx *c, uint8_t *mem, uint32_t op)
     if (!b)
         return (uint64_t)rl_guest_fatal(c, "nvn", "%s on 0x%llx, not a command buffer", nvn_cmd_name(op),
                                         (unsigned long long)c->x[0]);
+    int rc = account_command(c, mem, b, op);
+    if (rc != RL_OK)
+        return (uint64_t)rc;
     if (b->n == b->cap) {
         uint32_t cap = b->cap ? b->cap * 2 : 64;
         nvn_cmd *nc = realloc(b->cmds, cap * sizeof *nc);
