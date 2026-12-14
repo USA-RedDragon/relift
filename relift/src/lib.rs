@@ -45,6 +45,7 @@ pub mod projectfile;
 pub mod prompts;
 pub mod push;
 pub mod report;
+pub mod resources;
 pub mod rtcode;
 pub mod runtime_link;
 pub(crate) mod runtime_pack;

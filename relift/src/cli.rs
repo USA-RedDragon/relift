@@ -178,6 +178,12 @@ pub enum Command {
         /// (`switch`, `gbc`, `nds`, ...), as a JSON Schema.
         #[arg(long)]
         guest: Option<String>,
+        /// Check memory and local tools for comma-separated build targets, as JSON.
+        #[arg(long, value_delimiter = ',', conflicts_with_all = ["guest", "json"])]
+        resources: Vec<String>,
+        /// Inspect this source for the amount of code to compile, without importing it.
+        #[arg(long, requires = "resources")]
+        source: Option<PathBuf>,
     },
     /// Print the self-description of a built game binary, without running
     /// it: the JSON document its `--relift-info` flag prints.
