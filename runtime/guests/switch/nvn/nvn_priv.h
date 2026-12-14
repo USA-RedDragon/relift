@@ -1907,6 +1907,8 @@ uint64_t nvn_vk_present_yields(void);
 void nvn_unlock(void);
 /** @brief Leaves the thread's core before a host wait (nvn_unlock returns it); a no-op when it already left. */
 void nvn_core_leave(void);
+/** @brief Whether this thread gave up its guest core with nvn_core_leave and has not taken it back. */
+bool nvn_core_left(void);
 /** @brief Takes the core back outside the lock (after the host display); a no-op when the thread did not leave. */
 void nvn_core_return(void);
 /** @brief NVN lock waits and device waits made holding the lock, by thread kind: [0] game threads, [1] the replay worker. */
