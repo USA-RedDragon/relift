@@ -626,6 +626,7 @@ uint64_t nvnh_nvnDeviceGetProcAddress(rl_ctx *c, uint8_t *mem)
 static int hook_start(void *user, uint64_t *code_free)
 {
     (void)user;
+    nvn_start_driver(hos.cfg.native_origin);
     uint64_t bytes = (4u * RL_NVN_SLOTS + HOS_PAGE - 1) & ~(HOS_PAGE - 1);
     if (!hos.vm.native_exec && rl_hos_reserve_at(*code_free, bytes) != KR_SUCCESS) {
         rl_log(RL_LOG_ERROR, "nvn", "no guest address space for the NVN layer");
