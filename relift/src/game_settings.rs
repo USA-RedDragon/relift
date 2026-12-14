@@ -965,13 +965,33 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
             &[],
         ),
-        "input.stick_dead_zone" => ui(
+        "input.left_stick_dead_zone" => ui(
             Audience::Player,
             "Controls",
             110,
             &[],
             Scope::Game,
-            "Lower for a precise stick, higher for one that drifts",
+            "Raise it if the left stick drifts",
+            &[],
+            &[],
+        ),
+        "input.right_stick_dead_zone" => ui(
+            Audience::Player,
+            "Controls",
+            111,
+            &[],
+            Scope::Game,
+            "Raise it if the right stick drifts",
+            &[],
+            &[],
+        ),
+        "input.measure_dead_zones" => ui(
+            Audience::Player,
+            "Controls",
+            112,
+            &[],
+            Scope::Game,
+            "Move both sticks around, then let go",
             &[],
             &[],
         ),
@@ -2049,14 +2069,35 @@ pub fn input_settings() -> Vec<Setting> {
             ]),
         ),
         s(
-            "input.stick_dead_zone",
-            "Stick dead zone",
-            "How far in percent a controller's stick moves from center, in any direction, before the game sees it (the stick read as a pair, so it does not snap to an axis); 0 leaves the sticks as the controller reports them. The game's own dead zone still follows",
+            "input.left_stick_dead_zone",
+            "Left stick dead zone",
+            "How far in percent the left stick moves from center, in any direction, before the game sees it (the stick read as a pair, so it does not snap to an axis); 0 leaves it as the controller reports it. The game's own dead zone still follows",
             Value::from(0),
             SettingKind::Int {
                 min: 0,
                 max: 50,
                 step: 1,
+            },
+        ),
+        s(
+            "input.right_stick_dead_zone",
+            "Right stick dead zone",
+            "How far in percent the right stick moves from center, in any direction, before the game sees it (the stick read as a pair, so it does not snap to an axis); 0 leaves it as the controller reports it. The game's own dead zone still follows",
+            Value::from(0),
+            SettingKind::Int {
+                min: 0,
+                max: 50,
+                step: 1,
+            },
+        ),
+        s(
+            "input.measure_dead_zones",
+            "Measure stick dead zones",
+            "Press it, move both sticks all the way around for 3 seconds, then let go and keep your hands off for 2 seconds: each stick's dead zone is set just past where it rests",
+            Value::Null,
+            SettingKind::Action {
+                button: "Measure".into(),
+                opens: String::new(),
             },
         ),
         s(
@@ -3539,8 +3580,8 @@ default = "gamepad:south,key:z"
         let listed: Vec<String> = runtime_settings().into_iter().map(|s| s.key).collect();
         assert_eq!(declared, listed);
         assert!(runtime_settings().iter().all(|s| key_ok(&s.key)));
-        assert_eq!(switch_section(Vec::new()).runtime.len(), 95);
-        assert_eq!(section(Vec::new()).runtime.len(), 93);
+        assert_eq!(switch_section(Vec::new()).runtime.len(), 97);
+        assert_eq!(section(Vec::new()).runtime.len(), 95);
     }
 
     #[test]

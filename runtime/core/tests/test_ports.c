@@ -685,25 +685,72 @@ TEST(ports_a_key_tilt_scales_only_keys_on_axes_until_left)
     rl_ports_reset();
 }
 
-TEST(input_stick_dead_zone_cuts_a_circle_of_each_stick)
+TEST(input_stick_dead_zones_cut_a_circle_of_each_stick_by_its_own_setting)
 {
     rl_settings_reset();
     rl_settings_declare_runtime();
     rl_input_snapshot s = blank();
     s.pads[0].lx = 3000;
     s.pads[0].ly = -3000;
-    s.pads[0].rx = 9000;
+    s.pads[0].rx = 3000;
     s.pads[1].ly = 6000;
     rl_input_dead_zone(&s);
-    CHECK(s.pads[0].lx == 3000 && s.pads[0].ly == -3000 && s.pads[0].rx == 9000);
-    CHECK_EQ(rl_settings_set("input.stick_dead_zone", "15"), RL_SETTING_OK);
+    CHECK(s.pads[0].lx == 3000 && s.pads[0].ly == -3000 && s.pads[0].rx == 3000);
+    CHECK_EQ(rl_settings_set("input.left_stick_dead_zone", "15"), RL_SETTING_OK);
     rl_input_dead_zone(&s);
     CHECK(s.pads[0].lx == 0 && s.pads[0].ly == 0);
-    CHECK(s.pads[0].rx == 9000 && s.pads[0].ry == 0);
+    CHECK(s.pads[0].rx == 3000 && s.pads[0].ry == 0);
     CHECK(s.pads[1].ly == 6000);
+    CHECK_EQ(rl_settings_set("input.right_stick_dead_zone", "10"), RL_SETTING_OK);
+    rl_input_dead_zone(&s);
+    CHECK(s.pads[0].rx == 0);
     s.pads[1].lx = 4000;
     s.pads[1].ly = 4000;
     rl_input_dead_zone(&s);
     CHECK(s.pads[1].lx == 4000 && s.pads[1].ly == 4000);
+    rl_settings_reset();
+}
+
+/** @brief Feeds sticks at (l, r) on pad 0 every 10 ms from from_ns to to_ns. */
+static void feed(int16_t lx, int16_t rx, uint64_t from_ns, uint64_t to_ns)
+{
+    for (uint64_t t = from_ns; t < to_ns; t += 10000000ull) {
+        rl_input_snapshot s = blank();
+        s.pads[0].lx = lx;
+        s.pads[0].rx = rx;
+        rl_input_measure_sample(&s, t);
+    }
+}
+
+TEST(input_measure_sets_each_stick_just_past_where_it_rests)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    const uint64_t s0 = 1000000000ull;
+    rl_input_measure_begin(s0);
+    CHECK(rl_input_measuring());
+    /* moving: every value is ignored, the far ones too */
+    feed(32767, -32767, s0, s0 + RL_INPUT_MEASURE_MOVE_NS);
+    CHECK_EQ(rl_setting_int("input.left_stick_dead_zone"), 0);
+    /* hands off: the left stick rests at 6.1% (2000), the right at 1.5% (500) */
+    feed(2000, 500, s0 + RL_INPUT_MEASURE_MOVE_NS, s0 + RL_INPUT_MEASURE_NS);
+    feed(0, 0, s0 + RL_INPUT_MEASURE_NS, s0 + RL_INPUT_MEASURE_NS + 20000000ull);
+    CHECK(!rl_input_measuring());
+    CHECK_EQ(rl_setting_int("input.left_stick_dead_zone"), 9);
+    CHECK_EQ(rl_setting_int("input.right_stick_dead_zone"), 4);
+    char st[128];
+    rl_input_measure_status(st, sizeof st);
+    CHECK(strstr(st, "9") && strstr(st, "4"));
+    rl_settings_reset();
+}
+
+TEST(input_measure_starts_from_its_button)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    rl_input_measure_watch();
+    CHECK(!rl_input_measuring());
+    CHECK_EQ(rl_settings_set("input.measure_dead_zones", "press"), RL_SETTING_OK);
+    CHECK(rl_input_measuring());
     rl_settings_reset();
 }
