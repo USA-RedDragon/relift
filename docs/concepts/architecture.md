@@ -204,7 +204,7 @@ flowchart BT
     emitted["Emitted C of the game<br/>(abi.h contract)"] --> rc
     emitted --> rg
     host["runtime/host<br/>window, audio, input, video decode"] --> core
-    rg["runtime/guests/&lt;guest&gt;<br/>the console's OS and devices"] --> rc["runtime/cpus/&lt;cpu&gt;<br/>CPU state, exceptions, FP and crypto helpers"]
+    rg["runtime/guests/*<br/>the console's OS and devices"] --> rc["runtime/cpus/*<br/>CPU state, exceptions, FP and crypto helpers"]
     rg --> gapi["runtime/gpuapi<br/>Vulkan and Metal forwarding"]
     rg --> core
     rc --> core["runtime/core<br/>memory, threads, clock, dispatch, settings;<br/>no guest OS or CPU words"]
