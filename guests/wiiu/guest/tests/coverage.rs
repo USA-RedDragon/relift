@@ -1,9 +1,5 @@
-//! The coverage table (`.work/design/wiiu-cafeos-coverage.md`) lists exactly
-//! the functions `runtime/guests/wiiu`'s tables implement (coreinit and the
-//! system modules: coreinit.c, threads.c, gx2.c, sysmods.c), every
-//! implemented function is bound to a name an RPX of the fixtures imports or
-//! to a name wut declares, and each fixture's imports split into the ones
-//! with a function and the ones that would stop the program.
+//! Check the Cafe OS binding list against the runtime's four function tables
+//! and count the log fixture's implemented and missing imports.
 
 use std::collections::BTreeSet;
 
@@ -12,15 +8,8 @@ use relift_wiiu::program::Program;
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
 
 fn table() -> BTreeSet<String> {
-    let doc = std::fs::read_to_string(format!("{ROOT}/.work/design/wiiu-cafeos-coverage.md"))
-        .expect("reads the coverage table");
-    let body = doc
-        .split("IMPLEMENTED_BEGIN")
-        .nth(1)
-        .and_then(|s| s.split("IMPLEMENTED_END").next())
-        .expect("the table has its implemented list");
-    body.lines()
-        .filter_map(|l| l.strip_prefix("- `")?.strip_suffix('`'))
+    include_str!("fixture/expected/cafeos-bindings.txt")
+        .lines()
         .map(str::to_owned)
         .collect()
 }
@@ -48,7 +37,7 @@ fn bound() -> BTreeSet<String> {
 fn the_table_lists_what_the_runtime_binds() {
     let (t, b) = (table(), bound());
     assert!(b.len() >= 25, "{} bound functions", b.len());
-    assert_eq!(t, b, "update the coverage table with coreinit.c");
+    assert_eq!(t, b, "update cafeos-bindings.txt with the runtime bindings");
 }
 
 #[test]
