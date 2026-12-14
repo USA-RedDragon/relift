@@ -79,7 +79,7 @@ fn relift_env(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> std::process::
     c.output().expect("the relift binary runs")
 }
 
-/// Imports a one-module program into `root` and runs `relift <flags> -j 4 run`; gives the output and the cache.
+/// Imports a one-module program into `root` and runs `relift <flags> -j 3 run`; gives the output and the cache.
 fn run_with(name: &str, flags: &[&str]) -> (std::process::Output, PathBuf) {
     run_cmd(name, flags, &[], "run")
 }
@@ -89,6 +89,16 @@ fn run_cmd(
     flags: &[&str],
     env: &[(&str, &str)],
     cmd: &str,
+) -> (std::process::Output, PathBuf) {
+    run_setup(name, flags, env, cmd, &|_| {})
+}
+
+fn run_setup(
+    name: &str,
+    flags: &[&str],
+    env: &[(&str, &str)],
+    cmd: &str,
+    setup: &dyn Fn(&Path),
 ) -> (std::process::Output, PathBuf) {
     let root = scratch(name);
     let exefs = root.join("dump/exefs");
@@ -113,7 +123,8 @@ fn run_cmd(
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let mut args = vec!["--cache-dir", cache.as_str(), "-j", "4"];
+    setup(&project);
+    let mut args = vec!["--cache-dir", cache.as_str(), "-j", "3"];
     args.extend_from_slice(flags);
     args.push(cmd);
     for (k, v) in env {
@@ -201,4 +212,39 @@ fn table_only_stops_after_analysis_with_the_native_report_and_no_lifted_c() {
     assert!(stderr.contains("table only"), "{stderr}");
     assert!(c.join("program_native.c").exists());
     assert!(!c.join("0_main").exists(), "no lifted shards are emitted");
+}
+
+#[test]
+fn exec_both_refuses_bundled_mod_hooks_and_names_the_symbol() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let setup = |project: &Path| {
+        std::fs::create_dir_all(project.join("mods")).expect("mods dir");
+        relift_cache::write_if_changed(
+            &project.join("mods/h.c"),
+            b"#include <relift/mod.h>\n\nRL_HOOK_ENTRY(main, 0x0, RL_ARG(0, uint64_t, a)) {\n    a = 1;\n}\n",
+        )
+        .expect("mod source");
+        let p = project.join("relift.toml");
+        let mut t = std::fs::read_to_string(&p).unwrap_or_default();
+        t.push_str("\n[[mods.bundled]]\nname = \"h\"\nsource = \"mods/h.c\"\n");
+        relift_cache::write_if_changed(&p, t.as_bytes()).expect("relift.toml");
+    };
+    let (out, c) = run_setup(
+        "e2e-native-hooks",
+        &["--emit.exec", "both"],
+        &[],
+        "build",
+        &setup,
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("bundled-mod hooks are not supported natively yet")
+            && stderr.contains("rl_hook_"),
+        "{stderr}"
+    );
+    assert!(!c.join("program_native.c").exists());
 }

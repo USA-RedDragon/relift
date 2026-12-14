@@ -7,6 +7,7 @@
 #define RELIFT_LOADER_H
 
 #include <relift/abi_core.h>
+#include <relift/arm64/native.h>
 #include <relift/mods.h>
 
 /** @brief One NSO module as relift lifted it. All offsets are from base. */
@@ -101,8 +102,12 @@ typedef struct rl_switch_native_module {
  * @brief Makes rl_switch_main run the program natively: one entry per module of the program, and the host address
  * every guest region moves up by (rl_hos_config.native_origin). Call before rl_switch_main. Returns -1 on a host
  * that cannot run A64 code.
+ * hooks is the host call table the modules' entry sites index (copied; NULL with hook_count 0 for none). It is
+ * refused with -1 when a function is NULL or an entry site's hook index is not in it, and a call that fails or
+ * replaces an earlier one leaves no earlier modules or hooks behind.
  */
-RL_RUNTIME_API int rl_switch_set_native(const rl_switch_native_module *mods, uint32_t count, uint64_t origin);
+RL_RUNTIME_API int rl_switch_set_native(const rl_switch_native_module *mods, uint32_t count, uint64_t origin,
+                                        const rl_arm64_native_hook *hooks, uint32_t hook_count);
 
 /**
  * @brief A runtime extension the loader consults while it loads a program,
