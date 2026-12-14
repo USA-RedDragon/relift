@@ -1322,6 +1322,7 @@ name = "relift-coverage"
 version = "0.1.0"
 dependencies = [
  "proc-macro2",
+ "relift-cache",
  "syn 2.0.119",
 ]
 

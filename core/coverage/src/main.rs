@@ -9,6 +9,7 @@
 //! relift-coverage guest <name>     one guest's tables: source, counts per group
 //! relift-coverage entries <name>   one guest's entries with status, file and note
 //! relift-coverage guests [--text]  the README's guest table (Markdown, or plain text)
+//! relift-coverage bars             write the README's progress-bar SVGs
 //! relift-coverage status           every entry as TSV: guest, table, id, status, file
 //! relift-coverage check            every rule the coverage breaks; exit 1 if any
 //! ```
@@ -28,10 +29,15 @@ fn main() -> ExitCode {
         eprintln!("relift-coverage: no docs/coverage at or above the working directory");
         return ExitCode::from(1);
     };
-    let usage = "usage: relift-coverage summary | plan | suites | guest <name> | entries <name> | guests [--text] | status | check";
+    let usage = "usage: relift-coverage summary | plan | suites | guest <name> | entries <name> | guests [--text] | bars | status | check";
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     if args.as_slice() == ["check"] {
-        let problems = relift_coverage::check(&root);
+        let mut problems = relift_coverage::check(&root);
+        let (gs, _) = relift_coverage::load(&root);
+        let sources = Sources::read(&root);
+        let report = relift_coverage::derive_all(&gs, &sources);
+        let bars = relift_coverage::guests::bars(&root, &sources, &report);
+        problems.extend(relift_coverage::guests::bar_problems(&root, &bars));
         for p in &problems {
             eprintln!("{p}");
         }
@@ -87,6 +93,30 @@ fn main() -> ExitCode {
                 "{}",
                 relift_coverage::guests(&root, &sources, &report, false)
             );
+            ExitCode::SUCCESS
+        }
+        ["bars"] => {
+            let bars = relift_coverage::guests::bars(&root, &sources, &report);
+            let bad = relift_coverage::guests::bar_id_problems(&bars);
+            if !bad.is_empty() {
+                for p in &bad {
+                    eprintln!("relift-coverage: {p}");
+                }
+                return ExitCode::from(1);
+            }
+            for (rel, svg) in bars {
+                let path = root.join(&rel);
+                if let Some(dir) = path.parent()
+                    && let Err(e) = std::fs::create_dir_all(dir)
+                {
+                    eprintln!("relift-coverage: {rel}: {e}");
+                    return ExitCode::from(1);
+                }
+                if let Err(e) = relift_cache::write_if_changed(&path, svg.as_bytes()) {
+                    eprintln!("relift-coverage: {rel}: {e}");
+                    return ExitCode::from(1);
+                }
+            }
             ExitCode::SUCCESS
         }
         ["status"] => {
