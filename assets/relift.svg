@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="256" height="256">
+  <title>relift · Q Crown</title>
+  <path data-id="lift" fill="#8ab4ff" d="M1 22H5V17H9V12H12V9L15 6V15H12V20H8V25H1Z"/>
+  <path data-id="compile" fill="#5eead4" transform="translate(32 0) scale(-1 1)" d="M1 22H5V17H9V12H12V9L15 6V15H12V20H8V25H1Z"/>
+</svg>
