@@ -307,7 +307,7 @@ static const uint32_t fetch_vert[] = {
     0x00000014, 0x000100fd, 0x00010038,
 };
 
-static void fetch_handle(uint32_t handle, uint32_t out[2], bool draw)
+static void fetch_handle(uint32_t handle, uint32_t out[2], bool draw, const uint32_t *code, size_t size)
 {
     VkDescriptorSetLayout tex = nvn_texset_layout();
     VkDescriptorSet tex_set = nvn_texset();
@@ -326,8 +326,8 @@ static void fetch_handle(uint32_t handle, uint32_t out[2], bool draw)
     VkPipelineLayout pl;
     CHECK_EQ(VK(vkCreatePipelineLayout)(g.dev, &pli, NULL, &pl), VK_SUCCESS);
     VkShaderModuleCreateInfo smi = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-                                     .codeSize = draw ? sizeof fetch_vert : sizeof read_handle_spv,
-                                     .pCode = draw ? fetch_vert : read_handle_spv };
+                                     .codeSize = size,
+                                     .pCode = code };
     VkShaderModule sm;
     CHECK_EQ(VK(vkCreateShaderModule)(g.dev, &smi, NULL, &sm), VK_SUCCESS);
     VkComputePipelineCreateInfo cpi = { .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
@@ -429,7 +429,10 @@ static void fetch_handle(uint32_t handle, uint32_t out[2], bool draw)
     VK(vkDestroyDescriptorSetLayout)(g.dev, out_layout, NULL);
 }
 
-static void run_read_handle(uint32_t handle, uint32_t out[2]) { fetch_handle(handle, out, false); }
+static void run_read_handle(uint32_t handle, uint32_t out[2])
+{
+    fetch_handle(handle, out, false, read_handle_spv, sizeof read_handle_spv);
+}
 
 /** @brief Submit one pool change; a queue keeps the other half of the handle namespace. */
 static void select_pool(rl_ctx *c, uint8_t *mem, uint64_t queue, uint32_t op, uint64_t pool)
@@ -586,13 +589,126 @@ TEST(nvn_texset_descriptor_pools_draw_after_switch_and_queue_resume)
             CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
             CHECK(nvn_vk_flush(&r));
             uint32_t out[2];
-            fetch_handle(300, out, true);
+            fetch_handle(300, out, true, fetch_vert, sizeof fetch_vert);
             CHECK_EQ(out[1], 300);
             /* The empty table reads zeros only through a null descriptor (VK_EXT_robustness2 nullDescriptor, which
              * MoltenVK lacks): without one the slot keeps a stale image, as the tests above that need it skip. */
             if (order[j] != 2 || g.null_descriptor)
                 CHECK_EQ(out[0], colors[order[j]]);
         }
+    }
+}
+
+/** @brief glslc -O --target-env=vulkan1.2: packUnorm4x8(textureLod(sampler2D(tex[5], smp[300]),
+ * vec2(-0.25, 0.5), 0.0)) from set 0 bindings 2 and 0 into set 1 binding 0. */
+static const uint32_t sample_builder_spv[] = {
+    0x07230203, 0x00010500, 0x000d000b, 0x0000002e, 0x00000000, 0x00020011, 0x00000001, 0x0006000b,
+    0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001,
+    0x0008000f, 0x00000005, 0x00000004, 0x6e69616d, 0x00000000, 0x00000009, 0x00000011, 0x0000001a,
+    0x00060010, 0x00000004, 0x00000011, 0x00000001, 0x00000001, 0x00000001, 0x00030047, 0x00000007,
+    0x00000002, 0x00040048, 0x00000007, 0x00000000, 0x00000019, 0x00050048, 0x00000007, 0x00000000,
+    0x00000023, 0x00000000, 0x00030047, 0x00000009, 0x00000019, 0x00040047, 0x00000009, 0x00000021,
+    0x00000000, 0x00040047, 0x00000009, 0x00000022, 0x00000001, 0x00040047, 0x00000011, 0x00000021,
+    0x00000002, 0x00040047, 0x00000011, 0x00000022, 0x00000000, 0x00040047, 0x0000001a, 0x00000021,
+    0x00000000, 0x00040047, 0x0000001a, 0x00000022, 0x00000000, 0x00040047, 0x0000002d, 0x0000000b,
+    0x00000019, 0x00020013, 0x00000002, 0x00030021, 0x00000003, 0x00000002, 0x00040015, 0x00000006,
+    0x00000020, 0x00000000, 0x0003001e, 0x00000007, 0x00000006, 0x00040020, 0x00000008, 0x0000000c,
+    0x00000007, 0x0004003b, 0x00000008, 0x00000009, 0x0000000c, 0x00040015, 0x0000000a, 0x00000020,
+    0x00000001, 0x0004002b, 0x0000000a, 0x0000000b, 0x00000000, 0x00030016, 0x0000000c, 0x00000020,
+    0x00090019, 0x0000000d, 0x0000000c, 0x00000001, 0x00000000, 0x00000000, 0x00000000, 0x00000001,
+    0x00000000, 0x0004002b, 0x00000006, 0x0000000e, 0x00000006, 0x0004001c, 0x0000000f, 0x0000000d,
+    0x0000000e, 0x00040020, 0x00000010, 0x00000000, 0x0000000f, 0x0004003b, 0x00000010, 0x00000011,
+    0x00000000, 0x0004002b, 0x0000000a, 0x00000012, 0x00000005, 0x00040020, 0x00000013, 0x00000000,
+    0x0000000d, 0x0002001a, 0x00000016, 0x0004002b, 0x00000006, 0x00000017, 0x0000012d, 0x0004001c,
+    0x00000018, 0x00000016, 0x00000017, 0x00040020, 0x00000019, 0x00000000, 0x00000018, 0x0004003b,
+    0x00000019, 0x0000001a, 0x00000000, 0x0004002b, 0x0000000a, 0x0000001b, 0x0000012c, 0x00040020,
+    0x0000001c, 0x00000000, 0x00000016, 0x0003001b, 0x0000001f, 0x0000000d, 0x00040017, 0x00000021,
+    0x0000000c, 0x00000002, 0x0004002b, 0x0000000c, 0x00000022, 0xbe800000, 0x0004002b, 0x0000000c,
+    0x00000023, 0x3f000000, 0x0005002c, 0x00000021, 0x00000024, 0x00000022, 0x00000023, 0x0004002b,
+    0x0000000c, 0x00000025, 0x00000000, 0x00040017, 0x00000026, 0x0000000c, 0x00000004, 0x00040020,
+    0x00000029, 0x0000000c, 0x00000006, 0x00040017, 0x0000002b, 0x00000006, 0x00000003, 0x0004002b,
+    0x00000006, 0x0000002c, 0x00000001, 0x0006002c, 0x0000002b, 0x0000002d, 0x0000002c, 0x0000002c,
+    0x0000002c, 0x00050036, 0x00000002, 0x00000004, 0x00000000, 0x00000003, 0x000200f8, 0x00000005,
+    0x00050041, 0x00000013, 0x00000014, 0x00000011, 0x00000012, 0x0004003d, 0x0000000d, 0x00000015,
+    0x00000014, 0x00050041, 0x0000001c, 0x0000001d, 0x0000001a, 0x0000001b, 0x0004003d, 0x00000016,
+    0x0000001e, 0x0000001d, 0x00050056, 0x0000001f, 0x00000020, 0x00000015, 0x0000001e, 0x00070058,
+    0x00000026, 0x00000027, 0x00000020, 0x00000024, 0x00000002, 0x00000025, 0x0006000c, 0x00000006,
+    0x00000028, 0x00000001, 0x00000037, 0x00000027, 0x00050041, 0x00000029, 0x0000002a, 0x00000009,
+    0x0000000b, 0x0003003e, 0x0000002a, 0x00000028, 0x000100fd, 0x00010038,
+};
+
+/** @brief Test driver: byte 0 selects clamp/nearest or repeat/linear, the remaining fields are zero. */
+static uint64_t sample_loader(rl_ctx *c, uint8_t *mem)
+{
+    const char *name = (const char *)(mem + c->x[0]);
+    c->x[0] = !strcmp(name, "nvnSamplerBuilderGetWrapMode") || !strcmp(name, "nvnSamplerBuilderGetMinMagFilter")
+                  ? 0x8000100 : 0x8000200;
+    return c->x[30];
+}
+
+static uint64_t sample_mode(rl_ctx *c, uint8_t *mem)
+{
+    rl_st32(mem, c->x[1], mem[c->x[0]]);
+    rl_st32(mem, c->x[2], mem[c->x[0]]);
+    return c->x[30];
+}
+
+static uint64_t sample_zero(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    c->x[0] = 0;
+    memset(&c->v[0], 0, sizeof c->v[0]);
+    return c->x[30];
+}
+
+TEST(nvn_texset_overwriting_a_builder_slot_changes_the_sampled_pixel)
+{
+    CHECK_EQ(rl_hos_init(NULL), 0);
+    rl_ctx *c = rl_hos_attach_thread(44, 0);
+    CHECK(c);
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    CHECK(nvn_texset_layout());
+    static const rl_fn_entry entries[] = { { 0x8000000, 4, 0, sample_loader }, { 0x8000100, 4, 0, sample_mode },
+                                           { 0x8000200, 4, 0, sample_zero } };
+    static const rl_unit unit = { .abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 3,
+                                  .fns = entries, .name = "sampler-getters", .flags = RL_UNIT_HOST };
+    const rl_unit *u = &unit;
+    CHECK_EQ(rl_units_register(&u, 1), 0);
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    uint64_t code_free = 0x9000000;
+    CHECK_EQ(h->start(h->user, &code_free), 0);
+    rl_dispatch_view(c);
+    h->defined(h->user, "nvnBootstrapLoaderInternal", 0x8000000);
+    const uint64_t base = 0xa000000, pool = base + 0x100, tex = base + 0x200, builder = base + 0x300;
+    CHECK_EQ(rl_hos_reserve_at(base, 0x10000), KR_SUCCESS);
+    CHECK_EQ(rl_hos_reserved_set(base, 0x10000, RL_VM_RW, RL_VM_FRESH), 0);
+    c->sp = base + 0x10000;
+    uint8_t *mem = hos.vm.base;
+    static nvn_gfx st;
+    static replay r;
+    r.c = c;
+    r.mem = mem;
+    r.st = &st;
+    CHECK(nvn_pool_make(pool, base, 0x10000, 0x2a1));
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 4, .height = 1, .depth = 1, .levels = 1, .flags = 1u << 4,
+                       .stride = 32, .swizzle = { 2, 3, 4, 5 }, .pool = pool, .offset = 0x4000 };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    for (unsigned x = 0; x < 4; x++)
+        rl_st32(mem, base + d.offset + x * 4, 0xff000000u | (40u * x));
+    CHECK_EQ(nvn_proc_call(c, mem, "nvnTexturePoolRegisterTexture", (uint64_t[]){ 0, 5, tex, 0 }, 4, NULL), RL_OK);
+    for (unsigned mode = 0; mode < 2; mode++) {
+        mem[builder] = (uint8_t)mode;
+        CHECK_EQ(nvn_proc_call(c, mem, "nvnSamplerPoolRegisterSamplerBuilder", (uint64_t[]){ 0, 300, builder }, 3, NULL), RL_OK);
+        mem[builder] ^= 1;
+        CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+        CHECK(nvn_vk_flush(&r));
+        uint32_t out[2];
+        fetch_handle(0, out, false, sample_builder_spv, sizeof sample_builder_spv);
+        /* Clamp selects the first texel. Repeat with linear filtering averages texels 2 and 3. */
+        CHECK_EQ(out[0], mode ? 0xff000064u : 0xff000000u);
     }
 }
 

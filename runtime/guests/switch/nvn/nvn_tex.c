@@ -796,6 +796,12 @@ uint64_t nvnh_nvnSamplerInitialize(rl_ctx *c, uint8_t *mem)
     return nvn_ret(c);
 }
 
+/** @brief Register the same builder bytes SamplerInitialize saves, without creating a sampler object. */
+uint64_t nvnh_nvnSamplerPoolRegisterSamplerBuilder(rl_ctx *c, uint8_t *mem)
+{
+    return nvn_register_sampler(c, mem + c->x[2]);
+}
+
 /** @brief nvnSamplerFinalize(NVNsampler *). */
 static void sampler_free(void *arg) { nvn_obj_free(nvn_obj_get((uint64_t)(uintptr_t)arg, NVN_SAMPLER)); }
 
