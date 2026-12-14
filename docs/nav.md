@@ -36,7 +36,6 @@ This page lists the pages of the docs site in reading order, by section; the sit
   - [Runtime ABI contract](abi.md)
   - [The IR](reference/ir.md)
   - [Spec coverage](reference/coverage.md)
-  - [PS1 coverage](reference/ps1-coverage.md)
   - [Coverage table format](coverage/README.md)
   - [ARM64 CPU](../cpus/arm64/README.md)
   - [ARMv4T CPU](../cpus/arm32/README.md)
@@ -50,7 +49,6 @@ This page lists the pages of the docs site in reading order, by section; the sit
 - Project
   - [Contributing](../CONTRIBUTING.md)
   - [Open work](../GAPS.md)
-  - [PlayStation 2 coverage](project/ps2-coverage.md)
   - [Tooling and checks](project/tooling.md)
   - [License](project/license.md)
 
