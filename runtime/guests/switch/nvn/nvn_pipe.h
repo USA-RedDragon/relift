@@ -276,6 +276,9 @@ enum { NVN_STREAM_UNBOUND, NVN_STREAM_POOL, NVN_STREAM_ZEROS };
  */
 uint32_t nvn_vertex_stream_bytes(uint64_t addr, bool mapped);
 
+/** @brief Sets input topology and patch control points; false for a primitive with no Vulkan topology. */
+bool nvn_draw_topology(const nvn_gfx *st, uint32_t mode, nvn_pipe_key *k);
+
 /**
  * @brief The vertex streams a draw with pipeline key k binds buffers to, in the key's order, into out; returns how
  * many. The streams need not be contiguous: each of the GPU's vertex streams is set apart, so a program may read

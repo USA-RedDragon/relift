@@ -977,7 +977,7 @@ void nvn_draw_slot(uint32_t slot)
 }
 
 /** @brief NVNdrawPrimitive to a topology; false for one Vulkan has none of. */
-static bool topology(uint32_t mode, VkPrimitiveTopology *t)
+bool nvn_draw_topology(const nvn_gfx *st, uint32_t mode, pipe_key *k)
 {
     static const int map[] = { VK_PRIMITIVE_TOPOLOGY_POINT_LIST,
                                VK_PRIMITIVE_TOPOLOGY_LINE_LIST,
@@ -996,7 +996,8 @@ static bool topology(uint32_t mode, VkPrimitiveTopology *t)
                                VK_PRIMITIVE_TOPOLOGY_PATCH_LIST };
     if (mode >= sizeof map / sizeof map[0] || map[mode] < 0)
         return false;
-    *t = (VkPrimitiveTopology)map[mode];
+    k->topology = (VkPrimitiveTopology)map[mode];
+    k->patch_points = mode == NVN_DRAW_PATCHES ? st->patch_points : 0;
     return true;
 }
 
@@ -4389,10 +4390,8 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     AMARK("draw: layouts+scene+motion");
     pipe_key k;
     memset(&k, 0, sizeof k);
-    VkPrimitiveTopology topo;
-    if (!topology(mode, &topo))
+    if (!nvn_draw_topology(st, mode, &k))
         return nvn_vk_stop(r, "draw primitive %u", mode);
-    k.topology = topo;
     module *mods[NVN_STAGES] = { NULL };
     AMARK("draw: key clear");
     for (uint32_t s = 0; s < 5; s++) {
@@ -7497,7 +7496,8 @@ int nvn_draw_cmd(replay *r, const nvn_cmd *e)
         }
         return RL_OK;
     case NVN_CMD_SET_PATCH_SIZE:
-        return nvn_stats_mark(NVN_STATS_IGNORED);
+        st->patch_points = (uint32_t)e->x[1];
+        return RL_OK;
     case NVN_CMD_SET_LINE_WIDTH:
         memcpy(&st->line_width, &e->d[0], 4);
         return st->line_width != 1.0f && !g.wide_lines ? nvn_stats_mark(NVN_STATS_PARTIAL) : RL_OK;

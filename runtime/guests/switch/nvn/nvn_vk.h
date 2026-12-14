@@ -734,6 +734,8 @@ typedef struct nvn_gfx {
     struct {
         uint64_t addr, size;
     } ubo[NVN_STAGES][NVN_UBO_SLOTS], vb[NVN_VERTEX_BUFFERS];
+    /** @brief Input vertices per patch. Only patch draws include this in the key before fixed-state memo lookup. */
+    uint32_t patch_points;
     uint32_t nattribs, nstreams;
     /** @brief Which attribute registers hold a bound state (in attribs) and which the constant attribute (nvn_vertex_attribs_bound). */
     uint32_t attrib_state, attrib_constant;

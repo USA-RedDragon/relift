@@ -2,7 +2,7 @@
  * @file test_nvn_state.c
  * @brief The command buffer state setters that record into relift's command
  * stream and what replay keeps of them: the sample mask, alpha reference,
- * point size, render enable, tessellation levels, viewport swizzles,
+ * point size, render enable, patch size, tessellation levels, viewport swizzles,
  * conservative dilate and provoking vertex. Each test records the procs as
  * lifted code calls them, then replays the command set onto a queue's draw
  * state (no host device needed: the setters only change state).
@@ -250,15 +250,36 @@ TEST(nvn_conservative_dilate_is_quarter_pixels_to_three)
     }
 }
 
+TEST(nvn_patch_size_replays_each_recorded_count)
+{
+    RECORDING(c, heap, cb);
+    const uint32_t sizes[] = { 3, 4, 3 };
+    for (unsigned i = 0; i < 3; i++)
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferSetPatchSize, cb, sizes[i], 0, 0), RET);
+    FINISHED(s, c, cb);
+    CHECK_EQ(s->n, 3);
+    nvn_gfx st = { 0 };
+    nvn_gfx_init(&st);
+    replay r = { .s = s, .st = &st };
+    nvn_stats_reset(NULL, true);
+    for (unsigned i = 0; i < 3; i++) {
+        nvn_stats_begin();
+        CHECK_EQ(nvn_draw_cmd(&r, &s->cmds[i]), RL_OK);
+        nvn_stats_end(NVN_CMD_SET_PATCH_SIZE, RL_OK, false);
+        CHECK_EQ(st.patch_points, sizes[i]);
+    }
+    CHECK_EQ(nvn_stats_count(NVN_CMD_SET_PATCH_SIZE, NVN_STATS_OK), 3);
+    nvn_stats_reset(NULL, false);
+}
+
 TEST(nvn_provoking_vertex_and_the_no_effect_setters_replay)
 {
     RECORDING(c, heap, cb);
     CHECK_EQ(call(c, nvnh_nvnCommandBufferSetProvokingVertexMode, cb, 1, 0, 0), RET);
-    CHECK_EQ(call(c, nvnh_nvnCommandBufferSetPatchSize, cb, 3, 0, 0), RET);
     CHECK_EQ(call(c, nvnh_nvnCommandBufferSetGeometryProcessingMode, cb, 1, 0, 0), RET);
     CHECK_EQ(call(c, nvnh_nvnCommandBufferBindCoverageModulationTable, cb, heap + 0x2000, 0, 0), RET);
     FINISHED(s, c, cb);
-    CHECK_EQ(s->n, 4);
+    CHECK_EQ(s->n, 3);
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     nvn_gfx_init(&st);

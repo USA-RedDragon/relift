@@ -145,6 +145,37 @@ static const uint32_t geom_spv[] = {
     0x000200f9, 0x0000000a, 0x000200f8, 0x0000000c, 0x000100db, 0x000100fd, 0x00010038,
 };
 
+/** @brief Minimal patch stages for pipeline creation only: layout(vertices=3) out; void main() {} */
+static const uint32_t tesc_spv[] = {
+    0x07230203, 0x00010000, 0x0008000b, 0x00000006, 0x00000000, 0x00020011, 0x00000003, 0x0006000b,
+    0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001,
+    0x0005000f, 0x00000001, 0x00000004, 0x6e69616d, 0x00000000, 0x00040010, 0x00000004, 0x0000001a,
+    0x00000003, 0x00020013, 0x00000002, 0x00030021, 0x00000003, 0x00000002, 0x00050036, 0x00000002,
+    0x00000004, 0x00000000, 0x00000003, 0x000200f8, 0x00000005, 0x000100fd, 0x00010038,
+};
+
+/** @brief Triangles, equal spacing, CCW; writes vec4(1) to position and the fragment color input. */
+static const uint32_t tese_spv[] = {
+    0x07230203, 0x00010000, 0x0008000b, 0x00000015, 0x00000000, 0x00020011, 0x00000003, 0x0006000b,
+    0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001,
+    0x0007000f, 0x00000002, 0x00000004, 0x6e69616d, 0x00000000, 0x0000000d, 0x00000011, 0x00030010,
+    0x00000004, 0x00000016, 0x00030010, 0x00000004, 0x00000001, 0x00030010, 0x00000004, 0x00000005,
+    0x00030047, 0x0000000b, 0x00000002, 0x00050048, 0x0000000b, 0x00000000, 0x0000000b, 0x00000000,
+    0x00050048, 0x0000000b, 0x00000001, 0x0000000b, 0x00000001, 0x00050048, 0x0000000b, 0x00000002,
+    0x0000000b, 0x00000003, 0x00050048, 0x0000000b, 0x00000003, 0x0000000b, 0x00000004, 0x00040047,
+    0x00000011, 0x0000001e, 0x00000000, 0x00020013, 0x00000002, 0x00030021, 0x00000003, 0x00000002,
+    0x00030016, 0x00000006, 0x00000020, 0x00040017, 0x00000007, 0x00000006, 0x00000004, 0x00040015,
+    0x00000008, 0x00000020, 0x00000000, 0x0004002b, 0x00000008, 0x00000009, 0x00000001, 0x0004001c,
+    0x0000000a, 0x00000006, 0x00000009, 0x0006001e, 0x0000000b, 0x00000007, 0x00000006, 0x0000000a,
+    0x0000000a, 0x00040020, 0x0000000c, 0x00000003, 0x0000000b, 0x0004003b, 0x0000000c, 0x0000000d,
+    0x00000003, 0x00040015, 0x0000000e, 0x00000020, 0x00000001, 0x0004002b, 0x0000000e, 0x0000000f,
+    0x00000000, 0x00040020, 0x00000010, 0x00000003, 0x00000007, 0x0004003b, 0x00000010, 0x00000011,
+    0x00000003, 0x0004002b, 0x00000006, 0x00000012, 0x3f800000, 0x0007002c, 0x00000007, 0x00000013,
+    0x00000012, 0x00000012, 0x00000012, 0x00000012, 0x00050036, 0x00000002, 0x00000004, 0x00000000,
+    0x00000003, 0x000200f8, 0x00000005, 0x0003003e, 0x00000011, 0x00000013, 0x00050041, 0x00000010,
+    0x00000014, 0x0000000d, 0x0000000f, 0x0003003e, 0x00000014, 0x00000013, 0x000100fd, 0x00010038,
+};
+
 static VkShaderModule make_module(const uint32_t *code, size_t bytes)
 {
     VkShaderModuleCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
@@ -400,6 +431,51 @@ TEST(nvn_pipe_a_fragment_library_is_found_whatever_order_its_constants_come_in)
     CHECK_EQ(made1 - made0, 0u);
     VK(vkDestroyShaderModule)(g.dev, vs, NULL);
     VK(vkDestroyShaderModule)(g.dev, fs, NULL);
+}
+
+TEST(nvn_pipe_patch_size_selects_and_reuses_only_patch_pipelines)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    if (!g.tessellation_shader) {
+        printf("  skipped: the host device has no tessellation shaders\n");
+        return;
+    }
+    CHECK(nvn_draw_layouts());
+    VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv),
+                   tc = make_module(tesc_spv, sizeof tesc_spv), te = make_module(tese_spv, sizeof tese_spv);
+    CHECK(vs && fs && tc && te);
+    nvn_pipe_key tri;
+    make_key(&tri, vs, fs, VK_FORMAT_R8G8B8A8_UNORM, 16);
+    VkPipeline triangles = nvn_pipe_graphics(&tri);
+    CHECK(triangles != NULL);
+    nvn_pipe_key k = tri;
+    k.mods[3] = nvn_module_wrap(tc);
+    k.mods[4] = nvn_module_wrap(te);
+    nvn_gfx st = { 0 };
+    nvn_gfx_init(&st);
+    replay r = { .st = &st };
+    const uint32_t sizes[] = { 3, 4, 3 };
+    VkPipeline patches[3];
+    for (unsigned i = 0; i < 3; i++) {
+        nvn_cmd cmd = { .op = NVN_CMD_SET_PATCH_SIZE, .x = { 0, sizes[i] } };
+        CHECK_EQ(nvn_draw_cmd(&r, &cmd), RL_OK);
+        CHECK(nvn_draw_topology(&st, NVN_DRAW_PATCHES, &k));
+        CHECK_EQ(k.topology, VK_PRIMITIVE_TOPOLOGY_PATCH_LIST);
+        CHECK_EQ(k.patch_points, sizes[i]);
+        patches[i] = nvn_pipe_graphics(&k);
+        CHECK(patches[i] != NULL);
+        CHECK(nvn_draw_topology(&st, NVN_DRAW_TRIANGLES, &tri));
+        CHECK_EQ(tri.patch_points, 0);
+        CHECK(nvn_pipe_graphics(&tri) == triangles);
+    }
+    CHECK(patches[0] != patches[1]);
+    CHECK(patches[0] == patches[2]);
+    VK(vkDestroyShaderModule)(g.dev, vs, NULL);
+    VK(vkDestroyShaderModule)(g.dev, fs, NULL);
+    VK(vkDestroyShaderModule)(g.dev, tc, NULL);
+    VK(vkDestroyShaderModule)(g.dev, te, NULL);
 }
 
 TEST(nvn_pipe_a_pipeline_with_a_geometry_program_is_made_whole_once)
