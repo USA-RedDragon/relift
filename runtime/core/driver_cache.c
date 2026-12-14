@@ -13,9 +13,36 @@
 
 #if defined(__linux__) && !defined(__ANDROID__)
 #include <errno.h>
+#include <link.h>
 #include <sys/stat.h>
 
 static char g_stamp[64];
+
+/** @brief The GPU driver libraries that read the cache variables once, when they load. */
+static const char *const g_default_libs[] = { "libnvidia-glcore", "libnvidia-eglcore", "libGLX_nvidia",
+                                              "libEGL_nvidia", "libnvidia-gpucomp", NULL };
+static const char *const *g_libs = g_default_libs;
+
+void rl_driver_cache_set_driver_libs(const char *const *names) { g_libs = names ? names : g_default_libs; }
+
+static int find_lib(struct dl_phdr_info *info, size_t size, void *out)
+{
+    (void)size;
+    for (const char *const *n = g_libs; info->dlpi_name && *n; n++)
+        if (strstr(info->dlpi_name, *n)) {
+            *(const char **)out = info->dlpi_name;
+            return 1;
+        }
+    return 0;
+}
+
+/** @brief The path of a driver library already mapped in this process, or NULL. */
+static const char *driver_mapped(void)
+{
+    const char *found = NULL;
+    dl_iterate_phdr(find_lib, &found);
+    return found;
+}
 
 void rl_driver_cache_set_stamp(const char *stamp)
 {
@@ -49,6 +76,13 @@ int rl_driver_cache_apply(const char *base, const char *stamp)
 {
     if (!base || !*base)
         return 0;
+    const char *mapped = driver_mapped();
+    if (mapped) {
+        rl_log(RL_LOG_WARN, "driver-cache",
+               "driver shader cache: %s was loaded before relift could set its folder; the driver keeps its own cache",
+               mapped);
+        return -1;
+    }
     int set = 0;
     char dir[1024];
     const char *have_path = getenv("__GL_SHADER_DISK_CACHE_PATH");
@@ -103,6 +137,8 @@ void rl_driver_cache_setup(void)
 }
 #else
 void rl_driver_cache_set_stamp(const char *stamp) { (void)stamp; }
+
+void rl_driver_cache_set_driver_libs(const char *const *names) { (void)names; }
 
 int rl_driver_cache_apply(const char *base, const char *stamp)
 {
