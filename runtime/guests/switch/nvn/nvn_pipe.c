@@ -703,16 +703,11 @@ static bool fill_state(state *s, const nvn_pipe_key *k)
                                                      .minSampleShading = 1.0f,
                                                      .alphaToCoverageEnable = nvn_a2c_native(k->alpha_to_coverage),
                                                      .pSampleMask = &s->sample_mask };
-    if (k->has_locations && k->samples) {
-        nvn_vk_sample_locations(k->locations, k->samples, s->locations);
+    if (k->has_locations) {
         s->sl = (VkPipelineSampleLocationsStateCreateInfoEXT){
             .sType = VK_STRUCTURE_TYPE_PIPELINE_SAMPLE_LOCATIONS_STATE_CREATE_INFO_EXT,
             .sampleLocationsEnable = VK_TRUE,
-            .sampleLocationsInfo = { .sType = VK_STRUCTURE_TYPE_SAMPLE_LOCATIONS_INFO_EXT,
-                                     .sampleLocationsPerPixel = (VkSampleCountFlagBits)k->samples,
-                                     .sampleLocationGridSize = { 1, 1 },
-                                     .sampleLocationsCount = k->samples,
-                                     .pSampleLocations = s->locations },
+            .sampleLocationsInfo = nvn_pipe_locations(k, s->locations),
         };
         s->ms.pNext = &s->sl;
     }

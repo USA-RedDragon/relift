@@ -387,6 +387,8 @@ typedef struct nvn_vkdev {
      */
     bool sample_locations;
     uint32_t sample_location_counts;
+    /** @brief Counts whose per-count host grid supports the full NVN sample pattern. */
+    uint32_t sample_grid_counts;
     /**
      * @brief VK_NV_framebuffer_mixed_samples and VK_NV_fragment_coverage_to_color are on: NVIDIA's own target
      * independent rasterization (more raster samples than color samples, coverage modulation) and coverage to color,
@@ -1915,6 +1917,16 @@ static inline bool nvn_ms_grid_is_plain(const uint8_t loc[16], uint32_t n)
             return false;
     return true;
 }
+/**
+ * @brief Width and height from GetSampleLocationsGrid (SDK 22.2.8, FE sdk 0x667dd0). The larger of the
+ * raster and color sample counts selects the grid; at one sample only the first location is used.
+ */
+static inline VkExtent2D nvn_ms_grid(uint32_t samples)
+{
+    return (VkExtent2D){ samples == 2 || samples == 4 ? 2u : 1u,
+                         samples == 2 ? 4u : samples == 4 || samples == 8 ? 2u : 1u };
+}
+
 /** @brief The dither flag of nvn_pipe_key.alpha_to_coverage and of the A2C_SPEC constant. */
 #define NVN_A2C_DITHER 0x100u
 /**

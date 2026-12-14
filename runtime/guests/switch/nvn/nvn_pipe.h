@@ -57,7 +57,8 @@ typedef struct nvn_pipe_key {
     uint32_t sample_shading;
     /**
      * @brief Programmable sample locations: has_locations, and each sample's position as NVN keeps it (x | y << 4 in
-     * 1/16 pixel), the same in every pixel.
+     * 1/16 pixel). 0 is off, 1 repeats one pixel, 2 uses the full grid in pixel-major order. Both the fragment
+     * library and output library key this mode and all 16 slots.
      */
     uint32_t has_locations;
     uint8_t locations[16];
@@ -104,6 +105,37 @@ void nvn_pipe_init(void);
 
 /** @brief The bytes of driver cache data the last nvn_pipe_init read from the cache file or nvn_pipe_save wrote. */
 uint64_t nvn_pipe_cache_bytes(void);
+
+/** @brief Rasterization samples, including TIR draws into single-sampled color. */
+static inline uint32_t nvn_pipe_raster_samples(const nvn_pipe_key *k)
+{
+    return k->raster_samples ? k->raster_samples : k->samples ? k->samples : 1;
+}
+
+/** @brief Sets the coverage specialization; false for the unmeasured single-sample undithered case. */
+static inline bool nvn_pipe_a2c(nvn_pipe_key *k, bool enabled, bool dither)
+{
+    uint32_t samples = nvn_pipe_raster_samples(k);
+    if (enabled && samples == 1 && !dither)
+        return false;
+    k->alpha_to_coverage = enabled ? samples | (dither ? NVN_A2C_DITHER : 0) : 0;
+    return true;
+}
+
+/** @brief The pipeline's programmable sample locations, backed by the caller's array. */
+static inline VkSampleLocationsInfoEXT nvn_pipe_locations(const nvn_pipe_key *k, VkSampleLocationEXT loc[16])
+{
+    uint32_t samples = nvn_pipe_raster_samples(k);
+    VkExtent2D grid = k->has_locations == 2 ? nvn_ms_grid(samples) : (VkExtent2D){ 1, 1 };
+    uint32_t count = samples * grid.width * grid.height;
+    nvn_vk_sample_locations(k->locations, count, loc);
+    return (VkSampleLocationsInfoEXT){ .sType = VK_STRUCTURE_TYPE_SAMPLE_LOCATIONS_INFO_EXT,
+                                       .sampleLocationsPerPixel = (VkSampleCountFlagBits)samples,
+                                       .sampleLocationGridSize = grid,
+                                       .sampleLocationsCount = count,
+                                       .pSampleLocations = loc };
+}
+
 /** @brief For tests: the pipelineCacheUUID that picks the cache folder in place of the driver's; NULL restores it. */
 void nvn_pipe_cache_uuid_for_test(const uint8_t *uuid);
 /** @brief Program group events nvn_pipe_group_hook_for_test reports: a write of a group's cache begins, or it is destroyed. */
