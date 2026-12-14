@@ -1,0 +1,159 @@
+/**
+ * @file test_native.c
+ * @brief Native execution KATs: a small A64 program runs on the host CPU through the patch table relift-cpu-arm64
+ * built for it (native_kat.h, kept current by that crate's tests). The guest program, assembled with GNU as:
+ *
+ *     _start: b main
+ *             .word 0
+ *     main:   movz x18, #0x5a5a; movk x18, #0x1234, lsl #16
+ *             adr x0, s_hello; mov x1, #11; svc #0x27
+ *             movz x9, #0x5a5a; movk x9, #0x1234, lsl #16; cmp x18, x9; b.ne fail
+ *             mrs x2, tpidrro_el0; cbz x2, fail
+ *             movz x3, #0xbeef; msr tpidr_el0, x3; mrs x4, tpidr_el0; cmp x4, x3; b.ne fail
+ *             mrs x5, cntfrq_el0; movz x6, #0xf800; movk x6, #0x124, lsl #16; cmp x5, x6; b.ne fail
+ *             mrs x7, cntpct_el0; mov x12, #0x100000
+ *     spin:   subs x12, x12, #1; b.ne spin
+ *             mrs x8, cntpct_el0; sub x13, x8, x7; adr x0, s_ticks; str x13, [x0]
+ *             adr x0, s_still; cbz x13, still; adr x0, s_moved
+ *     still:  mov x1, #10; svc #0x27
+ *             mrs x10, ctr_el0; movz x11, #0xc004; movk x11, #0x8444, lsl #16; cmp x10, x11; b.ne fail
+ *             mrs x14, fpcr; orr x15, x14, #0x1000000; msr fpcr, x15; mrs x16, fpcr; cmp x16, x15; b.ne fail
+ *             msr fpcr, x14
+ *             adr x0, s_pass; mov x1, #11; svc #0x27; b out
+ *     fail:   adr x0, s_fail; mov x1, #11; svc #0x27
+ *     out:    svc #0x07; b out
+ *
+ * with "INFO native", "PASS native", "FAIL native", "INFO still" and "INFO moved" on the rodata page (0x1000) and
+ * s_ticks on the data page (0x2000).
+ */
+#include "loader.h"
+#include "t.h"
+
+#include <relift/arm64/native.h>
+
+#include <limits.h>
+#include <ftw.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include "native_kat.h"
+
+#define BASE 0x8000000ull
+#define ORIGIN 0x1000000000ull
+
+static const rl_switch_module g_module = {
+    .name = "main",
+    .base = BASE,
+    .image = kat_image,
+    .image_size = sizeof kat_image,
+    .text_off = 0,
+    .text_size = 0x1000,
+    .ro_off = 0x1000,
+    .ro_size = 0x1000,
+    .data_off = 0x2000,
+    .data_size = 0x1000,
+    .bss_size = 0,
+};
+
+static const rl_switch_program g_program = {
+    .modules = &g_module,
+    .module_count = 1,
+    .entry = BASE,
+    .address_space_type = 3,
+    .main_prio = 44,
+    .main_core = 0,
+    .main_stack_size = 0x100000,
+    .program_id = 0x0100000000012346ull,
+};
+
+static char g_base[PATH_MAX];
+
+static int rm_cb(const char *path, const struct stat *st, int flag, struct FTW *ftw)
+{
+    (void)st;
+    (void)flag;
+    (void)ftw;
+    return remove(path);
+}
+
+static uint64_t frozen_clock(void) { return 123456789ull; }
+
+/** @brief Runs the KAT program natively in a child (with the guest clock frozen when frozen); output in out. */
+static int run_native(bool frozen, char *out, size_t n, int *status)
+{
+    int fds[2];
+    size_t used = 0;
+    const char *tmp = getenv("TMPDIR");
+    snprintf(g_base, sizeof g_base, "%s/relift-native-XXXXXX", tmp && *tmp ? tmp : "/tmp");
+    if (!mkdtemp(g_base) || pipe(fds) != 0)
+        return -1;
+    char sdmc[PATH_MAX + 8];
+    snprintf(sdmc, sizeof sdmc, "%s/sdmc", g_base);
+    setenv("RELIFT_SDMC", sdmc, 1);
+    fflush(NULL);
+    pid_t pid = fork();
+    if (pid == 0) {
+        close(fds[0]);
+        dup2(fds[1], 1);
+        dup2(fds[1], 2);
+        close(fds[1]);
+        if (rl_switch_set_native(kat_native, 1, ORIGIN) != 0)
+            _exit(90);
+        if (frozen)
+            rl_set_guest_clock(frozen_clock);
+        _exit(rl_switch_main(&g_program, 0, NULL));
+    }
+    close(fds[1]);
+    for (;;) {
+        ssize_t k = read(fds[0], out + used, n - 1 - used);
+        if (k <= 0)
+            break;
+        used += (size_t)k;
+    }
+    out[used] = 0;
+    close(fds[0]);
+    waitpid(pid, status, 0);
+    nftw(g_base, rm_cb, 8, FTW_DEPTH | FTW_PHYS);
+    return 0;
+}
+
+TEST(native_execution_is_offered_exactly_on_arm64_hosts_that_are_not_windows)
+{
+#if defined(__aarch64__) && !defined(_WIN32)
+    CHECK_EQ(rl_arm64_native_host(), 1);
+#else
+    CHECK_EQ(rl_arm64_native_host(), 0);
+    CHECK_EQ(rl_switch_set_native(kat_native, 1, ORIGIN), -1);
+#endif
+}
+
+TEST(native_kat_svc_tpidr_counters_ctr_fpcr_and_x18_across_a_trap)
+{
+    if (!rl_arm64_native_host())
+        return;
+    static char out[1 << 16];
+    int status = 0;
+    CHECK_EQ(run_native(false, out, sizeof out, &status), 0);
+    CHECK(WIFEXITED(status));
+    CHECK_EQ(WEXITSTATUS(status), 0);
+    CHECK(strstr(out, "runs natively at 0x1008000000") != NULL);
+    CHECK(strstr(out, "INFO native") != NULL);
+    CHECK(strstr(out, "INFO moved") != NULL);
+    CHECK(strstr(out, "PASS native") != NULL);
+    CHECK(strstr(out, "FAIL native") == NULL);
+}
+
+TEST(native_counter_reads_follow_the_guest_clock_so_a_stopped_clock_shows_no_tick)
+{
+    if (!rl_arm64_native_host())
+        return;
+    static char out[1 << 16];
+    int status = 0;
+    CHECK_EQ(run_native(true, out, sizeof out, &status), 0);
+    CHECK(WIFEXITED(status));
+    CHECK_EQ(WEXITSTATUS(status), 0);
+    CHECK(strstr(out, "INFO still") != NULL);
+    CHECK(strstr(out, "PASS native") != NULL);
+}
