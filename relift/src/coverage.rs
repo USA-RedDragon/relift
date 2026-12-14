@@ -31,11 +31,12 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use relift_analyze::{
-    Analysis, Insn, Progress, Source, Transfer, TransferKind, discover_with, slot_uses,
-    unresolved_transfers,
+    Analysis, EntryKind, Function, Insn, Progress, Source, Transfer, TransferKind, discover_with,
+    slot_uses, unresolved_transfers,
 };
 use relift_cpu_arm64::frontend::Arm64;
 use relift_guest::Frontend;
+use relift_ir::{Flow, Next};
 use relift_progress::{Line, Metrics, noun};
 use relift_switch::program::{self, Placed};
 
@@ -137,6 +138,20 @@ pub struct HintRow {
     pub lifted: bool,
 }
 
+/// One instruction that does not lift.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unlifted {
+    /// Its guest address.
+    pub addr: u64,
+    /// The raw instruction unit.
+    pub word: u64,
+    /// Why it does not lift.
+    pub message: String,
+    /// How discovery reached it, once per function holding it
+    /// ([`reached`]).
+    pub reached: Vec<String>,
+}
+
 /// What coverage found in one module.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModuleReport {
@@ -148,6 +163,8 @@ pub struct ModuleReport {
     pub functions: usize,
     /// The distinct instructions that do not lift.
     pub unlifted: usize,
+    /// The instructions that do not lift, by address.
+    pub failed: Vec<Unlifted>,
     /// The computed transfers the guest loader resolves through a slot.
     pub through_slots: usize,
     /// The unresolved transfers, by address.
@@ -176,17 +193,25 @@ pub fn report(
     preserved: &[relift_ir::Reg],
 ) -> ModuleReport {
     let addrs: BTreeSet<u64> = slots.keys().copied().collect();
-    let mut unlifted = BTreeSet::new();
+    let mut unlifted = BTreeMap::new();
     let mut seen = BTreeSet::new();
     let mut through_slots = 0;
     let mut unresolved = Vec::new();
     for f in analysis.functions.values() {
-        unlifted.extend(
-            f.insts
-                .iter()
-                .filter(|(_, i)| matches!(i, Insn::Failed(_)))
-                .map(|(&pc, _)| pc),
-        );
+        for (&pc, i) in &f.insts {
+            if let Insn::Failed(e) = i {
+                unlifted
+                    .entry(pc)
+                    .or_insert_with(|| Unlifted {
+                        addr: pc,
+                        word: e.insn,
+                        message: e.message.clone(),
+                        reached: Vec::new(),
+                    })
+                    .reached
+                    .push(reached(f, pc));
+            }
+        }
         let ts = unresolved_transfers(f, preserved);
         if ts.is_empty() {
             continue;
@@ -225,6 +250,7 @@ pub fn report(
         base: p.base,
         functions: analysis.functions.len(),
         unlifted: unlifted.len(),
+        failed: unlifted.into_values().collect(),
         through_slots,
         unresolved,
         hints: hints
@@ -236,6 +262,104 @@ pub fn report(
             })
             .collect(),
     }
+}
+
+/// How function `f` reaches its instruction at `pc`: `<entry>` then
+/// `=` and the entry's kind (`root`, `called`, `taken`) when `pc` is the
+/// entry, else `<` and each instruction that leads there, with the edge:
+/// `r` a call's return, `t` a jump table, `b` any other branch or fall
+/// through.
+pub fn reached(f: &Function, pc: u64) -> String {
+    if pc == f.entry {
+        let kind = match f.kind {
+            EntryKind::Root(r) => format!("{r:?}").to_lowercase(),
+            EntryKind::Called => "called".into(),
+            EntryKind::AddressTaken => "taken".into(),
+        };
+        return format!("{:#x}={kind}", f.entry);
+    }
+    let mut from = Vec::new();
+    for (&a, i) in &f.insts {
+        let Insn::Lifted(b) = i else {
+            continue;
+        };
+        let edge = match (b.exit.flow, b.exit.next) {
+            (Flow::Call { ret }, _) if ret == pc => Some('r'),
+            (Flow::Call { .. } | Flow::Return, _) => None,
+            (_, Next::Const(t)) if t == pc => Some('b'),
+            (
+                _,
+                Next::Select {
+                    taken, not_taken, ..
+                },
+            ) if taken == pc || not_taken == pc => Some('b'),
+            (_, Next::Dynamic(_)) if f.tables.get(&a).is_some_and(|t| t.contains(&pc)) => Some('t'),
+            _ => None,
+        };
+        if let Some(e) = edge.or_else(|| b.select_targets().contains(&pc).then_some('b')) {
+            from.push(format!("{a:#x}{e}"));
+        }
+    }
+    format!("{:#x}<{}", f.entry, from.join(","))
+}
+
+/// Adds to each instruction of `r` that is the entry of an
+/// address-taken function the functions of `analysis` whose code computes
+/// its address, as `by <entry>,...`; `takes` gives a function's code
+/// addresses ([`relift_analyze::address_taken`]).
+pub fn name_takers(
+    r: &mut ModuleReport,
+    analysis: &Analysis,
+    takes: &(dyn Fn(&Function) -> BTreeSet<u64> + Sync),
+) {
+    let wanted: BTreeSet<u64> = r
+        .failed
+        .iter()
+        .filter(|u| {
+            analysis
+                .functions
+                .get(&u.addr)
+                .is_some_and(|f| f.kind == EntryKind::AddressTaken)
+        })
+        .map(|u| u.addr)
+        .collect();
+    if wanted.is_empty() {
+        return;
+    }
+    let mut by: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
+    for f in analysis.functions.values() {
+        for a in takes(f).intersection(&wanted) {
+            by.entry(*a).or_default().push(f.entry);
+        }
+    }
+    for u in &mut r.failed {
+        if let Some(fs) = by.get(&u.addr) {
+            let list: Vec<String> = fs.iter().map(|e| format!("{e:#x}")).collect();
+            u.reached.push(format!("by {}", list.join(",")));
+        }
+    }
+}
+
+/// The instructions that do not lift, one line each as `relift build`
+/// writes them to `unlifted.txt` (module, address, raw word and reason),
+/// then how discovery reached it in each function holding it
+/// ([`reached`]), space-separated; the columns are tab-separated.
+pub fn unlifted_text(reports: &[ModuleReport]) -> String {
+    let mut s = String::new();
+    for r in reports {
+        for u in &r.failed {
+            let _ = writeln!(
+                s,
+                "{}\t{:#x}\t{:08x}\t{}\t{}",
+                r.name,
+                u.addr,
+                u.word,
+                u.message,
+                u.reached.join(" ")
+            );
+        }
+    }
+    s
 }
 
 /// The plain-text report: a summary table, then each module's sites and
@@ -366,7 +490,8 @@ pub fn json(reports: &[ModuleReport]) -> serde_json::Value {
 
 /// Runs `relift coverage` in the project in the working directory: the
 /// report for every module, or for the one named `only`, on standard
-/// output as text, or as JSON with `as_json`.
+/// output as text, or as JSON with `as_json`, or only the instructions that
+/// do not lift ([`unlifted_text`]) with `only_unlifted`.
 ///
 /// # Errors
 ///
@@ -375,6 +500,7 @@ pub fn json(reports: &[ModuleReport]) -> serde_json::Value {
 pub fn run(
     settings: &Settings,
     as_json: bool,
+    only_unlifted: bool,
     only: Option<&str>,
     ui: &mut Ui,
 ) -> Result<(), BoxError> {
@@ -432,7 +558,14 @@ pub fn run(
             .filter(|h: &&Hint| h.module == p.name)
             .map(|h| h.offset)
             .collect();
-        let r = report(p, &analysis, &slots, &exported, &mine, &preserved);
+        let mut r = report(p, &analysis, &slots, &exported, &mine, &preserved);
+        if only_unlifted {
+            let bookkeeping = cpu.bookkeeping();
+            let granule = cpu.granule();
+            name_takers(&mut r, &analysis, &|f| {
+                relift_analyze::address_taken(&module, granule, f, &bookkeeping)
+            });
+        }
         ui.done(
             row,
             Line::new().text(format!(
@@ -443,7 +576,9 @@ pub fn run(
         );
         reports.push(r);
     }
-    if as_json {
+    if only_unlifted {
+        print!("{}", unlifted_text(&reports));
+    } else if as_json {
         println!("{}", serde_json::to_string_pretty(&json(&reports))?);
     } else {
         print!("{}", text(&reports));
@@ -497,6 +632,7 @@ mod tests {
             base: 0x800_0000,
             functions: 3,
             unlifted: 1,
+            failed: Vec::new(),
             through_slots: 2,
             unresolved: vec![
                 Site {
@@ -543,6 +679,21 @@ mod tests {
                 "main: 1 hint",
                 "  0x8000030  main+0x30  lifted",
             ]
+        );
+    }
+
+    #[test]
+    fn the_unlifted_list_has_the_build_format() {
+        let mut r = sample();
+        r.failed = vec![Unlifted {
+            addr: 0x800_0018,
+            word: 0x3298,
+            message: "UDF_only_perm_undef has no lifter".into(),
+            reached: vec!["0x8000000<0x8000014r".into(), "0x8000018=taken".into()],
+        }];
+        assert_eq!(
+            unlifted_text(&[r]),
+            "main\t0x8000018\t00003298\tUDF_only_perm_undef has no lifter\t0x8000000<0x8000014r 0x8000018=taken\n"
         );
     }
 
