@@ -1714,23 +1714,30 @@ int nvn_draw_fixed_state(replay *r, pipe_key *k)
     if (!k->rasterizer_discard && !line_width_supported(st->line_width) && may_draw_lines(st, k))
         return nvn_vk_stop(r, "line width %g is not representable on this host (wideLines %u, range %g..%g, step %g)",
                            st->line_width, (unsigned)g.wide_lines, g.line_min, g.line_max, g.line_step);
-    k->conservative_raster = st->conservative_raster && g.conservative_raster;
-    if (st->conservative_raster && !nvn_conservative_control_is_post_snap(st->conservative_control))
-        return nvn_vk_stop(r, "conservative raster control 0x%x, which programs pre-snap rasterization: the host has "
-                           "only post-snap conservative rasterization", st->conservative_control);
+    k->conservative_raster = st->conservative_raster && !k->rasterizer_discard;
+    k->conservative_dilate = 0;
     if (k->conservative_raster) {
-        uint32_t most = (uint32_t)(g.conservative_extra_max * 4.0f);
+        if (!nvn_conservative_control_is_post_snap(st->conservative_control))
+            return nvn_vk_stop(r, "conservative raster control 0x%x needs pre-snap coverage", st->conservative_control);
+        if (!g.conservative_raster)
+            return nvn_vk_stop(r, "conservative coverage requires VK_EXT_conservative_rasterization");
+        /* NV_conservative_raster and NV_conservative_raster_pre_snap_triangles: post-snap coverage includes
+         * edge contact, but never a zero-area triangle. The EXT overestimate must not enlarge that footprint. */
+        if (g.conservative_base != 0 || k->polygon != VK_POLYGON_MODE_FILL)
+            return nvn_vk_stop(r, "conservative post-snap coverage with host overestimation %g and polygon mode %u",
+                               g.conservative_base, k->polygon);
+        bool lines = may_draw_lines(st, k);
+        bool points = k->topology == VK_PRIMITIVE_TOPOLOGY_POINT_LIST || st->code[2] || k->mesh_mode == 1;
+        bool triangles = (!points && !lines) || st->code[2] || k->mesh_mode == 1;
+        if ((points || lines) && !g.conservative_points_lines)
+            return nvn_vk_stop(r, "the host cannot rasterize points or lines conservatively");
+        if ((triangles && g.conservative_degenerate_triangles) || (lines && g.conservative_degenerate_lines))
+            return nvn_vk_stop(r, "host conservative rasterization covers degenerate primitives in post-snap mode");
+        float extra = 0.25f * (float)st->conservative_dilate;
+        if (extra > g.conservative_extra_max || (g.conservative_step > 0 && fmodf(extra, g.conservative_step) != 0))
+            return nvn_vk_stop(r, "conservative dilation %g is not representable (host maximum %g, step %g)",
+                               extra, g.conservative_extra_max, g.conservative_step);
         k->conservative_dilate = st->conservative_dilate;
-        if (k->conservative_dilate > most) {
-            k->conservative_dilate = most;
-            if (!g.dilate_warned) {
-                g.dilate_warned = true;
-                rl_log(RL_LOG_WARN, "nvn",
-                       "conservative raster dilate of %u quarter pixels is past what the host device allows "
-                       "(%u): the largest it allows is used",
-                       st->conservative_dilate, most);
-            }
-        }
     }
     k->sample_mask = st->sample_mask & ((1u << positions) - 1u);
     k->viewport_swizzle = st->viewport_swizzle[0];
@@ -7578,13 +7585,6 @@ int nvn_draw_cmd(replay *r, const nvn_cmd *e)
         return RL_OK;
     case NVN_CMD_SET_CONSERVATIVE_RASTER_ENABLE:
         st->conservative_raster = (e->x[1] & 0xff) != 0;
-        if (st->conservative_raster && !g.conservative_raster)
-            nvn_stats_mark(NVN_STATS_PARTIAL);
-        if (st->conservative_raster && !g.conservative_raster && !g.conservative_warned) {
-            g.conservative_warned = true;
-            rl_log(RL_LOG_WARN, "nvn", "conservative rasterization is requested and the host device has no VK_EXT_conservative_rasterization: "
-                   "primitives are rasterized normally");
-        }
         return RL_OK;
     case NVN_CMD_SET_CONSERVATIVE_RASTER_DILATE: {
         float v;

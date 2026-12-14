@@ -11,6 +11,7 @@
 #include "nvn/nvn_pipe.h"
 #include "tc.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -98,10 +99,11 @@ static const uint32_t white_frag_spv[] = {
  * @brief The rectangle pipeline into an RGBA8 color and a D32F depth target, made once: depth test less with writes,
  * and color = k * 1 + (1 - k) * color with k the blend constant, so the result depends on the draws' order.
  */
-static VkPipeline rectz_pipe(VkPipelineLayout *layout, bool lines)
+static VkPipeline rectz_pipe(VkPipelineLayout *layout, bool lines, int quarters)
 {
-    static VkPipeline pipes[2];
-    VkPipeline p = pipes[lines];
+    static VkPipeline pipes[6];
+    int slot = quarters < 0 ? (int)lines : 2 + quarters;
+    VkPipeline p = pipes[slot];
     static VkPipelineLayout pl;
     *layout = pl;
     if (p)
@@ -131,6 +133,15 @@ static VkPipeline rectz_pipe(VkPipelineLayout *layout, bool lines)
                                              .viewportCount = 1, .scissorCount = 1 };
     VkPipelineRasterizationStateCreateInfo rs = { .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
                                                   .polygonMode = VK_POLYGON_MODE_FILL, .lineWidth = 1.0f };
+    struct {
+        VkStructureType sType;
+        const void *pNext;
+        VkFlags flags;
+        int mode;
+        float extra;
+    } conservative = { (VkStructureType)1000101001, NULL, 0, 1, 0.25f * quarters };
+    if (quarters >= 0)
+        rs.pNext = &conservative;
     VkPipelineMultisampleStateCreateInfo ms = { .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
                                                 .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT };
     VkPipelineDepthStencilStateCreateInfo dss = { .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
@@ -165,7 +176,7 @@ static VkPipeline rectz_pipe(VkPipelineLayout *layout, bool lines)
     VK(vkDestroyShaderModule)(g.dev, fm, NULL);
     if (vr != VK_SUCCESS)
         return NULL;
-    pipes[lines] = p = np;
+    pipes[slot] = p = np;
     *layout = pl;
     return p;
 }
@@ -174,7 +185,7 @@ static VkPipeline rectz_pipe(VkPipelineLayout *layout, bool lines)
 static bool rectz(replay *r, uint32_t x, uint32_t y, uint32_t w, uint32_t h, float z, float k)
 {
     VkPipelineLayout pl;
-    VkPipeline p = rectz_pipe(&pl, false);
+    VkPipeline p = rectz_pipe(&pl, false, -1);
     VkRect2D area;
     if (!p || nvn_counters_prepare(r) != RL_OK || !nvn_vk_begin_rendering(r, &area))
         return false;
@@ -401,7 +412,7 @@ TEST(nvn_zcull_zf32_compression_preserves_depth_and_samples)
 static void line_masks(replay *r, bool native, uint8_t masks[24][32][4])
 {
     VkPipelineLayout pl;
-    VkPipeline pipe = rectz_pipe(&pl, true);
+    VkPipeline pipe = rectz_pipe(&pl, true, -1);
     CHECK(pipe);
     VkRect2D area;
     CHECK(nvn_vk_begin(r));
@@ -443,11 +454,8 @@ static void line_masks(replay *r, bool native, uint8_t masks[24][32][4])
     free(px);
 }
 
-TEST(nvn_wide_lines_match_native_masks_and_reset_without_rebinding)
+static void mask_target(rl_ctx *c, replay *out)
 {
-    rl_ctx *c = t_boot(NULL);
-    if (!nvn_vk_ready() || !g.wide_lines || g.line_max < 4)
-        return;
     uint64_t heap = t_heap(c, 0x200000);
     uint64_t hp = hos.vm.host_page;
     uint64_t tat = (heap + 0x20000 + hp - 1) / hp * hp, pool = heap + 0x100, tex = heap + 0x800, dtex = heap + 0x900;
@@ -476,6 +484,17 @@ TEST(nvn_wide_lines_match_native_masks_and_reset_without_rebinding)
     st.ncolor = 1;
     st.color[0] = (rt){ .v = v, .layers = 1, .view = v->view, .format = v->format };
     st.depth = (rt){ .v = dv, .layers = 1, .view = dv->view, .format = dv->format };
+    *out = r;
+}
+
+TEST(nvn_wide_lines_match_native_masks_and_reset_without_rebinding)
+{
+    rl_ctx *c = t_boot(NULL);
+    if (!nvn_vk_ready() || !g.wide_lines || g.line_max < 4)
+        return;
+    replay r = { 0 };
+    mask_target(c, &r);
+    CHECK(r.st);
     uint8_t expected[24][32][4], actual[24][32][4];
     line_masks(&r, true, expected);
     line_masks(&r, false, actual);
@@ -487,5 +506,57 @@ TEST(nvn_wide_lines_match_native_masks_and_reset_without_rebinding)
                 n[x / 8] += actual[row * 8 + y][x][0] != 0;
         CHECK(n[0] && n[0] < n[1] && n[1] < n[2]);
         CHECK_EQ(n[0], n[3]);
+    }
+}
+TEST(nvn_conservative_masks_include_edge_contact_but_not_degenerates)
+{
+    rl_ctx *c = t_boot(NULL);
+    if (!nvn_vk_ready() || !g.conservative_raster || g.conservative_base || g.conservative_degenerate_triangles)
+        return;
+    replay r = { 0 };
+    mask_target(c, &r);
+    CHECK(r.st);
+    r.st->conservative_raster = true;
+    for (unsigned q = 0; q <= 3; q++) {
+        float extra = q * 0.25f;
+        if (extra > g.conservative_extra_max || (g.conservative_step && fmodf(extra, g.conservative_step)))
+            continue;
+        r.st->conservative_dilate = q;
+        nvn_pipe_key key = { .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST };
+        CHECK_EQ(nvn_draw_fixed_state(&r, &key), RL_OK);
+        CHECK(key.conservative_raster);
+        VkPipelineLayout pl;
+        VkPipeline pipe = rectz_pipe(&pl, false, (int)key.conservative_dilate);
+        CHECK(pipe);
+        VkRect2D area;
+        CHECK(nvn_vk_begin(&r));
+        CHECK(nvn_vk_begin_rendering(&r, &area));
+        VkClearAttachment ca[] = { { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT },
+                                   { .aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT, .clearValue.depthStencil = { 1, 0 } } };
+        VkClearRect cr = { .rect = area, .layerCount = 1 };
+        VK(vkCmdClearAttachments)(g.cb, 2, ca, 1, &cr);
+        nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pipe);
+        float bc[] = { 1, 1, 1, 1 };
+        VK(vkCmdSetBlendConstants)(g.cb, bc);
+        for (int row = 0; row < 3; row++) {
+            VkViewport vp = { 0, row * 8, 8, 8, 0, 1 };
+            VkRect2D sc = { { 0, row * 8 }, { 8, 8 } };
+            VK(vkCmdSetViewport)(g.cb, 0, 1, &vp);
+            VK(vkCmdSetScissor)(g.cb, 0, 1, &sc);
+            /* A 1/8 pixel sliver just touching column 2 after dilation, one just beyond it, then zero area. */
+            float x = (3 + extra + (row == 1 ? 0.125f : 0)) / 4 - 1;
+            float pc[] = { x, -0.75f, x + (row == 2 ? 0 : 0.03125f), 0.75f, 0.5f };
+            nvn_cmd_push(pl, VK_SHADER_STAGE_VERTEX_BIT, sizeof pc, pc);
+            VK(vkCmdDraw)(g.cb, 6, 1, 0, 0);
+        }
+        CHECK(nvn_vk_flush(&r));
+        CHECK(nvn_vk_settle());
+        uint8_t *px = nvn_vk_read_rgba8(&r, r.st->color[0].v);
+        CHECK(px);
+        CHECK_EQ(px[(3 * 32 + 2) * 4], 255);
+        CHECK_EQ(px[(11 * 32 + 2) * 4], 0);
+        CHECK_EQ(px[(11 * 32 + 3) * 4], 255);
+        CHECK_EQ(px[(19 * 32 + 3) * 4], 0);
+        free(px);
     }
 }

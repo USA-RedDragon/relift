@@ -371,7 +371,7 @@ typedef struct nvn_vkdev {
     /** @brief The device has the depth bounds test (depthBounds). */
     bool depth_bounds;
     /** @brief VK_EXT_conservative_rasterization is on: nvnCommandBufferSetConservativeRasterEnable is honored. */
-    bool conservative_raster, conservative_warned;
+    bool conservative_raster;
     /**
      * @brief The host rasterizes multisample draws at Vulkan's standard sample positions. NVN's defaults are those
      * same positions for 2, 4, 8 and 16 samples: the driver's BindMultisampleState writes them, in 1/16 pixel, to
@@ -409,9 +409,9 @@ typedef struct nvn_vkdev {
      * timestamp follows the draws recorded before it.
      */
     bool immediate;
-    /** @brief The largest extra overestimation (pixels) of VK_EXT_conservative_rasterization, and whether a dilate past it was warned of. */
-    float conservative_extra_max;
-    bool dilate_warned;
+    /** @brief Conservative rasterization footprint and post-snap compatibility, in pixels. */
+    float conservative_base, conservative_extra_max, conservative_step;
+    bool conservative_points_lines, conservative_degenerate_triangles, conservative_degenerate_lines;
     /** @brief VK_NV_viewport_swizzle is on; whether a swizzle without it was warned of. */
     bool viewport_swizzle, swizzle_warned;
     /** @brief VK_EXT_provoking_vertex is on with provokingVertexLast; whether the last-vertex mode without it was warned of. */
