@@ -1354,7 +1354,6 @@ dependencies = [
 name = "relift-cpu-arm64"
 version = "0.1.0"
 dependencies = [
- "relift-cache",
  "relift-guest",
  "relift-ir",
  "relift-native",

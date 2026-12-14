@@ -475,3 +475,113 @@ TEST(native_entry_sites_run_the_host_call_table_in_both_modes_and_refuse_an_inva
     CHECK(WIFEXITED(st) ? WEXITSTATUS(st) != 43 : 1);
     CHECK_EQ(rl_arm64_native_set_hooks(NULL, 0), 0);
 }
+
+/* Stage 6 integration: the real patched entry island, driven by a guest that calls the patched function (HOOK_TEXT in
+ * relift-cpu-arm64's native tests). Entry hook: displaced word once, F+4 once, x30 return; replacement: F never runs. */
+static uint64_t hook_say(rl_ctx *c, uint8_t *mem, void *user)
+{
+    (void)mem;
+    (void)user;
+    char b[64];
+    int n = snprintf(b, sizeof b, "HOOK called x0=%llu x1=%llu\n", (unsigned long long)c->x[0],
+                     (unsigned long long)c->x[1]);
+    if (write(1, b, (size_t)n) < 0)
+        return 0;
+    return c->x[0] + c->x[1];
+}
+
+static int run_hook_program(const uint8_t *image, size_t size, const rl_switch_native_module *nat, bool replace,
+                            char *out, size_t n, int *status)
+{
+    rl_switch_module m = {.name = "main", .base = BASE, .image = image, .image_size = size, .text_size = 0x1000,
+                          .ro_off = 0x1000, .ro_size = 0x1000, .data_off = 0x2000, .data_size = 0x1000};
+    rl_switch_program p = {.modules = &m, .module_count = 1, .entry = BASE, .address_space_type = 3, .main_prio = 44,
+                           .main_stack_size = 0x100000, .program_id = 0x0100000000012350ull + (replace ? 1 : 0)};
+    static rl_arm64_native_hook tab[1];
+    tab[0] = (rl_arm64_native_hook){hook_say, NULL, replace ? 1 : 0};
+    g_run_hooks = tab;
+    g_run_nhooks = 1;
+    int r = run_program_native(&p, nat, false, 60, out, n, status);
+    g_run_hooks = NULL;
+    g_run_nhooks = 0;
+    return r;
+}
+
+static size_t count_of(const char *s, const char *needle)
+{
+    size_t k = 0;
+    for (const char *p = s; (p = strstr(p, needle)) != NULL; p += strlen(needle))
+        k++;
+    return k;
+}
+
+TEST(native_patched_entry_island_runs_an_entry_hook_displaced_word_once_then_f_plus_4_and_returns_to_x30)
+{
+    if (!rl_arm64_native_host())
+        return;
+    static char out[1 << 16];
+    int status = 0;
+    CHECK_EQ(run_hook_program(hooke_image, sizeof hooke_image, hooke_native, false, out, sizeof out, &status), 0);
+    CHECK(WIFEXITED(status));
+    CHECK_EQ(count_of(out, "HOOK called x0=5 x1=6"), 1);
+    CHECK(strstr(out, "PASS hook") != NULL); /* x20 == 1 (displaced add once), x22 == 2 (F+4 once), x0 == 5, back after bl */
+    CHECK(strstr(out, "FAIL hook") == NULL);
+    CHECK_EQ(WEXITSTATUS(status), 0);
+}
+
+TEST(native_patched_entry_island_runs_a_replacement_hook_and_returns_to_x30_without_running_f)
+{
+    if (!rl_arm64_native_host())
+        return;
+    static char out[1 << 16];
+    int status = 0;
+    CHECK_EQ(run_hook_program(hookr_image, sizeof hookr_image, hookr_native, true, out, sizeof out, &status), 0);
+    CHECK(WIFEXITED(status));
+    CHECK_EQ(count_of(out, "HOOK called x0=5 x1=6"), 1);
+    CHECK(strstr(out, "PASS hook") != NULL); /* x0 == 11, x20 == x22 == 0, back after bl */
+    CHECK(strstr(out, "FAIL hook") == NULL);
+    CHECK_EQ(WEXITSTATUS(status), 0);
+}
+
+/* A child that has an entry site of the table slot 0 trap: true when no hook ran (fatal, or the guest does not resume). */
+static int entry_trap_is_refused(void)
+{
+    pid_t pid = fork();
+    if (pid == 0) {
+        rl_arm64_native_site site = {RL_NATIVE_ENTRY, 0, 0x100, 0x1000};
+        static _Alignas(64) char nt[4096];
+        static rl_ctx c;
+        if (rl_arm64_native_add_sites(&site, 1, 0) != 0)
+            _exit(44);
+        _exit(rl_arm64_native_trap_site(&c, 0x1000, nt) == 0 ? 42 : 43);
+    }
+    int st = 0;
+    return waitpid(pid, &st, 0) == pid && !(WIFEXITED(st) && WEXITSTATUS(st) == 43);
+}
+
+TEST(native_loader_validates_the_entry_hook_table_and_rejects_an_absent_or_short_one)
+{
+    if (!rl_arm64_native_host())
+        return;
+    rl_arm64_native_hook ok[1] = {{hook_say, NULL, 0}};
+    rl_arm64_native_hook nofn[1] = {{NULL, NULL, 0}};
+    CHECK_EQ(rl_switch_set_native(hooke_native, 1, ORIGIN, NULL, 0), -1); /* entry sites, no table */
+    CHECK_EQ(rl_switch_set_native(hooke_native, 1, ORIGIN, ok, 0), -1);
+    CHECK_EQ(rl_switch_set_native(hooke_native, 1, ORIGIN, NULL, 1), -1);
+    CHECK_EQ(rl_switch_set_native(hooke_native, 1, ORIGIN, nofn, 1), -1); /* NULL fn */
+    CHECK_EQ(rl_switch_set_native(hooke_native, 1, ORIGIN, ok, 1), 0);
+    CHECK_EQ(rl_switch_set_native(NULL, 0, 0, NULL, 0), -1);
+}
+
+TEST(native_loader_leaves_no_stale_hook_after_a_new_or_failed_set_native)
+{
+    if (!rl_arm64_native_host())
+        return;
+    rl_arm64_native_hook ok[1] = {{hook_add, NULL, 1}};
+    CHECK_EQ(rl_switch_set_native(hooke_native, 1, ORIGIN, ok, 1), 0);
+    CHECK_EQ(rl_switch_set_native(kat_native, 1, ORIGIN, NULL, 0), 0); /* no entry sites: no table, old one gone */
+    CHECK(entry_trap_is_refused());
+    CHECK_EQ(rl_switch_set_native(hooke_native, 1, ORIGIN, ok, 1), 0);
+    CHECK_EQ(rl_switch_set_native(hooke_native, 1, ORIGIN, NULL, 0), -1); /* failed set also clears */
+    CHECK(entry_trap_is_refused());
+}

@@ -16,9 +16,6 @@ relift-ir = { workspace = true }
 relift-native = { workspace = true }
 relift-rtables = { workspace = true }
 
-[dev-dependencies]
-relift-cache = { workspace = true }
-
 [lints]
 workspace = true
 
