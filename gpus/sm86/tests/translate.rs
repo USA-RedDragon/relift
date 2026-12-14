@@ -3,7 +3,9 @@ mod common;
 use common::{translate, translate_with};
 use relift_gpu_nv::program::{Program, Stage};
 use relift_gpu_nv::translate::pseudo::{IPA_MUL, IPA_SAT};
-use relift_gpu_nv::translate::{A2C_SPEC, ALPHA_FUNC_SPEC, HostProfile, Interp, Kind, Options};
+use relift_gpu_nv::translate::{
+    A2C_FULL, A2C_SPEC, ALPHA_FUNC_SPEC, HostProfile, Interp, Kind, Options,
+};
 use relift_gpu_nv::{Inst, Operand, RegMods};
 
 fn word(op: u32, form: u32, fields: &[(u32, u32, u64)]) -> [u8; 16] {
@@ -1925,6 +1927,60 @@ fn fragment_alpha_to_coverage_stores_the_mask_only_when_set() {
         sample_mask_stores_are_conditional(&s.spirv),
         "a store to gl_SampleMask outside a branch on the alpha to coverage constant: the 3090 draws nothing for a program that stores the mask"
     );
+}
+
+/// Whether `words` selects every sample's bit (all ones) for the mask it
+/// stores when the [`A2C_SPEC`] constant is [`A2C_FULL`].
+fn full_constant_selects_all_samples(words: &[u32]) -> bool {
+    let insts = || {
+        let mut k = 5;
+        std::iter::from_fn(move || {
+            (k < words.len()).then(|| {
+                let n = ((words[k] >> 16) as usize).max(1);
+                let i = &words[k..(k + n).min(words.len())];
+                k += n;
+                i
+            })
+        })
+    };
+    // OpDecorate <id> SpecId A2C_SPEC
+    let spec = insts()
+        .find(|i| i[0] & 0xffff == 71 && i.len() >= 4 && i[2] == 1 && i[3] == A2C_SPEC)
+        .map(|i| i[1]);
+    // OpConstant <u32> <id> 0xffffffff
+    let ones: Vec<u32> = insts()
+        .filter(|i| i[0] & 0xffff == 43 && i.len() == 4 && i[3] == u32::MAX)
+        .map(|i| i[2])
+        .collect();
+    // OpSpecConstantOp <bool> <id> IEqual <spec> <A2C_FULL> (either order)
+    let full: Vec<u32> = insts()
+        .filter(|i| i[0] & 0xffff == 52 && i.len() == 6 && i[3] == 170)
+        .filter(|i| {
+            (Some(i[4]) == spec && ones.contains(&i[5]))
+                || (Some(i[5]) == spec && ones.contains(&i[4]))
+        })
+        .map(|i| i[2])
+        .collect();
+    // OpSelect <u32> <id> <full> <all ones> <mask>
+    insts().any(|i| {
+        i[0] & 0xffff == 169 && i.len() == 6 && full.contains(&i[3]) && ones.contains(&i[4])
+    })
+}
+
+#[test]
+fn fragment_alpha_to_coverage_full_constant_stores_every_sample() {
+    assert_eq!(A2C_FULL, u32::MAX);
+    let p = relift_gpu_sm86::program::parse(&flat_alpha_fragment());
+    let lavapipe = Options {
+        host: HostProfile::lavapipe(),
+        ..Options::default()
+    };
+    let s = translate_with(&p, &lavapipe).unwrap_or_else(|e| panic!("{e}"));
+    assert!(
+        full_constant_selects_all_samples(&s.spirv),
+        "with A2C_SPEC = A2C_FULL the program must store all ones to gl_SampleMask: an unwritten declared mask is undefined (RADV drops every sample)"
+    );
+    assert!(sample_mask_stores_are_conditional(&s.spirv));
 }
 
 /// How many loads `words` makes from the `gl_SampleMask` output.

@@ -12,6 +12,23 @@
 #define ALPHA_FUNC_SPEC 0x400u
 /** @brief The specialization constant id of a fragment program's own alpha to coverage, its samples (the translator's A2C_SPEC). */
 #define A2C_SPEC 0x401u
+/** @brief The A2C_SPEC value that has the program store every sample's bit (the translator's A2C_FULL). */
+#define NVN_A2C_FULL 0xffffffffu
+
+/**
+ * @brief The A2C_SPEC value of a draw of a program that computes alpha to coverage itself, from the draw's alpha to
+ * coverage (nvn_pipe_key.alpha_to_coverage, 0 when off) and whether the host's own is the console's for it
+ * (nvn_a2c_native, where the program leaves the mask alone: 0). The program declares gl_SampleMask, which Vulkan leaves
+ * undefined in an invocation that does not store it, and RADV then drops every sample of some programs (Scarlet's
+ * deferred lighting: a grey world), so a draw without alpha to coverage stores all ones (NVN_A2C_FULL), the
+ * rasterizer's own coverage.
+ */
+static inline uint32_t nvn_a2c_spec_value(uint32_t a2c, bool native)
+{
+    if (a2c)
+        return native ? 0 : a2c;
+    return NVN_A2C_FULL;
+}
 /** @brief The specialization constant id of a Switch 1 program's SR_Y_DIRECTION, the bits of 1.0 or -1.0 (the translator's Y_DIRECTION_SPEC). */
 #define Y_DIRECTION_SPEC 0x402u
 /** @brief The first specialization constant id of a fetch's texture kind (the translator's TEXTURE_FETCH_KIND_SPEC). */

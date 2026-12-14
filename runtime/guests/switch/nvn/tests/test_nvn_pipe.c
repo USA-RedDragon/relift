@@ -254,6 +254,19 @@ TEST(nvn_depth24_stencil8_takes_d32_where_the_device_has_no_d24s8)
     CHECK_EQ(nvn_vk_depth24_pick(VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT), VK_FORMAT_D32_SFLOAT_S8_UINT);
 }
 
+/**
+ * A fragment program that computes alpha to coverage declares gl_SampleMask, which Vulkan leaves undefined where it is
+ * not stored: on RADV Scarlet's deferred lighting drew no sample (a grey world). A draw without alpha to coverage
+ * stores all ones on every host.
+ */
+TEST(nvn_a2c_spec_stores_the_full_mask_without_alpha_to_coverage)
+{
+    CHECK_EQ(nvn_a2c_spec_value(0, false), NVN_A2C_FULL);
+    CHECK_EQ(nvn_a2c_spec_value(4 | NVN_A2C_DITHER, false), 4u | NVN_A2C_DITHER);
+    CHECK_EQ(nvn_a2c_spec_value(4 | NVN_A2C_DITHER, true), 0u);
+    CHECK_EQ(nvn_a2c_spec_value(16, false), 16u);
+}
+
 TEST(nvn_spec_sort_orders_by_id_and_repacks_the_data)
 {
     VkSpecializationMapEntry map[4] = { { 9, 0, 4 }, { 2, 4, 4 }, { 9, 8, 4 }, { 5, 12, 4 } };
