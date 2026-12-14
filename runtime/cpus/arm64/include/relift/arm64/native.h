@@ -64,7 +64,7 @@ typedef struct rl_arm64_native_site {
 typedef struct rl_arm64_native_slots {
     /** @brief Host address of rl_arm64_native_trap. */
     uint64_t trap;
-    /** @brief Offset from the host thread pointer (TPIDRRO_EL0 masked on Apple, TPIDR_EL0 elsewhere) to the thread's slot; zero selects the native register trap. */
+    /** @brief Offset from the host thread pointer (TPIDR_EL0) to the thread's slot; zero selects the native register trap. */
     int64_t tp_off;
 } rl_arm64_native_slots;
 
@@ -75,6 +75,10 @@ typedef struct rl_arm64_native_slots {
 RL_RUNTIME_API int rl_arm64_native_add_sites(const rl_arm64_native_site *sites, uint32_t count, uint64_t base);
 /** @brief Sets the host call table RL_NATIVE_ENTRY sites index (copied). Returns 0, or -1 when out of memory. */
 RL_RUNTIME_API int rl_arm64_native_set_hooks(const rl_arm64_native_hook *hooks, uint32_t count);
+/** @brief Static file-backed host-call island: 1024 four-byte entries, with the trap pointer on the following page. */
+#define RL_NATIVE_BANK_SIZE 0x4000u
+/** @brief Register the entries for a host-call island at base. The entries live for the run. Returns its RX image or NULL. */
+RL_RUNTIME_API const void *rl_arm64_native_bank(uint64_t base, const rl_fn_entry *entries, uint32_t count);
 /** @brief Sets the guest address of the exit stub, the return address a host entry hands the guest. */
 RL_RUNTIME_API void rl_arm64_native_set_exit(uint64_t addr);
 /**

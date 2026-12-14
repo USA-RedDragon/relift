@@ -10,6 +10,9 @@
 #include <relift/arm64/native.h>
 #include <relift/mods.h>
 
+/** @brief Map an executable native thunk for each host entry, four bytes apart, advancing code_free. Zero on failure. */
+RL_RUNTIME_API uint64_t rl_switch_native_bank(uint64_t *code_free, const rl_fn_entry *entries, uint32_t count);
+
 /** @brief One NSO module as relift lifted it. All offsets are from base. */
 typedef struct rl_switch_module {
     /** @brief Module name for reports. */

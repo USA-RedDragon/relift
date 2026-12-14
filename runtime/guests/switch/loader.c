@@ -144,6 +144,21 @@ static int map_segment(const rl_switch_module *m, const char *what, uint64_t off
     return 0;
 }
 
+uint64_t rl_switch_native_bank(uint64_t *code_free, const rl_fn_entry *entries, uint32_t count)
+{
+    uint64_t base = (*code_free + RL_NATIVE_BANK_SIZE - 1) & ~(uint64_t)(RL_NATIVE_BANK_SIZE - 1);
+    rl_arm64_native_slots slots;
+    const void *image = rl_arm64_native_bank(base, entries, count);
+    if (!image || rl_arm64_native_slots_fill(&slots) != 0 ||
+        rl_hos_map_segment(base, RL_NATIVE_BANK_SIZE, HOS_PERM_RX, MS_INACCESSIBLE) != KR_SUCCESS ||
+        rl_hos_map_segment(base + RL_NATIVE_BANK_SIZE, RL_NATIVE_BANK_SIZE, HOS_PERM_R, MS_INACCESSIBLE) != KR_SUCCESS ||
+        rl_vm_map_host_file(&hos.vm, base, image, RL_NATIVE_BANK_SIZE, NULL, 0) != 0)
+        return 0;
+    rl_vm_kernel_write(&hos.vm, base + RL_NATIVE_BANK_SIZE, &slots, sizeof slots);
+    *code_free = base + 2 * RL_NATIVE_BANK_SIZE;
+    return base;
+}
+
 static int load_module(const rl_switch_module *m, bool native)
 {
     if (map_segment(m, "text", m->text_off, m->text_size, HOS_PERM_RX, MS_CODE_STATIC) != 0 ||
@@ -332,7 +347,7 @@ static uint64_t hook_import(const char *name)
 }
 
 /** @brief Tells the hooks the module's definitions and replaces those they name; returns the number replaced or -1. */
-static int replace_exports(const rl_switch_module *m, const dyn_info *d)
+static int replace_exports(const rl_switch_module *m, const dyn_info *d, uint64_t *code_free)
 {
     rl_fn_entry *e = NULL;
     uint32_t n = 0;
@@ -368,6 +383,25 @@ static int replace_exports(const rl_switch_module *m, const dyn_info *d)
         .name = m->name,
         .flags = RL_UNIT_HOST,
     };
+    if (g_native) {
+        /* Native calls do not consult dispatch. Give rtld the addresses of
+         * executable thunks before it binds the importing modules' PLTs. */
+        uint64_t bank = rl_switch_native_bank(code_free, e, n);
+        if (!bank)
+            return -1;
+        uint32_t next = 0;
+        for (uint64_t i = 1; i < d->nsyms && next < n; ++i) {
+            uint16_t shndx;
+            uint64_t value;
+            const char *name = sym_of(m, d, i, &shndx, &value);
+            if (!name || !shndx || m->base + value != e[next].guest_addr || hook_replace(name) != e[next].fn)
+                continue;
+            uint64_t target = bank + 4u * next++ - m->base;
+            rl_vm_kernel_write(&hos.vm, m->base + d->symtab + i * SYM_SIZE + 8, &target, 8);
+        }
+        if (next != n)
+            return -1;
+    }
     const rl_unit *list[1] = { u };
     return rl_units_register(list, 1) == 0 ? (int)n : -1;
 }
@@ -441,13 +475,13 @@ static int resolve_imports(const rl_switch_program *p, const rl_switch_module *m
     return n;
 }
 
-static int link_module(const rl_switch_program *p, uint32_t i)
+static int link_module(const rl_switch_program *p, uint32_t i, uint64_t *code_free)
 {
     const rl_switch_module *m = &p->modules[i];
     dyn_info d;
     if (!g_nhooks || !dyn_of(m, &d))
         return 0;
-    int replaced = replace_exports(m, &d);
+    int replaced = replace_exports(m, &d, code_free);
     if (replaced < 0) {
         rl_log(RL_LOG_ERROR, "loader", "module %s: replacing its functions failed", m->name);
         return -1;
@@ -666,7 +700,7 @@ static int run_program(void *arg)
                    anon);
     }
     for (uint32_t i = 0; i < p->module_count; i++)
-        if (link_module(p, i) != 0)
+        if (link_module(p, i, &code_free) != 0)
             return 1;
     attach_mods(p);
     report_program(p);
