@@ -1927,6 +1927,54 @@ fn fragment_alpha_to_coverage_stores_the_mask_only_when_set() {
     );
 }
 
+/// How many loads `words` makes from the `gl_SampleMask` output.
+fn sample_mask_loads(words: &[u32]) -> usize {
+    let mut var = None;
+    let mut k = 5;
+    while k < words.len() {
+        let n = (words[k] >> 16) as usize;
+        if words[k] & 0xffff == 71 && n >= 4 && words[k + 2] == 11 && words[k + 3] == 20 {
+            var = Some(words[k + 1]);
+        }
+        k += n.max(1);
+    }
+    let Some(var) = var else { return 0 };
+    let (mut pointers, mut loads) = (vec![var], 0);
+    let mut k = 5;
+    while k < words.len() {
+        let (op, n) = (words[k] & 0xffff, (words[k] >> 16) as usize);
+        if op == 65 && words[k + 3] == var {
+            pointers.push(words[k + 2]);
+        }
+        if op == 61 && pointers.contains(&words[k + 3]) {
+            loads += 1;
+        }
+        k += n.max(1);
+    }
+    loads
+}
+
+#[test]
+fn fragment_alpha_to_coverage_at_a_second_exit_reads_no_unwritten_mask() {
+    let mut b = flat_alpha_fragment();
+    let halt = b.len() - 32;
+    b.truncate(halt);
+    b.extend(word(0x14d, 4, &[(12, 3, 0), (87, 3, 7)]));
+    exit_and_halt(&mut b);
+    let p = relift_gpu_sm86::program::parse(&b);
+    let lavapipe = Options {
+        host: HostProfile::lavapipe(),
+        ..Options::default()
+    };
+    let s = translate_with(&p, &lavapipe).unwrap_or_else(|e| panic!("{e}"));
+    assert!(s.interface.writes_sample_mask);
+    assert_eq!(
+        sample_mask_loads(&s.spirv),
+        0,
+        "an exit's alpha to coverage reads gl_SampleMask that the program never wrote on that path (undefined: NVIDIA speckles, RADV drops samples)"
+    );
+}
+
 #[test]
 fn fragment_without_alpha_has_no_alpha_test() {
     let mut b = sph(2, 5, &[(6, 0xaa), (18, 0x7)]);

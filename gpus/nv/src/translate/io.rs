@@ -912,7 +912,8 @@ impl Ctx {
         let var = self.builtin(B_SAMPLE_MASK, OUTPUT, arr);
         let pi = self.m.t_ptr(OUTPUT, i);
         let p = self.m.emit(op::ACCESS_CHAIN, pi, &[var, zero]);
-        let prev_written = self.iface.writes_sample_mask;
+        // only this exit's own store (fragment_outputs, from the header) is on its path; another exit's is not
+        let prev_written = self.sph_words[19] & 1 != 0;
         self.iface.builtins.insert(B_SAMPLE_MASK);
         // The mask is stored only for a draw that sets `A2C_SPEC`, in a
         // branch on the constant the host driver folds away: a fragment
