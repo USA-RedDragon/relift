@@ -997,6 +997,38 @@ TEST(nvn_a_draw_without_targets_is_skipped_only_when_nothing_observes_it)
     CHECK(nvn_draw_module_writes(&m));
 }
 
+TEST(nvn_replay_khr_rate_palette_encodes_tile_grid)
+{
+    static const uint8_t oot[16] = { 5, 5, 5, 5, 7, 7, 7, 7, 8, 8, 8, 10, 10, 11, 8, 11 };
+    static const uint8_t indices[8] = { 0, 4, 8, 11, 15, 14, 6, 2 };
+    static const uint8_t expected[8] = { 0, 1, 5, 6, 10, 5, 1, 0 };
+    uint8_t lut[16];
+    CHECK(nvn_khr_palette(oot, 0xfffu, lut));
+    for (unsigned i = 0; i < 8; i++)
+        CHECK_EQ(lut[indices[i]], expected[i]);
+    CHECK(!nvn_khr_palette(oot, 0, lut));
+    CHECK(!nvn_khr_palette(oot, 0x7ffu, lut));
+    uint8_t other[16] = { 6, 9 };
+    memset(other + 2, 5, 14);
+    CHECK(nvn_khr_palette(other, 0xfffu, lut));
+    CHECK_EQ(lut[0], 4);
+    CHECK_EQ(lut[1], 9);
+    other[2] = 0;
+    CHECK(!nvn_khr_palette(other, 0xfffu, lut));
+}
+
+TEST(nvn_khr_rate_requires_attachment_feature_format_and_16px_tiles)
+{
+    VkExtent2D lo = { 8, 8 }, hi = { 16, 16 };
+    CHECK(nvn_khr_rate_supported(true, true, 0x40000000u, lo, hi));
+    CHECK(!nvn_khr_rate_supported(false, true, 0x40000000u, lo, hi));
+    CHECK(!nvn_khr_rate_supported(true, false, 0x40000000u, lo, hi));
+    CHECK(!nvn_khr_rate_supported(true, true, 0, lo, hi));
+    CHECK(!nvn_khr_rate_supported(true, true, 0x40000000u, lo, lo));
+    lo.height = 32;
+    CHECK(!nvn_khr_rate_supported(true, true, 0x40000000u, lo, hi));
+}
+
 TEST(nvn_replay_shading_rate_palettes_fill_the_rest_with_full_rate)
 {
     static nvn_gfx st;
@@ -1024,6 +1056,11 @@ TEST(nvn_replay_shading_rate_palettes_fill_the_rest_with_full_rate)
     nvn_cmd bind = { .op = NVN_CMD_BIND_SHADING_RATE_IMAGE, .x = { 0, 0x1234, 0 } };
     CHECK_EQ(nvn_draw_cmd(&r, &bind), RL_OK);
     CHECK_EQ(st.shading.image, 0x1234u);
+    st.shading.attachment = (VkImageView)(uintptr_t)1;
+    bind.x[1] = 0;
+    CHECK_EQ(nvn_draw_cmd(&r, &bind), RL_OK);
+    CHECK_EQ(st.shading.image, 0);
+    CHECK(!st.shading.attachment);
     nvn_cmd mode = { .op = NVN_CMD_SET_SHADING_RATE_PALETTE_MODE, .x = { 0, 1 } };
     CHECK_EQ(nvn_draw_cmd(&r, &mode), RL_OK);
     CHECK_EQ(st.shading.mode, 0u);

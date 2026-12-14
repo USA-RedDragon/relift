@@ -1719,7 +1719,7 @@ static int fixed_state(replay *r, pipe_key *k)
     k->depth_bounds = st->depth_bounds && k->depth != VK_FORMAT_UNDEFINED;
     if (k->depth_bounds && !g.depth_bounds)
         return nvn_vk_stop(r, "depth bounds test, which the host device does not have");
-    if ((rc = nvn_shading_rate_state(r, st, &k->shading_rate)) != RL_OK)
+    if ((rc = nvn_shading_rate_state(r, st, raster ? raster : drawn, &k->shading_rate)) != RL_OK)
         return rc;
     k->negative_one_to_one = nvn_device_depth_mode() == 0;
     return RL_OK;
@@ -4117,7 +4117,7 @@ static bool state_memo_on(void)
 /** @brief The memo entry for these inputs (valid when they matched one), or a slot to fill; NULL when the memo is off. */
 static state_memo *state_memo_find(const nvn_gfx *st, const pipe_key *k, module *const *mods)
 {
-    if (!state_memo_on())
+    if (!state_memo_on() || st->shading.image)
         return NULL;
     static _Thread_local state_memo *ways;
     static _Thread_local uint32_t next;
@@ -6936,6 +6936,18 @@ static void palette_seen(const uint8_t pal[16]);
 
 bool nvn_shading_rate_khr_has(uint8_t rate) { return rate >= 5 && rate <= 11; }
 
+bool nvn_khr_palette(const uint8_t pal[16], uint32_t supported, uint8_t lut[16])
+{
+    static const uint8_t codes[] = { 0, 4, 1, 5, 9, 6, 10 };
+    for (unsigned i = 0; i < 16; i++) {
+        uint8_t rate = pal[i];
+        if (!nvn_shading_rate_khr_has(rate) || !(supported & (1u << rate)))
+            return false;
+        lut[i] = codes[rate - 5];
+    }
+    return true;
+}
+
 /**
  * @brief The shading-rate image runs on the host as on the console with VK_NV_shading_rate_image, whose palette
  * entries are the hardware's rate codes (NVIDIA's Ampere class header, open-gpu-doc clc797.h,
@@ -6944,18 +6956,36 @@ bool nvn_shading_rate_khr_has(uint8_t rate) { return rate >= 5 && rate <= 11; }
  * pixels (the host checks its texel size is 16x16; inferred: the console's Ampere tile matches the 3090's). The
  * console picks the palette by viewport index or by the VPRS table index a program writes
  * (SET_VARIABLE_PIXEL_RATE_SHADING_TABLE_SELECT); relift draws one viewport, and the translated programs write no
- * table index, which reads as 0 (inferred), so both pick viewport 0's palette, the one the host gets. Without the
- * extension every pixel is shaded, which is not the console's result; each palette is logged once with whether
- * VK_KHR_fragment_shading_rate could give its rates.
+ * table index, which reads as 0 (inferred), so both pick viewport 0's palette, the one the host gets. Without NV,
+ * convert indices on the GPU when the KHR attachment supports the whole palette at this sample count; otherwise
+ * keep full-rate shading and report the partial replay.
  */
-int nvn_shading_rate_state(replay *r, nvn_gfx *st, uint32_t *on)
+int nvn_shading_rate_state(replay *r, nvn_gfx *st, uint32_t samples, uint32_t *on)
 {
     *on = 0;
-    if (!st->shading.image || !(st->shading.enabled & 1u) || !g.shading_rate_image)
+    st->shading.attachment = NULL;
+    if (!st->shading.image || !(st->shading.enabled & 1u))
         return RL_OK;
+    uint8_t lut[16];
+    if (!g.shading_rate_image) {
+        if (!g.khr_rates[0])
+            return RL_OK;
+        if (!samples || samples > 64 || !nvn_khr_palette(st->shading.palette[0], g.khr_rates[__builtin_ctz(samples)], lut))
+            return nvn_stats_mark(NVN_STATS_PARTIAL);
+    }
     vimg *v = nvn_vk_image(r, st->shading.image);
     if (!v)
         return RL_PENDING;
+    if (!g.shading_rate_image) {
+        if (!nvn_vk_refresh(r, v))
+            return nvn_vk_stop(r, "cannot refresh KHR shading-rate indices");
+        st->shading.grid = (VkExtent2D){ v->d.width, v->d.height };
+        st->shading.attachment = nvn_vk_rate_attachment(r, v, lut);
+        if (!st->shading.attachment)
+            return nvn_vk_stop(r, "cannot convert R8_UINT indices to a KHR shading-rate attachment");
+        *on = 2;
+        return RL_OK;
+    }
     VkImageView view = nvn_vk_rate_view(v);
     if (!view)
         return nvn_vk_stop(r, "shading-rate image 0x%llx is not a 2D R8_UINT texture the host can use as one",
@@ -6970,6 +7000,8 @@ int nvn_shading_rate_state(replay *r, nvn_gfx *st, uint32_t *on)
 
 void nvn_shading_rate_bind(const nvn_gfx *st)
 {
+    if (!g.shading_rate_image)
+        return; /* KHR rates are part of the pass, not dynamic NV state. */
     uint32_t entries[16];
     for (uint32_t i = 0; i < 16; i++)
         entries[i] = st->shading.palette[0][i];
@@ -7004,7 +7036,10 @@ static int shading_rate_palette(replay *r, const nvn_cmd *e)
         st->shading.enabled |= (uint16_t)(1u << vp);
     else
         st->shading.enabled &= (uint16_t)~(1u << vp);
-    if (rates && coarse && !g.shading_rate_image)
+    uint8_t lut[16];
+    if (vp == 0)
+        st->shading.attachment = NULL;
+    if (rates && coarse && !g.shading_rate_image && !nvn_khr_palette(st->shading.palette[vp], g.khr_rates[0], lut))
         nvn_stats_mark(NVN_STATS_PARTIAL);
     if (rates)
         palette_seen(st->shading.palette[vp]);
@@ -7030,7 +7065,9 @@ static void palette_seen(const uint8_t pal[16])
     if (nseen == 32)
         return;
     seen[nseen++] = key;
+    uint8_t lut[16];
     const char *host = g.shading_rate_image ? "applied exactly (VK_NV_shading_rate_image)"
+                       : nvn_khr_palette(pal, g.khr_rates[0], lut) ? "supported (VK_KHR_fragment_shading_rate, 1 sample)"
                        : khr ? "not applied: every pixel is shaded; VK_KHR_fragment_shading_rate could give these rates"
                              : "not applied: every pixel is shaded; it has rates VK_KHR_fragment_shading_rate lacks";
     rl_log(RL_LOG_INFO, "nvn", "shading-rate palette %s (index 0 first): %s", text, host);
@@ -7479,7 +7516,8 @@ int nvn_draw_cmd(replay *r, const nvn_cmd *e)
         return shading_rate_palette(r, e);
     case NVN_CMD_BIND_SHADING_RATE_IMAGE:
         st->shading.image = e->x[1];
-        return e->x[1] && !g.shading_rate_image ? nvn_stats_mark(NVN_STATS_PARTIAL) : RL_OK;
+        st->shading.attachment = NULL;
+        return e->x[1] && !g.shading_rate_image && !g.khr_rates[0] ? nvn_stats_mark(NVN_STATS_PARTIAL) : RL_OK;
     case NVN_CMD_SET_SHADING_RATE_PALETTE_MODE:
         st->shading.mode = (uint32_t)e->x[1] == 1 ? 0u : 1u;
         return RL_OK;

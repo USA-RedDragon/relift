@@ -676,7 +676,7 @@ static bool fill_state(state *s, const nvn_pipe_key *k)
     s->sri.shadingRateImageEnable = VK_TRUE;
     s->sri.viewportCount = 1;
     s->sri.pShadingRatePalettes = NULL;
-    if (k->shading_rate)
+    if (k->shading_rate == 1)
         s->vp.pNext = &s->sri;
     s->conservative.sType = (VkStructureType)1000101001;
     s->conservative.pNext = NULL;
@@ -753,7 +753,7 @@ static bool fill_state(state *s, const nvn_pipe_key *k)
     s->cb = (VkPipelineColorBlendStateCreateInfo){ .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
                                                    .attachmentCount = k->ncolor,
                                                    .pAttachments = k->blend };
-    dyn_states(s, k->depth_bounds, k->shading_rate);
+    dyn_states(s, k->depth_bounds, k->shading_rate == 1);
     s->ri = (VkPipelineRenderingCreateInfo){ .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
                                              .colorAttachmentCount = k->ncolor,
                                              .pColorAttachmentFormats = k->color,
@@ -925,7 +925,7 @@ static VkPipeline library(table *t, const void *key, size_t len, VkGraphicsPipel
         return NULL;
     }
     dyn_states(&s, part == VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT && k->depth_bounds,
-               part == VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT && k->shading_rate);
+               part == VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT && k->shading_rate == 1);
     VkGraphicsPipelineLibraryCreateInfoEXT lib = { .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT,
                                                    .flags = part };
     VkGraphicsPipelineCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
@@ -1140,6 +1140,18 @@ static VkPipeline monolithic(const nvn_pipe_key *k)
                                         .pColorBlendState = &s.cb,
                                         .pDynamicState = &s.dy,
                                         .layout = k->mesh_mode == 2 ? P.mlayout : P.layout };
+    /* VkPipelineFragmentShadingRateStateCreateInfoKHR: keep the 1x1 pipeline rate,
+     * then replace it with the attachment rate. No dynamic NV palette state. */
+    struct {
+        VkStructureType sType;
+        const void *pNext;
+        VkExtent2D size;
+        uint32_t combiners[2];
+    } fsr = { (VkStructureType)1000226001, ci.pNext, { 1, 1 }, { 0, 1 } };
+    if (k->shading_rate == 2) {
+        ci.pNext = &fsr;
+        ci.flags |= (VkPipelineCreateFlags)0x00200000; /* RENDERING_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR */
+    }
     if (g.pipe_exec && k->capture_stats)
         ci.flags |= PIPELINE_CAPTURE_STATISTICS;
     prog_cache pc;
@@ -1476,7 +1488,7 @@ VkPipeline nvn_pipe_graphics_packed(const uint8_t *pk, uint32_t len, const char 
 static VkPipeline graphics_made(const nvn_pipe_key *k)
 {
     maybe_save();
-    if (!P.gpl || k->mesh_mode || extra_stages(k) || k->capture_stats) {
+    if (!P.gpl || k->mesh_mode || extra_stages(k) || k->capture_stats || k->shading_rate == 2) {
         bool mine;
         entry *e = claim(&P.full, k, sizeof *k, &mine);
         if (!e || !mine)

@@ -1,0 +1,26 @@
+#version 460
+// Convert packed R8_UINT palette indices in place. Each invocation owns an
+// entire word, including any padding at the end of the staging buffer.
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+layout(local_size_x = 64) in;
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer Words { uint w[]; };
+layout(push_constant, std430) uniform Params {
+    uvec2 address;
+    uint count;
+    uint lut[4];
+} p;
+void main()
+{
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= p.count) return;
+    Words b = Words(p.address);
+    uint src = b.w[i], dst = 0;
+    for (uint j = 0; j < 32; j += 8) {
+        uint index = (src >> j) & 255;
+        // No palette entry beyond index 15: fall back to full rate.
+        uint rate = index < 16 ? (p.lut[index >> 2] >> ((index & 3) * 8)) & 255 : 0;
+        dst |= rate << j;
+    }
+    b.w[i] = dst;
+}

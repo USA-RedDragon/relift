@@ -33,6 +33,7 @@
 #include "capture.h"
 #include "crash.h"
 #include "nvn_probe_spv.h"
+#include "nvn_rate_spv.h"
 
 #include <relift/frame.h>
 #include <relift/input.h>
@@ -1070,12 +1071,12 @@ static const char *const device_exts[] = { "VK_EXT_depth_clip_control",         
                                            "VK_NV_shading_rate_image",
                                            "VK_KHR_pipeline_executable_properties",
                                            "VK_KHR_performance_query",
-                                           "VK_EXT_conditional_rendering" };
+                                           "VK_EXT_conditional_rendering",         "VK_KHR_fragment_shading_rate" };
 #define DEVICE_EXTS (sizeof device_exts / sizeof device_exts[0])
 
 /** @brief The feature chain the device is made with; it lives until the core's vkCreateDevice returns. */
 static struct {
-    ext_features clip_control, clock, afloat, i64, recon, fma, coop, rob2, provoking, gpl, mesh, fault, xfb, placed, sri, pexec, pq, cond, cr;
+    ext_features clip_control, clock, afloat, i64, recon, fma, coop, rob2, provoking, gpl, mesh, fault, xfb, placed, sri, pexec, pq, cond, cr, fsr;
     VkPhysicalDeviceVulkan13Features f13;
     VkPhysicalDeviceVulkan12Features f12;
     VkPhysicalDeviceVulkan11Features f11;
@@ -1098,6 +1099,52 @@ static bool shading_texel_16(void)
     VkPhysicalDeviceProperties2 pp = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &sp };
     VK(vkGetPhysicalDeviceProperties2)(g.phys, &pp);
     return sp.texel.width == 16 && sp.texel.height == 16 && sp.palette_size >= 16;
+}
+
+bool nvn_khr_rate_supported(bool attachment, bool bda, uint32_t format, VkExtent2D min, VkExtent2D max)
+{
+    /* VK_FORMAT_FEATURE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_KHR. */
+    return attachment && bda && (format & 0x40000000u) && min.width <= 16 && min.height <= 16 &&
+           max.width >= 16 && max.height >= 16;
+}
+
+/** @brief Record only fragment sizes explicitly supported for each sample count, never driver-clamped rates. */
+static void probe_khr_rates(void *fn)
+{
+    /* VkPhysicalDeviceFragmentShadingRatePropertiesKHR, including space for all trailing fields. */
+    struct {
+        VkStructureType sType;
+        void *pNext;
+        VkExtent2D min, max;
+        uint32_t rest[20];
+    } props = { .sType = (VkStructureType)1000226002 };
+    VkPhysicalDeviceProperties2 pp = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &props };
+    VkFormatProperties fp;
+    VK(vkGetPhysicalDeviceProperties2)(g.phys, &pp);
+    VK(vkGetPhysicalDeviceFormatProperties)(g.phys, VK_FORMAT_R8_UINT, &fp);
+    if (!fn || !nvn_khr_rate_supported(feat.fsr.b[2], g.bda, fp.optimalTilingFeatures, props.min, props.max))
+        return;
+    typedef struct {
+        VkStructureType sType;
+        void *pNext;
+        uint32_t samples;
+        VkExtent2D size;
+    } rate;
+    VkResult (*query)(VkPhysicalDevice, uint32_t *, rate *);
+    memcpy(&query, &fn, sizeof query);
+    rate rates[32] = { 0 };
+    uint32_t count = 32;
+    for (unsigned i = 0; i < count; i++)
+        rates[i].sType = (VkStructureType)1000226004;
+    if (query(g.phys, &count, rates) != VK_SUCCESS)
+        return;
+    static const VkExtent2D sizes[] = { { 1, 1 }, { 2, 1 }, { 1, 2 }, { 2, 2 }, { 4, 2 }, { 2, 4 }, { 4, 4 } };
+    for (unsigned i = 0; i < count; i++)
+        for (unsigned j = 0; j < 7; j++)
+            if (rates[i].size.width == sizes[j].width && rates[i].size.height == sizes[j].height)
+                for (unsigned s = 0; s < 7; s++)
+                    if (rates[i].samples & (1u << s))
+                        g.khr_rates[s] |= 1u << (5 + j);
 }
 
 /** @brief The core's device hook: the extensions and features the NVN layer needs, enabled when the device has them. */
@@ -1143,7 +1190,8 @@ static bool device_hook(void *user, rl_vkdev_build *b)
                                                &feat.recon,        &feat.fma,   &feat.coop,   &feat.rob2,
                                                &feat.provoking,    NULL,        &feat.gpl,          &feat.mesh,
                                                &feat.fault,        &feat.xfb,          &feat.sri,          &feat.pexec,        &feat.pq,
-                                               &feat.cond };
+                                               &feat.cond, &feat.fsr };
+    feat.fsr = (ext_features){ .sType = (VkStructureType)1000226003 };
     feat.xfb = (ext_features){ .sType = (VkStructureType)1000028000 };
     feat.pexec = (ext_features){ .sType = (VkStructureType)1000269000 };
     feat.pq = (ext_features){ .sType = (VkStructureType)1000116000 };
@@ -1273,7 +1321,16 @@ static bool device_hook(void *user, rl_vkdev_build *b)
     g.placed = map2 && placed && feat.placed.b[0] && feat.placed.b[2];
     feat.placed.b[1] = VK_FALSE;
     g.transform_feedback = xfb_on && feat.xfb.b[0];
-    g.shading_rate_image = sri_on && feat.sri.b[0];
+    /* KHR shading-rate features and shadingRateImage cannot both be enabled. */
+    g.shading_rate_image = sri_on && feat.sri.b[0] && shading_texel_16();
+    feat.fsr.b[0] = feat.fsr.b[1] = VK_FALSE;
+    if (g.shading_rate_image)
+        feat.fsr.b[2] = VK_FALSE;
+    else {
+        feat.sri.b[0] = feat.sri.b[1] = VK_FALSE;
+        if (feat.fsr.b[2])
+            probe_khr_rates(get(g.instance, "vkGetPhysicalDeviceFragmentShadingRatesKHR"));
+    }
     /* conditionalRendering; inheritedConditionalRendering is not needed (no secondary command buffers). */
     g.cond_render = cond_on && feat.cond.b[0] && feat.f12.bufferDeviceAddress;
     feat.cond.b[1] = VK_FALSE;
@@ -1342,7 +1399,7 @@ static void bring_up(void)
         void *bind = gdpa(g.dev, "vkCmdBindShadingRateImageNV"), *pal = gdpa(g.dev, "vkCmdSetViewportShadingRatePaletteNV");
         memcpy(&g.bind_shading_rate_image, &bind, sizeof bind);
         memcpy(&g.set_shading_rate_palette, &pal, sizeof pal);
-        g.shading_rate_image = g.bind_shading_rate_image && g.set_shading_rate_palette && shading_texel_16();
+        g.shading_rate_image = g.bind_shading_rate_image && g.set_shading_rate_palette;
     }
     if (g.cond_render) {
         void *begin = gdpa(g.dev, "vkCmdBeginConditionalRenderingEXT"), *end = gdpa(g.dev, "vkCmdEndConditionalRenderingEXT");
@@ -2801,7 +2858,8 @@ bool nvn_vk_xfb_scratch_new(staging *s, uint64_t size, uint64_t *gpu)
     memset(s, 0, sizeof *s);
     VkBufferCreateInfo bci = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
                                .size = size,
-                               .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT };
+                               .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
+                                        VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT };
     if (VK(vkCreateBuffer)(g.dev, &bci, NULL, &s->buf) != VK_SUCCESS)
         return false;
     VkMemoryRequirements req;
@@ -3160,7 +3218,7 @@ static bool wait_submitted(void);
 static struct {
     bool open;
     uint32_t ncolor;
-    VkImageView color[MAX_RT], depth;
+    VkImageView color[MAX_RT], depth, rate;
     const vimg *images[MAX_RT + 1];
     /** @brief The level and layer each color target renders to (the flash trigger's thumbnails). */
     uint32_t level[MAX_RT], layer[MAX_RT];
@@ -7255,6 +7313,134 @@ static uint64_t written_regions[WRITTEN_REGION_WORDS];
 
 static void unlist_written(vimg *v);
 
+bool nvn_vk_rate_convert(uint64_t gpu, uint32_t bytes, const uint8_t lut[16])
+{
+    static VkPipeline pipe;
+    static VkPipelineLayout layout;
+    uint32_t pc[7] = { (uint32_t)gpu, (uint32_t)(gpu >> 32), (bytes + 3) / 4 };
+    memcpy(pc + 3, lut, 16);
+    if (!pipe) {
+        VkPushConstantRange range = { VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc };
+        VkPipelineLayoutCreateInfo li = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+                                          .pushConstantRangeCount = 1, .pPushConstantRanges = &range };
+        if (!layout && VK(vkCreatePipelineLayout)(g.dev, &li, NULL, &layout) != VK_SUCCESS)
+            return false;
+        VkShaderModuleCreateInfo mi = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+                                        .codeSize = sizeof nvn_rate_spv, .pCode = nvn_rate_spv };
+        VkShaderModule mod;
+        if (VK(vkCreateShaderModule)(g.dev, &mi, NULL, &mod) != VK_SUCCESS)
+            return false;
+        VkComputePipelineCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+                                           .stage = { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                                      .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = mod, .pName = "main" },
+                                           .layout = layout };
+        VkResult rc = VK(vkCreateComputePipelines)(g.dev, NULL, 1, &ci, NULL, &pipe);
+        VK(vkDestroyShaderModule)(g.dev, mod, NULL);
+        if (rc != VK_SUCCESS)
+            return false;
+    }
+    nvn_vk_barrier(g.cb);
+    nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
+    nvn_cmd_push(layout, VK_SHADER_STAGE_COMPUTE_BIT, sizeof pc, pc);
+    VK(vkCmdDispatch)(g.cb, (pc[2] + 63) / 64, 1, 1);
+    nvn_vk_barrier(g.cb);
+    return true;
+}
+
+/** @brief A separate attachment: the source remains readable by guest programs as palette indices. */
+struct rate_copy {
+    VkImage image;
+    VkDeviceMemory memory;
+    VkImageView view;
+    staging words;
+    uint64_t gpu, written, hash;
+    uint8_t lut[16];
+    bool valid;
+};
+
+static void rate_free(struct rate_copy *c)
+{
+    if (!c)
+        return;
+    nvn_vk_staging_free(&c->words);
+    if (c->view)
+        VK(vkDestroyImageView)(g.dev, c->view, NULL);
+    if (c->image)
+        VK(vkDestroyImage)(g.dev, c->image, NULL);
+    if (c->memory)
+        VK(vkFreeMemory)(g.dev, c->memory, NULL);
+    free(c);
+}
+
+static struct rate_copy *rate_new(uint32_t w, uint32_t h)
+{
+    struct rate_copy *c = calloc(1, sizeof *c);
+    if (!c)
+        return NULL;
+    VkImageCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+                             .imageType = VK_IMAGE_TYPE_2D, .format = VK_FORMAT_R8_UINT,
+                             .extent = { w, h, 1 }, .mipLevels = 1, .arrayLayers = 1,
+                             .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
+                             .usage = SHADING_RATE_USAGE | VK_IMAGE_USAGE_TRANSFER_DST_BIT };
+    if (VK(vkCreateImage)(g.dev, &ci, NULL, &c->image) != VK_SUCCESS)
+        goto fail;
+    VkMemoryRequirements req;
+    VK(vkGetImageMemoryRequirements)(g.dev, c->image, &req);
+    int32_t t = nvn_vk_mem_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    VkMemoryAllocateInfo ai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+                                .allocationSize = req.size, .memoryTypeIndex = (uint32_t)t };
+    VkImageViewCreateInfo vi = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = c->image,
+                                 .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = VK_FORMAT_R8_UINT,
+                                 .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+    if (t < 0 || VK(vkAllocateMemory)(g.dev, &ai, NULL, &c->memory) != VK_SUCCESS ||
+        VK(vkBindImageMemory)(g.dev, c->image, c->memory, 0) != VK_SUCCESS ||
+        VK(vkCreateImageView)(g.dev, &vi, NULL, &c->view) != VK_SUCCESS)
+        goto fail;
+    staging words;
+    if (!nvn_vk_xfb_scratch_new(&words, (w * h + 3u) & ~3u, &c->gpu))
+        goto fail;
+    c->words = words;
+    return c;
+fail:
+    rate_free(c);
+    return NULL;
+}
+
+VkImageView nvn_vk_rate_attachment(replay *r, vimg *v, const uint8_t lut[16])
+{
+    uint32_t w = v->d.width, h = v->d.height;
+    if (v->format != VK_FORMAT_R8_UINT || v->d.target != 1 || nvn_vk_sample_bits(&v->d) != VK_SAMPLE_COUNT_1_BIT ||
+        !w || !h || (uint64_t)w * h > 65535u * 256u)
+        return NULL;
+    if (!v->rate_copy && !(v->rate_copy = rate_new(w, h)))
+        return NULL;
+    struct rate_copy *c = v->rate_copy;
+    if (c->valid && !v->hash_unknown && c->written == v->written && c->hash == v->hash && !memcmp(lut, c->lut, 16))
+        return c->view;
+    if (!nvn_vk_begin(r))
+        return NULL;
+    c->valid = false;
+    nvn_vk_barrier(g.cb);
+    VkImageMemoryBarrier ib = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+                                .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL,
+                                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .image = c->image,
+                                .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+    VK(vkCmdPipelineBarrier)(g.cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             0, 0, NULL, 0, NULL, 1, &ib);
+    VkBufferImageCopy region = { .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .imageExtent = { w, h, 1 } };
+    VK(vkCmdCopyImageToBuffer)(g.cb, v->image, VK_IMAGE_LAYOUT_GENERAL, c->words.buf, 1, &region);
+    if (!nvn_vk_rate_convert(c->gpu, w * h, lut))
+        return NULL;
+    VK(vkCmdCopyBufferToImage)(g.cb, c->words.buf, c->image, VK_IMAGE_LAYOUT_GENERAL, 1, &region);
+    nvn_vk_barrier(g.cb);
+    memcpy(c->lut, lut, 16);
+    c->written = v->written;
+    c->hash = v->hash;
+    c->valid = !v->hash_unknown;
+    return c->view;
+}
+
 VkImageView nvn_vk_rate_view(vimg *v)
 {
     if (v->rate_view || v->format != VK_FORMAT_R8_UINT || !(v->usage & SHADING_RATE_USAGE))
@@ -7280,6 +7466,7 @@ static uint64_t superseded_images, superseded_bytes;
 static void image_free(vimg *v)
 {
     unlist_written(v);
+    rate_free(v->rate_copy);
     if (v->rate_view)
         VK(vkDestroyImageView)(g.dev, v->rate_view, NULL);
     for (uint32_t i = 0; i < 7; i++)
@@ -10205,7 +10392,12 @@ static bool begin_rendering(replay *r, VkRect2D *area, bool layered, const VkRec
     if (part && part->offset.x >= 0 && part->offset.y >= 0 && part->extent.width && part->extent.height &&
         (uint32_t)part->offset.x + part->extent.width <= w && (uint32_t)part->offset.y + part->extent.height <= h)
         ra = *part;
-    if (open_pass.open && g_recording && open_pass.ncolor == r->st->ncolor && open_pass.has_depth == depth && open_pass.has_stencil == stencil &&
+    VkImageView rate = part ? NULL : r->st->shading.attachment;
+    /* Without robustFragmentShadingRateAttachmentAccess the attachment must cover the whole render area. */
+    if (rate && (w > 16u * r->st->shading.grid.width || h > 16u * r->st->shading.grid.height))
+        return false;
+    if (open_pass.open && g_recording && open_pass.rate == rate && open_pass.ncolor == r->st->ncolor &&
+        open_pass.has_depth == depth && open_pass.has_stencil == stencil &&
         (!(depth || stencil) || open_pass.depth == dv) && rect_holds(open_pass.area, ra) &&
         (part || open_pass.area.extent.width == w) && (part || open_pass.area.extent.height == h) &&
         open_pass.layers == layers) {
@@ -10225,7 +10417,16 @@ static bool begin_rendering(replay *r, VkRect2D *area, bool layered, const VkRec
             nvn_vk_end_rendering();
         }
     }
+    /* VkRenderingFragmentShadingRateAttachmentInfoKHR. */
+    struct {
+        VkStructureType sType;
+        const void *pNext;
+        VkImageView view;
+        VkImageLayout layout;
+        VkExtent2D texel;
+    } attachment = { (VkStructureType)1000044006, NULL, rate, VK_IMAGE_LAYOUT_GENERAL, { 16, 16 } };
     VkRenderingInfo ri = { .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+                           .pNext = rate ? &attachment : NULL,
                            .renderArea = ra,
                            .layerCount = layers,
                            .colorAttachmentCount = r->st->ncolor,
@@ -10242,6 +10443,7 @@ static bool begin_rendering(replay *r, VkRect2D *area, bool layered, const VkRec
     open_pass.draws = 0;
     snprintf(open_pass.fs, sizeof open_pass.fs, "%s", ra.extent.width != w || ra.extent.height != h ? "part" : "");
     open_pass.ncolor = r->st->ncolor;
+    open_pass.rate = rate;
     memset(open_pass.images, 0, sizeof open_pass.images);
     for (uint32_t i = 0; i < r->st->ncolor; i++) {
         open_pass.color[i] = cv[i];
@@ -10402,6 +10604,7 @@ static int clear_color_to(replay *r, uint32_t idx, const uint8_t *val)
     if (r->st->color[idx].v->sync_pending && !r->st->cond_buf && nvn_vk_clears_all(r, &r->st->color[idx]))
         r->st->color[idx].v->sync_pending = false;
     VkRect2D area, part = clear_part(r);
+    r->st->shading.attachment = NULL; /* Clears do not consume the previous draw's shading rate. */
     if (!begin_rendering(r, &area, false, part.extent.width ? &part : NULL))
         return nvn_vk_stop(r, "a color clear without render targets");
     VkClearAttachment ca = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .colorAttachment = idx };
@@ -10482,6 +10685,7 @@ static int clear_depth_stencil(replay *r, const nvn_cmd *e)
         nvn_vk_clears_all(r, &r->st->depth))
         r->st->depth.v->sync_pending = false;
     VkRect2D area, part = clear_part(r);
+    r->st->shading.attachment = NULL;
     begin_rendering(r, &area, false, part.extent.width ? &part : NULL);
     VkClearAttachment ca = { .aspectMask = aspect, .clearValue.depthStencil = { depth, stencil & 0xff } };
     VkClearRect cr = { .rect = clip(r, area), .layerCount = 1 };

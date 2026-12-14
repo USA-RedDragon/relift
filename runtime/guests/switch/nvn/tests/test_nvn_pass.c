@@ -19,6 +19,7 @@
 
 static struct {
     unsigned begins, ends, barriers;
+    bool rate;
     char order[64];
     unsigned n;
     /** @brief The layer count of the last pass begun, and the type, first layer and layers of the last view made. */
@@ -37,6 +38,7 @@ static void fake_begin(VkCommandBuffer cb, const VkRenderingInfo *ri)
     (void)cb;
     calls.begins++;
     calls.pass_layers = ri->layerCount;
+    calls.rate = ri->pNext != NULL;
     note('B');
 }
 
@@ -99,6 +101,27 @@ static void teardown(fixture *f)
     nvn_vk_end_rendering();
     nvn_vk_assume_recording(false);
     g.fns = f->saved;
+}
+
+TEST(nvn_khr_rate_attachment_changes_split_a_pass)
+{
+    fixture f;
+    setup(&f);
+    VkRect2D area;
+    CHECK(nvn_vk_begin_rendering(&f.r, &area));
+    CHECK(!calls.rate);
+    f.st.shading.attachment = (VkImageView)(uintptr_t)0x123;
+    f.st.shading.grid = (VkExtent2D){ 3, 2 };
+    CHECK(!nvn_vk_begin_rendering(&f.r, &area));
+    f.st.shading.grid.width = 4;
+    CHECK(nvn_vk_begin_rendering(&f.r, &area));
+    CHECK(calls.rate);
+    CHECK(nvn_vk_begin_rendering(&f.r, &area));
+    f.st.shading.attachment = NULL;
+    CHECK(nvn_vk_begin_rendering(&f.r, &area));
+    CHECK(!calls.rate);
+    CHECK_EQ(calls.begins, 3);
+    teardown(&f);
 }
 
 static void target(fixture *f, vimg *v, uintptr_t view)

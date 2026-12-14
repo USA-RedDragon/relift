@@ -266,6 +266,8 @@ typedef struct vimg {
     uint32_t nkept, capkept;
     /** @brief The view a shading-rate image is bound through (nvn_vk_rate_view), made when first asked for. */
     VkImageView rate_view;
+    /** @brief KHR conversion resources, retired with the source image. */
+    struct rate_copy *rate_copy;
     /** @brief The texture set keeps it for a registered texture's id (nvn_texset_sync_registered). */
     bool synced;
     /**
@@ -424,6 +426,8 @@ typedef struct nvn_vkdev {
      * palettes run as the console's (nvn_draw.c, shading_rate).
      */
     bool shading_rate_image;
+    /** @brief Supported NV palette bits per log2(sample count), zero without KHR attachment support. */
+    uint32_t khr_rates[7];
     /** @brief The device has geometry shaders (geometryShader) and tessellation shaders (tessellationShader). */
     bool geometry_shader, tessellation_shader;
     /** @brief VK_EXT_device_fault's deviceFault is on: a lost device reports what faulted. */
@@ -826,6 +830,9 @@ typedef struct nvn_gfx {
         uint32_t mode;
         /** @brief The view of image a draw binds (set where the draw's state is gathered, before its pass begins). */
         VkImageView view;
+        /** @brief KHR attachment for the current draw only, never the original NV indices. */
+        VkImageView attachment;
+        VkExtent2D grid;
     } shading;
     /**
      * @brief Transform feedback (nvn_xfb.c): each buffer bound (GPU address and bytes, 0 for none), whether a
@@ -1988,6 +1995,10 @@ typedef struct nvn_vk_tx {
 void nvn_vk_tx_counts(nvn_vk_tx *out);
 /** @brief The single-level 2D R8_UINT view of v a shading-rate image binds through, or NULL when v cannot be one. */
 VkImageView nvn_vk_rate_view(vimg *v);
+/** @brief Convert a word-aligned index buffer in place, rounded up to whole words. */
+bool nvn_vk_rate_convert(uint64_t gpu, uint32_t bytes, const uint8_t lut[16]);
+/** @brief Make or refresh the KHR attachment for a 2D R8_UINT source. */
+VkImageView nvn_vk_rate_attachment(replay *r, vimg *v, const uint8_t lut[16]);
 /**
  * @brief A view of v of type t: over all its levels and the layers t takes
  * with the texture's swizzle (kept with v), or, given nv, with the levels,
@@ -2300,10 +2311,9 @@ void nvn_draw_shadow_force(int mode);
  */
 #define NVN_SHADING_TABLE_SELECT_DEFAULT 1u
 /**
- * @brief Gathers the shading-rate state of a draw into k (nvn_draw.c): on, with the bound image's view in
- * st->shading.view, when an image is bound and viewport 0 has a palette and the host has VK_NV_shading_rate_image.
+ * @brief Choose full rate (0), NV dynamic palette (1) or KHR attachment (2) for viewport 0 and the given sample count.
  */
-int nvn_shading_rate_state(replay *r, nvn_gfx *st, uint32_t *on);
+int nvn_shading_rate_state(replay *r, nvn_gfx *st, uint32_t samples, uint32_t *on);
 /** @brief Binds st's shading-rate image and viewport 0's palette for a draw whose pipeline has it on. */
 void nvn_shading_rate_bind(const nvn_gfx *st);
 /**
@@ -2311,6 +2321,10 @@ void nvn_shading_rate_bind(const nvn_gfx *st);
  * pixels, 5 to 11); cull and the per-sample rates (0 to 4) it cannot.
  */
 bool nvn_shading_rate_khr_has(uint8_t rate);
+/** @brief KHR attachment prerequisites for this conversion path. */
+bool nvn_khr_rate_supported(bool attachment, bool bda, uint32_t format, VkExtent2D min, VkExtent2D max);
+/** @brief Translate NV rates to KHR log2(width):log2(height) if all are supported for the sample count. */
+bool nvn_khr_palette(const uint8_t pal[16], uint32_t supported, uint8_t lut[16]);
 /** @brief Draws of the mesh pipeline (mesh) or the vertex pipeline run in geometry processing mode mode. */
 bool nvn_geometry_mode_draws(uint32_t mode, bool mesh);
 /** @brief SET_CONSERVATIVE_RASTER_CONTROL after nvnCommandBufferSetConservativeRasterMode(mode, n) on a register holding cur. */

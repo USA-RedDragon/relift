@@ -375,6 +375,26 @@ TEST(nvn_pipe_the_depth_bounds_test_makes_its_own_fragment_library_only)
     VK(vkDestroyShaderModule)(g.dev, fs, NULL);
 }
 
+TEST(nvn_khr_rate_compute_maps_packed_indices_without_touching_guard)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes) || !g.bda)
+        return;
+    static const uint8_t lut[16] = { 0, 0, 0, 0, 1, 1, 1, 1, 5, 5, 5, 6, 6, 10, 5, 10 };
+    static const uint8_t grid[] = { 0, 4, 8, 11, 15, 14, 6, 2, 16, 12, 13, 9, 0xaa };
+    static const uint8_t expected[] = { 0, 1, 5, 6, 10, 5, 1, 0, 0, 6, 10, 5, 0xaa };
+    staging s;
+    uint64_t gpu;
+    CHECK(nvn_vk_xfb_scratch_new(&s, 16, &gpu));
+    memcpy(s.map, grid, sizeof grid);
+    replay r = { 0 };
+    CHECK(nvn_vk_begin(&r));
+    CHECK(nvn_vk_rate_convert(gpu, 12, lut));
+    CHECK(nvn_vk_flush(&r));
+    CHECK(!memcmp(s.map, expected, sizeof expected));
+    nvn_vk_staging_free(&s);
+}
+
 TEST(nvn_pipe_a_shading_rate_image_makes_its_own_pre_raster_library_only)
 {
     nvn_probes probes;
