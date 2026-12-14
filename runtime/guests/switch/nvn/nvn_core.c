@@ -627,12 +627,18 @@ static int hook_start(void *user, uint64_t *code_free)
 {
     (void)user;
     uint64_t bytes = (4u * RL_NVN_SLOTS + HOS_PAGE - 1) & ~(HOS_PAGE - 1);
-    if (rl_hos_reserve_at(*code_free, bytes) != KR_SUCCESS) {
+    if (!hos.vm.native_exec && rl_hos_reserve_at(*code_free, bytes) != KR_SUCCESS) {
         rl_log(RL_LOG_ERROR, "nvn", "no guest address space for the NVN layer");
         return -1;
     }
-    nvn.base = *code_free;
-    *code_free += bytes;
+    if (hos.vm.native_exec) {
+        nvn.base = rl_switch_native_bank(code_free, nvn.entries, RL_NVN_SLOTS);
+        if (!nvn.base)
+            return -1;
+    } else {
+        nvn.base = *code_free;
+        *code_free += bytes;
+    }
     for (uint32_t i = 0; i < N_IMPLS; i++)
         nvn.sorted[i] = &impls[i];
     qsort(nvn.sorted, N_IMPLS, sizeof nvn.sorted[0], by_name);

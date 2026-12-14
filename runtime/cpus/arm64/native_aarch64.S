@@ -9,24 +9,17 @@
  * calls rl_arm64_native_trap_site on the host stack and either loads the guest
  * again and branches to the label (which pops x16 and x17 and goes on), or
  * leaves the entry frame with the value the site handler left in nt->leave.
- * On Apple hosts x18 is never loaded or stored: the kernel zeroes it, so the
- * patch table keeps the guest's x18 in c->x[18].
  */
-#if defined(__aarch64__) && !defined(_WIN32)
 
-#if defined(__APPLE__)
-#define SYM(x) _##x
-#define LOCAL(x) L##x
-#define FN(x) .globl SYM(x) %% .private_extern SYM(x) %% .p2align 4 %% SYM(x):
-#define PAGE(x) SYM(x)@PAGE
-#define PAGEOFF(x) SYM(x)@PAGEOFF
-#else
+/* Native execution runs on arm64 Linux and Android only: it maps the program's own file pages (rl_vm_map_host_file),
+ * which other hosts lack, and Apple hosts map no guest code executable. */
+#if defined(__aarch64__) && defined(__linux__)
+
 #define SYM(x) x
 #define LOCAL(x) .L##x
 #define FN(x) .globl x ; .hidden x ; .type x, %function ; .p2align 4 ; x:
 #define PAGE(x) x
 #define PAGEOFF(x) :lo12:x
-#endif
 
 #define CTX_SP 248
 #define CTX_NZCV 776
@@ -80,9 +73,7 @@
     ldp x10, x11, [x17, #80]
     ldp x12, x13, [x17, #96]
     ldp x14, x15, [x17, #112]
-#if !defined(__APPLE__)
     ldr x18, [x17, #144]
-#endif
     ldp x19, x20, [x17, #152]
     ldp x21, x22, [x17, #168]
     ldp x23, x24, [x17, #184]
@@ -106,12 +97,7 @@
     b 1b
 2:
 #else
-#if defined(__APPLE__)
-    mrs x0, tpidrro_el0
-    and x0, x0, #0xfffffffffffffff8
-#else
     mrs x0, tpidr_el0
-#endif
     adrp x1, PAGE(rl_arm64_native_tp_off)
     ldr x1, [x1, PAGEOFF(rl_arm64_native_tp_off)]
     ldr x0, [x0, x1]
@@ -119,6 +105,30 @@
 .endm
 
     .text
+
+/* An indirect call enters slot i at +4*i. Its branch selects a unique
+ * ADR at +4096+8*i; x17 (call-clobbered) identifies it to the host.
+ * Only the following, non-executable page holds the relocated pointer. */
+    .p2align 14
+FN(rl_arm64_native_bank_image)
+    .set slot, 0
+    .rept 1024
+    .long 0x14000400 + slot
+    .set slot, slot + 1
+    .endr
+    .rept 1024
+    adr x17, .
+    b LOCAL(bank_trap)
+    .endr
+LOCAL(bank_trap):
+    stp x16, x17, [sp, #-16]!
+    ldr x16, LOCAL(bank_slot)
+    br x16
+LOCAL(bank_return):
+    ldp x16, x17, [sp], #16
+    ret
+    .p2align 14
+LOCAL(bank_slot):
 
 FN(rl_arm64_native_run)
     sub sp, sp, #FRAME
@@ -139,9 +149,7 @@ FN(rl_arm64_native_run)
     str x3, [x1, #NT_HOST_FPCR]
     mov x3, sp
     str x3, [x1, #NT_FRAME]
-#if !defined(__APPLE__)
     str x18, [x1, #NT_HOST_X18]
-#endif
     mov x16, x2
     mov x17, x0
     ldr x2, [x17, #CTX_SP]
@@ -166,9 +174,7 @@ FN(rl_arm64_native_load_lo)
     LOAD_GUEST
     br x16
     .globl SYM(rl_arm64_native_load_hi)
-#if !defined(__APPLE__)
     .hidden SYM(rl_arm64_native_load_hi)
-#endif
 SYM(rl_arm64_native_load_hi):
 LOCAL(preempt_at_load):
     str x16, [x17, #CTX_PC]
@@ -196,9 +202,7 @@ FN(rl_arm64_native_sigresume)
 LOCAL(spin):
     b LOCAL(spin)
     .globl SYM(rl_arm64_native_sigresume_hi)
-#if !defined(__APPLE__)
     .hidden SYM(rl_arm64_native_sigresume_hi)
-#endif
 SYM(rl_arm64_native_sigresume_hi):
 
 FN(rl_arm64_native_trap)
@@ -213,9 +217,7 @@ FN(rl_arm64_native_trap)
     stp x10, x11, [x1, #80]
     stp x12, x13, [x1, #96]
     stp x14, x15, [x1, #112]
-#if !defined(__APPLE__)
     str x18, [x1, #144]
-#endif
     stp x19, x20, [x1, #152]
     stp x21, x22, [x1, #168]
     stp x23, x24, [x1, #184]
@@ -257,9 +259,7 @@ FN(rl_arm64_native_trap)
     stp q26, q27, [x1, #672]
     stp q28, q29, [x1, #704]
     stp q30, q31, [x1, #736]
-#if !defined(__APPLE__)
     ldr x18, [x0, #NT_HOST_X18]
-#endif
     ldr x2, [x0, #NT_HOST_FPCR]
     msr fpcr, x2
     ldr x2, [x0, #NT_FRAME]
@@ -281,9 +281,7 @@ FN(rl_arm64_native_trap)
     b SYM(rl_arm64_native_load_lo)
 LOCAL(leave):
     .globl SYM(rl_arm64_native_leave)
-#if !defined(__APPLE__)
     .hidden SYM(rl_arm64_native_leave)
-#endif
 SYM(rl_arm64_native_leave):
     ldr x0, [x19, #NT_LEAVE]
     ldr x2, [sp, #160]

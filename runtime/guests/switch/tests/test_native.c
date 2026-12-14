@@ -280,9 +280,9 @@ static int run_native(bool frozen, char *out, size_t n, int *status)
     return run_program_native(&g_program, kat_native, frozen, 60, out, n, status);
 }
 
-TEST(native_execution_is_offered_exactly_on_arm64_hosts_that_are_not_windows)
+TEST(native_execution_is_offered_exactly_on_arm64_linux_and_android_hosts)
 {
-#if defined(__aarch64__) && !defined(_WIN32)
+#if defined(__aarch64__) && defined(__linux__)
     CHECK_EQ(rl_arm64_native_host(), 1);
 #else
     CHECK_EQ(rl_arm64_native_host(), 0);
@@ -475,6 +475,80 @@ TEST(svc_query_memory_reports_neither_native_island_nor_slots_as_code)
     CHECK_EQ(sscanf(at, "INFO qm island %x slots %x", &ti, &ts), 2);
     CHECK_EQ(ti, MS_INACCESSIBLE);
     CHECK_EQ(ts, MS_INACCESSIBLE);
+}
+
+/* Native callers follow the address rtld reads from dynsym, not the lifted dispatch table. */
+static uint64_t native_export(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    c->x[0] += 17;
+    return c->x[30];
+}
+
+static rl_fn native_replace(void *user, const char *name)
+{
+    (void)user;
+    return !strcmp(name, "native_export") ? native_export : NULL;
+}
+
+static uint64_t check_export(rl_ctx *c, uint8_t *mem, void *user)
+{
+    (void)user;
+    uint64_t value;
+    memcpy(&value, mem + ORIGIN + BASE + 0x1120, 8);
+    if (value != 0x100) {
+        rl_ctx nested = *c;
+        nested.pc = ORIGIN + BASE + value;
+        nested.entry_set = 1;
+        nested.x[30] = nested.entry_ra = 0x1234;
+        nested.x[0] = 25;
+        if (rl_arm64_native_enter(&nested, mem) == 0x1234 && nested.x[0] == 42)
+            puts("PASS native export");
+    } else {
+        puts("FAIL rtld still sees raw export");
+    }
+    fflush(stdout);
+    return 0;
+}
+
+TEST(native_rtld_export_calls_host_override)
+{
+    if (!rl_arm64_native_host())
+        return;
+    static char out[1 << 16];
+    static uint8_t image[sizeof hooke_image];
+    memcpy(image, hooke_image, sizeof image);
+    const uint32_t mod = 0x1500, delta = 0x100;
+    memcpy(image + 4, &mod, 4);
+    memcpy(image + mod, "MOD0", 4);
+    memcpy(image + mod + 4, &delta, 4);
+    const uint64_t dyn[] = {5, 0x1200, 6, 0x1100, 10, 15, 4, 0x1400, 0, 0};
+    memcpy(image + mod + delta, dyn, sizeof dyn);
+    const uint64_t sym[] = {UINT64_C(0x1001200000001), 0x100, 4};
+    memcpy(image + 0x1118, sym, sizeof sym);
+    memcpy(image + 0x1200, "\0native_export", 15);
+    const uint32_t count = 2;
+    memcpy(image + 0x1404, &count, 4);
+    rl_switch_module m = g_module;
+    m.image = image;
+    m.image_size = sizeof image;
+    rl_switch_program p = g_program;
+    p.modules = &m;
+    static const rl_switch_hook exports = {.name = "exports", .replace = native_replace};
+    const rl_arm64_native_hook hook = {check_export, NULL, 0};
+    g_run_hook = &exports;
+    g_run_hooks = &hook;
+    g_run_nhooks = 1;
+    int status = 0;
+    int rc = run_program_native(&p, hooke_native, false, 60, out, sizeof out, &status);
+    g_run_hook = NULL;
+    g_run_hooks = NULL;
+    g_run_nhooks = 0;
+    CHECK_EQ(rc, 0);
+    if (!strstr(out, "PASS native export"))
+        fprintf(stderr, "%s", out);
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    CHECK(strstr(out, "PASS native export") != NULL);
 }
 
 /* Stage 6: the Entry handler, driven through the trap entry with a synthetic site table (no guest image). */

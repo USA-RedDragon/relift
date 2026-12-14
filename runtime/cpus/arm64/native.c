@@ -64,7 +64,16 @@ static rl_arm64_native_hook *g_hooks;
 static uint32_t g_nhooks __attribute__((unused));
 static uint64_t g_exit;
 
-#if defined(__aarch64__) && !defined(_WIN32)
+#if defined(__aarch64__) && defined(__linux__)
+static struct {
+    uint64_t base;
+    const rl_fn_entry *entries;
+    uint32_t count;
+} g_banks[32];
+static uint32_t g_nbanks;
+#endif
+
+#if defined(__aarch64__) && defined(__linux__)
 #define NATIVE_HOST 1
 uint64_t rl_arm64_native_run(rl_ctx *c, rl_native_thread *nt, uint64_t target);
 uint64_t rl_arm64_native_trap_site(rl_ctx *c, uint64_t ret, rl_native_thread *nt);
@@ -78,34 +87,7 @@ void rl_arm64_native_sigresume_hi(void);
 #define NATIVE_HOST 0
 #endif
 
-#if NATIVE_HOST && defined(__APPLE__)
-static pthread_key_t g_key;
-static pthread_once_t g_once = PTHREAD_ONCE_INIT;
-
-static void key_init(void)
-{
-    if (pthread_key_create(&g_key, free) == 0)
-        rl_arm64_native_tp_off = (int64_t)g_key * 8;
-}
-
-static rl_native_thread *thread_nt(void)
-{
-    pthread_once(&g_once, key_init);
-    rl_native_thread *nt = pthread_getspecific(g_key);
-    if (!nt) {
-        nt = calloc(1, sizeof *nt);
-        if (nt)
-            pthread_setspecific(g_key, nt);
-    }
-    return nt;
-}
-
-static int64_t tp_off(void)
-{
-    pthread_once(&g_once, key_init);
-    return rl_arm64_native_tp_off;
-}
-#elif NATIVE_HOST
+#if NATIVE_HOST
 #if defined(__ANDROID__)
 /* Bionic rejects initial-exec TLS in dlopened libraries, and dynamic TLS can
  * allocate in a signal handler. The kick registry is append-only: publish the
@@ -207,6 +189,25 @@ int rl_arm64_native_set_hooks(const rl_arm64_native_hook *hooks, uint32_t count)
     return 0;
 }
 
+const void *rl_arm64_native_bank(uint64_t base, const rl_fn_entry *entries, uint32_t count)
+{
+#if NATIVE_HOST
+    extern const uint8_t rl_arm64_native_bank_image[];
+    if (!entries || !count || count > 1024 || g_nbanks >= sizeof g_banks / sizeof g_banks[0] ||
+        rl_arm64_native_add_code(base, base + RL_NATIVE_BANK_SIZE) != 0)
+        return NULL;
+    g_banks[g_nbanks].base = base;
+    g_banks[g_nbanks].entries = entries;
+    g_banks[g_nbanks++].count = count;
+    return rl_arm64_native_bank_image;
+#else
+    (void)base;
+    (void)entries;
+    (void)count;
+    return NULL;
+#endif
+}
+
 void rl_arm64_native_set_exit(uint64_t addr) { g_exit = addr; }
 
 #if NATIVE_HOST
@@ -258,6 +259,20 @@ uint64_t rl_arm64_native_trap_site(rl_ctx *c, uint64_t ret, rl_native_thread *nt
 {
     const rl_arm64_native_site *s = find(ret);
     if (!s) {
+        for (uint32_t i = 0; i < g_nbanks; ++i) {
+            uint64_t off = ret - g_banks[i].base - 4096;
+            if (off % 8 || off / 8 >= g_banks[i].count)
+                continue;
+            const rl_fn_entry *e = &g_banks[i].entries[off / 8];
+            c->pc = e->guest_addr;
+            uint64_t r = e->fn(c, rl_mem_base());
+            if (r == RL_PENDING) {
+                nt->leave = RL_PENDING;
+                return 0;
+            }
+            c->x[30] = r;
+            return g_banks[i].base + 0x300c; /* bank_return */
+        }
         rl_guest_fatal(c, "native", "trap from 0x%llx, which is no stub of the patch table", (unsigned long long)ret);
         nt->leave = RL_PENDING;
         return 0;
