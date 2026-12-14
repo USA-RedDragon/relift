@@ -623,7 +623,7 @@ static bool mirror_make(uint64_t guest, uint64_t size, const nvn_import *again, 
                                         VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT |
                                         VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                                         VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
-                                        (g.transform_feedback ? NVN_BUFFER_USAGE_XFB : 0) };
+                                        (g.transform_feedback ? NVN_BUFFER_USAGE_XFB | NVN_BUFFER_USAGE_XFB_COUNTER : 0) };
     if (VK(vkCreateBuffer)(g.dev, &bci, NULL, &m->buf) != VK_SUCCESS) {
         m->buf = NULL;
         mirror_destroy(m);

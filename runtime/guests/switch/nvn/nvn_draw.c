@@ -4568,6 +4568,19 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
         return rc;
     const module *last = nvn_module_last_stage(mods);
     bool gsc = mods[2] && mods[2]->gs_row_words;
+    /* A DrawTransformFeedback the device counts (vkCmdDrawIndirectByteCountEXT) is for the plain host path; every
+     * other path needs the count now and waits for the words, as before. */
+    bool bytecount = st->xfb.bc.on;
+    st->xfb.bc.on = false;
+    if (bytecount && (indexed || gsc || nvn_trace_active || (last && last->xfb_record) || nvn_objmotion_on())) {
+        if (!nvn_draw_indirect_settle(r, st->xfb.bc.w0, 8) || !nvn_draw_indirect_settle(r, st->xfb.bc.w1, 4))
+            return nvn_vk_stop(r, "the host device failed a submit");
+        uint32_t stride = rl_ld32(nvn_rd("xfb stride", r->mem, st->xfb.bc.w0, 4), 0);
+        if (!stride)
+            return nvn_vk_stop(r, "nvnCommandBufferDrawTransformFeedback with a stride of 0 in its control buffer");
+        count = rl_ld32(nvn_rd("xfb byte count", r->mem, st->xfb.bc.w1, 4), 0) / stride;
+        bytecount = false;
+    }
     if (!gsc && !nvn_module_link(mods, k.mods))
         return nvn_vk_stop(r, "cannot make the fragment program %s for the varyings the stage before it writes",
                            mods[1]->key);
@@ -4808,6 +4821,9 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
         VK(vkCmdDrawIndexed)(g.cb, dd.xcount, st->inst_count, 0, indexed ? base : (int32_t)first, st->inst_base);
     else if (indexed)
         VK(vkCmdDrawIndexed)(g.cb, count, st->inst_count, 0, base, st->inst_base);
+    else if (bytecount)
+        g.draw_indirect_byte_count(g.cb, st->inst_count, st->inst_base, st->xfb.bc.buf, st->xfb.bc.off, 0,
+                                   st->xfb.bc.stride);
     else
         VK(vkCmdDraw)(g.cb, count, st->inst_count, first, st->inst_base);
     nvn_crumb_after(crumb);

@@ -41,6 +41,7 @@
 #include "nvn_capture.h"
 #include "nvn_module.h"
 
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -89,6 +90,46 @@ static int control_word(replay *r, uint64_t control, uint32_t k, uint64_t *at)
     }
     *at = nvn_gpu_guest(control + 4u * k);
     return RL_OK;
+}
+
+/** @brief Control buffers whose word 0 a device-side Begin wrote (guest address, stride), most recent first. */
+#define STRIDES 16u
+static struct { uint64_t control; uint32_t stride; } strides[STRIDES];
+static pthread_mutex_t strides_mu = PTHREAD_MUTEX_INITIALIZER;
+
+void nvn_xfb_stride_note(uint64_t control, uint32_t stride)
+{
+    pthread_mutex_lock(&strides_mu);
+    uint32_t at = STRIDES - 1;
+    for (uint32_t i = 0; i < STRIDES; i++)
+        if (strides[i].stride && strides[i].control == control) {
+            at = i;
+            break;
+        }
+    memmove(&strides[1], &strides[0], at * sizeof strides[0]);
+    strides[0].control = control;
+    strides[0].stride = stride; /* 0: no stride is known for the buffer */
+    pthread_mutex_unlock(&strides_mu);
+}
+
+bool nvn_xfb_stride_known(uint64_t control, uint32_t *stride)
+{
+    bool ok = false;
+    pthread_mutex_lock(&strides_mu);
+    for (uint32_t i = 0; i < STRIDES && !ok; i++)
+        if (strides[i].stride && strides[i].control == control) {
+            *stride = strides[i].stride;
+            ok = true;
+        }
+    pthread_mutex_unlock(&strides_mu);
+    return ok;
+}
+
+void nvn_xfb_stride_forget_all(void)
+{
+    pthread_mutex_lock(&strides_mu);
+    memset(strides, 0, sizeof strides);
+    pthread_mutex_unlock(&strides_mu);
 }
 
 /** @brief Waits by settle and count moves on the device since the start (nvn_xfb_moves). */
@@ -172,6 +213,7 @@ static int begin(replay *r, uint64_t control)
             VK(vkCmdUpdateBuffer)(g.cb, cbuf, coff, 4, &v);
             nvn_mirror_written_by(control, 4, NVN_MW_XFB);
             nvn_vk_mark_write_range(at, 4);
+            nvn_xfb_stride_note(control, v);
         }
         nvn_vk_barrier(g.cb);
         st->xfb.on = true;
@@ -180,8 +222,10 @@ static int begin(replay *r, uint64_t control)
     if ((rc = settle(r)) != RL_OK)
         return rc;
     memset(st->xfb.counters.map, 0, 4u * NVN_XFB_BUFFERS);
-    if (control)
+    if (control) {
         put_word(r, at, st->xfb.stride0);
+        nvn_xfb_stride_note(control, 0);
+    }
     st->xfb.on = true;
     return RL_OK;
 }
@@ -269,6 +313,24 @@ static int draw_auto(replay *r, uint32_t mode, uint64_t control)
         rc = control_word(r, control, 1, &w1);
     if (rc != RL_OK)
         return rc;
+    /* The count computed on the device: Begin wrote the stride in stream order and End the byte count, so the draw
+     * divides word 1 by the stride as the GPU gets to it, with no wait for either word. The CPU path below stays for
+     * a control buffer Begin did not write on the device and for the draws that need the count on the CPU. */
+    uint32_t known = 0;
+    void *cbuf = NULL;
+    uint64_t coff = 0;
+    if (g.xfb_byte_count && nvn_xfb_stride_known(control, &known) && !nvn_replay_writes_on() &&
+        nvn_guest_buffer(w1, 4, &cbuf, &coff)) {
+        r->st->xfb.bc.on = true;
+        r->st->xfb.bc.buf = (VkBuffer)cbuf;
+        r->st->xfb.bc.off = coff;
+        r->st->xfb.bc.stride = known;
+        r->st->xfb.bc.w0 = w0;
+        r->st->xfb.bc.w1 = w1;
+        int drc = nvn_draw_arrays(r, mode, 0, 0);
+        r->st->xfb.bc.on = false;
+        return drc;
+    }
     if (!nvn_draw_indirect_settle(r, w0, 8))
         return nvn_vk_stop(r, "the host device failed a submit");
     uint32_t stride = rl_ld32(nvn_rd("xfb stride", r->mem, w0, 4), 0);
