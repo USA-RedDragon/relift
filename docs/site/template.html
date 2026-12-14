@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>$pagetitle$</title>
+<link rel="icon" type="image/svg+xml" href="${root}assets/relift.svg">
 <meta name="description" content="$description$">
 <script>try { var m = localStorage.getItem("mode"); if (m === "light" || m === "dark") { document.documentElement.setAttribute("data-theme", m); } } catch (e) {}</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito+Sans:ital,wght@0,400;0,600;0,700;1,400&family=Inconsolata:wght@400;600&display=swap">
@@ -42,6 +43,7 @@ a { color: var(--accent-ink); }
 a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 header { background: var(--band); color: var(--band-ink); padding-block: 12px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; gap: 8px 22px; align-items: center; flex-wrap: wrap; }
 .brand { font-family: var(--font-mono); font-size: 24px; font-weight: 600; color: var(--band-ink); text-decoration: none; display: flex; align-items: center; gap: 10px; }
+.brand .logo { width: 32px; height: 32px; flex: none; }
 header nav { display: flex; gap: 16px; flex-wrap: wrap; }
 header nav a { color: var(--band-soft); text-decoration: none; }
 header nav a:hover { color: var(--band-ink); text-decoration: underline; }
@@ -144,7 +146,7 @@ footer { border-top: 1px solid var(--line); color: var(--soft); font-size: 14px;
 </head>
 <body>
 <header>
-  <a class="brand" href="${root}index.html">$site$</a>
+  <a class="brand" href="${root}index.html"><img class="logo" src="${root}assets/relift.svg" alt="" width="32" height="32">$site$</a>
   <nav>$links$</nav>
   <div class="search" role="search" data-root="$root$"><input type="search" placeholder="Search the docs ( / )" aria-label="Search the docs" autocomplete="off" spellcheck="false"><ol hidden></ol></div>
   <div class="mode" role="group" aria-label="Color mode"><button type="button" data-mode="auto">Auto</button><button type="button" data-mode="light">Light</button><button type="button" data-mode="dark">Dark</button></div>

@@ -4,6 +4,8 @@ cd "$(dirname "$0")/../.."
 out=${1:-artifacts/docs-site}
 rm -rf "$out"
 mkdir -p "$out"
+mkdir -p "$out/assets"
+cp assets/relift.svg "$out/assets/relift.svg"
 pandoc lua docs/site/pages.lua >"$out/.pages"
 while IFS="$(printf '\t')" read -r src page; do
 	mkdir -p "$out/$(dirname "$page")"
