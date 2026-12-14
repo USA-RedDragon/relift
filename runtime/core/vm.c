@@ -408,6 +408,9 @@ int rl_vm_exec_audit(const rl_vm *vm, uint32_t *writable, uint32_t *anonymous)
         if (maps_parse(line, &m) && m.lo < hi && m.hi > lo && m.perm[2] == 'x') {
             *writable += m.perm[1] == 'w';
             *anonymous += !m.inode;
+            rl_log(RL_LOG_INFO, "vm", "executable guest mapping 0x%llx-0x%llx %s offset 0x%llx %s",
+                   (unsigned long long)m.lo, (unsigned long long)m.hi, m.perm, (unsigned long long)m.off,
+                   m.inode ? m.path : "(anonymous)");
         }
     fclose(f);
     return 0;
