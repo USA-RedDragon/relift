@@ -11758,6 +11758,9 @@ static int run_one(replay *r, const nvn_cmd *e)
             return nvn_vk_stop(r, "more than %u fence syncs in one command set", r->nsyncs);
         r->syncs[r->nsyncs++] = e->x[1];
         return RL_OK;
+    case NVN_CMD_SET_ZCULL_ZF32_COMPRESSION_ENABLE:
+        /* Lossless D32 storage hint: Vulkan owns the encoding. No change to depth or samples passed. */
+        return RL_OK;
     case NVN_CMD_SET_COMPUTE_WORKLOAD_PRIORITY:
     case NVN_CMD_SET_GRAPHICS_WORKLOAD_PRIORITY:
     case NVN_CMD_SET_RESOURCE_OCCUPANCY:
@@ -11765,7 +11768,6 @@ static int run_one(replay *r, const nvn_cmd *e)
          * priority and occupancy. Preserve the open pass and dispatch hazards: only barriers and actual accesses
          * order the work, not a change in the requested share of GPU resources. */
         return RL_OK;
-    case NVN_CMD_SET_ZCULL_ZF32_COMPRESSION_ENABLE:
     case NVN_CMD_SAVE_ZCULL_DATA:
     case NVN_CMD_RESTORE_ZCULL_DATA:
     case NVN_CMD_WAIT_SYNC:

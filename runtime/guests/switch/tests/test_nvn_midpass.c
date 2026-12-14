@@ -245,7 +245,8 @@ static int midpass_run(replay *r, uint64_t at, bool split, vimg *cv, mrun *m)
     return rc;
 }
 
-TEST(nvn_a_chunk_handed_off_inside_a_pass_draws_what_the_unsplit_pass_draws)
+/** @brief Shared 8x8 color and D32F targets. Leave out->st null if unavailable. */
+static void rectz_setup(replay *out, uint64_t *counter)
 {
     rl_ctx *c = t_boot(NULL);
     bool up = nvn_vk_ready();
@@ -283,6 +284,18 @@ TEST(nvn_a_chunk_handed_off_inside_a_pass_draws_what_the_unsplit_pass_draws)
     st.ncolor = 1;
     st.color[0] = (rt){ .v = v, .layers = 1, .view = v->view, .format = v->format };
     st.depth = (rt){ .v = dv, .layers = 1, .view = dv->view, .format = dv->format };
+    *out = r;
+    *counter = at;
+}
+
+TEST(nvn_a_chunk_handed_off_inside_a_pass_draws_what_the_unsplit_pass_draws)
+{
+    replay r = { 0 };
+    uint64_t at = 0;
+    rectz_setup(&r, &at);
+    if (!r.st)
+        return;
+    vimg *v = r.st->color[0].v;
     mrun whole, split;
     memset(&whole, 0, sizeof whole);
     memset(&split, 0, sizeof split);
@@ -335,4 +348,48 @@ TEST(nvn_a_chunk_handed_off_inside_a_pass_draws_what_the_unsplit_pass_draws)
     CHECK(mid_r[0] >= 222 && mid_r[0] <= 225); /* A then D: 0.75 + 0.25 * 0.5 */
     for (uint32_t i = 0; i < 64; i++)
         CHECK_EQ(whole.px[i * 4 + 3], 255);
+}
+
+TEST(nvn_zcull_zf32_compression_preserves_depth_and_samples)
+{
+    replay r = { 0 };
+    uint64_t at = 0;
+    rectz_setup(&r, &at);
+    if (!r.st)
+        return;
+    vimg *depth = r.st->depth.v;
+    float z[2][8 * 8];
+    mrun runs[2] = { 0 };
+    nvn_lock();
+    nvn_counters_query_in_pass_force(1);
+    nvn_stats_reset(NULL, true);
+    bool ok = true;
+    for (unsigned on = 0; ok && on < 2; on++) {
+        nvn_cmd hint = { .op = NVN_CMD_SET_ZCULL_ZF32_COMPRESSION_ENABLE, .x = { 0, on } };
+        ok = nvn_vk_cmd(&r, &hint) == RL_OK &&
+             midpass_run(&r, at, false, r.st->color[0].v, &runs[on]) == 0 &&
+             nvn_vk_store_plain(&r, depth) && nvn_vk_flush(&r);
+        if (ok)
+            memcpy(z[on], r.mem + depth->storage, sizeof z[on]);
+    }
+    uint64_t handled = nvn_stats_count(NVN_CMD_SET_ZCULL_ZF32_COMPRESSION_ENABLE, NVN_STATS_OK);
+    nvn_stats_reset(NULL, false);
+    nvn_counters_query_in_pass_force(-1);
+    nvn_unlock();
+    CHECK(ok);
+    CHECK(!memcmp(z[0], z[1], sizeof z[0]));
+    /* B wins on the left; D wins in the middle of the right half, otherwise A above and C below. */
+    for (unsigned y = 0; y < 8; y++) {
+        for (unsigned x = 0; x < 8; x++) {
+            float expected = x < 4 ? 0.1f : x < 6 && y >= 2 && y < 6 ? 0.15f : y < 4 ? 0.2f : 0.3f;
+            CHECK(z[0][y * 8 + x] == expected);
+        }
+    }
+    printf("  ZF32 off/on: identical D32F, %llu/%llu samples (precise: %d)\n",
+           (unsigned long long)runs[0].samples, (unsigned long long)runs[1].samples, g.occlusion_precise);
+    CHECK_EQ(runs[0].samples, runs[1].samples);
+    CHECK(runs[0].samples > 0);
+    if (g.occlusion_precise)
+        CHECK_EQ(runs[0].samples, 32u + 32u + 16u + 8u);
+    CHECK_EQ(handled, 2u);
 }
