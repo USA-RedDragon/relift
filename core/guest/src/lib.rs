@@ -238,6 +238,15 @@ pub trait Frontend {
         false
     }
 
+    /// The raw instruction unit at `bytes` when it lifts to the
+    /// architecture's undefined-instruction trap (an encoding the
+    /// architecture leaves unallocated or permanently undefined, which
+    /// hardware raises as an exception); `None` for any other.
+    fn undefined_word(&self, bytes: &[u8]) -> Option<u64> {
+        let _ = bytes;
+        None
+    }
+
     /// An `int` C expression that reports the unliftable instruction `insn`
     /// at `pc` and returns `RL_PENDING`.
     fn undefined(&self, pc: u64, insn: u64) -> String;

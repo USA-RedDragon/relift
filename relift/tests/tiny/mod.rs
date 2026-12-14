@@ -143,6 +143,10 @@ fn diff_program() -> Vec<u8> {
     text
 }
 
+/// `ldp x0, x1, [x1, #0]!`: CONSTRAINED UNPREDICTABLE (the written-back
+/// base is a destination), which the lifter refuses.
+const LDP_UNPREDICTABLE: u32 = 0xa9c0_0420;
+
 fn program(undefined: bool, pointer: bool) -> Vec<u8> {
     let code = [
         movz(19, 3),
@@ -158,7 +162,7 @@ fn program(undefined: bool, pointer: bool) -> Vec<u8> {
     text.resize(0x30, 0);
     let tail = [
         Some(movz(1, MSG.len() as u32)),
-        undefined.then_some(0),
+        undefined.then_some(LDP_UNPREDICTABLE),
         pointer.then_some(LDR_X8_X0),
         pointer.then_some(BLR_X8),
         Some(RET),

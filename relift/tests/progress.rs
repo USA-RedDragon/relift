@@ -199,7 +199,7 @@ fn quiet_prints_only_the_summary_and_verbose_adds_shards_and_unlifted_lists() {
     let list = root.join("cache/projects/tiny/build/host/unlifted.txt");
     let list = std::fs::read_to_string(list).expect("the unlifted list is written");
     assert!(
-        list.starts_with("main\t0x") && list.contains("\t00000000\t"),
+        list.starts_with("main\t0x") && list.contains("\ta9c00420\t"),
         "{list}"
     );
 
@@ -207,7 +207,7 @@ fn quiet_prints_only_the_summary_and_verbose_adds_shards_and_unlifted_lists() {
     let verbose = stderr(&out);
     assert!(out.status.success(), "{verbose}");
     assert!(
-        verbose.contains("  main  0x") && verbose.contains("  00000000  "),
+        verbose.contains("  main  0x") && verbose.contains("  a9c00420  "),
         "{verbose}"
     );
     let quiet_run = run(&project, &[], &["--cache-dir", &cache, "build"]);
