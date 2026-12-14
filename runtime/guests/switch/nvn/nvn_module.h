@@ -122,6 +122,10 @@ typedef struct nvn_module {
     uint32_t outputs;
     /** @brief The program writes the Layer or the ViewportIndex built-in (a geometry program's layered output). */
     bool writes_layer, writes_viewport;
+    /** @brief It has an input at a location decorated Flat (taken from the provoking vertex). */
+    bool flat_inputs;
+    /** @brief It reads the PrimitiveId built-in. */
+    bool reads_primitive_id;
     /** @brief The program has the alpha test (ALPHA_FUNC_SPEC), and reads the fixed-state push constants. */
     bool alpha_test, fixed_push;
     /**

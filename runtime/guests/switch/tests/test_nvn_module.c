@@ -421,6 +421,45 @@ static const uint32_t slot_vertex[] = {
     0x00000002u, 0x00000011u, 0x000100fdu, 0x00010038u,
 };
 
+/**
+ * A fragment program with a flat input at location 0, a smooth one at 1, and gl_PrimitiveID (glslc -O):
+ * `o = f + s + vec4(float(gl_PrimitiveID));`
+ */
+static const uint32_t flat_primid_fragment[] = {
+    0x07230203u, 0x00010600u, 0x000d000bu, 0x00000017u, 0x00000000u, 0x00020011u, 0x00000001u, 0x00020011u,
+    0x00000002u, 0x0006000bu, 0x00000001u, 0x4c534c47u, 0x6474732eu, 0x3035342eu, 0x00000000u, 0x0003000eu,
+    0x00000000u, 0x00000001u, 0x0009000fu, 0x00000004u, 0x00000004u, 0x6e69616du, 0x00000000u, 0x00000009u,
+    0x0000000bu, 0x0000000du, 0x00000012u, 0x00030010u, 0x00000004u, 0x00000007u, 0x00040047u, 0x00000009u,
+    0x0000001eu, 0x00000000u, 0x00030047u, 0x0000000bu, 0x0000000eu, 0x00040047u, 0x0000000bu, 0x0000001eu,
+    0x00000000u, 0x00040047u, 0x0000000du, 0x0000001eu, 0x00000001u, 0x00040047u, 0x00000012u, 0x0000000bu,
+    0x00000007u, 0x00030047u, 0x00000012u, 0x0000000eu, 0x00020013u, 0x00000002u, 0x00030021u, 0x00000003u,
+    0x00000002u, 0x00030016u, 0x00000006u, 0x00000020u, 0x00040017u, 0x00000007u, 0x00000006u, 0x00000004u,
+    0x00040020u, 0x00000008u, 0x00000003u, 0x00000007u, 0x0004003bu, 0x00000008u, 0x00000009u, 0x00000003u,
+    0x00040020u, 0x0000000au, 0x00000001u, 0x00000007u, 0x0004003bu, 0x0000000au, 0x0000000bu, 0x00000001u,
+    0x0004003bu, 0x0000000au, 0x0000000du, 0x00000001u, 0x00040015u, 0x00000010u, 0x00000020u, 0x00000001u,
+    0x00040020u, 0x00000011u, 0x00000001u, 0x00000010u, 0x0004003bu, 0x00000011u, 0x00000012u, 0x00000001u,
+    0x00050036u, 0x00000002u, 0x00000004u, 0x00000000u, 0x00000003u, 0x000200f8u, 0x00000005u, 0x0004003du,
+    0x00000007u, 0x0000000cu, 0x0000000bu, 0x0004003du, 0x00000007u, 0x0000000eu, 0x0000000du, 0x00050081u,
+    0x00000007u, 0x0000000fu, 0x0000000cu, 0x0000000eu, 0x0004003du, 0x00000010u, 0x00000013u, 0x00000012u,
+    0x0004006fu, 0x00000006u, 0x00000014u, 0x00000013u, 0x00070050u, 0x00000007u, 0x00000015u, 0x00000014u,
+    0x00000014u, 0x00000014u, 0x00000014u, 0x00050081u, 0x00000007u, 0x00000016u, 0x0000000fu, 0x00000015u,
+    0x0003003eu, 0x00000009u, 0x00000016u, 0x000100fdu, 0x00010038u,
+};
+
+/** A fragment program with only a smooth input at location 1 (glslc -O): `o = s;` */
+static const uint32_t smooth_fragment[] = {
+    0x07230203u, 0x00010600u, 0x000d000bu, 0x0000000du, 0x00000000u, 0x00020011u, 0x00000001u, 0x0006000bu,
+    0x00000001u, 0x4c534c47u, 0x6474732eu, 0x3035342eu, 0x00000000u, 0x0003000eu, 0x00000000u, 0x00000001u,
+    0x0007000fu, 0x00000004u, 0x00000004u, 0x6e69616du, 0x00000000u, 0x00000009u, 0x0000000bu, 0x00030010u,
+    0x00000004u, 0x00000007u, 0x00040047u, 0x00000009u, 0x0000001eu, 0x00000000u, 0x00040047u, 0x0000000bu,
+    0x0000001eu, 0x00000001u, 0x00020013u, 0x00000002u, 0x00030021u, 0x00000003u, 0x00000002u, 0x00030016u,
+    0x00000006u, 0x00000020u, 0x00040017u, 0x00000007u, 0x00000006u, 0x00000004u, 0x00040020u, 0x00000008u,
+    0x00000003u, 0x00000007u, 0x0004003bu, 0x00000008u, 0x00000009u, 0x00000003u, 0x00040020u, 0x0000000au,
+    0x00000001u, 0x00000007u, 0x0004003bu, 0x0000000au, 0x0000000bu, 0x00000001u, 0x00050036u, 0x00000002u,
+    0x00000004u, 0x00000000u, 0x00000003u, 0x000200f8u, 0x00000005u, 0x0004003du, 0x00000007u, 0x0000000cu,
+    0x0000000bu, 0x0003003eu, 0x00000009u, 0x0000000cu, 0x000100fdu, 0x00010038u,
+};
+
 /** A geometry program that writes Layer 1 and emits one point (written with spirv-as). */
 static const uint32_t layer_geometry[] = {
     0x07230203u, 0x00010000u, 0x00070000u, 0x00000009u, 0x00000000u, 0x00020011u, 0x00000002u, 0x0003000eu,
@@ -1333,6 +1372,43 @@ TEST(nvn_a_geometry_program_that_writes_layer_draws_layered_and_feeds_the_fragme
         CHECK(nvn_module_last_stage(mods) == gs);
     }
     nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
+}
+
+/** @brief Loads fragment program words as the one program of a table and checks what it reads. */
+static void check_fragment_reads(const uint32_t *w, size_t n, bool flat, bool primid)
+{
+    char dir[PATH_MAX];
+    CHECK(make_scratch(dir));
+    CHECK(write_one_table(dir, w, n, 0x40));
+    setenv("RELIFT_NVN_SHADERS", dir, 1);
+    if (!nvn_vk_ready()) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        printf("  skipped: no host Vulkan device\n");
+        nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
+        return;
+    }
+    char key[65], why[256] = "";
+    for (int i = 0; i < 32; i++)
+        snprintf(key + 2 * i, 3, "%02x", 0x40 + i);
+    nvn_module *m = nvn_module_get(key, 1, why, sizeof why);
+    if (!m)
+        printf("  %s\n", why);
+    CHECK(m != NULL);
+    if (m) {
+        CHECK_EQ(m->flat_inputs, flat);
+        CHECK_EQ(m->reads_primitive_id, primid);
+    }
+    nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
+}
+
+TEST(nvn_a_fragment_programs_flat_inputs_and_primitive_id_read_are_known)
+{
+    check_fragment_reads(flat_primid_fragment, sizeof flat_primid_fragment, true, true);
+}
+
+TEST(nvn_a_fragment_program_with_only_smooth_inputs_has_no_flat_inputs)
+{
+    check_fragment_reads(smooth_fragment, sizeof smooth_fragment, false, false);
 }
 
 TEST(nvn_a_geometry_program_runs_after_every_primitive_it_takes)
