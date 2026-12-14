@@ -354,6 +354,7 @@ bool nvn_crop_rect(const int32_t crop[4], uint32_t width, uint32_t height, uint3
     X(nvnTextureGetTarget)                                                                                             \
     X(nvnTextureGetFlags)                                                                                              \
     X(nvnTextureGetStorageSize)                                                                                        \
+    X(nvnTextureGetZCullStorageSize)                                                                                   \
     X(nvnTextureGetSwizzle)                                                                                            \
     X(nvnTextureGetDepthStencilMode)                                                                                   \
     X(nvnTextureGetStorageClass)                                                                                       \
@@ -2228,7 +2229,7 @@ uint32_t nvn_format_count(void);
 bool nvn_version_measured(uint32_t info, int32_t *out);
 
 /** @brief Number of procs that stay the SDK driver's own code (nvn_driver.c). */
-#define NVN_DRIVER_PROC_COUNT 322u
+#define NVN_DRIVER_PROC_COUNT 323u
 
 /**
  * @brief Whether the kept proc name reads what the driver's own

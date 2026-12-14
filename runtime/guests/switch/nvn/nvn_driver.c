@@ -301,6 +301,7 @@ static const char *const driver_procs[NVN_DRIVER_PROC_COUNT] = {
     "nvnTextureGetSparseTileLayout",
     "nvnTextureGetStorageClass",
     "nvnTextureGetSwizzle",
+    "nvnTextureGetZCullStorageSize",
     "nvnTextureViewCompare",
     "nvnTextureViewGetDepthStencilMode",
     "nvnTextureViewGetFormat",
@@ -365,7 +366,8 @@ bool nvn_driver_reads_texture(const char *name)
 {
     static const char *const getters[] = { "nvnTextureCompare",       "nvnTextureGetDepthStencilMode",
                                            "nvnTextureGetRawStorageClass", "nvnTextureGetSparseTileLayout",
-                                           "nvnTextureGetStorageClass",   "nvnTextureGetSwizzle" };
+                                           "nvnTextureGetStorageClass",   "nvnTextureGetSwizzle",
+                                           "nvnTextureGetZCullStorageSize" };
     for (size_t i = 0; i < sizeof getters / sizeof getters[0]; i++)
         if (name && !strcmp(name, getters[i]))
             return true;
