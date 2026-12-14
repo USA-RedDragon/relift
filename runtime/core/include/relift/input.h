@@ -194,13 +194,36 @@ RL_RUNTIME_API void rl_input_use_reset(void);
  * (counted when it is asked), so a program redraws its prompts only then.
  */
 RL_RUNTIME_API uint32_t rl_input_family_serial(void);
-/** @brief Declares the `input.prompts`, `input.stick_dead_zone` and `input.pad_background` settings. Safe to call again. */
+/** @brief Declares the `input.*` settings (prompts, each stick's dead zone, the measure button, background pads). Safe to call again. */
 RL_RUNTIME_API void rl_input_declare(void);
 /**
- * @brief Applies `input.stick_dead_zone` to every pad's sticks in s: each stick read as a pair, both 0 while it is
- * within that percent of center, as reported outside it. rl_input_sample does it to every snapshot.
+ * @brief Applies `input.left_stick_dead_zone` and `input.right_stick_dead_zone` to every pad's sticks in s: each stick
+ * read as a pair, both 0 while it is within that percent of center, as reported outside it. rl_input_sample does it to
+ * every snapshot.
  */
 RL_RUNTIME_API void rl_input_dead_zone(rl_input_snapshot *s);
+
+/** @brief How long the measure step lets the player move the sticks before it reads where they rest. */
+#define RL_INPUT_MEASURE_MOVE_NS 3000000000ull
+/** @brief The whole measure step: moving, then hands off while each stick's resting point is read. */
+#define RL_INPUT_MEASURE_NS 5000000000ull
+/**
+ * @brief Starts measuring the dead zones (the `input.measure_dead_zones` button): for RL_INPUT_MEASURE_MOVE_NS the
+ * player moves both sticks around, then lets go; until RL_INPUT_MEASURE_NS each stick's farthest resting point is read,
+ * and each dead zone is set just past it. Any thread.
+ */
+RL_RUNTIME_API void rl_input_measure_begin(uint64_t now_ns);
+/**
+ * @brief A host's raw snapshot, before dead zones and before a menu quiets it, while measuring (rl_input_measure_begin);
+ * nothing otherwise. Any thread.
+ */
+RL_RUNTIME_API void rl_input_measure_sample(const rl_input_snapshot *raw, uint64_t now_ns);
+/** @brief Whether a measure step is running. */
+RL_RUNTIME_API bool rl_input_measuring(void);
+/** @brief The measure step's state in words for the settings screen ("Let go of both sticks", the result). */
+RL_RUNTIME_API void rl_input_measure_status(char *buf, size_t n);
+/** @brief Starts a measure step whenever the `input.measure_dead_zones` button is pressed. Safe to call again. */
+RL_RUNTIME_API void rl_input_measure_watch(void);
 
 /** @brief Kinds of host input event counted by rl_input_host_event. */
 enum rl_input_host_kind {

@@ -1153,6 +1153,7 @@ static void publish(void)
     g_motion_x = g_motion_y = 0;
     rl_mouse_look((int64_t)rl_clock_ns(), &s.pointer.look_x, &s.pointer.look_y);
     s.touch_count = rl_touchpad_game_touches(s.touches, RL_INPUT_TOUCHES);
+    rl_input_measure_sample(&s, rl_clock_ns());
     if (rl_text_entry_active() || rl_menu_state() != RL_MENU_CLOSED) {
         rl_input_snapshot quiet;
         memset(&quiet, 0, sizeof quiet);

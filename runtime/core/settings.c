@@ -2616,6 +2616,7 @@ void rl_settings_declare_runtime(void)
     rl_settings_declare(g_runtime_defs, sizeof g_runtime_defs / sizeof g_runtime_defs[0]);
     rl_mouse_declare();
     rl_input_declare();
+    rl_input_measure_watch();
     rl_presets_start();
     rl_pipeline_list_start();
 }

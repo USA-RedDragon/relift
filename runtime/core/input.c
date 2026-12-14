@@ -10,6 +10,7 @@
 #include "core.h"
 
 #include <pthread.h>
+#include <stdio.h>
 #include <string.h>
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -90,6 +91,8 @@ static const char *const g_prompt_choices[] = {"auto",         "keyboard", "xbox
 static const char *const g_prompt_labels[] = {"Automatic",     "Keyboard",        "Xbox", "PlayStation 4",
                                               "PlayStation 5", "Nintendo Switch", "Steam"};
 
+static const char *const g_measure_choices[] = { "Measure" };
+
 static const rl_setting_def g_input_defs[] = {
     { .key = "input.prompts",
       .type = RL_SETTING_ENUM,
@@ -103,19 +106,43 @@ static const rl_setting_def g_input_defs[] = {
       .order = 100,
       .help = "Which controller's buttons the game shows",
       .choice_labels = g_prompt_labels },
-    { .key = "input.stick_dead_zone",
+    { .key = "input.left_stick_dead_zone",
       .type = RL_SETTING_INT,
-      .label = "Stick dead zone",
-      .description = "How far in percent a controller's stick moves from center, in any direction, before the game sees it "
-                     "(the stick read as a pair, so it does not snap to an axis); 0 leaves the sticks as the controller "
-                     "reports them. The game's own dead zone still follows",
+      .label = "Left stick dead zone",
+      .description = "How far in percent the left stick moves from center, in any direction, before the game sees it "
+                     "(the stick read as a pair, so it does not snap to an axis); 0 leaves it as the controller reports "
+                     "it. The game's own dead zone still follows",
       .apply = RL_APPLY_LIVE,
       .min_int = 0,
       .max_int = 50,
       .step_int = 1,
       .page = "Controls",
       .order = 110,
-      .help = "Lower for a precise stick, higher for one that drifts" },
+      .help = "Raise it if the left stick drifts" },
+    { .key = "input.right_stick_dead_zone",
+      .type = RL_SETTING_INT,
+      .label = "Right stick dead zone",
+      .description = "How far in percent the right stick moves from center, in any direction, before the game sees it "
+                     "(the stick read as a pair, so it does not snap to an axis); 0 leaves it as the controller reports "
+                     "it. The game's own dead zone still follows",
+      .apply = RL_APPLY_LIVE,
+      .min_int = 0,
+      .max_int = 50,
+      .step_int = 1,
+      .page = "Controls",
+      .order = 111,
+      .help = "Raise it if the right stick drifts" },
+    { .key = "input.measure_dead_zones",
+      .type = RL_SETTING_ACTION,
+      .label = "Measure stick dead zones",
+      .description = "Press it, move both sticks all the way around for 3 seconds, then let go and keep your hands off "
+                     "for 2 seconds: each stick's dead zone is set just past where it rests",
+      .apply = RL_APPLY_LIVE,
+      .choices = g_measure_choices,
+      .nchoices = 1,
+      .page = "Controls",
+      .order = 112,
+      .help = "Move both sticks around, then let go" },
     { .key = "input.pad_background",
       .type = RL_SETTING_BOOL,
       .label = "Controller in background",
@@ -128,7 +155,7 @@ static const rl_setting_def g_input_defs[] = {
       .help = "Controllers play the game behind other windows" },
 };
 
-/** @brief A stick's x and y with input.stick_dead_zone applied as a circle: both 0 inside it, as they are outside. */
+/** @brief A stick's x and y with a dead zone of percent applied as a circle: both 0 inside it, as they are outside. */
 static void dead_zone(int16_t *x, int16_t *y, int64_t percent)
 {
     if (percent <= 0)
@@ -140,12 +167,115 @@ static void dead_zone(int16_t *x, int16_t *y, int64_t percent)
 
 void rl_input_dead_zone(rl_input_snapshot *s)
 {
-    int64_t z = rl_setting_int("input.stick_dead_zone");
-    for (int i = 0; z > 0 && i < RL_INPUT_PADS; i++) {
-        dead_zone(&s->pads[i].lx, &s->pads[i].ly, z);
-        dead_zone(&s->pads[i].rx, &s->pads[i].ry, z);
+    int64_t l = rl_setting_int("input.left_stick_dead_zone"), r = rl_setting_int("input.right_stick_dead_zone");
+    for (int i = 0; (l > 0 || r > 0) && i < RL_INPUT_PADS; i++) {
+        dead_zone(&s->pads[i].lx, &s->pads[i].ly, l);
+        dead_zone(&s->pads[i].rx, &s->pads[i].ry, r);
     }
 }
+
+/** @brief The measure step (rl_input_measure_begin): when it started (0: none), each stick's farthest resting point. */
+static struct {
+    pthread_mutex_t lock;
+    uint64_t start;
+    int64_t rest2[2];
+    int64_t left, right;
+    bool done;
+} g_measure = { .lock = PTHREAD_MUTEX_INITIALIZER };
+
+void rl_input_measure_begin(uint64_t now_ns)
+{
+    pthread_mutex_lock(&g_measure.lock);
+    g_measure.start = now_ns ? now_ns : 1;
+    g_measure.rest2[0] = g_measure.rest2[1] = 0;
+    g_measure.done = false;
+    pthread_mutex_unlock(&g_measure.lock);
+}
+
+/** @brief A dead zone in percent just past a resting point of squared magnitude r2: its percent rounded up, plus 2. */
+static int64_t zone_past(int64_t r2)
+{
+    if (r2 <= 0)
+        return 0;
+    int64_t p = 0;
+    while (p < 50 && (32767 * p / 100) * (32767 * p / 100) < r2)
+        p++;
+    return p + 2 > 50 ? 50 : p + 2;
+}
+
+static int64_t mag2(int16_t x, int16_t y)
+{
+    int64_t a = x < -32767 ? -32767 : x, b = y < -32767 ? -32767 : y;
+    return a * a + b * b;
+}
+
+void rl_input_measure_sample(const rl_input_snapshot *raw, uint64_t now_ns)
+{
+    if (!__atomic_load_n(&g_measure.start, __ATOMIC_RELAXED))
+        return;
+    pthread_mutex_lock(&g_measure.lock);
+    uint64_t t0 = g_measure.start;
+    bool finish = false;
+    if (t0 && now_ns >= t0 + RL_INPUT_MEASURE_NS) {
+        finish = true;
+        g_measure.start = 0;
+        g_measure.left = zone_past(g_measure.rest2[0]);
+        g_measure.right = zone_past(g_measure.rest2[1]);
+        g_measure.done = true;
+    } else if (t0 && now_ns >= t0 + RL_INPUT_MEASURE_MOVE_NS) {
+        for (int i = 0; i < RL_INPUT_PADS; i++) {
+            const rl_input_pad *p = &raw->pads[i];
+            if (!p->connected)
+                continue;
+            int64_t l = mag2(p->lx, p->ly), r = mag2(p->rx, p->ry);
+            if (l > g_measure.rest2[0])
+                g_measure.rest2[0] = l;
+            if (r > g_measure.rest2[1])
+                g_measure.rest2[1] = r;
+        }
+    }
+    int64_t l = g_measure.left, r = g_measure.right;
+    pthread_mutex_unlock(&g_measure.lock);
+    if (finish) {
+        char v[16];
+        snprintf(v, sizeof v, "%lld", (long long)l);
+        rl_settings_save("input.left_stick_dead_zone", v);
+        snprintf(v, sizeof v, "%lld", (long long)r);
+        rl_settings_save("input.right_stick_dead_zone", v);
+        rl_log(RL_LOG_INFO, "input", "measured stick dead zones: left %lld%%, right %lld%%", (long long)l, (long long)r);
+        char note[96];
+        snprintf(note, sizeof note, "Dead zones set: left stick %lld%%, right stick %lld%%", (long long)l, (long long)r);
+        rl_touchpad_notice(note);
+    }
+}
+
+bool rl_input_measuring(void) { return __atomic_load_n(&g_measure.start, __ATOMIC_RELAXED) != 0; }
+
+void rl_input_measure_status(char *buf, size_t n)
+{
+    if (!buf || !n)
+        return;
+    pthread_mutex_lock(&g_measure.lock);
+    uint64_t t0 = g_measure.start, now = rl_clock_ns();
+    if (t0 && now < t0 + RL_INPUT_MEASURE_MOVE_NS)
+        snprintf(buf, n, "Move both sticks all the way around");
+    else if (t0)
+        snprintf(buf, n, "Let go of both sticks");
+    else if (g_measure.done)
+        snprintf(buf, n, "Set: left %lld%%, right %lld%%", (long long)g_measure.left, (long long)g_measure.right);
+    else
+        snprintf(buf, n, "Measure");
+    pthread_mutex_unlock(&g_measure.lock);
+}
+
+static void measure_watched(void *user, const char *key)
+{
+    (void)user;
+    if (key && !strcmp(key, "input.measure_dead_zones"))
+        rl_input_measure_begin(rl_clock_ns());
+}
+
+void rl_input_measure_watch(void) { rl_settings_watch(measure_watched, NULL); }
 
 void rl_input_declare(void) { rl_settings_declare(g_input_defs, sizeof g_input_defs / sizeof g_input_defs[0]); }
 

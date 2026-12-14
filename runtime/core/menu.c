@@ -12,6 +12,7 @@
 #include <relift/padart.h>
 #include <relift/padview.h>
 #include <relift/ports.h>
+#include <relift/input.h>
 #include <relift/settings.h>
 #include <relift/window.h>
 
@@ -449,7 +450,13 @@ static void setting_row(row *r, const rl_setting_def *d)
         /* a button: choosing it presses it */
         r->kind = K_EXTRA;
         sentence(r->id, sizeof r->id, d->key);
-        sentence(r->sub, sizeof r->sub, d->nchoices ? d->choices[0] : "Press");
+        if (!strcmp(d->key, "input.measure_dead_zones")) {
+            char st[96];
+            rl_input_measure_status(st, sizeof st);
+            sentence(r->sub, sizeof r->sub, st);
+        } else {
+            sentence(r->sub, sizeof r->sub, d->nchoices ? d->choices[0] : "Press");
+        }
         sentence(r->sub2, sizeof r->sub2, d->help);
         break;
     case RL_SETTING_BOOL:

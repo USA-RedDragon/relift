@@ -217,7 +217,9 @@ entries.
 
 | Setting | Values | Default |
 | --- | --- | --- |
-| `input.stick_dead_zone` | 0 to 50: how far in percent a stick moves from center before the game sees it, the stick read as a pair (a circle, so it never snaps to an axis); 0 leaves the sticks as the controller reports them. The game's own dead zone still follows | `0` |
+| `input.left_stick_dead_zone` | 0 to 50: how far in percent the left stick moves from center before the game sees it, the stick read as a pair (a circle, so it never snaps to an axis); 0 leaves it as the controller reports it. The game's own dead zone still follows | `0` |
+| `input.right_stick_dead_zone` | 0 to 50: the same for the right stick | `0` |
+| `input.measure_dead_zones` | A button: press it, move both sticks all the way around for 3 seconds, then let go for 2 seconds; each stick's dead zone is set 2 points past the farthest point it rested at | |
 | `input.pad_background` | `true`, `false`: controllers play the game while another window has the focus (desktop); the keyboard and mouse still need the game's window | `false` |
 
 | `menu.shortcut` | `f1`, `f1_insert`, `f1_insert_escape`: the keys that open and close relift's menu while the game runs (F1 always; Insert; Esc as a PC game's pause menu, which inside the menu still goes back) | `f1` |
