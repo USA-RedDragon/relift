@@ -1445,6 +1445,16 @@ static void bring_up(void)
             bool fine = sl.sampleLocationSubPixelBits >= 4 && sl.sampleLocationCoordinateRange[0] <= 0.0f &&
                         sl.sampleLocationCoordinateRange[1] >= 0.9375f;
             g.sample_location_counts = fine ? (uint32_t)sl.sampleLocationSampleCounts : 0;
+            PFN_vkGetPhysicalDeviceMultisamplePropertiesEXT query = VK(vkGetPhysicalDeviceMultisamplePropertiesEXT);
+            for (uint32_t samples = 2; query && samples <= 8; samples *= 2) {
+                if (!(g.sample_location_counts & samples))
+                    continue;
+                VkMultisamplePropertiesEXT mp = { .sType = VK_STRUCTURE_TYPE_MULTISAMPLE_PROPERTIES_EXT };
+                query(g.phys, (VkSampleCountFlagBits)samples, &mp);
+                VkExtent2D grid = nvn_ms_grid(samples), max = mp.maxSampleLocationGridSize;
+                if (max.width && max.height && !(max.width % grid.width) && !(max.height % grid.height))
+                    g.sample_grid_counts |= samples;
+            }
         }
         rl_log(RL_LOG_INFO, "nvn",
                "multisample: standard sample positions %s, sample shading %s, color sample counts 0x%x",

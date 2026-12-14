@@ -29,6 +29,54 @@
 #define ZU "00000000000000000000000000000000"
 static const uint8_t zero_uuid[16];
 
+TEST(nvn_alpha_to_coverage_uses_raster_samples_over_one_color_sample)
+{
+    nvn_pipe_key k = { .raster_samples = 4 };
+    CHECK(nvn_pipe_a2c(&k, true, false));
+    CHECK_EQ(k.alpha_to_coverage, 4u);
+    static nvn_module frag;
+    frag.a2c = true;
+    replay r = { 0 };
+    CHECK_EQ(nvn_draw_a2c_spec_for_test(&r, &frag, &k), RL_OK);
+    CHECK_EQ(k.nspec[1], 1u);
+    CHECK_EQ(k.spec[1][0], 4u);
+    CHECK(nvn_pipe_a2c(&k, true, true));
+    CHECK_EQ(k.alpha_to_coverage, 4u | NVN_A2C_DITHER);
+    k.raster_samples = 0;
+    CHECK(!nvn_pipe_a2c(&k, true, false));
+    CHECK(nvn_pipe_a2c(&k, true, true));
+    CHECK_EQ(k.alpha_to_coverage, 1u | NVN_A2C_DITHER);
+    CHECK(nvn_pipe_a2c(&k, false, false));
+    CHECK_EQ(k.alpha_to_coverage, 0u);
+}
+
+TEST(nvn_sample_location_grid_preserves_alternating_pixel_phases)
+{
+    nvn_pipe_key k = { .samples = 4, .has_locations = 2 };
+    for (unsigned i = 0; i < 16; i++)
+        k.locations[i] = (uint8_t)((i / 4) * 0x40 + (i % 4) * 2 + 1);
+    VkSampleLocationEXT loc[16];
+    VkSampleLocationsInfoEXT info = nvn_pipe_locations(&k, loc);
+    CHECK_EQ(info.sampleLocationsPerPixel, 4u);
+    CHECK_EQ(info.sampleLocationGridSize.width, 2u);
+    CHECK_EQ(info.sampleLocationGridSize.height, 2u);
+    CHECK_EQ(info.sampleLocationsCount, 16u);
+    for (unsigned i = 0; i < 16; i++) {
+        CHECK(info.pSampleLocations[i].x == (float)(2 * (i % 4) + 1) / 16.0f);
+        CHECK(info.pSampleLocations[i].y == (float)(i / 4) / 4.0f);
+    }
+    k.has_locations = 1;
+    info = nvn_pipe_locations(&k, loc);
+    CHECK_EQ(info.sampleLocationsCount, 4u);
+    CHECK_EQ(info.sampleLocationGridSize.width, 1u);
+    CHECK_EQ(info.sampleLocationGridSize.height, 1u);
+    k.samples = 0;
+    k.raster_samples = 4;
+    info = nvn_pipe_locations(&k, loc);
+    CHECK_EQ(info.sampleLocationsPerPixel, 4u);
+    CHECK_EQ(info.sampleLocationsCount, 4u);
+}
+
 /** @brief Removes a test's cache folder: its driver folders, their files, then the folder. */
 static void rm_cache_dir(const char *dir)
 {

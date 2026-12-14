@@ -1389,12 +1389,12 @@ static void log_coverage_table(const float v[16])
 /** @brief What a draw takes from the bound multisample state. */
 typedef struct ms_read {
     uint32_t samples;
-    bool a2c, dither, locations_on;
+    bool a2c, dither, locations_on, grid;
     /** @brief Raster samples (0 when not set), coverage modulation mode, coverage to color enable and target. */
     uint32_t raster, modulation, c2c, c2c_target;
     /** @brief Coverage truncation: the color samples take the first raster samples' coverage, not the merged one. */
     bool truncation;
-    /** @brief The programmable sample locations (x | y << 4 in 1/16 pixel), the same for every pixel. */
+    /** @brief The programmable sample locations (x | y << 4 in 1/16 pixel), in grid order. */
     uint8_t locations[16];
 } ms_read;
 
@@ -1422,16 +1422,10 @@ static void log_multisample(const ms_read *m, uint32_t truncation, uint32_t grid
 
 /**
  * Reads the bound multisample state through the driver's getters, once for each distinct state (the last
- * one read is kept with its bytes). Its fields the layer does not replay stop: coverage truncation (bit 5), and the
- * sample location grid (4) over locations that differ per pixel (nvn_ms_grid_is_plain), each off in
- * nvnMultisampleStateSetDefaults (SDK 22.2.8 sdk 0x668bf0).
- * (bits 15 to 19), coverage modulation (13, 14) and coverage to color (20, its target 21 to 23) go to NVIDIA's own
- * hardware states (nvn_tir). Programmable sample
- * locations (3) without the grid are the first n of the state's 16, which the driver's BindMultisampleState copies to
- * every pixel's slots of SET_ANTI_ALIAS_SAMPLE_POSITIONS (sdk 0x69a210 to 0x69a268); with the grid it writes all 16
- * slots as they are, whose pixel order is in no public source (NVK writes slot n for pixel n / samples of a 2x2 grid,
- * the driver's GetSampleLocationsGrid names a 16 / samples pixel grid), so the grid stops unless the slots already
- * repeat as they would without it.
+ * one read is kept with its bytes). Raster samples, truncation, modulation and coverage to color go to nvn_tir.
+ * With the grid off the driver repeats the first n locations; with it on it copies all 16 slots to
+ * SET_ANTI_ALIAS_SAMPLE_POSITIONS (SDK 22.2.8 sdk 0x69a210 to 0x69a268). As in NVK, consecutive groups of n
+ * samples belong to consecutive pixels of the grid. Collapse a repeating grid to the single-pixel path.
  */
 static int read_multisample(replay *r, ms_read *out)
 {
@@ -1500,10 +1494,8 @@ static int read_multisample(replay *r, ms_read *out)
         }
     }
     out->samples = (uint32_t)v[0] > 1 ? (uint32_t)v[0] : 1;
-    uint32_t n = out->raster > (uint32_t)v[0] ? out->raster : (uint32_t)v[0];
-    if ((v[7] & 0xff) && out->locations_on && !nvn_ms_grid_is_plain(out->locations, n))
-        return nvn_vk_stop(r, "multisample state with the sample location grid over locations that differ per pixel, "
-                              "which is not replayed yet");
+    uint32_t n = out->raster > out->samples ? out->raster : out->samples;
+    out->grid = (v[7] & 0xff) && out->locations_on && n > 1 && !nvn_ms_grid_is_plain(out->locations, n);
     out->a2c = (v[1] & 0xff) != 0;
     out->dither = (v[2] & 0xff) != 0;
     log_multisample(out, (uint32_t)v[6] & 0xff, (uint32_t)v[7] & 0xff);
@@ -1664,7 +1656,7 @@ static int fixed_state(replay *r, pipe_key *k)
         a2c_on = m.a2c;
         a2c_dither = m.dither;
         state_samples = m.samples;
-        k->has_locations = m.locations_on;
+        k->has_locations = m.grid ? 2u : m.locations_on;
         memcpy(k->locations, m.locations, sizeof k->locations);
         if ((rc = nvn_tir(r, &m, k, &raster)) != RL_OK)
             return rc;
@@ -1681,13 +1673,17 @@ static int fixed_state(replay *r, pipe_key *k)
     else if (state_samples != drawn)
         return nvn_vk_stop(r, "a multisample state of %u samples draws into render targets of %u", state_samples,
                            drawn);
-    if (drawn > 1 && !g.standard_samples)
-        return nvn_vk_stop(r, "a draw of %u samples on a host device without the standard sample positions", drawn);
     k->samples = drawn > 1 ? drawn : 0;
-    if (k->has_locations && drawn > 1 && !(g.sample_locations && (g.sample_location_counts & drawn)))
-        return nvn_vk_stop(r, "programmable sample locations at %u samples on a host device that cannot place them", drawn);
-    if (drawn < 2)
+    uint32_t positions = nvn_pipe_raster_samples(k);
+    if (positions == 1 && k->has_locations && k->locations[0] == 0x88)
         k->has_locations = 0;
+    if (!k->has_locations && positions > 1 && !g.standard_samples)
+        return nvn_vk_stop(r, "a draw of %u samples on a host device without the standard sample positions", positions);
+    if (k->has_locations && !(g.sample_locations && (g.sample_location_counts & positions)))
+        return nvn_vk_stop(r, "programmable sample locations at %u samples on a host device that cannot place them",
+                           positions);
+    if (k->has_locations == 2 && !(g.sample_grid_counts & positions))
+        return nvn_vk_stop(r, "sample location grid at %u samples exceeds the host grid", positions);
     k->sample_shading = drawn > 1 && st->sample_shading == 1;
     if (k->sample_shading && !g.sample_shading)
         return nvn_vk_stop(r, "a program forced to shade per sample on a host device without sample rate shading");
@@ -1697,9 +1693,8 @@ static int fixed_state(replay *r, pipe_key *k)
      * dithered pattern is measured (the RTX 3090's Vulkan test, runtime/tools/a2c_gl): four levels over the 2x2
      * footprint. One sample without the dither has no measurement.
      */
-    if (a2c_on && drawn < 2 && !a2c_dither)
+    if (!nvn_pipe_a2c(k, a2c_on, a2c_dither))
         return nvn_vk_stop(r, "alpha to coverage at one sample without the dither, which is not measured");
-    k->alpha_to_coverage = a2c_on ? (raster ? raster : drawn) | (a2c_dither ? NVN_A2C_DITHER : 0) : 0;
     k->primitive_restart = st->primitive_restart;
     k->rasterizer_discard = st->rasterizer_discard;
     k->conservative_raster = st->conservative_raster && g.conservative_raster;
@@ -1720,7 +1715,7 @@ static int fixed_state(replay *r, pipe_key *k)
             }
         }
     }
-    k->sample_mask = st->sample_mask & ((1u << (raster ? raster : drawn)) - 1u);
+    k->sample_mask = st->sample_mask & ((1u << positions) - 1u);
     k->viewport_swizzle = st->viewport_swizzle[0];
     if (k->viewport_swizzle != NVN_VIEWPORT_SWIZZLE_IDENTITY && !g.viewport_swizzle)
         return nvn_vk_stop(r, "viewport swizzle 0x%x, and the host device has no VK_NV_viewport_swizzle",
