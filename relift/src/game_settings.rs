@@ -520,7 +520,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "Fill, smooth edges",
             ],
             &[
-                "Whole steps where they fit, else smooth edges",
+                "Fills the window, shape kept. Sharp at whole steps",
                 "Every pixel the same size, with borders",
                 "Fills the window. Some pixels wider than others",
                 "Fills the window. Every pixel the same size, edges blended",
@@ -1423,7 +1423,7 @@ pub fn runtime_settings() -> Vec<Setting> {
             ..s(
                 "picture.filter",
                 "Scaling",
-                "How windows scale and sample the picture. default: the window's own scaling (whole multiples, or filling the window where a setting such as video.nds_integer_scale asks), nearest at whole multiples, sharp_bilinear above 2x when the scale is not whole, bilinear below 2x. integer: whole multiples only, sharp. nearest: fill the window, sharp uneven pixels. sharp_bilinear: fill the window with even pixels whose edges blend over one screen pixel. Anything but nearest sampling changes the picture from the console's",
+                "How windows scale and sample the picture. default: fill the window with the picture's shape kept (bars only for what is left over), or whole multiples where a setting such as video.nds_integer_scale asks, nearest at whole multiples, sharp_bilinear above 2x when the scale is not whole, bilinear below 2x. integer: whole multiples only, sharp. nearest: fill the window, sharp uneven pixels. sharp_bilinear: fill the window with even pixels whose edges blend over one screen pixel. Anything but nearest sampling changes the picture from the console's",
                 Value::String("default".into()),
                 SettingKind::Enum {
                     choices: ["default", "integer", "nearest", "sharp_bilinear"]

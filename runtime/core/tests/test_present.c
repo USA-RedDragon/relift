@@ -70,6 +70,24 @@ TEST(present_place_integer_and_fill)
     CHECK_EQ(r.h, 0u);
 }
 
+TEST(a_fresh_window_fills_with_the_shape_kept_and_integer_stays_the_players_choice)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    rl_present_rect r;
+    /* A 720p game in a 1920x1200 window: filled to 1920x1080, letterboxed, not left at 1:1. */
+    rl_present_place(1280, 720, 1920, 1200, rl_post_integer(RL_PRESENT_DEFAULT_FIT), &r);
+    CHECK_EQ(r.w, 1920u);
+    CHECK_EQ(r.h, 1080u);
+    CHECK_EQ(r.x, 0u);
+    CHECK_EQ(r.y, 60u);
+    CHECK(rl_settings_set("picture.filter", "integer") == RL_SETTING_OK);
+    rl_present_place(1280, 720, 1920, 1200, rl_post_integer(RL_PRESENT_DEFAULT_FIT), &r);
+    CHECK_EQ(r.w, 1280u);
+    CHECK_EQ(r.h, 720u);
+    rl_settings_reset();
+}
+
 TEST(present_turn_maps_the_picture_into_a_turned_swapchain)
 {
     rl_present_rect in = { 10, 20, 100, 50 }, out;

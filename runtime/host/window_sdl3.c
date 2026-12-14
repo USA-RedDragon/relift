@@ -1901,6 +1901,7 @@ static void do_open(void *p)
     sdl_win *w = calloc(1, sizeof *w);
     if (!w)
         abort();
+    w->fit = RL_PRESENT_DEFAULT_FIT;
     w->head.b = &g_sdl;
     w->w = sw;
     w->id = SDL_GetWindowID(sw);

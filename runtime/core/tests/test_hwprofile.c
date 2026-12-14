@@ -89,6 +89,21 @@ TEST(hwprofile_dlss_quality_by_tier)
     CHECK_EQ(c.quality, (uint32_t)RL_UPSCALE_QUALITY_GAME);
 }
 
+TEST(hwprofile_fresh_upscaler_is_temporal_in_the_frame_and_never_spatial_in_the_window)
+{
+    fresh();
+    uint32_t u = rl_setting_enum("picture.upscaler");
+    CHECK_EQ(u, (uint32_t)RL_UPSCALE_AUTO);
+    /* In the frame: the game's own temporal upscaler where it runs, else auto's GPU pick (DLSS, FSR 2, TAA). */
+    CHECK_EQ(rl_upscale_resolve(u, true, true), (uint32_t)RL_UPSCALE_GAME);
+    CHECK_EQ(rl_upscale_resolve(u, true, false), (uint32_t)RL_UPSCALE_AUTO);
+    /* In the window: no spatial pass of its own by default, so a jittered picture is never upscaled spatially. */
+    CHECK_EQ(rl_upscale_resolve(u, false, true), (uint32_t)RL_UPSCALE_OFF);
+    CHECK(rl_settings_set("picture.upscaler", "fsr2") == RL_SETTING_OK);
+    CHECK_EQ(rl_upscale_resolve(rl_setting_enum("picture.upscaler"), true, true), (uint32_t)RL_UPSCALE_FSR2);
+    rl_settings_reset();
+}
+
 TEST(hwprofile_no_dlss_without_its_file_or_matrix_units)
 {
     rl_hw h = rtx(24576, false);
