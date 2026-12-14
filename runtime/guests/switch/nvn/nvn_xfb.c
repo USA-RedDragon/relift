@@ -177,16 +177,35 @@ void nvn_xfb_moves(uint64_t out[2])
         out[i] = __atomic_load_n(&xfb_moves[i], __ATOMIC_RELAXED);
 }
 
+/** @brief DrawTransformFeedback draws since the start: [0] counted on the CPU (a wait), [1] counted on the device. */
+static uint64_t xfb_autos[2];
+
+void nvn_xfb_autos(uint64_t out[2])
+{
+    for (int i = 0; i < 2; i++)
+        out[i] = __atomic_load_n(&xfb_autos[i], __ATOMIC_RELAXED);
+}
+
+void nvn_xfb_auto_demoted(void)
+{
+    __atomic_fetch_sub(&xfb_autos[1], 1, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&xfb_autos[0], 1, __ATOMIC_RELAXED);
+}
+
 void nvn_xfb_report(double frames)
 {
-    static uint64_t was[2];
-    uint64_t now[2];
+    static uint64_t was[2], was_auto[2];
+    uint64_t now[2], autos[2];
     nvn_xfb_moves(now);
-    if (frames > 0 && now[0] + now[1] != was[0] + was[1])
+    nvn_xfb_autos(autos);
+    if (frames > 0 && (now[0] + now[1] != was[0] + was[1] || autos[0] + autos[1] != was_auto[0] + was_auto[1]))
         rl_log(RL_LOG_INFO, "nvn",
-               "transform feedback per present: %.1f waits for the work before, %.1f count moves on the device",
-               (double)(now[0] - was[0]) / frames, (double)(now[1] - was[1]) / frames);
+               "transform feedback per present: %.1f waits for the work before, %.1f count moves on the device, "
+               "%.1f draws counted on the device, %.1f draws counted on the CPU",
+               (double)(now[0] - was[0]) / frames, (double)(now[1] - was[1]) / frames,
+               (double)(autos[1] - was_auto[1]) / frames, (double)(autos[0] - was_auto[0]) / frames);
     memcpy(was, now, sizeof was);
+    memcpy(was_auto, autos, sizeof was_auto);
 }
 
 static int begin(replay *r, uint64_t control)
@@ -327,10 +346,12 @@ static int draw_auto(replay *r, uint32_t mode, uint64_t control)
         r->st->xfb.bc.stride = known;
         r->st->xfb.bc.w0 = w0;
         r->st->xfb.bc.w1 = w1;
+        __atomic_fetch_add(&xfb_autos[1], 1, __ATOMIC_RELAXED);
         int drc = nvn_draw_arrays(r, mode, 0, 0);
         r->st->xfb.bc.on = false;
         return drc;
     }
+    __atomic_fetch_add(&xfb_autos[0], 1, __ATOMIC_RELAXED);
     if (!nvn_draw_indirect_settle(r, w0, 8))
         return nvn_vk_stop(r, "the host device failed a submit");
     uint32_t stride = rl_ld32(nvn_rd("xfb stride", r->mem, w0, 4), 0);
