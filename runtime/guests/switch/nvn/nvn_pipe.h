@@ -45,8 +45,8 @@ typedef struct nvn_pipe_key {
     /** @brief The depth bounds test is on: the pipeline tests it with the range as dynamic state. */
     uint32_t depth_bounds;
     /**
-     * @brief Variable-rate shading through a shading-rate image (VK_NV_shading_rate_image): the pre-raster stage has
-     * the image on, with the viewport's palette as dynamic state.
+     * @brief 0 for full rate, 1 for an NV image with a dynamic palette, 2 for the converted KHR attachment.
+     * The KHR combiner belongs to both shader stages, so this variant uses a monolithic pipeline.
      */
     uint32_t shading_rate;
     /** @brief The sample mask's bits for the samples drawn, the conservative dilate in quarter pixels, the first viewport's swizzle and the provoking vertex. */
