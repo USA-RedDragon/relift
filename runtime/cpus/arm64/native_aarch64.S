@@ -91,6 +91,33 @@
     ldp x29, x30, [x17, #232]
 .endm
 
+/* The stub already saved x16 at trap entry. Android's append-only registry
+ * is populated before run; compare without changing guest NZCV. */
+.macro LOAD_NT scratch
+#if defined(__ANDROID__)
+    mrs x1, tpidr_el0
+    adrp x0, rl_arm64_native_threads
+    add x0, x0, :lo12:rl_arm64_native_threads
+    ldar x0, [x0]
+1:  ldr \scratch, [x0, #64]
+    eor \scratch, \scratch, x1
+    cbz \scratch, 2f
+    ldr x0, [x0, #56]
+    b 1b
+2:
+#else
+#if defined(__APPLE__)
+    mrs x0, tpidrro_el0
+    and x0, x0, #0xfffffffffffffff8
+#else
+    mrs x0, tpidr_el0
+#endif
+    adrp x1, PAGE(rl_arm64_native_tp_off)
+    ldr x1, [x1, PAGEOFF(rl_arm64_native_tp_off)]
+    ldr x0, [x0, x1]
+#endif
+.endm
+
     .text
 
 FN(rl_arm64_native_run)
@@ -129,15 +156,7 @@ FN(rl_arm64_native_run)
  * x16/x17 pair a trap stub's return label pops).
  */
 FN(rl_arm64_native_load_lo)
-#if defined(__APPLE__)
-    mrs x0, tpidrro_el0
-    and x0, x0, #0xfffffffffffffff8
-#else
-    mrs x0, tpidr_el0
-#endif
-    adrp x1, PAGE(rl_arm64_native_tp_off)
-    ldr x1, [x1, PAGEOFF(rl_arm64_native_tp_off)]
-    ldr x0, [x0, x1]
+    LOAD_NT x2
     mov w2, #1
     str w2, [x0, #NT_IN_GUEST]
     dmb ish
@@ -184,15 +203,7 @@ SYM(rl_arm64_native_sigresume_hi):
 
 FN(rl_arm64_native_trap)
     stp x0, x1, [sp, #-16]!
-#if defined(__APPLE__)
-    mrs x0, tpidrro_el0
-    and x0, x0, #0xfffffffffffffff8
-#else
-    mrs x0, tpidr_el0
-#endif
-    adrp x1, PAGE(rl_arm64_native_tp_off)
-    ldr x1, [x1, PAGEOFF(rl_arm64_native_tp_off)]
-    ldr x0, [x0, x1]
+    LOAD_NT x16
     str wzr, [x0, #NT_IN_GUEST]
     ldr x1, [x0, #NT_C]
     stp x2, x3, [x1, #16]

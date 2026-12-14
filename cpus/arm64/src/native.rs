@@ -7,7 +7,7 @@
 //!   x16/x17 on the guest stack, puts its return label in x17 and branches to the trap entry the slot block names;
 //!   the label pops x16/x17 and branches back to pc + 4.
 //! - `MRS` of TPIDR_EL0/TPIDRRO_EL0 and `MSR` TPIDR_EL0: an inline stub that reaches the guest context through the
-//!   host thread pointer and the slot block's offset, with no host code.
+//!   host thread pointer and the slot block's offset, or a native trap if the offset is zero.
 //!
 //! FPCR, FPSR, NZCV and DCZID_EL0 run natively. Instructions naming x18 run as they are on Linux and Android
 //! hosts, which save and restore x18 at the guest-host boundary; Apple and Windows hosts need them rewritten,
@@ -163,7 +163,8 @@ impl Builder {
         stub
     }
 
-    fn tpidr(&mut self, field: u32, reg: u32, write: bool, pc: u64) -> Label {
+    fn tpidr(&mut self, field: u32, word: u32, write: bool, pc: u64) -> Label {
+        let reg = word & 31;
         let mut free = SCRATCH.iter().copied().filter(|&s| s != reg);
         let (a, b) = (free.next().unwrap(), free.next().unwrap());
         let stub = self.island.label();
@@ -171,6 +172,11 @@ impl Builder {
         self.island.word(stp_pre(a, b));
         self.island.word(mrs_tpidr(a));
         self.load_slot(b, true);
+        // A dlopened Android library has no fixed TLS offset. CBZ preserves guest NZCV.
+        let slow = self.island.label();
+        self.island.word_to(0xb400_0000 | b, slow, |w, at, to| {
+            w | (((to - at) / 4) as u32) << 5
+        });
         self.island.word(ldr_reg(a, a, b));
         self.island.word(ldr_imm(a, a, 0));
         if write {
@@ -180,6 +186,9 @@ impl Builder {
         }
         self.island.word(ldp_post(a, b));
         self.back(pc);
+        self.island.place(slow);
+        self.island.word(ldp_post(a, b));
+        self.trap(SiteKind::ThreadRegister, word, pc);
         stub
     }
 }
@@ -288,7 +297,7 @@ pub fn build_hooked(
             }
             Sys::Tpidr { field, write } => {
                 report.count("tpidr");
-                b.tpidr(field, rt, write, off)
+                b.tpidr(field, w, write, off)
             }
             Sys::Native => unreachable!(),
         };
@@ -418,15 +427,39 @@ mod tests {
     }
 
     #[test]
+    fn zero_tp_offset_routes_each_thread_register_move_to_a_native_trap() {
+        let text = [0xD53BD060, 0xD51BD050, 0xD53BD07F, 0xD51BD05F];
+        let m = build(
+            &module(&text),
+            0..16,
+            16,
+            &Coverage::new(std::iter::once(0..16)),
+            Host::Linux,
+        )
+        .unwrap();
+        let code = words(&m.island);
+        for (i, w) in text.iter().enumerate() {
+            let start = (words(&m.text)[i] & 0x03ff_ffff) as usize + i - 0x1000;
+            let cbz = code[start + 4];
+            assert_eq!(cbz & 0xff00_001f, 0xb400_0000 | (code[start + 3] & 31));
+            let slow = start + 4 + ((cbz >> 5) & 0x7ffff) as usize;
+            assert_eq!(code[slow], code[slow - 2]); // restore scratch pair on both paths
+            assert_eq!(code[slow + 1], EXIT[0]);
+            assert!(sites(&m).contains(&(8, *w, i as u64 * 4, 0x4000 + (slow as u64 + 6) * 4)));
+        }
+    }
+
+    #[test]
     fn tpidrro_reads_go_through_the_context_without_a_trap() {
         let m = check(
             &[0xD53BD060],
             &[
-                0xA9BF47F0, 0xD53BD050, 0x90000031, 0xF9400631, 0xF8716A10, 0xF9400210, 0xF9419200,
-                0xA8C147F0, 0x17FFEFF3,
+                0xA9BF47F0, 0xD53BD050, 0x90000031, 0xF9400631, 0xB40000D1, 0xF8716A10, 0xF9400210,
+                0xF9419200, 0xA8C147F0, 0x17FFEFF2, 0xA8C147F0, 0xA9BF47F0, 0x10000091, 0x90000030,
+                0xF9400210, 0xD61F0200, 0xA8C147F0, 0x17FFEFEA,
             ],
             &[0x14001006],
-            &[(6, 0, 0x4000, 0x4014)],
+            &[(6, 0, 0x4000, 0x4014), (8, 0xd53bd060, 0, 0x4058)],
         );
         assert_eq!(m.report.patched_of("tpidr"), 1);
     }
@@ -436,11 +469,12 @@ mod tests {
         check(
             &[0xD51BD050],
             &[
-                0xA9BF3FF1, 0xD53BD051, 0x9000002F, 0xF94005EF, 0xF86F6A31, 0xF9400231, 0xF9018E30,
-                0xA8C13FF1, 0x17FFEFF3,
+                0xA9BF3FF1, 0xD53BD051, 0x9000002F, 0xF94005EF, 0xB40000CF, 0xF86F6A31, 0xF9400231,
+                0xF9018E30, 0xA8C13FF1, 0x17FFEFF2, 0xA8C13FF1, 0xA9BF47F0, 0x10000091, 0x90000030,
+                0xF9400210, 0xD61F0200, 0xA8C147F0, 0x17FFEFEA,
             ],
             &[0x14001006],
-            &[(6, 0, 0x4000, 0x4014)],
+            &[(6, 0, 0x4000, 0x4014), (8, 0xd51bd050, 0, 0x4058)],
         );
     }
 
@@ -449,12 +483,18 @@ mod tests {
         check(
             &[0xD53BD07F, 0xD51BD05F],
             &[
-                0xA9BF47F0, 0xD53BD050, 0x90000031, 0xF9400631, 0xF8716A10, 0xF9400210, 0xA8C147F0,
-                0x17FFEFF4, 0xA9BF47F0, 0xD53BD050, 0x90000031, 0xF9400631, 0xF8716A10, 0xF9400210,
-                0xF9018E1F, 0xA8C147F0, 0x17FFEFEC,
+                0xA9BF47F0, 0xD53BD050, 0x90000031, 0xF9400631, 0xB40000B1, 0xF8716A10, 0xF9400210,
+                0xA8C147F0, 0x17FFEFF3, 0xA8C147F0, 0xA9BF47F0, 0x10000091, 0x90000030, 0xF9400210,
+                0xD61F0200, 0xA8C147F0, 0x17FFEFEB, 0xA9BF47F0, 0xD53BD050, 0x90000031, 0xF9400631,
+                0xB40000D1, 0xF8716A10, 0xF9400210, 0xF9018E1F, 0xA8C147F0, 0x17FFEFE2, 0xA8C147F0,
+                0xA9BF47F0, 0x10000091, 0x90000030, 0xF9400210, 0xD61F0200, 0xA8C147F0, 0x17FFEFDA,
             ],
-            &[0x14001006, 0x1400100D],
-            &[(6, 0, 0x4000, 0x4014)],
+            &[0x14001006, 0x14001016],
+            &[
+                (6, 0, 0x4000, 0x4014),
+                (8, 0xd51bd05f, 4, 0x409c),
+                (8, 0xd53bd07f, 0, 0x4054),
+            ],
         );
     }
 

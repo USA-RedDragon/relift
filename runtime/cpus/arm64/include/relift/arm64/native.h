@@ -30,7 +30,9 @@ enum rl_arm64_native_kind {
     /** @brief The exit stub: the guest returned to the address its host entry gave it. */
     RL_NATIVE_EXIT = 6,
     /** @brief A patched function entry: the host call table's entry arg runs (rl_arm64_native_set_hooks). */
-    RL_NATIVE_ENTRY = 7
+    RL_NATIVE_ENTRY = 7,
+    /** @brief Guest TPIDR_EL0 or TPIDRRO_EL0 move (arg is the instruction) when tp_off is zero. */
+    RL_NATIVE_THREAD_REGISTER = 8
 };
 
 /** @brief A host call for a patched function entry: guest registers in c (arguments x0..x7), guest memory at mem. */
@@ -62,7 +64,7 @@ typedef struct rl_arm64_native_site {
 typedef struct rl_arm64_native_slots {
     /** @brief Host address of rl_arm64_native_trap. */
     uint64_t trap;
-    /** @brief Offset from the host thread pointer (TPIDRRO_EL0 masked on Apple, TPIDR_EL0 elsewhere) to the thread's slot. */
+    /** @brief Offset from the host thread pointer (TPIDRRO_EL0 masked on Apple, TPIDR_EL0 elsewhere) to the thread's slot; zero selects the native register trap. */
     int64_t tp_off;
 } rl_arm64_native_slots;
 
