@@ -57,6 +57,33 @@ TEST(nvn_without_the_translator_the_build_tables_stay)
 #endif
 }
 
+TEST(nvn_registered_keys_map_back_to_their_warmup_table_indices)
+{
+    char dir[PATH_MAX], path[PATH_MAX + 32], key[65];
+    CHECK(make_scratch(dir));
+    setenv("RELIFT_NVN_TABLES", dir, 1);
+    snprintf(path, sizeof path, "%s/table.rlspv", dir);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    /* Two sorted keys, two empty payloads. */
+    uint8_t data[12 + 2 * 40] = "RLSPV001";
+    data[8] = 2;
+    data[12 + 32] = data[12 + 40 + 32] = sizeof data;
+    data[12 + 40] = 0xab;
+    CHECK_EQ(fwrite(data, 1, sizeof data, f), sizeof data);
+    fclose(f);
+    nvn_shader_tables_reopen();
+    CHECK_EQ(nvn_shader_count(), 2u);
+    uint32_t index = 0;
+    CHECK(nvn_shader_key_at(1, key));
+    CHECK(nvn_shader_index(key, &index));
+    CHECK_EQ(index, 1u);
+    key[0] = 'f';
+    CHECK(!nvn_shader_index(key, &index));
+    unsetenv("RELIFT_NVN_TABLES");
+    nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
+}
+
 TEST(nvn_a_program_the_translator_refused_stops_naming_why)
 {
     char dir[PATH_MAX], path[PATH_MAX + 32], why[800] = "";

@@ -980,6 +980,15 @@ typedef struct nvn_warm_plan {
  * extras; "recorded" is that without the extras; a launch without a record has only the table to go by and counts it.
  */
 nvn_warm_plan nvn_warm_plan_for(const char *mode, uint32_t nrecorded, uint32_t nshader);
+/** @brief Launch items claimed in order, or completed out of order by the game's registration queue. */
+typedef struct nvn_warm_cursor {
+    uint32_t next, total;
+    bool *credited;
+} nvn_warm_cursor;
+/** @brief Credits a registered program at launch index i once, unless the sequential pass already took it. */
+bool nvn_warm_credit(nvn_warm_cursor *cursor, uint32_t i);
+/** @brief Next launch index not already credited to a registered program, then the background indices. */
+uint32_t nvn_warm_next(nvn_warm_cursor *cursor);
 /** @brief NVNdepthMode and NVNwindowOriginMode of the last device initialized (nvn_dev.c). */
 uint32_t nvn_device_depth_mode(void);
 uint32_t nvn_device_origin_mode(void);
@@ -1009,6 +1018,8 @@ int64_t nvn_window_top(uint32_t origin, uint32_t height, int64_t y, int64_t h);
 uint32_t nvn_shader_count(void);
 /** @brief Writes the key (hex) of table entry i; false past the end. */
 bool nvn_shader_key_at(uint32_t i, char key[65]);
+/** @brief Finds a registered program in the table already opened by nvn_shader_count. */
+bool nvn_shader_index(const char *key, uint32_t *index);
 /** @brief The SHA-256 (hex) of the shader table's index, which names its contents; false without a table. */
 bool nvn_shader_table_hash(char hex[65]);
 /**
