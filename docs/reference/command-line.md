@@ -1684,6 +1684,9 @@ Options:
       --unlifted
           Print only the instructions that do not lift, in the format of the build's `unlifted.txt`, without building
 
+      --undefined
+          Print only the instructions that lift to the undefined-instruction trap (unallocated words and UDF, which hardware raises as an exception), in the same format, without building
+
   -c, --config <config>
           config file
           

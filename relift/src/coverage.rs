@@ -165,6 +165,9 @@ pub struct ModuleReport {
     pub unlifted: usize,
     /// The instructions that do not lift, by address.
     pub failed: Vec<Unlifted>,
+    /// The instructions that lift to the undefined-instruction trap, by
+    /// address ([`undefined_traps`]).
+    pub traps: Vec<Unlifted>,
     /// The computed transfers the guest loader resolves through a slot.
     pub through_slots: usize,
     /// The unresolved transfers, by address.
@@ -251,6 +254,7 @@ pub fn report(
         functions: analysis.functions.len(),
         unlifted: unlifted.len(),
         failed: unlifted.into_values().collect(),
+        traps: Vec::new(),
         through_slots,
         unresolved,
         hints: hints
@@ -303,6 +307,38 @@ pub fn reached(f: &Function, pc: u64) -> String {
     format!("{:#x}<{}", f.entry, from.join(","))
 }
 
+/// The instructions of `analysis` that lift to the undefined-instruction
+/// trap, which hardware raises for them: those whose raw word `undefined`
+/// gives ([`relift_guest::Frontend::undefined_word`]), with how discovery
+/// reached each.
+pub fn undefined_traps(
+    analysis: &Analysis,
+    undefined: &dyn Fn(u64) -> Option<u64>,
+) -> Vec<Unlifted> {
+    let mut traps: BTreeMap<u64, Unlifted> = BTreeMap::new();
+    for f in analysis.functions.values() {
+        for (&pc, i) in &f.insts {
+            if !matches!(i, Insn::Lifted(_)) {
+                continue;
+            }
+            let Some(word) = undefined(pc) else {
+                continue;
+            };
+            traps
+                .entry(pc)
+                .or_insert_with(|| Unlifted {
+                    addr: pc,
+                    word,
+                    message: "undefined instruction".into(),
+                    reached: Vec::new(),
+                })
+                .reached
+                .push(reached(f, pc));
+        }
+    }
+    traps.into_values().collect()
+}
+
 /// Adds to each instruction of `r` that is the entry of an
 /// address-taken function the functions of `analysis` whose code computes
 /// its address, as `by <entry>,...`; `takes` gives a function's code
@@ -315,6 +351,7 @@ pub fn name_takers(
     let wanted: BTreeSet<u64> = r
         .failed
         .iter()
+        .chain(&r.traps)
         .filter(|u| {
             analysis
                 .functions
@@ -332,7 +369,7 @@ pub fn name_takers(
             by.entry(*a).or_default().push(f.entry);
         }
     }
-    for u in &mut r.failed {
+    for u in r.failed.iter_mut().chain(r.traps.iter_mut()) {
         if let Some(fs) = by.get(&u.addr) {
             let list: Vec<String> = fs.iter().map(|e| format!("{e:#x}")).collect();
             u.reached.push(format!("by {}", list.join(",")));
@@ -345,9 +382,19 @@ pub fn name_takers(
 /// then how discovery reached it in each function holding it
 /// ([`reached`]), space-separated; the columns are tab-separated.
 pub fn unlifted_text(reports: &[ModuleReport]) -> String {
+    rows_text(reports, |r| &r.failed)
+}
+
+/// The instructions that lift to the undefined-instruction trap, in the
+/// format of [`unlifted_text`].
+pub fn undefined_text(reports: &[ModuleReport]) -> String {
+    rows_text(reports, |r| &r.traps)
+}
+
+fn rows_text(reports: &[ModuleReport], rows: fn(&ModuleReport) -> &Vec<Unlifted>) -> String {
     let mut s = String::new();
     for r in reports {
-        for u in &r.failed {
+        for u in rows(r) {
             let _ = writeln!(
                 s,
                 "{}\t{:#x}\t{:08x}\t{}\t{}",
@@ -488,10 +535,22 @@ pub fn json(reports: &[ModuleReport]) -> serde_json::Value {
     serde_json::json!({ "modules": modules })
 }
 
+/// Which rows `relift coverage` prints instead of its report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rows {
+    /// The whole report.
+    All,
+    /// The instructions that do not lift ([`unlifted_text`]).
+    Unlifted,
+    /// The instructions that lift to the undefined-instruction trap
+    /// ([`undefined_text`]).
+    Undefined,
+}
+
 /// Runs `relift coverage` in the project in the working directory: the
 /// report for every module, or for the one named `only`, on standard
-/// output as text, or as JSON with `as_json`, or only the instructions that
-/// do not lift ([`unlifted_text`]) with `only_unlifted`.
+/// output as text, or as JSON with `as_json`, or only the instruction rows
+/// `rows` names.
 ///
 /// # Errors
 ///
@@ -500,7 +559,7 @@ pub fn json(reports: &[ModuleReport]) -> serde_json::Value {
 pub fn run(
     settings: &Settings,
     as_json: bool,
-    only_unlifted: bool,
+    rows: Rows,
     only: Option<&str>,
     ui: &mut Ui,
 ) -> Result<(), BoxError> {
@@ -559,7 +618,12 @@ pub fn run(
             .map(|h| h.offset)
             .collect();
         let mut r = report(p, &analysis, &slots, &exported, &mine, &preserved);
-        if only_unlifted {
+        if rows == Rows::Undefined {
+            r.traps = undefined_traps(&analysis, &|pc| {
+                cpu.undefined_word(module.bytes_at(pc).unwrap_or(&[]))
+            });
+        }
+        if rows != Rows::All {
             let bookkeeping = cpu.bookkeeping();
             let granule = cpu.granule();
             name_takers(&mut r, &analysis, &|f| {
@@ -576,8 +640,10 @@ pub fn run(
         );
         reports.push(r);
     }
-    if only_unlifted {
+    if rows == Rows::Unlifted {
         print!("{}", unlifted_text(&reports));
+    } else if rows == Rows::Undefined {
+        print!("{}", undefined_text(&reports));
     } else if as_json {
         println!("{}", serde_json::to_string_pretty(&json(&reports))?);
     } else {
@@ -633,6 +699,7 @@ mod tests {
             functions: 3,
             unlifted: 1,
             failed: Vec::new(),
+            traps: Vec::new(),
             through_slots: 2,
             unresolved: vec![
                 Site {
@@ -694,6 +761,22 @@ mod tests {
         assert_eq!(
             unlifted_text(&[r]),
             "main\t0x8000018\t00003298\tUDF_only_perm_undef has no lifter\t0x8000000<0x8000014r 0x8000018=taken\n"
+        );
+    }
+
+    #[test]
+    fn undefined_traps_have_their_own_list() {
+        let mut r = sample();
+        r.traps = vec![Unlifted {
+            addr: 0x800_0040,
+            word: 0xe7ff_defe,
+            message: "undefined instruction".into(),
+            reached: vec!["0x8000040=symbol".into()],
+        }];
+        assert_eq!(unlifted_text(std::slice::from_ref(&r)), "");
+        assert_eq!(
+            undefined_text(&[r]),
+            "main\t0x8000040\te7ffdefe\tundefined instruction\t0x8000040=symbol\n"
         );
     }
 

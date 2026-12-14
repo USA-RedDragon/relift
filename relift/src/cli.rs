@@ -188,6 +188,11 @@ pub enum Command {
         /// the build's `unlifted.txt`, without building.
         #[arg(long, conflicts_with = "json")]
         unlifted: bool,
+        /// Print only the instructions that lift to the undefined-instruction
+        /// trap (unallocated words and UDF, which hardware raises as an
+        /// exception), in the same format, without building.
+        #[arg(long, conflicts_with_all = ["json", "unlifted"])]
+        undefined: bool,
     },
     /// Translate the GPU programs a build recorded again, for the device of
     /// its `shaders/device.json`, and rewrite its tables, without building
