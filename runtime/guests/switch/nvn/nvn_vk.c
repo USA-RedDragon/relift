@@ -895,9 +895,15 @@ void nvn_import_revalidates_force(int on)
  */
 bool nvn_vk_import_revalidates(void)
 {
+    if (g_import_revalidates_force < 0)
+        pthread_once(&g.once, bring_up);
+    return nvn_vk_import_revalidates_now();
+}
+
+bool nvn_vk_import_revalidates_now(void)
+{
     if (g_import_revalidates_force >= 0)
         return g_import_revalidates_force != 0;
-    pthread_once(&g.once, bring_up);
     if (!g.ok || !g.phys)
         return false;
     VkPhysicalDeviceVulkan12Properties p12 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES };

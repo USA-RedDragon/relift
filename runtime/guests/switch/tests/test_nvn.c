@@ -2353,6 +2353,52 @@ TEST(nvn_kept_imports_are_not_bounded_on_a_host_that_does_not_revalidate)
 }
 
 /**
+ * @brief Makes 64 live pools (a Scarlet scene keeps ~3600, each a userptr BO RADV revalidates per submit) and gives
+ * how many host imports they added (-1 when a check failed). replay forces pool_back's view of capture replay (RADV has it, llvmpipe not).
+ */
+static void live_pool_imports(bool revalidates, int replay, int64_t *added)
+{
+    *added = -1;
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x1200000);
+    uint64_t storage = heap + 0x100000;
+    uint64_t n0, b0, n1, b1;
+    nvn_import_revalidates_force(revalidates);
+    nvn_pool_replay_force(replay);
+    nvn_vk_imports_live(&n0, &b0);
+    for (int i = 0; i < 64; i++) {
+        uint64_t pool = heap + (uint64_t)i * 0x100, mem = storage + (uint64_t)i * 0x40000;
+        CHECK(nvn_pool_make(pool, mem, 0x40000, 0x24));
+        CHECK(nvn_pool_gpu(pool) != 0);
+    }
+    nvn_vk_imports_live(&n1, &b1);
+    for (int i = 0; i < 64; i++)
+        CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, heap + (uint64_t)i * 0x100, 0, 0, 0), RET);
+    nvn_import_revalidates_force(-1);
+    nvn_pool_replay_force(-1);
+    *added = (int64_t)(n1 - n0);
+}
+
+TEST(nvn_live_pools_add_no_host_imports_on_a_revalidating_host_with_address_replay)
+{
+    int64_t added;
+    live_pool_imports(true, 1, &added);
+    CHECK_EQ(added, 0);
+}
+
+TEST(nvn_live_pools_are_imported_on_a_host_that_does_not_revalidate)
+{
+    if (!nvn_vk_can_import()) {
+        fprintf(stderr, "nvn_live_pools_are_imported_on_a_host_that_does_not_revalidate: the host device cannot import "
+                        "guest pages, skipped\n");
+        return;
+    }
+    int64_t added;
+    live_pool_imports(false, 1, &added);
+    CHECK_EQ(added, 64);
+}
+
+/**
  * @brief A texture keeps the address it was initialized at, not its pool object: after the game finalizes the pool
  * object, the texture still reads its bytes while the pool's kept import (or a pool made again over the same range)
  * covers them, and has no storage once the guest discards the pages, where the console's GPU would read unmapped

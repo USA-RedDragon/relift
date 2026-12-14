@@ -1841,11 +1841,13 @@ bool nvn_mirror_pools_active(void)
     return on;
 }
 
+static bool pool_mirror_for_revalidation(int mode, bool now);
+
 bool nvn_pools_may_mirror(bool host_import)
 {
     int mode = nvn_memory_mode();
     return !host_import || mode == MEMORY_MIRROR || mode == MEMORY_PLACED || nvn_mirror_pools_active() ||
-           migrate_on_with(nvn_vk_address_replay_now());
+           migrate_on_with(nvn_vk_address_replay_now()) || pool_mirror_for_revalidation(mode, true);
 }
 
 bool nvn_mirror_pools_selects(uint64_t memory, uint64_t size)
@@ -2185,6 +2187,30 @@ static bool placeable(uint64_t memory, uint64_t size)
  * device's memory mapped at the pool's guest address), else a mirror, or what nvn.memory says. False when none works,
  * which leaves the pool's GPU address its guest address.
  */
+static int g_pool_replay_force = -1;
+
+void nvn_pool_replay_force(int on) { g_pool_replay_force = on; }
+
+/**
+ * @brief Whether pools are mirrored into device memory from the start because the host revalidates every live userptr
+ * import on each submit (RADV: Scarlet keeps ~3600 pools live, 23 -> 198 ms per submit call). By default (nvn.memory
+ * auto) on any such host; with nvn.memory import only when no capture replay lets a kept import move to a mirror.
+ * A new pool's mirror takes its device address at creation, so the fixed-address invariant (mr4/mr5) holds: a pool
+ * made again over its bytes takes the kept mirror at the address it had.
+ */
+/** @brief now: without bringing Vulkan up (nvn_pools_may_mirror runs inside bring-up). */
+static bool pool_mirror_for_revalidation(int mode, bool now)
+{
+    if (mode != MEMORY_AUTO && mode != MEMORY_IMPORT)
+        return false;
+    if (!(now ? nvn_vk_import_revalidates_now() : nvn_vk_import_revalidates()))
+        return false;
+    bool replay = g_pool_replay_force >= 0 ? g_pool_replay_force > 0
+                  : now                    ? nvn_vk_address_replay_now()
+                                           : nvn_vk_address_replay();
+    return mode == MEMORY_AUTO || !replay;
+}
+
 static bool pool_back(nvn_pool *p, uint64_t memory, uint64_t size)
 {
     nvn_wwatch_note(memory, size, "a memory pool's device buffer (GPU writes land in guest memory)");
@@ -2210,7 +2236,7 @@ static bool pool_back(nvn_pool *p, uint64_t memory, uint64_t size)
     /* A host that revalidates every userptr import per submit and cannot make a mirror at a fixed address (no
      * capture replay) could never bound its kept imports by moving them: mirror its pools from the start. This
      * leaves nvn_mirror_pools_active alone, so the shader tables' device facts don't change. */
-    if ((mode == MEMORY_AUTO || mode == MEMORY_IMPORT) && nvn_vk_import_revalidates() && !nvn_vk_address_replay()) {
+    if (pool_mirror_for_revalidation(mode, false)) {
         if (kept_take_kind(memory, size, &p->im, true)) {
             p->mirrored = true;
             return true;
@@ -2220,7 +2246,7 @@ static bool pool_back(nvn_pool *p, uint64_t memory, uint64_t size)
             if (!said) {
                 said = true;
                 rl_log(RL_LOG_INFO, "nvn", "memory pools are mirrored into device memory (the host device "
-                       "revalidates imported memory per submit and cannot keep a mirror at a fixed address)");
+                       "revalidates imported memory per submit; nvn.memory import keeps imports)");
             }
             p->mirrored = true;
             return true;
