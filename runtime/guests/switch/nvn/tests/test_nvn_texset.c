@@ -257,13 +257,63 @@ static const uint32_t read_handle_spv[] = {
     0x0000000f, 0x00000010, 0x0003003e, 0x0000002f, 0x0000002e, 0x000100fd, 0x00010038,
 };
 
-/** @brief Runs read_handle_spv with handle as the handle in memory; out[0] gets the packed texel, out[1] the id. */
-static void run_read_handle(uint32_t handle, uint32_t out[2])
+/** @brief The same fetch in a single vertex invocation, with rasterization discarded.
+ * glslc -O --target-env=vulkan1.3 -mfmt=num fetch.vert:
+ * #version 460
+ * #extension GL_EXT_nonuniform_qualifier : require
+ * #extension GL_EXT_samplerless_texture_functions : require
+ * layout(set=0,binding=2) uniform texture2D tex[];
+ * layout(set=1,binding=0) buffer Out { uint val[]; };
+ * layout(set=1,binding=1) readonly buffer In { uint handles[]; };
+ * void main() {
+ *     uint id=handles[1]&0xfffffu;
+ *     val[0]=packUnorm4x8(texelFetch(tex[nonuniformEXT(id)],ivec2(1,0),0));
+ *     val[1]=id;
+ * }
+ */
+static const uint32_t fetch_vert[] = {
+    0x07230203, 0x00010600, 0x000d000b, 0x0000002b, 0x00000000, 0x00020011, 0x00000001, 0x00020011,
+    0x000014b5, 0x00020011, 0x000014b6, 0x00020011, 0x000014bb, 0x0006000b, 0x00000001, 0x4c534c47,
+    0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001, 0x0008000f, 0x00000000,
+    0x00000004, 0x6e69616d, 0x00000000, 0x0000000c, 0x00000018, 0x0000001d, 0x00040047, 0x00000009,
+    0x00000006, 0x00000004, 0x00030047, 0x0000000a, 0x00000002, 0x00040048, 0x0000000a, 0x00000000,
+    0x00000018, 0x00050048, 0x0000000a, 0x00000000, 0x00000023, 0x00000000, 0x00030047, 0x0000000c,
+    0x00000018, 0x00040047, 0x0000000c, 0x00000021, 0x00000001, 0x00040047, 0x0000000c, 0x00000022,
+    0x00000001, 0x00040047, 0x00000015, 0x00000006, 0x00000004, 0x00030047, 0x00000016, 0x00000002,
+    0x00050048, 0x00000016, 0x00000000, 0x00000023, 0x00000000, 0x00040047, 0x00000018, 0x00000021,
+    0x00000000, 0x00040047, 0x00000018, 0x00000022, 0x00000001, 0x00040047, 0x0000001d, 0x00000021,
+    0x00000002, 0x00040047, 0x0000001d, 0x00000022, 0x00000000, 0x00030047, 0x0000001f, 0x000014b4,
+    0x00030047, 0x00000021, 0x000014b4, 0x00030047, 0x00000022, 0x000014b4, 0x00020013, 0x00000002,
+    0x00030021, 0x00000003, 0x00000002, 0x00040015, 0x00000006, 0x00000020, 0x00000000, 0x0003001d,
+    0x00000009, 0x00000006, 0x0003001e, 0x0000000a, 0x00000009, 0x00040020, 0x0000000b, 0x0000000c,
+    0x0000000a, 0x0004003b, 0x0000000b, 0x0000000c, 0x0000000c, 0x00040015, 0x0000000d, 0x00000020,
+    0x00000001, 0x0004002b, 0x0000000d, 0x0000000e, 0x00000000, 0x0004002b, 0x0000000d, 0x0000000f,
+    0x00000001, 0x00040020, 0x00000010, 0x0000000c, 0x00000006, 0x0004002b, 0x00000006, 0x00000013,
+    0x000fffff, 0x0003001d, 0x00000015, 0x00000006, 0x0003001e, 0x00000016, 0x00000015, 0x00040020,
+    0x00000017, 0x0000000c, 0x00000016, 0x0004003b, 0x00000017, 0x00000018, 0x0000000c, 0x00030016,
+    0x00000019, 0x00000020, 0x00090019, 0x0000001a, 0x00000019, 0x00000001, 0x00000000, 0x00000000,
+    0x00000000, 0x00000001, 0x00000000, 0x0003001d, 0x0000001b, 0x0000001a, 0x00040020, 0x0000001c,
+    0x00000000, 0x0000001b, 0x0004003b, 0x0000001c, 0x0000001d, 0x00000000, 0x00040020, 0x00000020,
+    0x00000000, 0x0000001a, 0x00040017, 0x00000023, 0x0000000d, 0x00000002, 0x0005002c, 0x00000023,
+    0x00000024, 0x0000000f, 0x0000000e, 0x00040017, 0x00000025, 0x00000019, 0x00000004, 0x00050036,
+    0x00000002, 0x00000004, 0x00000000, 0x00000003, 0x000200f8, 0x00000005, 0x00060041, 0x00000010,
+    0x00000011, 0x0000000c, 0x0000000e, 0x0000000f, 0x0004003d, 0x00000006, 0x00000012, 0x00000011,
+    0x000500c7, 0x00000006, 0x00000014, 0x00000012, 0x00000013, 0x00040053, 0x00000006, 0x0000001f,
+    0x00000014, 0x00050041, 0x00000020, 0x00000021, 0x0000001d, 0x0000001f, 0x0004003d, 0x0000001a,
+    0x00000022, 0x00000021, 0x0007005f, 0x00000025, 0x00000026, 0x00000022, 0x00000024, 0x00000002,
+    0x0000000e, 0x0006000c, 0x00000006, 0x00000027, 0x00000001, 0x00000037, 0x00000026, 0x00060041,
+    0x00000010, 0x00000028, 0x00000018, 0x0000000e, 0x0000000e, 0x0003003e, 0x00000028, 0x00000027,
+    0x00060041, 0x00000010, 0x0000002a, 0x00000018, 0x0000000e, 0x0000000f, 0x0003003e, 0x0000002a,
+    0x00000014, 0x000100fd, 0x00010038,
+};
+
+static void fetch_handle(uint32_t handle, uint32_t out[2], bool draw)
 {
     VkDescriptorSetLayout tex = nvn_texset_layout();
     VkDescriptorSet tex_set = nvn_texset();
-    VkDescriptorSetLayoutBinding ob[2] = { { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL },
-                                           { 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL } };
+    VkShaderStageFlags stage = draw ? VK_SHADER_STAGE_VERTEX_BIT : VK_SHADER_STAGE_COMPUTE_BIT;
+    VkDescriptorSetLayoutBinding ob[2] = { { 0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, stage, NULL },
+                                           { 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, stage, NULL } };
     VkDescriptorSetLayoutCreateInfo oli = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
                                             .bindingCount = 2,
                                             .pBindings = ob };
@@ -276,8 +326,8 @@ static void run_read_handle(uint32_t handle, uint32_t out[2])
     VkPipelineLayout pl;
     CHECK_EQ(VK(vkCreatePipelineLayout)(g.dev, &pli, NULL, &pl), VK_SUCCESS);
     VkShaderModuleCreateInfo smi = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-                                     .codeSize = sizeof read_handle_spv,
-                                     .pCode = read_handle_spv };
+                                     .codeSize = draw ? sizeof fetch_vert : sizeof read_handle_spv,
+                                     .pCode = draw ? fetch_vert : read_handle_spv };
     VkShaderModule sm;
     CHECK_EQ(VK(vkCreateShaderModule)(g.dev, &smi, NULL, &sm), VK_SUCCESS);
     VkComputePipelineCreateInfo cpi = { .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
@@ -287,7 +337,20 @@ static void run_read_handle(uint32_t handle, uint32_t out[2])
                                                    .pName = "main" },
                                         .layout = pl };
     VkPipeline pipe;
-    CHECK_EQ(VK(vkCreateComputePipelines)(g.dev, NULL, 1, &cpi, NULL, &pipe), VK_SUCCESS);
+    if (draw) {
+        cpi.stage.stage = VK_SHADER_STAGE_VERTEX_BIT;
+        VkPipelineVertexInputStateCreateInfo vi = { .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
+        VkPipelineInputAssemblyStateCreateInfo ia = { .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+                                                      .topology = VK_PRIMITIVE_TOPOLOGY_POINT_LIST };
+        VkPipelineRasterizationStateCreateInfo rs = { .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+                                                      .rasterizerDiscardEnable = VK_TRUE, .lineWidth = 1 };
+        VkGraphicsPipelineCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+                                            .stageCount = 1, .pStages = &cpi.stage, .pVertexInputState = &vi,
+                                            .pInputAssemblyState = &ia, .pRasterizationState = &rs, .layout = pl };
+        CHECK_EQ(VK(vkCreateGraphicsPipelines)(g.dev, NULL, 1, &ci, NULL, &pipe), VK_SUCCESS);
+    } else {
+        CHECK_EQ(VK(vkCreateComputePipelines)(g.dev, NULL, 1, &cpi, NULL, &pipe), VK_SUCCESS);
+    }
     VkBufferCreateInfo bci = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
                                .size = 64,
                                .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT };
@@ -336,10 +399,18 @@ static void run_read_handle(uint32_t handle, uint32_t out[2])
     CHECK_EQ(VK(vkAllocateCommandBuffers)(g.dev, &cai, &cb), VK_SUCCESS);
     VkCommandBufferBeginInfo cbi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
     VK(vkBeginCommandBuffer)(cb, &cbi);
-    VK(vkCmdBindPipeline)(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
+    VkPipelineBindPoint point = draw ? VK_PIPELINE_BIND_POINT_GRAPHICS : VK_PIPELINE_BIND_POINT_COMPUTE;
+    VK(vkCmdBindPipeline)(cb, point, pipe);
     VkDescriptorSet sets[2] = { tex_set, out_set };
-    VK(vkCmdBindDescriptorSets)(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pl, 0, 2, sets, 0, NULL);
-    VK(vkCmdDispatch)(cb, 1, 1, 1);
+    VK(vkCmdBindDescriptorSets)(cb, point, pl, 0, 2, sets, 0, NULL);
+    if (draw) {
+        VkRenderingInfo info = { .sType = VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea.extent = { 1, 1 }, .layerCount = 1 };
+        VK(vkCmdBeginRendering)(cb, &info);
+        VK(vkCmdDraw)(cb, 1, 1, 0, 0);
+        VK(vkCmdEndRendering)(cb);
+    } else {
+        VK(vkCmdDispatch)(cb, 1, 1, 1);
+    }
     VK(vkEndCommandBuffer)(cb);
     VkSubmitInfo si = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &cb };
     VK(vkResetFences)(g.dev, 1, &g.fence);
@@ -357,6 +428,8 @@ static void run_read_handle(uint32_t handle, uint32_t out[2])
     VK(vkDestroyPipelineLayout)(g.dev, pl, NULL);
     VK(vkDestroyDescriptorSetLayout)(g.dev, out_layout, NULL);
 }
+
+static void run_read_handle(uint32_t handle, uint32_t out[2]) { fetch_handle(handle, out, false); }
 
 /** @brief Submit one pool change; a queue keeps the other half of the handle namespace. */
 static void select_pool(rl_ctx *c, uint8_t *mem, uint64_t queue, uint32_t op, uint64_t pool)
@@ -471,6 +544,56 @@ TEST(nvn_texset_a_handle_read_out_of_memory_samples_the_texture_registered_under
     CHECK_EQ(out[1], 4097u);
     CHECK_EQ(out[0], 0xddccu << 16 | 0x51u << 8 | 0xaau);
     CHECK(nvn_texset_pinned() > 4097u);
+}
+
+TEST(nvn_texset_descriptor_pools_draw_after_switch_and_queue_resume)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    if (!hos.vm.host_page) {
+        hos.vm.host_page = 4096;
+        hos.vm.size = 0x10000;
+    }
+    static rl_ctx c;
+    static uint8_t mem[0x10000];
+    static nvn_gfx st;
+    replay r = { .c = &c, .mem = mem, .st = &st };
+    CHECK(nvn_pool_make(0x100, 0, sizeof mem, 0x2a1));
+    const uint32_t colors[] = { 0x44332211, 0xddcc51aa, 0 };
+    for (unsigned i = 0; i < 2; i++) {
+        nvn_tex_desc d = { .target = 1, .format = 37, .width = 4, .height = 4, .depth = 1, .levels = 1,
+                           .flags = 1u << 4, .stride = 32, .swizzle = { 2, 3, 4, 5 }, .pool = 0x100,
+                           .offset = 0x4000 + i * 0x1000 };
+        CHECK(nvn_tex_layout(&d));
+        CHECK(nvn_texture_record(0x200 + i, &d, NULL));
+        memcpy(mem + d.offset + 4, &colors[i], 4);
+        c.x[0] = 0x300 + i;
+        c.x[1] = 300;
+        c.x[2] = 0x200 + i;
+        nvnh_nvnTexturePoolRegisterTexture(&c, mem);
+        select_pool(&c, mem, i, NVN_CMD_SET_TEXTURE_POOL, 0x300 + i);
+    }
+    for (unsigned q = 0; q < 2; q++) {
+        /* Resume this queue changing only its sampler pool, then switch texture pool and back.
+         * An empty table must clear the pinned descriptor, not inherit the other table's image. */
+        unsigned order[] = { q, 1 - q, q, 2, q };
+        for (unsigned j = 0; j < 5; j++) {
+            if (!j)
+                select_pool(&c, mem, q, NVN_CMD_SET_SAMPLER_POOL, 0x400 + q);
+            else
+                select_pool(&c, mem, q, NVN_CMD_SET_TEXTURE_POOL, 0x300 + order[j]);
+            CHECK_EQ(nvn_texset_sync_registered(&r), RL_OK);
+            CHECK(nvn_vk_flush(&r));
+            uint32_t out[2];
+            fetch_handle(300, out, true);
+            CHECK_EQ(out[1], 300);
+            /* The empty table reads zeros only through a null descriptor (VK_EXT_robustness2 nullDescriptor, which
+             * MoltenVK lacks): without one the slot keeps a stale image, as the tests above that need it skip. */
+            if (order[j] != 2 || g.null_descriptor)
+                CHECK_EQ(out[0], colors[order[j]]);
+        }
+    }
 }
 
 TEST(nvn_sync_sysmem_takes_a_memory_type_outside_the_device)

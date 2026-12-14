@@ -4205,7 +4205,8 @@ TEST(nvn_a_registered_id_samples_the_texture_as_registered_until_it_is_registere
     CHECK_EQ(nvn_texset_bind(&r, 71, &kind, &dim, &slot), RL_OK);
     CHECK(nvn_texset_slot_image(slot) == a);
     CHECK(nvn_vk_uploads() > up0);
-    /* Registering the id again takes the object as it is now. */
+    /* Register in the original default descriptor pool, not the object left in x0 by Finalize. */
+    c->x[0] = 0;
     c->x[3] = 0;
     c->x[1] = 71;
     c->x[2] = tx;
