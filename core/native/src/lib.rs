@@ -323,6 +323,46 @@ fn blob(out: &mut String, name: &str, data: &[u8]) {
     out.push_str("};\n");
 }
 
+/// What a build carries (`relift build --exec`, setting `[build] exec`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Exec {
+    /// Lifted C only.
+    #[default]
+    Lifted,
+    /// Native modules only (no lifted C).
+    Native,
+    /// Both; the `cpu.exec` setting picks at start.
+    Both,
+}
+
+impl Exec {
+    /// The setting's value.
+    ///
+    /// # Errors
+    ///
+    /// The value is none of `lifted`, `native`, `both`.
+    pub fn parse(s: &str) -> Result<Exec, String> {
+        match s {
+            "lifted" => Ok(Exec::Lifted),
+            "native" => Ok(Exec::Native),
+            "both" => Ok(Exec::Both),
+            other => Err(format!("exec: {other:?} is not lifted, native or both")),
+        }
+    }
+
+    /// Whether the build emits lifted C.
+    #[must_use]
+    pub fn lifted(self) -> bool {
+        self != Exec::Native
+    }
+
+    /// Whether the build emits native modules.
+    #[must_use]
+    pub fn native(self) -> bool {
+        self != Exec::Lifted
+    }
+}
+
 /// The C names [`emit_c`] writes: the CPU's site type and the guest's module type, both declared by headers the
 /// including file pulls in first.
 #[derive(Clone, Copy, Debug)]
@@ -489,5 +529,17 @@ mod tests {
             "{c}"
         );
         assert!(c.contains("const module_t native_modules[] = {\n    { native_text0, native_island0, UINT64_C(0x4000), UINT64_C(0x4000), UINT64_C(0x8000), UINT64_C(0x4000), UINT64_C(0x0), native_sites0, 1u },\n};"), "{c}");
+    }
+
+    #[test]
+    fn the_exec_mode_is_one_of_three_words_and_says_what_a_build_carries() {
+        assert_eq!(Exec::parse("lifted"), Ok(Exec::Lifted));
+        assert_eq!(Exec::parse("native"), Ok(Exec::Native));
+        assert_eq!(Exec::parse("both"), Ok(Exec::Both));
+        assert!(Exec::parse("auto").is_err());
+        assert!(Exec::Lifted.lifted() && !Exec::Lifted.native());
+        assert!(!Exec::Native.lifted() && Exec::Native.native());
+        assert!(Exec::Both.lifted() && Exec::Both.native());
+        assert_eq!(Exec::default(), Exec::Lifted);
     }
 }
