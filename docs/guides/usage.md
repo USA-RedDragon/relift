@@ -215,7 +215,9 @@ any computer.
 
 A built program scales each window's picture by the `picture.filter` setting
 (`RELIFT_PICTURE_FILTER`), the same way for the main window and for windows on
-other displays, on the GPU. With `default`, a whole multiple of the picture is
+other displays, on the GPU. With `default`, the picture fills the window with its
+shape kept (bars only for what is left over; whole multiples only where a guest
+setting such as `video.nds_integer_scale` asks), and a whole multiple of the picture is
 drawn nearest, a scale above 2x that is not whole is drawn sharp bilinear (nearest
 to the largest whole multiple, then bilinear, so pixels stay even and only their
 edges blend), and a scale up to 2x that is not whole is drawn bilinear. `integer`

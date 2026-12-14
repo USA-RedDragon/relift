@@ -74,6 +74,13 @@ typedef struct rl_present_stats {
 } rl_present_stats;
 
 /**
+ * @brief Whether a new window or presenter fills itself with the picture (shape kept, letter- or pillarboxed) until
+ * something asks for whole multiples (rl_window_set_fit, such as video.nds_integer_scale). picture.filter=integer
+ * still keeps whole multiples everywhere.
+ */
+#define RL_PRESENT_DEFAULT_FIT true
+
+/**
  * @brief Where a shown_w by shown_h picture sits in a win_w by win_h window: scaled by the largest whole multiple
  * that fits when integer (when even 1 does not fit, as when not integer) or else to fill the window with the shape
  * kept, centered.

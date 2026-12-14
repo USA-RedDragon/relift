@@ -1949,6 +1949,7 @@ rl_present *rl_present_open(rl_window *w)
     if (!p)
         return NULL;
     p->win = w;
+    p->fit = p->next_fit = p->work_fit = RL_PRESENT_DEFAULT_FIT;
     p->d = d;
     p->surface_ok = true;
     p->next_slot = p->cur_slot = p->prev_slot = -1;

@@ -172,7 +172,7 @@ static const char *const g_ui_picture_filter_labels[] = {
     "Fill, smooth edges",
 };
 static const char *const g_ui_picture_filter_help[] = {
-    "Whole steps where they fit, else smooth edges",
+    "Fills the window, shape kept. Sharp at whole steps",
     "Every pixel the same size, with borders",
     "Fills the window. Some pixels wider than others",
     "Fills the window. Every pixel the same size, edges blended",
@@ -800,8 +800,9 @@ from its mods). Anything but off changes the picture from the console's",
         .type = RL_SETTING_ENUM,
         .label = "Scaling",
         .apply = RL_APPLY_LIVE,
-        .description = "How windows scale and sample the picture. default: the window's own scaling (whole "
-                       "multiples, or filling the window where a setting such as video.nds_integer_scale asks), "
+        .description = "How windows scale and sample the picture. default: fill the window with the picture's shape "
+                       "kept (bars only for what is left over), or whole multiples where a setting such as "
+                       "video.nds_integer_scale asks, "
                        "nearest at whole multiples, sharp_bilinear above 2x when the scale is not whole, bilinear below 2x. integer: whole "
                        "multiples only, sharp. nearest: fill the window, sharp uneven pixels. sharp_bilinear: fill "
                        "the window with even pixels whose edges blend over one screen pixel. Anything but nearest "
