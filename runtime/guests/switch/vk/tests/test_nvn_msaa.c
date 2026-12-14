@@ -6,6 +6,7 @@
  * taps, programmable sample locations land on NVN's 1/16 pixel points, and NVIDIA's raster samples give coverage to
  * color and coverage modulation as their hardware states say.
  */
+#include "arm64.h"
 #include "hos.h"
 #include "nvn_priv.h"
 #include "nvn_vk.h"
@@ -760,7 +761,7 @@ TEST(nvn_downsample_averages_the_drivers_taps_of_each_sample_count)
         VkImageView target;
         CHECK_EQ(VK(vkCreateImageView)(g.dev, &vci, NULL, &target), VK_SUCCESS);
         const char *why = "";
-        CHECK(nvn_msaa_resolve(&k.r, sv, target, dv->format, w, h, &why));
+        CHECK(nvn_msaa_resolve(&k.r, sv, 0, target, dv->format, w, h, &why));
         nvn_vk_written(dv);
         uint8_t *px = nvn_vk_read_rgba8(&k.r, dv);
         CHECK(px != NULL);
@@ -784,13 +785,139 @@ TEST(nvn_downsample_averages_the_drivers_taps_of_each_sample_count)
     }
 }
 
+TEST(nvn_downsample_views_select_the_source_layer_and_destination_mip_and_layer)
+{
+    static rig k;
+    static const rl_guest_desc guest = { .name = "msaa", .page_size = 4096, .address_bits = 36, .tick_hz = 19200000 };
+    CHECK_EQ(rl_core_init(&guest, rl_arm64_cpu()), 0);
+    const uint64_t pool = 0x155, src = 0x255, dst = 0x355;
+    if (!rig_up(&k, pool) || !host_samples(4))
+        return;
+    nvn_tex_desc d = { .target = NVN_TARGET_2D_MULTISAMPLE_ARRAY, .format = 37, .width = 4, .height = 2,
+                       .depth = 2, .levels = 1, .samples = 4, .pool = pool, .offset = 0x4000 };
+    nvn_tex_desc o = { .target = 4, .format = 37, .width = 8, .height = 4, .depth = 3, .levels = 3,
+                       .pool = pool, .offset = 0x8000 };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_tex_layout(&o));
+    CHECK(o.offset + o.size <= sizeof k.mem);
+    memset(k.mem + o.offset, 0xa5, o.size);
+    /* Layer zero stays black. The four cells in each layer-one pixel form a ramp with an exact mean. */
+    nvn_tex_desc t = d;
+    t.target = 4;
+    t.samples = 0;
+    t.width *= 2;
+    t.height *= 2;
+    CHECK(nvn_tex_layout(&t));
+    uint32_t px[32];
+    for (unsigned i = 0; i < 32; i++)
+        px[i] = 0xff000000u | (i * 2);
+    nvn_region rg = { 0, 0, 0, 8, 4, 1 };
+    CHECK(nvn_tex_copy(&t, k.mem + d.offset, 0, 1, &rg, (uint8_t *)px, true));
+    CHECK(nvn_texture_record(src, &d, NULL));
+    CHECK(nvn_texture_record(dst, &o, NULL));
+    nvn_view views[2] = {
+        { .has_layers = true, .min_layer = 1, .num_layers = 1, .has_target = true, .target = NVN_TARGET_2D_MULTISAMPLE },
+        { .has_layers = true, .min_layer = 2, .num_layers = 1, .has_levels = true, .base_level = 1, .num_levels = 1 }
+    };
+    nvn_cmd e = { .op = NVN_CMD_DOWNSAMPLE_TEXTURE_VIEW, .x = { 0, src, 0, dst, 0 } };
+    for (unsigned tiled = 0; tiled < 2; tiled++) {
+        if (tiled) {
+            e.op = NVN_CMD_TILED_DOWNSAMPLE_TEXTURE_VIEW;
+            views[1].min_layer = 1;
+        }
+        int rc = nvn_vk_downsample(&k.r, &e, views);
+        CHECK_EQ(rc, RL_OK);
+        if (rc != RL_OK)
+            return;
+        vimg *dv = nvn_vk_image(&k.r, dst);
+        CHECK(dv && nvn_vk_store_plain(&k.r, dv));
+        CHECK(nvn_vk_flush(&k.r));
+        for (unsigned l = 0; l < 3; l++) {
+            rg.width = 8 >> l;
+            rg.height = 4 >> l;
+            for (unsigned a = 0; a < 3; a++) {
+                CHECK(nvn_tex_copy(&o, k.mem + o.offset, l, a, &rg, (uint8_t *)px, false));
+                for (int y = 0; y < rg.height; y++)
+                    for (int x = 0; x < rg.width; x++) {
+                        uint32_t mean = 0xff000000u | (uint32_t)(32 * y + 4 * x + 9);
+                        CHECK_EQ(px[y * rg.width + x], l == 1 && a >= 2 - tiled ? mean : 0xa5a5a5a5u);
+                    }
+            }
+        }
+    }
+}
+
+TEST(nvn_downsample_filters_linear_srgb_and_signed_normalized_taps)
+{
+    static rig k;
+    static const uint32_t formats[] = { 37, 38, 56 };
+    /* sRGB encode of 1/4, 2/4, 3/4 and 4/4 of the linear-light value of byte 252. */
+    static const int srgb[] = { 135, 185, 222, 252 };
+    static const rl_guest_desc guest = { .name = "msaa", .page_size = 4096, .address_bits = 36, .tick_hz = 19200000 };
+    CHECK_EQ(rl_core_init(&guest, rl_arm64_cpu()), 0);
+    if (!rig_up(&k, 0x156) || !host_samples(4))
+        return;
+    for (unsigned f = 0; f < 3; f++) {
+        uint64_t src = 0x260 + f, dst = 0x360 + f;
+        nvn_tex_desc d = { .target = NVN_TARGET_2D_MULTISAMPLE, .format = formats[f], .width = 4, .height = 1,
+                           .depth = 1, .levels = 1, .samples = 4, .pool = 0x156, .offset = 0x1000 + f * 0x4000 };
+        CHECK(nvn_tex_layout(&d));
+        nvn_tex_desc o = d;
+        o.target = 1;
+        o.samples = 0;
+        o.offset += 0x2000;
+        CHECK(nvn_tex_layout(&o));
+        nvn_tex_desc t = o;
+        t.width *= 2;
+        t.height *= 2;
+        CHECK(nvn_tex_layout(&t));
+        uint32_t cells[16];
+        for (unsigned x = 0; x < 4; x++)
+            for (unsigned i = 0; i < 4; i++) {
+                /* Signed extrema in R and G, canceling signs in B. Alpha is never gamma converted. */
+                uint32_t snorm = i < 2 ? 0x007f7f81u : 0x00817f81u;
+                cells[8 * (i / 2) + 2 * x + i % 2] = formats[f] == 38 ? snorm : i <= x ? 0xfcfcfcfcu : 0;
+            }
+        nvn_region rg = { 0, 0, 0, 8, 2, 1 };
+        CHECK(nvn_tex_copy(&t, k.mem + d.offset, 0, 0, &rg, (uint8_t *)cells, true));
+        CHECK(nvn_texture_record(src, &d, NULL));
+        CHECK(nvn_texture_record(dst, &o, NULL));
+        nvn_cmd e = { .op = NVN_CMD_DOWNSAMPLE, .x = { 0, src, dst } };
+        int rc = nvn_vk_cmd(&k.r, &e);
+        CHECK_EQ(rc, RL_OK);
+        if (rc != RL_OK)
+            return;
+        vimg *dv = nvn_vk_image(&k.r, dst);
+        CHECK(dv && nvn_vk_store_plain(&k.r, dv));
+        CHECK(nvn_vk_flush(&k.r));
+        rg.width = 4;
+        rg.height = 1;
+        uint8_t out[4][4];
+        CHECK(nvn_tex_copy(&o, k.mem + o.offset, 0, 0, &rg, (uint8_t *)out, false));
+        for (int x = 0; x < 4; x++) {
+            if (formats[f] == 38) {
+                CHECK_EQ(out[x][0], 0x81u);
+                CHECK_EQ(out[x][1], 0x7fu);
+                CHECK_EQ(out[x][2], 0u);
+            } else {
+                int linear = 63 * (x + 1);
+                for (unsigned ch = 0; ch < 3; ch++)
+                    CHECK(abs(out[x][ch] - (formats[f] == 56 ? srgb[x] : linear)) <= 1);
+                CHECK_EQ(out[x][3], linear);
+            }
+        }
+    }
+}
+
 TEST(nvn_downsample_taps_are_the_middle_of_the_grid)
 {
     uint32_t taps, n;
     CHECK(nvn_msaa_downsample_taps(2, &taps, &n));
     CHECK_EQ(n, 2u);
+    CHECK_EQ(taps, 0x10u);
     CHECK(nvn_msaa_downsample_taps(4, &taps, &n));
     CHECK_EQ(n, 4u);
+    CHECK_EQ(taps, 0x3210u);
     CHECK(nvn_msaa_downsample_taps(8, &taps, &n));
     CHECK_EQ(n, 4u);
     uint32_t cells = 0;

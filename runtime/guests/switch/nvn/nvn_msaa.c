@@ -485,9 +485,10 @@ static bool downsample_taps(uint32_t samples, uint32_t *taps, uint32_t *n)
 
 bool nvn_msaa_downsample_taps(uint32_t samples, uint32_t *taps, uint32_t *n) { return downsample_taps(samples, taps, n); }
 
-bool nvn_msaa_resolve(replay *r, vimg *src, VkImageView target, VkFormat f, uint32_t w, uint32_t h, const char **why)
+bool nvn_msaa_resolve(replay *r, vimg *src, uint32_t layer, VkImageView target, VkFormat f, uint32_t w, uint32_t h,
+                      const char **why)
 {
-    params p = { 0 };
+    params p = { .layer = (int32_t)layer };
     *why = "it has no known downsample taps";
     if (!downsample_taps(src->d.samples, &p.cells[0], &p.n))
         return false;

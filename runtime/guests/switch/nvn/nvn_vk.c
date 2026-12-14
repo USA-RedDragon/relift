@@ -11471,56 +11471,82 @@ static bool srgb_format(VkFormat f)
 
 /**
  * @brief nvnCommandBufferDownsample(src, dst) and TiledDownsample, and their TextureView forms (src, srcView, dst,
- * dstView): level 0 of dst, over the smaller of the two sizes, gets the mean of src's Downsample taps
+ * dstView): the selected mip and layer of dst, over the smaller of the two sizes, gets the mean of src's Downsample taps
  * (nvn_msaa.c downsample_taps, read from the driver and Mesa's nvc0 2D blit). The tiled forms record the same blit
  * in the driver. The mean is a float sum of the taps times one over their count, which the host writes through
  * dst's format; how the 2D engine's bilinear filter rounds is not in NVIDIA's headers or Mesa, so only formats the
- * host filters and renders to are taken, between textures of one format, not integer, depth or sRGB ones
- * (.work/s2-console-questions.md); views only of the whole texture.
+ * host filters and renders to are taken, between textures of one format, not integer or depth ones
+ * (.work/s2-console-questions.md, question 34). For RGBA8 sRGB the same float shader reads linear samples
+ * and writes through an sRGB attachment: the driver's 2D format table (sdk 0xeb4528 + 48*f + 28, read at
+ * 0x6506a0 and 0x6507d0) gives 0xd6 (RGBA8_SRGB in Mesa g80_defs.xml.h) for 56, versus 0xd5 for 37.
+ * Formats 39/40 both give 0xcf (BGRA8_UNORM), not integer arithmetic: don't infer a typed integer mean.
+ *
+ * SDK 22.2.8 sdk 0x650a34/44 builds both surfaces with 0x66b6f0, which offsets the address by base mip
+ * and first layer (0x66ba0c, 0x66ba8c). One 2D blit follows at 0x650b40, not a loop over the view's layers.
+ * The 2D formats come from the textures (0x650a98..a4), not a sampling swizzle or depth/stencil mode.
  */
 static int downsample(replay *r, const nvn_cmd *e, bool views)
 {
-    const char *name = nvn_cmd_name(e->op);
+    nvn_view decoded[2] = { 0 };
     for (uint32_t i = 0; views && i < 2; i++) {
         const uint8_t *vb = nvn_cmd_bytes(r->s, e->x[2 + 2 * i]);
         if (!vb)
             continue;
-        nvn_view nv;
-        int rc = nvn_view_read(r->c, r->mem, vb, &nv);
+        int rc = nvn_view_read(r->c, r->mem, vb, &decoded[i]);
         if (rc != RL_OK)
             return rc;
-        if (nv.has_levels || nv.has_layers || nv.has_format || nv.has_target || nv.has_swizzle || nv.has_ds_mode)
-            return nvn_vk_stop(r, "%s through a view of part of a texture or another format", name);
     }
+    return nvn_vk_downsample(r, e, decoded);
+}
+
+int nvn_vk_downsample(replay *r, const nvn_cmd *e, const nvn_view views[2])
+{
+    const char *name = nvn_cmd_name(e->op);
     vimg *src = image_of(r, e->x[1]);
     if (!src)
         return RL_PENDING;
-    vimg *dst = image_of(r, views ? e->x[3] : e->x[2]);
+    bool viewed = e->op == NVN_CMD_DOWNSAMPLE_TEXTURE_VIEW || e->op == NVN_CMD_TILED_DOWNSAMPLE_TEXTURE_VIEW;
+    vimg *dst = image_of(r, viewed ? e->x[3] : e->x[2]);
     if (!dst)
         return RL_PENDING;
     uint32_t taps, n;
     if (!nvn_msaa_downsample_taps(src->d.samples, &taps, &n) || dst->d.samples > 1)
         return nvn_vk_stop(r, "%s from a texture of %u samples to one of %u", name, src->d.samples, dst->d.samples);
+    uint32_t levels[2], layers[2];
+    for (uint32_t i = 0; i < 2; i++) {
+        const nvn_view *v = &views[i];
+        const nvn_tex_desc *d = i ? &dst->d : &src->d;
+        levels[i] = v->has_levels ? (uint32_t)v->base_level : 0;
+        layers[i] = v->has_layers ? (uint32_t)v->min_layer : 0;
+        bool single;
+        if (!nvn_vk_rt_inside(d, levels[i], layers[i]) || (v->has_layers && v->num_layers < 0) ||
+            (v->has_levels && v->num_levels < 0) || (v->has_format && v->format != d->format) ||
+            (v->has_target && !nvn_vk_rt_view_target(d->target, v->target, &single)))
+            return nvn_vk_stop(r, "%s: unsupported %s view at mip %u layer %u (format %u, target %u)", name,
+                               i ? "destination" : "source", levels[i], layers[i], v->format, v->target);
+    }
     VkFormatProperties fp;
     VK(vkGetPhysicalDeviceFormatProperties)(g.phys, src->format, &fp);
     VkFormatFeatureFlags need = VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT;
     if (src->d.format != dst->d.format || src->format != dst->format || src->aspect != VK_IMAGE_ASPECT_COLOR_BIT ||
-        src->decoded || dst->decoded || (fp.optimalTilingFeatures & need) != need || srgb_format(src->format) ||
-        integer_texel_bytes(src->format))
-        return nvn_vk_stop(r, "%s from format %u to format %u: only one color format the host filters, not sRGB or "
-                              "integer",
+        src->decoded || dst->decoded || (fp.optimalTilingFeatures & need) != need ||
+        (srgb_format(src->format) && src->d.format != 56) || integer_texel_bytes(src->format))
+        return nvn_vk_stop(r, "%s from format %u to format %u: unsupported 2D filter format pair",
                            name, src->d.format, dst->d.format);
     if (!nvn_vk_refresh(r, src))
         return nvn_vk_stop(r, "%s: the source texture's bytes could not be uploaded", name);
-    VkImageView target = sub_view(dst, 0, 0, 1, dst->format);
+    uint32_t level = levels[1], w = dst->d.width >> level, h = dst->d.height >> level;
+    w = !w ? 1 : w < src->d.width ? w : src->d.width;
+    h = !h ? 1 : h < src->d.height ? h : src->d.height;
+    if (!nvn_vk_refresh(r, dst))
+        return nvn_vk_stop(r, "%s: the destination texture's remaining texels could not be preserved", name);
+    VkImageView target = sub_view(dst, level, layers[1], 1, dst->format);
     if (!target)
-        return nvn_vk_stop(r, "%s: no view of the destination's level 0", name);
-    nvn_vk_written(dst);
-    uint32_t w = src->d.width < dst->d.width ? src->d.width : dst->d.width;
-    uint32_t h = src->d.height < dst->d.height ? src->d.height : dst->d.height;
+        return nvn_vk_stop(r, "%s: no view of the destination's mip %u layer %u", name, level, layers[1]);
     const char *why = "";
-    if (!nvn_msaa_resolve(r, src, target, dst->format, w, h, &why))
+    if (!nvn_msaa_resolve(r, src, layers[0], target, dst->format, w, h, &why))
         return nvn_vk_stop(r, "%s from a texture of %u samples: %s", name, src->d.samples, why);
+    nvn_vk_written(dst);
     return RL_OK;
 }
 
