@@ -157,6 +157,8 @@ TEST(nvn_sampler_pool_snapshots_a_builder_like_an_initialized_sampler)
     CHECK(nvn_sampler_registered(301, object));
     CHECK(!memcmp(direct, expected, sizeof direct));
     CHECK(!memcmp(direct, object, sizeof direct));
+    CHECK_EQ(nvn_sampler_address(300), 0);
+    CHECK_EQ(nvn_sampler_address(301), sampler);
     CHECK_EQ(nvn_proc_call(c, mem, name, (uint64_t[]){ pool, 300, builder }, 3, NULL), RL_OK);
     CHECK_EQ(t_heap(c, 0x200000), heap); /* Release the builder before replay reads its slot. */
     CHECK(nvn_sampler_registered(300, direct));
@@ -257,4 +259,49 @@ TEST(nvn_zcull_texture_size_uses_the_builder_at_initialization)
     CHECK_EQ(nvn_guest_call(c, t_mem(), t_code(2), &tex, 1, &expected), RL_OK);
     CHECK_EQ(nvn_guest_call(c, t_mem(), h->import(h->user, name), &tex, 1, &got), RL_OK);
     CHECK_EQ(got, expected);
+}
+static unsigned reports;
+static void check_report(rl_ctx *c, uint8_t *mem)
+{
+    CHECK(rl_thread_current()->ctx == c);
+    CHECK_EQ(c->x[0], 0);
+    CHECK_EQ(c->x[1], 0);
+    CHECK(c->x[2] != 0);
+    CHECK_EQ(c->x[3], 0);
+    CHECK(strstr((char *)mem + c->x[4], "EndRecording") != NULL);
+    CHECK_EQ(c->x[5], 0x123456789ull);
+    reports++;
+}
+
+static uint64_t debug_report(rl_ctx *c, uint8_t *mem)
+{
+    check_report(c, mem);
+    return c->x[30];
+}
+
+TEST(nvn_debug_callback_runs_on_guest_until_removed)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t dev = t_heap(c, 0x200000), cb = dev + 0x400, fn = t_code(0);
+    c->sp = dev + 0x100000;
+    rl_fn report = debug_report;
+    t_guest_fns(&fn, &report, 1);
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    uint64_t code_free = 0x9000000ull;
+    CHECK_EQ(h->start(h->user, &code_free), 0);
+    rl_dispatch_view(c);
+    uint64_t install = proc(c, dev, "nvnDeviceInstallDebugCallback");
+    uint64_t args[] = { dev, fn, 0x123456789ull, 1 };
+    c->x[0] = cb;
+    c->x[1] = dev;
+    c->x[30] = RET;
+    CHECK_EQ(nvnh_nvnCommandBufferInitialize(c, t_mem()), RET);
+    for (unsigned i = 0; i < 2; i++) {
+        CHECK_EQ(nvn_guest_call(c, t_mem(), install, args, 4, NULL), RL_OK);
+        c->x[0] = cb;
+        CHECK_EQ(nvnh_nvnCommandBufferEndRecording(c, t_mem()), RET);
+        CHECK_EQ(c->sp, dev + 0x100000);
+        CHECK_EQ(reports, 1);
+        args[3] = 0;
+    }
 }

@@ -1428,6 +1428,7 @@ static void bring_up(void)
         return;
     }
     g.dev = (VkDevice)(uintptr_t)core->device;
+    nvn_label_init(core);
     calibration_start();
     if (g.timeline_ok) {
         VkSemaphoreTypeCreateInfo ti = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
@@ -4580,6 +4581,7 @@ static bool submit_recorded(replay *r)
     nvn_vk_end_rendering();
     cs_close();
     ubo_pay();
+    nvn_label_close();
     g_recording = false;
     nvn_counters_close(g.cb);
     nvn_gpuprof_note("batch end");
@@ -10035,6 +10037,8 @@ static vimg *image_of_desc(replay *r, const nvn_tex_desc *d, uint64_t tex, bool 
     nvn_label_object(VK_OBJECT_TYPE_IMAGE, (uint64_t)v->image, "nvn 0x%llx format %u %ux%ux%u%s%s",
                      (unsigned long long)storage, d->format, d->width, d->height, d->depth ? d->depth : 1,
                      depth ? " depth" : "", target ? " target" : "");
+    if (nvn_label_on())
+        nvn_label_apply(tex, NVN_TEXTURE, VK_OBJECT_TYPE_IMAGE, (uint64_t)v->image);
     why = "vkCreateImageView failed";
     if ((vr = main_view(v)) != VK_SUCCESS)
         goto fail;
@@ -12225,6 +12229,10 @@ static int run_one(replay *r, const nvn_cmd *e)
             nvn_gpuprof_mark("upscaler (DLSS evaluation)");
         return rc;
     }
+    case NVN_CMD_DEBUG:
+        if (nvn_label_on() && nvn_vk_begin(r))
+            nvn_label_event(r, g.cb, e);
+        return RL_OK;
     case NVN_CMD_CUDA_LAUNCH: {
         if (g_recording && !open_pass.open)
             nvn_gpuprof_mark_kinds();
@@ -14280,6 +14288,7 @@ static bool sched_signaled(void *user, uint64_t sync)
 static void sched_finished(void *user)
 {
     replay *r = &((vk_run *)user)->r;
+    nvn_label_finish(r);
     for (uint32_t i = 0; i < r->nsyncs; i++)
         nvn_sync_signal_at(r->syncs[i], nvn_vk_submitted() + 1);
 }

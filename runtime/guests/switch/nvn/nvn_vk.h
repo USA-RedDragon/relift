@@ -886,6 +886,7 @@ typedef struct replay {
     uint8_t *mem;
     const nvn_cmdset *s;
     nvn_gfx *st;
+    struct nvn_groups *groups;
     uint64_t syncs[64];
     uint32_t nsyncs;
     /**
@@ -1611,11 +1612,16 @@ int nvn_vk_stage(replay *r, int (*stage)(replay *r, void *arg), void *arg, const
  * submitted in slices. Call it before recording a command that can read a pool. False when the device failed.
  */
 /** @brief Whether draws are labeled and images named for a capture tool (nvn_label.c). */
-bool nvn_label_on(void);
+struct rlvk_dev;
+void nvn_label_init(const struct rlvk_dev *core);
+void nvn_label_event(replay *r, VkCommandBuffer cb, const nvn_cmd *e);
+void nvn_label_close(void);
+void nvn_label_apply(uint64_t addr, unsigned kind, VkObjectType type, uint64_t handle);
+void nvn_label_finish(replay *r);
 /** @brief Notes the guest command being replayed: its set, its index in the set and its op, for the labels. */
 void nvn_label_command(const void *set, uint32_t index, uint32_t op);
 /** @brief Labels the next command in cb with the guest command and the program keys by stage (vs tcs tes gs fs cs). */
-void nvn_label_draw(VkCommandBuffer cb, const char *kind, const char *const keys[6]);
+void nvn_label_draw(replay *r, VkCommandBuffer cb, const char *kind, const char *const keys[6]);
 /** @brief Names a Vulkan object for the capture tool (printf format). */
 void nvn_label_object(VkObjectType type, uint64_t handle, const char *fmt, ...) __attribute__((format(printf, 3, 4)));
 bool nvn_mirror_sync(replay *r, bool may_flush);

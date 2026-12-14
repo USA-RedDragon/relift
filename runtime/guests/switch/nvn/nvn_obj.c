@@ -361,6 +361,7 @@ void nvn_obj_release(nvn_obj *o)
         return;
     if (o->drop)
         o->drop(o);
+    free(o->label);
     retire(o);
 }
 

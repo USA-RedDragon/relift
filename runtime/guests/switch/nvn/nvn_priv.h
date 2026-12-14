@@ -16,6 +16,32 @@
 
 /** @brief The procs the layer implements, one X(name) each; nvnh_<name> is the host function. */
 #define NVN_PROCS(X)                                                                                                   \
+    X(nvnDeviceInstallDebugCallback)                                                                                   \
+    X(nvnDeviceSetDebugLabel)                                                                                          \
+    X(nvnBufferSetDebugLabel)                                                                                          \
+    X(nvnMemoryPoolSetDebugLabel)                                                                                      \
+    X(nvnQueueSetDebugLabel)                                                                                           \
+    X(nvnSamplerPoolSetDebugLabel)                                                                                     \
+    X(nvnSamplerSetDebugLabel)                                                                                         \
+    X(nvnSyncSetDebugLabel)                                                                                            \
+    X(nvnTexturePoolSetDebugLabel)                                                                                     \
+    X(nvnTextureSetDebugLabel)                                                                                         \
+    X(nvnWindowSetDebugLabel)                                                                                          \
+    X(nvnCommandBufferSetDebugLabel)                                                                                   \
+    X(nvnCommandBufferInsertDebugMarker)                                                                               \
+    X(nvnCommandBufferPushDebugGroup)                                                                                  \
+    X(nvnCommandBufferPopDebugGroup)                                                                                   \
+    X(nvnCommandBufferInsertDebugMarkerDynamic)                                                                        \
+    X(nvnCommandBufferInsertDebugMarkerStatic)                                                                         \
+    X(nvnCommandBufferPushDebugGroupDynamic)                                                                           \
+    X(nvnCommandBufferPushDebugGroupStatic)                                                                            \
+    X(nvnCommandBufferPopDebugGroupId)                                                                                 \
+    X(nvnCommandBufferPushDebugGroupCompute)                                                                           \
+    X(nvnCommandBufferPushDebugGroupGraphics)                                                                          \
+    X(nvnCommandBufferPopDebugGroupCompute)                                                                            \
+    X(nvnCommandBufferPopDebugGroupGraphics)                                                                           \
+    X(nvnCommandBufferInsertDebugMarkerGraphics) \
+    X(nvnCommandBufferInsertDebugMarkerCompute) \
     X(nvnBootstrapLoader)                                                                                              \
     X(nvnDeviceGetProcAddress)                                                                                         \
     NVN_DEVICE_PROCS(X)                                                                                                \
@@ -77,7 +103,6 @@
     X(nvnQueueGetTotalControlMemoryUsed)                                                                               \
     X(nvnQueueResetMemoryUsageCounts)                                                                                  \
     X(nvnDeviceIsExternalDebuggerAttached)                                                                             \
-    X(nvnDeviceInstallDebugCallback)                                                                                   \
     X(nvnDeviceSetIntermediateShaderCache)                                                                             \
     X(nvnDeviceSetAutomaticCheckpointsByDebugGroup)                                                                    \
     X(nvnDeviceSetAutomaticCheckpointsEnable)                                                                          \
@@ -85,30 +110,12 @@
     X(nvnDeviceSetAutomaticCheckpointsSamplingInterval)                                                                \
     X(nvnDeviceSetCheckpointCallStacksEnable)                                                                          \
     X(nvnDeviceSetCheckpointMaxCallStacksDepth)                                                                        \
-    X(nvnDeviceSetDebugLabel)                                                                                          \
-    X(nvnBufferSetDebugLabel)                                                                                          \
-    X(nvnMemoryPoolSetDebugLabel)                                                                                      \
-    X(nvnQueueSetDebugLabel)                                                                                           \
-    X(nvnSamplerPoolSetDebugLabel)                                                                                     \
-    X(nvnSamplerSetDebugLabel)                                                                                         \
-    X(nvnSyncSetDebugLabel)                                                                                            \
-    X(nvnTexturePoolSetDebugLabel)                                                                                     \
-    X(nvnTextureSetDebugLabel)                                                                                         \
-    X(nvnWindowSetDebugLabel)                                                                                          \
-    X(nvnCommandBufferSetDebugLabel)                                                                                   \
-    X(nvnCommandBufferInsertDebugMarker)                                                                               \
-    X(nvnCommandBufferPushDebugGroup)                                                                                  \
-    X(nvnCommandBufferPopDebugGroup)                                                                                   \
-    X(nvnCommandBufferInsertDebugMarkerDynamic)                                                                        \
-    X(nvnCommandBufferInsertDebugMarkerStatic)                                                                         \
-    X(nvnCommandBufferPushDebugGroupDynamic)                                                                           \
-    X(nvnCommandBufferPushDebugGroupStatic)                                                                            \
-    X(nvnCommandBufferPopDebugGroupId)                                                                                 \
-    X(nvnCommandBufferPushDebugGroupCompute)                                                                           \
-    X(nvnCommandBufferPushDebugGroupGraphics)                                                                          \
-    X(nvnCommandBufferPopDebugGroupCompute)                                                                            \
-    X(nvnCommandBufferPopDebugGroupGraphics)                                                                           \
     X(nvnDeviceApplyDeferredFinalizes)
+
+/** @brief Remove callbacks before the guest reuses a device address. */
+void nvn_debug_forget(uint64_t device);
+/** @brief Report an API error synchronously on the calling guest thread. */
+int nvn_debug_error(rl_ctx *c, uint8_t *mem, uint64_t device, unsigned id, const char *message);
 
 /** @brief Returns 0 from a proc of NVN_ZERO_PROCS. */
 uint64_t nvn_zero(rl_ctx *c, uint8_t *mem);
@@ -511,7 +518,7 @@ uint64_t nvn_tex_registered(uint32_t id, uint8_t view[16], bool *has_view, bool 
 /** @brief Select the replay queue's descriptor namespaces, invalidating cached handle resolutions on change. */
 void nvn_texset_select_pools(uint64_t texture_pool, uint64_t sampler_pool);
 /** @brief Copy a sampler builder into the pool and slot in x0 and x1. */
-uint64_t nvn_register_sampler(rl_ctx *c, const uint8_t builder[128]);
+uint64_t nvn_register_sampler(rl_ctx *c, const uint8_t builder[128], uint64_t address);
 /** @brief Copies the builder bytes of the sampler registered as id (128 bytes) into out; false when none. */
 bool nvn_sampler_registered(uint32_t id, uint8_t out[128]);
 /**
@@ -1854,6 +1861,13 @@ void nvn_view_settle_target(uint32_t generation, const uint8_t view[NVN_VIEW_BYT
     X(NVN_CMD_SET_COLOR_REDUCTION_ENABLE, nvnCommandBufferSetColorReductionEnable) \
     X(NVN_CMD_SET_COLOR_REDUCTION_THRESHOLDS, nvnCommandBufferSetColorReductionThresholds)
 
+/** @brief Normalized debug command: domain x1, saved text x2, engine x3, action x4. */
+enum nvn_debug_engine { NVN_ALL, NVN_GRAPHICS, NVN_COMPUTE };
+enum nvn_debug_action { NVN_PUSH, NVN_POP, NVN_MARK };
+bool nvn_label_on(void);
+uint64_t nvn_sampler_address(uint32_t id);
+void nvn_label_backing(uint64_t addr, unsigned kind, void **buf, void **memory);
+
 /** @brief Recorded command ops. */
 enum nvn_cmd_op {
     NVN_CMD_NONE = 0,
@@ -1866,6 +1880,7 @@ enum nvn_cmd_op {
      * | y << 16 | z << 32.
      */
     NVN_CMD_CUDA_LAUNCH,
+    NVN_CMD_DEBUG,
     NVN_CMD_COUNT
 };
 
@@ -2155,6 +2170,8 @@ struct nvn_obj {
     void (*drop)(nvn_obj *o);
     /** @brief Which object this is among all the layer published, from 1 (set by nvn_obj_publish): an object published again at the same address differs. */
     uint64_t serial;
+    /** @brief Optional capture metadata, owned by this object generation. */
+    char *label;
 };
 
 /** @brief A slot left by a freed object in the object table. */

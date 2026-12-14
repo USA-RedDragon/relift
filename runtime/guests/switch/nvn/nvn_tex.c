@@ -890,7 +890,7 @@ uint64_t nvnh_nvnSamplerInitialize(rl_ctx *c, uint8_t *mem)
 /** @brief Register the same builder bytes SamplerInitialize saves, without creating a sampler object. */
 uint64_t nvnh_nvnSamplerPoolRegisterSamplerBuilder(rl_ctx *c, uint8_t *mem)
 {
-    return nvn_register_sampler(c, mem + c->x[2]);
+    return nvn_register_sampler(c, mem + c->x[2], 0);
 }
 
 /** @brief nvnSamplerFinalize(NVNsampler *). */
@@ -1035,6 +1035,7 @@ typedef struct descriptor_table {
     uint64_t pool;
     uint64_t *tex;
     struct sampler_slot {
+        uint64_t address;
         bool present;
         uint8_t bytes[128];
     } *sampler;
@@ -1424,6 +1425,15 @@ uint64_t nvn_tex_registered(uint32_t id, uint8_t view[16], bool *has_view, bool 
     return t;
 }
 
+uint64_t nvn_sampler_address(uint32_t id)
+{
+    pthread_mutex_lock(&reg_lock);
+    descriptor_table *table = table_for(true, selected[1], false);
+    uint64_t addr = table && id < table->nsampler ? table->sampler[id].address : 0;
+    pthread_mutex_unlock(&reg_lock);
+    return addr;
+}
+
 bool nvn_sampler_registered(uint32_t id, uint8_t out[128])
 {
     pthread_mutex_lock(&reg_lock);
@@ -1447,7 +1457,7 @@ uint64_t nvnh_nvnTexturePoolRegisterImage(rl_ctx *c, uint8_t *mem)
     return register_texture(c, mem, true);
 }
 
-uint64_t nvn_register_sampler(rl_ctx *c, const uint8_t builder[128])
+uint64_t nvn_register_sampler(rl_ctx *c, const uint8_t builder[128], uint64_t address)
 {
     uint32_t id = (uint32_t)c->x[1];
     pthread_mutex_lock(&reg_lock);
@@ -1464,6 +1474,7 @@ uint64_t nvn_register_sampler(rl_ctx *c, const uint8_t builder[128])
         pthread_mutex_unlock(&reg_lock);
         return (uint64_t)rl_guest_fatal(c, "nvn", "cannot register sampler %u", id);
     }
+    table->sampler[id].address = address;
     table->sampler[id].present = builder != NULL;
     if (builder)
         memcpy(table->sampler[id].bytes, builder, 128);
@@ -1484,7 +1495,7 @@ uint64_t nvnh_nvnSamplerPoolRegisterSampler(rl_ctx *c, uint8_t *mem)
         memcpy(bytes, o->builder_copy, sizeof bytes);
         nvn_obj_release(&o->o);
     }
-    return nvn_register_sampler(c, o ? bytes : NULL);
+    return nvn_register_sampler(c, o ? bytes : NULL, o ? c->x[2] : 0);
 }
 
 /** @brief The first level and layer a texture view selects (0 and 0 for no view), read through the driver's getters. */
