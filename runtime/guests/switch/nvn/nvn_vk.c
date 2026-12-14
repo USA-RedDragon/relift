@@ -1507,10 +1507,17 @@ static void bring_up(void)
             VkStructureType sType;
             void *pNext;
             float primitive, max_extra, granularity;
-        } cp = { STYPE_CONSERVATIVE_PROPS, NULL, 0, 0, 0 };
+            /* Full VkPhysicalDeviceConservativeRasterizationPropertiesEXT: all six booleans are written. */
+            VkBool32 underestimate, points_lines, degenerate_triangles, degenerate_lines, fully_covered, post_depth;
+        } cp = { .sType = STYPE_CONSERVATIVE_PROPS };
         VkPhysicalDeviceProperties2 p2 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &cp };
         VK(vkGetPhysicalDeviceProperties2)(g.phys, &p2);
+        g.conservative_base = cp.primitive;
         g.conservative_extra_max = cp.max_extra;
+        g.conservative_step = cp.granularity;
+        g.conservative_points_lines = cp.points_lines;
+        g.conservative_degenerate_triangles = cp.degenerate_triangles;
+        g.conservative_degenerate_lines = cp.degenerate_lines;
     }
     if (g.host_import) {
         VkPhysicalDeviceExternalMemoryHostPropertiesEXT hp = {
