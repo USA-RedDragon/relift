@@ -29,6 +29,7 @@
 #include <stdlib.h>
 
 #define SAMPLERS 4096u
+#define SAMPLER_DESCRIPTORS (g.integer_sampler_bank ? 2u * SAMPLERS : SAMPLERS)
 #define KINDS 3u
 #define DIMS 9u
 #define DIMS_BINDING 31u
@@ -378,15 +379,15 @@ static bool fill_samplers(void)
                                .maxLod = 0.25f };
     if (!t.fallback && VK(vkCreateSampler)(g.dev, &ci, NULL, &t.fallback) != VK_SUCCESS)
         return false;
-    VkDescriptorImageInfo *ii = malloc(SAMPLERS * sizeof *ii);
+    VkDescriptorImageInfo *ii = malloc(SAMPLER_DESCRIPTORS * sizeof *ii);
     if (!ii)
         return false;
-    for (uint32_t i = 0; i < SAMPLERS; i++)
+    for (uint32_t i = 0; i < SAMPLER_DESCRIPTORS; i++)
         ii[i] = (VkDescriptorImageInfo){ t.fallback, NULL, VK_IMAGE_LAYOUT_UNDEFINED };
     VkWriteDescriptorSet w = { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
                                .dstSet = t.set,
                                .dstBinding = 0,
-                               .descriptorCount = SAMPLERS,
+                               .descriptorCount = SAMPLER_DESCRIPTORS,
                                .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
                                .pImageInfo = ii };
     VK(vkUpdateDescriptorSets)(g.dev, 1, &w, 0, NULL);
@@ -490,7 +491,7 @@ static bool make(void)
         g.unused_while_pending ? VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT : 0;
     const VkDescriptorBindingFlags partial =
         VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | pending;
-    b[n] = (VkDescriptorSetLayoutBinding){ 0, VK_DESCRIPTOR_TYPE_SAMPLER, SAMPLERS, VK_SHADER_STAGE_ALL, NULL };
+    b[n] = (VkDescriptorSetLayoutBinding){ 0, VK_DESCRIPTOR_TYPE_SAMPLER, SAMPLER_DESCRIPTORS, VK_SHADER_STAGE_ALL, NULL };
     f[n++] = partial;
     for (uint32_t k = 0; k < KINDS; k++)
         for (uint32_t d = 0; d < DIMS; d++) {
@@ -523,7 +524,7 @@ static bool make(void)
         t.ok = true;
         return true;
     }
-    VkDescriptorPoolSize ps[4] = { { VK_DESCRIPTOR_TYPE_SAMPLER, SAMPLERS },
+    VkDescriptorPoolSize ps[4] = { { VK_DESCRIPTOR_TYPE_SAMPLER, SAMPLER_DESCRIPTORS },
                                    { VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, t.ntex * KINDS * DIMS },
                                    { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1 },
                                    { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, t.nimg * IMAGE_KINDS * IMAGE_DIMS } };
@@ -586,7 +587,7 @@ static bool make(void)
     sd.dirty = calloc(t.ntex, 1);
     t.img_done = calloc(t.ntex, sizeof *t.img_done);
     t.img_surface = calloc(t.ntex, sizeof *t.img_surface);
-    t.samplers = calloc(SAMPLERS, sizeof *t.samplers);
+    t.samplers = calloc(SAMPLER_DESCRIPTORS, sizeof *t.samplers);
     t.sampler_bytes = calloc(SAMPLERS, sizeof *t.sampler_bytes);
     t.sampler_info = calloc(SAMPLERS, sizeof *t.sampler_info);
     bool filled = fill_samplers();
@@ -690,7 +691,7 @@ static uint64_t g_lod_frame;
 static float sampler_extra[SAMPLERS];
 
 /** @brief A host sampler for the NVNsamplerBuilder bytes b, read through the SDK driver's getters. */
-static int make_sampler(replay *r, const uint64_t b[16], VkSampler *out)
+static int make_sampler(replay *r, const uint64_t b[16], VkSampler *out, VkSampler *integer)
 {
     uint32_t w[4] = { 0 }, mm[4] = { 0 }, lod[4] = { 0 }, cmp[4] = { 0 }, border[4] = { 0 };
     uint64_t ret = 0, red = 0;
@@ -744,9 +745,18 @@ static int make_sampler(replay *r, const uint64_t b[16], VkSampler *out)
     bool bordered = wrap(w[0]) == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER ||
                   wrap(w[1]) == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER ||
                   wrap(w[2]) == VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
-    if (bordered && !transparent && !opaque_black && !opaque_white)
-        return nvn_vk_stop(r, "a sampler border color (%g, %g, %g, %g), which the layer does not take yet", bc[0],
-                           bc[1], bc[2], bc[3]);
+    /* VkSamplerCustomBorderColorCreateInfoEXT. The format class, not the image's bit width,
+     * selects a descriptor. The same id can be paired with different images in one dispatch. */
+    struct {
+        VkStructureType sType;
+        const void *pNext;
+        VkClearColorValue color;
+        VkFormat format;
+    } custom = { .sType = (VkStructureType)1000287000, .pNext = red ? &rm : NULL, .format = VK_FORMAT_UNDEFINED };
+    bool use_custom = bordered && !transparent && !opaque_black && !opaque_white;
+    if (use_custom && !g.custom_border)
+        return nvn_vk_stop(r, "custom sampler borders require customBorderColorWithoutFormat");
+    memcpy(custom.color.uint32, border, sizeof border);
     VkSamplerCreateInfo ci = {
         .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
         .pNext = red ? &rm : NULL,
@@ -767,11 +777,36 @@ static int make_sampler(replay *r, const uint64_t b[16], VkSampler *out)
                        : opaque_black ? VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK
                                       : VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK,
     };
+    if (use_custom) {
+        ci.pNext = &custom;
+        ci.borderColor = (VkBorderColor)1000287003; /* FLOAT_CUSTOM_EXT */
+    }
     if (VK(vkCreateSampler)(g.dev, &ci, NULL, out) != VK_SUCCESS)
         return nvn_vk_stop(r, "vkCreateSampler failed");
     made_info.ci = ci;
     made_info.ci.pNext = NULL;
     made_info.reduction = (uint32_t)rm.reductionMode;
+    *integer = *out;
+    if (g.integer_sampler_bank && bordered && !ci.compareEnable && !(min & 1) && !mag) {
+        /* The builder holds raw words; do not convert their float interpretation to integers. */
+        bool black = !border[0] && !border[1] && !border[2];
+        bool white = border[0] == 1 && border[1] == 1 && border[2] == 1 && border[3] == 1;
+        ci.pNext = custom.pNext;
+        if (black && !border[3])
+            ci.borderColor = VK_BORDER_COLOR_INT_TRANSPARENT_BLACK;
+        else if (black && border[3] == 1)
+            ci.borderColor = VK_BORDER_COLOR_INT_OPAQUE_BLACK;
+        else if (white)
+            ci.borderColor = VK_BORDER_COLOR_INT_OPAQUE_WHITE;
+        else {
+            ci.pNext = &custom;
+            ci.borderColor = (VkBorderColor)1000287004; /* INT_CUSTOM_EXT */
+        }
+        if (VK(vkCreateSampler)(g.dev, &ci, NULL, integer) != VK_SUCCESS) {
+            VK(vkDestroySampler)(g.dev, *out, NULL);
+            return nvn_vk_stop(r, "cannot create the integer border sampler");
+        }
+    }
     return RL_OK;
 }
 
@@ -835,7 +870,7 @@ static int bind_sampler_checked(replay *r, uint32_t id)
         return RL_OK;
     nvn_texset_touch();
     nvn_texset_touch_rare();
-    VkSampler s;
+    VkSampler s, integer;
     int rc = RL_OK;
     if (none) {
         if (!t.fallback) {
@@ -847,15 +882,17 @@ static int bind_sampler_checked(replay *r, uint32_t id)
             if (VK(vkCreateSampler)(g.dev, &ci, NULL, &t.fallback) != VK_SUCCESS)
                 return nvn_vk_stop(r, "cannot make the sampler for unregistered sampler ids");
         }
-        s = t.fallback;
+        integer = s = t.fallback;
     } else {
-        rc = make_sampler(r, (const uint64_t *)bytes, &s);
+        rc = make_sampler(r, (const uint64_t *)bytes, &s, &integer);
     }
     if (rc != RL_OK)
         return rc;
     if (t.samplers[id]) {
         if (!nvn_vk_flush(r))
             return nvn_vk_stop(r, "the host device failed a submit");
+        if (g.integer_sampler_bank && t.samplers[id + SAMPLERS] != t.samplers[id])
+            VK(vkDestroySampler)(g.dev, t.samplers[id + SAMPLERS], NULL);
         if (t.samplers[id] != t.fallback)
             VK(vkDestroySampler)(g.dev, t.samplers[id], NULL);
     }
@@ -880,6 +917,12 @@ static int bind_sampler_checked(replay *r, uint32_t id)
                                .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
                                .pImageInfo = &ii };
     VK(vkUpdateDescriptorSets)(g.dev, 1, &w, 0, NULL);
+    if (g.integer_sampler_bank) {
+        t.samplers[id + SAMPLERS] = integer;
+        ii.sampler = integer;
+        w.dstArrayElement += SAMPLERS;
+        VK(vkUpdateDescriptorSets)(g.dev, 1, &w, 0, NULL);
+    }
     return RL_OK;
 }
 

@@ -1776,14 +1776,18 @@ impl Ctx {
 
     /// The texture at `handle` combined with the sampler it names.
     fn sampled(&mut self, k: Kind, d: Dim, h: u32, nonuniform: bool) -> (u32, u32) {
-        let smp = self.sampler(h, nonuniform);
+        let smp = self.sampler(k, h, nonuniform);
         self.sampled_with(k, d, h, nonuniform, smp)
     }
 
     /// The sampler `handle` names.
-    fn sampler(&mut self, h: u32, nonuniform: bool) -> u32 {
+    fn sampler(&mut self, k: Kind, h: u32, nonuniform: bool) -> u32 {
         let st = self.m.t_sampler();
-        let sidx = self.tx_opk(op::SHIFT_RIGHT_LOGICAL, h, 20);
+        let mut sidx = self.tx_opk(op::SHIFT_RIGHT_LOGICAL, h, 20);
+        // A bindless handle may pair one sampler with both integer and float images.
+        if k != Kind::Float && self.host.integer_sampler_bank {
+            sidx = self.tx_opk(op::BITWISE_OR, sidx, 4096);
+        }
         self.descriptor(SAMPLER_BINDING, st, sidx, nonuniform)
     }
 
@@ -2324,7 +2328,7 @@ fn tex(c: &mut Ctx) -> Res<()> {
     }
     let tag = format!("TEX {d:?} {mask} {nu} {konst:?} {dc} {implicit}");
     let v = c.kinded(key, !dc, tag, &args, &|c, k, p| {
-        let smp = c.sampler(p[0], nu);
+        let smp = c.sampler(k, p[0], nu);
         let (si, _) = c.sampled_with(k, d, p[0], nu, smp);
         let mut a = vec![si, p[1]];
         let mut rest = p[2..].iter().copied();

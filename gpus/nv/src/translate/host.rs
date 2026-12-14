@@ -156,6 +156,8 @@ pub struct HostProfile {
     /// global addresses mark their pages in the written-page bitmap (see
     /// [`super::PUSH_WRITTEN_PAGES`]).
     pub mirror_writes: bool,
+    /// The runtime supplies integer border colors in a second bank of 4096 samplers.
+    pub integer_sampler_bank: bool,
     /// A native mesh shader writes `CullPrimitiveEXT` only with constant
     /// stores under a branch, never from a computed bool (see
     /// [`HostProfile::from_device`]).
@@ -270,6 +272,7 @@ impl HostProfile {
             fused_fma: true,
             glsl_fma: false,
             mirror_writes: false,
+            integer_sampler_bank: false,
             constant_cull_stores: false,
             clock: Clock::Device,
             max_shared_bytes: 49152,
@@ -641,6 +644,7 @@ impl HostProfile {
             fused_fma: false,
             glsl_fma: false,
             mirror_writes: false,
+            integer_sampler_bank: false,
             constant_cull_stores: false,
             clock: Clock::None,
             max_shared_bytes: 16384,
@@ -755,6 +759,7 @@ impl HostProfile {
             fused_fma: caps.extension_on("VK_KHR_shader_fma", "shaderFmaFloat32"),
             glsl_fma: caps.on("glslFmaFused32"),
             mirror_writes: caps.on("guestMemoryMirrored"),
+            integer_sampler_bank: caps.on("integerSamplerBank"),
             constant_cull_stores: caps.get("driverID") == DRIVER_MESA_LLVMPIPE,
             clock: if caps.extension_on("VK_KHR_shader_clock", "shaderDeviceClock") {
                 Clock::Device

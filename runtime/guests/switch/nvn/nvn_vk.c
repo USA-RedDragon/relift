@@ -1246,6 +1246,16 @@ static bool device_hook(void *user, rl_vkdev_build *b)
         map2 |= !strcmp(exts[i].extensionName, "VK_KHR_map_memory2");
         placed |= !strcmp(exts[i].extensionName, "VK_EXT_map_memory_placed");
     }
+    /* VkPhysicalDeviceCustomBorderColorFeaturesEXT: bindless samplers have no fixed image format. */
+    static ext_features border;
+    border = (ext_features){ .sType = (VkStructureType)1000287002 };
+    for (uint32_t i = 0; exts && i < next; i++)
+        if (!strcmp(exts[i].extensionName, "VK_EXT_custom_border_color")) {
+            rl_vkdev_add_ext(b, "VK_EXT_custom_border_color");
+            border.pNext = f13->pNext;
+            f13->pNext = &border;
+            break;
+        }
     feat.placed = (ext_features){ .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAP_MEMORY_PLACED_FEATURES_EXT };
     if (map2 && placed) {
         rl_vkdev_add_ext(b, "VK_KHR_map_memory2");
@@ -1295,6 +1305,12 @@ static bool device_hook(void *user, rl_vkdev_build *b)
         rl_log(RL_LOG_ERROR, "nvn", "%s has no dynamic rendering", g.name);
         return false;
     }
+    g.custom_border = border.b[0] && border.b[1];
+    VkPhysicalDeviceVulkan12Properties limits = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES };
+    VkPhysicalDeviceProperties2 props2 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &limits };
+    VK(vkGetPhysicalDeviceProperties2)(g.phys, &props2);
+    g.integer_sampler_bank = g.custom_border && limits.maxDescriptorSetUpdateAfterBindSamplers >= 8192 &&
+                             limits.maxPerStageDescriptorUpdateAfterBindSamplers >= 8192;
     g.depth_clamp = feat.f2.features.depthClamp;
     g.wide_lines = feat.f2.features.wideLines;
     g.depth_bounds = feat.f2.features.depthBounds;
@@ -2010,10 +2026,11 @@ static void write_caps(void)
     fprintf(f,
             "    \"ReliftDeviceProbes\": { \"canonicalNan32\": %s, \"exactFloat16\": %s, \"hmmaCooperativeMatrix\": "
             "%s, \"denormDefault32\": %u, \"denormPreserveMode32\": %s, \"denormAddFlush32\": %s, "
-            "\"denormMulFix32\": %u, \"denormFlushMode32\": %s, \"glslFmaFused32\": %s, \"guestMemoryMirrored\": %s },\n",
+            "\"denormMulFix32\": %u, \"denormFlushMode32\": %s, \"glslFmaFused32\": %s, \"guestMemoryMirrored\": %s, \"integerSamplerBank\": %s },\n",
             B(g.probes.canonical_nan32), B(g.probes.exact_f16), B(g.probes.hmma_coop), g.probes.denorm32,
             B(g.probes.denorm_preserve_mode32), B(g.probes.denorm_add_flush), g.probes.denorm_mul_fix,
-            B(g.probes.denorm_flush_mode32), B(g.probes.glsl_fma32), B(nvn_pools_may_mirror(g.host_import)));
+            B(g.probes.denorm_flush_mode32), B(g.probes.glsl_fma32), B(nvn_pools_may_mirror(g.host_import)),
+            B(g.integer_sampler_bank));
     fprintf(f, "    \"VkPhysicalDeviceVulkan13Properties\": { \"maxSubgroupSize\": %u, \"minSubgroupSize\": %u, ",
             p13.maxSubgroupSize, p13.minSubgroupSize);
     json_flags(f, "requiredSubgroupSizeStages", p13.requiredSubgroupSizeStages, stages, sizeof stages / sizeof stages[0]);
