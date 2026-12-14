@@ -4,6 +4,22 @@ relift recompiles a console game's machine code ahead of time into portable
 C11 and builds it, with a C runtime that replaces the console's operating
 system, into a native program for the host.
 
+```mermaid
+flowchart LR
+    dump["Decrypted game<br/>(.nup or exefs/romfs tree)"] --> imp["relift import<br/>(guests/*/formats)"]
+    imp --> ana["Discovery<br/>(core/analyze + guest)"]
+    ana --> lift["Lift<br/>(cpus/*, Sail templates)"]
+    lift --> ir["IR<br/>(core/ir)"]
+    ir --> emit["Emit<br/>(core/emit): portable C11"]
+    emit --> cc["Compile and link<br/>(core/build: clang or zig cc)"]
+    rt["C runtime<br/>(runtime/)"] --> cc
+    cc --> exe["Native program for the host"]
+    imp -.-> shad["GPU programs<br/>(shader scan)"]
+    shad -.-> tr["Translate<br/>(gpus/*: to SPIR-V)"]
+    tr -.-> tab["Shader tables,<br/>made on the player's device"]
+    tab -.-> exe
+```
+
 This file describes the **shape** of the workspace and the rules that hold it
 in that shape. Every structural claim names the file or test that enforces
 it. A rule with no test is marked as a convention. Section 0 is the short
@@ -182,6 +198,19 @@ business (`relift-names`), and the core sees only
 
 The C runtime sits outside Cargo, built and tested by `runtime/Makefile`
 (see `runtime/README.md`), in three layers that mirror the Rust folders:
+
+```mermaid
+flowchart BT
+    emitted["Emitted C of the game<br/>(abi.h contract)"] --> rc
+    emitted --> rg
+    host["runtime/host<br/>window, audio, input, video decode"] --> core
+    rg["runtime/guests/&lt;guest&gt;<br/>the console's OS and devices"] --> rc["runtime/cpus/&lt;cpu&gt;<br/>CPU state, exceptions, FP and crypto helpers"]
+    rg --> gapi["runtime/gpuapi<br/>Vulkan and Metal forwarding"]
+    rg --> core
+    rc --> core["runtime/core<br/>memory, threads, clock, dispatch, settings;<br/>no guest OS or CPU words"]
+    gapi --> core
+    rg -.->|"through core's host interface"| host
+```
 
 | Layer | Folder | Owns |
 |---|---|---|
