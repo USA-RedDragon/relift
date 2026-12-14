@@ -1,7 +1,7 @@
 /**
  * @file warmup.c
  * @brief The shader compile screen's model: the counters the compile queue feeds, the rate and time left they give,
- * the state machine from measuring to done, the input the screen takes and the overlay pixels (warmup.h). The
+ * the state machine from compiling to done, the input the screen takes and the overlay pixels (warmup.h). The
  * drawing is warmup_draw.c.
  */
 #include <relift/warmup.h>
@@ -411,17 +411,15 @@ void rl_warmup_view(uint32_t width, uint32_t height)
 }
 
 /** @brief The state the counters are in (lock held). */
-static int state_of(uint64_t now)
+static int state_of(void)
 {
     switch (g.phase) {
     case RL_WARMUP_SAVING:
         return RL_WU_FINISHING;
     case RL_WARMUP_FINISHED:
         return g.failed ? RL_WU_ERROR : RL_WU_DONE;
-    default: {
-        uint32_t s;
-        return rl_wu_eta(g.done, g.total, now - g.t0, &s) || g.open ? RL_WU_COMPILING : RL_WU_MEASURING;
-    }
+    default:
+        return RL_WU_COMPILING;
     }
 }
 
@@ -456,7 +454,7 @@ static void scene_of(rl_wu_scene *s, uint64_t now)
 {
     memset(s, 0, sizeof *s);
     s->mode = g.mode;
-    s->state = state_of(now);
+    s->state = state_of();
     s->total = g.total;
     s->done = g.done;
     s->failed = g.failed;
@@ -470,7 +468,7 @@ static void scene_of(rl_wu_scene *s, uint64_t now)
     s->starting = !g.started && g.mode == RL_WARMUP_BACKGROUND;
     s->keyboard = g.keyboard;
     s->note = g.mode == RL_WARMUP_BACKGROUND && g.corner_since && now - g.corner_since < RL_WU_NOTE_NS &&
-              (s->state == RL_WU_MEASURING || s->state == RL_WU_COMPILING);
+              s->state == RL_WU_COMPILING;
     copy(s->name, sizeof s->name, g.name);
     copy(s->gpu, sizeof s->gpu, g.gpu);
     copy(s->report, sizeof s->report, g.failed ? g.report : "");

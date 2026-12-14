@@ -25,9 +25,7 @@
 
 /** @brief The state a screen shows. */
 enum rl_wu_state {
-    /** @brief Compiling, with no rate measured yet. */
-    RL_WU_MEASURING = 0,
-    /** @brief Compiling at a measured rate. */
+    /** @brief Show the count immediately, with time left once the rate is known. */
     RL_WU_COMPILING = 1,
     /** @brief Every shader is done and the cache is being saved. */
     RL_WU_FINISHING = 2,
@@ -46,7 +44,7 @@ typedef struct rl_wu_scene {
     uint32_t total, done, failed;
     /** @brief The time since the compile began (to its end once it ended), in nanoseconds. */
     uint64_t elapsed_ns;
-    /** @brief The seconds left at the measured average rate, when it is measured (state COMPILING). */
+    /** @brief The seconds left at the measured average rate, or zero until an estimate is available. */
     uint32_t eta_s;
     bool dark, keyboard;
     /** @brief The window has no game picture yet: the corner card is drawn over a plain background of its own. */
@@ -75,6 +73,8 @@ typedef struct rl_wu_hits {
 bool rl_wu_eta(uint32_t done, uint32_t total, uint64_t elapsed_ns, uint32_t *seconds);
 /** @brief "About 40 seconds left", "About 1 minute left", "About 2 minutes left", "About 2 hours left". */
 void rl_wu_eta_text(uint32_t seconds, char *out, size_t n);
+/** @brief The progress row's time or status; true for a time-left estimate in the strong color. */
+bool rl_wu_right_words(const rl_wu_scene *s, char *out, size_t n);
 /** @brief Seconds as "m:ss" (h:mm:ss from an hour on). */
 void rl_wu_time_text(uint64_t seconds, char *out, size_t n);
 /** @brief A count with thousands commas: "2,077". */
