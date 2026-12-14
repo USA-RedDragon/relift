@@ -962,6 +962,10 @@ void nvn_xfb_moves(uint64_t out[2]);
 void nvn_xfb_stride_note(uint64_t control, uint32_t stride);
 bool nvn_xfb_stride_known(uint64_t control, uint32_t *stride);
 void nvn_xfb_stride_forget_all(void);
+/** @brief DrawTransformFeedback draws since the start: [0] counted on the CPU (a wait for the control words), [1] on the device. */
+void nvn_xfb_autos(uint64_t out[2]);
+/** @brief The draw that was counted on the device needs the CPU count after all (indexed, geometry, memory path...). */
+void nvn_xfb_auto_demoted(void);
 /** @brief Logs nvn_xfb_moves per present since the last report, when there were any. */
 void nvn_xfb_report(double frames);
 /** @brief Binds x's buffers and begins transform feedback with the queue's counters (inside the draw's rendering). */

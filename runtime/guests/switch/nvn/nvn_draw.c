@@ -4573,6 +4573,7 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
     bool bytecount = st->xfb.bc.on;
     st->xfb.bc.on = false;
     if (bytecount && (indexed || gsc || nvn_trace_active || (last && last->xfb_record) || nvn_objmotion_on())) {
+        nvn_xfb_auto_demoted();
         if (!nvn_draw_indirect_settle(r, st->xfb.bc.w0, 8) || !nvn_draw_indirect_settle(r, st->xfb.bc.w1, 4))
             return nvn_vk_stop(r, "the host device failed a submit");
         uint32_t stride = rl_ld32(nvn_rd("xfb stride", r->mem, st->xfb.bc.w0, 4), 0);
