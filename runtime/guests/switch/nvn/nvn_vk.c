@@ -10704,6 +10704,44 @@ bool nvn_vk_clears_all(const replay *r, const rt *t)
     return c.offset.x == 0 && c.offset.y == 0 && c.extent.width == w && c.extent.height == h;
 }
 
+/**
+ * @brief Isolate a clear from other attachments and any open samples-passed query. Keep the original target set
+ * for subsequent guest draws. A texture supplies its own rect; attachment clears use the original set's scissor.
+ */
+static int clear_one(replay *r, rt t, VkRect2D rect, const uint8_t *color, uint32_t mask, uint32_t stencil,
+                     const char *what)
+{
+    if (!rect.extent.width || !rect.extent.height)
+        return RL_OK;
+    nvn_gfx *st = r->st;
+    rt saved_color = st->color[0], saved_depth = st->depth;
+    uint32_t saved_n = st->ncolor;
+    nvn_vk_end_rendering();
+    st->ncolor = color ? 1 : 0;
+    st->color[0] = color ? t : (rt){ 0 };
+    st->depth = color ? (rt){ 0 } : t;
+    VkRect2D area;
+    bool ok = begin_rendering(r, &area, false, &rect);
+    if (ok) {
+        open_pass.what = "clear";
+        if (color && mask == 0xf) {
+            VkClearAttachment ca = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT };
+            memcpy(&ca.clearValue.color, color, 16);
+            VkClearRect cr = { .rect = rect, .layerCount = 1 };
+            nvn_cond_begin(st);
+            VK(vkCmdClearAttachments)(g.cb, 1, &ca, 1, &cr);
+            nvn_cond_end(st);
+        } else {
+            ok = nvn_clear_draw(st, &t, rect, color, mask, stencil);
+        }
+        nvn_vk_end_rendering();
+    }
+    st->ncolor = saved_n;
+    st->color[0] = saved_color;
+    st->depth = saved_depth;
+    return ok ? RL_OK : nvn_vk_stop(r, "no host pass for %s", what);
+}
+
 static int clear_color_to(replay *r, uint32_t idx, const uint8_t *val);
 
 /**
@@ -10735,8 +10773,10 @@ static int clear_color(replay *r, const nvn_cmd *e)
         return nvn_vk_stop(r, "%s without a color", nvn_cmd_name(e->op));
     if (mask == 0)
         return RL_OK;
-    if (mask != 0xf)
+    if (mask > 0xf)
         return nvn_vk_stop(r, "%s with channel mask 0x%x", nvn_cmd_name(e->op), mask);
+    if (mask != 0xf)
+        return clear_one(r, r->st->color[idx], clear_part(r), val, mask, 0, nvn_cmd_name(e->op));
     return clear_color_to(r, idx, val);
 }
 
@@ -10814,8 +10854,12 @@ static int clear_depth_stencil(replay *r, const nvn_cmd *e)
     uint32_t stencil = (uint32_t)e->x[2], stencil_mask = (uint32_t)e->x[3] & 0xff;
     if (!r->st->depth.v)
         return nvn_vk_stop(r, "nvnCommandBufferClearDepthStencil without a depth target");
-    if (stencil_mask != 0 && stencil_mask != 0xff)
-        return nvn_vk_stop(r, "nvnCommandBufferClearDepthStencil with stencil mask 0x%x", stencil_mask);
+    if (stencil_mask && stencil_mask != 0xff && (r->st->depth.v->aspect & VK_IMAGE_ASPECT_STENCIL_BIT)) {
+        rc = clear_one(r, r->st->depth, clear_part(r), NULL, stencil_mask, stencil, nvn_cmd_name(e->op));
+        if (rc != RL_OK)
+            return rc;
+        stencil_mask = 0; /* The ordinary clear below still handles an enabled depth write. */
+    }
     VkImageAspectFlags aspect = 0;
     if (depth_mask && (r->st->depth.v->aspect & VK_IMAGE_ASPECT_DEPTH_BIT))
         aspect |= VK_IMAGE_ASPECT_DEPTH_BIT;
@@ -11722,68 +11766,71 @@ static int copy_texture_to_buffer(replay *r, const nvn_cmd *e)
     return ok ? RL_OK : nvn_vk_stop(r, "the host device failed a submit");
 }
 
-/**
- * @brief nvnCommandBufferClearTexture, Texturei and Textureui(texture, view, region, color, mask): the region's
- * texels of each layer it covers set to color (four floats, signed or unsigned integers, the same 16 bytes), through
- * a one-layer render target of the texture in turn.
- */
+/** @brief Clear color layers or depth slices through single-layer attachment views at the selected mip. */
+static int clear_slices(replay *r, rt t, uint32_t layers, VkRect2D rect, const uint8_t val[16], uint32_t mask,
+                        const char *what)
+{
+    const nvn_tex_desc *d = &t.v->d;
+    if (!layers || !nvn_vk_rt_inside(d, t.level, t.layer) || layers - 1 > UINT32_MAX - t.layer ||
+        !nvn_vk_rt_inside(d, t.level, t.layer + layers - 1))
+        return nvn_vk_stop(r, "%s outside the texture's slices", what);
+    uint32_t w = d->width >> t.level, h = d->height >> t.level;
+    if (!rect_holds((VkRect2D){ { 0, 0 }, { w ? w : 1, h ? h : 1 } }, rect))
+        return nvn_vk_stop(r, "%s outside the texture's mip", what);
+    t.layers = 1;
+    for (uint32_t i = 0; i < layers; i++, t.layer++) {
+        if (!t.view || i)
+            rt_view_again(&t);
+        if (!t.view)
+            return nvn_vk_stop(r, "no host view of the texture %s clears", what);
+        int rc = clear_one(r, t, rect, val, mask, 0, what);
+        if (rc != RL_OK)
+            return rc;
+    }
+    return RL_OK;
+}
+
+/** @brief ClearTexture, Texturei and Textureui: region coordinates are relative to the texture view. */
 static int clear_texture(replay *r, const nvn_cmd *e)
 {
+    bool run;
+    int rc = clear_enabled(r, &run);
+    if (rc != RL_OK || !run)
+        return rc;
     const nvn_region *rg = nvn_cmd_bytes(r->s, e->x[3]);
     const uint8_t *val = nvn_cmd_bytes(r->s, e->x[4]);
     uint32_t mask = (uint32_t)e->x[5];
+    const char *what = nvn_cmd_name(e->op);
     if (!rg || !val)
-        return nvn_vk_stop(r, "%s without a region or a color", nvn_cmd_name(e->op));
-    if (mask == 0)
+        return nvn_vk_stop(r, "%s without a region or a color", what);
+    if (!mask)
         return RL_OK;
-    if (mask != 0xf)
-        return nvn_vk_stop(r, "%s with channel mask 0x%x", nvn_cmd_name(e->op), mask);
-    vimg *v = image_of(r, e->x[1]);
-    if (!v)
-        return RL_PENDING;
-    if (v->d.target == NVN_TARGET_3D || v->aspect != VK_IMAGE_ASPECT_COLOR_BIT)
-        return nvn_vk_stop(r, "%s of a texture of target %u", nvn_cmd_name(e->op), v->d.target);
-    uint32_t level, layer;
-    int rc = copy_side(r, e->x[2], rg, &level, &layer);
+    if (mask > 0xf)
+        return nvn_vk_stop(r, "%s with channel mask 0x%x", what, mask);
+    rt t;
+    rc = target_of(r, e->x[1], nvn_cmd_bytes(r->s, e->x[2]), &t);
     if (rc != RL_OK)
         return rc;
-    VkRect2D clear = { { rg->x, rg->y }, { (uint32_t)rg->width, (uint32_t)rg->height } };
-    return nvn_vk_clear_image(r, v, level, layer, rg->depth > 1 ? (uint32_t)rg->depth : 1, clear, val,
-                              nvn_cmd_name(e->op));
+    if (!t.v || t.v->aspect != VK_IMAGE_ASPECT_COLOR_BIT)
+        return nvn_vk_stop(r, "%s without a color texture", what);
+    uint32_t layers = rg->depth > 1 ? (uint32_t)rg->depth : 1;
+    if (rg->z < 0 || (uint32_t)rg->z >= t.layers || layers > t.layers - (uint32_t)rg->z ||
+        rg->x < 0 || rg->y < 0 || rg->width < 0 || rg->height < 0 || rg->depth < 0)
+        return nvn_vk_stop(r, "%s outside the texture view", what);
+    if (rg->z) {
+        t.layer += (uint32_t)rg->z;
+        t.view = NULL;
+    }
+    VkRect2D rect = { { rg->x, rg->y }, { (uint32_t)rg->width, (uint32_t)rg->height } };
+    return clear_slices(r, t, layers, rect, val, mask, what);
 }
 
 int nvn_vk_clear_image(replay *r, vimg *v, uint32_t level, uint32_t layer, uint32_t layers, VkRect2D clear,
                        const uint8_t val[16], const char *what)
 {
     nvn_vk_written(v);
-    rt saved_color = r->st->color[0], saved_depth = r->st->depth;
-    uint32_t saved_n = r->st->ncolor;
-    for (uint32_t i = 0; i < layers; i++) {
-        rt t = { .v = v, .level = level, .layer = layer + i, .format = v->format };
-        VkImageSubresourceRange rr = range_of(v);
-        t.view = rr.levelCount == 1 && rr.layerCount == 1 ? v->view : sub_view(v, level, layer + i, 1, v->format);
-        if (!t.view)
-            return nvn_vk_stop(r, "no host view of the texture %s clears", what);
-        r->st->ncolor = 1;
-        r->st->color[0] = t;
-        r->st->depth = (rt){ 0 };
-        VkRect2D area;
-        if (!begin_rendering(r, &area, false, &clear))
-            return nvn_vk_stop(r, "%s without a target", what);
-        open_pass.what = "clear";
-        VkClearAttachment ca = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .colorAttachment = 0 };
-        memcpy(&ca.clearValue.color, val, 16);
-        VkClearRect cr = { .rect = clear, .layerCount = 1 };
-        if (cr.rect.offset.x < 0 || cr.rect.offset.y < 0 || cr.rect.extent.width > area.extent.width ||
-            cr.rect.extent.height > area.extent.height)
-            cr.rect = area;
-        VK(vkCmdClearAttachments)(g.cb, 1, &ca, 1, &cr);
-        nvn_vk_end_rendering();
-    }
-    r->st->ncolor = saved_n;
-    r->st->color[0] = saved_color;
-    r->st->depth = saved_depth;
-    return RL_OK;
+    rt t = { .v = v, .level = level, .layer = layer, .format = v->format };
+    return clear_slices(r, t, layers, clear, val, 0xf, what);
 }
 
 /**
