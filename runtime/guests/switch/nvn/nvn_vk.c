@@ -11540,6 +11540,12 @@ static int run_one(replay *r, const nvn_cmd *e)
             game_barrier_note((uint32_t)e->x[1], open_pass.open, open_cs.open);
         nvn_vk_game_barrier_bits(r, (uint32_t)e->x[1]);
         return RL_OK;
+    case NVN_CMD_SET_SHADER_SCRATCH_MEMORY:
+        /* The pool range backs per-thread spills, not a shader-visible binding. Both guest GPUs lower LDL/STL
+         * to a per-invocation SPIR-V Private array (gpus/nv/src/translate/mem/scratch.rs). Vulkan provides that
+         * storage and any spills its own compiler needs. Replay neither touches the guest range nor retains the
+         * pool; the async span walk already counts the pool object in the queued command's arguments. */
+        return RL_OK;
     case NVN_CMD_FENCE_SYNC:
         if (r->nsyncs == sizeof r->syncs / sizeof r->syncs[0])
             return nvn_vk_stop(r, "more than %u fence syncs in one command set", r->nsyncs);
@@ -11552,7 +11558,8 @@ static int run_one(replay *r, const nvn_cmd *e)
     case NVN_CMD_SAVE_ZCULL_DATA:
     case NVN_CMD_RESTORE_ZCULL_DATA:
     case NVN_CMD_WAIT_SYNC:
-    case NVN_CMD_SET_SHADER_SCRATCH_MEMORY:
+    case NVN_CMD_SET_TEXTURE_POOL:
+    case NVN_CMD_SET_SAMPLER_POOL:
     case NVN_CMD_SET_TILED_CACHE_ACTION:
     case NVN_CMD_SET_TILED_CACHE_TILE_SIZE:
         return nvn_stats_mark(NVN_STATS_IGNORED);
