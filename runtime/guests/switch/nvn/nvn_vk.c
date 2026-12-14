@@ -12187,18 +12187,26 @@ static int run_one(replay *r, const nvn_cmd *e)
     case NVN_CMD_WAIT_SYNC:
     case NVN_CMD_SET_TEXTURE_POOL:
     case NVN_CMD_SET_SAMPLER_POOL:
-    case NVN_CMD_SET_TILED_CACHE_TILE_SIZE:
         return nvn_stats_mark(NVN_STATS_IGNORED);
+    case NVN_CMD_SET_TILED_CACHE_TILE_SIZE:
+        /* Tile dimensions are a host placement decision, not a visibility boundary. */
+        return RL_OK;
     case NVN_CMD_SET_TILED_CACHE_ACTION:
-        /* FLUSH (3) and FLUSH_NO_TILING (4) both publish the rendered tiles.
-         * Ending the pass stores the attachments and records their barrier in
-         * this batch; no queue submission or host wait is needed. */
-        if ((uint32_t)e->x[1] == 3 || (uint32_t)e->x[1] == 4) {
+        switch ((uint32_t)e->x[1]) {
+        case 1: /* ENABLE */
+        case 2: /* DISABLE */
+        case 5: /* ENABLE_RENDER_TARGET_BINNING */
+        case 6: /* DISABLE_RENDER_TARGET_BINNING */
+            /* As with tile size, the host driver chooses how to place the work. */
+            return RL_OK;
+        case 3: /* FLUSH */
+        case 4: /* FLUSH_NO_TILING */
+            /* Store attachments and record their barrier in this batch without a submit or wait. */
             nvn_vk_end_rendering();
             return RL_OK;
+        default:
+            return nvn_stats_mark(NVN_STATS_IGNORED);
         }
-        /* The host driver chooses whether to tile or bin targets, and at what size. */
-        return nvn_stats_mark(NVN_STATS_IGNORED);
     default: {
         int rc = nvn_draw_cmd(r, e);
         if (rc == NVN_UNHANDLED) {

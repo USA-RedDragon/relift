@@ -176,14 +176,20 @@ TEST(nvn_tiled_cache_flushes_end_rendering_before_an_alias_read)
     if (!up)
         return;
     static pair p;
-    uint64_t heap = t_heap(c, 0x200000);
+    uint64_t heap = t_heap(c, 0x400000);
     uint8_t reference[SPAN];
     float red[] = { 1, 0, 0, 1 };
     nvn_cmdset set = { .bytes = (uint8_t *)red, .nbytes = sizeof red };
-    /* Compare both FLUSH and FLUSH_NO_TILING to an explicit pass end on fresh storage. */
+    /* Compare explicit pass end, both flushes and an alias read with no intervening flush.
+     * Action 7 is unknown, not a placement hint. */
     const struct {
         unsigned size, hint, flush;
-    } cases[] = { { 0, 0, 0 }, { 32, 1, 3 }, { 32, 2, 4 }, { 64, 5, 3 }, { 64, 6, 4 } };
+    } cases[] = {
+        { 0, 0, 0 },
+        { 32, 1, 3 }, { 32, 2, 4 }, { 64, 5, 3 }, { 64, 6, 4 },
+        { 32, 1, 0 }, { 32, 2, 0 }, { 64, 5, 0 }, { 64, 6, 0 }, { 32, 7, 0 },
+    };
+    nvn_stats_reset(NULL, true);
     for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
         CHECK(pair_make(&p, c, heap + i * 0x40000));
         memset(t_mem() + p.at, 0, SPAN);
@@ -202,14 +208,19 @@ TEST(nvn_tiled_cache_flushes_end_rendering_before_an_alias_read)
             nvn_cmd tile = { .op = NVN_CMD_SET_TILED_CACHE_TILE_SIZE, .x = { 0, size, size } };
             CHECK_EQ(nvn_vk_cmd(&p.r, &tile), RL_OK);
             CHECK(nvn_vk_pass_open());
+            tile.x[2] = size * 2;
+            CHECK_EQ(nvn_vk_cmd(&p.r, &tile), RL_OK);
+            CHECK(nvn_vk_pass_open());
             /* Enable/disable tiling and render-target binning are placement hints. */
             nvn_cmd action = { .op = NVN_CMD_SET_TILED_CACHE_ACTION, .x = { 0, cases[i].hint } };
             CHECK_EQ(nvn_vk_cmd(&p.r, &action), RL_OK);
             CHECK(nvn_vk_pass_open());
-            action.x[1] = cases[i].flush;
-            CHECK_EQ(nvn_vk_cmd(&p.r, &action), RL_OK);
+            if (cases[i].flush) {
+                action.x[1] = cases[i].flush;
+                CHECK_EQ(nvn_vk_cmd(&p.r, &action), RL_OK);
+            }
         }
-        CHECK(!nvn_vk_pass_open());
+        CHECK_EQ(nvn_vk_pass_open(), i != 0 && !cases[i].flush);
         CHECK(nvn_vk_recording());
         CHECK(made_over(&p));
         CHECK(glyphs_seen(&p));
@@ -221,6 +232,11 @@ TEST(nvn_tiled_cache_flushes_end_rendering_before_an_alias_read)
             CHECK(!memcmp(reference, t_mem() + p.at, SPAN));
         }
     }
+    CHECK_EQ(nvn_stats_count(NVN_CMD_SET_TILED_CACHE_ACTION, NVN_STATS_IGNORED), 1);
+    CHECK_EQ(nvn_stats_count(NVN_CMD_SET_TILED_CACHE_ACTION, NVN_STATS_OK), 12);
+    CHECK_EQ(nvn_stats_count(NVN_CMD_SET_TILED_CACHE_TILE_SIZE, NVN_STATS_IGNORED), 0);
+    CHECK_EQ(nvn_stats_count(NVN_CMD_SET_TILED_CACHE_TILE_SIZE, NVN_STATS_OK), 18);
+    nvn_stats_reset(NULL, false);
 }
 
 TEST(nvn_a_cpu_write_after_the_last_draw_of_an_alias_keeps_the_cpu_bytes)
