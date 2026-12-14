@@ -13,13 +13,9 @@ pub const TABLE: &str = "rl_program_native";
 ///
 /// # Errors
 ///
-/// Not one of `lifted`, `native`, `both`; or `native`, which would leave `program.c` naming lifted units
-/// the build did not emit (the build refuses it instead of pretending).
+/// The setting is not one of `lifted`, `native`, `both`.
 pub fn exec_mode(setting: &str) -> Result<Exec, String> {
     let e = Exec::parse(setting).map_err(|e| format!("emit.{e}"))?;
-    if e == Exec::Native {
-        return Err("emit.exec = native (no lifted C) is not built yet: program.c still calls the lifted units; use both".into());
-    }
     Ok(e)
 }
 
@@ -236,10 +232,10 @@ mod tests {
     }
 
     #[test]
-    fn the_exec_setting_takes_lifted_and_both_and_refuses_native_and_junk() {
+    fn the_exec_setting_accepts_lifted_native_and_both_and_refuses_junk() {
         assert_eq!(exec_mode("lifted"), Ok(Exec::Lifted));
         assert_eq!(exec_mode("both"), Ok(Exec::Both));
-        assert!(exec_mode("native").unwrap_err().contains("not built yet"));
+        assert_eq!(exec_mode("native").unwrap(), Exec::Native);
         assert!(exec_mode("jit").unwrap_err().contains("emit.exec"));
     }
 

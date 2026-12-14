@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 
 use relift_guest::{Module, Root, RootKind, Section, SectionKind};
+use relift_native::Exec;
 use relift_switch_formats::npdm::{AddressSpace, Npdm};
 use relift_switch_formats::nso::Nso;
 
@@ -802,6 +803,8 @@ pub struct Fp {
     /// The build links the run-time code engine (docs/abi.md section 6.1),
     /// whose generated glue defines `rl_rtcode_program`.
     pub engine: bool,
+    /// Which execution paths are linked. Only a dual build can fall back to lifted code.
+    pub exec: Exec,
 }
 
 /// What the runtime's loader is told about the process: the NPDM's
@@ -1068,6 +1071,9 @@ fn program_c(
         t.push_str("#include \"arm64.h\"\n");
     }
     t.push_str("#include <string.h>\nextern int relift_info_main(void);\n");
+    if fp.exec.native() {
+        t.push_str("#include <stdio.h>\n#include <stdlib.h>\nextern int rl_program_native_install(uint64_t origin);\n");
+    }
     if fp.engine {
         t.push_str("void rl_rtcode_program(void);\n");
     }
@@ -1092,6 +1098,27 @@ fn program_c(
     }
     if fp.engine {
         t.push_str("    rl_rtcode_program();\n");
+    }
+    match fp.exec {
+        Exec::Lifted => {}
+        Exec::Native => t.push_str(
+            r#"    const char *exec = getenv("RELIFT_CPU_EXEC");
+    if (exec && strcmp(exec, "native") != 0) {
+        fprintf(stderr, "relift: native-only build cannot run lifted; unset RELIFT_CPU_EXEC or set it to native\n");
+        return 1;
+    }
+    if (rl_program_native_install(UINT64_C(0x1000000000)) != 0) {
+        fprintf(stderr, "relift: native execution is not available on this host; rebuild with --emit.exec lifted or both\n");
+        return 1;
+    }
+"#,
+        ),
+        Exec::Both => t.push_str(
+            r#"    const char *exec = getenv("RELIFT_CPU_EXEC");
+    if (exec && strcmp(exec, "native") == 0 && rl_program_native_install(UINT64_C(0x1000000000)) != 0)
+        fprintf(stderr, "relift: native execution is not available on this host; running lifted\n");
+"#,
+        ),
     }
     t.push_str("    int status = rl_switch_main(&rl_program, argc, argv);\n#ifdef RL_APP_FLUSH\n    RL_APP_FLUSH();\n#endif\n    return status;\n}\n");
     t
@@ -1399,6 +1426,50 @@ mod tests {
     }
 
     #[test]
+    fn program_c_installs_native_only_when_the_build_links_it() {
+        let p = place(vec![("main".into(), nso(vec![1, 2, 3, 4]))]);
+        let mk = |exec| {
+            let f = program_files(
+                &p,
+                Process {
+                    npdm: None,
+                    console: Console::Switch,
+                    display_version: None,
+                },
+                &["rl_unit_main".into()],
+                &[],
+                Fp {
+                    exec,
+                    ..Fp::default()
+                },
+                None,
+                true,
+            );
+            String::from_utf8_lossy(&f.iter().find(|f| f.name == "program.c").unwrap().bytes)
+                .into_owned()
+        };
+        let on = mk(Exec::Both);
+        let at = on
+            .find("rl_program_native_install(UINT64_C(0x1000000000))")
+            .expect(&on);
+        assert!(at < on.find("rl_switch_main(&rl_program").unwrap(), "{on}");
+        assert!(
+            on.contains("RELIFT_CPU_EXEC") && on.contains("running lifted"),
+            "{on}"
+        );
+        let only = mk(Exec::Native);
+        let install = only.find("if (rl_program_native_install(").unwrap();
+        let main = only.find("rl_switch_main(&rl_program").unwrap();
+        assert!(only[install..main].contains("return 1;"), "{only}");
+        assert!(!only.contains("running lifted"), "{only}");
+        let off = mk(Exec::Lifted);
+        assert!(
+            !off.contains("rl_program_native_install") && !off.contains("RELIFT_CPU_EXEC"),
+            "{off}"
+        );
+    }
+
+    #[test]
     fn program_c_names_the_loader_contract() {
         let p = place(vec![("main".into(), nso(vec![1, 2, 3, 4]))]);
         let files = program_files(
@@ -1449,6 +1520,7 @@ mod tests {
                 trampoline: true,
                 mxcsr_entry: true,
                 engine: true,
+                exec: Exec::Lifted,
             },
             None,
             true,
