@@ -100,7 +100,16 @@ fn main() -> ExitCode {
             json,
             module,
             unlifted,
-        } => relift::coverage::run(&settings, *json, *unlifted, module.as_deref(), &mut ui),
+            undefined,
+        } => {
+            use relift::coverage::Rows;
+            let rows = match (*unlifted, *undefined) {
+                (true, _) => Rows::Unlifted,
+                (_, true) => Rows::Undefined,
+                _ => Rows::All,
+            };
+            relift::coverage::run(&settings, *json, rows, module.as_deref(), &mut ui)
+        }
         Command::Diff {
             function,
             count,

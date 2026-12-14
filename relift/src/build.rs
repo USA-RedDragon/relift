@@ -140,6 +140,9 @@ struct Emitted {
     functions: usize,
     unlifted: usize,
     unlifted_list: String,
+    /// The instructions that lift to the undefined-instruction trap, in
+    /// the format of `unlifted_list` ([`undefined_lines`]).
+    undefined_list: String,
     /// Which functions produce FPSR flags.
     fpsr: crate::a64::fpflags::Plan,
     /// Whether lifted code drops the FPCR guards.
@@ -227,6 +230,30 @@ fn unlifted_line(module: &str, pc: u64, word: u64, message: &str) -> String {
     format!("{module}\t{pc:#x}\t{word:08x}\t{message}\n")
 }
 
+/// The lines of `undefined.txt` for module `name`: each instruction of
+/// `outlines` that lifts to the undefined-instruction trap
+/// ([`relift_guest::Frontend::undefined_word`]), once, in address order, in
+/// the format of `unlifted.txt`.
+fn undefined_lines<'a>(
+    name: &str,
+    fe: &dyn relift_guest::Frontend,
+    module: &relift_guest::Module,
+    outlines: impl Iterator<Item = &'a Outline>,
+) -> String {
+    let mut traps = BTreeMap::new();
+    for o in outlines {
+        for pc in o.pcs() {
+            if let Some(w) = module.bytes_at(pc).and_then(|b| fe.undefined_word(b)) {
+                traps.insert(pc, w);
+            }
+        }
+    }
+    traps
+        .into_iter()
+        .map(|(pc, w)| unlifted_line(name, pc, w, "undefined instruction"))
+        .collect()
+}
+
 /// `-I` of the build directory, where generated C files name their data
 /// files as `c/<name>`: an assembler `.incbin` and a compiler's `#embed`
 /// both find them there, and a dependency file records the path as
@@ -289,6 +316,32 @@ mod guard_tests {
     }
 
     #[test]
+    fn undefined_instructions_get_their_own_list_once_each() {
+        let mut m = module(&[0xd2800060, 0xe7ffdefe, 0x0000_0000, 0xd65f_03c0]);
+        m.roots.push(Root {
+            addr: 0x8000_0000,
+            kind: RootKind::Symbol,
+            name: None,
+        });
+        m.roots.push(Root {
+            addr: 0x8000_0008,
+            kind: RootKind::Symbol,
+            name: None,
+        });
+        let fe = Arm64 {
+            cpu: relift_switch::cpu::cpu(None, None).expect("the default cpu"),
+        };
+        let a = relift_analyze::discover(&fe, &m);
+        assert!(a.failures() == 0);
+        let outlines: Vec<Outline> = a.functions.values().map(|f| Outline::of(f, 4)).collect();
+        assert_eq!(
+            undefined_lines("main", &fe, &m, outlines.iter().chain(&outlines)),
+            "main\t0x80000004\te7ffdefe\tundefined instruction\n\
+             main\t0x80000008\t00000000\tundefined instruction\n"
+        );
+    }
+
+    #[test]
     fn code_memory_needs_the_engine_but_no_guard_and_the_log_says_why() {
         let plain = module(&[0xd400_0161, 0xd65f_03c0]);
         let jit = module(&[0xd400_0961, 0xd65f_03c0]);
@@ -326,6 +379,7 @@ fn emit_modules(
         functions: 0,
         unlifted: 0,
         unlifted_list: String::new(),
+        undefined_list: String::new(),
         fpsr: crate::a64::fpflags::Plan::default(),
         fpcr: crate::a64::fpcr::Plan::default(),
         entries: String::new(),
@@ -490,6 +544,12 @@ fn emit_modules(
                     .paint(Paint::Yellow, e.message.clone()),
             );
         }
+        done.undefined_list.push_str(&undefined_lines(
+            &p.name,
+            &cpu,
+            &module,
+            layout.functions.values(),
+        ));
         for o in layout.functions.values() {
             done.entries.push_str(&entries_line(i, o.entry, o.kind));
         }
@@ -1795,6 +1855,10 @@ fn lift_and_emit(
     };
     let unlifted_file = out.join("unlifted.txt");
     relift_cache::write_if_changed(&unlifted_file, emitted.unlifted_list.as_bytes())?;
+    relift_cache::write_if_changed(
+        &out.join("undefined.txt"),
+        emitted.undefined_list.as_bytes(),
+    )?;
     let fpsr = emitted.fpsr;
     let fp_flags = fpsr.flags;
     for l in fpsr.report.lines().chain(emitted.fpcr.report.lines()) {
