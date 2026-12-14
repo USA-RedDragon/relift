@@ -597,6 +597,13 @@ int rl_undefined(rl_ctx *c, uint8_t *mem, uint64_t pc, uint32_t insn)
     return r;
 }
 
+int rl_undefined_trap(rl_ctx *c, uint8_t *mem)
+{
+    uint32_t insn;
+    memcpy(&insn, mem + c->pc, sizeof insn);
+    return rl_undefined(c, mem, c->pc, insn);
+}
+
 uint32_t rl_excl_gen[RL_EXCL_GENS];
 
 #ifdef RL_EXCL_STATS

@@ -655,6 +655,8 @@ int rl_rtcode_trap(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc, uint64_t
 {
     (void)next;
     c->pc = pc;
+    if (code == RL_TRAP_UNDEF)
+        return rl_undefined_trap(c, mem);
     if (code & RL_TRAP_BRK)
         return rl_brk(c, mem, code & ~(uint32_t)RL_TRAP_BRK);
     return rl_svc(c, mem, code);

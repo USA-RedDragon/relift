@@ -939,6 +939,8 @@ RL_RUNTIME_API int rl_svc(rl_ctx *c, uint8_t *mem, uint32_t imm);
 RL_RUNTIME_API int rl_brk(rl_ctx *c, uint8_t *mem, uint32_t imm);
 /** @brief Trap code bit of BRK (Arm64::trap): the code is BRK's immediate with this bit, else SVC's. */
 #define RL_TRAP_BRK 0x10000u
+/** @brief Trap code of the undefined-instruction exception (Arm64::trap): an unallocated word or UDF at c->pc. */
+#define RL_TRAP_UNDEF 0x20000u
 /** @brief Guard slow-path code of FP operations under a nonzero FPCR (rl_fp_slow). */
 #define RL_SLOW_FPCR 0x46504352u
 /** @brief Guard slow-path code of FP operations that must produce FPSR flags (rl_fp_slow). */
@@ -947,6 +949,8 @@ RL_RUNTIME_API int rl_brk(rl_ctx *c, uint8_t *mem, uint32_t imm);
 #define RL_SLOW_ALIGN 0x414c4e47u
 /** @brief UDF, HLT, an instruction relift cannot lift, or MSR to a read-only register. Reports a guest crash; always returns RL_PENDING with RL_PEND_EXIT_PROCESS. */
 RL_RUNTIME_API __attribute__((cold)) int rl_undefined(rl_ctx *c, uint8_t *mem, uint64_t pc, uint32_t insn);
+/** @brief The undefined-instruction exception of the word at guest c->pc (RL_TRAP_UNDEF): rl_undefined with that word. */
+RL_RUNTIME_API __attribute__((cold)) int rl_undefined_trap(rl_ctx *c, uint8_t *mem);
 
 /**
  * @brief The slow path of an atomic, ordered or exclusive access whose address is not naturally aligned (no FEAT_LSE2 on

@@ -58,6 +58,12 @@ pub fn spare(fe: &dyn Frontend, module: &Module, pc: u64) -> Spare {
     if pad {
         return Spare::Pad;
     }
+    if module
+        .bytes_at(pc)
+        .is_some_and(|b| fe.undefined_word(b).is_some())
+    {
+        return Spare::Undecodable;
+    }
     match module.bytes_at(pc).map(|b| fe.lift(b, pc)) {
         Some(Ok(b)) => Spare::Code {
             len: u64::from(b.len),

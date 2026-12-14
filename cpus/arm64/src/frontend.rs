@@ -122,6 +122,9 @@ impl Frontend for Arm64 {
             });
         };
         let word = u32::from_le_bytes([w[0], w[1], w[2], w[3]]);
+        if self.undefined_word(bytes).is_some() {
+            return Ok(system::undefined(pc));
+        }
         lift::lift_for_emit(word, pc, &self.cpu).map_err(|e| LiftFailure {
             insn: u64::from(word),
             message: e.to_string(),
@@ -199,7 +202,19 @@ impl Frontend for Arm64 {
     }
 
     fn unreachable_trap(&self, code: u32) -> bool {
-        code & crate::lift::system::TRAP_BRK != 0
+        code & system::TRAP_BRK != 0 || code == system::TRAP_UNDEF
+    }
+
+    fn undefined_word(&self, bytes: &[u8]) -> Option<u64> {
+        let w = bytes.get(..4)?;
+        let word = u32::from_le_bytes([w[0], w[1], w[2], w[3]]);
+        match crate::decode::decode_for(word, &self.cpu.features) {
+            None => Some(u64::from(word)),
+            Some(i) if i.encoding == crate::decode::Encoding::UDF_only_perm_undef => {
+                Some(u64::from(word))
+            }
+            Some(_) => None,
+        }
     }
 
     fn unreachable_insn(&self, failure: &LiftFailure) -> bool {
@@ -209,6 +224,9 @@ impl Frontend for Arm64 {
     }
 
     fn trap(&self, code: u32) -> String {
+        if code == system::TRAP_UNDEF {
+            return "rl_undefined_trap(c, mem)".into();
+        }
         if code & crate::lift::system::TRAP_BRK != 0 {
             return format!(
                 "rl_brk(c, mem, {:#x}u)",
@@ -406,6 +424,7 @@ mod tests {
     use super::*;
     use crate::cpu::Va;
     use crate::decode::Features;
+    use relift_ir::{Flow, Next};
 
     const ARM64: Arm64 = Arm64 {
         cpu: Cpu::new(Features::ALL, Va::BITS39),
@@ -468,6 +487,10 @@ mod tests {
             u128::from(crate::lift::system::TRAP_BRK),
             define("RL_TRAP_BRK")
         );
+        assert_eq!(
+            u128::from(crate::lift::system::TRAP_UNDEF),
+            define("RL_TRAP_UNDEF")
+        );
         assert_eq!(u128::from(sail::SLOW_FPCR), define("RL_SLOW_FPCR"));
         assert_eq!(u128::from(sail::SLOW_FLAGS), define("RL_SLOW_FLAGS"));
         assert_eq!(u128::from(sail::SLOW_ALIGN), define("RL_SLOW_ALIGN"));
@@ -518,15 +541,36 @@ mod tests {
     fn brk_and_udf_mark_unreachable_code_and_svc_does_not() {
         let f = ARM64;
         assert!(f.unreachable_trap(crate::lift::system::TRAP_BRK | 0x3e8));
+        assert!(f.unreachable_trap(crate::lift::system::TRAP_UNDEF));
         assert!(!f.unreachable_trap(0x80));
-        let udf = f
-            .lift(&0u32.to_le_bytes(), 0x1000)
-            .expect_err("udf is refused");
-        assert!(f.unreachable_insn(&udf), "{}", udf.message);
         let past = f.lift(&[], 0x1000).expect_err("past the image");
         assert!(!f.unreachable_insn(&past));
         let nop = f.lift(&0xd503_201fu32.to_le_bytes(), 0x1000);
         assert!(nop.is_ok());
+    }
+
+    /// `udf #imm` and every unallocated word raise the undefined-instruction
+    /// exception on hardware: they lift to its trap, which resumes at the
+    /// instruction itself, and are named as such; other words are not.
+    #[test]
+    fn udf_and_unallocated_words_lift_to_the_undefined_instruction_trap() {
+        let f = ARM64;
+        for word in [0u32, 0x0000_3298, 0xe7ff_defe, 0xffff_ffb4] {
+            let b = f
+                .lift(&word.to_le_bytes(), 0x1000)
+                .unwrap_or_else(|e| panic!("{word:#x}: {}", e.message));
+            assert_eq!(b.exit.flow, Flow::Trap(crate::lift::system::TRAP_UNDEF));
+            assert_eq!(b.exit.next, Next::Const(0x1000));
+            assert_eq!(f.undefined_word(&word.to_le_bytes()), Some(u64::from(word)));
+        }
+        assert!(
+            f.trap(crate::lift::system::TRAP_UNDEF)
+                .starts_with("rl_undefined_trap(c, mem")
+        );
+        for word in [0xd503_201fu32, 0xd400_0001, 0xd420_0020] {
+            assert_eq!(f.undefined_word(&word.to_le_bytes()), None, "{word:#x}");
+        }
+        assert_eq!(f.undefined_word(&[]), None);
     }
 
     #[test]
@@ -555,8 +599,11 @@ mod tests {
     fn lifts_and_reports_failures() {
         let f = ARM64;
         assert!(f.lift(&0xd503_201fu32.to_le_bytes(), 0x100).is_ok());
-        let e = f.lift(&[0, 0, 0, 0], 0x100).expect_err("udf");
-        assert_eq!(e.insn, 0);
+        let ldp = 0xa9c0_0420u32;
+        let e = f
+            .lift(&ldp.to_le_bytes(), 0x100)
+            .expect_err("ldp x0, x1, [x1, #0]!");
+        assert_eq!(e.insn, u64::from(ldp));
         assert!(f.lift(&[0, 0], 0x100).is_err());
     }
 
@@ -682,6 +729,7 @@ mod tests {
         let v80 = Arm64 {
             cpu: Cpu::new(Features::ARMV8_0, Va::BITS39),
         };
-        assert!(v80.lift(&aese, 0x1000).is_err());
+        let b = v80.lift(&aese, 0x1000).expect("lifts as the CPU runs it");
+        assert_eq!(b.exit.flow, Flow::Trap(system::TRAP_UNDEF));
     }
 }

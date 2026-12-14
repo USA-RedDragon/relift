@@ -17,11 +17,11 @@
 //! Without them those words decode to the plain `HINT`, which executes as
 //! a NOP, as does every hint whose feature the CPU lacks.
 
-use relift_ir::{Builder, Exit, Flow, Next, Width};
+use relift_ir::{Block, Builder, Exit, Flow, Next, Width};
 
 use super::{End, LiftError, LiftFn, read_x, write_x};
 use crate::decode::{Encoding, Insn};
-use crate::regs::{C, FPCR, FPSR, N, TPIDR_EL0, TPIDRRO_EL0, V, Z};
+use crate::regs::{self, C, FPCR, FPSR, N, TPIDR_EL0, TPIDRRO_EL0, V, Z};
 
 /// Intrinsic: `CNTPCT_EL0` or `CNTVCT_EL0`, 64 bits, no operands.
 pub const CNTPCT: &str = "arm64.cntpct";
@@ -81,6 +81,27 @@ impl relift_ir::interp::Intrinsics for InterpIntrinsics {
 /// The trap code of `BRK #imm` is `TRAP_BRK | imm`; an SVC's code is its
 /// 16-bit immediate, so the two never collide.
 pub const TRAP_BRK: u32 = 0x1_0000;
+
+/// The trap code of the undefined-instruction exception: an unallocated
+/// word or `UDF #imm`, as hardware raises it.
+pub const TRAP_UNDEF: u32 = 0x2_0000;
+
+/// The block of an instruction that raises the undefined-instruction
+/// exception at `pc`: it records `pc` as a system call does and traps with
+/// [`TRAP_UNDEF`], resuming at the instruction itself as the exception
+/// returns to it.
+pub fn undefined(pc: u64) -> Block {
+    let mut b = Builder::new(regs::regs(), Width::W64, pc);
+    let site = b.konst(Width::W64, u128::from(pc));
+    b.intrinsic(SVC_SITE, &[site], None);
+    b.finish(
+        4,
+        Exit {
+            next: Next::Const(pc),
+            flow: Flow::Trap(TRAP_UNDEF),
+        },
+    )
+}
 
 /// The hand-written system lifter for `enc`, if there is one.
 pub fn lifter(enc: Encoding) -> Option<LiftFn> {

@@ -227,7 +227,9 @@ impl Engine for IrEngine {
             match interp::run(&cache[&pc], &mut st, &mut mem, &mut intr) {
                 Ok(o) => {
                     if let Flow::Trap(code) = o.flow {
-                        break if code & TRAP_BRK == 0 {
+                        break if code == system::TRAP_UNDEF {
+                            Status::Failed(format!("undefined instruction at {pc:#x}"))
+                        } else if code & TRAP_BRK == 0 {
                             Status::Left(format!(
                                 "system call svc #{code:#x} at {pc:#x}: runtime-provided"
                             ))
