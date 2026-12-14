@@ -571,7 +571,7 @@ fn emit_modules(
         done.unlifted += failed.len();
         done.functions += layout.functions.len();
         ui.done(row, lift_summary(layout.functions.len(), failed.len()));
-        if table_only() {
+        if table_only() || settings.emit.exec == "native" {
             continue;
         }
         let all: Vec<&Outline> = layout.functions.values().collect();
@@ -1875,6 +1875,7 @@ fn lift_and_emit(
         ),
         &mut stage,
     )?;
+    std::fs::create_dir_all(&cdir)?;
     if exec.native() && !emitted.native_mod_hooks.is_empty() {
         return Err(format!(
             "emit.exec native: bundled-mod hooks are not supported natively yet (their C is `int f(rl_ctx *, uint8_t *)` with a result in rl_hook_result, not a host call): {}",
@@ -2071,9 +2072,11 @@ fn lift_and_emit(
         for (module, r) in &n.reports {
             ui.note(&Line::new().text(native_report_line(module, r)));
         }
-        ui.note(&Line::new().text(
-            "native: program_native.c is linked; the program still runs lifted until cpu.exec picks native at start (not built yet)",
-        ));
+        ui.note(&Line::new().text(if exec.lifted() {
+            "native: program_native.c is linked; the program still runs lifted unless RELIFT_CPU_EXEC=native"
+        } else {
+            "native: program_native.c is linked; native execution required (no lifted fallback)"
+        }));
     }
     let engine = emitted.engine.is_some();
     if engine {
@@ -2096,6 +2099,7 @@ fn lift_and_emit(
             trampoline: settings.emit.trampoline,
             mxcsr_entry: settings.emit.fp_mxcsr_entry,
             engine,
+            exec,
         },
         mods_c.as_ref().map(|_| crate::mods::bundled::SYMBOL),
         true,

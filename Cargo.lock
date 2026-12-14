@@ -2357,6 +2357,7 @@ dependencies = [
  "relift-guest",
  "relift-ir",
  "relift-names",
+ "relift-native",
  "relift-objfile",
  "relift-switch-formats",
 ]

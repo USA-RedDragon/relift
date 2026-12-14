@@ -1,5 +1,5 @@
 //! `relift build --emit.exec both` of a Switch program writes `program_native.c` (the native patch table of its
-//! modules), links it and still runs the program lifted; `--emit.exec native` stops the build saying why.
+//! modules), links it and still runs lifted; `--emit.exec native` must never fall back to lifted code.
 //! Skipped with a note when clang is not on `PATH`.
 
 use std::path::{Path, PathBuf};
@@ -139,6 +139,16 @@ fn run_setup(
     (out, root.join("cache/projects/native/build/host/c"))
 }
 
+fn start(dir: &Path, exec: Option<&str>) -> std::process::Output {
+    let exe = dir.join(format!("native{}", std::env::consts::EXE_SUFFIX));
+    let mut cmd = relift_proc::command(&exe);
+    cmd.current_dir(dir).env_remove("RELIFT_CPU_EXEC");
+    if let Some(mode) = exec {
+        cmd.env("RELIFT_CPU_EXEC", mode);
+    }
+    cmd.output().expect("the linked fixture runs")
+}
+
 #[test]
 fn exec_both_writes_and_links_the_native_table_and_still_runs_lifted() {
     if relift_build::find_tool("clang").is_none() {
@@ -163,6 +173,15 @@ fn exec_both_writes_and_links_the_native_table_and_still_runs_lifted() {
     assert!(native.contains("rl_program_native[] = {"), "{native}");
     assert!(native.contains("rl_program_native_count = 1u"), "{native}");
     assert!(native.contains(", 0x"), "a site row");
+    let lifted = start(&c.parent().unwrap().join("dev"), Some("lifted"));
+    assert!(lifted.status.success(), "{lifted:?}");
+    assert_eq!(lifted.stdout, out.stdout);
+    if !cfg!(target_arch = "aarch64") {
+        let fallback = start(&c.parent().unwrap().join("dev"), Some("native"));
+        assert!(fallback.status.success(), "{fallback:?}");
+        assert_eq!(fallback.stdout, out.stdout);
+        assert!(String::from_utf8_lossy(&fallback.stderr).contains("running lifted"));
+    }
 }
 
 #[test]
@@ -181,15 +200,32 @@ fn the_default_build_writes_no_native_table() {
 }
 
 #[test]
-fn exec_native_stops_the_build_and_says_it_is_not_built() {
-    let (out, c) = run_with("e2e-native-only", &["--emit.exec", "native"]);
-    assert!(!out.status.success());
+fn exec_native_builds_without_any_lifted_c() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let (out, c) = run_cmd("e2e-native-only", &["--emit.exec", "native"], &[], "build");
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(
-        stderr.contains("emit.exec = native") && stderr.contains("not built yet"),
-        "{stderr}"
-    );
-    assert!(!c.join("program_native.c").exists());
+    assert!(out.status.success(), "{stderr}");
+    assert!(c.join("program_native.c").exists());
+    assert!(!c.join("0_main").exists(), "no lifted shards are emitted");
+    for mode in [None, Some("native"), Some("lifted")] {
+        let reason = match mode {
+            Some("lifted") => "native-only build cannot run lifted",
+            _ if cfg!(target_arch = "aarch64") => continue,
+            _ => "native execution is not available on this host",
+        };
+        let run = start(c.parent().unwrap(), mode);
+        let err = String::from_utf8_lossy(&run.stderr);
+        assert!(err.contains(reason), "{mode:?}: {err}");
+        assert_eq!(run.status.code(), Some(1), "{mode:?}: {err}");
+        assert!(run.stdout.is_empty());
+        assert!(
+            !err.contains("running lifted") && !err.contains("rl_core_miss_at"),
+            "{err}"
+        );
+    }
 }
 
 #[test]

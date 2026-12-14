@@ -846,7 +846,7 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-switch",
-        why: "the Switch guest over its formats and the ARM64 frontend",
+        why: "the Switch guest over its formats and the ARM64 frontend, and the native-execution patch table its native-only programs link",
         normal: &[
             "relift-cpu-arm64",
             "relift-guest",
@@ -854,6 +854,7 @@ const CHARTERS: &[Charter] = &[
             "relift-objfile",
             "relift-switch-formats",
             "relift-names",
+            "relift-native",
         ],
         dev: NONE,
         build: NONE,
