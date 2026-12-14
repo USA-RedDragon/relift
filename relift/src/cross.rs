@@ -15,6 +15,16 @@ pub enum Target {
     Ios(ios::Target),
 }
 
+/// Cross targets selectable on this host, from the tables used by [`target`].
+pub(crate) fn selectable() -> impl Iterator<Item = Target> {
+    let android = android::TARGETS.into_iter().map(Target::Android);
+    let ios = ios::TARGETS
+        .into_iter()
+        .filter(|_| cfg!(target_os = "macos"))
+        .map(Target::Ios);
+    android.chain(ios)
+}
+
 /// The target named `name`: `None` for `host`.
 ///
 /// # Errors

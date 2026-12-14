@@ -189,6 +189,10 @@ fn main() -> ExitCode {
                 &mut ui,
             ),
         },
+        Command::Settings { json, guest } => match guest {
+            Some(g) => relift::guest_settings::describe(g),
+            None => relift::settings::describe(*json),
+        },
         Command::Info { binary } => relift::build::run_info(&settings, binary.as_deref()),
         Command::Report {
             file,

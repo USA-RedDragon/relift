@@ -95,7 +95,7 @@ pub struct Target {
     pub sdk_dir: &'static str,
 }
 
-const TARGETS: [Target; 2] = [
+pub(crate) const TARGETS: [Target; 2] = [
     Target {
         name: "android-arm64",
         abi: "arm64-v8a",
