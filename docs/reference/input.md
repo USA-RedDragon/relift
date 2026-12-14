@@ -134,6 +134,11 @@ The key binding setting type is `bind.<port id>.<control id>`; its value is
 the list. A launcher passes it like any setting; the runtime applies it with
 `rl_ports_apply_setting`.
 
+In Controls, pressing a key or button replaces the selected row's whole list
+immediately. A gamepad button moves from any other row for that player,
+leaving the other row's remaining inputs intact. To assign several inputs to
+one control, set the comma-separated list in `settings.json`.
+
 ## On-screen controller
 
 On a touch screen (Android) the runtime draws a controller over the game

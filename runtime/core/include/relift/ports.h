@@ -136,6 +136,9 @@ RL_RUNTIME_API bool rl_ports_prompt_half(const char *port, const char *control, 
 RL_RUNTIME_API bool rl_ports_look_bound(void);
 /** @brief True when text is a valid binding list (empty is valid). */
 RL_RUNTIME_API bool rl_ports_valid_binding(const char *text);
+/** @brief Removes every occurrence of a gamepad button from a binding list in place. Returns true if changed.
+ * `pad` is the zero-based pad for bare `gamepad` names in both the list and the captured token. */
+RL_RUNTIME_API bool rl_ports_remove_button(char *text, const char *token, int pad);
 /** @brief Reads a binding list now: the strongest of its inputs. `pad` is the gamepad a bare `gamepad` means. */
 RL_RUNTIME_API float rl_ports_read_binding(const char *text, int pad);
 /** @brief The value of a control for a snapshot. */
