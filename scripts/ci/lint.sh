@@ -4,6 +4,7 @@
 . "$(dirname "$0")/lib.sh"
 
 scripts/ci/conflict-markers.sh
+scripts/ci/ignored-tracked.sh
 
 cargo fmt --all --check
 cargo fmt --manifest-path check/Cargo.toml --all --check
