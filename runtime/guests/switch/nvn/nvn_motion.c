@@ -10,6 +10,7 @@
  */
 #include "nvn_vk.h"
 #include "nvn_module.h"
+#include "nvn_rec.h"
 
 #include <relift/camfind.h>
 #include <relift/drawpair.h>
@@ -846,6 +847,9 @@ static void field(replay *r, const record *now, const record *before)
     if (!nvn_vk_begin(r))
         return;
     nvn_vk_barrier(g.cb);
+    /* The capture records g.cb on this thread outside VK(): the recorder hands the batch back first (its pass ended,
+     * every call made) and stays off for the rest of it, object hook included. */
+    nvn_rec_external(g.cb);
     nvn_objmotion_field_for(now->om_gen);
     rl_fg_capture_camera(&d, (uint64_t)(uintptr_t)g.cb, &in);
     nvn_objmotion_field_done();

@@ -32,6 +32,12 @@ void nvn_rec_start(VkCommandBuffer cb);
 void nvn_rec_drain(void);
 /** @brief Drains and ends the recorder's batch, as an end of the command buffer does. */
 void nvn_rec_sync(void);
+/**
+ * @brief Before calls on cb recorded outside VK() (the frame generation capture through rl_post_device): when cb is the
+ * recorder's batch, drains and ends that batch, so the rest of it is recorded on the calling thread and no two threads
+ * ever record cb; otherwise as nvn_rec_other.
+ */
+void nvn_rec_external(VkCommandBuffer cb);
 /** @brief Before a call on command buffer cb made outside VK(): drains when cb is not the recorder's batch. */
 void nvn_rec_other(VkCommandBuffer cb);
 /** @brief What VK() does before a call nvn_rec_sync_cmds names while nvn_rec_busy. */
