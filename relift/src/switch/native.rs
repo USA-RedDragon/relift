@@ -25,6 +25,8 @@ pub struct Native {
     pub c: String,
     /// Per module (name, report).
     pub reports: Vec<(String, Report)>,
+    /// Per module, the island's (offset from the module base, size in bytes).
+    pub layouts: Vec<(u64, u64)>,
 }
 
 /// One host call a patched function entry runs: the C symbol of an `rl_arm64_native_hook_fn` and its kind.
@@ -114,6 +116,13 @@ pub fn native_hooked_c(
     }
     let mut modules = Vec::new();
     let mut reports = Vec::new();
+    // Modules are packed with no gaps (rtld's bss ends where main starts), so an island right after its own
+    // module's bss lands in the next module. Every island goes above the highest module end, after earlier islands.
+    let mut free = placed
+        .iter()
+        .map(|p| p.base + load_size(&p.nso))
+        .max()
+        .unwrap_or(0);
     for (i, (p, cov)) in placed.iter().zip(coverage).enumerate() {
         let text = &p.nso.segments[0];
         let range =
@@ -128,8 +137,10 @@ pub fn native_hooked_c(
                 hooks.len()
             ));
         }
-        let m = build_hooked(&p.nso.image, range, load_size(&p.nso), cov, Host::Linux, es)
+        let end = free.max(p.base + load_size(&p.nso)) - p.base;
+        let m = build_hooked(&p.nso.image, range, end, cov, Host::Linux, es)
             .map_err(|e| format!("native: module {}: {e}", p.name))?;
+        free = p.base + m.layout.island_off + m.island.len() as u64;
         reports.push((p.name.clone(), m.report.clone()));
         modules.push(m);
     }
@@ -179,7 +190,15 @@ pub fn native_hooked_c(
     c.push_str(&format!(
         "int {TABLE}_install(uint64_t origin) {{\n    return rl_switch_set_native({TABLE}, {TABLE}_count, origin, {table}, {count});\n}}\n"
     ));
-    Ok(Native { c, reports })
+    let layouts = modules
+        .iter()
+        .map(|m| (m.layout.island_off, m.island.len() as u64))
+        .collect();
+    Ok(Native {
+        c,
+        reports,
+        layouts,
+    })
 }
 
 #[cfg(test)]
@@ -221,6 +240,37 @@ mod tests {
         assert_eq!(n.reports[0].0, "main");
         assert_eq!(n.reports[0].1.patched_of("svc"), 1);
         assert!(n.reports[0].1.uncovered.is_empty());
+    }
+
+    /// rtld-sized module packed right below main (FE: rtld 0x20000 bytes, main at base + 0x20000): no island may
+    /// land inside another module's guest range or another island.
+    #[test]
+    fn islands_never_overlap_the_next_modules_range() {
+        let mut rtld = placed(&[SVC1, RET]);
+        rtld.name = "rtld".into();
+        let mut main = placed(&[SVC1, RET]);
+        main.base = rtld.base + load_size(&rtld.nso);
+        let mods = [rtld, main];
+        let n = native_c(
+            &mods,
+            &[
+                Coverage::new(std::iter::once(0..8)),
+                Coverage::new(std::iter::once(0..8)),
+            ],
+        )
+        .unwrap();
+        let mut ranges: Vec<(u64, u64)> = mods
+            .iter()
+            .map(|p| (p.base, p.base + load_size(&p.nso)))
+            .collect();
+        for (p, l) in mods.iter().zip(&n.layouts) {
+            ranges.push((p.base + l.0, p.base + l.0 + l.1));
+        }
+        for (i, a) in ranges.iter().enumerate() {
+            for b in &ranges[i + 1..] {
+                assert!(a.1 <= b.0 || b.1 <= a.0, "{a:#x?} overlaps {b:#x?}");
+            }
+        }
     }
 
     #[test]
