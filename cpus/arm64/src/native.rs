@@ -474,9 +474,23 @@ mod tests {
         0xD4000141, 0x17FFFFF8,
     ];
 
+    /// The stray-syscall KAT: `mov x8, #172; svc #0` (getpid) at 0x8 and 0xc, the `svc #0` left outside the
+    /// coverage as discovery could miss it; then "PASS stray!" and ExitProcess. A run must stop at that svc.
+    const STRAY_TEXT: [u32; 9] = [
+        0x14000002, 0x00000000, 0xD2801588, 0xD4000001, 0x10007F80, 0xD2800161, 0xD40004E1,
+        0xD40000E1, 0x17FFFFFF,
+    ];
+
     const KAT_HEADER: &str = "../../runtime/guests/switch/tests/native_kat.h";
 
-    fn kat_module(out: &mut String, name: &str, text: &[u32], strings: &[(usize, &str)], bss: u64) {
+    fn kat_module(
+        out: &mut String,
+        name: &str,
+        text: &[u32],
+        strings: &[(usize, &str)],
+        bss: u64,
+        coverage: &Coverage,
+    ) {
         let mut image = vec![0u8; 0x3000];
         for (i, w) in text.iter().enumerate() {
             image[4 * i..4 * i + 4].copy_from_slice(&w.to_le_bytes());
@@ -487,14 +501,7 @@ mod tests {
         for &(off, s) in strings {
             image[off..off + s.len()].copy_from_slice(s.as_bytes());
         }
-        let m = build(
-            &image,
-            0..0x1000,
-            0x3000 + bss,
-            &Coverage::new(std::iter::once(0..0x1000)),
-            Host::Linux,
-        )
-        .unwrap();
+        let m = build(&image, 0..0x1000, 0x3000 + bss, coverage, Host::Linux).unwrap();
         out.push_str(&format!(
             "static const uint8_t {name}_image[] __attribute__((aligned(16))) = {{\n"
         ));
@@ -539,6 +546,7 @@ mod tests {
                 (0x1040, "INFO moved"),
             ],
             0,
+            &Coverage::new(std::iter::once(0..0x1000)),
         );
         kat_module(
             &mut out,
@@ -546,6 +554,15 @@ mod tests {
             &SPIN_TEXT,
             &[(0x1000, "PASS spin"), (0x1010, "FAIL spin")],
             0x4000,
+            &Coverage::new(std::iter::once(0..0x1000)),
+        );
+        kat_module(
+            &mut out,
+            "stray",
+            &STRAY_TEXT,
+            &[(0x1000, "PASS stray!")],
+            0,
+            &Coverage::new([0..0xc, 0x10..0x1000]),
         );
         out
     }

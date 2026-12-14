@@ -93,6 +93,31 @@ static const rl_switch_program g_spin_program = {
     .program_id = 0x0100000000012347ull,
 };
 
+static const rl_switch_module g_stray_module = {
+    .name = "main",
+    .base = BASE,
+    .image = stray_image,
+    .image_size = sizeof stray_image,
+    .text_off = 0,
+    .text_size = 0x1000,
+    .ro_off = 0x1000,
+    .ro_size = 0x1000,
+    .data_off = 0x2000,
+    .data_size = 0x1000,
+    .bss_size = 0,
+};
+
+static const rl_switch_program g_stray_program = {
+    .modules = &g_stray_module,
+    .module_count = 1,
+    .entry = BASE,
+    .address_space_type = 3,
+    .main_prio = 44,
+    .main_core = 0,
+    .main_stack_size = 0x100000,
+    .program_id = 0x0100000000012348ull,
+};
+
 static char g_base[PATH_MAX];
 
 static int rm_cb(const char *path, const struct stat *st, int flag, struct FTW *ftw)
@@ -219,4 +244,17 @@ TEST(native_code_spinning_without_a_system_call_gives_its_core_to_a_woken_thread
     CHECK_EQ(WEXITSTATUS(status), 0);
     CHECK(strstr(out, "PASS spin") != NULL);
     CHECK(strstr(out, "FAIL spin") == NULL);
+}
+
+TEST(a_host_system_call_from_guest_code_stops_the_program_naming_its_address)
+{
+    if (!rl_arm64_native_host())
+        return;
+    static char out[1 << 16];
+    int status = 0;
+    CHECK_EQ(run_program_native(&g_stray_program, stray_native, false, 20, out, sizeof out, &status), 0);
+    CHECK(strstr(out, "PASS stray!") == NULL);
+    CHECK(strstr(out, "host system call 172 from guest code at 0x100800000c") != NULL);
+    CHECK(WIFEXITED(status));
+    CHECK(WEXITSTATUS(status) != 0);
 }
