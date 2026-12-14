@@ -878,6 +878,34 @@ static bool tl_desktop_driver(void)
     }
 }
 
+static void bring_up(void);
+
+/** @brief Test override for nvn_vk_import_revalidates: -1 asks the driver, 0 or 1 forces the answer. */
+static int g_import_revalidates_force = -1;
+
+void nvn_import_revalidates_force(int on)
+{
+    g_import_revalidates_force = on;
+}
+
+/**
+ * @brief Whether the kernel driver revalidates every host-pointer (userptr) import on each submit (amdgpu: RADV and
+ * AMD's open driver put every BO in every CS), so the submit call grows with the number of live imports. The kept
+ * import bound (RELIFT_NVN_KEPT_MAX) is on by default only where this holds; NVIDIA keeps today's behaviour.
+ */
+bool nvn_vk_import_revalidates(void)
+{
+    if (g_import_revalidates_force >= 0)
+        return g_import_revalidates_force != 0;
+    pthread_once(&g.once, bring_up);
+    if (!g.ok || !g.phys)
+        return false;
+    VkPhysicalDeviceVulkan12Properties p12 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES };
+    VkPhysicalDeviceProperties2 pp = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &p12 };
+    VK(vkGetPhysicalDeviceProperties2)(g.phys, &pp);
+    return p12.driverID == VK_DRIVER_ID_MESA_RADV || p12.driverID == VK_DRIVER_ID_AMD_OPEN_SOURCE;
+}
+
 /** @brief Sets who signals the timeline from RELIFT_NVN_TIMELINE, else starts the probe; at bring-up. */
 static void tl_start(void)
 {
