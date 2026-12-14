@@ -355,6 +355,7 @@ bool nvn_crop_rect(const int32_t crop[4], uint32_t width, uint32_t height, uint3
     X(nvnTextureGetFlags)                                                                                              \
     X(nvnTextureGetStorageSize)                                                                                        \
     X(nvnTextureGetZCullStorageSize)                                                                                   \
+    X(nvnTextureGetSparseTileLayout)                                                                                   \
     X(nvnTextureGetSwizzle)                                                                                            \
     X(nvnTextureGetDepthStencilMode)                                                                                   \
     X(nvnTextureGetStorageClass)                                                                                       \

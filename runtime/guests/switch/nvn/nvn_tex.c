@@ -659,6 +659,63 @@ static bool tex_of(rl_ctx *c, uint64_t a, const char *proc, nvn_tex_desc *out)
 }
 
 /**
+ * @brief The SDK's sparse tile shape in GOBs. One tile spans 128 GOBs (64 KiB); a volume spends some on depth.
+ * The driver divides a GOB row by the block size before multiplying by the tile width, even for RGB formats.
+ */
+static void sparse_layout(const nvn_tex_desc *d, uint32_t words[4])
+{
+    enum { VIDEO_DECODE = 1u << 1, SPARSE = 1u << 5, ROUND_UP = 1u << 11 };
+    uint32_t bpb, bw, bh;
+    if (!(d->flags & SPARSE) || (d->flags & (VIDEO_DECODE | FLAG_LINEAR)) || d->target == TARGET_1D ||
+        d->target == TARGET_1D_ARRAY || d->target == TARGET_BUFFER || !nvn_tex_format(d->format, &bpb, &bw, &bh) || bpb == 12)
+        return;
+
+    bool volume = d->target == TARGET_3D;
+    uint32_t gx, gy, gz;
+    if (volume) {
+        gx = bpb >= 8 ? 4 : bpb == 4 ? 2 : 1;
+        gy = bpb >= 8 ? 2 : 4;
+        gz = bpb == 4 || bpb >= 8 ? 16 : 32;
+    } else {
+        gx = bpb == 2 || bpb == 4 ? 8 : bpb == 8 || bpb == 16 ? 16 : 4;
+        gy = 128 / gx;
+        gz = 1;
+    }
+    uint32_t sx, sy;
+    sample_grid(d->samples, &sx, &sy);
+    uint32_t tw = (GOB_BYTES_W / bpb * gx / sx) * bw, th = (GOB_ROWS * gy / sy) * bh;
+    uint32_t w = d->width, h = d->height, z = d->target == TARGET_CUBEMAP ? 6 : d->depth;
+    uint32_t up = nvn_generation() == 2 && (d->flags & ROUND_UP);
+    /* Only complete tiles precede the mip tail. Array layers do not shrink. If even level zero is in the tail,
+     * the driver clears the dimensions too. */
+    while (words[0] < d->levels && w >= tw && h >= th && z >= gz) {
+        words[0]++;
+        w = (w + up) / 2;
+        h = (h + up) / 2;
+        if (volume)
+            z = (z + up) / 2;
+    }
+    if (words[0]) {
+        words[1] = tw;
+        words[2] = th;
+        words[3] = gz;
+    }
+}
+
+/** @brief Answer from the recorded texture when the driver getter cannot be proved pure. Leave reserved bytes alone. */
+uint64_t nvnh_nvnTextureGetSparseTileLayout(rl_ctx *c, uint8_t *mem)
+{
+    nvn_tex_desc d;
+    if (!tex_of(c, c->x[0], "nvnTextureGetSparseTileLayout", &d))
+        return RL_PENDING;
+    uint32_t words[4] = { 0 };
+    sparse_layout(&d, words);
+    for (unsigned i = 0; i < 4; i++)
+        nvn_st32(mem, c->x[1] + 4 * i, words[i]);
+    return nvn_ret(c);
+}
+
+/**
  * @brief nvnTextureGetSwizzle(const NVNtexture *, NVNtextureSwizzle *r, *g, *b, *a): the builder's swizzle. An
  * NVN2 driver's own code reads it back from the texture its nvnTextureInitialize filled; on NVN1, whose textures
  * the layer initializes itself, the driver's getter would read fields nothing wrote, so the layer answers with the

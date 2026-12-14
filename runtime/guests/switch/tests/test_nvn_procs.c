@@ -29,6 +29,66 @@ static uint64_t proc(rl_ctx *c, uint64_t heap, const char *name)
     return nvnh_nvnDeviceGetProcAddress(c, t_mem()) == RET ? c->x[0] : 0xdead;
 }
 
+TEST(nvn_sparse_tile_layout_uses_a_layer_slot_for_an_impure_getter)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), tex = heap + 0x400, out = heap + 0x800;
+    static const char *const impure[] = { "nvnTextureGetSparseTileLayout", "step budget",
+                                          "nvnTextureGetRawStorageClass", "unknown store", NULL };
+    static const struct rl_nvn_driver driver = { .generation = 2, .nimpure = 2, .impure = impure };
+    rl_nvn_set_driver(&driver);
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    uint64_t code_free = 0x9000000ull;
+    CHECK_EQ(h->start(h->user, &code_free), 0);
+    rl_dispatch_view(c);
+    uint64_t addr = proc(c, heap, impure[0]);
+    CHECK(addr != 0);
+    CHECK_EQ(addr, rl_nvn_proc(impure[0]));
+    CHECK(nvn_impure(impure[0]) != NULL);
+    CHECK(nvn_impure(impure[2]) != NULL);
+    CHECK_EQ(rl_nvn_proc(impure[2]), 0);
+
+    /* Four output words from the NVN2 SDK getter: mip tail, round-up, BC array, ASTC, volumes and MSAA. */
+    static const struct {
+        uint32_t target, format, w, h, d, levels, flags, samples, words[4];
+    } cases[] = {
+        { 1, 37, 1024, 512, 1, 10, 32, 0, { 3, 128, 128, 1 } },
+        { 1, 37, 127, 128, 1, 6, 32, 0, { 0 } },
+        { 1, 37, 255, 255, 1, 8, 32, 0, { 1, 128, 128, 1 } },
+        { 1, 37, 255, 255, 1, 8, 0x820, 0, { 2, 128, 128, 1 } },
+        { 4, 65, 2048, 1024, 12, 12, 32, 0, { 3, 512, 256, 1 } },
+        { 1, 122, 2048, 1024, 1, 11, 32, 0, { 3, 320, 256, 1 } },
+        { 2, 37, 256, 128, 64, 9, 32, 0, { 3, 32, 32, 16 } },
+        { 2, 1, 128, 128, 63, 7, 32, 0, { 1, 64, 32, 32 } },
+        { 2, 46, 128, 128, 128, 8, 32, 0, { 4, 16, 16, 16 } },
+        { 5, 37, 512, 512, 1, 1, 32, 4, { 1, 64, 64, 1 } },
+        { 1, 37, 512, 512, 1, 5, 0, 0, { 0 } },
+        { 1, 37, 512, 512, 1, 5, 34, 0, { 0 } },
+        { 1, 34, 512, 512, 1, 4, 32, 0, { 0 } },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        nvn_tex_desc d = { .target = cases[i].target, .format = cases[i].format, .width = cases[i].w,
+                           .height = cases[i].h, .depth = cases[i].d, .levels = cases[i].levels,
+                           .flags = cases[i].flags, .samples = cases[i].samples };
+        CHECK(nvn_texture_record(tex, &d, NULL));
+        memset(t_mem() + out - 4, 0xcc, 24);
+        c->x[0] = tex;
+        c->x[1] = out;
+        c->x[30] = RET;
+        CHECK_EQ(rl_lookup(c, addr)(c, t_mem()), RET);
+        for (unsigned j = 0; j < 4; j++)
+            CHECK_EQ(rl_ld32(t_mem(), out + j * 4), cases[i].words[j]);
+        CHECK_EQ(rl_ld32(t_mem(), out - 4), 0xccccccccu);
+        CHECK_EQ(rl_ld32(t_mem(), out + 16), 0xccccccccu);
+    }
+    /* A different impure getter still stops rather than executing unchecked driver code. */
+    uint64_t unsafe_addr = proc(c, heap, impure[2]);
+    CHECK(unsafe_addr != 0 && unsafe_addr != addr);
+    CHECK_EQ(rl_lookup(c, unsafe_addr)(c, t_mem()), RL_PENDING);
+    CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
+    rl_nvn_set_driver(NULL);
+}
+
 TEST(nvn_a_proc_the_games_driver_does_not_have_is_null)
 {
     rl_ctx *c = t_boot(NULL);
