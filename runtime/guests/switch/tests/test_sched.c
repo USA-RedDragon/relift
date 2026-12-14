@@ -11,6 +11,7 @@
 #include "t.h"
 
 #include "nvn/nvn_priv.h"
+#include "nvn/nvn_async.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -216,6 +217,35 @@ static uint64_t w_nvn_holder(rl_ctx *c, uint8_t *mem)
     return RL_OK;
 }
 
+/** @brief A render-queue job that runs until flag 2 is set (5 s at most); ok[2]: flag 2 released it, not the limit. */
+static void job_until_flag(void *arg)
+{
+    (void)arg;
+    for (int k = 0; k < 5000 && !get(&S.flag[2]); k++)
+        rl_sleep_ns(1000000);
+    S.ok[2] = get(&S.flag[2]);
+}
+
+/** Queues a job that waits for flag 2 and drains the render queue: the drain must leave the core to the thread that sets it. */
+static uint64_t w_nvn_drainer(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    int i = idx_of(c);
+    if (nvn_async_post_at("nvnQueueSubmitCommands", job_until_flag, NULL))
+        nvn_async_drain();
+    S.ok[i] = 1;
+    return RL_OK;
+}
+
+/** Sets flag 2 once it runs. */
+static uint64_t w_flag2(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    set(&S.flag[2], 1);
+    S.ok[idx_of(c)] = 1;
+    return RL_OK;
+}
+
 static uint64_t w_nvn_waiter(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
@@ -292,14 +322,14 @@ static uint64_t w_hold(rl_ctx *c, uint8_t *mem)
     return RL_OK;
 }
 
-enum { F_COUNT, F_FLAG, F_WAIT_EVENT, F_PING, F_PONG, F_MIGRATE, F_YIELD, F_FLAG_SLEEP, F_HOST_WAIT, F_LOCK, F_SLEEP_FLAG, F_RET_TWICE, F_NVN_HOLDER, F_NVN_WAITER, F_WAIT_EVENT_TID, F_ROUNDS, F_OVERLAP, F_HOLD, F_N };
+enum { F_COUNT, F_FLAG, F_WAIT_EVENT, F_PING, F_PONG, F_MIGRATE, F_YIELD, F_FLAG_SLEEP, F_HOST_WAIT, F_LOCK, F_SLEEP_FLAG, F_RET_TWICE, F_NVN_HOLDER, F_NVN_WAITER, F_WAIT_EVENT_TID, F_ROUNDS, F_OVERLAP, F_HOLD, F_NVN_DRAINER, F_FLAG2, F_N };
 
 static rl_ctx *setup(uint64_t *heap)
 {
     rl_ctx *c = t_boot(NULL);
     static rl_fn const fns[F_N] = { w_count,     w_flag, w_wait_event,     w_ping,     w_pong, w_migrate,
                                     w_yield,     w_flag_then_sleep, w_host_wait, w_lock, w_sleep_then_flag, w_ret_twice,
-                                    w_nvn_holder, w_nvn_waiter, w_wait_event_tid, w_rounds, w_overlap, w_hold };
+                                    w_nvn_holder, w_nvn_waiter, w_wait_event_tid, w_rounds, w_overlap, w_hold, w_nvn_drainer, w_flag2 };
     uint64_t addrs[F_N];
     for (uint32_t k = 0; k < F_N; k++)
         addrs[k] = t_code(k);
@@ -702,6 +732,25 @@ TEST(a_guest_thread_that_waits_for_the_nvn_lock_leaves_its_core)
     CHECK_EQ(join(c, heap, b), 0);
     CHECK_EQ(S.ok[0], 1);
     CHECK_EQ(S.ok[1], 1);
+}
+
+TEST(a_guest_thread_that_drains_the_render_queue_leaves_its_core)
+{
+    uint64_t heap;
+    rl_ctx *c = setup(&heap);
+    /* The drainer (index 0) queues a job that runs until flag 2 is set and drains the queue; the other thread (index
+     * 1) shares its core and sets flag 2. A drain that keeps the core leaves the job to its 5 s limit (Scarlet
+     * windowed: nvnMemoryPoolFinalize drained holding core 1 while three woken threads of that core waited, a hang). */
+    setenv("RELIFT_NVN_ASYNC_REPLAY", "1", 1);
+    S.ok[2] = 0;
+    uint32_t a = spawn(c, heap, F_NVN_DRAINER, 0, 44, 0), b = spawn(c, heap, F_FLAG2, 1, 44, 0);
+    CHECK_EQ(start(c, a), 0);
+    CHECK_EQ(start(c, b), 0);
+    CHECK_EQ(join(c, heap, a), 0);
+    CHECK_EQ(join(c, heap, b), 0);
+    CHECK_EQ(S.ok[0], 1);
+    CHECK_EQ(S.ok[1], 1);
+    CHECK_EQ(S.ok[2], 1);
 }
 
 #if defined(__linux__)

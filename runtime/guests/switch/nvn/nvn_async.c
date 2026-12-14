@@ -450,6 +450,21 @@ static _Atomic uint64_t drain_ns;
 
 uint64_t nvn_async_drain_ns(void) { return atomic_load_explicit(&drain_ns, memory_order_relaxed); }
 
+/**
+ * @brief With A.mu held, before a drain blocks: gives up the calling guest thread's core (nvn_core_leave) as every
+ * other blocking NVN wait does, so threads of that core run while the render thread finishes. True when this call left
+ * it; the caller then takes it back with nvn_core_return once A.mu is let go.
+ */
+static bool drain_leaves_core(void)
+{
+    if (nvn_core_left())
+        return false;
+    pthread_mutex_unlock(&A.mu);
+    nvn_core_leave();
+    pthread_mutex_lock(&A.mu);
+    return nvn_core_left();
+}
+
 void nvn_async_drain_prev_present(void)
 {
     if (t_worker || !atomic_load_explicit(&A.pending, memory_order_acquire))
@@ -462,12 +477,15 @@ void nvn_async_drain_prev_present(void)
     if (why)
         queue_census(&ah);
     bool waited = A.finished < upto;
+    bool left = waited && drain_leaves_core();
     /* the worker wakes waiters on each item only while one is counted (else only when it runs dry) */
     A.waiters++;
     while (A.finished < upto)
         pthread_cond_wait(&A.idle, &A.mu);
     A.waiters--;
     pthread_mutex_unlock(&A.mu);
+    if (left)
+        nvn_core_return();
     if (why && waited)
         why_wait_ahead("drain-prev-present", rl_clock_ns() - t0, &ah);
 }
@@ -487,12 +505,15 @@ void nvn_async_drain(void)
     uint64_t posted0 = A.posted;
     if (why)
         queue_census(&ah);
+    bool left = A.finished < posted0 && drain_leaves_core();
     A.waiters++;
     while (A.finished < posted0)
         pthread_cond_wait(&A.idle, &A.mu);
     A.waiters--;
     ah.posted_during = (uint32_t)(A.posted - posted0);
     pthread_mutex_unlock(&A.mu);
+    if (left)
+        nvn_core_return();
     clock_gettime(CLOCK_MONOTONIC, &t1);
     if (why)
         why_wait_ahead("drain", (t1.tv_sec - t0.tv_sec) * 1000000000ll + (t1.tv_nsec - t0.tv_nsec), &ah);
@@ -1046,11 +1067,14 @@ void nvn_span_check_end(void)
     pthread_mutex_unlock(&SC.mu);
     /* every checked item must have run (the drain made sure; a caller that did not drain waits here) */
     pthread_mutex_lock(&A.mu);
+    bool left = A.finished < upto && drain_leaves_core();
     A.waiters++;
     while (A.finished < upto)
         pthread_cond_wait(&A.idle, &A.mu);
     A.waiters--;
     pthread_mutex_unlock(&A.mu);
+    if (left)
+        nvn_core_return();
     pthread_mutex_lock(&SC.mu);
     span_chk s = SC.c[k];
     SC.c[k].used = false;
@@ -1792,7 +1816,9 @@ void nvn_async_wait_span(const char *proc, uint64_t lo, uint64_t hi, uint64_t ob
     pthread_mutex_lock(&A.mu);
     /* the batches of the items finished before the call may still run on the device: they are waited for whole */
     uint64_t upto = 0, from = 0, fin0 = A.finished;
+    bool left = false;
     if (A.running || A.head) {
+        left = drain_leaves_core();
         /* registrations queued at the call may run before the state copy: their ids count from now */
         for (const item *it = A.running ? A.running : A.head; w.tex && it; it = it == A.running ? A.head : it->next) {
             uint32_t id;
@@ -1855,6 +1881,8 @@ void nvn_async_wait_span(const char *proc, uint64_t lo, uint64_t hi, uint64_t ob
         A.waiters--;
     }
     pthread_mutex_unlock(&A.mu);
+    if (left)
+        nvn_core_return();
     free(tbits);
     out->narrow = true;
     out->texture = w.tex;

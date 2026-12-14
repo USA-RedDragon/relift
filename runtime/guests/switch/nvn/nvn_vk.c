@@ -12812,6 +12812,8 @@ void nvn_core_leave(void)
     hos_sched_leave();
 }
 
+bool nvn_core_left(void) { return core_left; }
+
 void nvn_core_return(void)
 {
     if (!core_left || nvn_async_on_worker())
