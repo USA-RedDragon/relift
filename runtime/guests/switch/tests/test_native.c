@@ -32,12 +32,14 @@
 #include <relift/arm64/native.h>
 
 #include <limits.h>
+#include <pthread.h>
 #include <ftw.h>
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "hos.h"
 #include "native_kat.h"
 
 #define BASE 0x8000000ull
@@ -118,6 +120,100 @@ static const rl_switch_program g_stray_program = {
     .program_id = 0x0100000000012348ull,
 };
 
+static const rl_switch_module g_wf_module = {
+    .name = "main",
+    .base = BASE,
+    .image = wf_image,
+    .image_size = sizeof wf_image,
+    .text_off = 0,
+    .text_size = 0x1000,
+    .ro_off = 0x1000,
+    .ro_size = 0x1000,
+    .data_off = 0x2000,
+    .data_size = 0x1000,
+    .bss_size = 0x1000,
+};
+
+static const rl_switch_program g_wf_program = {
+    .modules = &g_wf_module,
+    .module_count = 1,
+    .entry = BASE,
+    .address_space_type = 3,
+    .main_prio = 44,
+    .main_core = 0,
+    .main_stack_size = 0x100000,
+    .program_id = 0x0100000000012349ull,
+};
+
+static const rl_switch_module g_wfbad_module = {
+    .name = "main",
+    .base = BASE,
+    .image = wfbad_image,
+    .image_size = sizeof wfbad_image,
+    .text_off = 0,
+    .text_size = 0x1000,
+    .ro_off = 0x1000,
+    .ro_size = 0x1000,
+    .data_off = 0x2000,
+    .data_size = 0x1000,
+    .bss_size = 0x1000,
+};
+
+static const rl_switch_program g_wfbad_program = {
+    .modules = &g_wfbad_module,
+    .module_count = 1,
+    .entry = BASE,
+    .address_space_type = 3,
+    .main_prio = 44,
+    .main_core = 0,
+    .main_stack_size = 0x100000,
+    .program_id = 0x010000000001234aull,
+};
+
+/*
+ * The data page (0x2000) as a write-stamped page: the guest's first store to it takes a host write fault. The hook runs
+ * in the forked child only (a parent registration would stay for every later test). A watcher thread waits until
+ * rl_wstamp_arm reports a stamp, which only a fault on that page can make, prints it, then sets the flag the guest waits
+ * for at 0x2008; a guest whose store never faulted waits until the child's alarm.
+ */
+#define WF_PAGE (ORIGIN + BASE + 0x2000)
+static rl_wstamp *g_wf;
+static const rl_switch_hook *g_run_hook;
+static void *wf_watch(void *arg)
+{
+    (void)arg;
+    uint64_t stamp;
+    /* The loader maps the module after start() and resets the page's protection: arm again once it is mapped. */
+    usleep(300000);
+    rl_wstamp_free(g_wf);
+    g_wf = rl_wstamp_new(&hos.vm, WF_PAGE, 0x1000);
+    if (!g_wf)
+        return NULL;
+    rl_wstamp_arm(g_wf, WF_PAGE, 0x1000);
+    *(volatile uint64_t *)(uintptr_t)(WF_PAGE + 0x1000) = 1; /* armed: the guest may store */
+    while ((stamp = rl_wstamp_arm(g_wf, WF_PAGE, 0x1000)) == 0)
+        usleep(100);
+    printf("INFO stamp %llu\n", (unsigned long long)stamp);
+    fflush(NULL);
+    *(volatile uint64_t *)(uintptr_t)(WF_PAGE + 0x1008) = 1;
+    return NULL;
+}
+static int wf_start(void *user, uint64_t *code_free)
+{
+    (void)user;
+    (void)code_free;
+    g_wf = rl_wstamp_new(&hos.vm, WF_PAGE, 0x1000);
+    if (!g_wf)
+        return -1;
+    rl_wstamp_arm(g_wf, WF_PAGE, 0x1000);
+    pthread_t th;
+    if (pthread_create(&th, NULL, wf_watch, NULL) != 0)
+        return -1;
+    pthread_detach(th);
+    return 0;
+}
+static const rl_switch_hook g_wf_hook = {.name = "wfault", .start = wf_start};
+
 static char g_base[PATH_MAX];
 
 static int rm_cb(const char *path, const struct stat *st, int flag, struct FTW *ftw)
@@ -154,6 +250,8 @@ static int run_program_native(const rl_switch_program *p, const rl_switch_native
         dup2(fds[1], 2);
         close(fds[1]);
         alarm(limit);
+        if (g_run_hook && rl_switch_add_hook(g_run_hook) != 0)
+            _exit(91);
         if (rl_switch_set_native(nat, 1, ORIGIN) != 0)
             _exit(90);
         if (frozen)
@@ -257,4 +355,25 @@ TEST(a_host_system_call_from_guest_code_stops_the_program_naming_its_address)
     CHECK(strstr(out, "host system call 172 from guest code at 0x100800000c") != NULL);
     CHECK(WIFEXITED(status));
     CHECK(WEXITSTATUS(status) != 0);
+}
+
+TEST(native_x18_survives_a_write_fault_on_a_write_stamped_page_and_a_wrong_expectation_is_caught)
+{
+    if (!rl_arm64_native_host())
+        return;
+    static char out[1 << 16];
+    int status = 0;
+    g_run_hook = &g_wf_hook; /* added in each child, never in this process */
+    CHECK_EQ(run_program_native(&g_wf_program, wf_native, false, 20, out, sizeof out, &status), 0);
+    if (!strstr(out, "PASS wfault"))
+        fprintf(stderr, "%s\n", out);
+    CHECK(strstr(out, "PASS wfault") != NULL);
+    CHECK(strstr(out, "FAIL wfault") == NULL);
+    CHECK(strstr(out, "INFO stamp ") != NULL); /* the guest's store took a write fault the tracker stamped */
+    /* Negative control: the same run with a wrong expected x18 in the guest must report FAIL. */
+    CHECK_EQ(run_program_native(&g_wfbad_program, wfbad_native, false, 20, out, sizeof out, &status), 0);
+    CHECK(strstr(out, "FAIL wfault") != NULL);
+    CHECK(strstr(out, "PASS wfault") == NULL);
+    CHECK(strstr(out, "INFO stamp ") != NULL);
+    g_run_hook = NULL;
 }
