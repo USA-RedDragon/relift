@@ -11761,6 +11761,10 @@ static int run_one(replay *r, const nvn_cmd *e)
     case NVN_CMD_SET_COMPUTE_WORKLOAD_PRIORITY:
     case NVN_CMD_SET_GRAPHICS_WORKLOAD_PRIORITY:
     case NVN_CMD_SET_RESOURCE_OCCUPANCY:
+        /* Scheduling hints, not dependencies. Draws and dispatches share a Vulkan queue; its driver chooses
+         * priority and occupancy. Preserve the open pass and dispatch hazards: only barriers and actual accesses
+         * order the work, not a change in the requested share of GPU resources. */
+        return RL_OK;
     case NVN_CMD_SET_ZCULL_ZF32_COMPRESSION_ENABLE:
     case NVN_CMD_SAVE_ZCULL_DATA:
     case NVN_CMD_RESTORE_ZCULL_DATA:
