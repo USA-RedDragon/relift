@@ -167,6 +167,18 @@ pub enum Command {
         /// A host address, guest address or symbol.
         what: String,
     },
+    /// Describe relift's own settings (the keys of `relift.toml`) for
+    /// front ends: names, types, defaults and help, generated from the
+    /// settings type so a front end never copies the option list.
+    Settings {
+        /// Print the description as a JSON Schema document.
+        #[arg(long)]
+        json: bool,
+        /// Describe the per-game settings of this guest's games instead
+        /// (`switch`, `gbc`, `nds`, ...), as a JSON Schema.
+        #[arg(long)]
+        guest: Option<String>,
+    },
     /// Print the self-description of a built game binary, without running
     /// it: the JSON document its `--relift-info` flag prints.
     Info {
@@ -294,6 +306,7 @@ impl Command {
             Command::Where { .. } => "where",
             Command::Coverage { .. } => "coverage",
             Command::Info { .. } => "info",
+            Command::Settings { .. } => "settings",
             Command::Report { .. } => "report",
             Command::Shaders { .. } => "shaders",
             Command::Mods { .. } => "mods",

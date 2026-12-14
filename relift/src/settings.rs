@@ -8,6 +8,88 @@
 use std::path::PathBuf;
 
 use configulator::{Config, Validate};
+use serde_json::{Map, Value, json};
+
+use crate::{cross, guests};
+
+fn display_arch(arch: &str) -> &str {
+    match arch.split('-').next().unwrap_or(arch) {
+        "aarch64" => "ARM64",
+        "x86_64" => "x86-64",
+        other => other,
+    }
+}
+
+fn build_targets() -> Value {
+    let os = match std::env::consts::OS {
+        "linux" => "Linux",
+        "macos" => "macOS",
+        "windows" => "Windows",
+        other => other,
+    };
+    let mut targets =
+        vec![json!({"id": "host", "os": os, "arch": display_arch(std::env::consts::ARCH)})];
+    for target in cross::selectable() {
+        let (id, os, triple) = match target {
+            cross::Target::Android(t) => (t.name, "Android", t.triple),
+            cross::Target::Ios(t) => {
+                let os = if t.simulator() {
+                    "iOS Simulator"
+                } else {
+                    "iOS"
+                };
+                (t.name, os, t.triple)
+            }
+        };
+        targets.push(json!({"id": id, "os": os, "arch": display_arch(triple)}));
+    }
+    Value::Array(targets)
+}
+
+/// The build flag, not a TOML property. Standalone desktop programs also
+/// accept `--dev`, but only cartridge projects offer the choice here.
+fn build_types() -> Value {
+    let field = json!({
+        "title": "Build type",
+        "type": "string",
+        "default": "release",
+        "enum": ["release", "dev"],
+        "x-relift-labels": ["Release", "Development"],
+        "x-relift-help": "Development favors shorter builds.",
+        "x-relift-launcher": "settings"
+    });
+    let mut types = Map::new();
+    for guest in guests::GUESTS {
+        if guest.dev_build && guest.package != guests::Package::Never {
+            types.insert(guest.key.into(), field.clone());
+            if guest.key == "gb" {
+                types.insert("gbc".into(), field.clone());
+            }
+        }
+    }
+    Value::Object(types)
+}
+
+/// Prints the settings' description for `relift settings`: with `json`,
+/// the JSON Schema configulator generates from [`Settings`] (names, types,
+/// defaults, help) plus launcher build choices; without, the sample `relift.toml`.
+///
+/// # Errors
+///
+/// The generated schema cannot be parsed or serialized.
+pub fn describe(json: bool) -> Result<(), crate::import::BoxError> {
+    let doc = if json {
+        let mut schema: Value =
+            serde_json::from_str(&configulator::Configulator::<Settings>::json_schema())?;
+        schema["x-relift-targets"] = build_targets();
+        schema["x-relift-build-types"] = build_types();
+        serde_json::to_string_pretty(&schema)?
+    } else {
+        configulator::Configulator::<Settings>::sample_config()
+    };
+    print!("{doc}");
+    Ok(())
+}
 
 /// Global settings, shared by every subcommand.
 #[derive(Config, Debug)]

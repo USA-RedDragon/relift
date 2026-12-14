@@ -44,7 +44,7 @@ impl Target {
     }
 }
 
-const TARGETS: [Target; 2] = [
+pub(crate) const TARGETS: [Target; 2] = [
     Target {
         name: "ios-arm64",
         triple: "aarch64-apple-ios",

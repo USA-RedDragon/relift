@@ -207,6 +207,133 @@ fn a_game_toml_is_refused_with_the_new_name() {
     );
 }
 
+fn check_launcher_fields(value: &serde_json::Value) {
+    if value["x-relift-launcher"] == "settings" {
+        assert!(!value["title"].as_str().unwrap().trim().is_empty());
+        let help = value["x-relift-help"].as_str().unwrap();
+        assert!(!help.trim().is_empty() && !help.contains(['\r', '\n']));
+        match value["type"].as_str() {
+            Some("boolean") => assert!(value["default"].is_boolean()),
+            Some("string") => {
+                let choices = value["enum"].as_array().unwrap();
+                assert!(choices.iter().all(serde_json::Value::is_string));
+                assert!(choices.contains(&value["default"]));
+                assert_eq!(
+                    choices.len(),
+                    value["x-relift-labels"].as_array().unwrap().len()
+                );
+            }
+            _ => panic!("unknown launcher control: {value}"),
+        }
+    }
+    if let Some(fields) = value.as_object() {
+        fields.values().for_each(check_launcher_fields);
+    }
+}
+
+#[test]
+fn settings_json_describes_launcher_build_controls() {
+    use serde_json::json;
+    use std::env::consts::{ARCH, OS};
+
+    let out = relift(&["settings", "--json"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let schema: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let targets = schema["x-relift-targets"]
+        .as_array()
+        .expect("build targets");
+    let os = match OS {
+        "linux" => "Linux",
+        "windows" => "Windows",
+        "macos" => "macOS",
+        other => other,
+    };
+    let arch = match ARCH {
+        "x86_64" => "x86-64",
+        "aarch64" => "ARM64",
+        other => other,
+    };
+    assert_eq!(targets[0], json!({"id":"host", "os":os, "arch":arch}));
+    let mut ids = std::collections::HashSet::new();
+    for target in targets {
+        let id = target["id"].as_str().unwrap();
+        assert!(ids.insert(id), "duplicate target {id}");
+        relift::cross::target(id).expect("a valid --target");
+        for key in ["os", "arch"] {
+            assert!(!target[key].as_str().unwrap().trim().is_empty());
+        }
+    }
+    assert!(ids.contains("android-arm64") && ids.contains("android-x64"));
+    for id in ["ios-arm64", "ios-sim-arm64"] {
+        assert_eq!(ids.contains(id), OS == "macos");
+    }
+
+    let types = schema["x-relift-build-types"].as_object().unwrap();
+    assert_eq!(
+        types["gb"],
+        json!({
+            "title":"Build type", "type":"string", "default":"release",
+            "enum":["release", "dev"], "x-relift-labels":["Release", "Development"],
+            "x-relift-help":"Development favors shorter builds.", "x-relift-launcher":"settings"
+        })
+    );
+    assert_eq!(types["gbc"], types["gb"]);
+    for guest in relift::guests::GUESTS {
+        assert_eq!(
+            types.contains_key(guest.key),
+            guest.dev_build && guest.input.contains("cartridge"),
+            "{}",
+            guest.key
+        );
+    }
+    assert!(!types.contains_key("switch") && !types.contains_key("switch2"));
+    check_launcher_fields(&schema);
+    let props = &schema["properties"];
+    for key in [
+        "jobs",
+        "cache-dir",
+        "color",
+        "runtime-dir",
+        "cpu",
+        "shader-math",
+    ] {
+        assert!(props[key].is_object());
+        assert_ne!(props[key]["x-relift-launcher"], "settings", "{key}");
+    }
+    assert!(props["package"]["properties"]["appimage"].is_object());
+    for group in ["package", "toolchain"] {
+        for (key, field) in props[group]["properties"].as_object().unwrap() {
+            assert_ne!(field["x-relift-launcher"], "settings", "{group}.{key}");
+        }
+    }
+}
+
+#[test]
+fn settings_json_describes_every_setting_with_its_default() {
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("relift-settings-json");
+    std::fs::create_dir_all(&dir).expect("the scratch dir is creatable");
+    let out = relift_proc::command(env!("CARGO_BIN_EXE_relift"))
+        .args(["settings", "--json"])
+        .current_dir(&dir)
+        .output()
+        .expect("the relift binary runs");
+    assert!(out.status.success(), "{}", stderr(&out));
+    let doc = String::from_utf8(out.stdout).expect("the schema is UTF-8");
+    assert!(
+        doc.starts_with('{') && doc.trim_end().ends_with('}'),
+        "{doc}"
+    );
+    for key in [
+        "\"properties\"",
+        "\"toolchain\"",
+        "\"emit\"",
+        "\"package\"",
+        "\"default\"",
+    ] {
+        assert!(doc.contains(key), "{key} missing from {doc}");
+    }
+}
+
 #[test]
 fn the_example_config_loads() {
     let example =
