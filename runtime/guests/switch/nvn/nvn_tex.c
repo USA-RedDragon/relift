@@ -810,6 +810,8 @@ uint64_t nvnh_nvnSamplerFinalize(rl_ctx *c, uint8_t *mem)
     return nvn_ret(c);
 }
 
+static void discard_table(bool sampler, uint64_t pool);
+
 static uint64_t pool_init(rl_ctx *c, uint32_t kind)
 {
     nvn_desc_pool *p = (nvn_desc_pool *)nvn_obj_new(c->x[0], kind, sizeof *p);
@@ -849,6 +851,7 @@ uint64_t nvnh_nvnSamplerPoolInitialize(rl_ctx *c, uint8_t *mem)
 uint64_t nvnh_nvnTexturePoolFinalize(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
+    discard_table(false, c->x[0]);
     nvn_obj_free(nvn_obj_get(c->x[0], NVN_TEXTURE_POOL));
     return nvn_ret(c);
 }
@@ -857,6 +860,7 @@ uint64_t nvnh_nvnTexturePoolFinalize(rl_ctx *c, uint8_t *mem)
 uint64_t nvnh_nvnSamplerPoolFinalize(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
+    discard_table(true, c->x[0]);
     nvn_obj_free(nvn_obj_get(c->x[0], NVN_SAMPLER_POOL));
     return nvn_ret(c);
 }
@@ -928,18 +932,46 @@ uint64_t nvnh_nvnSamplerPoolGetMemoryOffset(rl_ctx *c, uint8_t *mem)
     return pool_field(c, NVN_SAMPLER_POOL, true);
 }
 
-/** @brief Registrations by descriptor id (relift keeps one table for all texture pools and one for all sampler pools). */
-static struct {
-    uint64_t *tex, *sampler;
+/** @brief One descriptor table per guest pool. A handle's two indices select independent tables. */
+typedef struct descriptor_table {
+    struct descriptor_table *next;
+    uint64_t pool;
+    uint64_t *tex;
+    struct sampler_slot {
+        bool present;
+        uint8_t bytes[128];
+    } *sampler;
     uint8_t (*view)[17];
     bool *image;
-    /** @brief The texture's description as it was when the id was registered (has_desc). */
     nvn_tex_desc *desc;
     bool *has_desc;
     uint32_t ntex, nsampler;
-    /** @brief Ids registered since the replay last took them (texture, sampler), one entry per registration. */
-    uint32_t *pending[2], npending[2], cappending[2];
+} descriptor_table;
+
+static descriptor_table *tables[2];
+static uint64_t selected[2];
+static struct {
+    /* A switch can dirty the same slot repeatedly before the next bindless draw. */
+    uint64_t textures[1u << 14], samplers[1u << 6];
+    uint32_t first[2], end[2];
 } reg;
+
+/** @brief Called under reg_lock. Registration can precede the first selection of a pool. */
+static descriptor_table *table_for(bool sampler, uint64_t pool, bool create)
+{
+    for (descriptor_table *p = tables[sampler]; p; p = p->next)
+        if (p->pool == pool)
+            return p;
+    if (!create)
+        return NULL;
+    descriptor_table *p = calloc(1, sizeof *p);
+    if (p) {
+        p->pool = pool;
+        p->next = tables[sampler];
+        tables[sampler] = p;
+    }
+    return p;
+}
 
 static void *grow(void *a, size_t elem, uint32_t old, uint32_t cap)
 {
@@ -957,56 +989,113 @@ static uint32_t cap_for(uint32_t have, uint32_t want)
     return cap;
 }
 
-static bool tex_room(uint32_t id)
+static bool tex_room(descriptor_table *table, uint32_t id)
 {
-    if (id < reg.ntex)
+    if (id < table->ntex)
         return true;
-    uint32_t cap = cap_for(reg.ntex, id + 1);
-    uint64_t *t = grow(reg.tex, sizeof *t, reg.ntex, cap);
+    uint32_t cap = cap_for(table->ntex, id + 1);
+    uint64_t *t = grow(table->tex, sizeof *t, table->ntex, cap);
     if (t)
-        reg.tex = t;
-    uint8_t (*v)[17] = grow(reg.view, sizeof *v, reg.ntex, cap);
+        table->tex = t;
+    uint8_t (*v)[17] = grow(table->view, sizeof *v, table->ntex, cap);
     if (v)
-        reg.view = v;
-    bool *im = grow(reg.image, sizeof *im, reg.ntex, cap);
+        table->view = v;
+    bool *im = grow(table->image, sizeof *im, table->ntex, cap);
     if (im)
-        reg.image = im;
-    nvn_tex_desc *dd = grow(reg.desc, sizeof *dd, reg.ntex, cap);
+        table->image = im;
+    nvn_tex_desc *dd = grow(table->desc, sizeof *dd, table->ntex, cap);
     if (dd)
-        reg.desc = dd;
-    bool *hd = grow(reg.has_desc, sizeof *hd, reg.ntex, cap);
+        table->desc = dd;
+    bool *hd = grow(table->has_desc, sizeof *hd, table->ntex, cap);
     if (hd)
-        reg.has_desc = hd;
+        table->has_desc = hd;
     if (!t || !v || !im || !dd || !hd)
         return false;
-    reg.ntex = cap;
+    table->ntex = cap;
     return true;
 }
 
 static pthread_mutex_t reg_lock = PTHREAD_MUTEX_INITIALIZER;
 
-/** @brief Notes that id was registered, for nvn_tex_pending; the registry lock is held. Out of memory drops the note. */
-static void note_pending(int kind, uint32_t id)
+/** @brief Mark a physical slot for refresh on the next register-handle draw. Held under reg_lock. */
+static void note_pending(bool sampler, uint32_t id)
 {
-    if (reg.npending[kind] == reg.cappending[kind]) {
-        uint32_t cap = reg.cappending[kind] ? 2 * reg.cappending[kind] : 1024;
-        uint32_t *p = realloc(reg.pending[kind], cap * sizeof *p);
-        if (!p)
-            return;
-        reg.pending[kind] = p;
-        reg.cappending[kind] = cap;
+    uint32_t word = id >> 6;
+    (sampler ? reg.samplers : reg.textures)[word] |= 1ull << (id & 63);
+    if (word < reg.first[sampler])
+        reg.first[sampler] = word;
+    if (word >= reg.end[sampler])
+        reg.end[sampler] = word + 1;
+}
+
+static void dirty_table(bool sampler, descriptor_table *p)
+{
+    if (!p)
+        return;
+    for (uint32_t i = 0; i < (sampler ? p->nsampler : p->ntex); i++)
+        if (sampler ? p->sampler[i].present : p->tex[i] != 0)
+            note_pending(sampler, i);
+}
+
+void nvn_texset_select_pools(uint64_t texture_pool, uint64_t sampler_pool)
+{
+    /* Only replay selects tables. Registration reads the selection under the lock. */
+    if (selected[0] == texture_pool && selected[1] == sampler_pool)
+        return;
+    pthread_mutex_lock(&reg_lock);
+    for (unsigned k = 0; k < 2; k++) {
+        uint64_t pool = k ? sampler_pool : texture_pool;
+        if (pool == selected[k])
+            continue;
+        /* Also clear slots present only in the previous pool. */
+        dirty_table(k, table_for(k, selected[k], false));
+        selected[k] = pool;
+        dirty_table(k, table_for(k, pool, false));
     }
-    reg.pending[kind][reg.npending[kind]++] = id;
+    nvn_valid_touch();
+    nvn_texset_touch_rare();
+    pthread_mutex_unlock(&reg_lock);
+}
+
+static void discard_table(bool sampler, uint64_t pool)
+{
+    pthread_mutex_lock(&reg_lock);
+    descriptor_table **link = &tables[sampler];
+    while (*link && (*link)->pool != pool)
+        link = &(*link)->next;
+    descriptor_table *p = *link;
+    if (p) {
+        if (pool == selected[sampler]) {
+            dirty_table(sampler, p);
+            nvn_valid_touch();
+            nvn_texset_touch_rare();
+        }
+        *link = p->next;
+        free(p->tex);
+        free(p->sampler);
+        free(p->view);
+        free(p->image);
+        free(p->desc);
+        free(p->has_desc);
+        free(p);
+    }
+    pthread_mutex_unlock(&reg_lock);
 }
 
 uint32_t nvn_tex_pending(bool sampler, uint32_t *ids, uint32_t max)
 {
-    int kind = sampler;
     pthread_mutex_lock(&reg_lock);
-    uint32_t n = reg.npending[kind] < max ? reg.npending[kind] : max;
-    memcpy(ids, reg.pending[kind], n * sizeof *ids);
-    memmove(reg.pending[kind], reg.pending[kind] + n, (reg.npending[kind] - n) * sizeof *ids);
-    reg.npending[kind] -= n;
+    uint64_t *bits = sampler ? reg.samplers : reg.textures;
+    uint32_t n = 0, i = reg.first[sampler];
+    while (i < reg.end[sampler] && n < max) {
+        if (!bits[i]) {
+            i++;
+            continue;
+        }
+        ids[n++] = 64 * i + (uint32_t)__builtin_ctzll(bits[i]);
+        bits[i] &= bits[i] - 1;
+    }
+    reg.first[sampler] = i;
     pthread_mutex_unlock(&reg_lock);
     return n;
 }
@@ -1014,9 +1103,7 @@ uint32_t nvn_tex_pending(bool sampler, uint32_t *ids, uint32_t max)
 bool nvn_tex_is_pending(uint32_t id)
 {
     pthread_mutex_lock(&reg_lock);
-    bool got = false;
-    for (uint32_t i = 0; i < reg.npending[0] && !got; i++)
-        got = reg.pending[0][i] == id;
+    bool got = id < (1u << 20) && (reg.textures[id >> 6] & (1ull << (id & 63)));
     pthread_mutex_unlock(&reg_lock);
     return got;
 }
@@ -1030,9 +1117,10 @@ void nvn_tex_snapshot_force(int on) { snap_on = on; }
 bool nvn_tex_registered_desc(uint32_t id, nvn_tex_desc *out)
 {
     pthread_mutex_lock(&reg_lock);
-    bool got = id < reg.ntex && reg.tex[id] && reg.has_desc[id];
+    descriptor_table *table = table_for(false, selected[0], false);
+    bool got = table && id < table->ntex && table->tex[id] && table->has_desc[id];
     if (got)
-        *out = reg.desc[id];
+        *out = table->desc[id];
     pthread_mutex_unlock(&reg_lock);
     return got;
 }
@@ -1041,7 +1129,7 @@ bool nvn_tex_registered_desc(uint32_t id, nvn_tex_desc *out)
 typedef struct reg_job {
     uint32_t id;
     bool image, has_snap;
-    uint64_t tex;
+    uint64_t pool, tex;
     uint8_t view[17];
     nvn_tex_desc snap;
 } reg_job;
@@ -1075,27 +1163,29 @@ static bool reg_apply(const reg_job *j)
 {
     uint32_t id = j->id;
     pthread_mutex_lock(&reg_lock);
-    if (!tex_room(id)) {
+    descriptor_table *table = table_for(false, j->pool, true);
+    if (!table || id >= (1u << 20) || !tex_room(table, id)) {
         pthread_mutex_unlock(&reg_lock);
         return false;
     }
     /* the same texture object, view and kind registered again changes nothing a kept check read (RELIFT_NVN_GEN_CUTS) */
-    bool same = reg.tex[id] == j->tex && reg.image[id] == j->image && !memcmp(reg.view[id], j->view, sizeof j->view);
+    bool same = table->tex[id] == j->tex && table->image[id] == j->image && !memcmp(table->view[id], j->view, sizeof j->view);
     if (same)
         nvn_valid_causes[5]++;
     if (!same || !nvn_gen_cuts_on())
         nvn_valid_touch_by(0);
-    bool same_snap = same && reg.has_desc[id] == j->has_snap &&
-                     (!j->has_snap || !memcmp(&reg.desc[id], &j->snap, sizeof j->snap));
-    reg.tex[id] = j->tex;
-    memcpy(reg.view[id], j->view, sizeof j->view);
-    reg.image[id] = j->image;
-    reg.has_desc[id] = j->has_snap;
+    bool same_snap = same && table->has_desc[id] == j->has_snap &&
+                     (!j->has_snap || !memcmp(&table->desc[id], &j->snap, sizeof j->snap));
+    table->tex[id] = j->tex;
+    memcpy(table->view[id], j->view, sizeof j->view);
+    table->image[id] = j->image;
+    table->has_desc[id] = j->has_snap;
     if (j->has_snap)
-        reg.desc[id] = j->snap;
+        table->desc[id] = j->snap;
     if (!same_snap)
         reg_serial_bump(id);
-    note_pending(0, id);
+    if (selected[0] == j->pool)
+        note_pending(0, id);
     pthread_mutex_unlock(&reg_lock);
     return true;
 }
@@ -1123,26 +1213,28 @@ uint32_t *nvn_tex_ids_in(uint64_t lo, uint64_t hi, uint32_t *n)
     if (!ids)
         return NULL;
     pthread_mutex_lock(&reg_lock);
-    for (uint32_t id = 0; id < reg.ntex; id++) {
-        if (!reg.tex[id])
-            continue;
-        nvn_tex_desc d;
-        bool in = reg.has_desc[id] ? tex_overlaps(&reg.desc[id], lo, hi)
-                                   : !nvn_texture_desc(reg.tex[id], &d) || tex_overlaps(&d, lo, hi);
-        if (!in)
-            continue;
-        if (k == cap) {
-            uint32_t *nv = realloc(ids, 2 * cap * sizeof *ids);
-            if (!nv) {
-                pthread_mutex_unlock(&reg_lock);
-                free(ids);
-                return NULL;
+    /* The span walk can resume any queue, so include every pool that can name the id. */
+    for (descriptor_table *table = tables[0]; table; table = table->next)
+        for (uint32_t id = 0; id < table->ntex; id++) {
+            if (!table->tex[id])
+                continue;
+            nvn_tex_desc d;
+            bool in = table->has_desc[id] ? tex_overlaps(&table->desc[id], lo, hi)
+                                       : !nvn_texture_desc(table->tex[id], &d) || tex_overlaps(&d, lo, hi);
+            if (!in)
+                continue;
+            if (k == cap) {
+                uint32_t *nv = realloc(ids, 2 * cap * sizeof *ids);
+                if (!nv) {
+                    pthread_mutex_unlock(&reg_lock);
+                    free(ids);
+                    return NULL;
+                }
+                ids = nv;
+                cap *= 2;
             }
-            ids = nv;
-            cap *= 2;
+            ids[k++] = id;
         }
-        ids[k++] = id;
-    }
     pthread_mutex_unlock(&reg_lock);
     *n = k;
     return ids;
@@ -1186,7 +1278,7 @@ static bool reg_queued_on(void)
  */
 static uint64_t register_texture(rl_ctx *c, uint8_t *mem, bool image)
 {
-    reg_job j = { .id = (uint32_t)c->x[1], .image = image, .tex = c->x[2] };
+    reg_job j = { .pool = c->x[0], .id = (uint32_t)c->x[1], .image = image, .tex = c->x[2] };
     /* the console's register copies the texture's descriptor into the pool entry: a later finalize or initialize of
      * the NVNtexture leaves what the id samples alone */
     j.has_snap = nvn_texture_desc(c->x[2], &j.snap);
@@ -1224,11 +1316,12 @@ uint64_t nvn_tex_registered(uint32_t id, uint8_t view[16], bool *has_view, bool 
 {
     nvn_lookups[3]++;
     pthread_mutex_lock(&reg_lock);
-    uint64_t t = id < reg.ntex ? reg.tex[id] : 0;
+    descriptor_table *table = table_for(false, selected[0], false);
+    uint64_t t = table && id < table->ntex ? table->tex[id] : 0;
     if (t) {
-        memcpy(view, reg.view[id], 16);
-        *has_view = reg.view[id][16] != 0;
-        *image = reg.image[id];
+        memcpy(view, table->view[id], 16);
+        *has_view = table->view[id][16] != 0;
+        *image = table->image[id];
     }
     pthread_mutex_unlock(&reg_lock);
     return t;
@@ -1237,14 +1330,12 @@ uint64_t nvn_tex_registered(uint32_t id, uint8_t view[16], bool *has_view, bool 
 bool nvn_sampler_registered(uint32_t id, uint8_t out[128])
 {
     pthread_mutex_lock(&reg_lock);
-    uint64_t s = id < reg.nsampler ? reg.sampler[id] : 0;
+    descriptor_table *table = table_for(true, selected[1], false);
+    bool found = table && id < table->nsampler && table->sampler[id].present;
+    if (found)
+        memcpy(out, table->sampler[id].bytes, 128);
     pthread_mutex_unlock(&reg_lock);
-    nvn_sampler *o = s ? (nvn_sampler *)nvn_obj_acquire(s, NVN_SAMPLER) : NULL;
-    if (!o)
-        return false;
-    memcpy(out, o->builder_copy, 128);
-    nvn_obj_release(&o->o);
-    return true;
+    return found;
 }
 
 /** @brief nvnTexturePoolRegisterTexture(const NVNtexturePool *, int id, const NVNtexture *, const NVNtextureView *). */
@@ -1259,27 +1350,44 @@ uint64_t nvnh_nvnTexturePoolRegisterImage(rl_ctx *c, uint8_t *mem)
     return register_texture(c, mem, true);
 }
 
+uint64_t nvn_register_sampler(rl_ctx *c, const uint8_t builder[128])
+{
+    uint32_t id = (uint32_t)c->x[1];
+    pthread_mutex_lock(&reg_lock);
+    descriptor_table *table = table_for(true, c->x[0], true);
+    if (table && id >= table->nsampler && id < (1u << 12)) {
+        uint32_t cap = cap_for(table->nsampler, id + 1);
+        struct sampler_slot *sm = grow(table->sampler, sizeof *sm, table->nsampler, cap);
+        if (sm) {
+            table->sampler = sm;
+            table->nsampler = cap;
+        }
+    }
+    if (!table || id >= table->nsampler) {
+        pthread_mutex_unlock(&reg_lock);
+        return (uint64_t)rl_guest_fatal(c, "nvn", "cannot register sampler %u", id);
+    }
+    table->sampler[id].present = builder != NULL;
+    if (builder)
+        memcpy(table->sampler[id].bytes, builder, 128);
+    nvn_valid_touch_by(1);
+    if (selected[1] == c->x[0])
+        note_pending(1, id);
+    pthread_mutex_unlock(&reg_lock);
+    return nvn_ret(c);
+}
+
 /** @brief nvnSamplerPoolRegisterSampler(const NVNsamplerPool *, int id, const NVNsampler *). */
 uint64_t nvnh_nvnSamplerPoolRegisterSampler(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
-    uint32_t id = (uint32_t)c->x[1];
-    pthread_mutex_lock(&reg_lock);
-    if (id >= reg.nsampler) {
-        uint32_t cap = cap_for(reg.nsampler, id + 1);
-        uint64_t *sm = grow(reg.sampler, sizeof *sm, reg.nsampler, cap);
-        if (!sm) {
-            pthread_mutex_unlock(&reg_lock);
-            return (uint64_t)rl_guest_fatal(c, "nvn", "out of memory registering sampler %u", id);
-        }
-        reg.sampler = sm;
-        reg.nsampler = cap;
+    nvn_sampler *o = (nvn_sampler *)nvn_obj_acquire(c->x[2], NVN_SAMPLER);
+    uint8_t bytes[128];
+    if (o) {
+        memcpy(bytes, o->builder_copy, sizeof bytes);
+        nvn_obj_release(&o->o);
     }
-    reg.sampler[id] = c->x[2];
-    nvn_valid_touch_by(1);
-    note_pending(1, id);
-    pthread_mutex_unlock(&reg_lock);
-    return nvn_ret(c);
+    return nvn_register_sampler(c, o ? bytes : NULL);
 }
 
 /** @brief The first level and layer a texture view selects (0 and 0 for no view), read through the driver's getters. */

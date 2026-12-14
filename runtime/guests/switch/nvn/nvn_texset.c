@@ -2231,9 +2231,7 @@ static int sync_registered_body(replay *r, const uint32_t *named, uint32_t nname
             uint8_t view[17];
             bool has_view, image;
             uint64_t tex = nvn_tex_registered(ids[i], view, &has_view, &image);
-            if (!tex)
-                continue;
-            if (!pool_live(ids[i], tex)) {
+            if (!tex || !pool_live(ids[i], tex)) {
                 int rc = stale_slot(r, ids[i]);
                 if (rc != RL_OK)
                     return rc;

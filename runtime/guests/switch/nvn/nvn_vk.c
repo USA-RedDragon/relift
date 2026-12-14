@@ -11460,6 +11460,14 @@ static void game_barrier_note(uint32_t bits, bool pass, bool cs)
 
 static int run_one(replay *r, const nvn_cmd *e)
 {
+    /* The scheduler can resume another queue between any two commands. */
+    if (e->op == NVN_CMD_SET_TEXTURE_POOL)
+        r->st->texture_pool = e->x[1];
+    if (e->op == NVN_CMD_SET_SAMPLER_POOL)
+        r->st->sampler_pool = e->x[1];
+    nvn_texset_select_pools(r->st->texture_pool, r->st->sampler_pool);
+    if (e->op == NVN_CMD_SET_TEXTURE_POOL || e->op == NVN_CMD_SET_SAMPLER_POOL)
+        return RL_OK;
     if (nvn_gpuprof_on() && e->op < NVN_CMD_COUNT) {
         /* Whether the op's name marks a GPU profile label, worked out once per op (1 no, 2 yes). */
         static uint8_t labelled[NVN_CMD_COUNT];
@@ -11545,8 +11553,6 @@ static int run_one(replay *r, const nvn_cmd *e)
     case NVN_CMD_RESTORE_ZCULL_DATA:
     case NVN_CMD_WAIT_SYNC:
     case NVN_CMD_SET_SHADER_SCRATCH_MEMORY:
-    case NVN_CMD_SET_TEXTURE_POOL:
-    case NVN_CMD_SET_SAMPLER_POOL:
     case NVN_CMD_SET_TILED_CACHE_ACTION:
     case NVN_CMD_SET_TILED_CACHE_TILE_SIZE:
         return nvn_stats_mark(NVN_STATS_IGNORED);

@@ -358,6 +358,63 @@ static void run_read_handle(uint32_t handle, uint32_t out[2])
     VK(vkDestroyDescriptorSetLayout)(g.dev, out_layout, NULL);
 }
 
+/** @brief Submit one pool change; a queue keeps the other half of the handle namespace. */
+static void select_pool(rl_ctx *c, uint8_t *mem, uint64_t queue, uint32_t op, uint64_t pool)
+{
+    nvn_cmdset *set = calloc(1, sizeof *set + sizeof(nvn_cmd));
+    CHECK(set);
+    set->refs = 1;
+    set->n = 1;
+    set->cmds[0].op = op;
+    set->cmds[0].x[1] = pool;
+    CHECK_EQ(nvn_vk_run(c, mem, queue, set), RL_OK);
+    CHECK(nvn_vk_settle());
+    CHECK_EQ(set->refs, 1);
+    free(set);
+}
+
+TEST(nvn_texset_descriptor_pools_select_colliding_ids_independently_per_queue)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    static rl_ctx c;
+    static uint8_t mem[0x10000];
+    for (unsigned i = 0; i < 2; i++) {
+        c.x[0] = 0x100 + i;
+        c.x[1] = 300;
+        c.x[2] = 0x500 + i;
+        nvnh_nvnTexturePoolRegisterTexture(&c, mem);
+        /* SamplerInitialize publishes the builder copy after the guest driver's call. */
+        struct { nvn_obj o; uint64_t bytes[16]; } *s = (void *)nvn_obj_new(0x600 + i, NVN_SAMPLER, sizeof *s);
+        CHECK(s);
+        s->bytes[0] = 10 + i;
+        CHECK(nvn_obj_publish(&s->o));
+        c.x[0] = 0x200 + i;
+        c.x[1] = 7;
+        c.x[2] = 0x600 + i;
+        nvnh_nvnSamplerPoolRegisterSampler(&c, mem);
+    }
+    for (unsigned i = 0; i < 2; i++) {
+        select_pool(&c, mem, i, NVN_CMD_SET_TEXTURE_POOL, 0x100 + i);
+        select_pool(&c, mem, i, NVN_CMD_SET_SAMPLER_POOL, 0x200 + i);
+    }
+    for (unsigned i = 0; i < 2; i++) {
+        for (unsigned j = 0; j < 4; j++) {
+            unsigned t = i ^ (j == 0), sm = i ^ (j == 2);
+            if (j < 2)
+                select_pool(&c, mem, i, NVN_CMD_SET_TEXTURE_POOL, 0x100 + t);
+            else
+                select_pool(&c, mem, i, NVN_CMD_SET_SAMPLER_POOL, 0x200 + sm);
+            uint8_t view[16], builder[128];
+            bool has_view, image;
+            CHECK_EQ(nvn_tex_registered(300, view, &has_view, &image), 0x500 + t);
+            CHECK(nvn_sampler_registered(7, builder));
+            CHECK_EQ(builder[0], 10 + sm);
+        }
+    }
+}
+
 TEST(nvn_texset_a_handle_read_out_of_memory_samples_the_texture_registered_under_its_id)
 {
     nvn_probes probes;
