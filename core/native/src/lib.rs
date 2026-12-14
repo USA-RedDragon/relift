@@ -301,10 +301,10 @@ impl Report {
 
 /// A C array of `data` padded with zeros to whole [`ISLAND_PAGE`]s and aligned to one, so the runtime can map its
 /// file pages straight to the guest address (the zeros keep the rest of the last guest page as the console has it).
-fn blob(out: &mut String, name: &str, data: &[u8]) {
+fn blob(out: &mut String, name: &str, section: &str, data: &[u8]) {
     let _ = writeln!(
         out,
-        "static const uint8_t {name}[] __attribute__((aligned({ISLAND_PAGE}))) = {{"
+        "static const uint8_t {name}[] __attribute__((RL_NATIVE_SECTION(\"{section}\") aligned({ISLAND_PAGE}))) = {{"
     );
     let mut data = data.to_vec();
     data.resize(
@@ -377,9 +377,32 @@ pub struct CTypes<'a> {
 /// module table named `table`, of the types `types` names.
 pub fn emit_c(modules: &[Module], table: &str, types: CTypes<'_>) -> String {
     let mut out = String::new();
+    // ELF: each blob gets a section of its own that is read-only and executable (the C attribute alone makes a
+    // read-only data section), so the linker puts the file pages the runtime maps at the guest address into the
+    // library's R+X load segment, 16 KiB aligned, never writable.
+    out.push_str("#if defined(__ELF__)\n#define RL_NATIVE_SECTION(name) section(name),\n");
+    for i in 0..modules.len() {
+        for kind in ["text", "island"] {
+            let _ = writeln!(
+                out,
+                "__asm__(\".pushsection .rl_native.{kind}{i},\\\"ax\\\",@progbits\\n.popsection\");"
+            );
+        }
+    }
+    out.push_str("#else\n#define RL_NATIVE_SECTION(name)\n#endif\n");
     for (i, m) in modules.iter().enumerate() {
-        blob(&mut out, &format!("native_text{i}"), &m.text);
-        blob(&mut out, &format!("native_island{i}"), &m.island);
+        blob(
+            &mut out,
+            &format!("native_text{i}"),
+            &format!(".rl_native.text{i}"),
+            &m.text,
+        );
+        blob(
+            &mut out,
+            &format!("native_island{i}"),
+            &format!(".rl_native.island{i}"),
+            &m.island,
+        );
         let _ = writeln!(out, "static const {} native_sites{i}[] = {{", types.site);
         for s in &m.layout.sites {
             let _ = writeln!(
@@ -515,10 +538,12 @@ mod tests {
             },
         );
         assert!(
-            c.contains("static const uint8_t native_text0[] __attribute__((aligned(16384))) = {\n1, 2, 3, 4, 0, 0,"),
+            c.contains(
+                "static const uint8_t native_text0[] __attribute__((RL_NATIVE_SECTION(\".rl_native.text0\") aligned(16384))) = {\n1, 2, 3, 4, 0, 0,"
+            ),
             "{c}"
         );
-        let text = &c[..c.find("};").unwrap()];
+        let text = &c[c.find("native_text0[]").unwrap()..c.find("};").unwrap()];
         assert_eq!(text.matches(',').count() + 1, 0x4000);
         assert!(
             c.contains("    { 6u, 0x0u, UINT64_C(0x4000), UINT64_C(0x4004) },"),
@@ -529,6 +554,52 @@ mod tests {
             "{c}"
         );
         assert!(c.contains("const module_t native_modules[] = {\n    { native_text0, native_island0, UINT64_C(0x4000), UINT64_C(0x4000), UINT64_C(0x8000), UINT64_C(0x4000), UINT64_C(0x0), native_sites0, 1u },\n};"), "{c}");
+    }
+
+    #[test]
+    fn emit_c_puts_each_blob_in_an_executable_library_section_on_elf() {
+        let m = Module {
+            text: vec![1, 2, 3, 4],
+            island: vec![0; 4],
+            layout: Layout {
+                island_off: 0x4000,
+                code_size: 0x4000,
+                size: 0x8000,
+                slots_off: 0x4000,
+                exit_off: 0,
+                sites: Vec::new(),
+            },
+            report: Report::default(),
+        };
+        let c = emit_c(
+            &[m.clone(), m],
+            "native_modules",
+            CTypes {
+                site: "site_t",
+                module: "module_t",
+            },
+        );
+        // The section is declared read-only + executable before the arrays use it, ELF only.
+        for (kind, i) in [("text", 0), ("island", 0), ("text", 1), ("island", 1)] {
+            let decl = format!(
+                "__asm__(\".pushsection .rl_native.{kind}{i},\\\"ax\\\",@progbits\\n.popsection\");"
+            );
+            let at = c.find(&decl).unwrap_or_else(|| panic!("no {decl}\n{c}"));
+            assert!(c.starts_with("#if defined(__ELF__)\n"), "{c}");
+            assert!(at < c.find("#else\n").unwrap(), "{c}");
+            assert!(at < c.find("native_text0[]").unwrap(), "{c}");
+            let arr = format!(
+                "native_{kind}{i}[] __attribute__((RL_NATIVE_SECTION(\".rl_native.{kind}{i}\") aligned(16384)))"
+            );
+            assert!(c.contains(&arr), "no {arr}\n{c}");
+        }
+        // Off ELF the macro is empty (Mach-O names its sections segment,section).
+        assert!(
+            c.contains("#else\n#define RL_NATIVE_SECTION(name)\n#endif\n"),
+            "{c}"
+        );
+        // No other section: sites and the table stay in ordinary read-only data.
+        assert_eq!(c.matches("RL_NATIVE_SECTION(\"").count(), 4, "{c}");
     }
 
     #[test]
