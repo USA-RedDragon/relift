@@ -186,6 +186,9 @@ bool rl_present_shown(rl_present *p, rl_present_rect *at, uint32_t *frame_w, uin
 rl_present *rl_window_presenter(rl_window *w);
 /** @brief The offscreen window backend (offscreen.c), which `video=offscreen` brings up. */
 const rl_window_backend *rl_offscreen_backend(void);
+
+/** @brief Most recent virtual display refresh with a picture (monotonic ns). */
+int64_t rl_offscreen_flip_ns(void);
 /** @brief Gives a slot back that was not filled. */
 void rl_present_slot_abort(rl_present *p, const rl_present_slot *s);
 

@@ -29,6 +29,19 @@ enum { RL_FG_OFF, RL_FG_AUTO, RL_FG_CHOICES = 9 };
 /** @brief Game frames further apart than this (a load, a hitch) get no made frames. */
 #define RL_FG_HITCH_NS 100000000ll
 
+/** @brief Host clock: variable refresh is ready-driven (0); fixed displays sample on vblanks. */
+int64_t rl_fg_display_period(int64_t frame, int64_t refresh, uint32_t shown, bool variable);
+
+/** @brief Evidence for variable refresh: a shown interval follows a non-vblank submission interval. */
+bool rl_fg_tracks_ready(int64_t queued, int64_t shown, int64_t refresh);
+
+/** @brief Time per output on a fixed-refresh display, zero for an unknown rate. */
+int64_t rl_fg_period(int64_t frame, int64_t refresh, uint32_t shown);
+
+/** @brief Sample (now-gap, now] at a constant period, carrying the next sample across game frames.
+ * Returns sample times on the source timeline and their fractional positions between the two inputs. */
+uint32_t rl_fg_grid(int64_t *next, int64_t now, int64_t gap, int64_t period, int64_t *due, float *phase);
+
 /**
  * @brief How many frames a set shows for one game frame (its made frames plus the game's): the choice's count for
  * 2x to 8x; for auto, one for each refresh (refresh_ns, 0 for 60 Hz) the game frame (frame_ns, its smoothed time)
@@ -77,12 +90,12 @@ typedef struct rl_fg_frame {
 
 /**
  * @brief Records into cmd (device's, the presenter's, after its fence) the made frames k = 0..made-1 at times
- * (k + 1) / (made + 1) between prev and cur from field number field (cur's). out[k] receives each made image, of cur's
+ * phase[k] (NULL: (k + 1) / (made + 1)) between prev and cur using cur's field. out[k] receives each image, of cur's
  * format and size, in TRANSFER_SRC_OPTIMAL; prev and cur end where they started. False when nothing was recorded (the
  * field is gone or for a camera cut, another device, sizes that do not match, no memory): show the game's frame alone.
  */
 bool rl_fg_make(const rl_post_device *device, uint64_t cmd, uint64_t field, const rl_fg_frame *prev,
-                const rl_fg_frame *cur, uint32_t made, uint64_t out[RL_FG_MADE_MAX]);
+                const rl_fg_frame *cur, uint32_t made, const float *phase, uint64_t out[RL_FG_MADE_MAX]);
 
 /**
  * @brief Notes a present for the stats line: made (true) or the game's, when it was due and when it was queued

@@ -1143,7 +1143,7 @@ static bool fg_one(const uint32_t *prev, const uint32_t *cur, const float *mv, c
     rl_post_device dev_fg = device();
     begin();
     bool made = field != before &&
-                rl_fg_make(&dev_fg, (uint64_t)(uintptr_t)T.cb, field, &fp, &fc, 1, out);
+                rl_fg_make(&dev_fg, (uint64_t)(uintptr_t)T.cb, field, &fp, &fc, 1, NULL, out);
     submit();
     if (made)
         read_src((VkImage)(uintptr_t)out[0], w, h, got);
@@ -1263,7 +1263,7 @@ TEST(framegen_optical_flow_makes_a_pan_halfway_without_motion_vectors)
     uint64_t out[RL_FG_MADE_MAX] = { 0 };
     rl_post_device dev_fg = device();
     begin();
-    bool made = rl_fg_make(&dev_fg, (uint64_t)(uintptr_t)T.cb, RL_FG_FLOW, &fp, &fc, 1, out);
+    bool made = rl_fg_make(&dev_fg, (uint64_t)(uintptr_t)T.cb, RL_FG_FLOW, &fp, &fc, 1, NULL, out);
     submit();
     CHECK(made);
     int off = 0, n = 0;
@@ -1303,7 +1303,7 @@ static bool fg_flow_one(const uint32_t *prev, const uint32_t *cur, uint32_t w, u
     uint64_t out[RL_FG_MADE_MAX] = { 0 };
     rl_post_device dev_fg = device();
     begin();
-    bool made = rl_fg_make(&dev_fg, (uint64_t)(uintptr_t)T.cb, RL_FG_FLOW, &fp, &fc, 1, out);
+    bool made = rl_fg_make(&dev_fg, (uint64_t)(uintptr_t)T.cb, RL_FG_FLOW, &fp, &fc, 1, NULL, out);
     submit();
     *mixed = *not_cur = 0;
     if (made) {
