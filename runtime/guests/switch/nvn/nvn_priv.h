@@ -1273,6 +1273,10 @@ void nvn_vk_imports_live(uint64_t *count, uint64_t *bytes);
 bool nvn_vk_import_revalidates(void);
 /** @brief Test hook: -1 asks the driver, 0 or 1 forces nvn_vk_import_revalidates. */
 void nvn_import_revalidates_force(int on);
+/** @brief nvn_vk_import_revalidates without bringing Vulkan up (false before bring-up); safe inside bring-up. */
+bool nvn_vk_import_revalidates_now(void);
+/** @brief For tests: pool_back's view of capture replay (1 or 0; -1 asks the device). */
+void nvn_pool_replay_force(int on);
 void nvn_vk_unimport_late(nvn_import *im);
 /** @brief Frees the late imports whose batches have finished; the replay calls it as each batch begins. */
 void nvn_vk_late_drain(void);

@@ -2228,6 +2228,15 @@ TEST(nvn_guest_memory_counts_as_mirrored_whenever_the_run_may_mirror_a_pool)
     rl_settings_set("nvn.memory", "auto");
     /* RELIFT_NVN_MIGRATE=0: pools move to mirrors only with it on (their default), see below */
     nvn_pool_migrate_force(0);
+    /* a host that revalidates imports per submit (RADV) mirrors every pool from creation (pool_back) */
+    nvn_import_revalidates_force(1);
+    CHECK(nvn_pools_may_mirror(true));
+    rl_settings_set("nvn.memory", "import");
+    nvn_pool_replay_force(1);
+    CHECK(!nvn_pools_may_mirror(true));
+    nvn_pool_replay_force(-1);
+    rl_settings_set("nvn.memory", "auto");
+    nvn_import_revalidates_force(0);
     CHECK(!nvn_pools_may_mirror(true));
     CHECK(nvn_pools_may_mirror(false));
     rl_settings_set("nvn.memory", "import");
@@ -2246,6 +2255,7 @@ TEST(nvn_guest_memory_counts_as_mirrored_whenever_the_run_may_mirror_a_pool)
     bool replay = nvn_vk_address_replay();
     CHECK(nvn_pools_may_mirror(true) == replay);
     nvn_pool_migrate_force(-1);
+    nvn_import_revalidates_force(-1);
 }
 
 TEST(nvn_mirror_pools_mirrors_the_listed_pools_and_imports_the_rest)
