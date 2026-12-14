@@ -429,6 +429,54 @@ TEST(native_x18_survives_a_write_fault_on_a_write_stamped_page_and_a_wrong_expec
     g_run_hook = NULL;
 }
 
+/* rtld treats CodeStatic regions as module headers. Query from the guest's patched entry: the loader has
+ * finished mapping its island and slots, and the guest cannot exit before the queries have completed. */
+static uint64_t qm_entry(rl_ctx *c, uint8_t *mem, void *user)
+{
+    (void)c;
+    (void)mem;
+    (void)user;
+    const uint64_t info = ORIGIN + BASE + 0x2fc0;
+    const uint64_t island = ORIGIN + BASE + hooke_native[0].island_off;
+    uint32_t page = 0, ti = 0, ts = 0;
+    if (hos_query_memory(info, island, &page) == 0)
+        memcpy(&ti, (const void *)(uintptr_t)(info + 0x10), sizeof ti);
+    if (hos_query_memory(info, island + hooke_native[0].island_code_size, &page) == 0)
+        memcpy(&ts, (const void *)(uintptr_t)(info + 0x10), sizeof ts);
+    printf("INFO qm island %#x slots %#x\n", ti, ts);
+    fflush(stdout);
+    return 0;
+}
+
+TEST(svc_query_memory_reports_neither_native_island_nor_slots_as_code)
+{
+    if (!rl_arm64_native_host())
+        return;
+    static char out[1 << 16];
+    int status = 0;
+    rl_switch_module m = g_module;
+    m.image = hooke_image;
+    m.image_size = sizeof hooke_image;
+    rl_switch_program p = g_program;
+    p.modules = &m;
+    const rl_arm64_native_hook hook = {qm_entry, NULL, 0};
+    g_run_hooks = &hook;
+    g_run_nhooks = 1;
+    int rc = run_program_native(&p, hooke_native, false, 60, out, sizeof out, &status);
+    g_run_hooks = NULL;
+    g_run_nhooks = 0;
+    CHECK_EQ(rc, 0);
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+    unsigned ti = 0, ts = 0;
+    const char *at = strstr(out, "INFO qm island ");
+    CHECK(at != NULL);
+    if (!at)
+        return;
+    CHECK_EQ(sscanf(at, "INFO qm island %x slots %x", &ti, &ts), 2);
+    CHECK_EQ(ti, MS_INACCESSIBLE);
+    CHECK_EQ(ts, MS_INACCESSIBLE);
+}
+
 /* Stage 6: the Entry handler, driven through the trap entry with a synthetic site table (no guest image). */
 uint64_t rl_arm64_native_trap_site(rl_ctx *c, uint64_t ret, void *nt);
 
