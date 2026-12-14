@@ -453,6 +453,8 @@ typedef struct nvn_vkdev {
      * commands: a conditional render enable whose counters only the device knows is decided on the device.
      */
     bool cond_render;
+    /** @brief Formatless custom borders, and space for a separate integer sampler bank. */
+    bool custom_border, integer_sampler_bank;
     /** @brief bufferDeviceAddress and multiDrawIndirect are on; maxDrawIndirectCount of the device. */
     bool bda, multi_draw_indirect, draw_indirect_count;
     uint32_t max_draw_indirect;
