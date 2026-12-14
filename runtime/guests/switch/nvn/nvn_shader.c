@@ -1424,6 +1424,16 @@ uint32_t nvn_shader_count(void)
     return t ? t->n : 0;
 }
 
+bool nvn_shader_index(const char *key, uint32_t *index)
+{
+    pthread_mutex_lock(&g_lock);
+    const uint8_t *e = g_spv.head ? table_find(&g_spv, key) : NULL;
+    if (e)
+        *index = (uint32_t)((size_t)(e - (g_spv.head + TABLE_HEAD)) / g_spv.entry);
+    pthread_mutex_unlock(&g_lock);
+    return e != NULL;
+}
+
 bool nvn_shader_key_at(uint32_t i, char key[65])
 {
     nvn_xlate_wait();

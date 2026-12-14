@@ -80,7 +80,8 @@ static struct {
     uint32_t nqueue, capqueue, active;
     bool pool_started;
     bool launched, all, background;
-    uint32_t total, next, done, nrecorded, nshader, failed, started, exited;
+    uint32_t total, done, nrecorded, nshader, failed, started, exited;
+    nvn_warm_cursor cursor;
     /** @brief The table programs made after the counted items (nvn_warm_plan.extra), and whether the counted ones are done. */
     uint32_t extra;
     bool counted_done;
@@ -710,6 +711,23 @@ static bool take_set(job *j)
     return true;
 }
 
+bool nvn_warm_credit(nvn_warm_cursor *cursor, uint32_t i)
+{
+    if (!cursor->credited || i < cursor->next || i >= cursor->total || cursor->credited[i])
+        return false;
+    cursor->credited[i] = true;
+    return true;
+}
+
+uint32_t nvn_warm_next(nvn_warm_cursor *cursor)
+{
+    while (cursor->credited && cursor->next < cursor->total && cursor->credited[cursor->next])
+        cursor->next++;
+    return cursor->next++;
+}
+
+static void counted_finished(void);
+
 /** @brief Makes a program take_set gave and accounts for it. */
 static void make_set(const job *j)
 {
@@ -718,15 +736,26 @@ static void make_set(const job *j)
     W.active--;
     if (!ok)
         W.failed++;
+    /* Both pools drain registrations before the launch workers walk the table. On a cold launch that can be
+     * minutes of real compiles. Credit each successful match now, leaving failures for the usual table report. */
+    uint32_t index;
+    bool finish = false;
+    if (ok && W.cursor.credited && nvn_shader_index(j->key, &index) &&
+        nvn_warm_credit(&W.cursor, W.nrecorded + index)) {
+        W.done++;
+        rl_warmup_done(1, 0);
+        progress(false, "registered");
+        finish = W.done == W.total;
+    }
     pthread_mutex_unlock(&W.lock);
+    if (finish)
+        counted_finished();
 }
 
 /**
  * @brief Notes that a launch worker is done; the last one logs the warm-up's end and tells the pipelines module, and
  * wakes the first submit if it still waits.
  */
-static void counted_finished(void);
-
 static void launch_exit(void)
 {
     pthread_mutex_lock(&W.lock);
@@ -753,6 +782,10 @@ static void counted_finished(void)
         return;
     }
     W.counted_done = true;
+    if (W.cursor.next < W.total)
+        W.cursor.next = W.total;
+    free(W.cursor.credited);
+    W.cursor.credited = NULL;
     progress(true, "done");
     pthread_cond_broadcast(&W.cv);
     write_failed_report();
@@ -784,7 +817,7 @@ static void *launch_worker(void *arg)
             make_set(&j);
             continue;
         }
-        uint32_t i = W.next++;
+        uint32_t i = nvn_warm_next(&W.cursor);
         pthread_mutex_unlock(&W.lock);
         if (i >= W.total + W.extra) {
             launch_exit();
@@ -859,6 +892,7 @@ static void launch(void)
     nvn_warm_plan plan = nvn_warm_plan_for(mode, W.nrecorded, W.nshader);
     W.all = plan.table_counted;
     W.total = plan.total;
+    W.cursor.total = W.total;
     W.extra = plan.extra;
     W.t0 = W.last_log = rl_clock_ns();
     uint32_t total = W.total, nthreads = worker_count();
@@ -892,6 +926,10 @@ static void launch(void)
            "in the background",
            W.nrecorded, W.all ? W.nshader : 0, nthreads, W.background ? ", the game starts now" : "", W.extra);
     pthread_mutex_lock(&W.lock);
+    /* Publish only after rl_warmup_begin: the registration pool may already be running. Without the bitmap the
+     * sequential pass simply revisits every key. */
+    if (W.all && W.nshader)
+        W.cursor.credited = calloc(total, sizeof *W.cursor.credited);
     W.started = nthreads;
     pthread_mutex_unlock(&W.lock);
     uint32_t started = 0;

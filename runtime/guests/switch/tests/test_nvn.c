@@ -387,6 +387,23 @@ TEST(nvn_rt_ahead_lets_the_game_run_past_a_submit_and_waits_at_its_own_sync_wait
     nvn_async_drain();
 }
 
+TEST(nvn_warm_registered_programs_advance_the_table_before_the_queue_drains)
+{
+    bool credited[6] = { false };
+    nvn_warm_cursor c = { .total = 6, .credited = credited };
+    /* A cold launch: the workers first finish registered programs in newest-first order. */
+    CHECK(nvn_warm_credit(&c, 4));
+    CHECK(nvn_warm_credit(&c, 2));
+    CHECK(!nvn_warm_credit(&c, 4));
+    CHECK(!nvn_warm_credit(&c, 6));
+    CHECK_EQ(nvn_warm_next(&c), 0u);
+    CHECK(!nvn_warm_credit(&c, 0)); /* already in flight on a table worker */
+    CHECK(nvn_warm_credit(&c, 1));
+    CHECK_EQ(nvn_warm_next(&c), 3u);
+    CHECK_EQ(nvn_warm_next(&c), 5u);
+    CHECK_EQ(nvn_warm_next(&c), 6u);
+}
+
 TEST(nvn_warm_makes_the_rest_of_the_table_after_the_record_in_the_background)
 {
     nvn_warm_plan p = nvn_warm_plan_for(NULL, 1100, 12000);
