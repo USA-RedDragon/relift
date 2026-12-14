@@ -3,11 +3,25 @@
 //! `rl_switch_set_native` takes.
 
 use relift_cpu_arm64::native::{Host, build};
-use relift_native::{CTypes, Coverage, Report, emit_c};
+use relift_native::{CTypes, Coverage, Exec, Report, emit_c};
 use relift_switch::program::{Placed, load_size};
 
 /// The name of the module table and its length in `program_native.c`.
 pub const TABLE: &str = "rl_program_native";
+
+/// The build's `emit.exec` for a Switch program.
+///
+/// # Errors
+///
+/// Not one of `lifted`, `native`, `both`; or `native`, which would leave `program.c` naming lifted units
+/// the build did not emit (the build refuses it instead of pretending).
+pub fn exec_mode(setting: &str) -> Result<Exec, String> {
+    let e = Exec::parse(setting).map_err(|e| format!("emit.{e}"))?;
+    if e == Exec::Native {
+        return Err("emit.exec = native (no lifted C) is not built yet: program.c still calls the lifted units; use both".into());
+    }
+    Ok(e)
+}
 
 /// What the native step made.
 pub struct Native {
@@ -106,6 +120,14 @@ mod tests {
         let n = native_c(&[p], &[Coverage::new(std::iter::once(0..4))]).unwrap();
         assert_eq!(n.reports[0].1.patched_of("svc"), 0);
         assert_eq!(n.reports[0].1.uncovered, vec![(4, "svc".to_string())]);
+    }
+
+    #[test]
+    fn the_exec_setting_takes_lifted_and_both_and_refuses_native_and_junk() {
+        assert_eq!(exec_mode("lifted"), Ok(Exec::Lifted));
+        assert_eq!(exec_mode("both"), Ok(Exec::Both));
+        assert!(exec_mode("native").unwrap_err().contains("not built yet"));
+        assert!(exec_mode("jit").unwrap_err().contains("emit.exec"));
     }
 
     #[test]

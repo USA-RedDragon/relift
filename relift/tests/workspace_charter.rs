@@ -1098,6 +1098,7 @@ const CHARTERS: &[Charter] = &[
             "relift-n64",
             "relift-n64-analyze",
             "relift-n64-formats",
+            "relift-native",
             "relift-nds",
             "relift-nds-analyze",
             "relift-nds-formats",

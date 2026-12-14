@@ -158,6 +158,8 @@ struct Emitted {
     code_maps: Vec<String>,
     /// One line per module: the class of each word of its executable pages.
     total: String,
+    /// Per module, the offsets from its base of the discovered functions: what a native sweep may patch.
+    coverage: Vec<relift_native::Coverage>,
     /// Why the program makes code at run time, so the build links the run-time
     /// code engine (`relift_switch::codemem::makes_code`); `None` when it does not.
     engine: Option<String>,
@@ -387,6 +389,7 @@ fn emit_modules(
         cold_units: Vec::new(),
         code_maps: Vec::new(),
         total: String::new(),
+        coverage: Vec::new(),
         engine: None,
     };
     let mut census = crate::total::Census::default();
@@ -553,6 +556,12 @@ fn emit_modules(
         for o in layout.functions.values() {
             done.entries.push_str(&entries_line(i, o.entry, o.kind));
         }
+        done.coverage.push(relift_native::Coverage::new(
+            layout
+                .functions
+                .values()
+                .map(|o| o.entry - p.base..o.end - p.base),
+        ));
         done.unlifted += failed.len();
         done.functions += layout.functions.len();
         ui.done(row, lift_summary(layout.functions.len(), failed.len()));
@@ -1754,6 +1763,7 @@ fn lift_and_emit(
     touchpad: bool,
     ui: &mut Ui,
 ) -> Result<EmitRecord, BoxError> {
+    let exec = crate::switch::native::exec_mode(&settings.emit.exec)?;
     let import = import_dir(settings)?;
     if let Some((map, file)) = crate::gamedata::missing_source(&import)? {
         return Err(format!(
@@ -1981,6 +1991,27 @@ fn lift_and_emit(
             )));
         }
         prog.push(c);
+    }
+    if exec.native() {
+        let n = crate::switch::native::native_c(&placed, &emitted.coverage)?;
+        let path = cdir.join("program_native.c");
+        relift_cache::write_if_changed(&path, n.c.as_bytes())?;
+        prog.push(path);
+        for (module, r) in &n.reports {
+            ui.note(&Line::new().text(format!(
+                "native: {module}: {} patched ({}), {} outside the discovered functions",
+                r.patched.iter().map(|(_, n)| n).sum::<u64>(),
+                r.patched
+                    .iter()
+                    .map(|(k, n)| format!("{n} {k}"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                r.uncovered.len()
+            )));
+        }
+        ui.note(&Line::new().text(
+            "native: program_native.c is linked; the program still runs lifted until cpu.exec picks native at start (not built yet)",
+        ));
     }
     let engine = emitted.engine.is_some();
     if engine {

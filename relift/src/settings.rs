@@ -202,6 +202,13 @@ pub struct Emit {
     pub fp_mxcsr_entry: bool,
 
     #[configulator(
+        name = "exec",
+        default = "lifted",
+        description = "what a Switch build carries to run the program's own A64 code: lifted (C lifted from it), or both (also its native patch table, program_native.c, for an arm64 host that runs the code as it is). native, without the lifted C, is not built yet and stops the build"
+    )]
+    pub exec: String,
+
+    #[configulator(
         name = "trampoline",
         default = "false",
         description = "make every guest return and indirect branch go through dispatch, so the host stack never mirrors the guest stack (a Linux program that the build proves safe otherwise returns directly)"
