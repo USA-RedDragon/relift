@@ -481,6 +481,24 @@ mod tests {
         0xD40000E1, 0x17FFFFFF,
     ];
 
+    /// The write-fault x18 KAT: x18 = 0xf00dcafedeadbeef, a store to the data page (0x2000, host 0x1008002000), which the test arms as a
+    /// write-stamped page so the store faults first; it first waits for a flag at 0x3000 (bss) that the test sets once the page is armed, and after the store for a flag at 0x3008 that the test sets once it has seen the page's stamp, reads the stored word back, then x18 is compared with EXPECT (0xf00d... in WF_TEXT; 0xf00e... in
+    /// WF_BAD_TEXT, the negative control, which must report FAIL); "PASS wfault" or "FAIL wfault", then ExitProcess.
+    const WF_TEXT: [u32; 34] = [
+        0x14000002, 0x00000000, 0xD297DDF2, 0xF2BBD5B2, 0xF2D95FD2, 0xF2FE01B2, 0xD2A10000,
+        0xF2C00200, 0x91400800, 0xD2824681, 0x91400404, 0xF9400083, 0xB4FFFFE3, 0xF9000001,
+        0xF9400483, 0xB4FFFFE3, 0xF9400002, 0xEB02003F, 0x54000161, 0xD297DDE9, 0xF2BBD5A9,
+        0xF2D95FC9, 0xF2FE01A9, 0xEB09025F, 0x540000A1, 0x10007CE0, 0xD2800161, 0xD40004E1,
+        0x14000004, 0x10007CE0, 0xD2800161, 0xD40004E1, 0xD40000E1, 0x17FFFFFF,
+    ];
+    const WF_BAD_TEXT: [u32; 34] = [
+        0x14000002, 0x00000000, 0xD297DDF2, 0xF2BBD5B2, 0xF2D95FD2, 0xF2FE01B2, 0xD2A10000,
+        0xF2C00200, 0x91400800, 0xD2824681, 0x91400404, 0xF9400083, 0xB4FFFFE3, 0xF9000001,
+        0xF9400483, 0xB4FFFFE3, 0xF9400002, 0xEB02003F, 0x54000161, 0xD297DDE9, 0xF2BBD5A9,
+        0xF2D95FC9, 0xF2FE01C9, 0xEB09025F, 0x540000A1, 0x10007CE0, 0xD2800161, 0xD40004E1,
+        0x14000004, 0x10007CE0, 0xD2800161, 0xD40004E1, 0xD40000E1, 0x17FFFFFF,
+    ];
+
     const KAT_HEADER: &str = "../../runtime/guests/switch/tests/native_kat.h";
 
     fn kat_module(
@@ -564,6 +582,16 @@ mod tests {
             0,
             &Coverage::new([0..0xc, 0x10..0x1000]),
         );
+        for (name, text) in [("wf", &WF_TEXT), ("wfbad", &WF_BAD_TEXT)] {
+            kat_module(
+                &mut out,
+                name,
+                text,
+                &[(0x1000, "PASS wfault"), (0x1010, "FAIL wfault")],
+                0x1000,
+                &Coverage::new(std::iter::once(0..0x1000)),
+            );
+        }
         out
     }
 
