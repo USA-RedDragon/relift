@@ -2303,6 +2303,16 @@ bool nvn_vk_import(uint64_t guest, uint64_t size, const nvn_import *again, nvn_i
     return ok;
 }
 
+/** @brief Live host-pointer imports (all of them, kept or not) and their bytes: every one is a userptr BO a
+ * revalidating kernel driver checks on each submit. */
+static uint64_t g_imports_live, g_imports_live_bytes;
+
+void nvn_vk_imports_live(uint64_t *count, uint64_t *bytes)
+{
+    *count = __atomic_load_n(&g_imports_live, __ATOMIC_ACQUIRE);
+    *bytes = __atomic_load_n(&g_imports_live_bytes, __ATOMIC_ACQUIRE);
+}
+
 static bool import_locked(uint64_t guest, uint64_t size, const nvn_import *again, nvn_import *out)
 {
     memset(out, 0, sizeof *out);
@@ -2398,6 +2408,8 @@ static bool import_locked(uint64_t guest, uint64_t size, const nvn_import *again
         nvn_watch_import(guest, size, true);
         out->imp_guest = guest;
         out->imp_size = size;
+        __atomic_add_fetch(&g_imports_live, 1, __ATOMIC_ACQ_REL);
+        __atomic_add_fetch(&g_imports_live_bytes, size, __ATOMIC_ACQ_REL);
     }
     if (out->gpu && import_stamps_on()) {
         /* The device writes these pages in place, as it does a placement's: finished batches stamp the watches. */
@@ -2801,6 +2813,8 @@ void nvn_vk_late_drain(void)
             if (late_imports.v[i].mem)
                 VK(vkFreeMemory)(g.dev, late_imports.v[i].mem, NULL);
             if (late_imports.v[i].imp_size) {
+                __atomic_sub_fetch(&g_imports_live, 1, __ATOMIC_ACQ_REL);
+                __atomic_sub_fetch(&g_imports_live_bytes, late_imports.v[i].imp_size, __ATOMIC_ACQ_REL);
                 held[nheld][0] = late_imports.v[i].imp_guest;
                 held[nheld++][1] = late_imports.v[i].imp_size;
             }
@@ -2874,8 +2888,11 @@ void nvn_vk_unimport_keep(nvn_import *im, bool keep)
         VK(vkFreeMemory)(g.dev, (VkDeviceMemory)im->memory, NULL);
     if (im->direct)
         __atomic_sub_fetch(&g_direct, 1, __ATOMIC_ACQ_REL);
-    if (im->imp_size)
+    if (im->imp_size) {
+        __atomic_sub_fetch(&g_imports_live, 1, __ATOMIC_ACQ_REL);
+        __atomic_sub_fetch(&g_imports_live_bytes, im->imp_size, __ATOMIC_ACQ_REL);
         nvn_watch_import(im->imp_guest, im->imp_size, false);
+    }
     memset(im, 0, sizeof *im);
 }
 
@@ -15543,10 +15560,12 @@ static void present_rate(uint64_t total)
         land_report(frames);
     }
     rl_log(RL_LOG_INFO, "nvn",
-           "per present: wall %.2f ms, thread cpu %.2f ms, replay %.2f ms in %.1f submits (%.1f batches), submit call %.2f ms, "
-           "wait for the device %.2f ms, device busy %.2f ms, %.2f pipelines made taking %.2f ms (%.2f of them late, %.2f ms)",
+           "per present: wall %.2f ms, thread cpu %.2f ms, replay %.2f ms in %.1f submits (%.1f batches), submit call %.2f ms "
+           "(host imports live %llu, %.1f MiB), wait for the device %.2f ms, device busy %.2f ms, %.2f pipelines made taking %.2f ms (%.2f of them late, %.2f ms)",
            (double)(now - last_ns) / 1e6 / frames, cpu_ms / frames, (double)tm.run_ns / 1e6 / frames,
            (double)tm.runs / frames, (double)tm.flushes / frames, (double)tm.submit_ns / 1e6 / frames,
+           (unsigned long long)__atomic_load_n(&g_imports_live, __ATOMIC_ACQUIRE),
+           (double)__atomic_load_n(&g_imports_live_bytes, __ATOMIC_ACQUIRE) / 1048576.0,
            (double)tm.wait_ns / 1e6 / frames, (double)tm.gpu_ns / 1e6 / frames, (double)(pm - pm0) / frames, (double)(pn - pn0) / 1e6 / frames,
            (double)(pl - pl0) / frames, (double)(pln - pln0) / 1e6 / frames);
     if (nvn_draws_unobservable)
