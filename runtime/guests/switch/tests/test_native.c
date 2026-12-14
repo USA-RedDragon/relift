@@ -214,6 +214,9 @@ static int wf_start(void *user, uint64_t *code_free)
 }
 static const rl_switch_hook g_wf_hook = {.name = "wfault", .start = wf_start};
 
+static const rl_arm64_native_hook *g_run_hooks;
+static size_t g_run_nhooks;
+
 static char g_base[PATH_MAX];
 
 static int rm_cb(const char *path, const struct stat *st, int flag, struct FTW *ftw)
@@ -252,7 +255,7 @@ static int run_program_native(const rl_switch_program *p, const rl_switch_native
         alarm(limit);
         if (g_run_hook && rl_switch_add_hook(g_run_hook) != 0)
             _exit(91);
-        if (rl_switch_set_native(nat, 1, ORIGIN) != 0)
+        if (rl_switch_set_native(nat, 1, ORIGIN, g_run_hooks, (uint32_t)g_run_nhooks) != 0)
             _exit(90);
         if (frozen)
             rl_set_guest_clock(frozen_clock);
@@ -283,7 +286,7 @@ TEST(native_execution_is_offered_exactly_on_arm64_hosts_that_are_not_windows)
     CHECK_EQ(rl_arm64_native_host(), 1);
 #else
     CHECK_EQ(rl_arm64_native_host(), 0);
-    CHECK_EQ(rl_switch_set_native(kat_native, 1, ORIGIN), -1);
+    CHECK_EQ(rl_switch_set_native(kat_native, 1, ORIGIN, NULL, 0), -1);
 #endif
 }
 

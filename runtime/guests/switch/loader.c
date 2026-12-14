@@ -34,9 +34,30 @@ static const rl_switch_native_module *g_native;
 static uint32_t g_nnative;
 static uint64_t g_origin;
 
-int rl_switch_set_native(const rl_switch_native_module *mods, uint32_t count, uint64_t origin)
+int rl_switch_set_native(const rl_switch_native_module *mods, uint32_t count, uint64_t origin,
+                        const rl_arm64_native_hook *hooks, uint32_t hook_count)
 {
-    if (!rl_arm64_native_host() || !mods || !count || !origin)
+    /* Whatever the previous call left (modules and host call table) goes first, so a failure keeps nothing. */
+    g_native = NULL;
+    g_nnative = 0;
+    g_origin = 0;
+    rl_arm64_native_set_hooks(NULL, 0);
+    if (!rl_arm64_native_host() || !mods || !count || !origin || (hook_count && !hooks))
+        return -1;
+    for (uint32_t i = 0; i < hook_count; i++)
+        if (!hooks[i].fn) {
+            rl_log(RL_LOG_ERROR, "loader", "native execution: host call table entry %u has no function", i);
+            return -1;
+        }
+    for (uint32_t i = 0; i < count; i++)
+        for (uint32_t j = 0; j < mods[i].site_count; j++)
+            if (mods[i].sites[j].kind == RL_NATIVE_ENTRY && mods[i].sites[j].arg >= hook_count) {
+                rl_log(RL_LOG_ERROR, "loader",
+                       "native execution: module %u patches an entry with hook %u but the host call table has %u entries",
+                       i, mods[i].sites[j].arg, hook_count);
+                return -1;
+            }
+    if (rl_arm64_native_set_hooks(hooks, hook_count) != 0)
         return -1;
     rl_arm64_native_set_svc(rl_svc);
     g_native = mods;
