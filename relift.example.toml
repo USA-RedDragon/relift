@@ -24,6 +24,7 @@ cold-first = false
 fpcr-guards = false
 fenv-windows = false
 fp-mxcsr-entry = false
+exec = "lifted"
 trampoline = false
 line-tables = true
 
