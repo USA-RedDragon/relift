@@ -1,0 +1,27 @@
+//! Standalone launcher UI shell: header, library views and the queue entry point.
+
+#[cfg(test)]
+fn fixture_file(
+    path: impl AsRef<std::path::Path>,
+    bytes: impl AsRef<[u8]>,
+) -> std::io::Result<bool> {
+    relift_cache::write_if_changed(path.as_ref(), bytes.as_ref())
+}
+
+mod backend;
+mod inspect;
+mod jobs;
+mod library;
+mod queue;
+mod scan;
+mod ui;
+mod worker;
+
+pub use backend::{Backend, Snapshot};
+pub use inspect::{inspect_source, SourceInspection, SOURCE_GUESTS};
+pub use jobs::{BuildQueue, Job, JobId, JobState};
+pub use library::{Entry, LibrarySource, LibraryView};
+pub use queue::{QueueEvent, QueueSink, Recorder};
+pub use scan::{inspect, scan, Library};
+pub use ui::{Launcher, NARROW_WIDTH};
+pub use worker::{CliAdapter, Outcome, Report};
