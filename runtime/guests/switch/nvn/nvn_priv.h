@@ -507,11 +507,14 @@ int nvn_builder_storage_class(rl_ctx *c, uint8_t *mem, uint64_t builder, uint64_
  * registered as an image, and a copy of its view's bytes (has_view false for none).
  */
 uint64_t nvn_tex_registered(uint32_t id, uint8_t view[16], bool *has_view, bool *image);
+/** @brief Select the replay queue's descriptor namespaces, invalidating cached handle resolutions on change. */
+void nvn_texset_select_pools(uint64_t texture_pool, uint64_t sampler_pool);
+/** @brief Copy a sampler builder into the pool and slot in x0 and x1. */
+uint64_t nvn_register_sampler(rl_ctx *c, const uint8_t builder[128]);
 /** @brief Copies the builder bytes of the sampler registered as id (128 bytes) into out; false when none. */
 bool nvn_sampler_registered(uint32_t id, uint8_t out[128]);
 /**
- * @brief Takes up to max ids of the textures (sampler false) or samplers registered since the last call, oldest
- * first, one entry per registration; returns how many.
+ * @brief Takes up to max distinct texture or sampler ids dirtied by registration or pool selection.
  */
 uint32_t nvn_tex_pending(bool sampler, uint32_t *ids, uint32_t max);
 /**

@@ -683,6 +683,7 @@ extern nvn_s1_counts nvn_s1;
 #define NVN_S1_ADD(f) __atomic_fetch_add(&nvn_s1.f, 1, __ATOMIC_RELAXED)
 
 typedef struct nvn_gfx {
+    uint64_t texture_pool, sampler_pool;
     uint32_t ncolor;
     rt color[MAX_RT];
     rt depth;
