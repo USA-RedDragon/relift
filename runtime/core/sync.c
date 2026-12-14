@@ -31,6 +31,10 @@ static rl_preempt_hook *g_preempt;
 
 void rl_set_preempt_hook(rl_preempt_hook *hook) { g_preempt = hook; }
 
+static rl_preempt_kick *g_kick;
+
+void rl_set_preempt_kick(rl_preempt_kick *kick) { __atomic_store_n(&g_kick, kick, __ATOMIC_RELEASE); }
+
 #if defined(RL_COLDCALL_SPLIT)
 uint32_t rl_coldcall_xsave_bytes;
 
@@ -64,6 +68,9 @@ void rl_preempt_request(rl_ctx *c)
     rl_time *t = rl_ctx_time(c);
     if (t)
         __atomic_store_n(&t->budget, 0, __ATOMIC_RELEASE);
+    rl_preempt_kick *k = __atomic_load_n(&g_kick, __ATOMIC_ACQUIRE);
+    if (k)
+        k(c);
 }
 
 void rl_preempt_clear(rl_ctx *c)

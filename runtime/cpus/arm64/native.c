@@ -9,8 +9,15 @@
 #include <relift/arm64/native.h>
 
 #include <pthread.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__linux__) && defined(__aarch64__)
+#include <asm/sigcontext.h>
+#include <sys/syscall.h>
+#include <sys/ucontext.h>
+#include <unistd.h>
+#endif
 
 /** @brief Per host thread: the context the guest runs on and the innermost entry frame. Offsets match native_aarch64.S. */
 typedef struct rl_native_thread {
@@ -19,13 +26,27 @@ typedef struct rl_native_thread {
     uint64_t host_x18;
     uint64_t host_fpcr;
     uint64_t leave;
+    /** @brief Nonzero while the thread runs guest code (set by rl_arm64_native_load_lo, cleared by traps). */
+    uint32_t in_guest;
+    /** @brief Nonzero while a full resume (rl_arm64_native_sigresume) waits for its signal. */
+    uint32_t restore;
+    /** @brief Host thread id, the kick signal's target. */
+    int32_t tid;
+    /** @brief Nonzero when the preempted guest stopped at an arbitrary instruction and needs every register back. */
+    uint32_t full;
+    /** @brief Next thread in the registry the kick searches. */
+    struct rl_native_thread *next;
 } rl_native_thread;
+
+/** @brief rl_native_thread.leave of a guest the preemption took out of guest code; its state is in the context. */
+#define LEAVE_PREEMPTED ((uint64_t)-2)
 
 _Static_assert(offsetof(rl_native_thread, c) == 0, "nt c");
 _Static_assert(offsetof(rl_native_thread, frame) == 8, "nt frame");
 _Static_assert(offsetof(rl_native_thread, host_x18) == 16, "nt host_x18");
 _Static_assert(offsetof(rl_native_thread, host_fpcr) == 24, "nt host_fpcr");
 _Static_assert(offsetof(rl_native_thread, leave) == 32, "nt leave");
+_Static_assert(offsetof(rl_native_thread, in_guest) == 40, "nt in_guest");
 
 /** @brief Offset from the host thread pointer to this thread's rl_native_thread pointer; read by the trap entry. */
 __attribute__((visibility("hidden"))) int64_t rl_arm64_native_tp_off;
@@ -39,6 +60,11 @@ static uint64_t g_exit;
 uint64_t rl_arm64_native_run(rl_ctx *c, rl_native_thread *nt, uint64_t target);
 uint64_t rl_arm64_native_trap_site(rl_ctx *c, uint64_t ret, rl_native_thread *nt);
 void rl_arm64_native_trap(void);
+void rl_arm64_native_load_lo(void);
+void rl_arm64_native_load_hi(void);
+void rl_arm64_native_leave(void);
+void rl_arm64_native_sigresume(void);
+void rl_arm64_native_sigresume_hi(void);
 #else
 #define NATIVE_HOST 0
 #endif
@@ -73,10 +99,22 @@ static int64_t tp_off(void)
 #elif NATIVE_HOST
 static __thread rl_native_thread *t_nt __attribute__((tls_model("initial-exec")));
 
+static rl_native_thread *g_threads;
+
 static rl_native_thread *thread_nt(void)
 {
-    if (!t_nt)
-        t_nt = calloc(1, sizeof *t_nt);
+    if (!t_nt) {
+        rl_native_thread *nt = calloc(1, sizeof *nt);
+        if (!nt)
+            return NULL;
+#if defined(__linux__)
+        nt->tid = (int32_t)syscall(SYS_gettid);
+#endif
+        nt->next = __atomic_load_n(&g_threads, __ATOMIC_ACQUIRE);
+        while (!__atomic_compare_exchange_n(&g_threads, &nt->next, nt, true, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+            ;
+        t_nt = nt;
+    }
     return t_nt;
 }
 
@@ -201,6 +239,156 @@ uint64_t rl_arm64_native_trap_site(rl_ctx *c, uint64_t ret, rl_native_thread *nt
 }
 #endif
 
+#if NATIVE_HOST && defined(__linux__)
+#define NATIVE_PREEMPT 1
+#define KICK_SIGNAL SIGURG
+
+static struct {
+    uint64_t lo, hi;
+} g_code[64];
+static uint32_t g_ncode;
+
+static bool in_guest_code(uint64_t pc)
+{
+    for (uint32_t i = 0; i < g_ncode; i++)
+        if (pc >= g_code[i].lo && pc < g_code[i].hi)
+            return true;
+    return false;
+}
+
+static struct fpsimd_context *fpsimd_of(mcontext_t *mc)
+{
+    for (size_t at = 0; at + sizeof(struct _aarch64_ctx) <= sizeof mc->__reserved;) {
+        struct _aarch64_ctx *h = (struct _aarch64_ctx *)(void *)(mc->__reserved + at);
+        if (h->magic == FPSIMD_MAGIC)
+            return (struct fpsimd_context *)h;
+        if (!h->magic || !h->size)
+            return NULL;
+        at += h->size;
+    }
+    return NULL;
+}
+
+/** @brief The interrupted guest's registers into its context. */
+static void save_guest(rl_ctx *c, mcontext_t *mc)
+{
+    memcpy(c->x, mc->regs, sizeof c->x);
+    c->sp = mc->sp;
+    c->pc = mc->pc;
+    for (int i = 0; i < 4; i++)
+        c->nzcv[i] = (uint8_t)((mc->pstate >> (31 - i)) & 1);
+    struct fpsimd_context *f = fpsimd_of(mc);
+    if (f) {
+        memcpy(c->v, f->vregs, sizeof c->v);
+        c->fpcr = f->fpcr;
+        c->fpsr = f->fpsr;
+    }
+}
+
+/** @brief The context into the interrupted state, so the return from the signal resumes the guest. */
+static void load_guest(const rl_ctx *c, mcontext_t *mc)
+{
+    memcpy(mc->regs, c->x, sizeof c->x);
+    mc->sp = c->sp;
+    mc->pc = c->pc;
+    uint64_t n = 0;
+    for (int i = 0; i < 4; i++)
+        n |= (uint64_t)(c->nzcv[i] & 1) << (31 - i);
+    mc->pstate = (mc->pstate & ~0xF0000000ull) | n;
+    struct fpsimd_context *f = fpsimd_of(mc);
+    if (f) {
+        memcpy(f->vregs, c->v, sizeof f->vregs);
+        f->fpcr = c->fpcr;
+        f->fpsr = c->fpsr;
+    }
+}
+
+/**
+ * @brief The kick signal. In guest code: the guest's state goes to its context and the thread leaves the host entry
+ * (rl_arm64_native_leave) as preempted. Between load_lo and load_hi the state is already in the context. At
+ * rl_arm64_native_sigresume it loads a preempted guest back. In host code it does nothing: the trap's return checks
+ * the budget.
+ */
+static void on_kick(int sig, siginfo_t *si, void *uv)
+{
+    (void)sig;
+    (void)si;
+    rl_native_thread *nt = t_nt;
+    mcontext_t *mc = &((ucontext_t *)uv)->uc_mcontext;
+    if (!nt || !nt->c)
+        return;
+    rl_ctx *c = nt->c;
+    uint64_t pc = mc->pc;
+    if (nt->restore && pc >= (uint64_t)(uintptr_t)rl_arm64_native_sigresume &&
+        pc < (uint64_t)(uintptr_t)rl_arm64_native_sigresume_hi) {
+        nt->restore = 0;
+        load_guest(c, mc);
+        return;
+    }
+    if (!__atomic_load_n(&nt->in_guest, __ATOMIC_ACQUIRE))
+        return;
+    if (pc >= (uint64_t)(uintptr_t)rl_arm64_native_load_lo && pc < (uint64_t)(uintptr_t)rl_arm64_native_load_hi) {
+        if (!nt->restore) {
+            c->pc = mc->regs[16];
+            c->sp = mc->sp;
+            nt->full = 0;
+        }
+    } else if (in_guest_code(pc)) {
+        save_guest(c, mc);
+        nt->full = 1;
+    } else {
+        return;
+    }
+    __atomic_store_n(&nt->in_guest, 0, __ATOMIC_RELEASE);
+    nt->leave = LEAVE_PREEMPTED;
+    mc->pc = (uint64_t)(uintptr_t)rl_arm64_native_leave;
+    mc->sp = nt->frame;
+    mc->regs[19] = (uint64_t)(uintptr_t)nt;
+    mc->regs[18] = nt->host_x18;
+}
+
+/** @brief rl_preempt_request's kick: sends the signal to the host thread running c's guest code natively, if any. */
+static void kick(rl_ctx *c)
+{
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    for (rl_native_thread *nt = __atomic_load_n(&g_threads, __ATOMIC_ACQUIRE); nt; nt = nt->next)
+        if (__atomic_load_n(&nt->c, __ATOMIC_ACQUIRE) == c && __atomic_load_n(&nt->in_guest, __ATOMIC_ACQUIRE))
+            syscall(SYS_tgkill, getpid(), nt->tid, KICK_SIGNAL);
+}
+
+static pthread_once_t g_kick_once = PTHREAD_ONCE_INIT;
+
+static void kick_init(void)
+{
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_sigaction = on_kick;
+    sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESTART;
+    sigemptyset(&sa.sa_mask);
+    if (sigaction(KICK_SIGNAL, &sa, NULL) == 0)
+        rl_set_preempt_kick(kick);
+}
+#else
+#define NATIVE_PREEMPT 0
+#endif
+
+int rl_arm64_native_add_code(uint64_t lo, uint64_t hi)
+{
+#if NATIVE_PREEMPT
+    if (g_ncode >= sizeof g_code / sizeof g_code[0])
+        return -1;
+    g_code[g_ncode].lo = lo;
+    g_code[g_ncode].hi = hi;
+    g_ncode++;
+    pthread_once(&g_kick_once, kick_init);
+    return 0;
+#else
+    (void)lo;
+    (void)hi;
+    return NATIVE_HOST ? 0 : -1;
+#endif
+}
+
 uint64_t rl_arm64_native_enter(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
@@ -209,12 +397,34 @@ uint64_t rl_arm64_native_enter(rl_ctx *c, uint8_t *mem)
     if (!nt)
         return (uint64_t)rl_guest_fatal(c, "native", "out of memory for the native thread state");
     rl_ctx *outer = nt->c;
-    nt->c = c;
+    __atomic_store_n(&nt->c, c, __ATOMIC_RELEASE);
     if (c->entry_set && c->x[30] == c->entry_ra && g_exit)
         c->x[30] = g_exit;
     c->fpcr &= RL_FPCR_GUEST;
-    uint64_t r = rl_arm64_native_run(c, nt, c->pc);
-    nt->c = outer;
+    uint64_t target = c->pc, r, resume = 0;
+    for (;;) {
+        r = rl_arm64_native_run(c, nt, target);
+        if (r != LEAVE_PREEMPTED)
+            break;
+        if (nt->restore) {
+            nt->restore = 0;
+            c->pc = resume;
+        }
+        rl_preempt(c);
+        if (c->pend.kind) {
+            r = RL_PENDING;
+            break;
+        }
+        target = c->pc;
+#if NATIVE_PREEMPT
+        if (nt->full) {
+            resume = c->pc;
+            nt->restore = 1;
+            target = (uint64_t)(uintptr_t)rl_arm64_native_sigresume;
+        }
+#endif
+    }
+    __atomic_store_n(&nt->c, outer, __ATOMIC_RELEASE);
     return r;
 #else
     (void)g_exit;

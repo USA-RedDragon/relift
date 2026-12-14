@@ -68,6 +68,31 @@ static const rl_switch_program g_program = {
     .program_id = 0x0100000000012346ull,
 };
 
+static const rl_switch_module g_spin_module = {
+    .name = "main",
+    .base = BASE,
+    .image = spin_image,
+    .image_size = sizeof spin_image,
+    .text_off = 0,
+    .text_size = 0x1000,
+    .ro_off = 0x1000,
+    .ro_size = 0x1000,
+    .data_off = 0x2000,
+    .data_size = 0x1000,
+    .bss_size = 0x4000,
+};
+
+static const rl_switch_program g_spin_program = {
+    .modules = &g_spin_module,
+    .module_count = 1,
+    .entry = BASE,
+    .address_space_type = 3,
+    .main_prio = 44,
+    .main_core = 0,
+    .main_stack_size = 0x100000,
+    .program_id = 0x0100000000012347ull,
+};
+
 static char g_base[PATH_MAX];
 
 static int rm_cb(const char *path, const struct stat *st, int flag, struct FTW *ftw)
@@ -80,8 +105,12 @@ static int rm_cb(const char *path, const struct stat *st, int flag, struct FTW *
 
 static uint64_t frozen_clock(void) { return 123456789ull; }
 
-/** @brief Runs the KAT program natively in a child (with the guest clock frozen when frozen); output in out. */
-static int run_native(bool frozen, char *out, size_t n, int *status)
+/**
+ * @brief Runs program p natively in a child (with the guest clock frozen when frozen) and kills it after limit
+ * seconds; output in out.
+ */
+static int run_program_native(const rl_switch_program *p, const rl_switch_native_module *nat, bool frozen,
+                              unsigned limit, char *out, size_t n, int *status)
 {
     int fds[2];
     size_t used = 0;
@@ -99,11 +128,12 @@ static int run_native(bool frozen, char *out, size_t n, int *status)
         dup2(fds[1], 1);
         dup2(fds[1], 2);
         close(fds[1]);
-        if (rl_switch_set_native(kat_native, 1, ORIGIN) != 0)
+        alarm(limit);
+        if (rl_switch_set_native(nat, 1, ORIGIN) != 0)
             _exit(90);
         if (frozen)
             rl_set_guest_clock(frozen_clock);
-        _exit(rl_switch_main(&g_program, 0, NULL));
+        _exit(rl_switch_main(p, 0, NULL));
     }
     close(fds[1]);
     for (;;) {
@@ -117,6 +147,11 @@ static int run_native(bool frozen, char *out, size_t n, int *status)
     waitpid(pid, status, 0);
     nftw(g_base, rm_cb, 8, FTW_DEPTH | FTW_PHYS);
     return 0;
+}
+
+static int run_native(bool frozen, char *out, size_t n, int *status)
+{
+    return run_program_native(&g_program, kat_native, frozen, 60, out, n, status);
 }
 
 TEST(native_execution_is_offered_exactly_on_arm64_hosts_that_are_not_windows)
@@ -169,4 +204,19 @@ TEST(native_counter_reads_follow_the_guest_clock_so_a_stopped_clock_shows_no_tic
     CHECK_EQ(WEXITSTATUS(status), 0);
     CHECK(strstr(out, "INFO still") != NULL);
     CHECK(strstr(out, "PASS native") != NULL);
+}
+
+TEST(native_code_spinning_without_a_system_call_gives_its_core_to_a_woken_thread_of_higher_priority)
+{
+    if (!rl_arm64_native_host())
+        return;
+    static char out[1 << 16];
+    int status = 0;
+    CHECK_EQ(run_program_native(&g_spin_program, spin_native, false, 20, out, sizeof out, &status), 0);
+    if (!strstr(out, "PASS spin"))
+        fprintf(stderr, "%s\n", out);
+    CHECK(WIFEXITED(status));
+    CHECK_EQ(WEXITSTATUS(status), 0);
+    CHECK(strstr(out, "PASS spin") != NULL);
+    CHECK(strstr(out, "FAIL spin") == NULL);
 }
