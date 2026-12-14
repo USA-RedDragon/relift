@@ -1374,6 +1374,20 @@ static bool menu_key(SDL_Keycode k, bool open)
 }
 
 /** @brief Whether controller button b opens and closes the menu by menu.pad_button. */
+/** @brief When the pad's back button went down during a rebind (rl_menu_capture_held), else 0. */
+static uint64_t g_capture_back_down;
+
+/** @brief The binding token of SDL pad button b ("gamepad:east"); false for a button with no name. */
+static bool pad_token(int b, char *t, size_t n)
+{
+    for (size_t i = 0; i < sizeof g_buttons / sizeof g_buttons[0]; i++)
+        if ((int)g_buttons[i].sdl == b && pad_name(g_buttons[i].rl)) {
+            snprintf(t, n, "gamepad:%s", pad_name(g_buttons[i].rl));
+            return true;
+        }
+    return false;
+}
+
 static bool menu_button(int b)
 {
     return (b == SDL_GAMEPAD_BUTTON_GUIDE && rl_menu_opens_with(RL_MENU_PAD_HOME, false)) ||
@@ -1488,16 +1502,11 @@ static bool menu_event(const SDL_Event *e)
         if (!open)
             return false;
         if (rl_menu_capturing()) {
-            if (b == SDL_GAMEPAD_BUTTON_EAST) {
-                rl_menu_nav(RL_MENU_BACK);
-            } else {
-                for (size_t i = 0; i < sizeof g_buttons / sizeof g_buttons[0]; i++)
-                    if ((int)g_buttons[i].sdl == b && pad_name(g_buttons[i].rl)) {
-                        char t[64];
-                        snprintf(t, sizeof t, "gamepad:%s", pad_name(g_buttons[i].rl));
-                        rl_menu_capture(t);
-                    }
-            }
+            char t[64];
+            if (b == SDL_GAMEPAD_BUTTON_EAST)
+                g_capture_back_down = SDL_GetTicksNS();
+            else if (pad_token(b, t, sizeof t))
+                rl_menu_capture(t);
             return true;
         }
         switch (b) {
@@ -1515,8 +1524,14 @@ static bool menu_event(const SDL_Event *e)
         }
         return true;
     }
-    case SDL_EVENT_GAMEPAD_BUTTON_UP:
+    case SDL_EVENT_GAMEPAD_BUTTON_UP: {
+        char t[64];
+        if (open && e->gbutton.button == SDL_GAMEPAD_BUTTON_EAST && g_capture_back_down && rl_menu_capturing() &&
+            pad_token(e->gbutton.button, t, sizeof t))
+            rl_menu_capture_held(t, SDL_GetTicksNS() - g_capture_back_down);
+        g_capture_back_down = 0;
         return open;
+    }
     case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
         if (!open)
             return false;

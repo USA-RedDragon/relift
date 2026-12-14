@@ -1222,6 +1222,32 @@ TEST(menu_controls_page_a_press_on_a_control_of_the_picture_opens_the_rebind_of_
     cleanup();
 }
 
+TEST(menu_rebind_takes_the_back_button_on_a_short_press_and_cancels_on_a_hold)
+{
+    fresh(false, "live");
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    look();
+    while (strcmp(g_title, "Controls"))
+        rl_menu_nav(RL_MENU_NEXT), look();
+    int a = find("A");
+    CHECK(a >= 0);
+    for (int i = 0; i < 10 && rl_menu_test_focus() != a; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    /* B is a button like any other while a control waits for one: a short press binds it */
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK(rl_menu_capturing());
+    rl_menu_capture_held("gamepad:east", 200000000ull);
+    CHECK(!rl_menu_capturing());
+    CHECK(strstr(rl_setting_binding("bind.p1.a"), "gamepad:east") != NULL);
+    /* holding a button cancels, so a pad alone can still leave without binding */
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK(rl_menu_capturing());
+    rl_menu_capture_held("gamepad:west", RL_MENU_CAPTURE_CANCEL_NS);
+    CHECK(!rl_menu_capturing());
+    CHECK(strstr(rl_setting_binding("bind.p1.a"), "gamepad:west") == NULL);
+    cleanup();
+}
+
 TEST(menu_controls_page_keeps_the_picture_in_place_while_the_rows_scroll)
 {
     mock_controls();

@@ -1154,7 +1154,7 @@ static void activate(const row *r, int index)
             snprintf(g.dlg_title, sizeof g.dlg_title, "Press a key or button for %s", r->title);
             snprintf(g.dlg_body, sizeof g.dlg_body, "Player %d. Replace the binding for %s (now: %s).%s", g.player,
                      r->title, *all ? all : "none",
-                     g.keyboard ? " Esc cancels, Delete clears it." : " B cancels.");
+                     g.keyboard ? " Esc cancels, Delete clears it." : " Hold B to cancel.");
         }
         break;
     case K_RADIO: {
@@ -1818,6 +1818,18 @@ void rl_menu_wheel(float dy)
         wake();
     }
     after();
+}
+
+void rl_menu_capture_held(const char *token, uint64_t held_ns)
+{
+    if (held_ns < RL_MENU_CAPTURE_CANCEL_NS) {
+        rl_menu_capture(token);
+        return;
+    }
+    pthread_mutex_lock(&g.lock);
+    if (g.capture)
+        back();
+    pthread_mutex_unlock(&g.lock);
 }
 
 bool rl_menu_capturing(void)
