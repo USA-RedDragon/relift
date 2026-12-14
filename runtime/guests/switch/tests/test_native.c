@@ -316,6 +316,54 @@ TEST(native_code_runs_from_file_pages_and_no_guest_page_is_writable_and_executab
     CHECK(strstr(out, "PASS native") != NULL);
 }
 
+/** @brief Offset in the file that backs host address a, and that file's path; false when a is not file backed. */
+static bool file_offset_of(const void *a, char *path, size_t n, unsigned long long *off)
+{
+    FILE *f = fopen("/proc/self/maps", "re");
+    char line[1024];
+    bool ok = false;
+    while (f && !ok && fgets(line, sizeof line, f)) {
+        unsigned long lo, hi;
+        unsigned long long o;
+        int at = 0;
+        char perm[8];
+        if (sscanf(line, "%lx-%lx %7s %llx %*s %*u %n", &lo, &hi, perm, &o, &at) >= 4 && (uintptr_t)a >= lo &&
+            (uintptr_t)a < hi && line[at] == '/') {
+            line[strcspn(line, "\n")] = 0;
+            snprintf(path, n, "%s", line + at);
+            *off = o + ((uintptr_t)a - lo);
+            ok = true;
+        }
+    }
+    if (f)
+        fclose(f);
+    return ok;
+}
+
+TEST(native_code_maps_name_the_library_file_and_offset_the_guest_text_came_from)
+{
+    if (!rl_arm64_native_host())
+        return;
+    static char out[1 << 16];
+    int status = 0;
+    char path[512], want[1024];
+    unsigned long long off = 0, ioff = 0;
+    CHECK(file_offset_of(kat_native->text, path, sizeof path, &off));
+    CHECK(file_offset_of(kat_native->island, path, sizeof path, &ioff));
+    CHECK_EQ(run_native(false, out, sizeof out, &status), 0);
+    CHECK_EQ(WEXITSTATUS(status), 0);
+    /* One line per executable guest mapping: guest range, permissions, file offset and the file. */
+    snprintf(want, sizeof want, "executable guest mapping 0x%llx-0x%llx r-xp offset 0x%llx %s",
+             (unsigned long long)ORIGIN + BASE, (unsigned long long)ORIGIN + BASE + 0x1000, off, path);
+    if (!strstr(out, want))
+        fprintf(stderr, "want: %s\n%s\n", want, out);
+    CHECK(strstr(out, want) != NULL);
+    snprintf(want, sizeof want, "executable guest mapping 0x%llx-0x%llx r-xp offset 0x%llx %s",
+             (unsigned long long)ORIGIN + BASE + 0x4000, (unsigned long long)ORIGIN + BASE + 0x8000, ioff, path);
+    CHECK(strstr(out, want) != NULL);
+    CHECK(strstr(out, "executable guest mappings: 0 writable, 0 anonymous") != NULL);
+}
+
 TEST(native_counter_reads_follow_the_guest_clock_so_a_stopped_clock_shows_no_tick)
 {
     if (!rl_arm64_native_host())
