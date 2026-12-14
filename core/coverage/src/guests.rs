@@ -332,6 +332,9 @@ pub fn suite_results(root: &Path, rel: &str) -> Result<(usize, usize), String> {
 
 /// One row of the guest table.
 struct GuestRow {
+    id: String,
+    implemented: usize,
+    total: usize,
     guest: String,
     cpu: String,
     coverage: String,
@@ -353,9 +356,11 @@ fn rows(root: &Path, sources: &Sources, report: &Report<'_>) -> Vec<GuestRow> {
             c if c.is_empty() => "none yet".to_string(),
             c => c,
         };
+        let (mut implemented, mut total) = (0, 0);
         let (coverage, suites) = match report.guest(&g) {
             Some((guest, tables)) => {
                 let c = guest_counts(tables);
+                (implemented, total) = (c.implemented, c.applicable());
                 let coverage = format!(
                     "{} ({} of {})",
                     c.percent_text(),
@@ -393,6 +398,9 @@ fn rows(root: &Path, sources: &Sources, report: &Report<'_>) -> Vec<GuestRow> {
             None => ("no tables".to_string(), "not wired".to_string()),
         };
         out.push(GuestRow {
+            id: g.clone(),
+            implemented,
+            total,
             guest: format!("{title} (`{g}`)"),
             cpu,
             coverage,
@@ -401,9 +409,11 @@ fn rows(root: &Path, sources: &Sources, report: &Report<'_>) -> Vec<GuestRow> {
         });
     }
     for p in planned(root).unwrap_or_default() {
+        let (mut implemented, mut total) = (0, 0);
         let coverage = match report.guest(&p.guest) {
             Some((_, tables)) => {
                 let c = guest_counts(tables);
+                (implemented, total) = (c.implemented, c.applicable());
                 format!(
                     "{} ({} of {})",
                     c.percent_text(),
@@ -414,6 +424,9 @@ fn rows(root: &Path, sources: &Sources, report: &Report<'_>) -> Vec<GuestRow> {
             None => "no public spec table yet".to_string(),
         };
         out.push(GuestRow {
+            id: p.guest.clone(),
+            implemented,
+            total,
             guest: if p.branch.is_empty() {
                 format!("{} (`{}`, planned)", p.name, p.guest)
             } else {
@@ -428,25 +441,157 @@ fn rows(root: &Path, sources: &Sources, report: &Report<'_>) -> Vec<GuestRow> {
     out
 }
 
+/// Where the progress-bar SVGs live, relative to the root.
+pub const BARS_DIR: &str = "assets/coverage";
+
+/// Guests the README leaves out for now; their spec data stays.
+const OMITTED: [&str; 3] = ["ps5", "xboxone", "xboxseries"];
+
+fn shown(id: &str) -> bool {
+    !OMITTED.contains(&id)
+}
+
+/// A progress bar as SVG: a track and a fill of `implemented/total` of
+/// its width (144 units), so a zero is an empty track and no nonzero
+/// value rounds to nothing.
+pub fn bar_svg(implemented: usize, total: usize) -> String {
+    let w = if total == 0 {
+        0.0
+    } else {
+        144.0 * implemented as f64 / total as f64
+    };
+    let fill = if implemented > 0 {
+        format!("<rect width='{w:.2}' height='9' rx='2' fill='#219e89'/>")
+    } else {
+        String::new()
+    };
+    format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 144 9' width='144' height='9' role='img' aria-label='{implemented} of {total}'><rect width='144' height='9' rx='3' fill='#8794a6' opacity='.3'/>{fill}</svg>\n"
+    )
+}
+
+/// The bar files of every shown guest: (path from the root, SVG).
+pub fn bars(root: &Path, sources: &Sources, report: &Report<'_>) -> Vec<(String, String)> {
+    rows(root, sources, report)
+        .iter()
+        .filter(|r| shown(&r.id))
+        .map(|r| {
+            (
+                format!("{BARS_DIR}/{}.svg", r.id),
+                bar_svg(r.implemented, r.total),
+            )
+        })
+        .collect()
+}
+
+/// A guest id that may name a bar file: lowercase letters, digits, `-`, `_`.
+/// Checked before any bar path is built or written.
+pub fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+}
+
+/// The guest id of a bar path, `None` unless the path is exactly
+/// `BARS_DIR/<id>.svg` with a valid id.
+fn bar_id(rel: &str) -> Option<&str> {
+    let id = rel
+        .strip_prefix(BARS_DIR)?
+        .strip_prefix('/')?
+        .strip_suffix(".svg")?;
+    valid_id(id).then_some(id)
+}
+
+/// Bars whose path is malformed (not `BARS_DIR/<id>.svg`) or whose guest
+/// id is unsafe as a file name, as problems; the writer refuses to write
+/// anything while this is not empty.
+pub fn bar_id_problems(bars: &[(String, String)]) -> Vec<String> {
+    let prefix = format!("{BARS_DIR}/");
+    bars.iter()
+        .filter_map(|(rel, _)| {
+            let Some(id) = rel
+                .strip_prefix(&prefix)
+                .and_then(|r| r.strip_suffix(".svg"))
+            else {
+                return Some(format!("{rel}: malformed bar path (want {prefix}<id>.svg)"));
+            };
+            (!valid_id(id))
+                .then(|| format!("{rel}: invalid guest id {id:?} (use a-z, 0-9, - and _)"))
+        })
+        .collect()
+}
+
+/// The bar files against the disk: a missing or stale one, and an orphan
+/// (an SVG in the bars directory that no shown guest owns). A malformed
+/// path is reported and never read; a directory error is a problem too.
+pub fn bar_problems(root: &Path, bars: &[(String, String)]) -> Vec<String> {
+    let mut problems = bar_id_problems(bars);
+    for (rel, svg) in bars {
+        if bar_id(rel).is_none() {
+            continue;
+        }
+        match std::fs::read_to_string(root.join(rel)) {
+            Ok(have) if have == *svg => {}
+            Ok(_) => problems.push(format!("{rel}: stale; run relift-coverage bars")),
+            Err(_) => problems.push(format!("{rel}: missing; run relift-coverage bars")),
+        }
+    }
+    match std::fs::read_dir(root.join(BARS_DIR)) {
+        Ok(dir) => {
+            for e in dir {
+                match e {
+                    Ok(e) => {
+                        let name = e.file_name().to_string_lossy().into_owned();
+                        if !name.ends_with(".svg") {
+                            continue;
+                        }
+                        let rel = format!("{BARS_DIR}/{name}");
+                        if !bars.iter().any(|(r, _)| *r == rel) {
+                            problems
+                                .push(format!("{rel}: orphan, no shown guest owns it; delete it"));
+                        }
+                    }
+                    Err(err) => problems.push(format!("{BARS_DIR}: cannot list: {err}")),
+                }
+            }
+        }
+        Err(err) => problems.push(format!("{BARS_DIR}: cannot list: {err}")),
+    }
+    problems
+}
+
 /// The README's guest table: as aligned plain text (one block per guest,
 /// for a fenced block) or, with `markdown`, as a Markdown table.
 pub fn guests(root: &Path, sources: &Sources, report: &Report<'_>, markdown: bool) -> String {
     let rows = rows(root, sources, report);
     let mut out = String::new();
     if markdown {
-        out.push_str("| Guest | CPU | Coverage | Conformance suites | State |\n");
-        out.push_str("|---|---|---|---|---|\n");
-        for r in &rows {
+        out.push_str("| Guest and CPU | Spec coverage |\n|---|---|\n");
+        for r in rows.iter().filter(|r| shown(&r.id)) {
             let _ = writeln!(
                 out,
-                "| {} | {} | {} | {} | {} |",
+                "| {}<br><sub>{}</sub> | ![{} of {}]({}/{}.svg)<br>{} |",
                 r.guest.replace('|', "\\|"),
                 r.cpu,
-                r.coverage,
+                r.implemented,
+                r.total,
+                BARS_DIR,
+                r.id,
+                r.coverage
+            );
+        }
+        out.push_str("\n<details><summary>Conformance suites and status</summary>\n\n");
+        for r in rows.iter().filter(|r| shown(&r.id)) {
+            let _ = writeln!(
+                out,
+                "**{}**<br>Suites: {}<br>State: {}\n",
+                r.guest.replace('|', "\\|"),
                 r.suites.replace('|', "\\|"),
                 r.state.replace('|', "\\|")
             );
         }
+        out.push_str("</details>\n");
         return out;
     }
     for (i, r) in rows.iter().enumerate() {
@@ -469,6 +614,21 @@ pub fn guests(root: &Path, sources: &Sources, report: &Report<'_>, markdown: boo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bars_are_proportional_and_zero_is_empty() {
+        assert!(bar_svg(0, 100).contains("aria-label='0 of 100'"));
+        assert!(!bar_svg(0, 100).contains("#219e89"));
+        assert!(bar_svg(50, 100).contains("width='72.00'"));
+        assert!(bar_svg(1, 870).contains("#219e89"));
+        assert!(bar_svg(0, 0).starts_with("<svg"));
+    }
+
+    #[test]
+    fn unspecced_guests_are_omitted_from_the_readme() {
+        assert!(!shown("ps5") && !shown("xboxone") && !shown("xboxseries"));
+        assert!(shown("ps4") && shown("gb"));
+    }
 
     #[test]
     fn a_state_file_is_a_title_and_one_line() {

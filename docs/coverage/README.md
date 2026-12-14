@@ -79,6 +79,7 @@ The columns are `table	status	ids	note`: the table name, `partial` or `n/a`, the
 - an unknown id: a dispatch table entry or mark for an id that no spec row covers (add the row, or list it under `# outside:` when the scope leaves it out on purpose);
 - a region that does not parse, or a label whose value it cannot read;
 - a malformed table, a duplicate id, a guest folder with no tables, notes or suites;
+- a README progress-bar SVG (`assets/coverage/<guest>.svg`) that is missing or stale, one that no shown guest owns (an orphan), or a guest id that is not safe as a file name (`a-z`, `0-9`, `-`, `_`): `relift-coverage bars` rewrites the missing and stale ones (it refuses to write while an id is invalid), and an orphan is deleted by hand; the test `the_readme_bars_are_current` runs the same check;
 - a guest folder (`guests/*`, `runtime/guests/*`) with no `docs/coverage` folder or no `STATE.md`, and a state line that names a branch (branch work goes to GAPS.md) or a path that does not exist; a coverage folder with no guest folder and no row in `planned.tsv`, and a `planned.tsv` row for a guest that has a folder now.
 
 The coverage page and the README table are docgen markers, so `docgen check -diff` in CI fails when the code changed and the pages were not regenerated (`docgen update`).
