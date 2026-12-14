@@ -394,8 +394,11 @@ static struct kept_import {
     nvn_import im;
     /** @brief A mirror (RELIFT_NVN_MIRROR_KEEP), not an import: it stays a mirror, kept in step, while kept. */
     bool mirror;
+    /** @brief Order of keeping: the bound (kept_max) moves the oldest import first. */
+    uint64_t seq;
 } *g_kept;
 static uint32_t g_kept_n, g_kept_cap;
+static uint64_t g_kept_seq;
 static pthread_mutex_t g_kept_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static void pools_remove(uint64_t gpu, uint64_t size, void *buf);
@@ -458,6 +461,83 @@ static void kept_discard(uint64_t addr, uint64_t size, bool keep)
 static _Thread_local bool t_span_narrow;
 static _Thread_local uint64_t t_span_vk;
 
+/** @brief nvn_kept_max_force's bytes; -1 reads RELIFT_NVN_KEPT_MAX. */
+static int64_t kept_max_forced = -1;
+
+void nvn_kept_max_force(int64_t bytes) { kept_max_forced = bytes; }
+
+/**
+ * @brief The most bytes of kept host imports (RELIFT_NVN_KEPT_MAX, default 64 MiB) on a host that revalidates every
+ * userptr import per submit (nvn_vk_import_revalidates), else 0 for no bound.
+ */
+static uint64_t kept_max(void)
+{
+    if (!nvn_vk_import_revalidates())
+        return 0;
+    if (kept_max_forced >= 0)
+        return (uint64_t)kept_max_forced;
+    const char *v = getenv("RELIFT_NVN_KEPT_MAX");
+    return v && *v ? strtoull(v, NULL, 0) : 64ull << 20;
+}
+
+static void span_rebind(uint64_t gpu, uint64_t size, void *from, void *to, uint8_t where, const char *backend);
+
+/**
+ * @brief Keeps the kept imports' bytes under max (0: no bound) by moving the oldest into kept mirrors at the same
+ * device address (nvn_mirror_make_at), never freeing a range the guest may still reach (mr4, mr5). An import whose
+ * address no mirror can take is imported again at it and stays kept. The device is idle (kept_put waited).
+ */
+static void kept_bound(uint64_t max)
+{
+    if (!max)
+        return;
+    for (uint32_t tries = 0; tries < 64; tries++) {
+        pthread_mutex_lock(&g_kept_lock);
+        uint64_t bytes = 0;
+        int32_t old_i = -1;
+        for (uint32_t i = 0; i < g_kept_n; i++)
+            if (!g_kept[i].mirror && !g_kept[i].im.placed) {
+                bytes += g_kept[i].size;
+                if (old_i < 0 || g_kept[i].seq < g_kept[old_i].seq)
+                    old_i = (int32_t)i;
+            }
+        if (bytes <= max || old_i < 0) {
+            pthread_mutex_unlock(&g_kept_lock);
+            return;
+        }
+        struct kept_import k = g_kept[old_i];
+        g_kept[old_i] = g_kept[--g_kept_n];
+        pthread_mutex_unlock(&g_kept_lock);
+        nvn_import old = k.im, gone = old, mirror;
+        nvn_vk_replay_va_lock();
+        nvn_vk_unimport_keep(&gone, true);
+        bool moved = nvn_mirror_make_at(k.memory, k.size, &old, &mirror);
+        if (moved && mirror.gpu != old.gpu) {
+            nvn_mirror_free(&mirror);
+            moved = false;
+        }
+        nvn_import again;
+        bool ok = moved || (nvn_vk_import(k.memory, k.size, &old, &again) && again.gpu == old.gpu);
+        nvn_vk_replay_va_unlock();
+        if (!ok) {
+            rl_log(RL_LOG_ERROR, "nvn",
+                   "kept memory pool over 0x%llx (0x%llx bytes) lost its GPU address 0x%llx moving to device memory",
+                   (unsigned long long)k.memory, (unsigned long long)k.size, (unsigned long long)old.gpu);
+            pools_remove(old.gpu, k.size, old.buf);
+            continue;
+        }
+        nvn_import now = moved ? mirror : again;
+        span_rebind(old.gpu, k.size, old.buf, now.buf, moved ? RL_GPUMEM_MIRROR : RL_GPUMEM_HOST,
+                    moved ? "mirror" : "import");
+        pthread_mutex_lock(&g_kept_lock);
+        if (g_kept_n < g_kept_cap)
+            g_kept[g_kept_n++] = (struct kept_import){ k.memory, k.size, now, moved, k.seq };
+        pthread_mutex_unlock(&g_kept_lock);
+        if (!moved)
+            return; /* this host gives a mirror no fixed address: the bound cannot hold here */
+    }
+}
+
 static void kept_put(uint64_t memory, uint64_t size, const nvn_import *im, bool mirror)
 {
     /* A finalize returns after the device is done with the pool, as it did when the import was freed: the game may
@@ -483,9 +563,10 @@ static void kept_put(uint64_t memory, uint64_t size, const nvn_import *im, bool 
         g_kept = v;
         g_kept_cap = cap;
     }
-    g_kept[g_kept_n++] = (struct kept_import){ memory, size, *im, mirror };
+    g_kept[g_kept_n++] = (struct kept_import){ memory, size, *im, mirror, ++g_kept_seq };
     __atomic_store_n(&hos.vm.release_hook, kept_discard, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&g_kept_lock);
+    kept_bound(kept_max());
 }
 
 /**
@@ -535,6 +616,7 @@ static int mirror_keep(void)
 }
 
 void nvn_mirror_keep_force(int on) { mirror_keep_on = on; }
+
 
 bool nvn_pool_range_fresh(uint64_t memory, uint64_t size)
 {
@@ -2124,6 +2206,25 @@ static bool pool_back(nvn_pool *p, uint64_t memory, uint64_t size)
         if (pick)
             rl_log(RL_LOG_WARN, "nvn", "memory pool over 0x%llx (0x%llx bytes) cannot be mirrored; it is imported",
                    (unsigned long long)memory, (unsigned long long)size);
+    }
+    /* A host that revalidates every userptr import per submit and cannot make a mirror at a fixed address (no
+     * capture replay) could never bound its kept imports by moving them: mirror its pools from the start. This
+     * leaves nvn_mirror_pools_active alone, so the shader tables' device facts don't change. */
+    if ((mode == MEMORY_AUTO || mode == MEMORY_IMPORT) && nvn_vk_import_revalidates() && !nvn_vk_address_replay()) {
+        if (kept_take_kind(memory, size, &p->im, true)) {
+            p->mirrored = true;
+            return true;
+        }
+        if (nvn_mirror_make(memory, size, &p->im)) {
+            static bool said;
+            if (!said) {
+                said = true;
+                rl_log(RL_LOG_INFO, "nvn", "memory pools are mirrored into device memory (the host device "
+                       "revalidates imported memory per submit and cannot keep a mirror at a fixed address)");
+            }
+            p->mirrored = true;
+            return true;
+        }
     }
     bool in_place = mode != MEMORY_MIRROR;
     if (in_place && kept_take(memory, size, &p->im))

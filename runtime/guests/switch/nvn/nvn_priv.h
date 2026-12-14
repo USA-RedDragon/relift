@@ -1269,6 +1269,10 @@ bool nvn_vk_import(uint64_t guest, uint64_t size, const nvn_import *again, nvn_i
  */
 /** @brief Live host-pointer imports and their bytes, kept or not. */
 void nvn_vk_imports_live(uint64_t *count, uint64_t *bytes);
+/** @brief Whether the host driver revalidates every userptr import per submit (RADV/amdgpu); see nvn_vk.c. */
+bool nvn_vk_import_revalidates(void);
+/** @brief Test hook: -1 asks the driver, 0 or 1 forces nvn_vk_import_revalidates. */
+void nvn_import_revalidates_force(int on);
 void nvn_vk_unimport_late(nvn_import *im);
 /** @brief Frees the late imports whose batches have finished; the replay calls it as each batch begins. */
 void nvn_vk_late_drain(void);
@@ -1432,6 +1436,8 @@ size_t nvn_pool_name(uint64_t gpu, char *out, size_t n);
 void nvn_mirror_free(nvn_import *im);
 /** @brief Sets RELIFT_NVN_MIRROR_KEEP as if read from the environment (-1: read it again), for tests. */
 void nvn_mirror_keep_force(int on);
+/** @brief Test hook: forces the kept-import bound to bytes; -1 goes back to RELIFT_NVN_KEPT_MAX or the default. */
+void nvn_kept_max_force(int64_t bytes);
 /** @brief Whether the buffer is a mirror's: its bytes are the guest's only once nvn_mirror_sync recorded the copies. */
 bool nvn_mirror_buffer(const void *buf);
 /** @brief Whether the memory check (RELIFT_NVN_MEM_CHECK) is on. */

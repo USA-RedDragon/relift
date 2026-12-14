@@ -2294,6 +2294,65 @@ TEST(nvn_a_pool_made_again_keeps_its_import_and_address)
 }
 
 /**
+ * @brief Makes and finalizes 2 x 8 pools of 256 KiB over distinct ranges (two scenes) with the revalidating-host
+ * predicate forced to revalidates and a 1 MiB kept bound; sets grew to the growth of live host-import bytes, or -1 when
+ * this host gives pools no import. With bound, each first-scene pool made again gets its old address back.
+ */
+static void kept_scene_change(bool revalidates, int64_t *grew)
+{
+    *grew = -1;
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x600000);
+    uint64_t storage = heap + 0x100000;
+    uint64_t gpu[16];
+    uint64_t n0, b0, n1, b1;
+    nvn_import_revalidates_force(revalidates);
+    nvn_kept_max_force(0x100000);
+    nvn_vk_imports_live(&n0, &b0);
+    for (int i = 0; i < 16; i++) {
+        uint64_t pool = heap + (uint64_t)i * 0x100, mem = storage + (uint64_t)i * 0x40000;
+        CHECK(nvn_pool_make(pool, mem, 0x40000, 0x24));
+        gpu[i] = nvn_pool_gpu(pool);
+        CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool, 0, 0, 0), RET);
+        if (gpu[i] == mem) {
+            nvn_import_revalidates_force(-1);
+            nvn_kept_max_force(-1);
+            return;
+        }
+    }
+    nvn_vk_imports_live(&n1, &b1);
+    /* Scene 1 made again: every pool keeps its device address, kept import or kept copy (mr4/mr5). */
+    for (int i = 0; i < 8; i++) {
+        uint64_t pool = heap + (uint64_t)i * 0x100, mem = storage + (uint64_t)i * 0x40000;
+        CHECK(nvn_pool_make(pool, mem, 0x40000, 0x24));
+        CHECK_EQ(nvn_pool_gpu(pool), gpu[i]);
+        CHECK_EQ(nvn_gpu_guest(gpu[i] + 0x20), mem + 0x20);
+        CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, pool, 0, 0, 0), RET);
+    }
+    nvn_import_revalidates_force(-1);
+    nvn_kept_max_force(-1);
+    *grew = (int64_t)(b1 - b0);
+}
+
+TEST(nvn_kept_imports_stay_bounded_across_a_scene_change_on_a_revalidating_host)
+{
+    int64_t grew;
+    kept_scene_change(true, &grew);
+    if (grew < 0)
+        return;
+    CHECK(grew <= 0x100000);
+}
+
+TEST(nvn_kept_imports_are_not_bounded_on_a_host_that_does_not_revalidate)
+{
+    int64_t grew;
+    kept_scene_change(false, &grew);
+    if (grew < 0)
+        return;
+    CHECK_EQ(grew, 16 * 0x40000);
+}
+
+/**
  * @brief A texture keeps the address it was initialized at, not its pool object: after the game finalizes the pool
  * object, the texture still reads its bytes while the pool's kept import (or a pool made again over the same range)
  * covers them, and has no storage once the guest discards the pages, where the console's GPU would read unmapped
