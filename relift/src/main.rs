@@ -189,7 +189,10 @@ fn main() -> ExitCode {
                 &mut ui,
             ),
         },
-        Command::Settings { json, guest } => match guest {
+        Command::Settings { resources, source, .. } if !resources.is_empty() => {
+            relift::resources::describe(&settings, resources, source.as_deref())
+        }
+        Command::Settings { json, guest, .. } => match guest {
             Some(g) => relift::guest_settings::describe(g),
             None => relift::settings::describe(*json),
         },

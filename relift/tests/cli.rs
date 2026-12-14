@@ -207,6 +207,34 @@ fn a_game_toml_is_refused_with_the_new_name() {
     );
 }
 
+#[test]
+fn settings_resources_checks_the_selected_targets_and_job_cost() {
+    let out = relift(&[
+        "settings",
+        "--resources",
+        "host,android-arm64",
+        "--jobs",
+        "3",
+        "--emit.shard-kib",
+        "2048",
+        "--toolchain.ninja",
+        "missing-ninja-fixture",
+    ]);
+    assert!(out.status.success(), "{}", stderr(&out));
+    let doc: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(doc["jobs"], 3);
+    assert_eq!(doc["job_bytes"], relift_build::compile_memory(2048 << 10));
+    assert_eq!(doc["tools"]["Ninja"], false);
+    assert!(doc["tools"]["Android SDK"].is_boolean());
+    assert!(doc["tools"]["C compiler"].is_boolean());
+    assert!(doc["available_bytes"].is_null() || doc["available_bytes"].is_u64());
+    assert!(
+        !relift(&["settings", "--resources", "made-up"])
+            .status
+            .success()
+    );
+}
+
 fn check_launcher_fields(value: &serde_json::Value) {
     if value["x-relift-launcher"] == "settings" {
         assert!(!value["title"].as_str().unwrap().trim().is_empty());
