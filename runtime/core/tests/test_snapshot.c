@@ -74,7 +74,8 @@ static void remove_tree(const char *path)
 static void setup(void)
 {
     mkdir("build", 0777);
-    snprintf(g_root, sizeof g_root, "build/relift-snapshot-scratch");
+    /* per process: the runtime-tests parts run at once from the same folder */
+    snprintf(g_root, sizeof g_root, "build/relift-snapshot-scratch-%d", (int)getpid());
     remove_tree(g_root);
     if (mkdir(g_root, 0777) != 0)
         g_root[0] = 0;

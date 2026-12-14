@@ -980,7 +980,7 @@ TEST(menu_weak_laptop_row_shows_on_integrated_graphics_and_its_press_sets_the_li
 static bool fake_list(char *out, size_t n)
 {
     const char *tmp = getenv("TMPDIR");
-    return snprintf(out, n, "%s/rl_fake_keys.bin", tmp && *tmp ? tmp : ".") < (int)n;
+    return snprintf(out, n, "%s/rl_fake_keys_%d.bin", tmp && *tmp ? tmp : ".", (int)getpid()) < (int)n;
 }
 
 TEST(menu_save_my_pipeline_list_shows_with_a_guests_list_and_zips_it_into_downloads)
