@@ -516,6 +516,7 @@ int nvn_counters_reset(replay *r, uint32_t type)
     if (type == NVN_COUNTER_SAMPLES_PASSED && occ_cpu()) {
         st->counter_valid |= 1u << type;
         st->counter_inexact &= ~(1u << type);
+        st->counter_list &= ~(1u << type);
         return RL_OK;
     }
     if (!g.query_ok)
@@ -537,6 +538,7 @@ int nvn_counters_reset(replay *r, uint32_t type)
     st->counting = true;
     st->counter_valid |= 1u << type;
     st->counter_inexact &= ~(1u << type);
+    st->counter_list &= ~(1u << type);
     return RL_OK;
 }
 
@@ -755,6 +757,11 @@ int nvn_counters_report(replay *r, uint32_t type, uint64_t addr)
             return nvn_vk_stop(r, "nvnCommandBufferReportCounter of counter type %u, which no reset began and a "
                                   "draw has run since the queue started",
                                type);
+        if (st->counter_list & 1u << type)
+            return nvn_vk_stop(r, "nvnCommandBufferReportCounter of counter type %u after a draw of a line loop, quads, "
+                                  "a quad strip or a polygon, which the host draws as a list: how the console's GPU "
+                                  "counts their vertices and primitives is not measured",
+                               type);
         if (st->counter_valid & 1u << type && st->counter_inexact & 1u << type)
             return nvn_vk_stop(r, "nvnCommandBufferReportCounter of counter type %u after a tessellated draw, whose "
                                   "tessellation primitives the host device does not count",
@@ -799,6 +806,8 @@ void nvn_counters_close_query(void)
         VK(vkCmdEndQuery)(g.cb, qs[rec].stats, oq.slot);
     VK(vkCmdEndQuery)(g.cb, qs[rec].occ, oq.slot);
 }
+
+void nvn_counters_list_draw(nvn_gfx *st) { st->counter_list |= STATS_TYPES & ((1u << NVN_COUNTERS) - 1u); }
 
 uint32_t nvn_counters_begin(nvn_gfx *st, bool has_geometry, bool has_tessellation)
 {

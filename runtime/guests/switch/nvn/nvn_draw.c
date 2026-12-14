@@ -3403,6 +3403,13 @@ typedef struct draw_data {
     uint32_t binding[NVN_VERTEX_BUFFERS];
     /** @brief The Vulkan index type the uploaded indices have (8-bit indices are widened to 16 bits). */
     VkIndexType ivk;
+    /**
+     * @brief A primitive mode the host has no topology of (nvn_prim_expands; 0 for the others), drawn as the xcount
+     * 32-bit indices nvn_prim_expand gives, with primitive restart (xrestart) and the provoking conventions of the
+     * guest and the host.
+     */
+    uint32_t xmode, xcount;
+    bool xrestart, xguest_last, xhost_last;
     int32_t base;
     uint64_t iaddr, def_off, ioff;
     VkDeviceSize offs[NVN_VERTEX_BUFFERS], int_off[NVN_VERTEX_ATTRIBS];
@@ -3478,7 +3485,28 @@ static int stage_draw(replay *r, void *arg)
     }
     static const uint32_t isize[] = { 1, 2, 4 };
     dd->ibuf = g.arena.buf;
-    if (indexed) {
+    if (dd->xmode) {
+        const void *src = NULL;
+        if (indexed) {
+            if (itype > 2)
+                return nvn_vk_stop(r, "index type %u", itype);
+            uint64_t bytes = (uint64_t)count * isize[itype];
+            if (!nvn_vk_reading_guest(nvn_gpu_guest(dd->iaddr), bytes))
+                return nvn_vk_stop(r, "the host device failed a submit");
+            src = nvn_rd("indices of a draw made a list", r->mem, nvn_gpu_guest(dd->iaddr), bytes);
+        }
+        uint64_t most = nvn_prim_expand_max(count);
+        uint32_t *list = malloc(most ? (size_t)most * 4 : 4);
+        if (!list)
+            return nvn_vk_stop(r, "out of memory making a list of %u vertices of primitive %u", count, dd->xmode);
+        dd->xcount = nvn_prim_expand(dd->xmode, src, itype, count, dd->xrestart, dd->xguest_last, dd->xhost_last, list);
+        bool ok = nvn_vk_upload_bytes(r, (const uint8_t *)list, dd->xcount ? (uint64_t)dd->xcount * 4 : 4, 0, 16,
+                                      &dd->ioff);
+        free(list);
+        if (!ok)
+            return nvn_vk_stop(r, "the upload arena is full");
+        dd->ivk = VK_INDEX_TYPE_UINT32;
+    } else if (indexed) {
         if (itype > 2)
             return nvn_vk_stop(r, "index type %u", itype);
         if (itype == 0) {
@@ -4410,7 +4438,10 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     AMARK("draw: layouts+scene+motion");
     pipe_key k;
     memset(&k, 0, sizeof k);
-    if (!nvn_draw_topology(st, mode, &k))
+    bool xp = nvn_prim_expands(mode);
+    if (xp)
+        k.topology = mode == NVN_DRAW_LINE_LOOP ? VK_PRIMITIVE_TOPOLOGY_LINE_LIST : VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    else if (!nvn_draw_topology(st, mode, &k))
         return nvn_vk_stop(r, "draw primitive %u", mode);
     module *mods[NVN_STAGES] = { NULL };
     AMARK("draw: key clear");
@@ -4500,6 +4531,18 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
             sm->valid = true;
         }
     }
+    if (xp) {
+        nvn_prim_draw pd = { .fill = k.polygon == VK_POLYGON_MODE_FILL,
+                             .flat_inputs = mods[1] && mods[1]->flat_inputs,
+                             .primitive_id = mods[1] && mods[1]->reads_primitive_id,
+                             .vertex_atomics = mods[0]->atomics_guest,
+                             .xfb = st->xfb.on && last && last->xfb_mask };
+        const char *why = nvn_prim_inexact(mode, st->provoking_last, &pd);
+        if (why)
+            return nvn_vk_stop(r, "draw primitive %u (vertex %s, fragment %s) is drawn on the host as a list, and %s",
+                               mode, mods[0]->key, mods[1] ? mods[1]->key : "none", why);
+        k.primitive_restart = 0;
+    }
     nvn_motion_draw(r, k.depth_test, k.depth_func);
     if (k.depth_test)
         nvn_motion_draw_shape(r, mods[0] ? mods[0]->key : NULL, indexed ? iaddr : 0, count,
@@ -4545,7 +4588,8 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     if (traced)
         memset(d.tbuf.map, 0, 4u * trace_words);
     draw_data dd = { .k = &k, .mods = mods, .indexed = indexed, .itype = itype, .first = first, .count = count,
-                     .base = base, .iaddr = iaddr };
+                     .base = base, .iaddr = iaddr, .xmode = xp ? mode : 0, .xrestart = indexed && st->primitive_restart,
+                     .xguest_last = st->provoking_last, .xhost_last = k.provoking_last };
     if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_PIPELINE);
     if ((rc = nvn_vk_stage(r, stage_draw, &dd, "a draw")) != RL_OK)
@@ -4603,6 +4647,8 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     if (!nvn_vk_begin_rendering_layered(r, &area, last->writes_layer))
         return stop_no_targets(r);
     uint32_t counted = nvn_counters_begin(st, mods[2] != NULL, mods[3] != NULL || mods[4] != NULL);
+    if (xp)
+        nvn_counters_list_draw(st);
     if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_RENDER);
     if (split_pipe && !nvn_rec_bind_graphics(g.cb, &k, program_keys)) {
@@ -4646,17 +4692,19 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
         nvn_label_draw(g.cb, "draw", keys);
     }
     nvn_xfb_draw_begin(g.cb, &xd);
-    if (indexed)
+    if (indexed || xp)
         nvn_cmd_bind_index(dd.ibuf, dd.ioff, dd.ivk);
     AMARK("record: label+xfb+index");
     nvn_cond_begin(st);
-    if (indexed)
+    if (xp)
+        VK(vkCmdDrawIndexed)(g.cb, dd.xcount, st->inst_count, 0, indexed ? base : (int32_t)first, st->inst_base);
+    else if (indexed)
         VK(vkCmdDrawIndexed)(g.cb, count, st->inst_count, 0, base, st->inst_base);
     else
         VK(vkCmdDraw)(g.cb, count, st->inst_count, first, st->inst_base);
     nvn_cond_end(st);
     AMARK("record: cond+draw");
-    nvn_vk_pass_drew(mods[0] ? mods[0]->key : NULL, mods[1] ? mods[1]->key : NULL, count);
+    nvn_vk_pass_drew(mods[0] ? mods[0]->key : NULL, mods[1] ? mods[1]->key : NULL, xp ? dd.xcount : count);
     AMARK("record: pass drew");
     nvn_texset_uses_recorded();
     AMARK("record: texset uses");
@@ -4665,7 +4713,7 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     if (k.depth_test && st->ncolor && st->color[0].v && !traced && nvn_objmotion_on()) {
         /* per-object motion: the same draw again with the vertex program's position capture variant, rasterizer
          * discard and no other stage; it writes only relift's scratch (nvn_objmotion.c), so nothing is marked */
-        module *pc = !mods[2] && !mods[3] && !mods[4] && !st->xfb.on && st->inst_count == 1 &&
+        module *pc = !xp && !mods[2] && !mods[3] && !mods[4] && !st->xfb.on && st->inst_count == 1 &&
                              k.topology >= VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST &&
                              k.topology <= VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN && mods[0]
                          ? nvn_motion_poscap(mods[0]->key)
@@ -4684,7 +4732,7 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
                                               st->depth.v ? (uint64_t)(uintptr_t)st->depth.v->image : 0)
                          : 0;
         if (!at && !still)
-            nvn_objmotion_skip(mods[2] || mods[3] || mods[4] ? 0 : st->xfb.on ? 1 : st->inst_count != 1 ? 3 : k.topology < VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST || k.topology > VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN ? 4 : !pc ? 5 : 6);
+            nvn_objmotion_skip(mods[2] || mods[3] || mods[4] ? 0 : st->xfb.on ? 1 : st->inst_count != 1 ? 3 : xp || k.topology < VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST || k.topology > VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN ? 4 : !pc ? 5 : 6);
         pipe_key kv = k;
         VkPipeline pv = NULL;
         if (at) {
