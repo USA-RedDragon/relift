@@ -1267,6 +1267,8 @@ bool nvn_vk_import(uint64_t guest, uint64_t size, const nvn_import *again, nvn_i
  * (a kept import the guest discards or a pool over it replaces): its buffer and memory go once every batch up to the one
  * being recorded at the release has finished (nvn_vk_late_drain), not before. A placement goes at once, as before.
  */
+/** @brief Live host-pointer imports and their bytes, kept or not. */
+void nvn_vk_imports_live(uint64_t *count, uint64_t *bytes);
 void nvn_vk_unimport_late(nvn_import *im);
 /** @brief Frees the late imports whose batches have finished; the replay calls it as each batch begins. */
 void nvn_vk_late_drain(void);
