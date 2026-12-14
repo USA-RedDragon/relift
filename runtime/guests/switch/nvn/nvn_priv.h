@@ -377,7 +377,8 @@ bool nvn_crop_rect(const int32_t crop[4], uint32_t width, uint32_t height, uint3
     X(nvnSamplerPoolGetMemoryOffset)                                                                                   \
     X(nvnTexturePoolRegisterTexture)                                                                                   \
     X(nvnTexturePoolRegisterImage)                                                                                     \
-    X(nvnSamplerPoolRegisterSampler)
+    X(nvnSamplerPoolRegisterSampler)                                                                                   \
+    X(nvnSamplerPoolRegisterSamplerBuilder)
 
 /** @brief Most mip levels relift records offsets for. */
 #define NVN_TEX_MAX_LEVELS 16u
