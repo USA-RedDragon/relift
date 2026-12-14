@@ -103,6 +103,85 @@ TEST(nvn_gs_table_orders_the_vertices_of_each_input_primitive)
     }
 }
 
+TEST(nvn_xfb_counter_reports_only_complete_primitives_across_submits)
+{
+    nvn_probes p;
+    if (!nvn_vk_probes(&p) || !p.counter_queries)
+        return;
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000);
+    CHECK(heap != 0);
+    nvn_gfx st = { 0 };
+    nvn_gfx_init(&st);
+    replay r = { .c = c, .mem = t_mem(), .st = &st };
+    static const nvn_module m = { .xfb_mask = 1, .xfb_stride = { 4 }, .xfb_record = 8, .xfb_topology = 7 };
+    nvn_xfb_draw draw = { .mem = &m, .slots = 5 };
+    uint8_t counters[16] = { 0 }, scratch[40] = { 0 };
+    for (uint32_t i = 0; i < draw.slots; i++) {
+        rl_st32(scratch, i * 8, 100 + i);
+        rl_st32(scratch, i * 8 + 4, i + 1);
+    }
+    st.xfb.counters.map = counters;
+    st.xfb.scratch.map = scratch;
+    st.xfb.addr[0] = heap;
+    /* Three triangles emitted; room for one and a fraction, then two on a fresh capture. */
+    nvn_lock();
+    bool ok = nvn_vk_begin(&r) && nvn_counters_reset(&r, 14) == RL_OK && nvn_vk_submit(&r);
+    for (uint32_t i = 0; ok && i < 2; i++) {
+        rl_st32(counters, 0, 0);
+        st.xfb.size[0] = i ? 24 : 16;
+        ok = nvn_vk_begin(&r) && nvn_xfb_draw_finish(&r, &draw) == RL_OK && nvn_vk_begin(&r) &&
+             nvn_counters_report(&r, 14, heap + 64 + 16 * i) == RL_OK && nvn_vk_submit(&r);
+    }
+    ok = ok && nvn_vk_begin(&r) && nvn_counters_reset(&r, 14) == RL_OK &&
+         nvn_counters_report(&r, 14, heap + 96) == RL_OK;
+    ok = nvn_vk_flush(&r) && ok;
+    nvn_unlock();
+    CHECK(ok);
+    CHECK_EQ(rl_ld32(t_mem(), heap), 100u);
+    CHECK_EQ(rl_ld64(t_mem(), heap + 64), 1u);
+    CHECK_EQ(rl_ld64(t_mem(), heap + 80), 3u);
+    CHECK_EQ(rl_ld64(t_mem(), heap + 96), 0u);
+}
+
+TEST(nvn_zcull_counters_do_not_pretend_to_be_scalar_reports)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000);
+    CHECK(heap != 0);
+    nvn_gfx st = { 0 };
+    replay r = { .c = c, .mem = t_mem(), .st = &st };
+    memset(t_mem() + heap, 0xa5, 64);
+    CHECK(nvn_counters_reset(&r, 15) != RL_OK);
+    CHECK(nvn_counters_report(&r, 15, heap) != RL_OK);
+    for (uint32_t i = 0; i < 64; i++)
+        CHECK_EQ(t_mem()[heap + i], 0xa5u);
+}
+
+TEST(nvn_xfb_stream_queries_split_at_capture_boundaries)
+{
+    nvn_probes p;
+    if (!nvn_vk_probes(&p) || !p.counter_queries || !p.transform_feedback)
+        return;
+    rl_ctx *c = t_boot(NULL);
+    nvn_gfx st = { 0 };
+    replay r = { .c = c, .mem = t_mem(), .st = &st };
+    CHECK(nvn_vk_begin(&r));
+    CHECK_EQ(nvn_counters_reset(&r, 14), RL_OK);
+    uint32_t plain = nvn_counters_begin(&st, false, false);
+    uint32_t first = nvn_counters_begin_draw(&st, 0, false, true);
+    uint32_t next = nvn_counters_begin_draw(&st, 0, false, true);
+    uint32_t paused = nvn_counters_begin(&st, false, false);
+    nvn_counters_close_query();
+    CHECK(nvn_vk_flush(&r));
+    CHECK_EQ(first, next);
+    if (!(st.counter_inexact & (1u << 14))) {
+        CHECK(first != plain);
+        CHECK(next != paused);
+        CHECK_EQ(st.counter_acc[14], 0u);
+    }
+}
+
 TEST(nvn_xfb_binds_are_kept_until_a_draw_reads_them)
 {
     nvn_gfx st;

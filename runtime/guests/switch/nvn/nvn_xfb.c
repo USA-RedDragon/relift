@@ -496,8 +496,20 @@ int nvn_xfb_draw_finish(replay *r, const nvn_xfb_draw *x)
                 nvn_wrote(r->mem, nvn_gpu_guest(st->xfb.addr[i]) + before[i], count[i] - before[i]);
     } else if (!pack_tracked(r, x, count))
         return nvn_vk_stop(r, "no memory to write a draw's transform feedback records");
-    for (uint32_t i = 0; i < NVN_XFB_BUFFERS; i++)
+    /* settle completed every older reset/report, including the draw's own batch. Count a primitive once,
+     * only when all its vertices fit in every active output, not once per buffer or per attempted emission. */
+    uint32_t topology = x->mem->xfb_topology, corners = topology == 6 ? 2 : topology == 7 ? 3 : 1;
+    uint32_t written = UINT32_MAX;
+    for (uint32_t i = 0; i < NVN_XFB_BUFFERS; i++) {
         rl_st32(st->xfb.counters.map, 4u * i, count[i]);
+        if (dst[i] && x->mem->xfb_stride[i]) {
+            uint32_t primitives = (count[i] - before[i]) / x->mem->xfb_stride[i] / corners;
+            if (primitives < written)
+                written = primitives;
+        }
+    }
+    if ((st->counter_valid & (1u << 14)) && written != UINT32_MAX)
+        st->counter_acc[14] += written;
     return RL_OK;
 }
 
