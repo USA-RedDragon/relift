@@ -21,6 +21,22 @@ static void clear_env(void)
     unsetenv("__GL_SHADER_DISK_CACHE_SKIP_CLEANUP");
 }
 
+/* A driver that is already mapped read its cache variables when it loaded: setting them now changes nothing, so the
+ * setup must not claim the path (the Scarlet run logged nvidia-<stamp> while the driver wrote ~/.cache/nvidia). */
+TEST(driver_cache_claims_no_path_once_the_driver_is_loaded)
+{
+    clear_env();
+    char base[] = "./rl_driver_cache_XXXXXX";
+    CHECK(mkdtemp(base) != NULL);
+    static const char *const mapped[] = { "libc.so", NULL };
+    rl_driver_cache_set_driver_libs(mapped);
+    CHECK_EQ(rl_driver_cache_apply(base, "abc123"), -1);
+    CHECK(getenv("__GL_SHADER_DISK_CACHE_PATH") == NULL);
+    rl_driver_cache_set_driver_libs(NULL);
+    CHECK_EQ(rl_driver_cache_apply(base, "abc123"), 3);
+    clear_env();
+}
+
 TEST(driver_cache_sets_all_three_and_makes_the_folder)
 {
     clear_env();

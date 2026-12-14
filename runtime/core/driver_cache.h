@@ -38,6 +38,9 @@ int rl_driver_cache_apply(const char *base, const char *stamp);
  * @brief rl_driver_cache_apply with the game's cache folder (<user folder>/driver-cache) and the recorded stamp; runs once per process, before the first Vulkan loader is opened.
  */
 void rl_driver_cache_setup(void);
+/** @brief Names (substrings of mapped library paths) of the driver libraries that make the variables too late; NULL
+ * restores the NVIDIA defaults (tests). rl_driver_cache_apply returns -1 and sets nothing when one is mapped. */
+void rl_driver_cache_set_driver_libs(const char *const *names);
 /** @brief Lets rl_driver_cache_setup run again (tests). */
 void rl_driver_cache_rearm(void);
 

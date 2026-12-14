@@ -35,6 +35,7 @@
 #endif
 
 #include "core.h"
+#include "driver_cache.h"
 #include "fps_int.h"
 #include "hostlib.h"
 #include "present.h"
@@ -664,6 +665,9 @@ static int sdl_init(void)
     rl_text_entry_set_host(&g_te_host);
     rl_warmup_set_host(&g_wu_host);
     rl_pad_hw_set(&g_pad_hw);
+    /* SDL's video init and SDL_Vulkan_LoadLibrary (which enumerates instance extensions) load the GPU driver, and
+     * the driver reads its cache variables once, at load: set them first, not at the first instance. */
+    rl_driver_cache_setup();
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         rl_log(RL_LOG_INFO, "window", "SDL video init failed: %s", SDL_GetError());
         return -1;
