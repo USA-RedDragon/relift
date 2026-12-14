@@ -77,7 +77,7 @@ TEST(nvn_stats_splits_replays_by_outcome)
     nvn_stats_end(NVN_CMD_SET_STENCIL_REF, RL_OK, false);
     nvn_stats_begin();
     CHECK_EQ(nvn_stats_mark(NVN_STATS_IGNORED), RL_OK);
-    nvn_stats_end(NVN_CMD_SET_PATCH_SIZE, RL_OK, false);
+    nvn_stats_end(NVN_CMD_SAVE_ZCULL_DATA, RL_OK, false);
     nvn_stats_begin();
     nvn_stats_mark(NVN_STATS_PARTIAL);
     nvn_stats_mark(NVN_STATS_IGNORED);
@@ -89,7 +89,7 @@ TEST(nvn_stats_splits_replays_by_outcome)
     nvn_stats_begin();
     nvn_stats_end(NVN_CMD_CLEAR_COLOR, RL_PENDING, false);
     CHECK_EQ(nvn_stats_count(NVN_CMD_SET_STENCIL_REF, NVN_STATS_OK), 1);
-    CHECK_EQ(nvn_stats_count(NVN_CMD_SET_PATCH_SIZE, NVN_STATS_IGNORED), 1);
+    CHECK_EQ(nvn_stats_count(NVN_CMD_SAVE_ZCULL_DATA, NVN_STATS_IGNORED), 1);
     CHECK_EQ(nvn_stats_count(NVN_CMD_SET_LINE_WIDTH, NVN_STATS_PARTIAL), 1);
     CHECK_EQ(nvn_stats_count(NVN_CMD_SET_LINE_WIDTH, NVN_STATS_IGNORED), 0);
     CHECK_EQ(nvn_stats_count(NVN_CMD_SET_DEPTH_BOUNDS, NVN_STATS_STOPPED), 1);
@@ -111,14 +111,17 @@ TEST(nvn_stats_writes_procs_and_commands_with_gap_flags)
     nvn_stats_cmd(NVN_CMD_SET_STENCIL_REF, NVN_STATS_REC);
     nvn_stats_cmd(NVN_CMD_SET_STENCIL_REF, NVN_STATS_OK);
     nvn_stats_cmd(NVN_CMD_SET_PATCH_SIZE, NVN_STATS_REC);
-    nvn_stats_cmd(NVN_CMD_SET_PATCH_SIZE, NVN_STATS_IGNORED);
+    nvn_stats_cmd(NVN_CMD_SET_PATCH_SIZE, NVN_STATS_OK);
+    nvn_stats_cmd(NVN_CMD_SAVE_ZCULL_DATA, NVN_STATS_REC);
+    nvn_stats_cmd(NVN_CMD_SAVE_ZCULL_DATA, NVN_STATS_IGNORED);
     CHECK(nvn_stats_write());
     const char *t = slurp(path);
     CHECK(strstr(t, "proc\tnvnQueueSubmitCommands\timpl\t1\t2\t\n") != NULL);
     CHECK(strstr(t, "proc\tnvnDeviceFoo\tmissing\t1\t0\tgap\n") != NULL);
     CHECK(strstr(t, "proc\tnvnBlendStateSetDefaults\tdriver\t2\t-\t\n") != NULL);
     CHECK(strstr(t, "cmd\tnvnCommandBufferSetStencilRef\t1\t1\t0\t0\t0\t0\t\n") != NULL);
-    CHECK(strstr(t, "cmd\tnvnCommandBufferSetPatchSize\t1\t0\t1\t0\t0\t0\tgap\n") != NULL);
+    CHECK(strstr(t, "cmd\tnvnCommandBufferSetPatchSize\t1\t1\t0\t0\t0\t0\t\n") != NULL);
+    CHECK(strstr(t, "cmd\tnvnCommandBufferSaveZCullData\t1\t0\t1\t0\t0\t0\tgap\n") != NULL);
     CHECK(strstr(t, "nvnCommandBufferSetStencilMask") == NULL);
     remove(path);
     nvn_stats_reset(NULL, false);
