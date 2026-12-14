@@ -117,6 +117,61 @@ static bool glyphs_seen(pair *p)
     return v && nvn_vk_refresh(&p->r, v) && nvn_vk_store_plain(&p->r, v) && nvn_vk_flush(&p->r);
 }
 
+TEST(nvn_tiled_cache_flushes_end_rendering_before_an_alias_read)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    static pair p;
+    uint64_t heap = t_heap(c, 0x200000);
+    uint8_t reference[SPAN];
+    float red[] = { 1, 0, 0, 1 };
+    nvn_cmdset set = { .bytes = (uint8_t *)red, .nbytes = sizeof red };
+    /* Compare both FLUSH and FLUSH_NO_TILING to an explicit pass end on fresh storage. */
+    const struct {
+        unsigned size, hint, flush;
+    } cases[] = { { 0, 0, 0 }, { 32, 1, 3 }, { 32, 2, 4 }, { 64, 5, 3 }, { 64, 6, 4 } };
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        CHECK(pair_make(&p, c, heap + i * 0x40000));
+        memset(t_mem() + p.at, 0, SPAN);
+        nvn_cmdset targets = { .bytes = (uint8_t *)&p.rt, .nbytes = sizeof p.rt };
+        p.r.s = &targets;
+        nvn_cmd bind = { .op = NVN_CMD_SET_RENDER_TARGETS, .x = { 0, 1, NVN_SNAP } };
+        CHECK_EQ(nvn_vk_cmd(&p.r, &bind), RL_OK);
+        p.r.s = &set;
+        nvn_cmd clear = { .op = NVN_CMD_CLEAR_COLOR, .x = { 0, 0, NVN_SNAP, 0xf } };
+        CHECK_EQ(nvn_vk_cmd(&p.r, &clear), RL_OK);
+        CHECK(nvn_vk_pass_open());
+        if (!i) {
+            nvn_vk_end_rendering();
+        } else {
+            unsigned size = cases[i].size;
+            nvn_cmd tile = { .op = NVN_CMD_SET_TILED_CACHE_TILE_SIZE, .x = { 0, size, size } };
+            CHECK_EQ(nvn_vk_cmd(&p.r, &tile), RL_OK);
+            CHECK(nvn_vk_pass_open());
+            /* Enable/disable tiling and render-target binning are placement hints. */
+            nvn_cmd action = { .op = NVN_CMD_SET_TILED_CACHE_ACTION, .x = { 0, cases[i].hint } };
+            CHECK_EQ(nvn_vk_cmd(&p.r, &action), RL_OK);
+            CHECK(nvn_vk_pass_open());
+            action.x[1] = cases[i].flush;
+            CHECK_EQ(nvn_vk_cmd(&p.r, &action), RL_OK);
+        }
+        CHECK(!nvn_vk_pass_open());
+        CHECK(nvn_vk_recording());
+        CHECK(made_over(&p));
+        CHECK(glyphs_seen(&p));
+        if (!i) {
+            memcpy(reference, t_mem() + p.at, SPAN);
+            CHECK_EQ(reference[0], 255);
+            CHECK_EQ(reference[SPAN - 1], 255);
+        } else {
+            CHECK(!memcmp(reference, t_mem() + p.at, SPAN));
+        }
+    }
+}
+
 TEST(nvn_a_cpu_write_after_the_last_draw_of_an_alias_keeps_the_cpu_bytes)
 {
     rl_ctx *c = t_boot(NULL);
