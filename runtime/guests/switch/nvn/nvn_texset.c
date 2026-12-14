@@ -885,6 +885,8 @@ static int bind_sampler_checked(replay *r, uint32_t id)
         integer = s = t.fallback;
     } else {
         rc = make_sampler(r, (const uint64_t *)bytes, &s, &integer);
+        if (rc == RL_OK && nvn_label_on())
+            nvn_label_apply(nvn_sampler_address(id), NVN_SAMPLER, VK_OBJECT_TYPE_SAMPLER, (uint64_t)s);
     }
     if (rc != RL_OK)
         return rc;

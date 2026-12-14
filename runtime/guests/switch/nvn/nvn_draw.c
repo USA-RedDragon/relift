@@ -4741,7 +4741,7 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
         const char *keys[6] = { NULL };
         for (uint32_t s = 0; s < 5; s++)
             keys[s] = mods[s] ? mods[s]->key : NULL;
-        nvn_label_draw(g.cb, "draw", keys);
+        nvn_label_draw(r, g.cb, "draw", keys);
     }
     nvn_xfb_draw_begin(g.cb, &xd);
     if (indexed || xp)
@@ -6643,7 +6643,7 @@ static int dispatch_from(replay *r, uint32_t x, uint32_t y, uint32_t z, VkBuffer
     nvn_cmd_push(d.clayout, VK_SHADER_STAGE_COMPUTE_BIT, sizeof fp, &fp);
     if (nvn_label_on()) {
         const char *keys[6] = { NULL, NULL, NULL, NULL, NULL, m->key };
-        nvn_label_draw(g.cb, "dispatch", keys);
+        nvn_label_draw(r, g.cb, "dispatch", keys);
     }
     if (ibuf) {
         nvn_vk_dispatch_indirect(g.cb, ibuf, ioff, dd.c0_at.buffer, dd.c0_at.offset + groups_at);

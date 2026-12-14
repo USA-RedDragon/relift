@@ -1429,10 +1429,95 @@ uint64_t nvnh_nvnTextureBuilderGetStorageClass(rl_ctx *c, uint8_t *mem)
     return nvn_ret(c);
 }
 
+/** @brief A callback registration is keyed by the function and its user pointer on a device. */
+typedef struct debug_callback {
+    uint64_t device, fn, user;
+    struct debug_callback *next;
+} debug_callback;
+
+static pthread_mutex_t debug_lock = PTHREAD_MUTEX_INITIALIZER;
+static debug_callback *callbacks;
+
+void nvn_debug_forget(uint64_t device)
+{
+    pthread_mutex_lock(&debug_lock);
+    for (debug_callback **p = &callbacks; *p;) {
+        debug_callback *d = *p;
+        if (d->device == device) {
+            *p = d->next;
+            free(d);
+        } else
+            p = &d->next;
+    }
+    pthread_mutex_unlock(&debug_lock);
+}
+
+uint64_t nvnh_nvnDeviceInstallDebugCallback(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    uint64_t device = c->x[0], fn = c->x[1], user = c->x[2];
+    bool enable = (uint8_t)c->x[3] != 0;
+    pthread_mutex_lock(&debug_lock);
+    debug_callback **p = &callbacks;
+    while (*p && ((*p)->device != device || (*p)->fn != fn || (*p)->user != user))
+        p = &(*p)->next;
+    if (*p && !enable) {
+        debug_callback *d = *p;
+        *p = d->next;
+        free(d);
+    } else if (!*p && enable && fn) {
+        *p = malloc(sizeof **p);
+        if (*p)
+            **p = (debug_callback){ device, fn, user, NULL };
+    }
+    pthread_mutex_unlock(&debug_lock);
+    return nvn_ret(c);
+}
+
+int nvn_debug_error(rl_ctx *c, uint8_t *mem, uint64_t device, unsigned id, const char *message)
+{
+    /* Never enter guest code on a Vulkan/worker thread or while holding the registration lock. */
+    static _Thread_local bool reporting;
+    if (reporting || !rl_thread_current() || rl_thread_current()->ctx != c)
+        return RL_OK;
+    pthread_mutex_lock(&debug_lock);
+    size_t count = 0;
+    for (debug_callback *d = callbacks; d; d = d->next)
+        count += d->device == device;
+    debug_callback *list = count ? malloc(count * sizeof *list) : NULL;
+    size_t n = 0;
+    for (debug_callback *d = callbacks; list && d; d = d->next)
+        if (d->device == device)
+            list[n++] = *d;
+    pthread_mutex_unlock(&debug_lock);
+    if (!list)
+        return RL_OK;
+    uint64_t sp = c->sp, saved[8];
+    memcpy(saved, c->x, sizeof saved);
+    size_t len = strlen(message) + 1;
+    c->sp = (sp - len) & ~15ull;
+    memcpy(mem + c->sp, message, len);
+    nvn_wrote(mem, c->sp, len);
+    reporting = true;
+    int rc = RL_OK;
+    for (size_t i = 0; i < n && rc == RL_OK; i++) {
+        /* API source, API_ERROR, message ID, HIGH severity, string, user. */
+        uint64_t args[] = { 0, 0, id, 0, c->sp, list[i].user };
+        rc = nvn_guest_call(c, mem, list[i].fn, args, 6, NULL);
+    }
+    reporting = false;
+    free(list);
+    c->sp = sp;
+    if (rc == RL_OK)
+        memcpy(c->x, saved, sizeof saved);
+    return rc;
+}
+
 /** @brief nvnDeviceFinalize(NVNdevice *). */
 uint64_t nvnh_nvnDeviceFinalize(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;
+    nvn_debug_forget(c->x[0]);
     nvn_obj_free(nvn_obj_get(c->x[0], NVN_DEVICE));
     return nvn_ret(c);
 }
@@ -1671,6 +1756,12 @@ uint64_t nvnh_nvnQueueSubmitCommands(rl_ctx *c, uint8_t *mem)
     if (!q)
         return (uint64_t)rl_guest_fatal(c, "nvn", "nvnQueueSubmitCommands on 0x%llx, not a queue",
                                         (unsigned long long)c->x[0]);
+    if (n < 0 || (n && !handles)) {
+        int rc = nvn_debug_error(c, mem, q->device, 2, "QueueSubmitCommands: invalid count or null handle array");
+        if (rc != RL_OK)
+            return (uint64_t)rc;
+        return nvn_ret(c);
+    }
     nvn_capture_stats_take(mem);
     for (int32_t i = 0; i < n; i++) {
         int rc = nvn_cmd_submit(c, mem, q->o.addr, rl_ld64(mem, handles + 8u * (uint64_t)i));
@@ -2922,6 +3013,22 @@ uint64_t nvnh_nvnBufferFinalize(rl_ctx *c, uint8_t *mem)
     (void)mem;
     nvn_obj_free(nvn_obj_get(c->x[0], NVN_BUFFER));
     return nvn_ret(c);
+}
+
+void nvn_label_backing(uint64_t addr, unsigned kind, void **buf, void **memory)
+{
+    if (kind == NVN_BUFFER) {
+        nvn_buffer *b = (nvn_buffer *)nvn_obj_get(addr, NVN_BUFFER);
+        if (!b)
+            return;
+        addr = b->pool;
+    }
+    nvn_pool *p = (nvn_pool *)nvn_obj_get(addr, NVN_POOL);
+    if (p) {
+        *buf = p->im.buf;
+        if (kind == NVN_POOL)
+            *memory = p->im.memory;
+    }
 }
 
 static nvn_buffer *buffer_of(rl_ctx *c) { return (nvn_buffer *)nvn_obj_get(c->x[0], NVN_BUFFER); }

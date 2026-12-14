@@ -611,12 +611,6 @@ bool nvn_v1_program(const uint8_t *mem, uint64_t code, uint64_t *start, uint64_t
     return true;
 }
 
-/** @brief nvnProgramSetDebugLabel(NVNprogram *, const char *). */
-uint64_t nvnh_nvnProgramSetDebugLabel(rl_ctx *c, uint8_t *mem)
-{
-    (void)mem;
-    return nvn_ret(c);
-}
 
 /**
  * @brief nvnProgramSetSampleShading(NVNprogram *, NVNsampleShadingMode): keeps the mode, which the program's next

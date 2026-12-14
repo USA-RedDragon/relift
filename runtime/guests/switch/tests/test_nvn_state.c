@@ -14,6 +14,7 @@
 #include "nvn/nvn_watch.h"
 #include "nvn/nvn_async.h"
 #include "tc.h"
+#include "vkdev.h"
 
 #include <relift/ports.h>
 
@@ -293,19 +294,97 @@ TEST(nvn_provoking_vertex_and_the_no_effect_setters_replay)
     CHECK(!st.provoking_last);
 }
 
-TEST(nvn_debug_group_procs_for_either_engine_do_nothing)
+static int depth, begins, ends;
+static char labels[8][32], named[32];
+
+static void RLVK_CALL begin_label(VkCommandBuffer cb, const VkDebugUtilsLabelEXT *info)
 {
-    static const char *const zero[] = {
+    (void)cb;
+    CHECK(depth >= 0 && depth < 8);
+    snprintf(labels[depth++], sizeof labels[0], "%s", info->pLabelName);
+    begins++;
+}
+
+static void RLVK_CALL end_label(VkCommandBuffer cb)
+{
+    (void)cb;
+    CHECK(depth > 0);
+    depth--;
+    ends++;
+}
+
+static VkResult RLVK_CALL name_object(VkDevice device, const VkDebugUtilsObjectNameInfoEXT *info)
+{
+    (void)device;
+    if (info->objectType == VK_OBJECT_TYPE_IMAGE && info->objectHandle == 42)
+        snprintf(named, sizeof named, "%s", info->pObjectName);
+    return VK_SUCCESS;
+}
+
+static void *RLVK_CALL label_proc(rlvk_handle instance, const char *name)
+{
+    (void)instance;
+    if (!strcmp(name, "vkCmdEndDebugUtilsLabelEXT"))
+        return (void *)end_label;
+    if (!strcmp(name, "vkSetDebugUtilsObjectNameEXT"))
+        return (void *)name_object;
+    return (void *)begin_label;
+}
+
+TEST(nvn_debug_labels_snapshot_names_and_balance_engine_domains)
+{
+    RECORDING(c, heap, cb);
+    uint64_t str = heap + 0x800, tex = heap + 0x1000;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferPushDebugGroup, cb, 7, 0, 0), RET);
+    rlvk_dev core = { .debug_utils = true, .gipa = label_proc };
+    nvn_label_init(&core);
+    strcpy((char *)t_mem() + str, "scene");
+    CHECK(nvn_obj_publish(nvn_obj_new(tex, NVN_TEXTURE, sizeof(nvn_obj))));
+    CHECK_EQ(call(c, nvnh_nvnTextureSetDebugLabel, tex, str, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferPushDebugGroupDynamic, cb, 7, str, 0), RET);
+    strcpy((char *)t_mem() + str, "sky");
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferPushDebugGroupGraphics, cb, 7, str, 0), RET);
+    strcpy((char *)t_mem() + str, "blur");
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferPushDebugGroupCompute, cb, 7, str, 0), RET);
+    strcpy((char *)t_mem() + str, "overwritten");
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferPopDebugGroupCompute, cb, 8, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferPopDebugGroupCompute, cb, 7, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferPopDebugGroupGraphics, cb, 7, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferPopDebugGroupId, cb, 7, 0, 0), RET);
+    FINISHED(s, c, cb);
+    CHECK_EQ(s->n, 7);
+    nvn_label_apply(tex, NVN_TEXTURE, VK_OBJECT_TYPE_IMAGE, 42);
+    CHECK(!strcmp(named, "scene"));
+    replay stream = { .s = s };
+    for (unsigned i = 0; i < s->n; i++) {
+        nvn_label_event(&stream, (VkCommandBuffer)1, &s->cmds[i]);
+        if (i < 6)
+            CHECK(!strcmp(labels[0], "scene"));
+        if (i == 1)
+            CHECK(depth == 2 && !strcmp(labels[1], "sky"));
+        if (i == 2 || i == 3)
+            CHECK(depth == 2 && !strcmp(labels[1], "blur"));
+        if (i == 4)
+            CHECK_EQ(depth, 1);
+    }
+    CHECK_EQ(depth, 0);
+    CHECK_EQ(begins, ends);
+    nvn_label_finish(&stream);
+}
+
+TEST(nvn_debug_group_procs_for_either_engine_are_implemented)
+{
+    static const char *const implemented[] = {
 #define NVN_NAME(n) #n,
-        NVN_ZERO_PROCS(NVN_NAME)
+        NVN_PROCS(NVN_NAME)
 #undef NVN_NAME
     };
     static const char *const want[] = { "nvnCommandBufferPushDebugGroupCompute", "nvnCommandBufferPushDebugGroupGraphics",
                                         "nvnCommandBufferPopDebugGroupCompute", "nvnCommandBufferPopDebugGroupGraphics" };
     for (unsigned i = 0; i < sizeof want / sizeof want[0]; i++) {
         bool found = false;
-        for (unsigned j = 0; j < sizeof zero / sizeof zero[0]; j++)
-            found |= !strcmp(zero[j], want[i]);
+        for (unsigned j = 0; j < sizeof implemented / sizeof implemented[0]; j++)
+            found |= !strcmp(implemented[j], want[i]);
         CHECK(found);
     }
 }

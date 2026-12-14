@@ -117,7 +117,9 @@ static uint32_t instance_exts(rlvk_gipa_fn gipa, const char *out[MAX_INSTANCE_EX
     }
     if (listed(e, n, "VK_KHR_portability_enumeration"))
         out[count++] = "VK_KHR_portability_enumeration";
-    if (listed(e, n, "VK_EXT_debug_utils") && rl_capture_tool()) {
+    /* Tools without RenderDoc's in-process API (e.g. Nsight) can request labels explicitly. */
+    const char *labels = getenv("RELIFT_VK_LABELS");
+    if (listed(e, n, "VK_EXT_debug_utils") && (rl_capture_tool() || (labels && !strcmp(labels, "1")))) {
         out[count++] = "VK_EXT_debug_utils";
         g_debug_utils = true;
     }

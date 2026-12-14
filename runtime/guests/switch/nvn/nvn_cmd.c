@@ -416,6 +416,7 @@ static bool snap(nvn_cmdbuf *b, const uint8_t *mem, uint64_t a, uint64_t n, uint
         *out = 0;
         return true;
     }
+    uint64_t size = n;
     n = (n + 7) & ~7ull;
     if (n > 0x10000 || b->nbytes + n > 0x7fffffffu)
         return false;
@@ -429,7 +430,9 @@ static bool snap(nvn_cmdbuf *b, const uint8_t *mem, uint64_t a, uint64_t n, uint
         b->bytes = nb;
         b->capbytes = cap;
     }
-    memcpy(b->bytes + b->nbytes, mem + a, n);
+    memcpy(b->bytes + b->nbytes, mem + a, size);
+    if (size != n)
+        memset(b->bytes + b->nbytes + size, 0, n - size);
     *out = NVN_SNAP | b->nbytes;
     b->nbytes += (uint32_t)n;
     return true;
@@ -800,6 +803,13 @@ uint64_t nvnh_nvnCommandBufferEndRecording(rl_ctx *c, uint8_t *mem)
     nvn_cmdbuf *b = cb_of(c);
     if (!b)
         return not_cb(c, "nvnCommandBufferEndRecording");
+    if (!b->recording) {
+        int rc = nvn_debug_error(c, mem, b->device, 1, "EndRecording without BeginRecording");
+        if (rc != RL_OK)
+            return (uint64_t)rc;
+        c->x[0] = 0;
+        return nvn_ret(c);
+    }
     int rc = close_segment(c, mem, b);
     if (rc == RL_OK)
         rc = control_record(c, mem, b, 8);
@@ -1088,6 +1098,7 @@ static const char *const cmd_names[] = {
 #define NVN_CMD_NAME(op, proc) [op] = #proc,
     NVN_RECORDED(NVN_CMD_NAME)
 #undef NVN_CMD_NAME
+    [NVN_CMD_DEBUG] = "nvnCommandBufferDebug",
     [NVN_CMD_CUDA_LAUNCH] = "cuLaunchKernel (console DLSS)",
 };
 
@@ -1098,6 +1109,50 @@ const char *nvn_cmd_name(uint32_t op)
     const char *n = op >= NVN_CMD_COUNT ? nvn_slot_name(op - NVN_CMD_COUNT) : NULL;
     return n ? n : "?";
 }
+
+/** @brief Keep guest strings in the same immutable byte store as other command arguments. */
+static uint64_t debug_record(rl_ctx *c, uint8_t *mem, unsigned engine, unsigned action, bool legacy)
+{
+    if (!nvn_label_on())
+        return nvn_ret(c);
+    nvn_cmdbuf *b = cb_of(c);
+    if (!b || !b->recording)
+        return nvn_ret(c);
+    bool implicit = legacy && nvn_generation() == 1;
+    uint64_t saved = 0;
+    if (action != NVN_POP) {
+        uint64_t addr = c->x[implicit ? 1 : 2];
+        const char *text = nvn_str(mem, addr, 65536);
+        if (!text || !snap(b, mem, addr, strlen(text) + 1, &saved))
+            return nvn_ret(c);
+    }
+    c->x[1] = implicit ? 0 : (uint32_t)c->x[1];
+    c->x[2] = saved;
+    c->x[3] = engine;
+    c->x[4] = action;
+    return nvn_cmd_record(c, mem, NVN_CMD_DEBUG);
+}
+
+#define DEBUG_PROC(name, engine, action, legacy) \
+    uint64_t nvnh_nvnCommandBuffer##name(rl_ctx *c, uint8_t *mem) \
+    { \
+        return debug_record(c, mem, engine, action, legacy); \
+    }
+DEBUG_PROC(PushDebugGroup, NVN_ALL, NVN_PUSH, false)
+DEBUG_PROC(PushDebugGroupDynamic, NVN_ALL, NVN_PUSH, false)
+DEBUG_PROC(PushDebugGroupStatic, NVN_ALL, NVN_PUSH, false)
+DEBUG_PROC(PushDebugGroupCompute, NVN_COMPUTE, NVN_PUSH, false)
+DEBUG_PROC(PushDebugGroupGraphics, NVN_GRAPHICS, NVN_PUSH, false)
+DEBUG_PROC(PopDebugGroup, NVN_ALL, NVN_POP, true)
+DEBUG_PROC(PopDebugGroupId, NVN_ALL, NVN_POP, false)
+DEBUG_PROC(PopDebugGroupCompute, NVN_COMPUTE, NVN_POP, false)
+DEBUG_PROC(PopDebugGroupGraphics, NVN_GRAPHICS, NVN_POP, false)
+DEBUG_PROC(InsertDebugMarker, NVN_ALL, NVN_MARK, true)
+DEBUG_PROC(InsertDebugMarkerDynamic, NVN_ALL, NVN_MARK, false)
+DEBUG_PROC(InsertDebugMarkerStatic, NVN_ALL, NVN_MARK, false)
+DEBUG_PROC(InsertDebugMarkerCompute, NVN_COMPUTE, NVN_MARK, false)
+DEBUG_PROC(InsertDebugMarkerGraphics, NVN_GRAPHICS, NVN_MARK, false)
+#undef DEBUG_PROC
 
 #define NVN_RECORDER(op, proc)                                                                                         \
     uint64_t nvnh_##proc(rl_ctx *c, uint8_t *mem) { return nvn_cmd_record(c, mem, op); }

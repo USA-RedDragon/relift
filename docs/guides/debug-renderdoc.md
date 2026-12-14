@@ -136,9 +136,9 @@ The label text is built here:
 
 <!-- docgen:code file=runtime/guests/switch/nvn/nvn_label.c symbol=nvn_label_draw -->
 ```c
-void nvn_label_draw(VkCommandBuffer cb, const char *kind, const char *const keys[6])
+void nvn_label_draw(replay *r, VkCommandBuffer cb, const char *kind, const char *const keys[6])
 {
-    if (!on())
+    if (!L.on)
         return;
     static const char *const stage[6] = { "vs", "tcs", "tes", "gs", "fs", "cs" };
     char text[256], k[9];
@@ -149,6 +149,7 @@ void nvn_label_draw(VkCommandBuffer cb, const char *kind, const char *const keys
             o += snprintf(text + o, sizeof text - (size_t)o, " %s %s", stage[s], short_key(keys[s], k));
     VkDebugUtilsLabelEXT l = { .sType = VK_STRUCTURE_TYPE_DEBUG_UTILS_LABEL_EXT, .pLabelName = text };
     nvn_rec_drain();
+    project(r, cb, keys[5] ? NVN_COMPUTE : NVN_GRAPHICS);
     L.insert(cb, &l);
 }
 ```
