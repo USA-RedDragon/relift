@@ -26,6 +26,9 @@ pub enum SiteKind {
     Undefined = 5,
     /// The exit stub: the guest returned to the address its host entry gave it.
     Exit = 6,
+    /// A patched function entry (a replaced export or an entry hook): the host runs hook `arg` of the build's
+    /// hook table, then the stub returns to the caller (replacement) or runs the displaced first word.
+    Entry = 7,
 }
 
 /// One trap site: offsets from the module base.

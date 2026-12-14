@@ -184,6 +184,29 @@ impl Builder {
     }
 }
 
+/// A function entry the build patches to a host call (design stage 6): a replaced export (`replace`: the stub
+/// returns to the caller after the hook) or an entry hook (the displaced first word runs, then the function
+/// continues at its second word).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Entry {
+    /// Module offset of the function's first word.
+    pub off: u64,
+    /// The hook's index in the build's hook table (the site's `arg`).
+    pub index: u32,
+    /// Replacement (true) or entry hook (false).
+    pub replace: bool,
+}
+
+/// True when moving `w` to another address changes what it does (branches, PC-relative address and literal loads).
+fn pc_relative(w: u32) -> bool {
+    w & 0x7C00_0000 == 0x1400_0000 // b, bl
+        || w & 0x1F00_0000 == 0x1000_0000 // adr, adrp
+        || w & 0x3B00_0000 == 0x1800_0000 // ldr literal, prfm literal
+        || w & 0x7E00_0000 == 0x3400_0000 // cbz, cbnz
+        || w & 0x7E00_0000 == 0x3600_0000 // tbz, tbnz
+        || w & 0xFF00_0010 == 0x5400_0000 // b.cond
+}
+
 /// Builds the native module: `image` holds the module from its base (text at `text`), `end` is the end of its bss
 /// (the island goes on the next 16 KiB boundary), and only words inside `coverage` are patched. Errors when a stub
 /// would be out of branch range of its site.
@@ -193,6 +216,18 @@ pub fn build(
     end: u64,
     coverage: &Coverage,
     host: Host,
+) -> Result<Module, String> {
+    build_hooked(image, text, end, coverage, host, &[])
+}
+
+/// [`build`] plus entry patches for `entries`.
+pub fn build_hooked(
+    image: &[u8],
+    text: std::ops::Range<u64>,
+    end: u64,
+    coverage: &Coverage,
+    host: Host,
+    entries: &[Entry],
 ) -> Result<Module, String> {
     let Host::Linux = host;
     let start = relift_native::island_offset(end);
@@ -258,6 +293,33 @@ pub fn build(
             Sys::Native => unreachable!(),
         };
         b.island.patch(off, stub);
+    }
+    for e in entries {
+        let w = u32::from_le_bytes(
+            image[e.off as usize..e.off as usize + 4]
+                .try_into()
+                .unwrap(),
+        );
+        if !e.replace && pc_relative(w) {
+            return Err(format!(
+                "the entry hook at 0x{:x} starts with a pc-relative word (0x{w:08x})",
+                e.off
+            ));
+        }
+        report.count("entry");
+        let stub = b.island.label();
+        let ret = b.island.label();
+        b.island.place(stub);
+        b.trap_call(ret);
+        b.island.word(ldp_post(16, 17));
+        if e.replace {
+            b.island.word(0xD65F_03C0);
+        } else {
+            b.island.word(w);
+            b.back(e.off);
+        }
+        b.island.site(SiteKind::Entry, e.index, Some(e.off), ret);
+        b.island.patch(e.off, stub);
     }
     let slots_at = b.island.slots();
     b.island.place_at(b.slots, slots_at);
@@ -608,5 +670,82 @@ mod tests {
             "{} is stale: run RELIFT_UPDATE_NATIVE_KAT=1 cargo test -p relift-cpu-arm64 native_kat",
             path.display()
         );
+    }
+
+    #[test]
+    fn a_replaced_export_gets_an_entry_stub_that_traps_and_returns_to_the_caller() {
+        let img = module(&[0xD503237F, 0xD503201F, 0xD65F03C0]);
+        let n = img.len() as u64;
+        let m = build_hooked(
+            &img,
+            0..n,
+            n,
+            &Coverage::new(std::iter::once(0..n)),
+            Host::Linux,
+            &[Entry {
+                off: 0,
+                index: 7,
+                replace: true,
+            }],
+        )
+        .unwrap();
+        let isl = words(&m.island);
+        // exit stub (6 words), then: save x16/x17, trap, restore, ret to x30 (the replacement's result is in x0)
+        assert_eq!(
+            &isl[6..12],
+            &[
+                0xA9BF47F0, 0x10000091, 0x90000030, 0xF9400210, 0xD61F0200, 0xA8C147F0
+            ]
+        );
+        assert_eq!(isl[12], 0xD65F03C0);
+        assert_eq!(
+            words(&m.text),
+            vec![branch(0, 0x4018).unwrap(), 0xD503201F, 0xD65F03C0]
+        );
+        assert_eq!(sites(&m)[1], (SiteKind::Entry as u32, 7, 0, 0x402c));
+        assert_eq!(m.report.patched_of("entry"), 1);
+    }
+
+    #[test]
+    fn an_entry_hook_runs_the_displaced_first_word_then_continues_at_the_second() {
+        let img = module(&[0xD503237F, 0xD503201F, 0xD65F03C0]);
+        let n = img.len() as u64;
+        let m = build_hooked(
+            &img,
+            0..n,
+            n,
+            &Coverage::new(std::iter::once(0..n)),
+            Host::Linux,
+            &[Entry {
+                off: 0,
+                index: 3,
+                replace: false,
+            }],
+        )
+        .unwrap();
+        let isl = words(&m.island);
+        assert_eq!(isl[11], 0xA8C147F0);
+        assert_eq!(isl[12], 0xD503237F, "the displaced pacibsp");
+        assert_eq!(isl[13], branch(0x4034, 4).unwrap());
+        assert_eq!(sites(&m)[1], (SiteKind::Entry as u32, 3, 0, 0x402c));
+    }
+
+    #[test]
+    fn an_entry_hook_refuses_a_pc_relative_first_word() {
+        let img = module(&[0x10000000, 0xD65F03C0]); // adr x0, .
+        let n = img.len() as u64;
+        let e = build_hooked(
+            &img,
+            0..n,
+            n,
+            &Coverage::new(std::iter::once(0..n)),
+            Host::Linux,
+            &[Entry {
+                off: 0,
+                index: 1,
+                replace: false,
+            }],
+        );
+        assert!(e.unwrap_err().contains("pc-relative"));
     }
 }
