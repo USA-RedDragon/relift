@@ -28,6 +28,7 @@ pub(super) struct SourceView {
     /// Step 2, once Continue checked the source: the view, or why relift's
     /// settings could not be read.
     settings: Option<Result<super::settings_view::SettingsView, String>>,
+    resources: Option<Result<resources_view::Resources, String>>,
     /// The relift binary that describes the settings (`--cli`).
     pub(super) relift: Option<PathBuf>,
     /// Where Continue creates the project folder (`--library`, or the
@@ -87,6 +88,7 @@ impl SourceView {
         }
         let phone = body.width() <= 730.;
         let p = ui.painter().clone();
+        let step = usize::from(self.settings.is_some()) + usize::from(self.resources.is_some());
         let head = body.top() + 55.;
         let foot = (body.bottom() - 74.).max(head);
         p.text(
@@ -99,11 +101,7 @@ impl SourceView {
         p.text(
             pos2(body.right() - 16., head - 27.),
             Align2::RIGHT_CENTER,
-            if self.settings.is_some() {
-                "Step 2 of 6"
-            } else {
-                "Step 1 of 6"
-            },
+            format!("Step {} of {}", step + 1, STEPS.len()),
             egui::FontId::proportional(13.),
             MUT,
         );
@@ -112,7 +110,8 @@ impl SourceView {
         let mid = Rect::from_min_max(pos2(body.left(), head + 1.), pos2(body.right(), foot));
         ui.scope_builder(egui::UiBuilder::new().max_rect(mid), |ui| {
             egui::ScrollArea::vertical()
-                .id_salt("source-step")
+                .auto_shrink([false, false])
+                .id_salt(("source-step", step))
                 .show(ui, |ui| {
                     let origin = ui.cursor().min;
                     let width = ui.available_width();
@@ -121,14 +120,16 @@ impl SourceView {
                     } else {
                         vec2(217., mid.height().max(365.))
                     };
-                    steps(
-                        ui,
-                        Rect::from_min_size(origin, nav_size),
-                        phone,
-                        usize::from(self.settings.is_some()),
-                    );
+                    let nav_origin = if phone || mid.height() < nav_size.y {
+                        origin
+                    } else {
+                        mid.min
+                    };
+                    steps(ui, Rect::from_min_size(nav_origin, nav_size), phone, step);
                     let inset = if phone {
-                        14.
+                        16.
+                    } else if step == 2 {
+                        ((width - nav_size.x - 660.) / 2.).max(32.)
                     } else {
                         (width * 0.05).clamp(24., 64.)
                     };
@@ -144,7 +145,13 @@ impl SourceView {
                     ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
                         ui.spacing_mut().item_spacing.y = 8.;
                         if let Some(settings) = &mut self.settings {
-                            super::settings_view::show(ui, phone, settings);
+                            if let (Some(resources), Ok(view)) =
+                                (&mut self.resources, &mut *settings)
+                            {
+                                resources_view::show(ui, phone, resources, view);
+                            } else {
+                                super::settings_view::show(ui, phone, settings);
+                            }
                             ui.add_space(18.);
                             return;
                         }
@@ -192,8 +199,9 @@ impl SourceView {
             },
         );
         if self.settings.is_some() && button(ui, back, "Back") {
-            // Back to Source: the selection and manual system are kept.
-            self.settings = None;
+            if self.resources.take().is_none() {
+                self.settings = None;
+            }
         } else if self.picker.is_some() && button(ui, back, "Back") {
             *self = Self::default();
         }
@@ -215,14 +223,20 @@ impl SourceView {
             pos2(body.right() - if phone { 60. } else { 74. }, y),
             vec2(if phone { 92. } else { 100. }, 44.),
         );
-        let ready = self.settings.is_none()
-            && self
-                .selection
-                .as_ref()
-                .is_some_and(|(_, info)| info.selected(self.manual).is_some());
+        let ready = self.resources.is_none()
+            && match &self.settings {
+                Some(s) => s.is_ok(),
+                None => self
+                    .selection
+                    .as_ref()
+                    .is_some_and(|(_, info)| info.selected(self.manual).is_some()),
+            };
         if ready && button(ui, next, "Continue") {
-            // Recheck the input without writing a project or starting a job.
-            if let Some((path, previous)) = self.selection.take() {
+            if let (Some(Ok(settings)), Some((path, _)), Some(cli)) =
+                (&self.settings, &self.selection, &self.relift)
+            {
+                self.resources = Some(resources_view::Resources::open(cli, path, settings));
+            } else if let Some((path, previous)) = self.selection.take() {
                 let manual = self.manual;
                 self.select(path);
                 if let Some((_, current)) = &self.selection {
@@ -466,13 +480,20 @@ fn steps(ui: &Ui, rect: Rect, phone: bool, active: usize) {
             p.circle_stroke(c, if phone { 11. } else { 13. }, Stroke::new(1., SOFT));
         }
         let muted = Color32::from_rgb(143, 146, 151);
-        p.text(
-            c,
-            Align2::CENTER_CENTER,
-            i + 1,
-            egui::FontId::proportional(if phone { 11. } else { 13. }),
-            if i == active { PAPER } else { muted },
-        );
+        if i < active {
+            let stroke = Stroke::new(1.4, INK);
+            let bend = c + vec2(-1., 3.);
+            p.line_segment([c + vec2(-4., 0.), bend], stroke);
+            p.line_segment([bend, c + vec2(4., -3.)], stroke);
+        } else {
+            p.text(
+                c,
+                Align2::CENTER_CENTER,
+                i + 1,
+                egui::FontId::proportional(if phone { 11. } else { 13. }),
+                if i == active { PAPER } else { muted },
+            );
+        }
         let (at, align) = if phone {
             (c + vec2(0., 22.), Align2::CENTER_CENTER)
         } else {
@@ -483,7 +504,13 @@ fn steps(ui: &Ui, rect: Rect, phone: bool, active: usize) {
             align,
             name,
             bold(if phone { 10. } else { 14. }),
-            if i == active { ACCENT } else { muted },
+            if i == active {
+                ACCENT
+            } else if i < active {
+                INK
+            } else {
+                muted
+            },
         );
     }
 }
@@ -540,7 +567,7 @@ mod tests {
             let raw = egui::RawInput {
                 dropped_files: files,
                 events,
-                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(960., 640.))),
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(960., 1180.))),
                 ..Default::default()
             };
             ctx.run_ui(raw, |ui| launcher.show(ui, &(), &mut Recorder::default()))
@@ -570,8 +597,8 @@ mod tests {
             }],
             vec![],
         );
-        frame(vec![], vec![egui::Event::PointerMoved(pos2(886., 603.))]);
-        frame(vec![], click(pos2(886., 603.)));
+        frame(vec![], vec![egui::Event::PointerMoved(pos2(886., 1143.))]);
+        frame(vec![], click(pos2(886., 1143.)));
         let settings = frame(vec![], vec![]);
         assert!(settings.contains("Build settings"), "{settings}");
         assert!(settings.contains("Step 2 of 6"), "{settings}");
@@ -583,7 +610,20 @@ mod tests {
             !settings.contains("cache-dir") && !settings.contains("jobs"),
             "{settings}"
         );
-        frame(vec![], click(pos2(74., 603.)));
+        frame(vec![], click(pos2(886., 1143.)));
+        let resources = frame(vec![], vec![]);
+        for label in [
+            "Step 3 of 6",
+            "Build resources",
+            "RAM budget",
+            "Concurrent jobs",
+            "Runtime and toolchain",
+        ] {
+            assert!(resources.contains(label), "{resources}");
+        }
+        frame(vec![], click(pos2(74., 1143.)));
+        assert!(frame(vec![], vec![]).contains("Build settings"));
+        frame(vec![], click(pos2(74., 1143.)));
         let source = frame(vec![], vec![]);
         assert!(
             source.contains("Choose a source") && source.contains(&name),

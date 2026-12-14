@@ -249,6 +249,7 @@ pub struct SettingsView {
     targets: Vec<Target>,
     selected: Vec<usize>,
     build_type: Option<(Control, toml::Value)>,
+    pub(super) game_boy: bool,
     folder_input: Option<String>,
     folder_error: Option<String>,
     /// The existing project whose relift.toml these values came from.
@@ -286,6 +287,16 @@ impl Target {
 }
 
 impl SettingsView {
+    pub(super) fn target_ids(&self) -> impl Iterator<Item = &str> {
+        self.selected.iter().map(|&i| self.targets[i].id.as_str())
+    }
+
+    pub(super) fn development(&self) -> bool {
+        self.build_type
+            .as_ref()
+            .is_some_and(|(_, value)| value.as_str() == Some("dev"))
+    }
+
     fn from_schema(
         doc: &serde_json::Value,
         guest: Option<&str>,
@@ -299,6 +310,7 @@ impl SettingsView {
                 view.targets = choices;
             }
         }
+        view.game_boy = matches!(guest, Some("gb" | "gbc"));
         view.build_type = guest.and_then(|id| {
             let prop = doc.get("x-relift-build-types")?.get(id)?;
             Some((Control::parse(prop)?, json_to_toml(prop.get("default")?)?))
