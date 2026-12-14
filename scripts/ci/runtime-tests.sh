@@ -23,7 +23,11 @@ if [ "$(uname -s)" = Darwin ]; then
 fi
 
 jobs=${CI_JOBS:-2}
-make -C runtime ${flipperc[@]+"${flipperc[@]}"} -j"$jobs" CC=clang
+# all.sh runs the parts at once: pages16 and bits36 build in folders of their own, or their makes race on
+# build/host's archives with default's.
+build=()
+case $part in pages16 | bits36) build=(BUILD="build/host-$part") ;; esac
+make -C runtime ${flipperc[@]+"${flipperc[@]}"} ${build[@]+"${build[@]}"} -j"$jobs" CC=clang
 if want default; then
 make -C runtime ${flipperc[@]+"${flipperc[@]}"} test CC=clang
 # The same Switch tests with no Vulkan loader, as on a hosted runner without a GPU stack: a test that needs a
@@ -45,10 +49,10 @@ python3 -I runtime/tools/test_win_profdiff.py
 python3 -I runtime/tools/test_capture_watch.py
 fi
 if want pages16 && [ "$(uname -s)" = Linux ]; then
-  RELIFT_HOST_PAGE=16384 make -C runtime ${flipperc[@]+"${flipperc[@]}"} test CC=clang
+  RELIFT_HOST_PAGE=16384 make -C runtime ${flipperc[@]+"${flipperc[@]}"} ${build[@]+"${build[@]}"} test CC=clang
 fi
 if want bits36; then
-  RELIFT_ADDRESS_BITS=36 make -C runtime ${flipperc[@]+"${flipperc[@]}"} test CC=clang
+  RELIFT_ADDRESS_BITS=36 make -C runtime ${flipperc[@]+"${flipperc[@]}"} ${build[@]+"${build[@]}"} test CC=clang
 fi
 if want default && [ "$(uname -s)" = Linux ]; then
   if command -v gdb >/dev/null; then
