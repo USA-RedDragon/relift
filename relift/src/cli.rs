@@ -184,6 +184,10 @@ pub enum Command {
         /// Report only the module of this name.
         #[arg(long, value_name = "NAME")]
         module: Option<String>,
+        /// Print only the instructions that do not lift, in the format of
+        /// the build's `unlifted.txt`, without building.
+        #[arg(long, conflicts_with = "json")]
+        unlifted: bool,
     },
     /// Translate the GPU programs a build recorded again, for the device of
     /// its `shaders/device.json`, and rewrite its tables, without building

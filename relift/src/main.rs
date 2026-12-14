@@ -96,9 +96,11 @@ fn main() -> ExitCode {
             Ok(code) => return ExitCode::from(u8::try_from(code).unwrap_or(1)),
             Err(e) => Err(e),
         },
-        Command::Coverage { json, module } => {
-            relift::coverage::run(&settings, *json, module.as_deref(), &mut ui)
-        }
+        Command::Coverage {
+            json,
+            module,
+            unlifted,
+        } => relift::coverage::run(&settings, *json, *unlifted, module.as_deref(), &mut ui),
         Command::Diff {
             function,
             count,

@@ -1681,6 +1681,9 @@ Options:
   -v, --verbose
           Also print each file as it compiles and every instruction that does not lift
 
+      --unlifted
+          Print only the instructions that do not lift, in the format of the build's `unlifted.txt`, without building
+
   -c, --config <config>
           config file
           
