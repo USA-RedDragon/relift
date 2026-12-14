@@ -30,6 +30,73 @@ TEST(framegen_auto_fills_the_refreshes_a_game_frame_spans)
     CHECK_EQ(rl_fg_shown(RL_FG_AUTO, 0, hz120), 1u);
 }
 
+TEST(framegen_vblank_or_variable_refresh)
+{
+    const int64_t mhz[] = { 164960, 144000, 120000, 60000 };
+    for (int i = 0; i < 4; i++) {
+        int64_t refresh = 1000000000000ll / mhz[i];
+        for (int fps = 30; fps <= 45; fps += 15) {
+            int64_t frame = 1000000000ll / fps;
+            for (uint32_t shown = 1; shown <= 2; shown++) {
+                CHECK_EQ(rl_fg_display_period(frame, refresh, shown, true), 0);
+                int64_t period = rl_fg_display_period(frame, refresh, shown, false);
+                CHECK_EQ(period % refresh, 0);
+                if (shown == 1) {
+                    CHECK(period >= frame - 10);
+                    continue;
+                }
+                CHECK_EQ(period, refresh);
+                int64_t next = 0, last = 0, due[8];
+                float phase[8];
+                for (int k = 1; k <= 600; k++) {
+                    uint32_t n = rl_fg_grid(&next, k * frame, frame, period, due, phase);
+                    for (uint32_t m = 0; m < n; m++) {
+                        CHECK_EQ(due[m], last + refresh);
+                        int64_t error = due[m] - (k - 1) * frame - (int64_t)(phase[m] * (float)frame);
+                        CHECK(error >= -5 && error <= 5);
+                        last = due[m];
+                    }
+                }
+                CHECK_EQ(last / refresh, 600 * frame / refresh);
+            }
+        }
+        CHECK(!rl_fg_tracks_ready(refresh * 3, refresh * 3, refresh));
+        CHECK(!rl_fg_tracks_ready(refresh * 3 / 2, refresh * 2, refresh));
+        CHECK(rl_fg_tracks_ready(refresh * 3 / 2, refresh * 3 / 2, refresh));
+    }
+}
+
+TEST(framegen_fixed_display_has_one_interval_across_game_frame_boundaries)
+{
+    const int64_t mhz[] = { 164960, 144000, 120000, 60000 };
+    const int64_t frames[] = { 33333333, 22222222 };
+    /* Off uses the fastest divisor the source can supply. With 2x, choose the closest display rate. */
+    const int ticks[4][2][2] = { { { 6, 3 }, { 4, 2 } }, { { 5, 2 }, { 4, 2 } },
+                                 { { 4, 2 }, { 3, 2 } }, { { 2, 1 }, { 2, 1 } } };
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 2; j++)
+            for (int fg = 0; fg < 2; fg++) {
+                int64_t refresh = 1000000000000ll / mhz[i], frame = frames[j];
+                int64_t period = rl_fg_period(frame, refresh, fg ? 2 : 1);
+                CHECK_EQ(period, refresh * ticks[i][j][fg]);
+                int64_t next = 0, last = 0;
+                for (int k = 1; k <= 300; k++) {
+                    int64_t due[8];
+                    float phase[8];
+                    uint32_t n = rl_fg_grid(&next, frame * k, frame, period, due, phase);
+                    CHECK(n <= (fg ? 3u : 1u));
+                    for (uint32_t m = 0; m < n; m++) {
+                        if (last)
+                            CHECK_EQ(due[m] - last, period);
+                        CHECK(phase[m] > 0 && phase[m] <= 1);
+                        last = due[m];
+                    }
+                }
+                CHECK(last > frame * 300 - period);
+            }
+    CHECK_EQ(rl_fg_period(33333333, 0, 2), 0);
+}
+
 TEST(framegen_sets_go_on_the_game_timeline_one_lead_late)
 {
     int64_t due[8];

@@ -454,4 +454,12 @@ static const rl_window_backend g_offscreen = {
     .refresh_mhz = off_refresh_mhz,
 };
 
+int64_t rl_offscreen_flip_ns(void)
+{
+    pthread_mutex_lock(&V.mu);
+    int64_t at = V.last_shown;
+    pthread_mutex_unlock(&V.mu);
+    return at;
+}
+
 const rl_window_backend *rl_offscreen_backend(void) { return &g_offscreen; }

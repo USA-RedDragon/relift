@@ -178,6 +178,18 @@ struct rl_present {
      */
     int prev_slot;
     int64_t fg_last_ready, fg_frame, fg_field_ns;
+    /** @brief Host display time only. No generated samples are sent to the guest clock. */
+    int64_t grid_next, grid_period, grid_delay, grid_refresh, candidate;
+    unsigned stable, probing;
+    bool variable, phased;
+    float phase[RL_FG_MADE_MAX];
+    /** @brief The completion thread publishes feedback; drop_swapchain drains outstanding jobs. */
+    unsigned watching;
+    _Atomic int64_t flip_ns;
+    _Atomic bool tracks_ready;
+    int64_t measured_refresh, measured_queued, measured_shown;
+    unsigned samples, tracking;
+    int64_t intervals[240];
     uint64_t fg_last_field;
     /** @brief The made frame the next draw shows (-1: the game's), and the make its record does first. */
     int fg_show;
@@ -323,8 +335,11 @@ static void idle(rl_present *p)
     rl_vkdev_wait_idle(p->d);
 }
 
+static void trace_drain(rl_present *p);
+
 static void drop_swapchain(rl_present *p, bool keep_handle)
 {
+    trace_drain(p);
     const rlvk_dev *d = p->d;
     for (uint32_t i = 0; i < p->nimages; i++)
         if (p->done[i])
@@ -410,7 +425,10 @@ static int32_t pick_mode(rl_present *p)
     uint32_t n = 16;
     if (p->d->vkGetPhysicalDeviceSurfacePresentModesKHR(p->d->phys, p->surface, &n, modes) < RLVK_SUCCESS)
         n = 0;
-    return rl_present_mode_choose(rl_setting_enum("video.present_mode"), RLVK_PRESENT_MODE_MAILBOX_KHR, modes, n);
+    int32_t base = RLVK_PRESENT_MODE_MAILBOX_KHR;
+    if (p->variable && offered(modes, n, RLVK_PRESENT_MODE_FIFO_RELAXED_KHR))
+        base = RLVK_PRESENT_MODE_FIFO_RELAXED_KHR;
+    return rl_present_mode_choose(rl_setting_enum("video.present_mode"), base, modes, n);
 }
 
 static bool pick_format(rl_present *p, int32_t *format, int32_t *space)
@@ -992,7 +1010,8 @@ static void made_source(rl_present *p, rlvk_handle *img)
                                .queue_family = d->family };
         void *gdpa = d->gipa(d->instance, "vkGetDeviceProcAddr");
         memcpy(&dev.get_device_proc_addr, &gdpa, sizeof gdpa);
-        p->fg_make_failed = !rl_fg_make(&dev, (uint64_t)p->cmd, p->fg_field, &fp, &fc, p->fg_made_n, p->fg_made);
+        p->fg_make_failed = !rl_fg_make(&dev, (uint64_t)p->cmd, p->fg_field, &fp, &fc, p->fg_made_n,
+                                        p->phased ? p->phase : NULL, p->fg_made);
     }
     if (p->fg_show < 0 || p->fg_make_failed)
         return;
@@ -1273,6 +1292,9 @@ typedef struct trace_job {
     uint64_t id, ready_ns, queued_ns;
     /** @brief The present showed a new frame (not a repaint of the last one for the overlay). */
     bool frame;
+    rl_present *owner;
+    int64_t refresh;
+    bool host_grid;
 } trace_job;
 
 #define TRACE_QUEUE 32u
@@ -1284,7 +1306,49 @@ static trace_job g_trace_q[TRACE_QUEUE];
 static uint32_t g_trace_head, g_trace_count;
 static bool g_trace_started;
 static FILE *g_trace_file;
-static const rlvk_dev *g_trace_dev;
+static void trace_drain(rl_present *p)
+{
+    pthread_mutex_lock(&g_trace_lock);
+    while (p->watching)
+        pthread_cond_wait(&g_trace_cond, &g_trace_lock);
+    pthread_mutex_unlock(&g_trace_lock);
+}
+
+static int interval_cmp(const void *a, const void *b)
+{
+    int64_t x = *(const int64_t *)a, y = *(const int64_t *)b;
+    return (x > y) - (x < y);
+}
+
+/** @brief KHR completion timestamps are observations, not hardware scanout timestamps. Only infer VRR
+ * from consistent non-integral intervals tracking ready times, never from the list of WSI modes. */
+static void display_feedback(trace_job j, int64_t at)
+{
+    rl_present *p = j.owner;
+    if (j.refresh != p->measured_refresh) {
+        p->measured_refresh = j.refresh;
+        p->samples = p->tracking = 0;
+        p->measured_shown = 0;
+    }
+    if (p->measured_shown) {
+        int64_t dt = at - p->measured_shown;
+        if (!j.host_grid && rl_fg_tracks_ready((int64_t)j.queued_ns - p->measured_queued, dt, j.refresh))
+            p->tracking++;
+        p->intervals[p->samples++] = dt;
+        if (p->samples == 32 && p->tracking >= 24)
+            atomic_store(&p->tracks_ready, true);
+        if (p->samples == 240) {
+            qsort(p->intervals, p->samples, sizeof p->intervals[0], interval_cmp);
+            rl_log(RL_LOG_INFO, "present", "display interval (KHR wait) p50 %.2f p90 %.2f p99 %.2f ms, min %.2f max %.2f",
+                   p->intervals[120] / 1e6, p->intervals[216] / 1e6, p->intervals[237] / 1e6,
+                   p->intervals[0] / 1e6, p->intervals[239] / 1e6);
+            p->samples = p->tracking = 0;
+        }
+    }
+    p->measured_shown = at;
+    p->measured_queued = (int64_t)j.queued_ns;
+    atomic_store(&p->flip_ns, at);
+}
 
 /** @brief Called with the time each present was shown (rl_present_set_shown_hook). */
 static void (*g_shown_fn)(int64_t shown_ns);
@@ -1306,7 +1370,8 @@ static void *trace_main(void *arg)
         g_trace_head = (g_trace_head + 1) % TRACE_QUEUE;
         g_trace_count--;
         pthread_mutex_unlock(&g_trace_lock);
-        rlvk_result r = g_trace_dev->vkWaitForPresentKHR(g_trace_dev->device, j.swapchain, j.id, TRACE_WAIT_NS);
+        const rlvk_dev *d = j.owner->d;
+        rlvk_result r = d->vkWaitForPresentKHR(d->device, j.swapchain, j.id, TRACE_WAIT_NS);
         uint64_t shown = rl_clock_ns();
         if (r == RLVK_SUCCESS && g_trace_file) {
             fprintf(g_trace_file, "%llu %llu %llu\n", (unsigned long long)j.ready_ns, (unsigned long long)j.queued_ns,
@@ -1315,9 +1380,14 @@ static void *trace_main(void *arg)
                 fflush(g_trace_file);
         }
         void (*fn)(int64_t) = __atomic_load_n(&g_shown_fn, __ATOMIC_ACQUIRE);
-        if (r == RLVK_SUCCESS && fn && j.frame)
-            fn((int64_t)shown);
+        if (r == RLVK_SUCCESS && j.frame) {
+            display_feedback(j, (int64_t)shown);
+            if (fn && !j.host_grid)
+                fn((int64_t)shown);
+        }
         pthread_mutex_lock(&g_trace_lock);
+        if (!--j.owner->watching)
+            pthread_cond_broadcast(&g_trace_cond);
     }
     return NULL;
 }
@@ -1328,7 +1398,7 @@ void rl_present_set_shown_hook(void (*fn)(int64_t shown_ns)) { __atomic_store_n(
  * @brief Whether presents are watched until shown: the device can wait for presents, and the video.present_trace
  * setting names a file or a shown hook is set. Starts the watcher thread the first time.
  */
-static bool trace_on(const rlvk_dev *d)
+static bool trace_on(const rlvk_dev *d, bool measure)
 {
     if (!d->present_wait)
         return false;
@@ -1339,9 +1409,8 @@ static bool trace_on(const rlvk_dev *d)
         if (path && path[0])
             g_trace_file = fopen(path, "w");
     }
-    bool want = g_trace_file || __atomic_load_n(&g_shown_fn, __ATOMIC_ACQUIRE);
+    bool want = measure || g_trace_file || __atomic_load_n(&g_shown_fn, __ATOMIC_ACQUIRE);
     if (want && !g_watch_started) {
-        g_trace_dev = d;
         pthread_t t;
         g_watch_started = pthread_create(&t, NULL, trace_main, NULL) == 0;
         if (g_watch_started)
@@ -1352,11 +1421,13 @@ static bool trace_on(const rlvk_dev *d)
     return on;
 }
 
-static void trace_queue(rlvk_handle swapchain, uint64_t id, uint64_t ready_ns, uint64_t queued_ns, bool frame)
+static void trace_queue(rl_present *p, uint64_t id, uint64_t ready_ns, uint64_t queued_ns, bool frame)
 {
     pthread_mutex_lock(&g_trace_lock);
     if (g_trace_count < TRACE_QUEUE) {
-        g_trace_q[(g_trace_head + g_trace_count) % TRACE_QUEUE] = (trace_job){ swapchain, id, ready_ns, queued_ns, frame };
+        p->watching++;
+        g_trace_q[(g_trace_head + g_trace_count) % TRACE_QUEUE] =
+            (trace_job){ p->swapchain, id, ready_ns, queued_ns, frame, p, p->grid_refresh, p->grid_period != 0 };
         g_trace_count++;
         pthread_cond_signal(&g_trace_cond);
     }
@@ -1614,7 +1685,8 @@ static bool draw(rl_present *p, bool capture, bool frame)
         uint32_t swapchainCount;
         const uint64_t *pPresentIds;
     } pid = { 1000294000, NULL, 1, &(uint64_t){ 0 } };
-    uint64_t id = trace_on(d) || rl_lowlat_wants_present_id() || rl_lowlat_active() == RL_LOWLAT_ANTILAG ? ++p->present_ids : 0;
+    bool watch_present = trace_on(d, p->grid_refresh > 0);
+    uint64_t id = watch_present || rl_lowlat_wants_present_id() || rl_lowlat_active() == RL_LOWLAT_ANTILAG ? ++p->present_ids : 0;
     pid.pPresentIds = &id;
     rlvk_present_info pi = {
         .sType = RLVK_ST_PRESENT_INFO_KHR,
@@ -1653,8 +1725,8 @@ static bool draw(rl_present *p, bool capture, bool frame)
     else if (pr != RLVK_SUCCESS)
         fail("vkQueuePresentKHR", pr);
     p->last_queued_ns = (int64_t)queued_ns;
-    if (id && pr == RLVK_SUCCESS)
-        trace_queue(p->swapchain, id, p->work_ready_ns, queued_ns, frame);
+    if (watch_present && pr == RLVK_SUCCESS)
+        trace_queue(p, id, p->work_ready_ns, queued_ns, frame);
     count_present(p, rl_clock_ns() - t0);
     if (capture || keep || watch)
         d->vkWaitForFences(d->device, 1, &p->fence, 1, ~(uint64_t)0);
@@ -1690,10 +1762,68 @@ static int64_t refresh_ns(const rl_present *p)
     return mhz ? (int64_t)(1000000000000ull / mhz) : 0;
 }
 
+/** @brief Only the host consumes this clock. Keep the sampling lattice across input boundaries; changing
+ * the presenter rate never changes the clock a guest reads. Give KHR feedback an initial observation
+ * window before imposing a grid, and debounce noisy estimates of the source rate. */
+static int64_t display_period(rl_present *p, int64_t refresh, uint32_t shown)
+{
+    uint32_t mode = rl_setting_enum("video.present_mode");
+    if (refresh != p->grid_refresh) {
+        p->grid_refresh = refresh;
+        p->probing = p->stable = 0;
+        p->grid_period = 0;
+        atomic_store(&p->tracks_ready, false);
+        atomic_store(&p->flip_ns, 0);
+    }
+    bool variable = mode == RL_PRESENT_MODE_RELAXED || mode == RL_PRESENT_MODE_IMMEDIATE ||
+                    (mode == RL_PRESENT_MODE_AUTO && atomic_load(&p->tracks_ready));
+    if (p->variable != variable) {
+        p->variable = variable;
+        p->stale = true;
+        rl_log(RL_LOG_INFO, "present", "host cadence: %s", variable ? "ready-driven (VRR or explicit mode)" : "fixed");
+    }
+    bool enabled = rl_setting_bool("video.frame_pacing") || rl_setting_source_of("video.frame_pacing") == RL_SOURCE_DEFAULT;
+    if (!enabled || variable || !refresh || (p->d->present_wait && mode == RL_PRESENT_MODE_AUTO && p->probing++ < 40)) {
+        p->grid_period = 0;
+        p->stable = 0;
+        return 0;
+    }
+    int64_t frame = p->fg_frame;
+    int64_t period = rl_fg_display_period(frame, refresh, shown, variable);
+    /* An exact match needs neither resampling nor extra latency. */
+    if (frame < refresh || llabs(frame - period * shown) <= frame / 100)
+        period = 0;
+    if (period != p->candidate) {
+        p->candidate = period;
+        p->stable = 0;
+    }
+    if (period != p->grid_period && ++p->stable >= 8) {
+        p->grid_period = period;
+        p->grid_next = 0;
+        p->grid_delay = frame + refresh / 2;
+        rl_log(RL_LOG_INFO, "present", "host cadence: %.3f Hz display, %.2f fps input, %lld vblanks per output "
+               "(0 = source timing), %s", 1e9 / refresh, 1e9 / frame, (long long)(period / refresh),
+               p->d->present_wait ? "KHR wait feedback" : "estimated phase");
+    }
+    return p->grid_period;
+}
+
+/** @brief Aim midway between refreshes, leaving half a refresh for the GPU and compositor. Correct
+ * drift from the observed phase, never by adding a sleep to the preceding submit's actual time. */
+static void align_grid(rl_present *p, int64_t due)
+{
+    int64_t flip = atomic_load(&p->flip_ns), refresh = p->grid_refresh;
+    if (p->win && p->win->b == rl_offscreen_backend())
+        flip = rl_offscreen_flip_ns();
+    if (flip && due > flip && due - flip < RL_FG_HITCH_NS) {
+        int64_t error = refresh / 2 - (due - flip) % refresh;
+        p->grid_delay += error / 4;
+    }
+}
+
 /**
- * @brief Shows a new game frame (lock not held): with frame generation, the set of made frames from the frame before
- * and the game's, each at its due time on the game's own timeline; else the game's frame at once (frame pacing, on the
- * game's thread, has already held it to its beat). The game's frame itself is drawn as without frame generation.
+ * @brief Shows the samples spanning the last two inputs (lock not held). Host-grid samples can all be
+ * interpolations; on the source timeline the last picture is always the unmodified current input.
  */
 static bool show_frame(rl_present *p, bool capture)
 {
@@ -1713,7 +1843,10 @@ static bool show_frame(rl_present *p, bool capture)
     bool flow = !new_field && (!p->fg_field_ns || ready - p->fg_field_ns > 2000000000ll) && rl_fg_flow_allowed();
     if (flow)
         field = RL_FG_FLOW;
-    uint32_t shown = choice == RL_FG_OFF ? 1 : rl_fg_shown(choice, p->fg_frame, refresh_ns(p));
+    int64_t refresh = refresh_ns(p);
+    uint32_t shown = rl_fg_shown(choice, p->fg_frame, refresh);
+    if (choice == RL_FG_AUTO && refresh && p->fg_frame > refresh)
+        shown = shown < 2 ? 2 : shown;
     const char *why = NULL;
     if (shown > 1) {
         if (p->prev_slot < 0 || p->cur_slot < 0)
@@ -1727,40 +1860,57 @@ static bool show_frame(rl_present *p, bool capture)
             why = "the size changed";
     }
     bool note = choice != RL_FG_OFF;
-    if (shown <= 1 || why) {
-        if (why)
-            rl_fg_note_skip(why);
-        bool ok = draw(p, capture, true);
-        if (ok && note)
-            rl_fg_note_present(false, 0, p->last_queued_ns);
-        return ok;
-    }
     int64_t due[RL_FG_MADE_MAX + 1];
-    rl_fg_dues(ready - gap, ready, rl_fg_lead(p->fg_frame, shown), shown, due);
+    uint32_t made = 0;
+    int64_t period = display_period(p, refresh, why ? 1 : shown);
+    p->phased = false;
+    if (why)
+        rl_fg_note_skip(why);
+    if (period && gap > 0 && gap < RL_FG_HITCH_NS && !why) {
+        bool interpolate = shown > 1;
+        shown = rl_fg_grid(&p->grid_next, ready, gap, period, due, p->phase);
+        if (!shown && !capture)
+            return true;
+        if (!shown)
+            due[shown++] = ready;
+        else if (interpolate) {
+            p->phased = true;
+            made = shown - (p->phase[shown - 1] >= 0.9999f);
+        } else {
+            due[0] = due[shown - 1];
+            shown = 1;
+        }
+        align_grid(p, due[0] + p->grid_delay);
+        for (uint32_t k = 0; k < shown; k++)
+            due[k] += p->grid_delay;
+    } else {
+        p->grid_next = 0;
+        if (shown <= 1 || why) {
+            shown = 1;
+            due[0] = 0;
+        } else {
+            made = shown - 1;
+            rl_fg_dues(ready - gap, ready, rl_fg_lead(p->fg_frame, shown), shown, due);
+        }
+    }
     p->fg_field = field;
-    p->fg_made_n = shown - 1;
-    p->fg_make_due = true;
+    p->fg_made_n = made;
+    p->fg_make_due = made != 0;
     p->fg_make_failed = false;
     bool ok = true;
-    for (uint32_t k = 0; k + 1 < shown && ok && !p->fg_make_failed; k++) {
+    for (uint32_t k = 0; k < shown && ok; k++) {
         wait_until(due[k]);
-        p->fg_show = (int)k;
-        ok = draw(p, false, true);
-        bool made = !p->fg_make_failed;
+        p->fg_show = k < made ? (int)k : -1;
+        ok = draw(p, capture && k + 1 == shown, true);
         p->fg_show = -1;
-        if (ok)
-            rl_fg_note_present(made, made ? due[k] : 0, p->last_queued_ns);
-        if (p->fg_make_failed)
+        if (ok && note)
+            rl_fg_note_present(k < made && !p->fg_make_failed, due[k], p->last_queued_ns);
+        if (p->fg_make_failed) {
             rl_fg_note_skip("the make failed");
-        if (!made)
-            return ok;
+            break;
+        }
     }
     p->fg_make_due = false;
-    p->fg_show = -1;
-    wait_until(due[shown - 1]);
-    ok = draw(p, capture, true);
-    if (ok)
-        rl_fg_note_present(false, due[shown - 1], p->last_queued_ns);
     return ok;
 }
 

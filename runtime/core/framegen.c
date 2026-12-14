@@ -20,6 +20,60 @@
 
 /* ------------------------------------------------------------------------------------------------ timing */
 
+int64_t rl_fg_display_period(int64_t frame, int64_t refresh, uint32_t shown, bool variable)
+{
+    if (variable || frame <= 0 || refresh <= 0)
+        return 0;
+    if (shown > 1 && frame <= refresh * RL_FG_MADE_MAX)
+        return refresh;
+    return rl_fg_period(frame, refresh, shown);
+}
+
+bool rl_fg_tracks_ready(int64_t queued, int64_t shown, int64_t refresh)
+{
+    if (refresh <= 0 || shown < refresh || shown > 50000000 || llabs(queued - shown) > refresh / 10)
+        return false;
+    int64_t rem = shown % refresh;
+    return rem > refresh / 6 && rem < refresh - refresh / 6;
+}
+
+int64_t rl_fg_period(int64_t frame, int64_t refresh, uint32_t shown)
+{
+    if (frame <= 0 || refresh <= 0 || !shown)
+        return 0;
+    /* Without interpolation never ask for more pictures than the game delivers. Ignore rounding
+     * at integer ratios (including 59.94 vs 60). Otherwise pick the closer output rate. */
+    int64_t target = frame / shown;
+    int64_t ticks = target / refresh;
+    if (!ticks)
+        return refresh;
+    int64_t rem = target - ticks * refresh;
+    /* Within 0.5% of a tie prefer two refreshes over either one or three. */
+    int64_t delta = rem * (2 * ticks + 1) - ticks * refresh;
+    if (shown == 1 ? rem > target / 200 : delta > (ticks == 1 ? -target : target) / 200)
+        ticks++;
+    return ticks * refresh;
+}
+
+uint32_t rl_fg_grid(int64_t *next, int64_t now, int64_t gap, int64_t period, int64_t *due, float *phase)
+{
+    if (period <= 0 || gap <= 0)
+        return 0;
+    int64_t start = now - gap;
+    if (!*next || *next <= start)
+        *next = start + period;
+    /* Don't issue a burst of catch-up work after a stall. */
+    if (now - *next >= RL_FG_MADE_MAX * period)
+        *next = now;
+    uint32_t n = 0;
+    while (*next <= now) {
+        due[n] = *next;
+        phase[n++] = (float)(*next - start) / (float)gap;
+        *next += period;
+    }
+    return n;
+}
+
 uint32_t rl_fg_shown(uint32_t choice, int64_t frame_ns, int64_t refresh_ns)
 {
     if (choice >= 2 && choice < RL_FG_CHOICES)
@@ -592,7 +646,7 @@ void rl_fg_prepare(const rl_post_device *d)
 }
 
 bool rl_fg_make(const rl_post_device *dev, uint64_t cmd, uint64_t number, const rl_fg_frame *prev,
-                const rl_fg_frame *cur, uint32_t made, uint64_t out[RL_FG_MADE_MAX])
+                const rl_fg_frame *cur, uint32_t made, const float *phase, uint64_t out[RL_FG_MADE_MAX])
 {
     if (!dev || !cmd || !prev || !cur || !made || made > RL_FG_MADE_MAX || !number)
         return false;
@@ -682,7 +736,7 @@ bool rl_fg_make(const rl_post_device *dev, uint64_t cmd, uint64_t number, const 
     }
     bool srgb = cur->format == RLVK_FORMAT_R8G8B8A8_SRGB || cur->format == 50 /* B8G8R8A8_SRGB */;
     for (uint32_t k = 0; k < made; k++) {
-        float t = (float)(k + 1) / (float)(made + 1);
+        float t = phase ? phase[k] : (float)(k + 1) / (float)(made + 1);
         made_image *m = &G.made[k];
         to_layout(cmd, m->image, RLVK_IMAGE_LAYOUT_UNDEFINED, RLVK_IMAGE_LAYOUT_GENERAL, 0, RW);
         G.vk.vkCmdClearColorImage(cmd, G.key.image, RLVK_IMAGE_LAYOUT_GENERAL, (uint32_t[4]){ 0 }, 1,
