@@ -94,7 +94,9 @@ fn eval(b: &Block, vals: &[Option<u128>], known: &HashMap<Reg, u128>, i: usize) 
 /// instruction that sets a register to its own address is reading the
 /// program counter, not naming a function: arm64e's jump tables take their
 /// base that way (`adr x17, .; add x16, x17, x16; br x16`), and an entry at
-/// the `adr` would cut the table's load off from its jump.
+/// the `adr` would cut the table's load off from its jump. A jump that sets
+/// a register to an address it jumps over names data, not code: arm64's
+/// `bl .+8` over an inline literal, which start-up code reads through x30.
 pub(crate) fn code_addresses(
     module: &Module,
     granule: u64,
@@ -138,6 +140,7 @@ pub(crate) fn code_addresses(
         };
         let end = pc + u64::from(b.len);
         let pc_get = matches!((b.exit.flow, b.exit.next), (Flow::Jump, Next::Const(t)) if t == end);
+        let skipped = |a: u64| matches!((b.exit.flow, b.exit.next), (Flow::Jump, Next::Const(t)) if (end..t).contains(&a));
         let mut vals = Vec::with_capacity(b.insts.len());
         let mut sets = Vec::new();
         for (n, inst) in b.insts.iter().enumerate() {
@@ -156,6 +159,7 @@ pub(crate) fn code_addresses(
                     if let Some(a) = k.and_then(is_addr)
                         && Some(a) != ret
                         && a != pc
+                        && !skipped(a)
                     {
                         out.insert(a);
                     }
