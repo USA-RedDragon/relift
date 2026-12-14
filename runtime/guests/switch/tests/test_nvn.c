@@ -1985,6 +1985,12 @@ TEST(nvn_texture_storage_class_needs_the_drivers_layout_too)
     CHECK_EQ(call(c, nvnh_nvnTextureGetStorageClass, heap + 0x400, 0, 0, 0), RL_PENDING);
 }
 
+TEST(nvn_zcull_texture_query_stays_with_the_driver_only_on_driver_initialized_textures)
+{
+    CHECK(nvn_driver_index("nvnTextureGetZCullStorageSize") >= 0);
+    CHECK(nvn_driver_reads_texture("nvnTextureGetZCullStorageSize"));
+}
+
 TEST(nvn_zcull_storage_size_needs_the_drivers_layout)
 {
     rl_ctx *c = t_boot(NULL);

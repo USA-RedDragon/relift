@@ -108,3 +108,93 @@ TEST(nvn_sampler_pool_snapshots_a_builder_like_an_initialized_sampler)
     h->defined(h->user, "nvnBootstrapLoaderInternal", 0);
     rl_nvn_set_driver(NULL);
 }
+
+/** A test driver with its own opaque builder. Return a token for the exact input bytes, not a guessed ZCull formula. */
+static uint64_t zcull_size(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t b = c->x[0], token = 0;
+    for (unsigned i = 0; i < NVN_TEXTURE_BUILDER_BYTES; i++)
+        token = token * 31 + mem[b + i];
+    c->x[0] = rl_ld32(mem, b + 8) == 37 ? 0 : token;
+    return c->x[30];
+}
+
+static uint64_t zcull_loader(rl_ctx *c, uint8_t *mem)
+{
+    const char *name = (const char *)(mem + c->x[0]);
+    c->x[0] = !strcmp(name, "nvnTextureBuilderGetZCullStorageSize") ? t_code(1)
+              : !strcmp(name, "nvnTextureGetZCullStorageSize") ? t_code(2)
+              : !strcmp(name, "nvnDeviceBuilderGetFlags") ? t_code(3) : 0;
+    return c->x[30];
+}
+
+static uint64_t zcull_lib_open(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    c->x[0] = 1;
+    return c->x[30];
+}
+
+static uint64_t zcull_device_open(rl_ctx *c, uint8_t *mem)
+{
+    rl_st64(mem, c->x[3], 2);
+    c->x[0] = 0;
+    return c->x[30];
+}
+
+TEST(nvn_zcull_texture_size_uses_the_builder_at_initialization)
+{
+    static const struct rl_nvn_layout layout = { .flags = 0, .gpu_device = 8 };
+    static const struct rl_nvn_driver driver = { .generation = 1, .layout = &layout };
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), dev = heap + 0x100, b = heap + 0x200, tex = heap + 0x400;
+    uint64_t sp = heap + 0x100000, code_free = 0x9000000ull;
+    c->sp = sp;
+    rl_nvn_set_driver(&driver);
+    const rl_switch_hook *h = rl_nvn_switch_hook();
+    uint64_t addrs[] = { t_code(0), t_code(1), t_code(2), t_code(3), t_code(4) };
+    rl_fn const fns[] = { zcull_loader, zcull_size, zcull_size, zcull_lib_open, zcull_device_open };
+    t_guest_fns(addrs, fns, 5);
+    CHECK_EQ(h->start(h->user, &code_free), 0);
+    rl_dispatch_view(c);
+    h->defined(h->user, "nvnBootstrapLoaderInternal", t_code(0));
+    h->defined(h->user, "NvRmGpuLibOpen", t_code(3));
+    h->defined(h->user, "NvRmGpuDeviceOpen", t_code(4));
+    uint64_t args[] = { dev, b }, ok = 0;
+    CHECK_EQ(nvn_proc_call(c, t_mem(), "nvnDeviceInitialize", args, 2, &ok), RL_OK);
+    CHECK_EQ(ok, 1);
+    const char *name = "nvnTextureGetZCullStorageSize";
+    uint64_t getter = proc(c, heap, name);
+    CHECK(getter && getter != t_code(2));
+    CHECK_EQ(getter, rl_nvn_proc(name));
+    static const uint32_t cases[][5] = { /* format, width, height, levels, samples */
+        { 50, 17, 9, 3, 0 }, { 52, 641, 479, 1, 4 }, { 54, 127, 33, 1, 2 }, { 37, 63, 65, 2, 0 },
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        const uint32_t *v = cases[i];
+        nvn_tex_desc d = { .target = v[4] ? 5 : 1, .format = v[0], .width = v[1], .height = v[2],
+                           .depth = 1, .levels = v[3], .samples = v[4] };
+        CHECK(nvn_tex_layout(&d));
+        memset(t_mem() + b, 0, NVN_TEXTURE_BUILDER_BYTES);
+        rl_st64(t_mem(), b, dev);
+        memcpy(t_mem() + b + 8, v, sizeof cases[i]);
+        uint64_t expected = 0, got = 0;
+        CHECK_EQ(nvn_proc_call(c, t_mem(), "nvnTextureBuilderGetZCullStorageSize", &b, 1, &expected), RL_OK);
+        CHECK(expected != d.size);
+        CHECK(nvn_texture_record(tex, &d, t_mem() + b));
+        memset(t_mem() + b, 0xa5, NVN_TEXTURE_BUILDER_BYTES);
+        CHECK_EQ(nvn_guest_call(c, t_mem(), getter, &tex, 1, &got), RL_OK);
+        CHECK_EQ(got, expected);
+        CHECK_EQ(c->sp, sp);
+    }
+    /* NVN2's driver fills the texture, not the saved builder. An import must agree with GetProcAddress. */
+    rl_nvn_set_driver(NULL);
+    CHECK_EQ(proc(c, heap, name), t_code(2));
+    nvn_tex_desc d = { .format = 52, .width = 17, .height = 9, .depth = 1, .levels = 1, .target = 1 };
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    memset(t_mem() + tex, 0x5a, NVN_TEXTURE_BUILDER_BYTES);
+    uint64_t expected = 0, got = 0;
+    CHECK_EQ(nvn_guest_call(c, t_mem(), t_code(2), &tex, 1, &expected), RL_OK);
+    CHECK_EQ(nvn_guest_call(c, t_mem(), h->import(h->user, name), &tex, 1, &got), RL_OK);
+    CHECK_EQ(got, expected);
+}

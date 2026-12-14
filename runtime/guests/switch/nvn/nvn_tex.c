@@ -740,6 +740,40 @@ uint64_t nvnh_nvnTextureCompare(rl_ctx *c, uint8_t *mem)
     return nvn_ret(c);
 }
 
+/**
+ * @brief nvnTextureGetZCullStorageSize(const NVNtexture *): bytes of coarse-depth metadata, not texel storage.
+ * NVN1 never ran the driver's texture initialization. Query its builder function on the saved bytes instead;
+ * the game may already have reused the original builder. NVN2 normally gets the driver's getter directly.
+ */
+uint64_t nvnh_nvnTextureGetZCullStorageSize(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t tex = c->x[0];
+    nvn_texture *t = (nvn_texture *)nvn_obj_get(tex, NVN_TEXTURE);
+    if (!t)
+        return (uint64_t)rl_guest_fatal(c, "nvn", "nvnTextureGetZCullStorageSize on 0x%llx, not a texture",
+                                        (unsigned long long)tex);
+    if (nvn_generation() != 1) {
+        /* Direct imports reach the layer even when GetProcAddress returns the driver function. */
+        uint64_t size = 0;
+        int rc = nvn_driver_call(c, mem, "nvnTextureGetZCullStorageSize", &tex, 1, &size);
+        if (rc != RL_OK)
+            return (uint64_t)rc;
+        c->x[0] = size;
+        return nvn_ret(c);
+    }
+    if (!t->has_builder)
+        return (uint64_t)rl_guest_fatal(c, "nvn", "nvnTextureGetZCullStorageSize: no saved builder for 0x%llx",
+                                        (unsigned long long)tex);
+    uint64_t sp = c->sp, copy = (sp - sizeof t->builder) & ~15ull;
+    memcpy(mem + copy, t->builder, sizeof t->builder);
+    nvn_wrote(mem, copy, sizeof t->builder);
+    c->sp = copy;
+    c->x[0] = copy;
+    uint64_t result = nvnh_nvnTextureBuilderGetZCullStorageSize(c, mem);
+    c->sp = sp;
+    return result;
+}
+
 static uint64_t tex_get(rl_ctx *c, int field)
 {
     nvn_texture *t = (nvn_texture *)nvn_obj_get(c->x[0], NVN_TEXTURE);
