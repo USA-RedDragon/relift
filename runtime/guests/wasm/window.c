@@ -550,6 +550,8 @@ void rlw_window_event(rlw_window *w, const SDL_Event *event)
     rlw_set(r,e,"type",text(r,type));
     if (rlw_instanceof(r,e,"PointerEvent")) {
         rlw_set(r,e,"pointerId",rlw_number(r,1));
+        rlw_set(r,e,"offsetX",rlw_get(r,e,"clientX"));
+        rlw_set(r,e,"offsetY",rlw_get(r,e,"clientY"));
         rlw_set(r,e,"isPrimary",RLW_TRUE);
     }
     rlw_set(r,e,"defaultPrevented",RLW_FALSE);

@@ -44,6 +44,9 @@ static rlw_val pointer(rlw_realm *r, void *data, rlw_val self, const rlw_val *ar
     rlw_release(r,id);
     rlw_val x = rlw_get(r, args[0], "clientX");
     assert(rlw_num(r, x) == 18);
+    rlw_val ox=rlw_get(r,args[0],"offsetX"), oy=rlw_get(r,args[0],"offsetY");
+    assert(rlw_num(r,ox)==18 && rlw_num(r,oy)==(calls ? 12 : 9));
+    rlw_release(r,ox); rlw_release(r,oy);
     rlw_release(r, x);
     if (calls) {
         rlw_val buttons=rlw_get(r,args[0],"buttons"), button=rlw_get(r,args[0],"button");
