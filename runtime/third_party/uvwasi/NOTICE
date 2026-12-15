@@ -1,7 +1,18 @@
 Provenance of the vendored uvwasi (runtime/third_party/uvwasi)
 
 src/, include/  uvwasi v0.0.23 (https://github.com/nodejs/uvwasi, tag v0.0.23,
-                commit 20f283510c0e3fcde421669244e58611b36fe885), unchanged.
+                commit 20f283510c0e3fcde421669244e58611b36fe885), unchanged
+                except for the patches in patches/, applied in order:
+
+  0001-readdir-and-set-flags-everywhere.patch
+                fd_readdir on Windows and Android (upstream returns ENOSYS;
+                libuv's opendir and readdir work there), and
+                fd_fdstat_set_flags on Windows (upstream ENOSYS): the file is
+                reopened with ReOpenFile for append or write-through access
+                at the same position under the same WASI descriptor.
+                Checked by guests/wasm/guest/tests/hello.rs's file test
+                (fcntl F_SETFL O_APPEND, readdir) built for Windows and
+                Android.
 
 uvwasi is the WASI preview1 system call layer Node.js uses, built on libuv
 (runtime/third_party/libuv). It is MIT licensed; the text is in LICENSE
