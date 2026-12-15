@@ -10,7 +10,6 @@ pub(super) struct Review {
     pub(super) missing: Vec<String>,
     pub(super) error: Option<String>,
     pub(super) targets: String,
-    pub(super) eta: Option<u64>,
 }
 
 impl Review {
@@ -154,7 +153,6 @@ impl Review {
             missing,
             error,
             targets,
-            eta: resources.time_ms(),
         }
     }
     pub(super) fn rows_output(&self) -> impl Iterator<Item = &str> {

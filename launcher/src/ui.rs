@@ -359,7 +359,7 @@ impl Launcher {
                     egui::Align2::CENTER_CENTER,
                     "‹ Library",
                     bold(14.),
-                    ACCENT,
+                    MUT,
                 );
                 if button(ui, back, "Library")
                     || (ui.is_enabled()
@@ -464,7 +464,9 @@ impl Launcher {
                     egui::Rect::from_min_max(egui::pos2(left, line), viewport.max),
                     queue,
                 );
-                if let Some(new) = source.navigate() {
+                if source.closed {
+                    self.source = None;
+                } else if let Some(new) = source.navigate() {
                     self.builds
                         .push_front(self.source.take().expect("current build"));
                     if new {

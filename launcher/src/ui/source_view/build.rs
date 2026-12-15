@@ -1,4 +1,4 @@
-//! Build status comes only from the queue and relift's plain progress lines.
+//! Build status comes only from the queue and relift's progress events.
 use super::*;
 use crate::{Job, JobId, JobState};
 use resources_view::estimate;
@@ -159,6 +159,13 @@ fn percent(fraction: f64) -> u8 {
     (fraction * 100.).floor() as u8
 }
 
+fn stage_eta(whole_ms: u64, stage_ms: u64, f: f64) -> Option<u64> {
+    if stage_ms < 2000 || stage_ms > whole_ms || !(0. < f && f < 1.) {
+        return None;
+    }
+    Some((stage_ms as f64 * (1. - f) / f).round() as u64)
+}
+
 fn remaining(ms: u64) -> String {
     if ms < 5_000 {
         "Est. under 5 sec left".into()
@@ -179,6 +186,7 @@ fn status(line: &str) -> Option<&'static str> {
             "analyze" | "discover" => Some("Reading the program"),
             "lift" => Some("Translating code"),
             "emit" => Some("Writing source files"),
+            "tools" => Some("Preparing tools"),
             "compile" => Some("Compiling files"),
             "package" => Some("Packaging the program"),
             "cold" => Some("Preparing code"),
@@ -203,7 +211,7 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
         JobState::Done => "Build complete".into(),
         JobState::Active => format!("Building {}", job.game()),
     };
-    ui.label(RichText::new(heading).font(bold(if phone { 24. } else { 28. })));
+    ui.label(RichText::new(heading).font(bold(if phone { 21. } else { 26. })));
     let title = build
         .launch
         .as_ref()
@@ -283,30 +291,26 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
         ui.painter().rect_filled(bar, 5, ACCENT);
     }
     if let Some(start) = progress.started {
-        let seconds = progress
-            .finished
-            .unwrap_or_else(std::time::Instant::now)
-            .duration_since(start)
-            .as_secs();
+        let now = progress.finished.unwrap_or_else(std::time::Instant::now);
+        let elapsed = now.duration_since(start);
+        let seconds = elapsed.as_secs();
         ui.horizontal_wrapped(|ui| {
             ui.label(
                 RichText::new(format!("{seconds} sec elapsed"))
                     .size(13.)
                     .color(MUT),
             );
-            let predicted = current.filter(|f| *f > 0. && *f < 1.).and_then(|f| {
-                let elapsed = progress.stage_started?.elapsed().as_secs_f64();
-                Some((elapsed * (1. - f) / f * 1000.) as u64)
+            let predicted = current.and_then(|f| {
+                let stage = now.duration_since(progress.stage_started?);
+                stage_eta(elapsed.as_millis() as u64, stage.as_millis() as u64, f)
             });
-            let budget = review
-                .eta
-                .and_then(|ms| ms.checked_sub(seconds.saturating_mul(1000)));
-            if let Some(ms) = predicted
-                .or(budget)
-                .filter(|ms| *ms > 0 && *job.state() == JobState::Active)
-            {
+            if let Some(ms) = predicted.filter(|ms| *ms > 0 && *job.state() == JobState::Active) {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new(remaining(ms)).size(13.).color(MUT));
+                    ui.label(
+                        RichText::new(format!("{} in this step", remaining(ms)))
+                            .size(13.)
+                            .color(MUT),
+                    );
                 });
             }
         });
@@ -329,11 +333,15 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
     }
     if !progress.lines.is_empty() {
         ui.visuals_mut().widgets.inactive.fg_stroke.color = ACCENT;
-        ui.collapsing(RichText::new("Build log").color(ACCENT), |ui| {
-            for line in &progress.lines {
-                ui.monospace(line);
-            }
-        });
+        ui.spacing_mut().icon_width = 18.;
+        ui.collapsing(
+            RichText::new("Build log").font(bold(15.)).color(ACCENT),
+            |ui| {
+                for line in &progress.lines {
+                    ui.monospace(line);
+                }
+            },
+        );
     }
 }
 
@@ -359,6 +367,12 @@ mod tests {
         assert!(out.shapes.iter().any(
             |s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == "Cancel build")
         ));
+    }
+    #[test]
+    fn bootstrap_does_not_turn_four_percent_into_five_seconds_left() {
+        assert_eq!(stage_eta(23_000, 210, 0.04), None);
+        assert_eq!(stage_eta(23_000, 23_000, 0.04), Some(552_000));
+        assert_eq!(status("tools"), Some("Preparing tools"));
     }
     #[test]
     fn technical_output_stays_in_the_log() {

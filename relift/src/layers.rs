@@ -160,6 +160,8 @@ pub(crate) fn compile_layers(
     (release, cross): (bool, Option<&cross::Build>),
     ui: &mut Ui,
 ) -> Result<(), BoxError> {
+    let row = ui.row("");
+    ui.begin(row, "tools");
     let rt_real = crate::build::runtime_dir(settings);
     let croot = crate::paths::canonical(cache_root(settings)?)?;
     let mirrored = !layers.mirror.is_empty();
@@ -367,7 +369,6 @@ pub(crate) fn compile_layers(
         Some(build) => build(settings, &rt_real, cross.map(cross::Build::triple), release)?,
         None => Vec::new(),
     };
-    let row = ui.row("");
     ui.begin(row, "compile");
     let mut link: Vec<String> = Vec::new();
     let mut n = 0;
