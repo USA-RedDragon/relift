@@ -1345,7 +1345,10 @@ static int a2c_spec(replay *r, const module *frag, pipe_key *k)
     }
     if (!frag || !frag->a2c)
         return RL_OK;
-    uint32_t v = nvn_a2c_spec_value(k->alpha_to_coverage, nvn_a2c_native(k->alpha_to_coverage));
+    /* Dynamic native coverage is applied by the rasterizer in addition to the shader's mask. Keep that mask
+     * unchanged, as for an uncovered draw, so the warmed generic library can serve either enable state. */
+    bool native = nvn_a2c_native(k->alpha_to_coverage);
+    uint32_t v = native && g.dynamic_a2c ? NVN_A2C_FULL : nvn_a2c_spec_value(k->alpha_to_coverage, native);
     if (!v)
         return RL_OK;
     if (k->nspec[1] == MAX_SPECS)

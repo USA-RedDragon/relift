@@ -420,6 +420,8 @@ typedef struct nvn_vkdev {
     bool null_descriptor;
     /** @brief Graphics pipelines can be linked from libraries (VK_EXT_graphics_pipeline_library with fast linking). */
     bool gpl;
+    /** @brief The pipeline leaves the host's alpha-to-coverage enable to the command buffer. */
+    bool dynamic_a2c;
     /** @brief Whether imports can take back the device address of an earlier import (bufferDeviceAddressCaptureReplay). */
     bool address_replay;
     /** @brief Occlusion and pipeline statistics queries (all graphics stages, precise samples) work, and can be reset from the host. */
@@ -569,6 +571,7 @@ typedef enum nvn_dyn {
     NVN_DYN_BLEND_CONSTANTS,
     NVN_DYN_LINE_WIDTH,
     NVN_DYN_DEPTH_BOUNDS,
+    NVN_DYN_A2C,
     NVN_DYN_CULL_MODE,
     NVN_DYN_FRONT_FACE,
     NVN_DYN_DEPTH_TEST,
