@@ -310,6 +310,11 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
     let mut n = 0;
     let value = if expr.starts_with("makeMutClosure(") || expr.starts_with("makeClosure(") {
         closure(js, expr)?
+    } else if expr == "debugString(arg1)"
+        && alloc.is_some()
+        && ty.params == [ValType::I32, ValType::ExternRef]
+    {
+        "rlw_debug_string(r, c->fp[1])".into()
     } else if expr == "Promise.resolve(arg0)" {
         "rlw_resolved(r, c->fp[0])".into()
     } else if expr == "queueMicrotask(arg0)" {

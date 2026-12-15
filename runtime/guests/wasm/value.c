@@ -6,6 +6,7 @@
 #include "value.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -261,6 +262,165 @@ const char *rlw_str(const rlw_realm *r, rlw_val v, size_t *len)
     if (len)
         *len = r->s[v].u.str.len;
     return r->s[v].u.str.s;
+}
+
+typedef struct debug_buffer {
+    char *bytes;
+    size_t len, cap;
+    rlw_val path[128];
+} debug_buffer;
+
+static void append_bytes(debug_buffer *b, const char *s, size_t n)
+{
+    if (n > SIZE_MAX - b->len)
+        abort();
+    if (b->len + n > b->cap) {
+        b->cap = b->len + n;
+        if (b->cap < SIZE_MAX / 2)
+            b->cap *= 2;
+        b->bytes = realloc(b->bytes, b->cap);
+        if (!b->bytes)
+            abort();
+    }
+    if (n)
+        memcpy(b->bytes + b->len, s, n);
+    b->len += n;
+}
+
+static void append_text(debug_buffer *b, const char *s) { append_bytes(b, s, strlen(s)); }
+
+static void quote_json(debug_buffer *b, const char *s, size_t len)
+{
+    append_text(b, "\"");
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = s[i];
+        static const char escapes[] = "\"\\\b\f\n\r\t";
+        const char *esc = c ? strchr(escapes, c) : NULL;
+        if (esc) {
+            append_text(b, "\\");
+            append_bytes(b, &"\"\\bfnrt"[esc - escapes], 1);
+        } else if (c < 32) {
+            char hex[7];
+            snprintf(hex, sizeof hex, "\\u%04x", (unsigned)c);
+            append_text(b, hex);
+        } else {
+            append_bytes(b, s + i, 1);
+        }
+    }
+    append_text(b, "\"");
+}
+
+static void debug_number(debug_buffer *b, double d, int json)
+{
+    if (!isfinite(d)) {
+        append_text(b, json ? "null" : isnan(d) ? "NaN" : d < 0 ? "-Infinity" : "Infinity");
+        return;
+    }
+    if (d == 0) {
+        append_text(b, "0");
+        return;
+    }
+    char text[64];
+    int digits = 1;
+    for (; digits <= 17; digits++) {
+        snprintf(text, sizeof text, "%.*g", digits, d);
+        if (strtod(text, NULL) == d)
+            break;
+    }
+    char *e = strchr(text, 'e');
+    if (e) {
+        int exponent = atoi(e + 1);
+        if (exponent >= -6 && exponent < 21) {
+            int places = digits - 1 - exponent;
+            snprintf(text, sizeof text, "%.*f", places > 0 ? places : 0, d);
+        } else {
+            snprintf(e, sizeof text - (size_t)(e - text), "e%+d", exponent);
+        }
+    }
+    append_text(b, text);
+}
+
+/* debugString recurses in arrays but uses JSON.stringify inside plain objects. */
+static int debug_value(rlw_realm *r, rlw_val v, debug_buffer *b, size_t depth, int json)
+{
+    const slot *s = &r->s[v];
+    switch (rlw_kind(r, v)) {
+    case RLW_K_UNDEFINED: append_text(b, json ? "null" : "undefined"); break;
+    case RLW_K_NULL: append_text(b, "null"); break;
+    case RLW_K_BOOL: append_text(b, v == RLW_TRUE ? "true" : "false"); break;
+    case RLW_K_NUMBER: debug_number(b, s->u.num, json); break;
+    case RLW_K_STRING: quote_json(b, s->u.str.s, s->u.str.len); break;
+    case RLW_K_FUNCTION: append_text(b, json ? "null" : "Function"); break;
+    case RLW_K_PROMISE: append_text(b, json ? "{}" : "Promise"); break;
+    case RLW_K_HOST: append_text(b, json ? "{}" : "Object({})"); break;
+    case RLW_K_ARRAY:
+    case RLW_K_OBJECT: {
+        if (depth == sizeof b->path / sizeof *b->path)
+            return 0;
+        for (size_t i = 0; i < depth; i++)
+            if (b->path[i] == v)
+                return 0;
+        b->path[depth] = v;
+        if (s->kind == RLW_K_ARRAY) {
+            append_text(b, "[");
+            for (uint32_t i = 0; i < s->u.arr.n; i++) {
+                if (i)
+                    append_text(b, json ? "," : ", ");
+                if (!debug_value(r, s->u.arr.v[i], b, depth + 1, json))
+                    return 0;
+            }
+            append_text(b, "]");
+        } else if (!json && rlw_instanceof(r, v, "Error")) {
+            const char *keys[] = {"name", "message", "stack"};
+            for (unsigned i = 0; i < 3; i++) {
+                rlw_val field = rlw_get(r, v, keys[i]);
+                size_t n;
+                const char *str = rlw_str(r, field, &n);
+                if (str)
+                    append_bytes(b, str, n);
+                else
+                    append_text(b, "undefined");
+                rlw_release(r, field);
+                append_text(b, i == 0 ? ": " : i == 1 ? "\n" : "");
+            }
+        } else if (!json && s->u.obj.name && strcmp(s->u.obj.name, "Object")) {
+            append_text(b, s->u.obj.name);
+        } else {
+            size_t start = b->len;
+            append_text(b, json ? "{" : "Object({");
+            int comma = 0;
+            for (uint32_t i = 0; i < s->u.obj.n; i++) {
+                prop p = s->u.obj.p[i];
+                if (p.v == RLW_UNDEFINED || rlw_kind(r, p.v) == RLW_K_FUNCTION)
+                    continue;
+                if (comma)
+                    append_text(b, ",");
+                comma = 1;
+                quote_json(b, p.key, strlen(p.key));
+                append_text(b, ":");
+                if (!debug_value(r, p.v, b, depth + 1, 1)) {
+                    if (json)
+                        return 0;
+                    b->len = start;
+                    append_text(b, "Object");
+                    return 1;
+                }
+            }
+            append_text(b, json ? "}" : "})");
+        }
+        break;
+    }
+    }
+    return 1;
+}
+
+rlw_val rlw_debug_string(rlw_realm *r, rlw_val value)
+{
+    debug_buffer b = {0};
+    int ok = debug_value(r, value, &b, 0, 0);
+    rlw_val result = ok ? rlw_string(r, b.bytes, b.len) : rlw_string(r, "Object", 6);
+    free(b.bytes);
+    return result;
 }
 
 rlw_val rlw_object(rlw_realm *r) { return alloc(r, RLW_K_OBJECT); }

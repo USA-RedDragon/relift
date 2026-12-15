@@ -197,6 +197,55 @@ int main(void) {
     );
 }
 #[test]
+fn debug_strings_reach_guest_memory() {
+    run(
+        r#"(module
+      (import "./t.js" "debug" (func (param i32 externref)))
+      (func (export "allocate") (param i32 i32) (result i32) (i32.const 256))
+      (memory 1))"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        debug: function(arg0, arg1) {
+            const ret = debugString(arg1);
+            const ptr1 = passStringToWasm0(ret, wasm.allocate, wasm.resize);
+            const len1 = WASM_VECTOR_LEN;
+            getDataViewMemory0().setInt32((arg0 >>> 0) + 4 * 1, len1, true);
+            getDataViewMemory0().setInt32((arg0 >>> 0) + 4 * 0, ptr1, true);
+        },
+    };
+}"#,
+        r#"
+#include <assert.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm = r};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    rlw_val error = rlw_instance(r,"Error"), obj = rlw_object(r), list = rlw_array(r);
+    rlw_set(r,error,"name",rlw_string(r,"Error",5));
+    rlw_set(r,error,"message",rlw_string(r,"bad",3));
+    rlw_set(r,error,"stack",rlw_string(r,"at f",4));
+    rlw_set(r,obj,"fail",rlw_string(r,"x\n\"\0",4));
+    rlw_push(r,list,obj); rlw_push(r,list,RLW_FALSE); rlw_push(r,list,rlw_number(r,2.5));
+    rlw_push(r,list,error);
+    uint64_t args[]={16,list};
+    assert(!rl_wasm_call(c,mem,0,args,NULL));
+    const char expected[]="[Object({\"fail\":\"x\\n\\\"\\u0000\"}), false, 2.5, Error: bad\nat f]";
+    assert(rl_ld32(mem,16)==256 && rl_ld32(mem,20)==sizeof expected-1);
+    assert(!memcmp(mem+256,expected,sizeof expected-1));
+    rlw_release(r,list); assert(!rlw_live(r));
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-debug-string",
+    );
+}
+
+#[test]
 fn reflect_converts_the_page_options_at_startup() {
     run(
         r#"(module
