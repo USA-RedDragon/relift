@@ -29,6 +29,9 @@ pub(super) struct SourceView {
     /// settings could not be read.
     settings: Option<Result<super::settings_view::SettingsView, String>>,
     resources: Option<Result<resources_view::Resources, String>>,
+    review: Option<review::Review>,
+    download: bool,
+    build: Option<build::Build>,
     /// The relift binary that describes the settings (`--cli`).
     pub(super) relift: Option<PathBuf>,
     /// Where Continue creates the project folder (`--library`, or the
@@ -42,7 +45,14 @@ enum Kind {
     Folder,
 }
 
+mod build;
+pub(super) mod review;
+
 impl SourceView {
+    pub(super) fn submitted(&self) -> bool {
+        self.build.is_some()
+    }
+
     fn select(&mut self, path: PathBuf) {
         self.checked = false;
         self.selection = None;
@@ -67,7 +77,7 @@ impl SourceView {
         }
     }
 
-    pub(super) fn show(&mut self, ui: &mut Ui, body: Rect) {
+    pub(super) fn show(&mut self, ui: &mut Ui, body: Rect, queue: &mut dyn QueueSink) {
         let dropped = ui.input(|i| {
             i.raw
                 .dropped_files
@@ -75,7 +85,7 @@ impl SourceView {
                 .map(|d| d.path.clone())
                 .collect::<Vec<_>>()
         });
-        if !dropped.is_empty() {
+        if !dropped.is_empty() && self.build.is_none() {
             *self = Self {
                 relift: self.relift.take(),
                 library: self.library.take(),
@@ -88,7 +98,28 @@ impl SourceView {
         }
         let phone = body.width() <= 730.;
         let p = ui.painter().clone();
-        let step = usize::from(self.settings.is_some()) + usize::from(self.resources.is_some());
+        let job = self.build.as_mut().and_then(|b| b.snapshot(queue));
+        let missing = self.review.as_ref().is_some_and(|r| !r.missing.is_empty());
+        let mut names = STEPS.to_vec();
+        if missing {
+            names.insert(4, "Download");
+        }
+        let step = if job
+            .as_ref()
+            .is_some_and(|j| *j.state() == crate::JobState::Done)
+        {
+            names.len() - 1
+        } else if job.is_some() {
+            names.len() - 2
+        } else if self.download {
+            4
+        } else if self.review.is_some() {
+            3
+        } else if self.resources.is_some() {
+            2
+        } else {
+            usize::from(self.settings.is_some())
+        };
         let head = body.top() + 55.;
         let foot = (body.bottom() - 74.).max(head);
         p.text(
@@ -101,7 +132,7 @@ impl SourceView {
         p.text(
             pos2(body.right() - 16., head - 27.),
             Align2::RIGHT_CENTER,
-            format!("Step {} of {}", step + 1, STEPS.len()),
+            format!("Step {} of {}", step + 1, names.len()),
             egui::FontId::proportional(13.),
             MUT,
         );
@@ -116,7 +147,7 @@ impl SourceView {
                     let origin = ui.cursor().min;
                     let width = ui.available_width();
                     let nav_size = if phone {
-                        vec2(width, 62.)
+                        vec2(width, 122.)
                     } else {
                         vec2(217., mid.height().max(365.))
                     };
@@ -125,11 +156,15 @@ impl SourceView {
                     } else {
                         mid.min
                     };
-                    steps(ui, Rect::from_min_size(nav_origin, nav_size), phone, step);
+                    steps(
+                        ui,
+                        Rect::from_min_size(nav_origin, nav_size),
+                        phone,
+                        step,
+                        &names,
+                    );
                     let inset = if phone {
                         16.
-                    } else if step == 2 {
-                        ((width - nav_size.x - 660.) / 2.).max(32.)
                     } else {
                         (width * 0.05).clamp(24., 64.)
                     };
@@ -144,6 +179,32 @@ impl SourceView {
                     );
                     ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
                         ui.spacing_mut().item_spacing.y = 8.;
+                        if let Some(review) = &mut self.review {
+                            if let Some(job) = &job {
+                                build::show(
+                                    ui,
+                                    phone,
+                                    job,
+                                    review,
+                                    self.build.as_ref().expect("submitted job"),
+                                );
+                                return;
+                            }
+                            if self.download {
+                                build::download(ui, phone, review);
+                                return;
+                            }
+                            if let Some(edit) = review.show(ui, phone) {
+                                self.review = None;
+                                if edit < 2 {
+                                    self.resources = None;
+                                }
+                                if edit == 0 {
+                                    self.settings = None;
+                                }
+                            }
+                            return;
+                        }
                         if let Some(settings) = &mut self.settings {
                             if let (Some(resources), Ok(view)) =
                                 (&mut self.resources, &mut *settings)
@@ -182,6 +243,16 @@ impl SourceView {
                 });
         });
         let y = foot + 37.;
+        if let (Some(build), Some(job)) = (&mut self.build, &job) {
+            if build.footer(ui, body, y, job, queue) {
+                if *job.state() == crate::JobState::Done {
+                    *self = Self::default();
+                } else {
+                    self.build = None;
+                }
+            }
+            return;
+        }
         let w = if phone { 70. } else { 100. };
         let x = body.left() + if phone { 14. } else { 24. };
         let back = Rect::from_center_size(pos2(x + w / 2., y), vec2(w, 44.));
@@ -199,7 +270,10 @@ impl SourceView {
             },
         );
         if self.settings.is_some() && button(ui, back, "Back") {
-            if self.resources.take().is_none() {
+            if !std::mem::take(&mut self.download)
+                && self.review.take().is_none()
+                && self.resources.take().is_none()
+            {
                 self.settings = None;
             }
         } else if self.picker.is_some() && button(ui, back, "Back") {
@@ -219,11 +293,29 @@ impl SourceView {
                 ..Self::default()
             };
         }
+        let label = if self.download {
+            "Check again"
+        } else if step == 3 && !missing {
+            "Add to queue"
+        } else {
+            "Continue"
+        };
+        let width = if step >= 3 {
+            132.
+        } else if phone {
+            92.
+        } else {
+            100.
+        };
         let next = Rect::from_center_size(
-            pos2(body.right() - if phone { 60. } else { 74. }, y),
-            vec2(if phone { 92. } else { 100. }, 44.),
+            pos2(body.right() - width / 2. - if phone { 14. } else { 24. }, y),
+            vec2(width, 44.),
         );
-        let ready = self.resources.is_none()
+        let ready = (self.download || self.review.as_ref().is_none_or(|r| r.error.is_none()))
+            && self
+                .resources
+                .as_ref()
+                .is_none_or(|res| res.as_ref().is_ok_and(|r| r.jobs() > 0))
             && match &self.settings {
                 Some(s) => s.is_ok(),
                 None => self
@@ -231,11 +323,48 @@ impl SourceView {
                     .as_ref()
                     .is_some_and(|(_, info)| info.selected(self.manual).is_some()),
             };
-        if ready && button(ui, next, "Continue") {
+        if ready && button(ui, next, label) {
             if let (Some(Ok(settings)), Some((path, _)), Some(cli)) =
                 (&self.settings, &self.selection, &self.relift)
             {
-                self.resources = Some(resources_view::Resources::open(cli, path, settings));
+                if self.download {
+                    if let Some(Ok(resources)) = &mut self.resources {
+                        match resources.refresh(cli, path, settings) {
+                            Ok(()) => {
+                                let (_, info) = self.selection.as_ref().expect("selected");
+                                self.review = Some(review::Review::new(
+                                    path,
+                                    info,
+                                    self.manual,
+                                    settings,
+                                    resources,
+                                ));
+                                self.download = !self.review.as_ref().unwrap().missing.is_empty();
+                            }
+                            Err(e) => self.review.as_mut().unwrap().error = Some(e),
+                        }
+                    }
+                } else if let Some(review) = &mut self.review {
+                    if missing {
+                        self.download = true;
+                    } else {
+                        match queue.submit(&review.request) {
+                            Ok(id) => self.build = Some(build::Build::new(id)),
+                            Err(error) => review.error = Some(error),
+                        }
+                    }
+                } else if let Some(Ok(resources)) = &self.resources {
+                    let (_, info) = self.selection.as_ref().expect("selected");
+                    self.review = Some(review::Review::new(
+                        path,
+                        info,
+                        self.manual,
+                        settings,
+                        resources,
+                    ));
+                } else {
+                    self.resources = Some(resources_view::Resources::open(cli, path, settings));
+                }
             } else if let Some((path, previous)) = self.selection.take() {
                 let manual = self.manual;
                 self.select(path);
@@ -279,7 +408,7 @@ impl SourceView {
         p.text(
             next.center(),
             Align2::CENTER_CENTER,
-            "Continue",
+            label,
             bold(14.),
             PAPER,
         );
@@ -407,7 +536,7 @@ impl SourceView {
                     }
                 });
         }
-        ui.collapsing("Source details", |ui| {
+        ui.collapsing(RichText::new("Source details").color(ACCENT), |ui| {
             ui.monospace(path.display().to_string());
         });
         if change {
@@ -454,17 +583,21 @@ fn action(ui: &mut Ui, label: &str, primary: bool, focus: bool) -> bool {
     response.clicked()
 }
 
-fn steps(ui: &Ui, rect: Rect, phone: bool, active: usize) {
+fn steps(ui: &Ui, rect: Rect, phone: bool, active: usize, names: &[&str]) {
     let p = ui.painter();
     p.rect_filled(rect, 0, Color32::from_rgb(247, 248, 250));
     if !phone {
         p.vline(rect.right(), rect.y_range(), Stroke::new(1., SOFT));
     }
-    for (i, name) in STEPS.iter().enumerate() {
+    for (i, name) in names.iter().enumerate() {
         let r = if phone {
-            // One compact row of six, as in builder-26's phone view.
-            let w = (rect.width() - 12.) / STEPS.len() as f32;
-            Rect::from_min_size(rect.min + vec2(6. + i as f32 * w, 6.), vec2(w - 2., 50.))
+            let cols = names.len().div_ceil(2);
+            let n = if i < cols { cols } else { names.len() - cols };
+            let w = (rect.width() - 12.) / n as f32;
+            Rect::from_min_size(
+                rect.min + vec2(6. + (i % cols) as f32 * w, 6. + (i / cols) as f32 * 56.),
+                vec2(w - 2., 54.),
+            )
         } else {
             Rect::from_min_size(rect.min + vec2(15., 30. + i as f32 * 54.), vec2(186., 46.))
         };
@@ -490,7 +623,7 @@ fn steps(ui: &Ui, rect: Rect, phone: bool, active: usize) {
                 c,
                 Align2::CENTER_CENTER,
                 i + 1,
-                egui::FontId::proportional(if phone { 11. } else { 13. }),
+                bold(if phone { 11. } else { 13. }),
                 if i == active { PAPER } else { muted },
             );
         }
@@ -563,6 +696,8 @@ mod tests {
         };
         let exe = std::path::PathBuf::from(std::env::var_os("RELIFT_GBC").expect("RELIFT_GBC"));
         let name = exe.file_name().unwrap().to_string_lossy().into_owned();
+        let mut backend = crate::Backend::new(vec![lib.clone()], Some("/usr/bin/false".into()));
+        let queue = backend.queue();
         let mut frame = |files: Vec<egui::DroppedFile>, events: Vec<egui::Event>| {
             let raw = egui::RawInput {
                 dropped_files: files,
@@ -570,7 +705,7 @@ mod tests {
                 screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(960., 1180.))),
                 ..Default::default()
             };
-            ctx.run_ui(raw, |ui| launcher.show(ui, &(), &mut Recorder::default()))
+            ctx.run_ui(raw, |ui| launcher.show(ui, &(), &mut backend))
                 .shapes
                 .into_iter()
                 .filter_map(|s| match s.shape {
@@ -621,9 +756,81 @@ mod tests {
         ] {
             assert!(resources.contains(label), "{resources}");
         }
+        frame(vec![], click(pos2(886., 1143.)));
+        let review = frame(vec![], vec![]);
+        let project = std::fs::read_dir(&lib)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let output = review::short_path(&project.join("build/host"));
+        assert!(review.contains(&output), "{review}");
+        for label in ["Step 4 of 6", "Add to queue", "RAM", "Output", &name] {
+            assert!(review.contains(label), "{review}");
+        }
+        frame(vec![], click(pos2(886., 1143.)));
+        let build = frame(vec![], vec![]);
+        assert!(build.contains("Step 5 of 6"), "{build}");
+        {
+            let jobs = queue.lock().unwrap();
+            assert_eq!(jobs.jobs().len(), 1);
+            let job = &jobs.jobs()[0];
+            assert!(job
+                .invocation()
+                .windows(2)
+                .any(|w| w == ["--target", "host"]));
+            assert!(job.invocation().iter().any(|s| s == "--jobs"));
+        }
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !matches!(
+            queue.lock().unwrap().jobs()[0].state(),
+            crate::JobState::Failed(_)
+        ) {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        assert!(frame(vec![], vec![]).contains("Build failed"));
+        frame(vec![], click(pos2(74., 1143.)));
+        assert!(frame(vec![], vec![]).contains("Review your build"));
+        frame(vec![], click(pos2(74., 1143.)));
+        assert!(frame(vec![], vec![]).contains("Build resources"));
         frame(vec![], click(pos2(74., 1143.)));
         assert!(frame(vec![], vec![]).contains("Build settings"));
-        frame(vec![], click(pos2(74., 1143.)));
+        let manifest = project.join("relift.toml");
+        let original = std::fs::read(&manifest).unwrap();
+        relift_cache::write_if_changed(
+            &manifest,
+            b"[toolchain]\nninja = \"missing-ninja-fixture\"\n",
+        )
+        .unwrap();
+        let next = click(pos2(886., 1143.));
+        frame(vec![], next.clone());
+        frame(vec![], vec![]);
+        frame(vec![], next.clone());
+        let missing = frame(vec![], vec![]);
+        assert!(
+            missing.contains("Missing: Ninja") && !missing.contains("Add to queue"),
+            "{missing}"
+        );
+        frame(vec![], next.clone());
+        let download = frame(vec![], vec![]);
+        assert!(
+            download.contains("Download build tools") && download.contains("Check again"),
+            "{download}"
+        );
+        relift_cache::write_if_changed(&manifest, &original).unwrap();
+        frame(vec![], next);
+        let ready = frame(vec![], vec![]);
+        assert!(
+            ready.contains("Add to queue") && !ready.contains("Download"),
+            "{ready}"
+        );
+        assert_eq!(queue.lock().unwrap().jobs().len(), 1);
+        for _ in 0..3 {
+            frame(vec![], click(pos2(74., 1143.)));
+            frame(vec![], vec![]);
+        }
         let source = frame(vec![], vec![]);
         assert!(
             source.contains("Choose a source") && source.contains(&name),

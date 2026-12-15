@@ -13,6 +13,15 @@ pub enum QueueEvent {
 /// Receives queue requests. A separate queue module implements this.
 pub trait QueueSink {
     fn send(&mut self, event: QueueEvent);
+    fn submit(&mut self, _request: &crate::BuildRequest) -> Result<crate::JobId, String> {
+        Err("No build worker is connected.".into())
+    }
+    fn job(&self, _id: crate::JobId) -> Option<crate::Job> {
+        None
+    }
+    fn register_output(&mut self, _path: &std::path::Path) -> Option<(String, Option<String>)> {
+        None
+    }
     fn pending(&self) -> usize {
         0
     }

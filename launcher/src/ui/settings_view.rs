@@ -291,6 +291,16 @@ impl SettingsView {
         self.selected.iter().map(|&i| self.targets[i].id.as_str())
     }
 
+    pub(super) fn target_labels(&self) -> Vec<String> {
+        self.selected
+            .iter()
+            .map(|&i| {
+                let target = &self.targets[i];
+                format!("{} {}", target.os, target.arch)
+            })
+            .collect()
+    }
+
     pub(super) fn development(&self) -> bool {
         self.build_type
             .as_ref()
@@ -454,7 +464,7 @@ fn folder(ui: &mut egui::Ui, view: &mut SettingsView) {
             ui.set_width((ui.available_width() - 152.).max(60.));
             ui.spacing_mut().item_spacing.y = 4.;
             ui.label(egui::RichText::new("Project folder").font(super::bold(15.)));
-            note(ui, &path);
+            note(ui, &super::source_view::review::short_path(dir));
         });
         if ui
             .add_sized([140., 44.], egui::Button::new("Choose folder…"))

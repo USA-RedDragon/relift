@@ -101,7 +101,7 @@ impl Work {
 
 pub(super) struct Resources {
     probe: Probe,
-    budget: u64,
+    pub(super) budget: u64,
     limit: u32,
     history: bool,
     work: Option<Vec<Work>>,
@@ -138,6 +138,18 @@ impl Resources {
         Ok(Self::new(probe, settings.development()))
     }
 
+    pub(super) fn refresh(
+        &mut self,
+        cli: &Path,
+        path: &Path,
+        settings: &SettingsView,
+    ) -> Result<(), String> {
+        let mut updated = Self::open(cli, path, settings)?;
+        updated.limit = self.limit;
+        updated.budget = self.budget.min(updated.maximum());
+        *self = updated;
+        Ok(())
+    }
     fn new(probe: Probe, dev: bool) -> Self {
         let mut history = true;
         let work = probe
@@ -198,12 +210,23 @@ impl Resources {
         all.min(safe).max(2).min(self.maximum())
     }
 
-    fn jobs(&self) -> u32 {
+    pub(super) fn missing(&self) -> Vec<String> {
+        self.probe
+            .tools
+            .iter()
+            .filter(|(_, ready)| !**ready)
+            .map(|(name, _)| name.clone())
+            .collect()
+    }
+    pub(super) fn outputs(&self) -> impl Iterator<Item = &Path> {
+        self.probe.logs.iter().filter_map(|p| p.parent())
+    }
+    pub(super) fn jobs(&self) -> u32 {
         (self.budget.saturating_mul(GIB) / self.probe.job_bytes.max(1))
             .min(u64::from(self.ceiling())) as u32
     }
 
-    fn time_ms(&self) -> Option<u64> {
+    pub(super) fn time_ms(&self) -> Option<u64> {
         let jobs = self.jobs();
         if jobs == 0 {
             return None;
@@ -218,12 +241,16 @@ impl Resources {
     }
 }
 
-fn estimate(ms: u64) -> String {
-    let sec = ms.div_ceil(1000);
-    match sec {
-        0..=59 => format!("~{sec} sec"),
-        60..=3599 => format!("~{} min {} sec", sec / 60, sec % 60),
-        _ => format!("~{} h {} min", sec / 3600, sec / 60 % 60),
+pub(super) fn estimate(ms: u64) -> String {
+    if ms < 60_000 {
+        return "under a minute".into();
+    }
+    let unit = if ms < 600_000 { 1 } else { 5 };
+    let minutes = (ms.saturating_add(unit * 30_000) / (unit * 60_000)) * unit;
+    match (minutes / 60, minutes % 60) {
+        (0, m) => format!("about {m} min"),
+        (h, 0) => format!("about {h} h"),
+        (h, m) => format!("about {h} h {m} min"),
     }
 }
 
@@ -467,6 +494,14 @@ pub(super) fn show(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn estimates_are_rounded_not_stopwatch_times() {
+        assert_eq!(estimate(1_703_000), "about 30 min");
+        assert_eq!(estimate(3_840_000), "about 1 h 5 min");
+        assert_eq!(estimate(3_590_000), "about 1 h");
+        assert_eq!(estimate(43_000), "under a minute");
+    }
 
     #[test]
     fn first_build_uses_the_shipped_bank_measurement_and_the_selected_budget() {

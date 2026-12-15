@@ -19,7 +19,7 @@ mod worker;
 
 pub use backend::{Backend, Snapshot};
 pub use inspect::{inspect_source, SourceInspection, SOURCE_GUESTS};
-pub use jobs::{BuildQueue, Job, JobId, JobState};
+pub use jobs::{BuildQueue, BuildRequest, Job, JobId, JobState};
 pub use library::{Entry, LibrarySource, LibraryView};
 pub use queue::{QueueEvent, QueueSink, Recorder};
 pub use scan::{inspect, scan, Library};
