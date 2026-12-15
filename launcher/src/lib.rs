@@ -9,18 +9,27 @@ fn fixture_file(
 }
 
 mod backend;
+mod components;
+mod downloads;
 mod inspect;
 mod jobs;
 mod library;
+mod manager;
 mod queue;
 mod scan;
 mod ui;
 mod worker;
 
 pub use backend::{Backend, Snapshot};
+pub use components::{own_host, Catalog, Component, Installed, Kind, Pins, Selection};
+pub use downloads::{
+    bytes, eta_ms, totals, DownloadId, DownloadQueue, FileTransport, State as DownloadState,
+    Totals, Transport, View as DownloadView,
+};
 pub use inspect::{inspect_source, SourceInspection, SOURCE_GUESTS};
 pub use jobs::{BuildQueue, BuildRequest, Job, JobId, JobState};
 pub use library::{Entry, LibrarySource, LibraryView};
+pub use manager::Manager;
 pub use queue::{QueueEvent, QueueSink, Recorder};
 pub use scan::{inspect, scan, Library};
 pub use ui::{Launcher, NARROW_WIDTH};
