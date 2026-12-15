@@ -41,6 +41,60 @@ int rl_wasm_trap(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc)
     return RL_PENDING;
 }
 
+typedef struct shared_memory {
+    struct rl_wasm_shared state;
+    pthread_mutex_t mutex;
+    uint32_t refs;
+    uint8_t *base;
+    uint64_t max;
+} shared_memory;
+
+static void unreserve(uint8_t *mem, uint64_t max)
+{
+#ifdef _WIN32
+    (void)max;
+    VirtualFree(mem, 0, MEM_RELEASE);
+#else
+    munmap(mem, (size_t)(max + PAGE));
+#endif
+}
+
+void rl_wasm_shared_retain(struct rl_wasm_shared *shared)
+{
+    shared_memory *m = (shared_memory *)shared;
+    __atomic_add_fetch(&m->refs, 1, __ATOMIC_RELAXED);
+}
+
+void rl_wasm_shared_release(struct rl_wasm_shared *shared)
+{
+    shared_memory *m = (shared_memory *)shared;
+    if (!__atomic_sub_fetch(&m->refs, 1, __ATOMIC_ACQ_REL)) {
+        pthread_mutex_destroy(&m->mutex);
+        unreserve(m->base, m->max);
+        free(m);
+    }
+}
+
+void rl_wasm_free(rl_ctx *c, uint8_t *mem)
+{
+    if (!c)
+        return;
+    if (c->shared)
+        rl_wasm_shared_release(c->shared);
+    else if (mem)
+        unreserve(mem, c->mem_max);
+    if (c->tables)
+        for (uint32_t i = 0; i < c->mod->ntables; i++)
+            free(c->tables[i].e);
+    free(c->tables);
+    free(c->g);
+    if (c->fp_hi)
+        free(c->fp_hi - RL_WASM_STACK_SLOTS);
+    free(c->dropped);
+    free(c->elem_dropped);
+    free(c);
+}
+
 static uint32_t grow_shared(rl_ctx *c, uint8_t *mem, uint32_t delta)
 {
     struct rl_wasm_shared *s = c->shared;
@@ -179,12 +233,17 @@ static rl_ctx *create(const rl_wasm_module *m, uint64_t min_pages, uint64_t max_
         return NULL;
     *mem = base;
     if (m->mem_shared) {
-        c->shared = calloc(1, sizeof *c->shared);
-        pthread_mutex_t *lock = malloc(sizeof *lock);
-        if (!c->shared || !lock)
+        shared_memory *storage = calloc(1, sizeof *storage);
+        if (!storage || pthread_mutex_init(&storage->mutex, NULL)) {
+            free(storage);
+            rl_wasm_free(c, base);
             return NULL;
-        pthread_mutex_init(lock, NULL);
-        c->shared->lock = lock;
+        }
+        storage->base = base;
+        storage->max = max;
+        storage->refs = 1;
+        c->shared = &storage->state;
+        c->shared->lock = &storage->mutex;
         c->shared->size = c->mem_size;
     }
     return ctx_rest(c, m);
@@ -214,16 +273,30 @@ static rl_ctx *ctx_rest(rl_ctx *c, const rl_wasm_module *m)
 
 rl_ctx *rl_wasm_new_sharing(const rl_wasm_module *m, const rl_ctx *with)
 {
-    if (!with->shared)
+    uint8_t *mem;
+    return rl_wasm_new_on_memory(m, with->shared, &mem);
+}
+
+rl_ctx *rl_wasm_new_on_memory(const rl_wasm_module *m, struct rl_wasm_shared *shared, uint8_t **mem)
+{
+    shared_memory *storage = (shared_memory *)shared;
+    if (!shared || !m->mem_shared || storage->max > m->mem_max * PAGE ||
+        __atomic_load_n(&shared->size, __ATOMIC_ACQUIRE) < m->mem_min * PAGE)
         return NULL;
     rl_ctx *c = calloc(1, sizeof *c);
     if (!c)
         return NULL;
     c->mod = m;
-    c->shared = with->shared;
-    c->mem_max = with->mem_max;
-    c->mem_size = rl_wasm_size(with);
-    return ctx_rest(c, m);
+    rl_wasm_shared_retain(shared);
+    c->shared = shared;
+    c->mem_max = storage->max;
+    c->mem_size = rl_wasm_size(c);
+    *mem = storage->base;
+    if (!ctx_rest(c, m)) {
+        rl_wasm_free(c, *mem);
+        return NULL;
+    }
+    return c;
 }
 
 enum { BUCKETS = 64 };

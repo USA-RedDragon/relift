@@ -74,6 +74,12 @@ RL_RUNTIME_API rl_ctx *rl_wasm_new_import(const rl_wasm_module *m, uint64_t page
  * on its own host thread. NULL when with's memory is not shared.
  */
 RL_RUNTIME_API rl_ctx *rl_wasm_new_sharing(const rl_wasm_module *m, const rl_ctx *with);
+/** @brief Shared memory references outlive the originating instance (e.g. worker messages). */
+RL_RUNTIME_API void rl_wasm_shared_retain(struct rl_wasm_shared *shared);
+RL_RUNTIME_API void rl_wasm_shared_release(struct rl_wasm_shared *shared);
+RL_RUNTIME_API rl_ctx *rl_wasm_new_on_memory(const rl_wasm_module *m, struct rl_wasm_shared *shared, uint8_t **mem);
+/** @brief Free a stopped instance after its guest callbacks have been detached. */
+RL_RUNTIME_API void rl_wasm_free(rl_ctx *c, uint8_t *mem);
 /** @brief Runs the generated instantiation (globals, element and data segments) and the start function; the trap code. */
 RL_RUNTIME_API int rl_wasm_instantiate(rl_ctx *c, uint8_t *mem);
 /** @brief Calls function func with args (one 64-bit slot each) and copies its results; the trap code, 0 when it returned. */

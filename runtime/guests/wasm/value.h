@@ -88,6 +88,8 @@ rlw_val rlw_call(rlw_realm *r, rlw_val f, rlw_val self, const rlw_val *args, uns
 
 /** @brief An opaque host object of class cls (a GPU device, a canvas): ptr is the realm's until free runs on it. */
 rlw_val rlw_host(rlw_realm *r, uint32_t cls, void *ptr, void (*free_fn)(void *));
+/** @brief Only explicitly cloneable backing stores can cross a worker boundary. */
+rlw_val rlw_cloneable_host(rlw_realm *r, uint32_t cls, void *ptr, void (*drop)(void *), void *(*clone)(void *));
 void *rlw_host_ptr(const rlw_realm *r, rlw_val v, uint32_t cls);
 
 /** @brief A pending promise and its resolve and reject functions (new references each). */

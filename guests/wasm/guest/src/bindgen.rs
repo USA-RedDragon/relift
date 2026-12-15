@@ -390,6 +390,8 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
         "rlw_date(r,rlw_now())".into()
     } else if expr == "new Date(arg0)" && ty.params == [ValType::ExternRef] {
         "rlw_date(r,rlw_num(r,c->fp[0]))".into()
+    } else if expr == "wasmModule" && ty.params.is_empty() && ty.results == [ValType::ExternRef] {
+        "rlw_module(c)".into()
     } else if expr == "wasm.memory" {
         "rlw_memory(c,mem)".into()
     } else if expr == "new Int32Array(arg0)" && ty.params == [ValType::ExternRef] {

@@ -53,6 +53,7 @@ typedef struct slot {
             uint32_t cls;
             void *ptr;
             void (*free_fn)(void *);
+            void *(*clone)(void *);
         } host;
         uint32_t next_free;
     } u;
@@ -563,6 +564,13 @@ rlw_val rlw_host(rlw_realm *r, uint32_t cls, void *ptr, void (*free_fn)(void *))
     return v;
 }
 
+rlw_val rlw_cloneable_host(rlw_realm *r, uint32_t cls, void *ptr, void (*drop)(void *), void *(*clone)(void *))
+{
+    rlw_val v = rlw_host(r, cls, ptr, drop);
+    r->s[v].u.host.clone = clone;
+    return v;
+}
+
 void *rlw_host_ptr(const rlw_realm *r, rlw_val v, uint32_t cls)
 {
     if (rlw_kind(r, v) != RLW_K_HOST || r->s[v].u.host.cls != cls)
@@ -756,12 +764,19 @@ static int clone_value(rlw_realm *to, const rlw_realm *from, rlw_val value, rlw_
     switch (rlw_kind(from,value)) {
     case RLW_K_NUMBER: *copy = rlw_number(to,s->u.num); return 1;
     case RLW_K_STRING: *copy = rlw_string(to,s->u.str.s,s->u.str.len); return 1;
+    case RLW_K_HOST:
+        if (!s->u.host.clone)
+            return 0;
+        *copy = rlw_cloneable_host(to, s->u.host.cls, s->u.host.clone(s->u.host.ptr),
+                                   s->u.host.free_fn, s->u.host.clone);
+        seen[value] = *copy;
+        return 1;
     case RLW_K_ARRAY:
     case RLW_K_OBJECT: break;
     default: return 0;
     }
     int array = s->kind == RLW_K_ARRAY;
-    rlw_val obj = array ? rlw_array(to) : rlw_object(to);
+    rlw_val obj = array ? rlw_array(to) : rlw_instance(to, s->u.obj.name);
     seen[value] = obj;
     uint32_t n = array ? s->u.arr.n : s->u.obj.n;
     for (uint32_t i = 0; i < n; i++) {

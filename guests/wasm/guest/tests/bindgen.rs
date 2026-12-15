@@ -704,6 +704,73 @@ int main(void) {
     );
 }
 #[test]
+fn worker_packets_keep_module_and_shared_memory_alive() {
+    run(
+        r#"(module
+      (import "./t.js" "module" (func (result externref)))
+      (import "./t.js" "memory" (func (result externref)))
+      (import "env" "memory" (memory 1 3 shared))
+      (func (export "read") (result i32) i32.const 8 i32.load))"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        module: function() {
+            const ret = wasmModule;
+            return ret;
+        },
+        memory: function() {
+            const ret = wasm.memory;
+            return ret;
+        },
+    };
+}"#,
+        r#"
+#include <assert.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem, *child_mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new(), *packet = rlw_realm_new(), *child = rlw_realm_new();
+    rlw_bindgen host = {.realm=r};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c,mem));
+    uint64_t module, memory, word;
+    assert(!rl_wasm_call(c,mem,0,NULL,&module));
+    assert(!rl_wasm_call(c,mem,1,NULL,&memory));
+    rlw_val msg = rlw_object(r), wire, copy;
+    rlw_set(r,msg,"module",module);
+    rlw_set(r,msg,"memory",memory);
+    rlw_set(r,msg,"buffer",rlw_get(r,memory,"buffer"));
+    rl_st32(mem,8,123);
+    assert(rlw_clone(packet,r,msg,&wire));
+    rlw_realm_free(r);
+    rl_wasm_free(c,mem);
+    assert(rlw_clone(child,packet,wire,&copy));
+    rlw_realm_free(packet);
+    rlw_val m=rlw_get(child,copy,"module"), a=rlw_get(child,copy,"memory"), b=rlw_get(child,copy,"buffer");
+    assert(rlw_instanceof(child,m,"WebAssembly.Module"));
+    assert(rlw_instanceof(child,a,"WebAssembly.Memory"));
+    assert(rlw_instanceof(child,b,"SharedArrayBuffer") && b==rlw_get(child,a,"buffer"));
+    assert(!rlw_new_sharing(child,m,b,&child_mem));
+    rl_ctx *other=rlw_new_sharing(child,m,a,&child_mem);
+    assert(other && other->mod==&t_module && child_mem==mem);
+    rlw_bindgen h={.realm=child}; other->host=&h;
+    assert(!rl_wasm_instantiate(other,child_mem));
+    rlw_val view=rlw_buffer_view(other,child_mem,b,4,'i');
+    const rlw_view *v=rlw_as_view(child,view);
+    assert(v && v->data==child_mem && rl_ld32(v->data,8)==123);
+    rl_st32(v->data,8,456);
+    rlw_realm_free(child);
+    assert(!rl_wasm_call(other,child_mem,2,NULL,&word) && word==456);
+    assert(rl_wasm_grow(other,child_mem,0,1)==1 && rl_wasm_size(other)==131072);
+    rl_wasm_free(other,child_mem);
+}
+"#,
+        "wasm-worker-packet",
+    );
+}
+
+#[test]
 fn a_memory_buffer_view_aliases_guest_bytes() {
     run(
         r#"(module
