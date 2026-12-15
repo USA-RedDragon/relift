@@ -88,6 +88,9 @@ RL_RUNTIME_API int rl_arm64_native_set_hooks(const rl_arm64_native_hook *hooks, 
  * the sites left in guest code: the runtime logs them every 2^20 traps. */
 RL_RUNTIME_API uint64_t rl_arm64_native_trap_count(uint32_t kind);
 
+/** @brief Traps taken at the patched instruction at guest address pc (RELIFT_NATIVE_TRAPS=1 logs the hottest every 2^20 traps). */
+RL_RUNTIME_API uint64_t rl_arm64_native_site_hits(uint64_t pc);
+
 /**
  * @brief Claims a thread's Bionic TLS slot for its native-thread record nt, so the inline thread-register stubs find
  * the context through the thread pointer on Android (a dlopened library has no TLS offset of its own). A free slot,
