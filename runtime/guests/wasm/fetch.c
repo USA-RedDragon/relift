@@ -262,6 +262,49 @@ static rlw_val response_headers(rlw_realm *r, CURL *easy)
     return obj;
 }
 
+/* The transport currently buffers a bounded body before resolving fetch.
+ * Deliver that body as one binary chunk; readers share its consumed state. */
+static rlw_val read_chunk(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data; (void)a; (void)n;
+    rlw_val stream = rlw_get(r,self,"\001stream"), bytes = rlw_get(r,stream,"\001bytes");
+    size_t len = 0;
+    const char *ptr = rlw_str(r,bytes,&len);
+    rlw_val item = rlw_object(r);
+    rlw_set(r,item,"done",rlw_bool(!ptr || !len));
+    if (ptr && len)
+        rlw_set(r,item,"value",rlw_u8_copy(r,(const uint8_t *)ptr,len));
+    rlw_set(r,stream,"\001bytes",RLW_UNDEFINED);
+    rlw_val p = rlw_resolved(r,item);
+    rlw_release(r,item);
+    rlw_release(r,bytes);
+    rlw_release(r,stream);
+    return p;
+}
+
+static rlw_val release_reader(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data; (void)a; (void)n;
+    rlw_val stream = rlw_get(r,self,"\001stream");
+    rlw_set(r,stream,"locked",RLW_FALSE);
+    rlw_set(r,self,"\001stream",RLW_UNDEFINED);
+    rlw_release(r,stream);
+    return RLW_UNDEFINED;
+}
+
+static rlw_val get_reader(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data; (void)a; (void)n;
+    if (rlw_get(r,self,"locked")==RLW_TRUE)
+        return RLW_UNDEFINED;
+    rlw_set(r,self,"locked",RLW_TRUE);
+    rlw_val reader = rlw_instance(r,"ReadableStreamDefaultReader");
+    rlw_set(r,reader,"\001stream",rlw_retain(r,self));
+    rlw_set(r,reader,"read",rlw_function(r,read_chunk,NULL));
+    rlw_set(r,reader,"releaseLock",rlw_function(r,release_reader,NULL));
+    return reader;
+}
+
 static rlw_val complete(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
 {
     (void)self; (void)a; (void)n;
@@ -277,6 +320,11 @@ static rlw_val complete(rlw_realm *r, void *data, rlw_val self, const rlw_val *a
         rlw_set(r,obj,"ok",rlw_bool(t->status>=200 && t->status<300));
         rlw_set(r,obj,"\001bytes",rlw_string(r,t->bytes ? t->bytes : "",t->size));
         rlw_set(r,obj,"text",rlw_function(r,response_text,NULL));
+        rlw_val stream = rlw_instance(r,"ReadableStream");
+        rlw_set(r,stream,"locked",RLW_FALSE);
+        rlw_set(r,stream,"\001bytes",rlw_get(r,obj,"\001bytes"));
+        rlw_set(r,stream,"getReader",rlw_function(r,get_reader,NULL));
+        rlw_set(r,obj,"body",stream);
     } else {
         const char *s = curl_easy_strerror(t->error);
         obj = rlw_instance(r,"TypeError");

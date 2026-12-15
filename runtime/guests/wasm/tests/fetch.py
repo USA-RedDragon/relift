@@ -15,7 +15,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header('Content-Length', '8')
         self.send_header('Set-Cookie', 'test=secret')
         self.end_headers()
-        self.wfile.write(b'verified')
+        self.wfile.write(b'\0\xffbinary' if self.path == '/binary' else b'verified')
 
 with tempfile.TemporaryDirectory(dir=sys.argv[1]) as directory:
     key = pathlib.Path(directory) / 'key'
