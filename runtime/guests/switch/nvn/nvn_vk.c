@@ -288,6 +288,7 @@ static void s1_snap(nvn_s1_counts *o)
 {
     o->getters = __atomic_load_n(&nvn_s1.getters, __ATOMIC_RELAXED);
     o->draws = __atomic_load_n(&nvn_s1.draws, __ATOMIC_RELAXED);
+    o->conservative_fallback = __atomic_load_n(&nvn_s1.conservative_fallback, __ATOMIC_RELAXED);
     o->fixed = __atomic_load_n(&nvn_s1.fixed, __ATOMIC_RELAXED);
     o->decodes = __atomic_load_n(&nvn_s1.decodes, __ATOMIC_RELAXED);
     o->mismatches = __atomic_load_n(&nvn_s1.mismatches, __ATOMIC_RELAXED);
@@ -15591,6 +15592,10 @@ static void present_rate(uint64_t total)
                    (double)(s1n.getters - last.getters) / draws, (double)(s1n.fixed - last.fixed) / draws,
                    (double)(s1n.decodes - last.decodes) / draws, draws / frames, (unsigned long long)s1n.mismatches,
                    (unsigned long long)s1n.key_mismatches);
+        uint64_t fallback = s1n.conservative_fallback - last.conservative_fallback;
+        if (fallback && frames > 0)
+            rl_log(RL_LOG_INFO, "nvn", "host conservative triangle fallback: %.2f draws per present (%llu draws)",
+                   (double)fallback / frames, (unsigned long long)fallback);
         last = s1n;
     }
     if (!nvn_vk_count_on && nvn_gpuprof_on())
