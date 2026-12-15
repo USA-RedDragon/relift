@@ -841,6 +841,12 @@ int main(void) {
     rlw_val range[]={rlw_number(r,1),rlw_number(r,3)};
     rlw_val middle=rlw_method(c,view,"slice",range,2);
     assert(rlw_instanceof(r,middle,"Uint8Array"));
+    rlw_val tails=rlw_array(r);
+    rlw_push(r,tails,RLW_FALSE); rlw_push(r,tails,rlw_retain(r,middle));
+    rlw_val tail=rlw_method(c,tails,"slice",range,2);
+    assert(rlw_length(r,tail)==1 && rlw_index(r,tail,0)==middle);
+    rlw_val alias=rlw_method(c,view,"subarray",range,2);
+    assert(rlw_instanceof(r,alias,"Uint8Array"));
     uint64_t read[]={32,8,array};
     assert(!rl_wasm_call(c,mem,2,read,NULL) && !memcmp(mem+32,"\0\0data\0\0",8));
     memset(mem+8,0,4);
@@ -848,6 +854,7 @@ int main(void) {
     read[2]=copy;
     uint8_t *piece=rlw_bytes(r,middle,&len);
     assert(piece && len==2 && !memcmp(piece,"at",2));
+    assert(!memcmp(rlw_bytes(r,alias,&len),"\0\0",2) && len==2);
     assert(!rl_wasm_call(c,mem,2,read,NULL) && !memcmp(mem+32,"data",4));
     read[2]=slice;
     assert(!rl_wasm_call(c,mem,2,read,NULL) && !memcmp(mem+32,"data",4));
