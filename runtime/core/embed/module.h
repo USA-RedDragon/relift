@@ -6,14 +6,21 @@
 #endif
 #define RESERVED (MAX_THREADS * TLS_STRIDE + (MAX_DEPTH + MAX_THREADS) * (STACK + SPACE))
 
-static int activate(embed_owner *a, unsigned depth, uint64_t pc, uint64_t *args, uint8_t *data, size_t len,
-                    uint64_t *result, embed_host caller)
+static struct rl_thread activation(embed_owner *a, unsigned depth, size_t len, embed_host caller)
 {
     embed_image *im = &a->image;
     uint64_t stack = im->end + MAX_THREADS * TLS_STRIDE +
                      (depth ? MAX_THREADS + depth - 1 : a->slot) * (STACK + SPACE);
     struct rl_thread t = {.image = im, .stack = stack, .scratch = stack + STACK, .length = len, .caller = caller,
                           .tp = im->end + a->slot * TLS_STRIDE, .tls_size = sizeof tls_template - 1};
+    return t;
+}
+
+static int activate(embed_owner *a, unsigned depth, uint64_t pc, uint64_t *args, uint8_t *data, size_t len,
+                    uint64_t *result, embed_host caller)
+{
+    embed_image *im = &a->image;
+    struct rl_thread t = activation(a, depth, len, caller);
     if (len) {
         args[0] = t.scratch;
         args[1] = len;

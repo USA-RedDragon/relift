@@ -30,6 +30,10 @@ typedef struct embed_vk {
     struct { uint64_t memory, size; } allocs[VK_MAPS];
     struct { uint64_t memory, block, g, size; uint8_t *host, *seen; } maps[VK_MAPS];
     unsigned nallocs, nmaps;
+    uintptr_t report_token;
+    uint64_t report_pc, report_user;
+    VkInstance report_instance;
+    VkDebugReportCallbackEXT report;
     pthread_mutex_t lock;
 } embed_vk;
 

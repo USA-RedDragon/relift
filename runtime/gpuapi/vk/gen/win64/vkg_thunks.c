@@ -2213,6 +2213,29 @@ static uint64_t vkt_vkCreateShaderModule(rl_ctx *restrict c, uint8_t *mem)
     return vkf_end(&k);
 }
 
+static uint64_t vkt_vkDebugReportMessageEXT(rl_ctx *restrict c, uint8_t *mem)
+{
+    vkf_call k;
+    vkf_begin(&k, c, mem);
+    VkInstance a0 = (VkInstance)vkf_first(&k, VKG_KIND_VkInstance, vkf_arg(&k, 0));
+    if (!a0)
+        return vkf_bad_handle(&k, VKG_vkDebugReportMessageEXT, vkf_arg(&k, 0));
+    VkDebugReportFlagsEXT a1 = (VkDebugReportFlagsEXT)(uint32_t)(vkf_arg(&k, 1));
+    VkDebugReportObjectTypeEXT a2 = (VkDebugReportObjectTypeEXT)(uint32_t)(vkf_arg(&k, 2));
+    uint64_t a3 = (uint64_t)(vkf_arg(&k, 3));
+    size_t a4 = (size_t)(vkf_arg(&k, 4));
+    int32_t a5 = (int32_t)(uint32_t)(vkf_arg(&k, 5));
+    const char * a6 = (const char *)vkf_ptr(&k, vkf_arg(&k, 6));
+    const char * a7 = (const char *)vkf_ptr(&k, vkf_arg(&k, 7));
+    if (vkf_failed(&k))
+        return vkf_end(&k);
+    PFN_vkDebugReportMessageEXT fn = (PFN_vkDebugReportMessageEXT)k.fns->f[VKG_vkDebugReportMessageEXT];
+    if (!fn)
+        return vkf_no_fn(&k, VKG_vkDebugReportMessageEXT);
+    fn(a0, a1, a2, a3, a4, a5, a6, a7);
+    return vkf_end(&k);
+}
+
 static uint64_t vkt_vkDestroyBuffer(rl_ctx *restrict c, uint8_t *mem)
 {
     vkf_call k;
@@ -4365,6 +4388,7 @@ const vkg_cmd_info vkg_cmds[VKG_COUNT] = {
     {"vkCreateComputePipelines", NULL, 2, 1},
     {"vkCreateCuFunctionNVX", NULL, 2, 1},
     {"vkCreateCuModuleNVX", NULL, 2, 1},
+    {"vkCreateDebugReportCallbackEXT", NULL, 1, 1},
     {"vkCreateDescriptorPool", NULL, 2, 1},
     {"vkCreateDescriptorSetLayout", NULL, 2, 1},
     {"vkCreateDescriptorUpdateTemplate", NULL, 2, 1},
@@ -4386,11 +4410,13 @@ const vkg_cmd_info vkg_cmds[VKG_COUNT] = {
     {"vkCreateSamplerYcbcrConversion", NULL, 2, 1},
     {"vkCreateSemaphore", NULL, 2, 1},
     {"vkCreateShaderModule", NULL, 2, 1},
+    {"vkDebugReportMessageEXT", NULL, 1, 1},
     {"vkDestroyBuffer", NULL, 2, 1},
     {"vkDestroyBufferView", NULL, 2, 1},
     {"vkDestroyCommandPool", NULL, 2, 1},
     {"vkDestroyCuFunctionNVX", NULL, 2, 1},
     {"vkDestroyCuModuleNVX", NULL, 2, 1},
+    {"vkDestroyDebugReportCallbackEXT", NULL, 1, 1},
     {"vkDestroyDescriptorPool", NULL, 2, 1},
     {"vkDestroyDescriptorSetLayout", NULL, 2, 1},
     {"vkDestroyDescriptorUpdateTemplate", NULL, 2, 1},
@@ -4592,6 +4618,7 @@ const vkg_name vkg_names[] = {
     {"vkCreateComputePipelines", VKG_vkCreateComputePipelines},
     {"vkCreateCuFunctionNVX", VKG_vkCreateCuFunctionNVX},
     {"vkCreateCuModuleNVX", VKG_vkCreateCuModuleNVX},
+    {"vkCreateDebugReportCallbackEXT", VKG_vkCreateDebugReportCallbackEXT},
     {"vkCreateDescriptorPool", VKG_vkCreateDescriptorPool},
     {"vkCreateDescriptorSetLayout", VKG_vkCreateDescriptorSetLayout},
     {"vkCreateDescriptorUpdateTemplate", VKG_vkCreateDescriptorUpdateTemplate},
@@ -4613,11 +4640,13 @@ const vkg_name vkg_names[] = {
     {"vkCreateSamplerYcbcrConversion", VKG_vkCreateSamplerYcbcrConversion},
     {"vkCreateSemaphore", VKG_vkCreateSemaphore},
     {"vkCreateShaderModule", VKG_vkCreateShaderModule},
+    {"vkDebugReportMessageEXT", VKG_vkDebugReportMessageEXT},
     {"vkDestroyBuffer", VKG_vkDestroyBuffer},
     {"vkDestroyBufferView", VKG_vkDestroyBufferView},
     {"vkDestroyCommandPool", VKG_vkDestroyCommandPool},
     {"vkDestroyCuFunctionNVX", VKG_vkDestroyCuFunctionNVX},
     {"vkDestroyCuModuleNVX", VKG_vkDestroyCuModuleNVX},
+    {"vkDestroyDebugReportCallbackEXT", VKG_vkDestroyDebugReportCallbackEXT},
     {"vkDestroyDescriptorPool", VKG_vkDestroyDescriptorPool},
     {"vkDestroyDescriptorSetLayout", VKG_vkDestroyDescriptorSetLayout},
     {"vkDestroyDescriptorUpdateTemplate", VKG_vkDestroyDescriptorUpdateTemplate},
@@ -4723,7 +4752,7 @@ const vkg_name vkg_names[] = {
     {"vkWaitForFences", VKG_vkWaitForFences},
     {"vkWaitSemaphores", VKG_vkWaitSemaphores},
 };
-const uint32_t vkg_name_count = 224;
+const uint32_t vkg_name_count = 227;
 
 const rl_fn vkg_thunks[VKG_COUNT] = {
     vkt_vkAllocateCommandBuffers,
@@ -4820,6 +4849,7 @@ const rl_fn vkg_thunks[VKG_COUNT] = {
     vkt_vkCreateComputePipelines,
     vkt_vkCreateCuFunctionNVX,
     vkt_vkCreateCuModuleNVX,
+    vkh_vkCreateDebugReportCallbackEXT,
     vkt_vkCreateDescriptorPool,
     vkt_vkCreateDescriptorSetLayout,
     vkt_vkCreateDescriptorUpdateTemplate,
@@ -4841,11 +4871,13 @@ const rl_fn vkg_thunks[VKG_COUNT] = {
     vkt_vkCreateSamplerYcbcrConversion,
     vkt_vkCreateSemaphore,
     vkt_vkCreateShaderModule,
+    vkt_vkDebugReportMessageEXT,
     vkt_vkDestroyBuffer,
     vkt_vkDestroyBufferView,
     vkt_vkDestroyCommandPool,
     vkt_vkDestroyCuFunctionNVX,
     vkt_vkDestroyCuModuleNVX,
+    vkh_vkDestroyDebugReportCallbackEXT,
     vkt_vkDestroyDescriptorPool,
     vkt_vkDestroyDescriptorSetLayout,
     vkt_vkDestroyDescriptorUpdateTemplate,
@@ -4953,9 +4985,10 @@ const rl_fn vkg_thunks[VKG_COUNT] = {
 };
 
 const char *const vkg_instance_exts[] = {
+    "VK_EXT_debug_report",
     NULL
 };
-const uint32_t vkg_instance_ext_count = 0;
+const uint32_t vkg_instance_ext_count = 1;
 
 const char *const vkg_device_exts[] = {
     "VK_EXT_mutable_descriptor_type",

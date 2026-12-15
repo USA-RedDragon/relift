@@ -22,6 +22,8 @@ for kind in imported dynamic; do
         "$RELIFT" import --as library --abi "$src/$abi" vkprobe.dll
         "$RELIFT" build
         cd build/library/vkprobe
+        cc -I. -Wall -Werror "$src/vulkan_mock.c" libvkprobe.a -pthread -lm -o mock
+        ./mock
         cc -I. -I"$1" -Wall -Werror "$src/vulkan_host.c" libvkprobe.a -pthread -lm -lvulkan -o host
         VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation ./host
         # A failing Vulkan result is named when the trace is on.

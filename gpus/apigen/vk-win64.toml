@@ -14,12 +14,14 @@ sha256 = "55ec60950cfb18c3575dcf5fd52741b2bb70eb1e466408f803a91049973ee6fb"
 
 [api]
 features = ["VK_VERSION_1_0", "VK_VERSION_1_1", "VK_VERSION_1_2", "VK_VERSION_1_3"]
-extensions = ["VK_EXT_mutable_descriptor_type", "VK_NVX_binary_import", "VK_NVX_image_view_handle"]
+extensions = ["VK_EXT_mutable_descriptor_type", "VK_NVX_binary_import", "VK_NVX_image_view_handle", "VK_EXT_debug_report"]
 
 [thunks]
 # Written by hand in runtime/guests/windows/embed/vk.h as vkh_<name>:
 # lookups give guest thunk addresses; mapped memory is a guest shadow.
 hand_commands = [
+    "vkCreateDebugReportCallbackEXT",
+    "vkDestroyDebugReportCallbackEXT",
     "vkGetInstanceProcAddr",
     "vkGetDeviceProcAddr",
     "vkMapMemory",
@@ -30,4 +32,4 @@ hand_commands = [
 # Host allocation callbacks are never forwarded: the driver allocates.
 drop_types = ["VkAllocationCallbacks"]
 # CUDA launch extras contain a tagged list of guest pointers.
-hand_structs = ["VkCuLaunchInfoNVX", "VkCuModuleCreateInfoNVX", "VkCuFunctionCreateInfoNVX"]
+hand_structs = ["VkCuLaunchInfoNVX", "VkCuModuleCreateInfoNVX", "VkCuFunctionCreateInfoNVX", "VkDebugReportCallbackCreateInfoEXT"]
