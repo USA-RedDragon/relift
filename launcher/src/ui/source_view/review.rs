@@ -497,7 +497,56 @@ pub(super) fn build_args(
     args
 }
 
+/// Keep path components intact, including the filename or output folder.
+/// Long intermediate paths may collapse; the tooltip keeps the exact path.
+fn display_path(ui: &Ui, line: &str) -> String {
+    let fits = |s: &str| {
+        ui.painter()
+            .layout_no_wrap(s.to_owned(), egui::FontId::proportional(13.), tone_mut())
+            .size()
+            .x
+            <= ui.available_width() - 2.
+    };
+    if fits(line) {
+        return line.to_owned();
+    }
+    let (path, suffix) = line.split_once(" · ").unwrap_or((line, ""));
+    let Some((first, sep)) = path.match_indices(['/', '\\']).next() else {
+        return line.to_owned();
+    };
+    let split = path
+        .match_indices(['/', '\\'])
+        .map(|(at, _)| at + 1)
+        .collect::<Vec<_>>();
+    let prefix = &path[..=first];
+    let mut compact = path.to_owned();
+    if !fits(path) {
+        compact = split
+            .iter()
+            .map(|&i| format!("{prefix}…{sep}{}", &path[i..]))
+            .find(|s| fits(s))
+            .unwrap_or_else(|| format!("{prefix}…{sep}\n{}", &path[*split.last().unwrap()..]));
+    }
+    if !suffix.is_empty() {
+        compact.push('\n');
+        compact.push_str(suffix);
+    }
+    compact
+}
+
 pub(super) fn wrapped_value(ui: &mut Ui, value: &str) {
+    if value.contains(['/', '\\']) && !value.starts_with("Project mod: ") {
+        for line in value.lines() {
+            let shown = display_path(ui, line);
+            for part in shown.lines() {
+                ui.add(
+                    egui::Label::new(RichText::new(part).size(13.).color(tone_mut())).truncate(),
+                )
+                .on_hover_text(line);
+            }
+        }
+        return;
+    }
     let mut layout = egui::text::LayoutJob::simple(
         value.to_owned(),
         egui::FontId::proportional(13.),
@@ -509,7 +558,7 @@ pub(super) fn wrapped_value(ui: &mut Ui, value: &str) {
 }
 
 pub(in crate::ui) fn short_path(path: &Path) -> String {
-    if let Some(home) = std::env::var_os("HOME") {
+    if let Some(home) = std::env::home_dir() {
         if let Ok(relative) = path.strip_prefix(home) {
             return format!("~/{}", relative.display());
         }
@@ -566,6 +615,30 @@ mod tests {
             review.show(ui, true);
         });
         assert!(frame.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="Edit"&&t.galley.job.sections[0].format.font_id==bold(14.))));
+    }
+    #[test]
+    fn long_review_paths_keep_the_last_directory_whole() {
+        let ctx = egui::Context::default();
+        crate::ui::install_fonts(&ctx);
+        let value =
+            "~/Projects/group/subfolder/deep/long-project-directory/library/Mario_Kart_World";
+        let out = ctx.run_ui(Default::default(), |ui| {
+            ui.set_width(185.);
+            wrapped_value(ui, value);
+        });
+        let lines = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some(t.galley.text()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            lines.starts_with("~/") && lines.contains('…') && lines.ends_with("Mario_Kart_World"),
+            "{lines}"
+        );
     }
     #[test]
     fn library_review_describes_input_project_and_interface() {
