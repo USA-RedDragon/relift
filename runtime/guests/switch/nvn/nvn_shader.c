@@ -64,6 +64,11 @@
 #include <sys/stat.h>
 #if defined(_WIN32)
 #include <direct.h>
+#include <io.h>
+#include <windows.h>
+#else
+#include <sys/mman.h>
+#include <unistd.h>
 #endif
 
 #define SPH_BYTES 0x80u
@@ -113,15 +118,12 @@ static uint32_t le32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] 
 
 static uint64_t le64(const uint8_t *p) { return le32(p) | (uint64_t)le32(p + 4) << 32; }
 
-/** @brief A table file: its head (magic, count, entries) in memory, the file
- * for the rest. */
+/** @brief An interface table in memory or a mapped, prefaulted module table. */
 typedef struct table {
     bool tried;
-    FILE *f;
     uint8_t *head;
     uint32_t n;
-    /** @brief For the interface table: all of it (the records follow the
-     * entries). */
+    /** @brief Interface records in memory, or a read-only mapping of the SPIR-V table. */
     uint8_t *all;
     size_t len;
     /**
@@ -488,7 +490,39 @@ static table *open_table(table *t, const char *ext, const char *magic, bool whol
             fclose(f);
             return NULL;
         }
-        t->f = f;
+        /* Map the immutable table once. File-backed pages are reclaimable; a heap copy would keep even
+         * multi-gigabyte tables in anonymous memory. Fault them in before the first draw, not on a shader miss. */
+#if defined(_WIN32)
+        HANDLE file = (HANDLE)_get_osfhandle(_fileno(f));
+        LARGE_INTEGER size;
+        if (GetFileSizeEx(file, &size) && size.QuadPart >= (int64_t)hb && (uint64_t)size.QuadPart <= SIZE_MAX) {
+            t->len = (size_t)size.QuadPart;
+            HANDLE map = CreateFileMappingW(file, NULL, PAGE_READONLY, 0, 0, NULL);
+            if (map) {
+                t->all = MapViewOfFile(map, FILE_MAP_READ, 0, 0, t->len);
+                CloseHandle(map);
+            }
+        }
+#else
+        struct stat st;
+        if (!fstat(fileno(f), &st) && st.st_size >= (off_t)hb && (uint64_t)st.st_size <= SIZE_MAX) {
+            t->len = (size_t)st.st_size;
+            void *map = mmap(NULL, t->len, PROT_READ, MAP_PRIVATE, fileno(f), 0);
+            if (map != MAP_FAILED)
+                t->all = map;
+        }
+#endif
+        fclose(f);
+        if (!t->all) {
+            free(t->at);
+            free(t->head);
+            t->at = NULL;
+            t->head = NULL;
+            rl_log(RL_LOG_ERROR, "nvn", "cannot map %s", path);
+            return NULL;
+        }
+        for (size_t pos = 0; pos < t->len; pos += 4096)
+            (void)((volatile const uint8_t *)t->all)[pos];
     }
     t->n = n;
     return t;
@@ -1246,16 +1280,13 @@ uint32_t *nvn_shader_spirv(const char *key, size_t *words)
     uint32_t n = g_spv.zstd ? le32(e + 44) : le32(e + 36);
     uint32_t stored = g_spv.zstd ? le32(e + 40) : 4 * n;
     uint32_t *w = malloc((size_t)n * 4);
-    uint8_t *frame = g_spv.zstd ? malloc(stored) : (uint8_t *)w;
-    pthread_mutex_lock(&g_lock);
-    bool ok = w && frame && seek(g_spv.f, at) && fread(frame, 1, stored, g_spv.f) == stored;
-    pthread_mutex_unlock(&g_lock);
+    bool ok = w && at <= g_spv.len && stored <= g_spv.len - at;
     if (ok && g_spv.zstd) {
-        size_t got = ZSTD_decompress(w, (size_t)n * 4, frame, stored);
+        size_t got = ZSTD_decompress(w, (size_t)n * 4, g_spv.all + at, stored);
         ok = !ZSTD_isError(got) && got == (size_t)n * 4;
+    } else if (ok) {
+        memcpy(w, g_spv.all + at, stored);
     }
-    if (g_spv.zstd)
-        free(frame);
     if (!ok) {
         free(w);
         char path[1100];

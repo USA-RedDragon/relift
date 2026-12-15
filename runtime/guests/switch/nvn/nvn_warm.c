@@ -889,6 +889,9 @@ static void launch(void)
     const char *mode = getenv("RELIFT_PIPELINE_WARM");
     bool off = mode && !strcmp(mode, "off");
     W.background = mode && !strcmp(mode, "all-background");
+    /* Prefault the shader table before replay even with pipeline compilation off. */
+    if (off)
+        (void)nvn_shader_count();
     if (off || !nvn_vk_ready()) {
         nvn_pipe_warmed();
         return;
