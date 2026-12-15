@@ -741,13 +741,10 @@ fn lift_op(
             }
             let i = cx.get(b, top(0), Width::W32);
             let n = addrs.len() - 1;
-            let mut t = konst(b, Width::W64, addrs[n]);
-            for k in (0..n).rev() {
-                let kv = konst(b, Width::W32, k as u64);
-                let c = b.cmp(CmpOp::Eq, i, kv);
-                let a = konst(b, Width::W64, addrs[k]);
-                t = b.select(c, a, t);
-            }
+            let nv = konst(b, Width::W32, n as u64);
+            let inside = b.cmp(CmpOp::Ult, i, nv);
+            let i = b.select(inside, i, nv);
+            let t = pick(b, i, &addrs, 0);
             let mut uniq = addrs.clone();
             uniq.sort_unstable();
             uniq.dedup();
@@ -897,6 +894,21 @@ fn lift_op(
         }
     }
     Ok(bb.finish(o.len, exit))
+}
+
+/// The address `addrs[i]` as a balanced tree of selects on `i < mid`, where
+/// `i` (32 bits) indexes `addrs` from `lo`: depth log2 of the table, so a
+/// table of thousands of targets stays shallow.
+fn pick(b: &mut Builder, i: Value, addrs: &[u64], lo: usize) -> Value {
+    if addrs.len() == 1 || addrs.iter().all(|a| *a == addrs[0]) {
+        return konst(b, Width::W64, addrs[0]);
+    }
+    let mid = addrs.len() / 2;
+    let left = pick(b, i, &addrs[..mid], lo);
+    let right = pick(b, i, &addrs[mid..], lo + mid);
+    let m = konst(b, Width::W32, (lo + mid) as u64);
+    let c = b.cmp(CmpOp::Ult, i, m);
+    b.select(c, left, right)
 }
 
 fn lift_mem(
