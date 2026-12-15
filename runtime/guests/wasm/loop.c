@@ -28,7 +28,16 @@ typedef struct msg {
     uint32_t port;
 } msg;
 
+struct rlw_ticket {
+    rlw_loop *loop;
+    rlw_ticket *next;
+    rlw_val fn;
+    int ready;
+};
+
 struct rlw_loop {
+    rlw_ticket *tickets;
+    size_t signalled;
     rlw_realm *r;
     uint64_t (*now)(void *user);
     void *user;
@@ -90,6 +99,8 @@ void rlw_loop_free(rlw_loop *l)
         rlw_release(l->r, l->t[i].fn);
     for (size_t i = 0; i < l->nf; i++)
         rlw_release(l->r, l->f[i].fn);
+    while (l->tickets)
+        rlw_loop_cancel(l->tickets);
     rlw_release(l->r, l->on_message);
     free(l->t);
     free(l->f);
@@ -187,8 +198,75 @@ void rlw_loop_post(rlw_loop *l, double value, uint32_t port)
     pthread_mutex_unlock(&l->lock);
 }
 
+rlw_ticket *rlw_loop_defer(rlw_loop *l, rlw_val fn)
+{
+    rlw_ticket *t = calloc(1,sizeof *t);
+    if (!t)
+        abort();
+    t->loop = l;
+    t->fn = rlw_retain(l->r,fn);
+    t->next = l->tickets;
+    l->tickets = t;
+    return t;
+}
+
+void rlw_loop_signal(void *ticket)
+{
+    rlw_ticket *t = ticket;
+    rlw_loop *l = t->loop;
+    pthread_mutex_lock(&l->lock);
+    if (!t->ready) {
+        t->ready = 1;
+        l->signalled++;
+        pthread_cond_signal(&l->cond);
+    }
+    pthread_mutex_unlock(&l->lock);
+}
+
+void rlw_loop_cancel(rlw_ticket *t)
+{
+    rlw_loop *l = t->loop;
+    rlw_ticket **p = &l->tickets;
+    while (*p != t)
+        p = &(*p)->next;
+    *p = t->next;
+    rlw_release(l->r,t->fn);
+    pthread_mutex_lock(&l->lock);
+    if (t->ready)
+        l->signalled--;
+    pthread_mutex_unlock(&l->lock);
+    free(t);
+}
+
+static void run_ready(rlw_loop *l)
+{
+    pthread_mutex_lock(&l->lock);
+    rlw_ticket *ready = NULL;
+    for (rlw_ticket **p = &l->tickets; *p;) {
+        rlw_ticket *t = *p;
+        if (t->ready) {
+            *p = t->next;
+            t->next = ready;
+            ready = t;
+            l->signalled--;
+        } else {
+            p = &t->next;
+        }
+    }
+    pthread_mutex_unlock(&l->lock);
+    while (ready) {
+        rlw_ticket *t = ready;
+        ready = t->next;
+        rlw_release(l->r,rlw_call(l->r,t->fn,RLW_UNDEFINED,NULL,0));
+        rlw_release(l->r,t->fn);
+        free(t);
+        rlw_run_microtasks(l->r);
+    }
+}
+
 void rlw_loop_run_once(rlw_loop *l)
 {
+    run_ready(l);
     uint64_t now = l->now(l->user);
     while (l->nt && l->t[0].at <= now) {
         timer t = l->t[0];
@@ -225,9 +303,9 @@ int rlw_loop_wait(rlw_loop *l, uint64_t ms)
     }
     pthread_mutex_lock(&l->lock);
     int rc = 0;
-    while (!l->nin && rc != ETIMEDOUT)
+    while (!l->nin && !l->signalled && rc != ETIMEDOUT)
         rc = pthread_cond_timedwait(&l->cond, &l->lock, &until);
-    int got = l->nin != 0;
+    int got = l->nin || l->signalled;
     pthread_mutex_unlock(&l->lock);
     return got;
 }

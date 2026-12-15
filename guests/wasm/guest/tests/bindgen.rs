@@ -9,6 +9,7 @@ fn run(wat: &str, js: &str, main: &str, name: &str) {
     let wasm = dir.join("test.wasm");
     relift_cache::write_if_changed(&source, wat.as_bytes()).expect("writes");
     let Ok(out) = relift_proc::command("wat2wasm")
+        .arg("--enable-threads")
         .arg(source)
         .arg("-o")
         .arg(&wasm)
@@ -970,5 +971,99 @@ int main(void) {
 }
 "#,
         "wasm-observers-resolve-host-constructors",
+    );
+}
+#[test]
+fn asynchronous_waiters_share_the_guest_notify_queue() {
+    run(
+        r#"(module
+      (import "./t.js" "available" (func (result externref)))
+      (import "./t.js" "wait" (func (param externref i32 i32) (result externref)))
+      (memory 1 2 shared))"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        available: function() {
+            const ret = Atomics.waitAsync;
+            return ret;
+        },
+        wait: function(arg0, arg1, arg2) {
+            const ret = Atomics.waitAsync(arg0, arg1 >>> 0, arg2);
+            return ret;
+        },
+    };
+}"#,
+        r#"
+#include <assert.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm=r,.loop=rlw_loop_new(r,NULL,NULL)};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    uint64_t a[]={rlw_span(c,mem,0,16,4,'i'),3,1}, result;
+    assert(!rl_wasm_call(c,mem,0,NULL,&result) && rlw_kind(r,result)==RLW_K_FUNCTION);
+    assert(!rl_wasm_call(c,mem,1,a,&result) && rlw_get(r,result,"async")==RLW_FALSE);
+    assert(!strcmp(rlw_str(r,rlw_get(r,result,"value"),NULL),"not-equal"));
+    a[2]=0;
+    assert(!rl_wasm_call(c,mem,1,a,&result) && rlw_get(r,result,"async")==RLW_TRUE);
+    rlw_val p = rlw_get(r,result,"value");
+    assert(rlw_promise_state(r,p)==RLW_PENDING);
+    assert(rl_wasm_notify(c,mem,12,1)==1);
+    assert(rlw_loop_wait(host.loop,50));
+    rlw_loop_run_once(host.loop);
+    assert(rlw_promise_state(r,p)==RLW_FULFILLED);
+    assert(!strcmp(rlw_str(r,rlw_promise_value(r,p),NULL),"ok"));
+    assert(!rl_wasm_call(c,mem,1,a,&result));
+    rlw_loop_free(host.loop);
+    assert(!rl_wasm_notify(c,mem,12,1));
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-async-notify",
+    );
+}
+#[test]
+fn descriptor_arrays_read_indices_from_the_externref_table() {
+    run(
+        r#"(module
+      (import "./t.js" "entries" (func (param externref i32 i32)))
+      (memory 1)
+      (table (export "__wbindgen_externrefs") 8 externref))"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        entries: function(arg0, arg1, arg2) {
+            arg0.entries = getArrayJsValueViewFromWasm0(arg1, arg2);
+        },
+    };
+}"#,
+        r#"
+#include <assert.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module,&mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm=r};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c,mem));
+    uint64_t a[]={rlw_object(r),32,2};
+    c->tables[0].e[5].value=RLW_TRUE;
+    c->tables[0].e[7].value=RLW_NULL;
+    rl_st32(mem,32,7); rl_st32(mem,36,5);
+    assert(!rl_wasm_call(c,mem,0,a,NULL));
+    rlw_val entries=rlw_get(r,a[0],"entries");
+    assert(rlw_length(r,entries)==2 && rlw_index(r,entries,0)==RLW_NULL && rlw_index(r,entries,1)==RLW_TRUE);
+    rl_st32(mem,36,8);
+    assert(rl_wasm_call(c,mem,0,a,NULL)==RL_WASM_TRAP_TABLE);
+    a[1]=65532;
+    assert(rl_wasm_call(c,mem,0,a,NULL)==RL_WASM_TRAP_MEMORY);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-descriptor-array",
     );
 }

@@ -95,6 +95,27 @@ static rl_wasm_table *externrefs(rl_ctx *c)
     return t < 0 ? NULL : &c->tables[t];
 }
 
+rlw_val rlw_extern_array(rl_ctx *c, uint8_t *mem, uint32_t addr, uint32_t count)
+{
+    rlw_realm *r = ((rlw_bindgen *)c->host)->realm;
+    if (!mem || (uint64_t)addr + (uint64_t)count*4 > rl_wasm_size(c)) {
+        rl_wasm_trap(c,mem,RL_WASM_TRAP_MEMORY,c->pc);
+        return RLW_UNDEFINED;
+    }
+    rl_wasm_table *table = externrefs(c);
+    rlw_val array = rlw_array(r);
+    for (uint32_t i=0;i<count;i++) {
+        uint32_t index = rl_ld32(mem,(uint64_t)addr+(uint64_t)i*4);
+        if (!table || index >= table->size) {
+            rlw_release(r,array);
+            rl_wasm_trap(c,mem,RL_WASM_TRAP_TABLE,c->pc);
+            return RLW_UNDEFINED;
+        }
+        rlw_push(r,array,rlw_retain(r,table->e[index].value));
+    }
+    return array;
+}
+
 uint64_t rlw_seed(rl_ctx *c, uint8_t *mem, uint32_t first)
 {
     rl_wasm_table *t = externrefs(c);
@@ -503,4 +524,73 @@ rlw_val rlw_descriptor(rlw_realm *r, rlw_val obj, rlw_val key)
     rlw_set(r,result,"writable",RLW_TRUE);
     rlw_set(r,result,"configurable",RLW_TRUE);
     return result;
+}
+typedef struct {
+    rl_wasm_waiter *waiter;
+    rlw_val resolve;
+} async_wait;
+
+static void drop_wait(rlw_realm *r, void *data)
+{
+    async_wait *w = data;
+    rl_wasm_wait_cancel(w->waiter);
+    rlw_release(r,w->resolve);
+    free(w);
+}
+
+static rlw_val complete_wait(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
+{
+    (void)self; (void)args; (void)n;
+    async_wait *w = data;
+    rlw_val ok = rlw_string(r,"ok",2);
+    rlw_release(r,rlw_call(r,w->resolve,RLW_UNDEFINED,&ok,1));
+    rlw_release(r,ok);
+    return RLW_UNDEFINED;
+}
+
+rlw_val rlw_wait_async(rl_ctx *c, rlw_val view, uint32_t index, uint32_t expected)
+{
+    rlw_bindgen *host = c->host;
+    rlw_realm *r = host->realm;
+    const rlw_view *v = rlw_as_view(r,view);
+    if (!host->loop || !c->shared || !v || v->width != 4 || v->kind != 'i' || index >= v->bytes/4) {
+        rlw_unsupported(c,NULL,host->active_import);
+        return RLW_UNDEFINED;
+    }
+    async_wait *w = calloc(1,sizeof *w);
+    if (!w)
+        abort();
+    rlw_val result = rlw_object(r);
+    rlw_val promise = rlw_promise(r,&w->resolve,NULL);
+    rlw_val fn = rlw_function_owning(r,complete_wait,w,drop_wait);
+    rlw_ticket *ticket = rlw_loop_defer(host->loop,fn);
+    rlw_release(r,fn);
+    w->waiter = rl_wasm_wait_async(v->data,(uint64_t)index*4,expected,rlw_loop_signal,ticket);
+    if (w->waiter) {
+        rlw_set(r,result,"async",RLW_TRUE);
+        rlw_set(r,result,"value",promise);
+    } else {
+        rlw_loop_cancel(ticket);
+        rlw_release(r,promise);
+        rlw_set(r,result,"async",RLW_FALSE);
+        rlw_set(r,result,"value",rlw_string(r,"not-equal",9));
+    }
+    return result;
+}
+
+static rlw_val call_wait(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
+{
+    (void)self;
+    if (n != 3)
+        return RLW_UNDEFINED;
+    double index = rlw_num(r,args[1]), expected = rlw_num(r,args[2]);
+    if (!(index >= 0 && index <= UINT32_MAX && expected >= INT32_MIN && expected <= INT32_MAX))
+        return RLW_UNDEFINED;
+    return rlw_wait_async(data,args[0],(uint32_t)index,(uint32_t)(int32_t)expected);
+}
+
+rlw_val rlw_wait_function(rl_ctx *c)
+{
+    rlw_bindgen *host = c->host;
+    return rlw_function(host->realm,call_wait,c);
 }

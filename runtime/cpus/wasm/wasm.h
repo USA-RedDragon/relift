@@ -82,6 +82,10 @@ RL_RUNTIME_API int rl_wasm_call(rl_ctx *c, uint8_t *mem, uint32_t func, const ui
 RL_RUNTIME_API int64_t rl_wasm_export_index(const rl_wasm_module *m, const char *name, uint32_t kind);
 /** @brief Sets element i of tb: v is 0 for null, else a function index plus one. */
 RL_RUNTIME_API void rl_wasm_set_elem(rl_ctx *c, rl_wasm_table *tb, uint64_t i, uint64_t v);
+typedef struct waiter rl_wasm_waiter;
+RL_RUNTIME_API rl_wasm_waiter *rl_wasm_wait_async(uint8_t *mem, uint64_t a, uint32_t expected,
+                                                 void (*wake)(void *), void *user);
+RL_RUNTIME_API void rl_wasm_wait_cancel(rl_wasm_waiter *w);
 /** @brief The message of trap code. */
 RL_RUNTIME_API const char *rl_wasm_trap_message(uint32_t code);
 
