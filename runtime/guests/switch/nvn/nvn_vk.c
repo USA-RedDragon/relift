@@ -5363,7 +5363,11 @@ bool nvn_vk_land_word(uint32_t *word)
     if (!land_queued_at(word))
         return true;
     nvn_vk_land_note(NVN_LANDRULE_EVENT_WAIT);
-    return land_drain();
+    /* the signal usually waits only for the landing in flight: wait for that batch alone (it lands the readback and
+     * writes the signals queued behind it), not for the work recorded after it; still queued, everything lands */
+    if (!nvn_vk_land_mirrors())
+        return false;
+    return !land_queued_at(word) || land_drain();
 }
 
 void nvn_vk_land_event_read(uint32_t *word)

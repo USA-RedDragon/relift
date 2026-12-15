@@ -479,6 +479,45 @@ TEST(nvn_land_an_event_wait_on_a_queued_word_lands_first)
     land_down();
 }
 
+/*
+ * An event wait on a word whose signal is queued behind a handed-off landing waits for that landing's batch only: work
+ * the replay recorded after it (a batch still open) is neither submitted nor waited for, and the word reads the signal
+ * with the landed bytes. Positive control: the later work's bytes land at its own flush.
+ */
+TEST(nvn_land_an_event_wait_waits_for_the_landing_batch_not_later_work)
+{
+    land_env e;
+    bool up = land_up(&e);
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    uint64_t p8 = e.at + 8 * e.hp, p16 = e.at + 16 * e.hp;
+    uint32_t *w = (uint32_t *)(void *)(e.m + e.heap + 0x10000);
+    *w = 0;
+    nvn_vk_land_hold(1);
+    CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64));
+    CHECK(nvn_vk_land_outstanding());
+    CHECK(nvn_vk_land_defer(w, 7, false));
+    /* later work, recorded and not yet submitted: a copy of the first page elsewhere */
+    CHECK(nvn_vk_begin(&e.r));
+    copy_push p = { e.gpu, e.gpu + 16 * e.hp, 64 };
+    VK(vkCmdBindPipeline)(g.cb, VK_PIPELINE_BIND_POINT_COMPUTE, copy_prog.pipe);
+    VK(vkCmdPushConstants)(g.cb, copy_prog.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof p, &p);
+    VK(vkCmdDispatch)(g.cb, 1, 1, 1);
+    nvn_vk_barrier(g.cb);
+    nvn_mirror_written(e.gpu + 16 * e.hp, 4ull * 64);
+    uint64_t submitted = nvn_vk_submitted();
+    CHECK_EQ(*w, 0u);
+    CHECK(nvn_vk_land_word(w));
+    CHECK_EQ(nvn_vk_submitted(), submitted);
+    CHECK_EQ(__atomic_load_n(w, __ATOMIC_ACQUIRE), 7u);
+    CHECK_EQ(rl_ld32(e.m, p8 + 4 * 5), 106u);
+    /* positive control: the later work's flush lands its bytes */
+    CHECK(nvn_vk_flush(&e.r));
+    land_down();
+    CHECK_EQ(rl_ld32(e.m, p16 + 4 * 5), 106u);
+}
+
 TEST(nvn_land_an_upload_of_a_page_with_a_pending_landing_keeps_the_device_bytes)
 {
     land_env e;
