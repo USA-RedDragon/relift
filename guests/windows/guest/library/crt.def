@@ -21,3 +21,5 @@ EXPORTS
     roundf
     atanf
     tanf
+    getenv_s
+    wcscpy_s

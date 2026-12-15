@@ -3,6 +3,7 @@
 #include <pthread.h>
 #include <sched.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 static svcprobe_instance *a;
 static int dispatch(void *user, const char *name, svcprobe_frame *f, uint64_t *out)
@@ -52,9 +53,18 @@ int main(void)
     assert(!svcprobe_call_module(a, 9, &r) && r == 10);
     assert(!svcprobe_call_math(a, 9, &r) && r == 100);
     assert(!svcprobe_call_strops(a, 0, &r) && r == 100);
+    setenv("RELIFT_PROBE_VAR", "abc", 1);
+    unsetenv("RELIFT_PROBE_MISSING");
+    assert(!svcprobe_call_mutexes(a, 0, &r) && r == 100);
+    assert(svcprobe_call_mutexes(a, 1, &r) == SVCPROBE_GUEST);
+    assert(svcprobe_call_mutexes(a, 2, &r) == SVCPROBE_GUEST);
+    assert(!svcprobe_call_secure(a, 0, &r) && r == 100);
+    assert(svcprobe_call_secure(a, 1, &r) == SVCPROBE_GUEST);
+    assert(svcprobe_call_secure(a, 2, &r) == SVCPROBE_GUEST);
+    assert(!svcprobe_call_typeinfo(a, &r) && r == 100);
     assert(svcprobe_call_strops(a, 0x7fff0000, &r) == SVCPROBE_MEMORY);
     assert(svcprobe_call_fail(a, &r) == SVCPROBE_GUEST);
     assert(!svcprobe_call_finish(a, &r) && r == 21);
     assert(!svcprobe_close(a));
-    puts("services: CRT heap, strings, init/exit tables, locks across 4 threads, last error/errno per thread, module lookup, math, UTF-8, CPUID and rep string ops OK");
+    puts("services: CRT heap, strings, init/exit tables, locks across 4 threads, last error/errno per thread, module lookup, math, UTF-8, CPUID, rep string ops, STL mutexes, getenv_s/wcscpy_s, type_info list OK");
 }

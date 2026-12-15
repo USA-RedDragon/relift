@@ -6,3 +6,4 @@ EXPORTS
     memcmp
     memchr
     strchr
+    __std_type_info_destroy_list

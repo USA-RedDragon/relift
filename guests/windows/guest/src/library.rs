@@ -92,6 +92,13 @@ pub const SERVICES: &[&str] = &[
     "kernel32!SleepConditionVariableSRW",
     "kernel32!MultiByteToWideChar",
     "kernel32!WideCharToMultiByte",
+    "msvcp!_Mtx_init_in_situ",
+    "msvcp!_Mtx_destroy_in_situ",
+    "msvcp!_Mtx_lock",
+    "msvcp!_Mtx_unlock",
+    "crt!getenv_s",
+    "crt!wcscpy_s",
+    "crt!__std_type_info_destroy_list",
 ];
 
 /// The service an import names: the CRT (`ucrtbase`, `vcruntime140`, the
@@ -108,6 +115,8 @@ pub fn service_key(dll: &str, symbol: &str) -> Option<String> {
             "ucrtbase.dll" | "msvcrt.dll" | "vcruntime140.dll" | "vcruntime140_1.dll"
         ) {
         "crt"
+    } else if dll.starts_with("msvcp140") {
+        "msvcp"
     } else if dll.starts_with("api-ms-win-core-")
         || matches!(dll.as_str(), "kernel32.dll" | "kernelbase.dll")
     {

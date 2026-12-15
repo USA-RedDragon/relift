@@ -5,7 +5,7 @@ mkdir -p "$1"
 cd "$1"
 clang --target=x86_64-pc-windows-msvc -O2 -fno-builtin -c "$src/services.c" -o services.obj
 libs=
-for def in services vcruntime crt kernel32 peer; do
+for def in services vcruntime crt kernel32 msvcp peer; do
     llvm-dlltool -m i386:x86-64 -d "$src/$def.def" -l "$def.lib"
     libs="$libs $def.lib"
 done
