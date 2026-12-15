@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifdef RL_NVN_XLATE
@@ -442,8 +443,17 @@ TEST(nvn_a_program_missing_from_the_table_is_translated_at_run_time_and_kept)
     CHECK(prog != NULL);
     nvn_shader_pending_note(key, prog, pn);
     free(prog);
+    setenv("RELIFT_NVN_XLATE", "off", 1);
+    struct timespec before, queued, done;
+    clock_gettime(CLOCK_MONOTONIC, &before);
     nvn_shader_note_control(NULL, key, 0);
+    clock_gettime(CLOCK_MONOTONIC, &queued);
     uint32_t *first = nvn_shader_spirv(key, &n);
+    clock_gettime(CLOCK_MONOTONIC, &done);
+    unsetenv("RELIFT_NVN_XLATE");
+    printf("forced miss %s: registration %.3f ms, first lookup %.3f ms\n", key,
+           (queued.tv_sec - before.tv_sec) * 1e3 + (queued.tv_nsec - before.tv_nsec) / 1e6,
+           (done.tv_sec - queued.tv_sec) * 1e3 + (done.tv_nsec - queued.tv_nsec) / 1e6);
     CHECK(first && n);
     free(first);
     CHECK(nvn_xlate_missing(key, why, sizeof why));
