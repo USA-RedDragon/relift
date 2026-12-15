@@ -695,6 +695,15 @@ TEST(nvn_driver_bank_1_binds_the_pool_buffer_and_reads_in_stream_order)
     CHECK(bi.buffer == (VkBuffer)buf);
     CHECK_EQ(bi.offset, off + 0x400);
     CHECK_EQ(bi.range, 0x40);
+    /* A second bind can use the same mapping without another index search, even
+     * with GPU writes pending: the descriptor, not its contents, is reused. */
+    extern uint64_t nvn_span_stat[3];
+    uint64_t searches = nvn_span_stat[2];
+    CHECK_EQ(nvn_draw_c1_bank(&r, &k, &bi), RL_OK);
+    CHECK_EQ(nvn_span_stat[2], searches);
+    CHECK(bi.buffer == (VkBuffer)buf);
+    CHECK_EQ(bi.offset, off + 0x400);
+    CHECK_EQ(bi.range, 0x40);
     VkBufferCopy bc = { bi.offset, off + 0x800, bi.range };
     VK(vkCmdCopyBuffer)(g.cb, bi.buffer, (VkBuffer)buf, 1, &bc);
     nvn_vk_barrier(g.cb);
