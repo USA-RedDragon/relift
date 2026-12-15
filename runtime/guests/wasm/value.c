@@ -471,6 +471,8 @@ void rlw_set(rlw_realm *r, rlw_val o, const char *key, rlw_val v)
 
 rlw_val rlw_get(rlw_realm *r, rlw_val o, const char *key)
 {
+    if (rlw_kind(r, o) == RLW_K_ARRAY && !strcmp(key, "length"))
+        return rlw_number(r, rlw_length(r, o));
     if (rlw_kind(r, o) != RLW_K_OBJECT)
         return RLW_UNDEFINED;
     slot *s = &r->s[o];

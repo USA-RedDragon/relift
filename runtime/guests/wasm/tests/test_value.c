@@ -69,6 +69,9 @@ int main(void)
     for (int i = 0; i < 5; i++)
         rlw_push(r, arr, rlw_number(r, i));
     CHECK(rlw_length(r, arr) == 5);
+    rlw_val property = rlw_get(r, arr, "length");
+    CHECK(rlw_num(r, property) == 5);
+    rlw_release(r, property);
     rlw_val e3 = rlw_index(r, arr, 3);
     CHECK(rlw_num(r, e3) == 3);
     rlw_release(r, e3);
