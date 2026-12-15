@@ -29,6 +29,23 @@ fn dol_code_only_referenced_from_a_rel_is_an_entry() {
 }
 const FILE: &[u8] = include_bytes!("../../formats/tests/prog/module.rel");
 #[test]
+fn rel_fp_trap_resumes_at_the_loaded_instruction() {
+    let mut module = FILE.to_vec();
+    // Replace the unrelocated addi with stfd f1, 16(r1). With MSR[FP]
+    // clear, the SRR0 passed to the handler must not be a file offset.
+    module[0x74..0x78].copy_from_slice(&0xd821_0010u32.to_be_bytes());
+    let lifted = lift_rel(&module).expect("lift");
+    let guard = lifted
+        .output
+        .files
+        .iter()
+        .flat_map(|file| file.text.lines())
+        .find(|line| line.contains("rl_ppc_guard_trap(c, mem, 0x800u"))
+        .expect("FP guard");
+    assert!(guard.contains("RL_GC_REL_BASE + UINT64_C(0x74)"), "{guard}");
+}
+
+#[test]
 fn emits_position_independent_module() {
     let m = lift_rel(FILE).expect("lift");
     assert!(m.failures.is_empty(), "{:?}", m.failures);
