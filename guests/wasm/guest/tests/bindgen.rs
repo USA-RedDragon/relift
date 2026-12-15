@@ -611,3 +611,45 @@ int main(void) {
         "wasm-worker-options",
     );
 }
+#[test]
+fn worker_constructor_uses_the_configured_entry_point() {
+    run(
+        r#"(module
+      (import "./t.js" "newWorker" (func (param i32 i32 externref) (result externref)))
+      (memory 1) (data (i32.const 20) "worker.js"))"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        newWorker: function() { return handleError(function (arg0, arg1, arg2) {
+            const ret = new Worker(getStringFromWasm0(arg0, arg1), arg2);
+            return ret;
+        }, arguments); },
+    };
+}"#,
+        r#"
+#include <assert.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+static int boot(rlw_worker *w,const char *url,const char *name,void *data) {
+    assert(!strcmp(name,"guest") && !strcmp(url,"worker.js"));
+    *(int*)data = 1;
+    return 1;
+}
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    int started=0;
+    rlw_bindgen host = {.realm=r,.worker_init=boot,.worker_data=&started};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    uint64_t a[]={20,9,rlw_object(r)}, v;
+    rlw_set(r,a[2],"name",rlw_string(r,"guest",5));
+    assert(!rl_wasm_call(c,mem,0,a,&v) && rlw_instanceof(r,v,"Worker"));
+    rlw_release(r,v);
+    assert(started);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-worker-constructor",
+    );
+}

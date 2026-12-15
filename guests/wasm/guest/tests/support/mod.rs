@@ -178,7 +178,7 @@ pub fn build_with(dir: &Path, built: &Built, extra: &[(&str, &Built)], main: &st
         sources.push(p);
     }
     if built.module_c.contains("#include \"bindgen.h\"") {
-        for src in ["value.c", "bindgen.c", "loop.c"] {
+        for src in ["value.c", "bindgen.c", "loop.c", "worker.c"] {
             sources.push(rt.join("guests/wasm").join(src));
         }
     }

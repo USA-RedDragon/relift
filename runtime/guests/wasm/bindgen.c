@@ -359,3 +359,19 @@ uint64_t rlw_result(rl_ctx *c, uint8_t *mem, rlw_val v, char type)
     rlw_release(r, v);
     return RL_OK;
 }
+rlw_val rlw_spawn(rl_ctx *c, uint8_t *mem, rlw_val options)
+{
+    rlw_bindgen *host = c->host;
+    rlw_realm *r = host->realm;
+    rlw_val url = rlw_span(c,mem,c->fp[0],c->fp[1],1,'s');
+    if (c->trap)
+        return RLW_UNDEFINED;
+    rlw_val name = rlw_get(r,options,"name");
+    const char *text = rlw_str(r,name,NULL);
+    rlw_val obj = rlw_worker_new(r,rlw_str(r,url,NULL),text ? text : "",host->worker_init,host->worker_data);
+    rlw_release(r,name);
+    rlw_release(r,url);
+    if (obj == RLW_UNDEFINED)
+        rlw_unsupported(c,mem,host->active_import);
+    return obj;
+}
