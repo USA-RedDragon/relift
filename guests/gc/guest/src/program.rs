@@ -219,7 +219,7 @@ pub fn uncovered(m: &Module, a: &relift_analyze::Analysis) -> Vec<(u64, u64)> {
 }
 
 /// The C file of the traced regions.
-fn traced_c(code: &BTreeMap<u32, Vec<u8>>) -> String {
+fn traced_c(code: &BTreeMap<u32, Vec<u8>>, prefix: &str) -> String {
     let mut s = String::from("#include \"gcmain.h\"\n");
     for (i, (_, b)) in code.iter().enumerate() {
         s.push_str(&format!("static const uint8_t traced_{i}[] = {{"));
@@ -229,7 +229,7 @@ fn traced_c(code: &BTreeMap<u32, Vec<u8>>) -> String {
         s.push_str("};\n");
     }
     s.push_str(&format!(
-        "const rl_gc_code_region rl_gc_traced[{}] = {{",
+        "const rl_gc_code_region rl_{prefix}_traced[{}] = {{",
         code.len().max(1)
     ));
     for (i, (a, b)) in code.iter().enumerate() {
@@ -239,7 +239,7 @@ fn traced_c(code: &BTreeMap<u32, Vec<u8>>) -> String {
         s.push_str("{0u, 0u, 0}");
     }
     s.push_str(&format!(
-        "}};\nconst uint32_t rl_gc_traced_count = {}u;\n",
+        "}};\nconst uint32_t rl_{prefix}_traced_count = {}u;\n",
         code.len()
     ));
     s
@@ -295,6 +295,22 @@ fn data_pointers(base: u64, image: &[u8], sections: &[Section]) -> Vec<Root> {
 ///
 /// The file is not a DOL.
 pub fn lift(file: &[u8]) -> Result<Lifted, dol::Error> {
+    lift_named(file, "gc", "dol")
+}
+
+/// Lift another DOL-shaped module into the same executable. Give each module
+/// a distinct `id` and output directory. Its exported tables are
+/// `rl_gc_m{id}_unit`, `rl_gc_m{id}_traced` and `rl_gc_m{id}_traced_count`;
+/// functions use `gc_m{id}_` even when guest addresses overlap.
+///
+/// # Errors
+///
+/// The file is not a DOL.
+pub fn lift_module(file: &[u8], id: u32) -> Result<Lifted, dol::Error> {
+    lift_named(file, &format!("gc_m{id}"), &format!("module{id}"))
+}
+
+fn lift_named(file: &[u8], prefix: &str, name: &str) -> Result<Lifted, dol::Error> {
     let m = module(file)?;
     let fe = Gekko::default();
     let (traced, trace_failure) = match crate::trace::trace(file) {
@@ -313,7 +329,7 @@ pub fn lift(file: &[u8]) -> Result<Lifted, dol::Error> {
         .flat_map(|(m, a)| a.functions.values().map(move |f| (*m, f)))
         .map(|(m, f)| relift_emit::Function {
             entry: f.entry,
-            name: format!("gc_{:08x}", f.entry),
+            name: format!("{prefix}_{:08x}", f.entry),
             guest_name: f.name.clone(),
             span: f.span(4),
             insts: f
@@ -340,8 +356,8 @@ pub fn lift(file: &[u8]) -> Result<Lifted, dol::Error> {
     // (physical 0x100 up) come before the DOL (0x80000000 up).
     functions.sort_by_key(|f| f.entry);
     let opts = Options {
-        unit_name: "dol".into(),
-        unit_symbol: UNIT_SYMBOL.into(),
+        unit_name: name.into(),
+        unit_symbol: format!("rl_{prefix}_unit"),
         module_base: m.base,
         io_map: io_map(),
         // rfi returns to SRR0, any instruction (an interrupted one, or a
@@ -354,7 +370,7 @@ pub fn lift(file: &[u8]) -> Result<Lifted, dol::Error> {
     let mut output = relift_emit::emit(&fe, &functions, &[], &opts);
     output.files.push(relift_emit::File {
         name: "traced.c".into(),
-        text: traced_c(&traced),
+        text: traced_c(&traced, prefix),
         fns: Vec::new(),
     });
     Ok(Lifted {

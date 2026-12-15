@@ -344,6 +344,46 @@ fn differences(got: &[String], want: &str) -> Vec<String> {
     d
 }
 
+/// Even modules that reuse guest addresses must link without rewriting C or objects.
+#[test]
+fn two_modules_have_disjoint_link_symbols() {
+    let Some(cc) = relift_build::find_tool("clang") else {
+        eprintln!("skipped: no clang on PATH");
+        return;
+    };
+    let dir = scratch("two-modules");
+    let mut link = relift_proc::command(cc);
+    link.args(["-std=c11", "-D_GNU_SOURCE", "-nostdlib", "-r", "-o"])
+        .arg(dir.join("combined.o"));
+    for inc in [
+        "core/include",
+        "core",
+        "cpus/ppc/include",
+        "cpus/ppc",
+        "guests/gc",
+        "guests/gc/run",
+        "guests/gc/run/include",
+    ] {
+        link.arg("-I").arg(root().join("runtime").join(inc));
+    }
+    let mut dol = UART.to_vec();
+    dol[0x100..0x104].copy_from_slice(&0x4800_0000u32.to_be_bytes()); // b .
+    for id in [1, 2] {
+        let module = relift_gc::program::lift_module(&dol, id).unwrap();
+        assert!(module.functions > 0);
+        let out = dir.join(id.to_string());
+        std::fs::create_dir(&out).unwrap();
+        for file in module.output.files {
+            let path = out.join(&file.name);
+            relift_cache::write_if_changed(&path, file.text.as_bytes()).unwrap();
+            if file.name.ends_with(".c") {
+                link.arg(path);
+            }
+        }
+    }
+    run_ok(&mut link, "linking two GC modules");
+}
+
 /// Enter through the core's lookup so only the emitted bctrl uses the
 /// inline PPC lookup. No GC miss hook: a rebind could hide a bad index.
 #[test]
