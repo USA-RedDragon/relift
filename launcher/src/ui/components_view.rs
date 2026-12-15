@@ -601,7 +601,7 @@ pub(super) fn get(
             ),
         );
         if enabled {
-            response.register(Role::Footer);
+            response.register(Role::Footer(0));
         }
         if enabled && response.clicked() {
             mgr.download_selected();

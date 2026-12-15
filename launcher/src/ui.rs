@@ -166,9 +166,9 @@ fn glyph(p: &egui::Painter, c: egui::Pos2, view: LibraryView) {
         }
     }
 }
-fn button(ui: &mut egui::Ui, r: egui::Rect, label: &str) -> bool {
+fn button(ui: &mut egui::Ui, r: egui::Rect, label: &str, role: Role) -> bool {
     let response = ui
-        .interact(r, ui.make_persistent_id(label), Sense::click())
+        .interact(r, ui.make_persistent_id((role, label)), Sense::click())
         .on_hover_text(label)
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     if response.hovered() || response.has_focus() {
@@ -179,12 +179,6 @@ fn button(ui: &mut egui::Ui, r: egui::Rect, label: &str) -> bool {
             egui::StrokeKind::Outside,
         );
     }
-    let role = match label {
-        "New build" | "App settings" | "Queue" | "Library" | "Close builder" => Role::Header,
-        "Back" if r.center().y < 64. => Role::Header,
-        "List" | "Details" | "Grid" => Role::Button,
-        _ => Role::Footer,
-    };
     response.register(role);
     response.clicked()
 }
@@ -436,7 +430,7 @@ impl Launcher {
                     INK,
                 );
                 let confirming = self.queue_view.confirming() || self.confirming_uninstall();
-                if button(ui, back, "Back")
+                if button(ui, back, "Back", Role::Header)
                     || (ui.is_enabled()
                         && !confirming
                         && !egui::Popup::is_any_open(ctx)
@@ -500,7 +494,7 @@ impl Launcher {
                     bold(14.),
                     MUT,
                 );
-                if button(ui, back, "Library")
+                if button(ui, back, "Library", Role::Header)
                     || (ui.is_enabled()
                         && ctx.input(|i| i.key_pressed(Key::Escape))
                         && !self
@@ -529,6 +523,7 @@ impl Launcher {
                 ui,
                 egui::Rect::from_center_size(at(settings), Vec2::splat(44.)),
                 "App settings",
+                Role::Header,
             ) {
                 self.preferences_open = true;
                 queue.send(QueueEvent::OpenSettings);
@@ -589,7 +584,7 @@ impl Launcher {
                     PAPER,
                 );
             }
-            if button(ui, qr, "Queue") {
+            if button(ui, qr, "Queue", Role::Header) {
                 queue.send(QueueEvent::OpenQueue);
                 self.queue_open = true;
                 self.queue_view.open_tab(components_view::Tab::Queue);
@@ -618,7 +613,7 @@ impl Launcher {
                 }
                 return;
             }
-            if button(ui, nr, "New build") {
+            if button(ui, nr, "New build", Role::Header) {
                 self.source = Some(Default::default());
             }
             let inset = if narrow { 11. } else { 19. };
@@ -679,7 +674,7 @@ impl Launcher {
                         if active { ACCENT } else { INK },
                     );
                 }
-                if button(ui, r, view.label()) {
+                if button(ui, r, view.label(), Role::Button) {
                     self.view = view;
                 }
                 x += w;

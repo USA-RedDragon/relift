@@ -310,7 +310,7 @@ impl Manager {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::downloads::{FileTransport, State};
     use sha2::{Digest, Sha256};
@@ -375,7 +375,7 @@ mod tests {
     }
 
     /// A release folder: an index plus the files it lists, checksums included.
-    fn release(name: &str) -> (PathBuf, String) {
+    pub(crate) fn release(name: &str) -> (PathBuf, String) {
         let rel = dir(&format!("{name}-rel"));
         let mut entries = Vec::new();
         let mut sums = String::new();

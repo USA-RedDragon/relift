@@ -1,0 +1,318 @@
+//! Exercise real egui responses. The queue can finish on cue and never runs a game.
+use super::{inject, Buttons, Family};
+use crate::{
+    BuildQueue, BuildRequest, Entry, Job, JobId, Launcher, LibrarySource, LibraryView, QueueEvent,
+    QueueSink,
+};
+use egui::{Context, FullOutput, RawInput, Rect, Vec2};
+use gilrs::{
+    Button::{self, *},
+    EventType,
+};
+use std::time::Duration;
+
+struct Library;
+impl LibrarySource for Library {
+    fn entries(&self) -> Vec<Entry> {
+        (1..=12)
+            .map(|n| Entry {
+                id: n.to_string(),
+                title: format!("Project {n}"),
+                detail: "Game Boy".to_owned(),
+            })
+            .collect()
+    }
+}
+#[derive(Default)]
+struct Jobs(BuildQueue, Vec<QueueEvent>);
+impl QueueSink for Jobs {
+    fn send(&mut self, event: QueueEvent) {
+        self.1.push(event);
+    }
+    fn submit(&mut self, r: &BuildRequest) -> Result<JobId, String> {
+        let id = self
+            .0
+            .enqueue(&r.title, "", r.commands.last().unwrap(), &[]);
+        assert_eq!(self.0.start_next(), Some(id));
+        Ok(id)
+    }
+    fn job(&self, id: JobId) -> Option<Job> {
+        self.0.job(id).cloned()
+    }
+    fn jobs(&self) -> Vec<Job> {
+        self.0.jobs().to_vec()
+    }
+    fn cancel_job(&mut self, _: JobId) {
+        panic!("Cancel must require confirmation")
+    }
+}
+
+struct Walk {
+    ctx: Context,
+    app: Launcher,
+    pad: Buttons,
+    jobs: Jobs,
+    size: Vec2,
+    frame: FullOutput,
+}
+impl Walk {
+    fn new(width: u16) -> Self {
+        let mut w = Self {
+            ctx: Context::default(),
+            app: Launcher::default(),
+            pad: Buttons::default(),
+            jobs: Jobs::default(),
+            size: Vec2::new(width.into(), if width == 390 { 844. } else { 800. }),
+            frame: Default::default(),
+        };
+        w.draw(Default::default());
+        w
+    }
+    fn draw(&mut self, mut input: RawInput) {
+        input.screen_rect = Some(Rect::from_min_size(Default::default(), self.size));
+        self.frame = self
+            .ctx
+            .run_ui(input, |ui| self.app.show(ui, &Library, &mut self.jobs));
+    }
+    fn press(&mut self, button: Button) {
+        let mut raw = RawInput::default();
+        let code = button.to_nec().unwrap();
+        let key = self
+            .pad
+            .event(EventType::ButtonPressed(button, code), Duration::ZERO)
+            .unwrap();
+        self.pad
+            .event(EventType::ButtonReleased(button, code), Duration::ZERO);
+        inject(&self.ctx, &mut raw, self.pad.family, key);
+        self.draw(raw);
+        self.settle();
+    }
+    fn settle(&mut self) {
+        for _ in 0..3 {
+            self.draw(Default::default());
+        }
+    }
+    fn focus(&self) -> Rect {
+        let id = self.ctx.memory(|m| m.focused()).expect("focused widget");
+        self.ctx
+            .read_response(id)
+            .expect("widget on displayed screen")
+            .rect
+    }
+    fn text(&self, area: Rect) -> String {
+        self.frame
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) if area.contains(t.visual_bounding_rect().center()) => {
+                    Some(t.galley.text())
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join(" | ")
+    }
+    fn check(&self, name: &str, label: &str) {
+        let r = self.focus();
+        let text = self.text(r);
+        assert!(
+            text.contains(label),
+            "{name}: expected {label:?} at {r:?}, found {text:?}; {}",
+            self.text(Rect::EVERYTHING)
+        );
+        assert!(
+            Rect::from_min_size(Default::default(), self.size).contains_rect(r),
+            "{name}: {r:?}"
+        );
+        assert!(self.frame.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Rect(ring) if ring.stroke.width>=3. && ring.stroke.color==crate::ui::ACCENT && ring.rect.contains_rect(r))),"{name}: missing ring");
+        eprintln!("{} {name}: {text} {r:?}", self.size.x);
+    }
+}
+
+#[test]
+fn library_activity_and_preferences() {
+    for width in [1280, 390] {
+        let mut w = Walk::new(width);
+        let (fixture, index) = crate::manager::tests::release("pad-walk");
+        w.app.components = crate::Manager::new(
+            None,
+            Some(&index),
+            std::sync::Arc::new(crate::FileTransport),
+        );
+        std::fs::remove_dir_all(fixture).unwrap();
+        assert!(w.app.components.catalog().is_ok());
+        w.press(DPadRight);
+        w.check("grid", "Project 2");
+        w.press(West);
+        w.check("menu", "Mods");
+        w.press(DPadRight);
+        w.check("menu-next", "Build settings");
+        w.press(East);
+        w.check("return", "Project 2");
+        w.press(DPadUp);
+        w.check("search", "Search library");
+        w.press(South);
+        w.check("keyboard", "A");
+        w.press(East);
+        w.check("search-return", "Search library");
+        w.press(DPadRight);
+        w.press(South);
+        assert_eq!(w.app.view, LibraryView::List);
+        w.press(DPadDown);
+        w.check("list", "Project 1");
+        w.press(DPadDown);
+        w.check("list-next", "Project 2");
+        w.press(South);
+        assert_eq!(w.jobs.1, [QueueEvent::Launch("2".into())]);
+        w.press(DPadUp);
+        w.press(DPadUp);
+        w.press(DPadRight);
+        w.press(DPadRight);
+        w.press(South);
+        assert_eq!(w.app.view, LibraryView::Details);
+        w.press(DPadDown);
+        w.check("details", "Project 1");
+        w.press(DPadDown);
+        w.pad.family = Family::Playstation;
+        w.press(RightTrigger);
+        w.check("queue", "New build");
+        w.press(RightTrigger);
+        w.check("get", "Get components");
+        w.press(DPadDown);
+        w.check("cli", "relift CLI");
+        if width == 390 {
+            w.press(DPadDown);
+            w.check("cli-only", "Install relift CLI only");
+        }
+        w.press(DPadDown);
+        w.check("toggle", if width == 390 { "All" } else { "Game Boy" });
+        w.press(RightTrigger);
+        w.check("installed", "Installed");
+        w.press(DPadDown);
+        w.check("installed-next", "Add more");
+        w.press(LeftTrigger);
+        w.check("previous", "Get components");
+        w.pad.family = Family::Nintendo;
+        w.press(Start);
+        w.check("preferences", "Offline components");
+        w.press(DPadDown);
+        w.check("preferences-next", "Installed components");
+        w.press(DPadDown);
+        w.check("limit", "3");
+        w.press(East);
+        w.check("choices", "1");
+        w.press(DPadDown);
+        w.check("choices-next", "2");
+        w.press(South);
+        w.check("choices-return", "3");
+        w.press(South);
+        w.check("library-return", "Project 2");
+    }
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+#[ignore = "set RELIFT_BINARY and RELIFT_GBC for the real settings and resources probes"]
+fn builder_steps_and_confirmation() {
+    for width in [1280, 390] {
+        let root = tempfile::tempdir().unwrap();
+        let mut w = Walk::new(width);
+        w.app.library_root = Some(root.path().to_owned());
+        w.app.relift = Some(std::env::var_os("RELIFT_BINARY").unwrap().into());
+        w.press(LeftTrigger);
+        w.check("source", "Choose file");
+        w.press(if width == 1280 { DPadRight } else { DPadDown });
+        w.check("source-folder", "Choose folder");
+        w.press(South);
+        w.check("path", "Type a path");
+        w.press(South);
+        w.check("path-keys", "A");
+        w.press(East);
+        w.check("path-return", "Type a path");
+        w.press(East);
+        w.check("source-again", "Choose file");
+        let file = egui::DroppedFile {
+            path: Some(std::env::var_os("RELIFT_GBC").unwrap().into()),
+            ..Default::default()
+        };
+        w.draw(RawInput {
+            dropped_files: vec![file],
+            ..Default::default()
+        });
+        w.settle();
+        w.check("selected", "Change");
+        w.advance("Continue");
+        w.check("settings", "Choose folder");
+        let manifest = std::fs::read_dir(root.path())
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path()
+            .join("relift.toml");
+        let saved = std::fs::read(&manifest).unwrap();
+        crate::fixture_file(
+            &manifest,
+            b"[toolchain]\nninja = \"missing-ninja-fixture\"\n",
+        )
+        .unwrap();
+        w.advance("Continue");
+        w.advance("Continue");
+        w.advance("Continue");
+        w.check("download", "Open download page");
+        crate::fixture_file(&manifest, saved).unwrap();
+        w.advance("Check again");
+        w.press(East);
+        w.press(East);
+        w.check("settings-return", "Choose folder");
+        w.advance("Continue");
+        assert_eq!(
+            crate::ui::navigation::focused_role(&w.ctx),
+            Some(crate::ui::Role::Slider)
+        );
+        w.check("resources", "");
+        w.press(DPadLeft);
+        w.advance("Continue");
+        w.check("review", "Edit");
+        w.advance("Add to queue");
+        w.check("build", "Library");
+        w.seek("Cancel build");
+        w.press(South);
+        w.check("confirm", "Keep building");
+        w.press(DPadRight);
+        w.check("confirm-stop", "Cancel build");
+        w.press(East);
+        assert!(w.app.source.is_some());
+        let id = w.jobs.0.active().unwrap().id();
+        w.jobs.0.complete(id).unwrap();
+        w.settle();
+        w.check("result", "Library");
+        w.press(East);
+        w.check("builder-return", "Project 1");
+    }
+}
+impl Walk {
+    fn seek(&mut self, label: &str) {
+        for _ in 0..32 {
+            if self.text(self.focus()).contains(label) {
+                return;
+            }
+            let id = self.ctx.memory(|m| m.focused());
+            self.press(DPadDown);
+            if self.ctx.memory(|m| m.focused()) == id {
+                break;
+            }
+        }
+        for _ in 0..3 {
+            if self.text(self.focus()).contains(label) {
+                return;
+            }
+            self.press(DPadRight);
+        }
+        self.check("seek", label);
+    }
+    fn advance(&mut self, label: &str) {
+        self.seek(label);
+        self.press(South);
+    }
+}
