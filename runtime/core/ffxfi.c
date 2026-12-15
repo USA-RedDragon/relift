@@ -739,7 +739,10 @@ static bool optical_flow(rl_ffxfi *f, uint64_t cmd, bool reset, bool hdr)
             rl_ffx_clear(&f->vk, cmd, f->images[cleared[i]].image, 0.0f, 0.0f);
         for (uint32_t i = R_OF_INPUT_1; i < R_OF_FLOW_1; i++)
             rl_ffx_clear(&f->vk, cmd, f->images[i].image, 0.0f, 0.0f);
-        f->o.frame_index = 0;
+        /* The SDK suppresses optical flow through index 5 while its history fills. Our reset
+         * dispatch seeds the complete previous luminance pyramid and histogram. Suppress that
+         * dispatch only: the very next pair has two real inputs, even after a hitch. */
+        f->o.frame_index = 5;
     } else {
         f->o.frame_index++;
     }
@@ -786,6 +789,12 @@ static bool optical_flow(rl_ffxfi *f, uint64_t cmd, bool reset, bool hdr)
                      (f->of_size[l - 1][1] + 3) / 4, 1))
                 return false;
         }
+    }
+    /* The seed's comparison against cleared histograms is not a cut. Keep its histogram
+     * but discard that verdict; all subsequent real scene changes still suppress flow. */
+    if (reset) {
+        rl_ffx_clear(&f->vk, cmd, f->images[R_OF_SCD_OUTPUT].image, 0.0f, 0.0f);
+        full_barrier(f, cmd);
     }
     f->of_frame++;
     return true;
