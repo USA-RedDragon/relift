@@ -1025,6 +1025,20 @@ SVC(svc_kernel32_FreeEnvironmentStringsW)
 SVC(svc_kernel32_GetACP) { RET(65001); }
 SVC(svc_kernel32_GetOEMCP) { RET(65001); }
 
+SVC(svc_kernel32_GetSystemDirectoryW)
+{
+    static const char system[] = "C:\\Windows\\System32";
+    if ((uint32_t)A(1) < sizeof system) {
+        RET(sizeof system);
+        return;
+    }
+    uint64_t dst = A(0);
+    CHECK(dst, 2 * sizeof system, 1);
+    for (size_t i = 0; i < sizeof system; ++i)
+        rl_st16(mem, dst + i * 2, system[i]);
+    RET(sizeof system - 1);
+}
+
 static void module_file_name(rl_ctx *c, uint8_t *mem, int wide)
 {
     uint64_t h = A(0), buf = A(1), size = (uint32_t)A(2);
@@ -1790,6 +1804,72 @@ SVC(svc_advapi_RegOpenKeyExW)
         svc_advapi_RegOpenKeyExA(c, mem);
 }
 SVC(svc_advapi_RegCloseKey) { RET(6); }
+/* Win64 guest target: NT 10.0.19045 workstation, no service pack.
+ * Version fields form a tuple (major, minor, SP major, SP minor); build,
+ * platform, suites and product are separate tests. */
+SVC(svc_kernel32_VerSetConditionMask)
+{
+    uint64_t mask = A(0);
+    unsigned types = A(1) & 255;
+    for (unsigned i = 8; i-- > 0;)
+        if (types & (1u << i)) {
+            mask |= (A(2) & 7) << (3 * i);
+            break;
+        }
+    RET(mask);
+}
+static int win_compare(unsigned actual, unsigned expected, unsigned op)
+{
+    switch (op) {
+    case 1: return actual == expected;
+    case 2: return actual > expected;
+    case 3: return actual >= expected;
+    case 4: return actual < expected;
+    case 5: return actual <= expected;
+    case 6: return (actual & expected) == expected;
+    case 7: return !expected || (actual & expected) != 0;
+    default: return 0;
+    }
+}
+SVC(svc_kernel32_VerifyVersionInfoW)
+{
+    uint64_t p = A(0), mask = A(2);
+    uint32_t types = A(1);
+    CHECK(p, 284, 0);
+    RET(0);
+    if (rl_ld32(mem, p) != 284 || !types || types > 255) {
+        set_error(c, mem, 87);
+        return;
+    }
+    const unsigned expected[] = {rl_ld32(mem, p + 8), rl_ld32(mem, p + 4), rl_ld32(mem, p + 12),
+                                 rl_ld32(mem, p + 16), rl_ld16(mem, p + 278), rl_ld16(mem, p + 276),
+                                 rl_ld16(mem, p + 280), mem[p + 282]};
+    static const unsigned target[] = {0, 10, 19045, 2, 0, 0, 0x100, 1};
+    static const unsigned order[] = {1, 0, 5, 4, 2, 3, 6, 7};
+    unsigned tuple = types & 0x33; /* major + minor + service pack fields */
+    int ok = 1, decided = 0;
+    for (unsigned k = 0; k < COUNT(order); ++k) {
+        unsigned i = order[k], op = (mask >> (3 * i)) & 7;
+        if (!(types & (1u << i)))
+            continue;
+        if (!op || (i == 6 ? op < 6 : op > 5)) {
+            set_error(c, mem, 87);
+            return;
+        }
+        if (k < 4) {
+            if (decided)
+                continue;
+            tuple &= ~(1u << i);
+            if (target[i] == expected[i] && tuple)
+                continue;
+            decided = 1;
+        }
+        ok &= win_compare(target[i], expected[i], op);
+    }
+    if (!ok)
+        set_error(c, mem, 1150);
+    RET(ok);
+}
 #include "files.h"
 #include "streams.h"
 #undef A

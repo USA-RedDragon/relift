@@ -600,6 +600,30 @@ __declspec(dllexport) word self(word x)
 /* Path, string, environment and registry helpers of the CRT start-up. */
 __declspec(dllexport) word paths(word x)
 {
+    __declspec(dllimport) word VerSetConditionMask(word, unsigned, unsigned char);
+    __declspec(dllimport) int VerifyVersionInfoW(const void *, unsigned, word);
+    __declspec(dllimport) unsigned GetSystemDirectoryW(unsigned short *, unsigned);
+    static const unsigned short system[] = u"C:\\Windows\\System32";
+    unsigned short dest[64];
+    unsigned length = sizeof system / sizeof system[0];
+    if (GetSystemDirectoryW(0, 0) != length || GetSystemDirectoryW(dest, length - 1) != length ||
+        GetSystemDirectoryW(dest, length) != length - 1)
+        return 55;
+    for (unsigned i = 0; i < length; ++i)
+        if (dest[i] != system[i])
+            return 56;
+    static unsigned version[71] = {284, 6, 3};
+    word cond = VerSetConditionMask(VerSetConditionMask(0, 2, 3), 1, 3);
+    if (cond != 27 || !VerifyVersionInfoW(version, 3, cond))
+        return 51;
+    version[1] = 10;
+    if (VerifyVersionInfoW(version, 3, cond) || GetLastError() != 1150)
+        return 52;
+    version[2] = 0;
+    if (!VerifyVersionInfoW(version, 3, cond) || VerifyVersionInfoW(version, 2, VerSetConditionMask(0, 2, 2)))
+        return 53;
+    if (VerifyVersionInfoW(version, 3, 0) || GetLastError() != 87)
+        return 54;
     char drive[3], dir[64], name[16], ext[8];
     if (_splitpath_s("C:\\relift\\sub\\libxess.dll", drive, 3, dir, 64, name, 16, ext, 8) || strncmp(drive, "C:", 3) ||
         strncmp(dir, "\\relift\\sub\\", 13) || strncmp(name, "libxess", 8) || strncmp(ext, ".dll", 5))
