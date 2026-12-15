@@ -116,14 +116,19 @@ impl Updates {
         self.check.is_some()
     }
     pub fn due(&self) -> bool {
-        self.auto && self.last.is_none_or(|t| t.elapsed() >= PERIOD) && self.can_check()
+        self.auto
+            && self.last.is_none_or(|t| t.elapsed() >= PERIOD)
+            && self.can_check()
+            && !self.pinned()
     }
     pub fn can_check(&self) -> bool {
         self.check.is_none()
-            && !matches!(self.state, Phase::Ready | Phase::Later | Phase::Transfer(_))
+    }
+    fn pinned(&self) -> bool {
+        matches!(self.state, Phase::Ready | Phase::Later | Phase::Transfer(_))
     }
     pub fn check(&mut self) {
-        if !self.can_check() {
+        if !self.can_check() || self.pinned() {
             return;
         }
         self.status = "Checking GitHub Releases…".into();
@@ -205,6 +210,7 @@ impl Updates {
                 .join()
                 .unwrap_or_else(|_| Err("Could not check updates.".into()))
             {
+                Ok(_) if self.pinned() => self.status = "Checked just now".into(),
                 Ok(offer) => self.discovered(offer),
                 Err(e) => self.status = e,
             }
@@ -372,6 +378,11 @@ mod tests {
         }));
         assert!(updates.prompt);
         updates.download(&mut manager).unwrap();
+        assert!(updates.can_check());
+        let pinned = updates.state;
+        updates.check();
+        assert!(!updates.checking());
+        assert_eq!(updates.state, pinned);
         assert_eq!(manager.views().len(), 1);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
         while updates.state != Phase::Ready {
@@ -381,6 +392,10 @@ mod tests {
             std::thread::yield_now();
         }
         assert!(updates.package().is_file());
+        assert!(updates.can_check());
+        updates.check();
+        assert!(!updates.checking());
+        assert_eq!(updates.state, Phase::Ready);
         assert!(!updates.install);
         assert!(!updates.scheduled());
         updates.schedule(true).unwrap();

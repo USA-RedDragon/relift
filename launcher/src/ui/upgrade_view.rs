@@ -86,7 +86,7 @@ impl Launcher {
    ui.horizontal(|ui|{
      ui.label(RichText::new("Updates").font(bold(if phone{19.}else{26.})));
      ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
-      if ui.add_enabled(u.can_check(),egui::Button::new("Check now")).nav().clicked(){u.check();}
+      if ui.add_enabled(u.can_check(),egui::Button::new("Check now")).nav().clicked(){u.check();self.components.refresh();}
      });
    });
    ui.label(RichText::new(format!("{} · Stable releases",u.status)).color(tone_mut()));
