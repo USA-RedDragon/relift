@@ -503,6 +503,8 @@ pub(crate) struct Ctx {
     pub builtins: BTreeMap<u32, u32>,
     /// Bound the software matrix expansion on drivers that inline every call.
     loop_hmma: bool,
+    matrix_bank: Option<u32>,
+    matrix_args: Option<u32>,
     pub colors: BTreeMap<u32, u32>,
     pub globals: Vec<u32>,
     pub caps: BTreeSet<u32>,
@@ -749,6 +751,12 @@ impl Ctx {
         if n == 255 {
             return self.m.c_u32(0);
         }
+        if let Some(bank) = self.matrix_bank {
+            let idx = self.m.c_u32(n.into());
+            let ptr = self.matrix_ptr(bank, idx);
+            let u = self.u32t();
+            return self.m.emit(op::LOAD, u, &[ptr]);
+        }
         let v = Ctx::var_in(&mut self.regs, &mut self.m, n);
         let t = self.u32t();
         if self.simt.is_some() {
@@ -762,6 +770,19 @@ impl Ctx {
 
     pub fn store_reg(&mut self, n: u8, val: u32) {
         if n == 255 || self.collecting() {
+            return;
+        }
+        if let Some(bank) = self.matrix_bank {
+            let idx = self.m.c_u32(n.into());
+            let ptr = self.matrix_ptr(bank, idx);
+            let t = self.u32t();
+            let val = if let Some(g) = self.store_guard {
+                let old = self.m.emit(op::LOAD, t, &[ptr]);
+                self.select(t, g, val, old)
+            } else {
+                val
+            };
+            self.m.emit_void(op::STORE, &[ptr, val]);
             return;
         }
         let v = Ctx::var_in(&mut self.regs, &mut self.m, n);
@@ -1398,6 +1419,14 @@ fn translate_once(p: &Program, o: &Options, split: bool) -> Res<Shader> {
         .nth(15)
         .is_some();
     c.warp_plan(&code);
+    if c.loop_hmma
+        && matches!(c.iface.host.warp, WarpPath::Simt | WarpPath::Shared)
+        && c.stage == Stage::Compute
+        && !c.debug.on
+        && c.trace.spec.is_none()
+    {
+        c.matrix_bank = Some(c.m.id());
+    }
     io::mesh::pack_plan(&mut c, &code.insts, o.mesh_slots)?;
     c.mem_plan(&code.insts);
     let void = c.m.t_void();
@@ -1411,6 +1440,9 @@ fn translate_once(p: &Program, o: &Options, split: bool) -> Res<Shader> {
     c.gs_prologue();
     c.position_defaults();
     c.poscap_defaults();
+    if let Some(bank) = c.matrix_bank {
+        c.clear_matrix_bank(bank);
+    }
     let body = c.m.id();
     c.m.emit_void(op::BRANCH, &[body]);
     if c.iface.host.warp == WarpPath::Simt {
@@ -1457,6 +1489,8 @@ impl Ctx {
             cbuf_block: None,
             builtins: BTreeMap::new(),
             loop_hmma: false,
+            matrix_bank: None,
+            matrix_args: None,
             colors: BTreeMap::new(),
             globals: Vec::new(),
             caps: BTreeSet::from([1]),
@@ -1609,6 +1643,16 @@ fn finish(mut c: Ctx, main: u32, entry: u32, var_at: usize) -> Res<Shader> {
     } else {
         vars.extend(ints.iter().map(|&v| (pu, v, zero)));
         vars.extend(bools.iter().map(|&v| (pb, v, fals)));
+    }
+    if let Some(bank) = c.matrix_bank {
+        let elem = if c.simt.is_some() {
+            c.m.t_array(u, 32)
+        } else {
+            u
+        };
+        let ty = c.m.t_array(elem, 259);
+        let p = c.m.t_ptr(FUNCTION, ty);
+        crate::spirv::inst(&mut decls, op::VARIABLE, &[p, bank, FUNCTION]);
     }
     for &(t, v, _) in &vars {
         crate::spirv::inst(&mut decls, op::VARIABLE, &[t, v, FUNCTION]);

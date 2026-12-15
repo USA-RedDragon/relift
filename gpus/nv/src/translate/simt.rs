@@ -103,10 +103,15 @@ enum Mem {
     Write,
 }
 
+#[test]
+fn hmma_collects_operands_before_replaying_the_warp() {
+    assert!(cross(&Inst::new("HMMA")));
+}
+
 pub(crate) fn cross(i: &Inst) -> bool {
     matches!(
         i.mnemonic,
-        "SHFL" | "VOTE" | "VOTEU" | "REDUX" | "MATCH" | "LDSM"
+        "SHFL" | "VOTE" | "VOTEU" | "REDUX" | "MATCH" | "LDSM" | "HMMA"
     ) || super::mem::lanes::r2ur_votes(i)
 }
 
@@ -624,62 +629,70 @@ impl Emit<'_> {
     /// lane's branch condition to `tail`.
     fn content(&mut self, c: &mut Ctx, blk: &Block, tail: Tail<'_>) -> Res<()> {
         let code = self.code;
-        let mut run: Vec<usize> = Vec::new();
-        let (mut read, mut write) = (false, false);
-        let flush = |c: &mut Ctx, run: &mut Vec<usize>, tail: Tail<'_>| {
-            if run.is_empty() && tail.is_none() {
-                return Ok(());
-            }
-            let ks = std::mem::take(run);
-            let e = c.exec();
-            c.lanes_of(e, |c| {
-                for k in ks {
-                    c.guarded(&code.insts[k], 16 * k as u64)?;
-                }
-                match tail {
-                    Some(t) => t(c),
-                    None => Ok(()),
-                }
-            })
-        };
-        for (k, i) in code.insts.iter().enumerate().take(blk.end).skip(blk.first) {
-            let pc = 16 * k as u64;
-            let kind = if c.warp_idioms.per_lane.contains(&k) {
-                Kind::Lane(Mem::None)
+        super::mma::narrow::run(c, &code.insts, blk.first..blk.end, |c, range| {
+            let tail = if range.end == blk.end && c.matrix_args.is_none() {
+                tail
             } else {
-                kind(i)
+                None
             };
-            match kind {
-                Kind::Lane(m) => {
-                    if m != Mem::None && (write || (m == Mem::Write && read)) {
+            let mut run: Vec<usize> = Vec::new();
+            let (mut read, mut write) = (false, false);
+            let flush = |c: &mut Ctx, run: &mut Vec<usize>, tail: Tail<'_>| {
+                if run.is_empty() && tail.is_none() {
+                    return Ok(());
+                }
+                let ks = std::mem::take(run);
+                let e = c.exec();
+                c.lanes_of(e, |c| {
+                    for k in ks {
+                        c.guarded(&code.insts[k], 16 * k as u64)?;
+                    }
+                    match tail {
+                        Some(t) => t(c),
+                        None => Ok(()),
+                    }
+                })
+            };
+            for k in range {
+                let i = &code.insts[k];
+                let pc = 16 * k as u64;
+                let kind = if c.warp_idioms.per_lane.contains(&k) {
+                    Kind::Lane(Mem::None)
+                } else {
+                    kind(i)
+                };
+                match kind {
+                    Kind::Lane(m) => {
+                        if m != Mem::None && (write || (m == Mem::Write && read)) {
+                            flush(c, &mut run, None)?;
+                            read = false;
+                            write = false;
+                        }
+                        read |= m == Mem::Read;
+                        write |= m == Mem::Write;
+                        run.push(k);
+                    }
+                    k2 => {
                         flush(c, &mut run, None)?;
                         read = false;
                         write = false;
-                    }
-                    read |= m == Mem::Read;
-                    write |= m == Mem::Write;
-                    run.push(k);
-                }
-                k2 => {
-                    flush(c, &mut run, None)?;
-                    read = false;
-                    write = false;
-                    match k2 {
-                        Kind::Once => {
-                            let e = c.exec();
-                            c.first_of(e, |c| c.guarded(i, pc))?;
+                        match k2 {
+                            Kind::Once => {
+                                let e = c.exec();
+                                c.first_of(e, |c| c.guarded(i, pc))?;
+                            }
+                            Kind::Cross { uniform } => c.cross_inst(i, pc, uniform)?,
+                            _ if i.guard.is_some() => {
+                                let e = c.exec();
+                                c.first_of(e, |c| c.guarded(i, pc))?;
+                            }
+                            _ => c.guarded(i, pc)?,
                         }
-                        Kind::Cross { uniform } => c.cross_inst(i, pc, uniform)?,
-                        _ if i.guard.is_some() => {
-                            let e = c.exec();
-                            c.first_of(e, |c| c.guarded(i, pc))?;
-                        }
-                        _ => c.guarded(i, pc)?,
                     }
                 }
             }
-        }
-        flush(c, &mut run, tail)
+            flush(c, &mut run, tail)
+        })
     }
 
     /// Runs each target with its mask (a variable), meeting at `pd`;
