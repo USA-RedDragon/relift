@@ -16,6 +16,9 @@ use crate::queue::{QueueEvent, QueueSink};
 use crate::scan::{self, Library};
 use crate::worker::CliAdapter;
 
+/// Builds that may run at the same time; the rest wait in the queue.
+const CONCURRENT_BUILDS: usize = 2;
+
 pub struct Backend {
     paths: Vec<PathBuf>,
     catalog: Arc<Catalog>,
@@ -34,7 +37,7 @@ impl Backend {
         Self {
             paths,
             catalog,
-            queue: Arc::default(),
+            queue: Arc::new(Mutex::new(BuildQueue::with_limit(CONCURRENT_BUILDS))),
             cli: cli.map(|p| {
                 if p.is_relative() && p.components().count() > 1 {
                     std::path::absolute(&p).unwrap_or(p)
@@ -151,7 +154,7 @@ impl Backend {
         self.cancel
             .store(true, std::sync::atomic::Ordering::Release);
     }
-    /// Runs queued jobs one at a time on a worker thread until none is ready.
+    /// Runs queued jobs on worker threads, up to `CONCURRENT_BUILDS` at once, until none is ready.
     pub fn start_worker(&self) -> Option<std::thread::JoinHandle<()>> {
         let cli = self.cli.clone()?;
         let (q, cancel) = (self.queue.clone(), self.cancel.clone());
@@ -408,6 +411,9 @@ impl QueueSink for Backend {
     fn job(&self, id: crate::JobId) -> Option<crate::Job> {
         self.queue.lock().unwrap().job(id).cloned()
     }
+    fn jobs(&self) -> Vec<crate::Job> {
+        self.queue.lock().unwrap().jobs().to_vec()
+    }
     fn cancel_job(&mut self, id: crate::JobId) {
         let _ = self.queue.lock().unwrap().request_cancel(id);
     }
@@ -628,7 +634,7 @@ mod tests {
         let backend = Backend::new(vec![], Some("/bin/sh".into()));
         let request=crate::BuildRequest {
             title:"test".into(),project:project.clone(),host_dir:Some(host),
-            commands:vec![vec!["-c".into(),r#"printf 'test' > cache/host/check.AppImage; printf 'appimage: %s/cache/host/check.AppImage\n' "$PWD""#.into(),"build".into(),"--target".into(),"host".into()]],
+            targets:String::new(),commands:vec![vec!["-c".into(),r#"printf 'test' > cache/host/check.AppImage; printf 'appimage: %s/cache/host/check.AppImage\n' "$PWD""#.into(),"build".into(),"--target".into(),"host".into()]],
         };
         let id = backend.enqueue("test", "", &["sh".into(), "build".into()]);
         backend.queue.lock().unwrap().job_mut(id).unwrap().request = Some(request);

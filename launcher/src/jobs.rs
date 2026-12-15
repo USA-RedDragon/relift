@@ -25,6 +25,8 @@ pub struct BuildRequest {
     pub project: std::path::PathBuf,
     pub commands: Vec<Vec<String>>,
     pub host_dir: Option<std::path::PathBuf>,
+    /// Human-readable targets, as the review step shows them.
+    pub targets: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
@@ -127,11 +129,21 @@ pub struct BuildQueue {
     next_id: u64,
     jobs: Vec<Job>,
     tools: BTreeSet<String>,
+    /// Builds allowed to run at the same time (at least one).
+    limit: usize,
 }
 
 impl BuildQueue {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A queue that runs up to `limit` builds at once (never fewer than one).
+    pub fn with_limit(limit: usize) -> Self {
+        Self {
+            limit,
+            ..Self::default()
+        }
     }
 
     /// Replace the set of tools currently installed (a waiting job becomes startable when all of its tools are present).
@@ -181,6 +193,12 @@ impl BuildQueue {
             .iter()
             .find(|j| matches!(j.state, JobState::Active | JobState::Cancelling))
     }
+    /// Every running build (including ones being cancelled), in queue order.
+    pub fn active_jobs(&self) -> impl Iterator<Item = &Job> {
+        self.jobs
+            .iter()
+            .filter(|j| matches!(j.state, JobState::Active | JobState::Cancelling))
+    }
     /// Tools a job still needs and that are not available.
     pub fn missing_tools(&self, id: JobId) -> Vec<String> {
         self.job(id)
@@ -194,15 +212,25 @@ impl BuildQueue {
             .unwrap_or_default()
     }
 
-    /// Start the first waiting job whose tools are all present, if no build is active. Jobs
+    /// Start the first waiting job whose tools are all present, if fewer than `limit` builds run. Jobs
     /// missing tools keep their place and wait; later ready jobs may start ahead of them.
     pub fn start_next(&mut self) -> Option<JobId> {
-        if self.active().is_some() {
+        if self.active_jobs().count() >= self.limit.max(1) {
             return None;
         }
+        // Two builds in one project directory would write the same files.
+        let busy: Vec<_> = self
+            .active_jobs()
+            .filter_map(|j| j.request.as_ref().map(|r| r.project.clone()))
+            .collect();
         let tools = &self.tools;
         let j = self.jobs.iter_mut().find(|j| {
-            j.state == JobState::Waiting && j.required_tools.iter().all(|t| tools.contains(t))
+            j.state == JobState::Waiting
+                && j.required_tools.iter().all(|t| tools.contains(t))
+                && !j
+                    .request
+                    .as_ref()
+                    .is_some_and(|r| busy.contains(&r.project))
         })?;
         j.state = JobState::Active;
         Some(j.id)
@@ -371,5 +399,77 @@ mod tests {
         let j = q.job(id).unwrap();
         assert_eq!(j.invocation(), &s(&["relift", "build", "g"])[..]);
         assert_eq!(j.version(), "1.2.3");
+    }
+
+    fn in_project(q: &mut BuildQueue, g: &str, dir: &str) -> JobId {
+        let id = add(q, g, &[]);
+        q.job_mut(id).unwrap().request = Some(BuildRequest {
+            title: g.into(),
+            project: dir.into(),
+            commands: vec![],
+            host_dir: None,
+            targets: String::new(),
+        });
+        id
+    }
+
+    #[test]
+    fn several_builds_run_at_once_up_to_the_limit() {
+        let mut q = BuildQueue::with_limit(2);
+        let (a, b, c) = (
+            add(&mut q, "a", &[]),
+            add(&mut q, "b", &[]),
+            add(&mut q, "c", &[]),
+        );
+        assert_eq!(q.start_next(), Some(a));
+        assert_eq!(q.start_next(), Some(b));
+        assert_eq!(q.start_next(), None);
+        let live: Vec<_> = q.active_jobs().map(|j| j.id()).collect();
+        assert_eq!(live, vec![a, b]);
+        q.complete(a).unwrap();
+        assert_eq!(q.start_next(), Some(c));
+    }
+
+    #[test]
+    fn cancelling_one_build_releases_the_next_only_after_the_stop_is_confirmed() {
+        let mut q = BuildQueue::with_limit(2);
+        let (a, b, c) = (
+            add(&mut q, "a", &[]),
+            add(&mut q, "b", &[]),
+            add(&mut q, "c", &[]),
+        );
+        q.start_next();
+        q.start_next();
+        q.request_cancel(a).unwrap();
+        assert_eq!(
+            q.start_next(),
+            None,
+            "the cancelled build still holds its place"
+        );
+        assert_eq!(q.job(b).unwrap().state(), &JobState::Active);
+        q.acknowledge_cancel(a).unwrap();
+        assert_eq!(q.start_next(), Some(c));
+        assert_eq!(
+            q.job(b).unwrap().state(),
+            &JobState::Active,
+            "b was never touched"
+        );
+    }
+
+    #[test]
+    fn two_builds_in_one_project_never_overlap() {
+        let mut q = BuildQueue::with_limit(3);
+        let a = in_project(&mut q, "a", "/p/one");
+        let b = in_project(&mut q, "b", "/p/one");
+        let c = in_project(&mut q, "c", "/p/two");
+        assert_eq!(q.start_next(), Some(a));
+        assert_eq!(
+            q.start_next(),
+            Some(c),
+            "b waits for its project, c goes ahead"
+        );
+        assert_eq!(q.start_next(), None);
+        q.complete(a).unwrap();
+        assert_eq!(q.start_next(), Some(b));
     }
 }

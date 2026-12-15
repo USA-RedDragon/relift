@@ -19,6 +19,10 @@ pub trait QueueSink {
     fn job(&self, _id: crate::JobId) -> Option<crate::Job> {
         None
     }
+    /// Every build this session knows, oldest first, finished ones included.
+    fn jobs(&self) -> Vec<crate::Job> {
+        Vec::new()
+    }
     fn cancel_job(&mut self, _id: crate::JobId) {}
     fn register_output(&mut self, _path: &std::path::Path) -> Option<(String, Option<String>)> {
         None
