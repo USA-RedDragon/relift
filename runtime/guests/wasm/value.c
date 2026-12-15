@@ -29,6 +29,7 @@ typedef struct slot {
         } str;
         struct {
             prop *p;
+            const char *name;
             uint32_t n, cap;
         } obj;
         struct {
@@ -260,6 +261,18 @@ const char *rlw_str(const rlw_realm *r, rlw_val v, size_t *len)
 }
 
 rlw_val rlw_object(rlw_realm *r) { return alloc(r, RLW_K_OBJECT); }
+
+rlw_val rlw_instance(rlw_realm *r, const char *name)
+{
+    rlw_val o = rlw_object(r);
+    r->s[o].u.obj.name = name;
+    return o;
+}
+
+int rlw_instanceof(const rlw_realm *r, rlw_val obj, const char *name)
+{
+    return rlw_kind(r, obj) == RLW_K_OBJECT && r->s[obj].u.obj.name && !strcmp(r->s[obj].u.obj.name, name);
+}
 
 void rlw_set(rlw_realm *r, rlw_val o, const char *key, rlw_val v)
 {

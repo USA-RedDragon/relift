@@ -228,6 +228,22 @@ static uint64_t optional(rl_ctx *c, uint8_t *mem, rlw_val v)
     return RL_OK;
 }
 
+rlw_val rlw_log(rlw_realm *r, rlw_val value)
+{
+    size_t len;
+    const char *s = rlw_str(r, value, &len);
+    if (s)
+        fwrite(s, 1, len, stderr);
+    else if (rlw_kind(r, value) == RLW_K_NUMBER)
+        fprintf(stderr, "%.17g", rlw_num(r, value));
+    else {
+        static const char *const constants[] = {"undefined", "null", "true", "false"};
+        fputs(value < 4 ? constants[value] : "[object Object]", stderr);
+    }
+    fputc('\n', stderr);
+    return RLW_UNDEFINED;
+}
+
 rlw_val rlw_reflect(rlw_realm *r, rlw_val self, rlw_val key)
 {
     size_t n;

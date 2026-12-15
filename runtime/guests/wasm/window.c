@@ -1,0 +1,198 @@
+#include "window.h"
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    rlw_val target, type, fn;
+} listener;
+
+struct rlw_window {
+    rlw_realm *r;
+    SDL_Window *window;
+    rlw_val global, doc, canvas, store;
+    listener *listeners;
+    size_t count;
+};
+
+static rlw_val text(rlw_realm *r, const char *s) { return rlw_string(r, s, strlen(s)); }
+
+static rlw_val find_element(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)self;
+    rlw_window *w = data;
+    rlw_val id = rlw_get(r, w->canvas, "id");
+    const char *key = n ? rlw_str(r, a[0], NULL) : NULL;
+    const char *name = rlw_str(r, id, NULL);
+    int match = key && name && !strcmp(key, name);
+    rlw_release(r, id);
+    return match ? rlw_retain(r, w->canvas) : RLW_NULL;
+}
+
+static rlw_val storage(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)self;
+    rlw_window *w = data;
+    const char *key = n ? rlw_str(r, a[0], NULL) : NULL;
+    if (!key)
+        return RLW_NULL;
+    if (n == 2) {
+        rlw_set(r, w->store, key, rlw_retain(r, a[1]));
+        return RLW_UNDEFINED;
+    }
+    rlw_val v = rlw_get(r, w->store, key);
+    return v == RLW_UNDEFINED ? RLW_NULL : v;
+}
+
+static rlw_val listen(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n, int add)
+{
+    rlw_window *w = data;
+    const char *type = n >= 2 ? rlw_str(r, a[0], NULL) : NULL;
+    if (!type || rlw_kind(r, a[1]) != RLW_K_FUNCTION)
+        return RLW_UNDEFINED;
+    for (size_t i = 0; i < w->count; i++) {
+        listener l = w->listeners[i];
+        if (self == l.target && a[1] == l.fn && !strcmp(type, rlw_str(r, l.type, NULL))) {
+            if (!add) {
+                rlw_release(r, l.fn);
+                rlw_release(r, l.type);
+                memmove(w->listeners+i, w->listeners+i+1, (--w->count-i)*sizeof(l));
+            }
+            return RLW_UNDEFINED;
+        }
+    }
+    if (add) {
+        listener *list = realloc(w->listeners, (w->count+1)*sizeof *list);
+        if (!list)
+            abort();
+        w->listeners = list;
+        list[w->count++] = (listener){self, rlw_retain(r,a[0]), rlw_retain(r,a[1])};
+    }
+    return RLW_UNDEFINED;
+}
+
+static rlw_val add_listener(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    return listen(r, data, self, a, n, 1);
+}
+
+static rlw_val remove_listener(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    return listen(r, data, self, a, n, 0);
+}
+
+static void size(rlw_window *w, int x, int y)
+{
+    rlw_realm *r = w->r;
+    rlw_set(r, w->canvas, "width", rlw_number(r,x));
+    rlw_set(r, w->canvas, "height", rlw_number(r,y));
+    rlw_set(r, w->canvas, "clientWidth", rlw_number(r,x));
+    rlw_set(r, w->canvas, "clientHeight", rlw_number(r,y));
+    rlw_set(r, w->global, "innerWidth", rlw_number(r,x));
+    rlw_set(r, w->global, "innerHeight", rlw_number(r,y));
+}
+
+rlw_window *rlw_window_new(rlw_realm *r, SDL_Window *window, const char *id, const char *href)
+{
+    int x, y;
+    if (!SDL_GetWindowSize(window, &x, &y))
+        return NULL;
+    rlw_window *w = calloc(1, sizeof *w);
+    if (!w)
+        abort();
+    w->r = r;
+    w->window = window;
+    w->global = rlw_instance(r,"Window");
+    w->doc = rlw_instance(r,"Document");
+    w->canvas = rlw_instance(r,"HTMLCanvasElement");
+    w->store = rlw_object(r);
+    rlw_val targets[] = {w->global, w->doc, w->canvas};
+    for (unsigned i = 0; i < 3; i++) {
+        rlw_set(r, targets[i], "addEventListener", rlw_function(r, add_listener, w));
+        rlw_set(r, targets[i], "removeEventListener", rlw_function(r, remove_listener, w));
+    }
+    rlw_val loc = rlw_instance(r,"Location"), store = rlw_instance(r,"Storage");
+    rlw_set(r, loc, "href", text(r, href));
+    rlw_set(r, w->global, "location", loc);
+    rlw_set(r, store, "getItem", rlw_function(r, storage, w));
+    rlw_set(r, store, "setItem", rlw_function(r, storage, w));
+    rlw_set(r, w->global, "localStorage", store);
+    rlw_set(r, w->global, "document", rlw_retain(r, w->doc));
+    rlw_set(r, w->global, "devicePixelRatio", rlw_number(r,SDL_GetWindowDisplayScale(window)));
+    rlw_set(r, w->doc, "getElementById", rlw_function(r, find_element, w));
+    rlw_set(r, w->doc, "visibilityState", text(r,"visible"));
+    rlw_set(r, w->canvas, "id", text(r,id));
+    rlw_set(r, w->canvas, "style", rlw_object(r));
+    size(w, x, y);
+    return w;
+}
+
+rlw_val rlw_window_global(rlw_window *w) { return rlw_retain(w->r, w->global); }
+rlw_val rlw_window_canvas(rlw_window *w) { return rlw_retain(w->r, w->canvas); }
+
+void rlw_window_free(rlw_window *w)
+{
+    for (size_t i = 0; i < w->count; i++) {
+        rlw_release(w->r, w->listeners[i].fn);
+        rlw_release(w->r, w->listeners[i].type);
+    }
+    free(w->listeners);
+    rlw_release(w->r,w->global);
+    rlw_release(w->r,w->doc);
+    rlw_release(w->r,w->canvas);
+    rlw_release(w->r,w->store);
+    free(w);
+}
+
+void rlw_window_event(rlw_window *w, const SDL_Event *event)
+{
+    SDL_Window *origin = SDL_GetWindowFromEvent(event);
+    if (origin && origin != w->window)
+        return;
+    rlw_realm *r = w->r;
+    const char *type;
+    rlw_val e;
+    switch (event->type) {
+    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+    case SDL_EVENT_MOUSE_BUTTON_UP:
+        type = event->type == SDL_EVENT_MOUSE_BUTTON_DOWN ? "pointerdown" : "pointerup";
+        e = rlw_instance(r,"PointerEvent");
+        rlw_set(r,e,"clientX",rlw_number(r,event->button.x));
+        rlw_set(r,e,"clientY",rlw_number(r,event->button.y));
+        rlw_set(r,e,"button",rlw_number(r,event->button.button-1));
+        rlw_set(r,e,"pointerType",text(r,"mouse"));
+        break;
+    case SDL_EVENT_KEY_DOWN:
+    case SDL_EVENT_KEY_UP:
+        type = event->type == SDL_EVENT_KEY_DOWN ? "keydown" : "keyup";
+        e = rlw_instance(r,"KeyboardEvent");
+        rlw_set(r,e,"key",text(r,SDL_GetKeyName(event->key.key)));
+        rlw_set(r,e,"repeat",rlw_bool(event->key.repeat));
+        break;
+    case SDL_EVENT_WINDOW_RESIZED:
+        type = "resize";
+        size(w,event->window.data1,event->window.data2);
+        e = rlw_instance(r,"Event");
+        break;
+    default: return;
+    }
+    rlw_set(r,e,"type",text(r,type));
+    rlw_set(r,e,"target",rlw_retain(r,w->canvas));
+    listener *snapshot = malloc(w->count*sizeof *snapshot);
+    if (!snapshot && w->count)
+        abort();
+    size_t n = 0;
+    for (size_t i = 0; i < w->count; i++) {
+        listener l = w->listeners[i];
+        if (!strcmp(type,rlw_str(r,l.type,NULL))) {
+            rlw_retain(r,l.fn);
+            snapshot[n++] = l;
+        }
+    }
+    for (size_t i = 0; i < n; i++) {
+        rlw_release(r,rlw_call(r,snapshot[i].fn,snapshot[i].target,&e,1));
+        rlw_release(r,snapshot[i].fn);
+    }
+    free(snapshot);
+    rlw_release(r,e);
+    rlw_run_microtasks(r);
+}

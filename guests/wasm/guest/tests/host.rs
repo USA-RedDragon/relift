@@ -29,6 +29,9 @@ fn run(test: &str, sources: &[&str]) {
     for s in sources {
         cmd.arg(rt.join(s));
     }
+    if test == "window" {
+        cmd.arg("-lSDL3");
+    }
     cmd.args(["-lm", "-lpthread", "-o"]).arg(&exe);
     let out = cmd.output().expect("clang runs");
     assert!(
@@ -54,4 +57,15 @@ fn values_objects_functions_and_promises() {
 #[test]
 fn the_event_loop_runs_timers_frames_and_messages() {
     run("loop", &["loop.c", "value.c"]);
+}
+#[test]
+fn sdl_canvas_and_input() {
+    if !relift_proc::command("pkg-config")
+        .args(["--exists", "sdl3"])
+        .status()
+        .is_ok_and(|s| s.success())
+    {
+        return;
+    }
+    run("window", &["window.c", "value.c"]);
 }
