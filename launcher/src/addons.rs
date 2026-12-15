@@ -13,6 +13,7 @@ pub(crate) struct Addon {
     pub files: Vec<PathBuf>,
     pub mode: Option<&'static str>,
     pub project: Option<PathBuf>,
+    pub mods: Option<String>,
 }
 
 fn native(path: &Path) -> bool {
@@ -46,43 +47,54 @@ fn native(path: &Path) -> bool {
 
 pub(crate) fn scan(folder: &Path) -> io::Result<Vec<Addon>> {
     let mut rows = BTreeMap::new();
-    let mut dirs = vec![(folder.to_owned(), None)];
+
+    let mut projects = vec![folder.to_owned()];
     for entry in fs::read_dir(folder)? {
-        let e = entry?;
-        if e.file_type()?.is_dir() && e.path().join("relift.toml").is_file() {
-            if let Ok(info) = crate::inspect_source(&e.path()) {
-                if info.detected == Some("library") {
-                    if let Some(ns) = info.title().filter(|ns| valid_name(ns)) {
-                        let dir = e.path().join("build/library").join(&ns);
-                        if dir.is_dir() {
-                            dirs.push((dir, Some(e.path())));
-                        } else {
-                            rows.insert(
-                                e.path().display().to_string(),
-                                Addon {
-                                    name: ns,
-                                    status: "Library project · Not built".into(),
-                                    files: vec![],
-                                    mode: None,
-                                    project: Some(e.path()),
-                                },
-                            );
-                        }
-                    }
+        let entry = entry?;
+        if entry.file_type()?.is_dir() && entry.path().join("relift.toml").is_file() {
+            projects.push(entry.path());
+        }
+    }
+    let mut root_project = false;
+    for path in projects {
+        let Ok(lib) = Project::open(&path) else {
+            continue;
+        };
+        root_project |= path == folder;
+        let output = lib.output();
+        let key = path.display().to_string();
+        let mods = lib
+            .mods
+            .iter()
+            .filter_map(|m| m.file_name())
+            .map(|m| m.to_string_lossy())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut row = Addon {
+            name: lib.namespace,
+            status: "Library project · Not built".into(),
+            files: vec![],
+            mode: None,
+            project: Some(path),
+            mods: Some(if mods.is_empty() { "None".into() } else { mods }),
+        };
+        if output.is_dir() {
+            for entry in fs::read_dir(&output)? {
+                let entry = entry?;
+                if entry.file_type()?.is_file() && crate::scan::is_library(&entry.path()) {
+                    row.files.push(entry.path());
                 }
             }
         }
+        rows.insert(key, row);
     }
-    for (dir, project) in dirs {
-        let project = project.or_else(|| {
-            let p = dir.parent()?.parent()?;
-            (p.ends_with("build")
-                && dir.parent()?.ends_with("library")
-                && dir.join("abi.json").is_file())
-            .then(|| p.parent().map(Path::to_owned))
-            .flatten()
-        });
-        for entry in fs::read_dir(dir)? {
+    if !root_project {
+        let project = folder
+            .ancestors()
+            .nth(3)
+            .and_then(|p| Project::open(p).ok())
+            .filter(|p| p.output() == folder);
+        for entry in fs::read_dir(folder)? {
             let e = entry?;
             let path = e.path();
             if !crate::scan::is_library(&path) || !e.file_type()?.is_file() {
@@ -106,7 +118,8 @@ pub(crate) fn scan(folder: &Path) -> io::Result<Vec<Addon>> {
                 mode,
                 files: vec![],
                 status: String::new(),
-                project: project.clone(),
+                project: project.as_ref().map(|p| p.path.clone()),
+                mods: None,
             });
             row.files.push(path);
         }
