@@ -122,6 +122,8 @@ fn a_corrupted_signed_return_address_crashes() {
 fn the_program_binaries_are_what_their_source_builds_to() {
     match tiny::pac_matches_source() {
         Some(same) => assert!(same, "run `sh relift/tests/tiny/pac.sh`"),
-        None => relift_build::skip_test("no clang, ld.lld or llvm-objcopy on PATH"),
+        None => relift_build::skip_test(
+            "no ld.lld, or no folder on PATH with both clang and llvm-objcopy (an LLVM toolchain)",
+        ),
     }
 }

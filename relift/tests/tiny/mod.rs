@@ -490,18 +490,30 @@ pub fn dump_pac(root: &Path, leaf: bool, corrupt: bool, syscalls: &[u32]) -> Pat
     )
 }
 
+/// The bin folder of the first LLVM toolchain on PATH: the first folder
+/// holding both clang and llvm-objcopy. The first clang alone may be another
+/// vendor's (Apple's on a Mac, ahead of Homebrew's LLVM), which compiles the
+/// same source to other bytes.
+fn llvm_bin() -> Option<PathBuf> {
+    let exe = std::env::consts::EXE_SUFFIX;
+    std::env::split_paths(&std::env::var_os("PATH")?).find(|d| {
+        d.join(format!("clang{exe}")).is_file() && d.join(format!("llvm-objcopy{exe}")).is_file()
+    })
+}
+
 /// Whether `pac.bin` and `pac_leaf.bin` are what `pac.sh` builds from
-/// `pac.c`; `None` without clang, ld.lld or llvm-objcopy.
+/// `pac.c` with the LLVM toolchain of [`llvm_bin`]; `None` without one, or
+/// without ld.lld.
 pub fn pac_matches_source() -> Option<bool> {
-    for tool in ["clang", "ld.lld", "llvm-objcopy"] {
-        relift_build::find_tool(tool)?;
-    }
+    relift_build::find_tool("ld.lld")?;
+    let bin = llvm_bin()?;
     let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/tiny");
     let out = scratch("pac-source");
     let ok = relift_proc::command("sh")
         .arg(here.join("pac.sh"))
         .arg(&out)
         .env("TMPDIR", &out)
+        .env("LLVM_BIN", &bin)
         .status()
         .ok()?
         .success();
