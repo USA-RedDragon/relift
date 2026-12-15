@@ -318,6 +318,10 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
         && ty.params == [ValType::I32, ValType::I32]
     {
         "rlw_spawn(c,mem,RLW_UNDEFINED)".into()
+    } else if expr == "Object.is(arg0, arg1)"
+        && ty.params == [ValType::ExternRef, ValType::ExternRef]
+    {
+        "rlw_bool(rlw_same_value(r,c->fp[0],c->fp[1]))".into()
     } else if expr == "Math.random()" {
         "rlw_random(r)".into()
     } else if expr == "Reflect.set(arg0, arg1, arg2)" {
