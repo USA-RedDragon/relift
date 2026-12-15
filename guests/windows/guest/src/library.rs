@@ -116,6 +116,8 @@ pub const SERVICES: &[&str] = &[
     "kernel32!GetSystemTimeAsFileTime",
     "kernel32!FileTimeToSystemTime",
     "kernel32!lstrcmpA",
+    "kernel32!GetFullPathNameW",
+    "shell32!SHGetFolderPathW",
     "kernel32!IsProcessorFeaturePresent",
     "kernel32!DisableThreadLibraryCalls",
     "kernel32!LoadLibraryA",
@@ -236,6 +238,8 @@ pub fn service_key(dll: &str, symbol: &str) -> Option<String> {
             "ucrtbase.dll" | "msvcrt.dll" | "vcruntime140.dll" | "vcruntime140_1.dll"
         ) {
         "crt"
+    } else if dll == "shell32.dll" {
+        "shell32"
     } else if dll == "crypt32.dll" {
         "crypt32"
     } else if dll == "wintrust.dll" {

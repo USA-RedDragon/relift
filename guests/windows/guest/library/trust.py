@@ -50,9 +50,16 @@ __declspec(dllimport) void *LoadLibraryW(const unsigned short *);
 __declspec(dllimport) void *GetProcAddress(void *,const char *);
 __declspec(dllimport) int lstrcmpA(const char *,const char *);
 __declspec(dllimport) int FileTimeToSystemTime(void *,unsigned short *);
+__declspec(dllimport) unsigned GetFullPathNameW(const unsigned short *,unsigned,unsigned short *,unsigned short **);
 int start(void){return 1;}
 typedef unsigned long long word;
 __declspec(dllexport) unsigned query(void){
+    static unsigned short buffer[260]; unsigned short *part=0;
+    if(GetFullPathNameW(L"C:/one/../test.dll",0,0,0)!=12 ||
+       GetFullPathNameW(L"C:/one/../test.dll",260,buffer,&part)!=11 || part!=buffer+3 || *part!='t') return 12;
+    void *shell=LoadLibraryW(L"Shell32.dll");
+    int (*folder)(void *,int,void *,unsigned,unsigned short *)=GetProcAddress(shell,"SHGetFolderPathW");
+    if(!folder || folder(0,0x24,0,0,buffer) || buffer[3]!='W' || !folder(0,0xff,0,0,buffer)) return 13;
     void *dll=LoadLibraryW(L"crypt32.dll");
     if (!dll) return 1;
     int (*query)(unsigned,const void *,unsigned,unsigned,unsigned,unsigned *,unsigned *,unsigned *,word *,word *,void *)=GetProcAddress(dll,"CryptQueryObject");
