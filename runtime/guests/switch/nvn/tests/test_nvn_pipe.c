@@ -1089,6 +1089,103 @@ TEST(nvn_pipe_padded_and_exact_links_write_identical_pixels)
         VK(vkDestroyShaderModule)(g.dev, vs[i], NULL);
 }
 
+static void pipe_image(vimg *a, unsigned w)
+{
+    VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+                            .imageType = VK_IMAGE_TYPE_2D,
+                            .format = a->format,
+                            .extent = {w, w, 1},
+                            .mipLevels = 1,
+                            .arrayLayers = 1,
+                            .samples = VK_SAMPLE_COUNT_1_BIT,
+                            .usage = a->usage};
+    CHECK(!VK(vkCreateImage)(g.dev, &ci, NULL, &a->image));
+    VkMemoryRequirements req;
+    VK(vkGetImageMemoryRequirements)(g.dev, a->image, &req);
+    VkMemoryAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+                               .allocationSize = req.size,
+                               .memoryTypeIndex = (uint32_t)nvn_vk_mem_type(req.memoryTypeBits, 0)};
+    CHECK(!VK(vkAllocateMemory)(g.dev, &ai, NULL, &a->memory));
+    CHECK(!VK(vkBindImageMemory)(g.dev, a->image, a->memory, 0));
+    VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+                                .image = a->image,
+                                .viewType = VK_IMAGE_VIEW_TYPE_2D,
+                                .format = a->format,
+                                .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+    CHECK(!VK(vkCreateImageView)(g.dev, &vi, NULL, &a->view));
+    VkImageMemoryBarrier ib = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+                               .image = a->image,
+                               .newLayout = VK_IMAGE_LAYOUT_GENERAL,
+                               .subresourceRange = vi.subresourceRange,
+                               .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                               .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                               .dstAccessMask = VK_ACCESS_MEMORY_WRITE_BIT};
+    VK(vkCmdPipelineBarrier)(g.cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, NULL, 0,
+                             NULL, 1, &ib);
+}
+
+/* A vertex program with no camera bank. A one-pixel strip starts at x=3.25, so the second phase crosses
+ * the sample at 3.5 and lights column 4 instead of 3. No phase should move a UI draw. */
+TEST(nvn_pipe_jitter_moves_a_one_pixel_line_without_a_camera_bank)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    CHECK(nvn_draw_layouts());
+    static nvn_gfx st;
+    replay r = { .st = &st };
+    CHECK(nvn_vk_begin(&r));
+    vimg *a = calloc(1, sizeof *a);
+    CHECK(a);
+    a->d.width = a->d.height = 8;
+    a->d.target = a->d.samples = 1;
+    a->format = VK_FORMAT_R8G8B8A8_UNORM;
+    a->usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    pipe_image(a, 8);
+    staging s;
+    CHECK(nvn_vk_staging_new(&s, 256));
+    st.ncolor = 1;
+    st.color[0] = (rt){ .v = a, .view = a->view };
+    VkShaderModule vs = make_module(rate_vert, sizeof rate_vert), fs = make_module(rate_frag, sizeof rate_frag);
+    CHECK(vs && fs);
+    nvn_pipe_key k;
+    make_key(&k, vs, fs, a->format, 16);
+    k.nattr = k.nbind = 0;
+    k.sample_mask = 1;
+    VkPipeline pp = nvn_pipe_graphics(&k);
+    CHECK(pp);
+    VkRect2D area;
+    CHECK(nvn_vk_begin_rendering(&r, &area));
+    VkClearAttachment clear = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT };
+    VkClearRect rect = { .rect = area, .layerCount = 1 };
+    VK(vkCmdClearAttachments)(g.cb, 1, &clear, 1, &rect);
+    nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, pp);
+    nvn_pipe_set_dynamic(g.cb, &k);
+    VK(vkCmdSetScissor)(g.cb, 0, 1, &area);
+    VK(vkCmdSetLineWidth)(g.cb, 1);
+    VK(vkCmdSetDepthBias)(g.cb, 0, 0, 0);
+    VK(vkCmdSetBlendConstants)(g.cb, st.blend_color);
+    for (unsigned row = 0; row < 3; row++) {
+        VkViewport vp = { 3.25f, (float)row, 1, 1, 0, 1 };
+        const float px[2] = { row ? 0.375f : 0, 0 };
+        nvn_motion_shift_viewports(&vp, 1, px, row != 2);
+        VK(vkCmdSetViewport)(g.cb, 0, 1, &vp);
+        VK(vkCmdDraw)(g.cb, 3, 1, 0, 0);
+    }
+    nvn_vk_end_rendering();
+    nvn_vk_barrier(g.cb);
+    VkBufferImageCopy reg = { .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .imageExtent = { 8, 8, 1 } };
+    VK(vkCmdCopyImageToBuffer)(g.cb, a->image, VK_IMAGE_LAYOUT_GENERAL, s.buf, 1, &reg);
+    CHECK(nvn_vk_flush(&r));
+    for (unsigned row = 0; row < 3; row++)
+        for (unsigned x = 0; x < 8; x++)
+            CHECK_EQ(s.map[4 * (row * 8 + x) + 3], x == (row == 1 ? 4u : 3u) ? 255u : 0u);
+    VK(vkDestroyShaderModule)(g.dev, vs, NULL);
+    VK(vkDestroyShaderModule)(g.dev, fs, NULL);
+    nvn_vk_staging_free(&s);
+    nvn_vk_image_drop(a);
+}
+
 /** @brief Hardware A/B: run this test in two fresh processes with RL_VRS_TEST=nv and RL_VRS_TEST=khr.
  * Compare nv.bin and khr.bin (64x64 RGBA8 followed by the uint64_t fragment invocation count) in a private
  * working directory. Opt-in because both extensions, all seven tile rates and pipeline statistics are not portable.
