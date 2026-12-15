@@ -36,6 +36,9 @@ EXPORTS
     GetProcessHeap
     HeapAlloc
     HeapFree
+    GetSystemDirectoryW
+    VerSetConditionMask
+    VerifyVersionInfoW
     GetLastError
     SetLastError
     GetCurrentThreadId
