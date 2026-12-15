@@ -434,7 +434,7 @@ static void kept_release(uint64_t memory, uint64_t size, bool keep_exact, bool k
         for (uint32_t i = 0; i < n; i++) {
             pools_remove(gone[i].gpu, gone_size[i], gone[i].buf);
             if (gone_mirror[i])
-                nvn_mirror_free(&gone[i]);
+                nvn_mirror_free_late(&gone[i]);
             else if (gone[i].placed)
                 nvn_vk_unimport_keep(&gone[i], keep_bytes);
             else

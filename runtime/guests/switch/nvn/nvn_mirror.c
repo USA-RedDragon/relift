@@ -732,7 +732,7 @@ static void untrack(mirror *m)
             nvn_track_shadow_set(mi.v[k]->guest, mi.v[k]->size, &mi.v[k]->sh);
 }
 
-void nvn_mirror_free(nvn_import *im)
+static void mirror_free(nvn_import *im, bool late)
 {
     pthread_once(&mi_once, mi_init);
     pthread_mutex_lock(&mi.lock);
@@ -772,11 +772,22 @@ void nvn_mirror_free(nvn_import *im)
             marks |= mi.v[k]->marks;
         __atomic_store_n(&mi.marks, marks, __ATOMIC_RELEASE);
         untrack(m);
+        /* Device idle covers submitted work, not a fill or upload in the open batch. A kept mirror loses its
+         * guest tracking now, but its buffer and allocation follow the same retirement rule as a kept import. */
+        if (late) {
+            nvn_vk_unimport_late(im);
+            m->buf = NULL;
+            m->mem = NULL;
+        }
         mirror_destroy(m);
     }
     pthread_mutex_unlock(&mi.lock);
     memset(im, 0, sizeof *im);
 }
+
+void nvn_mirror_free(nvn_import *im) { mirror_free(im, false); }
+
+void nvn_mirror_free_late(nvn_import *im) { mirror_free(im, true); }
 
 bool nvn_mirror_buffer(const void *buf)
 {
