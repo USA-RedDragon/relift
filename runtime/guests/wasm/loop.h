@@ -2,7 +2,7 @@
  * @file loop.h
  * @brief A realm's event loop, as a browser runs one per window or worker: timers (setTimeout), animation frames
  * (requestAnimationFrame, run when the host presents), messages posted from other threads (postMessage), and the
- * microtasks after every task. One thread runs a loop; rlw_loop_post is the only call another thread may make.
+ * microtasks after every task. One thread runs a loop; only rlw_loop_post and rlw_loop_signal may cross threads.
  */
 #ifndef RELIFT_WASM_LOOP_H
 #define RELIFT_WASM_LOOP_H
@@ -10,6 +10,10 @@
 #include "value.h"
 
 typedef struct rlw_loop rlw_loop;
+typedef struct rlw_ticket rlw_ticket;
+rlw_ticket *rlw_loop_defer(rlw_loop *l, rlw_val fn);
+void rlw_loop_cancel(rlw_ticket *ticket);
+void rlw_loop_signal(void *ticket);
 
 /** @brief A loop for realm r; now gives milliseconds on a monotonic clock (NULL: the host's). */
 rlw_loop *rlw_loop_new(rlw_realm *r, uint64_t (*now)(void *user), void *user);

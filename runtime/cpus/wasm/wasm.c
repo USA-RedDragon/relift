@@ -233,6 +233,9 @@ typedef struct waiter {
     uint64_t addr;
     pthread_cond_t cond;
     int woken;
+    void (*wake)(void *);
+    void *user;
+    unsigned bucket;
 } waiter;
 
 static struct {
@@ -290,6 +293,46 @@ uint32_t rl_wasm_wait(rl_ctx *c, uint8_t *mem, uint64_t a, uint64_t expected, ui
     return w.woken ? 0 : 2;
 }
 
+rl_wasm_waiter *rl_wasm_wait_async(uint8_t *mem, uint64_t a, uint32_t expected, void (*wake)(void *), void *user)
+{
+    pthread_once(&g_wait_once, wait_init);
+    unsigned b = bucket(mem, a);
+    waiter *w = calloc(1,sizeof *w);
+    if (!w)
+        abort();
+    w->addr = (uint64_t)(uintptr_t)(mem+a);
+    w->bucket = b;
+    w->wake = wake;
+    w->user = user;
+    pthread_mutex_lock(&g_wait[b].lock);
+    if (rl_ldar(mem,a,4) != expected) {
+        pthread_mutex_unlock(&g_wait[b].lock);
+        free(w);
+        return NULL;
+    }
+    w->next = g_wait[b].head;
+    g_wait[b].head = w;
+    pthread_mutex_unlock(&g_wait[b].lock);
+    return w;
+}
+
+void rl_wasm_wait_cancel(rl_wasm_waiter *w)
+{
+    if (!w)
+        return;
+    unsigned b = w->bucket;
+    pthread_mutex_lock(&g_wait[b].lock);
+    if (!w->woken) {
+        for (waiter **p = &g_wait[b].head; *p; p = &(*p)->next)
+            if (*p == w) {
+                *p = w->next;
+                break;
+            }
+    }
+    pthread_mutex_unlock(&g_wait[b].lock);
+    free(w);
+}
+
 uint32_t rl_wasm_notify(rl_ctx *c, uint8_t *mem, uint64_t a, uint32_t count)
 {
     (void)c;
@@ -303,7 +346,10 @@ uint32_t rl_wasm_notify(rl_ctx *c, uint8_t *mem, uint64_t a, uint32_t count)
         if (w->addr == key) {
             *p = w->next;
             w->woken = 1;
-            pthread_cond_signal(&w->cond);
+            if (w->wake)
+                w->wake(w->user);
+            else
+                pthread_cond_signal(&w->cond);
             n++;
         } else {
             p = &w->next;

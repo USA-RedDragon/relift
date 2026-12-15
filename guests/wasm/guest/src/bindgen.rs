@@ -131,6 +131,9 @@ fn arg(s: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<String> {
     {
         let (p, n) = a.strip_suffix(')')?.split_once(", ")?;
         let (p, n) = (index(p, ty)?, index(n, ty)?);
+        if k == "ArrayJsValueView" && ty.params[p] == ValType::I32 && ty.params[n] == ValType::I32 {
+            return Some(format!("rlw_extern_array(c,mem,c->fp[{p}],c->fp[{n}])"));
+        }
         let (kind, width) = match k {
             "String" => ('s', 1),
             "ArrayU8" => ('u', 1),
@@ -349,6 +352,12 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
         && ty.params == [ValType::ExternRef, ValType::ExternRef]
     {
         "rlw_datetime(r,c->fp[1])".into()
+    } else if expr == "Atomics.waitAsync" {
+        "rlw_wait_function(c)".into()
+    } else if expr == "Atomics.waitAsync(arg0, arg1 >>> 0, arg2)"
+        && ty.params == [ValType::ExternRef, ValType::I32, ValType::I32]
+    {
+        "rlw_wait_async(c,c->fp[0],c->fp[1],c->fp[2])".into()
     } else if expr == "Date.now()" {
         "rlw_number(r,rlw_now())".into()
     } else if expr == "new Date()" {
