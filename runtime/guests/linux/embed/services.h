@@ -5,25 +5,43 @@
 #include "locale.h"
 #include <stdio.h>
 
-/* The only loader-visible object is the embedded ELF. A gate or a return
- * cookie belongs to the host, so it has no guest Dl_info. */
+/* External callers enter through a synthetic return address. Name that
+ * caller in the same virtual directory without exposing host addresses. */
 static void sysv_dladdr(rl_ctx *c, uint8_t *mem)
 {
     uint64_t addr = c->r[7], out = c->r[6];
     embed_image *im = c->thread->image;
     c->r[0] = 0;
+    if (addr == COOKIE) {
+        if (!embed_access(c, out, 32, 1, 1))
+            return;
+        static const char caller[] = "./relift";
+        if (!im->caller_name) {
+            im->caller_name = heap_alloc(im, sizeof caller);
+            if (!im->caller_name) {
+                embed_fault(c, RESOURCE);
+                return;
+            }
+            memcpy(mem + im->caller_name, caller, sizeof caller);
+        }
+        memset(mem + out, 0, 32);
+        rl_st64(mem, out, im->caller_name);
+        c->r[0] = 1;
+        return;
+    }
     for (size_t i = 0; i < im->count; ++i) {
         if (addr < ELF_BASE || addr < im->regions[i].lo || addr >= im->regions[i].hi)
             continue;
         if (!embed_access(c, out, 32, 1, 1))
             return;
         if (!im->module_name) {
-            im->module_name = heap_alloc(im, sizeof module_file);
+            im->module_name = heap_alloc(im, sizeof module_file + 2);
             if (!im->module_name) {
                 embed_fault(c, RESOURCE);
                 return;
             }
-            memcpy(mem + im->module_name, module_file, sizeof module_file);
+            memcpy(mem + im->module_name, "./", 2);
+            memcpy(mem + im->module_name + 2, module_file, sizeof module_file);
         }
         rl_st64(mem, out, im->module_name);
         rl_st64(mem, out + 8, ELF_BASE);
