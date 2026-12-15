@@ -1,5 +1,18 @@
 LIBRARY msvcp140.dll
 EXPORTS
+    "??0task_continuation_context@Concurrency@@AEAA@XZ"
+    "?GetCurrentThreadId@platform@details@Concurrency@@YAJXZ"
+    "?_CallInContext@_ContextCallback@details@Concurrency@@QEBAXV?$function@$$A6AXXZ@std@@_N@Z"
+    "?_Capture@_ContextCallback@details@Concurrency@@AEAAXXZ"
+    "?_LogCancelTask@_TaskEventLogger@details@Concurrency@@QEAAXXZ"
+    "?_LogScheduleTask@_TaskEventLogger@details@Concurrency@@QEAAX_N@Z"
+    "?_LogTaskCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ"
+    "?_LogTaskExecutionCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ"
+    "?_LogWorkItemCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ"
+    "?_LogWorkItemStarted@_TaskEventLogger@details@Concurrency@@QEAAXXZ"
+    "?_Release_chore@details@Concurrency@@YAXPEAU_Threadpool_chore@12@@Z"
+    "?_Reset@_ContextCallback@details@Concurrency@@AEAAXXZ"
+    "?_Schedule_chore@details@Concurrency@@YAHPEAU_Threadpool_chore@12@@Z"
     _Cnd_init_in_situ
     _Cnd_destroy_in_situ
     _Cnd_broadcast
