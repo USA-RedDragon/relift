@@ -1722,8 +1722,9 @@ fn core_reaches_no_cpu_and_no_guest() {
     );
     let from_binary = ws.closure(ws.id_of("relift"));
     assert!(
-        !from_binary.contains_key(ws.id_of("relift-testguest")),
-        "the synthetic guest belongs only in its own test harness"
+        !ws.linked(ws.id_of("relift"))
+            .contains(ws.id_of("relift-testguest")),
+        "the synthetic guest belongs only in tests, not the CLI or its build dependencies"
     );
     for (id, m) in needles
         .iter()
