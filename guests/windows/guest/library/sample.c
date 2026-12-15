@@ -16,6 +16,13 @@ __declspec(dllexport) word mix(word a, double b, word c, float d, word e)
     return *relocated + a + (x.u >> 52) + 3 * c + (y.u >> 23) + 7 * e;
 }
 __declspec(dllexport) word peek(word a) { return *(volatile word *)a; }
+__declspec(dllexport) word wide(word a, word b, word c, word d, word e, word f,
+                                word g, word h, word i, double j, float k, word l)
+{
+    union { double f; word u; } x = { j };
+    union { float f; unsigned u; } y = { k };
+    return a + e + h + 3 * i + (x.u >> 52) + (y.u >> 23) + 7 * l;
+}
 int _fltused;
 __declspec(dllimport) word observe(word *, word, word, word, word);
 __declspec(dllimport) word later(word);

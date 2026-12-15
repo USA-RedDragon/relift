@@ -43,6 +43,8 @@ int main(void)
     assert(header && header[0] == 'M' && header[1] == 'Z');
     p[3] = 0x1234567890;
     assert(!winprobe_call_peek(a, g + 24, &r) && r == 0x1234567890);
+    assert(!winprobe_call_wide(a, 1, 2, 3, 4, 5, 6, 7, 8, 9, 2., 4.f, 12, &r));
+    assert(r == 1 + 5 + 8 + 3 * 9 + 1024 + 129 + 7 * 12);
     assert(winprobe_guest_alloc(a, (uint64_t)1 << 40, &g2) == WINPROBE_RESOURCE);
     assert(!winprobe_guest_free(a, g) && winprobe_guest_free(a, g + 8) == WINPROBE_ARGUMENT);
     puts("PE: host-owned guest buffers OK");

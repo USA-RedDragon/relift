@@ -122,7 +122,8 @@ impl Project {
                 return Err(format!("unknown or invalid function export {name}").into());
             }
             let sysv = matches!(&placed, Input::Elf(p) if relift_linux::cpu::Arch::of(p.object.machine) == Some(relift_linux::cpu::Arch::X64));
-            generate::arguments(sig, self.guest == "windows", if sysv { 12 } else { 8 })?;
+            let win = self.guest == "windows";
+            generate::arguments(sig, win, if sysv || win { 12 } else { 8 })?;
         }
         Ok((api, bytes, placed, plan))
     }

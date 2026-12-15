@@ -445,7 +445,7 @@ PUBLIC int {n}_guest_call({n}_instance *instance, uint64_t pc, const uint64_t *a
         )?;
     }
     for (name, sig) in &api.exports {
-        let count = arguments(sig, win, if x64 && !win { 12 } else { 8 })?;
+        let count = arguments(sig, win, if x64 { 12 } else { 8 })?;
         let mut decl = format!("int {n}_call_{name}({n}_instance *instance, ");
         let mut args = String::new();
         let mut span = "NULL, 0";
