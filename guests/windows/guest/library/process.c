@@ -11,11 +11,24 @@ void *_ReturnAddress(void);
 #pragma intrinsic(_ReturnAddress)
 static volatile unsigned marker = 41;
 static volatile unsigned *volatile ref = &marker;
+/* Both modules need independent slots even after the last-error write. */
+#pragma section(".tls",read,write)
+#pragma section(".tls$ZZZ",read,write)
+__declspec(allocate(".tls")) char start_byte;
+__declspec(allocate(".tls$ZZZ")) char end_byte;
+unsigned _tls_index;
+__declspec(thread) static volatile unsigned local = 7;
+const struct {
+    void *start, *end, *index, *callbacks;
+    unsigned zeros, flags;
+} _tls_used = { &start_byte, &end_byte, &_tls_index, 0, 8, 0 };
 static void *own;
 int start(void *h, unsigned reason, void *unused)
 {
     if (reason == 1)
         own = h;
+    if (reason == 1 && local++ != 7)
+        return 0;
     return 1;
 }
 static int caller(void *pc, const unsigned short *expected)
@@ -44,13 +57,15 @@ __declspec(dllexport) word visit(void)
 {
     if (!caller(_ReturnAddress(), L"C:\\relift\\first.dll"))
         return 10;
+    if (local++ != 8)
+        return 11;
     return bounce() + 1;
 }
 #else
 __declspec(dllimport) word visit(void);
 __declspec(dllexport) word bounce(void)
 {
-    return caller(_ReturnAddress(), L"C:\\relift\\second.dll") ? 40 : 0;
+    return local == 8 && caller(_ReturnAddress(), L"C:\\relift\\second.dll") ? 40 : 0;
 }
 __declspec(dllexport) word run(void)
 {
