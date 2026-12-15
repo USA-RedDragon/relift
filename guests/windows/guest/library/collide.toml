@@ -2,3 +2,4 @@ namespace = "collide"
 [exports]
 mixed = "u64(u64)"
 table_rva = "u64()"
+call_paged = "u64(u64)"

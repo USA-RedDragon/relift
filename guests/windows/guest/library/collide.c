@@ -13,4 +13,12 @@ __declspec(dllexport) word mixed(word x)
  * through an integer that equals its address: a static miss, not code. */
 __attribute__((section(".text"), used)) static const unsigned char table[16] = {0xca, 0xfe, 0xca, 0xfe};
 __declspec(dllexport) word table_rva(void) { return (word)table; }
+/* A function on a page boundary, reached only through its address. */
+__attribute__((aligned(4096), noinline)) static word paged(word x) { return x * 3 + 1; }
+static word (*volatile through)(word);
+__declspec(dllexport) word call_paged(word x)
+{
+    through = paged;
+    return through(x);
+}
 int start(void *m, unsigned r, void *x) { return 1; }

@@ -13,6 +13,7 @@ link 0x11111111
 at=$(llvm-objdump -d --no-show-raw-insn collide.dll | awk '/movabs/ {sub(":", "", $1); print $1; exit}')
 imm=$(printf '0x%x' $((0x$at - 0x180000000 + 0x10000 + 2)))
 link "$imm"
+llvm-objdump -d --no-show-raw-insn collide.dll | grep -A3 '<call_paged>:' | grep -q 'leaq.*# 0x18000[0-9a-f]000 ' || { echo "paged is not taken by lea at a page"; exit 1; }
 llvm-objdump -d collide.dll | grep -q "$(printf '%x' $((imm)))" || { echo "immediate $imm not in code"; exit 1; }
 "$RELIFT" import --as library --abi "$src/collide.toml" collide.dll
 "$RELIFT" build
@@ -34,8 +35,9 @@ int main(void)
     uint64_t r, y = 5 * 0x12345678caull + 0x1122334455667788ull;
     assert(!collide_call_mixed(a, 5, &r) && r == (y ^ $imm ^ (y >> 7)) + 3);
     assert(!collide_call_table_rva(a, &r) && r);
+    assert(!collide_call_call_paged(a, 5, &r) && r == 16);
     assert(!collide_close(a));
-    puts("collide: an immediate naming an instruction's middle is no entry");
+    puts("collide: mid-instruction immediates, .text tables and page-aligned callbacks OK");
 }
 EOF
 cc -I. -Wall -Werror host.c libcollide.a -pthread -lm -o host
