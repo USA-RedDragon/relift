@@ -227,6 +227,34 @@ pub fn is_elf(bytes: &[u8]) -> bool {
 /// The bytes are not a well-formed executable or shared library of an ELF
 /// file.
 pub fn parse(file: &[u8]) -> Result<Object, Error> {
+    parse_inner(file, None)
+}
+
+/// An ELF shared object and its read-only-after-relocation ranges, before rebasing.
+///
+/// # Errors
+/// Rejects process images, versioned lookup and indirect functions: the embedded
+/// loader cannot delegate any of them to a system interpreter.
+pub fn shared(file: &[u8]) -> Result<(Object, Vec<std::ops::Range<u64>>), Error> {
+    let mut seal = Vec::new();
+    let o = parse_inner(file, Some(&mut seal))?;
+    if o.kind != Kind::Relocatable
+        || o.entry != 0
+        || o.interpreter.is_some()
+        || o.dynamic.as_ref().is_none_or(|d| d.preinit_array.is_some())
+        || o.exec_stack
+        || o.dynamic_symbols
+            .iter()
+            .any(|s| s.kind == SymbolKind::Indirect)
+    {
+        return err(
+            "expected a zero-entry ET_DYN library without interpreter, preinit, IFUNC or executable stack",
+        );
+    }
+    Ok((o, seal))
+}
+
+fn parse_inner(file: &[u8], seal: Option<&mut Vec<std::ops::Range<u64>>>) -> Result<Object, Error> {
     if !is_elf(file) || file.len() < 52 {
         return err("not an ELF file");
     }
@@ -458,6 +486,32 @@ pub fn parse(file: &[u8]) -> Result<Object, Error> {
     }
     let dyn_symbols_section = sections.iter().find(|(_, s)| s.kind == SHT_DYNSYM);
     if let Some(d) = phdrs.iter().find(|p| p.kind == PT_DYNAMIC) {
+        if let Some(ranges) = seal {
+            for h in phdrs.iter().filter(|h| h.kind == 0x6474_e552) {
+                let end = h
+                    .vaddr
+                    .checked_add(h.memsz)
+                    .ok_or_else(|| Error("RELRO overflow".into()))?;
+                ranges.push(h.vaddr..end);
+            }
+            for entry in slice(file, d.offset, d.filesz)
+                .ok_or_else(|| Error("bad dynamic segment".into()))?
+                .chunks_exact(lay.dyn_size() as usize)
+            {
+                let tag = lay.at(entry, 0).unwrap_or(0);
+                if tag == DT_NULL {
+                    break;
+                }
+                if matches!(tag, 0x6fff_fff0 | 0x6fff_fffc | 0x6fff_fffe)
+                    || (tag == DT_FLAGS_1
+                        && lay.at(entry, lay.word() as usize).unwrap_or(0) & 0x0800_0000 != 0)
+                {
+                    return err(
+                        "versioned symbols and PIE are not supported in embedded libraries",
+                    );
+                }
+            }
+        }
         read_dynamic(lay, &mut o, d, dyn_symbols_section.map(|(_, s)| s))?;
     }
     Ok(o)

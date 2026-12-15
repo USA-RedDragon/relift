@@ -909,6 +909,73 @@ pub fn build(plan: &Plan, dir: &Path, ninja: Option<&Path>, jobs: u32) -> Result
     build_with(plan, dir, ninja, jobs, &mut |_| {})
 }
 
+/// Finish a PIC partial link from either backend as a shared library, a
+/// deterministic archive, or both. `symbols` and `exports.map` in `dir`
+/// list the public ABI. Localizing *after* the partial link leaves no
+/// private externals even when the client links with --whole-archive.
+///
+/// # Errors
+/// Any build failure, including an unavailable helper in a static-only
+/// product: the no-undefined shared link doubles as its closure check.
+pub fn elf_library(
+    plan: &Plan,
+    dir: &Path,
+    ninja: Option<&Path>,
+    jobs: u32,
+    name: &str,
+    shared: bool,
+    archive: bool,
+) -> Result<(), Error> {
+    build(plan, dir, ninja, jobs)?;
+    let invoke = |cmd: &mut std::process::Command| -> Result<(), Error> {
+        let output = cmd.current_dir(dir).output()?;
+        if !output.status.success() {
+            return Err(Error::Failed(format!(
+                "{cmd:?}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            )));
+        }
+        Ok(())
+    };
+    invoke(
+        relift_proc::command("objcopy")
+            .arg("--keep-global-symbols=symbols")
+            .arg(&plan.output)
+            .arg("product.o"),
+    )?;
+    let so = format!("lib{name}.so");
+    let (cc, args) = plan
+        .cc
+        .split_first()
+        .ok_or_else(|| Error::Failed("no compiler".into()))?;
+    invoke(relift_proc::command(cc).args(args).args([
+        "-shared",
+        "-Wl,-z,defs,-z,now,-z,relro,--version-script=exports.map",
+        "product.o",
+        "-pthread",
+        "-lm",
+        "-o",
+        &so,
+    ]))?;
+    if !shared {
+        std::fs::remove_file(dir.join(so))?;
+    }
+    if archive {
+        let fresh = dir.join("fresh.a");
+        if fresh.exists() {
+            std::fs::remove_file(&fresh)?;
+        }
+        invoke(
+            relift_proc::command("ar")
+                .arg("rcsD")
+                .arg(&fresh)
+                .arg("product.o"),
+        )?;
+        std::fs::rename(fresh, dir.join(format!("lib{name}.a")))?;
+    }
+    Ok(())
+}
+
 /// As [`build`], telling `on` about every finished step. With Ninja the
 /// counts are Ninja's own (`NINJA_STATUS`); without it they count the
 /// objects compiled and the link.

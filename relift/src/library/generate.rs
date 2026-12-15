@@ -1,0 +1,133 @@
+//! Generate only signatures the manifest actually declares.
+
+use super::{Api, BoxError};
+use std::fmt::Write;
+
+pub(super) fn arguments(sig: &str) -> Result<usize, BoxError> {
+    match sig {
+        "u64()" => Ok(0),
+        "u64(inout_bytes)" => Ok(2),
+        _ => {
+            let args = sig
+                .strip_prefix("u64(")
+                .and_then(|s| s.strip_suffix(')'))
+                .unwrap_or_default();
+            let n = args.split(',').count();
+            if n > 8 || args.split(',').any(|t| t != "u64") {
+                return Err(format!("unsupported signature {sig}").into());
+            }
+            Ok(n)
+        }
+    }
+}
+
+pub(super) fn render(
+    api: &Api,
+    plan: &relift_guest::ModulePlan,
+    hash: &str,
+    image: &[u8; 32],
+) -> Result<(String, String), BoxError> {
+    let n = &api.namespace;
+    let u = n.to_ascii_uppercase();
+    let mut h = format!(
+        r#"/* ABI SHA256 {hash}. Static clients: lib{n}.a -lm -pthread.
+ * Supply valid pointers. The config is copied; user and callbacks live through close.
+ * Byte buffers are borrowed in/out (at most 65536); result must not overlap.
+ * Use one caller at a time. Discard all instance pointers after successful close. */
+#ifndef RELIFT_{u}_H
+#define RELIFT_{u}_H
+#include <stdint.h>
+#include <stddef.h>
+#ifdef __cplusplus
+extern "C" {{
+#endif
+#define {u}_ABI 1
+enum {{ {u}_OK, {u}_ARGUMENT, {u}_IMPORT, {u}_MEMORY, {u}_GUEST, {u}_BUSY, {u}_RESOURCE }};
+typedef struct {n}_instance {n}_instance;
+typedef struct {{
+    size_t size;
+    uint32_t version;
+    void *user;
+"#
+    );
+    let mut c = format!(
+        r#"#include "{n}.h"
+#include "cpus/arm64/embed/call.h"
+#define INSTANCE {n}_instance
+#define CONFIG {n}_config
+#define OPEN {n}_open
+#define CLOSE {n}_close
+static const uint8_t image_id[] = {{"#
+    );
+    for b in image {
+        write!(c, "{b},")?;
+    }
+    c.push_str("};\nstatic const embed_segment segments[] = {\n");
+    for m in &plan.mappings {
+        write!(
+            c,
+            "{{{}, {}, {}, {}, {}, (const uint8_t[]){{",
+            m.range.start,
+            m.range.end,
+            u8::from(m.writable),
+            u8::from(m.executable),
+            m.bytes.len()
+        )?;
+        for chunk in m.bytes.chunks(32) {
+            c.push('\n');
+            for b in chunk {
+                write!(c, "{b},")?;
+            }
+        }
+        c.push_str("0}},\n");
+    }
+    c.push_str("};\n");
+    for (label, list) in [("init", &plan.init), ("fini", &plan.fini)] {
+        write!(c, "static const uint64_t {label}[] = {{")?;
+        for pc in list {
+            write!(c, "{pc},")?;
+        }
+        c.push_str("0};\n");
+    }
+    c.push_str("static int bind(const CONFIG *cfg, embed_callback *gates) {\n");
+    for (i, name) in api.imports.keys().enumerate() {
+        writeln!(
+            h,
+            "    int (*{name})(void *user, uint64_t arg, uint64_t *result);"
+        )?;
+        writeln!(c, "    if (!(gates[{i}] = cfg->{name})) return {u}_IMPORT;")?;
+    }
+    writeln!(
+        c,
+        "    return 0;\n}}\n#define GATES {}\nextern const rl_unit rl_unit_linux_0;\nstatic const rl_unit *const units[] = {{&rl_unit_linux_0}};\n#include \"guests/linux/embed/module.h\"",
+        api.imports.len()
+    )?;
+    writeln!(
+        h,
+        "}} {n}_config;\nint {n}_open(const {n}_config *, {n}_instance **);\nint {n}_close({n}_instance *);"
+    )?;
+    for (name, sig) in &api.exports {
+        let count = arguments(sig)?;
+        let mut decl = format!("int {n}_call_{name}({n}_instance *instance, ");
+        let mut args = String::new();
+        let mut span = "NULL, 0";
+        if sig == "u64(inout_bytes)" {
+            decl.push_str("uint8_t *data, size_t len, ");
+            span = "data, len";
+        } else {
+            for i in 0..count {
+                write!(decl, "uint64_t x{i}, ")?;
+                write!(args, "[{i}]=x{i},")?;
+            }
+        }
+        decl.push_str("uint64_t *result)");
+        writeln!(h, "{decl};")?;
+        writeln!(
+            c,
+            "PUBLIC {decl} {{ return invoke(instance, {}, (uint64_t[8]){{{args}}}, {span}, result); }}",
+            plan.exports[name]
+        )?;
+    }
+    h.push_str("#ifdef __cplusplus\n}\n#endif\n#endif\n");
+    Ok((h, c))
+}

@@ -30,6 +30,7 @@ pub mod interpret;
 pub mod ios;
 pub mod kind;
 pub mod layers;
+pub mod library;
 pub mod linux;
 pub mod macapp;
 pub mod macos;

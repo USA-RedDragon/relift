@@ -1,0 +1,9 @@
+namespace = "demo"
+[exports]
+add = "u64(u64,u64)"
+bump = "u64(u64)"
+peek = "u64(u64)"
+poke = "u64(u64)"
+first = "u64(inout_bytes)"
+[imports]
+notify = "u64(u64)"

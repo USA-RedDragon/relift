@@ -1,0 +1,169 @@
+//! Closed, eager ELF loader for embedding. No kernel image or guest ld.so.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
+
+use relift_guest::{Mapping, ModulePlan};
+use relift_objfile::{Machine, Object, RelocKind, SymbolKind, WordSize, elf};
+
+use crate::program::{Placed, Role};
+
+/// Reserve low memory for the null guard and typed host gates.
+pub const BASE: u64 = 0x1_0000;
+/// Upper bound on image layout (also bounds dense dispatch allocation).
+pub const LIMIT: u64 = 32 << 20;
+
+/// Validate and place one root, returning its analysis input and loader view.
+///
+/// # Errors
+/// Refuses unbound imports, unsupported dynamic tags and invalid fixup or hook addresses.
+pub fn plan(file: &[u8], gates: &BTreeMap<String, u64>) -> Result<(Placed, ModulePlan), String> {
+    let (mut o, seal) = elf::shared(file).map_err(|e| e.to_string())?;
+    if o.machine != Machine::Aarch64
+        || o.big_endian
+        || o.word_size != WordSize::Bits64
+        || o.tls.is_some()
+    {
+        return Err("expected AArch64 little-endian ELF64 without TLS".into());
+    }
+    if o.high().is_none_or(|end| end > LIMIT - BASE)
+        || o.segments.iter().any(|s| {
+            !s.perm.read
+                || (s.perm.write && s.perm.exec)
+                || s.align > BASE
+                || (s.align > 1 && !s.align.is_power_of_two())
+        })
+    {
+        return Err("unsupported library segment size, permissions or alignment".into());
+    }
+    o.rebase(BASE).map_err(|e| e.to_string())?;
+    o.entry = 0;
+    let d = o.dynamic.as_ref().ok_or("missing dynamic section")?;
+    if !d.needed.is_empty() {
+        return Err(format!("unbound dependencies: {:?}", d.needed));
+    }
+    let mut exports = BTreeMap::new();
+    for s in o.exports().filter(|s| s.kind == SymbolKind::Function) {
+        if !o.is_code(s.value)
+            || s.value % 4 != 0
+            || exports.insert(s.name.clone(), s.value).is_some()
+        {
+            return Err(format!("invalid or ambiguous export {}", s.name));
+        }
+    }
+    for s in o.imports() {
+        if !gates.contains_key(&s.name)
+            || !matches!(s.kind, SymbolKind::Function | SymbolKind::Other)
+        {
+            return Err(format!("unsupported import {}", s.name));
+        }
+    }
+    let mut seen = BTreeSet::new();
+    for r in &o.relocations {
+        let value = match r.kind {
+            RelocKind::Relative => r.addend as u64,
+            RelocKind::JumpSlot | RelocKind::GlobalData if r.addend == 0 => {
+                let s = o.relocation_symbol(r).ok_or("missing relocation symbol")?;
+                let defs = if s.defined { &exports } else { gates };
+                *defs
+                    .get(&s.name)
+                    .ok_or_else(|| format!("unresolved {}", s.name))?
+            }
+            _ => {
+                return Err(format!(
+                    "unsupported relocation {:?} at {:#x}",
+                    r.kind, r.offset
+                ));
+            }
+        };
+        let segment = o
+            .segments
+            .iter_mut()
+            .find(|s| s.perm.write && s.contains(r.offset))
+            .ok_or("relocation outside writable segment")?;
+        let at = (r.offset - segment.addr) as usize;
+        if r.offset % 8 != 0 || at + 8 > segment.mem_size as usize || !seen.insert(r.offset) {
+            return Err("invalid or duplicate relocation".into());
+        }
+        segment.data.resize(segment.data.len().max(at + 8), 0);
+        segment.data[at..at + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    let mut init: Vec<_> = d.init.into_iter().collect();
+    init.extend(array(&o, d.init_array)?);
+    let mut fini = array(&o, d.fini_array)?;
+    fini.reverse();
+    fini.extend(d.fini);
+    if init
+        .iter()
+        .chain(&fini)
+        .any(|&pc| !o.is_code(pc) || pc % 4 != 0)
+    {
+        return Err("invalid library initializer or finalizer".into());
+    }
+    let mappings = mappings(&o, seal)?;
+    let image = o.image(LIMIT).map_err(|e| e.to_string())?;
+    let placed = Placed {
+        name: "library".into(),
+        role: Role::Library,
+        paths: vec![],
+        file: vec![],
+        file_len: file.len(),
+        align: BASE,
+        object: o,
+        image,
+    };
+    Ok((
+        placed,
+        ModulePlan {
+            mappings,
+            init,
+            fini,
+            exports,
+        },
+    ))
+}
+
+fn array(o: &Object, pair: Option<(u64, u64)>) -> Result<Vec<u64>, String> {
+    let Some((at, bytes)) = pair else {
+        return Ok(vec![]);
+    };
+    if bytes % 8 != 0 || bytes > LIMIT || at.checked_add(bytes).is_none() {
+        return Err("invalid ELF hook array".into());
+    }
+    (0..bytes)
+        .step_by(8)
+        .map(|i| o.read_u64(at + i).ok_or_else(|| "unmapped ELF hook".into()))
+        .collect()
+}
+
+fn mappings(o: &Object, seal: Vec<Range<u64>>) -> Result<Vec<Mapping>, String> {
+    let mut ranges = Vec::new();
+    for range in seal {
+        if range.end > LIMIT {
+            return Err("invalid RELRO range".into());
+        }
+        ranges.push(range.start + o.bias..range.end + o.bias);
+    }
+    let mut out = Vec::new();
+    for s in &o.segments {
+        let mut cuts = BTreeSet::from([s.addr, s.addr + s.mem_size]);
+        for range in &ranges {
+            cuts.extend(
+                [range.start, range.end]
+                    .into_iter()
+                    .filter(|&v| s.contains(v)),
+            );
+        }
+        let cuts: Vec<_> = cuts.into_iter().collect();
+        for pair in cuts.windows(2) {
+            let offset = |addr| s.data.len().min((addr - s.addr) as usize);
+            out.push(Mapping {
+                range: pair[0]..pair[1],
+                bytes: s.data[offset(pair[0])..offset(pair[1])].to_vec(),
+                writable: s.perm.write && !ranges.iter().any(|r| r.contains(&pair[0])),
+                executable: s.perm.exec,
+            });
+        }
+    }
+    Ok(out)
+}

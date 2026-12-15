@@ -227,7 +227,7 @@ fn guest_path(path: &Path) -> Result<String, BoxError> {
     Ok(source.to_string_lossy().replace('\\', "/"))
 }
 
-fn sha_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha_hex(bytes: &[u8]) -> String {
     relift_switch_formats::sha256(bytes)
         .iter()
         .map(|b| format!("{b:02x}"))

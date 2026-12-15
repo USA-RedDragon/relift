@@ -7,6 +7,7 @@
 //! file asks for) go to `program.c`, which the runtime loads.
 
 pub mod cpu;
+pub mod library;
 pub mod lift;
 pub mod program;
 pub mod sysroot;

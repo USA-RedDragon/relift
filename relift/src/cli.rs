@@ -38,6 +38,12 @@ pub enum Command {
     /// cartridge ROM (.gb, .gbc) is imported as it is; its battery save
     /// stays next to it as a .sav file.
     Import {
+        /// Import an AArch64 ELF shared object as a library instead of a program.
+        #[arg(long = "as", value_parser = ["library"], requires = "abi", conflicts_with_all = ["update", "program", "system_data", "sysroot"])]
+        product: Option<String>,
+        /// TOML signature manifest for --as library.
+        #[arg(long, requires = "product")]
+        abi: Option<PathBuf>,
         /// The .nup file, dump directory or cartridge ROM.
         dump: PathBuf,
         /// The update version to apply, or `base` for the base alone
@@ -72,6 +78,9 @@ pub enum Command {
     },
     /// Lift, emit and compile the project.
     Build {
+        /// Library products (default: both).
+        #[arg(long, value_delimiter = ',', value_parser = ["static", "shared"])]
+        crate_type: Vec<String>,
         /// A host target to build for; repeat for several. Default: this host.
         #[arg(long)]
         target: Vec<String>,
