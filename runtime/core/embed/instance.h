@@ -1,5 +1,8 @@
 /* Private to an embedded product's descriptor translation unit. No default
  * descriptor, signal handlers, thread binding, process exit or global VM. */
+#include <errno.h>
+#include <fenv.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,9 +30,28 @@ typedef struct {
     void *user;
 } embed_image;
 
+typedef struct {
+    int error;
+    fenv_t fp;
+} embed_host;
+
+static embed_host save_host(void)
+{
+    embed_host host = {.error = errno};
+    fegetenv(&host.fp);
+    return host;
+}
+
+static void restore_host(const embed_host *host)
+{
+    fesetenv(&host->fp);
+    errno = host->error;
+}
+
 struct rl_thread {
+    embed_host caller;
     embed_image *image;
-    uint64_t stack, scratch;
+    uint64_t stack, scratch, tp, tls_size;
     size_t length;
 };
 

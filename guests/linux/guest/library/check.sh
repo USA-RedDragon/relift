@@ -27,3 +27,21 @@ cc -Wall -Werror -I. "$src/host.c" libdemo.a -lm -pthread -o direct
 ./direct
 c++ -std=c++11 -Wall -Werror -fsyntax-only -x c++ demo.h
 if nm -g libdemo.a | grep -E '(__start_relift|__stop_relift| rl_| linux_)'; then exit 1; fi
+first=$PWD
+cd ../../..
+mkdir second
+cd second
+sed 's/namespace = "demo"/namespace = "second"/' "$src/api.toml" > second.toml
+"$RELIFT" import --as library --abi second.toml ../counter.so
+"$RELIFT" build --crate-type static
+test ! -e build/library/second/libsecond.so
+cc -Wall -Werror -I"$first" -Ibuild/library/second "$src/isolation.c" -Wl,--whole-archive "$first/libdemo.a" build/library/second/libsecond.a -Wl,--no-whole-archive -lm -pthread -o isolation
+./isolation
+mkdir ../tls
+cd ../tls
+"${AARCH64_GCC:-aarch64-linux-gnu-gcc}" -shared -nostdlib -O2 -fPIC -ftls-model=initial-exec -o thread.so "$src/thread.c"
+readelf -Wr thread.so | grep TLS_TPREL
+"$RELIFT" import --as library --abi "$src/thread.toml" thread.so
+"$RELIFT" build
+cc -Wall -Werror -Ibuild/library/probe "$src/thread_host.c" build/library/probe/libprobe.a -lm -pthread -o thread_host
+./thread_host

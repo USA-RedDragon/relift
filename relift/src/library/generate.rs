@@ -33,7 +33,10 @@ pub(super) fn render(
         r#"/* ABI SHA256 {hash}. Static clients: lib{n}.a -lm -pthread.
  * Supply valid pointers. The config is copied; user and callbacks live through close.
  * Byte buffers are borrowed in/out (at most 65536); result must not overlap.
- * Use one caller at a time. Discard all instance pointers after successful close. */
+ * Each host thread must detach before exit. Close implicitly detaches its caller;
+ * BUSY means another thread remains attached or a call is active. Other close
+ * results consume a valid handle. Calls may nest synchronously up to 16 deep.
+ * A racing caller receives BUSY. Never unload while calls or handles remain. */
 #ifndef RELIFT_{u}_H
 #define RELIFT_{u}_H
 #include <stdint.h>
@@ -57,6 +60,7 @@ typedef struct {{
 #define CONFIG {n}_config
 #define OPEN {n}_open
 #define CLOSE {n}_close
+#define DETACH {n}_thread_detach
 static const uint8_t image_id[] = {{"#
     );
     for b in image {
@@ -82,6 +86,11 @@ static const uint8_t image_id[] = {{"#
         c.push_str("0}},\n");
     }
     c.push_str("};\n");
+    c.push_str("static const uint8_t tls_template[] = {");
+    for b in &plan.tls {
+        write!(c, "{b},")?;
+    }
+    c.push_str("0};\n");
     for (label, list) in [("init", &plan.init), ("fini", &plan.fini)] {
         write!(c, "static const uint64_t {label}[] = {{")?;
         for pc in list {
@@ -104,7 +113,7 @@ static const uint8_t image_id[] = {{"#
     )?;
     writeln!(
         h,
-        "}} {n}_config;\nint {n}_open(const {n}_config *, {n}_instance **);\nint {n}_close({n}_instance *);"
+        "}} {n}_config;\nint {n}_open(const {n}_config *, {n}_instance **);\nint {n}_close({n}_instance *);\nint {n}_thread_detach({n}_instance *);"
     )?;
     for (name, sig) in &api.exports {
         let count = arguments(sig)?;

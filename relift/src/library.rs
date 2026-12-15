@@ -215,7 +215,11 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
         }
         put(path, f.text)?;
     }
-    let mut public = vec![format!("{ns}_open"), format!("{ns}_close")];
+    let mut public = vec![
+        format!("{ns}_open"),
+        format!("{ns}_close"),
+        format!("{ns}_thread_detach"),
+    ];
     public.extend(api.exports.keys().map(|s| format!("{ns}_call_{s}")));
     put(work.join("symbols"), public.join("\n") + "\n")?;
     put(
@@ -285,8 +289,8 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
     }
     put(dir.join(format!("{ns}.h")), header)?;
     let report = serde_json::json!({"abi":api,"abi_sha256":hash,"guest":"aarch64-linux-gnu","inventory":plan.exports,"host":std::env::consts::ARCH,
-        "products":{"static":want("static"),"shared":want("shared")},"relocations":["RELATIVE","JUMP_SLOT","GLOB_DAT"],"tls":false,
-        "memory":"checked; inout_bytes borrowed, max 65536", "concurrency":"single caller", "static_link":["-lm","-pthread"]});
+        "products":{"static":want("static"),"shared":want("shared")},"relocations":["RELATIVE","JUMP_SLOT","GLOB_DAT"],"tls":"initial-exec, 64 KiB",
+        "memory":"checked; inout_bytes borrowed, max 65536", "concurrency":"one outer call, 16 synchronous levels, 16 attached threads", "static_link":["-lm","-pthread"]});
     put(dir.join("abi.json"), serde_json::to_vec_pretty(&report)?)?;
     println!("library: {}", dir.display());
     Ok(())
