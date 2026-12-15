@@ -45,6 +45,8 @@
 #define MAX_DUMPS 64
 /** @brief The EFB's first descriptor binding (relift_gpu_flipper::shader::EFB_BINDING). */
 #define EFB_BINDING 9u
+#define FEEDBACK_BINDING (EFB_BINDING + 2)
+#define FEEDBACK_BYTES (RL_GXVK_FEEDBACK_WORDS * 4u)
 /** @brief Bytes of a vertex. */
 #define VTX_STRIDE (RLFL_VERTEX_FLOATS * 4u)
 
@@ -82,6 +84,8 @@ struct rl_gxvk {
     uint8_t touched[(RL_GXVK_EFB_W / 8) * (RL_GXVK_EFB_H / 8 + 1) / 8 + 1];
     rlvk_handle samplers[36];
     rlvk_buf vtx, regs, stage, rb;
+    rlvk_buf feedback, feedback_host;
+    bool feedback_dirty;
     size_t vtx_used, regs_used, stage_used;
     /** @brief Offset of the last register buffer copied this batch, and its words (for reuse). */
     size_t last_regs_off;
@@ -209,7 +213,7 @@ static bool gxvk_hook(void *user, rl_vkdev_build *b)
         getf(b->phys, &f2);
     }
     bool stores = b->have[GX_FEATURE_FRAGMENT_STORES] != 0;
-    bool fetch = order_ext && order.color, interlock = il_ext && il.pixel && stores;
+    bool fetch = order_ext && order.color && stores, interlock = il_ext && il.pixel && stores;
     const char *e = getenv("RELIFT_GC_PE");
     uint32_t want = !e || !*e                 ? 0
                     : !strcmp(e, "fetch")     ? RLFL_PE_FETCH
@@ -230,12 +234,12 @@ static bool gxvk_hook(void *user, rl_vkdev_build *b)
                                            : "storage images");
         return false;
     }
+    b->want[GX_FEATURE_FRAGMENT_STORES] = 1;
     if (want == RLFL_PE_FETCH) {
         if (!rl_vkdev_add_ext(b, order_ext))
             return false;
         rl_vkdev_chain(b, &g_order_on);
     } else {
-        b->want[GX_FEATURE_FRAGMENT_STORES] = 1;
         if (want == RLFL_PE_INTERLOCK) {
             if (!rl_vkdev_add_ext(b, "VK_EXT_fragment_shader_interlock"))
                 return false;
@@ -372,6 +376,32 @@ static void pass_end(rl_gxvk *g)
     g->pass_open = false;
 }
 
+/* Fragment atomics stay in device-local memory. Snapshot the small block as part of a submit we already need,
+ * so reading several halfwords never submits a second command buffer just to get the data. */
+static void feedback_barrier(rl_gxvk *g, uint32_t stage, uint32_t access)
+{
+    rlvk_memory_barrier mb = { .sType = RLVK_ST_MEMORY_BARRIER,
+                               .srcAccessMask = GX_ACCESS_SHADER_WRITE | GXV_ACCESS_TRANSFER_WRITE,
+                               .dstAccessMask = access };
+    g->d->vkCmdPipelineBarrier(g->cmd_draw, GXV_STAGE_FRAGMENT_SHADER | GXV_STAGE_TRANSFER, stage, 0, 1, &mb, 0,
+                               NULL, 0, NULL);
+}
+
+void rl_gxvk_feedback_write(rl_gxvk *g, uint32_t first, const uint32_t *words, uint32_t count)
+{
+    if (!words || !count || first >= RL_GXVK_FEEDBACK_WORDS || count > RL_GXVK_FEEDBACK_WORDS - first)
+        return;
+    pthread_mutex_lock(&g->lock);
+    if (begin(g)) {
+        pass_end(g);
+        feedback_barrier(g, GXV_STAGE_TRANSFER, GXV_ACCESS_TRANSFER_WRITE);
+        g->f.vkCmdUpdateBuffer(g->cmd_draw, g->feedback.buffer, first * 4u, count * 4u, words);
+        feedback_barrier(g, GXV_STAGE_FRAGMENT_SHADER, GXV_ACCESS_SHADER_READ | GX_ACCESS_SHADER_WRITE);
+        g->feedback_dirty = true;
+    }
+    pthread_mutex_unlock(&g->lock);
+}
+
 /** @brief Submits the batch and waits for it; the arenas and pools are free again. */
 static bool flush(rl_gxvk *g)
 {
@@ -379,6 +409,12 @@ static bool flush(rl_gxvk *g)
         return true;
     const rlvk_dev *d = g->d;
     pass_end(g);
+    if (g->feedback_dirty) {
+        feedback_barrier(g, GXV_STAGE_TRANSFER, GXV_ACCESS_TRANSFER_READ);
+        rlvk_buffer_copy copy = { .size = FEEDBACK_BYTES };
+        d->vkCmdCopyBuffer(g->cmd_draw, g->feedback.buffer, g->feedback_host.buffer, 1, &copy);
+        feedback_barrier(g, GXV_STAGE_HOST, GXV_ACCESS_HOST_READ);
+    }
     bool good = ok(d->vkEndCommandBuffer(g->cmd_up), "vkEndCommandBuffer") &&
                 ok(d->vkEndCommandBuffer(g->cmd_draw), "vkEndCommandBuffer");
     if (good) {
@@ -403,8 +439,22 @@ static bool flush(rl_gxvk *g)
     g->recording = g->up_used = g->have_last_regs = false;
     g->vtx_used = g->regs_used = g->stage_used = 0;
     g->sets_used = 0;
+    if (good && g->feedback_dirty) {
+        rl_vkdev_buf_invalidate(d, &g->feedback_host);
+        g->feedback_dirty = false;
+    }
     g->batch++;
     return good;
+}
+
+uint32_t rl_gxvk_feedback_read(rl_gxvk *g, uint32_t index)
+{
+    pthread_mutex_lock(&g->lock);
+    uint32_t value = 0;
+    if (index < RL_GXVK_FEEDBACK_WORDS && (!g->feedback_dirty || flush(g)))
+        value = ((const uint32_t *)g->feedback_host.map)[index];
+    pthread_mutex_unlock(&g->lock);
+    return value;
 }
 
 /* ---- textures ---- */
@@ -812,7 +862,7 @@ static void draw_locked(rl_gxvk *g, const rlfl_draw *dr)
     rlvk_descriptor_image_info efb[2] = { { 0, g->efb_view[0], RLVK_IMAGE_LAYOUT_GENERAL },
                                           { 0, g->efb_view[1], RLVK_IMAGE_LAYOUT_GENERAL } };
     int32_t efb_type = g->pe == RLFL_PE_FETCH ? GX_DESCRIPTOR_INPUT_ATTACHMENT : RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-    rlvk_write_descriptor_set w[3 + RLFL_MAPS];
+    rlvk_write_descriptor_set w[4 + RLFL_MAPS];
     w[0] = (rlvk_write_descriptor_set){ .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = set, .dstBinding = 0,
                                         .descriptorCount = 1, .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
                                         .pBufferInfo = &bi };
@@ -828,7 +878,13 @@ static void draw_locked(rl_gxvk *g, const rlfl_draw *dr)
                                                              .descriptorCount = 1,
                                                              .descriptorType = efb_type,
                                                              .pImageInfo = &efb[k] };
-    d->vkUpdateDescriptorSets(d->device, 3 + RLFL_MAPS, w, 0, NULL);
+    rlvk_descriptor_buffer_info feedback = { g->feedback.buffer, 0, FEEDBACK_BYTES };
+    w[FEEDBACK_BINDING] = (rlvk_write_descriptor_set){ .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = set,
+                                                       .dstBinding = FEEDBACK_BINDING, .descriptorCount = 1,
+                                                       .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                                       .pBufferInfo = &feedback };
+    g->feedback_dirty = true;
+    d->vkUpdateDescriptorSets(d->device, 4 + RLFL_MAPS, w, 0, NULL);
 
     pass_begin(g);
     rlvk_handle cmd = g->cmd_draw;
@@ -1455,9 +1511,9 @@ static bool setup(rl_gxvk *g)
         return false;
 
     /* Binding 0 the register buffer; map n is its own binding 1 + n; the EFB's words 9 and 10, as the programs declare
-     * them. */
+     * them; the PE feedback block is binding 11. */
     int32_t efb_type = fetch ? GX_DESCRIPTOR_INPUT_ATTACHMENT : RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-    rlvk_descriptor_set_layout_binding b[3 + RLFL_MAPS];
+    rlvk_descriptor_set_layout_binding b[4 + RLFL_MAPS];
     b[0] = (rlvk_descriptor_set_layout_binding){ 0, RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1,
                                                  GXV_SHADER_STAGE_VERTEX | GXV_SHADER_STAGE_FRAGMENT, NULL };
     for (uint32_t i = 0; i < RLFL_MAPS; i++)
@@ -1466,8 +1522,10 @@ static bool setup(rl_gxvk *g)
     for (uint32_t k = 0; k < 2; k++)
         b[1 + RLFL_MAPS + k] =
             (rlvk_descriptor_set_layout_binding) { EFB_BINDING + k, efb_type, 1, GXV_SHADER_STAGE_FRAGMENT, NULL };
+    b[FEEDBACK_BINDING] = (rlvk_descriptor_set_layout_binding){ FEEDBACK_BINDING, RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                                                 1, GXV_SHADER_STAGE_FRAGMENT, NULL };
     rlvk_descriptor_set_layout_create_info li = { .sType = RLVK_ST_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-                                                  .bindingCount = 3 + RLFL_MAPS,
+                                                  .bindingCount = 4 + RLFL_MAPS,
                                                   .pBindings = b };
     if (!ok(d->vkCreateDescriptorSetLayout(d->device, &li, NULL, &g->dsl), "vkCreateDescriptorSetLayout"))
         return false;
@@ -1476,7 +1534,7 @@ static bool setup(rl_gxvk *g)
                                              .pSetLayouts = &g->dsl };
     if (!ok(d->vkCreatePipelineLayout(d->device, &pli, NULL, &g->layout), "vkCreatePipelineLayout"))
         return false;
-    rlvk_descriptor_pool_size ps[3] = { { RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, SETS },
+    rlvk_descriptor_pool_size ps[3] = { { RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 * SETS },
                                         { RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, SETS * RLFL_MAPS },
                                         { efb_type, SETS * 2 } };
     rlvk_descriptor_pool_create_info dpi = {
@@ -1505,6 +1563,9 @@ static bool setup(rl_gxvk *g)
         return false;
     if (!rl_vkdev_buf_make(d, &g->vtx, VTX_BYTES, GXV_BUFFER_USAGE_VERTEX_BUFFER, true, false) ||
         !rl_vkdev_buf_make(d, &g->regs, REGS_BYTES, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, false) ||
+        !rl_vkdev_buf_make(d, &g->feedback, FEEDBACK_BYTES, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                           RLVK_BUFFER_USAGE_TRANSFER_SRC_BIT | RLVK_BUFFER_USAGE_TRANSFER_DST_BIT, false, false) ||
+        !rl_vkdev_buf_make(d, &g->feedback_host, FEEDBACK_BYTES, RLVK_BUFFER_USAGE_TRANSFER_DST_BIT, true, true) ||
         !rl_vkdev_buf_make(d, &g->stage, STAGE_BYTES, RLVK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, false) ||
         !rl_vkdev_buf_make(d, &g->rb, (rlvk_size)RL_GXVK_EFB_W * RL_GXVK_EFB_H * 8, RLVK_BUFFER_USAGE_TRANSFER_DST_BIT,
                            true, true))
@@ -1518,6 +1579,8 @@ static bool setup(rl_gxvk *g)
      * update on, so a program that never does reads them) and the placeholder texture, in the first batch. */
     if (!begin(g))
         return false;
+    const uint32_t initial[RL_GXVK_FEEDBACK_WORDS] = { 0 };
+    rl_gxvk_feedback_write(g, 0, initial, RL_GXVK_FEEDBACK_WORDS);
     rlvk_clear_color zero_c = { 0 };
     rlvk_image_subresource_range all = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
     for (int k = 0; k < 2; k++) {
@@ -1571,6 +1634,8 @@ void rl_gxvk_destroy(rl_gxvk *g)
                 g->f.vkDestroySampler(d->device, g->samplers[i], NULL);
     rl_vkdev_buf_free(d, &g->vtx);
     rl_vkdev_buf_free(d, &g->regs);
+    rl_vkdev_buf_free(d, &g->feedback);
+    rl_vkdev_buf_free(d, &g->feedback_host);
     rl_vkdev_buf_free(d, &g->stage);
     rl_vkdev_buf_free(d, &g->rb);
     if (g->fence)

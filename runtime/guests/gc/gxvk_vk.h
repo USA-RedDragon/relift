@@ -343,6 +343,7 @@ typedef struct gxv_clear_rect {
 
 /** @brief The entry points gxvk loads from the device, as X(name, return type, parameters). */
 #define GXV_FNS(X)                                                                                                    \
+    X(vkCmdUpdateBuffer, void, (rlvk_handle, rlvk_handle, rlvk_size, rlvk_size, const void *))                        \
     X(vkCreateGraphicsPipelines, rlvk_result,                                                                       \
       (rlvk_handle, rlvk_handle, uint32_t, const gxv_graphics_pipeline_create_info *, const void *, rlvk_handle *))  \
     X(vkCreateRenderPass, rlvk_result, (rlvk_handle, const gxv_render_pass_create_info *, const void *, rlvk_handle *)) \
