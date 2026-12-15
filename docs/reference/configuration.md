@@ -98,6 +98,30 @@ What a game gets:
   (`rl_app_is_game`). An application keeps all its input; its settings screen
   is reached from outside, the app's icon menu.
 
+## External SDK archives
+
+A project that lifts a library it may not redistribute declares where the
+vendor publishes it, with the hash of the file, and relift fetches it before
+lifting. No vendor file enters the repository: only the URL and the hash.
+
+```toml
+[[sdk]]
+name = "vendor-sdk"
+url = "https://example.com/sdk-1.2.3.zip"
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+strip = 1
+```
+
+`relift build` downloads each archive that the cache lacks, refuses a file
+whose SHA-256 differs (nothing from it is unpacked), unpacks it (`.tar`,
+`.tar.gz`, `.tgz`, `.tar.xz`, `.tar.zst` with `tar`; `.zip` with `unzip`; any
+other file is stored under its own name) and keeps the tree in
+`<cache-dir>/sdk/external/<sha256>/`. A later build, on or off the network,
+uses that tree. `strip` drops leading path components, as `tar
+--strip-components` does. An entry with an absolute path or a `..`, or a link
+that points out of the folder, fails the unpack. `url` may be `file://` for a
+mirror on disk. The build prints each tree's folder (`sdk <name>: <path>`).
+
 ## Defaults for relift's settings
 
 A game repo sets its own default for any of relift's run-time settings in a `[defaults]` table of `relift.toml`; the player's choice (the settings file, a flag, the environment) still wins, and resetting a setting returns it to the game's default. The build checks each key and value against the guest's settings (a game setting takes its default from its own `default`, and key bindings from the game's ports), and `--relift-info` lists the game's default.
