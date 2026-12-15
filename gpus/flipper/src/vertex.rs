@@ -354,6 +354,7 @@ pub fn expand(prim: Primitive, count: usize) -> (Topology, Vec<u32>) {
             Topology::Triangles,
             (0..n / 4)
                 .flat_map(|q| [0, 1, 2, 0, 2, 3].map(|k| 4 * q + k))
+                .chain((n % 4 == 3).then(|| n - 3..n).into_iter().flatten())
                 .collect(),
         ),
         Primitive::Triangles => (Topology::Triangles, (0..n / 3 * 3).collect()),
