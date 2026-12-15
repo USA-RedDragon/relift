@@ -17,7 +17,12 @@ impl LibrarySource for Library {
         (1..=12)
             .map(|n| Entry {
                 id: n.to_string(),
-                title: format!("Project {n}"),
+                // A wider third title must not steal Down from the first row.
+                title: if n == 3 {
+                    "Project 3 with a much longer title".into()
+                } else {
+                    format!("Project {n}")
+                },
                 detail: "Game Boy".to_owned(),
             })
             .collect()
@@ -356,6 +361,16 @@ fn controller_preset_focuses_the_first_title_without_a_button_press() {
         crate::ui::navigation::gamepad(&w.ctx, Family::Xbox);
         w.settle();
         w.check("initial pad focus", "Project 1");
+    }
+}
+
+#[test]
+fn row_menus_do_not_require_the_missing_vertical_ellipsis_glyph() {
+    for view in [LibraryView::List, LibraryView::Details] {
+        let mut w = Walk::new(390);
+        w.app.view = view;
+        w.settle();
+        assert!(!w.shown("⋮"));
     }
 }
 

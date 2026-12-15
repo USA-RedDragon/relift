@@ -1204,6 +1204,7 @@ impl Launcher {
         queue: &mut dyn QueueSink,
         details: bool,
     ) {
+        navigation::rows(ui.ctx());
         for (i, e) in entries.iter().enumerate() {
             let text = if details {
                 format!("{}\n{}", e.title, e.detail)
@@ -1224,7 +1225,15 @@ impl Launcher {
                 if let Some(label) = self.updates.badge(&e.id) {
                     ui.label(RichText::new(label).small().color(tone_accent()));
                 }
-                if ui.button("⋮").clicked() {
+                let more = ui.add_sized([42., 40.], egui::Button::new(""));
+                for y in [-6.5, 0., 6.5] {
+                    ui.painter().circle_filled(
+                        more.rect.center() + egui::vec2(0., y),
+                        1.9,
+                        tone_ink(),
+                    );
+                }
+                if more.on_hover_text("Manage").clicked() {
                     self.toggle_menu(i, e);
                 }
             });
