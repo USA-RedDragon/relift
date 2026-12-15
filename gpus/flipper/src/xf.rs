@@ -110,14 +110,7 @@ pub fn check(c: &Config) -> Result<(), Unsupported> {
         }
         if tg.kind == 0 {
             match tg.source {
-                0 | 1 | 3 | 4 => {}
-                s @ 5..=12 if c.vcd[1] >> (2 * u32::from(s - 5)) & 3 != 0 => {}
-                s @ 5..=12 => {
-                    return Err(Unsupported(format!(
-                        "texgen {t} from absent texcoord {}",
-                        s - 5
-                    )));
-                }
+                0 | 1 | 3..=12 => {}
                 s => return Err(Unsupported(format!("texgen {t} source {s}"))),
             }
         } else if usize::from(tg.kind - 2) >= c.channels.len() {
@@ -314,6 +307,9 @@ pub fn transform(st: &State, c: &Config, raw: &[f32]) -> Vert {
             let src = match tg.source {
                 0 => pos,
                 1 => raw_normal,
+                // An omitted texcoord leaves the default (0, 0, 1, 1)
+                // input intact; the matrix and post-transform still apply.
+                s @ 5..=12 if c.vcd[1] >> (2 * (s - 5)) & 3 == 0 => [0.0, 0.0, 1.0],
                 s @ 5..=12 => {
                     let o = at(4 + usize::from(s - 5));
                     [raw[o], raw[o + 1], 1.0]
@@ -408,6 +404,43 @@ mod tests {
             st.xf_mem[0x60A + k] = v.to_bits();
         }
         st
+    }
+
+    #[test]
+    fn absent_texcoords_still_transform_the_default_row() {
+        // Dolphin VertexShaderGen.cpp:650,680-685: (0, 0, 1, 1) before
+        // the matrix. Both the third column and translation contribute.
+        let mut c = config(Channel {
+            mat_vertex: false,
+            lit: false,
+            lights: 0,
+            amb_vertex: false,
+            diffuse: 0,
+            attn: 0,
+        });
+        let mut st = state();
+        st.xf_mem[..12].copy_from_slice(
+            &[1.0f32, 0., 2., 3., 0., 1., 4., 5., 0., 0., 6., 7.].map(f32::to_bits),
+        );
+        for source in 5..=12 {
+            c.texgens = vec![crate::config::TexGen {
+                source,
+                kind: 0,
+                post: None,
+                normalize: false,
+                stq: true,
+                abc1: true,
+                emboss_light: 0,
+            }];
+            check(&c).expect("missing coordinates have a defined input row");
+            let mut raw = [0.0; RAW_FLOATS];
+            let o = LOC_OFFSETS[4 + usize::from(source - 5)] as usize;
+            raw[o..o + 2].copy_from_slice(&[20.0, 30.0]);
+            assert_eq!(transform(&st, &c, &raw).tex[0], [5., 9., 13.]);
+            c.vcd[1] = 1 << (2 * (source - 5));
+            assert_eq!(transform(&st, &c, &raw).tex[0], [25., 39., 13.]);
+            c.vcd[1] = 0;
+        }
     }
 
     #[test]
