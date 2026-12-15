@@ -30,3 +30,7 @@ EXPORTS
     WideCharToMultiByte
     GetModuleHandleA
     SleepConditionVariableCS
+    GetModuleHandleExA
+    GetModuleHandleExW
+    GetModuleFileNameA
+    GetModuleFileNameW
