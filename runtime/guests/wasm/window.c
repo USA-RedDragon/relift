@@ -300,6 +300,25 @@ static void element(rlw_window *w, rlw_val obj)
     rlw_set(r,obj,"focus",rlw_function(r,focus,w));
 }
 
+static rlw_val create_element(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)self;
+    const char *tag = n ? rlw_str(r,a[0],NULL) : NULL;
+    if (!tag || !*tag)
+        return RLW_UNDEFINED;
+    int canvas = !SDL_strcasecmp(tag,"canvas");
+    rlw_val obj = rlw_instance(r,canvas ? "HTMLCanvasElement" :
+        !SDL_strcasecmp(tag,"a") ? "HTMLAnchorElement" : "HTMLElement");
+    element(data,obj);
+    rlw_set(r,obj,"addEventListener",rlw_function(r,add_listener,data));
+    rlw_set(r,obj,"removeEventListener",rlw_function(r,remove_listener,data));
+    if (canvas) {
+        rlw_set(r,obj,"width",rlw_number(r,300));
+        rlw_set(r,obj,"height",rlw_number(r,150));
+    }
+    return obj;
+}
+
 static void size(rlw_window *w, int x, int y)
 {
     rlw_realm *r = w->r;
@@ -362,6 +381,7 @@ rlw_window *rlw_window_new(rlw_realm *r, SDL_Window *window, const char *id, con
     rlw_set(r, w->global, "localStorage", store);
     rlw_set(r, w->global, "document", rlw_retain(r, w->doc));
     rlw_set(r, w->global, "devicePixelRatio", rlw_number(r,SDL_GetWindowDisplayScale(window)));
+    rlw_set(r,w->doc,"createElement",rlw_function(r,create_element,w));
     rlw_set(r, w->doc, "getElementById", rlw_function(r, find_element, w));
     rlw_set(r, w->doc, "visibilityState", text(r,"visible"));
     rlw_set(r, w->canvas, "id", text(r,id));
