@@ -6261,30 +6261,8 @@ static bool submit_lazy(void) { return nvn_flag("RELIFT_NVN_SUBMIT_LAZY", &submi
 
 void nvn_vk_submit_lazy_force(int on) { submit_lazy_flag = on; }
 
-/**
- * @brief RELIFT_NVN_SUBMIT_IDLE (dev flag, off by default): a submit with nothing recorded (the batch already went at
- * a batch end) submits nothing and returns, as one with a batch does, instead of waiting for every batch in flight
- * (1.9 a present, 2.05 ms of the render thread in Ocarina's house on the 3090). The guest reads GPU-written bytes
- * only through waits that wait for their writers; a batch in flight that copies mirrors back, a readback still to
- * land or deferred, and staging in use keep the wait.
- */
-static int submit_idle_flag = -1;
-static int8_t submit_idle_ab = -1;
-static uint64_t submit_idle_skips;
-
-static bool submit_idle(void) { return nvn_flag("RELIFT_NVN_SUBMIT_IDLE", &submit_idle_flag, &submit_idle_ab) == 1; }
-
-void nvn_vk_submit_idle_force(int on)
-{
-    submit_idle_flag = on;
-    submit_idle_ab = on < 0 ? -1 : 0;
-}
-
-uint64_t nvn_vk_submit_idle_skips(void) { return submit_idle_skips; }
-
-/** @brief Whether a submit with nothing recorded may return without waiting (submit_idle). */
 /** @brief Submits with nothing recorded by what kept their wait: 0 deferred readback, 1 staging in use, 2 a landing,
- * 3 a readback pending, 4 a batch in flight copying mirrors back, 5 none (submit_idle returned at once). */
+ * 3 a readback pending, 4 a batch in flight copying mirrors back, 5 none (returned at once). */
 static uint64_t submit_idle_why[6];
 
 static bool submit_idle_ok(void)
@@ -6299,13 +6277,10 @@ static bool submit_idle_ok(void)
 
 bool(nvn_vk_submit)(replay *r)
 {
-    if (!g_recording && submit_idle() && submit_idle_ok()) {
-        submit_idle_skips++;
-        __atomic_add_fetch(&nvn_ab_engaged, 1, __ATOMIC_RELAXED);
-        return true;
-    }
+    /* An earlier batch end may have submitted the last command already. As for a nonempty submit, leave
+     * outstanding batches to their readers and sync waits unless staging or mirror work needs settling. */
     if (!g_recording)
-        return (nvn_vk_flush)(r);
+        return submit_idle_ok() || (nvn_vk_flush)(r);
     uint32_t s = g.slot;
     if (!submit_recorded(r))
         return false;
@@ -6773,7 +6748,11 @@ int nvn_vk_chunk_check(void)
         if (!nvn_vk_submit(&r) || nvn_vk_submitted() != sub + 2)
             rc = 4;
     }
-    if (!rc && (!nvn_vk_settle() || nvn_vk_finished() != nvn_vk_submitted()))
+    /* A queue submit after the final chunk has nothing to hand over. It must leave that chunk in flight until
+     * the guest waits for its sequence, at which point the copied bytes must be visible. */
+    if (!rc && (!nvn_vk_submit(&r) || nvn_vk_submitted() != sub + 2 || nvn_vk_finished() >= sub + 2))
+        rc = 7;
+    if (!nvn_vk_settle_through(sub + 2) || nvn_vk_finished() != nvn_vk_submitted())
         rc = 5;
     if (!rc && (((uint32_t *)out.map)[0] != 0x11223344u || ((uint32_t *)out.map)[1023] != 0x11223344u))
         rc = 6;
