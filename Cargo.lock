@@ -2600,6 +2600,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-wasm"
+version = "0.1.0"
+dependencies = [
+ "relift-cache",
+ "relift-emit",
+ "relift-guest",
+ "relift-ir",
+ "relift-proc",
+ "relift-wasm-formats",
+ "serde_json",
+ "wasmparser",
+]
+
+[[package]]
 name = "relift-wasm-formats"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,73 @@
+/**
+ * @file wasm.h
+ * @brief The WebAssembly CPU layer's host side: the description of a lifted
+ * module (generated with it by relift-wasm), instantiation and calls into
+ * its exports. Lifted code uses only relift/wasm/abi.h.
+ */
+#ifndef RELIFT_WASM_H
+#define RELIFT_WASM_H
+
+#include <relift/wasm/abi.h>
+
+/** @brief Kinds of exports and imports. */
+enum { RL_WASM_FUNC = 0, RL_WASM_TABLE = 1, RL_WASM_MEMORY = 2, RL_WASM_GLOBAL = 3 };
+
+typedef struct rl_wasm_export {
+    const char *name;
+    uint32_t kind;
+    uint32_t index;
+} rl_wasm_export;
+
+/** @brief An import: a = type id (function), min (table, memory); b = max. */
+typedef struct rl_wasm_import {
+    const char *module;
+    const char *name;
+    uint32_t kind;
+    uint32_t index;
+    uint64_t a, b;
+} rl_wasm_import;
+
+typedef struct rl_wasm_module {
+    uint32_t nfuncs;
+    const rl_fn *funcs;
+    const uint64_t *func_type;
+    const uint64_t *func_frame;
+    const uint32_t (*func_arity)[2];
+    uint32_t nglobals;
+    uint32_t ntables;
+    const uint32_t (*table_lim)[2];
+    int has_memory;
+    uint64_t mem_min, mem_max;
+    uint32_t nexports;
+    const rl_wasm_export *exports;
+    uint32_t nimports;
+    const rl_wasm_import *imports;
+    int64_t start;
+    int (*instantiate)(rl_ctx *c, uint8_t *mem);
+} rl_wasm_module;
+
+/** @brief Value stack slots and call depth of a new context. */
+#define RL_WASM_STACK_SLOTS (UINT64_C(1) << 22)
+#define RL_WASM_DEPTH_MAX 20000u
+
+/**
+ * @brief A context and memory for m: the memory reserved at its largest size
+ * with mem_min pages usable and zero, the tables empty, the globals zero.
+ * Imported globals are set by the caller before rl_wasm_instantiate.
+ */
+RL_RUNTIME_API rl_ctx *rl_wasm_new(const rl_wasm_module *m, uint8_t **mem);
+/** @brief Runs the generated instantiation (globals, element and data segments) and the start function; the trap code. */
+RL_RUNTIME_API int rl_wasm_instantiate(rl_ctx *c, uint8_t *mem);
+/** @brief Calls function func with args (one 64-bit slot each) and copies its results; the trap code, 0 when it returned. */
+RL_RUNTIME_API int rl_wasm_call(rl_ctx *c, uint8_t *mem, uint32_t func, const uint64_t *args, uint64_t *results);
+/** @brief The index of export name of kind, or -1. */
+RL_RUNTIME_API int64_t rl_wasm_export_index(const rl_wasm_module *m, const char *name, uint32_t kind);
+/** @brief Sets element i of tb: v is 0 for null, else a function index plus one. */
+RL_RUNTIME_API void rl_wasm_set_elem(rl_ctx *c, rl_wasm_table *tb, uint64_t i, uint64_t v);
+/** @brief The message of trap code. */
+RL_RUNTIME_API const char *rl_wasm_trap_message(uint32_t code);
+
+/** @brief WASI preview1: the program's arguments, set before rl_wasm_call. */
+RL_RUNTIME_API void rl_wasi_args(int argc, char **argv);
+
+#endif
