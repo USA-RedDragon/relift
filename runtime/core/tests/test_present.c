@@ -1099,6 +1099,64 @@ TEST(a_skipped_grid_frame_releases_the_previous_gpu_slot)
     rl_settings_reset();
 }
 
+/** @brief At 120 Hz the display grid would show four pictures per 30 Hz input. FSR 3 makes only one
+ * midpoint; don't replace the original or fill intervening vblanks with copies. */
+static int fsr3_pairs_body(void *arg)
+{
+    int *failures = arg;
+    enum { W = 64, H = 32, PAIRS = 14 };
+    const rl_window_backend *b = rl_window_backend_current();
+    rl_window *win = b && b->open ? b->open("fsr3", W, H) : NULL;
+    rl_present *p = win ? rl_window_presenter(win) : NULL;
+    if (!p) {
+        if (win)
+            b->close(win);
+        return 0;
+    }
+    rl_present_test_clock(fg_clock);
+    __atomic_store_n(&g_fg_now, rl_clock_ns(), __ATOMIC_RELEASE);
+    rl_present_stats stats = { 0 };
+    for (unsigned i = 0; i <= PAIRS; i++) {
+        uint8_t pixels[W * H * 4];
+        stripes(pixels, W, H, (int)i);
+        rl_present_slot s;
+        EXPECT(pan_field(W, H, 1.f));
+        EXPECT(rl_present_slot_begin(p, W, H, &s) && fill_slot(&s, pixels, W, H));
+        __atomic_add_fetch(&g_fg_now, 33333333, __ATOMIC_ACQ_REL);
+        rl_present_slot_end(p, &s, W, H);
+        uint64_t until = rl_clock_ns() + 2000000000;
+        do {
+            rl_sleep_ns(1000000);
+            rl_present_stats_get(p, &stats);
+        } while (stats.presented < 1 + 2 * i && rl_clock_ns() < until);
+        if (stats.presented != 1 + 2 * i)
+            break;
+    }
+    printf("    FSR 3: %llu pictures for %d inputs at 30 Hz on 120 Hz\n", (unsigned long long)stats.presented, PAIRS + 1);
+    EXPECT(stats.presented == 1 + 2 * PAIRS);
+    b->close(win);
+    rl_present_test_clock(NULL);
+    return 0;
+}
+
+TEST(framegen_fsr3_presents_one_midpoint_and_one_original_per_pair)
+{
+    setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0);
+    setenv("RELIFT_OFFSCREEN_HZ", "120", 1);
+    unsetenv(RL_WINDOW_ENV);
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK(rl_settings_set("video.frame_generation", "2x") == RL_SETTING_OK);
+    CHECK(rl_settings_set("video.frame_pacing", "true") == RL_SETTING_OK);
+    rl_window_set_backend(rl_offscreen_backend());
+    int failures = 0;
+    CHECK_EQ(rl_window_main(fsr3_pairs_body, &failures), 0);
+    CHECK_EQ(failures, 0);
+    rl_window_set_backend(NULL);
+    rl_fg_reset();
+    rl_settings_reset();
+}
+
 /** @brief Presents one RGB frame on the offscreen window, through rl_window_present_rgb as a CPU-drawn guest does. */
 static int offscreen_rgb_body(void *arg)
 {

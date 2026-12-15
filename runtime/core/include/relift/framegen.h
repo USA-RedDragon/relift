@@ -6,6 +6,9 @@
 #ifndef RELIFT_FRAMEGEN_H
 #define RELIFT_FRAMEGEN_H
 
+/** @brief The runtime includes the FidelityFX interpolation and optical flow backend. */
+#define RL_HAS_FSR3_FG 1
+
 #include <relift/post.h>
 #include <relift/upscale.h>
 
