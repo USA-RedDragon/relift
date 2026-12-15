@@ -945,9 +945,48 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  # Resolve the WineHQ and Ubuntu packages once, not on the clock of each
+  # corpus part. Even a cold cache leaves the lifts their full 15 minutes.
+  windows-wine:
+    name: Prepare the Windows corpus Wine packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      image: ${{ steps.image.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The set excludes packages already on the runner. Don't mix images
+      # or reuse a partial match from a different WineHQ pin.
+      - name: Identify the runner image
+        id: image
+        run: echo "version=${ImageVersion:?}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the WineHQ packages and their Ubuntu dependencies
+        id: wine
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/apt-debs/*.deb
+          key: apt-windows-corpus-${{ runner.arch }}-${{ steps.image.outputs.version }}-${{ hashFiles('scripts/ci/lib.sh', 'scripts/ci/windows-corpus-deps.sh', 'scripts/ci/apt-install.sh') }}
+
+      - name: Install and collect the pinned WineHQ wine, Xvfb, Mesa and Vulkan loader
+        if: steps.wine.outputs.cache-hit != 'true'
+        run: scripts/ci/windows-corpus-deps.sh corpus
+
+      - name: Hand the packages to every corpus part
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-wine
+          path: ~/.cache/apt-debs/*.deb
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
   windows-corpus:
     name: Windows guest corpus under Wine (D3D11 and Vulkan, part ${{ matrix.part }})
-    needs: [cross, windows-lavapipe]
+    needs: [cross, windows-lavapipe, windows-wine]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -976,24 +1015,23 @@ jobs:
           path: ${{ runner.temp }}
           # the artifact holds the folders under their full paths: no extra level
 
-      - name: Restore the cached packages
-        id: apt-restore-7
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Take the WineHQ and Ubuntu packages from their job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: windows-wine
           path: ~/.cache/apt-debs
-          key: apt-windows-corpus-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
-          restore-keys: apt-windows-corpus-${{ runner.os }}-${{ runner.arch }}-
 
-      - name: Install the pinned WineHQ wine, Xvfb with Mesa's software OpenGL and the Vulkan loader
-        timeout-minutes: 8
-        run: scripts/ci/windows-corpus-deps.sh corpus
-
-      - name: Save the packages the install downloaded
-        if: steps.apt-restore-7.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/apt-debs
-          key: apt-windows-corpus-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
+      - name: Install Wine and its dependencies from the package set
+        env:
+          PACKAGE_IMAGE: ${{ needs.windows-wine.outputs.image }}
+        run: |
+          # During an image rollout, let apt fill any gaps in the set
+          # rather than forcing packages from a different base image.
+          if [ "$PACKAGE_IMAGE" = "$ImageVersion" ]; then
+            scripts/ci/windows-corpus-deps.sh offline
+          else
+            scripts/ci/windows-corpus-deps.sh corpus
+          fi
 
       - name: Restore the zig archive
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
