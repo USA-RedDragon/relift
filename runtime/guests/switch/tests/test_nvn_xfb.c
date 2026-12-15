@@ -9,6 +9,37 @@
 
 #include <string.h>
 
+/** A legacy pack can supply working shader code but omit the NVN1 control section's capture layout. */
+TEST(nvn_xfb_draw_rejects_a_table_missing_the_bound_programs_capture)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t ctl = t_heap(c, 0x200000);
+    uint8_t *mem = t_mem();
+    rl_st32(mem, ctl, 0x98761234u);
+    rl_st32(mem, ctl + 4, 1);
+    mem[ctl + 0xdc] = 0x20;
+    mem[ctl + 0x4dc] = 3;
+    mem[ctl + 0x6dc] = 12;
+    mem[ctl + 0x6e8] = 1;
+    static nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    st.control[NVN_STAGE_VERTEX] = ctl;
+    replay r = { .c = c, .mem = mem, .st = &st };
+    static const nvn_module last = { .stage = NVN_STAGE_VERTEX, .key = "no-capture" };
+    nvn_xfb_draw x;
+    st.xfb.on = true;
+    mem[ctl + 0x6ec] = 0;
+    st.consts[NVN_STAGE_VERTEX] = nvn_v1_consts(mem, 0, ctl);
+    CHECK_EQ(nvn_xfb_draw_prepare(&r, &last, 0, 3, &x), RL_OK);
+    mem[ctl + 0x6ec] = 1;
+    st.consts[NVN_STAGE_VERTEX] = nvn_v1_consts(mem, 0, ctl);
+    memset(mem + ctl, 0, 0x800); /* The application reused its control section after SetShaders. */
+    st.xfb.on = false;
+    CHECK_EQ(nvn_xfb_draw_prepare(&r, &last, 0, 3, &x), RL_OK);
+    st.xfb.on = true;
+    CHECK_EQ(nvn_xfb_draw_prepare(&r, &last, 0, 3, &x), RL_PENDING);
+}
+
 TEST(nvn_xfb_records_pack_in_slot_order_with_only_the_selected_words)
 {
     static nvn_module m;

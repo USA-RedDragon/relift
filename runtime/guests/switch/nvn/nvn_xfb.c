@@ -519,8 +519,17 @@ int nvn_xfb_draw_prepare(replay *r, const nvn_module *last, uint32_t mode, uint3
     memset(x, 0, sizeof *x);
     if (last && last->xfb_mask & 1u)
         st->xfb.stride0 = last->xfb_stride[0];
-    if (!st->xfb.on || !last || !last->xfb_mask)
+    if (!st->xfb.on || !last)
         return RL_OK;
+    if (!last->xfb_mask) {
+        /* A noncapturing program is legal here, but an old pack can lose a capturing program's control. */
+        unsigned buffers = (unsigned)last->stage < NVN_STAGES ? st->consts[last->stage].xfb_buffers : 0;
+        if (buffers && buffers <= NVN_XFB_BUFFERS)
+            return nvn_vk_stop(r, "program %s declares transform feedback (%u buffers) but its shader table has none; "
+                                  "rebuild the program pack and tables from the original shader folder with .ctl files",
+                               last->key, buffers);
+        return RL_OK;
+    }
     if (last->xfb_record) {
         for (uint32_t i = 0; i < NVN_XFB_BUFFERS; i++)
             if (last->xfb_mask & 1u << i && (!st->xfb.addr[i] || !nvn_gpu_mapped(st->xfb.addr[i], st->xfb.size[i])))
