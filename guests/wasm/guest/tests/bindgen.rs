@@ -1135,11 +1135,17 @@ fn observers_resolve_host_constructors() {
       (import "./t.js" "prototype" (func (result externref)))
       (import "./t.js" "descriptor" (func (param externref externref) (result externref)))
       (import "./t.js" "offscreen" (func (param i32 i32) (result externref)))
+      (import "./t.js" "socket" (func (param i32 i32) (result externref)))
+      (memory 1) (data (i32.const 16) "wss://test")
 )"#,
         r#"function __wbg_get_imports() {
     const import0 = {
         offscreen: function() { return handleError(function (arg0, arg1) {
             const ret = new OffscreenCanvas(arg0 >>> 0, arg1 >>> 0);
+            return ret;
+        }, arguments); },
+        socket: function() { return handleError(function (arg0, arg1) {
+            const ret = new WebSocket(getStringFromWasm0(arg0, arg1));
             return ret;
         }, arguments); },
         resize: function(arg0) {
@@ -1184,6 +1190,9 @@ int main(void) {
     rlw_set(r,host.global,"OffscreenCanvas",rlw_function(r,ctor,NULL));
     uint64_t dims[]={31,47}, canvas;
     assert(!rl_wasm_call(c,mem,4,dims,&canvas) && rlw_instanceof(r,canvas,"OffscreenCanvas"));
+    rlw_set(r,host.global,"WebSocket",rlw_function(r,ctor,NULL));
+    uint64_t url[]={16,10}, socket;
+    assert(!rl_wasm_call(c,mem,5,url,&socket) && !strcmp(rlw_str(r,socket,NULL),"wss://test"));
     uint64_t fn=rlw_function(r,ctor,NULL),obj;
     for(int i=0;i<2;i++)assert(!rl_wasm_call(c,mem,i,&fn,&obj) && obj==fn);
     uint64_t a[]={0,rlw_string(r,"devicePixelContentBoxSize",25)};

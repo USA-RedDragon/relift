@@ -12,6 +12,27 @@ static rlw_val call(rlw_realm *r, rlw_val self, const char *name, rlw_val *args,
     return result;
 }
 
+static rlw_val socket_event(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
+{
+    int *events = data;
+    assert(n==1);
+    if (*events==0) {
+        rlw_val msg=rlw_string(r,"KTLX",4);
+        call(r,self,"send",&msg,1);
+        rlw_release(r,msg);
+    } else if (*events==1) {
+        rlw_val msg=rlw_get(r,args[0],"data");
+        assert(rlw_str(r,msg,NULL) && !strcmp(rlw_str(r,msg,NULL),"KTLX"));
+        rlw_release(r,msg);
+    } else {
+        rlw_val code=rlw_get(r,args[0],"code");
+        assert(rlw_num(r,code)==1000);
+        rlw_release(r,code);
+    }
+    ++*events;
+    return RLW_UNDEFINED;
+}
+
 static void check(const char *ca, const char *url, int success)
 {
     rlw_realm *r = rlw_realm_new();
@@ -21,6 +42,24 @@ static void check(const char *ca, const char *url, int success)
     rlw_set(r,nav,"userAgent",rlw_string(r,"app/1",5));
     rlw_set(r,global,"navigator",nav);
     rlw_fetch_attach(loop,global,ca);
+    if (success==1) {
+        char endpoint[256];
+
+        snprintf(endpoint,sizeof endpoint,"wss%ssocket",url+5);
+        rlw_val address=rlw_string(r,endpoint,strlen(endpoint));
+        rlw_val socket=call(r,global,"WebSocket",&address,1);
+        assert(rlw_instanceof(r,socket,"WebSocket"));
+        int events=0;
+        rlw_set(r,socket,"onopen",rlw_function(r,socket_event,&events));
+        rlw_set(r,socket,"onmessage",rlw_function(r,socket_event,&events));
+        rlw_set(r,socket,"onclose",rlw_function(r,socket_event,&events));
+        for (unsigned i=0;i<500 && events<3;i++) {
+            rlw_loop_run_once(loop);
+            rlw_loop_wait(loop,5);
+        }
+        assert(events==3);
+        rlw_release(r,address); rlw_release(r,socket);
+    }
     rlw_val params[] = {rlw_string(r,url,strlen(url)),rlw_object(r)};
     rlw_val headers = call(r,global,"Headers",NULL,0);
     rlw_val pair[] = {rlw_string(r,"X-Test",6),rlw_string(r,"local",5)};
