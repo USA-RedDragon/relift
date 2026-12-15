@@ -268,12 +268,12 @@ fn build(
     let (api, bytes, placed, plan) = project.load()?;
     let ns = &api.namespace;
     let win = project.guest == "windows";
-    if !mods.is_empty() && !win {
-        return Err("entry redirects require a Windows library".into());
-    }
-    let redirects = redirect::resolve(mods, &bytes, &api)?;
     let x64 = win
         || matches!(&placed, Input::Elf(p) if relift_linux::cpu::Arch::of(p.object.machine) == Some(relift_linux::cpu::Arch::X64));
+    if !mods.is_empty() && !x64 {
+        return Err("entry redirects require an x86-64 library".into());
+    }
+    let redirects = redirect::resolve(mods, &bytes, &api, &placed)?;
     let cpu = if x64 { "x64" } else { "arm64" };
     let dir = std::env::current_dir()?.join("build/library").join(ns);
     fs::create_dir_all(&dir)?;
@@ -307,6 +307,7 @@ fn build(
                 (arch, relift_linux::cpu::GuestCpu::CortexA57),
                 image,
                 &lift::Emit {
+                    redirects: redirects.keys().copied().collect(),
                     force_trampoline: true,
                     cold: false,
                     shard_bytes: 1 << 20,
@@ -315,6 +316,13 @@ fn build(
                 &sink,
             )?;
             for result in results {
+                for pc in redirects.keys() {
+                    if !result.layout.functions.contains_key(pc) {
+                        return Err(
+                            format!("redirect {pc:#x} is not a lifted function entry").into()
+                        );
+                    }
+                }
                 for bad in &result.unlifted {
                     if !x64 {
                         return Err(format!(

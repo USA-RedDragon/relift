@@ -919,6 +919,7 @@ pub fn build(
         }
     };
     let emit = lift::Emit {
+        redirects: Default::default(),
         force_trampoline: settings.emit.trampoline,
         cold: settings.emit.cold,
         shard_bytes: (settings.emit.shard_kib as usize).max(1) << 10,
