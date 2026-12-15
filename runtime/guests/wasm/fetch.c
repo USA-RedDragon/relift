@@ -1,0 +1,283 @@
+#include "fetch.h"
+#include <curl/curl.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define HEADERS 0x48445253u
+#define BODY_LIMIT (128u*1024u*1024u)
+
+typedef struct {
+    rlw_loop *loop;
+    char *bundle;
+} fetch_config;
+
+typedef struct {
+    struct curl_slist *items;
+} headers;
+
+typedef struct {
+    rlw_ticket *ticket;
+    pthread_t thread;
+    int started;
+    atomic_int stop;
+    rlw_val resolve,reject;
+    char *url,*bundle,*bytes;
+    size_t size,capacity;
+    long status;
+    CURLcode error;
+    struct curl_slist *headers;
+} transfer;
+
+static pthread_once_t init = PTHREAD_ONCE_INIT;
+static CURLcode init_status;
+static void initialize(void) { init_status = curl_global_init(CURL_GLOBAL_DEFAULT); }
+
+static char *host_bundle(const char *path)
+{
+    const char *locations[] = {"/etc/ssl/certs/ca-certificates.crt","/etc/ssl/cert.pem",
+        "/etc/pki/tls/certs/ca-bundle.crt","/etc/ca-certificates/extracted/tls-ca-bundle.pem",NULL};
+    if (path)
+        return *path ? strdup(path) : NULL;
+    for (unsigned i=0;locations[i];i++) {
+        FILE *f = fopen(locations[i],"rb");
+        if (f) {
+            fclose(f);
+            return strdup(locations[i]);
+        }
+    }
+    return NULL;
+}
+
+static void free_headers(void *data)
+{
+    headers *h = data;
+    curl_slist_free_all(h->items);
+    free(h);
+}
+
+static headers *header_list(rlw_realm *r, rlw_val obj)
+{
+    rlw_val native = rlw_get(r,obj,"\001headers");
+    headers *h = rlw_host_ptr(r,native,HEADERS);
+    rlw_release(r,native);
+    return h;
+}
+
+static const char *clean(rlw_realm *r, rlw_val v)
+{
+    size_t len;
+    const char *s = rlw_str(r,v,&len);
+    return s && strlen(s)==len && !strpbrk(s,"\r\n") ? s : NULL;
+}
+
+static rlw_val append_header(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data;
+    headers *h = header_list(r,self);
+    const char *key = n>=2 ? clean(r,a[0]) : NULL, *value = n>=2 ? clean(r,a[1]) : NULL;
+    if (!h || !key || !*key || strspn(key,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")!=strlen(key) || !value)
+        return RLW_UNDEFINED;
+    size_t size = strlen(key)+strlen(value)+3;
+    char *line = malloc(size);
+    if (!line)
+        abort();
+    snprintf(line,size,"%s: %s",key,value);
+    struct curl_slist *next = curl_slist_append(h->items,line);
+    if (!next)
+        abort();
+    h->items = next;
+    free(line);
+    return RLW_UNDEFINED;
+}
+
+static rlw_val make_headers(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data; (void)self; (void)a; (void)n;
+    rlw_val obj = rlw_instance(r,"Headers");
+    headers *h = calloc(1,sizeof *h);
+    if (!h)
+        abort();
+    rlw_set(r,obj,"\001headers",rlw_host(r,HEADERS,h,free_headers));
+    rlw_set(r,obj,"append",rlw_function(r,append_header,NULL));
+    return obj;
+}
+
+static rlw_val make_request(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data; (void)self;
+    if (!n || !clean(r,a[0]))
+        return RLW_UNDEFINED;
+    rlw_val obj = rlw_instance(r,"Request");
+    rlw_set(r,obj,"url",rlw_retain(r,a[0]));
+    if (n>1) {
+        rlw_set(r,obj,"headers",rlw_get(r,a[1],"headers"));
+        rlw_set(r,obj,"method",rlw_get(r,a[1],"method"));
+        rlw_set(r,obj,"signal",rlw_get(r,a[1],"signal"));
+    }
+    return obj;
+}
+
+static size_t receive(char *ptr, size_t size, size_t n, void *data)
+{
+    transfer *t = data;
+    if (!size || n > (BODY_LIMIT-t->size)/size)
+        return 0;
+    size_t len = size*n;
+    if (t->size+len>t->capacity) {
+        size_t capacity = t->capacity ? t->capacity : 16384;
+        while (capacity<t->size+len)
+            capacity *= 2;
+        char *p = realloc(t->bytes,capacity);
+        if (!p)
+            return 0;
+        t->bytes = p;
+        t->capacity = capacity;
+    }
+    if (len)
+        memcpy(t->bytes+t->size,ptr,len);
+    t->size += len;
+    return len;
+}
+
+static int cancelled(void *data, curl_off_t total, curl_off_t received, curl_off_t up, curl_off_t sent)
+{
+    (void)total; (void)received; (void)up; (void)sent;
+    transfer *t = data;
+    return atomic_load(&t->stop);
+}
+
+static void *perform(void *data)
+{
+    transfer *t = data;
+    CURL *h = curl_easy_init();
+    t->error = CURLE_FAILED_INIT;
+    if (h) {
+#define SET(opt,val) do { t->error = curl_easy_setopt(h,CURLOPT_##opt,val); if (t->error) goto done; } while (0)
+        SET(URL,t->url);
+        SET(PROTOCOLS_STR,"https");
+        SET(REDIR_PROTOCOLS_STR,"https");
+        SET(SSL_VERIFYPEER,1L);
+        SET(SSL_VERIFYHOST,2L);
+        SET(CAINFO,t->bundle);
+        SET(CAPATH,NULL);
+        SET(NOSIGNAL,1L);
+        SET(TIMEOUT,30L);
+        SET(CONNECTTIMEOUT,10L);
+        SET(HTTPHEADER,t->headers);
+        SET(WRITEFUNCTION,receive);
+        SET(WRITEDATA,t);
+        SET(NOPROGRESS,0L);
+        SET(XFERINFOFUNCTION,cancelled);
+        SET(XFERINFODATA,t);
+#undef SET
+        t->error = curl_easy_perform(h);
+        if (!t->error)
+            t->error = curl_easy_getinfo(h,CURLINFO_RESPONSE_CODE,&t->status);
+    done:
+        curl_easy_cleanup(h);
+    }
+    rlw_loop_signal(t->ticket);
+    return NULL;
+}
+
+static void release_transfer(rlw_realm *r, void *data)
+{
+    transfer *t = data;
+    atomic_store(&t->stop,1);
+    if (t->started)
+        pthread_join(t->thread,NULL);
+    rlw_release(r,t->resolve); rlw_release(r,t->reject);
+    curl_slist_free_all(t->headers);
+    free(t->bytes); free(t->url); free(t->bundle); free(t);
+}
+
+static rlw_val response_text(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data; (void)a; (void)n;
+    rlw_val bytes = rlw_get(r,self,"\001bytes");
+    rlw_val p = rlw_resolved(r,bytes);
+    rlw_release(r,bytes);
+    return p;
+}
+
+static rlw_val complete(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)self; (void)a; (void)n;
+    transfer *t = data;
+    rlw_val obj;
+    if (!t->error) {
+        obj = rlw_instance(r,"Response");
+        rlw_set(r,obj,"status",rlw_number(r,t->status));
+        rlw_set(r,obj,"ok",rlw_bool(t->status>=200 && t->status<300));
+        rlw_set(r,obj,"\001bytes",rlw_string(r,t->bytes ? t->bytes : "",t->size));
+        rlw_set(r,obj,"text",rlw_function(r,response_text,NULL));
+    } else {
+        const char *s = curl_easy_strerror(t->error);
+        obj = rlw_instance(r,"TypeError");
+        rlw_set(r,obj,"message",rlw_string(r,s,strlen(s)));
+    }
+    rlw_release(r,rlw_call(r,t->error ? t->reject : t->resolve,RLW_UNDEFINED,&obj,1));
+    rlw_release(r,obj);
+    return RLW_UNDEFINED;
+}
+
+static rlw_val fetch(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)self;
+    fetch_config *config = data;
+    transfer *t = calloc(1,sizeof *t);
+    if (!t)
+        abort();
+    atomic_init(&t->stop,0);
+    rlw_val p = rlw_promise(r,&t->resolve,&t->reject);
+    rlw_val req = n ? a[0] : RLW_UNDEFINED;
+    rlw_val url = rlw_kind(r,req)==RLW_K_STRING ? rlw_retain(r,req) : rlw_get(r,req,"url");
+    rlw_val method = rlw_get(r,req,"method"), list = rlw_get(r,req,"headers");
+    const char *s = clean(r,url);
+    const char *verb = clean(r,method);
+    if (s && (method==RLW_UNDEFINED || (verb && !strcmp(verb,"GET"))))
+        t->url = strdup(s);
+    if (config->bundle)
+        t->bundle = strdup(config->bundle);
+    headers *h = header_list(r,list);
+    for (struct curl_slist *i=h ? h->items : NULL;i;i=i->next) {
+        t->headers = curl_slist_append(t->headers,i->data);
+        if (!t->headers)
+            abort();
+    }
+    rlw_release(r,url); rlw_release(r,method); rlw_release(r,list);
+    rlw_val fn = rlw_function_owning(r,complete,t,release_transfer);
+    t->ticket = rlw_loop_defer(config->loop,fn);
+    rlw_release(r,fn);
+    if (!t->url || !t->bundle || init_status || pthread_create(&t->thread,NULL,perform,t)) {
+        t->error = CURLE_FAILED_INIT;
+        rlw_loop_signal(t->ticket);
+    } else {
+        t->started = 1;
+    }
+    return p;
+}
+
+static void drop_config(rlw_realm *r, void *data)
+{
+    (void)r;
+    fetch_config *config = data;
+    free(config->bundle);
+    free(config);
+}
+
+void rlw_fetch_attach(rlw_loop *loop, rlw_val global, const char *ca_bundle)
+{
+    pthread_once(&init,initialize);
+    rlw_realm *r = rlw_loop_realm(loop);
+    fetch_config *config = malloc(sizeof *config);
+    if (!config)
+        abort();
+    *config = (fetch_config){loop,host_bundle(ca_bundle)};
+    rlw_set(r,global,"fetch",rlw_function_owning(r,fetch,config,drop_config));
+    rlw_set(r,global,"Headers",rlw_function(r,make_headers,NULL));
+    rlw_set(r,global,"Request",rlw_function(r,make_request,NULL));
+}

@@ -1,0 +1,63 @@
+#include "fetch.h"
+#include <assert.h>
+#include <string.h>
+#include <stdio.h>
+
+static rlw_val call(rlw_realm *r, rlw_val self, const char *name, rlw_val *args, unsigned n)
+{
+    rlw_val fn = rlw_get(r,self,name);
+    assert(rlw_kind(r,fn)==RLW_K_FUNCTION);
+    rlw_val result = rlw_call(r,fn,self,args,n);
+    rlw_release(r,fn);
+    return result;
+}
+
+static void check(const char *ca, const char *url, int success)
+{
+    rlw_realm *r = rlw_realm_new();
+    rlw_loop *loop = rlw_loop_new(r,NULL,NULL);
+    rlw_val global = rlw_object(r);
+    rlw_fetch_attach(loop,global,ca);
+    rlw_val params[] = {rlw_string(r,url,strlen(url)),rlw_object(r)};
+    rlw_val headers = call(r,global,"Headers",NULL,0);
+    rlw_val pair[] = {rlw_string(r,"X-Test",6),rlw_string(r,"local",5)};
+    call(r,headers,"append",pair,2);
+    rlw_set(r,params[1],"headers",headers);
+    rlw_val req = call(r,global,"Request",params,2);
+    rlw_val p = call(r,global,"fetch",&req,1);
+    assert(rlw_kind(r,p)==RLW_K_PROMISE);
+    if (rlw_promise_state(r,p)==RLW_PENDING) {
+        assert(rlw_loop_wait(loop,5000));
+        rlw_loop_run_once(loop);
+    }
+    if (success) {
+        if (rlw_promise_state(r,p)==RLW_REJECTED) {
+            rlw_val reason=rlw_promise_value(r,p), message=rlw_get(r,reason,"message");
+            fprintf(stderr,"fetch rejected: %s\n",rlw_str(r,message,NULL));
+        }
+        assert(rlw_promise_state(r,p)==RLW_FULFILLED);
+        rlw_val response=rlw_promise_value(r,p), status=rlw_get(r,response,"status");
+        assert(rlw_num(r,status)==200);
+        rlw_val body=call(r,response,"text",NULL,0), text=rlw_promise_value(r,body);
+        assert(!strcmp(rlw_str(r,text,NULL),"verified"));
+        rlw_release(r,text); rlw_release(r,body); rlw_release(r,status); rlw_release(r,response);
+    } else {
+        assert(rlw_promise_state(r,p)==RLW_REJECTED);
+    }
+    rlw_release(r,req); rlw_release(r,p); rlw_release(r,global);
+    for (int i=0;i<2;i++) { rlw_release(r,params[i]); rlw_release(r,pair[i]); }
+    rlw_loop_free(loop);
+    assert(!rlw_live(r));
+    rlw_realm_free(r);
+}
+
+int main(int argc, char **argv)
+{
+    assert(argc==4);
+    check(argv[1],argv[2],1);
+    check(argv[1],argv[3],0);
+    check("",argv[2],0);
+    check(NULL,argv[2],0);
+    check(argv[1],"file:///etc/hosts",0);
+    puts("fetch: ok");
+}
