@@ -2351,6 +2351,7 @@ VkFormat nvn_vk_format(uint32_t f, VkImageAspectFlags *aspect)
     case 53: *aspect = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT; return depth24_stencil8_format();
     case 54: *aspect = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT; return VK_FORMAT_D32_SFLOAT_S8_UINT;
     case 56: return VK_FORMAT_R8G8B8A8_SRGB;
+    case 60: return VK_FORMAT_B5G6R5_UNORM_PACK16;
     case 61: return VK_FORMAT_A2B10G10R10_UNORM_PACK32;
     case 62: return VK_FORMAT_A2B10G10R10_UINT_PACK32;
     case 63: return VK_FORMAT_B10G11R11_UFLOAT_PACK32;

@@ -1740,6 +1740,38 @@ TEST(nvn_a_barrier_over_a_whole_volume_names_its_remaining_layers)
     CHECK_EQ(nvn_vk_image_range(&vol).layerCount, 1u);
 }
 
+TEST(nvn_rgb565_decodes_red_in_the_low_bits_and_blue_in_the_high_bits)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    if (!hos.vm.host_page) {
+        hos.vm.host_page = 4096;
+        hos.vm.size = 0x10000;
+    }
+    static rl_ctx c;
+    static uint8_t mem[0x10000];
+    nvn_gfx st = { 0 };
+    replay r = { .c = &c, .mem = mem, .st = &st };
+    const uint64_t pool = 0x1b0, tex = 0x2b0;
+    const uint16_t words[] = { 0x001f, 0x07e0, 0xf800, 0xffff };
+    const uint8_t expected[] = { 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255 };
+    memcpy(mem + 0x4000, words, sizeof words);
+    CHECK(nvn_pool_make(pool, 0, 0x10000, 0x2a1));
+    nvn_tex_desc d = { .target = 1, .format = 60, .width = 4, .height = 1, .depth = 1, .levels = 1, .flags = 1u << 4,
+                       .stride = 32, .pool = pool, .offset = 0x4000 };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_vk_can_image(&d));
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    vimg *v = nvn_vk_image(&r, tex);
+    CHECK(v != NULL);
+    uint8_t *px = nvn_vk_read_rgba8(&r, v);
+    CHECK(px != NULL);
+    CHECK(!memcmp(px, expected, sizeof expected));
+    free(px);
+    CHECK(nvn_vk_flush(&r));
+}
+
 TEST(nvn_an_integer_texture_reads_back_bit_for_bit)
 {
     nvn_probes probes;
