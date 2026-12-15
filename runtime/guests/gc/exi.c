@@ -10,6 +10,116 @@
  */
 #include "gc_int.h"
 
+#include <string.h>
+
+enum { SECTOR = 8192, MBIT = 128 * 1024 };
+
+bool rl_gc_mount_card(rl_gc *m, const char *path)
+{
+    if (!path || m->card.file)
+        return false;
+    FILE *f = fopen(path, "r+b");
+    if (!f) {
+        f = fopen(path, "w+bx");
+        if (!f)
+            return false;
+        uint8_t erased[SECTOR];
+        memset(erased, 0xff, sizeof erased);
+        for (int i = 0; i < 4 * MBIT / SECTOR; ++i) {
+            if (fwrite(erased, 1, SECTOR, f) != SECTOR) {
+                fclose(f);
+                return false;
+            }
+        }
+    }
+    long size = fseek(f, 0, SEEK_END) ? -1 : ftell(f);
+    if (size < 4 * MBIT || size > 128 * MBIT || (size & (size - 1))) {
+        fclose(f);
+        return false;
+    }
+    m->card.file = f;
+    m->card.size = (uint32_t)size;
+    /* The card starts unlocked. The IPL SRAM has a zero flash ID and its
+     * one's complement checksum in the extended area. */
+    m->sram[58] = 0xff;
+    m->exi.ch[0].csr |= 0x1000;
+    return true;
+}
+
+static void card_done(rl_gc *m)
+{
+    if (m->card.cmd == 0xf1 && m->card.pos >= 3) {
+        uint8_t erased[SECTOR];
+        memset(erased, 0xff, sizeof erased);
+        FILE *f = m->card.file;
+        if (fseek(f, (long)(m->card.address & ~(SECTOR - 1u)), SEEK_SET) ||
+            fwrite(erased, 1, SECTOR, f) != SECTOR || fflush(f))
+            m->card.errors |= 0x10;
+    } else if (!m->card.programmed) {
+        return;
+    }
+    if (m->card.irq)
+        m->exi.ch[0].csr |= 2;
+}
+
+static uint8_t card_byte(rl_gc *m, uint8_t b)
+{
+    uint32_t pos = m->card.pos++;
+    if (!pos) {
+        m->card.cmd = b;
+        if (b == 0x89)
+            m->card.errors = 0;
+        return 0xff;
+    }
+    switch (m->card.cmd) {
+    case 0: /* EXI device ID: one dummy byte then capacity in Mbit. */
+        return pos == 1 ? 0x80 : (uint8_t)((m->card.size / MBIT) >> (24 - 8 * ((pos - 2) & 3)));
+    case 0x81: m->card.irq = (b & 1) != 0; break;
+    case 0x83: return 0x41 | m->card.errors;
+    case 0xf1:
+    case 0xf2:
+    case 0x52:
+        if (pos == 1) m->card.address = (uint32_t)b << 17;
+        if (pos == 2) m->card.address |= (uint32_t)b << 9;
+        if (pos == 3) m->card.address |= (b & 3u) << 7;
+        if (pos == 4) m->card.address |= b & 127u;
+        m->card.address &= m->card.size - 1;
+        break;
+    }
+    return 0xff;
+}
+
+static void card_transfer(rl_gc *m, uint32_t cr, bool write)
+{
+    rl_gc_exi_chan *c = &m->exi.ch[0];
+    if (!(cr & 2)) {
+        unsigned n = ((cr >> 4) & 3) + 1;
+        uint32_t reply = 0;
+        for (unsigned i = 0; i < n; i++) {
+            unsigned shift = 24 - i * 8;
+            reply |= (uint32_t)card_byte(m, (uint8_t)(c->data >> shift)) << shift;
+        }
+        if (!write)
+            c->data = reply;
+        return;
+    }
+    int64_t off = rl_gc_mem1_offset(c->mar, c->len);
+    uint32_t addr = m->card.address;
+    FILE *f = m->card.file;
+    if (off < 0 || c->len > m->card.size - addr || fseek(f, (long)addr, SEEK_SET)) {
+        m->card.errors |= 8;
+        return;
+    }
+    if (write && m->card.cmd == 0xf2 && m->card.pos >= 5) {
+        if (fwrite(m->mem1 + off, 1, c->len, f) != c->len || fflush(f))
+            m->card.errors |= 8;
+        m->card.programmed = true;
+    } else if (!write && m->card.cmd == 0x52 && m->card.pos >= 5) {
+        if (fread(m->mem1 + off, 1, c->len, f) != c->len)
+            m->card.errors |= 8;
+    }
+}
+
 enum {
     CSR = 0x0,
     MAR = 0x4,
@@ -47,6 +157,16 @@ static void transfer(rl_gc *m, unsigned ch, uint32_t cr)
     rl_gc_exi *x = &m->exi;
     bool ipl = ch == 0 && (x->ch[0].csr & CS_MASK) == CS_DEV1;
     bool write = ((cr >> 2) & 3) == 1;
+    if (!ch && m->card.file && (x->ch[0].csr & CS_MASK) == 0x80) {
+        card_transfer(m, cr, write);
+        return;
+    }
+    if (ipl && x->ipl_have_cmd && (cr & DMA) && !write && x->ipl_cmd == 0x20000100) {
+        int64_t off = rl_gc_mem1_offset(x->ch[0].mar, x->ch[0].len);
+        if (off >= 0 && x->ch[0].len <= sizeof m->sram)
+            memcpy(m->mem1 + off, m->sram, x->ch[0].len);
+        return;
+    }
     if (ipl && !(cr & DMA) && !write && x->ipl_have_cmd && (x->ipl_cmd & 0xFFFFFF00u) == RL_GC_IPL_RTC) {
         /* The real-time clock: seconds since 2000-01-01, the machine's RTC base (the guest's time base is its own: it sets it from this once at start). */
         x->ch[0].data = (uint32_t)m->rtc_base;
@@ -73,9 +193,16 @@ void rl_gc_exi_write(rl_gc *m, uint32_t a, uint32_t v)
     rl_gc_exi_chan *c = &m->exi.ch[ch];
     switch ((a - RL_GC_EXI_BASE) % CHAN) {
     case CSR:
-        if (ch == 0 && (v & CS_MASK) != (c->csr & CS_MASK))
+        if (ch == 0 && (v & CS_MASK) != (c->csr & CS_MASK)) {
             m->exi.ipl_have_cmd = false;
-        c->csr = v;
+            if (m->card.file && (c->csr & CS_MASK) == 0x80)
+                card_done(m);
+            m->card.pos = 0;
+            m->card.programmed = false;
+        }
+        c->csr = (c->csr & 0x080au & ~v) | (v & 0x27f5u);
+        if (!ch && m->card.file)
+            c->csr |= 0x1000;
         break;
     case MAR:
         c->mar = v;
@@ -88,6 +215,7 @@ void rl_gc_exi_write(rl_gc *m, uint32_t a, uint32_t v)
         if (v & TSTART) {
             transfer(m, ch, v);
             c->cr &= ~(uint32_t)TSTART;
+            c->csr |= 8;
         }
         break;
     default:

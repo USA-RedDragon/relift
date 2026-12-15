@@ -60,6 +60,14 @@ struct rl_gc {
     /** @brief Whether the machine allocated mem1 (rl_gc_create) and frees it. */
     bool owns_mem1;
     rl_gc_exi exi;
+    /** @brief EXI slot A raw flash and current chip-select transaction. */
+    struct {
+        FILE *file;
+        uint32_t size, address, pos;
+        uint8_t cmd, errors;
+        bool irq, programmed;
+    } card;
+    uint8_t sram[64];
     uint8_t lc[RL_GC_LC_SIZE];
     uint64_t unmapped;
     rl_gc_uart_fn *uart_fn;
