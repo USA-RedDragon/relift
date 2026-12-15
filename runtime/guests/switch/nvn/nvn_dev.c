@@ -2606,7 +2606,7 @@ static bool native_handle_take(uint64_t builder, uint32_t *handle)
  * in a pool, through the layer's own guest write, which moves the texture watches' stamps so the host images are
  * uploaded again.
  */
-static void prompts_write(void *user, const rl_prompts_seg *segs, size_t n)
+void nvn_prompts_write(void *user, const rl_prompts_seg *segs, size_t n)
 {
     (void)user;
     for (size_t i = 0; i < n;) {
@@ -2616,6 +2616,8 @@ static void prompts_write(void *user, const rl_prompts_seg *segs, size_t n)
             w[k] = (nvn_rw_seg){ segs[i].addr, segs[i].len, segs[i].bytes };
         nvn_rw_count cnt = { 0 };
         nvn_track_write(rl_mem_base(), w, k, &cnt);
+        for (uint32_t j = 0; j < k; j++)
+            nvn_wrote(rl_mem_base(), w[j].addr, w[j].n);
     }
 }
 
@@ -2662,7 +2664,7 @@ uint64_t nvnh_nvnMemoryPoolInitialize(rl_ctx *c, uint8_t *mem)
     if (ok && memory && size) {   /* (a texture archive the button prompts change while the game runs?) */
         static atomic_bool writer;
         if (!atomic_exchange(&writer, true))
-            rl_prompts_set_writer(prompts_write, NULL);
+            rl_prompts_set_writer(nvn_prompts_write, NULL);
         rl_prompts_loaded(mem, memory, size);
     }
     trace("nvnMemoryPoolInitialize(0x%llx, memory 0x%llx, size 0x%llx, flags 0x%x)", (unsigned long long)pool,
