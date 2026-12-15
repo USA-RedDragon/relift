@@ -1210,6 +1210,12 @@ int32_t nvn_vk_gpu_staging_type(const VkPhysicalDeviceMemoryProperties *mp, uint
 void nvn_motion_draw(replay *r, bool depth_test, uint32_t vk_compare, bool blend, uint32_t count);
 /** @brief Whether to watch for a late UI pass on a sampled scene without an upscaler field. */
 bool nvn_motion_watch_ui(bool sampled, bool upscaler_fields);
+/** @brief Set independent alpha blending for a late UI draw over transparent black. */
+bool nvn_motion_ui_blend(VkPipelineColorBlendAttachmentState *b);
+/** @brief Is this attachment the late UI target? */
+bool nvn_motion_ui_active(const vimg *v);
+/** @brief Begin the private UI layer, clearing on its first draw and loading thereafter. */
+bool nvn_motion_ui_begin(void);
 /** @brief A full-screen resolve followed immediately by blended HUD quads on that same target. */
 bool nvn_motion_ui_boundary(bool same_resolve, bool depth, bool blend, uint32_t count, uint32_t targets);
 /** @brief A compute write into a candidate linear scene target, before any UI draw. */

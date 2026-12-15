@@ -1807,7 +1807,7 @@ TEST(framegen_with_fidelityfx_moves_a_square_halfway_from_the_games_motion)
  * over the top rows. *hud_wrong counts bar pixels of the made frame that are not the bar, *bg_wrong background pixels
  * off the half-way pan.
  */
-static bool fg_hud_run_format(int *hud_wrong, int *bg_wrong, bool separate, bool camera, bool linear)
+static bool fg_hud_pass(int *hud_wrong, int *bg_wrong, bool separate, bool camera, bool linear, uint32_t *reference, bool shadow)
 {
     enum { W = 128, H = 64, SHIFT = 6, FRAMES_RUN = 6, BAR = 8 };
     static uint32_t bgpx[W * H], px[2][W * H], got[W * H];
@@ -1841,6 +1841,13 @@ static bool fg_hud_run_format(int *hud_wrong, int *bg_wrong, bool separate, bool
                 if (!linear && separate && camera && x % 3 == 1)
                     hud = bgpx[y * W + x] ^ 0x00010101u;
                 px[k & 1][y * W + x] = y < BAR ? hud : bgpx[y * W + x];
+                if (reference) {
+                    uint32_t c = bgpx[y * W + x];
+                    /* 5% black shadow over linear 0.5, encoded to sRGB (0.475 -> 183). */
+                    if (shadow && x >= 24 && x < 104 && y >= 16 && y < 48)
+                        c = 0xff000000u | (183u << ((c & 255) ? 0 : (c & 65280) ? 8 : 16));
+                    px[k & 1][y * W + x] = c;
+                }
                 if (linear)
                     bgpx[y * W + x] = 14u << ((bgpx[y * W + x] & 255) ? 6 : (bgpx[y * W + x] & 65280) ? 17 : 27);
                 mv[(y * W + x) * 2] = k ? -(float)SHIFT : 0.0f;
@@ -1867,6 +1874,23 @@ static bool fg_hud_run_format(int *hud_wrong, int *bg_wrong, bool separate, bool
         in.camera_motion = camera;
         if (separate) {
             token = rl_fg_scene_capture(&dev, (uint64_t)(uintptr_t)T.cb, &in.out, in.out_rect);
+            if (shadow) {
+                rl_upscale_image ui;
+                if (!rl_fg_ui_target(token, (uint64_t)(uintptr_t)T.cb, &ui)) {
+                    submit();
+                    ok = false;
+                    break;
+                }
+                submit();
+                static uint16_t rgba[W * H * 4];
+                for (int y = 16; y < 48; y++)
+                    for (int x = 24; x < 104; x++)
+                        rgba[(y * W + x) * 4 + 3] = 0x2a66; /* half(0.05) */
+                img layer = { .image = (VkImage)(uintptr_t)ui.image, .w = W, .h = H, .bpp = 8 };
+                fill(&layer, rgba);
+                begin();
+                barrier_all();
+            }
             in.out.image = 0;
         }
         if (!separate || camera)
@@ -1894,9 +1918,25 @@ static bool fg_hud_run_format(int *hud_wrong, int *bg_wrong, bool separate, bool
     *hud_wrong = *bg_wrong = 0;
     if (ok) {
         read_src((VkImage)(uintptr_t)out[0], W, H, got);
+        if (reference && !shadow)
+            memcpy(reference, got, sizeof got);
         for (int y = 0; y < H; y++)
             for (int x = SHIFT; x < W - SHIFT; x++) {
-                if (y < BAR)
+                if (reference) {
+                    /* Compare the entire region including both sides of the shadow boundary, all channels. */
+                    bool covered = x >= 24 && x < 104 && y >= 16 && y < 48;
+                    for (unsigned ch = 0; ch < 24; ch += 8) {
+                        int v = (reference[y * W + x] >> ch) & 255;
+                        float e = v / 255.0f;
+                        if (covered && shadow)
+                            e = e <= 0.04045f ? e * 0.95f : (e + 0.055f) * powf(0.95f, 1.0f / 2.4f) - 0.055f;
+                        int error = abs((int)((got[y * W + x] >> ch) & 255) - (int)lroundf(e * 255));
+                        if (covered)
+                            *hud_wrong += error > 1;
+                        else
+                            *bg_wrong += error != 0;
+                    }
+                } else if (y < BAR)
                     *hud_wrong += got[y * W + x] != px[(FRAMES_RUN - 1) & 1][y * W + x];
                 else if (y > BAR + 4)
                     *bg_wrong += abs((flow_pattern(x - shift + SHIFT / 2, y) & 0xff ? (linear ? 188 : 230) : 0) -
@@ -1910,6 +1950,25 @@ static bool fg_hud_run_format(int *hud_wrong, int *bg_wrong, bool separate, bool
     image_free(&d);
     rl_fg_reset();
     return ok;
+}
+
+TEST(framegen_translucent_shadow_preserves_interpolated_background)
+{
+    if (!start())
+        return;
+    static uint32_t reference[128 * 64];
+    int hud, bg;
+    fg_fresh("2x");
+    CHECK(fg_hud_pass(&hud, &bg, true, true, true, reference, false));
+    fg_fresh("2x");
+    CHECK(fg_hud_pass(&hud, &bg, true, true, true, reference, true));
+    CHECK_EQ(bg, 0);
+    CHECK_EQ(hud, 0);
+}
+
+static bool fg_hud_run_format(int *hud_wrong, int *bg_wrong, bool separate, bool camera, bool linear)
+{
+    return fg_hud_pass(hud_wrong, bg_wrong, separate, camera, linear, NULL, false);
 }
 
 static bool fg_hud_run(int *hud_wrong, int *bg_wrong, bool separate, bool camera)

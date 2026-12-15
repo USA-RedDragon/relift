@@ -558,7 +558,7 @@ static rlvk_handle view_of(const rl_ffxfi *f, uint8_t what, uint8_t image, const
     case N_CURRENT_SOURCE:
         return fr ? (hudless ? fr->hudless.handle : fr->color.handle) : 0;
     case N_PRESENT:
-        return fr ? fr->color.handle : 0;
+        return fr ? (fr->ui ? fr->ui : fr->color.handle) : 0;
     case N_PREVIOUS_SOURCE:
         return fr && fr->previous.handle ? fr->previous.handle : f->previous.view;
     case N_OUTPUT:
@@ -832,8 +832,8 @@ bool rl_ffxfi_dispatch(rl_ffxfi *f, uint64_t cmd, const rl_ffxfi_frame_in *in)
     f->c.camera_far = in->camera_far;
     f->c.reset = reset;
     f->c.delta_time = in->frame_ms;
-    /* The inpainting pass distinguishes copied UI-free bytes (1) from an sRGB conversion (2). */
-    f->c.hudless_attached = in->hudless.handle ? (in->hudless_encoded ? 2 : 1) : 0;
+    /* The final pass compares copied (1) or encoded (2) scenes only without a premultiplied layer (3). */
+    f->c.hudless_attached = in->ui ? 3 : in->hudless.handle ? (in->hudless_encoded ? 2 : 1) : 0;
     f->c.distortion_field_size[0] = f->c.distortion_field_size[1] = 1;
     f->c.optical_flow_scale[0] = 1.0f / (float)dw;
     f->c.optical_flow_scale[1] = 1.0f / (float)dh;
