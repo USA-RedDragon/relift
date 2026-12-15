@@ -84,12 +84,13 @@ void rl_hw_choose(const rl_hw *h, rl_hw_choice *c)
         snprintf(b, sizeof b, "an NVIDIA GPU with matrix units and NVIDIA's DLSS file: DLSS %s", names[c->tier]);
         add(c, b);
     } else if (c->tier >= 2 && h->fsr4_ready) {
+        c->upscaler = RL_UPSCALE_FSR4;
         c->quality = by_tier[c->tier];
-        add(c, "an AMD RDNA 4 GPU with FSR 4");
+        add(c, "the AMD Vulkan driver and library offer FSR 4");
     } else {
         add(c, h->vendor_id == RL_HW_NVIDIA && h->matrix && !h->dlss_ready
                    ? "the game's own upscaler, else relift's (DLSS can run here once NVIDIA's DLSS file is added)"
-               : h->fp8_matrix ? "the game's own upscaler, else relift's (relift has no FSR 4 yet)"
+               : h->fp8_matrix ? "the game's own upscaler, else relift's (no FSR 4 provider found)"
                                : "the game's own upscaler, else relift's");
     }
     /* A shared-memory GPU beside 4 threads or fewer: a third of each side, a ninth of the pixels. */
@@ -290,7 +291,7 @@ void rl_hw_gpu_facts(rl_hw *h, const rl_hw_gpu_in *g)
             h->fp8_matrix = g->vendor_id == RL_HW_AMD;
     }
     h->dlss_ready = g->vendor_id == RL_HW_NVIDIA && h->matrix && g->dlss_installed;
-    h->fsr4_ready = false;
+    h->fsr4_ready = g->vendor_id == RL_HW_AMD && g->fsr4_provider;
 }
 
 /* ------------------------------------------------------------------ the profile file and the settings */

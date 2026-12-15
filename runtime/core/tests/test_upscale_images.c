@@ -1023,6 +1023,9 @@ TEST(upscale_vendor_fallback_reports_the_recorded_choice)
     still_pictures(RL_UPSCALE_XESS, "XeSS fallback", &a, &b);
     CHECK_EQ(rl_upscale_effective(), RL_UPSCALE_FSR2);
     CHECK_EQ(a, 0);
+    still_pictures(RL_UPSCALE_FSR4, "FSR 4 fallback", &a, &b);
+    CHECK_EQ(rl_upscale_effective(), RL_UPSCALE_FSR2);
+    CHECK_EQ(a, 0);
 }
 
 TEST(upscale_taa_keeps_still_pictures_at_ratio_one)

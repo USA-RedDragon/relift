@@ -66,6 +66,17 @@ TEST(hwprofile_shared_memory_and_little_ram_lower_the_tier)
     CHECK_EQ(rl_hw_tier(&h), 1);
 }
 
+TEST(hwprofile_uses_a_confirmed_fsr4_provider_even_without_fp8)
+{
+    rl_hw h = rtx(12288, false);
+    h.vendor_id = RL_HW_AMD;
+    h.fsr4_ready = true;
+    rl_hw_choice c;
+    rl_hw_choose(&h, &c);
+    CHECK_EQ(c.upscaler, RL_UPSCALE_FSR4);
+    CHECK(strstr(c.why, "FSR 4"));
+}
+
 TEST(hwprofile_dlss_quality_by_tier)
 {
     static const struct {
@@ -160,6 +171,13 @@ TEST(hwprofile_gpu_facts_come_from_the_device)
     g.ext_count = 1;
     rl_hw_gpu_facts(&h, &g);
     CHECK(h.shared_memory && !h.matrix && !h.dlss_ready);
+    g.vendor_id = RL_HW_AMD;
+    g.fsr4_provider = true;
+    rl_hw_gpu_facts(&h, &g);
+    CHECK(h.fsr4_ready && !h.fp8_matrix);
+    g.fsr4_provider = false;
+    rl_hw_gpu_facts(&h, &g);
+    CHECK(!h.fsr4_ready);
 }
 
 TEST(hwprofile_a_qualcomm_gpu_picks_native_shader_math)

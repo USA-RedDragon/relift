@@ -45,6 +45,7 @@ typedef struct rl_vendor {
     void *context;
     void (*release)(struct rl_vendor *);
     int (*xe_destroy)(void *);
+    uint32_t (*ffx_destroy)(void **, const void *);
     uint32_t flags, width, height, quality;
     bool pending;
 } rl_vendor;

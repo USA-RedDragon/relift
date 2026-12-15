@@ -16,6 +16,7 @@
 #include "dlss.h"
 #include "vendorup.h"
 #include "xess.h"
+#include "fsr4.h"
 #include "scenein.h"
 #include "framegen.h"
 #include "hostlib.h"
@@ -116,6 +117,7 @@ struct rl_upscaler {
     rl_dlss *dlss;
     rl_vendor vendor;
     xe_api xe;
+    f4_api amd;
     uint32_t recorded;
     /** @brief The camera motion and colour decode passes, made the first time a frame asks for them. */
     rl_scenein *scene;
@@ -398,10 +400,12 @@ rl_upscaler *rl_upscaler_new(const rl_post_device *device, uint32_t choice, uint
         rl_vendor_kind k = u->choice == RL_UPSCALE_XESS ? RL_VENDOR_XESS : RL_VENDOR_FSR4;
         char why[400] = "";
         if (rl_vendor_load(k, why, sizeof why)) {
-            if (k == RL_VENDOR_XESS && device->xess_features)
+            if (k == RL_VENDOR_FSR4)
+                u->amd = rl_fsr4_api();
+            else if (device->xess_features)
                 u->xe = rl_xess_api();
             else
-                snprintf(why, sizeof why, "%s", k == RL_VENDOR_XESS ? "Vulkan mutable descriptors or formatless writes unavailable" : "no FSR 4 provider");
+                snprintf(why, sizeof why, "Vulkan mutable descriptors or formatless writes unavailable");
         }
         if (why[0]) {
             rl_log(RL_LOG_INFO, "upscale", "%s: %s; using fsr2", rl_vendor_label(k), why);
@@ -669,7 +673,8 @@ static bool record_choice(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs 
             if (images[i]->handle && (!images[i]->image || !images[i]->format || (i != 3 && images[i]->image == in->out.image)))
                 valid = false;
         if (valid)
-            result = rl_xess_record(&u->vendor, &u->xe, cmd, in, why, sizeof why);
+            result = u->choice == RL_UPSCALE_XESS ? rl_xess_record(&u->vendor, &u->xe, cmd, in, why, sizeof why)
+                                                  : rl_fsr4_record(&u->vendor, &u->amd, cmd, in, why, sizeof why);
         if (result == RL_VENDOR_RETRY)
             return false; /* The caller drains its command buffer, retires the context and retries. */
         if (result == RL_VENDOR_OK) {
