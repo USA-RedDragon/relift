@@ -71,10 +71,12 @@ rlw_val rlw_method(rl_ctx *c, rlw_val self, const char *key, const rlw_val *args
             return RLW_UNDEFINED;
         }
     }
-    if (rlw_instanceof(r,self,"Uint8Array") && !strcmp(key,"slice")) {
-        size_t size;
-        const uint8_t *bytes = rlw_bytes(r,self,&size);
-        if (!bytes) {
+    int array = rlw_kind(r,self)==RLW_K_ARRAY;
+    if ((array && !strcmp(key,"slice")) || (rlw_instanceof(r,self,"Uint8Array") &&
+        (!strcmp(key,"slice") || !strcmp(key,"subarray")))) {
+        size_t size = rlw_length(r,self);
+        const uint8_t *bytes = array ? NULL : rlw_bytes(r,self,&size);
+        if (!array && !bytes) {
             rl_wasm_trap(c,NULL,RL_WASM_TRAP_MEMORY,c->pc);
             return RLW_UNDEFINED;
         }
@@ -83,7 +85,19 @@ rlw_val rlw_method(rl_ctx *c, rlw_val self, const char *key, const rlw_val *args
             double d = trunc(rlw_num(r,args[i]));
             idx[i] = d < 0 ? fmax(0,size+d) : fmin(size,fmax(0,d));
         }
-        return rlw_u8_copy(r,bytes+(size_t)idx[0],idx[1]>idx[0] ? (size_t)(idx[1]-idx[0]) : 0);
+        size_t start = (size_t)idx[0], count = idx[1]>idx[0] ? (size_t)(idx[1]-idx[0]) : 0;
+        if (array) {
+            rlw_val out = rlw_array(r);
+            for (size_t i=0; i<count; i++)
+                rlw_push(r,out,rlw_index(r,self,(uint32_t)(start+i)));
+            return out;
+        }
+        if (!strcmp(key,"slice"))
+            return rlw_u8_copy(r,bytes+start,count);
+        rlw_val buffer = rlw_get(r,self,"buffer"), offset = rlw_get(r,self,"byteOffset");
+        rlw_val out = rlw_u8_view(r,buffer,(size_t)rlw_num(r,offset)+start,count);
+        rlw_release(r,buffer); rlw_release(r,offset);
+        return out;
     }
     if (rlw_instanceof(r, self, "Uint8Array") && !strcmp(key, "set") && n) {
         size_t size, len;
