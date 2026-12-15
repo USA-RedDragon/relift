@@ -283,6 +283,15 @@ TEST(nvn_astc_gpu_decodes_a_partial_image_with_layers_and_levels_as_the_cpu_deco
     VK(vkFreeMemory)(g.dev, dm, NULL);
 }
 
+static PFN_vkResetDescriptorPool reset_pool;
+static unsigned resets;
+
+static VkResult count_reset(VkDevice device, VkDescriptorPool descriptors, VkDescriptorPoolResetFlags flags)
+{
+    resets++;
+    return reset_pool(device, descriptors, flags);
+}
+
 TEST(nvn_astc_gpu_reports_no_room_past_a_batchs_decodes_and_room_again_after_release)
 {
     nvn_probes probes;
@@ -312,7 +321,15 @@ TEST(nvn_astc_gpu_reports_no_room_past_a_batchs_decodes_and_room_again_after_rel
     CHECK(nvn_astc_gpu_room(6));
     CHECK(!nvn_astc_gpu_room(7));
     CHECK(run(cb));
+    reset_pool = (PFN_vkResetDescriptorPool)g.fns.f[VKG_vkResetDescriptorPool];
+    g.fns.f[VKG_vkResetDescriptorPool] = (void (*)(void))count_reset;
+    resets = 0;
     nvn_astc_gpu_release(1);
+    unsigned used = resets;
+    nvn_astc_gpu_release(1);
+    g.fns.f[VKG_vkResetDescriptorPool] = (void (*)(void))reset_pool;
+    CHECK_EQ(used, 1u);
+    CHECK_EQ(resets, 1u);
     CHECK(nvn_astc_gpu_room(4096));
     nvn_astc_gpu_slot(0);
     VK(vkDestroyImage)(g.dev, img, NULL);
