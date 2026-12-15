@@ -1037,13 +1037,14 @@ from its mods). Anything but off changes the picture from the console's",
         .apply = RL_APPLY_LIVE,
         .description = "For guests that do not upscale inside their frame: with picture.upscaler set to one of "
                        "relift's upscalers, the window's picture is upscaled to this many times its size ahead of "
-                       "anti-aliasing and the window's own scaling",
+                       "anti-aliasing and the window's own scaling; 0 upscales to the size the window shows the "
+                       "picture at",
         .def_int = 2,
-        .min_int = 1,
+        .min_int = 0,
         .max_int = 8,
         .page = "Picture",
         .order = 30,
-        .help = "How many times bigger the upscaler makes the picture",
+        .help = "How many times bigger the upscaler makes the picture; 0 makes it the size the window shows it at",
     },
     {
         .key = "picture.taa_sharpness",

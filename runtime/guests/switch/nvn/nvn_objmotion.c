@@ -10,6 +10,7 @@
  * where its depth matches the scene's (scenein's motion hook). Draws with no variant or no pair keep camera motion.
  * Replay thread only.
  */
+#include <relift/sceneup.h>
 #include "nvn_vk.h"
 #include "nvn_module.h"
 #include "nvn_objmotion_spv.h"
@@ -293,7 +294,7 @@ bool nvn_objmotion_on(void)
         if (O.on > 0)
             rl_scenein_set_motion_hook(hook, NULL);
     }
-    return O.on > 0 && !O.failed && rl_fg_wanted();
+    return O.on > 0 && !O.failed && rl_motion_wanted();
 }
 
 /** @brief The frame's arena, made on first use. */

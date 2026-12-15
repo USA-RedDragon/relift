@@ -39,6 +39,14 @@ RL_RUNTIME_API bool rl_fg_capture_camera(const rl_post_device *d, uint64_t cmd, 
 RL_RUNTIME_API bool rl_motion_camera(const rl_post_device *d, uint64_t cmd, const rl_upscale_inputs *in,
                                      rl_upscale_inputs *staged);
 
+/**
+ * @brief Records the motion field of the upscaler call in (the inputs the upscaler took: motion vectors or the
+ * camera's motion, depth) into cmd on device d, when frame generation is on and in has motion or depth. Called by the
+ * upscaler stage after its own work, and by a guest layer with rl_motion_camera's staged inputs, on the thread that
+ * records.
+ */
+RL_RUNTIME_API void rl_fg_capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_inputs *in);
+
 /** @brief Camera motion passes recorded so far (rl_motion_camera), for logs and tests. */
 RL_RUNTIME_API uint32_t rl_motion_passes(void);
 

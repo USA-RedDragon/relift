@@ -97,12 +97,6 @@ void rl_fg_dues(int64_t last, int64_t now, int64_t lead, uint32_t shown, int64_t
 /** @brief The smoothed game frame time: an eighth of the way to sample, samples clamped to 2 to 100 ms; 0 starts it. */
 int64_t rl_fg_smooth(int64_t avg, int64_t sample);
 
-/**
- * @brief Records the motion field of the upscaler call in (the inputs the upscaler took: motion vectors or the
- * camera's motion, depth) into cmd on device d, when frame generation is on and in has motion or depth. Called by the
- * upscaler stage after its own work, on the thread that records.
- */
-void rl_fg_capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_inputs *in);
 
 /** @brief The GPU has finished the captures recorded so far (rl_upscaler_retire). */
 void rl_fg_capture_retire(void);

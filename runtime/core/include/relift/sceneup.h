@@ -31,6 +31,9 @@ RL_RUNTIME_API uint32_t rl_sceneup_choice(void);
 RL_RUNTIME_API bool rl_sceneup_size(uint32_t w, uint32_t h, uint32_t win_w, uint32_t win_h, uint32_t *out_w,
                                     uint32_t *out_h);
 
+/** @brief The size the window last showed the picture at (post.h's presenter sets it), 0 by 0 before. */
+RL_RUNTIME_API void rl_sceneup_window(uint32_t *w, uint32_t *h);
+
 /** @brief Whether anything wants the camera motion field this frame: frame generation or the scene upscale stage. */
 RL_RUNTIME_API bool rl_motion_wanted(void);
 
