@@ -1,9 +1,12 @@
 namespace = "loc"
 [dependencies]
-"libc.so.6" = ["wctob@GLIBC_2.2.5", "btowc@GLIBC_2.2.5", "__ctype_get_mb_cur_max@GLIBC_2.2.5", "newlocale@GLIBC_2.3", "duplocale@GLIBC_2.3", "uselocale@GLIBC_2.3", "freelocale@GLIBC_2.3", "nl_langinfo_l@GLIBC_2.3", "wctype_l@GLIBC_2.3", "iswctype_l@GLIBC_2.3", "towlower_l@GLIBC_2.3", "towupper_l@GLIBC_2.3", "strcmp@GLIBC_2.2.5"]
+"libc.so.6" = ["wcsrtombs@GLIBC_2.2.5", "mbsrtowcs@GLIBC_2.2.5", "mbstowcs@GLIBC_2.2.5", "wctob@GLIBC_2.2.5", "btowc@GLIBC_2.2.5", "__ctype_get_mb_cur_max@GLIBC_2.2.5", "newlocale@GLIBC_2.3", "duplocale@GLIBC_2.3", "uselocale@GLIBC_2.3", "freelocale@GLIBC_2.3", "nl_langinfo_l@GLIBC_2.3", "wctype_l@GLIBC_2.3", "iswctype_l@GLIBC_2.3", "towlower_l@GLIBC_2.3", "towupper_l@GLIBC_2.3", "strcmp@GLIBC_2.2.5"]
 [exports]
 exercise = "u64(u64)"
 [imports]
+"wcsrtombs@GLIBC_2.2.5" = "runtime"
+"mbsrtowcs@GLIBC_2.2.5" = "runtime"
+"mbstowcs@GLIBC_2.2.5" = "runtime"
 "wctob@GLIBC_2.2.5" = "runtime"
 "btowc@GLIBC_2.2.5" = "runtime"
 "__ctype_get_mb_cur_max@GLIBC_2.2.5" = "runtime"

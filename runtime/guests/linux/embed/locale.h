@@ -121,6 +121,45 @@ static void sysv_wctob(rl_ctx *c, uint8_t *mem)
 
 static void sysv_mb_cur_max(rl_ctx *c, uint8_t *mem) { c->r[0] = 1; }
 
+static void sysv_transcode(rl_ctx *c, uint8_t *mem, int narrow, int restart)
+{
+    uint64_t dst = c->r[7], ref = c->r[6], n = dst ? c->r[2] : UINT64_MAX;
+    if (restart && !embed_access(c, ref, 8, dst != 0, 1))
+        return;
+    uint64_t src = restart ? rl_ld64(mem, ref) : ref;
+    unsigned in = narrow ? 4 : 1, out = narrow ? 1 : 4;
+    uint64_t i = 0;
+    for (; i < n; ++i, src += in) {
+        if (!embed_access(c, src, in, 0, 1))
+            return;
+        uint32_t x = narrow ? rl_ld32(mem, src) : mem[src];
+        if (x > 127) {
+            rl_st32(mem, c->thread->tp + TLS_STRIDE - 4, 84); /* Linux EILSEQ */
+            i = UINT64_MAX;
+            break;
+        }
+        if (dst) {
+            if (!embed_access(c, dst + i * out, out, 1, 1))
+                return;
+            if (narrow)
+                mem[dst + i] = (uint8_t)x;
+            else
+                rl_st32(mem, dst + 4 * i, x);
+        }
+        if (!x) {
+            src = 0;
+            break;
+        }
+    }
+    if (restart && dst)
+        rl_st64(mem, ref, src);
+    c->r[0] = i;
+}
+
+static void sysv_wcsrtombs(rl_ctx *c, uint8_t *mem) { sysv_transcode(c, mem, 1, 1); }
+static void sysv_mbsrtowcs(rl_ctx *c, uint8_t *mem) { sysv_transcode(c, mem, 0, 1); }
+static void sysv_mbstowcs(rl_ctx *c, uint8_t *mem) { sysv_transcode(c, mem, 0, 0); }
+
 static void sysv_towlower_l(rl_ctx *c, uint8_t *mem)
 {
     uint32_t x = c->r[7];

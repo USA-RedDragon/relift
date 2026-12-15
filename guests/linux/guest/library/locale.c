@@ -23,6 +23,21 @@ uint64_t exercise(uint64_t bad)
         return 3;
     if (wctob(L'A') != 'A' || wctob(128) != EOF || btowc('z') != L'z' || btowc(200) != WEOF || MB_CUR_MAX != 1)
         return 5;
+    const wchar_t *w = L"abc";
+    char text[8];
+    wchar_t buffer[8];
+    if (wcsrtombs(NULL, &w, 0, NULL) != 3 || !w || wcsrtombs(text, &w, 2, NULL) != 2 || *w != L'c')
+        return 6;
+    if (wcsrtombs(text + 2, &w, 6, NULL) != 1 || w || strcmp(text, "abc"))
+        return 7;
+    const char *s = text;
+    if (mbsrtowcs(buffer, &s, 8, NULL) != 3 || s || buffer[1] != L'b' || buffer[3])
+        return 8;
+    if (mbstowcs(buffer, "X", 8) != 1 || buffer[0] != L'X' || buffer[1])
+        return 9;
+    w = L"\u0100";
+    if (wcsrtombs(text, &w, 8, NULL) != (size_t)-1 || !w)
+        return 10;
     if (uselocale(old) != b)
         return 4;
     freelocale(b);
