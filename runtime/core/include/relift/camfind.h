@@ -41,6 +41,14 @@ RL_RUNTIME_API bool rl_camfind_perspective(const float m[16], uint32_t flags);
 RL_RUNTIME_API void rl_camfind_row_major(const float m[16], uint32_t flags, float out[16]);
 
 /**
+ * @brief Jitters a found camera matrix m in place, in its own layout (flags): the picture's content moves by ndc
+ * (rl_jitter's: x right, y down the picture), so a temporal upscaler gets a sub-pixel offset each frame. Only the
+ * matrix a scene pass reads is jittered; the camera search and its motion keep the guest's matrix, so motion and frame
+ * generation stay free of it (rl_upscale_unjitter takes it off again).
+ */
+RL_RUNTIME_API void rl_camfind_jitter(float m[16], uint32_t flags, const float ndc[2]);
+
+/**
  * @brief How well cur and prev (the candidate's 16 floats this frame and the frame before, as stored) take this
  * frame's depth samples (cur_depth, W x H, depth image values) to the frame before's (prev_depth): the share of the
  * samples that land in the picture and whose reprojected depth matches the frame before's, read bilinearly between its
