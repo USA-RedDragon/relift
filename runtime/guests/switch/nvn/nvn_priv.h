@@ -2147,6 +2147,9 @@ void nvn_capture_stats_report(double frames);
 int nvn_pool_log_line(char *buf, size_t n, const char *what, uint64_t pool);
 uint64_t nvn_pool_gpu(uint64_t pool);
 
+/** @brief Forget Begin strides in a finalized pool, even if its host buffer is kept. */
+void nvn_xfb_stride_release(uint64_t gpu, uint64_t size);
+
 /** @brief Device, queue, memory and object procs (nvn_dev.c). */
 #define NVN_DEVICE_PROCS(X)                                                                                            \
     X(nvnDeviceInitialize)                                                                                             \
