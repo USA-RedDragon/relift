@@ -68,6 +68,8 @@
 #define RL_GC_VI_FRAME_HALF_LINES 1050u
 /** @brief Time base ticks per NTSC field: 525 half lines, 40.5 MHz / 59.94 Hz. */
 #define RL_GC_VI_FIELD 675675u
+/** @brief PI INTSR's command processor source. */
+#define RL_GC_PI_CP (1u << 11)
 /** @brief PI INTSR's VI source. */
 #define RL_GC_PI_VI (1u << 8)
 /** @brief PI INTSR bit 16, RSWST (YAGCD 5.6): the reset switch's state, 1 while released (libogc reads 0 as pressed). */
@@ -194,7 +196,7 @@ typedef struct rl_gc_efb {
 typedef uint32_t rl_gc_efb_fn(void *user, const rl_gc_efb *access);
 /** @brief Installs the EFB handler. Without one, peeks return zero and pokes are dropped. */
 void rl_gc_set_efb(rl_gc *m, rl_gc_efb_fn *fn, void *user);
-/** @brief Where the GPU's command stream goes: called with each run of bytes the CPU stored to the gather pipe, in order. */
+/** @brief Where the GPU's command stream goes: called in order with each burst the GP reads, or each store before FIFO setup. */
 typedef void rl_gc_gx_fn(void *user, const uint8_t *bytes, size_t n);
 /** @brief Sets the command stream's sink (NULL, the default, drops the bytes). */
 void rl_gc_set_gx(rl_gc *m, rl_gc_gx_fn *fn, void *user);

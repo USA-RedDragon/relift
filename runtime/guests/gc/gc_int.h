@@ -57,7 +57,9 @@ struct rl_gc {
     void *pe_user;
     /** @brief Pending interrupts in the positions of PE_CTRL's write-only acknowledgements. */
     uint8_t pe_status;
-    /** @brief The write gather pipe's buffer while the CPU's FIFO is not the GPU's (a display list being built). */
+    /** @brief CP status bits 0 and 1, individually acknowledged through CP_CLEAR. */
+    uint8_t cp_watermarks;
+    /** @brief The write gather pipe's pending PI burst. */
     uint8_t gp_buf[32];
     unsigned gp_n;
     /** @brief Whether the guest has set the PI FIFO's write pointer: from then on CP_CR's link bit routes the pipe. */
