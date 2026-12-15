@@ -283,7 +283,7 @@ impl Mods {
             .collect()
     }
 
-    fn save(&mut self, rows: Vec<Row>) -> io::Result<()> {
+    pub fn save(&mut self, rows: Vec<Row>) -> io::Result<()> {
         let dest = store(&self.project)?.join(ORDER);
         relift_cache::write_if_changed(&dest, &serde_json::to_vec_pretty(&rows)?)?;
         self.rows = rows;

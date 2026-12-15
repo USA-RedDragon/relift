@@ -246,6 +246,7 @@ pub use gamepad::Gamepads;
 mod navigation;
 pub use navigation::Navigate;
 use navigation::{Register, Role};
+mod mods_view;
 mod preferences;
 pub use settings_view::default_components_root;
 mod queue_view;

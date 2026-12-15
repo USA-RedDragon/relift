@@ -29,6 +29,7 @@ pub(super) struct SourceView {
     /// Step 2, once Continue checked the source: the view, or why relift's
     /// settings could not be read.
     settings: Option<Result<super::settings_view::SettingsView, String>>,
+    mods: Option<Result<mods_view::ModsView, String>>,
     resources: Option<Result<resources_view::Resources, String>>,
     review: Option<review::Review>,
     download: bool,
@@ -105,7 +106,10 @@ impl SourceView {
                 .map(|d| d.path.clone())
                 .collect::<Vec<_>>()
         });
-        if !dropped.is_empty() && self.build.is_none() {
+        if !dropped.is_empty()
+            && self.build.is_none()
+            && (self.mods.is_none() || self.resources.is_some())
+        {
             *self = Self {
                 relift: self.relift.take(),
                 library: self.library.take(),
@@ -128,7 +132,7 @@ impl SourceView {
             .selection
             .as_ref()
             .and_then(|(_, info)| info.selected(self.manual))
-            .is_some_and(|g| matches!(g, "switch" | "gb" | "gba" | "nds" | "sms" | "n64"));
+            .is_some_and(|g| matches!(g, "switch" | "gb" | "gba"));
         let step = if job
             .as_ref()
             .is_some_and(|j| *j.state() == crate::JobState::Done)
@@ -148,7 +152,12 @@ impl SourceView {
         if mods {
             names.insert(2, "Mods");
         }
-        let displayed = step + usize::from(mods && step >= 2);
+        let editing = self.mods.is_some() && self.resources.is_none();
+        let displayed = if editing {
+            2
+        } else {
+            step + usize::from(mods && step >= 2)
+        };
         let head = body.top() + 55.;
         let foot = (body.bottom() - 74.).max(head);
         p.text(
@@ -191,7 +200,7 @@ impl SourceView {
         ui.scope_builder(egui::UiBuilder::new().max_rect(mid), |ui| {
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
-                .id_salt(("source-step", step))
+                .id_salt(("source-step", displayed))
                 .show(ui, |ui| {
                     let origin = ui.cursor().min;
                     let width = ui.available_width();
@@ -220,7 +229,7 @@ impl SourceView {
                     let offset = if phone {
                         vec2(inset, nav_size.y + 20.)
                     } else {
-                        vec2(nav_size.x + inset, if step == 3 {22.} else {40.})
+                        vec2(nav_size.x + inset, if step == 3 { 22. } else { 40. })
                     };
                     let area = Rect::from_min_size(
                         origin + offset,
@@ -245,8 +254,11 @@ impl SourceView {
                             }
                             if let Some(edit) = review.show(ui, phone) {
                                 self.review = None;
-                                if edit < 2 {
+                                if edit == 3 || edit < 2 {
                                     self.resources = None;
+                                }
+                                if edit < 2 {
+                                    self.mods = None;
                                 }
                                 if edit == 0 {
                                     self.settings = None;
@@ -259,9 +271,15 @@ impl SourceView {
                                 (&mut self.resources, &mut *settings)
                             {
                                 resources_view::show(ui, phone, resources, view);
+                            } else if let Some(view) = &mut self.mods {
+                                match view {
+                                    Ok(view) => view.show(ui, phone, &dropped),
+                                    Err(error) => {
+                                        ui.colored_label(ERROR, &*error);
+                                    }
+                                }
                             } else {
                                 super::settings_view::show(ui, phone, settings);
-                                if mods { ui.label(RichText::new("Mods are skipped because this builder cannot import them yet.").color(MUT)); }
                             }
                             ui.add_space(18.);
                             return;
@@ -327,6 +345,7 @@ impl SourceView {
             if !std::mem::take(&mut self.download)
                 && self.review.take().is_none()
                 && self.resources.take().is_none()
+                && self.mods.take().is_none()
             {
                 self.settings = None;
             }
@@ -367,7 +386,11 @@ impl SourceView {
             pos2(body.right() - width / 2. - if phone { 14. } else { 24. }, y),
             vec2(width, 44.),
         );
-        let ready = (self.download || self.review.as_ref().is_none_or(|r| r.error.is_none()))
+        let ready = self
+            .mods
+            .as_ref()
+            .is_none_or(|v| v.as_ref().is_ok_and(|v| v.model.conflict.is_none()))
+            && (self.download || self.review.as_ref().is_none_or(|r| r.error.is_none()))
             && self
                 .resources
                 .as_ref()
@@ -388,14 +411,17 @@ impl SourceView {
                         match resources.refresh(cli, path, settings) {
                             Ok(()) => {
                                 let (_, info) = self.selection.as_ref().expect("selected");
-                                self.review = Some(review::Review::new(
-                                    path,
-                                    info,
-                                    self.manual,
-                                    settings,
-                                    resources,
-                                    components,
-                                ));
+                                self.review = Some(
+                                    review::Review::new(
+                                        path,
+                                        info,
+                                        self.manual,
+                                        settings,
+                                        resources,
+                                        components,
+                                    )
+                                    .with_mods(self.mods.as_ref().and_then(|m| m.as_ref().ok())),
+                                );
                                 self.download = !self.review.as_ref().unwrap().missing.is_empty();
                             }
                             Err(e) => self.review.as_mut().unwrap().error = Some(e),
@@ -412,13 +438,25 @@ impl SourceView {
                     }
                 } else if let Some(Ok(resources)) = &self.resources {
                     let (_, info) = self.selection.as_ref().expect("selected");
-                    self.review = Some(review::Review::new(
+                    self.review = Some(
+                        review::Review::new(
+                            path,
+                            info,
+                            self.manual,
+                            settings,
+                            resources,
+                            components,
+                        )
+                        .with_mods(self.mods.as_ref().and_then(|m| m.as_ref().ok())),
+                    );
+                } else if mods && self.mods.is_none() {
+                    let (_, info) = self.selection.as_ref().unwrap();
+                    self.mods = Some(mods_view::ModsView::open(
+                        cli,
+                        settings.project.as_deref().unwrap(),
+                        info.selected(self.manual).unwrap(),
                         path,
                         info,
-                        self.manual,
-                        settings,
-                        resources,
-                        components,
                     ));
                 } else {
                     self.resources = Some(resources_view::Resources::open(cli, path, settings));
@@ -678,7 +716,7 @@ fn steps(ui: &Ui, rect: Rect, phone: bool, active: usize, names: &[&str]) {
             p.circle_stroke(c, if phone { 11. } else { 13. }, Stroke::new(1., SOFT));
         }
         let muted = Color32::from_rgb(143, 146, 151);
-        if i < active && *name != "Mods" {
+        if i < active {
             let stroke = Stroke::new(1.4, MUT);
             let bend = c + vec2(-1., 3.);
             p.line_segment([c + vec2(-4., 0.), bend], stroke);
@@ -703,14 +741,14 @@ fn steps(ui: &Ui, rect: Rect, phone: bool, active: usize, names: &[&str]) {
             name,
             if i == active {
                 bold(if phone { 10. } else { 14. })
-            } else if phone && i < active && *name != "Mods" {
+            } else if phone && i < active {
                 bold(10.)
             } else {
                 egui::FontId::proportional(if phone { 11. } else { 14. })
             },
             if i == active {
                 ACCENT
-            } else if i < active && *name != "Mods" {
+            } else if i < active {
                 INK
             } else {
                 muted
@@ -863,6 +901,16 @@ mod tests {
             "{settings}"
         );
         frame(vec![], click(pos2(886., 1143.)));
+        let mods = frame(vec![], vec![]);
+        for label in [
+            "Step 3 of 7",
+            "+ Import file",
+            "Load order",
+            "No pending changes",
+        ] {
+            assert!(mods.contains(label), "{mods}");
+        }
+        frame(vec![], click(pos2(886., 1143.)));
         let resources = frame(vec![], vec![]);
         for label in [
             "Step 4 of 7",
@@ -924,6 +972,8 @@ mod tests {
         frame(vec![], click(pos2(74., 1143.)));
         assert!(frame(vec![], vec![]).contains("Build resources"));
         frame(vec![], click(pos2(74., 1143.)));
+        assert!(frame(vec![], vec![]).contains("Load order"));
+        frame(vec![], click(pos2(74., 1143.)));
         assert!(frame(vec![], vec![]).contains("Build settings"));
         let manifest = project.join("relift.toml");
         let original = std::fs::read(&manifest).unwrap();
@@ -933,6 +983,8 @@ mod tests {
         )
         .unwrap();
         let next = click(pos2(886., 1143.));
+        frame(vec![], next.clone());
+        frame(vec![], vec![]);
         frame(vec![], next.clone());
         frame(vec![], vec![]);
         frame(vec![], next.clone());
@@ -955,7 +1007,7 @@ mod tests {
             "{ready}"
         );
         assert_eq!(queue.lock().unwrap().jobs().len(), 1);
-        for _ in 0..3 {
+        for _ in 0..4 {
             frame(vec![], click(pos2(74., 1143.)));
             frame(vec![], vec![]);
         }
