@@ -81,6 +81,7 @@
  * there persist through a permission change, an alias's copy or a kernel access, as they do on the console.
  */
 #include "nvn_vk.h"
+#include "nvn_mirror_index.h"
 #include "vkdev.h"
 
 #include "hos.h"
@@ -195,6 +196,10 @@ static struct {
     pthread_mutex_t lock;
     mirror **v;
     uint32_t n, cap;
+    /** @brief Rebuilt lazily under lock; any change to v invalidates the saved indices. */
+    nvn_mirror_range *ranges;
+    uint32_t range_cap;
+    bool indexed;
     uint64_t epoch, map_gen;
     upload_chunk *chunks;
     uint32_t nchunks, capchunks;
@@ -658,6 +663,7 @@ static bool mirror_make(uint64_t guest, uint64_t size, const nvn_import *again, 
         mi.map_gen = __atomic_load_n(&hos.vm.map_gen, __ATOMIC_ACQUIRE);
     }
     if (ok) {
+        mi.indexed = false;
         mi.v[mi.n++] = m;
         m->marks = marks_wanted();
         ok = m->marks ? nvn_track_add_marks(guest, size) : nvn_track_add(guest, size);
@@ -745,6 +751,7 @@ void nvn_mirror_free(nvn_import *im)
             i++;
         memmove(&mi.v[i], &mi.v[i + 1], (mi.n - i - 1) * sizeof *mi.v);
         mi.n--;
+        mi.indexed = false;
         uint32_t keep = 0;
         for (uint32_t k = 0; k < mi.npending; k++)
             if (mi.pending[k].m != m)
@@ -1088,13 +1095,40 @@ static void on_readable_run(void *user, uint64_t addr, uint64_t size, bool fresh
     }
 }
 
+/** @brief Find uploads in creation order. No allocation is required for correctness. */
+static uint32_t upload_hits(uint64_t lo, uint64_t hi, uint32_t *hits, uint32_t cap)
+{
+    static int cache = -1;
+    static int8_t ab = -1;
+    if (mi.n < 32 || !nvn_flag_on("RELIFT_NVN_MIRROR_INDEX", &cache, &ab))
+        return UINT32_MAX;
+    if (!mi.indexed) {
+        if (mi.range_cap < mi.n) {
+            nvn_mirror_range *v = realloc(mi.ranges, mi.cap * sizeof *v);
+            if (!v)
+                return UINT32_MAX;
+            mi.ranges = v;
+            mi.range_cap = mi.cap;
+        }
+        for (uint32_t i = 0; i < mi.n; i++) {
+            const mirror *m = mi.v[i];
+            mi.ranges[i] = (nvn_mirror_range){ m->guest, m->guest + m->size, 0, i };
+        }
+        nvn_mirror_index_build(mi.ranges, mi.n);
+        mi.indexed = true;
+    }
+    return nvn_mirror_index_find(mi.ranges, mi.n, lo, hi, hits, cap);
+}
+
 static void on_run(void *user, uint64_t addr, uint64_t size, bool fresh)
 {
     sync_ctx *c = user;
     if (!fresh)
         nvn_memrep_cpu_run(addr, size);
-    for (uint32_t i = 0; i < mi.n; i++) {
-        mirror *m = mi.v[i];
+    uint32_t hits[16];
+    uint32_t count = upload_hits(addr, addr + size, hits, 16);
+    for (uint32_t i = 0; i < (count == UINT32_MAX ? mi.n : count); i++) {
+        mirror *m = mi.v[count == UINT32_MAX ? i : hits[i]];
         uint64_t a = addr > m->guest ? addr : m->guest, b = addr + size < m->guest + m->size ? addr + size : m->guest + m->size;
         if (a < b)
             upload_run(c, m, a, b, fresh);

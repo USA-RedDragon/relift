@@ -6,6 +6,7 @@
  */
 #include <sys/mman.h>
 #include "nvn/nvn_module.h"
+#include "nvn/nvn_mirror_index.h"
 #include "nvn/nvn_priv.h"
 #include "nvn/nvn_vk.h"
 #include "nvn/nvn_watch.h"
@@ -31,6 +32,31 @@
  * track by faults (the RELIFT_NVN_MIRROR_FAULTS path); the marks tests choose marks for theirs.
  */
 __attribute__((constructor)) static void mirrors_by_faults(void) { nvn_mirror_marks_force(0); }
+
+TEST(nvn_mirror_index_visits_every_alias_in_creation_order)
+{
+    /* Reverse-ordered starts, equal starts, a nested span and an adjacent, disjoint pair. */
+    nvn_mirror_range ranges[] = { { 60, 72, 0, 0 }, { 20, 55, 0, 1 }, { 10, 20, 0, 2 },
+                                  { 20, 30, 0, 3 }, { 14, 18, 0, 4 }, { 50, 80, 0, 5 } };
+    nvn_mirror_range original[6];
+    memcpy(original, ranges, sizeof ranges);
+    nvn_mirror_index_build(ranges, 6);
+    for (uint32_t lo = 0; lo < 84; lo++) {
+        for (uint32_t hi = lo + 1; hi <= 84; hi++) {
+            uint32_t hits[6], want = 0;
+            uint32_t n = nvn_mirror_index_find(ranges, 6, lo, hi, hits, 6);
+            for (uint32_t i = 0; i < 6; i++) {
+                if (original[i].lo < hi && original[i].hi > lo) {
+                    CHECK(want < n);
+                    CHECK_EQ(hits[want], i);
+                    want++;
+                }
+            }
+            CHECK_EQ(n, want);
+            CHECK_EQ(nvn_mirror_index_find(ranges, 6, lo, hi, hits, 2), want > 2 ? UINT32_MAX : want);
+        }
+    }
+}
 
 /** @brief Bytes of a page of the written-page bitmap. */
 #define PAGE_BYTES 4096u
@@ -2042,8 +2068,9 @@ TEST(nvn_mirror_free_leaves_the_other_mirrors_tracked)
         return;
     }
     nvn_mirror_keep_force(0);
-    uint64_t heap = t_heap(c, 0x400000);
     uint64_t hp = hos.vm.host_page;
+    uint64_t heap = t_heap(c, 0x800000);
+    CHECK(heap);
     uint64_t a = (heap + 0x20000 + 16 * hp - 1) / (16 * hp) * (16 * hp), b = a + 64 * hp;
     uint64_t pa = heap + 0x100, pb = heap + 0x200;
     uint8_t *m = t_mem();
@@ -2053,6 +2080,9 @@ TEST(nvn_mirror_free_leaves_the_other_mirrors_tracked)
     }
     CHECK(nvn_pool_make(pa, a, 64 * hp, 0));
     CHECK(nvn_pool_make(pb, b, 64 * hp, 0));
+    /* Build the dirty-run index. Removing the first mirror below shifts every other index. */
+    for (uint32_t i = 0; i < 32; i++)
+        CHECK(nvn_pool_make(heap + 0x1000 + 0x100 * i, b + (96 - i) * hp, hp, 0));
     uint64_t gb = nvn_pool_gpu(pb);
     replay r;
     memset(&r, 0, sizeof r);
@@ -2074,6 +2104,10 @@ TEST(nvn_mirror_free_leaves_the_other_mirrors_tracked)
     CHECK_EQ(m[b + 20 * hp], 0x32u);
     c->x[0] = pb;
     nvnh_nvnMemoryPoolFinalize(c, m);
+    for (uint32_t i = 0; i < 32; i++) {
+        c->x[0] = heap + 0x1000 + 0x100 * i;
+        nvnh_nvnMemoryPoolFinalize(c, m);
+    }
     nvn_mirror_keep_force(-1);
     rl_settings_set("nvn.memory", "auto");
 }
