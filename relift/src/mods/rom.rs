@@ -11,6 +11,41 @@ use relift_info::{Identity, Patch};
 
 use crate::import::BoxError;
 
+/// Apply an ordered patch set before analysis, retaining each source hash.
+pub(crate) fn patched(
+    mut data: Vec<u8>,
+    mods: &[std::path::PathBuf],
+    gba: bool,
+    ui: &mut crate::ui::Ui,
+) -> Result<(Vec<u8>, Option<RomHack>, relift_info::Mods), BoxError> {
+    let identity = |rom: &[u8]| {
+        if gba {
+            Ok(crate::identity::from_gba(rom)?.0)
+        } else {
+            gb_identity(rom)
+        }
+    };
+    let mut section = relift_info::Mods::default();
+    let mut last = None;
+    for m in mods {
+        let patch = std::fs::read(m).map_err(|e| format!("{}: {e}", m.display()))?;
+        let name = m.file_name().unwrap_or_default().to_string_lossy();
+        let hack = apply(&data, &name, &patch, None, &identity)?;
+        for w in &hack.warnings {
+            ui.note(&relift_progress::Line::new().paint(relift_progress::Paint::Yellow, w.clone()));
+        }
+        if let Some(p) = &hack.identity.patch {
+            section.code.push(relift_info::CodeMod {
+                name: p.name.clone(),
+                hash: p.hash.clone(),
+            });
+        }
+        data.clone_from(&hack.data);
+        last = Some(hack);
+    }
+    Ok((data, last, section))
+}
+
 /// A patched ROM.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RomHack {

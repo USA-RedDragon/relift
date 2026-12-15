@@ -39,6 +39,43 @@ fn rom() -> Vec<u8> {
 }
 
 #[test]
+fn patches_apply_in_order_before_gba_lifting() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-gba-patch");
+    let project = root.join("sample");
+    std::fs::create_dir_all(&project).unwrap();
+    relift_cache::write_if_changed(&project.join("ram.gba"), &rom()).unwrap();
+    for (name, bytes) in [("one.ips", b"XY"), ("two.ips", b"AB")] {
+        let mut ips = b"PATCH\0\0\xa0\0\x02".to_vec();
+        ips.extend_from_slice(bytes);
+        ips.extend_from_slice(b"EOF");
+        relift_cache::write_if_changed(&project.join(name), &ips).unwrap();
+    }
+    let cache = root.join("cache").display().to_string();
+    for args in [
+        vec!["import", "ram.gba"],
+        vec!["build", "--mods", "one.ips", "--mods", "two.ips"],
+    ] {
+        let mut cmd = vec!["--cache-dir", &cache, "-j", "4"];
+        cmd.extend(args);
+        let out = tiny::relift(&project, &cmd);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let host = root.join("cache/projects/sample/build/host");
+    let data = std::fs::read(host.join("c/rom.bin")).unwrap();
+    assert_eq!(&data[0xa0..0xa2], b"AB");
+    assert_eq!(std::fs::read(project.join("ram.gba")).unwrap(), rom());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn code_copied_to_iwram_builds_and_runs() {
     if relift_build::find_tool("clang").is_none() {
         relift_build::skip_test("no clang on PATH");

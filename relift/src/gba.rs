@@ -159,10 +159,8 @@ pub fn build(
     target: Option<cross::Target>,
     ui: &mut Ui,
 ) -> Result<Built, BoxError> {
-    if !mods.is_empty() {
-        return Err("mods are not supported for Game Boy Advance ROMs yet".into());
-    }
     let (rom, project_title, rom_path) = project_rom()?;
+    let (rom, hack, mods_section) = crate::mods::rom::patched(rom, mods, true, ui)?;
     let (name, host_out) = crate::build::project_out(settings)?;
     let cross = target
         .map(|t| cross::Build::prepare(settings, t, &name, 0))
@@ -295,8 +293,8 @@ pub fn build(
         true,
         game_settings.clone(),
         &ports,
-        relift_info::Mods::default(),
-        None,
+        mods_section,
+        hack.as_ref(),
     )?;
     let defaults =
         crate::game_settings::take_defaults(Path::new("relift.toml"), &mut doc.settings.runtime)?;

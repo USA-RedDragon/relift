@@ -93,8 +93,8 @@ pub enum Command {
         /// Code mods to build in, in order: mod directories (Atmosphere or
         /// Ryujinx layout) or .ips and .pchtxt files, comma-separated or
         /// repeated. Later mods apply over earlier ones; two mods that
-        /// write different bytes at one address are refused. For a Game
-        /// Boy ROM, IPS, UPS or BPS ROM-hack patches, applied in order.
+        /// write different bytes at one address are refused. For GB, GBC or
+        /// GBA ROMs, IPS, UPS or BPS ROM-hack patches, applied in order.
         #[arg(long, value_delimiter = ',', value_name = "MOD")]
         mods: Vec<PathBuf>,
         /// A development build of a cartridge ROM project, as `relift run`
