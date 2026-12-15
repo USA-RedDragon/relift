@@ -478,6 +478,41 @@ SVC(svc_kernel32_IsProcessorFeaturePresent)
 }
 SVC(svc_kernel32_DisableThreadLibraryCalls) { RET(1); }
 
+/* The Vulkan loader, when the product forwards Vulkan (vk.h), is a module
+ * whose procedures are the guest thunks; no other library loads. */
+enum { VK_MODULE = 0x7ff10000 };
+#ifdef EMBED_WANT_VULKAN
+static uint64_t vk_module_proc(rl_ctx *c, uint8_t *mem, uint64_t name);
+#endif
+static void load_library(rl_ctx *c, uint8_t *mem, int wide)
+{
+    static const char want[] = "vulkan-1.dll";
+    uint64_t name = A(0);
+    size_t unit = wide ? 2 : 1, n = 0;
+    int match = 1;
+    for (;; ++n) {
+        CHECK(name + n * unit, unit, 0);
+        uint16_t ch = wide ? rl_ld16(mem, name + 2 * n) : mem[name + n];
+        if (!ch || n == 64)
+            break;
+        if (n >= sizeof want - 1 || (ch | 0x20) != (want[n] | 0x20))
+            match = 0;
+    }
+#ifdef EMBED_WANT_VULKAN
+    if (match && n == sizeof want - 1) {
+        RET(VK_MODULE);
+        return;
+    }
+#endif
+    set_error(c, mem, 126);
+    RET(0);
+}
+SVC(svc_kernel32_LoadLibraryA) { load_library(c, mem, 0); }
+SVC(svc_kernel32_LoadLibraryW) { load_library(c, mem, 1); }
+SVC(svc_kernel32_LoadLibraryExA) { load_library(c, mem, 0); }
+SVC(svc_kernel32_LoadLibraryExW) { load_library(c, mem, 1); }
+SVC(svc_kernel32_FreeLibrary) { RET(A(0) == VK_MODULE || A(0) == segments[0].lo); }
+
 SVC(svc_kernel32_GetModuleHandleW)
 {
     uint64_t name = A(0);
@@ -491,6 +526,15 @@ SVC(svc_kernel32_GetModuleHandleA) { svc_kernel32_GetModuleHandleW(c, mem); }
 SVC(svc_kernel32_GetProcAddress)
 {
     uint64_t module = A(0), name = A(1);
+#ifdef EMBED_WANT_VULKAN
+    if (module == VK_MODULE && name >= 0x10000) {
+        uint64_t pc = vk_module_proc(c, mem, name);
+        if (pc || c->pend.kind != RL_PEND_NONE) {
+            RET(pc);
+            return;
+        }
+    }
+#endif
     if (module == segments[0].lo && name >= 0x10000) {
         size_t n = guest_strlen(c, mem, name, 256);
         if (c->pend.kind != RL_PEND_NONE)
