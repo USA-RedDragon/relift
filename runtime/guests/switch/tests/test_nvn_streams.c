@@ -14,25 +14,37 @@
 TEST(nvn_the_attribute_padding_an_odd_count_is_the_constant_default)
 {
     uint32_t state = 0, constant = 0;
+    CHECK_EQ(nvn_vertex_attrib_source(state, constant, 4), NVN_ATTRIB_UNKNOWN);
     nvn_vertex_attribs_bound(&state, &constant, 5);
     CHECK_EQ(nvn_vertex_attrib_source(state, constant, 4), NVN_ATTRIB_BOUND);
     CHECK_EQ(nvn_vertex_attrib_source(state, constant, 5), NVN_ATTRIB_CONSTANT);
-    CHECK_EQ(nvn_vertex_attrib_source(state, constant, 6), NVN_ATTRIB_UNKNOWN);
+    CHECK_EQ(nvn_vertex_attrib_source(state, constant, 6), NVN_ATTRIB_CONSTANT);
     state = constant = 0;
     nvn_vertex_attribs_bound(&state, &constant, 4);
-    CHECK_EQ(nvn_vertex_attrib_source(state, constant, 4), NVN_ATTRIB_UNKNOWN);
+    CHECK_EQ(nvn_vertex_attrib_source(state, constant, 4), NVN_ATTRIB_CONSTANT);
 }
 
-TEST(nvn_attributes_past_a_bind_keep_what_an_earlier_bind_wrote)
+TEST(nvn_a_shorter_layout_disables_old_attributes)
+{
+    uint32_t state = 0, constant = 0;
+    /* The old layout has a half pair at byte 28. A four-attribute layout
+     * on a 24-byte stream must not read the next vertex as that pair. */
+    nvn_vertex_attribs_bound(&state, &constant, 5);
+    nvn_vertex_attribs_bound(&state, &constant, 4);
+    CHECK_EQ(nvn_vertex_attrib_source(state, constant, 3), NVN_ATTRIB_BOUND);
+    CHECK_EQ(nvn_vertex_attrib_source(state, constant, 4), NVN_ATTRIB_CONSTANT);
+}
+
+TEST(nvn_attributes_past_the_padding_are_disabled_too)
 {
     uint32_t state = 0, constant = 0;
     nvn_vertex_attribs_bound(&state, &constant, 10);
     nvn_vertex_attribs_bound(&state, &constant, 5);
     CHECK_EQ(nvn_vertex_attrib_source(state, constant, 4), NVN_ATTRIB_BOUND);
     CHECK_EQ(nvn_vertex_attrib_source(state, constant, 5), NVN_ATTRIB_CONSTANT);
-    CHECK_EQ(nvn_vertex_attrib_source(state, constant, 6), NVN_ATTRIB_BOUND);
-    CHECK_EQ(nvn_vertex_attrib_source(state, constant, 9), NVN_ATTRIB_BOUND);
-    CHECK_EQ(nvn_vertex_attrib_source(state, constant, 10), NVN_ATTRIB_UNKNOWN);
+    CHECK_EQ(nvn_vertex_attrib_source(state, constant, 6), NVN_ATTRIB_CONSTANT);
+    CHECK_EQ(nvn_vertex_attrib_source(state, constant, 9), NVN_ATTRIB_CONSTANT);
+    CHECK_EQ(nvn_vertex_attrib_source(state, constant, 10), NVN_ATTRIB_CONSTANT);
     nvn_vertex_attribs_bound(&state, &constant, 6);
     CHECK_EQ(nvn_vertex_attrib_source(state, constant, 5), NVN_ATTRIB_BOUND);
 }

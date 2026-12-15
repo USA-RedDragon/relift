@@ -107,8 +107,8 @@ The NVN2 graphics layer and the services it needs are in the coordinate-first li
 
 #### Vertex attribute registers past the bound count (small, check first)
 
-- Missing: `nvnCommandBufferBindVertexAttribState` with fewer attributes than a later program reads. relift keeps the register an earlier bind wrote (register persistence); this is inferred, because the GPU macro's code (method 0xe96) is not in any lifted function and was not found.
-- Why: a wrong guess changes which attribute a program reads silently. The alternative is that the macro resets the rest.
+- Inferred: `nvnCommandBufferBindVertexAttribState` disables attributes past the bound count. The GPU macro's code (method 0xe96) is not in any lifted function and was not found.
+- Why: retaining a previous layout made a vertex shader read the next vertex's position as a half-float pair at byte 28 of a 24-byte stream, stretching triangles across the screen.
 - Verify: a capture of the draw described in the console-only values list; otherwise the entry stays labeled `inferred:`.
 
 #### Shading-rate image and palettes (medium, in progress)
