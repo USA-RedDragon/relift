@@ -1,6 +1,7 @@
 #include "webgpu.h"
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static rlw_val call(rlw_realm *r, rlw_val self, const char *method, rlw_val *a, unsigned n)
@@ -20,6 +21,13 @@ int main(void)
     rlw_val p = call(r,gpu,"requestAdapter",NULL,0);
     assert(rlw_promise_state(r,p)==RLW_FULFILLED);
     rlw_val adapter = rlw_promise_value(r,p);
+    rlw_val info = rlw_get(r,adapter,"info");
+    assert(rlw_instanceof(r,info,"GPUAdapterInfo"));
+    rlw_val fallback = rlw_get(r,info,"isFallbackAdapter");
+    assert(fallback==RLW_TRUE || fallback==RLW_FALSE);
+    if (getenv("WGPU_EXPECT_CPU"))
+        assert(fallback==RLW_TRUE);
+    rlw_release(r,info);
     rlw_val q = call(r,adapter,"requestDevice",NULL,0);
     rlw_val device = rlw_promise_value(r,q);
     assert(rlw_instanceof(r,device,"GPUDevice"));
