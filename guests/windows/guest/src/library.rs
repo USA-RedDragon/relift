@@ -100,6 +100,11 @@ pub const SERVICES: &[&str] = &[
     "msvcp!_Mtx_init_in_situ",
     "msvcp!_Mtx_destroy_in_situ",
     "msvcp!_Mtx_lock",
+    "msvcp!ExceptionPtrCreate",
+    "msvcp!ExceptionPtrDestroy",
+    "msvcp!ExceptionPtrCopy",
+    "msvcp!ExceptionPtrAssign",
+    "msvcp!ExceptionPtrToBool",
     "msvcp!_Mtx_unlock",
     "crt!getenv_s",
     "crt!wcscpy_s",
@@ -145,6 +150,14 @@ pub fn service_key(dll: &str, symbol: &str) -> Option<String> {
         "kernel32"
     } else {
         return None;
+    };
+    let symbol = match (family, symbol) {
+        ("msvcp", "?__ExceptionPtrCreate@@YAXPEAX@Z") => "ExceptionPtrCreate",
+        ("msvcp", "?__ExceptionPtrDestroy@@YAXPEAX@Z") => "ExceptionPtrDestroy",
+        ("msvcp", "?__ExceptionPtrCopy@@YAXPEAXPEBX@Z") => "ExceptionPtrCopy",
+        ("msvcp", "?__ExceptionPtrAssign@@YAXPEAXPEBX@Z") => "ExceptionPtrAssign",
+        ("msvcp", "?__ExceptionPtrToBool@@YA_NPEBX@Z") => "ExceptionPtrToBool",
+        _ => symbol,
     };
     Some(format!("{family}!{symbol}")).filter(|k| SERVICES.contains(&k.as_str()))
 }

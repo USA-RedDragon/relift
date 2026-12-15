@@ -34,6 +34,8 @@ int main(void)
     svcprobe_config cfg = {.size = sizeof cfg, .version = SVCPROBE_ABI, .dispatch = dispatch};
     assert(!svcprobe_open(&cfg, &a));
     uint64_t r;
+    assert(!svcprobe_call_exception_state(a, 0, &r) && r == 1);
+    assert(svcprobe_call_exception_state(a, 1, &r) == SVCPROBE_GUEST);
     assert(!svcprobe_call_casts(a, &r) && r == 1);
     assert(!svcprobe_call_counters(a, &r) && r == 123000);
     for (uint64_t n = 1; n < 70000; n = n * 3 + 1) {
