@@ -2,8 +2,8 @@
 /**
  * @file taa_rcas.comp
  * @brief The sharpening pass after relift's TAA (taa.c): AMD FidelityFX RCAS from ffx_fsr1.h (MIT; provenance in
- * runtime/third_party/fsr1), unchanged, in 32-bit floats. It reads the history taa.comp just wrote (color as it
- * blends, tonemapped for HDR) and writes the sharpened picture to the output, the HDR tonemap undone.
+ * runtime/third_party/fsr1), unchanged, in 32-bit floats. It reads the linear history taa.comp just wrote. HDR inputs use a common
+ * scale for the five taps so RCAS works in its unit range without a singular inverse tonemap.
  */
 #extension GL_EXT_samplerless_texture_functions : require
 
@@ -32,8 +32,25 @@ layout(binding = 7, std140) uniform Params {
 const int HDR = 2;
 
 #define FSR_RCAS_F 1
-AF4 FsrRcasLoadF(ASU2 p) { return AF4(texelFetch(history_img, clamp(p, ivec2(0), pc.display - 1), 0).rgb, 1.0); }
-void FsrRcasInputF(inout AF1 r, inout AF1 g, inout AF1 b) {}
+vec3 peak = vec3(0.0);
+AF4 FsrRcasLoadF(ASU2 p)
+{
+    vec3 c = texelFetch(history_img, clamp(p, ivec2(0), pc.display - 1), 0).rgb;
+    peak = max(peak, c);
+    return AF4(c, 1.0);
+}
+
+// RCAS loads the whole cross before calling this hook for each tap.
+float range_scale() { return max(1.0, max(peak.r, max(peak.g, peak.b))); }
+void FsrRcasInputF(inout AF1 r, inout AF1 g, inout AF1 b)
+{
+    if ((pc.flags & HDR) != 0) {
+        float scale = 1.0 / range_scale();
+        r *= scale;
+        g *= scale;
+        b *= scale;
+    }
+}
 
 #include "ffx_fsr1.h"
 
@@ -48,6 +65,6 @@ void main()
     FsrRcasF(r, g, b, AU2(o), con);
     vec3 c = max(vec3(r, g, b), vec3(0.0));
     if ((pc.flags & HDR) != 0)
-        c = c / max(1.0 - max(max(c.r, c.g), c.b), 1.0 / 65504.0);
+        c = min(c * range_scale(), peak);
     imageStore(out_img, o, vec4(c, 1.0));
 }

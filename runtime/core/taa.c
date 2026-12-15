@@ -29,7 +29,7 @@ typedef struct cb_taa {
     float stops;
 } cb_taa;
 
-enum { F_RESET = 1, F_HDR = 2, F_INVERTED = 4, F_MOTION_DISPLAY = 8 };
+enum { F_RESET = 1, F_HDR = 2, F_INVERTED = 4, F_MOTION_DISPLAY = 8, F_SHARPEN = 16 };
 
 /** @brief taa_rcas.comp's descriptors: the history TAA wrote, the output, the parameters. */
 static const rl_ffx_bind g_rcas_binds[] = {
@@ -209,7 +209,7 @@ bool rl_taa_record(rl_taa *t, uint64_t cmd, const rl_upscale_inputs *in)
         .min_alpha = MIN_ALPHA,
         .variance_gamma = VARIANCE_GAMMA,
         .flags = (reset ? F_RESET : 0) | (in->hdr ? F_HDR : 0) | (in->depth_inverted ? F_INVERTED : 0) |
-                 (in->motion_display_size ? F_MOTION_DISPLAY : 0),
+                 (in->motion_display_size ? F_MOTION_DISPLAY : 0) | (sharpen ? F_SHARPEN : 0),
         .stops = 2.0f * (1.0f - (float)(sharp < 1.0 ? sharp : 1.0)),
     };
     if (in->motion_jittered && !reset) {
