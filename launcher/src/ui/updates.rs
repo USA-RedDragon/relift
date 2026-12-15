@@ -47,7 +47,12 @@ impl RuntimeEditor {
 
     fn show(&mut self, ui: &mut egui::Ui, manager: &mut crate::Manager) -> bool {
         ui.spacing_mut().interact_size.y = 44.;
-        ui.label(RichText::new(&self.title).font(bold(21.)));
+        let title_size = if ui.available_width() < 700. {
+            24.
+        } else {
+            28.
+        };
+        ui.label(RichText::new(&self.title).font(bold(title_size)).strong());
         let inputs = match &self.receipt {
             Ok(inputs) => inputs,
             Err(message) => {
@@ -71,7 +76,7 @@ impl RuntimeEditor {
             ui,
             ui.available_width() < 700.,
             "Runtime version",
-            "Pin a version to keep this game on it when you update.",
+            "Pin a version to exclude this game from bulk runtime updates.",
             &selected,
             |ui| {
                 ui.selectable_value(&mut self.chosen, None, follow)
@@ -351,6 +356,7 @@ mod tests {
         let ctx = Context::default();
         let out = ctx.run_ui(Default::default(), |ui| launcher.show(ui, &(), &mut queue));
         for label in [
+            "Pin a version to exclude this game from bulk runtime updates.",
             "Game Boy runtime · Built with 1.0.0",
             "Pin 1.1.0",
             "Rebuild to use this version. You can still launch your current build.",
