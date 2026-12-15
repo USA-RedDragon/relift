@@ -512,7 +512,7 @@ fn pe_libraries_run_inside_a_native_host() {
     }
     let bin =
         std::env::var_os("RELIFT_TEST_BIN").unwrap_or_else(|| env!("CARGO_BIN_EXE_relift").into());
-    let mut fixtures = vec!["check", "tls", "services"];
+    let mut fixtures = vec!["check", "tls", "services", "collide"];
     if relift_build::find_tool("glslc").is_some() {
         fixtures.push("vulkan");
     } else {

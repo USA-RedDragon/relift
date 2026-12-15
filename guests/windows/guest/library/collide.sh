@@ -1,0 +1,36 @@
+#!/bin/sh
+# An immediate that names the middle of an instruction is no entry.
+set -eu
+src=$(cd "$(dirname "$0")" && pwd)
+mkdir -p "$1"
+cd "$1"
+link() {
+    clang --target=x86_64-pc-windows-msvc -O2 -DIMM="$1" -c "$src/collide.c" -o collide.obj
+    lld-link /dll /nodefaultlib /entry:start /out:collide.dll collide.obj
+}
+link 0x11111111
+# The movabs of the multiplier: aim at its immediate's first byte.
+at=$(llvm-objdump -d --no-show-raw-insn collide.dll | awk '/movabs/ {sub(":", "", $1); print $1; exit}')
+imm=$(printf '0x%x' $((0x$at - 0x180000000 + 0x10000 + 2)))
+link "$imm"
+llvm-objdump -d collide.dll | grep -q "$(printf '%x' $((imm)))" || { echo "immediate $imm not in code"; exit 1; }
+"$RELIFT" import --as library --abi "$src/collide.toml" collide.dll
+"$RELIFT" build
+cd build/library/collide
+cat > host.c <<EOF
+#include "collide.h"
+#include <assert.h>
+#include <stdio.h>
+int main(void)
+{
+    collide_instance *a;
+    collide_config cfg = {.size = sizeof cfg, .version = COLLIDE_ABI};
+    assert(!collide_open(&cfg, &a));
+    uint64_t r, y = 5 * 0x12345678caull + 0x1122334455667788ull;
+    assert(!collide_call_mixed(a, 5, &r) && r == (y ^ $imm ^ (y >> 7)) + 3);
+    assert(!collide_close(a));
+    puts("collide: an immediate naming an instruction's middle is no entry");
+}
+EOF
+cc -I. -Wall -Werror host.c libcollide.a -pthread -lm -o host
+./host
