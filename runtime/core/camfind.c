@@ -179,24 +179,31 @@ static bool kind_of(const float m[16], double out[5])
     return true;
 }
 
-bool rl_camfind_same_kind(const float m[16], const float ref[16], uint32_t flags)
+const char *rl_camfind_kind_why(const float m[16], const float ref[16], uint32_t flags)
 {
     if (!rl_camfind_perspective(m, flags) || !rl_camfind_perspective(ref, flags))
-        return false;
+        return "not a finite perspective";
     float a[16], b[16];
     rl_camfind_row_major(m, flags, a);
     rl_camfind_row_major(ref, flags, b);
     double ka[5], kb[5];
     if (!kind_of(a, ka) || !kind_of(b, kb))
-        return false;
+        return "not a rigid view";
     /* aspect, depth row: relative (the float matrix carries them to about 1e-7); the image centre: absolute, wide
      * enough for a temporal upscaler's sub-pixel jitter (under 1e-2 of the half-image at 200 pixels and over) */
-    if (fabs(ka[0] - kb[0]) > RL_CAMFIND_KIND_TOL * kb[0] || fabs(ka[1] - kb[1]) > 1e-2 || fabs(ka[2] - kb[2]) > 1e-2)
-        return false;
+    if (fabs(ka[0] - kb[0]) > RL_CAMFIND_KIND_TOL * kb[0])
+        return "aspect";
+    if (fabs(ka[1] - kb[1]) > 1e-2 || fabs(ka[2] - kb[2]) > 1e-2)
+        return "image centre";
     for (int i = 3; i < 5; i++)
         if (fabs(ka[i] - kb[i]) > RL_CAMFIND_KIND_TOL * fmax(fabs(ka[i]), fabs(kb[i])))
-            return false;
-    return true;
+            return "depth row";
+    return NULL;
+}
+
+bool rl_camfind_same_kind(const float m[16], const float ref[16], uint32_t flags)
+{
+    return rl_camfind_kind_why(m, ref, flags) == NULL;
 }
 
 bool rl_camfind_holds(double held, double still)

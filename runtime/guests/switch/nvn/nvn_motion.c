@@ -763,9 +763,10 @@ static void check(const record *a, const record *b)
      * the player, other characters and grass moving on their own pull a right camera's score under a still one's. */
     if (M.found) {
         const float *cur = mat_at(a, M.bank, M.off);
-        if (cur && !rl_camfind_same_kind(cur, M.ref, M.flags)) {
+        const char *why = cur ? rl_camfind_kind_why(cur, M.ref, M.flags) : NULL;
+        if (why) {
             rl_log(RL_LOG_INFO, "nvn", "motion: the camera at vertex bank %u +0x%x is no longer the camera it was found "
-                   "as (another kind of matrix written there)", M.bank, M.off);
+                   "as (another kind of matrix written there: %s)", M.bank, M.off, why);
             M.found = false;
             M.votes = 0;
         }
