@@ -45,3 +45,6 @@ readelf -Wr thread.so | grep TLS_TPREL
 "$RELIFT" build
 cc -Wall -Werror -Ibuild/library/probe "$src/thread_host.c" build/library/probe/libprobe.a -lm -pthread -o thread_host
 ./thread_host
+if [ "$(uname -m)" = x86_64 ]; then
+    sh "$src/sysv.sh" ../sysv
+fi

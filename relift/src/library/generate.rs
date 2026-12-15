@@ -35,11 +35,11 @@ pub(super) fn render(
     plan: &relift_guest::ModulePlan,
     hash: &str,
     image: &[u8; 32],
-    win: bool,
+    (win, cpu): (bool, &str),
     file: &str,
     redirects: &std::collections::BTreeMap<u64, usize>,
 ) -> Result<(String, String), BoxError> {
-    let cpu = if win { "x64" } else { "arm64" };
+    let x64 = cpu == "x64";
     let wants_vk = win && (api.vulkan || vulkan(plan).next().is_some());
     let unit = if win {
         relift_windows::lift::unit_symbol(0)
@@ -69,7 +69,7 @@ enum {{ {u}_OK, {u}_ARGUMENT, {u}_IMPORT, {u}_MEMORY, {u}_GUEST, {u}_BUSY, {u}_R
 typedef struct {n}_instance {n}_instance;
 "#
     );
-    if win {
+    if x64 {
         writeln!(
             h,
             r#"typedef struct {n}_frame {n}_frame;
@@ -87,7 +87,9 @@ struct {n}_frame {{
     void *user;
 ",
     );
-    let frame = if win {
+    let frame = if x64 && !win {
+        format!("#define EMBED_SYSV 1\n#define EMBED_FRAME {n}_frame")
+    } else if win {
         format!("#define EMBED_FRAME {n}_frame")
     } else {
         String::new()
@@ -144,43 +146,45 @@ static const uint8_t image_id[] = {{"#
         }
         c.push_str("0};\n");
     }
-    if win {
+    if x64 {
         writeln!(
             h,
             "    int (*dispatch)(void *, const char *, {n}_frame *, uint64_t *);"
         )?;
-        c.push_str("static const embed_export pe_exports[] = {\n");
-        for (name, pc) in &plan.exports {
-            writeln!(c, "{{\"{name}\", {pc}}},")?;
-        }
-        if wants_vk {
-            c.push_str("{0}};\n#define EMBED_WANT_VULKAN 1\n");
-        } else {
-            c.push_str("{0}};\n");
-        }
-        let file: String = file
-            .chars()
-            .filter(|ch| ch.is_ascii_graphic() && !matches!(ch, '"' | '\\'))
-            .collect();
-        writeln!(
-            c,
-            "static const char module_file[] = \"C:\\\\relift\\\\{file}\";"
-        )?;
-        c.push_str("#include \"guests/windows/embed/services.h\"\n");
-        if wants_vk {
-            writeln!(
-                h,
-                "    void (*vk_get_instance_proc_addr)(void);\n    void (*vk_get_device_proc_addr)(void);"
-            )?;
+        if win {
+            c.push_str("static const embed_export pe_exports[] = {\n");
+            for (name, pc) in &plan.exports {
+                writeln!(c, "{{\"{name}\", {pc}}},")?;
+            }
+            if wants_vk {
+                c.push_str("{0}};\n#define EMBED_WANT_VULKAN 1\n");
+            } else {
+                c.push_str("{0}};\n");
+            }
+            let file: String = file
+                .chars()
+                .filter(|ch| ch.is_ascii_graphic() && !matches!(ch, '"' | '\\'))
+                .collect();
             writeln!(
                 c,
-                "#define VK_BIND {n}_vk_bind\n#define VK_PROC {n}_vk_proc\n#include \"guests/windows/embed/vk.h\""
+                "static const char module_file[] = \"C:\\\\relift\\\\{file}\";"
+            )?;
+            c.push_str("#include \"guests/windows/embed/services.h\"\n");
+            if wants_vk {
+                writeln!(
+                    h,
+                    "    void (*vk_get_instance_proc_addr)(void);\n    void (*vk_get_device_proc_addr)(void);"
+                )?;
+                writeln!(
+                    c,
+                    "#define VK_BIND {n}_vk_bind\n#define VK_PROC {n}_vk_proc\n#include \"guests/windows/embed/vk.h\""
+                )?;
+            }
+            writeln!(
+                c,
+                "#define GUEST_ALLOC {n}_guest_alloc\n#define GUEST_PTR {n}_guest_ptr\n#define GUEST_FREE {n}_guest_free"
             )?;
         }
-        writeln!(
-            c,
-            "#define GUEST_ALLOC {n}_guest_alloc\n#define GUEST_PTR {n}_guest_ptr\n#define GUEST_FREE {n}_guest_free"
-        )?;
         c.push_str("static const embed_import imports[] = {\n");
         for (name, sig) in &api.imports {
             let count = arguments(sig, true)?;
@@ -192,13 +196,15 @@ static const uint8_t image_id[] = {{"#
                 });
             writeln!(c, "{{\"{name}\", {count}, {mask}, NULL, -1}},")?;
         }
-        for key in relift_windows::library::SERVICES {
-            let symbol = key.replace('!', "_");
-            writeln!(c, "{{\"{key}\", 0, 0, svc_{symbol}, -1}},")?;
-        }
-        for key in vulkan(plan) {
-            let symbol = &key["vulkan!".len()..];
-            writeln!(c, "{{\"{key}\", 0, 0, NULL, VKG_{symbol}}},")?;
+        if win {
+            for key in relift_windows::library::SERVICES {
+                let symbol = key.replace('!', "_");
+                writeln!(c, "{{\"{key}\", 0, 0, svc_{symbol}, -1}},")?;
+            }
+            for key in vulkan(plan) {
+                let symbol = &key["vulkan!".len()..];
+                writeln!(c, "{{\"{key}\", 0, 0, NULL, VKG_{symbol}}},")?;
+            }
         }
         c.push_str("{0}};\n#include \"cpus/x64/embed/imports.h\"\n");
     }
@@ -217,7 +223,7 @@ static const uint8_t image_id[] = {{"#
     }
     c.push_str("static int bind(const CONFIG *cfg, embed_callback *gates) {\n");
     for (i, name) in api.imports.keys().enumerate() {
-        let field = if win {
+        let field = if x64 {
             "dispatch"
         } else {
             writeln!(

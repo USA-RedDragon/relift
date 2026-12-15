@@ -1,10 +1,13 @@
-/* Win64 call frame in nonidentity guest storage. */
+/* SysV or Win64 call frame in nonidentity guest storage. */
 #include <relift/x64/abi.h>
 #include <time.h>
 #include "core/embed/instance.h"
 #define CODE_SHIFT RL_X64_CODE_SHIFT
 #define COOKIE UINT64_C(0xff0)
 #include "core/embed/dispatch.h"
+
+/* Embedded calls have no process scheduler to resume them. */
+uint64_t rl_x64_preempt_resume(rl_ctx *c, uint8_t *mem) { return embed_fault(c, GUEST); }
 
 static uint64_t bits64(double x) { uint64_t v; memcpy(&v, &x, 8); return v; }
 static uint64_t bits32(float x) { uint32_t v; memcpy(&v, &x, 4); return v; }
@@ -38,8 +41,18 @@ static int enter(struct rl_thread *t, uint64_t pc, const uint64_t args[8], uint6
     c.fcw = RL_X64_FCW_DEFAULT;
     c.ftw = UINT16_MAX;
     c.if_ = 1;
-    c.gs_base = t->tp;
     c.host_floor = rl_host_floor(0, RL_HOST_SP());
+#ifdef EMBED_SYSV
+    c.fs_base = t->tp;
+    uint64_t sp = c.r[4] = t->stack + STACK - 24;
+    rl_st64(t->image->mem, sp, COOKIE);
+    unsigned regs[] = {7, 6, 2, 1, 8, 9};
+    for (unsigned i = 0; i < 6; ++i)
+        c.r[regs[i]] = args[i];
+    rl_st64(t->image->mem, sp + 8, args[6]);
+    rl_st64(t->image->mem, sp + 16, args[7]);
+#else
+    c.gs_base = t->tp;
     uint64_t sp = c.r[4] = t->stack + STACK - 72;
     rl_st64(t->image->mem, sp, COOKIE);
     unsigned regs[] = {1, 2, 8, 9};
@@ -48,6 +61,7 @@ static int enter(struct rl_thread *t, uint64_t pc, const uint64_t args[8], uint6
         c.xmm[i] = args[i];
         rl_st64(t->image->mem, sp + 40 + 8*i, args[i+4]);
     }
+#endif
     int rc = execute(&c, pc);
     if (!rc)
         *out = c.r[0];
