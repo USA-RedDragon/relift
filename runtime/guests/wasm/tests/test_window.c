@@ -1,0 +1,69 @@
+#include "window.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+static int calls;
+static rlw_val pointer(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
+{
+    (void)data;
+    assert(rlw_instanceof(r, self, "HTMLCanvasElement") && n == 1);
+    rlw_val x = rlw_get(r, args[0], "clientX");
+    assert(rlw_num(r, x) == 18);
+    rlw_release(r, x);
+    calls++;
+    return RLW_UNDEFINED;
+}
+
+static rlw_val call(rlw_realm *r, rlw_val self, const char *name, rlw_val *args, unsigned n)
+{
+    rlw_val f = rlw_get(r, self, name);
+    assert(rlw_kind(r, f) == RLW_K_FUNCTION);
+    rlw_val v = rlw_call(r, f, self, args, n);
+    rlw_release(r, f);
+    return v;
+}
+
+int main(void)
+{
+    SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
+    assert(SDL_Init(SDL_INIT_VIDEO));
+    SDL_Window *s = SDL_CreateWindow("test", 320, 200, SDL_WINDOW_HIDDEN);
+    assert(s);
+    rlw_realm *r = rlw_realm_new();
+    rlw_window *w = rlw_window_new(r, s, "test-canvas", "https://localhost/");
+    rlw_val win = rlw_window_global(w);
+    assert(rlw_instanceof(r, win, "Window"));
+    rlw_val doc = rlw_get(r, win, "document"), id = rlw_string(r, "test-canvas", 11);
+    rlw_val canvas = call(r, doc, "getElementById", &id, 1);
+    assert(rlw_instanceof(r, canvas, "HTMLCanvasElement"));
+    rlw_val width = rlw_get(r, canvas, "width");
+    assert(rlw_num(r, width) == 320);
+    rlw_release(r, width);
+    rlw_val a[] = {rlw_string(r, "pointerdown", 11), rlw_function(r, pointer, NULL)};
+    call(r, canvas, "addEventListener", a, 2);
+    SDL_Event e = {.button = {.type=SDL_EVENT_MOUSE_BUTTON_DOWN, .windowID=SDL_GetWindowID(s),
+                             .button=SDL_BUTTON_LEFT, .down=true, .x=18, .y=9}};
+    assert(SDL_PushEvent(&e));
+    while (SDL_PollEvent(&e)) rlw_window_event(w, &e);
+    assert(calls == 1);
+    call(r, canvas, "removeEventListener", a, 2);
+    e.button = (SDL_MouseButtonEvent){.type=SDL_EVENT_MOUSE_BUTTON_DOWN,.windowID=SDL_GetWindowID(s),.x=18};
+    rlw_window_event(w, &e);
+    assert(calls == 1);
+    rlw_val storage = rlw_get(r, win, "localStorage");
+    rlw_release(r, a[1]);
+    a[1] = rlw_string(r, "ok", 2);
+    call(r, storage, "setItem", a, 2);
+    rlw_val got = call(r, storage, "getItem", a, 1);
+    assert(!strcmp(rlw_str(r, got, NULL), "ok"));
+    rlw_release(r, got); rlw_release(r, storage);
+    rlw_release(r, a[0]); rlw_release(r, a[1]); rlw_release(r, canvas);
+    rlw_release(r, id); rlw_release(r, doc); rlw_release(r, win);
+    rlw_window_free(w);
+    assert(!rlw_live(r));
+    rlw_realm_free(r);
+    SDL_DestroyWindow(s);
+    SDL_Quit();
+    puts("window: ok");
+}

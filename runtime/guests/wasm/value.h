@@ -62,6 +62,8 @@ rlw_val rlw_string(rlw_realm *r, const char *s, size_t len);
 const char *rlw_str(const rlw_realm *r, rlw_val v, size_t *len);
 
 rlw_val rlw_object(rlw_realm *r);
+rlw_val rlw_instance(rlw_realm *r, const char *name);
+int rlw_instanceof(const rlw_realm *r, rlw_val obj, const char *name);
 /** @brief Sets property key of object o, taking the reference to v. */
 void rlw_set(rlw_realm *r, rlw_val o, const char *key, rlw_val v);
 /** @brief Property key of o (a new reference), or RLW_UNDEFINED. */

@@ -229,6 +229,16 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
         return (format!("table.set({rest}") == expected)
             .then(|| format!("return rlw_seed(c, mem, {offset}u);"));
     }
+    if let Some(class) = body
+        .strip_prefix("let result; try { result = arg0 instanceof ")
+        .and_then(|s| {
+            s.strip_suffix("; } catch (_) { result = false; } const ret = result; return ret;")
+        })
+    {
+        return (ty.params == [ValType::ExternRef] && class.split('.').all(ident)).then(|| {
+            format!("c->fp[0] = rlw_instanceof(r, c->fp[0], \"{class}\"); return RL_OK;")
+        });
+    }
     let mut out = match &ty.results[..] {
         [] => 'v',
         [t] => scalar(*t)?,
@@ -297,6 +307,19 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
         .any(|g| expr == format!("typeof {g} === 'undefined' ? undefined : {g}"))
     {
         "rlw_retain(r, host->global)".into()
+    } else if expr == "new Array()" {
+        "rlw_array(r)".into()
+    } else if expr == "arg0[arg1 >>> 0]" {
+        "rlw_index(r, c->fp[0], c->fp[1])".into()
+    } else if matches!(
+        expr,
+        "console.info(arg0)"
+            | "console.log(arg0)"
+            | "console.error(arg0)"
+            | "console.warn(arg0)"
+            | "console.debug(arg0)"
+    ) {
+        "rlw_log(r, c->fp[0])".into()
     } else if expr == "new Object()" {
         "rlw_object(r)".into()
     } else if let Some((receiver, member)) = expr.split_once('.').or(match expr {

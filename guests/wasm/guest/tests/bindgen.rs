@@ -453,3 +453,61 @@ int main(void) {
         "wasm-frame",
     );
 }
+#[test]
+fn browser_objects_report_their_actual_class() {
+    run(
+        r#"(module
+      (import "./t.js" "window" (func (param externref) (result i32)))
+      (import "./t.js" "log" (func (param externref)))
+      (import "./t.js" "array" (func (result externref)))
+      (import "./t.js" "index" (func (param externref i32) (result externref))))"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        window: function(arg0) {
+            let result;
+            try {
+                result = arg0 instanceof Window;
+            } catch (_) {
+                result = false;
+            }
+            const ret = result;
+            return ret;
+        },
+        log: function(arg0) {
+            console.info(arg0);
+        },
+        array: function() {
+            const ret = new Array();
+            return ret;
+        },
+        index: function(arg0, arg1) {
+            const ret = arg0[arg1 >>> 0];
+            return ret;
+        },
+    };
+}"#,
+        r#"
+#include <assert.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm = r};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    uint64_t a[]={rlw_instance(r,"Window"),0}, v;
+    assert(!rl_wasm_call(c,mem,0,a,&v) && v==1);
+    a[0]=rlw_string(r,"hello",5);
+    assert(!rl_wasm_call(c,mem,0,a,&v) && !v);
+    assert(!rl_wasm_call(c,mem,1,a,NULL));
+    assert(!rl_wasm_call(c,mem,2,NULL,a));
+    rlw_push(r,a[0],RLW_TRUE);
+    assert(!rl_wasm_call(c,mem,3,a,&v) && v==RLW_TRUE);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-browser",
+    );
+}
