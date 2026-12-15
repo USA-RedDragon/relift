@@ -263,6 +263,59 @@ bool nvn_motion_scene_depth(const void *depth)
     return M.found && depth && depth == (const void *)M.depth;
 }
 
+bool nvn_motion_capture_depth(nvn_motion_candidate *c, const rt *target, uint64_t frame, const uint32_t viewport[4],
+                              const uint32_t crop[4])
+{
+    const vimg *v = target->v;
+    *c = (nvn_motion_candidate){ 0 };
+    if (!v || !v->image || v->d.samples > 1 || target->level || target->layer || target->layers != 1 ||
+        !viewport[2] || !viewport[3] || !crop[2] || !crop[3])
+        return false;
+    c->depth = v;
+    c->image = v->image;
+    c->format = v->format;
+    c->frame = frame;
+    c->pool_serial = v->pool_serial;
+    c->storage = v->storage;
+    c->width = v->d.width;
+    c->height = v->d.height;
+    memcpy(c->viewport, viewport, sizeof c->viewport);
+    memcpy(c->crop, crop, sizeof c->crop);
+    return true;
+}
+
+bool nvn_motion_confirm_depth(const nvn_motion_candidate *c, const vimg *depth, uint64_t frame,
+                              const uint32_t viewport[4], const uint32_t crop[4])
+{
+    return depth && c->depth == depth && c->frame == frame && c->image == depth->image &&
+           c->pool_serial == depth->pool_serial && c->storage == depth->storage && c->format == depth->format &&
+           c->width == depth->d.width && c->height == depth->d.height && depth->d.samples <= 1 &&
+           !memcmp(c->viewport, viewport, sizeof c->viewport) && !memcmp(c->crop, crop, sizeof c->crop);
+}
+
+bool nvn_motion_clear_geometry(replay *r, VkImage image)
+{
+    if (!nvn_vk_begin(r))
+        return false;
+    nvn_vk_end_rendering();
+    nvn_rec_external(g.cb);
+    nvn_vk_barrier(g.cb);
+    VkImageMemoryBarrier barrier = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+                                     .image = image,
+                                     .newLayout = VK_IMAGE_LAYOUT_GENERAL,
+                                     .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
+                                     .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                     .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                     .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT };
+    VK(vkCmdPipelineBarrier)(g.cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0,
+                             NULL, 1, &barrier);
+    VK(vkCmdClearColorImage)(g.cb, image, VK_IMAGE_LAYOUT_GENERAL, &(VkClearColorValue){ 0 }, 1,
+                            &barrier.subresourceRange);
+    nvn_vk_call_note();
+    nvn_vk_barrier(g.cb);
+    return true;
+}
+
 bool nvn_motion_camera_raw(replay *r, float out[16])
 {
     if (!M.found || !M.addr[M.bank])
