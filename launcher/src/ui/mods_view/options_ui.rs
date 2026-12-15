@@ -22,6 +22,19 @@ pub(super) fn label(o: &Opt, v: &Value) -> String {
     }
 }
 
+/// builder-29's h1: 24 px, 23 on a phone.
+pub(super) const fn title_size(phone: bool) -> f32 {
+    if phone {
+        23.
+    } else {
+        24.
+    }
+}
+
+fn idle_note() -> &'static str {
+    "Options match what the game last started with."
+}
+
 fn primary(ui: &mut Ui, label: &str) -> bool {
     ui.add(
         egui::Button::new(RichText::new(label).font(bold(13.)).color(PAPER))
@@ -35,7 +48,7 @@ fn primary(ui: &mut Ui, label: &str) -> bool {
 /// A drawn slider: a rail, the filled part and a handle, with arrow keys when focused. Returns the value.
 fn rail(ui: &mut Ui, name: &str, v: f64, (min, max): (f64, f64), step: f64, unit: &str) -> f64 {
     let width = ui.available_width();
-    let (r, _) = ui.allocate_exact_size(vec2(width, 34.), egui::Sense::hover());
+    let (r, _) = ui.allocate_exact_size(vec2(width, 28.), egui::Sense::hover());
     let id = ui.make_persistent_id(("rail", name));
     let response = ui.interact(
         r,
@@ -279,9 +292,10 @@ impl ModsView {
         ui.spacing_mut().button_padding = vec2(10., 6.);
         ui.spacing_mut().item_spacing = vec2(6., 8.);
         let (title, subtitle, state) = self.options_header(&m);
-        ui.label(RichText::new(title).font(bold(if phone { 24. } else { 28. })));
+        let changed = self.changed_count(&m);
+        ui.label(RichText::new(title).font(bold(title_size(phone))));
         ui.label(RichText::new(subtitle).color(MUT));
-        ui.add_space(6.);
+        ui.add_space(14.);
         let line = ui.label(RichText::new("Options").font(bold(15.))).rect;
         ui.painter().text(
             pos2(ui.max_rect().right(), line.center().y),
@@ -299,11 +313,7 @@ impl ModsView {
         well(ui, |ui| {
             if pending.is_empty() {
                 ui.label(RichText::new("No pending changes").font(bold(15.)));
-                ui.label(
-                    RichText::new("Changes take effect without a rebuild.")
-                        .small()
-                        .color(MUT),
-                );
+                ui.label(RichText::new(idle_note()).small().color(MUT));
             } else {
                 ui.label(RichText::new("Applies next launch").font(bold(15.)));
                 ui.label(
@@ -321,11 +331,13 @@ impl ModsView {
             ui.separator();
             self.option(ui, o);
         }
-        ui.add_space(12.);
+        ui.add_space(4.);
         let mut reset = false;
         let mut done = false;
         ui.horizontal(|ui| {
-            reset = action(ui, "Reset all to defaults");
+            ui.add_enabled_ui(changed > 0, |ui| {
+                reset = action(ui, "Reset all to defaults");
+            });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 done = primary(ui, "Done");
             });
@@ -529,6 +541,16 @@ pub(in crate::ui) mod tests {
         assert_eq!(again[0].name, "g");
         v.move_bundled(0, 5);
         assert_eq!(v.catalog[0].name, "g", "past the end does nothing");
+    }
+
+    #[test]
+    fn headings_use_the_mockups_size_and_the_idle_box_its_words() {
+        assert_eq!(title_size(false), 24.);
+        assert_eq!(title_size(true), 23.);
+        assert_eq!(
+            idle_note(),
+            "Options match what the game last started with."
+        );
     }
 
     #[test]
