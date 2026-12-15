@@ -15,6 +15,7 @@ mod inspect;
 mod jobs;
 mod library;
 mod manager;
+mod mods;
 mod queue;
 mod releases;
 mod scan;
