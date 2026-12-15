@@ -149,6 +149,8 @@ __declspec(dllimport) void *HeapReAlloc(void *, unsigned, void *, word);
 __declspec(dllimport) void *EncodePointer(void *);
 __declspec(dllimport) void *DecodePointer(void *);
 __declspec(dllimport) void *InterlockedFlushSList(void *);
+__declspec(dllimport) void *LoadLibraryW(const unsigned short *);
+__declspec(dllimport) int FreeLibrary(void *);
 __declspec(dllimport) void *GetProcessHeap(void);
 __declspec(dllimport) void *HeapAlloc(void *, unsigned, word);
 __declspec(dllimport) int HeapFree(void *, unsigned, void *);
@@ -547,6 +549,12 @@ __declspec(dllexport) word system(word x)
  * its file name. */
 __declspec(dllexport) word self(word x)
 {
+    void *peer = LoadLibraryW(L"PeEr.DLL");
+    if (!peer || peer != GetModuleHandleW(L"peer.dll") || LoadLibraryW(L"other.dll"))
+        return 20;
+    word (*lock)(word) = (word (*)(word))GetProcAddress(peer, "lock_peer");
+    if (!lock || lock(27) != 27 || GetProcAddress(peer, "LOCK_PEER") || !FreeLibrary(peer))
+        return 21;
     void *h = 0, *k = 0;
     if (!GetModuleHandleExA(6, (const char *)&self, &h) || !h || h != GetModuleHandleW(0))
         return 1;

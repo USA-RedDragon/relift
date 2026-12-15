@@ -18,6 +18,39 @@ static uint64_t gate_address(EMBED_FRAME *f, const char *name)
     return 0;
 }
 
+#ifdef EMBED_WIN64
+enum { PEER_BASE = 0x7ff30000 };
+static uint64_t declared_module(const char *name)
+{
+    size_t n = strlen(name);
+    if (n <= 4 || strcmp(name + n - 4, ".dll"))
+        return 0;
+    for (size_t i = 0; imports[i].name; ++i)
+        if (!imports[i].service && !strncmp(imports[i].name, name, n) && imports[i].name[n] == '!')
+            return PEER_BASE + i;
+    return 0;
+}
+static uint64_t declared_proc(uint64_t module, const char *name, size_t len)
+{
+    uint64_t id = module - PEER_BASE;
+    if (id >= COUNT(imports) - 1 || imports[id].service)
+        return 0;
+    const char *first = imports[id].name;
+    const char *sep = strchr(first, '!');
+    if (!sep || sep - first < 5 || memcmp(sep - 4, ".dll", 4))
+        return 0;
+    if (!name)
+        return 1;
+    size_t n = (size_t)(sep - first) + 1;
+    for (size_t i = id; imports[i].name; ++i) {
+        const char *key = imports[i].name;
+        if (!imports[i].service && !strncmp(key, first, n) && strlen(key + n) == len && !memcmp(key + n, name, len))
+            return GATE_BASE + 4 * i;
+    }
+    return 0;
+}
+#endif
+
 static uint64_t service_gate(const char *key)
 {
     for (size_t i = 0; imports[i].name; ++i)

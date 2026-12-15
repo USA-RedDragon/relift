@@ -741,6 +741,32 @@ static int system_module(rl_ctx *c, uint8_t *mem, uint64_t name, int wide)
     }
     return 0;
 }
+/* Host-provided DLLs are pinned to the instance. Resolve only declared
+ * imports; never pass guest strings to the dynamic linker. */
+static uint64_t declared_module(const char *name);
+static uint64_t declared_proc(uint64_t module, const char *name, size_t len);
+static uint64_t peer_module(rl_ctx *c, uint8_t *mem, uint64_t name, int wide)
+{
+    char part[128];
+    size_t n = 0, unit = wide ? 2 : 1;
+    for (size_t i = 0; i < 1024; ++i) {
+        if (!embed_access(c, name + i * unit, unit, 0, 1))
+            return 0;
+        uint16_t ch = wide ? rl_ld16(mem, name + 2 * i) : mem[name + i];
+        if (!ch) {
+            part[n] = 0;
+            return declared_module(part);
+        }
+        if (ch == '/' || ch == '\\') {
+            n = 0;
+            continue;
+        }
+        if (n == sizeof part - 1 || ch > 127)
+            return 0;
+        part[n++] = (char)(ch >= 'A' && ch <= 'Z' ? ch + 32 : ch);
+    }
+    return 0;
+}
 static void load_library(rl_ctx *c, uint8_t *mem, int wide)
 {
     static const char want[] = "vulkan-1.dll";
@@ -761,14 +787,19 @@ static void load_library(rl_ctx *c, uint8_t *mem, int wide)
         return;
     }
 #endif
-    set_error(c, mem, 126);
-    RET(0);
+    uint64_t peer = peer_module(c, mem, name, wide);
+    if (!peer)
+        set_error(c, mem, 126);
+    RET(peer);
 }
 SVC(svc_kernel32_LoadLibraryA) { load_library(c, mem, 0); }
 SVC(svc_kernel32_LoadLibraryW) { load_library(c, mem, 1); }
 SVC(svc_kernel32_LoadLibraryExA) { load_library(c, mem, 0); }
 SVC(svc_kernel32_LoadLibraryExW) { load_library(c, mem, 1); }
-SVC(svc_kernel32_FreeLibrary) { RET(A(0) == VK_MODULE || A(0) == SYSTEM_MODULE || A(0) == segments[0].lo); }
+SVC(svc_kernel32_FreeLibrary)
+{
+    RET(A(0) == VK_MODULE || A(0) == SYSTEM_MODULE || A(0) == segments[0].lo || declared_proc(A(0), NULL, 0));
+}
 
 static void module_handle(rl_ctx *c, uint8_t *mem, int wide)
 {
@@ -778,8 +809,10 @@ static void module_handle(rl_ctx *c, uint8_t *mem, int wide)
     else if (system_module(c, mem, name, wide))
         RET(SYSTEM_MODULE);
     else if (c->pend.kind == RL_PEND_NONE) {
-        set_error(c, mem, 126);
-        RET(0);
+        uint64_t peer = peer_module(c, mem, name, wide);
+        if (!peer)
+            set_error(c, mem, 126);
+        RET(peer);
     }
 }
 SVC(svc_kernel32_GetModuleHandleW) { module_handle(c, mem, 1); }
@@ -948,6 +981,16 @@ SVC(svc_kernel32_GetProcAddress)
                 RET(e->pc);
                 return;
             }
+    }
+    if (name >= 0x10000 && declared_proc(module, NULL, 0)) {
+        size_t n = guest_strlen(c, mem, name, 256);
+        if (c->pend.kind != RL_PEND_NONE)
+            return;
+        uint64_t pc = declared_proc(module, (const char *)mem + name, n);
+        if (pc) {
+            RET(pc);
+            return;
+        }
     }
     set_error(c, mem, 127);
     RET(0);

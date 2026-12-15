@@ -28,6 +28,8 @@ EXPORTS
     EncodePointer
     DecodePointer
     InterlockedFlushSList
+    LoadLibraryW
+    FreeLibrary
     GetProcessHeap
     HeapAlloc
     HeapFree
