@@ -81,10 +81,10 @@ static void gx_copy(void *user, const rlfl_copy *c)
     }
 }
 
-static void gx_scanout(void *user, uint32_t addr, uint32_t width, uint32_t height, uint32_t stride)
+static void gx_scanout(void *user, uint32_t addr, uint32_t odd, uint32_t width, uint32_t height, uint32_t stride)
 {
     static uint64_t fields;
-    rl_gxvk_scanout(user, addr, width, height, stride);
+    rl_gxvk_scanout(user, addr, odd, width, height, stride);
     if (g_stop_frame && ++fields >= g_stop_frame) {
         if (g_log)
             fflush(g_log);
@@ -137,7 +137,8 @@ static void to_file(void *user, uint8_t b) { fputc(b, (FILE *)user); }
 int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
 {
     const char *uart = NULL;
-    bool raw = false;
+    const char *capture = getenv("RELIFT_GC_DUMP_RAW");
+    bool raw = capture && !strcmp(capture, "1");
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--uart") && i + 1 < argc)
             uart = argv[++i];

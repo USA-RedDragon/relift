@@ -460,14 +460,17 @@ void rl_gc_set_now(rl_gc *m, uint64_t tb)
     uint32_t width = ((picture >> 8) & 127) * 16u;
     uint32_t stride = (picture & 255) * 32u;
     uint32_t top = stored_u32(m, 0xcc00201cu);
-    bool bottom = !(control & 4) && (field & 1);
-    uint32_t base = (bottom ? stored_u32(m, 0xcc002024u) : top) & 0xffffff;
     /* POFF in the top register controls the addressing unit of both fields. */
-    if (top & (1u << 28))
-        base <<= 5;
-    if ((control & 3) == 1 && width && height && stride && base &&
-        base + (uint64_t)(height - 1) * stride + width * 2 <= RL_GC_MEM1_SIZE)
-        m->scanout(m->scanout_user, base, width, height, stride);
+    unsigned shift = top & (1u << 28) ? 5 : 0;
+    uint32_t base = (top & 0xffffff) << shift;
+    uint32_t odd = (control & 4) ? 0 : (stored_u32(m, 0xcc002024u) & 0xffffff) << shift;
+    if ((control & 3) != 1 || !width || !height || !stride)
+        return;
+    uint64_t span = (uint64_t)(height - 1) * stride + width * 2;
+    if (!base || base + span > RL_GC_MEM1_SIZE ||
+        (!(control & 4) && (!odd || odd + span > RL_GC_MEM1_SIZE)))
+        return;
+    m->scanout(m->scanout_user, base, odd, width, height, stride);
 }
 
 static void set_stored_u32(rl_gc *m, uint32_t a, uint32_t v)

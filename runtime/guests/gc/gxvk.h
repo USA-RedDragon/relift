@@ -10,7 +10,7 @@
  * factor bits 8-10, subtract bit 11) and GEN_MODE (0x00: cull mode bits 14-15). Draws are batched into one submit
  * until a copy to the XFB (or a full arena), which waits for the GPU and keeps the copied rectangle as the frame.
  *
- * RELIFT_GC_DUMP=<dir>:<N>[,<N>...] writes XFB frame N (rlfl_copy.frame) to <dir>/gc-frame-<N>.png.
+ * RELIFT_GC_DUMP=<dir>:<N>[,<N>...] writes VI frame at field N (raw mode: display copy N) to <dir>/gc-frame-<N>.png.
  *
  * Every call may come from any thread; calls are serialized inside.
  */
@@ -61,8 +61,8 @@ void rl_gxvk_draw(void *user, const rlfl_draw *d);
 void rl_gxvk_copy(void *user, const rlfl_copy *c);
 /** @brief Select pre-conversion EFB captures instead of VI fields for renderer comparisons. */
 void rl_gxvk_raw_capture(rl_gxvk *g, bool enable);
-/** @brief Decode one VI-selected field from MEM1, at a byte pitch. */
-void rl_gxvk_scanout(void *user, uint32_t addr, uint32_t width, uint32_t height, uint32_t stride);
+/** @brief Weave VI-selected fields from MEM1 at byte pitch; odd is zero for progressive. */
+void rl_gxvk_scanout(void *user, uint32_t addr, uint32_t odd, uint32_t width, uint32_t height, uint32_t stride);
 
 /**
  * @brief Copies the last XFB frame (RGBA8, w * h * 4 bytes, top row first) into out when cap is big enough, and
