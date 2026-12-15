@@ -510,7 +510,7 @@ void rl_gc_set_now(rl_gc *m, uint64_t tb)
     if (!base || base + span > RL_GC_MEM1_SIZE ||
         (!(control & 4) && (!odd || odd + span > RL_GC_MEM1_SIZE)))
         return;
-    m->scanout(m->scanout_user, base, odd, width, height, stride);
+    m->scanout(m->scanout_user, field, base, odd, width, height, stride);
 }
 
 static void set_stored_u32(rl_gc *m, uint32_t a, uint32_t v)

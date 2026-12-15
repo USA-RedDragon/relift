@@ -81,11 +81,10 @@ static void gx_copy(void *user, const rlfl_copy *c)
     }
 }
 
-static void gx_scanout(void *user, uint32_t addr, uint32_t odd, uint32_t width, uint32_t height, uint32_t stride)
+static void gx_scanout(void *user, uint64_t field, uint32_t addr, uint32_t odd, uint32_t width, uint32_t height, uint32_t stride)
 {
-    static uint64_t fields;
-    rl_gxvk_scanout(user, addr, odd, width, height, stride);
-    if (g_stop_frame && ++fields >= g_stop_frame) {
+    rl_gxvk_scanout(user, field, addr, odd, width, height, stride);
+    if (g_stop_frame && field >= g_stop_frame) {
         if (g_log)
             fflush(g_log);
         exit(0);

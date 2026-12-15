@@ -1348,7 +1348,7 @@ void rl_gxvk_raw_capture(rl_gxvk *g, bool enable)
     pthread_mutex_unlock(&g->lock);
 }
 
-void rl_gxvk_scanout(void *user, uint32_t addr, uint32_t odd, uint32_t width, uint32_t height, uint32_t stride)
+void rl_gxvk_scanout(void *user, uint64_t field, uint32_t addr, uint32_t odd, uint32_t width, uint32_t height, uint32_t stride)
 {
     rl_gxvk *g = user;
     pthread_mutex_lock(&g->lock);
@@ -1361,7 +1361,7 @@ void rl_gxvk_scanout(void *user, uint32_t addr, uint32_t odd, uint32_t width, ui
             if (odd)
                 gx_scanline(g->mem.bytes + odd + i * stride, row + width * 4, width);
         }
-        g->fno++;
+        g->fno = field;
         dump_frame(g, g->fno);
         tex_trim(g);
     }
