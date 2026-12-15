@@ -541,6 +541,160 @@ static void device_done(WGPURequestDeviceStatus status, WGPUDevice device, WGPUS
         fprintf(stderr,"WebGPU device: %.*s\n",(int)msg.length,msg.data);
 }
 
+static const struct {
+    const char *key;
+    WGPUFeatureName feature;
+} feature_names[] = {
+    {"core-features-and-limits", WGPUFeatureName_CoreFeaturesAndLimits},
+    {"depth-clip-control", WGPUFeatureName_DepthClipControl},
+    {"depth32float-stencil8", WGPUFeatureName_Depth32FloatStencil8},
+    {"texture-compression-bc", WGPUFeatureName_TextureCompressionBC},
+    {"texture-compression-bc-sliced-3d", WGPUFeatureName_TextureCompressionBCSliced3D},
+    {"texture-compression-etc2", WGPUFeatureName_TextureCompressionETC2},
+    {"texture-compression-astc", WGPUFeatureName_TextureCompressionASTC},
+    {"texture-compression-astc-sliced-3d", WGPUFeatureName_TextureCompressionASTCSliced3D},
+    {"timestamp-query", WGPUFeatureName_TimestampQuery},
+    {"indirect-first-instance", WGPUFeatureName_IndirectFirstInstance},
+    {"shader-f16", WGPUFeatureName_ShaderF16},
+    {"rg11b10ufloat-renderable", WGPUFeatureName_RG11B10UfloatRenderable},
+    {"bgra8unorm-storage", WGPUFeatureName_BGRA8UnormStorage},
+    {"float32-filterable", WGPUFeatureName_Float32Filterable},
+    {"float32-blendable", WGPUFeatureName_Float32Blendable},
+    {"clip-distances", WGPUFeatureName_ClipDistances},
+    {"dual-source-blending", WGPUFeatureName_DualSourceBlending},
+    {"subgroups", WGPUFeatureName_Subgroups},
+    {"texture-formats-tier1", WGPUFeatureName_TextureFormatsTier1},
+    {"texture-formats-tier2", WGPUFeatureName_TextureFormatsTier2},
+    {"primitive-index", WGPUFeatureName_PrimitiveIndex},
+    {"texture-component-swizzle", WGPUFeatureName_TextureComponentSwizzle},
+ };
+
+#define GPU_LIMITS(X) \
+    X(maxTextureDimension1D, 32) \
+    X(maxTextureDimension2D, 32) \
+    X(maxTextureDimension3D, 32) \
+    X(maxTextureArrayLayers, 32) \
+    X(maxBindGroups, 32) \
+    X(maxBindGroupsPlusVertexBuffers, 32) \
+    X(maxBindingsPerBindGroup, 32) \
+    X(maxDynamicUniformBuffersPerPipelineLayout, 32) \
+    X(maxDynamicStorageBuffersPerPipelineLayout, 32) \
+    X(maxSampledTexturesPerShaderStage, 32) \
+    X(maxSamplersPerShaderStage, 32) \
+    X(maxStorageBuffersPerShaderStage, 32) \
+    X(maxStorageTexturesPerShaderStage, 32) \
+    X(maxUniformBuffersPerShaderStage, 32) \
+    X(maxUniformBufferBindingSize, 64) \
+    X(maxStorageBufferBindingSize, 64) \
+    X(minUniformBufferOffsetAlignment, 32) \
+    X(minStorageBufferOffsetAlignment, 32) \
+    X(maxVertexBuffers, 32) \
+    X(maxBufferSize, 64) \
+    X(maxVertexAttributes, 32) \
+    X(maxVertexBufferArrayStride, 32) \
+    X(maxInterStageShaderVariables, 32) \
+    X(maxColorAttachments, 32) \
+    X(maxColorAttachmentBytesPerSample, 32) \
+    X(maxComputeWorkgroupStorageSize, 32) \
+    X(maxComputeInvocationsPerWorkgroup, 32) \
+    X(maxComputeWorkgroupSizeX, 32) \
+    X(maxComputeWorkgroupSizeY, 32) \
+    X(maxComputeWorkgroupSizeZ, 32) \
+    X(maxComputeWorkgroupsPerDimension, 32) \
+    X(maxImmediateSize, 32)
+
+static rlw_val has_feature(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
+{
+    (void)data;
+    const char *name = n ? rlw_str(r, args[0], NULL) : NULL;
+    rlw_val supported = name ? rlw_get(r, self, name) : RLW_UNDEFINED;
+    int yes = supported == RLW_TRUE;
+    rlw_release(r, supported);
+    return rlw_bool(yes);
+}
+
+static void capabilities(rlw_realm *r, rlw_val obj, WGPUAdapter adapter, WGPUDevice device)
+{
+    WGPUSupportedFeatures supported = WGPU_SUPPORTED_FEATURES_INIT;
+    WGPULimits limits = WGPU_LIMITS_INIT;
+    WGPUStatus status;
+    if (adapter) {
+        wgpuAdapterGetFeatures(adapter, &supported);
+        status = wgpuAdapterGetLimits(adapter, &limits);
+    } else {
+        wgpuDeviceGetFeatures(device, &supported);
+        status = wgpuDeviceGetLimits(device, &limits);
+    }
+    rlw_val features = rlw_instance(r, "GPUSupportedFeatures");
+    rlw_set(r, features, "has", rlw_function(r, has_feature, NULL));
+    unsigned count = 0;
+    for (size_t i = 0; i < sizeof feature_names / sizeof *feature_names; i++) {
+        for (size_t j = 0; j < supported.featureCount; j++) {
+            if (supported.features[j] == feature_names[i].feature) {
+                rlw_set(r, features, feature_names[i].key, RLW_TRUE);
+                count++;
+                break;
+            }
+        }
+    }
+    wgpuSupportedFeaturesFreeMembers(supported);
+    rlw_set(r, features, "size", rlw_number(r, count));
+    rlw_set(r, obj, "features", features);
+    if (status == WGPUStatus_Success) {
+        rlw_val values = rlw_instance(r, "GPUSupportedLimits");
+#define PUBLISH(name, bits) if (limits.name != UINT##bits##_MAX) rlw_set(r, values, #name, rlw_number(r, limits.name));
+        GPU_LIMITS(PUBLISH)
+#undef PUBLISH
+        rlw_set(r, obj, "limits", values);
+    }
+}
+
+static int device_options(rlw_realm *r, rlw_val options, WGPUDeviceDescriptor *desc,
+                          WGPUFeatureName *features, WGPULimits *limits)
+{
+    rlw_val requested = rlw_get(r, options, "requiredFeatures");
+    int valid = 1;
+    for (uint32_t i = 0; valid && i < rlw_length(r, requested); i++) {
+        rlw_val value = rlw_index(r, requested, i);
+        const char *key = rlw_str(r, value, NULL);
+        valid = 0;
+        for (size_t j = 0; key && j < sizeof feature_names / sizeof *feature_names; j++) {
+            if (strcmp(key, feature_names[j].key))
+                continue;
+            WGPUFeatureName f = feature_names[j].feature;
+            size_t k = 0;
+            while (k < desc->requiredFeatureCount && features[k] != f)
+                k++;
+            if (k == desc->requiredFeatureCount)
+                features[desc->requiredFeatureCount++] = f;
+            valid = 1;
+            break;
+        }
+        rlw_release(r, value);
+    }
+    rlw_release(r, requested);
+    if (desc->requiredFeatureCount)
+        desc->requiredFeatures = features;
+    rlw_val values = rlw_get(r, options, "requiredLimits");
+    if (rlw_kind(r, values) == RLW_K_OBJECT) {
+#define REQUEST(name, bits) do { \
+        rlw_val v = rlw_get(r, values, #name); \
+        if (v != RLW_UNDEFINED) { \
+            double d = rlw_num(r, v); \
+            if (!integer(d, bits == 32 ? UINT32_MAX : 9007199254740991.0)) valid = 0; \
+            else limits->name = (uint##bits##_t)d; \
+        } \
+        rlw_release(r, v); \
+    } while (0);
+        GPU_LIMITS(REQUEST)
+#undef REQUEST
+        desc->requiredLimits = limits;
+    }
+    rlw_release(r, values);
+    return valid;
+}
+#undef GPU_LIMITS
+
 static rlw_val request_device(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
 {
     (void)data; (void)args; (void)n;
@@ -553,10 +707,15 @@ static rlw_val request_device(rlw_realm *r, void *data, rlw_val self, const rlw_
     cb.mode = WGPUCallbackMode_AllowSpontaneous;
     cb.userdata1 = &device;
     WGPUDeviceDescriptor desc = WGPU_DEVICE_DESCRIPTOR_INIT;
+    WGPUFeatureName features[sizeof feature_names / sizeof *feature_names];
+    WGPULimits limits = WGPU_LIMITS_INIT;
+    if (n && !device_options(r, args[0], &desc, features, &limits))
+        return rlw_resolved(r, RLW_NULL);
     wgpuAdapterRequestDevice(p->h.adapter,&desc,cb);
     if (!device)
         return rlw_resolved(r,RLW_NULL);
     rlw_val object = wrap(r,"GPUDevice",(resource){.type=DEVICE,.h.device=device});
+    capabilities(r, object, NULL, device);
     rlw_val queue = wrap(r,"GPUQueue",(resource){.type=QUEUE,.h.queue=wgpuDeviceGetQueue(device)});
     bind(r,queue,"wgpuQueueSubmit",submit);
     rlw_set(r,object,"queue",queue);
@@ -594,6 +753,7 @@ static rlw_val request_adapter(rlw_realm *r, void *data, rlw_val self, const rlw
     if (!adapter)
         return rlw_resolved(r,RLW_NULL);
     rlw_val object = wrap(r,"GPUAdapter",(resource){.type=ADAPTER,.h.adapter=adapter});
+    capabilities(r, object, adapter, NULL);
     WGPUAdapterInfo details = WGPU_ADAPTER_INFO_INIT;
     if (wgpuAdapterGetInfo(adapter,&details)==WGPUStatus_Success) {
         rlw_val info = rlw_instance(r,"GPUAdapterInfo");

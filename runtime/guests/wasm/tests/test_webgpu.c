@@ -36,9 +36,33 @@ int main(void)
     if (getenv("WGPU_EXPECT_CPU"))
         assert(fallback==RLW_TRUE);
     rlw_release(r,info);
-    rlw_val q = call(r,adapter,"requestDevice",NULL,0);
+    rlw_val features=rlw_get(r,adapter,"features"), limits=rlw_get(r,adapter,"limits");
+    assert(rlw_instanceof(r,features,"GPUSupportedFeatures"));
+    assert(rlw_instanceof(r,limits,"GPUSupportedLimits"));
+    rlw_val cap=rlw_get(r,limits,"maxTextureDimension2D");
+    assert(rlw_num(r,cap)>=8192 && rlw_num(r,cap)<UINT32_MAX);
+    rlw_val invalid=rlw_string(r,"not-a-feature",13);
+    assert(call(r,features,"has",&invalid,1)==RLW_FALSE);
+    rlw_val timestamp=rlw_string(r,"timestamp-query",15);
+    rlw_val supported=call(r,features,"has",&timestamp,1);
+    assert(supported==RLW_TRUE || supported==RLW_FALSE);
+    rlw_val request=rlw_object(r), required=rlw_array(r), requested=rlw_object(r);
+    if (supported==RLW_TRUE)
+        rlw_push(r,required,rlw_retain(r,timestamp));
+    rlw_set(r,request,"requiredFeatures",required);
+    rlw_set(r,requested,"maxTextureDimension2D",rlw_retain(r,cap));
+    rlw_set(r,request,"requiredLimits",requested);
+    rlw_val q = call(r,adapter,"requestDevice",&request,1);
     rlw_val device = rlw_promise_value(r,q);
     assert(rlw_instanceof(r,device,"GPUDevice"));
+    rlw_val enabled=rlw_get(r,device,"features"), actual=rlw_get(r,device,"limits");
+    rlw_val dim=rlw_get(r,actual,"maxTextureDimension2D");
+    assert(rlw_num(r,dim)==rlw_num(r,cap));
+    assert(call(r,enabled,"has",&timestamp,1)==supported);
+    printf("adapter and device: maxTextureDimension2D=%.0f timestamp-query=%d\n",rlw_num(r,dim),supported==RLW_TRUE);
+    rlw_release(r,actual); rlw_release(r,dim); rlw_release(r,enabled); rlw_release(r,cap);
+    rlw_release(r,features); rlw_release(r,limits); rlw_release(r,request);
+    rlw_release(r,invalid); rlw_release(r,timestamp);
     rlw_val desc = rlw_object(r);
     rlw_set(r,desc,"size",rlw_number(r,64));
     rlw_set(r,desc,"usage",rlw_number(r,8));
