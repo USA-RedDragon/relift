@@ -21,6 +21,8 @@ pub(super) fn sysv_service(name: &str) -> Option<&'static str> {
         "iswctype_l@GLIBC_2.3" | "__iswctype_l@GLIBC_2.2.5" => Some("sysv_iswctype_l"),
         "towlower_l@GLIBC_2.3" | "__towlower_l@GLIBC_2.2.5" => Some("sysv_towlower_l"),
         "towupper_l@GLIBC_2.3" | "__towupper_l@GLIBC_2.2.5" => Some("sysv_towupper_l"),
+        "wctob@GLIBC_2.2.5" | "btowc@GLIBC_2.2.5" => Some("sysv_wctob"),
+        "__ctype_get_mb_cur_max@GLIBC_2.2.5" => Some("sysv_mb_cur_max"),
         "getenv@GLIBC_2.2.5" => Some("sysv_getenv"),
         "__errno_location@GLIBC_2.2.5" => Some("sysv_errno"),
         "pthread_self@GLIBC_2.2.5" => Some("sysv_self"),
