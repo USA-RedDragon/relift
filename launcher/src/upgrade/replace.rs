@@ -78,6 +78,13 @@ fn replace_file(
             "Could not start the new launcher: {e}. Restored the previous version."
         )));
     }
+    // Windows pins the old image until this process exits. Mark only a
+    // confirmed replacement for deletion; never sweep a recovery backup.
+    #[cfg(windows)]
+    let _ = fs::rename(
+        &backup,
+        work.path().join(format!("retired-{}", std::process::id())),
+    );
     Ok(())
 }
 fn verify(path: &Path, hash: &str) -> io::Result<()> {
@@ -119,6 +126,8 @@ fn restart(path: &Path, version: &str) -> io::Result<()> {
         .env("RELIFT_LAUNCHER_READY", &ready)
         .env_remove("APPDIR")
         .env_remove("APPIMAGE");
+    #[cfg(windows)]
+    cmd.env("RELIFT_LAUNCHER_PARENT", std::process::id().to_string());
     let mut child = cmd.spawn()?;
     let until = Instant::now() + Duration::from_secs(45);
     loop {
@@ -145,6 +154,54 @@ fn restart(path: &Path, version: &str) -> io::Result<()> {
     ))
 }
 
+/// Acquire the process handle before acknowledging startup, so that a reused
+/// PID cannot make us wait on an unrelated process. The UI never waits.
+#[cfg(windows)]
+fn retire_parent() {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::{
+        Foundation::WAIT_OBJECT_0,
+        System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE},
+    };
+    let Some(pid) = std::env::var("RELIFT_LAUNCHER_PARENT")
+        .ok()
+        .and_then(|p| p.parse::<u32>().ok())
+    else {
+        return;
+    };
+    // SAFETY: request only synchronization rights and own the non-null handle.
+    let raw = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+    if raw.is_null() {
+        return;
+    }
+    // SAFETY: OpenProcess returned a new handle; no other owner exists.
+    let parent = unsafe { OwnedHandle::from_raw_handle(raw) };
+    std::thread::spawn(move || {
+        // SAFETY: parent remains live until this bounded wait returns.
+        if unsafe { WaitForSingleObject(parent.as_raw_handle(), 60_000) } != WAIT_OBJECT_0 {
+            return;
+        }
+        let Ok(exe) = std::env::current_exe() else {
+            return;
+        };
+        let Some(dir) = exe.parent() else { return };
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            if entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".relift-update-")
+                && entry.file_type().is_ok_and(|kind| kind.is_dir())
+                && fs::remove_file(entry.path().join(format!("retired-{pid}"))).is_ok()
+            {
+                let _ = fs::remove_dir(entry.path());
+            }
+        }
+    });
+}
+
 /// Write once, with no ability to overwrite an existing file.
 pub(crate) fn presented() {
     use std::io::Write;
@@ -157,6 +214,8 @@ pub(crate) fn presented() {
                 .is_some_and(|n| n.to_string_lossy().starts_with("relift-ready-"))
         {
             if let Ok(mut f) = fs::File::create_new(path) {
+                #[cfg(windows)]
+                retire_parent();
                 let _ = f.write_all(super::CURRENT.as_bytes());
             }
         }
