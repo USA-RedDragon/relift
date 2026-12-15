@@ -57,7 +57,7 @@ static void sysv_syscall(rl_ctx *c, uint8_t *mem)
         return;
     struct timespec t;
     if (clock_gettime(c->r[6] ? CLOCK_MONOTONIC : CLOCK_REALTIME, &t)) {
-        rl_st32(mem, c->thread->tp + SPACE - 4, errno);
+        rl_st32(mem, c->thread->tp + TLS_STRIDE - 4, errno);
         c->r[0] = UINT64_MAX;
         return;
     }

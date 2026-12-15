@@ -35,7 +35,7 @@ static void sysv_once(rl_ctx *c, uint8_t *mem)
 }
 
 static void sysv_self(rl_ctx *c, uint8_t *mem) { c->r[0] = c->thread->tp; }
-static void sysv_errno(rl_ctx *c, uint8_t *mem) { c->r[0] = c->thread->tp + SPACE - 4; }
+static void sysv_errno(rl_ctx *c, uint8_t *mem) { c->r[0] = c->thread->tp + TLS_STRIDE - 4; }
 
 static void sysv_mutex(rl_ctx *c, uint8_t *mem, int take)
 {

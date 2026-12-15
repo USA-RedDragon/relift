@@ -64,7 +64,7 @@ static void sysv_freelocale(rl_ctx *c, uint8_t *mem) { heap_free(c, c->r[7]); }
 
 static void sysv_uselocale(rl_ctx *c, uint8_t *mem)
 {
-    uint64_t p = c->thread->tp + SPACE - 16;
+    uint64_t p = c->thread->tp + TLS_STRIDE - 16;
     uint64_t old = rl_ld64(mem, p);
     c->r[0] = old ? old : UINT64_MAX;
     if (c->r[7] && (c->r[7] == UINT64_MAX || embed_access(c, c->r[7], 232, 0, 8)))

@@ -59,8 +59,8 @@ static int attach(embed_owner *a)
     uint64_t tp = a->image.end + TLS_STRIDE * slot;
     memcpy(a->image.mem + tp, tls_template, sizeof tls_template - 1);
 #ifdef EMBED_SYSV
-    rl_st64(a->image.mem, tp + SPACE - 16, 0);
-    rl_st32(a->image.mem, tp + SPACE - 4, 0);
+    rl_st64(a->image.mem, tp + TLS_STRIDE - 16, 0);
+    rl_st32(a->image.mem, tp + TLS_STRIDE - 4, 0);
 #endif
     for (const uint32_t *o = tp_relative; *o != UINT32_MAX; ++o)
         rl_st64(a->image.mem, tp + *o, rl_ld64(a->image.mem, tp + *o) + tp);

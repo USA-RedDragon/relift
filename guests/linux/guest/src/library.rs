@@ -141,22 +141,23 @@ pub fn plan(
     let mut tls_offset = 0;
     if let Some(t) = &o.tls {
         let align = t.align.max(1);
-        if !align.is_power_of_two() || align > BASE || t.file_size > t.mem_size || t.mem_size > BASE
-        {
-            return Err("invalid or oversized PT_TLS".into());
+        if !align.is_power_of_two() || align > BASE || t.file_size > t.mem_size {
+            return Err("invalid PT_TLS".into());
         }
         tls_offset = if x64 {
             0
         } else {
             16u64.next_multiple_of(align) + t.addr % align
         };
-        if t.mem_size + tls_offset > BASE {
-            return Err("static TLS exceeds 64 KiB".into());
-        }
-        tls.resize((tls_offset + t.mem_size) as usize, 0);
-    }
-    if x64 && tls.len() > BASE as usize - 16 {
-        return Err("PT_TLS overlaps per-thread locale or errno".into());
+        let len = t
+            .mem_size
+            .checked_add(tls_offset)
+            .filter(|&n| n <= (isize::MAX as u64 / 16).saturating_sub(BASE))
+            .and_then(|n| usize::try_from(n).ok())
+            .ok_or("unmapped or overflowing PT_TLS")?;
+        tls.try_reserve_exact(len)
+            .map_err(|_| "cannot allocate TLS template")?;
+        tls.resize(len, 0);
     }
     let mut seen = BTreeSet::new();
     for r in &o.relocations {
