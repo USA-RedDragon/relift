@@ -124,7 +124,12 @@ pub(crate) fn lower(c: &mut Ctx) {
         c.m.body = body;
         return;
     }
-    c.iface.host.warp_shared_bytes_per_warp += 1024;
+    let maxp = block_batch_size(&rows);
+    let lds = c.host.rdna_exact && maxp > 1;
+    // The staged KHR tiles die before correction. The same space now holds
+    // A/B plus 8 lane-striped accumulator words per lane and step.
+    let stride = if lds { 384 * maxp as u32 } else { 256 };
+    c.iface.host.warp_shared_bytes_per_warp += 4 * stride;
     c.inexact("Wave32 WMMA accumulation differs from the guest tensor core".into());
     c.cap(CAP_COOPERATIVE_MATRIX);
     c.cap(CAP_FLOAT16);
@@ -132,14 +137,16 @@ pub(crate) fn lower(c: &mut Ctx) {
     let saved = c.m.suspend_vars();
     let u = c.u32t();
     let n = c.invocations();
-    let per = c.m.c_u32(8); // 256 words / 32 lanes
+    let per = c.m.c_u32(stride / 32);
     let len = c.m.spec_op(u, op::I_MUL, &[n, per]);
     let arr = c.m.t_array_of(u, len);
     let ptr = c.m.t_ptr(WG, arr);
     let var = c.m.global(ptr, WG);
     c.globals.push(var);
-    let maxp = block_batch_size(&rows);
-    let ex = if c.host.rdna_exact {
+    let ex = if lds {
+        c.use_native_f16();
+        Some(var)
+    } else if c.host.rdna_exact {
         // Round-to-nearest-even half conversions with denormals kept.
         c.use_native_f16();
         // Per warp: the guest's A rows and B columns as words, 16 x 4 each.
@@ -165,7 +172,7 @@ pub(crate) fn lower(c: &mut Ctx) {
         pending_dst: HashSet::new(),
         fixmap: HashMap::new(),
         idx: Vec::new(),
-        arrays: None,
+        stride,
     };
     // A fallback branch splits its block: Phis naming the block as a parent
     // must name the block's last part instead.
@@ -235,7 +242,7 @@ struct State {
     pending_dst: HashSet<u32>,
     fixmap: HashMap<u32, u32>,
     idx: Vec<u32>,
-    arrays: Option<u32>,
+    stride: u32,
 }
 /// One redo per step stays in registers. RADV exhausted memory compiling
 /// a 2,880-HMMA block this way (>13 GB vs 7.5 GB with groups of eight).
@@ -255,7 +262,6 @@ fn block_batch_size(rows: &[&[u32]]) -> usize {
     }
     if most > 1984 { 8 } else { 1 }
 }
-const PRIVATE: u32 = 6;
 /// A step of exact mode whose marked components are not redone yet.
 struct Pending {
     words: [u32; 4],
@@ -309,7 +315,7 @@ impl State {
         let k2 = c.m.c_u32(2);
         let k3 = c.m.c_u32(3);
         let (w, l) = c.stage_warp_lane();
-        let base = mul(c, w, 256);
+        let base = mul(c, w, self.stride);
         let g = c.m.emit(op::SHIFT_RIGHT_LOGICAL, u, &[l, k2]);
         let q = c.m.emit(op::BITWISE_AND, u, &[l, k3]);
         let pu = c.m.t_ptr(WG, u);
@@ -516,7 +522,7 @@ impl State {
             .map(|&x| c.m.emit(op::BITWISE_AND, u, &[x, mask]))
             .collect();
         let start = {
-            let base = mul(c, w, 256);
+            let base = mul(c, w, self.stride);
             c.m.emit(op::ACCESS_CHAIN, pu, &[self.var, base])
         };
         let var = self.var;
@@ -551,11 +557,42 @@ impl State {
         let zm = c.m.emit(op::COMPOSITE_CONSTRUCT, tw, &[zero]);
         let sm = c.m.emit(op::COOPERATIVE_MATRIX_MUL_ADD, tw, &[aa, ba, zm]);
         let bound = c.m.c_f32(BOUND);
+        // The staging tile occupies the first 256 words. With batched
+        // correction the lane-striped records are disjoint, and only this
+        // lane can read them. Spill at production, not after the vote.
+        let slot = if self.maxp > 1 {
+            let (_, lane) = c.stage_warp_lane();
+            let base = mul(c, w, self.stride);
+            let at = add(
+                c,
+                base,
+                128 * self.maxp as u32 + 256 * self.pending.len() as u32,
+            );
+            c.m.emit(op::I_ADD, u, &[at, lane])
+        } else {
+            z
+        };
         let mut unsafe_mask = z;
         for j in 0..8u32 {
             let x = c.m.emit(op::COMPOSITE_EXTRACT, f, &[d, j]);
             let s = c.m.emit(op::COMPOSITE_EXTRACT, f, &[sm, j]);
             let cj = c.m.emit(op::COMPOSITE_EXTRACT, f, &[dw, j]);
+            if self.maxp > 1 {
+                let vh = c.m.t_vec(h, 2);
+                let hz = c.m.c_f16(0);
+                let acc = c.m.emit(op::COMPOSITE_EXTRACT, h, &[m16, j]);
+                let v = c.m.emit(op::COMPOSITE_CONSTRUCT, vh, &[acc, hz]);
+                let cb = c.m.emit(op::BITCAST, u, &[v]);
+                let nan = c.m.emit(op::IS_NAN, bt, &[x]);
+                let bits = c.m.emit(op::BITCAST, u, &[x]);
+                let top = c.mk(op::BITWISE_AND, bits, 0xffff_0000);
+                let qnan = c.m.c_u32(0x7fc0_0000);
+                let tag = c.select(u, nan, qnan, top);
+                let packed = c.m.emit(op::BITWISE_OR, u, &[tag, cb]);
+                let at = add(c, slot, j * 32);
+                let p = c.m.emit(op::ACCESS_CHAIN, pu, &[self.var, at]);
+                c.m.emit_void(op::STORE, &[p, packed]);
+            }
             let ca = c.ext(f, glsl::F_ABS, &[cj]);
             let tot = c.m.emit(op::F_ADD, f, &[s, ca]);
             let e = c.m.emit(op::F_MUL, f, &[tot, bound]);
@@ -609,13 +646,11 @@ impl State {
         let th = c.m.t_coop_matrix(h, 16, 16, USE_ACCUMULATOR);
         let pu = c.m.t_ptr(WG, u);
         // One step: its eight components stay in registers (vectors). More:
-        // one packed private array indexed by (step, component).
+        // one packed workgroup array indexed by (step, component).
         let single = pend.len() == 1;
-        let cba = if single { 0 } else { self.arrays(c) };
         let v4f = c.m.t_vec(f, 4);
         let mut regs_c = Vec::new();
         let mut regs_x = Vec::new();
-        let pp = c.m.t_ptr(PRIVATE, u);
         let mut any_mask = z;
         for st in &pend {
             any_mask = c.m.emit(op::BITWISE_OR, u, &[any_mask, st.mask]);
@@ -635,7 +670,13 @@ impl State {
         let q = c.m.emit(op::BITWISE_AND, u, &[l, k3]);
         // Guest words of step s: A row r word k at 128 s + 4r + k, B column
         // n word k at 128 s + 64 + 4n + k; 128 * maxp words per warp.
-        let wb = mul(c, w, 128 * self.maxp as u32);
+        let wb = mul(c, w, if self.maxp > 1 { self.stride } else { 128 });
+        let slot = if single {
+            z
+        } else {
+            let start = add(c, wb, 128 * self.maxp as u32);
+            c.m.emit(op::I_ADD, u, &[start, l])
+        };
         let r4 = mul(c, g, 4);
         let gq = c.m.emit(op::I_ADD, u, &[r4, q]);
         c.stage_barrier();
@@ -649,28 +690,15 @@ impl State {
                 let p = c.m.emit(op::ACCESS_CHAIN, pu, &[ex, at]);
                 c.m.emit_void(op::STORE, &[p, word]);
             }
-            for j in 0..8u32 {
-                let n = c.m.c_u32(8 * si as u32 + j);
-                let cj = c.m.emit(op::COMPOSITE_EXTRACT, h, &[st.m16, j]);
-                let v = c.m.emit(op::COMPOSITE_CONSTRUCT, vh, &[cj, hzv]);
-                let cb = c.m.emit(op::BITCAST, u, &[v]);
-                let x = c.m.emit(op::COMPOSITE_EXTRACT, f, &[st.d, j]);
-                if single {
+            if single {
+                for j in 0..8u32 {
+                    let cj = c.m.emit(op::COMPOSITE_EXTRACT, h, &[st.m16, j]);
+                    let v = c.m.emit(op::COMPOSITE_CONSTRUCT, vh, &[cj, hzv]);
+                    let cb = c.m.emit(op::BITCAST, u, &[v]);
+                    let x = c.m.emit(op::COMPOSITE_EXTRACT, f, &[st.d, j]);
                     regs_c.push(cb);
                     regs_x.push(x);
-                    continue;
                 }
-                // The redo loop only needs the sign and nonfinite class of x.
-                // Keep its top half next to the exact accumulator. Canonicalize
-                // a NaN first: its only set payload bit might be in the low half.
-                let nan = c.m.emit(op::IS_NAN, bt, &[x]);
-                let bits = c.m.emit(op::BITCAST, u, &[x]);
-                let top = c.mk(op::BITWISE_AND, bits, 0xffff_0000);
-                let qnan = c.m.c_u32(0x7fc0_0000);
-                let tag = c.select(u, nan, qnan, top);
-                let packed = c.m.emit(op::BITWISE_OR, u, &[tag, cb]);
-                let p = c.m.emit(op::ACCESS_CHAIN, pp, &[cba, n]);
-                c.m.emit_void(op::STORE, &[p, packed]);
             }
             let sh = c.m.c_u32(8 * (si as u32 % 4));
             let part = c.m.emit(op::SHIFT_LEFT_LOGICAL, u, &[st.mask, sh]);
@@ -741,7 +769,9 @@ impl State {
                 c.m.emit(VECTOR_EXTRACT_DYNAMIC, f, &[xvs, lane4]),
             )
         } else {
-            let p = c.m.emit(op::ACCESS_CHAIN, pp, &[cba, jj]);
+            let at = mul(c, jj, 32);
+            let at = c.m.emit(op::I_ADD, u, &[slot, at]);
+            let p = c.m.emit(op::ACCESS_CHAIN, pu, &[ex, at]);
             let cb = c.m.emit(op::LOAD, u, &[p]);
             let tag = c.mk(op::BITWISE_AND, cb, 0xffff_0000);
             (cb, c.m.emit(op::BITCAST, f, &[tag]))
@@ -784,7 +814,9 @@ impl State {
             let i1 = c.m.emit(VECTOR_INSERT_DYNAMIC, v4u, &[r1, rb, lane4]);
             (c.select(v4u, upper, r0, i0), c.select(v4u, upper, i1, r1))
         } else {
-            let p = c.m.emit(op::ACCESS_CHAIN, pp, &[cba, jj]);
+            let at = mul(c, jj, 32);
+            let at = c.m.emit(op::I_ADD, u, &[slot, at]);
+            let p = c.m.emit(op::ACCESS_CHAIN, pu, &[ex, at]);
             c.m.emit_void(op::STORE, &[p, rb]);
             (0, 0)
         };
@@ -816,7 +848,9 @@ impl State {
                     c.m.emit(op::COMPOSITE_EXTRACT, u, &[rv, j % 4])
                 } else {
                     let n = c.m.c_u32(8 * si as u32 + j);
-                    let p = c.m.emit(op::ACCESS_CHAIN, pp, &[cba, n]);
+                    let at = mul(c, n, 32);
+                    let at = c.m.emit(op::I_ADD, u, &[slot, at]);
+                    let p = c.m.emit(op::ACCESS_CHAIN, pu, &[ex, at]);
                     c.m.emit(op::LOAD, u, &[p])
                 };
                 let v = c.m.emit(op::BITCAST, vh, &[rb]);
@@ -856,22 +890,6 @@ impl State {
             }
         }
         self.pending_dst.clear();
-    }
-
-    /// Each marked (step, component) is visited once, then its bit
-    /// is cleared. Replace that accumulator in place with the corrected
-    /// value so the entire batch uses one dynamically indexed array.
-    fn arrays(&mut self, c: &mut Ctx) -> u32 {
-        if let Some(a) = self.arrays {
-            return a;
-        }
-        let u = c.u32t();
-        let arr = c.m.t_array(u, 8 * self.maxp as u32);
-        let ptr = c.m.t_ptr(PRIVATE, arr);
-        let a = c.m.global(ptr, PRIVATE);
-        c.globals.push(a);
-        self.arrays = Some(a);
-        a
     }
 }
 #[cfg(test)]
