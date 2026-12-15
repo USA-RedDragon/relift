@@ -70,7 +70,10 @@ impl Register for Response {
             })
         });
         if self.has_focus() && !self.interact_rect.contains_rect(self.rect) {
-            self.scroll_to_me(Some(egui::Align::Center));
+            self.scroll_to_me_animation(
+                Some(egui::Align::Center),
+                egui::style::ScrollAnimation::none(),
+            );
         }
     }
 }
@@ -102,6 +105,10 @@ struct State {
     parent: Option<Id>,
 }
 
+pub(super) fn active(ctx: &Context) -> bool {
+    ctx.data(|d| d.get_temp::<State>(stops()).is_some_and(|s| s.active))
+}
+
 pub(super) fn focus_tab(ctx: &Context) {
     ctx.data_mut(|d| d.get_temp_mut_or_default::<State>(stops()).tab = true);
 }
@@ -129,7 +136,7 @@ pub(super) fn install(ctx: &Context) {
         "launcher navigation",
         std::sync::Arc::new(|ctx| {
             let focus = ctx.memory(|m| m.focused());
-            let target = ctx.data_mut(|d| {
+            let (target, ring) = ctx.data_mut(|d| {
                 let mut state = d.remove_temp::<State>(stops()).unwrap_or_default();
                 let list = d.get_temp_mut_or_default::<Vec<Stop>>(stops());
                 if let Some(top) = list.iter().max_by_key(|s| s.layer.order).map(|s| s.layer) {
@@ -158,9 +165,26 @@ pub(super) fn install(ctx: &Context) {
                         target = default_stop(list, state.selected).map(|s| s.id);
                     }
                 }
+                let ring = state
+                    .active
+                    .then(|| list.iter().find(|s| Some(s.id) == target).copied())
+                    .flatten();
                 d.insert_temp(stops(), state);
-                target
+                (target, ring)
             });
+            if let Some(stop) = ring {
+                let (offset, width) = if matches!(stop.role, Role::Title(_)) {
+                    (0., 4.)
+                } else {
+                    (2., 3.)
+                };
+                ctx.layer_painter(stop.layer).rect_stroke(
+                    stop.rect.expand(offset),
+                    8,
+                    egui::Stroke::new(width, super::ACCENT),
+                    egui::StrokeKind::Outside,
+                );
+            }
             if let Some(id) = target.filter(|_| target != focus) {
                 ctx.memory_mut(|m| m.request_focus(id));
                 ctx.request_repaint();
@@ -239,4 +263,54 @@ pub(super) fn begin(ctx: &Context, selected: usize) -> Option<Role> {
         ctx.memory_mut(|m| m.request_focus(target.id));
     }
     Some(target.role)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn focus_ring_follows_the_active_control_and_hides_on_pointer_down() {
+        let ctx = Context::default();
+        let mut launcher = super::super::Launcher::default();
+        let mut draw = |events| {
+            ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(390., 844.))),
+                    ..Default::default()
+                },
+                |ui| launcher.show(ui, &(), &mut crate::Recorder::default()),
+            )
+        };
+        let rings = |out: egui::FullOutput| {
+            out.shapes
+                .into_iter()
+                .filter_map(|s| match s.shape {
+                    egui::Shape::Rect(r)
+                        if r.stroke == egui::Stroke::new(3., super::super::ACCENT) =>
+                    {
+                        Some(r.rect)
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        assert!(rings(draw(vec![])).is_empty());
+        draw(vec![egui::Event::Key {
+            key: Key::F2,
+            physical_key: Some(Key::F2),
+            pressed: true,
+            modifiers: Default::default(),
+            repeat: false,
+        }]);
+        let focused = rings(draw(vec![]));
+        let id = ctx.memory(|m| m.focused()).unwrap();
+        assert_eq!(focused, [ctx.read_response(id).unwrap().rect.expand(2.)]);
+        let pointer = egui::Event::PointerButton {
+            pos: egui::pos2(1., 1.),
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: Default::default(),
+        };
+        assert!(rings(draw(vec![pointer])).is_empty());
+    }
 }
