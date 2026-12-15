@@ -2081,17 +2081,6 @@ static int nvn_ubo_bind(replay *r, uint32_t s, uint32_t b, uint64_t addr, uint64
         rl_prog_const_apply(key, b + 3, patched, (size_t)n);
         return bank_of(r, patched, n, bi);
     }
-    if (addr && size && s == NVN_STAGE_VERTEX && nvn_motion_jitter_draw()) {
-        /* relift's jitter for the scene upscale stage: the camera in a copy of the bank, the guest's left as it is. */
-        static _Thread_local uint8_t jittered[UBO_BYTES];
-        uint64_t n = size > UBO_BYTES ? UBO_BYTES : size;
-        const void *src = user_bank(r, s, b, addr, size);
-        if (!src)
-            return nvn_vk_stop(r, "the host device failed a submit");
-        memcpy(jittered, src, (size_t)n);
-        if (nvn_motion_jitter_ubo(s, b, jittered, n))
-            return bank_of(r, jittered, n, bi);
-    }
     if (addr && size && !(r->st->ubo_patched[s] & 1u << b) && nvn_guest_buffer(nvn_gpu_guest(addr), size, &pool, &off) &&
         off % 256 == 0) {
         *bi = (VkDescriptorBufferInfo){ (VkBuffer)pool, off, size > UBO_BYTES ? UBO_BYTES : size };
@@ -3373,6 +3362,8 @@ static void dynamic_state(replay *r, VkRect2D area, const nvn_pipe_key *k)
     uint32_t count = nvn_draw_viewports(st, guest, nvn_device_origin_mode(), vp, sc);
     if (native)
         nvn_motion_native_scale(vp, sc, count);
+    else
+        nvn_motion_jitter_viewports(st, vp, count, k->depth_test);
     uint32_t vf = count, ve = 0, sf = count, se = 0;
     for (uint32_t i = 0; i < count; i++) {
         if (nvn_dyn_changed((nvn_dyn)(NVN_DYN_VIEWPORT + i), vp + i, sizeof *vp)) {

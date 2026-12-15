@@ -629,7 +629,7 @@ static bool sceneup_run(replay *r, vimg *v)
         if (U.u)
             rl_log(RL_LOG_INFO, "nvn", "scene upscale: relift's %s upscaler on the scene before its UI (%s)",
                    rl_upscale_name(rl_upscaler_choice(U.u)),
-                   jitter_off() ? "no jitter: RELIFT_NVN_JITTER=0" : "relift jitters the found camera");
+                   jitter_off() ? "no jitter: RELIFT_NVN_JITTER=0" : "relift jitters scene viewports");
     }
     if (!U.u) {
         sceneup_fall(2);
@@ -818,31 +818,13 @@ static void note_ui(replay *r, bool depth, bool blend, uint32_t count)
                              0, 1, &b, 0, NULL, 0, NULL);
 }
 
-bool nvn_motion_jitter_bank(uint8_t *bank, uint64_t n, uint32_t off, uint32_t flags, const float ref[16],
-                            const float ndc[2])
-{
-    if ((uint64_t)off + 64 > n)
-        return false;
-    float m[16];
-    memcpy(m, bank + off, sizeof m);
-    if (!rl_camfind_perspective(m, flags) || !rl_camfind_same_kind(m, ref, flags))
-        return false;
-    rl_camfind_jitter(m, flags, ndc);
-    memcpy(bank + off, m, sizeof m);
-    return true;
-}
-
-/**
- * @brief Jitter for the scene upscale stage (relift jitters the found camera itself): this frame's offset in the
- * upscaler's input pixels and in ndc, whether the frame is jittered, whether the draw being recorded is a scene draw,
- * and counts for the log.
- */
+/* Offset at rasterization, not in the camera bank: the vertex program may use a precomposed transform instead. */
 static struct {
-    bool on, draw;
-    const vimg *color, *depth;
-    float px[2], ndc[2];
-    uint64_t applied, refused, frames;
-    bool refused_logged;
+    bool on;
+    const vimg *depth;
+    uint32_t w, h;
+    float px[2];
+    uint64_t applied, frames;
 } J;
 
 /** @brief RELIFT_NVN_JITTER=0: no jitter (a scene upscale with the game's own still camera), for A/B runs. */
@@ -859,16 +841,15 @@ static bool jitter_off(void)
 /** @brief This frame's jitter (at the present before it): on while the scene upscaler ran last frame on the camera. */
 static void jitter_next(void)
 {
-    J.color = M.color;
+    J.w = M.w;
+    J.h = M.h;
     J.depth = M.depth;
     J.on = U.last && M.found && rl_sceneup_choice() != RL_UPSCALE_OFF && M.crop[2] && M.crop[3] && U.w && U.h &&
            !jitter_off();
-    J.px[0] = J.px[1] = J.ndc[0] = J.ndc[1] = 0.0f;
+    J.px[0] = J.px[1] = 0.0f;
     if (!J.on)
         return;
     rl_jitter_pixels(M.frames + 1, rl_jitter_phases(M.crop[2], M.crop[3], U.w, U.h), J.px);
-    J.ndc[0] = 2.0f * J.px[0] / (float)M.crop[2];
-    J.ndc[1] = 2.0f * J.px[1] / (float)M.crop[3];
     J.frames++;
 }
 
@@ -878,28 +859,32 @@ static void jitter_of_frame(float out[2])
     out[1] = J.on ? J.px[1] : 0.0f;
 }
 
-bool nvn_motion_jitter_ubo(uint32_t s, uint32_t b, uint8_t *bank, uint64_t n)
+void nvn_motion_shift_viewports(VkViewport *vp, uint32_t n, const float px[2], bool scene)
 {
-    if (!J.on || !J.draw || s != NVN_STAGE_VERTEX || b != M.bank)
-        return false;
-    if (nvn_motion_jitter_bank(bank, n, M.off, M.flags, M.ref, J.ndc)) {
-        J.applied++;
-        return true;
+    if (!scene)
+        return;
+    for (uint32_t i = 0; i < n; i++) {
+        vp[i].x += px[0];
+        vp[i].y += px[1];
     }
-    J.refused++;
-    if (!J.refused_logged) {
-        J.refused_logged = true;
-        rl_log(RL_LOG_INFO, "nvn", "jitter: a scene draw's vertex bank %u +0x%x does not hold the found camera; that "
-                                   "draw is not jittered (counted per 300 frames)", M.bank, M.off);
-    }
-    return false;
 }
 
-bool nvn_motion_jitter_draw(void) { return J.on && J.draw; }
+void nvn_motion_jitter_viewports(const nvn_gfx *st, VkViewport *vp, uint32_t n, bool depth_test)
+{
+    if (!J.on || !depth_test || !st->depth.v || !st->ncolor || !st->color[0].v || U.active)
+        return;
+    /* The first candidate for M.depth can be a shadow pass. Match last frame's target, or its replacement
+     * at the same allocation size. The viewport can be smaller when the game lowers its resolution. */
+    bool scene = st->depth.v == J.depth || (st->depth.v == M.depth && M.w == J.w && M.h == J.h);
+    float px[2] = { J.px[0] * fabsf(vp[0].width) / (float)M.crop[2],
+                    J.px[1] * fabsf(vp[0].height) / (float)M.crop[3] };
+    nvn_motion_shift_viewports(vp, n, px, scene);
+    if (scene)
+        J.applied++;
+}
 
 void nvn_motion_draw(replay *r, bool depth_test, uint32_t vk_compare, bool blend, uint32_t count)
 {
-    J.draw = false;
     if (nvn_lean_on() ? !want_now : !rl_motion_wanted())
         return;
     double t0 = now_s();
@@ -920,10 +905,7 @@ void nvn_motion_draw(replay *r, bool depth_test, uint32_t vk_compare, bool blend
     else if (vk_compare == VK_COMPARE_OP_LESS || vk_compare == VK_COMPARE_OP_LESS_OR_EQUAL)
         M.less++;
     vimg *c = gs->color[0].v;
-    /* A scene draw for the jitter: into this frame's scene targets, or the last frame's before this one's are known. */
-    J.draw = c == J.color && gs->depth.v == J.depth;
     if (c == M.color && gs->depth.v == M.depth) {
-        J.draw = true;
         M.draws++;
         M.in_scene = true;
         note_viewport(gs);
@@ -967,7 +949,6 @@ void nvn_motion_draw(replay *r, bool depth_test, uint32_t vk_compare, bool blend
         M.h = h;
         M.draws = 1;
         M.in_scene = true;
-        J.draw = true;
         M.cur->sampled = false;
         M.vp_area = 0;
         M.greater = vk_compare == VK_COMPARE_OP_GREATER || vk_compare == VK_COMPARE_OP_GREATER_OR_EQUAL;
@@ -1549,7 +1530,7 @@ void nvn_motion_present(replay *r, const vimg *target, const uint32_t rect[4])
     want_now = rl_motion_wanted();
     if (!want_now) {
         J.on = false;
-        J.color = J.depth = NULL;
+        J.depth = NULL;
         M.cur = NULL;
         M.area = 0;
         M.color = M.depth = NULL;
@@ -1633,11 +1614,10 @@ void nvn_motion_present(replay *r, const vimg *target, const uint32_t rect[4])
                U.why ? U.why : "-", (unsigned long long)U.stuck_sum, passes - U.passes_at,
                (unsigned long long)(fields - U.fields_at));
         rl_log(RL_LOG_INFO, "nvn",
-               "jitter: %llu frames jittered (%u phases), %llu scene draws jittered, %llu scene draws whose bank did "
-               "not hold the camera",
+               "jitter: %llu frames jittered (%u phases), %llu scene draws jittered",
                (unsigned long long)J.frames, M.crop[2] && U.w ? rl_jitter_phases(M.crop[2], M.crop[3], U.w, U.h) : 0,
-               (unsigned long long)J.applied, (unsigned long long)J.refused);
-        J.frames = J.applied = J.refused = 0;
+               (unsigned long long)J.applied);
+        J.frames = J.applied = 0;
         U.passes_at = passes;
         U.fields_at = fields;
         U.ups = U.falls = U.stuck_sum = 0;
