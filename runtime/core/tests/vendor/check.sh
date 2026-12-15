@@ -1,0 +1,23 @@
+#!/bin/sh
+# Run from runtime/ with a built core_tests, on a Vulkan host (lavapipe works).
+set -eu
+build=${1:-build/host}
+dir=$(mktemp -d "$build/vendor-test.XXXXXX")
+trap 'rm -rf "$dir"' EXIT
+${CC:-cc} -std=c11 -fPIC -shared -Icore -Icore/include core/tests/vendor/fake.c -o "$dir/libxess.so"
+ln "$dir/libxess.so" "$dir/libfsr4.so"
+export RELIFT_XESS_DIR=$dir RELIFT_FSR4_DIR=$dir RELIFT_TEST_VENDOR_LOG=$dir/log
+check() {
+    : > "$dir/log"
+    RELIFT_UPSCALER=$1 "$build/core_tests" vendor_shared_library_contract
+    actual=$(cat "$dir/log")
+    if [ "$actual" != "$2" ]; then
+        echo "$1 calls: expected $2, got $actual" >&2
+        exit 1
+    fi
+}
+check fsr4 PQQ
+check xess IDFCAVEXR
+export RELIFT_TEST_VENDOR_REJECT=1
+check xess IDF
+check fsr4 P

@@ -51,6 +51,60 @@ bool rl_xess_instance(const xe_requirements *req, uint32_t api, const char **ext
     return merge(exts, count, max, names, n, why, size);
 }
 
+/** @brief Some native libraries return a fresh feature chain only. A renderer may already enable
+ * supported Vulkan 1.1-1.3 features, so do not ask twice for promoted structures. */
+typedef struct xe_feature {
+    uint32_t type;
+    struct xe_feature *next;
+} xe_feature;
+
+static bool combine_features(void **head, const void *existing, char *why, size_t size)
+{
+    /* sType, equivalent Vulkan core structure, first VkBool32 in it, number of VkBool32s. */
+    static const struct { uint32_t type, core, first, count; } fields[] = {
+        { 1000059000, 0, 0, 55 }, { 49, 0, 0, 12 }, { 51, 0, 0, 47 }, { 53, 0, 0, 15 },
+        { 1000083000, 49, 0, 4 }, /* 16-bit storage */
+        { 1000177000, 51, 2, 3 }, /* 8-bit storage */
+        { 1000082000, 51, 7, 2 }, /* float16/int8 */
+        { 1000225002, 53, 7, 2 }, /* subgroup size control */
+        { 1000314007, 53, 9, 1 }, /* synchronization2 */
+        { 1000280000, 53, 13, 1 }, /* integer dot product */
+        { 1000351000, 0, 0, 1 }, /* mutable descriptor type */
+        { 1000506000, 0, 0, 2 }, /* cooperative matrix */
+    };
+    xe_feature *first = NULL, **tail = &first;
+    for (xe_feature *node = *head; node; node = node->next) {
+        size_t i = 0;
+        while (i < sizeof fields / sizeof fields[0] && fields[i].type != node->type)
+            i++;
+        if (i == sizeof fields / sizeof fields[0]) {
+            snprintf(why, size, "unknown XeSS device feature structure %u", node->type);
+            return false;
+        }
+        const xe_feature *old = existing;
+        while (old && old->type != node->type && old->type != fields[i].core)
+            old = old->next;
+        if (!old) {
+            *tail = node;
+            tail = &node->next;
+            continue;
+        }
+        uint32_t offset = old->type == node->type ? 0 : fields[i].first;
+        for (uint32_t j = 0; j < fields[i].count; j++) {
+            uint32_t wanted, enabled;
+            memcpy(&wanted, (const char *)(node + 1) + j * 4, 4);
+            memcpy(&enabled, (const char *)(old + 1) + (offset + j) * 4, 4);
+            if (wanted && !enabled) {
+                snprintf(why, size, "XeSS needs disabled feature %u[%u]", node->type, j);
+                return false;
+            }
+        }
+    }
+    *tail = (xe_feature *)(uintptr_t)existing;
+    *head = first;
+    return true;
+}
+
 bool rl_xess_device(const xe_requirements *req, rl_vkdev_build *b, char *why, size_t size)
 {
     const char *const *names = NULL;
@@ -66,6 +120,12 @@ bool rl_xess_device(const xe_requirements *req, rl_vkdev_build *b, char *why, si
     /* Let XeSS patch the actual writable chain, not a second set of duplicate Vulkan feature structs. */
     void *features = (void *)(uintptr_t)b->pnext;
     rc = req->features(b->instance, b->phys, &features);
+    if (rc == -4 && b->pnext) { /* INVALID_ARGUMENT: try the SDK's independent-chain form. */
+        features = NULL;
+        rc = req->features(b->instance, b->phys, &features);
+        if (rc >= 0 && !combine_features(&features, b->pnext, why, size))
+            return false;
+    }
     if (rc < 0) {
         snprintf(why, size, "xessVKGetRequiredDeviceFeatures failed (%d)", rc);
         return false;
@@ -111,10 +171,16 @@ rl_vendor_result rl_xess_record(rl_vendor *v, const xe_api *a, uint64_t cmd, con
                      (in->motion_jittered ? jittered : 0) | (in->reactive.handle ? responsive : 0) |
                      (in->hdr ? 0 : ldr) | (in->exposure.handle ? exposure : in->auto_exposure && in->hdr ? automatic : 0);
     uint32_t w = in->out_rect.width, h = in->out_rect.height;
-    /* Dynamic resolution: keep the model while the input varies in its supported range. */
-    uint32_t quality = in->in.width == w && in->in.height == h ? 106 :
-                       in->in.width * 17 >= w * 10 && in->in.height * 17 >= h * 10 ? 103 :
-                       in->in.width * 2 >= w && in->in.height * 2 >= h ? 102 : 100;
+    /* Strongest preset whose dynamic range contains both axes. Ratios in tenths,
+     * in SDK enum order from Ultra Performance through Native AA. */
+    static const uint32_t ratios[] = { 30, 23, 20, 17, 15, 13, 10 };
+    uint32_t quality = 100;
+    for (uint32_t i = 1; i < sizeof ratios / sizeof ratios[0]; i++) {
+        if ((uint64_t)in->in.width * ratios[i] < (uint64_t)w * 10 ||
+            (uint64_t)in->in.height * ratios[i] < (uint64_t)h * 10)
+            break;
+        quality = 100 + i;
+    }
     if (v->context && (w != v->width || h != v->height || flags != v->flags || quality != v->quality)) {
         if (v->pending)
             return RL_VENDOR_RETRY;

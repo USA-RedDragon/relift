@@ -46,6 +46,8 @@ static bool g_tried, g_ok;
 static xe_requirements g_xe;
 static bool g_xe_enabled;
 static char g_xe_why[256];
+static bool g_f4_enabled;
+static char g_f4_why[256];
 
 #define MAX_REQUIRES 8
 #define MAX_DEVICE_EXTS 160
@@ -189,7 +191,8 @@ static bool make_instance(rlvk_dev *d)
     const char *exts[MAX_INSTANCE_EXTS];
     uint32_t n = instance_exts(d->gipa, exts, &d->surfaces);
     uint32_t core_count = n;
-    if (rl_vendor_load(RL_VENDOR_XESS, g_xe_why, sizeof g_xe_why)) {
+    if (rl_setting_enum("picture.upscaler") == RL_UPSCALE_XESS &&
+        rl_vendor_load(RL_VENDOR_XESS, g_xe_why, sizeof g_xe_why)) {
         g_xe = rl_xess_requirements();
         g_xe_enabled = rl_xess_instance(&g_xe, api, exts, &n, MAX_INSTANCE_EXTS, g_xe_why, sizeof g_xe_why);
     }
@@ -277,16 +280,14 @@ static void profile_gpu(rlvk_dev *d)
     char why[1600];
     g.dlss_installed = p.vendorID == RL_HW_NVIDIA && rl_hw_dlss_installed(why, sizeof why);
     rl_vendor_status(RL_VENDOR_XESS, g_xe_enabled ? d->device : 0, g_xe_why);
-    if (p.vendorID != RL_HW_AMD)
-        snprintf(why, sizeof why, "FSR 4 requires a supported AMD GPU");
-    else if (rl_vendor_load(RL_VENDOR_FSR4, why, sizeof why)) {
+    if (g_f4_enabled) {
         rl_post_device device = { .device = d->device, .physical_device = d->phys };
         memcpy(&device.get_device_proc_addr, &d->vkGetDeviceProcAddr, sizeof device.get_device_proc_addr);
         f4_api api = rl_fsr4_api();
         uint64_t id;
-        g.fsr4_provider = rl_fsr4_provider(&device, &api, &id, why, sizeof why);
+        g.fsr4_provider = rl_fsr4_provider(&device, &api, &id, g_f4_why, sizeof g_f4_why);
     }
-    rl_vendor_status(RL_VENDOR_FSR4, g.fsr4_provider ? d->device : 0, g.fsr4_provider ? NULL : why);
+    rl_vendor_status(RL_VENDOR_FSR4, g.fsr4_provider ? d->device : 0, g.fsr4_provider ? NULL : g_f4_why);
     rl_hwprofile_device(&g);
     free(names);
     free(e);
@@ -440,6 +441,31 @@ void rl_vkdev_merge_features(rlvk_device_create_info *ci)
     }
 }
 
+/** @brief A native provider can request a device extension and prepend a persistent feature chain.
+ * Standard loaders have no such hook. Neither path establishes 4.x support until the provider query. */
+static bool prepare_fsr4(rlvk_dev *d, rl_vkdev_build *b)
+{
+    uint32_t choice = rl_setting_enum("picture.upscaler");
+    if (choice != RL_UPSCALE_FSR4 && choice != RL_UPSCALE_AUTO)
+        return false;
+    if (!rl_vendor_load(RL_VENDOR_FSR4, g_f4_why, sizeof g_f4_why))
+        return false;
+    int (*prepare)(uint64_t, uint64_t, rlvk_gipa_fn, const void **, const char **);
+    void *sym = rl_vendor_sym(RL_VENDOR_FSR4, "reliftVkPrepareDevice");
+    if (!sym)
+        return true;
+    memcpy(&prepare, &sym, sizeof sym);
+    const void *chain = b->pnext;
+    const char *ext = NULL;
+    int rc = prepare(d->instance, d->phys, d->gipa, &chain, &ext);
+    if (rc || (ext && (!has_device_ext(d, d->phys, ext) || !rl_vkdev_add_ext(b, ext)))) {
+        snprintf(g_f4_why, sizeof g_f4_why, "Vulkan requirements not met (%d, %s)", rc, ext ? ext : "device features");
+        return false;
+    }
+    b->pnext = chain;
+    return true;
+}
+
 static bool make_device(rlvk_dev *d)
 {
     float prio[2] = { 1.0f, 1.0f };
@@ -479,6 +505,7 @@ static bool make_device(rlvk_dev *d)
     rl_gpu_floor_build(d, &b);
     rl_lowlat_build(d, &b);
     const rl_vkdev_build core = b;
+    g_f4_enabled = prepare_fsr4(d, &b);
     if (g_xe_enabled)
         g_xe_enabled = rl_xess_device(&g_xe, &b, g_xe_why, sizeof g_xe_why);
     rlvk_device_create_info ci = {
@@ -492,10 +519,13 @@ static bool make_device(rlvk_dev *d)
     };
     rl_vkdev_merge_features(&ci);
     rlvk_result r = d->vkCreateDevice(d->phys, &ci, NULL, &d->device);
-    if (r != RLVK_SUCCESS && g_xe_enabled) {
+    if (r != RLVK_SUCCESS && (g_xe_enabled || (g_f4_enabled && (b.pnext != core.pnext || b.nexts != core.nexts)))) {
         /* Optional SDK requirements must not prevent the game from opening a Vulkan device. */
-        snprintf(g_xe_why, sizeof g_xe_why, "vkCreateDevice rejected XeSS requirements (%d)", r);
-        g_xe_enabled = false;
+        if (g_xe_enabled)
+            snprintf(g_xe_why, sizeof g_xe_why, "vkCreateDevice rejected XeSS requirements (%d)", r);
+        if (g_f4_enabled)
+            snprintf(g_f4_why, sizeof g_f4_why, "vkCreateDevice rejected FSR 4 requirements (%d)", r);
+        g_xe_enabled = g_f4_enabled = false;
         b = core;
         ci.pNext = b.pnext;
         ci.pEnabledFeatures = want;

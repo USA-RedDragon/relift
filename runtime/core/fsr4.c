@@ -30,7 +30,15 @@ static f4_device device_info(const rl_post_device *d)
 }
 
 /** @brief Names may carry a trailing star (driver update). IDs are opaque; never infer ML from their bits. */
-static bool ml(const char *name) { return name && !strncmp(name, "FSR 4.", 6); }
+static bool ml(const char *name)
+{
+    if (!name)
+        return false;
+    /* The direct provider omits the loader's prefix. */
+    if (!strncmp(name, "FSR ", 4))
+        name += 4;
+    return !strncmp(name, "4.", 2) && name[2] >= '0' && name[2] <= '9';
+}
 
 bool rl_fsr4_provider(const rl_post_device *d, const f4_api *a, uint64_t *id, char *why, size_t size)
 {

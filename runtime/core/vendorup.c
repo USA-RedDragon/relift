@@ -23,7 +23,7 @@ static const char *const g_fsr4_names[] = { NULL };
 static const char *const g_xess_names[] = { NULL };
 #else
 #define SEP "/"
-static const char *const g_fsr4_names[] = { "libamd_fidelityfx_loader_vk.so", NULL };
+static const char *const g_fsr4_names[] = { "libfsr4.so", "libamd_fidelityfx_loader_vk.so", NULL };
 static const char *const g_xess_names[] = { "libxess.so", "libxess.so.1", NULL };
 #endif
 
