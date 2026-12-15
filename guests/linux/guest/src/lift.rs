@@ -67,6 +67,8 @@ pub struct Emit {
     pub shard_bytes: usize,
     /// Where the outlines and the emitted C are kept; none keeps nothing.
     pub cache: Option<relift_liftcache::Dir>,
+    /// Exclude redirected functions from named callees; dispatch through their gates.
+    pub redirects: BTreeSet<u64>,
 }
 
 impl Emit {
@@ -870,7 +872,11 @@ fn emit_module(
     let raw = |pc: u64| fe.raw(module, pc);
     let mut unlifted = Vec::new();
     let mut instructions = 0;
-    let outlines: Vec<&relift_analyze::Outline> = layout.functions.values().collect();
+    let outlines: Vec<&relift_analyze::Outline> = layout
+        .functions
+        .values()
+        .filter(|o| !emit.redirects.contains(&o.entry))
+        .collect();
     for o in &outlines {
         instructions += o.len() - o.failed.len();
         unlifted.extend(o.failed.iter().map(|(pc, e)| Unlifted {

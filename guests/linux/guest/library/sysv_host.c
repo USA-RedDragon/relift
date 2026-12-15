@@ -23,7 +23,11 @@ int main(void)
     assert(!sysv_open(&cfg, &instance) && count == 1);
     word out = 0;
     assert(!sysv_call_compute(instance, 101, 97, 83, 79, 73, 71, 67, 59, &out));
+#ifdef REDIRECT
+    assert(out == blend(101,97,83,79,73,71,67,59));
+#else
     assert(out == blend(1,2,3,4,5,6,7,8) + blend(59,67,71,73,79,83,97,101));
+#endif
     assert(count == 2 && !sysv_close(instance));
     printf("SysV: constructor and eight-argument dependency result %llu\n", (unsigned long long)out);
 }
