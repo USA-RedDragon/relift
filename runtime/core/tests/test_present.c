@@ -1027,6 +1027,77 @@ TEST(framegen_presenter_shows_a_made_frame_between_two_game_frames) { framegen_r
 
 TEST(framegen_presenter_makes_no_frame_across_a_hitch) { framegen_run((uint64_t)RL_FG_HITCH_NS + 50000000); }
 
+/** @brief At 120 Hz the eighth 34 ms gap selects a five-refresh period. No output falls in that gap,
+ * but the previous source must still retire without a later draw to drive its release. */
+static int skipped_frame_body(void *arg)
+{
+    int *failures = arg;
+    enum { W = 64, H = 32 };
+    const rl_window_backend *b = rl_window_backend_current();
+    rl_window *win = b->open("cadence", W, H);
+    rl_present *p = win ? rl_window_presenter(win) : NULL;
+    if (!p) {
+        printf("    (no Vulkan with headless surfaces: the presenter is not run)\n");
+        if (win)
+            b->close(win);
+        return 0;
+    }
+    rl_present_test_clock(fg_clock);
+    __atomic_store_n(&g_fg_now, rl_clock_ns(), __ATOMIC_RELEASE);
+    uint8_t pixels[W * H * 4] = { 0 };
+    rl_present_stats stats;
+    for (unsigned i = 1; i <= 9; i++) {
+        rl_present_slot s;
+        bool got = rl_present_slot_begin(p, W, H, &s);
+        EXPECT(got);
+        if (!got)
+            break;
+        EXPECT(fill_slot(&s, pixels, W, H));
+        __atomic_add_fetch(&g_fg_now, 34000000, __ATOMIC_ACQ_REL);
+        rl_present_slot_end(p, &s, W, H);
+        if (i == 9)
+            break;
+        uint64_t until = rl_clock_ns() + 2000000000ull;
+        do {
+            rl_present_stats_get(p, &stats);
+            if (stats.presented >= i)
+                break;
+            rl_sleep_ns(1000000);
+        } while (rl_clock_ns() < until);
+        EXPECT(stats.presented == i);
+    }
+    /* One of four slots stays current for repaints; all the others must be available. */
+    rl_present_slot spare[3];
+    unsigned got = 0;
+    while (got < 3 && rl_present_slot_begin(p, W, H, &spare[got]))
+        got++;
+    EXPECT(got == 3);
+    rl_present_stats_get(p, &stats);
+    EXPECT(stats.presented == 8 && stats.replaced == 0);
+    while (got)
+        rl_present_slot_abort(p, &spare[--got]);
+    b->close(win);
+    rl_present_test_clock(NULL);
+    return 0;
+}
+
+TEST(a_skipped_grid_frame_releases_the_previous_gpu_slot)
+{
+    setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0);
+    setenv("RELIFT_OFFSCREEN_HZ", "120", 1);
+    unsetenv(RL_WINDOW_ENV);
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK(rl_settings_set("video.present_mode", "fifo") == RL_SETTING_OK);
+    CHECK(rl_settings_set("video.frame_generation", "off") == RL_SETTING_OK);
+    rl_window_set_backend(rl_offscreen_backend());
+    int failures = 0;
+    CHECK_EQ(rl_window_main(skipped_frame_body, &failures), 0);
+    CHECK_EQ(failures, 0);
+    rl_window_set_backend(NULL);
+    rl_settings_reset();
+}
+
 /** @brief Presents one RGB frame on the offscreen window, through rl_window_present_rgb as a CPU-drawn guest does. */
 static int offscreen_rgb_body(void *arg)
 {

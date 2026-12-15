@@ -1274,10 +1274,12 @@ static bool caps_moved(rl_present *p)
            caps.currentTransform != p->made_current;
 }
 
-/** @brief Shows the work frame; false when it could not and should be tried again once something changes. */
-/** @brief Gives back the slots the presenter no longer shows; its fence has passed, so the GPU is done with them. */
-static void release_slots(rl_present *p)
+/** @brief Wait for the last draw before returning its obsolete source slots to the producer. */
+static void retire_draw(rl_present *p)
 {
+    const rlvk_dev *d = p->d;
+    d->vkWaitForFences(d->device, 1, &p->fence, 1, ~(uint64_t)0);
+    gpu_time_read(d);
     pthread_mutex_lock(&p->lock);
     for (uint32_t i = 0; i < SLOTS; i++)
         if (p->release_mask & (1u << i))
@@ -1614,9 +1616,7 @@ static bool draw(rl_present *p, bool capture, bool frame)
         pthread_mutex_unlock(&p->lock);
         capture = false;
     }
-    d->vkWaitForFences(d->device, 1, &p->fence, 1, ~(uint64_t)0);
-    gpu_time_read(d);
-    release_slots(p);
+    retire_draw(p);
     uint32_t index = 0;
     rlvk_result r = d->vkAcquireNextImageKHR(d->device, p->swapchain, ~(uint64_t)0, p->acquired, 0, &index);
     if (r == RLVK_ERROR_OUT_OF_DATE_KHR) {
@@ -1871,8 +1871,13 @@ static bool show_frame(rl_present *p, bool capture)
     if (period && gap > 0 && gap < RL_FG_HITCH_NS && !why) {
         bool interpolate = shown > 1;
         shown = rl_fg_grid(&p->grid_next, ready, gap, period, due, p->phase);
-        if (!shown && !capture)
+        if (!shown && !capture) {
+            /* The source advanced even without an output. Waiting for the next draw to retire
+             * its predecessor can strand every slot and block the producer of that very draw. */
+            if (p->release_mask)
+                retire_draw(p);
             return true;
+        }
         if (!shown)
             due[shown++] = ready;
         else if (interpolate) {
