@@ -20,6 +20,7 @@
 
 #include <relift/post.h>
 #include <relift/settings.h>
+#include <relift/warmup.h>
 #include <relift/window.h>
 
 #include <dirent.h>
@@ -1144,6 +1145,65 @@ TEST(an_rgb_frame_on_the_offscreen_window_reaches_the_presenter)
     CHECK_EQ(rl_window_main(offscreen_rgb_body, &failures), 0);
     CHECK_EQ(failures, 0);
     rl_window_set_backend(NULL);
+    rl_settings_reset();
+}
+
+/** @brief No guest picture: two points in a long compile must reach the display before it finishes. */
+static int compiling_body(void *arg)
+{
+    int *failures = arg;
+    const rl_window_backend *b = rl_window_backend_current();
+    rl_window *win = b->open("compiling", 640, 360);
+    rl_present *p = win ? rl_window_presenter(win) : NULL;
+    if (p) {
+        rl_warmup_begin(10000, RL_WARMUP_BLOCKING);
+        rl_warmup_done(1000, 0);
+        uint32_t w, h;
+        uint8_t *first = rl_present_snapshot(p, 2000, &w, &h);
+        EXPECT(first && w == 640 && h == 360);
+        for (int i = 0; i < 7000; i++)
+            rl_warmup_done(1, 0);
+        /* The filled portion of the progress bar grows. Ignore the clock and other changing text. */
+        bool changed = false;
+        for (int i = 0; first && w == 640 && h == 360 && i < 50 && !changed; i++) {
+            rl_sleep_ns(20000000);
+            uint8_t *next = rl_present_snapshot(p, 1000, &w, &h);
+            if (!next)
+                break;
+            unsigned blue = 0;
+            if (w == 640 && h == 360) {
+                for (size_t j = 0; j < (size_t)w * h * 4; j += 4)
+                    blue += next[j + 2] > next[j] + 60 && first[j + 2] <= first[j] + 60;
+            }
+            changed = blue > 100;
+            free(next);
+        }
+        EXPECT(changed);
+        free(first);
+        rl_warmup_done(2000, 0);
+        rl_warmup_end();
+        rl_warmup_game_started();
+    } else {
+        printf("    (no Vulkan: the presenter is not run)\n");
+    }
+    if (win)
+        b->close(win);
+    return 0;
+}
+
+TEST(offscreen_presents_progress_while_thousands_of_pipelines_are_still_compiling)
+{
+    setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0);
+    unsetenv(RL_WINDOW_ENV);
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    rl_warmup_reset();
+    rl_window_set_backend(rl_offscreen_backend());
+    int failures = 0;
+    CHECK_EQ(rl_window_main(compiling_body, &failures), 0);
+    CHECK_EQ(failures, 0);
+    rl_window_set_backend(NULL);
+    rl_warmup_reset();
     rl_settings_reset();
 }
 

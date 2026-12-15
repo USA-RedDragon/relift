@@ -19,8 +19,8 @@
  * - The programs and pipelines earlier launches recorded (nvn_pipe.h), made
  *   from the first submit on, so a later launch has every program of a play
  *   ready before the game asks for any (and finds them in the driver's
- *   pipeline cache). The first submit waits for them for at most HOLD_NS;
- *   past that the game goes on and the workers with it.
+ *   pipeline cache). The first submit waits before taking the replay lock: otherwise a cold replay can run
+ *   ahead of the workers and compile hundreds of missing pipelines while holding that lock.
  *
  * - The rest of the build's shader table, after the recorded pipelines: in
  *   the background, behind the draws (the workers drop their priority), and
@@ -37,10 +37,7 @@
  *
  * The compile screen (relift/warmup.h) shows the launch warm-up's own counters, the programs finished and refused of
  * the total, once it has run for SCREEN_NS: a warm-up the driver's pipeline cache answers ends before that and shows
- * nothing. With RELIFT_PIPELINE_WARM_WAIT=1 the first submit waits for the whole warm-up (no HOLD_NS), behind the
- * blocking screen, whose Quit ends the program; otherwise the screen is the corner card, over a plain background
- * until the game's first picture and over the picture after. The programs the driver refused are listed in a report
- * file, whose path the screen shows.
+ * nothing. RELIFT_PIPELINE_WARM_WAIT=0 opts out of waiting, showing a corner card over the running game.
  */
 #include "nvn_module.h"
 #include <relift/thread_name.h>
@@ -80,7 +77,7 @@ static struct {
     job *queue;
     uint32_t nqueue, capqueue, active;
     bool pool_started;
-    bool launched, all, background;
+    bool launched, all;
     uint32_t total, done, nrecorded, nshader, failed, started, exited;
     nvn_warm_cursor cursor;
     /** @brief The table programs made after the counted items (nvn_warm_plan.extra), and whether the counted ones are done. */
@@ -90,19 +87,12 @@ static struct {
     uint32_t lfailed, nfailkeys;
     /** @brief Each refused item's key and why, tab separated. */
     char (*failkeys)[270];
-    /** @brief The compile screen is up, and the first submit waits for the whole warm-up. */
-    bool screen, wait;
+    /** @brief The counted pass has published its pipelines and finished saving. */
+    bool ready;
     /** @brief The RELIFT_WARM_THREADS count, 0 when unset. */
     uint32_t forced;
     uint64_t t0, last_log;
 } W = { .lock = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
-
-/**
- * @brief How long the first submit waits for the launch warm-up: long enough for a warm-up the driver's pipeline cache
- * answers (1 to 5 s measured), short enough that one it must compile afresh (minutes after a new shader table) does
- * not hold the first picture; the workers go on beside the game after it.
- */
-#define HOLD_NS (3ull * 1000000000ull)
 
 /** @brief How long the launch warm-up runs before the compile screen shows: a warm start never shows it. */
 #define SCREEN_NS (1000ull * 1000000ull)
@@ -633,7 +623,8 @@ nvn_warm_plan nvn_warm_plan_for(const char *mode, uint32_t nrecorded, uint32_t n
     p.total = nrecorded + (p.table_counted ? nshader : 0);
     bool recorded_only = mode && !strcmp(mode, "recorded") && nrecorded;
     p.extra = p.table_counted || recorded_only ? 0 : nshader;
-    p.hold = !(mode && !strcmp(mode, "all-background"));
+    const char *wait = getenv("RELIFT_PIPELINE_WARM_WAIT");
+    p.hold = !(mode && !strcmp(mode, "all-background")) && !(wait && !strcmp(wait, "0"));
     return p;
 }
 
@@ -812,6 +803,10 @@ static void counted_finished(void)
     rl_warmup_saving();
     nvn_pipe_warmed();
     rl_warmup_end();
+    pthread_mutex_lock(&W.lock);
+    W.ready = true;
+    pthread_cond_broadcast(&W.cv);
+    pthread_mutex_unlock(&W.lock);
 }
 
 /**
@@ -895,7 +890,6 @@ static void launch(void)
 {
     const char *mode = getenv("RELIFT_PIPELINE_WARM");
     bool off = mode && !strcmp(mode, "off");
-    W.background = mode && !strcmp(mode, "all-background");
     /* Prefault the shader table before replay even with pipeline compilation off. */
     if (off)
         (void)nvn_shader_count();
@@ -934,15 +928,13 @@ static void launch(void)
         nvn_pipe_warmed();
         return;
     }
-    const char *wait = getenv("RELIFT_PIPELINE_WARM_WAIT");
-    W.wait = wait && !strcmp(wait, "1") && !W.background;
     const rlvk_dev *dev = rl_vkdev();
     rl_warmup_set_gpu(dev ? dev->name : "");
-    rl_warmup_begin(total, W.wait ? RL_WARMUP_BLOCKING : RL_WARMUP_BACKGROUND);
+    rl_warmup_begin(total, plan.hold ? RL_WARMUP_BLOCKING : RL_WARMUP_BACKGROUND);
     rl_log(RL_LOG_INFO, "nvn",
            "shader warm-up: %u recorded pipelines and %u table programs on %u threads%s, then %u more table programs "
            "in the background",
-           W.nrecorded, W.all ? W.nshader : 0, nthreads, W.background ? ", the game starts now" : "", W.extra);
+           W.nrecorded, W.all ? W.nshader : 0, nthreads, !plan.hold ? ", the game starts now" : "", W.extra);
     pthread_mutex_lock(&W.lock);
     /* Publish only after rl_warmup_begin: the registration pool may already be running. Without the bitmap the
      * sequential pass simply revisits every key. */
@@ -969,30 +961,22 @@ static void launch(void)
         launch_worker(NULL);
         return;
     }
-    if (W.background)
+    if (!plan.hold)
         return;
-    uint64_t until = rl_clock_ns() + HOLD_NS;
+    /* Only delay opening the window, never hand unfinished work to replay on a timer. The window and presenter
+     * threads keep drawing the workers' progress independently of the first submit. */
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    ts.tv_sec += SCREEN_NS / 1000000000ull;
     pthread_mutex_lock(&W.lock);
-    while (!W.counted_done && (W.wait || rl_clock_ns() < until)) {
-        if (!W.screen && rl_clock_ns() - W.t0 >= SCREEN_NS) {
-            W.screen = true;
-            pthread_mutex_unlock(&W.lock);
-            (void)nvn_vk_window_early();
-            pthread_mutex_lock(&W.lock);
-        }
-        uint64_t left = until - rl_clock_ns();
-        struct timespec ts;
-        clock_gettime(CLOCK_REALTIME, &ts);
-        uint64_t ns = (uint64_t)ts.tv_nsec + (left < 250000000ull ? left : 250000000ull);
-        ts.tv_sec += (time_t)(ns / 1000000000ull);
-        ts.tv_nsec = (long)(ns % 1000000000ull);
-        pthread_cond_timedwait(&W.cv, &W.lock, &ts);
-    }
-    bool going = !W.counted_done;
-    if (going)
-        progress(true, "the game starts, the warm-up goes on");
+    while (!W.ready && pthread_cond_timedwait(&W.cv, &W.lock, &ts) == 0)
+        ;
+    bool show = !W.ready || W.failed;
     pthread_mutex_unlock(&W.lock);
-    if (W.wait && rl_warmup_wait() == RL_WARMUP_QUIT)
+    if (!show)
+        return;
+    (void)nvn_vk_window_early();
+    if (rl_warmup_wait() == RL_WARMUP_QUIT)
         rl_log(RL_LOG_INFO, "nvn", "the player quit from the compile screen");
 }
 

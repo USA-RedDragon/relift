@@ -19,6 +19,7 @@
 #include <relift/frame.h>
 #include <relift/post.h>
 #include <relift/settings.h>
+#include <relift/warmup.h>
 
 #include "core.h"
 #include "gpu_floor.h"
@@ -2387,7 +2388,7 @@ uint8_t *rl_present_capture(rl_present *p, uint32_t timeout_ms, uint32_t *width,
     return out;
 }
 
-void rl_present_still(rl_present *p, const uint8_t *rgb, uint32_t width, uint32_t height)
+static void still(rl_present *p, const uint8_t *rgb, uint32_t width, uint32_t height, bool rgba)
 {
     if (!p)
         return;
@@ -2404,13 +2405,35 @@ void rl_present_still(rl_present *p, const uint8_t *rgb, uint32_t width, uint32_
     }
     p->still_on = rgb && width && height;
     if (p->still_on) {
-        memcpy(p->still_next, rgb, bytes);
+        if (rgba) {
+            for (size_t i = 0; i < (size_t)width * height; i++)
+                memcpy(p->still_next + i * 3, rgb + i * 4, 3);
+        } else {
+            memcpy(p->still_next, rgb, bytes);
+        }
         p->still_next_w = width;
         p->still_next_h = height;
     }
     p->still_fresh = true;
     pthread_cond_broadcast(&p->cond);
     pthread_mutex_unlock(&p->lock);
+}
+
+void rl_present_still(rl_present *p, const uint8_t *rgb, uint32_t width, uint32_t height)
+{
+    still(p, rgb, width, height, false);
+}
+
+void rl_present_warmup(rl_present *p, uint32_t width, uint32_t height)
+{
+    if (!width || !height)
+        return;
+    rl_warmup_view(width, height);
+    uint32_t w, h;
+    int32_t dirty[4];
+    const uint8_t *px = rl_warmup_pixels(rl_clock_ns(), &w, &h, dirty);
+    if (px && w == width && h == height && dirty[2] > 0 && dirty[3] > 0)
+        still(p, px, w, h, true);
 }
 
 uint8_t *rl_present_snapshot(rl_present *p, uint32_t timeout_ms, uint32_t *width, uint32_t *height)

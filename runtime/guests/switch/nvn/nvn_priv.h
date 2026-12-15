@@ -989,7 +989,7 @@ typedef struct nvn_warm_plan {
     uint32_t extra;
     /** @brief Whether the table leads (counted in total), not follows. */
     bool table_counted;
-    /** @brief Whether the first submit waits (up to its hold) for the counted items. */
+    /** @brief Whether the first submit waits for the counted items before replay. */
     bool hold;
 } nvn_warm_plan;
 /**

@@ -380,8 +380,6 @@ static bool te_event(const SDL_Event *e)
 /** @brief The compile screen's blocking card shown as the window's picture, and the buffers its drawing uses. */
 static struct {
     bool still;
-    uint8_t *rgb;
-    size_t cap;
     uint8_t *comp;
     size_t comp_cap;
     uint8_t *fps;
@@ -479,28 +477,7 @@ static void wu_draw(void)
     if (!w)
         return;
     uint32_t W = __atomic_load_n(&w->width, __ATOMIC_RELAXED), H = __atomic_load_n(&w->height, __ATOMIC_RELAXED);
-    if (!W || !H)
-        return;
-    rl_warmup_view(W, H);
-    uint32_t pw = 0, ph = 0;
-    int32_t dirty[4];
-    const uint8_t *px = rl_warmup_pixels(rl_clock_ns(), &pw, &ph, dirty);
-    if (!px || pw != W || ph != H || dirty[2] <= 0 || dirty[3] <= 0)
-        return;
-    size_t need = (size_t)W * H * 3;
-    if (need > g_wu.cap) {
-        uint8_t *g = realloc(g_wu.rgb, need);
-        if (!g)
-            return;
-        g_wu.rgb = g;
-        g_wu.cap = need;
-    }
-    for (size_t i = 0, n = (size_t)W * H; i < n; i++) {
-        g_wu.rgb[i * 3] = px[i * 4];
-        g_wu.rgb[i * 3 + 1] = px[i * 4 + 1];
-        g_wu.rgb[i * 3 + 2] = px[i * 4 + 2];
-    }
-    rl_present_still(w->pres, g_wu.rgb, W, H);
+    rl_present_warmup(w->pres, W, H);
     if (!__atomic_load_n(&g_wu.still, __ATOMIC_ACQUIRE))
         rl_present_still(w->pres, NULL, 0, 0);
 }
