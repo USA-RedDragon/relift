@@ -8,17 +8,24 @@ enum { REFUSED = -1 };
 static int notify(embed_owner *a, unsigned depth, uint64_t reason, embed_host host)
 {
     uint64_t accepted = 1;
-    for (const uint64_t *cb = init; *cb; ++cb) {
-        int rc = activate(a, depth, *cb, (uint64_t[12]){segments[0].lo, reason, 0}, NULL, 0, &accepted, host);
-        if (rc)
-            return rc;
-    }
-    if (entry) {
-        int rc = activate(a, depth, entry, (uint64_t[12]){segments[0].lo, reason, 0}, NULL, 0, &accepted, host);
-        if (rc)
-            return rc;
-        if (reason == EMBED_PROCESS_ATTACH && !(uint32_t)accepted)
-            return REFUSED;
+    /* Attach runs peers first and the root last; detach runs the reverse. */
+    size_t n = COUNT(pe_modules);
+    for (size_t k = 0; k < n; ++k) {
+        size_t i = reason == EMBED_PROCESS_DETACH || reason == EMBED_THREAD_DETACH ? k : n - 1 - k;
+        const struct pe_module *m = &pe_modules[i];
+        for (const uint64_t *cb = m->init; *cb; ++cb) {
+            int rc = activate(a, depth, *cb, (uint64_t[12]){m->base, reason, 0}, NULL, 0, &accepted, host);
+            if (rc)
+                return rc;
+        }
+        if (m->entry) {
+            accepted = 1;
+            int rc = activate(a, depth, m->entry, (uint64_t[12]){m->base, reason, 0}, NULL, 0, &accepted, host);
+            if (rc)
+                return rc;
+            if (reason == EMBED_PROCESS_ATTACH && !(uint32_t)accepted)
+                return REFUSED;
+        }
     }
     if (reason == EMBED_THREAD_DETACH || reason == EMBED_PROCESS_DETACH) {
         for (unsigned i = 1; i < COUNT(a->image.fls_used); ++i) {

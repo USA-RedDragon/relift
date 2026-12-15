@@ -1,7 +1,6 @@
 //! Entry mods redirect a locked function to a declared host import.
 use super::{Api, BTreeMap, BoxError, Deserialize, PathBuf, fs};
 use crate::mods::check::{LOCK, Lock, WINDOW};
-use relift_windows::library::BASE;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -31,7 +30,7 @@ pub(super) fn resolve(
     let lock = Lock::parse(&fs::read_to_string(LOCK)?)?;
     let digest = crate::linux::sha_hex(bytes);
     let base = match input {
-        super::Input::Pe(_) => BASE,
+        super::Input::Pe(images) => images[0].base(),
         super::Input::Elf(p) => p.object.bias,
     };
     for path in paths {
@@ -52,7 +51,7 @@ pub(super) fn resolve(
                 .and_then(|start| {
                     let size = 2 * WINDOW as usize + 4;
                     match input {
-                        super::Input::Pe(img) => img.pe.at(start)?.get(..size),
+                        super::Input::Pe(images) => images[0].pe.at(start)?.get(..size),
                         super::Input::Elf(p) => {
                             let addr = base.checked_add(u64::from(start))?;
                             if !p.object.is_code(addr) {

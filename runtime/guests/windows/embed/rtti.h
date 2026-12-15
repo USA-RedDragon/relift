@@ -2,7 +2,7 @@
  * with unique target subobjects are supported. Never use host RTTI. */
 SVC(svc_crt___RTDynamicCast)
 {
-    uint64_t p = A(0), source = A(2), target = A(3), base = segments[0].lo;
+    uint64_t p = A(0), source = A(2), target = A(3), base;
     int reference = (int32_t)A(4);
     if (!p) {
         RET(0);
@@ -13,6 +13,11 @@ SVC(svc_crt___RTDynamicCast)
     CHECK(vf - 8, 8, 0);
     uint64_t locator = rl_ld64(mem, vf - 8);
     CHECK(locator, 24, 0);
+    base = pe_image_at(locator);
+    if (!base) {
+        embed_fault(c, GUEST);
+        return;
+    }
     if (rl_ld32(mem, locator) != 1 || base + rl_ld32(mem, locator + 20) != locator) {
         embed_fault(c, GUEST);
         return;
