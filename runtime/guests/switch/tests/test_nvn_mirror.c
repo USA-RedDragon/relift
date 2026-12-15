@@ -4053,6 +4053,20 @@ TEST(nvn_a_present_returns_at_once_and_a_texture_waits_until_one_is_free)
     nvnh_nvnSyncFinalize(c, t_mem());
 }
 
+TEST(nvn_acquire_waits_for_its_own_copy_not_the_present_deadline)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000);
+    CHECK(heap != 0);
+    uint64_t sync = heap + 0x200;
+    c->x[0] = sync;
+    nvnh_nvnSyncInitialize(c, t_mem());
+    CHECK_EQ(c->x[0], 1u);
+    CHECK_EQ(nvn_pace_copy_check(c, sync), 0);
+    c->x[0] = sync;
+    nvnh_nvnSyncFinalize(c, t_mem());
+}
+
 TEST(nvn_a_present_is_stamped_done_when_the_gpu_finished_it_not_when_an_acquire_asks)
 {
     int64_t off = nvn_pace_reap_check(0), on = nvn_pace_reap_check(1);

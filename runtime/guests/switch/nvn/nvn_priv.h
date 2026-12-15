@@ -2215,6 +2215,8 @@ int64_t nvn_vsync_period(void);
  * window's textures is free (one is on screen, and at most textures - 2 presents wait to be shown).
  */
 void nvn_pace_acquire(uint32_t textures);
+/** @brief Releases the selected presenter source after its copy. False for the ordinary VI acquire path. */
+bool nvn_pace_copy(uint32_t textures, uint64_t texture);
 /** @brief Takes the wait a lazy window acquire (RELIFT_NVN_ACQUIRE_LAZY=1) put off, if there is one. */
 void nvn_pace_settle(void);
 /** @brief Takes the put-off wait at once, as the present does even with RELIFT_NVN_PACE_WAIT=present. */
@@ -2225,8 +2227,10 @@ void nvn_pace_settle_now(void);
  * only once the present is shown (after its GPU work and a vsync). 0 when all hold, else the failing step's number.
  */
 int nvn_pace_check(rl_ctx *c, uint64_t sync);
+/** @brief With a private presenter slot, only the selected source copy holds its acquire. */
+int nvn_pace_copy_check(rl_ctx *c, uint64_t sync);
 /** @brief Arm a window acquire's sync for when the texture is available. */
-void nvn_window_acquire_sync(uint32_t textures, uint64_t sync);
+void nvn_window_acquire_sync(uint32_t textures, uint64_t sync, uint64_t texture);
 /**
  * @brief Presents a batch the GPU then finishes, and 30 ms later asks when it finished,
  * as early says: the stamp minus the time of the ask in ns (negative when the stamp is the GPU's finish, not the ask);

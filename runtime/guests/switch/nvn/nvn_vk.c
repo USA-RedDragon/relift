@@ -15002,12 +15002,12 @@ static struct {
     /** @brief Per present (k % PACE_RING): its earliest vsync by the present call, its interval, the guest timeline
      * value its GPU work signals (0: none to wait for) and when it is shown (0 until known). */
     int64_t call_at[PACE_RING], shown[PACE_RING];
-    uint64_t value[PACE_RING];
+    uint64_t value[PACE_RING], source[PACE_RING];
     uint32_t interval[PACE_RING];
     int64_t last;
     uint64_t n;
     /** @brief A lazy acquire's wait not yet taken (nvn_pace_settle), and the present it waits for. */
-    bool deferred;
+    bool deferred, display_only;
     uint64_t deferred_k;
 } pace;
 
@@ -15136,7 +15136,7 @@ static int64_t pace_shown(uint64_t k)
     return pace.shown[i];
 }
 
-static void pace_present(uint32_t interval)
+static void pace_present(uint32_t interval, uint64_t source)
 {
     int mode = pace_mode();
     if (mode == 3 || interval == 0)
@@ -15150,6 +15150,7 @@ static void pace_present(uint32_t interval)
         return;
     }
     uint32_t i = pace.n % PACE_RING;
+    pace.source[i] = source;
     pace.call_at[i] = at;
     pace.shown[i] = 0;
     pace.interval[i] = interval;
@@ -15186,6 +15187,31 @@ static bool pace_wait_at_present(void)
 
 static _Atomic uint64_t g_pace_ns;
 
+bool nvn_pace_copy(uint32_t textures, uint64_t texture)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    if (!texture || pace_mode() != 1 || !pace.n || !pace.source[(pace.n - 1) % PACE_RING] ||
+        !nvn_flag_on("RELIFT_NVN_ACQUIRE_COPY", &on, &is_ab))
+        return false;
+    /* The presenter displays a private image. Only a copy reading this texture can still own it; the
+     * following present, rather than a submit using the released texture, owes the VI wait. */
+    uint64_t keep = textures > 2 ? textures - 2 : 0;
+    for (uint64_t k = pace.n; k && pace.n - k < PACE_RING; --k) {
+        uint32_t i = (k - 1) % PACE_RING;
+        if (pace.source[i] != texture)
+            continue;
+        if (pace.value[i] && !reaped_at(pace.value[i]))
+            return false;
+        break;
+    }
+    if (keep < pace.n) {
+        pace.deferred = pace.display_only = true;
+        pace.deferred_k = pace.n - 1 - keep;
+    }
+    return true;
+}
+
 void nvn_pace_acquire(uint32_t textures)
 {
     if (pace_mode() != 1 || !pace.n)
@@ -15214,7 +15240,7 @@ void nvn_pace_acquire(uint32_t textures)
 
 void nvn_pace_settle(void)
 {
-    if (!pace.deferred || pace_wait_at_present())
+    if (!pace.deferred || pace.display_only || pace_wait_at_present())
         return;
     nvn_pace_settle_now();
 }
@@ -15223,7 +15249,7 @@ void nvn_pace_settle_now(void)
 {
     if (!pace.deferred)
         return;
-    pace.deferred = false;
+    pace.deferred = pace.display_only = false;
     int64_t t0 = now_ns();
     nvn_core_leave();
     int64_t at = pace_shown(pace.deferred_k);
@@ -15233,7 +15259,7 @@ void nvn_pace_settle_now(void)
     nvn_gpuprof_span(SPAN_PACE, t0, now_ns());
 }
 
-int nvn_pace_check(rl_ctx *c, uint64_t sync)
+static int pace_check(rl_ctx *c, uint64_t sync, bool copied)
 {
     pthread_once(&g.once, bring_up);
     int saved = pace.mode;
@@ -15253,18 +15279,26 @@ int nvn_pace_check(rl_ctx *c, uint64_t sync)
         if (!f)
             rc = 6;
     }
-    pace_present(1);
+    pace_present(1, copied ? 0x1000 : 0);
     if (!rc && gpu && held_out())
         rc = 1; /* a present returns without waiting for its GPU work */
     nvn_pace_acquire(3);
     if (!rc && gpu && held_out())
         rc = 2; /* three textures: one present may stay queued, so the next texture is handed out at once */
-    /* Two textures: the next one is free only once the present is shown, after its GPU work and a vsync. */
+    if (gpu && copied) {
+        /* The first texture is still being copied. The second is free even with two active textures. */
+        held_release_in(1000);
+        nvn_window_acquire_sync(2, sync, 0x2000);
+        nvn_async_drain();
+        if (!rc && (held_out() || !nvn_sync_is_signaled(sync) || nvn_sync_has_queued(sync) || pace.shown[0]))
+            rc = 11;
+    }
+    /* Reacquiring the first texture must still wait for its copy. */
     if (gpu) {
         /* The caller receives the index before release, but a poll must not see the old signal. */
         nvn_sync_signal_at(sync, 0);
         held_release_in(5000); /* guard against a blocking acquire; held_out below must still be false */
-        nvn_window_acquire_sync(2, sync);
+        nvn_window_acquire_sync(2, sync, copied ? 0x1000 : 0);
         c->x[0] = sync;
         c->x[1] = 0;
         nvnh_nvnSyncWait(c, NULL);
@@ -15287,6 +15321,13 @@ int nvn_pace_check(rl_ctx *c, uint64_t sync)
     } else {
         nvn_pace_acquire(2);
     }
+    if (gpu && copied) {
+        /* No display deadline has run, including on the sync-backed path. The next present still owes it. */
+        nvn_pace_settle();
+        if (!rc && (pace.shown[0] || !pace.deferred))
+            rc = 12;
+        nvn_pace_settle_now();
+    }
     int64_t back = now_ns();
     if (!rc && gpu && (!held_out() || VK(vkGetFenceStatus)(g.dev, f) != VK_SUCCESS))
         rc = 4; /* the acquire returned before the batch ended */
@@ -15304,6 +15345,10 @@ int nvn_pace_check(rl_ctx *c, uint64_t sync)
     return rc;
 }
 
+int nvn_pace_check(rl_ctx *c, uint64_t sync) { return pace_check(c, sync, false); }
+
+int nvn_pace_copy_check(rl_ctx *c, uint64_t sync) { return pace_check(c, sync, true); }
+
 int64_t nvn_pace_reap_check(int early)
 {
     pthread_once(&g.once, bring_up);
@@ -15320,7 +15365,7 @@ int64_t nvn_pace_reap_check(int early)
     nvn_unlock();
     int64_t out = INT64_MIN;
     if (f) {
-        pace_present(1);
+        pace_present(1, 0);
         held_end(&h);
         VK(vkWaitForFences)(g.dev, 1, &f, VK_TRUE, UINT64_MAX);
         /* An acquire comes a while after the GPU finished the present (a frame later in a slow game). */
@@ -16164,7 +16209,7 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
         trace_present_costs();
     int64_t paced_at = now_ns();
     nvn_gpuprof_span(SPAN_PRESENT, pres_t0, paced_at);
-    pace_present(interval);
+    pace_present(interval, counted ? texture : 0);
     g_last_present_ns = now_ns();
     nvn_gpuprof_span(SPAN_PACE, paced_at, g_last_present_ns);
     nvn_trace('N', n, (uint64_t)(g_last_present_ns - paced_at), 0);

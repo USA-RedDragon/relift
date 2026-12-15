@@ -94,26 +94,28 @@ static void acquire_wait(uint32_t textures)
 
 typedef struct acquire_job {
     uint32_t textures;
-    uint64_t sync;
+    uint64_t sync, texture;
 } acquire_job;
 
 static void acquire_sync_run(void *arg)
 {
     acquire_job *job = arg;
-    nvn_pace_acquire(job->textures);
-    nvn_pace_settle_now();
+    if (!nvn_pace_copy(job->textures, job->texture)) {
+        nvn_pace_acquire(job->textures);
+        nvn_pace_settle_now();
+    }
     /* The texture is available now. Do not attach unrelated outstanding batches to its signal. */
     nvn_sync_signal_at(job->sync, 0);
     nvn_sync_acquire_mark(job->sync, -1);
     free(job);
 }
 
-void nvn_window_acquire_sync(uint32_t textures, uint64_t sync)
+void nvn_window_acquire_sync(uint32_t textures, uint64_t sync, uint64_t texture)
 {
     if (sync && nvn_render_thread_on() && nvn_rt_ahead_on()) {
         acquire_job *job = malloc(sizeof *job);
         if (job) {
-            *job = (acquire_job){ textures, sync };
+            *job = (acquire_job){ textures, sync, texture };
             /* Hide any previous signal from CPU polls until the worker releases this texture. Sync finalization
              * drains the worker; subsequent queue waits and submits run after this job in FIFO order. */
             nvn_sync_acquire_mark(sync, 1);
@@ -145,7 +147,7 @@ uint64_t nvnh_nvnWindowAcquireTexture(rl_ctx *c, uint8_t *mem)
     if (!w)
         return RL_PENDING;
     nvn_evlog("AcquireTexture", c->x[1]);
-    nvn_window_acquire_sync(w->active, c->x[1]);
+    nvn_window_acquire_sync(w->active, c->x[1], w->textures[w->next]);
     nvn_evlog("AcquireTexture returned", c->x[1]);
     nvn_st32(mem, c->x[2], w->next);
     w->acquired = (int32_t)w->next;
