@@ -62,9 +62,11 @@ int main(void)
     assert(svcprobe_call_secure(a, 1, &r) == SVCPROBE_GUEST);
     assert(svcprobe_call_secure(a, 2, &r) == SVCPROBE_GUEST);
     assert(!svcprobe_call_typeinfo(a, &r) && r == 100);
+    assert(!svcprobe_call_system(a, 0, &r) && r == 100);
+    assert(svcprobe_call_system(a, 1, &r) == SVCPROBE_BUSY);
     assert(svcprobe_call_strops(a, 0x7fff0000, &r) == SVCPROBE_MEMORY);
     assert(svcprobe_call_fail(a, &r) == SVCPROBE_GUEST);
     assert(!svcprobe_call_finish(a, &r) && r == 21);
     assert(!svcprobe_close(a));
-    puts("services: CRT heap, strings, init/exit tables, locks across 4 threads, last error/errno per thread, module lookup, math, UTF-8, CPUID, rep string ops, STL mutexes, getenv_s/wcscpy_s, type_info list OK");
+    puts("services: CRT heap, strings, init/exit tables, locks across 4 threads, last error/errno per thread, module lookup, math, UTF-8, CPUID, rep string ops, STL mutexes, getenv_s/wcscpy_s, type_info list, system modules OK");
 }

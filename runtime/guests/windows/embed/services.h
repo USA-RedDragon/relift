@@ -484,6 +484,31 @@ enum { VK_MODULE = 0x7ff10000 };
 #ifdef EMBED_WANT_VULKAN
 static uint64_t vk_module_proc(rl_ctx *c, uint8_t *mem, uint64_t name);
 #endif
+/* kernel32, kernelbase and the api-ms-win-core sets are one module whose
+ * procedures are the kernel32 services above (service_gate, imports.h). */
+enum { SYSTEM_MODULE = 0x7ff20000 };
+static uint64_t service_gate(const char *key);
+static int system_module(rl_ctx *c, uint8_t *mem, uint64_t name, int wide)
+{
+    static const char *const names[] = {"kernel32.dll", "kernelbase.dll", "api-ms-win-core-", "kernel32", "kernelbase"};
+    char got[64];
+    size_t n = 0, unit = wide ? 2 : 1;
+    for (; n < sizeof got - 1; ++n) {
+        if (!embed_access(c, name + n * unit, unit, 0, 1))
+            return 0;
+        uint16_t ch = wide ? rl_ld16(mem, name + 2 * n) : mem[name + n];
+        if (!ch || ch > 0x7f)
+            break;
+        got[n] = (char)(ch | (ch >= 'A' && ch <= 'Z' ? 0x20 : 0));
+    }
+    got[n] = 0;
+    for (size_t i = 0; i < sizeof names / sizeof *names; ++i) {
+        size_t len = strlen(names[i]);
+        if (names[i][len - 1] == '-' ? !strncmp(got, names[i], len) : !strcmp(got, names[i]))
+            return 1;
+    }
+    return 0;
+}
 static void load_library(rl_ctx *c, uint8_t *mem, int wide)
 {
     static const char want[] = "vulkan-1.dll";
@@ -511,18 +536,22 @@ SVC(svc_kernel32_LoadLibraryA) { load_library(c, mem, 0); }
 SVC(svc_kernel32_LoadLibraryW) { load_library(c, mem, 1); }
 SVC(svc_kernel32_LoadLibraryExA) { load_library(c, mem, 0); }
 SVC(svc_kernel32_LoadLibraryExW) { load_library(c, mem, 1); }
-SVC(svc_kernel32_FreeLibrary) { RET(A(0) == VK_MODULE || A(0) == segments[0].lo); }
+SVC(svc_kernel32_FreeLibrary) { RET(A(0) == VK_MODULE || A(0) == SYSTEM_MODULE || A(0) == segments[0].lo); }
 
-SVC(svc_kernel32_GetModuleHandleW)
+static void module_handle(rl_ctx *c, uint8_t *mem, int wide)
 {
     uint64_t name = A(0);
-    if (name) {
+    if (!name)
+        RET(segments[0].lo);
+    else if (system_module(c, mem, name, wide))
+        RET(SYSTEM_MODULE);
+    else if (c->pend.kind == RL_PEND_NONE) {
         set_error(c, mem, 126);
         RET(0);
-    } else
-        RET(segments[0].lo);
+    }
 }
-SVC(svc_kernel32_GetModuleHandleA) { svc_kernel32_GetModuleHandleW(c, mem); }
+SVC(svc_kernel32_GetModuleHandleW) { module_handle(c, mem, 1); }
+SVC(svc_kernel32_GetModuleHandleA) { module_handle(c, mem, 0); }
 SVC(svc_kernel32_GetProcAddress)
 {
     uint64_t module = A(0), name = A(1);
@@ -535,6 +564,19 @@ SVC(svc_kernel32_GetProcAddress)
         }
     }
 #endif
+    if (module == SYSTEM_MODULE && name >= 0x10000) {
+        char key[96] = "kernel32!";
+        size_t n = guest_strlen(c, mem, name, sizeof key - 10);
+        if (c->pend.kind != RL_PEND_NONE)
+            return;
+        memcpy(key + 9, mem + name, n);
+        key[9 + n] = 0;
+        uint64_t pc = service_gate(key);
+        if (pc) {
+            RET(pc);
+            return;
+        }
+    }
     if (module == segments[0].lo && name >= 0x10000) {
         size_t n = guest_strlen(c, mem, name, 256);
         if (c->pend.kind != RL_PEND_NONE)
@@ -580,6 +622,7 @@ SVC(svc_kernel32_GetTickCount64)
 SVC(svc_kernel32_WakeAllConditionVariable) {}
 SVC(svc_kernel32_WakeConditionVariable) {}
 SVC(svc_kernel32_SleepConditionVariableSRW) { embed_fault(c, BUSY); }
+SVC(svc_kernel32_SleepConditionVariableCS) { embed_fault(c, BUSY); }
 
 /* UTF-8 (65001) or ASCII code pages only; others fault. */
 static int utf8_page(rl_ctx *c, uint64_t page)

@@ -28,3 +28,5 @@ EXPORTS
     WakeConditionVariable
     MultiByteToWideChar
     WideCharToMultiByte
+    GetModuleHandleA
+    SleepConditionVariableCS
