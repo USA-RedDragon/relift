@@ -11,6 +11,7 @@
  * asks for it, and that slot's function stops the game with the name.
  */
 #include "nvn_priv.h"
+#include "nvn_watch.h"
 #include "nvn_async.h"
 
 #include <pthread.h>
@@ -35,6 +36,7 @@ typedef struct nvn_impl {
     static uint64_t drained_##name(rl_ctx *c, uint8_t *mem) \
     { \
         static int slot_##name = -1; \
+        nvn_watch_guest_sync(); \
         nvn_drain_count(#name, &slot_##name, 0, false); \
         if (nvn_why_on()) \
             nvn_why_wrap(#name); \

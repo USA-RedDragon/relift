@@ -4,6 +4,7 @@
  * met, not yet met, and met by another queue or the CPU later.
  */
 #include "nvn/nvn_sched.h"
+#include "nvn/nvn_watch.h"
 #include "tc.h"
 
 #include <stdatomic.h>
@@ -120,6 +121,33 @@ TEST(nvn_met_wait_lets_the_run_through)
     CHECK_EQ(f.nlog, 2);
     CHECK_EQ(f.log[1], 11);
     CHECK_EQ(sc.pending, 0);
+    free(s);
+}
+
+TEST(nvn_met_wait_observes_guest_writes_before_the_signaler_posts_a_pump)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x400000), hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x80000 + hp - 1) / hp * hp;
+    nvn_watch_import(at, hp, true);
+    nvn_watch w;
+    CHECK(nvn_watch_start_exact(&w, at, hp));
+    fake f = { 0 };
+    nvn_sched sc = { 0 };
+    step st[] = { { NVN_CMD_WAIT_EVENT, 0, NVN_EVENT_WAIT_EQUAL, 3 } };
+    nvn_cmdset *s = make_set(st, 1);
+    submit(&sc, 1, s, &f);
+    nvn_watch_guest_sync();
+    uint64_t before = nvn_watch_stamp();
+    /* Replay can acquire the release store while the guest is still inside EventSignal, before it posts a pump. */
+    hos.vm.base[at] = 42;
+    rl_dirty_lifted(hos.vm.base, at, 1);
+    __atomic_store_n(&f.words[0], 3, __ATOMIC_RELEASE);
+    pump(&sc);
+    CHECK_EQ(sc.pending, 0);
+    CHECK(nvn_watch_stamp() != before);
+    CHECK(nvn_watch_changed(&w));
+    nvn_watch_import(at, hp, false);
     free(s);
 }
 

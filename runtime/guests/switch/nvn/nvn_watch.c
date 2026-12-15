@@ -150,6 +150,7 @@ static uint16_t imp_of(const chunk *ck, uint32_t i)
 static int watch_ro(uint64_t addr, uint64_t size);
 static bool ready(void);
 static void harvest(void);
+static void harvest_for_watch(void);
 static void imp_absorb(uint64_t lo, uint64_t hi, bool layer);
 struct chunk;
 static void imp_hit(struct chunk *ck, uint64_t c, uint32_t i, bool layer);
@@ -318,7 +319,7 @@ uint32_t nvn_watch_log_read(uint64_t *cursor, uint64_t *map_gen, uint64_t (*out)
 {
     /* writes to watched imported pages reach the log from their marks */
     if (g_ready && __atomic_load_n(&g_imp_pages, __ATOMIC_ACQUIRE))
-        harvest();
+        harvest_for_watch();
     uint64_t head = __atomic_load_n(&wlog.head, __ATOMIC_ACQUIRE);
     uint64_t mg = __atomic_load_n(&hos.vm.map_gen, __ATOMIC_ACQUIRE);
     bool lost = *map_gen != mg || head - *cursor > LOG_SIZE / 2 || head - *cursor > max;
@@ -1012,6 +1013,25 @@ static pthread_mutex_t g_harvest_mu = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t g_hseq;
 /** @brief Harvests run, and tracked pages they found written. */
 static uint64_t g_harvests, g_harvest_pages;
+/** @brief Guest synchronization points (nvn_watch_guest_sync), the one the last watch collection followed, and the
+ * watch collections made (nvn_watch_sync_harvests). */
+static uint64_t g_sync_gen = 1, g_sync_seen, g_sync_harvests;
+
+void nvn_watch_guest_sync(void) { __atomic_add_fetch(&g_sync_gen, 1, __ATOMIC_ACQ_REL); }
+
+uint64_t nvn_watch_sync_harvests(void) { return __atomic_load_n(&g_sync_harvests, __ATOMIC_RELAXED); }
+
+/** @brief Collect after a guest synchronization point. The stamp and log check map changes separately. */
+static void harvest_for_watch(void)
+{
+    uint64_t gen = __atomic_load_n(&g_sync_gen, __ATOMIC_ACQUIRE);
+    if (__atomic_load_n(&g_sync_seen, __ATOMIC_ACQUIRE) == gen)
+        return;
+    harvest();
+    __atomic_add_fetch(&g_sync_harvests, 1, __ATOMIC_RELAXED);
+    /* Only a completed collection covers this generation. A concurrent guest sync still needs its own collection. */
+    __atomic_store_n(&g_sync_seen, gen, __ATOMIC_RELEASE);
+}
 
 /** @brief Notes a fault on armed page `page` tracked by marks for the check. Signal safe. */
 static void check_note(uint64_t page, const rl_fault *f, uint8_t layer)
@@ -1780,7 +1800,7 @@ void nvn_watch_release(uint64_t addr, uint64_t size)
 uint64_t nvn_watch_stamp(void)
 {
     if (g_ready && __atomic_load_n(&g_imp_pages, __ATOMIC_ACQUIRE))
-        harvest();
+        harvest_for_watch();
     return __atomic_load_n(&g_stamp, __ATOMIC_ACQUIRE) + __atomic_load_n(&hos.vm.map_gen, __ATOMIC_ACQUIRE);
 }
 

@@ -661,6 +661,37 @@ TEST(nvn_import_marks_set_before_a_watch_starts_are_not_a_change_after_it)
     nvn_watch_import(at, 32 * hp, false);
 }
 
+/*
+ * A watch's collection of imported pages' marks (nvn_watch_stamp at each draw's texture sync) runs once after each
+ * guest synchronization point the replay passes (nvn_watch_guest_sync), not at every call: between two such points the
+ * replay cannot be required to see a guest write (on the console it is a race). A store followed by a sync is seen
+ * by the next stamp.
+ */
+TEST(nvn_import_a_watch_collection_runs_once_per_guest_sync)
+{
+    uint64_t at = import_setup(), hp = hos.vm.host_page;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    nvn_watch w;
+    CHECK(nvn_watch_start(&w, at + 4 * hp, hp));
+    nvn_watch_guest_sync();
+    uint64_t h0 = nvn_watch_sync_harvests();
+    nvn_watch_stamp();
+    CHECK_EQ(nvn_watch_sync_harvests(), h0 + 1);
+    for (int i = 0; i < 100; i++)
+        nvn_watch_stamp();
+    CHECK_EQ(nvn_watch_sync_harvests(), h0 + 1);
+    uint32_t v = 5;
+    guest_store(at + 4 * hp + 8, &v, 4);
+    nvn_watch_guest_sync();
+    uint64_t s0 = nvn_watch_stamp();
+    CHECK_EQ(nvn_watch_sync_harvests(), h0 + 2);
+    CHECK(nvn_watch_changed(&w));
+    CHECK(s0 != 0);
+    nvn_watch_import(at, 32 * hp, false);
+}
+
 TEST(nvn_import_an_armed_page_whose_import_goes_is_write_protected_again)
 {
     uint64_t at = import_setup(), hp = hos.vm.host_page, p = at + 14 * hp;
