@@ -3,6 +3,14 @@
 use super::{Api, BoxError};
 use std::fmt::Write;
 
+pub(super) fn sysv_service(name: &str) -> Option<&'static str> {
+    match name {
+        "__cxa_atexit@GLIBC_2.2.5" => Some("sysv_atexit"),
+        "__cxa_finalize@GLIBC_2.2.5" => Some("sysv_finalize"),
+        _ => None,
+    }
+}
+
 pub(super) fn arguments(sig: &str, win: bool) -> Result<usize, BoxError> {
     match sig {
         "u64()" => Ok(0),
@@ -197,8 +205,16 @@ static const uint8_t image_id[] = {{"#
                 "#define GUEST_ALLOC {n}_guest_alloc\n#define GUEST_PTR {n}_guest_ptr\n#define GUEST_FREE {n}_guest_free"
             )?;
         }
+        if !win {
+            c.push_str("#include \"guests/linux/embed/services.h\"\n");
+        }
         c.push_str("static const embed_import imports[] = {\n");
         for (name, sig) in &api.imports {
+            if !win && sig == "runtime" {
+                let symbol = sysv_service(name).ok_or("unknown SysV service")?;
+                writeln!(c, "{{\"{name}\", 0, 0, {symbol}, -1}},")?;
+                continue;
+            }
             if !win && sig == "reject" {
                 writeln!(c, "{{\"{name}\", 0, 0, embed_reject, -1}},")?;
                 continue;
@@ -251,7 +267,7 @@ static const uint8_t image_id[] = {{"#
     }
     c.push_str("static int bind(const CONFIG *cfg, embed_callback *gates) {\n");
     for (i, name) in api.imports.keys().enumerate() {
-        if !win && api.imports[name] == "reject" {
+        if !win && matches!(api.imports[name].as_str(), "reject" | "runtime") {
             continue;
         }
         let field = if x64 {

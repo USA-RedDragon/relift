@@ -35,6 +35,9 @@ typedef struct {
     void (*fault)(void *, int, uint64_t, const char *);
     uint64_t heap_lo, heap_top, heap_hi, bins[32];
     struct embed_vk *vk;
+#ifdef EMBED_SYSV
+    struct sysv_exit *exits;
+#endif
 } embed_image;
 
 typedef struct {

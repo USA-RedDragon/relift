@@ -117,6 +117,10 @@ static void release_image(embed_owner *a)
 #ifdef EMBED_VULKAN
     vk_close(&a->image);
 #endif
+#ifdef EMBED_SYSV
+    while (a->image.exits)
+        sysv_pop(&a->image.exits);
+#endif
     free(a->image.table);
     free(a->image.mem);
     free(a);
