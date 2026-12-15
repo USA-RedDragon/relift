@@ -7,3 +7,7 @@ EXPORTS
     memchr
     strchr
     __std_type_info_destroy_list
+    wcschr
+    wcsrchr
+    wcsstr
+    wcstol

@@ -23,3 +23,11 @@ EXPORTS
     tanf
     getenv_s
     wcscpy_s
+    _splitpath_s
+    _stricmp
+    strcpy_s
+    strcat_s
+    atoi
+    _dupenv_s
+    _wgetenv_s
+    _waccess
