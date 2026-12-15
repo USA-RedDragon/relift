@@ -336,6 +336,16 @@ static const uint8_t image_id[] = {{"#
     if x64 {
         writeln!(
             h,
+            "/* Guest PC of a declared callback; never a host pointer. */\nuint64_t {n}_guest_gate(const char *name);"
+        )?;
+        writeln!(
+            c,
+            "PUBLIC uint64_t {n}_guest_gate(const char *name) {{ return name ? gate_address(NULL, name) : 0; }}"
+        )?;
+    }
+    if x64 {
+        writeln!(
+            h,
             "/* Guest memory the host fills for pointer arguments: zeroed, 16-byte aligned,\n * valid through free or close. guest_ptr maps a range of it or of the image\n * (read-only sections stay read-only), NULL elsewhere. */\nint {n}_guest_alloc({n}_instance *, uint64_t size, uint64_t *guest);\nvoid *{n}_guest_ptr({n}_instance *, uint64_t guest, uint64_t size);\nint {n}_guest_free({n}_instance *, uint64_t guest);"
         )?;
     }

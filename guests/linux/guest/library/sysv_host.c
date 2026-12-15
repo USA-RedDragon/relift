@@ -30,6 +30,10 @@ int main(void)
 #else
     assert(out == blend(1,2,3,4,5,6,7,8) + blend(59,67,71,73,79,83,97,101));
 #endif
-    assert(count == 2 && !sysv_close(instance));
+    assert(!sysv_guest_gate(NULL) && !sysv_guest_gate("unknown"));
+    word via = 0, pc = sysv_guest_gate("blend");
+    assert(pc && !sysv_call_indirect(instance, pc, &via));
+    assert(via == blend(1,2,3,4,5,6,7,8));
+    assert(count == 3 && !sysv_close(instance));
     printf("SysV: constructor and eight-argument dependency result %llu\n", (unsigned long long)out);
 }
