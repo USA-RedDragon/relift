@@ -19,10 +19,13 @@ __attribute__((destructor)) static void finish(void)
     __cxa_finalize(&dso);
 }
 static __thread uint64_t total = 7;
+static __thread volatile unsigned char tail[131073];
 extern void optional_hook(void) __attribute__((weak));
 
 uint64_t measure(uint64_t value)
 {
+    if (tail[131072] != (unsigned char)(total - 7))
+        return 0;
     if (value > 1) {
         uint64_t *a = malloc(sizeof *a);
         if (!a)
@@ -38,5 +41,6 @@ uint64_t measure(uint64_t value)
     if (optional_hook)
         optional_hook();
     total += strlen(value ? "sample" : "abc");
+    tail[131072] = (unsigned char)(total - 7);
     return total;
 }

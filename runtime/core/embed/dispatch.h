@@ -13,7 +13,8 @@ int embed_access(rl_ctx *c, uint64_t a, size_t size, int write, size_t align)
     struct rl_thread *t = c->thread;
     if (!(a & (align - 1))) {
 #ifdef EMBED_SYSV
-        if (contains(t->tp + SPACE - 4, t->tp + SPACE, a, size))
+        uint64_t tls_end = t->tp + TLS_STRIDE_FOR(t->tls_size);
+        if (contains(tls_end - 4, tls_end, a, size))
             return 1;
 #endif
         if (contains(t->stack, t->stack + STACK, a, size) || contains(t->scratch, t->scratch + t->length, a, size) ||

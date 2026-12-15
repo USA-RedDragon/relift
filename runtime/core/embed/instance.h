@@ -11,6 +11,8 @@
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 enum { SUCCESS, ARGUMENT, IMPORT, MEMORY, GUEST, BUSY, RESOURCE };
 enum { SPACE = 65536, STACK = 262144, GATE_BASE = 4096 };
+#define TLS_STRIDE_FOR(n) (((n) + 16 + SPACE - 1) & ~(uint64_t)(SPACE - 1))
+#define TLS_STRIDE TLS_STRIDE_FOR(sizeof tls_template - 1)
 #ifndef EMBED_FRAME
 typedef int (*embed_callback)(void *, uint64_t, uint64_t *);
 #else
