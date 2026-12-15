@@ -48,6 +48,10 @@
 #define VK_MAX_TENSOR_CREATE_INFO_ROLLING_BACKING_WRAP_COUNT_ARM 4
 #define VK_EXT_MUTABLE_DESCRIPTOR_TYPE_EXTENSION_NAME "VK_EXT_mutable_descriptor_type"
 #define VK_EXT_MUTABLE_DESCRIPTOR_TYPE_SPEC_VERSION 1
+#define VK_NVX_BINARY_IMPORT_EXTENSION_NAME "VK_NVX_binary_import"
+#define VK_NVX_BINARY_IMPORT_SPEC_VERSION 2
+#define VK_NVX_IMAGE_VIEW_HANDLE_EXTENSION_NAME "VK_NVX_image_view_handle"
+#define VK_NVX_IMAGE_VIEW_HANDLE_SPEC_VERSION 4
 
 typedef uint32_t VkBool32;
 typedef uint64_t VkDeviceAddress;
@@ -64,6 +68,8 @@ VKG_NON_DISPATCHABLE(VkBuffer);
 VKG_NON_DISPATCHABLE(VkBufferView);
 typedef struct VkCommandBuffer_T *VkCommandBuffer;
 VKG_NON_DISPATCHABLE(VkCommandPool);
+VKG_NON_DISPATCHABLE(VkCuFunctionNVX);
+VKG_NON_DISPATCHABLE(VkCuModuleNVX);
 VKG_NON_DISPATCHABLE(VkDescriptorPool);
 VKG_NON_DISPATCHABLE(VkDescriptorSet);
 VKG_NON_DISPATCHABLE(VkDescriptorSetLayout);
@@ -886,6 +892,8 @@ typedef enum VkObjectType {
     VK_OBJECT_TYPE_BUFFER_VIEW = 13,
     VK_OBJECT_TYPE_COMMAND_BUFFER = 6,
     VK_OBJECT_TYPE_COMMAND_POOL = 25,
+    VK_OBJECT_TYPE_CU_FUNCTION_NVX = 1000029001,
+    VK_OBJECT_TYPE_CU_MODULE_NVX = 1000029000,
     VK_OBJECT_TYPE_DESCRIPTOR_POOL = 22,
     VK_OBJECT_TYPE_DESCRIPTOR_SET = 23,
     VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT = 20,
@@ -1277,6 +1285,10 @@ typedef enum VkStructureType {
     VK_STRUCTURE_TYPE_COPY_DESCRIPTOR_SET = 36,
     VK_STRUCTURE_TYPE_COPY_IMAGE_INFO_2 = 1000337001,
     VK_STRUCTURE_TYPE_COPY_IMAGE_TO_BUFFER_INFO_2 = 1000337003,
+    VK_STRUCTURE_TYPE_CU_FUNCTION_CREATE_INFO_NVX = 1000029001,
+    VK_STRUCTURE_TYPE_CU_LAUNCH_INFO_NVX = 1000029002,
+    VK_STRUCTURE_TYPE_CU_MODULE_CREATE_INFO_NVX = 1000029000,
+    VK_STRUCTURE_TYPE_CU_MODULE_TEXTURING_MODE_CREATE_INFO_NVX = 1000029004,
     VK_STRUCTURE_TYPE_DEPENDENCY_INFO = 1000314003,
     VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO = 33,
     VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_INLINE_UNIFORM_BLOCK_CREATE_INFO = 1000138003,
@@ -1328,7 +1340,9 @@ typedef enum VkStructureType {
     VK_STRUCTURE_TYPE_IMAGE_RESOLVE_2 = 1000337010,
     VK_STRUCTURE_TYPE_IMAGE_SPARSE_MEMORY_REQUIREMENTS_INFO_2 = 1000146002,
     VK_STRUCTURE_TYPE_IMAGE_STENCIL_USAGE_CREATE_INFO = 1000246000,
+    VK_STRUCTURE_TYPE_IMAGE_VIEW_ADDRESS_PROPERTIES_NVX = 1000030001,
     VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO = 15,
+    VK_STRUCTURE_TYPE_IMAGE_VIEW_HANDLE_INFO_NVX = 1000030000,
     VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO = 1000117002,
     VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO = 1,
     VK_STRUCTURE_TYPE_LOADER_DEVICE_CREATE_INFO = 48,
@@ -1657,6 +1671,10 @@ typedef struct VkCopyBufferToImageInfo2 VkCopyBufferToImageInfo2;
 typedef struct VkCopyDescriptorSet VkCopyDescriptorSet;
 typedef struct VkCopyImageInfo2 VkCopyImageInfo2;
 typedef struct VkCopyImageToBufferInfo2 VkCopyImageToBufferInfo2;
+typedef struct VkCuFunctionCreateInfoNVX VkCuFunctionCreateInfoNVX;
+typedef struct VkCuLaunchInfoNVX VkCuLaunchInfoNVX;
+typedef struct VkCuModuleCreateInfoNVX VkCuModuleCreateInfoNVX;
+typedef struct VkCuModuleTexturingModeCreateInfoNVX VkCuModuleTexturingModeCreateInfoNVX;
 typedef struct VkDependencyInfo VkDependencyInfo;
 typedef struct VkDescriptorBufferInfo VkDescriptorBufferInfo;
 typedef struct VkDescriptorImageInfo VkDescriptorImageInfo;
@@ -1728,7 +1746,9 @@ typedef struct VkImageStencilUsageCreateInfo VkImageStencilUsageCreateInfo;
 typedef struct VkImageSubresource VkImageSubresource;
 typedef struct VkImageSubresourceLayers VkImageSubresourceLayers;
 typedef struct VkImageSubresourceRange VkImageSubresourceRange;
+typedef struct VkImageViewAddressPropertiesNVX VkImageViewAddressPropertiesNVX;
 typedef struct VkImageViewCreateInfo VkImageViewCreateInfo;
+typedef struct VkImageViewHandleInfoNVX VkImageViewHandleInfoNVX;
 typedef struct VkImageViewUsageCreateInfo VkImageViewUsageCreateInfo;
 typedef struct VkInputAttachmentAspectReference VkInputAttachmentAspectReference;
 typedef struct VkInstanceCreateInfo VkInstanceCreateInfo;
@@ -2350,6 +2370,43 @@ struct VkCopyImageToBufferInfo2 {
     const VkBufferImageCopy2* pRegions;
 };
 
+struct VkCuFunctionCreateInfoNVX {
+    VkStructureType sType;
+    const void* pNext;
+    VkCuModuleNVX module;
+    const char* pName;
+};
+
+struct VkCuLaunchInfoNVX {
+    VkStructureType sType;
+    const void* pNext;
+    VkCuFunctionNVX function;
+    uint32_t gridDimX;
+    uint32_t gridDimY;
+    uint32_t gridDimZ;
+    uint32_t blockDimX;
+    uint32_t blockDimY;
+    uint32_t blockDimZ;
+    uint32_t sharedMemBytes;
+    size_t paramCount;
+    const void* const * pParams;
+    size_t extraCount;
+    const void* const * pExtras;
+};
+
+struct VkCuModuleCreateInfoNVX {
+    VkStructureType sType;
+    const void* pNext;
+    size_t dataSize;
+    const void* pData;
+};
+
+struct VkCuModuleTexturingModeCreateInfoNVX {
+    VkStructureType sType;
+    const void* pNext;
+    VkBool32 use64bitTexturing;
+};
+
 struct VkDependencyInfo {
     VkStructureType sType;
     const void* pNext;
@@ -2892,6 +2949,13 @@ struct VkImageSubresource {
     uint32_t arrayLayer;
 };
 
+struct VkImageViewAddressPropertiesNVX {
+    VkStructureType sType;
+    void* pNext;
+    VkDeviceAddress deviceAddress;
+    VkDeviceSize size;
+};
+
 struct VkImageViewCreateInfo {
     VkStructureType sType;
     const void* pNext;
@@ -2901,6 +2965,14 @@ struct VkImageViewCreateInfo {
     VkFormat format;
     VkComponentMapping components;
     VkImageSubresourceRange subresourceRange;
+};
+
+struct VkImageViewHandleInfoNVX {
+    VkStructureType sType;
+    const void* pNext;
+    VkImageView imageView;
+    VkDescriptorType descriptorType;
+    VkSampler sampler;
 };
 
 struct VkImageViewUsageCreateInfo {
@@ -4896,6 +4968,35 @@ _Static_assert(offsetof(VkCopyImageToBufferInfo2, srcImageLayout) == 24, "VkCopy
 _Static_assert(offsetof(VkCopyImageToBufferInfo2, dstBuffer) == 32, "VkCopyImageToBufferInfo2.dstBuffer guest offset");
 _Static_assert(offsetof(VkCopyImageToBufferInfo2, regionCount) == 40, "VkCopyImageToBufferInfo2.regionCount guest offset");
 _Static_assert(offsetof(VkCopyImageToBufferInfo2, pRegions) == 48, "VkCopyImageToBufferInfo2.pRegions guest offset");
+_Static_assert(sizeof(VkCuFunctionCreateInfoNVX) == 32 && _Alignof(VkCuFunctionCreateInfoNVX) == 8, "VkCuFunctionCreateInfoNVX guest layout");
+_Static_assert(offsetof(VkCuFunctionCreateInfoNVX, sType) == 0, "VkCuFunctionCreateInfoNVX.sType guest offset");
+_Static_assert(offsetof(VkCuFunctionCreateInfoNVX, pNext) == 8, "VkCuFunctionCreateInfoNVX.pNext guest offset");
+_Static_assert(offsetof(VkCuFunctionCreateInfoNVX, module) == 16, "VkCuFunctionCreateInfoNVX.module guest offset");
+_Static_assert(offsetof(VkCuFunctionCreateInfoNVX, pName) == 24, "VkCuFunctionCreateInfoNVX.pName guest offset");
+_Static_assert(sizeof(VkCuLaunchInfoNVX) == 88 && _Alignof(VkCuLaunchInfoNVX) == 8, "VkCuLaunchInfoNVX guest layout");
+_Static_assert(offsetof(VkCuLaunchInfoNVX, sType) == 0, "VkCuLaunchInfoNVX.sType guest offset");
+_Static_assert(offsetof(VkCuLaunchInfoNVX, pNext) == 8, "VkCuLaunchInfoNVX.pNext guest offset");
+_Static_assert(offsetof(VkCuLaunchInfoNVX, function) == 16, "VkCuLaunchInfoNVX.function guest offset");
+_Static_assert(offsetof(VkCuLaunchInfoNVX, gridDimX) == 24, "VkCuLaunchInfoNVX.gridDimX guest offset");
+_Static_assert(offsetof(VkCuLaunchInfoNVX, gridDimY) == 28, "VkCuLaunchInfoNVX.gridDimY guest offset");
+_Static_assert(offsetof(VkCuLaunchInfoNVX, gridDimZ) == 32, "VkCuLaunchInfoNVX.gridDimZ guest offset");
+_Static_assert(offsetof(VkCuLaunchInfoNVX, blockDimX) == 36, "VkCuLaunchInfoNVX.blockDimX guest offset");
+_Static_assert(offsetof(VkCuLaunchInfoNVX, blockDimY) == 40, "VkCuLaunchInfoNVX.blockDimY guest offset");
+_Static_assert(offsetof(VkCuLaunchInfoNVX, blockDimZ) == 44, "VkCuLaunchInfoNVX.blockDimZ guest offset");
+_Static_assert(offsetof(VkCuLaunchInfoNVX, sharedMemBytes) == 48, "VkCuLaunchInfoNVX.sharedMemBytes guest offset");
+_Static_assert(offsetof(VkCuLaunchInfoNVX, paramCount) == 56, "VkCuLaunchInfoNVX.paramCount guest offset");
+_Static_assert(offsetof(VkCuLaunchInfoNVX, pParams) == 64, "VkCuLaunchInfoNVX.pParams guest offset");
+_Static_assert(offsetof(VkCuLaunchInfoNVX, extraCount) == 72, "VkCuLaunchInfoNVX.extraCount guest offset");
+_Static_assert(offsetof(VkCuLaunchInfoNVX, pExtras) == 80, "VkCuLaunchInfoNVX.pExtras guest offset");
+_Static_assert(sizeof(VkCuModuleCreateInfoNVX) == 32 && _Alignof(VkCuModuleCreateInfoNVX) == 8, "VkCuModuleCreateInfoNVX guest layout");
+_Static_assert(offsetof(VkCuModuleCreateInfoNVX, sType) == 0, "VkCuModuleCreateInfoNVX.sType guest offset");
+_Static_assert(offsetof(VkCuModuleCreateInfoNVX, pNext) == 8, "VkCuModuleCreateInfoNVX.pNext guest offset");
+_Static_assert(offsetof(VkCuModuleCreateInfoNVX, dataSize) == 16, "VkCuModuleCreateInfoNVX.dataSize guest offset");
+_Static_assert(offsetof(VkCuModuleCreateInfoNVX, pData) == 24, "VkCuModuleCreateInfoNVX.pData guest offset");
+_Static_assert(sizeof(VkCuModuleTexturingModeCreateInfoNVX) == 24 && _Alignof(VkCuModuleTexturingModeCreateInfoNVX) == 8, "VkCuModuleTexturingModeCreateInfoNVX guest layout");
+_Static_assert(offsetof(VkCuModuleTexturingModeCreateInfoNVX, sType) == 0, "VkCuModuleTexturingModeCreateInfoNVX.sType guest offset");
+_Static_assert(offsetof(VkCuModuleTexturingModeCreateInfoNVX, pNext) == 8, "VkCuModuleTexturingModeCreateInfoNVX.pNext guest offset");
+_Static_assert(offsetof(VkCuModuleTexturingModeCreateInfoNVX, use64bitTexturing) == 16, "VkCuModuleTexturingModeCreateInfoNVX.use64bitTexturing guest offset");
 _Static_assert(sizeof(VkDependencyInfo) == 64 && _Alignof(VkDependencyInfo) == 8, "VkDependencyInfo guest layout");
 _Static_assert(offsetof(VkDependencyInfo, sType) == 0, "VkDependencyInfo.sType guest offset");
 _Static_assert(offsetof(VkDependencyInfo, pNext) == 8, "VkDependencyInfo.pNext guest offset");
@@ -5314,6 +5415,11 @@ _Static_assert(offsetof(VkImageSubresourceRange, baseMipLevel) == 4, "VkImageSub
 _Static_assert(offsetof(VkImageSubresourceRange, levelCount) == 8, "VkImageSubresourceRange.levelCount guest offset");
 _Static_assert(offsetof(VkImageSubresourceRange, baseArrayLayer) == 12, "VkImageSubresourceRange.baseArrayLayer guest offset");
 _Static_assert(offsetof(VkImageSubresourceRange, layerCount) == 16, "VkImageSubresourceRange.layerCount guest offset");
+_Static_assert(sizeof(VkImageViewAddressPropertiesNVX) == 32 && _Alignof(VkImageViewAddressPropertiesNVX) == 8, "VkImageViewAddressPropertiesNVX guest layout");
+_Static_assert(offsetof(VkImageViewAddressPropertiesNVX, sType) == 0, "VkImageViewAddressPropertiesNVX.sType guest offset");
+_Static_assert(offsetof(VkImageViewAddressPropertiesNVX, pNext) == 8, "VkImageViewAddressPropertiesNVX.pNext guest offset");
+_Static_assert(offsetof(VkImageViewAddressPropertiesNVX, deviceAddress) == 16, "VkImageViewAddressPropertiesNVX.deviceAddress guest offset");
+_Static_assert(offsetof(VkImageViewAddressPropertiesNVX, size) == 24, "VkImageViewAddressPropertiesNVX.size guest offset");
 _Static_assert(sizeof(VkImageViewCreateInfo) == 80 && _Alignof(VkImageViewCreateInfo) == 8, "VkImageViewCreateInfo guest layout");
 _Static_assert(offsetof(VkImageViewCreateInfo, sType) == 0, "VkImageViewCreateInfo.sType guest offset");
 _Static_assert(offsetof(VkImageViewCreateInfo, pNext) == 8, "VkImageViewCreateInfo.pNext guest offset");
@@ -5323,6 +5429,12 @@ _Static_assert(offsetof(VkImageViewCreateInfo, viewType) == 32, "VkImageViewCrea
 _Static_assert(offsetof(VkImageViewCreateInfo, format) == 36, "VkImageViewCreateInfo.format guest offset");
 _Static_assert(offsetof(VkImageViewCreateInfo, components) == 40, "VkImageViewCreateInfo.components guest offset");
 _Static_assert(offsetof(VkImageViewCreateInfo, subresourceRange) == 56, "VkImageViewCreateInfo.subresourceRange guest offset");
+_Static_assert(sizeof(VkImageViewHandleInfoNVX) == 40 && _Alignof(VkImageViewHandleInfoNVX) == 8, "VkImageViewHandleInfoNVX guest layout");
+_Static_assert(offsetof(VkImageViewHandleInfoNVX, sType) == 0, "VkImageViewHandleInfoNVX.sType guest offset");
+_Static_assert(offsetof(VkImageViewHandleInfoNVX, pNext) == 8, "VkImageViewHandleInfoNVX.pNext guest offset");
+_Static_assert(offsetof(VkImageViewHandleInfoNVX, imageView) == 16, "VkImageViewHandleInfoNVX.imageView guest offset");
+_Static_assert(offsetof(VkImageViewHandleInfoNVX, descriptorType) == 24, "VkImageViewHandleInfoNVX.descriptorType guest offset");
+_Static_assert(offsetof(VkImageViewHandleInfoNVX, sampler) == 32, "VkImageViewHandleInfoNVX.sampler guest offset");
 _Static_assert(sizeof(VkImageViewUsageCreateInfo) == 24 && _Alignof(VkImageViewUsageCreateInfo) == 8, "VkImageViewUsageCreateInfo guest layout");
 _Static_assert(offsetof(VkImageViewUsageCreateInfo, sType) == 0, "VkImageViewUsageCreateInfo.sType guest offset");
 _Static_assert(offsetof(VkImageViewUsageCreateInfo, pNext) == 8, "VkImageViewUsageCreateInfo.pNext guest offset");
@@ -6735,6 +6847,7 @@ typedef void (VKAPI_PTR *PFN_vkCmdCopyImage2)(VkCommandBuffer commandBuffer, con
 typedef void (VKAPI_PTR *PFN_vkCmdCopyImageToBuffer)(VkCommandBuffer commandBuffer, VkImage srcImage, VkImageLayout srcImageLayout, VkBuffer dstBuffer, uint32_t regionCount, const VkBufferImageCopy* pRegions);
 typedef void (VKAPI_PTR *PFN_vkCmdCopyImageToBuffer2)(VkCommandBuffer commandBuffer, const VkCopyImageToBufferInfo2* pCopyImageToBufferInfo);
 typedef void (VKAPI_PTR *PFN_vkCmdCopyQueryPoolResults)(VkCommandBuffer commandBuffer, VkQueryPool queryPool, uint32_t firstQuery, uint32_t queryCount, VkBuffer dstBuffer, VkDeviceSize dstOffset, VkDeviceSize stride, VkQueryResultFlags flags);
+typedef void (VKAPI_PTR *PFN_vkCmdCuLaunchKernelNVX)(VkCommandBuffer commandBuffer, const VkCuLaunchInfoNVX* pLaunchInfo);
 typedef void (VKAPI_PTR *PFN_vkCmdDispatch)(VkCommandBuffer commandBuffer, uint32_t groupCountX, uint32_t groupCountY, uint32_t groupCountZ);
 typedef void (VKAPI_PTR *PFN_vkCmdDispatchBase)(VkCommandBuffer commandBuffer, uint32_t baseGroupX, uint32_t baseGroupY, uint32_t baseGroupZ, uint32_t groupCountX, uint32_t groupCountY, uint32_t groupCountZ);
 typedef void (VKAPI_PTR *PFN_vkCmdDispatchIndirect)(VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset);
@@ -6795,6 +6908,8 @@ typedef VkResult (VKAPI_PTR *PFN_vkCreateBuffer)(VkDevice device, const VkBuffer
 typedef VkResult (VKAPI_PTR *PFN_vkCreateBufferView)(VkDevice device, const VkBufferViewCreateInfo* pCreateInfo, const VkAllocationCallbacks* pAllocator, VkBufferView* pView);
 typedef VkResult (VKAPI_PTR *PFN_vkCreateCommandPool)(VkDevice device, const VkCommandPoolCreateInfo* pCreateInfo, const VkAllocationCallbacks* pAllocator, VkCommandPool* pCommandPool);
 typedef VkResult (VKAPI_PTR *PFN_vkCreateComputePipelines)(VkDevice device, VkPipelineCache pipelineCache, uint32_t createInfoCount, const VkComputePipelineCreateInfo* pCreateInfos, const VkAllocationCallbacks* pAllocator, VkPipeline* pPipelines);
+typedef VkResult (VKAPI_PTR *PFN_vkCreateCuFunctionNVX)(VkDevice device, const VkCuFunctionCreateInfoNVX* pCreateInfo, const VkAllocationCallbacks* pAllocator, VkCuFunctionNVX* pFunction);
+typedef VkResult (VKAPI_PTR *PFN_vkCreateCuModuleNVX)(VkDevice device, const VkCuModuleCreateInfoNVX* pCreateInfo, const VkAllocationCallbacks* pAllocator, VkCuModuleNVX* pModule);
 typedef VkResult (VKAPI_PTR *PFN_vkCreateDescriptorPool)(VkDevice device, const VkDescriptorPoolCreateInfo* pCreateInfo, const VkAllocationCallbacks* pAllocator, VkDescriptorPool* pDescriptorPool);
 typedef VkResult (VKAPI_PTR *PFN_vkCreateDescriptorSetLayout)(VkDevice device, const VkDescriptorSetLayoutCreateInfo* pCreateInfo, const VkAllocationCallbacks* pAllocator, VkDescriptorSetLayout* pSetLayout);
 typedef VkResult (VKAPI_PTR *PFN_vkCreateDescriptorUpdateTemplate)(VkDevice device, const VkDescriptorUpdateTemplateCreateInfo* pCreateInfo, const VkAllocationCallbacks* pAllocator, VkDescriptorUpdateTemplate* pDescriptorUpdateTemplate);
@@ -6819,6 +6934,8 @@ typedef VkResult (VKAPI_PTR *PFN_vkCreateShaderModule)(VkDevice device, const Vk
 typedef void (VKAPI_PTR *PFN_vkDestroyBuffer)(VkDevice device, VkBuffer buffer, const VkAllocationCallbacks* pAllocator);
 typedef void (VKAPI_PTR *PFN_vkDestroyBufferView)(VkDevice device, VkBufferView bufferView, const VkAllocationCallbacks* pAllocator);
 typedef void (VKAPI_PTR *PFN_vkDestroyCommandPool)(VkDevice device, VkCommandPool commandPool, const VkAllocationCallbacks* pAllocator);
+typedef void (VKAPI_PTR *PFN_vkDestroyCuFunctionNVX)(VkDevice device, VkCuFunctionNVX function, const VkAllocationCallbacks* pAllocator);
+typedef void (VKAPI_PTR *PFN_vkDestroyCuModuleNVX)(VkDevice device, VkCuModuleNVX module, const VkAllocationCallbacks* pAllocator);
 typedef void (VKAPI_PTR *PFN_vkDestroyDescriptorPool)(VkDevice device, VkDescriptorPool descriptorPool, const VkAllocationCallbacks* pAllocator);
 typedef void (VKAPI_PTR *PFN_vkDestroyDescriptorSetLayout)(VkDevice device, VkDescriptorSetLayout descriptorSetLayout, const VkAllocationCallbacks* pAllocator);
 typedef void (VKAPI_PTR *PFN_vkDestroyDescriptorUpdateTemplate)(VkDevice device, VkDescriptorUpdateTemplate descriptorUpdateTemplate, const VkAllocationCallbacks* pAllocator);
@@ -6858,6 +6975,7 @@ typedef void (VKAPI_PTR *PFN_vkGetBufferMemoryRequirements2)(VkDevice device, co
 typedef uint64_t (VKAPI_PTR *PFN_vkGetBufferOpaqueCaptureAddress)(VkDevice device, const VkBufferDeviceAddressInfo* pInfo);
 typedef void (VKAPI_PTR *PFN_vkGetDescriptorSetLayoutSupport)(VkDevice device, const VkDescriptorSetLayoutCreateInfo* pCreateInfo, VkDescriptorSetLayoutSupport* pSupport);
 typedef void (VKAPI_PTR *PFN_vkGetDeviceBufferMemoryRequirements)(VkDevice device, const VkDeviceBufferMemoryRequirements* pInfo, VkMemoryRequirements2* pMemoryRequirements);
+typedef uint64_t (VKAPI_PTR *PFN_vkGetDeviceCombinedImageSamplerIndexNVX)(VkDevice device, uint64_t imageViewIndex, uint64_t samplerIndex);
 typedef void (VKAPI_PTR *PFN_vkGetDeviceGroupPeerMemoryFeatures)(VkDevice device, uint32_t heapIndex, uint32_t localDeviceIndex, uint32_t remoteDeviceIndex, VkPeerMemoryFeatureFlags* pPeerMemoryFeatures);
 typedef void (VKAPI_PTR *PFN_vkGetDeviceImageMemoryRequirements)(VkDevice device, const VkDeviceImageMemoryRequirements* pInfo, VkMemoryRequirements2* pMemoryRequirements);
 typedef void (VKAPI_PTR *PFN_vkGetDeviceImageSparseMemoryRequirements)(VkDevice device, const VkDeviceImageMemoryRequirements* pInfo, uint32_t* pSparseMemoryRequirementCount, VkSparseImageMemoryRequirements2* pSparseMemoryRequirements);
@@ -6873,6 +6991,9 @@ typedef void (VKAPI_PTR *PFN_vkGetImageMemoryRequirements2)(VkDevice device, con
 typedef void (VKAPI_PTR *PFN_vkGetImageSparseMemoryRequirements)(VkDevice device, VkImage image, uint32_t* pSparseMemoryRequirementCount, VkSparseImageMemoryRequirements* pSparseMemoryRequirements);
 typedef void (VKAPI_PTR *PFN_vkGetImageSparseMemoryRequirements2)(VkDevice device, const VkImageSparseMemoryRequirementsInfo2* pInfo, uint32_t* pSparseMemoryRequirementCount, VkSparseImageMemoryRequirements2* pSparseMemoryRequirements);
 typedef void (VKAPI_PTR *PFN_vkGetImageSubresourceLayout)(VkDevice device, VkImage image, const VkImageSubresource* pSubresource, VkSubresourceLayout* pLayout);
+typedef VkResult (VKAPI_PTR *PFN_vkGetImageViewAddressNVX)(VkDevice device, VkImageView imageView, VkImageViewAddressPropertiesNVX* pProperties);
+typedef uint64_t (VKAPI_PTR *PFN_vkGetImageViewHandle64NVX)(VkDevice device, const VkImageViewHandleInfoNVX* pInfo);
+typedef uint32_t (VKAPI_PTR *PFN_vkGetImageViewHandleNVX)(VkDevice device, const VkImageViewHandleInfoNVX* pInfo);
 typedef PFN_vkVoidFunction (VKAPI_PTR *PFN_vkGetInstanceProcAddr)(VkInstance instance, const char* pName);
 typedef void (VKAPI_PTR *PFN_vkGetPhysicalDeviceExternalBufferProperties)(VkPhysicalDevice physicalDevice, const VkPhysicalDeviceExternalBufferInfo* pExternalBufferInfo, VkExternalBufferProperties* pExternalBufferProperties);
 typedef void (VKAPI_PTR *PFN_vkGetPhysicalDeviceExternalFenceProperties)(VkPhysicalDevice physicalDevice, const VkPhysicalDeviceExternalFenceInfo* pExternalFenceInfo, VkExternalFenceProperties* pExternalFenceProperties);

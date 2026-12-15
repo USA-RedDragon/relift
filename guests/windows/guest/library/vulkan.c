@@ -88,6 +88,15 @@ __declspec(dllexport) word setup(word device)
 __declspec(dllexport) word record(word cb, word buffer, word n, word mul, word add)
 {
     VkCommandBuffer cmd = (VkCommandBuffer)cb;
+    PFN_vkCmdCuLaunchKernelNVX launch = (PFN_vkCmdCuLaunchKernelNVX)vkGetDeviceProcAddr(dev, "vkCmdCuLaunchKernelNVX");
+    if (!launch)
+        return 777;
+    uint32_t arg = 0xabcde;
+    size_t bytes = sizeof arg;
+    const void *extras[] = {(void *)1, &arg, (void *)2, &bytes, 0};
+    VkCuLaunchInfoNVX info = {VK_STRUCTURE_TYPE_CU_LAUNCH_INFO_NVX, 0, (VkCuFunctionNVX)123,
+                              1, 1, 1, 1, 1, 1, 0, 0, 0, 1, extras};
+    launch(cmd, &info);
     VkDescriptorBufferInfo bi = {(VkBuffer)buffer, 0, VK_WHOLE_SIZE};
     VkWriteDescriptorSet w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, 0, set, 0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, &bi, 0};
     vkUpdateDescriptorSets_(dev, 1, &w, 0, 0);

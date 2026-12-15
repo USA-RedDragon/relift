@@ -28,8 +28,20 @@ static VKAPI_ATTR VkResult VKAPI_CALL layout_probe(VkDevice d, const VkDescripto
     base.pNext = NULL;
     return vkCreateDescriptorSetLayout(d, &base, alloc, out);
 }
+static int launches;
+static VKAPI_ATTR void VKAPI_CALL launch_probe(VkCommandBuffer cb, const VkCuLaunchInfoNVX *info)
+{
+    assert(cb && info->function == (VkCuFunctionNVX)(uintptr_t)123);
+    assert(!info->paramCount && !info->pParams && info->extraCount == 1);
+    const void *const *p = info->pExtras;
+    assert((uintptr_t)p[0] == 1 && (uintptr_t)p[2] == 2 && !p[4]);
+    assert(*(const size_t *)p[3] == 4 && *(const uint32_t *)p[1] == 0xabcde);
+    launches++;
+}
 static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL probe_proc(VkDevice d, const char *name)
 {
+    if (!strcmp(name, "vkCmdCuLaunchKernelNVX"))
+        return (PFN_vkVoidFunction)launch_probe;
     if (!strcmp(name, "vkCreateDescriptorSetLayout"))
         return (PFN_vkVoidFunction)layout_probe;
     return vkGetDeviceProcAddr(d, name);
@@ -185,6 +197,11 @@ int main(void)
     }
     uint64_t gdpa = vkprobe_vk_proc(a, "vkGetDeviceProcAddr");
     assert(gdpa && !vkprobe_vk_proc(a, "vkNotACommand"));
+    const char *nvx[] = {"vkCreateCuModuleNVX", "vkCreateCuFunctionNVX", "vkDestroyCuModuleNVX",
+                         "vkDestroyCuFunctionNVX", "vkCmdCuLaunchKernelNVX", "vkGetImageViewHandleNVX",
+                         "vkGetImageViewAddressNVX"};
+    for (size_t i = 0; i < sizeof nvx / sizeof nvx[0]; ++i)
+        assert(vkprobe_vk_proc(a, nvx[i]));
     assert(!vkprobe_call_via(a, gdpa, (uint64_t)(uintptr_t)dev, &r) && r == 1);
     native_pipeline();
     uint32_t want_[N], got[N];
@@ -195,6 +212,7 @@ int main(void)
     for (unsigned i = 0; i < N; ++i)
         assert(want_[i] == i * 3 + 7 + (i & 1));
     assert(!memcmp(want_, got, sizeof got));
+    assert(launches == 1);
     probe = a;
     assert(!vkprobe_call_staging(a, type, N, &r));
     if (r) {
