@@ -12,6 +12,7 @@
 #include "t.h"
 #include "tc.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #define RET 0x7000000ull
@@ -124,7 +125,8 @@ TEST(nvn_shadow_a_state_object_rebound_with_changed_bytes_changes_the_pipeline_k
 
 TEST(nvn_shadow_a_state_object_rebound_with_the_same_bytes_keeps_its_stamp_and_calls_no_getter)
 {
-    nvn_draw_shadow_force(1);
+    unsetenv("RELIFT_NVN_SHADOW_STATE");
+    nvn_draw_shadow_force(-1);
     BOOT(c, heap, cb);
     uint64_t poly = heap + 0x2000, ds = heap + 0x2100;
     t_mem()[poly] = 1;

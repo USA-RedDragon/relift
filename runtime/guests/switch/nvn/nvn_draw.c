@@ -1194,7 +1194,7 @@ static int blend_factor(uint32_t f)
 }
 
 /**
- * @brief RELIFT_NVN_SHADOW_STATE (render rebuild S1): a state getter's answer is kept with the stamp of the state
+ * @brief RELIFT_NVN_SHADOW_STATE (on by default; 0 disables): a state getter's answer is kept with the stamp of the state
  * object's bytes it was read from (gpustate.h), and a draw whose bound object still has that stamp takes the kept
  * answer instead of calling the driver's getter. Exact: the binds copy the objects' bytes from the command set, which
  * nvnCommandBuffer* recording copied from the game's object (nvn_cmd.c snap_rules), and the getters read only those
@@ -1204,7 +1204,7 @@ static int blend_factor(uint32_t f)
 static int shadow_on = -1;
 static int8_t shadow_is_ab = -1;
 
-static int shadow_mode(void) { return nvn_flag("RELIFT_NVN_SHADOW_STATE", &shadow_on, &shadow_is_ab); }
+static int shadow_mode(void) { return nvn_flag_on("RELIFT_NVN_SHADOW_STATE", &shadow_on, &shadow_is_ab); }
 
 void nvn_draw_shadow_force(int mode)
 {
