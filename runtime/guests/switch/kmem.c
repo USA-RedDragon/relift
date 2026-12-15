@@ -642,6 +642,24 @@ rl_result hos_map_physical_memory(uint64_t addr, uint64_t size)
     if (rc)
         return rc;
     hos_lock();
+    /* Already backed pages cost nothing. Check all holes before filling any,
+     * so a failed reservation leaves the original mappings intact. */
+    uint64_t used = hos_used_memory();
+    uint64_t available = used < hos.cfg.total_memory ? hos.cfg.total_memory - used : 0;
+    if (size > available) {
+        for (uint64_t at = addr; at < addr + size;) {
+            rl_vm_block b = rl_vm_query(&hos.vm, at);
+            uint64_t end = b.addr + b.size < addr + size ? b.addr + b.size : addr + size;
+            if (state_of(&b) == MS_FREE) {
+                if (end - at > available) {
+                    hos_unlock();
+                    return KR_RES_LIMIT_EXCEEDED;
+                }
+                available -= end - at;
+            }
+            at = end;
+        }
+    }
     for (uint64_t at = addr; rc == KR_SUCCESS && at < addr + size;) {
         rl_vm_block b = rl_vm_query(&hos.vm, at);
         uint64_t end = b.addr + b.size < addr + size ? b.addr + b.size : addr + size;
