@@ -308,11 +308,11 @@ impl Ctx<'_> {
 }
 
 /// Sets up a draw of `prim` with configuration `c` and the unpacked
-/// vertices `raw` ([`VERTEX_FLOATS`] floats each).
+/// vertices `raw` ([`crate::vertex::RAW_FLOATS`] floats each).
 pub fn setup(st: &State, c: &Config, prim: Primitive, raw: &[f32]) -> Result<Setup, Unsupported> {
     xf::check(c)?;
     let vs: Vec<Vert> = raw
-        .as_chunks::<VERTEX_FLOATS>()
+        .as_chunks::<{ crate::vertex::RAW_FLOATS }>()
         .0
         .iter()
         .map(|r| xf::transform(st, c, r))

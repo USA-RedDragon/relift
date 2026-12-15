@@ -57,7 +57,7 @@ impl Channel {
     }
 }
 
-/// A texture coordinate generator (XF 0x1040 + n), regular kind only.
+/// A texture coordinate generator (XF 0x1040 + n).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TexGen {
     /// The kind: 0 regular, 1 emboss, 2 and 3 the colour of channel 0
@@ -73,9 +73,11 @@ pub struct TexGen {
     pub stq: bool,
     /// The input is (A, B, C, 1) rather than (A, B, 1, 1).
     pub abc1: bool,
-    /// The source row: 0 position, 1 normal, 5 to 12 texture coordinates
-    /// 0 to 7.
+    /// Regular source row: 0 position, 1 normal, 3/4 binormal/tangent,
+    /// 5 to 12 texture coordinates. For emboss, the prior texgen instead.
     pub source: u8,
+    /// Light selected for emboss (zero for other kinds).
+    pub emboss_light: u8,
 }
 
 /// An indirect lookup (RAS1_IREF and RAS1_SS0/1), before the TEV stages.
@@ -302,9 +304,17 @@ impl Config {
         for t in 0..ntex {
             let v = st.xf(0x1040 + t as u16);
             let kind = (v >> 4 & 7) as u8;
-            if kind == 1 {
-                return Err(Unsupported(format!("texgen {t} is an emboss map")));
-            }
+            let source = if kind == 1 {
+                let prior = (v >> 12 & 7) as u8;
+                if usize::from(prior) >= t {
+                    return Err(Unsupported(format!(
+                        "emboss texgen {t} needs an earlier texgen, got {prior}"
+                    )));
+                }
+                prior
+            } else {
+                (v >> 7 & 0x1F) as u8
+            };
             if kind > 3 {
                 return Err(Unsupported(format!("texgen {t} of kind {kind}")));
             }
@@ -316,7 +326,8 @@ impl Config {
                 normalize: dual && d >> 8 & 1 != 0,
                 stq: v >> 1 & 1 != 0,
                 abc1: v >> 2 & 1 != 0,
-                source: (v >> 7 & 0x1F) as u8,
+                source,
+                emboss_light: if kind == 1 { (v >> 15 & 7) as u8 } else { 0 },
             });
         }
         let mut stages = Vec::new();

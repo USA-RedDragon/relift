@@ -1,6 +1,6 @@
 //! Vertex unpacking: a draw's vertices, in the formats the CP's vertex
 //! descriptor (VCD) and attribute table (VAT) give, direct in the stream or
-//! read through indexed arrays in guest memory, as [`VERTEX_FLOATS`] floats
+//! read through indexed arrays in guest memory, as [`RAW_FLOATS`] floats
 //! each at [`LOC_OFFSETS`]; and quads, strips and fans as triangle lists.
 //!
 //! Formats from YAGCD and libogc's `gx.h` (zlib), facts only:
@@ -15,12 +15,18 @@
 //! - Array n's base is CP 0xA0 + n and its stride CP 0xB0 + n: position 0,
 //!   normal 1, colours 2 and 3, texture coordinates 4 to 11.
 //!
-//! [`VERTEX_FLOATS`]: crate::shader::VERTEX_FLOATS
 //! [`LOC_OFFSETS`]: crate::shader::LOC_OFFSETS
 
-use crate::shader::{LOC_OFFSETS, VERTEX_FLOATS};
+use crate::shader::LOC_OFFSETS;
 use crate::state::{CP_ARRAY_BASE, CP_ARRAY_STRIDE};
 use crate::{CP_VAT_A, CP_VAT_B, CP_VAT_C, CP_VCD_HI, CP_VCD_LO, Primitive};
+
+/// CPU-only attributes follow the position matrix index. The rasterizer
+/// takes separate setup vertices, not these XF inputs.
+pub(crate) const BINORMAL: usize = LOC_OFFSETS[12] as usize + 1;
+pub(crate) const TANGENT: usize = BINORMAL + 3;
+/// Floats per unpacked XF input vertex.
+pub const RAW_FLOATS: usize = TANGENT + 3;
 
 /// What a draw's expanded vertices make.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -218,7 +224,7 @@ fn color(b: &[u8], fmt: u32) -> [f32; 4] {
 /// Unpacks a draw's vertices: `data` as the stream sent them (`count`
 /// vertices of format `vat`), indexed attributes read through `mem`
 /// (a physical address and a length to bytes). Returns
-/// [`VERTEX_FLOATS`] floats per vertex, absent attributes zero.
+/// [`RAW_FLOATS`] floats per vertex, absent attributes zero.
 pub fn unpack(
     cp: &[u32; 256],
     vat: u8,
@@ -228,13 +234,8 @@ pub fn unpack(
 ) -> Vec<f32> {
     let f = Format::of(cp, vat);
     let size = f.size();
-    let mut out = vec![0f32; count * VERTEX_FLOATS];
-    for (v, o) in out
-        .as_chunks_mut::<VERTEX_FLOATS>()
-        .0
-        .iter_mut()
-        .enumerate()
-    {
+    let mut out = vec![0f32; count * RAW_FLOATS];
+    for (v, o) in out.as_chunks_mut::<RAW_FLOATS>().0.iter_mut().enumerate() {
         let Some(src) = data.get(v * size..(v + 1) * size) else {
             break;
         };
@@ -246,29 +247,34 @@ pub fn unpack(
         at += f.texmtx.count_ones() as usize;
         // The bytes of attribute `x` (array `arr`): inline, or the array
         // element its index names.
-        let mut fetch = |x: &Attr, arr: u8, bytes: usize, at: &mut usize| -> Vec<u8> {
-            match x.desc {
-                1 => {
-                    let b = src[*at..*at + bytes].to_vec();
-                    *at += bytes;
-                    b
+        let mut fetch =
+            |x: &Attr, arr: u8, offset: usize, bytes: usize, at: &mut usize| -> Vec<u8> {
+                match x.desc {
+                    1 => {
+                        let b = src[*at..*at + bytes].to_vec();
+                        *at += bytes;
+                        b
+                    }
+                    d => {
+                        let i = if d == 2 {
+                            u32::from(src[*at])
+                        } else {
+                            u32::from(u16::from_be_bytes([src[*at], src[*at + 1]]))
+                        };
+                        *at += if d == 2 { 1 } else { 2 };
+                        let base = cp[usize::from(CP_ARRAY_BASE + arr)];
+                        let stride = cp[usize::from(CP_ARRAY_STRIDE + arr)];
+                        mem(
+                            base.wrapping_add(i.wrapping_mul(stride))
+                                .wrapping_add(offset as u32),
+                            bytes,
+                        )
+                    }
                 }
-                d => {
-                    let i = if d == 2 {
-                        u32::from(src[*at])
-                    } else {
-                        u32::from(u16::from_be_bytes([src[*at], src[*at + 1]]))
-                    };
-                    *at += if d == 2 { 1 } else { 2 };
-                    let base = cp[usize::from(CP_ARRAY_BASE + arr)];
-                    let stride = cp[usize::from(CP_ARRAY_STRIDE + arr)];
-                    mem(base.wrapping_add(i.wrapping_mul(stride)), bytes)
-                }
-            }
-        };
+            };
         let cb = |x: &Attr| x.comps as usize * COMP_BYTES[x.fmt as usize & 7];
         if f.pos.desc != 0 {
-            let b = fetch(&f.pos, 0, cb(&f.pos), &mut at);
+            let b = fetch(&f.pos, 0, 0, cb(&f.pos), &mut at);
             let w = COMP_BYTES[f.pos.fmt as usize & 7];
             for k in 0..f.pos.comps as usize {
                 o[k] = comp(&b[k * w..], f.pos.fmt, f.pos.scale);
@@ -276,29 +282,36 @@ pub fn unpack(
         }
         if f.nrm.desc != 0 {
             let w = COMP_BYTES[f.nrm.fmt as usize & 7];
-            // The normal only; the binormal and tangent are read past.
-            let b = if f.nrm_idx3 {
-                let first = fetch(&f.nrm, 1, 3 * w, &mut at);
-                fetch(&f.nrm, 1, 3 * w, &mut at);
-                fetch(&f.nrm, 1, 3 * w, &mut at);
-                first
-            } else {
-                fetch(&f.nrm, 1, cb(&f.nrm), &mut at)
+            let slots = [LOC_OFFSETS[1] as usize, BINORMAL, TANGENT];
+            let decode = |dst: &mut [f32], b: &[u8]| {
+                for (out, component) in dst.iter_mut().zip(b.chunks_exact(w)) {
+                    *out = comp(component, f.nrm.fmt, f.nrm.scale);
+                }
             };
-            for k in 0..3 {
-                o[LOC_OFFSETS[1] as usize + k] = comp(&b[k * w..], f.nrm.fmt, f.nrm.scale);
+            if f.nrm_idx3 && f.nrm.desc >= 2 {
+                // NBT3 selects a record per vector, not the first vector
+                // in each record (VertexLoader_Normal.cpp:73-96).
+                for (i, off) in slots.into_iter().enumerate() {
+                    let b = fetch(&f.nrm, 1, i * 3 * w, 3 * w, &mut at);
+                    decode(&mut o[off..off + 3], &b);
+                }
+            } else {
+                let b = fetch(&f.nrm, 1, 0, cb(&f.nrm), &mut at);
+                for (off, v) in slots.into_iter().zip(b.chunks_exact(3 * w)) {
+                    decode(&mut o[off..off + 3], v);
+                }
             }
         }
         for (c, x) in f.col.iter().enumerate() {
             if x.desc != 0 {
-                let b = fetch(x, 2 + c as u8, COLOR_BYTES[x.fmt as usize & 7], &mut at);
+                let b = fetch(x, 2 + c as u8, 0, COLOR_BYTES[x.fmt as usize & 7], &mut at);
                 let off = LOC_OFFSETS[2 + c] as usize;
                 o[off..off + 4].copy_from_slice(&color(&b, x.fmt));
             }
         }
         for (t, x) in f.tex.iter().enumerate() {
             if x.desc != 0 {
-                let b = fetch(x, 4 + t as u8, cb(x), &mut at);
+                let b = fetch(x, 4 + t as u8, 0, cb(x), &mut at);
                 let w = COMP_BYTES[x.fmt as usize & 7];
                 let off = LOC_OFFSETS[4 + t] as usize;
                 for k in 0..x.comps as usize {
@@ -346,13 +359,13 @@ pub fn expand(prim: Primitive, count: usize) -> (Topology, Vec<u32>) {
     }
 }
 
-/// `verts` (whole vertices of [`VERTEX_FLOATS`] floats) in the order
+/// `verts` (whole vertices of [`RAW_FLOATS`] floats) in the order
 /// `order` gives.
 pub fn gather(verts: &[f32], order: &[u32]) -> Vec<f32> {
-    let mut out = Vec::with_capacity(order.len() * VERTEX_FLOATS);
+    let mut out = Vec::with_capacity(order.len() * RAW_FLOATS);
     for &i in order {
-        let s = i as usize * VERTEX_FLOATS;
-        out.extend_from_slice(&verts[s..s + VERTEX_FLOATS]);
+        let s = i as usize * RAW_FLOATS;
+        out.extend_from_slice(&verts[s..s + RAW_FLOATS]);
     }
     out
 }
@@ -503,8 +516,8 @@ mod tests {
             6,
             "a partial triangle is dropped"
         );
-        let v: Vec<f32> = (0..2 * VERTEX_FLOATS).map(|x| x as f32).collect();
+        let v: Vec<f32> = (0..2 * RAW_FLOATS).map(|x| x as f32).collect();
         let g = gather(&v, &[1, 0]);
-        assert_eq!((g[0], g[VERTEX_FLOATS]), (VERTEX_FLOATS as f32, 0.0));
+        assert_eq!((g[0], g[RAW_FLOATS]), (RAW_FLOATS as f32, 0.0));
     }
 }

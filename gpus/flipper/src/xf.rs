@@ -24,6 +24,7 @@
 use crate::config::{Channel, Config, Unsupported};
 use crate::shader::LOC_OFFSETS;
 use crate::state::State;
+use crate::vertex::{BINORMAL, TANGENT};
 
 /// One transformed vertex.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -112,7 +113,10 @@ pub fn check(c: &Config) -> Result<(), Unsupported> {
         }
     }
     for (t, tg) in c.texgens.iter().enumerate() {
-        if tg.kind < 2 {
+        if tg.kind == 1 {
+            continue;
+        }
+        if tg.kind == 0 {
             match tg.source {
                 0 | 3 | 4 => {}
                 1 if has_normal => {}
@@ -251,7 +255,7 @@ fn channel(
     out
 }
 
-/// Transforms the vertex `raw` ([`crate::shader::VERTEX_FLOATS`] floats
+/// Transforms the vertex `raw` ([`crate::vertex::RAW_FLOATS`] floats
 /// from `vertex::unpack`) of a draw of configuration `c` (checked with
 /// [`check`]).
 pub fn transform(st: &State, c: &Config, raw: &[f32]) -> Vert {
@@ -281,10 +285,14 @@ pub fn transform(st: &State, c: &Config, raw: &[f32]) -> Vert {
         ]
     };
     let has_normal = vcd >> 11 & 3 != 0;
-    let raw_normal = [raw[at(1)], raw[at(1) + 1], raw[at(1) + 2]];
-    let normal = if has_normal {
+    let vector = |off: usize| [raw[off], raw[off + 1], raw[off + 2]];
+    let raw_normal = vector(at(1));
+    let transform_vector = |v: V3| {
         let nb = 0x400 + 3 * (idx & 31);
-        normalized([0, 1, 2].map(|r| row(st, nb, 3, r, &raw_normal)))
+        [0, 1, 2].map(|r| row(st, nb, 3, r, &v))
+    };
+    let normal = if has_normal {
+        normalized(transform_vector(raw_normal))
     } else {
         [0.0; 3]
     };
@@ -303,7 +311,18 @@ pub fn transform(st: &State, c: &Config, raw: &[f32]) -> Vert {
     }
     let mut tex = [[0f32; 3]; 8];
     for (t, tg) in c.texgens.iter().enumerate() {
-        let mut o = if tg.kind >= 2 {
+        tex[t] = if tg.kind == 1 {
+            // Only the lighting normal is normalized. The normal matrix
+            // scale sets the emboss strength (TransformUnit.cpp:104-110).
+            let light = 0x60A + 16 * u16::from(tg.emboss_light);
+            let dir = normalized(sub([0, 1, 2].map(|i| xf_f(st, light + i)), mv));
+            let [s, t, q] = tex[usize::from(tg.source)];
+            [
+                s + dot(dir, transform_vector(vector(BINORMAL))),
+                t + dot(dir, transform_vector(vector(TANGENT))),
+                q,
+            ]
+        } else if tg.kind >= 2 {
             let col = color[usize::from(tg.kind - 2)];
             [f32::from(col[0]) / 255.0, f32::from(col[1]) / 255.0, 1.0]
         } else {
@@ -314,7 +333,8 @@ pub fn transform(st: &State, c: &Config, raw: &[f32]) -> Vert {
                     let o = at(4 + usize::from(s - 5));
                     [raw[o], raw[o + 1], 1.0]
                 }
-                // Binormal and tangent rows: not unpacked, zeros.
+                3 => vector(BINORMAL),
+                4 => vector(TANGENT),
                 _ => [0.0; 3],
             }
             .map(|x| if x.is_nan() { 1.0 } else { x });
@@ -343,10 +363,12 @@ pub fn transform(st: &State, c: &Config, raw: &[f32]) -> Vert {
             }
             o
         };
+    }
+    // Emboss reads the prior STQ before either generator's texel scale.
+    for (t, o) in tex.iter_mut().take(c.texgens.len()).enumerate() {
         let scale = |r: usize| ((st.bp[r] & 0xFFFF) + 1) as f32;
         o[0] *= scale(0x30 + 2 * t);
         o[1] *= scale(0x31 + 2 * t);
-        tex[t] = o;
     }
     Vert { proj, color, tex }
 }
@@ -354,7 +376,7 @@ pub fn transform(st: &State, c: &Config, raw: &[f32]) -> Vert {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shader::VERTEX_FLOATS;
+    use crate::vertex::RAW_FLOATS;
 
     fn config(ch: Channel) -> Config {
         let unlit = Channel {
@@ -415,7 +437,7 @@ mod tests {
         };
         let c = config(ch);
         check(&c).expect("a normal is present");
-        let mut raw = [0f32; VERTEX_FLOATS];
+        let mut raw = [0f32; RAW_FLOATS];
         raw[3..6].copy_from_slice(&[0.0, 0.0, 1.0]);
         let v = transform(&state(), &c, &raw);
         assert_eq!(v.color[0], [200, 193, 116, 255]);
@@ -434,10 +456,10 @@ mod tests {
         };
         let mut c = config(ch);
         c.vcd[0] &= !(3 << 13);
-        let v = transform(&state(), &c, &[0.5; VERTEX_FLOATS]);
+        let v = transform(&state(), &c, &[0.5; RAW_FLOATS]);
         assert_eq!(v.color[0], [255; 4]);
         c.vcd[0] |= 1 << 13;
-        let v = transform(&state(), &c, &[0.5; VERTEX_FLOATS]);
+        let v = transform(&state(), &c, &[0.5; RAW_FLOATS]);
         assert_eq!(v.color[0][..3], [128; 3]);
         let lit = Channel {
             lit: true,
