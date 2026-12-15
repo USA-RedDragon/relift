@@ -412,22 +412,26 @@ static void map_done(WGPUMapAsyncStatus status, WGPUStringView message, void *us
     *(int *)user = status == WGPUMapAsyncStatus_Success;
 }
 
-int rlw_gpu_read_pixel(rlw_realm *r, rlw_val device, rlw_val texture, uint8_t pixel[4])
+static int read_rgba(rlw_realm *r, rlw_val device, rlw_val texture, uint8_t *pixel,
+                     size_t capacity, uint32_t width, uint32_t height)
 {
     resource *d = get(r,device,DEVICE), *t = get(r,texture,TEXTURE);
     if (!d || !t || !(wgpuTextureGetUsage(t->h.texture) & WGPUTextureUsage_CopySrc))
         return 0;
     WGPUBufferDescriptor desc = WGPU_BUFFER_DESCRIPTOR_INIT;
-    desc.size = 256;
+    if (!pixel || !width || !height || width > (UINT32_MAX - 255) / 4 || (uint64_t)width * height * 4 > capacity)
+        return 0;
+    uint32_t stride = (width * 4 + 255) & ~255u;
+    desc.size = (uint64_t)stride * height;
     desc.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
     WGPUBuffer buffer = wgpuDeviceCreateBuffer(d->h.device,&desc);
     WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(d->h.device,NULL);
     WGPUTexelCopyBufferInfo dst = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
     dst.buffer = buffer;
-    dst.layout.bytesPerRow = 256;
+    dst.layout.bytesPerRow = stride;
     WGPUTexelCopyTextureInfo src = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
     src.texture = t->h.texture;
-    WGPUExtent3D extent = {1,1,1};
+    WGPUExtent3D extent = {width,height,1};
     wgpuCommandEncoderCopyTextureToBuffer(encoder,&src,&dst,&extent);
     WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(encoder,NULL);
     WGPUQueue queue = wgpuDeviceGetQueue(d->h.device);
@@ -437,10 +441,12 @@ int rlw_gpu_read_pixel(rlw_realm *r, rlw_val device, rlw_val texture, uint8_t pi
     cb.callback = map_done;
     cb.userdata1 = &ok;
     cb.mode = WGPUCallbackMode_AllowSpontaneous;
-    wgpuBufferMapAsync(buffer,WGPUMapMode_Read,0,4,cb);
+    wgpuBufferMapAsync(buffer,WGPUMapMode_Read,0,desc.size,cb);
     wgpuDevicePoll(d->h.device,1,NULL);
     if (ok) {
-        memcpy(pixel,wgpuBufferGetConstMappedRange(buffer,0,4),4);
+        const uint8_t *src_bytes = wgpuBufferGetConstMappedRange(buffer, 0, desc.size);
+        for (uint32_t i = 0; i < height; i++)
+            memcpy(pixel + (size_t)i * width * 4, src_bytes + (size_t)i * stride, width * 4);
         wgpuBufferUnmap(buffer);
     }
     wgpuQueueRelease(queue);
@@ -448,6 +454,82 @@ int rlw_gpu_read_pixel(rlw_realm *r, rlw_val device, rlw_val texture, uint8_t pi
     wgpuCommandEncoderRelease(encoder);
     wgpuBufferRelease(buffer);
     return ok;
+}
+
+int rlw_gpu_read_pixel(rlw_realm *r, rlw_val device, rlw_val texture, uint8_t pixel[4])
+{
+    return read_rgba(r, device, texture, pixel, 4, 1, 1);
+}
+
+int rlw_gpu_present(rlw_realm *r, rlw_val context, uint8_t *rgba, size_t capacity)
+{
+    rlw_val device = rlw_get(r, context, "\001device");
+    rlw_val texture = rlw_get(r, context, "\001frame");
+    resource *t = get(r, texture, TEXTURE);
+    int ok = t && read_rgba(r, device, texture, rgba, capacity,
+                            wgpuTextureGetWidth(t->h.texture), wgpuTextureGetHeight(t->h.texture));
+    if (ok)
+        rlw_set(r, context, "\001frame", RLW_UNDEFINED);
+    rlw_release(r, texture);
+    rlw_release(r, device);
+    return ok;
+}
+
+static rlw_val canvas_format(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data; (void)self; (void)a; (void)n;
+    return rlw_string(r, "rgba8unorm", 10);
+}
+
+static rlw_val configure(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data;
+    rlw_val device = n ? rlw_get(r, a[0], "device") : RLW_UNDEFINED;
+    if (n && (!get(r, device, DEVICE) || !equals(r, a[0], "format", "rgba8unorm"))) {
+        rlw_release(r, device);
+        return RLW_UNDEFINED;
+    }
+    rlw_set(r, self, "\001frame", RLW_UNDEFINED);
+    rlw_set(r, self, "\001device", device);
+    rlw_set(r, self, "\001usage", n ? rlw_number(r, number(r, a[0], "usage", 16)) : RLW_UNDEFINED);
+    return RLW_UNDEFINED;
+}
+
+static rlw_val acquire(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data; (void)a; (void)n;
+    rlw_val texture = rlw_get(r, self, "\001frame");
+    if (texture != RLW_UNDEFINED)
+        return texture;
+    rlw_val device = rlw_get(r, self, "\001device");
+    if (device == RLW_UNDEFINED)
+        return RLW_UNDEFINED;
+    double usage = number(r, self, "\001usage", 16);
+    if (integer(usage, 31) && usage > 0) {
+        rlw_val desc = rlw_object(r);
+        rlw_set(r, desc, "size", rlw_retain(r, self));
+        rlw_set(r, desc, "format", canvas_format(r, NULL, self, NULL, 0));
+        rlw_set(r, desc, "usage", rlw_number(r, (unsigned)usage | WGPUTextureUsage_CopySrc));
+        texture = create_texture(r, NULL, device, &desc, 1);
+        rlw_set(r, self, "\001frame", rlw_retain(r, texture));
+        rlw_release(r, desc);
+    }
+    rlw_release(r, device);
+    return texture;
+}
+
+static rlw_val context_new(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data;
+    if (!get(r, self, INSTANCE) || !n || !rlw_instanceof(r, a[0], "HTMLCanvasElement"))
+        return RLW_UNDEFINED;
+    rlw_val context = rlw_instance(r, "GPUCanvasContext");
+    rlw_set(r, context, "width", rlw_get(r, a[0], "width"));
+    rlw_set(r, context, "height", rlw_get(r, a[0], "height"));
+    rlw_set(r, context, "configure", rlw_function(r, configure, NULL));
+    rlw_set(r, context, "unconfigure", rlw_function(r, configure, NULL));
+    rlw_set(r, context, "getCurrentTexture", rlw_function(r, acquire, NULL));
+    return context;
 }
 
 static void device_done(WGPURequestDeviceStatus status, WGPUDevice device, WGPUStringView msg, void *user, void *unused)
@@ -534,5 +616,7 @@ rlw_val rlw_gpu_new(rlw_realm *r)
         return RLW_UNDEFINED;
     rlw_val gpu = wrap(r,"GPU",(resource){.type=INSTANCE,.h.instance=instance});
     bind(r,gpu,"wgpuInstanceRequestAdapter",request_adapter);
+    rlw_set(r, gpu, "getPreferredCanvasFormat", rlw_function(r, canvas_format, NULL));
+    rlw_set(r, gpu, "\001canvas", rlw_function(r, context_new, NULL));
     return gpu;
 }

@@ -284,9 +284,33 @@ static rlw_val focus(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, u
     return RLW_UNDEFINED;
 }
 
+static rlw_val get_context(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
+{
+    const char *kind = n ? rlw_str(r, args[0], NULL) : NULL;
+    if (!kind || strcmp(kind, "webgpu"))
+        return RLW_NULL;
+    rlw_val context = rlw_get(r, self, "\001context");
+    if (context != RLW_UNDEFINED)
+        return context;
+    rlw_window *w = data;
+    rlw_val nav = rlw_get(r, w->global, "navigator");
+    rlw_val gpu = rlw_get(r, nav, "gpu");
+    rlw_val create = rlw_get(r, gpu, "\001canvas");
+    context = rlw_call(r, create, gpu, &self, 1);
+    rlw_release(r, create);
+    rlw_release(r, gpu);
+    rlw_release(r, nav);
+    if (context == RLW_UNDEFINED)
+        return RLW_NULL;
+    rlw_set(r, self, "\001context", rlw_retain(r, context));
+    return context;
+}
+
 static void element(rlw_window *w, rlw_val obj)
 {
     rlw_realm *r = w->r;
+    if (rlw_instanceof(r, obj, "HTMLCanvasElement"))
+        rlw_set(r, obj, "getContext", rlw_function(r, get_context, w));
     rlw_val style = rlw_instance(r,"CSSStyleDeclaration"), fields = rlw_object(r);
     rlw_set(r,fields,"box-sizing",text(r,"content-box"));
     rlw_set(r,fields,"display",text(r,"block"));

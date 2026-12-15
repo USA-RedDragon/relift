@@ -91,6 +91,10 @@ int main(void)
     rlw_val tag = rlw_string(r,"canvas",6);
     rlw_val detached = call(r,doc,"createElement",&tag,1);
     assert(rlw_instanceof(r,detached,"HTMLCanvasElement") && detached!=canvas);
+    rlw_val api = rlw_string(r,"webgpu",6);
+    assert(call(r,canvas,"getContext",&api,1)==RLW_NULL);
+    assert(call(r,detached,"getContext",&api,1)==RLW_NULL);
+    rlw_release(r,api);
     rlw_val dw = rlw_get(r,detached,"width");
     assert(rlw_num(r,dw)==300);
     rlw_release(r,dw); rlw_release(r,detached); rlw_release(r,tag);
