@@ -389,6 +389,24 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
         "rlw_memory(c,mem)".into()
     } else if expr == "new Int32Array(arg0)" && ty.params == [ValType::ExternRef] {
         "rlw_buffer_view(c,mem,c->fp[0],4,'i')".into()
+    } else if expr == "Array.isArray(arg0)" && ty.params == [ValType::ExternRef] {
+        "rlw_bool(rlw_kind(r,c->fp[0]) == RLW_K_ARRAY)".into()
+    } else if expr == "Array.from(arg0)" && ty.params == [ValType::ExternRef] {
+        code.push_str("if (rlw_kind(r,c->fp[0]) != RLW_K_ARRAY) return rlw_unsupported(c,mem,host->active_import);\n    rlw_val copy = rlw_array(r);\n    for (uint32_t j = 0; j < rlw_length(r,c->fp[0]); j++) rlw_push(r,copy,rlw_index(r,c->fp[0],j));\n    ");
+        "copy".into()
+    } else if let Some(items) = expr
+        .strip_prefix("Array.of(")
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        code.push_str("rlw_val array = rlw_array(r);\n    ");
+        for item in items.split(", ") {
+            let i = index(item, ty)?;
+            if ty.params[i] != ValType::ExternRef {
+                return None;
+            }
+            let _ = write!(code, "rlw_push(r,array,rlw_retain(r,c->fp[{i}]));\n    ");
+        }
+        "array".into()
     } else if expr == "new Array()" {
         "rlw_array(r)".into()
     } else if expr == "arg0[arg1 >>> 0]" {
