@@ -237,6 +237,8 @@ const ACTIONS: [Action; 3] = [
     ("Runtime", QueueEvent::Runtime),
 ];
 
+mod components_view;
+pub use settings_view::default_components_root;
 mod queue_view;
 mod resources_view;
 mod settings_view;
@@ -257,6 +259,8 @@ pub struct Launcher {
     /// The Queue screen is showing (the header's Queue button opens it).
     queue_open: bool,
     queue_view: queue_view::QueueView,
+    /// Downloads, installed components and version pins (the Activity tabs).
+    pub components: crate::manager::Manager,
 }
 
 impl Default for Launcher {
@@ -273,6 +277,7 @@ impl Default for Launcher {
             action: 0,
             queue_open: false,
             queue_view: Default::default(),
+            components: Default::default(),
         }
     }
 }
@@ -294,6 +299,10 @@ impl Launcher {
             })
         {
             self.source = Some(Default::default());
+        }
+        self.components.tick();
+        if self.components.queue().unfinished() > 0 {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
         let mut entries: Vec<Entry> = Vec::new();
         if self.source.is_none() {
@@ -345,7 +354,7 @@ impl Launcher {
                 at(left + if narrow { 20. } else { 31. }),
                 if narrow { 26. } else { 32. },
             );
-            let building = self.source.is_some();
+            let building = self.source.is_some() || self.queue_open;
             if !building || !narrow {
                 p.text(
                     at(left + if narrow { 37. } else { 56. }),
@@ -357,7 +366,7 @@ impl Launcher {
             }
             if self.queue_open {
                 let back = egui::Rect::from_center_size(
-                    at(left + if narrow { 78. } else { 130. }),
+                    at(left + if narrow { 62. } else { 130. }),
                     egui::vec2(84., 40.),
                 );
                 p.text(
@@ -375,7 +384,11 @@ impl Launcher {
                     return;
                 }
                 let body = egui::Rect::from_min_max(egui::pos2(left, line + 1.), viewport.max);
-                match self.queue_view.show(ui, body, queue) {
+                let games: Vec<String> = lib.entries().into_iter().map(|e| e.title).collect();
+                match self
+                    .queue_view
+                    .show(ui, body, queue, &mut self.components, &games)
+                {
                     Some(queue_view::Outcome::NewBuild) => {
                         self.queue_open = false;
                         self.source = Some(Default::default());
@@ -494,6 +507,7 @@ impl Launcher {
             if button(ui, qr, "Queue") {
                 queue.send(QueueEvent::OpenQueue);
                 self.queue_open = true;
+                self.queue_view.open_tab(components_view::Tab::Queue);
                 return;
             }
             if let Some(source) = &mut self.source {

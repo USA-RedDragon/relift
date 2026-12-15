@@ -350,6 +350,15 @@ impl SettingsView {
 /// data dir's `relift/library` (`$XDG_DATA_HOME` or `~/.local/share` on
 /// Linux, `~/Library/Application Support` on macOS, `%APPDATA%` on Windows).
 pub fn default_library_root() -> Option<std::path::PathBuf> {
+    data_dir().map(|d| d.join("library"))
+}
+
+/// Where downloaded components are kept: the data dir's `relift/components`.
+pub fn default_components_root() -> Option<std::path::PathBuf> {
+    data_dir().map(|d| d.join("components"))
+}
+
+fn data_dir() -> Option<std::path::PathBuf> {
     let env = |k: &str| {
         std::env::var_os(k)
             .filter(|v| !v.is_empty())
@@ -362,7 +371,7 @@ pub fn default_library_root() -> Option<std::path::PathBuf> {
     } else {
         env("XDG_DATA_HOME").or_else(|| Some(env("HOME")?.join(".local/share")))?
     };
-    Some(data.join("relift").join("library"))
+    Some(data.join("relift"))
 }
 
 /// Why Continue could not open step 2.

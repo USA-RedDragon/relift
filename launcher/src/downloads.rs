@@ -477,8 +477,10 @@ pub fn bytes(n: u64) -> String {
     let x = n as f64;
     if x >= 1000. * MB {
         format!("{:.1} GB", x / (1000. * MB))
-    } else if x >= MB {
+    } else if x >= 10. * MB {
         format!("{:.0} MB", x / MB)
+    } else if x >= MB {
+        format!("{:.1} MB", x / MB)
     } else if n >= 1000 {
         format!("{:.0} kB", x / 1000.)
     } else {
@@ -894,6 +896,7 @@ mod tests {
         assert_eq!(bytes(512), "512 bytes");
         assert_eq!(bytes(38_000), "38 kB");
         assert_eq!(bytes(18_000_000), "18 MB");
+        assert_eq!(bytes(1_500_000), "1.5 MB");
         assert_eq!(bytes(1_400_000_000), "1.4 GB");
     }
 
