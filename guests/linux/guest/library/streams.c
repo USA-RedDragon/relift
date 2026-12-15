@@ -18,6 +18,8 @@ static int visit(struct dl_phdr_info *info, size_t size, void *opaque)
 
 uint64_t choose(uint64_t which)
 {
+    if (which == 9)
+        return (uintptr_t)&choose;
     if (which == 8) {
         Dl_info info = {0};
         if (!dladdr(__builtin_return_address(0), &info))

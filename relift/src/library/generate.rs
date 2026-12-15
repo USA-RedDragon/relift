@@ -381,6 +381,21 @@ static const uint8_t image_id[] = {{"#
             "PUBLIC uint64_t {n}_guest_gate(const char *name) {{ return name ? gate_address(NULL, name) : 0; }}"
         )?;
     }
+    if x64 && !win {
+        writeln!(
+            h,
+            "/* Call a lifted integer callback or method by guest PC. */\nint {n}_guest_call({n}_instance *instance, uint64_t pc, const uint64_t *args, size_t count, uint64_t *out);"
+        )?;
+        writeln!(
+            c,
+            r#"PUBLIC int {n}_guest_call({n}_instance *instance, uint64_t pc, const uint64_t *args, size_t count, uint64_t *out) {{
+    if (pc < ELF_BASE || count > 12 || (!args && count)) return ARGUMENT;
+    uint64_t words[12] = {{0}};
+    if (count) memcpy(words, args, count * sizeof *args);
+    return invoke(instance, pc, words, NULL, 0, out);
+}}"#
+        )?;
+    }
     if x64 {
         writeln!(
             h,

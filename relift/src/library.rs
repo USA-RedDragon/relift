@@ -406,6 +406,9 @@ fn build(
     if x64 {
         public.extend(["alloc", "ptr", "free", "gate"].map(|s| format!("{ns}_guest_{s}")));
     }
+    if x64 && !win {
+        public.push(format!("{ns}_guest_call"));
+    }
     public.extend(api.exports.keys().map(|s| format!("{ns}_call_{s}")));
     put(work.join("symbols"), public.join("\n") + "\n")?;
     put(
