@@ -357,6 +357,9 @@ use navigation::{Register, Role};
 mod addons_view;
 mod preferences;
 mod updates;
+#[cfg(target_os = "linux")]
+pub(crate) use upgrade_view::update_receipt;
+mod upgrade_view;
 pub use settings_view::default_components_root;
 mod queue_view;
 mod resources_view;
@@ -364,6 +367,9 @@ mod settings_view;
 mod source_view;
 
 pub struct Launcher {
+    upgrade: crate::upgrade::Updates,
+    check_updates: bool,
+    update_from_start: bool,
     pub dark: bool,
     updates: updates::Updates,
     source: Option<source_view::SourceView>,
@@ -391,6 +397,9 @@ pub struct Launcher {
 impl Default for Launcher {
     fn default() -> Self {
         Self {
+            upgrade: crate::upgrade::Updates::new(std::path::PathBuf::new(), None),
+            check_updates: false,
+            update_from_start: false,
             dark: false,
             updates: Default::default(),
             source: None,
@@ -453,6 +462,7 @@ impl Launcher {
             }
         }
         self.components.tick();
+        self.check_releases(ctx, queue.pending() > 0 || queue.playing());
         if self.components.checking() || self.components.queue().unfinished() > 0 {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
@@ -568,7 +578,21 @@ impl Launcher {
                 {
                     if self.queue_open {
                         self.queue_open = false;
-                    } else if !self.addons.back() {
+                    } else if self.upgrade.open {
+                        self.upgrade.open = false;
+                        if std::mem::take(&mut self.update_from_start) {
+                            self.preferences_open = false;
+                            return;
+                        }
+                    } else if self.addons.back() {
+                        if !self.addons.open {
+                            if let Some(id) =
+                                ctx.data(|d| d.get_temp::<egui::Id>(egui::Id::new("addon-tile")))
+                            {
+                                navigation::restore(ctx, id);
+                            }
+                        }
+                    } else {
                         self.preferences_open = false;
                         return;
                     }
@@ -664,6 +688,16 @@ impl Launcher {
                 (right - 246., right - 169., right - 64.5)
             };
             gear(&p, at(settings));
+            if self.upgrade.offer.is_some()
+                && matches!(
+                    self.upgrade.state,
+                    crate::upgrade::Phase::Offer
+                        | crate::upgrade::Phase::Failed
+                        | crate::upgrade::Phase::Ready
+                )
+            {
+                p.circle_filled(at(settings) + egui::vec2(12., -12.), 4.5, tone_accent());
+            }
             if button(
                 ui,
                 egui::Rect::from_center_size(at(settings), Vec2::splat(44.)),

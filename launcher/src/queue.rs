@@ -28,6 +28,9 @@ pub trait QueueSink {
     fn register_output(&mut self, _path: &std::path::Path) -> Option<(String, Option<String>)> {
         None
     }
+    fn playing(&self) -> bool {
+        false
+    }
     fn pending(&self) -> usize {
         0
     }

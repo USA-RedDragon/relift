@@ -208,7 +208,15 @@ fn library_activity_and_preferences() {
         w.check("previous", "Get components");
         w.pad.family = Family::Nintendo;
         w.press(Start);
-        w.check("preferences", "Upscalers and add-ons");
+        w.check("preferences", "Updates");
+        w.press(East);
+        w.check("updates", "Check now");
+        w.press(DPadDown);
+        w.check("automatic", "Check automatically");
+        w.press(South);
+        w.check("return to settings", "Updates");
+        w.press(DPadDown);
+        w.check("extras", "Upscalers and add-ons");
         w.press(East);
         w.check("addons", "Choose folder");
         assert!(!w.text(Rect::EVERYTHING).contains("XeSS"));
@@ -328,7 +336,7 @@ fn keyboard_alone_reaches_the_same_stops() {
         w.key(egui::Key::Escape);
         w.check("library-return", "Project 1");
         w.key(egui::Key::F2);
-        w.check("preferences", "Upscalers and add-ons");
+        w.check("preferences", "Updates");
     }
 }
 

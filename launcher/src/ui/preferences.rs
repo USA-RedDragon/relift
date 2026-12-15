@@ -9,6 +9,10 @@ fn tile(ui: &mut Ui, phone: bool, label: &str, description: &str) -> bool {
         vec2(ui.available_width(), if phone { 52. } else { 63. }),
         egui::Sense::click(),
     );
+    if label == "Upscalers and add-ons" {
+        ui.ctx()
+            .data_mut(|d| d.insert_temp(egui::Id::new("addon-tile"), response.id));
+    }
     let p = ui.painter();
     p.rect_stroke(
         rect,
@@ -146,12 +150,27 @@ impl Launcher {
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 8.;
                     ui.add_space(15.);
+                    if self.upgrade.open {
+                        self.release_settings(ui, phone);
+                        return;
+                    }
                     if self.addons.open {
                         self.addon_settings(ui);
                         return;
                     }
                     ui.label(RichText::new("App settings").font(bold(21.)));
                     ui.add_space(5.);
+                    let detail = if self.upgrade.offer.is_some()
+                        && self.upgrade.state != crate::upgrade::Phase::Skipped
+                    {
+                        "1 update to review"
+                    } else {
+                        "Check versions and manage updates"
+                    };
+                    if tile(ui, phone, "Updates", detail) {
+                        self.upgrade.open = true;
+                        self.upgrade.prompt = false;
+                    }
                     if tile(ui, phone, "Upscalers and add-ons", "Extra libraries folder") {
                         self.addons.open();
                     }

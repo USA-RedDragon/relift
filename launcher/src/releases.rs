@@ -7,8 +7,43 @@ use std::path::Path;
 
 pub(crate) const API: &str = "https://api.github.com/repos/USA-RedDragon/relift/releases";
 
+#[test]
+fn launcher_offer_needs_a_stable_newer_host_asset_and_one_hash() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("releases.json");
+    let asset = "relift-launcher-linux-x64.AppImage";
+    let releases=["launcher-v1.1.0","launcher-v1.9.0-rc.1","launcher-v1.0.0","v9.0.0","cli-v10.0.0","runtime-v11.0.0"].map(|tag|serde_json::json!({"tag_name":tag,"draft":false,"prerelease":false,"body":"Changes","assets":[{"name":asset,"size":900,"browser_download_url":asset},{"name":"SHA256SUMS","size":90,"browser_download_url":"SHA256SUMS"}]}));
+    crate::fixture_file(&source, serde_json::to_vec(&releases).unwrap()).unwrap();
+    let check = |current: &str| launcher(source.to_str().unwrap(), "linux-x64", current);
+    assert!(check("1.0.0").is_err());
+    let hash = "f".repeat(64);
+    crate::fixture_file(dir.path().join("SHA256SUMS"), format!("{hash}  {asset}\n")).unwrap();
+    let offer = check("1.0.0").unwrap().unwrap();
+    assert_eq!(offer.version, "1.1.0");
+    assert_eq!(offer.hash, hash);
+    assert_eq!(offer.note, "Changes");
+    assert!(check("1.1.0").unwrap().is_none());
+    assert!(launcher(source.to_str().unwrap(), "windows-x64", "0.1.0")
+        .unwrap()
+        .is_none());
+    assert!(!dir.path().join(asset).exists());
+}
+
+#[test]
+fn launcher_tags_cannot_supply_cli_or_runtimes() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("releases.json");
+    let json = serde_json::json!([{"tag_name":"launcher-v1.0.0","draft":false,"prerelease":false,"assets":[{"name":"relift-linux-x64","size":8,"browser_download_url":"relift-linux-x64"},{"name":"SHA256SUMS","size":8,"browser_download_url":"SHA256SUMS"}]}]);
+    crate::fixture_file(&src, json.to_string()).unwrap();
+    assert!(fixture(src.to_str().unwrap(), false, None)
+        .unwrap()
+        .components
+        .is_empty());
+}
+
 #[derive(Deserialize)]
 struct Release {
+    body: Option<String>,
     tag_name: String,
     draft: bool,
     prerelease: bool,
@@ -17,9 +52,104 @@ struct Release {
 
 #[derive(Deserialize)]
 struct Asset {
+    digest: Option<String>,
     name: String,
     size: u64,
     browser_download_url: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct Offer {
+    pub version: String,
+    pub note: String,
+    pub size: u64,
+    pub hash: String,
+    pub url: String,
+}
+
+pub(crate) fn launcher_name(host: &str) -> Result<String, String> {
+    let ext = match host.split('-').next() {
+        Some("linux") => "AppImage",
+        Some("windows") => "exe",
+        Some("macos") => "app.zip",
+        Some("android") => "apk",
+        _ => return Err("This installation is managed by the system.".into()),
+    };
+    Ok(format!("relift-launcher-{host}.{ext}"))
+}
+
+/// Use the releases API, never arbitrary remote catalogs. Do not fetch the
+/// executable here: the caller must present the offer and wait for consent.
+pub(crate) fn launcher(source: &str, host: &str, current: &str) -> Result<Option<Offer>, String> {
+    let source = source.strip_prefix("file://").unwrap_or(source);
+    if source != API && source.contains("://") && !loopback(source) {
+        return Err("Use a local Releases fixture.".into());
+    }
+    let name = launcher_name(host)?;
+    let installed =
+        semver::Version::parse(current.trim_start_matches('v')).map_err(|e| e.to_string())?;
+    let list: Vec<Release> = serde_json::from_str(&read(source)?).map_err(|e| e.to_string())?;
+    let Some((version, release)) = list
+        .into_iter()
+        .filter_map(|r| {
+            let v = semver::Version::parse(r.tag_name.strip_prefix("launcher-v")?).ok()?;
+            (!r.draft
+                && !r.prerelease
+                && v.pre.is_empty()
+                && v.build.is_empty()
+                && v.cmp_precedence(&installed).is_gt()
+                && r.assets.iter().any(|a| a.name == name && a.size > 0))
+            .then_some((v, r))
+        })
+        .max_by(|a, b| a.0.cmp_precedence(&b.0))
+    else {
+        return Ok(None);
+    };
+    let unique = |n: &str| {
+        let mut found = release.assets.iter().filter(|a| a.name == n);
+        found
+            .next()
+            .filter(|_| found.next().is_none())
+            .ok_or_else(|| format!("Missing or duplicate {n}."))
+    };
+    let asset = unique(&name)?;
+    let url = address(source, asset)?;
+    let checked = |address: &str| {
+        source != API
+            || address.starts_with(&format!(
+                "https://github.com/USA-RedDragon/relift/releases/download/{}/",
+                release.tag_name
+            ))
+    };
+    if !checked(&url) {
+        return Err("Launcher does not belong to this release.".into());
+    }
+    let hash = if let Some(digest) = &asset.digest {
+        digest
+            .strip_prefix("sha256:")
+            .filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+            .ok_or("Invalid launcher checksum.")?
+            .to_ascii_lowercase()
+    } else {
+        let sums = address(source, unique("SHA256SUMS")?)?;
+        if !checked(&sums) {
+            return Err("Checksum does not belong to this release.".into());
+        }
+        checksum(&read(&sums)?, &name)?
+    };
+    Ok(Some(Offer {
+        version: version.to_string(),
+        note: release
+            .body
+            .unwrap_or_default()
+            .trim()
+            .chars()
+            .take(480)
+            .collect(),
+        size: asset.size,
+        hash,
+        url,
+    }))
 }
 
 fn host_label(host: &str) -> Option<&'static str> {
@@ -299,7 +429,8 @@ fn parse(
     let mut seen = BTreeSet::new();
     for release in list {
         let tag = &release.tag_name;
-        if release.draft
+        if tag.starts_with("launcher-")
+            || release.draft
             || (!preview && release.prerelease)
             || !tag.starts_with(|c: char| c.is_ascii_alphanumeric())
             || !tag
