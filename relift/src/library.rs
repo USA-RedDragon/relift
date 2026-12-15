@@ -14,6 +14,7 @@ use crate::{cli::Command, import::BoxError, projectfile, settings::Settings};
 mod generate;
 mod process;
 mod redirect;
+mod trust;
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -26,6 +27,12 @@ struct Project {
     mods: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     peers: Vec<PathBuf>,
+    #[serde(
+        default,
+        rename = "trust-roots",
+        skip_serializing_if = "Option::is_none"
+    )]
+    trust_roots: Option<PathBuf>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -188,6 +195,7 @@ pub fn dispatch(cmd: &Command, settings: &Settings) -> Result<bool, BoxError> {
             namespace: api.namespace,
             mods: None,
             peers: Vec::new(),
+            trust_roots: None,
         };
         project.load()?;
         projectfile::write_stub(path, &format!("[library]\n{}", toml::to_string(&project)?))?;
@@ -463,7 +471,17 @@ fn build(
         r#"-DRL_EMBED_HEADER="core/embed/checked.h""#.into(),
     ];
     let (pe_images, code_slots) = if let Input::Pe(images) = &placed {
-        let (index, layout, slots) = process::index(images)?;
+        let (index, mut layout, slots) = process::index(images)?;
+        if let Some(path) = &project.trust_roots {
+            let roots = trust::roots(&fs::read(path)?)?;
+            for (img, row) in images.iter().zip(&mut layout) {
+                let result = trust::verify(&img.file, &roots);
+                row["trusted"] = result.is_ok().into();
+                if let Err(e) = result {
+                    eprintln!("{}: Authenticode: {e}", img.name);
+                }
+            }
+        }
         put(work.join("pe_index.h"), index)?;
         flags.push("-include".into());
         flags.push(work.join("pe_index.h").display().to_string());
