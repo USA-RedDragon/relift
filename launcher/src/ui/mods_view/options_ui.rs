@@ -99,29 +99,42 @@ fn rail(ui: &mut Ui, name: &str, v: f64, (min, max): (f64, f64), step: f64, unit
 
 impl ModsView {
     pub(super) fn bundled_rows(&mut self, ui: &mut Ui, phone: bool) {
+        let mut moved = None;
         for i in 0..self.catalog.len() {
-            ui.push_id(("bundled", i), |ui| self.bundled_row(ui, i, phone));
+            if let Some(to) = ui.push_id(("bundled", i), |ui| self.bundled_row(ui, i, phone)).inner {
+                moved = Some((i, to));
+            }
         }
+        if let Some((from, to)) = moved {
+            self.move_bundled(from, to);
+        }
+    }
+
+    /// Move a bundled mod to a new place in the player's order, kept in the project.
+    pub(super) fn move_bundled(&mut self, from: usize, to: usize) {
+        if from >= self.catalog.len() || to >= self.catalog.len() || from == to {
+            return;
+        }
+        let m = self.catalog.remove(from);
+        self.catalog.insert(to, m);
+        if let Err(e) = crate::options::save_order(&self.model.project, &self.catalog) {
+            self.note = e.to_string();
+        }
+        self.bundled_focus = self.bundled_focus.map(|f| if f == from { to } else { f });
     }
 
     fn changed_count(&self, m: &Bundled) -> usize {
         self.values.as_ref().map_or(0, |v| v.count(m))
     }
 
-    fn bundled_row(&mut self, ui: &mut Ui, i: usize, phone: bool) {
+    /// One bundled mod's row: the same chrome as an imported file's (Options slot, arrows, •••).
+    /// Returns where the player asked to move it.
+    fn bundled_row(&mut self, ui: &mut Ui, i: usize, phone: bool) -> Option<usize> {
         let m = self.catalog[i].clone();
         let width = ui.available_width();
         let options = !m.options.is_empty();
         let changed = self.changed_count(&m);
-        let side = if options {
-            if phone {
-                36.
-            } else {
-                96.
-            }
-        } else {
-            0.
-        };
+        let side = trailing(phone);
         let text_w = width - 33. - side - 8.;
         let name = ui.painter().layout_no_wrap(m.label.clone(), bold(13.), INK);
         let desc = ui.painter().layout(
@@ -167,12 +180,10 @@ impl ModsView {
             }
         }
         if options {
-            let rect = Rect::from_min_size(pos2(r.right() - side, r.top()), vec2(side, height));
-            let tag = if changed > 0 && !phone {
-                format!("{changed} changed")
-            } else {
-                String::new()
-            };
+            let rect = Rect::from_min_size(
+                pos2(r.right() - side, r.top()),
+                vec2(slot(phone) - if phone { 2. } else { 6. }, height),
+            );
             let c = rect.center();
             if phone {
                 gear(ui.painter(), c);
@@ -186,11 +197,11 @@ impl ModsView {
                     ACCENT,
                 );
             }
-            if !tag.is_empty() {
+            if changed > 0 && !phone {
                 ui.painter().text(
                     pos2(left + name.size().x + 10., top + 7.),
                     Align2::LEFT_CENTER,
-                    tag,
+                    format!("{changed} changed"),
                     bold(11.),
                     ACCENT,
                 );
@@ -199,9 +210,48 @@ impl ModsView {
                 self.options = Some(i);
             }
         }
+        let last = self.catalog.len();
+        let mut moved = None;
+        match controls(ui, r, phone, (i != 0, i + 1 != last)) {
+            Some(1) => moved = Some(i - 1),
+            Some(2) => moved = Some(i + 1),
+            Some(_) => {
+                self.focus = None;
+                self.bundled_focus = (self.bundled_focus != Some(i)).then_some(i);
+            }
+            None => {}
+        }
+        if self.bundled_focus == Some(i) {
+            let (mut earlier, mut later) = (false, false);
+            ui.horizontal_wrapped(|ui| {
+                ui.add_space(33.);
+                ui.spacing_mut().button_padding = vec2(10., 4.);
+                ui.spacing_mut().item_spacing = vec2(6., 6.);
+                if phone {
+                    ui.add_enabled_ui(i != 0, |ui| earlier = small(ui, "Move earlier", INK));
+                    ui.add_enabled_ui(i + 1 != last, |ui| later = small(ui, "Move later", INK));
+                }
+                // The CLI has no way to replace or drop a mod the game ships with.
+                ui.add_enabled_ui(false, |ui| {
+                    small(ui, "Import newer copy", INK);
+                    small(ui, "Remove from project", ERROR);
+                });
+            });
+            ui.label(
+                RichText::new("Bundled with the game: a game update replaces it.")
+                    .small()
+                    .color(MUT),
+            );
+            ui.add_space(8.);
+            if earlier {
+                moved = Some(i - 1);
+            } else if later {
+                moved = Some(i + 1);
+            }
+        }
+        moved
     }
 
-    /// The options screen's title, its subtitle (the game) and the state at the right of its first section.
     pub(super) fn options_header(&self, m: &Bundled) -> (String, String, String) {
         let changed = self.changed_count(m);
         (
@@ -402,8 +452,8 @@ pub(in crate::ui) mod tests {
     use super::*;
     use crate::options::parse;
 
-    const DOC: &str = r#"{"bundled":[{"name":"s","label":"Shadows","description":"Sharper.","key":"mod.s"}],
-      "settings":[{"key":"mod.s","type":"bool","default":true},
+    const DOC: &str = r#"{"bundled":[{"name":"s","label":"Shadows","description":"Sharper.","key":"mod.s"},{"name":"g","label":"Grass","description":"Farther.","key":"mod.g"}],
+      "settings":[{"key":"mod.s","type":"bool","default":true},{"key":"mod.g","type":"bool","default":true},
       {"key":"a","label":"Scale","type":"enum","choices":["1","2"],"choice_labels":["1 · 1024 px","2 · 2048 px"],"default":"2","mod":"s"},
       {"key":"b","label":"Distance","type":"float","min":1.0,"max":2.0,"step":0.1,"default":1.5,"apply":"live","number_format":"0.0x","mod":"s"}]}"#;
 
@@ -415,6 +465,7 @@ pub(in crate::ui) mod tests {
             bundled: true,
             title: "Game".into(),
             focus: None,
+            bundled_focus: None,
             reasons: vec![],
             values: crate::options::Values::open(dir).ok(),
             options: None,
@@ -458,6 +509,20 @@ pub(in crate::ui) mod tests {
         let o = m.options[0].clone();
         v.set(&o, Value::from("1"));
         assert_eq!(v.options_header(&m).2, "1 changed from default");
+    }
+
+    #[test]
+    fn moving_a_bundled_mod_keeps_the_new_order_in_the_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut v = view(dir.path());
+        v.move_bundled(0, 1);
+        assert_eq!(v.catalog[0].name, "g");
+        let mut again = v.catalog.clone();
+        again.reverse();
+        crate::options::apply_order(&mut again, &crate::options::load_order(dir.path()));
+        assert_eq!(again[0].name, "g");
+        v.move_bundled(0, 5);
+        assert_eq!(v.catalog[0].name, "g", "past the end does nothing");
     }
 
     #[test]

@@ -257,6 +257,29 @@ impl Values {
     }
 }
 
+const ORDER: &str = "bundled-order.json";
+
+/// The player's order of the bundled mods in this project (names, first to last); empty when never moved.
+pub(crate) fn load_order(project: &Path) -> Vec<String> {
+    fs::read(project.join(".relift-mods").join(ORDER))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+pub(crate) fn save_order(project: &Path, mods: &[Bundled]) -> io::Result<()> {
+    let dir = project.join(".relift-mods");
+    fs::create_dir_all(&dir)?;
+    let names: Vec<_> = mods.iter().map(|m| m.name.as_str()).collect();
+    relift_cache::write_if_changed(&dir.join(ORDER), &serde_json::to_vec_pretty(&names)?)?;
+    Ok(())
+}
+
+/// Put the mods in the saved order; mods the order does not name keep their place after the named ones.
+pub(crate) fn apply_order(mods: &mut [Bundled], order: &[String]) {
+    mods.sort_by_key(|m| order.iter().position(|n| *n == m.name).unwrap_or(usize::MAX));
+}
+
 /// Show a number as its setting's `number_format` says: up to that many decimals without trailing zeros,
 /// then the unit, `x` drawn as `×` (`0.0x` gives `1.5×` and `1×`).
 pub(crate) fn show(format: &str, v: f64) -> String {
@@ -331,6 +354,22 @@ mod tests {
             Path::new(&args[1]),
             dir.path().join(".relift-mods/options.json")
         );
+    }
+
+    #[test]
+    fn the_players_order_of_bundled_mods_is_kept_in_the_project() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(load_order(dir.path()).is_empty());
+        let mut mods = parse(DOC.as_bytes()).unwrap();
+        mods.reverse();
+        save_order(dir.path(), &mods).unwrap();
+        let mut again = parse(DOC.as_bytes()).unwrap();
+        apply_order(&mut again, &load_order(dir.path()));
+        let names: Vec<_> = again.iter().map(|m| m.name.as_str()).collect();
+        assert_eq!(names, ["plain", "shadows"]);
+        // A mod the saved order does not know stays after the known ones.
+        apply_order(&mut again, &["shadows".to_owned()]);
+        assert_eq!(again[0].name, "shadows");
     }
 
     #[test]
