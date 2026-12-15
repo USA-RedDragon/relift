@@ -250,7 +250,7 @@ fn native_math_does_not_load_the_half_tanh_table() {
 }
 
 #[test]
-fn wave32_large_block_packs_corrections_in_one_private_array() {
+fn wave32_large_block_reuses_the_staging_tile_for_corrections() {
     let words: Vec<_> = (0..2050)
         .map(|j| {
             let column = j % 8;
@@ -267,7 +267,7 @@ fn wave32_large_block_packs_corrections_in_one_private_array() {
     opts.host.rdna_wmma = true;
     opts.host.rdna_exact = true;
     let s = common::translate_with(&program(&words), &opts).unwrap();
-    assert_eq!(s.interface.host.warp_shared_bytes_per_warp, 5120);
+    assert_eq!(s.interface.host.warp_shared_bytes_per_warp, 12 * 1024);
     let mut private = 0;
     let mut i = 5;
     while i < s.spirv.len() {
@@ -278,8 +278,8 @@ fn wave32_large_block_packs_corrections_in_one_private_array() {
         i += (op >> 16) as usize;
     }
     assert_eq!(
-        private, 1,
-        "one packed correction array for the whole block"
+        private, 0,
+        "dynamic private indexing spills the whole correction array"
     );
 }
 
