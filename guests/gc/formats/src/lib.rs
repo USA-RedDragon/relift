@@ -2,3 +2,4 @@
 //! (relift reads only decrypted files): a DOL needs no decryption at all.
 
 pub mod dol;
+pub mod rel;
