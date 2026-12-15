@@ -26,11 +26,22 @@ static rlw_val changed(rlw_realm *r, void *data, rlw_val self, const rlw_val *ar
     return RLW_UNDEFINED;
 }
 
+static rlw_val call(rlw_realm *, rlw_val, const char *, rlw_val *, unsigned);
 static int calls;
 static rlw_val pointer(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
 {
     (void)data;
     assert(rlw_instanceof(r, self, "HTMLCanvasElement") && n == 1);
+    assert(rlw_get(r,args[0],"defaultPrevented")==RLW_FALSE);
+    call(r,args[0],"preventDefault",NULL,0);
+    assert(rlw_get(r,args[0],"defaultPrevented")==RLW_TRUE);
+    call(r,args[0],"stopPropagation",NULL,0);
+    assert(rlw_get(r,args[0],"cancelBubble")==RLW_TRUE);
+    rlw_val id=rlw_get(r,args[0],"pointerId");
+    assert(rlw_num(r,id)==1);
+    call(r,self,"setPointerCapture",&id,1);
+    assert(call(r,self,"hasPointerCapture",&id,1)==RLW_TRUE);
+    rlw_release(r,id);
     rlw_val x = rlw_get(r, args[0], "clientX");
     assert(rlw_num(r, x) == 18);
     rlw_release(r, x);
