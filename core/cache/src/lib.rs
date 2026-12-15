@@ -46,6 +46,29 @@ pub fn lock_file(path: &Path) -> io::Result<File> {
     open_for_write(path, false)
 }
 
+/// Open an incomplete download at its verified resume offset, discarding any
+/// trailing bytes. Unlike a published cache entry, the partial file must grow
+/// in place across restarts. The caller owns its path exclusively.
+///
+/// # Errors
+/// Returns an error if the directory or file cannot be opened or resized,
+/// or if the file is shorter than the prefix the caller expects.
+pub fn resume_partial(path: &Path, start: u64) -> io::Result<File> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut file = open_for_write(path, false)?;
+    if file.metadata()?.len() < start {
+        return Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "short partial download",
+        ));
+    }
+    file.set_len(start)?;
+    file.seek(SeekFrom::Start(start))?;
+    Ok(file)
+}
+
 /// Write `bytes` to `path` unless the file already holds exactly them.
 /// Returns whether the file was written.
 ///
