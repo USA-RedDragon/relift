@@ -25,8 +25,8 @@ fn runtime() -> PathBuf {
 }
 
 /// Writes `built` and `main` (the C of `main.c`) into `dir`, compiles them
-/// with the wasm layer and links `dir/prog`. Panics with clang's output when
-/// a compile fails.
+/// with the wasm layer at `RELIFT_WASM_OPT` (default `-O1`) and links
+/// `dir/prog`. Panics with clang's output when a compile fails.
 pub fn build(dir: &Path, built: &Built, main: &str) -> PathBuf {
     let rt = runtime();
     let mut sources = Vec::new();
@@ -46,9 +46,10 @@ pub fn build(dir: &Path, built: &Built, main: &str) -> PathBuf {
     sources.push(rt.join("cpus/wasm/wasi.c"));
     let exe = dir.join("prog");
     let mut cmd = relift_proc::command("clang");
+    let opt = std::env::var("RELIFT_WASM_OPT").unwrap_or_else(|_| "-O1".into());
+    cmd.arg(opt);
     cmd.args([
         "-std=gnu11",
-        "-O1",
         "-w",
         "-ffp-contract=off",
         "-fno-fast-math",
