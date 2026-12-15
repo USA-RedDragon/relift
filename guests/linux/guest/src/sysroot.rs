@@ -31,8 +31,6 @@ const DEFAULT_DIRS: [&str; 10] = [
 pub const LOADER_CONFIG: [&str; 3] = ["/etc/ld.so.cache", "/etc/ld.so.preload", "/etc/ld.so.conf"];
 
 const MAX_LINKS: usize = 40;
-const MAX_FILE: u64 = 1 << 30;
-const MAX_CONFIG: usize = 1 << 20;
 
 /// One file of the closure.
 #[derive(Clone, Debug)]
@@ -202,7 +200,7 @@ impl Sysroot {
     fn read(&self, path: &str) -> Option<(Vec<u8>, String)> {
         let (host, real) = self.resolve(path)?;
         let meta = std::fs::metadata(&host).ok()?;
-        if !meta.is_file() || meta.len() > MAX_FILE {
+        if !meta.is_file() {
             return None;
         }
         Some((std::fs::read(host).ok()?, real))
@@ -906,7 +904,6 @@ pub fn closure_with(
         }
         for path in spelled_configs(&w.files[at]) {
             if let Some((bytes, real)) = sysroot.read(&path)
-                && bytes.len() <= MAX_CONFIG
                 && !w.out.data.iter().any(|d| d.paths.contains(&path))
             {
                 let mut paths = vec![path];
@@ -1299,7 +1296,18 @@ mod tests {
     }
 
     #[test]
-    fn the_configuration_files_a_library_spells_join_as_data() {
+    fn large_input_sysroot_file_is_not_treated_as_missing() {
+        let dir = root("big", &[("/lib/large.so", vec![0])]);
+        let file = relift_cache::lock_file(&dir.join("lib/large.so")).unwrap();
+        file.set_len((1 << 30) + 1).unwrap();
+        let sys = Sysroot::new(&dir).unwrap();
+        let result = sys.read("/lib/large.so");
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(result.unwrap().0.len(), (1 << 30) + 1);
+    }
+
+    #[test]
+    fn large_input_configuration_files_a_library_spells_join_as_data() {
         let mut libc = elf(&[], None, None);
         libc.extend_from_slice(b"\0/etc/passwd\0/etc/hosts\0/etc/ld.so.conf\0/etc/gone\0");
         let exe = elf(&["libc.so.6"], None, None);
@@ -1308,7 +1316,7 @@ mod tests {
             &[
                 ("/lib/libc.so.6", libc),
                 ("/etc/passwd", b"root:x:0:0::/:/bin/sh\n".to_vec()),
-                ("/etc/hosts", b"127.0.0.1 localhost\n".to_vec()),
+                ("/etc/hosts", vec![b' '; (1 << 20) + 1]),
                 ("/etc/ld.so.conf", b"/opt\n".to_vec()),
             ],
         );

@@ -199,6 +199,21 @@ pub const GUESTS: &[Guest] = &[
     },
 ];
 
+/// Read only a format's identifying bytes while probing unrelated dumps.
+pub(crate) fn header<const N: usize>(path: &Path) -> Option<([u8; N], u64)> {
+    use std::io::Read;
+    let meta = path.metadata().ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let mut bytes = [0; N];
+    std::fs::File::open(path)
+        .ok()?
+        .read_exact(&mut bytes)
+        .ok()?;
+    Some((bytes, meta.len()))
+}
+
 /// The guest `key` names, if it is one of the table.
 #[must_use]
 pub fn by_key(key: &str) -> Option<&'static Guest> {
@@ -222,6 +237,39 @@ pub fn of_input(path: &Path) -> Option<&'static Guest> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn large_input_detection_uses_guest_headers_not_file_size() {
+        use std::fs;
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../target/tmp")
+            .join(format!("large-guest-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let probe = |name: &str, data: &[u8], detect: fn(&std::path::Path) -> bool| {
+            let path = dir.join(name);
+            relift_cache::write_if_changed(&path, data).unwrap();
+            relift_cache::lock_file(&path)
+                .unwrap()
+                .set_len((1 << 30) + 4)
+                .unwrap();
+            let found = detect(&path);
+            fs::remove_file(path).unwrap();
+            found
+        };
+        let elf = include_bytes!("../../core/objfile/tests/fixtures/elf64x/tiny64");
+        let macho = include_bytes!("../../core/objfile/tests/fixtures/macho/hello");
+        let nds = relift_nds_formats::synth::rom(&relift_nds_formats::synth::Spec::default());
+        let n64 = relift_n64_formats::synth::rom(&relift_n64_formats::synth::Spec::default());
+        let found = [
+            probe("big.gb", &[0; 0x150], crate::gb::is_rom),
+            probe("big.nds", &nds, crate::nds::is_rom),
+            probe("big.z64", &n64, crate::n64::is_rom),
+            probe("big.elf", elf, crate::linux::is_executable),
+            probe("big.macho", macho, crate::macos::is_executable),
+        ];
+        fs::remove_dir(dir).unwrap();
+        assert_eq!(found, [true; 5]);
+    }
 
     #[test]
     fn every_guest_has_its_own_key() {

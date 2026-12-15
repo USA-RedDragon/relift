@@ -599,7 +599,14 @@ impl Object {
                 end - base
             ));
         }
-        let mut bytes = vec![0u8; (end - base) as usize];
+        let Ok(size) = usize::try_from(end - base) else {
+            return err("image span does not fit the host address space");
+        };
+        let mut bytes = Vec::new();
+        if bytes.try_reserve_exact(size).is_err() {
+            return err(format!("cannot allocate {size} bytes for the image"));
+        }
+        bytes.resize(size, 0);
         for s in &self.segments {
             let at = (s.addr - base) as usize;
             bytes[at..at + s.data.len()].copy_from_slice(&s.data);

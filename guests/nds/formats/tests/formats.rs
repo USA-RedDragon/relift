@@ -323,6 +323,14 @@ fn blz_declines_data_it_cannot_shrink() {
 }
 
 #[test]
+fn large_input_blz_prefix_does_not_limit_the_compressed_suffix() {
+    let mut blob = vec![0; 64 << 20];
+    blob.extend(blz::compress(&[7; 256], 0).unwrap());
+    let result = blz::decompress(&blob).unwrap();
+    assert_eq!(&result[64 << 20..], &[7; 256]);
+}
+
+#[test]
 fn blz_rejects_bad_blobs() {
     assert_eq!(blz::decompress(&[1, 2, 3]), Err(blz::Error::Truncated));
     let good = blz::compress(&sample(2, 2000), 0).unwrap();

@@ -13,9 +13,6 @@
 use std::collections::HashMap;
 use std::fmt;
 
-/// The largest output the decoder allocates.
-pub const MAX_OUTPUT: usize = 64 * 1024 * 1024;
-
 /// Why a blob does not decode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -23,7 +20,7 @@ pub enum Error {
     /// Fewer than 8 bytes: no footer.
     Truncated,
     /// The footer's lengths do not fit the blob, or the growth is negative
-    /// or past [`MAX_OUTPUT`].
+    /// or impossible for the encoded stream.
     BadFooter,
     /// The stream reads or writes outside the blob.
     BadStream,
@@ -63,11 +60,13 @@ pub fn decompress(blob: &[u8]) -> Result<Vec<u8>, Error> {
     if hdr < 8 || hdr > comp || comp > n || extra < 0 {
         return Err(Error::BadFooter);
     }
-    let total = n + extra as usize;
-    if total > MAX_OUTPUT {
+    let total = n.checked_add(extra as usize).ok_or(Error::BadFooter)?;
+    if total - (n - comp) > (comp - hdr) * (MAX_LEN / 2) {
         return Err(Error::BadFooter);
     }
-    let mut out = blob.to_vec();
+    let mut out = Vec::new();
+    out.try_reserve_exact(total).map_err(|_| Error::BadFooter)?;
+    out.extend_from_slice(blob);
     out.resize(total, 0);
     let stop = n - comp;
     let mut src = n - hdr;

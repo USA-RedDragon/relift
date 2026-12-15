@@ -39,24 +39,18 @@ const LAYERS: [&str; 6] = [
     "guests/gba/run",
 ];
 
-/// The largest cartridge image (the format's 32 MiB, with room for
-/// oddities): a larger file is not read to check, so a many-GB game dump is
-/// not loaded into memory.
-const MAX_ROM: u64 = 64 << 20;
-
 /// Whether `path` is a Game Boy Advance cartridge image: a file whose
 /// header has the fixed byte and a branch at the entry, with the logo or a
 /// `.gba` name.
 #[must_use]
 pub fn is_rom(path: &Path) -> bool {
-    if !path.is_file() || std::fs::metadata(path).is_ok_and(|m| m.len() > MAX_ROM) {
-        return false;
-    }
     let named = path
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("gba"));
-    std::fs::read(path).is_ok_and(|rom| is_rom_image(&rom, named))
+    crate::guests::header::<{ relift_gba_formats::header::HEADER_END }>(path).is_some_and(
+        |(rom, len)| len <= relift_gba_formats::header::MAX_ROM as u64 && is_rom_image(&rom, named),
+    )
 }
 
 /// Whether `rom` is a cartridge image: its header decodes, and it has the

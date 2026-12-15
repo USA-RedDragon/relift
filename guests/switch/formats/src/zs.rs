@@ -20,18 +20,12 @@ pub const HEADER: usize = 10;
 ///
 /// The frame is malformed or needs another dictionary.
 pub fn decompress(data: &[u8], dictionary: Option<&[u8]>) -> Result<Vec<u8>> {
-    let mut d = match dictionary {
-        Some(dict) => zstd::bulk::Decompressor::with_dictionary(dict),
-        None => zstd::bulk::Decompressor::new(),
-    }
-    .map_err(|e| Error::Format(format!("zstd: {e}")))?;
-    let size = zstd::zstd_safe::get_frame_content_size(data)
-        .ok()
-        .flatten()
-        .and_then(|s| usize::try_from(s).ok())
-        .unwrap_or(256 << 20);
-    d.decompress(data, size)
-        .map_err(|e| Error::Format(format!("zstd: {e}")))
+    use std::io::Read;
+    let mut content = Vec::new();
+    zstd::stream::Decoder::with_dictionary(data, dictionary.unwrap_or_default())
+        .and_then(|mut decoder| decoder.read_to_end(&mut content))
+        .map_err(|e| Error::Format(format!("zstd: {e}")))?;
+    Ok(content)
 }
 
 /// `content` as a frame of raw blocks of [`BLOCK`] bytes: a 4-byte content size, a window of one block.
@@ -129,6 +123,18 @@ mod tests {
         let runs = raw_runs(BLOCK - 1, &[9, 9]);
         assert_eq!(runs.len(), 2);
         assert_eq!(runs[1].0, raw_offset(BLOCK));
+    }
+
+    #[test]
+    fn large_input_zstd_without_a_declared_size() {
+        let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0, 7 << 3];
+        for _ in 0..2048 {
+            frame.extend_from_slice(&[2, 0, 16, 9]);
+        }
+        frame.extend_from_slice(&[9, 0, 0, 42]);
+        let content = decompress(&frame, None).unwrap();
+        assert_eq!(content.len(), (256 << 20) + 1);
+        assert_eq!(&content[content.len() - 2..], &[9, 42]);
     }
 
     #[test]

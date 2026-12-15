@@ -178,9 +178,6 @@ fn layers_of(arch: relift_linux::cpu::Arch) -> &'static Layers {
     }
 }
 
-/// The largest file read to check whether it is an executable.
-const MAX_IMAGE: u64 = 1 << 30;
-
 /// The guest address space a Linux program for `machine` reserves at start,
 /// at the least: for A64, 36 bits when the host refuses 39
 /// (`runtime/guests/linux/start.c`). An i386 guest's is its 4 GiB and an
@@ -198,7 +195,7 @@ pub fn reservation(machine: Machine) -> u64 {
 /// executable or shared object.
 #[must_use]
 pub fn is_executable(path: &Path) -> bool {
-    if !path.is_file() || std::fs::metadata(path).is_ok_and(|m| m.len() > MAX_IMAGE) {
+    if !crate::guests::header::<8>(path).is_some_and(|(b, _)| elf::is_elf(&b)) {
         return false;
     }
     std::fs::read(path).is_ok_and(|b| {
