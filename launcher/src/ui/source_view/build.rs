@@ -5,7 +5,7 @@ use resources_view::estimate;
 use review::Review;
 
 pub(super) struct Build {
-    id: JobId,
+    pub(super) id: JobId,
     registered: bool,
     pub(super) confirm: bool,
     pub(super) navigate: Option<bool>,
@@ -56,41 +56,8 @@ impl Build {
             );
             self.confirm |= clicked;
             if self.confirm {
-                let frame = egui::Frame::popup(&ui.ctx().global_style())
-                    .inner_margin(20)
-                    .corner_radius(12);
-                let modal = egui::Modal::new(egui::Id::new(("cancel", self.id.0)))
-                    .frame(frame)
-                    .show(ui.ctx(), |ui| {
-                        ui.set_width((body.width() - 72.).clamp(260., 380.));
-                        ui.heading("Cancel this build?");
-                        ui.label("Other queued builds will continue.");
-                        ui.add_space(12.);
-                        ui.horizontal(|ui| {
-                            let w = ((ui.available_width() - 12.) / 2.).min(136.);
-                            ui.spacing_mut().item_spacing.x = 12.;
-                            ui.add_space((ui.available_width() - w * 2. - 12.).max(0.));
-                            let keep = ui.add_sized([w, 44.], egui::Button::new("Keep building"));
-                            if clicked || ui.memory(|m| m.focused().is_none()) {
-                                keep.request_focus();
-                            }
-                            if keep.clicked() {
-                                self.confirm = false;
-                            }
-                            if ui
-                                .add_sized(
-                                    [w, 44.],
-                                    egui::Button::new(RichText::new("Cancel build").color(PAPER))
-                                        .fill(ERROR),
-                                )
-                                .clicked()
-                            {
-                                queue.cancel_job(self.id);
-                                self.confirm = false;
-                            }
-                        });
-                    });
-                if modal.should_close() {
+                let width = (body.width() - 72.).clamp(260., 380.);
+                if !crate::ui::queue_view::cancel_modal(ui, self.id, width, clicked, queue) {
                     self.confirm = false;
                 }
             }
@@ -155,18 +122,18 @@ pub(super) fn download(ui: &mut Ui, phone: bool, review: &Review) {
     }
 }
 
-fn percent(fraction: f64) -> u8 {
+pub(in crate::ui) fn percent(fraction: f64) -> u8 {
     (fraction * 100.).floor() as u8
 }
 
-fn stage_eta(whole_ms: u64, stage_ms: u64, f: f64) -> Option<u64> {
+pub(in crate::ui) fn stage_eta(whole_ms: u64, stage_ms: u64, f: f64) -> Option<u64> {
     if stage_ms < 2000 || stage_ms > whole_ms || !(0. < f && f < 1.) {
         return None;
     }
     Some((stage_ms as f64 * (1. - f) / f).round() as u64)
 }
 
-fn remaining(ms: u64) -> String {
+pub(in crate::ui) fn remaining(ms: u64) -> String {
     if ms < 5_000 {
         "Est. under 5 sec left".into()
     } else if ms < 57_500 {
@@ -179,7 +146,7 @@ fn remaining(ms: u64) -> String {
     }
 }
 
-fn status(line: &str) -> Option<&'static str> {
+pub(in crate::ui) fn status(line: &str) -> Option<&'static str> {
     line.split_whitespace()
         .take(2)
         .find_map(|stage| match stage {

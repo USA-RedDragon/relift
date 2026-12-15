@@ -149,6 +149,7 @@ impl Review {
                 project: project.clone(),
                 commands,
                 host_dir,
+                targets: targets.clone(),
             },
             missing,
             error,

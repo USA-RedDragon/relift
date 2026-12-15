@@ -237,6 +237,7 @@ const ACTIONS: [Action; 3] = [
     ("Runtime", QueueEvent::Runtime),
 ];
 
+mod queue_view;
 mod resources_view;
 mod settings_view;
 mod source_view;
@@ -253,6 +254,9 @@ pub struct Launcher {
     pub selected: usize,
     expanded: Option<String>,
     action: usize,
+    /// The Queue screen is showing (the header's Queue button opens it).
+    queue_open: bool,
+    queue_view: queue_view::QueueView,
 }
 
 impl Default for Launcher {
@@ -267,6 +271,8 @@ impl Default for Launcher {
             selected: 0,
             expanded: None,
             action: 0,
+            queue_open: false,
+            queue_view: Default::default(),
         }
     }
 }
@@ -348,6 +354,46 @@ impl Launcher {
                     bold(15.),
                     INK,
                 );
+            }
+            if self.queue_open {
+                let back = egui::Rect::from_center_size(
+                    at(left + if narrow { 78. } else { 130. }),
+                    egui::vec2(84., 40.),
+                );
+                p.text(
+                    back.center(),
+                    egui::Align2::CENTER_CENTER,
+                    "‹ Back",
+                    bold(14.),
+                    MUT,
+                );
+                let confirming = self.queue_view.confirming();
+                if button(ui, back, "Back")
+                    || (ui.is_enabled() && !confirming && ctx.input(|i| i.key_pressed(Key::Escape)))
+                {
+                    self.queue_open = false;
+                    return;
+                }
+                let body = egui::Rect::from_min_max(egui::pos2(left, line + 1.), viewport.max);
+                match self.queue_view.show(ui, body, queue) {
+                    Some(queue_view::Outcome::NewBuild) => {
+                        self.queue_open = false;
+                        self.source = Some(Default::default());
+                    }
+                    Some(queue_view::Outcome::Details(id)) => {
+                        let at = self.builds.iter().position(|b| b.job_id() == Some(id));
+                        if self.source.as_ref().and_then(|s| s.job_id()) == Some(id) {
+                            self.queue_open = false;
+                        } else if let Some(view) = at.and_then(|i| self.builds.remove(i)) {
+                            self.queue_open = false;
+                            if let Some(old) = self.source.replace(view) {
+                                self.builds.push_back(old);
+                            }
+                        }
+                    }
+                    None => {}
+                }
+                return;
             }
             if building {
                 let back = egui::Rect::from_center_size(
@@ -447,11 +493,8 @@ impl Launcher {
             }
             if button(ui, qr, "Queue") {
                 queue.send(QueueEvent::OpenQueue);
-                if let Some(build) = self.builds.pop_front() {
-                    if let Some(view) = self.source.replace(build) {
-                        self.builds.push_back(view);
-                    }
-                }
+                self.queue_open = true;
+                return;
             }
             if let Some(source) = &mut self.source {
                 source.relift.clone_from(&self.relift);

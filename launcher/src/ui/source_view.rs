@@ -5,7 +5,7 @@ use egui::{pos2, vec2, Align2, Rect, Stroke, Ui};
 use std::path::PathBuf;
 
 const BG: Color32 = Color32::from_rgb(238, 240, 244);
-const ERROR: Color32 = Color32::from_rgb(198, 40, 40);
+pub(in crate::ui) const ERROR: Color32 = Color32::from_rgb(198, 40, 40);
 const STEPS: [&str; 6] = [
     "Source",
     "Settings",
@@ -46,12 +46,16 @@ enum Kind {
     Folder,
 }
 
-mod build;
+pub(in crate::ui) mod build;
 pub(super) mod review;
 
 impl SourceView {
     pub(super) fn submitted(&self) -> bool {
         self.build.is_some()
+    }
+
+    pub(super) fn job_id(&self) -> Option<crate::JobId> {
+        self.build.as_ref().map(|b| b.id)
     }
 
     pub(super) fn confirming(&self) -> bool {
