@@ -1068,6 +1068,8 @@ typedef struct nvn_fit {
 unsigned nvn_fit_compare(const char *table_json, const char *device_json, nvn_fit *out);
 /** @brief The run reads the native-math shader tables (gpu.math is native). */
 bool nvn_shader_math_native(void);
+/** @brief The file name stem of the tables the run reads: "table" or "table-native". */
+const char *nvn_shader_table_base(void);
 /** @brief Picks the tables again at their next use, from the gpu.math setting then (for tests: a run picks once). */
 void nvn_shader_tables_repick(void);
 /** @brief The translation of the program with key (malloc'd SPIR-V words), or NULL. */

@@ -2244,13 +2244,35 @@ bool nvn_vk_ready(void)
     return ok;
 }
 
+/**
+ * @brief The shader tables are checked once, at the layer's first call, not at the first program a draw meets: tables
+ * of another translator or for another device refuse the run here, naming themselves, before the game has run for
+ * minutes (a run died 60 s in on the first program). A translation that is making the tables is waited for.
+ */
+static pthread_once_t g_tables_once = PTHREAD_ONCE_INIT;
+static char g_tables_why[3072];
+static bool g_tables_ok = true;
+
+static void check_tables_once(void)
+{
+    if (nvn_generation() != 2)
+        return;
+    g_tables_ok = nvn_shader_stamp_check(g_tables_why, sizeof g_tables_why);
+}
+
 static bool up(rl_ctx *c)
 {
     pthread_once(&g.once, bring_up);
-    if (!g.ok)
+    if (!g.ok) {
         rl_guest_fatal(c, "nvn", "the NVN2 layer needs a host Vulkan 1.3 device with dynamic rendering");
-    else
-        nvn_warm_launch();
+        return g.ok;
+    }
+    pthread_once(&g_tables_once, check_tables_once);
+    if (!g_tables_ok) {
+        rl_guest_fatal(c, "nvn", "%s", g_tables_why);
+        return false;
+    }
+    nvn_warm_launch();
     return g.ok;
 }
 

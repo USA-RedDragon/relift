@@ -151,13 +151,13 @@ static bool same_file(const char *dir, const char *name, const uint8_t *want, si
  * are for: the same bytes, or the same translator key (rlx_device_key), which leaves out what the translator does not
  * read. Without a readable table.device, false.
  */
-static bool same_device(const char *dir, const uint8_t *device, size_t n)
+static bool same_device_file(const char *dir, const char *name, const uint8_t *device, size_t n)
 {
-    if (same_file(dir, "table.device", device, n))
+    if (same_file(dir, name, device, n))
         return true;
 #ifdef RL_NVN_XLATE
     char path[1200];
-    snprintf(path, sizeof path, "%s/table.device", dir);
+    snprintf(path, sizeof path, "%s/%s", dir, name);
     size_t have_n;
     uint8_t *have = slurp(path, &have_n);
     uint8_t a[32], b[32];
@@ -167,6 +167,11 @@ static bool same_device(const char *dir, const uint8_t *device, size_t n)
 #else
     return false;
 #endif
+}
+
+static bool same_device(const char *dir, const uint8_t *device, size_t n)
+{
+    return same_device_file(dir, "table.device", device, n);
 }
 
 /**
@@ -271,18 +276,37 @@ void nvn_xlate_added_stats(uint32_t *translated, uint32_t *refused, uint64_t *lo
 
 #ifdef RL_NVN_XLATE
 
-/** @brief Whether the tables in dir fit: the stamp is stamp and table.device is the device (n bytes), with a table. */
-static bool fits(const char *dir, const char *stamp, const uint8_t *device, size_t n)
+/**
+ * @brief Whether the tables in dir fit: the stamp is stamp and the device record is the device (n bytes), with a
+ * table. native: the native-math tables (table-native.*, stamp "<stamp>-native", their own device record when they
+ * have one, else the exact table's).
+ */
+static bool fits(const char *dir, const char *stamp, const uint8_t *device, size_t n, bool native)
 {
-    char line[32];
-    snprintf(line, sizeof line, "%s\n", stamp);
+    char line[96];
+    snprintf(line, sizeof line, "%s%s\n", stamp, native ? "-native" : "");
     char path[1200];
-    snprintf(path, sizeof path, "%s/table.rlspv", dir);
+    snprintf(path, sizeof path, "%s/%s.rlspv", dir, native ? "table-native" : "table");
     FILE *f = fopen(path, "rb");
     if (!f)
         return false;
     fclose(f);
-    return same_file(dir, "table.stamp", (const uint8_t *)line, strlen(line)) && same_device(dir, device, n);
+    if (!same_file(dir, native ? "table-native.stamp" : "table.stamp", (const uint8_t *)line, strlen(line)))
+        return false;
+    if (native) {
+        snprintf(path, sizeof path, "%s/table-native.device", dir);
+        if (access(path, F_OK) == 0) {
+            size_t have_n;
+            uint8_t *have = slurp(path, &have_n);
+            bool ok = have && have_n == n && !memcmp(have, device, n);
+            free(have);
+            if (ok)
+                return true;
+            /* Not the same bytes: the same translator key is the same device. */
+            return same_device_file(dir, "table-native.device", device, n);
+        }
+    }
+    return same_device(dir, device, n);
 }
 
 static int on_progress(void *user, uint32_t done, uint32_t total)
@@ -399,17 +423,29 @@ void nvn_xlate_start(void)
     }
     char local[1100];
     snprintf(local, sizeof local, "%s/tables", shaders);
-    if (fits(nvn_shader_table_dir(), stamp, device, dn)) {
+    const bool native = nvn_shader_math_native();
+    if (fits(nvn_shader_table_dir(), stamp, device, dn, native)) {
         free(device);
         return;
     }
-    if (fits(local, stamp, device, dn)) {
+    if (fits(local, stamp, device, dn, native)) {
         pthread_mutex_lock(&X.lock);
         snprintf(X.dir, sizeof X.dir, "%s", local);
         X.have_dir = true;
         pthread_mutex_unlock(&X.lock);
         nvn_shader_tables_reopen();
         rl_log(RL_LOG_INFO, "nvn", "shader tables made on this device earlier: %s", local);
+        free(device);
+        return;
+    }
+    if (native) {
+        /* The translation makes exact tables only; making them would take minutes for tables this run does not read
+         * and leave the native ones as stale as they were. The stamp check refuses at load, naming them. */
+        rl_log(RL_LOG_ERROR, "nvn",
+               "gpu.math is native but the native-math shader tables in %s do not fit translator %s and this device, "
+               "and the on-device translation makes exact tables only: not translating (relift shaders --math native "
+               "makes them; gpu.math exact reads the exact tables)",
+               nvn_shader_table_dir(), stamp);
         free(device);
         return;
     }

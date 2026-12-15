@@ -249,6 +249,12 @@ bool nvn_shader_math_native(void)
     return g_tables.native;
 }
 
+const char *nvn_shader_table_base(void)
+{
+    pick_tables();
+    return g_tables.base;
+}
+
 const char *nvn_shader_expected_stamp(void)
 {
     pthread_mutex_lock(&g_lock);
@@ -310,15 +316,24 @@ static char *read_text(const char *path)
 static bool device_check_locked(const char *dir)
 {
     char path[1200];
-    snprintf(path, sizeof path, "%s/table.device", dir);
+    /* The native-math table has its own record (table-native.device): it can be made apart from the exact one, for
+     * another device. Tables made before the record existed are taken for the exact table's device. */
+    const char *record = "table.device";
+    if (g_tables.native) {
+        snprintf(path, sizeof path, "%s/table-native.device", dir);
+        if (file_exists(path))
+            record = "table-native.device";
+    }
+    snprintf(path, sizeof path, "%s/%s", dir, record);
     char *theirs = read_text(path);
     if (!theirs) {
-        rl_log(RL_LOG_INFO, "nvn", "the shader tables in %s do not name the device they were made for (no table.device)",
-               dir);
+        rl_log(RL_LOG_INFO, "nvn", "the shader tables in %s do not name the device they were made for (no %s)", dir,
+               record);
         return true;
     }
-    snprintf(path, sizeof path, "%s/device.json", nvn_shader_dir());
-    char *mine = read_text(path);
+    char mine_path[1200];
+    snprintf(mine_path, sizeof mine_path, "%s/device.json", nvn_shader_dir());
+    char *mine = read_text(mine_path);
     if (!mine) {
         free(theirs);
         return true;
@@ -327,11 +342,11 @@ static bool device_check_locked(const char *dir)
     bool ok = true;
     if (fit && nvn_fit_compare(theirs, mine, fit)) {
         snprintf(g_stamp_why, sizeof g_stamp_why,
-                 "the shader tables in %s were made for %s, which offers what this device, %s, lacks: %s. The driver "
-                 "refuses or crashes on programs that use it. Make the tables for this run's %s (relift shaders, or "
-                 "the on-device translation), or run on the driver the tables were made for; "
+                 "the shader tables in %s (%s) were made for %s, which offers what this device, %s, lacks: %s. The "
+                 "driver refuses or crashes on programs that use it. Make the tables for this run's %s (relift "
+                 "shaders, or the on-device translation), or run on the driver the tables were made for; "
                  "RELIFT_NVN_TABLE_DEVICE=allow runs them anyway, for a deliberate test",
-                 dir, fit->table_device, fit->this_device, fit->missing, path);
+                 dir, record, fit->table_device, fit->this_device, fit->missing, mine_path);
         const char *allow = getenv("RELIFT_NVN_TABLE_DEVICE");
         if (allow && !strcmp(allow, "allow"))
             rl_log(RL_LOG_WARN, "nvn", "%s (allowed by RELIFT_NVN_TABLE_DEVICE=allow)", g_stamp_why);
@@ -414,8 +429,12 @@ bool nvn_shader_stamp_check(char *why, size_t why_n)
                      "program was built by translator %s; "
                      "run relift shaders and relink with one relift, or set "
                      "RELIFT_NVN_TABLE_STAMP=allow for a "
-                     "deliberate A/B run",
-                     dir, made, want);
+                     "deliberate A/B run%s",
+                     dir, made, want,
+                     g_tables.native ? " (the native-math tables are made by relift shaders --math native, not by the "
+                                       "on-device translation, which makes exact tables only: gpu.math exact reads "
+                                       "those)"
+                                     : "");
             if (allowed)
                 rl_log(RL_LOG_WARN, "nvn", "%s (allowed by RELIFT_NVN_TABLE_STAMP=allow)", g_stamp_why);
             else {

@@ -31,7 +31,8 @@ use std::path::{Path, PathBuf};
 
 use relift_gpu_nv::translate::Math;
 use relift_gpu_table::{
-    BOTH, DEVICE_FILE, Programs, TraceSel, table_file, translate_math, translate_traced,
+    BOTH, DEVICE_FILE, Programs, TraceSel, device_file, table_file, translate_math,
+    translate_traced,
 };
 pub use relift_gpu_table::{STAMP, STAMP_FILE, stamp, stamp_of, stamp_of_mode};
 use relift_switch_shaders::{Arch as ScanArch, ImportSource, Options as ScanOptions, scan};
@@ -260,6 +261,9 @@ pub fn build_target(out: &Path, target: &str, jobs: usize) -> Result<TargetBuilt
             }
         }
         let _ = std::fs::remove_file(dir.join(DEVICE_FILE));
+        for m in BOTH {
+            let _ = std::fs::remove_file(dir.join(device_file(m)));
+        }
         return Ok(TargetBuilt::NoDevice(device));
     }
     Ok(TargetBuilt::Built(build_in(&programs, &dir, jobs, &BOTH)?))
@@ -494,8 +498,13 @@ fn tables_in(dir: &Path) -> Vec<PathBuf> {
             }
         }
     }
-    if !out.is_empty() && dir.join(DEVICE_FILE).is_file() {
-        out.push(dir.join(DEVICE_FILE));
+    if !out.is_empty() {
+        for m in BOTH {
+            let f = dir.join(device_file(m));
+            if f.is_file() && !out.contains(&f) {
+                out.push(f);
+            }
+        }
     }
     out
 }
@@ -853,6 +862,7 @@ mod tests {
                 td.join("table-native.rlspi"),
                 td.join("table-native.stamp"),
                 td.join(DEVICE_FILE),
+                td.join("table-native.device"),
             ],
             "a target carries the tables of both float math modes"
         );
