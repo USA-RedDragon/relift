@@ -491,7 +491,8 @@ jobs:
           echo "VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)" >> "$GITHUB_ENV"
 
       - name: Install clang, lld and LLVM's tools (llvm-mc, llvm-objcopy) for the test programs
-        if: matrix.part == 'tools' || matrix.part == 'tiny' || matrix.part == 'rest' || matrix.part == 'slow'
+        # linux-small builds the PE DLL fixtures with lld-link and llvm-dlltool.
+        if: matrix.part == 'tools' || matrix.part == 'tiny' || matrix.part == 'rest' || matrix.part == 'slow' || matrix.part == 'linux-small'
         run: scripts/ci/apt-install.sh clang lld llvm python3
 
       - name: Install gdb for e2e_diff
