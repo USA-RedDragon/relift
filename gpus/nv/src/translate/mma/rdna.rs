@@ -264,6 +264,7 @@ fn block_batch_size(rows: &[&[u32]]) -> usize {
 }
 /// A step of exact mode whose marked components are not redone yet.
 struct Pending {
+    slot: u32,
     words: [u32; 4],
     m16: u32,
     d: u32,
@@ -572,16 +573,37 @@ impl State {
         } else {
             z
         };
+        // Round to half; adding +0 makes a zero +0 as on the guest.
+        let hx = c.m.emit(op::F_CONVERT, th, &[d]);
+        c.m.deco(hx, NO_CONTRACTION, &[]);
+        let hz = c.m.c_null(h);
+        let hzm = c.m.emit(op::COMPOSITE_CONSTRUCT, th, &[hz]);
+        let fast = c.m.emit(op::F_ADD, th, &[hx, hzm]);
+        c.m.deco(fast, NO_CONTRACTION, &[]);
         let mut unsafe_mask = z;
         for j in 0..8u32 {
             let x = c.m.emit(op::COMPOSITE_EXTRACT, f, &[d, j]);
             let s = c.m.emit(op::COMPOSITE_EXTRACT, f, &[sm, j]);
             let cj = c.m.emit(op::COMPOSITE_EXTRACT, f, &[dw, j]);
+            let ca = c.ext(f, glsl::F_ABS, &[cj]);
+            let tot = c.m.emit(op::F_ADD, f, &[s, ca]);
+            let e = c.m.emit(op::F_MUL, f, &[tot, bound]);
+            let lo = c.m.emit(op::F_SUB, f, &[x, e]);
+            let hi = c.m.emit(op::F_ADD, f, &[x, e]);
+            let hl = c.m.emit(op::F_CONVERT, h, &[lo]);
+            let hh = c.m.emit(op::F_CONVERT, h, &[hi]);
+            // Equal halves (zeros of either sign included, NaN never):
+            // every value in [lo, hi] rounds the same, a zero to +0 below.
+            let safe = c.m.emit(F_ORD_EQUAL, bt, &[hl, hh]);
             if self.maxp > 1 {
                 let vh = c.m.t_vec(h, 2);
                 let hz = c.m.c_f16(0);
                 let acc = c.m.emit(op::COMPOSITE_EXTRACT, h, &[m16, j]);
-                let v = c.m.emit(op::COMPOSITE_CONSTRUCT, vh, &[acc, hz]);
+                // Safe slots are the final half; unsafe ones carry the
+                // accumulator until the redo replaces it in place.
+                let rounded = c.m.emit(op::COMPOSITE_EXTRACT, h, &[fast, j]);
+                let low = c.select(h, safe, rounded, acc);
+                let v = c.m.emit(op::COMPOSITE_CONSTRUCT, vh, &[low, hz]);
                 let cb = c.m.emit(op::BITCAST, u, &[v]);
                 let nan = c.m.emit(op::IS_NAN, bt, &[x]);
                 let bits = c.m.emit(op::BITCAST, u, &[x]);
@@ -593,28 +615,12 @@ impl State {
                 let p = c.m.emit(op::ACCESS_CHAIN, pu, &[self.var, at]);
                 c.m.emit_void(op::STORE, &[p, packed]);
             }
-            let ca = c.ext(f, glsl::F_ABS, &[cj]);
-            let tot = c.m.emit(op::F_ADD, f, &[s, ca]);
-            let e = c.m.emit(op::F_MUL, f, &[tot, bound]);
-            let lo = c.m.emit(op::F_SUB, f, &[x, e]);
-            let hi = c.m.emit(op::F_ADD, f, &[x, e]);
-            let hl = c.m.emit(op::F_CONVERT, h, &[lo]);
-            let hh = c.m.emit(op::F_CONVERT, h, &[hi]);
-            // Equal halves (zeros of either sign included, NaN never):
-            // every value in [lo, hi] rounds the same, a zero to +0 below.
-            let safe = c.m.emit(F_ORD_EQUAL, bt, &[hl, hh]);
             let bitj = c.m.c_u32(1 << j);
             let set = c.select(u, safe, z, bitj);
             unsafe_mask = c.m.emit(op::BITWISE_OR, u, &[unsafe_mask, set]);
         }
-        // Round to half; adding +0 makes a zero +0 as on the guest.
-        let hx = c.m.emit(op::F_CONVERT, th, &[d]);
-        c.m.deco(hx, NO_CONTRACTION, &[]);
-        let hz = c.m.c_null(h);
-        let hzm = c.m.emit(op::COMPOSITE_CONSTRUCT, th, &[hz]);
-        let fast = c.m.emit(op::F_ADD, th, &[hx, hzm]);
-        c.m.deco(fast, NO_CONTRACTION, &[]);
         self.pending.push(Pending {
+            slot,
             words: *words,
             m16,
             d,
@@ -836,41 +842,46 @@ impl State {
         }
         c.m.emit_void(op::BRANCH, &[head]);
         c.m.emit_void(op::LABEL, &[done]);
-        let mut fixed_all = Vec::new();
-        for (si, st) in pend.iter().enumerate() {
-            let mut fixed = st.fast;
+        let mut fixed = pend[0].fast;
+        if single {
             for j in 0..8u32 {
                 let bitj = c.m.c_u32(1 << j);
-                let has = c.m.emit(op::BITWISE_AND, u, &[st.mask, bitj]);
+                let has = c.m.emit(op::BITWISE_AND, u, &[pend[0].mask, bitj]);
                 let go = c.m.emit(op::I_NOT_EQUAL, bt, &[has, z]);
-                let rb = if single {
-                    let rv = if j < 4 { r0 } else { r1 };
-                    c.m.emit(op::COMPOSITE_EXTRACT, u, &[rv, j % 4])
-                } else {
-                    let n = c.m.c_u32(8 * si as u32 + j);
-                    let at = mul(c, n, 32);
-                    let at = c.m.emit(op::I_ADD, u, &[slot, at]);
-                    let p = c.m.emit(op::ACCESS_CHAIN, pu, &[ex, at]);
-                    c.m.emit(op::LOAD, u, &[p])
-                };
+                let rv = if j < 4 { r0 } else { r1 };
+                let rb = c.m.emit(op::COMPOSITE_EXTRACT, u, &[rv, j % 4]);
                 let v = c.m.emit(op::BITCAST, vh, &[rb]);
                 let sx = c.m.emit(op::COMPOSITE_EXTRACT, h, &[v, 0]);
-                let fx = c.m.emit(op::COMPOSITE_EXTRACT, h, &[st.fast, j]);
+                let fx = c.m.emit(op::COMPOSITE_EXTRACT, h, &[pend[0].fast, j]);
                 let x = c.select(h, go, sx, fx);
                 fixed = c.m.emit(COMPOSITE_INSERT, th, &[x, fixed, j]);
             }
-            fixed_all.push(fixed);
         }
         c.m.emit_void(op::BRANCH, &[merge]);
         c.m.emit_void(op::LABEL, &[merge]);
         self.label = merge;
-        let outs: Vec<u32> = pend
-            .iter()
-            .zip(fixed_all)
-            .map(|(st, fixed)| c.m.emit(op::PHI, th, &[st.fast, pred, fixed, done]))
-            .collect();
+        let outs: Vec<u32> = if single {
+            vec![c.m.emit(op::PHI, th, &[pend[0].fast, pred, fixed, done])]
+        } else {
+            pend.iter()
+                .map(|st| {
+                    let mut out = c.m.emit(op::COMPOSITE_CONSTRUCT, th, &[hzv]);
+                    for j in 0..8u32 {
+                        let at = add(c, st.slot, 32 * j);
+                        let p = c.m.emit(op::ACCESS_CHAIN, pu, &[ex, at]);
+                        let rb = c.m.emit(op::LOAD, u, &[p]);
+                        let pair = c.m.emit(op::BITCAST, vh, &[rb]);
+                        let x = c.m.emit(op::COMPOSITE_EXTRACT, h, &[pair, 0]);
+                        out = c.m.emit(COMPOSITE_INSERT, th, &[x, out, j]);
+                    }
+                    out
+                })
+                .collect()
+        };
         for (st, out) in pend.iter().zip(outs) {
-            self.phis.insert(out);
+            if single {
+                self.phis.insert(out);
+            }
             self.fixmap.insert(st.fast, out);
             for v in self.cache.values_mut() {
                 if *v == st.fast {

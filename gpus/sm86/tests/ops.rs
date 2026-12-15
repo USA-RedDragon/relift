@@ -269,14 +269,28 @@ fn wave32_large_block_reuses_the_staging_tile_for_corrections() {
     let s = common::translate_with(&program(&words), &opts).unwrap();
     assert_eq!(s.interface.host.warp_shared_bytes_per_warp, 12 * 1024);
     let mut private = 0;
+    let mut matrix_types = Vec::new();
+    let mut matrix_phis = 0;
+    let mut votes = 0;
     let mut i = 5;
     while i < s.spirv.len() {
         let op = s.spirv[i];
         if op & 0xffff == 59 && s.spirv[i + 3] == 6 {
             private += 1;
         }
+        match op & 0xffff {
+            4456 => matrix_types.push(s.spirv[i + 1]), // OpTypeCooperativeMatrixKHR
+            245 if matrix_types.contains(&s.spirv[i + 1]) => matrix_phis += 1,
+            335 => votes += 1, // OpGroupNonUniformAny
+            _ => {}
+        }
         i += (op >> 16) as usize;
     }
+    assert!(votes > 0 && !matrix_types.is_empty());
+    assert!(
+        matrix_phis <= votes,
+        "batched results stayed live across the vote: {matrix_phis} phis, {votes} votes"
+    );
     assert_eq!(
         private, 0,
         "dynamic private indexing spills the whole correction array"
