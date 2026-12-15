@@ -45,9 +45,24 @@ ships Windows effects. Its [ML integration guide](https://github.com/GPUOpen-Lib
 requires signed binaries. The published FSR 2/3 code does not contain the
 FSR 4 ML implementation, model data or a buildable set of ML shaders.
 Relift does not extract them from a DLL. The native loader still accepts
-user-supplied ABI-compatible `libxess.so`/`libxess.so.1` or
-`libamd_fidelityfx_loader_vk.so` where available. Neither adapter has an
-Apple library candidate.
+user-supplied ABI-compatible `libxess.so`/`libxess.so.1` or `libfsr4.so`/
+`libamd_fidelityfx_loader_vk.so`. Neither adapter has an Apple library candidate.
+
+On Linux, `RELIFT_UPSCALER=xess RELIFT_XESS_DIR=/path/to/lib ./game` requests
+XeSS before device creation. The adapter chooses the highest preset that fits
+both render axes: AA (1×), Ultra Quality Plus (1.3×), Ultra Quality (1.5×),
+Quality (1.7×), Balanced (2×), Performance (2.3×), Ultra Performance (3×).
+Use `RELIFT_UPSCALER=fsr4 RELIFT_FSR4_DIR=/path/to/lib ./game` for the FFX
+API. A provider may export `int reliftVkPrepareDevice(VkInstance,
+VkPhysicalDevice, PFN_vkGetInstanceProcAddr, const void **chain,
+const char **extension)` to check features, prepend persistent Vulkan feature
+structures without modifying existing nodes and request an extension. Zero
+means success. The driver must accept the resulting device and the provider
+must return a 4.x version for the selected context, regardless of GPU brand.
+
+Run `sh core/tests/vendor/check.sh` from `runtime/` after building `core_tests`
+on Linux with Vulkan. The test builds disposable libraries and checks the call
+order for successful and rejected requirements; it needs no vendor SDK.
 
 ## SDK references and terms
 

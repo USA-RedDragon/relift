@@ -6,6 +6,8 @@
 #include "xess.h"
 #include "fsr4.h"
 #include "vkdev.h"
+#include <stdlib.h>
+#include <relift/settings.h>
 
 static int required_instance(uint32_t *count, const char *const **names, uint32_t *version)
 {
@@ -49,6 +51,36 @@ TEST(vendor_xess_negotiates_before_device_creation_without_duplicate_extensions)
     b.phys = 3;
     CHECK(!rl_xess_device(&req, &b, why, sizeof why));
     CHECK(strstr(why, "-4"));
+}
+
+typedef struct feature_node {
+    uint32_t type;
+    struct feature_node *next;
+    uint32_t flag;
+} feature_node;
+
+static int separate_features(uint64_t instance, uint64_t gpu, void **features)
+{
+    static feature_node mutable_desc = { 1000351000, NULL, 1 };
+    static feature_node dot = { 1000280000, &mutable_desc, 1 };
+    if (instance != 1 || gpu != 2 || *features)
+        return -4;
+    *features = &dot;
+    return 0;
+}
+
+TEST(vendor_xess_accepts_separate_features_without_duplicating_promoted_flags)
+{
+    struct { uint32_t type; void *next; uint32_t flags[15]; } core13 = { .type = 53 };
+    core13.flags[13] = 1; /* shaderIntegerDotProduct */
+    char why[160];
+    xe_requirements req = { required_instance, required_device, separate_features };
+    const char *exts[4];
+    rl_vkdev_build b = { .instance = 1, .phys = 2, .pnext = &core13, .exts = exts, .max_exts = 4 };
+    CHECK(rl_xess_device(&req, &b, why, sizeof why));
+    const feature_node *head = b.pnext;
+    CHECK_EQ(head->type, 1000351000);
+    CHECK(head->flag && (void *)head->next == &core13 && !core13.next);
 }
 
 static rl_upscale_inputs frame(void)
@@ -97,6 +129,22 @@ static void RLVK_CALL transition(uint64_t cmd, uint32_t src, uint32_t dst, uint3
 static const rl_post_device dev = { .instance = 1, .physical_device = 2, .device = 3 };
 static const xe_api xe = { xe_create, xe_destroy, xe_begin, xe_run, xe_motion, xe_exp };
 
+TEST(vendor_xess_selects_all_seven_modes_from_the_render_extent)
+{
+    const uint32_t sizes[] = { 640, 835, 960, 1130, 1280, 1477, 1920 };
+    rl_upscale_inputs in = frame();
+    rl_vendor v = { .dev = dev, .barrier = transition };
+    char why[160];
+    for (uint32_t i = 0; i < 7; i++) {
+        in.in.width = sizes[i];
+        in.in.height = (sizes[i] * 9 + 15) / 16;
+        CHECK_EQ(rl_xess_record(&v, &xe, 4, &in, why, sizeof why), RL_VENDOR_OK);
+        CHECK_EQ(init.quality, 100 + i);
+        rl_vendor_retire(&v);
+    }
+    rl_vendor_drop(&v);
+}
+
 TEST(vendor_xess_records_and_retires_the_matching_history)
 {
     rl_upscale_inputs in = frame();
@@ -106,7 +154,7 @@ TEST(vendor_xess_records_and_retires_the_matching_history)
     CHECK_EQ(init.width, 1920);
     CHECK_EQ(init.height, 1080);
     CHECK_EQ(init.flags, 6);
-    CHECK_EQ(init.quality, 103);
+    CHECK_EQ(init.quality, 104);
     CHECK_EQ(exec.color.view, 11);
     CHECK_EQ(exec.depth.range.aspectMask, 2);
     CHECK_EQ(exec.velocity.image, 23);
@@ -130,6 +178,32 @@ TEST(vendor_xess_records_and_retires_the_matching_history)
     CHECK_EQ(barriers, 8);
     rl_vendor_drop(&v);
     CHECK_EQ(ends, 2);
+}
+
+/** @brief Run with the test-only libraries in tests/vendor/check.sh, never with a user's library. */
+TEST(vendor_shared_library_contract)
+{
+    if (!getenv("RELIFT_TEST_VENDOR_LOG"))
+        return;
+    rl_settings_declare_runtime();
+    rl_settings_set("picture.upscaler", getenv("RELIFT_UPSCALER"));
+    const rlvk_dev *d = rl_vkdev();
+    CHECK(d);
+    bool fsr = !strcmp(getenv("RELIFT_UPSCALER"), "fsr4");
+    char why[256];
+    bool ready = rl_vendor_ready(fsr ? RL_VENDOR_FSR4 : RL_VENDOR_XESS, d->device, why, sizeof why);
+    if (getenv("RELIFT_TEST_VENDOR_REJECT")) {
+        CHECK(!ready && why[0]);
+        return;
+    }
+    CHECK(ready);
+    if (!fsr) {
+        xe_api a = rl_xess_api();
+        rl_upscale_inputs in = frame();
+        rl_vendor v = { .dev = dev, .barrier = transition };
+        CHECK_EQ(rl_xess_record(&v, &a, 4, &in, why, sizeof why), RL_VENDOR_OK);
+        rl_vendor_drop(&v);
+    }
 }
 
 TEST(vendor_menu_only_offers_a_probed_backend_and_explains_failure)
@@ -157,14 +231,14 @@ TEST(vendor_xess_creation_failure_names_the_call_and_never_records)
     CHECK(!barriers && !ends);
 }
 
-static bool only_legacy, ignored_override;
+static bool only_legacy, ignored_override, bare_version;
 static f4_frame dispatched;
 static uint32_t query(void **ctx, f4_header *h)
 {
     if (ctx && h->type == 6) {
         f4_provider *p = (f4_provider *)h;
         p->id = ignored_override ? 33 : 42;
-        p->name = ignored_override ? "FSR 3.1.6" : "FSR 4.1.2 *";
+        p->name = ignored_override ? "FSR 3.1.6" : bare_version ? "4.1.2" : "FSR 4.1.2 *";
         return 0;
     }
     f4_versions *q = (f4_versions *)h;
@@ -175,7 +249,7 @@ static uint32_t query(void **ctx, f4_header *h)
         q->ids[0] = 33;
         q->names[0] = "FSR 3.1.4";
         q->ids[1] = 42;
-        q->names[1] = only_legacy ? "FSR 2.3.4" : "FSR 4.1.2 *";
+        q->names[1] = only_legacy ? "FSR 2.3.4" : bare_version ? "4.1.2" : "FSR 4.1.2 *";
     }
     return 0;
 }
@@ -227,6 +301,17 @@ TEST(vendor_fsr4_pins_a_real_ml_provider_and_maps_vk_resources)
     CHECK(!dispatched.reset && starts == 1 && barriers == 4);
     rl_vendor_drop(&v);
     CHECK_EQ(ends, 1);
+}
+
+TEST(vendor_fsr4_accepts_the_direct_provider_version_without_a_loader_prefix)
+{
+    rl_upscale_inputs in = frame();
+    rl_vendor v = { .dev = dev, .barrier = transition };
+    char why[160];
+    bare_version = true;
+    CHECK_EQ(rl_fsr4_record(&v, &amd, 4, &in, why, sizeof why), RL_VENDOR_OK);
+    CHECK_EQ(dispatched.cmd, 4);
+    rl_vendor_drop(&v);
 }
 
 TEST(vendor_fsr4_never_advertises_a_legacy_provider_as_ml)

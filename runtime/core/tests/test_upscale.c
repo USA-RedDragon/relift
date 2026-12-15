@@ -363,6 +363,7 @@ TEST(vendor_upscalers_name_their_libraries_and_need_every_symbol)
     CHECK(why[0] != 0);
 #if defined(__linux__)
     CHECK(strstr(why, "no native AMD library"));
+    CHECK(!strcmp(rl_vendor_names(RL_VENDOR_FSR4)[0], "libfsr4.so"));
 #endif
     CHECK(rl_upscale_temporal(RL_UPSCALE_FSR4) && rl_upscale_temporal(RL_UPSCALE_XESS));
     CHECK(!strcmp(rl_upscale_name(RL_UPSCALE_XESS), "xess"));
