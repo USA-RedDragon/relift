@@ -463,6 +463,30 @@ void nvn_flash_presented(replay *r, uint64_t frame)
         was_green = green;
         was_magenta = magenta;
     }
+    {
+        /* RELIFT_NVN_FLASH_AT=<present>[,...]: those presents are saved as a flash (their neighbours and every image
+         * each wrote) whatever their signatures, so two hosts' runs can be put side by side at the same present. */
+        static uint64_t at[16];
+        static int nat = -1;
+        if (nat < 0) {
+            nat = 0;
+            const char *e = getenv("RELIFT_NVN_FLASH_AT");
+            for (char *p = (char *)e; p && *p && nat < 16;) {
+                char *end;
+                unsigned long long v = strtoull(p, &end, 10);
+                if (end == p)
+                    break;
+                at[nat++] = v;
+                p = *end == ',' ? end + 1 : end;
+            }
+        }
+        for (int i = 0; i < nat; i++)
+            if (frame == at[i] + 1 && fl.saved < FLASH_MAX) {
+                fl.saved++;
+                rl_log(RL_LOG_INFO, "nvn", "flash at present %llu (RELIFT_NVN_FLASH_AT)", (unsigned long long)at[i]);
+                save_flash(r, at[i]);
+            }
+    }
     uint64_t bad;
     if (!rl_jump_push(&fl.jump, frame, sig, &bad)) {
         /* A present far from both neighbours that the neighbours' own distance kept from counting, logged so a missed

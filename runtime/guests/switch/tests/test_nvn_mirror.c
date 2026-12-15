@@ -1401,6 +1401,49 @@ TEST(nvn_counter_statistics_queries_run_only_while_a_statistics_counter_is_reset
     CHECK(nvn_vk_flush(&r));
 }
 
+TEST(nvn_headless_present_saves_the_requested_flash_and_its_neighbours)
+{
+    setenv("RELIFT_VIDEO", "headless", 1);
+    char dir[] = "nvn-flash-XXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    CHECK(!setenv("RELIFT_NVN_FLASH", dir, 1));
+    CHECK(!setenv("RELIFT_NVN_FLASH_AT", "1", 1));
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up || !nvn_texset_layout()) {
+        rmdir(dir);
+        return;
+    }
+    CHECK(nvn_flash_on());
+    uint64_t heap = t_heap(c, 0x400000), hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x80000 + hp - 1) / hp * hp, pool = heap + 0x300, tex = heap + 0x400;
+    CHECK(nvn_pool_make(pool, at, 64 * hp, 0));
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 64, .height = 64, .depth = 1, .levels = 1,
+                       .flags = 1u << 4, .stride = 256, .pool = pool };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    const int32_t crop[4] = { 0, 0, 64, 64 };
+    for (int i = 0; i < 3; ++i)
+        CHECK_EQ(nvn_present(c, t_mem(), 0, tex, crop, 0), RL_OK);
+    char path[128];
+    for (int i = 0; i < 3; ++i) {
+        snprintf(path, sizeof path, "%s/flash-000001/present-%06d.png", dir, i);
+        CHECK_EQ(remove(path), 0);
+        snprintf(path, sizeof path, "%s/flash-000001/trace-%06d.jsonl", dir, i);
+        remove(path);
+        snprintf(path, sizeof path, "%s/flash-000001/thumbs-%06d.jsonl", dir, i);
+        remove(path);
+        snprintf(path, sizeof path, "%s/flash-000001/thumbs-%06d.png", dir, i);
+        remove(path);
+    }
+    snprintf(path, sizeof path, "%s/flash-000001/flash.json", dir);
+    CHECK_EQ(remove(path), 0);
+    snprintf(path, sizeof path, "%s/flash-000001", dir);
+    CHECK_EQ(rmdir(path), 0);
+    CHECK_EQ(rmdir(dir), 0);
+}
+
 TEST(nvn_headless_present_polls_the_diff_trigger)
 {
     setenv("RELIFT_VIDEO", "headless", 1);

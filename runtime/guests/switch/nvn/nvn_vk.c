@@ -15114,6 +15114,26 @@ static bool present_to_slot(replay *r, vimg *v, const uint32_t rect[4], const rl
     return ok;
 }
 
+/** @brief Capture the same RGBA source as present_to_slot when there is no presenter. */
+static void present_watch_only(replay *r, vimg *v, const uint32_t rect[4], uint64_t frame)
+{
+    if (!nvn_flash_on() || v->aspect != VK_IMAGE_ASPECT_COLOR_BIT)
+        return;
+    bool direct = v->format == VK_FORMAT_R8G8B8A8_UNORM || v->format == VK_FORMAT_R8G8B8A8_SRGB;
+    VkImage tmp = NULL;
+    VkDeviceMemory tmp_mem = NULL;
+    if (direct || blit_rgba8(r, v, &tmp, &tmp_mem)) {
+        nvn_flash_present_record(r, direct ? v->image : tmp, rect, frame);
+        /* Even if signature allocation failed, the conversion must finish before tmp is freed. */
+        if (!tmp || nvn_vk_flush(r))
+            nvn_flash_presented(r, frame);
+    }
+    if (tmp)
+        VK(vkDestroyImage)(g.dev, tmp, NULL);
+    if (tmp_mem)
+        VK(vkFreeMemory)(g.dev, tmp_mem, NULL);
+}
+
 #define PRESENT_RATE_NS 5000000000ull
 
 /**
@@ -16295,6 +16315,8 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
             nvn_flash_presented(&r, n);
         }
     }
+    if (shown && cropped && v && !pres)
+        present_watch_only(&r, v, rect, n);
     /* Scheduled and file triggers also apply to headless frames, which have no presenter slot. */
     if (shown && cropped)
         nvn_diff_presented(&r, n);
