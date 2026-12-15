@@ -384,7 +384,14 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
     } else if expr == "new Object()" {
         "rlw_object(r)".into()
     } else if let Some((receiver, member)) = expr.split_once('.').or(match expr {
-        "setTimeout(arg0, arg1)" | "clearTimeout(arg0)" => Some(("globalThis", expr)),
+        "setTimeout(arg0, arg1)" | "clearTimeout(arg0)" | "fetch(arg0)" => {
+            Some(("globalThis", expr))
+        }
+        "new Headers()"
+        | "new AbortController()"
+        | "new Request(getStringFromWasm0(arg0, arg1), arg2)" => {
+            Some(("globalThis", expr.strip_prefix("new ")?))
+        }
         _ => None,
     }) {
         let object = if receiver == "globalThis" {
