@@ -310,6 +310,12 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
         .any(|g| expr == format!("typeof {g} === 'undefined' ? undefined : {g}"))
     {
         "rlw_retain(r, host->global)".into()
+    } else if expr == "Math.random()" {
+        "rlw_random(r)".into()
+    } else if expr == "Reflect.set(arg0, arg1, arg2)" {
+        "rlw_property(r,c->fp,1)".into()
+    } else if expr == "Reflect.has(arg0, arg1)" {
+        "rlw_property(r,c->fp,0)".into()
     } else if expr == "new Error()" {
         "rlw_error(c, RLW_UNDEFINED)".into()
     } else if expr == "new Array()" {

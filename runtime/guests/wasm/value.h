@@ -69,6 +69,8 @@ void rlw_set(rlw_realm *r, rlw_val o, const char *key, rlw_val v);
 /** @brief Property key of o (a new reference), or RLW_UNDEFINED. */
 rlw_val rlw_get(rlw_realm *r, rlw_val o, const char *key);
 
+rlw_val rlw_random(rlw_realm *r);
+int rlw_has(rlw_realm *r, rlw_val obj, const char *key);
 rlw_val rlw_array(rlw_realm *r);
 /** @brief Appends v to array a, taking the reference. */
 void rlw_push(rlw_realm *r, rlw_val a, rlw_val v);
