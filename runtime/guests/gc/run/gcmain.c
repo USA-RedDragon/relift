@@ -136,7 +136,7 @@ static void to_file(void *user, uint8_t b) { fputc(b, (FILE *)user); }
 
 int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
 {
-    const char *uart = NULL, *disc = NULL;
+    const char *uart = NULL, *disc = NULL, *card = NULL;
     /* RELIFT_GC_DUMP_RAW=1 captures pre-conversion EFB copies instead of the VI-selected XFB. */
     const char *capture = getenv("RELIFT_GC_DUMP_RAW");
     bool raw = capture && !strcmp(capture, "1");
@@ -145,6 +145,8 @@ int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
             uart = argv[++i];
         else if (!strcmp(argv[i], "--disc") && i + 1 < argc)
             disc = argv[++i];
+        else if (!strcmp(argv[i], "--card") && i + 1 < argc)
+            card = argv[++i];
         else if (!strcmp(argv[i], "--raw-efb"))
             raw = true;
         else {
@@ -172,6 +174,11 @@ int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
     rl_gc *m = rl_gc_create_on(vm.base + RL_GC_MEM1_CACHED);
     if (!m) {
         fprintf(stderr, "relift-gc: cannot create the machine\n");
+        return 1;
+    }
+    if (card && !rl_gc_mount_card(m, card)) {
+        fprintf(stderr, "relift-gc: cannot open raw memory card %s\n", card);
+        rl_gc_destroy(m);
         return 1;
     }
     uint32_t entry = 0;

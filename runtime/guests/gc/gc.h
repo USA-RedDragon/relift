@@ -119,6 +119,9 @@ void rl_gc_set_now(rl_gc *m, uint64_t tb);
 uint64_t rl_gc_di_next(const rl_gc *m);
 /** @brief Attach a plain, read-only GameCube disc image. */
 bool rl_gc_mount_disc(rl_gc *m, const char *path);
+
+/** @brief Insert a writable raw memory card in slot A; create a blank 4 Mbit card if absent. */
+bool rl_gc_mount_card(rl_gc *m, const char *path);
 /** @brief Read a byte range from the mounted disc, without issuing guest DI commands. */
 bool rl_gc_disc_read(rl_gc *m, uint32_t offset, void *dest, uint32_t size);
 /** @brief VI frame at a field boundary. Height is per field, stride in bytes; odd is zero for progressive. */

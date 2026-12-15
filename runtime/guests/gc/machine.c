@@ -50,6 +50,8 @@ void rl_gc_destroy(rl_gc *m)
     if (!m)
         return;
     rl_audio_close(m->audio);
+    if (m->card.file)
+        fclose(m->card.file);
     if (m->di.file)
         fclose(m->di.file);
     free(m->uart);
@@ -334,6 +336,11 @@ static void cp_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
 static uint32_t intsr_now(const rl_gc *m)
 {
     uint32_t v = m->intsr;
+    for (unsigned i = 0; i < 3; ++i) {
+        uint32_t csr = m->exi.ch[i].csr;
+        if (csr & (csr >> 1) & 0x405u)
+            v |= 16; /* EXI device, transfer or insertion interrupt. */
+    }
     if (m->si.reg[13] & (m->si.reg[13] >> 1) & 0x48000000)
         v |= 8; /* SI transfer complete or unread poll. */
     if ((m->di.reg[0] & (m->di.reg[0] >> 1) & 0x2a) || (m->di.reg[1] & 6) == 6)
