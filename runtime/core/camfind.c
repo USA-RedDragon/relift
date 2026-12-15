@@ -188,8 +188,10 @@ bool rl_camfind_fits_image(const float m[16], uint32_t flags, uint32_t w, uint32
     double k[5];
     if (!kind_of(a, k))
         return false;
-    double want = (double)h / (double)w;
-    return fabs(k[0] - want) <= 0.15 * want;
+    /* A world-to-view matrix has unit axes: x and y focal lengths equal (ratio 1). A projection of a wide scene has
+     * the ratio of its image, which a letterboxed scene rectangle does not show exactly: only the ratio 1 is refused. */
+    bool square = fabs((double)h / (double)w - 1.0) < 0.05;
+    return square || fabs(k[0] - 1.0) > 0.05;
 }
 
 const char *rl_camfind_kind_why(const float m[16], const float ref[16], uint32_t flags)
