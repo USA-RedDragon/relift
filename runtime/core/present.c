@@ -1865,7 +1865,9 @@ static int64_t display_period(rl_present *p, int64_t refresh, uint32_t shown, bo
         p->candidate = period;
         p->stable = 0;
     }
-    if (period != p->grid_period && ++p->stable >= 8) {
+    /* Stop sampling immediately when interpolation stops: an old grid can otherwise
+     * discard ready game pictures during the eight-frame debounce. */
+    if (period != p->grid_period && ((!period && shown == 1) || ++p->stable >= 8)) {
         p->grid_period = period;
         p->grid_next = 0;
         p->grid_delay = frame + refresh / 2;

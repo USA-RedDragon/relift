@@ -88,7 +88,7 @@ int64_t rl_fg_display_period(int64_t frame, int64_t refresh, uint32_t shown, boo
 /** @brief Evidence for variable refresh: a shown interval follows a non-vblank submission interval. */
 bool rl_fg_tracks_ready(int64_t queued, int64_t shown, int64_t refresh);
 
-/** @brief Time per output on a fixed-refresh display, zero for an unknown rate. */
+/** @brief Fixed output period, or zero for an unknown rate or non-divisor input without interpolation. */
 int64_t rl_fg_period(int64_t frame, int64_t refresh, uint32_t shown);
 
 /** @brief Sample (now-gap, now] at a constant period, carrying the next sample across game frames.

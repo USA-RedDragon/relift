@@ -77,12 +77,18 @@ int64_t rl_fg_period(int64_t frame, int64_t refresh, uint32_t shown)
      * at integer ratios (including 59.94 vs 60). Otherwise pick the closer output rate. */
     int64_t target = frame / shown;
     int64_t ticks = target / refresh;
+    if (shown == 1) {
+        /* Never hold back a finished game frame: an even cadence only where it is the game's own (an exact divisor
+         * of the refresh); elsewhere 0, so each frame is shown on the first vblank after it is ready. */
+        ticks = (frame + refresh / 2) / refresh;
+        return ticks && llabs(frame - ticks * refresh) <= frame / 200 ? ticks * refresh : 0;
+    }
     if (!ticks)
         return refresh;
     int64_t rem = target - ticks * refresh;
     /* Within 0.5% of a tie prefer two refreshes over either one or three. */
     int64_t delta = rem * (2 * ticks + 1) - ticks * refresh;
-    if (shown == 1 ? rem > target / 200 : delta > (ticks == 1 ? -target : target) / 200)
+    if (delta > (ticks == 1 ? -target : target) / 200)
         ticks++;
     return ticks * refresh;
 }
