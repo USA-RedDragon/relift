@@ -62,10 +62,108 @@ static void boot(rl_gc *m, uint32_t mail)
     }
 }
 
+static uint16_t get16(const uint8_t *p) { return (uint16_t)(p[0] << 8 | p[1]); }
+static uint32_t get32(const uint8_t *p) { return (uint32_t)get16(p) << 16 | get16(p + 2); }
+static void set16(uint8_t *p, uint16_t v)
+{
+    p[0] = (uint8_t)(v >> 8);
+    p[1] = (uint8_t)v;
+}
+static void set32(uint8_t *p, uint32_t v)
+{
+    set16(p, (uint16_t)(v >> 16));
+    set16(p + 2, (uint16_t)v);
+}
+
+static int16_t clip(int x) { return x > 32767 ? 32767 : x < -32768 ? -32768 : (int16_t)x; }
+
+/* libogc AESnd's 64-byte PB uses sample addresses (not byte addresses)
+ * and an inclusive loop end. Each frame consumes the previously latched
+ * sample, then advances by the integer part of the 16.16 phase. */
+static void aesnd_mix(rl_gc *m, uint8_t *pb)
+{
+    uint32_t flags = get32(pb + 40), start = get32(pb + 4), end = get32(pb + 8);
+    set32(pb + 40, flags | 0x100000);
+    m->dsp_output = get32(pb);
+    if ((flags & 0x40000008) != 0x40000000 || !start || start > end)
+        return;
+    uint32_t cursor = get32(pb + 12), step = get32(pb + 22), delay = get32(pb + 36);
+    uint16_t phase = get16(pb + 26);
+    int16_t sample[2] = {(int16_t)get16(pb + 28), (int16_t)get16(pb + 30)};
+    unsigned channels = 1 + (flags & 1);
+    unsigned skip = delay < 96 ? delay : 96;
+    set32(pb + 36, delay - skip);
+    for (unsigned i = skip; i < 96; i++) {
+        for (unsigned ch = 0; ch < 2; ch++)
+            m->dsp_mix[i][ch] = clip(m->dsp_mix[i][ch] + sample[ch]);
+        uint32_t advance = step + phase;
+        phase = (uint16_t)advance;
+        for (unsigned n = advance >> 16; n; n--) {
+            for (unsigned ch = 0; ch < channels; ch++) {
+                uint16_t raw = (flags & 2) ? get16(m->aram + ((cursor * 2) & 0xfffffe))
+                                           : (uint16_t)(m->aram[cursor & 0xffffff] << 8);
+                cursor = cursor == end ? start : cursor + 1;
+                set16(pb + 18, get16(pb + 16));
+                set16(pb + 16, raw);
+                sample[ch] = (int16_t)(raw ^ ((flags & 4) ? 0x8000 : 0));
+            }
+            if (channels == 1)
+                sample[1] = sample[0];
+            for (unsigned ch = 0; ch < 2; ch++)
+                sample[ch] = clip((sample[ch] * get16(pb + 32 + ch * 2)) >> 8);
+        }
+    }
+    set32(pb + 12, cursor);
+    set16(pb + 26, phase);
+    set16(pb + 28, (uint16_t)sample[0]);
+    set16(pb + 30, (uint16_t)sample[1]);
+}
+
+static void aesnd(rl_gc *m, uint32_t mail)
+{
+    if (m->dsp_command == 0x80) {
+        m->dsp_pb = mail;
+        m->dsp_command = 0;
+        return;
+    }
+    switch (mail) {
+    case 0xface0080:
+        m->dsp_command = 0x80;
+        return;
+    case 0xface0010:
+    case 0xface0020: {
+        int64_t at = rl_gc_mem1_offset(m->dsp_pb, 64);
+        if (at < 0)
+            return;
+        if (mail == 0xface0010)
+            memset(m->dsp_mix, 0, sizeof m->dsp_mix);
+        aesnd_mix(m, m->mem1 + at);
+        break;
+    }
+    case 0xface0100: {
+        int64_t at = rl_gc_mem1_offset(m->dsp_output, sizeof m->dsp_mix);
+        if (at < 0)
+            return;
+        for (unsigned i = 0; i < 96; i++) {
+            set16(m->mem1 + at + i * 4, (uint16_t)m->dsp_mix[i][1]);
+            set16(m->mem1 + at + i * 4 + 2, (uint16_t)m->dsp_mix[i][0]);
+        }
+        break;
+    }
+    case 0xfacedead:
+        reply(m, 0xdcd10003, true);
+        return;
+    default: return;
+    }
+    reply(m, 0xdcd10004, true);
+}
+
 void rl_gc_dsp_mail(rl_gc *m, uint32_t value)
 {
     if (!m->dsp_hash)
         boot(m, value);
     else if (value == 0xcdd10002)
         rl_gc_dsp_reset(m);
+    else
+        aesnd(m, value);
 }
