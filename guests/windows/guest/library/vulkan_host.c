@@ -78,6 +78,19 @@ static void run(void (*rec)(VkCommandBuffer, void *), void *user)
     CHECK(vkCreateFence(dev, &fci, NULL, &fence));
     if (user && rec == lifted) {
         assert(!vkprobe_vk_bind(user, VK_OBJECT_TYPE_FENCE, (uint64_t)fence));
+        /* A host may retire a later completed slot before this one. */
+        VkFence others[15];
+        fci.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+        for (unsigned i = 0; i < 15; ++i) {
+            CHECK(vkCreateFence(dev, &fci, NULL, &others[i]));
+            assert(!vkprobe_vk_bind(user, VK_OBJECT_TYPE_FENCE, (uint64_t)others[i]));
+        }
+        assert(vkprobe_vk_bind(user, VK_OBJECT_TYPE_FENCE, (uint64_t)fence) == VKPROBE_BUSY);
+        for (unsigned i = 0; i < 15; ++i) {
+            assert(!vkprobe_vk_retire(user, (uint64_t)others[i]));
+            assert(vkprobe_vk_retire(user, (uint64_t)others[i]) == VKPROBE_ARGUMENT);
+            vkDestroyFence(dev, others[i], NULL);
+        }
         assert(vkprobe_vk_retire(user, (uint64_t)fence) == VKPROBE_BUSY);
         assert(vkprobe_close(user) == VKPROBE_BUSY);
     }

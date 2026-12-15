@@ -34,7 +34,8 @@ typedef struct embed_vk {
     uint64_t report_pc, report_user;
     VkInstance report_instance;
     VkDebugReportCallbackEXT report;
-    VkFence fence;
+    VkFence fences[64];
+    unsigned nfences;
     pthread_mutex_t lock;
 } embed_vk;
 
@@ -582,20 +583,25 @@ static void vk_close(embed_image *im)
 /* Under registry, with no active call. */
 static int vk_busy(const embed_image *im)
 {
-    return im->vk->report_token || im->vk->fence;
+    return im->vk->report_token || im->vk->nfences;
 }
 
 /* Called with a live activation, never with the registry mutex held. */
 static int vk_retire(embed_image *im, uint64_t fence)
 {
     embed_vk *vk = im->vk;
-    if (!fence || (uint64_t)vk->fence != fence)
+    unsigned i = 0;
+    while (i < vk->nfences && (uint64_t)vk->fences[i] != fence)
+        ++i;
+    if (i == vk->nfences)
         return ARGUMENT;
     vkf_fns *device = vk_find(vk, VKG_KIND_VkDevice, vk->device);
     PFN_vkGetFenceStatus get = (PFN_vkGetFenceStatus)device->f[VKG_vkGetFenceStatus];
-    VkResult status = get((VkDevice)(uintptr_t)vk->device, vk->fence);
-    if (status == VK_SUCCESS || status == VK_ERROR_DEVICE_LOST)
-        vk->fence = 0;
+    VkResult status = get((VkDevice)(uintptr_t)vk->device, vk->fences[i]);
+    if (status == VK_SUCCESS || status == VK_ERROR_DEVICE_LOST) {
+        --vk->nfences;
+        vk->fences[i] = vk->fences[vk->nfences];
+    }
     if (status == VK_NOT_READY)
         return BUSY;
     return status == VK_SUCCESS ? SUCCESS : GUEST;
@@ -609,12 +615,15 @@ static int vk_bind(embed_image *im, uint32_t type, uint64_t handle)
                                      VKG_KIND_VkQueue, 0, VKG_KIND_VkCommandBuffer};
     embed_vk *vk = im->vk;
     if (type == VK_OBJECT_TYPE_FENCE && handle) {
-        if (vk->fence)
+        for (unsigned i = 0; i < vk->nfences; ++i)
+            if ((uint64_t)vk->fences[i] == handle)
+                return BUSY;
+        if (vk->nfences == COUNT(vk->fences))
             return BUSY;
         vkf_fns *device = vk_find(vk, VKG_KIND_VkDevice, vk->device);
         if (!device || !device->f[VKG_vkGetFenceStatus])
             return IMPORT;
-        vk->fence = (VkFence)handle;
+        vk->fences[vk->nfences++] = (VkFence)handle;
         return SUCCESS;
     }
     uint32_t kind = type < COUNT(kinds) ? kinds[type] : 0;
