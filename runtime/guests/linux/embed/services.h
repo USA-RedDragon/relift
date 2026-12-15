@@ -1,5 +1,6 @@
 #include "core/embed/heap.h"
 #include "bytes.h"
+#include "strings.h"
 #include "thread.h"
 #include "locale.h"
 #include <stdio.h>

@@ -1,12 +1,19 @@
 #include <stdint.h>
 #include <string.h>
 #include <wchar.h>
+#include <stdlib.h>
 
 uint64_t wide(uint64_t addr)
 {
     wchar_t *p = (wchar_t *)(uintptr_t)addr;
     if (wcsncpy(p, L"ab", 4) != p || wcslen(p) != 2 || p[3])
         return 1;
+    if (wcsncat(p, L"cd", 1) != p || wcscmp(p, L"abc"))
+        return 5;
+    wchar_t *dup = wcsdup(p);
+    if (!dup || wmemcmp(dup, p, 4) || wmemset(p + 2, 0, 2) != p + 2 || wmemcmp(dup, p, 4) <= 0)
+        return 6;
+    free(dup);
     if (wcsncpy(p, L"cdef", 2) != p || p[0] != L'c' || p[1] != L'd' || p[2])
         return 2;
     if (wmemcpy(p + 2, p, 2) != p + 2 || wmemmove(p + 1, p, 3) != p + 1 || p[3] != L'c')
@@ -23,5 +30,13 @@ uint64_t exercise(uint64_t addr)
         return 2;
     if (strcmp(p, "ppacked") || strncmp(p, "ppac", 4) || strncmp(p, "ppac", 5) <= 0)
         return 3;
+    if (strcpy(p, "a") != p || strcat(p, "ba") != p || strchr(p, 'a') != p || strrchr(p, 'a') != p + 2)
+        return 4;
+    if (strstr(p, "ba") != p + 1 || strstr(p, "bb"))
+        return 5;
+    char *dup = strdup("ppacked");
+    if (!dup || strncpy(p, dup, 12) != p || p[11] || strcmp(p, dup))
+        return 6;
+    free(dup);
     return 42;
 }
