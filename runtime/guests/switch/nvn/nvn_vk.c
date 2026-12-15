@@ -693,7 +693,7 @@ static void submit_handed_to(uint64_t v)
  * Which one is a fact of the driver, found by tl_probe on a thread at bring-up: a batch held on a host-signaled semaphore
  * signals a probe timeline, and a second signal of it is submitted; when that submit does not return while the first
  * is held, timeline signals wait for the GPU. Until the probe ends the host signals; it moves to the GPU only when no
- * host signal is still to come, so the values stay in order. RELIFT_NVN_TIMELINE=gpu or host sets it.
+ * host signal is still to come, so the values stay in order. RELIFT_NVN_TIMELINE_SIGNAL=gpu or host sets it.
  */
 enum { TL_UNKNOWN, TL_GPU, TL_HOST };
 #define RETIRE_JOBS 64u
@@ -990,15 +990,15 @@ bool nvn_vk_import_revalidates_now(void)
     return p12.driverID == VK_DRIVER_ID_MESA_RADV || p12.driverID == VK_DRIVER_ID_AMD_OPEN_SOURCE;
 }
 
-/** @brief Sets who signals the timeline from RELIFT_NVN_TIMELINE, else starts the probe; at bring-up. */
+/** @brief Sets who signals the timeline from RELIFT_NVN_TIMELINE_SIGNAL, else starts the probe; at bring-up. */
 static void tl_start(void)
 {
-    const char *e = getenv("RELIFT_NVN_TIMELINE");
+    const char *e = getenv("RELIFT_NVN_TIMELINE_SIGNAL");
     if (!tl_start_retire())
         return;
     if (e && (!strcmp(e, "gpu") || !strcmp(e, "host"))) {
         tl.found = tl.mode = !strcmp(e, "gpu") ? TL_GPU : TL_HOST;
-        rl_log(RL_LOG_INFO, "nvn", "the timeline is signaled by the %s (RELIFT_NVN_TIMELINE)", e);
+        rl_log(RL_LOG_INFO, "nvn", "the timeline is signaled by the %s (RELIFT_NVN_TIMELINE_SIGNAL)", e);
         return;
     }
     if (tl_desktop_driver()) {
@@ -7192,7 +7192,7 @@ int nvn_vk_timeline_check(void)
     int found = __atomic_load_n(&tl.found, __ATOMIC_ACQUIRE);
     printf("  timeline probe: %s, the second signal returned in %.3f ms\n", found == TL_GPU ? "GPU signals" : "host signals",
            (double)tl.probe_ns / 1e6);
-    if (found != TL_GPU && !getenv("RELIFT_NVN_TIMELINE"))
+    if (found != TL_GPU && !getenv("RELIFT_NVN_TIMELINE_SIGNAL"))
         return 2; /* this PC's device signals timelines without waiting for the GPU */
     nvn_lock();
     nvn_vk_settle();
