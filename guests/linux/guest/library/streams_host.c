@@ -23,6 +23,11 @@ int main(void)
         assert(!streams_call_choose(instance, i, &out));
         assert(out == STREAMS_STDIN + (unsigned)i);
     }
+    uint64_t pc, args[] = {5};
+    assert(!streams_call_choose(instance, 9, &pc));
+    assert(!streams_guest_call(instance, pc, args, 1, &out) && out == 42);
+    assert(streams_guest_call(instance, pc, args, 13, &out) == STREAMS_ARGUMENT);
+    assert(streams_guest_call(instance, 0, args, 1, &out) == STREAMS_ARGUMENT);
     assert(!streams_call_choose(instance, 8, &out) && out == 42);
     assert(!streams_call_choose(instance, 7, &out) && out == 42);
     assert(!streams_call_choose(instance, 6, &out) && out == 42);
