@@ -1,8 +1,16 @@
 #include <stdint.h>
 #include <stdio.h>
+#include <time.h>
+#include <unistd.h>
 
 uint64_t choose(uint64_t which)
 {
+    if (which == 5) {
+        struct timespec t = {0};
+        if (syscall(228, 0, &t) || t.tv_sec < 1 || t.tv_nsec < 0 || t.tv_nsec >= 1000000000)
+            return 1;
+        return fflush(stdout) || fflush(stderr) ? 2 : 42;
+    }
     if (which == 4)
         __asm__ volatile(".byte 0xec");
     if (which > 2)

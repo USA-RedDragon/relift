@@ -1,7 +1,9 @@
 namespace = "streams"
 [dependencies]
-"libc.so.6" = ["stdin@GLIBC_2.2.5", "stdout@GLIBC_2.2.5", "stderr@GLIBC_2.2.5", "fputs@GLIBC_2.2.5"]
+"libc.so.6" = ["syscall@GLIBC_2.2.5", "fflush@GLIBC_2.2.5", "stdin@GLIBC_2.2.5", "stdout@GLIBC_2.2.5", "stderr@GLIBC_2.2.5", "fputs@GLIBC_2.2.5"]
 [exports]
 choose = "u64(u64)"
 [imports]
+"syscall@GLIBC_2.2.5" = "runtime"
+"fflush@GLIBC_2.2.5" = "runtime"
 "fputs@GLIBC_2.2.5" = "reject"
