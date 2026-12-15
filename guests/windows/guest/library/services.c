@@ -43,6 +43,8 @@ __declspec(dllimport) int QueryPerformanceCounter(long long *);
 __declspec(dllimport) int QueryPerformanceFrequency(long long *);
 __declspec(dllimport) void *GetModuleHandleW(const unsigned short *);
 __declspec(dllimport) void *GetProcAddress(void *, const char *);
+__declspec(dllimport) void *GetModuleHandleA(const char *);
+__declspec(dllimport) int SleepConditionVariableCS(void *, void *, unsigned);
 __declspec(dllimport) int IsProcessorFeaturePresent(unsigned);
 __declspec(dllimport) int DisableThreadLibraryCalls(void *);
 __declspec(dllimport) float ceilf(float);
@@ -322,6 +324,26 @@ __declspec(dllexport) word typeinfo(void)
     free(c);
     free(d);
     __std_type_info_destroy_list(head);
+    return 100;
+}
+
+/* The MSVC CRT finds condition variables this way at start-up. */
+__declspec(dllexport) word system(word x)
+{
+    void *k = GetModuleHandleW(u"api-ms-win-core-synch-l1-2-0.dll");
+    if (!k || k != GetModuleHandleW(u"KERNEL32.DLL") || k != GetModuleHandleA("kernel32.dll"))
+        return 1;
+    void (*wake)(void *) = (void (*)(void *))GetProcAddress(k, "WakeAllConditionVariable");
+    int (*sleep_cs)(void *, void *, unsigned) =
+        (int (*)(void *, void *, unsigned))GetProcAddress(k, "SleepConditionVariableCS");
+    if (!wake || !sleep_cs || GetProcAddress(k, "NotAKernelFunction") || GetLastError() != 127)
+        return 2;
+    if (GetModuleHandleW(u"d3d12.dll") || GetLastError() != 126)
+        return 3;
+    void *cv = 0;
+    wake(&cv);
+    if (x)
+        sleep_cs(&cv, cs, 0);
     return 100;
 }
 

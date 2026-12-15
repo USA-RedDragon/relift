@@ -90,6 +90,7 @@ pub const SERVICES: &[&str] = &[
     "kernel32!WakeAllConditionVariable",
     "kernel32!WakeConditionVariable",
     "kernel32!SleepConditionVariableSRW",
+    "kernel32!SleepConditionVariableCS",
     "kernel32!MultiByteToWideChar",
     "kernel32!WideCharToMultiByte",
     "msvcp!_Mtx_init_in_situ",

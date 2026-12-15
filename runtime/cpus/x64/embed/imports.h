@@ -18,6 +18,14 @@ static uint64_t gate_address(EMBED_FRAME *f, const char *name)
     return 0;
 }
 
+static uint64_t service_gate(const char *key)
+{
+    for (size_t i = 0; imports[i].name; ++i)
+        if (imports[i].service && !strcmp(imports[i].name, key))
+            return GATE_BASE + 4 * i;
+    return 0;
+}
+
 static uint64_t gate(rl_ctx *c, uint8_t *mem)
 {
     embed_image *im = c->thread->image;

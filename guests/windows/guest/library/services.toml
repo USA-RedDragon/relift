@@ -13,5 +13,6 @@ strops = "u64(u64)"
 mutexes = "u64(u64)"
 secure = "u64(u64)"
 typeinfo = "u64()"
+system = "u64(u64)"
 [imports]
 "peer.dll!lock_peer" = "u64(u64)"
