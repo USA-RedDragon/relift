@@ -16325,7 +16325,7 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
         shown = v != NULL;
     }
     if (shown && cropped && pres) {
-        nvn_motion_present(&r, v, rect);
+        nvn_motion_present(&r, v, rect, interval);
         rl_present_slot slot;
         VkImage native;
         uint32_t nrect[4] = { 0, 0, rect[2], rect[3] };

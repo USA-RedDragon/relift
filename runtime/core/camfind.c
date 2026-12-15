@@ -150,7 +150,7 @@ double rl_camfind_score(const float *cur, const float *prev, uint32_t flags, con
  * row's direction part and its constant, all against the w row's length; false when the w row or a focal length is
  * zero or the view rows are not orthogonal.
  */
-static bool kind_of(const float m[16], double out[5])
+static bool kind_of(const float m[16], double out[5], double *focal_y)
 {
     double w[3] = { m[12], m[13], m[14] };
     double g = sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
@@ -171,11 +171,39 @@ static bool kind_of(const float m[16], double out[5])
     if (fabs(dot) > RL_CAMFIND_KIND_TOL * focal[0] * focal[1] * g * g)
         return false;
     double e = (m[8] * u[0] + m[9] * u[1] + m[10] * u[2]) / g;
+    if (focal_y)
+        *focal_y = focal[1];
     out[0] = focal[0] / focal[1];
     out[1] = centre[0];
     out[2] = centre[1];
     out[3] = e;
     out[4] = m[11] - e * m[15];
+    return true;
+}
+
+bool rl_camfind_projection(const float m[16], bool minus_one, bool inverted, float *near_plane, float *far_plane,
+                           float *fov)
+{
+    double k[5], fy;
+    if (!kind_of(m, k, &fy))
+        return false;
+    /* A rigid perspective has z/w = slope + intercept / distance. Remove the shared view translation
+     * and scale; reject oblique depth planes for which a single near/far pair would be misleading. */
+    double g = sqrt((double)m[12] * m[12] + (double)m[13] * m[13] + (double)m[14] * m[14]);
+    for (int j = 0; j < 3; j++)
+        if (fabs(m[8 + j] - k[3] * m[12 + j]) > 1e-6 * g)
+            return false;
+    double low = minus_one ? -1 : 0;
+    if (k[3] == low || k[3] == 1)
+        return false;
+    float n = (float)((k[4] / g) / ((inverted ? 1 : low) - k[3]));
+    float f = (float)((k[4] / g) / ((inverted ? low : 1) - k[3]));
+    float angle = (float)(2 * atan(1 / fy));
+    if (!(n > 0 && f > n && isfinite(f) && angle > 0 && angle < 3.14159265f))
+        return false;
+    *near_plane = n;
+    *far_plane = f;
+    *fov = angle;
     return true;
 }
 
@@ -195,7 +223,7 @@ bool rl_camfind_fits_image(const float m[16], uint32_t flags, uint32_t w, uint32
     float a[16];
     rl_camfind_row_major(m, flags, a);
     double k[5];
-    if (!kind_of(a, k))
+    if (!kind_of(a, k, NULL))
         return false;
     /* A world-to-view matrix has unit axes: x and y focal lengths equal (ratio 1). A projection of a wide scene has
      * the ratio of its image, which a letterboxed scene rectangle does not show exactly: only the ratio 1 is refused. */
@@ -211,7 +239,7 @@ const char *rl_camfind_kind_why(const float m[16], const float ref[16], uint32_t
     rl_camfind_row_major(m, flags, a);
     rl_camfind_row_major(ref, flags, b);
     double ka[5], kb[5];
-    if (!kind_of(a, ka) || !kind_of(b, kb))
+    if (!kind_of(a, ka, NULL) || !kind_of(b, kb, NULL))
         return "not a rigid view";
     /* aspect, depth row: relative (the float matrix carries them to about 1e-7); the image centre: absolute, wide
      * enough for a temporal upscaler's sub-pixel jitter (under 1e-2 of the half-image at 200 pixels and over) */
