@@ -1241,6 +1241,61 @@ TEST(nvn_pipe_a_real_older_keys_file_converts_to_what_this_runtime_records)
     rmdir(dir);
 }
 
+TEST(nvn_pipe_records_the_exact_texture_kinds_queued_behind_a_ready_library)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes) || !nvn_pipe_uses_libraries())
+        return;
+    char dir[] = "nvn_pipe_spec_XXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    setenv("RELIFT_PIPELINE_CACHE", dir, 1);
+    nvn_pipe_cache_uuid_for_test(zero_uuid);
+    nvn_pipe_init();
+    CHECK(nvn_draw_layouts());
+    VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
+    CHECK(vs && fs);
+    char vert[65] = "vertex", frag[65] = "fragment";
+    const char *keys[5] = { vert, frag };
+    nvn_pipe_key k;
+    make_key(&k, vs, fs, VK_FORMAT_R8G8B8A8_UNORM, 16);
+    k.nspec[1] = 1;
+    k.spec_map[1][0] = (VkSpecializationMapEntry){ NVN_FETCH_KIND_SPEC, 0, 4 };
+    k.spec[1][0] = NVN_KIND_AT_RUN_TIME;
+    VkPipeline generic = nvn_pipe_graphics(&k);
+    CHECK(generic);
+    nvn_pipe_record_graphics(keys, &k);
+    uint32_t before, after, graphics, compute;
+    nvn_pipe_held(&before, &graphics, &compute);
+    k.spec[1][0] = 2;
+    CHECK(nvn_pipe_graphics(&k) == generic);
+    nvn_pipe_record_graphics(keys, &k);
+    /* Join the queued make before releasing its shader module or resetting the cache. */
+    for (unsigned i = 0; i < 5000; i++) {
+        nvn_pipe_held(&after, &graphics, &compute);
+        if (after > before)
+            break;
+        rl_sleep_ns(1000000);
+    }
+    CHECK(after > before);
+    nvn_pipe_save();
+    nvn_pipe_init();
+    uint32_t count = nvn_pipe_recorded();
+    bool exact = count == 2 && nvn_pipe_recorded_at(1)->k.spec[1][0] == 2;
+    unsetenv("RELIFT_PIPELINE_CACHE");
+    nvn_pipe_cache_uuid_for_test(NULL);
+    nvn_pipe_init();
+    char path[300];
+    snprintf(path, sizeof path, "%s/" ZU "/pipeline-keys.bin", dir);
+    remove(path);
+    snprintf(path, sizeof path, "%s/" ZU "/pipeline-cache.bin", dir);
+    remove(path);
+    rm_cache_dir(dir);
+    VK(vkDestroyShaderModule)(g.dev, vs, NULL);
+    VK(vkDestroyShaderModule)(g.dev, fs, NULL);
+    CHECK_EQ(count, 2u);
+    CHECK(exact);
+}
+
 TEST(nvn_pipe_records_what_the_game_made_and_reads_it_back_on_the_same_device)
 {
     nvn_probes probes;
