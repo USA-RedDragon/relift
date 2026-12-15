@@ -16,6 +16,8 @@ FN(vkDestroyDescriptorSetLayout); FN(vkCreatePipelineLayout); FN(vkDestroyPipeli
 FN(vkCreateComputePipelines); FN(vkDestroyPipeline); FN(vkCreateDescriptorPool);
 FN(vkDestroyDescriptorPool); FN(vkAllocateDescriptorSets); FN(vkUpdateDescriptorSets);
 FN(vkCmdBindPipeline); FN(vkCmdBindDescriptorSets); FN(vkCmdPushConstants); FN(vkCmdPipelineBarrier);
+FN(vkCreateBuffer); FN(vkDestroyBuffer); FN(vkGetBufferMemoryRequirements); FN(vkAllocateMemory); FN(vkFreeMemory);
+FN(vkBindBufferMemory); FN(vkMapMemory); FN(vkUnmapMemory); FN(vkCmdCopyBuffer);
 static VkDevice dev;
 static VkDescriptorSetLayout dsl;
 static VkPipelineLayout layout;
@@ -35,6 +37,8 @@ __declspec(dllexport) word setup(word device)
     LOAD(vkCreateComputePipelines); LOAD(vkDestroyPipeline); LOAD(vkCreateDescriptorPool);
     LOAD(vkDestroyDescriptorPool); LOAD(vkAllocateDescriptorSets); LOAD(vkUpdateDescriptorSets);
     LOAD(vkCmdBindPipeline); LOAD(vkCmdBindDescriptorSets); LOAD(vkCmdPushConstants); LOAD(vkCmdPipelineBarrier);
+    LOAD(vkCreateBuffer); LOAD(vkDestroyBuffer); LOAD(vkGetBufferMemoryRequirements); LOAD(vkAllocateMemory);
+    LOAD(vkFreeMemory); LOAD(vkBindBufferMemory); LOAD(vkMapMemory); LOAD(vkUnmapMemory); LOAD(vkCmdCopyBuffer);
     VkShaderModuleCreateInfo sm = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, 0, 0, sizeof fill, fill};
     VkShaderModule shader;
     TRY(vkCreateShaderModule_(dev, &sm, 0, &shader));
@@ -74,8 +78,55 @@ __declspec(dllexport) word record(word cb, word buffer, word n, word mul, word a
     return 0;
 }
 
+static VkBuffer stage;
+static VkDeviceMemory stage_mem;
+static unsigned *mapped;
+
+/* A host-visible staging buffer the DLL keeps mapped. */
+__declspec(dllexport) word staging(word type, word words)
+{
+    VkBufferCreateInfo bci = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, 0, 0, 4 * words,
+                              VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT};
+    TRY(vkCreateBuffer_(dev, &bci, 0, &stage));
+    VkMemoryRequirements req;
+    vkGetBufferMemoryRequirements_(dev, stage, &req);
+    VkMemoryAllocateInfo mai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, 0, req.size, (unsigned)type};
+    TRY(vkAllocateMemory_(dev, &mai, 0, &stage_mem));
+    TRY(vkBindBufferMemory_(dev, stage, stage_mem, 0));
+    TRY(vkMapMemory_(dev, stage_mem, 0, VK_WHOLE_SIZE, 0, (void **)&mapped));
+    for (word i = 0; i < words; ++i)
+        mapped[i] = (unsigned)(i * 5 + 1);
+    return 0;
+}
+
+/* Copies staging to the host's buffer, or the host's buffer to staging. */
+__declspec(dllexport) word copy(word cb, word buffer, word words, word to_host)
+{
+    VkBufferCopy region = {0, 0, 4 * words};
+    if (to_host)
+        vkCmdCopyBuffer_((VkCommandBuffer)cb, stage, (VkBuffer)buffer, 1, &region);
+    else
+        vkCmdCopyBuffer_((VkCommandBuffer)cb, (VkBuffer)buffer, stage, 1, &region);
+    VkMemoryBarrier bar = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, 0, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_HOST_READ_BIT};
+    vkCmdPipelineBarrier_((VkCommandBuffer)cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &bar, 0, 0, 0, 0);
+    return 0;
+}
+
+__declspec(dllexport) word sum(word words)
+{
+    word total = 0;
+    for (word i = 0; i < words; ++i)
+        total += mapped[i];
+    return total;
+}
+
 __declspec(dllexport) word teardown(void)
 {
+    if (stage_mem) {
+        vkUnmapMemory_(dev, stage_mem);
+        vkFreeMemory_(dev, stage_mem, 0);
+        vkDestroyBuffer_(dev, stage, 0);
+    }
     vkDestroyDescriptorPool_(dev, pool, 0);
     vkDestroyPipeline_(dev, pipe, 0);
     vkDestroyPipelineLayout_(dev, layout, 0);

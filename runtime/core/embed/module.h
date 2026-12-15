@@ -19,7 +19,13 @@ static int activate(embed_owner *a, unsigned depth, uint64_t pc, uint64_t args[8
         memcpy(im->mem + t.scratch, data, len);
     }
     fesetenv(FE_DFL_ENV);
+#ifdef EMBED_VULKAN
+    vk_sync(im, 1);
+#endif
     int rc = enter(&t, pc, args, result);
+#ifdef EMBED_VULKAN
+    vk_sync(im, 0);
+#endif
     if (!rc && len)
         memcpy(data, im->mem + t.scratch, len);
     return rc;
