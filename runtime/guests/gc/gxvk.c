@@ -1348,14 +1348,19 @@ void rl_gxvk_raw_capture(rl_gxvk *g, bool enable)
     pthread_mutex_unlock(&g->lock);
 }
 
-void rl_gxvk_scanout(void *user, uint32_t addr, uint32_t width, uint32_t height, uint32_t stride)
+void rl_gxvk_scanout(void *user, uint32_t addr, uint32_t odd, uint32_t width, uint32_t height, uint32_t stride)
 {
     rl_gxvk *g = user;
     pthread_mutex_lock(&g->lock);
     if (!g->raw_capture && g->mem.bytes && width && !(width & 1) && width <= 2032 && height && height <= 1023 &&
-        addr + (uint64_t)(height - 1) * stride + 2 * width <= g->mem.size && frame_size(g, width, height)) {
-        for (size_t i = 0; i < height; i++)
-            gx_scanline(g->mem.bytes + addr + i * stride, g->frame + i * width * 4, width);
+        (addr > odd ? addr : odd) + (uint64_t)(height - 1) * stride + 2 * width <= g->mem.size &&
+        frame_size(g, width, odd ? 2 * height : height)) {
+        for (size_t i = 0; i < height; i++) {
+            uint8_t *row = g->frame + i * width * (odd ? 8 : 4);
+            gx_scanline(g->mem.bytes + addr + i * stride, row, width);
+            if (odd)
+                gx_scanline(g->mem.bytes + odd + i * stride, row + width * 4, width);
+        }
         g->fno++;
         dump_frame(g, g->fno);
         tex_trim(g);

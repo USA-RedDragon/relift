@@ -76,7 +76,16 @@ TEST(gx_display_copy_writes_yuyv_and_preserves_partial_rows)
     rl_gc_write(machine, 0xcc002024u, 4, 1);
     rl_gc_set_now(machine, RL_GC_VI_FIELD * 3);
     CHECK_EQ(rl_gxvk_frame(g, frame, sizeof frame, &w, &h), 3);
-    CHECK_EQ(frame[0], 203);
+    /* Separate, reversed field bases must be woven in display order, not
+     * inferred from the current field's address or doubled by a scaler. */
+    CHECK_EQ(h, 2);
+    CHECK_EQ(frame[0], 255);
+    CHECK_EQ(frame[16 * 4], 203);
+    rl_gc_write(machine, 0xcc002024u, 4, 2);
+    rl_gc_set_now(machine, RL_GC_VI_FIELD * 4);
+    CHECK_EQ(rl_gxvk_frame(g, frame, sizeof frame, &w, &h), 4);
+    CHECK_EQ(h, 2);
+    CHECK_EQ(frame[16 * 4], 255);
     rl_gc_destroy(machine);
     rl_gxvk_destroy(g);
 }
