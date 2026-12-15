@@ -159,7 +159,7 @@ pub fn is_macho(bytes: &[u8]) -> bool {
 /// Whether `bytes` start with the magic number of a fat file.
 pub fn is_fat(bytes: &[u8]) -> bool {
     matches!(be32_at(bytes, 0), Some(FAT_MAGIC | FAT_MAGIC_64))
-        && be32_at(bytes, 4).is_some_and(|n| n > 0 && n < 64)
+        && be32_at(bytes, 4).is_some_and(|n| n > 0)
 }
 
 /// One architecture's file inside a fat file.
@@ -485,16 +485,20 @@ impl MachO {
         let base = self.header_address();
         let mut out = Vec::new();
         let mut stack = vec![(0usize, String::new())];
-        let mut seen = std::collections::BTreeSet::new();
+        let mut seen = vec![0u8; trie.len().div_ceil(8)];
         while let Some((node, prefix)) = stack.pop() {
-            if !seen.insert(node) || seen.len() > 1 << 22 {
+            let bit = 1 << (node % 8);
+            if node >= trie.len() || seen[node / 8] & bit != 0 {
                 continue;
             }
+            seen[node / 8] |= bit;
             let mut at = node;
             let Some(term) = uleb(&trie, &mut at) else {
                 continue;
             };
-            let children = at + term as usize;
+            let Some(children) = usize::try_from(term).ok().and_then(|n| at.checked_add(n)) else {
+                continue;
+            };
             if term > 0 {
                 let mut p = at;
                 let flags = uleb(&trie, &mut p).unwrap_or(0);

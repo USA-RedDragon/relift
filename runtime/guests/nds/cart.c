@@ -278,12 +278,12 @@ void nds_cart_attach(rl_nds *m) { repost(&m->cart); }
 int rl_nds_set_cartridge(rl_nds *m, const uint8_t *rom, size_t len)
 {
     nds_cart *c = &m->cart;
-    if (!rom || len < 0x170 || len > 0x40000000u)
+    if (!rom || len < 0x170)
         return -1;
     c->rom = rom;
     c->rom_len = len;
     c->cap = 1;
-    while (c->cap < len)
+    while (c->cap < len && c->cap <= UINT32_MAX)
         c->cap <<= 1;
     uint32_t id = 0xC2;
     if (c->cap <= (size_t)128 << 20)

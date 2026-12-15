@@ -18,10 +18,6 @@ pub const PAGE: u64 = 0x1000;
 /// address ([`Arch::pie_base`] gives the architecture's).
 pub const PIE_BASE: u64 = 0x4000_0000;
 
-/// The most address space a program's segments may span, so a file with
-/// segments far apart is refused instead of held in one block.
-pub const IMAGE_LIMIT: u64 = 1 << 30;
-
 /// A symbol of a split library that stays lifted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LiftedSym {
@@ -151,7 +147,7 @@ fn round_up(v: u64, to: u64) -> u64 {
 /// # Errors
 ///
 /// A file is not aarch64 or i386 code, or not the executable's, has nothing to load, loads where the guest
-/// has no memory, spans more than [`IMAGE_LIMIT`], or is a fixed-address
+/// has no memory, cannot fit in host memory, or is a fixed-address
 /// file placed after the executable; or the executable is dynamically
 /// linked and no other file was given.
 pub fn place(inputs: Vec<Input>, data: Vec<Data>) -> Result<Program, String> {
@@ -308,9 +304,7 @@ pub fn place_with(
                 bytes: thunks::vdso_so_x64(),
             });
         }
-        let image = object
-            .image(IMAGE_LIMIT)
-            .map_err(|e| format!("{name}: {e}"))?;
+        let image = object.image(u64::MAX).map_err(|e| format!("{name}: {e}"))?;
         out.push(Placed {
             name: input.name,
             role: input.role,
@@ -953,6 +947,17 @@ mod tests {
         let whole = module(&p.modules[0]);
         let bytes = std::mem::take(&mut p.modules[0].image.bytes);
         assert_eq!(module_with(&p.modules[0], bytes), whole);
+    }
+
+    #[test]
+    fn large_input_sparse_elf_uses_the_program_header_span() {
+        let mut elf = input("tiny", Role::Main, TINY64);
+        let vaddr = 64 + 2 * 56 + 16;
+        let entry = 0x4100_11acu64.to_le_bytes();
+        elf.bytes[vaddr..vaddr + 8].copy_from_slice(&entry);
+        elf.bytes[24..32].copy_from_slice(&entry);
+        let p = place(vec![elf], Vec::new()).expect("places");
+        assert_eq!(p.modules[0].image.bytes.len(), 0x4000_11b2);
     }
 
     #[test]

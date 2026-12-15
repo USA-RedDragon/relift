@@ -146,6 +146,8 @@ TEST(the_chip_id_follows_the_size_and_the_header_clock)
     CHECK_EQ(rl_nds_chip_id(t->m), 0x7FC2);
     CHECK(rl_nds_set_cartridge(t->m, hdr, (size_t)256 << 20) == 0);
     CHECK_EQ(rl_nds_chip_id(t->m), 0xFFC2);
+    CHECK(rl_nds_set_cartridge(t->m, hdr, ((size_t)1 << 30) + 1) == 0);
+    CHECK_EQ(rl_nds_chip_id(t->m), 0xF8C2);
     CHECK(rl_nds_set_cartridge(t->m, hdr, (size_t)16 << 20) == 0);
     CHECK_EQ(rl_nds_chip_id(t->m), 0x0FC2);
     hdr[0x60] = 0x57;

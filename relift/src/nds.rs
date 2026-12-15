@@ -23,11 +23,6 @@ use crate::ui::Ui;
 /// The image's file name in the import directory.
 const ROM_FILE: &str = "rom.nds";
 
-/// The largest cartridge image (the 4 Gbit carts' 512 MiB, with room for
-/// oddities): a larger file is not read to check, so a many-GB game dump is
-/// not loaded into memory.
-const MAX_ROM: u64 = 1 << 30;
-
 /// The optimization of lifted code in a dev build (`relift run`), as on the
 /// GBA: every access is a bus call, and -O0 compiles fastest. A release
 /// build uses [`crate::build::RELEASE_LIFTED_OPT`].
@@ -62,14 +57,12 @@ const NDS_LAYERS: Layers = Layers {
 /// checks.
 #[must_use]
 pub fn is_rom(path: &Path) -> bool {
-    if !path.is_file() || std::fs::metadata(path).is_ok_and(|m| m.len() > MAX_ROM) {
-        return false;
-    }
     let named = path
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("nds"));
-    std::fs::read(path).is_ok_and(|rom| is_rom_image(&rom, named))
+    crate::guests::header::<{ relift_nds_formats::header::HEADER_LEN }>(path)
+        .is_some_and(|(rom, _)| is_rom_image(&rom, named))
 }
 
 /// Whether `rom` is a cartridge image: its header decodes with a correct

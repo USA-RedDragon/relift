@@ -109,12 +109,12 @@ fn data_tbi(_: bool) -> Vec<String> {
         .collect()
 }
 
-const MAX_IMAGE: u64 = 1 << 30;
-
 /// Whether `path` is a Mach-O file or a fat file with a slice relift lifts.
 #[must_use]
 pub fn is_executable(path: &Path) -> bool {
-    if !path.is_file() || std::fs::metadata(path).is_ok_and(|m| m.len() > MAX_IMAGE) {
+    if !crate::guests::header::<8>(path)
+        .is_some_and(|(b, _)| macho::is_macho(&b) || macho::is_fat(&b))
+    {
         return false;
     }
     std::fs::read(path).is_ok_and(|b| {

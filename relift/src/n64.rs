@@ -27,11 +27,6 @@ use crate::ui::Ui;
 /// [`crate::build::RELEASE_LIFTED_OPT`].
 const LIFTED_OPT: &str = "-O1";
 
-/// The largest cartridge image (the cartridge domain's 252 MiB, rounded up):
-/// a larger file is not read to check, so a many-GB game dump is not loaded
-/// into memory.
-const MAX_ROM: u64 = 256 << 20;
-
 /// The optimization of lifted RSP code: its vector instructions are lane
 /// helpers that cost nothing only once inlined, and an RSP task runs them
 /// for every vertex and every audio sample.
@@ -67,10 +62,15 @@ const LAYERS: [&str; 5] = [
 /// orders.
 #[must_use]
 pub fn is_rom(path: &Path) -> bool {
-    if !path.is_file() || std::fs::metadata(path).is_ok_and(|m| m.len() > MAX_ROM) {
-        return false;
-    }
-    std::fs::read(path).is_ok_and(|rom| is_rom_image(&rom))
+    use relift_n64_formats::ByteOrder;
+    crate::guests::header::<{ relift_n64_formats::header::SIZE }>(path).is_some_and(|(b, len)| {
+        match ByteOrder::detect(&b) {
+            Ok(ByteOrder::Z64) => true,
+            Ok(ByteOrder::V64) => len.is_multiple_of(2),
+            Ok(ByteOrder::N64) => len.is_multiple_of(4),
+            Err(_) => false,
+        }
+    })
 }
 
 /// Whether `rom` is a cartridge image: a known byte order magic and a whole

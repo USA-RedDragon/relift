@@ -65,7 +65,7 @@ typedef struct nds_cart {
     const uint8_t *rom;
     size_t rom_len;
     /** @brief The ROM size rounded up to a power of two (the address space the chip mirrors). */
-    size_t cap;
+    uint64_t cap;
     uint32_t chip_id;
     /** @brief AUXSPICNT as written (bits 0-1, 6, 13, 14, 15). */
     uint16_t auxcnt;

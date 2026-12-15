@@ -35,6 +35,36 @@ fn slice(arch: &str) -> macho::MachO {
 }
 
 #[test]
+fn large_input_fat_slice_table_is_bounded_by_the_file() {
+    let mut bytes = bytes();
+    bytes[4..8].copy_from_slice(&64u32.to_be_bytes());
+    for i in 2..64 {
+        bytes.copy_within(8..28, 8 + i * 20);
+    }
+    assert_eq!(macho::thin_files(&bytes).unwrap().len(), 64);
+    assert!(macho::thin_files(&bytes[..28]).is_err());
+}
+
+#[test]
+fn large_input_walks_the_entire_export_trie() {
+    let mut m = slice("arm64");
+    let mut trie = Vec::new();
+    for i in 1..=1 << 22 {
+        let next = i * 7usize;
+        trie.extend([0, 1, 0]);
+        for shift in [0, 7, 14, 21] {
+            let high = if shift == 21 { 0 } else { 0x80 };
+            trie.push(((next >> shift) as u8 & 0x7f) | high);
+        }
+    }
+    trie.extend([2, 0, 9, 0]);
+    m.exports_trie = Some((0, trie.len() as u64));
+    let symbols = m.exports(trie.as_slice());
+    assert_eq!(symbols.len(), 1);
+    assert_eq!(symbols[0].1, Some(m.header_address() + 9));
+}
+
+#[test]
 fn each_slice_reads_as_apples_tools_list_it() {
     for (arch, machine, main, got, text) in [
         (
