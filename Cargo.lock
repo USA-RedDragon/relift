@@ -2600,6 +2600,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-wasm-formats"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "wasmparser",
+]
+
+[[package]]
 name = "relift-wiiu"
 version = "0.1.0"
 dependencies = [
