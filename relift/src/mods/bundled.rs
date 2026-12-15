@@ -514,8 +514,10 @@ pub struct SwapC {
     pub mixed_tables: usize,
 }
 
-/// The C symbol of the bundled mods table.
-pub const SYMBOL: &str = "rl_mods_bundled";
+/// The runtime header chooses the symbol program.c requires. Pin the definition
+/// in mods.c to this generator's layout so a stale object cannot satisfy it.
+pub const SYMBOL: &str = "RL_MODS_BUNDLED";
+const TABLE: &str = "rl_mods_bundled_v1";
 
 fn c_bytes(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:#04x},")).collect()
@@ -580,7 +582,7 @@ pub fn mods_c(
     let pairs = exclusive_pairs(list);
     let _ = writeln!(
         t,
-        "}};\nstatic const uint16_t exclusive[] = {{ {} 0 }};\nconst rl_mods {SYMBOL};\nconst rl_mods {SYMBOL} = {{ {}u, list, {}u, exclusive }};",
+        "}};\nstatic const uint16_t exclusive[] = {{ {} 0 }};\nconst rl_mods {TABLE};\nconst rl_mods {TABLE} = {{ RL_MODS_ABI_V1, sizeof(rl_mod), {}u, list, {}u, exclusive }};",
         pairs
             .iter()
             .map(|(i, j)| format!("{i}u, {j}u,"))
@@ -782,7 +784,12 @@ mod tests {
         assert!(c.contains("{ UINT64_C(0x80000010), 2u, bytes0_0 },"), "{c}");
         assert!(c.contains("{ \"mod.a\", 1u, data0, 0u, hooks0 },"), "{c}");
         assert!(c.contains("{ \"mod.b\", 0u, data1, 1u, hooks1 },"), "{c}");
-        assert!(c.contains("= { 2u, list, 1u, exclusive };"), "{c}");
+        assert!(
+            c.contains(
+                "rl_mods_bundled_v1 = { RL_MODS_ABI_V1, sizeof(rl_mod), 2u, list, 1u, exclusive };"
+            ),
+            "{c}"
+        );
     }
 
     #[test]
