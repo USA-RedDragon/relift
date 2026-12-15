@@ -1315,6 +1315,8 @@ void nvn_vk_replay_va_unlock(void);
 bool nvn_vk_place(uint64_t guest, uint64_t size, nvn_import *out);
 /** @brief Whether the device maps memory in place (VK_EXT_map_memory_placed with unmap reserve). */
 bool nvn_vk_can_place(void);
+/** @brief Tests: register consecutive host pages, stamp a GPU write to the last, then unregister them. */
+void nvn_vk_placement_check(uint64_t guest, uint64_t page, uint32_t count);
 /** @brief Waits until every batch is on the queue and the device is idle. */
 void nvn_vk_wait_idle(void);
 /**

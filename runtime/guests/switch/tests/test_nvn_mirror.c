@@ -4109,6 +4109,23 @@ TEST(nvn_a_present_is_stamped_done_when_the_gpu_finished_it_not_when_an_acquire_
     CHECK(on < -20000000ll);
 }
 
+TEST(nvn_placed_watches_survive_more_than_1024_live_pools_and_a_removal)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t hp = hos.vm.host_page;
+    const uint32_t count = 1122;
+    uint64_t at = t_heap(c, 0x2000000);
+    CHECK(at != 0);
+    nvn_watch first, last, adjacent;
+    CHECK(nvn_watch_start(&first, at, hp));
+    CHECK(nvn_watch_start(&last, at + (count - 1) * hp, hp));
+    CHECK(nvn_watch_start(&adjacent, at + (count - 2) * hp, hp));
+    nvn_vk_placement_check(at, hp, count);
+    CHECK(nvn_watch_changed(&first));
+    CHECK(nvn_watch_changed(&last));
+    CHECK(!nvn_watch_changed(&adjacent));
+}
+
 TEST(nvn_placed_pool_gpu_writes_reach_the_write_watches_over_them)
 {
     rl_ctx *c = t_boot(NULL);
