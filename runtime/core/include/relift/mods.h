@@ -23,6 +23,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/** @brief Existing mods/ beside the executable, unless launcher paths or RELIFT_MODS (even empty) override it. */
+RL_RUNTIME_API bool rl_mods_default_dir(char *out, size_t cap);
+
 /** @brief Bytes a mod writes into guest memory when it is on. */
 typedef struct rl_mod_data {
     /** @brief Guest address. */

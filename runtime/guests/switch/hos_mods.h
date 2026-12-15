@@ -6,7 +6,8 @@
  * The launcher passes the ordered mod list as repeated `--relift-mods <path>`
  * flags or the `mods` array of its settings file (rl_settings_mod, in order);
  * $RELIFT_MODS (host path list: ':' separated, ';' on Windows) is a debug
- * override used only when no flag was given. Later entries win. Each entry is
+ * override used only when no flag was given. Without either, use mods/ next
+ * to the executable; an empty override disables this fallback. Later entries win. Each entry is
  * one of:
  *  - a mod folder holding romfs/ or cheats/ (an Atmosphere contents/<title id>
  *    folder, or one Ryujinx mod folder);

@@ -15,6 +15,19 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+
+bool rl_mods_default_dir(char *out, size_t cap)
+{
+    struct stat st;
+    if (rl_settings_mod_count() || getenv("RELIFT_MODS") || !rl_exe_dir(out, cap))
+        return false;
+    size_t len = strlen(out);
+    if (cap - len < sizeof "/mods")
+        return false;
+    memcpy(out + len, "/mods", sizeof "/mods");
+    return stat(out, &st) == 0 && S_ISDIR(st.st_mode);
+}
 
 /** @brief One published set of on flags: immutable once published. */
 struct rl_mod_snapshot {

@@ -893,6 +893,33 @@ TEST(mods_set_paths_takes_paths_with_separators_and_keeps_order)
     tree_remove(b);
 }
 
+TEST(mods_install_uses_sibling_folder_only_without_an_override)
+{
+    char dir[4096], mods[4112];
+    env e = boot();
+    (void)e;
+    CHECK(rl_exe_dir(dir, sizeof dir));
+    snprintf(mods, sizeof mods, "%s/mods", dir);
+    /* Never write into or remove an existing folder. */
+    if (mkdir(mods, 0700) != 0) {
+        CHECK(0);
+        return;
+    }
+    put(mods, "pack/romfs/x", "x");
+    unsetenv("RELIFT_MODS");
+    rl_hos_mods_install();
+    size_t defaults = rl_hos_mods_count();
+    rl_hos_mods_clear();
+    setenv("RELIFT_MODS", "", 1);
+    rl_hos_mods_install();
+    size_t disabled = rl_hos_mods_count();
+    unsetenv("RELIFT_MODS");
+    rl_hos_mods_clear();
+    tree_remove(mods);
+    CHECK_EQ(defaults, 1);
+    CHECK_EQ(disabled, 0);
+}
+
 TEST(mods_install_takes_the_launcher_flags_in_order)
 {
     char a[512], b[512];

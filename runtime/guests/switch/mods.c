@@ -8,6 +8,7 @@
  * followed by 8 digit hex words.
  */
 #include "hos_mods.h"
+#include <relift/mods.h>
 
 #include "cheat_vm.h"
 #include "hos.h"
@@ -862,6 +863,7 @@ size_t rl_hos_mods_json(char *buf, size_t cap)
 
 void rl_hos_mods_install(void)
 {
+    char dir[PATH_MAX];
     const char *list = getenv("RELIFT_MODS");
     size_t n = rl_settings_mod_count();
     if (n) {
@@ -874,6 +876,10 @@ void rl_hos_mods_install(void)
     }
     else if (list && *list)
         rl_hos_mods_set(list, hos.cfg.program_id);
+    else if (rl_mods_default_dir(dir, sizeof dir)) {
+        const char *paths[] = {dir};
+        rl_hos_mods_set_paths(paths, 1, hos.cfg.program_id);
+    }
     else if (!rl_prompts_count())
         return;
     rl_hos_mods_apply_romfs(getenv("RELIFT_ROMFS"));
