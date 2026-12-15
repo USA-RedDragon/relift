@@ -3,6 +3,7 @@
 typedef uint64_t word;
 extern word blend(word, word, word, word, word, word, word, word);
 static word bias;
+static volatile unsigned char arena[(129u << 20) + 1];
 
 __attribute__((constructor)) static void start(void)
 {
@@ -11,5 +12,6 @@ __attribute__((constructor)) static void start(void)
 
 word compute(word a, word b, word c, word d, word e, word f, word g, word h)
 {
-    return bias + blend(h, g, f, e, d, c, b, a);
+    arena[sizeof arena - 1] = (unsigned char)a;
+    return bias + blend(h, g, f, e, d, c, b, arena[sizeof arena - 1]);
 }

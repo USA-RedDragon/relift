@@ -10,8 +10,6 @@ use crate::program::{Placed, Role};
 
 /// Reserve low memory for the null guard and typed host gates.
 pub const BASE: u64 = 0x1_0000;
-/// Upper bound on image layout (also bounds dense dispatch allocation).
-pub const LIMIT: u64 = 128 << 20;
 
 /// Single-module dynamic TLS resolver for SysV.
 pub const TLS_RESOLVER: &str = "__tls_get_addr@GLIBC_2.3";
@@ -51,8 +49,17 @@ pub fn plan(
         .max()
         .unwrap_or(0)
         .max(BASE);
-    if base > 2 << 20
-        || o.high().is_none_or(|end| end > LIMIT - base)
+    let high = o
+        .segments
+        .iter()
+        .try_fold(0u64, |end, s| {
+            s.addr.checked_add(s.mem_size).map(|v| v.max(end))
+        })
+        .ok_or("ELF segment extent overflow")?;
+    if high == 0
+        || high
+            .checked_add(base)
+            .is_none_or(|end| end > isize::MAX as u64)
         || o.segments.iter().any(|s| {
             !s.perm.read
                 || (s.perm.write && s.perm.exec)
@@ -247,7 +254,7 @@ pub fn plan(
             },
         );
     }
-    let image = o.image(LIMIT).map_err(|e| e.to_string())?;
+    let image = o.image(high).map_err(|e| e.to_string())?;
     let placed = Placed {
         name: "library".into(),
         role: Role::Library,
@@ -277,7 +284,11 @@ fn array(o: &Object, pair: Option<(u64, u64)>) -> Result<Vec<u64>, String> {
     let Some((at, bytes)) = pair else {
         return Ok(vec![]);
     };
-    if bytes % 8 != 0 || bytes > LIMIT || at.checked_add(bytes).is_none() {
+    if bytes % 8 != 0
+        || at
+            .checked_add(bytes)
+            .is_none_or(|end| end > o.high().unwrap_or(0))
+    {
         return Err("invalid ELF hook array".into());
     }
     (0..bytes)
@@ -289,7 +300,11 @@ fn array(o: &Object, pair: Option<(u64, u64)>) -> Result<Vec<u64>, String> {
 fn mappings(o: &Object, seal: Vec<Range<u64>>) -> Result<Vec<Mapping>, String> {
     let mut ranges = Vec::new();
     for range in seal {
-        if range.end > LIMIT {
+        if range
+            .end
+            .checked_add(o.bias)
+            .is_none_or(|end| end > o.high().unwrap_or(0))
+        {
             return Err("invalid RELRO range".into());
         }
         ranges.push(range.start + o.bias..range.end + o.bias);
