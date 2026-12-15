@@ -729,6 +729,208 @@ static rlw_val create_shader(rlw_realm *r, void *data, rlw_val self, const rlw_v
     return shader ? wrap(r,"GPUShaderModule",(resource){.type=SHADER,.h.shader=shader}) : RLW_UNDEFINED;
 }
 
+static const gpu_name map_VertexFormat[] = {
+    {"uint8", WGPUVertexFormat_Uint8},
+    {"uint8x2", WGPUVertexFormat_Uint8x2},
+    {"uint8x4", WGPUVertexFormat_Uint8x4},
+    {"sint8", WGPUVertexFormat_Sint8},
+    {"sint8x2", WGPUVertexFormat_Sint8x2},
+    {"sint8x4", WGPUVertexFormat_Sint8x4},
+    {"unorm8", WGPUVertexFormat_Unorm8},
+    {"unorm8x2", WGPUVertexFormat_Unorm8x2},
+    {"unorm8x4", WGPUVertexFormat_Unorm8x4},
+    {"snorm8", WGPUVertexFormat_Snorm8},
+    {"snorm8x2", WGPUVertexFormat_Snorm8x2},
+    {"snorm8x4", WGPUVertexFormat_Snorm8x4},
+    {"uint16", WGPUVertexFormat_Uint16},
+    {"uint16x2", WGPUVertexFormat_Uint16x2},
+    {"uint16x4", WGPUVertexFormat_Uint16x4},
+    {"sint16", WGPUVertexFormat_Sint16},
+    {"sint16x2", WGPUVertexFormat_Sint16x2},
+    {"sint16x4", WGPUVertexFormat_Sint16x4},
+    {"unorm16", WGPUVertexFormat_Unorm16},
+    {"unorm16x2", WGPUVertexFormat_Unorm16x2},
+    {"unorm16x4", WGPUVertexFormat_Unorm16x4},
+    {"snorm16", WGPUVertexFormat_Snorm16},
+    {"snorm16x2", WGPUVertexFormat_Snorm16x2},
+    {"snorm16x4", WGPUVertexFormat_Snorm16x4},
+    {"float16", WGPUVertexFormat_Float16},
+    {"float16x2", WGPUVertexFormat_Float16x2},
+    {"float16x4", WGPUVertexFormat_Float16x4},
+    {"float32", WGPUVertexFormat_Float32},
+    {"float32x2", WGPUVertexFormat_Float32x2},
+    {"float32x3", WGPUVertexFormat_Float32x3},
+    {"float32x4", WGPUVertexFormat_Float32x4},
+    {"uint32", WGPUVertexFormat_Uint32},
+    {"uint32x2", WGPUVertexFormat_Uint32x2},
+    {"uint32x3", WGPUVertexFormat_Uint32x3},
+    {"uint32x4", WGPUVertexFormat_Uint32x4},
+    {"sint32", WGPUVertexFormat_Sint32},
+    {"sint32x2", WGPUVertexFormat_Sint32x2},
+    {"sint32x3", WGPUVertexFormat_Sint32x3},
+    {"sint32x4", WGPUVertexFormat_Sint32x4},
+    {"unorm10-10-10-2", WGPUVertexFormat_Unorm10_10_10_2},
+    {"unorm8x4-bgra", WGPUVertexFormat_Unorm8x4BGRA},
+    {NULL, 0}
+};
+static const gpu_name map_VertexStepMode[] = {
+    {"vertex", WGPUVertexStepMode_Vertex},
+    {"instance", WGPUVertexStepMode_Instance},
+    {NULL, 0}
+};
+static const gpu_name map_IndexFormat[] = {
+    {"uint16", WGPUIndexFormat_Uint16},
+    {"uint32", WGPUIndexFormat_Uint32},
+    {NULL, 0}
+};
+static const gpu_name map_PrimitiveTopology[] = {
+    {"point-list", WGPUPrimitiveTopology_PointList},
+    {"line-list", WGPUPrimitiveTopology_LineList},
+    {"line-strip", WGPUPrimitiveTopology_LineStrip},
+    {"triangle-list", WGPUPrimitiveTopology_TriangleList},
+    {"triangle-strip", WGPUPrimitiveTopology_TriangleStrip},
+    {NULL, 0}
+};
+static const gpu_name map_BlendFactor[] = {
+    {"zero", WGPUBlendFactor_Zero},
+    {"one", WGPUBlendFactor_One},
+    {"src", WGPUBlendFactor_Src},
+    {"one-minus-src", WGPUBlendFactor_OneMinusSrc},
+    {"src-alpha", WGPUBlendFactor_SrcAlpha},
+    {"one-minus-src-alpha", WGPUBlendFactor_OneMinusSrcAlpha},
+    {"dst", WGPUBlendFactor_Dst},
+    {"one-minus-dst", WGPUBlendFactor_OneMinusDst},
+    {"dst-alpha", WGPUBlendFactor_DstAlpha},
+    {"one-minus-dst-alpha", WGPUBlendFactor_OneMinusDstAlpha},
+    {"src-alpha-saturated", WGPUBlendFactor_SrcAlphaSaturated},
+    {"constant", WGPUBlendFactor_Constant},
+    {"one-minus-constant", WGPUBlendFactor_OneMinusConstant},
+    {"src1", WGPUBlendFactor_Src1},
+    {"one-minus-src1", WGPUBlendFactor_OneMinusSrc1},
+    {"src1-alpha", WGPUBlendFactor_Src1Alpha},
+    {"one-minus-src1-alpha", WGPUBlendFactor_OneMinusSrc1Alpha},
+    {NULL, 0}
+};
+static const gpu_name map_BlendOperation[] = {
+    {"add", WGPUBlendOperation_Add},
+    {"subtract", WGPUBlendOperation_Subtract},
+    {"reverse-subtract", WGPUBlendOperation_ReverseSubtract},
+    {"min", WGPUBlendOperation_Min},
+    {"max", WGPUBlendOperation_Max},
+    {NULL, 0}
+};
+static const gpu_name map_CullMode[] = {
+    {"none", WGPUCullMode_None},
+    {"front", WGPUCullMode_Front},
+    {"back", WGPUCullMode_Back},
+    {NULL, 0}
+};
+static const gpu_name map_FrontFace[] = {
+    {"ccw", WGPUFrontFace_CCW},
+    {"cw", WGPUFrontFace_CW},
+    {NULL, 0}
+};
+
+static WGPUBlendComponent blend_component(rlw_realm *r, rlw_val blend, const char *key)
+{
+    rlw_val o = rlw_get(r, blend, key);
+    WGPUBlendComponent b = WGPU_BLEND_COMPONENT_INIT;
+    b.operation = field(r, o, "operation", map_BlendOperation, WGPUBlendOperation_Add);
+    b.srcFactor = field(r, o, "srcFactor", map_BlendFactor, WGPUBlendFactor_One);
+    b.dstFactor = field(r, o, "dstFactor", map_BlendFactor, WGPUBlendFactor_Zero);
+    rlw_release(r, o);
+    return b;
+}
+
+static int vertex_layout(rlw_realm *r, rlw_val obj, WGPUVertexBufferLayout *layout)
+{
+    *layout = (WGPUVertexBufferLayout)WGPU_VERTEX_BUFFER_LAYOUT_INIT;
+    double stride = number(r, obj, "arrayStride", NAN);
+    if (!integer(stride, UINT32_MAX))
+        return 0;
+    layout->arrayStride = (uint64_t)stride;
+    layout->stepMode = field(r, obj, "stepMode", map_VertexStepMode, WGPUVertexStepMode_Vertex);
+    rlw_val attributes = rlw_get(r, obj, "attributes");
+    layout->attributeCount = rlw_length(r, attributes);
+    WGPUVertexAttribute *attrs = calloc(layout->attributeCount, sizeof *attrs);
+    layout->attributes = attrs;
+    int ok = !layout->attributeCount || attrs;
+    for (uint32_t i = 0; ok && i < layout->attributeCount; i++) {
+        rlw_val attr = rlw_index(r, attributes, i);
+        attrs[i] = (WGPUVertexAttribute)WGPU_VERTEX_ATTRIBUTE_INIT;
+        attrs[i].format = field(r, attr, "format", map_VertexFormat, 0);
+        double offset = number(r, attr, "offset", NAN), location = number(r, attr, "shaderLocation", NAN);
+        ok = attrs[i].format && integer(offset, UINT32_MAX) && integer(location, UINT32_MAX);
+        if (ok) {
+            attrs[i].offset = (uint64_t)offset;
+            attrs[i].shaderLocation = (uint32_t)location;
+        }
+        rlw_release(r, attr);
+    }
+    rlw_release(r, attributes);
+    return ok;
+}
+
+static void pipeline_state(rlw_realm *r, rlw_val obj, WGPURenderPipelineDescriptor *d)
+{
+    rlw_val p = rlw_get(r, obj, "primitive"), m = rlw_get(r, obj, "multisample");
+    d->primitive.topology = field(r, p, "topology", map_PrimitiveTopology, WGPUPrimitiveTopology_TriangleList);
+    d->primitive.stripIndexFormat = field(r, p, "stripIndexFormat", map_IndexFormat, WGPUIndexFormat_Undefined);
+    d->primitive.frontFace = field(r, p, "frontFace", map_FrontFace, WGPUFrontFace_CCW);
+    d->primitive.cullMode = field(r, p, "cullMode", map_CullMode, WGPUCullMode_None);
+    d->primitive.unclippedDepth = number(r, p, "unclippedDepth", 0) != 0;
+    double count = number(r, m, "count", 1), mask = number(r, m, "mask", UINT32_MAX);
+    if (integer(count, UINT32_MAX) && integer(mask, UINT32_MAX)) {
+        d->multisample.count = (uint32_t)count;
+        d->multisample.mask = (uint32_t)mask;
+    }
+    d->multisample.alphaToCoverageEnabled = number(r, m, "alphaToCoverageEnabled", 0) != 0;
+    rlw_release(r, m);
+    rlw_release(r, p);
+}
+
+static rlw_val set_geometry(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data;
+    resource *p = get(r, self, PASS);
+    if (!p || p->generation || n < 2)
+        return RLW_UNDEFINED;
+    int vertex = rlw_kind(r, a[0]) == RLW_K_NUMBER;
+    resource *buffer = get(r, a[vertex ? 1 : 0], BUFFER);
+    if (!buffer)
+        return RLW_UNDEFINED;
+    double offset = n > 2 ? rlw_num(r, a[2]) : 0;
+    double size = n > 3 ? rlw_num(r, a[3]) : buffer->size - offset;
+    if (!integer(offset, buffer->size) || !integer(size, buffer->size - offset))
+        return RLW_UNDEFINED;
+    if (vertex && integer(rlw_num(r,a[0]), UINT32_MAX)) {
+        wgpuRenderPassEncoderSetVertexBuffer(p->h.pass, (uint32_t)rlw_num(r,a[0]), buffer->h.buffer,
+                                             (uint64_t)offset, (uint64_t)size);
+    } else if (!vertex) {
+        WGPUIndexFormat format = lookup(r, a[1], map_IndexFormat, WGPUIndexFormat_Undefined);
+        if (format != WGPUIndexFormat_Undefined)
+            wgpuRenderPassEncoderSetIndexBuffer(p->h.pass, buffer->h.buffer, format, (uint64_t)offset, (uint64_t)size);
+    }
+    return RLW_UNDEFINED;
+}
+
+static rlw_val draw_indexed(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data;
+    resource *p = get(r, self, PASS);
+    if (!p || p->generation || !n || n > 5)
+        return RLW_UNDEFINED;
+    double v[] = {0, 1, 0, 0, 0};
+    for (unsigned i = 0; i < n; i++) {
+        v[i] = rlw_num(r, a[i]);
+        if (!integer(i == 3 ? v[i] - INT32_MIN : v[i], UINT32_MAX))
+            return RLW_UNDEFINED;
+    }
+    wgpuRenderPassEncoderDrawIndexed(p->h.pass, (uint32_t)v[0], (uint32_t)v[1], (uint32_t)v[2],
+                                     (int32_t)v[3], (uint32_t)v[4]);
+    return RLW_UNDEFINED;
+}
+
 static rlw_val create_pipeline(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
 {
     (void)data;
@@ -744,10 +946,27 @@ static rlw_val create_pipeline(rlw_realm *r, void *data, rlw_val self, const rlw
     rlw_val targets = rlw_get(r,fragment,"targets"), target = rlw_index(r,targets,0);
     resource *v = get(r,vm,SHADER), *f = get(r,fm,SHADER);
     WGPUColorTargetState color = WGPU_COLOR_TARGET_STATE_INIT;
-    if (equals(r,target,"format","rgba8unorm")) color.format = WGPUTextureFormat_RGBA8Unorm;
-    if (equals(r,target,"format","bgra8unorm")) color.format = WGPUTextureFormat_BGRA8Unorm;
+    color.format = field(r, target, "format", map_TextureFormat, WGPUTextureFormat_Undefined);
+    rlw_val blend = rlw_get(r, target, "blend"), buffers = rlw_get(r, vertex, "buffers");
+    WGPUBlendState state = WGPU_BLEND_STATE_INIT;
+    if (rlw_kind(r, blend) == RLW_K_OBJECT) {
+        state.color = blend_component(r, blend, "color");
+        state.alpha = blend_component(r, blend, "alpha");
+        color.blend = &state;
+    }
+    double mask = number(r, target, "writeMask", WGPUColorWriteMask_All);
+    uint32_t count = rlw_length(r, buffers);
+    WGPUVertexBufferLayout *layouts = calloc(count, sizeof *layouts);
+    int ok = (!count || layouts) && integer(mask, WGPUColorWriteMask_All);
+    if (ok)
+        color.writeMask = (uint32_t)mask;
+    for (uint32_t i = 0; ok && i < count; i++) {
+        rlw_val b = rlw_index(r, buffers, i);
+        ok = vertex_layout(r, b, &layouts[i]);
+        rlw_release(r, b);
+    }
     WGPURenderPipeline pipeline = NULL;
-    if (v && f && rlw_length(r,targets)==1 && color.format != WGPUTextureFormat_Undefined) {
+    if (ok && v && f && rlw_length(r,targets)==1 && color.format != WGPUTextureFormat_Undefined) {
         WGPUFragmentState frag = WGPU_FRAGMENT_STATE_INIT;
         frag.module = f->h.shader;
         frag.entryPoint = string_view(r,fs);
@@ -755,11 +974,18 @@ static rlw_val create_pipeline(rlw_realm *r, void *data, rlw_val self, const rlw
         frag.targets = &color;
         WGPURenderPipelineDescriptor desc = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
         desc.layout = layout ? layout->h.pipe_layout : NULL;
+        pipeline_state(r, a[0], &desc);
+        desc.vertex.bufferCount = count;
+        desc.vertex.buffers = layouts;
         desc.vertex.module = v->h.shader;
         desc.vertex.entryPoint = string_view(r,vs);
         desc.fragment = &frag;
         pipeline = wgpuDeviceCreateRenderPipeline(p->h.device,&desc);
     }
+    for (uint32_t i = 0; layouts && i < count; i++)
+        free((void *)layouts[i].attributes);
+    free(layouts);
+    rlw_release(r,blend); rlw_release(r,buffers);
     rlw_release(r,target); rlw_release(r,targets);
     rlw_release(r,vs); rlw_release(r,fs); rlw_release(r,vm); rlw_release(r,fm);
     rlw_release(r,vertex); rlw_release(r,fragment);
@@ -845,6 +1071,9 @@ static rlw_val begin_pass(rlw_realm *r, void *data, rlw_val self, const rlw_val 
     rlw_val obj = wrap(r,"GPURenderPassEncoder",(resource){.type=PASS,.h.pass=pass});
     bind(r,obj,"wgpuRenderPassEncoderSetPipeline",set_pipeline);
     bind(r,obj,"wgpuRenderPassEncoderSetBindGroup",set_group);
+    bind(r,obj,"wgpuRenderPassEncoderSetVertexBuffer",set_geometry);
+    bind(r,obj,"wgpuRenderPassEncoderSetIndexBuffer",set_geometry);
+    bind(r,obj,"wgpuRenderPassEncoderDrawIndexed",draw_indexed);
     bind(r,obj,"wgpuRenderPassEncoderDraw",draw);
     bind(r,obj,"wgpuRenderPassEncoderEnd",end_pass);
     return obj;

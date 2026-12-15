@@ -177,8 +177,8 @@ int main(void)
     assert(rlw_gpu_read_pixel(r,device,tex,pixel));
     assert(!memcmp(pixel,(uint8_t[]){0,255,0,255},4));
     rlw_release(r,list); rlw_release(r,pass); rlw_release(r,encoder);
-    const char *wgsl = "@vertex fn vs(@builtin(vertex_index) i:u32) -> @builtin(position) vec4f {"
-        "let p=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3)); return vec4f(p[i],0,1); }"
+    const char *wgsl = "@vertex fn vs(@location(0) p:vec2f) -> @builtin(position) vec4f {"
+        "return vec4f(p,0,1); }"
         "@group(0) @binding(0) var<uniform> tint: vec4f;"
         "@group(0) @binding(1) var image: texture_2d<f32>;"
         "@group(0) @binding(2) var samp: sampler;"
@@ -190,7 +190,22 @@ int main(void)
     rlw_val pipeline_desc = rlw_object(r), vertex = rlw_object(r), fragment = rlw_object(r);
     rlw_val targets = rlw_array(r), target = rlw_object(r);
     rlw_set(r,target,"format",rlw_string(r,"rgba8unorm",10));
+    rlw_val blend=rlw_object(r), rgb=rlw_object(r);
+    rlw_set(r,rgb,"srcFactor",rlw_string(r,"one",3));
+    rlw_set(r,rgb,"dstFactor",rlw_string(r,"one",3));
+    rlw_set(r,blend,"color",rgb);
+    rlw_set(r,blend,"alpha",rlw_object(r));
+    rlw_set(r,target,"blend",blend);
     rlw_push(r,targets,target);
+    rlw_val buffers=rlw_array(r), layout0=rlw_object(r), attributes=rlw_array(r), pos=rlw_object(r);
+    rlw_set(r,pos,"format",rlw_string(r,"float32x2",9));
+    rlw_set(r,pos,"offset",rlw_number(r,4));
+    rlw_set(r,pos,"shaderLocation",rlw_number(r,0));
+    rlw_push(r,attributes,pos);
+    rlw_set(r,layout0,"attributes",attributes);
+    rlw_set(r,layout0,"arrayStride",rlw_number(r,12));
+    rlw_push(r,buffers,layout0);
+    rlw_set(r,vertex,"buffers",buffers);
     rlw_set(r,vertex,"module",rlw_retain(r,shader));
     rlw_set(r,vertex,"entryPoint",rlw_string(r,"vs",2));
     rlw_set(r,fragment,"module",shader);
@@ -208,17 +223,33 @@ int main(void)
     call(r,pass,"setBindGroup",bind_args,2);
     rlw_release(r,zero); rlw_release(r,group);
     rlw_val count = rlw_number(r,3);
-    call(r,pass,"draw",&count,1);
+    const float verts[]={99,-1,-1,99,3,-1,99,-1,3};
+    const uint16_t indices[]={0,1,2,0};
+    rlw_val geometry_desc=rlw_object(r);
+    rlw_set(r,geometry_desc,"size",rlw_number(r,sizeof verts+sizeof indices));
+    rlw_set(r,geometry_desc,"usage",rlw_number(r,8|16|32));
+    rlw_val geometry=call(r,device,"createBuffer",&geometry_desc,1);
+    rlw_val start=rlw_number(r,0), split=rlw_number(r,sizeof verts);
+    rlw_val vdata=rlw_u8_copy(r,(const uint8_t *)verts,sizeof verts);
+    rlw_val idata=rlw_u8_copy(r,(const uint8_t *)indices,sizeof indices);
+    call(r,queue,"writeBuffer",(rlw_val[]){geometry,start,vdata},3);
+    call(r,queue,"writeBuffer",(rlw_val[]){geometry,split,idata},3);
+    call(r,pass,"setVertexBuffer",(rlw_val[]){start,geometry,start,split},4);
+    rlw_val index_format=rlw_string(r,"uint16",6);
+    call(r,pass,"setIndexBuffer",(rlw_val[]){geometry,index_format,split},3);
+    call(r,pass,"drawIndexed",&count,1);
+    rlw_release(r,geometry_desc); rlw_release(r,geometry); rlw_release(r,start); rlw_release(r,split);
+    rlw_release(r,index_format); rlw_release(r,vdata); rlw_release(r,idata);
     call(r,pass,"end",NULL,0);
     list = rlw_array(r);
     rlw_push(r,list,call(r,encoder,"finish",NULL,0));
     call(r,queue,"submit",&list,1);
     assert(rlw_gpu_read_pixel(r,device,tex,pixel));
-    assert(!memcmp(pixel,(uint8_t[]){255,0,0,255},4));
+    assert(!memcmp(pixel,(uint8_t[]){255,255,0,255},4));
     uint8_t image[24];
     assert(rlw_gpu_present(r,context,image,sizeof image));
     for (size_t i=0;i<sizeof image;i+=4)
-        assert(!memcmp(image+i,(uint8_t[]){255,0,0,255},4));
+        assert(!memcmp(image+i,(uint8_t[]){255,255,0,255},4));
     assert(!rlw_gpu_present(r,context,image,sizeof image));
     rlw_val next=call(r,context,"getCurrentTexture",NULL,0);
     assert(next!=tex && rlw_instanceof(r,next,"GPUTexture"));
