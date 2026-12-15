@@ -717,8 +717,11 @@ TEST(upscale_fsr3_keeps_contrast_on_animated_strands_without_object_motion)
     rl_upscaler *u = rl_upscaler_new(&d, RL_UPSCALE_FSR3, RL_UPSCALE_IMAGES);
     CHECK(u);
     for (unsigned k = 0; k < 24; k++) {
-        for (unsigned i = 0; i < W * H; i++)
-            src[i] = (i + k) % 4 == 0 ? 0xffb0b0b0u : 0xff606060u;
+        for (unsigned i = 0; i < W * H; i++) {
+            /* Include quieter blades, not just a bright silhouette. */
+            uint32_t strand = i < W * H / 2 ? 0xffb0b0b0u : 0xff686868u;
+            src[i] = (i + k) % 4 == 0 ? strand : 0xff606060u;
+        }
         fill(&color, src);
         rl_upscale_inputs ui = { .color = view_of(&color), .depth = view_of(&depth), .depth_inverted = true,
                                  .motion = view_of(&mv), .motion_scale = { 1, 1 }, .camera_motion = true,
@@ -727,11 +730,16 @@ TEST(upscale_fsr3_keeps_contrast_on_animated_strands_without_object_motion)
         CHECK(run_stage(u, &ui));
     }
     read_back(&dst, got);
-    int contrast = 0;
-    for (unsigned x = 5; x < W - 2; x += 4)
-        contrast += (int)(got[NW * H + 2 * x] & 255) - (int)(got[NW * H + 2 * x + 4] & 255);
-    printf("    strands: current minus background %.2f of 80\n", contrast / 15.0);
-    CHECK(contrast > 15 * 40);
+    for (unsigned band = 0; band < 2; band++) {
+        unsigned row = (1 + 2 * band) * NH / 4;
+        int contrast = 0, delta = band ? 8 : 80;
+        for (unsigned x = 5; x < W - 2; x += 4) {
+            unsigned i = NW * row + 2 * x;
+            contrast += (int)(got[i] & 255) - (int)(got[i + 4] & 255);
+        }
+        printf("    strands: current minus background %.2f of %d\n", contrast / 15.0, delta);
+        CHECK(contrast > 15 * delta / 2);
+    }
     rl_upscaler_free(u);
     image_free(&color);
     image_free(&dst);
