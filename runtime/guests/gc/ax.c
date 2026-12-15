@@ -209,6 +209,87 @@ static bool output(rl_gc *m, uint32_t surround, uint32_t stereo)
     return true;
 }
 
+/* AX exchanges planar 32-bit accumulators with the CPU for effects.
+ * Send before reading the return: in-place round trips are legal. */
+static bool upload(rl_gc *m, uint32_t addr, unsigned bus, unsigned channels)
+{
+    uint8_t *dst = mem(m, addr, channels * 640);
+    if (!dst)
+        return false;
+    for (unsigned ch = 0; ch < channels; ch++) {
+        for (unsigned i = 0; i < 160; i++, dst += 4) {
+            uint32_t v = (uint32_t)m->ax_bus[bus + ch][i];
+            store(dst, (uint16_t)(v >> 16));
+            store(dst + 2, (uint16_t)v);
+        }
+    }
+    return true;
+}
+
+static bool route(rl_gc *m, unsigned op, const uint16_t *args)
+{
+    uint32_t addr = pair(args);
+    if (op == 6)
+        return upload(m, addr, 0, 3);
+    unsigned channels = op == 17 ? 1 : op == 16 ? 2 : 3;
+    if (op == 4 || op == 5 || op == 16) {
+        if ((addr || op == 16) && !upload(m, addr, op == 4 ? 3 : 6, channels))
+            return false;
+        addr = pair(args + 2);
+    }
+    const uint8_t *src = mem(m, addr, channels * 640);
+    if (!src)
+        return false;
+    for (unsigned ch = 0; ch < channels; ch++) {
+        for (unsigned i = 0; i < 160; i++, src += 4) {
+            uint32_t v = (uint32_t)half(src) << 16 | half(src + 2);
+            if (op == 17) {
+                m->ax_bus[0][i] = (int32_t)(0u - v);
+                m->ax_bus[1][i] = (int32_t)v;
+                m->ax_bus[2][i] = 0;
+            } else if (op == 1) {
+                for (unsigned b = 0; b < 3; b++) {
+                    int32_t *dst = &m->ax_bus[b * 3 + ch][i];
+                    int64_t scaled = (int64_t)(int32_t)v * args[b + 2];
+                    *dst = (int32_t)((uint32_t)*dst + (uint32_t)(scaled >> 15));
+                }
+            } else {
+                if (op == 16)
+                    m->ax_bus[6 + ch][i] = (int32_t)v;
+                m->ax_bus[ch][i] = (int32_t)((uint32_t)m->ax_bus[ch][i] + v);
+            }
+        }
+    }
+    return true;
+}
+
+static bool compressor(rl_gc *m, const uint16_t *args)
+{
+    int threshold = args[0];
+    bool attack = false;
+    for (unsigned ch = 0; ch < 2; ch++) {
+        for (unsigned i = 0; i < 160; i++) {
+            int32_t v = m->ax_bus[ch][i];
+            attack |= v < -threshold || v > threshold;
+        }
+    }
+    if (!attack && !m->ax_release)
+        return true;
+    /* Eleven attack ramps precede the release table. */
+    unsigned row = attack ? m->ax_release : 10 + m->ax_release;
+    const uint8_t *ramp = mem(m, pair(args + 2) + row * 320, 320);
+    if (!ramp)
+        return false;
+    m->ax_release = attack ? args[1] : (uint16_t)(m->ax_release - 1);
+    for (unsigned i = 0; i < 160; i++) {
+        for (unsigned ch = 0; ch < 2; ch++) {
+            int32_t *v = &m->ax_bus[ch][i];
+            *v = (int32_t)(((int64_t)*v * half(ramp + 2 * i)) >> 15);
+        }
+    }
+    return true;
+}
+
 bool rl_gc_ax_list(rl_gc *m, uint32_t address, unsigned words)
 {
     uint16_t list[512];
@@ -222,12 +303,18 @@ bool rl_gc_ax_list(rl_gc *m, uint32_t address, unsigned words)
     uint32_t pb = 0;
     for (unsigned i = 0; i < words;) {
         unsigned op = list[i++];
-        unsigned n = op == 14 ? 4 : (op == 0 || op == 2) ? 2 : 0;
+        static const uint8_t sizes[] = {2,5,2,0,4,4,2,0,0,0,0,0,0,0,4,0,4,2,4};
+        unsigned n = op < sizeof sizes ? sizes[op] : 0;
         if (n > words - i)
             return false;
         const uint16_t *args = list + i;
         switch (op) {
         case 0: if (!setup(m, pair(args))) return false; break;
+        case 1: case 4: case 5: case 6: case 16: case 17:
+            if (!route(m, op, args))
+                return false;
+            break;
+        case 18: if (!compressor(m, args)) return false; break;
         case 2: pb = pair(args); break;
         case 3: if (!voices(m, pb)) return false; break;
         case 14: if (!output(m, pair(args), pair(args + 2))) return false; break;

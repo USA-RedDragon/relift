@@ -60,6 +60,7 @@ struct rl_gc {
     bool ax_yield;
     uint64_t ax_irq;
     int32_t ax_bus[9][160];
+    uint16_t ax_release;
     int16_t dsp_mix[96][2];
     /** @brief The stored registers of the devices not modelled yet (RL_GC_HW_BASE up, 64 KiB). */
     uint8_t stored[0x10000];

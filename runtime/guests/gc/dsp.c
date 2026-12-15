@@ -22,7 +22,7 @@ static void reply(rl_gc *m, uint32_t mail, bool irq)
 void rl_gc_dsp_reset(rl_gc *m)
 {
     m->dsp_hash = m->dsp_command = m->dsp_len = 0;
-    m->ax_irq = m->ax_words = 0;
+    m->ax_irq = m->ax_words = m->ax_release = 0;
     m->ax_yield = false;
     m->dsp_image = m->dsp_pb = m->dsp_output = 0;
     m->dsp_control &= ~0x80u;
