@@ -22,6 +22,8 @@ int main(void)
     cfg.dispatch = dispatch;
     assert(!sysv_open(&cfg, &instance) && count == 1);
     word out = 0;
+    assert(!sysv_call_wide(instance, 1,2,3,4,5,6,7,8,9,10,11,12, &out));
+    assert(out == 1+6+3*7+5*8+7*9+11*10+13*11+17*12);
     assert(!sysv_call_compute(instance, 101, 97, 83, 79, 73, 71, 67, 59, &out));
 #ifdef REDIRECT
     assert(out == blend(101,97,83,79,73,71,67,59));

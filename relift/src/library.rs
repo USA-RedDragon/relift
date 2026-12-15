@@ -80,7 +80,7 @@ impl Project {
                 {
                     return Err(format!("invalid PE import {name}").into());
                 }
-                generate::arguments(sig, true)?;
+                generate::arguments(sig, true, 8)?;
             } else if name.is_empty()
                 || name.len() > 256
                 || !name
@@ -90,7 +90,7 @@ impl Project {
                 || sig == "u64(inout_bytes)"
                 || (sig != "reject"
                     && !(sig == "runtime" && generate::sysv_service(name).is_some())
-                    && generate::arguments(sig, false).is_err())
+                    && generate::arguments(sig, false, 8).is_err())
             {
                 return Err(format!("unsupported host binding {name}: {sig}").into());
             }
@@ -121,7 +121,8 @@ impl Project {
             if !identifier(name) || !plan.exports.contains_key(name) {
                 return Err(format!("unknown or invalid function export {name}").into());
             }
-            generate::arguments(sig, self.guest == "windows")?;
+            let sysv = matches!(&placed, Input::Elf(p) if relift_linux::cpu::Arch::of(p.object.machine) == Some(relift_linux::cpu::Arch::X64));
+            generate::arguments(sig, self.guest == "windows", if sysv { 12 } else { 8 })?;
         }
         Ok((api, bytes, placed, plan))
     }

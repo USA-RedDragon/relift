@@ -53,7 +53,7 @@ static void embed_tls_addr(rl_ctx *c, uint8_t *mem)
 }
 #endif
 
-static int enter(struct rl_thread *t, uint64_t pc, const uint64_t args[8], uint64_t *out)
+static int enter(struct rl_thread *t, uint64_t pc, const uint64_t *args, uint64_t *out)
 {
     rl_ctx c = {0};
     c.thread = t;
@@ -69,13 +69,13 @@ static int enter(struct rl_thread *t, uint64_t pc, const uint64_t args[8], uint6
     c.host_floor = rl_host_floor(0, RL_HOST_SP());
 #ifdef EMBED_SYSV
     c.fs_base = t->tp;
-    uint64_t sp = c.r[4] = t->stack + STACK - 24;
+    uint64_t sp = c.r[4] = t->stack + STACK - 56;
     rl_st64(t->image->mem, sp, COOKIE);
     unsigned regs[] = {7, 6, 2, 1, 8, 9};
     for (unsigned i = 0; i < 6; ++i)
         c.r[regs[i]] = args[i];
-    rl_st64(t->image->mem, sp + 8, args[6]);
-    rl_st64(t->image->mem, sp + 16, args[7]);
+    for (unsigned i = 6; i < 12; ++i)
+        rl_st64(t->image->mem, sp + 8 * (i - 5), args[i]);
 #else
     c.gs_base = t->tp;
     uint64_t sp = c.r[4] = t->stack + STACK - 72;
