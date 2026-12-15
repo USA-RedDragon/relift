@@ -21,6 +21,34 @@
 
 /* ------------------------------------------------------------------------------------------------ timing */
 
+int64_t rl_fg_interval(rl_fg_pacer *p, int64_t completed)
+{
+    int64_t delta = completed - p->last;
+    if (!p->last || delta <= 0 || delta > RL_FG_HITCH_NS) {
+        *p = (rl_fg_pacer){ .last = completed };
+        return 0;
+    }
+    p->last = completed;
+    const unsigned n = sizeof p->history / sizeof p->history[0];
+    p->history[p->next] = delta;
+    p->next = (p->next + 1) % n;
+    if (p->count < n && ++p->count < n)
+        return 0;
+
+    /* FidelityFX SDK 1.1.4 FrameInterpolationSwapchainVK: shorten the half-frame by a tenth of the
+     * population standard deviation and a 100 us margin, so jitter doesn't lock in a slower rate. */
+    double mean = 0, squares = 0;
+    for (unsigned i = 0; i < n; i++)
+        mean += (double)p->history[i];
+    mean /= n;
+    for (unsigned i = 0; i < n; i++) {
+        double error = (double)p->history[i] - mean;
+        squares += error * error;
+    }
+    int64_t interval = (int64_t)(mean * 0.5 - sqrt(squares / n) * 0.1) - 100000;
+    return interval > 0 ? interval : 0;
+}
+
 int64_t rl_fg_display_period(int64_t frame, int64_t refresh, uint32_t shown, bool variable)
 {
     if (variable || frame <= 0 || refresh <= 0)
