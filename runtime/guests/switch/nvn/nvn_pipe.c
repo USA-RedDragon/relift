@@ -345,6 +345,8 @@ static void note_why(const char *what, VkResult vr)
 
 void nvn_pipe_screen_quiet(void) { t_quiet = true; }
 
+bool nvn_pipe_is_warm_worker(void) { return t_quiet; }
+
 /** @brief A compile the calling thread waits for is queued: the compile screen counts it. */
 static void screen_queue(void)
 {

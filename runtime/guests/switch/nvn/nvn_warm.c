@@ -318,7 +318,7 @@ static struct {
     pthread_mutex_t lock;
     pthread_cond_t cv;
     nvn_gate_src src;
-    uint32_t wanted, running, high;
+    uint32_t wanted, running, high, demand_waiting;
     uint64_t reserve, est, idle_rss;
     /** @brief The most compiles in flight at once since the gate was last idle. */
     uint32_t busy_max;
@@ -366,9 +366,18 @@ void nvn_gate_enter(void)
     if (t_gate_depth++)
         return;
     pthread_mutex_lock(&G.lock);
+    bool demand = !nvn_pipe_is_warm_worker();
+    if (demand)
+        G.demand_waiting++;
     struct timespec until = { 0, 0 };
     bool timed = false;
     for (;;) {
+        /* A worker releasing a slot can take it again before the draw wakes. Under a long table warm-up
+         * that can starve replay for seconds. Give waiting draws first refusal, still within the memory cap. */
+        if (!demand && G.demand_waiting) {
+            pthread_cond_wait(&G.cv, &G.lock);
+            continue;
+        }
         /* The process's size is read before the free memory: what running compiles take between the two reads then
          * lowers the free memory and is still counted as owed. Read the other way round, it was counted as taken
          * (not owed) and as free at once, and one compile too many got in (the gate test failed 1 run in ~130). */
@@ -424,6 +433,8 @@ void nvn_gate_enter(void)
         G.idle_rss = G.src.rss ? G.src.rss() : 0;
         G.busy_max = 0;
     }
+    if (demand && !--G.demand_waiting)
+        pthread_cond_broadcast(&G.cv);
     G.running++;
     if (G.running > G.high)
         G.high = G.running;

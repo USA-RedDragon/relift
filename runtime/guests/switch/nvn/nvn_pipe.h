@@ -312,6 +312,8 @@ void nvn_pipe_set_warmed(bool warmed);
  * the compiles of every other thread (a late compile a draw waits for) are queued on it as they start.
  */
 void nvn_pipe_screen_quiet(void);
+/** @brief Whether this thread compiles warm-up items rather than pipelines a draw needs now. */
+bool nvn_pipe_is_warm_worker(void);
 
 /** @brief Where a vertex attribute's state comes from (nvn_vertex_attrib_source). */
 enum { NVN_ATTRIB_BOUND, NVN_ATTRIB_CONSTANT, NVN_ATTRIB_UNKNOWN };

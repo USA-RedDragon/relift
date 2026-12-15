@@ -15,6 +15,8 @@
 #include "core.h"
 
 #include <pthread.h>
+#include <sched.h>
+#include <stdatomic.h>
 #include <time.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -30,6 +32,49 @@
 /** @brief The cache folder name the tests pick (nvn_pipe_cache_uuid_for_test with zero bytes). */
 #define ZU "00000000000000000000000000000000"
 static const uint8_t zero_uuid[16];
+
+/* The fake available-memory probe runs under the gate lock. Its second call proves the demand thread has
+ * reached admission while the first background compile still owns the sole slot. */
+static _Atomic uint32_t gate_probes, gate_background_done;
+
+static uint64_t gate_probe(void)
+{
+    atomic_fetch_add(&gate_probes, 1);
+    return 0;
+}
+
+static void *gate_background_loop(void *arg)
+{
+    (void)arg;
+    nvn_pipe_screen_quiet();
+    for (unsigned i = 0; i < 1024; i++) {
+        nvn_gate_enter();
+        while (atomic_load(&gate_probes) < 2)
+            sched_yield();
+        atomic_fetch_add(&gate_background_done, 1);
+        nvn_gate_leave();
+    }
+    return NULL;
+}
+
+TEST(nvn_demand_compile_gets_the_next_slot_before_background_warmup)
+{
+    nvn_gate_src src = { .avail = gate_probe };
+    nvn_gate_init(&src, 1, 0);
+    atomic_store(&gate_probes, 0);
+    atomic_store(&gate_background_done, 0);
+    pthread_t worker;
+    CHECK_EQ(pthread_create(&worker, NULL, gate_background_loop, NULL), 0);
+    while (!atomic_load(&gate_probes))
+        sched_yield();
+    nvn_gate_enter();
+    uint32_t finished = atomic_load(&gate_background_done);
+    nvn_gate_leave();
+    pthread_join(worker, NULL);
+    nvn_gate_init(NULL, 8, 0);
+    CHECK_EQ(finished, 1u);
+    CHECK_EQ(atomic_load(&gate_background_done), 1024u);
+}
 
 /** @brief A 64-wide default with a selectable wave32 must run the subgroup translation at 32, not the default. */
 TEST(nvn_pipe_pins_the_translated_warp_size_on_each_supported_stage)
