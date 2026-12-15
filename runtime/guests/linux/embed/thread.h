@@ -10,6 +10,7 @@ static int sysv_call(rl_ctx *c, uint8_t *mem, uint64_t pc, uint64_t arg)
     nested.r[4] = sp;
     rl_st64(mem, sp, COOKIE);
     int rc = execute(&nested, pc);
+    c->r[0] = nested.r[0];
     if (rc) {
         c->pc = nested.pc;
         embed_fault(c, rc);
@@ -43,7 +44,7 @@ static void sysv_mutex(rl_ctx *c, uint8_t *mem, int take)
     if (!embed_access(c, p, 40, 1, 8))
         return;
     uint32_t kind = rl_ld32(mem, p + 16), depth = rl_ld32(mem, p + 4);
-    uint32_t id = 1 + (uint32_t)((c->thread->tp - c->thread->image->end) / SPACE);
+    uint32_t id = 1 + (uint32_t)((c->thread->tp - c->thread->image->end) / TLS_STRIDE);
     if (kind > 1) {
         embed_fault(c, IMPORT);
         return;

@@ -1,12 +1,27 @@
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <link.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <time.h>
 #include <unistd.h>
 
+static int visit(struct dl_phdr_info *info, size_t size, void *opaque)
+{
+    if (size < 32 || info->dlpi_addr != 0x10000 || !info->dlpi_phnum || info->dlpi_name[0] != 's')
+        return 1;
+    for (int i = 0; i < info->dlpi_phnum; ++i)
+        if (info->dlpi_phdr[i].p_type == PT_LOAD)
+            return *(int *)opaque;
+    return 2;
+}
+
 uint64_t choose(uint64_t which)
 {
+    if (which == 7) {
+        int code = 42;
+        return dl_iterate_phdr(visit, &code);
+    }
     if (which == 6) {
         Dl_info info = {0};
         if (dladdr((void *)1, &info) || !dladdr("literal", &info))
