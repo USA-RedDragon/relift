@@ -340,3 +340,5 @@ mod tests {
         assert_eq!(buttons.repeat(ms(2200)), None);
     }
 }
+#[cfg(test)]
+mod walk;

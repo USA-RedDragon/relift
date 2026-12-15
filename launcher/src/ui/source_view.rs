@@ -164,7 +164,7 @@ impl SourceView {
             let d = vec2(6., dy);
             p.line_segment([center - d, center + d], Stroke::new(1.6, ACCENT));
         }
-        if button(ui, close, "Close builder") {
+        if button(ui, close, "Close builder", Role::Header) {
             if let Some(build) = self.build.as_mut().filter(|_| {
                 job.as_ref().is_some_and(|j| {
                     matches!(
@@ -322,14 +322,17 @@ impl SourceView {
         let escape = ui.is_enabled()
             && !egui::Popup::is_any_open(ui.ctx())
             && ui.input(|i| i.key_pressed(Key::Escape));
-        if self.settings.is_some() && (button(ui, back, "Back") || escape) {
+        if self.settings.is_some() && (button(ui, back, "Back", Role::Footer(displayed)) || escape)
+        {
             if !std::mem::take(&mut self.download)
                 && self.review.take().is_none()
                 && self.resources.take().is_none()
             {
                 self.settings = None;
             }
-        } else if self.picker.is_some() && (button(ui, back, "Back") || escape) {
+        } else if self.picker.is_some()
+            && (button(ui, back, "Back", Role::Footer(displayed)) || escape)
+        {
             *self = Self::default();
         }
         p.text(
@@ -339,7 +342,7 @@ impl SourceView {
             bold(14.),
             ACCENT,
         );
-        if button(ui, reset, "Start over") {
+        if button(ui, reset, "Start over", Role::Footer(displayed)) {
             *self = Self {
                 relift: self.relift.take(),
                 library: self.library.take(),
@@ -376,7 +379,7 @@ impl SourceView {
                     .as_ref()
                     .is_some_and(|(_, info)| info.selected(self.manual).is_some()),
             };
-        if ready && button(ui, next, label) {
+        if ready && button(ui, next, label, Role::Footer(displayed)) {
             if let (Some(Ok(settings)), Some((path, _)), Some(cli)) =
                 (&self.settings, &self.selection, &self.relift)
             {

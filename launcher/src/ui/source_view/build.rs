@@ -53,7 +53,7 @@ impl Build {
     ) -> bool {
         if matches!(job.state(), JobState::Active | JobState::Waiting) {
             let rect = Rect::from_center_size(pos2(body.right() - 80., y), vec2(128., 44.));
-            let clicked = button(ui, rect, "Cancel build");
+            let clicked = button(ui, rect, "Cancel build", Role::Footer(0));
             ui.painter()
                 .rect_stroke(rect, 8, Stroke::new(1., LINE), egui::StrokeKind::Inside);
             ui.painter().text(
@@ -77,14 +77,14 @@ impl Build {
         let Some(label) = Self::footer_label(job.state()) else {
             return false;
         };
-        let back = button(ui, rect, label);
+        let back = button(ui, rect, label, Role::Footer(0));
         ui.painter()
             .rect_stroke(rect, 8, Stroke::new(1., LINE), egui::StrokeKind::Inside);
         ui.painter()
             .text(rect.center(), Align2::CENTER_CENTER, label, bold(14.), INK);
         if let Some((id, _)) = &self.launch {
             let launch = Rect::from_center_size(pos2(body.right() - 72., y), vec2(116., 44.));
-            if button(ui, launch, "Launch") {
+            if button(ui, launch, "Launch", Role::Footer(0)) {
                 queue.send(QueueEvent::Launch(id.clone()));
             }
             ui.painter().rect_filled(launch, 8, ACCENT);

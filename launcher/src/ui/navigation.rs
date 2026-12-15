@@ -2,12 +2,12 @@
 //! such as a tile's overlaid pointer menu are deliberately not extra stops.
 use egui::{Context, Id, Key, Rect, Response, Vec2};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Role {
     Title(usize),
     Menu,
     Header,
-    Footer,
+    Footer(usize),
     Button,
     Field(bool),
     Key,
@@ -149,7 +149,7 @@ fn default_stop(list: &[Stop], selected: usize) -> Option<&Stop> {
         })
         .or_else(|| {
             list.iter()
-                .find(|s| matches!(s.role, Role::Tab(true) | Role::Footer))
+                .find(|s| matches!(s.role, Role::Tab(true) | Role::Footer(_)))
         })
         .or_else(|| list.first())
 }
@@ -188,9 +188,15 @@ pub(super) fn install(ctx: &Context) {
                         target = default_stop(list, state.selected).map(|s| s.id);
                     }
                 }
-                if let Some(id) = state.restore.take() {
-                    target = Some(id);
-                    list.clear();
+                if let Some(id) = state.restore {
+                    if list.iter().any(|s| s.role == Role::Key) {
+                        list.clear();
+                    } else {
+                        if list.iter().any(|s| s.id == id) {
+                            target = Some(id);
+                        }
+                        state.restore = None;
+                    }
                 }
                 let ring = state
                     .active
@@ -300,7 +306,7 @@ pub(super) fn begin(ctx: &Context, selected: usize) -> Option<Role> {
                 .filter_map(|s| {
                     let cost = distance(start.rect, s.rect, dir)?;
                     let edge = if dir.y != 0.
-                        && matches!(s.role, Role::Header | Role::Footer)
+                        && matches!(s.role, Role::Header | Role::Footer(_))
                         && s.role != start.role
                     {
                         10000.
@@ -323,6 +329,16 @@ pub(super) fn begin(ctx: &Context, selected: usize) -> Option<Role> {
         super::keyboard::open(ctx, target.id);
     }
     Some(target.role)
+}
+#[cfg(test)]
+pub(super) fn focused_role(ctx: &Context) -> Option<Role> {
+    let id = ctx.memory(|m| m.focused())?;
+    ctx.data(|d| {
+        d.get_temp::<Vec<Stop>>(stops())?
+            .iter()
+            .find(|s| s.id == id)
+            .map(|s| s.role)
+    })
 }
 #[cfg(test)]
 mod tests {
