@@ -1587,6 +1587,8 @@ static VkPipeline draw_variant(const nvn_pipe_key *k, uint32_t stage, const stag
     if (ready) {
         if (specialize) {
             exact_job j = { .what = (int)stage, .k = *k };
+            /* The compiler's thread-local made flag cannot record the draw's exact key here. */
+            t_made_stage = true;
             exact_queue(&j);
         }
         return ready;
