@@ -239,6 +239,7 @@ pub fn read(mem: &[u8], addr: u32, n: usize) -> Vec<u8> {
 /// far and the textures decoded so far.
 pub struct Gpu {
     dec: Decoder,
+    loader: vertex::Loader,
     depth: setup::DepthPlane,
     normal: [f32; 3],
     st: State,
@@ -289,7 +290,7 @@ struct Last {
 
 /// `n` bytes of `mem` at `addr` (as [`read`]) without a copy when they are
 /// all inside it.
-fn view(mem: &[u8], addr: u32, n: usize) -> std::borrow::Cow<'_, [u8]> {
+pub(crate) fn view(mem: &[u8], addr: u32, n: usize) -> std::borrow::Cow<'_, [u8]> {
     let a = (addr & 0x3FFF_FFFF) as usize;
     match mem.get(a..a.saturating_add(n)) {
         Some(b) => std::borrow::Cow::Borrowed(b),
@@ -301,6 +302,7 @@ impl Default for Gpu {
     fn default() -> Gpu {
         Gpu {
             dec: Decoder::default(),
+            loader: vertex::Loader::default(),
             depth: setup::DepthPlane::default(),
             normal: [0.0; 3],
             st: State::default(),
@@ -423,6 +425,7 @@ impl Gpu {
         let mut first = None;
         let Gpu {
             dec,
+            loader,
             depth,
             normal,
             st,
@@ -447,12 +450,9 @@ impl Gpu {
                     data,
                 } => {
                     let ram = mem();
-                    let mut verts =
-                        vertex::unpack(&s.cp, *vat, usize::from(*count), data, &mut |a, n| {
-                            read(&ram, a, n)
-                        });
-                    vertex::latch_normal(s.cp[crate::CP_VCD_LO as usize], &mut verts, normal);
-                    let r = draw(s, *pe, *prim, *vat, &verts, &ram, programs, textures, depth);
+                    let verts = loader.unpack(&s.cp, *vat, usize::from(*count), data, &ram);
+                    vertex::latch_normal(s.cp[crate::CP_VCD_LO as usize], verts, normal);
+                    let r = draw(s, *pe, *prim, *vat, verts, &ram, programs, textures, depth);
                     drop(ram);
                     match r {
                         Ok(d) => sink(Event::Draw(&d)),
