@@ -83,7 +83,12 @@ fn str_lit(s: &str) -> String {
 }
 
 /// The module C for `m` lifted as `funcs`, with C names under `prefix`.
-pub fn module_c(m: &Module, funcs: &[Lifted], prefix: &str) -> String {
+pub fn module_c(
+    m: &Module,
+    funcs: &[Lifted],
+    prefix: &str,
+    files: &mut Vec<relift_emit::File>,
+) -> String {
     let mut t =
         String::from("#include <relift/wasm/abi.h>\n#include <wasm.h>\n#include <stdlib.h>\n\n");
     let nimp = m.imported_funcs();
@@ -145,9 +150,28 @@ pub fn module_c(m: &Module, funcs: &[Lifted], prefix: &str) -> String {
         let _ = writeln!(t, "    {{{p}, {r}}},");
     }
     t.push_str("};\n\n");
-    for f in funcs {
-        for s in &f.sites {
-            thunk(&mut t, m, prefix, s, &names, &frame);
+    let sites: Vec<_> = funcs.iter().flat_map(|f| &f.sites).collect();
+    if sites.len() <= 4096 {
+        for site in sites {
+            thunk(&mut t, m, prefix, site, &names, &frame);
+        }
+    } else {
+        for (i, group) in sites.chunks(4096).enumerate() {
+            let mut text = String::from("#include <relift/wasm/abi.h>\n#include <wasm.h>\n");
+            let mut declared = std::collections::BTreeSet::new();
+            for site in group {
+                if let Callee::Func(idx) = site.callee
+                    && declared.insert(idx)
+                {
+                    let _ = writeln!(text, "RL_LIFTED({});", names[idx as usize]);
+                }
+                thunk(&mut text, m, prefix, site, &names, &frame);
+            }
+            files.push(relift_emit::File {
+                name: format!("thunk{i:04}.c"),
+                text,
+                fns: Vec::new(),
+            });
         }
     }
     instantiate(&mut t, m, prefix);
@@ -196,21 +220,22 @@ fn thunk(
 
 fn data(t: &mut String, m: &Module) {
     for (si, d) in m.data.iter().enumerate() {
-        let mut line = String::new();
-        for (k, b) in d.bytes.iter().enumerate() {
-            let _ = write!(line, "{b},");
-            if k % 32 == 31 {
-                line.push('\n');
-            }
-        }
-        if d.bytes.is_empty() {
-            line.push('0');
-        }
         let _ = writeln!(
             t,
-            "static const uint8_t seg{si}[{}] = {{{line}}};",
+            "static const uint8_t seg{si}[{}] =",
             d.bytes.len().max(1)
         );
+        if d.bytes.is_empty() {
+            t.push_str("\"\"");
+        }
+        for chunk in d.bytes.chunks(512) {
+            t.push('"');
+            for b in chunk {
+                let _ = write!(t, "\\{b:03o}");
+            }
+            t.push_str("\"\n");
+        }
+        t.push_str(";\n");
     }
     let names: Vec<String> = (0..m.data.len()).map(|i| format!("seg{i}")).collect();
     let lens: Vec<String> = m.data.iter().map(|d| d.bytes.len().to_string()).collect();
