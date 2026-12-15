@@ -497,6 +497,7 @@ PUBLIC int {n}_guest_call({n}_instance *instance, uint64_t pc, const uint64_t *a
         )?;
     }
     if wants_vk {
+        c.push_str("#include \"guests/windows/embed/vk_report.h\"\n");
         writeln!(
             h,
             "/* Lend the DLL a host Vulkan handle (VkObjectType: instance 1, physical device 2,\n * device 3, queue 4, command buffer 6). One instance and one device. */\nint {n}_vk_bind({n}_instance *, uint32_t type, uint64_t handle);\n/* The guest address of a Vulkan command, for SDK structs that carry a\n * vkGetDeviceProcAddr or other function pointer; 0 when unknown. */\nuint64_t {n}_vk_proc({n}_instance *, const char *name);"

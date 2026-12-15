@@ -1,6 +1,9 @@
 vulkan = true
 namespace = "vkprobe"
 [exports]
+listen = "u64(u64,u64)"
+emit = "u64(u64,u64,u64)"
+unlisten = "u64(u64,u64)"
 setup = "u64(u64)"
 record = "u64(u64,u64,u64,u64,u64)"
 teardown = "u64()"

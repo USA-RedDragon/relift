@@ -235,5 +235,42 @@ __declspec(dllexport) word smash(word device)
     VkShaderModule shader;
     return (word)vkCreateShaderModule_((VkDevice)device, bad, 0, &shader);
 }
+static VkDebugReportCallbackEXT listener;
+static volatile unsigned reports;
+static VkBool32 VKAPI_CALL message(VkDebugReportFlagsEXT flags, VkDebugReportObjectTypeEXT type,
+    uint64_t object, size_t location, int32_t code, const char *layer, const char *text, void *user)
+{
+    if (flags == VK_DEBUG_REPORT_WARNING_BIT_EXT && type == VK_DEBUG_REPORT_OBJECT_TYPE_DEVICE_EXT &&
+        object == 0x100000007ULL && location == 37 && code == -8 && layer[2] == 'y' && layer[5] == 0 &&
+        text[5] == 't' && text[6] == 0 && user == (void *)&reports)
+        ++reports;
+    return VK_FALSE;
+}
+__declspec(dllexport) word listen(word get, word instance)
+{
+    VkInstance inst = (VkInstance)instance;
+    PFN_vkCreateDebugReportCallbackEXT create = (PFN_vkCreateDebugReportCallbackEXT)
+        ((PFN_vkGetInstanceProcAddr)get)(inst, "vkCreateDebugReportCallbackEXT");
+    VkDebugReportCallbackCreateInfoEXT ci = {VK_STRUCTURE_TYPE_DEBUG_REPORT_CALLBACK_CREATE_INFO_EXT,
+        0, VK_DEBUG_REPORT_WARNING_BIT_EXT, message, (void *)&reports};
+    return create && create(inst, &ci, 0, &listener) == VK_SUCCESS;
+}
+__declspec(dllexport) word emit(word get, word device, word cmd)
+{
+    PFN_vkGetDeviceProcAddr resolve = (PFN_vkGetDeviceProcAddr)get;
+    PFN_vkCmdDispatch run = (PFN_vkCmdDispatch)resolve((VkDevice)device, "vkCmdDispatch");
+    if (!run || resolve((VkDevice)device, "vkCmdDraw") || resolve((VkDevice)device, "vkCreateSwapchainKHR"))
+        return 999;
+    run((VkCommandBuffer)cmd, 2, 3, 4);
+    return reports;
+}
+__declspec(dllexport) word unlisten(word get, word instance)
+{
+    VkInstance inst = (VkInstance)instance;
+    PFN_vkDestroyDebugReportCallbackEXT destroy = (PFN_vkDestroyDebugReportCallbackEXT)
+        ((PFN_vkGetInstanceProcAddr)get)(inst, "vkDestroyDebugReportCallbackEXT");
+    destroy(inst, listener, 0);
+    return reports;
+}
 int _fltused;
 int start(void *m, unsigned r, void *x) { return 1; }

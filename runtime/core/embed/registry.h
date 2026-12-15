@@ -73,9 +73,8 @@ static int attach(embed_owner *a)
 
 enum operation { CALL, DRAIN, UNBIND };
 
-static int acquire(INSTANCE *handle, embed_owner **out, enum operation op)
+static int acquire_locked(INSTANCE *handle, embed_owner **out, enum operation op)
 {
-    pthread_mutex_lock(&registry);
     embed_owner **link = &live;
     while (*link && (*link)->handle != handle)
         link = &(*link)->next;
@@ -83,6 +82,10 @@ static int acquire(INSTANCE *handle, embed_owner **out, enum operation op)
     int rc = SUCCESS;
     if (!a)
         rc = ARGUMENT;
+#ifdef EMBED_VULKAN
+    else if (op == DRAIN && a->image.vk->report_token)
+        rc = BUSY;
+#endif
     else if (op == UNBIND) {
         if (a->depth && a->attached[a->slot] == self)
             rc = BUSY;
@@ -108,8 +111,15 @@ static int acquire(INSTANCE *handle, embed_owner **out, enum operation op)
                 ++a->depth;
         }
     }
-    pthread_mutex_unlock(&registry);
     *out = a;
+    return rc;
+}
+
+static int acquire(INSTANCE *handle, embed_owner **out, enum operation op)
+{
+    pthread_mutex_lock(&registry);
+    int rc = acquire_locked(handle, out, op);
+    pthread_mutex_unlock(&registry);
     return rc;
 }
 

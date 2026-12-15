@@ -1166,6 +1166,24 @@ void vkg_aout_VkCuModuleTexturingModeCreateInfoNVX(vkf_call *k, uint64_t g, cons
         vkg_out_VkCuModuleTexturingModeCreateInfoNVX(k, g + 24 * i, &h[i]);
 }
 
+VkDebugReportCallbackCreateInfoEXT *vkg_ain_VkDebugReportCallbackCreateInfoEXT(vkf_call *k, uint64_t g, uint64_t n)
+{
+    if (!g)
+        return NULL;
+    VkDebugReportCallbackCreateInfoEXT *h = vkf_alloc(k, (n ? n : 1) * sizeof *h);
+    for (uint64_t i = 0; i < n; i++)
+        vkh_in_VkDebugReportCallbackCreateInfoEXT(k, &h[i], g + 40 * i);
+    return h;
+}
+
+void vkg_aout_VkDebugReportCallbackCreateInfoEXT(vkf_call *k, uint64_t g, const VkDebugReportCallbackCreateInfoEXT *h, uint64_t n)
+{
+    if (!g || !h)
+        return;
+    for (uint64_t i = 0; i < n; i++)
+        vkh_out_VkDebugReportCallbackCreateInfoEXT(k, g + 40 * i, &h[i]);
+}
+
 void vkg_in_VkDependencyInfo(vkf_call *k, VkDependencyInfo *h, uint64_t g)
 {
     memcpy(h, vkf_in(k, g, sizeof *h), sizeof *h);
@@ -7382,6 +7400,11 @@ void *vkg_chain_in(vkf_call *k, uint64_t g)
             vkg_in_VkCuModuleTexturingModeCreateInfoNVX(k, h, g);
             return h;
         }
+        case VK_STRUCTURE_TYPE_DEBUG_REPORT_CALLBACK_CREATE_INFO_EXT: {
+            VkDebugReportCallbackCreateInfoEXT *h = vkf_alloc(k, sizeof *h);
+            vkh_in_VkDebugReportCallbackCreateInfoEXT(k, h, g);
+            return h;
+        }
         case VK_STRUCTURE_TYPE_DEPENDENCY_INFO: {
             VkDependencyInfo *h = vkf_alloc(k, sizeof *h);
             vkg_in_VkDependencyInfo(k, h, g);
@@ -8429,6 +8452,9 @@ void vkg_chain_out(vkf_call *k, uint64_t g, const void *h)
             return;
         case VK_STRUCTURE_TYPE_CU_MODULE_TEXTURING_MODE_CREATE_INFO_NVX:
             vkg_out_VkCuModuleTexturingModeCreateInfoNVX(k, g, (const VkCuModuleTexturingModeCreateInfoNVX *)h);
+            return;
+        case VK_STRUCTURE_TYPE_DEBUG_REPORT_CALLBACK_CREATE_INFO_EXT:
+            vkh_out_VkDebugReportCallbackCreateInfoEXT(k, g, (const VkDebugReportCallbackCreateInfoEXT *)h);
             return;
         case VK_STRUCTURE_TYPE_DEPENDENCY_INFO:
             vkg_out_VkDependencyInfo(k, g, (const VkDependencyInfo *)h);
