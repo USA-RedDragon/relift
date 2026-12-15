@@ -81,6 +81,7 @@ static void device_lost(WGPUDevice const *device, WGPUDeviceLostReason reason, W
 
 typedef struct resource {
     lost_device *loss;
+    unsigned scopes;
     kind type;
     union {
         WGPUInstance instance;
@@ -240,6 +241,68 @@ static rlw_val mapped(rlw_realm *r, void *data, rlw_val self, const rlw_val *arg
     rlw_set(r,range,"byteLength",rlw_number(r,size));
     rlw_storage(r, range, rlw_gpu_bytes);
     return range;
+}
+
+static rlw_val push_scope(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data;
+    resource *p = get(r,self,DEVICE);
+    const char *filter = n ? rlw_str(r,a[0],NULL) : NULL;
+    if (!p || !filter)
+        return RLW_UNDEFINED;
+    WGPUErrorFilter f;
+    if (!strcmp(filter,"validation"))
+        f = WGPUErrorFilter_Validation;
+    else if (!strcmp(filter,"out-of-memory"))
+        f = WGPUErrorFilter_OutOfMemory;
+    else
+        return RLW_UNDEFINED;
+    wgpuDevicePushErrorScope(p->h.device,f);
+    p->scopes++;
+    return RLW_UNDEFINED;
+}
+
+static void scope_result(WGPUPopErrorScopeStatus status, WGPUErrorType type, WGPUStringView msg,
+                         void *realm, void *result)
+{
+    rlw_realm *r = realm;
+    rlw_val *value = result;
+    if (status != WGPUPopErrorScopeStatus_Success)
+        return;
+    if (type == WGPUErrorType_NoError) {
+        *value = RLW_NULL;
+        return;
+    }
+    *value = rlw_instance(r,type == WGPUErrorType_Validation ? "GPUValidationError" : "GPUOutOfMemoryError");
+    rlw_set(r,*value,"message",rlw_string(r,msg.data,msg.length == WGPU_STRLEN ? strlen(msg.data) : msg.length));
+}
+
+static rlw_val pop_scope(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data; (void)a; (void)n;
+    resource *p = get(r,self,DEVICE);
+    rlw_val value = RLW_UNDEFINED;
+    if (p && p->scopes) {
+        /* The vendored native implementation calls back inline and panics on underflow. */
+        WGPUPopErrorScopeCallbackInfo cb = WGPU_POP_ERROR_SCOPE_CALLBACK_INFO_INIT;
+        cb.mode = WGPUCallbackMode_AllowSpontaneous;
+        cb.callback = scope_result;
+        cb.userdata1 = r;
+        cb.userdata2 = &value;
+        p->scopes--;
+        wgpuDevicePopErrorScope(p->h.device,cb);
+    }
+    if (value == RLW_UNDEFINED) {
+        rlw_val reject, promise = rlw_promise(r,NULL,&reject);
+        value = rlw_instance(r,"OperationError");
+        rlw_release(r,rlw_call(r,reject,RLW_UNDEFINED,&value,1));
+        rlw_release(r,reject);
+        rlw_release(r,value);
+        return promise;
+    }
+    rlw_val promise = rlw_resolved(r,value);
+    rlw_release(r,value);
+    return promise;
 }
 
 static rlw_val create_buffer(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
@@ -1596,6 +1659,8 @@ static rlw_val request_device(rlw_realm *r, void *data, rlw_val self, const rlw_
     bind(r,object,"wgpuDeviceCreateShaderModule",create_shader);
     bind(r,object,"wgpuDeviceCreateRenderPipeline",create_pipeline);
     bind(r,object,"wgpuDeviceCreateBuffer",create_buffer);
+    bind(r,object,"wgpuDevicePushErrorScope",push_scope);
+    bind(r,object,"wgpuDevicePopErrorScope",pop_scope);
     rlw_val promise = rlw_resolved(r,object);
     rlw_release(r,object);
     return promise;
