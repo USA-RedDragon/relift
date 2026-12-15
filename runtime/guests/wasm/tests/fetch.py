@@ -9,6 +9,8 @@ import threading
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         assert self.headers['X-Test'] == 'local'
+        assert self.headers.get_all('User-Agent') == ['app/1']
+        assert not self.headers.get('Cookie') and not self.headers.get('Authorization')
         self.send_response(200)
         self.send_header('Content-Length', '8')
         self.end_headers()
