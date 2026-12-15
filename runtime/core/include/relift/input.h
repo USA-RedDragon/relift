@@ -87,6 +87,8 @@ typedef struct rl_input_pad {
     uint8_t family;
     /** @brief enum rl_pad_model of the picture that shows this pad (padart.h); 0 with a family means the model the family gets (rl_pad_model_for_family). */
     uint8_t model;
+    /** @brief Trigger pressure (0 to 255); digital-only sources may leave these zero. */
+    uint8_t lt, rt;
 } rl_input_pad;
 
 /** @brief One touch point: x and y run from 0 to 65535 across the view. */
