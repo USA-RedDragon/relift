@@ -584,3 +584,50 @@ void rlw_run_microtasks(rlw_realm *r)
         rlw_release(r, t.next);
     }
 }
+static int clone_value(rlw_realm *to, const rlw_realm *from, rlw_val value, rlw_val *copy, rlw_val *seen, unsigned depth)
+{
+    if (depth > 256 || value >= from->n)
+        return 0;
+    if (value < FIRST || seen[value]) {
+        *copy = value < FIRST ? value : rlw_retain(to,seen[value]);
+        return 1;
+    }
+    const slot *s = &from->s[value];
+    switch (rlw_kind(from,value)) {
+    case RLW_K_NUMBER: *copy = rlw_number(to,s->u.num); return 1;
+    case RLW_K_STRING: *copy = rlw_string(to,s->u.str.s,s->u.str.len); return 1;
+    case RLW_K_ARRAY:
+    case RLW_K_OBJECT: break;
+    default: return 0;
+    }
+    int array = s->kind == RLW_K_ARRAY;
+    rlw_val obj = array ? rlw_array(to) : rlw_object(to);
+    seen[value] = obj;
+    uint32_t n = array ? s->u.arr.n : s->u.obj.n;
+    for (uint32_t i = 0; i < n; i++) {
+        rlw_val v = array ? s->u.arr.v[i] : s->u.obj.p[i].v;
+        rlw_val child;
+        if (!clone_value(to,from,v,&child,seen,depth+1)) {
+            rlw_release(to,obj);
+            return 0;
+        }
+        if (array)
+            rlw_push(to,obj,child);
+        else
+            rlw_set(to,obj,s->u.obj.p[i].key,child);
+    }
+    *copy = obj;
+    return 1;
+}
+
+int rlw_clone(rlw_realm *to, const rlw_realm *from, rlw_val value, rlw_val *copy)
+{
+    if (to == from)
+        return 0;
+    rlw_val *seen = calloc(from->n,sizeof *seen);
+    if (!seen)
+        abort();
+    int ok = clone_value(to,from,value,copy,seen,0);
+    free(seen);
+    return ok;
+}
