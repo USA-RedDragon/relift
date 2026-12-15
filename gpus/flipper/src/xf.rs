@@ -171,15 +171,15 @@ fn attenuation(st: &State, base: u16, ldir: V3, normal: V3, ch: &Channel) -> (f3
 }
 
 /// Channel `k`'s colour (R, G, B) or alpha (A) part, lit or not
-/// (TransformUnit.cpp:316-401).
-fn channel(
+/// (TransformUnit.cpp:316-401). Specialize the lane set so the inner
+/// loop has fixed indices and no colour/alpha branch per contribution.
+fn channel<const ALPHA: bool>(
     st: &State,
     k: usize,
     ch: &Channel,
     vcol: [u8; 4],
     mv: V3,
     normal: V3,
-    alpha: bool,
 ) -> [u8; 4] {
     let mat = if ch.mat_vertex {
         vcol
@@ -194,7 +194,7 @@ fn channel(
     } else {
         rgba(st.xf(0x100A + k as u16))
     };
-    let lanes: &[usize] = if alpha { &[3] } else { &[0, 1, 2] };
+    let lanes: &[usize] = if ALPHA { &[3] } else { &[0, 1, 2] };
     let mut sum = [0f32; 4];
     for &l in lanes {
         sum[l] = f32::from(amb[l]);
@@ -219,7 +219,7 @@ fn channel(
         };
         for &c in lanes {
             let col = f32::from(lc[c]);
-            sum[c] += match (alpha, d) {
+            sum[c] += match (ALPHA, d) {
                 (_, None) => col * attn,
                 // Colour: colour * (attn * diffuse); alpha: (colour *
                 // attn) * diffuse (TransformUnit.cpp:279, :305).
@@ -294,8 +294,8 @@ pub fn transform(st: &State, c: &Config, raw: &[f32]) -> Vert {
             let o = at(2 + k);
             [0, 1, 2, 3].map(|i| byte(raw[o + i]))
         };
-        let rgb = channel(st, k, col, vcol, mv, normal, false);
-        let a = channel(st, k, alp, vcol, mv, normal, true);
+        let rgb = channel::<false>(st, k, col, vcol, mv, normal);
+        let a = channel::<true>(st, k, alp, vcol, mv, normal);
         color[k] = [rgb[0], rgb[1], rgb[2], a[3]];
     }
     let mut tex = [[0f32; 3]; 8];
@@ -485,6 +485,30 @@ mod tests {
             assert_eq!(transform(&st, &c, &raw).tex[0], [25., 39., 13.]);
             c.vcd[1] = 0;
         }
+    }
+
+    #[test]
+    fn rgb_and_alpha_keep_distinct_light_product_order() {
+        let mut st = state();
+        st.xf_mem[0x603] = 0x2828_2828;
+        st.xf_mem[0x604] = 0.75f32.to_bits();
+        st.xf_mem[0x607] = 1.0f32.to_bits();
+        st.xf_mem[0x60A..0x60D].copy_from_slice(&[0, 0, 1.0f32.to_bits()]);
+        st.xf_regs[0xA] = 0;
+        let ch = Channel {
+            mat_vertex: true,
+            lit: true,
+            lights: 1,
+            amb_vertex: false,
+            diffuse: 1,
+            attn: 2,
+        };
+        // 40 * (0.75 * 0.9) falls just below 27, (40 * 0.75) * 0.9 is 27.
+        let n = [0., 0., 0.9];
+        let rgb = channel::<false>(&st, 0, &ch, [255; 4], [0.; 3], n);
+        let alpha = channel::<true>(&st, 0, &ch, [255; 4], [0.; 3], n);
+        assert_eq!(rgb, [25, 25, 25, 255]);
+        assert_eq!(alpha, [255, 255, 255, 26]);
     }
 
     #[test]
