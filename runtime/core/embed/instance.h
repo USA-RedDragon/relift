@@ -51,6 +51,16 @@ typedef struct {
             struct win_block *next;
         } *blocks;
     } heaps[32];
+    struct win_worker {
+        pthread_t thread;
+        pthread_mutex_t start;
+        void *owner;
+        uint64_t pc, arg, result;
+        uint32_t id;
+        int run, status;
+    } workers[MAX_THREADS];
+    unsigned nworkers;
+    void *loading;
     uint64_t pointer_cookie;
     uint64_t command_line[2];
     uint64_t tls_used, tls_values[MAX_THREADS][64];

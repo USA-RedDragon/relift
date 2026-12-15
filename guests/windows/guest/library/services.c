@@ -251,6 +251,14 @@ __declspec(dllimport) unsigned short *GetEnvironmentStringsW(void);
 __declspec(dllimport) int FreeEnvironmentStringsW(unsigned short *);
 __declspec(dllimport) unsigned GetACP(void);
 __declspec(dllimport) unsigned GetOEMCP(void);
+__declspec(dllimport) void *CreateThread(void *, word, unsigned (*)(void *), void *, unsigned, unsigned *);
+static unsigned thread_id, creator, worker_seen;
+static unsigned init_worker(void *arg)
+{
+    if (arg == &worker_seen && GetCurrentThreadId() == thread_id && thread_id != creator)
+        worker_seen = 1;
+    return 138;
+}
 int start(void *module, unsigned reason, void *reserved)
 {
     if (reason == 1) {
@@ -288,6 +296,9 @@ int start(void *module, unsigned reason, void *reserved)
         InitializeSRWLock(&srw);
         InitializeConditionVariable(&cv);
         if (srw || cv || !InitializeCriticalSectionEx(cs, 4000, 0x1000000))
+            return 0;
+        creator = GetCurrentThreadId();
+        if (!CreateThread(0, 0, init_worker, &worker_seen, 0, &thread_id) || !thread_id || worker_seen)
             return 0;
         DisableThreadLibraryCalls(module);
     }
@@ -552,6 +563,8 @@ __declspec(dllexport) word system(word x)
  * its file name. */
 __declspec(dllexport) word self(word x)
 {
+    if (!worker_seen)
+        return 24;
     void *peer = LoadLibraryW(L"PeEr.DLL");
     if (!peer || peer != GetModuleHandleW(L"peer.dll") || LoadLibraryW(L"other.dll"))
         return 20;
