@@ -34,7 +34,10 @@ const NEG_Z: u32 = 0x20;
 
 /// The planes a vertex is outside of.
 pub fn mask(v: &Vert) -> u32 {
-    let [x, y, z, w] = v.proj;
+    projection_mask(v.proj)
+}
+
+pub(crate) fn projection_mask([x, y, z, w]: [f32; 4]) -> u32 {
     let mut m = 0;
     if w - x < 0.0 {
         m |= POS_X;

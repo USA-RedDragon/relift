@@ -362,12 +362,25 @@ pub(crate) fn setup_with_depth(
     depth: &mut DepthPlane,
 ) -> Result<Setup, Unsupported> {
     xf::check(c)?;
-    let vs: Vec<Vert> = raw
-        .as_chunks::<{ crate::vertex::RAW_FLOATS }>()
-        .0
-        .iter()
-        .map(|r| xf::transform(st, c, r))
-        .collect();
+    let inputs = raw.as_chunks::<{ crate::vertex::RAW_FLOATS }>().0;
+    // A common outside plane rejects every triangle before even a culled
+    // triangle can update the depth plane. Points bypass clipping entirely.
+    if matches!(
+        prim,
+        Primitive::Quads | Primitive::Triangles | Primitive::TriangleStrip | Primitive::TriangleFan
+    ) {
+        let mut common = u32::MAX;
+        for v in inputs {
+            common &= clip::projection_mask(xf::project(st, c, v).0);
+            if common == 0 {
+                break;
+            }
+        }
+        if common != 0 {
+            return Ok(Setup::default());
+        }
+    }
+    let vs: Vec<Vert> = inputs.iter().map(|r| xf::transform(st, c, r)).collect();
     let f = |a: u16| f32::from_bits(st.xf(a));
     let off = st.bp[0x59];
     let s = scissor(st);

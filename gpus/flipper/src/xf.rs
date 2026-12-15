@@ -238,10 +238,8 @@ fn channel(
     out
 }
 
-/// Transforms the vertex `raw` ([`crate::vertex::RAW_FLOATS`] floats
-/// from `vertex::unpack`) of a draw of configuration `c` (checked with
-/// [`check`]).
-pub fn transform(st: &State, c: &Config, raw: &[f32]) -> Vert {
+/// Project without reading normals, colours or texture coordinates.
+pub(crate) fn project(st: &State, c: &Config, raw: &[f32]) -> ([f32; 4], V3, u16) {
     let vcd = c.vcd[0];
     let at = |loc: usize| LOC_OFFSETS[loc] as usize;
     let pos = [raw[0], raw[1], raw[2]];
@@ -267,6 +265,17 @@ pub fn transform(st: &State, c: &Config, raw: &[f32]) -> Vert {
             -mv[2],
         ]
     };
+    (proj, mv, idx)
+}
+
+/// Transforms the vertex `raw` ([`crate::vertex::RAW_FLOATS`] floats
+/// from `vertex::unpack`) of a draw of configuration `c` (checked with
+/// [`check`]).
+pub fn transform(st: &State, c: &Config, raw: &[f32]) -> Vert {
+    let vcd = c.vcd[0];
+    let at = |loc: usize| LOC_OFFSETS[loc] as usize;
+    let pos = [raw[0], raw[1], raw[2]];
+    let (proj, mv, idx) = project(st, c, raw);
     #[cfg(test)]
     SHADED.update(|n| n + 1);
     let vector = |off: usize| [raw[off], raw[off + 1], raw[off + 2]];
@@ -424,7 +433,7 @@ mod tests {
         });
         let st = state();
         let mut raw = [0.0; RAW_FLOATS * 3];
-        for v in raw.chunks_exact_mut(RAW_FLOATS) {
+        for v in raw.as_chunks_mut::<RAW_FLOATS>().0 {
             v[0] = 2.0;
             v[2] = -0.5;
         }
