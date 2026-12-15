@@ -4,14 +4,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use relift_guest::{Mapping, ModulePlan};
-use relift_objfile::{Machine, Object, RelocKind, SymbolKind, WordSize, elf};
+use relift_objfile::{Binding, Machine, Object, RelocKind, SymbolKind, WordSize, elf};
 
 use crate::program::{Placed, Role};
 
 /// Reserve low memory for the null guard and typed host gates.
 pub const BASE: u64 = 0x1_0000;
 /// Upper bound on image layout (also bounds dense dispatch allocation).
-pub const LIMIT: u64 = 32 << 20;
+pub const LIMIT: u64 = 128 << 20;
+
+/// Single-module dynamic TLS resolver for SysV.
+pub const TLS_RESOLVER: &str = "__tls_get_addr@GLIBC_2.3";
 
 /// Validate and place one root, returning its analysis input and loader view.
 ///
@@ -27,17 +30,24 @@ pub fn plan(
     if (!x64 && o.machine != Machine::Aarch64) || o.big_endian || o.word_size != WordSize::Bits64 {
         return Err("expected AArch64 or x86-64 little-endian ELF64".into());
     }
-    if o.high().is_none_or(|end| end > LIMIT - BASE)
+    let base = o
+        .segments
+        .iter()
+        .map(|s| s.align)
+        .max()
+        .unwrap_or(0)
+        .max(BASE);
+    if base > 2 << 20
+        || o.high().is_none_or(|end| end > LIMIT - base)
         || o.segments.iter().any(|s| {
             !s.perm.read
                 || (s.perm.write && s.perm.exec)
-                || s.align > BASE
                 || (s.align > 1 && !s.align.is_power_of_two())
         })
     {
         return Err("unsupported library segment size, permissions or alignment".into());
     }
-    o.rebase(BASE).map_err(|e| e.to_string())?;
+    o.rebase(base).map_err(|e| e.to_string())?;
     o.entry = 0;
     let d = o.dynamic.as_ref().ok_or("missing dynamic section")?;
     if dependencies.len() != d.needed.len()
@@ -45,18 +55,25 @@ pub fn plan(
     {
         return Err(format!("unbound dependencies: {:?}", d.needed));
     }
-    let mut bindings = BTreeSet::new();
+    let mut bindings = BTreeMap::new();
+    let mut provided = Vec::new();
     for (soname, names) in dependencies {
-        if names.is_empty()
-            || names
-                .iter()
-                .any(|n| !gates.contains_key(n) || !bindings.insert(n))
+        if names
+            .iter()
+            .any(|n| bindings.insert(n.clone(), soname).is_some())
         {
             return Err(format!("missing or ambiguous host binding for {soname}"));
         }
     }
-    if x64 && o.tls.is_some() {
-        return Err("unsupported x86-64 library TLS".into());
+    for s in &mut o.dynamic_symbols {
+        if !s.defined
+            && let Some((module, name)) = s.name.split_once('!')
+        {
+            if bindings.get(name).copied().map(String::as_str) != Some(module) {
+                return Err(format!("unbound versioned import {}", s.name));
+            }
+            s.name = name.to_owned();
+        }
     }
     let mut exports = BTreeMap::new();
     for s in o.exports().filter(|s| s.kind == SymbolKind::Function) {
@@ -68,8 +85,18 @@ pub fn plan(
         }
     }
     for s in o.imports() {
-        if (!dependencies.is_empty() && !bindings.remove(&s.name))
-            || !gates.contains_key(&s.name)
+        if s.bind == Binding::Weak
+            && !gates.contains_key(&s.name)
+            && !bindings.contains_key(&s.name)
+        {
+            continue;
+        }
+        let resolver = x64 && s.name == TLS_RESOLVER && o.tls.is_some();
+        if resolver {
+            provided.push(s.name.clone());
+        }
+        if (!dependencies.is_empty() && bindings.remove(&s.name).is_none())
+            || (!resolver && !gates.contains_key(&s.name))
             || !matches!(s.kind, SymbolKind::Function | SymbolKind::Other)
         {
             return Err(format!("unsupported import {}", s.name));
@@ -86,7 +113,11 @@ pub fn plan(
         {
             return Err("invalid or oversized PT_TLS".into());
         }
-        tls_offset = 16u64.next_multiple_of(align) + t.addr % align;
+        tls_offset = if x64 {
+            0
+        } else {
+            16u64.next_multiple_of(align) + t.addr % align
+        };
         if t.mem_size + tls_offset > BASE {
             return Err("static TLS exceeds 64 KiB".into());
         }
@@ -96,7 +127,12 @@ pub fn plan(
     for r in &o.relocations {
         let value = match r.kind {
             RelocKind::Relative => r.addend as u64,
-            RelocKind::TlsThreadOffset => {
+            RelocKind::TlsModule
+                if x64 && r.symbol.is_none() && r.addend == 0 && o.tls.is_some() =>
+            {
+                1
+            }
+            RelocKind::TlsThreadOffset if !x64 => {
                 let value = match r.symbol {
                     Some(index) => {
                         o.dynamic_symbols
@@ -119,9 +155,15 @@ pub fn plan(
             RelocKind::JumpSlot | RelocKind::GlobalData if r.addend == 0 => {
                 let s = o.relocation_symbol(r).ok_or("missing relocation symbol")?;
                 let defs = if s.defined { &exports } else { gates };
-                *defs
-                    .get(&s.name)
-                    .ok_or_else(|| format!("unresolved {}", s.name))?
+                if !s.defined && x64 && s.name == TLS_RESOLVER && !provided.is_empty() {
+                    0x1000 + gates.len() as u64 * 4
+                } else if !s.defined && s.bind == Binding::Weak && !gates.contains_key(&s.name) {
+                    0
+                } else {
+                    *defs
+                        .get(&s.name)
+                        .ok_or_else(|| format!("unresolved {}", s.name))?
+                }
             }
             _ => {
                 return Err(format!(
@@ -170,7 +212,7 @@ pub fn plan(
         paths: vec![],
         file: vec![],
         file_len: file.len(),
-        align: BASE,
+        align: base,
         object: o,
         image,
     };
@@ -181,7 +223,7 @@ pub fn plan(
             tls,
             tp_relative: vec![],
             entry: None,
-            provided: vec![],
+            provided,
             init,
             fini,
             exports,

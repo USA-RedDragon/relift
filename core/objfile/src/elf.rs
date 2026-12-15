@@ -233,13 +233,13 @@ pub fn parse(file: &[u8]) -> Result<Object, Error> {
 /// An ELF shared object and its read-only-after-relocation ranges, before rebasing.
 ///
 /// # Errors
-/// Rejects process images, versioned lookup and indirect functions: the embedded
+/// Rejects process images, version definitions and indirect functions: the embedded
 /// loader cannot delegate any of them to a system interpreter.
 pub fn shared(file: &[u8]) -> Result<(Object, Vec<std::ops::Range<u64>>), Error> {
     let mut seal = Vec::new();
     let o = parse_inner(file, Some(&mut seal))?;
     if o.kind != Kind::Relocatable
-        || o.entry != 0
+        || (o.entry != 0 && (o.machine != Machine::X86_64 || !o.is_code(o.entry)))
         || o.interpreter.is_some()
         || o.dynamic.as_ref().is_none_or(|d| d.preinit_array.is_some())
         || o.exec_stack
@@ -248,7 +248,7 @@ pub fn shared(file: &[u8]) -> Result<(Object, Vec<std::ops::Range<u64>>), Error>
             .any(|s| s.kind == SymbolKind::Indirect)
     {
         return err(
-            "expected a zero-entry ET_DYN library without interpreter, preinit, IFUNC or executable stack",
+            "expected an ET_DYN library without interpreter, preinit, IFUNC or executable stack",
         );
     }
     Ok((o, seal))
@@ -486,6 +486,7 @@ fn parse_inner(file: &[u8], seal: Option<&mut Vec<std::ops::Range<u64>>>) -> Res
     }
     let dyn_symbols_section = sections.iter().find(|(_, s)| s.kind == SHT_DYNSYM);
     if let Some(d) = phdrs.iter().find(|p| p.kind == PT_DYNAMIC) {
+        let embedded = seal.is_some();
         if let Some(ranges) = seal {
             for h in phdrs.iter().filter(|h| h.kind == 0x6474_e552) {
                 let end = h
@@ -502,7 +503,8 @@ fn parse_inner(file: &[u8], seal: Option<&mut Vec<std::ops::Range<u64>>>) -> Res
                 if tag == DT_NULL {
                     break;
                 }
-                if matches!(tag, 0x6fff_fff0 | 0x6fff_fffc | 0x6fff_fffe)
+                if tag == 0x6fff_fffc
+                    || (o.machine != Machine::X86_64 && matches!(tag, 0x6fff_fff0 | 0x6fff_fffe))
                     || (tag == DT_FLAGS_1
                         && lay.at(entry, lay.word() as usize).unwrap_or(0) & 0x0800_0000 != 0)
                 {
@@ -512,7 +514,13 @@ fn parse_inner(file: &[u8], seal: Option<&mut Vec<std::ops::Range<u64>>>) -> Res
                 }
             }
         }
-        read_dynamic(lay, &mut o, d, dyn_symbols_section.map(|(_, s)| s))?;
+        read_dynamic(
+            lay,
+            &mut o,
+            d,
+            dyn_symbols_section.map(|(_, s)| s),
+            embedded,
+        )?;
     }
     Ok(o)
 }
@@ -625,7 +633,75 @@ fn read_sections(
     out
 }
 
-fn read_dynamic(lay: Layout, o: &mut Object, p: &Phdr, dynsym: Option<&Shdr>) -> Result<(), Error> {
+/// Qualify GNU version requirements for eager, explicit binding. A guest's
+/// version index is local to that file, not a global ABI identifier.
+fn qualify_imports(
+    lay: Layout,
+    o: &Object,
+    syms: &mut [Symbol],
+    strs: &[u8],
+    get: &impl Fn(u64) -> Option<u64>,
+) -> Result<(), Error> {
+    let bad = || Error("invalid ELF version requirement".into());
+    let mut at = get(0x6fff_fffe).ok_or_else(bad)?;
+    let count = get(0x6fff_ffff).ok_or_else(bad)?;
+    if count > 65535 {
+        return Err(bad());
+    }
+    let mut versions = std::collections::BTreeMap::new();
+    let name = |s: &[u8], i| cstr(strs, lay.u32(s, i)? as usize);
+    for i in 0..count {
+        let h = o.read(at, 16).ok_or_else(bad)?;
+        if lay.u16(h, 0) != Some(1) {
+            return Err(bad());
+        }
+        let module = name(h, 4).ok_or_else(bad)?;
+        let n = lay.u16(h, 2).ok_or_else(bad)?;
+        let mut aux = at
+            .checked_add(u64::from(lay.u32(h, 8).ok_or_else(bad)?))
+            .ok_or_else(bad)?;
+        for j in 0..n {
+            let item = o.read(aux, 16).ok_or_else(bad)?;
+            let index = lay.u16(item, 6).ok_or_else(bad)?;
+            let version = name(item, 8).ok_or_else(bad)?;
+            if index < 2 || versions.insert(index, (module.clone(), version)).is_some() {
+                return Err(bad());
+            }
+            let next = lay.u32(item, 12).ok_or_else(bad)?;
+            if (j + 1 == n) != (next == 0) {
+                return Err(bad());
+            }
+            aux = aux.checked_add(u64::from(next)).ok_or_else(bad)?;
+        }
+        let next = lay.u32(h, 12).ok_or_else(bad)?;
+        if (i + 1 == count) != (next == 0) {
+            return Err(bad());
+        }
+        at = at.checked_add(u64::from(next)).ok_or_else(bad)?;
+    }
+    let raw = o
+        .read(get(0x6fff_fff0).ok_or_else(bad)?, syms.len() * 2)
+        .ok_or_else(bad)?;
+    for (i, s) in syms.iter_mut().enumerate() {
+        let index = lay.u16(raw, 2 * i).ok_or_else(bad)?;
+        if index > 1 {
+            let (module, version) = versions.get(&index).ok_or_else(bad)?;
+            if s.defined {
+                return Err(bad());
+            }
+            s.name = format!("{module}!{}@{version}", s.name);
+        }
+    }
+    Ok(())
+}
+
+fn read_dynamic(
+    lay: Layout,
+    o: &mut Object,
+    p: &Phdr,
+    dynsym: Option<&Shdr>,
+    embedded: bool,
+) -> Result<(), Error> {
     let mut tags: Vec<(u64, u64)> = Vec::new();
     let w = lay.word();
     for i in 0..p.filesz / lay.dyn_size() {
@@ -685,6 +761,11 @@ fn read_dynamic(lay: Layout, o: &mut Object, p: &Phdr, dynsym: Option<&Shdr>) ->
             .map(<[u8]>::to_vec)
             .unwrap_or_default();
         o.dynamic_symbols = symbols(lay, &raw, &strs, true);
+        if embedded && (get(0x6fff_fff0).is_some() || get(0x6fff_fffe).is_some()) {
+            let mut syms = std::mem::take(&mut o.dynamic_symbols);
+            qualify_imports(lay, o, &mut syms, &strs, &get)?;
+            o.dynamic_symbols = syms;
+        }
     }
     let mut relocs = Vec::new();
     let machine = o.machine;

@@ -206,6 +206,18 @@ static const uint8_t image_id[] = {{"#
                 writeln!(c, "{{\"{key}\", 0, 0, NULL, VKG_{symbol}}},")?;
             }
         }
+        if !win
+            && plan
+                .provided
+                .iter()
+                .any(|s| s == relift_linux::library::TLS_RESOLVER)
+        {
+            writeln!(
+                c,
+                "{{\"{}\", 1, 0, embed_tls_addr, -1}},",
+                relift_linux::library::TLS_RESOLVER
+            )?;
+        }
         c.push_str("{0}};\n#include \"cpus/x64/embed/imports.h\"\n");
     }
     if !redirects.is_empty() {
@@ -240,7 +252,7 @@ static const uint8_t image_id[] = {{"#
     let services = if win {
         relift_windows::library::SERVICES.len() + vulkan(plan).count()
     } else {
-        0
+        plan.provided.len()
     };
     if wants_vk {
         writeln!(
