@@ -42,6 +42,18 @@ int main(void)
     rlw_val now = call(r,performance,"now",NULL,0);
     assert(rlw_num(r,origin) > 0 && rlw_num(r,now) >= 0);
     rlw_release(r,origin); rlw_release(r,now); rlw_release(r,performance);
+    rlw_val nav = rlw_get(r,win,"navigator"), permissions = rlw_get(r,nav,"permissions");
+    rlw_val descriptor = rlw_object(r);
+    rlw_set(r,descriptor,"name",rlw_string(r,"geolocation",11));
+    rlw_val promise = call(r,permissions,"query",&descriptor,1);
+    rlw_val status = rlw_promise_value(r,promise), state = rlw_get(r,status,"state");
+    assert(rlw_instanceof(r,status,"PermissionStatus") && !strcmp(rlw_str(r,state,NULL),"denied"));
+    rlw_release(r,state); rlw_release(r,status); rlw_release(r,promise);
+    rlw_release(r,descriptor); rlw_release(r,permissions); rlw_release(r,nav);
+    rlw_val media = rlw_string(r,"(orientation: landscape)",24);
+    rlw_val list = call(r,win,"matchMedia",&media,1);
+    assert(rlw_instanceof(r,list,"MediaQueryList") && rlw_get(r,list,"matches") == RLW_TRUE);
+    rlw_release(r,list); rlw_release(r,media);
     rlw_val doc = rlw_get(r, win, "document"), id = rlw_string(r, "test-canvas", 11);
     rlw_val canvas = call(r, doc, "getElementById", &id, 1);
     assert(rlw_instanceof(r, canvas, "HTMLCanvasElement"));
