@@ -467,6 +467,71 @@ uint64_t vkh_vkFreeMemory(rl_ctx *restrict c, uint8_t *mem)
     return vkf_end(&k);
 }
 
+/* NVX uses the 64-bit CUDA packed launch ABI. Raw guest pointer arrays
+ * have no per-argument extents, so only a sized argument buffer is safe. */
+void vkh_in_VkCuLaunchInfoNVX(vkf_call *k, VkCuLaunchInfoNVX *h, uint64_t g)
+{
+    memcpy(h, vkf_in(k, g, sizeof *h), sizeof *h);
+    if (h->sType != VK_STRUCTURE_TYPE_CU_LAUNCH_INFO_NVX || h->pNext || h->paramCount || h->extraCount > 1) {
+        embed_fault(k->c, ARGUMENT);
+        return;
+    }
+    h->pParams = NULL;
+    uint64_t base = (uintptr_t)h->pExtras;
+    h->pExtras = NULL;
+    if (!h->extraCount)
+        return;
+    uint64_t tags[5];
+    memcpy(tags, vkf_in(k, base, sizeof tags), sizeof tags);
+    if (tags[0] != 1 || tags[2] != 2 || tags[4]) {
+        embed_fault(k->c, ARGUMENT);
+        return;
+    }
+    size_t bytes = vkf_g64(k, tags[3]);
+    if (vkf_failed(k) || (bytes && !embed_access(k->c, tags[1], bytes, 0, 1)))
+        return;
+    const void **extra = vkf_alloc(k, sizeof tags);
+    size_t *size = vkf_alloc(k, sizeof *size);
+    if (vkf_failed(k))
+        return;
+    *size = bytes;
+    extra[0] = (void *)1;
+    extra[1] = bytes ? k->mem + tags[1] : NULL;
+    extra[2] = (void *)2;
+    extra[3] = size;
+    extra[4] = NULL;
+    h->pExtras = extra;
+}
+
+void vkh_in_VkCuModuleCreateInfoNVX(vkf_call *k, VkCuModuleCreateInfoNVX *h, uint64_t g)
+{
+    memcpy(h, vkf_in(k, g, sizeof *h), sizeof *h);
+    uint64_t data = (uintptr_t)h->pData;
+    if (h->pNext || !h->dataSize || h->sType != VK_STRUCTURE_TYPE_CU_MODULE_CREATE_INFO_NVX) {
+        embed_fault(k->c, ARGUMENT);
+        return;
+    }
+    if (embed_access(k->c, data, h->dataSize, 0, 1))
+        h->pData = k->mem + data;
+}
+
+void vkh_in_VkCuFunctionCreateInfoNVX(vkf_call *k, VkCuFunctionCreateInfoNVX *h, uint64_t g)
+{
+    memcpy(h, vkf_in(k, g, sizeof *h), sizeof *h);
+    uint64_t name = (uintptr_t)h->pName;
+    if (h->pNext || h->sType != VK_STRUCTURE_TYPE_CU_FUNCTION_CREATE_INFO_NVX || !vk_strlen(k, name, 4096)) {
+        embed_fault(k->c, ARGUMENT);
+        return;
+    }
+    if (!vkf_failed(k))
+        h->pName = (const char *)k->mem + name;
+}
+
+/* These structures are input-only. Never copy host pointers out through a chain. */
+void vkh_out_VkCuLaunchInfoNVX(vkf_call *k, uint64_t g, const VkCuLaunchInfoNVX *h) { embed_fault(k->c, ARGUMENT); }
+void vkh_out_VkCuModuleCreateInfoNVX(vkf_call *k, uint64_t g, const VkCuModuleCreateInfoNVX *h) { embed_fault(k->c, ARGUMENT); }
+void vkh_out_VkCuFunctionCreateInfoNVX(vkf_call *k, uint64_t g, const VkCuFunctionCreateInfoNVX *h) { embed_fault(k->c, ARGUMENT); }
+
 #include "vkg_convert.c"
 #include "vkg_thunks.c"
 

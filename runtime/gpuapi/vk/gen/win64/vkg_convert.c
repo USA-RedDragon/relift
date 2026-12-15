@@ -1082,6 +1082,90 @@ void vkg_aout_VkCopyImageToBufferInfo2(vkf_call *k, uint64_t g, const VkCopyImag
         vkg_out_VkCopyImageToBufferInfo2(k, g + 56 * i, &h[i]);
 }
 
+VkCuFunctionCreateInfoNVX *vkg_ain_VkCuFunctionCreateInfoNVX(vkf_call *k, uint64_t g, uint64_t n)
+{
+    if (!g)
+        return NULL;
+    VkCuFunctionCreateInfoNVX *h = vkf_alloc(k, (n ? n : 1) * sizeof *h);
+    for (uint64_t i = 0; i < n; i++)
+        vkh_in_VkCuFunctionCreateInfoNVX(k, &h[i], g + 32 * i);
+    return h;
+}
+
+void vkg_aout_VkCuFunctionCreateInfoNVX(vkf_call *k, uint64_t g, const VkCuFunctionCreateInfoNVX *h, uint64_t n)
+{
+    if (!g || !h)
+        return;
+    for (uint64_t i = 0; i < n; i++)
+        vkh_out_VkCuFunctionCreateInfoNVX(k, g + 32 * i, &h[i]);
+}
+
+VkCuLaunchInfoNVX *vkg_ain_VkCuLaunchInfoNVX(vkf_call *k, uint64_t g, uint64_t n)
+{
+    if (!g)
+        return NULL;
+    VkCuLaunchInfoNVX *h = vkf_alloc(k, (n ? n : 1) * sizeof *h);
+    for (uint64_t i = 0; i < n; i++)
+        vkh_in_VkCuLaunchInfoNVX(k, &h[i], g + 88 * i);
+    return h;
+}
+
+void vkg_aout_VkCuLaunchInfoNVX(vkf_call *k, uint64_t g, const VkCuLaunchInfoNVX *h, uint64_t n)
+{
+    if (!g || !h)
+        return;
+    for (uint64_t i = 0; i < n; i++)
+        vkh_out_VkCuLaunchInfoNVX(k, g + 88 * i, &h[i]);
+}
+
+VkCuModuleCreateInfoNVX *vkg_ain_VkCuModuleCreateInfoNVX(vkf_call *k, uint64_t g, uint64_t n)
+{
+    if (!g)
+        return NULL;
+    VkCuModuleCreateInfoNVX *h = vkf_alloc(k, (n ? n : 1) * sizeof *h);
+    for (uint64_t i = 0; i < n; i++)
+        vkh_in_VkCuModuleCreateInfoNVX(k, &h[i], g + 32 * i);
+    return h;
+}
+
+void vkg_aout_VkCuModuleCreateInfoNVX(vkf_call *k, uint64_t g, const VkCuModuleCreateInfoNVX *h, uint64_t n)
+{
+    if (!g || !h)
+        return;
+    for (uint64_t i = 0; i < n; i++)
+        vkh_out_VkCuModuleCreateInfoNVX(k, g + 32 * i, &h[i]);
+}
+
+void vkg_in_VkCuModuleTexturingModeCreateInfoNVX(vkf_call *k, VkCuModuleTexturingModeCreateInfoNVX *h, uint64_t g)
+{
+    memcpy(h, vkf_in(k, g, sizeof *h), sizeof *h);
+    h->pNext = vkg_chain_in(k, vkf_g64(k, g + 8));
+}
+
+void vkg_out_VkCuModuleTexturingModeCreateInfoNVX(vkf_call *k, uint64_t g, const VkCuModuleTexturingModeCreateInfoNVX *h)
+{
+    vkg_chain_out(k, vkf_g64(k, g + 8), h->pNext);
+    memcpy(vkf_out(k, g + 16, 4), (const uint8_t *)h + 16, 4);
+}
+
+VkCuModuleTexturingModeCreateInfoNVX *vkg_ain_VkCuModuleTexturingModeCreateInfoNVX(vkf_call *k, uint64_t g, uint64_t n)
+{
+    if (!g)
+        return NULL;
+    VkCuModuleTexturingModeCreateInfoNVX *h = vkf_alloc(k, (n ? n : 1) * sizeof *h);
+    for (uint64_t i = 0; i < n; i++)
+        vkg_in_VkCuModuleTexturingModeCreateInfoNVX(k, &h[i], g + 24 * i);
+    return h;
+}
+
+void vkg_aout_VkCuModuleTexturingModeCreateInfoNVX(vkf_call *k, uint64_t g, const VkCuModuleTexturingModeCreateInfoNVX *h, uint64_t n)
+{
+    if (!g || !h)
+        return;
+    for (uint64_t i = 0; i < n; i++)
+        vkg_out_VkCuModuleTexturingModeCreateInfoNVX(k, g + 24 * i, &h[i]);
+}
+
 void vkg_in_VkDependencyInfo(vkf_call *k, VkDependencyInfo *h, uint64_t g)
 {
     memcpy(h, vkf_in(k, g, sizeof *h), sizeof *h);
@@ -2717,6 +2801,36 @@ void vkg_aout_VkImageStencilUsageCreateInfo(vkf_call *k, uint64_t g, const VkIma
         vkg_out_VkImageStencilUsageCreateInfo(k, g + 24 * i, &h[i]);
 }
 
+void vkg_in_VkImageViewAddressPropertiesNVX(vkf_call *k, VkImageViewAddressPropertiesNVX *h, uint64_t g)
+{
+    memcpy(h, vkf_in(k, g, sizeof *h), sizeof *h);
+    h->pNext = vkg_chain_in(k, vkf_g64(k, g + 8));
+}
+
+void vkg_out_VkImageViewAddressPropertiesNVX(vkf_call *k, uint64_t g, const VkImageViewAddressPropertiesNVX *h)
+{
+    vkg_chain_out(k, vkf_g64(k, g + 8), h->pNext);
+    memcpy(vkf_out(k, g + 16, 16), (const uint8_t *)h + 16, 16);
+}
+
+VkImageViewAddressPropertiesNVX *vkg_ain_VkImageViewAddressPropertiesNVX(vkf_call *k, uint64_t g, uint64_t n)
+{
+    if (!g)
+        return NULL;
+    VkImageViewAddressPropertiesNVX *h = vkf_alloc(k, (n ? n : 1) * sizeof *h);
+    for (uint64_t i = 0; i < n; i++)
+        vkg_in_VkImageViewAddressPropertiesNVX(k, &h[i], g + 32 * i);
+    return h;
+}
+
+void vkg_aout_VkImageViewAddressPropertiesNVX(vkf_call *k, uint64_t g, const VkImageViewAddressPropertiesNVX *h, uint64_t n)
+{
+    if (!g || !h)
+        return;
+    for (uint64_t i = 0; i < n; i++)
+        vkg_out_VkImageViewAddressPropertiesNVX(k, g + 32 * i, &h[i]);
+}
+
 void vkg_in_VkImageViewCreateInfo(vkf_call *k, VkImageViewCreateInfo *h, uint64_t g)
 {
     memcpy(h, vkf_in(k, g, sizeof *h), sizeof *h);
@@ -2745,6 +2859,36 @@ void vkg_aout_VkImageViewCreateInfo(vkf_call *k, uint64_t g, const VkImageViewCr
         return;
     for (uint64_t i = 0; i < n; i++)
         vkg_out_VkImageViewCreateInfo(k, g + 80 * i, &h[i]);
+}
+
+void vkg_in_VkImageViewHandleInfoNVX(vkf_call *k, VkImageViewHandleInfoNVX *h, uint64_t g)
+{
+    memcpy(h, vkf_in(k, g, sizeof *h), sizeof *h);
+    h->pNext = vkg_chain_in(k, vkf_g64(k, g + 8));
+}
+
+void vkg_out_VkImageViewHandleInfoNVX(vkf_call *k, uint64_t g, const VkImageViewHandleInfoNVX *h)
+{
+    vkg_chain_out(k, vkf_g64(k, g + 8), h->pNext);
+    memcpy(vkf_out(k, g + 16, 24), (const uint8_t *)h + 16, 24);
+}
+
+VkImageViewHandleInfoNVX *vkg_ain_VkImageViewHandleInfoNVX(vkf_call *k, uint64_t g, uint64_t n)
+{
+    if (!g)
+        return NULL;
+    VkImageViewHandleInfoNVX *h = vkf_alloc(k, (n ? n : 1) * sizeof *h);
+    for (uint64_t i = 0; i < n; i++)
+        vkg_in_VkImageViewHandleInfoNVX(k, &h[i], g + 40 * i);
+    return h;
+}
+
+void vkg_aout_VkImageViewHandleInfoNVX(vkf_call *k, uint64_t g, const VkImageViewHandleInfoNVX *h, uint64_t n)
+{
+    if (!g || !h)
+        return;
+    for (uint64_t i = 0; i < n; i++)
+        vkg_out_VkImageViewHandleInfoNVX(k, g + 40 * i, &h[i]);
 }
 
 void vkg_in_VkImageViewUsageCreateInfo(vkf_call *k, VkImageViewUsageCreateInfo *h, uint64_t g)
@@ -7218,6 +7362,26 @@ void *vkg_chain_in(vkf_call *k, uint64_t g)
             vkg_in_VkCopyImageToBufferInfo2(k, h, g);
             return h;
         }
+        case VK_STRUCTURE_TYPE_CU_FUNCTION_CREATE_INFO_NVX: {
+            VkCuFunctionCreateInfoNVX *h = vkf_alloc(k, sizeof *h);
+            vkh_in_VkCuFunctionCreateInfoNVX(k, h, g);
+            return h;
+        }
+        case VK_STRUCTURE_TYPE_CU_LAUNCH_INFO_NVX: {
+            VkCuLaunchInfoNVX *h = vkf_alloc(k, sizeof *h);
+            vkh_in_VkCuLaunchInfoNVX(k, h, g);
+            return h;
+        }
+        case VK_STRUCTURE_TYPE_CU_MODULE_CREATE_INFO_NVX: {
+            VkCuModuleCreateInfoNVX *h = vkf_alloc(k, sizeof *h);
+            vkh_in_VkCuModuleCreateInfoNVX(k, h, g);
+            return h;
+        }
+        case VK_STRUCTURE_TYPE_CU_MODULE_TEXTURING_MODE_CREATE_INFO_NVX: {
+            VkCuModuleTexturingModeCreateInfoNVX *h = vkf_alloc(k, sizeof *h);
+            vkg_in_VkCuModuleTexturingModeCreateInfoNVX(k, h, g);
+            return h;
+        }
         case VK_STRUCTURE_TYPE_DEPENDENCY_INFO: {
             VkDependencyInfo *h = vkf_alloc(k, sizeof *h);
             vkg_in_VkDependencyInfo(k, h, g);
@@ -7473,9 +7637,19 @@ void *vkg_chain_in(vkf_call *k, uint64_t g)
             vkg_in_VkImageStencilUsageCreateInfo(k, h, g);
             return h;
         }
+        case VK_STRUCTURE_TYPE_IMAGE_VIEW_ADDRESS_PROPERTIES_NVX: {
+            VkImageViewAddressPropertiesNVX *h = vkf_alloc(k, sizeof *h);
+            vkg_in_VkImageViewAddressPropertiesNVX(k, h, g);
+            return h;
+        }
         case VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO: {
             VkImageViewCreateInfo *h = vkf_alloc(k, sizeof *h);
             vkg_in_VkImageViewCreateInfo(k, h, g);
+            return h;
+        }
+        case VK_STRUCTURE_TYPE_IMAGE_VIEW_HANDLE_INFO_NVX: {
+            VkImageViewHandleInfoNVX *h = vkf_alloc(k, sizeof *h);
+            vkg_in_VkImageViewHandleInfoNVX(k, h, g);
             return h;
         }
         case VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO: {
@@ -8244,6 +8418,18 @@ void vkg_chain_out(vkf_call *k, uint64_t g, const void *h)
         case VK_STRUCTURE_TYPE_COPY_IMAGE_TO_BUFFER_INFO_2:
             vkg_out_VkCopyImageToBufferInfo2(k, g, (const VkCopyImageToBufferInfo2 *)h);
             return;
+        case VK_STRUCTURE_TYPE_CU_FUNCTION_CREATE_INFO_NVX:
+            vkh_out_VkCuFunctionCreateInfoNVX(k, g, (const VkCuFunctionCreateInfoNVX *)h);
+            return;
+        case VK_STRUCTURE_TYPE_CU_LAUNCH_INFO_NVX:
+            vkh_out_VkCuLaunchInfoNVX(k, g, (const VkCuLaunchInfoNVX *)h);
+            return;
+        case VK_STRUCTURE_TYPE_CU_MODULE_CREATE_INFO_NVX:
+            vkh_out_VkCuModuleCreateInfoNVX(k, g, (const VkCuModuleCreateInfoNVX *)h);
+            return;
+        case VK_STRUCTURE_TYPE_CU_MODULE_TEXTURING_MODE_CREATE_INFO_NVX:
+            vkg_out_VkCuModuleTexturingModeCreateInfoNVX(k, g, (const VkCuModuleTexturingModeCreateInfoNVX *)h);
+            return;
         case VK_STRUCTURE_TYPE_DEPENDENCY_INFO:
             vkg_out_VkDependencyInfo(k, g, (const VkDependencyInfo *)h);
             return;
@@ -8397,8 +8583,14 @@ void vkg_chain_out(vkf_call *k, uint64_t g, const void *h)
         case VK_STRUCTURE_TYPE_IMAGE_STENCIL_USAGE_CREATE_INFO:
             vkg_out_VkImageStencilUsageCreateInfo(k, g, (const VkImageStencilUsageCreateInfo *)h);
             return;
+        case VK_STRUCTURE_TYPE_IMAGE_VIEW_ADDRESS_PROPERTIES_NVX:
+            vkg_out_VkImageViewAddressPropertiesNVX(k, g, (const VkImageViewAddressPropertiesNVX *)h);
+            return;
         case VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO:
             vkg_out_VkImageViewCreateInfo(k, g, (const VkImageViewCreateInfo *)h);
+            return;
+        case VK_STRUCTURE_TYPE_IMAGE_VIEW_HANDLE_INFO_NVX:
+            vkg_out_VkImageViewHandleInfoNVX(k, g, (const VkImageViewHandleInfoNVX *)h);
             return;
         case VK_STRUCTURE_TYPE_IMAGE_VIEW_USAGE_CREATE_INFO:
             vkg_out_VkImageViewUsageCreateInfo(k, g, (const VkImageViewUsageCreateInfo *)h);

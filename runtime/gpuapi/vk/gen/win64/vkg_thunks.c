@@ -594,6 +594,23 @@ static uint64_t vkt_vkCmdCopyQueryPoolResults(rl_ctx *restrict c, uint8_t *mem)
     return vkf_end(&k);
 }
 
+static uint64_t vkt_vkCmdCuLaunchKernelNVX(rl_ctx *restrict c, uint8_t *mem)
+{
+    vkf_call k;
+    vkf_begin(&k, c, mem);
+    VkCommandBuffer a0 = (VkCommandBuffer)vkf_first(&k, VKG_KIND_VkCommandBuffer, vkf_arg(&k, 0));
+    if (!a0)
+        return vkf_bad_handle(&k, VKG_vkCmdCuLaunchKernelNVX, vkf_arg(&k, 0));
+    const VkCuLaunchInfoNVX * a1 = vkg_ain_VkCuLaunchInfoNVX(&k, vkf_arg(&k, 1), 1);
+    if (vkf_failed(&k))
+        return vkf_end(&k);
+    PFN_vkCmdCuLaunchKernelNVX fn = (PFN_vkCmdCuLaunchKernelNVX)k.fns->f[VKG_vkCmdCuLaunchKernelNVX];
+    if (!fn)
+        return vkf_no_fn(&k, VKG_vkCmdCuLaunchKernelNVX);
+    fn(a0, a1);
+    return vkf_end(&k);
+}
+
 static uint64_t vkt_vkCmdDispatch(rl_ctx *restrict c, uint8_t *mem)
 {
     vkf_call k;
@@ -1720,6 +1737,46 @@ static uint64_t vkt_vkCreateComputePipelines(rl_ctx *restrict c, uint8_t *mem)
     return vkf_end(&k);
 }
 
+static uint64_t vkt_vkCreateCuFunctionNVX(rl_ctx *restrict c, uint8_t *mem)
+{
+    vkf_call k;
+    vkf_begin(&k, c, mem);
+    VkDevice a0 = (VkDevice)vkf_first(&k, VKG_KIND_VkDevice, vkf_arg(&k, 0));
+    if (!a0)
+        return vkf_bad_handle(&k, VKG_vkCreateCuFunctionNVX, vkf_arg(&k, 0));
+    const VkCuFunctionCreateInfoNVX * a1 = vkg_ain_VkCuFunctionCreateInfoNVX(&k, vkf_arg(&k, 1), 1);
+    const VkAllocationCallbacks * a2 = NULL;
+    VkCuFunctionNVX * a3 = (VkCuFunctionNVX *)vkf_ptr(&k, vkf_arg(&k, 3));
+    if (vkf_failed(&k))
+        return vkf_end(&k);
+    PFN_vkCreateCuFunctionNVX fn = (PFN_vkCreateCuFunctionNVX)k.fns->f[VKG_vkCreateCuFunctionNVX];
+    if (!fn)
+        return vkf_no_fn(&k, VKG_vkCreateCuFunctionNVX);
+    VkResult r = fn(a0, a1, a2, a3);
+    c->r[0] = (uint32_t)vkf_result(&k, VKG_vkCreateCuFunctionNVX, r);
+    return vkf_end(&k);
+}
+
+static uint64_t vkt_vkCreateCuModuleNVX(rl_ctx *restrict c, uint8_t *mem)
+{
+    vkf_call k;
+    vkf_begin(&k, c, mem);
+    VkDevice a0 = (VkDevice)vkf_first(&k, VKG_KIND_VkDevice, vkf_arg(&k, 0));
+    if (!a0)
+        return vkf_bad_handle(&k, VKG_vkCreateCuModuleNVX, vkf_arg(&k, 0));
+    const VkCuModuleCreateInfoNVX * a1 = vkg_ain_VkCuModuleCreateInfoNVX(&k, vkf_arg(&k, 1), 1);
+    const VkAllocationCallbacks * a2 = NULL;
+    VkCuModuleNVX * a3 = (VkCuModuleNVX *)vkf_ptr(&k, vkf_arg(&k, 3));
+    if (vkf_failed(&k))
+        return vkf_end(&k);
+    PFN_vkCreateCuModuleNVX fn = (PFN_vkCreateCuModuleNVX)k.fns->f[VKG_vkCreateCuModuleNVX];
+    if (!fn)
+        return vkf_no_fn(&k, VKG_vkCreateCuModuleNVX);
+    VkResult r = fn(a0, a1, a2, a3);
+    c->r[0] = (uint32_t)vkf_result(&k, VKG_vkCreateCuModuleNVX, r);
+    return vkf_end(&k);
+}
+
 static uint64_t vkt_vkCreateDescriptorPool(rl_ctx *restrict c, uint8_t *mem)
 {
     vkf_call k;
@@ -2206,6 +2263,42 @@ static uint64_t vkt_vkDestroyCommandPool(rl_ctx *restrict c, uint8_t *mem)
     PFN_vkDestroyCommandPool fn = (PFN_vkDestroyCommandPool)k.fns->f[VKG_vkDestroyCommandPool];
     if (!fn)
         return vkf_no_fn(&k, VKG_vkDestroyCommandPool);
+    fn(a0, a1, a2);
+    return vkf_end(&k);
+}
+
+static uint64_t vkt_vkDestroyCuFunctionNVX(rl_ctx *restrict c, uint8_t *mem)
+{
+    vkf_call k;
+    vkf_begin(&k, c, mem);
+    VkDevice a0 = (VkDevice)vkf_first(&k, VKG_KIND_VkDevice, vkf_arg(&k, 0));
+    if (!a0)
+        return vkf_bad_handle(&k, VKG_vkDestroyCuFunctionNVX, vkf_arg(&k, 0));
+    VkCuFunctionNVX a1 = (VkCuFunctionNVX)(uintptr_t)(vkf_arg(&k, 1));
+    const VkAllocationCallbacks * a2 = NULL;
+    if (vkf_failed(&k))
+        return vkf_end(&k);
+    PFN_vkDestroyCuFunctionNVX fn = (PFN_vkDestroyCuFunctionNVX)k.fns->f[VKG_vkDestroyCuFunctionNVX];
+    if (!fn)
+        return vkf_no_fn(&k, VKG_vkDestroyCuFunctionNVX);
+    fn(a0, a1, a2);
+    return vkf_end(&k);
+}
+
+static uint64_t vkt_vkDestroyCuModuleNVX(rl_ctx *restrict c, uint8_t *mem)
+{
+    vkf_call k;
+    vkf_begin(&k, c, mem);
+    VkDevice a0 = (VkDevice)vkf_first(&k, VKG_KIND_VkDevice, vkf_arg(&k, 0));
+    if (!a0)
+        return vkf_bad_handle(&k, VKG_vkDestroyCuModuleNVX, vkf_arg(&k, 0));
+    VkCuModuleNVX a1 = (VkCuModuleNVX)(uintptr_t)(vkf_arg(&k, 1));
+    const VkAllocationCallbacks * a2 = NULL;
+    if (vkf_failed(&k))
+        return vkf_end(&k);
+    PFN_vkDestroyCuModuleNVX fn = (PFN_vkDestroyCuModuleNVX)k.fns->f[VKG_vkDestroyCuModuleNVX];
+    if (!fn)
+        return vkf_no_fn(&k, VKG_vkDestroyCuModuleNVX);
     fn(a0, a1, a2);
     return vkf_end(&k);
 }
@@ -2926,6 +3019,25 @@ static uint64_t vkt_vkGetDeviceBufferMemoryRequirements(rl_ctx *restrict c, uint
     return vkf_end(&k);
 }
 
+static uint64_t vkt_vkGetDeviceCombinedImageSamplerIndexNVX(rl_ctx *restrict c, uint8_t *mem)
+{
+    vkf_call k;
+    vkf_begin(&k, c, mem);
+    VkDevice a0 = (VkDevice)vkf_first(&k, VKG_KIND_VkDevice, vkf_arg(&k, 0));
+    if (!a0)
+        return vkf_bad_handle(&k, VKG_vkGetDeviceCombinedImageSamplerIndexNVX, vkf_arg(&k, 0));
+    uint64_t a1 = (uint64_t)(vkf_arg(&k, 1));
+    uint64_t a2 = (uint64_t)(vkf_arg(&k, 2));
+    if (vkf_failed(&k))
+        return vkf_end(&k);
+    PFN_vkGetDeviceCombinedImageSamplerIndexNVX fn = (PFN_vkGetDeviceCombinedImageSamplerIndexNVX)k.fns->f[VKG_vkGetDeviceCombinedImageSamplerIndexNVX];
+    if (!fn)
+        return vkf_no_fn(&k, VKG_vkGetDeviceCombinedImageSamplerIndexNVX);
+    uint64_t r = fn(a0, a1, a2);
+    c->r[0] = (uint64_t)r;
+    return vkf_end(&k);
+}
+
 static uint64_t vkt_vkGetDeviceGroupPeerMemoryFeatures(rl_ctx *restrict c, uint8_t *mem)
 {
     vkf_call k;
@@ -3214,6 +3326,68 @@ static uint64_t vkt_vkGetImageSubresourceLayout(rl_ctx *restrict c, uint8_t *mem
     if (!fn)
         return vkf_no_fn(&k, VKG_vkGetImageSubresourceLayout);
     fn(a0, a1, a2, a3);
+    return vkf_end(&k);
+}
+
+static uint64_t vkt_vkGetImageViewAddressNVX(rl_ctx *restrict c, uint8_t *mem)
+{
+    vkf_call k;
+    vkf_begin(&k, c, mem);
+    VkDevice a0 = (VkDevice)vkf_first(&k, VKG_KIND_VkDevice, vkf_arg(&k, 0));
+    if (!a0)
+        return vkf_bad_handle(&k, VKG_vkGetImageViewAddressNVX, vkf_arg(&k, 0));
+    VkImageView a1 = (VkImageView)(uintptr_t)(vkf_arg(&k, 1));
+    uint64_t n2 = 1;
+    VkImageViewAddressPropertiesNVX *a2 = vkg_ain_VkImageViewAddressPropertiesNVX(&k, vkf_arg(&k, 2), n2);
+    if (vkf_failed(&k))
+        return vkf_end(&k);
+    PFN_vkGetImageViewAddressNVX fn = (PFN_vkGetImageViewAddressNVX)k.fns->f[VKG_vkGetImageViewAddressNVX];
+    if (!fn)
+        return vkf_no_fn(&k, VKG_vkGetImageViewAddressNVX);
+    VkResult r = fn(a0, a1, a2);
+    if (r >= 0) {
+        {
+            uint64_t w2 = 1;
+            vkg_aout_VkImageViewAddressPropertiesNVX(&k, vkf_arg(&k, 2), a2, w2 < n2 ? w2 : n2);
+        }
+    }
+    c->r[0] = (uint32_t)vkf_result(&k, VKG_vkGetImageViewAddressNVX, r);
+    return vkf_end(&k);
+}
+
+static uint64_t vkt_vkGetImageViewHandle64NVX(rl_ctx *restrict c, uint8_t *mem)
+{
+    vkf_call k;
+    vkf_begin(&k, c, mem);
+    VkDevice a0 = (VkDevice)vkf_first(&k, VKG_KIND_VkDevice, vkf_arg(&k, 0));
+    if (!a0)
+        return vkf_bad_handle(&k, VKG_vkGetImageViewHandle64NVX, vkf_arg(&k, 0));
+    const VkImageViewHandleInfoNVX * a1 = vkg_ain_VkImageViewHandleInfoNVX(&k, vkf_arg(&k, 1), 1);
+    if (vkf_failed(&k))
+        return vkf_end(&k);
+    PFN_vkGetImageViewHandle64NVX fn = (PFN_vkGetImageViewHandle64NVX)k.fns->f[VKG_vkGetImageViewHandle64NVX];
+    if (!fn)
+        return vkf_no_fn(&k, VKG_vkGetImageViewHandle64NVX);
+    uint64_t r = fn(a0, a1);
+    c->r[0] = (uint64_t)r;
+    return vkf_end(&k);
+}
+
+static uint64_t vkt_vkGetImageViewHandleNVX(rl_ctx *restrict c, uint8_t *mem)
+{
+    vkf_call k;
+    vkf_begin(&k, c, mem);
+    VkDevice a0 = (VkDevice)vkf_first(&k, VKG_KIND_VkDevice, vkf_arg(&k, 0));
+    if (!a0)
+        return vkf_bad_handle(&k, VKG_vkGetImageViewHandleNVX, vkf_arg(&k, 0));
+    const VkImageViewHandleInfoNVX * a1 = vkg_ain_VkImageViewHandleInfoNVX(&k, vkf_arg(&k, 1), 1);
+    if (vkf_failed(&k))
+        return vkf_end(&k);
+    PFN_vkGetImageViewHandleNVX fn = (PFN_vkGetImageViewHandleNVX)k.fns->f[VKG_vkGetImageViewHandleNVX];
+    if (!fn)
+        return vkf_no_fn(&k, VKG_vkGetImageViewHandleNVX);
+    uint32_t r = fn(a0, a1);
+    c->r[0] = (uint32_t)r;
     return vkf_end(&k);
 }
 
@@ -4128,6 +4302,7 @@ const vkg_cmd_info vkg_cmds[VKG_COUNT] = {
     {"vkCmdCopyImageToBuffer", NULL, 2, 1},
     {"vkCmdCopyImageToBuffer2", NULL, 2, 1},
     {"vkCmdCopyQueryPoolResults", NULL, 2, 1},
+    {"vkCmdCuLaunchKernelNVX", NULL, 2, 1},
     {"vkCmdDispatch", NULL, 2, 1},
     {"vkCmdDispatchBase", NULL, 2, 1},
     {"vkCmdDispatchIndirect", NULL, 2, 1},
@@ -4188,6 +4363,8 @@ const vkg_cmd_info vkg_cmds[VKG_COUNT] = {
     {"vkCreateBufferView", NULL, 2, 1},
     {"vkCreateCommandPool", NULL, 2, 1},
     {"vkCreateComputePipelines", NULL, 2, 1},
+    {"vkCreateCuFunctionNVX", NULL, 2, 1},
+    {"vkCreateCuModuleNVX", NULL, 2, 1},
     {"vkCreateDescriptorPool", NULL, 2, 1},
     {"vkCreateDescriptorSetLayout", NULL, 2, 1},
     {"vkCreateDescriptorUpdateTemplate", NULL, 2, 1},
@@ -4212,6 +4389,8 @@ const vkg_cmd_info vkg_cmds[VKG_COUNT] = {
     {"vkDestroyBuffer", NULL, 2, 1},
     {"vkDestroyBufferView", NULL, 2, 1},
     {"vkDestroyCommandPool", NULL, 2, 1},
+    {"vkDestroyCuFunctionNVX", NULL, 2, 1},
+    {"vkDestroyCuModuleNVX", NULL, 2, 1},
     {"vkDestroyDescriptorPool", NULL, 2, 1},
     {"vkDestroyDescriptorSetLayout", NULL, 2, 1},
     {"vkDestroyDescriptorUpdateTemplate", NULL, 2, 1},
@@ -4251,6 +4430,7 @@ const vkg_cmd_info vkg_cmds[VKG_COUNT] = {
     {"vkGetBufferOpaqueCaptureAddress", NULL, 2, 1},
     {"vkGetDescriptorSetLayoutSupport", NULL, 2, 1},
     {"vkGetDeviceBufferMemoryRequirements", NULL, 2, 1},
+    {"vkGetDeviceCombinedImageSamplerIndexNVX", NULL, 2, 1},
     {"vkGetDeviceGroupPeerMemoryFeatures", NULL, 2, 1},
     {"vkGetDeviceImageMemoryRequirements", NULL, 2, 1},
     {"vkGetDeviceImageSparseMemoryRequirements", NULL, 2, 1},
@@ -4266,6 +4446,9 @@ const vkg_cmd_info vkg_cmds[VKG_COUNT] = {
     {"vkGetImageSparseMemoryRequirements", NULL, 2, 1},
     {"vkGetImageSparseMemoryRequirements2", NULL, 2, 1},
     {"vkGetImageSubresourceLayout", NULL, 2, 1},
+    {"vkGetImageViewAddressNVX", NULL, 2, 1},
+    {"vkGetImageViewHandle64NVX", NULL, 2, 1},
+    {"vkGetImageViewHandleNVX", NULL, 2, 1},
     {"vkGetInstanceProcAddr", NULL, 1, 1},
     {"vkGetPhysicalDeviceExternalBufferProperties", NULL, 1, 1},
     {"vkGetPhysicalDeviceExternalFenceProperties", NULL, 1, 1},
@@ -4346,6 +4529,7 @@ const vkg_name vkg_names[] = {
     {"vkCmdCopyImageToBuffer", VKG_vkCmdCopyImageToBuffer},
     {"vkCmdCopyImageToBuffer2", VKG_vkCmdCopyImageToBuffer2},
     {"vkCmdCopyQueryPoolResults", VKG_vkCmdCopyQueryPoolResults},
+    {"vkCmdCuLaunchKernelNVX", VKG_vkCmdCuLaunchKernelNVX},
     {"vkCmdDispatch", VKG_vkCmdDispatch},
     {"vkCmdDispatchBase", VKG_vkCmdDispatchBase},
     {"vkCmdDispatchIndirect", VKG_vkCmdDispatchIndirect},
@@ -4406,6 +4590,8 @@ const vkg_name vkg_names[] = {
     {"vkCreateBufferView", VKG_vkCreateBufferView},
     {"vkCreateCommandPool", VKG_vkCreateCommandPool},
     {"vkCreateComputePipelines", VKG_vkCreateComputePipelines},
+    {"vkCreateCuFunctionNVX", VKG_vkCreateCuFunctionNVX},
+    {"vkCreateCuModuleNVX", VKG_vkCreateCuModuleNVX},
     {"vkCreateDescriptorPool", VKG_vkCreateDescriptorPool},
     {"vkCreateDescriptorSetLayout", VKG_vkCreateDescriptorSetLayout},
     {"vkCreateDescriptorUpdateTemplate", VKG_vkCreateDescriptorUpdateTemplate},
@@ -4430,6 +4616,8 @@ const vkg_name vkg_names[] = {
     {"vkDestroyBuffer", VKG_vkDestroyBuffer},
     {"vkDestroyBufferView", VKG_vkDestroyBufferView},
     {"vkDestroyCommandPool", VKG_vkDestroyCommandPool},
+    {"vkDestroyCuFunctionNVX", VKG_vkDestroyCuFunctionNVX},
+    {"vkDestroyCuModuleNVX", VKG_vkDestroyCuModuleNVX},
     {"vkDestroyDescriptorPool", VKG_vkDestroyDescriptorPool},
     {"vkDestroyDescriptorSetLayout", VKG_vkDestroyDescriptorSetLayout},
     {"vkDestroyDescriptorUpdateTemplate", VKG_vkDestroyDescriptorUpdateTemplate},
@@ -4469,6 +4657,7 @@ const vkg_name vkg_names[] = {
     {"vkGetBufferOpaqueCaptureAddress", VKG_vkGetBufferOpaqueCaptureAddress},
     {"vkGetDescriptorSetLayoutSupport", VKG_vkGetDescriptorSetLayoutSupport},
     {"vkGetDeviceBufferMemoryRequirements", VKG_vkGetDeviceBufferMemoryRequirements},
+    {"vkGetDeviceCombinedImageSamplerIndexNVX", VKG_vkGetDeviceCombinedImageSamplerIndexNVX},
     {"vkGetDeviceGroupPeerMemoryFeatures", VKG_vkGetDeviceGroupPeerMemoryFeatures},
     {"vkGetDeviceImageMemoryRequirements", VKG_vkGetDeviceImageMemoryRequirements},
     {"vkGetDeviceImageSparseMemoryRequirements", VKG_vkGetDeviceImageSparseMemoryRequirements},
@@ -4484,6 +4673,9 @@ const vkg_name vkg_names[] = {
     {"vkGetImageSparseMemoryRequirements", VKG_vkGetImageSparseMemoryRequirements},
     {"vkGetImageSparseMemoryRequirements2", VKG_vkGetImageSparseMemoryRequirements2},
     {"vkGetImageSubresourceLayout", VKG_vkGetImageSubresourceLayout},
+    {"vkGetImageViewAddressNVX", VKG_vkGetImageViewAddressNVX},
+    {"vkGetImageViewHandle64NVX", VKG_vkGetImageViewHandle64NVX},
+    {"vkGetImageViewHandleNVX", VKG_vkGetImageViewHandleNVX},
     {"vkGetInstanceProcAddr", VKG_vkGetInstanceProcAddr},
     {"vkGetPhysicalDeviceExternalBufferProperties", VKG_vkGetPhysicalDeviceExternalBufferProperties},
     {"vkGetPhysicalDeviceExternalFenceProperties", VKG_vkGetPhysicalDeviceExternalFenceProperties},
@@ -4531,7 +4723,7 @@ const vkg_name vkg_names[] = {
     {"vkWaitForFences", VKG_vkWaitForFences},
     {"vkWaitSemaphores", VKG_vkWaitSemaphores},
 };
-const uint32_t vkg_name_count = 215;
+const uint32_t vkg_name_count = 224;
 
 const rl_fn vkg_thunks[VKG_COUNT] = {
     vkt_vkAllocateCommandBuffers,
@@ -4565,6 +4757,7 @@ const rl_fn vkg_thunks[VKG_COUNT] = {
     vkt_vkCmdCopyImageToBuffer,
     vkt_vkCmdCopyImageToBuffer2,
     vkt_vkCmdCopyQueryPoolResults,
+    vkt_vkCmdCuLaunchKernelNVX,
     vkt_vkCmdDispatch,
     vkt_vkCmdDispatchBase,
     vkt_vkCmdDispatchIndirect,
@@ -4625,6 +4818,8 @@ const rl_fn vkg_thunks[VKG_COUNT] = {
     vkt_vkCreateBufferView,
     vkt_vkCreateCommandPool,
     vkt_vkCreateComputePipelines,
+    vkt_vkCreateCuFunctionNVX,
+    vkt_vkCreateCuModuleNVX,
     vkt_vkCreateDescriptorPool,
     vkt_vkCreateDescriptorSetLayout,
     vkt_vkCreateDescriptorUpdateTemplate,
@@ -4649,6 +4844,8 @@ const rl_fn vkg_thunks[VKG_COUNT] = {
     vkt_vkDestroyBuffer,
     vkt_vkDestroyBufferView,
     vkt_vkDestroyCommandPool,
+    vkt_vkDestroyCuFunctionNVX,
+    vkt_vkDestroyCuModuleNVX,
     vkt_vkDestroyDescriptorPool,
     vkt_vkDestroyDescriptorSetLayout,
     vkt_vkDestroyDescriptorUpdateTemplate,
@@ -4688,6 +4885,7 @@ const rl_fn vkg_thunks[VKG_COUNT] = {
     vkt_vkGetBufferOpaqueCaptureAddress,
     vkt_vkGetDescriptorSetLayoutSupport,
     vkt_vkGetDeviceBufferMemoryRequirements,
+    vkt_vkGetDeviceCombinedImageSamplerIndexNVX,
     vkt_vkGetDeviceGroupPeerMemoryFeatures,
     vkt_vkGetDeviceImageMemoryRequirements,
     vkt_vkGetDeviceImageSparseMemoryRequirements,
@@ -4703,6 +4901,9 @@ const rl_fn vkg_thunks[VKG_COUNT] = {
     vkt_vkGetImageSparseMemoryRequirements,
     vkt_vkGetImageSparseMemoryRequirements2,
     vkt_vkGetImageSubresourceLayout,
+    vkt_vkGetImageViewAddressNVX,
+    vkt_vkGetImageViewHandle64NVX,
+    vkt_vkGetImageViewHandleNVX,
     vkh_vkGetInstanceProcAddr,
     vkt_vkGetPhysicalDeviceExternalBufferProperties,
     vkt_vkGetPhysicalDeviceExternalFenceProperties,
@@ -4758,7 +4959,9 @@ const uint32_t vkg_instance_ext_count = 0;
 
 const char *const vkg_device_exts[] = {
     "VK_EXT_mutable_descriptor_type",
+    "VK_NVX_binary_import",
+    "VK_NVX_image_view_handle",
     NULL
 };
-const uint32_t vkg_device_ext_count = 1;
+const uint32_t vkg_device_ext_count = 3;
 
