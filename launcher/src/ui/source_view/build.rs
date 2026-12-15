@@ -13,6 +13,15 @@ pub(super) struct Build {
 }
 
 impl Build {
+    /// The bottom-left button once a build is over. The mock calls it Back on every end state;
+    /// starting another build is the body's own button.
+    pub(super) fn footer_label(state: &JobState) -> Option<&'static str> {
+        match state {
+            JobState::Failed(_) | JobState::Cancelled | JobState::Done => Some("Back"),
+            _ => None,
+        }
+    }
+
     pub(super) fn new(id: JobId) -> Self {
         Self {
             id,
@@ -65,10 +74,8 @@ impl Build {
         }
         self.confirm = false;
         let rect = Rect::from_center_size(pos2(body.left() + 68., y), vec2(108., 44.));
-        let label = match job.state() {
-            JobState::Failed(_) | JobState::Cancelled => "Back",
-            JobState::Done => "New build",
-            _ => return false,
+        let Some(label) = Self::footer_label(job.state()) else {
+            return false;
         };
         let back = button(ui, rect, label);
         ui.painter()
@@ -334,6 +341,17 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_bottom_left_button_is_back_once_a_build_is_over() {
+        for state in [
+            JobState::Done,
+            JobState::Cancelled,
+            JobState::Failed("x".into()),
+        ] {
+            assert_eq!(Build::footer_label(&state), Some("Back"));
+        }
+        assert_eq!(Build::footer_label(&JobState::Active), None);
+    }
     #[test]
     fn waiting_build_offers_cancel() {
         let mut q = crate::jobs::BuildQueue::new();
