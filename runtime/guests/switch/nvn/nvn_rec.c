@@ -886,8 +886,8 @@ typedef struct {
     VkCommandBuffer cb;
     uint32_t first, n;
 } A_viewports;
-#define VIEWPORTS(name, T)                                                                                             \
-    static size_t e_##name(uint8_t *w, VkCommandBuffer cb, uint32_t first, uint32_t n, const T *v)                    \
+#define VIEWPORTS(name, T, FIRST, offset)                                                                              \
+    static size_t e_##name(uint8_t *w, VkCommandBuffer cb, uint32_t first, uint32_t n, const T *v)                     \
     {                                                                                                                  \
         uint8_t *s = w;                                                                                                \
         A_viewports *a = put(&w, &(A_viewports){ 0 }, sizeof *a);                                                      \
@@ -902,17 +902,23 @@ typedef struct {
         const T *v = get(&r, a->n * sizeof *v);                                                                        \
         if (R.check)                                                                                                   \
             run_hash(VKG_##name, R.chk, e_##name(R.chk, a->cb, a->first, a->n, v));                                    \
-        FN(name)(a->cb, a->first, a->n, v);                                                                            \
+        FN(name)(a->cb, FIRST(a->first) a->n, v);                                                                      \
     }                                                                                                                  \
-    static void t_##name(VkCommandBuffer cb, uint32_t first, uint32_t n, const T *v)            \
+    static void t_##name(VkCommandBuffer cb, FIRST(uint32_t first) uint32_t n, const T *v)                             \
     {                                                                                                                  \
         uint8_t *w = take(cb, sizeof(A_viewports) + A8(n * sizeof *v), true);                                          \
         if (!w)                                                                                                        \
-            { FN(name)(cb, first, n, v); return; }                                                                          \
-        give(VKG_##name, x_##name, w, e_##name(w, cb, first, n, v));                                                   \
+            { FN(name)(cb, FIRST(first) n, v); return; }                                                               \
+        give(VKG_##name, x_##name, w, e_##name(w, cb, offset, n, v));                                                  \
     }
-VIEWPORTS(vkCmdSetViewport, VkViewport)
-VIEWPORTS(vkCmdSetScissor, VkRect2D)
+#define WITH_FIRST(x) x,
+#define NO_FIRST(x)
+VIEWPORTS(vkCmdSetViewport, VkViewport, WITH_FIRST, first)
+VIEWPORTS(vkCmdSetScissor, VkRect2D, WITH_FIRST, first)
+VIEWPORTS(vkCmdSetViewportWithCount, VkViewport, NO_FIRST, 0)
+VIEWPORTS(vkCmdSetScissorWithCount, VkRect2D, NO_FIRST, 0)
+#undef WITH_FIRST
+#undef NO_FIRST
 
 typedef struct {
     VkCommandBuffer cb;
@@ -1907,7 +1913,8 @@ void (*const nvn_rec_thunks[VKG_COUNT])(void) = {
     T(vkCmdSetAlphaToCoverageEnableEXT),
     T(vkCmdSetDepthClampEnableEXT),
     T(vkCmdPushConstants), T(vkCmdPipelineBarrier), T(vkCmdBindDescriptorSets), T(vkCmdBindVertexBuffers),
-    T(vkCmdSetViewport), T(vkCmdSetScissor), T(vkCmdCopyBuffer), T(vkCmdCopyImageToBuffer), T(vkCmdCopyBufferToImage),
+    T(vkCmdSetViewport), T(vkCmdSetScissor), T(vkCmdSetViewportWithCount), T(vkCmdSetScissorWithCount),
+    T(vkCmdCopyBuffer), T(vkCmdCopyImageToBuffer), T(vkCmdCopyBufferToImage),
     T(vkCmdCopyImage), T(vkCmdBlitImage), T(vkCmdUpdateBuffer), T(vkCmdClearColorImage), T(vkCmdClearDepthStencilImage),
     T(vkCmdClearAttachments), T(vkCmdBeginRendering), [VKG_vkUpdateDescriptorSets] = (void (*)(void))t_update,
     [VKG_vkDestroyImageView] = (void (*)(void))t_destroy_view,

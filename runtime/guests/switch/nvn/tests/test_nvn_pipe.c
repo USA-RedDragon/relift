@@ -1164,7 +1164,7 @@ static const uint32_t indexed_vert[] = {
     0x100fd, 0x10038,
 };
 
-TEST(nvn_pipe_indexed_swizzle_selects_the_final_position_and_keys_the_count)
+TEST(nvn_pipe_indexed_swizzle_selects_the_final_position_and_shares_identity_counts)
 {
     uint32_t axes[] = { 0x6421, 0x6402 };
     size_t n = 0;
@@ -1196,7 +1196,19 @@ TEST(nvn_pipe_indexed_swizzle_selects_the_final_position_and_keys_the_count)
     k.last_viewport = 0;
     k.extra_swizzles[0] = 0;
     VkPipeline one = nvn_pipe_graphics(&k);
-    CHECK(one && one != two);
+    CHECK(one);
+    /* The shader already selects axes itself. Identity viewport state needs
+     * only a dynamic count, not a second pre-raster library. */
+    if (nvn_pipe_uses_libraries())
+        CHECK(one == two);
+    k.last_viewport = 1;
+    k.extra_swizzles[0] = 0x6402;
+    CHECK(!nvn_pipe_dynamic_count(&k));
+    /* Wrapped test modules have no source for the emulated swizzle path. */
+    if (g.viewport_swizzle) {
+        VkPipeline changed = nvn_pipe_graphics(&k);
+        CHECK(changed && changed != one);
+    }
     VK(vkDestroyShaderModule)(g.dev, vs, NULL);
     VK(vkDestroyShaderModule)(g.dev, fs, NULL);
 }
