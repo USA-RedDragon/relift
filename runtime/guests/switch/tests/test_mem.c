@@ -689,6 +689,23 @@ TEST(map_memory_takes_physical_memory_like_heap)
     CHECK_EQ(t_svc(c, SVC_UNMAP_PHYSICAL_MEMORY, alias, 0x40000, 0, 0, 0, 0), 0);
 }
 
+TEST(map_physical_memory_charges_only_free_pages_against_the_process_limit)
+{
+    rl_ctx *c = boot_system_resource(0x4000000);
+    CHECK(c);
+    uint64_t alias = hos.lay.alias_start, used = hos_used_memory();
+    hos.cfg.total_memory = used + 2 * HOS_PAGE;
+    CHECK_EQ(t_svc(c, SVC_MAP_PHYSICAL_MEMORY, alias + HOS_PAGE, HOS_PAGE, 0, 0, 0, 0), 0);
+    CHECK_EQ(t_svc(c, SVC_MAP_PHYSICAL_MEMORY, alias, 3 * HOS_PAGE, 0, 0, 0, 0), KR_RES_LIMIT_EXCEEDED);
+    CHECK_EQ(hos_used_memory(), used + HOS_PAGE);
+    CHECK_EQ(t_svc(c, SVC_MAP_PHYSICAL_MEMORY, alias, 2 * HOS_PAGE, 0, 0, 0, 0), 0);
+    CHECK_EQ(hos_used_memory(), hos.cfg.total_memory);
+    CHECK_EQ(t_svc(c, SVC_MAP_PHYSICAL_MEMORY, alias, HOS_PAGE, 0, 0, 0, 0), 0);
+    CHECK_EQ(t_svc(c, SVC_UNMAP_PHYSICAL_MEMORY, alias, HOS_PAGE, 0, 0, 0, 0), 0);
+    CHECK_EQ(t_svc(c, SVC_MAP_PHYSICAL_MEMORY, alias + 2 * HOS_PAGE, HOS_PAGE, 0, 0, 0, 0), 0);
+    CHECK_EQ(hos_used_memory_walk(), hos.cfg.total_memory);
+}
+
 TEST(map_physical_memory_needs_a_system_resource)
 {
     rl_ctx *c = boot_system_resource(0);
