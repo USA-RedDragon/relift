@@ -14,7 +14,7 @@ sha256 = "55ec60950cfb18c3575dcf5fd52741b2bb70eb1e466408f803a91049973ee6fb"
 
 [api]
 features = ["VK_VERSION_1_0", "VK_VERSION_1_1", "VK_VERSION_1_2", "VK_VERSION_1_3"]
-extensions = []
+extensions = ["VK_EXT_mutable_descriptor_type"]
 
 [thunks]
 # Written by hand in runtime/guests/windows/embed/vk.h as vkh_<name>:

@@ -658,6 +658,14 @@ void vkg_in_VkMemoryRequirements2(vkf_call *k, VkMemoryRequirements2 *h, uint64_
 void vkg_out_VkMemoryRequirements2(vkf_call *k, uint64_t g, const VkMemoryRequirements2 *h);
 VkMemoryRequirements2 *vkg_ain_VkMemoryRequirements2(vkf_call *k, uint64_t g, uint64_t n);
 void vkg_aout_VkMemoryRequirements2(vkf_call *k, uint64_t g, const VkMemoryRequirements2 *h, uint64_t n);
+void vkg_in_VkMutableDescriptorTypeCreateInfoEXT(vkf_call *k, VkMutableDescriptorTypeCreateInfoEXT *h, uint64_t g);
+void vkg_out_VkMutableDescriptorTypeCreateInfoEXT(vkf_call *k, uint64_t g, const VkMutableDescriptorTypeCreateInfoEXT *h);
+VkMutableDescriptorTypeCreateInfoEXT *vkg_ain_VkMutableDescriptorTypeCreateInfoEXT(vkf_call *k, uint64_t g, uint64_t n);
+void vkg_aout_VkMutableDescriptorTypeCreateInfoEXT(vkf_call *k, uint64_t g, const VkMutableDescriptorTypeCreateInfoEXT *h, uint64_t n);
+void vkg_in_VkMutableDescriptorTypeListEXT(vkf_call *k, VkMutableDescriptorTypeListEXT *h, uint64_t g);
+void vkg_out_VkMutableDescriptorTypeListEXT(vkf_call *k, uint64_t g, const VkMutableDescriptorTypeListEXT *h);
+VkMutableDescriptorTypeListEXT *vkg_ain_VkMutableDescriptorTypeListEXT(vkf_call *k, uint64_t g, uint64_t n);
+void vkg_aout_VkMutableDescriptorTypeListEXT(vkf_call *k, uint64_t g, const VkMutableDescriptorTypeListEXT *h, uint64_t n);
 void vkg_in_VkPhysicalDevice16BitStorageFeatures(vkf_call *k, VkPhysicalDevice16BitStorageFeatures *h, uint64_t g);
 void vkg_out_VkPhysicalDevice16BitStorageFeatures(vkf_call *k, uint64_t g, const VkPhysicalDevice16BitStorageFeatures *h);
 VkPhysicalDevice16BitStorageFeatures *vkg_ain_VkPhysicalDevice16BitStorageFeatures(vkf_call *k, uint64_t g, uint64_t n);
@@ -774,6 +782,10 @@ void vkg_in_VkPhysicalDeviceMultiviewProperties(vkf_call *k, VkPhysicalDeviceMul
 void vkg_out_VkPhysicalDeviceMultiviewProperties(vkf_call *k, uint64_t g, const VkPhysicalDeviceMultiviewProperties *h);
 VkPhysicalDeviceMultiviewProperties *vkg_ain_VkPhysicalDeviceMultiviewProperties(vkf_call *k, uint64_t g, uint64_t n);
 void vkg_aout_VkPhysicalDeviceMultiviewProperties(vkf_call *k, uint64_t g, const VkPhysicalDeviceMultiviewProperties *h, uint64_t n);
+void vkg_in_VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT(vkf_call *k, VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT *h, uint64_t g);
+void vkg_out_VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT(vkf_call *k, uint64_t g, const VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT *h);
+VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT *vkg_ain_VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT(vkf_call *k, uint64_t g, uint64_t n);
+void vkg_aout_VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT(vkf_call *k, uint64_t g, const VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT *h, uint64_t n);
 void vkg_in_VkPhysicalDevicePipelineCreationCacheControlFeatures(vkf_call *k, VkPhysicalDevicePipelineCreationCacheControlFeatures *h, uint64_t g);
 void vkg_out_VkPhysicalDevicePipelineCreationCacheControlFeatures(vkf_call *k, uint64_t g, const VkPhysicalDevicePipelineCreationCacheControlFeatures *h);
 VkPhysicalDevicePipelineCreationCacheControlFeatures *vkg_ain_VkPhysicalDevicePipelineCreationCacheControlFeatures(vkf_call *k, uint64_t g, uint64_t n);

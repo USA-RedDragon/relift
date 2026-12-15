@@ -4757,7 +4757,8 @@ const char *const vkg_instance_exts[] = {
 const uint32_t vkg_instance_ext_count = 0;
 
 const char *const vkg_device_exts[] = {
+    "VK_EXT_mutable_descriptor_type",
     NULL
 };
-const uint32_t vkg_device_ext_count = 0;
+const uint32_t vkg_device_ext_count = 1;
 

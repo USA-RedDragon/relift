@@ -13,6 +13,27 @@ static const uint32_t fill[] =
 #define CHECK(x) do { VkResult r_ = (x); if (r_) { printf("%s = %d\n", #x, r_); exit(1); } } while (0)
 enum { N = 1000 };
 static int messages;
+/* Validate both levels of the extension at the host boundary. Strip it
+ * before passing the ordinary storage binding to a core-only device. */
+static VKAPI_ATTR VkResult VKAPI_CALL layout_probe(VkDevice d, const VkDescriptorSetLayoutCreateInfo *info,
+                                                  const VkAllocationCallbacks *alloc, VkDescriptorSetLayout *out)
+{
+    const VkMutableDescriptorTypeCreateInfoEXT *ext = info->pNext;
+    assert(ext && ext->sType == VK_STRUCTURE_TYPE_MUTABLE_DESCRIPTOR_TYPE_CREATE_INFO_EXT);
+    assert(ext->mutableDescriptorTypeListCount == 1 && ext->pMutableDescriptorTypeLists);
+    const VkMutableDescriptorTypeListEXT *list = ext->pMutableDescriptorTypeLists;
+    assert(list->descriptorTypeCount == 2 && list->pDescriptorTypes[0] == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+    assert(list->pDescriptorTypes[1] == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
+    VkDescriptorSetLayoutCreateInfo base = *info;
+    base.pNext = NULL;
+    return vkCreateDescriptorSetLayout(d, &base, alloc, out);
+}
+static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL probe_proc(VkDevice d, const char *name)
+{
+    if (!strcmp(name, "vkCreateDescriptorSetLayout"))
+        return (PFN_vkVoidFunction)layout_probe;
+    return vkGetDeviceProcAddr(d, name);
+}
 static VKAPI_ATTR VkBool32 VKAPI_CALL report(VkDebugUtilsMessageSeverityFlagBitsEXT s, VkDebugUtilsMessageTypeFlagsEXT t,
                                              const VkDebugUtilsMessengerCallbackDataEXT *d, void *u)
 {
@@ -147,7 +168,7 @@ int main(void)
     CHECK(vkMapMemory(dev, memory, 0, VK_WHOLE_SIZE, 0, (void **)&map));
 
     vkprobe_config cfg = {.size = sizeof cfg, .version = VKPROBE_ABI, .vk_get_instance_proc_addr = (void (*)(void))vkGetInstanceProcAddr,
-                          .vk_get_device_proc_addr = (void (*)(void))vkGetDeviceProcAddr};
+                          .vk_get_device_proc_addr = (void (*)(void))probe_proc};
     vkprobe_instance *a;
     vkprobe_config bare = {.size = sizeof bare, .version = VKPROBE_ABI};
     assert(vkprobe_open(&bare, &a) == VKPROBE_IMPORT);
