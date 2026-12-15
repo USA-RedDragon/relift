@@ -551,6 +551,8 @@ pub struct ModulePlan {
     /// A Windows-style entry called with each attach and detach reason after
     /// the `init` callbacks; its zero result refuses a process attach.
     pub entry: Option<u64>,
+    /// Imports bound to services the runtime provides, by service name.
+    pub provided: Vec<String>,
     /// Guest entry addresses in invocation order.
     pub init: Vec<u64>,
     /// Guest cleanup addresses in invocation order.

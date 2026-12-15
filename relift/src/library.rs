@@ -72,6 +72,11 @@ impl Project {
             }
             gates.insert(name.clone(), 0x1000 + 4 * i as u64);
         }
+        if self.guest == "windows" {
+            for (j, key) in relift_windows::library::SERVICES.iter().enumerate() {
+                gates.insert((*key).into(), 0x1000 + 4 * (api.imports.len() + j) as u64);
+            }
+        }
         let bytes = fs::read(&self.root)?;
         let (placed, plan) = if self.guest == "windows" {
             let (img, p) = relift_windows::library::plan(bytes.clone(), &gates)?;
@@ -276,6 +281,9 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
     sources.push(work.join("bridge.c"));
     sources.sort();
     let rt = crate::build::runtime_dir(settings).canonicalize()?;
+    if win {
+        sources.push(rt.join("cpus/x64/fp.c"));
+    }
     let mut flags = vec![
         "-std=gnu11".into(),
         "-Wno-constant-conversion".into(),
@@ -333,7 +341,7 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
     }
     put(dir.join(format!("{ns}.h")), header)?;
     let report = serde_json::json!({"abi":api,"abi_sha256":hash,"guest":project.guest,"inventory":plan.exports,"host":std::env::consts::ARCH,
-        "products":{"static":want("static"),"shared":want("shared")},"relocations":if win {vec!["DIR64"]} else {vec!["RELATIVE","JUMP_SLOT","GLOB_DAT","TLS_TPREL64"]},"tls":if win {"unsupported"} else {"initial-exec, 64 KiB"},
+        "products":{"static":want("static"),"shared":want("shared")},"relocations":if win {vec!["DIR64"]} else {vec!["RELATIVE","JUMP_SLOT","GLOB_DAT","TLS_TPREL64"]},"tls":if win {"static TLS and callbacks, 32 KiB per thread"} else {"initial-exec, 64 KiB"},"host_services":plan.provided,
         "memory":"checked; inout_bytes borrowed, max 65536", "concurrency":"one outer call, 16 synchronous levels, 16 attached threads", "static_link":["-lm","-pthread"]});
     put(dir.join("abi.json"), serde_json::to_vec_pretty(&report)?)?;
     println!("library: {}", dir.display());

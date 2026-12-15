@@ -512,7 +512,7 @@ fn pe_libraries_run_inside_a_native_host() {
     }
     let bin =
         std::env::var_os("RELIFT_TEST_BIN").unwrap_or_else(|| env!("CARGO_BIN_EXE_relift").into());
-    for fixture in ["check", "tls"] {
+    for fixture in ["check", "tls", "services"] {
         let root = tiny::scratch(&format!("e2e-pe-library-{fixture}"));
         let status = relift_proc::command("sh")
             .arg(format!("../guests/windows/guest/library/{fixture}.sh"))

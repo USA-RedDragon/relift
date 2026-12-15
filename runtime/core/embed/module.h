@@ -1,6 +1,10 @@
 /* Compiled only into an embedded product. Metadata transitions
  * take the registry lock, never guest instructions or foreign callbacks. */
 #include "registry.h"
+#ifndef EMBED_HEAP
+#define EMBED_HEAP 0
+#endif
+enum { RESERVED = MAX_THREADS * SPACE + (MAX_DEPTH + MAX_THREADS) * (STACK + SPACE) };
 
 static int activate(embed_owner *a, unsigned depth, uint64_t pc, uint64_t args[8], uint8_t *data, size_t len,
                     uint64_t *result, embed_host caller)
@@ -57,9 +61,11 @@ PUBLIC int OPEN(const CONFIG *cfg, INSTANCE **out)
     embed_owner *a = calloc(1, sizeof(*a));
     int rc = a ? bind(cfg, a->callbacks) : RESOURCE;
     if (!rc)
-        rc = map_image(&a->image, segments, COUNT(segments), MAX_THREADS * SPACE + (MAX_DEPTH + MAX_THREADS) * (STACK + SPACE), units, COUNT(units), image_id,
+        rc = map_image(&a->image, segments, COUNT(segments), RESERVED + EMBED_HEAP, units, COUNT(units), image_id,
                        sizeof(rl_ctx), CODE_SHIFT);
     if (!rc) {
+        a->image.heap_lo = a->image.heap_top = a->image.end + RESERVED;
+        a->image.heap_hi = a->image.heap_lo + EMBED_HEAP;
         a->image.callbacks = a->callbacks;
         a->image.user = cfg->user;
         for (size_t i = 0; i < GATES; ++i)

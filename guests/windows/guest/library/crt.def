@@ -1,0 +1,12 @@
+LIBRARY ucrtbase.dll
+EXPORTS
+    strncmp
+    strlen
+    _errno
+    _initterm
+    _initterm_e
+    _initialize_onexit_table
+    _register_onexit_function
+    _execute_onexit_table
+    ceilf
+    abort

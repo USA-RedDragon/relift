@@ -4,6 +4,95 @@ use crate::program::Image;
 use relift_guest::{Mapping, ModulePlan};
 use std::collections::BTreeMap;
 
+/// Imports the runtime provides itself (`runtime/guests/windows/embed/services.h`),
+/// keyed by DLL family and symbol; gate order follows this list.
+pub const SERVICES: &[&str] = &[
+    "crt!malloc",
+    "crt!calloc",
+    "crt!free",
+    "crt!realloc",
+    "crt!_callnewh",
+    "crt!memcpy",
+    "crt!memmove",
+    "crt!memset",
+    "crt!memcmp",
+    "crt!memchr",
+    "crt!strlen",
+    "crt!strchr",
+    "crt!strncmp",
+    "crt!strcmp",
+    "crt!_errno",
+    "crt!_initterm",
+    "crt!_initterm_e",
+    "crt!_initialize_onexit_table",
+    "crt!_register_onexit_function",
+    "crt!_execute_onexit_table",
+    "crt!_cexit",
+    "crt!_seh_filter_dll",
+    "crt!_configure_narrow_argv",
+    "crt!_initialize_narrow_environment",
+    "crt!getenv",
+    "crt!ceilf",
+    "crt!abort",
+    "crt!terminate",
+    "crt!_invalid_parameter_noinfo",
+    "crt!_invalid_parameter_noinfo_noreturn",
+    "kernel32!GetProcessHeap",
+    "kernel32!HeapAlloc",
+    "kernel32!HeapFree",
+    "kernel32!GetLastError",
+    "kernel32!SetLastError",
+    "kernel32!GetCurrentThreadId",
+    "kernel32!GetCurrentProcessId",
+    "kernel32!GetCurrentProcess",
+    "kernel32!IsDebuggerPresent",
+    "kernel32!OutputDebugStringA",
+    "kernel32!InitializeCriticalSectionAndSpinCount",
+    "kernel32!InitializeCriticalSection",
+    "kernel32!EnterCriticalSection",
+    "kernel32!TryEnterCriticalSection",
+    "kernel32!LeaveCriticalSection",
+    "kernel32!DeleteCriticalSection",
+    "kernel32!AcquireSRWLockExclusive",
+    "kernel32!AcquireSRWLockShared",
+    "kernel32!TryAcquireSRWLockExclusive",
+    "kernel32!TryAcquireSRWLockShared",
+    "kernel32!ReleaseSRWLockExclusive",
+    "kernel32!ReleaseSRWLockShared",
+    "kernel32!InitializeSListHead",
+    "kernel32!InitOnceBeginInitialize",
+    "kernel32!InitOnceComplete",
+    "kernel32!QueryPerformanceFrequency",
+    "kernel32!QueryPerformanceCounter",
+    "kernel32!GetSystemTimeAsFileTime",
+    "kernel32!IsProcessorFeaturePresent",
+    "kernel32!DisableThreadLibraryCalls",
+    "kernel32!GetModuleHandleW",
+    "kernel32!GetModuleHandleA",
+    "kernel32!GetProcAddress",
+];
+
+/// The service an import names: the CRT (`ucrtbase`, `vcruntime140`, the
+/// `api-ms-win-crt-*` sets) or kernel32 (with `kernelbase` and `api-ms-win-core-*`).
+#[must_use]
+pub fn service_key(dll: &str, symbol: &str) -> Option<String> {
+    let dll = dll.to_ascii_lowercase();
+    let family = if dll.starts_with("api-ms-win-crt-")
+        || matches!(
+            dll.as_str(),
+            "ucrtbase.dll" | "msvcrt.dll" | "vcruntime140.dll" | "vcruntime140_1.dll"
+        ) {
+        "crt"
+    } else if dll.starts_with("api-ms-win-core-")
+        || matches!(dll.as_str(), "kernel32.dll" | "kernelbase.dll")
+    {
+        "kernel32"
+    } else {
+        return None;
+    };
+    Some(format!("{family}!{symbol}")).filter(|k| SERVICES.contains(&k.as_str()))
+}
+
 /// Leave the low guard and import range unmapped.
 pub const BASE: u64 = 0x10000;
 
@@ -67,6 +156,7 @@ pub fn plan(file: Vec<u8>, gates: &BTreeMap<String, u64>) -> Result<(Image, Modu
     {
         return Err("overlapping PE sections".into());
     }
+    let mut provided = std::collections::BTreeSet::new();
     for import in pe.imports().into_iter().chain(pe.delay_imports()) {
         let dll = import.dll.to_ascii_lowercase();
         for entry in import.entries {
@@ -75,8 +165,14 @@ pub fn plan(file: Vec<u8>, gates: &BTreeMap<String, u64>) -> Result<(Image, Modu
                 relift_objfile::pe::ImportName::Ordinal(n) => format!("#{n}"),
             };
             let name = format!("{dll}!{symbol}");
+            let service = service_key(&dll, &symbol);
             let gate = gates
                 .get(&name)
+                .or_else(|| {
+                    let key = service.as_ref()?;
+                    provided.insert(key.clone());
+                    gates.get(key)
+                })
                 .ok_or_else(|| format!("unbound PE import {name}"))?;
             let va = BASE + u64::from(entry.iat);
             let m = mappings
@@ -90,10 +186,7 @@ pub fn plan(file: Vec<u8>, gates: &BTreeMap<String, u64>) -> Result<(Image, Modu
                 .copy_from_slice(&gate.to_le_bytes());
         }
     }
-    let (tls, tp_relative, init) = match pe.tls() {
-        Some(t) => thread_block(pe, &t, &mut mappings)?,
-        None => (vec![], vec![], vec![]),
-    };
+    let (tls, tp_relative, init) = thread_block(pe, pe.tls().as_ref(), &mut mappings)?;
     let mut exports = BTreeMap::new();
     for export in pe.exports().1 {
         let pc = BASE + u64::from(export.rva);
@@ -116,6 +209,7 @@ pub fn plan(file: Vec<u8>, gates: &BTreeMap<String, u64>) -> Result<(Image, Modu
             tls,
             tp_relative,
             entry,
+            provided: provided.into_iter().collect(),
             fini: init.clone(),
             init,
             exports,
@@ -123,7 +217,8 @@ pub fn plan(file: Vec<u8>, gates: &BTreeMap<String, u64>) -> Result<(Image, Modu
     ))
 }
 
-/// TEB fields a no-CRT image reads through `gs`.
+/// TEB fields a no-CRT image reads through `gs` (`LastErrorValue` at 0x68
+/// and the CRT's errno at 0x6c stay zero in the template).
 const TEB_SELF: u32 = 0x30;
 const TEB_TLS: u32 = 0x58;
 /// The one-slot `ThreadLocalStoragePointer` array follows the TEB prefix.
@@ -138,9 +233,14 @@ type ThreadBlock = (Vec<u8>, Vec<u32>, Vec<u64>);
 /// with `_tls_index` fixed at slot 0.
 fn thread_block(
     pe: &relift_objfile::pe::Pe,
-    t: &relift_objfile::pe::Tls,
+    tls: Option<&relift_objfile::pe::Tls>,
     mappings: &mut [Mapping],
 ) -> Result<ThreadBlock, String> {
+    let Some(t) = tls else {
+        let mut block = vec![0u8; SLOTS as usize + 16];
+        block[TEB_TLS as usize..][..8].copy_from_slice(&u64::from(SLOTS).to_le_bytes());
+        return Ok((block, vec![TEB_SELF, TEB_TLS], vec![]));
+    };
     let align = match (t.characteristics >> 20) & 15 {
         0 => 16,
         n => 1usize << (n - 1),
@@ -150,7 +250,7 @@ fn thread_block(
         .end
         .checked_sub(t.start)
         .ok_or("invalid PE TLS template")?;
-    let data = (SLOTS as usize + 8).next_multiple_of(align);
+    let data = (SLOTS as usize + 16).next_multiple_of(align);
     let total = (size as usize)
         .checked_add(t.zero_fill as usize)
         .and_then(|n| n.checked_add(data))

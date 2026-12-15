@@ -1,0 +1,168 @@
+/* An owned no-CRT DLL that leans on the host services relift provides:
+ * the CRT heap, string and init/exit helpers, kernel32 locks, one-time init,
+ * last-error and errno slots, module lookup and clocks. */
+typedef unsigned long long word;
+typedef void (*pv)(void);
+typedef int (*pi)(void);
+__declspec(dllimport) void *malloc(word);
+__declspec(dllimport) void *calloc(word, word);
+__declspec(dllimport) void *realloc(void *, word);
+__declspec(dllimport) void free(void *);
+__declspec(dllimport) void *memcpy(void *, const void *, word);
+__declspec(dllimport) void *memmove(void *, const void *, word);
+__declspec(dllimport) void *memset(void *, int, word);
+__declspec(dllimport) int memcmp(const void *, const void *, word);
+__declspec(dllimport) const void *memchr(const void *, int, word);
+__declspec(dllimport) const char *strchr(const char *, int);
+__declspec(dllimport) int strncmp(const char *, const char *, word);
+__declspec(dllimport) word strlen(const char *);
+__declspec(dllimport) int *_errno(void);
+__declspec(dllimport) void _initterm(pv *, pv *);
+__declspec(dllimport) int _initterm_e(pi *, pi *);
+__declspec(dllimport) int _initialize_onexit_table(void *);
+__declspec(dllimport) int _register_onexit_function(void *, pi);
+__declspec(dllimport) int _execute_onexit_table(void *);
+__declspec(dllimport) void *GetProcessHeap(void);
+__declspec(dllimport) void *HeapAlloc(void *, unsigned, word);
+__declspec(dllimport) int HeapFree(void *, unsigned, void *);
+__declspec(dllimport) unsigned GetLastError(void);
+__declspec(dllimport) void SetLastError(unsigned);
+__declspec(dllimport) unsigned GetCurrentThreadId(void);
+__declspec(dllimport) int InitializeCriticalSectionAndSpinCount(void *, unsigned);
+__declspec(dllimport) void EnterCriticalSection(void *);
+__declspec(dllimport) void LeaveCriticalSection(void *);
+__declspec(dllimport) void DeleteCriticalSection(void *);
+__declspec(dllimport) void AcquireSRWLockExclusive(void *);
+__declspec(dllimport) void ReleaseSRWLockExclusive(void *);
+__declspec(dllimport) void AcquireSRWLockShared(void *);
+__declspec(dllimport) void ReleaseSRWLockShared(void *);
+__declspec(dllimport) unsigned char TryAcquireSRWLockExclusive(void *);
+__declspec(dllimport) int InitOnceBeginInitialize(void *, unsigned, int *, void **);
+__declspec(dllimport) int InitOnceComplete(void *, unsigned, void *);
+__declspec(dllimport) int QueryPerformanceCounter(long long *);
+__declspec(dllimport) int QueryPerformanceFrequency(long long *);
+__declspec(dllimport) void *GetModuleHandleW(const unsigned short *);
+__declspec(dllimport) void *GetProcAddress(void *, const char *);
+__declspec(dllimport) int IsProcessorFeaturePresent(unsigned);
+__declspec(dllimport) int DisableThreadLibraryCalls(void *);
+__declspec(dllimport) float ceilf(float);
+__declspec(dllimport) void abort(void);
+__declspec(dllimport) word lock_peer(word);
+
+static word inits, exits;
+static void ctor_a(void) { inits = inits * 10 + 1; }
+static void ctor_b(void) { inits = inits * 10 + 2; }
+static int ctor_e(void) { inits = inits * 10 + 3; return 0; }
+static int bye_a(void) { exits = exits * 10 + 1; return 0; }
+static int bye_b(void) { exits = exits * 10 + 2; return 0; }
+static pv ctors[] = {0, ctor_a, 0, ctor_b};
+static pi ectors[] = {ctor_e, 0};
+static void *table[3];
+static char cs[40];
+static void *srw;
+static void *once;
+static word shared;
+
+int start(void *module, unsigned reason, void *reserved)
+{
+    if (reason == 1) {
+        _initterm(ctors, ctors + 4);
+        if (_initterm_e(ectors, ectors + 2) || _initialize_onexit_table(table))
+            return 0;
+        _register_onexit_function(table, bye_a);
+        _register_onexit_function(table, bye_b);
+        InitializeCriticalSectionAndSpinCount(cs, 4000);
+        DisableThreadLibraryCalls(module);
+    }
+    return 1;
+}
+
+__declspec(dllexport) word heap(word n)
+{
+    unsigned char *a = malloc(n), *b = calloc(n, 2);
+    if (!a || !b)
+        return 1;
+    for (word i = 0; i < 2 * n; ++i)
+        if (b[i])
+            return 2;
+    memset(a, 0x5a, n);
+    memcpy(b, a, n);
+    memmove(b + 1, b, n);
+    if (memcmp(a, b + 1, n) || memchr(b, 0x5a, 2 * n) != b || b[n + 1] != 0)
+        return 3;
+    a = realloc(a, 4 * n);
+    if (!a || a[n - 1] != 0x5a)
+        return 4;
+    free(b);
+    void *c = malloc(n);
+    void *h = HeapAlloc(GetProcessHeap(), 8, 64);
+    if (!h || ((unsigned char *)h)[63] || !HeapFree(GetProcessHeap(), 0, h))
+        return 5;
+    free(a);
+    free(c);
+    free(0);
+    return 100 + (c == b);
+}
+
+__declspec(dllexport) word strings(word x)
+{
+    static const char s[] = "relift:lifted";
+    if (strlen(s) != 13 || strchr(s, ':') != s + 6 || strncmp(s, "relink", 4) || !strncmp(s, "relink", 5))
+        return 1;
+    if (ceilf(1.25f) != 2.0f)
+        return 2;
+    return x + 1;
+}
+
+__declspec(dllexport) word state(word code)
+{
+    if (code) {
+        SetLastError((unsigned)code);
+        *_errno() = (int)code + 1;
+    }
+    return GetLastError() * 1000 + *_errno();
+}
+
+__declspec(dllexport) word locks(word x)
+{
+    EnterCriticalSection(cs);
+    EnterCriticalSection(cs);
+    shared += x;
+    LeaveCriticalSection(cs);
+    LeaveCriticalSection(cs);
+    AcquireSRWLockShared(&srw);
+    word got = shared;
+    ReleaseSRWLockShared(&srw);
+    AcquireSRWLockExclusive(&srw);
+    if (TryAcquireSRWLockExclusive(&srw))
+        return 1;
+    ReleaseSRWLockExclusive(&srw);
+    int pending = 0;
+    void *ctx = 0;
+    if (!InitOnceBeginInitialize(&once, 0, &pending, &ctx))
+        return 2;
+    if (pending)
+        InitOnceComplete(&once, 0, (void *)(word)0x7770);
+    else if ((word)ctx != 0x7770)
+        return 3;
+    return got + lock_peer(x) * 0;
+}
+
+__declspec(dllexport) word module(word x)
+{
+    void *self = GetModuleHandleW(0);
+    word (*fn)(word) = (word (*)(word))GetProcAddress(self, "strings");
+    if (!self || !fn || GetProcAddress(self, "nothing") || GetLastError() != 127)
+        return 1;
+    long long f = 0, a = 0, b = 0;
+    if (!QueryPerformanceFrequency(&f) || !QueryPerformanceCounter(&a) || !QueryPerformanceCounter(&b) || f <= 0 || b < a)
+        return 2;
+    if (!IsProcessorFeaturePresent(10))
+        return 3;
+    return fn(x) + inits * 0 + GetCurrentThreadId() * 0;
+}
+
+__declspec(dllexport) word counters(void) { return inits * 1000 + exits; }
+__declspec(dllexport) word finish(void) { _execute_onexit_table(table); DeleteCriticalSection(cs); return exits; }
+__declspec(dllexport) word fail(void) { abort(); return 9; }
+int _fltused;
