@@ -104,7 +104,8 @@ typedef struct rlfl_copy {
 } rlfl_copy;
 
 /** @brief How the fragment programs reach the EFB, which they blend themselves (rlfl_set_pe). Each mode uses two
- *  R32_UINT images, colour then depth, at descriptor bindings 9 and 10. */
+ *  R32_UINT images, colour then depth, at descriptor bindings 9 and 10. Binding 11 is a writable PE feedback
+ *  storage buffer of 16 uint32_t words, starting with the four inclusive bounds. */
 typedef enum rlfl_pe {
     /** @brief Colour attachments 0 and 1, read as input attachments 0 and 1 in rasterization order. */
     RLFL_PE_FETCH = 1,
@@ -123,6 +124,8 @@ typedef struct rlfl_sink {
     void (*finish)(void *user);
     /** @brief PE_TOKEN: latch the value on every write. interrupt is 0 for BP 0x47 and 1 for BP 0x48. */
     void (*token)(void *user, uint16_t value, uint32_t interrupt);
+    /** @brief BP 55/56: ordered PE bounding box seeds, after the BP mask. */
+    void (*feedback)(void *user, uint32_t reg, uint32_t value);
 } rlfl_sink;
 
 /** @brief Chooses the EFB access of the fragment programs made from now on (rlfl_pe); 0, or -1 for an unknown one. */

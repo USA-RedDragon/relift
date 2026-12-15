@@ -6,6 +6,7 @@
 //!   matrices, lights, colours, the projection and the TEV registers are
 //!   data there, never part of the key.
 //! - binding 1 + n: texture map n, a combined image and sampler.
+//! - bindings 9 and 10: the EFB; binding 11: the writable PE feedback words.
 //! - vertex inputs: [`VERTEX_FLOATS`] floats a vertex, at the locations
 //!   [`LOC_POS`] and on (the caller unpacks the guest's formats).
 //!
@@ -722,6 +723,7 @@ struct Efb {
     /// Fetch: the colour attachment outputs, locations 0 and 1.
     out: [u32; 2],
     img_ty: u32,
+    feedback: u32,
 }
 
 /// SPIR-V numbers the EFB access needs.
@@ -782,12 +784,50 @@ impl Efb {
             }
             img[k] = v;
         }
+        let arr = g.m.t_runtime_array(u);
+        let block = g.m.t_struct_unique(&[arr]);
+        g.m.deco(block, DECO_BLOCK, &[]);
+        g.m.member_deco(block, 0, DECO_OFFSET, &[0]);
+        let feedback = g.var(STORAGE_BUFFER, block);
+        g.m.deco(feedback, DECO_SET, &[0]);
+        g.m.deco(feedback, DECO_BINDING, &[EFB_BINDING + 2]);
         Efb {
             pe,
+            feedback,
             img,
             out,
             img_ty,
         }
+    }
+
+    /// Device-scope relaxed reduction. BP updates fence the whole block outside the render pass.
+    fn reduce(&self, g: &mut G, op: u16, index: u32, value: u32) -> u32 {
+        let zero = g.cu(0);
+        let device = g.cu(1);
+        let ptr = g.e(op::ACCESS_CHAIN, g.p_u, &[self.feedback, zero, index]);
+        g.e(op, g.u, &[ptr, device, zero, value])
+    }
+
+    /// Dolphin SW Tev.cpp:674-677: survivors cover the inclusive bounds of their 2x2 group.
+    fn bounds(&self, g: &mut G, alive: u32, x: u32, y: u32) {
+        let update = g.m.id();
+        let done = g.m.id();
+        g.m.emit_void(op::SELECTION_MERGE, &[done, 0]);
+        g.m.emit_void(op::BRANCH_CONDITIONAL, &[alive, update, done]);
+        g.m.emit_void(op::LABEL, &[update]);
+        let even = g.cu(!1);
+        let one = g.cu(1);
+        for (axis, coord) in [(0, x), (2, y)] {
+            let coord = g.e(op::BITCAST, g.u, &[coord]);
+            let lo = g.e(op::BITWISE_AND, g.u, &[coord, even]);
+            let hi = g.e(op::BITWISE_OR, g.u, &[coord, one]);
+            let left = g.cu(axis);
+            let right = g.cu(axis + 1);
+            self.reduce(g, op::ATOMIC_U_MIN, left, lo);
+            self.reduce(g, op::ATOMIC_U_MAX, right, hi);
+        }
+        g.m.emit_void(op::BRANCH, &[done]);
+        g.m.emit_void(op::LABEL, &[done]);
     }
 
     fn coord(&self, g: &mut G, x: u32, y: u32) -> u32 {
@@ -1115,6 +1155,10 @@ fn pixel_engine(g: &mut G, efb: &Efb, src: Lanes, z: u32, alpha_ok: u32, x: u32,
     if efb.pe == Pe::Interlock {
         g.m.emit_void(OP_END_INTERLOCK, &[]);
     }
+    let bbox = ri(g, 0x55);
+    let tracking = bit(g, bbox, 24);
+    let covered = land(g, tracking, alive);
+    efb.bounds(g, covered, x, y);
 }
 
 /// Mixes the fog colour into `o` (the colour as floats 0..1). The depth

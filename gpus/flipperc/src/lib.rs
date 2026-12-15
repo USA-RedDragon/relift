@@ -113,6 +113,7 @@ pub struct RlflSink {
     pub copy: Option<unsafe extern "C" fn(*mut c_void, *const RlflCopy)>,
     pub finish: Option<unsafe extern "C" fn(*mut c_void)>,
     pub token: Option<unsafe extern "C" fn(*mut c_void, u16, u32)>,
+    pub feedback: Option<unsafe extern "C" fn(*mut c_void, u32, u32)>,
 }
 
 /// `rlfl`: the front end, main memory and the sink.
@@ -284,6 +285,7 @@ pub unsafe extern "C" fn rlfl_new(
             copy: None,
             finish: None,
             token: None,
+            feedback: None,
         }
     } else {
         // SAFETY: the caller passes a valid sink.
@@ -424,6 +426,12 @@ pub unsafe extern "C" fn rlfl_write(g: *mut Rlfl, bytes: *const u8, n: usize) ->
                 if let Some(f) = sink.token {
                     // SAFETY: the sink's function takes its user and the token by value.
                     unsafe { f(sink.user, value, u32::from(interrupt)) };
+                }
+            }
+            Event::Feedback(reg, value) => {
+                if let Some(f) = sink.feedback {
+                    // SAFETY: the sink accepts its user pointer and the two scalar register arguments.
+                    unsafe { f(sink.user, u32::from(reg), value) };
                 }
             }
             Event::Finish => {

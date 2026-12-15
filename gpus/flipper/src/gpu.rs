@@ -126,6 +126,8 @@ pub enum Event<'a> {
     Token { value: u16, interrupt: bool },
     /// PE_DONE: the stream reached a finish.
     Finish,
+    /// A PE feedback register write (BP address and post-mask value).
+    Feedback(u8, u32),
 }
 
 /// Why a write did not go as sent: the stream could not be decoded (the
@@ -397,6 +399,12 @@ impl Gpu {
                     value: s.bp[usize::from(*reg)] as u16,
                     interrupt: *reg == 0x48,
                 }),
+                Command::Bp {
+                    reg: reg @ 0x55..=0x56,
+                    ..
+                } => {
+                    sink(Event::Feedback(*reg, s.bp[usize::from(*reg)]));
+                }
                 Command::Bp { reg: 0x52, .. } => {
                     let value = s.bp[0x52];
                     if value >> 14 & 1 != 0 {

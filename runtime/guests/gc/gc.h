@@ -198,6 +198,9 @@ typedef void rl_gc_gx_fn(void *user, const uint8_t *bytes, size_t n);
 void rl_gc_set_gx(rl_gc *m, rl_gc_gx_fn *fn, void *user);
 /** @brief Latches the token (BP 0x47/0x48); only 0x48 requests the interrupt on PI bit 9. */
 void rl_gc_pe_token(rl_gc *m, uint16_t value, bool interrupt);
+/** @brief Read-only PE halfwords, by byte offset in the PE register block. */
+typedef uint16_t rl_gc_pe_feedback_fn(void *user, uint32_t offset);
+void rl_gc_set_pe_feedback(rl_gc *m, rl_gc_pe_feedback_fn *fn, void *user);
 /** @brief PE_DONE requests the finish interrupt on PI bit 10 while its enable is set. */
 void rl_gc_pe_finish(rl_gc *m);
 

@@ -546,6 +546,7 @@ fn lesson8s_frame_drives_the_gpu_to_a_draw_two_copies_and_a_finish() {
             )),
             Event::Token { value, interrupt } => log.push(format!("token {value} {interrupt}")),
             Event::Finish => log.push("finish".into()),
+            Event::Feedback(..) => {}
         })
         .expect("the stream decodes and its draw is drawn");
     }
@@ -880,6 +881,18 @@ fn efb_rgba(w: u32, fmt: u32) -> [u8; 4] {
 /// triangle `tri` over an EFB whose colour and depth words there are
 /// `efb`. Returns the colour and depth words after it.
 fn run_pe(c: &Config, regs: &[u32], tri: u32, x: i32, y: i32, efb: [u32; 2]) -> (u32, u32) {
+    run_feedback(c, regs, tri, x, y, efb, &mut [0; 16])
+}
+
+fn run_feedback(
+    c: &Config,
+    regs: &[u32],
+    tri: u32,
+    x: i32,
+    y: i32,
+    efb: [u32; 2],
+    feedback: &mut [u32; 16],
+) -> (u32, u32) {
     use relift_gpu_spvi::{Env, Image, Memory, Module, Run, io_key};
     let words = shader::fragment(c, shader::Pe::Interlock).expect("a fragment program");
     let m = Module::parse(&words);
@@ -894,6 +907,10 @@ fn run_pe(c: &Config, regs: &[u32], tri: u32, x: i32, y: i32, efb: [u32; 2]) -> 
     };
     let rb: Vec<u8> = regs.iter().flat_map(|w| w.to_le_bytes()).collect();
     let regs_at = place(rb, &mut regions);
+    let fb = place(
+        feedback.iter().flat_map(|w| w.to_le_bytes()).collect(),
+        &mut regions,
+    );
     io.insert(
         io_key(1, 0, false),
         place(tri.to_le_bytes().to_vec(), &mut regions),
@@ -929,7 +946,7 @@ fn run_pe(c: &Config, regs: &[u32], tri: u32, x: i32, y: i32, efb: [u32; 2]) -> 
         denorm: relift_gpu_spvi::Denorm::Preserve,
         canonical_nan: false,
         mul_zero_positive: false,
-        uniforms: [((0, 0), regs_at)].into_iter().collect(),
+        uniforms: [((0, 0), regs_at), ((0, 11), fb)].into_iter().collect(),
         arrays: Default::default(),
         images,
         log_stores: false,
@@ -942,11 +959,37 @@ fn run_pe(c: &Config, regs: &[u32], tri: u32, x: i32, y: i32, efb: [u32; 2]) -> 
     };
     let mut run = Run::new(&m, &env, Memory { regions });
     run.main();
+    for (k, v) in feedback.iter_mut().enumerate() {
+        *v = run.mem.read(fb + 4 * k as u64, 4) as u32;
+    }
     let o = u64::from((y as u32 * w + x as u32) * 4);
     (
         run.mem.read(img_at[0] + o, 4) as u32,
         run.mem.read(img_at[1] + o, 4) as u32,
     )
+}
+
+#[test]
+fn bbox_tracks_only_survivors_in_inclusive_quads_without_colour_writes() {
+    let (mut st, _) = screen(false);
+    st.bp[0x41] = 0;
+    st.bp[0x55] = 1 << 24;
+    let mut fb = [0; 16];
+    fb[..4].copy_from_slice(&[1023, 0, 1023, 0]);
+    let raw: Vec<f32> = [[-0.9, -0.9, -0.5], [0.9, -0.9, -0.5], [-0.9, 0.9, -0.5]]
+        .into_iter()
+        .flat_map(|p| raw_vertex(p, [255; 4]))
+        .collect();
+    for (x, y, z, alpha) in [(13, 26, 0, 7), (18, 21, 0, 7), (1, 1, 1, 7), (29, 31, 0, 0)] {
+        st.bp[0x40] = z;
+        st.bp[0xF3] = alpha << 16 | alpha << 19;
+        let c = Config::of(&st, 0).unwrap();
+        let set = setup::setup(&st, &c, Primitive::Triangles, &raw).unwrap();
+        let mut regs = st.regs_words();
+        regs.extend_from_slice(&set.records);
+        run_feedback(&c, &regs, 0, x, y, [0; 2], &mut fb);
+    }
+    assert_eq!(&fb[..4], &[12, 19, 20, 27]);
 }
 
 #[test]

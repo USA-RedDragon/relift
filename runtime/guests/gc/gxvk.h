@@ -84,6 +84,8 @@ bool rl_gxvk_read_efb(rl_gxvk *g, uint32_t x, uint32_t y, uint32_t w, uint32_t h
 #define RL_GXVK_FEEDBACK_WORDS 16u
 void rl_gxvk_feedback_write(rl_gxvk *g, uint32_t first, const uint32_t *words, uint32_t count);
 uint32_t rl_gxvk_feedback_read(rl_gxvk *g, uint32_t index);
+/** @brief The machine's PE feedback read callback (user is the rl_gxvk). */
+uint16_t rl_gxvk_pe_read(void *user, uint32_t offset);
 
 /** @brief How the fragment programs reach the EFB (rlfl_pe), chosen when the device was made; the front end makes its
  *  programs for it (rlfl_set_pe). */

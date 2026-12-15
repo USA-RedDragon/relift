@@ -53,6 +53,8 @@ struct rl_gc {
     void *gx_user;
     rl_gc_efb_fn *efb_fn;
     void *efb_user;
+    rl_gc_pe_feedback_fn *pe_feedback;
+    void *pe_user;
     /** @brief Pending interrupts in the positions of PE_CTRL's write-only acknowledgements. */
     uint8_t pe_status;
     /** @brief The write gather pipe's buffer while the CPU's FIFO is not the GPU's (a display list being built). */
