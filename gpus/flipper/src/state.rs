@@ -169,7 +169,7 @@ impl State {
                 let bytes = mem(*addr, *size as usize);
                 dec.walk_list(&bytes, |dec, c| self.apply(&c, dec, mem, on_event))?;
             }
-            Command::Draw { .. } => on_event(self, cmd),
+            Command::Draw { .. } | Command::Metrics => on_event(self, cmd),
             Command::Nop | Command::InvalidateVertexCache => {}
         }
         Ok(())

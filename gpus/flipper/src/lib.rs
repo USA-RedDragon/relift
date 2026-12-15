@@ -42,7 +42,7 @@ pub const CP_VAT_C: u8 = 0x90;
 /// The primitive of a draw (opcode bits 7 to 3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Primitive {
-    /// 0x80: quads, four vertices each.
+    /// 0x80 and 0x88: quads, four vertices each.
     Quads,
     /// 0x90: separate triangles.
     Triangles,
@@ -61,7 +61,7 @@ pub enum Primitive {
 impl Primitive {
     fn of(op: u8) -> Option<Primitive> {
         Some(match op & 0xF8 {
-            0x80 => Primitive::Quads,
+            0x80 | 0x88 => Primitive::Quads,
             0x90 => Primitive::Triangles,
             0x98 => Primitive::TriangleStrip,
             0xA0 => Primitive::TriangleFan,
@@ -112,6 +112,8 @@ pub enum Command {
         /// Its size in bytes.
         size: u32,
     },
+    /// 0x44: a metrics command. No counter reset is implied.
+    Metrics,
     /// 0x48: the vertex cache is invalidated.
     InvalidateVertexCache,
     /// 0x61: a BP (blitting processor: rasterizer, texture units, TEV,
@@ -363,6 +365,7 @@ impl Decoder {
                 },
                 9,
             )),
+            0x44 => Some((Command::Metrics, 1)),
             0x48 => Some((Command::InvalidateVertexCache, 1)),
             0x61 if need(5) => {
                 let v = be32(&b[1..]);
