@@ -22,6 +22,8 @@ layout(set = 0, binding = 10, r32ui) uniform uimage2D efb_z;
 void main()
 {
     uvec2 w = words();
+    if (regs.w[0x1201] != 0u)
+        w.x = (w.x + imageLoad(efb_c, ivec2(gl_FragCoord.xy)).x) >> 1;
     imageStore(efb_c, ivec2(gl_FragCoord.xy), uvec4(w.x));
     imageStore(efb_z, ivec2(gl_FragCoord.xy), uvec4(w.y));
 }

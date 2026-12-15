@@ -25,6 +25,8 @@ layout(location = 1) out uint oz;
 void main()
 {
     uvec2 w = words();
-    oc = w.x | (subpassLoad(efb_c).x & 0u);
+    oc = w.x;
+    if (regs.w[0x1201] != 0u)
+        oc = (oc + subpassLoad(efb_c).x) >> 1;
     oz = w.y | (subpassLoad(efb_z).x & 0u);
 }

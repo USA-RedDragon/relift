@@ -305,6 +305,74 @@ TEST(gxvk_draws_a_textured_quad_the_right_way_up)
     rl_gxvk_destroy(g);
 }
 
+/** @brief One visible triangle per pixel, then a different red blended over the previous triangle. The right
+ * half of the EFB gets the same triangles in two explicit draws. */
+static void large_draw(uint32_t count, uint32_t words, uint32_t expected_draws)
+{
+    rl_gxvk *g = up();
+    if (!g)
+        return;
+    static scene s;
+    scene_init(&s, &FULL);
+    uint32_t *regs = calloc(REGS_WORDS + count * words, sizeof *regs);
+    float *v = calloc(count * 3 * RLFL_VERTEX_FLOATS, sizeof *v);
+    CHECK(regs && v);
+    memcpy(regs, s.regs, sizeof s.regs);
+    regs[0x1201] = words;
+    for (uint32_t t = 0; t < count; t++) {
+        /* Visit distinct tiles before returning to one, so ordered mode need not barrier per pixel. */
+        uint32_t pixel = expected_draws > 1 && t == count - 1 ? t - 1 : t;
+        float x = (float)(pixel % 40 * 8 + pixel / (40 * 64) % 8);
+        float y = (float)(pixel / 40 % 64 * 8 + pixel / (40 * 64 * 8));
+        regs[REGS_WORDS + t * words] = t == count - 1 ? 192 : 64;
+        for (uint32_t i = 0; i < 3; i++) {
+            float *p = v + (3 * t + i) * RLFL_VERTEX_FLOATS;
+            vert(p, (x + (i == 1 ? 1.25f : 0)) / 320 - 1, 1 - (y + (i == 2 ? 1.25f : 0)) / 264, 0.5f, 0, 0,
+                 FULL.rgba);
+            p[30] = (float)t;
+        }
+    }
+    s.d.vertices = v;
+    s.d.vertex_count = count * 3;
+    s.d.regs = regs;
+    s.d.regs_words = REGS_WORDS + count * words;
+    rl_gxvk_draw(g, &s.d);
+    rl_gxvk_stats st;
+    rl_gxvk_get_stats(g, &st);
+    CHECK_EQ(st.dropped, 0);
+    CHECK_EQ(st.draws, expected_draws);
+    s.d.vp_x = 320;
+    s.d.vertex_count -= 3;
+    s.d.regs_words -= words;
+    rl_gxvk_draw(g, &s.d);
+    float *last = v + (count - 1) * 3 * RLFL_VERTEX_FLOATS;
+    for (uint32_t i = 0; i < 3; i++)
+        last[i * RLFL_VERTEX_FLOATS + 30] = 0;
+    s.d.vertices = last;
+    s.d.vertex_count = 3;
+    regs[REGS_WORDS] = 192;
+    s.d.regs_words = REGS_WORDS + words;
+    rl_gxvk_draw(g, &s.d);
+    uint32_t p = count - expected_draws;
+    uint32_t x = p % 40 * 8 + p / (40 * 64) % 8, y = p / 40 % 64 * 8 + p / (40 * 64 * 8);
+    CHECK_EQ(px(g, x, y), px(g, x + 320, y));
+    CHECK_EQ(px(g, x, y), expected_draws == 1 ? 0x600000FFu : 0x700000FFu);
+    CHECK_EQ(px(g, 0, 0), 0x200000FFu);
+    rl_gxvk_get_stats(g, &st);
+    CHECK_EQ(st.dropped, 0);
+    free(regs);
+    free(v);
+    rl_gxvk_destroy(g);
+}
+
+TEST(gxvk_splits_at_vertex_and_register_limits)
+{
+    large_draw(21845, 22, 1);
+    large_draw(21846, 22, 2);
+    /* Two colour channels and eight texgens: 106 words per triangle. */
+    large_draw(((8u << 20) / 4 - REGS_WORDS) / 106 + 1, 106, 2);
+}
+
 TEST(gxvk_feeds_the_register_buffer_and_vertex_colour_to_the_programs)
 {
     rl_gxvk *g = up();
