@@ -15,6 +15,7 @@ pub mod check;
 pub mod conflicts;
 pub(crate) mod data;
 pub mod hooks;
+pub mod preview;
 pub mod rom;
 pub mod stage;
 pub mod user;

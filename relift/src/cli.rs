@@ -338,6 +338,18 @@ impl Command {
 /// A `relift mods` check.
 #[derive(Subcommand, Debug)]
 pub enum ModsAction {
+    /// Validate user mods against a source or the project import; print JSON.
+    Preview {
+        /// Source platform (gb, gba or switch).
+        #[arg(long)]
+        guest: String,
+        /// A cartridge or NUP before import. Defaults to this project's import.
+        #[arg(long)]
+        source: Option<PathBuf>,
+        /// Ordered files and folders, as for `build --mods`.
+        #[arg(long, value_delimiter = ',', required = true)]
+        mods: Vec<PathBuf>,
+    },
     /// List the project's bundled mods and the settings they expose.
     List {
         /// Emit the source hashes, load constraints and complete setting schema.

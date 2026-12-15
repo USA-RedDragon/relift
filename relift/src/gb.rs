@@ -297,7 +297,7 @@ pub fn build(
     let cross = target
         .map(|t| cross::Build::prepare(settings, t, &name, 0))
         .transpose()?;
-    let (rom, hack, mods_section) = crate::mods::rom::patched(p.rom, mods, false, ui)?;
+    let (rom, hack, mods_section) = crate::mods::rom::patched(p.rom, mods, false, ui, false)?;
     let out = match &cross {
         Some(c) => host_out.with_file_name(c.name()),
         None => host_out,

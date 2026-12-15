@@ -160,7 +160,7 @@ pub fn build(
     ui: &mut Ui,
 ) -> Result<Built, BoxError> {
     let (rom, project_title, rom_path) = project_rom()?;
-    let (rom, hack, mods_section) = crate::mods::rom::patched(rom, mods, true, ui)?;
+    let (rom, hack, mods_section) = crate::mods::rom::patched(rom, mods, true, ui, false)?;
     let (name, host_out) = crate::build::project_out(settings)?;
     let cross = target
         .map(|t| cross::Build::prepare(settings, t, &name, 0))
