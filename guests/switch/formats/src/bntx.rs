@@ -1,11 +1,11 @@
-//! BNTX texture archives of the Switch 2 (platform "Ounc"): each texture's
-//! name, format, size and where its level 0 lies, read and written in the
-//! Switch 2's block-linear layout. Formats: ASTC 4x4 (RGBA) and BC4 (one
-//! channel), the ones a game's UI pictures use.
+//! BNTX texture archives of the Switch 2 (platform "Ounc") and the Switch
+//! ("NX  "): each texture's name, format, size and where its level 0 lies,
+//! read and written in the console's block-linear layout. Formats: ASTC 4x4
+//! (RGBA), BC4 (one channel) and BC5 (two), the ones a game's UI pictures use.
 //!
 //! A texture's blocks lie in GOBs of 64 bytes by 8 block rows, stacked
 //! `block_gobs` high; inside a GOB the Switch 2 swaps offset bits 5 and 6 of
-//! the Tegra X1's order.
+//! the Tegra X1's order, which the Switch keeps.
 
 use crate::error::{Error, Result};
 use crate::texenc;
@@ -14,6 +14,8 @@ use crate::texenc;
 pub const FORMAT_ASTC_4X4: u32 = 0x2D;
 /// BC4 (format high byte).
 pub const FORMAT_BC4: u32 = 0x1D;
+/// BC5 (format high byte): two BC4 blocks, the first channel and the second.
+pub const FORMAT_BC5: u32 = 0x1E;
 
 /// A texture of the archive.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,6 +32,8 @@ pub struct Texture {
     pub block_gobs: u32,
     /// The offset of level 0 in the file.
     pub data: usize,
+    /// The archive is the Switch 2's (platform `Ounc`): its GOBs swap offset bits 5 and 6.
+    pub switch2: bool,
 }
 
 fn u16_at(b: &[u8], at: usize) -> Result<u16> {
@@ -59,6 +63,7 @@ pub fn textures(b: &[u8]) -> Result<Vec<Texture>> {
     if b.get(..4) != Some(b"BNTX") {
         return Err(Error::Format("bntx: no BNTX magic".into()));
     }
+    let switch2 = b.get(0x20..0x24) == Some(b"Ounc");
     let count = u32_at(b, 0x24)? as usize;
     let info = off_at(b, 0x28)?;
     let mut out = Vec::with_capacity(count);
@@ -85,6 +90,7 @@ pub fn textures(b: &[u8]) -> Result<Vec<Texture>> {
             height: u32_at(b, p + 0x28)?,
             block_gobs: 1 << bh,
             data: off_at(b, off_at(b, p + 0x70)?)?,
+            switch2,
         });
     }
     Ok(out)
@@ -101,6 +107,7 @@ impl Texture {
         match self.format >> 8 {
             FORMAT_ASTC_4X4 => Some(16),
             FORMAT_BC4 => Some(8),
+            FORMAT_BC5 => Some(16),
             _ => None,
         }
     }
@@ -116,14 +123,17 @@ impl Texture {
         let pitch = (bw as usize * bpe).div_ceil(64);
         let (x, y, g) = (bx as usize * bpe, by as usize, self.block_gobs as usize);
         let a = (y / (8 * g)) * 512 * g * pitch + (x / 64) * 512 * g + (y % (8 * g) / 8) * 512;
-        self.data
-            + a
-            + ((x & 63) >> 5 << 8
+        let inside = if self.switch2 {
+            (x & 63) >> 5 << 8
                 | (y & 7) >> 2 << 7
                 | (x & 31) >> 4 << 6
                 | (y >> 1 & 1) << 5
                 | (y & 1) << 4
-                | (x & 15))
+                | (x & 15)
+        } else {
+            (x & 63) >> 5 << 8 | (y & 7) >> 1 << 6 | (x & 31) >> 4 << 5 | (y & 1) << 4 | (x & 15)
+        };
+        self.data + a + inside
     }
 
     /// A BC4 texture's pixels (one byte each, row-major), from the file `b`.
@@ -160,9 +170,46 @@ impl Texture {
         Ok(out)
     }
 
+    /// A BC5 texture's pixels (two bytes each, the first channel then the second, row-major), from the file `b`.
+    ///
+    /// # Errors
+    ///
+    /// The texture is not BC5 or lies outside `b`.
+    pub fn decode_bc5(&self, b: &[u8]) -> Result<Vec<u8>> {
+        if self.format >> 8 != FORMAT_BC5 {
+            return Err(Error::Unsupported(format!(
+                "bntx: {} is not BC5",
+                self.name
+            )));
+        }
+        let (w, h) = (self.width as usize, self.height as usize);
+        let (bw, bh) = self.blocks();
+        let mut out = vec![0u8; w * h * 2];
+        for by in 0..bh {
+            for bx in 0..bw {
+                let at = self.block_offset(bx, by);
+                for c in 0..2 {
+                    let blk: [u8; 8] = b
+                        .get(at + 8 * c..at + 8 * c + 8)
+                        .and_then(|s| s.try_into().ok())
+                        .ok_or_else(|| {
+                            Error::Format(format!("bntx: {} past the end", self.name))
+                        })?;
+                    for (i, &v) in texenc::bc4_decode(&blk).iter().enumerate() {
+                        let (x, y) = (bx as usize * 4 + i % 4, by as usize * 4 + i / 4);
+                        if x < w && y < h {
+                            out[(y * w + x) * 2 + c] = v;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// The file's bytes for an image of the texture's size (RGBA, 4 bytes a pixel, row-major), encoded in the
     /// texture's format, as (offset, bytes) runs: only the blocks inside `region` (pixels x0, y0, x1, y1; all of
-    /// the texture when None). A BC4 texture takes the image's first channel.
+    /// the texture when None). A BC4 texture takes the image's first channel; a BC5 texture its first and its alpha.
     ///
     /// # Errors
     ///
@@ -191,7 +238,11 @@ impl Texture {
             for bx in (x0 / 4)..x1.div_ceil(4).min(bw) {
                 let texels: [[u8; 4]; 16] =
                     std::array::from_fn(|i| px(bx as usize * 4 + i % 4, by as usize * 4 + i / 4));
-                let bytes = if bpe == 16 {
+                let bytes = if self.format >> 8 == FORMAT_BC5 {
+                    let mut v = texenc::bc4_block(&texels.map(|p| p[0])).to_vec();
+                    v.extend_from_slice(&texenc::bc4_block(&texels.map(|p| p[3])));
+                    v
+                } else if bpe == 16 {
                     texenc::astc4x4_block(&texels).to_vec()
                 } else {
                     texenc::bc4_block(&texels.map(|p| p[0])).to_vec()
@@ -219,6 +270,7 @@ mod tests {
     pub(crate) fn one(format: u32, w: u32, h: u32, bh: u32, data_len: usize) -> Vec<u8> {
         let mut b = vec![0u8; 0x1000 + data_len];
         b[..4].copy_from_slice(b"BNTX");
+        b[0x20..0x24].copy_from_slice(b"Ounc");
         b[0x24..0x28].copy_from_slice(&1u32.to_le_bytes());
         b[0x28..0x30].copy_from_slice(&0x100u64.to_le_bytes());
         b[0x100..0x108].copy_from_slice(&0x200u64.to_le_bytes());
@@ -255,6 +307,56 @@ mod tests {
         // the Switch 2 order: x bit 4 (of bytes) at offset bit 6, y bit 1 at bit 5
         assert_eq!(t.block_offset(2, 0) - t.data, 0x40);
         assert_eq!(t.block_offset(0, 2) - t.data, 0x20);
+    }
+
+    #[test]
+    fn a_switch_1_archive_uses_the_tegra_x1_order() {
+        let mut b = one(0x1E01, 64, 64, 1, 0x4000);
+        b[0x20..0x24].copy_from_slice(b"NX  ");
+        let t = &textures(&b).expect("bntx")[0];
+        assert!(!t.switch2);
+        assert_eq!(t.block_offset(1, 0) - t.data, 0x20);
+        assert_eq!(t.block_offset(2, 0) - t.data, 0x100);
+        assert_eq!(t.block_offset(0, 1) - t.data, 0x10);
+        assert_eq!(t.block_offset(0, 2) - t.data, 0x40);
+        let mut seen = std::collections::BTreeSet::new();
+        for by in 0..16 {
+            for bx in 0..16 {
+                assert!(seen.insert(t.block_offset(bx, by)));
+            }
+        }
+    }
+
+    #[test]
+    fn an_encoded_bc5_image_reads_back_in_both_channels() {
+        let mut b = one(0x1E01, 52, 70, 1, 0x4000);
+        b[0x20..0x24].copy_from_slice(b"NX  ");
+        let t = textures(&b).expect("bntx")[0].clone();
+        let img: Vec<u8> = (0..52 * 70)
+            .flat_map(|i| {
+                let x = i % 52;
+                [
+                    if x < 26 { 0 } else { 255 },
+                    9,
+                    9,
+                    if x % 2 == 0 { 255 } else { 0 },
+                ]
+            })
+            .collect();
+        for (at, bytes) in t.encode(&img, None).expect("encode") {
+            b[at..at + bytes.len()].copy_from_slice(&bytes);
+        }
+        let back = t.decode_bc5(&b).expect("decode");
+        assert_eq!(back.len(), 52 * 70 * 2);
+        for i in 0..52 * 70 {
+            let x = i % 52;
+            assert_eq!(back[i * 2], if x < 26 { 0 } else { 255 }, "r at {x}");
+            assert_eq!(
+                back[i * 2 + 1],
+                if x % 2 == 0 { 255 } else { 0 },
+                "a at {x}"
+            );
+        }
     }
 
     #[test]

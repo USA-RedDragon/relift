@@ -25,7 +25,16 @@ pub const DIR: &str = "prompts";
 /// How a guest writes a file back after relift changed its content.
 pub trait Container {
     /// The file the game reads, holding `content`.
-    fn wrap(&self, content: &[u8]) -> Vec<u8>;
+    ///
+    /// # Errors
+    ///
+    /// The container cannot be written.
+    fn wrap(&self, content: &[u8]) -> Result<Vec<u8>, BoxError>;
+    /// The path the game's file system serves the wrapped file at, given the path the table names (a container
+    /// kept in a larger file serves a replacement of that file).
+    fn served(&self, path: &str) -> String {
+        path.to_string()
+    }
     /// Where `bytes` written at `at` of the content lie in [`Container::wrap`]'s output, as runs.
     fn runs(&self, at: usize, bytes: &[u8]) -> Vec<(usize, Vec<u8>)>;
 }
@@ -219,11 +228,19 @@ pub struct Made {
 pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Result<Made, BoxError> {
     let dir = out.join(DIR);
     std::fs::create_dir_all(&dir)?;
-    let label = table
-        .label_font
-        .as_deref()
-        .ok_or("[prompts]: label_font names no font for the drawn labels")?;
-    let letters = FontOutlines::read(&fs.open(label)?.0).map_err(|e| format!("{label}: {e}"))?;
+    let letters = match (&table.label_font, table.fonts.is_empty()) {
+        (Some(label), _) => {
+            FontOutlines::read(&fs.open(label)?.0).map_err(|e| format!("{label}: {e}"))?
+        }
+        (None, true) => FontOutlines {
+            units_per_em: 1000,
+            glyphs: Vec::new(),
+            cmap: Default::default(),
+        },
+        (None, false) => {
+            return Err("[prompts]: label_font names no font for the drawn labels".into());
+        }
+    };
     let bindings = Bindings::defaults(ports);
     let mut files = Vec::new();
     let mut grown = Vec::new();
@@ -241,7 +258,7 @@ pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Resul
             table.box_fit,
         )
         .map_err(|e| format!("{}: {e}", f.file))?;
-        let bytes = container.wrap(&font.font.bytes);
+        let bytes = container.wrap(&font.font.bytes)?;
         let name = format!("{}.bin", files.len());
         relift_cache::write_if_changed(&dir.join(&name), &bytes)?;
         grown.push((
@@ -265,7 +282,7 @@ pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Resul
         made.glyphs += font.added;
         advances.extend(font.advances);
         files.push(overlay::File {
-            path: f.file.clone(),
+            path: container.served(&f.file),
             made: name,
             size: bytes.len() as u64,
             seek: false,
@@ -519,13 +536,25 @@ pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Resul
                 });
             }
         }
-        let anchors = fs.loaded_starts(path, &content);
+        let plugged = container.served(path) != path;
+        if plugged {
+            for sl in &mut slots {
+                for v in &mut sl.variants {
+                    v.live.clear();
+                }
+            }
+        }
+        let anchors = if plugged {
+            Vec::new()
+        } else {
+            fs.loaded_starts(path, &content)
+        };
         let samples = samples_outside(&content, &anchors, &slots);
-        let bytes = container.wrap(&content);
+        let bytes = container.wrap(&content)?;
         let name = format!("{}.bin", files.len());
         relift_cache::write_if_changed(&dir.join(&name), &bytes)?;
         files.push(overlay::File {
-            path: path.to_string(),
+            path: container.served(path),
             made: name,
             size: bytes.len() as u64,
             seek: false,
@@ -599,11 +628,11 @@ pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Resul
         } else {
             Vec::new()
         };
-        let bytes = container.wrap(&content);
+        let bytes = container.wrap(&content)?;
         let name = format!("{}.bin", files.len());
         relift_cache::write_if_changed(&dir.join(&name), &bytes)?;
         files.push(overlay::File {
-            path: path.to_string(),
+            path: container.served(path),
             made: name,
             size: bytes.len() as u64,
             seek: true,
@@ -612,6 +641,14 @@ pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Resul
             slots,
         });
     }
+    let mut merged: Vec<overlay::File> = Vec::new();
+    for f in files {
+        match merged.iter_mut().find(|m| m.path == f.path) {
+            Some(m) => m.slots.extend(f.slots),
+            None => merged.push(f),
+        }
+    }
+    let mut files = merged;
     for (path, bytes) in fs.also(&grown)? {
         let name = format!("{}.bin", files.len());
         relift_cache::write_if_changed(&dir.join(&name), &bytes)?;
@@ -633,6 +670,28 @@ pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct NoFiles;
+
+    impl Files for NoFiles {
+        fn open(&self, path: &str) -> Result<(Vec<u8>, Box<dyn Container>), BoxError> {
+            Err(format!("{path}: no files here").into())
+        }
+        fn also(&self, _: &[(String, i64)]) -> Result<Vec<(String, Vec<u8>)>, BoxError> {
+            Ok(Vec::new())
+        }
+    }
+
+    #[test]
+    fn a_table_with_no_fonts_needs_no_label_font() {
+        let dir =
+            std::env::temp_dir().join(format!("relift-prompts-nolabel-{}", std::process::id()));
+        let table = Table::default();
+        let ports = relift_input::native_ports("switch").unwrap();
+        let made = make(&table, &ports, &NoFiles, &dir).unwrap();
+        assert_eq!(made.files, 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn recolor_blends_between_the_given_greys_and_keeps_alpha() {

@@ -621,6 +621,69 @@ static void mkdirs(const char *root, const char *rel)
     mkdir(path, 0777);
 }
 
+static void put_le(uint8_t *p, uint64_t v, int n)
+{
+    for (int i = 0; i < n; i++)
+        p[i] = (uint8_t)(v >> (8 * i));
+}
+
+static size_t splice_bytes(uint8_t *out, const char *own, const uint64_t (*pieces)[3], int n)
+{
+    size_t table = 24 + 24u * (size_t)n, at = table, own_at = 0;
+    uint64_t total = 0;
+    memcpy(out, "RLSPLICE", 8);
+    put_le(out + 8, 1, 4);
+    put_le(out + 12, (uint64_t)n, 4);
+    for (int i = 0; i < n; i++) {
+        uint8_t *r = out + 24 + 24u * (size_t)i;
+        put_le(r, pieces[i][0], 4);
+        put_le(r + 4, 0, 4);
+        put_le(r + 8, pieces[i][0] ? own_at : pieces[i][1], 8);
+        put_le(r + 16, pieces[i][2], 8);
+        if (pieces[i][0]) {
+            memcpy(out + at, own + own_at, pieces[i][2]);
+            at += pieces[i][2];
+            own_at += pieces[i][2];
+        }
+        total += pieces[i][2];
+    }
+    put_le(out + 16, total, 8);
+    return at;
+}
+
+TEST(romfs_splice_file_reads_as_pieces_of_the_file_below_and_own_bytes)
+{
+    env e = boot();
+    tc_obj st;
+    image im;
+    char base[512], mod[512];
+    const char *const bf[] = { "p/big.bin", "0123456789ABCDEF", "p/other", "o", NULL };
+    const uint64_t pieces[][3] = { { 0, 0, 4 }, { 1, 0, 2 }, { 0, 8, 4 }, { 1, 0, 3 }, { 0, 14, 2 } };
+    uint8_t sp[512];
+    size_t n;
+    rl_romfs_layer layers[2];
+    make_root(base, sizeof base);
+    make_root(mod, sizeof mod);
+    layer_tree(base, bf);
+    mkdirs(mod, "p");
+    n = splice_bytes(sp, "XYzzz", pieces, 5);
+    write_file(mod, "p/big.bin.rlsplice", sp, n);
+    layers[0] = (rl_romfs_layer) { "base", base, true };
+    layers[1] = (rl_romfs_layer) { "mod", mod, false };
+    rl_hos_fs_set_romfs_layers(layers, 2, NULL, NULL);
+    CHECK_EQ(open_cmd(&e, 200, NULL, 0, &st), 0);
+    CHECK(image_open(&im, &e, st));
+    CHECK(image_has(&im, "p/big.bin", "0123XY89ABzzzEF"));
+    CHECK(image_has(&im, "p/other", "o"));
+    CHECK_EQ(lookup_file(&im, "p/big.bin.rlsplice"), NONE);
+    image_close(&im);
+    tc_close(e.c, st.handle);
+    rl_hos_fs_set_romfs(NULL);
+    tree_remove(base);
+    tree_remove(mod);
+}
+
+
 static void put(const char *root, const char *rel, const char *text)
 {
     char dir[1024], *slash;
