@@ -24,7 +24,7 @@
 use crate::config::{Channel, Config, Unsupported};
 use crate::shader::LOC_OFFSETS;
 use crate::state::State;
-use crate::vertex::{BINORMAL, TANGENT};
+use crate::vertex::{BINORMAL, TANGENT, TEX_MATRICES};
 
 /// One transformed vertex.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -338,12 +338,14 @@ pub fn transform(st: &State, c: &Config, raw: &[f32]) -> Vert {
                 _ => [0.0; 3],
             }
             .map(|x| if x.is_nan() { 1.0 } else { x });
-            let (w, sh) = if t < 4 {
-                (0x1018, 6 + 6 * t as u32)
+            let matrix = if vcd & (2 << t) != 0 {
+                raw[TEX_MATRICES + t] as u16
+            } else if t < 4 {
+                (st.xf(0x1018) >> (6 + 6 * t) & 0x3F) as u16
             } else {
-                (0x1019, 6 * (t as u32 - 4))
+                (st.xf(0x1019) >> (6 * (t - 4)) & 0x3F) as u16
             };
-            let mb = 4 * (st.xf(w) >> sh & 0x3F) as u16;
+            let mb = 4 * matrix;
             // AB11 reads (A, B, 1): m2 * 1 is m2.
             let src = if tg.abc1 { src } else { [src[0], src[1], 1.0] };
             let s = row(st, mb, 4, 0, &src);
