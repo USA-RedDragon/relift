@@ -142,6 +142,7 @@ impl Review {
                 title,
                 project: project.clone(),
                 commands,
+                target_ms: resources.target_ms(),
                 host_dir,
                 targets: targets.clone(),
                 runtime,

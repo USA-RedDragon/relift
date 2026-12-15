@@ -22,6 +22,6 @@ mod throttle;
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use fmt::{bar, bytes, count, duration, noun};
 pub use line::{Line, Paint};
-pub use report::{Metrics, Mode, Reporter, Verbosity};
+pub use report::{Metrics, Mode, Observer, Reporter, Verbosity};
 pub use term::{ColorChoice, Terminal};
 pub use throttle::Throttle;

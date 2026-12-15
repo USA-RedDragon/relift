@@ -24,6 +24,8 @@ pub struct BuildRequest {
     pub title: String,
     pub project: std::path::PathBuf,
     pub commands: Vec<Vec<String>>,
+    /// One preflight estimate per target, excluding the optional import.
+    pub target_ms: Vec<u64>,
     pub host_dir: Option<std::path::PathBuf>,
     /// Human-readable targets, as the review step shows them.
     pub targets: String,
@@ -37,6 +39,13 @@ pub(crate) struct Stage {
     pub stage: String,
     pub done: Option<u64>,
     pub total: Option<u64>,
+    pub weights: Option<Weights>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub(crate) struct Weights {
+    pub current: u64,
+    pub later: u64,
 }
 
 impl Stage {
@@ -409,6 +418,7 @@ mod tests {
             title: g.into(),
             project: dir.into(),
             commands: vec![],
+            target_ms: vec![],
             host_dir: None,
             targets: String::new(),
             runtime: String::new(),

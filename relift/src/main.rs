@@ -230,7 +230,10 @@ fn main() -> ExitCode {
         ),
     };
     match result {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(()) => {
+            ui.complete();
+            ExitCode::SUCCESS
+        }
         Err(e) => {
             ui.error(&format!("relift {}: {e}", cli.command.name()));
             ExitCode::FAILURE
