@@ -392,34 +392,53 @@ static void spatial(rl_gc *m, uint16_t *p, const int16_t *pcm)
     p[0x2a] = p[0x2b];
 }
 
-static void channels(rl_gc_zelda *z, uint16_t *p, const int16_t *pcm)
+static void channels(rl_gc *m, uint16_t *p, const int16_t *pcm)
 {
+    rl_gc_zelda *z = &m->zelda;
+    bool explicit_step = m->dsp_hash == 0x24b22038;
+    unsigned end = (explicit_step || m->dsp_hash == 0x6ba3b3ea) ? 24 : 32;
     if (p[RELEASE]) {
         bool silent = true;
-        for (unsigned i = 8; i < 32; i += 4) {
+        for (unsigned i = 8; i < end; i += 4) {
             p[i + 1] = (uint16_t)((int16_t)p[i + 2] / 2);
             silent &= p[i + 1] == 0;
         }
         if (silent)
             p[DONE] = 1;
     }
-    for (unsigned i = 8; i < 32; i += 4) {
+    for (unsigned i = 8; i < end; i += 4) {
         int16_t *dst = bus(z, p[i]);
-        if (dst)
-            p[i + 2] = (uint16_t)ramp(dst, pcm, (int16_t)p[i + 2],
-                                     (int16_t)(p[i + 1] - p[i + 2]));
+        if (dst) {
+            int16_t gain = (int16_t)p[i + 2];
+            int16_t delta = (int16_t)(p[i + 1] - (explicit_step ? 0 : gain));
+            p[i + 2] = (uint16_t)ramp(dst, pcm, gain, delta);
+        }
     }
+}
+
+/* The compact IPL layout omits unused channels, filters and padding. */
+static unsigned index_of(unsigned i, bool compact)
+{
+    if (!compact || i < 0x18)
+        return i;
+    if (i < 0x30)
+        return i + 0x18;
+    if (i < 0x40)
+        return i + 0x28;
+    return i + 0x40;
 }
 
 static void voice(rl_gc *m, unsigned id)
 {
     rl_gc_zelda *z = &m->zelda;
-    uint8_t *ptr = memory(m, z->pb + id * (2 * VPB_WORDS), 2 * VPB_WORDS);
+    bool compact = m->dsp_hash == 0x24b22038;
+    unsigned words = compact ? 128 : VPB_WORDS;
+    uint8_t *ptr = memory(m, z->pb + id * (2 * words), 2 * words);
     if (!ptr || !read16(ptr) || read16(ptr + 2))
         return;
-    uint16_t p[VPB_WORDS];
-    for (unsigned i = 0; i < VPB_WORDS; i++)
-        p[i] = read16(ptr + i * 2);
+    uint16_t p[VPB_WORDS] = {0};
+    for (unsigned i = 0; i < words; i++)
+        p[index_of(i, compact)] = read16(ptr + i * 2);
     int16_t pcm[SAMPLES];
     samples(m, p, pcm);
     filter(p, pcm);
@@ -428,10 +447,10 @@ static void voice(rl_gc *m, unsigned id)
     if (p[0x2c])
         spatial(m, p, pcm);
     else
-        channels(z, p, pcm);
+        channels(m, p, pcm);
     /* The last 64 words belong to the CPU. */
-    for (unsigned i = 0; i < VPB_WORDS - 64; i++)
-        write16(ptr + i * 2, p[i]);
+    for (unsigned i = 0; i < words - 64; i++)
+        write16(ptr + i * 2, p[index_of(i, compact)]);
 }
 
 static void mix(int16_t *out, const int16_t *in, unsigned count, unsigned gain)

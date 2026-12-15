@@ -286,3 +286,27 @@ TEST(gc_zelda_whole_frame_spatial_mix)
     CHECK_EQ(receive_mail(m), 0xdcd10005);
     rl_gc_destroy(m);
 }
+TEST(gc_zelda_compact_voice_and_explicit_step)
+{
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    const uint8_t id[] = {0, 0, 4, 4, 5, 4, 4, 2, 0, 0, 7};
+    upload(m, id);
+    CHECK_EQ(receive_mail(m), 0x88881111);
+    uint8_t *p = m->mem1 + 0x2000 + 0x100;
+    word(p, 0, 1);
+    word(p, 6, 1);
+    word(p, 8, 0xd00);
+    word(p, 9, 0x1000);
+    word(p, 10, 0x4000);
+    word(p, 0x1b, 0x4000);
+    word(p, 0x40, 0x1234);
+    const uint32_t cmd[] = {0x81000002, 0x2000, 0x3000, 0x4000, 0x5000,
+                            0x82011000, 0x6000, 0x7000, 0};
+    for (unsigned i = 0; i < sizeof cmd / sizeof *cmd; i++)
+        rl_gc_dsp_mail(m, cmd[i]);
+    CHECK_EQ(sample(m->mem1 + 0x6000, 0), 4096);
+    CHECK_EQ(sample(p, 10), 0x4fff);
+    CHECK_EQ(sample(p, 0x40), 0x1234);
+    rl_gc_destroy(m);
+}
