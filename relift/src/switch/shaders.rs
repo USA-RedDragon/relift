@@ -991,8 +991,9 @@ mod tests {
         std::fs::create_dir_all(dir.join("programs")).unwrap();
         let code = words(&[exit(), bra_self()]);
         let key = hex(&relift_switch_formats::sha256(&code));
-        std::fs::write(dir.join("programs").join(format!("{key}.bin")), code).unwrap();
-        std::fs::write(dir.join(DEVICE_FILE), CAPS).unwrap();
+        relift_cache::write_if_changed(&dir.join("programs").join(format!("{key}.bin")), &code)
+            .unwrap();
+        relift_cache::write_if_changed(&dir.join(DEVICE_FILE), CAPS.as_bytes()).unwrap();
         let cli = crate::cli::Cli::try_parse_from(["relift", "shaders", "."]).unwrap();
         let settings = configulator::Configulator::<crate::settings::Settings>::new()
             .load()
