@@ -47,6 +47,7 @@ python3 -I runtime/tools/test_offcpu.py
 python3 -I runtime/tools/test_nvn_ab.py
 python3 -I runtime/tools/test_win_profdiff.py
 python3 -I runtime/tools/test_capture_watch.py
+python3 -I runtime/tools/test_libcompare.py
 fi
 if want pages16 && [ "$(uname -s)" = Linux ]; then
   RELIFT_HOST_PAGE=16384 make -C runtime ${flipperc[@]+"${flipperc[@]}"} ${build[@]+"${build[@]}"} test CC=clang
