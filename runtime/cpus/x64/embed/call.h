@@ -1,6 +1,9 @@
 /* SysV or Win64 call frame in nonidentity guest storage. */
 #include <relift/x64/abi.h>
 #include <time.h>
+#ifndef EMBED_SYSV
+#define EMBED_WIN64 1
+#endif
 #include "core/embed/instance.h"
 #define CODE_SHIFT RL_X64_CODE_SHIFT
 #define COOKIE UINT64_C(0xff0)

@@ -1,7 +1,7 @@
 /* Opaque tokens are never dereferenced or reused. A lookup racing close
  * cannot consult freed storage. Thread IDs, unlike pthread_t, don't recycle
  * after a missed detach. No TLS destructor can outlive this product. */
-enum { MAX_DEPTH = 16, MAX_THREADS = 16 };
+enum { MAX_DEPTH = 16 };
 /* Each template has a trailing sentinel. Leave room for host services'
  * per-thread words and keep the same alignment as the image end. */
 #define TLS_STRIDE ((sizeof tls_template - 1 + 16 + SPACE - 1) & ~(uint64_t)(SPACE - 1))
@@ -56,6 +56,9 @@ static int attach(embed_owner *a)
     a->slot = slot;
     a->attached[slot] = self;
     a->fresh[slot] = 1;
+#ifdef EMBED_WIN64
+    memset(a->image.tls_values[slot], 0, sizeof a->image.tls_values[slot]);
+#endif
     uint64_t tp = a->image.end + TLS_STRIDE * slot;
     memcpy(a->image.mem + tp, tls_template, sizeof tls_template - 1);
 #ifdef EMBED_SYSV
