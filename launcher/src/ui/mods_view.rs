@@ -49,6 +49,77 @@ fn small(ui: &mut Ui, label: &str, color: Color32) -> bool {
 }
 
 #[test]
+fn switch_mod_rows_explain_when_changes_take_effect() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut view = test_view(dir.path());
+    view.catalog.clear();
+    for code in [false, true] {
+        view.model.rows.push(Row {
+            name: format!("Mod {code}"),
+            enabled: false,
+            code,
+            data: !code,
+            revision: 1,
+            source: PathBuf::new(),
+            digest: String::new(),
+            file: PathBuf::new(),
+        });
+    }
+    let ctx = egui::Context::default();
+    crate::ui::install_fonts(&ctx);
+    for phone in [false, true] {
+        let out = ctx.run_ui(Default::default(), |ui| {
+            ui.set_max_width(if phone { 360. } else { 720. });
+            view.show(ui, phone, &[]);
+        });
+        let boxes = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Rect(r) if r.rect.size() == Vec2::splat(22.) => Some(r.rect.top()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(boxes.len(), 2);
+        assert_eq!(boxes[1] - boxes[0], if phone { 60. } else { 55. });
+        for want in [
+            "+ Import folder",
+            "IPS or PCHTXT files · Atmosphère or Ryujinx folders",
+            "Code patch, applied when the game is built",
+            "Files loaded when the game starts",
+        ] {
+            assert!(out.shapes.iter().any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==want && t.galley.size().x <= s.clip_rect.width())),"{want}");
+        }
+    }
+}
+
+#[test]
+fn applying_files_to_an_existing_project_without_a_receipt() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let file = PathBuf::from("stage/Textures");
+    std::fs::create_dir_all(root.join(".relift-mods").join(&file).join("romfs")).unwrap();
+    let mut view = test_view(root);
+    view.model.rows.push(Row {
+        name: "Textures".into(),
+        enabled: true,
+        code: false,
+        data: true,
+        revision: 1,
+        source: root.join("Textures"),
+        digest: "files".into(),
+        file,
+    });
+    assert_eq!(view.finish_label(), "Apply at launch");
+    view.apply().unwrap();
+    assert_eq!(crate::mods::launch_args(root).len(), 2);
+    assert!(crate::rebuild::load(root).unwrap().is_none());
+    view.model.rows[0].enabled = false;
+    view.apply().unwrap();
+    assert!(crate::mods::launch_args(root).is_empty());
+}
+
+#[test]
 fn dark_panel_contrast() {
     let ctx = egui::Context::default();
     crate::ui::install_fonts(&ctx);
@@ -172,10 +243,7 @@ impl ModsView {
     ) -> Result<Self, String> {
         let mut model = Mods::open(cli, project, guest, (!info.is_project).then_some(path))
             .map_err(|e| e.to_string())?;
-        let live = crate::rebuild::load(project)
-            .map_err(|e| e.to_string())?
-            .map(|r| r.inputs.rows)
-            .unwrap_or_default();
+        let live = crate::mods::applied(project).map_err(|e| e.to_string())?;
         let bundled = !crate::rebuild::inventory(cli, project)
             .map_err(|e| e.to_string())?
             .is_empty();
@@ -294,15 +362,7 @@ impl ModsView {
     }
 
     pub fn apply(&self) -> Result<(), String> {
-        let project = &self.model.project;
-        let Some(mut built) = crate::rebuild::load(project).map_err(|e| e.to_string())? else {
-            return Ok(());
-        };
-        if signature(&built.inputs.rows, true) != signature(&self.model.rows, true) {
-            return Err("Code patches changed. Review rebuild.".into());
-        }
-        built.inputs.rows.clone_from(&self.model.rows);
-        built.publish(project).map_err(|e| e.to_string())
+        self.model.apply().map_err(|e| e.to_string())
     }
 
     pub fn changed(&self, code: bool) -> bool {
@@ -441,14 +501,14 @@ impl ModsView {
 
     fn row(&mut self, ui: &mut Ui, i: usize, phone: bool) -> std::io::Result<()> {
         let row = &self.model.rows[i];
-        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 55.), egui::Sense::hover());
+        let (r, _) = ui.allocate_exact_size(
+            vec2(ui.available_width(), if phone { 60. } else { 55. }),
+            egui::Sense::hover(),
+        );
         let p = ui.painter();
         p.hline(r.x_range(), r.top(), Stroke::new(1., tone_line()));
-        let label = r.with_max_x(r.right() - trailing(phone));
-        let check = Rect::from_center_size(
-            r.left_center() + vec2(14., 0.),
-            Vec2::splat(if phone { 22. } else { 20. }),
-        );
+        let label = r.with_max_x(r.right() - (trailing(phone) - slot(phone)));
+        let check = Rect::from_center_size(r.left_center() + vec2(15., 0.), Vec2::splat(22.));
         if row.enabled {
             p.rect_filled(check, 2, tone_accent());
             p.line_segment(
@@ -466,6 +526,9 @@ impl ModsView {
                 Stroke::new(2.8, tone_paper()),
             );
         } else {
+            if DARK.get() {
+                p.rect_filled(check, 2, Color32::from_gray(59));
+            }
             p.rect_stroke(
                 check,
                 2,
@@ -473,20 +536,25 @@ impl ModsView {
                 egui::StrokeKind::Inside,
             );
         }
-        let mut note = if row.code { "Build time" } else { "At launch" }.to_owned();
+        let mut note = if row.code {
+            "Code patch, applied when the game is built"
+        } else {
+            "Files loaded when the game starts"
+        }
+        .to_owned();
         if row.revision > 1 {
             note.push_str(&format!(" · Revision {}", row.revision));
         }
         let clipped = p.with_clip_rect(label.intersect(ui.clip_rect()));
         clipped.text(
-            label.left_center() + vec2(33., -9.),
+            label.left_center() + vec2(36., -9.),
             Align2::LEFT_CENTER,
             &row.name,
-            bold(13.),
+            egui::FontId::proportional(13.),
             tone_ink(),
         );
         clipped.text(
-            label.left_center() + vec2(33., 10.),
+            label.left_center() + vec2(36., 10.),
             Align2::LEFT_CENTER,
             note,
             egui::FontId::proportional(12.),
@@ -559,7 +627,7 @@ impl ModsView {
         ui.spacing_mut().item_spacing = vec2(6., 8.);
         ui.label(RichText::new("Mods").font(bold(options_ui::title_size(phone))));
         ui.label(RichText::new(&self.title).color(tone_mut()));
-        ui.add_space(if phone { 16. } else { 10. });
+        ui.add_space(16.);
         let switch = self.model.guest == "switch";
         ui.horizontal_wrapped(|ui| {
             if action(ui, "+ Import file") {
