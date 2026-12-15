@@ -94,6 +94,8 @@ impl Launcher {
    super::components_view::check_box(ui,&mut auto,"Check automatically",ui.available_width().min(240.));
    if auto!=u.auto{if let Err(e)=u.automatic(auto){u.error=e.to_string();}}
    ui.label(RichText::new("Checks only. You choose what to download and when to install it.").size(13.).color(tone_mut()));
+   #[cfg(target_os="linux")]
+   if let Some(app)=&mut self.appimage{app.portable(ui);}
    if let Err(e)=release(ui,u,&mut self.components,phone){u.error=e.to_string();}
    if let Err(e)=component_rows(ui,u,&mut self.components,phone){u.error=e.to_string();}
    if !u.error.is_empty(){ui.colored_label(super::source_view::tone_error(),&u.error);}

@@ -194,6 +194,38 @@ impl AppImage {
 }
 
 impl AppImage {
+    pub(in crate::ui) fn portable(&mut self, ui: &mut egui::Ui) {
+        if self.installed.is_some() || !self.source.is_file() {
+            return;
+        }
+        egui::Frame::new()
+            .fill(crate::ui::source_view::tone_bg())
+            .corner_radius(9)
+            .inner_margin(16)
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.label(egui::RichText::new("Running from a download").font(crate::ui::bold(15.)));
+                ui.label(
+                    egui::RichText::new(
+                        "Install this launcher for your account. No build tools will be installed.",
+                    )
+                    .color(crate::ui::tone_mut())
+                    .size(14.),
+                );
+                if ui.button("Install launcher").nav().clicked() {
+                    match self.install(Path::new(&self.folder)) {
+                        Ok(path) => {
+                            self.installed = Some(path);
+                            self.message.clear();
+                        }
+                        Err(e) => self.message = e.to_string(),
+                    }
+                }
+                if !self.message.is_empty() {
+                    ui.label(&self.message);
+                }
+            });
+    }
     pub(in crate::ui) fn show(&mut self, ui: &mut egui::Ui) {
         use crate::ui::{
             bold,
@@ -289,6 +321,28 @@ mod tests {
         let image = root.join("download");
         crate::fixture_file(&image, IMAGE).unwrap();
         AppImage::new(image, root.into(), root.join("data")).unwrap()
+    }
+    #[test]
+    fn downloaded_launcher_can_be_installed_from_updates() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut launcher = crate::ui::Launcher::default();
+        let app = fixture(tmp.path());
+        let record = app.record.clone();
+        launcher.appimage = Some(app);
+        let ctx = egui::Context::default();
+        crate::ui::install_fonts(&ctx);
+        let out = ctx.run_ui(Default::default(), |ui| {
+            launcher.release_settings(ui, false)
+        });
+        for label in ["Running from a download", "Install launcher"] {
+            assert!(
+                out.shapes
+                    .iter()
+                    .any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==label)),
+                "{label}"
+            );
+        }
+        assert!(!record.exists());
     }
     #[test]
     fn refuse_an_existing_entry_and_leave_no_partial_install() {
