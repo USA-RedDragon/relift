@@ -24,8 +24,21 @@ bool rl_gc_mount_disc(rl_gc *m, const char *path)
 bool rl_gc_disc_read(rl_gc *m, uint32_t offset, void *dest, uint32_t size)
 {
     FILE *f = m->di.file;
-    return f && (uint64_t)offset + size <= m->di.size && !fseek(f, (long)offset, SEEK_SET) &&
-           fread(dest, 1, size, f) == size;
+    if (!f || (uint64_t)offset + size > m->di.size || fseek(f, (long)offset, SEEK_SET))
+        return false;
+    /* MEM1 can contain pages armed for texture write stamps. A kernel read
+     * into one returns EFAULT instead of entering the user-mode fault hook.
+     * Copy in user space so the hook sees and retries each protected store. */
+    uint8_t buf[16384], *out = dest;
+    while (size) {
+        size_t n = size < sizeof buf ? size : sizeof buf;
+        if (fread(buf, 1, n, f) != n)
+            return false;
+        memcpy(out, buf, n);
+        out += n;
+        size -= (uint32_t)n;
+    }
+    return true;
 }
 
 /* DI addresses disc data in words but both lengths are bytes. Limit the

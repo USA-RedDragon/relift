@@ -89,6 +89,38 @@ static uint64_t finish(rl_ctx *c, uint8_t *ram)
     return c->lr;
 }
 
+TEST(gc_disc_read_overwrites_armed_texture_pages)
+{
+    static const rl_guest_desc guest = {.name = "gc-test", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_GC_CPU_HZ};
+    CHECK_EQ(rl_core_init(&guest, rl_ppc_cpu()), 0);
+    rl_vm vm;
+    CHECK_EQ(rl_vm_init_size(&vm, 1ull << 32, 0), 0);
+    CHECK_EQ(rl_vm_set(&vm, RL_GC_MEM1_CACHED, RL_GC_MEM1_SIZE, RL_VM_RW, 0, RL_VM_FRESH), 0);
+    rl_fault_install(&vm);
+    rl_wstamp *w = rl_wstamp_new(&vm, RL_GC_MEM1_CACHED, RL_GC_MEM1_SIZE);
+    CHECK(w != NULL);
+    uint8_t *ram = vm.base + RL_GC_MEM1_CACHED;
+    rl_gc *m = rl_gc_create_on(ram);
+    CHECK(m != NULL);
+    static const uint8_t image[256 * 1024] = {[128 * 1024] = 0x5a};
+    const char *path = "gc-dma-test.gcm";
+    FILE *f = fopen(path, "wbx");
+    CHECK(f != NULL);
+    CHECK_EQ(fwrite(image, 1, sizeof image, f), sizeof image);
+    CHECK_EQ(fclose(f), 0);
+    CHECK(rl_gc_mount_disc(m, path));
+    uint64_t addr = RL_GC_MEM1_CACHED + 128 * 1024;
+    uint64_t stamp = rl_wstamp_arm(w, addr, 1);
+    bool ok = rl_gc_disc_read(m, 0, ram, sizeof image);
+    rl_gc_destroy(m);
+    CHECK_EQ(remove(path), 0);
+    CHECK(ok);
+    CHECK_EQ(memcmp(ram, image, sizeof image), 0);
+    CHECK(rl_wstamp_arm(w, addr, 1) > stamp);
+    rl_wstamp_free(w);
+    rl_vm_destroy(&vm);
+}
+
 TEST(gc_bs2_runs_callbacks_and_copies_disc_data)
 {
     static const rl_guest_desc guest = {.name = "gc-test", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_GC_CPU_HZ};
