@@ -178,32 +178,6 @@ pub fn learned_file(settings: &Settings) -> Result<PathBuf, BoxError> {
     Ok(project(settings)?.dir.join(LEARNED_FILE))
 }
 
-/// The ROM with the ROM-hack patches of `mods` applied in order, and the
-/// last hack's record.
-fn patched(
-    rom: Vec<u8>,
-    mods: &[PathBuf],
-    ui: &mut Ui,
-) -> Result<(Vec<u8>, Option<crate::mods::rom::RomHack>), BoxError> {
-    let mut data = rom;
-    let mut last = None;
-    for m in mods {
-        let patch = std::fs::read(m).map_err(|e| format!("{}: {e}", m.display()))?;
-        let name = m
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let hack =
-            crate::mods::rom::apply(&data, &name, &patch, None, &crate::mods::rom::gb_identity)?;
-        for w in &hack.warnings {
-            ui.note(&Line::new().paint(Paint::Yellow, w.clone()));
-        }
-        data.clone_from(&hack.data);
-        last = Some(hack);
-    }
-    Ok((data, last))
-}
-
 /// The cache folder of a device library build.
 fn device_target_dir(settings: &Settings, triple: Option<&str>) -> Result<PathBuf, BoxError> {
     Ok(cache_root(settings)?.join(match triple {
@@ -323,7 +297,7 @@ pub fn build(
     let cross = target
         .map(|t| cross::Build::prepare(settings, t, &name, 0))
         .transpose()?;
-    let (rom, hack) = patched(p.rom, mods, ui)?;
+    let (rom, hack, mods_section) = crate::mods::rom::patched(p.rom, mods, false, ui)?;
     let out = match &cross {
         Some(c) => host_out.with_file_name(c.name()),
         None => host_out,
@@ -497,17 +471,6 @@ pub fn build(
         ports.add_port(t)?;
     }
     let game_settings = crate::game_settings::read(Path::new("relift.toml"))?;
-    let mods_section = relift_info::Mods {
-        code: hack
-            .iter()
-            .filter_map(|h| h.identity.patch.as_ref())
-            .map(|p| relift_info::CodeMod {
-                name: p.name.clone(),
-                hash: p.hash.clone(),
-            })
-            .collect(),
-        ..relift_info::Mods::default()
-    };
     let mut doc = crate::info::handheld_document(
         &name,
         &rom,
