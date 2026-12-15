@@ -53,9 +53,12 @@ struct Row {
     throttle: Throttle,
 }
 
+type Observer<W> = fn(&mut W, &str, &str, Option<&Metrics>);
+
 /// Progress output for one command.
 pub struct Reporter<W: Write> {
     out: W,
+    observer: Option<Observer<W>>,
     clock: Box<dyn Clock>,
     mode: Mode,
     color: bool,
@@ -84,6 +87,7 @@ impl<W: Write> Reporter<W> {
     ) -> Reporter<W> {
         Reporter {
             out,
+            observer: None,
             clock,
             mode,
             color,
@@ -93,6 +97,18 @@ impl<W: Write> Reporter<W> {
             rows: Vec::new(),
             drawn: 0,
             last_draw: None,
+        }
+    }
+
+    /// Observe each stage start, update and end before display throttling.
+    /// `None` marks the end of this row's stage.
+    pub fn observe(&mut self, observer: Observer<W>) {
+        self.observer = Some(observer);
+    }
+
+    fn notify(&mut self, row: usize) {
+        if let (Some(observer), Some(r)) = (self.observer, self.rows.get(row)) {
+            observer(&mut self.out, &r.label, &r.stage, r.metrics.as_ref());
         }
     }
 
@@ -148,6 +164,7 @@ impl<W: Write> Reporter<W> {
             r.metrics = Some(Metrics::default());
             r.throttle = Throttle::new(LINE_PERCENT, LINE_SECONDS, now);
         }
+        self.notify(row);
         self.redraw(true);
     }
 
@@ -171,6 +188,7 @@ impl<W: Write> Reporter<W> {
             due = r.throttle.due(metrics.done, metrics.total, now);
             r.metrics = Some(metrics);
         }
+        self.notify(row);
         match self.mode {
             Mode::Live => self.redraw(false),
             Mode::Plain if due => self.plain_line(row),
@@ -220,6 +238,7 @@ impl<W: Write> Reporter<W> {
         .then(summary)
         .text("  ")
         .paint(Paint::Dim, duration(now.saturating_sub(r.started)));
+        self.notify(row);
         if self.verbosity != Verbosity::Quiet {
             self.permanent(&line);
         } else {

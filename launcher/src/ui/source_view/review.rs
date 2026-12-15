@@ -55,7 +55,12 @@ impl Review {
                 .ok()
                 .and_then(|p| p.into_os_string().into_string().ok())
             {
-                Some(source) => commands.push(vec!["import".into(), source]),
+                Some(source) => commands.push(vec![
+                    "import".into(),
+                    source,
+                    "--progress".into(),
+                    "json".into(),
+                ]),
                 None => error = Some("The source path cannot be passed to relift.".into()),
             }
         }
@@ -66,6 +71,8 @@ impl Review {
                 id.into(),
                 "--jobs".into(),
                 jobs.clone(),
+                "--progress".into(),
+                "json".into(),
                 "--color".into(),
                 "never".into(),
             ];
@@ -79,7 +86,7 @@ impl Review {
         }
         let missing = resources.missing();
         let tools = if missing.is_empty() {
-            "Ready".into()
+            "Ready offline".into()
         } else {
             format!("Missing: {}", missing.join(", "))
         };
@@ -135,9 +142,6 @@ impl Review {
         ];
         if let Some(packaging) = resources.packaging() {
             rows.insert(6, ("Packaging tool", packaging.into(), 2));
-            if missing.is_empty() {
-                rows.retain(|r| r.0 != "Build tools");
-            }
         }
         Self {
             rows,
@@ -161,12 +165,13 @@ impl Review {
     }
     pub(super) fn show(&mut self, ui: &mut Ui, phone: bool) -> Option<usize> {
         ui.label(RichText::new("Review your build").font(bold(if phone { 24. } else { 28. })));
-        ui.label(RichText::new("No changes have been made.").color(MUT));
+        ui.label(RichText::new("Check your choices before building.").color(MUT));
         if let Some(error) = &self.error {
             ui.colored_label(ERROR, error);
         }
-        ui.add_space(12.);
-        ui.spacing_mut().item_spacing.y = 7.;
+        ui.add_space(if phone { 12. } else { 4. });
+        ui.spacing_mut().item_spacing.y = if phone { 7. } else { 1. };
+        ui.visuals_mut().widgets.noninteractive.bg_stroke.color = SOFT;
         ui.visuals_mut().hyperlink_color = ACCENT;
         let mut edit = None;
         for (label, value, step) in &self.rows {
@@ -176,7 +181,7 @@ impl Review {
                         let width = (ui.available_width() - 68.).max(1.);
                         ui.set_width(width);
                         ui.spacing_mut().item_spacing.y = 4.;
-                        ui.label(RichText::new(*label).font(bold(16.)));
+                        ui.label(RichText::new(*label).font(bold(15.)));
                         wrapped_value(ui, value);
                     });
                     let response = ui.add_sized(
@@ -198,7 +203,7 @@ impl Review {
                         response.scroll_to_me(None);
                     }
                 });
-                ui.separator();
+                ui.add(egui::Separator::default().spacing(if phone { 6. } else { 5. }));
             });
         }
         ui.visuals_mut().widgets.inactive.fg_stroke.color = ACCENT;

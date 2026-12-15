@@ -186,7 +186,7 @@ impl SourceView {
                     let offset = if phone {
                         vec2(inset, nav_size.y + 20.)
                     } else {
-                        vec2(nav_size.x + inset, 40.)
+                        vec2(nav_size.x + inset, if step == 3 {22.} else {40.})
                     };
                     let area = Rect::from_min_size(
                         origin + offset,
@@ -652,11 +652,15 @@ fn steps(ui: &Ui, rect: Rect, phone: bool, active: usize, names: &[&str]) {
             at,
             align,
             name,
-            bold(if phone { 10. } else { 14. }),
+            if i == active {
+                bold(if phone { 10. } else { 14. })
+            } else {
+                egui::FontId::proportional(if phone { 11. } else { 14. })
+            },
             if i == active {
                 ACCENT
             } else if i < active && *name != "Mods" {
-                INK
+                MUT
             } else {
                 muted
             },
@@ -792,6 +796,9 @@ mod tests {
             "Output",
             "Game features",
             "Packaging tool",
+            "Build tools",
+            "Ready offline",
+            "Show CLI commands",
             &name,
         ] {
             assert!(review.contains(label), "{review}");

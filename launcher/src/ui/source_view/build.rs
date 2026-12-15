@@ -155,14 +155,21 @@ pub(super) fn download(ui: &mut Ui, phone: bool, review: &Review) {
     }
 }
 
-fn percent(line: &str) -> Option<u8> {
-    line.split_whitespace().find_map(|part| {
-        part.strip_prefix('(')?
-            .strip_suffix("%)")?
-            .parse::<u8>()
-            .ok()
-            .filter(|n| *n <= 100)
-    })
+fn percent(fraction: f64) -> u8 {
+    (fraction * 100.).floor() as u8
+}
+
+fn remaining(ms: u64) -> String {
+    if ms < 5_000 {
+        "Est. under 5 sec left".into()
+    } else if ms < 57_500 {
+        format!("About {} sec left", (ms + 2500) / 5000 * 5)
+    } else {
+        format!(
+            "{} left",
+            estimate(ms.max(60000)).replace("about ", "About ")
+        )
+    }
 }
 
 fn status(line: &str) -> Option<&'static str> {
@@ -173,12 +180,20 @@ fn status(line: &str) -> Option<&'static str> {
             "lift" => Some("Translating code"),
             "emit" => Some("Writing source files"),
             "compile" => Some("Compiling files"),
+            "package" => Some("Packaging the program"),
+            "cold" => Some("Preparing code"),
+            "extract" => Some("Extracting source"),
             _ => None,
         })
 }
 
 pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: &mut Build) {
     let progress = &job.progress;
+    let current = progress
+        .stage
+        .as_ref()
+        .and_then(crate::jobs::Stage::fraction);
+    ui.visuals_mut().widgets.noninteractive.bg_stroke.color = SOFT;
     let done = *job.state() == JobState::Done;
     let heading = match job.state() {
         JobState::Waiting => "Waiting in queue".into(),
@@ -231,16 +246,16 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
             "Importing source"
         } else {
             progress
-                .lines
-                .back()
-                .and_then(|s| status(s))
+                .stage
+                .as_ref()
+                .and_then(|s| status(&s.stage))
                 .unwrap_or("Building program")
         };
-        let current = progress.lines.back().and_then(|s| percent(s));
+
         ui.horizontal(|ui| {
             ui.label(RichText::new(stage).font(bold(16.)));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if let Some(n) = current {
+                if let Some(n) = current.map(percent) {
                     ui.label(RichText::new(format!("{n}%")).font(bold(16.)));
                 } else {
                     ui.label(format!(
@@ -256,7 +271,7 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
         ui.painter().rect_filled(rail, 5, SOFT);
         let mut bar = rail;
         if let Some(n) = current {
-            bar.set_width(rail.width() * f32::from(n) / 100.);
+            bar.set_width(rail.width() * n as f32);
         } else {
             let t = ui.input(|i| i.time) as f32;
             bar.set_width(rail.width() * 0.18);
@@ -279,22 +294,19 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
                     .size(13.)
                     .color(MUT),
             );
-            if let Some(ms) = review
+            let predicted = current.filter(|f| *f > 0. && *f < 1.).and_then(|f| {
+                let elapsed = progress.stage_started?.elapsed().as_secs_f64();
+                Some((elapsed * (1. - f) / f * 1000.) as u64)
+            });
+            let budget = review
                 .eta
-                .and_then(|ms| ms.checked_sub(seconds.saturating_mul(1000)))
+                .and_then(|ms| ms.checked_sub(seconds.saturating_mul(1000)));
+            if let Some(ms) = predicted
+                .or(budget)
                 .filter(|ms| *ms > 0 && *job.state() == JobState::Active)
             {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(
-                        RichText::new(format!(
-                            "{} left",
-                            estimate(ms)
-                                .replace("about ", "About ")
-                                .replace("under a minute", "Est. under a minute")
-                        ))
-                        .size(13.)
-                        .color(MUT),
-                    );
+                    ui.label(RichText::new(remaining(ms)).size(13.).color(MUT));
                 });
             }
         });
@@ -365,12 +377,34 @@ mod tests {
         );
     }
     #[test]
-    fn only_reported_stage_percentages_drive_the_bar() {
-        assert_eq!(percent("compile  1,200/2,400 files (50%)  10 s"), Some(50));
+    fn machine_counts_drive_progress_before_any_human_percentage() {
+        let mut progress = crate::jobs::Progress::default();
+        assert!(progress.event(r#"{"row":"rom","stage":"compile","done":1,"total":50}"#));
+        assert!(!progress.event("warning: processing files"));
         assert_eq!(
-            percent("built 10 functions, 0 instructions not lifted"),
+            progress
+                .stage
+                .as_ref()
+                .and_then(crate::jobs::Stage::fraction)
+                .map(percent),
+            Some(2)
+        );
+        assert!(progress.event(r#"{"row":"rom","stage":"compile","done":12,"total":null}"#));
+        assert_eq!(
+            progress
+                .stage
+                .as_ref()
+                .and_then(crate::jobs::Stage::fraction),
             None
         );
-        assert_eq!(percent("(101%)"), None);
+        assert!(progress.event(r#"{"row":"rom","stage":"compile","done":null,"total":null}"#));
+        assert!(progress.stage.is_none());
+    }
+    #[test]
+    fn only_reported_stage_percentages_drive_the_bar() {
+        let mut p = crate::jobs::Progress::default();
+        assert!(!p.event("compile  1,200/2,400 files (50%)  10 s"));
+        assert!(!p.event("(101%)"));
+        assert!(p.stage.is_none());
     }
 }
