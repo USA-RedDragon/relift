@@ -121,6 +121,26 @@ void rl_wasm_table_set(rl_ctx *c, uint64_t t, uint64_t i, uint64_t v, uint64_t e
         rl_wasm_set_elem(c, &c->tables[t], i, v);
 }
 
+uint32_t rl_wasm_table_grow(rl_ctx *c, uint64_t t, uint64_t v, uint32_t n, uint64_t external)
+{
+    rl_wasm_table *tb = &c->tables[t];
+    uint32_t old = tb->size;
+    if (!n)
+        return old;
+    if (n > tb->max - old || (uint64_t)old + n > SIZE_MAX / sizeof(*tb->e))
+        return UINT32_MAX;
+    rl_wasm_elem *e = realloc(tb->e, (size_t)(old + n) * sizeof(*e));
+    if (!e)
+        return UINT32_MAX;
+    tb->e = e;
+    tb->size += n;
+    memset(e + old, 0, (size_t)n * sizeof(*e));
+    if (v)
+        for (uint32_t i = old; i < tb->size; i++)
+            rl_wasm_table_set(c, t, i, v, external);
+    return old;
+}
+
 void rl_wasm_table_init(rl_ctx *c, uint64_t t, uint64_t k, uint64_t d, uint64_t s, uint64_t n)
 {
     rl_wasm_table *tb = &c->tables[t];

@@ -12,11 +12,17 @@ fn table_round_trip_does_not_treat_host_handles_as_function_indices() {
         &wat,
         br#"(module
         (table 1 funcref)
-        (table $refs 2 externref)
+        (table $refs 2 5 externref)
         (func (param i32 externref) (result externref)
           (table.set $refs (local.get 0) (local.get 1))
           (table.get $refs (local.get 0)))
-        (func (param i32) (result externref) (table.get $refs (local.get 0))))"#,
+        (func (param i32) (result externref) (table.get $refs (local.get 0)))
+        (func (result i32)
+          (table.set $refs (i32.const 1) (ref.null extern))
+          (ref.is_null (table.get $refs (i32.const 1))))
+        (func (param i32 externref) (result i32)
+          (table.grow $refs (local.get 1) (local.get 0)))
+        (func (result i32) (table.size $refs)))"#,
     )
     .expect("writes module");
     let Ok(out) = relift_proc::command("wat2wasm")
@@ -48,10 +54,17 @@ int main(void) {
     uint64_t a[] = {1, 0x12345678}, v;
     assert(!rl_wasm_call(c, mem, 0, a, &v) && v == a[1]);
     assert(!rl_wasm_call(c, mem, 1, a, &v) && v == a[1]);
+    assert(!rl_wasm_call(c, mem, 2, NULL, &v) && v == 1);
+    assert(!rl_wasm_call(c, mem, 1, a, &v) && !v);
     a[0] = 0;
     assert(!rl_wasm_call(c, mem, 1, a, &v) && v == 0);
     a[0] = 2;
     assert(rl_wasm_call(c, mem, 0, a, &v) == RL_WASM_TRAP_TABLE);
+    a[0] = 3;
+    assert(!rl_wasm_call(c, mem, 3, a, &v) && v == 2);
+    assert(!rl_wasm_call(c, mem, 4, NULL, &v) && v == 5);
+    assert(!rl_wasm_call(c, mem, 1, a, &v) && v == a[1]);
+    assert(!rl_wasm_call(c, mem, 3, a, &v) && v == UINT32_MAX);
     a[0] = UINT32_MAX;
     assert(rl_wasm_call(c, mem, 1, a, &v) == RL_WASM_TRAP_TABLE);
 }

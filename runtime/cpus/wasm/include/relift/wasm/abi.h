@@ -123,6 +123,7 @@ RL_RUNTIME_API void rl_wasm_init_seg(rl_ctx *c, uint8_t *mem, uint64_t k, uint64
 /** @brief The items of element segment k that table.init may read: none once it was dropped. */
 RL_RUNTIME_API uint64_t rl_wasm_elem_len(const rl_ctx *c, uint64_t k);
 /** @brief table.init after the lifted code checked both ranges: n items of segment k from s into table t at d. */
+RL_RUNTIME_API uint32_t rl_wasm_table_grow(rl_ctx *c, uint64_t t, uint64_t v, uint32_t n, uint64_t external);
 RL_RUNTIME_API void rl_wasm_table_set(rl_ctx *c, uint64_t t, uint64_t i, uint64_t v, uint64_t external);
 RL_RUNTIME_API void rl_wasm_table_init(rl_ctx *c, uint64_t t, uint64_t k, uint64_t d, uint64_t s, uint64_t n);
 /** @brief table.copy after the lifted code checked both ranges: n elements of table st from s to table dt at d. */
