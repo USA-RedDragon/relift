@@ -25,6 +25,7 @@ rlw_val rlw_enum(rlw_realm *r, const char *const *names, unsigned count, uint32_
 rlw_val rlw_method(rl_ctx *c, rlw_val self, const char *key, const rlw_val *args, unsigned n);
 uint64_t rlw_seed(rl_ctx *c, uint8_t *mem, uint32_t first);
 uint64_t rlw_unsupported(rl_ctx *c, uint8_t *mem, const char *name);
+rlw_val rlw_closure(rl_ctx *c, uint8_t *mem, const char *call, const char *drop, unsigned argc, int mut);
 rlw_val rlw_reflect(rlw_realm *r, rlw_val self, rlw_val key);
 uint64_t rlw_return_string(rl_ctx *c, uint8_t *mem, rlw_val v, const char *allocate);
 uint64_t rlw_return_number(rl_ctx *c, uint8_t *mem);

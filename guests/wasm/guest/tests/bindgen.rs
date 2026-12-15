@@ -283,3 +283,86 @@ int main(void) {
         "wasm-page-options",
     );
 }
+#[test]
+fn callbacks_run_on_the_microtask_queue_and_drop_once() {
+    run(
+        r#"(module
+      (import "./t.js" "make" (func (param i32 i32) (result externref)))
+      (import "./t.js" "queue" (func (param externref)))
+      (import "./t.js" "resolve" (func (param externref) (result externref)))
+      (import "./t.js" "then" (func (param externref externref) (result externref)))
+      (import "./t.js" "drop" (func (param externref)))
+      (import "./t.js" "check" (func (param externref) (result i32)))
+      (memory 1)
+      (func (export "call_cb") (param i32 i32 externref)
+          (i32.store (i32.const 0) (i32.add (local.get 0) (local.get 1)))
+          (i32.store (i32.const 4) (i32.add (i32.load (i32.const 4)) (i32.const 1))))
+      (func (export "drop_cb") (param i32 i32)
+          (i32.store (i32.const 8) (i32.add (i32.load (i32.const 8)) (local.get 0)))))"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        make: function(arg0,arg1) {
+            const ret = makeMutClosure(arg0, arg1, callback);
+            return ret;
+        },
+        queue: function(arg0) {
+            queueMicrotask(arg0);
+        },
+        resolve: function(arg0) {
+            const ret = Promise.resolve(arg0);
+            return ret;
+        },
+        then: function(arg0,arg1) {
+            const ret = arg0.then(arg1);
+            return ret;
+        },
+        drop: function(arg0) {
+            arg0._wbg_cb_unref();
+        },
+        check: function(arg0) {
+            const ret = typeof(arg0) === 'function';
+            return ret;
+        },
+    };
+}
+function callback(arg0, arg1, arg2) {
+    wasm.call_cb(arg0, arg1, arg2);
+}
+function makeMutClosure(arg0, arg1, f) {
+    real._wbg_cb_unref = () => {
+        if (--state.cnt === 0) {
+            wasm.drop_cb(state.a, state.b);
+        }
+    };
+}"#,
+        r#"
+#include <assert.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm = r};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    uint64_t a[]={14, 8}, fn, p, q, check;
+    assert(!rl_wasm_call(c, mem, 0, a, &fn));
+    assert(!rl_wasm_call(c, mem, 5, &fn, &check) && check);
+    assert(!rl_wasm_call(c, mem, 1, &fn, NULL));
+    assert(!rl_wasm_call(c, mem, 2, &fn, &p));
+    a[0]=p; a[1]=fn;
+    assert(!rl_wasm_call(c, mem, 3, a, &q));
+    assert(rlw_promise_state(r,q)==RLW_PENDING && rl_ld32(mem,4)==0);
+    rlw_run_microtasks(r);
+    assert(rlw_promise_state(r,q)==RLW_FULFILLED && rl_ld32(mem,4)==2 && rl_ld32(mem,0)==22);
+    assert(!rl_wasm_call(c, mem, 4, &fn, NULL));
+    assert(rl_ld32(mem,8)==14);
+    rlw_release(r,fn); rlw_release(r,p); rlw_release(r,q);
+    assert(!rlw_live(r) && rl_ld32(mem,8)==14);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-closures",
+    );
+}
