@@ -51,6 +51,7 @@ typedef struct {
             struct win_block *next;
         } *blocks;
     } heaps[32];
+    uint64_t pointer_cookie;
     uint64_t command_line[2];
     uint64_t tls_used, tls_values[MAX_THREADS][64];
     uint64_t fls_callbacks[128], fls_values[MAX_THREADS][128];
