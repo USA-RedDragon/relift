@@ -842,6 +842,27 @@ fn lesson8s_frame_drives_the_gpu_to_a_draw_two_copies_and_a_finish() {
 }
 
 #[test]
+fn consecutive_equal_programs_skip_the_hash_and_pe_changes_invalidate() {
+    let mut gpu = Gpu::default();
+    let mem = vec![0u8; 0x18_0000];
+    let mut programs = Vec::new();
+    for i in 0..3 {
+        if i == 2 {
+            gpu.set_pe(shader::Pe::Ordered);
+        }
+        gpu.write(LESSON8_FIFO, &mem, &mut |event| {
+            if let Event::Draw(d) = event {
+                programs.push(d.programs.clone());
+            }
+        })
+        .unwrap();
+        assert_eq!(gpu.program_lookups(), 1);
+    }
+    assert!(std::sync::Arc::ptr_eq(&programs[0], &programs[1]));
+    assert!(!std::sync::Arc::ptr_eq(&programs[1], &programs[2]));
+}
+
+#[test]
 fn a_texture_drawn_again_unchanged_is_not_hashed_again() {
     // lesson 8's frame over a memory with its texture's bytes set.
     let mut mem = vec![0u8; 0x18_0000];
