@@ -1784,10 +1784,10 @@ TEST(framegen_with_fidelityfx_keeps_a_hud_drawn_after_the_upscaler_still)
         return;
     fg_fresh("2x");
     int hud = 0, bg = 0, hud_without = 0, bg_without = 0;
+    setenv("RELIFT_FG_HUDLESS", "0", 1);
     bool ok_without = fg_hud_run(&hud_without, &bg_without);
-    setenv("RELIFT_FG_HUDLESS", "upscaler", 1);
-    bool ok = fg_hud_run(&hud, &bg);
     unsetenv("RELIFT_FG_HUDLESS");
+    bool ok = fg_hud_run(&hud, &bg);
     printf("    framegen with FidelityFX, a still HUD bar over a pan whose motion vectors cover it: bar pixels moved %d "
            "with the upscaler's output as the frame without UI (%d without it), background pixels off the half-way "
            "pan %d (%d)\n",
