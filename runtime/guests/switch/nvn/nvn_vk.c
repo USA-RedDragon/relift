@@ -2320,7 +2320,7 @@ static bool import_stamps_on(void)
     return e && *e && strcmp(e, "0");
 }
 
-static void placed_add(uint64_t guest, uint64_t size, uint64_t gpu);
+static bool placed_add(uint64_t guest, uint64_t size, uint64_t gpu);
 static void placed_remove(uint64_t guest);
 
 /** @brief Imports and placements alive (nvn_import.direct). */
@@ -2476,7 +2476,10 @@ static bool import_locked(uint64_t guest, uint64_t size, const nvn_import *again
     }
     if (out->gpu && import_stamps_on()) {
         /* The device writes these pages in place, as it does a placement's: finished batches stamp the watches. */
-        placed_add(guest, size, out->gpu);
+        if (!placed_add(guest, size, out->gpu)) {
+            nvn_vk_unimport_keep(out, true);
+            return false;
+        }
         out->stamped = true;
         out->place_guest = guest;
         out->place_size = size;
@@ -2496,28 +2499,56 @@ bool nvn_vk_address_replay(void)
  * @brief The guest ranges of the live placements. The GPU writes their pages directly, so a write watch over them
  * (a texture's storage) never faults for it: a finished batch stamps the watches over what it wrote (placed_written).
  */
-#define PLACED_MAX 1024u
 static struct {
     pthread_mutex_t lock;
-    uint64_t lo[PLACED_MAX], hi[PLACED_MAX], gpu[PLACED_MAX];
-    uint32_t n;
+    uint64_t *lo, *hi, *gpu;
+    uint32_t *at;
+    uint32_t n, cap;
     /** @brief Counts changes to the list, for placed_by_lo. */
     uint64_t gen;
-} placed = { PTHREAD_MUTEX_INITIALIZER, { 0 }, { 0 }, { 0 }, 0, 0 };
+} placed = { .lock = PTHREAD_MUTEX_INITIALIZER };
 
-static void placed_add(uint64_t guest, uint64_t size, uint64_t gpu)
+/** @brief Grow the columns and sort scratch together under placed.lock. The next add invalidates the index. */
+static bool placed_grow(void)
+{
+    uint32_t cap = placed.cap ? placed.cap * 2 : 256;
+    size_t stride = 3 * sizeof(uint64_t) + sizeof(uint32_t);
+    if (cap <= placed.cap || SIZE_MAX / stride < cap)
+        return false;
+    uint64_t *lo = malloc(cap * stride);
+    if (!lo)
+        return false;
+    uint64_t *hi = lo + cap, *gpu = hi + cap;
+    if (placed.n) {
+        size_t bytes = placed.n * sizeof *lo;
+        memcpy(lo, placed.lo, bytes);
+        memcpy(hi, placed.hi, bytes);
+        memcpy(gpu, placed.gpu, bytes);
+    }
+    free(placed.lo);
+    placed.lo = lo;
+    placed.hi = hi;
+    placed.gpu = gpu;
+    placed.at = (uint32_t *)(gpu + cap);
+    placed.cap = cap;
+    return true;
+}
+
+static bool placed_add(uint64_t guest, uint64_t size, uint64_t gpu)
 {
     pthread_mutex_lock(&placed.lock);
-    if (placed.n < PLACED_MAX) {
-        placed.gpu[placed.n] = gpu;
-        placed.lo[placed.n] = guest;
-        placed.hi[placed.n++] = guest + size;
-        placed.gen++;
-    } else {
-        rl_log(RL_LOG_ERROR, "nvn", "more than %u placed pools: GPU writes to 0x%llx are not seen by texture watches",
-               PLACED_MAX, (unsigned long long)guest);
+    if (placed.n == placed.cap && !placed_grow()) {
+        pthread_mutex_unlock(&placed.lock);
+        rl_log(RL_LOG_ERROR, "nvn", "out of memory tracking placed pool at 0x%llx", (unsigned long long)guest);
+        return false;
     }
+    placed.gpu[placed.n] = gpu;
+    placed.lo[placed.n] = guest;
+    placed.hi[placed.n] = guest + size;
+    __atomic_add_fetch(&placed.n, 1, __ATOMIC_RELEASE);
+    placed.gen++;
     pthread_mutex_unlock(&placed.lock);
+    return true;
 }
 
 static void placed_remove(uint64_t guest)
@@ -2525,7 +2556,7 @@ static void placed_remove(uint64_t guest)
     pthread_mutex_lock(&placed.lock);
     for (uint32_t i = 0; i < placed.n; i++)
         if (placed.lo[i] == guest) {
-            placed.lo[i] = placed.lo[--placed.n];
+            placed.lo[i] = placed.lo[__atomic_sub_fetch(&placed.n, 1, __ATOMIC_RELEASE)];
             placed.hi[i] = placed.hi[placed.n];
             placed.gpu[i] = placed.gpu[placed.n];
             placed.gen++;
@@ -2552,7 +2583,6 @@ static bool placed_sorted_on(void)
 
 /** @brief The placements' indexes sorted by guest start, for placed.n entries as of placed.gen; placed.lock held. */
 static struct {
-    uint32_t at[PLACED_MAX];
     uint32_t n;
     uint64_t gen, longest;
     /** @brief No two placements share a byte: their ends rise with their starts, so a walk down stops at the first
@@ -2575,14 +2605,14 @@ static void placed_written(uint64_t lo, uint64_t hi)
             placed_by_lo.n = placed.n;
             placed_by_lo.longest = 0;
             for (uint32_t i = 0; i < placed.n; i++) {
-                placed_by_lo.at[i] = i;
+                placed.at[i] = i;
                 if (placed.hi[i] - placed.lo[i] > placed_by_lo.longest)
                     placed_by_lo.longest = placed.hi[i] - placed.lo[i];
             }
-            qsort(placed_by_lo.at, placed_by_lo.n, sizeof placed_by_lo.at[0], placed_lo_cmp);
+            qsort(placed.at, placed_by_lo.n, sizeof placed.at[0], placed_lo_cmp);
             placed_by_lo.apart = true;
             for (uint32_t k = 1; k < placed_by_lo.n; k++)
-                if (placed.lo[placed_by_lo.at[k]] < placed.hi[placed_by_lo.at[k - 1]])
+                if (placed.lo[placed.at[k]] < placed.hi[placed.at[k - 1]])
                     placed_by_lo.apart = false;
             placed_by_lo.gen = placed.gen + 1;
         }
@@ -2590,13 +2620,13 @@ static void placed_written(uint64_t lo, uint64_t hi)
         uint32_t a = 0, b = placed_by_lo.n;
         while (a < b) {
             uint32_t m = a + (b - a) / 2;
-            if (placed.lo[placed_by_lo.at[m]] < hi)
+            if (placed.lo[placed.at[m]] < hi)
                 a = m + 1;
             else
                 b = m;
         }
         for (uint32_t k = a; k-- > 0;) {
-            uint32_t i = placed_by_lo.at[k];
+            uint32_t i = placed.at[k];
             if (placed_by_lo.apart ? placed.hi[i] <= lo : placed.lo[i] + placed_by_lo.longest <= lo)
                 break;
             placed_stat[1]++;
@@ -2631,6 +2661,18 @@ static void placed_marked(uint64_t bit, void *user)
             nvn_watch_touch(guest, 4096);
         }
     }
+}
+
+void nvn_vk_placement_check(uint64_t guest, uint64_t page, uint32_t count)
+{
+    for (uint32_t i = 0; i < count; i++)
+        placed_add(guest + i * page, page, guest + i * page);
+    /* Exercise a removal and relocation after the index has been built. */
+    placed_written(guest, guest + page);
+    placed_remove(guest);
+    placed_written(guest + (count - 1) * page, guest + count * page);
+    for (uint32_t i = 1; i < count; i++)
+        placed_remove(guest + i * page);
 }
 
 bool nvn_vk_can_place(void)
@@ -2759,7 +2801,10 @@ bool nvn_vk_place(uint64_t guest, uint64_t size, nvn_import *out)
     VkBufferDeviceAddressInfo ai = { .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = buf };
     out->gpu = VK(vkGetBufferDeviceAddress)(g.dev, &ai);
     if (out->gpu) {
-        placed_add(guest, size, out->gpu);
+        if (!placed_add(guest, size, out->gpu)) {
+            nvn_vk_unimport_keep(out, true);
+            return false;
+        }
         out->direct = true;
         __atomic_add_fetch(&g_direct, 1, __ATOMIC_ACQ_REL);
     }
@@ -2776,7 +2821,8 @@ bool nvn_vk_place(uint64_t guest, uint64_t size, nvn_import *out)
 static void unplace(nvn_import *im, bool keep)
 {
     uint64_t guest = im->place_guest, size = im->place_size, page = hos.vm.host_page;
-    placed_remove(guest);
+    if (im->direct)
+        placed_remove(guest);
     nvn_watch_release(guest, size);
     /* Only the pages that are not zero are kept: the pages given back read zero already. A page the guest made
      * unreadable is read through the kernel's view. */
@@ -5038,7 +5084,7 @@ static bool wait_slot(uint32_t s)
         rl_log(RL_LOG_ERROR, "nvn", "the host device failed while running a submit (%d: -4 is a lost device)", (int)vr);
     if (vr == VK_ERROR_DEVICE_LOST)
         fault_report();
-    if (ok && placed.n) {
+    if (ok && __atomic_load_n(&placed.n, __ATOMIC_ACQUIRE)) {
         /* Stores through built addresses are known by the pages they marked; the rest by their ranges. */
         if (pending[s].w.all) {
             pthread_mutex_lock(&placed.lock);
