@@ -395,8 +395,10 @@ any storage with no tree.
   stops otherwise. Setting and then resetting a width needs no feature;
   ordinary filled triangles and rasterizer discard do not consume it.
 - NVN post-snap conservative coverage requires `VK_EXT_conservative_rasterization`
-  with no extra base footprint, matching degenerate handling, and exact
-  support for the requested quarter-pixel dilation. Unsupported draws stop
+  and exact support for the requested quarter-pixel dilation. For filled
+  triangle draws, a host that also covers degenerate triangles or adds a
+  base overestimate can cover extra pixels. The runtime warns once and
+  reports those draws per present. Unsupported draws stop
   instead of drawing ordinary coverage or reducing the dilation. Pre-snap
   modes and conservative non-fill polygon modes also stop. Turning coverage
   off does not erase the programmed dilation.

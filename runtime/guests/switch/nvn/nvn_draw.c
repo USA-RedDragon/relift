@@ -1585,6 +1585,19 @@ static bool may_draw_lines(const nvn_gfx *st, const pipe_key *k)
            k->topology == VK_PRIMITIVE_TOPOLOGY_LINE_STRIP_WITH_ADJACENCY;
 }
 
+/* Count recorded draws, not fixed-state builds: a memo hit skips those, a shadow check builds twice. */
+static void note_conservative_draw(const pipe_key *k)
+{
+    if (!k->conservative_raster || (!g.conservative_degenerate_triangles && g.conservative_base == 0) ||
+        (k->topology != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST && k->topology != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP &&
+         k->topology != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN))
+        return;
+    if (NVN_S1_ADD(conservative_fallback) == 0)
+        rl_log(RL_LOG_WARN, "nvn", "using host conservative triangle coverage: base overestimation %.9g px, "
+               "degenerateTrianglesRasterized %u; post-snap coverage may include extra pixels",
+               g.conservative_base, (unsigned)g.conservative_degenerate_triangles);
+}
+
 static bool line_width_supported(float width)
 {
     return width == 1.0f || (g.wide_lines && width > 0 && width >= g.line_min && width <= g.line_max &&
@@ -1721,17 +1734,17 @@ int nvn_draw_fixed_state(replay *r, pipe_key *k)
             return nvn_vk_stop(r, "conservative raster control 0x%x needs pre-snap coverage", st->conservative_control);
         if (!g.conservative_raster)
             return nvn_vk_stop(r, "conservative coverage requires VK_EXT_conservative_rasterization");
-        /* NV_conservative_raster and NV_conservative_raster_pre_snap_triangles: post-snap coverage includes
-         * edge contact, but never a zero-area triangle. The EXT overestimate must not enlarge that footprint. */
-        if (g.conservative_base != 0 || k->polygon != VK_POLYGON_MODE_FILL)
-            return nvn_vk_stop(r, "conservative post-snap coverage with host overestimation %g and polygon mode %u",
-                               g.conservative_base, k->polygon);
         bool lines = may_draw_lines(st, k);
         bool points = k->topology == VK_PRIMITIVE_TOPOLOGY_POINT_LIST || st->code[2] || k->mesh_mode == 1;
-        bool triangles = (!points && !lines) || st->code[2] || k->mesh_mode == 1;
+        /* Keep conservative edge contact for filled triangles even when the host may also cover snapped
+         * degenerates or expand the footprint. Do not relax checks for unknown, point or line output. */
+        if ((g.conservative_base != 0 && (points || lines)) || k->polygon != VK_POLYGON_MODE_FILL)
+            return nvn_vk_stop(r, "conservative post-snap coverage with host overestimation %g and polygon mode %u",
+                               g.conservative_base, k->polygon);
         if ((points || lines) && !g.conservative_points_lines)
             return nvn_vk_stop(r, "the host cannot rasterize points or lines conservatively");
-        if ((triangles && g.conservative_degenerate_triangles) || (lines && g.conservative_degenerate_lines))
+        if (((st->code[2] || k->mesh_mode == 1) && g.conservative_degenerate_triangles) ||
+            (lines && g.conservative_degenerate_lines))
             return nvn_vk_stop(r, "host conservative rasterization covers degenerate primitives in post-snap mode");
         float extra = 0.25f * (float)st->conservative_dilate;
         if (extra > g.conservative_extra_max || (g.conservative_step > 0 && fmodf(extra, g.conservative_step) != 0))
@@ -4755,6 +4768,7 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     else
         VK(vkCmdDraw)(g.cb, count, st->inst_count, first, st->inst_base);
     nvn_cond_end(st);
+    note_conservative_draw(&k);
     AMARK("record: cond+draw");
     nvn_vk_pass_drew(mods[0] ? mods[0]->key : NULL, mods[1] ? mods[1]->key : NULL, xp ? dd.xcount : count);
     AMARK("record: pass drew");
@@ -5297,6 +5311,7 @@ static int draw_mesh_compute(replay *r, module *const *mods, pipe_key *k, const 
     } else {
         VK(vkCmdDrawIndirect)(g.cb, d.mbuf, 4ull * MESH_H_DRAW, 1, 16);
     }
+    note_conservative_draw(&kg);
     nvn_counters_end(counted);
     nvn_vk_end_rendering();
     return RL_OK;
