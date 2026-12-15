@@ -1146,6 +1146,8 @@ TEST(framegen_fsr3_presents_one_midpoint_and_one_original_per_pair)
     unsetenv(RL_WINDOW_ENV);
     rl_settings_reset();
     rl_settings_declare_runtime();
+    CHECK(rl_settings_set("video.frame_generation_method", "fsr3") == RL_SETTING_OK);
+    CHECK_EQ(rl_setting_enum("video.frame_generation_method"), RL_FG_METHOD_FSR3);
     CHECK(rl_settings_set("video.frame_generation", "2x") == RL_SETTING_OK);
     CHECK(rl_settings_set("video.frame_pacing", "true") == RL_SETTING_OK);
     rl_window_set_backend(rl_offscreen_backend());
