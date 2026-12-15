@@ -8290,7 +8290,7 @@ static void nvn_vk_upimg_report(double frames)
 }
 
 /** @brief Fills v from its guest bytes for cause (counted by it, named in the upload trace note). */
-static bool upload(replay *r, vimg *v, tx_cause cause)
+static bool upload_from(replay *r, vimg *v, tx_cause cause, vimg *fresh)
 {
     upimg_note(v, __builtin_return_address(0));
     image_watch(v, "upload from guest bytes", NULL);
@@ -8300,7 +8300,13 @@ static bool upload(replay *r, vimg *v, tx_cause cause)
     if (g_recording && !open_pass.open)
         nvn_gpuprof_mark_kinds();
     move_path = "other";
-    bool ok = upload_body(r, v);
+    bool ok = fresh && nvn_untile_refill(r, fresh, v);
+    if (ok) {
+        move_path = "device";
+        __atomic_fetch_add(&nvn_ab_engaged, 1, __ATOMIC_RELAXED);
+    } else {
+        ok = upload_body(r, v);
+    }
     if (ok && g_recording && !open_pass.open)
         nvn_gpuprof_mark("upload");
     ppc.upload_ns += (uint64_t)(now_ns() - t0);
@@ -8320,6 +8326,8 @@ static bool upload(replay *r, vimg *v, tx_cause cause)
     }
     return ok;
 }
+
+static bool upload(replay *r, vimg *v, tx_cause cause) { return upload_from(r, v, cause, NULL); }
 
 /**
  * @brief RELIFT_NVN_DUMP_UPLOAD=format:width:height:path writes the guest bytes of the first image of that format and size
@@ -9281,6 +9289,23 @@ static bool target_dead(replay *r, vimg *u)
 static int one_upload_on = -1;
 static int8_t one_upload_ab = -1;
 
+static int refill_on = -1;
+void nvn_vk_alias_refill_force(int on) { refill_on = on; }
+
+/** @brief Only the GPU write just recorded proves the source still owns every byte of the covered range. */
+static bool alias_move(replay *r, vimg *v, vimg *src, bool once)
+{
+    static int8_t ab_refill = -1;
+    uint64_t before = wb_count;
+    if (!write_back(r, src))
+        return false;
+    if (once)
+        return true;
+    bool fresh = src->wb_seq > before && !strcmp(move_path, "gpu") &&
+                 nvn_flag("RELIFT_NVN_ALIAS_REFILL", &refill_on, &ab_refill);
+    return upload_from(r, v, TX_ALIAS, fresh ? src : NULL);
+}
+
 void nvn_vk_alias_one_upload_force(int on) { one_upload_on = on; }
 
 /**
@@ -9454,7 +9479,7 @@ static vimg *sync_from(replay *r, vimg *v, uint64_t since, bool deferred)
         } else {
             alias_pair_count(src, v);
             moving_for_alias = true;
-            bool moved = write_back(r, src) && (once || upload(r, v, TX_ALIAS));
+            bool moved = alias_move(r, v, src, once);
             moving_for_alias = false;
             if (moved && once)
                 unfilled = src;
