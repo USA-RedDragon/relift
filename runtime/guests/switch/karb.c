@@ -255,6 +255,8 @@ static void try_acquire(hos_thread *t)
     }
 }
 
+void (*hos_key_signal)(const hos_thread *waiter);
+
 void hos_signal_process_wide_key(uint64_t key, int32_t count)
 {
     hos_lock();
@@ -264,6 +266,9 @@ void hos_signal_process_wide_key(uint64_t key, int32_t count)
         if (!t)
             break;
         list_remove(&hos.cv_waiters, t);
+        void (*signal_hook)(const hos_thread *) = __atomic_load_n(&hos_key_signal, __ATOMIC_ACQUIRE);
+        if (signal_hook)
+            signal_hook(t);
         try_acquire(t);
     }
     hos_sched_unhold();
