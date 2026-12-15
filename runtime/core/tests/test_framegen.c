@@ -91,10 +91,8 @@ TEST(framegen_vblank_or_variable_refresh)
                 CHECK_EQ(rl_fg_display_period(frame, refresh, shown, true), 0);
                 int64_t period = rl_fg_display_period(frame, refresh, shown, false);
                 CHECK_EQ(period % refresh, 0);
-                if (shown == 1) {
-                    CHECK(period >= frame - 10);
+                if (shown == 1)
                     continue;
-                }
                 CHECK_EQ(period, refresh);
                 int64_t next = 0, last = 0, due[8];
                 float phase[8];
@@ -116,19 +114,45 @@ TEST(framegen_vblank_or_variable_refresh)
     }
 }
 
+TEST(framegen_off_never_drops_a_game_frame_on_a_fixed_display)
+{
+    const int64_t mhz[] = { 165000, 164960, 144000, 120000, 60000 };
+    const int64_t rates[] = { 60, 30, 28 };
+    for (int i = 0; i < 5; i++)
+        for (int r = 0; r < 3; r++) {
+            int64_t refresh = 1000000000000ll / mhz[i], frame = 1000000000ll / rates[r];
+            int64_t period = rl_fg_display_period(frame, refresh, 1, false);
+            CHECK_EQ(period % refresh, 0);
+            /* A cadence longer than the game's frame would drop game frames. */
+            CHECK(period <= frame + frame / 200);
+            int64_t next = 0, shown = 0, game = 600;
+            for (int k = 1; k <= game; k++) {
+                int64_t due[8];
+                float phase[8];
+                if (!period)
+                    shown++;
+                else if (rl_fg_grid(&next, k * frame, frame, period, due, phase))
+                    shown++;
+            }
+            CHECK_EQ(shown, game);
+        }
+}
+
 TEST(framegen_fixed_display_has_one_interval_across_game_frame_boundaries)
 {
     const int64_t mhz[] = { 164960, 144000, 120000, 60000 };
     const int64_t frames[] = { 33333333, 22222222 };
-    /* Off uses the fastest divisor the source can supply. With 2x, choose the closest display rate. */
-    const int ticks[4][2][2] = { { { 6, 3 }, { 4, 2 } }, { { 5, 2 }, { 4, 2 } },
-                                 { { 4, 2 }, { 3, 2 } }, { { 2, 1 }, { 2, 1 } } };
+    /* Without interpolation keep exact divisors only. With 2x choose the closest display rate. */
+    const int ticks[4][2][2] = { { { 0, 3 }, { 0, 2 } }, { { 0, 2 }, { 0, 2 } },
+                                 { { 4, 2 }, { 0, 2 } }, { { 2, 1 }, { 0, 1 } } };
     for (int i = 0; i < 4; i++)
         for (int j = 0; j < 2; j++)
             for (int fg = 0; fg < 2; fg++) {
                 int64_t refresh = 1000000000000ll / mhz[i], frame = frames[j];
                 int64_t period = rl_fg_period(frame, refresh, fg ? 2 : 1);
                 CHECK_EQ(period, refresh * ticks[i][j][fg]);
+                if (!period)
+                    continue;
                 int64_t next = 0, last = 0;
                 for (int k = 1; k <= 300; k++) {
                     int64_t due[8];
