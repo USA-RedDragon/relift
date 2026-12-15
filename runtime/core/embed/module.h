@@ -168,6 +168,9 @@ PUBLIC void *GUEST_PTR(INSTANCE *handle, uint64_t guest, uint64_t size)
         embed_image *im = &a->image;
         if (guest >= im->heap_lo && guest <= im->heap_top && size <= im->heap_top - guest)
             p = im->mem + guest;
+        for (size_t i = 0; !p && i < im->count; ++i)
+            if (contains(im->regions[i].lo, im->regions[i].hi, guest, size))
+                p = im->mem + guest;
         leave(a);
     }
     return p;

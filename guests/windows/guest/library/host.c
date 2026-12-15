@@ -30,6 +30,8 @@ int main(void)
     assert(winprobe_guest_alloc(a, 64, &g) == 0 && g && !(g & 15));
     uint64_t *p = winprobe_guest_ptr(a, g, 64);
     assert(p && !winprobe_guest_ptr(a, g, 1u << 20) && !winprobe_guest_ptr(a, 8, 8));
+    const uint8_t *header = winprobe_guest_ptr(a, 0x10000, 2);
+    assert(header && header[0] == 'M' && header[1] == 'Z');
     p[3] = 0x1234567890;
     assert(!winprobe_call_peek(a, g + 24, &r) && r == 0x1234567890);
     assert(winprobe_guest_alloc(a, (uint64_t)1 << 40, &g2) == WINPROBE_RESOURCE);
