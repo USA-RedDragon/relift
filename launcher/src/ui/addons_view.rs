@@ -81,8 +81,7 @@ impl Addons {
         self.checking = Some(std::thread::spawn(move || {
             paths
                 .into_iter()
-                .filter_map(|(i, path)| {
-                    let project = addons::Project::open(&path).ok()?;
+                .filter_map(|(i, project)| {
                     let status = match project.reason(&cli) {
                         Ok(Some(why)) => format!("Rebuild · {why}"),
                         Ok(None) if project.built().ok().flatten().is_some() => {

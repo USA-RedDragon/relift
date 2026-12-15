@@ -375,6 +375,9 @@ impl Review {
             .filter(|p| p.guest == "windows")
         {
             ui.label(RichText::new("Mods").font(bold(15.)));
+            if let Some(path) = &project.locked_mod {
+                wrapped_value(ui, &format!("Project mod: {}", short_path(path)));
+            }
             let mut remove = None;
             for (index, path) in project.mods.iter().enumerate() {
                 ui.horizontal_wrapped(|ui| {
@@ -396,7 +399,7 @@ impl Review {
                 .nav_field("Mod file", &mut self.mod_path);
                 if ui.button("Add mod").nav().clicked() {
                     let file = project.path.join(self.mod_path.trim());
-                    if file.is_file() && !project.mods.contains(&file) {
+                    if file.is_file() && !project.active_mods().any(|m| m == &file) {
                         project.mods.push(file);
                         self.mod_path.clear();
                         self.error = None;

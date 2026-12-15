@@ -12,7 +12,7 @@ pub(crate) struct Addon {
     pub status: String,
     pub files: Vec<PathBuf>,
     pub mode: Option<&'static str>,
-    pub project: Option<PathBuf>,
+    pub project: Option<Project>,
     pub mods: Option<String>,
 }
 
@@ -57,43 +57,44 @@ pub(crate) fn scan(folder: &Path) -> io::Result<Vec<Addon>> {
     }
     let mut root_project = false;
     for path in projects {
-        let Ok(lib) = Project::open(&path) else {
+        let Ok(libs) = Project::all(&path) else {
             continue;
         };
         root_project |= path == folder;
-        let output = lib.output();
-        let key = path.display().to_string();
-        let mods = lib
-            .mods
-            .iter()
-            .filter_map(|m| m.file_name())
-            .map(|m| m.to_string_lossy())
-            .collect::<Vec<_>>()
-            .join(", ");
-        let mut row = Addon {
-            name: lib.namespace,
-            status: "Library project · Not built".into(),
-            files: vec![],
-            mode: None,
-            project: Some(path),
-            mods: Some(if mods.is_empty() { "None".into() } else { mods }),
-        };
-        if output.is_dir() {
-            for entry in fs::read_dir(&output)? {
-                let entry = entry?;
-                if entry.file_type()?.is_file() && crate::scan::is_library(&entry.path()) {
-                    row.files.push(entry.path());
+        for lib in libs {
+            let output = lib.output();
+            let key = output.display().to_string();
+            let mods = lib
+                .active_mods()
+                .filter_map(|m| m.file_name())
+                .map(|m| m.to_string_lossy())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let mut row = Addon {
+                name: lib.namespace.clone(),
+                status: "Library project · Not built".into(),
+                files: vec![],
+                mode: None,
+                project: Some(lib),
+                mods: Some(if mods.is_empty() { "None".into() } else { mods }),
+            };
+            if output.is_dir() {
+                for entry in fs::read_dir(&output)? {
+                    let entry = entry?;
+                    if entry.file_type()?.is_file() && crate::scan::is_library(&entry.path()) {
+                        row.files.push(entry.path());
+                    }
                 }
             }
+            rows.insert(key, row);
         }
-        rows.insert(key, row);
     }
     if !root_project {
         let project = folder
             .ancestors()
             .nth(3)
-            .and_then(|p| Project::open(p).ok())
-            .filter(|p| p.output() == folder);
+            .and_then(|p| Project::all(p).ok())
+            .and_then(|libs| libs.into_iter().find(|p| p.output() == folder));
         for entry in fs::read_dir(folder)? {
             let e = entry?;
             let path = e.path();
@@ -118,7 +119,7 @@ pub(crate) fn scan(folder: &Path) -> io::Result<Vec<Addon>> {
                 mode,
                 files: vec![],
                 status: String::new(),
-                project: project.as_ref().map(|p| p.path.clone()),
+                project: project.clone(),
                 mods: None,
             });
             row.files.push(path);
@@ -155,6 +156,10 @@ pub struct Project {
     pub guest: String,
     pub root: PathBuf,
     pub abi: PathBuf,
+    #[serde(rename = "mods")]
+    pub locked_mod: Option<PathBuf>,
+    #[serde(skip)]
+    multiple: bool,
     #[serde(skip)]
     pub mods: Vec<PathBuf>,
 }
@@ -165,33 +170,67 @@ pub(crate) struct Built {
 }
 impl Project {
     pub fn open(path: &Path) -> io::Result<Self> {
+        let mut libs = Self::all(path)?;
+        if libs.len() != 1 {
+            return Err(io::Error::other(
+                "Choose a library in Upscalers and add-ons.",
+            ));
+        }
+        Ok(libs.remove(0))
+    }
+    pub(crate) fn active_mods(&self) -> impl Iterator<Item = &PathBuf> {
+        self.locked_mod.iter().chain(&self.mods)
+    }
+    fn all(path: &Path) -> io::Result<Vec<Self>> {
+        #[derive(serde::Deserialize)]
+        #[serde(untagged)]
+        enum Libraries {
+            One(Project),
+            Many(Vec<Project>),
+        }
         #[derive(serde::Deserialize)]
         struct Doc {
-            library: Project,
+            library: Libraries,
             game: Option<toml::Value>,
         }
         let doc: Doc = toml::from_str(&fs::read_to_string(path.join("relift.toml"))?)
             .map_err(io::Error::other)?;
-        let mut lib = doc.library;
-        if doc.game.is_some()
-            || !valid_name(&lib.namespace)
-            || !matches!(lib.guest.as_str(), "linux" | "windows")
-        {
-            return Err(io::Error::other("Not a supported library project."));
+        let mut libs = match doc.library {
+            Libraries::One(one) => vec![one],
+            Libraries::Many(many) => many,
+        };
+        let multiple = libs.len() > 1;
+        let mut names = std::collections::BTreeSet::new();
+        for lib in &mut libs {
+            lib.multiple = multiple;
+            if doc.game.is_some()
+                || !names.insert(lib.namespace.clone())
+                || !valid_name(&lib.namespace)
+                || !matches!(lib.guest.as_str(), "linux" | "windows")
+            {
+                return Err(io::Error::other("Not a supported library project."));
+            }
+            lib.path = path.canonicalize()?;
+            lib.root = lib.path.join(&lib.root);
+            lib.abi = lib.path.join(&lib.abi);
+            lib.locked_mod = lib.locked_mod.as_ref().map(|m| lib.path.join(m));
+            if let Some(built) = lib.built()? {
+                lib.mods = built.mods;
+                lib.mods.retain(|p| Some(p) != lib.locked_mod.as_ref());
+            }
         }
-        lib.path = path.canonicalize()?;
-        lib.root = lib.path.join(lib.root);
-        lib.abi = lib.path.join(lib.abi);
-        if let Some(built) = lib.built()? {
-            lib.mods = built.mods;
-        }
-        Ok(lib)
+        Ok(libs)
     }
     pub fn output(&self) -> PathBuf {
         self.path.join("build/library").join(&self.namespace)
     }
     fn receipt(&self) -> PathBuf {
-        self.path.join(".relift-library.json")
+        if self.multiple {
+            self.path
+                .join(format!(".relift-library-{}.json", self.namespace))
+        } else {
+            self.path.join(".relift-library.json")
+        }
     }
     pub(crate) fn built(&self) -> io::Result<Option<Built>> {
         if !self.receipt().try_exists()? {
@@ -201,6 +240,9 @@ impl Project {
     }
     pub fn request(&self) -> io::Result<crate::BuildRequest> {
         let mut args = vec!["build".into()];
+        if self.multiple {
+            args.extend(["--library".into(), self.namespace.clone()]);
+        }
         for m in &self.mods {
             let path = m
                 .to_str()
@@ -227,10 +269,10 @@ impl Project {
             self.abi.clone(),
             self.path.join("relift.toml"),
         ];
-        if !self.mods.is_empty() {
+        if self.active_mods().next().is_some() {
             files.push(self.path.join("mods.lock"));
         }
-        files.extend(self.mods.clone());
+        files.extend(self.active_mods().cloned());
         let hashes = files
             .iter()
             .map(|file| {
@@ -353,6 +395,29 @@ mod tests {
             assert_ne!(receipt, project.capture(&cli).unwrap(), "{name}");
             file(p.join(name), b"initial").unwrap();
         }
+    }
+    #[test]
+    fn every_namespace_has_its_own_rebuild_and_locked_mod() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path();
+        let mut doc = String::new();
+        for name in ["alpha", "beta"] {
+            doc.push_str(&format!("[[library]]\nnamespace='{name}'\nguest='windows'\nroot='{name}.dll'\nabi='{name}.toml'\nmods='{name}-mod.toml'\n"));
+        }
+        file(p.join("relift.toml"), doc.as_bytes()).unwrap();
+        let items = scan(p).unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[1].mods.as_deref(), Some("beta-mod.toml"));
+        assert!(Project::open(p).is_err());
+        let selected = items[1].project.as_ref().unwrap();
+        assert_eq!(
+            selected.request().unwrap().commands[0],
+            ["build", "--library", "beta"]
+        );
+        assert_ne!(
+            selected.receipt(),
+            items[0].project.as_ref().unwrap().receipt()
+        );
     }
     #[test]
     fn one_addon_per_provider_and_no_suggestions_for_an_empty_folder() {
