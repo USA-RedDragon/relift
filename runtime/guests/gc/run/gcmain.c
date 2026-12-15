@@ -137,6 +137,7 @@ static void to_file(void *user, uint8_t b) { fputc(b, (FILE *)user); }
 int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
 {
     const char *uart = NULL, *disc = NULL, *card = NULL;
+    bool no_card = false;
     /* RELIFT_GC_DUMP_RAW=1 captures pre-conversion EFB copies instead of the VI-selected XFB. */
     const char *capture = getenv("RELIFT_GC_DUMP_RAW");
     bool raw = capture && !strcmp(capture, "1");
@@ -147,6 +148,8 @@ int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
             disc = argv[++i];
         else if (!strcmp(argv[i], "--card") && i + 1 < argc)
             card = argv[++i];
+        else if (!strcmp(argv[i], "--no-card"))
+            no_card = true;
         else if (!strcmp(argv[i], "--raw-efb"))
             raw = true;
         else {
@@ -228,7 +231,19 @@ int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
         /* code_init captured the lifted image's hashes. Discard that image:
          * only the bytes supplied by BS2 and its disc reads may run. */
         rl_gc_code_invalidate(RL_GC_MEM1_CACHED, RL_GC_MEM1_SIZE);
-        if (!rl_gc_mount_disc(m, disc) || !rl_gc_bs2(m, c, vm.base, &entry)) {
+        if (!rl_gc_mount_disc(m, disc)) {
+            fprintf(stderr, "relift-gc: cannot read the disc: %s\n", disc);
+            rl_sched_destroy(s);
+            rl_gc_destroy(m);
+            return 1;
+        }
+        /* Slot A holds the game's own card, blank on first use, unless --card or --no-card says otherwise. */
+        if (!card && !no_card) {
+            const char *dir = getenv("RELIFT_SAVE");
+            if (!rl_gc_mount_default_card(m, dir && *dir ? dir : "save"))
+                fprintf(stderr, "relift-gc: no memory card in slot A (cannot create the game's card)\n");
+        }
+        if (!rl_gc_bs2(m, c, vm.base, &entry)) {
             fprintf(stderr, "relift-gc: disc boot failed: %s\n", disc);
             rl_sched_destroy(s);
             rl_gc_destroy(m);

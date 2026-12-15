@@ -69,3 +69,32 @@ TEST(gc_exi_card_page_persists_and_sector_erase_resets_it)
     rl_gc_destroy(m);
     CHECK_EQ(remove(path), 0);
 }
+
+TEST(gc_default_card_is_a_blank_per_game_file_in_the_save_dir)
+{
+    const char *gcm = "gc-card-id.gcm", *dir = "gc-card-saves", *file = "gc-card-saves/GZLE01.card.raw";
+    FILE *d = fopen(gcm, "wb");
+    CHECK(d != NULL);
+    CHECK_EQ(fwrite("GZLE01\0\0", 1, 8, d), 8);
+    CHECK_EQ(fwrite("                        ", 1, 24, d), 24);
+    fclose(d);
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    CHECK(!rl_gc_mount_default_card(m, dir));
+    CHECK(rl_gc_mount_disc(m, gcm));
+    CHECK(rl_gc_mount_default_card(m, dir));
+    CHECK(rl_gc_read(m, EXI, 4) & 0x1000);
+    rl_gc_destroy(m);
+    FILE *f = fopen(file, "rb");
+    CHECK(f != NULL);
+    uint8_t b[16];
+    CHECK_EQ(fread(b, 1, 16, f), 16);
+    for (int i = 0; i < 16; i++)
+        CHECK_EQ(b[i], 0xff);
+    fseek(f, 0, SEEK_END);
+    CHECK_EQ(ftell(f), 4 * 128 * 1024);
+    fclose(f);
+    CHECK_EQ(remove(file), 0);
+    CHECK_EQ(remove(dir), 0);
+    CHECK_EQ(remove(gcm), 0);
+}

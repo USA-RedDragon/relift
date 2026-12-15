@@ -10,7 +10,9 @@
  */
 #include "gc_int.h"
 
+#include <errno.h>
 #include <string.h>
+#include <sys/stat.h>
 
 enum { SECTOR = 8192, MBIT = 128 * 1024 };
 
@@ -44,6 +46,25 @@ bool rl_gc_mount_card(rl_gc *m, const char *path)
     m->sram[58] = 0xff;
     m->exi.ch[0].csr |= 0x1000;
     return true;
+}
+
+bool rl_gc_mount_default_card(rl_gc *m, const char *dir)
+{
+    char id[7] = {0}, path[4096];
+    if (!dir || !*dir || !rl_gc_disc_read(m, 0, id, 6))
+        return false;
+    for (int i = 0; i < 6; i++)
+        if (id[i] <= ' ' || id[i] >= 0x7f || id[i] == '/' || id[i] == '\\')
+            return false;
+#ifdef _WIN32
+    if (mkdir(dir) && errno != EEXIST)
+#else
+    if (mkdir(dir, 0777) && errno != EEXIST)
+#endif
+        return false;
+    if (snprintf(path, sizeof path, "%s/%s.card.raw", dir, id) >= (int)sizeof path)
+        return false;
+    return rl_gc_mount_card(m, path);
 }
 
 static void card_done(rl_gc *m)
