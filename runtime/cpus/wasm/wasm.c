@@ -102,21 +102,38 @@ const char *rl_wasm_trap_message(uint32_t code)
 }
 
 static rl_ctx *ctx_rest(rl_ctx *c, const rl_wasm_module *m);
+static rl_ctx *create(const rl_wasm_module *m, uint64_t min_pages, uint64_t max_pages, uint8_t **mem);
 
-rl_ctx *rl_wasm_new(const rl_wasm_module *m, uint8_t **mem)
+uint64_t rl_wasm_seg_len(const rl_ctx *c, uint64_t k) { return c->dropped[k] ? 0 : c->mod->data_len[k]; }
+
+void rl_wasm_init_seg(rl_ctx *c, uint8_t *mem, uint64_t k, uint64_t d, uint64_t s, uint64_t n)
+{
+    memcpy(mem + d, c->mod->data[k] + s, (size_t)n);
+}
+
+rl_ctx *rl_wasm_new(const rl_wasm_module *m, uint8_t **mem) { return create(m, m->mem_min, m->mem_max, mem); }
+
+rl_ctx *rl_wasm_new_import(const rl_wasm_module *m, uint64_t pages, uint64_t max_pages, uint8_t **mem)
+{
+    if (!m->has_memory || pages < m->mem_min || max_pages > m->mem_max || pages > max_pages)
+        return NULL;
+    return create(m, pages, max_pages, mem);
+}
+
+static rl_ctx *create(const rl_wasm_module *m, uint64_t min_pages, uint64_t max_pages, uint8_t **mem)
 {
     rl_ctx *c = calloc(1, sizeof *c);
     if (!c)
         return NULL;
     c->mod = m;
-    uint64_t max = m->has_memory ? m->mem_max * PAGE : 0;
+    uint64_t max = m->has_memory ? max_pages * PAGE : 0;
     uint64_t size = max + PAGE;
     uint8_t *base = reserve(size);
     if (!base)
         return NULL;
     c->mem_max = max;
     c->mem_size = 0;
-    if (m->has_memory && m->mem_min && rl_wasm_grow(c, base, 0, (uint32_t)m->mem_min) == UINT32_MAX)
+    if (m->has_memory && min_pages && rl_wasm_grow(c, base, 0, (uint32_t)min_pages) == UINT32_MAX)
         return NULL;
     *mem = base;
     if (m->mem_shared) {

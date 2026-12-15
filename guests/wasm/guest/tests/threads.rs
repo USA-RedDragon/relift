@@ -131,3 +131,85 @@ fn threads_share_memory_atomics_and_wake_each_other() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+const WAT_IMPORTED: &str = r#"
+(module
+  (import "env" "memory" (memory 1 4 shared))
+  (data $d "hello")
+  (func (export "init")
+    (if (i32.eqz (i32.atomic.rmw.cmpxchg (i32.const 64) (i32.const 0) (i32.const 1)))
+      (then (memory.init $d (i32.const 100) (i32.const 0) (i32.const 5))))
+    (data.drop $d))
+  (func (export "peek") (result i64) (i64.load (i32.const 100)))
+  (func (export "again") (memory.init $d (i32.const 0) (i32.const 0) (i32.const 1)))
+  (func (export "grow") (result i32) (memory.grow (i32.const 1)))
+  (func (export "size") (result i32) (memory.size)))
+"#;
+
+const MAIN_IMPORTED: &str = r#"
+#include <stdio.h>
+#include <wasm.h>
+extern const rl_wasm_module t_module;
+static uint32_t fn(const char *n) { return (uint32_t)rl_wasm_export_index(&t_module, n, RL_WASM_FUNC); }
+int main(void)
+{
+    uint8_t *mem;
+    printf("too big %s\n", rl_wasm_new_import(&t_module, 1, 8, &mem) ? "linked" : "refused");
+    rl_ctx *a = rl_wasm_new_import(&t_module, 2, 4, &mem);
+    if (!a || rl_wasm_instantiate(a, mem))
+        return 2;
+    rl_ctx *b = rl_wasm_new_sharing(&t_module, a);
+    if (!b || rl_wasm_instantiate(b, mem))
+        return 3;
+    uint64_t r[1] = {0};
+    int ta = rl_wasm_call(a, mem, fn("init"), NULL, NULL);
+    int tb = rl_wasm_call(b, mem, fn("init"), NULL, NULL);
+    rl_wasm_call(b, mem, fn("peek"), NULL, r);
+    printf("init %d %d peek %.5s\n", ta, tb, (const char *)r);
+    printf("again %s\n", rl_wasm_trap_message((uint32_t)rl_wasm_call(a, mem, fn("again"), NULL, NULL)));
+    rl_wasm_call(b, mem, fn("grow"), NULL, r);
+    printf("grow from %llu", (unsigned long long)r[0]);
+    rl_wasm_call(a, mem, fn("size"), NULL, r);
+    printf(", size seen by the other %llu\n", (unsigned long long)r[0]);
+    return 0;
+}
+"#;
+
+#[test]
+fn an_imported_shared_memory_is_initialized_once_from_a_passive_segment() {
+    if !support::have_clang() {
+        eprintln!("skipped: no clang");
+        return;
+    }
+    let dir = support::scratch("wasm-imported");
+    let wat = dir.join("t.wat");
+    let wasm = dir.join("t.wasm");
+    relift_cache::write_if_changed(&wat, WAT_IMPORTED.as_bytes()).expect("writes");
+    let Ok(out) = relift_proc::command("wat2wasm")
+        .arg("--enable-threads")
+        .arg(&wat)
+        .arg("-o")
+        .arg(&wasm)
+        .output()
+    else {
+        eprintln!("skipped: no wat2wasm");
+        return;
+    };
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let bytes = std::fs::read(&wasm).expect("reads the module");
+    let built = relift_wasm::build(&bytes, "t").expect("lifts");
+    assert!(built.failed.is_empty(), "{:?}", built.failed);
+    let exe = support::build(&dir, &built, MAIN_IMPORTED);
+    let run = relift_proc::command(&exe).output().expect("runs");
+    assert_eq!(
+        String::from_utf8_lossy(&run.stdout),
+        "too big refused\ninit 0 0 peek hello\nagain out of bounds memory access\ngrow from 2, size seen by the other 3\n",
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

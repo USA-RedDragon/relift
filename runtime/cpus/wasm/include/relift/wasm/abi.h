@@ -111,6 +111,11 @@ static inline uint64_t rl_wasm_size(const rl_ctx *c)
     return c->shared ? __atomic_load_n(&c->shared->size, __ATOMIC_ACQUIRE) : c->mem_size;
 }
 
+/** @brief The bytes of passive data segment k that memory.init may read: none once it was dropped. */
+RL_RUNTIME_API uint64_t rl_wasm_seg_len(const rl_ctx *c, uint64_t k);
+/** @brief memory.init after the lifted code checked both ranges: n bytes of segment k from s to memory at d. */
+RL_RUNTIME_API void rl_wasm_init_seg(rl_ctx *c, uint8_t *mem, uint64_t k, uint64_t d, uint64_t s, uint64_t n);
+
 /** @brief Selectors of the atomic helpers below, as relift-emit names them. */
 #define RL_ORD_PLAIN 0
 #define RL_ORD_SC 1
