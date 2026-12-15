@@ -339,9 +339,37 @@ fn absent_tev_coord_uses_zero_or_black() {
 }
 
 #[test]
-fn configurations_not_drawn_yet_are_named() {
+fn indirect_maps_and_commands_select_the_program_but_matrices_are_data() {
     let mut st = lesson8_state();
-    st.bp[0x00] |= 1 << 16;
+    st.bp[0] |= 1 << 16;
+    st.bp[0x27] = 3 | 7 << 3;
+    st.bp[0x10] = 1 << 9 | 1 << 7 | 7 << 4;
+    let config = |st: &State| Config::of(st, 0).expect("indirect map 3");
+    let c = config(&st);
+    drawable("indirect", &c);
+    st.bp[0x27] = 3;
+    assert_eq!(
+        config(&st),
+        c,
+        "absent IREF coordinate reads coordinate zero"
+    );
+    st.bp[0x06] = 0x80_0200;
+    assert_eq!(config(&st), c, "matrix and exponent are uniforms");
+    st.bp[0x27] = 2;
+    assert_ne!(config(&st), c);
+    st.bp[0x27] = 3;
+    for mode in [5, 9] {
+        st.bp[0x10] = mode << 9 | 1 << 7 | 7 << 4;
+        let dynamic = config(&st);
+        assert_ne!(dynamic, c);
+        drawable("indirect-dynamic", &dynamic);
+    }
+}
+
+#[test]
+fn more_than_four_indirect_stages_is_invalid() {
+    let mut st = lesson8_state();
+    st.bp[0x00] |= 5 << 16;
     assert!(Config::of(&st, 0).is_err(), "indirect stages");
 }
 
@@ -430,6 +458,7 @@ fn harder_config() -> Config {
             tex_swap: 2,
             kcsel: 12,
             kasel: 20,
+            indirect: base.indirect,
         },
         config::Stage {
             texmap: None,
@@ -660,8 +689,8 @@ fn a_bad_opcode_is_reported_and_the_stream_goes_on() {
 fn a_draw_not_drawn_yet_is_named_and_skipped() {
     let mut gpu = Gpu::default();
     let mut s = lesson8_format();
-    // GEN_MODE: one indirect stage.
-    s.extend(bp(0x00, 1 << 16));
+    // GEN_MODE: invalid indirect stage count.
+    s.extend(bp(0x00, 5 << 16));
     s.extend([0x80, 0, 0]);
     s.extend(bp(0x45, 2));
     let mut ev = 0;

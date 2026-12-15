@@ -370,6 +370,7 @@ mod tests {
             vat: [0; 3],
             channels: vec![(ch, unlit)],
             texgens: Vec::new(),
+            indirect: Vec::new(),
             stages: Vec::new(),
             swaps: [[0, 1, 2, 3]; 4],
             alpha_test: (7, 7, 0),
