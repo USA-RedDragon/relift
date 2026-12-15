@@ -1,5 +1,31 @@
 # Launcher components
 
+## Linux launcher
+
+The launcher package is a type 2 AppImage only. Build the native binary with
+`cargo build --locked --release --manifest-path launcher/Cargo.toml`. From the
+repository root, with ImageMagick, GNU coreutils and appimagetool installed:
+
+```sh
+launcher/appimage.sh "${CARGO_TARGET_DIR:-launcher/target}/release/relift-launcher" \
+  "${XDG_CACHE_HOME:-$HOME/.cache}/relift/sdk/appimage-runtime/20251108/$(uname -m)" \
+  relift-launcher.AppImage
+```
+
+The script verifies the CLI's pinned runtime before packing and never fetches
+one. Pass the runtime file directly if it is cached elsewhere. Use a new output
+path. This packages the launcher, not the CLI or components.
+
+Run the AppImage, open App settings (gear or F2) and choose **Install launcher**.
+Edit the absolute folder path to override `~/Applications`. Installation needs
+hard links within each destination filesystem and refuses existing files. The
+menu entry and icon live in `$XDG_DATA_HOME` (default `~/.local/share`).
+**Uninstall launcher** asks for confirmation and checks the installation receipt
+before removing the copy, entry and icon. It leaves the original download,
+projects, preferences and components alone. The action is absent in loose builds.
+
+## Component discovery
+
 Opening Get components checks the public `GET /repos/USA-RedDragon/relift/releases`
 endpoint on `api.github.com` once, on a worker thread. The launcher uses the
 first page, not a private index or the user's GitHub credentials. It caches the

@@ -120,7 +120,7 @@ fn open_part(part: &Path, start: u64) -> std::io::Result<std::fs::File> {
     Ok(file)
 }
 
-fn sha256_of(path: &Path) -> std::io::Result<String> {
+pub(crate) fn sha256_of(path: &Path) -> std::io::Result<String> {
     let mut file = std::fs::File::open(path)?;
     let mut hash = Sha256::new();
     let mut buf = vec![0u8; 1 << 16];

@@ -358,7 +358,7 @@ pub fn default_components_root() -> Option<std::path::PathBuf> {
     data_dir().map(|d| d.join("components"))
 }
 
-fn data_dir() -> Option<std::path::PathBuf> {
+pub(super) fn data_dir() -> Option<std::path::PathBuf> {
     let env = |k: &str| {
         std::env::var_os(k)
             .filter(|v| !v.is_empty())

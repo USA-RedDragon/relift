@@ -712,6 +712,7 @@ mod tests {
     fn queue_new_build_keeps_the_old_details() {
         let id = crate::JobId(3);
         let mut launcher = Launcher {
+            preferences_open: true,
             queue_open: true,
             source: Some(SourceView {
                 build: Some(build::Build::new(id)),
@@ -743,6 +744,7 @@ mod tests {
             );
         }
         assert!(!launcher.queue_open);
+        assert!(!launcher.preferences_open);
         assert_eq!(
             launcher.builds.front().and_then(SourceView::job_id),
             Some(id)
