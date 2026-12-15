@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use crate::{cli::Command, import::BoxError, projectfile, settings::Settings};
 
 mod generate;
+mod process;
 mod redirect;
 
 #[derive(Deserialize, Serialize)]
@@ -23,6 +24,8 @@ struct Project {
     namespace: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mods: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    peers: Vec<PathBuf>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -48,7 +51,7 @@ fn identifier(s: &str) -> bool {
 
 enum Input {
     Elf(Box<program::Placed>),
-    Pe(Box<relift_windows::program::Image>),
+    Pe(Vec<relift_windows::program::Image>),
 }
 
 impl Project {
@@ -103,9 +106,12 @@ impl Project {
         }
         let bytes = fs::read(&self.root)?;
         let (placed, plan) = if self.guest == "windows" {
-            let (img, p) = relift_windows::library::plan(bytes.clone(), &gates)?;
-            (Input::Pe(Box::new(img)), p)
+            let (images, p) = process::place(self, bytes.clone(), gates)?;
+            (Input::Pe(images), p)
         } else {
+            if !self.peers.is_empty() {
+                return Err("peers requires Win64".into());
+            }
             let (img, p) = library::plan(&bytes, &gates, &api.dependencies)?;
             if relift_linux::cpu::Arch::of(img.object.machine) != Some(relift_linux::cpu::Arch::X64)
                 && api
@@ -181,6 +187,7 @@ pub fn dispatch(cmd: &Command, settings: &Settings) -> Result<bool, BoxError> {
             abi: abi.clone(),
             namespace: api.namespace,
             mods: None,
+            peers: Vec::new(),
         };
         project.load()?;
         projectfile::write_stub(path, &format!("[library]\n{}", toml::to_string(&project)?))?;
@@ -341,25 +348,29 @@ fn build(
                 }
             }
         }
-        Input::Pe(img) => {
-            let result = relift_windows::lift::lift_redirected(
-                img,
-                0,
-                image,
-                &sink,
-                &redirects.keys().copied().collect(),
-            );
-            for pc in redirects.keys() {
-                if !result.entries.contains(pc) {
-                    return Err(format!("redirect {pc:#x} is not a lifted function entry").into());
-                }
-            }
-            for bad in &result.unlifted {
-                eprintln!(
-                    "relift build: not lifted at {:#x} (a call there fails with GUEST): {}",
-                    bad.at, bad.failure.message
+        Input::Pe(images) => {
+            for (index, img) in images.iter().enumerate() {
+                let result = relift_windows::lift::lift_redirected(
+                    img,
+                    index,
+                    image,
+                    &sink,
+                    &redirects.keys().copied().collect(),
                 );
-                unlifted.push(format!("{:#x}", bad.at));
+                for pc in redirects.keys() {
+                    if index == 0 && !result.entries.contains(pc) {
+                        return Err(
+                            format!("redirect {pc:#x} is not a lifted function entry").into()
+                        );
+                    }
+                }
+                for bad in &result.unlifted {
+                    eprintln!(
+                        "relift build: not lifted at {:#x} (a call there fails with GUEST): {}",
+                        bad.at, bad.failure.message
+                    );
+                    unlifted.push(format!("{:#x}", bad.at));
+                }
             }
         }
     }
@@ -451,6 +462,15 @@ fn build(
         format!("-I{}", rt.display()),
         r#"-DRL_EMBED_HEADER="core/embed/checked.h""#.into(),
     ];
+    let (pe_images, code_slots) = if let Input::Pe(images) = &placed {
+        let (index, layout, slots) = process::index(images)?;
+        put(work.join("pe_index.h"), index)?;
+        flags.push("-include".into());
+        flags.push(work.join("pe_index.h").display().to_string());
+        (layout, slots)
+    } else {
+        (Vec::new(), 0)
+    };
     if x64 {
         flags.push(format!("-iquote{}", rt.join("core").display()));
     }
@@ -502,7 +522,7 @@ fn build(
         }
     }
     put(dir.join(format!("{ns}.h")), header)?;
-    let report = serde_json::json!({"abi":api,"abi_sha256":hash,"guest":project.guest,"redirects":redirects,"inventory":plan.exports,"host":std::env::consts::ARCH,
+    let report = serde_json::json!({"abi":api,"abi_sha256":hash,"guest":project.guest,"redirects":redirects,"inventory":plan.exports,"pe_images":pe_images,"code_slots":code_slots,"host":std::env::consts::ARCH,
         "products":{"static":want("static"),"shared":want("shared")},"relocations":if win {vec!["DIR64"]} else {vec!["RELATIVE","JUMP_SLOT","GLOB_DAT","TLS_TPREL64"]},"tls":if win {"image-sized static TLS and callbacks"} else {"initial-exec, 64 KiB"},"host_services":plan.provided,"unlifted":unlifted,
         "memory":"checked; inout_bytes borrowed, max 65536", "concurrency":"one outer call, 16 synchronous levels, 16 attached threads", "static_link":["-lm","-pthread"]});
     put(dir.join("abi.json"), serde_json::to_vec_pretty(&report)?)?;

@@ -268,7 +268,47 @@ static const uint8_t image_id[] = {{"#
             );
         }
         if win {
+            if let super::Input::Pe(images) = input {
+                c.push_str("struct pe_module { uint64_t base, size, entry; const char *path; const uint64_t *init; };\nstatic const struct pe_module pe_modules[] = {\n");
+                for img in images {
+                    let pc = if img.pe.entry == 0 {
+                        0
+                    } else {
+                        img.base() + u64::from(img.pe.entry)
+                    };
+                    write!(
+                        c,
+                        "{{{}ull, {}, {pc}ull, \"C:\\\\relift\\\\{}\", (const uint64_t[]){{",
+                        img.base(),
+                        img.pe.size_of_image,
+                        img.name
+                    )?;
+                    if let Some(t) = img.pe.tls() {
+                        for cb in t.callbacks {
+                            write!(c, "{cb}ull,")?;
+                        }
+                    }
+                    c.push_str("0}},\n");
+                }
+                c.push_str("};\n");
+            }
             c.push_str("static const embed_export pe_exports[] = {\n");
+            if let super::Input::Pe(images) = input {
+                for img in images.iter().skip(1) {
+                    for e in img.pe.exports().1 {
+                        let pc = img.base() + u64::from(e.rva);
+                        if let Some(name) = e.name
+                            && e.forward.is_none()
+                            && img.is_code(pc)
+                            && name
+                                .bytes()
+                                .all(|b| b.is_ascii_graphic() && !matches!(b, b'"' | b'\\'))
+                        {
+                            writeln!(c, "{{\"{name}\",{pc}ull}},")?;
+                        }
+                    }
+                }
+            }
             for (name, pc) in &plan.exports {
                 writeln!(c, "{{\"{name}\", {pc}}},")?;
             }
@@ -358,7 +398,11 @@ static const uint8_t image_id[] = {{"#
         }
         c.push_str("#define EMBED_REDIRECTS install_redirects\nstatic void install_redirects(embed_image *im) {\n");
         for pc in redirects.keys() {
-            writeln!(c, "im->table[{pc} >> CODE_SHIFT] = redirect_{pc};")?;
+            if win {
+                writeln!(c, "im->table[embed_code_index({pc}ull)] = redirect_{pc};")?;
+            } else {
+                writeln!(c, "im->table[{pc} >> CODE_SHIFT] = redirect_{pc};")?;
+            }
         }
         c.push_str("}\n");
     }
@@ -392,9 +436,18 @@ static const uint8_t image_id[] = {{"#
             "    if (!cfg->vk_get_instance_proc_addr || !cfg->vk_get_device_proc_addr) return {u}_IMPORT;"
         )?;
     }
+    let mut peers = String::new();
+    let mut declarations = String::new();
+    if let super::Input::Pe(images) = input {
+        for i in 1..images.len() {
+            let sym = relift_windows::lift::unit_symbol(i);
+            writeln!(declarations, "extern const rl_unit {sym};")?;
+            write!(peers, ",&{sym}")?;
+        }
+    }
     writeln!(
         c,
-        "    return 0;\n}}\n#define GATES {}\nextern const rl_unit {unit};\nstatic const rl_unit *const units[] = {{&{unit}}};\n#include \"core/embed/module.h\"",
+        "    return 0;\n}}\n#define GATES {}\n{declarations}extern const rl_unit {unit};\nstatic const rl_unit *const units[] = {{&{unit}{peers}}};\n#include \"core/embed/module.h\"",
         api.imports.len() + services
     )?;
     writeln!(

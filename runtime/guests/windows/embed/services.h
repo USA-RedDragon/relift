@@ -788,6 +788,28 @@ static int system_module(rl_ctx *c, uint8_t *mem, uint64_t name, int wide)
  * imports; never pass guest strings to the dynamic linker. */
 static uint64_t declared_module(const char *name);
 static uint64_t declared_proc(uint64_t module, const char *name, size_t len);
+/* Every lifted DLL of the process, root first, at its own fixed base. */
+static const size_t pe_module_count = COUNT(pe_modules);
+static uint64_t pe_root_base(void) { return pe_modules[0].base; }
+static const char *pe_path(uint64_t base)
+{
+    for (size_t i = 0; i < COUNT(pe_modules); ++i)
+        if (pe_modules[i].base == base)
+            return pe_modules[i].path;
+    return NULL;
+}
+static uint64_t pe_named(const char *part)
+{
+    for (size_t i = 0; i < COUNT(pe_modules); ++i) {
+        const char *file = strrchr(pe_modules[i].path, '\\') + 1;
+        const char *a = part, *b = file;
+        while (*a && *b && (*a | 0x20) == (*b | 0x20))
+            ++a, ++b;
+        if (!*a && !*b)
+            return pe_modules[i].base;
+    }
+    return 0;
+}
 static uint64_t peer_module(rl_ctx *c, uint8_t *mem, uint64_t name, int wide)
 {
     char part[128];
@@ -798,7 +820,7 @@ static uint64_t peer_module(rl_ctx *c, uint8_t *mem, uint64_t name, int wide)
         uint16_t ch = wide ? rl_ld16(mem, name + 2 * i) : mem[name + i];
         if (!ch) {
             part[n] = 0;
-            return declared_module(part);
+            return pe_named(part) ?: declared_module(part);
         }
         if (ch == '/' || ch == '\\') {
             n = 0;
@@ -841,14 +863,14 @@ SVC(svc_kernel32_LoadLibraryExA) { load_library(c, mem, 0); }
 SVC(svc_kernel32_LoadLibraryExW) { load_library(c, mem, 1); }
 SVC(svc_kernel32_FreeLibrary)
 {
-    RET(A(0) == VK_MODULE || A(0) == SYSTEM_MODULE || A(0) == segments[0].lo || declared_proc(A(0), NULL, 0));
+    RET(A(0) == VK_MODULE || A(0) == SYSTEM_MODULE || pe_path(A(0)) || declared_proc(A(0), NULL, 0));
 }
 
 static void module_handle(rl_ctx *c, uint8_t *mem, int wide)
 {
     uint64_t name = A(0);
     if (!name)
-        RET(segments[0].lo);
+        RET(pe_root_base());
     else if (system_module(c, mem, name, wide))
         RET(SYSTEM_MODULE);
     else if (c->pend.kind == RL_PEND_NONE) {
@@ -867,7 +889,9 @@ static uint64_t pe_image_at(uint64_t pc)
 {
     for (size_t i = 0; i < COUNT(segments); ++i)
         if (pc >= segments[i].lo && pc < segments[i].hi)
-            return segments[0].lo;
+            for (size_t m = 0; m < COUNT(pe_modules); ++m)
+                if (pc - pe_modules[m].base < pe_modules[m].size)
+                    return pe_modules[m].base;
     return 0;
 }
 /* The PE32+ exception directory holds sorted RUNTIME_FUNCTION triples.
@@ -919,7 +943,7 @@ static void module_handle_ex(rl_ctx *c, uint8_t *mem, int wide)
     if (flags & 4) {
         h = pe_image_at(name);
     } else if (!name)
-        h = segments[0].lo;
+        h = pe_root_base();
     else if (system_module(c, mem, name, wide))
         h = SYSTEM_MODULE;
     if (c->pend.kind != RL_PEND_NONE)
@@ -1004,7 +1028,7 @@ SVC(svc_kernel32_GetOEMCP) { RET(65001); }
 static void module_file_name(rl_ctx *c, uint8_t *mem, int wide)
 {
     uint64_t h = A(0), buf = A(1), size = (uint32_t)A(2);
-    const char *name = !h || h == segments[0].lo ? module_file
+    const char *name = !h ? pe_path(pe_root_base()) : pe_path(h) ? pe_path(h)
                        : h == SYSTEM_MODULE     ? "C:\\Windows\\System32\\kernel32.dll"
                                                 : NULL;
     if (!name) {
@@ -1061,12 +1085,15 @@ SVC(svc_kernel32_GetProcAddress)
             return;
         }
     }
-    if (module == segments[0].lo && name >= 0x10000) {
+    if (pe_path(module) && name >= 0x10000) {
         size_t n = guest_strlen(c, mem, name, 256);
         if (c->pend.kind != RL_PEND_NONE)
             return;
+        size_t at = 0;
+        while (pe_modules[at].base != module)
+            ++at;
         for (const embed_export *e = pe_exports; e->name; ++e)
-            if (strlen(e->name) == n && !memcmp(e->name, mem + name, n)) {
+            if (e->pc - module < pe_modules[at].size && strlen(e->name) == n && !memcmp(e->name, mem + name, n)) {
                 RET(e->pc);
                 return;
             }

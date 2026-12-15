@@ -113,11 +113,15 @@ static int map_image(embed_image *im, const embed_segment *regions, size_t count
     im->regions = regions;
     im->count = count;
     im->end = (regions[count - 1].hi + SPACE - 1) & ~(uint64_t)(SPACE - 1);
+#ifdef RL_EMBED_CODE
+    im->slots = EMBED_CODE_SLOTS;
+#else
     uint64_t code_end = SPACE;
     for (size_t i = 0; i < count; ++i)
         if (regions[i].executable && regions[i].hi > code_end)
             code_end = regions[i].hi;
     im->slots = (code_end + ((1u << shift) - 1)) >> shift;
+#endif
     im->table = calloc(im->slots, sizeof(rl_fn));
     im->mem = calloc(1, im->end + extra);
     if (!im->table || !im->mem)
@@ -135,11 +139,17 @@ static int map_image(embed_image *im, const embed_segment *regions, size_t count
         for (unsigned j = 0; j < u->fn_count; ++j) {
             const rl_fn_entry *f = &u->fns[j];
             uint64_t pc = f->guest_addr;
+#ifdef RL_EMBED_CODE
+            size_t slot = embed_code_index(pc);
+#else
             size_t slot = pc >> shift;
+            if ((slot << shift) != pc)
+                return GUEST;
+#endif
             size_t k = 0;
             while (k < count && !(regions[k].executable && contains(regions[k].lo, regions[k].hi, pc, 1u << shift)))
                 ++k;
-            if (k == count || (slot << shift) != pc || im->table[slot] || !f->fn || (f->flags & RL_FN_RANGE))
+            if (k == count || slot >= im->slots || im->table[slot] || !f->fn || (f->flags & RL_FN_RANGE))
                 return GUEST;
             im->table[slot] = f->fn;
         }

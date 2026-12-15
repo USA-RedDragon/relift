@@ -296,7 +296,21 @@ pub const BASE: u64 = 0x10000;
 /// # Errors
 /// Unsupported relocation, import, TLS or mapping.
 pub fn plan(file: Vec<u8>, gates: &BTreeMap<String, u64>) -> Result<(Image, ModulePlan), String> {
-    let mut img = Image::parse("library.dll", file)?;
+    plan_at(Image::parse("library.dll", file)?, BASE, gates)
+}
+
+/// Place one member of a closed PE process before discovery and lifting.
+///
+/// # Errors
+/// Rejects invalid PE images, relocations or unresolved IAT entries.
+pub fn plan_at(
+    mut img: Image,
+    base: u64,
+    gates: &BTreeMap<String, u64>,
+) -> Result<(Image, ModulePlan), String> {
+    if base < BASE || !base.is_multiple_of(BASE) || base >= 1 << 47 {
+        return Err("invalid Win64 image base".into());
+    }
     if !img.pe.is_dll() || img.pe.is_managed() {
         return Err("expected native AMD64 DLL".into());
     }
@@ -320,21 +334,21 @@ pub fn plan(file: Vec<u8>, gates: &BTreeMap<String, u64>) -> Result<(Image, Modu
             return Err(format!("unsupported PE relocation {ty} at RVA {rva:#x}"));
         }
     }
-    img.rebase(BASE)?;
+    img.rebase(base)?;
     let pe = &img.pe;
     let mut mappings = vec![Mapping {
-        range: BASE..BASE + pe.headers.len() as u64,
+        range: base..base + pe.headers.len() as u64,
         bytes: pe.headers.clone(),
         writable: false,
         executable: false,
     }];
     for s in &pe.sections {
-        let lo = BASE + u64::from(s.rva);
+        let lo = base + u64::from(s.rva);
         let hi = lo + u64::from(s.mem_size());
         if lo == hi {
             continue;
         }
-        if hi > BASE + u64::from(pe.size_of_image) || s.write() && s.exec() {
+        if hi > base + u64::from(pe.size_of_image) || s.write() && s.exec() {
             return Err(format!("invalid PE section at {lo:#x}"));
         }
         mappings.push(Mapping {
@@ -353,7 +367,11 @@ pub fn plan(file: Vec<u8>, gates: &BTreeMap<String, u64>) -> Result<(Image, Modu
     }
     let mut provided = std::collections::BTreeSet::new();
     let mut gates = gates.clone();
-    let mut next = gates.values().max().map_or(0x1000, |g| g + 4);
+    let mut next = gates
+        .values()
+        .filter(|&&v| v < BASE)
+        .max()
+        .map_or(0x1000, |g| g + 4);
     let vulkan: std::collections::BTreeSet<String> = pe
         .imports()
         .into_iter()
@@ -397,7 +415,7 @@ pub fn plan(file: Vec<u8>, gates: &BTreeMap<String, u64>) -> Result<(Image, Modu
                     gates.get(key)
                 })
                 .ok_or_else(|| format!("unbound PE import {name}"))?;
-            let va = BASE + u64::from(entry.iat);
+            let va = base + u64::from(entry.iat);
             let m = mappings
                 .iter_mut()
                 .find(|m| m.range.contains(&va) && !m.executable)
@@ -412,7 +430,7 @@ pub fn plan(file: Vec<u8>, gates: &BTreeMap<String, u64>) -> Result<(Image, Modu
     let (tls, tp_relative, init) = thread_block(pe, pe.tls().as_ref(), &mut mappings)?;
     let mut exports = BTreeMap::new();
     for export in pe.exports().1 {
-        let pc = BASE + u64::from(export.rva);
+        let pc = base + u64::from(export.rva);
         if let Some(name) = export.name
             && export.forward.is_none()
             && img.is_code(pc)
@@ -421,7 +439,7 @@ pub fn plan(file: Vec<u8>, gates: &BTreeMap<String, u64>) -> Result<(Image, Modu
             return Err(format!("ambiguous PE export {name}"));
         }
     }
-    let entry = (pe.entry != 0).then(|| BASE + u64::from(pe.entry));
+    let entry = (pe.entry != 0).then(|| base + u64::from(pe.entry));
     if entry.is_some_and(|pc| !img.is_code(pc)) || init.iter().any(|&pc| !img.is_code(pc)) {
         return Err("invalid PE entry or TLS callback".into());
     }
