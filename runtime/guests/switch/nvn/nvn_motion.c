@@ -924,13 +924,20 @@ void nvn_motion_shift_viewports(VkViewport *vp, uint32_t n, const float px[2], b
     }
 }
 
+bool nvn_motion_jitter_depth(const nvn_gfx *st, const vimg *last, const vimg *current)
+{
+    /* A depth prepass has no colour, and a G-buffer may leave slot zero empty. Both must rasterize at the
+     * same sample positions as later passes that test this depth. */
+    return st->depth.v && (st->depth.v == last || st->depth.v == current);
+}
+
 void nvn_motion_jitter_viewports(const nvn_gfx *st, VkViewport *vp, uint32_t n, bool depth_test)
 {
-    if (!J.on || !depth_test || !st->depth.v || !st->ncolor || !st->color[0].v || U.active)
+    if (!J.on || !depth_test || U.active)
         return;
     /* The first candidate for M.depth can be a shadow pass. Match last frame's target, or its replacement
      * at the same allocation size. The viewport can be smaller when the game lowers its resolution. */
-    bool scene = st->depth.v == J.depth || (st->depth.v == M.depth && M.w == J.w && M.h == J.h);
+    bool scene = nvn_motion_jitter_depth(st, J.depth, M.w == J.w && M.h == J.h ? M.depth : NULL);
     float px[2] = { J.px[0] * fabsf(vp[0].width) / (float)M.crop[2],
                     J.px[1] * fabsf(vp[0].height) / (float)M.crop[3] };
     nvn_motion_shift_viewports(vp, n, px, scene);

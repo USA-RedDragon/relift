@@ -1230,6 +1230,8 @@ void nvn_motion_retarget_scale(const uint32_t crop[4], uint32_t nw, uint32_t nh,
 VkImageView nvn_motion_native_target(replay *r, uint32_t layers, bool partial, uint32_t *w, uint32_t *h);
 /** @brief Offset scene viewports in framebuffer pixels; neither the scissor nor UI coordinates move. */
 void nvn_motion_shift_viewports(VkViewport *vp, uint32_t n, const float px[2], bool scene);
+/** @brief Whether this draw uses the camera depth, including a same-size replacement. */
+bool nvn_motion_jitter_depth(const nvn_gfx *st, const vimg *last, const vimg *current);
 /** @brief Jitter scene draws that test the main depth image, including later colour passes sharing it. */
 void nvn_motion_jitter_viewports(const nvn_gfx *st, VkViewport *vp, uint32_t n, bool depth_test);
 /** @brief Slot slot's batch finished: the scene upscaler may reuse what its records held (as nvn_dlss_reset). */

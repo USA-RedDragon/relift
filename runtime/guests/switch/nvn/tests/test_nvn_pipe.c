@@ -1188,6 +1188,31 @@ TEST(nvn_pipe_motion_clears_in_a_fresh_command_buffer)
     nvn_vk_image_drop(v);
 }
 
+TEST(nvn_pipe_jitter_follows_scene_depth_across_sparse_viewport_sets)
+{
+    static nvn_gfx st;
+    static vimg depth, shadow, colour;
+    st.depth.v = &depth;
+    st.ncolor = 8;
+    const float px[2] = { -0.25f, 0.375f };
+    /* Depth prepass, then a G-buffer with slots 1 to 4. Each sets its own viewport. */
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        if (pass)
+            for (unsigned i = 1; i <= 4; ++i)
+                st.color[i].v = &colour;
+        VkViewport vp = { (float)pass, 720, 1280, -720, 0, 1 };
+        bool scene = nvn_motion_jitter_depth(&st, &depth, NULL);
+        nvn_motion_shift_viewports(&vp, 1, px, scene);
+        CHECK(vp.x == (float)pass + px[0]);
+        CHECK(vp.y == 720 + px[1]);
+    }
+    CHECK(nvn_motion_jitter_depth(&st, &shadow, &depth));
+    st.depth.v = &shadow;
+    CHECK(!nvn_motion_jitter_depth(&st, &depth, NULL));
+    st.depth.v = NULL;
+    CHECK(!nvn_motion_jitter_depth(&st, &depth, NULL));
+}
+
 /* A vertex program with no camera bank. A one-pixel strip starts at x=3.25, so the second phase crosses
  * the sample at 3.5 and lights column 4 instead of 3. No phase should move a UI draw. */
 TEST(nvn_pipe_jitter_moves_a_one_pixel_line_without_a_camera_bank)
