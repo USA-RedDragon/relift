@@ -9,6 +9,21 @@
 
 #include <relift/ppc/abi.h>
 
+/** @brief The OSLink-patched halfword of a statically lifted D-form operation.
+ */
+static inline uint32_t rl_gc_rel_imm(const uint8_t *mem, uint32_t pc)
+{
+    return (uint32_t)mem[pc + 2u] << 8 | mem[pc + 3u];
+}
+
+/** @brief Resolve a relocated REL24 field. The branch kind and LK are static.
+ */
+static inline uint32_t rl_gc_rel_branch(const uint8_t *mem, uint32_t pc)
+{
+    uint32_t field = ((uint32_t)(mem[pc] & 3u) << 24) | ((uint32_t)mem[pc + 1u] << 16) | (rl_gc_rel_imm(mem, pc) & 0xfffcu);
+    return pc + ((field ^ 0x02000000u) - 0x02000000u);
+}
+
 /**
  * @brief A CPU read of size (1, 2 or 4) bytes at addr that the address map
  * gives to the machine (MEM1's uncached window, the device registers). The

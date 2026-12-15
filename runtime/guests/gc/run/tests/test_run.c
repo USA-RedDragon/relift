@@ -141,6 +141,48 @@ TEST(gc_run_icbi_unbinds_code_and_rebinds_it_only_over_the_same_bytes)
     rl_gc_destroy(m);
 }
 
+static void module_word(rl_gc *m, uint32_t addr, uint32_t value)
+{
+    uint8_t *p = rl_gc_mem1(m) + (addr - RL_GC_MEM1_CACHED);
+    for (unsigned i = 0; i < 4; ++i)
+        p[i] = (uint8_t)(value >> (24 - 8 * i));
+}
+
+TEST(gc_run_rel_follows_oslink_unlink_and_reuse)
+{
+    static const rl_guest_desc guest = {.name = "gc-test", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_GC_CPU_HZ};
+    CHECK_EQ(rl_core_init(&guest, rl_ppc_cpu()), 0);
+    rl_units_reset();
+    static const rl_fn_entry entries[] = {{0x80, 8, RL_FN_RANGE, leaf}};
+    static const rl_unit unit = {.abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 1, .fns = entries};
+    uint32_t base = 0;
+    const rl_gc_rel rel = {7, &unit, &base};
+    rl_gc *m = rl_gc_create();
+    rl_gc_run_attach(m);
+    rl_gc_rel_set(&rel, 1);
+    uint32_t a = 0x80018000;
+    module_word(m, 0x800030c8, a);
+    module_word(m, a, 7);
+    module_word(m, a + 12, 2);
+    module_word(m, a + 16, 0x4c);
+    CHECK(rl_gc_rel_find(a + 0x84) == NULL); /* not linked */
+    module_word(m, a + 16, a + 0x4c);
+    module_word(m, a + 0x54, a + 0x81);
+    module_word(m, a + 0x58, 8);
+    CHECK(rl_gc_rel_find(a + 0x84) == leaf);
+    CHECK_EQ(base, a);
+    CHECK(rl_gc_rel_find(a + 0x88) == NULL);
+    CHECK(rl_gc_rel_find(a + 0x82) == NULL);
+    module_word(m, 0x800030c8, 0);
+    CHECK(rl_gc_rel_find(a + 0x80) == NULL); /* OSUnlink */
+    module_word(m, 0x800030c8, a);
+    module_word(m, a, 9);     /* same address, different module */
+    module_word(m, a + 4, a); /* corrupt cycle must terminate */
+    CHECK(rl_gc_rel_find(a + 0x80) == NULL);
+    rl_gc_rel_set(NULL, 0);
+    rl_gc_destroy(m);
+}
+
 /* 0x00000C00 (physical, as the vectors run): adds 2 to r3, returns to LR. */
 static uint64_t vec(rl_ctx *c, uint8_t *mem)
 {

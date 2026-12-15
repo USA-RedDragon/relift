@@ -28,6 +28,18 @@ typedef struct rl_gc_code_region {
     const uint8_t *bytes;
 } rl_gc_code_region;
 
+/** @brief AOT code for a Dolphin REL. Entries are offsets from *base. */
+typedef struct rl_gc_rel {
+    uint32_t id;
+    const rl_unit *unit;
+    uint32_t *base;
+} rl_gc_rel;
+
+/** @brief Install a borrowed table before rl_gc_main. NULL, 0 clears it. */
+void rl_gc_rel_set(const rl_gc_rel *modules, uint32_t count);
+/** @brief Resolve a PC against the guest's live OSLink list. Never caches a dispatch slot. */
+rl_fn rl_gc_rel_find(uint32_t pc);
+
 /** @brief What a built program gives rl_gc_main. */
 typedef struct rl_gc_program {
     /** @brief The lifted units. */
