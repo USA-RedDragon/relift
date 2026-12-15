@@ -113,12 +113,15 @@ void computeInpainting(FfxInt32x2 iPxPos)
         bWriteColor = true;
     }
 
-    if (GetHUDLessAttachedFactor() == 1)
+    if (GetHUDLessAttachedFactor() != 0)
     {
         const FfxFloat32x3 fCurrentInterpolationSource = LoadCurrentBackbuffer(iPxPos).rgb;
         const FfxFloat32x3 fPresentColor               = LoadPresentBackbuffer(iPxPos).rgb;
 
-        if (any(FFX_GREATER_THAN(abs(fCurrentInterpolationSource - fPresentColor), FfxFloat32x3(0.0, 0.0, 0.0))))
+        // A linear scene encoded by a blit can differ from a fullscreen shader by one
+        // sRGB code. Compare copied scenes exactly, so even faint UI edges survive.
+        const FfxFloat32 tolerance = GetHUDLessAttachedFactor() == 2 ? 1.5 / 255.0 : 0.0;
+        if (any(FFX_GREATER_THAN(abs(fCurrentInterpolationSource - fPresentColor), FfxFloat32x3(tolerance))))
         {
             // relift supplies matching formats from either side of the UI pass. A changed
             // pixel is already composited, including the coverage of thin glyph edges.

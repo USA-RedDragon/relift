@@ -959,6 +959,7 @@ static bool ffx_make(uint64_t cmd, const field *f, bool flow, const rl_fg_frame 
         rl_ffx_barrier(&G.vk, cmd, RLVK_PIPELINE_STAGE_TRANSFER_BIT, RLVK_ACCESS_TRANSFER_WRITE_BIT,
                        RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | RLVK_PIPELINE_STAGE_TRANSFER_BIT,
                        RLVK_ACCESS_SHADER_READ_BIT | RLVK_ACCESS_TRANSFER_READ_BIT);
+        fin.hudless_encoded = G.hl[0].encode;
         fin.hudless = (rl_upscale_image){ .handle = G.hl[0].view, .width = cur->width, .height = cur->height,
                                           .image = G.hl[0].image, .format = cur->format };
         fin.previous = (rl_upscale_image){ .handle = G.hl[1].view, .width = cur->width, .height = cur->height };

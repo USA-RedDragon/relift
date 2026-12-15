@@ -832,7 +832,8 @@ bool rl_ffxfi_dispatch(rl_ffxfi *f, uint64_t cmd, const rl_ffxfi_frame_in *in)
     f->c.camera_far = in->camera_far;
     f->c.reset = reset;
     f->c.delta_time = in->frame_ms;
-    f->c.hudless_attached = in->hudless.handle ? 1 : 0;
+    /* The inpainting pass distinguishes copied UI-free bytes (1) from an sRGB conversion (2). */
+    f->c.hudless_attached = in->hudless.handle ? (in->hudless_encoded ? 2 : 1) : 0;
     f->c.distortion_field_size[0] = f->c.distortion_field_size[1] = 1;
     f->c.optical_flow_scale[0] = 1.0f / (float)dw;
     f->c.optical_flow_scale[1] = 1.0f / (float)dh;

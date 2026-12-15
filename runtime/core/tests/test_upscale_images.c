@@ -1828,7 +1828,10 @@ static bool fg_hud_run_format(int *hud_wrong, int *bg_wrong, bool separate, bool
                 if (linear) {
                     /* The scene is linear 0.5 in one channel; the final fullscreen pass encodes it. */
                     unsigned channel = (bgpx[y * W + x] & 255) ? 0 : (bgpx[y * W + x] & 65280) ? 1 : 2;
-                    bgpx[y * W + x] = 0xff000000u | (188u << (channel * 8));
+                    /* A shader and an sRGB blit can round the same value to adjacent bytes.
+                     * Exercise both encodings on every driver, including those that produce 188. */
+                    unsigned encoded = y & 1 ? 187u : 188u;
+                    bgpx[y * W + x] = 0xff000000u | (encoded << (channel * 8));
                 }
                 if (!linear && y < BAR && separate && camera)
                     bgpx[y * W + x] |= 0x00404040u;
