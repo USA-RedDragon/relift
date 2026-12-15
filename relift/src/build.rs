@@ -2021,7 +2021,7 @@ fn lift_and_emit(
     // The programs of the console's GPU, translated when a run has told the device.
     let jobs = relift_proc::workers::jobs().max(1);
     let arch = crate::switch::shaders::arch_of(console);
-    let found = crate::switch::shaders::discover(&import, out, arch)?;
+    let found = crate::switch::shaders::discover_project(&import, out, arch, &game)?;
     if found.programs > 0 || !found.errors.is_empty() {
         ui.note(&Line::new().text(format!(
             "shaders: {} programs found in the import{}",
