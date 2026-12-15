@@ -60,7 +60,8 @@ bool rl_xess_device(const xe_requirements *req, rl_vkdev_build *b, char *why, si
         snprintf(why, size, "xessVKGetRequiredDeviceExtensions failed (%d)", rc);
         return false;
     }
-    if (!merge(b->exts, &b->nexts, b->max_exts, names, n, why, size))
+    uint32_t count = b->nexts;
+    if (!merge(b->exts, &count, b->max_exts, names, n, why, size))
         return false;
     /* Let XeSS patch the actual writable chain, not a second set of duplicate Vulkan feature structs. */
     void *features = (void *)(uintptr_t)b->pnext;
@@ -69,6 +70,7 @@ bool rl_xess_device(const xe_requirements *req, rl_vkdev_build *b, char *why, si
         snprintf(why, size, "xessVKGetRequiredDeviceFeatures failed (%d)", rc);
         return false;
     }
+    b->nexts = count;
     b->pnext = features;
     return true;
 }

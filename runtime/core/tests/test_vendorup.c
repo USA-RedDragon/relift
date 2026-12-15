@@ -42,6 +42,10 @@ TEST(vendor_xess_negotiates_before_device_creation_without_duplicate_extensions)
     rl_vkdev_build b = { .instance = 1, .phys = 2, .pnext = &head, .exts = exts, .nexts = 1, .max_exts = 3 };
     CHECK(rl_xess_device(&req, &b, why, sizeof why));
     CHECK(b.pnext != &head && b.nexts == 2 && !strcmp(exts[1], "device"));
+    b.pnext = NULL;
+    b.nexts = 1;
+    CHECK(!rl_xess_device(&req, &b, why, sizeof why));
+    CHECK(strstr(why, "-3") && b.nexts == 1 && !b.pnext);
     b.phys = 3;
     CHECK(!rl_xess_device(&req, &b, why, sizeof why));
     CHECK(strstr(why, "-4"));

@@ -188,6 +188,7 @@ static bool make_instance(rlvk_dev *d)
     d->instance_api = api;
     const char *exts[MAX_INSTANCE_EXTS];
     uint32_t n = instance_exts(d->gipa, exts, &d->surfaces);
+    uint32_t core_count = n;
     if (rl_vendor_load(RL_VENDOR_XESS, g_xe_why, sizeof g_xe_why)) {
         g_xe = rl_xess_requirements();
         g_xe_enabled = rl_xess_instance(&g_xe, api, exts, &n, MAX_INSTANCE_EXTS, g_xe_why, sizeof g_xe_why);
@@ -201,6 +202,12 @@ static bool make_instance(rlvk_dev *d)
         .ppEnabledExtensionNames = exts,
     };
     rlvk_result r = create(&ci, NULL, &d->instance);
+    if (r != RLVK_SUCCESS && g_xe_enabled && n != core_count) {
+        snprintf(g_xe_why, sizeof g_xe_why, "vkCreateInstance rejected XeSS extensions (%d)", r);
+        g_xe_enabled = false;
+        ci.enabledExtensionCount = n = core_count;
+        r = create(&ci, NULL, &d->instance);
+    }
     if (r != RLVK_SUCCESS)
         return fail("vkCreateInstance", r);
     for (uint32_t i = 0; i < n; i++)
@@ -471,6 +478,7 @@ static bool make_device(rlvk_dev *d)
     bool present_wait = add_present_wait(d, &b);
     rl_gpu_floor_build(d, &b);
     rl_lowlat_build(d, &b);
+    const rl_vkdev_build core = b;
     if (g_xe_enabled)
         g_xe_enabled = rl_xess_device(&g_xe, &b, g_xe_why, sizeof g_xe_why);
     rlvk_device_create_info ci = {
@@ -484,6 +492,17 @@ static bool make_device(rlvk_dev *d)
     };
     rl_vkdev_merge_features(&ci);
     rlvk_result r = d->vkCreateDevice(d->phys, &ci, NULL, &d->device);
+    if (r != RLVK_SUCCESS && g_xe_enabled) {
+        /* Optional SDK requirements must not prevent the game from opening a Vulkan device. */
+        snprintf(g_xe_why, sizeof g_xe_why, "vkCreateDevice rejected XeSS requirements (%d)", r);
+        g_xe_enabled = false;
+        b = core;
+        ci.pNext = b.pnext;
+        ci.pEnabledFeatures = want;
+        ci.enabledExtensionCount = b.nexts;
+        rl_vkdev_merge_features(&ci);
+        r = d->vkCreateDevice(d->phys, &ci, NULL, &d->device);
+    }
     if (r != RLVK_SUCCESS)
         return fail("vkCreateDevice", r);
     for (uint32_t i = 0; i < b.nexts; i++)
