@@ -241,9 +241,15 @@ void nvn_xlate_added_load(void)
 }
 
 static void forget_translator(void);
+#ifdef RL_NVN_XLATE
+static void drain_missing(void);
+#endif
 
 void nvn_xlate_added_reset(void)
 {
+#ifdef RL_NVN_XLATE
+    drain_missing();
+#endif
     forget_translator();
     pthread_mutex_lock(&A.lock);
     A.loaded = false;
@@ -477,7 +483,7 @@ static void forget_translator(void)
     pthread_mutex_unlock(&M.lock);
 }
 
-bool nvn_xlate_missing(const char *key, char *why, size_t why_n)
+static bool translate_missing(const char *key, char *why, size_t why_n)
 {
     const char *mode = getenv("RELIFT_NVN_XLATE");
     if (mode && !strcmp(mode, "off")) {
@@ -603,6 +609,139 @@ bool nvn_xlate_missing(const char *key, char *why, size_t why_n)
     free(ctl);
     if (!ok)
         snprintf(why, why_n, "it could not be translated on this device: %s", xwhy[0] ? xwhy : "no translation");
+    return ok;
+}
+
+/** @brief A registration starts the work. A draw that beats it waits for just its own program. The worker
+ * owns a reference through publication; waiters keep the result alive after removal from the queue. */
+typedef struct missing_job {
+    struct missing_job *next;
+    char key[65], why[700];
+    unsigned refs;
+    bool done, ok;
+} missing_job;
+
+static struct {
+    pthread_mutex_t lock;
+    pthread_cond_t cv;
+    missing_job *head, *tail;
+} Q = { .lock = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
+
+static void drain_missing(void)
+{
+    pthread_mutex_lock(&Q.lock);
+    while (Q.head)
+        pthread_cond_wait(&Q.cv, &Q.lock);
+    pthread_mutex_unlock(&Q.lock);
+}
+
+static void *missing_worker(void *arg)
+{
+    (void)arg;
+    rl_thread_name("relift-missing");
+    pthread_mutex_lock(&Q.lock);
+    while (Q.head) {
+        missing_job *j = Q.head;
+        pthread_mutex_unlock(&Q.lock);
+        j->ok = translate_missing(j->key, j->why, sizeof j->why);
+        pthread_mutex_lock(&Q.lock);
+        Q.head = j->next;
+        if (!Q.head)
+            Q.tail = NULL;
+        j->done = true;
+        if (!--j->refs)
+            free(j);
+        pthread_cond_broadcast(&Q.cv);
+    }
+    pthread_mutex_unlock(&Q.lock);
+    return NULL;
+}
+
+/** @brief Under Q.lock. One translator serializes the writes; move a demanded key directly behind the running one. */
+static missing_job *request_missing(const char *key, bool demand, bool create)
+{
+    missing_job *prev = NULL;
+    for (missing_job *j = Q.head; j; prev = j, j = j->next) {
+        if (memcmp(j->key, key, 64))
+            continue;
+        if (demand && prev && prev != Q.head) {
+            prev->next = j->next;
+            if (Q.tail == j)
+                Q.tail = prev;
+            j->next = Q.head->next;
+            Q.head->next = j;
+        }
+        return j;
+    }
+    if (!create)
+        return NULL;
+    missing_job *j = calloc(1, sizeof *j);
+    if (!j)
+        return NULL;
+    memcpy(j->key, key, 64);
+    j->refs = 1;
+    if (!Q.head) {
+        pthread_t th;
+        if (pthread_create(&th, NULL, missing_worker, NULL)) {
+            free(j);
+            return NULL;
+        }
+        pthread_detach(th);
+        Q.head = Q.tail = j;
+    } else if (demand) {
+        j->next = Q.head->next;
+        Q.head->next = j;
+        if (!j->next)
+            Q.tail = j;
+    } else {
+        Q.tail->next = j;
+        Q.tail = j;
+    }
+    return j;
+}
+
+void nvn_xlate_fence(const char *key)
+{
+    pthread_mutex_lock(&Q.lock);
+    missing_job *j = request_missing(key, true, false);
+    if (j) {
+        j->refs++;
+        while (!j->done)
+            pthread_cond_wait(&Q.cv, &Q.lock);
+        if (!--j->refs)
+            free(j);
+    }
+    pthread_mutex_unlock(&Q.lock);
+}
+
+void nvn_xlate_prefetch(const char *key)
+{
+    const char *mode = getenv("RELIFT_NVN_XLATE");
+    if ((mode && !strcmp(mode, "off")) || !nvn_shader_expected_stamp() || nvn_shader_added_has(key))
+        return;
+    pthread_mutex_lock(&Q.lock);
+    request_missing(key, false, true);
+    pthread_mutex_unlock(&Q.lock);
+}
+
+bool nvn_xlate_missing(const char *key, char *why, size_t why_n)
+{
+    pthread_mutex_lock(&Q.lock);
+    missing_job *j = request_missing(key, true, true);
+    if (!j) {
+        pthread_mutex_unlock(&Q.lock);
+        snprintf(why, why_n, "cannot start the missing shader worker");
+        return false;
+    }
+    j->refs++;
+    while (!j->done)
+        pthread_cond_wait(&Q.cv, &Q.lock);
+    bool ok = j->ok;
+    if (!ok)
+        snprintf(why, why_n, "%s", j->why);
+    if (!--j->refs)
+        free(j);
+    pthread_mutex_unlock(&Q.lock);
     return ok;
 }
 

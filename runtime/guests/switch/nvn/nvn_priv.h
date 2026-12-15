@@ -741,13 +741,19 @@ void nvn_xlate_wait(void);
 const char *nvn_xlate_table_dir(void);
 /**
  * @brief Translates program key, which the table lacks, on this device with the linked translator (the one the table
- * was made by, for the device the table was made for, exact math), from the bytes the run kept at
+ * was made by, for the device and math mode the table was made for), from the bytes the run kept at
  * nvnProgramSetShaders (or <shader folder>/programs/<key>.bin), and adds it to the run's tables and to
- * <shader folder>/added/<key>/ for later runs (nvn_shader.c's added tables). The caller waits; the compile screen
- * shows when it takes long. True when the program is now in the added tables, translated or refused (the refusal
+ * <shader folder>/added[-native]/<key>/ for later runs. The caller waits for this key on the translation worker.
+ * True when the program is now in the added tables, translated or refused (the refusal
  * then names itself through nvn_shader_refusal); false, with why, when it cannot be translated here.
  */
 bool nvn_xlate_missing(const char *key, char *why, size_t why_n);
+#ifdef RL_NVN_XLATE
+/** @brief Queues a missing program once its bytes and optional control have been copied from the guest. */
+void nvn_xlate_prefetch(const char *key);
+/** @brief Waits for an already queued translation, including publication of all its helper modules. */
+void nvn_xlate_fence(const char *key);
+#endif
 /** @brief Reads the added tables of <shader folder>/added made for this table's translator and device, once. */
 void nvn_xlate_added_load(void);
 /** @brief Forgets the added tables and the counts (tests). */
