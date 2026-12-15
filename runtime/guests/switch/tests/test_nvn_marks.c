@@ -598,6 +598,24 @@ TEST(nvn_import_watches_over_imported_pages_leave_them_writable)
     nvn_watch_import(at, 32 * hp, false);
 }
 
+TEST(nvn_import_a_live_prompt_refreshes_the_watched_texture)
+{
+    uint64_t at = import_setup(), hp = hos.vm.host_page;
+    CHECK(at != 0);
+    if (!at)
+        return;
+    nvn_watch icon, adjacent;
+    CHECK(nvn_watch_start(&icon, at + 2 * hp, hp));
+    CHECK(nvn_watch_start(&adjacent, at + 6 * hp, hp));
+    const uint8_t bytes[] = { 0xab, 0xcd };
+    rl_prompts_seg seg = { at + 2 * hp + 16, sizeof bytes, bytes };
+    nvn_prompts_write(NULL, &seg, 1);
+    CHECK(!memcmp(hos.vm.base + seg.addr, bytes, sizeof bytes));
+    CHECK(nvn_watch_changed(&icon));
+    CHECK(!nvn_watch_changed(&adjacent));
+    nvn_watch_import(at, 32 * hp, false);
+}
+
 TEST(nvn_import_a_runtime_write_into_a_watched_imported_page_is_seen)
 {
     uint64_t at = import_setup(), hp = hos.vm.host_page;

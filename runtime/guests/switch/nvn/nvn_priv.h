@@ -9,6 +9,10 @@
 #include "hos.h"
 #include "nvn.h"
 #include "nvn_stats.h"
+#include <relift/prompts.h>
+
+/** @brief Writes a changed button family into loaded texture pools. */
+rl_prompts_write_fn nvn_prompts_write;
 
 #include <stdbool.h>
 #include <stdint.h>
