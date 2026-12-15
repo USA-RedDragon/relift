@@ -727,6 +727,16 @@ pub fn resolve(parsed: Parsed, arch: Arch, cc: &[String]) -> Result<Target, BoxE
         )
     })?;
     let (baseline, _) = probe(cc, &with(baseline_cpu))?;
+    // A compiler names the host by one of the aliases of its CPU (Apple clang says apple-m2 for native where
+    // zig cc says apple-a15, the same core): the name the compiler itself gives that CPU, when it means the
+    // same extensions, is the one both compilers agree on.
+    let cpu = match cpu {
+        Some(n) if parsed.compiler == "native" => Some(match probe(cc, &with(&n)) {
+            Ok((same, Some(canonical))) if same == have => canonical,
+            _ => n,
+        }),
+        other => other,
+    };
     let (features, unchecked) = features(arch, &have, &baseline);
     let mut parsed = parsed;
     if parsed.compiler == "native" {
@@ -1058,6 +1068,15 @@ mod tests {
             assert_eq!(a.cpu, b.cpu, "{c}");
             assert_eq!(a.features, b.features, "{c}");
             assert_ne!(a.cpu, "native", "{c}");
+        }
+        // The CPU this-computer resolves to is the compiler's own name for it: asked for by that name, each
+        // compiler names it the same and gives the extensions the host has.
+        for cc in [&clang, &zig] {
+            let host = resolve(parse("this-computer", arch).unwrap(), arch, cc).unwrap();
+            let (have, named) = probe(cc, &[flag(arch, &host.cpu, cc.len() > 1)]).unwrap();
+            let (native, _) = probe(cc, &[flag(arch, "native", cc.len() > 1)]).unwrap();
+            assert_eq!(named.as_deref(), Some(host.cpu.as_str()), "{cc:?}");
+            assert_eq!(have, native, "{cc:?}");
         }
         if arch == Arch::X86_64 {
             let v3 = resolve(parse("modern-pc", arch).unwrap(), arch, &zig).unwrap();
