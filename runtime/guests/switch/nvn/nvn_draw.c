@@ -4586,7 +4586,7 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
                                mode, mods[0]->key, mods[1] ? mods[1]->key : "none", why);
         k.primitive_restart = 0;
     }
-    nvn_motion_draw(r, k.depth_test, k.depth_func);
+    nvn_motion_draw(r, k.depth_test, k.depth_func, k.blend[0].blendEnable, count);
     if (k.depth_test)
         nvn_motion_draw_shape(r, mods[0] ? mods[0]->key : NULL, indexed ? iaddr : 0, count,
                               indexed ? base : (int32_t)first);

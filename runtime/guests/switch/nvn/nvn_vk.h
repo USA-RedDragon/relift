@@ -1207,7 +1207,9 @@ int32_t nvn_vk_gpu_staging_type(const VkPhysicalDeviceMemoryProperties *mp, uint
  * @brief Notes a draw for finding the scene's camera (nvn_motion.c), with its depth test (on, and its VkCompareOp: a
  * greater test is reversed depth); replay thread, before the draw is recorded.
  */
-void nvn_motion_draw(replay *r, bool depth_test, uint32_t vk_compare);
+void nvn_motion_draw(replay *r, bool depth_test, uint32_t vk_compare, bool blend, uint32_t count);
+/** @brief A full-screen resolve followed immediately by blended HUD quads on that same target. */
+bool nvn_motion_ui_boundary(bool same_resolve, bool depth, bool blend, uint32_t count, uint32_t targets);
 /**
  * @brief Notes a draw's shape for per-object motion (nvn_motion.c): its index buffer (0 for none), index count and base
  * vertex; replay thread, right after nvn_motion_draw.
@@ -1298,7 +1300,7 @@ bool nvn_objmotion_field_due(uint64_t *gen);
  */
 uint32_t nvn_objmotion_field_pairs(uint64_t gen, uint32_t *slot, uint32_t *slot_before, uint32_t **before);
 /** @brief The frame's end for nvn_motion.c: keeps its banks and depth samples, checks, makes its motion field. */
-void nvn_motion_present(replay *r);
+void nvn_motion_present(replay *r, const vimg *target, const uint32_t rect[4]);
 /** @brief RELIFT_NVN_MOTION_LOG's level from its value (NULL: unset): 0 logs nothing, 1 logs every check, 2
  * ("objects") also counts each draw's own inputs (about 2 ms a frame). */
 int nvn_motion_log_level(const char *env);
