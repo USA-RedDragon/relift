@@ -88,6 +88,8 @@ pub fn build(bytes: &[u8], prefix: &str) -> Result<Built, String> {
         &Options {
             unit_name: prefix.into(),
             unit_symbol: format!("{prefix}_unit"),
+            shard_bytes: 1 << 20,
+            piece_bytes: 256 << 10,
             ..Options::default()
         },
     );

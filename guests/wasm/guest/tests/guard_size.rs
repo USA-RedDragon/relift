@@ -106,3 +106,32 @@ fn byte_segments_use_literal_chunks_instead_of_per_byte_expressions() {
     assert_eq!(built.module_c.matches(r"\000\042\377\077").count(), 1024);
     assert!(built.module_c.lines().all(|line| line.len() < 4096));
 }
+#[test]
+fn wasm_shards_bound_the_number_of_call_heavy_functions_per_job() {
+    let wat = format!(
+        "(module (func $f) {})",
+        format!("(func {})", "(call $f)".repeat(100)).repeat(200)
+    );
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let source = dir.join("budget.wat");
+    let wasm = dir.join("budget.wasm");
+    relift_cache::write_if_changed(&source, wat.as_bytes()).expect("writes");
+    let Ok(out) = relift_proc::command("wat2wasm")
+        .arg(source)
+        .arg("-o")
+        .arg(&wasm)
+        .output()
+    else {
+        return;
+    };
+    assert!(out.status.success());
+    let built = relift_wasm::build(&std::fs::read(wasm).expect("module"), "t").expect("lift");
+    let max = built
+        .files
+        .iter()
+        .filter(|f| f.name.starts_with("shard"))
+        .map(|f| f.text.len())
+        .max()
+        .expect("shard");
+    assert!(max < 2 << 20, "{max} bytes");
+}
