@@ -609,6 +609,10 @@ exported symbol's. The intervals come from the context switch records, since sim
 out; an interval it did not sample shows as `(no stack sampled)`. `--others` keeps frames of other libraries (the
 driver, libc) by their symbols. `python3 -I runtime/tools/test_offcpu.py` tests it.
 
+## Comparing a library's outputs
+
+`python3 -I runtime/tools/libcompare.py <cases.toml> [--lib <library>] [--ref-lib <library>] [--report <json>]` runs the exports of a native host library (a lifted library from library mode, a native rebuild, a mock) on captured input files and compares what each export writes against a reference: one captured output file per output buffer, or another library run on the same arguments. A case names the export, its arguments (`in:<file>`, `out:<bytes>`, `inout:<file>`, `i32:`, `u32:`, `i64:`, `u64:`, `f32:`, `f64:`), the return value to expect, the element type of the outputs (`bytes`, `u8`, `i16`, `u16`, `i32`, `u32`, `f16`, `f32`, `f64`) and how to compare: `exact` (the bytes; the default), `abs` (largest absolute difference within `tol`) or `rms` (rms of the difference within `tol`). Each line gives the count of differing elements, the largest and rms difference, the rms of the reference and the first difference. Exit status 0 passes, 1 a case differs, 2 a file, the case file or the library is unusable. Nothing in the tool knows a vendor: the inputs and reference files stay with the project that owns them. Its test is `runtime/tools/test_libcompare.py`.
+
 ## Native against lifted, per guest function (Windows)
 
 `runtime/tools/win_profdiff.py` puts the cycles of each guest function of one Windows module side by side, natively
