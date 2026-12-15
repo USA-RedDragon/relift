@@ -94,6 +94,12 @@ fn main() {
         None => HostProfile::default(),
     };
     o.host = host;
+    o.host.rdna_wide = args.iter().any(|a| a == "--rdna-wide");
+    o.host.rdna_exact = args.iter().any(|a| a == "--rdna-exact");
+    o.host.rdna_wmma =
+        (args.iter().any(|a| a == "--rdna-wmma") || o.host.rdna_wide || o.host.rdna_exact)
+            && !no_coop;
+    o.host.native_f16 |= args.iter().any(|a| a == "--probe-half");
     o.host.transform_feedback &= !no_xfb_host;
     o.host.fused_fma &= !no_fma;
     o.host.hmma_staged |= hmma_staged;

@@ -578,7 +578,7 @@ impl Ctx {
     }
 
     /// The number of local invocations, a specialization constant.
-    fn invocations(&mut self) -> u32 {
+    pub(crate) fn invocations(&mut self) -> u32 {
         let ws = self.workgroup_size();
         let u = self.u32t();
         let x = self.m.spec_op(u, op::COMPOSITE_EXTRACT, &[ws, 0]);
@@ -766,7 +766,7 @@ impl Ctx {
 
     /// The warp's index in the workgroup and the lane, for the staging
     /// array of [`Ctx::stage_quads`].
-    fn stage_warp_lane(&mut self) -> (u32, u32) {
+    pub(crate) fn stage_warp_lane(&mut self) -> (u32, u32) {
         match self.warp_path() {
             WarpPath::Shared => {
                 let i = self.local_index();
@@ -797,7 +797,7 @@ impl Ctx {
 
     /// A barrier among the lanes of the warp that orders workgroup memory:
     /// the workgroup's on the shared path, the subgroup's otherwise.
-    fn stage_barrier(&mut self) {
+    pub(crate) fn stage_barrier(&mut self) {
         if self.warp_path() == WarpPath::Shared {
             self.barrier();
             return;

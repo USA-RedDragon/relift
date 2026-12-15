@@ -209,6 +209,14 @@ pub struct HostProfile {
     /// two barriers on the workgroup path) per word and lane read. The
     /// arithmetic is the same.
     pub hmma_staged: bool,
+    /// Experimental 16x16x16 wave32 path. Not bit-exact; requires Vulkan memory model and device scope.
+    pub rdna_wmma: bool,
+    /// Diagnostic: use f32 accumulation and convert back after each guest K=8 step.
+    pub rdna_wide: bool,
+    /// Use f32 WMMA per guest K=8 step, then redo each element whose bound
+    /// on the error spans a half rounding boundary using the exact step.
+    /// Also expose format specializations for float image stores and TEX.
+    pub rdna_exact: bool,
     /// `maxComputeWorkGroupInvocations`: Vulkan guarantees 128.
     pub max_workgroup_invocations: u32,
     /// `maxComputeWorkGroupSize`: Vulkan guarantees 128, 128 and 64.
@@ -285,6 +293,9 @@ impl HostProfile {
             canonical_nan: true,
             coop_hmma: false,
             hmma_staged: false,
+            rdna_wmma: false,
+            rdna_wide: false,
+            rdna_exact: false,
             max_workgroup_invocations: 1024,
             max_workgroup_size: [1024, 1024, 64],
             subgroup_sizes: (32, 32),
@@ -657,6 +668,9 @@ impl HostProfile {
             canonical_nan: false,
             coop_hmma: false,
             hmma_staged: false,
+            rdna_wmma: false,
+            rdna_wide: false,
+            rdna_exact: false,
             max_workgroup_invocations: 128,
             max_workgroup_size: [128, 128, 64],
             subgroup_sizes: (1, 128),
@@ -783,6 +797,9 @@ impl HostProfile {
             canonical_nan: caps.on("canonicalNan32"),
             coop_hmma: caps.on("hmmaCooperativeMatrix"),
             hmma_staged: false,
+            rdna_wmma: false,
+            rdna_wide: false,
+            rdna_exact: false,
             max_workgroup_invocations: caps.get32("maxComputeWorkGroupInvocations"),
             max_workgroup_size: [0, 1, 2]
                 .map(|k| caps.get32(&format!("maxComputeWorkGroupSize[{k}]"))),

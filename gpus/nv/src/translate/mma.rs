@@ -28,6 +28,7 @@
 //!
 //! [`HostProfile::coop_hmma`]: crate::translate::HostProfile::coop_hmma
 
+pub(super) mod rdna;
 use super::{Ctx, Res, bad};
 use crate::program::Stage;
 use crate::spirv::{glsl, op};
@@ -69,9 +70,13 @@ fn reg_of(o: &Operand) -> Res<u8> {
 
 fn hmma(c: &mut Ctx, i: &Inst) -> Res<()> {
     let mut k16 = false;
+    let mut fp32 = false;
+    let native =
+        c.host.rdna_wmma && c.stage == Stage::Compute && c.iface.host.warp == WarpPath::Subgroup;
     for m in &i.mods {
         match *m {
             "16816" => k16 = true,
+            "F32" if native => fp32 = true,
             "1688" | "F16" => {}
             m => return bad(format!("HMMA.{m}")),
         }
@@ -93,8 +98,12 @@ fn hmma(c: &mut Ctx, i: &Inst) -> Res<()> {
     };
     let a: Vec<u32> = (0..na).map(|k| load(c, ra, k)).collect();
     let b: Vec<u32> = (0..nb).map(|k| load(c, rb, k)).collect();
-    let acc: Vec<u32> = (0..2).map(|k| load(c, rc, k)).collect();
-    let out = if c.hmma_callable() {
+    let acc: Vec<u32> = (0..if fp32 { 4 } else { 2 })
+        .map(|k| load(c, rc, k))
+        .collect();
+    let out = if native {
+        rdna::record(c, &a, &b, &acc)
+    } else if c.hmma_callable() {
         let f = c.hmma_fn(usize::from(na), usize::from(nb), c.coop_hmma_ok());
         let u = c.u32t();
         let v2 = c.m.t_vec(u, 2);

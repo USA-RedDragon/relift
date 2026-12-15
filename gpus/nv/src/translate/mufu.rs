@@ -39,7 +39,8 @@
 //! kernel run under CUDA on that device (driver 615.78), with no difference,
 //! NaN payloads included. Every other host uses the model; a new driver
 //! should be compared the same way. SIN and COS always use the
-//! model (the driver scales the operand by 1/2pi itself). TANH has no model:
+//! model (the driver scales the operand by 1/2pi itself). In exact mode half TANH uses the measured half table.
+//! Single-precision TANH has no model:
 //! it always uses the GLSL operation, which does not match the unit (the same
 //! comparison differs on 6% of the inputs), and the program is reported
 //! inexact ([`HostReport::inexact`](super::HostReport)).
@@ -49,6 +50,7 @@ use crate::spirv::{glsl, op};
 use crate::{Inst, RegMods, Swz};
 
 mod tables;
+mod tanh16;
 
 const PRIVATE: u32 = 6;
 const TABLE_KEY: u32 = 0x2_0100;
@@ -118,7 +120,11 @@ pub(crate) fn mufu(c: &mut Ctx, i: &Inst) -> Res<()> {
     if half && kind.ends_with("64H") {
         return bad(format!("MUFU.{kind}.F16"));
     }
-    let out = if half {
+    let out = if half && kind == "TANH" && c.exact_mufu {
+        let h = super::int::conv::pick(c, v, m.swz, 16, false)?;
+        let h = sign_mods(c, h, m, 15);
+        tanh_f16(c, h)
+    } else if half {
         let h = super::int::conv::pick(c, v, m.swz, 16, false)?;
         let h = sign_mods(c, h, m, 15);
         let x = c.f16_to_f32(h, false);
@@ -132,6 +138,66 @@ pub(crate) fn mufu(c: &mut Ctx, i: &Inst) -> Res<()> {
         func(c, kind, x)?
     };
     c.store_dst(&i.ops[0], out)
+}
+
+/// MUFU.TANH.F16 of half `h` (the measured unit, see [`tanh16`]).
+pub(crate) fn tanh_f16_model(h: u16) -> u16 {
+    let m = u32::from(h & 0x7fff);
+    let s = h & 0x8000;
+    if m > 0x7c00 {
+        return 0x7fff;
+    }
+    let r = if m < tanh16::TANH_F16_FIRST {
+        m
+    } else if m >= tanh16::TANH_F16_END {
+        0x3c00
+    } else {
+        let i = m - tanh16::TANH_F16_FIRST;
+        (tanh16::TANH_F16[(i / 2) as usize] >> (16 * (i & 1))) & 0xffff
+    };
+    r as u16 | s
+}
+
+/// [`tanh_f16_model`] in the program: half bits in the low 16 of `h`.
+fn tanh_f16(c: &mut Ctx, h: u32) -> u32 {
+    let key = TABLE_KEY + 0x80;
+    let var = if let Some(&v) = c.builtins.get(&key) {
+        v
+    } else {
+        let u = c.u32t();
+        let ws: Vec<u32> = tanh16::TANH_F16.iter().map(|&w| c.m.c_u32(w)).collect();
+        let arr = c.m.t_array(u, ws.len() as u32);
+        let init = c.m.c_composite(arr, &ws);
+        let p = c.m.t_ptr(PRIVATE, arr);
+        let var = c.m.id();
+        crate::spirv::inst(&mut c.m.types, op::VARIABLE, &[p, var, PRIVATE, init]);
+        c.builtins.insert(key, var);
+        c.globals.push(var);
+        var
+    };
+    let u = c.u32t();
+    let m = c.and_k(h, 0x7fff);
+    let s = c.and_k(h, 0x8000);
+    let i = c.sh(op::I_SUB, m, tanh16::TANH_F16_FIRST);
+    let last = c.kc(2 * tanh16::TANH_F16.len() as u32 - 1);
+    let i = c.ext(u, glsl::U_MIN, &[i, last]);
+    let w = c.sh(op::SHIFT_RIGHT_LOGICAL, i, 1);
+    let p = c.m.t_ptr(PRIVATE, u);
+    let ptr = c.m.emit(op::ACCESS_CHAIN, p, &[var, w]);
+    let word = c.m.emit(op::LOAD, u, &[ptr]);
+    let odd = c.and_k(i, 1);
+    let sh = c.sh(op::SHIFT_LEFT_LOGICAL, odd, 4);
+    let t = c.ib(op::SHIFT_RIGHT_LOGICAL, word, sh);
+    let t = c.and_k(t, 0xffff);
+    let small = c.cmp_k(op::U_LESS_THAN, m, tanh16::TANH_F16_FIRST);
+    let big = c.cmp_k(op::U_GREATER_THAN_EQUAL, m, tanh16::TANH_F16_END);
+    let one = c.kc(0x3c00);
+    let r = c.bpick(big, one, t);
+    let r = c.bpick(small, m, r);
+    let r = c.ib(op::BITWISE_OR, r, s);
+    let nan = c.cmp_k(op::U_GREATER_THAN, m, 0x7c00);
+    let qnan = c.kc(0x7fff);
+    c.bpick(nan, qnan, r)
 }
 
 /// Absolute value and negation of the operand as sign-bit operations.
@@ -573,4 +639,19 @@ fn sincos(c: &mut Ctx, x: u32, cosine: bool) -> u32 {
     let nan = c.kc(NAN);
     let top = c.cmp_k(op::I_EQUAL, e, 255);
     c.bpick(top, nan, r)
+}
+
+#[cfg(test)]
+mod tanh_tests {
+    /// Every half against the units' results (tests/data/mufu_tanh_f16.bin).
+    #[test]
+    fn tanh_f16_model_matches_the_unit_on_every_half() {
+        let d = include_bytes!("../../tests/data/mufu_tanh_f16.bin");
+        let mut bad = 0;
+        for h in 0..=u16::MAX {
+            let want = u16::from_le_bytes([d[2 * h as usize], d[2 * h as usize + 1]]);
+            bad += usize::from(super::tanh_f16_model(h) != want);
+        }
+        assert_eq!(bad, 0);
+    }
 }
