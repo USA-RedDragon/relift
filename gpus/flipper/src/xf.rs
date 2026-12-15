@@ -267,6 +267,8 @@ pub fn transform(st: &State, c: &Config, raw: &[f32]) -> Vert {
             -mv[2],
         ]
     };
+    #[cfg(test)]
+    SHADED.update(|n| n + 1);
     let vector = |off: usize| [raw[off], raw[off + 1], raw[off + 2]];
     let raw_normal = vector(at(1));
     let transform_vector = |v: V3| {
@@ -357,6 +359,9 @@ pub fn transform(st: &State, c: &Config, raw: &[f32]) -> Vert {
 }
 
 #[cfg(test)]
+thread_local! { static SHADED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::vertex::RAW_FLOATS;
@@ -404,6 +409,36 @@ mod tests {
             st.xf_mem[0x60A + k] = v.to_bits();
         }
         st
+    }
+
+    #[test]
+    fn shade_only_after_common_plane_rejection() {
+        use crate::{Primitive, setup};
+        let c = config(Channel {
+            mat_vertex: false,
+            lit: true,
+            lights: 1,
+            amb_vertex: false,
+            diffuse: 0,
+            attn: 0,
+        });
+        let st = state();
+        let mut raw = [0.0; RAW_FLOATS * 3];
+        for v in raw.chunks_exact_mut(RAW_FLOATS) {
+            v[0] = 2.0;
+            v[2] = -0.5;
+        }
+        let count = |prim, data: &[f32]| {
+            SHADED.set(0);
+            setup::setup(&st, &c, prim, data).expect("supported draw");
+            SHADED.get()
+        };
+        assert_eq!(count(Primitive::TriangleFan, &raw), 0);
+        assert_eq!(count(Primitive::Points, &raw), 3);
+        raw[0] = -2.0;
+        assert_eq!(count(Primitive::TriangleStrip, &raw), 3);
+        raw[0] = 1.0;
+        assert_eq!(count(Primitive::Triangles, &raw), 3);
     }
 
     #[test]
