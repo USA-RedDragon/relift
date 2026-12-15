@@ -19,12 +19,8 @@ pub const LIMIT: u64 = 32 << 20;
 /// Refuses unbound imports, unsupported dynamic tags and invalid fixup or hook addresses.
 pub fn plan(file: &[u8], gates: &BTreeMap<String, u64>) -> Result<(Placed, ModulePlan), String> {
     let (mut o, seal) = elf::shared(file).map_err(|e| e.to_string())?;
-    if o.machine != Machine::Aarch64
-        || o.big_endian
-        || o.word_size != WordSize::Bits64
-        || o.tls.is_some()
-    {
-        return Err("expected AArch64 little-endian ELF64 without TLS".into());
+    if o.machine != Machine::Aarch64 || o.big_endian || o.word_size != WordSize::Bits64 {
+        return Err("expected AArch64 little-endian ELF64".into());
     }
     if o.high().is_none_or(|end| end > LIMIT - BASE)
         || o.segments.iter().any(|s| {
@@ -58,10 +54,44 @@ pub fn plan(file: &[u8], gates: &BTreeMap<String, u64>) -> Result<(Placed, Modul
             return Err(format!("unsupported import {}", s.name));
         }
     }
+    let mut tls = Vec::new();
+    let mut tls_offset = 0;
+    if let Some(t) = &o.tls {
+        let align = t.align.max(1);
+        if !align.is_power_of_two() || align > BASE || t.file_size > t.mem_size || t.mem_size > BASE
+        {
+            return Err("invalid or oversized PT_TLS".into());
+        }
+        tls_offset = 16u64.next_multiple_of(align) + t.addr % align;
+        if t.mem_size + tls_offset > BASE {
+            return Err("static TLS exceeds 64 KiB".into());
+        }
+        tls.resize((tls_offset + t.mem_size) as usize, 0);
+    }
     let mut seen = BTreeSet::new();
     for r in &o.relocations {
         let value = match r.kind {
             RelocKind::Relative => r.addend as u64,
+            RelocKind::TlsThreadOffset => {
+                let value = match r.symbol {
+                    Some(index) => {
+                        o.dynamic_symbols
+                            .get(index)
+                            .filter(|s| s.defined && s.kind == SymbolKind::Tls)
+                            .ok_or("invalid TLS symbol")?
+                            .value
+                    }
+                    None => 0,
+                };
+                let off = value
+                    .checked_add_signed(r.addend)
+                    .and_then(|v| v.checked_add(tls_offset))
+                    .ok_or("TLS relocation overflow")?;
+                if off >= tls.len() as u64 {
+                    return Err("TLS relocation outside PT_TLS".into());
+                }
+                off
+            }
             RelocKind::JumpSlot | RelocKind::GlobalData if r.addend == 0 => {
                 let s = o.relocation_symbol(r).ok_or("missing relocation symbol")?;
                 let defs = if s.defined { &exports } else { gates };
@@ -100,6 +130,14 @@ pub fn plan(file: &[u8], gates: &BTreeMap<String, u64>) -> Result<(Placed, Modul
     {
         return Err("invalid library initializer or finalizer".into());
     }
+    if let Some(t) = &o.tls
+        && t.file_size != 0
+    {
+        let data = o
+            .read(t.addr, t.file_size as usize)
+            .ok_or("unmapped PT_TLS")?;
+        tls[tls_offset as usize..][..data.len()].copy_from_slice(data);
+    }
     let mappings = mappings(&o, seal)?;
     let image = o.image(LIMIT).map_err(|e| e.to_string())?;
     let placed = Placed {
@@ -116,6 +154,7 @@ pub fn plan(file: &[u8], gates: &BTreeMap<String, u64>) -> Result<(Placed, Modul
         placed,
         ModulePlan {
             mappings,
+            tls,
             init,
             fini,
             exports,

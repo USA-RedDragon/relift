@@ -543,6 +543,8 @@ pub struct Pad {
 pub struct ModulePlan {
     /// Final addresses, bytes and access rights. Holes are inaccessible.
     pub mappings: Vec<Mapping>,
+    /// Per-thread initialized data, including padding relative to the thread pointer.
+    pub tls: Vec<u8>,
     /// Guest entry addresses in invocation order.
     pub init: Vec<u64>,
     /// Guest cleanup addresses in invocation order.

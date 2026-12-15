@@ -1,0 +1,6 @@
+namespace = "probe"
+[exports]
+step = "u64(u64)"
+fail = "u64(u64)"
+[imports]
+event = "u64(u64)"

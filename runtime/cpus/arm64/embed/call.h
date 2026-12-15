@@ -16,7 +16,8 @@ int embed_access(rl_ctx *c, uint64_t a, size_t size, int write, size_t align)
 {
     struct rl_thread *t = c->thread;
     if (!(a & (align - 1))) {
-        if (contains(t->stack, t->stack + STACK, a, size) || contains(t->scratch, t->scratch + t->length, a, size))
+        if (contains(t->stack, t->stack + STACK, a, size) || contains(t->scratch, t->scratch + t->length, a, size) ||
+            contains(t->tp, t->tp + t->tls_size, a, size))
             return 1;
         for (size_t i = 0; i < t->image->count; ++i) {
             const embed_segment *s = &t->image->regions[i];
@@ -43,7 +44,11 @@ static uint64_t gate(rl_ctx *c, uint8_t *mem)
     embed_image *im = c->thread->image;
     uint64_t value = 0;
     embed_callback cb = im->callbacks[(c->pc - GATE_BASE) >> RL_ARM64_CODE_SHIFT];
-    if (cb(im->user, c->x[0], &value))
+    embed_host guest = save_host();
+    restore_host(&c->thread->caller);
+    int rc = cb(im->user, c->x[0], &value);
+    restore_host(&guest);
+    if (rc)
         return embed_fault(c, IMPORT);
     c->x[0] = value;
     return c->x[30];
@@ -53,6 +58,7 @@ static int enter(struct rl_thread *t, uint64_t pc, const uint64_t args[8], uint6
 {
     rl_ctx c = {0};
     c.thread = t;
+    c.tpidr_el0 = t->tp;
     c.sp = t->stack + STACK;
     c.stack_lo = t->stack;
     c.stack_hi = c.sp;
