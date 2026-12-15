@@ -440,6 +440,63 @@ TEST(nvn_pipe_libraries_are_made_once_and_linked_by_every_pipeline)
     VK(vkDestroyShaderModule)(g.dev, fs, NULL);
 }
 
+TEST(nvn_pipe_reuses_a_warmed_runtime_kind_library_without_another_driver_call)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes) || !nvn_pipe_uses_libraries())
+        return;
+    CHECK(nvn_draw_layouts());
+    VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
+    CHECK(vs && fs);
+    nvn_pipe_key k;
+    make_key(&k, vs, fs, VK_FORMAT_R8G8B8A8_UNORM, 16);
+    k.nspec[1] = 1;
+    k.spec_map[1][0] = (VkSpecializationMapEntry){ NVN_FETCH_KIND_SPEC, 0, 4 };
+    k.spec[1][0] = NVN_KIND_AT_RUN_TIME;
+    CHECK(nvn_pipe_warm_fragment(&k));
+    uint64_t before, after, ns, late, lns;
+    nvn_pipe_stats(&before, &ns, &late, &lns);
+    CHECK(nvn_pipe_graphics(&k) != NULL);
+    nvn_pipe_stats(&after, &ns, &late, &lns);
+    /* Vertex input, pre-raster, fragment output and link only. */
+    CHECK_EQ(after - before, 4u);
+    VK(vkDestroyShaderModule)(g.dev, vs, NULL);
+    VK(vkDestroyShaderModule)(g.dev, fs, NULL);
+}
+
+TEST(nvn_pipe_recorded_fallback_handles_are_bounded)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes) || !nvn_pipe_uses_libraries())
+        return;
+    CHECK(nvn_draw_layouts());
+    VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
+    CHECK(vs && fs);
+    nvn_pipe_key k;
+    make_key(&k, vs, fs, VK_FORMAT_R8G8B8A8_UNORM, 16);
+    k.nspec[1] = 2;
+    k.spec_map[1][0] = (VkSpecializationMapEntry){ 0x400, 0, 4 };
+    k.spec_map[1][1] = (VkSpecializationMapEntry){ NVN_FETCH_KIND_SPEC, 4, 4 };
+    k.spec[1][1] = NVN_KIND_AT_RUN_TIME;
+    uint32_t before, after, graphics, compute;
+    nvn_pipe_held(&before, &graphics, &compute);
+    for (unsigned i = 0; i < 130; i++) {
+        k.spec[1][0] = i;
+        CHECK(nvn_pipe_cache_fragment(&k));
+    }
+    nvn_pipe_held(&after, &graphics, &compute);
+    CHECK_EQ(after, before);
+    for (unsigned i = 0; i < 130; i++) {
+        k.spec[1][0] = i;
+        CHECK(nvn_pipe_warm_fragment(&k));
+        CHECK(nvn_pipe_warm_fragment(&k));
+    }
+    nvn_pipe_held(&after, &graphics, &compute);
+    CHECK_EQ(after - before, 128u);
+    VK(vkDestroyShaderModule)(g.dev, vs, NULL);
+    VK(vkDestroyShaderModule)(g.dev, fs, NULL);
+}
+
 TEST(nvn_pipe_native_coverage_reuses_the_warm_fragment_library_with_dynamic_state)
 {
     nvn_probes probes;

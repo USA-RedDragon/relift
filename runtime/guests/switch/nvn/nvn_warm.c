@@ -565,7 +565,7 @@ static bool warm_program_inner(const char *key, int stage, const uint32_t wg[3])
     if (!nvn_pipe_uses_libraries() || (stage != 0 && stage != 1))
         return true;
     nvn_warm_key(&k, m, stage);
-    if (stage == 0 ? nvn_pipe_warm_vertex(&k) : nvn_pipe_warm_fragment(&k))
+    if (stage == 0 ? nvn_pipe_warm_vertex(&k) : nvn_pipe_cache_fragment(&k))
         return true;
     fail_why(nvn_pipe_why());
     return false;
@@ -686,8 +686,14 @@ static bool make_recorded(const nvn_pipe_rec *rec)
         fail_why("the pre-raster and fragment programs could not be linked");
         return false;
     }
-    if (nvn_pipe_graphics(&k))
+    if (nvn_pipe_graphics(&k)) {
+        /* A program registration doesn't imply a draw. Only retain fallbacks for
+         * observed graphics state, with the recorded module links and coverage. */
+        if (nvn_pipe_uses_libraries() && mods[1] && !mods[2] && !mods[3] && !mods[4] && !k.mesh_mode &&
+            !k.capture_stats && k.shading_rate != 2 && nvn_spec_at_run_time(k.nspec[1], k.spec_map[1], k.spec[1]))
+            (void)nvn_pipe_warm_fragment(&k);
         return true;
+    }
     fail_why(nvn_pipe_why());
     return false;
 }
