@@ -1498,6 +1498,23 @@ static _Thread_local nvn_pipe_key *t_gfx_full;
 
 VkPipeline nvn_pipe_graphics(const nvn_pipe_key *k)
 {
+    /* Keep the recorded draw's run-time variants resident, including the links. A new texture kind can
+     * affect either stage independently. The driver cache alone is not a ready library for draw_variant. */
+    if (t_quiet && P.gpl && !k->mesh_mode && !extra_stages(k) && !k->capture_stats && k->shading_rate != 2) {
+        nvn_pipe_key rt = *k;
+        bool vertex = nvn_spec_at_run_time(rt.nspec[0], rt.spec_map[0], rt.spec[0]);
+        if (vertex && !graphics_made(&rt))
+            return NULL;
+        if (nvn_spec_at_run_time(rt.nspec[1], rt.spec_map[1], rt.spec[1])) {
+            if (!graphics_made(&rt))
+                return NULL;
+            if (vertex) {
+                memcpy(rt.spec[0], k->spec[0], sizeof rt.spec[0]);
+                if (!graphics_made(&rt))
+                    return NULL;
+            }
+        }
+    }
     uint64_t gen = atomic_load_explicit(&g_gen, memory_order_acquire);
     uintptr_t m = (uintptr_t)k->mods[0] * 31u + (uintptr_t)k->mods[1];
     uint32_t i = (uint32_t)((m >> 4) ^ (m >> 9)) % GFX_MEMO;
@@ -1819,7 +1836,13 @@ static VkPipeline compute_exact_or_run_time(table *t, VkPipelineLayout layout, n
         return have;
     uint32_t rt[NVN_MAX_SPECS];
     memcpy(rt, vals, n * sizeof rt[0]);
-    if (!P.warmed || !nvn_spec_at_run_time(n, map, rt))
+    if (!nvn_spec_at_run_time(n, map, rt))
+        return compute_in(t, layout, m, n, map, vals);
+    /* A recorded workgroup and shared size need their own fallback. The program default may have
+     * different values, and a dispatch cannot pause to compile this partner on the replay thread. */
+    if (t_quiet && !compute_in(t, layout, m, n, map, rt))
+        return NULL;
+    if (t_quiet || !P.warmed)
         return compute_in(t, layout, m, n, map, vals);
     exact_job j = { .what = 2, .sk = sk, .t = t, .layout = layout };
     exact_queue(&j);

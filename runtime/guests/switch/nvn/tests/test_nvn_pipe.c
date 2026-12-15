@@ -542,7 +542,7 @@ TEST(nvn_pipe_native_coverage_reuses_the_warm_fragment_library_with_dynamic_stat
 
 static PFN_vkCreateGraphicsPipelines real_create;
 static pthread_t replay_thread;
-static unsigned fragment_makes, replay_makes;
+static unsigned fragment_makes, replay_makes, replay_calls;
 static pthread_mutex_t arrivals_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t arrivals_cv = PTHREAD_COND_INITIALIZER;
 static unsigned arrivals;
@@ -552,6 +552,8 @@ static bool check_overlap, overlap;
 static VkResult track_create(VkDevice dev, VkPipelineCache cache, uint32_t count,
                              const VkGraphicsPipelineCreateInfo *ci, const VkAllocationCallbacks *alloc, VkPipeline *out)
 {
+    if (pthread_equal(pthread_self(), replay_thread))
+        replay_calls++;
     VkResult result = real_create(dev, cache, count, ci, alloc, out);
     for (uint32_t i = 0; result == VK_SUCCESS && i < count; i++) {
         const VkGraphicsPipelineLibraryCreateInfoEXT *lib = ci[i].pNext;
@@ -655,6 +657,84 @@ static void cold_texture_kinds(bool warmed, uint32_t kind)
 }
 
 TEST(nvn_pipe_cold_texture_kinds_make_one_fragment_library) { cold_texture_kinds(true, 0); }
+
+/** An empty compute program (SPIR-V 1.0, one invocation a group). */
+static const uint32_t empty_compute[] = {
+    0x07230203u, 0x00010000u, 0u, 5u, 0u, 0x00020011u, 1u, 0x0003000eu, 0u, 1u,
+    0x0005000fu, 5u, 1u, 0x6e69616du, 0u, 0x00060010u, 1u, 17u, 1u, 1u, 1u,
+    0x00020013u, 2u, 0x00030021u, 3u, 2u, 0x00050036u, 2u, 1u, 0u, 3u, 0x000200f8u, 4u, 0x000100fdu, 0x00010038u,
+};
+static void *warm_recorded_dispatch(void *arg)
+{
+    nvn_pipe_screen_quiet();
+    VkSpecializationMapEntry map = { NVN_FETCH_KIND_SPEC, 0, 4 };
+    return nvn_pipe_compute(*(nvn_shader_id *)arg, 1, &map, &(uint32_t){ 0 }) ? arg : NULL;
+}
+
+TEST(nvn_pipe_a_recorded_dispatch_also_warms_its_generic_pipeline)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    CHECK(nvn_draw_layouts());
+    VkShaderModule cs = make_module(empty_compute, sizeof empty_compute);
+    CHECK(cs);
+    nvn_shader_id id = nvn_module_wrap(cs);
+    uint32_t libraries, graphics, before, after;
+    nvn_pipe_held(&libraries, &graphics, &before);
+    pthread_t worker;
+    void *made = NULL;
+    CHECK_EQ(pthread_create(&worker, NULL, warm_recorded_dispatch, &id), 0);
+    pthread_join(worker, &made);
+    nvn_pipe_held(&libraries, &graphics, &after);
+    VK(vkDestroyShaderModule)(g.dev, cs, NULL);
+    CHECK(made == &id);
+    CHECK_EQ(after, before + 2);
+}
+
+static void *warm_recorded_draw(void *arg)
+{
+    nvn_pipe_screen_quiet();
+    return nvn_pipe_graphics(arg) ? arg : NULL;
+}
+
+TEST(nvn_pipe_an_unseen_kind_uses_the_recorded_draws_resident_generic_partner)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes) || !nvn_pipe_uses_libraries())
+        return;
+    CHECK(nvn_draw_layouts());
+    VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
+    CHECK(vs && fs);
+    nvn_pipe_key k;
+    make_key(&k, vs, fs, VK_FORMAT_R8G8B8A8_UNORM, 16);
+    k.nspec[1] = 1;
+    k.spec_map[1][0] = (VkSpecializationMapEntry){ NVN_FETCH_KIND_SPEC, 0, 4 };
+    k.spec[1][0] = 0;
+    pthread_t worker;
+    void *made = NULL;
+    CHECK_EQ(pthread_create(&worker, NULL, warm_recorded_draw, &k), 0);
+    pthread_join(worker, &made);
+    CHECK(made == &k);
+    replay_thread = pthread_self();
+    replay_calls = 0;
+    real_create = (PFN_vkCreateGraphicsPipelines)g.fns.f[VKG_vkCreateGraphicsPipelines];
+    g.fns.f[VKG_vkCreateGraphicsPipelines] = (void (*)(void))track_create;
+    k.spec[1][0] = 2;
+    VkPipeline first = nvn_pipe_graphics(&k);
+    unsigned on_draw = replay_calls;
+    /* Join the specialization on a warm worker before restoring the Vulkan entry point. */
+    CHECK_EQ(pthread_create(&worker, NULL, warm_recorded_draw, &k), 0);
+    pthread_join(worker, &made);
+    g.fns.f[VKG_vkCreateGraphicsPipelines] = (void (*)(void))real_create;
+    k.spec[1][0] = NVN_KIND_AT_RUN_TIME;
+    VkPipeline generic = nvn_pipe_graphics(&k);
+    VK(vkDestroyShaderModule)(g.dev, vs, NULL);
+    VK(vkDestroyShaderModule)(g.dev, fs, NULL);
+    CHECK(first && made == &k);
+    CHECK_EQ(on_draw, 0u);
+    CHECK(first == generic);
+}
 
 #if defined(RL_DEBUG_STUB) /* rl_log_tail reads the diagnostic snapshot ring. */
 TEST(nvn_pipe_key_log_includes_baked_stage_state)
