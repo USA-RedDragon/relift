@@ -778,6 +778,30 @@ TEST(nvn_pipe_a_recorded_dispatch_also_warms_its_generic_pipeline)
     CHECK_EQ(after, before + 2);
 }
 
+TEST(nvn_pipe_registered_stages_survive_until_the_first_draw)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes) || !nvn_pipe_uses_libraries())
+        return;
+    CHECK(nvn_draw_layouts());
+    VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
+    CHECK(vs && fs);
+    nvn_pipe_key k;
+    make_key(&k, vs, fs, VK_FORMAT_R8G8B8A8_UNORM, 16);
+    /* The table scan may have already built and released both shader libraries. */
+    CHECK(nvn_pipe_warm_vertex(&k));
+    CHECK(nvn_pipe_warm_fragment(&k));
+    uint32_t before, after, graphics, compute;
+    nvn_pipe_held(&before, &graphics, &compute);
+    CHECK(nvn_pipe_register_stage(&k, 0));
+    CHECK(nvn_pipe_register_stage(&k, 1));
+    nvn_pipe_held(&after, &graphics, &compute);
+    CHECK_EQ(after - before, 2u);
+    CHECK(nvn_pipe_graphics(&k) != NULL);
+    VK(vkDestroyShaderModule)(g.dev, vs, NULL);
+    VK(vkDestroyShaderModule)(g.dev, fs, NULL);
+}
+
 static void *warm_recorded_draw(void *arg)
 {
     nvn_pipe_screen_quiet();

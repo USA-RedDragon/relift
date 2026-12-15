@@ -1237,8 +1237,13 @@ bool nvn_pipe_warm_registered(const nvn_pipe_key *k, uint32_t stage)
     if (ready)
         return true;
     if (keep)
-        return (stage ? fragment_library(k) : vertex_library(k)) != NULL;
+        return nvn_pipe_register_stage(k, stage);
     return stage ? nvn_pipe_cache_fragment(k) : nvn_pipe_warm_vertex(k);
+}
+
+bool nvn_pipe_register_stage(const nvn_pipe_key *k, uint32_t stage)
+{
+    return P.gpl && (stage ? fragment_library(k) : vertex_library(k)) != NULL;
 }
 
 bool nvn_pipe_warm_vertex(const nvn_pipe_key *k)

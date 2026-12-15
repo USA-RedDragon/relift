@@ -220,6 +220,9 @@ bool nvn_pipe_cache_fragment(const nvn_pipe_key *k);
 /** @brief Warms the stage of a program first registered by the running guest. */
 bool nvn_pipe_warm_registered(const nvn_pipe_key *k, uint32_t stage);
 
+/** @brief Keep a registered shader's default library for the first draw, unlike a speculative table scan. */
+bool nvn_pipe_register_stage(const nvn_pipe_key *k, uint32_t stage);
+
 /** @brief The compute pipeline of module id m with n specialization constants (sorted by id). NULL when the driver refuses. */
 VkPipeline nvn_pipe_compute(nvn_shader_id m, uint32_t n, const VkSpecializationMapEntry *map, const uint32_t *vals);
 
