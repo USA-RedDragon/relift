@@ -1,5 +1,5 @@
 //! A modal edits a draft, never the underlying path until Done.
-use super::{bold, navigation, Register, Role, ACCENT, INK, PAPER};
+use super::{bold, navigation, tone_accent, tone_ink, tone_paper, Register, Role};
 use egui::{vec2, Context, Id, Key, Response, RichText};
 
 #[derive(Clone, Default)]
@@ -82,10 +82,10 @@ pub(super) fn field(response: &mut Response, label: &str, value: &mut String) {
             let mut button = egui::Button::new(
                 RichText::new(txt)
                     .font(bold(if width < 360. { 13. } else { 15. }))
-                    .color(if primary { PAPER } else { INK }),
+                    .color(if primary { tone_paper() } else { tone_ink() }),
             );
             if primary {
-                button = button.fill(ACCENT);
+                button = button.fill(tone_accent());
             }
             let key = ui.add_sized([w, height], button);
             key.register(Role::Key);

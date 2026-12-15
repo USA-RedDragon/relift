@@ -138,7 +138,7 @@ impl Walk {
             Rect::from_min_size(Default::default(), self.size).contains_rect(r),
             "{name}: {r:?}"
         );
-        assert!(self.frame.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Rect(ring) if ring.stroke.width>=3. && ring.stroke.color==crate::ui::ACCENT && ring.rect.contains_rect(r))),"{name}: missing ring");
+        assert!(self.frame.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Rect(ring) if ring.stroke.width>=3. && ring.stroke.color==crate::ui::tone_accent() && ring.rect.contains_rect(r))),"{name}: missing ring");
         eprintln!("{} {name}: {text} {r:?}", self.size.x);
     }
 }

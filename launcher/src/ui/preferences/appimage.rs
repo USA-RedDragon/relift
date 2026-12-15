@@ -169,7 +169,7 @@ impl AppImage {
             bold,
             components_view::outlined,
             queue_view::{confirm_modal, Choice},
-            ACCENT, MUT, PAPER,
+            tone_accent, tone_mut, tone_paper,
         };
         use egui::RichText;
         ui.label(RichText::new("Launcher").font(bold(16.)));
@@ -177,7 +177,7 @@ impl AppImage {
             ui.label(
                 RichText::new(format!("Installed in {}", target.display()))
                     .size(13.)
-                    .color(MUT),
+                    .color(tone_mut()),
             );
             let ask = ui
                 .add_sized([176., 44.], outlined("Uninstall launcher"))
@@ -217,7 +217,7 @@ impl AppImage {
                     "Copy this AppImage to a folder and add it to your applications menu.",
                 )
                 .size(13.)
-                .color(MUT),
+                .color(tone_mut()),
             );
             ui.add_sized(
                 [ui.available_width(), 44.],
@@ -229,10 +229,10 @@ impl AppImage {
                     [166., 44.],
                     egui::Button::new(
                         RichText::new("Install launcher")
-                            .color(PAPER)
+                            .color(tone_paper())
                             .font(bold(14.)),
                     )
-                    .fill(ACCENT),
+                    .fill(tone_accent()),
                 )
                 .nav()
                 .clicked()

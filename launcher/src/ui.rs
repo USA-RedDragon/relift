@@ -6,41 +6,129 @@ use std::sync::Arc;
 /// Window width in points below which the header collapses.
 pub const NARROW_WIDTH: f32 = 520.0;
 
-const ACCENT: Color32 = Color32::from_rgb(0x2f, 0x62, 0xd0);
-const PAPER: Color32 = Color32::WHITE;
-const INK: Color32 = Color32::from_rgb(0x14, 0x16, 0x1a);
-const MUT: Color32 = Color32::from_rgb(0x5b, 0x62, 0x70);
-const LINE: Color32 = Color32::from_rgb(0xc4, 0xc9, 0xd2);
-const SOFT: Color32 = Color32::from_rgb(0xe4, 0xe7, 0xed);
+// Each native launcher window paints on its event-loop thread.
+thread_local! { static DARK:std::cell::Cell<bool>=const {std::cell::Cell::new(false)}; }
+fn tone_accent() -> Color32 {
+    if crate::ui::DARK.get() {
+        Color32::from_rgb(138, 180, 255)
+    } else {
+        Color32::from_rgb(0x2f, 0x62, 0xd0)
+    }
+}
+fn tone_paper() -> Color32 {
+    if crate::ui::DARK.get() {
+        Color32::from_rgb(27, 29, 34)
+    } else {
+        Color32::WHITE
+    }
+}
+fn tone_ink() -> Color32 {
+    if crate::ui::DARK.get() {
+        Color32::from_rgb(255, 255, 255)
+    } else {
+        Color32::from_rgb(0x14, 0x16, 0x1a)
+    }
+}
+fn tone_mut() -> Color32 {
+    if crate::ui::DARK.get() {
+        Color32::from_rgb(171, 178, 191)
+    } else {
+        Color32::from_rgb(0x5b, 0x62, 0x70)
+    }
+}
+fn tone_line() -> Color32 {
+    if crate::ui::DARK.get() {
+        Color32::from_rgb(73, 79, 91)
+    } else {
+        Color32::from_rgb(0xc4, 0xc9, 0xd2)
+    }
+}
+fn tone_soft() -> Color32 {
+    if crate::ui::DARK.get() {
+        Color32::from_rgb(43, 46, 53)
+    } else {
+        Color32::from_rgb(0xe4, 0xe7, 0xed)
+    }
+}
 
-/// Mockup builder-26 light theme: paper card, 8px radius controls, 15px text.
+#[test]
+fn dark_palette_applies_to_the_shell_and_text() {
+    let ctx = egui::Context::default();
+    let mut launcher = Launcher {
+        dark: true,
+        ..Default::default()
+    };
+    let _ = ctx.run_ui(Default::default(), |ui| {
+        launcher.show(ui, &(), &mut crate::Recorder::default())
+    });
+    let frame = ctx.run_ui(Default::default(), |ui| {
+        launcher.show(ui, &(), &mut crate::Recorder::default())
+    });
+    assert!(frame
+        .shapes
+        .iter()
+        .any(|s| matches!(&s.shape,egui::Shape::Rect(r) if r.fill==Color32::from_rgb(27,29,34))));
+    assert_eq!(
+        ctx.global_style().visuals.override_text_color,
+        Some(Color32::WHITE)
+    );
+}
+
+#[test]
+fn dark_builder_does_not_paint_a_light_step_rail() {
+    let ctx = egui::Context::default();
+    let mut app = Launcher {
+        dark: true,
+        source: Some(Default::default()),
+        ..Default::default()
+    };
+    let _ = ctx.run_ui(Default::default(), |ui| {
+        app.show(ui, &(), &mut crate::Recorder::default())
+    });
+    let frame = ctx.run_ui(Default::default(), |ui| {
+        app.show(ui, &(), &mut crate::Recorder::default())
+    });
+    assert!(!frame.shapes.iter().any(
+        |s| matches!(&s.shape,egui::Shape::Rect(r) if r.fill==Color32::from_rgb(247,248,250))
+    ));
+}
+
+/// Launcher theme: paper card, 8px radius controls, 15px text.
 pub fn apply_theme(ctx: &Context) {
-    let mut v = egui::Visuals::light();
-    v.panel_fill = PAPER;
-    v.window_fill = PAPER;
-    v.extreme_bg_color = PAPER;
-    v.faint_bg_color = SOFT;
-    v.override_text_color = Some(INK);
-    v.selection.bg_fill = ACCENT.gamma_multiply(0.3);
-    v.selection.stroke = egui::Stroke::new(1.0, ACCENT);
+    let mut v = if DARK.get() {
+        egui::Visuals::dark()
+    } else {
+        egui::Visuals::light()
+    };
+    v.panel_fill = tone_paper();
+    v.window_fill = tone_paper();
+    v.extreme_bg_color = tone_paper();
+    v.faint_bg_color = tone_soft();
+    v.override_text_color = Some(tone_ink());
+    v.selection.bg_fill = tone_accent().gamma_multiply(0.3);
+    v.selection.stroke = egui::Stroke::new(1.0, tone_accent());
     let r = egui::CornerRadius::same(8);
     let w = &mut v.widgets;
     for (x, fill) in [
-        (&mut w.inactive, PAPER),
-        (&mut w.hovered, PAPER),
-        (&mut w.active, SOFT),
-        (&mut w.noninteractive, PAPER),
+        (&mut w.inactive, tone_paper()),
+        (&mut w.hovered, tone_paper()),
+        (&mut w.active, tone_soft()),
+        (&mut w.noninteractive, tone_paper()),
     ] {
         x.corner_radius = r;
         x.bg_fill = fill;
         x.weak_bg_fill = fill;
-        x.bg_stroke = egui::Stroke::new(1.0, LINE);
-        x.fg_stroke = egui::Stroke::new(1.0, INK);
+        x.bg_stroke = egui::Stroke::new(1.0, tone_line());
+        x.fg_stroke = egui::Stroke::new(1.0, tone_ink());
     }
-    w.hovered.bg_stroke = egui::Stroke::new(1.0, ACCENT);
+    w.hovered.bg_stroke = egui::Stroke::new(1.0, tone_accent());
     ctx.set_visuals_of(egui::Theme::Light, v.clone());
     ctx.set_visuals_of(egui::Theme::Dark, v);
-    ctx.set_theme(egui::ThemePreference::Light);
+    ctx.set_theme(if DARK.get() {
+        egui::ThemePreference::Dark
+    } else {
+        egui::ThemePreference::Light
+    });
     ctx.global_style_mut(|st| {
         st.spacing.item_spacing = Vec2::new(12.0, 12.0);
         st.spacing.button_padding = Vec2::new(13.0, 9.0);
@@ -82,7 +170,17 @@ fn install_fonts(ctx: &Context) {
 
 // assets/relift.svg's lift path, partitioned into convex sections, and its reflected compile path.
 fn mark(p: &egui::Painter, c: egui::Pos2, side: f32) {
-    for (sign, color) in [(1., ACCENT), (-1., Color32::from_rgb(15, 118, 110))] {
+    for (sign, color) in [
+        (1., tone_accent()),
+        (
+            -1.,
+            if DARK.get() {
+                Color32::from_rgb(94, 234, 212)
+            } else {
+                Color32::from_rgb(15, 118, 110)
+            },
+        ),
+    ] {
         let point = |x: f32, y: f32| c + egui::vec2((x - 16.) * sign, y - 16.) * (side / 32.);
         for (x, y, r, b) in [
             (1., 22., 8., 25.),
@@ -107,7 +205,7 @@ fn mark(p: &egui::Painter, c: egui::Pos2, side: f32) {
 }
 
 fn gear(p: &egui::Painter, c: egui::Pos2) {
-    gear_in(p, c, INK);
+    gear_in(p, c, tone_ink());
 }
 fn gear_in(p: &egui::Painter, c: egui::Pos2, color: Color32) {
     let stroke = egui::Stroke::new(1.6, color);
@@ -122,13 +220,13 @@ fn gear_in(p: &egui::Painter, c: egui::Pos2, color: Color32) {
 }
 fn download(p: &egui::Painter, c: egui::Pos2, scale: f32) {
     let v = |x, y| c + egui::vec2(x, y) * scale;
-    let s = egui::Stroke::new(1.5 * scale, ACCENT);
+    let s = egui::Stroke::new(1.5 * scale, tone_accent());
     p.circle_stroke(
         c,
         10. * scale,
         egui::Stroke::new(s.width, Color32::from_rgb(201, 215, 247)),
     );
-    p.circle_filled(v(0., -10.), scale, ACCENT);
+    p.circle_filled(v(0., -10.), scale, tone_accent());
     p.line_segment([v(0., -6.), v(0., 3.)], s);
     p.add(egui::Shape::line(
         vec![v(-4., -1.), v(0., 3.), v(4., -1.)],
@@ -137,7 +235,7 @@ fn download(p: &egui::Painter, c: egui::Pos2, scale: f32) {
     p.line_segment([v(-4., 5.), v(4., 5.)], s);
 }
 fn glyph(p: &egui::Painter, c: egui::Pos2, view: LibraryView) {
-    let s = egui::Stroke::new(1.4, ACCENT);
+    let s = egui::Stroke::new(1.4, tone_accent());
     let square = |x, y, size| {
         p.rect_stroke(
             egui::Rect::from_center_size(c + egui::vec2(x, y), Vec2::splat(size)),
@@ -178,7 +276,7 @@ fn button(ui: &mut egui::Ui, r: egui::Rect, label: &str, role: Role) -> bool {
         ui.painter().rect_stroke(
             r.expand(1.),
             8,
-            egui::Stroke::new(1., ACCENT),
+            egui::Stroke::new(1., tone_accent()),
             egui::StrokeKind::Outside,
         );
     }
@@ -189,7 +287,7 @@ fn paint_cover(ui: &egui::Ui, cover: egui::Rect, lib: &dyn LibrarySource, id: &s
     if !ui.is_rect_visible(cover) {
         return;
     }
-    ui.painter().rect_filled(cover, 8, SOFT);
+    ui.painter().rect_filled(cover, 8, tone_soft());
     let Some(image) = lib.artwork(id) else {
         return;
     };
@@ -211,14 +309,20 @@ fn paint_cover(ui: &egui::Ui, cover: egui::Rect, lib: &dyn LibrarySource, id: &s
     let fitted = egui::Rect::from_center_size(cover.center(), scaled);
     let radius = if fitted.size() == cover.size() { 8 } else { 0 };
     let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.));
-    ui.painter()
-        .add(egui::epaint::RectShape::filled(fitted, radius, PAPER).with_texture(texture.id(), uv));
+    ui.painter().add(
+        egui::epaint::RectShape::filled(fitted, radius, tone_paper())
+            .with_texture(texture.id(), uv),
+    );
     ctx.memory_mut(|m| m.caches.cache::<Covers>().set(key, (image, texture)));
 }
 
 // Balance two complete lines by measured width. Longer titles keep egui's ellipsis.
 fn balanced_title(p: &egui::Painter, title: &str, font: &egui::FontId, width: f32) -> String {
-    let measure = |s: &str| p.layout_no_wrap(s.to_owned(), font.clone(), INK).size().x;
+    let measure = |s: &str| {
+        p.layout_no_wrap(s.to_owned(), font.clone(), tone_ink())
+            .size()
+            .x
+    };
     if measure(title) <= width || title.contains('\n') || title.len() > 256 {
         return title.into();
     }
@@ -260,6 +364,7 @@ mod settings_view;
 mod source_view;
 
 pub struct Launcher {
+    pub dark: bool,
     updates: updates::Updates,
     source: Option<source_view::SourceView>,
     builds: std::collections::VecDeque<source_view::SourceView>,
@@ -286,6 +391,7 @@ pub struct Launcher {
 impl Default for Launcher {
     fn default() -> Self {
         Self {
+            dark: false,
             updates: Default::default(),
             source: None,
             builds: Default::default(),
@@ -388,10 +494,16 @@ impl Launcher {
                     if let Some(entry) = entries.get(self.selected) {
                         self.toggle_menu(self.selected, entry);
                     }
-                } else if ctx.cumulative_pass_nr() == 0 {
+                } else if DARK.replace(self.dark) != self.dark {
+                    apply_theme(ctx);
+                }
+                if ctx.cumulative_pass_nr() == 0 {
                     self.keys(ctx, &entries, queue);
                 }
             }
+        }
+        if DARK.replace(self.dark) != self.dark {
+            apply_theme(ctx);
         }
         if ctx.cumulative_pass_nr() == 0 {
             navigation::install(ctx);
@@ -402,7 +514,7 @@ impl Launcher {
         }
 
         let narrow = root.available_width() < NARROW_WIDTH;
-        let frame = egui::Frame::new().fill(PAPER);
+        let frame = egui::Frame::new().fill(tone_paper());
         egui::CentralPanel::default().frame(frame).show(root, |ui| {
             let mut viewport = ui.max_rect();
             navigation::footer(
@@ -416,7 +528,7 @@ impl Launcher {
             let h: f32 = if narrow { 57. } else { 65. } - if overlay { 4. } else { 0. };
             let mid = viewport.top() + h.floor() / 2. + 0.5;
             let line = viewport.top() + h;
-            p.hline(viewport.x_range(), line, egui::Stroke::new(1., LINE));
+            p.hline(viewport.x_range(), line, egui::Stroke::new(1., tone_line()));
             let left = viewport.left();
             let right = viewport.right();
             let at = |x| egui::pos2(x, mid);
@@ -432,7 +544,7 @@ impl Launcher {
                     egui::Align2::LEFT_CENTER,
                     "relift",
                     bold(15.),
-                    INK,
+                    tone_ink(),
                 );
             }
             if overlay {
@@ -445,7 +557,7 @@ impl Launcher {
                     egui::Align2::CENTER_CENTER,
                     "‹ Back",
                     egui::FontId::proportional(if narrow { 13. } else { 14. }),
-                    INK,
+                    tone_ink(),
                 );
                 let confirming = self.queue_view.confirming() || self.confirming_uninstall();
                 if button(ui, back, "Back", Role::Header)
@@ -517,7 +629,7 @@ impl Launcher {
                             .unwrap_or_else(|| "Library".into())
                     ),
                     bold(14.),
-                    MUT,
+                    tone_mut(),
                 );
                 if button(ui, back, "Library", Role::Header)
                     || (ui.is_enabled()
@@ -581,40 +693,43 @@ impl Launcher {
             if narrow {
                 download(&p, at(q), 1.65);
                 if !building {
-                    p.circle_filled(at(new), 22., ACCENT);
+                    p.circle_filled(at(new), 22., tone_accent());
                     for d in [egui::vec2(7., 0.), egui::vec2(0., 7.)] {
-                        p.line_segment([at(new) - d, at(new) + d], egui::Stroke::new(2.5, PAPER));
+                        p.line_segment(
+                            [at(new) - d, at(new) + d],
+                            egui::Stroke::new(2.5, tone_paper()),
+                        );
                     }
                 }
             } else {
-                p.rect_filled(qr, 8, SOFT);
+                p.rect_filled(qr, 8, tone_soft());
                 download(&p, at(q - 24.), 1.);
                 p.text(
                     at(q + 15.),
                     egui::Align2::CENTER_CENTER,
                     "Queue",
                     bold(13.),
-                    ACCENT,
+                    tone_accent(),
                 );
                 if !building {
-                    p.rect_filled(nr, 8, ACCENT);
+                    p.rect_filled(nr, 8, tone_accent());
                     p.text(
                         at(new),
                         egui::Align2::CENTER_CENTER,
                         "+ New build",
                         bold(13.),
-                        PAPER,
+                        tone_paper(),
                     );
                 }
             }
             if queue.pending() > 0 {
-                p.circle_filled(qr.right_top(), 10., ACCENT);
+                p.circle_filled(qr.right_top(), 10., tone_accent());
                 p.text(
                     qr.right_top(),
                     egui::Align2::CENTER_CENTER,
                     queue.pending(),
                     bold(11.),
-                    PAPER,
+                    tone_paper(),
                 );
             }
             if button(ui, qr, "Queue", Role::Header) {
@@ -667,7 +782,7 @@ impl Launcher {
                     egui::TextEdit::singleline(&mut self.search)
                         .vertical_align(Align::Center)
                         .desired_width(input.width())
-                        .hint_text(RichText::new("Search library").color(MUT))
+                        .hint_text(RichText::new("Search library").color(tone_mut()))
                         .margin(egui::Margin::symmetric(11, 0)),
                 )
                 .nav_field("Search library", &mut self.search)
@@ -677,7 +792,7 @@ impl Launcher {
                 self.selected = 0;
                 ctx.request_repaint();
             }
-            p.rect_filled(seg, 9, SOFT);
+            p.rect_filled(seg, 9, tone_soft());
             let mut x = seg.left() + 3.;
             for (view, width) in [
                 (LibraryView::List, 66.),
@@ -693,7 +808,7 @@ impl Launcher {
                         8,
                         Color32::from_black_alpha(18),
                     );
-                    p.rect_filled(r, 8, PAPER);
+                    p.rect_filled(r, 8, tone_paper());
                 }
                 glyph(
                     &p,
@@ -706,7 +821,7 @@ impl Launcher {
                         egui::Align2::LEFT_CENTER,
                         view.label(),
                         bold(12.),
-                        if active { ACCENT } else { INK },
+                        if active { tone_accent() } else { tone_ink() },
                     );
                 }
                 if button(ui, r, view.label(), Role::Button) {
@@ -799,7 +914,7 @@ impl Launcher {
         ui.add_space(60.0);
         ui.vertical_centered(|ui| {
             ui.label(RichText::new("Your library is empty").font(bold(21.)));
-            ui.label(RichText::new("Builds you finish appear here.").color(MUT));
+            ui.label(RichText::new("Builds you finish appear here.").color(tone_mut()));
             ui.add_space(8.0);
             if ui
                 .add(
@@ -808,7 +923,7 @@ impl Launcher {
                             .font(bold(13.))
                             .color(Color32::WHITE),
                     )
-                    .fill(ACCENT)
+                    .fill(tone_accent())
                     .stroke(egui::Stroke::NONE)
                     .min_size(Vec2::new(0.0, 40.0)),
                 )
@@ -859,7 +974,7 @@ impl Launcher {
                         self.selected = i;
                     }
                     if self.expanded.as_ref() == Some(&e.id) || tile.has_focus() {
-                        ui.painter().rect_filled(rect, 8., SOFT);
+                        ui.painter().rect_filled(rect, 8., tone_soft());
                     }
                     let sel = i == self.selected;
                     let p = ui.painter();
@@ -872,7 +987,7 @@ impl Launcher {
                         p.rect_stroke(
                             cover,
                             8.,
-                            egui::Stroke::new(2., ACCENT),
+                            egui::Stroke::new(2., tone_accent()),
                             egui::StrokeKind::Outside,
                         );
                     }
@@ -880,7 +995,7 @@ impl Launcher {
                     let mut text = egui::text::LayoutJob::simple(
                         balanced_title(p, &e.title, &font, width),
                         font,
-                        INK,
+                        tone_ink(),
                         width,
                     );
                     text.halign = Align::Center;
@@ -889,7 +1004,7 @@ impl Launcher {
                     p.galley(
                         rect.center_top() + egui::vec2(0., height + 10.),
                         galley,
-                        INK,
+                        tone_ink(),
                     );
                     if let Some(label) = self.updates.badge(&e.id) {
                         p.text(
@@ -897,7 +1012,7 @@ impl Launcher {
                             egui::Align2::CENTER_BOTTOM,
                             label,
                             bold(11.),
-                            ACCENT,
+                            tone_accent(),
                         );
                     }
                     let side = if narrow { 38. } else { 42. };
@@ -918,13 +1033,13 @@ impl Launcher {
                         menu.center(),
                         side / 2.,
                         if active {
-                            ACCENT
+                            tone_accent()
                         } else {
                             Color32::from_rgba_unmultiplied(18, 25, 35, 223)
                         },
                     );
                     for y in [-6.5, 0., 6.5] {
-                        p.circle_filled(menu.center() + egui::vec2(0., y), 1.9, PAPER);
+                        p.circle_filled(menu.center() + egui::vec2(0., y), 1.9, Color32::WHITE);
                     }
                     if more.clicked() {
                         self.toggle_menu(i, e);
@@ -943,7 +1058,7 @@ impl Launcher {
 
     fn actions(&mut self, ui: &mut egui::Ui, game: &Entry, queue: &mut dyn QueueSink) {
         egui::Frame::new()
-            .fill(SOFT)
+            .fill(tone_soft())
             .corner_radius(8)
             .inner_margin(egui::Margin::symmetric(6, 8))
             .show(ui, |ui| {
@@ -956,17 +1071,21 @@ impl Launcher {
                 } else {
                     format!("{} · {}", game.title, game.detail)
                 };
-                ui.label(RichText::new(info).small().color(MUT));
+                ui.label(RichText::new(info).small().color(tone_mut()));
                 let reasons = self.updates.reasons(&game.id);
                 if !reasons.is_empty() {
-                    ui.label(RichText::new(reasons.join(" · ")).small().color(ACCENT));
+                    ui.label(
+                        RichText::new(reasons.join(" · "))
+                            .small()
+                            .color(tone_accent()),
+                    );
                 }
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().button_padding = egui::vec2(8., 6.);
                     for (i, (name, event)) in self.updates.menu(&game.id).iter().enumerate() {
                         let mut button = egui::Button::new(RichText::new(*name).font(bold(13.)));
                         if self.action == i {
-                            button = button.stroke(egui::Stroke::new(1., ACCENT));
+                            button = button.stroke(egui::Stroke::new(1., tone_accent()));
                         }
                         let item = ui.add(button);
                         item.register(Role::Menu);
@@ -1007,7 +1126,7 @@ impl Launcher {
                     queue.send(QueueEvent::Launch(e.id.clone()));
                 }
                 if let Some(label) = self.updates.badge(&e.id) {
-                    ui.label(RichText::new(label).small().color(ACCENT));
+                    ui.label(RichText::new(label).small().color(tone_accent()));
                 }
                 if ui.button("⋮").clicked() {
                     self.toggle_menu(i, e);
@@ -1154,7 +1273,7 @@ mod tests {
             };
             ctx.run_ui(raw, |ui| launcher.show(ui, lib, &mut Recorder::default()))
         };
-        let mut lib = Library(Arc::new(egui::ColorImage::filled([64, 64], INK)));
+        let mut lib = Library(Arc::new(egui::ColorImage::filled([64, 64], tone_ink())));
         let first = render(&lib);
         fn art(frame: &egui::FullOutput) -> &egui::epaint::RectShape {
             frame
@@ -1182,9 +1301,9 @@ mod tests {
         };
         assert!(uploaded(&first));
         assert!(!uploaded(&render(&lib)));
-        lib.0 = Arc::new(egui::ColorImage::filled([64, 64], PAPER));
+        lib.0 = Arc::new(egui::ColorImage::filled([64, 64], tone_paper()));
         assert!(uploaded(&render(&lib)));
-        lib.0 = Arc::new(egui::ColorImage::filled([32, 64], INK));
+        lib.0 = Arc::new(egui::ColorImage::filled([32, 64], tone_ink()));
         let portrait = render(&lib);
         let shape = art(&portrait);
         assert_eq!(shape.rect.size(), Vec2::new(77.5, 155.));

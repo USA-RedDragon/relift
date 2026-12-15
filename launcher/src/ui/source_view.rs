@@ -4,8 +4,20 @@ use crate::{inspect_source, SourceInspection, SOURCE_GUESTS};
 use egui::{pos2, vec2, Align2, Rect, Stroke, Ui};
 use std::path::PathBuf;
 
-const BG: Color32 = Color32::from_rgb(238, 240, 244);
-pub(in crate::ui) const ERROR: Color32 = Color32::from_rgb(198, 40, 40);
+fn tone_bg() -> Color32 {
+    if crate::ui::DARK.get() {
+        Color32::from_rgb(14, 15, 18)
+    } else {
+        Color32::from_rgb(238, 240, 244)
+    }
+}
+pub(in crate::ui) fn tone_error() -> Color32 {
+    if crate::ui::DARK.get() {
+        Color32::from_rgb(255, 135, 135)
+    } else {
+        Color32::from_rgb(198, 40, 40)
+    }
+}
 const STEPS: [&str; 6] = [
     "Source",
     "Settings",
@@ -384,13 +396,13 @@ impl SourceView {
             Align2::LEFT_CENTER,
             "New build",
             bold(14.),
-            ACCENT,
+            tone_accent(),
         );
         let center = pos2(body.right() - 27., head - 27.);
         let close = Rect::from_center_size(center, vec2(44., 44.));
         for dy in [-6., 6.] {
             let d = vec2(6., dy);
-            p.line_segment([center - d, center + d], Stroke::new(1.6, ACCENT));
+            p.line_segment([center - d, center + d], Stroke::new(1.6, tone_accent()));
         }
         if button(ui, close, "Close builder", Role::Header) {
             if let Some(build) = self.build.as_mut().filter(|_| {
@@ -411,10 +423,10 @@ impl SourceView {
             Align2::RIGHT_CENTER,
             format!("Step {} of {}", displayed + 1, names.len()),
             egui::FontId::proportional(13.),
-            MUT,
+            tone_mut(),
         );
-        p.hline(body.x_range(), head, Stroke::new(1., SOFT));
-        p.hline(body.x_range(), foot, Stroke::new(1., LINE));
+        p.hline(body.x_range(), head, Stroke::new(1., tone_soft()));
+        p.hline(body.x_range(), foot, Stroke::new(1., tone_line()));
         let mid = Rect::from_min_max(pos2(body.left(), head + 1.), pos2(body.right(), foot));
         ui.scope_builder(egui::UiBuilder::new().max_rect(mid), |ui| {
             egui::ScrollArea::vertical()
@@ -494,7 +506,7 @@ impl SourceView {
                                 match view {
                                     Ok(view) => view.show(ui, phone, &dropped),
                                     Err(error) => {
-                                        ui.colored_label(ERROR, &*error);
+                                        ui.colored_label(tone_error(), &*error);
                                     }
                                 }
                             } else {
@@ -509,10 +521,8 @@ impl SourceView {
                             28.
                         })));
                         ui.label(
-                            RichText::new(
-                                "Start with a ROM, an executable or an extracted folder.",
-                            )
-                            .color(MUT),
+                            RichText::new("Choose a game, a library or a relift project.")
+                                .color(tone_mut()),
                         );
                         ui.add_space(16.);
                         if self.selection.is_some() {
@@ -523,7 +533,7 @@ impl SourceView {
                             self.drop_zone(ui, phone);
                         }
                         if let Some(error) = &self.error {
-                            ui.label(RichText::new(error).color(ERROR));
+                            ui.label(RichText::new(error).color(tone_error()));
                         }
                         ui.add_space(18.);
                     });
@@ -544,16 +554,21 @@ impl SourceView {
         let x = body.left() + if phone { 14. } else { 24. };
         let back = Rect::from_center_size(pos2(x + w / 2., y), vec2(w, 44.));
         let reset = Rect::from_center_size(pos2(back.right() + 54., y), vec2(96., 44.));
-        p.rect_stroke(back, 8, Stroke::new(1., LINE), egui::StrokeKind::Inside);
+        p.rect_stroke(
+            back,
+            8,
+            Stroke::new(1., tone_line()),
+            egui::StrokeKind::Inside,
+        );
         p.text(
             back.center(),
             Align2::CENTER_CENTER,
             "Back",
             bold(14.),
             if self.picker.is_some() || self.settings.is_some() || self.review.is_some() {
-                INK
+                tone_ink()
             } else {
-                LINE
+                tone_line()
             },
         );
         let escape = ui.is_enabled()
@@ -579,7 +594,7 @@ impl SourceView {
             Align2::CENTER_CENTER,
             "Start over",
             bold(14.),
-            ACCENT,
+            tone_accent(),
         );
         if button(ui, reset, "Start over", Role::Footer(displayed)) {
             *self = Self {
@@ -726,9 +741,13 @@ impl SourceView {
             next,
             8,
             if ready {
-                ACCENT
+                tone_accent()
             } else {
-                Color32::from_rgb(159, 183, 233)
+                if DARK.get() {
+                    Color32::from_rgb(67, 87, 121)
+                } else {
+                    Color32::from_rgb(159, 183, 233)
+                }
             },
         );
         p.text(
@@ -736,7 +755,7 @@ impl SourceView {
             Align2::CENTER_CENTER,
             label,
             bold(14.),
-            PAPER,
+            tone_paper(),
         );
     }
 
@@ -753,7 +772,7 @@ impl SourceView {
                     ui.label(
                         RichText::new("Your source stays in place.")
                             .small()
-                            .color(MUT),
+                            .color(tone_mut()),
                     );
                 });
                 for (kind, label) in [
@@ -772,9 +791,9 @@ impl SourceView {
         });
         let r = frame.response.rect;
         let color = if ui.input(|i| !i.raw.hovered_files.is_empty()) {
-            ACCENT
+            tone_accent()
         } else {
-            LINE
+            tone_line()
         };
         let mut outline = Vec::new();
         egui::epaint::tessellator::path::rounded_rectangle(&mut outline, r, 10.0.into());
@@ -821,7 +840,7 @@ impl SourceView {
         };
         let mut change = false;
         egui::Frame::new()
-            .fill(BG)
+            .fill(tone_bg())
             .corner_radius(9)
             .inner_margin(16)
             .show(ui, |ui| {
@@ -837,7 +856,7 @@ impl SourceView {
                             )
                             .font(bold(15.)),
                         );
-                        ui.label(RichText::new(&info.evidence).small().color(MUT));
+                        ui.label(RichText::new(&info.evidence).small().color(tone_mut()));
                     });
                     change = ui.link("Change…").nav().clicked();
                 });
@@ -849,7 +868,7 @@ impl SourceView {
                 || "Could not identify this source.".to_owned(),
                 |s| format!("Detected: {}", guest_name(s)),
             );
-            ui.label(RichText::new(detected).small().color(MUT));
+            ui.label(RichText::new(detected).small().color(tone_mut()));
             egui::ComboBox::from_id_salt("source-system")
                 .width(if phone { ui.available_width() } else { 240. })
                 .selected_text(
@@ -867,7 +886,7 @@ impl SourceView {
                 .response
                 .nav();
         }
-        ui.collapsing(RichText::new("Source details").color(ACCENT), |ui| {
+        ui.collapsing(RichText::new("Source details").color(tone_accent()), |ui| {
             ui.monospace(path.display().to_string());
         })
         .header_response
@@ -894,12 +913,13 @@ fn guest_name(id: &str) -> &str {
 }
 
 fn action(ui: &mut Ui, label: &str, primary: bool, focus: bool) -> bool {
-    let text = RichText::new(label)
-        .font(bold(14.))
-        .color(if primary { PAPER } else { INK });
+    let text =
+        RichText::new(label)
+            .font(bold(14.))
+            .color(if primary { tone_paper() } else { tone_ink() });
     let mut b = egui::Button::new(text).min_size(vec2(0., 44.));
     if primary {
-        b = b.fill(ACCENT).stroke(Stroke::NONE);
+        b = b.fill(tone_accent()).stroke(Stroke::NONE);
     }
     let response = ui.add(b).nav();
     if focus {
@@ -909,7 +929,7 @@ fn action(ui: &mut Ui, label: &str, primary: bool, focus: bool) -> bool {
         ui.painter().rect_stroke(
             response.rect.expand(2.),
             8,
-            Stroke::new(2., ACCENT),
+            Stroke::new(2., tone_accent()),
             egui::StrokeKind::Outside,
         );
     }
@@ -918,9 +938,17 @@ fn action(ui: &mut Ui, label: &str, primary: bool, focus: bool) -> bool {
 
 fn steps(ui: &Ui, rect: Rect, phone: bool, active: usize, names: &[&str]) {
     let p = ui.painter();
-    p.rect_filled(rect, 0, Color32::from_rgb(247, 248, 250));
+    p.rect_filled(
+        rect,
+        0,
+        if DARK.get() {
+            Color32::from_rgb(20, 22, 26)
+        } else {
+            Color32::from_rgb(247, 248, 250)
+        },
+    );
     if !phone {
-        p.vline(rect.right(), rect.y_range(), Stroke::new(1., SOFT));
+        p.vline(rect.right(), rect.y_range(), Stroke::new(1., tone_soft()));
     }
     for (i, name) in names.iter().enumerate() {
         let r = if phone {
@@ -940,14 +968,26 @@ fn steps(ui: &Ui, rect: Rect, phone: bool, active: usize, names: &[&str]) {
             r.left_center() + vec2(27., 0.)
         };
         if i == active {
-            p.rect_filled(r, 8, Color32::from_rgb(225, 232, 250));
-            p.circle_filled(c, if phone { 11. } else { 13. }, ACCENT);
+            p.rect_filled(
+                r,
+                8,
+                if DARK.get() {
+                    Color32::from_rgb(33, 39, 51)
+                } else {
+                    Color32::from_rgb(225, 232, 250)
+                },
+            );
+            p.circle_filled(c, if phone { 11. } else { 13. }, tone_accent());
         } else {
-            p.circle_stroke(c, if phone { 11. } else { 13. }, Stroke::new(1., SOFT));
+            p.circle_stroke(
+                c,
+                if phone { 11. } else { 13. },
+                Stroke::new(1., tone_soft()),
+            );
         }
         let muted = Color32::from_rgb(143, 146, 151);
         if i < active {
-            let stroke = Stroke::new(1.4, MUT);
+            let stroke = Stroke::new(1.4, tone_mut());
             let bend = c + vec2(-1., 3.);
             p.line_segment([c + vec2(-4., 0.), bend], stroke);
             p.line_segment([bend, c + vec2(4., -3.)], stroke);
@@ -957,7 +997,7 @@ fn steps(ui: &Ui, rect: Rect, phone: bool, active: usize, names: &[&str]) {
                 Align2::CENTER_CENTER,
                 i + 1,
                 bold(if phone { 11. } else { 13. }),
-                if i == active { PAPER } else { muted },
+                if i == active { tone_paper() } else { muted },
             );
         }
         let (at, align) = if phone {
@@ -977,9 +1017,9 @@ fn steps(ui: &Ui, rect: Rect, phone: bool, active: usize, names: &[&str]) {
                 egui::FontId::proportional(if phone { 11. } else { 14. })
             },
             if i == active {
-                ACCENT
+                tone_accent()
             } else if i < active {
-                INK
+                tone_ink()
             } else {
                 muted
             },
@@ -1100,7 +1140,7 @@ mod tests {
                 screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(960., 640.))),
                 ..Default::default()
             };
-            ctx.run_ui(raw, |ui| launcher.show(ui, &(), &mut Recorder::default())).shapes.into_iter().any(|s| matches!(s.shape, egui::Shape::Rect(r) if r.rect.contains(pos2(886.,603.)) && r.fill==ACCENT))
+            ctx.run_ui(raw, |ui| launcher.show(ui, &(), &mut Recorder::default())).shapes.into_iter().any(|s| matches!(s.shape, egui::Shape::Rect(r) if r.rect.contains(pos2(886.,603.)) && r.fill==tone_accent()))
         };
         assert!(!draw(vec![]));
         draw(vec![egui::DroppedFile {

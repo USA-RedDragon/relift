@@ -1,5 +1,5 @@
 //! Only inspect a folder the player selected. Editing never changes a launch.
-use super::{bold, Launcher, Navigate, Register, ACCENT, LINE, MUT};
+use super::{bold, tone_accent, tone_line, tone_mut, Launcher, Navigate, Register};
 use crate::addons::{self, Addon};
 use egui::{RichText, Ui};
 use std::path::PathBuf;
@@ -95,7 +95,7 @@ impl Addons {
     }
 }
 pub(super) fn primary(ui: &mut Ui, text: &str) -> bool {
-    ui.add(egui::Button::new(RichText::new(text).color(super::PAPER)).fill(ACCENT))
+    ui.add(egui::Button::new(RichText::new(text).color(super::tone_paper())).fill(tone_accent()))
         .nav()
         .clicked()
 }
@@ -120,14 +120,14 @@ impl Launcher {
                     RichText::new(
                         "Games look beside the executable and in this folder when they start.",
                     )
-                    .color(MUT),
+                    .color(tone_mut()),
                 );
                 ui.add_space(14.);
                 ui.label(RichText::new("Extra libraries folder").font(bold(17.)));
                 ui.label(
                     RichText::new("Choose only a folder you trust.")
                         .size(13.)
-                        .color(MUT),
+                        .color(tone_mut()),
                 );
                 if let Some(dir) =
                     ui.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()))
@@ -135,7 +135,7 @@ impl Launcher {
                     a.select(Some(dir));
                 }
                 egui::Frame::new()
-                    .stroke((1., LINE))
+                    .stroke((1., tone_line()))
                     .corner_radius(8)
                     .inner_margin(10)
                     .show(ui, |ui| {
@@ -215,7 +215,7 @@ impl Launcher {
                 }
                 let a = &mut self.addons;
                 if !a.error.is_empty() {
-                    ui.colored_label(super::source_view::ERROR, &a.error);
+                    ui.colored_label(super::source_view::tone_error(), &a.error);
                 } else if a.draft.is_some() && a.rows.is_empty() {
                     ui.label("No libraries found in this folder.");
                 }
@@ -225,7 +225,7 @@ impl Launcher {
                     ui.add_space(6.);
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new(&item.name).font(bold(16.)));
-                        ui.label(RichText::new(&item.status).size(13.).color(MUT));
+                        ui.label(RichText::new(&item.status).size(13.).color(tone_mut()));
                     });
                     if let Some(mode) = item.mode {
                         ui.label(if mode == "fsr4" {

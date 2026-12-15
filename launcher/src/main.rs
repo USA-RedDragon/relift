@@ -101,6 +101,7 @@ impl Close {
 }
 
 struct App {
+    theme: Option<bool>,
     pads: Option<relift_launcher::Gamepads>,
     close: Close,
     gfx: Option<Gfx>,
@@ -114,6 +115,9 @@ struct App {
 
 impl App {
     fn init(&mut self, el: &ActiveEventLoop) {
+        self.launcher.dark = self
+            .theme
+            .unwrap_or_else(|| el.system_theme() == Some(winit::window::Theme::Dark));
         let attrs = Window::default_attributes()
             .with_title("relift")
             .with_inner_size(self.size);
@@ -332,6 +336,7 @@ fn main() {
     );
     let mut size = winit::dpi::LogicalSize::new(960, 640);
     let mut pad = None::<String>;
+    let mut dark = None;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--size" => {
@@ -358,6 +363,8 @@ fn main() {
             }
             "--dump" => dump = true,
             "--pad" => pad = args.next(),
+            "--dark" => dark = Some(true),
+            "--light" => dark = Some(false),
             _ => {}
         }
     }
@@ -400,7 +407,9 @@ fn main() {
     let root = components_dir.or_else(relift_launcher::default_components_root);
     launcher.components = relift_launcher::Manager::desktop(root, index.as_deref(), preview);
     launcher.restore_preferences();
+
     let mut app = App {
+        theme: dark,
         pads: relift_launcher::Gamepads::open().map(|p| match &pad {
             Some(name) => p
                 .with_family(name)

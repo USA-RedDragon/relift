@@ -54,14 +54,18 @@ impl Build {
         if matches!(job.state(), JobState::Active | JobState::Waiting) {
             let rect = Rect::from_center_size(pos2(body.right() - 80., y), vec2(128., 44.));
             let clicked = button(ui, rect, "Cancel build", Role::Footer(0));
-            ui.painter()
-                .rect_stroke(rect, 8, Stroke::new(1., LINE), egui::StrokeKind::Inside);
+            ui.painter().rect_stroke(
+                rect,
+                8,
+                Stroke::new(1., tone_line()),
+                egui::StrokeKind::Inside,
+            );
             ui.painter().text(
                 rect.center(),
                 Align2::CENTER_CENTER,
                 "Cancel build",
                 bold(14.),
-                INK,
+                tone_ink(),
             );
             self.confirm |= clicked;
             if self.confirm {
@@ -78,22 +82,31 @@ impl Build {
             return false;
         };
         let back = button(ui, rect, label, Role::Footer(0));
-        ui.painter()
-            .rect_stroke(rect, 8, Stroke::new(1., LINE), egui::StrokeKind::Inside);
-        ui.painter()
-            .text(rect.center(), Align2::CENTER_CENTER, label, bold(14.), INK);
+        ui.painter().rect_stroke(
+            rect,
+            8,
+            Stroke::new(1., tone_line()),
+            egui::StrokeKind::Inside,
+        );
+        ui.painter().text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            label,
+            bold(14.),
+            tone_ink(),
+        );
         if let Some((id, _)) = &self.launch {
             let launch = Rect::from_center_size(pos2(body.right() - 72., y), vec2(116., 44.));
             if button(ui, launch, "Launch", Role::Footer(0)) {
                 queue.send(QueueEvent::Launch(id.clone()));
             }
-            ui.painter().rect_filled(launch, 8, ACCENT);
+            ui.painter().rect_filled(launch, 8, tone_accent());
             ui.painter().text(
                 launch.center(),
                 Align2::CENTER_CENTER,
                 "Launch",
                 bold(14.),
-                PAPER,
+                tone_paper(),
             );
         }
         back
@@ -104,7 +117,7 @@ pub(super) fn download(ui: &mut Ui, phone: bool, review: &Review) {
     ui.label(RichText::new("Download build tools").font(bold(if phone { 24. } else { 28. })));
     ui.label("Install the missing tools, then choose Check again.");
     if let Some(error) = &review.error {
-        ui.colored_label(ERROR, error);
+        ui.colored_label(tone_error(), error);
     }
     for name in &review.missing {
         ui.separator();
@@ -121,7 +134,7 @@ pub(super) fn download(ui: &mut Ui, phone: bool, review: &Review) {
                 continue;
             }
         };
-        ui.label(RichText::new(url).color(MUT));
+        ui.label(RichText::new(url).color(tone_mut()));
         ui.add_sized(
             [200., 44.],
             egui::Hyperlink::from_label_and_url("Open download page", url),
@@ -209,7 +222,7 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
         .stage
         .as_ref()
         .and_then(crate::jobs::Stage::fraction);
-    ui.visuals_mut().widgets.noninteractive.bg_stroke.color = SOFT;
+    ui.visuals_mut().widgets.noninteractive.bg_stroke.color = tone_soft();
     let done = *job.state() == JobState::Done;
     if let Some(project) = review.request.library.as_ref().filter(|_| done) {
         let path = project.output();
@@ -256,10 +269,10 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
         .as_ref()
         .and_then(|(_, title)| title.as_deref())
         .unwrap_or(job.game());
-    ui.label(RichText::new(if done { title } else { &review.targets }).color(MUT));
+    ui.label(RichText::new(if done { title } else { &review.targets }).color(tone_mut()));
     ui.add_space(18.);
     if let JobState::Failed(message) = job.state() {
-        ui.colored_label(ERROR, message);
+        ui.colored_label(tone_error(), message);
     }
     if done {
         if build.launch.is_some() {
@@ -269,7 +282,7 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
         egui::Frame::new()
             .inner_margin(16)
             .corner_radius(9)
-            .fill(BG)
+            .fill(tone_bg())
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.scope(|ui| {
@@ -288,7 +301,7 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
                 });
             });
         ui.add_space(8.);
-        ui.label(RichText::new("OUTPUTS").font(bold(11.)).color(MUT));
+        ui.label(RichText::new("OUTPUTS").font(bold(11.)).color(tone_mut()));
         ui.horizontal_wrapped(|ui| {
             ui.label(&review.targets);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -300,12 +313,24 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
             review::wrapped_value(ui, dir);
         }
         ui.add_space(8.);
-        ui.label(RichText::new("RUNTIME USED").font(bold(11.)).color(MUT));
-        ui.label(RichText::new(&review.request.runtime).size(13.).color(MUT));
+        ui.label(
+            RichText::new("RUNTIME USED")
+                .font(bold(11.))
+                .color(tone_mut()),
+        );
+        ui.label(
+            RichText::new(&review.request.runtime)
+                .size(13.)
+                .color(tone_mut()),
+        );
     } else if *job.state() == JobState::Active {
         let commands = &review.request.commands;
         let args = &commands[progress.command];
-        ui.label(RichText::new("CPU · PROGRAM").font(bold(11.)).color(MUT));
+        ui.label(
+            RichText::new("CPU · PROGRAM")
+                .font(bold(11.))
+                .color(tone_mut()),
+        );
         let stage = if args[0] == "import" {
             "Importing source"
         } else {
@@ -332,7 +357,7 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
         });
         ui.add_space(4.);
         let (rail, _) = ui.allocate_exact_size(vec2(ui.available_width(), 12.), Sense::hover());
-        ui.painter().rect_filled(rail, 5, SOFT);
+        ui.painter().rect_filled(rail, 5, tone_soft());
         let mut bar = rail;
         if let Some(n) = current {
             bar.set_width(rail.width() * n as f32);
@@ -344,7 +369,7 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
                 0.,
             ));
         }
-        ui.painter().rect_filled(bar, 5, ACCENT);
+        ui.painter().rect_filled(bar, 5, tone_accent());
     }
     if let Some(start) = progress.started {
         let now = progress.finished.unwrap_or_else(std::time::Instant::now);
@@ -354,11 +379,11 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
             ui.label(
                 RichText::new(format!("{seconds} sec elapsed"))
                     .size(13.)
-                    .color(MUT),
+                    .color(tone_mut()),
             );
             if let Some(label) = time_left(job, now) {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new(label).size(13.).color(MUT));
+                    ui.label(RichText::new(label).size(13.).color(tone_mut()));
                 });
             }
         });
@@ -386,10 +411,12 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
         });
     }
     if !progress.lines.is_empty() {
-        ui.visuals_mut().widgets.inactive.fg_stroke.color = ACCENT;
+        ui.visuals_mut().widgets.inactive.fg_stroke.color = tone_accent();
         ui.spacing_mut().icon_width = 18.;
         ui.collapsing(
-            RichText::new("Build log").font(bold(15.)).color(ACCENT),
+            RichText::new("Build log")
+                .font(bold(15.))
+                .color(tone_accent()),
             |ui| {
                 for line in &progress.lines {
                     ui.monospace(line);
