@@ -344,7 +344,7 @@ fn paint_cover(ui: &egui::Ui, cover: egui::Rect, lib: &dyn LibrarySource, id: &s
     let radius = if fitted.size() == cover.size() { 8 } else { 0 };
     let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.));
     ui.painter().add(
-        egui::epaint::RectShape::filled(fitted, radius, tone_paper())
+        egui::epaint::RectShape::filled(fitted, radius, Color32::WHITE)
             .with_texture(texture.id(), uv),
     );
     ctx.memory_mut(|m| m.caches.cache::<Covers>().set(key, (image, texture)));
@@ -1400,6 +1400,15 @@ mod tests {
         let shape = art(&portrait);
         assert_eq!(shape.rect.size(), Vec2::new(77.5, 155.));
         assert_eq!(shape.rect.center(), image.rect.center());
+        launcher.dark = true;
+        let dark = ctx.run_ui(Default::default(), |ui| {
+            launcher.show(ui, &lib, &mut Recorder::default())
+        });
+        assert_eq!(
+            art(&dark).fill,
+            Color32::WHITE,
+            "the theme must not tint covers"
+        );
     }
 
     #[test]
