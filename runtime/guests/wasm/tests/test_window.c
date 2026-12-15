@@ -88,6 +88,12 @@ int main(void)
     rlw_release(r,change); rlw_release(r,list); rlw_release(r,media);
     rlw_val doc = rlw_get(r, win, "document"), id = rlw_string(r, "test-canvas", 11);
     rlw_val canvas = call(r, doc, "getElementById", &id, 1);
+    rlw_val tag = rlw_string(r,"canvas",6);
+    rlw_val detached = call(r,doc,"createElement",&tag,1);
+    assert(rlw_instanceof(r,detached,"HTMLCanvasElement") && detached!=canvas);
+    rlw_val dw = rlw_get(r,detached,"width");
+    assert(rlw_num(r,dw)==300);
+    rlw_release(r,dw); rlw_release(r,detached); rlw_release(r,tag);
     assert(rlw_instanceof(r, canvas, "HTMLCanvasElement"));
     rlw_val attr[] = {rlw_string(r,"tabindex",8),rlw_string(r,"0",1)};
     call(r,canvas,"setAttribute",attr,2);
