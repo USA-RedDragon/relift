@@ -99,6 +99,19 @@ fn hook_text(want: [u32; 3]) -> Vec<u32> {
     ];
     t.resize(32, NOP);
     t.extend([0x91000694, 0x91000AD6, 0xD65F03C0]);
+    // 0xA0: the clobber KAT function. It sets x1..x17 to 0xBAD, v1..v7 and v16..v31 to all ones, x0 to 0x77 and
+    // v0 to all ones, then returns: everything AAPCS64 lets a callee change. It leaves x19..x28 and v8..v15 alone.
+    t.resize(40, NOP);
+    for r in 1..=17u32 {
+        t.push(0xD280_0000 | (0xBAD << 5) | r);
+    }
+    for v in (0..8u32).chain(16..32) {
+        t.push(0x6F07_E7E0 | v);
+    }
+    t.extend([0xD280_0000 | (0x77 << 5), 0xD65F03C0]);
+    // 0x180: the same, but also breaks a callee-saved register (x19 = 0), which the host check must see.
+    t.resize(96, NOP);
+    t.extend([0xD280_0013, 0xD280_0000 | (0x77 << 5), 0xD65F03C0]);
     t
 }
 

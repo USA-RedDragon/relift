@@ -299,6 +299,8 @@ TEST(native_kat_svc_tpidr_counters_ctr_fpcr_and_x18_across_a_trap)
     int status = 0;
     CHECK_EQ(run_native(false, out, sizeof out, &status), 0);
     CHECK(WIFEXITED(status));
+    if (!WIFEXITED(status) || WEXITSTATUS(status))
+        fprintf(stderr, "%s", out);
     CHECK_EQ(WEXITSTATUS(status), 0);
     CHECK(strstr(out, "runs natively at 0x1008000000") != NULL);
     CHECK(strstr(out, "INFO native") != NULL);
@@ -601,6 +603,109 @@ TEST(native_rtld_export_calls_host_override)
     CHECK(strstr(out, "PASS native export") != NULL);
 }
 
+#if defined(__aarch64__) && !defined(_WIN32) && !defined(__APPLE__)
+/* host_regs_enter(c, mem, &result): loads distinct values into the host's callee-saved x19..x28 and d8..d15, calls
+ * rl_arm64_native_enter(c, mem), stores its result and returns how many of those host registers changed. */
+uint64_t host_regs_enter(rl_ctx *c, uint8_t *mem, uint64_t *result);
+__asm__(".text\n.globl host_regs_enter\n.type host_regs_enter,%function\nhost_regs_enter:\n"
+        "stp x29, x30, [sp, #-176]!\n"
+        "stp x19, x20, [sp, #16]\nstp x21, x22, [sp, #32]\nstp x23, x24, [sp, #48]\nstp x25, x26, [sp, #64]\n"
+        "stp x27, x28, [sp, #80]\nstp d8, d9, [sp, #96]\nstp d10, d11, [sp, #112]\nstp d12, d13, [sp, #128]\n"
+        "stp d14, d15, [sp, #144]\nstr x2, [sp, #160]\n"
+        "mov x19, #0x1013\nmov x20, #0x1014\nmov x21, #0x1015\nmov x22, #0x1016\nmov x23, #0x1017\n"
+        "mov x24, #0x1018\nmov x25, #0x1019\nmov x26, #0x101a\nmov x27, #0x101b\nmov x28, #0x101c\n"
+        "mov x9, #0x2008\nfmov d8, x9\nmov x9, #0x2009\nfmov d9, x9\nmov x9, #0x200a\nfmov d10, x9\n"
+        "mov x9, #0x200b\nfmov d11, x9\nmov x9, #0x200c\nfmov d12, x9\nmov x9, #0x200d\nfmov d13, x9\n"
+        "mov x9, #0x200e\nfmov d14, x9\nmov x9, #0x200f\nfmov d15, x9\n"
+        "bl rl_arm64_native_enter\n"
+        "ldr x2, [sp, #160]\nstr x0, [x2]\nmov x0, #0\n"
+        "mov x3, #0x1013\ncmp x19, x3\ncinc x0, x0, ne\nmov x3, #0x1014\ncmp x20, x3\ncinc x0, x0, ne\n"
+        "mov x3, #0x1015\ncmp x21, x3\ncinc x0, x0, ne\nmov x3, #0x1016\ncmp x22, x3\ncinc x0, x0, ne\n"
+        "mov x3, #0x1017\ncmp x23, x3\ncinc x0, x0, ne\nmov x3, #0x1018\ncmp x24, x3\ncinc x0, x0, ne\n"
+        "mov x3, #0x1019\ncmp x25, x3\ncinc x0, x0, ne\nmov x3, #0x101a\ncmp x26, x3\ncinc x0, x0, ne\n"
+        "mov x3, #0x101b\ncmp x27, x3\ncinc x0, x0, ne\nmov x3, #0x101c\ncmp x28, x3\ncinc x0, x0, ne\n"
+        "fmov x4, d8\nmov x3, #0x2008\ncmp x4, x3\ncinc x0, x0, ne\nfmov x4, d9\nmov x3, #0x2009\ncmp x4, x3\ncinc x0, x0, ne\n"
+        "fmov x4, d10\nmov x3, #0x200a\ncmp x4, x3\ncinc x0, x0, ne\nfmov x4, d11\nmov x3, #0x200b\ncmp x4, x3\ncinc x0, x0, ne\n"
+        "fmov x4, d12\nmov x3, #0x200c\ncmp x4, x3\ncinc x0, x0, ne\nfmov x4, d13\nmov x3, #0x200d\ncmp x4, x3\ncinc x0, x0, ne\n"
+        "fmov x4, d14\nmov x3, #0x200e\ncmp x4, x3\ncinc x0, x0, ne\nfmov x4, d15\nmov x3, #0x200f\ncmp x4, x3\ncinc x0, x0, ne\n"
+        "ldp x19, x20, [sp, #16]\nldp x21, x22, [sp, #32]\nldp x23, x24, [sp, #48]\nldp x25, x26, [sp, #64]\n"
+        "ldp x27, x28, [sp, #80]\nldp d8, d9, [sp, #96]\nldp d10, d11, [sp, #112]\nldp d12, d13, [sp, #128]\n"
+        "ldp d14, d15, [sp, #144]\nldp x29, x30, [sp], #176\nret\n");
+
+/** @brief Calls the guest function at code offset off with the caller-saved registers full of the host's values, checks
+ * what AAPCS64 promises (x19..x28, v8..v15 and sp as they were; x0 and v0 as the guest returned them), and says whether
+ * the host's own callee-saved registers survived. */
+static void clobber_one(rl_ctx *c, uint8_t *mem, uint32_t off, const char *tag, bool callee_clobbered)
+{
+    rl_ctx n = *c;
+    n.pc = ORIGIN + BASE + off;
+    n.entry_set = 1;
+    for (int i = 0; i < 31; i++)
+        if (i < 19 || i > 28)
+            n.x[i] = 0x5151515151515151ull + (uint64_t)i;
+    n.x[30] = n.entry_ra = 0x1234;
+    for (int i = 19; i <= 28; i++)
+        n.x[i] = 0x900dull + (uint64_t)i;
+    for (int i = 0; i < 32; i++) {
+        n.v[i].d[0] = 0xC0DE0000ull + (uint64_t)i;
+        n.v[i].d[1] = 0xFACE0000ull + (uint64_t)i;
+    }
+    rl_ctx before = n;
+    uint64_t r = 0;
+    uint64_t host_changed = host_regs_enter(&n, mem, &r);
+    int bad = 0;
+    bad += r != 0x1234;
+    bad += host_changed != 0;
+    bad += n.x[0] != 0x77;
+    if (!callee_clobbered)
+        bad += n.v[0].d[0] != ~0ull || n.v[0].d[1] != ~0ull;
+    bad += n.sp != before.sp;
+    int callee = 0;
+    for (int i = 19; i <= 28; i++)
+        callee += n.x[i] != before.x[i];
+    for (int i = 8; i < 16; i++)
+        callee += n.v[i].d[0] != before.v[i].d[0] || n.v[i].d[1] != before.v[i].d[1];
+    /* a well-behaved callee keeps them; the bad one broke x19 and the check must see it */
+    bad += callee_clobbered ? callee == 0 : callee != 0;
+    printf("%s clobber %s r=%#llx x0=%#llx host_changed=%llu callee_diffs=%d\n", bad ? "FAIL" : "PASS", tag,
+           (unsigned long long)r, (unsigned long long)n.x[0], (unsigned long long)host_changed, callee);
+    fflush(stdout);
+}
+
+static uint64_t clobber_hook(rl_ctx *c, uint8_t *mem, void *user)
+{
+    (void)user;
+    clobber_one(c, mem, 0xA0, "good", false);
+    clobber_one(c, mem, 0x180, "bad", true);
+    return 0;
+}
+
+TEST(native_a_guest_that_clobbers_every_caller_saved_register_leaves_the_host_and_callee_saved_state_intact)
+{
+    if (!rl_arm64_native_host())
+        return;
+    static char out[1 << 16];
+    int status = 0;
+    rl_switch_module m = g_module;
+    m.image = hooke_image;
+    m.image_size = sizeof hooke_image;
+    rl_switch_program p = g_program;
+    p.modules = &m;
+    const rl_arm64_native_hook hook = {clobber_hook, NULL, 0};
+    g_run_hooks = &hook;
+    g_run_nhooks = 1;
+    int rc = run_program_native(&p, hooke_native, false, 60, out, sizeof out, &status);
+    g_run_hooks = NULL;
+    g_run_nhooks = 0;
+    CHECK_EQ(rc, 0);
+    if (!strstr(out, "PASS clobber bad"))
+        fprintf(stderr, "%s", out);
+    CHECK(strstr(out, "PASS clobber good") != NULL);
+    CHECK(strstr(out, "PASS clobber bad") != NULL);
+    CHECK(strstr(out, "FAIL clobber") == NULL);
+}
+#endif
+
 TEST(native_entries_are_counted_per_target_and_caller)
 {
     rl_arm64_native_note_entry(0x5000, 0x10);
@@ -629,7 +734,7 @@ TEST(native_tls_slot_is_claimed_only_when_free_ours_or_left_by_a_dead_native_thr
     CHECK_EQ(rl_arm64_native_tls_claim(&slot, nt, NULL), -1);
 }
 
-#if defined(__aarch64__) && !defined(_WIN32)
+#if defined(__aarch64__) && !defined(_WIN32) && !defined(__APPLE__)
 /* Stage 6: the Entry handler, driven through the trap entry with a synthetic site table (no guest image). */
 uint64_t rl_arm64_native_trap_site(rl_ctx *c, uint64_t ret, void *nt);
 
@@ -676,6 +781,27 @@ TEST(native_entry_sites_run_the_host_call_table_in_both_modes_and_refuse_an_inva
     CHECK(WIFEXITED(st) ? WEXITSTATUS(st) != 43 : 1);
     CHECK_EQ(rl_arm64_native_set_hooks(NULL, 0), 0);
 }
+static uint64_t native_test_bank_call(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    return c->x[30];
+}
+
+TEST(native_bank_calls_count_separately_from_patched_sites)
+{
+    static const rl_fn_entry entry = {.guest_addr = 0x200000, .fn = native_test_bank_call};
+    static _Alignas(64) char nt[4096];
+    static rl_ctx c;
+    uint64_t before = rl_arm64_native_trap_count(RL_NATIVE_BANK);
+    uint64_t exits = rl_arm64_native_trap_count(RL_NATIVE_EXIT);
+    CHECK(rl_arm64_native_bank(entry.guest_addr, &entry, 1) != NULL);
+    c.x[30] = 0x1234;
+    CHECK_EQ(rl_arm64_native_trap_site(&c, entry.guest_addr + 4096, nt), entry.guest_addr + 0x300c);
+    CHECK_EQ(c.pc, entry.guest_addr);
+    CHECK_EQ(rl_arm64_native_trap_count(RL_NATIVE_BANK), before + 1);
+    CHECK_EQ(rl_arm64_native_trap_count(RL_NATIVE_EXIT), exits);
+}
+
 TEST(native_trap_hits_are_counted_per_site)
 {
     if (!rl_arm64_native_host())
@@ -789,7 +915,7 @@ TEST(native_patched_entry_island_runs_a_replacement_hook_and_returns_to_x30_with
     CHECK_EQ(WEXITSTATUS(status), 0);
 }
 
-#if defined(__aarch64__) && !defined(_WIN32)
+#if defined(__aarch64__) && !defined(_WIN32) && !defined(__APPLE__)
 /* A child that has an entry site of the table slot 0 trap: true when no hook ran (fatal, or the guest does not resume). */
 static int entry_trap_is_refused(void)
 {
@@ -821,7 +947,7 @@ TEST(native_loader_validates_the_entry_hook_table_and_rejects_an_absent_or_short
     CHECK_EQ(rl_switch_set_native(NULL, 0, 0, NULL, 0), -1);
 }
 
-#if defined(__aarch64__) && !defined(_WIN32)
+#if defined(__aarch64__) && !defined(_WIN32) && !defined(__APPLE__)
 TEST(native_loader_leaves_no_stale_hook_after_a_new_or_failed_set_native)
 {
     if (!rl_arm64_native_host())

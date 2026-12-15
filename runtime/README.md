@@ -236,6 +236,7 @@ program that names an app keeps saves in `<user folder>/save`; otherwise
 | Variable | Effect |
 |---|---|
 | `RELIFT_NVN_MOVE_RECORDING=0` | Copy even large command recordings into new storage at EndRecording. By default dense recordings of 1024 through 16384 commands transfer their storage to the handle until its final replay reference drops. |
+| `RELIFT_NATIVE_TRAPS=1` | On a native Arm64 guest, log the busiest patch sites and host-to-guest entry targets. Every 262144 calls through a host bank, report the caller thread ID, bank base and size, that thread’s cumulative calls to that bank, and its cumulative entries into guest code across all banks. The Switch NVN bank has 1024 slots. Use the embedded ID, not the Android log forwarding thread. |
 | `RELIFT_TRACE_OS=1` | The guest layer logs every guest OS call and service request with arguments, result and time (Switch: every svc and IPC command) |
 | `RELIFT_STRICT=1` | Stop on an unknown guest OS call or service command instead of returning an error; fail a Vulkan device or call that goes past a host limit below the Switch's (see `gpuapi/vk/README.md`) |
 | `RELIFT_AUDIO=null` | In an `AUDIO=real` build, play through the null output (drains in real time, no sound) |
