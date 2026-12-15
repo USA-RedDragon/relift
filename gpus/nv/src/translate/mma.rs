@@ -381,7 +381,13 @@ impl Ctx {
             .collect();
         let entry = self.m.id();
         self.m.emit_void(op::LABEL, &[entry]);
-        let r = self.dot8_body(ps[0], &ps[1..5], &ps[5..9]);
+        let r = if self.loop_hmma && self.host.native_f16 && self.host.signed_zero_inf_nan_preserve
+        {
+            self.use_native_f16();
+            self.dot8_float_body(ps[0], &ps[1..5], &ps[5..9], true)
+        } else {
+            self.dot8_body(ps[0], &ps[1..5], &ps[5..9])
+        };
         self.m.emit_void(RETURN_VALUE, &[r]);
         self.m.emit_void(op::FUNCTION_END, &[]);
         let body = std::mem::replace(&mut self.m.body, saved);
@@ -623,7 +629,7 @@ impl Ctx {
         let rs = self.m.emit(FUNCTION_CALL, u, &args);
         self.m.emit_void(op::BRANCH, &[merge]);
         self.m.emit_void(op::LABEL, &[fast]);
-        let rf = self.dot8_float_body(ps[0], &ps[1..5], &ps[5..9]);
+        let rf = self.dot8_float_body(ps[0], &ps[1..5], &ps[5..9], false);
         self.m.emit_void(op::BRANCH, &[merge]);
         self.m.emit_void(op::LABEL, &[merge]);
         let r = self.m.emit(op::PHI, u, &[rs, slow, rf, fast]);
@@ -648,8 +654,8 @@ impl Ctx {
         })
     }
 
-    /// One step of [`Ctx::dot8_fn`] for finite inputs, in single precision.
-    fn dot8_float_body(&mut self, acc: u32, a: &[u32], b: &[u32]) -> u32 {
+    /// One step of [`Ctx::dot8_fn`], optionally handling special values inline.
+    fn dot8_float_body(&mut self, acc: u32, a: &[u32], b: &[u32], specials: bool) -> u32 {
         let u = self.u32t();
         let i = self.i32t();
         let f = self.f32t();
@@ -695,15 +701,46 @@ impl Ctx {
         let sbits = self.mk(op::SHIFT_LEFT_LOGICAL, sexp, 23);
         let scale = self.m.emit(op::BITCAST, f, &[sbits]);
         prods.push(fc);
+        // An ordinary f32 reduction is used ONLY to classify the result. No
+        // finite product exceeds 2^32, so only input specials can give an
+        // infinity or NaN. This includes 0 * infinity and opposing infinities.
+        // A nonfinite reduction makes the grid sum irrelevant; zero its scale
+        // inputs before conversion to avoid out-of-range float-to-int casts.
+        let exceptional = specials.then(|| {
+            let mut class = fc;
+            for &p in &prods[..8] {
+                class = self.m.emit(op::F_ADD, f, &[class, p]);
+                self.m.deco(class, 42, &[]);
+            }
+            let bt = self.boolt();
+            let nan = self.m.emit(op::IS_NAN, bt, &[class]);
+            let inf = self.m.emit(op::IS_INF, bt, &[class]);
+            let special = self.mlog(op::LOGICAL_OR, nan, inf);
+            let bits = self.m.emit(op::BITCAST, u, &[class]);
+            let sign = self.mk(op::SHIFT_RIGHT_LOGICAL, bits, 16);
+            let signed_inf = self.mk(op::BITWISE_AND, sign, 0xfc00);
+            let qnan = self.m.c_u32(0x7fff);
+            (special, self.msel(nan, qnan, signed_inf))
+        });
         let mut sum = self.m.c_u32(0);
         for t in prods {
+            let t = if let Some((special, _)) = exceptional {
+                self.select(f, special, zero, t)
+            } else {
+                t
+            };
             let v = self.m.emit(op::F_MUL, f, &[t, scale]);
             self.m.deco(v, 42, &[]);
             let n = self.m.emit(op::CONVERT_F_TO_S, i, &[v]);
             let n = self.m.emit(op::BITCAST, u, &[n]);
             sum = self.mu(op::I_ADD, sum, n);
         }
-        self.dot8_round(sum, big)
+        let rounded = self.dot8_round(sum, big);
+        if let Some((special, bits)) = exceptional {
+            self.msel(special, bits, rounded)
+        } else {
+            rounded
+        }
     }
 }
 
