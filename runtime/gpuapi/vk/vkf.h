@@ -12,6 +12,7 @@
 #include <relift/arm64/abi.h>
 
 #include "vkg.h"
+#include "spvfix.h"
 
 #include <pthread.h>
 #include <string.h>
@@ -202,6 +203,8 @@ struct vkf_dev {
     bool bias_float;
     /** @brief The formatless storage features are on: shaders' storage image formats become Unknown (vk_spirv.c). */
     bool formatless;
+    /** @brief The repairs modules handed to vkCreateShaderModule get on this device (vk_spirv.c, core/spvfix.c). */
+    rl_spvfix_policy spv_fix;
     /** @brief The host format of each format the layer can decode (vkf_decode_index), the format itself when the host takes it. */
     VkFormat decode_host[VKF_DECODE_FORMATS];
     /** @brief Some format is decoded: images, uploads and buffer bindings are tracked (vk_image.c). */
@@ -455,6 +458,20 @@ VkFormatProperties vkf_switch_format_props(VkFormat format);
 VkFormat vkf_host_format(const vkf_fns *fns, VkPhysicalDevice pd, VkFormat f);
 /** @brief Rewrites SPIR-V of n words so storage images and texel buffers take their view's format, into out (n + 4 words); returns its length, or 0 when nothing changes. */
 size_t vkf_spirv_formatless(const uint32_t *in, size_t n, uint32_t *out);
+/** @brief VkCooperativeMatrixPropertiesKHR (VK_KHR_cooperative_matrix), which the generated types do not carry. */
+typedef struct vkf_coop_props {
+    int32_t sType;
+    void *pNext;
+    uint32_t m, n, k;
+    int32_t a, b, c, result;
+    uint32_t saturating;
+    int32_t scope;
+} vkf_coop_props;
+
+/** @brief The K FP8 E4M3 operands need padding to on a device advertising the n properties, 0 for none (core/spvfix.h). */
+uint32_t vkf_spirv_e4m3_k(const vkf_coop_props *props, uint32_t n);
+/** @brief The module code (n words) as the device's spv_fix policy repairs it: a malloc'd module with its length in *out_n, or NULL when nothing changes. */
+uint32_t *vkf_spirv_repair(const vkf_dev *d, const uint32_t *code, size_t n, size_t *out_n);
 /** @brief Turns the formatless storage features on for a device whose host has them and sets d->formatless. */
 void vkf_spirv_device_features(vkf_call *k, vkf_dev *d, VkPhysicalDevice pd, VkDeviceCreateInfo *ci);
 /** @brief Enables VK_EXT_depth_bias_control in a host device create info when d->bias_float. */

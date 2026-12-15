@@ -1,0 +1,40 @@
+               OpCapability Shader
+               OpCapability VariablePointersStorageBuffer
+               OpExtension "SPV_KHR_storage_buffer_storage_class"
+               OpExtension "SPV_KHR_variable_pointers"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %gid %live
+               OpExecutionMode %main LocalSize 32 1 1
+               OpName %live "live"
+               OpName %dead "dead"
+               OpDecorate %gid BuiltIn GlobalInvocationId
+               OpDecorate %arr ArrayStride 4
+               OpMemberDecorate %blk 0 Offset 0
+               OpDecorate %blk Block
+               OpDecorate %live DescriptorSet 0
+               OpDecorate %live Binding 0
+               OpDecorate %dead DescriptorSet 0
+               OpDecorate %dead Binding 1
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %uint_0 = OpConstant %uint 0
+     %uint_7 = OpConstant %uint 7
+      %v3uint = OpTypeVector %uint 3
+        %arr = OpTypeRuntimeArray %uint
+        %blk = OpTypeStruct %arr
+   %ptr_blk = OpTypePointer StorageBuffer %blk
+   %ptr_u = OpTypePointer StorageBuffer %uint
+  %ptr_in = OpTypePointer Input %v3uint
+  %ptr_iu = OpTypePointer Input %uint
+       %gid = OpVariable %ptr_in Input
+       %live = OpVariable %ptr_blk StorageBuffer
+       %dead = OpVariable %ptr_blk StorageBuffer
+       %main = OpFunction %void None %fn
+      %entry = OpLabel
+         %x = OpAccessChain %ptr_iu %gid %uint_0
+      %xv = OpLoad %uint %x
+         %p = OpAccessChain %ptr_u %live %uint_0 %xv
+              OpStore %p %uint_7
+              OpReturn
+              OpFunctionEnd

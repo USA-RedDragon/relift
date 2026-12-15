@@ -17,6 +17,7 @@
 #include "vi.h"
 #include "vkf.h"
 #include "vk_overlay_spv.h"
+#include "../../../../core/tests/spvfix_mods.h"
 
 #include <relift/appinfo.h>
 #include <relift/settings.h>
@@ -4770,6 +4771,45 @@ static const uint32_t g_rg2_comp[] = {
     0x0000000f, 0x0000001b, 0x00000011, 0x00040063, 0x0000001b, 0x00000016, 0x0000000e, 0x000100fd,
     0x00010038,
 };
+
+/** @brief The device's policy picks the repairs: a dead storage buffer goes on a device that asks for it, the FP8 matrix conversion always goes, K padding follows the advertised K, and a policy with nothing to do leaves the module. */
+TEST(vk_spirv_repair_follows_the_device_policy)
+{
+    vkf_dev d;
+    memset(&d, 0, sizeof d);
+    size_t n = 0;
+    CHECK(vkf_spirv_repair(&d, spvfix_dead, sizeof spvfix_dead / 4, &n) == NULL);
+    d.spv_fix.strip_dead_ssbos = true;
+    uint32_t *m = vkf_spirv_repair(&d, spvfix_dead, sizeof spvfix_dead / 4, &n);
+    CHECK(m != NULL);
+    CHECK(n < sizeof spvfix_dead / 4);
+    free(m);
+    CHECK(vkf_spirv_repair(&d, spvfix_conv, sizeof spvfix_conv / 4, &n) == NULL);
+    d.spv_fix.fix_coop_convert = true;
+    m = vkf_spirv_repair(&d, spvfix_conv, sizeof spvfix_conv / 4, &n);
+    CHECK(m != NULL);
+    free(m);
+    CHECK(vkf_spirv_repair(&d, spvfix_pad, sizeof spvfix_pad / 4, &n) == NULL);
+    d.spv_fix.e4m3_k = 32;
+    m = vkf_spirv_repair(&d, spvfix_pad, sizeof spvfix_pad / 4, &n);
+    CHECK(m != NULL);
+    free(m);
+}
+
+/** @brief The device's cooperative matrix properties give the padding K: none with a K16 E4M3 shape, 32 with only K32. */
+TEST(vk_spirv_e4m3_k_reads_the_advertised_properties)
+{
+    enum { F32 = 1, E4M3 = 1000491002, SUBGROUP = 3 };
+    vkf_coop_props p[2];
+    memset(p, 0, sizeof p);
+    for (int i = 0; i < 2; i++) {
+        p[i] = (vkf_coop_props){ .m = 16, .n = 16, .k = 32, .a = E4M3, .b = E4M3, .c = F32, .result = F32, .scope = SUBGROUP };
+    }
+    CHECK_EQ(vkf_spirv_e4m3_k(p, 2), 32);
+    p[1].k = 16;
+    CHECK_EQ(vkf_spirv_e4m3_k(p, 2), 0);
+    CHECK_EQ(vkf_spirv_e4m3_k(p, 0), 0);
+}
 
 /** @brief The rewrite gives the storage image type of the rg32f shader (both bindings share it) the Unknown format and adds the formatless capabilities; a module without storage images, and one that writes fewer components than four, are left alone. */
 TEST(vk_spirv_storage_formats_become_unknown)

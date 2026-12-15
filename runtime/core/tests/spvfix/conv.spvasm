@@ -1,0 +1,50 @@
+               OpCapability Shader
+               OpCapability VulkanMemoryModel
+               OpCapability Float8EXT
+               OpCapability Float8CooperativeMatrixEXT
+               OpCapability CooperativeMatrixKHR
+               OpExtension "SPV_KHR_cooperative_matrix"
+               OpExtension "SPV_EXT_float8"
+               OpMemoryModel Logical Vulkan
+               OpEntryPoint GLCompute %main "main" %lid %in %out
+               OpExecutionMode %main LocalSize 32 1 1
+               OpDecorate %lid BuiltIn LocalInvocationId
+               OpDecorate %arr ArrayStride 4
+               OpMemberDecorate %blk 0 Offset 0
+               OpDecorate %blk Block
+               OpDecorate %in DescriptorSet 0
+               OpDecorate %in Binding 0
+               OpDecorate %out DescriptorSet 0
+               OpDecorate %out Binding 1
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+      %float = OpTypeFloat 32
+       %fp8 = OpTypeFloat 8 Float8E4M3EXT
+       %bool = OpTypeBool
+     %uint_0 = OpConstant %uint 0
+     %uint_1 = OpConstant %uint 1
+     %uint_2 = OpConstant %uint 2
+     %uint_3 = OpConstant %uint 3
+    %uint_16 = OpConstant %uint 16
+    %uint_4 = OpConstant %uint 4
+     %v3uint = OpTypeVector %uint 3
+        %arr = OpTypeRuntimeArray %uint
+        %blk = OpTypeStruct %arr
+    %ptr_blk = OpTypePointer StorageBuffer %blk
+      %ptr_u = OpTypePointer StorageBuffer %uint
+      %ptr_in = OpTypePointer Input %v3uint
+         %lid = OpVariable %ptr_in Input
+          %in = OpVariable %ptr_blk StorageBuffer
+         %out = OpVariable %ptr_blk StorageBuffer
+      %matB = OpTypeCooperativeMatrixKHR %fp8 %uint_3 %uint_16 %uint_16 %uint_1
+      %matC = OpTypeCooperativeMatrixKHR %float %uint_3 %uint_16 %uint_16 %uint_2
+       %main = OpFunction %void None %fn
+      %entry = OpLabel
+         %pi = OpAccessChain %ptr_u %in %uint_0 %uint_0
+          %b = OpCooperativeMatrixLoadKHR %matB %pi %uint_0 %uint_4 NonPrivatePointer
+          %c = OpFConvert %matC %b
+         %po = OpAccessChain %ptr_u %out %uint_0 %uint_0
+              OpCooperativeMatrixStoreKHR %po %c %uint_0 %uint_16 NonPrivatePointer
+              OpReturn
+              OpFunctionEnd
