@@ -30,6 +30,8 @@ typedef struct rl_gc_di {
     bool playing, stopped;
     uint32_t reg[10];
     uint64_t done;
+    /* Optical read-ahead, in bytes and time-base ticks. */
+    uint64_t head, limit, fill_begin, fill_end;
 } rl_gc_di;
 
 void rl_gc_di_update(rl_gc *m);
