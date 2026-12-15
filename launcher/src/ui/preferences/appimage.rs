@@ -224,8 +224,7 @@ impl AppImage {
                     ask,
                     "Uninstall launcher?",
                     body,
-                    "Keep",
-                    "Uninstall",
+                    ["Keep", "Uninstall"],
                 ) {
                     Choice::Open => {}
                     Choice::Keep => self.confirming = false,

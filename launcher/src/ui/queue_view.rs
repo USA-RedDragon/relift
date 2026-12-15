@@ -121,8 +121,7 @@ pub(in crate::ui) fn confirm_modal(
     grab_focus: bool,
     title: &str,
     body: &str,
-    keep_label: &str,
-    stop_label: &str,
+    [keep_label, stop_label]: [&str; 2],
 ) -> Choice {
     let mut choice = Choice::Open;
     let frame = egui::Frame::popup(&ui.ctx().global_style())
@@ -179,8 +178,7 @@ pub(in crate::ui) fn cancel_modal(
         grab_focus,
         "Cancel this build?",
         "Other queued builds will continue.",
-        "Keep building",
-        "Cancel build",
+        ["Keep building", "Cancel build"],
     ) {
         Choice::Open => true,
         Choice::Keep => false,
@@ -361,7 +359,7 @@ impl QueueView {
                             }
                             for job in live.iter().chain(over.iter()) {
                                 ui.separator();
-                                self.row(ui, phone, job, now, queue, &mut outcome, &mut asked);
+                                Self::row(ui, phone, job, now, queue, &mut outcome, &mut asked);
                             }
                             ui.separator();
                             ui.add_space(9.);
@@ -416,7 +414,7 @@ impl QueueView {
                     "Remove",
                 ),
             };
-            match confirm_modal(ui, key, width, fresh, &title, &body, keep, stop) {
+            match confirm_modal(ui, key, width, fresh, &title, &body, [keep, stop]) {
                 Choice::Open => {}
                 Choice::Keep => self.ask = None,
                 Choice::Stop => {
@@ -429,7 +427,6 @@ impl QueueView {
     }
 
     fn row(
-        &mut self,
         ui: &mut egui::Ui,
         phone: bool,
         job: &Job,
