@@ -34,6 +34,14 @@ int main(void)
     rlw_window *w = rlw_window_new(r, s, "test-canvas", "https://localhost/");
     rlw_val win = rlw_window_global(w);
     assert(rlw_instanceof(r, win, "Window"));
+    rlw_val constructor = rlw_get(r,win,"Window");
+    assert(rlw_kind(r,constructor) == RLW_K_FUNCTION);
+    rlw_release(r,constructor);
+    rlw_val performance = rlw_get(r,win,"performance");
+    rlw_val origin = rlw_get(r,performance,"timeOrigin");
+    rlw_val now = call(r,performance,"now",NULL,0);
+    assert(rlw_num(r,origin) > 0 && rlw_num(r,now) >= 0);
+    rlw_release(r,origin); rlw_release(r,now); rlw_release(r,performance);
     rlw_val doc = rlw_get(r, win, "document"), id = rlw_string(r, "test-canvas", 11);
     rlw_val canvas = call(r, doc, "getElementById", &id, 1);
     assert(rlw_instanceof(r, canvas, "HTMLCanvasElement"));
