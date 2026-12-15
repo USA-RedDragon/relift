@@ -98,9 +98,14 @@ static const char *const g_panel_choices[] = { "auto", "always", "never" };
 static const char *const g_upscale_quality_choices[] = {
     "game", "native", "quality", "balanced", "performance", "ultra_performance",
 };
-static const char *const g_dlss_model_labels[] = { "Auto", "K (transformer)", "M (transformer)", "L (transformer)", "NVIDIA default", "E (CNN)", "F (CNN)", "J (transformer)" };
 static const char *const g_upscale_quality_labels[] = { "Game default", "Native (100%)", "Quality (67%)", "Balanced (58%)", "Performance (50%)", "Ultra performance (33%)" };
-static const char *const g_dlss_model_choices[] = { "auto", "k", "m", "l", "default", "e", "f", "j" };
+static const char *const g_dlss_model_choices[] = {
+    "auto", "k", "m", "l", "default", "e", "f", "j", "transformer", "cnn",
+};
+static const char *const g_dlss_model_labels[] = {
+    "Automatic", "Transformer K", "Transformer M", "Transformer L", "Library default",
+    "CNN E", "CNN F", "Transformer J", "Transformer by quality", "CNN (less memory)",
+};
 static const char *const g_upscaler_choices[] = {
     "auto", "game", "off", "nearest", "bilinear", "sharp_bilinear", "lanczos", "fsr1", "fsr2", "fsr3", "taa", "dlss",
     "fsr4", "xess", "nis", "sgsr", "sgsr2", "asr", "metalfx-spatial", "metalfx-temporal", "smaa_t2x",
@@ -1010,14 +1015,16 @@ from its mods). Anything but off changes the picture from the console's",
         .type = RL_SETTING_ENUM,
         .label = "DLSS model",
         .apply = RL_APPLY_LIVE,
-        .description = "Auto chooses a model for the installed DLSS library and quality. J, K, L and M are transformer models; E and F are CNN models. Default lets NVIDIA choose",
+        .description = "Automatic picks a model for the installed DLSS library, render size and video memory. "
+                       "Choose a letter to request the same preset at every size. The driver can override it",
         .env = "RELIFT_DLSS_MODEL",
         .choices = g_dlss_model_choices,
-        .nchoices = 8,
+        .nchoices = 10,
         .choice_labels = g_dlss_model_labels,
+        .hosts = RL_HOST_DESKTOP,
         .page = "Picture",
         .order = 22,
-        .help = "Choose the network NVIDIA DLSS runs",
+        .help = "Choose a model or a specific preset when using DLSS",
     },
     {
         .key = "profile",
