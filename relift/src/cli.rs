@@ -78,6 +78,9 @@ pub enum Command {
     },
     /// Lift, emit and compile the project.
     Build {
+        /// Select a library namespace in a project with several [[library]] entries.
+        #[arg(long, value_name = "NAMESPACE")]
+        library: Option<String>,
         /// Library products (default: both).
         #[arg(long, value_delimiter = ',', value_parser = ["static", "shared"])]
         crate_type: Vec<String>,
