@@ -15,6 +15,7 @@ pub(super) struct Updates {
     pending: BTreeSet<String>,
     scan: Option<std::thread::JoinHandle<Changes>>,
     next: Option<Instant>,
+    back_to: Option<String>,
 }
 
 impl Updates {
@@ -97,6 +98,9 @@ impl Updates {
         ctx.request_repaint_after(Duration::from_millis(100));
     }
 
+    pub fn take_return(&mut self) -> Option<String> {
+        self.back_to.take()
+    }
     pub fn reasons(&self, id: &str) -> &[String] {
         self.changes.get(id).map_or(&[], Vec::as_slice)
     }
@@ -134,6 +138,7 @@ impl Launcher {
             self.queue_view.open_tab(components_view::Tab::Installed);
             return;
         }
+        self.updates.back_to = Some(id.clone());
         self.source = Some(source_view::SourceView::existing(
             cli,
             project,

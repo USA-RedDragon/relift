@@ -119,6 +119,27 @@ impl SourceView {
         Ok(())
     }
 
+    /// Back inside a game's Mods: the options screen returns to the list. False when there is nothing
+    /// to go up to inside this view.
+    pub(super) fn up(&mut self) -> bool {
+        match &mut self.mods {
+            Some(Ok(v)) if self.standalone => v.back(),
+            _ => false,
+        }
+    }
+
+    /// What the header's back control says: a game's Mods go up one level, not to the Library.
+    pub(super) fn back_label(&self) -> Option<String> {
+        if !self.standalone {
+            return None;
+        }
+        match &self.mods {
+            Some(Ok(v)) if v.options.is_some() => Some("Mods".into()),
+            Some(Ok(v)) => Some(v.game_title().to_owned()),
+            _ => None,
+        }
+    }
+
     pub(super) fn project_mods(&self) -> bool {
         self.standalone
     }
@@ -173,7 +194,7 @@ impl SourceView {
                                 .iter()
                                 .any(|r| !r.starts_with("Updated:") && r != "Code patches changed");
                         ui.horizontal(|ui| {
-                            if action(ui, "Back", false, false) {
+                            if action(ui, "Back", false, false) && !view.back() {
                                 self.closed = true;
                             }
                             ui.with_layout(
@@ -914,6 +935,27 @@ fn steps(ui: &Ui, rect: Rect, phone: bool, active: usize, names: &[&str]) {
             },
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn back_in_a_games_mods_goes_up_one_level_never_to_the_library() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut view = SourceView {
+        standalone: true,
+        mods: Some(Ok(mods_view::test_view(dir.path()))),
+        ..Default::default()
+    };
+    assert_eq!(view.back_label().as_deref(), Some("Game"));
+    assert!(!view.up());
+    let Some(Ok(mods)) = &mut view.mods else {
+        unreachable!()
+    };
+    mods.options = Some(0);
+    assert_eq!(view.back_label().as_deref(), Some("Mods"));
+    assert!(view.up());
+    assert_eq!(view.back_label().as_deref(), Some("Game"));
+    assert!(!view.up() && !view.closed);
 }
 
 #[cfg(test)]

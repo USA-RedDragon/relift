@@ -191,6 +191,7 @@ impl Values {
         };
         Ok(Self { path, map })
     }
+    #[cfg(test)]
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -238,14 +239,13 @@ impl Values {
                 _ => Ok(()),
             };
         }
-        let tmp = self.path.with_extension("tmp");
         fs::create_dir_all(
             self.path
                 .parent()
                 .ok_or_else(|| io::Error::other("no folder"))?,
         )?;
-        fs::write(&tmp, serde_json::to_vec_pretty(&self.map)?)?;
-        fs::rename(tmp, &self.path)
+        relift_cache::write_if_changed(&self.path, &serde_json::to_vec_pretty(&self.map)?)?;
+        Ok(())
     }
     /// What a game launch adds: the file when the player changed anything.
     pub fn launch_args(&self) -> Vec<std::ffi::OsString> {

@@ -502,7 +502,13 @@ impl Launcher {
                 p.text(
                     back.center(),
                     egui::Align2::CENTER_CENTER,
-                    "‹ Library",
+                    format!(
+                        "‹ {}",
+                        self.source
+                            .as_ref()
+                            .and_then(|s| s.back_label())
+                            .unwrap_or_else(|| "Library".into())
+                    ),
                     bold(14.),
                     MUT,
                 );
@@ -515,6 +521,14 @@ impl Launcher {
                             .is_some_and(|s| s.confirming() || s.can_go_back())
                         && !egui::Popup::is_any_open(ctx))
                 {
+                    if self.source.as_mut().is_some_and(|s| s.up()) {
+                        return;
+                    }
+                    if self.source.as_ref().is_some_and(|s| s.project_mods()) {
+                        self.source = None;
+                        self.expanded = self.updates.take_return();
+                        return;
+                    }
                     if let Some(source) = self.source.take().filter(|source| source.submitted()) {
                         self.builds.push_front(source);
                     }
@@ -616,6 +630,8 @@ impl Launcher {
                 );
                 if source.closed {
                     self.source = None;
+                    // A game's Mods go back to that game, not to the whole Library.
+                    self.expanded = self.updates.take_return();
                 } else if let Some(new) = source.navigate() {
                     self.builds
                         .push_front(self.source.take().expect("current build"));
