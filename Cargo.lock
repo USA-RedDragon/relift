@@ -1286,7 +1286,6 @@ dependencies = [
  "relift-switch-fonts",
  "relift-switch-formats",
  "relift-switch-shaders",
- "relift-testguest",
  "relift-windows",
  "serde",
  "serde_json",

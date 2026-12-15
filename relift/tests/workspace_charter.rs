@@ -68,6 +68,7 @@ const NONE: &[&str] = &[];
 /// (`relift-emit-wasm` until a browser build uses it), so the reachability controls skip them; the
 /// absence walks still cover them.
 const STANDALONE: &[&str] = &[
+    "relift-testguest",
     "relift-cpu-arm32",
     "relift-cpu-mips",
     "relift-cpu-x86",
@@ -1117,7 +1118,6 @@ const CHARTERS: &[Charter] = &[
             "relift-switch-formats",
             "relift-names",
             "relift-switch-shaders",
-            "relift-testguest",
             "relift-windows",
             "serde",
             "serde_json",
@@ -1695,6 +1695,10 @@ fn core_reaches_no_cpu_and_no_guest() {
         "control: cpus/, guests/ and testguest/ must each hold a member, or this rule checks nothing"
     );
     let from_binary = ws.closure(ws.id_of("relift"));
+    assert!(
+        !from_binary.contains_key(ws.id_of("relift-testguest")),
+        "the synthetic guest belongs only in its own test harness"
+    );
     for (id, m) in needles
         .iter()
         .filter(|(_, m)| !STANDALONE.contains(&m.name.as_str()))
