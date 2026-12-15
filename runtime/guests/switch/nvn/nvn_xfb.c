@@ -189,10 +189,13 @@ void nvn_xfb_moves(uint64_t out[2])
 /** @brief DrawTransformFeedback draws since the start by NVN_XFB_AUTO_* kind. */
 static uint64_t xfb_autos[NVN_XFB_AUTO_KINDS];
 
-uint32_t nvn_xfb_auto_why(bool ext, bool stride_known, bool replay_writes, bool buffer)
+uint32_t nvn_xfb_auto_why(uint32_t limit, uint32_t stride, bool replay_writes, bool buffer)
 {
-    return !ext ? NVN_XFB_AUTO_NO_EXT : !stride_known ? NVN_XFB_AUTO_NO_STRIDE
-           : replay_writes ? NVN_XFB_AUTO_REPLAY_WRITES : !buffer ? NVN_XFB_AUTO_NO_BUFFER : NVN_XFB_AUTO_DEVICE;
+    if (!limit)
+        return NVN_XFB_AUTO_NO_EXT;
+    if (!stride || stride > limit || stride % 4)
+        return NVN_XFB_AUTO_NO_STRIDE;
+    return replay_writes ? NVN_XFB_AUTO_REPLAY_WRITES : !buffer ? NVN_XFB_AUTO_NO_BUFFER : NVN_XFB_AUTO_DEVICE;
 }
 
 uint32_t nvn_xfb_demote_why(bool indexed, bool gsc, bool trace, bool xfb_record, bool objmotion)
@@ -377,9 +380,10 @@ static int draw_auto(replay *r, uint32_t mode, uint64_t control)
     uint32_t known = 0;
     void *cbuf = NULL;
     uint64_t coff = 0;
-    bool ext = g.xfb_byte_count, have = ext && nvn_xfb_stride_known(control, &known), rw = nvn_replay_writes_on();
-    bool buf = have && !rw && nvn_guest_buffer(w1, 4, &cbuf, &coff);
-    uint32_t why = nvn_xfb_auto_why(ext, have, rw, buf);
+    bool have = g.xfb_draw_stride_limit && nvn_xfb_stride_known(control, &known);
+    bool rw = nvn_replay_writes_on();
+    bool buf = have && !rw && nvn_guest_buffer(w1, 4, &cbuf, &coff) && !(coff % 4);
+    uint32_t why = nvn_xfb_auto_why(g.xfb_draw_stride_limit, known, rw, buf);
     nvn_xfb_auto_count(why);
     if (why == NVN_XFB_AUTO_DEVICE) {
         r->st->xfb.bc.on = true;

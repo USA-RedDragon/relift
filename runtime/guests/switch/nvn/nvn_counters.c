@@ -83,25 +83,14 @@ static bool pools(void)
 }
 
 /** @brief The generated Vulkan subset omits VK_EXT_transform_feedback. Stream queries are optional even
- * on a device that supports capture. Probe and allocate only for an actual capture after a type 14 reset. */
+ * on a device that supports capture. Allocate only for an actual capture after a type 14 reset. */
 static bool feedback_pool(void)
 {
     struct qslot *q = &qs[rec];
     if (q->xfb_tried)
         return q->xfb != NULL;
     q->xfb_tried = true;
-    /* VkPhysicalDeviceTransformFeedbackPropertiesEXT, in Vulkan ABI order. */
-    struct {
-        VkStructureType sType;
-        void *pNext;
-        uint32_t streams, buffers;
-        VkDeviceSize buffer_size;
-        uint32_t stream_data, buffer_data, stride;
-        VkBool32 queries, lines_triangles, stream_select, draw;
-    } props = { .sType = (VkStructureType)1000028001 };
-    VkPhysicalDeviceProperties2 pp = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &props };
-    VK(vkGetPhysicalDeviceProperties2)(g.phys, &pp);
-    if (!props.queries)
+    if (!g.xfb_queries)
         return false;
     VkQueryPoolCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
                                  .queryType = (VkQueryType)1000028004, /* TRANSFORM_FEEDBACK_STREAM_EXT */

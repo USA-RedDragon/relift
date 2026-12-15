@@ -260,12 +260,16 @@ TEST(nvn_xfb_remembers_the_stride_each_begin_wrote_to_its_control_buffer)
  */
 TEST(nvn_xfb_auto_names_the_first_gate_that_sends_a_draw_to_the_cpu)
 {
-    CHECK_EQ(nvn_xfb_auto_why(true, true, false, true), NVN_XFB_AUTO_DEVICE);
-    CHECK_EQ(nvn_xfb_auto_why(false, true, false, true), NVN_XFB_AUTO_NO_EXT);
-    CHECK_EQ(nvn_xfb_auto_why(false, false, true, false), NVN_XFB_AUTO_NO_EXT);
-    CHECK_EQ(nvn_xfb_auto_why(true, false, true, false), NVN_XFB_AUTO_NO_STRIDE);
-    CHECK_EQ(nvn_xfb_auto_why(true, true, true, false), NVN_XFB_AUTO_REPLAY_WRITES);
-    CHECK_EQ(nvn_xfb_auto_why(true, true, false, false), NVN_XFB_AUTO_NO_BUFFER);
+    /* A device without transformFeedbackDraw has a usable stride limit of zero. */
+    uint32_t limit = 32;
+    CHECK_EQ(nvn_xfb_auto_why(0, limit, false, true), NVN_XFB_AUTO_NO_EXT);
+    CHECK_EQ(nvn_xfb_auto_why(0, 0, true, false), NVN_XFB_AUTO_NO_EXT);
+    CHECK_EQ(nvn_xfb_auto_why(limit, 0, true, false), NVN_XFB_AUTO_NO_STRIDE);
+    CHECK_EQ(nvn_xfb_auto_why(limit, limit + 4, false, true), NVN_XFB_AUTO_NO_STRIDE);
+    CHECK_EQ(nvn_xfb_auto_why(limit, limit - 1, false, true), NVN_XFB_AUTO_NO_STRIDE);
+    CHECK_EQ(nvn_xfb_auto_why(limit, limit, false, true), NVN_XFB_AUTO_DEVICE);
+    CHECK_EQ(nvn_xfb_auto_why(limit, limit, true, false), NVN_XFB_AUTO_REPLAY_WRITES);
+    CHECK_EQ(nvn_xfb_auto_why(limit, limit, false, false), NVN_XFB_AUTO_NO_BUFFER);
 }
 
 TEST(nvn_xfb_demote_names_the_path_that_needs_the_count_on_the_cpu)

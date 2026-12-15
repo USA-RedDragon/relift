@@ -473,8 +473,9 @@ typedef struct nvn_vkdev {
     uint32_t max_vertex_output_components;
     /** @brief VK_EXT_transform_feedback's transformFeedback is on, with its commands (nvn_xfb.c). */
     bool transform_feedback;
-    /** @brief vkCmdDrawIndirectByteCountEXT is loaded (the device computes a DrawTransformFeedback's count). */
-    bool xfb_byte_count;
+    /** @brief Optional stream queries and byte-count draw limit (zero without transformFeedbackDraw). */
+    bool xfb_queries;
+    uint32_t xfb_draw_stride_limit;
     /** @brief The extension commands (NVN_EXT_CMDS); NULL when not loaded. */
     NVN_EXT_CMDS(NVN_EXT_CMD_FIELD)
     /** @brief VK_EXT_external_memory_host is on, with its pointer alignment. */
@@ -981,7 +982,7 @@ enum {
     NVN_XFB_AUTO_KINDS
 };
 /** @brief The first gate of draw_auto that refuses the device count, in the order it checks them (DEVICE: none). */
-uint32_t nvn_xfb_auto_why(bool ext, bool stride_known, bool replay_writes, bool buffer);
+uint32_t nvn_xfb_auto_why(uint32_t limit, uint32_t stride, bool replay_writes, bool buffer);
 /** @brief The first reason draw() needs the count of a device-counted draw on the CPU (DEVICE: none). */
 uint32_t nvn_xfb_demote_why(bool indexed, bool gsc, bool trace, bool xfb_record, bool objmotion);
 /** @brief Counts one DrawTransformFeedback under why. */

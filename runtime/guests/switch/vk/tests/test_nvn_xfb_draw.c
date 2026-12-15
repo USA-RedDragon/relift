@@ -405,7 +405,7 @@ static bool device_has(bool *required)
 {
     bool up = nvn_vk_ready();
     *required = getenv("RELIFT_VK_REQUIRE") != NULL;
-    return up && g.transform_feedback && g.xfb_byte_count;
+    return up && g.transform_feedback && g.xfb_draw_stride_limit >= 32;
 }
 
 TEST(nvn_xfb_draw_by_byte_count_draws_the_vertices_captured_at_each_stride)
