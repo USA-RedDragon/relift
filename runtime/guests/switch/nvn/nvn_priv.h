@@ -230,6 +230,8 @@ int nvn_vk_done_word_check(void);
  * signal and keeps the values in order. 0 when all hold, the failing step's number otherwise, -1 with no device.
  */
 int nvn_vk_timeline_check(void);
+/** @brief Whether this Vulkan driver on this kernel needs fence retirement despite a successful submit probe. */
+bool nvn_vk_timeline_needs_fences(uint32_t driver, uint32_t version, bool kgsl);
 /** @brief Waits for every batch nvn_vk_submit left running, oldest first; false on a device failure. */
 bool nvn_vk_settle(void);
 /** @brief Waits for the batches in flight up to the one with sequence number seq; later batches keep running. Needs the lock. */
