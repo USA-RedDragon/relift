@@ -11,6 +11,8 @@ pub(super) struct ModsView {
     pub bundled: bool,
     title: String,
     focus: Option<usize>,
+    /// The bundled row whose ••• menu is open.
+    bundled_focus: Option<usize>,
     pub(super) catalog: Vec<crate::options::Bundled>,
     values: Option<crate::options::Values>,
     /// The bundled mod whose options are open.
@@ -58,6 +60,62 @@ fn link(ui: &mut Ui, label: &str) -> bool {
         .clicked()
 }
 
+/// Width of a row's reorder and menu buttons.
+const fn arrow_w(phone: bool) -> f32 {
+    if phone {
+        38.
+    } else {
+        40.
+    }
+}
+
+/// The room every row keeps for its Options button, so the arrows line up whether a mod has options or not.
+const fn slot(phone: bool) -> f32 {
+    if phone {
+        46.
+    } else {
+        102.
+    }
+}
+
+/// Width right of a row's text: the Options slot, the arrows (not on phones) and •••.
+fn trailing(phone: bool) -> f32 {
+    slot(phone) + arrow_w(phone) * if phone { 1. } else { 3. }
+}
+
+/// Draw a row's up, down and ••• buttons at its right edge; the one clicked: 1 earlier, 2 later, 3 menu.
+fn controls(ui: &mut Ui, r: Rect, phone: bool, (up, down): (bool, bool)) -> Option<u8> {
+    let w = arrow_w(phone);
+    let left = r.right() - w * if phone { 1. } else { 3. };
+    let mut event = None;
+    for (k, name, enabled) in [(1, "Move earlier", up), (2, "Move later", down), (3, "Manage", true)] {
+        if phone && k != 3 {
+            continue;
+        }
+        let rect = Rect::from_min_size(
+            pos2(if phone { left } else { left + f32::from(k - 1) * w }, r.top()),
+            vec2(w, r.height()),
+        );
+        let c = rect.center();
+        if k == 3 {
+            for dx in [-6., 0., 6.] {
+                ui.painter().circle_filled(c + vec2(dx, 0.), 1.7, INK);
+            }
+        } else {
+            let sign = if k == 1 { -1. } else { 1. };
+            let tip = c + vec2(0., 4. * sign);
+            let stroke = Stroke::new(1., if enabled { INK } else { LINE });
+            for d in [vec2(0., -8. * sign), vec2(-2., -2. * sign), vec2(2., -2. * sign)] {
+                ui.painter().line_segment([tip, tip + d], stroke);
+            }
+        }
+        if enabled && button(ui, rect, name) {
+            event = Some(k);
+        }
+    }
+    event
+}
+
 mod options_ui;
 use crate::mods::signature;
 #[cfg(test)]
@@ -89,11 +147,12 @@ impl ModsView {
             None
         }
         .unwrap_or_else(|| source_view::review::short_path(path));
-        let catalog = if bundled {
+        let mut catalog = if bundled {
             crate::options::load(cli, project).map_err(|e| e.to_string())?
         } else {
             vec![]
         };
+        crate::options::apply_order(&mut catalog, &crate::options::load_order(project));
         let values = crate::options::Values::open(project).ok();
         Ok(Self {
             catalog,
@@ -105,6 +164,7 @@ impl ModsView {
             live,
             bundled,
             focus: None,
+            bundled_focus: None,
             picker: None,
             note: String::new(),
         })
@@ -321,9 +381,7 @@ impl ModsView {
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 55.), egui::Sense::hover());
         let p = ui.painter();
         p.hline(r.x_range(), r.top(), Stroke::new(1., LINE));
-        let w = if phone { 38. } else { 40. };
-        let arrows = if phone { 0. } else { 2. };
-        let label = r.with_max_x(r.right() - w * (arrows + 1.));
+        let label = r.with_max_x(r.right() - trailing(phone));
         let check = Rect::from_center_size(
             r.left_center() + vec2(14., 0.),
             Vec2::splat(if phone { 22. } else { 20. }),
@@ -367,44 +425,13 @@ impl ModsView {
             MUT,
         );
         let mut event = button(ui, label, &row.name).then_some(0);
-        for (k, name, enabled) in [
-            (1, "Move earlier", i != 0),
-            (2, "Move later", i + 1 != self.model.rows.len()),
-            (3, "Manage", true),
-        ] {
-            if phone && k != 3 {
-                continue;
-            }
-            let rect = Rect::from_min_size(
-                pos2(
-                    label.right() + if phone { 0. } else { (k - 1) as f32 * w },
-                    r.top(),
-                ),
-                vec2(w, 55.),
-            );
-            let c = rect.center();
-            if k == 3 {
-                for dx in [-6., 0., 6.] {
-                    ui.painter().circle_filled(c + vec2(dx, 0.), 1.7, INK);
-                }
-            } else {
-                let sign = if k == 1 { -1. } else { 1. };
-                let tip = c + vec2(0., 4. * sign);
-                let stroke = Stroke::new(1., if enabled { INK } else { LINE });
-                for d in [
-                    vec2(0., -8. * sign),
-                    vec2(-2., -2. * sign),
-                    vec2(2., -2. * sign),
-                ] {
-                    ui.painter().line_segment([tip, tip + d], stroke);
-                }
-            }
-            if enabled && button(ui, rect, name) {
-                event = Some(k);
-            }
+        let last = self.model.rows.len();
+        if let Some(k) = controls(ui, r, phone, (i != 0, i + 1 != last)) {
+            event = Some(k);
         }
         if let Some(k) = event {
             self.note.clear();
+            self.bundled_focus = None;
             self.focus = if k == 3 && self.focus != Some(i) {
                 Some(i)
             } else {
