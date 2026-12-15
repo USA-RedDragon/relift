@@ -5,6 +5,7 @@
  */
 #include <string.h>
 #include "runner.h"
+#include "gdbstub.h"
 
 #include <relift/mods.h>
 #include <relift/pad.h>
@@ -52,6 +53,7 @@ static void write_mem(void *user, uint64_t addr, const uint8_t *bytes, uint32_t 
         g_mem[addr - 0x2000 + i] = bytes[i];
 }
 
+#if defined(RL_DEBUG_STUB) /* rl_log_tail reads the diagnostic snapshot ring. */
 TEST(mods_log_hook_once_at_start)
 {
     declare();
@@ -80,6 +82,7 @@ TEST(mods_log_owned_effective_settings_at_start)
     CHECK(strstr(log, "mod.b setting game.scale = 1.5") != NULL);
     CHECK(!strstr(log, "game.disabled"));
 }
+#endif
 
 TEST(mods_defaults_publish_their_flags)
 {

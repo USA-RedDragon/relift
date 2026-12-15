@@ -10,6 +10,7 @@
 #include "nvn/nvn_slots.h"
 #include "nvn/nvn_watch.h"
 #include "tc.h"
+#include "gdbstub.h"
 #include "vi.h"
 
 #include <relift/ports.h>
@@ -279,6 +280,7 @@ static void async_nested(void *arg)
     atomic_store(&async_seen[atomic_fetch_add(&async_n, 1)], 999);
 }
 
+#if defined(RL_DEBUG_STUB) /* rl_log_tail reads the diagnostic snapshot ring. */
 static void hold_nvn_lock(void *arg)
 {
     nvn_lock_at(arg);
@@ -299,6 +301,7 @@ TEST(nvn_only_guest_lock_holds_warn_about_the_guest_core)
     rl_log_tail(log, sizeof log, 16);
     CHECK(strstr(log, "guest thread held its core") && strstr(log, "guest_item"));
 }
+#endif
 
 TEST(nvn_async_every_proc_has_a_class)
 {

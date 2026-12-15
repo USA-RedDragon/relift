@@ -10,6 +10,7 @@
 #include "nvn_priv.h"
 #include "nvn_vk.h"
 #include "runner.h"
+#include "gdbstub.h"
 
 #include "core.h"
 
@@ -496,6 +497,7 @@ static void cold_texture_kinds(bool warmed, uint32_t kind)
 
 TEST(nvn_pipe_cold_texture_kinds_make_one_fragment_library) { cold_texture_kinds(true, 0); }
 
+#if defined(RL_DEBUG_STUB) /* rl_log_tail reads the diagnostic snapshot ring. */
 TEST(nvn_pipe_key_log_includes_baked_stage_state)
 {
     setenv("RELIFT_PIPE_KEYS", "1", 1);
@@ -508,6 +510,7 @@ TEST(nvn_pipe_key_log_includes_baked_stage_state)
     CHECK(strstr(log, "state polygon=") != NULL);
     CHECK(strstr(log, "sample_mask=0") != NULL);
 }
+#endif
 
 TEST(nvn_pipe_cold_texture_kinds_during_warmup_use_the_worker) { cold_texture_kinds(false, 0); }
 
