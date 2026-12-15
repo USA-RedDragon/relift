@@ -1913,17 +1913,17 @@ static bool show_frame(rl_present *p, bool capture)
         shown = shown < 2 ? 2 : shown;
     if (shown > rl_fg_most())
         shown = rl_fg_most();
-    const char *why = NULL;
+    rl_fg_break why = RL_FG_CONTINUE;
     if (shown > 1) {
         if (p->prev_slot < 0 || p->cur_slot < 0)
-            why = "no game frame before";
+            why = RL_FG_START;
         else if (gap <= 0 || gap >= RL_FG_HITCH_NS)
-            why = "a hitch";
+            why = RL_FG_HITCH;
         else if (!new_field && !flow)
-            why = "no motion";
+            why = RL_FG_NO_FIELD;
         else if (p->slots[p->prev_slot].im.w != p->slots[p->cur_slot].im.w ||
                  p->slots[p->prev_slot].im.h != p->slots[p->cur_slot].im.h)
-            why = "the size changed";
+            why = RL_FG_SIZE;
     }
     bool note = choice != RL_FG_OFF;
     int64_t due[RL_FG_MADE_MAX + 1];
@@ -1985,7 +1985,7 @@ static bool show_frame(rl_present *p, bool capture)
         if (ok && note)
             rl_fg_note_present(k < made && !p->fg_make_failed, due[k], p->last_queued_ns);
         if (p->fg_make_failed) {
-            rl_fg_note_skip("the make failed");
+            rl_fg_note_skip(RL_FG_FAILED);
             break;
         }
     }

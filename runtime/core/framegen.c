@@ -137,11 +137,33 @@ int64_t rl_fg_smooth(int64_t avg, int64_t sample)
 #define STATS_NS 5000000000ll
 #define INTERVALS 4096u
 
+rl_fg_break rl_fg_history_begin(rl_fg_history *h, uint64_t previous, bool flow)
+{
+    rl_fg_break reason = !h->last ? RL_FG_START : h->last != previous ? (h->pending ? h->pending : RL_FG_MISSED)
+                                : h->flow != flow ? RL_FG_SOURCE : RL_FG_CONTINUE;
+    h->pending = RL_FG_CONTINUE;
+    h->breaks[reason]++;
+    return reason;
+}
+
+void rl_fg_history_end(rl_fg_history *h, uint64_t current, bool flow)
+{
+    h->last = current;
+    h->flow = flow;
+}
+
+void rl_fg_history_skip(rl_fg_history *h, rl_fg_break why)
+{
+    if (!h->pending)
+        h->pending = why;
+}
+
 static struct {
     pthread_mutex_t mu;
     int64_t since, last_queued;
     uint64_t made, game, on_time, skipped;
     const char *skip_why;
+    rl_fg_history history;
     uint32_t n;
     int32_t gap_us[INTERVALS];
 } S = { .mu = PTHREAD_MUTEX_INITIALIZER };
@@ -166,6 +188,12 @@ static void stats_flush(int64_t now)
                total / secs, S.made / secs, S.game / secs, (unsigned long long)S.skipped, S.skip_why ? ": last " : "",
                S.skip_why ? S.skip_why : "", p50, p90, p99, 100.0 * (double)S.on_time / (double)total);
     }
+    uint32_t *b = S.history.breaks;
+    rl_log(RL_LOG_INFO, "present", "FI history in %.3f s: continued %u, start %u, hitch %u, missing field %u, "
+           "resize %u, failed %u, motion source changed %u, missed image %u", secs, b[RL_FG_CONTINUE],
+           b[RL_FG_START], b[RL_FG_HITCH], b[RL_FG_NO_FIELD], b[RL_FG_SIZE], b[RL_FG_FAILED], b[RL_FG_SOURCE],
+           b[RL_FG_MISSED]);
+    memset(b, 0, sizeof S.history.breaks);
     S.since = now;
     S.made = S.game = S.on_time = S.skipped = 0;
     S.skip_why = NULL;
@@ -193,11 +221,16 @@ void rl_fg_note_present(bool made, int64_t due, int64_t queued)
     pthread_mutex_unlock(&S.mu);
 }
 
-void rl_fg_note_skip(const char *why)
+void rl_fg_note_skip(rl_fg_break why)
 {
     pthread_mutex_lock(&S.mu);
     S.skipped++;
-    S.skip_why = why;
+    static const char *const reasons[RL_FG_BREAKS] = {
+        [RL_FG_START] = "no game frame before", [RL_FG_HITCH] = "a hitch", [RL_FG_NO_FIELD] = "no motion",
+        [RL_FG_SIZE] = "the size changed", [RL_FG_FAILED] = "the make failed"
+    };
+    S.skip_why = reasons[why];
+    rl_fg_history_skip(&S.history, why);
     pthread_mutex_unlock(&S.mu);
 }
 
@@ -283,9 +316,7 @@ static struct {
     uint32_t fi_out_w, fi_out_h, zero_w, zero_h;
     /** @brief The current and previous HUD-less frames in the presented frames' format, as FidelityFX compares them. */
     made_image hl[2];
-    /** @brief The game frame the last FidelityFX make ended on, and whether it was made from optical flow alone. */
-    uint64_t fi_last_cur;
-    bool fi_last_flow;
+
     /** @brief Field images replaced while captures may still read them, freed GRAVE captures later. */
     rl_ffx_image grave[RING];
     uint64_t grave_at[RING];
@@ -890,7 +921,9 @@ static bool ffx_make(uint64_t cmd, const field *f, bool flow, const rl_fg_frame 
     const field *pf = &G.ring[(f->number - 1) % RING];
     bool hudless = f->has_hudless && pf->number + 1 == f->number && pf->has_hudless &&
                    f->hl_w == cur->width && f->hl_h == cur->height && pf->hl_w == cur->width && pf->hl_h == cur->height;
-    bool continuous = G.fi_last_cur == prev->image && G.fi_last_flow == flow;
+    pthread_mutex_lock(&S.mu);
+    bool continuous = rl_fg_history_begin(&S.history, prev->image, flow) == RL_FG_CONTINUE;
+    pthread_mutex_unlock(&S.mu);
     rl_ffxfi_frame_in fin = {
         .color = { .handle = G.views[1], .width = cur->width, .height = cur->height, .image = cur->image,
                    .format = cur->format },
@@ -939,8 +972,9 @@ static bool ffx_make(uint64_t cmd, const field *f, bool flow, const rl_fg_frame 
               RLVK_ACCESS_SHADER_READ_BIT, rd);
     to_layout(cmd, cur->image, RLVK_IMAGE_LAYOUT_GENERAL, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
               RLVK_ACCESS_SHADER_READ_BIT, rd);
-    G.fi_last_cur = ok ? cur->image : 0;
-    G.fi_last_flow = flow;
+    pthread_mutex_lock(&S.mu);
+    rl_fg_history_end(&S.history, ok ? cur->image : 0, flow);
+    pthread_mutex_unlock(&S.mu);
     if (!ok)
         return false;
     made_image *m = &G.made[0];
@@ -1021,5 +1055,8 @@ void rl_fg_reset(void)
         }
     }
     memset(&G, 0, sizeof G);
+    pthread_mutex_lock(&S.mu);
+    S.history = (rl_fg_history){ 0 };
+    pthread_mutex_unlock(&S.mu);
     pthread_mutex_unlock(&g_mu);
 }
