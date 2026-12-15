@@ -1956,3 +1956,66 @@ int main(void) {
         "wasm-reader-copies-blob-asynchronously",
     );
 }
+#[test]
+fn wait_worker_link() {
+    run(
+        r#"(module
+      (import "./test_bg.js" "__wbg_0" (func (param i32)))
+      (import "./test_bg.js" "__wbg_1" (func (param i32 i32) (result externref)))
+      (memory 1 2 shared)
+      (func (export "noop"))
+      (func (export "alloc") (param i32 i32) (result i32) i32.const 256))"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        __wbg_0: function() {
+            const val = `onmessage = function (ev) { let [ia, index, value] = ev.data; ia = new Int32Array(ia.buffer); let result = Atomics.wait(ia, index, value); postMessage(result); }; `; const ret = typeof URL.createObjectURL === 'undefined' ? "data:application/javascript," + encodeURIComponent(val) : URL.createObjectURL(new Blob([val], { type: "text/javascript" })); const ptr1 = passStringToWasm0(ret, wasm.alloc, wasm.realloc); const len1 = WASM_VECTOR_LEN; getDataViewMemory0().setInt32((arg0 >>> 0) + 4 * 1, len1, true); getDataViewMemory0().setInt32((arg0 >>> 0) + 4 * 0, ptr1, true);
+        },
+        __wbg_1: function() {
+            const ret = new Worker(getStringFromWasm0(arg0, arg1)); return ret;
+        },
+    };
+}
+"#,
+        r#"
+#include <assert.h>
+#include <wasm.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+static rlw_val reply(rlw_realm *r,void *d,rlw_val self,const rlw_val *args,unsigned n) {
+    (void)self;
+    assert(n==1);
+    *(int *)d=!strcmp(rlw_str(r,rlw_get(r,args[0],"data"),NULL),"not-equal");
+    return RLW_UNDEFINED;
+}
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm = r, .global = rlw_object(r)};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    uint64_t a[]={16,0},worker;
+    assert(!rl_wasm_call(c,mem,0,a,NULL));
+    a[0]=rl_ld32(mem,16);a[1]=rl_ld32(mem,20);
+    assert(a[1]>5 && !memcmp(mem+a[0],"blob:",5));
+    assert(!rl_wasm_call(c,mem,1,a,&worker));
+    assert(rlw_instanceof(r,worker,"Worker"));
+    assert(rlw_kind(r,rlw_get(r,worker,"postMessage"))==RLW_K_FUNCTION);
+    int replied=0;
+    host.loop=rlw_loop_new(r,NULL,NULL);
+    rlw_set(r,worker,"onmessage",rlw_function(r,reply,&replied));
+    rlw_val msg=rlw_array(r);
+    rlw_push(r,msg,rlw_span(c,mem,0,8,4,'i'));
+    rlw_push(r,msg,rlw_number(r,0));
+    rlw_push(r,msg,rlw_number(r,1));
+    rlw_method(c,worker,"postMessage",&msg,1);
+    assert(!replied);
+    rlw_run_microtasks(r);
+    assert(replied);
+    rlw_loop_free(host.loop);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-wait-worker-link",
+    );
+}

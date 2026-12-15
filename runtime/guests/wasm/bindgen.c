@@ -455,6 +455,67 @@ uint64_t rlw_result(rl_ctx *c, uint8_t *mem, rlw_val v, char type)
     rlw_release(r, v);
     return RL_OK;
 }
+/* wasm-bindgen's fallback for browsers without Atomics.waitAsync. No JS
+ * runs here: the known wait helper uses the shared-memory wait queue. */
+rlw_val rlw_wait_url(rlw_bindgen *host)
+{
+    static const char js[] = "onmessage = function (ev) { let [ia, index, value] = ev.data; ia = new Int32Array(ia.buffer); let result = Atomics.wait(ia, index, value); postMessage(result); }; ";
+    rlw_realm *r = host->realm;
+    rlw_val blob = rlw_instance(r,"Blob");
+    rlw_set(r,blob,"\001body",rlw_string(r,js,sizeof js-1));
+    rlw_set(r,blob,"\001wait",RLW_TRUE);
+    rlw_set(r,blob,"type",rlw_string(r,"text/javascript",15));
+    rlw_set(r,blob,"size",rlw_number(r,sizeof js-1));
+    rlw_val url = rlw_object_url(host,blob);
+    rlw_release(r,blob);
+    return url;
+}
+
+static void release_worker(rlw_realm *r, void *data)
+{
+    rlw_release(r,(uintptr_t)data);
+}
+
+static rlw_val wait_reply(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
+{
+    (void)self;
+    rlw_val worker = (uintptr_t)data;
+    rlw_val fn = rlw_get(r,worker,"onmessage");
+    if (n && rlw_kind(r,fn)==RLW_K_FUNCTION) {
+        rlw_val event = rlw_instance(r,"MessageEvent");
+        rlw_set(r,event,"data",rlw_retain(r,args[0]));
+        rlw_release(r,rlw_call(r,fn,worker,&event,1));
+        rlw_release(r,event);
+    }
+    rlw_release(r,fn);
+    return RLW_UNDEFINED;
+}
+
+static rlw_val wait_post(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
+{
+    if (!n || rlw_length(r,args[0]) != 3)
+        return RLW_UNDEFINED;
+    rlw_val inputs[3];
+    for (unsigned i=0;i<3;i++)
+        inputs[i] = rlw_index(r,args[0],i);
+    rlw_val fn = rlw_wait_function(data);
+    rlw_val result = rlw_call(r,fn,RLW_UNDEFINED,inputs,3);
+    rlw_release(r,fn);
+    for (unsigned i=0;i<3;i++)
+        rlw_release(r,inputs[i]);
+    if (result == RLW_UNDEFINED)
+        return result;
+    rlw_val value = rlw_get(r,result,"value");
+    rlw_val promise = rlw_resolved(r,value);
+    rlw_val reply = rlw_function_owning(r,wait_reply,(void *)(uintptr_t)rlw_retain(r,self),release_worker);
+    rlw_release(r,rlw_then(r,promise,reply,RLW_UNDEFINED));
+    rlw_release(r,reply);
+    rlw_release(r,promise);
+    rlw_release(r,value);
+    rlw_release(r,result);
+    return RLW_UNDEFINED;
+}
+
 rlw_val rlw_spawn(rl_ctx *c, uint8_t *mem, rlw_val options)
 {
     rlw_bindgen *host = c->host;
@@ -462,6 +523,15 @@ rlw_val rlw_spawn(rl_ctx *c, uint8_t *mem, rlw_val options)
     rlw_val url = rlw_span(c,mem,c->fp[0],c->fp[1],1,'s');
     if (c->trap)
         return RLW_UNDEFINED;
+    rlw_val blob = rlw_object_url_lookup(host,url);
+    int wait = rlw_get(r,blob,"\001wait")==RLW_TRUE;
+    rlw_release(r,blob);
+    if (wait) {
+        rlw_val worker = rlw_instance(r,"Worker");
+        rlw_set(r,worker,"postMessage",rlw_function(r,wait_post,c));
+        rlw_release(r,url);
+        return worker;
+    }
     rlw_val name = rlw_get(r,options,"name");
     const char *text = rlw_str(r,name,NULL);
     rlw_val obj = rlw_worker_new(r,rlw_str(r,url,NULL),text ? text : "",host->worker_init,host->worker_data);
