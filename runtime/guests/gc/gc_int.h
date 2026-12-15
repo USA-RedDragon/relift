@@ -23,6 +23,10 @@ typedef struct rl_gc_exi {
 
 struct rl_gc {
     uint8_t *mem1;
+    /** @brief Private audio RAM and the completion time of the active ARAM transfer. */
+    uint8_t aram[0x1000000];
+    uint64_t ar_done;
+    uint16_t dsp_control;
     /** @brief Whether the machine allocated mem1 (rl_gc_create) and frees it. */
     bool owns_mem1;
     rl_gc_exi exi;
@@ -65,6 +69,11 @@ struct rl_gc {
     /** @brief Whether the guest has set the PI FIFO's write pointer: from then on CP_CR's link bit routes the pipe. */
     bool pi_fifo_set;
 };
+
+/** @brief Write the DSP control, RAM configuration or DMA registers. */
+void rl_gc_dsp_write(rl_gc *m, uint32_t offset, uint16_t v);
+/** @brief Advance DMA status and interrupts to the current time base. */
+void rl_gc_audio_update(rl_gc *m);
 
 /** @brief Whether a falls in EXI's registers. */
 bool rl_gc_exi_owns(uint32_t a);

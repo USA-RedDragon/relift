@@ -352,10 +352,13 @@ int rl_gc_halt(rl_ctx *c, uint8_t *mem)
          * next field's retrace before the lower priority sources (the pixel engine's finish) were served. */
         rl_gc_set_now(g_m, tb_raw());
         if (!rl_gc_external(g_m) && !g_dec_pending) {
-            /* Idle until the next interrupt: the next display interrupt's line or the decrementer's pass through 0,
+            /* Idle until the next interrupt: a display line, an audio transfer or the decrementer's pass through 0,
              * whichever is first (a whole field from now overshot the line, so a program waiting a field per
              * frame ran 1.02 fields a frame). Nothing enabled: a field, and the loop comes back. */
             uint64_t now = tb_raw(), wake = rl_gc_vi_next(g_m);
+            uint64_t audio = rl_gc_audio_next(g_m);
+            if (audio < wake && audio > now)
+                wake = audio;
             if (!(g_dec & 0x80000000u)) {
                 uint64_t d = g_dec_at + g_dec + 1u;
                 if (d > now && d < wake)

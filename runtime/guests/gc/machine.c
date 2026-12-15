@@ -19,16 +19,15 @@ static uint64_t rtc_start(void)
 
 rl_gc *rl_gc_create(void)
 {
-    rl_gc *m = calloc(1, sizeof *m);
-    if (!m)
+    uint8_t *mem1 = calloc(1, RL_GC_MEM1_SIZE);
+    if (!mem1)
         return NULL;
-    m->mem1 = calloc(1, RL_GC_MEM1_SIZE);
-    if (!m->mem1) {
-        free(m);
+    rl_gc *m = rl_gc_create_on(mem1);
+    if (!m) {
+        free(mem1);
         return NULL;
     }
     m->owns_mem1 = true;
-    m->rtc_base = rtc_start();
     return m;
 }
 
@@ -38,6 +37,8 @@ rl_gc *rl_gc_create_on(uint8_t *mem1)
     if (m) {
         m->mem1 = mem1;
         m->rtc_base = rtc_start();
+        m->stored[0x5017] = 1; /* ARAM controller ready */
+        m->stored[0x501b] = 156;
     }
     return m;
 }
@@ -328,6 +329,8 @@ static void cp_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
 static uint32_t intsr_now(const rl_gc *m)
 {
     uint32_t v = m->intsr;
+    if (m->dsp_control & (m->dsp_control >> 1) & 0xa8u)
+        v |= 0x40u; /* PI DSP: each enable immediately follows its pending bit. */
     if (cp_interrupt(m))
         v |= RL_GC_PI_CP;
     for (unsigned n = 0; n < 4; n++)
@@ -363,7 +366,6 @@ static bool stored_regs(uint32_t a, unsigned n)
 
 #define DSP_MAIL_HI 0xCC005004u
 #define DSP_MAIL_LO 0xCC005006u
-#define DSP_CSR_LO 0xCC00500Bu
 
 void rl_gc_set_efb(rl_gc *m, rl_gc_efb_fn *fn, void *user)
 {
@@ -418,6 +420,8 @@ uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n)
         for (unsigned i = 0; i < n; i++) {
             uint32_t k = a + i;
             uint8_t b = m->stored[k & 0xFFFFu];
+            if (k == 0xcc00500a || k == 0xcc00500b)
+                b = (uint8_t)(m->dsp_control >> ((k & 1) ? 0 : 8));
             if (k == CP_STATUS + 1u)
                 b = cp_status(m);
             /* libogc acknowledges one source with a read-modify-write. Returning pending
@@ -452,6 +456,7 @@ void rl_gc_set_now(rl_gc *m, uint64_t tb)
 {
     uint64_t before = m->now, field = tb / RL_GC_VI_FIELD;
     m->now = tb;
+    rl_gc_audio_update(m);
     if (!m->scanout || field <= before / RL_GC_VI_FIELD)
         return;
     uint16_t control = stored_u16(m, 0xcc002002u);
@@ -547,6 +552,12 @@ void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
     if (a <= RL_GC_PE_CTRL + 1u && RL_GC_PE_CTRL + 1u < a + n)
         m->pe_status &= (uint8_t)~((v >> (8 * (a + n - 1u - (RL_GC_PE_CTRL + 1u)))) & 0x0Cu);
     if (stored_regs(a, n)) {
+        if (a >= 0xcc005000 && a + n <= 0xcc005040 && (n == 2 || n == 4) && !(a & 1)) {
+            if (n == 4)
+                rl_gc_dsp_write(m, a & 0xffff, (uint16_t)(v >> 16));
+            rl_gc_dsp_write(m, (a & 0xffff) + n - 2, (uint16_t)v);
+            return;
+        }
         if (a >= CP_STATUS && a < CP_BREAK + 4u) {
             cp_write(m, a, n, v);
             return;
@@ -565,15 +576,6 @@ void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
         if (a <= RL_GC_PI_FIFO_WP && RL_GC_PI_FIFO_WP < a + n) {
             m->pi_fifo_set = true;
             m->gp_n = 0;
-        }
-        /* The DSP control register: a write with the reset bit resets the
-         * DSP; the bit reads back clear and the boot ROM's mail arrives
-         * RL_GC_DSP_BOOT_DELAY later. */
-        if (m->stored[DSP_CSR_LO & 0xFFFFu] & 1u) {
-            m->stored[DSP_CSR_LO & 0xFFFFu] &= (uint8_t)~1u;
-            m->dsp_mail = true;
-            m->dsp_mail_value = RL_GC_DSP_BOOT_MAIL;
-            m->dsp_mail_at = m->now + RL_GC_DSP_BOOT_DELAY;
         }
         return;
     }
