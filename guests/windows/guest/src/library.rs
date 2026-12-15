@@ -87,6 +87,7 @@ pub const SERVICES: &[&str] = &[
     "kernel32!ReleaseSRWLockExclusive",
     "kernel32!ReleaseSRWLockShared",
     "kernel32!InitializeSListHead",
+    "kernel32!InterlockedFlushSList",
     "kernel32!InitOnceBeginInitialize",
     "kernel32!InitOnceComplete",
     "kernel32!QueryPerformanceFrequency",
