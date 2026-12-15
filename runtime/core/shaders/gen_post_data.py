@@ -43,6 +43,7 @@ FSR3_PASSES = [
     "luma_pyramid",
     "shading_change_pyramid",
     "shading_change",
+    "scene_reactive",
     "prepare_reactivity",
     "luma_instability",
     "accumulate",
@@ -294,6 +295,8 @@ def fsr3_spirv(name, options, optimize, work):
     for i, opt in enumerate(FSR3_OPTIONS):
         defines.append(f"-DFFX_FSR3UPSCALER_OPTION_{opt}={(options >> i) & 1}")
     src = os.path.join(FSR3, "shaders", f"ffx_fsr3upscaler_{name}_pass.glsl")
+    if name == "scene_reactive":
+        src = os.path.join(HERE, "scene_reactive.comp")
     inc = os.path.join(FSR3, "gpu")
     cmd = ["glslc", "--target-env=vulkan1.1", "-O" if optimize else "-O0", "-fshader-stage=comp", "-I", inc, *defines]
     subprocess.run([*cmd, src, "-o", out], check=True)
@@ -313,7 +316,7 @@ def fsr3(work):
     ]
     doc = [
         " * @brief The module of each pass (prepare_inputs, luma_pyramid, shading_change_pyramid, shading_change,",
-        " * prepare_reactivity, luma_instability, accumulate, rcas) for options bit 0 HDR color, bit 1 motion vectors",
+        " * scene_reactive, prepare_reactivity, luma_instability, accumulate, rcas) for options bit 0 HDR color, bit 1 motion vectors",
         " * at render size, bit 2 inverted depth, bit 3 sharpening (an rcas pass after accumulate).",
     ]
     return ffx_header("fsr3", brief, "uint16_t", FSR3_PASSES, FSR3_OPTIONS, modules, doc)

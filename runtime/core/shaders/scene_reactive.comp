@@ -1,0 +1,37 @@
+#version 450
+/**
+ * @file scene_reactive.comp
+ * @brief For a reconstructed camera field, flag luma changes that neither motion nor subpixel jitter explains.
+ * Reuse the upscaler's two luma surfaces; its prepare-reactivity pass dilates this mask by one pixel. A sample
+ * inside the range of the old sample centres bracketing its unjittered position is consistent with the history.
+ */
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#define FSR3UPSCALER_BIND_SRV_CURRENT_LUMA 0
+#define FSR3UPSCALER_BIND_SRV_PREVIOUS_LUMA 1
+#define FSR3UPSCALER_BIND_SRV_DILATED_MOTION_VECTORS 2
+#define FSR3UPSCALER_BIND_CB_FSR3UPSCALER 3
+#include "fsr3upscaler/ffx_fsr3upscaler_callbacks_glsl.h"
+layout(binding = 4, r8) uniform writeonly image2D rw_scene_reactive;
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main()
+{
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, RenderSize())))
+        return;
+    float mask = 0.0;
+    vec2 motion = LoadDilatedMotionVector(p) * vec2(RenderSize());
+    if (FrameIndex() > 0.0 && all(equal(RenderSize(), PreviousFrameRenderSize())) && dot(motion, motion) < 0.25) {
+        vec2 at = vec2(p) + motion + PreviousFrameJitter() - Jitter();
+        ivec2 lo = clamp(ivec2(floor(at)), ivec2(0), RenderSize() - 1);
+        ivec2 hi = clamp(ivec2(ceil(at)), ivec2(0), RenderSize() - 1);
+        vec4 old = vec4(LoadPreviousLuma(lo), LoadPreviousLuma(hi), LoadPreviousLuma(ivec2(lo.x, hi.y)),
+                        LoadPreviousLuma(ivec2(hi.x, lo.y)));
+        vec2 low = min(old.xy, old.zw), high = max(old.xy, old.zw);
+        float now = LoadCurrentLuma(p);
+        float error = abs(now - clamp(now, min(low.x, low.y), max(high.x, high.y)));
+        mask = smoothstep(0.01, 0.08, error);
+    }
+    imageStore(rw_scene_reactive, p, vec4(mask));
+}

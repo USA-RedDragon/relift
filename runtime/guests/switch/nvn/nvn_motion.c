@@ -659,7 +659,8 @@ static bool sceneup_run(replay *r, vimg *v)
     in.pre_exposure = 1.0f;
     jitter_of_frame(in.jitter);
     in.reset = in.reset || !U.last;
-    in.camera_motion = false;
+    /* The shared field already exists. Keep its camera provenance so the upscaler can detect missing object motion. */
+    in.camera_motion = true;
     if (in.depth_rect.width) {
         /* field() made no resampled depth: the crop is the scene's own size. */
         in.depth_rect = (rl_upscale_rect){ 0 };
