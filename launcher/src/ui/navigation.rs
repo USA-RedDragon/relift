@@ -116,7 +116,11 @@ pub(super) fn active(ctx: &Context) -> bool {
 }
 
 pub(super) fn gamepad(ctx: &Context, pad: super::gamepad::Family) {
-    ctx.data_mut(|d| d.get_temp_mut_or_default::<State>(stops()).pad = Some(pad));
+    ctx.data_mut(|d| {
+        let state = d.get_temp_mut_or_default::<State>(stops());
+        state.pad = Some(pad);
+        state.active = true;
+    });
 }
 
 pub(super) fn footer(ui: &egui::Ui, viewport: &mut Rect, library: bool, activity: bool) {

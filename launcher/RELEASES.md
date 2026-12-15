@@ -61,6 +61,17 @@ menu entry and icon live in `$XDG_DATA_HOME` (default `~/.local/share`).
 before removing the copy, entry and icon. It leaves the original download,
 projects, preferences and components alone. The action is absent in loose builds.
 
+## Controller checks
+
+Use `--pad xbox`, `--pad playstation` or `--pad nintendo` for initial focus and
+button hints. Debug builds also accept `--pad xbox:stdin` (or the other
+families with `:stdin`) to replay one controller press per line, at most one
+per focused frame, without creating a system input device. Send `up`, `down`,
+`left`, `right`, `south`, `east`, `west`, `north`, `lb`, `rb` or `start`.
+Face buttons are physical positions: Xbox A/B are south/east, Nintendo A/B
+are east/south. The replay goes through the normal button mapping; actions
+are real, so use a private data directory and test library.
+
 ## Component discovery
 
 Opening Get components checks the public `GET /repos/USA-RedDragon/relift/releases`
