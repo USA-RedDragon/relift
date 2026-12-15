@@ -1,10 +1,11 @@
 namespace = "version"
 [dependencies]
-"libc.so.6" = ["__errno_location@GLIBC_2.2.5", "dladdr@GLIBC_2.34", "calloc@GLIBC_2.2.5", "malloc@GLIBC_2.2.5", "free@GLIBC_2.2.5", "realloc@GLIBC_2.2.5", "strlen@GLIBC_2.2.5", "__cxa_atexit@GLIBC_2.2.5", "__cxa_finalize@GLIBC_2.2.5"]
+"libc.so.6" = ["posix_memalign@GLIBC_2.2.5", "__errno_location@GLIBC_2.2.5", "dladdr@GLIBC_2.34", "calloc@GLIBC_2.2.5", "malloc@GLIBC_2.2.5", "free@GLIBC_2.2.5", "realloc@GLIBC_2.2.5", "strlen@GLIBC_2.2.5", "__cxa_atexit@GLIBC_2.2.5", "__cxa_finalize@GLIBC_2.2.5"]
 "ld-linux-x86-64.so.2" = ["__tls_get_addr@GLIBC_2.3"]
 [exports]
 measure = "u64(u64)"
 [imports]
+"posix_memalign@GLIBC_2.2.5" = "runtime"
 "__errno_location@GLIBC_2.2.5" = "runtime"
 "dladdr@GLIBC_2.34" = "runtime"
 "calloc@GLIBC_2.2.5" = "runtime"

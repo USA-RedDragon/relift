@@ -33,6 +33,11 @@ uint64_t measure(uint64_t value)
         Dl_info info;
         if (!dladdr(&dso, &info) || (uintptr_t)info.dli_fbase != 0x200000)
             return 0;
+        void *aligned = NULL;
+        if (posix_memalign(&aligned, 4096, 120) || !aligned || ((uintptr_t)aligned & 4095))
+            return 0;
+        ((volatile char *)aligned)[119] = 9;
+        free(aligned);
         volatile size_t huge = SIZE_MAX;
         if (calloc(huge, 16))
             return 0;
