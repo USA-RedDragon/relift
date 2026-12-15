@@ -17,7 +17,8 @@ if os.getenv('LAUNCHER_DEBUG') == '1':
     manifest = manifest.replace('package="dev.relift.launcher"','package="dev.relift.launcher.test"').replace('dev.relift.launcher.update','dev.relift.launcher.test.update').replace('<application ', '<application android:debuggable="true" ')
 (pathlib.Path(sys.argv[1])/'AndroidManifest.xml').write_text(manifest)
 PY
-"$tools/aapt2" link -I "$jar" --manifest "$stage/AndroidManifest.xml" --min-sdk-version 28 \
+"$tools/aapt2" compile --dir android/res -o "$stage/resources.zip"
+"$tools/aapt2" link -I "$jar" "$stage/resources.zip" --manifest "$stage/AndroidManifest.xml" --min-sdk-version 28 \
     --target-sdk-version 36 --version-code "${VERSION_CODE:?}" --version-name "${RELIFT_LAUNCHER_VERSION:?}" -o "$stage/base.apk"
 javac --release 11 -cp "$jar" -d "$stage/classes" android/*.java
 "$tools/d8" --min-api 28 --lib "$jar" --output "$stage" "$stage"/classes/dev/relift/launcher/*.class
