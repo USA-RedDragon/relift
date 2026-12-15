@@ -72,6 +72,46 @@ for name in "${all[@]}"; do
 done
 [ ${#args[@]} -gt 0 ] || { echo "no e2e targets selected" >&2; exit 1; }
 
+# Build the shard binaries and relift together. A cold Rust build uses six
+# minutes of a hosted Mac's fifteen before any cartridge build starts.
+if [ "${1:-all}" = linux-build ]; then
+  out=${E2E_BUILD_DIR:-$CI_WORK/e2e-linux-build}
+  rm -rf "$out"
+  mkdir -p "$out"
+  cargo test -p relift --locked --test e2e_linux --test e2e_gb --no-run --message-format json >"$out/build.json"
+  for target in e2e_linux e2e_gb; do
+    exe=$(jq -er --arg name "$target" 'select(.reason == "compiler-artifact" and .target.name == $name and .executable) | .executable' "$out/build.json")
+    cp "$exe" "$out/$target"
+  done
+  rm "$out/build.json"
+  cargo build -p relift --locked --bin relift
+  cp "${CARGO_TARGET_DIR:-$ROOT/target}/debug/relift" "$out/relift"
+  ls -l "$out"
+  exit 0
+fi
+
+# Run downloaded binaries in the package directory, just as cargo does.
+e2e_list() {
+  if [ -n "${E2E_BUILD_DIR:-}" ]; then
+    (cd "$ROOT/relift" && chmod +x "$E2E_BUILD_DIR/$1" && "$E2E_BUILD_DIR/$1" --list --format terse)
+  else
+    cargo test -p relift --locked "${args[@]}" -- --list --format terse
+  fi | sed -n 's/: test$//p' | LC_ALL=C sort
+}
+
+e2e_run() {
+  local target=$1 tmp="$CI_WORK/$1-tmp"
+  if [ -n "${E2E_BUILD_DIR:-}" ]; then
+    chmod +x "$E2E_BUILD_DIR/$target" "$E2E_BUILD_DIR/relift"
+    mkdir -p "$tmp"
+    (cd "$ROOT/relift" && RELIFT_TEST_BIN="$E2E_BUILD_DIR/relift" RELIFT_TEST_TMP="$tmp" \
+      "$E2E_BUILD_DIR/$target" --nocapture --exact "${names[@]}" | tee "$CI_WORK/$target.out")
+    grep -Eq '^test result: ok\. [1-9][0-9]* passed' "$CI_WORK/$target.out"
+  else
+    cargo test -p relift --locked "${args[@]}" -- --exact "${names[@]}"
+  fi
+}
+
 # gb-1 and gb-2: the gb targets' tests in name order, every other one to each
 # part, so every test runs in exactly one of them.
 case ${1:-all} in
@@ -82,49 +122,16 @@ case ${1:-all} in
     while read -r t; do
       i=$((i + 1))
       [ $(((i - 1) % 2 + 1)) != "$want" ] || names+=("$t")
-    done < <(cargo test -p relift --locked "${args[@]}" -- --list --format terse | sed -n 's/: test$//p' | LC_ALL=C sort)
+    done < <(e2e_list e2e_gb)
     [ ${#names[@]} -gt 0 ] || { echo "tests-relift-e2e.sh: part $1 has no tests" >&2; exit 1; }
     echo "part $1: ${#names[@]} of $i tests: ${names[*]}"
-    cargo test -p relift --locked "${args[@]}" -- --exact "${names[@]}"
+    e2e_run e2e_gb
     exit
     ;;
 esac
 
-# linux-corpus, linux-dynamic and linux-small: the three tests of e2e_linux that
-# take the time (the static corpus, the dynamic corpus) and the rest of its
-# tests, each in a job of its own: together on four cores they took over 15
-# minutes. Every test of the target runs in exactly one of the three.
-# The names of the tests of the selected targets: from the build job's binary when there is one.
-e2e_list() {
-  if [ -n "${E2E_BUILD_DIR:-}" ]; then
-    (cd "$ROOT/relift" && chmod +x "$E2E_BUILD_DIR/e2e_linux" && "$E2E_BUILD_DIR/e2e_linux" --list --format terse)
-  else
-    cargo test -p relift --locked "${args[@]}" -- --list --format terse
-  fi | sed -n 's/: test$//p' | LC_ALL=C sort
-}
-
-# linux-build builds the e2e_linux test binary and relift once, into the directory
-# E2E_BUILD_DIR (default $CI_WORK/e2e-linux-build); the other parts run that binary
-# instead of building when E2E_BUILD_DIR is set: a cold build is 5 to 6 minutes
-# of a hosted macOS runner's 15, in every part.
-if [ "${1:-all}" = linux-build ]; then
-  out=${E2E_BUILD_DIR:-$CI_WORK/e2e-linux-build}
-  rm -rf "$out"
-  mkdir -p "$out"
-  exe=$(cargo test -p relift --locked --test e2e_linux --no-run --message-format json |
-    python3 -I -c 'import json, sys
-for line in sys.stdin:
-    m = json.loads(line)
-    if m.get("reason") == "compiler-artifact" and m.get("executable") and m["target"]["name"] == "e2e_linux":
-        print(m["executable"])')
-  [ -n "$exe" ] || { echo "no e2e_linux executable built" >&2; exit 1; }
-  cargo build -p relift --locked --bin relift
-  cp "$exe" "$out/e2e_linux"
-  cp "${CARGO_TARGET_DIR:-$ROOT/target}/debug/relift" "$out/relift"
-  ls -l "$out"
-  exit 0
-fi
-
+# Split the static corpus, dynamic program and remaining Linux tests into
+# disjoint jobs: together on four cores they took over 15 minutes.
 case ${1:-all} in
   linux-corpus-[1-6] | linux-dynamic | linux-small)
     corpus=corpus_programs_print_what_they_printed_on_arm64_linux
@@ -136,23 +143,12 @@ case ${1:-all} in
         names=()
         while read -r t; do
           [ "$t" = "$corpus" ] || [ "$t" = "$dynamic" ] || names+=("$t")
-        done < <(e2e_list)
+        done < <(e2e_list e2e_linux)
         ;;
     esac
     [ ${#names[@]} -gt 0 ] || { echo "tests-relift-e2e.sh: part $1 has no tests" >&2; exit 1; }
     echo "part $1: ${names[*]}"
-    if [ -n "${E2E_BUILD_DIR:-}" ]; then
-      # The binaries the build job made, run in the package directory as cargo does; a part that
-      # runs no test is a failure.
-      chmod +x "$E2E_BUILD_DIR/e2e_linux" "$E2E_BUILD_DIR/relift"
-      tmp="$CI_WORK/e2e-linux-tmp"
-      mkdir -p "$tmp"
-      (cd "$ROOT/relift" && RELIFT_TEST_BIN="$E2E_BUILD_DIR/relift" RELIFT_TEST_TMP="$tmp" \
-        "$E2E_BUILD_DIR/e2e_linux" --nocapture --exact "${names[@]}" | tee "$CI_WORK/e2e-linux.out")
-      grep -Eq '^test result: ok\. [1-9][0-9]* passed' "$CI_WORK/e2e-linux.out"
-    else
-      cargo test -p relift --locked "${args[@]}" -- --exact "${names[@]}"
-    fi
+    e2e_run e2e_linux
     exit
     ;;
 esac
