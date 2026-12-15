@@ -46,6 +46,8 @@
 #define VK_COMPUTE_OCCUPANCY_PRIORITY_HIGH_NV 0.75f
 #define VK_MAX_DATA_GRAPH_TOSA_NAME_SIZE_ARM 128
 #define VK_MAX_TENSOR_CREATE_INFO_ROLLING_BACKING_WRAP_COUNT_ARM 4
+#define VK_EXT_MUTABLE_DESCRIPTOR_TYPE_EXTENSION_NAME "VK_EXT_mutable_descriptor_type"
+#define VK_EXT_MUTABLE_DESCRIPTOR_TYPE_SPEC_VERSION 1
 
 typedef uint32_t VkBool32;
 typedef uint64_t VkDeviceAddress;
@@ -286,10 +288,12 @@ typedef enum VkDescriptorBindingFlagBits {
 } VkDescriptorBindingFlagBits;
 typedef enum VkDescriptorPoolCreateFlagBits {
     VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT = 0x00000001,
+    VK_DESCRIPTOR_POOL_CREATE_HOST_ONLY_BIT_EXT = 0x00000004,
     VK_DESCRIPTOR_POOL_CREATE_UPDATE_AFTER_BIND_BIT = 0x00000002,
     VK_DESCRIPTOR_POOL_CREATE_FLAG_BITS_MAX_ENUM = 0x7FFFFFFF
 } VkDescriptorPoolCreateFlagBits;
 typedef enum VkDescriptorSetLayoutCreateFlagBits {
+    VK_DESCRIPTOR_SET_LAYOUT_CREATE_HOST_ONLY_POOL_BIT_EXT = 0x00000004,
     VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT = 0x00000002,
     VK_DESCRIPTOR_SET_LAYOUT_CREATE_FLAG_BITS_MAX_ENUM = 0x7FFFFFFF
 } VkDescriptorSetLayoutCreateFlagBits;
@@ -297,6 +301,7 @@ typedef enum VkDescriptorType {
     VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER = 1,
     VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK = 1000138000,
     VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT = 10,
+    VK_DESCRIPTOR_TYPE_MUTABLE_EXT = 1000351000,
     VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE = 2,
     VK_DESCRIPTOR_TYPE_SAMPLER = 0,
     VK_DESCRIPTOR_TYPE_STORAGE_BUFFER = 7,
@@ -1337,6 +1342,7 @@ typedef enum VkStructureType {
     VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS = 1000127000,
     VK_STRUCTURE_TYPE_MEMORY_OPAQUE_CAPTURE_ADDRESS_ALLOCATE_INFO = 1000257003,
     VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2 = 1000146003,
+    VK_STRUCTURE_TYPE_MUTABLE_DESCRIPTOR_TYPE_CREATE_INFO_EXT = 1000351002,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_16BIT_STORAGE_FEATURES = 1000083000,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_8BIT_STORAGE_FEATURES = 1000177000,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES = 1000257000,
@@ -1365,6 +1371,7 @@ typedef enum VkStructureType {
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2 = 1000059006,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTIVIEW_FEATURES = 1000053001,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTIVIEW_PROPERTIES = 1000053002,
+    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT = 1000351000,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_CREATION_CACHE_CONTROL_FEATURES = 1000297000,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_POINT_CLIPPING_PROPERTIES = 1000117000,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRIVATE_DATA_FEATURES = 1000295000,
@@ -1738,6 +1745,8 @@ typedef struct VkMemoryOpaqueCaptureAddressAllocateInfo VkMemoryOpaqueCaptureAdd
 typedef struct VkMemoryRequirements VkMemoryRequirements;
 typedef struct VkMemoryRequirements2 VkMemoryRequirements2;
 typedef struct VkMemoryType VkMemoryType;
+typedef struct VkMutableDescriptorTypeCreateInfoEXT VkMutableDescriptorTypeCreateInfoEXT;
+typedef struct VkMutableDescriptorTypeListEXT VkMutableDescriptorTypeListEXT;
 typedef struct VkOffset2D VkOffset2D;
 typedef struct VkOffset3D VkOffset3D;
 typedef struct VkPhysicalDevice16BitStorageFeatures VkPhysicalDevice16BitStorageFeatures;
@@ -1771,6 +1780,7 @@ typedef struct VkPhysicalDeviceMemoryProperties VkPhysicalDeviceMemoryProperties
 typedef struct VkPhysicalDeviceMemoryProperties2 VkPhysicalDeviceMemoryProperties2;
 typedef struct VkPhysicalDeviceMultiviewFeatures VkPhysicalDeviceMultiviewFeatures;
 typedef struct VkPhysicalDeviceMultiviewProperties VkPhysicalDeviceMultiviewProperties;
+typedef struct VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT;
 typedef struct VkPhysicalDevicePipelineCreationCacheControlFeatures VkPhysicalDevicePipelineCreationCacheControlFeatures;
 typedef struct VkPhysicalDevicePointClippingProperties VkPhysicalDevicePointClippingProperties;
 typedef struct VkPhysicalDevicePrivateDataFeatures VkPhysicalDevicePrivateDataFeatures;
@@ -3003,6 +3013,18 @@ struct VkMemoryType {
     uint32_t heapIndex;
 };
 
+struct VkMutableDescriptorTypeCreateInfoEXT {
+    VkStructureType sType;
+    const void* pNext;
+    uint32_t mutableDescriptorTypeListCount;
+    const VkMutableDescriptorTypeListEXT* pMutableDescriptorTypeLists;
+};
+
+struct VkMutableDescriptorTypeListEXT {
+    uint32_t descriptorTypeCount;
+    const VkDescriptorType* pDescriptorTypes;
+};
+
 struct VkPhysicalDevice16BitStorageFeatures {
     VkStructureType sType;
     void* pNext;
@@ -3434,6 +3456,12 @@ struct VkPhysicalDeviceMultiviewProperties {
     void* pNext;
     uint32_t maxMultiviewViewCount;
     uint32_t maxMultiviewInstanceIndex;
+};
+
+struct VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT {
+    VkStructureType sType;
+    void* pNext;
+    VkBool32 mutableDescriptorType;
 };
 
 struct VkPhysicalDevicePipelineCreationCacheControlFeatures {
@@ -5373,6 +5401,14 @@ _Static_assert(offsetof(VkMemoryRequirements2, memoryRequirements) == 16, "VkMem
 _Static_assert(sizeof(VkMemoryType) == 8 && _Alignof(VkMemoryType) == 4, "VkMemoryType guest layout");
 _Static_assert(offsetof(VkMemoryType, propertyFlags) == 0, "VkMemoryType.propertyFlags guest offset");
 _Static_assert(offsetof(VkMemoryType, heapIndex) == 4, "VkMemoryType.heapIndex guest offset");
+_Static_assert(sizeof(VkMutableDescriptorTypeCreateInfoEXT) == 32 && _Alignof(VkMutableDescriptorTypeCreateInfoEXT) == 8, "VkMutableDescriptorTypeCreateInfoEXT guest layout");
+_Static_assert(offsetof(VkMutableDescriptorTypeCreateInfoEXT, sType) == 0, "VkMutableDescriptorTypeCreateInfoEXT.sType guest offset");
+_Static_assert(offsetof(VkMutableDescriptorTypeCreateInfoEXT, pNext) == 8, "VkMutableDescriptorTypeCreateInfoEXT.pNext guest offset");
+_Static_assert(offsetof(VkMutableDescriptorTypeCreateInfoEXT, mutableDescriptorTypeListCount) == 16, "VkMutableDescriptorTypeCreateInfoEXT.mutableDescriptorTypeListCount guest offset");
+_Static_assert(offsetof(VkMutableDescriptorTypeCreateInfoEXT, pMutableDescriptorTypeLists) == 24, "VkMutableDescriptorTypeCreateInfoEXT.pMutableDescriptorTypeLists guest offset");
+_Static_assert(sizeof(VkMutableDescriptorTypeListEXT) == 16 && _Alignof(VkMutableDescriptorTypeListEXT) == 8, "VkMutableDescriptorTypeListEXT guest layout");
+_Static_assert(offsetof(VkMutableDescriptorTypeListEXT, descriptorTypeCount) == 0, "VkMutableDescriptorTypeListEXT.descriptorTypeCount guest offset");
+_Static_assert(offsetof(VkMutableDescriptorTypeListEXT, pDescriptorTypes) == 8, "VkMutableDescriptorTypeListEXT.pDescriptorTypes guest offset");
 _Static_assert(sizeof(VkOffset2D) == 8 && _Alignof(VkOffset2D) == 4, "VkOffset2D guest layout");
 _Static_assert(offsetof(VkOffset2D, x) == 0, "VkOffset2D.x guest offset");
 _Static_assert(offsetof(VkOffset2D, y) == 4, "VkOffset2D.y guest offset");
@@ -5751,6 +5787,10 @@ _Static_assert(offsetof(VkPhysicalDeviceMultiviewProperties, sType) == 0, "VkPhy
 _Static_assert(offsetof(VkPhysicalDeviceMultiviewProperties, pNext) == 8, "VkPhysicalDeviceMultiviewProperties.pNext guest offset");
 _Static_assert(offsetof(VkPhysicalDeviceMultiviewProperties, maxMultiviewViewCount) == 16, "VkPhysicalDeviceMultiviewProperties.maxMultiviewViewCount guest offset");
 _Static_assert(offsetof(VkPhysicalDeviceMultiviewProperties, maxMultiviewInstanceIndex) == 20, "VkPhysicalDeviceMultiviewProperties.maxMultiviewInstanceIndex guest offset");
+_Static_assert(sizeof(VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT) == 24 && _Alignof(VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT) == 8, "VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT guest layout");
+_Static_assert(offsetof(VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT, sType) == 0, "VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT.sType guest offset");
+_Static_assert(offsetof(VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT, pNext) == 8, "VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT.pNext guest offset");
+_Static_assert(offsetof(VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT, mutableDescriptorType) == 16, "VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT.mutableDescriptorType guest offset");
 _Static_assert(sizeof(VkPhysicalDevicePipelineCreationCacheControlFeatures) == 24 && _Alignof(VkPhysicalDevicePipelineCreationCacheControlFeatures) == 8, "VkPhysicalDevicePipelineCreationCacheControlFeatures guest layout");
 _Static_assert(offsetof(VkPhysicalDevicePipelineCreationCacheControlFeatures, sType) == 0, "VkPhysicalDevicePipelineCreationCacheControlFeatures.sType guest offset");
 _Static_assert(offsetof(VkPhysicalDevicePipelineCreationCacheControlFeatures, pNext) == 8, "VkPhysicalDevicePipelineCreationCacheControlFeatures.pNext guest offset");
