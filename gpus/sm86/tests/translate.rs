@@ -1107,6 +1107,59 @@ fn return_address_must_be_in_the_register_ret_reads() {
 }
 
 #[test]
+fn turnip_nested_brx_uses_structured_comparisons() {
+    let mut b = sph(1, 1, &[]);
+    b.extend(mov_imm(3, 0.5f32.to_bits()));
+    b.extend(bra(1, 12, Some(0)));
+    b.extend(bssy(0, 2, 10));
+    b.extend(word(
+        0x149,
+        4,
+        &[(24, 8, 2), (34, 48, rel(3, 0)), (87, 3, 7)],
+    ));
+    for i in 0..3 {
+        b.extend(mov_imm(3, i as u32));
+        b.extend(bra(5 + i * 2, 10, None));
+    }
+    b.extend(bsync(0));
+    b.extend(bra(11, 13, None));
+    b.extend(mov_imm(3, 4));
+    // Convert the merged R3 as a signed count and export its float value.
+    b.extend(word(
+        0x045,
+        1,
+        &[
+            (16, 8, 1),
+            (32, 8, 3),
+            (84, 3, 2),
+            (75, 3, 2),
+            (74, 1, 1),
+            (87, 3, 7),
+        ],
+    ));
+    b.extend(word(0x122, 1, &[(24, 8, 255), (32, 8, 1), (40, 11, 0x90)]));
+    exit_and_halt(&mut b);
+    let p = relift_gpu_sm86::program::parse(&b);
+    for (turnip, host) in [
+        (false, HostProfile::nvidia()),
+        (true, HostProfile::turnip()),
+    ] {
+        let o = Options {
+            host,
+            math: relift_gpu_nv::translate::Math::Native,
+            ..Options::default()
+        };
+        let s = translate_with(&p, &o).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(spirv_has(&s.spirv, 251), !turnip);
+        if turnip {
+            dump("turnip_brx", &s.spirv);
+            assert_eq!(count_op(&s.spirv, 170), 3); // OpIEqual
+            assert_eq!(count_op(&s.spirv, 111), 1); // OpConvertSToF
+        }
+    }
+}
+
+#[test]
 fn brx_becomes_a_switch() {
     let mut b = Vec::new();
     b.extend(word(0x145, 4, &[(16, 4, 0), (34, 48, rel(0, 7))]));

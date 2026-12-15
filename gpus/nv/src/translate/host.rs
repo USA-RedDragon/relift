@@ -164,6 +164,8 @@ pub struct HostProfile {
     /// stores under a branch, never from a computed bool (see
     /// [`HostProfile::from_device`]).
     pub constant_cull_stores: bool,
+    /// Lower small nested indirect jumps to comparisons on Mesa Turnip.
+    pub nested_brx_ladder: bool,
     pub clock: Clock,
     /// `maxComputeSharedMemorySize`.
     pub max_shared_bytes: u32,
@@ -288,6 +290,7 @@ impl HostProfile {
             mirror_writes: false,
             integer_sampler_bank: false,
             constant_cull_stores: false,
+            nested_brx_ladder: false,
             clock: Clock::Device,
             max_shared_bytes: 49152,
             max_samplers: 1 << 20,
@@ -495,6 +498,7 @@ impl HostProfile {
     pub fn turnip() -> HostProfile {
         HostProfile {
             name: "turnip".into(),
+            nested_brx_ladder: true,
             transform_feedback: false,
             geometry_shader: true,
             mirror_writes: true,
@@ -666,6 +670,7 @@ impl HostProfile {
             mirror_writes: false,
             integer_sampler_bank: false,
             constant_cull_stores: false,
+            nested_brx_ladder: false,
             clock: Clock::None,
             max_shared_bytes: 16384,
             max_samplers: 1024,
@@ -786,6 +791,7 @@ impl HostProfile {
             mirror_writes: caps.on("guestMemoryMirrored"),
             integer_sampler_bank: caps.on("integerSamplerBank"),
             constant_cull_stores: caps.get("driverID") == DRIVER_MESA_LLVMPIPE,
+            nested_brx_ladder: caps.get("driverID") == DRIVER_MESA_TURNIP,
             clock: if caps.extension_on("VK_KHR_shader_clock", "shaderDeviceClock") {
                 Clock::Device
             } else if caps.extension_on("VK_KHR_shader_clock", "shaderSubgroupClock") {
@@ -839,6 +845,8 @@ pub const DRIVER_NVIDIA_PROPRIETARY: u64 = 4;
 pub const DRIVER_MESA_LLVMPIPE: u64 = 13;
 /// `VK_DRIVER_ID_MOLTENVK`.
 pub const DRIVER_MOLTENVK: u64 = 14;
+/// `VK_DRIVER_ID_MESA_TURNIP`.
+pub const DRIVER_MESA_TURNIP: u64 = 18;
 /// `VK_SHADER_STAGE_VERTEX_BIT`.
 pub const STAGE_VERTEX: u64 = 0x1;
 /// `VK_SHADER_STAGE_FRAGMENT_BIT`.
