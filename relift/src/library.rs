@@ -403,7 +403,7 @@ fn build(
     }
     put(dir.join(format!("{ns}.h")), header)?;
     let report = serde_json::json!({"abi":api,"abi_sha256":hash,"guest":project.guest,"redirects":redirects,"inventory":plan.exports,"host":std::env::consts::ARCH,
-        "products":{"static":want("static"),"shared":want("shared")},"relocations":if win {vec!["DIR64"]} else {vec!["RELATIVE","JUMP_SLOT","GLOB_DAT","TLS_TPREL64"]},"tls":if win {"static TLS and callbacks, 32 KiB per thread"} else {"initial-exec, 64 KiB"},"host_services":plan.provided,"unlifted":unlifted,
+        "products":{"static":want("static"),"shared":want("shared")},"relocations":if win {vec!["DIR64"]} else {vec!["RELATIVE","JUMP_SLOT","GLOB_DAT","TLS_TPREL64"]},"tls":if win {"image-sized static TLS and callbacks"} else {"initial-exec, 64 KiB"},"host_services":plan.provided,"unlifted":unlifted,
         "memory":"checked; inout_bytes borrowed, max 65536", "concurrency":"one outer call, 16 synchronous levels, 16 attached threads", "static_link":["-lm","-pthread"]});
     put(dir.join("abi.json"), serde_json::to_vec_pretty(&report)?)?;
     println!("library: {}", dir.display());

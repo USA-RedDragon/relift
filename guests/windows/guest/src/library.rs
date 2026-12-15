@@ -97,6 +97,23 @@ pub const SERVICES: &[&str] = &[
     "kernel32!SleepConditionVariableCS",
     "kernel32!MultiByteToWideChar",
     "kernel32!WideCharToMultiByte",
+    "msvcp!IoBufCtor",
+    "msvcp!IoBufDtor",
+    "msvcp!IoSputn",
+    "msvcp!IoPninc",
+    "msvcp!IoIosDtor",
+    "msvcp!IoSetstate",
+    "msvcp!IoIosCtor",
+    "msvcp!IoOsfx",
+    "msvcp!IoManip",
+    "msvcp!IoFloat",
+    "msvcp!IoStreamCtor",
+    "msvcp!IoStreamDtor",
+    "msvcp!IoPrecision",
+    "msvcp!IoBufLock",
+    "msvcp!IoBufUnlock",
+    "msvcp!IoUncaught",
+    "msvcp!IoApplyPrecision",
     "msvcp!_Mtx_init_in_situ",
     "msvcp!_Mtx_destroy_in_situ",
     "msvcp!_Mtx_lock",
@@ -169,6 +186,32 @@ pub fn service_key(dll: &str, symbol: &str) -> Option<String> {
         return None;
     };
     let symbol = match (family, symbol) {
+        ("msvcp", "??0?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAA@XZ") => "IoBufCtor",
+        ("msvcp", "??1?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAA@XZ") => "IoBufDtor",
+        ("msvcp", "?sputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAA_JPEBD_J@Z") => {
+            "IoSputn"
+        }
+        ("msvcp", "?_Pninc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAPEADXZ") => "IoPninc",
+        ("msvcp", "??1?$basic_ios@DU?$char_traits@D@std@@@std@@UEAA@XZ") => "IoIosDtor",
+        ("msvcp", "?setstate@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z") => "IoSetstate",
+        ("msvcp", "??0?$basic_ios@DU?$char_traits@D@std@@@std@@IEAA@XZ") => "IoIosCtor",
+        ("msvcp", "?_Osfx@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAXXZ") => "IoOsfx",
+        (
+            "msvcp",
+            "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAVios_base@1@AEAV21@@Z@Z",
+        ) => "IoManip",
+        ("msvcp", "??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@M@Z") => "IoFloat",
+        (
+            "msvcp",
+            "??0?$basic_iostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z",
+        ) => "IoStreamCtor",
+        ("msvcp", "??1?$basic_iostream@DU?$char_traits@D@std@@@std@@UEAA@XZ") => "IoStreamDtor",
+        ("msvcp", "?setprecision@std@@YA?AU?$_Smanip@_J@1@_J@Z") => "IoPrecision",
+        ("msvcp", "?_Lock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ") => "IoBufLock",
+        ("msvcp", "?_Unlock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ") => {
+            "IoBufUnlock"
+        }
+        ("msvcp", "?uncaught_exception@std@@YA_NXZ") => "IoUncaught",
         ("msvcp", "??0task_continuation_context@Concurrency@@AEAA@XZ") => "PplTaskContext",
         ("msvcp", "?GetCurrentThreadId@platform@details@Concurrency@@YAJXZ") => {
             "PplGetCurrentThreadId"

@@ -9,5 +9,6 @@ lld-link /dll /nodefaultlib /entry:start /include:_tls_used /out:tls.dll tls.obj
 "$RELIFT" import --as library --abi "$src/tls.toml" tls.dll
 "$RELIFT" build
 cd build/library/tlsprobe
+grep -q "image-sized static TLS" abi.json
 cc -I. -Wall -Werror "$src/tls_host.c" libtlsprobe.a -pthread -lm -o host
 ./host
