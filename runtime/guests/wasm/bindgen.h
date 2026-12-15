@@ -6,6 +6,9 @@
 
 typedef struct rlw_bindgen {
     rlw_realm *realm;
+    rlw_val global;
+    const char *allocator;
+    const char *active_import;
 } rlw_bindgen;
 
 typedef struct rlw_view {
@@ -20,6 +23,8 @@ rlw_val rlw_span(rl_ctx *c, uint8_t *mem, uint32_t addr, uint32_t count, unsigne
 rlw_val rlw_scalar(rlw_realm *r, uint64_t bits, char type);
 rlw_val rlw_enum(rlw_realm *r, const char *const *names, unsigned count, uint32_t i);
 rlw_val rlw_method(rl_ctx *c, rlw_val self, const char *key, const rlw_val *args, unsigned n);
+uint64_t rlw_seed(rl_ctx *c, uint8_t *mem, uint32_t first);
+uint64_t rlw_unsupported(rl_ctx *c, uint8_t *mem, const char *name);
 uint64_t rlw_result(rl_ctx *c, uint8_t *mem, rlw_val v, char type);
 
 #endif

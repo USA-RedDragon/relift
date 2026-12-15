@@ -141,3 +141,57 @@ int main(void) {
         "wasm-bindgen-views",
     );
 }
+#[test]
+fn startup_seeds_the_exported_table_and_preserves_the_callers_window() {
+    run(
+        r#"(module
+      (import "./test_bg.js" "init" (func $init))
+      (import "./test_bg.js" "win" (func $win (result i32)))
+      (table 1 funcref)
+      (table $refs (export "__wbindgen_externrefs") 1030 externref)
+      (func (export "__wbindgen_export5") (result i32) (local i32 i32 i32 i32 i32 i32) (i32.const 1029))
+      (func (param i32) (result externref i32)
+        (call $init)
+        (table.get $refs (call $win)) (local.get 0)))"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        init: function() {
+            const table = wasm.__wbindgen_externrefs;
+            table.set(0, undefined);
+            table.set(1024, undefined);
+            table.set(1025, null);
+            table.set(1026, true);
+            table.set(1027, false);
+        },
+        win: function() {
+            const ret = typeof window === 'undefined' ? undefined : window;
+            return isLikeNone(ret) ? 0 : addToExternrefTable0(ret);
+        },
+    };
+}
+function addToExternrefTable0(obj) {
+    const idx = wasm.__wbindgen_export5();
+    wasm.__wbindgen_externrefs.set(idx, obj);
+    return idx;
+}"#,
+        r#"
+#include <assert.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm = r, .global = rlw_object(r)};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    uint64_t a = 76, result[2];
+    assert(!rl_wasm_call(c, mem, 3, &a, result));
+    assert(result[0] == host.global && result[1] == a);
+    for (unsigned i = 0; i < 4; i++) assert(c->tables[1].e[1024+i].value == i);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-startup",
+    );
+}
