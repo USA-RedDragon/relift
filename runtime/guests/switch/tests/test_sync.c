@@ -246,6 +246,44 @@ TEST(condvar_broadcast)
     CHECK_EQ(*word(S.mutex), 0);
 }
 
+TEST(a_timeline_identifies_the_condvar_signaler_before_mutex_handoff)
+{
+    uint64_t heap;
+    rl_ctx *c = setup(&heap);
+    const char *path = "tline_signal_test.txt";
+    setenv("RELIFT_NVN_WAKE_STACKS", "1", 1);
+    nvn_vk_tline_open(path);
+    unsetenv("RELIFT_NVN_WAKE_STACKS");
+    uint32_t me = self_handle();
+    uint32_t h = spawn(c, 0x8000300, 0, heap);
+    CHECK_EQ(start(c, h), 0);
+    T_WAIT_UNTIL(cv_waiter_count() == 1);
+    mutex_lock(c, S.mutex, me);
+    *word(S.flag) = 1;
+    CHECK_EQ(t_svc(c, SVC_SIGNAL_PROCESS_WIDE_KEY, S.cv, 1, 0, 0, 0, 0), 0);
+    mutex_unlock(c, S.mutex, me);
+    CHECK_EQ(join(c, heap, h), 0);
+    nvn_vk_tline_open(NULL);
+    FILE *f = fopen(path, "r");
+    CHECK(f != NULL);
+    char line[512];
+    unsigned long long ns, sender, receiver, key, lock, pc;
+    int fields = 0;
+    while (fgets(line, sizeof line, f))
+        if (line[0] == 'Q')
+            fields = sscanf(line, "Q %llu %llu %llu %llx %llx %llx", &ns, &sender, &receiver, &key, &lock, &pc);
+    fclose(f);
+    remove(path);
+    CHECK(fields >= 5);
+    CHECK_EQ(sender, (unsigned long long)hos_current()->id);
+    CHECK(receiver && receiver != sender);
+    CHECK_EQ(key, (unsigned long long)S.cv);
+    CHECK_EQ(lock, (unsigned long long)S.mutex);
+#if defined(__GLIBC__)
+    CHECK(fields == 6 && pc);
+#endif
+}
+
 static int arb_waiter_count(void)
 {
     int n = 0;
@@ -505,6 +543,17 @@ TEST(a_timeline_records_each_guest_kernel_block_with_its_kind_and_address)
     CHECK_EQ(tline_blocks(path, "condvar", &what, &span), 1);
     CHECK_EQ(what, (unsigned long long)S.mutex);
     CHECK(span >= 10000000);
+    FILE *f = fopen(path, "r");
+    CHECK(f != NULL);
+    char line[512], expected[96];
+    snprintf(expected, sizeof expected, " condvar %llx cv=%llx timeout", (unsigned long long)S.mutex,
+             (unsigned long long)S.cv);
+    bool found = false;
+    while (fgets(line, sizeof line, f))
+        if (strstr(line, expected))
+            found = true;
+    fclose(f);
+    CHECK(found);
     remove(path);
 }
 

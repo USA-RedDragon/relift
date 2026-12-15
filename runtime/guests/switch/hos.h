@@ -691,6 +691,8 @@ bool hos_block(hos_thread *t, int64_t timeout_ns);
  * mid, then waiting for a core until hi (host monotonic ns).
  */
 extern void (*hos_block_span)(int64_t lo, int64_t mid, int64_t hi);
+/** @brief Optional diagnostic at SignalProcessWideKey, before a waiter may move to the mutex queue. */
+extern void (*hos_key_signal)(const hos_thread *waiter);
 /**
  * @brief Wakes t with result r. Lock held. The host thread of t wakes only
  * once the scheduler grants t a core, so a thread whose core is taken stays

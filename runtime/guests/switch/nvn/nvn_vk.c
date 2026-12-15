@@ -68,6 +68,7 @@
 #include <sys/resource.h>
 #endif
 #if defined(__GLIBC__)
+#include <execinfo.h>
 #include <malloc.h>
 #endif
 
@@ -99,7 +100,8 @@ static int64_t now_ns(void);
  * one through the GPU profile's placement from batch bounds, with the placement's spread in ns), P n t tid (a present),
  * R start end tid (a replay call), K tid lo woken hi guest-thread kind what (a guest thread blocked in the kernel from lo,
  * woken at woken, holding its core again at hi; kind sync, mutex, condvar, arbiter or sleep; what the arbiter, mutex or
- * condition variable address, or the first waited object's kernel type for sync).
+ * associated mutex address, or the first waited object's kernel type for sync). Condvar appends the condition key
+ * and signal/timeout. Q is a SignalProcessWideKey selection before the waiter tries to regain its mutex.
  */
 static struct {
     int on;
@@ -111,12 +113,22 @@ static struct {
 
 static void tline_block_hook(int64_t lo, int64_t mid, int64_t hi);
 
+static void tline_signal_hook(const hos_thread *waiter);
+
+static void tline_signal_setup(void)
+{
+    const char *stacks = getenv("RELIFT_NVN_WAKE_STACKS");
+    __atomic_store_n(&hos_key_signal, tline.on && stacks && !strcmp(stacks, "1") ? tline_signal_hook : NULL,
+                     __ATOMIC_RELEASE);
+}
+
 static bool tline_on(void)
 {
     if (tline.on < 0) {
         const char *p = getenv("RELIFT_NVN_TIMELINE");
         tline.f = p && *p ? fopen(p, "w") : NULL;
         tline.on = tline.f != NULL;
+        tline_signal_setup();
         /* Guest kernel blocks reach the timeline through the GPU profile's hook when it is on (block_span calls
          * nvn_vk_tline_block), else through this one. */
         if (tline.on && !hos_block_span)
@@ -132,6 +144,7 @@ void nvn_vk_tline_open(const char *path)
         fclose(tline.f);
     tline.f = path ? fopen(path, "w") : NULL;
     tline.on = tline.f != NULL;
+    tline_signal_setup();
     pthread_mutex_unlock(&tline.mu);
     if (tline.on && !hos_block_span)
         hos_block_span = tline_block_hook;
@@ -148,6 +161,24 @@ static void tline_put(const char *fmt, ...)
     vfprintf(tline.f, fmt, ap);
     pthread_mutex_unlock(&tline.mu);
     va_end(ap);
+}
+
+/** @brief Signal and actual wake can be separate when the mutex is still held. */
+static void tline_signal_hook(const hos_thread *waiter)
+{
+    uint64_t now = rl_clock_ns();
+    hos_thread *sender = hos_current();
+    char stack[256] = { 0 };
+#if defined(__GLIBC__)
+    void *pcs[12];
+    int n = backtrace(pcs, 12);
+    size_t at = 0;
+    for (int i = 0; i < n; i++)
+        at += (size_t)snprintf(stack + at, sizeof stack - at, " %llx", (unsigned long long)(uintptr_t)pcs[i]);
+#endif
+    tline_put("Q %llu %llu %llu %llx %llx%s\n", (unsigned long long)now, sender ? (unsigned long long)sender->id : 0ull,
+              (unsigned long long)waiter->id, (unsigned long long)waiter->cv_key,
+              (unsigned long long)waiter->mutex_addr, stack);
 }
 
 /** @brief A small number for the calling thread, given at its first timeline line. */
@@ -187,6 +218,12 @@ void nvn_vk_tline_block(int64_t lo, int64_t mid, int64_t hi)
         what = t->mutex_addr;
     else if (t && k == HW_SYNC && t->wait_count > 0 && t->wait_objs[0])
         what = t->wait_objs[0]->type;
+    if (k == HW_CONDVAR) {
+        tline_put("K %ld %lld %lld %lld %llu condvar %llx cv=%llx %s\n", tline_tid(), (long long)lo, (long long)mid,
+                  (long long)hi, (unsigned long long)t->id, (unsigned long long)what, (unsigned long long)t->cv_key,
+                  t->wake_ns ? "signal" : "timeout");
+        return;
+    }
     tline_put("K %ld %lld %lld %lld %llu %s %llx\n", tline_tid(), (long long)lo, (long long)mid, (long long)hi,
               t ? (unsigned long long)t->id : 0ull, kinds[k], (unsigned long long)what);
 }
