@@ -1,6 +1,8 @@
 use super::*;
 use crate::state::BP_MASK as BP_MASK_REG;
 
+mod tev;
+
 fn cp(reg: u8, v: u32) -> Vec<u8> {
     let mut b = vec![0x08, reg];
     b.extend(v.to_be_bytes());
@@ -1103,6 +1105,26 @@ fn run_feedback(
     io.insert(io_key(1, 15, true), place(fc, &mut regions));
     let (w, h) = (640u32, 528u32);
     let mut images = std::collections::HashMap::new();
+    if c.stages.iter().any(|s| s.texmap == Some(0)) {
+        let mut tile = [0; 64];
+        tile[..2].copy_from_slice(&[0x78, 0x12]);
+        tile[32..34].copy_from_slice(&[0x34, 0x56]);
+        let bp = state::REGS_BP as usize;
+        let map = texture::TexMap::of(regs[bp..bp + 256].try_into().unwrap(), 0);
+        let rgba = map.decode_chain(&tile, &[]).expect("RGBA8 tile");
+        images.insert(
+            (0, 1, 0),
+            Image {
+                addr: place(rgba, &mut regions),
+                width: map.width,
+                height: map.height,
+                depth: 1,
+                layers: 1,
+                levels: 1,
+                format: 37,
+            },
+        );
+    }
     let mut img_at = [0u64; 2];
     for (k, v) in efb.iter().enumerate() {
         let mut bytes = vec![0u8; (w * h * 4) as usize];
