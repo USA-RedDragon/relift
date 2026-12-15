@@ -573,6 +573,8 @@ creation on 615.78), an FP8 E4M3 matrix `OpFConvert` from an operand to an
 accumulator is rewritten through workgroup memory (the specification gives the
 result the operand's use), and E4M3 16x16 operands are widened to the K the
 device advertises through VK_KHR_cooperative_matrix when it has no K16 (32 on
-RTX 50). The matrix rewrites handle one 32x1x1 workgroup shape and leave any
+RTX 50). Write-only image, sampler or sampled-image function variables and
+their stores (illegal SPIR-V; FSR 4's pre-pass has two) are dropped on every
+device. The matrix rewrites handle one 32x1x1 workgroup shape and leave any
 other module alone. Tests: `core/tests/test_spvfix.c` on modules assembled from
 `core/tests/spvfix/*.spvasm`, and `vk_spirv_*` in `guests/switch/vk/tests`.

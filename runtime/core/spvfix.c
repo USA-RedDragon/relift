@@ -44,6 +44,9 @@ enum {
     OP_BitwiseOr = 197,
     OP_BitwiseAnd = 199,
     OP_ControlBarrier = 224,
+    OP_TypeImage = 25,
+    OP_TypeSampler = 26,
+    OP_TypeSampledImage = 27,
     OP_TypeCoop = 4456,
     OP_CoopLoad = 4457,
     OP_CoopStore = 4458,
@@ -54,6 +57,7 @@ enum {
     DEC_DescriptorSet = 34,
     BUILTIN_LocalInvocationId = 27,
     MODE_LocalSize = 17,
+    SC_Function = 7,
     SC_Workgroup = 4,
     SC_StorageBuffer = 12,
     FP8_E4M3 = 4214,
@@ -303,6 +307,76 @@ size_t rl_spv_drop_dead_ssbos(uint32_t *p, size_t n, bool (*missing)(void *, uin
             size_t wc = p[i] >> 16;
             uint16_t op = (uint16_t)p[i];
             if (i != v && !((op == OP_Name || op == OP_Decorate) && wc >= 2 && p[i + 1] == id)) {
+                memmove(p + out, p + i, wc * sizeof *p);
+                out += wc;
+            }
+            if (i == v)
+                next = out;
+            i += wc;
+        }
+        n = out;
+        v = next;
+    }
+    return n;
+}
+
+/** @brief Whether the type id t is an image, sampler or sampled image type, by a pass over the module. */
+static bool opaque_type(const uint32_t *p, size_t n, uint32_t t)
+{
+    for (size_t i = 5; i < n; i += p[i] >> 16) {
+        uint16_t op = (uint16_t)p[i];
+        if ((op == OP_TypeImage || op == OP_TypeSampler || op == OP_TypeSampledImage) && (p[i] >> 16) >= 2 &&
+            p[i + 1] == t)
+            return true;
+    }
+    return false;
+}
+
+/** @brief Whether the Function pointer type t points at an opaque type. */
+static bool opaque_pointer(const uint32_t *p, size_t n, uint32_t t)
+{
+    for (size_t i = 5; i < n; i += p[i] >> 16)
+        if ((uint16_t)p[i] == OP_TypePointer && (p[i] >> 16) == 4 && p[i + 1] == t)
+            return p[i + 2] == SC_Function && opaque_type(p, n, p[i + 3]);
+    return false;
+}
+
+size_t rl_spv_drop_opaque_stores(uint32_t *p, size_t n)
+{
+    if (!wellformed(p, n))
+        return n;
+    for (size_t v = 5; v < n;) {
+        size_t next = v + (p[v] >> 16);
+        if ((uint16_t)p[v] != OP_Variable || next - v != 4 || p[v + 3] != SC_Function ||
+            !opaque_pointer(p, n, p[v + 1])) {
+            v = next;
+            continue;
+        }
+        uint32_t id = p[v + 2];
+        bool used = false;
+        for (size_t i = 5; i < n && !used; i += p[i] >> 16) {
+            uint16_t op = (uint16_t)p[i];
+            size_t wc = p[i] >> 16;
+            if (i == v || op == OP_Name || op == OP_Decorate)
+                continue;
+            for (size_t j = 1; j < wc; j++) {
+                bool dest = op == OP_Store && j == 1;
+                if (p[i + j] == id && !dest) {
+                    used = true;
+                    break;
+                }
+            }
+        }
+        if (used) {
+            v = next;
+            continue;
+        }
+        size_t out = 5;
+        for (size_t i = 5; i < n;) {
+            size_t wc = p[i] >> 16;
+            uint16_t op = (uint16_t)p[i];
+            bool drop = i == v || ((op == OP_Name || op == OP_Decorate || op == OP_Store) && wc >= 2 && p[i + 1] == id);
+            if (!drop) {
                 memmove(p + out, p + i, wc * sizeof *p);
                 out += wc;
             }
@@ -705,6 +779,21 @@ uint32_t *rl_spvfix_apply(const uint32_t *in, size_t n, const rl_spvfix_policy *
             memcpy(copy, in, n * sizeof *copy);
             size_t m = rl_spv_drop_dead_ssbos(copy, n, pol->missing, pol->ctx);
             if (m < n) {
+                own = copy;
+                cur = copy;
+                cn = m;
+            } else {
+                free(copy);
+            }
+        }
+    }
+    if (pol->drop_opaque_stores) {
+        uint32_t *copy = malloc(cn * sizeof *copy);
+        if (copy) {
+            memcpy(copy, cur, cn * sizeof *copy);
+            size_t m = rl_spv_drop_opaque_stores(copy, cn);
+            if (m < cn) {
+                free(own);
                 own = copy;
                 cur = copy;
                 cn = m;
