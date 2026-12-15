@@ -91,6 +91,28 @@ pub struct Copy {
     /// The EFB's pixel format (PE_CONTROL, BP 0x43 bits 0-2): how its
     /// colour words are packed.
     pub pixel_format: u32,
+    /// Output pitch in bytes (BP 0x4D).
+    pub stride: u32,
+    /// Copy format with its high bit rotated back into place.
+    pub format: u32,
+    /// Read Z instead of colour.
+    pub depth: u32,
+    /// Intensity conversion enabled by both PE_COPY bits.
+    pub intensity: u32,
+    /// Box filter two by two.
+    pub half_scale: u32,
+    /// Combined weights of the previous, current and next rows, in 64ths.
+    pub filter: [u32; 3],
+    /// Top and bottom clamp bits.
+    pub clamp: u32,
+    /// Gamma selector.
+    pub gamma: u32,
+    /// Vertical scale register in 8.8 fixed point.
+    pub y_scale: u32,
+    /// Use reciprocal vertical scale.
+    pub invert: u32,
+    /// Frame-to-field selector.
+    pub field: u32,
 }
 
 /// What the stream makes, in stream order.
@@ -155,6 +177,7 @@ pub fn scissor(st: &State) -> [u32; 4] {
 /// The copy BP 0x52 = `v` starts, with the state it reads.
 pub fn copy(st: &State, v: u32, frame: u64) -> Copy {
     let bp = &st.bp;
+    let tap = |i: u32| (bp[0x53 + (i / 4) as usize] >> (6 * (i % 4))) & 63;
     let clear = v >> 11 & 1 != 0;
     let (ar, gb) = (bp[0x4F], bp[0x50]);
     Copy {
@@ -176,6 +199,17 @@ pub fn copy(st: &State, v: u32, frame: u64) -> Copy {
         clear_z_value: bp[0x51] & 0xFF_FFFF,
         frame,
         pixel_format: bp[0x43] & 7,
+        stride: (bp[0x4d] & 0x3ff) << 5,
+        format: (v >> 4 & 7) | (v & 8),
+        depth: u32::from(bp[0x43] & 7 == 3),
+        intensity: u32::from(v >> 15 & 3 == 3),
+        half_scale: v >> 9 & 1,
+        filter: [tap(0) + tap(1), tap(2) + tap(3) + tap(4), tap(5) + tap(6)],
+        clamp: v & 3,
+        gamma: v >> 7 & 3,
+        y_scale: bp[0x4e] & 0x1ff,
+        invert: v >> 10 & 1,
+        field: v >> 12 & 3,
     }
 }
 
@@ -354,11 +388,12 @@ impl Gpu {
                     }
                 }
                 Command::Bp { reg: 0x45, .. } => sink(Event::Finish),
-                Command::Bp { reg: 0x52, value } => {
+                Command::Bp { reg: 0x52, .. } => {
+                    let value = s.bp[0x52];
                     if value >> 14 & 1 != 0 {
                         *frame += 1;
                     }
-                    sink(Event::Copy(copy(s, *value, *frame)));
+                    sink(Event::Copy(copy(s, value, *frame)));
                 }
                 _ => {}
             };
@@ -550,6 +585,17 @@ mod tests {
                 clear_z_value: 0xffffff,
                 frame: 3,
                 pixel_format: 0,
+                stride: 0,
+                format: 0,
+                depth: 0,
+                intensity: 0,
+                half_scale: 0,
+                filter: [0; 3],
+                clamp: 3,
+                gamma: 0,
+                y_scale: 0,
+                invert: 0,
+                field: 0,
             }
         );
         st.bp[0x43] = 1;

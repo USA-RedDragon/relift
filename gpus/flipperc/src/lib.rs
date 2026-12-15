@@ -13,7 +13,7 @@ use relift_gpu_flipper::shader::VERTEX_FLOATS;
 use relift_gpu_flipper::vertex::Topology;
 
 /// The version of this ABI; `rlfl.h`'s `RLFL_ABI` must equal it.
-pub const ABI: u32 = 3;
+pub const ABI: u32 = 4;
 /// `RLFL_MAPS`.
 const MAPS: usize = 8;
 
@@ -91,6 +91,17 @@ pub struct RlflCopy {
     pub clear_zvalue: u32,
     pub frame: u64,
     pub pixel_format: u32,
+    pub stride: u32,
+    pub format: u32,
+    pub depth: u32,
+    pub intensity: u32,
+    pub half_scale: u32,
+    pub filter: [u32; 3],
+    pub clamp: u32,
+    pub gamma: u32,
+    pub y_scale: u32,
+    pub invert: u32,
+    pub field: u32,
 }
 
 /// `rlfl_sink`.
@@ -228,6 +239,17 @@ fn c_copy(c: &Copy) -> RlflCopy {
         clear_zvalue: c.clear_z_value,
         frame: c.frame,
         pixel_format: c.pixel_format,
+        stride: c.stride,
+        format: c.format,
+        depth: c.depth,
+        intensity: c.intensity,
+        half_scale: c.half_scale,
+        filter: c.filter,
+        clamp: c.clamp,
+        gamma: c.gamma,
+        y_scale: c.y_scale,
+        invert: c.invert,
+        field: c.field,
     }
 }
 
