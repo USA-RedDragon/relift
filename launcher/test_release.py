@@ -16,6 +16,25 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaises(ValueError, msg=invalid):
                 release.validate(invalid)
 
+    def test_android_icon_uses_the_launcher_mark(self):
+        import xml.etree.ElementTree as xml
+
+        root = Path(__file__).resolve().parent
+        android = '{http://schemas.android.com/apk/res/android}'
+        app = xml.parse(root / 'android/AndroidManifest.xml').find('application')
+        icon = app.get(android + 'icon')
+        self.assertEqual(icon, '@mipmap/launcher')
+        self.assertEqual(app.get(android + 'roundIcon'), icon)
+        res = root / 'android/res'
+        adaptive = xml.parse(res / 'mipmap-anydpi/launcher.xml').getroot()
+        self.assertEqual(adaptive.tag, 'adaptive-icon')
+        self.assertEqual(adaptive.find('foreground').get(android + 'drawable'), '@drawable/mark')
+        mark = xml.parse(res / 'drawable/mark.xml')
+        source = xml.parse(root / 'assets/dev.relift.Launcher.svg')
+        self.assertEqual([(p.get(android + 'fillColor'), p.get(android + 'pathData'))
+                          for p in mark.iter('path')],
+                         [(p.get('fill'), p.get('d')) for p in source.findall('{*}path')])
+
     def test_android_uses_platform_https_and_explicit_installer(self):
         root = Path(__file__).resolve().parent
         activity = (root / 'android/Launcher.java').read_text()
