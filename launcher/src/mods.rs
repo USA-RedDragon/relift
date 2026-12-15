@@ -132,6 +132,88 @@ pub(crate) fn read(project: &Path) -> io::Result<Vec<Row>> {
     Ok(rows)
 }
 
+/// Extract only regular entries in a new, private directory; never use the
+/// names or permissions in a ZIP to overwrite files already on disk.
+fn unpack(path: &Path, root: &Path, handheld: bool) -> io::Result<PathBuf> {
+    let mut zip = zip::ZipArchive::new(fs::File::open(path)?)?;
+    if zip.len() > 20_000 {
+        return Err(io::Error::other("Too many files in ZIP"));
+    }
+    fs::create_dir(root)?;
+    let mut left = 2u64 << 30;
+    let mut files = vec![];
+    for i in 0..zip.len() {
+        let mut entry = zip.by_index(i)?;
+        let name = Path::new(entry.name());
+        if entry.name().contains([':', '\\', ','])
+            || !name
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)))
+            || name.components().count() > 64
+            || entry.is_symlink()
+        {
+            return Err(io::Error::other("Unsafe path in mod ZIP"));
+        }
+        let dest = root.join(name);
+        if entry.is_dir() {
+            fs::create_dir_all(&dest)?;
+            continue;
+        }
+        if !entry.is_file() || dest.try_exists()? || entry.size() > left {
+            return Err(io::Error::other(
+                "Duplicate, unsupported or oversized mod ZIP entry",
+            ));
+        }
+        fs::create_dir_all(dest.parent().unwrap())?;
+        let mut writer = relift_cache::StreamWriter::new(&dest)?;
+        let mut buf = [0; 65536];
+        let mut copied = 0;
+        loop {
+            let n = entry.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            copied += n as u64;
+            if copied > entry.size() {
+                return Err(io::Error::other("Invalid ZIP size"));
+            }
+            std::io::Write::write_all(&mut writer, &buf[..n])?;
+        }
+        if copied != entry.size() {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        writer.finish()?;
+        left -= copied;
+        files.push(dest);
+    }
+    if handheld {
+        files.retain(|p| {
+            p.extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| matches!(e, "ips" | "bps" | "ups"))
+        });
+        if files.len() != 1 {
+            return Err(io::Error::other(
+                "Choose a ZIP with one IPS, UPS or BPS patch.",
+            ));
+        }
+        return Ok(files.remove(0));
+    }
+    let mut dir = root.to_owned();
+    while !["exefs", "exefs_patches", "romfs", "cheats", "contents"]
+        .iter()
+        .any(|n| dir.join(n).is_dir())
+    {
+        let children = dir.read_dir()?.collect::<io::Result<Vec<_>>>()?;
+        let [child] = children.as_slice() else { break };
+        if !child.path().is_dir() {
+            break;
+        }
+        dir = child.path();
+    }
+    Ok(dir)
+}
+
 impl Mods {
     pub fn open(
         cli: &Path,
@@ -225,6 +307,15 @@ impl Mods {
         let stage = tempfile::tempdir_in(&dir)?;
         let copy = stage.path().join(&name);
         let digest = digest(&path, Some(&copy))?;
+        let copy = if copy.is_file() && name.to_ascii_lowercase().ends_with(".zip") {
+            let root = stage.path().join("unpacked").join(&name);
+            fs::create_dir(stage.path().join("unpacked"))?;
+            let unpacked = unpack(&copy, &root, self.guest != "switch")?;
+            fs::remove_file(copy)?;
+            unpacked
+        } else {
+            copy
+        };
         let parsed = self.preview(std::slice::from_ref(&copy))?.remove(0);
         let mut rows = self.rows.clone();
         let index = replace.or_else(|| rows.iter().position(|r| r.name == name));
@@ -246,7 +337,7 @@ impl Mods {
             rows.push(row);
         }
         self.save(rows)?;
-        stage.keep();
+        let _ = stage.keep();
         Ok(())
     }
 
@@ -301,5 +392,17 @@ mod tests {
         mods.remove(1).unwrap();
         assert!(open().build_paths().is_empty());
         assert!(ips.is_file());
+        let archive = root.path().join("mod.zip");
+        for (path, valid) in [("../unsafe.ips", false), ("folder/test.ips", true)] {
+            let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            writer
+                .start_file(path, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            std::io::Write::write_all(&mut writer, &fs::read(&ips).unwrap()).unwrap();
+            fixture_file(&archive, writer.finish().unwrap().into_inner()).unwrap();
+            assert_eq!(mods.import(&archive, None).is_ok(), valid);
+            assert!(!project.join(".relift-mods/unsafe.ips").exists());
+        }
+        assert_eq!(open().build_paths()[0].file_name().unwrap(), "test.ips");
     }
 }
