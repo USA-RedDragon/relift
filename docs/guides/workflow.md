@@ -687,6 +687,18 @@ What you can do: build, run, change settings and bindings, build ROM patches in 
 
 What you cannot fix yourself: a miss. Each miss is a gap in discovery or in the runtime, and the fix is a general one in relift. That is where a report helps.
 
+### Ship data mods with a desktop build
+
+Put each pack in `data-mods/<name>/` in the project, separate from code mods.
+For example, `data-mods/music/romfs/audio/song.bin` replaces `audio/song.bin`
+on Switch. The build copies the packs to `mods/` beside the executable. It
+refreshes or removes its own packs on rebuild and refuses to overwrite a
+hand-installed pack of the same name. Use ordinary files, not symbolic links.
+
+The launcher’s mod list takes precedence, followed by `RELIFT_MODS`. An empty
+`RELIFT_MODS` disables automatic loading. How a guest interprets a pack depends
+on its data-mod support.
+
 ### Write a code mod
 
 A game repository can ship code mods of its own, built in and switched on or off at start (`[[mods.bundled]]`, [Bundled code mods](../reference/configuration.md#bundled-code-mods)). A mod is a patch, a C file of hooks, or both. A hook names the guest instruction it runs before and the registers it touches; nothing about the lifted code or the runtime shows:

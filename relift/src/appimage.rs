@@ -441,6 +441,8 @@ pub fn layout(req: &Request, info: &Info, dir: &Path) -> Result<Packaged, BoxErr
     std::fs::create_dir_all(&bin)?;
     std::fs::create_dir_all(&lib)?;
     let exe_dest = bin.join(&slug);
+    let host = req.exe.parent().ok_or("the program has no folder")?;
+    crate::mods::data::package(host, &bin)?;
     relift_cache::write_if_changed(&exe_dest, &std::fs::read(req.exe)?)?;
     let ld: Vec<PathBuf> = std::env::var_os("LD_LIBRARY_PATH")
         .map(|p| std::env::split_paths(&p).collect())
@@ -734,7 +736,17 @@ mod tests {
         std::fs::create_dir_all(&fonts).unwrap();
         relift_cache::write_if_changed(&fonts.join("4.ttf"), b"font").unwrap();
         let packaged = crate::switch::fonts::packaged(&root);
-        let exe = std::env::current_exe().unwrap();
+        let exe = root.join("test-game");
+        relift_cache::write_if_changed(
+            &exe,
+            &std::fs::read(std::env::current_exe().unwrap()).unwrap(),
+        )
+        .unwrap();
+        let packs = root.join("data-mods");
+        std::fs::create_dir_all(packs.join("music/romfs")).unwrap();
+        relift_cache::write_if_changed(&packs.join("music/romfs/a"), b"song").unwrap();
+        crate::mods::data::install(&packs, &root).unwrap();
+        std::fs::create_dir(root.join("mods/personal")).unwrap();
         let req = Request {
             name: "my game",
             exe: &exe,
@@ -744,6 +756,7 @@ mod tests {
         };
         let out = root.join("AppDir");
         let p = layout(&req, &info, &out).unwrap();
+        assert!(!out.join("usr/bin/mods/personal").exists());
         assert!(p.bundled.is_empty());
         for f in [
             "AppRun",
@@ -751,6 +764,7 @@ mod tests {
             "my-game.png",
             ".DirIcon",
             "usr/bin/my-game",
+            "usr/bin/mods/music/romfs/a",
             "usr/share/relift/romfs.img",
             "usr/share/relift/shaders/table.rlspv",
             "usr/share/relift/shaders/table.stamp",

@@ -13,6 +13,7 @@ pub mod bundled;
 pub mod cache;
 pub mod check;
 pub mod conflicts;
+pub(crate) mod data;
 pub mod hooks;
 pub mod rom;
 pub mod stage;
