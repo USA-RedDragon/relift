@@ -60,6 +60,8 @@ __attribute__((visibility("hidden"))) int64_t rl_arm64_native_tp_off;
 /** @brief Nonzero keeps the full barrier at guest entry (RELIFT_NATIVE_FENCE=dmb); read by rl_arm64_native_load_lo. */
 __attribute__((visibility("hidden"))) uint8_t rl_arm64_native_fence_dmb;
 
+static uint64_t *g_site_hits;
+static uint32_t g_site_hits_n;
 static rl_arm64_native_site *g_sites;
 static uint32_t g_nsites;
 static uint64_t g_exit;
@@ -208,6 +210,9 @@ int rl_arm64_native_add_sites(const rl_arm64_native_site *sites, uint32_t count,
     g_sites = n;
     g_nsites += count;
     qsort(g_sites, g_nsites, sizeof *g_sites, by_ret);
+    free(g_site_hits);
+    g_site_hits = calloc(g_nsites, sizeof *g_site_hits);
+    g_site_hits_n = g_site_hits ? g_nsites : 0;
     return 0;
 }
 
@@ -284,6 +289,15 @@ int rl_arm64_native_tls_claim(void **slot, void *nt, int (*known)(const void *va
 
 static uint64_t g_trap_counts[16];
 
+uint64_t rl_arm64_native_site_hits(uint64_t pc)
+{
+    uint64_t n = 0;
+    for (uint32_t i = 0; i < g_site_hits_n; i++)
+        if (g_sites[i].pc == pc)
+            n += __atomic_load_n(&g_site_hits[i], __ATOMIC_RELAXED);
+    return n;
+}
+
 uint64_t rl_arm64_native_trap_count(uint32_t kind)
 {
     return kind < 16 ? __atomic_load_n(&g_trap_counts[kind], __ATOMIC_RELAXED) : 0;
@@ -350,6 +364,31 @@ uint64_t rl_arm64_native_trap_site(rl_ctx *c, uint64_t ret, rl_native_thread *nt
         return 0;
     }
     count_trap(s->kind);
+    if (g_site_hits) {
+        __atomic_add_fetch(&g_site_hits[s - g_sites], 1, __ATOMIC_RELAXED);
+        static int traps_log = -1;
+        if (traps_log < 0)
+            traps_log = getenv("RELIFT_NATIVE_TRAPS") != NULL;
+        static uint64_t total;
+        if (traps_log && !(__atomic_add_fetch(&total, 1, __ATOMIC_RELAXED) & 0xfffff)) {
+            for (int k = 0; k < 10; k++) {
+                uint32_t best = 0;
+                uint64_t bn = 0;
+                for (uint32_t i = 0; i < g_site_hits_n; i++) {
+                    uint64_t h = g_site_hits[i];
+                    if (h > bn) {
+                        bn = h;
+                        best = i;
+                    }
+                }
+                if (!bn)
+                    break;
+                rl_log(RL_LOG_INFO, "native", "trap site 0x%llx kind %u hits %llu", (unsigned long long)g_sites[best].pc,
+                       g_sites[best].kind, (unsigned long long)bn);
+                g_site_hits[best] = 0;
+            }
+        }
+    }
     switch (s->kind) {
     case RL_NATIVE_SVC:
         c->pc = s->pc;

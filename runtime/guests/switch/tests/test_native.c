@@ -665,6 +665,26 @@ TEST(native_entry_sites_run_the_host_call_table_in_both_modes_and_refuse_an_inva
     CHECK(WIFEXITED(st) ? WEXITSTATUS(st) != 43 : 1);
     CHECK_EQ(rl_arm64_native_set_hooks(NULL, 0), 0);
 }
+TEST(native_trap_hits_are_counted_per_site)
+{
+    if (!rl_arm64_native_host())
+        return;
+    rl_arm64_native_site sites[2] = {
+        {RL_NATIVE_CTR, 3, 0x7100, 0x7110},
+        {RL_NATIVE_CTR, 3, 0x7200, 0x7210},
+    };
+    CHECK_EQ(rl_arm64_native_add_sites(sites, 2, 0), 0);
+    static _Alignas(64) char nt[4096];
+    static rl_ctx c;
+    memset(&c, 0, sizeof c);
+    for (int i = 0; i < 3; i++)
+        rl_arm64_native_trap_site(&c, 0x7110, nt);
+    rl_arm64_native_trap_site(&c, 0x7210, nt);
+    CHECK_EQ(rl_arm64_native_site_hits(0x7100), 3);
+    CHECK_EQ(rl_arm64_native_site_hits(0x7200), 1);
+    CHECK_EQ(rl_arm64_native_site_hits(0x9999), 0);
+}
+
 TEST(native_trap_counts_by_site_kind)
 {
     if (!rl_arm64_native_host())
