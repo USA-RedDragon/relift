@@ -2590,17 +2590,26 @@ TEST(motion_camera_resamples_a_dynamic_resolution_depth_to_the_picture)
     enum { W = 32, H = 16, DW = 40, DH = 20, RX = 3, RY = 2, RW = 16, RH = 8 };
     fg_fresh("off");
     CHECK(rl_settings_set("picture.upscaler", "fsr2") == RL_SETTING_OK);
-    static float depth[DW * DH], got[W * H];
+    static float depth[DW * DH], got[W * H], geom[DW * DH][4];
+    static uint16_t motion[W * H][2];
     for (uint32_t y = 0; y < DH; y++)
         for (uint32_t x = 0; x < DW; x++)
             depth[y * DW + x] = x >= RX && x < RX + RW && y >= RY && y < RY + RH
                                     ? (float)((x - RX) + 1) / 64.0f + (float)(y - RY) / 1024.0f
                                     : 0.9f;
     img dep = image(DW, DH, VK_FORMAT_R32_SFLOAT, 4);
+    img vectors = image(DW, DH, VK_FORMAT_R32G32B32A32_SFLOAT, 16);
+    for (unsigned i = 0; i < DW * DH; ++i) {
+        geom[i][0] = 0.125f;
+        geom[i][1] = 0.125f;
+        geom[i][2] = i % DW == RX + 1 ? 0.7f : depth[i];
+        geom[i][3] = i % DW == RX ? 0.0f : 1.0f;
+    }
+    fill(&vectors, geom);
     fill(&dep, depth);
     rl_post_device d = device();
     rl_upscale_inputs in = { .depth = view_of(&dep), .camera_motion = true, .clip_y_up = true,
-                             .depth_rect = { RX, RY, RW, RH }, .in = { 0, 0, W, H },
+                             .depth_rect = { RX, RY, RW, RH }, .in = { 0, 0, W, H }, .geometry_motion = view_of(&vectors),
                              .out = { .handle = 1, .width = W, .height = H }, .out_rect = { 0, 0, W, H } };
     float id[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
     CHECK(rl_upscale_reprojection(id, id, in.reproject));
@@ -2625,7 +2634,16 @@ TEST(motion_camera_resamples_a_dynamic_resolution_depth_to_the_picture)
             }
         printf("    depth %ux%u at %u,%u of %ux%u to %ux%u: %d pixels off\n", RW, RH, RX, RY, DW, DH, W, H, off);
         CHECK_EQ(off, 0);
+        back.image = (VkImage)(uintptr_t)staged.motion.image;
+        back.format = VK_FORMAT_R16G16_SFLOAT;
+        read_back(&back, motion);
+        for (unsigned i = 0; i < W * H; ++i) {
+            /* 2 pixels right, one up. Invalid or occluded fragments keep the identity camera. */
+            CHECK_EQ(motion[i][0], i % W < 4 ? 0u : 0x4000u);
+            CHECK_EQ(motion[i][1], i % W < 4 ? 0u : 0xbc00u);
+        }
     }
+    image_free(&vectors);
     image_free(&dep);
     CHECK(rl_settings_set("picture.upscaler", "auto") == RL_SETTING_OK);
 }

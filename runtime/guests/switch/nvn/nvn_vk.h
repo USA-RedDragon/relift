@@ -1273,6 +1273,22 @@ uint64_t nvn_motion_shared_bank(uint32_t b);
 bool nvn_motion_camera_raw(replay *r, float out[16]);
 /** @brief depth (a vimg) is the scene's depth image of the found camera (shadow maps and others are not). */
 bool nvn_motion_scene_depth(const void *depth);
+/** @brief Begin recording before any barrier, discard the previous field and clear its validity channel. */
+bool nvn_motion_clear_geometry(replay *r, VkImage image);
+/** @brief Original-draw motion is provisional until the camera pass confirms its depth and footprint. */
+typedef struct nvn_motion_candidate {
+    const vimg *depth;
+    VkImage image;
+    VkFormat format;
+    uint64_t frame, pool_serial, storage;
+    uint32_t width, height, viewport[4], crop[4];
+} nvn_motion_candidate;
+/** @brief Snapshot a base-level, single-layer target without requiring camera selection at draw time. */
+bool nvn_motion_capture_depth(nvn_motion_candidate *c, const rt *target, uint64_t frame, const uint32_t viewport[4],
+                              const uint32_t crop[4]);
+/** @brief Compare the final scene against the snapshot without dereferencing a saved image pointer. */
+bool nvn_motion_confirm_depth(const nvn_motion_candidate *c, const vimg *depth, uint64_t frame,
+                              const uint32_t viewport[4], const uint32_t crop[4]);
 /**
  * @brief Whether a draw moved on its own since the frame before (replay thread, every depth-tested draw that could
  * be captured): its own vertex banks (those not shared with the scene) are kept per draw (key plus its place among

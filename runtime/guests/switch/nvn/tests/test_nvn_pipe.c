@@ -1124,6 +1124,65 @@ static void pipe_image(vimg *a, unsigned w)
                              NULL, 1, &ib);
 }
 
+TEST(nvn_pipe_motion_accepts_only_the_same_depth_after_camera_selection)
+{
+    vimg depth = { .pool_serial = 7, .image = (VkImage)(uintptr_t)1, .format = VK_FORMAT_D24_UNORM_S8_UINT };
+    depth.d.width = 1920;
+    depth.d.height = 1080;
+    depth.d.samples = 1;
+    uint32_t rect[4] = { 0, 0, 1280, 720 };
+    rt target = { .v = &depth, .layers = 1 };
+    CHECK(!nvn_motion_scene_depth(&depth));
+    nvn_motion_candidate c = { 0 };
+    CHECK(nvn_motion_capture_depth(&c, &target, 13, rect, rect));
+    CHECK(!nvn_motion_confirm_depth(&c, NULL, 13, rect, rect));
+    CHECK(nvn_motion_confirm_depth(&c, &depth, 13, rect, rect));
+    vimg other = depth;
+    CHECK(!nvn_motion_confirm_depth(&c, &other, 13, rect, rect));
+    CHECK(!nvn_motion_confirm_depth(&c, &depth, 14, rect, rect));
+    depth.pool_serial++;
+    CHECK(!nvn_motion_confirm_depth(&c, &depth, 13, rect, rect));
+    depth.pool_serial--;
+    rect[2]--;
+    CHECK(!nvn_motion_confirm_depth(&c, &depth, 13, rect, c.crop));
+    CHECK(!nvn_motion_confirm_depth(&c, &depth, 13, c.viewport, rect));
+    target.layer = 1;
+    CHECK(!nvn_motion_capture_depth(&c, &target, 13, rect, rect));
+}
+
+TEST(nvn_pipe_motion_clears_in_a_fresh_command_buffer)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    static nvn_gfx st;
+    replay r = { .st = &st };
+    CHECK(nvn_vk_begin(&r));
+    vimg *v = calloc(1, sizeof *v);
+    CHECK(v);
+    v->d.width = v->d.height = 8;
+    v->d.target = v->d.samples = 1;
+    v->format = VK_FORMAT_R8G8B8A8_UNORM;
+    v->usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    pipe_image(v, 8);
+    staging s;
+    CHECK(nvn_vk_staging_new(&s, 256));
+    VkImageSubresourceRange range = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 };
+    VkClearColorValue one = { .float32 = { 1, 1, 1, 1 } };
+    VK(vkCmdClearColorImage)(g.cb, v->image, VK_IMAGE_LAYOUT_GENERAL, &one, 1, &range);
+    CHECK(nvn_vk_flush(&r));
+    CHECK(!nvn_vk_recording());
+    CHECK(nvn_motion_clear_geometry(&r, v->image));
+    CHECK(nvn_vk_recording());
+    VkBufferImageCopy region = { .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .imageExtent = { 8, 8, 1 } };
+    VK(vkCmdCopyImageToBuffer)(g.cb, v->image, VK_IMAGE_LAYOUT_GENERAL, s.buf, 1, &region);
+    CHECK(nvn_vk_flush(&r));
+    for (unsigned i = 0; i < 256; ++i)
+        CHECK_EQ(((const uint8_t *)s.map)[i], 0);
+    nvn_vk_staging_free(&s);
+    nvn_vk_image_drop(v);
+}
+
 /* A vertex program with no camera bank. A one-pixel strip starts at x=3.25, so the second phase crosses
  * the sample at 3.5 and lights column 4 instead of 3. No phase should move a UI draw. */
 TEST(nvn_pipe_jitter_moves_a_one_pixel_line_without_a_camera_bank)

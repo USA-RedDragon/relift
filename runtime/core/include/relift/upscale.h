@@ -106,6 +106,8 @@ typedef struct rl_upscale_inputs {
      * depth at in's size.
      */
     rl_upscale_rect depth_rect;
+    /** Optional visible geometry: previous minus current NDC, fragment depth, validity, in depth coordinates. */
+    rl_upscale_image geometry_motion;
     bool depth_inverted;
     /** @brief Motion vectors, or none; at display size instead of render size; with the jitter in them; their scale
      * to pixels (x, y). */

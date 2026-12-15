@@ -15,6 +15,7 @@ layout(binding = 0) uniform texture2D depth_img;
 layout(binding = 1, rg16f) uniform writeonly image2D motion_out;
 /** @brief The depth under each render pixel's center, when the depth's rectangle is another size (RESAMPLE). */
 layout(binding = 3, r32f) uniform writeonly image2D depth_out;
+layout(binding = 4) uniform texture2D geometry_img;
 
 /**
  * @brief reproject (row major: clip = M * position), the render rectangle's origin in the depth image and its size,
@@ -37,6 +38,7 @@ const int PREVIOUS = 1;
 const int Y_UP = 2;
 const int DEPTH_MINUS_ONE = 4;
 const int RESAMPLE = 8;
+const int GEOMETRY = 16;
 
 void main()
 {
@@ -64,6 +66,15 @@ void main()
             vec2 px = (then + 1.0) * 0.5 * size - at;
             if (all(lessThan(abs(px), vec2(16384.0))))
                 mv = px;
+        }
+        if ((pc.flags & GEOMETRY) != 0) {
+            vec4 fragment = texelFetch(geometry_img, pc.origin + src, 0);
+            vec2 pixels = fragment.xy * size * 0.5;
+            if ((pc.flags & Y_UP) != 0)
+                pixels.y = -pixels.y;
+            // A later foreground draw can cover a fragment without writing geometry motion.
+            if (fragment.w > 0.0 && abs(fragment.z - d) <= 1.2e-7 && all(lessThan(abs(pixels), vec2(16384.0))))
+                mv = pixels;
         }
     }
     imageStore(motion_out, g, vec4(mv, 0.0, 0.0));
