@@ -222,6 +222,45 @@ static int cv_waiter_count(void)
     return n;
 }
 
+TEST(timeline_distinguishes_condition_sleep_from_mutex_reacquisition)
+{
+    uint64_t heap;
+    rl_ctx *c = setup(&heap);
+    uint32_t me = self_handle();
+    const char *path = "tline_mutex_test.txt";
+    nvn_vk_tline_open(path);
+    uint32_t h = spawn(c, 0x8000300, 0, heap);
+    CHECK_EQ(start(c, h), 0);
+    T_WAIT_UNTIL(cv_waiter_count() == 1);
+    mutex_lock(c, S.mutex, me);
+    *word(S.flag) = 1;
+    CHECK_EQ(t_svc(c, SVC_SIGNAL_PROCESS_WIDE_KEY, S.cv, 1, 0, 0, 0, 0), 0);
+    mutex_unlock(c, S.mutex, me);
+    CHECK_EQ(join(c, heap, h), 0);
+    nvn_vk_tline_open(NULL);
+    FILE *f = fopen(path, "r");
+    CHECK(f);
+    char line[256], phase[16];
+    unsigned long long ns, id, addr, key, owner, pc, lr, waiter = 0;
+    int seen = 0;
+    while (fgets(line, sizeof line, f)) {
+        if (sscanf(line, "L %llu %15s %llu %llx %llx %llu %llx %llx", &ns, phase,
+                   &id, &addr, &key, &owner, &pc, &lr) != 8 ||
+            addr != S.mutex)
+            continue;
+        if (seen == 0)
+            waiter = id;
+        CHECK_EQ(id, waiter);
+        CHECK(!strcmp(phase, seen == 0 ? "sleep" : seen == 1 ? "relock" : "grant"));
+        CHECK_EQ(owner, seen == 0 ? 0 : hos_current()->id);
+        CHECK_EQ(key, seen == 2 ? 0 : S.cv);
+        seen++;
+    }
+    fclose(f);
+    remove(path);
+    CHECK_EQ(seen, 3);
+}
+
 TEST(condvar_broadcast)
 {
     uint64_t heap;

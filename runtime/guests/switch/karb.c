@@ -12,6 +12,8 @@
 
 #define HAS_LISTENERS 0x40000000u
 
+void (*hos_mutex_event)(const char *phase, const hos_thread *waiter, uint64_t key, uint64_t owner);
+
 static void insert_waiter(hos_thread *owner, hos_thread *t)
 {
     hos_thread **p = &owner->mutex_waiters;
@@ -83,8 +85,11 @@ static hos_thread *relinquish(hos_thread *cur, uint64_t addr, uint32_t *count)
         (*count)++;
         if (!next)
             next = w;
-        else
+        else {
+            if (hos_mutex_event)
+                hos_mutex_event("transfer", w, 0, next->id);
             insert_waiter(next, w);
+        }
     }
     if (next) {
         hos_update_inheritance(cur);
@@ -102,6 +107,8 @@ static uint32_t mutex_unlock(hos_thread *cur, uint64_t addr, hos_thread **new_ow
         value = next->mutex_tag;
         if (count >= 2)
             value |= HAS_LISTENERS;
+        if (hos_mutex_event)
+            hos_mutex_event("grant", next, 0, cur->id);
         hos_wake(next, KR_SUCCESS);
     }
     if (new_owner)
@@ -165,6 +172,8 @@ rl_result hos_arbitrate_lock(uint32_t owner_h, uint64_t addr, uint32_t tag)
     t->wait_result = KR_SUCCESS;
     t->wait_kind = HW_MUTEX;
     add_mutex_waiter(owner, t);
+    if (hos_mutex_event)
+        hos_mutex_event("lock", t, 0, owner->id);
     hos_block(t, -1);
     remove_mutex_waiter(t);
     t->wait_kind = HW_NONE;
@@ -214,8 +223,11 @@ rl_result hos_wait_process_wide_key(uint64_t mutex, uint64_t key, uint32_t tag, 
     t->cv_key = key;
     t->wait_kind = HW_CONDVAR;
     list_add(&hos.cv_waiters, t);
-    if (timeout != 0)
+    if (timeout != 0) {
+        if (hos_mutex_event)
+            hos_mutex_event("sleep", t, key, 0);
         hos_block(t, timeout);
+    }
     remove_mutex_waiter(t);
     list_remove(&hos.cv_waiters, t);
     rl_result rc = t->woken ? t->wait_result : KR_TIMED_OUT;
@@ -242,12 +254,16 @@ static void try_acquire(hos_thread *t)
         }
     }
     if (cur == 0) {
+        if (hos_mutex_event)
+            hos_mutex_event("resume", t, t->cv_key, 0);
         hos_wake(t, KR_SUCCESS);
         return;
     }
     hos_thread *owner = hos_thread_get(cur & ~HAS_LISTENERS);
     if (owner) {
         t->wait_kind = HW_MUTEX;
+        if (hos_mutex_event)
+            hos_mutex_event("relock", t, t->cv_key, owner->id);
         add_mutex_waiter(owner, t);
         hos_kobj_unref(&owner->obj);
     } else {
