@@ -242,11 +242,18 @@ impl Ctx {
                 .collect();
             (arows, bcols)
         };
-        let dot = if c.host.native_f16 {
+        // A driver may inline even DontInline. Keep a single, branchless
+        // dot in the loop: the integer model also handles every NaN and
+        // infinity, with no second (finite-only) path for the driver to clone.
+        let looped = c.loop_hmma && c.hmma_callable();
+        let dot = if c.host.native_f16 && !looped {
             c.dot8_float_fn()
         } else {
             c.dot8_fn()
         };
+        if looped {
+            return c.loop_dots(dot, &arows, &bcols, acc);
+        }
         let k16c = c.m.c_u32(16);
         let mut out = Vec::new();
         for (half_row, &accw) in acc.iter().enumerate() {
@@ -269,6 +276,84 @@ impl Ctx {
         }
         out
     }
+    /// Emit one dot site, even after a driver inlines all the helpers. The
+    /// uniform loop visits (row, half, K step) in that order. In particular
+    /// the second K step reads the *rounded* half written by the first.
+    fn loop_dots(
+        &mut self,
+        dot: u32,
+        a: &[Vec<u32>],
+        b: &[Vec<Vec<u32>>],
+        acc: &[u32],
+    ) -> Vec<u32> {
+        let u = self.u32t();
+        let steps = b.len() as u32;
+        let zero = self.m.c_u32(0);
+        let one = self.m.c_u32(1);
+        let width = self.m.c_u32(16);
+        let entry = self.m.id();
+        let header = self.m.id();
+        let body = self.m.id();
+        let cont = self.m.id();
+        let merge = self.m.id();
+        let next = self.m.id();
+        let result = [self.m.id(), self.m.id()];
+        self.m.emit_void(op::BRANCH, &[entry]);
+        self.m.emit_void(op::LABEL, &[entry]);
+        self.m.emit_void(op::BRANCH, &[header]);
+        self.m.emit_void(op::LABEL, &[header]);
+        let i = self.m.emit(op::PHI, u, &[zero, entry, next, cont]);
+        let words = [0, 1].map(|r| self.m.emit(op::PHI, u, &[acc[r], entry, result[r], cont]));
+        self.m.emit_void(op::LOOP_MERGE, &[merge, cont, 2]); // DontUnroll
+        self.m.emit_void(op::BRANCH, &[body]);
+        self.m.emit_void(op::LABEL, &[body]);
+        let row = self.mbk(op::U_GREATER_THAN_EQUAL, i, 2 * steps);
+        let half_bit = self.mk(op::BITWISE_AND, i, steps);
+        let high = self.mbk(op::I_NOT_EQUAL, half_bit, 0);
+        let step_bit = self.mk(op::BITWISE_AND, i, steps - 1);
+        let second = self.mbk(op::I_NOT_EQUAL, step_bit, 0);
+        let word = self.msel(row, words[1], words[0]);
+        let offset = self.msel(high, width, zero);
+        let half = self
+            .m
+            .emit(op::BIT_FIELD_U_EXTRACT, u, &[word, offset, width]);
+        let mut args = vec![dot, half];
+        for j in 0..4 {
+            let lo = self.msel(row, a[1][j], a[0][j]);
+            args.push(if steps == 2 {
+                let hi = self.msel(row, a[3][j], a[2][j]);
+                self.msel(second, hi, lo)
+            } else {
+                lo
+            });
+        }
+        for j in 0..4 {
+            let lo = self.msel(high, b[0][1][j], b[0][0][j]);
+            args.push(if steps == 2 {
+                let hi = self.msel(high, b[1][1][j], b[1][0][j]);
+                self.msel(second, hi, lo)
+            } else {
+                lo
+            });
+        }
+        let r = self.m.emit(FUNCTION_CALL, u, &args);
+        let updated = self
+            .m
+            .emit(op::BIT_FIELD_INSERT, u, &[word, r, offset, width]);
+        self.m
+            .emit_void(op::SELECT, &[u, result[0], row, words[0], updated]);
+        self.m
+            .emit_void(op::SELECT, &[u, result[1], row, updated, words[1]]);
+        self.m.emit_void(op::BRANCH, &[cont]);
+        self.m.emit_void(op::LABEL, &[cont]);
+        self.m.emit_void(op::I_ADD, &[u, next, i, one]);
+        let more = self.mbk(op::U_LESS_THAN, next, 4 * steps);
+        self.m
+            .emit_void(op::BRANCH_CONDITIONAL, &[more, header, merge]);
+        self.m.emit_void(op::LABEL, &[merge]);
+        result.to_vec()
+    }
+
     /// The helper `dot8(acc, a0..a3, b0..b3)`: one fused step of eight
     /// half-precision products (the halves of the packed words, low first)
     /// added to the half-precision `acc`, returned as half-precision bits.

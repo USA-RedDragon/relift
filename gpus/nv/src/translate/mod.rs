@@ -494,6 +494,8 @@ pub(crate) struct Ctx {
     pub cbufs: BTreeMap<u32, u32>,
     pub cbuf_block: Option<u32>,
     pub builtins: BTreeMap<u32, u32>,
+    /// Bound the software matrix expansion on drivers that inline every call.
+    loop_hmma: bool,
     pub colors: BTreeMap<u32, u32>,
     pub globals: Vec<u32>,
     pub caps: BTreeSet<u32>,
@@ -1372,6 +1374,12 @@ fn translate_once(p: &Program, o: &Options, split: bool) -> Res<Shader> {
     io::vtg::prescan(&mut c, &code.insts)?;
     io::poscap::prescan(&mut c, &code.insts)?;
     c.denorm_plan(&code.insts);
+    c.loop_hmma = code
+        .insts
+        .iter()
+        .filter(|i| i.mnemonic == "HMMA")
+        .nth(15)
+        .is_some();
     c.warp_plan(&code);
     io::mesh::pack_plan(&mut c, &code.insts, o.mesh_slots)?;
     c.mem_plan(&code.insts);
@@ -1431,6 +1439,7 @@ impl Ctx {
             cbufs: BTreeMap::new(),
             cbuf_block: None,
             builtins: BTreeMap::new(),
+            loop_hmma: false,
             colors: BTreeMap::new(),
             globals: Vec::new(),
             caps: BTreeSet::from([1]),
