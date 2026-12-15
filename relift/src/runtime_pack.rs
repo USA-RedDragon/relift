@@ -6,8 +6,8 @@
 //!
 //! The pack is zstd over a list of files, each its path's length (u32 LE),
 //! the path (`/`-separated, relative to `runtime/`), its size (u64 LE) and
-//! its bytes. `tests` and `devtests` folders and hidden files are left out,
-//! as [`crate::build::mirror_runtime`] leaves them out of a build.
+//! its bytes. Skip tests, hidden files and generated trees: concurrent
+//! runtime builds and Python tests can replace their outputs during the walk.
 
 use std::io::{Read, Write};
 use std::path::Path;
@@ -18,7 +18,7 @@ use std::path::Path;
 )]
 /// Whether `name`, a file or folder name under `runtime/`, goes in the pack.
 fn kept(name: &str) -> bool {
-    !(name.starts_with('.') || name == "tests" || name == "devtests")
+    !name.starts_with('.') && !matches!(name, "tests" | "devtests" | "build" | "__pycache__")
 }
 
 #[cfg_attr(
@@ -182,6 +182,8 @@ mod tests {
             ("core/include/relift/a.h", "#pragma once"),
             ("guests/windows/callbacks.txt", "x"),
             ("core/tests/t.c", "skip"),
+            ("build/host/a.o", "skip"),
+            ("tools/__pycache__/a.pyc", "skip"),
             (".hidden", "skip"),
         ] {
             let f = src.join(p);
@@ -201,6 +203,8 @@ mod tests {
         );
         assert!(dst.join("guests/windows/callbacks.txt").is_file());
         assert!(!dst.join("core/tests").exists());
+        assert!(!dst.join("build").exists());
+        assert!(!dst.join("tools/__pycache__").exists());
         assert!(!dst.join(".hidden").exists());
         // A second unpack keeps the complete folder as it is.
         relift_cache::write_if_changed(&dst.join("core/a.c"), b"changed").unwrap();
