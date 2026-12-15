@@ -251,7 +251,7 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
         _ => return None,
     };
     if body.starts_with("const obj = arg1; const ret = typeof(obj) === 'number' ? obj : undefined; getDataViewMemory0().setFloat64(") && ty.params == [ValType::I32,ValType::ExternRef] {
-        return Some("return rlw_return_number(c, mem);".into());
+        return Some("return rlw_return_number(c, mem, c->fp[1]);".into());
     }
     if body
         == "const v = arg0; const ret = typeof(v) === 'boolean' ? v : undefined; return isLikeNone(ret) ? 0xFFFFFF : ret ? 1 : 0;"
@@ -264,6 +264,13 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
         && ty.results == [ValType::I32]
     {
         return Some("enum rlw_kind kind = rlw_kind(r,c->fp[0]); c->fp[0] = kind == RLW_K_OBJECT || kind == RLW_K_ARRAY || kind == RLW_K_PROMISE || kind == RLW_K_HOST; return RL_OK;".into());
+    }
+    if ty.params == [ValType::I32, ValType::ExternRef] && ty.results.is_empty()
+        && let Some(key) = body.strip_prefix("const ret = arg1.")
+            .and_then(|s| s.strip_suffix("; getDataViewMemory0().setFloat64((arg0 >>> 0) + 8 * 1, isLikeNone(ret) ? 0 : ret, true); getDataViewMemory0().setInt32((arg0 >>> 0) + 4 * 0, !isLikeNone(ret), true);"))
+        && ident(key)
+    {
+        return Some(format!("rlw_val v = rlw_get(r,c->fp[1],\"{key}\"); uint64_t rc = rlw_return_number(c, mem, v); rlw_release(r,v); return rc;"));
     }
     let mut alloc = None;
     let mut enum_result = None;

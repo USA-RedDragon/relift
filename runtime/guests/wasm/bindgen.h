@@ -45,7 +45,7 @@ rlw_val rlw_descriptor(rlw_realm *r, rlw_val obj, rlw_val key);
 rlw_val rlw_property(rlw_realm *r, const uint64_t *a, int set);
 rlw_val rlw_reflect(rlw_realm *r, rlw_val self, rlw_val key);
 uint64_t rlw_return_string(rl_ctx *c, uint8_t *mem, rlw_val v, const char *allocate);
-uint64_t rlw_return_number(rl_ctx *c, uint8_t *mem);
+uint64_t rlw_return_number(rl_ctx *c, uint8_t *mem, rlw_val number);
 uint64_t rlw_result(rl_ctx *c, uint8_t *mem, rlw_val v, char type);
 
 #endif
