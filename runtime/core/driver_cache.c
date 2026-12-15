@@ -6,17 +6,20 @@
 #include "core.h"
 
 #include <relift/settings.h>
+#include <relift/appinfo.h>
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(__linux__) && !defined(__ANDROID__)
+#if defined(__linux__)
+#include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
 #include <link.h>
 #include <sys/stat.h>
-
-static char g_stamp[64];
 
 /** @brief The GPU driver libraries that read the cache variables once, when they load. */
 static const char *const g_default_libs[] = { "libnvidia-glcore", "libnvidia-eglcore", "libGLX_nvidia",
@@ -44,17 +47,6 @@ static const char *driver_mapped(void)
     return found;
 }
 
-void rl_driver_cache_set_stamp(const char *stamp)
-{
-    size_t n = 0;
-    for (; stamp && *stamp && n + 1 < sizeof g_stamp; stamp++) {
-        char c = *stamp;
-        if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-' || c == '_')
-            g_stamp[n++] = c;
-    }
-    g_stamp[n] = 0;
-}
-
 /** @brief mkdir -p. */
 static bool make_dirs(const char *path)
 {
@@ -72,7 +64,153 @@ static bool make_dirs(const char *path)
     return (mkdir(buf, 0755) == 0 || errno == EEXIST);
 }
 
-int rl_driver_cache_apply(const char *base, const char *stamp)
+/** @brief A shared lock for the lifetime of the driver. Never evict another running game's cache. */
+static int g_lease = -1;
+
+static int open_dir(int parent, const char *name)
+{
+    return openat(parent, name, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+}
+
+/* Work relative to open directories. A symlink may be unlinked but is never traversed. Reopen for each pass so
+ * counting and removing do not share a directory offset. Driver layouts are shallow; bound recursion on bad input. */
+static uint64_t walk_cache(int fd, bool remove_files, unsigned depth)
+{
+    if (depth > 16)
+        return 0;
+    int copy = open_dir(fd, ".");
+    DIR *d = copy < 0 ? NULL : fdopendir(copy);
+    if (!d) {
+        if (copy >= 0)
+            close(copy);
+        return 0;
+    }
+    uint64_t bytes = 0;
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        const char *name = e->d_name;
+        struct stat st;
+        if (!strcmp(name, ".") || !strcmp(name, "..") || fstatat(fd, name, &st, AT_SYMLINK_NOFOLLOW))
+            continue;
+        if (S_ISDIR(st.st_mode)) {
+            int sub = open_dir(fd, name);
+            if (sub < 0)
+                continue;
+            bytes += walk_cache(sub, remove_files, depth + 1);
+            close(sub);
+            if (remove_files)
+                unlinkat(fd, name, AT_REMOVEDIR);
+        } else {
+            if (S_ISREG(st.st_mode))
+                bytes += (uint64_t)st.st_size;
+            if (remove_files)
+                unlinkat(fd, name, 0);
+        }
+    }
+    closedir(d);
+    return bytes;
+}
+
+typedef struct cache_game {
+    char name[256];
+    struct timespec used;
+    uint64_t bytes;
+} cache_game;
+
+static int oldest_first(const void *a, const void *b)
+{
+    const cache_game *x = a, *y = b;
+    if (x->used.tv_sec != y->used.tv_sec)
+        return x->used.tv_sec < y->used.tv_sec ? -1 : 1;
+    return (x->used.tv_nsec > y->used.tv_nsec) - (x->used.tv_nsec < y->used.tv_nsec);
+}
+
+/* Reserve a full game's worth for this launch. A driver may ignore its limit (e.g. Mesa's Fossilize backend),
+ * so discard oversized caches at the next launch too. Never edit individual entries in a driver's database. */
+static void trim_games(DIR *root, const char *current)
+{
+    int parent = dirfd(root);
+    cache_game *games = NULL;
+    size_t count = 0;
+    uint64_t total = RL_DRIVER_CACHE_SIZE;
+    struct dirent *e;
+    while ((e = readdir(root))) {
+        const char *name = e->d_name;
+        if (strncmp(name, "game-", 5))
+            continue;
+        int fd = open_dir(parent, name);
+        if (fd < 0)
+            continue;
+        uint64_t bytes = walk_cache(fd, false, 0);
+        if (bytes > RL_DRIVER_CACHE_SIZE && flock(fd, LOCK_EX | LOCK_NB) == 0) {
+            walk_cache(fd, true, 0);
+            if (strcmp(name, current))
+                unlinkat(parent, name, AT_REMOVEDIR);
+        } else if (bytes && strcmp(name, current)) {
+            total += bytes;
+            struct stat st;
+            if (fstat(fd, &st) == 0) {
+                cache_game *more = realloc(games, (count + 1) * sizeof *games);
+                if (more) {
+                    games = more;
+                    games[count] = (cache_game){ .bytes = bytes, .used = st.st_mtim };
+                    snprintf(games[count].name, sizeof games[count].name, "%s", name);
+                    count++;
+                }
+            }
+        }
+        close(fd);
+    }
+    if (count > 1)
+        qsort(games, count, sizeof *games, oldest_first);
+    for (size_t i = 0; i < count && total > RL_DRIVER_CACHE_TOTAL; i++) {
+        int fd = open_dir(parent, games[i].name);
+        if (fd < 0)
+            continue;
+        if (flock(fd, LOCK_EX | LOCK_NB) == 0) {
+            walk_cache(fd, true, 0);
+            if (!unlinkat(parent, games[i].name, AT_REMOVEDIR))
+                total -= games[i].bytes;
+        }
+        close(fd);
+    }
+    free(games);
+}
+
+static bool prepare_game(const char *base, const char *key)
+{
+    if (!make_dirs(base))
+        return false;
+    int parent = open_dir(AT_FDCWD, base);
+    if (parent < 0)
+        return false;
+    DIR *root = fdopendir(parent);
+    if (!root) {
+        close(parent);
+        return false;
+    }
+    /* Serialize the scan and lease acquisition across simultaneous launches. */
+    bool ok = false;
+    if (flock(parent, LOCK_EX) == 0 && (mkdirat(parent, key, 0700) == 0 || errno == EEXIST)) {
+        int fd = open_dir(parent, key);
+        if (fd >= 0) {
+            trim_games(root, key);
+            if (flock(fd, LOCK_SH) == 0) {
+                futimens(fd, NULL);
+                if (g_lease >= 0)
+                    close(g_lease);
+                g_lease = fd;
+                ok = true;
+            } else {
+                close(fd);
+            }
+        }
+    }
+    closedir(root);
+    return ok;
+}
+
+int rl_driver_cache_apply(const char *base, const char *game)
 {
     if (!base || !*base)
         return 0;
@@ -83,67 +221,82 @@ int rl_driver_cache_apply(const char *base, const char *stamp)
                mapped);
         return -1;
     }
+    if (!game || !*game)
+        game = "shared";
+    char key[256];
+    /* Keep ordinary ids readable. A display title can contain separators or exceed NAME_MAX. */
+    if (game[strspn(game, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")] ||
+        snprintf(key, sizeof key, "game-%s", game) >= (int)sizeof key) {
+        uint64_t hash = UINT64_C(0xcbf29ce484222325);
+        for (const unsigned char *p = (const unsigned char *)game; *p; p++)
+            hash = (hash ^ *p) * UINT64_C(0x100000001b3);
+        snprintf(key, sizeof key, "game-.%016llx", (unsigned long long)hash);
+    }
     int set = 0;
-    char dir[1024];
-    const char *have_path = getenv("__GL_SHADER_DISK_CACHE_PATH");
-    if (have_path && *have_path) {
-        rl_log(RL_LOG_INFO, "driver-cache", "driver shader cache: set by the user (%s)", have_path);
-    } else {
-        snprintf(dir, sizeof dir, "%s/nvidia-%s", base, stamp && *stamp ? stamp : "shared");
-        if (!make_dirs(dir)) {
-            rl_log(RL_LOG_WARN, "driver-cache", "driver shader cache: cannot make %s; the driver keeps its own", dir);
+    bool mesa = !getenv("MESA_SHADER_CACHE_DIR");
+#ifdef __ANDROID__
+    bool nvidia = false;
+#else
+    bool nvidia = !getenv("__GL_SHADER_DISK_CACHE_PATH");
+#endif
+    if (mesa || nvidia) {
+        char dir[1024];
+        if (snprintf(dir, sizeof dir, "%s/%s", base, key) >= (int)sizeof dir || !prepare_game(base, key)) {
+            rl_log(RL_LOG_WARN, "driver-cache", "driver shader cache: cannot make a folder under %s", base);
             return 0;
         }
-        setenv("__GL_SHADER_DISK_CACHE_PATH", dir, 1);
-        set++;
-        rl_log(RL_LOG_INFO, "driver-cache",
-               "driver shader cache: %s (NVIDIA, size limit %llu GiB, cleanup off)", dir,
-               (unsigned long long)(RL_DRIVER_CACHE_SIZE >> 30));
+        if (mesa && !setenv("MESA_SHADER_CACHE_DIR", dir, 0))
+            set++;
+        if (nvidia && !setenv("__GL_SHADER_DISK_CACHE_PATH", dir, 0))
+            set++;
+        rl_log(RL_LOG_INFO, "driver-cache", "driver shader cache: %s (%s%s)", dir, nvidia ? "NVIDIA " : "",
+               mesa ? "Mesa" : "");
     }
-    const char *have_size = getenv("__GL_SHADER_DISK_CACHE_SIZE");
-    if (!have_size) {
-        char size[32];
-        snprintf(size, sizeof size, "%llu", (unsigned long long)RL_DRIVER_CACHE_SIZE);
-        setenv("__GL_SHADER_DISK_CACHE_SIZE", size, 1);
+    if (!getenv("MESA_SHADER_CACHE_MAX_SIZE") && !setenv("MESA_SHADER_CACHE_MAX_SIZE", "8G", 0))
         set++;
-    }
-    if (!getenv("__GL_SHADER_DISK_CACHE_SKIP_CLEANUP")) {
-        setenv("__GL_SHADER_DISK_CACHE_SKIP_CLEANUP", "1", 1);
+#ifndef __ANDROID__
+    char size[32];
+    snprintf(size, sizeof size, "%llu", RL_DRIVER_CACHE_SIZE);
+    if (!getenv("__GL_SHADER_DISK_CACHE_SIZE") && !setenv("__GL_SHADER_DISK_CACHE_SIZE", size, 0))
         set++;
-    }
+    if (!getenv("__GL_SHADER_DISK_CACHE_APP_NAME") && !setenv("__GL_SHADER_DISK_CACHE_APP_NAME", key, 0))
+        set++;
+#endif
     return set;
 }
 
 /** @brief Set once rl_driver_cache_setup has run (rl_driver_cache_rearm clears it for a test). */
 static int g_done;
 
-void rl_driver_cache_rearm(void) { __atomic_store_n(&g_done, 0, __ATOMIC_RELEASE); }
+void rl_driver_cache_rearm(void)
+{
+    if (g_lease >= 0)
+        close(g_lease);
+    g_lease = -1;
+    __atomic_store_n(&g_done, 0, __ATOMIC_RELEASE);
+}
 
 void rl_driver_cache_setup(void)
 {
     if (__atomic_exchange_n(&g_done, 1, __ATOMIC_ACQ_REL))
         return;
     char base[1024];
-    /* A game may not name itself to the settings: the user folder is then relift's own, as the reports and captures
-     * use. */
-    const char *app = rl_settings_app();
-    if (!rl_settings_user_dir(base, sizeof base, app && *app ? app : "relift")) {
-        rl_log(RL_LOG_WARN, "core", "driver shader cache: no user folder (HOME unset?); the driver's default cache is used");
+    if (!rl_settings_user_dir(base, sizeof base - sizeof "/driver-cache", "relift"))
         return;
-    }
-    size_t l = strlen(base);
-    snprintf(base + l, sizeof base - l, "/driver-cache");
-    rl_driver_cache_apply(base, g_stamp);
+    strcat(base, "/driver-cache");
+    const char *game = rl_driver_cache_game();
+    if (!game)
+        game = rl_app_title(NULL, 0);
+    rl_driver_cache_apply(base, game ? game : rl_settings_app());
 }
 #else
-void rl_driver_cache_set_stamp(const char *stamp) { (void)stamp; }
 
 void rl_driver_cache_set_driver_libs(const char *const *names) { (void)names; }
 
-int rl_driver_cache_apply(const char *base, const char *stamp)
+int rl_driver_cache_apply(const char *base, const char *game)
 {
     (void)base;
-    (void)stamp;
+    (void)game;
     return 0;
 }
 

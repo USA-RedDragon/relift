@@ -11,6 +11,7 @@
 #include <relift/ports.h>
 
 #include "core.h"
+#include "driver_cache.h"
 
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
@@ -1181,6 +1182,7 @@ static char *g_app;
 static char *g_file;
 /** @brief The game's id for its own settings file (rl_settings_set_game), or NULL. */
 static char *g_game;
+static bool g_game_from_argv;
 /** @brief While a file loads into the all-games layer: rl_settings_set writes allval. Lock not held; set only by
  * rl_settings_args on its own thread before the run starts. */
 static bool g_into_all;
@@ -2288,12 +2290,15 @@ void rl_settings_set_game(const char *id)
     pthread_mutex_lock(&g_lock);
     free(g_game);
     g_game = NULL;
+    g_game_from_argv = false;
     if (id && *id && !strpbrk(id, "/\\") && strcmp(id, ".") && strcmp(id, ".."))
         g_game = dup_str(id);
     pthread_mutex_unlock(&g_lock);
 }
 
 const char *rl_settings_game(void) { return g_game; }
+
+const char *rl_driver_cache_game(void) { return g_game_from_argv ? NULL : g_game; }
 
 bool rl_settings_make_game_id(char *out, size_t size, const char *prefix, const uint8_t *code, size_t len)
 {
@@ -2537,6 +2542,7 @@ int rl_settings_args(int argc, char *const *argv)
         if (dot && dot != id)
             *dot = 0;
         rl_settings_set_game(id);
+        g_game_from_argv = true;
         rl_log(RL_LOG_INFO, "settings", "the game names no id: its settings are kept as %s", g_game ? g_game : "?");
     }
     for (int i = 1; i < argc; i++) {
