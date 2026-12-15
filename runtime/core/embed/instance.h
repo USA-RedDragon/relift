@@ -43,6 +43,12 @@ typedef struct {
     uint64_t heap_lo, heap_top, heap_hi, bins[32];
     struct embed_vk *vk;
 #ifdef EMBED_WIN64
+    int drive_c; /* descriptor + 1; zero means no drive mapped */
+    struct win_file {
+        int fd;
+        void *search;
+        char pattern[256];
+    } files[64];
     struct win_heap {
         int live;
         uint64_t maximum, used;
@@ -57,7 +63,7 @@ typedef struct {
         void *owner;
         uint64_t pc, arg, result;
         uint32_t id;
-        int run, status;
+        int run, status, closed;
     } workers[MAX_THREADS];
     unsigned nworkers;
     void *loading;

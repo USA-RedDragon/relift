@@ -436,6 +436,9 @@ static const uint8_t image_id[] = {{"#
             "    if (!cfg->vk_get_instance_proc_addr || !cfg->vk_get_device_proc_addr) return {u}_IMPORT;"
         )?;
     }
+    if win {
+        h.push_str("    const char *drive_c; /* optional read-only C: root, opened at instance creation */\n");
+    }
     let mut peers = String::new();
     let mut declarations = String::new();
     if let super::Input::Pe(images) = input {

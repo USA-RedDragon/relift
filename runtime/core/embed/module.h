@@ -66,7 +66,12 @@ PUBLIC int OPEN(const CONFIG *cfg, INSTANCE **out)
 #else
     const unsigned version = 1;
 #endif
-    if (!out || !cfg || cfg->size < sizeof(CONFIG) || cfg->version != version)
+#ifdef EMBED_WIN64
+    const size_t required = offsetof(CONFIG, drive_c);
+#else
+    const size_t required = sizeof(CONFIG);
+#endif
+    if (!out || !cfg || cfg->size < required || cfg->version != version)
         return ARGUMENT;
     *out = NULL;
     embed_host host = save_host();
@@ -80,6 +85,10 @@ PUBLIC int OPEN(const CONFIG *cfg, INSTANCE **out)
         a->image.heap_hi = a->image.heap_lo + EMBED_HEAP;
         a->image.callbacks = a->callbacks;
         a->image.user = cfg->user;
+#ifdef EMBED_WIN64
+        if (cfg->size >= sizeof(CONFIG) && cfg->drive_c)
+            rc = win_files_open(&a->image, cfg->drive_c);
+#endif
 #ifdef EMBED_SYSV
         a->image.fault = cfg->fault;
         rc = sysv_environment(&a->image, cfg->environment);
@@ -88,7 +97,8 @@ PUBLIC int OPEN(const CONFIG *cfg, INSTANCE **out)
         EMBED_REDIRECTS(&a->image);
 #endif
 #ifdef EMBED_VULKAN
-        rc = vk_open(&a->image, cfg->vk_get_instance_proc_addr, cfg->vk_get_device_proc_addr);
+        if (!rc)
+            rc = vk_open(&a->image, cfg->vk_get_instance_proc_addr, cfg->vk_get_device_proc_addr);
 #endif
         for (size_t i = 0; !rc && i < GATES; ++i)
             a->image.table[(GATE_BASE >> CODE_SHIFT) + ((4 * i) >> CODE_SHIFT)] = gate;
