@@ -77,13 +77,19 @@ fn short(title: &str) -> String {
 }
 
 impl SourceView {
-    pub(super) fn library_project(path: PathBuf, relift: Option<PathBuf>) -> Self {
+    pub(super) fn library_project(
+        project: crate::addons::Project,
+        relift: Option<PathBuf>,
+    ) -> Self {
         let mut view = Self {
             relift,
             ..Default::default()
         };
-        view.select(path.clone());
-        view.open_library(&path);
+        view.select(project.path.clone());
+        match review::Review::library(project) {
+            Ok(review) => view.review = Some(review),
+            Err(e) => view.error = Some(e.to_string()),
+        }
         view
     }
     fn open_library(&mut self, path: &std::path::Path) {
@@ -449,10 +455,7 @@ impl SourceView {
                         });
                 });
                 if build.rebuild {
-                    let path = review.request.project.clone();
                     self.build = None;
-                    self.review = None;
-                    self.open_library(&path);
                 }
                 return;
             }
@@ -1269,7 +1272,8 @@ mod tests {
             b"[library]\nnamespace='adder'\nguest='linux'\nroot='libadder.so'\nabi='abi.toml'\n",
         )
         .unwrap();
-        let view = SourceView::library_project(dir.path().to_path_buf(), None);
+        let view =
+            SourceView::library_project(crate::addons::Project::open(dir.path()).unwrap(), None);
         let request = &view.review.expect("library review").request;
         assert!(request.library.is_some());
         assert_eq!(request.commands, vec![vec!["build"]]);

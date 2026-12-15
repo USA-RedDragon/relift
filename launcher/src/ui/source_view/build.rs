@@ -295,12 +295,11 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
         ui.label(
             RichText::new(format!(
                 "Active mods: {}",
-                if project.mods.is_empty() {
+                if project.active_mods().next().is_none() {
                     "None".into()
                 } else {
                     project
-                        .mods
-                        .iter()
+                        .active_mods()
                         .filter_map(|m| m.file_name())
                         .map(|m| m.to_string_lossy())
                         .collect::<Vec<_>>()
