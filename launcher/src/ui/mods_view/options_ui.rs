@@ -415,7 +415,7 @@ pub(in crate::ui) mod tests {
     fn values_read_as_the_player_words() {
         let m = parse(DOC.as_bytes()).unwrap();
         assert_eq!(label(&m[0].options[0], &Value::from("1")), "1 · 1024 px");
-        assert_eq!(label(&m[0].options[1], &Value::from(1.5)), "1.5x");
+        assert_eq!(label(&m[0].options[1], &Value::from(1.5)), "1.5×");
     }
 
     #[test]

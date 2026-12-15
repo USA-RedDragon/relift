@@ -257,7 +257,8 @@ impl Values {
     }
 }
 
-/// Show a number as its setting's `number_format` says: digits then a unit (`0.0x` gives `1.5x`).
+/// Show a number as its setting's `number_format` says: up to that many decimals without trailing zeros,
+/// then the unit, `x` drawn as `×` (`0.0x` gives `1.5×` and `1×`).
 pub(crate) fn show(format: &str, v: f64) -> String {
     let decimals = format.split_once('.').map_or(0, |(_, r)| {
         r.chars().take_while(char::is_ascii_digit).count()
@@ -266,7 +267,12 @@ pub(crate) fn show(format: &str, v: f64) -> String {
         .chars()
         .skip_while(|c| c.is_ascii_digit() || *c == '.')
         .collect();
-    format!("{v:.decimals$}{unit}")
+    let mut digits = format!("{v:.decimals$}");
+    if digits.contains('.') {
+        digits = digits.trim_end_matches('0').trim_end_matches('.').to_owned();
+    }
+    let unit = if unit == "x" { "×" } else { &unit };
+    format!("{digits}{unit}")
 }
 
 /// The arguments the player's option values add to launching the build at `exe`; none for a build outside a
@@ -329,8 +335,11 @@ mod tests {
 
     #[test]
     fn numbers_read_as_their_format_says() {
-        assert_eq!(show("0.0x", 1.5), "1.5x");
-        assert_eq!(show("0.00", 2.0), "2.00");
+        assert_eq!(show("0.0x", 1.5), "1.5×");
+        assert_eq!(show("0.0x", 1.0), "1×");
+        assert_eq!(show("0.0x", 2.0), "2×");
+        assert_eq!(show("0.00", 2.0), "2");
+        assert_eq!(show("0.00", 2.25), "2.25");
         assert_eq!(show("", 3.0), "3");
         assert_eq!(show("0 px", 1024.0), "1024 px");
     }
