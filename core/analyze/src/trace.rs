@@ -103,8 +103,19 @@ impl GuestMemory for Watch<'_> {
     }
 }
 
-/// Runs the guest from `entry` with `state`, `mem`, `intrinsics` and
-/// `devices`, lifting with `fe`, until `stop` says an instruction made the
+/// Mutable execution state shared by the boot tracer and guest trap handler.
+pub struct BootMachine<'a> {
+    /// Guest registers.
+    pub state: &'a mut State,
+    /// Memory during startup.
+    pub mem: &'a mut dyn GuestMemory,
+    /// Guest-specific instruction semantics.
+    pub intrinsics: &'a mut dyn Intrinsics,
+    /// Guest I/O.
+    pub devices: &'a mut dyn Devices,
+}
+
+/// Runs `machine` from `entry`, lifting with `fe`, until `stop` signals the
 /// stop event (`stop(pc, block, state after)`), or for at most `bound`
 /// instructions; gives the bytes written to the `watch` ranges
 /// (`[lo, hi)`), read back at the stop.
@@ -116,26 +127,12 @@ impl GuestMemory for Watch<'_> {
 pub fn boot_trace(
     fe: &dyn Frontend,
     entry: u64,
-    state: &mut State,
-    mem: &mut dyn GuestMemory,
-    intrinsics: &mut dyn Intrinsics,
-    devices: &mut dyn Devices,
+    machine: BootMachine<'_>,
     watch: &[(u64, u64)],
     stop: &mut dyn FnMut(u64, &Block, &State) -> bool,
     bound: u64,
 ) -> Result<Trace, TraceError> {
-    boot_trace_with_traps(
-        fe,
-        entry,
-        state,
-        mem,
-        intrinsics,
-        devices,
-        watch,
-        stop,
-        bound,
-        &mut |_, _, _| None,
-    )
+    boot_trace_with_traps(fe, entry, machine, watch, stop, bound, &mut |_, _, _| None)
 }
 
 /// Like [`boot_trace`], but permits the guest to deliver a trap by updating
@@ -146,15 +143,18 @@ pub fn boot_trace(
 pub fn boot_trace_with_traps(
     fe: &dyn Frontend,
     entry: u64,
-    state: &mut State,
-    mem: &mut dyn GuestMemory,
-    intrinsics: &mut dyn Intrinsics,
-    devices: &mut dyn Devices,
+    machine: BootMachine<'_>,
     watch: &[(u64, u64)],
     stop: &mut dyn FnMut(u64, &Block, &State) -> bool,
     bound: u64,
     deliver: &mut dyn FnMut(u64, u32, &mut State) -> Option<u64>,
 ) -> Result<Trace, TraceError> {
+    let BootMachine {
+        state,
+        mem,
+        intrinsics,
+        devices,
+    } = machine;
     let granule = fe.granule().max(1) as usize;
     let mut cache: HashMap<(u64, Vec<u8>), Block> = HashMap::new();
     let mut written = std::collections::BTreeSet::new();
@@ -262,10 +262,12 @@ mod tests {
         boot_trace(
             &Toy,
             0,
-            &mut st,
-            &mut mem,
-            &mut NoIntrinsics,
-            &mut NoDevices,
+            BootMachine {
+                state: &mut st,
+                mem: &mut mem,
+                intrinsics: &mut NoIntrinsics,
+                devices: &mut NoDevices,
+            },
             watch,
             &mut |_, b, _| matches!(b.exit.flow, Flow::Trap(7)),
             bound,
