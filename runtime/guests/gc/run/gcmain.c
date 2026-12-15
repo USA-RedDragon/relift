@@ -136,13 +136,15 @@ static void to_file(void *user, uint8_t b) { fputc(b, (FILE *)user); }
 
 int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
 {
-    const char *uart = NULL;
+    const char *uart = NULL, *disc = NULL;
     /* RELIFT_GC_DUMP_RAW=1 captures pre-conversion EFB copies instead of the VI-selected XFB. */
     const char *capture = getenv("RELIFT_GC_DUMP_RAW");
     bool raw = capture && !strcmp(capture, "1");
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--uart") && i + 1 < argc)
             uart = argv[++i];
+        else if (!strcmp(argv[i], "--disc") && i + 1 < argc)
+            disc = argv[++i];
         else if (!strcmp(argv[i], "--raw-efb"))
             raw = true;
         else {
@@ -215,6 +217,17 @@ int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
     }
     rl_gc_run_clock(k);
     rl_sched_run(k);
+    if (disc) {
+        /* code_init captured the lifted image's hashes. Discard that image:
+         * only the bytes supplied by BS2 and its disc reads may run. */
+        rl_gc_code_invalidate(RL_GC_MEM1_CACHED, RL_GC_MEM1_SIZE);
+        if (!rl_gc_mount_disc(m, disc) || !rl_gc_bs2(m, c, vm.base, &entry)) {
+            fprintf(stderr, "relift-gc: disc boot failed: %s\n", disc);
+            rl_sched_destroy(s);
+            rl_gc_destroy(m);
+            return 1;
+        }
+    }
     int r = rl_call_guest(c, vm.base, entry);
     if (getenv("RELIFT_GC_STATS")) {
         const rl_gc_run_stats *g = rl_gc_run_get_stats();
