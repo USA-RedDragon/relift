@@ -13333,7 +13333,7 @@ static void getter_count(const char *name)
 }
 
 /**
- * @brief RELIFT_NVN_GETTER_MEMO=1: a state getter's answer kept by its inputs. The driver's getter reads only the copy
+ * @brief On unless RELIFT_NVN_GETTER_MEMO=0 (kept as an A/B switch): a state getter's answer kept by its inputs. The driver's getter reads only the copy
  * of the state object's bytes the layer puts on the stack and its arguments, so the same name, bytes and arguments
  * give the same results: one compare instead of a guest call.
  */
@@ -13350,8 +13350,10 @@ static bool getter_memo_on(void)
 {
     static int on = -1;
     static int8_t is_ab = -1;
-    return nvn_flag("RELIFT_NVN_GETTER_MEMO", &on, &is_ab);
+    return nvn_flag_on("RELIFT_NVN_GETTER_MEMO", &on, &is_ab);
 }
+
+int nvn_vk_getter_memo_enabled(void) { return getter_memo_on(); }
 
 #define GETTER_MEMO_SLOTS 512u
 

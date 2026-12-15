@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 static int rm_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
@@ -346,6 +347,26 @@ TEST(nvn_a_native_table_made_for_another_device_is_refused_at_load)
     unsetenv("RELIFT_NVN_TABLES");
     unsetenv("RELIFT_NVN_SHADERS");
     nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
+}
+
+/** @brief The getter memo (same getter, state bytes and arguments give the same answer) is on unless RELIFT_NVN_GETTER_MEMO=0. */
+TEST(nvn_the_getter_memo_is_on_by_default_and_off_only_when_asked)
+{
+    const char *cases[3] = { NULL, "0", "1" };
+    const int want[3] = { 1, 0, 1 };
+    for (int i = 0; i < 3; i++) {
+        pid_t pid = fork();
+        if (pid == 0) {
+            if (cases[i])
+                setenv("RELIFT_NVN_GETTER_MEMO", cases[i], 1);
+            else
+                unsetenv("RELIFT_NVN_GETTER_MEMO");
+            _exit(nvn_vk_getter_memo_enabled() == want[i] ? 0 : 1);
+        }
+        int st = 0;
+        CHECK(waitpid(pid, &st, 0) == pid);
+        CHECK(WIFEXITED(st) && WEXITSTATUS(st) == 0);
+    }
 }
 
 TEST(nvn_tables_without_a_stamp_are_refused_when_the_build_expects_one)

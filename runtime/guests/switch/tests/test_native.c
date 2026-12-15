@@ -601,6 +601,17 @@ TEST(native_rtld_export_calls_host_override)
     CHECK(strstr(out, "PASS native export") != NULL);
 }
 
+TEST(native_entries_are_counted_per_target_and_caller)
+{
+    rl_arm64_native_note_entry(0x5000, 0x10);
+    rl_arm64_native_note_entry(0x5000, 0x10);
+    rl_arm64_native_note_entry(0x5000, 0x20);
+    rl_arm64_native_note_entry(0x6000, 0x10);
+    CHECK_EQ(rl_arm64_native_entry_hits(0x5000), 3);
+    CHECK_EQ(rl_arm64_native_entry_hits(0x6000), 1);
+    CHECK_EQ(rl_arm64_native_entry_hits(0x7000), 0);
+}
+
 static int known_dead(const void *v) { return v == (const void *)0x2000; }
 
 TEST(native_tls_slot_is_claimed_only_when_free_ours_or_left_by_a_dead_native_thread)

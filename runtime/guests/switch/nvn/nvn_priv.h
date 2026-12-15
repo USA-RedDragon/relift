@@ -802,6 +802,8 @@ uint32_t nvn_tex_reg_serial(uint32_t id);
 int nvn_flag(const char *name, int *cache, int8_t *is_ab);
 /** @brief nvn_flag for what is on unless the variable is 0 (a measurement of the path without it). */
 int nvn_flag_on(const char *name, int *cache, int8_t *is_ab);
+/** @brief Whether nvn_vk_getter keeps answers by their inputs (on unless RELIFT_NVN_GETTER_MEMO=0). */
+int nvn_vk_getter_memo_enabled(void);
 /**
  * @brief The replay pump's store-only gate (RELIFT_NVN_STORE_FAST, nvn_vk.c sched_exec_body). A command whose handler
  * only stores state (bool op_store_only) takes the fast path (NVN_GATE_FAST): no present yield, no chunk check, no
