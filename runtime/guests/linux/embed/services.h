@@ -2,6 +2,40 @@
 #include "bytes.h"
 #include "thread.h"
 #include "locale.h"
+#include <stdio.h>
+
+static void sysv_fflush(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t token = c->r[7];
+    if (token && token != 0x801 && token != 0x802) {
+        embed_fault(c, IMPORT);
+        return;
+    }
+    int a = token == 0x802 ? 0 : fflush(stdout);
+    int b = token == 0x801 ? 0 : fflush(stderr);
+    c->r[0] = (uint32_t)(a ? a : b);
+}
+
+static void sysv_syscall(rl_ctx *c, uint8_t *mem)
+{
+    /* x86-64 SYS_clock_gettime; do not forward arbitrary guest system calls. */
+    if (c->r[7] != 228 || c->r[6] > 1) {
+        embed_fault(c, IMPORT);
+        return;
+    }
+    uint64_t p = c->r[2];
+    if (!embed_access(c, p, 16, 1, 1))
+        return;
+    struct timespec t;
+    if (clock_gettime(c->r[6] ? CLOCK_MONOTONIC : CLOCK_REALTIME, &t)) {
+        rl_st32(mem, c->thread->tp + SPACE - 4, errno);
+        c->r[0] = UINT64_MAX;
+        return;
+    }
+    rl_st64(mem, p, t.tv_sec);
+    rl_st64(mem, p + 8, t.tv_nsec);
+    c->r[0] = 0;
+}
 
 static void sysv_malloc(rl_ctx *c, uint8_t *mem)
 {
