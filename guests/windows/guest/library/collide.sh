@@ -16,6 +16,7 @@ link "$imm"
 llvm-objdump -d collide.dll | grep -q "$(printf '%x' $((imm)))" || { echo "immediate $imm not in code"; exit 1; }
 "$RELIFT" import --as library --abi "$src/collide.toml" collide.dll
 "$RELIFT" build
+grep -q '"unlifted"' build/library/collide/abi.json
 cd build/library/collide
 cat > host.c <<EOF
 #include "collide.h"
@@ -28,6 +29,7 @@ int main(void)
     assert(!collide_open(&cfg, &a));
     uint64_t r, y = 5 * 0x12345678caull + 0x1122334455667788ull;
     assert(!collide_call_mixed(a, 5, &r) && r == (y ^ $imm ^ (y >> 7)) + 3);
+    assert(!collide_call_table_rva(a, &r) && r);
     assert(!collide_close(a));
     puts("collide: an immediate naming an instruction's middle is no entry");
 }

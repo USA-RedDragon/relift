@@ -218,6 +218,7 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push((i, f))
     };
+    let mut unlifted: Vec<String> = Vec::new();
     match placed {
         Input::Elf(placed) => {
             let fe = lift::frontend(relift_linux::cpu::GuestCpu::CortexA57);
@@ -246,12 +247,12 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
         }
         Input::Pe(img) => {
             let result = relift_windows::lift::lift_module(&img, 0, image, &sink);
-            if let Some(bad) = result.unlifted.first() {
-                return Err(format!(
-                    "unsupported instruction at {:#x}: {:?}",
-                    bad.at, bad.failure
-                )
-                .into());
+            for bad in &result.unlifted {
+                eprintln!(
+                    "relift build: not lifted at {:#x} (a call there fails with GUEST): {}",
+                    bad.at, bad.failure.message
+                );
+                unlifted.push(format!("{:#x}", bad.at));
             }
         }
     }
@@ -356,7 +357,7 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
     }
     put(dir.join(format!("{ns}.h")), header)?;
     let report = serde_json::json!({"abi":api,"abi_sha256":hash,"guest":project.guest,"inventory":plan.exports,"host":std::env::consts::ARCH,
-        "products":{"static":want("static"),"shared":want("shared")},"relocations":if win {vec!["DIR64"]} else {vec!["RELATIVE","JUMP_SLOT","GLOB_DAT","TLS_TPREL64"]},"tls":if win {"static TLS and callbacks, 32 KiB per thread"} else {"initial-exec, 64 KiB"},"host_services":plan.provided,
+        "products":{"static":want("static"),"shared":want("shared")},"relocations":if win {vec!["DIR64"]} else {vec!["RELATIVE","JUMP_SLOT","GLOB_DAT","TLS_TPREL64"]},"tls":if win {"static TLS and callbacks, 32 KiB per thread"} else {"initial-exec, 64 KiB"},"host_services":plan.provided,"unlifted":unlifted,
         "memory":"checked; inout_bytes borrowed, max 65536", "concurrency":"one outer call, 16 synchronous levels, 16 attached threads", "static_link":["-lm","-pthread"]});
     put(dir.join("abi.json"), serde_json::to_vec_pretty(&report)?)?;
     println!("library: {}", dir.display());
