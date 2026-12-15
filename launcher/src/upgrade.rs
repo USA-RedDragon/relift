@@ -29,6 +29,8 @@ pub(crate) enum Phase {
 #[derive(Default, serde::Deserialize, serde::Serialize)]
 struct Choices {
     manual: bool,
+    #[serde(default)]
+    components: std::collections::BTreeMap<String, String>,
     skipped: Option<String>,
     later: Option<Offer>,
 }
@@ -92,6 +94,20 @@ impl Updates {
         self.persist()?;
         self.auto = yes;
         Ok(())
+    }
+    pub fn hidden(&self, id: &str, version: &str) -> bool {
+        self.choices
+            .components
+            .get(id)
+            .is_some_and(|v| v == version)
+    }
+    pub fn hide_component(&mut self, id: &str, version: Option<&str>) -> io::Result<()> {
+        if let Some(v) = version {
+            self.choices.components.insert(id.into(), v.into());
+        } else {
+            self.choices.components.remove(id);
+        }
+        self.persist()
     }
     pub fn local(&self) -> bool {
         self.source != releases::API
@@ -282,6 +298,18 @@ impl Updates {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn skip_component_is_scoped_to_the_exact_id_and_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut u = Updates::new(dir.path().into(), None);
+        u.hide_component("cli", Some("1.1.0")).unwrap();
+        let mut u = Updates::new(dir.path().into(), None);
+        assert!(u.hidden("cli", "1.1.0"));
+        assert!(!u.hidden("cli", "1.2.0"));
+        assert!(!u.hidden("gb", "1.1.0"));
+        u.hide_component("cli", None).unwrap();
+        assert!(!u.hidden("cli", "1.1.0"));
+    }
     #[test]
     fn consent_on_next_start_is_consumed_once_and_never_downgrades() {
         let temp = tempfile::tempdir().unwrap();

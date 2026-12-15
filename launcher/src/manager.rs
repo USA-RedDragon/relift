@@ -188,7 +188,31 @@ impl Manager {
         self.queue_all(plan.fetch)
     }
 
-    fn queue_all(&mut self, files: Vec<Component>) -> usize {
+    /// Each installed component has its own release stream. Never offer a
+    /// new host, a downgrade or a change to a game's pinned version here.
+    pub(crate) fn upgrades(&self) -> Vec<(String, Component)> {
+        let mut matches = Vec::new();
+        if let Ok(catalog) = self.catalog() {
+            for c in &catalog.components {
+                let Some(v) = components::version_key(&c.version) else {
+                    continue;
+                };
+                let Some(old) = self.installed.versions(&c.id()).first().copied() else {
+                    continue;
+                };
+                if v.pre.is_empty()
+                    && components::version_key(&old.version)
+                        .is_some_and(|o| v.cmp_precedence(&o).is_gt())
+                {
+                    matches.push((old.version.clone(), c.clone()));
+                }
+            }
+        }
+        matches.sort_by_key(|(_, c)| (c.kind, c.id()));
+        matches
+    }
+
+    pub(crate) fn queue_all(&mut self, files: Vec<Component>) -> usize {
         let Some(root) = self.root.clone() else {
             return 0;
         };
@@ -417,6 +441,37 @@ pub(crate) mod tests {
         panic!("downloads did not finish");
     }
 
+    #[test]
+    fn updates_only_offer_installed_components_and_keep_the_old_pin() {
+        let (source, index) = release("component-update");
+        let root = tempfile::tempdir().unwrap();
+        let mut m = Manager::new(
+            Some(root.path().into()),
+            Some(&index),
+            Arc::new(crate::FileTransport),
+        );
+        m.set_host("linux-x64");
+        assert!(m.upgrades().is_empty());
+        assert_eq!(m.download_cli_only(), 1);
+        settle(&mut m);
+        let id = "relift-cli-linux-x64";
+        m.pin("first", id, Some("1.0.0"));
+        assert!(m.upgrades().is_empty());
+        for c in &mut m.catalog.as_mut().unwrap().components {
+            c.version = "1.0.1".into();
+        }
+        let choices = m.upgrades();
+        assert_eq!(choices.len(), 1);
+        let (prior, c) = &choices[0];
+        assert_eq!(prior, "1.0.0");
+        assert_eq!(c.id(), id);
+        assert_eq!(m.queue_all(vec![c.clone()]), 1);
+        settle(&mut m);
+        assert!(m.upgrades().is_empty());
+        assert_eq!(m.installed().versions(id).len(), 2);
+        assert_eq!(m.pins().resolve("first", id, m.installed()), Some("1.0.0"));
+        std::fs::remove_dir_all(source).unwrap();
+    }
     #[test]
     fn without_an_index_there_is_nothing_to_choose_and_nothing_is_fetched() {
         let mut m = Manager::new(Some(dir("none")), None, Arc::new(FileTransport));

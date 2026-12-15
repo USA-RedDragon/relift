@@ -133,7 +133,7 @@ pub(super) fn transfer_label(views: &[View]) -> Option<&'static str> {
     }
 }
 
-fn bar(ui: &mut egui::Ui, width: f32, height: f32, fraction: Option<f32>) {
+pub(super) fn bar(ui: &mut egui::Ui, width: f32, height: f32, fraction: Option<f32>) {
     let (rail, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     ui.painter().rect_filled(rail, height / 2., tone_soft());
     if let Some(f) = fraction {
@@ -382,7 +382,7 @@ fn file_row(
     }
 }
 
-fn check_box(ui: &mut egui::Ui, on: &mut bool, label: &str, width: f32) {
+pub(super) fn check_box(ui: &mut egui::Ui, on: &mut bool, label: &str, width: f32) {
     let (rect, response) = ui.allocate_exact_size(vec2(width, 42.), Sense::click());
     response.register(Role::Toggle);
     if response.clicked() {
