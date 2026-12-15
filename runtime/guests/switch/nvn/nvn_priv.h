@@ -1455,6 +1455,8 @@ void nvn_pool_use_report(double frames);
 size_t nvn_pool_name(uint64_t gpu, char *out, size_t n);
 /** @brief Frees a mirror made by nvn_mirror_make (waits for the device). */
 void nvn_mirror_free(nvn_import *im);
+/** @brief Removes a kept mirror now but retires its device objects after the next batch finishes. */
+void nvn_mirror_free_late(nvn_import *im);
 /** @brief Sets RELIFT_NVN_MIRROR_KEEP as if read from the environment (-1: read it again), for tests. */
 void nvn_mirror_keep_force(int on);
 /** @brief Test hook: forces the kept-import bound to bytes; -1 goes back to RELIFT_NVN_KEPT_MAX or the default. */

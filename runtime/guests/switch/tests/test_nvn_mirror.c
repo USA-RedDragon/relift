@@ -5365,6 +5365,39 @@ static void marks_done(void)
     rl_settings_set("nvn.memory", "auto");
 }
 
+/** A discarded kept mirror leaves the lookup table immediately, but an upload to it in the open batch still runs. */
+TEST(nvn_a_kept_mirror_discarded_under_a_recorded_upload_goes_after_the_batch)
+{
+    if (!have_device()) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE"));
+        return;
+    }
+    rl_ctx *c;
+    uint8_t *m;
+    uint64_t at, gpu;
+    replay r;
+    CHECK(marks_pool(&c, &m, &at, &gpu, &r, 0x200));
+    uint64_t pool = t_heap(c, 0x400000) + 0x200;
+    c->x[0] = pool;
+    nvnh_nvnMemoryPoolFinalize(c, m);
+    CHECK(nvn_mirror_guest(at, 4));
+    CHECK(nvn_mirror_sync(&r, false));
+    CHECK(nvn_vk_recording());
+    uint32_t waiting = nvn_vk_late_count();
+    uint64_t freed = nvn_vk_late_freed();
+    CHECK_EQ(rl_vm_set(&hos.vm, at, 32 * hos.vm.host_page, RL_VM_RW, rl_vm_query(&hos.vm, at).tag, RL_VM_DISCARD), 0);
+    CHECK(!nvn_mirror_guest(at, 4));
+    CHECK(!nvn_gpu_mapped(gpu, 4));
+    CHECK_EQ(nvn_vk_late_count(), waiting + 1);
+    CHECK_EQ(nvn_vk_late_freed(), freed);
+    CHECK(nvn_vk_flush(&r));
+    CHECK(nvn_vk_settle());
+    nvn_vk_late_drain();
+    CHECK_EQ(nvn_vk_late_count(), waiting);
+    CHECK_EQ(nvn_vk_late_freed(), freed + 1);
+    marks_done();
+}
+
 /**
  * A mirror tracked by write marks: a CPU write after a sync arms nothing and faults nothing, and reaches the device at
  * the next take (a queue submit) before the dispatch recorded after it reads it; a write of the layer's own
