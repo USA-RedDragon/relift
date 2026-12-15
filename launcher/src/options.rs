@@ -59,6 +59,8 @@ struct Mod {
     label: String,
     #[serde(default)]
     description: String,
+    #[serde(default)]
+    hidden: bool,
 }
 #[derive(Deserialize)]
 struct Raw {
@@ -90,6 +92,8 @@ struct Raw {
     audience: String,
     #[serde(default)]
     number_format: String,
+    #[serde(default)]
+    order: i64,
 }
 
 /// Parse the CLI's inventory. A setting with an owner belongs to that mod; the mod's own switch (its key) is
@@ -99,12 +103,17 @@ pub(crate) fn parse(json: &[u8]) -> io::Result<Vec<Bundled>> {
     Ok(doc
         .bundled
         .into_iter()
+        .filter(|m| !m.hidden)
         .map(|m| {
             let switch = doc.settings.iter().find(|s| s.key == m.key);
-            let options = doc
+            let mut owned: Vec<&Raw> = doc
                 .settings
                 .iter()
                 .filter(|s| s.owner == m.name && s.key != m.key && s.audience != "debug")
+                .collect();
+            owned.sort_by_key(|s| s.order);
+            let options = owned
+                .into_iter()
                 .filter_map(|s| {
                     let kind = match s.kind.as_str() {
                         "bool" => Kind::Bool,
@@ -354,6 +363,33 @@ mod tests {
     }
 
     #[test]
+    fn a_hidden_mod_is_not_listed() {
+        let doc = r#"{"bundled":[
+          {"name":"probe","label":"Probe","key":"mod.probe","hidden":true},
+          {"name":"hfr","label":"High frame rate","key":"mod.hfr"}],
+         "settings":[{"key":"mod.probe","type":"bool","default":false},
+          {"key":"mod.hfr","type":"bool","default":false}]}"#;
+        let names: Vec<_> = parse(doc.as_bytes())
+            .unwrap()
+            .into_iter()
+            .map(|m| m.name)
+            .collect();
+        assert_eq!(names, ["hfr"]);
+    }
+
+    #[test]
+    fn options_follow_their_order_then_their_key() {
+        let doc = r#"{"bundled":[{"name":"s","key":"mod.s"}],"settings":[
+          {"key":"a_distance","label":"A","type":"float","min":1.0,"max":2.0,"default":1.0,"order":2,"mod":"s"},
+          {"key":"b_scale","label":"B","type":"enum","choices":["1","2"],"default":"2","order":1,"mod":"s"},
+          {"key":"c_extra","label":"C","type":"bool","default":false,"mod":"s"},
+          {"key":"d_extra","label":"D","type":"bool","default":false,"mod":"s"}]}"#;
+        let m = parse(doc.as_bytes()).unwrap();
+        let keys: Vec<_> = m[0].options.iter().map(|o| o.key.as_str()).collect();
+        assert_eq!(keys, ["c_extra", "d_extra", "b_scale", "a_distance"]);
+    }
+
+    #[test]
     fn a_launch_of_a_project_build_carries_the_changed_values() {
         let dir = tempfile::tempdir().unwrap();
         let exe = dir.path().join("build/host/game");
@@ -410,6 +446,8 @@ mod tests {
         assert_eq!(show("0.0x", 1.5), "1.5×");
         assert_eq!(show("0.0x", 1.0), "1×");
         assert_eq!(show("0.0x", 2.0), "2×");
+        assert_eq!(show("0.00x", 1.25), "1.25×");
+        assert_eq!(show("0.00x", 3.0), "3×");
         assert_eq!(show("0.00", 2.0), "2");
         assert_eq!(show("0.00", 2.25), "2.25");
         assert_eq!(show("", 3.0), "3");
