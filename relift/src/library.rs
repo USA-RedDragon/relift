@@ -88,7 +88,7 @@ impl Project {
                     .all(|b| b.is_ascii_alphanumeric() || b"_.@".contains(&b))
                 || name == library::TLS_RESOLVER
                 || sig == "u64(inout_bytes)"
-                || generate::arguments(sig, false).is_err()
+                || (sig != "reject" && generate::arguments(sig, false).is_err())
             {
                 return Err(format!("unsupported host binding {name}: {sig}").into());
             }
