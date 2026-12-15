@@ -47,6 +47,9 @@ void rl_gc_zelda_command(rl_gc *m, const uint32_t *cmd)
         z->reverb = cmd[4];
         table(m, cmd[2], z->taps, 256);
         table(m, cmd[3], z->afc, 32);
+        if (m->dsp_hash == 0x267fd05a || m->dsp_hash == 0x56d36052 ||
+            m->dsp_hash == 0x86840740 || m->dsp_hash == 0x2fcdf1ec || m->dsp_hash == 0x6ca33a6d)
+            table(m, cmd[2] + 1024, z->sine, 128);
         for (unsigned i = 0; i < 4; i++)
             table(m, cmd[2] + 512 + 128 * i, z->wave[i], 64);
         break;
@@ -362,20 +365,35 @@ static void filter(uint16_t *p, int16_t *pcm)
     }
 }
 
-static void voice(rl_gc *m, unsigned id)
+/* Spatial voices use complementary entries of the guest's sine table
+ * for the horizontal and front/rear gains, then a separate wet send. */
+static void spatial(rl_gc *m, uint16_t *p, const int16_t *pcm)
 {
     rl_gc_zelda *z = &m->zelda;
-    uint8_t *ptr = memory(m, z->pb + id * (2 * VPB_WORDS), 2 * VPB_WORDS);
-    if (!ptr || !read16(ptr) || read16(ptr + 2))
-        return;
-    uint16_t p[VPB_WORDS];
-    for (unsigned i = 0; i < VPB_WORDS; i++)
-        p[i] = read16(ptr + i * 2);
-    int16_t pcm[SAMPLES];
-    samples(m, p, pcm);
-    filter(p, pcm);
-    if (!p[HOLD])
-        p[RESET] = 0;
+    unsigned shift = (m->dsp_hash == 0x2fcdf1ec || m->dsp_hash == 0x6ca33a6d) ? 15 : 16;
+    unsigned x = (p[0x28] >> 8) & 127, y = p[0x28] & 127;
+    int16_t gain = (int16_t)p[0x2a], wet = (int16_t)p[0x29];
+    if (p[RELEASE]) {
+        p[0x2b] = (uint16_t)(gain / 2);
+        if (!p[0x2b])
+            p[DONE] = 1;
+    }
+    int16_t delta = (int16_t)(p[0x2b] - gain);
+    for (unsigned c = 0; c < 4; c++) {
+        int h = z->sine[(c & 1) ? x : 127 - x];
+        int v = z->sine[(c & 2) ? y : 127 - y];
+        int16_t pan = (int16_t)((h * v) >> shift);
+        int16_t level = (int16_t)((pan * gain) >> shift);
+        int16_t change = (int16_t)(((uint16_t)pan * delta) >> shift);
+        ramp(z->bus[c], pcm, level, change);
+        ramp(z->bus[c + 4], pcm, (int16_t)((level * wet) >> shift),
+             (int16_t)((change * wet) >> shift));
+    }
+    p[0x2a] = p[0x2b];
+}
+
+static void channels(rl_gc_zelda *z, uint16_t *p, const int16_t *pcm)
+{
     if (p[RELEASE]) {
         bool silent = true;
         for (unsigned i = 8; i < 32; i += 4) {
@@ -391,6 +409,26 @@ static void voice(rl_gc *m, unsigned id)
             p[i + 2] = (uint16_t)ramp(dst, pcm, (int16_t)p[i + 2],
                                      (int16_t)(p[i + 1] - p[i + 2]));
     }
+}
+
+static void voice(rl_gc *m, unsigned id)
+{
+    rl_gc_zelda *z = &m->zelda;
+    uint8_t *ptr = memory(m, z->pb + id * (2 * VPB_WORDS), 2 * VPB_WORDS);
+    if (!ptr || !read16(ptr) || read16(ptr + 2))
+        return;
+    uint16_t p[VPB_WORDS];
+    for (unsigned i = 0; i < VPB_WORDS; i++)
+        p[i] = read16(ptr + i * 2);
+    int16_t pcm[SAMPLES];
+    samples(m, p, pcm);
+    filter(p, pcm);
+    if (!p[HOLD])
+        p[RESET] = 0;
+    if (p[0x2c])
+        spatial(m, p, pcm);
+    else
+        channels(z, p, pcm);
     /* The last 64 words belong to the CPU. */
     for (unsigned i = 0; i < VPB_WORDS - 64; i++)
         write16(ptr + i * 2, p[i]);
@@ -471,13 +509,21 @@ static void begin_frame(rl_gc *m)
     advance_waves(z);
 }
 
-void rl_gc_zelda_frame(rl_gc *m)
+bool rl_gc_zelda_render(rl_gc *m, unsigned limit)
 {
     rl_gc_zelda *z = &m->zelda;
-    if (!z->prepared)
+    if (!z->prepared) {
         begin_frame(m);
-    for (unsigned i = 0; i < z->voices && i < 256; i++)
-        voice(m, i);
+        z->prepared = true;
+    }
+    while (z->current < z->voices && z->current < 256) {
+        if (z->current >= limit)
+            return false;
+        unsigned i = z->current++;
+        if (z->masks[i / 16] & (0x8000u >> (i % 16)))
+            voice(m, i);
+    }
+    z->current = 0;
     /* The guest interleaves these two planes for AID; never submit twice. */
     for (unsigned ch = 0; ch < 2; ch++) {
         uint8_t *out = memory(m, z->output[ch], 2 * SAMPLES);
@@ -488,7 +534,8 @@ void rl_gc_zelda_frame(rl_gc *m)
     }
     effects(m, true);
     /* A sync gates voice fetch, not the next delay-line read. */
-    z->prepared = m->light_frames > 1;
+    z->prepared = z->frames > 1;
     if (z->prepared)
         begin_frame(m);
+    return true;
 }

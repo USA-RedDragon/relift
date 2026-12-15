@@ -435,8 +435,11 @@ uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n)
             return 0;
         if (a == DSP_MAIL_HI)
             return m->dsp_mail_value >> 16;
+        uint32_t low = m->dsp_mail_value & 0xFFFFu;
         m->dsp_mail = false;
-        return m->dsp_mail_value & 0xFFFFu;
+        if (m->zelda.count)
+            rl_gc_zelda_next(m);
+        return low;
     }
     if (stored_regs(a, n)) {
         uint32_t v = 0;
