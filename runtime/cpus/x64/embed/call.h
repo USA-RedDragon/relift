@@ -29,6 +29,7 @@ typedef struct { const char *name; unsigned count, fp; void (*service)(rl_ctx *,
 typedef struct { const char *name; uint64_t pc; } embed_export;
 
 #ifdef EMBED_SYSV
+static const char *embed_gate_name(uint64_t pc);
 static void embed_reject(rl_ctx *c, uint8_t *mem)
 {
     embed_fault(c, IMPORT);
@@ -85,6 +86,13 @@ static int enter(struct rl_thread *t, uint64_t pc, const uint64_t args[8], uint6
     int rc = execute(&c, pc);
     if (!rc)
         *out = c.r[0];
+#ifdef EMBED_SYSV
+    else if (t->image->fault) {
+        const char *name = embed_gate_name(c.pc);
+        restore_host(&t->caller);
+        t->image->fault(t->image->user, rc, c.pc, name);
+    }
+#endif
     return rc;
 }
 /* CPUID: the runtime's own answer (cpus/x64/cpuid.c, compiled into the

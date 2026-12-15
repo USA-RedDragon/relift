@@ -75,6 +75,9 @@ PUBLIC int OPEN(const CONFIG *cfg, INSTANCE **out)
         a->image.heap_hi = a->image.heap_lo + EMBED_HEAP;
         a->image.callbacks = a->callbacks;
         a->image.user = cfg->user;
+#ifdef EMBED_SYSV
+        a->image.fault = cfg->fault;
+#endif
 #ifdef EMBED_REDIRECTS
         EMBED_REDIRECTS(&a->image);
 #endif

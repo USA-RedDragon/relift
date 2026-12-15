@@ -26,6 +26,14 @@ static uint64_t service_gate(const char *key)
     return 0;
 }
 
+#ifdef EMBED_SYSV
+static const char *embed_gate_name(uint64_t pc)
+{
+    uint64_t offset = pc - GATE_BASE;
+    return !(offset % 4) && offset / 4 < sizeof imports / sizeof imports[0] ? imports[offset / 4].name : NULL;
+}
+#endif
+
 static uint64_t gate(rl_ctx *c, uint8_t *mem)
 {
     embed_image *im = c->thread->image;

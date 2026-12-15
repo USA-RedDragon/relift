@@ -158,6 +158,11 @@ static const uint8_t image_id[] = {{"#
             h,
             "    int (*dispatch)(void *, const char *, {n}_frame *, uint64_t *);"
         )?;
+        if !win {
+            h.push_str(
+                "    void (*fault)(void *, int status, uint64_t pc, const char *import_name);\n",
+            );
+        }
         if win {
             c.push_str("static const embed_export pe_exports[] = {\n");
             for (name, pc) in &plan.exports {
