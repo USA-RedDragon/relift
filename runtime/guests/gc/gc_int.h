@@ -45,7 +45,11 @@ typedef struct rl_gc_zelda {
     uint32_t voices, pb, output[2];
     uint16_t gain;
     int16_t bus[13][80];
-    int16_t taps[256], afc[32];
+    int16_t taps[256], afc[32], wave[4][64];
+    uint32_t reverb;
+    bool prepared;
+    uint16_t cursor[4];
+    int16_t history[4][8];
 } rl_gc_zelda;
 
 void rl_gc_zelda_command(rl_gc *m, const uint32_t *cmd);

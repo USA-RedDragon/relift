@@ -44,8 +44,11 @@ void rl_gc_zelda_command(rl_gc *m, const uint32_t *cmd)
     case 0x81:
         z->voices = (uint16_t)cmd[0];
         z->pb = cmd[1];
+        z->reverb = cmd[4];
         table(m, cmd[2], z->taps, 256);
         table(m, cmd[3], z->afc, 32);
+        for (unsigned i = 0; i < 4; i++)
+            table(m, cmd[2] + 512 + 128 * i, z->wave[i], 64);
         break;
     case 0x82:
         z->gain = (uint16_t)cmd[0];
@@ -183,6 +186,117 @@ static void afc(rl_gc *m, uint16_t *p, int16_t *dst, unsigned count)
     }
 }
 
+static void pcm_aram(rl_gc *m, uint16_t *p, int16_t *dst, unsigned count)
+{
+    unsigned stride = p[CODEC] / 8;
+    uint32_t addr = pair(p, ADDR), left = pair(p, LEFT), length = pair(p, LENGTH);
+    if (p[RESET]) {
+        uint32_t pos = pair(p, POS);
+        addr = pair(p, BASE) + pos * stride;
+        left = pos < length ? length - pos : 0;
+    }
+    p[END] = 0;
+    for (unsigned i = 0; i < count; i++) {
+        if (!left) {
+            uint32_t loop = pair(p, RESTART);
+            if (!p[LOOP] || loop >= length) {
+                p[DONE] = 1;
+                break;
+            }
+            put_pair(p, POS, loop);
+            addr = pair(p, BASE) + loop * stride;
+            left = length - loop;
+        }
+        unsigned value = m->aram[addr & 0xffffff] << 8;
+        if (stride == 2)
+            value |= m->aram[(addr + 1) & 0xffffff];
+        dst[i] = (int16_t)value;
+        addr += stride;
+        left--;
+    }
+    p[END] = count && !left && !p[DONE];
+    put_pair(p, ADDR, addr);
+    put_pair(p, LEFT, left);
+}
+
+/* MEM1 streams use the high half of the position as a sample index. The
+ * CPU supplies the next buffer address independently of the total length. */
+static void pcm_main(rl_gc *m, uint16_t *p, int16_t *dst, unsigned count)
+{
+    uint32_t left = pair(p, LEFT), addr = pair(p, BASE) + 2u * p[POS];
+    if (left < count) {
+        table(m, addr, dst, left);
+        int16_t last = left ? dst[left - 1] : 0;
+        /* Dolphin's short-read fill starts at the beginning of the window. */
+        for (unsigned i = 0; i < count - left; i++)
+            dst[i] = last;
+        p[POS] += (uint16_t)left;
+        p[DONE] = 1;
+        put_pair(p, LEFT, 0);
+        return;
+    }
+    put_pair(p, LEFT, left - count);
+    p[0x36] = (uint16_t)(p[LENGTH] - p[POS]);
+    unsigned first = count < p[0x36] ? count : p[0x36];
+    table(m, addr, dst, first);
+    p[POS] += (uint16_t)first;
+    if (first < count) {
+        put_pair(p, BASE, pair(p, RESTART));
+        p[POS] = (uint16_t)(count - first);
+        table(m, pair(p, BASE), dst + first, p[POS]);
+    }
+}
+
+/* The last two wave tables evolve once per frame, including silent frames.
+ * Retain the high word of the fixed-point recurrence, with wrapping. */
+static void advance_waves(rl_gc_zelda *z)
+{
+    int16_t *w = z->wave[2];
+    int a = w[62], b = w[63];
+    for (unsigned i = 0; i < 64; i++) {
+        int v = w[i];
+        uint32_t prod = (uint32_t)(a * b), x = (uint32_t)v << 16;
+        w[i] = (int16_t)(((i & 1) ? 2 * (prod + x) : prod - x) >> 16);
+        a = b;
+        b = v;
+    }
+    w = z->wave[3];
+    a = w[62];
+    b = w[63];
+    unsigned step = 0x2000 | ((w[0] + a + ((a * b + b) >> 16)) & 511);
+    for (unsigned i = 0; i < 64; i++)
+        w[i] = (int16_t)(b + (int)((i + 1) * step));
+}
+
+static bool oscillator(rl_gc_zelda *z, uint16_t *p, int16_t *dst)
+{
+    unsigned src = p[CODEC], pos = p[PHASE], rate = p[RATIO];
+    if (src == 1) {
+        for (unsigned i = 0; i < SAMPLES; i++, pos += rate / 2)
+            dst[i] = (int16_t)pos;
+    } else if (src == 0 || src == 3) {
+        unsigned scale = src == 0 ? 2 : 4;
+        pos *= scale;
+        for (unsigned i = 0; i < SAMPLES; i++, pos += rate * scale / 2)
+            dst[i] = ((pos >> 16) % scale) ? -16384 : 16384;
+        pos /= scale;
+    } else if (src == 4 || src == 7 || (src >= 10 && src <= 12)) {
+        unsigned index = src == 4 ? 1 : src >= 11 ? src - 9 : 0;
+        pos *= 64;
+        for (unsigned i = 0; i < SAMPLES; i++) {
+            dst[i] = z->wave[index][pos >> 16];
+            pos = (pos + rate * 32) & 0x3fffff;
+            if (src == 10)
+                pos = ((pos << 10) + (uint32_t)z->bus[3][i] * rate) >> 10;
+        }
+        pos >>= 6;
+    } else {
+        return false;
+    }
+    p[PHASE] = (uint16_t)pos;
+    return true;
+}
+
 static void samples(rl_gc *m, uint16_t *p, int16_t *pcm)
 {
     if (p[HOLD]) {
@@ -190,12 +304,18 @@ static void samples(rl_gc *m, uint16_t *p, int16_t *pcm)
             pcm[i] = (int16_t)p[LAST];
         return;
     }
+    if (oscillator(&m->zelda, p, pcm))
+        return;
     /* Maximum input at 15.ffff plus an unnormalised initial phase. */
     int16_t raw[4 + 16 * (SAMPLES + 1)] = {0};
     memcpy(raw, p + HISTORY, 8);
     unsigned pos = p[PHASE], step = p[RATIO], n = (pos + SAMPLES * step) >> 12;
     if (p[CODEC] == 9 || p[CODEC] == 5)
         afc(m, p, raw + 4, n);
+    else if (p[CODEC] == 8 || p[CODEC] == 16)
+        pcm_aram(m, p, raw + 4, n);
+    else if (p[CODEC] == 33)
+        pcm_main(m, p, raw + 4, n);
     for (unsigned i = 0; i < SAMPLES; i++) {
         if (step >= 0x4000) {
             pos += step;
@@ -214,6 +334,34 @@ static void samples(rl_gc *m, uint16_t *p, int16_t *pcm)
     memcpy(p + HISTORY, raw + n, 8);
 }
 
+static void filter(uint16_t *p, int16_t *pcm)
+{
+    if (p[0xa8]) {
+        int y = p[RESET] ? 0 : (int16_t)p[0x68];
+        int x = p[RESET] ? 0 : (int16_t)p[0x69];
+        for (unsigned i = 0; i < SAMPLES; i++) {
+            int64_t diff = pcm[i] - x;
+            x = pcm[i];
+            y = sat(y + ((diff * p[0xa8]) >> 7));
+            pcm[i] = (int16_t)y;
+        }
+        p[0x68] = (uint16_t)y;
+        p[0x69] = (uint16_t)x;
+    }
+    if ((p[0x84] & 32) && (p[0xa4] != 32767 || p[0xa5] || p[0xa6] || p[0xa7])) {
+        for (unsigned i = 0; i < SAMPLES; i++) {
+            int64_t sum = 0;
+            for (unsigned k = 0; k < 4; k++)
+                sum += (int16_t)p[0xa4 + k] * (int16_t)p[0x54 + k];
+            p[0x55] = p[0x54];
+            p[0x54] = (uint16_t)pcm[i];
+            p[0x57] = p[0x56];
+            pcm[i] = sat(sum >> 15);
+            p[0x56] = (uint16_t)pcm[i];
+        }
+    }
+}
+
 static void voice(rl_gc *m, unsigned id)
 {
     rl_gc_zelda *z = &m->zelda;
@@ -225,8 +373,18 @@ static void voice(rl_gc *m, unsigned id)
         p[i] = read16(ptr + i * 2);
     int16_t pcm[SAMPLES];
     samples(m, p, pcm);
+    filter(p, pcm);
     if (!p[HOLD])
         p[RESET] = 0;
+    if (p[RELEASE]) {
+        bool silent = true;
+        for (unsigned i = 8; i < 32; i += 4) {
+            p[i + 1] = (uint16_t)((int16_t)p[i + 2] / 2);
+            silent &= p[i + 1] == 0;
+        }
+        if (silent)
+            p[DONE] = 1;
+    }
     for (unsigned i = 8; i < 32; i += 4) {
         int16_t *dst = bus(z, p[i]);
         if (dst)
@@ -238,10 +396,86 @@ static void voice(rl_gc *m, unsigned id)
         write16(ptr + i * 2, p[i]);
 }
 
-void rl_gc_zelda_frame(rl_gc *m)
+static void mix(int16_t *out, const int16_t *in, unsigned count, unsigned gain)
+{
+    for (unsigned i = 0; i < count; i++)
+        out[i] = (int16_t)(out[i] + sat((in[i] * (int)gain) >> 15));
+}
+
+static void fir(int16_t *delay, const uint8_t *coeff)
+{
+    for (unsigned i = 0; i < SAMPLES; i++) {
+        uint32_t acc = 0;
+        for (unsigned j = 0; j < 8; j++)
+            acc += (uint32_t)(delay[i + j] * (int16_t)read16(coeff + 2 * j));
+        delay[i] = sat((int32_t)acc >> 15);
+    }
+}
+
+/* Read the head of each delay line before mixing voices. The returns use
+ * the first eight samples from the previous block, not the new block's tail.
+ * The two filter bits select independent pre-send and feedback filters. */
+static void effects(rl_gc *m, bool store)
+{
+    rl_gc_zelda *z = &m->zelda;
+    static const unsigned channel[] = {8, 9, 4, 5};
+    if (!z->reverb)
+        return;
+    for (unsigned k = 0; k < 4; k++) {
+        const uint8_t *r = memory(m, z->reverb + 32 * k, 32);
+        if (!r || !read16(r) || !read16(r + 2))
+            continue;
+        unsigned size = read16(r + 2);
+        uint32_t base = (uint32_t)read16(r + 4) << 16 | read16(r + 6);
+        uint8_t *head = memory(m, base + z->cursor[k] * 2 * SAMPLES, 2 * SAMPLES);
+        if (!head)
+            continue;
+        int16_t *send = z->bus[channel[k]];
+        if (store) {
+            for (unsigned i = 0; i < SAMPLES; i++)
+                write16(head + i * 2, (uint16_t)send[i]);
+            z->cursor[k] = (uint16_t)((z->cursor[k] + 1u) % size);
+            continue;
+        }
+        int16_t delay[SAMPLES + 8];
+        memcpy(delay, z->history[k], 16);
+        for (unsigned i = 0; i < SAMPLES; i++)
+            delay[i + 8] = (int16_t)read16(head + i * 2);
+        memcpy(z->history[k], delay + SAMPLES, 16);
+        if (read16(r) & 1)
+            fir(delay, r + 16);
+        for (unsigned d = 8; d < 16; d += 4) {
+            int16_t *dst = bus(z, read16(r + d));
+            if (dst)
+                mix(dst, delay, SAMPLES, read16(r + d + 2));
+        }
+        if (read16(r) & 2)
+            fir(delay, r + 16);
+        memcpy(send, delay, sizeof z->bus[0]);
+    }
+}
+
+static void begin_frame(rl_gc *m)
 {
     rl_gc_zelda *z = &m->zelda;
     memset(z->bus, 0, 2 * sizeof z->bus[0]);
+    for (unsigned c = 2; c < 4; c++)
+        for (unsigned i = 0; i < SAMPLES; i++)
+            z->bus[c][i] = (int16_t)((z->bus[c][i] * 0x6784) >> 15);
+    effects(m, false);
+    for (unsigned ch = 0; ch < 2; ch++) {
+        mix(z->bus[4 + ch], z->bus[6], SAMPLES, ch ? 0xb820 : 0x7fff);
+        mix(z->bus[4 + ch], z->bus[7] + 40, 40, ch ? 0x7fff : 0xb820);
+    }
+    memset(z->bus + 6, 0, 2 * sizeof z->bus[0]);
+    advance_waves(z);
+}
+
+void rl_gc_zelda_frame(rl_gc *m)
+{
+    rl_gc_zelda *z = &m->zelda;
+    if (!z->prepared)
+        begin_frame(m);
     for (unsigned i = 0; i < z->voices && i < 256; i++)
         voice(m, i);
     /* The guest interleaves these two planes for AID; never submit twice. */
@@ -252,4 +486,9 @@ void rl_gc_zelda_frame(rl_gc *m)
                 write16(out + i * 2, (uint16_t)sat((z->bus[ch][i] * z->gain) >> 12));
         z->output[ch] += 2 * SAMPLES;
     }
+    effects(m, true);
+    /* A sync gates voice fetch, not the next delay-line read. */
+    z->prepared = m->light_frames > 1;
+    if (z->prepared)
+        begin_frame(m);
 }
