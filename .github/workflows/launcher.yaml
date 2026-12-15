@@ -1,0 +1,225 @@
+name: Launcher packages
+on:
+  push:
+    tags: ["launcher-v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Launcher tag to rehearse (no signing, draft or publish)
+        required: true
+        default: launcher-v0.0.0
+permissions:
+  contents: read
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+  CARGO_PROFILE_RELEASE_DEBUG: '0'
+  CARGO_PROFILE_RELEASE_STRIP: debuginfo
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: check
+        run: |
+          python3 -B launcher/test_release.py
+          python3 -B launcher/release.py "$TAG"
+          echo "version=${TAG#launcher-v}" >> "$GITHUB_OUTPUT"
+      - name: Require a verified annotated tag on this commit
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ref=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object | select(.type == "tag") | .sha')
+          test -n "$ref"
+          target=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$ref" --jq 'select(.verification.verified and .object.type == "commit") | .object.sha')
+          test "$target" = "$(git rev-parse HEAD)"
+
+  build:
+    needs: plan
+    timeout-minutes: 15
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            rust: x86_64-unknown-linux-gnu
+            file: relift-launcher-linux-x64.AppImage
+          - runner: windows-latest
+            rust: x86_64-pc-windows-msvc
+            file: relift-launcher-windows-x64.exe
+          - runner: macos-latest
+            rust: aarch64-apple-darwin
+            file: relift-launcher-macos-arm64.app.zip
+          - runner: macos-latest
+            rust: x86_64-apple-darwin
+            file: relift-launcher-macos-x64.app.zip
+    defaults:
+      run:
+        shell: bash
+        working-directory: launcher
+    env:
+      RELIFT_LAUNCHER_VERSION: ${{ needs.plan.outputs.version }}
+      TARGET: ${{ matrix.rust }}
+      FILE: ${{ matrix.file }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Linux build tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libudev-dev imagemagick squashfs-tools
+          curl -fLsS https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64 -o runtime
+          curl -fLsS https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -o appimagetool
+          echo 'e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03  appimagetool' | sha256sum -c -
+          chmod +x appimagetool
+          command -v magick || ln -s "$(command -v convert)" magick
+      - name: Build only the launcher workspace
+        run: |
+          rustup target add "$TARGET"
+          cargo build --locked --release --target "$TARGET" --bin relift-launcher
+          mkdir dist
+      - if: runner.os == 'Windows'
+        run: cp "target/$TARGET/release/relift-launcher.exe" "dist/$FILE"
+      - if: runner.os == 'Linux'
+        run: |
+          PATH="$PWD:$PATH" APPIMAGE_EXTRACT_AND_RUN=1 ./appimage.sh "target/$TARGET/release/relift-launcher" runtime "dist/$FILE"
+          APPIMAGE_EXTRACT_AND_RUN=1 "dist/$FILE" --dump
+      - if: runner.os == 'macOS'
+        run: |
+          mkdir -p relift.app/Contents/MacOS
+          cp "target/$TARGET/release/relift-launcher" relift.app/Contents/MacOS/
+          plutil -create xml1 relift.app/Contents/Info.plist
+          for kv in CFBundleIdentifier:dev.relift.Launcher CFBundleName:relift CFBundleExecutable:relift-launcher CFBundlePackageType:APPL CFBundleVersion:"$RELIFT_LAUNCHER_VERSION" CFBundleShortVersionString:"$RELIFT_LAUNCHER_VERSION"; do
+            plutil -insert "${kv%%:*}" -string "${kv#*:}" relift.app/Contents/Info.plist
+          done
+          ditto -c -k --keepParent relift.app "dist/$FILE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ runner.os == 'macOS' && github.event_name == 'push' && 'unsigned' || 'package' }}-${{ matrix.file }}
+          path: launcher/dist/${{ matrix.file }}
+          if-no-files-found: error
+
+  sign:
+    if: github.event_name == 'push'
+    needs: build
+    timeout-minutes: 15
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        file: [relift-launcher-macos-arm64.app.zip, relift-launcher-macos-x64.app.zip]
+    env:
+      FILE: ${{ matrix.file }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-${{ matrix.file }}
+      - run: ditto -x -k "$FILE" . && rm "$FILE"
+      - name: Import the Developer ID into a temporary keychain
+        env:
+          P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
+          P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+        run: |
+          set -eu
+          umask 077
+          kc="$RUNNER_TEMP/relift-signing.keychain-db"
+          printf '%s' "$P12_BASE64" | base64 --decode > "$RUNNER_TEMP/developer-id.p12"
+          openssl rand -base64 33 > "$RUNNER_TEMP/keychain-password"
+          echo "::add-mask::$(cat "$RUNNER_TEMP/keychain-password")"
+          security list-keychains -d user | tr -d '"' | sed 's/^ *//' > "$RUNNER_TEMP/keychains-before"
+          security create-keychain -p "$(cat "$RUNNER_TEMP/keychain-password")" "$kc"
+          security set-keychain-settings -lut 900 "$kc"
+          security unlock-keychain -p "$(cat "$RUNNER_TEMP/keychain-password")" "$kc"
+          security import "$RUNNER_TEMP/developer-id.p12" -P "$P12_PASSWORD" -f pkcs12 -t priv -A -T /usr/bin/codesign -k "$kc" >/dev/null
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$(cat "$RUNNER_TEMP/keychain-password")" "$kc" >/dev/null
+          security list-keychains -d user -s "$kc" $(cat "$RUNNER_TEMP/keychains-before")
+          rm -f "$RUNNER_TEMP/developer-id.p12"
+          id=$(security find-identity -v -p codesigning "$kc" | sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) "Developer ID Application:.*/\1/p' | head -n 1)
+          test -n "$id" || { echo "::error::no Developer ID Application identity in the imported certificate"; exit 1; }
+          echo "RELIFT_SIGN_ID=$id" >> "$GITHUB_ENV"
+          echo "RELIFT_SIGN_KEYCHAIN=$kc" >> "$GITHUB_ENV"
+
+      - name: Sign, notarize and verify
+        env:
+          API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -eu
+          umask 077
+          codesign --force --options runtime --timestamp --sign "$RELIFT_SIGN_ID" --keychain "$RELIFT_SIGN_KEYCHAIN" relift.app
+          test -n "$TEAM_ID"
+          codesign -dv --verbose=4 relift.app 2>&1 | grep -Fx "TeamIdentifier=$TEAM_ID"
+          printf '%s' "$API_KEY_P8" > "$RUNNER_TEMP/api-key.p8"
+          ditto -c -k --keepParent relift.app submission.zip
+          xcrun notarytool submit submission.zip --key "$RUNNER_TEMP/api-key.p8" --key-id "$API_KEY_ID" --issuer "$API_ISSUER_ID" --wait --timeout 10m
+          xcrun stapler staple relift.app
+          codesign --verify --deep --strict relift.app
+          spctl --assess --type execute relift.app
+          ditto -c -k --keepParent relift.app "$FILE"
+      - name: Delete the keychain and the key files
+        if: always()
+        run: |
+          kc="$RUNNER_TEMP/relift-signing.keychain-db"
+          if [ -f "$RUNNER_TEMP/keychains-before" ]; then
+            security list-keychains -d user -s $(cat "$RUNNER_TEMP/keychains-before") || true
+          fi
+          security delete-keychain "$kc" || true
+          rm -f "$RUNNER_TEMP/developer-id.p12" "$RUNNER_TEMP/api-key.p8" \
+            "$RUNNER_TEMP/keychain-password" "$RUNNER_TEMP/keychains-before" "$kc"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ matrix.file }}
+          path: ${{ matrix.file }}
+          if-no-files-found: error
+
+  checksums:
+    needs: [build, sign]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.sign.result == 'success' || github.event_name == 'workflow_dispatch') }}
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          merge-multiple: true
+          path: dist
+      - run: python3 -B launcher/release.py "$TAG" --seal dist && (cd dist && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sealed-launcher
+          path: dist
+          if-no-files-found: error
+
+  draft:
+    if: github.event_name == 'push'
+    needs: checksums
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sealed-launcher
+          path: dist
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum --check --strict SHA256SUMS
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --latest=false \
+            --title "relift launcher ${TAG#launcher-v}" --notes "Launcher only. CLI and runtime releases are separate." \
+            relift-launcher-* SHA256SUMS
