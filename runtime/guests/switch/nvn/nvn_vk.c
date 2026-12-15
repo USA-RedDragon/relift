@@ -1420,12 +1420,14 @@ static bool device_hook(void *user, rl_vkdev_build *b)
                                                    .pNext = &feat.f12 };
     feat.f2 = (VkPhysicalDeviceFeatures2){ .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &feat.f11 };
     VK(vkGetPhysicalDeviceFeatures2)(g.phys, &feat.f2);
-    /* Request only the one EDS3 feature used below, not every supported bit. */
+    /* Request only the EDS3 states we set, not every supported bit. */
     g.dynamic_a2c = dyn3.extendedDynamicState3AlphaToCoverageEnable;
+    g.dynamic_depth_clamp = feat.f2.features.depthClamp && dyn3.extendedDynamicState3DepthClampEnable;
     dyn3 = (VkPhysicalDeviceExtendedDynamicState3FeaturesEXT){
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT,
         .pNext = dyn3.pNext,
-        .extendedDynamicState3AlphaToCoverageEnable = g.dynamic_a2c
+        .extendedDynamicState3AlphaToCoverageEnable = g.dynamic_a2c,
+        .extendedDynamicState3DepthClampEnable = g.dynamic_depth_clamp
     };
     if (!f13->dynamicRendering) {
         rl_log(RL_LOG_ERROR, "nvn", "%s has no dynamic rendering", g.name);

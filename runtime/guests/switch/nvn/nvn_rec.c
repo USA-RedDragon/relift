@@ -646,6 +646,7 @@ V1(vkCmdSetDepthBiasEnable, VkBool32)
 V3(vkCmdSetDepthBias, float, float, float)
 V1(vkCmdSetCullMode, VkCullModeFlags)
 V1(vkCmdSetAlphaToCoverageEnableEXT, VkBool32)
+V1(vkCmdSetDepthClampEnableEXT, VkBool32)
 
 /* vkCmdBindPipeline: by value, and the graphics pipeline it binds is what a split draw's bind compares with. */
 typedef struct {
@@ -1904,6 +1905,7 @@ void (*const nvn_rec_thunks[VKG_COUNT])(void) = {
     T(vkCmdSetDepthWriteEnable), T(vkCmdSetDepthTestEnable), T(vkCmdSetDepthCompareOp), T(vkCmdSetDepthBounds),
     T(vkCmdSetDepthBiasEnable), T(vkCmdSetDepthBias), T(vkCmdSetCullMode), T(vkCmdSetBlendConstants),
     T(vkCmdSetAlphaToCoverageEnableEXT),
+    T(vkCmdSetDepthClampEnableEXT),
     T(vkCmdPushConstants), T(vkCmdPipelineBarrier), T(vkCmdBindDescriptorSets), T(vkCmdBindVertexBuffers),
     T(vkCmdSetViewport), T(vkCmdSetScissor), T(vkCmdCopyBuffer), T(vkCmdCopyImageToBuffer), T(vkCmdCopyBufferToImage),
     T(vkCmdCopyImage), T(vkCmdBlitImage), T(vkCmdUpdateBuffer), T(vkCmdClearColorImage), T(vkCmdClearDepthStencilImage),

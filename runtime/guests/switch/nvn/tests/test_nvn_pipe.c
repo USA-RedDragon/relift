@@ -497,6 +497,47 @@ TEST(nvn_pipe_recorded_fallback_handles_are_bounded)
     VK(vkDestroyShaderModule)(g.dev, fs, NULL);
 }
 
+TEST(nvn_pipe_depth_clamp_toggles_share_one_pre_raster_library)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes) || !nvn_pipe_uses_libraries())
+        return;
+    VkPhysicalDeviceExtendedDynamicState3FeaturesEXT dyn = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT
+    };
+    VkPhysicalDeviceFeatures2 query = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &dyn };
+    VK(vkGetPhysicalDeviceFeatures2)(g.phys, &query);
+    if (!query.features.depthClamp || !dyn.extendedDynamicState3DepthClampEnable)
+        return;
+    CHECK(nvn_draw_layouts());
+    VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
+    CHECK(vs && fs);
+    nvn_pipe_key off;
+    make_key(&off, vs, fs, VK_FORMAT_R8G8B8A8_UNORM, 16);
+    off.depth_clamp = 0;
+    nvn_pipe_key on = off;
+    on.depth_clamp = 1;
+    uint32_t before, after, graphics, compute;
+    nvn_pipe_held(&before, &graphics, &compute);
+    VkPipeline first = nvn_pipe_graphics(&off);
+    CHECK(first);
+    VkPipeline second = nvn_pipe_graphics(&on);
+    CHECK(second);
+    nvn_pipe_held(&after, &graphics, &compute);
+    /* One each: input, pre-raster, fragment and output. */
+    CHECK_EQ(after - before, 4u);
+    CHECK(first == second);
+    replay r = { 0 };
+    CHECK(nvn_vk_begin(&r));
+    nvn_dyn_reset();
+    nvn_pipe_set_dynamic(g.cb, &off);
+    nvn_pipe_set_dynamic(g.cb, &on);
+    nvn_pipe_set_dynamic(g.cb, &off);
+    CHECK(nvn_vk_flush(&r));
+    VK(vkDestroyShaderModule)(g.dev, vs, NULL);
+    VK(vkDestroyShaderModule)(g.dev, fs, NULL);
+}
+
 TEST(nvn_pipe_native_coverage_reuses_the_warm_fragment_library_with_dynamic_state)
 {
     nvn_probes probes;
