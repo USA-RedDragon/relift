@@ -650,9 +650,11 @@ int nvn_shader_added_read(const char *dir)
 {
     char path[1200];
     size_t vn = 0, in = 0;
-    snprintf(path, sizeof path, "%s/table.rlspv", dir);
+    bool native = nvn_shader_math_native();
+    const char *base = native ? "table-native" : "table";
+    snprintf(path, sizeof path, "%s/%s.rlspv", dir, base);
     uint8_t *v = read_all(path, &vn);
-    snprintf(path, sizeof path, "%s/table.rlspi", dir);
+    snprintf(path, sizeof path, "%s/%s.rlspi", dir, base);
     uint8_t *ifc = read_all(path, &in);
     int listed = 0;
     bool ok = v && ifc && vn >= TABLE_HEAD && in >= TABLE_HEAD && !memcmp(v, "RLSPV002", 8) &&
@@ -697,7 +699,7 @@ int nvn_shader_added_read(const char *dir)
     }
     free(v);
     free(ifc);
-    snprintf(path, sizeof path, "%s/failed.txt", dir);
+    snprintf(path, sizeof path, "%s/%s", dir, native ? "failed-native.txt" : "failed.txt");
     FILE *f = fopen(path, "r");
     char line[1024];
     while (f && fgets(line, sizeof line, f)) {

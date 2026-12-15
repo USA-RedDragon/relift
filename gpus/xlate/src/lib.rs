@@ -359,6 +359,26 @@ pub unsafe extern "C" fn rlx_write_one(
     why: *mut c_char,
     why_len: usize,
 ) -> c_int {
+    // SAFETY: the caller provides the same pointers and lengths as the math-aware API.
+    unsafe { rlx_write_one_math(x, code, len, control, control_len, dir, false, why, why_len) }
+}
+
+/// As [`rlx_write_one`], with the active table's float math mode.
+///
+/// # Safety
+/// The pointer and length requirements are those of [`rlx_write_one`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlx_write_one_math(
+    x: *const Rlx,
+    code: *const u8,
+    len: usize,
+    control: *const u8,
+    control_len: usize,
+    dir: *const c_char,
+    native: bool,
+    why: *mut c_char,
+    why_len: usize,
+) -> c_int {
     // SAFETY: the caller gives a live handle.
     let x = unsafe { &*x };
     let run = || -> Result<(), BoxError> {
@@ -395,7 +415,9 @@ pub unsafe extern "C" fn rlx_write_one(
             }
         }
         let one = Programs::dir(&src)?;
-        let made = relift_gpu_table::translate(&one, Some(&x.device), dir, 1, &|_, _| true);
+        let math = relift_gpu_table::BOTH[usize::from(native)];
+        let made =
+            relift_gpu_table::translate_math(&one, Some(&x.device), dir, 1, math, &|_, _| true);
         let _ = std::fs::remove_dir_all(&src);
         made.map(drop)
     };
