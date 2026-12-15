@@ -5,6 +5,7 @@ use std::fmt::Write;
 
 pub(super) fn sysv_service(name: &str) -> Option<&'static str> {
     match name {
+        "calloc@GLIBC_2.2.5" => Some("sysv_calloc"),
         "wcsrtombs@GLIBC_2.2.5" => Some("sysv_wcsrtombs"),
         "mbsrtowcs@GLIBC_2.2.5" => Some("sysv_mbsrtowcs"),
         "mbstowcs@GLIBC_2.2.5" => Some("sysv_mbstowcs"),
@@ -92,7 +93,7 @@ pub(super) fn render(
     plan: &relift_guest::ModulePlan,
     hash: &str,
     image: &[u8; 32],
-    (win, cpu): (bool, &str),
+    (win, cpu, bias): (bool, &str, u64),
     file: &str,
     redirects: &std::collections::BTreeMap<u64, usize>,
 ) -> Result<(String, String), BoxError> {
@@ -255,7 +256,7 @@ static const uint8_t image_id[] = {{"#
             "#define GUEST_ALLOC {n}_guest_alloc\n#define GUEST_PTR {n}_guest_ptr\n#define GUEST_FREE {n}_guest_free"
         )?;
         if !win {
-            writeln!(c, "#define ELF_BASE {}", relift_linux::library::BASE)?;
+            writeln!(c, "#define ELF_BASE {bias}")?;
             c.push_str("static const char module_file[] = { ");
             for byte in file.bytes() {
                 write!(c, "{byte},")?;
