@@ -467,6 +467,10 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
     } else if expr == "import.meta.url" && ty.params.is_empty() {
         "host->module_url ? rlw_string(r,host->module_url,strlen(host->module_url)) : RLW_UNDEFINED"
             .into()
+    } else if expr == "new FileReader()" && ty.params.is_empty() {
+        "rlw_file_reader(r)".into()
+    } else if expr == "new Image()" && ty.params.is_empty() {
+        "rlw_empty_image(r)".into()
     } else if expr == "new Error()" {
         "rlw_error(c, RLW_UNDEFINED)".into()
     } else if matches!(

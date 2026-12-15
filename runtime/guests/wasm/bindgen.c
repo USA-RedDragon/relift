@@ -945,3 +945,76 @@ rlw_val rlw_revoke_url(rl_ctx *c, uint8_t *mem)
     rlw_release(r,url);
     return RLW_UNDEFINED;
 }
+static void release_reader(rlw_realm *r, void *data)
+{
+    rlw_release(r,(uintptr_t)data);
+}
+
+static rlw_val finish_read(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
+{
+    (void)self; (void)args; (void)n;
+    rlw_val reader = (uintptr_t)data;
+    rlw_val result = rlw_get(r,reader,"\001pending");
+    rlw_set(r,reader,"\001pending",RLW_UNDEFINED);
+    rlw_set(r,reader,"result",result);
+    rlw_set(r,reader,"readyState",rlw_number(r,2));
+    const char *events[] = {"onload","onloadend"};
+    for (unsigned i=0;i<2;i++) {
+        rlw_val handler = rlw_get(r,reader,events[i]);
+        if (rlw_kind(r,handler)==RLW_K_FUNCTION) {
+            rlw_val event = rlw_instance(r,"ProgressEvent");
+            rlw_set(r,event,"target",rlw_retain(r,reader));
+            rlw_set(r,event,"type",rlw_string(r,events[i]+2,strlen(events[i]+2)));
+            rlw_release(r,rlw_call(r,handler,reader,&event,1));
+            rlw_release(r,event);
+        }
+        rlw_release(r,handler);
+    }
+    return RLW_UNDEFINED;
+}
+
+static rlw_val read_blob(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
+{
+    (void)data;
+    if (!n || !rlw_instanceof(r,args[0],"Blob"))
+        return RLW_UNDEFINED;
+    rlw_val state = rlw_get(r,self,"readyState");
+    int busy = rlw_num(r,state)==1;
+    rlw_release(r,state);
+    if (busy)
+        return RLW_UNDEFINED;
+    rlw_val body = rlw_get(r,args[0],"\001body");
+    size_t size;
+    const char *bytes = rlw_str(r,body,&size);
+    rlw_val view = rlw_u8_copy(r,(const uint8_t *)bytes,size);
+    rlw_release(r,body);
+    rlw_set(r,self,"\001pending",rlw_get(r,view,"buffer"));
+    rlw_release(r,view);
+    rlw_set(r,self,"readyState",rlw_number(r,1));
+    rlw_set(r,self,"result",RLW_NULL);
+    rlw_val task = rlw_function_owning(r,finish_read,(void *)(uintptr_t)rlw_retain(r,self),release_reader);
+    rlw_queue_microtask(r,task);
+    rlw_release(r,task);
+    return RLW_UNDEFINED;
+}
+
+rlw_val rlw_file_reader(rlw_realm *r)
+{
+    rlw_val reader = rlw_instance(r,"FileReader");
+    rlw_set(r,reader,"readyState",rlw_number(r,0));
+    rlw_set(r,reader,"result",RLW_NULL);
+    rlw_set(r,reader,"error",RLW_NULL);
+    rlw_set(r,reader,"readAsArrayBuffer",rlw_function(r,read_blob,NULL));
+    return reader;
+}
+
+rlw_val rlw_empty_image(rlw_realm *r)
+{
+    rlw_val image = rlw_instance(r,"HTMLImageElement");
+    rlw_set(r,image,"complete",RLW_TRUE);
+    rlw_set(r,image,"src",rlw_string(r,"",0));
+    const char *dimensions[] = {"width","height","naturalWidth","naturalHeight"};
+    for (unsigned i=0;i<4;i++)
+        rlw_set(r,image,dimensions[i],rlw_number(r,0));
+    return image;
+}
