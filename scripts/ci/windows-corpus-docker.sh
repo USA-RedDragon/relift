@@ -49,7 +49,8 @@ exec docker run --rm "${DOCKER_CPUS[@]}" --shm-size 1g \
     exec sudo -u runner -H env HOME=/home/runner CI_WORK="$CI_WORK" STAGE="$STAGE" RELIFT_IN="$RELIFT_IN" PART="$PART" bash -euo pipefail -c "
       git config --global --add safe.directory /project
       cd /project
-      if [ \$STAGE != corpus ]; then
+      # A corpus run in a work dir without the lavapipe build (no windows-lavapipe run before it) builds it.
+      if [ \$STAGE != corpus ] || [ ! -f \"\$(. scripts/ci/lib.sh; lavapipe_dir)/lvp_icd.json\" ]; then
         scripts/ci/windows-corpus-deps.sh lavapipe
         scripts/ci/windows-lavapipe.sh
       fi
