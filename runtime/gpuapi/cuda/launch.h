@@ -15,6 +15,17 @@ typedef struct {
     size_t count;
 } rl_cu_module;
 
+/* One externally synchronized handle space per device. Modules and their
+ * immutable definitions outlive the registry; handles never alias host pointers. */
+typedef struct rl_cu_registry rl_cu_registry;
+rl_cu_registry *rl_cu_registry_new(const rl_cu_module *modules, size_t count);
+void rl_cu_registry_free(rl_cu_registry *reg);
+VkResult rl_cu_module_create(rl_cu_registry *reg, const VkCuModuleCreateInfoNVX *info, VkCuModuleNVX *out);
+VkResult rl_cu_module_destroy(rl_cu_registry *reg, VkCuModuleNVX module);
+VkResult rl_cu_function_create(rl_cu_registry *reg, const VkCuFunctionCreateInfoNVX *info, VkCuFunctionNVX *out);
+VkResult rl_cu_function_destroy(rl_cu_registry *reg, VkCuFunctionNVX function);
+const rl_cu_kernel *rl_cu_lookup(const rl_cu_registry *reg, VkCuFunctionNVX function);
+
 enum { RL_CU_PARAMS = 0x160 };
 const rl_cu_module *rl_cu_load(const rl_cu_module *modules, size_t count, const void *data, size_t size);
 const rl_cu_kernel *rl_cu_find(const rl_cu_module *module, const char *name);

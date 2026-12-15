@@ -18,6 +18,12 @@ objects and unique parameter storage alive until retirement and inserts the
 barriers implied by its graph. A library using independent streams or a
 separate CUDA driver entry point needs another adapter.
 
+Use one `rl_cu_registry` per device and serialize creation, destruction and
+lookup. NVX handles are integers scoped to that registry, not host addresses.
+Destroy functions before their module. Destroying a live parent, reusing a
+stale token or mixing handle types is an error. The provider owns the module
+and kernel metadata until all dependent work has retired.
+
 `rl_cu_load` matches the input SHA-256 and `rl_cu_find` selects a named
 function. `rl_cu_record` accepts a pre-specialized pipeline, bound resource
 sets and a host-coherent mapping of their constant bank. Validate the host
