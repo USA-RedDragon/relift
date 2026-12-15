@@ -10,6 +10,7 @@ pub(super) enum Role {
     Footer,
     Button,
     Field,
+    Key,
     Toggle,
     Slider,
     Tab(bool),
@@ -39,13 +40,14 @@ impl Navigate for Response {
 }
 
 pub(super) trait Register: Sized {
-    fn nav_field(self) -> Self;
+    fn nav_field(self, label: &str, value: &mut String) -> Self;
     fn option(self, ui: &mut egui::Ui) -> bool;
     fn register(&self, role: Role);
 }
 impl Register for Response {
-    fn nav_field(self) -> Self {
+    fn nav_field(mut self, label: &str, value: &mut String) -> Self {
         self.register(Role::Field);
+        super::keyboard::field(&mut self, label, value);
         self
     }
     fn option(self, ui: &mut egui::Ui) -> bool {
@@ -105,6 +107,7 @@ struct State {
     tab: bool,
     selected: usize,
     parent: Option<Id>,
+    restore: Option<Id>,
 }
 
 pub(super) fn active(ctx: &Context) -> bool {
@@ -123,6 +126,10 @@ pub(super) fn footer(ui: &egui::Ui, viewport: &mut Rect, library: bool, activity
             .active
             .then(|| super::hints::Bar::reserve(viewport, layer, state.pad, library, activity));
     });
+}
+
+pub(super) fn restore(ctx: &Context, id: Id) {
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<State>(stops()).restore = Some(id));
 }
 
 pub(super) fn focus_tab(ctx: &Context) {
@@ -180,6 +187,10 @@ pub(super) fn install(ctx: &Context) {
                     if !list.iter().any(|s| Some(s.id) == target) {
                         target = default_stop(list, state.selected).map(|s| s.id);
                     }
+                }
+                if let Some(id) = state.restore.take() {
+                    target = Some(id);
+                    list.clear();
                 }
                 let ring = state
                     .active
@@ -296,6 +307,15 @@ pub(super) fn begin(ctx: &Context, selected: usize) -> Option<Role> {
     }
     if Some(target.id) != focus && !ctx.input(|i| i.key_pressed(Key::Escape)) {
         ctx.memory_mut(|m| m.request_focus(target.id));
+    }
+    if target.role == Role::Field
+        && ctx.data(|d| {
+            d.get_temp::<State>(stops())
+                .is_some_and(|s| s.pad.is_some())
+        })
+        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter))
+    {
+        super::keyboard::open(ctx, target.id);
     }
     Some(target.role)
 }

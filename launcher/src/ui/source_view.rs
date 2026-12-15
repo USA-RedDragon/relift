@@ -530,7 +530,7 @@ impl SourceView {
                 .desired_width(f32::INFINITY)
                 .hint_text("Type a path or drop a file or folder"),
         );
-        let edit = edit.nav_field();
+        let edit = edit.nav_field(label, &mut self.input);
         if std::mem::take(&mut self.focus_input) {
             edit.request_focus();
         }

@@ -247,6 +247,7 @@ const ACTIONS: [Action; 3] = [
 mod components_view;
 mod gamepad;
 mod hints;
+mod keyboard;
 pub use gamepad::Gamepads;
 mod navigation;
 pub use navigation::Navigate;
@@ -313,6 +314,7 @@ impl Launcher {
         let ctx = &ctx;
         let focus = navigation::begin(ctx, self.selected);
         let shortcuts = root.is_enabled()
+            && !keyboard::active(ctx)
             && ctx.current_pass_index() == 0
             && !egui::Popup::is_any_open(ctx)
             && !self.queue_view.confirming()
@@ -638,7 +640,7 @@ impl Launcher {
                         .hint_text(RichText::new("Search library").color(MUT))
                         .margin(egui::Margin::symmetric(11, 0)),
                 )
-                .nav_field()
+                .nav_field("Search library", &mut self.search)
                 .changed()
             {
                 self.expanded = None;
