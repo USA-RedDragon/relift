@@ -410,21 +410,24 @@ Lift, emit and compile the project
 Usage: relift build [OPTIONS]
 
 Options:
-      --crate-type <CRATE_TYPE>
-          Library products (default: both)
-          
-          [possible values: static, shared]
+      --library <NAMESPACE>
+          Select a library namespace in a project with several [[library]] entries
 
   -q, --quiet
           Print only the final summary and errors.
           
           A flag of its own, not a setting: configulator's boolean flags take an optional value and would swallow the subcommand in `relift -q build`.
 
-      --target <TARGET>
-          A host target to build for; repeat for several. Default: this host
+      --crate-type <CRATE_TYPE>
+          Library products (default: both)
+          
+          [possible values: static, shared]
 
   -v, --verbose
           Also print each file as it compiles and every instruction that does not lift
+
+      --target <TARGET>
+          A host target to build for; repeat for several. Default: this host
 
       --mods <MOD>
           Code mods to build in, in order: mod directories (Atmosphere or Ryujinx layout) or .ips and .pchtxt files, comma-separated or repeated. Later mods apply over earlier ones; two mods that write different bytes at one address are refused. For a Game Boy ROM, IPS, UPS or BPS ROM-hack patches, applied in order

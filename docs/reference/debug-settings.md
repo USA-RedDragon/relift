@@ -213,6 +213,8 @@ source declares them.
 | `RELIFT_COMPILE_CHECK_FAULT` | `runtime/guests/switch/nvn/tools/compile_check.c` | A self-test aid: RELIFT_COMPILE_CHECK_FAULT=<index>:crash or <index>:hang makes the child die or stall on that |
 | `RELIFT_COMPILE_CHECK_RECORDED` | `runtime/guests/switch/nvn/tools/compile_check.c` | (none) |
 | `RELIFT_DEBUG_GLX` | `runtime/gpuapi/lp64/egl_hand.c` | RELIFT_DEBUG_GLX=1 logs every GLX call that creates, binds or presents (a debugging aid). |
+| `RELIFT_EMBED_TASK_TRACE` | `runtime/guests/windows/embed/services.h` | (none) |
+| `RELIFT_EMBED_VK_TRACE` | `runtime/guests/windows/embed/vk.h` | RELIFT_EMBED_VK_TRACE=1 names every command the driver fails, on stderr. |
 | `RELIFT_FP_SLOW_STATS` | `runtime/cpus/arm64/fp_slow.c` | RELIFT_FP_SLOW_STATS=1 counts the calls of rl_fp_slow by instruction (its register fields cleared) and FPCR, and prints |
 | `RELIFT_GC_DUMP` | `runtime/guests/gc/gxvk.c` | Reads RELIFT_GC_DUMP=<dir>:<N>[,<N>...]; the last ':' splits, so a Windows drive letter is kept. |
 | `RELIFT_GC_GX_TRACE` | `runtime/guests/gc/run/gcmain.c` | (none) |
