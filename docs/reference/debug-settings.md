@@ -217,6 +217,7 @@ source declares them.
 | `RELIFT_EMBED_VK_TRACE` | `runtime/guests/windows/embed/vk.h` | RELIFT_EMBED_VK_TRACE=1 names every command the driver fails, on stderr. |
 | `RELIFT_FP_SLOW_STATS` | `runtime/cpus/arm64/fp_slow.c` | RELIFT_FP_SLOW_STATS=1 counts the calls of rl_fp_slow by instruction (its register fields cleared) and FPCR, and prints |
 | `RELIFT_GC_DUMP` | `runtime/guests/gc/gxvk.c` | Reads RELIFT_GC_DUMP=<dir>:<N>[,<N>...]; the last ':' splits, so a Windows drive letter is kept. |
+| `RELIFT_GC_DUMP_RAW` | `runtime/guests/gc/run/gcmain.c` | RELIFT_GC_DUMP_RAW=1 captures pre-conversion EFB copies instead of the VI-selected XFB. |
 | `RELIFT_GC_GX_TRACE` | `runtime/guests/gc/run/gcmain.c` | (none) |
 | `RELIFT_GC_IDLE_TRACE` | `runtime/guests/gc/run/run.c` | Whether RELIFT_GC_IDLE_TRACE is set; read once. |
 | `RELIFT_GC_IO_TRACE` | `runtime/guests/gc/run/run.c` | Whether RELIFT_GC_IO_TRACE is set; read once (the accessors run for every device access). |

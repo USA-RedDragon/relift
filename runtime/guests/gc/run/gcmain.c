@@ -137,6 +137,7 @@ static void to_file(void *user, uint8_t b) { fputc(b, (FILE *)user); }
 int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
 {
     const char *uart = NULL;
+    /* RELIFT_GC_DUMP_RAW=1 captures pre-conversion EFB copies instead of the VI-selected XFB. */
     const char *capture = getenv("RELIFT_GC_DUMP_RAW");
     bool raw = capture && !strcmp(capture, "1");
     for (int i = 1; i < argc; i++) {
