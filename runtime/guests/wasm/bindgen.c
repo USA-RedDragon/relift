@@ -807,3 +807,21 @@ rlw_val rlw_key_range(rl_ctx *c, uint8_t *mem, rlw_val lower, rlw_val upper)
     rlw_set(r,range,"upperOpen",RLW_FALSE);
     return range;
 }
+rlw_val rlw_image_data(rl_ctx *c, uint8_t *mem, rlw_val view, uint32_t width)
+{
+    rlw_bindgen *host = c->host;
+    rlw_realm *r = host->realm;
+    size_t n;
+    if (!rlw_instanceof(r,view,"Uint8ClampedArray") || !rlw_bytes(r,view,&n) || !n || !width ||
+        n % (4ull * width)) {
+        rlw_release(r,host->exception);
+        host->exception = rlw_error(c,rlw_string(r,"IndexSizeError",14));
+        rl_wasm_trap(c,mem,RL_WASM_TRAP_EXCEPTION,c->pc);
+        return RLW_UNDEFINED;
+    }
+    rlw_val image = rlw_instance(r,"ImageData");
+    rlw_set(r,image,"data",rlw_retain(r,view));
+    rlw_set(r,image,"width",rlw_number(r,width));
+    rlw_set(r,image,"height",rlw_number(r,n/4/width));
+    return image;
+}

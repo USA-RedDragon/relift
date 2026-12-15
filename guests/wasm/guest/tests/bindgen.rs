@@ -1710,3 +1710,58 @@ int main(void) {
         "wasm-inclusive-key-range",
     );
 }
+#[test]
+fn clamped_image_data_round_trip() {
+    run(
+        r#"(module
+      (import "./test_bg.js" "__wbg_0" (func (param externref) (result externref)))
+      (import "./test_bg.js" "__wbg_1" (func (param externref i32) (result externref)))
+      (import "./test_bg.js" "__wbg_2" (func (param i32 externref)))
+      (memory 1)
+      (func (export "noop"))
+      (func (export "alloc") (param i32 i32) (result i32) i32.const 64))"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        __wbg_0: function() {
+            const ret = new Uint8ClampedArray(arg0); return ret;
+        },
+        __wbg_1: function() {
+            const ret = new ImageData(arg0, arg1 >>> 0); return ret;
+        },
+        __wbg_2: function() {
+            const ret = arg1.data; const ptr1 = passArray8ToWasm0(ret, wasm.alloc); const len1 = WASM_VECTOR_LEN; getDataViewMemory0().setInt32((arg0 >>> 0) + 4 * 1, len1, true); getDataViewMemory0().setInt32((arg0 >>> 0) + 4 * 0, ptr1, true);
+        },
+    };
+}
+"#,
+        r#"
+#include <assert.h>
+#include <wasm.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm = r, .global = rlw_object(r)};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    uint8_t px[]={255,0,0,255,0,0,255,125};
+    uint64_t a[]={rlw_u8_copy(r,px,8),1},view,image;
+    assert(!rl_wasm_call(c,mem,0,a,&view) && rlw_instanceof(r,view,"Uint8ClampedArray"));
+    size_t n;
+    rlw_bytes(r,a[0],&n)[0]=0;
+    a[0]=view;
+    assert(!rl_wasm_call(c,mem,1,a,&image) && rlw_instanceof(r,image,"ImageData"));
+    assert(rlw_num(r,rlw_get(r,image,"height"))==2);
+    a[0]=16;a[1]=image;
+    assert(!rl_wasm_call(c,mem,2,a,NULL));
+    assert(rl_ld32(mem,16)==64 && rl_ld32(mem,20)==8 && !memcmp(mem+64,px,8));
+    a[0]=view;a[1]=3;
+    assert(rl_wasm_call(c,mem,1,a,&image)==RL_WASM_TRAP_EXCEPTION);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-clamped-image-data-round-trip",
+    );
+}
