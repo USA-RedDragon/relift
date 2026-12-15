@@ -1798,6 +1798,33 @@ TEST(framegen_with_fidelityfx_keeps_a_hud_drawn_after_the_upscaler_still)
     CHECK(bg * 20 < 128 * 50);
 }
 
+TEST(framegen_keeps_game_motion_even_with_a_spatial_upscaler)
+{
+    if (!start())
+        return;
+    fg_fresh("2x");
+    enum { W = 64, H = 48 };
+    img src = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4), dst = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    img m = image(W, H, VK_FORMAT_R32G32_SFLOAT, 8), d = image(W, H, VK_FORMAT_R32_SFLOAT, 4);
+    fill(&src, NULL);
+    fill(&dst, NULL);
+    fill(&m, NULL);
+    fill(&d, NULL);
+    rl_upscale_inputs in = { .color = view_of(&src), .out = view_of(&dst), .motion = view_of(&m), .depth = view_of(&d),
+                             .motion_scale = { 1, 1 }, .in = { 0, 0, W, H }, .out_rect = { 0, 0, W, H } };
+    rl_post_device dev = device();
+    rl_upscaler *u = rl_upscaler_new(&dev, RL_UPSCALE_NEAREST, RL_UPSCALE_IMAGES);
+    uint64_t before = rl_fg_latest();
+    CHECK(run_stage(u, &in));
+    CHECK_EQ(rl_fg_latest(), before + 1);
+    rl_upscaler_free(u);
+    rl_fg_reset();
+    image_free(&src);
+    image_free(&dst);
+    image_free(&m);
+    image_free(&d);
+}
+
 TEST(framegen_with_fidelityfx_makes_at_most_one_frame_per_game_frame)
 {
     CHECK_EQ(rl_fg_most(), 2u);
