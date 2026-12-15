@@ -1141,14 +1141,21 @@ mod tests {
         let unknown = entry(&store, "e", None);
         let lock = std::fs::File::open(held.join("lock")).unwrap();
         lock.lock().unwrap();
+        // Compare both states in one pass: a parallel fork can keep a dropped
+        // entry or store lock alive until exec, so release the lock explicitly.
+        let released = entry(&store, "f", Some(50));
+        let other = std::fs::File::open(released.join("lock")).unwrap();
+        other.lock().unwrap();
+        #[cfg(unix)]
+        let _inherited = other.try_clone().unwrap();
+        other.unlock().unwrap();
+        drop(other);
         prune_store(&store, 2);
         assert!(newest.exists() && second.exists(), "the two newest stay");
         assert!(held.exists(), "an entry a build holds stays");
         assert!(!old.exists() && !unknown.exists(), "older entries go");
+        assert!(!released.exists(), "once released it goes too");
         drop(lock);
-        prune_store(&store, 2);
-        assert!(!held.exists(), "once released it goes too");
-        assert!(newest.exists() && second.exists());
         prune_store(&store.join("missing"), 2);
         let _ = std::fs::remove_dir_all(&store);
     }
