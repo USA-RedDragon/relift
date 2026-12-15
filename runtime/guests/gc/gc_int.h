@@ -55,6 +55,11 @@ struct rl_gc {
     /** @brief ROM upload and the active HLE task. */
     uint32_t dsp_image, dsp_hash, dsp_pb, dsp_output;
     uint16_t dsp_command, dsp_len;
+    /** @brief Pending AX list size and the cycle-delayed yield interrupt. */
+    uint16_t ax_words;
+    bool ax_yield;
+    uint64_t ax_irq;
+    int32_t ax_bus[9][160];
     int16_t dsp_mix[96][2];
     /** @brief The stored registers of the devices not modelled yet (RL_GC_HW_BASE up, 64 KiB). */
     uint8_t stored[0x10000];
@@ -80,6 +85,8 @@ struct rl_gc {
     bool pi_fifo_set;
 };
 
+/** @brief Execute a bounded AX command list from MEM1. */
+bool rl_gc_ax_list(rl_gc *m, uint32_t address, unsigned words);
 /** @brief Accept one complete CPU mailbox word. */
 void rl_gc_dsp_mail(rl_gc *m, uint32_t value);
 /** @brief Return to the DSP boot ROM. */

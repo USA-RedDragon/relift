@@ -169,6 +169,10 @@ void rl_gc_audio_update(rl_gc *m)
             m->ais_phase += samples * period;
         }
     }
+    if (m->ax_irq && m->now >= m->ax_irq) {
+        m->ax_irq = 0;
+        m->dsp_control |= 0x80;
+    }
     if (m->aid_start_irq && m->now >= m->aid_start_irq) {
         m->aid_start_irq = 0;
         m->dsp_control |= 8;
@@ -184,6 +188,8 @@ void rl_gc_audio_update(rl_gc *m)
 uint64_t rl_gc_audio_next(const rl_gc *m)
 {
     uint64_t wake = (m->dsp_control & 0x200) ? m->ar_done : UINT64_MAX;
+    if (m->ax_irq && m->ax_irq < wake)
+        wake = m->ax_irq;
     if (m->aid_start_irq && m->aid_start_irq < wake)
         wake = m->aid_start_irq;
     if (m->aid_next && m->aid_next < wake)
