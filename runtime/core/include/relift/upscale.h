@@ -112,6 +112,8 @@ typedef struct rl_upscale_inputs {
     rl_upscale_image motion;
     bool motion_display_size;
     bool motion_jittered;
+    /** @brief The guest layer has already handed this field to frame generation and supplies its own pre-UI scene. */
+    bool motion_captured;
     float motion_scale[2];
     /** @brief A 1x1 exposure image, or none; the pre-exposure the color was multiplied by (1 for none). */
     rl_upscale_image exposure;

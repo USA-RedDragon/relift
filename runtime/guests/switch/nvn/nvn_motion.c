@@ -1465,8 +1465,11 @@ static void field(replay *r, const record *now, const record *before)
     U.staged_ok = rl_motion_camera(&d, (uint64_t)(uintptr_t)g.cb, &in, &U.staged);
     nvn_gpuprof_mark("camera motion");
     U.staged_frame = M.frames;
-    if (U.staged_ok && rl_fg_wanted())
+    if (U.staged_ok && rl_fg_wanted()) {
+        uint64_t before_capture = rl_fg_latest();
         rl_fg_capture(&d, (uint64_t)(uintptr_t)g.cb, &U.staged);
+        U.staged.motion_captured = rl_fg_latest() != before_capture;
+    }
     nvn_objmotion_field_done();
     nvn_vk_barrier(g.cb);
 }
