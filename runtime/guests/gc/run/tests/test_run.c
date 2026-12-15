@@ -13,6 +13,48 @@
 
 static uint8_t g_space[0x100];
 
+/* Run lwz, cmplwi, beq until the interrupt deadline. CR initially holds a
+ * different comparison, so even one skipped compare is observable. */
+static void poll_to_irq(rl_ctx *c, int64_t budget, bool skip)
+{
+    c->pc = 0x80003100;
+    c->r[3] = 1;
+    c->cr[2] = 0;
+    while (budget > 0) {
+        if (c->pc == 0x80003100) {
+            c->r[3] = 0;
+            if (skip)
+                budget = rl_gc_poll_budget(budget, 0x80001234, c->r[3]);
+            c->pc += 4;
+        } else if (c->pc == 0x80003104) {
+            c->cr[2] = c->r[3] == 0;
+            c->pc += 4;
+        } else {
+            c->pc = c->cr[2] ? 0x80003100 : 0x8000310c;
+        }
+        budget--;
+    }
+    c->time.budget = budget;
+}
+
+TEST(gc_zero_poll_preserves_the_exact_interrupt_boundary)
+{
+    rl_ctx slow = {0}, fast = {0};
+    for (int64_t cycles = 1; cycles <= 100; cycles++) {
+        poll_to_irq(&slow, cycles, false);
+        poll_to_irq(&fast, cycles, true);
+        CHECK_EQ(fast.pc, slow.pc);
+        CHECK_EQ(fast.r[3], slow.r[3]);
+        CHECK_EQ(fast.cr[2], slow.cr[2]);
+        CHECK_EQ(fast.time.budget, slow.time.budget);
+    }
+    CHECK_EQ(rl_gc_poll_budget(4860, 0x817ffffc, 0), 3);
+    CHECK_EQ(rl_gc_poll_budget(4860, 0x817ffffd, 0), 4860);
+    CHECK_EQ(rl_gc_poll_budget(4860, 0x80000000, 1), 4860);
+    CHECK_EQ(rl_gc_poll_budget(4860, 0xcc002000, 0), 4860);
+    CHECK_EQ(rl_gc_poll_budget(4860, 0xc0000000, 0), 4860);
+}
+
 /* Memory order, first byte low, of a big-endian register value of n bytes. */
 static uint64_t be(uint64_t v, unsigned n)
 {
