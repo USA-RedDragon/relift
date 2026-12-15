@@ -442,6 +442,10 @@ TEST(nvn_a_program_missing_from_the_table_is_translated_at_run_time_and_kept)
     CHECK(prog != NULL);
     nvn_shader_pending_note(key, prog, pn);
     free(prog);
+    nvn_shader_note_control(NULL, key, 0);
+    uint32_t *first = nvn_shader_spirv(key, &n);
+    CHECK(first && n);
+    free(first);
     CHECK(nvn_xlate_missing(key, why, sizeof why));
     uint32_t translated, refused;
     uint64_t longest;
@@ -486,7 +490,12 @@ TEST(nvn_a_program_missing_from_the_table_is_translated_at_run_time_and_kept)
     nvn_shader_tables_repick();
     nvn_xlate_added_reset();
     CHECK(nvn_shader_math_native());
-    CHECK(nvn_xlate_missing(key, why, sizeof why));
+    /* Registration alone schedules a native-math miss, even without a control section. Two registrations
+     * before a draw need one translation. Draining the translator at reset must preserve its result. */
+    nvn_shader_note_control(NULL, key, 0);
+    nvn_shader_note_control(NULL, key, 0);
+    nvn_xlate_added_reset();
+    CHECK(nvn_shader_added_has(key));
     snprintf(path, sizeof path, "%s/added-native/%s/table-native.stamp", dir, key);
     f = fopen(path, "r");
     CHECK(f != NULL);

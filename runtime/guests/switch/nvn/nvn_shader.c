@@ -30,9 +30,9 @@
  * device, and every read of a table waits for that first.
  *
  * A program the game sets that the table lacks (one it makes at run time, or keeps where the build's scan cannot read)
- * is translated on the device by the same translator, for the device the table was made for, the first time a draw
- * needs it (nvn_xlate_missing). The run keeps its bytes from nvnProgramSetShaders (nvn_shader_note) for that. Its
- * one-program table goes to <shader folder>/added/<key>/ and its bytes to <shader folder>/programs, so later runs
+ * is queued on a worker after nvnProgramSetShaders copies the bytes and control. A first use waits only if the
+ * translation is still outstanding. The worker uses the active math mode and writes a one-program table to
+ * <shader folder>/added[-native]/<key>/ and its bytes to <shader folder>/programs, so later runs
  * read it (the added tables, below) and the next relift build puts it in the table. The added tables are read only
  * after the table: the table stays the source of truth, and an added table of another translator or device is never
  * read.
@@ -1183,7 +1183,21 @@ bool nvn_shader_note(const uint8_t *mem, uint64_t code, char key[65])
 /** @brief Bytes of a GLSLC control section a record keeps: its header (the NVN1 constant words end at 0x708). */
 #define RECORD_CONTROL_BYTES 0x800u
 
+static void copy_control(const uint8_t *mem, const char key[65], uint64_t control);
+
 void nvn_shader_note_control(const uint8_t *mem, const char key[65], uint64_t control)
+{
+    copy_control(mem, key, control);
+#ifdef RL_NVN_XLATE
+    pthread_mutex_lock(&g_pending.mu);
+    bool missing = pending_find_locked(key) != NULL;
+    pthread_mutex_unlock(&g_pending.mu);
+    if (missing)
+        nvn_xlate_prefetch(key);
+#endif
+}
+
+static void copy_control(const uint8_t *mem, const char key[65], uint64_t control)
 {
     if (!control)
         return;
@@ -1268,6 +1282,9 @@ uint32_t *nvn_shader_spirv(const char *key, size_t *words)
     if (ov)
         return ov;
     if (!e) {
+#ifdef RL_NVN_XLATE
+        nvn_xlate_fence(key);
+#endif
         const added *a = added_find(key);
         if (!a || !a->words)
             return NULL;
