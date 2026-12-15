@@ -33,6 +33,7 @@ rlw_val rlw_extern_array(rl_ctx *c, uint8_t *mem, uint32_t addr, uint32_t count)
 rlw_val rlw_span(rl_ctx *c, uint8_t *mem, uint32_t addr, uint32_t count, unsigned width, char kind);
 rlw_val rlw_spawn(rl_ctx *c, uint8_t *mem, rlw_val options);
 rlw_val rlw_scalar(rlw_realm *r, uint64_t bits, char type);
+unsigned rlw_enum_index(rlw_realm *r, rlw_val v, const char *const *names, unsigned count);
 rlw_val rlw_enum(rlw_realm *r, const char *const *names, unsigned count, uint32_t i);
 rlw_val rlw_method(rl_ctx *c, rlw_val self, const char *key, const rlw_val *args, unsigned n);
 uint64_t rlw_seed(rl_ctx *c, uint8_t *mem, uint32_t first);

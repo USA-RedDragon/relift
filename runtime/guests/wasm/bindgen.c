@@ -594,3 +594,13 @@ rlw_val rlw_wait_function(rl_ctx *c)
     rlw_bindgen *host = c->host;
     return rlw_function(host->realm,call_wait,c);
 }
+unsigned rlw_enum_index(rlw_realm *r, rlw_val v, const char *const *names, unsigned count)
+{
+    size_t len;
+    const char *s = rlw_str(r,v,&len);
+    if (s)
+        for (unsigned i=0;i<count;i++)
+            if (strlen(names[i])==len && !memcmp(names[i],s,len))
+                return i;
+    return count;
+}

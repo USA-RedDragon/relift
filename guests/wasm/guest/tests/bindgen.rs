@@ -1067,3 +1067,38 @@ int main(void) {
         "wasm-descriptor-array",
     );
 }
+#[test]
+fn cli_enum_results_follow_the_glue_order_and_missing_sentinel() {
+    run(
+        r#"(module
+      (import "./t.js" "visibility" (func (param externref) (result i32))))"#,
+        r#"const __wbindgen_enum_State = ["pending", "done"];
+function __wbg_get_imports() {
+    const import0 = {
+        visibility: function(arg0) {
+            const ret = arg0.readyState;
+            return (__wbindgen_enum_State.indexOf(ret) + 1 || 3) - 1;
+        },
+    };
+}"#,
+        r#"
+#include <assert.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module,&mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm=r};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c,mem));
+    uint64_t a[]={rlw_object(r)},v;
+    assert(!rl_wasm_call(c,mem,0,a,&v) && v==2);
+    rlw_set(r,a[0],"readyState",rlw_string(r,"done",4));
+    assert(!rl_wasm_call(c,mem,0,a,&v) && v==1);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-enum-result",
+    );
+}
