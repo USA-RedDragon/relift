@@ -520,6 +520,7 @@ impl Launcher {
                     ui,
                     egui::Rect::from_min_max(egui::pos2(left, line), viewport.max),
                     queue,
+                    &self.components,
                 );
                 if source.closed {
                     self.source = None;

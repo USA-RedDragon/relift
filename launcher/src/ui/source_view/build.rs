@@ -234,6 +234,9 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
         for dir in review.rows_output() {
             review::wrapped_value(ui, dir);
         }
+        ui.add_space(8.);
+        ui.label(RichText::new("RUNTIME USED").font(bold(11.)).color(MUT));
+        ui.label(RichText::new(&review.request.runtime).size(13.).color(MUT));
     } else if *job.state() == JobState::Active {
         let commands = &review.request.commands;
         let args = &commands[progress.command];

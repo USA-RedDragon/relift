@@ -19,6 +19,7 @@ impl Review {
         manual: Option<&'static str>,
         settings: &SettingsView,
         resources: &Resources,
+        components: &crate::manager::Manager,
     ) -> Self {
         let project = settings.project.as_ref().expect("probed project");
         let guest = info.selected(manual).expect("checked source");
@@ -63,26 +64,19 @@ impl Review {
                 None => error = Some("The source path cannot be passed to relift.".into()),
             }
         }
-        for id in settings.target_ids() {
-            let mut args = vec![
-                "build".into(),
-                "--target".into(),
-                id.into(),
-                "--jobs".into(),
-                jobs.clone(),
-                "--progress".into(),
-                "json".into(),
-                "--color".into(),
-                "never".into(),
-            ];
-            if settings.development() {
-                args.push("--dev".into());
-            }
-            if id == "host" && cfg!(target_os = "linux") {
-                args.extend(["--package.appimage".into(), "always".into()]);
-            }
-            commands.push(args);
+        let mut used = Vec::new();
+        for (id, label) in settings.target_ids().zip(settings.target_labels()) {
+            let host = if id == "host" { components.host() } else { id };
+            let runtime = components.runtime_for(guest, host, &title);
+            commands.push(build_args(
+                id,
+                &jobs,
+                settings.development(),
+                runtime.as_ref(),
+            ));
+            used.push((label, runtime));
         }
+        let runtime = runtime_note(&used);
         let missing = resources.missing();
         let tools = if missing.is_empty() {
             "Ready offline".into()
@@ -150,6 +144,7 @@ impl Review {
                 commands,
                 host_dir,
                 targets: targets.clone(),
+                runtime,
             },
             missing,
             error,
@@ -226,6 +221,55 @@ impl Review {
         edit
     }
 }
+/// Which runtime each target builds with, in plain words (shown on the Result screen).
+pub(super) fn runtime_note(used: &[(String, Option<crate::components::RuntimeUse>)]) -> String {
+    let own = "The runtime built into relift";
+    let said = |r: &Option<crate::components::RuntimeUse>| {
+        r.as_ref().map_or_else(|| own.to_string(), |r| r.describe())
+    };
+    match used {
+        [(_, only)] => said(only),
+        _ => used
+            .iter()
+            .map(|(label, r)| format!("{label}: {}", said(r)))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    }
+}
+
+/// The `relift build` arguments for one target. A runtime that is installed (or pinned for this
+/// game) is handed to the CLI as its `runtime-dir`; without one the CLI uses its own.
+pub(super) fn build_args(
+    id: &str,
+    jobs: &str,
+    development: bool,
+    runtime: Option<&crate::components::RuntimeUse>,
+) -> Vec<String> {
+    let mut args: Vec<String> = [
+        "build",
+        "--target",
+        id,
+        "--jobs",
+        jobs,
+        "--progress",
+        "json",
+        "--color",
+        "never",
+    ]
+    .map(String::from)
+    .to_vec();
+    if development {
+        args.push("--dev".into());
+    }
+    if id == "host" && cfg!(target_os = "linux") {
+        args.extend(["--package.appimage".into(), "always".into()]);
+    }
+    if let Some(runtime) = runtime {
+        args.extend(runtime.args());
+    }
+    args
+}
+
 pub(super) fn wrapped_value(ui: &mut Ui, value: &str) {
     let mut layout = egui::text::LayoutJob::simple(
         value.to_owned(),
@@ -244,4 +288,29 @@ pub(in crate::ui) fn short_path(path: &Path) -> String {
         }
     }
     path.display().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::components::RuntimeUse;
+
+    fn runtime(version: &str, pinned: bool) -> RuntimeUse {
+        RuntimeUse {
+            title: "Game Boy runtime".into(),
+            version: version.into(),
+            pinned,
+            dir: format!("/data/components/runtime-gb-linux-x64/{version}").into(),
+        }
+    }
+
+    #[test]
+    fn a_pinned_runtime_version_reaches_the_cli_command_line() {
+        let pinned = runtime("0.9.0", true);
+        let args = build_args("host", "8", false, Some(&pinned));
+        let at = args.iter().position(|a| a == "--runtime-dir").unwrap();
+        assert_eq!(args[at + 1], "/data/components/runtime-gb-linux-x64/0.9.0");
+        let none = build_args("host", "8", false, None);
+        assert!(!none.iter().any(|a| a == "--runtime-dir"));
+    }
 }

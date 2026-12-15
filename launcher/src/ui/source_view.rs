@@ -88,7 +88,13 @@ impl SourceView {
         }
     }
 
-    pub(super) fn show(&mut self, ui: &mut Ui, body: Rect, queue: &mut dyn QueueSink) {
+    pub(super) fn show(
+        &mut self,
+        ui: &mut Ui,
+        body: Rect,
+        queue: &mut dyn QueueSink,
+        components: &crate::manager::Manager,
+    ) {
         let dropped = ui.input(|i| {
             i.raw
                 .dropped_files
@@ -379,6 +385,7 @@ impl SourceView {
                                     self.manual,
                                     settings,
                                     resources,
+                                    components,
                                 ));
                                 self.download = !self.review.as_ref().unwrap().missing.is_empty();
                             }
@@ -402,6 +409,7 @@ impl SourceView {
                         self.manual,
                         settings,
                         resources,
+                        components,
                     ));
                 } else {
                     self.resources = Some(resources_view::Resources::open(cli, path, settings));
