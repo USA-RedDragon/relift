@@ -496,6 +496,7 @@ fn lesson08_renders_its_cube_headless() {
     std::fs::create_dir_all(&out).expect("the frame folder is creatable");
     let mut cmd = relift_proc::command(&exe);
     cmd.env("RELIFT_GC_DUMP", format!("{}:2,61", out.display()))
+        .arg("--raw-efb")
         .env("RELIFT_GC_FRAMES", "61");
     run_gpu(&mut cmd, "lesson08");
     for (ours, dolphin, name) in [
@@ -567,6 +568,7 @@ fn gx_dols_from_the_environment() {
         }
         let mut cmd = relift_proc::command(&exe);
         cmd.env("RELIFT_GC_DUMP", format!("{}:{frames}", dir.display()))
+            .arg("--raw-efb")
             .env("RELIFT_GC_FRAMES", &copies);
         run_gpu(&mut cmd, name);
     }

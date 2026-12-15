@@ -63,6 +63,7 @@ typedef struct gx_pipe {
 
 struct rl_gxvk {
     gx_memory mem;
+    bool raw_capture;
     pthread_mutex_t lock;
     const rlvk_dev *d;
     struct {
@@ -1002,6 +1003,41 @@ static void dump_frame(rl_gxvk *g, uint64_t n)
     }
 }
 
+static bool frame_size(rl_gxvk *g, uint32_t w, uint32_t h)
+{
+    if (w != g->fw || h != g->fh) {
+        uint8_t *f = realloc(g->frame, (size_t)w * h * 4);
+        if (!f)
+            return false;
+        g->frame = f;
+        g->fw = w;
+        g->fh = h;
+    }
+    return true;
+}
+
+void rl_gxvk_raw_capture(rl_gxvk *g, bool enable)
+{
+    pthread_mutex_lock(&g->lock);
+    g->raw_capture = enable;
+    pthread_mutex_unlock(&g->lock);
+}
+
+void rl_gxvk_scanout(void *user, uint32_t addr, uint32_t width, uint32_t height, uint32_t stride)
+{
+    rl_gxvk *g = user;
+    pthread_mutex_lock(&g->lock);
+    if (!g->raw_capture && g->mem.bytes && width && !(width & 1) && width <= 2032 && height && height <= 1023 &&
+        addr + (uint64_t)(height - 1) * stride + 2 * width <= g->mem.size && frame_size(g, width, height)) {
+        for (size_t i = 0; i < height; i++)
+            gx_scanline(g->mem.bytes + addr + i * stride, g->frame + i * width * 4, width);
+        g->fno++;
+        dump_frame(g, g->fno);
+        tex_trim(g);
+    }
+    pthread_mutex_unlock(&g->lock);
+}
+
 void rl_gxvk_copy(void *user, const rlfl_copy *c)
 {
     rl_gxvk *g = user;
@@ -1012,7 +1048,7 @@ void rl_gxvk_copy(void *user, const rlfl_copy *c)
     if (!begin(g))
         goto out;
     bool xfb = !c->to_texture && r.width && r.height;
-    bool write_ram = c->to_texture && g->mem.bytes && c->stride && r.width && r.height;
+    bool write_ram = g->mem.bytes && c->stride && r.width && r.height;
     unsigned top = write_ram && !(c->clamp & 1) && r.y > 0;
     unsigned bottom = write_ram && !(c->clamp & 2) && (uint32_t)r.y + r.height < RL_GXVK_EFB_H;
     gxv_rect2d area = { r.x, r.y - (int32_t)top, r.width, r.height + top + bottom };
@@ -1027,21 +1063,18 @@ void rl_gxvk_copy(void *user, const rlfl_copy *c)
         if (c->depth)
             words += (size_t)RL_GXVK_EFB_W * RL_GXVK_EFB_H * 4;
         gx_source src = { words, r.width, r.height, top, bottom, c };
-        gx_texture_copy(g->mem, &src);
+        if (c->to_texture)
+            gx_texture_copy(g->mem, &src);
+        else
+            gx_display_copy(g->mem, &src);
+    }
+    if (!xfb || (g->mem.bytes && !g->raw_capture))
         goto out;
-    }
-    size_t n = (size_t)r.width * r.height * 4;
-    if (r.width != g->fw || r.height != g->fh) {
-        uint8_t *f = realloc(g->frame, n);
-        if (!f)
-            goto out;
-        g->frame = f;
-        g->fw = r.width;
-        g->fh = r.height;
-    }
+    if (!frame_size(g, r.width, r.height))
+        goto out;
     for (size_t i = 0; i < (size_t)r.width * r.height; i++) {
         uint32_t w;
-        memcpy(&w, (const uint8_t *)g->rb.map + 4 * i, 4);
+        memcpy(&w, (const uint8_t *)g->rb.map + 4 * (i + top * r.width), 4);
         gx_efb_rgba(w, c->pixel_format, g->frame + 4 * i);
     }
     g->fno = c->frame ? c->frame : g->fno + 1;

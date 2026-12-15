@@ -16,7 +16,7 @@
 
 /* The GPU: linked when librelift_gpu_flipperc.a is on the link line (the
  * weak reference stays NULL otherwise, and the gather pipe's bytes drop).
- * RELIFT_GC_FRAMES=<n> ends the run after the n-th frame copied to the XFB. */
+ * RELIFT_GC_FRAMES=<n> ends the run after the n-th VI field (--raw-efb: the n-th display copy). */
 extern rlfl *rlfl_new(const uint8_t *mem1, size_t mem1_len, const rlfl_sink *sink) __attribute__((weak));
 extern void rlfl_free(rlfl *g) __attribute__((weak));
 extern int rlfl_write(rlfl *g, const uint8_t *bytes, size_t n) __attribute__((weak));
@@ -74,7 +74,18 @@ static void gx_copy(void *user, const rlfl_copy *c)
     }
 }
 
-static bool gx_attach(rl_gc *m)
+static void gx_scanout(void *user, uint32_t addr, uint32_t width, uint32_t height, uint32_t stride)
+{
+    static uint64_t fields;
+    rl_gxvk_scanout(user, addr, width, height, stride);
+    if (g_stop_frame && ++fields >= g_stop_frame) {
+        if (g_log)
+            fflush(g_log);
+        exit(0);
+    }
+}
+
+static bool gx_attach(rl_gc *m, bool raw)
 {
     if (!rlfl_new || getenv("RELIFT_GC_NO_GPU"))
         return true;
@@ -87,7 +98,12 @@ static bool gx_attach(rl_gc *m)
     rl_gxvk_set_mem1(g_vk, rl_gc_mem1(m), RL_GC_MEM1_SIZE, g_stamps);
     rlfl_sink sink;
     rl_gxvk_sink(g_vk, &sink);
-    sink.copy = gx_copy;
+    if (raw) {
+        rl_gxvk_raw_capture(g_vk, true);
+        sink.copy = gx_copy;
+    } else {
+        rl_gc_set_scanout(m, gx_scanout, g_vk);
+    }
     sink.finish = gx_finish;
     g_fl = rlfl_new(rl_gc_mem1(m), RL_GC_MEM1_SIZE, &sink);
     if (!g_fl || rlfl_set_pe(g_fl, rl_gxvk_pe(g_vk)) != 0)
@@ -105,9 +121,12 @@ static void to_file(void *user, uint8_t b) { fputc(b, (FILE *)user); }
 int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
 {
     const char *uart = NULL;
+    bool raw = false;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--uart") && i + 1 < argc)
             uart = argv[++i];
+        else if (!strcmp(argv[i], "--raw-efb"))
+            raw = true;
         else {
             fprintf(stderr, "relift-gc: unknown option %s\n", argv[i]);
             return 2;
@@ -152,7 +171,7 @@ int rl_gc_main(const rl_gc_program *p, int argc, char **argv)
     }
     rl_gc_set_uart(m, to_file, out);
     g_log = out;
-    if (!gx_attach(m)) {
+    if (!gx_attach(m, raw)) {
         fprintf(stderr, "relift-gc: cannot set up the GPU\n");
         return 1;
     }

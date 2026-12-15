@@ -43,6 +43,69 @@ static void filtered(const gx_source *s, unsigned x, int y, uint8_t rgba[4])
     }
 }
 
+/** @brief BT.601 in the copy engine's signed 8-bit chroma domain. */
+typedef struct yuv {
+    int y, u, v;
+} yuv;
+
+static yuv convert(const gx_source *s, unsigned x, unsigned y)
+{
+    uint8_t p[4];
+    filtered(s, x, (int)y, p);
+    int r = p[0], g = p[1], b = p[2];
+    return (yuv){ 16 + ((66 * r + 129 * g + 25 * b + 128) >> 8),
+                  (-38 * r - 74 * g + 112 * b + 128) >> 8,
+                  (112 * r - 94 * g - 18 * b + 128) >> 8 };
+}
+
+void gx_display_copy(gx_memory mem, const gx_source *s)
+{
+    const rlfl_copy *c = s->copy;
+    if (!c->y_scale || !c->stride)
+        return;
+    unsigned num = c->invert ? 256 : c->y_scale, den = c->invert ? c->y_scale : 256;
+    unsigned height = 1 + (s->height - 1) * num / den;
+    unsigned step = c->field & 2 ? 2 : 1;
+    uint8_t row[RL_GXVK_EFB_W * 2];
+    unsigned last = UINT32_MAX;
+    for (unsigned line = step == 2 ? c->field & 1 : 0; line < height; line += step) {
+        unsigned y = line * den / num;
+        if (y != last) {
+            yuv prev = convert(s, 0, y);
+            for (unsigned x = 0; x < s->width; x += 2) {
+                yuv a = convert(s, x, y), b = convert(s, x + 1, y);
+                /* Chroma is co-sited at the even pixel (Dolphin SW EncodeXFB). */
+                row[2 * x] = (uint8_t)a.y;
+                row[2 * x + 1] = (uint8_t)(128 + ((prev.u + 2 * a.u + b.u) >> 2));
+                row[2 * x + 2] = (uint8_t)b.y;
+                row[2 * x + 3] = (uint8_t)(128 + ((prev.v + 2 * a.v + b.v) >> 2));
+                prev = b;
+            }
+            last = y;
+        }
+        if (!gx_store(mem, c->dest + (uint64_t)c->stride * (line / step), row, 2 * s->width))
+            break;
+    }
+}
+
+static uint8_t channel(int value)
+{
+    value = (value + 128) >> 8;
+    return (uint8_t)(value < 0 ? 0 : value > 255 ? 255 : value);
+}
+
+void gx_scanline(const uint8_t *src, uint8_t *out, unsigned width)
+{
+    for (unsigned x = 0; x < width; x++) {
+        int y = 298 * ((int)src[2 * x] - 16);
+        int u = (int)src[2 * (x & ~1u) + 1] - 128, v = (int)src[2 * (x & ~1u) + 3] - 128;
+        out[4 * x] = channel(y + 409 * v);
+        out[4 * x + 1] = channel(y - 100 * u - 208 * v);
+        out[4 * x + 2] = channel(y + 516 * u);
+        out[4 * x + 3] = 255;
+    }
+}
+
 static void texel(const gx_source *s, unsigned x, unsigned y, uint8_t p[4])
 {
     if (!s->copy->half_scale) {

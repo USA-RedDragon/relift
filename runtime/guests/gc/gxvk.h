@@ -53,6 +53,10 @@ void rl_gxvk_sink(rl_gxvk *g, rlfl_sink *s);
 void rl_gxvk_draw(void *user, const rlfl_draw *d);
 /** @brief The sink's copy callback (user is the rl_gxvk). */
 void rl_gxvk_copy(void *user, const rlfl_copy *c);
+/** @brief Select pre-conversion EFB captures instead of VI fields for renderer comparisons. */
+void rl_gxvk_raw_capture(rl_gxvk *g, bool enable);
+/** @brief Decode one VI-selected field from MEM1, at a byte pitch. */
+void rl_gxvk_scanout(void *user, uint32_t addr, uint32_t width, uint32_t height, uint32_t stride);
 
 /**
  * @brief Copies the last XFB frame (RGBA8, w * h * 4 bytes, top row first) into out when cap is big enough, and

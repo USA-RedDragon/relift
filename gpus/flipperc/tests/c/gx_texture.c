@@ -106,6 +106,7 @@ static void copy_list(uint8_t *mem, const uint8_t *stream, size_t n, const uint8
     rlfl_sink sink;
     rl_gxvk_sink(vk, &sink);
     rl_gxvk_set_mem1(vk, mem, MEM1_SIZE, NULL);
+    rl_gxvk_raw_capture(vk, true);
     rlfl *g = rlfl_new(mem, MEM1_SIZE, &sink);
     texture(mem, 2);
     /* Populate the last-map cache first with blue. */
@@ -208,6 +209,21 @@ int main(int argc, char **argv)
     /* Off the face the frame is the clear colour. */
     CHECK(px(quad, 20, 20) == px(flat[0], 20, 20));
     copy_list(mem, stream, n, flat[0]);
+    /* Display copy from a solid red 16x2 EFB into padded XFB rows, doubling vertically. */
+    rl_gxvk *display = rl_gxvk_create();
+    if (display) {
+        rl_gxvk_set_mem1(display, mem, MEM1_SIZE, NULL);
+        rlfl_copy c = { .src = { 0, 0, 16, 2 }, .to_texture = 1, .clear_color = 1, .clear_rgba = 0xff0000ff };
+        rl_gxvk_copy(display, &c);
+        c = (rlfl_copy){ .src = { 0, 0, 16, 2 }, .stride = 64, .y_scale = 128, .invert = 1, .filter = { 0, 64, 0 } };
+        memset(mem, 0xa5, 256);
+        rl_gxvk_copy(display, &c);
+        CHECK(mem[0] == 82 && mem[1] == 90 && mem[2] == 82 && mem[3] == 240);
+        CHECK(mem[32] == 0xa5 && mem[128] == 82 && mem[192] == 0xa5);
+        rl_gxvk_destroy(display);
+    } else {
+        CHECK(display != NULL);
+    }
     free(mem);
     if (fails)
         fprintf(stderr, "gx_texture: %d checks failed\n", fails);

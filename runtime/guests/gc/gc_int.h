@@ -46,6 +46,8 @@ struct rl_gc {
     uint8_t stored[0x10000];
     /** @brief Per VI display interrupt DI0 to DI3: the time base of the guest's last write to its high half. */
     uint64_t vi_ack[4];
+    rl_gc_scanout_fn *scanout;
+    void *scanout_user;
     /** @brief The GPU command stream's sink. */
     rl_gc_gx_fn *gx_fn;
     void *gx_user;
