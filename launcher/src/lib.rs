@@ -45,4 +45,7 @@ pub use queue::{QueueEvent, QueueSink, Recorder};
 pub use rebuild::Inputs;
 pub use scan::{inspect, scan, Library};
 pub use ui::{default_components_root, Gamepads, Launcher, Navigate, NARROW_WIDTH};
+#[cfg(target_os = "linux")]
+#[doc(hidden)]
+pub use upgrade::stage_copy;
 pub use worker::{CliAdapter, Outcome, Report};
