@@ -27,10 +27,14 @@ const MAIN: &str = r#"
 #include <stdio.h>
 #include <wasm.h>
 extern const rl_wasm_module h_module;
+#include <stdlib.h>
 int main(int argc, char **argv)
 {
     uint8_t *mem;
-    rl_wasi_args(argc, argv);
+    static const char *envp[] = {"RELIFT_GREETING=hi from the host", 0};
+    const char *guest[] = {"/sandbox"}, *host[] = {getenv("SANDBOX")};
+    if (rl_wasi_init(argc, (const char **)argv, envp, host[0] ? 1 : 0, guest, host))
+        return 119;
     rl_ctx *c = rl_wasm_new(&h_module, &mem);
     if (!c)
         return 120;
@@ -79,5 +83,43 @@ fn hello_world_prints_as_emitted_c() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert_eq!(out.status.code(), Some(3));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn file_io_args_and_env_go_through_wasi() {
+    let Some(path) = std::env::var_os("RELIFT_WASM_FILES_PROG") else {
+        eprintln!("skipped: RELIFT_WASM_FILES_PROG is not set");
+        return;
+    };
+    if !support::have_clang() {
+        eprintln!("skipped: no clang");
+        return;
+    }
+    let bytes = std::fs::read(path).expect("reads the module");
+    let built = relift_wasm::build(&bytes, "h").expect("lifts");
+    assert!(built.failed.is_empty(), "{:?}", built.failed);
+    let dir = support::scratch("wasm-files");
+    let exe = support::build(&dir, &built, MAIN);
+    let sandbox = dir.join("sandbox");
+    std::fs::create_dir_all(&sandbox).expect("makes the sandbox");
+    let out = relift_proc::command(&exe)
+        .arg("x y")
+        .env("SANDBOX", &sandbox)
+        .output()
+        .expect("runs");
+    let text = String::from_utf8_lossy(&out.stdout);
+    let prog = exe.display().to_string();
+    assert_eq!(
+        text,
+        format!(
+            "arg 0 {prog}\narg 1 x y\nenv hi from the host\nread written by {prog}\nmissing refused\n"
+        ),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(0));
+    let host = std::fs::read_to_string(sandbox.join("out.txt")).expect("the file is on the host");
+    assert_eq!(host, format!("written by {prog}\n"));
     let _ = std::fs::remove_dir_all(&dir);
 }

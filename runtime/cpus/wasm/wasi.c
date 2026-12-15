@@ -1,141 +1,404 @@
 /**
  * @file wasi.c
- * @brief The first WASI preview1 imports, with the lifted signature: the
- * arguments are the window slots c->fp[0..n] and the result (an errno) goes
- * to c->fp[0]. Every guest pointer is checked against the memory size.
+ * @brief WASI preview1 for lifted modules, forwarded to uvwasi
+ * (runtime/third_party/uvwasi). Each import has the lifted signature: its
+ * arguments are the window slots c->fp[0..n] and its errno goes to
+ * c->fp[0]. Guest pointers are module offsets; every one is checked against
+ * the memory size before it becomes a host pointer, and structures cross in
+ * the wasm layout through uvwasi's serdes. proc_exit unwinds the lifted
+ * frames as a trap instead of calling exit.
  */
 #include "wasm.h"
 
-#include <errno.h>
-#include <stdio.h>
 #include <stdlib.h>
-#include <time.h>
-#include <unistd.h>
 
-#define WASI_ESUCCESS 0
-#define WASI_EBADF 8
-#define WASI_EFAULT 21
-#define WASI_EINVAL 28
-#define WASI_ENOSYS 52
+#include "uvwasi.h"
+#include "wasi_serdes.h"
 
-static int g_argc;
-static char **g_argv;
+static uvwasi_t g_wasi;
+static int g_ready;
 
-void rl_wasi_args(int argc, char **argv)
+int rl_wasi_init(int argc, const char **argv, const char **envp, int npre, const char **guest, const char **host)
 {
-    g_argc = argc;
-    g_argv = argv;
-}
-
-static int in_bounds(const rl_ctx *c, uint64_t p, uint64_t n) { return p + n <= c->mem_size; }
-
-static uint64_t ret(rl_ctx *c, uint32_t e)
-{
-    c->fp[0] = e;
-    return RL_OK;
-}
-
-RL_LIFTED(rlw_wasi_snapshot_preview1__fd_write)
-{
-    uint32_t fd = (uint32_t)c->fp[0], iovs = (uint32_t)c->fp[1], n = (uint32_t)c->fp[2], out = (uint32_t)c->fp[3];
-    if (fd != 1 && fd != 2)
-        return ret(c, WASI_EBADF);
-    if (!in_bounds(c, iovs, (uint64_t)n * 8) || !in_bounds(c, out, 4))
-        return ret(c, WASI_EFAULT);
-    uint32_t total = 0;
-    for (uint32_t i = 0; i < n; i++) {
-        uint32_t p = rl_ld32(mem, iovs + 8u * i), len = rl_ld32(mem, iovs + 8u * i + 4);
-        if (!in_bounds(c, p, len))
-            return ret(c, WASI_EFAULT);
-        size_t w = fwrite(mem + p, 1, len, fd == 1 ? stdout : stderr);
-        total += (uint32_t)w;
+    uvwasi_options_t o;
+    uvwasi_options_init(&o);
+    uvwasi_preopen_t *pre = calloc(npre > 0 ? (size_t)npre : 1, sizeof *pre);
+    if (!pre)
+        return -1;
+    for (int i = 0; i < npre; i++) {
+        pre[i].mapped_path = guest[i];
+        pre[i].real_path = host[i];
     }
-    fflush(fd == 1 ? stdout : stderr);
-    rl_st32(mem, out, total);
-    return ret(c, WASI_ESUCCESS);
+    o.argc = (uvwasi_size_t)argc;
+    o.argv = argv;
+    o.envp = envp;
+    o.preopenc = (uvwasi_size_t)npre;
+    o.preopens = pre;
+    uvwasi_errno_t e = uvwasi_init(&g_wasi, &o);
+    free(pre);
+    if (e != UVWASI_ESUCCESS)
+        return -1;
+    g_ready = 1;
+    return 0;
 }
 
-RL_LIFTED(rlw_wasi_snapshot_preview1__proc_exit)
+#define A32(i) ((uint32_t)c->fp[i])
+#define A64(i) (c->fp[i])
+#define RET(e)                                                                                                         \
+    do {                                                                                                               \
+        c->fp[0] = (uint64_t)(e);                                                                                      \
+        return RL_OK;                                                                                                  \
+    } while (0)
+#define CHECK(p, n)                                                                                                    \
+    do {                                                                                                               \
+        if (!g_ready)                                                                                                  \
+            RET(UVWASI_ENOSYS);                                                                                        \
+        if ((uint64_t)(p) + (uint64_t)(n) > c->mem_size)                                                               \
+            RET(UVWASI_EFAULT);                                                                                        \
+    } while (0)
+#define READY()                                                                                                        \
+    do {                                                                                                               \
+        if (!g_ready)                                                                                                  \
+            RET(UVWASI_ENOSYS);                                                                                        \
+    } while (0)
+#define W(name) RL_LIFTED(rlw_wasi_snapshot_preview1__##name)
+
+static uvwasi_errno_t put32(rl_ctx *c, uint8_t *mem, uint32_t at, uint32_t v)
 {
-    c->exit_code = (uint32_t)c->fp[0];
+    if ((uint64_t)at + 4 > c->mem_size)
+        return UVWASI_EFAULT;
+    uvwasi_serdes_write_uint32_t(mem, at, v);
+    return UVWASI_ESUCCESS;
+}
+
+static uvwasi_errno_t put64(rl_ctx *c, uint8_t *mem, uint32_t at, uint64_t v)
+{
+    if ((uint64_t)at + 8 > c->mem_size)
+        return UVWASI_EFAULT;
+    uvwasi_serdes_write_uint64_t(mem, at, v);
+    return UVWASI_ESUCCESS;
+}
+
+static uvwasi_errno_t strings(rl_ctx *c, uint8_t *mem, uint32_t ptrs, uint32_t buf, int env)
+{
+    uvwasi_size_t n, size;
+    uvwasi_errno_t e = env ? uvwasi_environ_sizes_get(&g_wasi, &n, &size) : uvwasi_args_sizes_get(&g_wasi, &n, &size);
+    if (e)
+        return e;
+    if ((uint64_t)ptrs + 4u * (uint64_t)n > c->mem_size || (uint64_t)buf + size > c->mem_size)
+        return UVWASI_EFAULT;
+    char **host = calloc(n ? n : 1, sizeof *host);
+    if (!host)
+        return UVWASI_ENOMEM;
+    e = env ? uvwasi_environ_get(&g_wasi, host, (char *)mem + buf) : uvwasi_args_get(&g_wasi, host, (char *)mem + buf);
+    for (uvwasi_size_t i = 0; !e && i < n; i++)
+        uvwasi_serdes_write_uint32_t(mem, ptrs + 4u * i, (uint32_t)((uint8_t *)host[i] - mem));
+    free(host);
+    return e;
+}
+
+static uvwasi_errno_t sizes(rl_ctx *c, uint8_t *mem, uint32_t pn, uint32_t ps, int env)
+{
+    uvwasi_size_t n, size;
+    uvwasi_errno_t e = env ? uvwasi_environ_sizes_get(&g_wasi, &n, &size) : uvwasi_args_sizes_get(&g_wasi, &n, &size);
+    if (!e)
+        e = put32(c, mem, pn, n);
+    if (!e)
+        e = put32(c, mem, ps, size);
+    return e;
+}
+
+W(args_get) { READY(); RET(strings(c, mem, A32(0), A32(1), 0)); }
+W(args_sizes_get) { READY(); RET(sizes(c, mem, A32(0), A32(1), 0)); }
+W(environ_get) { READY(); RET(strings(c, mem, A32(0), A32(1), 1)); }
+W(environ_sizes_get) { READY(); RET(sizes(c, mem, A32(0), A32(1), 1)); }
+
+W(clock_res_get)
+{
+    READY();
+    uvwasi_timestamp_t t;
+    uvwasi_errno_t e = uvwasi_clock_res_get(&g_wasi, A32(0), &t);
+    RET(e ? e : put64(c, mem, A32(1), t));
+}
+
+W(clock_time_get)
+{
+    READY();
+    uvwasi_timestamp_t t;
+    uvwasi_errno_t e = uvwasi_clock_time_get(&g_wasi, A32(0), A64(1), &t);
+    RET(e ? e : put64(c, mem, A32(2), t));
+}
+
+W(fd_advise) { (void)mem; READY(); RET(uvwasi_fd_advise(&g_wasi, A32(0), A64(1), A64(2), (uvwasi_advice_t)A32(3))); }
+W(fd_allocate) { (void)mem; READY(); RET(uvwasi_fd_allocate(&g_wasi, A32(0), A64(1), A64(2))); }
+W(fd_close) { (void)mem; READY(); RET(uvwasi_fd_close(&g_wasi, A32(0))); }
+W(fd_datasync) { (void)mem; READY(); RET(uvwasi_fd_datasync(&g_wasi, A32(0))); }
+W(fd_sync) { (void)mem; READY(); RET(uvwasi_fd_sync(&g_wasi, A32(0))); }
+W(fd_fdstat_set_flags) { (void)mem; READY(); RET(uvwasi_fd_fdstat_set_flags(&g_wasi, A32(0), (uvwasi_fdflags_t)A32(1))); }
+W(fd_fdstat_set_rights) { (void)mem; READY(); RET(uvwasi_fd_fdstat_set_rights(&g_wasi, A32(0), A64(1), A64(2))); }
+W(fd_filestat_set_size) { (void)mem; READY(); RET(uvwasi_fd_filestat_set_size(&g_wasi, A32(0), A64(1))); }
+W(fd_filestat_set_times)
+{
+    (void)mem;
+    READY();
+    RET(uvwasi_fd_filestat_set_times(&g_wasi, A32(0), A64(1), A64(2), (uvwasi_fstflags_t)A32(3)));
+}
+W(fd_renumber) { (void)mem; READY(); RET(uvwasi_fd_renumber(&g_wasi, A32(0), A32(1))); }
+
+W(fd_fdstat_get)
+{
+    CHECK(A32(1), UVWASI_SERDES_SIZE_fdstat_t);
+    uvwasi_fdstat_t s;
+    uvwasi_errno_t e = uvwasi_fd_fdstat_get(&g_wasi, A32(0), &s);
+    if (!e)
+        uvwasi_serdes_write_fdstat_t(mem, A32(1), &s);
+    RET(e);
+}
+
+W(fd_filestat_get)
+{
+    CHECK(A32(1), UVWASI_SERDES_SIZE_filestat_t);
+    uvwasi_filestat_t s;
+    uvwasi_errno_t e = uvwasi_fd_filestat_get(&g_wasi, A32(0), &s);
+    if (!e)
+        uvwasi_serdes_write_filestat_t(mem, A32(1), &s);
+    RET(e);
+}
+
+W(fd_prestat_get)
+{
+    CHECK(A32(1), UVWASI_SERDES_SIZE_prestat_t);
+    uvwasi_prestat_t s;
+    uvwasi_errno_t e = uvwasi_fd_prestat_get(&g_wasi, A32(0), &s);
+    if (!e)
+        uvwasi_serdes_write_prestat_t(mem, A32(1), &s);
+    RET(e);
+}
+
+W(fd_prestat_dir_name)
+{
+    CHECK(A32(1), A32(2));
+    RET(uvwasi_fd_prestat_dir_name(&g_wasi, A32(0), (char *)mem + A32(1), A32(2)));
+}
+
+/** Reads n wasm iovecs at at into host ones, checking every buffer. */
+static uvwasi_errno_t iovs(rl_ctx *c, uint8_t *mem, uint32_t at, uint32_t n, uvwasi_iovec_t **out)
+{
+    if ((uint64_t)at + (uint64_t)n * UVWASI_SERDES_SIZE_iovec_t > c->mem_size)
+        return UVWASI_EFAULT;
+    *out = calloc(n ? n : 1, sizeof **out);
+    if (!*out)
+        return UVWASI_ENOMEM;
+    uvwasi_errno_t e = uvwasi_serdes_readv_iovec_t(mem, (size_t)c->mem_size, at, *out, n);
+    if (e)
+        free(*out);
+    return e;
+}
+
+static uvwasi_errno_t transfer(rl_ctx *c, uint8_t *mem, int write, int positional)
+{
+    uvwasi_iovec_t *v;
+    uvwasi_errno_t e = iovs(c, mem, A32(1), A32(2), &v);
+    if (e)
+        return e;
+    uvwasi_size_t n = 0;
+    uint32_t out = positional ? A32(4) : A32(3);
+    if (write)
+        e = positional ? uvwasi_fd_pwrite(&g_wasi, A32(0), (const uvwasi_ciovec_t *)v, A32(2), A64(3), &n)
+                       : uvwasi_fd_write(&g_wasi, A32(0), (const uvwasi_ciovec_t *)v, A32(2), &n);
+    else
+        e = positional ? uvwasi_fd_pread(&g_wasi, A32(0), v, A32(2), A64(3), &n)
+                       : uvwasi_fd_read(&g_wasi, A32(0), v, A32(2), &n);
+    free(v);
+    return e ? e : put32(c, mem, out, n);
+}
+
+W(fd_read) { READY(); RET(transfer(c, mem, 0, 0)); }
+W(fd_write) { READY(); RET(transfer(c, mem, 1, 0)); }
+W(fd_pread) { READY(); RET(transfer(c, mem, 0, 1)); }
+W(fd_pwrite) { READY(); RET(transfer(c, mem, 1, 1)); }
+
+W(fd_readdir)
+{
+    CHECK(A32(1), A32(2));
+    uvwasi_size_t used = 0;
+    uvwasi_errno_t e = uvwasi_fd_readdir(&g_wasi, A32(0), mem + A32(1), A32(2), A64(3), &used);
+    RET(e ? e : put32(c, mem, A32(4), used));
+}
+
+W(fd_seek)
+{
+    READY();
+    uvwasi_filesize_t at;
+    uvwasi_errno_t e = uvwasi_fd_seek(&g_wasi, A32(0), (uvwasi_filedelta_t)A64(1), (uvwasi_whence_t)A32(2), &at);
+    RET(e ? e : put64(c, mem, A32(3), at));
+}
+
+W(fd_tell)
+{
+    READY();
+    uvwasi_filesize_t at;
+    uvwasi_errno_t e = uvwasi_fd_tell(&g_wasi, A32(0), &at);
+    RET(e ? e : put64(c, mem, A32(1), at));
+}
+
+#define PATH(p, n) CHECK(p, n)
+
+W(path_create_directory)
+{
+    PATH(A32(1), A32(2));
+    RET(uvwasi_path_create_directory(&g_wasi, A32(0), (const char *)mem + A32(1), A32(2)));
+}
+
+W(path_filestat_get)
+{
+    PATH(A32(2), A32(3));
+    CHECK(A32(4), UVWASI_SERDES_SIZE_filestat_t);
+    uvwasi_filestat_t s;
+    uvwasi_errno_t e = uvwasi_path_filestat_get(&g_wasi, A32(0), A32(1), (const char *)mem + A32(2), A32(3), &s);
+    if (!e)
+        uvwasi_serdes_write_filestat_t(mem, A32(4), &s);
+    RET(e);
+}
+
+W(path_filestat_set_times)
+{
+    PATH(A32(2), A32(3));
+    RET(uvwasi_path_filestat_set_times(&g_wasi, A32(0), A32(1), (const char *)mem + A32(2), A32(3), A64(4), A64(5),
+                                       (uvwasi_fstflags_t)A32(6)));
+}
+
+W(path_link)
+{
+    PATH(A32(2), A32(3));
+    PATH(A32(5), A32(6));
+    RET(uvwasi_path_link(&g_wasi, A32(0), A32(1), (const char *)mem + A32(2), A32(3), A32(4),
+                         (const char *)mem + A32(5), A32(6)));
+}
+
+W(path_open)
+{
+    PATH(A32(2), A32(3));
+    uvwasi_fd_t fd;
+    uvwasi_errno_t e = uvwasi_path_open(&g_wasi, A32(0), A32(1), (const char *)mem + A32(2), A32(3),
+                                        (uvwasi_oflags_t)A32(4), A64(5), A64(6), (uvwasi_fdflags_t)A32(7), &fd);
+    RET(e ? e : put32(c, mem, A32(8), fd));
+}
+
+W(path_readlink)
+{
+    PATH(A32(1), A32(2));
+    CHECK(A32(3), A32(4));
+    uvwasi_size_t used = 0;
+    uvwasi_errno_t e = uvwasi_path_readlink(&g_wasi, A32(0), (const char *)mem + A32(1), A32(2),
+                                            (char *)mem + A32(3), A32(4), &used);
+    RET(e ? e : put32(c, mem, A32(5), used));
+}
+
+W(path_remove_directory)
+{
+    PATH(A32(1), A32(2));
+    RET(uvwasi_path_remove_directory(&g_wasi, A32(0), (const char *)mem + A32(1), A32(2)));
+}
+
+W(path_rename)
+{
+    PATH(A32(1), A32(2));
+    PATH(A32(4), A32(5));
+    RET(uvwasi_path_rename(&g_wasi, A32(0), (const char *)mem + A32(1), A32(2), A32(3), (const char *)mem + A32(4),
+                           A32(5)));
+}
+
+W(path_symlink)
+{
+    PATH(A32(0), A32(1));
+    PATH(A32(3), A32(4));
+    RET(uvwasi_path_symlink(&g_wasi, (const char *)mem + A32(0), A32(1), A32(2), (const char *)mem + A32(3), A32(4)));
+}
+
+W(path_unlink_file)
+{
+    PATH(A32(1), A32(2));
+    RET(uvwasi_path_unlink_file(&g_wasi, A32(0), (const char *)mem + A32(1), A32(2)));
+}
+
+W(poll_oneoff)
+{
+    uint32_t in = A32(0), out = A32(1), n = A32(2);
+    CHECK(in, (uint64_t)n * UVWASI_SERDES_SIZE_subscription_t);
+    CHECK(out, (uint64_t)n * UVWASI_SERDES_SIZE_event_t);
+    uvwasi_subscription_t *s = calloc(n ? n : 1, sizeof *s);
+    uvwasi_event_t *ev = calloc(n ? n : 1, sizeof *ev);
+    uvwasi_errno_t e = UVWASI_ENOMEM;
+    uvwasi_size_t got = 0;
+    if (s && ev) {
+        for (uint32_t i = 0; i < n; i++)
+            uvwasi_serdes_read_subscription_t(mem, in + i * UVWASI_SERDES_SIZE_subscription_t, &s[i]);
+        e = uvwasi_poll_oneoff(&g_wasi, s, ev, n, &got);
+        for (uint32_t i = 0; !e && i < got; i++)
+            uvwasi_serdes_write_event_t(mem, out + i * UVWASI_SERDES_SIZE_event_t, &ev[i]);
+    }
+    free(s);
+    free(ev);
+    RET(e ? e : put32(c, mem, A32(3), got));
+}
+
+W(proc_exit)
+{
+    c->exit_code = A32(0);
     return (uint64_t)rl_wasm_trap(c, mem, RL_WASM_TRAP_EXIT, 0);
 }
 
-RL_LIFTED(rlw_wasi_snapshot_preview1__args_sizes_get)
+W(proc_raise) { (void)mem; READY(); RET(uvwasi_proc_raise(&g_wasi, (uvwasi_signal_t)A32(0))); }
+W(sched_yield) { (void)mem; READY(); RET(uvwasi_sched_yield(&g_wasi)); }
+
+W(random_get)
 {
-    uint32_t pc = (uint32_t)c->fp[0], ps = (uint32_t)c->fp[1];
-    if (!in_bounds(c, pc, 4) || !in_bounds(c, ps, 4))
-        return ret(c, WASI_EFAULT);
-    uint32_t size = 0;
-    for (int i = 0; i < g_argc; i++)
-        size += (uint32_t)strlen(g_argv[i]) + 1;
-    rl_st32(mem, pc, (uint32_t)g_argc);
-    rl_st32(mem, ps, size);
-    return ret(c, WASI_ESUCCESS);
+    CHECK(A32(0), A32(1));
+    RET(uvwasi_random_get(&g_wasi, mem + A32(0), A32(1)));
 }
 
-RL_LIFTED(rlw_wasi_snapshot_preview1__args_get)
+W(sock_accept)
 {
-    uint32_t pv = (uint32_t)c->fp[0], pb = (uint32_t)c->fp[1];
-    for (int i = 0; i < g_argc; i++) {
-        uint32_t n = (uint32_t)strlen(g_argv[i]) + 1;
-        if (!in_bounds(c, pv + 4u * (uint32_t)i, 4) || !in_bounds(c, pb, n))
-            return ret(c, WASI_EFAULT);
-        rl_st32(mem, pv + 4u * (uint32_t)i, pb);
-        memcpy(mem + pb, g_argv[i], n);
-        pb += n;
+    READY();
+    uvwasi_fd_t fd;
+    uvwasi_errno_t e = uvwasi_sock_accept(&g_wasi, A32(0), (uvwasi_fdflags_t)A32(1), &fd);
+    RET(e ? e : put32(c, mem, A32(2), fd));
+}
+
+W(sock_recv)
+{
+    READY();
+    uvwasi_iovec_t *v;
+    uvwasi_errno_t e = iovs(c, mem, A32(1), A32(2), &v);
+    if (e)
+        RET(e);
+    uvwasi_size_t n = 0;
+    uvwasi_roflags_t fl = 0;
+    e = uvwasi_sock_recv(&g_wasi, A32(0), v, A32(2), (uvwasi_riflags_t)A32(3), &n, &fl);
+    free(v);
+    if (!e)
+        e = put32(c, mem, A32(4), n);
+    if (!e) {
+        if ((uint64_t)A32(5) + 2 > c->mem_size)
+            e = UVWASI_EFAULT;
+        else
+            uvwasi_serdes_write_uint16_t(mem, A32(5), fl);
     }
-    return ret(c, WASI_ESUCCESS);
+    RET(e);
 }
 
-RL_LIFTED(rlw_wasi_snapshot_preview1__environ_sizes_get)
+W(sock_send)
 {
-    uint32_t pc = (uint32_t)c->fp[0], ps = (uint32_t)c->fp[1];
-    if (!in_bounds(c, pc, 4) || !in_bounds(c, ps, 4))
-        return ret(c, WASI_EFAULT);
-    rl_st32(mem, pc, 0);
-    rl_st32(mem, ps, 0);
-    return ret(c, WASI_ESUCCESS);
+    READY();
+    uvwasi_iovec_t *v;
+    uvwasi_errno_t e = iovs(c, mem, A32(1), A32(2), &v);
+    if (e)
+        RET(e);
+    uvwasi_size_t n = 0;
+    e = uvwasi_sock_send(&g_wasi, A32(0), (const uvwasi_ciovec_t *)v, A32(2), (uvwasi_siflags_t)A32(3), &n);
+    free(v);
+    RET(e ? e : put32(c, mem, A32(4), n));
 }
 
-RL_LIFTED(rlw_wasi_snapshot_preview1__environ_get)
-{
-    (void)mem;
-    return ret(c, WASI_ESUCCESS);
-}
-
-RL_LIFTED(rlw_wasi_snapshot_preview1__clock_time_get)
-{
-    uint32_t id = (uint32_t)c->fp[0], out = (uint32_t)c->fp[2];
-    if (!in_bounds(c, out, 8))
-        return ret(c, WASI_EFAULT);
-    struct timespec ts;
-    if (clock_gettime(id == 0 ? CLOCK_REALTIME : CLOCK_MONOTONIC, &ts) != 0)
-        return ret(c, WASI_EINVAL);
-    rl_st64(mem, out, (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec);
-    return ret(c, WASI_ESUCCESS);
-}
-
-RL_LIFTED(rlw_wasi_snapshot_preview1__fd_close)
-{
-    (void)mem;
-    return ret(c, WASI_ESUCCESS);
-}
-
-RL_LIFTED(rlw_wasi_snapshot_preview1__fd_seek)
-{
-    (void)mem;
-    return ret(c, WASI_ESUCCESS);
-}
-
-RL_LIFTED(rlw_wasi_snapshot_preview1__fd_fdstat_get)
-{
-    uint32_t fd = (uint32_t)c->fp[0], out = (uint32_t)c->fp[1];
-    if (fd > 2)
-        return ret(c, WASI_EBADF);
-    if (!in_bounds(c, out, 24))
-        return ret(c, WASI_EFAULT);
-    memset(mem + out, 0, 24);
-    rl_st8(mem, out, 2);
-    return ret(c, WASI_ESUCCESS);
-}
+W(sock_shutdown) { (void)mem; READY(); RET(uvwasi_sock_shutdown(&g_wasi, A32(0), (uvwasi_sdflags_t)A32(1))); }

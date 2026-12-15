@@ -67,7 +67,13 @@ RL_RUNTIME_API void rl_wasm_set_elem(rl_ctx *c, rl_wasm_table *tb, uint64_t i, u
 /** @brief The message of trap code. */
 RL_RUNTIME_API const char *rl_wasm_trap_message(uint32_t code);
 
-/** @brief WASI preview1: the program's arguments, set before rl_wasm_call. */
-RL_RUNTIME_API void rl_wasi_args(int argc, char **argv);
+/**
+ * @brief Starts the WASI preview1 layer (uvwasi) for the program's argc
+ * arguments argv, the environment envp (NULL-terminated "NAME=value"
+ * strings) and npre preopened folders: guest path guest[i] is the host
+ * folder host[i]. Stdin, stdout and stderr are the host's. 0 on success.
+ */
+RL_RUNTIME_API int rl_wasi_init(int argc, const char **argv, const char **envp, int npre, const char **guest,
+                                const char **host);
 
 #endif
