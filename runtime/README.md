@@ -395,11 +395,10 @@ any storage with no tree.
   stops otherwise. Setting and then resetting a width needs no feature;
   ordinary filled triangles and rasterizer discard do not consume it.
 - NVN post-snap conservative coverage requires `VK_EXT_conservative_rasterization`
-  and exact support for the requested quarter-pixel dilation. For filled
-  triangle draws, a host that also covers degenerate triangles or adds a
-  base overestimate can cover extra pixels. The runtime warns once and
-  reports those draws per present. Unsupported draws stop
-  instead of drawing ordinary coverage or reducing the dilation. Pre-snap
+  and uses the largest supported quarter-pixel dilation up to the request.
+  A smaller dilation can miss pixels; a host that covers degenerate triangles
+  or adds a base overestimate can cover extra pixels. The runtime warns once
+  for each difference and reports affected draws per present. Pre-snap
   modes and conservative non-fill polygon modes also stop. Turning coverage
   off does not erase the programmed dilation.
 - Guest threads run on host threads, scheduled the way Horizon schedules
