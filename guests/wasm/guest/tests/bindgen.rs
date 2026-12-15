@@ -1671,3 +1671,42 @@ int main(void) {
         "wasm-promise-executor-is-synchronous",
     );
 }
+#[test]
+fn inclusive_key_range() {
+    run(
+        r#"(module
+      (import "./test_bg.js" "__wbg_0" (func (param externref externref) (result externref)))
+      (memory 1)
+      (func (export "noop"))
+      )"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        __wbg_0: function() {
+            const ret = IDBKeyRange.bound(arg0, arg1); return ret;
+        },
+    };
+}
+"#,
+        r#"
+#include <assert.h>
+#include <wasm.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm = r, .global = rlw_object(r)};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    uint64_t a[]={rlw_string(r,"a",1),rlw_string(r,"c",1)},v;
+    assert(!rl_wasm_call(c,mem,0,a,&v));
+    assert(rlw_instanceof(r,v,"IDBKeyRange"));
+    assert(rlw_get(r,v,"lower")==a[0] && rlw_get(r,v,"upper")==a[1]);
+    assert(rlw_get(r,v,"lowerOpen")==RLW_FALSE);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-inclusive-key-range",
+    );
+}
