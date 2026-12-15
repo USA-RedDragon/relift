@@ -489,9 +489,9 @@ static u128 to_int(uint64_t b, uint8_t rn, unsigned bits)
     return v;
 }
 
-rl_u128 rl_ppc_fcore(unsigned op, uint64_t a, uint64_t b, uint64_t c, unsigned ctl)
+/* Keep the exact arithmetic stack frame off the common rounding path. */
+__attribute__((noinline)) static u128 general_fcore(unsigned op, uint64_t a, uint64_t b, uint64_t c, unsigned ctl)
 {
-    op &= 0xF;
     mode m = {(uint8_t)(ctl & 3), (ctl & 4) != 0, (ctl & 8) != 0, (ctl & 16) != 0, (ctl & 32) != 0};
     bool xenon = (ctl & 64) != 0;
     switch (op) {
@@ -548,4 +548,30 @@ rl_u128 rl_ppc_fcore(unsigned op, uint64_t a, uint64_t b, uint64_t c, unsigned c
     default: return 0;
     }
     return round_to(&x, m);
+}
+
+rl_u128 rl_ppc_fcore(unsigned op, uint64_t a, uint64_t b, uint64_t c, unsigned ctl)
+{
+    op &= 0xF;
+    /* FRSP usually rounds a normal double to nearest single. In the
+     * interior of the single exponent range the widened result has the
+     * same encoding with 29 low bits cleared. A carry can increment the
+     * exponent directly; leave the last binade and tiny results to
+     * round_to for overflow, underflow, traps and NI. Preserve unpack's
+     * rejection of non-finite inputs, even in unused operand slots. */
+    if (op == OP_ROUND && (ctl & 7) == 4) {
+        if (((a >> 52) & 0x7FF) == 0x7FF || ((c >> 52) & 0x7FF) == 0x7FF)
+            return 0;
+        if ((b << 1) == 0)
+            return b;
+        unsigned e = (unsigned)(b >> 52) & 0x7FF;
+        if (e >= 1023 - 126 && e < 1023 + 127) {
+            const uint64_t unit = UINT64_C(1) << 29;
+            uint64_t tail = b & (unit - 1);
+            bool up = tail > unit / 2 || (tail == unit / 2 && (b & unit));
+            uint64_t bits = (b - tail) + (up ? unit : 0);
+            return bits | (tail ? FI : 0) | (up ? FR : 0);
+        }
+    }
+    return general_fcore(op, a, b, c, ctl);
 }

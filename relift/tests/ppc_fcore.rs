@@ -135,6 +135,20 @@ fn the_c_fp_core_matches_the_rust_one_bit_for_bit() {
             }
         }
     }
+    // Round widened singles at even and odd ties, including carry and
+    // the boundaries where the single exponent needs special handling.
+    for e in [896u64, 897, 1023, 1149, 1150] {
+        for high in [0, 1, 0x7f_ffff] {
+            for tail in [0, (1 << 28) - 1, 1 << 28, (1 << 28) + 1] {
+                for sign in [0, 1 << 63] {
+                    let b = sign | (e << 52) | (high << 29) | tail;
+                    for &ctl in CTLS {
+                        cases.push((7, 0, b, 0, ctl));
+                    }
+                }
+            }
+        }
+    }
     // Force cancellation in SUB and MSUB with both signs of B, including
     // signed zero. Exercise the corresponding addition paths unchanged.
     for &b in EDGE {
