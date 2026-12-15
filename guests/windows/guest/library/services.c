@@ -203,6 +203,40 @@ __declspec(dllexport) word math(word x)
     return 100;
 }
 
+/* CPUID and the rep string instructions, as MSVC's memcpy and CRT probes use them. */
+__declspec(dllexport) word strops(word poison)
+{
+    unsigned a, b, c, d;
+    __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(0), "c"(0));
+    if (!a || !b)
+        return 1;
+    __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(1), "c"(0));
+    if (!(d & (1u << 26)))
+        return 2;
+    static char src[64] = "lifted string ops", dst[64];
+    char *si = src, *di = dst;
+    word n = 18;
+    __asm__ volatile("rep movsb" : "+S"(si), "+D"(di), "+c"(n) : : "memory");
+    if (n || dst[7] != 's' || di != dst + 18)
+        return 3;
+    di = dst + 32;
+    n = 8;
+    __asm__ volatile("rep stosb" : "+D"(di), "+c"(n) : "a"(0x5a) : "memory");
+    if (dst[39] != 0x5a || dst[40])
+        return 4;
+    di = src;
+    n = ~0ull;
+    __asm__ volatile("repne scasb" : "+D"(di), "+c"(n) : "a"(0) : "memory");
+    if (~n - 1 != 17)
+        return 5;
+    if (poison) {
+        di = (char *)poison;
+        n = 4;
+        __asm__ volatile("rep stosb" : "+D"(di), "+c"(n) : "a"(0) : "memory");
+    }
+    return 100;
+}
+
 __declspec(dllexport) word counters(void) { return inits * 1000 + exits; }
 __declspec(dllexport) word finish(void) { _execute_onexit_table(table); DeleteCriticalSection(cs); return exits; }
 __declspec(dllexport) word fail(void) { abort(); return 9; }

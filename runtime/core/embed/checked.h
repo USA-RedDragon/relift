@@ -43,3 +43,11 @@ uint64_t embed_fault(rl_ctx *c, int status);
 #define rl_cas(m,a,n,e,v,o) rl_cas(m,CHECK_ADDR(a,n,1,n),n,e,v,o)
 #define rl_cas128(m,a,e,v,o) rl_cas128(m,CHECK_ADDR(a,16,1,16),e,v,o)
 #define rl_dc_zva(m,a) rl_dc_zva(m,CHECK_ADDR((a) & ~(uint64_t)(RL_DC_ZVA_BYTES-1),RL_DC_ZVA_BYTES,1,1))
+#ifdef RL_X64_CODE_SHIFT
+uint64_t embed_x64_str(rl_ctx *c, uint8_t *mem, uint32_t spec, uint64_t rsi, uint64_t rdi, uint64_t rcx, uint64_t rax,
+                       uint64_t df);
+#define rl_x64_str(m,spec,si,di,cx,ax,df) \
+    ({ uint64_t n_ = embed_x64_str(c, m, spec, si, di, cx, ax, df); \
+       if (RL_UNLIKELY(c->pend.kind != RL_PEND_NONE)) return RL_PENDING; \
+       n_; })
+#endif

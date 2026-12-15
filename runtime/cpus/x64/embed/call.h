@@ -1,5 +1,6 @@
 /* Win64 call frame in nonidentity guest storage. */
 #include <relift/x64/abi.h>
+#include <time.h>
 #include "core/embed/instance.h"
 #define CODE_SHIFT RL_X64_CODE_SHIFT
 #define COOKIE UINT64_C(0xff0)
@@ -51,4 +52,35 @@ static int enter(struct rl_thread *t, uint64_t pc, const uint64_t args[8], uint6
     if (!rc)
         *out = c.r[0];
     return rc;
+}
+/* CPUID: the runtime's own answer (cpus/x64/cpuid.c, compiled into the
+ * product), which needs only a clock for RDTSC. */
+uint64_t rl_clock_ns(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+}
+
+/* String instructions with every element checked: a rep stops at the first
+ * address outside the instance, and the call fails with MEMORY. */
+uint64_t embed_x64_str(rl_ctx *c, uint8_t *mem, uint32_t spec, uint64_t rsi, uint64_t rdi, uint64_t rcx, uint64_t rax,
+                       uint64_t df)
+{
+    unsigned kind = spec & 15u, rep = (spec >> 4) & 15u, size = (spec >> 8) & 15u;
+    uint64_t step = df ? (uint64_t)-(int64_t)size : size, count = rep ? rcx : 1;
+    for (uint64_t done = 0; done < count; ++done) {
+        int src = kind == 0 || kind == 2 || kind == 3, dst = kind != 2, write = kind <= 1;
+        if ((src && !embed_access(c, rsi + done * step, size, 0, 1)) ||
+            (dst && !embed_access(c, rdi + done * step, size, write, 1)))
+            return done;
+        uint64_t n = rl_x64_str(mem, spec & ~(15u << 4), rsi + done * step, rdi + done * step, 1, rax, df);
+        if (kind >= 3 && rep) {
+            uint64_t fl = rl_x64_strv(mem, spec, rsi + done * step, rdi + done * step, 1, rax, df);
+            if ((rep == 1 && !(fl & 0x40u)) || (rep == 2 && (fl & 0x40u)))
+                return done + 1;
+        }
+        (void)n;
+    }
+    return count;
 }
