@@ -6,6 +6,7 @@
 #include "runner.h"
 
 #include <relift/camfind.h>
+#include <relift/upscale.h>
 
 #include <math.h>
 #include <stdbool.h>
@@ -376,4 +377,52 @@ TEST(camfind_accepts_a_right_camera_in_a_busy_field_but_not_a_still_one)
     CHECK(!rl_camfind_accepts(0.82, 0.81));
     CHECK(!rl_camfind_accepts(0.317, 0.044));
     CHECK(!rl_camfind_accepts(0.7, -1));
+}
+
+/** @brief clip = M * p for a row major M. */
+static void clip_of(const float m[16], const float p[4], double out[4])
+{
+    for (int r = 0; r < 4; r++)
+        out[r] = (double)m[r * 4] * p[0] + (double)m[r * 4 + 1] * p[1] + (double)m[r * 4 + 2] * p[2] +
+                 (double)m[r * 4 + 3] * p[3];
+}
+
+TEST(camfind_jitter_moves_the_found_projection_by_the_offset_in_its_own_layout)
+{
+    /* A reversed-depth perspective, y up, stored column major (Scarlet's bank 2 +0x0 kind). */
+    const float rm[16] = { 1.2f, 0, 0.1f, 0, 0, 2.1f, -0.05f, 0, 0, 0, 0, 0.1f, 0, 0, -1, 0 };
+    float cm[16];
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++)
+            cm[c * 4 + r] = rm[r * 4 + c];
+    const uint32_t flags = RL_CAMFIND_COLUMN_MAJOR | RL_CAMFIND_Y_UP;
+    const float ndc[2] = { 0.25f / 640.0f, -0.375f / 360.0f };
+    float j[16];
+    memcpy(j, cm, sizeof j);
+    rl_camfind_jitter(j, flags, ndc);
+    float a[16], b[16];
+    rl_camfind_row_major(cm, flags, a);
+    rl_camfind_row_major(j, flags, b);
+    const float pts[3][4] = { { 1, 2, -5, 1 }, { -3, 0.5f, -40, 1 }, { 0.2f, -0.1f, -0.7f, 1 } };
+    for (int i = 0; i < 3; i++) {
+        double c0[4], c1[4];
+        clip_of(a, pts[i], c0);
+        clip_of(b, pts[i], c1);
+        /* Content moves right by ndc x and down by ndc y: clip y up, so the y row moves by minus. */
+        CHECK(fabs(c1[0] / c1[3] - (c0[0] / c0[3] + ndc[0])) < 1e-6);
+        CHECK(fabs(c1[1] / c1[3] - (c0[1] / c0[3] - ndc[1])) < 1e-6);
+        CHECK(c1[2] == c0[2] && c1[3] == c0[3]);
+    }
+    /* Taking the jitter off (the motion side) gives back the matrix the camera search reads. */
+    rl_upscale_unjitter(b, ndc, true);
+    for (int i = 0; i < 16; i++)
+        CHECK(fabsf(b[i] - a[i]) < 1e-6f);
+    /* Row major, y down: x and y both move with the content. */
+    memcpy(j, rm, sizeof j);
+    rl_camfind_jitter(j, 0, ndc);
+    double c0[4], c1[4];
+    clip_of(rm, pts[0], c0);
+    clip_of(j, pts[0], c1);
+    CHECK(fabs(c1[0] / c1[3] - (c0[0] / c0[3] + ndc[0])) < 1e-6);
+    CHECK(fabs(c1[1] / c1[3] - (c0[1] / c0[3] + ndc[1])) < 1e-6);
 }

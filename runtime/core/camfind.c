@@ -15,6 +15,16 @@ void rl_camfind_row_major(const float m[16], uint32_t flags, float out[16])
             out[r * 4 + c] = (flags & RL_CAMFIND_COLUMN_MAJOR) ? m[c * 4 + r] : m[r * 4 + c];
 }
 
+void rl_camfind_jitter(float m[16], uint32_t flags, const float ndc[2])
+{
+    float r[16];
+    rl_camfind_row_major(m, flags, r);
+    const float back[2] = { -ndc[0], -ndc[1] };
+    rl_upscale_unjitter(r, back, (flags & RL_CAMFIND_Y_UP) != 0);
+    /* row_major is its own inverse: a transpose for column major, a copy otherwise. */
+    rl_camfind_row_major(r, flags, m);
+}
+
 static double det3(const float *m, int a, int b, int c, int r0, int r1, int r2)
 {
     return (double)m[r0 * 4 + a] * ((double)m[r1 * 4 + b] * m[r2 * 4 + c] - (double)m[r1 * 4 + c] * m[r2 * 4 + b]) -
