@@ -696,7 +696,7 @@ TEST(two_members_of_one_archive_switch_live_apart_and_an_ordinary_file_stays_out
     CHECK_EQ(read_byte(path, 5), 'g');
 
     /* Loaded copies: A at 0x100, B (the neighbour) at 0x140, the font's lookalike at 0x180, a decoy holding B's
-     * samples where only A's anchor could look, at 0x1c0, and bytes that are neither at 0x200. */
+     * samples in a short pool at 0x1c0, and bytes that are neither at 0x200. */
     memset(g_mem, '.', sizeof g_mem);
     memcpy(g_mem + 0x100 + 4, "pq", 2);
     g_mem[0x100 + 6] = 'X';
@@ -707,6 +707,8 @@ TEST(two_members_of_one_archive_switch_live_apart_and_an_ordinary_file_stays_out
     g_mem[0x200 + 6] = 'Z';
     rl_prompts_loaded(g_mem, 0x200, 16);   /* (samples differ: nothing is written there, ever) */
     rl_prompts_loaded(g_mem, 0x180, 16);
+    memcpy(g_mem + 0x1c4, "rs", 2);
+    rl_prompts_loaded(g_mem, 0x1c0, 6);   /* same samples, but the live byte lies outside this smaller pool */
     rl_prompts_loaded(g_mem, 0x140, 16);   /* B's samples: only B takes it, not A */
     rl_prompts_loaded(g_mem, 0x100, 16);
 

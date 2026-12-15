@@ -64,6 +64,8 @@ typedef struct {
     uint32_t nanchors, nsamples;
     const uint8_t *anchors;
     p_run *samples;
+    /** @brief First byte past the last live write. Smaller pools can share the same sampled prefix. */
+    uint64_t live_end;
     /** @brief A loaded copy: the guest range it lies in and where its content begins; base 0 when none is known. */
     uint64_t lo, hi, at;
     /** @brief The copy is looked for in the game's memory (rl_prompts_set_regions) and written only where it holds
@@ -264,6 +266,11 @@ static bool parse(void)
                 }
                 if (!r.bad && !read_runs(&r, &va->nlive, &va->live, UINT64_MAX))
                     return false;
+                for (uint32_t k = 0; k < va->nlive; k++) {
+                    uint64_t end = (uint64_t)va->live[k].offset + va->live[k].len;
+                    if (end > f->live_end)
+                        f->live_end = end;
+                }
             }
         }
     }
@@ -609,7 +616,8 @@ void rl_prompts_loaded(const uint8_t *mem, uint64_t addr, uint64_t size)
         for (uint32_t a = 0; a < f->nanchors; a++) {
             uint32_t off = (uint32_t)f->anchors[4 * a] | (uint32_t)f->anchors[4 * a + 1] << 8 |
                            (uint32_t)f->anchors[4 * a + 2] << 16 | (uint32_t)f->anchors[4 * a + 3] << 24;
-            if (addr < off || !samples_match(f, mem, addr, addr + size, addr - off))
+            if (addr < off || (f->live_end > off && f->live_end - off > size) ||
+                !samples_match(f, mem, addr, addr + size, addr - off))
                 continue;
             f->lo = addr;
             f->hi = addr + size;
