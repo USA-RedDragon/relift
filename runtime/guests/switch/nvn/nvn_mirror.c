@@ -129,7 +129,7 @@ typedef struct pinfo {
     uint32_t rb, next_rb;
     uint16_t in, len, next_in, next_len;
     uint8_t bank, kind, next_bank;
-    bool chained;
+    bool chained, refresh_shadow;
 } pinfo;
 
 typedef struct mirror {
@@ -492,6 +492,13 @@ static void land_unit(nvn_track_shadow *s, uint64_t u, uint8_t *dst, int cause)
     mirror *m = (mirror *)((uint8_t *)s - offsetof(mirror, sh));
     pinfo *p = &m->pi[u];
     bank *b = &mi.banks[p->bank];
+    /* A pending piece lands before an upload or a new base reads the shadow. A clean covering replacement
+     * needs neither: it inherits the obligation to install the device bytes. Even discarded guest mappings
+     * keep the shadow of the device contents. The page claim protects this copy until pend clears. */
+    if (p->refresh_shadow) {
+        memcpy(s->bytes + u * PAGE + p->in, b->rb.map + p->rb, p->len);
+        __atomic_add_fetch(&mi.chk.pending_shadow_bytes, p->len, __ATOMIC_RELAXED);
+    }
     if (!dst) {
         if (p->chained) {
             memset(mi.banks[p->next_bank].base + p->next_rb, 0, p->next_len);
@@ -1971,10 +1978,7 @@ static void register_piece(mirror *m, uint64_t off, uint64_t n, uint64_t rb, uin
     uint64_t u = off / PAGE, guest = m->guest + off;
     bank *b = &mi.banks[mi.rec_bank];
     uint8_t *sh = shadow_unit(m, u, false);
-    if (sh && m->shadow_ver[u] <= mi.rec_up) {
-        memcpy(sh + off % PAGE, b->rb.map + rb, n);
-        mi.chk.register_shadow_bytes += n;
-    }
+    bool refresh_shadow = sh && m->shadow_ver[u] <= mi.rec_up;
     nvn_wwatch_note(guest, n, "a mirror readback (pending until the CPU touches it)");
     if (k != BASE_CHAINED && __atomic_load_n(&m->sh.pend[u], __ATOMIC_ACQUIRE))
         nvn_track_pend_land(guest, n, NVN_LAND_RECORD);
@@ -1998,7 +2002,7 @@ static void register_piece(mirror *m, uint64_t off, uint64_t n, uint64_t rb, uin
         k = BASE_GUEST;
     }
     *p = (pinfo){ .rb = (uint32_t)rb, .in = (uint16_t)(off % PAGE), .len = (uint16_t)n, .bank = (uint8_t)mi.rec_bank,
-                  .kind = k };
+                  .kind = k, .refresh_shadow = refresh_shadow };
     __atomic_add_fetch(&b->live, 1, __ATOMIC_ACQ_REL);
     __atomic_add_fetch(&mi.chk.registered_bytes, n, __ATOMIC_RELAXED);
     __atomic_store_n(&m->sh.pend[u], 1, __ATOMIC_RELEASE);
@@ -2584,7 +2588,7 @@ void nvn_mirror_check_report(uint64_t frames)
            "per present: mirror on demand: %.1f KiB written by the device, %.1f KiB landed in guest memory, %.1f KiB "
            "superseded, %.1f KiB dropped with their pages; %.1f pieces landed (read %.1f, write %.1f, fault %.1f, "
            "sync %.1f, upload %.1f, record %.1f, staging reuse %.1f, free %.1f, map change %.1f); %llu pages pending; "
-           "%llu readbacks landed early for a map change; %.1f KiB read from staging for shadows at registration",
+           "%llu readbacks landed early for a map change; %.1f KiB read from staging for pending shadows",
            (double)(now.registered_bytes - last.registered_bytes) / 1024 / f,
            (double)(now.landed_bytes - last.landed_bytes) / 1024 / f,
            (double)(now.superseded_bytes - last.superseded_bytes) / 1024 / f,
@@ -2598,7 +2602,7 @@ void nvn_mirror_check_report(uint64_t frames)
            (double)(now.land[NVN_LAND_REUSE] - last.land[NVN_LAND_REUSE]) / f,
            (double)(now.land[NVN_LAND_FREE] - last.land[NVN_LAND_FREE]) / f,
            (double)(now.land[NVN_LANDRULE_MAP] - last.land[NVN_LANDRULE_MAP]) / f, (unsigned long long)now.pending_pages,
-           (unsigned long long)now.map_early, (double)(now.register_shadow_bytes - last.register_shadow_bytes) / 1024 / f);
+           (unsigned long long)now.map_early, (double)(now.pending_shadow_bytes - last.pending_shadow_bytes) / 1024 / f);
     if (check_mode())
         rl_log(now.unresolved || now.stale_upload || now.stale_bind || now.stale_map || now.null_bind ||
                        now.unmapped_bind || now.dropped_gpu

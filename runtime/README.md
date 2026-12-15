@@ -564,9 +564,9 @@ GPU memory pool pool 0x1a2000000 (host): GPU reads 78.5 (2.5 GiB bound), GPU wri
   stores through built addresses and marks no pages), `unmarked store` (such a program with no page marks), `write
   ranges lost` (the batch's write ranges overflowed) and `device may write` (the device may write while the batch is
   pending). Uploads are the bytes the layer copied from guest memory for draws and images; readbacks and mirror
-  uploads are the bytes a mirror moved each way. In `mirror on demand`, `read from staging for shadows at
-  registration` counts bytes the CPU copied to keep existing mirror shadows current before guest access. A piece can
-  contribute here even if it is later superseded without landing. Do not add these bytes to the device transfer size.
+  uploads are the bytes a mirror moved each way. In `mirror on demand`, `read from staging for pending shadows`
+  counts bytes the CPU copied to refresh existing shadows when a pending piece landed or was discarded. A clean
+  covering replacement skips this copy for the superseded bytes. Do not add this count to the device transfer size.
 - Per pool, `GPU reads` and `GPU writes` count commands that bind it with that use (and the bytes bound, summed),
   `CPU pages written` the 4 KiB pages the guest wrote since the last report, from the write tracker: a write opens its
   group of 16 host pages, so a count is rounded up to that. Pools in host memory are tracked while the report is on, so

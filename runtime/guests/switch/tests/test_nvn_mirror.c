@@ -4752,8 +4752,8 @@ static void od_end(void)
     rl_settings_set("nvn.memory", "auto");
 }
 
-/** A pending write to a marked unit updates its held shadow before a CPU access lands the guest bytes. */
-TEST(nvn_mirror_on_demand_reports_the_bank_read_for_a_held_shadow)
+/** The shadow sees only the surviving device bytes, when the guest accesses the pending unit. */
+TEST(nvn_mirror_on_demand_does_not_read_superseded_bytes_for_the_shadow)
 {
     od_env e;
     nvn_mirror_marks_force(1);
@@ -4766,11 +4766,19 @@ TEST(nvn_mirror_on_demand_reports_the_bank_read_for_a_held_shadow)
         nvn_mirror_check_take(&pending);
         CHECK_EQ(pending.registered_bytes - before.registered_bytes, 256u);
         CHECK_EQ(pending.landed_bytes - before.landed_bytes, 0u);
-        CHECK_EQ(pending.register_shadow_bytes - before.register_shadow_bytes, 256u);
-        CHECK_EQ(rl_ld32(e.m, e.at + 8 * e.hp + 4 * 5), 106u);
+        CHECK_EQ(pending.pending_shadow_bytes - before.pending_shadow_bytes, 0u);
+        for (uint32_t i = 0; i < 64; i++)
+            rl_st32(e.m, e.at + 4ull * i, 200 + i);
+        rl_dirty_mark(e.at, 256);
+        nvn_mirror_take();
+        CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64));
+        nvn_mirror_check_take(&pending);
+        CHECK_EQ(pending.superseded_bytes - before.superseded_bytes, 256u);
+        CHECK_EQ(pending.pending_shadow_bytes - before.pending_shadow_bytes, 0u);
+        CHECK_EQ(rl_ld32(e.m, e.at + 8 * e.hp + 4 * 5), 206u);
         nvn_mirror_check_take(&landed);
         CHECK_EQ(landed.landed_bytes - pending.landed_bytes, 256u);
-        CHECK_EQ(landed.register_shadow_bytes, pending.register_shadow_bytes);
+        CHECK_EQ(landed.pending_shadow_bytes - pending.pending_shadow_bytes, 256u);
     }
     od_end();
     nvn_mirror_marks_force(0);
