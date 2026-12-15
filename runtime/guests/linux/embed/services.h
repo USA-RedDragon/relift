@@ -1,4 +1,5 @@
 #include "core/embed/heap.h"
+#include "bytes.h"
 
 static void sysv_malloc(rl_ctx *c, uint8_t *mem)
 {
