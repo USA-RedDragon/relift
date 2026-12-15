@@ -226,9 +226,37 @@ static void *srw;
 static void *once;
 static word shared;
 
+__declspec(dllimport) char *GetCommandLineA(void);
+__declspec(dllimport) unsigned short *GetCommandLineW(void);
+__declspec(dllimport) void GetStartupInfoW(void *);
+__declspec(dllimport) void *GetStdHandle(unsigned);
+__declspec(dllimport) int GetCPInfo(unsigned, void *);
+__declspec(dllimport) int IsValidCodePage(unsigned);
+__declspec(dllimport) unsigned short *GetEnvironmentStringsW(void);
+__declspec(dllimport) int FreeEnvironmentStringsW(unsigned short *);
+__declspec(dllimport) unsigned GetACP(void);
+__declspec(dllimport) unsigned GetOEMCP(void);
 int start(void *module, unsigned reason, void *reserved)
 {
     if (reason == 1) {
+        unsigned short *a = GetEnvironmentStringsW(), *b = GetEnvironmentStringsW();
+        if (!a || !b || a == b || a[0] || a[1] || !FreeEnvironmentStringsW(a) || !FreeEnvironmentStringsW(b))
+            return 0;
+        unsigned cp[5];
+        if (!IsValidCodePage(65001) || IsValidCodePage(99999) || !GetCPInfo(0, cp) || cp[0] != 4 ||
+            !GetCPInfo(20127, cp) || cp[0] != 1 || GetCPInfo(99999, cp) || GetLastError() != 87)
+            return 0;
+        unsigned si[26];
+        GetStartupInfoW(si);
+        if (si[0] != sizeof si || si[15] || GetStdHandle((unsigned)-11) || GetACP() != 65001 || GetOEMCP() != 65001)
+            return 0;
+        char *line = GetCommandLineA();
+        unsigned short *wide = GetCommandLineW();
+        if (!line || !line[0] || !wide || line != GetCommandLineA() || wide != GetCommandLineW())
+            return 0;
+        for (unsigned i = 0; line[i]; ++i)
+            if (line[i] != wide[i])
+                return 0;
         _initterm(ctors, ctors + 4);
         if (_initterm_e(ectors, ectors + 2) || _initialize_onexit_table(table))
             return 0;

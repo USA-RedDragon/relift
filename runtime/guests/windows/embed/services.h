@@ -663,6 +663,72 @@ SVC(svc_kernel32_GetModuleHandleExW) { module_handle_ex(c, mem, 1); }
 /* The DLL's own path is C:\relift\<its file name>; the system module is
  * C:\Windows\System32\kernel32.dll. A short buffer is filled, truncated
  * and terminated, with ERROR_INSUFFICIENT_BUFFER, as on Windows 10. */
+/* An embedded image has no parent command line, console, or inherited
+ * descriptors. Use the guest module path as argv[0], not the host's argv. */
+static void command_line(rl_ctx *c, uint8_t *mem, unsigned wide)
+{
+    uint64_t *slot = &c->thread->image->command_line[wide];
+    if (!*slot) {
+        size_t len = strlen(module_file);
+        uint64_t p = heap_zeroed(c, (len + 3) * (wide + 1));
+        if (!p) {
+            embed_fault(c, RESOURCE);
+            return;
+        }
+        for (size_t i = 0; i < len + 2; ++i) {
+            uint8_t ch = i && i <= len ? (uint8_t)module_file[i - 1] : '"';
+            if (wide)
+                rl_st16(mem, p + i * 2, ch);
+            else
+                mem[p + i] = ch;
+        }
+        *slot = p;
+    }
+    RET(*slot);
+}
+SVC(svc_kernel32_GetCommandLineA) { command_line(c, mem, 0); }
+SVC(svc_kernel32_GetCommandLineW) { command_line(c, mem, 1); }
+SVC(svc_kernel32_GetStartupInfoW)
+{
+    uint64_t p = A(0);
+    CHECK(p, 104, 1);
+    memset(mem + p, 0, 104);
+    rl_st32(mem, p, 104);
+}
+SVC(svc_kernel32_GetStdHandle)
+{
+    uint32_t id = (uint32_t)A(0);
+    if (id < (uint32_t)-12 || id > (uint32_t)-10) {
+        set_error(c, mem, 6);
+        RET(UINT64_MAX);
+    } else {
+        RET(0);
+    }
+}
+/* Both default pages use the same UTF-8 conversion path as CP_ACP. */
+/* Embedded products inherit no enumerable environment. In particular,
+ * do not hand the caller's credentials to a DLL via its CRT startup. Each
+ * query owns a distinct, double-NUL-terminated UTF-16 environment block. */
+SVC(svc_kernel32_GetEnvironmentStringsW)
+{
+    uint64_t block = heap_zeroed(c, 4);
+    if (!block)
+        set_error(c, mem, 8);
+    RET(block);
+}
+SVC(svc_kernel32_FreeEnvironmentStringsW)
+{
+    if (!A(0)) {
+        set_error(c, mem, 87);
+        RET(0);
+        return;
+    }
+    heap_free(c, A(0));
+    RET(c->pend.kind == RL_PEND_NONE);
+}
+SVC(svc_kernel32_GetACP) { RET(65001); }
+SVC(svc_kernel32_GetOEMCP) { RET(65001); }
+
 static void module_file_name(rl_ctx *c, uint8_t *mem, int wide)
 {
     uint64_t h = A(0), buf = A(1), size = (uint32_t)A(2);
@@ -771,9 +837,28 @@ SVC(svc_kernel32_SleepConditionVariableSRW) { embed_fault(c, BUSY); }
 SVC(svc_kernel32_SleepConditionVariableCS) { embed_fault(c, BUSY); }
 
 /* UTF-8 (65001) or ASCII code pages only; others fault. */
+static int default_page(uint64_t page) { return page == 0 || page == 1 || page == 3; }
+static int supported_page(uint64_t page) { return page == 65001 || page == 20127; }
+SVC(svc_kernel32_IsValidCodePage) { RET(supported_page((uint32_t)A(0))); }
+SVC(svc_kernel32_GetCPInfo)
+{
+    uint32_t page = (uint32_t)A(0);
+    uint64_t info = A(1);
+    if (!info || (!default_page(page) && !supported_page(page))) {
+        set_error(c, mem, 87);
+        RET(0);
+        return;
+    }
+    CHECK(info, 20, 1);
+    memset(mem + info, 0, 20);
+    rl_st32(mem, info, page == 20127 ? 1 : 4);
+    mem[info + 4] = '?';
+    RET(1);
+}
+
 static int utf8_page(rl_ctx *c, uint64_t page)
 {
-    if (page == 65001 || page == 0 || page == 3 || page == 20127)
+    if (default_page(page) || supported_page(page))
         return 1;
     embed_fault(c, GUEST);
     return 0;
