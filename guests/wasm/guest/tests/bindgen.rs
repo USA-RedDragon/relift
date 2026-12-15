@@ -1765,3 +1765,78 @@ int main(void) {
         "wasm-clamped-image-data-round-trip",
     );
 }
+#[test]
+fn blob_snapshot_and_revocation() {
+    run(
+        r#"(module
+      (import "./test_bg.js" "__wbg_0" (func (param externref externref) (result externref)))
+      (import "./test_bg.js" "__wbg_1" (func (param externref) (result externref)))
+      (import "./test_bg.js" "__wbg_2" (func (param i32 externref)))
+      (import "./test_bg.js" "__wbg_3" (func (param i32 i32)))
+      (import "./test_bg.js" "__wbg_4" (func (result externref)))
+      (memory 1)
+      (func (export "noop"))
+      (func (export "alloc") (param i32 i32) (result i32) i32.const 256))"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        __wbg_0: function() {
+            const ret = new Blob(arg0, arg1); return ret;
+        },
+        __wbg_1: function() {
+            const ret = new Blob(arg0); return ret;
+        },
+        __wbg_2: function() {
+            const ret = URL.createObjectURL(arg1); const ptr1 = passStringToWasm0(ret, wasm.alloc, wasm.realloc); const len1 = WASM_VECTOR_LEN; getDataViewMemory0().setInt32((arg0 >>> 0) + 4 * 1, len1, true); getDataViewMemory0().setInt32((arg0 >>> 0) + 4 * 0, ptr1, true);
+        },
+        __wbg_3: function() {
+            URL.revokeObjectURL(getStringFromWasm0(arg0, arg1));
+        },
+        __wbg_4: function() {
+            const ret = import.meta.url; return ret;
+        },
+    };
+}
+"#,
+        r#"
+#include <assert.h>
+#include <wasm.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm = r, .global = rlw_object(r)};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    rlw_val parts=rlw_array(r),opts=rlw_object(r),bytes=rlw_u8_copy(r,(uint8_t[]){0,254},2);
+    rlw_push(r,parts,rlw_string(r,"hi",2));rlw_push(r,parts,bytes);
+    rlw_set(r,opts,"type",rlw_string(r,"Text/Plain",10));
+    uint64_t a[]={parts,opts},blob,second,url;
+    assert(!rl_wasm_call(c,mem,0,a,&blob));
+    size_t n;
+    rlw_bytes(r,bytes,&n)[1]=0;
+    assert(rlw_instanceof(r,blob,"Blob"));
+    assert(!strcmp(rlw_str(r,rlw_get(r,blob,"type"),NULL),"text/plain"));
+    assert(rlw_num(r,rlw_get(r,blob,"size"))==4);
+    rlw_val list=rlw_array(r);rlw_push(r,list,blob);a[0]=list;
+    assert(!rl_wasm_call(c,mem,1,a,&second));
+    const char *s=rlw_str(r,rlw_get(r,second,"\001body"),&n);
+    assert(n==4 && !memcmp(s,"hi\0\xfe",4));
+    a[0]=16;a[1]=second;
+    assert(!rl_wasm_call(c,mem,2,a,NULL));
+    a[0]=rl_ld32(mem,16);a[1]=rl_ld32(mem,20);
+    assert(a[1]>5 && !memcmp(mem+a[0],"blob:",5));
+    rlw_val key=rlw_string(r,(char *)mem+a[0],a[1]);
+    assert(rlw_object_url_lookup(&host,key)==second);
+    assert(!rl_wasm_call(c,mem,3,a,NULL));
+    assert(rlw_object_url_lookup(&host,key)==RLW_UNDEFINED);
+    host.module_url="https://localhost/pkg/app.js";
+    assert(!rl_wasm_call(c,mem,4,NULL,&url));
+    assert(!strcmp(rlw_str(r,url,NULL),host.module_url));
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-blob-snapshot-and-revocation",
+    );
+}

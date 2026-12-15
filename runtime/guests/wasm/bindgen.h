@@ -12,6 +12,9 @@ typedef struct rlw_bindgen {
     const char *active_import;
     rlw_worker_init *worker_init;
     void *worker_data;
+    const char *module_url;
+    rlw_val object_urls;
+    uint64_t next_url;
     rlw_val exception; /* Owned by the host until caught or replaced. */
 } rlw_bindgen;
 
@@ -40,6 +43,10 @@ uint64_t rlw_execute_promise(rl_ctx *c, uint8_t *mem, const char *executor);
 uint64_t rlw_seed(rl_ctx *c, uint8_t *mem, uint32_t first);
 uint64_t rlw_unsupported(rl_ctx *c, uint8_t *mem, const char *name);
 rlw_val rlw_closure(rl_ctx *c, uint8_t *mem, const char *call, const char *drop, unsigned argc, int mut, int fallible);
+rlw_val rlw_blob(rl_ctx *c, uint8_t *mem, rlw_val parts, rlw_val options);
+rlw_val rlw_object_url(rlw_bindgen *host, rlw_val blob);
+rlw_val rlw_object_url_lookup(rlw_bindgen *host, rlw_val url);
+rlw_val rlw_revoke_url(rl_ctx *c, uint8_t *mem);
 rlw_val rlw_image_data(rl_ctx *c, uint8_t *mem, rlw_val view, uint32_t width);
 rlw_val rlw_key_range(rl_ctx *c, uint8_t *mem, rlw_val lower, rlw_val upper);
 rlw_val rlw_error(rl_ctx *c, rlw_val message);

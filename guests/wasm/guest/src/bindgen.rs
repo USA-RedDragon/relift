@@ -428,6 +428,24 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
         && ty.params == [ValType::ExternRef, ValType::I32]
     {
         "rlw_image_data(c,mem,c->fp[0],c->fp[1])".into()
+    } else if expr == "new Blob(arg0)" && ty.params == [ValType::ExternRef] {
+        "rlw_blob(c,mem,c->fp[0],RLW_UNDEFINED)".into()
+    } else if expr == "new Blob(arg0, arg1)"
+        && ty.params == [ValType::ExternRef, ValType::ExternRef]
+    {
+        "rlw_blob(c,mem,c->fp[0],c->fp[1])".into()
+    } else if expr == "URL.createObjectURL(arg1)"
+        && alloc.is_some()
+        && ty.params == [ValType::I32, ValType::ExternRef]
+    {
+        "rlw_object_url(host,c->fp[1])".into()
+    } else if expr == "URL.revokeObjectURL(getStringFromWasm0(arg0, arg1))"
+        && ty.params == [ValType::I32, ValType::I32]
+    {
+        "rlw_revoke_url(c,mem)".into()
+    } else if expr == "import.meta.url" && ty.params.is_empty() {
+        "host->module_url ? rlw_string(r,host->module_url,strlen(host->module_url)) : RLW_UNDEFINED"
+            .into()
     } else if expr == "new Error()" {
         "rlw_error(c, RLW_UNDEFINED)".into()
     } else if matches!(
