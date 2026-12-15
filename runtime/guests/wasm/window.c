@@ -488,6 +488,19 @@ void rlw_window_event(rlw_window *w, const SDL_Event *event)
     const char *type;
     rlw_val e;
     switch (event->type) {
+    case SDL_EVENT_MOUSE_MOTION: {
+        type = "pointermove";
+        SDL_MouseButtonFlags state = event->motion.state;
+        unsigned buttons = (state & (SDL_BUTTON_LMASK|SDL_BUTTON_X1MASK|SDL_BUTTON_X2MASK)) |
+                           ((state & SDL_BUTTON_MMASK) << 1) | ((state & SDL_BUTTON_RMASK) >> 1);
+        e = rlw_instance(r,"PointerEvent");
+        rlw_set(r,e,"clientX",rlw_number(r,event->motion.x));
+        rlw_set(r,e,"clientY",rlw_number(r,event->motion.y));
+        rlw_set(r,e,"button",rlw_number(r,-1));
+        rlw_set(r,e,"buttons",rlw_number(r,buttons));
+        rlw_set(r,e,"pointerType",text(r,"mouse"));
+        break;
+    }
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP:
         type = event->type == SDL_EVENT_MOUSE_BUTTON_DOWN ? "pointerdown" : "pointerup";
