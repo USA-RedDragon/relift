@@ -141,6 +141,7 @@ pub(crate) fn mufu(c: &mut Ctx, i: &Inst) -> Res<()> {
 }
 
 /// MUFU.TANH.F16 of half `h` (the measured unit, see [`tanh16`]).
+#[cfg(test)]
 pub(crate) fn tanh_f16_model(h: u16) -> u16 {
     let m = u32::from(h & 0x7fff);
     let s = h & 0x8000;
@@ -158,7 +159,7 @@ pub(crate) fn tanh_f16_model(h: u16) -> u16 {
     r as u16 | s
 }
 
-/// [`tanh_f16_model`] in the program: half bits in the low 16 of `h`.
+/// The half-precision tanh model in the program: half bits in the low 16 of `h`.
 fn tanh_f16(c: &mut Ctx, h: u32) -> u32 {
     let key = TABLE_KEY + 0x80;
     let var = if let Some(&v) = c.builtins.get(&key) {
