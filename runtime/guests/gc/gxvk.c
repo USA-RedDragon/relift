@@ -49,6 +49,9 @@
 #define FEEDBACK_BYTES (RL_GXVK_FEEDBACK_WORDS * 4u)
 /** @brief Bytes of a vertex. */
 #define VTX_STRIDE (RLFL_VERTEX_FLOATS * 4u)
+/** @brief rlfl_draw's fixed register prefix and the triangle index at vertex location 12. */
+#define REG_PREFIX 0x1208u
+#define TRI_INDEX 30u
 
 typedef struct gx_tex {
     uint64_t id;
@@ -640,7 +643,7 @@ static rlvk_handle shader(rl_gxvk *g, const uint32_t *words, size_t n)
 
 static rlvk_handle pipe_make(rl_gxvk *g, const rlfl_draw *dr, uint32_t state)
 {
-    static const uint32_t loc_off[13] = { 0, 3, 6, 10, 14, 16, 18, 20, 22, 24, 26, 28, 30 };
+    static const uint32_t loc_off[13] = { 0, 3, 6, 10, 14, 16, 18, 20, 22, 24, 26, 28, TRI_INDEX };
     static const uint32_t loc_size[13] = { 3, 3, 4, 4, 2, 2, 2, 2, 2, 2, 2, 2, 1 };
     static const int32_t fmt[5] = { 0, GXV_FORMAT_R32_SFLOAT, GXV_FORMAT_R32G32_SFLOAT, GXV_FORMAT_R32G32B32_SFLOAT,
                                     GXV_FORMAT_R32G32B32A32_SFLOAT };
@@ -784,7 +787,14 @@ static void ordered_barrier(rl_gxvk *g)
     g->stats.barriers++;
 }
 
-static void draw_locked(rl_gxvk *g, const rlfl_draw *dr)
+static void dropped(rl_gxvk *g, const rlfl_draw *dr, const char *reason)
+{
+    g->stats.dropped++;
+    rl_log(RL_LOG_ERROR, "gc-gx", "draw %016" PRIx64 " dropped: %s", dr->key, reason);
+}
+
+/** @brief Upload a consecutive range of set-up triangles. Only the fixed register prefix is shared. */
+static void draw_part(rl_gxvk *g, const rlfl_draw *dr, size_t record_offset)
 {
     const rlvk_dev *d = g->d;
     g->fmt = bp(dr, 0x43) & 7;
@@ -800,10 +810,6 @@ static void draw_locked(rl_gxvk *g, const rlfl_draw *dr)
         return;
     size_t vbytes = (size_t)dr->vertex_count * VTX_STRIDE;
     size_t rbytes = (size_t)dr->regs_words * 4;
-    if (vbytes > VTX_BYTES || rbytes + REGS_ALIGN > REGS_BYTES) {
-        g->stats.dropped++;
-        return;
-    }
     /* Textures first: an upload may submit the batch, which the draw then starts afresh. */
     rlvk_descriptor_image_info img[RLFL_MAPS];
     for (int i = 0; i < RLFL_MAPS; i++) {
@@ -811,7 +817,7 @@ static void draw_locked(rl_gxvk *g, const rlfl_draw *dr)
         gx_tex *t = m->used ? tex_get(g, m) : &g->dummy;
         rlvk_handle s = m->used ? sampler(g, m) : g->samplers[0];
         if (!t || !s) {
-            g->stats.dropped++;
+            dropped(g, dr, !t ? "texture upload" : "sampler creation");
             return;
         }
         img[i] = (rlvk_descriptor_image_info){ s, t->view, GXV_LAYOUT_SHADER_READ_ONLY };
@@ -825,29 +831,40 @@ static void draw_locked(rl_gxvk *g, const rlfl_draw *dr)
         g->stats.dropped++;
         return;
     }
-    bool reuse = g->have_last_regs && g->last_regs_words == dr->regs_words && !memcmp(g->last_regs, dr->regs, rbytes);
+    bool reuse = !record_offset && g->have_last_regs && g->last_regs_words == dr->regs_words &&
+                 !memcmp(g->last_regs, dr->regs, rbytes);
     size_t roff = (g->regs_used + REGS_ALIGN - 1) & ~(size_t)(REGS_ALIGN - 1);
     if (g->vtx_used + vbytes > VTX_BYTES || (!reuse && roff + rbytes > REGS_BYTES) || g->sets_used == SETS) {
-        if (!flush(g))
+        if (!flush(g)) {
+            dropped(g, dr, "arena flush");
             return;
+        }
         reuse = false;
         roff = 0;
     }
-    if (!begin(g))
+    if (!begin(g)) {
+        dropped(g, dr, "batch start");
         return;
+    }
     if (!reuse) {
         if (g->last_regs_cap < dr->regs_words) {
             uint32_t *n = realloc(g->last_regs, rbytes);
             if (!n) {
-                g->stats.dropped++;
+                dropped(g, dr, "register allocation");
                 return;
             }
             g->last_regs = n;
             g->last_regs_cap = dr->regs_words;
         }
-        memcpy(g->last_regs, dr->regs, rbytes);
-        memcpy((uint8_t *)g->regs.map + roff, dr->regs, rbytes);
-        /* BP payloads are 24 bits. Carry the host tracking latch in the unused high byte. */
+        if (record_offset) {
+            memcpy(g->last_regs, dr->regs, REG_PREFIX * 4);
+            memcpy(g->last_regs + REG_PREFIX, dr->regs + REG_PREFIX + record_offset, rbytes - REG_PREFIX * 4);
+        } else {
+            memcpy(g->last_regs, dr->regs, rbytes);
+        }
+        memcpy((uint8_t *)g->regs.map + roff, g->last_regs, rbytes);
+        /* BP payloads are 24 bits. Carry the host tracking latch in the unused high byte
+         * of the uploaded copy only, never in the cache compared against the next draw. */
         if (g->bbox_active && dr->regs_words > 0x1155)
             ((uint32_t *)((uint8_t *)g->regs.map + roff))[0x1155] |= 1u << 24;
         g->stats.regs_uploads++;
@@ -857,7 +874,12 @@ static void draw_locked(rl_gxvk *g, const rlfl_draw *dr)
         g->have_last_regs = true;
     }
     size_t voff = g->vtx_used;
-    memcpy((uint8_t *)g->vtx.map + voff, dr->vertices, vbytes);
+    float *vertices = (float *)((uint8_t *)g->vtx.map + voff);
+    memcpy(vertices, dr->vertices, vbytes);
+    if (record_offset) {
+        for (uint32_t i = 0; i < dr->vertex_count; i++)
+            vertices[i * RLFL_VERTEX_FLOATS + TRI_INDEX] = (float)(i / 3);
+    }
     g->vtx_used += vbytes;
 
     rlvk_handle set = 0;
@@ -865,8 +887,10 @@ static void draw_locked(rl_gxvk *g, const rlfl_draw *dr)
                                              .descriptorPool = g->dpool,
                                              .descriptorSetCount = 1,
                                              .pSetLayouts = &g->dsl };
-    if (!ok(d->vkAllocateDescriptorSets(d->device, &ai, &set), "vkAllocateDescriptorSets"))
+    if (!ok(d->vkAllocateDescriptorSets(d->device, &ai, &set), "vkAllocateDescriptorSets")) {
+        dropped(g, dr, "descriptor allocation");
         return;
+    }
     g->sets_used++;
     rlvk_descriptor_buffer_info bi = { g->regs.buffer, g->last_regs_off, rbytes };
     rlvk_descriptor_image_info efb[2] = { { 0, g->efb_view[0], RLVK_IMAGE_LAYOUT_GENERAL },
@@ -939,6 +963,42 @@ static void draw_locked(rl_gxvk *g, const rlfl_draw *dr)
         }
     }
     g->stats.draws++;
+}
+
+/** @brief Split only after clipping and primitive expansion. A full part forces the usual arena flush before the
+ * next one; the texture pointers remain borrowed for this entire call. */
+static void draw_locked(rl_gxvk *g, const rlfl_draw *dr)
+{
+    if (dr->vertex_count <= VTX_BYTES / VTX_STRIDE && dr->regs_words <= REGS_BYTES / 4) {
+        draw_part(g, dr, 0);
+        return;
+    }
+    uint32_t triangles = dr->vertex_count / 3;
+    if (!triangles || dr->vertex_count % 3 || !dr->vertices || !dr->regs || dr->regs_words < REG_PREFIX ||
+        (dr->regs_words - REG_PREFIX) % triangles) {
+        dropped(g, dr, "invalid triangle records");
+        return;
+    }
+    uint32_t words = (dr->regs_words - REG_PREFIX) / triangles;
+    uint32_t limit = VTX_BYTES / (3 * VTX_STRIDE);
+    if (words && (REGS_BYTES / 4 - REG_PREFIX) / words < limit)
+        limit = (REGS_BYTES / 4 - REG_PREFIX) / words;
+    if (!limit) {
+        dropped(g, dr, "one triangle exceeds the register arena");
+        return;
+    }
+    rlfl_draw part = *dr;
+    for (uint32_t first = 0; first < triangles;) {
+        uint32_t n = triangles - first < limit ? triangles - first : limit;
+        part.vertices = dr->vertices + (size_t)first * 3 * RLFL_VERTEX_FLOATS;
+        part.vertex_count = 3 * n;
+        part.regs_words = REG_PREFIX + n * words;
+        uint64_t before = g->stats.dropped;
+        draw_part(g, &part, (size_t)first * words);
+        if (g->stats.dropped != before)
+            break;
+        first += n;
+    }
 }
 
 void rl_gxvk_draw(void *user, const rlfl_draw *dr)
