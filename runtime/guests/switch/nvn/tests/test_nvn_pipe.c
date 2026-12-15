@@ -15,6 +15,7 @@
 #include "core.h"
 
 #include <pthread.h>
+#include <time.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -485,6 +486,10 @@ TEST(nvn_pipe_native_coverage_reuses_the_warm_fragment_library_with_dynamic_stat
 static PFN_vkCreateGraphicsPipelines real_create;
 static pthread_t replay_thread;
 static unsigned fragment_makes, replay_makes;
+static pthread_mutex_t arrivals_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t arrivals_cv = PTHREAD_COND_INITIALIZER;
+static unsigned arrivals;
+static bool check_overlap, overlap;
 
 /** Count successful fragment library builds, not cache probes or pipeline links. */
 static VkResult track_create(VkDevice dev, VkPipelineCache cache, uint32_t count,
@@ -496,11 +501,65 @@ static VkResult track_create(VkDevice dev, VkPipelineCache cache, uint32_t count
         if (lib && lib->sType == VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT &&
             lib->flags == VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT) {
             __atomic_fetch_add(&fragment_makes, 1, __ATOMIC_RELAXED);
+            if (check_overlap) {
+                pthread_mutex_lock(&arrivals_lock);
+                struct timespec limit;
+                clock_gettime(CLOCK_REALTIME, &limit);
+                limit.tv_sec += 2;
+                if (++arrivals == 1) {
+                    while (arrivals < 2 && !pthread_cond_timedwait(&arrivals_cv, &arrivals_lock, &limit)) {
+                    }
+                    overlap = arrivals >= 2;
+                }
+                pthread_cond_broadcast(&arrivals_cv);
+                pthread_mutex_unlock(&arrivals_lock);
+            }
             if (pthread_equal(pthread_self(), replay_thread))
                 __atomic_fetch_add(&replay_makes, 1, __ATOMIC_RELAXED);
         }
     }
     return result;
+}
+
+TEST(nvn_pipe_independent_texture_specializations_overlap_on_workers)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes) || !nvn_pipe_uses_libraries())
+        return;
+    CHECK(nvn_draw_layouts());
+    VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
+    CHECK(vs && fs);
+    nvn_pipe_key k;
+    make_key(&k, vs, fs, VK_FORMAT_R8G8B8A8_UNORM, 16);
+    k.nspec[1] = 1;
+    k.spec_map[1][0] = (VkSpecializationMapEntry){ NVN_FETCH_KIND_SPEC, 0, 4 };
+    k.spec[1][0] = NVN_KIND_AT_RUN_TIME;
+    CHECK(nvn_pipe_warm_fragment(&k));
+    replay_thread = pthread_self();
+    check_overlap = true;
+    real_create = (PFN_vkCreateGraphicsPipelines)g.fns.f[VKG_vkCreateGraphicsPipelines];
+    g.fns.f[VKG_vkCreateGraphicsPipelines] = (void (*)(void))track_create;
+    for (unsigned i = 0; i < 2; i++) {
+        k.spec[1][0] = i;
+        CHECK(nvn_pipe_graphics(&k) != NULL);
+    }
+    struct timespec limit;
+    clock_gettime(CLOCK_REALTIME, &limit);
+    limit.tv_sec += 5;
+    pthread_mutex_lock(&arrivals_lock);
+    while (arrivals < 2 && !pthread_cond_timedwait(&arrivals_cv, &arrivals_lock, &limit)) {
+    }
+    pthread_mutex_unlock(&arrivals_lock);
+    CHECK_EQ(arrivals, 2u);
+    for (unsigned i = 0; i < 2; i++) {
+        k.spec[1][0] = i;
+        CHECK(nvn_pipe_warm_fragment(&k));
+    }
+    g.fns.f[VKG_vkCreateGraphicsPipelines] = (void (*)(void))real_create;
+    CHECK_EQ(replay_makes, 0u);
+    CHECK(overlap);
+    VK(vkDestroyShaderModule)(g.dev, vs, NULL);
+    VK(vkDestroyShaderModule)(g.dev, fs, NULL);
 }
 
 /** No generic library exists. The first draw should get the exact library from
