@@ -2,6 +2,57 @@
  * the CRT heap, string and init/exit helpers, kernel32 locks, one-time init,
  * last-error and errno slots, module lookup and clocks. */
 typedef unsigned long long word;
+__declspec(dllimport) void * io_BufCtor(void *) __asm__("??0?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAA@XZ");
+__declspec(dllimport) void io_BufDtor(void *) __asm__("??1?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAA@XZ");
+__declspec(dllimport) word io_Sputn(void *, const char *, word) __asm__("?sputn@?$basic_streambuf@DU?$char_traits@D@std@@@std@@QEAA_JPEBD_J@Z");
+__declspec(dllimport) char * io_Pninc(void *) __asm__("?_Pninc@?$basic_streambuf@DU?$char_traits@D@std@@@std@@IEAAPEADXZ");
+__declspec(dllimport) void io_IosDtor(void *) __asm__("??1?$basic_ios@DU?$char_traits@D@std@@@std@@UEAA@XZ");
+__declspec(dllimport) void io_Setstate(void *, unsigned, int) __asm__("?setstate@?$basic_ios@DU?$char_traits@D@std@@@std@@QEAAXH_N@Z");
+__declspec(dllimport) void * io_IosCtor(void *) __asm__("??0?$basic_ios@DU?$char_traits@D@std@@@std@@IEAA@XZ");
+__declspec(dllimport) void io_Osfx(void *) __asm__("?_Osfx@?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAXXZ");
+__declspec(dllimport) void * io_Manip(void *, void *) __asm__("??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@P6AAEAVios_base@1@AEAV21@@Z@Z");
+__declspec(dllimport) void * io_Float(void *, float) __asm__("??6?$basic_ostream@DU?$char_traits@D@std@@@std@@QEAAAEAV01@M@Z");
+__declspec(dllimport) void * io_StreamCtor(void *, void *, int) __asm__("??0?$basic_iostream@DU?$char_traits@D@std@@@std@@QEAA@PEAV?$basic_streambuf@DU?$char_traits@D@std@@@1@@Z");
+__declspec(dllimport) void io_StreamDtor(void *) __asm__("??1?$basic_iostream@DU?$char_traits@D@std@@@std@@UEAA@XZ");
+__declspec(dllimport) void * io_Precision(void *, word) __asm__("?setprecision@std@@YA?AU?$_Smanip@_J@1@_J@Z");
+__declspec(dllimport) void io_BufLock(void *) __asm__("?_Lock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ");
+__declspec(dllimport) void io_BufUnlock(void *) __asm__("?_Unlock@?$basic_streambuf@DU?$char_traits@D@std@@@std@@UEAAXXZ");
+__declspec(dllimport) int io_Uncaught(void) __asm__("?uncaught_exception@std@@YA_NXZ");
+static word fixed(word *ios) {
+    ios[3] = (ios[3] & ~0x3000ull) | 0x2000;
+    return (word)ios;
+}
+static char storage[20];
+static unsigned overflow(word *b, unsigned ch) {
+    b[2] = b[6] = (word)storage;
+    *((unsigned *)(b + 9) + 1) = sizeof storage;
+    *io_Pninc(b) = (char)ch;
+    return ch;
+}
+__declspec(dllexport) word streams(void) {
+    static const unsigned ivb[] = {0, 152}, ovb[] = {0, 136};
+    word obj[31] = {(word)ivb, 0, (word)ovb}, *ios = obj + 19, *buf = obj + 3;
+    word vt[] = {0, (word)io_BufLock, (word)io_BufUnlock, (word)overflow};
+    word manip[2] = {0};
+    if (io_IosCtor(ios) != ios || io_StreamCtor(obj, buf, 0) != obj || io_BufCtor(buf) != buf) return 1;
+    if (ios[9] != (word)buf || ios[4] != 6 || ios[5] || *(char *)(ios + 11) != ' ') return 2;
+    buf[0] = (word)vt;
+    if (io_Precision(manip, 3) != manip || !manip[0]) return 3;
+    ((void (*)(void *, word))manip[0])(ios, manip[1]);
+    if (ios[4] != 3 || io_Manip(obj + 2, fixed) != obj + 2 || io_Float(obj + 2, 1.25f) != obj + 2) return 4;
+    io_BufLock(buf);
+    if (io_Sputn(buf, "f", 1) != 1 || io_Uncaught()) return 5;
+    io_Setstate(ios, 0, 0);
+    io_Osfx(obj + 2);
+    io_BufUnlock(buf);
+    if (buf[6] != (word)(storage + 6) || *((unsigned *)(buf + 9) + 1) != 14) return 6;
+    for (int i = 0; i < 6; ++i) if (storage[i] != "1.250f"[i]) return 7;
+    io_BufDtor(buf);
+    io_StreamDtor(obj + 4);
+    io_IosDtor(ios);
+    return 100;
+}
+
 __declspec(dllimport) void * ppl_TaskContext(void *) __asm__("??0task_continuation_context@Concurrency@@AEAA@XZ");
 __declspec(dllimport) unsigned ppl_GetCurrentThreadId(void) __asm__("?GetCurrentThreadId@platform@details@Concurrency@@YAJXZ");
 __declspec(dllimport) void ppl_CallInContext(void *, void *, int) __asm__("?_CallInContext@_ContextCallback@details@Concurrency@@QEBAXV?$function@$$A6AXXZ@std@@_N@Z");
