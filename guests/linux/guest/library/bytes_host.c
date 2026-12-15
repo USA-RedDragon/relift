@@ -10,6 +10,8 @@ int main(void)
     assert(!bytes_open(&cfg, &instance));
     uint64_t addr, out = 0;
     assert(!bytes_guest_alloc(instance, 16, &addr));
+    assert(!bytes_call_wide(instance, addr, &out) && out == 42);
+    assert(bytes_call_wide(instance, UINT64_MAX - 4, &out) == BYTES_MEMORY);
     assert(!bytes_call_exercise(instance, addr, &out) && out == 42);
     assert(!strcmp(bytes_guest_ptr(instance, addr, 16), "ppacked"));
     assert(bytes_call_exercise(instance, UINT64_MAX - 4, &out) == BYTES_MEMORY);
