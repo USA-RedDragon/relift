@@ -204,6 +204,19 @@ fn drop_collisions(a: &mut relift_analyze::Analysis) {
 /// image number `index`, and emits it as one unit; `image_id` identifies
 /// the program to the runtime.
 pub fn lift_module(img: &Image, index: usize, image_id: [u8; 32], sink: &Sink<'_>) -> Lifted {
+    lift_redirected(img, index, image_id, sink, &BTreeSet::new())
+}
+
+/// Keep redirected entries in discovery but omit them from the emitter's
+/// named callees. Calls and tail jumps must resolve through the same dispatch
+/// table as pointers to those entries.
+pub fn lift_redirected(
+    img: &Image,
+    index: usize,
+    image_id: [u8; 32],
+    sink: &Sink<'_>,
+    redirects: &BTreeSet<u64>,
+) -> Lifted {
     let fe = X64::WIN64;
     let mut module = program::module(img);
     let mut analysis = discover(&fe, &module);
@@ -249,7 +262,11 @@ pub fn lift_module(img: &Image, index: usize, image_id: [u8; 32], sink: &Sink<'_
     escaping.extend(computed(&analysis));
     escaping.retain(|a| analysis.functions.contains_key(a));
     let granule = fe.granule();
-    let funcs: Vec<&relift_analyze::Function> = analysis.functions.values().collect();
+    let funcs: Vec<&relift_analyze::Function> = analysis
+        .functions
+        .values()
+        .filter(|f| !redirects.contains(&f.entry))
+        .collect();
     let mut unlifted = Vec::new();
     let mut instructions = 0;
     for f in &funcs {
