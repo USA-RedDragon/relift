@@ -345,3 +345,20 @@ TEST(camfind_names_why_a_slot_is_not_the_camera_it_was_found_as)
     CHECK(!strcmp(rl_camfind_kind_why(m, ref, f), "not a finite perspective"));
     CHECK(rl_camfind_same_kind(ref, ref, f) == (rl_camfind_kind_why(ref, ref, f) == NULL));
 }
+
+TEST(camfind_a_view_matrix_with_unit_axes_is_no_camera_of_a_wide_scene)
+{
+    /* Scarlet P10: bank 2 +0x1e0 scored 1.000 on depth, but is a world-to-view matrix (unit x and y axes, depth row
+     * w - z = 6000), not the projection of the 1280x576 scene it was found in. */
+    static const uint32_t view[16] = { 0x3e66ce26, 0x3f6086d4, 0xbed93410, 0xc4b6203e, 0x3e0eca97, 0xbf746ece,
+                                       0xbe866058, 0xc4151b6d, 0x3eef0974, 0xbdcbc8a2, 0xbf60f32e, 0xc52435d5,
+                                       0xbeef0974, 0x3dcbc8a2, 0x3f60f32e, 0x4606cebe };
+    float m[16];
+    memcpy(m, view, 64);
+    CHECK(!rl_camfind_fits_image(m, 0, 1280, 576));
+    CHECK(!rl_camfind_fits_image(m, 0, 1280, 720));
+    /* a 16:9 projection fits; scaling the x row to 9/16 of y's is what a projection does */
+    static const float proj[16] = { 0.5625f, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1.002f, -0.2f, 0, 0, 1, 0 };
+    CHECK(rl_camfind_fits_image(proj, 0, 1280, 720));
+    CHECK(!rl_camfind_fits_image(proj, 0, 1024, 1024));
+}

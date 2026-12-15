@@ -179,6 +179,19 @@ static bool kind_of(const float m[16], double out[5])
     return true;
 }
 
+bool rl_camfind_fits_image(const float m[16], uint32_t flags, uint32_t w, uint32_t h)
+{
+    if (!w || !h || !rl_camfind_perspective(m, flags))
+        return false;
+    float a[16];
+    rl_camfind_row_major(m, flags, a);
+    double k[5];
+    if (!kind_of(a, k))
+        return false;
+    double want = (double)h / (double)w;
+    return fabs(k[0] - want) <= 0.15 * want;
+}
+
 const char *rl_camfind_kind_why(const float m[16], const float ref[16], uint32_t flags)
 {
     if (!rl_camfind_perspective(m, flags) || !rl_camfind_perspective(ref, flags))
