@@ -914,6 +914,263 @@ SVC(svc_crt___std_type_info_destroy_list)
         e = next;
     }
 }
+
+/* Narrow and wide guest strings, bounded; a missing terminator faults. */
+static uint64_t g_wcslen(rl_ctx *c, uint8_t *mem, uint64_t s, uint64_t max)
+{
+    for (uint64_t n = 0; n < max; ++n) {
+        if (!embed_access(c, s + 2 * n, 2, 0, 1))
+            return 0;
+        if (!rl_ld16(mem, s + 2 * n))
+            return n;
+    }
+    embed_fault(c, MEMORY);
+    return 0;
+}
+
+/* _splitpath_s: each part to its buffer, or EINVAL/ERANGE with every
+ * given buffer emptied, as the UCRT does. */
+static int split_part(rl_ctx *c, uint8_t *mem, uint64_t dst, uint64_t cap, uint64_t src, uint64_t n)
+{
+    if (!dst)
+        return 0;
+    if (n >= cap)
+        return 34;
+    if (!embed_access(c, dst, n + 1, 1, 1))
+        return 22;
+    memmove(mem + dst, mem + src, n);
+    mem[dst + n] = 0;
+    return 0;
+}
+SVC(svc_crt__splitpath_s)
+{
+    uint64_t path = A(0), dr = A(1), drn = A(2), di = A(3), din = A(4), fn = A(5), fnn = A(6), ex = A(7), exn = A(8);
+    uint64_t bufs[4][2] = {{dr, drn}, {di, din}, {fn, fnn}, {ex, exn}};
+    for (int i = 0; i < 4; ++i)
+        if (!bufs[i][0] != !bufs[i][1] || !path) {
+            RET(22);
+            return;
+        }
+    size_t n = guest_strlen(c, mem, path, 32768);
+    if (c->pend.kind != RL_PEND_NONE)
+        return;
+    const uint8_t *p = mem + path;
+    uint64_t d0 = 0, dl = n >= 2 && p[1] == ':' ? 2 : 0, dirend = dl, dot = n;
+    for (uint64_t i = dl; i < n; ++i)
+        if (p[i] == '\\' || p[i] == '/')
+            dirend = i + 1;
+    for (uint64_t i = n; i > dirend; --i)
+        if (p[i - 1] == '.') {
+            dot = i - 1;
+            break;
+        }
+    uint64_t parts[4][2] = {{d0, dl}, {dl, dirend - dl}, {dirend, dot - dirend}, {dot, n - dot}};
+    int rc = 0;
+    for (int i = 0; i < 4 && !rc; ++i)
+        rc = split_part(c, mem, bufs[i][0], bufs[i][1], path + parts[i][0], parts[i][1]);
+    if (rc)
+        for (int i = 0; i < 4; ++i)
+            if (bufs[i][0] && embed_access(c, bufs[i][0], 1, 1, 1))
+                mem[bufs[i][0]] = 0;
+    if (c->pend.kind == RL_PEND_NONE)
+        RET(rc);
+}
+
+/* strcpy_s / strcat_s: a short buffer empties the destination, ERANGE. */
+static void str_copy(rl_ctx *c, uint8_t *mem, int cat)
+{
+    uint64_t dst = A(0), n = A(1), src = A(2);
+    if (!dst || !n || !src) {
+        RET(22);
+        return;
+    }
+    uint64_t at = cat ? guest_strlen(c, mem, dst, n) : 0;
+    uint64_t len = guest_strlen(c, mem, src, 1 << 20);
+    if (c->pend.kind != RL_PEND_NONE)
+        return;
+    CHECK(dst, 1, 1);
+    if (at >= n || at + len >= n) {
+        mem[dst] = 0;
+        RET(at >= n ? 22 : 34);
+        return;
+    }
+    CHECK(dst + at, len + 1, 1);
+    memmove(mem + dst + at, mem + src, len + 1);
+    RET(0);
+}
+SVC(svc_crt_strcpy_s) { str_copy(c, mem, 0); }
+SVC(svc_crt_strcat_s) { str_copy(c, mem, 1); }
+SVC(svc_crt__stricmp)
+{
+    uint64_t a = A(0), b = A(1);
+    for (uint64_t i = 0;; ++i) {
+        CHECK(a + i, 1, 0);
+        CHECK(b + i, 1, 0);
+        int x = mem[a + i], y = mem[b + i];
+        x += x >= 'A' && x <= 'Z' ? 32 : 0;
+        y += y >= 'A' && y <= 'Z' ? 32 : 0;
+        if (x != y || !x) {
+            RET((int64_t)(x - y));
+            return;
+        }
+    }
+}
+SVC(svc_crt_atoi)
+{
+    uint64_t s = A(0);
+    size_t n = guest_strlen(c, mem, s, 64);
+    if (c->pend.kind != RL_PEND_NONE)
+        return;
+    char tmp[65];
+    memcpy(tmp, mem + s, n);
+    tmp[n] = 0;
+    RET((int64_t)(int32_t)strtol(tmp, NULL, 10));
+}
+static void wcs_find(rl_ctx *c, uint8_t *mem, int last)
+{
+    uint64_t s = A(0), found = 0;
+    uint16_t ch = (uint16_t)A(1);
+    uint64_t n = g_wcslen(c, mem, s, 1 << 20);
+    if (c->pend.kind != RL_PEND_NONE)
+        return;
+    for (uint64_t i = 0; i <= n; ++i)
+        if (rl_ld16(mem, s + 2 * i) == ch) {
+            found = s + 2 * i;
+            if (!last)
+                break;
+        }
+    RET(found);
+}
+SVC(svc_crt_wcschr) { wcs_find(c, mem, 0); }
+SVC(svc_crt_wcsrchr) { wcs_find(c, mem, 1); }
+SVC(svc_crt_wcsstr)
+{
+    uint64_t s = A(0), t = A(1);
+    uint64_t n = g_wcslen(c, mem, s, 1 << 20), m = g_wcslen(c, mem, t, 1 << 20);
+    if (c->pend.kind != RL_PEND_NONE)
+        return;
+    for (uint64_t i = 0; i + m <= n; ++i)
+        if (!memcmp(mem + s + 2 * i, mem + t, 2 * m)) {
+            RET(s + 2 * i);
+            return;
+        }
+    RET(0);
+}
+SVC(svc_crt_wcstol)
+{
+    uint64_t s = A(0), endp = A(1);
+    int base = (int)A(2);
+    uint64_t n = g_wcslen(c, mem, s, 64);
+    if (c->pend.kind != RL_PEND_NONE)
+        return;
+    char tmp[65];
+    for (uint64_t i = 0; i < n; ++i) {
+        uint16_t ch = rl_ld16(mem, s + 2 * i);
+        tmp[i] = ch < 0x80 ? (char)ch : '?';
+    }
+    tmp[n] = 0;
+    char *end;
+    long v = strtol(tmp, &end, base);
+    if (endp) {
+        CHECK(endp, 8, 1);
+        rl_st64(mem, endp, s + 2 * (uint64_t)(end - tmp));
+    }
+    RET((int64_t)(int32_t)(v > INT32_MAX ? INT32_MAX : v < INT32_MIN ? INT32_MIN : v));
+}
+
+/* Environment lookups read the host environment by ASCII name. */
+static const char *env_of(rl_ctx *c, uint8_t *mem, uint64_t name, int wide)
+{
+    char key[512];
+    uint64_t n = wide ? g_wcslen(c, mem, name, sizeof key - 1) : guest_strlen(c, mem, name, sizeof key - 1);
+    if (c->pend.kind != RL_PEND_NONE)
+        return NULL;
+    for (uint64_t i = 0; i < n; ++i) {
+        uint16_t ch = wide ? rl_ld16(mem, name + 2 * i) : mem[name + i];
+        key[i] = ch < 0x80 ? (char)ch : '?';
+    }
+    key[n] = 0;
+    return getenv(key);
+}
+SVC(svc_crt__dupenv_s)
+{
+    uint64_t out = A(0), lenp = A(1), name = A(2);
+    if (!out || !name) {
+        RET(22);
+        return;
+    }
+    CHECK(out, 8, 1);
+    rl_st64(mem, out, 0);
+    if (lenp) {
+        CHECK(lenp, 8, 1);
+        rl_st64(mem, lenp, 0);
+    }
+    const char *v = env_of(c, mem, name, 0);
+    if (c->pend.kind != RL_PEND_NONE || !v) {
+        RET(0);
+        return;
+    }
+    uint64_t n = strlen(v) + 1, p = heap_alloc(c->thread->image, n);
+    if (!p) {
+        RET(12);
+        return;
+    }
+    memcpy(mem + p, v, n);
+    rl_st64(mem, out, p);
+    if (lenp)
+        rl_st64(mem, lenp, n);
+    RET(0);
+}
+SVC(svc_crt__wgetenv_s)
+{
+    uint64_t need = A(0), buf = A(1), count = A(2), name = A(3);
+    if (!need || !name || (!buf && count)) {
+        RET(22);
+        return;
+    }
+    CHECK(need, 8, 1);
+    const char *v = env_of(c, mem, name, 1);
+    if (c->pend.kind != RL_PEND_NONE)
+        return;
+    uint64_t len = v ? strlen(v) + 1 : 0;
+    rl_st64(mem, need, len);
+    if (count) {
+        CHECK(buf, 2, 1);
+        rl_st16(mem, buf, 0);
+    }
+    if (!v || !count) {
+        RET(0);
+        return;
+    }
+    if (len > count) {
+        RET(34);
+        return;
+    }
+    CHECK(buf, 2 * len, 1);
+    for (uint64_t i = 0; i < len; ++i)
+        rl_st16(mem, buf + 2 * i, (uint8_t)v[i]);
+    RET(0);
+}
+/* An embedded DLL sees no file system: every path is absent (ENOENT). */
+SVC(svc_crt__waccess)
+{
+    g_wcslen(c, mem, A(0), 32768);
+    if (c->pend.kind != RL_PEND_NONE)
+        return;
+    rl_st32(mem, c->gs_base + TEB_ERRNO, 2);
+    RET((uint64_t)-1);
+}
+
+/* No registry: opening any key reports ERROR_FILE_NOT_FOUND; closing a
+ * handle that was never opened is ERROR_INVALID_HANDLE. */
+SVC(svc_advapi_RegOpenKeyExA)
+{
+    uint64_t out = A(4);
+    CHECK(out, 8, 1);
+    rl_st64(mem, out, 0);
+    RET(2);
+}
+SVC(svc_advapi_RegCloseKey) { RET(6); }
 #undef A
 #undef SVC
 #undef RET

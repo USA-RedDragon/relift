@@ -104,6 +104,20 @@ pub const SERVICES: &[&str] = &[
     "crt!getenv_s",
     "crt!wcscpy_s",
     "crt!__std_type_info_destroy_list",
+    "crt!_splitpath_s",
+    "crt!strcpy_s",
+    "crt!strcat_s",
+    "crt!_stricmp",
+    "crt!atoi",
+    "crt!wcschr",
+    "crt!wcsrchr",
+    "crt!wcsstr",
+    "crt!wcstol",
+    "crt!_dupenv_s",
+    "crt!_wgetenv_s",
+    "crt!_waccess",
+    "advapi!RegOpenKeyExA",
+    "advapi!RegCloseKey",
 ];
 
 /// The service an import names: the CRT (`ucrtbase`, `vcruntime140`, the
@@ -122,6 +136,8 @@ pub fn service_key(dll: &str, symbol: &str) -> Option<String> {
         "crt"
     } else if dll.starts_with("msvcp140") {
         "msvcp"
+    } else if dll == "advapi32.dll" || dll.starts_with("api-ms-win-core-registry-") {
+        "advapi"
     } else if dll.starts_with("api-ms-win-core-")
         || matches!(dll.as_str(), "kernel32.dll" | "kernelbase.dll")
     {

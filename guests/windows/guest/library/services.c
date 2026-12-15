@@ -61,6 +61,20 @@ __declspec(dllimport) void _Mtx_destroy_in_situ(void *);
 __declspec(dllimport) int getenv_s(word *, char *, word, const char *);
 __declspec(dllimport) int wcscpy_s(unsigned short *, word, const unsigned short *);
 __declspec(dllimport) void __std_type_info_destroy_list(void *);
+__declspec(dllimport) int _splitpath_s(const char *, char *, word, char *, word, char *, word, char *, word);
+__declspec(dllimport) int _stricmp(const char *, const char *);
+__declspec(dllimport) int strcpy_s(char *, word, const char *);
+__declspec(dllimport) int strcat_s(char *, word, const char *);
+__declspec(dllimport) const unsigned short *wcschr(const unsigned short *, unsigned short);
+__declspec(dllimport) const unsigned short *wcsrchr(const unsigned short *, unsigned short);
+__declspec(dllimport) const unsigned short *wcsstr(const unsigned short *, const unsigned short *);
+__declspec(dllimport) int atoi(const char *);
+__declspec(dllimport) long wcstol(const unsigned short *, unsigned short **, int);
+__declspec(dllimport) int _dupenv_s(char **, word *, const char *);
+__declspec(dllimport) int _wgetenv_s(word *, unsigned short *, word, const unsigned short *);
+__declspec(dllimport) int _waccess(const unsigned short *, int);
+__declspec(dllimport) long RegOpenKeyExA(void *, const char *, unsigned, unsigned, void **);
+__declspec(dllimport) long RegCloseKey(void *);
 __declspec(dllimport) float sinf(float);
 __declspec(dllimport) float cosf(float);
 __declspec(dllimport) float powf(float, float);
@@ -371,6 +385,50 @@ __declspec(dllexport) word self(word x)
         return 5;
     if (GetModuleFileNameA(h, a, 4) != 4 || a[3] || GetLastError() != 122)
         return 6;
+    return 100;
+}
+
+/* Path, string, environment and registry helpers of the CRT start-up. */
+__declspec(dllexport) word paths(word x)
+{
+    char drive[3], dir[64], name[16], ext[8];
+    if (_splitpath_s("C:\\relift\\sub\\libxess.dll", drive, 3, dir, 64, name, 16, ext, 8) || strncmp(drive, "C:", 3) ||
+        strncmp(dir, "\\relift\\sub\\", 13) || strncmp(name, "libxess", 8) || strncmp(ext, ".dll", 5))
+        return 1;
+    if (_splitpath_s("file", 0, 0, dir, 64, name, 16, 0, 0) || dir[0] || strncmp(name, "file", 5))
+        return 2;
+    if (_splitpath_s("C:\\a\\b.txt", drive, 3, dir, 2, name, 16, ext, 8) != 34 || dir[0])
+        return 3;
+    char buf[8];
+    if (strcpy_s(buf, 8, "abc") || strcat_s(buf, 8, "def") || strncmp(buf, "abcdef", 7) || strcat_s(buf, 8, "gh") != 34 || buf[0])
+        return 4;
+    if (_stricmp("ReLiFt", "relift") || _stricmp("a", "B") >= 0 || atoi("  -42x") != -42)
+        return 5;
+    static const unsigned short w[] = {'a', '\\', 'b', '\\', 'c', '4', '2', 0}, bs[] = {'\\', 'c', 0};
+    unsigned short *end;
+    if (wcschr(w, '\\') != w + 1 || wcsrchr(w, '\\') != w + 3 || wcsstr(w, bs) != w + 3 || wcschr(w, 'z'))
+        return 6;
+    if (wcstol(w + 5, &end, 10) != 42 || end != w + 7)
+        return 7;
+    char *v = 0;
+    word len = 0;
+    if (_dupenv_s(&v, &len, "RELIFT_PROBE_VAR") || len != 4 || !v || strncmp(v, "abc", 4))
+        return 8;
+    free(v);
+    if (_dupenv_s(&v, &len, "RELIFT_PROBE_MISSING") || v || len)
+        return 9;
+    static const unsigned short wname[] = {'R','E','L','I','F','T','_','P','R','O','B','E','_','V','A','R',0};
+    unsigned short wv[8];
+    if (_wgetenv_s(&len, wv, 8, wname) || len != 4 || wv[2] != 'c' || wv[3])
+        return 10;
+    static const unsigned short missing[] = {'C', ':', '\\', 'n', 'o', 0};
+    if (_waccess(missing, 0) != -1 || *_errno() != 2)
+        return 11;
+    void *key = (void *)1;
+    if (RegOpenKeyExA((void *)0xffffffff80000002ull, "SOFTWARE\\Intel", 0, 0x20019, &key) != 2 || key)
+        return 12;
+    if (RegCloseKey((void *)0x1234) != 6)
+        return 13;
     return 100;
 }
 
