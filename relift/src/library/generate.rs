@@ -3,7 +3,7 @@
 use super::{Api, BoxError};
 use std::fmt::Write;
 
-pub(super) fn arguments(sig: &str) -> Result<usize, BoxError> {
+pub(super) fn arguments(sig: &str, win: bool) -> Result<usize, BoxError> {
     match sig {
         "u64()" => Ok(0),
         "u64(inout_bytes)" => Ok(2),
@@ -13,7 +13,11 @@ pub(super) fn arguments(sig: &str) -> Result<usize, BoxError> {
                 .and_then(|s| s.strip_suffix(')'))
                 .unwrap_or_default();
             let n = args.split(',').count();
-            if n > 8 || args.split(',').any(|t| t != "u64") {
+            if n > 8
+                || args
+                    .split(',')
+                    .any(|t| t != "u64" && !(win && matches!(t, "f32" | "f64")))
+            {
                 return Err(format!("unsupported signature {sig}").into());
             }
             Ok(n)
@@ -26,7 +30,15 @@ pub(super) fn render(
     plan: &relift_guest::ModulePlan,
     hash: &str,
     image: &[u8; 32],
+    win: bool,
 ) -> Result<(String, String), BoxError> {
+    let cpu = if win { "x64" } else { "arm64" };
+    let unit = if win {
+        relift_windows::lift::unit_symbol(0)
+    } else {
+        relift_linux::lift::unit_symbol(0)
+    };
+    let guest = if win { "windows" } else { "linux" };
     let n = &api.namespace;
     let u = n.to_ascii_uppercase();
     let mut h = format!(
@@ -55,7 +67,8 @@ typedef struct {{
     );
     let mut c = format!(
         r#"#include "{n}.h"
-#include "cpus/arm64/embed/call.h"
+#include "cpus/{cpu}/embed/call.h"
+#define EMBED_HOOKS "guests/{guest}/embed/hooks.h"
 #define INSTANCE {n}_instance
 #define CONFIG {n}_config
 #define OPEN {n}_open
@@ -108,7 +121,7 @@ static const uint8_t image_id[] = {{"#
     }
     writeln!(
         c,
-        "    return 0;\n}}\n#define GATES {}\nextern const rl_unit rl_unit_linux_0;\nstatic const rl_unit *const units[] = {{&rl_unit_linux_0}};\n#include \"guests/linux/embed/module.h\"",
+        "    return 0;\n}}\n#define GATES {}\nextern const rl_unit {unit};\nstatic const rl_unit *const units[] = {{&{unit}}};\n#include \"core/embed/module.h\"",
         api.imports.len()
     )?;
     writeln!(
@@ -116,7 +129,7 @@ static const uint8_t image_id[] = {{"#
         "}} {n}_config;\nint {n}_open(const {n}_config *, {n}_instance **);\nint {n}_close({n}_instance *);\nint {n}_thread_detach({n}_instance *);"
     )?;
     for (name, sig) in &api.exports {
-        let count = arguments(sig)?;
+        let count = arguments(sig, win)?;
         let mut decl = format!("int {n}_call_{name}({n}_instance *instance, ");
         let mut args = String::new();
         let mut span = "NULL, 0";
@@ -125,8 +138,17 @@ static const uint8_t image_id[] = {{"#
             span = "data, len";
         } else {
             for i in 0..count {
-                write!(decl, "uint64_t x{i}, ")?;
-                write!(args, "[{i}]=x{i},")?;
+                let kind = sig[4..sig.len() - 1]
+                    .split(',')
+                    .nth(i)
+                    .ok_or("missing argument")?;
+                let (ty, conv) = match kind {
+                    "f64" => ("double", "bits64"),
+                    "f32" => ("float", "bits32"),
+                    _ => ("uint64_t", ""),
+                };
+                write!(decl, "{ty} x{i}, ")?;
+                write!(args, "[{i}]={conv}(x{i}),")?;
             }
         }
         decl.push_str("uint64_t *result)");

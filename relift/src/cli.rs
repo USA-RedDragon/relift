@@ -38,7 +38,7 @@ pub enum Command {
     /// cartridge ROM (.gb, .gbc) is imported as it is; its battery save
     /// stays next to it as a .sav file.
     Import {
-        /// Import an AArch64 ELF shared object as a library instead of a program.
+        /// Import an AArch64 ELF shared object or x64 PE DLL as a library.
         #[arg(long = "as", value_parser = ["library"], requires = "abi", conflicts_with_all = ["update", "program", "system_data", "sysroot"])]
         product: Option<String>,
         /// TOML signature manifest for --as library.

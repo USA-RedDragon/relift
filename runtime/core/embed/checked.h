@@ -1,7 +1,8 @@
 /* Last mile of the checked emission profile, after the ISA ABI is included.
  * Evaluate each address once. Return directly from the lifted frame, never
  * from inside a helper with a guest-shaped result. */
-#include <relift/arm64/abi.h>
+#define rl_x64_load_if(m,b,a,n) rl_x64_load_if(m,b,(b)?CHECK_ADDR(a,n,0,1):0,n)
+#define rl_x64_store_if(m,b,a,v,n) rl_x64_store_if(m,b,(b)?CHECK_ADDR(a,n,1,1):0,v,n)
 int embed_access(rl_ctx *c, uint64_t addr, size_t size, int write, size_t align);
 uint64_t embed_fault(rl_ctx *c, int status);
 #define CHECK_ADDR(addr, n, w, align) \

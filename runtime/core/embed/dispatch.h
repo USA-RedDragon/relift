@@ -1,0 +1,46 @@
+uint64_t embed_fault(rl_ctx *c, int status)
+{
+    c->pend.kind = RL_PEND_EXIT_THREAD;
+    c->pend.code = status;
+    return RL_PENDING;
+}
+
+int embed_access(rl_ctx *c, uint64_t a, size_t size, int write, size_t align)
+{
+    struct rl_thread *t = c->thread;
+    if (!(a & (align - 1))) {
+        if (contains(t->stack, t->stack + STACK, a, size) || contains(t->scratch, t->scratch + t->length, a, size) ||
+            contains(t->tp, t->tp + t->tls_size, a, size))
+            return 1;
+        for (size_t i = 0; i < t->image->count; ++i) {
+            const embed_segment *s = &t->image->regions[i];
+            if ((!write || s->writable) && contains(s->lo, s->hi, a, size))
+                return 1;
+        }
+    }
+    embed_fault(c, MEMORY);
+    return 0;
+}
+
+uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem) { return embed_fault(c, GUEST); }
+uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem)
+{
+    return c->pc == COOKIE ? COOKIE : embed_fault(c, GUEST);
+}
+static int execute(rl_ctx *ctx, uint64_t pc)
+{
+    rl_ctx *c = ctx;
+    while (pc != COOKIE) {
+        c->pc = pc;
+        pc = rl_lookup(c, pc)(c, c->thread->image->mem);
+        if (c->pend.kind == RL_PEND_REDIRECT) {
+            pc = c->pend.pc;
+            c->pend.kind = RL_PEND_NONE;
+        } else if (c->pend.kind == RL_PEND_RETURN) {
+            break;
+        } else if (c->pend.kind != RL_PEND_NONE || pc == RL_PENDING) {
+            return c->pend.kind == RL_PEND_EXIT_THREAD ? (int)c->pend.code : GUEST;
+        }
+    }
+    return SUCCESS;
+}

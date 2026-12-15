@@ -1,6 +1,6 @@
-/* Compiled only into the generated ELF descriptor. Metadata transitions
+/* Compiled only into an embedded product. Metadata transitions
  * take the registry lock, never guest instructions or foreign callbacks. */
-#include "core/embed/registry.h"
+#include "registry.h"
 
 static int activate(embed_owner *a, unsigned depth, uint64_t pc, uint64_t args[8], uint8_t *data, size_t len,
                     uint64_t *result, embed_host caller)
@@ -39,16 +39,7 @@ static int invoke(INSTANCE *handle, uint64_t pc, uint64_t args[8], uint8_t *data
     return rc;
 }
 
-static int hooks(embed_owner *a, const uint64_t *list, embed_host host)
-{
-    uint64_t ignored;
-    for (; *list; ++list) {
-        int rc = activate(a, 0, *list, (uint64_t[8]){0}, NULL, 0, &ignored, host);
-        if (rc)
-            return rc;
-    }
-    return SUCCESS;
-}
+#include EMBED_HOOKS
 
 PUBLIC int OPEN(const CONFIG *cfg, INSTANCE **out)
 {
@@ -60,12 +51,12 @@ PUBLIC int OPEN(const CONFIG *cfg, INSTANCE **out)
     int rc = a ? bind(cfg, a->callbacks) : RESOURCE;
     if (!rc)
         rc = map_image(&a->image, segments, COUNT(segments), MAX_THREADS * SPACE + (MAX_DEPTH + MAX_THREADS) * (STACK + SPACE), units, COUNT(units), image_id,
-                       sizeof(rl_ctx), RL_ARM64_CODE_SHIFT);
+                       sizeof(rl_ctx), CODE_SHIFT);
     if (!rc) {
         a->image.callbacks = a->callbacks;
         a->image.user = cfg->user;
         for (size_t i = 0; i < GATES; ++i)
-            a->image.table[(GATE_BASE >> RL_ARM64_CODE_SHIFT) + i] = gate;
+            a->image.table[(GATE_BASE >> CODE_SHIFT) + ((4 * i) >> CODE_SHIFT)] = gate;
         pthread_mutex_lock(&registry);
         rc = attach(a);
         pthread_mutex_unlock(&registry);

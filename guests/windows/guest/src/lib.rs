@@ -8,6 +8,7 @@
 //! `.work/design/windows-guest.md`.
 
 pub mod image;
+pub mod library;
 pub mod lift;
 pub mod program;
 pub mod table;
