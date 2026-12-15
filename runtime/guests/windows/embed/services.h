@@ -22,13 +22,17 @@ static uint64_t svc_arg(rl_ctx *c, uint8_t *mem, unsigned i)
 #define RET(v) (c->r[0] = (uint64_t)(v))
 #define CHECK(a, n, w) if ((n) && !embed_access(c, (a), (n), (w), 1)) return
 
-static uint32_t svc_thread_id(void)
+static _Thread_local uint32_t win_thread_id;
+static uint32_t reserve_thread_id(void)
 {
     static uint32_t next;
-    static _Thread_local uint32_t id;
-    if (!id)
-        id = __atomic_add_fetch(&next, 1, __ATOMIC_RELAXED) * 4 + 4;
-    return id;
+    return __atomic_add_fetch(&next, 1, __ATOMIC_RELAXED) * 4 + 4;
+}
+static uint32_t svc_thread_id(void)
+{
+    if (!win_thread_id)
+        win_thread_id = reserve_thread_id();
+    return win_thread_id;
 }
 
 static void set_error(rl_ctx *c, uint8_t *mem, uint32_t e) { rl_st32(mem, c->gs_base + TEB_ERROR, e); }
@@ -497,6 +501,45 @@ SVC(svc_kernel32_FlsFree)
 
 SVC(svc_kernel32_GetLastError) { RET(rl_ld32(mem, c->gs_base + TEB_ERROR)); }
 SVC(svc_kernel32_SetLastError) { set_error(c, mem, (uint32_t)A(0)); }
+/* Loader startup workers cannot execute their first guest instruction
+ * until the loading thread leaves DllMain. Other scheduling modes are
+ * not supported by the synchronous embedding API. */
+static void *win_loader_worker(void *opaque);
+SVC(svc_kernel32_CreateThread)
+{
+    embed_image *im = c->thread->image;
+    uint64_t pc = A(2), id = A(5);
+    if (id) {
+        CHECK(id, 4, 1);
+    }
+    if (!im->loading || A(0) || A(1) > STACK || A(4) || !pc || im->nworkers == COUNT(im->workers)) {
+        set_error(c, mem, 50);
+        RET(0);
+        return;
+    }
+    struct win_worker *job = &im->workers[im->nworkers];
+    job->owner = im->loading;
+    job->pc = pc;
+    job->arg = A(3);
+    job->id = reserve_thread_id();
+    if (pthread_mutex_init(&job->start, NULL)) {
+        set_error(c, mem, 8);
+        RET(0);
+        return;
+    }
+    pthread_mutex_lock(&job->start);
+    if (pthread_create(&job->thread, NULL, win_loader_worker, job)) {
+        pthread_mutex_unlock(&job->start);
+        pthread_mutex_destroy(&job->start);
+        set_error(c, mem, 8);
+        RET(0);
+        return;
+    }
+    ++im->nworkers;
+    if (id)
+        rl_st32(mem, id, job->id);
+    RET(0x7ff40000 + im->nworkers);
+}
 SVC(svc_kernel32_GetCurrentThreadId) { RET(svc_thread_id()); }
 SVC(svc_kernel32_GetCurrentProcessId) { RET(4); }
 SVC(svc_kernel32_GetCurrentProcess) { RET(UINT64_MAX); }

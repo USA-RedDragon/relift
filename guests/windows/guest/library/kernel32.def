@@ -32,6 +32,7 @@ EXPORTS
     FreeLibrary
     RtlLookupFunctionEntry
     RtlPcToFileHeader
+    CreateThread
     GetProcessHeap
     HeapAlloc
     HeapFree

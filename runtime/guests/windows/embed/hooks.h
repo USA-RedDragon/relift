@@ -34,11 +34,53 @@ static int notify(embed_owner *a, unsigned depth, uint64_t reason, embed_host ho
     return SUCCESS;
 }
 
+static void *win_loader_worker(void *opaque)
+{
+    struct win_worker *job = opaque;
+    pthread_mutex_lock(&job->start);
+    pthread_mutex_unlock(&job->start);
+    if (!job->run)
+        return NULL;
+    win_thread_id = job->id;
+    embed_owner *a = job->owner;
+    embed_host host = save_host();
+    pthread_mutex_lock(&registry);
+    unsigned parent = a->slot;
+    int rc = attach(a);
+    pthread_mutex_unlock(&registry);
+    if (!rc) {
+        rc = notify(a, 0, EMBED_THREAD_ATTACH, host);
+        if (!rc) {
+            rc = activate(a, 0, job->pc, (uint64_t[12]){job->arg}, NULL, 0, &job->result, host);
+            int detach = notify(a, 0, EMBED_THREAD_DETACH, host);
+            if (!rc)
+                rc = detach;
+        }
+        a->attached[a->slot] = 0;
+        a->slot = parent;
+    }
+    job->status = rc;
+    return NULL;
+}
+
 static int hooks(embed_owner *a, const uint64_t *list, embed_host host)
 {
     if (list == fini)
         return notify(a, 0, EMBED_PROCESS_DETACH, host);
+    a->image.loading = a;
     int rc = notify(a, 0, EMBED_PROCESS_ATTACH, host);
+    a->image.loading = NULL;
+    /* The image is still private. Drain startup jobs one at a time,
+     * preserving the product's single-active-thread invariant. */
+    for (unsigned i = 0; i < a->image.nworkers; ++i) {
+        struct win_worker *job = &a->image.workers[i];
+        job->run = !rc;
+        pthread_mutex_unlock(&job->start);
+        pthread_join(job->thread, NULL);
+        pthread_mutex_destroy(&job->start);
+        if (!rc)
+            rc = job->status;
+    }
     if (rc == REFUSED) {
         notify(a, 0, EMBED_PROCESS_DETACH, host);
         rc = GUEST;

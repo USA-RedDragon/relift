@@ -66,6 +66,7 @@ pub const SERVICES: &[&str] = &[
     "kernel32!EncodePointer",
     "kernel32!RtlLookupFunctionEntry",
     "kernel32!RtlPcToFileHeader",
+    "kernel32!CreateThread",
     "kernel32!GetProcessHeap",
     "kernel32!HeapAlloc",
     "kernel32!HeapFree",
