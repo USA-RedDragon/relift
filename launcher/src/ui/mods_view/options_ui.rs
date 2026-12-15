@@ -22,6 +22,81 @@ pub(super) fn label(o: &Opt, v: &Value) -> String {
     }
 }
 
+fn primary(ui: &mut Ui, label: &str) -> bool {
+    ui.add(
+        egui::Button::new(RichText::new(label).font(bold(13.)).color(PAPER))
+            .fill(ACCENT)
+            .min_size(vec2(0., 44.)),
+    )
+    .clicked()
+}
+
+/// A drawn slider: a rail, the filled part and a handle, with arrow keys when focused. Returns the value.
+fn rail(ui: &mut Ui, name: &str, v: f64, (min, max): (f64, f64), step: f64, unit: &str) -> f64 {
+    let width = ui.available_width();
+    let (r, _) = ui.allocate_exact_size(vec2(width, 34.), egui::Sense::hover());
+    let id = ui.make_persistent_id(("rail", name));
+    let response = ui.interact(
+        r,
+        id,
+        egui::Sense::click_and_drag() | egui::Sense::focusable_noninteractive(),
+    );
+    let value_w = 70.;
+    let track = Rect::from_min_max(
+        pos2(r.left() + 9., r.center().y - 3.),
+        pos2(r.right() - value_w, r.center().y + 3.),
+    );
+    let snap = |x: f64| (((x.clamp(min, max) - min) / step).round() * step + min).clamp(min, max);
+    let mut value = v;
+    if let Some(p) = response
+        .interact_pointer_pos()
+        .filter(|_| response.dragged() || response.clicked())
+    {
+        let t = f64::from(((p.x - track.left()) / track.width()).clamp(0., 1.));
+        value = snap(min + t * (max - min));
+        response.request_focus();
+    }
+    if response.has_focus() {
+        let keys = ui.input(|i| {
+            (i.key_pressed(Key::ArrowRight) || i.key_pressed(Key::ArrowUp)) as i8
+                - (i.key_pressed(Key::ArrowLeft) || i.key_pressed(Key::ArrowDown)) as i8
+        });
+        if keys != 0 {
+            value = snap(v + f64::from(keys) * step);
+        }
+    }
+    let t = ((value - min) / (max - min)).clamp(0., 1.) as f32;
+    let x = track.left() + t * track.width();
+    let p = ui.painter();
+    p.rect_filled(track, 3, Color32::from_rgb(0xdd, 0xe1, 0xe8));
+    p.rect_filled(
+        Rect::from_min_max(track.min, pos2(x, track.max.y)),
+        3,
+        ACCENT,
+    );
+    p.circle_filled(pos2(x, track.center().y), 9., ACCENT);
+    p.circle_filled(pos2(x, track.center().y), 3.5, PAPER);
+    if response.has_focus() {
+        p.circle_stroke(pos2(x, track.center().y), 12., Stroke::new(2., ACCENT));
+    }
+    p.text(
+        pos2(r.right(), r.center().y),
+        Align2::RIGHT_CENTER,
+        show(unit, value),
+        bold(15.),
+        INK,
+    );
+    ui.horizontal(|ui| {
+        ui.add_space(9.);
+        ui.label(RichText::new(show(unit, min)).small().color(MUT));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add_space(value_w - 9.);
+            ui.label(RichText::new(show(unit, max)).small().color(MUT));
+        });
+    });
+    value
+}
+
 impl ModsView {
     pub(super) fn bundled_rows(&mut self, ui: &mut Ui, phone: bool) {
         for i in 0..self.catalog.len() {
@@ -186,7 +261,7 @@ impl ModsView {
         ui.horizontal(|ui| {
             reset = action(ui, "Reset all to defaults");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                done = action(ui, "Done");
+                done = primary(ui, "Done");
             });
         });
         if reset {
@@ -238,7 +313,7 @@ impl ModsView {
                         let on = *value == current;
                         let mut b = egui::Button::new(
                             RichText::new(if on {
-                                format!("✓ {name}")
+                                format!("     {name}")
                             } else {
                                 name.clone()
                             })
@@ -250,7 +325,17 @@ impl ModsView {
                                 .fill(Color32::from_rgb(0xe3, 0xec, 0xfb))
                                 .stroke(Stroke::new(1., ACCENT));
                         }
-                        if ui.add(b).clicked() {
+                        let r = ui.add(b);
+                        if on {
+                            let c = pos2(r.rect.left() + 16., r.rect.center().y);
+                            for (a, b) in [((-4., 0.), (-1., 3.)), ((-1., 3.), (5., -4.))] {
+                                ui.painter().line_segment(
+                                    [c + vec2(a.0, a.1), c + vec2(b.0, b.1)],
+                                    Stroke::new(2., ACCENT),
+                                );
+                            }
+                        }
+                        if r.clicked() {
                             next = Some(value.clone());
                         }
                     }
@@ -263,29 +348,15 @@ impl ModsView {
                 whole,
                 unit,
             } => {
-                let mut v = number(&current);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().slider_width = (ui.available_width() - 80.).max(120.);
-                    let r = ui.add(
-                        egui::Slider::new(&mut v, *min..=*max)
-                            .step_by(*step)
-                            .show_value(false),
-                    );
-                    ui.label(RichText::new(show(unit, v)).font(bold(15.)));
-                    if r.changed() {
-                        next = Some(if *whole {
-                            Value::from(v.round() as i64)
-                        } else {
-                            Value::from(v)
-                        });
-                    }
-                });
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(show(unit, *min)).small().color(MUT));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(RichText::new(show(unit, *max)).small().color(MUT));
+                let v = number(&current);
+                let value = rail(ui, &o.label, v, (*min, *max), *step, unit);
+                if (value - v).abs() > f64::EPSILON {
+                    next = Some(if *whole {
+                        Value::from(value.round() as i64)
+                    } else {
+                        Value::from(value)
                     });
-                });
+                }
             }
         }
         let default = label(o, &o.default);

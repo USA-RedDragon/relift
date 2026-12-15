@@ -1,6 +1,7 @@
 //! The same load-order editor serves the build wizard and a library project.
 use super::*;
 use crate::mods::{Mods, Row};
+use crate::ui::source_view::ERROR;
 use egui::{pos2, vec2, Align2, Rect, Stroke, Ui};
 use std::path::{Path, PathBuf};
 
@@ -27,6 +28,15 @@ struct Picker {
 fn action(ui: &mut Ui, label: &str) -> bool {
     ui.add(egui::Button::new(RichText::new(label).font(bold(13.))).min_size(vec2(0., 44.)))
         .clicked()
+}
+
+/// A small action button for a row's menu.
+fn small(ui: &mut Ui, label: &str, color: Color32) -> bool {
+    ui.add(
+        egui::Button::new(RichText::new(label).font(bold(13.)).color(color))
+            .min_size(vec2(0., 36.)),
+    )
+    .clicked()
 }
 
 fn well(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
@@ -95,10 +105,6 @@ impl ModsView {
             picker: None,
             note: String::new(),
         })
-    }
-
-    pub fn game_title(&self) -> &str {
-        &self.title
     }
 
     /// One step up: the options screen goes back to the list. False when already at the list.
@@ -268,7 +274,8 @@ impl ModsView {
         let p = ui.painter();
         p.hline(r.x_range(), r.top(), Stroke::new(1., LINE));
         let w = if phone { 38. } else { 40. };
-        let label = r.with_max_x(r.right() - w * 3.);
+        let arrows = if phone { 0. } else { 2. };
+        let label = r.with_max_x(r.right() - w * (arrows + 1.));
         let check = Rect::from_center_size(
             r.left_center() + vec2(14., 0.),
             Vec2::splat(if phone { 22. } else { 20. }),
@@ -317,8 +324,14 @@ impl ModsView {
             (2, "Move later", i + 1 != self.model.rows.len()),
             (3, "Manage", true),
         ] {
+            if phone && k != 3 {
+                continue;
+            }
             let rect = Rect::from_min_size(
-                pos2(label.right() + (k - 1) as f32 * w, r.top()),
+                pos2(
+                    label.right() + if phone { 0. } else { (k - 1) as f32 * w },
+                    r.top(),
+                ),
                 vec2(w, 55.),
             );
             let c = rect.center();
@@ -357,13 +370,29 @@ impl ModsView {
             }
         }
         if self.focus == Some(i) {
-            let mut remove = false;
+            let (mut remove, mut earlier, mut later) = (false, false, false);
+            let last = self.model.rows.len();
             ui.horizontal_wrapped(|ui| {
-                if action(ui, "Import newer copy") {
+                ui.add_space(33.);
+                ui.spacing_mut().button_padding = vec2(10., 4.);
+                ui.spacing_mut().item_spacing = vec2(6., 6.);
+                if phone {
+                    ui.add_enabled_ui(i != 0, |ui| earlier = small(ui, "Move earlier", INK));
+                    ui.add_enabled_ui(i + 1 != last, |ui| later = small(ui, "Move later", INK));
+                }
+                if small(ui, "Import newer copy", INK) {
                     self.choose(self.model.rows[i].source.is_dir(), Some(i));
                 }
-                remove = action(ui, "Remove from project");
+                remove = small(ui, "Remove from project", ERROR);
             });
+            ui.add_space(8.);
+            if earlier {
+                self.model.move_to(i, i - 1)?;
+                self.focus = Some(i - 1);
+            } else if later {
+                self.model.move_to(i, i + 1)?;
+                self.focus = Some(i + 1);
+            }
             if remove {
                 self.model.remove(i)?;
                 self.focus = None;
@@ -409,7 +438,8 @@ impl ModsView {
             ui.label(RichText::new(&self.note).small().color(MUT));
         }
         ui.add_space(6.);
-        let count = self.model.rows.iter().filter(|r| r.enabled).count();
+        let count = self.model.rows.iter().filter(|r| r.enabled).count()
+            + self.catalog.iter().filter(|m| self.on(m)).count();
         let line = ui.label(RichText::new("Load order").font(bold(15.))).rect;
         ui.painter().text(
             pos2(ui.max_rect().right(), line.center().y),
