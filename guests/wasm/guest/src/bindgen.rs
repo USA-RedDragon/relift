@@ -245,6 +245,19 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
     if let Some(release) = body.strip_prefix("let deferred0_0; let deferred0_1; try { deferred0_0 = arg0; deferred0_1 = arg1; console.error(getStringFromWasm0(arg0, arg1)); } finally { wasm.").and_then(|s|s.strip_suffix("(deferred0_0, deferred0_1, 1); }")) {
         return ident(release).then(||format!("return rlw_console_bytes(c, mem, \"{release}\");"));
     }
+    if ty.params == [ValType::I32, ValType::I32] && ty.results == [ValType::ExternRef]
+        && let Some(executor) = body.strip_prefix("try { var state0 = {a: arg0, b: arg1}; var cb0 = (arg0, arg1) => { const a = state0.a; state0.a = 0; try { return ")
+            .and_then(|s| s.strip_suffix("(a, state0.b, arg0, arg1); } finally { state0.a = a; } }; const ret = new Promise(cb0); return ret; } finally { state0.a = 0; }"))
+        && ident(executor)
+    {
+        let args = "arg0, arg1, arg2, arg3";
+        let (_, adapter) = js.split_once(&format!("function {executor}({args}) {{"))?;
+        let (target, tail) = adapter.trim_start().strip_prefix("wasm.")?.split_once('(')?;
+        if ident(target) && tail.strip_prefix(args)?.starts_with(");") {
+            return Some(format!("return rlw_execute_promise(c,mem,\"{target}\");"));
+        }
+        return None;
+    }
     let thrown = match body {
         "throw arg0;" if ty.params == [ValType::ExternRef] => Some("rlw_retain(r,c->fp[0])"),
         "throw new Error(getStringFromWasm0(arg0, arg1));"

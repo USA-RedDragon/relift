@@ -763,3 +763,26 @@ unsigned rlw_enum_index(rlw_realm *r, rlw_val v, const char *const *names, unsig
                 return i;
     return count;
 }
+uint64_t rlw_execute_promise(rl_ctx *c, uint8_t *mem, const char *executor)
+{
+    rlw_bindgen *host = c->host;
+    rlw_realm *r = host->realm;
+    rlw_val resolve, reject;
+    rlw_val promise = rlw_promise(r, &resolve, &reject);
+    uint64_t args[] = {c->fp[0], c->fp[1], resolve, reject};
+    uint64_t rc = invoke(c, mem, executor, args, 4, NULL, 0);
+    if (rc && c->trap == RL_WASM_TRAP_EXCEPTION) {
+        c->trap = 0;
+        rlw_release(r, rlw_call(r, reject, RLW_UNDEFINED, &host->exception, 1));
+        rlw_release(r, host->exception);
+        host->exception = RLW_UNDEFINED;
+        rc = RL_OK;
+    }
+    rlw_release(r, resolve);
+    rlw_release(r, reject);
+    if (rc)
+        rlw_release(r, promise);
+    else
+        c->fp[0] = promise;
+    return rc;
+}

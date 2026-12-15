@@ -36,6 +36,7 @@ rlw_val rlw_scalar(rlw_realm *r, uint64_t bits, char type);
 unsigned rlw_enum_index(rlw_realm *r, rlw_val v, const char *const *names, unsigned count);
 rlw_val rlw_enum(rlw_realm *r, const char *const *names, unsigned count, uint32_t i);
 rlw_val rlw_method(rl_ctx *c, rlw_val self, const char *key, const rlw_val *args, unsigned n);
+uint64_t rlw_execute_promise(rl_ctx *c, uint8_t *mem, const char *executor);
 uint64_t rlw_seed(rl_ctx *c, uint8_t *mem, uint32_t first);
 uint64_t rlw_unsupported(rl_ctx *c, uint8_t *mem, const char *name);
 rlw_val rlw_closure(rl_ctx *c, uint8_t *mem, const char *call, const char *drop, unsigned argc, int mut, int fallible);

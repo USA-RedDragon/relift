@@ -1624,3 +1624,50 @@ int main(void) {
         "wasm-uncaught-guest-exceptions",
     );
 }
+#[test]
+fn promise_executor_is_synchronous() {
+    run(
+        r#"(module
+      (import "./test_bg.js" "__wbg_0" (func (param i32 i32) (result externref)))
+      (import "./test_bg.js" "__wbg_1" (func (param externref externref externref) (result externref)))
+      (memory 1)
+      (func (export "noop"))
+      (func (export "exec") (param i32 i32 externref externref)
+       (i32.store (i32.const 0) (i32.add (local.get 0) (local.get 1)))
+       (drop (call 1 (local.get 2) (ref.null extern) (local.get 3)))))"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        __wbg_0: function() {
+            try { var state0 = {a: arg0, b: arg1}; var cb0 = (arg0, arg1) => { const a = state0.a; state0.a = 0; try { return executor(a, state0.b, arg0, arg1); } finally { state0.a = a; } }; const ret = new Promise(cb0); return ret; } finally { state0.a = 0; }
+        },
+        __wbg_1: function() {
+            const ret = arg0.call(arg1, arg2); return ret;
+        },
+    };
+}
+function executor(arg0, arg1, arg2, arg3) {
+    wasm.exec(arg0, arg1, arg2, arg3);
+}"#,
+        r#"
+#include <assert.h>
+#include <wasm.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm = r, .global = rlw_object(r)};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    uint64_t a[]={33,44},v;
+    assert(!rl_wasm_call(c,mem,0,a,&v));
+    assert(rl_ld32(mem,0)==77);
+    assert(rlw_promise_state(r,v)==RLW_FULFILLED);
+    assert(rlw_kind(r,rlw_promise_value(r,v))==RLW_K_FUNCTION);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-promise-executor-is-synchronous",
+    );
+}
