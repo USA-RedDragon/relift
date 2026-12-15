@@ -197,6 +197,9 @@ int main(void)
     CHECK(vkQueueWaitIdle(queue));
     assert(!vkprobe_call_sum(a, N, &r) && r == (uint64_t)N * (N - 1));
     assert(vkprobe_call_smash(a, (uint64_t)(uintptr_t)dev, &r) == VKPROBE_MEMORY);
+    assert(!vkprobe_vk_bind(a, VK_OBJECT_TYPE_PHYSICAL_DEVICE, (uint64_t)(uintptr_t)pd));
+    assert(!vkprobe_call_refused(a, vkprobe_vk_proc(a, "vkGetInstanceProcAddr"), (uint64_t)(uintptr_t)inst,
+                                 (uint64_t)(uintptr_t)pd, &r) && (int32_t)r == VK_ERROR_FORMAT_NOT_SUPPORTED);
     assert(!vkprobe_call_teardown(a, &r));
     assert(!vkprobe_close(a));
     vkDeviceWaitIdle(dev);

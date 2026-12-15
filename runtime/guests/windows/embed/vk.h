@@ -10,6 +10,7 @@
  * writes back the bytes the guest changed. The host records and submits
  * between calls, so that is when the GPU and the DLL meet. */
 #define EMBED_VULKAN 1
+#include <stdio.h>
 #include "vkg.h"
 
 enum { VK_BASE = 0x8000, VK_BOUND = 1024, VK_MAPS = 256, VK_ALIGN = 64 };
@@ -211,7 +212,18 @@ static uint64_t vkf_no_fn(vkf_call *k, int cmd)
     embed_fault(k->c, IMPORT);
     return vkf_end(k);
 }
-static VkResult vkf_result(vkf_call *k, int cmd, VkResult r) { return r; }
+/* RELIFT_EMBED_VK_TRACE=1 names every command the driver fails, on stderr. */
+static VkResult vkf_result(vkf_call *k, int cmd, VkResult r)
+{
+    static int trace = -1;
+    if (trace < 0) {
+        const char *e = getenv("RELIFT_EMBED_VK_TRACE");
+        trace = e && *e && *e != '0';
+    }
+    if (trace && r < 0)
+        fprintf(stderr, "relift embed vk: %s = %d\n", vkg_cmds[cmd].name, (int)r);
+    return r;
+}
 static void vkf_global(vkf_call *k) { k->fns = &k->vk->global; }
 
 static int vk_command(vkf_call *k, uint64_t name)

@@ -24,5 +24,8 @@ for kind in imported dynamic; do
         cd build/library/vkprobe
         cc -I. -I"$1" -Wall -Werror "$src/vulkan_host.c" libvkprobe.a -pthread -lm -lvulkan -o host
         VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation ./host
+        # A failing Vulkan result is named when the trace is on.
+        RELIFT_EMBED_VK_TRACE=1 ./host 2>trace.log >/dev/null
+        grep -q 'vkGetPhysicalDeviceImageFormatProperties = -11' trace.log || { echo "no Vulkan failure trace"; exit 1; }
     )
 done
