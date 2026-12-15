@@ -208,9 +208,128 @@ uint64_t rl_gc_vi_next(const rl_gc *m)
     return next;
 }
 
+/* CP FIFO registers are pairs of big-endian halfwords, low half first. */
+#define CP_STATUS 0xCC000000u
+#define CP_CONTROL (CP_STATUS + 2u)
+#define CP_CLEAR (CP_STATUS + 4u)
+#define CP_BASE (CP_STATUS + 0x20u)
+#define CP_END (CP_STATUS + 0x24u)
+#define CP_HIGH (CP_STATUS + 0x28u)
+#define CP_LOW (CP_STATUS + 0x2Cu)
+#define CP_DISTANCE (CP_STATUS + 0x30u)
+#define CP_WP (CP_STATUS + 0x34u)
+#define CP_RP (CP_STATUS + 0x38u)
+#define CP_BREAK (CP_STATUS + 0x3Cu)
+
+enum {
+    CP_READ = 1, CP_BREAK_ENABLE = 2, CP_HIGH_IRQ = 4, CP_LOW_IRQ = 8, CP_BREAK_IRQ = 32,
+    CP_OVERFLOW = 1, CP_UNDERFLOW = 2, CP_READ_IDLE = 4, CP_COMMAND_IDLE = 8, CP_BREAK_HIT = 16
+};
+
+static uint32_t cp_pair(const rl_gc *m, uint32_t a)
+{
+    return stored_u16(m, a) | (uint32_t)stored_u16(m, a + 2u) << 16;
+}
+
+static void cp_set_pair(rl_gc *m, uint32_t a, uint32_t v)
+{
+    put_be32(m->stored + (a & 0xFFFFu), (v << 16) | (v >> 16));
+}
+
+static uint32_t cp_next(const rl_gc *m, uint32_t at)
+{
+    return at == cp_pair(m, CP_END) ? cp_pair(m, CP_BASE) : (at + 32u) & 0x03FFFFE0u;
+}
+
+static bool cp_stopped(const rl_gc *m)
+{
+    return (stored_u16(m, CP_CONTROL) & CP_BREAK_ENABLE) && cp_pair(m, CP_RP) == cp_pair(m, CP_BREAK);
+}
+
+static uint8_t cp_status(const rl_gc *m)
+{
+    bool empty = cp_pair(m, CP_DISTANCE) == 0;
+    uint8_t status = m->cp_watermarks;
+    if (empty || cp_pair(m, CP_RP) == cp_pair(m, CP_WP))
+        status |= CP_READ_IDLE;
+    bool stopped = cp_stopped(m);
+    if (empty || stopped || !(stored_u16(m, CP_CONTROL) & CP_READ))
+        status |= CP_COMMAND_IDLE;
+    if (stopped)
+        status |= CP_BREAK_HIT;
+    return status;
+}
+
+static bool cp_interrupt(const rl_gc *m)
+{
+    uint16_t cr = stored_u16(m, CP_CONTROL);
+    return (cr & CP_READ) && (((cr & CP_HIGH_IRQ) && (m->cp_watermarks & CP_OVERFLOW)) ||
+                             ((cr & CP_LOW_IRQ) && (m->cp_watermarks & CP_UNDERFLOW)) ||
+                             ((cr & CP_BREAK_IRQ) && cp_stopped(m)));
+}
+
+/* Clear acknowledges each comparator until the distance or threshold changes. */
+static void cp_watermarks(rl_gc *m)
+{
+    uint32_t n = cp_pair(m, CP_DISTANCE);
+    m->cp_watermarks = (n > cp_pair(m, CP_HIGH) ? CP_OVERFLOW : 0) | (n < cp_pair(m, CP_LOW) ? CP_UNDERFLOW : 0);
+}
+
+/* No speculative reads past a breakpoint. The sink may write MEM1, so it gets
+ * a snapshot of just this burst, not an alias into the ring. */
+static void cp_drain(rl_gc *m)
+{
+    while ((stored_u16(m, CP_CONTROL) & CP_READ) && cp_pair(m, CP_DISTANCE) && !cp_stopped(m)) {
+        uint32_t at = cp_pair(m, CP_RP), base = cp_pair(m, CP_BASE), last = cp_pair(m, CP_END);
+        uint32_t n = cp_pair(m, CP_DISTANCE);
+        if (at < base || at > last || last >= RL_GC_MEM1_SIZE || n > last - base + 32u) {
+            m->unmapped++;
+            return;
+        }
+        if (m->gx_fn) {
+            uint8_t burst[32];
+            memcpy(burst, m->mem1 + at, sizeof burst);
+            m->gx_fn(m->gx_user, burst, sizeof burst);
+        }
+        cp_set_pair(m, CP_RP, cp_next(m, at));
+        cp_set_pair(m, CP_DISTANCE, n - 32u);
+        cp_watermarks(m);
+    }
+}
+
+/* Apply byte masks before the side effects of the whole MMIO store. */
+static void cp_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
+{
+    static const uint8_t mask[] = {0xFF, 0xE0, 0x03, 0xFF};
+    bool compare = false, drain = false;
+    for (unsigned i = 0; i < n; i++) {
+        uint32_t k = a + i;
+        uint8_t b = (uint8_t)(v >> (8 * (n - 1 - i)));
+        if (k == RL_GC_CP_CR_LO) {
+            m->stored[k & 0xFFFFu] = b & 0x3Fu;
+            drain = true;
+        } else if (k == CP_CLEAR + 1u) {
+            m->cp_watermarks &= (uint8_t)~b;
+        } else if (k >= CP_BASE && k < CP_BREAK + 4u) {
+            uint32_t reg = k & ~3u;
+            m->stored[k & 0xFFFFu] = b & mask[k & 3u];
+            compare |= reg == CP_DISTANCE || reg == CP_LOW || reg == CP_HIGH;
+            drain |= reg == CP_DISTANCE || reg == CP_BREAK || reg == CP_RP;
+        } else if (k >= CP_CLEAR + 2u) {
+            m->stored[k & 0xFFFFu] = b;
+        }
+    }
+    if (compare)
+        cp_watermarks(m);
+    if (drain)
+        cp_drain(m);
+}
+
 static uint32_t intsr_now(const rl_gc *m)
 {
     uint32_t v = m->intsr;
+    if (cp_interrupt(m))
+        v |= RL_GC_PI_CP;
     for (unsigned n = 0; n < 4; n++)
         if (vi_di(m, n))
             v |= RL_GC_PI_VI;
@@ -225,7 +344,7 @@ static uint32_t intsr_now(const rl_gc *m)
 bool rl_gc_external(const rl_gc *m) { return (intsr_now(m) & m->intmr) != 0; }
 
 /* The register blocks of devices not modelled yet, whose writes are stored
- * and read back (CP, PE, VI but its display interrupts' status bits, MI,
+ * and read back (CP except the FIFO, PE, VI but its display interrupts' status bits, MI,
  * DSP, DI, SI, AI). DICFG (0xCC006024) reads 0
  * (inferred: YAGCD 5.7 documents only that bit 0 latches the DIDD bus at
  * reset). */
@@ -299,6 +418,8 @@ uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n)
         for (unsigned i = 0; i < n; i++) {
             uint32_t k = a + i;
             uint8_t b = m->stored[k & 0xFFFFu];
+            if (k == CP_STATUS + 1u)
+                b = cp_status(m);
             /* libogc acknowledges one source with a read-modify-write. Returning pending
              * bits here would acknowledge the other source as well. */
             if (k == RL_GC_PE_CTRL + 1u)
@@ -373,6 +494,12 @@ static void gp_burst(rl_gc *m)
     else
         wp = (wp & 0x20000000u) | (at + 32u);
     set_stored_u32(m, RL_GC_PI_FIFO_WP, wp);
+    if (stored_u16(m, CP_CONTROL) & RL_GC_CP_CR_LINK) {
+        cp_set_pair(m, CP_WP, cp_next(m, cp_pair(m, CP_WP)));
+        cp_set_pair(m, CP_DISTANCE, (cp_pair(m, CP_DISTANCE) + 32u) & 0x03FFFFE0u);
+        cp_watermarks(m);
+        cp_drain(m);
+    }
 }
 
 void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
@@ -401,9 +528,8 @@ void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
         uint8_t b[4];
         for (unsigned i = 0; i < n; i++)
             b[i] = (uint8_t)(v >> (8 * (n - 1 - i)));
-        if (m->pi_fifo_set && !(m->stored[RL_GC_CP_CR_LO & 0xFFFFu] & RL_GC_CP_CR_LINK)) {
-            /* The CPU's FIFO is not the GPU's (libogc builds a display list this way): 32-byte bursts go to MEM1
-             * at the PI FIFO's write pointer, which advances and wraps at the FIFO's end. */
+        if (m->pi_fifo_set || (stored_u16(m, CP_CONTROL) & RL_GC_CP_CR_LINK)) {
+            /* Both linked commands and detached display lists pass through PI. */
             for (unsigned i = 0; i < n; i++) {
                 m->gp_buf[m->gp_n++] = b[i];
                 if (m->gp_n == 32)
@@ -418,6 +544,10 @@ void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
     if (a <= RL_GC_PE_CTRL + 1u && RL_GC_PE_CTRL + 1u < a + n)
         m->pe_status &= (uint8_t)~((v >> (8 * (a + n - 1u - (RL_GC_PE_CTRL + 1u)))) & 0x0Cu);
     if (stored_regs(a, n)) {
+        if (a >= CP_STATUS && a < CP_BREAK + 4u) {
+            cp_write(m, a, n, v);
+            return;
+        }
         /* A write to a display interrupt's high half acknowledges it. */
         for (unsigned d = 0; d < 4; d++) {
             uint32_t k = RL_GC_VI_DI0 + 4u * d;

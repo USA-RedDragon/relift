@@ -371,10 +371,111 @@ TEST(gc_an_unlinked_cpu_fifo_takes_the_gather_pipe_into_memory_in_bursts)
     CHECK_EQ(rl_gc_mem1(m)[0x1020], 0xA0u);
     /* The block at the FIFO's end wrapped the pointer to the base, with the wrap bit. */
     CHECK_EQ(rl_gc_read(m, RL_GC_PI_FIFO_WP, 4), 0x20001000u);
-    /* Linked again, the stream goes to the GPU. */
+    /* Linking with reads disabled cannot forward a partial burst. */
     rl_gc_write(m, 0xCC000002u, 2, 0x10);
     rl_gc_write(m, RL_GC_GATHER_PIPE, 1, 0x61);
-    CHECK_EQ(g.n, 1u);
+    CHECK_EQ(g.n, 0u);
+    rl_gc_destroy(m);
+}
+
+typedef struct cp_seen {
+    gx_got stream;
+    unsigned bursts, finishes;
+} cp_seen;
+
+static void cp_take(void *user, const uint8_t *bytes, size_t n)
+{
+    cp_seen *seen = user;
+    gx_take(&seen->stream, bytes, n);
+    seen->bursts++;
+    if (n >= 5 && bytes[0] == 0x61 && get(bytes + 1) == 0x45000002)
+        seen->finishes++;
+}
+
+TEST(gc_cp_fifo_wrap_breakpoint_and_watermark_interrupts)
+{
+    rl_gc *m = rl_gc_create();
+    cp_seen seen = {0};
+    CHECK(m != NULL);
+    rl_gc_set_gx(m, cp_take, &seen);
+    const uint32_t cp = 0xCC000000u, irq = 1u << 11;
+    CHECK_EQ(rl_gc_read(m, cp, 2), 12u);
+    /* The linked pipe must not use the pre-setup direct callback. */
+    rl_gc_write(m, cp + 2, 2, 0x10);
+    rl_gc_write(m, RL_GC_GATHER_PIPE, 1, 0x61);
+    CHECK_EQ(seen.bursts, 0u);
+    /* A three-burst FIFO crossing a 64 KiB boundary, starting at its last burst. */
+    rl_gc_write(m, RL_GC_PI_FIFO_BASE, 4, 0xFFE0);
+    rl_gc_write(m, RL_GC_PI_FIFO_END, 4, 0x10020);
+    rl_gc_write(m, RL_GC_PI_FIFO_WP, 4, 0x10020);
+    rl_gc_write(m, cp + 0x20, 2, 0xFFFF);
+    rl_gc_write(m, cp + 0x24, 2, 32);
+    rl_gc_write(m, cp + 0x26, 2, 0xFC01);
+    CHECK_EQ(rl_gc_read(m, cp + 0x20, 2), 0xFFE0u);
+    CHECK_EQ(rl_gc_read(m, cp + 0x26, 2), 1u);
+    rl_gc_write(m, cp + 0x28, 2, 32);
+    rl_gc_write(m, cp + 0x2C, 2, 32);
+    rl_gc_write(m, cp + 0x34, 2, 32);
+    rl_gc_write(m, cp + 0x36, 2, 1);
+    rl_gc_write(m, cp + 0x38, 2, 32);
+    rl_gc_write(m, cp + 0x3A, 2, 1);
+    rl_gc_write(m, cp + 0x3C, 2, 0xFFE0);
+    rl_gc_write(m, cp + 2, 2, 0x14); /* Link and overflow IRQ, reads off. */
+    for (unsigned i = 0; i < 8; i++)
+        rl_gc_write(m, RL_GC_GATHER_PIPE, 4, 0);
+    CHECK_EQ(rl_gc_read(m, cp, 2), 8u); /* Neither threshold at equality. */
+    CHECK_EQ(rl_gc_read(m, cp + 0x34, 2), 0xFFE0u);
+    CHECK_EQ(rl_gc_read(m, cp + 0x36, 2), 0u);
+    CHECK_EQ(rl_gc_read(m, RL_GC_PI_FIFO_WP, 4), 0x2000FFE0u);
+    rl_gc_write(m, RL_GC_GATHER_PIPE, 4, 0x61450000);
+    rl_gc_write(m, RL_GC_GATHER_PIPE, 4, 0x02000000);
+    for (unsigned i = 0; i < 6; i++)
+        rl_gc_write(m, RL_GC_GATHER_PIPE, 4, 0);
+    CHECK_EQ(seen.stream.n, 0u);
+    CHECK_EQ(rl_gc_read(m, cp + 0x30, 2), 64u);
+    CHECK_EQ(rl_gc_read(m, cp, 2), 9u);
+    CHECK_EQ(rl_gc_read(m, RL_GC_PI_INTSR, 4) & irq, 0u);
+    /* Hold the first burst: only the overflow interrupt is enabled. */
+    rl_gc_write(m, cp + 0x3C, 2, 32);
+    rl_gc_write(m, cp + 0x3E, 2, 1);
+    rl_gc_write(m, cp + 2, 2, 0x17);
+    CHECK_EQ(rl_gc_read(m, RL_GC_PI_INTSR, 4) & irq, irq);
+    rl_gc_write(m, cp + 4, 2, 1);
+    CHECK_EQ(rl_gc_read(m, RL_GC_PI_INTSR, 4) & irq, 0u);
+    CHECK_EQ(seen.bursts, 0u);
+    rl_gc_write(m, cp + 2, 2, 0x10);
+    rl_gc_write(m, cp + 0x3C, 2, 0xFFE0);
+    rl_gc_write(m, cp + 0x3E, 2, 0);
+    rl_gc_write(m, cp + 2, 2, 0x13); /* Read until the next breakpoint, IRQ masked. */
+    CHECK_EQ(seen.stream.n, 32u);
+    CHECK_EQ(seen.finishes, 0u);
+    CHECK_EQ(rl_gc_read(m, cp + 0x38, 2), 0xFFE0u);
+    CHECK_EQ(rl_gc_read(m, cp + 0x3A, 2), 0u);
+    CHECK_EQ(rl_gc_read(m, cp + 0x30, 2), 32u);
+    CHECK_EQ(rl_gc_read(m, cp, 2), 0x18u);
+    CHECK_EQ(rl_gc_read(m, RL_GC_PI_INTSR, 4) & irq, 0u);
+    rl_gc_write(m, cp + 2, 2, 0x33);
+    CHECK_EQ(rl_gc_read(m, RL_GC_PI_INTSR, 4) & irq, irq);
+    CHECK(!rl_gc_external(m));
+    rl_gc_write(m, RL_GC_PI_INTMR, 4, irq);
+    CHECK(rl_gc_external(m));
+    rl_gc_write(m, cp + 2, 2, 0x19); /* Resume, low-water interrupt. */
+    CHECK_EQ(seen.stream.n, 64u);
+    CHECK_EQ(seen.bursts, 2u);
+    CHECK_EQ(seen.finishes, 1u);
+    uint8_t expected[64] = {[32] = 0x61, [33] = 0x45, [36] = 2};
+    CHECK_EQ(memcmp(seen.stream.b, expected, sizeof expected), 0);
+    CHECK_EQ(rl_gc_read(m, cp + 0x30, 2), 0u);
+    CHECK_EQ(rl_gc_read(m, cp + 0x38, 2), 0u);
+    CHECK_EQ(rl_gc_read(m, cp + 0x3A, 2), 1u);
+    CHECK_EQ(rl_gc_read(m, cp, 2), 14u);
+    CHECK(rl_gc_external(m));
+    rl_gc_write(m, cp + 4, 2, 1);
+    CHECK(rl_gc_external(m));
+    rl_gc_write(m, cp + 4, 2, 2);
+    CHECK(!rl_gc_external(m));
+    CHECK_EQ(rl_gc_read(m, cp, 2), 12u);
+    CHECK_EQ(rl_gc_unmapped(m), 0u);
     rl_gc_destroy(m);
 }
 
