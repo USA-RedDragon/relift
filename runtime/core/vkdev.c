@@ -264,6 +264,18 @@ static void profile_gpu(rlvk_dev *d)
     free(e);
 }
 
+static void (*on_miss)(const char *name);
+
+void rl_vkdev_on_miss(void (*handler)(const char *name)) { on_miss = handler; }
+
+bool rl_vkdev_allow_fallback(const char *name)
+{
+    if (!on_miss)
+        return true;
+    on_miss(name);
+    return false;
+}
+
 static bool pick_device(rlvk_dev *d)
 {
     rlvk_props_fn props = (rlvk_props_fn)d->gipa(d->instance, "vkGetPhysicalDeviceProperties");
@@ -284,7 +296,7 @@ static bool pick_device(rlvk_dev *d)
     /* A vk.device that matches no host device is a warning, not a core without a device: the second pass takes any,
      * as the forwarding layer's choice does, so the two end on one device and the guest can share the core's. */
     for (int pass = 0; pass < 2 && !d->phys; pass++) {
-        if (pass && !(want && *want))
+        if (pass && (!(want && *want) || !rl_vkdev_allow_fallback(want)))
             break;
         if (pass) {
             rl_log(RL_LOG_WARN, "vulkan", "vk.device=%s matches no host device with the queues needed; choosing one",

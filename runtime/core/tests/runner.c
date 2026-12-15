@@ -12,6 +12,7 @@
 #include "runner.h"
 
 #include "spirvval.h"
+#include "vkdev.h"
 
 #include <signal.h>
 #include <stdio.h>
@@ -342,6 +343,13 @@ static pid_t spawn_one(int i)
 }
 #endif
 
+/** @brief A test can skip when Vulkan is optional, but it must never pass on a substitute GPU. */
+static void missing_adapter(const char *name)
+{
+    fprintf(stderr, "required Vulkan device not found: %s\n", name);
+    _exit(1);
+}
+
 int main(int argc, char **argv)
 {
     int run = 0, failed = 0;
@@ -349,6 +357,9 @@ int main(int argc, char **argv)
     const char *only = getenv(ONE_ENV);
     find_spirv_val();
     rl_config_load();
+    const char *device = getenv("RELIFT_VK_DEVICE");
+    if (device && *device)
+        rl_vkdev_on_miss(missing_adapter);
     if (only && *only) {
         for (int i = 0; i < g_count; i++)
             if (!strcmp(g_tests[i].name, only))

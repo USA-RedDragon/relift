@@ -90,6 +90,10 @@ typedef struct rl_vkdev_build {
  * the last struct of head's chain then points at what b->pnext held, and b->pnext at head.
  */
 void rl_vkdev_chain(rl_vkdev_build *b, void *head);
+/** @brief Register a handler before device selection to reject an unavailable adapter instead of falling back. */
+void rl_vkdev_on_miss(void (*handler)(const char *name));
+/** @brief Both the core and forwarding layer ask before substituting another adapter for a named one. */
+bool rl_vkdev_allow_fallback(const char *name);
 /** @brief Merge legacy core feature requests into a hook's writable Features2, when present (VUID-00373). */
 void rl_vkdev_merge_features(rlvk_device_create_info *ci);
 
