@@ -44,6 +44,8 @@ typedef struct record {
     uint32_t x, y, w, h;
     /** @brief The scene's depth test keeps the greater value (reversed depth: 1 near, 0 far). */
     bool inverted;
+    /** @brief How many draws made the scene (the camera snapshot is the first one's banks). */
+    uint32_t scene_draws;
     /** @brief The 16-byte rows of each bank most of the scene's draws read unchanged (bit per row). */
     uint64_t shared[NVN_UBO_SLOTS];
     uint8_t bank[NVN_UBO_SLOTS][BANK_BYTES];
@@ -322,6 +324,7 @@ static void end_scene(replay *r)
                 rc->shared[b] |= 1ull << i;
     }
     scene_rect(rc);
+    rc->scene_draws = M.draws;
     for (uint32_t b = 0; b < NVN_UBO_SLOTS; b++)
         rc->held_to_end[b] = rc->len[b] && nvn_gpu_mapped(rc->addr[b], rc->len[b]) &&
                              !memcmp(rc->bank[b], r->mem + nvn_gpu_guest(rc->addr[b]), rc->len[b]);
@@ -766,7 +769,12 @@ static void check(const record *a, const record *b)
         const char *why = cur ? rl_camfind_kind_why(cur, M.ref, M.flags) : NULL;
         if (why) {
             rl_log(RL_LOG_INFO, "nvn", "motion: the camera at vertex bank %u +0x%x is no longer the camera it was found "
-                   "as (another kind of matrix written there: %s)", M.bank, M.off, why);
+                   "as (another kind of matrix written there: %s); frame %llu scene %ux%u from %u draws, bank %u at 0x%llx "
+                   "len %u, %u of its rows shared, held to end %d, row +0x%x: %g %g %g %g",
+                   M.bank, M.off, why, (unsigned long long)a->frame, a->w, a->h, a->scene_draws, M.bank,
+                   (unsigned long long)a->addr[M.bank], a->len[M.bank],
+                   (uint32_t)__builtin_popcountll(a->shared[M.bank]), a->held_to_end[M.bank], M.off, (double)cur[0],
+                   (double)cur[1], (double)cur[2], (double)cur[3]);
             M.found = false;
             M.votes = 0;
         }
