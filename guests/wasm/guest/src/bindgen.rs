@@ -339,6 +339,15 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
         let head = head
             .strip_suffix("; var ptr1 = isLikeNone(ret) ? 0 : ")
             .or_else(|| head.strip_suffix("; const ptr1 = "))?;
+        if head
+            == "const val = `onmessage = function (ev) { let [ia, index, value] = ev.data; ia = new Int32Array(ia.buffer); let result = Atomics.wait(ia, index, value); postMessage(result); }; `; const ret = typeof URL.createObjectURL === 'undefined' ? \"data:application/javascript,\" + encodeURIComponent(val) : URL.createObjectURL(new Blob([val], { type: \"text/javascript\" }))"
+            && ty.params == [ValType::I32]
+        {
+            return Some(format!(
+                "return rlw_return_string(c,mem,rlw_wait_url(host),\"{}\");",
+                alloc?
+            ));
+        }
         if head == "const obj = arg1; const ret = typeof(obj) === 'string' ? obj : undefined" {
             "arg1"
         } else {
