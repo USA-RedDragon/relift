@@ -286,6 +286,7 @@ pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Resul
             made: name,
             size: bytes.len() as u64,
             seek: false,
+            base: true,
             anchors: Vec::new(),
             samples: Vec::new(),
             slots,
@@ -536,19 +537,9 @@ pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Resul
                 });
             }
         }
-        let plugged = container.served(path) != path;
-        if plugged {
-            for sl in &mut slots {
-                for v in &mut sl.variants {
-                    v.live.clear();
-                }
-            }
-        }
-        let anchors = if plugged {
-            Vec::new()
-        } else {
-            fs.loaded_starts(path, &content)
-        };
+        // Identity and live runs are per asset, at offsets of its decoded content; only `runs` lie at served-file
+        // offsets (the container maps them), so a packed asset keeps both.
+        let anchors = fs.loaded_starts(path, &content);
         let samples = samples_outside(&content, &anchors, &slots);
         let bytes = container.wrap(&content)?;
         let name = format!("{}.bin", files.len());
@@ -558,6 +549,7 @@ pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Resul
             made: name,
             size: bytes.len() as u64,
             seek: false,
+            base: true,
             anchors,
             samples,
             slots,
@@ -636,19 +628,23 @@ pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Resul
             made: name,
             size: bytes.len() as u64,
             seek: true,
+            base: true,
             anchors: vec![0],
             samples,
             slots,
         });
     }
-    let mut merged: Vec<overlay::File> = Vec::new();
-    for f in files {
-        match merged.iter_mut().find(|m| m.path == f.path) {
-            Some(m) => m.slots.extend(f.slots),
-            None => merged.push(f),
+    // Assets served as one file stay separate entries (own identity and live runs); the first supplies the made
+    // file, the rest repeat its name and size and apply their runs to it.
+    for i in 1..files.len() {
+        if let Some(first) = files[..i].iter().position(|m| m.path == files[i].path) {
+            let (made, size) = (files[first].made.clone(), files[first].size);
+            let f = &mut files[i];
+            f.base = false;
+            f.made = made;
+            f.size = size;
         }
     }
-    let mut files = merged;
     for (path, bytes) in fs.also(&grown)? {
         let name = format!("{}.bin", files.len());
         relift_cache::write_if_changed(&dir.join(&name), &bytes)?;
@@ -657,6 +653,7 @@ pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Resul
             made: name,
             size: bytes.len() as u64,
             seek: false,
+            base: true,
             anchors: Vec::new(),
             samples: Vec::new(),
             slots: Vec::new(),
@@ -716,5 +713,223 @@ mod tests {
             img.chunks(4).map(|p| p[0]).collect::<Vec<_>>(),
             [200, 0, 200, 0]
         );
+    }
+
+    /// A fake game: two decoded assets (members) kept in one packed archive, served as one replacement file.
+    struct Packed;
+
+    const MEMBER: usize = 256;
+    const TEX_AT: usize = 128;
+    const HEAD_LEN: usize = 16;
+
+    fn member(name: &str) -> Vec<u8> {
+        let seed: u32 = if name == "a.bin" { 7 } else { 91 };
+        (0..MEMBER as u32)
+            .map(|i| (i.wrapping_mul(2_654_435_761).wrapping_add(seed * 977) >> 11) as u8 | 1)
+            .collect()
+    }
+
+    fn base_of(name: &str) -> usize {
+        HEAD_LEN + if name == "a.bin" { 0 } else { MEMBER }
+    }
+
+    struct At(usize);
+
+    impl Container for At {
+        fn wrap(&self, content: &[u8]) -> Result<Vec<u8>, BoxError> {
+            let mut out = vec![0xEE; HEAD_LEN + 2 * MEMBER];
+            out[self.0..self.0 + MEMBER].copy_from_slice(content);
+            Ok(out)
+        }
+        fn served(&self, _: &str) -> String {
+            "arc.pak".into()
+        }
+        fn runs(&self, at: usize, bytes: &[u8]) -> Vec<(usize, Vec<u8>)> {
+            vec![(self.0 + at, bytes.to_vec())]
+        }
+    }
+
+    impl Files for Packed {
+        fn open(&self, path: &str) -> Result<(Vec<u8>, Box<dyn Container>), BoxError> {
+            Ok((member(path), Box::new(At(base_of(path)))))
+        }
+        fn also(&self, _: &[(String, i64)]) -> Result<Vec<(String, Vec<u8>)>, BoxError> {
+            Ok(Vec::new())
+        }
+        fn loaded_starts(&self, _: &str, _: &[u8]) -> Vec<u32> {
+            vec![0]
+        }
+        fn texture_size(&self, _: &str, _: &[u8], _: &str) -> Result<(u32, u32), BoxError> {
+            Ok((2, 2))
+        }
+        fn texture_runs(
+            &self,
+            _: &str,
+            _: &[u8],
+            _: &str,
+            rgba: &[u8],
+        ) -> Result<Vec<(usize, Vec<u8>)>, BoxError> {
+            Ok(vec![(TEX_AT, rgba.to_vec())])
+        }
+    }
+
+    fn png_of(dir: &Path, name: &str, grey: u8) -> String {
+        let path = dir.join(name);
+        let mut enc = png::Encoder::new(std::fs::File::create(&path).unwrap(), 2, 2);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut w = enc.write_header().unwrap();
+        w.write_image_data(&[grey; 16]).unwrap();
+        w.finish().unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    /// Two decoded assets in one packed archive: each keeps its own identity (anchors, samples) and live runs at
+    /// offsets of its decoded content, while the overlay runs lie at archive offsets.
+    #[test]
+    fn packed_assets_keep_live_runs_and_identity_apart_from_archive_runs() {
+        let dir =
+            std::env::temp_dir().join(format!("relift-prompts-packed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let pic = |n: &str, g: u8| relift_prompts::table::Picture {
+            image: png_of(&dir, n, g),
+            recolor: Vec::new(),
+            keep: Vec::new(),
+        };
+        let diagram = |file: &str, g: u8| relift_prompts::table::Diagram {
+            file: file.into(),
+            family: "xbox".into(),
+            textures: [("tex".to_string(), pic(&format!("{file}.png"), g))].into(),
+            bound: Vec::new(),
+        };
+        let table = Table {
+            diagrams: vec![diagram("a.bin", 40), diagram("b.bin", 200)],
+            ..Table::default()
+        };
+        let ports = relift_input::native_ports("switch").unwrap();
+        make(&table, &ports, &Packed, &dir).unwrap();
+        let files =
+            overlay::read(&std::fs::read(dir.join(DIR).join(overlay::FILE)).unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        let live: Vec<(&overlay::File, &Run)> = files
+            .iter()
+            .flat_map(|f| {
+                f.slots
+                    .iter()
+                    .flat_map(|s| &s.variants)
+                    .flat_map(|v| v.live.iter())
+                    .map(move |r| (f, r))
+            })
+            .collect();
+        // every asset's live runs survive, at decoded-content offsets (not archive offsets)
+        for (name, grey) in [("a.bin", 40u8), ("b.bin", 200u8)] {
+            let mine: Vec<_> = live
+                .iter()
+                .filter(|(_, r)| r.offset as usize == TEX_AT && r.bytes == vec![grey; 16])
+                .collect();
+            assert_eq!(
+                mine.len(),
+                1,
+                "{name}: its live run is at its decoded offset {TEX_AT}"
+            );
+            // and the entry carrying it can be told from the other asset's: its samples read as this asset's bytes
+            let (f, _) = mine[0];
+            assert!(
+                f.samples
+                    .iter()
+                    .any(|s| member(name)[s.offset as usize..][..s.bytes.len()] == s.bytes[..]),
+                "{name}: its entry has samples of this asset's decoded bytes"
+            );
+            assert!(
+                f.anchors.contains(&0),
+                "{name}: its entry has the asset's own anchors"
+            );
+        }
+        // the archive overlay runs stay at archive offsets, apart from the live ones
+        let runs: Vec<u32> = files
+            .iter()
+            .flat_map(|f| {
+                f.slots
+                    .iter()
+                    .flat_map(|s| &s.variants)
+                    .flat_map(|v| v.runs.iter().map(|r| r.offset))
+            })
+            .collect();
+        assert!(runs.contains(&((base_of("a.bin") + TEX_AT) as u32)));
+        assert!(runs.contains(&((base_of("b.bin") + TEX_AT) as u32)));
+    }
+
+    /// An asset served as its own file (no container) keeps one base entry with live runs, anchors and samples.
+    #[test]
+    fn an_ordinary_asset_is_one_base_entry_with_live_runs() {
+        struct Plain;
+        impl Container for Plain {
+            fn wrap(&self, content: &[u8]) -> Result<Vec<u8>, BoxError> {
+                Ok(content.to_vec())
+            }
+            fn runs(&self, at: usize, bytes: &[u8]) -> Vec<(usize, Vec<u8>)> {
+                vec![(at, bytes.to_vec())]
+            }
+        }
+        struct Own;
+        impl Files for Own {
+            fn open(&self, path: &str) -> Result<(Vec<u8>, Box<dyn Container>), BoxError> {
+                Ok((member(path), Box::new(Plain)))
+            }
+            fn also(&self, _: &[(String, i64)]) -> Result<Vec<(String, Vec<u8>)>, BoxError> {
+                Ok(Vec::new())
+            }
+            fn loaded_starts(&self, _: &str, _: &[u8]) -> Vec<u32> {
+                vec![0]
+            }
+            fn texture_size(&self, _: &str, _: &[u8], _: &str) -> Result<(u32, u32), BoxError> {
+                Ok((2, 2))
+            }
+            fn texture_runs(
+                &self,
+                _: &str,
+                _: &[u8],
+                _: &str,
+                rgba: &[u8],
+            ) -> Result<Vec<(usize, Vec<u8>)>, BoxError> {
+                Ok(vec![(TEX_AT, rgba.to_vec())])
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("relift-prompts-plain-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let table = Table {
+            diagrams: vec![relift_prompts::table::Diagram {
+                file: "a.bin".into(),
+                family: "xbox".into(),
+                textures: [(
+                    "tex".to_string(),
+                    relift_prompts::table::Picture {
+                        image: png_of(&dir, "t.png", 40),
+                        recolor: Vec::new(),
+                        keep: Vec::new(),
+                    },
+                )]
+                .into(),
+                bound: Vec::new(),
+            }],
+            ..Table::default()
+        };
+        let ports = relift_input::native_ports("switch").unwrap();
+        make(&table, &ports, &Own, &dir).unwrap();
+        let files =
+            overlay::read(&std::fs::read(dir.join(DIR).join(overlay::FILE)).unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(files.len(), 1);
+        let f = &files[0];
+        assert!(f.base && f.path == "a.bin" && f.anchors == vec![0] && !f.samples.is_empty());
+        let v = &f.slots[0].variants[0];
+        assert_eq!(v.live.len(), 1);
+        assert_eq!(
+            (v.live[0].offset as usize, v.live[0].bytes.clone()),
+            (TEX_AT, vec![40; 16])
+        );
+        assert_eq!(v.runs, v.live);
     }
 }
