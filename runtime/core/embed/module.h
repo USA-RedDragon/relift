@@ -6,7 +6,7 @@
 #endif
 #define RESERVED (MAX_THREADS * TLS_STRIDE + (MAX_DEPTH + MAX_THREADS) * (STACK + SPACE))
 
-static int activate(embed_owner *a, unsigned depth, uint64_t pc, uint64_t args[8], uint8_t *data, size_t len,
+static int activate(embed_owner *a, unsigned depth, uint64_t pc, uint64_t *args, uint8_t *data, size_t len,
                     uint64_t *result, embed_host caller)
 {
     embed_image *im = &a->image;
@@ -34,7 +34,7 @@ static int activate(embed_owner *a, unsigned depth, uint64_t pc, uint64_t args[8
 
 #include EMBED_HOOKS
 
-static int invoke(INSTANCE *handle, uint64_t pc, uint64_t args[8], uint8_t *data, size_t len, uint64_t *result)
+static int invoke(INSTANCE *handle, uint64_t pc, uint64_t *args, uint8_t *data, size_t len, uint64_t *result)
 {
     if (!handle || !result || len > SPACE || (len && !data))
         return ARGUMENT;

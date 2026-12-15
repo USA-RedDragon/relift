@@ -40,7 +40,7 @@ pub(super) fn sysv_service(name: &str) -> Option<&'static str> {
     }
 }
 
-pub(super) fn arguments(sig: &str, win: bool) -> Result<usize, BoxError> {
+pub(super) fn arguments(sig: &str, win: bool, limit: usize) -> Result<usize, BoxError> {
     match sig {
         "u64()" => Ok(0),
         "u64(inout_bytes)" => Ok(2),
@@ -50,7 +50,7 @@ pub(super) fn arguments(sig: &str, win: bool) -> Result<usize, BoxError> {
                 .and_then(|s| s.strip_suffix(')'))
                 .unwrap_or_default();
             let n = args.split(',').count();
-            if n > 8
+            if n > limit
                 || args
                     .split(',')
                     .any(|t| t != "u64" && !(win && matches!(t, "f32" | "f64")))
@@ -248,7 +248,7 @@ static const uint8_t image_id[] = {{"#
                 writeln!(c, "{{\"{name}\", 0, 0, embed_reject, -1}},")?;
                 continue;
             }
-            let count = arguments(sig, true)?;
+            let count = arguments(sig, true, 8)?;
             let mask = sig[4..sig.len() - 1]
                 .split(',')
                 .enumerate()
@@ -346,7 +346,7 @@ static const uint8_t image_id[] = {{"#
         )?;
     }
     for (name, sig) in &api.exports {
-        let count = arguments(sig, win)?;
+        let count = arguments(sig, win, if x64 && !win { 12 } else { 8 })?;
         let mut decl = format!("int {n}_call_{name}({n}_instance *instance, ");
         let mut args = String::new();
         let mut span = "NULL, 0";
@@ -372,7 +372,7 @@ static const uint8_t image_id[] = {{"#
         writeln!(h, "{decl};")?;
         writeln!(
             c,
-            "PUBLIC {decl} {{ return invoke(instance, {}, (uint64_t[8]){{{args}}}, {span}, result); }}",
+            "PUBLIC {decl} {{ return invoke(instance, {}, (uint64_t[12]){{{args}}}, {span}, result); }}",
             plan.exports[name]
         )?;
     }
