@@ -2193,6 +2193,10 @@ VkImageView nvn_vk_storage_view(const vimg *v, VkImageViewType t, VkFormat f, ui
 VkFormat nvn_vk_view_format(const vimg *v, uint32_t format, VkImageAspectFlags *aspect);
 /** @brief Copies n host bytes into the arena (zero-filled to pad bytes); offset of the copy in *off. */
 bool nvn_vk_upload_bytes(replay *r, const void *src, uint64_t n, uint64_t pad, uint64_t align, uint64_t *off);
+/** @brief Mark chunks touched by the upload [at, at+n) in the arena's dirty bitmap. */
+void nvn_arena_mark(uint64_t *dirty, uint64_t at, uint64_t n);
+/** @brief Zero arena padding [p0,p1), retaining marks on partially cleared chunks. */
+void nvn_arena_zero(uint64_t *dirty, uint8_t *map, uint64_t p0, uint64_t p1);
 /**
  * @brief A hash of n bytes for the bank cache: four independent multiply chains over 32-byte blocks (the cache still
  * compares the bytes, so a collision costs a missed hit, never wrong bytes).
