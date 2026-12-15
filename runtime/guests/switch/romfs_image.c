@@ -121,7 +121,7 @@ typedef struct scan_ent {
     uint64_t src;
     bool splice;
     uint32_t under_layer;
-    uint64_t under_src;
+    uint64_t under_src, under_size;
 } scan_ent;
 
 static void put32(uint8_t *p, uint32_t v)
@@ -778,9 +778,11 @@ static int read_dir(const rl_romfs_image *img, uint32_t d, scan_ent **out, size_
         report_conflict(img, d, e, i, j);
         m[k] = e[j];
         m[k].under_layer = NONE;
+        m[k].under_src = m[k].under_size = 0;
         if (e[j].splice && j > i && !e[j - 1].dir && !e[j - 1].splice) {
             m[k].under_layer = e[j - 1].layer;
             m[k].under_src = e[j - 1].src;
+            m[k].under_size = e[j - 1].size;
         }
         k++;
         for (size_t t = i; t < j; t++)
@@ -793,7 +795,7 @@ static int read_dir(const rl_romfs_image *img, uint32_t d, scan_ent **out, size_
     return 0;
 }
 
-static int load_splice(const rl_romfs_image *img, img_file *f)
+static int load_splice(const rl_romfs_image *img, img_file *f, uint64_t under_size)
 {
     char path[PATH_MAX];
     uint32_t pieces;
@@ -807,16 +809,21 @@ static int load_splice(const rl_romfs_image *img, img_file *f)
     if (!splice_header(path, &pieces, &total) || total != f->size)
         return EINVAL;
     need = SPLICE_HEADER + (uint64_t)SPLICE_PIECE * pieces;
-    t = malloc(need);
     fd = open(path, O_RDONLY | O_CLOEXEC);
-    if (!t || fd < 0) {
-        free(t);
-        if (fd >= 0)
-            close(fd);
-        return t ? errno : ENOMEM;
+    if (fd < 0)
+        return errno;
+    off_t end = lseek(fd, 0, SEEK_END);
+    if (end < 0 || (uint64_t)end < need || need > SIZE_MAX) {
+        close(fd);
+        return EINVAL;
     }
-    size = (uint64_t)lseek(fd, 0, SEEK_END);
-    if (size < need || pread(fd, t, need, 0) != (ssize_t)need) {
+    size = (uint64_t)end;
+    t = malloc((size_t)need);
+    if (!t) {
+        close(fd);
+        return ENOMEM;
+    }
+    if (pread(fd, t, (size_t)need, 0) != (ssize_t)need) {
         free(t);
         close(fd);
         return EINVAL;
@@ -826,10 +833,16 @@ static int load_splice(const rl_romfs_image *img, img_file *f)
         const uint8_t *r = t + SPLICE_HEADER + (uint64_t)SPLICE_PIECE * i;
         uint64_t off = get64(r + 8), len = get64(r + 16);
         bool own = get32(r) == 1;
-        if (get32(r) > 1 || (own && (off > size - need || len > size - need - off))) {
+        uint64_t limit = own ? size - need : under_size;
+        if (get32(r) > 1 || (!own && f->under_layer == NONE) || off > limit || len > limit - off || len > total) {
             free(t);
             return EINVAL;
         }
+        total -= len;
+    }
+    if (total) {
+        free(t);
+        return EINVAL;
     }
     f->splice = t;
     f->splice_n = pieces;
@@ -860,14 +873,14 @@ static int scan(rl_romfs_image *img)
                 ents_free(e, n);
                 return ENOMEM;
             }
+            e[i].name = NULL;
             if (e[i].splice) {
-                int lrc = load_splice(img, &img->files[img->nfiles - 1]);
-                if (lrc) {
+                rc = load_splice(img, &img->files[img->nfiles - 1], e[i].under_size);
+                if (rc) {
                     ents_free(e, n);
                     return rc;
                 }
             }
-            e[i].name = NULL;
             if (e[i].dir)
                 img->dirs[d].ndirs++;
             else

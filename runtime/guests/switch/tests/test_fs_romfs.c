@@ -651,6 +651,30 @@ static size_t splice_bytes(uint8_t *out, const char *own, const uint64_t (*piece
     return at;
 }
 
+TEST(romfs_splice_file_rejects_ranges_outside_the_underlying_file)
+{
+    char base[512], mod[512];
+    const char *const files[] = { "data", "abcd", NULL };
+    const uint64_t pieces[][3] = { { 0, 2, 3 } };
+    uint8_t sp[64];
+    size_t n = splice_bytes(sp, "", pieces, 1);
+    make_root(base, sizeof base);
+    make_root(mod, sizeof mod);
+    layer_tree(base, files);
+    rl_romfs_layer layers[] = { { "base", base, true }, { "mod", mod, false } };
+    write_file(mod, "data.rlsplice", sp, n);
+    CHECK(rl_romfs_image_open_layers(layers, 2, NULL, NULL) == NULL);
+    put_le(sp + 32, 1, 8);
+    put_le(sp + 16, 4, 8);
+    write_file(mod, "data.rlsplice", sp, n);
+    CHECK(rl_romfs_image_open_layers(layers, 2, NULL, NULL) == NULL);
+    put_le(sp + 16, 3, 8);
+    write_file(mod, "data.rlsplice", sp, n - 1);
+    CHECK(rl_romfs_image_open_layers(layers, 2, NULL, NULL) == NULL);
+    tree_remove(base);
+    tree_remove(mod);
+}
+
 TEST(romfs_splice_file_reads_as_pieces_of_the_file_below_and_own_bytes)
 {
     env e = boot();
