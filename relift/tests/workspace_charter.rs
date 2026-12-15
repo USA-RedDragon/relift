@@ -76,6 +76,8 @@ const STANDALONE: &[&str] = &[
     "relift-cpu-rsp",
     "relift-cpu-spu",
     "relift-emit-wasm",
+    "relift-wasm",
+    "relift-wasm-formats",
     "relift-gb-analyze",
     "relift-gb-tools",
     "relift-gba-tools",
@@ -589,6 +591,19 @@ const CHARTERS: &[Charter] = &[
         why: "the Game Boy Advance cartridge format: header, complement and logo hash, size and mirror rules, save library strings and multiboot detection; reads bytes only",
         normal: &["sha2"],
         dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-wasm",
+        why: "the WebAssembly guest: modules lifted to IR per instruction, emitted as C with the module C the wasm runtime layer instantiates; not wired into relift yet",
+        normal: &[
+            "relift-emit",
+            "relift-guest",
+            "relift-ir",
+            "relift-wasm-formats",
+            "wasmparser",
+        ],
+        dev: &["relift-cache", "relift-proc", "serde_json"],
         build: NONE,
     },
     Charter {

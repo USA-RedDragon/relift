@@ -1,0 +1,200 @@
+//! The WebAssembly frontend: the register window and the C the emitter
+//! writes for floating point, intrinsics and traps.
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use relift_guest::{Frontend, Home, LiftFailure};
+use relift_ir::{Block, FpOp, FpRound, Reg, RegDecl, RegFile, Width};
+
+/// The frontend of one module: the memory size, `globals` globals, then
+/// `frame` window slots.
+#[derive(Clone, Copy, Debug)]
+pub struct Wasm {
+    regs: RegFile,
+    globals: u16,
+}
+
+static FILES: Mutex<Option<HashMap<(usize, usize), RegFile>>> = Mutex::new(None);
+
+fn leak(s: String) -> &'static str {
+    Box::leak(s.into_boxed_str())
+}
+
+impl Wasm {
+    /// The frontend of a module with `globals` globals whose largest frame
+    /// has `frame` slots.
+    ///
+    /// # Panics
+    ///
+    /// More than 65,535 slots in all.
+    pub fn new(globals: usize, frame: usize) -> Wasm {
+        assert!(
+            1 + globals + frame <= usize::from(u16::MAX),
+            "too many slots"
+        );
+        let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+        let regs = *files
+            .get_or_insert_with(HashMap::new)
+            .entry((globals, frame))
+            .or_insert_with(|| {
+                let mut d = vec![RegDecl {
+                    name: "msize",
+                    width: Width::W64,
+                }];
+                d.extend((0..globals).map(|i| RegDecl {
+                    name: leak(format!("g{i}")),
+                    width: Width::W64,
+                }));
+                d.extend((0..frame).map(|i| RegDecl {
+                    name: leak(format!("s{i}")),
+                    width: Width::W64,
+                }));
+                RegFile::new("wasm", Box::leak(d.into_boxed_slice()))
+            });
+        Wasm {
+            regs,
+            globals: globals as u16,
+        }
+    }
+
+    /// The memory size in bytes.
+    pub fn msize(&self) -> Reg {
+        Reg(0)
+    }
+
+    /// Global `i`.
+    pub fn global(&self, i: u32) -> Reg {
+        Reg(1 + i as u16)
+    }
+
+    /// Window slot `i`.
+    pub fn slot(&self, i: u32) -> Reg {
+        Reg(1 + self.globals + i as u16)
+    }
+}
+
+fn bits(w: Width) -> u32 {
+    w.bits()
+}
+
+impl Frontend for Wasm {
+    fn granule(&self) -> u64 {
+        1
+    }
+
+    fn regs(&self) -> RegFile {
+        self.regs
+    }
+
+    fn stack_pointer(&self) -> Option<Reg> {
+        None
+    }
+
+    fn preserved(&self) -> Vec<Reg> {
+        Vec::new()
+    }
+
+    fn lift(&self, _bytes: &[u8], _pc: u64) -> Result<Block, LiftFailure> {
+        Err(LiftFailure {
+            insn: 0,
+            message: "wasm instructions are lifted per function (relift_wasm::lift)".into(),
+        })
+    }
+
+    fn abi_headers(&self) -> &'static [&'static str] {
+        &["relift/wasm/abi.h"]
+    }
+
+    fn home(&self, reg: Reg) -> Home {
+        let i = u32::from(reg.0);
+        let g = u32::from(self.globals);
+        Home::Field(match i {
+            0 => "c->mem_size".into(),
+            _ if i <= g => format!("c->g[{}]", i - 1),
+            _ => format!("c->fp[{}]", i - 1 - g),
+        })
+    }
+
+    fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
+        let a = |i: usize| args.get(i).cloned().unwrap_or_default();
+        Some(match name {
+            "wasm.grow" => format!("rl_wasm_grow(c, mem, {}, (uint32_t){})", a(0), a(1)),
+            "wasm.copy" => format!(
+                "memmove(mem + (uint64_t){}, mem + (uint64_t){}, (size_t){})",
+                a(0),
+                a(1),
+                a(2)
+            ),
+            "wasm.fill" => format!(
+                "memset(mem + (uint64_t){}, (int)(uint8_t){}, (size_t){})",
+                a(0),
+                a(1),
+                a(2)
+            ),
+            _ => {
+                let f = name.strip_prefix("wasm.")?;
+                format!("rl_wasm_{f}({})", args.join(", "))
+            }
+        })
+    }
+
+    fn trap(&self, code: u32) -> String {
+        format!("rl_wasm_trap(c, mem, {code}u, 0)")
+    }
+
+    fn undefined(&self, pc: u64, insn: u64) -> String {
+        format!("rl_undefined(c, mem, UINT64_C({pc:#x}), {insn:#x}u)")
+    }
+
+    fn monitor(&self) -> &'static str {
+        "0"
+    }
+
+    fn fp(
+        &self,
+        op: FpOp,
+        from: Width,
+        to: Width,
+        args: &[String],
+        _reg: &dyn Fn(Reg) -> String,
+    ) -> Option<String> {
+        let (f, t) = (bits(from), bits(to));
+        let x = args.join(", ");
+        let name = match op {
+            FpOp::Add => format!("f{f}_add"),
+            FpOp::Sub => format!("f{f}_sub"),
+            FpOp::Mul => format!("f{f}_mul"),
+            FpOp::Div => format!("f{f}_div"),
+            FpOp::Sqrt => format!("f{f}_sqrt"),
+            FpOp::RoundInt(FpRound::Ceil) => format!("f{f}_ceil"),
+            FpOp::RoundInt(FpRound::Floor) => format!("f{f}_floor"),
+            FpOp::RoundInt(FpRound::Zero) => format!("f{f}_trunc"),
+            FpOp::RoundInt(FpRound::TiesEven) => format!("f{f}_nearest"),
+            FpOp::ToSInt(FpRound::Zero) => format!("f{f}_s{t}"),
+            FpOp::ToUInt(FpRound::Zero) => format!("f{f}_u{t}"),
+            FpOp::FromSInt => format!("s{f}_f{t}"),
+            FpOp::FromUInt => format!("u{f}_f{t}"),
+            FpOp::Convert if f == 32 => "promote".into(),
+            FpOp::Convert => "demote".into(),
+            _ => return None,
+        };
+        Some(format!("rl_wasm_{name}({x})"))
+    }
+
+    fn fp_state(&self) -> Vec<Reg> {
+        Vec::new()
+    }
+
+    fn guard_state(&self, _code: u32) -> Option<Reg> {
+        None
+    }
+
+    fn guard_slow(&self, code: u32, pc: u64, _insn: u64) -> Option<String> {
+        Some(format!("rl_wasm_trap(c, mem, {code}u, UINT64_C({pc:#x}))"))
+    }
+
+    fn guard_ends(&self, _code: u32) -> bool {
+        true
+    }
+}

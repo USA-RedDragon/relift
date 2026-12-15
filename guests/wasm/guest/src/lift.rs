@@ -1,0 +1,1139 @@
+//! Lifting a validated module's functions to IR blocks, one per instruction
+//! at its module offset (.work/design/022-wasm-guest.md).
+
+use std::collections::BTreeMap;
+
+use relift_guest::Frontend;
+use relift_guest::LiftFailure;
+use relift_ir::{
+    BinOp, Block, Builder, CmpOp, Endian, Exit, Flow, FpOp, FpRound, Next, Order, UnOp, Value,
+    Width,
+};
+use relift_wasm_formats::Module;
+use wasmparser::{BinaryReader, BlockType, MemArg, Operator, OperatorsReader};
+
+use crate::frontend::Wasm;
+
+/// Trap codes (`enum rl_wasm_trap_code` in `relift/wasm/abi.h`).
+pub mod trap {
+    /// `unreachable`.
+    pub const UNREACHABLE: u32 = 1;
+    /// Out-of-bounds memory access.
+    pub const MEMORY: u32 = 2;
+    /// Integer divide by zero.
+    pub const DIV_ZERO: u32 = 3;
+    /// Integer overflow.
+    pub const INT_OVERFLOW: u32 = 4;
+    /// Invalid conversion to integer.
+    pub const INVALID_CONV: u32 = 5;
+    /// An operation stage 1 does not lift.
+    pub const UNSUPPORTED: u32 = 11;
+}
+
+/// The synthetic address of the thunk of the call at module offset `pc`.
+pub fn thunk_addr(pc: u64) -> u64 {
+    (1 << 40) | pc
+}
+
+/// The synthetic address of the copy block of `br_table` target `j` at `pc`.
+fn copy_addr(pc: u64, j: usize) -> u64 {
+    ((j as u64 + 1) << 32) | pc
+}
+
+/// What a call site calls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Callee {
+    /// Function `index` (imported or defined).
+    Func(u32),
+    /// Through table `table`, with type index `ty`; the index is in the
+    /// window slot just past the arguments.
+    Indirect {
+        /// The table.
+        table: u32,
+        /// The type index.
+        ty: u32,
+    },
+}
+
+/// A call site: its thunk shifts the window by `shift` slots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Site {
+    /// The module offset of the call.
+    pub pc: u64,
+    /// What it calls.
+    pub callee: Callee,
+    /// The callee's window starts this many slots into the caller's.
+    pub shift: u32,
+}
+
+/// One lifted function.
+#[derive(Debug)]
+pub struct Lifted {
+    /// The function index.
+    pub index: u32,
+    /// The entry (the body's first byte).
+    pub entry: u64,
+    /// The body's size in bytes.
+    pub span: u64,
+    /// The blocks by address, or why one could not be lifted.
+    pub blocks: BTreeMap<u64, Result<Block, LiftFailure>>,
+    /// Computed jump targets by jump address.
+    pub tables: BTreeMap<u64, Vec<u64>>,
+    /// Window slots: locals plus the largest operand stack.
+    pub frame: u32,
+    /// The call sites.
+    pub sites: Vec<Site>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Func,
+    Block,
+    Loop,
+    If,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Frame {
+    kind: Kind,
+    start: u32,
+    params: u32,
+    results: u32,
+    open: u64,
+    end: u64,
+    dead: bool,
+    inert: bool,
+}
+
+/// A branch destination: where it goes, the height its values move to and
+/// how many it carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Dest {
+    target: u64,
+    base: u32,
+    arity: u32,
+}
+
+impl Frame {
+    fn dest(&self) -> Dest {
+        if self.kind == Kind::Loop {
+            Dest {
+                target: self.open,
+                base: self.start,
+                arity: self.params,
+            }
+        } else {
+            Dest {
+                target: self.end,
+                base: self.start,
+                arity: self.results,
+            }
+        }
+    }
+}
+
+struct Op<'a> {
+    op: Operator<'a>,
+    off: u64,
+    len: u32,
+}
+
+fn decode<'a>(bytes: &'a [u8], range: std::ops::Range<usize>) -> Result<Vec<Op<'a>>, String> {
+    let mut r = OperatorsReader::new(BinaryReader::new(&bytes[range.clone()], range.start as u64));
+    let mut out: Vec<Op<'a>> = Vec::new();
+    while !r.eof() {
+        let (op, off) = r.read_with_offset().map_err(|e| e.to_string())?;
+        out.push(Op { op, off, len: 0 });
+    }
+    let end = range.end as u64;
+    for i in 0..out.len() {
+        let next = out.get(i + 1).map_or(end, |o| o.off);
+        out[i].len = (next - out[i].off) as u32;
+    }
+    Ok(out)
+}
+
+fn arity(m: &Module, bt: BlockType) -> (u32, u32) {
+    match bt {
+        BlockType::Empty => (0, 0),
+        BlockType::Type(_) => (0, 1),
+        BlockType::FuncType(t) => {
+            let f = &m.types[t as usize];
+            (f.params.len() as u32, f.results.len() as u32)
+        }
+    }
+}
+
+/// Operand stack effect of a non-control operator: (pops, pushes).
+fn effect(m: &Module, op: &Operator<'_>) -> Option<(u32, u32)> {
+    use Operator as O;
+    Some(match op {
+        O::Nop => (0, 0),
+        O::Drop => (1, 0),
+        O::Select | O::TypedSelect { .. } => (3, 1),
+        O::LocalGet { .. } | O::GlobalGet { .. } => (0, 1),
+        O::LocalSet { .. } | O::GlobalSet { .. } => (1, 0),
+        O::LocalTee { .. } => (1, 1),
+        O::I32Const { .. } | O::I64Const { .. } | O::F32Const { .. } | O::F64Const { .. } => (0, 1),
+        O::MemorySize { .. } => (0, 1),
+        O::MemoryGrow { .. } => (1, 1),
+        O::MemoryCopy { .. } | O::MemoryFill { .. } => (3, 0),
+        O::Call { function_index } => {
+            let t = m.func_type(*function_index);
+            (t.params.len() as u32, t.results.len() as u32)
+        }
+        O::CallIndirect { type_index, .. } => {
+            let t = &m.types[*type_index as usize];
+            (t.params.len() as u32 + 1, t.results.len() as u32)
+        }
+        _ => {
+            if let Some((_, _, store)) = mem_op(op) {
+                return Some(if store { (2, 0) } else { (1, 1) });
+            }
+            let n = numeric(op)?;
+            (n, 1)
+        }
+    })
+}
+
+/// The pops of a numeric operator (each pushes one value), or `None`.
+fn numeric(op: &Operator<'_>) -> Option<u32> {
+    let name = format!("{op:?}");
+    let name = name.split([' ', '{']).next().unwrap_or("");
+    let un = [
+        "I32Eqz",
+        "I64Eqz",
+        "I32Clz",
+        "I32Ctz",
+        "I32Popcnt",
+        "I64Clz",
+        "I64Ctz",
+        "I64Popcnt",
+        "F32Abs",
+        "F32Neg",
+        "F32Ceil",
+        "F32Floor",
+        "F32Trunc",
+        "F32Nearest",
+        "F32Sqrt",
+        "F64Abs",
+        "F64Neg",
+        "F64Ceil",
+        "F64Floor",
+        "F64Trunc",
+        "F64Nearest",
+        "F64Sqrt",
+    ];
+    if un.contains(&name) {
+        return Some(1);
+    }
+    let conv = name.contains("Wrap")
+        || name.contains("Trunc") && name.contains('F') && name.len() > 9
+        || name.contains("Extend")
+        || name.contains("Convert")
+        || name.contains("Demote")
+        || name.contains("Promote")
+        || name.contains("Reinterpret");
+    if conv && (name.starts_with("I32") || name.starts_with("I64") || name.starts_with("F")) {
+        return Some(1);
+    }
+    let bin = [
+        "Eq", "Ne", "LtS", "LtU", "GtS", "GtU", "LeS", "LeU", "GeS", "GeU", "Lt", "Gt", "Le", "Ge",
+        "Add", "Sub", "Mul", "DivS", "DivU", "RemS", "RemU", "And", "Or", "Xor", "Shl", "ShrS",
+        "ShrU", "Rotl", "Rotr", "Div", "Min", "Max", "Copysign",
+    ];
+    for p in ["I32", "I64", "F32", "F64"] {
+        if let Some(rest) = name.strip_prefix(p)
+            && bin.contains(&rest)
+        {
+            return Some(2);
+        }
+    }
+    None
+}
+
+/// A load or store: (bytes, memarg, is store).
+fn mem_op(op: &Operator<'_>) -> Option<(u32, MemArg, bool)> {
+    use Operator as O;
+    Some(match *op {
+        O::I32Load { memarg }
+        | O::F32Load { memarg }
+        | O::I64Load32S { memarg }
+        | O::I64Load32U { memarg } => (4, memarg, false),
+        O::I64Load { memarg } | O::F64Load { memarg } => (8, memarg, false),
+        O::I32Load8S { memarg }
+        | O::I32Load8U { memarg }
+        | O::I64Load8S { memarg }
+        | O::I64Load8U { memarg } => (1, memarg, false),
+        O::I32Load16S { memarg }
+        | O::I32Load16U { memarg }
+        | O::I64Load16S { memarg }
+        | O::I64Load16U { memarg } => (2, memarg, false),
+        O::I32Store { memarg } | O::F32Store { memarg } | O::I64Store32 { memarg } => {
+            (4, memarg, true)
+        }
+        O::I64Store { memarg } | O::F64Store { memarg } => (8, memarg, true),
+        O::I32Store8 { memarg } | O::I64Store8 { memarg } => (1, memarg, true),
+        O::I32Store16 { memarg } | O::I64Store16 { memarg } => (2, memarg, true),
+        _ => return None,
+    })
+}
+
+/// What pass 1 learns about each instruction.
+#[derive(Clone, Debug, Default)]
+struct Info {
+    live: bool,
+    h: u32,
+    dests: Vec<Dest>,
+    /// `if`: where a false condition goes; `else`: the `end`.
+    alt: u64,
+    /// The function's own `end`.
+    func_end: bool,
+}
+
+/// Lifts function `index` of `m` (a defined one) from the module `bytes`.
+///
+/// # Errors
+///
+/// The body does not decode.
+pub fn shape(m: &Module, bytes: &[u8], index: u32) -> Result<(u32, u32), String> {
+    let f = &m.funcs[(index - m.imported_funcs()) as usize];
+    let ops = decode(bytes, f.body.ops.clone())?;
+    let ty = m.func_type(index);
+    let locals = (ty.params.len() + f.body.locals.len()) as u32;
+    let (_, h) = pass1(m, &ops, ty.results.len() as u32)?;
+    Ok((locals, h))
+}
+
+fn pass1(m: &Module, ops: &[Op<'_>], results: u32) -> Result<(Vec<Info>, u32), String> {
+    let mut ends: BTreeMap<usize, (u64, Option<u64>)> = BTreeMap::new();
+    let mut open: Vec<usize> = Vec::new();
+    let mut else_of: BTreeMap<usize, u64> = BTreeMap::new();
+    for (i, o) in ops.iter().enumerate() {
+        match o.op {
+            Operator::Block { .. } | Operator::Loop { .. } | Operator::If { .. } => open.push(i),
+            Operator::Else => {
+                let top = *open.last().ok_or("else outside if")?;
+                else_of.insert(top, o.off);
+            }
+            Operator::End => {
+                if let Some(at) = open.pop() {
+                    ends.insert(at, (o.off, else_of.get(&at).copied()));
+                }
+            }
+            _ => {}
+        }
+    }
+    let last = ops.last().ok_or("empty body")?.off;
+    let mut frames = vec![Frame {
+        kind: Kind::Func,
+        start: 0,
+        params: 0,
+        results,
+        open: 0,
+        end: last,
+        dead: false,
+        inert: false,
+    }];
+    let mut info = vec![Info::default(); ops.len()];
+    let mut h: u32 = 0;
+    let mut max = 0u32;
+    for (i, o) in ops.iter().enumerate() {
+        let top = *frames.last().ok_or("end past the function")?;
+        let opens = matches!(
+            o.op,
+            Operator::Block { .. } | Operator::Loop { .. } | Operator::If { .. }
+        );
+        if top.inert || top.dead {
+            if opens {
+                let mut f = top;
+                f.inert = true;
+                frames.push(f);
+                continue;
+            }
+            match o.op {
+                Operator::Else if !top.inert => {
+                    let f = frames.last_mut().ok_or("frame")?;
+                    f.dead = false;
+                    h = f.start + f.params;
+                }
+                Operator::End if !top.inert => {
+                    h = top.start + top.results;
+                    info[i] = Info {
+                        live: true,
+                        h,
+                        func_end: top.kind == Kind::Func,
+                        ..Info::default()
+                    };
+                    frames.pop();
+                }
+                Operator::End => {
+                    frames.pop();
+                }
+                _ => {}
+            }
+            continue;
+        }
+        info[i].live = true;
+        info[i].h = h;
+        let dest = |frames: &[Frame], d: u32| -> Result<Dest, String> {
+            let n = frames.len();
+            let f = frames
+                .get(n.checked_sub(1 + d as usize).ok_or("label depth")?)
+                .ok_or("label depth")?;
+            Ok(f.dest())
+        };
+        match &o.op {
+            Operator::Block { blockty } | Operator::Loop { blockty } | Operator::If { blockty } => {
+                let (p, r) = arity(m, *blockty);
+                if matches!(o.op, Operator::If { .. }) {
+                    h -= 1;
+                }
+                let (end, els) = ends.get(&i).copied().ok_or("unclosed block")?;
+                let kind = match o.op {
+                    Operator::Block { .. } => Kind::Block,
+                    Operator::Loop { .. } => Kind::Loop,
+                    _ => Kind::If,
+                };
+                if kind == Kind::If {
+                    info[i].alt = els.map_or(end, |e| e + 1);
+                }
+                frames.push(Frame {
+                    kind,
+                    start: h - p,
+                    params: p,
+                    results: r,
+                    open: o.off,
+                    end,
+                    dead: false,
+                    inert: false,
+                });
+            }
+            Operator::Else => {
+                info[i].alt = top.end;
+                h = top.start + top.params;
+            }
+            Operator::End => {
+                h = top.start + top.results;
+                info[i].func_end = top.kind == Kind::Func;
+                frames.pop();
+            }
+            Operator::Br { relative_depth } => {
+                info[i].dests = vec![dest(&frames, *relative_depth)?];
+                frames.last_mut().ok_or("frame")?.dead = true;
+            }
+            Operator::BrIf { relative_depth } => {
+                h -= 1;
+                info[i].dests = vec![dest(&frames, *relative_depth)?];
+            }
+            Operator::BrTable { targets } => {
+                h -= 1;
+                let mut ds = Vec::new();
+                for t in targets.targets() {
+                    ds.push(dest(&frames, t.map_err(|e| e.to_string())?)?);
+                }
+                ds.push(dest(&frames, targets.default())?);
+                info[i].dests = ds;
+                frames.last_mut().ok_or("frame")?.dead = true;
+            }
+            Operator::Return | Operator::Unreachable => {
+                frames.last_mut().ok_or("frame")?.dead = true;
+            }
+            op => {
+                let (pops, pushes) = effect(m, op).ok_or_else(|| format!("unsupported {op:?}"))?;
+                h = h - pops + pushes;
+            }
+        }
+        max = max.max(h).max(info[i].h);
+    }
+    Ok((info, max + 1))
+}
+
+struct Ctx<'a> {
+    fe: &'a Wasm,
+    m: &'a Module,
+    locals: u32,
+    results: u32,
+}
+
+impl Ctx<'_> {
+    fn slot(&self, d: u32) -> relift_ir::Reg {
+        self.fe.slot(self.locals + d)
+    }
+
+    fn get(&self, b: &mut Builder, d: u32, w: Width) -> Value {
+        let v = b.get(self.slot(d));
+        if w == Width::W64 { v } else { b.trunc(v, w) }
+    }
+
+    fn put(&self, b: &mut Builder, d: u32, v: Value) {
+        let w = b.width(v);
+        let v = if w == Width::W64 {
+            v
+        } else {
+            b.zext(v, Width::W64)
+        };
+        b.set(self.slot(d), v);
+    }
+
+    fn copy(&self, b: &mut Builder, from: u32, to: u32, n: u32, cond: Option<Value>) {
+        if from == to {
+            return;
+        }
+        for k in 0..n {
+            let v = b.get(self.slot(from + k));
+            let v = match cond {
+                Some(c) => {
+                    let old = b.get(self.slot(to + k));
+                    b.select(c, v, old)
+                }
+                None => v,
+            };
+            b.set(self.slot(to + k), v);
+        }
+    }
+}
+
+fn jump(t: u64) -> Exit {
+    Exit {
+        next: Next::Const(t),
+        flow: Flow::Jump,
+    }
+}
+
+fn konst(b: &mut Builder, w: Width, v: u64) -> Value {
+    b.konst(w, u128::from(v))
+}
+
+/// The bounds check and effective address of an access of `n` bytes.
+fn address(cx: &Ctx<'_>, b: &mut Builder, d: u32, arg: &MemArg, n: u32) -> Value {
+    let base = cx.get(b, d, Width::W32);
+    let base = b.zext(base, Width::W64);
+    let off = konst(b, Width::W64, arg.offset);
+    let ea = b.add(base, off);
+    let len = konst(b, Width::W64, u64::from(n));
+    let end = b.add(ea, len);
+    let size = b.get(cx.fe.msize());
+    let out = b.cmp(CmpOp::Ult, size, end);
+    b.guard(out, trap::MEMORY);
+    ea
+}
+
+fn width_of(name: &str) -> Width {
+    if name.starts_with("I64") || name.starts_with("F64") {
+        Width::W64
+    } else {
+        Width::W32
+    }
+}
+
+/// The trapping float-to-integer guards: a NaN traps as an invalid
+/// conversion, a truncation outside the target's range as an overflow.
+fn trunc_guards(b: &mut Builder, x: Value, from: Width, to: Width, signed: bool) {
+    let (sign_bit, inf, one) = if from == Width::W32 {
+        (1u64 << 31, 0x7f80_0000u64, 0x3f80_0000u64)
+    } else {
+        (
+            1u64 << 63,
+            0x7ff0_0000_0000_0000u64,
+            0x3ff0_0000_0000_0000u64,
+        )
+    };
+    let mask = konst(
+        b,
+        from,
+        !sign_bit
+            & if from == Width::W32 {
+                0xffff_ffff
+            } else {
+                u64::MAX
+            },
+    );
+    let abs = b.and(x, mask);
+    let infv = konst(b, from, inf);
+    let nan = b.cmp(CmpOp::Ult, infv, abs);
+    b.guard(nan, trap::INVALID_CONV);
+    let sb = konst(b, from, sign_bit);
+    let neg = b.and(x, sb);
+    let zero = konst(b, from, 0);
+    let is_neg = b.cmp(CmpOp::Ne, neg, zero);
+    let bound = match (from, to, signed) {
+        (Width::W32, Width::W32, true) => 0x4f00_0000,
+        (Width::W32, Width::W32, false) => 0x4f80_0000,
+        (Width::W32, _, true) => 0x5f00_0000,
+        (Width::W32, _, false) => 0x5f80_0000,
+        (_, Width::W32, true) => 0x41e0_0000_0000_0000,
+        (_, Width::W32, false) => 0x41f0_0000_0000_0000,
+        (_, _, true) => 0x43e0_0000_0000_0000,
+        (_, _, false) => 0x43f0_0000_0000_0000,
+    };
+    let bv = konst(b, from, bound);
+    let small = b.cmp(CmpOp::Ult, abs, bv);
+    let ok = if signed {
+        let exact = match (from, to) {
+            (Width::W32, Width::W32) => Some(0xcf00_0000),
+            (Width::W32, _) => Some(0xdf00_0000),
+            (_, Width::W32) => None,
+            _ => Some(0xc3e0_0000_0000_0000),
+        };
+        let edge = match exact {
+            Some(e) => {
+                let ev = konst(b, from, e);
+                b.cmp(CmpOp::Eq, x, ev)
+            }
+            None => {
+                let lim = konst(b, from, 0x41e0_0000_0020_0000);
+                let under = b.cmp(CmpOp::Ult, abs, lim);
+                b.and(is_neg, under)
+            }
+        };
+        b.or(small, edge)
+    } else {
+        let pos = b.not(is_neg);
+        let a = b.and(pos, small);
+        let onev = konst(b, from, one);
+        let below_one = b.cmp(CmpOp::Ult, abs, onev);
+        let c = b.and(is_neg, below_one);
+        b.or(a, c)
+    };
+    let bad = b.not(ok);
+    b.guard(bad, trap::INT_OVERFLOW);
+}
+
+/// Lifts every defined function of `m`.
+///
+/// # Errors
+///
+/// A body does not decode, or has an operator stage 1 has no shape for.
+pub fn lift_module(m: &Module, bytes: &[u8]) -> Result<(Wasm, Vec<Lifted>), String> {
+    let first = m.imported_funcs();
+    let mut frame = 0u32;
+    for i in 0..m.funcs.len() as u32 {
+        let (l, h) = shape(m, bytes, first + i)?;
+        frame = frame.max(l + h);
+    }
+    let fe = Wasm::new(m.global_types().len(), frame as usize);
+    let mut out = Vec::new();
+    for i in 0..m.funcs.len() as u32 {
+        out.push(lift_func(&fe, m, bytes, first + i)?);
+    }
+    Ok((fe, out))
+}
+
+fn lift_func(fe: &Wasm, m: &Module, bytes: &[u8], index: u32) -> Result<Lifted, String> {
+    let f = &m.funcs[(index - m.imported_funcs()) as usize];
+    let ops = decode(bytes, f.body.ops.clone())?;
+    let ty = m.func_type(index);
+    let nparams = ty.params.len() as u32;
+    let locals = nparams + f.body.locals.len() as u32;
+    let results = ty.results.len() as u32;
+    let (info, h) = pass1(m, &ops, results)?;
+    let cx = Ctx {
+        fe,
+        m,
+        locals,
+        results,
+    };
+    let entry = f.body.start as u64;
+    let mut blocks = BTreeMap::new();
+    let mut tables = BTreeMap::new();
+    let mut sites = Vec::new();
+    let mut b = Builder::new(fe.regs(), Width::W64, entry);
+    let zero = konst(&mut b, Width::W64, 0);
+    for l in nparams..locals {
+        b.set(fe.slot(l), zero);
+    }
+    let first = ops.first().map_or(entry, |o| o.off);
+    blocks.insert(entry, Ok(b.finish((first - entry) as u32, jump(first))));
+    for (o, inf) in ops.iter().zip(&info) {
+        if !inf.live {
+            continue;
+        }
+        let lifted = lift_op(&cx, o, inf, &mut blocks, &mut tables, &mut sites);
+        let lifted = lifted.map_err(|message| LiftFailure {
+            insn: u64::from(bytes[o.off as usize]),
+            message,
+        });
+        blocks.insert(o.off, lifted);
+    }
+    Ok(Lifted {
+        index,
+        entry,
+        span: (f.body.ops.end - f.body.start) as u64,
+        blocks,
+        tables,
+        frame: locals + h,
+        sites,
+    })
+}
+
+fn lift_op(
+    cx: &Ctx<'_>,
+    o: &Op<'_>,
+    inf: &Info,
+    blocks: &mut BTreeMap<u64, Result<Block, LiftFailure>>,
+    tables: &mut BTreeMap<u64, Vec<u64>>,
+    sites: &mut Vec<Site>,
+) -> Result<Block, String> {
+    use Operator as O;
+    let fe = cx.fe;
+    let mut bb = Builder::new(fe.regs(), Width::W64, o.off);
+    let b = &mut bb;
+    let h = inf.h;
+    let next = o.off + u64::from(o.len);
+    let mut exit = jump(next);
+    let top = |k: u32| h - 1 - k;
+    match &o.op {
+        O::Nop | O::Drop | O::Block { .. } | O::Loop { .. } => {}
+        O::End if inf.func_end => {
+            for k in 0..cx.results {
+                let v = b.get(cx.slot(h - cx.results + k));
+                b.set(fe.slot(k), v);
+            }
+            exit = Exit {
+                next: Next::Const(0),
+                flow: Flow::Return,
+            };
+        }
+        O::End => {}
+        O::Else => exit = jump(inf.alt),
+        O::If { .. } => {
+            let c = cx.get(b, top(0), Width::W32);
+            let z = konst(b, Width::W32, 0);
+            let t = b.cmp(CmpOp::Ne, c, z);
+            exit.next = Next::Select {
+                cond: t,
+                taken: next,
+                not_taken: inf.alt,
+            };
+        }
+        O::Br { .. } => {
+            let d = inf.dests[0];
+            cx.copy(b, h - d.arity, d.base, d.arity, None);
+            exit = jump(d.target);
+        }
+        O::BrIf { .. } => {
+            let d = inf.dests[0];
+            let c = cx.get(b, top(0), Width::W32);
+            let z = konst(b, Width::W32, 0);
+            let t = b.cmp(CmpOp::Ne, c, z);
+            let hv = h - 1;
+            cx.copy(b, hv - d.arity, d.base, d.arity, Some(t));
+            exit.next = Next::Select {
+                cond: t,
+                taken: d.target,
+                not_taken: next,
+            };
+        }
+        O::BrTable { .. } => {
+            let hv = h - 1;
+            let mut addrs = Vec::new();
+            for (j, d) in inf.dests.iter().enumerate() {
+                if d.arity == 0 || hv - d.arity == d.base {
+                    addrs.push(d.target);
+                    continue;
+                }
+                let a = copy_addr(o.off, j);
+                let mut cb = Builder::new(fe.regs(), Width::W64, a);
+                cx.copy(&mut cb, hv - d.arity, d.base, d.arity, None);
+                blocks.insert(a, Ok(cb.finish(1, jump(d.target))));
+                addrs.push(a);
+            }
+            let i = cx.get(b, top(0), Width::W32);
+            let n = addrs.len() - 1;
+            let mut t = konst(b, Width::W64, addrs[n]);
+            for k in (0..n).rev() {
+                let kv = konst(b, Width::W32, k as u64);
+                let c = b.cmp(CmpOp::Eq, i, kv);
+                let a = konst(b, Width::W64, addrs[k]);
+                t = b.select(c, a, t);
+            }
+            let mut uniq = addrs.clone();
+            uniq.sort_unstable();
+            uniq.dedup();
+            tables.insert(o.off, uniq);
+            exit = Exit {
+                next: Next::Dynamic(t),
+                flow: Flow::Jump,
+            };
+        }
+        O::Return => {
+            for k in 0..cx.results {
+                let v = b.get(cx.slot(h - cx.results + k));
+                b.set(fe.slot(k), v);
+            }
+            exit = Exit {
+                next: Next::Const(0),
+                flow: Flow::Return,
+            };
+        }
+        O::Unreachable => {
+            let one = b.konst(Width::W1, 1);
+            b.guard(one, trap::UNREACHABLE);
+        }
+        O::Call { function_index } => {
+            let t = cx.m.func_type(*function_index);
+            let shift = cx.locals + h - t.params.len() as u32;
+            sites.push(Site {
+                pc: o.off,
+                callee: Callee::Func(*function_index),
+                shift,
+            });
+            exit = Exit {
+                next: Next::Const(thunk_addr(o.off)),
+                flow: Flow::Call { ret: next },
+            };
+        }
+        O::CallIndirect {
+            type_index,
+            table_index,
+        } => {
+            let t = &cx.m.types[*type_index as usize];
+            let shift = cx.locals + h - 1 - t.params.len() as u32;
+            sites.push(Site {
+                pc: o.off,
+                callee: Callee::Indirect {
+                    table: *table_index,
+                    ty: *type_index,
+                },
+                shift,
+            });
+            exit = Exit {
+                next: Next::Const(thunk_addr(o.off)),
+                flow: Flow::Call { ret: next },
+            };
+        }
+        O::Select | O::TypedSelect { .. } => {
+            let c = cx.get(b, top(0), Width::W32);
+            let z = konst(b, Width::W32, 0);
+            let t = b.cmp(CmpOp::Ne, c, z);
+            let x = cx.get(b, top(2), Width::W64);
+            let y = cx.get(b, top(1), Width::W64);
+            let v = b.select(t, x, y);
+            cx.put(b, top(2), v);
+        }
+        O::LocalGet { local_index } => {
+            let v = b.get(fe.slot(*local_index));
+            cx.put(b, h, v);
+        }
+        O::LocalSet { local_index } | O::LocalTee { local_index } => {
+            let v = b.get(cx.slot(top(0)));
+            b.set(fe.slot(*local_index), v);
+        }
+        O::GlobalGet { global_index } => {
+            let v = b.get(fe.global(*global_index));
+            cx.put(b, h, v);
+        }
+        O::GlobalSet { global_index } => {
+            let v = b.get(cx.slot(top(0)));
+            b.set(fe.global(*global_index), v);
+        }
+        O::I32Const { value } => {
+            let v = konst(b, Width::W64, u64::from(*value as u32));
+            cx.put(b, h, v);
+        }
+        O::I64Const { value } => {
+            let v = konst(b, Width::W64, *value as u64);
+            cx.put(b, h, v);
+        }
+        O::F32Const { value } => {
+            let v = konst(b, Width::W64, u64::from(value.bits()));
+            cx.put(b, h, v);
+        }
+        O::F64Const { value } => {
+            let v = konst(b, Width::W64, value.bits());
+            cx.put(b, h, v);
+        }
+        O::MemorySize { .. } => {
+            let s = b.get(fe.msize());
+            let sh = konst(b, Width::W64, 16);
+            let p = b.bin(BinOp::LShr, s, sh);
+            cx.put(b, h, p);
+        }
+        O::MemoryGrow { .. } => {
+            let delta = cx.get(b, top(0), Width::W32);
+            let s = b.get(fe.msize());
+            let old = b.intrinsic("wasm.grow", &[s, delta], Some(Width::W32));
+            let fail = konst(b, Width::W32, 0xffff_ffff);
+            let ok = b.cmp(CmpOp::Ne, old, fail);
+            let d64 = b.zext(delta, Width::W64);
+            let sh = konst(b, Width::W64, 16);
+            let bytes = b.bin(BinOp::Shl, d64, sh);
+            let grown = b.add(s, bytes);
+            let ns = b.select(ok, grown, s);
+            b.set(fe.msize(), ns);
+            cx.put(b, top(0), old);
+        }
+        O::MemoryCopy { .. } | O::MemoryFill { .. } => {
+            let n = cx.get(b, top(0), Width::W32);
+            let n = b.zext(n, Width::W64);
+            let size = b.get(fe.msize());
+            let d = cx.get(b, top(2), Width::W32);
+            let d = b.zext(d, Width::W64);
+            let dend = b.add(d, n);
+            let bad = b.cmp(CmpOp::Ult, size, dend);
+            let copy = matches!(o.op, O::MemoryCopy { .. });
+            let s = if copy {
+                let s = cx.get(b, top(1), Width::W32);
+                let s = b.zext(s, Width::W64);
+                let send = b.add(s, n);
+                let bad2 = b.cmp(CmpOp::Ult, size, send);
+                let any = b.or(bad, bad2);
+                b.guard(any, trap::MEMORY);
+                s
+            } else {
+                b.guard(bad, trap::MEMORY);
+                cx.get(b, top(1), Width::W64)
+            };
+            let name = if copy { "wasm.copy" } else { "wasm.fill" };
+            b.intrinsic(name, &[d, s, n], None);
+        }
+        op => {
+            if let Some((n, arg, store)) = mem_op(op) {
+                lift_mem(cx, b, op, h, n, &arg, store);
+            } else {
+                lift_numeric(cx, b, op, h)?;
+            }
+        }
+    }
+    Ok(bb.finish(o.len, exit))
+}
+
+fn lift_mem(
+    cx: &Ctx<'_>,
+    b: &mut Builder,
+    op: &Operator<'_>,
+    h: u32,
+    n: u32,
+    arg: &MemArg,
+    store: bool,
+) {
+    let name = format!("{op:?}");
+    let w = Width::new(n * 8);
+    if store {
+        let ea = address(cx, b, h - 2, arg, n);
+        let v = cx.get(b, h - 1, Width::W64);
+        let v = if w == Width::W64 { v } else { b.trunc(v, w) };
+        b.store(ea, v, Endian::Little, Order::Plain);
+    } else {
+        let ea = address(cx, b, h - 1, arg, n);
+        let v = b.load(ea, w, Endian::Little, Order::Plain);
+        let to = width_of(&name);
+        let v = if w == to {
+            v
+        } else if name.contains("S {") {
+            b.sext(v, to)
+        } else {
+            b.zext(v, to)
+        };
+        cx.put(b, h - 1, v);
+    }
+}
+
+fn lift_numeric(cx: &Ctx<'_>, b: &mut Builder, op: &Operator<'_>, h: u32) -> Result<(), String> {
+    let full = format!("{op:?}");
+    let name = full.split([' ', '{']).next().unwrap_or("").to_string();
+    let n = numeric(op).ok_or_else(|| format!("unsupported {full}"))?;
+    let w = width_of(&name);
+    let rest = &name[3..];
+    let is_float = name.starts_with('F');
+    if n == 2 {
+        let x = cx.get(b, h - 2, w);
+        let y = cx.get(b, h - 1, w);
+        let r = if is_float {
+            float_bin(b, w, rest, x, y)?
+        } else {
+            int_bin(b, w, rest, x, y)
+        };
+        cx.put(b, h - 2, r);
+        return Ok(());
+    }
+    let d = h - 1;
+    let r = match name.as_str() {
+        "I32Eqz" | "I64Eqz" => {
+            let x = cx.get(b, d, w);
+            let z = konst(b, w, 0);
+            b.cmp(CmpOp::Eq, x, z)
+        }
+        "I32Clz" | "I64Clz" => {
+            let x = cx.get(b, d, w);
+            b.un(UnOp::Clz, x)
+        }
+        "I32Ctz" | "I64Ctz" => {
+            let x = cx.get(b, d, w);
+            b.un(UnOp::Ctz, x)
+        }
+        "I32Popcnt" | "I64Popcnt" => {
+            let x = cx.get(b, d, w);
+            b.un(UnOp::Popcount, x)
+        }
+        _ if is_float
+            && !name.contains("Convert")
+            && !name.contains("Demote")
+            && !name.contains("Promote")
+            && !name.contains("Reinterpret") =>
+        {
+            let x = cx.get(b, d, w);
+            let fop = match rest {
+                "Abs" => FpOp::Abs,
+                "Neg" => FpOp::Neg,
+                "Ceil" => FpOp::RoundInt(FpRound::Ceil),
+                "Floor" => FpOp::RoundInt(FpRound::Floor),
+                "Trunc" => FpOp::RoundInt(FpRound::Zero),
+                "Nearest" => FpOp::RoundInt(FpRound::TiesEven),
+                "Sqrt" => FpOp::Sqrt,
+                _ => return Err(format!("unsupported {full}")),
+            };
+            b.fp(fop, &[x], w)
+        }
+        _ => convert(cx, b, &name, d)?,
+    };
+    cx.put(b, d, r);
+    Ok(())
+}
+
+fn convert(cx: &Ctx<'_>, b: &mut Builder, name: &str, d: u32) -> Result<Value, String> {
+    let to = width_of(name);
+    let from_name = name.rsplit(['I', 'F']).next().unwrap_or("");
+    let src = &name[name.len() - from_name.len() - 1..];
+    let from = width_of(src);
+    let signed = name.ends_with('S');
+    let src_float = src.starts_with('F');
+    let x = cx.get(b, d, from);
+    Ok(match name {
+        "I32WrapI64" => b.trunc(x, Width::W32),
+        "I64ExtendI32S" => b.sext(x, Width::W64),
+        "I64ExtendI32U" => b.zext(x, Width::W64),
+        "I32Extend8S" | "I32Extend16S" | "I64Extend8S" | "I64Extend16S" | "I64Extend32S" => {
+            let k: u32 = name[9..name.len() - 1]
+                .parse()
+                .map_err(|_| name.to_string())?;
+            let v = cx.get(b, d, to);
+            let t = b.trunc(v, Width::new(k));
+            b.sext(t, to)
+        }
+        _ if name.contains("Reinterpret") => x,
+        "F32DemoteF64" | "F64PromoteF32" => b.fp(FpOp::Convert, &[x], to),
+        _ if name.contains("Convert") && !src_float => {
+            let op = if signed {
+                FpOp::FromSInt
+            } else {
+                FpOp::FromUInt
+            };
+            b.fp(op, &[x], to)
+        }
+        _ if name.contains("Trunc") && src_float => {
+            if !name.contains("Sat") {
+                trunc_guards(b, x, from, to, signed);
+            }
+            let op = if signed {
+                FpOp::ToSInt(FpRound::Zero)
+            } else {
+                FpOp::ToUInt(FpRound::Zero)
+            };
+            b.fp(op, &[x], to)
+        }
+        _ => return Err(format!("unsupported {name}")),
+    })
+}
+
+fn int_bin(b: &mut Builder, w: Width, op: &str, x: Value, y: Value) -> Value {
+    let n = u64::from(w.bits());
+    let cmp = |b: &mut Builder, c: CmpOp, x: Value, y: Value| b.cmp(c, x, y);
+    match op {
+        "Eq" => cmp(b, CmpOp::Eq, x, y),
+        "Ne" => cmp(b, CmpOp::Ne, x, y),
+        "LtS" => cmp(b, CmpOp::Slt, x, y),
+        "LtU" => cmp(b, CmpOp::Ult, x, y),
+        "GtS" => cmp(b, CmpOp::Slt, y, x),
+        "GtU" => cmp(b, CmpOp::Ult, y, x),
+        "LeS" => cmp(b, CmpOp::Sle, x, y),
+        "LeU" => cmp(b, CmpOp::Ule, x, y),
+        "GeS" => cmp(b, CmpOp::Sle, y, x),
+        "GeU" => cmp(b, CmpOp::Ule, y, x),
+        "Add" => b.add(x, y),
+        "Sub" => b.sub(x, y),
+        "Mul" => b.bin(BinOp::Mul, x, y),
+        "And" => b.and(x, y),
+        "Or" => b.or(x, y),
+        "Xor" => b.xor(x, y),
+        "DivS" | "DivU" | "RemS" | "RemU" => {
+            let z = konst(b, w, 0);
+            let zero = b.cmp(CmpOp::Eq, y, z);
+            b.guard(zero, trap::DIV_ZERO);
+            if op == "DivS" {
+                let min = konst(b, w, 1 << (n - 1));
+                let m1 = konst(b, w, if n == 32 { 0xffff_ffff } else { u64::MAX });
+                let a = b.cmp(CmpOp::Eq, x, min);
+                let c = b.cmp(CmpOp::Eq, y, m1);
+                let both = b.and(a, c);
+                b.guard(both, trap::INT_OVERFLOW);
+            }
+            let bop = match op {
+                "DivS" => BinOp::SDiv,
+                "DivU" => BinOp::UDiv,
+                "RemS" => BinOp::SRem,
+                _ => BinOp::URem,
+            };
+            b.bin(bop, x, y)
+        }
+        _ => {
+            let mask = konst(b, w, n - 1);
+            let amt = b.and(y, mask);
+            match op {
+                "Shl" => b.bin(BinOp::Shl, x, amt),
+                "ShrS" => b.bin(BinOp::AShr, x, amt),
+                "ShrU" => b.bin(BinOp::LShr, x, amt),
+                "Rotr" => b.bin(BinOp::RotR, x, amt),
+                _ => {
+                    let nn = konst(b, w, n);
+                    let inv = b.sub(nn, amt);
+                    let inv = b.and(inv, mask);
+                    b.bin(BinOp::RotR, x, inv)
+                }
+            }
+        }
+    }
+}
+
+fn float_bin(b: &mut Builder, w: Width, op: &str, x: Value, y: Value) -> Result<Value, String> {
+    let f = w.bits();
+    let fop = match op {
+        "Add" => Some(FpOp::Add),
+        "Sub" => Some(FpOp::Sub),
+        "Mul" => Some(FpOp::Mul),
+        "Div" => Some(FpOp::Div),
+        _ => None,
+    };
+    if let Some(fop) = fop {
+        return Ok(b.fp(fop, &[x, y], w));
+    }
+    if op == "Copysign" {
+        let sign = 1u64 << (f - 1);
+        let s = konst(b, w, sign);
+        let m = konst(b, w, if f == 32 { 0x7fff_ffff } else { u64::MAX >> 1 });
+        let a = b.and(x, m);
+        let c = b.and(y, s);
+        return Ok(b.or(a, c));
+    }
+    let (name, width) = match (op, f) {
+        ("Min", 32) => ("wasm.f32_min", Some(w)),
+        ("Max", 32) => ("wasm.f32_max", Some(w)),
+        ("Min", _) => ("wasm.f64_min", Some(w)),
+        ("Max", _) => ("wasm.f64_max", Some(w)),
+        ("Eq", 32) => ("wasm.f32_eq", Some(Width::W1)),
+        ("Ne", 32) => ("wasm.f32_ne", Some(Width::W1)),
+        ("Lt", 32) => ("wasm.f32_lt", Some(Width::W1)),
+        ("Gt", 32) => ("wasm.f32_gt", Some(Width::W1)),
+        ("Le", 32) => ("wasm.f32_le", Some(Width::W1)),
+        ("Ge", 32) => ("wasm.f32_ge", Some(Width::W1)),
+        ("Eq", _) => ("wasm.f64_eq", Some(Width::W1)),
+        ("Ne", _) => ("wasm.f64_ne", Some(Width::W1)),
+        ("Lt", _) => ("wasm.f64_lt", Some(Width::W1)),
+        ("Gt", _) => ("wasm.f64_gt", Some(Width::W1)),
+        ("Le", _) => ("wasm.f64_le", Some(Width::W1)),
+        ("Ge", _) => ("wasm.f64_ge", Some(Width::W1)),
+        _ => return Err(format!("unsupported F{f}{op}")),
+    };
+    Ok(b.intrinsic(name, &[x, y], width))
+}
