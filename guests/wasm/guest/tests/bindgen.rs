@@ -1308,7 +1308,8 @@ fn cli_arrays_copy_elements_without_aliasing_the_container() {
         r#"(module
       (import "./t.js" "create" (func (param externref externref) (result externref)))
       (import "./t.js" "copy" (func (param externref) (result externref)))
-      (import "./t.js" "is" (func (param externref) (result i32))))"#,
+      (import "./t.js" "is" (func (param externref) (result i32)))
+      (import "./t.js" "push" (func (param externref externref) (result i32))))"#,
         r#"function __wbg_get_imports() {
     const import0 = {
         create: function(arg0, arg1) {
@@ -1317,6 +1318,10 @@ fn cli_arrays_copy_elements_without_aliasing_the_container() {
         },
         copy: function(arg0) {
             const ret = Array.from(arg0);
+            return ret;
+        },
+        push: function(arg0, arg1) {
+            const ret = arg0.push(arg1);
             return ret;
         },
         is: function(arg0) {
@@ -1341,6 +1346,9 @@ int main(void) {
     assert(!rl_wasm_call(c,mem,1,&a,&b) && a!=b);
     assert(!rl_wasm_call(c,mem,2,&b,&v) && v==1);
     assert(!rl_wasm_call(c,mem,2,args,&v) && v==0);
+    uint64_t append[]={a,args[0]};
+    assert(!rl_wasm_call(c,mem,3,append,&v) && v==3);
+    assert(rlw_index(r,a,2)==args[0]);
     rlw_release(r,a);
     assert(rlw_length(r,b)==2 && rlw_index(r,b,0)==args[0] && rlw_index(r,b,1)==RLW_TRUE);
     rlw_realm_free(r);

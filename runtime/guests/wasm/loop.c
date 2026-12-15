@@ -266,6 +266,7 @@ static void run_ready(rlw_loop *l)
 
 void rlw_loop_run_once(rlw_loop *l)
 {
+    rlw_poll(l->r);
     run_ready(l);
     uint64_t now = l->now(l->user);
     while (l->nt && l->t[0].at <= now) {

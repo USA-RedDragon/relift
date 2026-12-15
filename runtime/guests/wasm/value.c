@@ -32,6 +32,7 @@ typedef struct slot {
         struct {
             prop *p;
             const char *name;
+            void (*poll)(rlw_realm *, rlw_val);
             uint32_t n, cap;
         } obj;
         struct {
@@ -795,14 +796,46 @@ static int clone_value(rlw_realm *to, const rlw_realm *from, rlw_val value, rlw_
     return 1;
 }
 
+void rlw_watch(rlw_realm *r, rlw_val obj, void (*poll)(rlw_realm *, rlw_val))
+{
+    if (rlw_kind(r, obj) == RLW_K_OBJECT)
+        r->s[obj].u.obj.poll = poll;
+}
+
+void rlw_poll(rlw_realm *r)
+{
+    uint32_t end = r->n;
+    for (rlw_val i = FIRST; i < end; i++) {
+        if (rlw_kind(r, i) == RLW_K_OBJECT && r->s[i].u.obj.poll) {
+            rlw_retain(r, i);
+            r->s[i].u.obj.poll(r, i);
+            rlw_release(r, i);
+        }
+    }
+}
+
 int rlw_clone(rlw_realm *to, const rlw_realm *from, rlw_val value, rlw_val *copy)
+{
+    return rlw_clone_mapped(to, from, value, copy, RLW_UNDEFINED, RLW_UNDEFINED);
+}
+
+int rlw_clone_mapped(rlw_realm *to, const rlw_realm *from, rlw_val value, rlw_val *copy,
+                     rlw_val sources, rlw_val destinations)
 {
     if (to == from)
         return 0;
     rlw_val *seen = calloc(from->n,sizeof *seen);
     if (!seen)
         abort();
-    int ok = clone_value(to,from,value,copy,seen,0);
+    uint32_t count = rlw_length(from, sources);
+    int ok = count == rlw_length(to, destinations);
+    for (uint32_t i = 0; ok && i < count; i++) {
+        rlw_val src = from->s[sources].u.arr.v[i], dst = to->s[destinations].u.arr.v[i];
+        ok = src >= FIRST && src < from->n && !seen[src] && dst >= FIRST && dst < to->n;
+        if (ok)
+            seen[src] = dst;
+    }
+    ok = ok && clone_value(to,from,value,copy,seen,0);
     free(seen);
     return ok;
 }

@@ -34,6 +34,61 @@ static int init(rlw_worker *w, const char *url, const char *name, void *user)
     return 1;
 }
 
+static unsigned replies;
+
+static rlw_val got_reply(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data; (void)self;
+    assert(pthread_equal(parent,pthread_self()) && n==1);
+    assert(rlw_get(r,a[0],"data")==RLW_TRUE);
+    replies++;
+    return RLW_UNDEFINED;
+}
+
+static rlw_val accept_port(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)self;
+    assert(!pthread_equal(parent,pthread_self()) && n==1);
+    rlw_val msg=rlw_get(r,a[0],"data"), port=rlw_get(r,msg,"endpoint");
+    assert(rlw_instanceof(r,port,"MessagePort"));
+    rlw_val post=rlw_get(r,port,"postMessage"), value=RLW_TRUE;
+    rlw_call(r,post,port,&value,1);
+    rlw_release(r,post); rlw_release(r,port); rlw_release(r,msg);
+    assert(rlw_worker_send(data,RLW_TRUE));
+    return RLW_UNDEFINED;
+}
+
+static int boot_port(rlw_worker *w, const char *url, const char *name, void *user)
+{
+    (void)url; (void)name; (void)user;
+    rlw_realm *r=rlw_worker_realm(w);
+    rlw_set(r,rlw_worker_global(w),"onmessage",rlw_function(r,accept_port,w));
+    return 1;
+}
+
+static void transfer_port(rlw_realm *r)
+{
+    rlw_loop *loop=rlw_loop_new(r,NULL,NULL);
+    rlw_val worker=rlw_worker_new(r,"port.js","test",boot_port,NULL);
+    rlw_val pair=rlw_message_channel(loop), first=rlw_get(r,pair,"port1"), second=rlw_get(r,pair,"port2");
+    rlw_val args[]={rlw_object(r),rlw_array(r)}, post=rlw_get(r,worker,"postMessage");
+    rlw_set(r,args[0],"endpoint",rlw_retain(r,first));
+    rlw_push(r,args[1],rlw_retain(r,first));
+    rlw_call(r,post,worker,args,2);
+    rlw_val detached=rlw_get(r,first,"postMessage"), bad=RLW_FALSE;
+    rlw_call(r,detached,first,&bad,1);
+    assert(rlw_worker_pump(r,worker,2000));
+    rlw_loop_run_once(loop);
+    assert(!replies);
+    rlw_set(r,second,"onmessage",rlw_function(r,got_reply,NULL));
+    rlw_loop_run_once(loop);
+    assert(replies==1);
+    rlw_release(r,detached); rlw_release(r,post); rlw_release(r,args[0]); rlw_release(r,args[1]);
+    rlw_release(r,worker); rlw_release(r,first); rlw_release(r,second); rlw_release(r,pair);
+    rlw_loop_free(loop);
+    assert(!rlw_live(r));
+}
+
 int main(void)
 {
     parent=pthread_self();
@@ -50,6 +105,7 @@ int main(void)
     assert(rlw_worker_pump(r,worker,2000) && received==1);
     rlw_release(r,worker);
     assert(!rlw_live(r));
+    transfer_port(r);
     rlw_realm_free(r);
     puts("worker: ok");
 }
