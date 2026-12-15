@@ -390,7 +390,7 @@ fn build(
         public.push(format!("{ns}_vk_bind"));
         public.push(format!("{ns}_vk_proc"));
     }
-    if win {
+    if x64 {
         public.extend(["alloc", "ptr", "free"].map(|s| format!("{ns}_guest_{s}")));
     }
     public.extend(api.exports.keys().map(|s| format!("{ns}_call_{s}")));

@@ -1,3 +1,42 @@
+#include "core/embed/heap.h"
+
+static void sysv_malloc(rl_ctx *c, uint8_t *mem)
+{
+    c->r[0] = heap_alloc(c->thread->image, c->r[7]);
+}
+
+static void sysv_free(rl_ctx *c, uint8_t *mem)
+{
+    heap_free(c, c->r[7]);
+}
+
+static void sysv_realloc(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t p = c->r[7], n = c->r[6];
+    unsigned b;
+    if (!p) {
+        c->r[0] = heap_alloc(c->thread->image, n);
+        return;
+    }
+    if (!heap_block(c, p, &b))
+        return;
+    if (!n) {
+        heap_free(c, p);
+        c->r[0] = 0;
+        return;
+    }
+    uint64_t capacity = (UINT64_C(1) << b) - 16;
+    if (n <= capacity) {
+        c->r[0] = p;
+        return;
+    }
+    c->r[0] = heap_alloc(c->thread->image, n);
+    if (c->r[0]) {
+        memcpy(mem + c->r[0], mem + p, capacity);
+        heap_free(c, p);
+    }
+}
+
 /* Finalizers belong to this guest image, never the host's exit list. */
 struct sysv_exit {
     uint64_t pc, arg, dso;

@@ -28,6 +28,14 @@ int main(void)
     version_instance *instance = NULL;
     assert(!version_open(&cfg, &instance));
     uint64_t out = 0;
+    uint64_t addr;
+    assert(!version_guest_alloc(instance, 8, &addr) && addr && !(addr & 15));
+    uint64_t *mapped = version_guest_ptr(instance, addr, 8);
+    assert(mapped && !*mapped);
+    *mapped = 0x123456789ULL;
+    assert(!version_call_measure(instance, addr, &out) && out == *mapped);
+    assert(!version_guest_free(instance, addr));
+    assert(version_guest_free(instance, addr) == VERSION_ARGUMENT);
     assert(!version_call_measure(instance, 1, &out) && out == 13);
     assert(!version_call_measure(instance, 0, &out) && out == 16);
     assert(!version_thread_detach(instance));
