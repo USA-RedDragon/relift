@@ -9,6 +9,7 @@
 #include "runner.h"
 
 #include "changemask.h"
+#include "core.h"
 #include "framegen.h"
 #include "ffx.h"
 #include "hostlib.h"
@@ -1014,7 +1015,19 @@ TEST(upscale_dlss_where_it_cannot_run_runs_its_fallback)
     rl_post_device d = device();
     rl_upscaler *u = rl_upscaler_new(&d, RL_UPSCALE_DLSS, RL_UPSCALE_IMAGES);
     bool runs = u && rl_upscaler_choice(u) == RL_UPSCALE_DLSS;
+    CHECK(u != NULL);
+    if (u && !runs) {
+        const char *status = rl_upscale_fallback_notice(RL_UPSCALE_DLSS);
+        CHECK(status && !strcmp(status, "DLSS unavailable; using FSR 2"));
+        CHECK(rl_upscale_fallback_notice(RL_UPSCALE_AUTO) == NULL);
+#if defined(RL_DEBUG_STUB)
+        char messages[2048] = "";
+        rl_log_tail(messages, sizeof messages, 2);
+        CHECK(strstr(messages, "DLSS unavailable; using FSR 2") != NULL);
+#endif
+    }
     rl_upscaler_free(u);
+    CHECK(rl_upscale_fallback_notice(RL_UPSCALE_DLSS) == NULL);
     if (runs) {
         printf("    (DLSS runs here: its conventions are checked instead)\n");
         return;

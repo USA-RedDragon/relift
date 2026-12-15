@@ -14,6 +14,7 @@
 #include <relift/ports.h>
 #include <relift/input.h>
 #include <relift/settings.h>
+#include <relift/upscale.h>
 #include <relift/window.h>
 
 #include "core.h"
@@ -442,7 +443,10 @@ static void setting_row(row *r, const rl_setting_def *d)
         r->kind = K_ENUM;
         int i = choice_index(d, v);
         const char *word = i >= 0 ? choice_word(d, (uint32_t)i) : v;
-        sentence(r->sub, sizeof r->sub, word);
+        const char *notice = !g.launcher && !strcmp(d->key, "picture.upscaler") && i >= 0
+                                 ? rl_upscale_fallback_notice((uint32_t)i)
+                                 : NULL;
+        sentence(r->sub, sizeof r->sub, notice ? notice : word);
         sentence(r->sub2, sizeof r->sub2, d->help);
         break;
     }
@@ -844,9 +848,13 @@ static int choice_rows(const rl_setting_def *d, bool to_all, row *rows, int max,
         bool runtime = !strcmp(d->key, RENDER_KEY);
         bool mine = runtime ? (int)i == runtime_choice_index((const char(*)[128])cv, n, picked) : !strcmp(cv[i], picked);
         r->selected = mine && (to_all || !layer || src == RL_SOURCE_GAME || src == RL_SOURCE_ENV);
-        if (!to_all && !strcmp(cv[i], v))
-            add_pill(r, PL_USE);
-        else if ((int)i == def)
+        if (!to_all && !strcmp(cv[i], v)) {
+            const char *notice = !g.launcher && !strcmp(d->key, "picture.upscaler") ? rl_upscale_fallback_notice(i) : NULL;
+            if (notice)
+                sentence(r->sub, sizeof r->sub, notice);
+            else
+                add_pill(r, PL_USE);
+        } else if ((int)i == def)
             add_pill(r, PL_DEFAULT);
     }
     if (layer && k < max) {

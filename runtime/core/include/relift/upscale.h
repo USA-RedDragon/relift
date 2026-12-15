@@ -196,6 +196,10 @@ RL_RUNTIME_API uint32_t rl_upscale_effective(void);
  * On failure why receives a menu-ready reason. Does not load a library or create a device on the UI thread. */
 RL_RUNTIME_API bool rl_upscale_available(uint32_t choice, char *why, size_t size);
 
+/** @brief The settings notice for an unavailable explicit choice while its replacement is active, else NULL. */
+RL_RUNTIME_API const char *rl_upscale_fallback_notice(uint32_t choice);
+
+
 /**
  * @brief The device extensions the upscaler stage needs enabled on a device of PCI vendor vendor_id, for the
  * picture.upscaler setting as it is: the ones NVIDIA's NGX library asks for when the choice may be DLSS and the
