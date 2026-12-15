@@ -146,6 +146,30 @@ type Fragment = (u64, u64, u64);
 /// Takes each emitted file with the index of its module.
 pub type Sink<'s> = dyn Fn(usize, File) + Sync + 's;
 
+/// Drops address-taken entries that start strictly inside an instruction
+/// of another function: a plain integer that equals a code address (an
+/// image placed low makes many), never a target the code jumps to.
+fn drop_collisions(a: &mut relift_analyze::Analysis) {
+    let mut inside = BTreeSet::new();
+    let entries: Vec<u64> = a
+        .functions
+        .values()
+        .filter(|f| f.kind == relift_analyze::EntryKind::AddressTaken)
+        .map(|f| f.entry)
+        .collect();
+    for f in a.functions.values() {
+        for (&pc, i) in &f.insts {
+            if let Insn::Lifted(b) = i {
+                let end = pc + u64::from(b.len);
+                for &e in entries.iter().filter(|&&e| e > pc && e < end) {
+                    inside.insert(e);
+                }
+            }
+        }
+    }
+    a.functions.retain(|e, _| !inside.contains(e));
+}
+
 /// Lifts every function discovery finds in image `img`, the program's
 /// image number `index`, and emits it as one unit; `image_id` identifies
 /// the program to the runtime.
@@ -179,6 +203,7 @@ pub fn lift_module(img: &Image, index: usize, image_id: [u8; 32], sink: &Sink<'_
             }));
         analysis = discover(&fe, &module);
     }
+    drop_collisions(&mut analysis);
     let mut escaping = program::escapes(img);
     escaping.extend(computed(&analysis));
     escaping.retain(|a| analysis.functions.contains_key(a));
