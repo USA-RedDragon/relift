@@ -10,6 +10,11 @@ __attribute__((constructor)) static void start(void)
     bias = blend(1, 2, 3, 4, 5, 6, 7, 8);
 }
 
+word forward(word (*fn)(word,word,word,word,word,word,word,word,word,word,word,word))
+{
+    return fn(1,2,3,4,5,6,7,8,9,10,11,12);
+}
+
 word indirect(word (*fn)(word, word, word, word, word, word, word, word))
 {
     return fn(1,2,3,4,5,6,7,8);
