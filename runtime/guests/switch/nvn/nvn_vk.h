@@ -422,6 +422,8 @@ typedef struct nvn_vkdev {
     bool gpl;
     /** @brief The pipeline leaves the host's alpha-to-coverage enable to the command buffer. */
     bool dynamic_a2c;
+    /** @brief Depth clamp is a draw command rather than baked pre-raster state. */
+    bool dynamic_depth_clamp;
     /** @brief Whether imports can take back the device address of an earlier import (bufferDeviceAddressCaptureReplay). */
     bool address_replay;
     /** @brief Occlusion and pipeline statistics queries (all graphics stages, precise samples) work, and can be reset from the host. */
@@ -572,6 +574,7 @@ typedef enum nvn_dyn {
     NVN_DYN_LINE_WIDTH,
     NVN_DYN_DEPTH_BOUNDS,
     NVN_DYN_A2C,
+    NVN_DYN_DEPTH_CLAMP,
     NVN_DYN_CULL_MODE,
     NVN_DYN_FRONT_FACE,
     NVN_DYN_DEPTH_TEST,

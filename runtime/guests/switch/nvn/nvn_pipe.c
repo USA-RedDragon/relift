@@ -467,6 +467,11 @@ void nvn_pipe_set_dynamic(VkCommandBuffer cb, const nvn_pipe_key *k)
         if (nvn_dyn_changed(NVN_DYN_A2C, v, sizeof v[0]))
             VK(vkCmdSetAlphaToCoverageEnableEXT)(cb, v[0]);
     }
+    if (g.dynamic_depth_clamp) {
+        v[0] = k->depth_clamp;
+        if (nvn_dyn_changed(NVN_DYN_DEPTH_CLAMP, v, sizeof v[0]))
+            VK(vkCmdSetDepthClampEnableEXT)(cb, v[0]);
+    }
     v[0] = (uint32_t)k->cull;
     if (nvn_dyn_changed(NVN_DYN_CULL_MODE, v, sizeof v[0]))
         VK(vkCmdSetCullMode)(cb, k->cull);
@@ -596,7 +601,7 @@ typedef struct state {
     VkPipelineDepthStencilStateCreateInfo ds;
     VkPipelineColorBlendStateCreateInfo cb;
     VkPipelineDynamicStateCreateInfo dy;
-    VkDynamicState dyn[BASE_DYNAMIC + 3];
+    VkDynamicState dyn[BASE_DYNAMIC + 4];
     struct {
         VkStructureType sType;
         const void *pNext;
@@ -617,6 +622,8 @@ static void dyn_states(state *s, bool bounds, bool palette)
     uint32_t n = BASE_DYNAMIC;
     if (g.dynamic_a2c)
         s->dyn[n++] = VK_DYNAMIC_STATE_ALPHA_TO_COVERAGE_ENABLE_EXT;
+    if (g.dynamic_depth_clamp)
+        s->dyn[n++] = VK_DYNAMIC_STATE_DEPTH_CLAMP_ENABLE_EXT;
     if (bounds)
         s->dyn[n++] = VK_DYNAMIC_STATE_DEPTH_BOUNDS;
     if (palette)
@@ -865,7 +872,7 @@ static void stage_of(const nvn_pipe_key *k, uint32_t s, stage_key *o)
     nvn_spec_sort(&o->nspec, o->map, o->val);
     if (s == 0) {
         o->polygon = k->polygon;
-        o->depth_clamp = k->depth_clamp;
+        o->depth_clamp = g.dynamic_depth_clamp ? 0 : k->depth_clamp;
         o->conservative = k->conservative_raster;
         o->negative_one_to_one = k->negative_one_to_one;
         o->conservative_dilate = k->conservative_dilate;
