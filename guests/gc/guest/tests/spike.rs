@@ -227,6 +227,11 @@ fn run(dol: &[u8]) -> (Bus, usize) {
         for v in rt.dma.drain(..) {
             bus.borrow_mut().lc_dma((v >> 32) as u32, v as u32);
         }
+        if o.flow == Flow::Trap(relift_cpu_ppc::lift::FP_UNAVAILABLE) {
+            enter(&mut st, pc, 0x800);
+            pc = 0x800;
+            continue;
+        }
         assert!(
             !matches!(o.flow, Flow::Trap(_)),
             "{pc:#x}: trap {:?}",
