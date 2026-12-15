@@ -228,6 +228,28 @@ static uint64_t optional(rl_ctx *c, uint8_t *mem, rlw_val v)
     return RL_OK;
 }
 
+rlw_val rlw_error(rl_ctx *c, rlw_val message)
+{
+    rlw_realm *r = ((rlw_bindgen *)c->host)->realm;
+    rlw_val e = rlw_instance(r,"Error");
+    rlw_set(r,e,"name",rlw_string(r,"Error",5));
+    rlw_set(r,e,"message",message == RLW_UNDEFINED ? rlw_string(r,"",0) : message);
+    char stack[128];
+    int n = snprintf(stack,sizeof stack,"Error\n    at wasm offset 0x%llx (depth %u)",(unsigned long long)c->pc,(unsigned)c->depth);
+    rlw_set(r,e,"stack",rlw_string(r,stack,(size_t)n));
+    return e;
+}
+
+uint64_t rlw_console_bytes(rl_ctx *c, uint8_t *mem, const char *release)
+{
+    uint64_t args[] = {(uint32_t)c->fp[0],(uint32_t)c->fp[1],1};
+    if (args[0]+args[1] > rl_wasm_size(c))
+        return rl_wasm_trap(c,mem,RL_WASM_TRAP_MEMORY,c->pc);
+    fwrite(mem+args[0],1,args[1],stderr);
+    fputc('\n',stderr);
+    return invoke(c,mem,release,args,3,NULL,0);
+}
+
 rlw_val rlw_log(rlw_realm *r, rlw_val value)
 {
     size_t len;

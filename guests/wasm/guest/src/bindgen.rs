@@ -239,6 +239,9 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
             format!("c->fp[0] = rlw_instanceof(r, c->fp[0], \"{class}\"); return RL_OK;")
         });
     }
+    if let Some(release) = body.strip_prefix("let deferred0_0; let deferred0_1; try { deferred0_0 = arg0; deferred0_1 = arg1; console.error(getStringFromWasm0(arg0, arg1)); } finally { wasm.").and_then(|s|s.strip_suffix("(deferred0_0, deferred0_1, 1); }")) {
+        return ident(release).then(||format!("return rlw_console_bytes(c, mem, \"{release}\");"));
+    }
     let mut out = match &ty.results[..] {
         [] => 'v',
         [t] => scalar(*t)?,
@@ -307,6 +310,8 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
         .any(|g| expr == format!("typeof {g} === 'undefined' ? undefined : {g}"))
     {
         "rlw_retain(r, host->global)".into()
+    } else if expr == "new Error()" {
+        "rlw_error(c, RLW_UNDEFINED)".into()
     } else if expr == "new Array()" {
         "rlw_array(r)".into()
     } else if expr == "arg0[arg1 >>> 0]" {

@@ -511,3 +511,55 @@ int main(void) {
         "wasm-browser",
     );
 }
+#[test]
+fn panic_hook_constructs_a_stack_and_releases_its_console_bytes() {
+    run(
+        r#"(module
+      (import "./t.js" "new" (func (result externref)))
+      (import "./t.js" "error" (func (param i32 i32)))
+      (memory 1) (data (i32.const 32) "fail")
+      (func (export "release") (param i32 i32 i32)
+        (i32.store (i32.const 0) (local.get 0))
+        (i32.store (i32.const 4) (local.get 1))))"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        new: function() {
+            const ret = new Error();
+            return ret;
+        },
+        error: function(arg0, arg1) {
+            let deferred0_0;
+            let deferred0_1;
+            try {
+                deferred0_0 = arg0;
+                deferred0_1 = arg1;
+                console.error(getStringFromWasm0(arg0, arg1));
+            } finally {
+                wasm.release(deferred0_0, deferred0_1, 1);
+            }
+        },
+    };
+}"#,
+        r#"
+#include <assert.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm = r};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    uint64_t a[]={32,4}, v;
+    assert(!rl_wasm_call(c,mem,0,NULL,&v) && rlw_instanceof(r,v,"Error"));
+    rlw_val stack=rlw_get(r,v,"stack");
+    assert(rlw_str(r,stack,NULL));
+    assert(!rl_wasm_call(c,mem,1,a,NULL));
+    assert(rl_ld32(mem,0)==32 && rl_ld32(mem,4)==4);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-error",
+    );
+}
