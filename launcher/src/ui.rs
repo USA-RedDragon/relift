@@ -817,7 +817,7 @@ impl Launcher {
                     if tile.has_focus() {
                         self.selected = i;
                     }
-                    if self.expanded.as_ref() == Some(&e.id) {
+                    if self.expanded.as_ref() == Some(&e.id) || tile.has_focus() {
                         ui.painter().rect_filled(rect, 8., SOFT);
                     }
                     let sel = i == self.selected;
@@ -827,7 +827,7 @@ impl Launcher {
                         Vec2::new(art, height),
                     );
                     paint_cover(ui, cover, lib, &e.id);
-                    if sel {
+                    if sel && !navigation::active(ui.ctx()) {
                         p.rect_stroke(
                             cover,
                             8.,
