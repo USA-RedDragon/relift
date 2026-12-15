@@ -8,6 +8,7 @@
 #define RELIFT_NVN_SCHED_LOOP_H
 
 #include "nvn_sched.h"
+#include "nvn_watch.h"
 
 #define NVN_SCHED_MAX_BLOCKED 16u
 
@@ -50,6 +51,9 @@ NVN_SCHED_INLINE int nvn_sched_advance(nvn_sched_run *r, const nvn_sched_ops *op
                     *blocked = true;
                     return RL_OK;
                 }
+                /* The guest can publish this word while a replay is already running. Observe prior CPU stores
+                 * after the acquire, without relying on the signaler to have posted another pump yet. */
+                nvn_watch_guest_sync();
             } else if (ops->defer && ops->defer(r->user, w, (uint32_t)e->x[5], (uint32_t)e->x[2] == NVN_EVENT_SIGNAL_ADD)) {
                 if (ops->note)
                     ops->note(r->user, e, r->pos, (uint32_t)e->x[5], true);

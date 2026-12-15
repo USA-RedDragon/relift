@@ -9,6 +9,7 @@
 #include "nvn_attr.h"
 #include "nvn_capture.h"
 #include "nvn_priv.h"
+#include "nvn_watch.h"
 #include "place.h"
 
 #include "hos.h"
@@ -290,6 +291,8 @@ static bool post_item(const char *entry, nvn_async_fn run, void *arg, const nvn_
     item *it = calloc(1, sizeof *it);
     if (!it)
         return false;
+    /* the guest's writes before the call handed on may be read by its replay: a watch collects marks once after it */
+    nvn_watch_guest_sync();
     it->entry = entry;
     it->cls = set ? CLS_SUBMIT : item_cls(entry);
     it->set = set;

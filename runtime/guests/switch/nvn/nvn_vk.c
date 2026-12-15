@@ -14652,6 +14652,8 @@ void nvn_vk_pump(rl_ctx *c, uint8_t *mem)
 {
     if (!__atomic_load_n(&sched.pending, __ATOMIC_ACQUIRE))
         return;
+    /* the guest's writes before this call may be read by the replay it moves */
+    nvn_watch_guest_sync();
     if (lp_take("nvn_vk_pump")) {
         /* The thread waiting for the fence is pumping: it pumps again for what this one would have moved. */
         lp.repump = true;

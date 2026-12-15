@@ -59,6 +59,14 @@ void nvn_watch_import(uint64_t addr, uint64_t size, bool on);
 void nvn_watch_wrote(uint64_t addr, uint64_t size, bool before);
 /** @brief Imported host pages (nvn_watch_import), and watched ones found written from marks by the guest and by the layer. */
 void nvn_watch_import_counts(uint64_t out[3]);
+/**
+ * @brief A point after which the replay may observe guest CPU writes made before it: a call the replay is handed
+ * (nvn_async post or an inline pump) or a wait in the command stream. A watch's collection of imported pages' marks
+ * (nvn_watch_stamp, nvn_watch_log_read) runs only once after each, not at every draw.
+ */
+void nvn_watch_guest_sync(void);
+/** @brief Collections of every imported page's marks made for watches so far (tests). */
+uint64_t nvn_watch_sync_harvests(void);
 /** @brief Imported pages found in shared memory or within reach of a guest stack, where marks may miss writes (each logged as an error). */
 uint64_t nvn_watch_import_unsafe(void);
 /** @brief A number that changes whenever a watched page is written or the guest map changes. */
