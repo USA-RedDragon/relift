@@ -299,6 +299,9 @@ static uint32_t dump_bpp(int32_t format)
     case RLVK_FORMAT_R16_SFLOAT:
         return 2;
     case RLVK_FORMAT_R8G8B8A8_UNORM:
+    case RLVK_FORMAT_R8G8B8A8_SRGB:
+    case RLVK_FORMAT_B8G8R8A8_UNORM:
+    case RLVK_FORMAT_B8G8R8A8_SRGB:
     case RLVK_FORMAT_R16G16_SFLOAT:
     case RLVK_FORMAT_R32_SFLOAT:
     case RLVK_FORMAT_R32_UINT:

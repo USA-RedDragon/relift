@@ -1898,6 +1898,104 @@ TEST(framegen_with_fidelityfx_moves_a_square_halfway_from_the_games_motion)
     rl_fg_reset();
 }
 
+/**
+ * @brief The HUD test's frames through rl_fg_capture and rl_fg_make with FidelityFX: a background panning SHIFT px a
+ * frame with motion vectors for all of it, the upscaler's output without the HUD, the presented frames with a white bar
+ * over the top rows. *hud_wrong counts bar pixels of the made frame that are not the bar, *bg_wrong background pixels
+ * off the half-way pan.
+ */
+static bool fg_hud_run(int *hud_wrong, int *bg_wrong)
+{
+    enum { W = 128, H = 64, SHIFT = 6, FRAMES_RUN = 6, BAR = 8 };
+    static uint32_t bgpx[W * H], px[2][W * H], got[W * H];
+    static float mv[W * H * 2], depth[W * H];
+    img fr[2] = { image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4), image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4) };
+    img up = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    img m = image(W, H, VK_FORMAT_R32G32_SFLOAT, 8), d = image(W, H, VK_FORMAT_R32_SFLOAT, 4);
+    rl_post_device dev = device();
+    uint64_t out[RL_FG_MADE_MAX] = { 0 };
+    bool ok = true;
+    int shift = 0;
+    for (int k = 0; k < FRAMES_RUN && ok; k++) {
+        shift = k * SHIFT;
+        img *cur = &fr[k & 1], *prev = &fr[(k + 1) & 1];
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++) {
+                bgpx[y * W + x] = flow_pattern(x - shift, y);
+                px[k & 1][y * W + x] = y < BAR ? 0xffffffffu : bgpx[y * W + x];
+                mv[(y * W + x) * 2] = k ? -(float)SHIFT : 0.0f;
+                depth[y * W + x] = 0.5f;
+            }
+        fill(&up, bgpx);
+        fill(cur, px[k & 1]);
+        fill(&m, mv);
+        fill(&d, depth);
+        rl_upscale_inputs in = {
+            .color = { .handle = (uint64_t)(uintptr_t)up.view, .width = W, .height = H },
+            .depth = { .handle = (uint64_t)(uintptr_t)d.view, .width = W, .height = H },
+            .depth_inverted = true,
+            .motion = { .handle = (uint64_t)(uintptr_t)m.view, .width = W, .height = H },
+            .motion_scale = { 1.0f, 1.0f },
+            .reset = k == 0,
+            .in = { 0, 0, W, H },
+            .out_rect = { 0, 0, W, H },
+            .out = view_of(&up),
+        };
+        begin();
+        barrier_all();
+        rl_fg_capture(&dev, (uint64_t)(uintptr_t)T.cb, &in);
+        barrier_all();
+        submit();
+        uint64_t field = rl_fg_latest();
+        to_transfer_src(cur->image);
+        if (k == 0)
+            continue;
+        rl_fg_frame fp = { (uint64_t)(uintptr_t)prev->image, VK_FORMAT_R8G8B8A8_UNORM, W, H };
+        rl_fg_frame fc = { (uint64_t)(uintptr_t)cur->image, VK_FORMAT_R8G8B8A8_UNORM, W, H };
+        begin();
+        ok = rl_fg_make(&dev, (uint64_t)(uintptr_t)T.cb, field, &fp, &fc, 1, NULL, out);
+        submit();
+    }
+    *hud_wrong = *bg_wrong = 0;
+    if (ok) {
+        read_src((VkImage)(uintptr_t)out[0], W, H, got);
+        for (int y = 0; y < H; y++)
+            for (int x = SHIFT; x < W - SHIFT; x++) {
+                if (y < BAR)
+                    *hud_wrong += got[y * W + x] != 0xffffffffu;
+                else if (y > BAR + 4)
+                    *bg_wrong += abs((int)(flow_pattern(x - shift + SHIFT / 2, y) & 0xff) - (int)(got[y * W + x] & 0xff)) > 40;
+            }
+    }
+    image_free(&fr[0]);
+    image_free(&fr[1]);
+    image_free(&up);
+    image_free(&m);
+    image_free(&d);
+    rl_fg_reset();
+    return ok;
+}
+
+TEST(framegen_with_fidelityfx_keeps_a_hud_drawn_after_the_upscaler_still)
+{
+    if (!start())
+        return;
+    fg_fresh("2x");
+    int hud = 0, bg = 0, hud_without = 0, bg_without = 0;
+    bool ok_without = fg_hud_run(&hud_without, &bg_without);
+    setenv("RELIFT_FG_HUDLESS", "upscaler", 1);
+    bool ok = fg_hud_run(&hud, &bg);
+    unsetenv("RELIFT_FG_HUDLESS");
+    printf("    framegen with FidelityFX, a still HUD bar over a pan whose motion vectors cover it: bar pixels moved %d "
+           "with the upscaler's output as the frame without UI (%d without it), background pixels off the half-way "
+           "pan %d (%d)\n",
+           hud, hud_without, bg, bg_without);
+    CHECK(ok && ok_without);
+    CHECK_EQ(hud, 0);
+    CHECK(hud_without > 0);
+    CHECK(bg * 20 < 128 * 50);
+}
+
 TEST(framegen_with_fidelityfx_makes_at_most_one_frame_per_game_frame)
 {
     CHECK_EQ(rl_fg_most(), 2u);

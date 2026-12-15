@@ -243,6 +243,10 @@ typedef struct field {
     uint64_t number;
     float rect[4];
     bool reset, fresh;
+    /** @brief The upscaler's output when it was captured (RELIFT_FG_HUDLESS=upscaler): the frame before its UI. */
+    rl_ffx_image hudless;
+    uint32_t hl_w, hl_h;
+    bool has_hudless;
 } field;
 
 /** @brief A uniform buffer and descriptor pool used by one side. */
@@ -290,6 +294,8 @@ static struct {
     bool fi_failed;
     rl_ffx_image fi_out, zero;
     uint32_t fi_out_w, fi_out_h, zero_w, zero_h;
+    /** @brief The current and previous HUD-less frames in the presented frames' format, as FidelityFX compares them. */
+    made_image hl[2];
     /** @brief The game frame the last FidelityFX make ended on, and whether it was made from optical flow alone. */
     uint64_t fi_last_cur;
     bool fi_last_flow;
@@ -465,6 +471,52 @@ static void dig(bool all)
 
 /* ------------------------------------------------------------------------------------------------ capture */
 
+/**
+ * @brief Whether the upscaler's output is kept as the frame without its UI (RELIFT_FG_HUDLESS=upscaler): right for a
+ * game that draws only its UI after the upscaler, wrong for one that also runs post effects there (FidelityFX then
+ * takes every changed pixel for UI and shows the new frame).
+ */
+static bool hudless_wanted(void)
+{
+    const char *e = getenv("RELIFT_FG_HUDLESS");
+    return e && !strcmp(e, "upscaler");
+}
+
+/** @brief Copies in's output rectangle (the upscaler's output, general layout) into f's HUD-less image (RGBA16F). */
+static void keep_hudless(uint64_t cmd, field *f, const rl_upscale_inputs *in)
+{
+    f->has_hudless = false;
+    uint32_t w = in->out_rect.width, h = in->out_rect.height;
+    if (!in->out.image || !w || !h)
+        return;
+    if (!f->hudless.image || f->hl_w != w || f->hl_h != h) {
+        if (f->hudless.image)
+            bury(&f->hudless);
+        f->hl_w = f->hl_h = 0;
+        if (!rl_ffx_image_new(&G.vk, RLVK_FORMAT_R16G16B16A16_SFLOAT, w, h, 1, &f->hudless)) {
+            rl_ffx_image_free(&G.vk, &f->hudless);
+            return;
+        }
+        f->hl_w = w;
+        f->hl_h = h;
+        to_layout(cmd, f->hudless.image, RLVK_IMAGE_LAYOUT_UNDEFINED, RLVK_IMAGE_LAYOUT_GENERAL, 0, RW);
+    }
+    rl_ffx_barrier(&G.vk, cmd, RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | RLVK_PIPELINE_STAGE_TRANSFER_BIT,
+                   RW | RLVK_ACCESS_TRANSFER_WRITE_BIT, RLVK_PIPELINE_STAGE_TRANSFER_BIT,
+                   RLVK_ACCESS_TRANSFER_READ_BIT | RLVK_ACCESS_TRANSFER_WRITE_BIT);
+    rlvk_image_blit b = { .srcSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, in->out.level, in->out.layer, 1 },
+                          .srcOffsets = { { (int32_t)in->out_rect.x, (int32_t)in->out_rect.y, 0 },
+                                          { (int32_t)(in->out_rect.x + w), (int32_t)(in->out_rect.y + h), 1 } },
+                          .dstSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+                          .dstOffsets = { { 0, 0, 0 }, { (int32_t)w, (int32_t)h, 1 } } };
+    G.vk.vkCmdBlitImage(cmd, in->out.image, RLVK_IMAGE_LAYOUT_GENERAL, f->hudless.image, RLVK_IMAGE_LAYOUT_GENERAL, 1,
+                        &b, RLVK_FILTER_NEAREST);
+    rl_ffx_barrier(&G.vk, cmd, RLVK_PIPELINE_STAGE_TRANSFER_BIT, RLVK_ACCESS_TRANSFER_WRITE_BIT,
+                   RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | RLVK_PIPELINE_STAGE_TRANSFER_BIT,
+                   RW | RLVK_ACCESS_TRANSFER_READ_BIT);
+    f->has_hudless = true;
+}
+
 /** @brief This guest frame's capture side (lock held, started): the one of CAP_FRAMES frames ago, reset. */
 static side *cap_side(void)
 {
@@ -546,6 +598,10 @@ void rl_fg_capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_input
     rl_ffx_barrier(&G.vk, cmd, RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, RW,
                    RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | RLVK_PIPELINE_STAGE_TRANSFER_BIT,
                    RW | RLVK_ACCESS_TRANSFER_READ_BIT);
+    if (hudless_wanted() && !in->camera_motion)
+        keep_hudless(cmd, f, in);
+    else
+        f->has_hudless = false;
     f->w = rw;
     f->h = rh;
     f->reset = in->reset;
@@ -682,6 +738,58 @@ static bool fit_image(rl_ffx_image *im, uint32_t *iw, uint32_t *ih, uint32_t w, 
     return true;
 }
 
+/**
+ * @brief Makes *m a sampled image of format, w by h, with a view of it (a transfer destination); keeps it when it fits.
+ */
+static bool plain_fit(made_image *m, uint32_t w, uint32_t h, int32_t format)
+{
+    if (m->image && m->w == w && m->h == h && m->format == format)
+        return true;
+    if (m->view)
+        G.vk.vkDestroyImageView(G.vk.device, m->view, NULL);
+    if (m->image)
+        G.vk.vkDestroyImage(G.vk.device, m->image, NULL);
+    if (m->memory)
+        G.vk.vkFreeMemory(G.vk.device, m->memory, NULL);
+    memset(m, 0, sizeof *m);
+    rlvk_image_create_info ci = {
+        .sType = RLVK_ST_IMAGE_CREATE_INFO,
+        .imageType = RLVK_IMAGE_TYPE_2D,
+        .format = format,
+        .extent = { w, h, 1 },
+        .mipLevels = 1,
+        .arrayLayers = 1,
+        .samples = RLVK_SAMPLE_COUNT_1_BIT,
+        .tiling = RLVK_IMAGE_TILING_OPTIMAL,
+        .usage = RLVK_IMAGE_USAGE_SAMPLED_BIT | RLVK_IMAGE_USAGE_TRANSFER_DST_BIT,
+        .initialLayout = RLVK_IMAGE_LAYOUT_UNDEFINED,
+    };
+    if (G.vk.vkCreateImage(G.vk.device, &ci, NULL, &m->image) != RLVK_SUCCESS)
+        return false;
+    rlvk_memory_requirements req;
+    G.vk.vkGetImageMemoryRequirements(G.vk.device, m->image, &req);
+    if (!rl_ffx_bind_memory(&G.vk, &req, &m->memory) ||
+        G.vk.vkBindImageMemory(G.vk.device, m->image, m->memory, 0) != RLVK_SUCCESS ||
+        !(m->view = rl_ffx_view(&G.vk, m->image, format, 0, 1)))
+        return false;
+    m->w = w;
+    m->h = h;
+    m->format = format;
+    return true;
+}
+
+/** @brief Blits src (general layout, w by h) into dst (its own format, left in the general layout). */
+static void blit_into(uint64_t cmd, rlvk_handle src, const made_image *dst)
+{
+    to_layout(cmd, dst->image, RLVK_IMAGE_LAYOUT_UNDEFINED, RLVK_IMAGE_LAYOUT_GENERAL, 0, RLVK_ACCESS_TRANSFER_WRITE_BIT);
+    rlvk_image_blit b = { .srcSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+                          .srcOffsets = { { 0, 0, 0 }, { (int32_t)dst->w, (int32_t)dst->h, 1 } },
+                          .dstSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+                          .dstOffsets = { { 0, 0, 0 }, { (int32_t)dst->w, (int32_t)dst->h, 1 } } };
+    G.vk.vkCmdBlitImage(cmd, src, RLVK_IMAGE_LAYOUT_GENERAL, dst->image, RLVK_IMAGE_LAYOUT_GENERAL, 1, &b,
+                        RLVK_FILTER_NEAREST);
+}
+
 /** @brief A view of the field image whose red is the field's nearness (its blue), as FidelityFX reads depth. */
 static rlvk_handle nearness_view(rlvk_handle image)
 {
@@ -753,12 +861,17 @@ static bool ffx_make(uint64_t cmd, const field *f, bool flow, const rl_fg_frame 
         .motion_scale = { (float)rw, (float)rh },
         .depth_inverted = true,
     };
+    /* The frames without their UI, where the upscaler's output was kept for this field and the one before. */
+    const field *pf = flow ? NULL : &G.ring[(f->number - 1) % RING];
+    bool hudless = !flow && f->has_hudless && pf->number + 1 == f->number && pf->has_hudless &&
+                   f->hl_w == cur->width && f->hl_h == cur->height && pf->hl_w == cur->width && pf->hl_h == cur->height;
     bool continuous = G.fi_last_cur == prev->image && G.fi_last_flow == flow;
     rl_ffxfi_frame_in fin = {
         .color = { .handle = G.views[1], .width = cur->width, .height = cur->height, .image = cur->image,
                    .format = cur->format },
         .previous = { .handle = G.views[0], .width = prev->width, .height = prev->height },
-        .out = { .handle = G.fi_out.view, .width = cur->width, .height = cur->height },
+        .out = { .handle = G.fi_out.view, .width = cur->width, .height = cur->height, .image = G.fi_out.image,
+                 .format = RLVK_FORMAT_R16G16B16A16_SFLOAT },
         .rect_x = flow ? 0 : (uint32_t)lroundf(f->rect[0] * (float)cur->width),
         .rect_y = flow ? 0 : (uint32_t)lroundf(f->rect[1] * (float)cur->height),
         .rect_w = flow ? 0 : (uint32_t)lroundf(f->rect[2] * (float)cur->width),
@@ -769,13 +882,28 @@ static bool ffx_make(uint64_t cmd, const field *f, bool flow, const rl_fg_frame 
         .frame_ms = 1000.0f / 60.0f,
         .reset = !continuous,
     };
+    /* FidelityFX keeps the present frame wherever it differs at all from the HUD-less one, and judges each channel
+     * alone (a channel at 0 in both counts as fully changed): both must be in one format, as its API asks. */
+    if (hudless && plain_fit(&G.hl[0], cur->width, cur->height, cur->format) &&
+        plain_fit(&G.hl[1], cur->width, cur->height, cur->format)) {
+        blit_into(cmd, f->hudless.image, &G.hl[0]);
+        blit_into(cmd, pf->hudless.image, &G.hl[1]);
+        rl_ffx_barrier(&G.vk, cmd, RLVK_PIPELINE_STAGE_TRANSFER_BIT, RLVK_ACCESS_TRANSFER_WRITE_BIT,
+                       RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | RLVK_PIPELINE_STAGE_TRANSFER_BIT,
+                       RLVK_ACCESS_SHADER_READ_BIT | RLVK_ACCESS_TRANSFER_READ_BIT);
+        fin.hudless = (rl_upscale_image){ .handle = G.hl[0].view, .width = cur->width, .height = cur->height,
+                                          .image = G.hl[0].image, .format = cur->format };
+        fin.previous = (rl_upscale_image){ .handle = G.hl[1].view, .width = cur->width, .height = cur->height };
+    }
+    hudless = fin.hudless.handle != 0;
     /* FidelityFX keeps the frame before as history (its optical flow's luminance among it) and makes nothing on a
      * reset dispatch: when the chain is broken, a reset dispatch on prev first gives it that history. */
     bool ok = true;
     if (!continuous) {
         rl_ffxfi_frame_in prime = fin;
         prime.color = (rl_upscale_image){ .handle = G.views[0], .width = prev->width, .height = prev->height };
-        prime.previous = prime.color;
+        prime.hudless = hudless ? fin.previous : (rl_upscale_image){ 0 };
+        prime.previous = hudless ? fin.previous : prime.color;
         prime.reset = true;
         ok = rl_ffxfi_prepare(G.fi, cmd, &pin) && rl_ffxfi_dispatch(G.fi, cmd, &prime);
         fin.reset = false;
@@ -987,7 +1115,7 @@ void rl_fg_reset(void)
     if (G.started) {
         drop_views();
         for (uint32_t i = 0; i < RING; i++)
-            rl_ffx_image_free(&G.vk, &G.ring[i].im);
+            rl_ffx_image_free(&G.vk, &G.ring[i].im), rl_ffx_image_free(&G.vk, &G.ring[i].hudless);
         dig(true);
         rl_ffx_image_free(&G.vk, &G.key);
         rl_ffx_image_free(&G.vk, &G.mid);
@@ -1013,6 +1141,14 @@ void rl_fg_reset(void)
         rl_ffxfi_free(G.fi);
         rl_ffx_image_free(&G.vk, &G.fi_out);
         rl_ffx_image_free(&G.vk, &G.zero);
+        for (uint32_t i = 0; i < 2; i++) {
+            if (G.hl[i].view)
+                G.vk.vkDestroyImageView(G.vk.device, G.hl[i].view, NULL);
+            if (G.hl[i].image)
+                G.vk.vkDestroyImage(G.vk.device, G.hl[i].image, NULL);
+            if (G.hl[i].memory)
+                G.vk.vkFreeMemory(G.vk.device, G.hl[i].memory, NULL);
+        }
         if (G.sampler)
             G.vk.vkDestroySampler(G.vk.device, G.sampler, NULL);
     }
