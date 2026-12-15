@@ -191,6 +191,19 @@ PUBLIC uint64_t VK_PROC(INSTANCE *handle, const char *name)
     return pc;
 }
 
+PUBLIC int VK_RETIRE(INSTANCE *handle, uint64_t fence)
+{
+    embed_host host = save_host();
+    embed_owner *a = NULL;
+    int rc = acquire(handle, &a, CALL);
+    if (!rc) {
+        rc = vk_retire(&a->image, fence);
+        leave(a);
+    }
+    restore_host(&host);
+    return rc;
+}
+
 PUBLIC int VK_BIND(INSTANCE *handle, uint32_t type, uint64_t object)
 {
     embed_host host = save_host();

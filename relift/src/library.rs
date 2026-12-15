@@ -429,6 +429,7 @@ fn build(
     if win && (api.vulkan || plan.provided.iter().any(|k| k.starts_with("vulkan!"))) {
         public.push(format!("{ns}_vk_bind"));
         public.push(format!("{ns}_vk_proc"));
+        public.push(format!("{ns}_vk_retire"));
     }
     if x64 {
         public.extend(["alloc", "ptr", "free", "gate"].map(|s| format!("{ns}_guest_{s}")));
@@ -564,6 +565,8 @@ fn build(
     put(dir.join(format!("{ns}.h")), header)?;
     let report = serde_json::json!({"abi":api,"abi_sha256":hash,"guest":project.guest,"redirects":redirects,"inventory":plan.exports,"pe_images":pe_images,"code_slots":code_slots,"host":std::env::consts::ARCH,
         "products":{"static":want("static"),"shared":want("shared")},"relocations":if win {vec!["DIR64"]} else {vec!["RELATIVE","JUMP_SLOT","GLOB_DAT","TLS_TPREL64"]},"tls":if win {"image-sized static TLS and callbacks"} else {"initial-exec, 64 KiB"},"host_services":plan.provided,"unlifted":unlifted,
+        "callbacks": if vulkan {"one debug report subscription; nested or idle foreign thread, 64 KiB strings"} else {"synchronous imports"},
+        "unload": if vulkan {"close after callback removal, explicit host fence retirement and thread detach"} else {"close after thread detach"},
         "memory":"checked; inout_bytes borrowed, max 65536", "concurrency":"one outer call, 16 synchronous levels, 16 attached threads", "static_link":["-lm","-pthread"]});
     put(dir.join("abi.json"), serde_json::to_vec_pretty(&report)?)?;
     println!("library: {}", dir.display());

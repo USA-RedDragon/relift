@@ -83,7 +83,7 @@ static int acquire_locked(INSTANCE *handle, embed_owner **out, enum operation op
     if (!a)
         rc = ARGUMENT;
 #ifdef EMBED_VULKAN
-    else if (op == DRAIN && a->image.vk->report_token)
+    else if (op == DRAIN && (a->depth || vk_busy(&a->image)))
         rc = BUSY;
 #endif
     else if (op == UNBIND) {

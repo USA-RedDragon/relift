@@ -34,6 +34,7 @@ typedef struct embed_vk {
     uint64_t report_pc, report_user;
     VkInstance report_instance;
     VkDebugReportCallbackEXT report;
+    VkFence fence;
     pthread_mutex_t lock;
 } embed_vk;
 
@@ -578,13 +579,44 @@ static void vk_close(embed_image *im)
     }
 }
 
+/* Under registry, with no active call. */
+static int vk_busy(const embed_image *im)
+{
+    return im->vk->report_token || im->vk->fence;
+}
+
+/* Called with a live activation, never with the registry mutex held. */
+static int vk_retire(embed_image *im, uint64_t fence)
+{
+    embed_vk *vk = im->vk;
+    if (!fence || (uint64_t)vk->fence != fence)
+        return ARGUMENT;
+    vkf_fns *device = vk_find(vk, VKG_KIND_VkDevice, vk->device);
+    PFN_vkGetFenceStatus get = (PFN_vkGetFenceStatus)device->f[VKG_vkGetFenceStatus];
+    VkResult status = get((VkDevice)(uintptr_t)vk->device, vk->fence);
+    if (status == VK_SUCCESS || status == VK_ERROR_DEVICE_LOST)
+        vk->fence = 0;
+    if (status == VK_NOT_READY)
+        return BUSY;
+    return status == VK_SUCCESS ? SUCCESS : GUEST;
+}
+
 /* VkObjectType: instance 1, physical device 2, device 3, queue 4, command
- * buffer 6. One host instance and device; their children follow them. */
+ * buffer 6, fence 7. One host instance and device; children follow them. */
 static int vk_bind(embed_image *im, uint32_t type, uint64_t handle)
 {
     static const uint32_t kinds[] = {0, VKG_KIND_VkInstance, VKG_KIND_VkPhysicalDevice, VKG_KIND_VkDevice,
                                      VKG_KIND_VkQueue, 0, VKG_KIND_VkCommandBuffer};
     embed_vk *vk = im->vk;
+    if (type == VK_OBJECT_TYPE_FENCE && handle) {
+        if (vk->fence)
+            return BUSY;
+        vkf_fns *device = vk_find(vk, VKG_KIND_VkDevice, vk->device);
+        if (!device || !device->f[VKG_vkGetFenceStatus])
+            return IMPORT;
+        vk->fence = (VkFence)handle;
+        return SUCCESS;
+    }
     uint32_t kind = type < COUNT(kinds) ? kinds[type] : 0;
     if (!kind || !handle)
         return ARGUMENT;
