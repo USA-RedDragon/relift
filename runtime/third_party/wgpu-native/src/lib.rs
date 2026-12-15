@@ -3087,7 +3087,10 @@ pub unsafe extern "C" fn wgpuQueueSubmit(
         .collect::<SmallVec<[_; 4]>>();
 
     if let Err(cause) = context.queue_submit(queue_id, &command_buffers) {
-        handle_error_fatal(cause.1, "wgpuQueueSubmit");
+        // Browser guests submit failed allocations under nested error scopes.
+        // Route submit errors through the same sink as queue writes.
+        let queue = queue.as_ref().expect("invalid queue");
+        handle_error(&queue.error_sink, cause.1, None, "wgpuQueueSubmit");
     }
 }
 
