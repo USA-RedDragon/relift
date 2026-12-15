@@ -30,6 +30,9 @@ static struct {
     rl_warmup_host host;
     int phase, mode;
     uint32_t total, done, failed;
+    /** @brief Cumulative completions at one-second boundaries, including the current second. */
+    uint32_t samples[31];
+    uint64_t second;
     uint64_t t0, tend, show_at, idle_since, corner_since, last_wake, last_draw, drawn_sig, drawn_lay;
     bool dark, keyboard, dismissed, answered, wants_base, started, game_up, open, auto_end, shown;
     int answer;
@@ -64,6 +67,41 @@ bool rl_wu_eta(uint32_t done, uint32_t total, uint64_t elapsed_ns, uint32_t *sec
         s = 0xffffffffull;
     *seconds = (uint32_t)s;
     return true;
+}
+
+/** @brief Advance the recent history before changing the counter. Quiet seconds count too. Lock held. */
+static void sample_rate(uint64_t now)
+{
+    uint64_t second = now > g.t0 ? (now - g.t0) / 1000000000ull : 0;
+    if (second > g.second + 31)
+        g.second = second - 31;
+    while (g.second < second) {
+        g.samples[g.second % 31] = g.done;
+        g.second++;
+    }
+}
+
+/** @brief Use the last thirty seconds only when all three ten-second windows agree within 50%.
+ * Sparse early completions and bursts tell us little about the work left; keep showing elapsed time. */
+static void recent_eta(uint64_t now, uint32_t *seconds)
+{
+    sample_rate(now);
+    if (g.second < 30)
+        return;
+    uint32_t last = g.done, lo = UINT32_MAX, hi = 0;
+    for (unsigned age = 10; age <= 30; age += 10) {
+        uint32_t earlier = g.samples[(g.second - age) % 31];
+        if (earlier > last)
+            return;
+        uint32_t count = last - earlier;
+        if (count < lo)
+            lo = count;
+        if (count > hi)
+            hi = count;
+        last = earlier;
+    }
+    if (lo >= RL_WU_RATE_SHADERS && hi <= lo + lo / 2)
+        rl_wu_eta(g.done - last, g.total - last, 30000000000ull, seconds);
 }
 
 void rl_wu_eta_text(uint32_t seconds, char *out, size_t n)
@@ -202,6 +240,7 @@ void rl_warmup_begin(uint32_t total, int mode)
     g.total = total;
     g.done = g.failed = 0;
     g.t0 = now_ns();
+    g.second = 0;
     g.tend = 0;
     g.corner_since = 0;
     g.dismissed = g.answered = false;
@@ -231,6 +270,7 @@ void rl_warmup_progress(uint32_t done, uint32_t failed)
 {
     pthread_mutex_lock(&g.lock);
     if (g.phase == RL_WARMUP_COMPILING) {
+        sample_rate(now_ns());
         g.done = done > g.total ? g.total : done;
         g.failed = failed > g.done ? g.done : failed;
         wake(false);
@@ -249,6 +289,7 @@ void rl_warmup_queue(uint32_t n)
         g.mode = RL_WARMUP_BACKGROUND;
         g.total = g.done = g.failed = 0;
         g.t0 = now;
+        g.second = 0;
         g.show_at = now + SHOW_AFTER_NS;
         g.tend = g.corner_since = g.idle_since = 0;
         g.dismissed = g.answered = g.shown = false;
@@ -278,6 +319,7 @@ void rl_warmup_done(uint32_t n, uint32_t failed)
 {
     pthread_mutex_lock(&g.lock);
     if (g.phase == RL_WARMUP_COMPILING || g.phase == RL_WARMUP_SAVING) {
+        sample_rate(now_ns());
         g.done = g.done + n > g.total ? g.total : g.done + n;
         g.failed = g.failed + failed > g.done ? g.done : g.failed + failed;
         if (g.done >= g.total)
@@ -461,7 +503,7 @@ static void scene_of(rl_wu_scene *s, uint64_t now)
     uint64_t end = g.phase == RL_WARMUP_FINISHED ? g.tend : now;
     s->elapsed_ns = end > g.t0 ? end - g.t0 : 0;
     if (s->state == RL_WU_COMPILING && !g.open)
-        rl_wu_eta(g.done, g.total, s->elapsed_ns, &s->eta_s);
+        recent_eta(end, &s->eta_s);
     s->dark = g.dark;
     s->open = g.open;
     s->fill = !g.started;

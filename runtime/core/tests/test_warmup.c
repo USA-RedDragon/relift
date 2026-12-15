@@ -227,9 +227,38 @@ TEST(the_compile_count_shows_at_once_and_the_estimate_only_when_ready)
     rl_warmup_done(19, 0);
     rl_wu_test_scene(&s);
     CHECK_EQ(s.done, 20u);
-    CHECK(s.eta_s > 0);
+    CHECK_EQ(s.eta_s, 0u);
+    for (int i = 0; i < 40; i++) {
+        g_now += SEC;
+        rl_warmup_done(10, 0);
+    }
+    rl_wu_test_scene(&s);
+    CHECK_EQ(s.eta_s, 538u);
     CHECK(rl_wu_right_words(&s, words, sizeof words));
     CHECK(strstr(words, "left") != NULL);
+    rl_warmup_reset();
+}
+
+TEST(the_estimate_waits_for_a_steady_recent_rate_and_expires_when_stalled)
+{
+    fresh();
+    rl_warmup_begin(6129, RL_WARMUP_BLOCKING);
+    rl_wu_scene s;
+    for (int i = 0; i < 22; i++) {
+        g_now += 2 * SEC;
+        rl_warmup_done(1, 0);
+    }
+    rl_wu_test_scene(&s);
+    CHECK_EQ(s.eta_s, 0u);
+    for (int i = 0; i < 40; i++) {
+        g_now += SEC;
+        rl_warmup_done(i < 30 ? 10 : 100, 0);
+    }
+    rl_wu_test_scene(&s);
+    CHECK_EQ(s.eta_s, 0u);
+    g_now += 40 * SEC;
+    rl_wu_test_scene(&s);
+    CHECK_EQ(s.eta_s, 0u);
     rl_warmup_reset();
 }
 

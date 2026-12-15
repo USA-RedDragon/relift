@@ -1161,6 +1161,12 @@ static int compiling_body(void *arg)
         uint32_t w, h;
         uint8_t *first = rl_present_snapshot(p, 2000, &w, &h);
         EXPECT(first && w == 640 && h == 360);
+        /* A long driver compile completes nothing. Presentation must keep its own cadence. */
+        rl_present_stats before, after;
+        rl_present_stats_get(p, &before);
+        rl_sleep_ns(300000000);
+        rl_present_stats_get(p, &after);
+        EXPECT(after.presented >= before.presented + 9);
         for (int i = 0; i < 7000; i++)
             rl_warmup_done(1, 0);
         /* The filled portion of the progress bar grows. Ignore the clock and other changing text. */

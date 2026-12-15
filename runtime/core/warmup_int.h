@@ -14,7 +14,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/** @brief The seconds of compiling and the shaders done before the screen trusts the average rate. */
+/** @brief Minimum sample size for a rate; the screen also checks the recent windows for stability. */
 #define RL_WU_RATE_SECONDS 5u
 #define RL_WU_RATE_SHADERS 20u
 /** @brief How long the corner card keeps its "Starting now" note after it first shows (ns). */
@@ -67,7 +67,7 @@ typedef struct rl_wu_hits {
 } rl_wu_hits;
 
 /**
- * @brief The seconds left from the average rate so far, when the screen trusts it: at least RL_WU_RATE_SECONDS of
+ * @brief The seconds left from a measured window, if it contains at least RL_WU_RATE_SECONDS of
  * compiling and RL_WU_RATE_SHADERS shaders done (or half of a smaller total), and some left. Rounded up.
  */
 bool rl_wu_eta(uint32_t done, uint32_t total, uint64_t elapsed_ns, uint32_t *seconds);
