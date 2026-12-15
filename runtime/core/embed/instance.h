@@ -66,7 +66,11 @@ static int map_image(embed_image *im, const embed_segment *regions, size_t count
     im->regions = regions;
     im->count = count;
     im->end = (regions[count - 1].hi + SPACE - 1) & ~(uint64_t)(SPACE - 1);
-    im->slots = im->end >> shift;
+    uint64_t code_end = SPACE;
+    for (size_t i = 0; i < count; ++i)
+        if (regions[i].executable && regions[i].hi > code_end)
+            code_end = regions[i].hi;
+    im->slots = (code_end + ((1u << shift) - 1)) >> shift;
     im->table = calloc(im->slots, sizeof(rl_fn));
     im->mem = calloc(1, im->end + extra);
     if (!im->table || !im->mem)
