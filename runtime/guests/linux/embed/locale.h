@@ -123,7 +123,9 @@ static void sysv_mb_cur_max(rl_ctx *c, uint8_t *mem) { c->r[0] = 1; }
 
 static void sysv_transcode(rl_ctx *c, uint8_t *mem, int narrow, int restart)
 {
-    uint64_t dst = c->r[7], ref = c->r[6], n = dst ? c->r[2] : UINT64_MAX;
+    uint64_t dst = c->r[7], ref = c->r[6], n = dst ? c->r[restart == 2 ? 1 : 2] : UINT64_MAX;
+    if (restart == 2 && c->r[2] < n)
+        n = c->r[2];
     if (restart && !embed_access(c, ref, 8, dst != 0, 1))
         return;
     uint64_t src = restart ? rl_ld64(mem, ref) : ref;
@@ -156,6 +158,8 @@ static void sysv_transcode(rl_ctx *c, uint8_t *mem, int narrow, int restart)
     c->r[0] = i;
 }
 
+static void sysv_wcsnrtombs(rl_ctx *c, uint8_t *mem) { sysv_transcode(c, mem, 1, 2); }
+static void sysv_mbsnrtowcs(rl_ctx *c, uint8_t *mem) { sysv_transcode(c, mem, 0, 2); }
 static void sysv_wcsrtombs(rl_ctx *c, uint8_t *mem) { sysv_transcode(c, mem, 1, 1); }
 static void sysv_mbsrtowcs(rl_ctx *c, uint8_t *mem) { sysv_transcode(c, mem, 0, 1); }
 static void sysv_mbstowcs(rl_ctx *c, uint8_t *mem) { sysv_transcode(c, mem, 0, 0); }
