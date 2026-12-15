@@ -95,3 +95,106 @@ TEST(gc_zelda_afc_history_fractional_phase_and_cache)
     CHECK_EQ(sample(p, 0x39), 45);
     rl_gc_destroy(m);
 }
+TEST(gc_zelda_pcm8_loop_and_pcm16_end)
+{
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    uint8_t *p = source(m, 8);
+    m->aram[0] = 0xf0;
+    m->aram[1] = 0x20;
+    m->aram[2] = 0x30;
+    word(p, 0x81, 1);
+    word(p, 0x89, 1);
+    word(p, 0x8b, 3);
+    start(m, 2);
+    rl_gc_dsp_mail(m, 0);
+    CHECK_EQ(sample(m->mem1 + 0x6000, 4), -512);
+    CHECK_EQ(sample(m->mem1 + 0x6000, 5), 1024);
+    CHECK_EQ(sample(m->mem1 + 0x6000, 6), 1536);
+    CHECK_EQ(sample(m->mem1 + 0x6000, 7), 1024);
+    CHECK_EQ(sample(p, 0x39), 2);
+    word(p, 4, 1);
+    word(p, 0x35, 0);
+    word(p, 0x80, 16);
+    word(p, 0x81, 0);
+    rl_gc_dsp_mail(m, 0);
+    CHECK_EQ(sample(m->mem1 + 0x6000, 84), -508);
+    CHECK_EQ(sample(m->mem1 + 0x6000, 85), 1536);
+    CHECK_EQ(sample(m->mem1 + 0x6000, 87), 0);
+    CHECK_EQ(sample(p, 1), 1);
+    rl_gc_destroy(m);
+}
+TEST(gc_zelda_square_and_release_ramp)
+{
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    uint8_t *p = source(m, 0);
+    word(p, 0x85, 1);
+    start(m, 1);
+    rl_gc_dsp_mail(m, 0);
+    CHECK_EQ(sample(m->mem1 + 0x6000, 0), 4096);
+    CHECK(sample(m->mem1 + 0x6000, 16) < 0);
+    CHECK_EQ(sample(p, 9), 0x2000);
+    CHECK_EQ(sample(p, 10), 0x2000);
+    rl_gc_destroy(m);
+}
+TEST(gc_zelda_filter_history)
+{
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    uint8_t *p = source(m, 0);
+    word(p, 6, 1);
+    word(p, 0x33, 8192);
+    word(p, 0xa8, 64);
+    word(p, 0x84, 32);
+    word(p, 0xa4, 16384);
+    start(m, 1);
+    rl_gc_dsp_mail(m, 0);
+    CHECK_EQ(sample(p, 0x68), 4096);
+    CHECK_EQ(sample(p, 0x69), 8192);
+    CHECK_EQ(sample(p, 0x54), 4096);
+    CHECK_EQ(sample(p, 0x56), 2048);
+    CHECK_EQ(sample(m->mem1 + 0x6000, 0), 0);
+    CHECK_EQ(sample(m->mem1 + 0x6000, 1), 512);
+    rl_gc_destroy(m);
+}
+TEST(gc_zelda_reverb_ring_wrap_and_eight_sample_history)
+{
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    uint8_t *r = m->mem1 + 0x5000;
+    word(r, 0, 1);
+    word(r, 1, 1);
+    word(r, 3, 0x8000);
+    word(r, 4, 0xd60);
+    word(r, 5, 0x4000);
+    word(r, 8, 0x4000);
+    word(m->mem1 + 0x8000, 0, 8000);
+    word(m->mem1 + 0x8000, 72, 4000);
+    start(m, 2);
+    rl_gc_dsp_mail(m, 0);
+    CHECK_EQ(sample(m->mem1 + 0x7000, 8), 2000);
+    CHECK_EQ(sample(m->mem1 + 0x8000, 8), 4000);
+    rl_gc_dsp_mail(m, 0);
+    CHECK_EQ(sample(m->mem1 + 0x7000, 80), 1000);
+    CHECK_EQ(sample(m->mem1 + 0x7000, 96), 1000);
+    rl_gc_destroy(m);
+}
+TEST(gc_zelda_prefetches_next_return_before_sync)
+{
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    uint8_t *r = m->mem1 + 0x5000;
+    word(r, 0, 2);
+    word(r, 1, 2);
+    word(r, 3, 0x8000);
+    word(r, 4, 0xd60);
+    word(r, 5, 0x4000);
+    word(m->mem1 + 0x8000, 80, 8000);
+    start(m, 2);
+    rl_gc_dsp_mail(m, 0);
+    word(r, 0, 0);
+    rl_gc_dsp_mail(m, 0);
+    CHECK_EQ(sample(m->mem1 + 0x7000, 88), 4000);
+    rl_gc_destroy(m);
+}
