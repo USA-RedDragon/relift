@@ -10,6 +10,25 @@
 
 #define MS 1000000ll
 
+TEST(framegen_history_accounts_for_breaks_not_each_skipped_frame)
+{
+    rl_fg_history h = { 0 };
+    CHECK_EQ(rl_fg_history_begin(&h, 1, true), RL_FG_START);
+    rl_fg_history_end(&h, 2, true);
+    CHECK_EQ(rl_fg_history_begin(&h, 2, true), RL_FG_CONTINUE);
+    rl_fg_history_end(&h, 3, true);
+    rl_fg_history_skip(&h, RL_FG_HITCH);
+    rl_fg_history_skip(&h, RL_FG_HITCH);
+    CHECK_EQ(rl_fg_history_begin(&h, 5, true), RL_FG_HITCH);
+    rl_fg_history_end(&h, 6, true);
+    CHECK_EQ(rl_fg_history_begin(&h, 6, false), RL_FG_SOURCE);
+    rl_fg_history_end(&h, 7, false);
+    CHECK_EQ(rl_fg_history_begin(&h, 9, false), RL_FG_MISSED);
+    CHECK_EQ(h.breaks[RL_FG_HITCH], 1u);
+    CHECK_EQ(h.breaks[RL_FG_SOURCE], 1u);
+    CHECK_EQ(h.breaks[RL_FG_MISSED], 1u);
+}
+
 TEST(framegen_fsr3_paces_pairs_from_interpolation_completions)
 {
     rl_fg_pacer p = { 0 };

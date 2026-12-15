@@ -29,6 +29,27 @@ enum { RL_FG_OFF, RL_FG_AUTO, RL_FG_CHOICES = 3 };
 /** @brief Game frames further apart than this (a load, a hitch) get no made frames. */
 #define RL_FG_HITCH_NS 100000000ll
 
+/** @brief Why the next FidelityFX dispatch has to seed its history from the previous picture. */
+typedef enum rl_fg_break {
+    RL_FG_CONTINUE, RL_FG_START, RL_FG_HITCH, RL_FG_NO_FIELD, RL_FG_SIZE, RL_FG_FAILED, RL_FG_SOURCE,
+    RL_FG_MISSED, RL_FG_BREAKS
+} rl_fg_break;
+
+/** @brief A skip is not a reset: a run of skipped pairs leads to at most one re-seed. */
+typedef struct rl_fg_history {
+    uint64_t last;
+    bool flow;
+    rl_fg_break pending;
+    uint32_t breaks[RL_FG_BREAKS];
+} rl_fg_history;
+
+/** @brief Classify the next pair and count one dispatch, not one per missing picture. */
+rl_fg_break rl_fg_history_begin(rl_fg_history *h, uint64_t previous, bool flow);
+/** @brief Record the last successful dispatch's input. */
+void rl_fg_history_end(rl_fg_history *h, uint64_t current, bool flow);
+/** @brief Keep the first cause of a gap until interpolation resumes. */
+void rl_fg_history_skip(rl_fg_history *h, rl_fg_break why);
+
 /** @brief video.frame_generation_method, independent of the cadence. */
 enum { RL_FG_METHOD_AUTO, RL_FG_METHOD_FSR3, RL_FG_METHOD_DLSSG };
 
@@ -122,7 +143,7 @@ bool rl_fg_make(const rl_post_device *device, uint64_t cmd, uint64_t field, cons
 void rl_fg_note_present(bool made, int64_t due, int64_t queued);
 
 /** @brief Notes a game frame that got no made frames, and why (for the stats line). */
-void rl_fg_note_skip(const char *why);
+void rl_fg_note_skip(rl_fg_break why);
 
 /**
  * @brief Makes frame generation's pipelines on d now, ahead of the first capture: building them there stalled the game
