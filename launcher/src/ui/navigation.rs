@@ -9,7 +9,7 @@ pub(super) enum Role {
     Header,
     Footer,
     Button,
-    Field,
+    Field(bool),
     Key,
     Toggle,
     Slider,
@@ -46,7 +46,7 @@ pub(super) trait Register: Sized {
 }
 impl Register for Response {
     fn nav_field(mut self, label: &str, value: &mut String) -> Self {
-        self.register(Role::Field);
+        self.register(Role::Field(!value.is_empty()));
         super::keyboard::field(&mut self, label, value);
         self
     }
@@ -143,7 +143,7 @@ fn default_stop(list: &[Stop], selected: usize) -> Option<&Stop> {
             list.iter().find(|s| {
                 matches!(
                     s.role,
-                    Role::Button | Role::Toggle | Role::Field | Role::Slider | Role::Option
+                    Role::Button | Role::Toggle | Role::Field(_) | Role::Slider | Role::Option
                 )
             })
         })
@@ -251,7 +251,7 @@ pub(super) fn begin(ctx: &Context, selected: usize) -> Option<Role> {
             )
         })
     });
-    let active = ctx.data_mut(|d| {
+    let (active, pad) = ctx.data_mut(|d| {
         let state = d.get_temp_mut_or_default::<State>(stops());
         if keyboard || pointer {
             state.pad = None;
@@ -262,7 +262,7 @@ pub(super) fn begin(ctx: &Context, selected: usize) -> Option<Role> {
         } else if keys {
             state.active = true;
         }
-        state.active
+        (state.active, state.pad.is_some())
     });
     if !active {
         return None;
@@ -283,10 +283,18 @@ pub(super) fn begin(ctx: &Context, selected: usize) -> Option<Role> {
         .find(|(k, _)| i.key_pressed(*k) && !i.modifiers.any())
         .map(|(_, d)| d)
     });
+    let dir = if start.role == Role::Slider
+        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter))
+    {
+        Some(Vec2::DOWN)
+    } else {
+        dir
+    };
     let mut target = start;
     if let Some(dir) = dir {
         ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
-        if dir.x == 0. || !matches!(start.role, Role::Slider | Role::Field) {
+        let adjusts = start.role == Role::Slider || (!pad && start.role == Role::Field(true));
+        if dir.x == 0. || !adjusts {
             target = list
                 .iter()
                 .filter_map(|s| {
@@ -308,11 +316,8 @@ pub(super) fn begin(ctx: &Context, selected: usize) -> Option<Role> {
     if Some(target.id) != focus && !ctx.input(|i| i.key_pressed(Key::Escape)) {
         ctx.memory_mut(|m| m.request_focus(target.id));
     }
-    if target.role == Role::Field
-        && ctx.data(|d| {
-            d.get_temp::<State>(stops())
-                .is_some_and(|s| s.pad.is_some())
-        })
+    if matches!(target.role, Role::Field(_))
+        && pad
         && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter))
     {
         super::keyboard::open(ctx, target.id);
@@ -322,6 +327,56 @@ pub(super) fn begin(ctx: &Context, selected: usize) -> Option<Role> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn arrows_leave_search_for_view_picker_and_enter_selects_it() {
+        use crate::{Entry, LibrarySource, LibraryView};
+        struct Library;
+        impl LibrarySource for Library {
+            fn entries(&self) -> Vec<Entry> {
+                vec![Entry {
+                    id: "one".into(),
+                    title: "One".into(),
+                    detail: String::new(),
+                }]
+            }
+        }
+        for width in [390., 1280.] {
+            let ctx = Context::default();
+            let mut launcher = crate::Launcher::default();
+            let mut queue = crate::Recorder::default();
+            for key in [
+                None,
+                Some(Key::ArrowUp),
+                Some(Key::ArrowRight),
+                Some(Key::Enter),
+            ] {
+                let events = key
+                    .into_iter()
+                    .map(|key| egui::Event::Key {
+                        key,
+                        physical_key: Some(key),
+                        pressed: true,
+                        repeat: false,
+                        modifiers: Default::default(),
+                    })
+                    .collect();
+                let _ = ctx.run_ui(
+                    egui::RawInput {
+                        events,
+                        screen_rect: Some(Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            Vec2::new(width, 800.),
+                        )),
+                        ..Default::default()
+                    },
+                    |ui| launcher.show(ui, &Library, &mut queue),
+                );
+            }
+            assert_eq!(launcher.view, LibraryView::List);
+            assert!(queue.0.is_empty());
+        }
+    }
+
     #[test]
     fn focus_ring_follows_the_active_control_and_hides_on_pointer_down() {
         let ctx = Context::default();
