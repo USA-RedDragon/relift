@@ -57,7 +57,11 @@ void rl_scenein_set_motion_hook(rl_scenein_motion_hook hook, void *user)
 
 struct rl_scenein {
     rl_ffx_vk vk;
-    rl_ffx_pipeline motion_pipe, decode_pipe, finish_pipe;
+    rl_ffx_pipeline motion_pipe, decode_pipe, finish_pipe, diff_pipe;
+    rl_ffx_image before_ui;
+    uint32_t ui_size[2];
+    rl_upscale_rect crop;
+    rlvk_handle saved_guest;
     rlvk_handle pool, cb, cb_memory;
     rl_ffx_image motion, picture, color, depth;
     uint32_t motion_size[2], picture_size[2], color_size[2], depth_size[2], used;
@@ -87,7 +91,7 @@ rl_scenein *rl_scenein_new(const rl_post_device *d)
                              &s->decode_pipe))
         return failed(s, "the decode pipeline", 0);
     rlvk_descriptor_pool_size ps[3] = {
-        { RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, RECORDS },
+        { RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, RECORDS * 2 },
         { RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE, RECORDS * 2 },
         { RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, RECORDS },
     };
@@ -116,7 +120,8 @@ static bool fit(rl_scenein *s, rl_ffx_image *im, uint32_t size[2], int32_t forma
 {
     if (size[0] >= w && size[1] >= h && im->image)
         return true;
-    if (s->pending)
+    /* Only replacing an image can invalidate a pending command. A late first use (e.g. UI diff) is safe. */
+    if (im->image && s->pending)
         return false;
     rl_ffx_image_free(&s->vk, im);
     size[0] = size[1] = 0;
@@ -167,7 +172,8 @@ static rlvk_handle set_of(rl_scenein *s, const rl_ffx_pipeline *p, rlvk_handle s
                                          .dstSet = set,
                                          .dstBinding = 3,
                                          .descriptorCount = 1,
-                                         .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                                         .descriptorType = p == &s->diff_pipe ? RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE
+                                                                              : RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
                                          .pImageInfo = &ii[2] };
     if (sampled)
         s->vk.vkUpdateDescriptorSets(s->vk.device, storage2 ? 4 : 3, wr, 0, NULL);
@@ -338,21 +344,58 @@ static bool convert(rl_scenein *s, uint64_t cmd, rlvk_handle src, rlvk_handle ds
     return true;
 }
 
-bool rl_scenein_finish(rl_scenein *s, uint64_t cmd, const rl_upscale_image *native)
+bool rl_scenein_save_ui(rl_scenein *s, uint64_t cmd, const rl_upscale_image *guest, rl_upscale_rect crop)
 {
-    if (s->used == RECORDS)
+    bool fresh = false;
+    if (!fit(s, &s->before_ui, s->ui_size, RLVK_FORMAT_R8G8B8A8_UNORM, crop.width, crop.height, &fresh, false))
         return false;
-    static const rl_ffx_bind bind = { 0, 1, RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE };
-    if (!s->finish_pipe.pipe && !rl_ffx_pipeline_new(&s->vk, rl_post_spv_finish, sizeof rl_post_spv_finish, &bind,
-                                                     1, 0, NULL, 0, 0, &s->finish_pipe))
+    const uint32_t xfer = RLVK_PIPELINE_STAGE_TRANSFER_BIT;
+    if (fresh) {
+        first_use(s, cmd, s->before_ui.image);
+        rl_ffx_barrier(&s->vk, cmd, xfer, RLVK_ACCESS_TRANSFER_WRITE_BIT, xfer, RLVK_ACCESS_TRANSFER_WRITE_BIT);
+    }
+    rlvk_image_copy c = { .srcSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, guest->level, guest->layer, 1 },
+                          .srcOffset = { (int32_t)crop.x, (int32_t)crop.y, 0 },
+                          .dstSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+                          .extent = { crop.width, crop.height, 1 } };
+    s->vk.vkCmdCopyImage(cmd, guest->image, RLVK_IMAGE_LAYOUT_GENERAL, s->before_ui.image, RLVK_IMAGE_LAYOUT_GENERAL,
+                         1, &c);
+    s->crop = crop;
+    s->saved_guest = guest->handle;
+    s->pending = true;
+    return true;
+}
+
+bool rl_scenein_finish(rl_scenein *s, uint64_t cmd, const rl_upscale_image *native, const rl_upscale_image *guest)
+{
+    if (s->used == RECORDS || (guest && (!s->saved_guest || guest->handle != s->saved_guest)))
         return false;
-    rlvk_handle set = set_of(s, &s->finish_pipe, 0, native->handle, 0, 0, 0);
+    static const rl_ffx_bind binds[] = {
+        { 0, 1, RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE },
+        { 0, 0, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE },
+        { 0, 2, RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER },
+        { 0, 3, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE },
+    };
+    rl_ffx_pipeline *p = guest ? &s->diff_pipe : &s->finish_pipe;
+    const uint32_t *spv = guest ? rl_post_spv_finish_diff : rl_post_spv_finish;
+    uint32_t bytes = guest ? sizeof rl_post_spv_finish_diff : sizeof rl_post_spv_finish;
+    if (!p->pipe && !rl_ffx_pipeline_new(&s->vk, spv, bytes, binds, guest ? 4 : 1, 0, NULL, 0, 0, p))
+        return false;
+    uint32_t off = s->used * CB_STRIDE;
+    rlvk_handle set = set_of(s, p, guest ? s->before_ui.view : 0, native->handle, off, sizeof s->crop,
+                             guest ? guest->handle : 0);
     if (!set)
         return false;
+    if (guest) {
+        s->vk.vkCmdUpdateBuffer(cmd, s->cb, off, sizeof s->crop, &s->crop);
+        rl_ffx_barrier(&s->vk, cmd, RLVK_PIPELINE_STAGE_TRANSFER_BIT, RLVK_ACCESS_TRANSFER_WRITE_BIT,
+                       RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, RLVK_ACCESS_SHADER_READ_BIT | RLVK_ACCESS_UNIFORM_READ_BIT);
+    }
+    s->saved_guest = 0;
     s->used++;
     s->pending = true;
-    s->vk.vkCmdBindPipeline(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, s->finish_pipe.pipe);
-    s->vk.vkCmdBindDescriptorSets(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, s->finish_pipe.layout, 0, 1, &set, 0, NULL);
+    s->vk.vkCmdBindPipeline(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, p->pipe);
+    s->vk.vkCmdBindDescriptorSets(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, p->layout, 0, 1, &set, 0, NULL);
     s->vk.vkCmdDispatch(cmd, (native->width + 7) / 8, (native->height + 7) / 8, 1);
     return true;
 }
@@ -378,6 +421,8 @@ void rl_scenein_free(rl_scenein *s)
         rl_ffx_pipeline_free(&s->vk, &s->motion_pipe);
         rl_ffx_pipeline_free(&s->vk, &s->decode_pipe);
         rl_ffx_pipeline_free(&s->vk, &s->finish_pipe);
+        rl_ffx_pipeline_free(&s->vk, &s->diff_pipe);
+        rl_ffx_image_free(&s->vk, &s->before_ui);
         if (s->cb)
             s->vk.vkDestroyBuffer(s->vk.device, s->cb, NULL);
         if (s->cb_memory)

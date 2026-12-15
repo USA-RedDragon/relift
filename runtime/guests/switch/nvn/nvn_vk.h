@@ -1227,7 +1227,7 @@ void nvn_motion_retarget_scale(const uint32_t crop[4], uint32_t nw, uint32_t nh,
  * @brief For a pass opened after the scene upscale stage ran (sceneup.h): the native image's colour view to draw into
  * instead of the scene's target (its size in w, h), or NULL to draw where the guest asked (and the pass is not native).
  */
-VkImageView nvn_motion_native_target(const nvn_gfx *st, uint32_t layers, uint32_t *w, uint32_t *h);
+VkImageView nvn_motion_native_target(replay *r, uint32_t layers, bool partial, uint32_t *w, uint32_t *h);
 /**
  * @brief Jitters the found camera in a host copy of a scene draw's bank (n bytes) at off, in the camera's layout
  * (flags), by ndc (rl_camfind_jitter), when the matrix there is a perspective of the same kind as ref (the camera the
@@ -1244,8 +1244,6 @@ bool nvn_motion_jitter_bank(uint8_t *bank, uint64_t n, uint32_t off, uint32_t fl
                             const float ndc[2]);
 /** @brief Slot slot's batch finished: the scene upscaler may reuse what its records held (as nvn_dlss_reset). */
 void nvn_motion_reset(uint32_t slot);
-/** @brief A pass opened for a partial area (a clear): never native. */
-void nvn_motion_native_off(void);
 /** @brief Whether the open pass is native; *guest gets the scene target's own extent its viewports are given in. */
 bool nvn_motion_native_area(VkRect2D *guest);
 /** @brief Scales the open native pass's n viewports and scissors (in the scene target's pixels) to the native image. */

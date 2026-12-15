@@ -99,6 +99,7 @@ PASSES = [
     ("cammotion", "cammotion.comp", []),
     ("decode", "decode.comp", []),
     ("finish", "finish.comp", []),
+    ("finish_diff", "finish.comp", ["-DRL_UI_DIFF"]),
     ("overlay", "overlay.comp", []),
     ("fg_field", "fg_field.comp", []),
     ("fg_gate_sum", "fg_gate.comp", []),
