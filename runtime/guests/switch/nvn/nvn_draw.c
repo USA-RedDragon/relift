@@ -6827,7 +6827,7 @@ static int bind_program(replay *r, const nvn_cmd *e)
         if (!(mask & (1u << s)))
             continue;
         r->st->code[s] = 0;
-        r->st->consts[s] = (nvn_consts){ 0, 0 };
+        r->st->consts[s] = (nvn_consts){ 0 };
         r->st->control[s] = 0;
         for (uint32_t i = 0; i < n; i++)
             if ((i < NVN_PROGRAM_STAGES ? stage[i] : stage_of(r, code[i], control ? control[i] : 0)) == (int)s) {

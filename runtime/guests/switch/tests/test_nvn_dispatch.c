@@ -686,7 +686,7 @@ TEST(nvn_driver_bank_1_binds_the_pool_buffer_and_reads_in_stream_order)
     nvn_vk_barrier(g.cb);
     uint64_t before = nvn_vk_submitted(), direct0, copied0, direct1, copied1;
     nvn_draw_c1_counts(&direct0, &copied0);
-    nvn_consts k = { nvn_gpu_guest(gpu + 0x400), 0x40 };
+    nvn_consts k = { .addr = nvn_gpu_guest(gpu + 0x400), .size = 0x40 };
     VkDescriptorBufferInfo bi;
     CHECK_EQ(nvn_draw_c1_bank(&r, &k, &bi), RL_OK);
     nvn_draw_c1_counts(&direct1, &copied1);

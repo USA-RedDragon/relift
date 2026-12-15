@@ -1618,10 +1618,12 @@ bool nvn_pool_range_fresh(uint64_t memory, uint64_t size);
  * the pool before it (*before) and from it on (*rest); false when no imported pool holds it.
  */
 bool nvn_guest_buffer_rest(uint64_t guest, void **buf, uint64_t *off, uint64_t *before, uint64_t *rest);
-/** @brief A stage's compiler constants (its constant bank c[1]): GPU address and bytes, 0 and 0 for none. */
+/** @brief Compiler data copied at SetShaders: bank c[1] (address and bytes, both 0 for none) and the number of
+ * transform feedback buffers the NVN1 control declares. The caller can reuse the control before replay. */
 typedef struct nvn_consts {
     uint64_t addr;
     uint32_t size;
+    uint8_t xfb_buffers;
 } nvn_consts;
 /**
  * @brief The constant bank 1 of the NVN1 program whose code (header) is at code and whose control section is at
