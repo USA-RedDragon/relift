@@ -820,15 +820,27 @@ SVC(svc_kernel32_GetModuleHandleA) { module_handle(c, mem, 0); }
 /* GetModuleHandleEx: by name as GetModuleHandle, or with
  * FROM_ADDRESS (4) the module holding an address. Reference counts are not
  * kept: the instance owns the image until close. */
+static uint64_t pe_image_at(uint64_t pc)
+{
+    for (size_t i = 0; i < COUNT(segments); ++i)
+        if (pc >= segments[i].lo && pc < segments[i].hi)
+            return segments[0].lo;
+    return 0;
+}
+SVC(svc_kernel32_RtlPcToFileHeader)
+{
+    uint64_t h = pe_image_at(A(0)), out = A(1);
+    CHECK(out, 8, 1);
+    rl_st64(mem, out, h);
+    RET(h);
+}
 static void module_handle_ex(rl_ctx *c, uint8_t *mem, int wide)
 {
     uint64_t flags = A(0), name = A(1), out = A(2);
     CHECK(out, 8, 1);
     uint64_t h = 0;
     if (flags & 4) {
-        for (size_t i = 0; i < COUNT(segments); ++i)
-            if (name >= segments[i].lo && name < segments[i].hi)
-                h = segments[0].lo;
+        h = pe_image_at(name);
     } else if (!name)
         h = segments[0].lo;
     else if (system_module(c, mem, name, wide))

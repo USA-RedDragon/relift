@@ -151,6 +151,7 @@ __declspec(dllimport) void *DecodePointer(void *);
 __declspec(dllimport) void *InterlockedFlushSList(void *);
 __declspec(dllimport) void *LoadLibraryW(const unsigned short *);
 __declspec(dllimport) int FreeLibrary(void *);
+__declspec(dllimport) void *RtlPcToFileHeader(void *, void **);
 __declspec(dllimport) void *GetProcessHeap(void);
 __declspec(dllimport) void *HeapAlloc(void *, unsigned, word);
 __declspec(dllimport) int HeapFree(void *, unsigned, void *);
@@ -558,6 +559,8 @@ __declspec(dllexport) word self(word x)
     void *h = 0, *k = 0;
     if (!GetModuleHandleExA(6, (const char *)&self, &h) || !h || h != GetModuleHandleW(0))
         return 1;
+    if (RtlPcToFileHeader((void *)&self, &k) != h || k != h || RtlPcToFileHeader((void *)0x10, &k) || k)
+        return 22;
     if (!GetModuleHandleExW(6, (const unsigned short *)&inits, &k) || k != h)
         return 2;
     if (GetModuleHandleExA(6, (const char *)0x10, &k) || k || GetLastError() != 126)
