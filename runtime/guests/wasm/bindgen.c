@@ -403,17 +403,76 @@ rlw_val rlw_spawn(rl_ctx *c, uint8_t *mem, rlw_val options)
         rlw_unsupported(c,mem,host->active_import);
     return obj;
 }
+#define RLW_MODULE 0x4d4f4455u
+#define RLW_SHARED_VIEW 0x53484152u
+
+typedef struct shared_view {
+    rlw_view view;
+    struct rl_wasm_shared *storage;
+} shared_view;
+
+static void *clone_shared_view(void *data)
+{
+    shared_view *copy = malloc(sizeof *copy);
+    if (!copy)
+        abort();
+    *copy = *(shared_view *)data;
+    rl_wasm_shared_retain(copy->storage);
+    return copy;
+}
+
+static void drop_shared_view(void *data)
+{
+    shared_view *view = data;
+    rl_wasm_shared_release(view->storage);
+    free(view);
+}
+
+/* Lifted module descriptors live in the executable's read-only data. */
+static void *clone_module(void *data) { return data; }
+
+rlw_val rlw_module(rl_ctx *c)
+{
+    rlw_realm *r = ((rlw_bindgen *)c->host)->realm;
+    rlw_val module = rlw_instance(r, "WebAssembly.Module");
+    rlw_set(r, module, "\001module", rlw_cloneable_host(r, RLW_MODULE, (void *)c->mod, NULL, clone_module));
+    return module;
+}
+
+rl_ctx *rlw_new_sharing(rlw_realm *r, rlw_val module, rlw_val memory, uint8_t **mem)
+{
+    if (!rlw_instanceof(r, module, "WebAssembly.Module") || !rlw_instanceof(r, memory, "WebAssembly.Memory"))
+        return NULL;
+    rlw_val handle = rlw_get(r, module, "\001module");
+    const rl_wasm_module *m = rlw_host_ptr(r, handle, RLW_MODULE);
+    rlw_val buffer = rlw_get(r, memory, "buffer");
+    rlw_val bytes = rlw_get(r, buffer, "\001bytes");
+    shared_view *view = rlw_host_ptr(r, bytes, RLW_SHARED_VIEW);
+    rl_ctx *c = m && view ? rl_wasm_new_on_memory(m, view->storage, mem) : NULL;
+    rlw_release(r, bytes);
+    rlw_release(r, buffer);
+    rlw_release(r, handle);
+    return c;
+}
+
 rlw_val rlw_memory(rl_ctx *c, uint8_t *mem)
 {
     rlw_realm *r = ((rlw_bindgen *)c->host)->realm;
     rlw_val obj = rlw_instance(r,"WebAssembly.Memory");
     rlw_val buffer = rlw_instance(r,c->shared ? "SharedArrayBuffer" : "ArrayBuffer");
-    rlw_view *v = malloc(sizeof *v);
-    if (!v)
-        abort();
-    *v = (rlw_view){mem,rl_wasm_size(c),1,'u'};
-    rlw_set(r,buffer,"byteLength",rlw_number(r,(double)v->bytes));
-    rlw_set(r,buffer,"\001bytes",rlw_host(r,RLW_VIEW,v,free));
+    shared_view v = {{mem, rl_wasm_size(c), 1, 'u'}, c->shared};
+    rlw_val bytes;
+    if (c->shared) {
+        bytes = rlw_cloneable_host(r, RLW_SHARED_VIEW, clone_shared_view(&v), drop_shared_view, clone_shared_view);
+    } else {
+        rlw_view *plain = malloc(sizeof *plain);
+        if (!plain)
+            abort();
+        *plain = v.view;
+        bytes = rlw_host(r, RLW_VIEW, plain, free);
+    }
+    rlw_set(r, buffer, "byteLength", rlw_number(r, (double)v.view.bytes));
+    rlw_set(r, buffer, "\001bytes", bytes);
     rlw_set(r,obj,"buffer",buffer);
     return obj;
 }
@@ -423,7 +482,8 @@ rlw_val rlw_buffer_view(rl_ctx *c, uint8_t *mem, rlw_val buffer, unsigned width,
     rlw_bindgen *host = c->host;
     rlw_realm *r = host->realm;
     rlw_val backing = rlw_get(r,buffer,"\001bytes");
-    const rlw_view *src = rlw_as_view(r,backing);
+    shared_view *shared = rlw_host_ptr(r, backing, RLW_SHARED_VIEW);
+    const rlw_view *src = shared ? &shared->view : rlw_as_view(r, backing);
     rlw_val result = RLW_UNDEFINED;
     if (src && src->data == mem && src->bytes <= rl_wasm_size(c) && !(src->bytes % width)) {
         rlw_view *v = malloc(sizeof *v);
