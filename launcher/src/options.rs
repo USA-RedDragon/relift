@@ -379,10 +379,14 @@ pub(crate) fn show(format: &str, v: f64) -> String {
 /// The arguments the player's option values add to launching the build at `exe`; none for a build outside a
 /// project folder or one with nothing changed.
 pub(crate) fn launch_args(exe: &Path) -> Vec<std::ffi::OsString> {
-    crate::rebuild::project(exe)
-        .and_then(|p| Values::open(p).ok())
+    let Some(project) = crate::rebuild::project(exe) else {
+        return vec![];
+    };
+    let mut args = Values::open(project)
         .map(|v| v.launch_args())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    args.extend(crate::mods::launch_args(project));
+    args
 }
 
 #[cfg(test)]

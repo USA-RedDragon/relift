@@ -111,7 +111,20 @@ fn store(project: &Path) -> io::Result<PathBuf> {
 }
 
 pub(crate) fn read(project: &Path) -> io::Result<Vec<Row>> {
-    let path = store(project)?.join(ORDER);
+    read_rows(project, ORDER)
+}
+
+const APPLIED: &str = "applied.json";
+
+pub(crate) fn applied(project: &Path) -> io::Result<Vec<Row>> {
+    match crate::rebuild::load(project)? {
+        Some(receipt) => Ok(receipt.inputs.rows),
+        None => read_rows(project, APPLIED),
+    }
+}
+
+fn read_rows(project: &Path, name: &str) -> io::Result<Vec<Row>> {
+    let path = store(project)?.join(name);
     if !path.try_exists()? {
         return Ok(vec![]);
     }
@@ -214,11 +227,90 @@ fn unpack(path: &Path, root: &Path, handheld: bool) -> io::Result<PathBuf> {
     Ok(dir)
 }
 
+fn switch_pack(path: PathBuf) -> io::Result<PathBuf> {
+    let mut roots = [path.clone(), path.join("atmosphere"), path.join("mods")]
+        .into_iter()
+        .filter(|p| p.join("contents").is_dir());
+    let Some(root) = roots.next() else {
+        return Ok(path);
+    };
+    if roots.next().is_some() {
+        return Err(io::Error::other("Choose one mod layout at a time."));
+    }
+    for title in root.join("contents").read_dir()? {
+        let title = title?.path();
+        if !title.is_dir() {
+            continue;
+        }
+        for pack in title.read_dir()? {
+            let pack = pack?;
+            if matches!(
+                pack.file_name().to_str(),
+                Some("romfs" | "cheats" | "exefs" | "exefs_patches")
+            ) {
+                continue;
+            }
+            let exefs = pack.path().join("exefs");
+            if !exefs.is_dir() {
+                continue;
+            }
+            for file in exefs.read_dir()? {
+                let file = file?;
+                let from = file.path();
+                if !from.is_file() {
+                    continue;
+                }
+                let dest = if matches!(
+                    from.extension().and_then(|e| e.to_str()),
+                    Some("ips" | "pchtxt")
+                ) {
+                    title.join("exefs_patches").join(pack.file_name())
+                } else {
+                    title.join("exefs")
+                };
+                fs::create_dir_all(&dest)?;
+                let to = dest.join(file.file_name());
+                if to.try_exists()? {
+                    return Err(io::Error::other(
+                        "Duplicate ExeFS replacement in mod folder.",
+                    ));
+                }
+                fs::rename(from, to)?;
+            }
+        }
+    }
+    Ok(root)
+}
+
 pub(crate) fn signature(rows: &[Row], code: bool) -> Vec<(&str, &str)> {
     rows.iter()
-        .filter(|r| r.enabled && r.code == code)
+        .filter(|r| r.enabled && if code { r.code } else { r.data })
         .map(|r| (r.name.as_str(), r.digest.as_str()))
         .collect()
+}
+
+pub(crate) fn launch_args(project: &Path) -> Vec<std::ffi::OsString> {
+    let Ok(rows) = applied(project) else {
+        return vec![];
+    };
+    let Ok(dir) = store(project) else {
+        return vec![];
+    };
+    let mut args = vec![];
+    for row in rows.iter().filter(|row| row.enabled && row.data) {
+        let mut path = dir.clone();
+        if row.file.components().count() >= 2
+            && row.file.components().all(|part| {
+                path.push(part);
+                matches!(part, std::path::Component::Normal(_))
+                    && regular(&path).is_ok_and(|m| m.is_dir())
+            })
+        {
+            args.push("--relift-mods".into());
+            args.push(path.into_os_string());
+        }
+    }
+    args
 }
 
 impl Mods {
@@ -299,6 +391,24 @@ impl Mods {
             .collect()
     }
 
+    pub fn apply(&self) -> io::Result<()> {
+        if let Some(mut built) = crate::rebuild::load(&self.project)? {
+            if signature(&built.inputs.rows, true) != signature(&self.rows, true) {
+                return Err(io::Error::other("Code patches changed. Review rebuild."));
+            }
+            built.inputs.rows.clone_from(&self.rows);
+            return built.publish(&self.project);
+        }
+        if !signature(&self.rows, true).is_empty() {
+            return Err(io::Error::other("Code patches changed. Review rebuild."));
+        }
+        let dest = store(&self.project)?.join(APPLIED);
+        if !self.rows.is_empty() || dest.try_exists()? {
+            relift_cache::write_if_changed(&dest, &serde_json::to_vec_pretty(&self.rows)?)?;
+        }
+        Ok(())
+    }
+
     pub fn save(&mut self, rows: Vec<Row>) -> io::Result<()> {
         let dest = store(&self.project)?.join(ORDER);
         relift_cache::write_if_changed(&dest, &serde_json::to_vec_pretty(&rows)?)?;
@@ -329,6 +439,11 @@ impl Mods {
             let unpacked = unpack(&copy, &root, self.guest != "switch")?;
             fs::remove_file(copy)?;
             unpacked
+        } else {
+            copy
+        };
+        let copy = if self.guest == "switch" && copy.is_dir() {
+            switch_pack(copy)?
         } else {
             copy
         };
@@ -379,6 +494,109 @@ impl Mods {
 mod tests {
     use super::*;
     use crate::fixture_file;
+
+    #[test]
+    fn launch_uses_only_applied_data_in_order() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let exe = root.join("build/host/game");
+        let cli = root.join("compiler");
+        fixture_file(&cli, b"cli")?;
+        fixture_file(root.join("relift.toml"), b"[game]\nguest='switch'\n")?;
+        let mut rows = vec![];
+        for (name, enabled, code, data) in [
+            ("both", true, true, true),
+            ("off", false, false, true),
+            ("patch", true, true, false),
+            ("files", true, false, true),
+        ] {
+            let file = Path::new("stage").join(name);
+            fs::create_dir_all(root.join(STORE).join(&file).join("romfs"))?;
+            rows.push(Row {
+                name: name.into(),
+                enabled,
+                code,
+                data,
+                revision: 1,
+                source: root.join(name),
+                digest: name.into(),
+                file,
+            });
+        }
+        let inputs = crate::rebuild::Inputs::new(root, "switch", None, None, rows.clone())?;
+        crate::rebuild::Receipt::capture(&cli, root, inputs)?.publish(root)?;
+        rows.reverse();
+        fixture_file(root.join(STORE).join(ORDER), serde_json::to_vec(&rows)?)?;
+        let args = crate::options::launch_args(&exe);
+        assert_eq!(
+            args,
+            [
+                std::ffi::OsString::from("--relift-mods"),
+                root.join(STORE).join("stage/both").into_os_string(),
+                "--relift-mods".into(),
+                root.join(STORE).join("stage/files").into_os_string()
+            ]
+        );
+        assert_ne!(
+            signature(&rows, false),
+            signature(&crate::rebuild::load(root)?.unwrap().inputs.rows, false)
+        );
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires RELIFT_BINARY, RELIFT_SWITCH_PROJECT, RELIFT_TITLE_ID and RELIFT_BUILD_ID"]
+    fn switch_packs_use_the_project_title_and_patch_build_id() -> io::Result<()> {
+        let cli = PathBuf::from(std::env::var_os("RELIFT_BINARY").unwrap());
+        let project = PathBuf::from(std::env::var_os("RELIFT_SWITCH_PROJECT").unwrap());
+        let title = std::env::var("RELIFT_TITLE_ID").unwrap();
+        let build = std::env::var("RELIFT_BUILD_ID").unwrap();
+        let root = tempfile::tempdir()?;
+        let copy = root.path().join("project");
+        fs::create_dir(&copy)?;
+        fixture_file(
+            copy.join("relift.toml"),
+            fs::read(project.join("relift.toml"))?,
+        )?;
+        let open = || Mods::open(&cli, &copy, "switch", None);
+        let mut mods = open()?;
+        let patch = format!("@nsobid-{build}\n@enabled\n00000100 00000000\n@stop\n");
+        let file = root.path().join("test.pchtxt");
+        fixture_file(&file, patch.as_bytes())?;
+        mods.import(&file, None)?;
+        assert!(mods.rows[0].code && !mods.rows[0].data);
+        mods.toggle(0)?;
+        let fixture_file = |path: PathBuf, bytes: &[u8]| -> io::Result<()> {
+            fs::create_dir_all(path.parent().unwrap())?;
+            crate::fixture_file(path, bytes)?;
+            Ok(())
+        };
+        let atmosphere = root.path().join("First");
+        let dir = atmosphere.join("atmosphere/contents").join(&title);
+        fixture_file(dir.join("romfs/exefs/readme"), b"keep")?;
+        fixture_file(
+            dir.join(format!("exefs_patches/Test/{build}.ips")),
+            b"PATCH\0\x01\x08\0\x01AEOF",
+        )?;
+        fixture_file(dir.join("romfs/map/test"), b"first")?;
+        mods.import(&atmosphere, None)?;
+        assert!(mods.rows[1].code && mods.rows[1].data);
+        let ryujinx = root.path().join("Second");
+        let dir = ryujinx.join("mods/contents").join(&title).join("Tweaks");
+        fixture_file(dir.join("exefs/test.pchtxt"), patch.as_bytes())?;
+        fixture_file(dir.join("romfs/map/test"), b"second")?;
+        mods.import(&ryujinx, None)?;
+        assert!(mods.rows[2].code && mods.rows[2].data);
+        assert!(mods.conflict.is_none(), "{:?}", mods.conflict);
+        let files = root.path().join("Textures");
+        fixture_file(files.join("romfs/test"), b"files")?;
+        mods.import(&files, None)?;
+        assert!(!mods.rows[3].code && mods.rows[3].data);
+        assert_eq!(open()?.build_paths().len(), 2);
+        mods.toggle(1)?;
+        assert_eq!(open()?.build_paths().len(), 1);
+        Ok(())
+    }
 
     #[test]
     #[ignore = "requires RELIFT_BINARY with mods preview"]
