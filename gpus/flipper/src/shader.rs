@@ -16,6 +16,8 @@
 //!
 //! [`State::regs_words`]: crate::State::regs_words
 
+mod indirect;
+
 use relift_gpu_nv::spirv::{Module, glsl, inst, op, str_words};
 
 use crate::config::{Combiner, Config, Stage, Unsupported};
@@ -428,10 +430,8 @@ pub fn fragment(c: &Config, pe: Pe) -> Result<Vec<u32>, Unsupported> {
     let efb = Efb::declare(&mut g, pe);
     // Textures: binding 1 + map, declared before main's body.
     let mut maps = [0u32; 8];
-    for s in &c.stages {
-        if let Some(m) = s.texmap
-            && maps[m as usize] == 0
-        {
+    for m in c.maps() {
+        if maps[m as usize] == 0 {
             let f = g.f;
             let img = g.m.t_image([f, 1, 0, 0, 0, 1, 0]);
             let si = g.m.t_sampled_image(img);
@@ -490,11 +490,13 @@ pub fn fragment(c: &Config, pe: Pe) -> Result<Vec<u32>, Unsupported> {
     // 0), (1, 0) and (0, 1), which give the level of detail
     // (Rasterizer.cpp:216-239, :416-417).
     let used: Vec<u8> = {
+        let carry = !c.texgens.is_empty() && c.stages.iter().any(|s| s.indirect.add_prev);
         let mut v: Vec<u8> = c
             .stages
             .iter()
-            .filter(|s| s.texmap.is_some())
+            .filter(|s| s.texmap.is_some() || carry)
             .map(|s| s.texcoord)
+            .chain(c.indirect.iter().map(|s| s.texcoord))
             .collect();
         v.sort_unstable();
         v.dedup();
@@ -505,7 +507,7 @@ pub fn fragment(c: &Config, pe: Pe) -> Result<Vec<u32>, Unsupported> {
             return Err(Unsupported(format!("a stage reads absent texcoord {t}")));
         }
     }
-    let mut coords: Vec<Option<TexAt>> = vec![None; c.texgens.len()];
+    let mut coords: Vec<Option<indirect::Block>> = vec![None; c.texgens.len()];
     if !used.is_empty() {
         let m2 = g.ci(-2);
         let bx = g.ibin(op::BITWISE_AND, px, m2);
@@ -546,8 +548,12 @@ pub fn fragment(c: &Config, pe: Pe) -> Result<Vec<u32>, Unsupported> {
                 let x = g.fbin(op::F_MUL, x, k128);
                 g.e(op::CONVERT_F_TO_S, i, &[x])
             };
-            let s7 = fixed(&mut g, uv[0][0]);
-            let t7 = fixed(&mut g, uv[0][1]);
+            let mut fixed_uv = [uv[0].map(|x| fixed(&mut g, x)); 4];
+            if indirect::needs_block(c) {
+                for k in 1..4 {
+                    fixed_uv[k] = uv[k].map(|x| fixed(&mut g, x));
+                }
+            }
             let step = |g: &mut G, a: u32, b: u32| {
                 let d = g.fbin(op::F_SUB, a, b);
                 g.m.deco(d, DECO_NO_CONTRACTION, &[]);
@@ -557,9 +563,8 @@ pub fn fragment(c: &Config, pe: Pe) -> Result<Vec<u32>, Unsupported> {
             let dvdx = step(&mut g, uv[1][1], uv[2][1]);
             let dudy = step(&mut g, uv[1][0], uv[3][0]);
             let dvdy = step(&mut g, uv[1][1], uv[3][1]);
-            coords[t] = Some(TexAt {
-                s: s7,
-                t: t7,
+            coords[t] = Some(indirect::Block {
+                uv: fixed_uv,
                 d: [dudx, dvdx, dudy, dvdy],
             });
         }
@@ -588,7 +593,10 @@ pub fn fragment(c: &Config, pe: Pe) -> Result<Vec<u32>, Unsupported> {
     }
     let zero = g.ci(0);
     let c255 = g.ci(255);
+    let mut indirect = indirect::Pipeline::new(&mut g, c, &maps, &coords);
     for (n, s) in c.stages.iter().enumerate() {
+        let coord = coords.get(usize::from(s.texcoord)).copied().flatten();
+        let (tc, bump) = indirect.advance(&mut g, s.indirect, coord, s.channel);
         let ras: Lanes = match s.channel {
             7 => [zero; 4],
             ch @ 0..=1 => {
@@ -597,14 +605,12 @@ pub fn fragment(c: &Config, pe: Pe) -> Result<Vec<u32>, Unsupported> {
                     .ok_or_else(|| Unsupported(format!("stage {n} reads absent channel {ch}")))?;
                 swap(&v, &c.swaps[s.ras_swap as usize])
             }
-            // The alpha bump channels: zero without an indirect stage (which
-            // Config refuses).
-            5 | 6 => [zero; 4],
+            5 | 6 => [bump; 4],
             ch => return Err(Unsupported(format!("stage {n}'s rasterized input {ch}"))),
         };
         let tex: Lanes = match s.texmap {
             Some(m) => {
-                let tc = coords[s.texcoord as usize].expect("checked above");
+                let tc = tc.expect("checked above");
                 let var = maps[m as usize];
                 swap(
                     &sample_map(&mut g, var, m, &tc),

@@ -78,15 +78,70 @@ pub struct TexGen {
     pub source: u8,
 }
 
+/// An indirect lookup (RAS1_IREF and RAS1_SS0/1), before the TEV stages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct IndirectMap {
+    /// Texture unit.
+    pub texmap: u8,
+    /// Resolved generator.
+    pub texcoord: u8,
+    /// Arithmetic right shift for each axis.
+    pub scale: [u8; 2],
+}
+
+/// The coordinate and bump operations of a TEV stage (IND_CMD).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Indirect {
+    /// Indirect lookup index.
+    pub lookup: u8,
+    /// Component precision: 8, 5, 4 or 3 bits.
+    pub format: u8,
+    /// S, T and U bias enables.
+    pub bias: u8,
+    /// Zero or the one-based component to route to raster alpha bump.
+    pub bump: u8,
+    /// Zero or the one-based index of the matrix and its exponent.
+    pub matrix: u8,
+    /// 0: two rows of coefficients, 1/2: scale by S/T.
+    pub mode: u8,
+    /// Per axis: unchanged, 256 through 16 texels, or zero.
+    pub wrap: [u8; 2],
+    /// Use unmodified coordinates for LOD.
+    pub original_lod: bool,
+    /// Accumulate the preceding TEV stage's result.
+    pub add_prev: bool,
+}
+
+impl Indirect {
+    fn decode(v: u32) -> Self {
+        Self {
+            lookup: (v & 3) as u8,
+            format: [8, 5, 4, 3][(v >> 2 & 3) as usize],
+            bias: (v >> 4 & 7) as u8,
+            bump: (v >> 7 & 3) as u8,
+            matrix: (v >> 9 & 3) as u8,
+            mode: (v >> 11 & 3) as u8,
+            wrap: [(v >> 13 & 7) as u8, (v >> 16 & 7) as u8],
+            original_lod: v & (1 << 19) != 0,
+            add_prev: v & (1 << 20) != 0,
+        }
+    }
+
+    pub(crate) fn modifies_coords(self) -> bool {
+        self.matrix != 0 || self.wrap != [0, 0] || self.add_prev
+    }
+}
+
 /// One TEV stage's combiner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Stage {
+    /// Coordinate calculation, even if this stage does not sample directly.
+    pub indirect: Indirect,
     /// The texture map, or none.
     pub texmap: Option<u8>,
     /// The texture coordinate it reads.
     pub texcoord: u8,
-    /// The rasterized colour: 0 colour 0, 1 colour 1, 7 zero (TREF's
-    /// channel select: 0/1 colour0/1 with alpha, 7 zero).
+    /// TREF channel: 0/1 colour with alpha, 5 bump, 6 normalized bump, 7 zero.
     pub channel: u8,
     /// Colour inputs a, b, c, d (0 to 15) and the alpha ones (0 to 7).
     pub color: Combiner,
@@ -164,6 +219,8 @@ pub struct Config {
     pub channels: Vec<(Channel, Channel)>,
     /// The texture coordinate generators.
     pub texgens: Vec<TexGen>,
+    /// Indirect samples, indexed by IND_CMD.
+    pub indirect: Vec<IndirectMap>,
     /// The TEV stages.
     pub stages: Vec<Stage>,
     /// The swap tables: four entries, each R, G, B, A sources.
@@ -197,14 +254,35 @@ fn resolve_coord(selector: u32, ntex: usize) -> Option<u8> {
 }
 
 impl Config {
+    /// Both the host and shader must see indirect-only bindings.
+    pub(crate) fn maps(&self) -> impl Iterator<Item = u8> + '_ {
+        self.stages
+            .iter()
+            .filter_map(|s| s.texmap)
+            .chain(self.indirect.iter().map(|s| s.texmap))
+    }
+
     /// The configuration of a draw of format `vat` with `st`.
     pub fn of(st: &State, vat: u8) -> Result<Config, Unsupported> {
         let genmode = st.bp[BP_GENMODE];
         let ntex = (genmode & 0xF) as usize;
         let nchan = (genmode >> 4 & 7) as usize;
         let nstages = (genmode >> 10 & 0xF) as usize + 1;
-        if genmode >> 16 & 7 != 0 {
-            return Err(Unsupported("indirect texture stages".into()));
+        let nind = (genmode >> 16 & 7) as usize;
+        if nind > 4 {
+            return Err(Unsupported(format!("{nind} indirect texture stages")));
+        }
+        let mut indirect = Vec::new();
+        for index in 0..nind {
+            let order = st.bp[0x27] >> (6 * index);
+            let scale = st.bp[0x25 + index / 2] >> (8 * (index % 2));
+            if let Some(texcoord) = resolve_coord(order >> 3 & 7, ntex) {
+                indirect.push(IndirectMap {
+                    texmap: (order & 7) as u8,
+                    texcoord,
+                    scale: [(scale & 15) as u8, (scale >> 4 & 15) as u8],
+                });
+            }
         }
         if st.xf(0x1009) as usize != nchan || st.xf(0x103F) as usize != ntex {
             return Err(Unsupported(format!(
@@ -246,12 +324,10 @@ impl Config {
             let tref = st.bp[BP_TREF0 + s / 2] >> (12 * (s % 2)) & 0xFFF;
             let cv = st.bp[BP_TEV_COLOR0 + 2 * s];
             let av = st.bp[BP_TEV_COLOR0 + 2 * s + 1];
-            if st.bp[BP_IND_CMD0 + s] != 0 {
-                return Err(Unsupported(format!("TEV stage {s}'s indirect lookup")));
-            }
             let ksel = st.bp[BP_KSEL0 + s / 2] >> (10 * (s % 2));
             let coord = resolve_coord(tref >> 3 & 7, ntex);
             stages.push(Stage {
+                indirect: Indirect::decode(st.bp[BP_IND_CMD0 + s]),
                 texmap: (coord.is_some() && tref >> 6 & 1 != 0).then_some((tref & 7) as u8),
                 texcoord: coord.unwrap_or(0),
                 channel: (tref >> 7 & 7) as u8,
@@ -290,6 +366,7 @@ impl Config {
             ],
             channels,
             texgens,
+            indirect,
             stages,
             swaps,
             alpha_test: (

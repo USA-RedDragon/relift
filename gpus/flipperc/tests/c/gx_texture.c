@@ -206,6 +206,130 @@ static void selectors(const uint8_t *stream, size_t n, uint8_t *mem)
     CHECK((px(got, 360, 290) >> 8) == 0);
 }
 
+/** @brief An indirect-only RGBA8 map. GX reads S,T,U from A,B,G, not R,G,B. */
+static void offsets(uint8_t *mem, uint8_t s, uint8_t t, uint8_t u)
+{
+    for (unsigned tile = 0; tile < 32 * 32; tile++) {
+        uint8_t *p = mem + 0x40000 + tile * 64;
+        for (unsigned k = 0; k < 32; k += 2) {
+            p[k] = s;
+            p[k + 1] = 0x17;
+            p[k + 32] = u;
+            p[k + 33] = t;
+        }
+    }
+}
+
+/** @brief Dolphin SW Tev.cpp:272-328: the format chooses which bits supply bump alpha. */
+static void bumps(const uint8_t *stream, size_t n, uint8_t *mem)
+{
+    static uint8_t got[640 * 528 * 4];
+    const uint8_t stu[] = { 0xba, 0x95, 0x6d };
+    const unsigned shifts[] = { 0, 5, 4, 3 };
+    offsets(mem, stu[0], stu[1], stu[2]);
+    uint32_t bp[] = { 0x83000000, 0x87000000, 0x8b61fc7f, 0x97002000, 0xc008fffa, 0xc108fff0,
+                      0x41000018, 0x43000000, 0x00010011, 0x2700003b, 0x25000000, 0, 0 };
+    for (unsigned fmt = 0; fmt < 4; fmt++) {
+        unsigned lane = fmt % 3;
+        unsigned bump = (stu[lane] << shifts[fmt]) & 0xf8;
+        for (unsigned norm = 0; norm < 2; norm++) {
+            bp[11] = 0x28000000 | ((5 + norm) << 7);
+            bp[12] = 0x10000000 | ((lane + 1) << 7) | (fmt << 2);
+            variant(stream, n, mem, got, 1, bp, sizeof bp / sizeof *bp);
+            unsigned want = norm ? (bump | (bump >> 5)) : bump;
+            CHECK((px(got, 250, 190) >> 8) == want * 0x010101);
+        }
+    }
+    /* Stage 3 uses SS1's high byte. Vary S by tile and halve each axis separately. */
+    for (unsigned tile = 0; tile < 32 * 32; tile++) {
+        unsigned value = (tile % 32 >= 16 ? 128 : 0) + (tile / 32 >= 16 ? 64 : 0);
+        for (unsigned k = 0; k < 32; k += 2)
+            mem[0x40000 + tile * 64 + k] = (uint8_t)value;
+    }
+    bp[8] = 0x00040011;
+    bp[9] = 0x27000000 | (0x3b << 18);
+    bp[11] = 0x28000280;
+    bp[12] = 0x10000083;
+    for (unsigned scale = 0; scale < 4; scale++) {
+        bp[10] = 0x26000000 | ((scale & 1) << 8) | ((scale >> 1) << 12);
+        variant(stream, n, mem, got, 1, bp, sizeof bp / sizeof *bp);
+        unsigned want = (scale & 1 ? 0 : 128) + (scale & 2 ? 0 : 64);
+        CHECK((px(got, 250, 290) >> 8) == want * 0x010101);
+    }
+    bp[8] = 0x00040010;
+    variant(stream, n, mem, got, 0, bp, sizeof bp / sizeof *bp);
+    CHECK((px(got, 250, 190) >> 8) == 0);
+}
+
+/** @brief First stage only computes a signed offset. The second adds the original UV. */
+static void warp(const uint8_t *stream, size_t n, uint8_t *mem)
+{
+    static uint8_t got[640 * 528 * 4];
+    /* Matrix A=1/2, exponent 18: (S - 128) texels. Wrap to zero on both axes. */
+    uint32_t bp[] = { 0x83000000, 0x87000000, 0x8b61fc7f, 0x97002000, 0xc208fff8, 0xc308fff0,
+                      0x41000018, 0x43000000, 0x00010411, 0x2700003b, 0x25000000, 0x28040380,
+                      0x06800200, 0x07000000, 0x08400000, 0x1006c210, 0x11124000, 0x80000000, 0x84000000 };
+    const size_t count = sizeof bp / sizeof *bp;
+    offsets(mem, 64, 0, 0);
+    variant(stream, n, mem, got, 1, bp, count);
+    CHECK(px(got, 250, 190) >> 8 == 0xff0000);
+    CHECK(px(got, 250, 290) >> 8 == 0x0000ff);
+    offsets(mem, 192, 0, 0);
+    variant(stream, n, mem, got, 1, bp, count);
+    CHECK(px(got, 360, 190) >> 8 == 0x00ff00);
+    CHECK(px(got, 360, 290) >> 8 == 0xffffff);
+    bp[15] = 0x1006c000;
+    variant(stream, n, mem, got, 1, bp, count);
+    CHECK(px(got, 360, 190) >> 8 == 0xff0000);
+    CHECK(px(got, 250, 290) >> 8 == 0xffffff);
+
+    /* For packed formats choose S so (high bits + 1) times the matrix is exactly 64. */
+    for (unsigned fmt = 1; fmt <= 3; fmt++) {
+        offsets(mem, (uint8_t)(128 - (1 << (2 + fmt))), 0, 0);
+        bp[12] = 0x06000200 | (((19 + fmt) & 3) << 22);
+        bp[13] = 0x07000000 | ((((19 + fmt) >> 2) & 3) << 22);
+        bp[15] = 0x1006c210 | (fmt << 2);
+        bp[16] = 0x1116c000;
+        variant(stream, n, mem, got, 1, bp, count);
+        CHECK(px(got, 360, 190) >> 8 == 0x00ff00);
+    }
+    /* Dynamic S and T matrices: the selected component scales both original axes by 1. */
+    bp[12] = 0x06800000;
+    bp[13] = 0x07000000;
+    bp[16] = 0x1116c000;
+    for (unsigned mode = 1; mode <= 2; mode++) {
+        offsets(mem, mode == 1 ? 128 : 0, mode == 2 ? 128 : 0, 0);
+        bp[15] = 0x1006c200 | (mode << 11);
+        variant(stream, n, mem, got, 1, bp, count);
+        CHECK(px(got, 250, 290) >> 8 == 0xffffff);
+        CHECK(px(got, 360, 190) >> 8 == 0xff0000);
+    }
+    /* Signed columns produce (S - U, T - S). Reversing both differences must clamp to red. */
+    bp[12] = 0x06800200 | (0x600 << 11);
+    bp[13] = 0x07000000 | (0x200 << 11);
+    bp[14] = 0x08c00600;
+    bp[15] = 0x1006c200;
+    offsets(mem, 96, 160, 32);
+    variant(stream, n, mem, got, 1, bp, count);
+    CHECK(px(got, 360, 190) >> 8 == 0xffffff);
+    offsets(mem, 96, 32, 160);
+    variant(stream, n, mem, got, 1, bp, count);
+    CHECK(px(got, 360, 190) >> 8 == 0xff0000);
+    /* Wrap to zero: modified steps vanish, unmodified steps plus bias select the green mip. */
+    bp[15] = 0x10000000;
+    bp[17] = 0x8000fe20;
+    bp[18] = 0x84001000;
+    for (unsigned i = 0; i < 64 * 64; i++) {
+        mem[TEX_ADDR + 32768 + i * 2] = 0x07;
+        mem[TEX_ADDR + 32769 + i * 2] = 0xe0;
+    }
+    for (unsigned original = 0; original <= 1; original++) {
+        bp[16] = 0x1106c000 | (original << 19);
+        variant(stream, n, mem, got, 1, bp, count);
+        CHECK(px(got, 360, 190) >> 8 == (original ? 0x00ff00 : 0xff0000));
+    }
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2) {
@@ -267,6 +391,8 @@ int main(int argc, char **argv)
         CHECK(display != NULL);
     }
     selectors(stream, n, mem);
+    bumps(stream, n, mem);
+    warp(stream, n, mem);
     free(mem);
     if (fails)
         fprintf(stderr, "gx_texture: %d checks failed\n", fails);

@@ -440,8 +440,7 @@ fn draw(
     });
     let set = setup::setup(s, &c, prim, &verts)?;
     let mut maps: [Option<Map>; 8] = Default::default();
-    for st in &c.stages {
-        let Some(m) = st.texmap else { continue };
+    for m in c.maps() {
         if maps[usize::from(m)].is_some() {
             continue;
         }
