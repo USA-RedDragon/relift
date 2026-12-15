@@ -630,6 +630,17 @@ static int body(void *arg)
         ;
     /* Every slot but the one shown (one more is kept as the frame before only while frame generation is on). */
     EXPECT(got == 3);
+    /* A slow presenter owns all remaining slots. No copy has failed: a
+     * nonblocking producer may skip this picture and take the next one. */
+    rl_present_slot next;
+    bool busy = false;
+    EXPECT(!rl_present_slot_try_begin(p, 4, 2, &next, &busy) && busy);
+    EXPECT(!rl_present_slot_try_begin(p, 0, 2, &next, &busy) && !busy);
+    if (got) {
+        rl_present_slot_abort(p, &s[--got]);
+        EXPECT(rl_present_slot_try_begin(p, 4, 2, &next, &busy) && !busy);
+        rl_present_slot_abort(p, &next);
+    }
     for (uint32_t i = 0; i < got; i++)
         rl_present_slot_abort(p, &s[i]);
     rl_present_close(p);
