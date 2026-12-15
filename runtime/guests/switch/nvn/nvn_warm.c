@@ -433,9 +433,9 @@ void nvn_gate_enter(void)
         G.idle_rss = G.src.rss ? G.src.rss() : 0;
         G.busy_max = 0;
     }
-    if (demand && !--G.demand_waiting)
-        pthread_cond_broadcast(&G.cv);
     G.running++;
+    if (demand && !--G.demand_waiting && G.running < G.wanted)
+        pthread_cond_broadcast(&G.cv);
     if (G.running > G.high)
         G.high = G.running;
     if (G.running > G.busy_max)

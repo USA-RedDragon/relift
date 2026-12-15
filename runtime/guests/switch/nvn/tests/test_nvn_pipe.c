@@ -2202,6 +2202,58 @@ TEST(nvn_pipe_a_draw_makes_its_pipeline_while_a_warm_up_thread_makes_another)
     VK(vkDestroyShaderModule)(g.dev, fs, NULL);
 }
 
+/** @brief A warm-up worker finishing one item may not reclaim the only slot ahead of a waiting draw. */
+static _Atomic bool gate_held, gate_draw_waiting;
+static _Thread_local bool gate_draw;
+static unsigned gate_first;
+
+static uint64_t priority_avail(void)
+{
+    if (gate_draw)
+        atomic_store(&gate_draw_waiting, true);
+    return 0;
+}
+
+static void *gate_background(void *arg)
+{
+    (void)arg;
+    nvn_pipe_screen_quiet();
+    nvn_gate_enter();
+    atomic_store(&gate_held, true);
+    while (!atomic_load(&gate_draw_waiting))
+        sched_yield();
+    nvn_gate_leave();
+    nvn_gate_enter();
+    if (!gate_first)
+        gate_first = 2;
+    nvn_gate_leave();
+    return NULL;
+}
+
+TEST(nvn_pipe_gate_gives_a_waiting_draw_the_next_slot)
+{
+    nvn_gate_src src = { .avail = priority_avail };
+    nvn_gate_init(&src, 1, 0);
+    atomic_store(&gate_held, false);
+    atomic_store(&gate_draw_waiting, false);
+    gate_first = 0;
+    pthread_t worker;
+    CHECK(pthread_create(&worker, NULL, gate_background, NULL) == 0);
+    while (!atomic_load(&gate_held))
+        sched_yield();
+    gate_draw = true;
+    nvn_gate_enter();
+    gate_draw = false;
+    if (!gate_first)
+        gate_first = 1;
+    nvn_gate_leave();
+    pthread_join(worker, NULL);
+    unsigned high = nvn_gate_high_water();
+    nvn_gate_init(NULL, 8, 0);
+    CHECK(gate_first == 1u);
+    CHECK(high == 1u);
+}
+
 static uint64_t g_quiet_late;
 
 /** @brief A warm-up worker after the warm-up: its compile is made but not late. */
