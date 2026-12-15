@@ -38,9 +38,6 @@ pub fn plan(file: Vec<u8>, gates: &BTreeMap<String, u64>) -> Result<(Image, Modu
     }
     img.rebase(BASE)?;
     let pe = &img.pe;
-    if pe.tls().is_some() {
-        return Err("unsupported PE TLS".into());
-    }
     let mut mappings = vec![Mapping {
         range: BASE..BASE + pe.headers.len() as u64,
         bytes: pe.headers.clone(),
@@ -93,6 +90,10 @@ pub fn plan(file: Vec<u8>, gates: &BTreeMap<String, u64>) -> Result<(Image, Modu
                 .copy_from_slice(&gate.to_le_bytes());
         }
     }
+    let (tls, tp_relative, init) = match pe.tls() {
+        Some(t) => thread_block(pe, &t, &mut mappings)?,
+        None => (vec![], vec![], vec![]),
+    };
     let mut exports = BTreeMap::new();
     for export in pe.exports().1 {
         let pc = BASE + u64::from(export.rva);
@@ -104,22 +105,75 @@ pub fn plan(file: Vec<u8>, gates: &BTreeMap<String, u64>) -> Result<(Image, Modu
             return Err(format!("ambiguous PE export {name}"));
         }
     }
-    let mut init = Vec::new();
-    if pe.entry != 0 {
-        let pc = BASE + u64::from(pe.entry);
-        if !img.is_code(pc) {
-            return Err("invalid PE entry".into());
-        }
-        init.push(pc);
+    let entry = (pe.entry != 0).then(|| BASE + u64::from(pe.entry));
+    if entry.is_some_and(|pc| !img.is_code(pc)) || init.iter().any(|&pc| !img.is_code(pc)) {
+        return Err("invalid PE entry or TLS callback".into());
     }
     Ok((
         img,
         ModulePlan {
             mappings,
-            tls: vec![],
+            tls,
+            tp_relative,
+            entry,
             fini: init.clone(),
             init,
             exports,
         },
     ))
+}
+
+/// TEB fields a no-CRT image reads through `gs`.
+const TEB_SELF: u32 = 0x30;
+const TEB_TLS: u32 = 0x58;
+/// The one-slot `ThreadLocalStoragePointer` array follows the TEB prefix.
+const SLOTS: u32 = 0x60;
+/// Keep each thread's block inside its 64 KiB thread-pointer window.
+const BLOCK_LIMIT: usize = 0x8000;
+
+/// Thread template, its thread-pointer-relative words, TLS callbacks.
+type ThreadBlock = (Vec<u8>, Vec<u32>, Vec<u64>);
+
+/// A thread block: TEB prefix, slot array, then the module's static TLS,
+/// with `_tls_index` fixed at slot 0.
+fn thread_block(
+    pe: &relift_objfile::pe::Pe,
+    t: &relift_objfile::pe::Tls,
+    mappings: &mut [Mapping],
+) -> Result<ThreadBlock, String> {
+    let align = match (t.characteristics >> 20) & 15 {
+        0 => 16,
+        n => 1usize << (n - 1),
+    }
+    .max(16);
+    let size = t
+        .end
+        .checked_sub(t.start)
+        .ok_or("invalid PE TLS template")?;
+    let data = (SLOTS as usize + 8).next_multiple_of(align);
+    let total = (size as usize)
+        .checked_add(t.zero_fill as usize)
+        .and_then(|n| n.checked_add(data))
+        .filter(|&n| n <= BLOCK_LIMIT && align <= 4096)
+        .ok_or("unsupported PE TLS size or alignment")?;
+    let mut block = vec![0u8; total];
+    if size != 0 {
+        let bytes = pe
+            .at(pe.rva_of(t.start))
+            .filter(|b| b.len() as u64 >= size)
+            .ok_or("PE TLS template outside the image")?;
+        block[data..data + size as usize].copy_from_slice(&bytes[..size as usize]);
+    }
+    block[TEB_TLS as usize..][..8].copy_from_slice(&u64::from(SLOTS).to_le_bytes());
+    block[SLOTS as usize..][..8].copy_from_slice(&(data as u64).to_le_bytes());
+    let index = mappings
+        .iter_mut()
+        .find(|m| m.writable && m.range.start <= t.index && t.index + 4 <= m.range.end)
+        .ok_or("PE _tls_index outside writable data")?;
+    let offset = (t.index - index.range.start) as usize;
+    let filled = (offset + 4).min(index.bytes.len());
+    if let Some(slot) = index.bytes.get_mut(offset..filled) {
+        slot.fill(0);
+    }
+    Ok((block, vec![TEB_SELF, TEB_TLS, SLOTS], t.callbacks.clone()))
 }

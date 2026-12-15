@@ -496,6 +496,36 @@ fn a_library_runs_inside_a_native_host() {
 }
 
 #[test]
+fn pe_libraries_run_inside_a_native_host() {
+    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        return;
+    }
+    for tool in ["clang", "lld-link", "llvm-dlltool"] {
+        if relift_build::find_tool(tool).is_none() {
+            assert!(
+                std::env::var_os("RELIFT_LINUX_REQUIRE").is_none(),
+                "missing {tool}"
+            );
+            relift_build::skip_test(&format!("no {tool}"));
+            return;
+        }
+    }
+    let bin =
+        std::env::var_os("RELIFT_TEST_BIN").unwrap_or_else(|| env!("CARGO_BIN_EXE_relift").into());
+    for fixture in ["check", "tls"] {
+        let root = tiny::scratch(&format!("e2e-pe-library-{fixture}"));
+        let status = relift_proc::command("sh")
+            .arg(format!("../guests/windows/guest/library/{fixture}.sh"))
+            .arg(&root)
+            .env("RELIFT", &bin)
+            .env("RELIFT_CACHE_DIR", root.join("cache"))
+            .status()
+            .expect("run the PE library fixture");
+        assert!(status.success(), "{fixture}");
+    }
+}
+
+#[test]
 fn dynamic_corpus_programs_print_what_they_printed_on_arm64_linux() {
     if cfg!(target_os = "macos") {
         eprintln!(

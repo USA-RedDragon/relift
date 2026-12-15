@@ -21,6 +21,8 @@ static int activate(embed_owner *a, unsigned depth, uint64_t pc, uint64_t args[8
     return rc;
 }
 
+#include EMBED_HOOKS
+
 static int invoke(INSTANCE *handle, uint64_t pc, uint64_t args[8], uint8_t *data, size_t len, uint64_t *result)
 {
     if (!handle || !result || len > SPACE || (len && !data))
@@ -32,14 +34,19 @@ static int invoke(INSTANCE *handle, uint64_t pc, uint64_t args[8], uint8_t *data
     embed_owner *a = NULL;
     int rc = acquire(handle, &a, CALL);
     if (!rc) {
-        rc = activate(a, a->depth - 1, pc, args, data, len, result, host);
+#ifdef EMBED_THREAD_EVENTS
+        if (a->fresh[a->slot]) {
+            a->fresh[a->slot] = 0;
+            rc = notify(a, a->depth - 1, EMBED_THREAD_ATTACH, host);
+        }
+#endif
+        if (!rc)
+            rc = activate(a, a->depth - 1, pc, args, data, len, result, host);
         leave(a);
     }
     restore_host(&host);
     return rc;
 }
-
-#include EMBED_HOOKS
 
 PUBLIC int OPEN(const CONFIG *cfg, INSTANCE **out)
 {
@@ -59,6 +66,7 @@ PUBLIC int OPEN(const CONFIG *cfg, INSTANCE **out)
             a->image.table[(GATE_BASE >> CODE_SHIFT) + ((4 * i) >> CODE_SHIFT)] = gate;
         pthread_mutex_lock(&registry);
         rc = attach(a);
+        a->fresh[a->slot] = 0;
         pthread_mutex_unlock(&registry);
         if (!rc)
             rc = hooks(a, init, host);
@@ -75,7 +83,17 @@ PUBLIC int DETACH(INSTANCE *handle)
 {
     embed_host host = save_host();
     embed_owner *a = NULL;
-    int rc = acquire(handle, &a, UNBIND);
+    int rc = SUCCESS;
+#ifdef EMBED_THREAD_EVENTS
+    rc = acquire(handle, &a, CALL);
+    if (!rc) {
+        if (!a->fresh[a->slot])
+            rc = notify(a, a->depth - 1, EMBED_THREAD_DETACH, host);
+        leave(a);
+    }
+#endif
+    if (!rc)
+        rc = acquire(handle, &a, UNBIND);
     restore_host(&host);
     return rc;
 }

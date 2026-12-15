@@ -8,6 +8,7 @@ typedef struct embed_owner {
     struct embed_owner *next;
     INSTANCE *handle;
     uintptr_t attached[MAX_THREADS];
+    unsigned char fresh[MAX_THREADS];
     unsigned slot, depth;
 } embed_owner;
 
@@ -51,7 +52,11 @@ static int attach(embed_owner *a)
         return RESOURCE;
     a->slot = slot;
     a->attached[slot] = self;
-    memcpy(a->image.mem + a->image.end + SPACE * slot, tls_template, sizeof tls_template - 1);
+    a->fresh[slot] = 1;
+    uint64_t tp = a->image.end + SPACE * slot;
+    memcpy(a->image.mem + tp, tls_template, sizeof tls_template - 1);
+    for (const uint32_t *o = tp_relative; *o != UINT32_MAX; ++o)
+        rl_st64(a->image.mem, tp + *o, rl_ld64(a->image.mem, tp + *o) + tp);
     return SUCCESS;
 }
 

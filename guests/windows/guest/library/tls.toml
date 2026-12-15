@@ -1,0 +1,5 @@
+namespace = "tlsprobe"
+[exports]
+tick = "u64()"
+[imports]
+"events.dll!event" = "u64(u64)"

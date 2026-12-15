@@ -1,0 +1,23 @@
+/* Freestanding PE static TLS with an explicit callback table. */
+typedef unsigned long long word;
+typedef void (*notify)(void *,unsigned,void *);
+__declspec(dllimport) word event(word);
+#pragma section(".tls",read,write)
+#pragma section(".tls$ZZZ",read,write)
+__declspec(allocate(".tls")) char start_byte;
+__declspec(allocate(".tls$ZZZ")) char end_byte;
+unsigned _tls_index;
+__declspec(thread) static volatile unsigned count = 41;
+static void callback(void *base, unsigned reason, void *reserved) {
+    event(10000 + reason * 100 + count++);
+}
+static const notify table[] = {callback, 0};
+const struct {
+    void *start, *end, *index;
+    const notify *callbacks;
+    unsigned zeros, flags;
+} _tls_used = { &start_byte, &end_byte, &_tls_index, table, 8, 0 };
+int start(void *base, unsigned reason, void *reserved) {
+    return (int)event(20000 + reason * 100 + count++);
+}
+__declspec(dllexport) word tick(void) { return count++; }
