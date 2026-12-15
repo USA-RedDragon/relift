@@ -55,7 +55,9 @@ fn replace_file(
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&staged, fs::Permissions::from_mode(0o755))?;
     }
-    fs::File::open(&staged)?.sync_all()?;
+    // FlushFileBuffers needs a writable handle on Windows. Close before renaming.
+    relift_cache::lock_file(&staged)?.sync_all()?;
+    verify(&staged, hash)?;
     #[cfg(not(windows))]
     fs::hard_link(dst, &backup)?;
     #[cfg(windows)]
