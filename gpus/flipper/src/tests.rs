@@ -177,6 +177,7 @@ fn a_display_list_and_an_indexed_load_read_guest_memory() {
     let mut list = cp(CP_VCD_LO, 1);
     list.extend([0xB8, 0, 1, 9]);
     list.extend(bp(0x45, 2));
+    list.resize(32, 0);
     let mut ram = vec![0u8; 0x3000];
     ram[0x1000..0x1000 + list.len()].copy_from_slice(&list);
     for k in 0..3u32 {
@@ -216,14 +217,107 @@ fn a_display_list_and_an_indexed_load_read_guest_memory() {
     assert_eq!(st.bp[0x45], 2);
 }
 
+fn call_list(addr: u32, size: u32) -> Vec<u8> {
+    let mut bytes = vec![0x40];
+    bytes.extend(addr.to_be_bytes());
+    bytes.extend(size.to_be_bytes());
+    bytes
+}
+
+#[test]
+fn display_list_vcd_changes_take_effect_at_the_call() {
+    let mut list = vec![0xB8, 0, 1, 0x13];
+    list.extend(cp(CP_VCD_LO, 3));
+    list.resize(32, 0);
+    let mut bytes = bp(0x28, 7 << 7);
+    bytes.extend(cp(CP_VCD_LO, 1));
+    bytes.extend(call_list(0, 32));
+    bytes.extend([0xB8, 0, 1, 0x14, 0x15]);
+    bytes.extend(cp(CP_VCD_LO, 0));
+    bytes.extend(bp(0x45, 2));
+    for chunk in [bytes.len(), 1] {
+        let mut gpu = Gpu::default();
+        let mut events = Vec::new();
+        for part in bytes.chunks(chunk) {
+            gpu.write(part, &list, &mut |e| match e {
+                Event::Draw(_) => events.push("draw"),
+                Event::Finish => events.push("finish"),
+                _ => panic!("unexpected event"),
+            })
+            .expect("valid list and outer draws");
+        }
+        assert_eq!(events, ["draw", "draw", "finish"]);
+        assert_eq!(gpu.state().cp[CP_VCD_LO as usize], 0);
+
+        let mut dec = Decoder::default();
+        let mut st = State::default();
+        let mut payloads = Vec::new();
+        for part in bytes.chunks(chunk) {
+            let err = dec.walk(part, |dec, cmd| {
+                st.apply(&cmd, dec, &mut |_, _| list.clone(), &mut |_, c| {
+                    if let Command::Draw { data, .. } = c {
+                        payloads.push(data.clone());
+                    }
+                })
+                .unwrap();
+            });
+            assert_eq!(err, None);
+        }
+        assert_eq!(payloads, [vec![0x13], vec![0x14, 0x15]]);
+    }
+}
+
+#[test]
+fn display_list_self_call_is_ignored_without_losing_either_tail() {
+    let mut list = call_list(0, 32);
+    list.extend(bp(0x45, 2));
+    list.resize(32, 0);
+    let mut gpu = Gpu::default();
+    let mut bytes = call_list(0, 32);
+    bytes.extend([0x61, 0x45]);
+    let mut finishes = 0;
+    let mut sink = |e: Event| {
+        assert!(matches!(e, Event::Finish));
+        finishes += 1;
+    };
+    assert!(matches!(
+        gpu.write(&bytes, &list, &mut sink),
+        Err(gpu::Fault::Stream(Error::NestedList { at: 0 }))
+    ));
+    gpu.write(&[0, 0, 2], &list, &mut sink).unwrap();
+    assert_eq!(finishes, 2);
+}
+
+#[test]
+fn display_list_call_uses_complete_bursts_only() {
+    assert_eq!(
+        Decoder::default().decode(&call_list(63, 39)).unwrap(),
+        [Command::CallList { addr: 32, size: 32 }]
+    );
+}
+
+#[test]
+fn display_list_outside_ram_is_a_fault_not_zero_padding() {
+    let mut gpu = Gpu::default();
+    let mut bytes = call_list(32, 32);
+    bytes.extend(bp(0x45, 2));
+    let mut finishes = 0;
+    assert!(matches!(
+        gpu.write(&bytes, &[0; 63], &mut |_| finishes += 1),
+        Err(gpu::Fault::Stream(Error::ListRange { addr: 32, size: 32 }))
+    ));
+    assert_eq!(finishes, 1);
+}
+
 #[test]
 fn a_copy_releases_memory_before_the_next_list_command() {
     let mem = std::cell::RefCell::new(vec![0u8; 64]);
-    let list = [bp(0x52, 0), bp(0x64, 1), bp(0x65, 1 << 10)].concat();
+    let mut list = [bp(0x52, 0), bp(0x64, 1), bp(0x65, 1 << 10)].concat();
+    list.resize(32, 0); // call sizes are whole 32-byte lines
     mem.borrow_mut()[..list.len()].copy_from_slice(&list);
     let mut gpu = Gpu::default();
     gpu.write_scoped(
-        &[0x40, 0, 0, 0, 0, 0, 0, 0, 15],
+        &[0x40, 0, 0, 0, 0, 0, 0, 0, 32],
         || std::cell::Ref::map(mem.borrow(), Vec::as_slice),
         &mut |e| {
             if let Event::Copy(_) = e {
