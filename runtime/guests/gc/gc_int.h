@@ -40,7 +40,19 @@ void rl_gc_si_write(rl_gc *m, unsigned i, uint32_t v);
 uint32_t rl_gc_si_read(rl_gc *m, unsigned i);
 void rl_gc_di_write(rl_gc *m, unsigned i, uint32_t v);
 
+/** @brief Zelda tasks mix in 80-sample blocks; output addresses are planar. */
+typedef struct rl_gc_zelda {
+    uint32_t voices, pb, output[2];
+    uint16_t gain;
+    int16_t bus[13][80];
+    int16_t taps[256], afc[32];
+} rl_gc_zelda;
+
+void rl_gc_zelda_command(rl_gc *m, const uint32_t *cmd);
+void rl_gc_zelda_frame(rl_gc *m);
+
 struct rl_gc {
+    rl_gc_zelda zelda;
     rl_gc_di di;
     /** @brief SI channels and transfer RAM, host control indices and the next poll. */
     struct {
