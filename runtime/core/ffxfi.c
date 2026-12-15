@@ -3,7 +3,7 @@
  * @brief AMD FidelityFX Frame Interpolation and Optical Flow (FSR 3.1.4, MIT; provenance in runtime/third_party/ffxfi)
  * on the runtime's Vulkan calls (ffxfi.h): the dispatch logic of ffx_frameinterpolation.cpp and ffx_opticalflow.cpp,
  * with ffx_fsr3.cpp's glue between them (optical flow on the HUD-less colour, its 8 px blocks, the scale of one over
- * the display size). The passes are FidelityFX's GLSL, unchanged, compiled per option set into ffxfi_data.h and
+ * the display size). The passes are FidelityFX's GLSL with the two changes in NOTICE, compiled into ffxfi_data.h and
  * ffxof_data.h.
  *
  * What differs: the maximum render size is the display size, the depth is never infinite, there is no debug view,
