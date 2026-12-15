@@ -43,9 +43,14 @@ void rl_gc_di_write(rl_gc *m, unsigned i, uint32_t v);
 /** @brief Zelda tasks mix in 80-sample blocks; output addresses are planar. */
 typedef struct rl_gc_zelda {
     uint32_t voices, pb, output[2];
+    /* Counted lists can arrive while waiting for the CPU's frame-end ACK. */
+    uint32_t cmd[64], replies[16];
+    uint16_t masks[16], current;
+    uint8_t used, words, groups, count, frames, frame;
+    bool notify, blocked, halted;
     uint16_t gain;
     int16_t bus[13][80];
-    int16_t taps[256], afc[32], wave[4][64];
+    int16_t taps[256], afc[32], wave[4][64], sine[128];
     uint32_t reverb;
     bool prepared;
     uint16_t cursor[4];
@@ -53,7 +58,10 @@ typedef struct rl_gc_zelda {
 } rl_gc_zelda;
 
 void rl_gc_zelda_command(rl_gc *m, const uint32_t *cmd);
-void rl_gc_zelda_frame(rl_gc *m);
+bool rl_gc_zelda_render(rl_gc *m, unsigned limit);
+bool rl_gc_zelda_boot(rl_gc *m, uint32_t hash);
+bool rl_gc_zelda_mail(rl_gc *m, uint32_t value);
+void rl_gc_zelda_next(rl_gc *m);
 
 struct rl_gc {
     rl_gc_zelda zelda;
@@ -105,8 +113,6 @@ struct rl_gc {
     /** @brief ROM upload and the active HLE task. */
     uint32_t dsp_image, dsp_hash, dsp_pb, dsp_output;
     uint16_t dsp_command, dsp_len;
-    uint32_t light_cmd[5];
-    uint8_t light_words, light_frames;
     /** @brief Pending AX list size and the cycle-delayed yield interrupt. */
     uint16_t ax_words;
     bool ax_yield;

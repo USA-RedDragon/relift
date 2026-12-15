@@ -198,3 +198,91 @@ TEST(gc_zelda_prefetches_next_return_before_sync)
     CHECK_EQ(sample(m->mem1 + 0x7000, 88), 4000);
     rl_gc_destroy(m);
 }
+static uint32_t receive_mail(rl_gc *m)
+{
+    uint32_t hi = rl_gc_read(m, 0xcc005004, 2);
+    return hi << 16 | rl_gc_read(m, 0xcc005006, 2);
+}
+
+static void upload(rl_gc *m, const uint8_t *id)
+{
+    memcpy(m->mem1 + 0x1000, id, 11);
+    const uint32_t upload_words[] = {0x80f3a001, 0x1000, 0x80f3a002, 11, 0x80f3d001, 0};
+    for (unsigned i = 0; i < sizeof upload_words / sizeof *upload_words; i++)
+        rl_gc_dsp_mail(m, upload_words[i]);
+}
+
+TEST(gc_zelda_group_masks_and_reply_queue)
+{
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    /* Generated Ector preimage, not an executable DSP program. */
+    const uint8_t id[] = {0, 2, 0, 6, 4, 1, 0, 0, 3, 5, 0};
+    upload(m, id);
+    CHECK_EQ(m->dsp_hash, 0x86840740);
+    CHECK_EQ(receive_mail(m), 0xdcd10000);
+    CHECK_EQ(receive_mail(m), 0xf3551111);
+    uint8_t *p = source(m, 0);
+    memcpy(p + 16 * 384, p, 384);
+    const uint32_t setup[] = {5, 0x81000011, 0x2000, 0x3000, 0x4000, 0x5000};
+    for (unsigned i = 0; i < sizeof setup / sizeof *setup; i++)
+        rl_gc_dsp_mail(m, setup[i]);
+    CHECK_EQ(receive_mail(m), 0xdcd10004);
+    CHECK_EQ(receive_mail(m), 0xf3558100);
+    rl_gc_dsp_mail(m, 3);
+    rl_gc_dsp_mail(m, 0x82011000);
+    rl_gc_dsp_mail(m, 0x6000);
+    rl_gc_dsp_mail(m, 0x7000);
+    rl_gc_dsp_mail(m, 0);
+    rl_gc_dsp_mail(m, 0x8000);
+    CHECK_EQ(sample(p, 4), 0);
+    CHECK_EQ(sample(m->mem1 + 0x6000, 0), 0);
+    CHECK(!m->dsp_mail);
+    rl_gc_dsp_mail(m, 0);
+    rl_gc_dsp_mail(m, 0x10000);
+    CHECK_EQ(sample(p + 16 * 384, 4), 1);
+    CHECK_EQ(sample(m->mem1 + 0x6000, 0), 4096);
+    CHECK_EQ(receive_mail(m), 0xdcd10004);
+    CHECK_EQ(receive_mail(m), 0xf355ff00);
+    CHECK_EQ(receive_mail(m), 0xdcd10005);
+    rl_gc_dsp_mail(m, 1);
+    rl_gc_dsp_mail(m, 0x80000000);
+    CHECK(!m->dsp_mail);
+    rl_gc_dsp_mail(m, 0xcdd10003);
+    CHECK_EQ(receive_mail(m), 0xdcd10004);
+    CHECK_EQ(receive_mail(m), 0xf3558000);
+    rl_gc_destroy(m);
+}
+TEST(gc_zelda_whole_frame_spatial_mix)
+{
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    const uint8_t id[] = {1, 1, 2, 6, 6, 4, 6, 6, 0, 1, 2};
+    upload(m, id);
+    CHECK_EQ(receive_mail(m), 0xdcd10000);
+    CHECK_EQ(receive_mail(m), 0xf3551111);
+    uint8_t *p = source(m, 0);
+    word(p, 0x2c, 1);
+    word(p, 0x2a, 0x4000);
+    word(p, 0x2b, 0x2000);
+    word(m->mem1 + 0x3400, 127, 0x4000);
+    const uint32_t setup[] = {5, 0x81000001, 0x2000, 0x3000, 0x4000, 0x5000};
+    for (unsigned i = 0; i < sizeof setup / sizeof *setup; i++)
+        rl_gc_dsp_mail(m, setup[i]);
+    CHECK_EQ(receive_mail(m), 0xdcd10004);
+    CHECK_EQ(receive_mail(m), 0xf3558100);
+    const uint32_t begin[] = {3, 0x82011000, 0x6000, 0x7000, 0, 0x80000000};
+    for (unsigned i = 0; i < sizeof begin / sizeof *begin; i++)
+        rl_gc_dsp_mail(m, begin[i]);
+    CHECK_EQ(sample(p, 4), 1);
+    CHECK(!m->dsp_mail);
+    rl_gc_dsp_mail(m, 0);
+    CHECK_EQ(sample(p, 4), 0);
+    CHECK_EQ(sample(m->mem1 + 0x6000, 0), 256);
+    CHECK_EQ(sample(m->mem1 + 0x7000, 0), 0);
+    CHECK_EQ(sample(p, 0x2a), 0x2000);
+    CHECK_EQ(receive_mail(m), 0xdcd10004);
+    CHECK_EQ(receive_mail(m), 0xf355ff00);
+    CHECK_EQ(receive_mail(m), 0xdcd10005);
+    rl_gc_destroy(m);
+}
