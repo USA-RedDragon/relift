@@ -52,6 +52,8 @@ typedef struct entry {
     VkPipeline p;
     /** @brief 0 while a thread is making it, 1 made, 2 the driver refused, 3 made for the driver's cache and destroyed. */
     int state;
+    /** @brief A draw needs the handle a cache-only warm-up is building. */
+    bool wanted;
 } entry;
 
 typedef struct table {
@@ -993,29 +995,39 @@ static VkPipeline library(table *t, const void *key, size_t len, VkGraphicsPipel
     if (p && t_release &&
         (part == VK_GRAPHICS_PIPELINE_LIBRARY_PRE_RASTERIZATION_SHADERS_BIT_EXT ||
          part == VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT)) {
-        VK(vkDestroyPipeline)(g.dev, p, NULL);
         pthread_mutex_lock(&P.lock);
-        e->p = NULL;
-        e->state = 3;
-        pthread_cond_broadcast(&P.cv);
+        bool release = !e->wanted;
+        if (release) {
+            e->state = 3;
+            pthread_cond_broadcast(&P.cv);
+        }
         pthread_mutex_unlock(&P.lock);
-        t_released = true;
-        return NULL;
+        if (release) {
+            VK(vkDestroyPipeline)(g.dev, p, NULL);
+            t_released = true;
+            return NULL;
+        }
     }
     finish(e, p);
     return p;
 }
 
-bool nvn_spec_at_run_time(uint32_t n, const VkSpecializationMapEntry *map, uint32_t *vals)
+/** @brief Form the runtime key. A draw already using it still needs the compiler on a miss. */
+static bool runtime_kinds(uint32_t n, const VkSpecializationMapEntry *map, uint32_t *vals, bool include_generic)
 {
     bool any = false;
     for (uint32_t i = 0; i < n; i++)
         if (map[i].constantID >= NVN_FETCH_KIND_SPEC && map[i].constantID < NVN_FETCH_KIND_SPEC + 0x100u &&
-            vals[i] != NVN_KIND_AT_RUN_TIME) {
+            (include_generic || vals[i] != NVN_KIND_AT_RUN_TIME)) {
             vals[i] = NVN_KIND_AT_RUN_TIME;
             any = true;
         }
     return any;
+}
+
+bool nvn_spec_at_run_time(uint32_t n, const VkSpecializationMapEntry *map, uint32_t *vals)
+{
+    return runtime_kinds(n, map, vals, false);
 }
 
 /** @brief A library or compute pipeline of exact texture kinds the exact-kind worker is to make. */
@@ -1027,9 +1039,20 @@ typedef struct exact_job {
     VkPipelineLayout layout;
 } exact_job;
 
+/** @brief A draw that has neither library ready. Owned by its waiting caller. */
+typedef struct demand {
+    struct demand *next;
+    const nvn_pipe_key *key;
+    uint32_t stage;
+    VkPipeline result;
+    char why[sizeof t_why];
+    bool done;
+} demand;
+
 static struct {
     pthread_mutex_t lock;
     pthread_cond_t cv;
+    demand *urgent;
     exact_job *q;
     uint32_t n, cap;
     bool started;
@@ -1046,8 +1069,23 @@ static void *exact_main(void *arg)
     (void)arg;
     for (;;) {
         pthread_mutex_lock(&X.lock);
-        while (!X.n)
+        while (!X.n && !X.urgent)
             pthread_cond_wait(&X.cv, &X.lock);
+        if (X.urgent) {
+            demand *d = X.urgent;
+            X.urgent = d->next;
+            pthread_mutex_unlock(&X.lock);
+            t_why[0] = 0;
+            VkPipeline p = d->stage ? fragment_library(d->key) : vertex_library(d->key);
+            if (!p)
+                memcpy(d->why, t_why, sizeof d->why);
+            pthread_mutex_lock(&X.lock);
+            d->result = p;
+            d->done = true;
+            pthread_cond_broadcast(&X.cv);
+            pthread_mutex_unlock(&X.lock);
+            continue;
+        }
         exact_job *j = malloc(sizeof *j);
         if (j)
             *j = X.q[--X.n];
@@ -1065,6 +1103,19 @@ static void *exact_main(void *arg)
     return NULL;
 }
 
+/** @brief Start the compiler once, retrying after a failed create. X.lock held. */
+static bool exact_start(void)
+{
+    if (!X.started) {
+        pthread_t t;
+        if (pthread_create(&t, NULL, exact_main, NULL) != 0)
+            return false;
+        pthread_detach(t);
+        X.started = true;
+    }
+    return true;
+}
+
 /** @brief Queues j for the exact-kind worker, starting it the first time. */
 static void exact_queue(const exact_job *j)
 {
@@ -1079,16 +1130,11 @@ static void exact_queue(const exact_job *j)
         X.q = q;
         X.cap = cap;
     }
-    X.q[X.n++] = *j;
-    bool start = !X.started;
-    X.started = true;
-    pthread_cond_signal(&X.cv);
-    pthread_mutex_unlock(&X.lock);
-    if (start) {
-        pthread_t t;
-        if (pthread_create(&t, NULL, exact_main, NULL) == 0)
-            pthread_detach(t);
+    if (exact_start()) {
+        X.q[X.n++] = *j;
+        pthread_cond_broadcast(&X.cv);
     }
+    pthread_mutex_unlock(&X.lock);
 }
 
 static VkPipeline vertex_library(const nvn_pipe_key *k)
@@ -1498,6 +1544,60 @@ VkPipeline nvn_pipe_graphics_packed(const uint8_t *pk, uint32_t len, const char 
     return p;
 }
 
+/**
+ * @brief Select the one library a draw needs. Never race a cold generic build on
+ * replay against the same shader's exact specialization. A resident generic
+ * library covers a missing exact one immediately. If neither is ready, join a
+ * pending make or reuse a warmed key before starting a cold exact make.
+ */
+static VkPipeline draw_variant(const nvn_pipe_key *k, uint32_t stage, const stage_key *sk, nvn_pipe_key *rt)
+{
+    table *t = stage ? &P.fs : &P.pr;
+    stage_key generic;
+    rt->mods[1 - stage] = 0;
+    stage_of(rt, stage, &generic);
+    uint32_t eh = hash_bytes(sk, sizeof *sk), gh = hash_bytes(&generic, sizeof generic);
+    pthread_mutex_lock(&P.lock);
+    entry *exact = find_locked(t, sk, sizeof *sk, eh);
+    entry *fallback = find_locked(t, &generic, sizeof generic, gh);
+    VkPipeline ready = exact && exact->p ? exact->p : fallback ? fallback->p : NULL;
+    bool specialize = ready && !exact;
+    bool use_generic = fallback && fallback->state != 2 && (!exact || exact->state == 2);
+    entry *chosen = use_generic ? fallback : exact;
+    if (!ready && chosen && chosen->state == 0)
+        chosen->wanted = true;
+    pthread_mutex_unlock(&P.lock);
+    if (ready) {
+        if (specialize) {
+            exact_job j = { .what = (int)stage, .k = *k };
+            exact_queue(&j);
+        }
+        return ready;
+    }
+
+    /* No shader can draw yet. Give demand priority over speculative jobs and
+     * release a warm-up gate slot before waiting for the compiler. */
+    demand d = { .key = use_generic ? rt : k, .stage = stage };
+    uint32_t held = nvn_gate_pause();
+    pthread_mutex_lock(&X.lock);
+    if (exact_start()) {
+        d.next = X.urgent;
+        X.urgent = &d;
+        pthread_cond_broadcast(&X.cv);
+        while (!d.done)
+            pthread_cond_wait(&X.cv, &X.lock);
+    }
+    pthread_mutex_unlock(&X.lock);
+    nvn_gate_resume(held);
+    if (!d.done) /* Resource exhaustion: no compiler exists to wait for. */
+        return stage ? fragment_library(k) : vertex_library(k);
+    if (!d.result)
+        snprintf(t_why, sizeof t_why, "%s", d.why[0] ? d.why : "the compiler could not make the shader library");
+    else if (!t_quiet)
+        t_made_stage = true;
+    return d.result;
+}
+
 static VkPipeline graphics_made(const nvn_pipe_key *k)
 {
     maybe_save();
@@ -1524,10 +1624,8 @@ static VkPipeline graphics_made(const nvn_pipe_key *k)
         stage_of(&part, s, &sk);
         VkPipeline have = peek(s ? &P.fs : &P.pr, &sk, sizeof sk);
         nvn_pipe_key rt = *k;
-        if (!have && P.warmed && nvn_spec_at_run_time(rt.nspec[s], rt.spec_map[s], rt.spec[s])) {
-            exact_job j = { .what = (int)s, .k = *k };
-            exact_queue(&j);
-            libs[1 + s] = s ? fragment_library(&rt) : vertex_library(&rt);
+        if (!have && !t_quiet && runtime_kinds(rt.nspec[s], rt.spec_map[s], rt.spec[s], true)) {
+            libs[1 + s] = draw_variant(k, s, &sk, &rt);
         } else {
             libs[1 + s] = have ? have : s ? fragment_library(k) : vertex_library(k);
         }
