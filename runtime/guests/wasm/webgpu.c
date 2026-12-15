@@ -229,6 +229,7 @@ static rlw_val mapped(rlw_realm *r, void *data, rlw_val self, const rlw_val *arg
     rlw_val range = wrap(r,"ArrayBuffer",(resource){.type=RANGE,.h.ptr=ptr,.size=(size_t)size,.generation=p->generation});
     rlw_set(r,range,"\001owner",rlw_retain(r,self));
     rlw_set(r,range,"byteLength",rlw_number(r,size));
+    rlw_storage(r, range, rlw_gpu_bytes);
     return range;
 }
 

@@ -771,6 +771,78 @@ int main(void) {
 }
 
 #[test]
+fn uint8_views_copy_between_guest_and_host_ranges() {
+    run(
+        r#"(module
+      (import "./t.js" "view" (func (param externref i32 i32) (result externref)))
+      (import "./t.js" "store" (func (param externref i32 i32)))
+      (import "./t.js" "read" (func (param i32 i32 externref)))
+      (import "./t.js" "own" (func (param i32) (result externref)))
+      (import "./t.js" "slice" (func (param i32 i32) (result externref)))
+      (import "./t.js" "copy" (func (param externref) (result externref)))
+      (memory 1) (data (i32.const 8) "data"))"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        view: function(arg0, arg1, arg2) {
+            const ret = new Uint8Array(arg0, arg1 >>> 0, arg2 >>> 0);
+            return ret;
+        },
+        store: function(arg0, arg1, arg2) {
+            arg0.set(getArrayU8FromWasm0(arg1, arg2));
+        },
+        read: function(arg0, arg1, arg2) {
+            Uint8Array.prototype.set.call(getArrayU8FromWasm0(arg0, arg1), arg2);
+        },
+        own: function(arg0) {
+            const ret = new Uint8Array(arg0 >>> 0);
+            return ret;
+        },
+        slice: function(arg0, arg1) {
+            const ret = new Uint8Array(getArrayU8FromWasm0(arg0, arg1));
+            return ret;
+        },
+        copy: function(arg0) {
+            const ret = new Uint8Array(arg0);
+            return ret;
+        },
+    };
+}"#,
+        r#"
+#include <assert.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c=rl_wasm_new(&t_module,&mem);
+    rlw_realm *r=rlw_realm_new();
+    rlw_bindgen h={.realm=r}; c->host=&h;
+    assert(!rl_wasm_instantiate(c,mem));
+    uint64_t size=8, array, view, copy, slice;
+    assert(!rl_wasm_call(c,mem,3,&size,&array));
+    uint64_t args[]={rlw_get(r,array,"buffer"),2,4};
+    assert(!rl_wasm_call(c,mem,0,args,&view));
+    uint64_t put[]={view,8,4};
+    assert(!rl_wasm_call(c,mem,1,put,NULL));
+    assert(!rl_wasm_call(c,mem,5,&view,&copy));
+    assert(!rl_wasm_call(c,mem,4,put+1,&slice));
+    uint64_t read[]={32,8,array};
+    assert(!rl_wasm_call(c,mem,2,read,NULL) && !memcmp(mem+32,"\0\0data\0\0",8));
+    memset(mem+8,0,4);
+    assert(!rl_wasm_call(c,mem,1,put,NULL));
+    read[2]=copy;
+    assert(!rl_wasm_call(c,mem,2,read,NULL) && !memcmp(mem+32,"data",4));
+    read[2]=slice;
+    assert(!rl_wasm_call(c,mem,2,read,NULL) && !memcmp(mem+32,"data",4));
+    args[1]=5;
+    assert(rl_wasm_call(c,mem,0,args,&view)==RL_WASM_TRAP_MEMORY);
+    rlw_realm_free(r);
+    rl_wasm_free(c,mem);
+}
+"#,
+        "wasm-byte-copy",
+    );
+}
+#[test]
 fn a_memory_buffer_view_aliases_guest_bytes() {
     run(
         r#"(module

@@ -27,6 +27,8 @@ rlw_val rlw_wait_function(rl_ctx *c);
 rlw_val rlw_datetime(rlw_realm *r, rlw_val options);
 double rlw_now(void);
 rlw_val rlw_date(rlw_realm *r, double ms);
+rlw_val rlw_u8_new(rl_ctx *c, uint8_t *mem, rlw_val buffer, uint32_t offset, uint64_t length);
+rlw_val rlw_copy_bytes(rl_ctx *c, uint8_t *mem, uint32_t addr, uint32_t length, rlw_val source);
 rlw_val rlw_module(rl_ctx *c);
 rl_ctx *rlw_new_sharing(rlw_realm *r, rlw_val module, rlw_val memory, uint8_t **mem);
 rlw_val rlw_memory(rl_ctx *c, uint8_t *mem);
