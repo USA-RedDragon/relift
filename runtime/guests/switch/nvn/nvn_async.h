@@ -19,7 +19,7 @@ bool nvn_async_post(nvn_async_fn run, void *arg);
  * on, a game thread then waits, holding no NVN lock and off its core, until the worker finished the item.
  */
 bool nvn_async_post_at(const char *entry, nvn_async_fn run, void *arg);
-/** @brief Keep the preceding replay barrier but leave the sync's texture wait on the render thread. */
+/** @brief A sync-backed acquire can return the index one present ahead; its signal stays in FIFO order. */
 bool nvn_async_post_acquire(nvn_async_fn run, void *arg);
 /**
  * @brief RELIFT_NVN_RENDER_THREAD=1 (default off; an nvn_flag, so RELIFT_NVN_AB=RENDER_THREAD:n flips it at presents):
@@ -28,12 +28,10 @@ bool nvn_async_post_acquire(nvn_async_fn run, void *arg);
  */
 bool nvn_render_thread_on(void);
 /**
- * @brief RELIFT_NVN_RT_AHEAD=1 (default off, an nvn_flag; only with RELIFT_NVN_CAPTURE=1): with the render thread on,
- * the game does not wait for the jobs of entry points whose results it never reads (nvn_rt_ahead_entry: submit,
- * event signal, fence and wait syncs, present, finalize). Each job reads guest memory as the capture taken when it
- * was posted, so the game's later CPU writes do not reach it; entry points that return results (acquire, nvnSyncWait,
- * nvnQueueFinish) and every other proc's drain still wait for every job before them, so the game's own nvnSyncWait
- * is its frame wait.
+ * @brief With the render thread on, the game can run past nvn_rt_ahead_entry jobs. Replay reads memory live:
+ * storage in use by a submitted command stays live until the guest's fence completes. A sync-backed acquire
+ * can return the next index before the last present runs, but the signal and later work stay in FIFO order.
+ * An acquire without a sync, QueueFinish and ordinary drained procs still wait for earlier jobs.
  */
 bool nvn_rt_ahead_on(void);
 /** @brief Whether the render thread lets the game run on past a job of entry with RELIFT_NVN_RT_AHEAD on. */

@@ -376,6 +376,52 @@ TEST(nvn_queued_replay_sees_the_texture_as_it_was_posted_without_a_drain)
     nvn_render_thread_force(-1);
 }
 
+static _Atomic int present_gate, acquire_returned;
+
+static void held_present(void *arg)
+{
+    while (atomic_load(&present_gate) < (int)(uintptr_t)arg) {
+        struct timespec ts = { 0, 100000 };
+        nanosleep(&ts, NULL);
+    }
+}
+
+static void *post_acquire(void *arg)
+{
+    atomic_store(&acquire_returned, nvn_async_post_acquire(async_item, arg) ? 1 : -1);
+    return NULL;
+}
+
+TEST(nvn_sync_acquire_can_record_one_frame_ahead_but_signals_in_queue_order)
+{
+    nvn_async_drain();
+    atomic_store(&async_n, 0);
+    atomic_store(&present_gate, 0);
+    atomic_store(&acquire_returned, 0);
+    CHECK(nvn_async_post_at("nvnQueuePresentTexture", held_present, (void *)1));
+    CHECK(nvn_async_post_at("nvnQueuePresentTexture", held_present, (void *)2));
+    pthread_t poster;
+    CHECK_EQ(pthread_create(&poster, NULL, post_acquire, (void *)7), 0);
+    struct timespec tick = { 0, 1000000 };
+    for (int i = 0; i < 1000 && nvn_async_pending() != 3; i++)
+        nanosleep(&tick, NULL);
+    CHECK_EQ(nvn_async_pending(), 3u);
+    CHECK_EQ(atomic_load(&acquire_returned), 0);
+    atomic_store(&present_gate, 1);
+    for (int i = 0; i < 1000 && !atomic_load(&acquire_returned); i++)
+        nanosleep(&tick, NULL);
+    int returned = atomic_load(&acquire_returned);
+    CHECK_EQ(atomic_load(&async_n), 0u);
+    CHECK(nvn_async_post_at("nvnQueueWaitSync", async_item, (void *)8));
+    atomic_store(&present_gate, 2);
+    pthread_join(poster, NULL);
+    nvn_async_drain();
+    CHECK_EQ(returned, 1);
+    CHECK_EQ(atomic_load(&async_n), 2u);
+    CHECK_EQ(atomic_load(&async_seen[0]), 7u);
+    CHECK_EQ(atomic_load(&async_seen[1]), 8u);
+}
+
 TEST(nvn_rt_ahead_lets_the_game_run_past_a_submit_and_waits_at_its_own_sync_wait)
 {
     nvn_async_drain();
