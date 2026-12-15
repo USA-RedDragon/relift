@@ -4711,7 +4711,7 @@ TEST(nvn_gpuprof_a_new_wait_site_after_a_report_starts_its_count_at_zero)
 typedef struct od_env {
     rl_ctx *c;
     uint8_t *m;
-    uint64_t at, gpu, hp;
+    uint64_t at, gpu, hp, pool;
     replay r;
     bool up;
 } od_env;
@@ -4734,6 +4734,7 @@ static void od_boot(od_env *e)
     nvn_mirror_on_demand_force(1);
     nvn_mirror_check_force(1, 0);
     uint64_t heap = t_heap(e->c, 0x400000), pool = heap + 0x100;
+    e->pool = pool;
     e->hp = hos.vm.host_page;
     e->at = (heap + 0x40000 + 16 * e->hp - 1) / (16 * e->hp) * (16 * e->hp);
     e->m = t_mem();
@@ -4750,6 +4751,47 @@ static void od_end(void)
     nvn_mirror_check_force(-1, 0);
     nvn_mirror_on_demand_force(-1);
     rl_settings_set("nvn.memory", "auto");
+}
+
+/** A device-written texture stays in the mirror for the GPU's read; a following CPU read still lands it. */
+TEST(nvn_mirror_on_demand_texture_upload_keeps_the_gpu_write_pending)
+{
+    od_env e;
+    od_boot(&e);
+    if (e.up) {
+        uint64_t pool = e.pool, tex = pool + 0x700;
+        nvn_tex_desc d = { .target = 1, .format = 37, .width = 16, .height = 4, .depth = 1, .levels = 1,
+                           .flags = 1u << 4, .stride = 64, .pool = pool, .offset = 8 * e.hp,
+                           .swizzle = { 2, 3, 4, 5 } };
+        CHECK_EQ(nvn_pool_gpu(pool), e.gpu);
+        CHECK(nvn_tex_layout(&d) && nvn_texture_record(tex, &d, NULL));
+        static nvn_gfx st;
+        memset(&st, 0, sizeof st);
+        e.r.st = &st;
+        vimg *v = nvn_vk_image(&e.r, tex);
+        CHECK(v != NULL);
+        CHECK(nvn_vk_flush(&e.r));
+        CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64));
+        CHECK(nvn_track_pend_any(e.at + 8 * e.hp, 256));
+        CHECK(nvn_vk_reading_guest(v->storage, v->d.size));
+        CHECK(nvn_untile_move(&e.r, v, false));
+        uint8_t *pixels = nvn_vk_read_rgba8(&e.r, v);
+        CHECK(pixels != NULL);
+        CHECK_EQ(pixels[20], 106u);
+        free(pixels);
+        CHECK(nvn_track_pend_any(e.at + 8 * e.hp, 256));
+        CHECK_EQ(rl_ld32(e.m, e.at + 8 * e.hp + 20), 106u);
+        /* A subsequent upload must see a CPU change, not just the last device write. */
+        CHECK(!t_write(e.at + 8 * e.hp + 20, 0xd3).faulted);
+        CHECK(nvn_vk_reading_guest(v->storage, v->d.size));
+        CHECK(nvn_untile_move(&e.r, v, false));
+        pixels = nvn_vk_read_rgba8(&e.r, v);
+        CHECK(pixels != NULL);
+        CHECK_EQ(pixels[20], 0xd3u);
+        CHECK_EQ(pixels[24], 107u);
+        free(pixels);
+    }
+    od_end();
 }
 
 /** The shadow sees only the surviving device bytes, when the guest accesses the pending unit. */

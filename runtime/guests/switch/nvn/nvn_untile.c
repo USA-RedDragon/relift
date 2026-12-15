@@ -1,12 +1,13 @@
 /**
  * @file nvn_untile.c
  * @brief Texture bytes moved between the guest's storage and a host image on the GPU (untile.comp): an upload reads
- * the storage through the buffer the storage's pool is imported as, a write-back writes it there, each texel's bytes
+ * the storage through the pool's buffer, a write-back writes it there, each texel's bytes
  * unchanged, in the guest's layout (block-linear or pitch-linear), with no CPU pass over the texels and no staging
  * copy.
  *
  * Only what the shader can move bit for bit goes this way: color images with storage usage, of 4, 8 or 16 bytes
- * per texel, one sample, in a pool the device imported, with a 4-byte-aligned storage. An upload of an image a shader
+ * per texel, one sample, with 4-byte-aligned storage. Direct color uploads can also read a synchronized mirror
+ * rather than an import. An upload of an image a shader
  * cannot store to (a depth format, a compressed one) of 4, 8 or 16 bytes per texel or block goes from the storage
  * into a packed device buffer on the GPU and from there into the image by a buffer copy (nvn_untile_upload_packed).
  * Anything else falls back to the CPU path (nvn_tex_copy through a staging buffer).
@@ -185,19 +186,23 @@ void nvn_untile_arena_stats(uint64_t *made, uint64_t *cut)
 }
 
 /**
- * @brief The device address of guest bytes [guest, guest + size) through an imported pool; 0 when none holds them or
- * the pool is a mirror (nvn_mirror.c), whose bytes the moves would read stale and write without a readback.
+ * @brief The device address of guest bytes [guest, guest + size), or 0 when unavailable. Only a texture upload
+ * after the guest read barrier supplies a replay: it can use a mirror by recording outstanding CPU writes before
+ * the move. Probes and writes still require an imported pool (a mirror write also needs readback tracking).
  */
-static uint64_t guest_address(uint64_t guest, uint64_t size)
+static uint64_t move_address(uint64_t guest, uint64_t size, replay *upload)
 {
     void *buf;
     uint64_t off;
-    if (!nvn_guest_buffer(guest, size, &buf, &off) || nvn_mirror_buffer(buf))
+    if (!nvn_guest_buffer(guest, size, &buf, &off) ||
+        (nvn_mirror_buffer(buf) && (!upload || !nvn_mirror_sync(upload, false))))
         return 0;
     VkBufferDeviceAddressInfo ai = { .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO, .buffer = (VkBuffer)buf };
     uint64_t a = VK(vkGetBufferDeviceAddress)(g.dev, &ai);
     return a ? a + off : 0;
 }
+
+static uint64_t guest_address(uint64_t guest, uint64_t size) { return move_address(guest, size, NULL); }
 
 static bool movable(const vimg *v);
 static bool packable(const vimg *v);
@@ -537,7 +542,7 @@ bool nvn_untile_move(replay *r, vimg *v, bool tile)
     /* A depth upload the packed path takes (4-byte texels) costs one copy there, two through the twin. */
     if (v->aspect == VK_IMAGE_ASPECT_DEPTH_BIT)
         return (tile || !packable(v)) && depth_move(r, v, guest_address(v->storage, v->d.size), tile);
-    return movable(v) && move_at(r, v, guest_address(v->storage, v->d.size), tile);
+    return movable(v) && move_at(r, v, move_address(v->storage, v->d.size, tile ? NULL : r), tile);
 }
 
 bool nvn_untile_write_back(replay *r, vimg *v)
