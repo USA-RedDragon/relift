@@ -296,31 +296,30 @@ pub fn build_trace(
     dest: &Path,
     sel: &TraceSel,
     jobs: usize,
+    modes: &[Math],
 ) -> Result<Built, BoxError> {
     let dir = out.join(DIR);
     let set = Programs::dir(&dir)?;
     let device = std::fs::read(dir.join(DEVICE_FILE))?;
-    let built = translate_traced(
-        &set,
-        Some(&device),
-        dest,
-        jobs,
-        Math::Exact,
-        Some(sel),
-        &|_, _| true,
-    )
-    .map_err(|e| format!("{}: {e}", dest.display()))?;
-    relift_cache::write_if_changed(
-        &dest.join(table_file(Math::Exact, "stamp")),
-        format!(
-            "{} trace {}:{:?}\n",
-            stamp(Math::Exact),
-            sel.keys.join(","),
-            sel.spec
-        )
-        .as_bytes(),
-    )?;
-    Ok(built)
+    let mut first = None;
+    for &mode in modes {
+        let built = translate_traced(&set, Some(&device), dest, jobs, mode, Some(sel), &|_, _| {
+            true
+        })
+        .map_err(|e| format!("{}: {e}", dest.display()))?;
+        relift_cache::write_if_changed(
+            &dest.join(table_file(mode, "stamp")),
+            format!(
+                "{} trace {}:{:?}\n",
+                stamp(mode),
+                sel.keys.join(","),
+                sel.spec
+            )
+            .as_bytes(),
+        )?;
+        first.get_or_insert(built);
+    }
+    first.ok_or_else(|| "no shader math mode to trace".into())
 }
 
 /// `relift shaders`: translates the programs recorded in `out`/shaders again
@@ -351,7 +350,7 @@ pub fn run(
         m => host_modes(m, false),
     };
     let built = match trace {
-        Some((sel, dest)) => build_trace(out, dest, &TraceSel::parse(sel)?, jobs)?,
+        Some((sel, dest)) => build_trace(out, dest, &TraceSel::parse(sel)?, jobs, &modes)?,
         None => build(out, jobs, &modes)?,
     };
     ui.note(&relift_progress::Line::new().text(format!(
@@ -885,6 +884,50 @@ mod tests {
         assert_eq!(host_modes("exact", false), [Math::Exact]);
         assert_eq!(host_modes("both", false), BOTH);
         assert_eq!(host_modes("exact", true), BOTH, "a package carries both");
+    }
+
+    #[test]
+    fn traced_tables_follow_the_requested_math() {
+        use clap::Parser;
+        let out = scratch("trace-math");
+        let dir = out.join(DIR);
+        std::fs::create_dir_all(dir.join("programs")).unwrap();
+        let code = words(&[exit(), bra_self()]);
+        let key = hex(&relift_switch_formats::sha256(&code));
+        std::fs::write(dir.join("programs").join(format!("{key}.bin")), code).unwrap();
+        std::fs::write(dir.join(DEVICE_FILE), CAPS).unwrap();
+        let cli = crate::cli::Cli::try_parse_from(["relift", "shaders", "."]).unwrap();
+        let settings = configulator::Configulator::<crate::settings::Settings>::new()
+            .load()
+            .unwrap();
+        let mut ui = crate::ui::open(&settings, &cli);
+        for name in ["native", "both", "exact"] {
+            let dest = out.join(name);
+            run(
+                &out,
+                name,
+                Some((&format!("{key}:nan"), &dest)),
+                None,
+                &mut ui,
+            )
+            .unwrap();
+            for (mode, expected) in [
+                (Math::Native, name != "exact"),
+                (Math::Exact, name != "native"),
+            ] {
+                assert_eq!(
+                    dest.join(table_file(mode, "rlspv")).is_file(),
+                    expected,
+                    "{name}"
+                );
+                if expected {
+                    let tag =
+                        std::fs::read_to_string(dest.join(table_file(mode, "stamp"))).unwrap();
+                    assert!(tag.starts_with(&format!("{} trace {key}:", stamp(mode))));
+                }
+            }
+        }
+        std::fs::remove_dir_all(&out).unwrap();
     }
 
     #[test]
