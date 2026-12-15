@@ -923,17 +923,32 @@ static bool tl_start_retire(void)
     return true;
 }
 
+/* Turnip advertises VK_EXT_physical_device_drm on its DRM backend only. Use the physical device's
+ * extension list, not filesystem access in a sandbox or just the extensions enabled on the device. */
+static bool tl_no_drm;
+
+bool nvn_vk_timeline_needs_fences(uint32_t driver, uint32_t version, bool kgsl)
+{
+    /* Mesa encodes its Vulkan driver version as major:10, minor:10, patch:12. Before 26.3 a zero-timeout
+     * syncobj poll from timeline GC can block on KGSL. The two-submit probe misses this when the driver
+     * defers both submits until the host releases the first one. */
+    return kgsl && driver == VK_DRIVER_ID_MESA_TURNIP && version < ((26u << 22) | (3u << 12));
+}
+
 /**
- * @brief Whether the driver is a desktop one (NVIDIA, AMD, Intel, RADV, NVK) whose timeline signals never wait for
- * the GPU: the emulated timelines the probe looks for are Mesa's on kgsl. The probe holds a batch pending on the
- * queue, and NVIDIA's driver faulted under GPU contention while one was held (Xid 13 and 32), so it does not run
- * where the answer is known.
+ * @brief Returns TL_HOST for old Turnip on KGSL, TL_GPU on known desktop drivers and TL_UNKNOWN to probe.
+ * Holding a batch pending during the probe faulted NVIDIA's driver under contention (Xid 13 and 32),
+ * so it does not run where the answer is known.
  */
-static bool tl_desktop_driver(void)
+static int tl_driver_mode(void)
 {
     VkPhysicalDeviceVulkan12Properties p12 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES };
     VkPhysicalDeviceProperties2 pp = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &p12 };
     VK(vkGetPhysicalDeviceProperties2)(g.phys, &pp);
+#if defined(__ANDROID__)
+    if (nvn_vk_timeline_needs_fences(p12.driverID, pp.properties.driverVersion, tl_no_drm))
+        return TL_HOST;
+#endif
     switch (p12.driverID) {
     case VK_DRIVER_ID_AMD_PROPRIETARY:
     case VK_DRIVER_ID_AMD_OPEN_SOURCE:
@@ -942,9 +957,9 @@ static bool tl_desktop_driver(void)
     case VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS:
     case VK_DRIVER_ID_INTEL_OPEN_SOURCE_MESA:
     case VK_DRIVER_ID_MESA_NVK:
-        return true;
+        return TL_GPU;
     default:
-        return false;
+        return TL_UNKNOWN;
     }
 }
 
@@ -1007,7 +1022,13 @@ static void tl_start(void)
         rl_log(RL_LOG_INFO, "nvn", "the timeline is signaled by the %s (RELIFT_NVN_TIMELINE_SIGNAL)", e);
         return;
     }
-    if (tl_desktop_driver()) {
+    int mode = tl_driver_mode();
+    if (mode == TL_HOST) {
+        tl.found = tl.mode = TL_HOST;
+        rl_log(RL_LOG_INFO, "nvn", "the host signals the timeline after each fence (Turnip on KGSL before Mesa 26.3)");
+        return;
+    }
+    if (mode == TL_GPU) {
         tl.found = tl.mode = TL_GPU;
         rl_log(RL_LOG_INFO, "nvn", "the timeline is signaled by the GPU (a desktop driver: no probe)");
         return;
@@ -1321,8 +1342,7 @@ static bool device_hook(void *user, rl_vkdev_build *b)
     uint32_t next = 0;
     VK(vkEnumerateDeviceExtensionProperties)(g.phys, NULL, &next, NULL);
     VkExtensionProperties *exts = calloc(next + 1, sizeof *exts);
-    if (exts)
-        VK(vkEnumerateDeviceExtensionProperties)(g.phys, NULL, &next, exts);
+    tl_no_drm = exts && VK(vkEnumerateDeviceExtensionProperties)(g.phys, NULL, &next, exts) == VK_SUCCESS && next;
     feat.f13 = (VkPhysicalDeviceVulkan13Features){ .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
     VkPhysicalDeviceVulkan13Features *f13 = &feat.f13;
     rob2_on = false;
@@ -1361,6 +1381,8 @@ static bool device_hook(void *user, rl_vkdev_build *b)
             rl_log(RL_LOG_INFO, "nvn", "the host driver has %s", exts[i].extensionName);
     bool map2 = false, placed = false, cr_on = false;
     for (uint32_t i = 0; exts && i < next; i++) {
+        if (tl_no_drm && !strcmp(exts[i].extensionName, "VK_EXT_physical_device_drm"))
+            tl_no_drm = false; /* DRM backend, not KGSL. */
         map2 |= !strcmp(exts[i].extensionName, "VK_KHR_map_memory2");
         placed |= !strcmp(exts[i].extensionName, "VK_EXT_map_memory_placed");
     }
@@ -7178,7 +7200,7 @@ int nvn_vk_timeline_check(void)
     int found = __atomic_load_n(&tl.found, __ATOMIC_ACQUIRE);
     printf("  timeline probe: %s, the second signal returned in %.3f ms\n", found == TL_GPU ? "GPU signals" : "host signals",
            (double)tl.probe_ns / 1e6);
-    if (found != TL_GPU && !getenv("RELIFT_NVN_TIMELINE_SIGNAL"))
+    if (found != TL_GPU && tl_driver_mode() != TL_HOST && !getenv("RELIFT_NVN_TIMELINE_SIGNAL"))
         return 2; /* this PC's device signals timelines without waiting for the GPU */
     nvn_lock();
     nvn_vk_settle();

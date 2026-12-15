@@ -3184,6 +3184,18 @@ TEST(nvn_a_submit_never_waits_for_an_old_batch_while_a_slot_can_be_made)
     CHECK_EQ(nvn_vk_grow_check(), 0);
 }
 
+TEST(nvn_only_old_turnip_on_kgsl_needs_fence_retirement)
+{
+    /* Vulkan driver IDs and packed major.minor.patch. The probe can miss a blocked KGSL queue. */
+    const uint32_t turnip = 18, qualcomm = 8;
+    const uint32_t mesa26 = 26u << 22, mesa263 = mesa26 | (3u << 12);
+    CHECK(nvn_vk_timeline_needs_fences(turnip, mesa26, true));
+    CHECK(nvn_vk_timeline_needs_fences(turnip, mesa263 - 1, true));
+    CHECK(!nvn_vk_timeline_needs_fences(turnip, mesa263, true));
+    CHECK(!nvn_vk_timeline_needs_fences(turnip, mesa26, false));
+    CHECK(!nvn_vk_timeline_needs_fences(qualcomm, mesa26, true));
+}
+
 TEST(nvn_a_host_signaled_timeline_value_never_comes_before_its_fence)
 {
     nvn_probes p;
