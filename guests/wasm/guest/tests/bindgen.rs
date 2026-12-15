@@ -1897,3 +1897,62 @@ int main(void) {
         "wasm-optional-externref-callback",
     );
 }
+#[test]
+fn reader_copies_blob_asynchronously() {
+    run(
+        r#"(module
+      (import "./test_bg.js" "__wbg_0" (func (result externref)))
+      (import "./test_bg.js" "__wbg_1" (func (param externref externref)))
+      (import "./test_bg.js" "__wbg_2" (func (result externref)))
+      (memory 1)
+      (func (export "noop"))
+      )"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        __wbg_0: function() {
+            const ret = new FileReader(); return ret;
+        },
+        __wbg_1: function() {
+            arg0.readAsArrayBuffer(arg1);
+        },
+        __wbg_2: function() {
+            const ret = new Image(); return ret;
+        },
+    };
+}
+"#,
+        r#"
+#include <assert.h>
+#include <wasm.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm = r, .global = rlw_object(r)};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    uint64_t reader,image;
+    assert(!rl_wasm_call(c,mem,0,NULL,&reader));
+    assert(rlw_instanceof(r,reader,"FileReader") && rlw_get(r,reader,"result")==RLW_NULL);
+    rlw_val blob=rlw_instance(r,"Blob");
+    rlw_set(r,blob,"\001body",rlw_string(r,"abc",3));
+    uint64_t a[]={reader,blob};
+    assert(!rl_wasm_call(c,mem,1,a,NULL));
+    assert(rlw_num(r,rlw_get(r,reader,"readyState"))==1);
+    rlw_run_microtasks(r);
+    rlw_val result=rlw_get(r,reader,"result");
+    assert(rlw_instanceof(r,result,"ArrayBuffer"));
+    size_t n;
+    assert(!memcmp(rlw_bytes(r,result,&n),"abc",3) && n==3);
+    assert(rlw_num(r,rlw_get(r,reader,"readyState"))==2);
+    assert(!rl_wasm_call(c,mem,2,NULL,&image));
+    assert(rlw_instanceof(r,image,"HTMLImageElement") && rlw_get(r,image,"complete")==RLW_TRUE);
+    assert(rlw_num(r,rlw_get(r,image,"naturalWidth"))==0);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-reader-copies-blob-asynchronously",
+    );
+}
