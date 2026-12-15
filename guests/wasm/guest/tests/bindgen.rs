@@ -256,6 +256,7 @@ fn reflect_converts_the_page_options_at_startup() {
       (import "./t.js" "str" (func (param i32 externref)))
       (import "./t.js" "num" (func (param i32 externref)))
       (import "./t.js" "bool" (func (param externref) (result i32)))
+      (import "./t.js" "done" (func (param externref) (result i32)))
       (func (export "allocate") (param i32 i32) (result i32) (i32.const 256))
       (memory 1) (data (i32.const 4) "key"))"#,
         r#"function __wbg_get_imports() {
@@ -296,6 +297,10 @@ fn reflect_converts_the_page_options_at_startup() {
             const ret = typeof(v) === 'boolean' ? v : undefined;
             return isLikeNone(ret) ? 0xFFFFFF : ret ? 1 : 0;
         },
+        done: function(arg0) {
+            const ret = arg0.done;
+            return isLikeNone(ret) ? 0xFFFFFF : ret ? 1 : 0;
+        },
     };
 }"#,
         r#"
@@ -326,6 +331,10 @@ int main(void) {
         assert(!rl_wasm_call(c, mem, 2, a, &v) && v == (i==RLW_UNDEFINED));
         assert(!rl_wasm_call(c, mem, 3, a, &v) && v == (i==RLW_NULL));
         assert(!rl_wasm_call(c, mem, 6, a, &v) && v == (i<2 ? 0xffffff : i==RLW_TRUE));
+        a[0] = rlw_object(r);
+        rlw_set(r,a[0],"done",i);
+        assert(!rl_wasm_call(c, mem, 7, a, &v) && v == (i<2 ? 0xffffff : i==RLW_TRUE));
+        rlw_release(r,a[0]);
     }
     rlw_realm_free(r);
 }
