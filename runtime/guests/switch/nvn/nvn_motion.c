@@ -699,6 +699,11 @@ static void check(const record *a, const record *b)
     double best = -1;
     uint32_t bb = 0, bo = 0, bf = 0, n = 0;
     bool moved = false;
+    struct topc {
+        double s;
+        uint32_t k, off, f;
+    } top[6];
+    uint32_t ntop = 0;
     for (uint32_t k = 0; k < NVN_UBO_SLOTS && n < MAX_CANDIDATES; k++)
         for (uint32_t off = 0; off + 64 <= a->len[k] && n < MAX_CANDIDATES; off += 16) {
             /* Once a camera holds, only it is scored: the search runs again when it stops holding. */
@@ -722,6 +727,17 @@ static void check(const record *a, const record *b)
                     if (M.found && f != M.flags)
                         continue;
                     double s = rl_camfind_score(cur, prev, f, a->depth, b->depth, TOL);
+                    if (M.log > 0 && s >= 0) {
+                        uint32_t at = ntop < 6 ? ntop++ : 5;
+                        if (at == 5 && top[5].s >= s)
+                            continue;
+                        top[at] = (struct topc){ s, k, off, f };
+                        for (uint32_t t = at; t > 0 && top[t].s > top[t - 1].s; t--) {
+                            struct topc x = top[t];
+                            top[t] = top[t - 1];
+                            top[t - 1] = x;
+                        }
+                    }
                     if (s > best) {
                         best = s;
                         bb = k;
@@ -732,6 +748,13 @@ static void check(const record *a, const record *b)
             }
         }
     M.checks++;
+    if (M.log > 0 && ntop) {
+        char b[400];
+        int o = 0;
+        for (uint32_t t = 0; t < ntop && t < 5; t++)
+            o += snprintf(b + o, sizeof b - (size_t)o, " [bank %u +0x%x f%u %.3f]", top[t].k, top[t].off, top[t].f, top[t].s);
+        rl_log(RL_LOG_INFO, "nvn", "motion top:%s", b);
+    }
     if (M.log > 0) {
         uint32_t zero = 0, one = 0, inside = 0;
         float lo = 2, hi = -1;
