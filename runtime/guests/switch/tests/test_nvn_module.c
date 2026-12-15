@@ -244,6 +244,23 @@ static uint64_t file_u64(const char *path, long at)
     return v;
 }
 
+#if defined(__linux__) && !defined(__ANDROID__)
+/** @brief Read and pread calls made by this thread, including the previous counter read. */
+static long long shader_syscr(void)
+{
+    FILE *f = fopen("/proc/thread-self/io", "r");
+    if (!f)
+        return -1;
+    char line[128];
+    long long count = -1;
+    while (fgets(line, sizeof line, f) && sscanf(line, "syscr: %lld", &count) != 1) {
+    }
+    fclose(f);
+    return count;
+}
+
+#endif
+
 /**
  * A table program's pipelines go to its group's cache file (programs/<first key byte>.bin): during the warm-up the
  * group stays open and is written at its end; after it, a group a make reopened is written at a save (or after 5 s
@@ -285,10 +302,22 @@ TEST(nvn_pipe_a_program_keeps_its_pipelines_in_its_group_cache_file)
     uint64_t magic = file_u64(path, 0), size = file_u64(path, 8 + 48 + 64);
     CHECK(!memcmp(&magic, "RLPLP002", 8));
     CHECK(size > 0);
-    /* A make after the warm-up reopens the group from its file and the save writes it back whole; whether the
-     * driver's data grows for one more pipeline is the driver's (lavapipe and MoltenVK may give the same bytes). */
-    vals[0] = 0x52;
-    CHECK(m && nvn_pipe_compute(m->id, 1, map, vals) != NULL);
+    /* Reopen first with a saved blob, then after re-initialization with only the file. Neither open should
+     * issue reads on the calling thread. The driver may return the same data after another pipeline. */
+    for (uint32_t pass = 0; pass < 2; pass++) {
+        if (pass)
+            nvn_pipe_init();
+        vals[0] = 0x52 + pass;
+#if defined(__linux__) && !defined(__ANDROID__)
+        long long before = shader_syscr(), start = shader_syscr();
+#endif
+        CHECK(m && nvn_pipe_compute(m->id, 1, map, vals) != NULL);
+#if defined(__linux__) && !defined(__ANDROID__)
+        long long end = shader_syscr();
+        CHECK(before >= 0 && start > before);
+        CHECK_EQ(end - start, start - before);
+#endif
+    }
     nvn_pipe_save();
     magic = file_u64(path, 0);
     CHECK(!memcmp(&magic, "RLPLP002", 8));
@@ -522,20 +551,6 @@ static bool write_one_table(const char *dir, const uint32_t *words, size_t bytes
 }
 
 #if defined(__linux__) && !defined(__ANDROID__)
-/** @brief Read and pread calls made by this thread, including the previous counter read. */
-static long long shader_syscr(void)
-{
-    FILE *f = fopen("/proc/thread-self/io", "r");
-    if (!f)
-        return -1;
-    char line[128];
-    long long count = -1;
-    while (fgets(line, sizeof line, f) && sscanf(line, "syscr: %lld", &count) != 1) {
-    }
-    fclose(f);
-    return count;
-}
-
 TEST(nvn_first_shader_use_does_not_read_the_open_table_from_disk)
 {
     char dir[PATH_MAX], key[65];
