@@ -498,6 +498,9 @@ impl QueueSink for Backend {
         }
         self.events.push(event);
     }
+    fn playing(&self) -> bool {
+        !self.running.is_empty()
+    }
     fn pending(&self) -> usize {
         let q = self.queue.lock().unwrap();
         q.jobs()

@@ -256,6 +256,10 @@ impl App {
         });
         g.queue.submit(extra.into_iter().chain(Some(enc.finish())));
         frame.present();
+        if launcher.presented() {
+            el.exit();
+            return;
+        }
         for id in &out.textures_delta.free {
             g.renderer.free_texture(id);
         }
@@ -407,6 +411,7 @@ fn main() {
     let root = components_dir.or_else(relift_launcher::default_components_root);
     launcher.components = relift_launcher::Manager::desktop(root, index.as_deref(), preview);
     launcher.restore_preferences();
+    launcher.start_checks(index.as_deref());
 
     let mut app = App {
         theme: dark,

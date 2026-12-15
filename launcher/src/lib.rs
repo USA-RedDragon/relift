@@ -23,6 +23,7 @@ mod rebuild;
 mod releases;
 mod scan;
 mod ui;
+mod upgrade;
 mod worker;
 
 pub use backend::{Backend, Snapshot};

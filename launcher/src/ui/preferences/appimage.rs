@@ -28,6 +28,36 @@ pub(in crate::ui) struct AppImage {
     message: String,
 }
 
+/// Keep uninstall's ownership proof in sync with successful replacements.
+pub(in crate::ui) fn update_receipt(
+    record: &Path,
+    target: &Path,
+    old: &str,
+    new: &str,
+    install: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
+    if !record.try_exists()? {
+        return install();
+    }
+    let previous = fs::read(record)?;
+    let mut receipt: Receipt = serde_json::from_slice(&previous)?;
+    if receipt.path != target {
+        return install();
+    }
+    if receipt.digest != old {
+        return Err(io::Error::other(
+            "The installed copy changed outside relift. Choose a new installation folder.",
+        ));
+    }
+    receipt.digest = new.into();
+    relift_cache::write_if_changed(record, &serde_json::to_vec(&receipt)?)?;
+    if let Err(e) = install() {
+        relift_cache::write_if_changed(record, &previous)?;
+        return Err(e);
+    }
+    Ok(())
+}
+
 fn desktop(target: &Path) -> io::Result<String> {
     let path = target
         .to_str()
@@ -284,6 +314,38 @@ mod tests {
         assert!(app.uninstall().is_err());
         assert_eq!(fs::read(&target).unwrap(), b"user file");
         assert!(app.entry.is_file() && app.icon.is_file() && app.record.is_file());
+    }
+    #[test]
+    fn receipt_follows_only_a_successful_upgrade_of_our_copy() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let mut app = fixture(root);
+        let target = app.install(&root.join("Apps")).unwrap();
+        app.installed = Some(target.clone());
+        let old = sha256_of(&target).unwrap();
+        let next = crate::fixture_file(root.join("update"), b"new");
+        next.unwrap();
+        let hash = sha256_of(&root.join("update")).unwrap();
+        assert!(update_receipt(&app.record, &target, &hash, &old, || Ok(())).is_err());
+        assert!(
+            update_receipt(&app.record, &target, &old, &hash, || Err(io::Error::other(
+                "startup failed"
+            )))
+            .is_err()
+        );
+        assert_eq!(
+            serde_json::from_slice::<Receipt>(&fs::read(&app.record).unwrap())
+                .unwrap()
+                .digest,
+            old
+        );
+        update_receipt(&app.record, &target, &old, &hash, || {
+            relift_cache::write_if_changed(&target, b"new")?;
+            Ok(())
+        })
+        .unwrap();
+        app.uninstall().unwrap();
+        assert!(!target.exists());
     }
     #[test]
     fn a_missing_installed_image_can_still_be_unregistered() {

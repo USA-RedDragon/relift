@@ -1,0 +1,269 @@
+//! Replace a verified package on the same filesystem. Roll back on failed startup.
+use std::{fs, io, path::Path};
+
+fn stage(package: &Path, output: &Path, hash: &str) -> io::Result<()> {
+    let mut stream = relift_cache::StreamWriter::new(output)?;
+    use std::io::{Read, Write};
+    let mut file = fs::File::open(package)?;
+    let mut buf = [0u8; 65536];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        stream.write_all(&buf[..n])?;
+    }
+    stream.finish()?;
+    verify(output, hash)
+}
+
+/// Keep the previous executable pinned on the destination volume until the
+/// new process presents its first frame. Never run the download in place.
+#[cfg(any(test, windows, target_os = "linux"))]
+fn replace_file(
+    dst: &Path,
+    package: &Path,
+    hash: &str,
+    start: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
+    if !dst.symlink_metadata()?.is_file() || !package.symlink_metadata()?.is_file() {
+        return Err(io::Error::other("Expected a regular launcher file."));
+    }
+    let parent = dst
+        .parent()
+        .ok_or_else(|| io::Error::other("Missing installation folder."))?;
+    let work = tempfile::Builder::new()
+        .prefix(".relift-update-")
+        .tempdir_in(parent)?;
+    let backup = work.path().join("previous");
+    let staged = work.path().join("launcher");
+    stage(package, &staged, hash)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&staged, fs::Permissions::from_mode(0o755))?;
+    }
+    fs::File::open(&staged)?.sync_all()?;
+    #[cfg(not(windows))]
+    fs::hard_link(dst, &backup)?;
+    #[cfg(windows)]
+    fs::rename(dst, &backup)?;
+    if let Err(e) = fs::rename(&staged, dst).and_then(|()| start(dst)) {
+        #[cfg(windows)]
+        if dst.exists() {
+            let _ = fs::rename(dst, &staged);
+        }
+        if let Err(restore) = fs::rename(&backup, dst) {
+            let saved = work.keep();
+            return Err(io::Error::other(format!(
+                "{e}. Restore failed: {restore}. Backup: {}",
+                saved.display()
+            )));
+        }
+        return Err(io::Error::other(format!(
+            "Could not start the new launcher: {e}. Restored the previous version."
+        )));
+    }
+    Ok(())
+}
+fn verify(path: &Path, hash: &str) -> io::Result<()> {
+    if crate::downloads::sha256_of(path)? != hash {
+        return Err(io::Error::other(
+            "The launcher checksum changed. Download it again.",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn appimage(
+    dst: &Path,
+    package: &Path,
+    hash: &str,
+    start: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
+    use std::io::Read;
+    for p in [dst, package] {
+        let mut b = [0; 11];
+        fs::File::open(p)?.read_exact(&mut b)?;
+        if !b.starts_with(b"\x7fELF") || &b[8..] != b"AI\x02" {
+            return Err(io::Error::other("Expected a type 2 AppImage."));
+        }
+    }
+    replace_file(dst, package, hash, start)
+}
+
+/// The child must actually present a frame. Successfully spawning a corrupt
+/// AppImage runtime or returning from `open` is not a successful restart.
+#[cfg(not(target_os = "android"))]
+fn restart(path: &Path, version: &str) -> io::Result<()> {
+    use std::time::{Duration, Instant};
+    let temp = tempfile::Builder::new().prefix("relift-ready-").tempdir()?;
+    let ready = temp.path().join("presented");
+    let mut cmd = relift_proc::command(path);
+    cmd.args(std::env::args_os().skip(1))
+        .env("RELIFT_LAUNCHER_READY", &ready)
+        .env_remove("APPDIR")
+        .env_remove("APPIMAGE");
+    let mut child = cmd.spawn()?;
+    let until = Instant::now() + Duration::from_secs(45);
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Err(io::Error::other(format!("New launcher exited: {status}")));
+        }
+        if let Ok(s) = fs::read_to_string(&ready) {
+            if s == version {
+                return Ok(());
+            }
+            if !s.is_empty() {
+                break;
+            }
+        }
+        if Instant::now() >= until {
+            break;
+        }
+        std::thread::park_timeout(Duration::from_millis(50));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    Err(io::Error::other(
+        "The new launcher did not confirm its version.",
+    ))
+}
+
+/// Write once, with no ability to overwrite an existing file.
+pub(crate) fn presented() {
+    use std::io::Write;
+    if let Some(path) = std::env::var_os("RELIFT_LAUNCHER_READY") {
+        let path = Path::new(&path);
+        if path.file_name() == Some(std::ffi::OsStr::new("presented"))
+            && path
+                .parent()
+                .and_then(|p| p.file_name())
+                .is_some_and(|n| n.to_string_lossy().starts_with("relift-ready-"))
+        {
+            if let Ok(mut f) = fs::File::create_new(path) {
+                let _ = f.write_all(super::CURRENT.as_bytes());
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn install(package: &Path, offer: &super::Offer) -> io::Result<()> {
+    let current = std::env::current_exe()?;
+    let appdir = std::env::var_os("APPDIR").and_then(|p| fs::canonicalize(p).ok());
+    let dest=std::env::var_os("APPIMAGE").map(std::path::PathBuf::from).filter(|p|p.is_absolute()&&appdir.is_some_and(|d|current.starts_with(d))).ok_or_else(||io::Error::other("This installation is managed by your Linux package manager. Use it to update relift."))?;
+    crate::ui::update_receipt(&dest, &offer.hash, || {
+        appimage(&dest, package, &offer.hash, |path| {
+            restart(path, &offer.version)
+        })
+    })
+}
+#[cfg(windows)]
+pub(super) fn install(package: &Path, offer: &super::Offer) -> io::Result<()> {
+    replace_file(&std::env::current_exe()?, package, &offer.hash, |path| {
+        restart(path, &offer.version)
+    })
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn install(package: &Path, offer: &super::Offer) -> io::Result<()> {
+    let current = std::env::current_exe()?;
+    let dst = current
+        .ancestors()
+        .find(|p| p.extension().is_some_and(|e| e == "app"))
+        .ok_or_else(|| io::Error::other("Open relift from its app bundle to update."))?;
+    let parent = dst
+        .parent()
+        .ok_or_else(|| io::Error::other("Missing Applications folder"))?;
+    let work = tempfile::Builder::new()
+        .prefix(".relift-update-")
+        .tempdir_in(parent)?;
+    let archive = work.path().join("download.zip");
+    stage(package, &archive, &offer.hash)?;
+    let unpack = work.path().join("unpack");
+    if !relift_proc::command("/usr/bin/ditto")
+        .args(["-x", "-k"])
+        .arg(&archive)
+        .arg(&unpack)
+        .status()?
+        .success()
+    {
+        return Err(io::Error::other("Could not unpack the launcher."));
+    }
+    let app = unpack.join("relift.app");
+    if !app.symlink_metadata()?.is_dir()
+        || !relift_proc::command("/usr/bin/codesign")
+            .args(["--verify", "--deep", "--strict"])
+            .arg(&app)
+            .status()?
+            .success()
+        || !relift_proc::command("/usr/sbin/spctl")
+            .args(["--assess", "--type", "execute"])
+            .arg(&app)
+            .status()?
+            .success()
+    {
+        return Err(io::Error::other("macOS could not verify the update."));
+    }
+    let previous = work.path().join("previous.app");
+    fs::rename(dst, &previous)?;
+    if let Err(e) = fs::rename(&app, dst).and_then(|()| restart(&current, &offer.version)) {
+        if dst.exists() {
+            let _ = fs::rename(dst, &app);
+        }
+        if fs::rename(&previous, dst).is_err() {
+            let path = work.keep();
+            return Err(io::Error::other(format!(
+                "Could not restore app. Backup: {}",
+                path.display()
+            )));
+        }
+        return Err(io::Error::other(format!("Restored previous app: {e}")));
+    }
+    Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn appimage_update_rejects_the_extracted_executable_and_invalid_package() {
+        let dir = tempfile::tempdir().unwrap();
+        let dst = dir.path().join("installed.AppImage");
+        let package = dir.path().join("package");
+        crate::fixture_file(&dst, b"\x7fELF1234AI\x02old").unwrap();
+        crate::fixture_file(&package, b"not an AppImage").unwrap();
+        let hash = crate::downloads::sha256_of(&package).unwrap();
+        assert!(appimage(&dst, &package, &hash, |_| panic!("must not run")).is_err());
+        crate::fixture_file(&package, b"\x7fELF1234AI\x02new").unwrap();
+        let hash = crate::downloads::sha256_of(&package).unwrap();
+        appimage(&dst, &package, &hash, |_| Ok(())).unwrap();
+        assert_eq!(
+            std::fs::read(&dst).unwrap(),
+            std::fs::read(&package).unwrap()
+        );
+        crate::fixture_file(&dst, b"\x7fELF1234plain").unwrap();
+        assert!(appimage(&dst, &package, &hash, |_| panic!("must not run")).is_err());
+    }
+    #[test]
+    fn checksum_and_startup_both_guard_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("Launcher.AppImage");
+        let package = dir.path().join("staged");
+        crate::fixture_file(&dest, b"old").unwrap();
+        crate::fixture_file(&package, b"new").unwrap();
+        let hash = crate::downloads::sha256_of(&package).unwrap();
+        assert!(replace_file(&dest, &package, "bad", |_| panic!("must not launch")).is_err());
+        assert_eq!(std::fs::read(&dest).unwrap(), b"old");
+        assert!(replace_file(&dest, &package, &hash, |path| {
+            assert_eq!(std::fs::read(path).unwrap(), b"new");
+            Err(std::io::Error::other("failed startup"))
+        })
+        .is_err());
+        assert_eq!(std::fs::read(&dest).unwrap(), b"old");
+        replace_file(&dest, &package, &hash, |_| Ok(())).unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+    }
+}
