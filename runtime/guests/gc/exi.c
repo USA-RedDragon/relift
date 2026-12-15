@@ -16,6 +16,48 @@
 
 enum { SECTOR = 8192, MBIT = 128 * 1024 };
 
+/* The SDK's two 16-bit sums over `len` bytes of `p`, stored big-endian at `out`. */
+static void card_sum(const uint8_t *p, size_t len, uint8_t *out)
+{
+    uint16_t c1 = 0, c2 = 0;
+    for (size_t i = 0; i < len; i += 2) {
+        uint16_t v = (uint16_t)(p[i] << 8 | p[i + 1]);
+        c1 = (uint16_t)(c1 + v);
+        c2 = (uint16_t)(c2 + (uint16_t)(v ^ 0xffff));
+    }
+    if (c1 == 0xffff)
+        c1 = 0;
+    if (c2 == 0xffff)
+        c2 = 0;
+    out[0] = (uint8_t)(c1 >> 8), out[1] = (uint8_t)c1, out[2] = (uint8_t)(c2 >> 8), out[3] = (uint8_t)c2;
+}
+
+/* A freshly formatted 4 Mbit card, as Dolphin makes a new one: header, two directories and two allocation tables in
+ * blocks 0 to 4, every later block free. */
+static void card_format(uint8_t *c, size_t size)
+{
+    memset(c, 0xff, size);
+    memset(c, 0, 0x14 + 12); /* serial, format time, SRAM bias and language, unknown */
+    c[0x20] = c[0x21] = 0;   /* device 0 */
+    c[0x22] = 0, c[0x23] = (uint8_t)(size / MBIT); /* size in Mbit */
+    c[0x24] = c[0x25] = 0;   /* ANSI */
+    card_sum(c, 0x1fc, c + 0x1fc);
+    for (int b = 1; b <= 2; b++) {
+        uint8_t *d = c + b * SECTOR;
+        d[0x1ffa] = 0, d[0x1ffb] = (uint8_t)(b - 1);
+        card_sum(d, 0x1ffc, d + 0x1ffc);
+    }
+    uint32_t blocks = (uint32_t)(size / SECTOR);
+    for (int b = 3; b <= 4; b++) {
+        uint8_t *t = c + b * SECTOR;
+        memset(t, 0, SECTOR);
+        t[4] = 0, t[5] = (uint8_t)(b - 3);
+        t[6] = (uint8_t)((blocks - 5) >> 8), t[7] = (uint8_t)(blocks - 5);
+        t[8] = 0, t[9] = 4;
+        card_sum(t + 4, 0x1ffc, t);
+    }
+}
+
 bool rl_gc_mount_card(rl_gc *m, const char *path)
 {
     if (!path || m->card.file)
@@ -25,13 +67,11 @@ bool rl_gc_mount_card(rl_gc *m, const char *path)
         f = fopen(path, "w+bx");
         if (!f)
             return false;
-        uint8_t erased[SECTOR];
-        memset(erased, 0xff, sizeof erased);
-        for (int i = 0; i < 4 * MBIT / SECTOR; ++i) {
-            if (fwrite(erased, 1, SECTOR, f) != SECTOR) {
-                fclose(f);
-                return false;
-            }
+        uint8_t blank[4 * MBIT];
+        card_format(blank, sizeof blank);
+        if (fwrite(blank, 1, sizeof blank, f) != sizeof blank) {
+            fclose(f);
+            return false;
         }
     }
     long size = fseek(f, 0, SEEK_END) ? -1 : ftell(f);
