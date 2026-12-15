@@ -279,6 +279,27 @@ static void async_nested(void *arg)
     atomic_store(&async_seen[atomic_fetch_add(&async_n, 1)], 999);
 }
 
+static void hold_nvn_lock(void *arg)
+{
+    nvn_lock_at(arg);
+    const struct timespec ts = { 0, 30 * 1000 * 1000 };
+    nanosleep(&ts, NULL);
+    nvn_unlock();
+}
+
+TEST(nvn_only_guest_lock_holds_warn_about_the_guest_core)
+{
+    char log[4096];
+    CHECK(nvn_async_post(hold_nvn_lock, "replay_item"));
+    nvn_async_drain();
+    rl_log_tail(log, sizeof log, 16);
+    CHECK(!strstr(log, "guest thread held its core"));
+    CHECK(strstr(log, "render worker held the NVN lock") && strstr(log, "replay_item"));
+    hold_nvn_lock("guest_item");
+    rl_log_tail(log, sizeof log, 16);
+    CHECK(strstr(log, "guest thread held its core") && strstr(log, "guest_item"));
+}
+
 TEST(nvn_async_every_proc_has_a_class)
 {
     /* The table of classes (free, queued, drain) names every generated proc but the command buffer's; one missing would

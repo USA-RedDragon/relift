@@ -13776,7 +13776,7 @@ void nvn_lock_at(const char *where)
 void nvn_unlock(void)
 {
     int64_t held = now_ns() - lock_since;
-    bool kept = !core_left;
+    const char *slow = !core_left && held > HOLD_WARN_NS ? g_holder : NULL;
     nvn_watch_internal(false);
     if (lock_log_on()) {
         const char *h = g_holder;
@@ -13796,9 +13796,14 @@ void nvn_unlock(void)
     t_lock_held = false;
     pthread_mutex_unlock(&g.lock);
     nvn_core_return();
-    if (kept && held > HOLD_WARN_NS)
-        rl_log(RL_LOG_WARN, "nvn", "a guest thread held its core for %lld ms inside the NVN layer without leaving it",
-               (long long)(held / 1000000));
+    if (slow) {
+        if (nvn_async_on_worker())
+            rl_log(RL_LOG_WARN, "nvn", "the render worker held the NVN lock for %lld ms in %s",
+                   (long long)(held / 1000000), slow);
+        else
+            rl_log(RL_LOG_WARN, "nvn", "a guest thread held its core for %lld ms inside the NVN layer in %s",
+                   (long long)(held / 1000000), slow);
+    }
 }
 
 /** @brief A submitted command set being replayed: its replay state and the syncs its fences signal when it finishes. */
