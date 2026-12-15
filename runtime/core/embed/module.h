@@ -61,7 +61,12 @@ static int invoke(INSTANCE *handle, uint64_t pc, uint64_t *args, uint8_t *data, 
 
 PUBLIC int OPEN(const CONFIG *cfg, INSTANCE **out)
 {
-    if (!out || !cfg || cfg->size < sizeof(CONFIG) || cfg->version != 1)
+#ifdef EMBED_SYSV
+    const unsigned version = 2;
+#else
+    const unsigned version = 1;
+#endif
+    if (!out || !cfg || cfg->size < sizeof(CONFIG) || cfg->version != version)
         return ARGUMENT;
     *out = NULL;
     embed_host host = save_host();

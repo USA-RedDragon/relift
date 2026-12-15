@@ -90,7 +90,7 @@ impl Project {
                 || sig == "u64(inout_bytes)"
                 || (sig != "reject"
                     && !(sig == "runtime" && generate::sysv_service(name).is_some())
-                    && generate::arguments(sig, false, 8).is_err())
+                    && generate::arguments(sig, false, 12).is_err())
             {
                 return Err(format!("unsupported host binding {name}: {sig}").into());
             }

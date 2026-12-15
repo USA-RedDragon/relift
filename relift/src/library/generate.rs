@@ -106,6 +106,8 @@ pub(super) fn render(
     redirects: &std::collections::BTreeMap<u64, usize>,
 ) -> Result<(String, String), BoxError> {
     let x64 = cpu == "x64";
+    let version = if x64 && !win { 2 } else { 1 };
+    let words = if x64 && !win { 12 } else { 8 };
     let wants_vk = win && (api.vulkan || vulkan(plan).next().is_some());
     let unit = if win {
         relift_windows::lift::unit_symbol(0)
@@ -130,7 +132,7 @@ pub(super) fn render(
 #ifdef __cplusplus
 extern "C" {{
 #endif
-#define {u}_ABI 1
+#define {u}_ABI {version}
 enum {{ {u}_OK, {u}_ARGUMENT, {u}_IMPORT, {u}_MEMORY, {u}_GUEST, {u}_BUSY, {u}_RESOURCE }};
 typedef struct {n}_instance {n}_instance;
 "#
@@ -152,7 +154,7 @@ typedef struct {n}_instance {n}_instance;
             h,
             r#"typedef struct {n}_frame {n}_frame;
 struct {n}_frame {{
-    uint64_t args[8];
+    uint64_t args[{words}];
     void *(*map)({n}_frame *, uint64_t, size_t, int);
     uint64_t (*gate)({n}_frame *, const char *);{errno}
 }};"#
@@ -288,7 +290,7 @@ static const uint8_t image_id[] = {{"#
                 writeln!(c, "{{\"{name}\", 0, 0, embed_reject, -1}},")?;
                 continue;
             }
-            let count = arguments(sig, true, 8)?;
+            let count = arguments(sig, win, words)?;
             let mask = sig[4..sig.len() - 1]
                 .split(',')
                 .enumerate()
