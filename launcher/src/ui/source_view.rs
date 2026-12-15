@@ -17,6 +17,7 @@ const STEPS: [&str; 6] = [
 
 #[derive(Default)]
 pub(super) struct SourceView {
+    pub(super) closed: bool,
     selection: Option<(PathBuf, SourceInspection)>,
     manual: Option<&'static str>,
     picker: Option<Kind>,
@@ -142,17 +143,37 @@ impl SourceView {
             Align2::LEFT_CENTER,
             "New build",
             bold(14.),
-            MUT,
+            ACCENT,
         );
+        let center = pos2(body.right() - 27., head - 27.);
+        let close = Rect::from_center_size(center, vec2(44., 44.));
+        for dy in [-6., 6.] {
+            let d = vec2(6., dy);
+            p.line_segment([center - d, center + d], Stroke::new(1.6, MUT));
+        }
+        if button(ui, close, "Close builder") {
+            if let Some(build) = self.build.as_mut().filter(|_| {
+                job.as_ref().is_some_and(|j| {
+                    matches!(
+                        j.state(),
+                        crate::JobState::Active | crate::JobState::Waiting
+                    )
+                })
+            }) {
+                build.confirm = true;
+            } else {
+                self.closed = true;
+            }
+        }
         p.text(
-            pos2(body.right() - 16., head - 27.),
+            pos2(body.right() - 56., head - 27.),
             Align2::RIGHT_CENTER,
             format!("Step {} of {}", displayed + 1, names.len()),
             egui::FontId::proportional(13.),
             MUT,
         );
         p.hline(body.x_range(), head, Stroke::new(1., SOFT));
-        p.hline(body.x_range(), foot, Stroke::new(1., SOFT));
+        p.hline(body.x_range(), foot, Stroke::new(1., LINE));
         let mid = Rect::from_min_max(pos2(body.left(), head + 1.), pos2(body.right(), foot));
         ui.scope_builder(egui::UiBuilder::new().max_rect(mid), |ui| {
             egui::ScrollArea::vertical()
@@ -630,7 +651,7 @@ fn steps(ui: &Ui, rect: Rect, phone: bool, active: usize, names: &[&str]) {
         }
         let muted = Color32::from_rgb(143, 146, 151);
         if i < active && *name != "Mods" {
-            let stroke = Stroke::new(1.4, INK);
+            let stroke = Stroke::new(1.4, MUT);
             let bend = c + vec2(-1., 3.);
             p.line_segment([c + vec2(-4., 0.), bend], stroke);
             p.line_segment([bend, c + vec2(4., -3.)], stroke);
