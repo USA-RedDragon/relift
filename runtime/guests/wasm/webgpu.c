@@ -305,6 +305,19 @@ static rlw_val pop_scope(rlw_realm *r, void *data, rlw_val self, const rlw_val *
     return promise;
 }
 
+static rlw_val destroy_resource(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
+{
+    (void)data; (void)args; (void)n;
+    resource *buffer = get(r,self,BUFFER), *texture = get(r,self,TEXTURE);
+    if (buffer) {
+        buffer->generation++;
+        wgpuBufferDestroy(buffer->h.buffer);
+    } else if (texture) {
+        wgpuTextureDestroy(texture->h.texture);
+    }
+    return RLW_UNDEFINED;
+}
+
 static rlw_val create_buffer(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
 {
     (void)data;
@@ -328,6 +341,7 @@ static rlw_val create_buffer(rlw_realm *r, void *data, rlw_val self, const rlw_v
     rlw_set(r,out,"usage",rlw_number(r,wgpuBufferGetUsage(buffer)));
     bind(r,out,"wgpuBufferGetMappedRange",mapped);
     bind(r,out,"wgpuBufferUnmap",unmap);
+    bind(r,out,"wgpuBufferDestroy",destroy_resource);
     return out;
 }
 
@@ -859,6 +873,7 @@ static rlw_val create_texture(rlw_realm *r, void *data, rlw_val self, const rlw_
     rlw_set(r, obj, "format", rlw_get(r, a[0], "format"));
     rlw_set(r, obj, "usage", rlw_number(r, desc.usage));
     bind(r,obj,"wgpuTextureCreateView",create_view);
+    bind(r,obj,"wgpuTextureDestroy",destroy_resource);
     return obj;
 }
 

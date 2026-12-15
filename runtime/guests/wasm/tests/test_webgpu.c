@@ -107,6 +107,12 @@ int main(void)
     assert(!rlw_gpu_bytes(r,bytes,&length));
     assert(!rlw_bytes(r,sub,&span));
     rlw_release(r,sub);
+    rlw_val disposable=call(r,device,"createBuffer",&desc,1);
+    rlw_val mapping=call(r,disposable,"getMappedRange",NULL,0);
+    assert(rlw_gpu_bytes(r,mapping,&length));
+    call(r,disposable,"destroy",NULL,0);
+    assert(!rlw_gpu_bytes(r,mapping,&length));
+    rlw_release(r,disposable); rlw_release(r,mapping);
     rlw_release(r,bytes); rlw_release(r,buffer); rlw_release(r,desc);
     rlw_val queue = rlw_get(r,device,"queue");
     assert(rlw_instanceof(r,queue,"GPUQueue"));
@@ -121,6 +127,9 @@ int main(void)
     rlw_set(r,dims,"height",rlw_number(r,2));
     rlw_set(r,td,"mipLevelCount",rlw_number(r,2));
     rlw_val offscreen = call(r,device,"createTexture",&td,1);
+    disposable=call(r,device,"createTexture",&td,1);
+    call(r,disposable,"destroy",NULL,0);
+    rlw_release(r,disposable);
     assert(rlw_instanceof(r,offscreen,"GPUTexture"));
     rlw_val mip=rlw_get(r,offscreen,"mipLevelCount");
     assert(rlw_num(r,mip)==2); rlw_release(r,mip);
