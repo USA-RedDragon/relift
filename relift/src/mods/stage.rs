@@ -394,8 +394,9 @@ impl Stage {
     }
 
     /// `mods.c` for the bundled mods, when there are any.
-    pub fn mods_c(&self, headers: &[&str]) -> Option<String> {
-        (!self.bundled.is_empty()).then(|| bundled::mods_c(headers, &self.bundled, &self.data))
+    pub fn mods_c(&self, headers: &[&str], bases: &[(String, u64)]) -> Option<String> {
+        (!self.bundled.is_empty())
+            .then(|| bundled::mods_c(headers, &self.bundled, &self.data, bases))
     }
 
     /// Checks the settings reads of the bundled mods' sources against the
