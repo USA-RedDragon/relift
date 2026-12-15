@@ -236,6 +236,8 @@ pub struct Config {
     /// Fog: its type (2 linear, 4 exponential, 5 squared exponential, 6
     /// and 7 their reverses) and whether its depth is orthographic.
     pub fog: Option<(u8, bool)>,
+    /// Adjust eye-space depth by horizontal distance and the BP range table.
+    pub fog_range: bool,
 }
 
 /// GX BP registers.
@@ -396,6 +398,7 @@ impl Config {
             z_texture,
             ortho: st.xf(0x1026) & 1 != 0,
             fog,
+            fog_range: fog.is_some() && st.bp[0xE8] & (1 << 10) != 0,
         })
     }
 }

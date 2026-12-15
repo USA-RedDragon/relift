@@ -716,7 +716,14 @@ pub fn fragment(c: &Config, pe: Pe) -> Result<Vec<u32>, Unsupported> {
     };
     if let Some((kind, ortho)) = c.fog {
         let z24 = g.e(op::CONVERT_S_TO_F, f, &[late]);
-        fog(&mut g, kind, ortho, z24, &mut px);
+        fog(
+            &mut g,
+            kind,
+            ortho,
+            z24,
+            c.fog_range.then_some(px_x),
+            &mut px,
+        );
     }
     pixel_engine(&mut g, &efb, px, [z24i, late], alpha_ok, px_x, py);
     Ok(g.finish(main, 4))
@@ -1239,14 +1246,72 @@ fn pixel_engine(
     efb.count(g, blend, alive);
 }
 
-/// Mixes the fog colour into `o` (the colour as floats 0..1). The depth
+/// Horizontal range correction following the software renderer
+/// (Tev.cpp:596-627). Its table order and K scale are not hardware-confirmed.
+fn range_depth(g: &mut G, ze: u32, x: u32) -> u32 {
+    let base = g.reg_c(REGS_BP + 0xE8);
+    let mask = g.cu(1023);
+    let center = g.e(op::BITWISE_AND, g.u, &[base, mask]);
+    let center = g.e(op::BITCAST, g.i, &[center]);
+    let bias = g.ci(342);
+    let center = g.ibin(op::I_SUB, center, bias);
+    let distance = g.ibin(op::I_SUB, x, center);
+    let distance = g.e(op::CONVERT_S_TO_F, g.f, &[distance]);
+    let width = g.cu(0x101A);
+    let width = g.regf(width);
+    let offset = g.fbin(op::F_DIV, distance, width);
+    let abs = g.ext(g.f, GLSL_FABS, &[offset]);
+    let nine = g.cf(9.0);
+    let zero = g.cf(0.0);
+    let scaled = g.fbin(op::F_MUL, abs, nine);
+    let index = g.fbin(op::F_SUB, nine, scaled);
+    let index = g.ext(g.f, GLSL_FCLAMP, &[index, zero, nine]);
+    let lo = g.e(op::CONVERT_F_TO_S, g.i, &[index]);
+    let one = g.ci(1);
+    let end = g.ci(9);
+    let first = g.ci(0);
+    let lo = g.ext(g.i, glsl::S_CLAMP, &[lo, first, end]);
+    let hi = g.ibin(op::I_ADD, lo, one);
+    let hi = g.ext(g.i, GLSL_SMIN, &[hi, end]);
+    let entry = |g: &mut G, at: u32| {
+        let pair = g.ibin(op::SHIFT_RIGHT_LOGICAL, at, one);
+        let pair = g.e(op::BITCAST, g.u, &[pair]);
+        let addr = g.uadd(pair, REGS_BP + 0xE9);
+        let word = g.reg(addr);
+        let odd = g.ibin(op::BITWISE_AND, at, one);
+        let even = g.ibin(op::I_SUB, one, odd);
+        let bits = g.ci(12);
+        let shift = g.ibin(op::I_MUL, even, bits);
+        let k = g.e(op::BIT_FIELD_U_EXTRACT, g.u, &[word, shift, bits]);
+        let k = g.e(op::CONVERT_U_TO_F, g.f, &[k]);
+        let scale = g.cf(4.0 / 256.0);
+        g.fbin(op::F_MUL, k, scale)
+    };
+    let a = entry(g, lo);
+    let b = entry(g, hi);
+    let lo = g.e(op::CONVERT_S_TO_F, g.f, &[lo]);
+    let t = g.fbin(op::F_SUB, index, lo);
+    let one = g.cf(1.0);
+    let inv = g.fbin(op::F_SUB, one, t);
+    let a = g.fbin(op::F_MUL, a, inv);
+    let b = g.fbin(op::F_MUL, b, t);
+    let k = g.fbin(op::F_ADD, a, b);
+    let k2 = g.fbin(op::F_MUL, k, k);
+    let d2 = g.fbin(op::F_MUL, offset, offset);
+    let sum = g.fbin(op::F_ADD, k2, d2);
+    let hyp = g.ext(g.f, glsl::SQRT, &[sum]);
+    let factor = g.fbin(op::F_DIV, hyp, k);
+    g.fbin(op::F_MUL, ze, factor)
+}
+
+/// Mixes the fog colour into the TEV result, leaving alpha alone. The depth
 /// the fog reads is the pixel's 24-bit Z; FOG_PARAM0 to 3 (BP 0xEE to
 /// 0xF1) hold A and C as floats (24 bits, the top bits of an f32 with the
 /// low 12 zero), B as an integer magnitude and a shift; the fog colour is
 /// BP 0xF2. Linear fog takes `ze - c` clamped to 0..1; the others curve
 /// it: 4 `1 - 2^(-8f)`, 5 `1 - 2^(-8f^2)`, 6 `2^(8(f-1))`, 7 with `1 - f`
 /// squared (Dolphin's software renderer is the oracle).
-fn fog(g: &mut G, kind: u8, ortho: bool, z24f: u32, px: &mut [u32; 4]) {
+fn fog(g: &mut G, kind: u8, ortho: bool, z24f: u32, range_x: Option<u32>, px: &mut [u32; 4]) {
     let (f, u) = (g.f, g.u);
     let float_of = |g: &mut G, w: u32| -> u32 {
         let r = g.reg_c(REGS_BP + w);
@@ -1278,6 +1343,7 @@ fn fog(g: &mut G, kind: u8, ortho: bool, z24f: u32, px: &mut [u32; 4]) {
         let n = g.fbin(op::F_MUL, a, big);
         g.fbin(op::F_DIV, n, d)
     };
+    let ze = range_x.map_or(ze, |x| range_depth(g, ze, x));
     let x = g.fbin(op::F_SUB, ze, c);
     let (zero, one) = (g.cf(0.0), g.cf(1.0));
     let x = g.ext(f, GLSL_FCLAMP, &[x, zero, one]);

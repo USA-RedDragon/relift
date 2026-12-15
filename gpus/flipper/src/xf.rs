@@ -401,6 +401,7 @@ mod tests {
             ortho: true,
             z_texture: None,
             fog: None,
+            fog_range: false,
         }
     }
 

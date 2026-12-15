@@ -107,3 +107,59 @@ fn gx_gap_tev_disabled_texture_depends_on_texgen_count_not_prior_sample() {
     st.bp[0xC0] = 0xFFF8;
     assert_eq!(pixel(&st, 50, [7, 0]).0, 0);
 }
+
+#[test]
+fn gx_gap_fog_range_interpolates_packed_entries_about_the_biased_center() {
+    let (mut st, _) = screen(false);
+    st.bp[0x43] = 1;
+    st.bp[0xF2] = 0xFFFFFF;
+    st.bp[0xEF] = 0xFFFFFF;
+    st.bp[0xE9..=0xED].copy_from_slice(&[
+        64 << 12 | 96,
+        48 << 12 | 128,
+        16 << 12 | 64,
+        56 << 12 | 32,
+        80 << 12 | 48,
+    ]);
+    for ortho in [false, true] {
+        let a = if ortho { 0.5f32 } else { 0.125 };
+        st.bp[0xEE] = a.to_bits() >> 12;
+        st.bp[0xF1] = 2 << 21 | u32::from(ortho) << 20 | 0.0625f32.to_bits() >> 12;
+        st.bp[0xE8] = 342 + 200;
+        let plain = pixel(&st, 40, [0; 2]).0;
+        st.bp[0xE8] |= 1 << 10;
+        assert_eq!(pixel(&st, 200, [0; 2]).0, plain);
+        for (x, k) in [(40, 40.0), (360, 40.0), (520, 64.0), (600, 64.0)] {
+            let offset = (x - 200) as f32 / 320.0;
+            let k = k / 64.0;
+            let ze = if ortho {
+                a * (8_388_607.0 / 16_777_215.0)
+            } else {
+                a * 16_777_215.0 / 8_388_608.0
+            };
+            let fog = ze * ((offset * offset + k * k).sqrt() / k) - 0.0625;
+            let six = ((fog * 256.0) as u32 * 255) >> 10;
+            let want = six << 18 | six << 12 | six << 6 | 32;
+            assert_eq!(pixel(&st, x, [0; 2]).0, want, "ortho {ortho}, x {x}");
+        }
+    }
+}
+
+#[test]
+fn gx_gap_z_texture_and_range_fog_validate_together() {
+    let mut st = textured();
+    st.bp[0xF5] = 1 << 2 | 2;
+    st.bp[0xF1] = 2 << 21;
+    st.bp[0xE8] = 1 << 10;
+    let c = Config::of(&st, 0).expect("drawable");
+    for pe in [
+        shader::Pe::Interlock,
+        shader::Pe::Fetch,
+        shader::Pe::Ordered,
+    ] {
+        let words = shader::fragment(&c, pe).expect("fragment program");
+        if !validates("ztexture-fog-range", &words) {
+            eprintln!("spirv-val not on PATH: generated, not validated");
+        }
+    }
+}
