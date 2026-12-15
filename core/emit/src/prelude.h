@@ -4,6 +4,10 @@
 #include <stdint.h>
 #include <string.h>
 
+#ifdef RL_EMBED_HEADER
+#include RL_EMBED_HEADER
+#endif
+
 typedef __int128 rl_e_s128;
 
 #if defined(RL_GDB_BREAKS)

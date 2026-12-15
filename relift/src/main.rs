@@ -48,13 +48,21 @@ fn main() -> ExitCode {
         Ok(cli) => cli,
         Err(e) => e.exit(),
     };
+    relift_proc::workers::set_jobs(settings.jobs);
+    match relift::library::dispatch(&cli.command, &settings) {
+        Ok(true) => return ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("relift {}: {e}", cli.command.name());
+            return ExitCode::FAILURE;
+        }
+        Ok(false) => {}
+    }
     if matches!(cli.command, Command::Build { .. })
         && let Err(e) = relift::build::keep_cpu(&mut settings)
     {
         eprintln!("relift: {e}");
         return ExitCode::FAILURE;
     }
-    relift_proc::workers::set_jobs(settings.jobs);
     let mut ui = relift::ui::open(&settings, &cli);
     let result = match &cli.command {
         Command::Import {
@@ -64,6 +72,7 @@ fn main() -> ExitCode {
             system_data,
             sysroot,
             extra,
+            ..
         } => relift::import::run(
             &settings,
             dump,
@@ -73,7 +82,7 @@ fn main() -> ExitCode {
             (sysroot.as_deref(), extra),
             &mut ui,
         ),
-        Command::Build { target, mods, dev } => {
+        Command::Build { target, mods, dev, .. } => {
             relift::build::run_build(&settings, target, mods, *dev, &mut ui)
         }
         Command::Push { target, device } => {

@@ -1,0 +1,293 @@
+//! Signature-directed library products, separate from program runners and packages.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use relift_linux::{library, lift, program};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::{cli::Command, import::BoxError, projectfile, settings::Settings};
+
+mod generate;
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Project {
+    guest: String,
+    root: PathBuf,
+    abi: PathBuf,
+    namespace: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Api {
+    namespace: String,
+    exports: BTreeMap<String, String>,
+    #[serde(default)]
+    imports: BTreeMap<String, String>,
+}
+
+fn identifier(s: &str) -> bool {
+    s.len() <= 80
+        && s.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+impl Project {
+    fn load(&self) -> Result<(Api, Vec<u8>, program::Placed, relift_guest::ModulePlan), BoxError> {
+        let api: Api = toml::from_str(&fs::read_to_string(&self.abi)?)?;
+        if self.guest != "linux"
+            || self.namespace != api.namespace
+            || !identifier(&api.namespace)
+            || api.exports.is_empty()
+            || api.imports.len() > 4096
+        {
+            return Err(
+                "expected a Linux library, matching namespace and at least one typed export".into(),
+            );
+        }
+        let mut gates = BTreeMap::new();
+        for (i, (name, sig)) in api.imports.iter().enumerate() {
+            if !identifier(name) || sig != "u64(u64)" {
+                return Err(format!("unsupported host binding {name}: {sig}").into());
+            }
+            gates.insert(name.clone(), 0x1000 + 4 * i as u64);
+        }
+        let bytes = fs::read(&self.root)?;
+        let (placed, plan) = library::plan(&bytes, &gates)?;
+        for (name, sig) in &api.exports {
+            if !identifier(name) || !plan.exports.contains_key(name) {
+                return Err(format!("unknown or invalid function export {name}").into());
+            }
+            generate::arguments(sig)?;
+        }
+        Ok((api, bytes, placed, plan))
+    }
+}
+
+/// Intercept explicit library projects before any program-specific configuration.
+///
+/// # Errors
+/// Invalid product, input, signature, or failed host tool.
+pub fn dispatch(cmd: &Command, settings: &Settings) -> Result<bool, BoxError> {
+    let path = Path::new(projectfile::FILE);
+    let table = if path.exists() {
+        projectfile::merged(path)?
+    } else {
+        toml::Table::new()
+    };
+    if let Command::Import {
+        dump,
+        abi: Some(abi),
+        ..
+    } = cmd
+    {
+        if table.contains_key("game") || table.contains_key("library") {
+            return Err("import a library in a fresh project".into());
+        }
+        let api: Api = toml::from_str(&fs::read_to_string(abi)?)?;
+        let project = Project {
+            guest: "linux".into(),
+            root: dump.clone(),
+            abi: abi.clone(),
+            namespace: api.namespace,
+        };
+        project.load()?;
+        projectfile::write_stub(path, &format!("[library]\n{}", toml::to_string(&project)?))?;
+        return Ok(true);
+    }
+    let Some(lib) = table.get("library") else {
+        if matches!(cmd, Command::Build {crate_type,..} if !crate_type.is_empty()) {
+            return Err("--crate-type requires a [library] project".into());
+        }
+        return Ok(false);
+    };
+    if table.contains_key("game") {
+        return Err("cannot mix [game] and [library]".into());
+    }
+    let project: Project = lib.clone().try_into()?;
+    match cmd {
+        Command::Info { binary: None } => {
+            let (api, _, _, plan) = project.load()?;
+            println!(
+                "library {} (Linux AArch64), {} initializers, {} finalizers",
+                api.namespace,
+                plan.init.len(),
+                plan.fini.len()
+            );
+            for (name, pc) in plan.exports {
+                println!(
+                    "{pc:#x} {name}: {}",
+                    api.exports.get(&name).map_or("untyped", String::as_str)
+                );
+            }
+        }
+        Command::Build {
+            crate_type,
+            target,
+            mods,
+            dev,
+        } if target.is_empty() && mods.is_empty() && !dev && cfg!(target_os = "linux") => {
+            build(settings, &project, crate_type)?
+        }
+        Command::Run { .. } => {
+            return Err(
+                "a library has no main; include its generated header in a native test host".into(),
+            );
+        }
+        _ => {
+            return Err(
+                "library projects support info and native Linux build without mods or --dev".into(),
+            );
+        }
+    }
+    Ok(true)
+}
+
+fn put(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> Result<(), BoxError> {
+    relift_cache::write_if_changed(path.as_ref(), data.as_ref())?;
+    Ok(())
+}
+
+fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(), BoxError> {
+    let (api, bytes, placed, plan) = project.load()?;
+    let ns = &api.namespace;
+    let dir = std::env::current_dir()?.join("build/library").join(ns);
+    fs::create_dir_all(&dir)?;
+    let lock = relift_cache::lock_file(&dir.join("build.lock"))?;
+    lock.lock()?;
+    let work = dir.join("obj");
+    if work.exists() {
+        fs::remove_dir_all(&work)?;
+    }
+    fs::create_dir(&work)?;
+    let manifest = toml::to_string(&api)?;
+    let hash = crate::linux::sha_hex(manifest.as_bytes());
+    let image: [u8; 32] = Sha256::new()
+        .chain_update(b"embed-a64-v1")
+        .chain_update(&manifest)
+        .chain_update(&bytes)
+        .finalize()
+        .into();
+    let files = Mutex::new(Vec::new());
+    let fe = lift::frontend(relift_linux::cpu::GuestCpu::CortexA57);
+    let results = lift::lift_with(
+        &fe,
+        std::slice::from_ref(&placed),
+        |_| program::module(&placed),
+        image,
+        &lift::Emit {
+            force_trampoline: true,
+            cold: false,
+            shard_bytes: 1 << 20,
+            cache: None,
+        },
+        &|i, f| {
+            files
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push((i, f))
+        },
+    )?;
+    for result in results {
+        if let Some(bad) = result.unlifted.first() {
+            return Err(format!(
+                "unsupported instruction at {:#x}: {:?}",
+                bad.at, bad.failure
+            )
+            .into());
+        }
+    }
+    let mut sources = Vec::new();
+    for (i, f) in files
+        .into_inner()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+    {
+        let unit = work.join(i.to_string());
+        fs::create_dir_all(&unit)?;
+        let path = unit.join(f.name);
+        if path.extension().is_some_and(|e| e == "c") {
+            sources.push(path.clone());
+        }
+        put(path, f.text)?;
+    }
+    let mut public = vec![format!("{ns}_open"), format!("{ns}_close")];
+    public.extend(api.exports.keys().map(|s| format!("{ns}_call_{s}")));
+    put(work.join("symbols"), public.join("\n") + "\n")?;
+    put(
+        work.join("exports.map"),
+        format!("{{ global: {}; local: *; }};\n", public.join("; ")),
+    )?;
+    let (header, c) = generate::render(&api, &plan, &hash, &image)?;
+    put(work.join(format!("{ns}.h")), &header)?;
+    put(work.join("bridge.c"), c)?;
+    sources.push(work.join("bridge.c"));
+    sources.sort();
+    let rt = crate::build::runtime_dir(settings).canonicalize()?;
+    let mut flags = vec![
+        "-std=gnu11".into(),
+        "-Wno-constant-conversion".into(),
+        "-O2".into(),
+        "-fPIC".into(),
+        "-fno-strict-aliasing".into(),
+        "-fvisibility=hidden".into(),
+        format!("-I{}", rt.join("core/include").display()),
+        format!("-I{}", rt.join("cpus/arm64/include").display()),
+        format!("-I{}", rt.display()),
+        r#"-DRL_EMBED_HEADER="cpus/arm64/embed/checked.h""#.into(),
+    ];
+    if cfg!(target_arch = "x86_64") {
+        flags.push("-mcx16".into());
+    }
+    let cc = crate::build::tool(&settings.toolchain.clang, "clang").ok_or("clang not found")?;
+    let ninja = crate::build::tool(&settings.toolchain.ninja, "ninja");
+    let compiles = sources
+        .into_iter()
+        .enumerate()
+        .map(|(i, src)| relift_build::Compile {
+            src,
+            obj: work.join(format!("part{i}.o")),
+            flags: flags.clone(),
+            pool: None,
+            stage: 0,
+        })
+        .collect();
+    let host = relift_build::Plan {
+        cc: vec![cc.display().to_string()],
+        asm: None,
+        compiles,
+        output: work.join("joined.o"),
+        link_flags: vec!["-nostdlib".into(), "-r".into()],
+        pools: vec![],
+        root: None,
+    };
+    let want = |s: &str| kinds.is_empty() || kinds.iter().any(|k| k == s);
+    relift_build::elf_library(
+        &host,
+        &work,
+        ninja.as_deref(),
+        settings.jobs,
+        ns,
+        want("shared"),
+        want("static"),
+    )?;
+    for (ext, kind) in [("so", "shared"), ("a", "static")] {
+        let name = format!("lib{ns}.{ext}");
+        if want(kind) {
+            fs::rename(work.join(&name), dir.join(&name))?;
+        } else if dir.join(&name).exists() {
+            fs::remove_file(dir.join(&name))?;
+        }
+    }
+    put(dir.join(format!("{ns}.h")), header)?;
+    let report = serde_json::json!({"abi":api,"abi_sha256":hash,"guest":"aarch64-linux-gnu","inventory":plan.exports,"host":std::env::consts::ARCH,
+        "products":{"static":want("static"),"shared":want("shared")},"relocations":["RELATIVE","JUMP_SLOT","GLOB_DAT"],"tls":false,
+        "memory":"checked; inout_bytes borrowed, max 65536", "concurrency":"single caller", "static_link":["-lm","-pthread"]});
+    put(dir.join("abi.json"), serde_json::to_vec_pretty(&report)?)?;
+    println!("library: {}", dir.display());
+    Ok(())
+}

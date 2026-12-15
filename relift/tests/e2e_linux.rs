@@ -468,6 +468,34 @@ fn cross_sysroot() -> String {
 }
 
 #[test]
+fn a_library_runs_inside_a_native_host() {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    for tool in ["clang", "aarch64-linux-gnu-gcc", "objcopy", "ar"] {
+        if relift_build::find_tool(tool).is_none() {
+            assert!(
+                std::env::var_os("RELIFT_LINUX_REQUIRE").is_none(),
+                "missing {tool}"
+            );
+            relift_build::skip_test(&format!("no {tool}"));
+            return;
+        }
+    }
+    let bin =
+        std::env::var_os("RELIFT_TEST_BIN").unwrap_or_else(|| env!("CARGO_BIN_EXE_relift").into());
+    let root = tiny::scratch("e2e-linux-library");
+    let status = relift_proc::command("sh")
+        .arg("../guests/linux/guest/library/check.sh")
+        .arg(&root)
+        .env("RELIFT", bin)
+        .env("RELIFT_CACHE_DIR", root.join("cache"))
+        .status()
+        .expect("run the library fixture");
+    assert!(status.success());
+}
+
+#[test]
 fn dynamic_corpus_programs_print_what_they_printed_on_arm64_linux() {
     if cfg!(target_os = "macos") {
         eprintln!(

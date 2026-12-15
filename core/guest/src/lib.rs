@@ -537,6 +537,33 @@ pub struct Pad {
     pub addr: u64,
 }
 
+/// Immutable loader view alongside the analysis module. Format-specific
+/// relocation and ordering have already been resolved by the guest.
+#[derive(Debug)]
+pub struct ModulePlan {
+    /// Final addresses, bytes and access rights. Holes are inaccessible.
+    pub mappings: Vec<Mapping>,
+    /// Guest entry addresses in invocation order.
+    pub init: Vec<u64>,
+    /// Guest cleanup addresses in invocation order.
+    pub fini: Vec<u64>,
+    /// Public function names and guest addresses, before signature selection.
+    pub exports: std::collections::BTreeMap<String, u64>,
+}
+
+/// The file-backed prefix is followed by zeroes up to the end of the range.
+#[derive(Debug)]
+pub struct Mapping {
+    /// Half-open guest addresses.
+    pub range: std::ops::Range<u64>,
+    /// Relocated file data.
+    pub bytes: Vec<u8>,
+    /// Whether guest writes are allowed after initialization of the mapping.
+    pub writable: bool,
+    /// Whether the loader may register guest code here.
+    pub executable: bool,
+}
+
 /// One guest module as analysis sees it: its bytes at their load address,
 /// its sections, and the entries the guest's formats name.
 #[derive(Clone, Debug, PartialEq, Eq)]

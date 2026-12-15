@@ -1,0 +1,75 @@
+/* Private to an embedded product's descriptor translation unit. No default
+ * descriptor, signal handlers, thread binding, process exit or global VM. */
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define PUBLIC __attribute__((visibility("default")))
+#define COUNT(a) (sizeof(a) / sizeof((a)[0]))
+enum { SUCCESS, ARGUMENT, IMPORT, MEMORY, GUEST, BUSY, RESOURCE };
+enum { SPACE = 65536, STACK = 262144, GATE_BASE = 4096 };
+typedef int (*embed_callback)(void *, uint64_t, uint64_t *);
+typedef struct {
+    uint64_t lo, hi;
+    int writable, executable;
+    size_t size;
+    const uint8_t *data;
+} embed_segment;
+
+typedef struct {
+    const embed_segment *regions;
+    size_t count;
+    uint8_t *mem;
+    uint64_t end;
+    rl_fn *table;
+    uint64_t slots;
+    embed_callback *callbacks;
+    void *user;
+} embed_image;
+
+struct rl_thread {
+    embed_image *image;
+    uint64_t stack, scratch;
+    size_t length;
+};
+
+static int contains(uint64_t lo, uint64_t hi, uint64_t addr, size_t size)
+{
+    return addr >= lo && addr < hi && size <= hi - addr;
+}
+
+static int map_image(embed_image *im, const embed_segment *regions, size_t count, size_t extra,
+                     const rl_unit *const *units, size_t n, const uint8_t *id, size_t context, unsigned shift)
+{
+    im->regions = regions;
+    im->count = count;
+    im->end = (regions[count - 1].hi + SPACE - 1) & ~(uint64_t)(SPACE - 1);
+    im->slots = im->end >> shift;
+    im->table = calloc(im->slots, sizeof(rl_fn));
+    im->mem = calloc(1, im->end + extra);
+    if (!im->table || !im->mem)
+        return RESOURCE;
+    for (size_t i = 0; i < count; ++i) {
+        const embed_segment *s = &regions[i];
+        if (s->lo >= s->hi || s->hi > im->end || s->size > s->hi - s->lo || (i && regions[i - 1].hi > s->lo))
+            return GUEST;
+        memcpy(im->mem + s->lo, s->data, s->size);
+    }
+    for (size_t i = 0; i < n; ++i) {
+        const rl_unit *u = units[i];
+        if (u->abi_version != RL_ABI_VERSION || u->ctx_size != context || memcmp(id, u->image_id, RL_IMAGE_ID_BYTES))
+            return GUEST;
+        for (unsigned j = 0; j < u->fn_count; ++j) {
+            const rl_fn_entry *f = &u->fns[j];
+            uint64_t pc = f->guest_addr;
+            size_t slot = pc >> shift;
+            size_t k = 0;
+            while (k < count && !(regions[k].executable && contains(regions[k].lo, regions[k].hi, pc, 1u << shift)))
+                ++k;
+            if (k == count || (slot << shift) != pc || im->table[slot] || !f->fn || (f->flags & RL_FN_RANGE))
+                return GUEST;
+            im->table[slot] = f->fn;
+        }
+    }
+    return SUCCESS;
+}
