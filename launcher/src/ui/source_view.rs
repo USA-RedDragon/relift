@@ -36,6 +36,7 @@ pub(super) struct SourceView {
     reasons: Vec<String>,
     selection: Option<(PathBuf, SourceInspection)>,
     manual: Option<&'static str>,
+    as_library: bool,
     artwork: std::cell::OnceCell<Option<egui::TextureHandle>>,
     picker: Option<Kind>,
     input: String,
@@ -402,6 +403,7 @@ impl SourceView {
                         self.interface = abi.display().to_string();
                     }
                 }
+                self.as_library = info.detected == Some("library");
                 self.selection = Some((path, info));
                 self.picker = None;
             }
@@ -740,10 +742,10 @@ impl SourceView {
                 .is_none_or(|res| res.as_ref().is_ok_and(|r| r.jobs() > 0))
             && match &self.settings {
                 Some(s) => s.is_ok(),
-                None => self
-                    .selection
-                    .as_ref()
-                    .is_some_and(|(_, info)| info.selected(self.manual).is_some()),
+                None => self.selection.as_ref().is_some_and(|(_, info)| {
+                    info.selected(self.manual).is_some()
+                        && self.as_library == (info.detected == Some("library"))
+                }),
             };
         if ready && button(ui, next, label, Role::Footer(displayed)) {
             if let Some(review) = self.review.as_mut().filter(|r| r.request.library.is_some()) {
@@ -990,7 +992,7 @@ impl SourceView {
                     change = ui.link("Change…").nav().clicked();
                 });
             });
-        if !info.is_project {
+        {
             ui.add_space(12.);
             let library = info.detected == Some("library");
             source_row(
@@ -1003,7 +1005,7 @@ impl SourceView {
                     "Detected: Program"
                 },
                 |ui| {
-                    let label = if library {
+                    let label = if self.as_library {
                         "Library"
                     } else {
                         "Game or program"
@@ -1012,12 +1014,26 @@ impl SourceView {
                         .width(ui.available_width())
                         .selected_text(label)
                         .show_ui(ui, |ui| {
-                            ui.selectable_label(true, label).option(ui);
+                            ui.selectable_value(&mut self.as_library, false, "Game or program")
+                                .option(ui);
+                            ui.selectable_value(&mut self.as_library, true, "Library")
+                                .option(ui);
                         })
                         .response
                         .nav();
                 },
             );
+        }
+        if self.as_library != (info.detected == Some("library")) {
+            ui.colored_label(
+                tone_error(),
+                if self.as_library {
+                    "No library exports found. Choose Game or program or change the source."
+                } else {
+                    "No program entry point. Choose Library or change the source."
+                },
+            );
+            return;
         }
         if !info.is_project && info.detected == Some("library") {
             ui.label(RichText::new("Interface file").font(bold(15.)));
@@ -1061,14 +1077,21 @@ impl SourceView {
             && info.detected.is_some()
             && info.detected == info.selected(self.manual)
         {
-            ui.colored_label(
-                if DARK.get() {
-                    Color32::from_rgb(94, 234, 212)
-                } else {
-                    Color32::from_rgb(0, 119, 108)
-                },
-                "✓ Compatible input",
-            );
+            let color = if DARK.get() {
+                Color32::from_rgb(94, 234, 212)
+            } else {
+                Color32::from_rgb(0, 119, 108)
+            };
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.;
+                let (rect, _) = ui.allocate_exact_size(vec2(11., 14.), egui::Sense::hover());
+                let c = rect.center();
+                ui.painter().add(egui::Shape::line(
+                    vec![c + vec2(-4., 0.), c + vec2(-1., 3.), c + vec2(5., -4.)],
+                    Stroke::new(1.5, color),
+                ));
+                ui.colored_label(color, "Compatible input");
+            });
         }
         ui.collapsing(RichText::new("Source details").color(tone_accent()), |ui| {
             ui.monospace(path.display().to_string());
@@ -1351,7 +1374,7 @@ mod tests {
                 "Build as",
                 "Game or program",
                 "Detected: Nintendo Switch 2",
-                "✓ Compatible input",
+                "Compatible input",
             ] {
                 assert!(
                     out.shapes
@@ -1366,6 +1389,57 @@ mod tests {
                 .iter()
                 .any(|(_, d)| d.image.size() == [8, 8]));
         }
+    }
+    #[test]
+    fn build_kind_picker_offers_both_choices_and_blocks_a_mismatch() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("counter.so");
+        crate::fixture_file(&path, b"\x7fELF").unwrap();
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        let mut view = SourceView::default();
+        view.select(path);
+        let mut render = |events| {
+            ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| view.details(ui, false),
+            )
+        };
+        let label = |frame: &egui::FullOutput, word: &str| {
+            frame.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == word => Some(t.pos + vec2(3., 5.)),
+                _ => None,
+            })
+        };
+        let click = |pos| {
+            let mut events = vec![egui::Event::PointerMoved(pos)];
+            for pressed in [true, false] {
+                events.push(egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                });
+            }
+            events
+        };
+        let start = render(vec![]);
+        let at = label(&start, "Library").unwrap();
+        render(vec![egui::Event::PointerMoved(at)]);
+        render(click(at));
+        let menu = render(vec![]);
+        let program = label(&menu, "Game or program").expect("Program option");
+        render(vec![egui::Event::PointerMoved(program)]);
+        render(click(program));
+        let mismatch = render(vec![]);
+        assert!(label(
+            &mismatch,
+            "No program entry point. Choose Library or change the source."
+        )
+        .is_some());
     }
     #[test]
     fn raw_library_selection_never_starts_a_game_project() {
