@@ -7,6 +7,9 @@
 
 use std::collections::BTreeMap;
 
+pub(crate) mod rel;
+pub use rel::lift_rel;
+
 use relift_analyze::Insn;
 use relift_emit::{Options, Output};
 use relift_gc_formats::dol::{self, Dol};
@@ -295,7 +298,7 @@ fn data_pointers(base: u64, image: &[u8], sections: &[Section]) -> Vec<Root> {
 ///
 /// The file is not a DOL.
 pub fn lift(file: &[u8]) -> Result<Lifted, dol::Error> {
-    lift_named(file, "gc", "dol")
+    lift_named(file, "gc", "dol", &[])
 }
 
 /// Lift another DOL-shaped module into the same executable. Give each module
@@ -307,11 +310,68 @@ pub fn lift(file: &[u8]) -> Result<Lifted, dol::Error> {
 ///
 /// The file is not a DOL.
 pub fn lift_module(file: &[u8], id: u32) -> Result<Lifted, dol::Error> {
-    lift_named(file, &format!("gc_m{id}"), &format!("module{id}"))
+    lift_named(file, &format!("gc_m{id}"), &format!("module{id}"), &[])
 }
 
-fn lift_named(file: &[u8], prefix: &str, name: &str) -> Result<Lifted, dol::Error> {
-    let m = module(file)?;
+/// Lift a DOL including entries referenced only by REL imports. Compile
+/// each value in `modules` separately with [`lift_rel`]. Include the emitted
+/// `rels.h` and call `rl_gc_register_rels()` before `rl_gc_main`.
+///
+/// # Errors
+/// The DOL or a REL is invalid or its ID differs from the map key.
+pub fn lift_with_rels(file: &[u8], modules: &BTreeMap<u32, Vec<u8>>) -> Result<Lifted, String> {
+    use std::fmt::Write;
+    let mut roots = std::collections::BTreeSet::new();
+    let mut header = String::from("#pragma once\n#include \"gcmain.h\"\n");
+    let mut entries = String::new();
+    for (&id, bytes) in modules {
+        let rel = relift_gc_formats::rel::Rel::parse(bytes)?;
+        if rel.id != id {
+            return Err("REL key does not match its ID".into());
+        }
+        for imp in rel.imports.iter().filter(|i| i.id == 0) {
+            roots.extend(imp.patches.iter().map(|p| u64::from(p.addend)));
+        }
+        let _ = writeln!(
+            header,
+            "extern const rl_unit rl_gc_m{id}_unit;\nextern uint32_t rl_gc_m{id}_base;"
+        );
+        let _ = writeln!(
+            entries,
+            "        {{ {id}u, &rl_gc_m{id}_unit, &rl_gc_m{id}_base }},"
+        );
+    }
+    let _ = writeln!(
+        header,
+        "static inline void rl_gc_register_rels(void)\n{{\n    static const rl_gc_rel modules[] = {{\n{entries}        {{ 0 }}\n    }};\n    rl_gc_rel_set(modules, {}u);\n}}",
+        modules.len()
+    );
+    let mut lifted = lift_named(file, "gc", "dol", &roots.into_iter().collect::<Vec<_>>())
+        .map_err(|e| e.to_string())?;
+    lifted.output.files.push(relift_emit::File {
+        name: "rels.h".into(),
+        text: header,
+        fns: Vec::new(),
+    });
+    Ok(lifted)
+}
+
+fn lift_named(
+    file: &[u8],
+    prefix: &str,
+    name: &str,
+    imports: &[u64],
+) -> Result<Lifted, dol::Error> {
+    let mut m = module(file)?;
+    for &addr in imports {
+        if addr.is_multiple_of(4) && m.is_code(addr) && lifts(m.base, &m.image, addr) {
+            m.roots.push(Root {
+                addr,
+                kind: RootKind::Pointer,
+                name: None,
+            });
+        }
+    }
     let fe = Gekko::default();
     let (traced, trace_failure) = match crate::trace::trace(file) {
         Ok(b) => (b.code, None),
@@ -324,6 +384,26 @@ fn lift_named(file: &[u8], prefix: &str, name: &str) -> Result<Lifted, dol::Erro
     if let Some(v) = &vm {
         analyses.push((v, relift_analyze::discover(&fe, v)));
     }
+    Ok(emit(
+        &fe,
+        &analyses,
+        prefix,
+        name,
+        traced,
+        trace_failure,
+        gaps,
+    ))
+}
+
+fn emit(
+    fe: &Gekko,
+    analyses: &[(&Module, relift_analyze::Analysis)],
+    prefix: &str,
+    name: &str,
+    traced: BTreeMap<u32, Vec<u8>>,
+    trace_failure: Option<String>,
+    gaps: Vec<(u64, u64)>,
+) -> Lifted {
     let mut functions: Vec<relift_emit::Function<'_>> = analyses
         .iter()
         .flat_map(|(m, a)| a.functions.values().map(move |f| (*m, f)))
@@ -358,7 +438,7 @@ fn lift_named(file: &[u8], prefix: &str, name: &str) -> Result<Lifted, dol::Erro
     let opts = Options {
         unit_name: name.into(),
         unit_symbol: format!("rl_{prefix}_unit"),
-        module_base: m.base,
+        module_base: analyses[0].0.base,
         io_map: io_map(),
         // rfi returns to SRR0, any instruction (an interrupted one, or a
         // label the program set), so every instruction is an entry, as on
@@ -367,13 +447,13 @@ fn lift_named(file: &[u8], prefix: &str, name: &str) -> Result<Lifted, dol::Erro
         entry_ranges: true,
         ..Options::default()
     };
-    let mut output = relift_emit::emit(&fe, &functions, &[], &opts);
+    let mut output = relift_emit::emit(fe, &functions, &[], &opts);
     output.files.push(relift_emit::File {
         name: "traced.c".into(),
         text: traced_c(&traced, prefix),
         fns: Vec::new(),
     });
-    Ok(Lifted {
+    Lifted {
         output,
         traced,
         uncovered: gaps,
@@ -388,5 +468,5 @@ fn lift_named(file: &[u8], prefix: &str, name: &str) -> Result<Lifted, dol::Erro
                 Insn::Lifted(_) => None,
             })
             .collect(),
-    })
+    }
 }

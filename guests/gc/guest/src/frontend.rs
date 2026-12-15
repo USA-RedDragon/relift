@@ -50,12 +50,14 @@ pub fn io_map() -> IoMap {
 #[derive(Clone, Copy, Debug)]
 pub struct Gekko {
     cpu: Ppc,
+    pub(crate) relocatable: bool,
 }
 
 impl Default for Gekko {
     fn default() -> Gekko {
         Gekko {
             cpu: Ppc::new(Profile::Gekko, false).supervisor(),
+            relocatable: false,
         }
     }
 }
@@ -100,6 +102,10 @@ fn route(b: &mut Block) {
 }
 
 impl Frontend for Gekko {
+    fn code_base(&self) -> Option<&str> {
+        self.relocatable.then_some("RL_GC_REL_BASE")
+    }
+
     fn granule(&self) -> u64 {
         self.cpu.granule()
     }
@@ -176,6 +182,12 @@ impl Frontend for Gekko {
     }
 
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
+        if self.relocatable
+            && let [at] = args
+            && let Some(expr) = super::program::rel::operand(name, at)
+        {
+            return Some(expr);
+        }
         if name == MSR_WRITTEN {
             return Some(format!("({BUDGET} = rl_gc_msr_written(c, {BUDGET}), 0)"));
         }
@@ -201,6 +213,15 @@ impl Frontend for Gekko {
         static LIST: std::sync::OnceLock<Vec<IntrinsicSig>> = std::sync::OnceLock::new();
         LIST.get_or_init(|| {
             let mut v = Gekko::default().cpu.intrinsic_list().to_vec();
+            v.extend(
+                super::program::rel::OPERANDS
+                    .iter()
+                    .map(|&name| IntrinsicSig {
+                        name,
+                        args: 1,
+                        result: true,
+                    }),
+            );
             v.push(IntrinsicSig {
                 name: MSR_WRITTEN,
                 args: 0,

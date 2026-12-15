@@ -8,6 +8,35 @@
 
 Design: `.work/design/gc-wii-guests.md`.
 
+## Relocatable modules
+
+`cargo run --release -p relift-gc --example lift-rels -- game.iso out main.dol`
+reads the disc FST and RARC archives, decompresses Yaz0, and emits the main
+DOL plus one directory per REL ID. Compile each directory with its own
+include path; include `dol/rels.h` in the driver and call
+`rl_gc_register_rels()` before `rl_gc_main`. Only the DOL and apploader
+belong in the static unit list. Apploader discovery is a separate step.
+`--dol-only` after the DOL re-emits just the main unit and registry when
+reusing previously emitted modules. Use a fresh output directory.
+
+Each unit uses file offsets for labels and entry ranges. DOL discovery
+also follows REL imports of module zero: a function called only by a REL
+can have no DOL references. REL discovery follows its entry points, local
+relocations and remaining executable runs. The frontend materializes
+absolute PCs (including LR, sync and interrupt return) with a per-module
+load bias. A relocated D-form immediate or REL24 displacement is a load of
+that operand from the linked guest image, not a runtime instruction decode.
+Unsupported text fixups fail the build rather than running stale code.
+
+The guest runs its own lifted OSLink, OSLinkFixed and OSUnlink. They apply
+the SDK's relocations, including later cross-module fixups, manage BSS and
+publish the live module list at `0x800030c8`. On indirect entry the runtime
+matches a linked executable section and module ID, sets its load bias and
+enters the AOT range. It never caches these entries in the static dispatch
+table, so unlink and address reuse are visible on the next entry. IDs must
+uniquely identify modules within a build. Games using a different loader
+or changing non-relocation instruction bits need separate support.
+
 ## Test programs
 
 `formats/tests/prog/` holds the test DOLs, their sources and the output
