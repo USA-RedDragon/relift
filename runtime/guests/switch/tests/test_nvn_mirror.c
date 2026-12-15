@@ -4097,6 +4097,50 @@ TEST(nvn_gpu_profile_draws_two_names_the_vertex_count_too)
 }
 
 #if defined(RL_DEBUG_STUB)
+TEST(nvn_snapshot_one_present_records_the_first_and_last_commands)
+{
+    t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    nvn_snapshot_register();
+    const char *dir = getenv("RELIFT_SDMC");
+    CHECK(dir != NULL);
+    rl_snapshot_set_root(dir);
+    CHECK_EQ(rl_settings_set("debug.snapshot", "1"), RL_SETTING_OK);
+    rl_snapshot_request();
+    rl_snapshot_present();
+    /* The real present opens/closes traces before stepping the snapshot provider. */
+    for (int i = 0; i < 2; i++) {
+        g.presents++;
+        nvn_trace_present(NULL);
+        nvn_snapshot_step(g.presents);
+    }
+    uint64_t frame = g.presents;
+    nvn_cmd cmd = { .op = NVN_CMD_BARRIER };
+    cmd.x[0] = 0x1234;
+    nvn_trace_command(NULL, &cmd, false);
+    cmd.x[0] = 0x5678;
+    nvn_trace_command(NULL, &cmd, false);
+    g.presents++;
+    nvn_trace_present(NULL);
+    nvn_snapshot_step(g.presents);
+    CHECK(!nvn_trace_active);
+    for (int k = 0; k < 8 && rl_snapshot_active(); k++)
+        rl_snapshot_present();
+    CHECK(!rl_snapshot_active());
+    rl_snapshot_set_root(NULL);
+    char path[PATH_MAX], line[512];
+    snprintf(path, sizeof path, "%s/trace/frame-%llu/trace.jsonl", rl_snapshot_last_dir(), (unsigned long long)frame);
+    FILE *f = fopen(path, "r");
+    CHECK(f != NULL);
+    CHECK(fgets(line, sizeof line, f) && strstr(line, "0x1234"));
+    CHECK(fgets(line, sizeof line, f) && strstr(line, "0x5678"));
+    CHECK(!fgets(line, sizeof line, f));
+    fclose(f);
+}
+
 TEST(nvn_snapshot_turns_the_profile_on_one_present_before_it_reports)
 {
     t_boot(NULL);

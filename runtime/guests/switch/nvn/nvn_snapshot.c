@@ -262,10 +262,17 @@ static void profile_on(void)
     nvn_gpuprof_reset();
     nvn_vk_count_on = 1;
     nvn_unlock();
+    /* The trace boundary precedes the snapshot step at each present. Arm during warm-up so the
+     * first reported interval starts with its trace already open, even for a one-present window. */
+    char path[1300];
+    snprintf(path, sizeof path, "%s/trace", sn.dir);
+    sn.trace_from = g.presents + 1;
+    nvn_trace_arm(path, sn.trace_from);
+    sn.traced = true;
     atomic_store(&sn.state, SN_WARM);
 }
 
-/** @brief Opens the window's files, arms the frame trace and rebases the report on this present. */
+/** @brief Opens the window's files and rebases the report on this present. */
 static void arm(uint64_t total)
 {
     char path[1300];
@@ -273,11 +280,6 @@ static void arm(uint64_t total)
     sn.gpu = fopen(path, "w");
     snprintf(path, sizeof path, "%s/batches.txt", sn.dir);
     sn.batches = fopen(path, "w");
-    /* The frame trace: the next present whole, where the layer keeps its own folder layout (frame-<n>/trace.jsonl). */
-    snprintf(path, sizeof path, "%s/trace", sn.dir);
-    sn.trace_from = g.presents + 1;
-    nvn_trace_arm(path, sn.trace_from);
-    sn.traced = true;
     /* Rebase the report's running counts on this present, so the first reported present is the first of the window. */
     nvn_vk_report_now(total);
     if (sn.gpu)
@@ -350,12 +352,12 @@ static void snap_end(void *user, const char *dir)
 {
     (void)user, (void)dir;
     int s = atomic_load(&sn.state);
-    if (s == SN_REQUESTED || s == SN_WARM) {
+    if (s == SN_REQUESTED) {
         /* The layer never saw a present of the window (no NVN presents): nothing was armed. */
         atomic_store(&sn.state, SN_IDLE);
         return;
     }
-    if (s == SN_RUNNING)
+    if (s == SN_RUNNING || s == SN_WARM)
         finish();
     if (atomic_load(&sn.state) == SN_DONE) {
         rl_snapshot_file("gpu.txt", "The GPU profile of each present of the window: time per render pass and per draw (named by its programs and target size), dispatches, copies and the layer's own work, plus the gaps between batches and the presenter's own GPU time.");
