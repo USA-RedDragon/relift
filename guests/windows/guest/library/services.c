@@ -323,6 +323,17 @@ __declspec(dllexport) word heap(word n)
         return 4;
     free(b);
     void *c = malloc(n);
+    __declspec(dllimport) void *LocalAlloc(unsigned, word);
+    __declspec(dllimport) void *LocalFree(void *);
+    unsigned char *local = LocalAlloc(0, 64);
+    if (!local)
+        return 61;
+    local[63] = 42;
+    if (LocalFree(local) || LocalFree(0))
+        return 62;
+    local = LocalAlloc(0x40, 64);
+    if (!local || local[63] || LocalFree(local) || LocalAlloc(2, 64))
+        return 63;
     void *h = HeapAlloc(GetProcessHeap(), 8, 64);
     if (!h || ((unsigned char *)h)[63] || !HeapFree(GetProcessHeap(), 0, h))
         return 5;

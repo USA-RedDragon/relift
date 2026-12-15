@@ -315,17 +315,15 @@ SVC(svc_kernel32_HeapDestroy)
     h->live = 0;
     RET(1);
 }
-SVC(svc_kernel32_HeapAlloc)
+static void win_allocate(rl_ctx *c, struct win_heap *h, uint64_t n, int zero)
 {
-    struct win_heap *h = win_heap(c, A(0));
-    uint64_t n = A(2);
     RET(0);
     if (!h || (h->maximum && n > h->maximum - h->used))
         return;
     struct win_block *b = malloc(sizeof *b);
     if (!b)
         return;
-    uint64_t addr = A(1) & 8 ? heap_zeroed(c, n) : heap_alloc(c->thread->image, n);
+    uint64_t addr = zero ? heap_zeroed(c, n) : heap_alloc(c->thread->image, n);
     if (!addr) {
         free(b);
         return;
@@ -334,6 +332,30 @@ SVC(svc_kernel32_HeapAlloc)
     h->blocks = b;
     h->used += n;
     RET(addr);
+}
+SVC(svc_kernel32_HeapAlloc) { win_allocate(c, win_heap(c, A(0)), A(2), A(1) & 8); }
+SVC(svc_kernel32_LocalAlloc)
+{
+    /* Fixed allocations are process-heap pointers. Movable handles would
+     * require LocalLock/LocalUnlock, so reject them rather than aliasing. */
+    if ((uint32_t)A(0) & ~0x40u) {
+        set_error(c, mem, 87);
+        RET(0);
+        return;
+    }
+    win_allocate(c, win_heap(c, PROCESS_HEAP), A(1), A(0) & 0x40);
+    if (!c->r[0])
+        set_error(c, mem, 8);
+}
+SVC(svc_kernel32_LocalFree)
+{
+    struct win_heap *h = win_heap(c, PROCESS_HEAP);
+    struct win_block **b = win_block(h, A(0));
+    if (b)
+        win_remove(c, h, b);
+    else if (A(0))
+        set_error(c, mem, 6);
+    RET(b ? 0 : A(0));
 }
 SVC(svc_kernel32_HeapFree)
 {
