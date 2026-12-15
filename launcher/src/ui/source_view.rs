@@ -1046,13 +1046,7 @@ impl SourceView {
             )
             .nav_field("Interface file", &mut self.interface);
         } else if !info.is_project {
-            let system = |id| {
-                if id == "switch" && info.evidence.ends_with("Switch 2") {
-                    "Nintendo Switch 2"
-                } else {
-                    guest_name(id)
-                }
-            };
+            let system = |id| source_system(info, id);
             let detected = info.detected.map_or_else(
                 || "Could not identify this source.".to_owned(),
                 |id| format!("Detected: {}", system(id)),
@@ -1124,6 +1118,16 @@ fn source_row(ui: &mut Ui, phone: bool, label: &str, hint: &str, control: impl F
     }
     ui.add_space(6.);
     ui.separator();
+}
+
+// Both generations use one importer, but share the package-specific label
+// between Source and Review instead of showing the importer family there.
+fn source_system(info: &SourceInspection, id: &'static str) -> &'static str {
+    if id == "switch" && info.evidence.ends_with("Nintendo Switch 2") {
+        "Nintendo Switch 2"
+    } else {
+        guest_name(id)
+    }
 }
 
 fn guest_name(id: &str) -> &str {
