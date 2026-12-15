@@ -150,6 +150,9 @@ void rl_present_set_shown_hook(void (*fn)(int64_t shown_ns));
  * swapchain: the newest ready slot replaces an older one the presenter has not taken yet.
  */
 bool rl_present_slot_begin(rl_present *p, uint32_t width, uint32_t height, rl_present_slot *out);
+/** @brief Like rl_present_slot_begin but never waits for a free slot. On false, busy distinguishes a full
+ * queue (skip this picture) from a failure to make the image or a stopped presenter. */
+bool rl_present_slot_try_begin(rl_present *p, uint32_t width, uint32_t height, rl_present_slot *out, bool *busy);
 /** @brief Hands the filled slot to the presenter, as a picture shown shown_w by shown_h square pixels. */
 void rl_present_slot_end(rl_present *p, const rl_present_slot *s, uint32_t shown_w, uint32_t shown_h);
 /**

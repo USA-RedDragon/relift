@@ -2320,9 +2320,10 @@ void rl_present_frame(rl_present *p, const uint8_t *rgb, uint32_t width, uint32_
     rl_gpu_floor_frame();
 }
 
-bool rl_present_slot_begin(rl_present *p, uint32_t w, uint32_t h, rl_present_slot *out)
+static bool slot_begin(rl_present *p, uint32_t w, uint32_t h, rl_present_slot *out, bool *busy)
 {
-    rl_capture_present_begin();
+    if (busy)
+        *busy = false;
     if (!p || !w || !h)
         return false;
     pthread_mutex_lock(&p->lock);
@@ -2331,21 +2332,25 @@ bool rl_present_slot_begin(rl_present *p, uint32_t w, uint32_t h, rl_present_slo
         p->stale = true;
     }
     struct timespec t;
-    deadline(&t, SLOT_WAIT_MS);
+    if (!busy)
+        deadline(&t, SLOT_WAIT_MS);
     int found = -1;
     for (;;) {
         for (int i = 0; i < SLOTS && found < 0; i++)
             if (p->slots[i].state == SLOT_FREE)
                 found = i;
-        if (found >= 0 || p->quit || pthread_cond_timedwait(&p->cond, &p->lock, &t) != 0)
+        if (found >= 0 || p->quit || busy || pthread_cond_timedwait(&p->cond, &p->lock, &t) != 0)
             break;
     }
-    if (found < 0) {
+    if (found < 0 || p->quit) {
+        if (busy)
+            *busy = !p->quit;
         pthread_mutex_unlock(&p->lock);
         return false;
     }
     p->slots[found].state = SLOT_FILLING;
     pthread_mutex_unlock(&p->lock);
+    rl_capture_present_begin();
     int32_t format = source_format(p);
     if (!image_make(p, &p->slots[found].im, w, h, format)) {
         pthread_mutex_lock(&p->lock);
@@ -2357,6 +2362,16 @@ bool rl_present_slot_begin(rl_present *p, uint32_t w, uint32_t h, rl_present_slo
     out->format = format;
     out->index = (uint32_t)found;
     return true;
+}
+
+bool rl_present_slot_begin(rl_present *p, uint32_t w, uint32_t h, rl_present_slot *out)
+{
+    return slot_begin(p, w, h, out, NULL);
+}
+
+bool rl_present_slot_try_begin(rl_present *p, uint32_t w, uint32_t h, rl_present_slot *out, bool *busy)
+{
+    return slot_begin(p, w, h, out, busy);
 }
 
 void rl_present_slot_abort(rl_present *p, const rl_present_slot *s)

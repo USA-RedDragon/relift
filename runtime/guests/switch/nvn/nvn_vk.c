@@ -16402,7 +16402,8 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
     const uint8_t *px = NULL;
     uint64_t frame;
     bool capture = cropped && vkf_capture_due(&frame);
-    bool counted = false;
+    bool counted = false, busy = false, acquired = false;
+    rl_present_slot slot;
     if (cropped)
         rl_frame_set_picture(rect[2], rect[3]);
     if (cropped && b && b->open) {
@@ -16416,19 +16417,29 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
         v = image_of(&r, texture);
         shown = v != NULL;
     }
-    if (shown && cropped && pres) {
+    uint32_t nrect[4] = { 0, 0, rect[2], rect[3] };
+    if (shown && pres) {
         nvn_motion_present(&r, v, rect, interval);
-        rl_present_slot slot;
         VkImage native;
-        uint32_t nrect[4] = { 0, 0, rect[2], rect[3] };
         (void)nvn_motion_native_shown(&native, nrect);
-        shown = rl_present_slot_begin(pres, nrect[2], nrect[3], &slot);
+        /* Finish the native resolve before sizing the slot, but never acquire
+         * it with the replay lock held. A busy mailbox keeps its picture. */
+        pthread_mutex_unlock(&g.lock);
+        acquired = rl_present_slot_try_begin(pres, nrect[2], nrect[3], &slot, &busy);
+        pthread_mutex_lock(&g.lock);
+        lp_wait_off();
+        v = image_of(&r, texture);
+        shown = v && (acquired || busy);
+        if (!v && acquired)
+            rl_present_slot_abort(pres, &slot);
+    }
+    if (shown && acquired) {
         uint64_t after = 0;
         bool host = false;
-        if (shown && !present_to_slot(&r, v, rect, &slot, &after, n, &host)) {
+        if (!present_to_slot(&r, v, rect, &slot, &after, n, &host)) {
             rl_present_slot_abort(pres, &slot);
             shown = false;
-        } else if (shown) {
+        } else {
             rl_present_slot_end_after(pres, &slot, nrect[2], nrect[3], after ? (uint64_t)(uintptr_t)g.timeline : 0,
                                       after, host);
             counted = true;
