@@ -20,6 +20,17 @@ static int notify(embed_owner *a, unsigned depth, uint64_t reason, embed_host ho
         if (reason == EMBED_PROCESS_ATTACH && !(uint32_t)accepted)
             return REFUSED;
     }
+    if (reason == EMBED_THREAD_DETACH || reason == EMBED_PROCESS_DETACH) {
+        for (unsigned i = 1; i < COUNT(a->image.fls_used); ++i) {
+            uint64_t cb = a->image.fls_callbacks[i], value = a->image.fls_values[a->slot][i];
+            a->image.fls_values[a->slot][i] = 0;
+            if (cb && value) {
+                int rc = activate(a, depth, cb, (uint64_t[12]){value}, NULL, 0, &accepted, host);
+                if (rc)
+                    return rc;
+            }
+        }
+    }
     return SUCCESS;
 }
 

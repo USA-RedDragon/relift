@@ -58,6 +58,7 @@ static int attach(embed_owner *a)
     a->fresh[slot] = 1;
 #ifdef EMBED_WIN64
     memset(a->image.tls_values[slot], 0, sizeof a->image.tls_values[slot]);
+    memset(a->image.fls_values[slot], 0, sizeof a->image.fls_values[slot]);
 #endif
     uint64_t tp = a->image.end + TLS_STRIDE * slot;
     memcpy(a->image.mem + tp, tls_template, sizeof tls_template - 1);

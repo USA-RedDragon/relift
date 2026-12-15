@@ -45,9 +45,9 @@ int main(void)
     assert(!tlsprobe_call_tick(a, &r) && r == 43);
     pthread_t t;
     assert(!pthread_create(&t, NULL, other, NULL) && !pthread_join(t, NULL));
-    expect((uint64_t[]){10241, 20242, 10345, 20346}, 4);
+    expect((uint64_t[]){10241, 20242, 10345, 20346, 30044}, 5);
     assert(!tlsprobe_call_tick(a, &r) && r == 44);
     assert(!tlsprobe_close(a));
-    expect((uint64_t[]){10045, 20046}, 2);
+    expect((uint64_t[]){10045, 30044, 20046}, 3);
     puts("PE TLS: callbacks before entry, process/thread attach and detach, per-thread slots OK");
 }

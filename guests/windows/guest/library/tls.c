@@ -13,7 +13,12 @@ __declspec(dllimport) unsigned TlsAlloc(void);
 __declspec(dllimport) int TlsFree(unsigned);
 __declspec(dllimport) word TlsGetValue(unsigned);
 __declspec(dllimport) int TlsSetValue(unsigned, word);
-static unsigned key;
+__declspec(dllimport) unsigned FlsAlloc(void (*)(word));
+__declspec(dllimport) int FlsFree(unsigned);
+__declspec(dllimport) word FlsGetValue(unsigned);
+__declspec(dllimport) int FlsSetValue(unsigned, word);
+static void cleanup(word v) { event(30000 + v); }
+static unsigned key, fiber;
 static void callback(void *base, unsigned reason, void *reserved) {
     event(10000 + reason * 100 + count++);
 }
@@ -25,12 +30,14 @@ const struct {
 } _tls_used = { &start_byte, &end_byte, &_tls_index, table, 8, 0 };
 int start(void *base, unsigned reason, void *reserved) {
     if (reason == 1)
-        key = TlsAlloc();
-    if (reason == 0 && !TlsFree(key))
+        key = TlsAlloc(), fiber = FlsAlloc(cleanup);
+    if (reason == 0 && (!TlsFree(key) || !FlsFree(fiber)))
         return 0;
     return (int)event(20000 + reason * 100 + count++);
 }
 __declspec(dllexport) word tick(void) {
+    if (FlsGetValue(fiber) != (count == 43 ? 0 : count - 1) || !FlsSetValue(fiber, count))
+        return 0;
     word old = TlsGetValue(key);
     if (old != (count == 43 ? 0 : 0x100000000ULL + count - 1) || !TlsSetValue(key, 0x100000000ULL + count))
         return 0;
