@@ -7,6 +7,8 @@ use review::Review;
 pub(super) struct Build {
     pub(super) id: JobId,
     registered: bool,
+    pub(super) rebuild: bool,
+    files: bool,
     pub(super) confirm: bool,
     pub(super) navigate: Option<bool>,
     launch: Option<(String, Option<String>)>,
@@ -26,6 +28,8 @@ impl Build {
         Self {
             id,
             registered: false,
+            rebuild: false,
+            files: false,
             confirm: false,
             navigate: None,
             launch: None,
@@ -226,33 +230,108 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
     let done = *job.state() == JobState::Done;
     if let Some(project) = review.request.library.as_ref().filter(|_| done) {
         let path = project.output();
-        ui.label(RichText::new("Library built").font(bold(22.)));
-        ui.label(format!("{} · {}", project.namespace, review.targets));
+        ui.label(RichText::new("Library built").font(bold(23.)));
+        ui.label(
+            RichText::new(format!("{} · {}", project.namespace, review.targets)).color(tone_mut()),
+        );
+        ui.add_space(8.);
+        let w = ui.available_width();
+        if ui
+            .add_sized(
+                [if phone { w } else { 140. }, 44.],
+                egui::Button::new(
+                    RichText::new(if build.files {
+                        "Hide files"
+                    } else {
+                        "Show files"
+                    })
+                    .color(tone_paper()),
+                )
+                .fill(tone_accent()),
+            )
+            .nav()
+            .clicked()
+        {
+            build.files = !build.files;
+        }
+        if build.files {
+            if let Ok(entries) = std::fs::read_dir(&path) {
+                for file in entries.flatten().filter(|e| e.path().is_file()) {
+                    review::wrapped_value(ui, &file.path().display().to_string());
+                }
+            }
+        }
+        if ui
+            .add_sized(
+                [if phone { w } else { 140. }, 44.],
+                egui::Button::new("Rebuild"),
+            )
+            .nav()
+            .clicked()
+        {
+            build.rebuild = true;
+        }
+        ui.label(
+            RichText::new(format!(
+                "Active mods: {}",
+                if project.mods.is_empty() {
+                    "None".into()
+                } else {
+                    project
+                        .mods
+                        .iter()
+                        .filter_map(|m| m.file_name())
+                        .map(|m| m.to_string_lossy())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                }
+            ))
+            .color(tone_mut()),
+        );
         ui.add_space(14.);
-        ui.label(RichText::new("Output folder").font(bold(16.)));
-        review::wrapped_value(ui, &path.display().to_string());
-        ui.label(RichText::new("Build files").font(bold(16.)));
-        for file in [
-            format!("lib{}.so", project.namespace),
-            format!("lib{}.a", project.namespace),
-            format!("{}.h", project.namespace),
-            "abi.json".into(),
+        ui.label(RichText::new("Output folder").font(bold(17.)));
+        review::wrapped_value(ui, &review::short_path(&path));
+        ui.add_space(16.);
+        ui.label(RichText::new("Build files").font(bold(17.)));
+        for (title, file) in [
+            ("Shared library", format!("lib{}.so", project.namespace)),
+            ("Static library", format!("lib{}.a", project.namespace)),
+            ("C header", format!("{}.h", project.namespace)),
+            ("Capability report", "abi.json".into()),
         ] {
             if path.join(&file).is_file() {
-                ui.label(file);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(title).font(bold(14.)));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(RichText::new(file).color(tone_mut()));
+                    });
+                });
+                ui.separator();
             }
         }
         if let Ok(bytes) = std::fs::read(path.join("abi.json")) {
             if let Ok(report) = serde_json::from_slice::<serde_json::Value>(&bytes) {
-                if let Some(n) = report["unlifted"].as_u64() {
-                    ui.label(if n == 0 {
-                        "All instructions found were translated.".to_owned()
+                if let Some(n) = report["unlifted"].as_array().map(Vec::len) {
+                    if n == 0 {
+                        ui.colored_label(
+                            if ui.visuals().dark_mode {
+                                Color32::from_rgb(112, 225, 204)
+                            } else {
+                                Color32::from_rgb(0, 119, 108)
+                            },
+                            "All instructions found were translated.",
+                        );
                     } else {
-                        format!("{n} instructions could not be translated.")
-                    });
+                        ui.colored_label(
+                            tone_error(),
+                            format!("{n} instructions could not be translated."),
+                        );
+                    }
                 }
             }
         }
+        ui.separator();
+        review.show_interface(ui);
         return;
     }
     let heading = match job.state() {
@@ -441,6 +520,41 @@ mod tests {
             assert_eq!(Build::footer_label(&state), Some("Back"));
         }
         assert_eq!(Build::footer_label(&JobState::Active), None);
+    }
+    #[test]
+    fn library_result_reads_capability_arrays_and_offers_rebuild() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::fixture_file(
+            dir.path().join("relift.toml"),
+            b"[library]\nnamespace='adder'\nguest='linux'\nroot='libadder.so'\nabi='abi.toml'\n",
+        )
+        .unwrap();
+        let project = crate::addons::Project::open(dir.path()).unwrap();
+        std::fs::create_dir_all(project.output()).unwrap();
+        crate::fixture_file(project.output().join("abi.json"), br#"{"unlifted":[]}"#).unwrap();
+        let review = Review::library(project).unwrap();
+        let mut q = crate::jobs::BuildQueue::new();
+        let id = q.enqueue("adder", "", &[], &[]);
+        q.start_next();
+        q.complete(id).unwrap();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let out = ctx.run_ui(Default::default(), |ui| {
+            show(ui, false, q.job(id).unwrap(), &review, &mut Build::new(id))
+        });
+        for label in [
+            "All instructions found were translated.",
+            "Capability report",
+            "Show files",
+            "Rebuild",
+        ] {
+            assert!(
+                out.shapes
+                    .iter()
+                    .any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==label)),
+                "{label}"
+            );
+        }
     }
     #[test]
     fn waiting_build_offers_cancel() {

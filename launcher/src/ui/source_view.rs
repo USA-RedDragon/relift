@@ -354,6 +354,27 @@ impl SourceView {
         let phone = body.width() <= 730.;
         let p = ui.painter().clone();
         let job = self.build.as_mut().and_then(|b| b.snapshot(queue));
+        if let (Some(job), Some(review), Some(build)) = (&job, &self.review, &mut self.build) {
+            if *job.state() == crate::JobState::Done && review.request.library.is_some() {
+                let margin = ((body.width() - 760.) / 2.).max(15.);
+                let panel = body.shrink2(vec2(margin, 15.));
+                ui.scope_builder(egui::UiBuilder::new().max_rect(panel), |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt("library-result")
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 9.;
+                            build::show(ui, phone, job, review, build);
+                        });
+                });
+                if build.rebuild {
+                    let path = review.request.project.clone();
+                    self.build = None;
+                    self.review = None;
+                    self.open_library(&path);
+                }
+                return;
+            }
+        }
         let missing = self.review.as_ref().is_some_and(|r| !r.missing.is_empty());
         let mut names = STEPS.to_vec();
         if missing {
