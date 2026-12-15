@@ -257,7 +257,8 @@ static void profile_gpu(rlvk_dev *d)
     rlvk_device_properties p = { 0 };
     if (props)
         props(d->phys, &p);
-    rl_hw_gpu_in g = { .vendor_id = p.vendorID,
+    rl_hw_gpu_in g = { .device = d->device,
+                       .vendor_id = p.vendorID,
                        .device_id = p.deviceID,
                        .driver_version = p.driverVersion,
                        .device_type = p.deviceType,

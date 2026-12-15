@@ -7,6 +7,7 @@
 
 #include "../dlss.h"
 #include "../hwprofile_int.h"
+#include "../vendorup.h"
 
 #include <relift/hwprofile.h>
 #include <relift/settings.h>
@@ -369,6 +370,43 @@ TEST(hwprofile_apply_sets_defaults_and_keeps_the_file)
     rl_hwprofile_apply(&h);
     CHECK_EQ(rl_setting_enum("picture.upscaler"), (uint32_t)RL_UPSCALE_AUTO);
     unsetenv("RELIFT_PROFILE");
+    unsetenv("RELIFT_PROFILE_FILE");
+    unlink(file);
+    rmdir(dir);
+}
+
+TEST(hwprofile_records_device_upscalers_when_only_readiness_changes)
+{
+    fresh();
+    unsetenv("RELIFT_PROFILE");
+    const char *tmp = getenv("TMPDIR");
+    char dir[512], file[600];
+    snprintf(dir, sizeof dir, "%s/rl_caps_XXXXXX", tmp && *tmp ? tmp : ".");
+    CHECK(mkdtemp(dir) != NULL);
+    snprintf(file, sizeof file, "%s/profile.json", dir);
+    setenv("RELIFT_PROFILE_FILE", file, 1);
+    rl_hw_gpu_in gpu = { .name = "test device", .vendor_id = RL_HW_AMD, .device = 5 };
+    uint64_t last = 0;
+    const unsigned states[] = { 0, 1, 3, 2, 0 };
+    for (size_t i = 0; i < sizeof states / sizeof states[0]; ++i) {
+        rl_vendor_status(RL_VENDOR_FSR4, (states[i] & 1) ? 5 : 0, NULL);
+        rl_vendor_status(RL_VENDOR_XESS, (states[i] & 2) ? 5 : 0, NULL);
+        rl_hwprofile_device(&gpu);
+        rl_hw got;
+        CHECK(rl_hwprofile_get(&got));
+        CHECK(rl_hw_fingerprint(&got) != last);
+        last = rl_hw_fingerprint(&got);
+        FILE *f = fopen(file, "r");
+        CHECK(f != NULL);
+        char buf[4096];
+        size_t n = fread(buf, 1, sizeof buf - 1, f);
+        buf[n] = 0;
+        fclose(f);
+        bool fsr4 = rl_upscale_available(RL_UPSCALE_FSR4, NULL, 0);
+        bool xess = rl_upscale_available(RL_UPSCALE_XESS, NULL, 0);
+        CHECK(strstr(buf, fsr4 ? "\"fsr4_ready\": true" : "\"fsr4_ready\": false") != NULL);
+        CHECK(strstr(buf, xess ? "\"xess_ready\": true" : "\"xess_ready\": false") != NULL);
+    }
     unsetenv("RELIFT_PROFILE_FILE");
     unlink(file);
     rmdir(dir);

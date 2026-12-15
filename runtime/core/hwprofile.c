@@ -10,6 +10,7 @@
 #include "core.h"
 #include "dlss.h"
 #include "hwprofile_int.h"
+#include "vendorup.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -387,9 +388,11 @@ static void save(const char *path, const rl_hw *h, const rl_hw_choice *c, uint64
     json_str(f, h->driver);
     fprintf(f,
             ",\n  \"vendor_id\": %u,\n  \"device_id\": %u,\n  \"shared_memory\": %s,\n  \"vram_mb\": %u,\n"
-            "  \"matrix\": %s,\n  \"mesh\": %s,\n  \"dlss_ready\": %s,\n  \"cpu\": ",
+            "  \"matrix\": %s,\n  \"mesh\": %s,\n  \"dlss_ready\": %s,\n"
+            "  \"fsr4_ready\": %s,\n  \"xess_ready\": %s,\n  \"cpu\": ",
             h->vendor_id, h->device_id, h->shared_memory ? "true" : "false", h->vram_mb, h->matrix ? "true" : "false",
-            h->mesh ? "true" : "false", h->dlss_ready ? "true" : "false");
+            h->mesh ? "true" : "false", h->dlss_ready ? "true" : "false",
+            h->fsr4_ready ? "true" : "false", h->xess_ready ? "true" : "false");
     json_str(f, h->cpu);
     fprintf(f,
             ",\n  \"cores\": %u,\n  \"big_cores\": %u,\n  \"threads\": %u,\n  \"ram_mb\": %u,\n  \"tier\": %d,\n"
@@ -446,6 +449,8 @@ void rl_hwprofile_device(const rl_hw_gpu_in *g)
     memset(&h, 0, sizeof h);
     rl_hw_cpu(&h);
     rl_hw_gpu_facts(&h, g);
+    h.fsr4_ready = rl_vendor_ready(RL_VENDOR_FSR4, g->device, NULL, 0);
+    h.xess_ready = rl_vendor_ready(RL_VENDOR_XESS, g->device, NULL, 0);
     const char *vram = getenv("RELIFT_PROFILE_VRAM_MB");
     if (vram && *vram)
         h.vram_mb = (uint32_t)strtoul(vram, NULL, 10);

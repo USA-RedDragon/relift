@@ -14,6 +14,8 @@
 /** @brief What the Vulkan device reports, plus whether NVIDIA's DLSS file and the NGX core are there. */
 typedef struct rl_hw_gpu_in {
     uint32_t vendor_id, device_id, driver_version;
+    /** @brief The logical device for which the runtime negotiated the upscalers. */
+    uint64_t device;
     /** @brief VkPhysicalDeviceType. */
     int32_t device_type;
     const char *name;
