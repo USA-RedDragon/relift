@@ -146,6 +146,18 @@ pub enum Error {
         /// display list: in the list).
         at: u64,
     },
+    /// A display list extends beyond physical memory.
+    ListRange {
+        /// Aligned start address.
+        addr: u32,
+        /// Aligned length in bytes.
+        size: u32,
+    },
+    /// A list tried to call another list. The nested call was ignored.
+    NestedList {
+        /// Offset of the ignored call in the list.
+        at: u64,
+    },
     /// A display list ends inside a command, at the command's offset.
     Truncated {
         /// The command's offset in the list.
@@ -157,6 +169,13 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::Opcode { op, at } => write!(f, "opcode {op:#04x} at stream offset {at:#x}"),
+            Error::ListRange { addr, size } => {
+                write!(
+                    f,
+                    "display list at {addr:#x} of size {size:#x} outside memory"
+                )
+            }
+            Error::NestedList { at } => write!(f, "nested display list ignored at {at:#x}"),
             Error::Truncated { at } => {
                 write!(f, "a display list ends inside the command at {at:#x}")
             }
@@ -278,9 +297,15 @@ impl Decoder {
     /// error; the bytes from it on are dropped, so the next call starts
     /// afresh.
     pub fn decode_lossy(&mut self, bytes: &[u8]) -> (Vec<Command>, Option<Error>) {
+        let mut out = Vec::new();
+        let err = self.walk(bytes, |_, cmd| out.push(cmd));
+        (out, err)
+    }
+
+    /// Dispatch before sizing the next command: a list can change VCD/VAT.
+    fn walk(&mut self, bytes: &[u8], mut emit: impl FnMut(&mut Self, Command)) -> Option<Error> {
         self.pending.extend_from_slice(bytes);
         let buf = std::mem::take(&mut self.pending);
-        let mut out = Vec::new();
         let mut i = 0;
         let err = loop {
             match self.one(&buf[i..]) {
@@ -288,7 +313,7 @@ impl Decoder {
                     if let Command::Cp { reg, value } = cmd {
                         self.cp[reg as usize] = value;
                     }
-                    out.push(cmd);
+                    emit(self, cmd);
                     i += n;
                     self.offset += n as u64;
                 }
@@ -304,8 +329,9 @@ impl Decoder {
                 }
             }
         };
-        self.pending = buf[i..].to_vec();
-        (out, err)
+        self.pending = buf;
+        self.pending.drain(..i);
+        err
     }
 
     /// Decodes a whole display list: its commands, with the CP loads in
@@ -313,14 +339,31 @@ impl Decoder {
     /// (the stream's pending bytes are not touched).
     pub fn decode_list(&mut self, bytes: &[u8]) -> Result<Vec<Command>, Error> {
         let mut out = Vec::new();
+        self.walk_list(bytes, |_, cmd| {
+            out.push(cmd);
+            Ok(())
+        })?;
+        Ok(out)
+    }
+
+    fn walk_list(
+        &mut self,
+        bytes: &[u8],
+        mut emit: impl FnMut(&mut Self, Command) -> Result<(), Error>,
+    ) -> Result<(), Error> {
         let mut i = 0;
+        let mut nested = None;
         while i < bytes.len() {
             match self.one(&bytes[i..]) {
                 Ok(Some((cmd, n))) => {
                     if let Command::Cp { reg, value } = cmd {
                         self.cp[reg as usize] = value;
                     }
-                    out.push(cmd);
+                    if matches!(cmd, Command::CallList { .. }) {
+                        nested.get_or_insert(Error::NestedList { at: i as u64 });
+                    } else {
+                        emit(self, cmd)?;
+                    }
                     i += n;
                 }
                 Ok(None) => {
@@ -329,7 +372,7 @@ impl Decoder {
                 Err(op) => return Err(Error::Opcode { op, at: i as u64 }),
             }
         }
-        Ok(out)
+        nested.map_or(Ok(()), Err)
     }
 
     /// The command at the start of `b` and its length, None when `b` holds
@@ -377,8 +420,8 @@ impl Decoder {
             }
             0x40 if need(9) => Some((
                 Command::CallList {
-                    addr: be32(&b[1..]),
-                    size: be32(&b[5..]),
+                    addr: be32(&b[1..]) & !31,
+                    size: be32(&b[5..]) & !31,
                 },
                 9,
             )),

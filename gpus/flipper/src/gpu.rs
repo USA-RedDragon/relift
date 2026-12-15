@@ -355,8 +355,7 @@ impl Gpu {
         mem: impl Fn() -> M,
         sink: &mut dyn FnMut(Event),
     ) -> Result<(), Fault> {
-        let (cmds, err) = self.dec.decode_lossy(bytes);
-        let mut first = err.map(Fault::Stream);
+        let mut first = None;
         let Gpu {
             dec,
             st,
@@ -365,7 +364,14 @@ impl Gpu {
             textures,
             frame,
         } = self;
-        for cmd in &cmds {
+        let err = dec.walk(bytes, |dec, cmd| {
+            if let Command::CallList { addr, size } = cmd {
+                let end = u64::from(addr & 0x3FFF_FFFF) + u64::from(size);
+                if end > mem().len() as u64 {
+                    first.get_or_insert(Fault::Stream(Error::ListRange { addr, size }));
+                    return;
+                }
+            }
             let mut on = |s: &State, c: &Command| match c {
                 Command::Draw {
                     prim,
@@ -414,9 +420,12 @@ impl Gpu {
                 }
                 _ => {}
             };
-            if let Err(e) = st.apply(cmd, dec, &mut |a, n| read(&mem(), a, n), &mut on) {
+            if let Err(e) = st.apply(&cmd, dec, &mut |a, n| read(&mem(), a, n), &mut on) {
                 first.get_or_insert(Fault::Stream(e));
             }
+        });
+        if let Some(e) = err {
+            first.get_or_insert(Fault::Stream(e));
         }
         first.map_or(Ok(()), Err)
     }

@@ -167,11 +167,7 @@ impl State {
             }
             Command::CallList { addr, size } => {
                 let bytes = mem(*addr, *size as usize);
-                for c in dec.decode_list(&bytes)? {
-                    // A display list may not call another (YAGCD); one that
-                    // does is applied the same way.
-                    self.apply(&c, dec, mem, on_event)?;
-                }
+                dec.walk_list(&bytes, |dec, c| self.apply(&c, dec, mem, on_event))?;
             }
             Command::Draw { .. } => on_event(self, cmd),
             Command::Nop | Command::InvalidateVertexCache => {}
