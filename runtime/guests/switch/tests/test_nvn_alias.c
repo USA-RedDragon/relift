@@ -135,6 +135,7 @@ TEST(nvn_alias_refill_preserves_the_guest_write_and_reuses_the_device_bytes)
     CHECK(dst && nvn_vk_flush(&p.r));
     nvn_vk_written(src);
     uint64_t made, before, after;
+    uint64_t writes = nvn_ab_ctr[6], refills = nvn_ab_ctr[7];
     nvn_vk_alias_refill_force(1);
     nvn_untile_arena_stats(&made, &before);
     CHECK(nvn_vk_image_sync(&p.r, dst) && nvn_vk_flush(&p.r));
@@ -144,8 +145,11 @@ TEST(nvn_alias_refill_preserves_the_guest_write_and_reuses_the_device_bytes)
     CHECK(cpu_fill(p.at, SPAN, 55));
     CHECK(nvn_vk_store_plain(&p.r, dst) && nvn_vk_flush(&p.r));
     CHECK(holds(p.at, SPAN, 17));
-    if (nvn_untile_can(src) && nvn_untile_can(dst))
+    CHECK_EQ(nvn_ab_ctr[6], writes + 1);
+    if (nvn_untile_can(src) && nvn_untile_can(dst)) {
         CHECK_EQ(after, before + 1);
+        CHECK_EQ(nvn_ab_ctr[7], refills + 1);
+    }
     /* A pitch gap or a final partial block row must come from guest memory, not a prior slab user. */
     src->d.stride += 4;
     CHECK(!nvn_untile_refill(&p.r, src, dst));

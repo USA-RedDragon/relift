@@ -303,7 +303,7 @@ static void ab_init(void)
     ab.arm = ab.first;
     const char *path = getenv("RELIFT_NVN_AB_CSV");
     if (!ab.csv && path && *path && (ab.csv = fopen(path, "w")))
-        fprintf(ab.csv, "present,arm,replay_us,cpu_us,commands,frame_us,read_waits,code_reads,engaged,sweeps,named,sync_us,unknown_refills,upload_us,uploads,upload_mib,blk,getters,draws,fixed_builds,decodes,check_mismatches\n");
+        fprintf(ab.csv, "present,arm,replay_us,cpu_us,commands,frame_us,read_waits,code_reads,engaged,sweeps,named,sync_us,unknown_refills,upload_us,uploads,upload_mib,blk,getters,draws,fixed_builds,decodes,check_mismatches,alias_writes,alias_device,alias_uploads,alias_device_bytes,alias_bytes\n");
     ab.on = 1;
     rl_log(RL_LOG_INFO, "nvn", "A/B of %s: off and on in turn every %u presents", ab.name, ab.every);
 }
@@ -327,8 +327,10 @@ static bool ab_names(const char *name)
 uint64_t nvn_ab_engaged;
 
 uint64_t nvn_vk_image_upload_bytes;
-/** @brief Per-present counters of the CSV (diffed at each present): 0 sweeps, 1 named syncs, 2 sync ns, 3 unknown-hash refills, 4 upload ns, 5 uploads. */
+/** @brief Per-present counters of the CSV (diffed at each present): 0 sweeps, 1 named syncs, 2 sync ns, 3 unknown-hash refills, 4 upload ns, 5 uploads, 6 new alias write-backs, 7 device refills. */
 uint64_t nvn_ab_ctr[8];
+/** @brief Successful alias fills and their logical destination bytes, not measured bus traffic. */
+static uint64_t alias_uploads, alias_device_bytes, alias_bytes;
 
 nvn_s1_counts nvn_s1;
 
@@ -442,14 +444,17 @@ void nvn_ab_present(uint64_t n)
     nvn_s1_counts s1_now;
     s1_snap(&s1_now);
     if (ab.csv)
-        fprintf(ab.csv, "%llu,%d,%.1f,%.1f,%llu,%.1f,%llu,%llu,%llu,%llu,%llu,%.1f,%llu,%.1f,%llu,%.3f,%u,%llu,%llu,%llu,%llu,%llu\n", (unsigned long long)n, a, run / 1e3, cpu / 1e3,
+        fprintf(ab.csv, "%llu,%d,%.1f,%.1f,%llu,%.1f,%llu,%llu,%llu,%llu,%llu,%.1f,%llu,%.1f,%llu,%.3f,%u,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu\n", (unsigned long long)n, a, run / 1e3, cpu / 1e3,
                 (unsigned long long)cmds, frame / 1e3, (unsigned long long)reads, (unsigned long long)creads,
                 (unsigned long long)engaged, (unsigned long long)dc[0], (unsigned long long)dc[1], dc[2] / 1e3,
                 (unsigned long long)dc[3], dc[4] / 1e3, (unsigned long long)dc[5], ub / 1048576.0, ab.blk,
                 (unsigned long long)(s1_now.getters - s1_last.getters), (unsigned long long)(s1_now.draws - s1_last.draws),
                 (unsigned long long)(s1_now.fixed - s1_last.fixed), (unsigned long long)(s1_now.decodes - s1_last.decodes),
                 (unsigned long long)(s1_now.mismatches + s1_now.key_mismatches - s1_last.mismatches -
-                                     s1_last.key_mismatches));
+                                     s1_last.key_mismatches),
+                (unsigned long long)dc[6], (unsigned long long)dc[7], (unsigned long long)alias_uploads,
+                (unsigned long long)alias_device_bytes, (unsigned long long)alias_bytes);
+    alias_uploads = alias_device_bytes = alias_bytes = 0;
     s1_last = s1_now;
     if (--ab.left == 0) {
         ab.left = ab.every;
@@ -8303,9 +8308,15 @@ static bool upload_from(replay *r, vimg *v, tx_cause cause, vimg *fresh)
     bool ok = fresh && nvn_untile_refill(r, fresh, v);
     if (ok) {
         move_path = "device";
+        nvn_ab_ctr[7]++;
+        alias_device_bytes += v->d.size;
         __atomic_fetch_add(&nvn_ab_engaged, 1, __ATOMIC_RELAXED);
     } else {
         ok = upload_body(r, v);
+    }
+    if (ok && cause == TX_ALIAS) {
+        alias_uploads++;
+        alias_bytes += v->d.size;
     }
     if (ok && g_recording && !open_pass.open)
         nvn_gpuprof_mark("upload");
@@ -9299,6 +9310,8 @@ static bool alias_move(replay *r, vimg *v, vimg *src, bool once)
     uint64_t before = wb_count;
     if (!write_back(r, src))
         return false;
+    if (src->wb_seq > before)
+        nvn_ab_ctr[6]++;
     if (once)
         return true;
     bool fresh = src->wb_seq > before && !strcmp(move_path, "gpu") &&
