@@ -4,7 +4,7 @@ use crate::{inspect_source, SourceInspection, SOURCE_GUESTS};
 use egui::{pos2, vec2, Align2, Rect, Stroke, Ui};
 use std::path::PathBuf;
 
-fn tone_bg() -> Color32 {
+pub(super) fn tone_bg() -> Color32 {
     if crate::ui::DARK.get() {
         Color32::from_rgb(14, 15, 18)
     } else {

@@ -48,10 +48,27 @@ fn small(ui: &mut Ui, label: &str, color: Color32) -> bool {
     .clicked()
 }
 
+#[test]
+fn dark_panel_contrast() {
+    let ctx = egui::Context::default();
+    crate::ui::install_fonts(&ctx);
+
+    let old = crate::ui::DARK.replace(true);
+    let out = ctx.run_ui(Default::default(), |ui| {
+        well(ui, |ui| {
+            ui.label("No pending changes");
+        });
+    });
+    crate::ui::DARK.set(old);
+    assert!(out
+        .shapes
+        .iter()
+        .any(|s| matches!(&s.shape,egui::Shape::Rect(r) if r.fill==Color32::from_rgb(14,15,18))));
+}
 fn well(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
     ui.add_space(10.);
     egui::Frame::new()
-        .fill(Color32::from_rgb(237, 240, 244))
+        .fill(super::source_view::tone_bg())
         .inner_margin(16)
         .corner_radius(9)
         .show(ui, |ui| {

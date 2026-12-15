@@ -340,7 +340,7 @@ impl Resources {
             egui::WidgetInfo::slider(ui.is_enabled(), self.budget as f64, "RAM budget in GiB")
         });
         let p = ui.painter();
-        p.rect_filled(rect, 9, Color32::from_rgb(237, 240, 244));
+        p.rect_filled(rect, 9, super::source_view::tone_bg());
         let eta = self
             .time_ms()
             .map(estimate)
@@ -531,6 +531,31 @@ mod tests {
         assert_eq!(estimate(43_000), "under a minute");
     }
 
+    #[test]
+    fn dark_panel_contrast() {
+        let ctx = egui::Context::default();
+        crate::ui::install_fonts(&ctx);
+        let mut view = Resources::new(
+            Probe {
+                available_bytes: Some(20 * GIB),
+                cpus: 8,
+                jobs: 0,
+                job_bytes: GIB,
+                work: None,
+                logs: vec![],
+                tools: Default::default(),
+            },
+            false,
+        );
+        let old = crate::ui::DARK.replace(true);
+        let out = ctx.run_ui(Default::default(), |ui| {
+            view.slider(ui, false);
+        });
+        crate::ui::DARK.set(old);
+        assert!(out.shapes.iter().any(
+            |s| matches!(&s.shape,egui::Shape::Rect(r) if r.fill==Color32::from_rgb(14,15,18))
+        ));
+    }
     #[test]
     fn first_build_uses_the_shipped_bank_measurement_and_the_selected_budget() {
         let probe = Probe {
