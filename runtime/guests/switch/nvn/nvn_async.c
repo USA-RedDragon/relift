@@ -331,10 +331,11 @@ static bool post_item(const char *entry, nvn_async_fn run, void *arg, const nvn_
         pthread_mutex_unlock(&A.mu);
         return true;
     }
-    /* Before handing back an index, finish earlier replay that could still read live guest memory. The acquire
-     * itself only signals the supplied sync; guest recording can overlap that wait, not the next queue item. */
+    /* The index comes from the window, not from replay. Immediately after a present, allow recording while
+     * that frame replays, with the same one-frame limit as readback. The sync stays behind the present in
+     * the FIFO: it cannot make the texture available until the GPU and display waits have both finished. */
     if (acquire_sync && nvn_rt_ahead_on())
-        seq--;
+        seq = present_last && present_last == seq - 1 ? present_prev : seq - 1;
     pthread_mutex_unlock(&A.mu);
     nvn_core_leave();
     int64_t t0 = rl_clock_ns();
