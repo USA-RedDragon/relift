@@ -128,9 +128,64 @@ static rlw_val match_media(rlw_realm *r, void *data, rlw_val self, const rlw_val
     return list;
 }
 
+static rlw_val attribute(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
+{
+    const char *name = n ? rlw_str(r,args[0],NULL) : NULL;
+    if (!name)
+        return RLW_NULL;
+    rlw_val fields = rlw_get(r,self,"\001properties");
+    rlw_val result = RLW_UNDEFINED;
+    if (n >= 2)
+        rlw_set(r,fields,name,rlw_retain(r,args[1]));
+    else {
+        result = rlw_get(r,fields,name);
+        if (result == RLW_UNDEFINED)
+            result = data ? text(r,"") : RLW_NULL;
+    }
+    rlw_release(r,fields);
+    return result;
+}
+
+static rlw_val computed(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data; (void)self;
+    return n ? rlw_get(r,a[0],"style") : RLW_NULL;
+}
+
+static rlw_val focus(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)a; (void)n;
+    rlw_window *w = data;
+    rlw_set(r,w->doc,"activeElement",rlw_retain(r,self));
+    return RLW_UNDEFINED;
+}
+
+static void element(rlw_window *w, rlw_val obj)
+{
+    rlw_realm *r = w->r;
+    rlw_val style = rlw_instance(r,"CSSStyleDeclaration"), fields = rlw_object(r);
+    rlw_set(r,fields,"box-sizing",text(r,"content-box"));
+    rlw_set(r,fields,"display",text(r,"block"));
+    rlw_set(r,style,"\001properties",fields);
+    rlw_set(r,style,"setProperty",rlw_function(r,attribute,w));
+    rlw_set(r,style,"getPropertyValue",rlw_function(r,attribute,w));
+    rlw_set(r,obj,"style",style);
+    rlw_set(r,obj,"\001properties",rlw_object(r));
+    rlw_set(r,obj,"setAttribute",rlw_function(r,attribute,NULL));
+    rlw_set(r,obj,"getAttribute",rlw_function(r,attribute,NULL));
+    rlw_set(r,obj,"focus",rlw_function(r,focus,w));
+}
+
 static void size(rlw_window *w, int x, int y)
 {
     rlw_realm *r = w->r;
+    rlw_val style = rlw_get(r,w->canvas,"style"), fields = rlw_get(r,style,"\001properties");
+    char buf[32];
+    SDL_snprintf(buf,sizeof buf,"%dpx",x);
+    rlw_set(r,fields,"width",text(r,buf));
+    SDL_snprintf(buf,sizeof buf,"%dpx",y);
+    rlw_set(r,fields,"height",text(r,buf));
+    rlw_release(r,fields); rlw_release(r,style);
     rlw_set(r, w->canvas, "width", rlw_number(r,x));
     rlw_set(r, w->canvas, "height", rlw_number(r,y));
     rlw_set(r, w->canvas, "clientWidth", rlw_number(r,x));
@@ -184,7 +239,8 @@ rlw_window *rlw_window_new(rlw_realm *r, SDL_Window *window, const char *id, con
     rlw_set(r, w->doc, "getElementById", rlw_function(r, find_element, w));
     rlw_set(r, w->doc, "visibilityState", text(r,"visible"));
     rlw_set(r, w->canvas, "id", text(r,id));
-    rlw_set(r, w->canvas, "style", rlw_object(r));
+    element(w,w->canvas);
+    rlw_set(r,w->global,"getComputedStyle",rlw_function(r,computed,NULL));
     size(w, x, y);
     return w;
 }
