@@ -40,6 +40,7 @@ uint64_t rlw_execute_promise(rl_ctx *c, uint8_t *mem, const char *executor);
 uint64_t rlw_seed(rl_ctx *c, uint8_t *mem, uint32_t first);
 uint64_t rlw_unsupported(rl_ctx *c, uint8_t *mem, const char *name);
 rlw_val rlw_closure(rl_ctx *c, uint8_t *mem, const char *call, const char *drop, unsigned argc, int mut, int fallible);
+rlw_val rlw_key_range(rl_ctx *c, uint8_t *mem, rlw_val lower, rlw_val upper);
 rlw_val rlw_error(rl_ctx *c, rlw_val message);
 uint64_t rlw_console_bytes(rl_ctx *c, uint8_t *mem, const char *release);
 rlw_val rlw_log(rlw_realm *r, rlw_val value);

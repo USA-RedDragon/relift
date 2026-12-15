@@ -207,8 +207,20 @@ static rlw_val operation(rlw_realm *r, void *data, rlw_val self, const rlw_val *
         get ? "SELECT value FROM records WHERE db=?1 AND store=?2 AND key=?3" :
         clear ? "DELETE FROM records WHERE db=?1 AND store=?2" :
         "DELETE FROM records WHERE db=?1 AND store=?2 AND key=?3";
+    int range = n && !put && !clear && rlw_instanceof(r,a[0],"IDBKeyRange");
+    if (range) {
+        query = all ? "SELECT key,value FROM records WHERE db=?1 AND store=?2 AND key BETWEEN ?3 AND ?4 ORDER BY key" :
+            get ? "SELECT value FROM records WHERE db=?1 AND store=?2 AND key BETWEEN ?3 AND ?4 ORDER BY key LIMIT 1" :
+            "DELETE FROM records WHERE db=?1 AND store=?2 AND key BETWEEN ?3 AND ?4";
+    }
     sqlite3_stmt *s = statement(r,tx,query);
-    int ok = s && bind_text(s,2,r,store) && (clear || (all && (!n || a[0]<=RLW_NULL)) || bind_text(s,3,r,a[put]));
+    int ok = s && bind_text(s,2,r,store);
+    if (range) {
+        rlw_val lower=rlw_get(r,a[0],"lower"), upper=rlw_get(r,a[0],"upper");
+        ok = ok && bind_text(s,3,r,lower) && bind_text(s,4,r,upper);
+        rlw_release(r,lower); rlw_release(r,upper);
+    } else if (!clear && !(all && (!n || a[0]<=RLW_NULL)))
+        ok = ok && bind_text(s,3,r,a[put]);
     if (ok && put)
         ok = bind_text(s,4,r,a[0]);
     int rc = ok ? sqlite3_step(s) : SQLITE_ERROR;

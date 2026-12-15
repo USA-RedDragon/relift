@@ -412,6 +412,10 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
     } else if expr == "typeof global === 'undefined' ? undefined : global" && ty.params.is_empty() {
         // Unlike globalThis, Node's `global` is absent in a browser realm.
         "RLW_UNDEFINED".into()
+    } else if expr == "IDBKeyRange.bound(arg0, arg1)"
+        && ty.params == [ValType::ExternRef, ValType::ExternRef]
+    {
+        "rlw_key_range(c,mem,c->fp[0],c->fp[1])".into()
     } else if expr == "new Error()" {
         "rlw_error(c, RLW_UNDEFINED)".into()
     } else if matches!(

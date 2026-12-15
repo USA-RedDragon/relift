@@ -786,3 +786,24 @@ uint64_t rlw_execute_promise(rl_ctx *c, uint8_t *mem, const char *executor)
         c->fp[0] = promise;
     return rc;
 }
+rlw_val rlw_key_range(rl_ctx *c, uint8_t *mem, rlw_val lower, rlw_val upper)
+{
+    rlw_bindgen *host = c->host;
+    rlw_realm *r = host->realm;
+    size_t n, m;
+    const char *lo = rlw_str(r, lower, &n), *hi = rlw_str(r, upper, &m);
+    /* The SQLite adapter currently stores string keys only. */
+    int cmp = lo && hi ? memcmp(lo,hi,n < m ? n : m) : 1;
+    if (cmp > 0 || (!cmp && n > m)) {
+        rlw_release(r,host->exception);
+        host->exception = rlw_error(c, rlw_string(r,"DataError",9));
+        rl_wasm_trap(c, mem, RL_WASM_TRAP_EXCEPTION, c->pc);
+        return RLW_UNDEFINED;
+    }
+    rlw_val range = rlw_instance(r,"IDBKeyRange");
+    rlw_set(r,range,"lower",rlw_retain(r,lower));
+    rlw_set(r,range,"upper",rlw_retain(r,upper));
+    rlw_set(r,range,"lowerOpen",RLW_FALSE);
+    rlw_set(r,range,"upperOpen",RLW_FALSE);
+    return range;
+}
