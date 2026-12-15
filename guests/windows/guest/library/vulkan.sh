@@ -22,6 +22,17 @@ for kind in imported dynamic; do
         "$RELIFT" import --as library --abi "$src/$abi" vkprobe.dll
         "$RELIFT" build
         cd build/library/vkprobe
+        python3 - <<'PY'
+import json
+r = json.load(open('abi.json'))
+assert set(r['artifacts']) == {'libvkprobe.so', 'libvkprobe.a'}
+assert r['artifacts']['libvkprobe.a']['link'] == ['-lm', '-pthread']
+c = r['capabilities']
+assert c['parameters'] == ['u64', 'f32', 'f64'] and c['max_parameters'] == 12
+assert c['vulkan']['pending_fences'] == 64 and c['vulkan']['debug_reports'] == 1
+assert not c['parallel_entries'] and c['thread_block_bytes'] > 0
+assert c['guest_abi'] == 'Win64' and r['relocations'] == ['DIR64']
+PY
         grep -q 'debug report' abi.json
         grep -q 'fence retirement' abi.json
         cc -I. -Wall -Werror "$src/vulkan_mock.c" libvkprobe.a -pthread -lm -o mock
