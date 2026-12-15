@@ -1,0 +1,5 @@
+# title: WebAssembly conformance suites
+# source: WebAssembly testsuite, https://github.com/WebAssembly/testsuite, core tests
+# scope: Binary validation and execution of core modules; the harness requires external fixtures.
+suite	source	license	status	runs	results	note
+WebAssembly core testsuite	https://github.com/WebAssembly/testsuite, pin at fixture setup	Apache-2.0	partial	Run the formats and guest spec tests with RELIFT_WASM_SPEC pointing to wast2json output.		Checks binary acceptance and refusal, then compares lifted modules against the suite's expected results. The fixtures are not bundled.
