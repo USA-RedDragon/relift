@@ -502,9 +502,10 @@ impl Launcher {
                     at(left + if narrow { 78. } else { 150. }),
                     egui::vec2(84., 40.),
                 );
+                // Left-aligned just after the brand, so a game's title never runs under it.
                 p.text(
-                    back.center(),
-                    egui::Align2::CENTER_CENTER,
+                    back.center() - egui::vec2(23., 0.),
+                    egui::Align2::LEFT_CENTER,
                     format!(
                         "‹ {}",
                         self.source
