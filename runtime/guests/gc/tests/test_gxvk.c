@@ -221,11 +221,12 @@ TEST(gxvk_cpu_pokes_use_the_pe_registers_and_current_format)
     rl_gc_write(m, 0xCC001002, 2, CM_WRITE);
     rl_gc_write(m, c, 4, 0xFF804020u);
     CHECK_EQ(rl_gc_read(m, c, 4), 0xFF844121u);
-    CHECK_EQ(rl_gc_read(m, z, 4), 0x1234);
     rl_gc_write(m, 0xCC001000, 2, 0x1F);
-    rl_gc_write(m, z, 4, 0xFFFFFF);
+    rl_gc_write(m, z, 4, 0x123450); /* Z16 is stored compressed at write time */
+    CHECK_EQ(rl_gc_read(m, z, 4), 0x1234);
     for (unsigned mode = 1; mode <= 3; mode++) {
         cpu.zcontrol = 2 | mode << 3;
+        rl_gc_write(m, z, 4, 0xFFFFFF); /* Z16 is stored compressed at write time */
         CHECK_EQ(rl_gc_read(m, z, 4), mode == 3 ? 0xCFFF : 0xFFFF);
     }
     rl_gc_destroy(m);
@@ -457,6 +458,64 @@ TEST(gxvk_copies_to_the_xfb_clears_the_rectangle_and_dumps_the_frame)
     free(img);
     unlink(path);
     rmdir(dir);
+    rl_gxvk_destroy(g);
+}
+
+TEST(gxvk_resolves_three_programmable_samples_on_a_diagonal)
+{
+    rl_gxvk *g = up();
+    if (!g)
+        return;
+    static scene s;
+    scene_init(&s, &FULL);
+    memset(s.tex, 255, sizeof s.tex);
+    s.d.vp_w = s.d.vp_h = 16;
+    s.d.vertex_count = 3;
+    s.regs[0x1100] = 1u << 9;
+    s.regs[0x1143] = 2;
+    rlfl_copy c = { .to_texture = 1, .src = { 0, 0, 16, 16 }, .clear_color = 1, .pixel_format = 2, .gen_mode = 512 };
+    /* At (7,8) the diagonal x+y=16 accepts (2,2) in twelfths but rejects (9,9).
+     * The stand-in has no parity mask: use the same pattern at all four parities. */
+    for (int i = 0; i < 2; i++) {
+        rl_gxvk_copy(g, &c);
+        for (int j = 1; j <= 4; j++)
+            s.regs[0x1100 + j] = i ? 0x999922 : 0x992222;
+        rl_gxvk_draw(g, &s.d);
+        CHECK_EQ(px(g, 7, 8), i ? 0x555555FFu : 0xAAAAAAFFu);
+        CHECK_EQ(px(g, 6, 8), 0xFFFFFFFFu);
+        CHECK_EQ(px(g, 8, 8), 0x000000FFu);
+    }
+    rl_gxvk_stats stats;
+    rl_gxvk_get_stats(g, &stats);
+    CHECK_EQ(stats.dropped, 0);
+    rl_gxvk_destroy(g);
+}
+
+TEST(gxvk_rgb565_clear_and_format_switch_preserve_packed_words)
+{
+    rl_gxvk *g = up();
+    if (!g)
+        return;
+    rlfl_copy c = { .to_texture = 1, .src = { 8, 8, 4, 4 }, .clear_color = 1, .clear_rgba = 0x123456FFu };
+    rl_gxvk_copy(g, &c);
+    c.pixel_format = 2;
+    c.clear_rgba = 0xC865354Du;
+    c.clear_z = 1;
+    c.clear_zvalue = 0x123456;
+    rl_gxvk_copy(g, &c);
+    uint8_t p[4];
+    float z = 0;
+    CHECK(rl_gxvk_read_efb(g, 9, 9, 1, 1, p, &z));
+    CHECK(z == (float)0x123412 / 16777215.0f);
+    CHECK_EQ(px(g, 9, 9), 0xCE6531FFu);
+    c.clear_z = c.clear_color = 0;
+    c.clear_alpha = 1;
+    rl_gxvk_copy(g, &c);
+    CHECK_EQ(px(g, 9, 9), 0xCE6531FFu);
+    c.clear_alpha = 0;
+    c.pixel_format = 1;
+    rl_gxvk_copy(g, &c);
+    CHECK_EQ(px(g, 9, 9), 0x10B2B29Au);
     rl_gxvk_destroy(g);
 }
 

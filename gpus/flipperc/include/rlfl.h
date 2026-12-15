@@ -93,7 +93,7 @@ typedef struct rlfl_copy {
     /** @brief The frame count: copies to the XFB so far, this one included. */
     uint64_t frame;
     /** @brief The EFB's pixel format (BP 0x43 bits 0-2): 1 RGBA6_Z24 packs colour words six bits a channel, A lowest;
-     *  the others R8G8B8, R highest, no alpha. */
+     *  2 RGB565_Z16 uses the low 16 bits of each word; otherwise R8G8B8, R highest, no alpha. */
     uint32_t pixel_format;
     /** @brief Byte pitch, resolved GX target format, Z source, intensity conversion, 2x2 reduction. */
     uint32_t stride, format, depth, intensity, half_scale;
@@ -101,6 +101,8 @@ typedef struct rlfl_copy {
     uint32_t filter[3], clamp, gamma;
     /** @brief Raw 8.8 Y scale, reciprocal flag and frame-to-field selector. */
     uint32_t y_scale, invert, field;
+    /** @brief BP 0x43 (depth compression) and BP 0x00 (multisampling) at the copy trigger. */
+    uint32_t pe_control, gen_mode;
 } rlfl_copy;
 
 /** @brief How the fragment programs reach the EFB, which they blend themselves (rlfl_set_pe). Each mode uses two

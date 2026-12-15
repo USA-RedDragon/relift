@@ -79,7 +79,8 @@ struct rl_gxvk {
     /** @brief The EFB clear program (shaders/efb_clear.comp) and its set. */
     rlvk_handle clear_dsl, clear_layout, clear_pipe, clear_pool, clear_set;
     /** @brief The EFB access (rlfl_pe) and the pixel format the last draw or copy named. */
-    uint32_t pe, fmt;
+    uint32_t pe, fmt, zfmt;
+    bool aa;
     /** @brief RLFL_PE_ORDERED: 8x8 tiles touched by triangles since the last barrier (one bit each). */
     uint8_t touched[(RL_GXVK_EFB_W / 8) * (RL_GXVK_EFB_H / 8 + 1) / 8 + 1];
     rlvk_handle samplers[36];
@@ -362,7 +363,7 @@ static void pass_begin(rl_gxvk *g)
     gxv_render_pass_begin_info rb = { .sType = GXV_ST_RENDER_PASS_BEGIN_INFO,
                                       .renderPass = g->rp,
                                       .framebuffer = g->fb,
-                                      .renderArea = { 0, 0, RL_GXVK_EFB_W, RL_GXVK_EFB_H } };
+                                      .renderArea = { 0, 0, RL_GXVK_EFB_W, 3 * RL_GXVK_EFB_H } };
     g->f.vkCmdBeginRenderPass(g->cmd_draw, &rb, GXV_SUBPASS_CONTENTS_INLINE);
     g->pass_open = true;
     memset(g->touched, 0, sizeof g->touched);
@@ -787,6 +788,8 @@ static void draw_locked(rl_gxvk *g, const rlfl_draw *dr)
 {
     const rlvk_dev *d = g->d;
     g->fmt = bp(dr, 0x43) & 7;
+    g->zfmt = (bp(dr, 0x43) >> 3) & 7;
+    g->aa = g->fmt == 2 && (bp(dr, 0) & (1u << 9));
     if (!dr->vertex_count || !dr->vertices || !dr->regs || !dr->regs_words)
         return;
     int32_t sx0 = (int32_t)(dr->scissor[0] < RL_GXVK_EFB_W ? dr->scissor[0] : RL_GXVK_EFB_W);
@@ -895,32 +898,45 @@ static void draw_locked(rl_gxvk *g, const rlfl_draw *dr)
 
     pass_begin(g);
     rlvk_handle cmd = g->cmd_draw;
-    /* Clip y points up: a negative height puts the viewport's top (clip y = 1) at EFB row vp_y. */
-    gxv_viewport vp = { dr->vp_x, dr->vp_y + dr->vp_h, dr->vp_w, -dr->vp_h, 0.0f, 1.0f };
-    gxv_rect2d sc = { sx0, sy0, (uint32_t)(sx1 - sx0), (uint32_t)(sy1 - sy0) };
-    g->f.vkCmdSetViewport(cmd, 0, 1, &vp);
-    g->f.vkCmdSetScissor(cmd, 0, 1, &sc);
     d->vkCmdBindPipeline(cmd, GXV_PIPELINE_BIND_POINT_GRAPHICS, p);
     d->vkCmdBindDescriptorSets(cmd, GXV_PIPELINE_BIND_POINT_GRAPHICS, g->layout, 0, 1, &set, 0, NULL);
     rlvk_size vo = voff;
     g->f.vkCmdBindVertexBuffers(cmd, 0, 1, &g->vtx.buffer, &vo);
-    if (g->pe != RLFL_PE_ORDERED) {
-        g->f.vkCmdDraw(cmd, dr->vertex_count, 1, 0, 0);
-    } else {
-        /* Storage images without an interlock: a triangle whose pixels may meet those of one drawn since the last
-         * barrier waits for it behind a by-region barrier; triangles apart from each other share a draw. */
-        uint32_t first = 0, n = dr->vertex_count / 3;
-        for (uint32_t t = 0; t < n; t++) {
-            if (!ordered_mark(g, dr->vertices + (size_t)t * 3 * RLFL_VERTEX_FLOATS, false))
-                continue;
-            if (t > first)
-                g->f.vkCmdDraw(cmd, (t - first) * 3, 1, first * 3, 0);
-            ordered_barrier(g);
-            ordered_mark(g, dr->vertices + (size_t)t * 3 * RLFL_VERTEX_FLOATS, false);
-            first = t;
+    /* Clip y points up: the viewport has negative height.
+     * Each of the three planes uses a separate viewport. Four passes per plane let every pixel of a 2x2
+     * quad use its own sample pattern. The fragment program rejects the other three parities. */
+    for (uint32_t k = 0; k < (g->aa ? 12u : 1u); k++) {
+        uint32_t pass = g->aa ? k + 1 : 0;
+        gxv_viewport vp = { dr->vp_x, dr->vp_y + dr->vp_h, dr->vp_w, -dr->vp_h, 0.0f, 1.0f };
+        gxv_rect2d sc = { sx0, sy0, (uint32_t)(sx1 - sx0), (uint32_t)(sy1 - sy0) };
+        if (g->aa) {
+            uint32_t sample = k / 4;
+            uint32_t pos = bp(dr, 1 + (k & 3)) >> (sample * 8);
+            /* Undo setup's 1/16 offset, then move the twelfths-of-a-pixel sample to the host centre. */
+            vp.x += 0.5625f - (float)(pos & 15) / 12.0f;
+            vp.y += 0.5625f - (float)((pos >> 4) & 15) / 12.0f + (float)(sample * RL_GXVK_EFB_H);
+            sc.y += (int32_t)(sample * RL_GXVK_EFB_H);
         }
-        if (n > first)
-            g->f.vkCmdDraw(cmd, (n - first) * 3, 1, first * 3, 0);
+        g->f.vkCmdSetViewport(cmd, 0, 1, &vp);
+        g->f.vkCmdSetScissor(cmd, 0, 1, &sc);
+        if (g->pe != RLFL_PE_ORDERED) {
+            g->f.vkCmdDraw(cmd, dr->vertex_count, 1, 0, pass);
+        } else {
+            /* Storage images without an interlock: a triangle whose pixels may meet those of one drawn since the last
+             * barrier waits for it behind a by-region barrier; triangles apart from each other share a draw. */
+            uint32_t first = 0, n = dr->vertex_count / 3;
+            for (uint32_t t = 0; t < n; t++) {
+                if (!ordered_mark(g, dr->vertices + (size_t)t * 3 * RLFL_VERTEX_FLOATS, false))
+                    continue;
+                if (t > first)
+                    g->f.vkCmdDraw(cmd, (t - first) * 3, 1, first * 3, pass);
+                ordered_barrier(g);
+                ordered_mark(g, dr->vertices + (size_t)t * 3 * RLFL_VERTEX_FLOATS, false);
+                first = t;
+            }
+            if (n > first)
+                g->f.vkCmdDraw(cmd, (n - first) * 3, 1, first * 3, pass);
+        }
     }
     g->stats.draws++;
 }
@@ -968,6 +984,14 @@ static void record_readback(rl_gxvk *g, const gxv_rect2d *r, bool want_depth)
                                  .imageOffset = { r->x, r->y, 0 },
                                  .imageExtent = { r->width, r->height, 1 } };
     d->vkCmdCopyImageToBuffer(cmd, g->efb[0], RLVK_IMAGE_LAYOUT_GENERAL, g->rb.buffer, 1, &c);
+    if (g->aa) {
+        for (uint32_t sample = 1; sample < 3; sample++) {
+            c.bufferOffset = (rlvk_size)(sample + 1) * RL_GXVK_EFB_W * RL_GXVK_EFB_H * 4;
+            c.imageOffset.y = r->y + (int32_t)(sample * RL_GXVK_EFB_H);
+            d->vkCmdCopyImageToBuffer(cmd, g->efb[0], RLVK_IMAGE_LAYOUT_GENERAL, g->rb.buffer, 1, &c);
+        }
+        c.imageOffset.y = r->y;
+    }
     if (want_depth) {
         c.bufferOffset = (rlvk_size)RL_GXVK_EFB_W * RL_GXVK_EFB_H * 4;
         d->vkCmdCopyImageToBuffer(cmd, g->efb[1], RLVK_IMAGE_LAYOUT_GENERAL, g->rb.buffer, 1, &c);
@@ -996,7 +1020,7 @@ static void clamp_rect(gxv_rect2d *r, uint32_t x, uint32_t y, uint32_t w, uint32
 
 /** @brief The EFB colour word w of pixel format fmt as R, G, B, A (Dolphin's
  * software renderer, the oracle: SWEfbInterface.cpp:147-172): RGBA6_Z24 (1)
- * widens six bits by (v << 2) | (v >> 4); the others are R8G8B8 with alpha 255.
+ * widens six bits by (v << 2) | (v >> 4); RGB565 and RGB8 have opaque alpha.
  */
 void gx_efb_rgba(uint32_t w, uint32_t fmt, uint8_t *out)
 {
@@ -1005,12 +1029,47 @@ void gx_efb_rgba(uint32_t w, uint32_t fmt, uint8_t *out)
             uint32_t v = (w >> (18 - 6 * k)) & 63;
             out[k] = (uint8_t)(v << 2 | v >> 4);
         }
+    } else if (fmt == 2) {
+        uint32_t r = (w >> 11) & 31, g = (w >> 5) & 63, b = w & 31;
+        out[0] = (uint8_t)(r << 3 | r >> 2);
+        out[1] = (uint8_t)(g << 2 | g >> 4);
+        out[2] = (uint8_t)(b << 3 | b >> 2);
+        out[3] = 255;
     } else {
         out[0] = (uint8_t)(w >> 16);
         out[1] = (uint8_t)(w >> 8);
         out[2] = (uint8_t)w;
         out[3] = 255;
     }
+}
+
+/** @brief Z16 encodes a leading run of ones and the bits after the first zero.
+ * At saturation the zero is not implicit. See VideoCommon.h, CompressZ16. */
+static uint32_t pack_z16(uint32_t z, uint32_t mode)
+{
+    if (!mode || mode > 3)
+        return z >> 8;
+    uint32_t bits = 15 - mode, max = mode == 3 ? 12 : (1u << (mode + 1)) - 1;
+    uint32_t exp = 0;
+    while (exp < max && (z & (0x800000u >> exp)))
+        exp++;
+    uint32_t shift = 24 - bits - exp - (exp < max);
+    return exp << bits | ((z >> shift) & ((1u << bits) - 1));
+}
+
+/** @brief Expand the mantissa by repeating its leading bits like the linear Z16 path. */
+static uint32_t unpack_z16(uint32_t word, uint32_t mode)
+{
+    uint32_t z = word & 0xFFFF;
+    if (!mode || mode > 3)
+        return z << 8 | z >> 8;
+    uint32_t bits = 15 - mode, max = mode == 3 ? 12 : (1u << (mode + 1)) - 1;
+    uint32_t exp = z >> bits, mantissa = z & ((1u << bits) - 1);
+    if (exp > max)
+        return 0xFFFFFF;
+    uint32_t shift = 24 - bits - exp - (exp < max);
+    uint32_t prefix = 0xFFFFFFu ^ (0xFFFFFFu >> exp);
+    return prefix | mantissa << shift | mantissa >> (bits - shift);
 }
 
 /**
@@ -1028,6 +1087,11 @@ static void record_clear(rl_gxvk *g, const gxv_rect2d *r, uint32_t fmt, bool col
     if (fmt == 1) {
         p[4] = (R >> 2) << 18 | (G >> 2) << 12 | (B >> 2) << 6 | A >> 2;
         p[5] = (color ? 0xFFFFC0u : 0) | (alpha ? 0x3Fu : 0);
+    } else if (fmt == 2) {
+        p[4] = (R >> 3) << 11 | (G >> 2) << 5 | B >> 3;
+        p[5] = color ? 0xFFFFu : 0;
+        p[6] = pack_z16(p[6], g->zfmt);
+        p[7] = z ? 0xFFFFu : 0;
     } else {
         p[4] = R << 16 | G << 8 | B;
         p[5] = color ? 0xFFFFFFu : 0;
@@ -1040,8 +1104,11 @@ static void record_clear(rl_gxvk *g, const gxv_rect2d *r, uint32_t fmt, bool col
     efb_barrier(g, GX_STAGE_COMPUTE, GXV_ACCESS_SHADER_READ | GX_ACCESS_SHADER_WRITE);
     d->vkCmdBindPipeline(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, g->clear_pipe);
     d->vkCmdBindDescriptorSets(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, g->clear_layout, 0, 1, &g->clear_set, 0, NULL);
-    d->vkCmdPushConstants(cmd, g->clear_layout, RLVK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof p, p);
-    d->vkCmdDispatch(cmd, (r->width + 7) / 8, (r->height + 7) / 8, 1);
+    for (uint32_t sample = 0; sample < (g->aa ? 3u : 1u); sample++) {
+        p[1] = (uint32_t)r->y + sample * RL_GXVK_EFB_H;
+        d->vkCmdPushConstants(cmd, g->clear_layout, RLVK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof p, p);
+        d->vkCmdDispatch(cmd, (r->width + 7) / 8, (r->height + 7) / 8, 1);
+    }
     rlvk_memory_barrier mb = { .sType = RLVK_ST_MEMORY_BARRIER,
                                .srcAccessMask = GX_ACCESS_SHADER_WRITE,
                                .dstAccessMask = GXV_ACCESS_SHADER_READ | GX_ACCESS_SHADER_WRITE |
@@ -1066,23 +1133,6 @@ static bool efb_word_read(rl_gxvk *g, const gxv_rect2d *r, bool depth, uint32_t 
     return true;
 }
 
-/* Z16 peeks: the exponent counts leading ones. The following zero is implicit unless the exponent
- * saturated. The EFB itself stays Z24, as in Dolphin's hardware EFBInterface / VideoCommon.h. */
-static uint32_t peek_z(uint32_t z, uint32_t control)
-{
-    if ((control & 7) != 2)
-        return z;
-    unsigned mode = control >> 3 & 7;
-    if (!mode || mode > 3)
-        return z >> 8;
-    static const unsigned limit[] = { 0, 3, 7, 12 };
-    unsigned exp = 0, bits = 15 - mode;
-    while (exp < limit[mode] && (z & (0x800000u >> exp)))
-        exp++;
-    unsigned shift = 24 - bits - exp - (exp < limit[mode]);
-    return (exp << bits) | ((z >> shift) & ((1u << bits) - 1));
-}
-
 static uint32_t rgb565_expand(uint32_t rgb)
 {
     uint32_t rb = rgb & 0xF800F8u, green = rgb & 0x00FC00u;
@@ -1091,10 +1141,8 @@ static uint32_t rgb565_expand(uint32_t rgb)
 
 static uint32_t efb_argb(uint32_t word, uint32_t fmt)
 {
-    if (fmt == 2)
-        return 0xFF000000u | rgb565_expand(word);
     uint8_t p[4];
-    efb_rgba(word, fmt, p);
+    gx_efb_rgba(word, fmt, p);
     return (uint32_t)p[3] << 24 | (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2];
 }
 
@@ -1154,13 +1202,15 @@ uint32_t rl_gxvk_efb(rl_gxvk *g, uint32_t zcontrol, const rl_gc_efb *op)
     uint32_t result = 0, old = 0;
     pthread_mutex_lock(&g->lock);
     g->fmt = zcontrol & 7;
+    g->zfmt = (zcontrol >> 3) & 7;
     unsigned zfunc = op->zmode & 1 ? op->zmode >> 1 & 7 : 7;
     bool needs_dst = op->depth ? zfunc != 7 : (op->blend & 3) != 0;
     if (!begin(g) || ((!op->write || needs_dst) && !efb_word_read(g, &r, op->depth, &old)))
         goto out;
     if (!op->write) {
         if (op->depth) {
-            result = peek_z(old, zcontrol);
+            /* A Z16 EFB stores the compressed value (pack_z16) in its low 16 bits. */
+            result = (zcontrol & 7) == 2 ? old & 0xFFFF : old;
         } else {
             result = efb_argb(old, g->fmt);
             unsigned mode = op->alpha_read & 3;
@@ -1169,7 +1219,9 @@ uint32_t rl_gxvk_efb(rl_gxvk *g, uint32_t zcontrol, const rl_gc_efb *op)
         }
     } else if (op->depth) {
         uint32_t z = op->value & 0xFFFFFF;
-        if ((op->zmode & 16) && poke_pass(zfunc, z, old) && begin(g))
+        /* The stored depth is Z16 when the EFB is RGB565. */
+        uint32_t cmp = g->fmt == 2 ? pack_z16(z, g->zfmt) : z;
+        if ((op->zmode & 16) && poke_pass(zfunc, cmp, old) && begin(g))
             record_clear(g, &r, g->fmt, false, false, true, 0, z);
     } else if (poke_pass(op->alpha_test >> 8, op->value >> 24, op->alpha_test & 255) && begin(g)) {
         uint32_t argb = poke_argb(op, g->fmt, efb_argb(old, g->fmt));
@@ -1179,6 +1231,28 @@ out:
     pthread_mutex_unlock(&g->lock);
     return result;
 }
+
+/** @brief Resolve expanded samples; leave the packed storage intact for later draws and format changes. */
+static void resolve_rgba(const rl_gxvk *g, size_t i, uint8_t *out)
+{
+    const uint8_t *m = g->rb.map;
+    uint32_t word;
+    memcpy(&word, m + i * 4, 4);
+    gx_efb_rgba(word, g->fmt, out);
+    if (!g->aa)
+        return;
+    uint32_t sum[3] = { out[0], out[1], out[2] };
+    for (size_t plane = 2; plane <= 3; plane++) {
+        uint8_t pixel[4];
+        memcpy(&word, m + (plane * RL_GXVK_EFB_W * RL_GXVK_EFB_H + i) * 4, 4);
+        gx_efb_rgba(word, g->fmt, pixel);
+        for (int k = 0; k < 3; k++)
+            sum[k] += pixel[k];
+    }
+    for (int k = 0; k < 3; k++)
+        out[k] = (uint8_t)((sum[k] + 1) / 3);
+}
+
 
 static void dump_frame(rl_gxvk *g, uint64_t n)
 {
@@ -1241,6 +1315,8 @@ void rl_gxvk_copy(void *user, const rlfl_copy *c)
         g->have_last_regs = false;
     }
     g->fmt = c->pixel_format;
+    g->zfmt = (c->pe_control >> 3) & 7;
+    g->aa = g->fmt == 2 && (c->gen_mode & (1u << 9));
     if (!begin(g))
         goto out;
     bool xfb = !c->to_texture && r.width && r.height;
@@ -1269,9 +1345,7 @@ void rl_gxvk_copy(void *user, const rlfl_copy *c)
     if (!frame_size(g, r.width, r.height))
         goto out;
     for (size_t i = 0; i < (size_t)r.width * r.height; i++) {
-        uint32_t w;
-        memcpy(&w, (const uint8_t *)g->rb.map + 4 * (i + top * r.width), 4);
-        gx_efb_rgba(w, c->pixel_format, g->frame + 4 * i);
+        resolve_rgba(g, i + top * r.width, g->frame + 4 * i);
     }
     g->fno = c->frame ? c->frame : g->fno + 1;
     dump_frame(g, g->fno);
@@ -1295,10 +1369,11 @@ bool rl_gxvk_read_efb(rl_gxvk *g, uint32_t x, uint32_t y, uint32_t w, uint32_t h
         const uint8_t *m = g->rb.map;
         for (size_t i = 0; i < (size_t)r.width * r.height; i++) {
             uint32_t word;
-            memcpy(&word, m + 4 * i, 4);
-            gx_efb_rgba(word, g->fmt, out + 4 * i);
+            resolve_rgba(g, i, out + 4 * i);
             if (depth) {
                 memcpy(&word, m + (size_t)RL_GXVK_EFB_W * RL_GXVK_EFB_H * 4 + 4 * i, 4);
+                if (g->fmt == 2)
+                    word = unpack_z16(word, g->zfmt);
                 depth[i] = (float)(word & 0xFFFFFF) / 16777215.0f;
             }
         }
@@ -1507,7 +1582,7 @@ static bool setup(rl_gxvk *g)
     uint32_t efb_usage = GX_IMAGE_USAGE_STORAGE | GXV_IMAGE_USAGE_TRANSFER_SRC | RLVK_IMAGE_USAGE_TRANSFER_DST_BIT |
                          (fetch ? GXV_IMAGE_USAGE_COLOR_ATTACHMENT | GX_IMAGE_USAGE_INPUT_ATTACHMENT : 0);
     for (int k = 0; k < 2; k++)
-        if (!image_make(g, RL_GXVK_EFB_W, RL_GXVK_EFB_H, RLVK_FORMAT_R32_UINT, efb_usage, RLVK_IMAGE_ASPECT_COLOR_BIT,
+        if (!image_make(g, RL_GXVK_EFB_W, 3 * RL_GXVK_EFB_H, RLVK_FORMAT_R32_UINT, efb_usage, RLVK_IMAGE_ASPECT_COLOR_BIT,
                         &g->efb[k], &g->efb_mem[k], &g->efb_view[k]))
             return false;
     if (!image_make(g, 1, 1, RLVK_FORMAT_R8G8B8A8_UNORM,
@@ -1563,7 +1638,7 @@ static bool setup(rl_gxvk *g)
                                        .attachmentCount = fetch ? 2 : 0,
                                        .pAttachments = g->efb_view,
                                        .width = RL_GXVK_EFB_W,
-                                       .height = RL_GXVK_EFB_H,
+                                       .height = 3 * RL_GXVK_EFB_H,
                                        .layers = 1 };
     if (!ok(g->f.vkCreateFramebuffer(d->device, &fi, NULL, &g->fb), "vkCreateFramebuffer"))
         return false;
@@ -1625,7 +1700,7 @@ static bool setup(rl_gxvk *g)
                            RLVK_BUFFER_USAGE_TRANSFER_SRC_BIT | RLVK_BUFFER_USAGE_TRANSFER_DST_BIT, false, false) ||
         !rl_vkdev_buf_make(d, &g->feedback_host, FEEDBACK_BYTES, RLVK_BUFFER_USAGE_TRANSFER_DST_BIT, true, true) ||
         !rl_vkdev_buf_make(d, &g->stage, STAGE_BYTES, RLVK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, false) ||
-        !rl_vkdev_buf_make(d, &g->rb, (rlvk_size)RL_GXVK_EFB_W * RL_GXVK_EFB_H * 8, RLVK_BUFFER_USAGE_TRANSFER_DST_BIT,
+        !rl_vkdev_buf_make(d, &g->rb, (rlvk_size)RL_GXVK_EFB_W * RL_GXVK_EFB_H * 16, RLVK_BUFFER_USAGE_TRANSFER_DST_BIT,
                            true, true))
         return false;
     rlfl_map m0 = { 0 };

@@ -22,7 +22,8 @@ _Static_assert(sizeof(rlfl_map) == 40 && offsetof(rlfl_map, rgba) == 24, "rlfl_m
 _Static_assert(offsetof(rlfl_draw, prim) == 40 && offsetof(rlfl_draw, vertices) == 48, "rlfl_draw");
 _Static_assert(offsetof(rlfl_draw, regs) == 64 && offsetof(rlfl_draw, maps) == 80, "rlfl_draw maps");
 _Static_assert(offsetof(rlfl_draw, scissor) == 80 + 8 * 40 + 24, "rlfl_draw scissor");
-_Static_assert(offsetof(rlfl_copy, frame) == 48 && offsetof(rlfl_copy, pixel_format) == 56 && offsetof(rlfl_copy, stride) == 60 && sizeof(rlfl_copy) == 112,
+_Static_assert(offsetof(rlfl_copy, frame) == 48 && offsetof(rlfl_copy, pixel_format) == 56 && offsetof(rlfl_copy, stride) == 60 &&
+                   offsetof(rlfl_copy, pe_control) == 112 && offsetof(rlfl_copy, gen_mode) == 116 && sizeof(rlfl_copy) == 120,
                "rlfl_copy");
 #endif
 
