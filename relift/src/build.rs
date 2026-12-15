@@ -1898,22 +1898,21 @@ fn lift_and_emit(
     }
     let mut emitted = emitted;
     let cpu = Arm64 { cpu: target_cpu };
-    let mods_c = stage.mods_c(cpu.abi_headers());
+    let bases = placed
+        .iter()
+        .map(|p| (p.name.clone(), p.base))
+        .collect::<Vec<_>>();
+    let mods_c = stage.mods_c(cpu.abi_headers(), &bases);
     if let Some(text) = &mods_c {
         let path = cdir.join("mods.c");
         relift_cache::write_if_changed(&path, text.as_bytes())?;
         emitted.files.push(path);
         emitted.files.extend(stage.files.iter().cloned());
-        emitted.files.extend(
-            stage.write_hook_units(
-                &cdir.join("mods"),
-                "relift/arm64/mod.h",
-                &placed
-                    .iter()
-                    .map(|p| (p.name.clone(), p.base))
-                    .collect::<Vec<_>>(),
-            )?,
-        );
+        emitted.files.extend(stage.write_hook_units(
+            &cdir.join("mods"),
+            "relift/arm64/mod.h",
+            &bases,
+        )?);
     }
     relift_cache::write_if_changed(&out.join(ENTRIES), emitted.entries.as_bytes())?;
     relift_cache::write_if_changed(&out.join("total.txt"), emitted.total.as_bytes())?;

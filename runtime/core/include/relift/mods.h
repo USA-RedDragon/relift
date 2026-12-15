@@ -43,6 +43,8 @@ typedef struct rl_mod {
     const rl_mod_data *data;
     /** @brief Nonzero: switched on and off while the game runs (`apply = "live"`), at frame boundaries. */
     uint32_t live;
+    /** @brief NULL-terminated list of hook names and resolved guest addresses, or NULL for no hooks. */
+    const char *const *hooks;
 } rl_mod;
 
 /** @brief Every bundled mod of a binary. */

@@ -515,7 +515,12 @@ fn c_bytes(b: &[u8]) -> String {
 
 /// `mods.c`: the data writes per mod (guest address and bytes) and the
 /// `rl_mods` table.
-pub fn mods_c(headers: &[&str], list: &[Bundled], data: &[Vec<(u64, Vec<u8>)>]) -> String {
+pub fn mods_c(
+    headers: &[&str],
+    list: &[Bundled],
+    data: &[Vec<(u64, Vec<u8>)>],
+    bases: &[(String, u64)],
+) -> String {
     let mut t = String::new();
     for h in headers {
         let _ = writeln!(t, "#include <{h}>");
@@ -538,11 +543,27 @@ pub fn mods_c(headers: &[&str], list: &[Bundled], data: &[Vec<(u64, Vec<u8>)>]) 
                 .collect::<String>()
         );
     }
+    for (m, b) in list.iter().enumerate() {
+        let _ = writeln!(t, "static const char *const hooks{m}[] = {{");
+        for h in b.source.iter().flat_map(|s| &s.scanned.hooks) {
+            // check_targets has verified the module; use the same placement as the hook unit.
+            if let Some((name, base)) = bases.iter().find(|(name, _)| *name == h.module) {
+                let _ = writeln!(
+                    t,
+                    "    \"{} {name}+{:#x} at {:#x}\",",
+                    h.symbol(m),
+                    h.offset,
+                    base.wrapping_add(h.offset)
+                );
+            }
+        }
+        t.push_str("    0\n};\n");
+    }
     t.push_str("static const rl_mod list[] = {\n");
     for (m, b) in list.iter().enumerate() {
         let _ = writeln!(
             t,
-            "    {{ {:?}, {}u, data{m}, {}u }},",
+            "    {{ {:?}, {}u, data{m}, {}u, hooks{m} }},",
             b.key(),
             data.get(m).map_or(0, Vec::len),
             u8::from(b.live)
@@ -713,6 +734,32 @@ mod tests {
     }
 
     #[test]
+    fn mods_c_names_each_hook_and_its_guest_address() {
+        let mut reg = b("reg", &[], &[]);
+        let text = "RL_HOOK(main, 0x34) {}\nRL_HOOK_RETURN(sub, 0x30) {}\n";
+        reg.source = Some(ModSource {
+            path: "reg.c".into(),
+            file: "reg.c".into(),
+            text: text.into(),
+            scanned: hooks::scan("reg.c", text, &hooks::a64_register).expect("scan"),
+        });
+        let c = mods_c(
+            &[],
+            &[reg],
+            &[Vec::new()],
+            &[("main".into(), 0x1000), ("sub".into(), 0x3000)],
+        );
+        assert!(
+            c.contains("rl_hook_0_at_main_0x34 main+0x34 at 0x1034"),
+            "{c}"
+        );
+        assert!(
+            c.contains("rl_hook_0_return_sub_0x30 sub+0x30 at 0x3030"),
+            "{c}"
+        );
+    }
+
+    #[test]
     fn mods_c_lists_the_mods_and_their_data() {
         let mut list = [b("a", &["b"], &[]), b("b", &[], &[])];
         list[1].live = true;
@@ -720,11 +767,12 @@ mod tests {
             &["relift/arm64/abi.h"],
             &list,
             &[vec![(0x8000_0010, vec![1, 2])], Vec::new()],
+            &[],
         );
         assert!(!c.contains("slot"), "{c}");
         assert!(c.contains("{ UINT64_C(0x80000010), 2u, bytes0_0 },"), "{c}");
-        assert!(c.contains("{ \"mod.a\", 1u, data0, 0u },"), "{c}");
-        assert!(c.contains("{ \"mod.b\", 0u, data1, 1u },"), "{c}");
+        assert!(c.contains("{ \"mod.a\", 1u, data0, 0u, hooks0 },"), "{c}");
+        assert!(c.contains("{ \"mod.b\", 0u, data1, 1u, hooks1 },"), "{c}");
         assert!(c.contains("= { 2u, list, 1u, exclusive };"), "{c}");
     }
 

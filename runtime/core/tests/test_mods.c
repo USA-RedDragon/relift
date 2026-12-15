@@ -23,10 +23,11 @@ static const uint8_t g_a[] = {1, 2};
 static const uint8_t g_b[] = {3};
 static const rl_mod_data g_da[] = {{0x2000, 2, g_a}};
 static const rl_mod_data g_db[] = {{0x2001, 1, g_b}};
+static const char *const g_hooks[] = {"rl_hook_1_at_main_0x34 main+0x34 at 0x1034", NULL};
 static const rl_mod g_list[] = {
-    {"mod.a", 1, g_da, 0},
-    {"mod.b", 1, g_db, 0},
-    {"mod.c", 0, NULL, 0},
+    {"mod.a", 1, g_da, 0, NULL},
+    {"mod.b", 1, g_db, 0, g_hooks},
+    {"mod.c", 0, NULL, 0, NULL},
 };
 static const rl_setting_def g_defs[] = {
     {.key = "mod.a", .type = RL_SETTING_BOOL},
@@ -49,6 +50,35 @@ static void write_mem(void *user, uint64_t addr, const uint8_t *bytes, uint32_t 
     (void)user;
     for (uint32_t i = 0; i < size; i++)
         g_mem[addr - 0x2000 + i] = bytes[i];
+}
+
+TEST(mods_log_hook_once_at_start)
+{
+    declare();
+    CHECK_EQ(rl_mods_attach(&g_mods, NULL, NULL, NULL), 0);
+    CHECK_EQ(rl_mods_frame(), 0u);
+    char log[4096];
+    rl_log_tail(log, sizeof log, 16);
+    const char *hook = "mod.b hook rl_hook_1_at_main_0x34 main+0x34 at 0x1034";
+    const char *line = strstr(log, hook);
+    CHECK(line && !strstr(line + 1, hook));
+    rl_mods_reset();
+}
+
+TEST(mods_log_owned_effective_settings_at_start)
+{
+    static const rl_setting_def defs[] = {
+        {.key = "game.scale", .type = RL_SETTING_FLOAT, .owner = "b", .def_float = 1, .max_float = 3},
+        {.key = "game.disabled", .type = RL_SETTING_BOOL, .owner = "a"},
+    };
+    declare();
+    rl_settings_declare(defs, 2);
+    CHECK_EQ(rl_settings_set("game.scale", "1.5"), RL_SETTING_OK);
+    CHECK_EQ(rl_mods_choose(&g_mods, NULL), 0);
+    char log[4096];
+    rl_log_tail(log, sizeof log, 16);
+    CHECK(strstr(log, "mod.b setting game.scale = 1.5") != NULL);
+    CHECK(!strstr(log, "game.disabled"));
 }
 
 TEST(mods_defaults_publish_their_flags)
@@ -88,9 +118,9 @@ TEST(mods_exclusive_pair_on_is_refused)
 }
 
 static const rl_mod g_live_list[] = {
-    {"mod.a", 1, g_da, 1},
-    {"mod.b", 1, g_db, 1},
-    {"mod.c", 0, NULL, 1},
+    {"mod.a", 1, g_da, 1, NULL},
+    {"mod.b", 1, g_db, 1, g_hooks},
+    {"mod.c", 0, NULL, 1, NULL},
 };
 static const rl_setting_def g_live_defs[] = {
     {.key = "mod.a", .type = RL_SETTING_BOOL, .apply = RL_APPLY_FRAME},
@@ -205,7 +235,7 @@ TEST(a_thousand_live_mods_are_chosen_and_switched)
     for (unsigned k = 0; k < MANY; k++) {
         snprintf(keys[k], sizeof keys[k], "mod.n%u", k);
         defs[k] = (rl_setting_def){.key = keys[k], .type = RL_SETTING_BOOL, .def_int = k % 3 == 0};
-        list[k] = (rl_mod){keys[k], 0, NULL, k % 2};
+        list[k] = (rl_mod){keys[k], 0, NULL, k % 2, NULL};
     }
     const rl_mods many = {MANY, list, 0, NULL};
     rl_settings_reset();
@@ -256,7 +286,7 @@ TEST(a_snapshot_never_mixes_the_flags_of_two_live_switches)
     for (unsigned k = 0; k < FLIP_MODS; k++) {
         snprintf(keys[k], sizeof keys[k], "mod.f%u", k);
         defs[k] = (rl_setting_def){.key = keys[k], .type = RL_SETTING_BOOL, .apply = RL_APPLY_FRAME};
-        list[k] = (rl_mod){keys[k], 0, NULL, 1};
+        list[k] = (rl_mod){keys[k], 0, NULL, 1, NULL};
     }
     const rl_mods many = {FLIP_MODS, list, 0, NULL};
     rl_settings_reset();

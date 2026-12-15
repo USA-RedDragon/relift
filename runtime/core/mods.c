@@ -86,6 +86,23 @@ static int publish_flags(uint32_t count, const bool *on)
 
 static int publish_on(const rl_mods *m, const bool *on) { return publish_flags(m->count, on); }
 
+/** @brief Report the settings of an enabled mod after resolving every settings layer. */
+static void log_mod(const rl_mod *mod)
+{
+    rl_log(RL_LOG_INFO, "mods", "bundled mod %s is on", mod->key);
+    for (const char *const *hook = mod->hooks; hook && *hook; hook++)
+        rl_log(RL_LOG_INFO, "mods", "%s hook %s", mod->key, *hook);
+    size_t count = rl_settings_count();
+    for (size_t i = 0; i < count; i++) {
+        const rl_setting_def *def = rl_settings_def_at(i);
+        if (!def || !def->owner || strcmp(mod->key + sizeof("mod.") - 1, def->owner) != 0)
+            continue;
+        char value[1024];
+        if (rl_setting_text(def->key, RL_SOURCE_ENV, value, sizeof value))
+            rl_log(RL_LOG_INFO, "mods", "%s setting %s = %s", mod->key, def->key, value);
+    }
+}
+
 int rl_mods_choose(const rl_mods *m, bool *on)
 {
     if (!m)
@@ -115,7 +132,7 @@ int rl_mods_choose(const rl_mods *m, bool *on)
     set[0] = 0;
     for (uint32_t i = 0; i < m->count; i++) {
         if (local[i]) {
-            rl_log(RL_LOG_INFO, "mods", "bundled mod %s is on", m->mods[i].key);
+            log_mod(&m->mods[i]);
             int w = snprintf(set + k, sizeof set - k, "%s%s", k ? " " : "", m->mods[i].key);
             if (w > 0 && (size_t)w < sizeof set - k)
                 k += (size_t)w;
