@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 extern int __cxa_atexit(void (*)(void *), void *, void *);
@@ -22,6 +23,18 @@ extern void optional_hook(void) __attribute__((weak));
 
 uint64_t measure(uint64_t value)
 {
+    if (value > 1) {
+        uint64_t *a = malloc(sizeof *a);
+        if (!a)
+            return 0;
+        *a = *(uint64_t *)(uintptr_t)value;
+        uint64_t *b = realloc(a, 512);
+        if (!b)
+            return 0;
+        uint64_t v = *b;
+        free(b);
+        return v;
+    }
     if (optional_hook)
         optional_hook();
     total += strlen(value ? "sample" : "abc");

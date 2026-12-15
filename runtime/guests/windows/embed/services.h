@@ -6,8 +6,8 @@
 #include <stdio.h>
 #include <time.h>
 
-#define EMBED_HEAP (UINT64_C(1) << 30)
-enum { TEB_ERROR = 0x68, TEB_ERRNO = 0x6c, HEAP_MAGIC = 0x6c6966746865617 };
+#include "core/embed/heap.h"
+enum { TEB_ERROR = 0x68, TEB_ERRNO = 0x6c };
 
 static uint64_t svc_arg(rl_ctx *c, uint8_t *mem, unsigned i)
 {
@@ -32,49 +32,6 @@ static uint32_t svc_thread_id(void)
 }
 
 static void set_error(rl_ctx *c, uint8_t *mem, uint32_t e) { rl_st32(mem, c->gs_base + TEB_ERROR, e); }
-
-/* Size classes of 2^4 to 2^30 bytes, 16-byte header, no splitting. */
-static uint64_t heap_alloc(embed_image *im, uint64_t n)
-{
-    if (n > EMBED_HEAP / 2)
-        return 0;
-    unsigned b = 5;
-    while ((UINT64_C(1) << b) < n + 16)
-        ++b;
-    uint64_t blk = im->bins[b];
-    if (blk)
-        im->bins[b] = rl_ld64(im->mem, blk + 16);
-    else if (im->heap_hi - im->heap_top >= (UINT64_C(1) << b)) {
-        blk = im->heap_top;
-        im->heap_top += UINT64_C(1) << b;
-    } else
-        return 0;
-    rl_st64(im->mem, blk, b);
-    rl_st64(im->mem, blk + 8, HEAP_MAGIC);
-    return blk + 16;
-}
-
-static int heap_block(rl_ctx *c, uint64_t p, unsigned *bin)
-{
-    embed_image *im = c->thread->image;
-    if (p < im->heap_lo + 16 || p >= im->heap_top || (p & 15) || rl_ld64(im->mem, p - 8) != HEAP_MAGIC) {
-        embed_fault(c, MEMORY);
-        return 0;
-    }
-    *bin = (unsigned)rl_ld64(im->mem, p - 16);
-    return 1;
-}
-
-static void heap_free(rl_ctx *c, uint64_t p)
-{
-    unsigned b;
-    if (!p || !heap_block(c, p, &b))
-        return;
-    embed_image *im = c->thread->image;
-    rl_st64(im->mem, p - 8, 0);
-    rl_st64(im->mem, p, im->bins[b]);
-    im->bins[b] = p - 16;
-}
 
 static uint64_t heap_zeroed(rl_ctx *c, uint64_t n)
 {

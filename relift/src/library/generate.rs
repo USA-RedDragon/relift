@@ -5,6 +5,9 @@ use std::fmt::Write;
 
 pub(super) fn sysv_service(name: &str) -> Option<&'static str> {
     match name {
+        "malloc@GLIBC_2.2.5" => Some("sysv_malloc"),
+        "free@GLIBC_2.2.5" => Some("sysv_free"),
+        "realloc@GLIBC_2.2.5" => Some("sysv_realloc"),
         "__cxa_atexit@GLIBC_2.2.5" => Some("sysv_atexit"),
         "__cxa_finalize@GLIBC_2.2.5" => Some("sysv_finalize"),
         _ => None,
@@ -200,11 +203,11 @@ static const uint8_t image_id[] = {{"#
                     "#define VK_BIND {n}_vk_bind\n#define VK_PROC {n}_vk_proc\n#include \"guests/windows/embed/vk.h\""
                 )?;
             }
-            writeln!(
-                c,
-                "#define GUEST_ALLOC {n}_guest_alloc\n#define GUEST_PTR {n}_guest_ptr\n#define GUEST_FREE {n}_guest_free"
-            )?;
         }
+        writeln!(
+            c,
+            "#define GUEST_ALLOC {n}_guest_alloc\n#define GUEST_PTR {n}_guest_ptr\n#define GUEST_FREE {n}_guest_free"
+        )?;
         if !win {
             c.push_str("#include \"guests/linux/embed/services.h\"\n");
         }
@@ -304,7 +307,7 @@ static const uint8_t image_id[] = {{"#
         h,
         "}} {n}_config;\nint {n}_open(const {n}_config *, {n}_instance **);\nint {n}_close({n}_instance *);\nint {n}_thread_detach({n}_instance *);"
     )?;
-    if win {
+    if x64 {
         writeln!(
             h,
             "/* Guest memory the host fills for pointer arguments: zeroed, 16-byte aligned,\n * valid through free or close. guest_ptr maps a range of it or of the image\n * (read-only sections stay read-only), NULL elsewhere. */\nint {n}_guest_alloc({n}_instance *, uint64_t size, uint64_t *guest);\nvoid *{n}_guest_ptr({n}_instance *, uint64_t guest, uint64_t size);\nint {n}_guest_free({n}_instance *, uint64_t guest);"
