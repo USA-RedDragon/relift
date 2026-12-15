@@ -8370,7 +8370,7 @@ static bool upload_body(replay *r, vimg *v)
     dump_upload(r, v);
     const nvn_tex_desc *d = &v->d;
     /* A move on the GPU reads the pool after what the device wrote there (the batches run in order, with a barrier
-     * before the move), so only the CPU's read of the bytes waits for them; a mirrored pool's bytes are the CPU's. */
+     * before the move). Settle mirror writers before either synchronizing an upload or reading CPU bytes. */
     bool mirrored = nvn_mirror_guest(v->storage, d->size);
     if (mirrored && !nvn_vk_reading_guest(v->storage, d->size))
         return false;
