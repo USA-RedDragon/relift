@@ -79,11 +79,27 @@ bool rl_gc_mount_card(rl_gc *m, const char *path)
         fclose(f);
         return false;
     }
+    uint8_t header[20];
+    if (fseek(f, 0, SEEK_SET) || fread(header, 1, sizeof header, f) != sizeof header) {
+        fclose(f);
+        return false;
+    }
     m->card.file = f;
     m->card.size = (uint32_t)size;
-    /* The card starts unlocked. The IPL SRAM has a zero flash ID and its
-     * one's complement checksum in the extended area. */
-    m->sram[58] = 0xff;
+    /* The IPL leaves the unlocked card's flash ID in extended SRAM. CARD
+     * verifies the serial by adding a stream seeded by the format time to
+     * that ID. Undo the addition for a card formatted on another system. */
+    uint64_t seed = 0;
+    for (unsigned i = 12; i < sizeof header; ++i)
+        seed = (seed << 8) | header[i];
+    unsigned sum = 0;
+    for (unsigned i = 0; i < 12; ++i) {
+        uint64_t mask = (seed * 1103515245 + 12345) >> 16;
+        seed = ((mask * 1103515245 + 12345) >> 16) & 0x7fff;
+        m->sram[20 + i] = (uint8_t)(header[i] - mask);
+        sum += m->sram[20 + i];
+    }
+    m->sram[58] = (uint8_t)~sum;
     m->exi.ch[0].csr |= 0x1000;
     return true;
 }
