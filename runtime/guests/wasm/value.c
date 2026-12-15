@@ -1,0 +1,530 @@
+/**
+ * @file value.c
+ * @brief The host value model (value.h): a slot table of reference-counted values with a free list, and promises
+ * whose reactions run as microtasks in the order they were queued.
+ */
+#include "value.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+typedef struct prop {
+    char *key;
+    rlw_val v;
+} prop;
+
+typedef struct reaction {
+    rlw_val on_ok, on_err, next;
+} reaction;
+
+typedef struct slot {
+    uint32_t refs;
+    uint8_t kind;
+    union {
+        double num;
+        struct {
+            char *s;
+            size_t len;
+        } str;
+        struct {
+            prop *p;
+            uint32_t n, cap;
+        } obj;
+        struct {
+            rlw_val *v;
+            uint32_t n, cap;
+        } arr;
+        struct {
+            rlw_fn *fn;
+            void *data;
+            void (*drop)(rlw_realm *r, void *data);
+        } fn;
+        struct {
+            uint8_t state;
+            rlw_val value;
+            reaction *r;
+            uint32_t n, cap;
+        } pr;
+        struct {
+            uint32_t cls;
+            void *ptr;
+            void (*free_fn)(void *);
+        } host;
+        uint32_t next_free;
+    } u;
+} slot;
+
+typedef struct task {
+    rlw_val fn, arg, next;
+    uint8_t ok;
+} task;
+
+struct rlw_realm {
+    slot *s;
+    uint32_t n, cap, free_head, live;
+    task *q;
+    size_t qhead, qn, qcap;
+};
+
+#define NONE UINT32_MAX
+#define FIRST 4u
+
+rlw_realm *rlw_realm_new(void)
+{
+    rlw_realm *r = calloc(1, sizeof *r);
+    if (!r)
+        return NULL;
+    r->cap = 64;
+    r->s = calloc(r->cap, sizeof *r->s);
+    if (!r->s) {
+        free(r);
+        return NULL;
+    }
+    r->s[RLW_UNDEFINED].kind = RLW_K_UNDEFINED;
+    r->s[RLW_NULL].kind = RLW_K_NULL;
+    r->s[RLW_TRUE].kind = RLW_K_BOOL;
+    r->s[RLW_TRUE].u.num = 1;
+    r->s[RLW_FALSE].kind = RLW_K_BOOL;
+    r->n = FIRST;
+    r->free_head = NONE;
+    return r;
+}
+
+static void drop_slot(rlw_realm *r, rlw_val v);
+
+void rlw_realm_free(rlw_realm *r)
+{
+    if (!r)
+        return;
+    for (uint32_t i = FIRST; i < r->n; i++)
+        if (r->s[i].refs) {
+            r->s[i].refs = 1;
+            rlw_release(r, i);
+        }
+    free(r->s);
+    free(r->q);
+    free(r);
+}
+
+unsigned rlw_live(const rlw_realm *r) { return r->live; }
+
+static slot *at(const rlw_realm *r, rlw_val v) { return v < r->n ? &r->s[v] : NULL; }
+
+enum rlw_kind rlw_kind(const rlw_realm *r, rlw_val v)
+{
+    slot *s = at(r, v);
+    return s && (v < FIRST || s->refs) ? (enum rlw_kind)s->kind : RLW_K_UNDEFINED;
+}
+
+static rlw_val alloc(rlw_realm *r, uint8_t kind)
+{
+    rlw_val v;
+    if (r->free_head != NONE) {
+        v = r->free_head;
+        r->free_head = r->s[v].u.next_free;
+    } else {
+        if (r->n == r->cap) {
+            slot *ns = realloc(r->s, (size_t)r->cap * 2 * sizeof *ns);
+            if (!ns)
+                abort();
+            r->s = ns;
+            r->cap *= 2;
+        }
+        v = r->n++;
+    }
+    memset(&r->s[v], 0, sizeof r->s[v]);
+    r->s[v].refs = 1;
+    r->s[v].kind = kind;
+    r->live++;
+    return v;
+}
+
+rlw_val rlw_retain(rlw_realm *r, rlw_val v)
+{
+    if (v >= FIRST && v < r->n && r->s[v].refs)
+        r->s[v].refs++;
+    return v;
+}
+
+void rlw_release(rlw_realm *r, rlw_val v)
+{
+    if (v < FIRST || v >= r->n || !r->s[v].refs)
+        return;
+    if (--r->s[v].refs == 0)
+        drop_slot(r, v);
+}
+
+static void drop_slot(rlw_realm *r, rlw_val v)
+{
+    slot c = r->s[v];
+    switch (c.kind) {
+    case RLW_K_STRING:
+        free(c.u.str.s);
+        break;
+    case RLW_K_OBJECT:
+        for (uint32_t i = 0; i < c.u.obj.n; i++) {
+            free(c.u.obj.p[i].key);
+            rlw_release(r, c.u.obj.p[i].v);
+        }
+        free(c.u.obj.p);
+        break;
+    case RLW_K_ARRAY:
+        for (uint32_t i = 0; i < c.u.arr.n; i++)
+            rlw_release(r, c.u.arr.v[i]);
+        free(c.u.arr.v);
+        break;
+    case RLW_K_PROMISE:
+        rlw_release(r, c.u.pr.value);
+        for (uint32_t i = 0; i < c.u.pr.n; i++) {
+            rlw_release(r, c.u.pr.r[i].on_ok);
+            rlw_release(r, c.u.pr.r[i].on_err);
+            rlw_release(r, c.u.pr.r[i].next);
+        }
+        free(c.u.pr.r);
+        break;
+    case RLW_K_FUNCTION:
+        if (c.u.fn.drop)
+            c.u.fn.drop(r, c.u.fn.data);
+        break;
+    case RLW_K_HOST:
+        if (c.u.host.free_fn)
+            c.u.host.free_fn(c.u.host.ptr);
+        break;
+    default:
+        break;
+    }
+    r->s[v].refs = 0;
+    r->s[v].kind = RLW_K_UNDEFINED;
+    r->s[v].u.next_free = r->free_head;
+    r->free_head = v;
+    r->live--;
+}
+
+rlw_val rlw_bool(int b) { return b ? RLW_TRUE : RLW_FALSE; }
+
+int rlw_truthy(const rlw_realm *r, rlw_val v)
+{
+    switch (rlw_kind(r, v)) {
+    case RLW_K_UNDEFINED:
+    case RLW_K_NULL:
+        return 0;
+    case RLW_K_BOOL:
+        return v == RLW_TRUE;
+    case RLW_K_NUMBER: {
+        double d = r->s[v].u.num;
+        return d == d && d != 0;
+    }
+    case RLW_K_STRING:
+        return r->s[v].u.str.len != 0;
+    default:
+        return 1;
+    }
+}
+
+rlw_val rlw_number(rlw_realm *r, double d)
+{
+    rlw_val v = alloc(r, RLW_K_NUMBER);
+    r->s[v].u.num = d;
+    return v;
+}
+
+double rlw_num(const rlw_realm *r, rlw_val v)
+{
+    enum rlw_kind k = rlw_kind(r, v);
+    if (k == RLW_K_NUMBER || k == RLW_K_BOOL)
+        return r->s[v].u.num;
+    return NAN;
+}
+
+rlw_val rlw_string(rlw_realm *r, const char *s, size_t len)
+{
+    char *c = malloc(len + 1);
+    if (!c)
+        abort();
+    memcpy(c, s, len);
+    c[len] = 0;
+    rlw_val v = alloc(r, RLW_K_STRING);
+    r->s[v].u.str.s = c;
+    r->s[v].u.str.len = len;
+    return v;
+}
+
+const char *rlw_str(const rlw_realm *r, rlw_val v, size_t *len)
+{
+    if (rlw_kind(r, v) != RLW_K_STRING)
+        return NULL;
+    if (len)
+        *len = r->s[v].u.str.len;
+    return r->s[v].u.str.s;
+}
+
+rlw_val rlw_object(rlw_realm *r) { return alloc(r, RLW_K_OBJECT); }
+
+void rlw_set(rlw_realm *r, rlw_val o, const char *key, rlw_val v)
+{
+    if (rlw_kind(r, o) != RLW_K_OBJECT) {
+        rlw_release(r, v);
+        return;
+    }
+    slot *s = &r->s[o];
+    for (uint32_t i = 0; i < s->u.obj.n; i++)
+        if (strcmp(s->u.obj.p[i].key, key) == 0) {
+            rlw_val old = s->u.obj.p[i].v;
+            s->u.obj.p[i].v = v;
+            rlw_release(r, old);
+            return;
+        }
+    if (s->u.obj.n == s->u.obj.cap) {
+        uint32_t cap = s->u.obj.cap ? s->u.obj.cap * 2 : 4;
+        prop *np = realloc(s->u.obj.p, cap * sizeof *np);
+        if (!np)
+            abort();
+        s->u.obj.p = np;
+        s->u.obj.cap = cap;
+    }
+    size_t kl = strlen(key) + 1;
+    char *k = malloc(kl);
+    if (!k)
+        abort();
+    memcpy(k, key, kl);
+    s->u.obj.p[s->u.obj.n++] = (prop){k, v};
+}
+
+rlw_val rlw_get(rlw_realm *r, rlw_val o, const char *key)
+{
+    if (rlw_kind(r, o) != RLW_K_OBJECT)
+        return RLW_UNDEFINED;
+    slot *s = &r->s[o];
+    for (uint32_t i = 0; i < s->u.obj.n; i++)
+        if (strcmp(s->u.obj.p[i].key, key) == 0)
+            return rlw_retain(r, s->u.obj.p[i].v);
+    return RLW_UNDEFINED;
+}
+
+rlw_val rlw_array(rlw_realm *r) { return alloc(r, RLW_K_ARRAY); }
+
+void rlw_push(rlw_realm *r, rlw_val a, rlw_val v)
+{
+    if (rlw_kind(r, a) != RLW_K_ARRAY) {
+        rlw_release(r, v);
+        return;
+    }
+    slot *s = &r->s[a];
+    if (s->u.arr.n == s->u.arr.cap) {
+        uint32_t cap = s->u.arr.cap ? s->u.arr.cap * 2 : 4;
+        rlw_val *nv = realloc(s->u.arr.v, cap * sizeof *nv);
+        if (!nv)
+            abort();
+        s->u.arr.v = nv;
+        s->u.arr.cap = cap;
+    }
+    s->u.arr.v[s->u.arr.n++] = v;
+}
+
+uint32_t rlw_length(const rlw_realm *r, rlw_val a)
+{
+    return rlw_kind(r, a) == RLW_K_ARRAY ? r->s[a].u.arr.n : 0;
+}
+
+rlw_val rlw_index(rlw_realm *r, rlw_val a, uint32_t i)
+{
+    if (rlw_kind(r, a) != RLW_K_ARRAY || i >= r->s[a].u.arr.n)
+        return RLW_UNDEFINED;
+    return rlw_retain(r, r->s[a].u.arr.v[i]);
+}
+
+rlw_val rlw_function_owning(rlw_realm *r, rlw_fn *fn, void *data, void (*drop)(rlw_realm *r, void *data))
+{
+    rlw_val v = alloc(r, RLW_K_FUNCTION);
+    r->s[v].u.fn.fn = fn;
+    r->s[v].u.fn.data = data;
+    r->s[v].u.fn.drop = drop;
+    return v;
+}
+
+rlw_val rlw_function(rlw_realm *r, rlw_fn *fn, void *data) { return rlw_function_owning(r, fn, data, NULL); }
+
+static void drop_handle(rlw_realm *r, void *data) { rlw_release(r, (rlw_val)(uintptr_t)data); }
+
+rlw_val rlw_call(rlw_realm *r, rlw_val f, rlw_val self, const rlw_val *args, unsigned n)
+{
+    if (rlw_kind(r, f) != RLW_K_FUNCTION)
+        return RLW_UNDEFINED;
+    rlw_fn *fn = r->s[f].u.fn.fn;
+    void *data = r->s[f].u.fn.data;
+    rlw_retain(r, f);
+    rlw_val out = fn(r, data, self, args, n);
+    rlw_release(r, f);
+    return out;
+}
+
+rlw_val rlw_host(rlw_realm *r, uint32_t cls, void *ptr, void (*free_fn)(void *))
+{
+    rlw_val v = alloc(r, RLW_K_HOST);
+    r->s[v].u.host.cls = cls;
+    r->s[v].u.host.ptr = ptr;
+    r->s[v].u.host.free_fn = free_fn;
+    return v;
+}
+
+void *rlw_host_ptr(const rlw_realm *r, rlw_val v, uint32_t cls)
+{
+    if (rlw_kind(r, v) != RLW_K_HOST || r->s[v].u.host.cls != cls)
+        return NULL;
+    return r->s[v].u.host.ptr;
+}
+
+static void enqueue(rlw_realm *r, rlw_val fn, rlw_val arg, rlw_val next, int ok)
+{
+    if (r->qn == r->qcap) {
+        size_t cap = r->qcap ? r->qcap * 2 : 16;
+        task *nq = malloc(cap * sizeof *nq);
+        if (!nq)
+            abort();
+        for (size_t i = 0; i < r->qn; i++)
+            nq[i] = r->q[(r->qhead + i) % r->qcap];
+        free(r->q);
+        r->q = nq;
+        r->qcap = cap;
+        r->qhead = 0;
+    }
+    r->q[(r->qhead + r->qn) % r->qcap] = (task){rlw_retain(r, fn), rlw_retain(r, arg), rlw_retain(r, next), (uint8_t)ok};
+    r->qn++;
+}
+
+static void settle(rlw_realm *r, rlw_val p, int ok, rlw_val value);
+
+static rlw_val adopt_ok(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n);
+static rlw_val adopt_err(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n);
+
+/** Resolves p with value: adopts the state of a promise value, else fulfills. */
+static void resolve_with(rlw_realm *r, rlw_val p, rlw_val value)
+{
+    if (rlw_kind(r, value) == RLW_K_PROMISE && value != p) {
+        rlw_val ok = rlw_function_owning(r, adopt_ok, (void *)(uintptr_t)rlw_retain(r, p), drop_handle);
+        rlw_val err = rlw_function_owning(r, adopt_err, (void *)(uintptr_t)rlw_retain(r, p), drop_handle);
+        rlw_release(r, rlw_then(r, value, ok, err));
+        rlw_release(r, ok);
+        rlw_release(r, err);
+        return;
+    }
+    settle(r, p, 1, value);
+}
+
+static rlw_val adopt_ok(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)self;
+    rlw_val p = (rlw_val)(uintptr_t)data;
+    settle(r, p, 1, n ? a[0] : RLW_UNDEFINED);
+    return RLW_UNDEFINED;
+}
+
+static rlw_val adopt_err(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)self;
+    rlw_val p = (rlw_val)(uintptr_t)data;
+    settle(r, p, 0, n ? a[0] : RLW_UNDEFINED);
+    return RLW_UNDEFINED;
+}
+
+static void settle(rlw_realm *r, rlw_val p, int ok, rlw_val value)
+{
+    if (rlw_kind(r, p) != RLW_K_PROMISE || r->s[p].u.pr.state != RLW_PENDING)
+        return;
+    slot *s = &r->s[p];
+    s->u.pr.state = ok ? RLW_FULFILLED : RLW_REJECTED;
+    s->u.pr.value = rlw_retain(r, value);
+    reaction *rs = s->u.pr.r;
+    uint32_t n = s->u.pr.n;
+    s->u.pr.r = NULL;
+    s->u.pr.n = s->u.pr.cap = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        enqueue(r, ok ? rs[i].on_ok : rs[i].on_err, value, rs[i].next, ok);
+        rlw_release(r, rs[i].on_ok);
+        rlw_release(r, rs[i].on_err);
+        rlw_release(r, rs[i].next);
+    }
+    free(rs);
+}
+
+static rlw_val resolve_fn(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)self;
+    resolve_with(r, (rlw_val)(uintptr_t)data, n ? a[0] : RLW_UNDEFINED);
+    return RLW_UNDEFINED;
+}
+
+static rlw_val reject_fn(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)self;
+    settle(r, (rlw_val)(uintptr_t)data, 0, n ? a[0] : RLW_UNDEFINED);
+    return RLW_UNDEFINED;
+}
+
+rlw_val rlw_promise(rlw_realm *r, rlw_val *resolve, rlw_val *reject)
+{
+    rlw_val p = alloc(r, RLW_K_PROMISE);
+    if (resolve)
+        *resolve = rlw_function_owning(r, resolve_fn, (void *)(uintptr_t)rlw_retain(r, p), drop_handle);
+    if (reject)
+        *reject = rlw_function_owning(r, reject_fn, (void *)(uintptr_t)rlw_retain(r, p), drop_handle);
+    return p;
+}
+
+rlw_val rlw_then(rlw_realm *r, rlw_val p, rlw_val on_ok, rlw_val on_err)
+{
+    rlw_val next = rlw_promise(r, NULL, NULL);
+    if (rlw_kind(r, p) != RLW_K_PROMISE) {
+        settle(r, next, 1, p);
+        return next;
+    }
+    slot *s = &r->s[p];
+    if (s->u.pr.state != RLW_PENDING) {
+        int ok = s->u.pr.state == RLW_FULFILLED;
+        enqueue(r, ok ? on_ok : on_err, s->u.pr.value, next, ok);
+        return next;
+    }
+    if (s->u.pr.n == s->u.pr.cap) {
+        uint32_t cap = s->u.pr.cap ? s->u.pr.cap * 2 : 2;
+        reaction *nr = realloc(s->u.pr.r, cap * sizeof *nr);
+        if (!nr)
+            abort();
+        s = &r->s[p];
+        s->u.pr.r = nr;
+        s->u.pr.cap = cap;
+    }
+    s->u.pr.r[s->u.pr.n++] = (reaction){rlw_retain(r, on_ok), rlw_retain(r, on_err), rlw_retain(r, next)};
+    return next;
+}
+
+enum rlw_promise_state rlw_promise_state(const rlw_realm *r, rlw_val p)
+{
+    return rlw_kind(r, p) == RLW_K_PROMISE ? (enum rlw_promise_state)r->s[p].u.pr.state : RLW_PENDING;
+}
+
+rlw_val rlw_promise_value(rlw_realm *r, rlw_val p)
+{
+    if (rlw_kind(r, p) != RLW_K_PROMISE || r->s[p].u.pr.state == RLW_PENDING)
+        return RLW_UNDEFINED;
+    return rlw_retain(r, r->s[p].u.pr.value);
+}
+
+void rlw_run_microtasks(rlw_realm *r)
+{
+    while (r->qn) {
+        task t = r->q[r->qhead];
+        r->qhead = (r->qhead + 1) % r->qcap;
+        r->qn--;
+        if (rlw_kind(r, t.fn) == RLW_K_FUNCTION) {
+            rlw_val out = rlw_call(r, t.fn, RLW_UNDEFINED, &t.arg, 1);
+            resolve_with(r, t.next, out);
+            rlw_release(r, out);
+        } else {
+            settle(r, t.next, t.ok, t.arg);
+        }
+        rlw_release(r, t.fn);
+        rlw_release(r, t.arg);
+        rlw_release(r, t.next);
+    }
+}
