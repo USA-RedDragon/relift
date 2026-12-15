@@ -1106,11 +1106,10 @@ mod tests {
 
     #[cfg(unix)]
     fn fake_compiler(dir: &Path, body: &str) -> Vec<String> {
-        use std::os::unix::fs::PermissionsExt;
         let cc = dir.join("cc");
         let log = dir.join("calls");
         relift_cache::write_if_changed(
-            &cc,
+            &dir.join("cc.sh"),
             format!(
                 "#!/bin/sh\necho \"$*\" >> '{}'\ncase \" $* \" in *\" --version \"*) echo 'fake cc 23.1.1'; exit 0;; esac\n{body}\n",
                 log.display()
@@ -1118,7 +1117,11 @@ mod tests {
             .as_bytes(),
         )
         .unwrap();
-        std::fs::set_permissions(&cc, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Another test's fork can inherit the script's writer until exec,
+        // making a direct exec fail with ETXTBSY. Have a stable launcher read
+        // it via sh; passing [sh, script] as cc would select Zig's flags.
+        let launcher = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fake-cc.sh");
+        std::os::unix::fs::symlink(launcher, &cc).unwrap();
         vec![cc.display().to_string()]
     }
 
