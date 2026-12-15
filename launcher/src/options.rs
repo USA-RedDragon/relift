@@ -123,7 +123,14 @@ pub(crate) fn parse(json: &[u8]) -> io::Result<Vec<Bundled>> {
                             max: s.max?,
                             step: s.step.filter(|v| *v > 0.).unwrap_or(1.),
                             whole: s.kind == "int",
-                            unit: s.number_format.clone(),
+                            // No format at all: a float keeps up to two decimals, never rounds to a whole.
+                            unit: if s.kind == "float"
+                                && !s.number_format.chars().any(|c| c.is_ascii_digit())
+                            {
+                                format!("0.00{}", s.number_format)
+                            } else {
+                                s.number_format.clone()
+                            },
                         },
                         _ => return None,
                     };
@@ -378,6 +385,24 @@ mod tests {
         // A mod the saved order does not know stays after the known ones.
         apply_order(&mut again, &["shadows".to_owned()]);
         assert_eq!(again[0].name, "shadows");
+    }
+
+    #[test]
+    fn a_float_without_a_format_keeps_its_fraction() {
+        let doc = r#"{"bundled":[{"name":"s","key":"mod.s"}],"settings":[
+          {"key":"d","label":"D","type":"float","min":1.0,"max":2.0,"step":0.25,"default":1.5,"mod":"s"},
+          {"key":"n","label":"N","type":"int","min":1,"max":2,"default":2,"mod":"s"}]}"#;
+        let m = parse(doc.as_bytes()).unwrap();
+        let Kind::Range { unit, .. } = &m[0].options[0].kind else {
+            unreachable!()
+        };
+        assert_eq!(show(unit, 1.5), "1.5");
+        assert_eq!(show(unit, 1.25), "1.25");
+        assert_eq!(show(unit, 2.0), "2");
+        let Kind::Range { unit, .. } = &m[0].options[1].kind else {
+            unreachable!()
+        };
+        assert_eq!(show(unit, 2.0), "2");
     }
 
     #[test]
