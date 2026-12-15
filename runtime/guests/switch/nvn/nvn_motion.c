@@ -354,9 +354,15 @@ bool nvn_motion_ui_boundary(bool same_resolve, bool depth, bool blend, uint32_t 
     return same_resolve && !depth && blend && (count == 6 || count == 30) && targets == 1;
 }
 
+bool nvn_motion_watch_ui(bool sampled, bool upscaler_fields)
+{
+    /* Optical flow needs the same pre-UI scene while camera search is still running. */
+    return sampled && !upscaler_fields;
+}
+
 void nvn_motion_resolve(const vimg *v)
 {
-    if (M.found && !M.upscaler_fields && M.cur && M.cur->sampled && v->d.width == M.crop[2] &&
+    if (nvn_motion_watch_ui(M.cur && M.cur->sampled, M.upscaler_fields) && v->d.width == M.crop[2] &&
         v->d.height == M.crop[3])
         M.resolve = v;
 }
@@ -407,7 +413,7 @@ void nvn_motion_draw(replay *r, bool depth_test, uint32_t vk_compare, bool blend
     bool scene_targets = gs->ncolor && gs->color[0].v == M.color && gs->depth.v == M.depth;
     if (M.in_scene && !scene_targets)
         end_scene(r);
-    if (M.found && !M.upscaler_fields && M.cur && M.cur->sampled)
+    if (nvn_motion_watch_ui(M.cur && M.cur->sampled, M.upscaler_fields))
         note_ui(r, depth_test, blend, count);
     if (!gs->ncolor || !gs->color[0].v || !gs->depth.v || gs->depth.v->aspect == VK_IMAGE_ASPECT_COLOR_BIT)
         return;
