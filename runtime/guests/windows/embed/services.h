@@ -858,7 +858,7 @@ static uint64_t pe_named(const char *part)
 }
 /* Dependency handles have distinct identities; unknown exports still fail. */
 enum { CRYPT_MODULE = 0x7ff40000 };
-static const char *const crypto_modules[] = {"msasn1.dll", "cryptnet.dll", "cryptbase.dll", "wintrust.dll", "crypt32.dll"};
+static const char *const crypto_modules[] = {"msasn1.dll", "cryptnet.dll", "cryptbase.dll", "wintrust.dll", "crypt32.dll", "shell32.dll"};
 static uint64_t peer_module(rl_ctx *c, uint8_t *mem, uint64_t name, int wide)
 {
     char part[128];
@@ -1078,6 +1078,65 @@ SVC(svc_kernel32_FreeEnvironmentStringsW)
 SVC(svc_kernel32_GetACP) { RET(65001); }
 SVC(svc_kernel32_GetOEMCP) { RET(65001); }
 
+SVC(svc_shell32_SHGetFolderPathW)
+{
+    uint64_t dst = A(4);
+    uint32_t folder = (uint32_t)A(1);
+    const char *path = folder == 0x24 ? "C:\\Windows" : folder == 0x26 ? "C:\\Program Files" :
+                       folder == 0x2a ? "C:\\Program Files (x86)" : NULL;
+    RET(0x80070057u);
+    if (!path || A(2) || (uint32_t)A(3) > 1 || !dst) return;
+    size_t n = strlen(path) + 1;
+    CHECK(dst, n * 2, 1);
+    for (size_t i = 0; i < n; ++i) rl_st16(mem, dst + 2*i, path[i]);
+    RET(0);
+}
+SVC(svc_kernel32_GetFullPathNameW)
+{
+    uint64_t src = A(0), dst = A(2), part = A(3);
+    unsigned cap = (unsigned)A(1);
+    uint16_t buf[1024];
+    RET(0);
+    size_t n = 0;
+    for (; n < COUNT(buf); ++n) {
+        CHECK(src + 2*n, 2, 0);
+        buf[n] = rl_ld16(mem, src + 2*n);
+        if (buf[n] == '/') buf[n] = '\\';
+        if (!buf[n]) break;
+    }
+    if (n >= COUNT(buf) || n < 3 || (buf[0] | 32) != 'c' || buf[1] != ':' || buf[2] != '\\') {
+        set_error(c, mem, 123);
+        return;
+    }
+    size_t pos = 3;
+    for (size_t at = 3; at < n;) {
+        size_t start = at;
+        while (at < n && buf[at] != '\\') ++at;
+        size_t len = at - start;
+        ++at;
+        if (!len || (len == 1 && buf[start] == '.')) continue;
+        if (len == 2 && buf[start] == '.' && buf[start + 1] == '.') {
+            while (pos > 3 && buf[pos-1] != '\\') --pos;
+            if (pos > 3) --pos;
+            continue;
+        }
+        if (pos > 3) buf[pos++] = '\\';
+        memmove(buf + pos, buf + start, len * 2);
+        pos += len;
+    }
+    if (pos > 3 && n > pos && buf[n-1] == '\\') buf[pos++] = '\\';
+    buf[pos] = 0;
+    if (cap <= pos) { RET(pos + 1); return; }
+    CHECK(dst, (pos + 1) * 2, 1);
+    memcpy(mem + dst, buf, 2 * (pos + 1));
+    if (part) {
+        CHECK(part, 8, 1);
+        size_t i = pos;
+        while (i && buf[i-1] != '\\') --i;
+        rl_st64(mem, part, i == pos ? 0 : dst + 2*i);
+    }
+    RET(pos);
+}
 SVC(svc_kernel32_GetSystemDirectoryW)
 {
     static const char system[] = "C:\\Windows\\System32";
@@ -1139,8 +1198,9 @@ SVC(svc_kernel32_GetProcAddress)
         }
     }
 #endif
-    if (module == CRYPT_MODULE + 4 && name >= 0x10000) {
+    if ((module == CRYPT_MODULE + 4 || module == CRYPT_MODULE + 5) && name >= 0x10000) {
         char key[80] = "crypt32!";
+        if (module == CRYPT_MODULE + 5) memcpy(key, "shell32!", 8);
         size_t n = guest_strlen(c, mem, name, sizeof key - 9);
         if (c->pend.kind != RL_PEND_NONE)
             return;
