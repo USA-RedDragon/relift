@@ -18,6 +18,8 @@ const STEPS: [&str; 6] = [
 #[derive(Default)]
 pub(super) struct SourceView {
     pub(super) closed: bool,
+    standalone: bool,
+    reasons: Vec<String>,
     selection: Option<(PathBuf, SourceInspection)>,
     manual: Option<&'static str>,
     picker: Option<Kind>,
@@ -54,6 +56,159 @@ impl SourceView {
     pub(super) fn can_go_back(&self) -> bool {
         self.build.is_none() && (self.picker.is_some() || self.settings.is_some())
     }
+    pub(super) fn existing(
+        cli: &std::path::Path,
+        project: &std::path::Path,
+        event: &QueueEvent,
+        components: &crate::Manager,
+    ) -> Self {
+        let mut view = Self {
+            relift: Some(cli.to_owned()),
+            ..Default::default()
+        };
+        if let Err(e) = view.open_existing(cli, project, event, components) {
+            view.settings = Some(Err(e));
+            view.standalone = false;
+            view.mods = None;
+        }
+        view
+    }
+
+    fn open_existing(
+        &mut self,
+        cli: &std::path::Path,
+        project: &std::path::Path,
+        event: &QueueEvent,
+        components: &crate::Manager,
+    ) -> Result<(), String> {
+        let mut info = inspect_source(project).map_err(|e| e.to_string())?;
+        let guest = info
+            .detected
+            .filter(|_| info.is_project)
+            .ok_or("Cannot identify this project.")?;
+        let settings = settings_view::open_step(Some(cli), None, project, &info, Some(guest))
+            .map_err(|e| match e {
+                settings_view::StepError::Source(s) | settings_view::StepError::Settings(s) => s,
+            })?;
+        let mut path = project.to_owned();
+        if let Some(built) = crate::rebuild::load(project).map_err(|e| e.to_string())? {
+            let runtime =
+                components.runtime_for(guest, components.host(), &info.title().unwrap_or_default());
+            self.reasons = built
+                .reasons(cli, project, runtime.as_ref().map(|r| r.version.as_str()))
+                .map_err(|e| e.to_string())?;
+            if let Some(update) = built.inputs.update() {
+                path = update.to_owned();
+                info.is_project = false;
+            }
+        }
+        self.selection = Some((path.clone(), info.clone()));
+        self.checked = true;
+        self.settings = Some(Ok(settings));
+        if matches!(event, QueueEvent::BuildSettings(_)) {
+            return Ok(());
+        }
+        if matches!(guest, "gb" | "gba" | "switch") {
+            let mods = mods_view::ModsView::open(cli, project, guest, &path, &info)?;
+            self.standalone = matches!(event, QueueEvent::Mods(_)) || mods.model.conflict.is_some();
+            self.mods = Some(Ok(mods));
+        }
+        if !self.standalone {
+            self.review_project(components);
+        }
+        Ok(())
+    }
+
+    pub(super) fn project_mods(&self) -> bool {
+        self.standalone
+    }
+
+    fn review_project(&mut self, components: &crate::Manager) {
+        let (Some((path, info)), Some(cli), Some(Ok(settings))) =
+            (&self.selection, &self.relift, &self.settings)
+        else {
+            return;
+        };
+        self.standalone = false;
+        let resources = resources_view::Resources::open(cli, path, settings);
+        if let Ok(resources) = &resources {
+            let mut review =
+                review::Review::new(path, info, self.manual, settings, resources, components)
+                    .with_mods(self.mods.as_ref().and_then(|m| m.as_ref().ok()));
+            review.reason = Some(if self.reasons.is_empty() {
+                "Code patches changed. Recompile affected code and relink".into()
+            } else {
+                self.reasons.join(" · ")
+            });
+            self.review = Some(review);
+        }
+        self.resources = Some(resources);
+    }
+
+    fn project_editor(
+        &mut self,
+        ui: &mut Ui,
+        body: Rect,
+        dropped: &[Option<PathBuf>],
+        components: &crate::Manager,
+    ) {
+        let Some(Ok(view)) = &mut self.mods else {
+            return;
+        };
+        let phone = body.width() <= 730.;
+        let mut review = false;
+        ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                egui::Frame::new()
+                    .inner_margin(egui::Margin::symmetric(
+                        if phone { 15 } else { 39 },
+                        if phone { 19 } else { 30 },
+                    ))
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        view.show(ui, phone, dropped);
+                        let rebuild = view.changed(true)
+                            || self
+                                .reasons
+                                .iter()
+                                .any(|r| !r.starts_with("Updated:") && r != "Code patches changed");
+                        ui.horizontal(|ui| {
+                            if action(ui, "Back", false, false) {
+                                self.closed = true;
+                            }
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if view.model.conflict.is_some() {
+                                        ui.disable();
+                                    }
+                                    let label = if rebuild {
+                                        "Review rebuild"
+                                    } else if view.changed(false) {
+                                        "Apply at launch"
+                                    } else {
+                                        "Done"
+                                    };
+                                    if action(ui, label, true, false) {
+                                        if rebuild {
+                                            review = true;
+                                        } else if let Err(e) = view.apply() {
+                                            view.model.conflict = Some(e);
+                                        } else {
+                                            self.closed = true;
+                                        }
+                                    }
+                                },
+                            );
+                        });
+                    });
+            });
+        });
+        if review {
+            self.review_project(components);
+        }
+    }
+
     pub(super) fn submitted(&self) -> bool {
         self.build.is_some()
     }
@@ -106,6 +261,10 @@ impl SourceView {
                 .map(|d| d.path.clone())
                 .collect::<Vec<_>>()
         });
+        if self.project_mods() {
+            self.project_editor(ui, body, &dropped, components);
+            return;
+        }
         if !dropped.is_empty()
             && self.build.is_none()
             && (self.mods.is_none() || self.resources.is_some())
