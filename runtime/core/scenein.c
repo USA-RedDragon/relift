@@ -57,9 +57,9 @@ struct rl_scenein {
     rl_ffx_vk vk;
     rl_ffx_pipeline motion_pipe, decode_pipe;
     rlvk_handle pool, cb, cb_memory;
-    rl_ffx_image motion, picture;
-    uint32_t motion_size[2], picture_size[2], used;
-    bool pending, motion_fresh, picture_fresh;
+    rl_ffx_image motion, picture, color;
+    uint32_t motion_size[2], picture_size[2], color_size[2], used;
+    bool pending, motion_fresh, picture_fresh, color_fresh;
 };
 
 static rl_scenein *failed(rl_scenein *s, const char *what, rlvk_result r)
@@ -181,14 +181,19 @@ static void first_use(rl_scenein *s, uint64_t cmd, rlvk_handle image)
     rl_ffx_clear(&s->vk, cmd, image, 0.0f, 0.0f);
 }
 
-bool rl_scenein_before(rl_scenein *s, uint64_t cmd, const rl_upscale_inputs *in, rl_upscale_inputs *stage)
+static bool convert(rl_scenein *s, uint64_t cmd, rlvk_handle src, rlvk_handle dst, rl_upscale_rect rect, uint32_t transfer);
+
+bool rl_scenein_before(rl_scenein *s, uint64_t cmd, const rl_upscale_inputs *in, rl_upscale_inputs *stage, bool expand)
 {
     *stage = *in;
     bool motion = in->camera_motion && in->depth.handle && !in->motion.handle;
-    if (!s || !cmd || (!motion && !rl_scenein_decodes(in)))
+    if (!s || !cmd || (!motion && !expand && !rl_scenein_decodes(in)))
         return s != NULL && cmd != 0;
     uint32_t rw = in->in.width, rh = in->in.height, ow = in->out_rect.width, oh = in->out_rect.height;
-    if (!rw || !rh || !ow || !oh || s->used + 2 > RECORDS)
+    if (!rw || !rh || !ow || !oh || s->used + motion + expand + rl_scenein_decodes(in) > RECORDS)
+        return false;
+    if (expand && !fit(s, &s->color, s->color_size, RLVK_FORMAT_R16G16B16A16_SFLOAT,
+                       in->color.width, in->color.height, &s->color_fresh, false))
         return false;
     if (motion && !fit(s, &s->motion, s->motion_size, RLVK_FORMAT_R16G16_SFLOAT, rw, rh, &s->motion_fresh, true))
         return false;
@@ -204,6 +209,20 @@ bool rl_scenein_before(rl_scenein *s, uint64_t cmd, const rl_upscale_inputs *in,
     if (s->picture_fresh && rl_scenein_decodes(in)) {
         first_use(s, cmd, s->picture.image);
         s->picture_fresh = false;
+    }
+    if (expand) {
+        if (s->color_fresh) {
+            first_use(s, cmd, s->color.image);
+            s->color_fresh = false;
+        }
+        /* The sampled view unpacks RGB9E5. Keep the transfer encoded until after upscaling. */
+        rl_upscale_rect rect = { 0, 0, in->color.width, in->color.height };
+        if (!convert(s, cmd, in->color.handle, s->color.view, rect, RL_UPSCALE_TRANSFER_LINEAR))
+            return false;
+        rl_ffx_barrier(&s->vk, cmd, cs, rw_access, cs, rw_access);
+        stage->color = (rl_upscale_image){ .handle = s->color.view, .image = s->color.image,
+                                           .width = s->color_size[0], .height = s->color_size[1],
+                                           .format = RLVK_FORMAT_R16G16B16A16_SFLOAT };
     }
     if (motion) {
         uint32_t off = s->used * CB_STRIDE;
@@ -256,15 +275,19 @@ bool rl_scenein_after(rl_scenein *s, uint64_t cmd, const rl_upscale_inputs *in)
         return true;
     if (!s || !cmd || s->used == RECORDS || !s->picture.image)
         return false;
+    return convert(s, cmd, s->picture.view, in->out.handle, in->out_rect, in->color_transfer);
+}
+
+static bool convert(rl_scenein *s, uint64_t cmd, rlvk_handle src, rlvk_handle dst, rl_upscale_rect rect, uint32_t transfer)
+{
     uint32_t off = s->used * CB_STRIDE;
-    rlvk_handle set = set_of(s, &s->decode_pipe, s->picture.view, in->out.handle, off, sizeof(cb_decode));
+    rlvk_handle set = set_of(s, &s->decode_pipe, src, dst, off, sizeof(cb_decode));
     if (!set)
         return false;
     s->used++;
     s->pending = true;
-    cb_decode c = { .origin = { (int32_t)in->out_rect.x, (int32_t)in->out_rect.y },
-                    .size = { (int32_t)in->out_rect.width, (int32_t)in->out_rect.height },
-                    .transfer = in->color_transfer };
+    cb_decode c = { .origin = { (int32_t)rect.x, (int32_t)rect.y },
+                    .size = { (int32_t)rect.width, (int32_t)rect.height }, .transfer = transfer };
     const uint32_t cs = RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, xfer = RLVK_PIPELINE_STAGE_TRANSFER_BIT;
     const uint32_t rw_access = RLVK_ACCESS_SHADER_READ_BIT | RLVK_ACCESS_SHADER_WRITE_BIT;
     s->vk.vkCmdUpdateBuffer(cmd, s->cb, off, sizeof c, &c);
@@ -272,7 +295,7 @@ bool rl_scenein_after(rl_scenein *s, uint64_t cmd, const rl_upscale_inputs *in)
                    rw_access | RLVK_ACCESS_UNIFORM_READ_BIT);
     s->vk.vkCmdBindPipeline(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, s->decode_pipe.pipe);
     s->vk.vkCmdBindDescriptorSets(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, s->decode_pipe.layout, 0, 1, &set, 0, NULL);
-    s->vk.vkCmdDispatch(cmd, (in->out_rect.width + 7) / 8, (in->out_rect.height + 7) / 8, 1);
+    s->vk.vkCmdDispatch(cmd, (rect.width + 7) / 8, (rect.height + 7) / 8, 1);
     return true;
 }
 
@@ -292,6 +315,7 @@ void rl_scenein_free(rl_scenein *s)
     if (s->vk.vkDestroyImageView) {
         rl_ffx_image_free(&s->vk, &s->motion);
         rl_ffx_image_free(&s->vk, &s->picture);
+        rl_ffx_image_free(&s->vk, &s->color);
         rl_ffx_pipeline_free(&s->vk, &s->motion_pipe);
         rl_ffx_pipeline_free(&s->vk, &s->decode_pipe);
         if (s->cb)

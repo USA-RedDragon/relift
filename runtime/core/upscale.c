@@ -630,7 +630,10 @@ bool rl_upscaler_record(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs *i
         !rect_inside(&in->out_rect, &in->out) || u->used == SETS)
         return false;
     bool motion = in->camera_motion && in->depth.handle && !in->motion.handle && rl_upscale_temporal(u->choice);
-    if (!motion && !rl_scenein_decodes(in)) {
+    /* External providers share a sampled RGBA16F input for RGB9E5, which has no FFX surface format. */
+    bool expand = in->color.format == 123 && (u->choice == RL_UPSCALE_DLSS || u->choice == RL_UPSCALE_FSR4 ||
+                                              u->choice == RL_UPSCALE_XESS);
+    if (!motion && !expand && !rl_scenein_decodes(in)) {
         if (!record_choice(u, cmd, in))
             return false;
         if (u->kind == RL_UPSCALE_IMAGES && rl_upscale_temporal(u->choice))
@@ -644,7 +647,7 @@ bool rl_upscaler_record(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs *i
     rl_upscale_inputs staged;
     rl_upscale_inputs ask = *in;
     ask.camera_motion = motion;
-    if (!rl_scenein_before(u->scene, cmd, &ask, &staged))
+    if (!rl_scenein_before(u->scene, cmd, &ask, &staged, expand))
         return false;
     if (!record_choice(u, cmd, &staged) || !rl_scenein_after(u->scene, cmd, in))
         return false;
