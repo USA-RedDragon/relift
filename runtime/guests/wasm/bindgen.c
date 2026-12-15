@@ -266,6 +266,18 @@ rlw_val rlw_log(rlw_realm *r, rlw_val value)
     return RLW_UNDEFINED;
 }
 
+rlw_val rlw_property(rlw_realm *r, const uint64_t *a, int set)
+{
+    size_t n;
+    const char *key = rlw_str(r,a[1],&n);
+    if (!key || strlen(key) != n || rlw_kind(r,a[0]) != RLW_K_OBJECT)
+        return RLW_FALSE;
+    if (!set)
+        return rlw_bool(rlw_has(r,a[0],key));
+    rlw_set(r,a[0],key,rlw_retain(r,a[2]));
+    return RLW_TRUE;
+}
+
 rlw_val rlw_reflect(rlw_realm *r, rlw_val self, rlw_val key)
 {
     size_t n;

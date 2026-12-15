@@ -563,3 +563,51 @@ int main(void) {
         "wasm-error",
     );
 }
+#[test]
+fn random_and_reflection_prepare_worker_options() {
+    run(
+        r#"(module
+      (import "./t.js" "random" (func (result f64)))
+      (import "./t.js" "set" (func (param externref externref externref) (result i32)))
+      (import "./t.js" "has" (func (param externref externref) (result i32))))"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        random: function() {
+            const ret = Math.random();
+            return ret;
+        },
+        set: function() { return handleError(function (arg0, arg1, arg2) {
+            const ret = Reflect.set(arg0, arg1, arg2);
+            return ret;
+        }, arguments); },
+        has: function() { return handleError(function (arg0, arg1) {
+            const ret = Reflect.has(arg0, arg1);
+            return ret;
+        }, arguments); },
+    };
+}"#,
+        r#"
+#include <assert.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm = r};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    uint64_t a[]={rlw_object(r),rlw_string(r,"name",4),RLW_UNDEFINED}, v;
+    double first, second;
+    assert(!rl_wasm_call(c,mem,0,NULL,&v)); memcpy(&first,&v,8);
+    assert(!rl_wasm_call(c,mem,0,NULL,&v)); memcpy(&second,&v,8);
+    assert(first>=0 && first<1 && second>=0 && second<1 && first!=second);
+    assert(!rl_wasm_call(c,mem,2,a,&v) && !v);
+    assert(!rl_wasm_call(c,mem,1,a,&v) && v==1);
+    assert(!rl_wasm_call(c,mem,2,a,&v) && v==1);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-worker-options",
+    );
+}

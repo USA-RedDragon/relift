@@ -8,6 +8,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 typedef struct prop {
     char *key;
@@ -62,6 +63,7 @@ typedef struct task {
 } task;
 
 struct rlw_realm {
+    uint64_t random;
     slot *s;
     uint32_t n, cap, free_head, live;
     task *q;
@@ -76,6 +78,7 @@ rlw_realm *rlw_realm_new(void)
     rlw_realm *r = calloc(1, sizeof *r);
     if (!r)
         return NULL;
+    r->random = (uint64_t)time(NULL) ^ (uintptr_t)r;
     r->cap = 64;
     r->s = calloc(r->cap, sizeof *r->s);
     if (!r->s) {
@@ -313,6 +316,25 @@ rlw_val rlw_get(rlw_realm *r, rlw_val o, const char *key)
         if (strcmp(s->u.obj.p[i].key, key) == 0)
             return rlw_retain(r, s->u.obj.p[i].v);
     return RLW_UNDEFINED;
+}
+
+rlw_val rlw_random(rlw_realm *r)
+{
+    uint64_t z = (r->random += UINT64_C(0x9e3779b97f4a7c15));
+    z = (z ^ (z >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
+    z = (z ^ (z >> 27)) * UINT64_C(0x94d049bb133111eb);
+    return rlw_number(r,(double)((z ^ (z >> 31)) >> 11) * 0x1p-53);
+}
+
+int rlw_has(rlw_realm *r, rlw_val obj, const char *key)
+{
+    if (rlw_kind(r,obj) != RLW_K_OBJECT)
+        return 0;
+    const slot *s = &r->s[obj];
+    for (uint32_t i = 0; i < s->u.obj.n; i++)
+        if (!strcmp(s->u.obj.p[i].key,key))
+            return 1;
+    return 0;
 }
 
 rlw_val rlw_array(rlw_realm *r) { return alloc(r, RLW_K_ARRAY); }
