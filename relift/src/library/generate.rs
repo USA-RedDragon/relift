@@ -97,12 +97,36 @@ fn vulkan(plan: &relift_guest::ModulePlan) -> impl Iterator<Item = &String> {
     plan.provided.iter().filter(|k| k.starts_with("vulkan!"))
 }
 
+fn elf_names(c: &mut String, elf: &relift_objfile::Object, file: &str) -> std::fmt::Result {
+    use relift_objfile::SymbolKind;
+    writeln!(c, "#define ELF_BASE {}", elf.bias)?;
+    c.push_str("static const struct { uint64_t addr, size, offset; } elf_symbols[] = {\n");
+    let mut names = format!("./{file}\0");
+    for s in elf.exports().filter(|s| {
+        matches!(
+            s.kind,
+            SymbolKind::Function | SymbolKind::Object | SymbolKind::Other
+        ) && !s.name.is_empty()
+            && s.value >= elf.bias
+    }) {
+        writeln!(c, "{{{}ULL, {}ULL, {}}},", s.value, s.size, names.len())?;
+        names.push_str(&s.name);
+        names.push('\0');
+    }
+    c.push_str("{0}};\nstatic const uint8_t elf_names[] = {");
+    for byte in names.bytes() {
+        write!(c, "{byte},")?;
+    }
+    c.push_str("};\n");
+    Ok(())
+}
+
 pub(super) fn render(
     api: &Api,
     plan: &relift_guest::ModulePlan,
     hash: &str,
     image: &[u8; 32],
-    (win, cpu, bias): (bool, &str, u64),
+    (win, cpu, input): (bool, &str, &super::Input),
     file: &str,
     redirects: &std::collections::BTreeMap<u64, usize>,
 ) -> Result<(String, String), BoxError> {
@@ -271,13 +295,8 @@ static const uint8_t image_id[] = {{"#
             c,
             "#define GUEST_ALLOC {n}_guest_alloc\n#define GUEST_PTR {n}_guest_ptr\n#define GUEST_FREE {n}_guest_free"
         )?;
-        if !win {
-            writeln!(c, "#define ELF_BASE {bias}")?;
-            c.push_str("static const char module_file[] = { ");
-            for byte in file.bytes() {
-                write!(c, "{byte},")?;
-            }
-            c.push_str("0 };\n");
+        if let super::Input::Elf(elf) = input {
+            elf_names(&mut c, &elf.object, file)?;
             c.push_str("#include \"guests/linux/embed/services.h\"\n");
         }
         c.push_str("static const embed_import imports[] = {\n");
@@ -389,11 +408,17 @@ static const uint8_t image_id[] = {{"#
     if x64 && !win {
         writeln!(
             h,
-            "/* Call a lifted integer callback or method by guest PC. */\nint {n}_guest_call({n}_instance *instance, uint64_t pc, const uint64_t *args, size_t count, uint64_t *out);"
+            "/* During dispatch only: resolve args[0] in this image into guest Dl_info at args[1].\n * Unmapped addresses (including synthetic callers) return OK with result 0. */\nint {n}_frame_dladdr({n}_frame *frame, uint64_t *result);\n/* Call a lifted integer callback or method by guest PC. */\nint {n}_guest_call({n}_instance *instance, uint64_t pc, const uint64_t *args, size_t count, uint64_t *out);"
         )?;
         writeln!(
             c,
-            r#"PUBLIC int {n}_guest_call({n}_instance *instance, uint64_t pc, const uint64_t *args, size_t count, uint64_t *out) {{
+            r#"PUBLIC int {n}_frame_dladdr({n}_frame *frame, uint64_t *result) {{
+    if (!frame || !result) return ARGUMENT;
+    rl_ctx *c = ((embed_frame *)frame)->ctx;
+    *result = sysv_image_addr(c, c->thread->image->mem, frame->args[0], frame->args[1]);
+    return c->pend.kind == RL_PEND_NONE ? SUCCESS : (int)c->pend.code;
+}}
+PUBLIC int {n}_guest_call({n}_instance *instance, uint64_t pc, const uint64_t *args, size_t count, uint64_t *out) {{
     if (pc < ELF_BASE || count > 12 || (!args && count)) return ARGUMENT;
     uint64_t words[12] = {{0}};
     if (count) memcpy(words, args, count * sizeof *args);

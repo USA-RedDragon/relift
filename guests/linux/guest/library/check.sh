@@ -49,6 +49,7 @@ if [ "$(uname -m)" = x86_64 ]; then
     sh "$src/sysv.sh" ../sysv
     sh "$src/version.sh" ../version
     sh "$src/streams.sh" ../streams
+    sh "$src/lookup.sh" ../lookup
     sh "$src/widefmt.sh" ../widefmt
     sh "$src/bytes.sh" ../bytes
     sh "$src/once.sh" ../once

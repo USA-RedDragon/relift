@@ -6,6 +6,39 @@
 #include "locale.h"
 #include <stdio.h>
 
+static int sysv_image_addr(rl_ctx *c, uint8_t *mem, uint64_t addr, uint64_t out)
+{
+    embed_image *im = c->thread->image;
+    for (size_t i = 0; i < im->count; ++i) {
+        if (addr < ELF_BASE || addr < im->regions[i].lo || addr >= im->regions[i].hi)
+            continue;
+        if (!embed_access(c, out, 32, 1, 1))
+            return 0;
+        if (!im->module_name) {
+            im->module_name = heap_alloc(im, sizeof elf_names);
+            if (!im->module_name) {
+                embed_fault(c, RESOURCE);
+                return 0;
+            }
+            memcpy(mem + im->module_name, elf_names, sizeof elf_names);
+        }
+        rl_st64(mem, out, im->module_name);
+        rl_st64(mem, out + 8, ELF_BASE);
+        uint64_t name = 0, start = 0;
+        for (size_t j = 0; elf_symbols[j].offset; ++j) {
+            uint64_t pc = elf_symbols[j].addr, size = elf_symbols[j].size;
+            if (pc > start && pc <= addr && (size ? addr - pc < size : addr == pc)) {
+                name = im->module_name + elf_symbols[j].offset;
+                start = pc;
+            }
+        }
+        rl_st64(mem, out + 16, name);
+        rl_st64(mem, out + 24, start);
+        return 1;
+    }
+    return 0;
+}
+
 /* External callers enter through a synthetic return address. Name that
  * caller in the same virtual directory without exposing host addresses. */
 static void sysv_dladdr(rl_ctx *c, uint8_t *mem)
@@ -30,27 +63,7 @@ static void sysv_dladdr(rl_ctx *c, uint8_t *mem)
         c->r[0] = 1;
         return;
     }
-    for (size_t i = 0; i < im->count; ++i) {
-        if (addr < ELF_BASE || addr < im->regions[i].lo || addr >= im->regions[i].hi)
-            continue;
-        if (!embed_access(c, out, 32, 1, 1))
-            return;
-        if (!im->module_name) {
-            im->module_name = heap_alloc(im, sizeof module_file + 2);
-            if (!im->module_name) {
-                embed_fault(c, RESOURCE);
-                return;
-            }
-            memcpy(mem + im->module_name, "./", 2);
-            memcpy(mem + im->module_name + 2, module_file, sizeof module_file);
-        }
-        rl_st64(mem, out, im->module_name);
-        rl_st64(mem, out + 8, ELF_BASE);
-        rl_st64(mem, out + 16, 0);
-        rl_st64(mem, out + 24, 0);
-        c->r[0] = 1;
-        return;
-    }
+    c->r[0] = sysv_image_addr(c, mem, addr, out);
 }
 
 /* ELF64 dl_phdr_info through dlpi_tls_data. The callback sees the original
