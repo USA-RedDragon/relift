@@ -31,6 +31,14 @@ impl Family {
             Self::Xbox
         }
     }
+    fn parse(name: &str) -> Option<Self> {
+        Some(match name.to_lowercase().as_str() {
+            "xbox" => Self::Xbox,
+            "playstation" | "ps" => Self::Playstation,
+            "nintendo" | "switch" => Self::Nintendo,
+            _ => return None,
+        })
+    }
     fn key(self, b: Button) -> Option<Key> {
         Some(match b {
             Button::DPadUp => Key::ArrowUp,
@@ -120,6 +128,7 @@ pub struct Gamepads {
     source: gilrs::Gilrs,
     since: Instant,
     pads: std::collections::HashMap<gilrs::GamepadId, Buttons>,
+    preset: Option<Family>,
 }
 
 impl Gamepads {
@@ -131,11 +140,22 @@ impl Gamepads {
             source,
             since: Instant::now(),
             pads: Default::default(),
+            preset: None,
         })
+    }
+    /// Start in controller mode with this family's prompts, as if its first button was pressed.
+    /// For `--pad` captures and handhelds that report no event until the first press.
+    /// Returns `None` for an unknown family name.
+    pub fn with_family(mut self, name: &str) -> Option<Self> {
+        self.preset = Some(Family::parse(name)?);
+        Some(self)
     }
     /// One action per frame so a fast direction + accept lands on the new control.
     pub fn poll(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         let now = self.since.elapsed();
+        if let Some(family) = self.preset.take() {
+            super::navigation::gamepad(ctx, family);
+        }
         if !raw.focused {
             self.pads.clear();
             while self.source.next_event().is_some() {}
@@ -184,6 +204,13 @@ fn inject(ctx: &egui::Context, raw: &mut egui::RawInput, family: Family, key: Ke
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn family_names_for_the_pad_flag() {
+        assert_eq!(Family::parse("PlayStation"), Some(Family::Playstation));
+        assert_eq!(Family::parse("switch"), Some(Family::Nintendo));
+        assert_eq!(Family::parse("xbox"), Some(Family::Xbox));
+        assert_eq!(Family::parse("atari"), None);
+    }
     #[test]
     fn prompts_follow_the_last_pad_and_focused_action() {
         struct Library;

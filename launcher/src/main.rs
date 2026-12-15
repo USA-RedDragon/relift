@@ -330,6 +330,7 @@ fn main() {
         false,
     );
     let mut size = winit::dpi::LogicalSize::new(960, 640);
+    let mut pad = None::<String>;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--size" => {
@@ -355,6 +356,7 @@ fn main() {
                 components_index = Some(args.next().expect("--components-index <path>"));
             }
             "--dump" => dump = true,
+            "--pad" => pad = args.next(),
             _ => {}
         }
     }
@@ -398,7 +400,12 @@ fn main() {
     launcher.components = relift_launcher::Manager::desktop(root, index.as_deref(), preview);
     launcher.restore_preferences();
     let mut app = App {
-        pads: relift_launcher::Gamepads::open(),
+        pads: relift_launcher::Gamepads::open().map(|p| match &pad {
+            Some(name) => p
+                .with_family(name)
+                .expect("--pad xbox, playstation or nintendo"),
+            None => p,
+        }),
         close: Close::Open,
         gfx: None,
         ctx: egui::Context::default(),
