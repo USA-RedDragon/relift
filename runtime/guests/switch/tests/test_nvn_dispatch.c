@@ -805,8 +805,12 @@ static void xfb_counts_in_order(bool mirror)
     }
     CHECK_EQ(rl_ld32(m, at + 0x600), 0xeeeeeeeeu);
     CHECK_EQ(rl_ld32(m, at + 0x800), 24u);
+    uint32_t stride;
+    CHECK(nvn_xfb_stride_known(k, &stride));
+    CHECK_EQ(stride, 24);
     c->x[0] = pool;
     nvnh_nvnMemoryPoolFinalize(c, t_mem());
+    CHECK(!nvn_xfb_stride_known(k, &stride));
 }
 
 TEST(nvn_xfb_counts_move_on_the_device_in_command_order) { xfb_counts_in_order(false); }

@@ -125,6 +125,15 @@ bool nvn_xfb_stride_known(uint64_t control, uint32_t *stride)
     return ok;
 }
 
+void nvn_xfb_stride_release(uint64_t gpu, uint64_t size)
+{
+    pthread_mutex_lock(&strides_mu);
+    for (uint32_t i = 0; i < STRIDES; i++)
+        if (strides[i].control >= gpu && strides[i].control - gpu < size)
+            strides[i].stride = 0;
+    pthread_mutex_unlock(&strides_mu);
+}
+
 void nvn_xfb_stride_forget_all(void)
 {
     pthread_mutex_lock(&strides_mu);

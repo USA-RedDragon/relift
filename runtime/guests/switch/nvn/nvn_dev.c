@@ -2747,8 +2747,10 @@ static void pool_finalize(void *arg)
     pthread_mutex_lock(&g_migrate);
     nvn_pool *p = (nvn_pool *)nvn_obj_get(addr, NVN_POOL);
     pool_log("final", addr, p);
-    if (p)
+    if (p) {
+        nvn_xfb_stride_release(pool_gpu(p), p->size);
         rl_prompts_unloaded(p->memory);
+    }
     if (p && !p->im.gpu && !(p->flags & NVN_POOL_VIRTUAL))
         pools_remove(p->memory, p->size, NULL);
     pu_gone(p);
