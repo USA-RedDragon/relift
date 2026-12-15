@@ -51,8 +51,10 @@ int main(void)
     assert(!svcprobe_call_locks(a, 0, &r) && r == 800);
     assert(!svcprobe_call_module(a, 9, &r) && r == 10);
     assert(!svcprobe_call_math(a, 9, &r) && r == 100);
+    assert(!svcprobe_call_strops(a, 0, &r) && r == 100);
+    assert(svcprobe_call_strops(a, 0x7fff0000, &r) == SVCPROBE_MEMORY);
     assert(svcprobe_call_fail(a, &r) == SVCPROBE_GUEST);
     assert(!svcprobe_call_finish(a, &r) && r == 21);
     assert(!svcprobe_close(a));
-    puts("services: CRT heap, strings, init/exit tables, locks across 4 threads, last error/errno per thread, module lookup, math, UTF-8 conversion OK");
+    puts("services: CRT heap, strings, init/exit tables, locks across 4 threads, last error/errno per thread, module lookup, math, UTF-8, CPUID and rep string ops OK");
 }

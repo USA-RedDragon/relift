@@ -294,6 +294,8 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
     let rt = crate::build::runtime_dir(settings).canonicalize()?;
     if win {
         sources.push(rt.join("cpus/x64/fp.c"));
+        sources.push(rt.join("cpus/x64/cpuid.c"));
+        sources.push(rt.join("cpus/x64/strings.c"));
     }
     let vulkan = api.vulkan || plan.provided.iter().any(|k| k.starts_with("vulkan!"));
     let mut flags = vec![
@@ -308,6 +310,9 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
         format!("-I{}", rt.display()),
         r#"-DRL_EMBED_HEADER="core/embed/checked.h""#.into(),
     ];
+    if win {
+        flags.push(format!("-iquote{}", rt.join("core").display()));
+    }
     if vulkan {
         flags.push(format!("-I{}", rt.join("gpuapi/vk/gen/win64").display()));
         flags.push(format!("-I{}", rt.join("guests/windows/embed").display()));
