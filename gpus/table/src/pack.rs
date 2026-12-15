@@ -5,7 +5,7 @@
 //! beside (see [`Programs::dir`] and [`SECTIONS`]). A package carries them
 //! as one pack file ([`PACK`]), all little-endian:
 //!
-//! * the magic `RLSPP003` (8 bytes), the program count and the section
+//! * the magic `RLSPP004` (8 bytes), the program count and the section
 //!   count (u32 each);
 //! * per section: the length of its name, the name (UTF-8), the length of
 //!   its bytes (u32 each but the name) and its bytes; a reader keeps the
@@ -14,13 +14,14 @@
 //! * per program, sorted by key: the key (32 bytes, the SHA-256 of the
 //!   program's bytes), the offset of its zstd frame from the start of the
 //!   file (u64), the frame's length and the program's length in bytes (u32
-//!   each);
-//! * the frames, each at a 4-byte boundary.
+//!   each), then a u32: zero for no GLSLC control, else its byte length plus one;
+//! * the frames, each at a 4-byte boundary, immediately followed by its
+//!   optional raw `.ctl` bytes (NVN1 transform feedback).
 //!
 //! Older packs still read: `RLSPP001` (a 16-byte head: magic, program count,
 //! pipelines length; the entries, then the pipelines JSON) and `RLSPP002`
 //! (a 20-byte head that adds the kernels length; the kernels JSON follows
-//! the pipelines JSON).
+//! the pipelines JSON), and `RLSPP003` (named sections, no control length).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -75,18 +76,25 @@ impl Arch {
     }
 }
 
-const MAGIC: &[u8; 8] = b"RLSPP003";
+const MAGIC: &[u8; 8] = b"RLSPP004";
+const MAGIC_3: &[u8; 8] = b"RLSPP003";
 const MAGIC_2: &[u8; 8] = b"RLSPP002";
 const MAGIC_1: &[u8; 8] = b"RLSPP001";
-const ENTRY: usize = 48;
+const OLD_ENTRY: usize = 48;
+const ENTRY: usize = OLD_ENTRY + 4;
+
+struct Frame {
+    compressed: std::ops::Range<usize>,
+    len: usize,
+    control: Option<std::ops::Range<usize>>,
+}
 
 /// Where the programs are.
 enum Store {
     /// `programs/<key>.bin` files in a folder.
     Dir(PathBuf),
-    /// A pack's bytes and, by key order, each frame's offset, frame length
-    /// and program length.
-    Pack(Vec<u8>, Vec<(usize, usize, usize)>),
+    /// A pack's bytes and validated frame ranges in key order.
+    Pack(Vec<u8>, Vec<Frame>),
 }
 
 /// The programs a table is translated from, and their pipelines.
@@ -157,7 +165,12 @@ impl Programs {
             sections.insert(name.to_owned(), b.to_vec());
             Ok(())
         };
-        let entries = if magic == MAGIC {
+        let stride = if magic == MAGIC { ENTRY } else { OLD_ENTRY };
+        let size = stride
+            .checked_mul(n)
+            .filter(|&size| size <= bytes.len())
+            .ok_or_else(short)?;
+        let entries = if magic == MAGIC || magic == MAGIC_3 {
             let count = u32_at(&bytes, 12).ok_or_else(short)?;
             let mut p = 16;
             for _ in 0..count {
@@ -178,30 +191,45 @@ impl Programs {
             } else {
                 0
             };
-            let at = head + ENTRY * n;
+            let at = head + size;
             take("meshes", at, meshes)?;
             if magic == MAGIC_2 {
                 take("kernels", at + meshes, kernels)?;
             }
             head
         } else {
-            return Err("not a program pack (no RLSPP003, RLSPP002 or RLSPP001 magic)".into());
+            return Err("not a program pack (expected RLSPP001 through RLSPP004)".into());
         };
         let mut keys = Vec::with_capacity(n);
         let mut at = Vec::with_capacity(n);
         for i in 0..n {
-            let e = entries + ENTRY * i;
-            let entry = bytes.get(e..e + ENTRY).ok_or_else(short)?;
+            let e = entries + stride * i;
+            let entry = bytes.get(e..e + stride).ok_or_else(short)?;
             let key: [u8; 32] = entry[..32].try_into().expect("32 bytes");
             let off = u64::from_le_bytes(entry[32..40].try_into().expect("8 bytes"));
             let off = usize::try_from(off).map_err(|_| short())?;
             let frame = u32_at(entry, 40).ok_or_else(short)?;
             let len = u32_at(entry, 44).ok_or_else(short)?;
-            if off.checked_add(frame).is_none_or(|end| end > bytes.len()) {
-                return Err(short());
-            }
+            let end = off
+                .checked_add(frame)
+                .filter(|&end| end <= bytes.len())
+                .ok_or_else(short)?;
+            let control =
+                if let Some(size) = u32_at(entry, OLD_ENTRY).and_then(|n| n.checked_sub(1)) {
+                    let limit = end
+                        .checked_add(size)
+                        .filter(|&limit| limit <= bytes.len())
+                        .ok_or_else(short)?;
+                    Some(end..limit)
+                } else {
+                    None
+                };
             keys.push(key);
-            at.push((off, frame, len));
+            at.push(Frame {
+                compressed: off..end,
+                len,
+                control,
+            });
         }
         if keys.windows(2).any(|w| w[0] >= w[1]) {
             return Err("the program pack's keys are not sorted".into());
@@ -270,12 +298,25 @@ impl Programs {
 
     /// The GLSLC control section the runtime recorded beside program `key`
     /// (`programs/<key>.ctl`, NVN1 programs; `RELIFT_NVN_RECORD`), none
-    /// when there is none or the programs are a pack.
+    /// when there is none (including packs before version 4).
     #[must_use]
     pub fn control(&self, key: &[u8; 32]) -> Option<Vec<u8>> {
+        self.read_control(key).ok().flatten()
+    }
+
+    fn read_control(&self, key: &[u8; 32]) -> std::io::Result<Option<Vec<u8>>> {
         match &self.store {
-            Store::Dir(dir) => std::fs::read(dir.join(format!("{}.ctl", hex(key)))).ok(),
-            Store::Pack(..) => None,
+            Store::Dir(dir) => match std::fs::read(dir.join(format!("{}.ctl", hex(key)))) {
+                Ok(bytes) => Ok(Some(bytes)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(e) => Err(e),
+            },
+            Store::Pack(bytes, frames) => Ok(self
+                .keys
+                .binary_search(key)
+                .ok()
+                .and_then(|i| frames[i].control.clone())
+                .map(|range| bytes[range].to_vec())),
         }
     }
 
@@ -296,8 +337,8 @@ impl Programs {
                 let Ok(i) = self.keys.binary_search(key) else {
                     return Ok(None);
                 };
-                let (off, frame, len) = at[i];
-                zstd::bulk::decompress(&bytes[off..off + frame], len)?
+                let frame = &at[i];
+                zstd::bulk::decompress(&bytes[frame.compressed.clone()], frame.len)?
             }
         };
         Ok((sha256(&code) == *key).then_some(code))
@@ -307,13 +348,13 @@ impl Programs {
     ///
     /// # Errors
     ///
-    /// A program cannot be read or compressed.
+    /// A program or its control cannot be read or the program cannot be compressed.
     pub fn to_pack(&self, level: i32) -> Result<Vec<u8>, BoxError> {
         let mut frames = Vec::with_capacity(self.keys.len());
         for k in &self.keys {
             if let Some(code) = self.code(k)? {
                 let f = zstd::bulk::compress(&code, level)?;
-                frames.push((*k, f, code.len()));
+                frames.push((*k, f, code.len(), self.read_control(k)?));
             }
         }
         let mut out = Vec::new();
@@ -327,16 +368,21 @@ impl Programs {
             out.extend(b);
         }
         let mut at = (out.len() + ENTRY * frames.len()).next_multiple_of(4) as u64;
-        for (k, f, len) in &frames {
+        for (k, f, len, control) in &frames {
             out.extend(k);
             out.extend(at.to_le_bytes());
             out.extend((f.len() as u32).to_le_bytes());
             out.extend((*len as u32).to_le_bytes());
-            at += (f.len() as u64).next_multiple_of(4);
+            let size = control.as_ref().map_or(0, Vec::len);
+            out.extend(u32::try_from(size + usize::from(control.is_some()))?.to_le_bytes());
+            at += (f.len() as u64 + size as u64).next_multiple_of(4);
         }
-        for (_, f, _) in &frames {
+        for (_, f, _, control) in &frames {
             out.resize(out.len().next_multiple_of(4), 0);
             out.extend(f);
+            if let Some(bytes) = control {
+                out.extend(bytes);
+            }
         }
         Ok(out)
     }
@@ -345,6 +391,62 @@ impl Programs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn control_records_are_optional_and_bounded() {
+        let d = crate::tests::scratch("controls");
+        let root = d.join("programs");
+        std::fs::create_dir_all(&root).unwrap();
+        for code in [b"a", b"b", b"c"] {
+            relift_cache::write_if_changed(&root.join(format!("{}.bin", hex(&sha256(code)))), code)
+                .unwrap();
+        }
+        let dir = Programs::dir(&d).unwrap();
+        let path = |i: usize| root.join(format!("{}.ctl", hex(&dir.keys()[i])));
+        relift_cache::write_if_changed(&path(0), b"abc").unwrap();
+        relift_cache::write_if_changed(&path(2), b"").unwrap();
+        let mut bytes = dir.to_pack(3).unwrap();
+        assert_eq!(&bytes[..8], b"RLSPP004");
+        let pack = Programs::pack(bytes.clone()).unwrap();
+        assert_eq!(pack.to_pack(3).unwrap(), bytes);
+        for k in dir.keys() {
+            assert_eq!(pack.control(k), dir.control(k));
+            assert_eq!(pack.code(k).unwrap(), dir.code(k).unwrap());
+        }
+        assert_eq!(pack.control(&[0; 32]), None);
+        bytes[64..68].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(Programs::pack(bytes).is_err());
+        std::fs::create_dir(path(1)).unwrap();
+        assert!(
+            dir.to_pack(3).is_err(),
+            "unreadable controls must not disappear"
+        );
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn legacy_entries_have_no_control() {
+        let code = b"old";
+        let key = sha256(code);
+        let frame = zstd::bulk::compress(code, 3).unwrap();
+        for magic in [MAGIC_1, MAGIC_2, MAGIC_3] {
+            let mut bytes = magic.to_vec();
+            bytes.extend(1u32.to_le_bytes());
+            bytes.extend(0u32.to_le_bytes());
+            if magic == MAGIC_2 {
+                bytes.extend(0u32.to_le_bytes());
+            }
+            let offset = bytes.len() + 48;
+            bytes.extend(key);
+            bytes.extend((offset as u64).to_le_bytes());
+            bytes.extend((frame.len() as u32).to_le_bytes());
+            bytes.extend((code.len() as u32).to_le_bytes());
+            bytes.extend(&frame);
+            let pack = Programs::pack(bytes).unwrap();
+            assert_eq!(pack.control(&key), None);
+            assert_eq!(pack.code(&key).unwrap().as_deref(), Some(code.as_slice()));
+        }
+    }
 
     #[test]
     fn a_pack_holds_what_the_folder_holds() {

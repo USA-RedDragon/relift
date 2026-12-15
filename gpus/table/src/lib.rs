@@ -1814,6 +1814,51 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_maxwell_pack_keeps_the_control_that_enables_transform_feedback() {
+        let d = scratch("maxwell-xfb");
+        let src = d.join("src");
+        std::fs::create_dir_all(src.join("programs")).unwrap();
+        relift_cache::write_if_changed(&src.join(ARCH_FILE), Arch::Sm53.name().as_bytes()).unwrap();
+        let mut code = maxwell_exit();
+        code[..4].copy_from_slice(&(2u32 | 3 << 5 | 1 << 10).to_le_bytes());
+        let key = sha256(&code);
+        let file = src.join("programs").join(hex(&key));
+        relift_cache::write_if_changed(&file.with_extension("bin"), &code).unwrap();
+        // One buffer captures generic 0 xyz with a 12-byte stride.
+        let mut ctl = vec![0u8; 0x800];
+        ctl[..4].copy_from_slice(&0x9876_1234u32.to_le_bytes());
+        ctl[0xdc] = 0x20;
+        ctl[0x4dc] = 3;
+        ctl[0x6dc] = 12;
+        ctl[0x6e8] = 1;
+        ctl[0x6ec] = 1;
+        relift_cache::write_if_changed(&file.with_extension("ctl"), &ctl).unwrap();
+        let dir = Programs::dir(&src).unwrap();
+        let pack = Programs::pack(dir.to_pack(3).unwrap()).unwrap();
+        let device = caps(
+            "",
+            r#""transformFeedback": true"#,
+            r#""VK_EXT_transform_feedback": 1"#,
+        );
+        assert!(
+            Translator::new(&dir, &device)
+                .unwrap()
+                .xfb
+                .contains_key(&key)
+        );
+        for (name, set) in [("dir", &dir), ("pack", &pack)] {
+            let b = translate(set, Some(&device), &d.join(name), 1, &|_, _| true).unwrap();
+            assert_eq!(b.translated, 1, "{name}: {:?}", b.refused);
+        }
+        for f in [TABLE, INTERFACES, STAMP_FILE, DEVICE_FILE, FAILED] {
+            let read = |name: &str| std::fs::read(d.join(name).join(f)).unwrap();
+            assert!(read("dir") == read("pack"), "different {f}");
+        }
+        assert_eq!(pack.control(&key), Some(ctl));
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
     fn a_maxwell_folder_translates_through_the_lowering_and_its_pack_keeps_the_arch() {
         let d = scratch("maxwell");
         let src = d.join("src");
