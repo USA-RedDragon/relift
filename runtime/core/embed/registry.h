@@ -2,6 +2,9 @@
  * cannot consult freed storage. Thread IDs, unlike pthread_t, don't recycle
  * after a missed detach. No TLS destructor can outlive this product. */
 enum { MAX_DEPTH = 16, MAX_THREADS = 16 };
+/* Each template has a trailing sentinel. Leave room for host services'
+ * per-thread words and keep the same alignment as the image end. */
+#define TLS_STRIDE ((sizeof tls_template - 1 + 16 + SPACE - 1) & ~(uint64_t)(SPACE - 1))
 typedef struct embed_owner {
     embed_image image;
     embed_callback callbacks[GATES + 1];
@@ -53,7 +56,7 @@ static int attach(embed_owner *a)
     a->slot = slot;
     a->attached[slot] = self;
     a->fresh[slot] = 1;
-    uint64_t tp = a->image.end + SPACE * slot;
+    uint64_t tp = a->image.end + TLS_STRIDE * slot;
     memcpy(a->image.mem + tp, tls_template, sizeof tls_template - 1);
     for (const uint32_t *o = tp_relative; *o != UINT32_MAX; ++o)
         rl_st64(a->image.mem, tp + *o, rl_ld64(a->image.mem, tp + *o) + tp);
