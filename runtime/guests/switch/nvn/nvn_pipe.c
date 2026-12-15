@@ -2024,6 +2024,9 @@ static struct {
     uint64_t last_ns;
     /** @brief A cache group_close took out and is writing; a make in that time takes it back. */
     VkPipelineCache closing;
+    /** @brief Small serialized caches survive a close, unlike the much larger driver objects. */
+    void *blob;
+    size_t bytes;
     /** @brief Keeps two writers of the group's file apart; makes never take it. */
     pthread_mutex_t wlock;
 } g_group[PROG_GROUPS];
@@ -2082,6 +2085,33 @@ static void *group_read(uint32_t i, size_t *len)
     return NULL;
 }
 
+/** @brief Keep at most 16 MiB across the 256 groups. Caller holds the group lock. */
+static void group_remember(uint32_t i, const void *data, size_t len)
+{
+    free(g_group[i].blob);
+    g_group[i].blob = NULL;
+    g_group[i].bytes = 0;
+    if (len && len <= 65536 && (g_group[i].blob = malloc(len))) {
+        memcpy(g_group[i].blob, data, len);
+        g_group[i].bytes = len;
+    }
+}
+
+typedef struct group_load {
+    uint32_t index;
+    size_t len;
+    void *data;
+} group_load;
+
+/** @brief Late, cold opens use a worker. The caller holds the group lock until the worker joins. */
+static void *group_loader(void *arg)
+{
+    group_load *load = arg;
+    rl_thread_name("relift-pipe-io");
+    load->data = group_read(load->index, &load->len);
+    return NULL;
+}
+
 static void (*g_group_hook)(int event, uint32_t group, VkPipelineCache c);
 
 void nvn_pipe_group_hook_for_test(void (*hook)(int event, uint32_t group, VkPipelineCache c)) { g_group_hook = hook; }
@@ -2110,9 +2140,12 @@ static void group_write_locked(uint32_t i, VkPipelineCache c)
             buf[8 + PROG_IDENTITY + 64 + k] = (uint8_t)((uint64_t)n >> (8 * k));
         FILE *f = rl_file_save_begin(path, tmp, sizeof tmp);
         bool ok = f && fwrite(buf, 1, PROG_HEAD + n, f) == PROG_HEAD + n;
-        if (rl_file_save_end(f, tmp, path, ok))
+        if (rl_file_save_end(f, tmp, path, ok)) {
+            pthread_mutex_lock(&g_group[i].lock);
             g_group[i].saved = n;
-        else
+            group_remember(i, buf + PROG_HEAD, n);
+            pthread_mutex_unlock(&g_group[i].lock);
+        } else
             rl_log(RL_LOG_ERROR, "nvn", "cannot write the pipeline cache %s: %s", path, strerror(errno));
     }
     free(buf);
@@ -2225,8 +2258,22 @@ static VkPipelineCache prog_open(nvn_shader_id id, prog_cache *pc)
         g_group[v].closing = NULL;
     }
     if (!g_group[v].cache) {
-        size_t len;
-        void *data = group_read(v, &len);
+        group_load load = { .index = v };
+        if (!g_group[v].blob) {
+            if (P.warmed) {
+                pthread_t worker;
+                if (pthread_create(&worker, NULL, group_loader, &load) != 0) {
+                    pthread_mutex_unlock(&g_group[v].lock);
+                    return P.cache;
+                }
+                pthread_join(worker, NULL);
+            } else {
+                load.data = group_read(v, &load.len);
+            }
+            group_remember(v, load.data, load.len);
+        }
+        size_t len = load.data ? load.len : g_group[v].bytes;
+        void *data = load.data ? load.data : g_group[v].blob;
         VkPipelineCacheCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO,
                                          .initialDataSize = len,
                                          .pInitialData = data };
@@ -2237,7 +2284,7 @@ static VkPipelineCache prog_open(nvn_shader_id id, prog_cache *pc)
             if (VK(vkCreatePipelineCache)(g.dev, &ci, NULL, &g_group[v].cache) != VK_SUCCESS)
                 g_group[v].cache = NULL;
         }
-        free(data);
+        free(load.data);
         g_group[v].saved = len;
         if (!g_group[v].cache) {
             pthread_mutex_unlock(&g_group[v].lock);
@@ -2510,6 +2557,11 @@ uint64_t nvn_pipe_cache_bytes(void) { return P.loaded; }
 void nvn_pipe_init(void)
 {
     groups_close();
+    for (uint32_t i = 0; i < PROG_GROUPS; i++) {
+        pthread_mutex_lock(&g_group[i].lock);
+        group_remember(i, NULL, 0);
+        pthread_mutex_unlock(&g_group[i].lock);
+    }
     make_identity();
     if (P.cache)
         VK(vkDestroyPipelineCache)(g.dev, P.cache, NULL);
