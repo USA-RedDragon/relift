@@ -1166,5 +1166,8 @@ void vkg_aout_VkWriteDescriptorSetInlineUniformBlock(vkf_call *k, uint64_t g, co
 uint64_t vkh_vkGetInstanceProcAddr(rl_ctx *restrict c, uint8_t *mem);
 uint64_t vkh_vkGetDeviceProcAddr(rl_ctx *restrict c, uint8_t *mem);
 uint64_t vkh_vkMapMemory(rl_ctx *restrict c, uint8_t *mem);
+uint64_t vkh_vkUnmapMemory(rl_ctx *restrict c, uint8_t *mem);
+uint64_t vkh_vkAllocateMemory(rl_ctx *restrict c, uint8_t *mem);
+uint64_t vkh_vkFreeMemory(rl_ctx *restrict c, uint8_t *mem);
 
 #endif

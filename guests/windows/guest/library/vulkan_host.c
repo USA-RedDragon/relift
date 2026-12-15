@@ -54,6 +54,13 @@ static void lifted(VkCommandBuffer cb, void *user)
 static VkPipeline npipe;
 static VkPipelineLayout nlayout;
 static VkDescriptorSet nset;
+static vkprobe_instance *probe;
+static void copy_to_host(VkCommandBuffer cb, void *user)
+{
+    uint64_t r;
+    assert(!vkprobe_vk_bind(probe, VK_OBJECT_TYPE_COMMAND_BUFFER, (uint64_t)(uintptr_t)cb));
+    assert(!vkprobe_call_copy(probe, (uint64_t)(uintptr_t)cb, (uint64_t)buf, N, (uint64_t)(uintptr_t)user, &r) && !r);
+}
 static void native(VkCommandBuffer cb, void *user)
 {
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, npipe);
@@ -123,7 +130,7 @@ int main(void)
     vkGetDeviceQueue(dev, 0, 0, &queue);
     VkCommandPoolCreateInfo cpci = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, 0, 0, 0};
     CHECK(vkCreateCommandPool(dev, &cpci, 0, &cpool));
-    VkBufferCreateInfo bci = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, 0, 0, 4 * N, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT};
+    VkBufferCreateInfo bci = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, 0, 0, 4 * N, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT};
     CHECK(vkCreateBuffer(dev, &bci, 0, &buf));
     VkMemoryRequirements req;
     vkGetBufferMemoryRequirements(dev, buf, &req);
@@ -164,10 +171,32 @@ int main(void)
     for (unsigned i = 0; i < N; ++i)
         assert(want_[i] == i * 3 + 7 + (i & 1));
     assert(!memcmp(want_, got, sizeof got));
+    probe = a;
+    assert(!vkprobe_call_staging(a, type, N, &r));
+    if (r) {
+        printf("staging = %lu\n", (unsigned long)r);
+        return 1;
+    }
+    run(copy_to_host, (void *)1);
+    for (unsigned i = 0; i < N; ++i)
+        assert(map[i] == i * 5 + 1);
+    for (unsigned i = 0; i < N; ++i)
+        map[i] = 2 * i;
+    VkCommandBufferAllocateInfo cai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, 0, cpool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1};
+    VkCommandBuffer cb;
+    CHECK(vkAllocateCommandBuffers(dev, &cai, &cb));
+    VkCommandBufferBeginInfo cbi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, 0, VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+    CHECK(vkBeginCommandBuffer(cb, &cbi));
+    copy_to_host(cb, NULL);
+    CHECK(vkEndCommandBuffer(cb));
+    VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, 0, 0, 0, 0, 1, &cb};
+    CHECK(vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE));
+    CHECK(vkQueueWaitIdle(queue));
+    assert(!vkprobe_call_sum(a, N, &r) && r == (uint64_t)N * (N - 1));
     assert(vkprobe_call_smash(a, (uint64_t)(uintptr_t)dev, &r) == VKPROBE_MEMORY);
     assert(!vkprobe_call_teardown(a, &r));
     assert(!vkprobe_close(a));
     vkDeviceWaitIdle(dev);
-    printf("vulkan: lifted DLL recorded a compute dispatch into the host's command buffer; %u words match native, %d validation messages\n", N, messages);
+    printf("vulkan: lifted DLL recorded a compute dispatch into the host's command buffer; %u words match native; mapped staging both ways; %d validation messages\n", N, messages);
     return messages != 0;
 }

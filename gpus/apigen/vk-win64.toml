@@ -18,11 +18,14 @@ extensions = []
 
 [thunks]
 # Written by hand in runtime/guests/windows/embed/vk.h as vkh_<name>:
-# lookups give guest thunk addresses.
+# lookups give guest thunk addresses; mapped memory is a guest shadow.
 hand_commands = [
     "vkGetInstanceProcAddr",
     "vkGetDeviceProcAddr",
     "vkMapMemory",
+    "vkUnmapMemory",
+    "vkAllocateMemory",
+    "vkFreeMemory",
 ]
 # Host allocation callbacks are never forwarded: the driver allocates.
 drop_types = ["VkAllocationCallbacks"]

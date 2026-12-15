@@ -47,26 +47,6 @@ static uint64_t vkt_vkAllocateDescriptorSets(rl_ctx *restrict c, uint8_t *mem)
     return vkf_end(&k);
 }
 
-static uint64_t vkt_vkAllocateMemory(rl_ctx *restrict c, uint8_t *mem)
-{
-    vkf_call k;
-    vkf_begin(&k, c, mem);
-    VkDevice a0 = (VkDevice)vkf_first(&k, VKG_KIND_VkDevice, vkf_arg(&k, 0));
-    if (!a0)
-        return vkf_bad_handle(&k, VKG_vkAllocateMemory, vkf_arg(&k, 0));
-    const VkMemoryAllocateInfo * a1 = vkg_ain_VkMemoryAllocateInfo(&k, vkf_arg(&k, 1), 1);
-    const VkAllocationCallbacks * a2 = NULL;
-    VkDeviceMemory * a3 = (VkDeviceMemory *)vkf_ptr(&k, vkf_arg(&k, 3));
-    if (vkf_failed(&k))
-        return vkf_end(&k);
-    PFN_vkAllocateMemory fn = (PFN_vkAllocateMemory)k.fns->f[VKG_vkAllocateMemory];
-    if (!fn)
-        return vkf_no_fn(&k, VKG_vkAllocateMemory);
-    VkResult r = fn(a0, a1, a2, a3);
-    c->r[0] = (uint32_t)vkf_result(&k, VKG_vkAllocateMemory, r);
-    return vkf_end(&k);
-}
-
 static uint64_t vkt_vkBeginCommandBuffer(rl_ctx *restrict c, uint8_t *mem)
 {
     vkf_call k;
@@ -2823,24 +2803,6 @@ static uint64_t vkt_vkFreeDescriptorSets(rl_ctx *restrict c, uint8_t *mem)
     return vkf_end(&k);
 }
 
-static uint64_t vkt_vkFreeMemory(rl_ctx *restrict c, uint8_t *mem)
-{
-    vkf_call k;
-    vkf_begin(&k, c, mem);
-    VkDevice a0 = (VkDevice)vkf_first(&k, VKG_KIND_VkDevice, vkf_arg(&k, 0));
-    if (!a0)
-        return vkf_bad_handle(&k, VKG_vkFreeMemory, vkf_arg(&k, 0));
-    VkDeviceMemory a1 = (VkDeviceMemory)(uintptr_t)(vkf_arg(&k, 1));
-    const VkAllocationCallbacks * a2 = NULL;
-    if (vkf_failed(&k))
-        return vkf_end(&k);
-    PFN_vkFreeMemory fn = (PFN_vkFreeMemory)k.fns->f[VKG_vkFreeMemory];
-    if (!fn)
-        return vkf_no_fn(&k, VKG_vkFreeMemory);
-    fn(a0, a1, a2);
-    return vkf_end(&k);
-}
-
 static uint64_t vkt_vkGetBufferDeviceAddress(rl_ctx *restrict c, uint8_t *mem)
 {
     vkf_call k;
@@ -4054,23 +4016,6 @@ static uint64_t vkt_vkTrimCommandPool(rl_ctx *restrict c, uint8_t *mem)
     return vkf_end(&k);
 }
 
-static uint64_t vkt_vkUnmapMemory(rl_ctx *restrict c, uint8_t *mem)
-{
-    vkf_call k;
-    vkf_begin(&k, c, mem);
-    VkDevice a0 = (VkDevice)vkf_first(&k, VKG_KIND_VkDevice, vkf_arg(&k, 0));
-    if (!a0)
-        return vkf_bad_handle(&k, VKG_vkUnmapMemory, vkf_arg(&k, 0));
-    VkDeviceMemory a1 = (VkDeviceMemory)(uintptr_t)(vkf_arg(&k, 1));
-    if (vkf_failed(&k))
-        return vkf_end(&k);
-    PFN_vkUnmapMemory fn = (PFN_vkUnmapMemory)k.fns->f[VKG_vkUnmapMemory];
-    if (!fn)
-        return vkf_no_fn(&k, VKG_vkUnmapMemory);
-    fn(a0, a1);
-    return vkf_end(&k);
-}
-
 static uint64_t vkt_vkUpdateDescriptorSetWithTemplate(rl_ctx *restrict c, uint8_t *mem)
 {
     vkf_call k;
@@ -4591,7 +4536,7 @@ const uint32_t vkg_name_count = 215;
 const rl_fn vkg_thunks[VKG_COUNT] = {
     vkt_vkAllocateCommandBuffers,
     vkt_vkAllocateDescriptorSets,
-    vkt_vkAllocateMemory,
+    vkh_vkAllocateMemory,
     vkt_vkBeginCommandBuffer,
     vkt_vkBindBufferMemory,
     vkt_vkBindBufferMemory2,
@@ -4736,7 +4681,7 @@ const rl_fn vkg_thunks[VKG_COUNT] = {
     vkt_vkFlushMappedMemoryRanges,
     vkt_vkFreeCommandBuffers,
     vkt_vkFreeDescriptorSets,
-    vkt_vkFreeMemory,
+    vkh_vkFreeMemory,
     vkt_vkGetBufferDeviceAddress,
     vkt_vkGetBufferMemoryRequirements,
     vkt_vkGetBufferMemoryRequirements2,
@@ -4799,7 +4744,7 @@ const rl_fn vkg_thunks[VKG_COUNT] = {
     vkt_vkSetPrivateData,
     vkt_vkSignalSemaphore,
     vkt_vkTrimCommandPool,
-    vkt_vkUnmapMemory,
+    vkh_vkUnmapMemory,
     vkt_vkUpdateDescriptorSetWithTemplate,
     vkt_vkUpdateDescriptorSets,
     vkt_vkWaitForFences,

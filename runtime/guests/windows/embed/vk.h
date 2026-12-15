@@ -5,12 +5,14 @@
  * dereferences one, and an unbound handle fails the call before the driver
  * sees it. Guest pointers go through the checked accessors below. Guest
  * lookups return guest addresses of thunks at VK_BASE + 4 * command.
- * Host-visible memory cannot be mapped into the guest window yet:
- * vkMapMemory returns VK_ERROR_MEMORY_MAP_FAILED. */
+ * Mapped memory is a guest shadow of the host mapping, in the instance heap:
+ * each activation copies the host bytes in when it starts and, when it ends,
+ * writes back the bytes the guest changed. The host records and submits
+ * between calls, so that is when the GPU and the DLL meet. */
 #define EMBED_VULKAN 1
 #include "vkg.h"
 
-enum { VK_BASE = 0x8000, VK_BOUND = 1024 };
+enum { VK_BASE = 0x8000, VK_BOUND = 1024, VK_MAPS = 256, VK_ALIGN = 64 };
 _Static_assert(VK_BASE + 4 * VKG_COUNT <= SPACE, "thunk addresses below the image");
 
 typedef struct vkf_fns {
@@ -24,6 +26,9 @@ typedef struct embed_vk {
     uint64_t instance, device;
     struct { uint64_t handle; uint32_t kind; } bound[VK_BOUND];
     unsigned count;
+    struct { uint64_t memory, size; } allocs[VK_MAPS];
+    struct { uint64_t memory, block, g, size; uint8_t *host, *seen; } maps[VK_MAPS];
+    unsigned nallocs, nmaps;
     pthread_mutex_t lock;
 } embed_vk;
 
@@ -242,13 +247,174 @@ static uint64_t vk_lookup(rl_ctx *c, uint8_t *mem, int device)
 
 uint64_t vkh_vkGetDeviceProcAddr(rl_ctx *restrict c, uint8_t *mem) { return vk_lookup(c, mem, 1); }
 uint64_t vkh_vkGetInstanceProcAddr(rl_ctx *restrict c, uint8_t *mem) { return vk_lookup(c, mem, 0); }
+/* With the lock held. pull: host to guest. Otherwise write back only the
+ * bytes the guest changed since the last pull, leaving GPU writes alone. */
+static void vk_sync_maps(embed_vk *vk, uint8_t *mem, int pull)
+{
+    for (unsigned i = 0; i < vk->nmaps; ++i) {
+        uint8_t *g = mem + vk->maps[i].g, *h = vk->maps[i].host, *seen = vk->maps[i].seen;
+        uint64_t n = vk->maps[i].size;
+        if (pull) {
+            memcpy(g, h, n);
+            memcpy(seen, h, n);
+            continue;
+        }
+        for (uint64_t at = 0; at < n; at += 64) {
+            uint64_t len = n - at < 64 ? n - at : 64;
+            if (!memcmp(g + at, seen + at, len))
+                continue;
+            for (uint64_t j = at; j < at + len; ++j)
+                if (g[j] != seen[j])
+                    h[j] = seen[j] = g[j];
+        }
+    }
+}
+
+static void vk_sync(embed_image *im, int pull)
+{
+    embed_vk *vk = im->vk;
+    pthread_mutex_lock(&vk->lock);
+    vk_sync_maps(vk, im->mem, pull);
+    pthread_mutex_unlock(&vk->lock);
+}
+
+/* With the lock held: forget a mapping, returning its guest block. */
+static uint64_t vk_unmap_locked(embed_vk *vk, uint8_t *mem, uint64_t memory)
+{
+    for (unsigned i = 0; i < vk->nmaps; ++i)
+        if (vk->maps[i].memory == memory) {
+            uint64_t block = vk->maps[i].block;
+            free(vk->maps[i].seen);
+            vk->maps[i] = vk->maps[--vk->nmaps];
+            return block;
+        }
+    return 0;
+}
+
+uint64_t vkh_vkAllocateMemory(rl_ctx *restrict c, uint8_t *mem)
+{
+    vkf_call k;
+    vkf_begin(&k, c, mem);
+    VkDevice d = vkf_first(&k, VKG_KIND_VkDevice, vkf_arg(&k, 0));
+    if (!d)
+        return vkf_bad_handle(&k, VKG_vkAllocateMemory, vkf_arg(&k, 0));
+    const VkMemoryAllocateInfo *info = vkg_ain_VkMemoryAllocateInfo(&k, vkf_arg(&k, 1), 1);
+    uint64_t out = vkf_arg(&k, 3);
+    vkf_out(&k, out, 8);
+    PFN_vkAllocateMemory fn = (PFN_vkAllocateMemory)k.fns->f[VKG_vkAllocateMemory];
+    if (vkf_failed(&k) || !info)
+        return vkf_end(&k);
+    if (!fn)
+        return vkf_no_fn(&k, VKG_vkAllocateMemory);
+    VkDeviceMemory h = 0;
+    VkResult r = fn(d, info, NULL, &h);
+    if (r >= 0) {
+        embed_vk *vk = k.vk;
+        pthread_mutex_lock(&vk->lock);
+        unsigned i = 0;
+        while (i < vk->nallocs && vk->allocs[i].memory)
+            ++i;
+        if (i < VK_MAPS) {
+            vk->allocs[i].memory = (uint64_t)h;
+            vk->allocs[i].size = info->allocationSize;
+            vk->nallocs += i == vk->nallocs;
+        }
+        pthread_mutex_unlock(&vk->lock);
+        vkf_s64(&k, out, (uint64_t)h);
+    }
+    c->r[0] = (uint32_t)r;
+    return vkf_end(&k);
+}
+
 uint64_t vkh_vkMapMemory(rl_ctx *restrict c, uint8_t *mem)
 {
     vkf_call k;
     vkf_begin(&k, c, mem);
-    uint64_t out = vkf_arg(&k, 5);
-    vkf_s64(&k, out, 0);
-    c->r[0] = (uint32_t)VK_ERROR_MEMORY_MAP_FAILED;
+    VkDevice d = vkf_first(&k, VKG_KIND_VkDevice, vkf_arg(&k, 0));
+    if (!d)
+        return vkf_bad_handle(&k, VKG_vkMapMemory, vkf_arg(&k, 0));
+    uint64_t memory = vkf_arg(&k, 1), offset = vkf_arg(&k, 2), size = vkf_arg(&k, 3), out = vkf_arg(&k, 5);
+    uint32_t flags = (uint32_t)vkf_arg(&k, 4);
+    vkf_out(&k, out, 8);
+    PFN_vkMapMemory fn = (PFN_vkMapMemory)k.fns->f[VKG_vkMapMemory];
+    if (vkf_failed(&k))
+        return vkf_end(&k);
+    if (!fn)
+        return vkf_no_fn(&k, VKG_vkMapMemory);
+    embed_vk *vk = k.vk;
+    VkResult r = VK_ERROR_MEMORY_MAP_FAILED;
+    pthread_mutex_lock(&vk->lock);
+    uint64_t total = 0;
+    for (unsigned i = 0; i < vk->nallocs; ++i)
+        if (vk->allocs[i].memory == memory)
+            total = vk->allocs[i].size;
+    if (size == VK_WHOLE_SIZE && offset < total)
+        size = total - offset;
+    uint8_t *seen = size && size <= EMBED_HEAP / 4 && vk->nmaps < VK_MAPS ? malloc(size) : NULL;
+    uint64_t block = seen ? heap_alloc(c->thread->image, size + VK_ALIGN) : 0;
+    void *host = NULL;
+    if (block && (r = fn(d, (VkDeviceMemory)memory, offset, size, flags, &host)) >= 0) {
+        uint64_t g = (block + VK_ALIGN - 1) & ~(uint64_t)(VK_ALIGN - 1);
+        vk->maps[vk->nmaps++] = (typeof(vk->maps[0])){memory, block, g, size, host, seen};
+        memcpy(mem + g, host, size);
+        memcpy(seen, host, size);
+        vkf_s64(&k, out, g);
+    } else {
+        free(seen);
+        if (block) {
+            heap_free(c, block);
+        }
+        vkf_s64(&k, out, 0);
+    }
+    pthread_mutex_unlock(&vk->lock);
+    c->r[0] = (uint32_t)r;
+    return vkf_end(&k);
+}
+
+static void vk_release(vkf_call *k, int cmd, int free_memory)
+{
+    rl_ctx *c = k->c;
+    VkDevice d = vkf_first(k, VKG_KIND_VkDevice, vkf_arg(k, 0));
+    uint64_t memory = vkf_arg(k, 1);
+    if (!d) {
+        embed_fault(c, ARGUMENT);
+        return;
+    }
+    embed_vk *vk = k->vk;
+    pthread_mutex_lock(&vk->lock);
+    vk_sync_maps(vk, k->mem, 0);
+    uint64_t block = vk_unmap_locked(vk, k->mem, memory);
+    if (free_memory)
+        for (unsigned i = 0; i < vk->nallocs; ++i)
+            if (vk->allocs[i].memory == memory)
+                vk->allocs[i].memory = 0;
+    pthread_mutex_unlock(&vk->lock);
+    if (block)
+        heap_free(c, block);
+    if (free_memory) {
+        PFN_vkFreeMemory fn = (PFN_vkFreeMemory)k->fns->f[cmd];
+        if (fn)
+            fn(d, (VkDeviceMemory)memory, NULL);
+    } else if (block) {
+        PFN_vkUnmapMemory fn = (PFN_vkUnmapMemory)k->fns->f[cmd];
+        if (fn)
+            fn(d, (VkDeviceMemory)memory);
+    }
+}
+
+uint64_t vkh_vkUnmapMemory(rl_ctx *restrict c, uint8_t *mem)
+{
+    vkf_call k;
+    vkf_begin(&k, c, mem);
+    vk_release(&k, VKG_vkUnmapMemory, 0);
+    return vkf_end(&k);
+}
+
+uint64_t vkh_vkFreeMemory(rl_ctx *restrict c, uint8_t *mem)
+{
+    vkf_call k;
+    vkf_begin(&k, c, mem);
+    vk_release(&k, VKG_vkFreeMemory, 1);
     return vkf_end(&k);
 }
 
@@ -284,6 +450,8 @@ static void vk_close(embed_image *im)
 {
     embed_vk *vk = im->vk;
     if (vk) {
+        for (unsigned i = 0; i < vk->nmaps; ++i)
+            free(vk->maps[i].seen);
         pthread_mutex_destroy(&vk->lock);
         free(vk);
     }
