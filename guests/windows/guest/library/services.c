@@ -236,6 +236,14 @@ __declspec(dllexport) word strops(word poison)
     __asm__ volatile("repne scasb" : "+D"(di), "+c"(n) : "a"(0) : "memory");
     if (~n - 1 != 17)
         return 5;
+    /* repe cmpsb (strv computes its flags) and a segment load. */
+    char *p = src, *q = dst;
+    n = 6;
+    __asm__ volatile("repe cmpsb" : "+S"(p), "+D"(q), "+c"(n) : : "memory", "cc");
+    if (n != 0 || p != src + 6)
+        return 6;
+    unsigned short ss;
+    __asm__ volatile("mov %%ss, %0; mov %0, %%ds" : "=r"(ss));
     if (poison) {
         di = (char *)poison;
         n = 4;

@@ -84,3 +84,6 @@ uint64_t embed_x64_str(rl_ctx *c, uint8_t *mem, uint32_t spec, uint64_t rsi, uin
     }
     return count;
 }
+/* A segment register load gives base 0 in 64-bit mode, as in the program
+ * runtime (cpus/x64/x64.c). */
+uint64_t rl_x64_load_seg(rl_ctx *c, unsigned seg, uint16_t sel) { return 0; }
