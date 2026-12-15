@@ -125,6 +125,13 @@ impl Backend {
                 .env("RELIFT_FSR4_DIR", dir)
                 .env("RELIFT_XESS_DIR", dir);
         }
+        if let Some(dir) = crate::ui::game_profile(id) {
+            if let Err(e) = std::fs::create_dir_all(&dir) {
+                eprintln!("Could not create the game profile folder: {e}");
+            } else {
+                command.env("RELIFT_PROFILE_FILE", dir.join("profile.json"));
+            }
+        }
         let child = command
             .current_dir(
                 path.parent()
@@ -765,10 +772,18 @@ library:None,
         let binary = dir.join("probe ; not a command");
         crate::fixture_file(&source, r#"
             #include <stdio.h>
+            #include <stdlib.h>
             #define DOC "{\"identity\":{\"platform\":\"gb\",\"title_id\":\"probe\"},\"command\":\"not-a-program\",\"args\":[\"unexpected\"]}"
             __attribute__((section(".relift_info"), used))
             const char info[sizeof(DOC)-1] = DOC;
             int main(int argc, char **argv) {
+                const char *profile = getenv("RELIFT_PROFILE_FILE");
+                if (profile) {
+                    FILE *f = fopen("profile-path", "w");
+                    if (!f) return 1;
+                    fputs(profile, f);
+                    fclose(f);
+                }
                 FILE *out = fopen("result", "a");
                 if (!out) return 1;
                 fprintf(out, "%d\n", argc);
@@ -830,6 +845,10 @@ library:None,
         backend.poll_games();
         assert!(backend.running.is_empty());
         assert_eq!(std::fs::read_to_string(dir.join("result")).unwrap(), "1\n");
+        let profile = std::fs::read_to_string(dir.join("profile-path"))
+            .expect("launch must set the game profile path");
+        assert!(std::path::Path::new(&profile)
+            .ends_with(format!("launcher-profiles/{id}/profile.json")));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
