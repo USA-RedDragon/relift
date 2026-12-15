@@ -321,6 +321,24 @@ fn lesson8s_draw_is_one_lit_channel_one_texgen_and_a_blend_stage() {
 }
 
 #[test]
+fn absent_tev_coord_uses_zero_or_black() {
+    let mut st = lesson8_state();
+    st.bp[0x28] = 0x43;
+    let frag = |st: &State| {
+        let c = Config::of(st, 0).expect("drawable");
+        shader::fragment(&c, shader::Pe::Ordered).expect("map 3")
+    };
+    let coord_zero = frag(&st);
+    st.bp[0x28] |= 7 << 3;
+    assert_eq!(frag(&st), coord_zero);
+    st.bp[0] &= !15;
+    st.xf_regs[0x3f] = 0;
+    let black = frag(&st);
+    st.bp[0x28] = 0;
+    assert_eq!(black, frag(&st));
+}
+
+#[test]
 fn configurations_not_drawn_yet_are_named() {
     let mut st = lesson8_state();
     st.bp[0x00] |= 1 << 16;

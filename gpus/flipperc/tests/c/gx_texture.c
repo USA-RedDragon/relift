@@ -164,6 +164,48 @@ static void copy_list(uint8_t *mem, const uint8_t *stream, size_t n, const uint8
     texture(mem, -1);
 }
 
+/** @brief Insert register writes immediately before lesson 8's quad draw. */
+static void variant(const uint8_t *stream, size_t n, uint8_t *mem, uint8_t *out, unsigned gens,
+                    const uint32_t *bp, size_t count)
+{
+    static uint8_t buf[1 << 20];
+    const size_t draw = 2017;
+    if (n < draw + 3 || memcmp(stream + draw, "\x80\x00\x18", 3) || n + 9 + count * 5 > sizeof buf) {
+        CHECK(false);
+        return;
+    }
+    memcpy(buf, stream, draw);
+    uint8_t *p = buf + draw;
+    const uint8_t xf[] = { 0x10, 0, 0, 0x10, 0x3f, 0, 0, 0, (uint8_t)gens };
+    memcpy(p, xf, sizeof xf);
+    p += sizeof xf;
+    for (size_t i = 0; i < count; i++) {
+        *p++ = 0x61;
+        for (int shift = 24; shift >= 0; shift -= 8)
+            *p++ = (uint8_t)(bp[i] >> shift);
+    }
+    memcpy(p, stream + draw, n - draw);
+    CHECK(render(buf, (size_t)(p - buf) + n - draw, mem, out));
+}
+
+/** @brief Map 3 with a missing selector reads coordinate 0, or black without texgens. */
+static void selectors(const uint8_t *stream, size_t n, uint8_t *mem)
+{
+    static uint8_t ref[640 * 528 * 4], got[640 * 528 * 4];
+    uint32_t bp[] = { 0x83000095, 0x87000000, 0x8b41fc7f, 0x97000e86, 0xc008fff8, 0xc108fff0,
+                      0x41000018, 0x00000011, 0x28000043 };
+    const size_t count = sizeof bp / sizeof *bp;
+    variant(stream, n, mem, ref, 1, bp, count);
+    CHECK(px(ref, 250, 190) != px(ref, 360, 290));
+    bp[8] |= 7 << 3;
+    variant(stream, n, mem, got, 1, bp, count);
+    CHECK(!memcmp(ref, got, 640 * 480 * 4));
+    bp[7] = 0x10;
+    variant(stream, n, mem, got, 0, bp, count);
+    CHECK((px(got, 250, 190) >> 8) == 0);
+    CHECK((px(got, 360, 290) >> 8) == 0);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2) {
@@ -224,6 +266,7 @@ int main(int argc, char **argv)
     } else {
         CHECK(display != NULL);
     }
+    selectors(stream, n, mem);
     free(mem);
     if (fails)
         fprintf(stderr, "gx_texture: %d checks failed\n", fails);
