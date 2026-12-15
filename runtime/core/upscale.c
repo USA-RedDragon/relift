@@ -172,10 +172,30 @@ static bool is_sgsr(const rl_upscaler *u) { return u->choice == RL_UPSCALE_SGSR;
 
 static const char *const g_names[RL_UPSCALE_CHOICES] = {
     "auto", "game", "off", "nearest", "bilinear", "sharp_bilinear", "lanczos", "fsr1", "fsr2", "fsr3", "taa", "dlss",
-    "fsr4", "xess", "nis", "sgsr",
+    "fsr4", "xess", "nis", "sgsr", "sgsr2", "asr", "metalfx-spatial", "metalfx-temporal", "smaa_t2x",
 };
 
 const char *rl_upscale_name(uint32_t choice) { return choice < RL_UPSCALE_CHOICES ? g_names[choice] : "?"; }
+
+bool rl_upscale_built(uint32_t choice)
+{
+    switch (choice) {
+#ifndef RL_HAS_SGSR2
+    case RL_UPSCALE_SGSR2: return false;
+#endif
+#ifndef RL_HAS_ASR
+    case RL_UPSCALE_ASR: return false;
+#endif
+#ifndef RL_HAS_METALFX
+    case RL_UPSCALE_METALFX_SPATIAL:
+    case RL_UPSCALE_METALFX_TEMPORAL: return false;
+#endif
+#ifndef RL_HAS_SMAA_T2X
+    case RL_UPSCALE_SMAA_T2X: return false;
+#endif
+    default: return choice < RL_UPSCALE_CHOICES;
+    }
+}
 
 bool rl_upscale_temporal(uint32_t choice)
 {
@@ -276,6 +296,7 @@ uint32_t rl_upscale_native_aa(uint32_t aa)
     case RL_POST_AA_DLAA: return RL_UPSCALE_DLSS;
     case RL_POST_AA_FSR2: return RL_UPSCALE_FSR2;
     case RL_POST_AA_FSR3: return RL_UPSCALE_FSR3;
+    case RL_POST_AA_SMAA_T2X: return RL_UPSCALE_SMAA_T2X;
     default: return RL_UPSCALE_OFF;
     }
 }
@@ -432,7 +453,7 @@ rl_upscaler *rl_upscaler_new(const rl_post_device *device, uint32_t choice, uint
 {
     if (choice == RL_UPSCALE_AUTO && kind == RL_UPSCALE_BUFFERS)
         choice = rl_upscale_spatial(choice);
-    if (choice == RL_UPSCALE_GAME || choice >= RL_UPSCALE_CHOICES || kind > RL_UPSCALE_BUFFERS || !device ||
+    if (choice == RL_UPSCALE_GAME || !rl_upscale_built(choice) || kind > RL_UPSCALE_BUFFERS || !device ||
         !device->device || !device->get_device_proc_addr) {
         rl_log(RL_LOG_WARN, "upscale", "the %s upscaler is not one relift runs", rl_upscale_name(choice));
         return NULL;

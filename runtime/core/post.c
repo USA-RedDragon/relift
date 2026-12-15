@@ -107,6 +107,15 @@ typedef struct vk {
     bool tried, ok;
 } vk;
 
+static uint32_t g_msaa_samples;
+
+void rl_post_msaa_samples(uint32_t mask) { __atomic_store_n(&g_msaa_samples, mask, __ATOMIC_RELEASE); }
+
+bool rl_post_msaa_supported(uint32_t count)
+{
+    return (__atomic_load_n(&g_msaa_samples, __ATOMIC_ACQUIRE) & count) != 0;
+}
+
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static vk g_vk;
 static const rl_post_stage *g_up;

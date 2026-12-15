@@ -9,6 +9,7 @@
 #include <relift/appinfo.h>
 #include <relift/frame.h>
 #include <relift/menu.h>
+#include <relift/upscale.h>
 #include <relift/padart.h>
 #include <relift/ports.h>
 #include <relift/settings.h>
@@ -257,6 +258,25 @@ TEST(menu_an_action_row_can_open_the_controls_page_with_its_bindings)
     rl_menu_nav(RL_MENU_BACK);
     look();
     CHECK(!strcmp(g_title, "Input"));
+    cleanup();
+}
+
+TEST(menu_picture_availability_tracks_the_renderer)
+{
+    fresh(true, "capabilities");
+    char why[128];
+    const rl_setting_def *aa = rl_settings_def("picture.aa");
+    CHECK(rl_menu_choice_unavailable(aa, RL_POST_AA_MSAA2X, why, sizeof why));
+    rl_post_msaa_samples(2 | 4);
+    CHECK(!rl_menu_choice_unavailable(aa, RL_POST_AA_MSAA2X, why, sizeof why));
+    CHECK(!rl_menu_choice_unavailable(aa, RL_POST_AA_MSAA4X, why, sizeof why));
+    CHECK(rl_menu_choice_unavailable(aa, RL_POST_AA_MSAA8X, why, sizeof why));
+    rl_post_msaa_samples(0);
+    CHECK(rl_menu_choice_unavailable(aa, RL_POST_AA_MSAA4X, why, sizeof why));
+    const rl_setting_def *up = rl_settings_def("picture.upscaler");
+    CHECK(rl_menu_choice_unavailable(up, RL_UPSCALE_ASR, why, sizeof why));
+    CHECK(rl_menu_choice_unavailable(up, RL_UPSCALE_SGSR2, why, sizeof why));
+    CHECK(rl_menu_choice_unavailable(up, RL_UPSCALE_METALFX_TEMPORAL, why, sizeof why));
     cleanup();
 }
 
