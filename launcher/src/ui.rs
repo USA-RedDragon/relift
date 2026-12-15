@@ -342,7 +342,7 @@ impl Launcher {
         egui::CentralPanel::default().frame(frame).show(root, |ui| {
             let viewport = ui.max_rect();
             let p = ui.painter().clone();
-            let h: f32 = if narrow { 57. } else { 65. };
+            let h: f32 = if narrow { 57. } else { 65. } - if self.queue_open { 4. } else { 0. };
             let mid = viewport.top() + h.floor() / 2. + 0.5;
             let line = viewport.top() + h;
             p.hline(viewport.x_range(), line, egui::Stroke::new(1., LINE));
@@ -373,8 +373,8 @@ impl Launcher {
                     back.center(),
                     egui::Align2::CENTER_CENTER,
                     "‹ Back",
-                    bold(14.),
-                    MUT,
+                    egui::FontId::proportional(if narrow { 13. } else { 14. }),
+                    INK,
                 );
                 let confirming = self.queue_view.confirming();
                 if button(ui, back, "Back")
@@ -391,6 +391,13 @@ impl Launcher {
                 {
                     Some(queue_view::Outcome::NewBuild) => {
                         self.queue_open = false;
+                        if let Some(old) = self
+                            .source
+                            .take()
+                            .filter(source_view::SourceView::submitted)
+                        {
+                            self.builds.push_front(old);
+                        }
                         self.source = Some(Default::default());
                     }
                     Some(queue_view::Outcome::Details(id)) => {
@@ -1137,6 +1144,67 @@ mod tests {
         assert!(launcher.source.is_none());
         assert_eq!(launcher.selected, 1);
         assert!(q.0.is_empty());
+    }
+
+    #[test]
+    fn activity_header_and_download_controls_fit_both_widths() {
+        for (width, height, line, selector_y) in [(1280., 800., 61., 464.), (390., 844., 53., 457.)]
+        {
+            let mut launcher = Launcher {
+                queue_open: true,
+                ..Default::default()
+            };
+            let ctx = Context::default();
+            let mut q = Recorder::default();
+            let out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        Vec2::new(width, height),
+                    )),
+                    ..Default::default()
+                },
+                |ui| launcher.show(ui, &Two, &mut q),
+            );
+            let mut text = std::collections::BTreeMap::new();
+            let mut header = None;
+            for s in &out.shapes {
+                match &s.shape {
+                    egui::Shape::Text(t) => {
+                        if matches!(
+                            t.galley.text(),
+                            "+ New build" | "+ Add" | "Get relift and runtimes"
+                        ) {
+                            assert_eq!(
+                                t.galley.rows.len(),
+                                1,
+                                "{} wraps at {width}",
+                                t.galley.text()
+                            );
+                        }
+                        text.insert(t.galley.text(), t.pos.y + t.galley.size().y / 2.);
+                    }
+                    egui::Shape::LineSegment { points, .. }
+                        if points[1].x - points[0].x >= width - 1. =>
+                    {
+                        header.get_or_insert(points[0].y);
+                    }
+                    _ => {}
+                }
+            }
+            for label in [
+                "Get components",
+                "Installed",
+                "+ Add",
+                "Get relift and runtimes",
+                "Simultaneous downloads",
+            ] {
+                assert!(text.contains_key(label), "{label}: {text:?}");
+            }
+            assert_eq!(header, Some(line));
+            let y = text["Simultaneous downloads"];
+            assert!((y - selector_y).abs() < 6., "selector at {y} on {width}");
+        }
     }
 
     #[test]

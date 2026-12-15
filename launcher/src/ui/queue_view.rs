@@ -204,7 +204,7 @@ fn tab_bar(ui: &mut egui::Ui, tab: &mut Tab, labels: &[String; 3], shift: f32) {
         .hline(row.x_range(), row.bottom() - 1., Stroke::new(1., LINE));
     let phone = row.width() < 400.;
     let (pad, size) = if phone { (6.5, 12.) } else { (10., 14.) };
-    let mut x = row.left() + shift + if phone { -pad } else { 12. };
+    let mut x = row.left() + shift + if phone { 0. } else { 12. };
     for (which, label) in [Tab::Queue, Tab::Get, Tab::Installed]
         .into_iter()
         .zip(labels)
@@ -274,7 +274,7 @@ impl QueueView {
         let body_top = ui
             .scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
                 ui.spacing_mut().item_spacing.y = 0.;
-                ui.add_space(6.);
+                ui.add_space(10.);
                 ui.label(RichText::new("Activity").font(bold(15.)));
                 ui.add_space(11.);
                 let labels = [
@@ -309,7 +309,8 @@ impl QueueView {
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
                             ui.spacing_mut().item_spacing.y = 8.;
-                            ui.add_space(if phone { 17. } else { 13. });
+                            ui.spacing_mut().button_padding.x = if phone { 6. } else { 10. };
+                            ui.add_space(15.);
                             ui.horizontal(|ui| {
                                 ui.label(
                                     RichText::new(if live.is_empty() {
@@ -322,8 +323,10 @@ impl QueueView {
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
-                                        let new =
-                                            ui.add_sized([112., 44.], cv::outlined("+ New build"));
+                                        let new = ui.add_sized(
+                                            [if phone { 91. } else { 112. }, 44.],
+                                            cv::outlined("+ New build"),
+                                        );
                                         if !std::mem::replace(&mut self.focused, true) {
                                             new.request_focus();
                                         }
@@ -334,9 +337,9 @@ impl QueueView {
                                 );
                             });
                             if jobs.is_empty() {
-                                ui.add_space(if phone { 12. } else { 8. });
+                                ui.add_space(12.);
                                 ui.label(RichText::new("No builds queued.").color(MUT));
-                                ui.add_space(if phone { 8. } else { 4. });
+                                ui.add_space(7.);
                             }
                             for job in live.iter().chain(over.iter()) {
                                 ui.separator();
@@ -418,10 +421,18 @@ impl QueueView {
         asked: &mut Option<JobId>,
     ) {
         let row = describe(job, now);
-        let title = job
-            .request
-            .as_ref()
-            .map_or(job.game(), |r| r.title.as_str());
+        let title = job.request.as_ref().map_or(job.game(), |r| {
+            r.commands
+                .first()
+                .filter(|c| c.first().is_some_and(|s| s == "import"))
+                .and_then(|c| c.get(1))
+                .and_then(|path| std::path::Path::new(path).file_stem())
+                .and_then(|s| s.to_str())
+                .filter(|s| {
+                    !r.title.chars().any(char::is_lowercase) && s.eq_ignore_ascii_case(&r.title)
+                })
+                .unwrap_or(&r.title)
+        });
         let targets = job.request.as_ref().map_or("", |r| r.targets.as_str());
         let name = |ui: &mut egui::Ui| {
             ui.vertical(|ui| {
@@ -526,9 +537,14 @@ impl QueueView {
             ui.horizontal(|ui| buttons(ui));
         } else {
             ui.horizontal(|ui| {
-                ui.allocate_ui(vec2(220., 46.), name);
+                let space = (ui.available_width() - 284.).max(280.);
+                let column = space * 0.56;
+                ui.allocate_ui(vec2(column, 46.), |ui| {
+                    ui.set_width(column);
+                    name(ui)
+                });
                 ui.add_space(8.);
-                ui.allocate_ui(vec2((ui.available_width() - 330.).max(160.), 46.), status);
+                ui.allocate_ui(vec2(space - column, 46.), status);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.horizontal(|ui| buttons(ui))
                 });
@@ -668,6 +684,31 @@ mod tests {
         fn cancel_job(&mut self, id: JobId) {
             let _ = self.0.request_cancel(id);
         }
+    }
+
+    #[test]
+    fn a_matching_import_preserves_the_users_capitalization_in_queue() {
+        let mut q = BuildQueue::new();
+        let id = active(&mut q);
+        q.job_mut(id).unwrap().request = Some(crate::BuildRequest {
+            title: "LANE CHECK".into(),
+            project: "LANE_CHECK".into(),
+            host_dir: None,
+            targets: String::new(),
+            runtime: String::new(),
+            target_ms: vec![],
+            commands: vec![vec!["import".into(), "Lane check.gb".into()]],
+        });
+        let ctx = egui::Context::default();
+        let mut view = QueueView::default();
+        let mut mgr = Manager::default();
+        let mut sink = Sink(q);
+        install_fonts(&ctx);
+        let out = ctx.run_ui(Default::default(), |ui| {
+            view.show(ui, ui.max_rect(), &mut sink, &mut mgr, &[]);
+        });
+        let text = text_of(&out);
+        assert!(text.contains("Lane check"), "{text}");
     }
 
     #[test]

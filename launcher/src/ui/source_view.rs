@@ -709,6 +709,47 @@ mod tests {
     use crate::queue::Recorder;
 
     #[test]
+    fn queue_new_build_keeps_the_old_details() {
+        let id = crate::JobId(3);
+        let mut launcher = Launcher {
+            queue_open: true,
+            source: Some(SourceView {
+                build: Some(build::Build::new(id)),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let ctx = Context::default();
+        let mut queue = Recorder::default();
+        let pos = pos2(1210., 180.);
+        let press = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        for events in [
+            vec![],
+            vec![egui::Event::PointerMoved(pos)],
+            vec![press(true), press(false)],
+        ] {
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1280., 800.))),
+                    events,
+                    ..Default::default()
+                },
+                |ui| launcher.show(ui, &(), &mut queue),
+            );
+        }
+        assert!(!launcher.queue_open);
+        assert_eq!(
+            launcher.builds.front().and_then(SourceView::job_id),
+            Some(id)
+        );
+    }
+
+    #[test]
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     fn identified_source_enables_continue() {
         let ctx = Context::default();

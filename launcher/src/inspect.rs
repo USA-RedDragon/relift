@@ -185,7 +185,10 @@ fn project_header(h: &[u8]) -> Option<SourceInspection> {
         is_project: true,
         detected,
         evidence: "Found [game] in TOML. Open this project instead.".into(),
-        name: None,
+        name: text.parse::<toml::Table>().ok().and_then(|doc| {
+            let title = doc.get("game")?.get("title")?.as_str()?.trim();
+            (!title.is_empty()).then(|| title.to_owned())
+        }),
     })
 }
 
@@ -430,6 +433,12 @@ mod tests {
         assert_eq!(identify(&macho).detected, Some("macos"));
         macho[4] = 0;
         assert_eq!(identify(&macho).detected, None);
+    }
+
+    #[test]
+    fn a_project_keeps_the_display_title_instead_of_the_folder_slug() {
+        let project = project_header(b"[game]\nguest='gb'\ntitle='Lane check'\n").unwrap();
+        assert_eq!(project.title().as_deref(), Some("Lane check"));
     }
 
     #[test]
