@@ -326,6 +326,10 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
         "rlw_property(r,c->fp,0)".into()
     } else if expr == "new Error()" {
         "rlw_error(c, RLW_UNDEFINED)".into()
+    } else if expr == "wasm.memory" {
+        "rlw_memory(c,mem)".into()
+    } else if expr == "new Int32Array(arg0)" && ty.params == [ValType::ExternRef] {
+        "rlw_buffer_view(c,mem,c->fp[0],4,'i')".into()
     } else if expr == "new Array()" {
         "rlw_array(r)".into()
     } else if expr == "arg0[arg1 >>> 0]" {

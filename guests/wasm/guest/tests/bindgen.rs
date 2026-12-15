@@ -653,3 +653,51 @@ int main(void) {
         "wasm-worker-constructor",
     );
 }
+#[test]
+fn a_memory_buffer_view_aliases_guest_bytes() {
+    run(
+        r#"(module
+      (import "./t.js" "memory" (func (result externref)))
+      (import "./t.js" "buffer" (func (param externref) (result externref)))
+      (import "./t.js" "view" (func (param externref) (result externref)))
+      (memory 1))"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        memory: function() {
+            const ret = wasm.memory;
+            return ret;
+        },
+        buffer: function(arg0) {
+            const ret = arg0.buffer;
+            return ret;
+        },
+        view: function(arg0) {
+            const ret = new Int32Array(arg0);
+            return ret;
+        },
+    };
+}"#,
+        r#"
+#include <assert.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm=r};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    uint64_t memory,buffer,view;
+    assert(!rl_wasm_call(c,mem,0,NULL,&memory));
+    assert(!rl_wasm_call(c,mem,1,&memory,&buffer));
+    assert(rlw_num(r,rlw_get(r,buffer,"byteLength")) == 65536);
+    assert(!rl_wasm_call(c,mem,2,&buffer,&view));
+    const rlw_view *v = rlw_as_view(r,view);
+    assert(v && v->data==mem && v->width==4 && v->bytes==65536 && v->kind=='i');
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-bindgen-memory",
+    );
+}
