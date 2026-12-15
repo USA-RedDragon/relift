@@ -23,6 +23,12 @@ static int visit(struct dl_phdr_info *info, size_t size, void *opaque)
 
 uint64_t choose(uint64_t which)
 {
+    if (which == 11) {
+        volatile char frame[1048576];
+        frame[0] = 42;
+        frame[sizeof frame - 1] = 1;
+        return frame[0];
+    }
     if (which == 10) {
         int a[] = {9, -1, 20, 9};
         qsort(a, 4, sizeof *a, cmp);
