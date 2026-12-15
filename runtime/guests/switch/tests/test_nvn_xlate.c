@@ -24,6 +24,7 @@
 #ifdef RL_NVN_XLATE
 #include "rlx.h"
 #include <relift/datacheck.h>
+#include <relift/settings.h>
 #endif
 
 static int rm_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw)
@@ -476,6 +477,30 @@ TEST(nvn_a_program_missing_from_the_table_is_translated_at_run_time_and_kept)
     CHECK(f != NULL);
     fputs("0000000000000000\n", f);
     fclose(f);
+    nvn_xlate_added_reset();
+    CHECK(nvn_shader_spirv(key, &n) == NULL);
+
+    /* A native-math miss must never reuse the exact table, even across launches. */
+    rl_settings_declare_runtime();
+    CHECK(rl_settings_set("gpu.math", "native") == RL_SETTING_OK);
+    nvn_shader_tables_repick();
+    nvn_xlate_added_reset();
+    CHECK(nvn_shader_math_native());
+    CHECK(nvn_xlate_missing(key, why, sizeof why));
+    snprintf(path, sizeof path, "%s/added-native/%s/table-native.stamp", dir, key);
+    f = fopen(path, "r");
+    CHECK(f != NULL);
+    char stamp[96], expected[96];
+    CHECK(fgets(stamp, sizeof stamp, f) != NULL);
+    fclose(f);
+    snprintf(expected, sizeof expected, "%s-native\n", rlx_stamp());
+    CHECK(!strcmp(stamp, expected));
+    nvn_xlate_added_reset();
+    w = nvn_shader_spirv(key, &n);
+    CHECK(w && n);
+    free(w);
+    CHECK(rl_settings_set("gpu.math", "exact") == RL_SETTING_OK);
+    nvn_shader_tables_repick();
     nvn_xlate_added_reset();
     CHECK(nvn_shader_spirv(key, &n) == NULL);
 

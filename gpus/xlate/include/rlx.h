@@ -13,6 +13,7 @@
 #ifndef RELIFT_RLX_H
 #define RELIFT_RLX_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -91,6 +92,10 @@ void rlx_words_free(uint32_t *words, size_t n_words);
  */
 int rlx_write_one(const rlx *x, const uint8_t *code, size_t len, const uint8_t *control, size_t control_len,
                   const char *dir, char *why, size_t why_len);
+
+/** @brief Like rlx_write_one, with table-native.* and failed-native.txt when native is true. */
+int rlx_write_one_math(const rlx *x, const uint8_t *code, size_t len, const uint8_t *control, size_t control_len,
+                       const char *dir, bool native, char *why, size_t why_len);
 
 /**
  * @brief Translates every program of x on threads worker threads (0 for one per CPU) and writes in the folder dir

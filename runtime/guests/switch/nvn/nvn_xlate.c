@@ -183,12 +183,13 @@ static uint8_t *table_device(size_t *n)
     return slurp(path, n);
 }
 
-/** @brief Whether dir/table.stamp is the translator stamp stamp. */
+/** @brief Whether the added table matches both the translator and the active math mode. */
 static bool stamped(const char *dir, const char *stamp)
 {
     char line[32];
-    snprintf(line, sizeof line, "%s\n", stamp);
-    return same_file(dir, "table.stamp", (const uint8_t *)line, strlen(line));
+    bool native = nvn_shader_math_native();
+    snprintf(line, sizeof line, "%s%s\n", stamp, native ? "-native" : "");
+    return same_file(dir, native ? "table-native.stamp" : "table.stamp", (const uint8_t *)line, strlen(line));
 }
 
 static struct {
@@ -209,10 +210,10 @@ void nvn_xlate_added_load(void)
     pthread_mutex_unlock(&A.lock);
     nvn_xlate_wait();
     const char *stamp = nvn_shader_expected_stamp();
-    if (!stamp || nvn_shader_math_native())
+    if (!stamp)
         return;
     char root[1200];
-    snprintf(root, sizeof root, "%s/added", nvn_shader_dir());
+    snprintf(root, sizeof root, "%s/%s", nvn_shader_dir(), nvn_shader_math_native() ? "added-native" : "added");
     DIR *d = opendir(root);
     if (!d)
         return;
@@ -489,10 +490,8 @@ bool nvn_xlate_missing(const char *key, char *why, size_t why_n)
                  want ? want : "none");
         return false;
     }
-    if (nvn_shader_math_native()) {
-        snprintf(why, why_n, "the table is native-math, which the run-time translation does not make");
-        return false;
-    }
+    bool native = nvn_shader_math_native();
+    const char *root = native ? "added-native" : "added";
     if (nvn_tables_traced(nvn_shader_table_dir())) {
         snprintf(why, why_n, "the table is a trace-mode table");
         return false;
@@ -544,16 +543,17 @@ bool nvn_xlate_missing(const char *key, char *why, size_t why_n)
     int rc = -1;
     char xwhy[600] = "";
     char out[1300], tmp[1400];
-    snprintf(out, sizeof out, "%s/added/%.64s", shaders, key);
+    snprintf(out, sizeof out, "%s/%s/%.64s", shaders, root, key);
     snprintf(tmp, sizeof tmp, "%s.tmp-%d", out, (int)getpid());
     if (!done && M.x) {
-        snprintf(path, sizeof path, "%s/added", shaders);
+        snprintf(path, sizeof path, "%s/%s", shaders, root);
         nvn_mkdirs(path);
-        rc = rlx_write_one(M.x, code, n, ctl, ctl_n, tmp, xwhy, sizeof xwhy);
+        rc = rlx_write_one_math(M.x, code, n, ctl, ctl_n, tmp, native, xwhy, sizeof xwhy);
         if (!rc && rename(tmp, out) != 0) {
             /* another process made it first: read that one, it is the same */
             static const char *const files[] = { "table.rlspv", "table.rlspi", "table.stamp", "table.device",
-                                                 "failed.txt" };
+                                                 "failed.txt", "table-native.rlspv", "table-native.rlspi",
+                                                 "table-native.stamp", "failed-native.txt" };
             for (size_t i = 0; i < sizeof files / sizeof files[0]; i++) {
                 snprintf(path, sizeof path, "%s/%s", tmp, files[i]);
                 remove(path);
