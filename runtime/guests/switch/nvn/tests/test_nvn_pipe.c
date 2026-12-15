@@ -1344,6 +1344,9 @@ TEST(nvn_pipe_records_the_exact_texture_kinds_queued_behind_a_ready_library)
     k.nspec[1] = 1;
     k.spec_map[1][0] = (VkSpecializationMapEntry){ NVN_FETCH_KIND_SPEC, 0, 4 };
     k.spec[1][0] = NVN_KIND_AT_RUN_TIME;
+    char trace[300];
+    snprintf(trace, sizeof trace, "%s/demand.log", dir);
+    nvn_vk_tline_open(trace);
     VkPipeline generic = nvn_pipe_graphics(&k);
     CHECK(generic);
     nvn_pipe_record_graphics(keys, &k);
@@ -1352,6 +1355,24 @@ TEST(nvn_pipe_records_the_exact_texture_kinds_queued_behind_a_ready_library)
     k.spec[1][0] = 2;
     CHECK(nvn_pipe_graphics(&k) == generic);
     nvn_pipe_record_graphics(keys, &k);
+    nvn_vk_tline_open(NULL);
+    FILE *events = fopen(trace, "r");
+    CHECK(events);
+    char row[256];
+    unsigned blocking = 0, fallback = 0;
+    while (fgets(row, sizeof row, events)) {
+        if (row[0] != 'V')
+            continue;
+        unsigned long long start, end;
+        CHECK_EQ(sscanf(row, "V %llu %llu", &start, &end), 2);
+        CHECK(end >= start);
+        blocking += strstr(row, " direct ") != NULL || strstr(row, " demand ") != NULL;
+        fallback += strstr(row, " generic ") != NULL;
+    }
+    fclose(events);
+    remove(trace);
+    CHECK_EQ(blocking, 2u);
+    CHECK_EQ(fallback, 1u);
     /* Join the queued make before releasing its shader module or resetting the cache. */
     for (unsigned i = 0; i < 5000; i++) {
         nvn_pipe_held(&after, &graphics, &compute);

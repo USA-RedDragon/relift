@@ -165,6 +165,16 @@ static long tline_tid(void)
     return id;
 }
 
+void nvn_vk_tline_variant(uint64_t start, uint32_t stage, uint64_t module, uint32_t hash, const char *path,
+                          uint32_t coverage)
+{
+    if (!tline_on())
+        return;
+    uint64_t end = rl_clock_ns();
+    tline_put("V %llu %llu %ld %u %llx %08x %s %x\n", (unsigned long long)start, (unsigned long long)end,
+              tline_tid(), stage, (unsigned long long)module, hash, path, coverage);
+}
+
 void nvn_vk_tline_block(int64_t lo, int64_t mid, int64_t hi)
 {
     if (!tline_on())

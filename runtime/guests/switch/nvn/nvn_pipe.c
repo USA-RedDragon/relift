@@ -936,7 +936,8 @@ static void stage_key_log(const char *what, const stage_key *sk, bool late)
                               i, sk->modulation_table[i]);
         }
     }
-    rl_log(RL_LOG_INFO, "nvn", "pipe-key %s %s%s", what, late ? "LATE " : "", buf);
+    rl_log(RL_LOG_INFO, "nvn", "pipe-key %s %s%s hash=%08x", what, late ? "LATE " : "", buf,
+           hash_bytes(sk, sizeof *sk));
 }
 
 /** @brief The library of kind bits for k (flags is one VkGraphicsPipelineLibraryFlagBitsEXT), made or waited for. */
@@ -1577,7 +1578,8 @@ VkPipeline nvn_pipe_graphics_packed(const uint8_t *pk, uint32_t len, const char 
  * library covers a missing exact one immediately. If neither is ready, join a
  * pending make or reuse a warmed key before starting a cold exact make.
  */
-static VkPipeline draw_variant(const nvn_pipe_key *k, uint32_t stage, const stage_key *sk, nvn_pipe_key *rt)
+static VkPipeline draw_variant(const nvn_pipe_key *k, uint32_t stage, const stage_key *sk, nvn_pipe_key *rt,
+                               const char **path)
 {
     table *t = stage ? &P.fs : &P.pr;
     stage_key generic;
@@ -1591,6 +1593,7 @@ static VkPipeline draw_variant(const nvn_pipe_key *k, uint32_t stage, const stag
     bool specialize = ready && !exact;
     bool use_generic = fallback && fallback->state != 2 && (!exact || exact->state == 2);
     entry *chosen = use_generic ? fallback : exact;
+    *path = ready ? (exact && exact->p ? "ready" : "generic") : (use_generic ? "warm" : "demand");
     if (!ready && chosen && chosen->state == 0)
         chosen->wanted = true;
     pthread_mutex_unlock(&P.lock);
@@ -1648,12 +1651,19 @@ static VkPipeline graphics_made(const nvn_pipe_key *k)
         stage_key sk;
         stage_of(&part, s, &sk);
         VkPipeline have = peek(s ? &P.fs : &P.pr, &sk, sizeof sk, t_quiet ? NULL : &t_record_draw);
-        nvn_pipe_key rt = *k;
-        if (!have && !t_quiet && runtime_kinds(rt.nspec[s], rt.spec_map[s], rt.spec[s], true)) {
-            libs[1 + s] = draw_variant(k, s, &sk, &rt);
-        } else {
-            libs[1 + s] = have ? have : s ? fragment_library(k) : vertex_library(k);
+        if (have) {
+            libs[1 + s] = have;
+            continue;
         }
+        uint64_t start = rl_clock_ns();
+        const char *path = "direct";
+        nvn_pipe_key rt = *k;
+        if (!t_quiet && runtime_kinds(rt.nspec[s], rt.spec_map[s], rt.spec[s], true))
+            libs[1 + s] = draw_variant(k, s, &sk, &rt, &path);
+        else
+            libs[1 + s] = s ? fragment_library(k) : vertex_library(k);
+        if (!t_quiet)
+            nvn_vk_tline_variant(start, s, sk.m, hash_bytes(&sk, sizeof sk), path, k->alpha_to_coverage);
     }
     libs[3] = library(&P.fo, &fk, sizeof fk, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_OUTPUT_INTERFACE_BIT_EXT, k,
                       "fragment output library");
