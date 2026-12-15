@@ -377,6 +377,9 @@ uint64_t rlw_result(rl_ctx *c, uint8_t *mem, rlw_val v, char type)
     rlw_realm *r = ((rlw_bindgen *)c->host)->realm;
     switch (type) {
     case 'o': return optional(c, mem, v);
+    case 'B':
+        c->fp[0] = v == RLW_UNDEFINED || v == RLW_NULL ? 0xffffff : rlw_truthy(r,v);
+        break;
     case 'r':
         c->fp[0] = v;
         return RL_OK;

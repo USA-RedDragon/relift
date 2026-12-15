@@ -297,6 +297,15 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
         expression
     } else if let Some(s) = body
         .strip_prefix("const ret = ")
+        .and_then(|s| s.strip_suffix("; return isLikeNone(ret) ? 0xFFFFFF : ret ? 1 : 0;"))
+    {
+        if ty.results != [ValType::I32] {
+            return None;
+        }
+        out = 'B';
+        s
+    } else if let Some(s) = body
+        .strip_prefix("const ret = ")
         .and_then(|s| s.strip_suffix("; return isLikeNone(ret) ? 0 : addToExternrefTable0(ret);"))
     {
         out = 'o';
