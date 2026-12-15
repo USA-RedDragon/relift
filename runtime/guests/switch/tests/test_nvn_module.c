@@ -521,6 +521,42 @@ static bool write_one_table(const char *dir, const uint32_t *words, size_t bytes
     return ok;
 }
 
+#if defined(__linux__) && !defined(__ANDROID__)
+/** @brief Read and pread calls made by this thread, including the previous counter read. */
+static long long shader_syscr(void)
+{
+    FILE *f = fopen("/proc/thread-self/io", "r");
+    if (!f)
+        return -1;
+    char line[128];
+    long long count = -1;
+    while (fgets(line, sizeof line, f) && sscanf(line, "syscr: %lld", &count) != 1) {
+    }
+    fclose(f);
+    return count;
+}
+
+TEST(nvn_first_shader_use_does_not_read_the_open_table_from_disk)
+{
+    char dir[PATH_MAX], key[65];
+    CHECK(make_scratch(dir));
+    uint32_t words[16384] = { 0x07230203, 0x00010000, 0, 1 };
+    CHECK(write_one_table(dir, words, sizeof words, 0xd0));
+    setenv("RELIFT_NVN_TABLES", dir, 1);
+    CHECK_EQ(nvn_shader_count(), 1u);
+    CHECK(nvn_shader_key_at(0, key));
+    size_t n = 0;
+    long long a = shader_syscr(), b = shader_syscr();
+    uint32_t *out = nvn_shader_spirv(key, &n);
+    long long c = shader_syscr();
+    CHECK(a >= 0 && b > a);
+    CHECK_EQ(c - b, b - a);
+    CHECK(out && n == sizeof words / 4 && !memcmp(out, words, sizeof words));
+    free(out);
+    nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
+}
+#endif
+
 /** Whether words (n of them) put a variable at set 1 binding b. */
 static bool binds_at(const uint32_t *w, size_t n, uint32_t b)
 {
