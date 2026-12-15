@@ -23,6 +23,15 @@ static void check(const char *ca, const char *url, int success)
     rlw_val pair[] = {rlw_string(r,"X-Test",6),rlw_string(r,"local",5)};
     call(r,headers,"append",pair,2);
     rlw_set(r,params[1],"headers",headers);
+    rlw_val controller = call(r,global,"AbortController",NULL,0);
+    rlw_val signal = rlw_get(r,controller,"signal");
+    assert(rlw_get(r,signal,"aborted")==RLW_FALSE);
+    if (success<0) {
+        call(r,controller,"abort",NULL,0);
+        assert(rlw_get(r,signal,"aborted")==RLW_TRUE);
+    }
+    rlw_set(r,params[1],"signal",signal);
+    rlw_release(r,controller);
     rlw_val req = call(r,global,"Request",params,2);
     rlw_val p = call(r,global,"fetch",&req,1);
     assert(rlw_kind(r,p)==RLW_K_PROMISE);
@@ -30,7 +39,7 @@ static void check(const char *ca, const char *url, int success)
         assert(rlw_loop_wait(loop,5000));
         rlw_loop_run_once(loop);
     }
-    if (success) {
+    if (success>0) {
         if (rlw_promise_state(r,p)==RLW_REJECTED) {
             rlw_val reason=rlw_promise_value(r,p), message=rlw_get(r,reason,"message");
             fprintf(stderr,"fetch rejected: %s\n",rlw_str(r,message,NULL));
@@ -55,6 +64,7 @@ int main(int argc, char **argv)
 {
     assert(argc==4);
     check(argv[1],argv[2],1);
+    check(argv[1],argv[2],-1);
     check(argv[1],argv[3],0);
     check("",argv[2],0);
     check(NULL,argv[2],0);

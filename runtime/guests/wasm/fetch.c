@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define SIGNAL 0x5349474eu
 #define HEADERS 0x48445253u
 #define BODY_LIMIT (128u*1024u*1024u)
 
@@ -23,6 +24,8 @@ typedef struct {
     pthread_t thread;
     int started;
     atomic_int stop;
+    atomic_int *aborted;
+    rlw_val signal;
     rlw_val resolve,reject;
     char *url,*bundle,*bytes;
     size_t size,capacity;
@@ -146,7 +149,7 @@ static int cancelled(void *data, curl_off_t total, curl_off_t received, curl_off
 {
     (void)total; (void)received; (void)up; (void)sent;
     transfer *t = data;
-    return atomic_load(&t->stop);
+    return atomic_load(&t->stop) || (t->aborted && atomic_load(t->aborted));
 }
 
 static void *perform(void *data)
@@ -189,6 +192,7 @@ static void release_transfer(rlw_realm *r, void *data)
     atomic_store(&t->stop,1);
     if (t->started)
         pthread_join(t->thread,NULL);
+    rlw_release(r,t->signal);
     rlw_release(r,t->resolve); rlw_release(r,t->reject);
     curl_slist_free_all(t->headers);
     free(t->bytes); free(t->url); free(t->bundle); free(t);
@@ -208,6 +212,8 @@ static rlw_val complete(rlw_realm *r, void *data, rlw_val self, const rlw_val *a
     (void)self; (void)a; (void)n;
     transfer *t = data;
     rlw_val obj;
+    if (t->aborted && atomic_load(t->aborted))
+        t->error = CURLE_ABORTED_BY_CALLBACK;
     if (!t->error) {
         obj = rlw_instance(r,"Response");
         rlw_set(r,obj,"status",rlw_number(r,t->status));
@@ -252,13 +258,46 @@ static rlw_val fetch(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, u
     rlw_val fn = rlw_function_owning(r,complete,t,release_transfer);
     t->ticket = rlw_loop_defer(config->loop,fn);
     rlw_release(r,fn);
-    if (!t->url || !t->bundle || init_status || pthread_create(&t->thread,NULL,perform,t)) {
+    rlw_val signal = rlw_get(r,req,"signal");
+    t->signal = rlw_get(r,signal,"\001aborted");
+    rlw_release(r,signal);
+    t->aborted = rlw_host_ptr(r,t->signal,SIGNAL);
+    if (!t->url || !t->bundle || init_status || (t->aborted && atomic_load(t->aborted)) || pthread_create(&t->thread,NULL,perform,t)) {
         t->error = CURLE_FAILED_INIT;
         rlw_loop_signal(t->ticket);
     } else {
         t->started = 1;
     }
     return p;
+}
+
+static rlw_val abort_request(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data;
+    rlw_val signal = rlw_get(r,self,"signal"), ptr = rlw_get(r,signal,"\001aborted");
+    atomic_int *aborted = rlw_host_ptr(r,ptr,SIGNAL);
+    if (aborted && !atomic_exchange(aborted,1)) {
+        rlw_set(r,signal,"aborted",RLW_TRUE);
+        if (n)
+            rlw_set(r,signal,"reason",rlw_retain(r,a[0]));
+    }
+    rlw_release(r,ptr); rlw_release(r,signal);
+    return RLW_UNDEFINED;
+}
+
+static rlw_val controller(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data; (void)self; (void)a; (void)n;
+    atomic_int *aborted = malloc(sizeof *aborted);
+    if (!aborted)
+        abort();
+    atomic_init(aborted,0);
+    rlw_val obj = rlw_instance(r,"AbortController"), signal = rlw_instance(r,"AbortSignal");
+    rlw_set(r,signal,"\001aborted",rlw_host(r,SIGNAL,aborted,free));
+    rlw_set(r,signal,"aborted",RLW_FALSE);
+    rlw_set(r,obj,"signal",signal);
+    rlw_set(r,obj,"abort",rlw_function(r,abort_request,NULL));
+    return obj;
 }
 
 static void drop_config(rlw_realm *r, void *data)
@@ -278,6 +317,7 @@ void rlw_fetch_attach(rlw_loop *loop, rlw_val global, const char *ca_bundle)
         abort();
     *config = (fetch_config){loop,host_bundle(ca_bundle)};
     rlw_set(r,global,"fetch",rlw_function_owning(r,fetch,config,drop_config));
+    rlw_set(r,global,"AbortController",rlw_function(r,controller,NULL));
     rlw_set(r,global,"Headers",rlw_function(r,make_headers,NULL));
     rlw_set(r,global,"Request",rlw_function(r,make_request,NULL));
 }
