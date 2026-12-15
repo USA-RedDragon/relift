@@ -2120,6 +2120,16 @@ fn lift_and_emit(
     })
 }
 
+// Reopening the resolved path can run a newer build or fail with ENOENT
+// after an updater replaces the executable. Procfs keeps the running image.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn lift_executable() -> std::io::Result<PathBuf> {
+    Ok(PathBuf::from("/proc/self/exe"))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+use std::env::current_exe as lift_executable;
+
 /// Runs the lift and emit in a child relift (this executable, the same
 /// arguments, [`EMIT_RECORD`] set), so the memory they use is gone before
 /// the compilers start, and reads back what it emitted.
@@ -2133,7 +2143,7 @@ fn lift_in_child(out: &Path) -> Result<EmitRecord, BoxError> {
     std::fs::create_dir_all(out)?;
     let rec = out.join("emit.txt");
     let _ = std::fs::remove_file(&rec);
-    let status = relift_proc::command(&std::env::current_exe()?)
+    let status = relift_proc::command(lift_executable()?)
         .args(std::env::args_os().skip(1))
         .env(EMIT_RECORD, &rec)
         .status()?;
@@ -3472,6 +3482,53 @@ mod fp_mxcsr_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A compiler or updater may replace the executable between startup and the lift.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn lift_child_survives_binary_replacement() {
+        use std::fs;
+        use std::io::Read as _;
+        use std::process::Stdio;
+
+        const CHILD: &str = "_RELIFT_TEST_REPLACED";
+        if std::env::var_os(CHILD).is_some() {
+            if let Some(record) = std::env::var_os(EMIT_RECORD) {
+                relift_cache::write_if_changed(Path::new(&record), b"module original\n").unwrap();
+                return;
+            }
+            // The parent closes the pipe only after replacing our executable.
+            assert_eq!(std::io::stdin().read(&mut [0]).unwrap(), 0);
+            let record = lift_in_child(Path::new("out")).unwrap();
+            assert_eq!(record.modules, ["original"]);
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("relift-reexec-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let bin = dir.join("test");
+        let exe = std::env::current_exe().unwrap();
+        relift_cache::write_if_changed(&bin, &fs::read(&exe).unwrap()).unwrap();
+        fs::set_permissions(&bin, fs::metadata(exe).unwrap().permissions()).unwrap();
+        relift_cache::write_if_changed(&dir.join("relift.toml"), b"# test\n").unwrap();
+        relift_cache::write_if_changed(&dir.join("replacement"), b"not the original").unwrap();
+        let mut child = relift_proc::command(&bin)
+            .args([
+                "--exact",
+                "build::tests::lift_child_survives_binary_replacement",
+            ])
+            .env(CHILD, "1")
+            .env_remove(EMIT_RECORD)
+            .current_dir(&dir)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        fs::rename(dir.join("replacement"), bin).unwrap();
+        drop(child.stdin.take());
+        let status = child.wait().unwrap();
+        let ran = dir.join("out/emit.txt").is_file();
+        fs::remove_dir_all(dir).unwrap();
+        assert!(status.success() && ran);
+    }
 
     fn lifted(entry: u64) -> relift_emit::Override {
         relift_emit::Override {
