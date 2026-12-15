@@ -385,6 +385,9 @@ fn native_executable(image: &mut File) -> io::Result<bool> {
 }
 
 impl LibrarySource for Backend {
+    fn project(&self, id: &str) -> Option<PathBuf> {
+        self.catalog.project(id)
+    }
     fn artwork(&self, id: &str) -> Option<Arc<ColorImage>> {
         self.catalog.artwork(id)
     }
@@ -493,6 +496,9 @@ impl QueueSink for Backend {
 /// Entries copied out of the backend so the UI can borrow the sink mutably at the same time.
 pub struct Snapshot(pub Vec<Entry>, Arc<Catalog>);
 impl LibrarySource for Snapshot {
+    fn project(&self, id: &str) -> Option<PathBuf> {
+        self.1.project(id)
+    }
     fn artwork(&self, id: &str) -> Option<Arc<ColorImage>> {
         self.1.artwork(id)
     }
@@ -547,6 +553,10 @@ struct CatalogSlot {
 }
 
 impl Catalog {
+    fn project(&self, id: &str) -> Option<PathBuf> {
+        let entry = &self.lib.entries[self.slots.get(id)?.entry];
+        crate::rebuild::project(&entry.latest().path).map(PathBuf::from)
+    }
     fn scan(paths: &[PathBuf]) -> Self {
         let lib = scan::scan(paths);
         let slots = lib

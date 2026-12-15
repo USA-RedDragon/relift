@@ -30,6 +30,9 @@ impl LibraryView {
 /// Supplies library entries. A separate library module implements this.
 pub trait LibrarySource {
     fn entries(&self) -> Vec<Entry>;
+    fn project(&self, _id: &str) -> Option<std::path::PathBuf> {
+        None
+    }
 
     /// The game's embedded icon, or `None` when unavailable. Repeated lookups
     /// share the same pixels until the library is rescanned.

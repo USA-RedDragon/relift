@@ -248,6 +248,7 @@ pub use navigation::Navigate;
 use navigation::{Register, Role};
 mod mods_view;
 mod preferences;
+mod updates;
 pub use settings_view::default_components_root;
 mod queue_view;
 mod resources_view;
@@ -255,6 +256,7 @@ mod settings_view;
 mod source_view;
 
 pub struct Launcher {
+    updates: updates::Updates,
     source: Option<source_view::SourceView>,
     builds: std::collections::VecDeque<source_view::SourceView>,
     /// The relift binary (`--cli`); the Settings step reads its schema.
@@ -279,6 +281,7 @@ pub struct Launcher {
 impl Default for Launcher {
     fn default() -> Self {
         Self {
+            updates: Default::default(),
             source: None,
             builds: Default::default(),
             relift: None,
@@ -352,6 +355,14 @@ impl Launcher {
                 })
                 .collect();
 
+            self.updates.tick(
+                ctx,
+                lib,
+                &entries,
+                self.relift.as_deref(),
+                &self.components,
+                queue,
+            );
             self.selected = self.selected.min(entries.len().saturating_sub(1));
             if let Some(id) = &self.expanded {
                 if let Some(index) = entries.iter().position(|entry| &entry.id == id) {
@@ -732,13 +743,15 @@ impl Launcher {
                 return;
             }
             if right {
-                self.action = (self.action + 1).min(ACTIONS.len() - 1);
+                self.action = (self.action + 1).min(self.updates.menu(id).len() - 1);
             }
             if left {
                 self.action = self.action.saturating_sub(1);
             }
             if enter {
-                queue.send(ACTIONS[self.action].1(id.clone()));
+                let menu = self.updates.menu(id);
+                let event = menu[self.action.min(menu.len() - 1)].1(id.clone());
+                self.project_action(id.clone(), event, queue);
                 self.expanded = None;
             }
             return;
@@ -855,6 +868,15 @@ impl Launcher {
                         galley,
                         INK,
                     );
+                    if let Some(label) = self.updates.badge(&e.id) {
+                        p.text(
+                            rect.center_bottom() - egui::vec2(0., 2.),
+                            egui::Align2::CENTER_BOTTOM,
+                            label,
+                            bold(11.),
+                            ACCENT,
+                        );
+                    }
                     let side = if narrow { 38. } else { 42. };
                     let menu = egui::Rect::from_min_size(
                         cover.right_top() + egui::vec2(-side - 4., 10.),
@@ -912,9 +934,13 @@ impl Launcher {
                     format!("{} · {}", game.title, game.detail)
                 };
                 ui.label(RichText::new(info).small().color(MUT));
+                let reasons = self.updates.reasons(&game.id);
+                if !reasons.is_empty() {
+                    ui.label(RichText::new(reasons.join(" · ")).small().color(ACCENT));
+                }
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().button_padding = egui::vec2(8., 6.);
-                    for (i, (name, event)) in ACTIONS.iter().enumerate() {
+                    for (i, (name, event)) in self.updates.menu(&game.id).iter().enumerate() {
                         let mut button = egui::Button::new(RichText::new(*name).font(bold(13.)));
                         if self.action == i {
                             button = button.stroke(egui::Stroke::new(1., ACCENT));
@@ -926,6 +952,8 @@ impl Launcher {
                         }
                         if item.clicked() {
                             queue.send(event(game.id.clone()));
+                        if ui.add(button).clicked() {
+                            self.project_action(game.id.clone(), event(game.id.clone()), queue);
                             self.expanded = None;
                         }
                     }
@@ -956,6 +984,9 @@ impl Launcher {
                     self.selected = i;
                     self.expanded = None;
                     queue.send(QueueEvent::Launch(e.id.clone()));
+                }
+                if let Some(label) = self.updates.badge(&e.id) {
+                    ui.label(RichText::new(label).small().color(ACCENT));
                 }
                 if ui.button("⋮").clicked() {
                     self.toggle_menu(i, e);
@@ -1474,6 +1505,63 @@ mod tests {
         assert!(l.expanded.is_none());
         frame(&mut l, &Two, 900., &mut q, vec![key(Key::Enter)]);
         assert_eq!(q.0, vec![QueueEvent::Launch("b".into())]);
+    }
+
+    #[test]
+    #[ignore = "requires RELIFT_BINARY"]
+    fn project_menu_opens_mods_and_reviews_a_changed_game() {
+        let root = tempfile::tempdir().unwrap();
+        let cli = std::path::PathBuf::from(std::env::var_os("RELIFT_BINARY").unwrap());
+        let project = root.path().join("test");
+        std::fs::create_dir(&project).unwrap();
+        crate::fixture_file(
+            project.join("relift.toml"),
+            b"[game]\nguest='gb'\ntitle='a'\n",
+        )
+        .unwrap();
+        let rom = root.path().join("test.gb");
+        crate::fixture_file(&rom, vec![0; 32768]).unwrap();
+        let inputs = crate::Inputs::new(&project, "gb", Some(&rom), None, vec![]).unwrap();
+        crate::rebuild::Receipt::capture(&cli, &project, inputs)
+            .unwrap()
+            .publish(&project)
+            .unwrap();
+        crate::fixture_file(&rom, vec![1; 32768]).unwrap();
+        let mut launcher = Launcher {
+            relift: Some(cli),
+            ..Default::default()
+        };
+        let mut q = Recorder::default();
+        struct Game(std::path::PathBuf);
+        impl LibrarySource for Game {
+            fn entries(&self) -> Vec<Entry> {
+                Two.entries()
+            }
+            fn project(&self, id: &str) -> Option<std::path::PathBuf> {
+                (id == "a").then(|| self.0.clone())
+            }
+        }
+        let game = Game(project);
+        frame(&mut launcher, &game, 900., &mut q, vec![key(Key::X)]);
+        frame(&mut launcher, &game, 900., &mut q, vec![key(Key::Enter)]);
+        assert!(launcher.source.as_ref().unwrap().project_mods());
+        launcher.source = None;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while launcher.updates.reasons("a").is_empty() {
+            assert!(std::time::Instant::now() < deadline);
+            frame(&mut launcher, &game, 900., &mut q, vec![]);
+            std::thread::yield_now();
+        }
+        frame(&mut launcher, &game, 900., &mut q, vec![key(Key::X)]);
+        frame(
+            &mut launcher,
+            &game,
+            900.,
+            &mut q,
+            vec![key(Key::ArrowRight), key(Key::Enter)],
+        );
+        assert_eq!(q.0.last(), Some(&QueueEvent::Rebuild("a".into())));
+        assert!(launcher.source.is_some());
     }
 
     #[test]

@@ -81,6 +81,18 @@ impl ModsView {
         })
     }
 
+    pub fn apply(&self) -> Result<(), String> {
+        let project = &self.model.project;
+        let Some(mut built) = crate::rebuild::load(project).map_err(|e| e.to_string())? else {
+            return Ok(());
+        };
+        if signature(&built.inputs.rows, true) != signature(&self.model.rows, true) {
+            return Err("Code patches changed. Review rebuild.".into());
+        }
+        built.inputs.rows.clone_from(&self.model.rows);
+        built.publish(project).map_err(|e| e.to_string())
+    }
+
     pub fn changed(&self, code: bool) -> bool {
         signature(&self.model.rows, code) != signature(&self.live, code)
     }

@@ -115,6 +115,13 @@ pub(crate) fn inventory(cli: &Path, project: &Path) -> io::Result<Vec<(String, S
         .collect())
 }
 
+pub(crate) fn project(path: &Path) -> Option<&Path> {
+    let host = path.parent()?;
+    host.ends_with("build/host")
+        .then(|| host.parent()?.parent())
+        .flatten()
+}
+
 pub(crate) fn load(project: &Path) -> io::Result<Option<Receipt>> {
     let path = project.join(FILE);
     if !path.try_exists()? {

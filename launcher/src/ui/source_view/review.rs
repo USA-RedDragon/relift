@@ -5,6 +5,7 @@ use settings_view::SettingsView;
 use std::path::Path;
 
 pub(super) struct Review {
+    pub(super) reason: Option<String>,
     rows: Vec<(&'static str, String, usize)>,
     pub(super) request: crate::BuildRequest,
     pub(super) missing: Vec<String>,
@@ -155,6 +156,7 @@ impl Review {
             rows.insert(6, ("Packaging tool", packaging.into(), 2));
         }
         Self {
+            reason: None,
             rows,
             request: crate::BuildRequest {
                 inputs,
@@ -225,8 +227,18 @@ impl Review {
             .map(|r| r.1.as_str())
     }
     pub(super) fn show(&mut self, ui: &mut Ui, phone: bool) -> Option<usize> {
-        ui.label(RichText::new("Review your build").font(bold(if phone { 24. } else { 28. })));
-        ui.label(RichText::new("Check your choices before building.").color(MUT));
+        let (title, detail) = match &self.reason {
+            Some(why) => (
+                "Review rebuild",
+                format!("{why}. Keep the working build until the replacement succeeds."),
+            ),
+            None => (
+                "Review your build",
+                "Check your choices before building.".to_string(),
+            ),
+        };
+        ui.label(RichText::new(title).font(bold(if phone { 24. } else { 28. })));
+        ui.label(RichText::new(detail).color(MUT));
         if let Some(error) = &self.error {
             ui.colored_label(ERROR, error);
         }
