@@ -848,7 +848,7 @@ TEST(nvn_indirect_draw_reads_wait_only_for_the_work_that_writes_them)
 }
 
 /**
- * An indirect draw's words in a mirrored pool settle as words in an imported one: the transform feedback counts a batch
+ * An indirect draw's words in a mirrored pool settle as words in an imported one: the indirect words a batch
  * already submitted wrote are waited for in flight and land in guest memory, with the open batch left open and nothing
  * submitted; words no work writes are read at once; words the open batch writes still submit it and wait.
  */
@@ -862,9 +862,8 @@ TEST(nvn_indirect_draw_reads_in_a_mirror_wait_only_for_their_writers)
     uint8_t *m = t_mem();
     CHECK(nvn_pool_make(pool, at, size, 0));
     uint64_t gpu = nvn_pool_gpu(pool);
-    if (gpu == at || !g.transform_feedback) {
-        CHECK(!getenv("RELIFT_VK_REQUIRE") || g.transform_feedback);
-        printf("  skipped: no host Vulkan device mirrors the pool or has transform feedback\n");
+    if (gpu == at) {
+        printf("  skipped: no host Vulkan device mirrors the pool\n");
         CHECK_EQ(rl_settings_set("nvn.memory", "auto"), RL_SETTING_OK);
         return;
     }
@@ -877,24 +876,23 @@ TEST(nvn_indirect_draw_reads_in_a_mirror_wait_only_for_their_writers)
     r.mem = m;
     r.st = &st;
     memset(m + at, 0xee, 0x1000);
-    for (uint32_t i = 0; i < 4; i++)
-        rl_st32(m, at + 0x404 + 4 * i, 12u + 4 * i);
-    uint64_t a = gpu + 0x400, b = gpu + 0x600;
-    nvn_cmd e;
-    memset(&e, 0, sizeof e);
-    /* a batch already submitted moves counts into b's words 1 to 4 on the device */
+    /* Mirrored transform-feedback controls move on the CPU, so use a transfer that
+     * actually writes the mirror in the recorded batch, as a shader writer would. */
+    const uint32_t words[] = { 12, 16, 20, 24 };
+    void *buf = NULL;
+    uint64_t off = 0;
+    CHECK(nvn_guest_buffer(at, size, &buf, &off));
+    CHECK(nvn_mirror_sync(&r, false));
     CHECK(nvn_vk_begin(&r));
-    e.op = NVN_CMD_RESUME_TRANSFORM_FEEDBACK;
-    e.x[1] = a;
-    CHECK_EQ(nvn_xfb_cmd(&r, &e), RL_OK);
-    e.op = NVN_CMD_END_TRANSFORM_FEEDBACK;
-    e.x[1] = b;
-    CHECK_EQ(nvn_xfb_cmd(&r, &e), RL_OK);
+    VK(vkCmdUpdateBuffer)(g.cb, (VkBuffer)buf, off + 0x604, sizeof words, words);
+    nvn_vk_barrier(g.cb);
+    nvn_mirror_written(gpu + 0x604, sizeof words);
+    nvn_vk_mark_write_range(at + 0x604, sizeof words);
     CHECK(nvn_vk_submit(&r));
     CHECK(nvn_vk_begin(&r));
     uint64_t n0[3], n1[3], before = nvn_vk_submitted();
     nvn_draw_indirect_counts(n0);
-    CHECK(nvn_draw_indirect_settle(&r, nvn_gpu_guest(b + 4), 16));
+    CHECK(nvn_draw_indirect_settle(&r, nvn_gpu_guest(gpu + 0x604), 16));
     nvn_draw_indirect_counts(n1);
     for (uint32_t i = 0; i < 4; i++)
         CHECK_EQ(rl_ld32(m, at + 0x604 + 4 * i), 12u + 4 * i);
@@ -909,12 +907,11 @@ TEST(nvn_indirect_draw_reads_in_a_mirror_wait_only_for_their_writers)
     CHECK_EQ(nvn_vk_submitted(), before);
     CHECK_EQ(n1[0], n0[0]);
     /* the open batch writes the words: it is submitted and waited for, and they land */
-    e.op = NVN_CMD_RESUME_TRANSFORM_FEEDBACK;
-    e.x[1] = a;
-    CHECK_EQ(nvn_xfb_cmd(&r, &e), RL_OK);
-    e.op = NVN_CMD_END_TRANSFORM_FEEDBACK;
-    e.x[1] = gpu + 0x800;
-    CHECK_EQ(nvn_xfb_cmd(&r, &e), RL_OK);
+    VK(vkCmdUpdateBuffer)(g.cb, (VkBuffer)buf, off + 0x804, sizeof words, words);
+    nvn_vk_barrier(g.cb);
+    nvn_mirror_written(gpu + 0x804, sizeof words);
+    nvn_vk_mark_write_range(at + 0x804, sizeof words);
+    CHECK(nvn_vk_recording_writes(at + 0x804, sizeof words));
     nvn_draw_indirect_counts(n0);
     CHECK(nvn_draw_indirect_settle(&r, nvn_gpu_guest(gpu + 0x804), 16));
     nvn_draw_indirect_counts(n1);
