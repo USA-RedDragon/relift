@@ -11,20 +11,20 @@ layout(local_size_x = 128) in;
 shared uint g_groupSharedBlendItemCount;
 shared uvec2 g_groupSharedBlendItems[CMAA2_BLEND_ITEM_SLM_SIZE];
 
-void FindZLineLengths(out float lineLengthLeft, out float lineLengthRight, uvec2 screenPos, bool horizontal,
+void FindZLineLengths(out float lineLengthLeft, out float lineLengthRight, uvec2 screenPos, bool alongX,
                       bool invertedZShape, const vec2 stepRight)
 {
     /////////////////////////////////////////////////////////////////////////////////////////////////
     // TODO (original): a cleaner and faster way to get to these - a precalculated array indexing maybe?
     uint maskLeft, bitsContinueLeft, maskRight, bitsContinueRight;
     {
-        // Horizontal (vertical is the same, just rotated 90- counter-clockwise)
+        // AlongX (vertical is the same, just rotated 90- counter-clockwise)
         // Inverted Z case:              // Normal Z case:
         //   __                          // __
         //  X|                           //  X|
         // --                            //   --
         uint maskTraceLeft, maskTraceRight;
-        if (horizontal) {
+        if (alongX) {
             maskTraceLeft = 0x08u;   // tracing top edge
             maskTraceRight = 0x02u;  // tracing bottom edge
         } else {
@@ -72,7 +72,7 @@ void FindZLineLengths(out float lineLengthLeft, out float lineLengthRight, uvec2
     }
 }
 
-bool CollectBlendZs(uvec2 screenPos, bool horizontal, bool invertedZShape, float shapeQualityScore,
+bool CollectBlendZs(uvec2 screenPos, bool alongX, bool invertedZShape, float shapeQualityScore,
                     float lineLengthLeft, float lineLengthRight, vec2 stepRight)
 {
     float leftOdd = c_symmetryCorrectionOffset * fmod2(lineLengthLeft);
@@ -95,7 +95,7 @@ bool CollectBlendZs(uvec2 screenPos, bool horizontal, bool invertedZShape, float
     float lerpFromK = (0.5 - leftOdd - loopFrom) * lerpStep;
 
     uint itemHeader = (screenPos.x << 18) | (0u << 14) | screenPos.y;
-    uint itemValStatic = ((horizontal ? 1u : 0u) << 31) | ((invertedZShape ? 1u : 0u) << 30);
+    uint itemValStatic = ((alongX ? 1u : 0u) << 31) | ((invertedZShape ? 1u : 0u) << 30);
 
     for (float i = loopFrom; i <= loopTo; i++) {
         float secondPart = i > 0.0 ? 1.0 : 0.0;
@@ -113,10 +113,10 @@ bool CollectBlendZs(uvec2 screenPos, bool horizontal, bool invertedZShape, float
     return true;
 }
 
-void BlendZs(uvec2 screenPos, bool horizontal, bool invertedZShape, float shapeQualityScore, float lineLengthLeft,
+void BlendZs(uvec2 screenPos, bool alongX, bool invertedZShape, float shapeQualityScore, float lineLengthLeft,
              float lineLengthRight, vec2 stepRight)
 {
-    vec2 blendDir = horizontal ? vec2(0, -1) : vec2(-1, 0);
+    vec2 blendDir = alongX ? vec2(0, -1) : vec2(-1, 0);
 
     if (invertedZShape)
         blendDir = -blendDir;
@@ -152,7 +152,7 @@ void BlendZs(uvec2 screenPos, bool horizontal, bool invertedZShape, float shapeQ
     }
 }
 
-void DetectZsHorizontal(in vec4 edges, in vec4 edgesM1P0, in vec4 edgesP1P0, in vec4 edgesP2P0,
+void DetectZsAlongX(in vec4 edges, in vec4 edgesM1P0, in vec4 edgesP1P0, in vec4 edgesP2P0,
                         out float invertedZScore, out float normalZScore)
 {
     // Inverted Z case:
@@ -235,17 +235,17 @@ void main()
             float invertedZScore;
             float normalZScore;
             float maxScore;
-            bool horizontal = true;
+            bool alongX = true;
             bool invertedZ = false;
 
             ///////////////////////////////////////////////////////////////////////////////////////////
-            // horizontal
+            // alongX
             {
                 vec4 edgesM1P0 = edgesLeft;
                 vec4 edgesP1P0 = edgesRight;
                 vec4 edgesP2P0 = UnpackEdgesFlt(LoadEdge(pixelPos, ivec2(2, 0)));
 
-                DetectZsHorizontal(edges, edgesM1P0, edgesP1P0, edgesP2P0, invertedZScore, normalZScore);
+                DetectZsAlongX(edges, edgesM1P0, edgesP1P0, edgesP2P0, invertedZScore, normalZScore);
                 maxScore = max(invertedZScore, normalZScore);
 
                 if (maxScore > 0.0) {
@@ -257,7 +257,7 @@ void main()
             ///////////////////////////////////////////////////////////////////////////////////////////
             // vertical
             {
-                // Reuse the same code for vertical (used for horizontal above), but rotate input data 90 degrees
+                // Reuse the same code for vertical (used for alongX above), but rotate input data 90 degrees
                 // counter-clockwise, so that:
                 // left     becomes     bottom
                 // top      becomes     left
@@ -269,12 +269,12 @@ void main()
                 vec4 edgesP1P0 = edgesTop;
                 vec4 edgesP2P0 = UnpackEdgesFlt(LoadEdge(pixelPos, ivec2(0, -2)));
 
-                DetectZsHorizontal(edges.argb, edgesM1P0.argb, edgesP1P0.argb, edgesP2P0.argb, invertedZScore, normalZScore);
+                DetectZsAlongX(edges.argb, edgesM1P0.argb, edgesP1P0.argb, edgesP2P0.argb, invertedZScore, normalZScore);
                 float vertScore = max(invertedZScore, normalZScore);
 
                 if (vertScore > maxScore) {
                     maxScore = vertScore;
-                    horizontal = false;
+                    alongX = false;
                     invertedZ = invertedZScore > normalZScore;
                 }
             }
@@ -283,9 +283,9 @@ void main()
             if (maxScore > 0.0) {
                 float shapeQualityScore = floor(clamp(4.0 - maxScore, 0.0, 3.0));  // 0 - best quality, 1 - some edges missing but ok, 2 & 3 - dubious but better than nothing
 
-                const vec2 stepRight = horizontal ? vec2(1, 0) : vec2(0, -1);
+                const vec2 stepRight = alongX ? vec2(1, 0) : vec2(0, -1);
                 float lineLengthLeft, lineLengthRight;
-                FindZLineLengths(lineLengthLeft, lineLengthRight, pixelPos, horizontal, invertedZ, stepRight);
+                FindZLineLengths(lineLengthLeft, lineLengthRight, pixelPos, alongX, invertedZ, stepRight);
 
                 lineLengthLeft -= shapeQualityScore;
                 lineLengthRight -= shapeQualityScore;
@@ -293,9 +293,9 @@ void main()
                 if ((lineLengthLeft + lineLengthRight) >= 5.0) {
                     // try adding to SLM but fall back to in-place processing if full (which only really happens in
                     // synthetic test cases)
-                    if (!CollectBlendZs(pixelPos, horizontal, invertedZ, shapeQualityScore, lineLengthLeft,
+                    if (!CollectBlendZs(pixelPos, alongX, invertedZ, shapeQualityScore, lineLengthLeft,
                                         lineLengthRight, stepRight))
-                        BlendZs(pixelPos, horizontal, invertedZ, shapeQualityScore, lineLengthLeft, lineLengthRight,
+                        BlendZs(pixelPos, alongX, invertedZ, shapeQualityScore, lineLengthLeft, lineLengthRight,
                                 stepRight);
                 }
             }
@@ -317,14 +317,14 @@ void main()
 
         uvec2 startingPos = uvec2((itemVal.x >> 18), itemVal.x & 0x3FFFu);
 
-        bool itemHorizontal = ((itemVal.y >> 31) & 1u) != 0u;
+        bool itemAlongX = ((itemVal.y >> 31) & 1u) != 0u;
         bool itemInvertedZ = ((itemVal.y >> 30) & 1u) != 0u;
         float itemStepIndex = float((itemVal.y >> 20) & 0x3FFu) - 256.0;
         float itemSrcOffset = float((itemVal.y >> 10) & 0x3FFu) - 256.0;
         float itemLerpK = float(itemVal.y & 0x3FFu) / 1023.0;
 
-        vec2 itemStepRight = itemHorizontal ? vec2(1, 0) : vec2(0, -1);
-        vec2 itemBlendDir = itemHorizontal ? vec2(0, -1) : vec2(-1, 0);
+        vec2 itemStepRight = itemAlongX ? vec2(1, 0) : vec2(0, -1);
+        vec2 itemBlendDir = itemAlongX ? vec2(0, -1) : vec2(-1, 0);
         if (itemInvertedZ)
             itemBlendDir = -itemBlendDir;
 

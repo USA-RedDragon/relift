@@ -332,11 +332,50 @@ const char *rl_menu_choice_unavailable(const rl_setting_def *d, uint32_t i, char
 void rl_menu_choice_title(const rl_setting_def *d, uint32_t i, char *out, size_t size)
 {
     const char *name = choice_word(d, i);
-    if (strcmp(d->key, "picture.upscaler") || i != RL_UPSCALE_AUTO) {
+    if (!strcmp(d->key, "video.frame_generation_method") && !i) {
+        const char *method = "Off";
+        if (rl_setting_enum("video.frame_generation")) {
+#ifdef RL_HAS_FG_METHOD_STATUS
+            uint32_t actual = rl_fg_effective_method();
+            method = actual && actual < d->nchoices ? choice_word(d, actual) : "waiting for a frame";
+#elif defined(RL_HAS_FSR3_FG)
+            method = "FSR 3 Frame Generation";
+#else
+            method = "relift motion interpolation";
+#endif
+        }
+        snprintf(out, size, "Auto (%s)", method);
+        return;
+    }
+    if (strcmp(d->key, "picture.upscaler")) {
         snprintf(out, size, "%s", name);
         return;
     }
-    if (!in_frame_stage()) {
+    bool inside = in_frame_stage();
+    uint32_t aa = rl_setting_enum("picture.aa");
+    const rl_setting_def *modes = rl_settings_def("picture.aa");
+    if (inside && modes && rl_upscale_native_aa(aa) != RL_UPSCALE_OFF &&
+        (i == RL_UPSCALE_AUTO || i == rl_setting_enum(d->key))) {
+        snprintf(out, size, "%s (using %s)", i == RL_UPSCALE_AUTO ? "Auto" : name, choice_word(modes, aa));
+        return;
+    }
+    if (i != RL_UPSCALE_AUTO) {
+        uint32_t recorded = i;
+        if (i == rl_setting_enum(d->key)) {
+            if (!inside)
+                recorded = rl_upscale_spatial(i);
+#ifdef RL_UPSCALE_VENDOR_STATUS
+            else if (i != RL_UPSCALE_GAME && rl_upscale_effective() != RL_UPSCALE_AUTO)
+                recorded = rl_upscale_effective();
+#endif
+        }
+        if (recorded != i)
+            snprintf(out, size, "%s (using %s)", name, choice_word(d, recorded));
+        else
+            snprintf(out, size, "%s", name);
+        return;
+    }
+    if (!inside) {
         snprintf(out, size, "Auto (Off in window)");
         return;
     }
