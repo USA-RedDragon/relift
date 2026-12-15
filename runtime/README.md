@@ -491,6 +491,10 @@ NVN debug groups and markers appear alongside these generated labels. The layer 
 
 The capture is written to `renderdoc.capture_dir`, by default the `captures` folder of the user data folder, as `<app>_capture.rdc`. Open it with `qrenderdoc file.rdc`, or script it: `qrenderdoc --python script.py` with the `renderdoc` module opens the file, lists the draws and reads textures and buffers (run it under `xvfb-run -a` for no window). The in-application API header is vendored in `third_party/renderdoc` (MIT, see its NOTICE); `core/capture.c` finds `RENDERDOC_GetAPI` in the library the layer loaded into the process and links nothing.
 
+## Counting alias transfers
+
+`RELIFT_NVN_AB=ALIAS_REFILL:60 RELIFT_NVN_AB_CSV=counts.csv` alternates the refill path in 60-present blocks. Compare complete blocks after warm-up, omitting the first present of each block. `alias_writes` counts new source write-backs, not reuse of an existing one. `alias_device` counts successful device refills within `alias_uploads` (all successful alias fills). `alias_device_bytes` and `alias_bytes` sum their respective logical destination sizes, not measured PCIe traffic. A device refill still writes the source back for the guest.
+
 ## Profiling the GPU
 
 The `gpu.profile` setting (`RELIFT_GPU_PROFILE=1`) times where a Switch 2 game's GPU time goes, in parts that add up
