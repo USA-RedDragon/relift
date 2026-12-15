@@ -362,6 +362,117 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "Faster on most GPUs. The picture may differ slightly from the console's",
             ],
         )),
+        "video.frame_generation_method" => ui(
+            Audience::Player,
+            "Graphics",
+            17,
+            &[],
+            Scope::Game,
+            "Select the interpolation or extrapolation algorithm separately from the frame multiplier",
+            &[
+                "Auto",
+                "FSR 3 Frame Generation",
+                "DLSS Frame Generation",
+                "Snapdragon frame extrapolation",
+            ],
+            &[],
+        ),
+        "video.anisotropy" => ui(
+            Audience::Player,
+            "Graphics",
+            47,
+            &[],
+            Scope::Game,
+            "Override the filtering of textures seen at an angle. Game default keeps the original sampler",
+            &["Game default", "2x", "4x", "8x", "16x"],
+            &[],
+        ),
+        "picture.sharpening" => ui(
+            Audience::Player,
+            "Picture",
+            41,
+            &[],
+            Scope::Game,
+            "Sharpen the final picture independently of the upscaler",
+            &["Off", "AMD CAS", "AMD RCAS"],
+            &[],
+        ),
+        "picture.sharpness" => ui(
+            Audience::Player,
+            "Picture",
+            42,
+            &[],
+            Scope::Game,
+            "Strength of the final CAS or RCAS pass, from 0 to 100",
+            &[],
+            &[],
+        ),
+        "picture.hdr" => ui(
+            Audience::Player,
+            "Picture",
+            70,
+            &[],
+            Scope::Game,
+            "Expand SDR highlights on HDR10 displays. Unsupported displays stay in SDR",
+            &["Off", "HDR10"],
+            &[],
+        ),
+        "picture.hdr_peak" => ui(
+            Audience::Player,
+            "Picture",
+            71,
+            &[],
+            Scope::Game,
+            "Peak display brightness in nits",
+            &[],
+            &[],
+        ),
+        "picture.hdr_paper_white" => ui(
+            Audience::Player,
+            "Picture",
+            72,
+            &[],
+            Scope::Game,
+            "Brightness of diffuse white in nits",
+            &[],
+            &[],
+        ),
+        "picture.upscale_quality" => ui(
+            Audience::Player,
+            "Picture",
+            21,
+            &[],
+            Scope::Game,
+            "Render size before temporal upscaling",
+            &[
+                "Game default",
+                "Native (100%)",
+                "Quality (67%)",
+                "Balanced (58%)",
+                "Performance (50%)",
+                "Ultra performance (33%)",
+            ],
+            &[],
+        ),
+        "picture.dlss_model" => ui(
+            Audience::Player,
+            "Picture",
+            22,
+            &[],
+            Scope::Game,
+            "Choose the network NVIDIA DLSS runs",
+            &[
+                "Auto",
+                "K (transformer)",
+                "M (transformer)",
+                "L (transformer)",
+                "NVIDIA default",
+                "E (CNN)",
+                "F (CNN)",
+                "J (transformer)",
+            ],
+            &[],
+        ),
         "picture.upscaler" => ui(
             Audience::Player,
             "Picture",
@@ -386,6 +497,11 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "Intel XeSS",
                 "NVIDIA Image Scaling",
                 "Snapdragon GSR 1",
+                "Snapdragon GSR 2",
+                "Arm ASR",
+                "Apple MetalFX Spatial",
+                "Apple MetalFX Temporal",
+                "SMAA T2x",
             ],
             &[
                 "Uses the game's own or picks DLSS, FSR 2 or TAA for this GPU",
@@ -404,6 +520,11 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "Needs Intel's library beside the program; runs FSR 2 without it",
                 "Quick, for any GPU. Up to 2x; larger sizes use Lanczos",
                 "Quick, for any GPU. Sharpens edges while it enlarges",
+                "Snapdragon Game Super Resolution 2 uses motion and depth",
+                "Arm Accuracy Super Resolution uses motion and depth",
+                "Spatial upscaling on compatible Apple devices",
+                "Temporal upscaling on compatible Apple devices",
+                "SMAA with temporal resolve",
             ],
         ),
         "picture.upscale_scale" => ui(
@@ -442,6 +563,10 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "NVIDIA DLAA",
                 "AMD FSR 2 Native AA",
                 "AMD FSR 3 Native AA",
+                "Forced MSAA 2x",
+                "Forced MSAA 4x",
+                "Forced MSAA 8x",
+                "SMAA T2x",
             ],
             &[
                 "The console's picture",
@@ -452,6 +577,10 @@ pub fn runtime_ui(key: &str) -> SettingUi {
                 "Runs NVIDIA DLSS at native resolution instead of upscaling",
                 "Runs FSR 2 at native resolution instead of upscaling",
                 "Runs FSR 3 at native resolution instead of upscaling",
+                "Two samples per pixel on supported render targets",
+                "Four samples per pixel on supported render targets",
+                "Eight samples per pixel on supported render targets",
+                "Combines SMAA with two temporal samples",
             ],
         ),
         "picture.colour_vision" => ui(
@@ -909,8 +1038,6 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
         ),
         "gpu.profile"
-        | "picture.upscale_quality"
-        | "picture.dlss_model"
         | "profile"
         | "gpu.profile_memory"
         | "present.flash"
@@ -1390,13 +1517,92 @@ pub fn runtime_settings() -> Vec<Setting> {
         Setting {
             apply: Apply::Live,
             ..s(
+                "video.frame_generation_method",
+                "Frame generation method",
+                "Select the interpolation or extrapolation algorithm separately from the frame multiplier",
+                Value::String("auto".into()),
+                SettingKind::Enum {
+                    choices: ["auto", "fsr3", "dlssg", "adreno"].map(String::from).into(),
+                },
+            )
+        },
+        s(
+            "video.anisotropy",
+            "Anisotropic filtering",
+            "Override the filtering of textures seen at an angle. Game default keeps the original sampler",
+            Value::String("0".into()),
+            SettingKind::Enum {
+                choices: ["0", "2", "4", "8", "16"].map(String::from).into(),
+            },
+        ),
+        Setting {
+            apply: Apply::Live,
+            ..s(
+                "picture.sharpening",
+                "Sharpening",
+                "Sharpen the final picture independently of the upscaler",
+                Value::String("off".into()),
+                SettingKind::Enum {
+                    choices: ["off", "cas", "rcas"].map(String::from).into(),
+                },
+            )
+        },
+        Setting {
+            apply: Apply::Live,
+            ..s(
+                "picture.sharpness",
+                "Sharpening strength",
+                "Strength of the final CAS or RCAS pass, from 0 to 100",
+                Value::from(50),
+                SettingKind::Int {
+                    min: 0,
+                    max: 100,
+                    step: 0,
+                },
+            )
+        },
+        s(
+            "picture.hdr",
+            "HDR output",
+            "Expand SDR highlights on HDR10 displays. Unsupported displays stay in SDR",
+            Value::String("off".into()),
+            SettingKind::Enum {
+                choices: ["off", "hdr10"].map(String::from).into(),
+            },
+        ),
+        s(
+            "picture.hdr_peak",
+            "HDR peak brightness",
+            "Peak display brightness in nits",
+            Value::from(1000),
+            SettingKind::Int {
+                min: 400,
+                max: 4000,
+                step: 0,
+            },
+        ),
+        s(
+            "picture.hdr_paper_white",
+            "HDR paper white",
+            "Brightness of diffuse white in nits",
+            Value::from(203),
+            SettingKind::Int {
+                min: 80,
+                max: 400,
+                step: 0,
+            },
+        ),
+        Setting {
+            apply: Apply::Live,
+            ..s(
                 "picture.aa",
                 "Anti-aliasing",
                 "FXAA 3.11, SMAA 1x and Intel CMAA2 smooth the final picture. TAA, NVIDIA DLAA and AMD FSR 2 or 3 Native AA replace in-frame upscaling and request native resolution. They need depth and motion from the game",
                 Value::String("off".into()),
                 SettingKind::Enum {
                     choices: [
-                        "off", "fxaa", "smaa", "cmaa2", "taa", "dlaa", "fsr2", "fsr3",
+                        "off", "fxaa", "smaa", "cmaa2", "taa", "dlaa", "fsr2", "fsr3", "msaa2x",
+                        "msaa4x", "msaa8x", "smaa_t2x",
                     ]
                     .map(String::from)
                     .into(),
@@ -1516,6 +1722,11 @@ pub fn runtime_settings() -> Vec<Setting> {
                         "xess",
                         "nis",
                         "sgsr",
+                        "sgsr2",
+                        "asr",
+                        "metalfx-spatial",
+                        "metalfx-temporal",
+                        "smaa_t2x",
                     ]
                     .map(String::from)
                     .into(),
@@ -1548,10 +1759,10 @@ pub fn runtime_settings() -> Vec<Setting> {
             ..s(
                 "picture.dlss_model",
                 "DLSS model",
-                "The network NVIDIA DLSS runs: auto is the transformer model K, or the CNN model E on a GPU with under 7 GB of memory; k, m and l are transformer models, e and f CNN ones; default lets NVIDIA's DLSS file pick per quality. A change makes the network again",
+                "Auto chooses a model for the installed DLSS library and quality. J, K, L and M are transformer models; E and F are CNN models. Default lets NVIDIA choose",
                 Value::String("auto".into()),
                 SettingKind::Enum {
-                    choices: ["auto", "k", "m", "l", "default", "e", "f"]
+                    choices: ["auto", "k", "m", "l", "default", "e", "f", "j"]
                         .map(String::from)
                         .into(),
                 },

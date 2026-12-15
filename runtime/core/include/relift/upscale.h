@@ -41,6 +41,11 @@ enum {
     RL_UPSCALE_XESS,
     RL_UPSCALE_NIS,
     RL_UPSCALE_SGSR,
+    RL_UPSCALE_SGSR2,
+    RL_UPSCALE_ASR,
+    RL_UPSCALE_METALFX_SPATIAL,
+    RL_UPSCALE_METALFX_TEMPORAL,
+    RL_UPSCALE_SMAA_T2X,
     RL_UPSCALE_CHOICES
 };
 
@@ -170,6 +175,9 @@ typedef struct rl_upscaler rl_upscaler;
 
 /** @brief The `picture.upscaler` value names, in choice order. */
 RL_RUNTIME_API const char *rl_upscale_name(uint32_t choice);
+
+/** @brief Whether this build has the named stage; device and game support are checked separately. */
+RL_RUNTIME_API bool rl_upscale_built(uint32_t choice);
 
 /**
  * @brief The choice that stands in for choice where only the picture is known (place 2): itself for a spatial one, no

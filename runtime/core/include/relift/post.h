@@ -25,8 +25,20 @@ enum {
     RL_POST_AA_TAA,
     RL_POST_AA_DLAA,
     RL_POST_AA_FSR2,
-    RL_POST_AA_FSR3
+    RL_POST_AA_FSR3,
+    RL_POST_AA_MSAA2X,
+    RL_POST_AA_MSAA4X,
+    RL_POST_AA_MSAA8X,
+    RL_POST_AA_SMAA_T2X
 };
+
+/** @brief Supported render-target sample counts, ORed together by the current renderer (zero on teardown). */
+RL_RUNTIME_API void rl_post_msaa_samples(uint32_t mask);
+/** @brief Whether the current renderer supports this forced sample count. */
+RL_RUNTIME_API bool rl_post_msaa_supported(uint32_t count);
+
+/** @brief Choices of picture.sharpening, independent of TAA's RCAS strength. */
+enum { RL_POST_SHARPEN_OFF, RL_POST_SHARPEN_CAS, RL_POST_SHARPEN_RCAS };
 
 /** @brief Choices of `picture.colour_vision`: the deficiency the picture is recoloured for. */
 enum { RL_POST_CV_OFF, RL_POST_CV_PROTAN, RL_POST_CV_DEUTAN, RL_POST_CV_TRITAN };

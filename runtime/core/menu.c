@@ -6,6 +6,7 @@
  */
 #include <relift/appinfo.h>
 #include <relift/frame.h>
+#include <relift/framegen.h>
 #include <relift/audio.h>
 #include <relift/menu.h>
 #include <relift/post.h>
@@ -241,10 +242,66 @@ static bool in_frame_stage(void)
 /** @brief Keep every radio visible. A saved value can outlive its GPU or library. */
 const char *rl_menu_choice_unavailable(const rl_setting_def *d, uint32_t i, char *why, size_t size)
 {
+    if (!d || i >= d->nchoices)
+        return "unknown choice";
+    if (!strcmp(d->key, "video.frame_generation_method")) {
+        const char *method = d->choices[i];
+#ifndef RL_HAS_FSR3_FG
+        if (!strcmp(method, "fsr3"))
+            return "FidelityFX interpolation is not built in";
+#endif
+        if (!strcmp(method, "dlssg")) {
+#ifdef RL_HAS_DLSSG
+            return rl_dlssg_available(why, size) ? NULL : why;
+#else
+            return "requires DLSS Frame Generation support in this build";
+#endif
+        }
+        if (!strcmp(method, "adreno")) {
+#ifdef RL_HAS_ADRENO_FG
+            return rl_adreno_fg_available(why, size) ? NULL : why;
+#else
+            return "requires Adreno frame extrapolation on Android";
+#endif
+        }
+        return NULL;
+    }
+#ifndef RL_HAS_HDR10
+    if (!strcmp(d->key, "picture.hdr") && i)
+        return "HDR10 output is not built in";
+#endif
+#ifndef RL_HAS_ANISOTROPY
+    if (!strcmp(d->key, "video.anisotropy") && i)
+        return "this renderer has no filtering override";
+#endif
+#ifndef RL_HAS_DLSS_J
+    if (!strcmp(d->key, "picture.dlss_model") && !strcmp(d->choices[i], "j"))
+        return "DLSS preset J is not built in";
+#endif
+    if (!strcmp(d->key, "picture.sharpening")) {
+#ifndef RL_HAS_CAS
+        if (i == RL_POST_SHARPEN_CAS)
+            return "the CAS pass is not built in";
+#endif
+#ifndef RL_HAS_RCAS
+        if (i == RL_POST_SHARPEN_RCAS)
+            return "standalone RCAS is not built in";
+#endif
+        return NULL;
+    }
     bool aa = !strcmp(d->key, "picture.aa");
+    if (aa && i >= RL_POST_AA_MSAA2X && i <= RL_POST_AA_MSAA8X)
+        return rl_post_msaa_supported(2u << (i - RL_POST_AA_MSAA2X)) ? NULL : "unsupported sample count for this renderer";
     if (!aa && strcmp(d->key, "picture.upscaler"))
         return NULL;
     uint32_t stage = aa ? rl_upscale_native_aa(i) : i;
+    if (!rl_upscale_built(stage))
+        return "this build does not include that backend";
+#ifdef RL_HAS_METALFX
+    if (stage == RL_UPSCALE_METALFX_SPATIAL || stage == RL_UPSCALE_METALFX_TEMPORAL)
+        if (!rl_metalfx_available(stage == RL_UPSCALE_METALFX_TEMPORAL, why, size))
+            return why;
+#endif
     if (stage == RL_UPSCALE_DLSS) {
         rl_hw hw;
         if (!rl_hwprofile_get(&hw))

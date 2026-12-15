@@ -75,7 +75,16 @@ static const char *const g_apply_choices[] = { "Apply" };
 static const char *const g_save_choices[] = { "Save" };
 static const char *const g_video_choices[] = { "auto", "sdl3", "headless", "none", "offscreen" };
 static const char *const g_present_choices[] = { "auto", "fifo", "relaxed", "latest_ready", "mailbox", "immediate" };
-static const char *const g_aa_choices[] = { "off", "fxaa", "smaa", "cmaa2", "taa", "dlaa", "fsr2", "fsr3" };
+static const char *const g_frame_generation_method_choices[] = { "auto", "fsr3", "dlssg", "adreno" };
+static const char *const g_frame_generation_method_labels[] = { "Auto", "FSR 3 Frame Generation", "DLSS Frame Generation", "Snapdragon frame extrapolation" };
+static const char *const g_anisotropy_choices[] = { "0", "2", "4", "8", "16" };
+static const char *const g_anisotropy_labels[] = { "Game default", "2x", "4x", "8x", "16x" };
+static const char *const g_sharpening_choices[] = { "off", "cas", "rcas" };
+static const char *const g_sharpening_labels[] = { "Off", "AMD CAS", "AMD RCAS" };
+static const char *const g_hdr_choices[] = { "off", "hdr10" };
+static const char *const g_hdr_labels[] = { "Off", "HDR10" };
+static const char *const g_aa_choices[] = { "off", "fxaa", "smaa", "cmaa2", "taa", "dlaa", "fsr2", "fsr3",
+                                            "msaa2x", "msaa4x", "msaa8x", "smaa_t2x" };
 static const char *const g_colour_vision_choices[] = { "off", "protan", "deutan", "tritan" };
 static const char *const g_fps_choices[] = { "off", "rate", "time", "graph" };
 static const char *const g_fps_corner_choices[] = { "top_right", "top_left", "bottom_right", "bottom_left" };
@@ -89,10 +98,12 @@ static const char *const g_panel_choices[] = { "auto", "always", "never" };
 static const char *const g_upscale_quality_choices[] = {
     "game", "native", "quality", "balanced", "performance", "ultra_performance",
 };
-static const char *const g_dlss_model_choices[] = { "auto", "k", "m", "l", "default", "e", "f" };
+static const char *const g_dlss_model_labels[] = { "Auto", "K (transformer)", "M (transformer)", "L (transformer)", "NVIDIA default", "E (CNN)", "F (CNN)", "J (transformer)" };
+static const char *const g_upscale_quality_labels[] = { "Game default", "Native (100%)", "Quality (67%)", "Balanced (58%)", "Performance (50%)", "Ultra performance (33%)" };
+static const char *const g_dlss_model_choices[] = { "auto", "k", "m", "l", "default", "e", "f", "j" };
 static const char *const g_upscaler_choices[] = {
     "auto", "game", "off", "nearest", "bilinear", "sharp_bilinear", "lanczos", "fsr1", "fsr2", "fsr3", "taa", "dlss",
-    "fsr4", "xess", "nis", "sgsr",
+    "fsr4", "xess", "nis", "sgsr", "sgsr2", "asr", "metalfx-spatial", "metalfx-temporal", "smaa_t2x",
 };
 
 static const char *const g_ui_video_present_mode_labels[] = {
@@ -133,6 +144,11 @@ static const char *const g_ui_picture_upscaler_labels[] = {
     "Intel XeSS",
     "NVIDIA Image Scaling",
     "Snapdragon GSR 1",
+    "Snapdragon GSR 2",
+    "Arm ASR",
+    "Apple MetalFX Spatial",
+    "Apple MetalFX Temporal",
+    "SMAA T2x",
 };
 static const char *const g_ui_picture_upscaler_help[] = {
     "Uses the game's own or picks DLSS, FSR 2 or TAA for this GPU",
@@ -151,8 +167,14 @@ static const char *const g_ui_picture_upscaler_help[] = {
     "Needs Intel's library beside the program; runs FSR 2 without it",
     "Quick, for any GPU. Up to 2x; larger sizes use Lanczos",
     "Quick, for any GPU. Sharpens edges while it enlarges",
+    "Snapdragon Game Super Resolution 2 uses motion and depth",
+    "Arm Accuracy Super Resolution uses motion and depth",
+    "Spatial upscaling on compatible Apple devices",
+    "Temporal upscaling on compatible Apple devices",
+    "SMAA with temporal resolve",
 };
-static const char *const g_ui_picture_aa_labels[] = { "Off", "FXAA 3.11", "SMAA 1x", "Intel CMAA2", "relift TAA", "NVIDIA DLAA", "AMD FSR 2 Native AA", "AMD FSR 3 Native AA" };
+static const char *const g_ui_picture_aa_labels[] = { "Off", "FXAA 3.11", "SMAA 1x", "Intel CMAA2", "relift TAA", "NVIDIA DLAA", "AMD FSR 2 Native AA", "AMD FSR 3 Native AA",
+    "Forced MSAA 2x", "Forced MSAA 4x", "Forced MSAA 8x", "SMAA T2x" };
 static const char *const g_ui_picture_aa_help[] = {
     "The console's picture",
     "Quick, softens edges a little",
@@ -162,6 +184,10 @@ static const char *const g_ui_picture_aa_help[] = {
     "Runs NVIDIA DLSS at native resolution instead of upscaling",
     "Runs FSR 2 at native resolution instead of upscaling",
     "Runs FSR 3 at native resolution instead of upscaling",
+    "Two samples per pixel on supported render targets",
+    "Four samples per pixel on supported render targets",
+    "Eight samples per pixel on supported render targets",
+    "Combines SMAA with two temporal samples",
 };
 static const char *const g_ui_picture_colour_vision_labels[] = { "Off", "Protan (red-green)", "Deutan (red-green)",
                                                                   "Tritan (blue-yellow)" };
@@ -727,6 +753,104 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .audience = RL_AUDIENCE_DEBUG,
     },
     {
+        .key = "video.frame_generation_method",
+        .type = RL_SETTING_ENUM,
+        .label = "Frame generation method",
+        .apply = RL_APPLY_LIVE,
+        .description = "Select the interpolation or extrapolation algorithm separately from the frame multiplier",
+        .env = "RELIFT_FRAME_GENERATION_METHOD",
+        .choices = g_frame_generation_method_choices,
+        .choice_labels = g_frame_generation_method_labels,
+        .nchoices = 4,
+        .page = "Graphics",
+        .order = 17,
+        .help = "Select the interpolation or extrapolation algorithm separately from the frame multiplier",
+    },
+    {
+        .key = "video.anisotropy",
+        .type = RL_SETTING_ENUM,
+        .label = "Anisotropic filtering",
+        .apply = RL_APPLY_START,
+        .description = "Override the filtering of textures seen at an angle. Game default keeps the original sampler",
+        .env = "RELIFT_ANISOTROPY",
+        .choices = g_anisotropy_choices,
+        .choice_labels = g_anisotropy_labels,
+        .nchoices = 5,
+        .page = "Graphics",
+        .order = 47,
+        .help = "Override the filtering of textures seen at an angle. Game default keeps the original sampler",
+    },
+    {
+        .key = "picture.sharpening",
+        .type = RL_SETTING_ENUM,
+        .label = "Sharpening",
+        .apply = RL_APPLY_LIVE,
+        .description = "Sharpen the final picture independently of the upscaler",
+        .env = "RELIFT_SHARPENING",
+        .choices = g_sharpening_choices,
+        .choice_labels = g_sharpening_labels,
+        .nchoices = 3,
+        .page = "Picture",
+        .order = 41,
+        .help = "Sharpen the final picture independently of the upscaler",
+    },
+    {
+        .key = "picture.sharpness",
+        .type = RL_SETTING_INT,
+        .label = "Sharpening strength",
+        .apply = RL_APPLY_LIVE,
+        .description = "Strength of the final CAS or RCAS pass, from 0 to 100",
+        .env = "RELIFT_SHARPNESS",
+        .def_int = 50,
+        .min_int = 0,
+        .max_int = 100,
+        .page = "Picture",
+        .order = 42,
+        .help = "Strength of the final CAS or RCAS pass, from 0 to 100",
+    },
+    {
+        .key = "picture.hdr",
+        .type = RL_SETTING_ENUM,
+        .label = "HDR output",
+        .apply = RL_APPLY_START,
+        .description = "Expand SDR highlights on HDR10 displays. Unsupported displays stay in SDR",
+        .env = "RELIFT_HDR",
+        .choices = g_hdr_choices,
+        .choice_labels = g_hdr_labels,
+        .nchoices = 2,
+        .page = "Picture",
+        .order = 70,
+        .help = "Expand SDR highlights on HDR10 displays. Unsupported displays stay in SDR",
+    },
+    {
+        .key = "picture.hdr_peak",
+        .type = RL_SETTING_INT,
+        .label = "HDR peak brightness",
+        .apply = RL_APPLY_START,
+        .description = "Peak display brightness in nits",
+        .env = "RELIFT_HDR_PEAK",
+        .def_int = 1000,
+        .min_int = 400,
+        .max_int = 4000,
+        .page = "Picture",
+        .order = 71,
+        .help = "Peak display brightness in nits",
+    },
+    {
+        .key = "picture.hdr_paper_white",
+        .type = RL_SETTING_INT,
+        .label = "HDR paper white",
+        .apply = RL_APPLY_START,
+        .description = "Brightness of diffuse white in nits",
+        .env = "RELIFT_HDR_PAPER_WHITE",
+        .def_int = 203,
+        .min_int = 80,
+        .max_int = 400,
+        .page = "Picture",
+        .order = 72,
+        .help = "Brightness of diffuse white in nits",
+    },
+    {
         .key = "picture.aa",
         .type = RL_SETTING_ENUM,
         .label = "Anti-aliasing",
@@ -735,7 +859,7 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
                        "DLAA and AMD FSR 2 or 3 Native AA replace in-frame upscaling and request native resolution. "
                        "They need depth and motion from the game",
         .choices = g_aa_choices,
-        .nchoices = 8,
+        .nchoices = 12,
         .page = "Picture",
         .order = 50,
         .help = "Smooths jagged edges",
@@ -864,7 +988,7 @@ from its mods). Anything but off changes the picture from the console's",
                        "picture from the console's",
         .env = "RELIFT_UPSCALER",
         .choices = g_upscaler_choices,
-        .nchoices = 16,
+        .nchoices = 21,
         .page = "Picture",
         .order = 20,
         .help = "Makes the game's picture bigger and sharper",
@@ -880,22 +1004,26 @@ from its mods). Anything but off changes the picture from the console's",
                        "render size relift sets: game keeps the game's own; native draws at the output size (DLAA); "
                        "quality 67%, balanced 58%, performance 50% and ultra_performance 33% of each side",
         .env = "RELIFT_UPSCALE_QUALITY",
-        .audience = RL_AUDIENCE_DEBUG,
         .choices = g_upscale_quality_choices,
         .nchoices = 6,
+        .choice_labels = g_upscale_quality_labels,
+        .page = "Picture",
+        .order = 21,
+        .help = "Render size before temporal upscaling",
     },
     {
         .key = "picture.dlss_model",
         .type = RL_SETTING_ENUM,
         .label = "DLSS model",
         .apply = RL_APPLY_LIVE,
-        .description = "The network NVIDIA DLSS runs: auto is the transformer model K, or the CNN model E on a GPU with "
-                       "under 7 GB of memory; k, m and l are transformer models, e and f CNN ones; default lets "
-                       "NVIDIA's DLSS file pick per quality. A change makes the network again",
+        .description = "Auto chooses a model for the installed DLSS library and quality. J, K, L and M are transformer models; E and F are CNN models. Default lets NVIDIA choose",
         .env = "RELIFT_DLSS_MODEL",
-        .audience = RL_AUDIENCE_DEBUG,
         .choices = g_dlss_model_choices,
-        .nchoices = 7,
+        .nchoices = 8,
+        .choice_labels = g_dlss_model_labels,
+        .page = "Picture",
+        .order = 22,
+        .help = "Choose the network NVIDIA DLSS runs",
     },
     {
         .key = "profile",

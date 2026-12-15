@@ -100,6 +100,32 @@ TEST(settings_named_picture_techniques_preserve_old_values)
     rl_settings_reset();
 }
 
+TEST(settings_picture_backend_slots_are_stable)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_setting_choice("picture.upscaler", "sgsr2"), 16);
+    CHECK_EQ(rl_setting_choice("picture.upscaler", "asr"), 17);
+    CHECK_EQ(rl_setting_choice("picture.upscaler", "metalfx-spatial"), 18);
+    CHECK_EQ(rl_setting_choice("picture.upscaler", "metalfx-temporal"), 19);
+    CHECK_EQ(rl_setting_choice("picture.aa", "msaa2x"), 8);
+    CHECK_EQ(rl_setting_choice("picture.aa", "msaa4x"), 9);
+    CHECK_EQ(rl_setting_choice("picture.aa", "msaa8x"), 10);
+    CHECK_EQ(rl_setting_choice("picture.aa", "smaa_t2x"), 11);
+    CHECK_EQ(rl_setting_choice("picture.sharpening", "cas"), 1);
+    CHECK_EQ(rl_setting_choice("picture.sharpening", "rcas"), 2);
+    CHECK_EQ(rl_setting_int("picture.sharpness"), 50);
+    CHECK_EQ(rl_setting_choice("picture.dlss_model", "j"), 7);
+    CHECK_EQ(rl_setting_choice("video.frame_generation_method", "fsr3"), 1);
+    CHECK_EQ(rl_setting_choice("video.frame_generation_method", "dlssg"), 2);
+    CHECK_EQ(rl_setting_choice("video.frame_generation_method", "adreno"), 3);
+    CHECK_EQ(rl_setting_choice("video.anisotropy", "16"), 4);
+    CHECK_EQ(rl_setting_choice("picture.hdr", "hdr10"), 1);
+    CHECK_EQ(rl_setting_int("picture.hdr_peak"), 1000);
+    CHECK_EQ(rl_setting_int("picture.hdr_paper_white"), 203);
+    rl_settings_reset();
+}
+
 TEST(settings_defaults)
 {
     fresh();
