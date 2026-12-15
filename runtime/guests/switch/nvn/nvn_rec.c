@@ -19,7 +19,7 @@
  * vkResetCommandBuffer, the pool's calls, a vkCmd* or descriptor update with no encoder here, a call on another
  * command buffer (all come from one pool, which one thread at a time may use), queue submits, destroying or freeing
  * what a call may name (images, views, buffers, memory, pipelines, layouts, descriptor pools and sets, query pools,
- * events, samplers), and the recorders the layer does not own (the debug label and the upscaler, nvn_rec_drain).
+ * events, samplers), and the recorders the layer does not own (debug labels, upscaling and frame generation).
  * So the driver sees each destroy after the calls that name the object, as before. Every other call (creating
  * objects, allocating descriptor sets, fences, queries read on the host, maps) stays on the calling thread as
  * before: none of them is recorded into a command buffer.
@@ -322,6 +322,9 @@ void nvn_rec_sync(void)
 
 void nvn_rec_external(VkCommandBuffer cb)
 {
+    /* External recorders use their own Vulkan table. Even with the recorder thread off, their writes separate
+     * the input and output barriers: the second cannot be elided as a duplicate of the first. */
+    nvn_vk_call_note();
     if (nvn_rec_busy && cb == R.cb && producer())
         stop();
     else

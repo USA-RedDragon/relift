@@ -642,7 +642,9 @@ TEST(nvn_recorder_hands_the_batch_back_before_an_external_capture)
         VK(vkCmdEndRendering)(cb);
     }
     made += 60;
+    uint64_t before = __atomic_load_n(&nvn_vk_call_seq, __ATOMIC_RELAXED);
     nvn_rec_external(cb);
+    CHECK(__atomic_load_n(&nvn_vk_call_seq, __ATOMIC_RELAXED) != before);
     /* Every encoded call reached the driver before the external one. */
     CHECK_EQ(drv.calls, made);
     uint64_t off = drv.off_thread;
