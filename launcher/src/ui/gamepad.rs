@@ -1,0 +1,210 @@
+//! Normalize gilrs events before driving the same egui controls as the keyboard.
+use egui::Key;
+use gilrs::{Axis, Button, EventType};
+use std::time::Duration;
+
+use std::time::Instant;
+
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub(super) enum Family {
+    #[default]
+    Xbox,
+    Playstation,
+    Nintendo,
+}
+impl Family {
+    fn detect(vendor: Option<u16>, name: &str) -> Self {
+        let name = name.to_lowercase();
+        if vendor == Some(0x057e)
+            || name.contains("nintendo")
+            || name.contains("joy-con")
+            || name.contains("switch pro")
+        {
+            Self::Nintendo
+        } else if vendor == Some(0x054c)
+            || ["playstation", "dualshock", "dualsense", "sony"]
+                .iter()
+                .any(|s| name.contains(s))
+        {
+            Self::Playstation
+        } else {
+            Self::Xbox
+        }
+    }
+    fn key(self, b: Button) -> Option<Key> {
+        Some(match b {
+            Button::DPadUp => Key::ArrowUp,
+            Button::DPadDown => Key::ArrowDown,
+            Button::DPadLeft => Key::ArrowLeft,
+            Button::DPadRight => Key::ArrowRight,
+            Button::South if self == Self::Nintendo => Key::Escape,
+            Button::East if self == Self::Nintendo => Key::Enter,
+            Button::South => Key::Enter,
+            Button::East => Key::Escape,
+            Button::West => Key::X,
+            Button::North => Key::Y,
+            Button::LeftTrigger => Key::PageUp,
+            Button::RightTrigger => Key::PageDown,
+            Button::Start => Key::F2,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Default)]
+struct Buttons {
+    family: Family,
+    held: Option<(Button, Duration)>,
+    stick: [f32; 2],
+    direction: Option<Button>,
+}
+impl Buttons {
+    fn event(&mut self, event: EventType, now: Duration) -> Option<Key> {
+        match event {
+            EventType::ButtonPressed(button, _) => self.press(button, now),
+            EventType::ButtonReleased(button, _) => {
+                self.release(button);
+                None
+            }
+            EventType::AxisChanged(axis @ (Axis::LeftStickX | Axis::LeftStickY), value, _) => {
+                self.stick[usize::from(axis == Axis::LeftStickY)] = value;
+                let [x, y] = self.stick;
+                let next = if x.abs().max(y.abs()) < 0.62 {
+                    None
+                } else if x.abs() > y.abs() {
+                    Some(if x > 0. {
+                        Button::DPadRight
+                    } else {
+                        Button::DPadLeft
+                    })
+                } else {
+                    Some(if y > 0. {
+                        Button::DPadUp
+                    } else {
+                        Button::DPadDown
+                    })
+                };
+                if self.direction == next {
+                    return None;
+                }
+                if let Some(old) = self.direction.take() {
+                    self.release(old);
+                }
+                self.direction = next;
+                self.press(next?, now)
+            }
+            _ => None,
+        }
+    }
+    fn release(&mut self, b: Button) {
+        if self.held.is_some_and(|(held, _)| b == held) {
+            self.held = None;
+        }
+    }
+    fn press(&mut self, b: Button, now: Duration) -> Option<Key> {
+        let key = self.family.key(b)?;
+        self.held = b.is_dpad().then_some((b, now + Duration::from_millis(385)));
+        Some(key)
+    }
+    fn repeat(&mut self, now: Duration) -> Option<Key> {
+        let (b, at) = self.held?;
+        if now < at {
+            return None;
+        }
+        self.held = Some((b, now + Duration::from_millis(125)));
+        self.family.key(b)
+    }
+}
+
+pub struct Gamepads {
+    source: gilrs::Gilrs,
+    since: Instant,
+    pads: std::collections::HashMap<gilrs::GamepadId, Buttons>,
+}
+
+impl Gamepads {
+    pub fn open() -> Option<Self> {
+        let source = gilrs::Gilrs::new()
+            .map_err(|e| eprintln!("Gamepad input unavailable: {e}"))
+            .ok()?;
+        Some(Self {
+            source,
+            since: Instant::now(),
+            pads: Default::default(),
+        })
+    }
+    /// One action per frame so a fast direction + accept lands on the new control.
+    pub fn poll(&mut self, raw: &mut egui::RawInput) {
+        let now = self.since.elapsed();
+        if !raw.focused {
+            self.pads.clear();
+            while self.source.next_event().is_some() {}
+            return;
+        }
+        while let Some(e) = self.source.next_event() {
+            if e.event == EventType::Disconnected {
+                self.pads.remove(&e.id);
+                continue;
+            }
+            let pad = self.pads.entry(e.id).or_insert_with(|| {
+                let p = self.source.gamepad(e.id);
+                Buttons {
+                    family: Family::detect(p.vendor_id(), p.name()),
+                    ..Default::default()
+                }
+            });
+            if let Some(key) = pad.event(e.event, now) {
+                inject(raw, key);
+                return;
+            }
+        }
+        if let Some(key) = self.pads.values_mut().find_map(|p| p.repeat(now)) {
+            inject(raw, key);
+        }
+    }
+}
+
+fn inject(raw: &mut egui::RawInput, key: Key) {
+    for pressed in [true, false] {
+        raw.events.push(egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Default::default(),
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn repeat_only_directions_and_cancel_on_release() {
+        let mut buttons = Buttons::default();
+        let press = |b: Button| EventType::ButtonPressed(b, b.to_nec().unwrap());
+        let axis =
+            |v| EventType::AxisChanged(Axis::LeftStickY, v, Button::DPadUp.to_nec().unwrap());
+        let ms = Duration::from_millis;
+        assert_eq!(buttons.event(press(Button::South), ms(0)), Some(Key::Enter));
+        assert_eq!(buttons.repeat(ms(400)), None);
+        assert_eq!(
+            buttons.event(press(Button::DPadDown), ms(410)),
+            Some(Key::ArrowDown)
+        );
+        assert_eq!(buttons.repeat(ms(790)), None);
+        assert_eq!(buttons.repeat(ms(795)), Some(Key::ArrowDown));
+        assert_eq!(buttons.repeat(ms(920)), Some(Key::ArrowDown));
+        buttons.event(
+            EventType::ButtonReleased(Button::DPadDown, Button::DPadDown.to_nec().unwrap()),
+            ms(930),
+        );
+        assert_eq!(buttons.repeat(ms(1300)), None);
+        assert_eq!(buttons.event(axis(0.3), ms(1400)), None);
+        assert_eq!(buttons.event(axis(0.75), ms(1450)), Some(Key::ArrowUp));
+        assert_eq!(buttons.event(axis(0.65), ms(1470)), None);
+        assert_eq!(buttons.event(axis(-0.9), ms(1500)), Some(Key::ArrowDown));
+        buttons.event(axis(0.), ms(1600));
+        assert_eq!(buttons.repeat(ms(2200)), None);
+    }
+}

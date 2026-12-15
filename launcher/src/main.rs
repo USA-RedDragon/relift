@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use egui_wgpu::{Renderer, RendererOptions, ScreenDescriptor};
-use relift_launcher::{Backend, Launcher, QueueSink};
+use relift_launcher::{Backend, Launcher, Navigate, QueueSink};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
@@ -75,7 +75,7 @@ impl Close {
                             egui::StrokeKind::Outside,
                         );
                     }
-                    if keep.clicked() {
+                    if keep.nav().clicked() {
                         *self = Self::Open;
                     }
                     if ui
@@ -86,6 +86,7 @@ impl Close {
                             )
                             .fill(egui::Color32::from_rgb(180, 35, 35)),
                         )
+                        .nav()
                         .clicked()
                     {
                         backend.stop_builds();
@@ -100,6 +101,7 @@ impl Close {
 }
 
 struct App {
+    pads: Option<relift_launcher::Gamepads>,
     close: Close,
     gfx: Option<Gfx>,
     ctx: egui::Context,
@@ -161,7 +163,10 @@ impl App {
             return;
         }
         self.backend.poll_games();
-        let raw = g.state.take_egui_input(&g.window);
+        let mut raw = g.state.take_egui_input(&g.window);
+        if let Some(pads) = &mut self.pads {
+            pads.poll(&mut raw);
+        }
         let (launcher, backend) = (&mut self.launcher, &mut self.backend);
         backend.select_cli(&launcher.components);
         if launcher.relift.as_deref() != backend.cli() {
@@ -393,6 +398,7 @@ fn main() {
     launcher.components = relift_launcher::Manager::desktop(root, index.as_deref(), preview);
     launcher.restore_preferences();
     let mut app = App {
+        pads: relift_launcher::Gamepads::open(),
         close: Close::Open,
         gfx: None,
         ctx: egui::Context::default(),

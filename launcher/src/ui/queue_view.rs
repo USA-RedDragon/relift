@@ -141,7 +141,7 @@ pub(in crate::ui) fn confirm_modal(
             if grab_focus || ui.memory(|m| m.focused().is_none()) {
                 keep.request_focus();
             }
-            if keep.clicked() {
+            if keep.nav().clicked() {
                 choice = Choice::Keep;
             }
             if ui
@@ -149,6 +149,7 @@ pub(in crate::ui) fn confirm_modal(
                     [w, 44.],
                     egui::Button::new(RichText::new(stop_label).color(PAPER)).fill(ERROR),
                 )
+                .nav()
                 .clicked()
             {
                 choice = Choice::Stop;
@@ -221,6 +222,7 @@ fn tab_bar(ui: &mut egui::Ui, tab: &mut Tab, labels: &[String; 3], shift: f32) {
         let response = ui
             .interact(hit, egui::Id::new(("activity-tab", label)), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
+        response.register(Role::Tab(which == *tab));
         if response.clicked() {
             *tab = which;
         }
@@ -239,6 +241,14 @@ fn tab_bar(ui: &mut egui::Ui, tab: &mut Tab, labels: &[String; 3], shift: f32) {
 }
 
 impl QueueView {
+    pub(super) fn switch(&mut self, next: bool) {
+        self.tab = match (self.tab, next) {
+            (Tab::Queue, true) | (Tab::Installed, false) => Tab::Get,
+            (Tab::Get, true) | (Tab::Queue, false) => Tab::Installed,
+            _ => Tab::Queue,
+        };
+        self.focused = true;
+    }
     pub(super) fn confirming(&self) -> bool {
         self.confirm.is_some() || self.ask.is_some()
     }
@@ -330,7 +340,7 @@ impl QueueView {
                                         if !std::mem::replace(&mut self.focused, true) {
                                             new.request_focus();
                                         }
-                                        if new.clicked() {
+                                        if new.nav().clicked() {
                                             outcome = Some(Outcome::NewBuild);
                                         }
                                     },
@@ -493,11 +503,16 @@ impl QueueView {
             JobState::Waiting | JobState::Active => {
                 if ui
                     .add_sized([128., 44.], outlined("Cancel build"))
+                    .nav()
                     .clicked()
                 {
                     *asked = Some(job.id());
                 }
-                if ui.add_sized([88., 44.], outlined("Details")).clicked() {
+                if ui
+                    .add_sized([88., 44.], outlined("Details"))
+                    .nav()
+                    .clicked()
+                {
                     *outcome = Some(Outcome::Details(job.id()));
                 }
             }
@@ -509,6 +524,7 @@ impl QueueView {
                             [100., 44.],
                             egui::Button::new(RichText::new("Launch").color(PAPER)).fill(ACCENT),
                         )
+                        .nav()
                         .clicked()
                 {
                     if let Some((id, _)) = job
@@ -520,12 +536,20 @@ impl QueueView {
                         queue.send(QueueEvent::Launch(id));
                     }
                 }
-                if ui.add_sized([88., 44.], outlined("Details")).clicked() {
+                if ui
+                    .add_sized([88., 44.], outlined("Details"))
+                    .nav()
+                    .clicked()
+                {
                     *outcome = Some(Outcome::Details(job.id()));
                 }
             }
             JobState::Failed(_) | JobState::Cancelled => {
-                if ui.add_sized([88., 44.], outlined("Details")).clicked() {
+                if ui
+                    .add_sized([88., 44.], outlined("Details"))
+                    .nav()
+                    .clicked()
+                {
                     *outcome = Some(Outcome::Details(job.id()));
                 }
             }

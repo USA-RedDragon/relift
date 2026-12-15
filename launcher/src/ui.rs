@@ -179,6 +179,13 @@ fn button(ui: &mut egui::Ui, r: egui::Rect, label: &str) -> bool {
             egui::StrokeKind::Outside,
         );
     }
+    let role = match label {
+        "New build" | "App settings" | "Queue" | "Library" | "Close builder" => Role::Header,
+        "Back" if r.center().y < 64. => Role::Header,
+        "List" | "Details" | "Grid" => Role::Button,
+        _ => Role::Footer,
+    };
+    response.register(role);
     response.clicked()
 }
 fn paint_cover(ui: &egui::Ui, cover: egui::Rect, lib: &dyn LibrarySource, id: &str) {
@@ -238,6 +245,11 @@ const ACTIONS: [Action; 3] = [
 ];
 
 mod components_view;
+mod gamepad;
+pub use gamepad::Gamepads;
+mod navigation;
+pub use navigation::Navigate;
+use navigation::{Register, Role};
 mod preferences;
 pub use settings_view::default_components_root;
 mod queue_view;
@@ -298,16 +310,34 @@ impl Launcher {
     ) {
         let ctx = root.ctx().clone();
         let ctx = &ctx;
-        if root.is_enabled()
+        let focus = navigation::begin(ctx, self.selected);
+        let shortcuts = root.is_enabled()
             && ctx.current_pass_index() == 0
-            && !self.preferences_open
-            && !self.queue_open
-            && self.source.is_none()
-            && ctx.input(|i| {
-                i.key_pressed(Key::PageUp) || (i.modifiers.command && i.key_pressed(Key::N))
-            })
-        {
-            self.source = Some(Default::default());
+            && !egui::Popup::is_any_open(ctx)
+            && !self.queue_view.confirming()
+            && !self.confirming_uninstall()
+            && !self.source.as_ref().is_some_and(|s| s.confirming());
+        if shortcuts {
+            let pressed = |k| ctx.input(|i| i.key_pressed(k));
+            if pressed(Key::F2) {
+                self.queue_open = false;
+                self.preferences_open = true;
+                queue.send(QueueEvent::OpenSettings);
+            } else if self.queue_open && (pressed(Key::PageUp) || pressed(Key::PageDown)) {
+                self.queue_view.switch(pressed(Key::PageDown));
+                navigation::focus_tab(ctx);
+            } else if pressed(Key::PageDown) {
+                self.queue_open = true;
+                self.queue_view.open_tab(components_view::Tab::Queue);
+                queue.send(QueueEvent::OpenQueue);
+            } else if !self.preferences_open
+                && !self.queue_open
+                && self.source.is_none()
+                && (pressed(Key::PageUp)
+                    || ctx.input(|i| i.modifiers.command && i.key_pressed(Key::N)))
+            {
+                self.source = Some(Default::default());
+            }
         }
         self.components.tick();
         if self.components.checking() || self.components.queue().unfinished() > 0 {
@@ -332,16 +362,24 @@ impl Launcher {
                     self.expanded = None;
                 }
             }
-            if root.is_enabled()
-                && ctx.current_pass_index() == 0
-                && !self.preferences_open
-                && !self.queue_open
-                && !ctx.egui_wants_keyboard_input()
-            {
-                self.keys(ctx, &entries, queue);
+            if shortcuts && !self.preferences_open && !self.queue_open {
+                if ctx.input(|i| i.key_pressed(Key::Escape)) {
+                    if self.expanded.take().is_none() {
+                        self.search.clear();
+                    }
+                } else if matches!(focus, Some(Role::Title(_) | Role::Menu))
+                    && ctx.input(|i| i.key_pressed(Key::X))
+                {
+                    if let Some(entry) = entries.get(self.selected) {
+                        self.toggle_menu(self.selected, entry);
+                    }
+                } else if ctx.cumulative_pass_nr() == 0 {
+                    self.keys(ctx, &entries, queue);
+                }
             }
         }
         if ctx.cumulative_pass_nr() == 0 {
+            navigation::install(ctx);
             install_fonts(ctx);
             apply_theme(ctx);
             ctx.request_discard("load launcher fonts");
@@ -390,7 +428,10 @@ impl Launcher {
                 );
                 let confirming = self.queue_view.confirming() || self.confirming_uninstall();
                 if button(ui, back, "Back")
-                    || (ui.is_enabled() && !confirming && ctx.input(|i| i.key_pressed(Key::Escape)))
+                    || (ui.is_enabled()
+                        && !confirming
+                        && !egui::Popup::is_any_open(ctx)
+                        && ctx.input(|i| i.key_pressed(Key::Escape)))
                 {
                     if self.queue_open {
                         self.queue_open = false;
@@ -453,7 +494,10 @@ impl Launcher {
                 if button(ui, back, "Library")
                     || (ui.is_enabled()
                         && ctx.input(|i| i.key_pressed(Key::Escape))
-                        && !self.source.as_ref().is_some_and(|s| s.confirming())
+                        && !self
+                            .source
+                            .as_ref()
+                            .is_some_and(|s| s.confirming() || s.can_go_back())
                         && !egui::Popup::is_any_open(ctx))
                 {
                     if let Some(source) = self.source.take().filter(|source| source.submitted()) {
@@ -587,6 +631,7 @@ impl Launcher {
                         .hint_text(RichText::new("Search library").color(MUT))
                         .margin(egui::Margin::symmetric(11, 0)),
                 )
+                .nav_field()
                 .changed()
             {
                 self.expanded = None;
@@ -707,10 +752,6 @@ impl Launcher {
                 queue.send(QueueEvent::Launch(entry.id.clone()));
             }
         }
-        if ctx.input(|i| i.key_pressed(Key::F2)) {
-            self.preferences_open = true;
-            queue.send(QueueEvent::OpenSettings);
-        }
     }
 
     fn empty(&mut self, ui: &mut egui::Ui) {
@@ -730,6 +771,7 @@ impl Launcher {
                     .stroke(egui::Stroke::NONE)
                     .min_size(Vec2::new(0.0, 40.0)),
                 )
+                .nav()
                 .clicked()
             {
                 self.source = Some(Default::default());
@@ -771,6 +813,10 @@ impl Launcher {
                             Sense::click(),
                         )
                         .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    tile.register(Role::Title(i));
+                    if tile.has_focus() {
+                        self.selected = i;
+                    }
                     if self.expanded.as_ref() == Some(&e.id) {
                         ui.painter().rect_filled(rect, 8., SOFT);
                     }
@@ -868,7 +914,12 @@ impl Launcher {
                         if self.action == i {
                             button = button.stroke(egui::Stroke::new(1., ACCENT));
                         }
-                        if ui.add(button).clicked() {
+                        let item = ui.add(button);
+                        item.register(Role::Menu);
+                        if item.has_focus() {
+                            self.action = i;
+                        }
+                        if item.clicked() {
                             queue.send(event(game.id.clone()));
                             self.expanded = None;
                         }
@@ -891,7 +942,12 @@ impl Launcher {
                 e.title.clone()
             };
             ui.horizontal(|ui| {
-                if ui.selectable_label(i == self.selected, text).clicked() {
+                let tile = ui.selectable_label(i == self.selected, text);
+                tile.register(Role::Title(i));
+                if tile.has_focus() {
+                    self.selected = i;
+                }
+                if tile.clicked() {
                     self.selected = i;
                     self.expanded = None;
                     queue.send(QueueEvent::Launch(e.id.clone()));
@@ -932,6 +988,76 @@ mod tests {
         let mut textures = out.textures_delta;
         textures.clear();
         ctx.tessellate(out.shapes, out.pixels_per_point).len()
+    }
+
+    #[test]
+    fn down_moves_one_grid_row_not_one_tile() {
+        struct Six;
+        impl LibrarySource for Six {
+            fn entries(&self) -> Vec<Entry> {
+                (0..6)
+                    .map(|n| Entry {
+                        id: n.to_string(),
+                        title: n.to_string(),
+                        detail: String::new(),
+                    })
+                    .collect()
+            }
+        }
+        let mut launcher = Launcher::default();
+        let mut recorder = Recorder::default();
+        let ctx = Context::default();
+        for events in [
+            vec![],
+            vec![key(Key::ArrowDown)],
+            vec![],
+            vec![key(Key::Enter)],
+        ] {
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(390., 844.),
+                )),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run_ui(raw, |ui| launcher.show(ui, &Six, &mut recorder));
+        }
+        assert_eq!(recorder.0, vec![QueueEvent::Launch("3".into())]);
+    }
+
+    #[test]
+    fn activity_shoulders_and_start_work_while_focused() {
+        let mut launcher = Launcher::default();
+        let mut queue = Recorder::default();
+        let ctx = Context::default();
+        for (press, title) in [
+            (None, "relift"),
+            (Some(Key::PageDown), "Activity"),
+            (Some(Key::PageUp), "Add more"),
+            (Some(Key::F2), "App settings"),
+        ] {
+            let mut labels = vec![];
+            for events in [press.map(key).into_iter().collect(), vec![]] {
+                let raw = egui::RawInput {
+                    events,
+                    ..Default::default()
+                };
+                labels = ctx
+                    .run_ui(raw, |ui| launcher.show(ui, &Two, &mut queue))
+                    .shapes
+                    .into_iter()
+                    .filter_map(|s| match s.shape {
+                        egui::Shape::Text(t) => Some(t.galley.text().to_string()),
+                        _ => None,
+                    })
+                    .collect();
+            }
+            assert!(
+                labels.iter().any(|s| s == title),
+                "missing {title}: {labels:?}"
+            );
+        }
     }
 
     struct Two;

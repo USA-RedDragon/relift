@@ -1,5 +1,6 @@
 //! User-local installation of the running type 2 AppImage, never its extracted executable.
 use crate::downloads::sha256_of;
+use crate::ui::{Navigate, Register};
 use std::{
     fs,
     io::{self, Read, Write},
@@ -180,6 +181,7 @@ impl AppImage {
             );
             let ask = ui
                 .add_sized([176., 44.], outlined("Uninstall launcher"))
+                .nav()
                 .clicked();
             self.confirming |= ask;
             if self.confirming {
@@ -220,7 +222,8 @@ impl AppImage {
             ui.add_sized(
                 [ui.available_width(), 44.],
                 egui::TextEdit::singleline(&mut self.folder).hint_text("Installation folder"),
-            );
+            )
+            .nav_field();
             if ui
                 .add_sized(
                     [166., 44.],
@@ -231,6 +234,7 @@ impl AppImage {
                     )
                     .fill(ACCENT),
                 )
+                .nav()
                 .clicked()
             {
                 match self.install(Path::new(&self.folder)) {

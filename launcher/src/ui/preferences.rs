@@ -1,6 +1,7 @@
 #[cfg(target_os = "linux")]
 pub(super) mod appimage;
 use super::{bold, components_view::Tab, Launcher, LibraryView, INK, LINE, MUT};
+use crate::ui::{Navigate, Register};
 use egui::{vec2, RichText, Ui};
 
 fn tile(ui: &mut Ui, phone: bool, label: &str, description: &str) -> bool {
@@ -46,6 +47,7 @@ fn tile(ui: &mut Ui, phone: bool, label: &str, description: &str) -> bool {
     );
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .nav()
         .clicked()
 }
 
@@ -69,7 +71,9 @@ fn field(
         egui::ComboBox::from_id_salt(label)
             .width(if phone { width } else { 240. })
             .selected_text(value)
-            .show_ui(ui, options);
+            .show_ui(ui, options)
+            .response
+            .nav();
     };
     if phone {
         name(ui);
@@ -174,7 +178,7 @@ impl Launcher {
                         &limit.to_string(),
                         |ui| {
                             for n in 1..=crate::downloads::MAX_SIMULTANEOUS {
-                                ui.selectable_value(&mut limit, n, n.to_string());
+                                ui.selectable_value(&mut limit, n, n.to_string()).option(ui);
                             }
                         },
                     );
@@ -185,7 +189,7 @@ impl Launcher {
                     ui.add_space(14.);
                     field(ui, phone, "Default view", "", self.view.label(), |ui| {
                         for v in LibraryView::ALL {
-                            ui.selectable_value(&mut self.view, v, v.label());
+                            ui.selectable_value(&mut self.view, v, v.label()).option(ui);
                         }
                     });
                     if before != (self.view, limit) {
