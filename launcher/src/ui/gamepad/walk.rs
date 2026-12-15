@@ -144,6 +144,39 @@ impl Walk {
 }
 
 #[test]
+fn release_offer_is_controller_ready_without_missing_glyphs() {
+    for width in [1280, 390] {
+        let mut w = Walk::new(width);
+        w.app.upgrade.offer = Some(crate::releases::Offer {
+            version: "1.2.1".into(),
+            hash: "f".repeat(64),
+            size: 128,
+            url: String::new(),
+            note: "A release note".into(),
+        });
+        w.app.upgrade.prompt = true;
+        w.settle();
+        assert!(w.shown("1.2.1"));
+        assert!(
+            !w.shown("→"),
+            "The launcher typeface has no arrow glyph; use a vector."
+        );
+        w.press(DPadDown);
+        w.check("automatic", "Check automatically");
+        w.press(DPadDown);
+        w.check("accept", "Update");
+        w.press(DPadRight);
+        w.check("defer", "Not now");
+        w.press(DPadRight);
+        w.check("skip", "Skip this version");
+        w.press(DPadLeft);
+        w.press(South);
+        assert!(!w.app.preferences_open);
+        assert!(w.app.components.views().is_empty());
+    }
+}
+
+#[test]
 fn library_activity_and_preferences() {
     for width in [1280, 390] {
         let mut w = Walk::new(width);

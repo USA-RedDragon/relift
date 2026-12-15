@@ -108,6 +108,7 @@ struct State {
     selected: usize,
     parent: Option<Id>,
     restore: Option<Id>,
+    row_order: bool,
 }
 
 pub(super) fn active(ctx: &Context) -> bool {
@@ -130,6 +131,12 @@ pub(super) fn footer(ui: &egui::Ui, viewport: &mut Rect, library: bool, activity
 
 pub(super) fn restore(ctx: &Context, id: Id) {
     ctx.data_mut(|d| d.get_temp_mut_or_default::<State>(stops()).restore = Some(id));
+}
+
+/// In a vertical list with right-aligned controls, Up and Down change rows.
+/// Left and Right still follow the physical buttons on the selected row.
+pub(super) fn rows(ctx: &Context) {
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<State>(stops()).row_order = true);
 }
 
 pub(super) fn focus_tab(ctx: &Context) {
@@ -257,7 +264,7 @@ pub(super) fn begin(ctx: &Context, selected: usize) -> Option<Role> {
             )
         })
     });
-    let (active, pad) = ctx.data_mut(|d| {
+    let (active, pad, rows) = ctx.data_mut(|d| {
         let state = d.get_temp_mut_or_default::<State>(stops());
         if keyboard || pointer {
             state.pad = None;
@@ -268,7 +275,11 @@ pub(super) fn begin(ctx: &Context, selected: usize) -> Option<Role> {
         } else if keys {
             state.active = true;
         }
-        (state.active, state.pad.is_some())
+        (
+            state.active,
+            state.pad.is_some(),
+            std::mem::take(&mut state.row_order),
+        )
     });
     if !active {
         return None;
@@ -304,7 +315,15 @@ pub(super) fn begin(ctx: &Context, selected: usize) -> Option<Role> {
             target = list
                 .iter()
                 .filter_map(|s| {
-                    let cost = distance(start.rect, s.rect, dir)?;
+                    let cost = if rows && dir.y != 0. {
+                        let dy = (s.rect.center().y - start.rect.center().y) * dir.y;
+                        if dy < 3. {
+                            return None;
+                        }
+                        dy + s.rect.left() * 0.001
+                    } else {
+                        distance(start.rect, s.rect, dir)?
+                    };
                     let edge = if dir.y != 0.
                         && matches!(s.role, Role::Header | Role::Footer(_))
                         && s.role != start.role

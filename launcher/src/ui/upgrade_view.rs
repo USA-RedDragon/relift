@@ -63,11 +63,15 @@ impl Launcher {
             self.preferences_open = true;
             self.update_from_start = true;
         }
+        if u.open && !self.components.installed().0.is_empty() {
+            self.components.discover();
+        }
         if u.checking() {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
     }
     pub(super) fn release_settings(&mut self, ui: &mut Ui, phone: bool) {
+        super::navigation::rows(ui.ctx());
         let pad = if phone {
             8.
         } else {
@@ -87,9 +91,11 @@ impl Launcher {
    });
    ui.label(RichText::new(format!("{} · Stable releases",u.status)).color(tone_mut()));
    let mut auto=u.auto;
-   if ui.checkbox(&mut auto,"Check automatically").nav().changed(){if let Err(e)=u.automatic(auto){u.error=e.to_string();}}
+   super::components_view::check_box(ui,&mut auto,"Check automatically",ui.available_width().min(240.));
+   if auto!=u.auto{if let Err(e)=u.automatic(auto){u.error=e.to_string();}}
    ui.label(RichText::new("Checks only. You choose what to download and when to install it.").size(13.).color(tone_mut()));
    if let Err(e)=release(ui,u,&mut self.components,phone){u.error=e.to_string();}
+   if let Err(e)=component_rows(ui,u,&mut self.components,phone){u.error=e.to_string();}
    if !u.error.is_empty(){ui.colored_label(super::source_view::tone_error(),&u.error);}
    ui.add_space(16.);ui.label(RichText::new("Direct downloads come from relift’s GitHub Releases. The launcher, CLI and runtimes update separately.").size(13.).color(tone_mut()));
    });});
@@ -99,24 +105,154 @@ impl Launcher {
         }
     }
 }
+fn heading(ui: &mut Ui, phone: bool, name: &str, current: &str, version: &str) {
+    ui.add_space(8.);
+    ui.separator();
+    ui.add_space(5.);
+    ui.scope(|ui| {
+        ui.spacing_mut().interact_size.y = 24.;
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(name).font(bold(17.)));
+            let versions = |ui: &mut Ui| {
+                let (from, to) = if phone {
+                    (current, version)
+                } else {
+                    (version, current)
+                };
+                ui.label(RichText::new(from).font(bold(15.)));
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(12., 16.), egui::Sense::hover());
+                let p = ui.painter();
+                let c = rect.center();
+                let stroke = egui::Stroke::new(1.5, super::tone_ink());
+                for start in [egui::vec2(-5., 0.), egui::vec2(1., -4.), egui::vec2(1., 4.)] {
+                    p.line_segment([c + start, c + egui::vec2(5., 0.)], stroke);
+                }
+                ui.label(RichText::new(to).font(bold(15.)));
+            };
+            if phone {
+                versions(ui);
+            } else {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), versions);
+            }
+        });
+    });
+}
+
+fn component_rows(
+    ui: &mut Ui,
+    u: &mut Updates,
+    m: &mut Manager,
+    phone: bool,
+) -> std::io::Result<()> {
+    for (old, component) in m.upgrades() {
+        let id = component.id();
+        let title = component.title();
+        let name = title.split_once(" · ").map_or(title.as_str(), |p| p.0);
+        let new = &component.version;
+        let key = egui::Id::new(("deferred", &id, new));
+        let deferred = ui
+            .ctx()
+            .data(|d| d.get_temp::<bool>(key))
+            .unwrap_or_default();
+        heading(
+            ui,
+            phone,
+            name,
+            old.trim_start_matches('v'),
+            new.trim_start_matches('v'),
+        );
+        let origin = if u.local() {
+            "Local release"
+        } else {
+            "GitHub Releases"
+        };
+        ui.label(
+            RichText::new(format!(
+                "{} · {origin} · {}",
+                crate::bytes(component.size),
+                component.host_label.as_deref().unwrap_or(&component.host)
+            ))
+            .size(13.)
+            .color(tone_mut()),
+        );
+        if let Some(v) = m.views().into_iter().find(|v| {
+            m.component_of(v.id) == Some(&component) && v.state != DownloadState::Cancelled
+        }) {
+            super::components_view::bar(
+                ui,
+                ui.available_width(),
+                12.,
+                v.size.map(|n| v.got as f32 / n.max(1) as f32),
+            );
+            ui.label(format!(
+                "{} · {}",
+                super::components_view::file_detail(&v),
+                super::components_view::file_status(&v)
+            ));
+            ui.horizontal_wrapped(|ui| {
+                if matches!(v.state, DownloadState::Failed(_)) {
+                    if primary(ui, "Download again") {
+                        m.queue().retry(v.id);
+                    }
+                } else if v.state == DownloadState::Paused {
+                    if ui.button("Resume").nav().clicked() {
+                        m.queue().resume(v.id);
+                    }
+                } else if ui.button("Pause").nav().clicked() {
+                    m.queue().pause(v.id);
+                }
+                if ui.button("Cancel download").nav().clicked() {
+                    m.queue().cancel(v.id);
+                }
+            });
+        } else if u.hidden(&id, new) {
+            ui.label(format!(
+                "Version {new} skipped. You’ll still see newer releases."
+            ));
+            if ui.button("Show this version").nav().clicked() {
+                u.hide_component(&id, None)?;
+            }
+        } else {
+            ui.label(
+                RichText::new(if component.kind == crate::Kind::Runtime {
+                    "Rebuild games to use this runtime. Pinned games keep their current version."
+                } else {
+                    "New builds can use this version without changing existing games."
+                })
+                .color(tone_mut()),
+            );
+            ui.label(
+                RichText::new(if deferred {
+                    "Remind me later"
+                } else {
+                    "Download, verify and install alongside the current version."
+                })
+                .size(14.)
+                .color(tone_mut()),
+            );
+            ui.horizontal_wrapped(|ui| -> std::io::Result<()> {
+                if primary(ui, "Update") {
+                    m.queue_all(vec![component.clone()]);
+                }
+                if !deferred && ui.button("Not now").nav().clicked() {
+                    ui.ctx().data_mut(|d| d.insert_temp(key, true));
+                }
+                if ui.button("Skip this version").nav().clicked() {
+                    u.hide_component(&id, Some(new))?;
+                }
+                Ok(())
+            })
+            .inner?;
+        }
+    }
+    Ok(())
+}
+
 fn release(ui: &mut Ui, u: &mut Updates, m: &mut Manager, phone: bool) -> std::io::Result<()> {
     let Some(offer) = u.offer.clone() else {
         return Ok(());
     };
-    ui.add_space(8.);
-    ui.separator();
-    ui.add_space(10.);
-    ui.horizontal(|ui| {
-        ui.label(RichText::new("Launcher").font(bold(17.)));
-        let versions = |ui: &mut Ui| {
-            ui.label(RichText::new(format!("{CURRENT} → {}", offer.version)).size(15.))
-        };
-        if phone {
-            versions(ui);
-        } else {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), versions);
-        }
-    });
+    heading(ui, phone, "Launcher", CURRENT, &offer.version);
     let source = if u.local() {
         "Local release"
     } else {
@@ -181,11 +317,7 @@ fn release(ui: &mut Ui, u: &mut Updates, m: &mut Manager, phone: bool) -> std::i
             if let Some(v) = m.views().into_iter().find(|v| v.id == id) {
                 let paused = v.state == DownloadState::Paused;
                 let progress = (v.got as f32 / offer.size as f32).clamp(0., 1.);
-                ui.add(
-                    egui::ProgressBar::new(progress)
-                        .desired_height(8.)
-                        .fill(super::tone_accent()),
-                );
+                super::components_view::bar(ui, ui.available_width(), 12., Some(progress));
                 let eta = crate::eta_ms(&crate::Totals {
                     got: v.got,
                     size: v.size,
