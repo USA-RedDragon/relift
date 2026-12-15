@@ -1,0 +1,36 @@
+#include "../launch.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+int main(void)
+{
+    const rl_cu_kernel add = {.name = "add", .block = {8, 1, 1}, .arg_bytes = 4, .local_bytes = 256};
+    const rl_cu_module module = {.sha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                                 .functions = &add, .count = 1};
+    assert(!rl_cu_load(&module, 1, "abd", 3));
+    assert(rl_cu_load(&module, 1, "abc", 3) == &module);
+    assert(!rl_cu_find(&module, "add_one"));
+    assert(rl_cu_find(&module, "add") == &add);
+    uint32_t increment = 17;
+    size_t bytes = sizeof increment;
+    const void *extras[5] = {(void *)1, &increment, (void *)2, &bytes, NULL};
+    VkCuLaunchInfoNVX info = {.sType = VK_STRUCTURE_TYPE_CU_LAUNCH_INFO_NVX,
+                              .gridDimX = 2, .gridDimY = 1, .gridDimZ = 1,
+                              .blockDimX = 8, .blockDimY = 1, .blockDimZ = 1,
+                              .extraCount = 1, .pExtras = extras};
+    uint32_t bank[89];
+    memset(bank, 0xee, sizeof bank);
+    assert(rl_cu_pack(&add, &info, bank, sizeof bank - 1) == VK_ERROR_OUT_OF_HOST_MEMORY);
+    assert(bank[0] == 0xeeeeeeee);
+    info.blockDimX = 4;
+    assert(rl_cu_pack(&add, &info, bank, sizeof bank) == VK_ERROR_FEATURE_NOT_PRESENT);
+    info.blockDimX = 8;
+    bytes = 3;
+    assert(rl_cu_pack(&add, &info, bank, sizeof bank) == VK_ERROR_FEATURE_NOT_PRESENT);
+    bytes = sizeof increment;
+    assert(rl_cu_pack(&add, &info, bank, sizeof bank) == VK_SUCCESS);
+    increment = 0;
+    assert(bank[0] == 8 && bank[3] == 2 && bank[10] == 256 && bank[87] == 0 && bank[88] == 17);
+    puts("CUDA: module digest, exact export, packed launch and negative cases OK");
+}

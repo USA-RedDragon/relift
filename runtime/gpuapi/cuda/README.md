@@ -17,3 +17,15 @@ memory handle, semaphore, submit or implicit wait. The caller keeps all GPU
 objects and unique parameter storage alive until retirement and inserts the
 barriers implied by its graph. A library using independent streams or a
 separate CUDA driver entry point needs another adapter.
+
+`rl_cu_load` matches the input SHA-256 and `rl_cu_find` selects a named
+function. `rl_cu_record` accepts a pre-specialized pipeline, bound resource
+sets and a host-coherent mapping of their constant bank. Validate the host
+device's dispatch limits and map all guest pointers before calling. This
+adapter expects one extras list (pointer tag 1, size tag 2, terminator),
+not five separate lists. `rl_cu_pack` also works without a Vulkan device.
+
+Run `sh runtime/gpuapi/cuda/tests/check.sh "$PWD/out"` for the CPU checks.
+`sh runtime/gpuapi/cuda/tests/build-gpu.sh "$PWD/out"` builds the AMD-only
+Vulkan test `out/gpu` from an owned GLSL input. This tests the calling
+convention and dispatch, not a CUDA compiler or a vendor model.
