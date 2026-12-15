@@ -21,6 +21,8 @@ struct Project {
     root: PathBuf,
     abi: PathBuf,
     namespace: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mods: Option<PathBuf>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -100,6 +102,26 @@ impl Project {
     }
 }
 
+fn projects(value: &toml::Value) -> Result<BTreeMap<String, Project>, BoxError> {
+    let entries = value
+        .as_array()
+        .map_or(std::slice::from_ref(value), Vec::as_slice);
+    let mut out = BTreeMap::new();
+    for entry in entries {
+        let project: Project = entry.clone().try_into()?;
+        if !identifier(&project.namespace) {
+            return Err(format!("invalid library namespace {}", project.namespace).into());
+        }
+        if let Some(previous) = out.insert(project.namespace.clone(), project) {
+            return Err(format!("duplicate library namespace {}", previous.namespace).into());
+        }
+    }
+    if out.is_empty() {
+        return Err("expected at least one library".into());
+    }
+    Ok(out)
+}
+
 /// Intercept explicit library projects before any program-specific configuration.
 ///
 /// # Errors
@@ -131,12 +153,22 @@ pub fn dispatch(cmd: &Command, settings: &Settings) -> Result<bool, BoxError> {
             root: dump.clone(),
             abi: abi.clone(),
             namespace: api.namespace,
+            mods: None,
         };
         project.load()?;
         projectfile::write_stub(path, &format!("[library]\n{}", toml::to_string(&project)?))?;
         return Ok(true);
     }
     let Some(lib) = table.get("library") else {
+        if matches!(
+            cmd,
+            Command::Build {
+                library: Some(_),
+                ..
+            }
+        ) {
+            return Err("--library requires a library project".into());
+        }
         if matches!(cmd, Command::Build {crate_type,..} if !crate_type.is_empty()) {
             return Err("--crate-type requires a [library] project".into());
         }
@@ -145,31 +177,43 @@ pub fn dispatch(cmd: &Command, settings: &Settings) -> Result<bool, BoxError> {
     if table.contains_key("game") {
         return Err("cannot mix [game] and [library]".into());
     }
-    let project: Project = lib.clone().try_into()?;
+    let projects = projects(lib)?;
     match cmd {
         Command::Info { binary: None } => {
-            let (api, _, _, plan) = project.load()?;
-            println!(
-                "library {} ({}), {} initializers, {} finalizers",
-                api.namespace,
-                project.guest,
-                plan.init.len(),
-                plan.fini.len()
-            );
-            for (name, pc) in plan.exports {
+            for project in projects.values() {
+                let (api, _, _, plan) = project.load()?;
                 println!(
-                    "{pc:#x} {name}: {}",
-                    api.exports.get(&name).map_or("untyped", String::as_str)
+                    "library {} ({}), {} initializers, {} finalizers",
+                    api.namespace,
+                    project.guest,
+                    plan.init.len(),
+                    plan.fini.len()
                 );
+                for (name, pc) in plan.exports {
+                    println!(
+                        "{pc:#x} {name}: {}",
+                        api.exports.get(&name).map_or("untyped", String::as_str)
+                    );
+                }
             }
         }
         Command::Build {
+            library,
             crate_type,
             target,
             mods,
             dev,
         } if target.is_empty() && !dev && cfg!(target_os = "linux") => {
-            build(settings, &project, crate_type, mods)?
+            let project = match library {
+                Some(name) => projects
+                    .get(name)
+                    .ok_or_else(|| format!("unknown library {name}"))?,
+                None if projects.len() == 1 => projects.first_key_value().expect("one project").1,
+                None => return Err("select a namespace with --library".into()),
+            };
+            let mut paths = Vec::from_iter(project.mods.iter().cloned());
+            paths.extend_from_slice(mods);
+            build(settings, project, crate_type, &paths)?
         }
         Command::Run { .. } => {
             return Err(

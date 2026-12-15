@@ -27,3 +27,5 @@ cc -DREDIRECT -I"$lib" -Wall -Werror "$src/host.c" "$lib/libwinprobe.a" -lm -pth
 ./redirect
 python3 -c 'from pathlib import Path; p=Path("mods.lock"); p.write_text(p.read_text().replace("sha256 = \"", "sha256 = \"0"))'
 if "$RELIFT" build --mods redirect.toml; then exit 1; fi
+python3 "$src/redirect.py"
+python3 "$src/multiple.py" "$src"
