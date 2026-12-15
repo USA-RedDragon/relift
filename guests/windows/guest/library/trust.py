@@ -45,8 +45,22 @@ Path('leaf.ext').write_text('basicConstraints=critical,CA:FALSE\nkeyUsage=critic
 openssl('x509', '-req', '-in', 'leaf.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-days', '1',
         '-extfile', 'leaf.ext', '-out', 'leaf.pem')
 subprocess.run(['clang', '--target=x86_64-pc-windows-msvc', '-O2', '-c', '-x', 'c', '-', '-o', 'test.obj'],
-               input=b'int start(void){return 1;} __declspec(dllexport) int run(void){return 42;}', check=True)
-subprocess.run(['lld-link', '/dll', '/nodefaultlib', '/entry:start', '/base:0x10000', '/out:unsigned.dll', 'test.obj'], check=True)
+               input=br'''
+__declspec(dllimport) void *LoadLibraryW(const unsigned short *);
+__declspec(dllimport) void *GetProcAddress(void *,const char *);
+int start(void){return 1;}
+__declspec(dllexport) unsigned run(void){
+    void *dll=LoadLibraryW(L"wintrust.dll");
+    if (!dll) return 1;
+    unsigned (*verify)(void *,void *,void *)=GetProcAddress(dll,"WinVerifyTrust");
+    if (!verify) return 2;
+    unsigned guid[]={0x00aac56b,0x11d0cd44,0xc000c28c,0xee95c24f};
+    unsigned long long file[]={32,(unsigned long long)L"C:\\test.dll",0,0};
+    unsigned long long data[]={88,0,0,2,1,(unsigned long long)file,0,0,0,0,0};
+    return verify(0,guid,data);
+}''', check=True)
+subprocess.run(['llvm-dlltool', '-m', 'i386:x86-64', '-d', src/'kernel32.def', '-l', 'kernel32.lib'], check=True)
+subprocess.run(['lld-link', '/dll', '/nodefaultlib', '/entry:start', '/base:0x10000', '/out:unsigned.dll', 'test.obj', 'kernel32.lib'], check=True)
 signed = sign(bytearray(Path('unsigned.dll').read_bytes()))
 Path('abi.toml').write_text('namespace="trust"\n[exports]\nrun="u64()"\n')
 Path('relift.toml').write_text('[library]\nguest="windows"\nroot="test.dll"\nabi="abi.toml"\nnamespace="trust"\ntrust-roots="ca.pem"\n')
@@ -59,3 +73,32 @@ for offset, expected in [(None, True), (2, False), (-50, False)]:
     item, = json.loads(Path('build/library/trust/abi.json').read_text())['pe_images']
     assert item['trusted'] == expected, item
     print('trusted:', item['trusted'], 'mutation:', offset)
+    if expected:
+        build = 'build/library/trust/'
+        subprocess.run(['cc', '-I'+build, '-x', 'c', '-', '-x', 'none', build+'libtrust.a', '-pthread', '-lm', '-Wl,--wrap=time', '-o', 'test'],
+                       input=br'''
+#include "trust.h"
+#include <stdio.h>
+#include <time.h>
+#include <stdlib.h>
+time_t __real_time(time_t *t);
+time_t __wrap_time(time_t *t) {
+    time_t value = __real_time(NULL) + (getenv("FIXTURE_EXPIRED") ? 172800 : 0);
+    if (t) *t=value;
+    return value;
+}
+int main(void) {
+    trust_instance *instance;
+    trust_config cfg={.size=sizeof cfg,.version=TRUST_ABI,.drive_c="."};
+    uint64_t r=0;
+    if (trust_open(&cfg,&instance) || trust_call_run(instance,&r)) return 1;
+    printf("%x\n",(unsigned)r);
+    return trust_close(instance);
+}''', check=True)
+        assert subprocess.check_output(['./test']).strip() == b'0', 'signed file rejected'
+        expired = subprocess.check_output(['./test'], env={**os.environ, 'FIXTURE_EXPIRED': '1'}).strip()
+        assert expired == b'800b0101', 'expired signing certificate accepted'
+        changed = sample.copy()
+        changed[2] ^= 1
+        Path('test.dll').write_bytes(changed)
+        assert subprocess.check_output(['./test']).strip() == b'80096010', 'changed file accepted'

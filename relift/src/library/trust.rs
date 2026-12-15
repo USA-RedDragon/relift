@@ -160,10 +160,12 @@ fn chain(
     roots: &[Certificate],
     purpose: Oid,
     time: Duration,
-) -> Result<()> {
+) -> Result<u64> {
+    let mut expires = u64::MAX;
     let mut cert = leaf;
     for depth in 0..=8 {
         let t = &cert.tbs_certificate;
+        expires = expires.min(t.validity.not_after.to_unix_duration().as_secs());
         if time < t.validity.not_before.to_unix_duration()
             || time > t.validity.not_after.to_unix_duration()
         {
@@ -202,7 +204,7 @@ fn chain(
                 return Err("invalid CA constraints".into());
             }
             if roots.contains(cert) {
-                return Ok(());
+                return Ok(expires);
             }
         }
         let issuer = roots
@@ -239,7 +241,7 @@ fn authenticate(
     roots: &[Certificate],
     time: Duration,
     content: Oid,
-) -> Result<()> {
+) -> Result<u64> {
     let si = signer(data)?;
     let info = &data.encap_content_info;
     if info.econtent_type != content
@@ -334,14 +336,14 @@ fn stamp_time(t: &Any) -> Result<Duration> {
         ))
 }
 
-fn timestamp(si: &SignerInfo, roots: &[Certificate], now: Duration) -> Result<Duration> {
+fn timestamp(si: &SignerInfo, roots: &[Certificate], now: Duration) -> Result<Option<Duration>> {
     let oid = Oid::new_unwrap("1.3.6.1.4.1.311.3.3.1");
     let Some(attrs) = si
         .unsigned_attrs
         .as_ref()
         .filter(|a| a.iter().any(|v| v.oid == oid))
     else {
-        return Ok(now);
+        return Ok(None);
     };
     let token = signed(attribute(attrs, oid)?.decode_as()?)?;
     let bytes: OctetString = token
@@ -363,13 +365,14 @@ fn timestamp(si: &SignerInfo, roots: &[Certificate], now: Duration) -> Result<Du
         return Err("future timestamp".into());
     }
     authenticate(&token, roots, when, STAMP)?;
-    Ok(when)
+    Ok(Some(when))
 }
 
-pub(super) fn verify(bytes: &[u8], roots: &[Certificate]) -> Result<()> {
+pub(super) fn verify(bytes: &[u8], roots: &[Certificate]) -> Result<(u64, u64)> {
     let (digest, data) = image(bytes)?;
-    let Err(primary) = check_signature(&digest, &data, roots) else {
-        return Ok(());
+    let primary = match check_signature(&digest, &data, roots) {
+        Ok(window) => return Ok(window),
+        Err(e) => e,
     };
     let nested = Oid::new_unwrap("1.3.6.1.4.1.311.2.4.1");
     let Some(attrs) = signer(&data)?
@@ -383,7 +386,7 @@ pub(super) fn verify(bytes: &[u8], roots: &[Certificate]) -> Result<()> {
     check_signature(&digest, &other, roots)
 }
 
-fn check_signature(digest: &[u8], data: &SignedData, roots: &[Certificate]) -> Result<()> {
+fn check_signature(digest: &[u8], data: &SignedData, roots: &[Certificate]) -> Result<(u64, u64)> {
     let fields: Vec<Any> = data
         .encap_content_info
         .econtent
@@ -403,10 +406,12 @@ fn check_signature(digest: &[u8], data: &SignedData, roots: &[Certificate]) -> R
         return Err("not PE image data".into());
     }
     check_digest(hash, digest)?;
-    let time = timestamp(
-        signer(data)?,
-        roots,
-        SystemTime::now().duration_since(UNIX_EPOCH)?,
-    )?;
-    authenticate(data, roots, time, INDIRECT)
+    let now = SystemTime::now().duration_since(UNIX_EPOCH)?;
+    let stamp = timestamp(signer(data)?, roots, now)?;
+    let at = stamp.unwrap_or(now);
+    let expires = authenticate(data, roots, at, INDIRECT)?;
+    Ok((
+        at.as_secs(),
+        if stamp.is_some() { u64::MAX } else { expires },
+    ))
 }

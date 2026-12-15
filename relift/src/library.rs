@@ -471,17 +471,27 @@ fn build(
         r#"-DRL_EMBED_HEADER="core/embed/checked.h""#.into(),
     ];
     let (pe_images, code_slots) = if let Input::Pe(images) = &placed {
-        let (index, mut layout, slots) = process::index(images)?;
+        let (mut index, mut layout, slots) = process::index(images)?;
         if let Some(path) = &project.trust_roots {
             let roots = trust::roots(&fs::read(path)?)?;
+            sources.push(rt.join("core/datacheck.c"));
+            index.push_str("#define EMBED_TRUSTED_IMAGES ");
             for (img, row) in images.iter().zip(&mut layout) {
                 let result = trust::verify(&img.file, &roots);
                 row["trusted"] = result.is_ok().into();
+                if let Ok((start, end)) = &result {
+                    let digest = crate::linux::sha_hex(&img.file);
+                    index.push_str(&format!(
+                        "{{{start}ull,{end}ull,{},\"{digest}\"}},",
+                        img.file.len()
+                    ));
+                }
                 if let Err(e) = result {
                     eprintln!("{}: Authenticode: {e}", img.name);
                 }
             }
         }
+        index.push('\n');
         put(work.join("pe_index.h"), index)?;
         flags.push("-include".into());
         flags.push(work.join("pe_index.h").display().to_string());

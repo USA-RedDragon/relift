@@ -834,7 +834,7 @@ static uint64_t pe_named(const char *part)
 }
 /* Dependency handles have distinct identities; unknown exports still fail. */
 enum { CRYPT_MODULE = 0x7ff40000 };
-static const char *const crypto_modules[] = {"msasn1.dll", "cryptnet.dll", "cryptbase.dll"};
+static const char *const crypto_modules[] = {"msasn1.dll", "cryptnet.dll", "cryptbase.dll", "wintrust.dll"};
 static uint64_t peer_module(rl_ctx *c, uint8_t *mem, uint64_t name, int wide)
 {
     char part[128];
@@ -1115,6 +1115,15 @@ SVC(svc_kernel32_GetProcAddress)
         }
     }
 #endif
+    if (module == CRYPT_MODULE + 3 && name >= 0x10000) {
+        size_t n = guest_strlen(c, mem, name, 64);
+        if (c->pend.kind != RL_PEND_NONE)
+            return;
+        if (n == 14 && !memcmp(mem + name, "WinVerifyTrust", n)) {
+            RET(service_gate("wintrust!WinVerifyTrust"));
+            return;
+        }
+    }
     if (module == SYSTEM_MODULE && name >= 0x10000) {
         char key[96] = "kernel32!";
         size_t n = guest_strlen(c, mem, name, sizeof key - 10);
@@ -1921,6 +1930,7 @@ SVC(svc_kernel32_VerifyVersionInfoW)
     RET(ok);
 }
 #include "files.h"
+#include "trust.h"
 #include "streams.h"
 #undef A
 #undef SVC
