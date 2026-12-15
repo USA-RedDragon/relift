@@ -35,6 +35,11 @@ Options:
   -v, --verbose
           Also print each file as it compiles and every instruction that does not lift
 
+      --progress <PROGRESS>
+          Add one JSON line to stderr per progress event, alongside diagnostics
+          
+          [possible values: json]
+
   -c, --config <config>
           config file
           
@@ -225,6 +230,11 @@ Options:
 
   -v, --verbose
           Also print each file as it compiles and every instruction that does not lift
+
+      --progress <PROGRESS>
+          Add one JSON line to stderr per progress event, alongside diagnostics
+          
+          [possible values: json]
 
       --update <VERSION|base>
           The update version to apply, or `base` for the base alone (default: the newest update)
@@ -426,11 +436,16 @@ Options:
   -v, --verbose
           Also print each file as it compiles and every instruction that does not lift
 
+      --progress <PROGRESS>
+          Add one JSON line to stderr per progress event, alongside diagnostics
+          
+          [possible values: json]
+
       --target <TARGET>
           A host target to build for; repeat for several. Default: this host
 
       --mods <MOD>
-          Code mods to build in, in order: mod directories (Atmosphere or Ryujinx layout) or .ips and .pchtxt files, comma-separated or repeated. Later mods apply over earlier ones; two mods that write different bytes at one address are refused. For a Game Boy ROM, IPS, UPS or BPS ROM-hack patches, applied in order
+          Code mods to build in, in order: mod directories (Atmosphere or Ryujinx layout) or .ips and .pchtxt files, comma-separated or repeated. Later mods apply over earlier ones; two mods that write different bytes at one address are refused. For GB, GBC or GBA ROMs, IPS, UPS or BPS ROM-hack patches, applied in order
 
       --dev
           A development build of a cartridge ROM project, as `relift run` makes: lifted C compiles at the guest's dev optimization, for compile time. For a Game Boy project, code without a lifted body also runs on the device library's CPU and `--check` works, where a release build stops at it
@@ -617,6 +632,11 @@ Options:
 
   -v, --verbose
           Also print each file as it compiles and every instruction that does not lift
+
+      --progress <PROGRESS>
+          Add one JSON line to stderr per progress event, alongside diagnostics
+          
+          [possible values: json]
 
   -c, --config <config>
           config file
@@ -805,6 +825,11 @@ Options:
   -v, --verbose
           Also print each file as it compiles and every instruction that does not lift
 
+      --progress <PROGRESS>
+          Add one JSON line to stderr per progress event, alongside diagnostics
+          
+          [possible values: json]
+
       --trace <TRACE>
           Log entry and exit of guest functions matching this glob
 
@@ -991,6 +1016,11 @@ Options:
 
   -v, --verbose
           Also print each file as it compiles and every instruction that does not lift
+
+      --progress <PROGRESS>
+          Add one JSON line to stderr per progress event, alongside diagnostics
+          
+          [possible values: json]
 
   -c, --config <config>
           config file
@@ -1190,6 +1220,11 @@ Options:
       --engine <COMMAND>
           Another engine to compare against, a program that speaks the protocol of `--serve` (docs/abi.md, "Differential checks"), such as the Unicorn one in check/
 
+      --progress <PROGRESS>
+          Add one JSON line to stderr per progress event, alongside diagnostics
+          
+          [possible values: json]
+
       --serve
           Speak the protocol on standard input and output as the interpreter engine, for a driver that runs the program
 
@@ -1379,6 +1414,11 @@ Options:
   -v, --verbose
           Also print each file as it compiles and every instruction that does not lift
 
+      --progress <PROGRESS>
+          Add one JSON line to stderr per progress event, alongside diagnostics
+          
+          [possible values: json]
+
   -c, --config <config>
           config file
           
@@ -1559,6 +1599,11 @@ Options:
 
   -v, --verbose
           Also print each file as it compiles and every instruction that does not lift
+
+      --progress <PROGRESS>
+          Add one JSON line to stderr per progress event, alongside diagnostics
+          
+          [possible values: json]
 
   -c, --config <config>
           config file
@@ -1742,6 +1787,11 @@ Options:
 
   -v, --verbose
           Also print each file as it compiles and every instruction that does not lift
+
+      --progress <PROGRESS>
+          Add one JSON line to stderr per progress event, alongside diagnostics
+          
+          [possible values: json]
 
       --unlifted
           Print only the instructions that do not lift, in the format of the build's `unlifted.txt`, without building
@@ -1938,6 +1988,11 @@ Options:
   -v, --verbose
           Also print each file as it compiles and every instruction that does not lift
 
+      --progress <PROGRESS>
+          Add one JSON line to stderr per progress event, alongside diagnostics
+          
+          [possible values: json]
+
   -c, --config <config>
           config file
           
@@ -2119,6 +2174,11 @@ Options:
 
   -v, --verbose
           Also print each file as it compiles and every instruction that does not lift
+
+      --progress <PROGRESS>
+          Add one JSON line to stderr per progress event, alongside diagnostics
+          
+          [possible values: json]
 
   -c, --config <config>
           config file
@@ -2305,6 +2365,11 @@ Options:
 
       --no-build
           Skip the build
+
+      --progress <PROGRESS>
+          Add one JSON line to stderr per progress event, alongside diagnostics
+          
+          [possible values: json]
 
   -c, --config <config>
           config file
