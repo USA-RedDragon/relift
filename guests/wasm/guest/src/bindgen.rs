@@ -432,3 +432,45 @@ pub fn generate(bytes: &[u8], js: &str) -> Result<Shims, String> {
     }
     Ok(Shims { c, unsupported })
 }
+fn pascal(name: &str) -> String {
+    let mut result = String::new();
+    for part in name.split('_') {
+        let mut chars = part.chars();
+        if let Some(first) = chars.next() {
+            result.push(first.to_ascii_uppercase());
+            result.push_str(chars.as_str());
+        }
+    }
+    result
+}
+
+/// Maps browser interface and method names to the pinned WebGPU C ABI.
+pub fn gpu_methods() -> BTreeMap<(String, String), String> {
+    let schema =
+        include_str!("../../../../runtime/third_party/wgpu-native/ffi/webgpu-headers/webgpu.yml");
+    let mut mappings = BTreeMap::new();
+    let mut class = String::new();
+    let mut in_methods = false;
+    for line in schema.lines().skip_while(|s| *s != "objects:").skip(1) {
+        if !line.is_empty() && !line.starts_with(' ') {
+            break;
+        }
+        if let Some(name) = line.strip_prefix("  - name: ") {
+            class = pascal(name);
+            in_methods = false;
+        } else if line == "    methods:" {
+            in_methods = true;
+        } else if in_methods && let Some(name) = line.strip_prefix("      - name: ") {
+            let method = pascal(name);
+            let mut js = method.clone();
+            js[..1].make_ascii_lowercase();
+            let receiver = match class.as_str() {
+                "Instance" => "GPU".into(),
+                "Surface" => "GPUCanvasContext".into(),
+                _ => format!("GPU{class}"),
+            };
+            mappings.insert((receiver, js), format!("wgpu{class}{method}"));
+        }
+    }
+    mappings
+}

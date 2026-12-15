@@ -98,3 +98,33 @@ pub fn build(bytes: &[u8], prefix: &str) -> Result<Built, String> {
         failed,
     })
 }
+#[cfg(test)]
+mod gpu_tests {
+    #[test]
+    fn device_methods_are_resolved_from_the_native_schema() {
+        let mappings = super::bindgen::gpu_methods();
+        assert_eq!(
+            mappings
+                .get(&("GPUDevice".into(), "createBuffer".into()))
+                .map(String::as_str),
+            Some("wgpuDeviceCreateBuffer")
+        );
+        assert_eq!(
+            mappings
+                .get(&("GPU".into(), "requestAdapter".into()))
+                .map(String::as_str),
+            Some("wgpuInstanceRequestAdapter")
+        );
+        assert!(!mappings.contains_key(&("GPUQueue".into(), "createBuffer".into())));
+        let generated = mappings
+            .iter()
+            .map(|((class, method), symbol)| {
+                format!("RLW_GPU_METHOD(\"{class}\", \"{method}\", {symbol})\n")
+            })
+            .collect::<String>();
+        assert_eq!(
+            generated,
+            include_str!("../../../../runtime/guests/wasm/webgpu.inc")
+        );
+    }
+}
