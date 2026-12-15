@@ -36,16 +36,19 @@ WINEHQ_KEY_SHA256=d965d646defe94b3dfba6d5b4406900ac6c81065428bf9d9303ad7a72ee8d1
 VULKAN_HEADERS_VERSION=1.4.363
 VULKAN_HEADERS_SHA256=cbaf687d3c59b9666fe080e7f8396b6b4f4d344a768ee6b337c59852f4526b68
 
-# fetch URL SHA256 OUT: download once into the work dir and check the hash.
+# fetch URL SHA256 OUT [MAX_SECONDS [RETRIES]]: download once into the work dir and check the hash.
 fetch() {
   local url=$1 sum=$2 out=$3
   if [ ! -f "$out" ] || ! echo "$sum  $out" | sha256sum -c - >/dev/null 2>&1; then
-    mkdir -p "$(dirname "$out")"
-    # A stalled download aborts and retries (ziglang.org took 13 minutes once)
-    # instead of eating the job's 15 minutes.
-    curl -fsSL --connect-timeout 20 --max-time 180 --speed-limit 200000 --speed-time 20 \
-      --retry 3 --retry-all-errors -o "$out.part" "$url"
-    echo "$sum  $out.part" | sha256sum -c -
+    mkdir -p "$(dirname "$out")" || return 1
+    # Callers trying mirrors use fetch in an if, which disables errexit
+    # throughout the function. Never publish a partial or unverified file.
+    if ! curl -fsSL --connect-timeout 20 --max-time "${4:-180}" --speed-limit 200000 --speed-time 20 \
+      --retry "${5:-3}" --retry-all-errors -o "$out.part" "$url" ||
+      ! echo "$sum  $out.part" | sha256sum -c -; then
+      rm -f "$out.part"
+      return 1
+    fi
     mv "$out.part" "$out"
   fi
 }
