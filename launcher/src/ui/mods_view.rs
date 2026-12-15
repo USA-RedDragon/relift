@@ -1,0 +1,402 @@
+//! The same load-order editor serves the build wizard and a library project.
+use super::*;
+use crate::mods::{Mods, Row};
+use egui::{pos2, vec2, Align2, Rect, Stroke, Ui};
+use std::path::{Path, PathBuf};
+
+pub(super) struct ModsView {
+    pub model: Mods,
+    pub live: Vec<Row>,
+    title: String,
+    focus: Option<usize>,
+    picker: Option<Picker>,
+    note: String,
+}
+
+struct Picker {
+    folder: bool,
+    replace: Option<usize>,
+    paths: Vec<PathBuf>,
+}
+
+fn action(ui: &mut Ui, label: &str) -> bool {
+    ui.add(egui::Button::new(RichText::new(label).font(bold(13.))).min_size(vec2(0., 44.)))
+        .clicked()
+}
+
+fn well(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
+    ui.add_space(10.);
+    egui::Frame::new()
+        .fill(Color32::from_rgb(237, 240, 244))
+        .inner_margin(16)
+        .corner_radius(9)
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            body(ui);
+        });
+}
+
+fn link(ui: &mut Ui, label: &str) -> bool {
+    ui.add(egui::Button::new(RichText::new(label).color(ACCENT).font(bold(15.))).frame(false))
+        .clicked()
+}
+
+fn signature(rows: &[Row], code: bool) -> Vec<(&str, &str)> {
+    rows.iter()
+        .filter(|r| r.enabled && r.code == code)
+        .map(|r| (r.name.as_str(), r.digest.as_str()))
+        .collect()
+}
+
+impl ModsView {
+    pub fn open(
+        cli: &Path,
+        project: &Path,
+        guest: &str,
+        path: &Path,
+        info: &crate::SourceInspection,
+    ) -> Result<Self, String> {
+        let model = Mods::open(cli, project, guest, (!info.is_project).then_some(path))
+            .map_err(|e| e.to_string())?;
+        let title = if guest == "switch" {
+            info.title()
+        } else {
+            None
+        }
+        .unwrap_or_else(|| source_view::review::short_path(path));
+        Ok(Self {
+            model,
+            title,
+            live: Vec::new(),
+            focus: None,
+            picker: None,
+            note: String::new(),
+        })
+    }
+
+    pub fn changed(&self, code: bool) -> bool {
+        signature(&self.model.rows, code) != signature(&self.live, code)
+    }
+
+    pub fn changes(&self) -> String {
+        let mut changes = Vec::new();
+        for row in self.model.rows.iter().filter(|r| r.enabled) {
+            let previous = self.live.iter().find(|r| r.name == row.name && r.enabled);
+            let change = match previous {
+                None => "Enabled",
+                Some(old) if old.digest != row.digest => "Updated",
+                _ => continue,
+            };
+            changes.push(format!("{change}: {}", row.name));
+        }
+        for old in self.live.iter().filter(|r| r.enabled) {
+            let change = match self.model.rows.iter().find(|r| r.name == old.name) {
+                None => "Removed",
+                Some(r) if !r.enabled => "Disabled",
+                _ => continue,
+            };
+            changes.push(format!("{change}: {}", old.name));
+        }
+        if changes.is_empty() && (self.changed(true) || self.changed(false)) {
+            return "Load order changed".into();
+        }
+        changes.join(" · ")
+    }
+
+    fn choose(&mut self, folder: bool, replace: Option<usize>) {
+        let mut paths = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+            .map(PathBuf::from)
+            .and_then(|home| home.join("Downloads").read_dir().ok())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                if folder {
+                    return p.is_dir() && !p.is_symlink();
+                }
+                let ext = p
+                    .extension()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_ascii_lowercase();
+                p.is_file()
+                    && !p.is_symlink()
+                    && match self.model.guest.as_str() {
+                        "switch" => matches!(ext.as_str(), "ips" | "pchtxt" | "zip"),
+                        _ => matches!(ext.as_str(), "ips" | "ups" | "bps" | "zip"),
+                    }
+            })
+            .collect::<Vec<_>>();
+        paths.sort();
+        self.picker = Some(Picker {
+            folder,
+            replace,
+            paths,
+        });
+        self.focus = None;
+        self.note.clear();
+    }
+
+    fn import(&mut self, path: &Path) {
+        let replace = self.picker.take().and_then(|p| p.replace);
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let update = replace.is_some() || self.model.rows.iter().any(|r| r.name == name);
+        self.note = match self.model.import(path, replace) {
+            Ok(()) if update => format!("Updated {name} in place."),
+            Ok(()) => format!("Imported {name}."),
+            Err(e) => e.to_string(),
+        };
+        self.focus = None;
+    }
+
+    fn pick(&mut self, ui: &mut Ui) {
+        let Some(picker) = &self.picker else {
+            return;
+        };
+        let mut choice = None;
+        let mut cancel = false;
+        well(ui, |ui| {
+            let kind = if picker.folder { "folder" } else { "file" };
+            ui.label(RichText::new(format!("Downloads / Choose a {kind}")).font(bold(15.)));
+            for path in &picker.paths {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                let tag = if self.model.rows.iter().any(|r| r.name == name) {
+                    "Update existing"
+                } else if path.join("romfs").is_dir() {
+                    "RomFS"
+                } else if path
+                    .extension()
+                    .is_some_and(|s| s.eq_ignore_ascii_case("zip"))
+                {
+                    "ZIP"
+                } else {
+                    "Code patch"
+                };
+                let button = ui.add_sized([ui.available_width(), 44.], egui::Button::new(""));
+                let r = button.rect;
+                let text = ui
+                    .painter()
+                    .layout_no_wrap(name.into_owned(), bold(13.), INK);
+                ui.painter()
+                    .with_clip_rect(r.shrink2(vec2(12., 0.)).with_max_x(r.right() - 106.))
+                    .galley(
+                        pos2(r.left() + 12., r.center().y - text.size().y / 2.),
+                        text,
+                        INK,
+                    );
+                ui.painter().text(
+                    r.right_center() - vec2(12., 0.),
+                    Align2::RIGHT_CENTER,
+                    tag,
+                    egui::FontId::proportional(12.),
+                    MUT,
+                );
+                if button.clicked() {
+                    choice = Some(path.clone());
+                }
+            }
+            cancel = link(ui, "Cancel");
+        });
+        if cancel {
+            self.picker = None;
+        }
+        if let Some(path) = choice {
+            self.import(&path);
+        }
+    }
+
+    fn row(&mut self, ui: &mut Ui, i: usize, phone: bool) -> std::io::Result<()> {
+        let row = &self.model.rows[i];
+        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 55.), egui::Sense::hover());
+        let p = ui.painter();
+        p.hline(r.x_range(), r.top(), Stroke::new(1., LINE));
+        let w = if phone { 38. } else { 40. };
+        let label = r.with_max_x(r.right() - w * 3.);
+        let check = Rect::from_center_size(
+            r.left_center() + vec2(14., 0.),
+            Vec2::splat(if phone { 22. } else { 20. }),
+        );
+        if row.enabled {
+            p.rect_filled(check, 2, ACCENT);
+            p.line_segment(
+                [
+                    check.center() + vec2(-6., 0.),
+                    check.center() + vec2(-2., 4.),
+                ],
+                Stroke::new(2.8, PAPER),
+            );
+            p.line_segment(
+                [
+                    check.center() + vec2(-2., 4.),
+                    check.center() + vec2(6., -5.),
+                ],
+                Stroke::new(2.8, PAPER),
+            );
+        } else {
+            p.rect_stroke(check, 2, Stroke::new(1., MUT), egui::StrokeKind::Inside);
+        }
+        let mut note = if row.code { "Build time" } else { "At launch" }.to_owned();
+        if row.revision > 1 {
+            note.push_str(&format!(" · Revision {}", row.revision));
+        }
+        let clipped = p.with_clip_rect(label.intersect(ui.clip_rect()));
+        clipped.text(
+            label.left_center() + vec2(33., -9.),
+            Align2::LEFT_CENTER,
+            &row.name,
+            bold(13.),
+            INK,
+        );
+        clipped.text(
+            label.left_center() + vec2(33., 10.),
+            Align2::LEFT_CENTER,
+            note,
+            egui::FontId::proportional(12.),
+            MUT,
+        );
+        let mut event = button(ui, label, &row.name).then_some(0);
+        for (k, name, enabled) in [
+            (1, "Move earlier", i != 0),
+            (2, "Move later", i + 1 != self.model.rows.len()),
+            (3, "Manage", true),
+        ] {
+            let rect = Rect::from_min_size(
+                pos2(label.right() + (k - 1) as f32 * w, r.top()),
+                vec2(w, 55.),
+            );
+            let c = rect.center();
+            if k == 3 {
+                for dx in [-6., 0., 6.] {
+                    ui.painter().circle_filled(c + vec2(dx, 0.), 1.7, INK);
+                }
+            } else {
+                let sign = if k == 1 { -1. } else { 1. };
+                let tip = c + vec2(0., 4. * sign);
+                let stroke = Stroke::new(1., if enabled { INK } else { LINE });
+                for d in [
+                    vec2(0., -8. * sign),
+                    vec2(-2., -2. * sign),
+                    vec2(2., -2. * sign),
+                ] {
+                    ui.painter().line_segment([tip, tip + d], stroke);
+                }
+            }
+            if enabled && button(ui, rect, name) {
+                event = Some(k);
+            }
+        }
+        if let Some(k) = event {
+            self.note.clear();
+            self.focus = if k == 3 && self.focus != Some(i) {
+                Some(i)
+            } else {
+                None
+            };
+            match k {
+                0 => self.model.toggle(i)?,
+                1 => self.model.move_to(i, i - 1)?,
+                2 => self.model.move_to(i, i + 1)?,
+                _ => {}
+            }
+        }
+        if self.focus == Some(i) {
+            let mut remove = false;
+            ui.horizontal_wrapped(|ui| {
+                if action(ui, "Import newer copy") {
+                    self.choose(self.model.rows[i].source.is_dir(), Some(i));
+                }
+                remove = action(ui, "Remove from project");
+            });
+            if remove {
+                self.model.remove(i)?;
+                self.focus = None;
+                self.picker = None;
+                self.note = "Removed from this project. Original files kept.".into();
+            }
+        }
+        Ok(())
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, phone: bool, dropped: &[Option<PathBuf>]) {
+        ui.spacing_mut().button_padding = vec2(10., 6.);
+        ui.spacing_mut().item_spacing = vec2(6., 8.);
+        ui.label(RichText::new("Mods").font(bold(if phone { 24. } else { 28. })));
+        ui.label(RichText::new(&self.title).color(MUT));
+        ui.add_space(10.);
+        let switch = self.model.guest == "switch";
+        ui.horizontal_wrapped(|ui| {
+            if action(ui, "+ Import file") {
+                self.choose(false, None);
+            }
+            if switch && action(ui, "+ Import folder") {
+                self.choose(true, None);
+            }
+        });
+        ui.label(
+            RichText::new(if switch {
+                "IPS or PCHTXT files · Atmosphère or Ryujinx folders"
+            } else {
+                "IPS, UPS or BPS"
+            })
+            .small()
+            .color(MUT),
+        );
+        if let [Some(path)] = dropped {
+            self.import(path);
+        }
+        self.pick(ui);
+        if !self.note.is_empty() {
+            ui.label(RichText::new(&self.note).small().color(MUT));
+        }
+        ui.add_space(6.);
+        let count = self.model.rows.iter().filter(|r| r.enabled).count();
+        let line = ui.label(RichText::new("Load order").font(bold(15.))).rect;
+        ui.painter().text(
+            pos2(ui.max_rect().right(), line.center().y),
+            Align2::RIGHT_CENTER,
+            format!("{count} enabled · First to last"),
+            egui::FontId::proportional(12.),
+            MUT,
+        );
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.;
+            for i in 0..self.model.rows.len() {
+                if i >= self.model.rows.len() {
+                    break;
+                }
+                if let Err(e) = ui.push_id(i, |ui| self.row(ui, i, phone)).inner {
+                    self.note = e.to_string();
+                }
+            }
+        });
+        well(ui, |ui| {
+            let (heading, detail) = if let Some(e) = &self.model.conflict {
+                ("Conflicting code patches", e.as_str())
+            } else if self.changed(true) {
+                ("Rebuild required","Recompile affected code and relink. Keep the working build until the replacement succeeds.")
+            } else if self.changed(false) {
+                ("Applies next launch", "No rebuild required.")
+            } else {
+                ("No pending changes", "Enabled mods match the last build.")
+            };
+            ui.label(RichText::new(heading).font(bold(15.)));
+            let changes = self.changes();
+            if !changes.is_empty() {
+                ui.label(RichText::new(changes).small().color(MUT));
+            }
+            ui.label(RichText::new(detail).small().color(MUT));
+        });
+        ui.add_space(10.);
+        if link(ui, "Discard changes") {
+            self.focus = None;
+            self.picker = None;
+            self.note = self
+                .model
+                .save(self.live.clone())
+                .err()
+                .map(|e| e.to_string())
+                .unwrap_or_default();
+        }
+    }
+}

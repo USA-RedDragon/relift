@@ -152,6 +152,38 @@ impl Review {
             targets,
         }
     }
+    pub(super) fn with_mods(mut self, view: Option<&mods_view::ModsView>) -> Self {
+        if let Some(view) = view {
+            let names = view
+                .model
+                .rows
+                .iter()
+                .filter(|r| r.enabled)
+                .map(|r| r.name.as_str())
+                .collect::<Vec<_>>();
+            if !names.is_empty() {
+                self.rows.insert(2, ("Mods", names.join(" · "), 3));
+            }
+            let changes = view.changes();
+            if !changes.is_empty() {
+                self.rows.insert(2, ("Mod changes", changes, 3));
+            }
+            for args in &mut self.request.commands {
+                if args.first().is_some_and(|c| c == "build") {
+                    for path in view.model.build_paths() {
+                        args.push("--mods".into());
+                        args.push(
+                            path.strip_prefix(&view.model.project)
+                                .unwrap()
+                                .display()
+                                .to_string(),
+                        );
+                    }
+                }
+            }
+        }
+        self
+    }
     pub(super) fn rows_output(&self) -> impl Iterator<Item = &str> {
         self.rows
             .iter()
