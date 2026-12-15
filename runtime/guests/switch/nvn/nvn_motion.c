@@ -102,6 +102,10 @@ static struct {
      * call (then the game's own motion serves, and this file makes none). */
     uint64_t own_fields;
     bool upscaler_fields;
+    /** @brief A late resolve, its pre-UI snapshot, and the following full-screen copy into the display target. */
+    const vimg *resolve, *ui_target, *final_copy;
+    uint64_t ui_token;
+    uint32_t crop[4];
     /* the scene whose motion field waits for the present (object motion on), and its frame before */
     record *deferred, *deferred_before;
     /** @brief RELIFT_NVN_MOTION_LOG was read (log_read) and its level (nvn_motion_log_level: 0 off). */
@@ -342,7 +346,48 @@ static void end_scene(replay *r)
 /** @brief rl_fg_wanted as of the last present (RELIFT_NVN_LEAN): a draw reads this, not the setting. */
 static bool want_now;
 
-void nvn_motion_draw(replay *r, bool depth_test, uint32_t vk_compare)
+bool nvn_motion_ui_boundary(bool same_resolve, bool depth, bool blend, uint32_t count, uint32_t targets)
+{
+    return same_resolve && !depth && blend && count == 6 && targets == 1;
+}
+
+static rl_post_device device(void);
+
+/** @brief Some engines resolve a scene into sRGB, add the UI, then sample it into the UNORM display image.
+ * Keep the resolve just before the first HUD quad, not the G-buffer or the final composite. Only the active
+ * display crop is populated (handheld can be a subrectangle of a docked-size allocation). */
+static void note_ui(replay *r, bool depth, bool blend, uint32_t count)
+{
+    nvn_gfx *gs = r->st;
+    vimg *v = gs->ncolor ? gs->color[0].v : NULL;
+    bool quad = nvn_motion_ui_boundary(v && v == M.resolve, depth, blend, count, gs->ncolor);
+    M.resolve = NULL;
+    if (!v || gs->color[0].level || v->d.samples > 1 || !M.crop[2] || !M.crop[3] ||
+        v->d.width < M.crop[0] + M.crop[2] || v->d.height < M.crop[1] + M.crop[3])
+        return;
+    if (count == 3 && !depth && !blend) {
+        if (v->format == VK_FORMAT_R8G8B8A8_SRGB)
+            M.resolve = v;
+        if (M.ui_token && v->format == VK_FORMAT_R8G8B8A8_UNORM)
+            M.final_copy = v;
+    }
+    if (!quad || M.ui_token || !nvn_vk_begin(r))
+        return;
+    rl_post_device d = device();
+    rl_upscale_image image = { .image = (uint64_t)(uintptr_t)v->image, .width = v->d.width, .height = v->d.height,
+                               .format = (int32_t)v->format };
+    rl_upscale_rect crop = { M.crop[0], M.crop[1], M.crop[2], M.crop[3] };
+    nvn_vk_barrier(g.cb);
+    nvn_rec_external(g.cb);
+    M.ui_token = rl_fg_scene_capture(&d, (uint64_t)(uintptr_t)g.cb, &image, crop);
+    M.ui_target = v;
+    VkMemoryBarrier b = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT,
+                          .dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT };
+    VK(vkCmdPipelineBarrier)(g.cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                             0, 1, &b, 0, NULL, 0, NULL);
+}
+
+void nvn_motion_draw(replay *r, bool depth_test, uint32_t vk_compare, bool blend, uint32_t count)
 {
     if (nvn_lean_on() ? !want_now : !rl_fg_wanted())
         return;
@@ -351,6 +396,8 @@ void nvn_motion_draw(replay *r, bool depth_test, uint32_t vk_compare)
     bool scene_targets = gs->ncolor && gs->color[0].v == M.color && gs->depth.v == M.depth;
     if (M.in_scene && !scene_targets)
         end_scene(r);
+    if (M.found && !M.upscaler_fields && M.cur && M.cur->sampled)
+        note_ui(r, depth_test, blend, count);
     if (!gs->ncolor || !gs->color[0].v || !gs->depth.v || gs->depth.v->aspect == VK_IMAGE_ASPECT_COLOR_BIT)
         return;
     /* Only draws that test depth make the scene: a HUD or 2D pass drawn over a target with a depth image bound (its
@@ -859,8 +906,13 @@ static void field(replay *r, const record *now, const record *before)
     nvn_vk_barrier(g.cb);
 }
 
-void nvn_motion_present(replay *r)
+void nvn_motion_present(replay *r, const vimg *target, const uint32_t rect[4])
 {
+    uint64_t token = M.ui_token && target == M.final_copy && M.ui_target != target &&
+                     !memcmp(rect, M.crop, sizeof M.crop) ? M.ui_token : 0;
+    memcpy(M.crop, rect, sizeof M.crop);
+    M.ui_token = 0;
+    M.resolve = M.ui_target = M.final_copy = NULL;
     nvn_objmotion_frame_end();
     want_now = rl_fg_wanted();
     if (!want_now) {
@@ -915,6 +967,8 @@ void nvn_motion_present(replay *r)
     }
     uint64_t latest = rl_fg_latest();
     M.upscaler_fields = latest - M.field_seen > M.own_fields;
+    if (token && M.own_fields && !M.upscaler_fields && rl_fg_scene_attach(token, latest) && M.log)
+        rl_log(RL_LOG_INFO, "nvn", "motion: field %llu uses the scene before UI", (unsigned long long)latest);
     M.own_fields = 0;
     M.field_seen = latest;
     M.frames++;
