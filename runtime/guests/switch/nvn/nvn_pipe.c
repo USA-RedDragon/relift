@@ -460,6 +460,11 @@ void nvn_pipe_set_dynamic(VkCommandBuffer cb, const nvn_pipe_key *k)
 {
     /* Each state is set when it differs from the value the command buffer last had: most draws change none of them. */
     uint32_t v[4];
+    if (g.dynamic_a2c) {
+        v[0] = nvn_a2c_native(k->alpha_to_coverage);
+        if (nvn_dyn_changed(NVN_DYN_A2C, v, sizeof v[0]))
+            VK(vkCmdSetAlphaToCoverageEnableEXT)(cb, v[0]);
+    }
     v[0] = (uint32_t)k->cull;
     if (nvn_dyn_changed(NVN_DYN_CULL_MODE, v, sizeof v[0]))
         VK(vkCmdSetCullMode)(cb, k->cull);
@@ -589,7 +594,7 @@ typedef struct state {
     VkPipelineDepthStencilStateCreateInfo ds;
     VkPipelineColorBlendStateCreateInfo cb;
     VkPipelineDynamicStateCreateInfo dy;
-    VkDynamicState dyn[BASE_DYNAMIC + 2];
+    VkDynamicState dyn[BASE_DYNAMIC + 3];
     struct {
         VkStructureType sType;
         const void *pNext;
@@ -608,6 +613,8 @@ static void dyn_states(state *s, bool bounds, bool palette)
 {
     memcpy(s->dyn, dynamic_states, sizeof dynamic_states);
     uint32_t n = BASE_DYNAMIC;
+    if (g.dynamic_a2c)
+        s->dyn[n++] = VK_DYNAMIC_STATE_ALPHA_TO_COVERAGE_ENABLE_EXT;
     if (bounds)
         s->dyn[n++] = VK_DYNAMIC_STATE_DEPTH_BOUNDS;
     if (palette)
@@ -839,7 +846,7 @@ static void stage_of(const nvn_pipe_key *k, uint32_t s, stage_key *o)
     o->depth_bounds = s == 1 ? k->depth_bounds : 0;
     o->shading_rate = s == 0 ? k->shading_rate : 0;
     o->samples = s == 1 ? k->samples : 0;
-    o->alpha_to_coverage = s == 1 ? k->alpha_to_coverage : 0;
+    o->alpha_to_coverage = s == 1 && !g.dynamic_a2c ? k->alpha_to_coverage : 0;
     o->sample_shading = s == 1 ? k->sample_shading : 0;
     o->has_locations = s == 1 ? k->has_locations : 0;
     o->raster_samples = s == 1 ? k->raster_samples : 0;
@@ -876,7 +883,7 @@ static void fo_of(const nvn_pipe_key *k, fo_key *o)
     o->stencil = k->stencil;
     o->sample_mask = k->sample_mask;
     o->samples = k->samples;
-    o->alpha_to_coverage = k->alpha_to_coverage;
+    o->alpha_to_coverage = g.dynamic_a2c ? 0 : k->alpha_to_coverage;
     o->sample_shading = k->sample_shading;
     o->has_locations = k->has_locations;
     o->raster_samples = k->raster_samples;

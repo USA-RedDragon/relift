@@ -439,6 +439,49 @@ TEST(nvn_pipe_libraries_are_made_once_and_linked_by_every_pipeline)
     VK(vkDestroyShaderModule)(g.dev, fs, NULL);
 }
 
+TEST(nvn_pipe_native_coverage_reuses_the_warm_fragment_library_with_dynamic_state)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes) || !nvn_pipe_uses_libraries())
+        return;
+    VkPhysicalDeviceExtendedDynamicState3FeaturesEXT dyn = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT
+    };
+    VkPhysicalDeviceFeatures2 query = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &dyn };
+    VK(vkGetPhysicalDeviceFeatures2)(g.phys, &query);
+    if (!dyn.extendedDynamicState3AlphaToCoverageEnable)
+        return;
+    CHECK(nvn_draw_layouts());
+    VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
+    CHECK(vs && fs);
+    nvn_pipe_key off;
+    make_key(&off, vs, fs, VK_FORMAT_R8G8B8A8_UNORM, 16);
+    nvn_module frag = { .a2c = true };
+    nvn_pipe_key on = off;
+    on.alpha_to_coverage = NVN_A2C_DITHER | 1u;
+    /* Exercise native dither selection even on a software test device. */
+    bool nvidia = g.nvidia;
+    g.nvidia = true;
+    CHECK_EQ(nvn_draw_a2c_spec_for_test(NULL, &frag, &off), RL_OK);
+    CHECK_EQ(nvn_draw_a2c_spec_for_test(NULL, &frag, &on), RL_OK);
+    VkPipeline ready = nvn_pipe_graphics(&off);
+    CHECK(ready);
+    VkPipeline covered = nvn_pipe_graphics(&on);
+    replay r = { 0 };
+    CHECK(nvn_vk_begin(&r));
+    nvn_dyn_reset();
+    nvn_pipe_set_dynamic(g.cb, &off);
+    nvn_pipe_set_dynamic(g.cb, &on);
+    nvn_pipe_set_dynamic(g.cb, &off);
+    CHECK(nvn_vk_flush(&r));
+    g.nvidia = nvidia;
+    VK(vkDestroyShaderModule)(g.dev, vs, NULL);
+    VK(vkDestroyShaderModule)(g.dev, fs, NULL);
+    CHECK(covered == ready);
+    CHECK_EQ(on.nspec[1], off.nspec[1]);
+    CHECK_EQ(on.spec[1][0], NVN_A2C_FULL);
+}
+
 static PFN_vkCreateGraphicsPipelines real_create;
 static pthread_t replay_thread;
 static unsigned fragment_makes, replay_makes;

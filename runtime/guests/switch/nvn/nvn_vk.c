@@ -1306,6 +1306,18 @@ static bool device_hook(void *user, rl_vkdev_build *b)
         map2 |= !strcmp(exts[i].extensionName, "VK_KHR_map_memory2");
         placed |= !strcmp(exts[i].extensionName, "VK_EXT_map_memory_placed");
     }
+    /* Native alpha-to-coverage can then use the same libraries as a draw with coverage off. */
+    static VkPhysicalDeviceExtendedDynamicState3FeaturesEXT dyn3;
+    dyn3 = (VkPhysicalDeviceExtendedDynamicState3FeaturesEXT){
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT
+    };
+    for (uint32_t i = 0; exts && i < next; i++)
+        if (!strcmp(exts[i].extensionName, "VK_EXT_extended_dynamic_state3")) {
+            rl_vkdev_add_ext(b, "VK_EXT_extended_dynamic_state3");
+            dyn3.pNext = f13->pNext;
+            f13->pNext = &dyn3;
+            break;
+        }
     /* VkPhysicalDeviceCustomBorderColorFeaturesEXT: bindless samplers have no fixed image format. */
     static ext_features border;
     border = (ext_features){ .sType = (VkStructureType)1000287002 };
@@ -1361,6 +1373,13 @@ static bool device_hook(void *user, rl_vkdev_build *b)
                                                    .pNext = &feat.f12 };
     feat.f2 = (VkPhysicalDeviceFeatures2){ .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &feat.f11 };
     VK(vkGetPhysicalDeviceFeatures2)(g.phys, &feat.f2);
+    /* Request only the one EDS3 feature used below, not every supported bit. */
+    g.dynamic_a2c = dyn3.extendedDynamicState3AlphaToCoverageEnable;
+    dyn3 = (VkPhysicalDeviceExtendedDynamicState3FeaturesEXT){
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT,
+        .pNext = dyn3.pNext,
+        .extendedDynamicState3AlphaToCoverageEnable = g.dynamic_a2c
+    };
     if (!f13->dynamicRendering) {
         rl_log(RL_LOG_ERROR, "nvn", "%s has no dynamic rendering", g.name);
         return false;
