@@ -208,7 +208,9 @@ static struct {
     uint32_t cursor;
     uint64_t cursor_off;
     staging rb;
-    segment seg[64];
+    /* A sparse page bitmap can yield hundreds of small, disjoint copies in one bank. Avoid
+     * fencing every 64 ranges; the byte limit and cursor still split large readbacks. */
+    segment seg[1024];
     uint32_t nseg;
     uint64_t stat_up, stat_down, stat_syncs;
     /** @brief A mirror is tracked by write marks: its pages are found written at the takes (nvn_mirror_take). */
