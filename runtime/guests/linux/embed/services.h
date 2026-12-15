@@ -1,5 +1,6 @@
 #include "core/embed/heap.h"
 #include "bytes.h"
+#include "thread.h"
 
 static void sysv_malloc(rl_ctx *c, uint8_t *mem)
 {
@@ -75,17 +76,7 @@ static void sysv_finalize(rl_ctx *c, uint8_t *mem)
         if (!*slot)
             return;
         struct sysv_exit e = sysv_pop(slot);
-        rl_ctx nested = *c;
-        nested.r[7] = e.arg;
-        nested.r[4] -= 16;
-        if (!embed_access(c, nested.r[4], 8, 1, 8))
+        if (sysv_call(c, mem, e.pc, e.arg))
             return;
-        rl_st64(mem, nested.r[4], COOKIE);
-        int rc = execute(&nested, e.pc);
-        if (rc) {
-            c->pc = nested.pc;
-            embed_fault(c, rc);
-            return;
-        }
     }
 }

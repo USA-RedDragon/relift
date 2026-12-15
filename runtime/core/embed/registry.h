@@ -58,6 +58,9 @@ static int attach(embed_owner *a)
     a->fresh[slot] = 1;
     uint64_t tp = a->image.end + TLS_STRIDE * slot;
     memcpy(a->image.mem + tp, tls_template, sizeof tls_template - 1);
+#ifdef EMBED_SYSV
+    rl_st32(a->image.mem, tp + SPACE - 4, 0);
+#endif
     for (const uint32_t *o = tp_relative; *o != UINT32_MAX; ++o)
         rl_st64(a->image.mem, tp + *o, rl_ld64(a->image.mem, tp + *o) + tp);
     return SUCCESS;
@@ -118,6 +121,11 @@ static void release_image(embed_owner *a)
     vk_close(&a->image);
 #endif
 #ifdef EMBED_SYSV
+    while (a->image.env) {
+        struct sysv_var *v = a->image.env;
+        a->image.env = v->next;
+        free(v);
+    }
     while (a->image.exits)
         sysv_pop(&a->image.exits);
 #endif

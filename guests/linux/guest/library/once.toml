@@ -1,0 +1,12 @@
+namespace = "once"
+[dependencies]
+"libc.so.6" = ["getenv@GLIBC_2.2.5", "pthread_once@GLIBC_2.34", "pthread_self@GLIBC_2.2.5", "pthread_mutex_lock@GLIBC_2.2.5", "pthread_mutex_unlock@GLIBC_2.2.5", "__errno_location@GLIBC_2.2.5"]
+[exports]
+exercise = "u64(u64)"
+[imports]
+"getenv@GLIBC_2.2.5" = "runtime"
+"pthread_once@GLIBC_2.34" = "runtime"
+"pthread_self@GLIBC_2.2.5" = "runtime"
+"pthread_mutex_lock@GLIBC_2.2.5" = "runtime"
+"pthread_mutex_unlock@GLIBC_2.2.5" = "runtime"
+"__errno_location@GLIBC_2.2.5" = "runtime"

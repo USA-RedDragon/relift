@@ -12,6 +12,12 @@ pub(super) fn sysv_service(name: &str) -> Option<&'static str> {
         "strlen@GLIBC_2.2.5" => Some("sysv_strlen"),
         "strcmp@GLIBC_2.2.5" => Some("sysv_strcmp"),
         "strncmp@GLIBC_2.2.5" => Some("sysv_strncmp"),
+        "getenv@GLIBC_2.2.5" => Some("sysv_getenv"),
+        "__errno_location@GLIBC_2.2.5" => Some("sysv_errno"),
+        "pthread_self@GLIBC_2.2.5" => Some("sysv_self"),
+        "pthread_once@GLIBC_2.2.5" | "pthread_once@GLIBC_2.34" => Some("sysv_once"),
+        "pthread_mutex_lock@GLIBC_2.2.5" => Some("sysv_lock"),
+        "pthread_mutex_unlock@GLIBC_2.2.5" => Some("sysv_unlock"),
         "malloc@GLIBC_2.2.5" => Some("sysv_malloc"),
         "free@GLIBC_2.2.5" => Some("sysv_free"),
         "realloc@GLIBC_2.2.5" => Some("sysv_realloc"),
@@ -178,7 +184,7 @@ static const uint8_t image_id[] = {{"#
         )?;
         if !win {
             h.push_str(
-                "    void (*fault)(void *, int status, uint64_t pc, const char *import_name);\n",
+                "    void (*fault)(void *, int status, uint64_t pc, const char *import_name);\n    const char *const *environment; /* NULL-terminated KEY=value list, copied at open */\n",
             );
         }
         if win {

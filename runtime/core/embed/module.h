@@ -77,6 +77,7 @@ PUBLIC int OPEN(const CONFIG *cfg, INSTANCE **out)
         a->image.user = cfg->user;
 #ifdef EMBED_SYSV
         a->image.fault = cfg->fault;
+        rc = sysv_environment(&a->image, cfg->environment);
 #endif
 #ifdef EMBED_REDIRECTS
         EMBED_REDIRECTS(&a->image);

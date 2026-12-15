@@ -155,6 +155,9 @@ pub fn plan(
         }
         tls.resize((tls_offset + t.mem_size) as usize, 0);
     }
+    if x64 && tls.len() > BASE as usize - 4 {
+        return Err("PT_TLS overlaps per-thread errno".into());
+    }
     let mut seen = BTreeSet::new();
     for r in &o.relocations {
         let value = match r.kind {
