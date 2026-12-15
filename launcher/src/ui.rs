@@ -75,6 +75,30 @@ fn dark_palette_applies_to_the_shell_and_text() {
 }
 
 #[test]
+fn dark_empty_library_buttons_use_the_dark_on_accent_color() {
+    let ctx = egui::Context::default();
+    let mut launcher = Launcher {
+        dark: true,
+        ..Default::default()
+    };
+    for _ in 0..2 {
+        let frame = ctx.run_ui(Default::default(), |ui| {
+            launcher.show(ui, &(), &mut crate::Recorder::default())
+        });
+        for s in frame.shapes {
+            if let egui::Shape::Text(t) = s.shape {
+                if t.galley.text() == "+ New build" {
+                    assert_ne!(
+                        t.override_text_color
+                            .unwrap_or(t.galley.job.sections[0].format.color),
+                        Color32::WHITE
+                    );
+                }
+            }
+        }
+    }
+}
+#[test]
 fn dark_builder_does_not_paint_a_light_step_rail() {
     let ctx = egui::Context::default();
     let mut app = Launcher {
@@ -356,7 +380,7 @@ const ACTIONS: [Action; 3] = [
 ];
 
 mod components_view;
-mod gamepad;
+pub(crate) mod gamepad;
 mod hints;
 mod keyboard;
 mod mods_view;
@@ -989,7 +1013,7 @@ impl Launcher {
                     egui::Button::new(
                         RichText::new("+ New build")
                             .font(bold(13.))
-                            .color(Color32::WHITE),
+                            .color(tone_paper()),
                     )
                     .fill(tone_accent())
                     .stroke(egui::Stroke::NONE)

@@ -365,6 +365,10 @@ pub(super) fn data_dir() -> Option<std::path::PathBuf> {
             .filter(|v| !v.is_empty())
             .map(std::path::PathBuf::from)
     };
+    #[cfg(target_os = "android")]
+    if let Some(root) = crate::android::root() {
+        return Some(root.join("relift"));
+    }
     let data = if cfg!(windows) {
         env("APPDATA")?
     } else if cfg!(target_os = "macos") {

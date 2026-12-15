@@ -230,6 +230,7 @@ fn address(source: &str, asset: &Asset) -> Result<String, String> {
     Err(format!("Invalid release address for {}.", asset.name))
 }
 
+#[cfg(not(target_os = "android"))]
 fn curl(url: &str) -> std::process::Command {
     let mut cmd = relift_proc::command("curl");
     cmd.args([
@@ -256,18 +257,35 @@ fn read(url: &str) -> Result<String, String> {
     if !url.starts_with("https://") && !loopback(url) {
         return std::fs::read_to_string(url).map_err(|e| format!("Could not read {url}: {e}"));
     }
-    let mut cmd = curl(url);
-    cmd.arg("--location");
-    let out = cmd
-        .arg("--fail")
-        .output()
-        .map_err(|e| format!("Could not start curl: {e}"))?;
-    if !out.status.success() {
-        return Err(
-            "Could not download release information. Check your connection and try again.".into(),
-        );
+    #[cfg(target_os = "android")]
+    {
+        use std::io::Read;
+        let mut text = String::new();
+        crate::android::open(url, 0)?
+            .take(16_777_217)
+            .read_to_string(&mut text)
+            .map_err(|e| e.to_string())?;
+        if text.len() > 16_777_216 {
+            return Err("Release information is too large.".into());
+        }
+        Ok(text)
     }
-    String::from_utf8(out.stdout).map_err(|_| "Invalid release information.".into())
+    #[cfg(not(target_os = "android"))]
+    {
+        let mut cmd = curl(url);
+        cmd.arg("--location");
+        let out = cmd
+            .arg("--fail")
+            .output()
+            .map_err(|e| format!("Could not start curl: {e}"))?;
+        if !out.status.success() {
+            return Err(
+                "Could not download release information. Check your connection and try again."
+                    .into(),
+            );
+        }
+        String::from_utf8(out.stdout).map_err(|_| "Invalid release information.".into())
+    }
 }
 
 fn checksum(text: &str, name: &str) -> Result<String, String> {
@@ -316,62 +334,71 @@ impl Cache {
         if self.retry_at > now() {
             return Err(limited(self.retry_at));
         }
-        let mut cmd = curl(&self.source);
-        cmd.args([
-            "--include",
-            "--suppress-connect-headers",
-            "--header",
-            "Accept: application/vnd.github+json",
-        ]);
-        if let Some(tag) = &self.etag {
-            if !tag.contains(['\r', '\n']) {
-                cmd.args(["--header", &format!("If-None-Match: {tag}")]);
+        #[cfg(target_os = "android")]
+        {
+            self.body = read(&self.source)?;
+            self.sums.clear();
+            Ok(())
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let mut cmd = curl(&self.source);
+            cmd.args([
+                "--include",
+                "--suppress-connect-headers",
+                "--header",
+                "Accept: application/vnd.github+json",
+            ]);
+            if let Some(tag) = &self.etag {
+                if !tag.contains(['\r', '\n']) {
+                    cmd.args(["--header", &format!("If-None-Match: {tag}")]);
+                }
             }
-        }
-        let out = cmd
-            .output()
-            .map_err(|e| format!("Could not start curl: {e}"))?;
-        if !out.status.success() {
-            return Err(
-                "Could not check GitHub Releases. Check your connection and try again.".into(),
-            );
-        }
-        let response =
-            String::from_utf8(out.stdout).map_err(|_| "Invalid response from GitHub.")?;
-        let (headers, body) = response
-            .split_once("\r\n\r\n")
-            .ok_or("Missing response headers.")?;
-        let header = |name: &str| {
-            headers
-                .lines()
-                .filter_map(|l| l.split_once(':'))
-                .find(|(key, _)| key.eq_ignore_ascii_case(name))
-                .map(|(_, v)| v.trim())
-        };
-        let status = headers.split_whitespace().nth(1).unwrap_or("");
-        let exhausted = header("x-ratelimit-remaining") == Some("0");
-        if exhausted || matches!(status, "403" | "429") {
-            let delay = header("retry-after")
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(60);
-            self.retry_at = now().saturating_add(delay).max(if exhausted {
-                header("x-ratelimit-reset")
+            let out = cmd
+                .output()
+                .map_err(|e| format!("Could not start curl: {e}"))?;
+            if !out.status.success() {
+                return Err(
+                    "Could not check GitHub Releases. Check your connection and try again.".into(),
+                );
+            }
+            let response =
+                String::from_utf8(out.stdout).map_err(|_| "Invalid response from GitHub.")?;
+            let (headers, body) = response
+                .split_once("\r\n\r\n")
+                .ok_or("Missing response headers.")?;
+            let header = |name: &str| {
+                headers
+                    .lines()
+                    .filter_map(|l| l.split_once(':'))
+                    .find(|(key, _)| key.eq_ignore_ascii_case(name))
+                    .map(|(_, v)| v.trim())
+            };
+            let status = headers.split_whitespace().nth(1).unwrap_or("");
+            let exhausted = header("x-ratelimit-remaining") == Some("0");
+            if exhausted || matches!(status, "403" | "429") {
+                let delay = header("retry-after")
                     .and_then(|s| s.parse().ok())
-                    .unwrap_or(0)
-            } else {
-                0
-            });
-        }
-        match status {
-            "403" | "429" => Err(limited(self.retry_at)),
-            "304" if !self.body.is_empty() => Ok(()),
-            "200" => {
-                self.etag = header("etag").map(str::to_owned);
-                self.body = body.into();
-                self.sums.clear();
-                Ok(())
+                    .unwrap_or(60);
+                self.retry_at = now().saturating_add(delay).max(if exhausted {
+                    header("x-ratelimit-reset")
+                        .and_then(|s| s.parse().ok())
+                        .unwrap_or(0)
+                } else {
+                    0
+                });
             }
-            _ => Err(format!("GitHub could not list releases (HTTP {status}).")),
+            match status {
+                "403" | "429" => Err(limited(self.retry_at)),
+                "304" if !self.body.is_empty() => Ok(()),
+                "200" => {
+                    self.etag = header("etag").map(str::to_owned);
+                    self.body = body.into();
+                    self.sums.clear();
+                    Ok(())
+                }
+                _ => Err(format!("GitHub could not list releases (HTTP {status}).")),
+            }
         }
     }
 }

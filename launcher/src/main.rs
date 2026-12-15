@@ -3,6 +3,8 @@
 
 use std::sync::Arc;
 
+#[cfg(target_os = "android")]
+use crate as relift_launcher;
 use egui_wgpu::{Renderer, RendererOptions, ScreenDescriptor};
 use relift_launcher::{Backend, Launcher, Navigate, QueueSink};
 use winit::application::ApplicationHandler;
@@ -101,6 +103,8 @@ impl Close {
 }
 
 struct App {
+    #[cfg(target_os = "android")]
+    native_keys: std::collections::VecDeque<egui::Key>,
     theme: Option<bool>,
     pads: Option<relift_launcher::Gamepads>,
     close: Close,
@@ -137,10 +141,18 @@ impl App {
         let mut config = surface
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
             .expect("config");
-        config.format = FORMAT;
-        config.usage |= wgpu::TextureUsages::COPY_SRC;
+        let caps = surface.get_capabilities(&adapter);
+        if let Some(format) = [FORMAT, wgpu::TextureFormat::Rgba8Unorm]
+            .into_iter()
+            .find(|f| caps.formats.contains(f))
+        {
+            config.format = format;
+        }
+        if self.shot.is_some() {
+            config.usage |= wgpu::TextureUsages::COPY_SRC;
+        }
         surface.configure(&device, &config);
-        let renderer = Renderer::new(&device, FORMAT, RendererOptions::default());
+        let renderer = Renderer::new(&device, config.format, RendererOptions::default());
         let state = egui_winit::State::new(
             self.ctx.clone(),
             egui::ViewportId::ROOT,
@@ -168,6 +180,8 @@ impl App {
         }
         self.backend.poll_games();
         let mut raw = g.state.take_egui_input(&g.window);
+        #[cfg(target_os = "android")]
+        crate::ui::gamepad::android_input(&self.ctx, &mut raw, self.native_keys.pop_front());
         if let Some(pads) = &mut self.pads {
             pads.poll(&self.ctx, &mut raw);
         }
@@ -277,7 +291,11 @@ impl App {
                     .as_chunks::<4>()
                     .0
                 {
-                    rgba.extend_from_slice(&[px[2], px[1], px[0], 255]);
+                    if g.config.format == FORMAT {
+                        rgba.extend_from_slice(&[px[2], px[1], px[0], 255]);
+                    } else {
+                        rgba.extend_from_slice(px);
+                    }
                 }
             }
             let mut png = Vec::new();
@@ -304,7 +322,32 @@ impl ApplicationHandler for App {
         }
     }
 
+    #[cfg(target_os = "android")]
+    fn suspended(&mut self, _: &ActiveEventLoop) {
+        self.gfx = None;
+        self.ctx = egui::Context::default();
+    }
+
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, ev: WindowEvent) {
+        #[cfg(target_os = "android")]
+        if let WindowEvent::KeyboardInput { event, .. } = &ev {
+            if let Some(key) = crate::ui::gamepad::android_key(event.physical_key) {
+                if event.state.is_pressed()
+                    && self.native_keys.len() < 32
+                    && (!event.repeat
+                        || matches!(
+                            key,
+                            egui::Key::ArrowLeft
+                                | egui::Key::ArrowRight
+                                | egui::Key::ArrowUp
+                                | egui::Key::ArrowDown
+                        ))
+                {
+                    self.native_keys.push_back(key);
+                }
+                return;
+            }
+        }
         if let Some(g) = self.gfx.as_mut() {
             let _ = g.state.on_window_event(&g.window, &ev);
         }
@@ -327,7 +370,20 @@ impl ApplicationHandler for App {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn main() {
+    run()
+}
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+fn android_main(app: winit::platform::android::activity::AndroidApp) {
+    crate::android::start(app.clone());
+    run(app);
+    crate::android::stop();
+}
+
+fn run(#[cfg(target_os = "android")] app: winit::platform::android::activity::AndroidApp) {
     let mut args = std::env::args().skip(1);
     let mut preview = false;
     let (mut components_dir, mut components_index) = (None::<std::path::PathBuf>, None::<String>);
@@ -398,6 +454,15 @@ fn main() {
         }
         return;
     }
+    #[cfg(target_os = "android")]
+    let el = {
+        use winit::platform::android::EventLoopBuilderExtAndroid;
+        EventLoop::builder()
+            .with_android_app(app)
+            .build()
+            .expect("event loop")
+    };
+    #[cfg(not(target_os = "android"))]
     let el = EventLoop::new().expect("event loop");
     el.set_control_flow(ControlFlow::Poll);
     let mut launcher = Launcher::default();
@@ -414,6 +479,8 @@ fn main() {
     launcher.start_checks(index.as_deref());
 
     let mut app = App {
+        #[cfg(target_os = "android")]
+        native_keys: Default::default(),
         theme: dark,
         pads: relift_launcher::Gamepads::open().map(|p| match &pad {
             Some(name) => p

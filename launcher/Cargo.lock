@@ -2028,6 +2028,7 @@ dependencies = [
  "egui-wgpu",
  "egui-winit",
  "gilrs",
+ "jni",
  "png",
  "pollster",
  "relift-cache",

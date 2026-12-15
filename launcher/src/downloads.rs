@@ -538,19 +538,23 @@ impl Transport for FileTransport {
 /// Fetches http and https through the system `curl`, which relift already uses for its one other
 /// download. Resuming sends a byte range; a server that ignores it is caught by the size and
 /// checksum checks, which discard the part.
+#[cfg(not(target_os = "android"))]
 pub struct CurlTransport;
 
+#[cfg(not(target_os = "android"))]
 struct CurlBody {
     child: std::process::Child,
     out: std::process::ChildStdout,
 }
 
+#[cfg(not(target_os = "android"))]
 impl Read for CurlBody {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         self.out.read(buf)
     }
 }
 
+#[cfg(not(target_os = "android"))]
 impl Drop for CurlBody {
     fn drop(&mut self) {
         // Our own curl child: stopping it ends the transfer at once.
@@ -559,6 +563,7 @@ impl Drop for CurlBody {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 impl Transport for CurlTransport {
     fn open(&self, url: &str, start: u64) -> Result<Box<dyn Read + Send>, String> {
         if !(url.starts_with("https://") || url.starts_with("http://")) {
@@ -608,7 +613,14 @@ pub struct AnyTransport;
 impl Transport for AnyTransport {
     fn open(&self, url: &str, start: u64) -> Result<Box<dyn Read + Send>, String> {
         if url.starts_with("http://") || url.starts_with("https://") {
-            CurlTransport.open(url, start)
+            #[cfg(target_os = "android")]
+            {
+                crate::android::open(url, start)
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                CurlTransport.open(url, start)
+            }
         } else {
             FileTransport.open(url, start)
         }

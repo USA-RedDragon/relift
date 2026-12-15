@@ -361,7 +361,7 @@ fn release(ui: &mut Ui, u: &mut Updates, m: &mut Manager, phone: bool) -> std::i
             }
         }
         Phase::Ready => {
-            ui.label(RichText::new(if u.busy{"Checksum verified. A game, build or download is active. Restart is available when it finishes."}else{"Checksum verified. Restart to use the new launcher. The previous version is kept until startup succeeds."}).color(if super::DARK.get(){egui::Color32::from_rgb(94,234,212)}else{egui::Color32::from_rgb(15,118,110)}).size(14.));
+            ui.label(RichText::new(if u.busy{"Checksum verified. A game, build or download is active. Restart is available when it finishes."}else if cfg!(target_os="android"){"Checksum verified. Android will ask you to confirm installation."}else{"Checksum verified. Restart to use the new launcher. The previous version is kept until startup succeeds."}).color(if super::DARK.get(){egui::Color32::from_rgb(94,234,212)}else{egui::Color32::from_rgb(15,118,110)}).size(14.));
             ui.horizontal_wrapped(|ui| -> std::io::Result<()> {
                 if ui
                     .add_enabled_ui(!u.busy, |ui| {

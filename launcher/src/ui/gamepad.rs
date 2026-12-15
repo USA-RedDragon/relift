@@ -188,6 +188,42 @@ impl Gamepads {
     }
 }
 
+#[cfg(any(test, target_os = "android"))]
+pub(crate) fn android_key(key: winit::keyboard::PhysicalKey) -> Option<Key> {
+    use winit::keyboard::{KeyCode, NativeKeyCode, PhysicalKey};
+    Some(match key {
+        PhysicalKey::Code(KeyCode::ArrowUp) => Key::ArrowUp,
+        PhysicalKey::Code(KeyCode::ArrowDown) => Key::ArrowDown,
+        PhysicalKey::Code(KeyCode::ArrowLeft) => Key::ArrowLeft,
+        PhysicalKey::Code(KeyCode::ArrowRight) => Key::ArrowRight,
+        PhysicalKey::Unidentified(NativeKeyCode::Android(key)) => match key {
+            19 => Key::ArrowUp,
+            20 => Key::ArrowDown,
+            21 => Key::ArrowLeft,
+            22 => Key::ArrowRight,
+            96 => Key::Enter,
+            4 | 97 => Key::Escape,
+            99 => Key::X,
+            100 => Key::Y,
+            102 => Key::PageUp,
+            103 => Key::PageDown,
+            108 => Key::F2,
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+#[cfg(target_os = "android")]
+pub(crate) fn android_input(ctx: &egui::Context, raw: &mut egui::RawInput, native: Option<Key>) {
+    use winit::keyboard::{NativeKeyCode, PhysicalKey};
+    if let Some(key) = native.or_else(|| {
+        android_key(PhysicalKey::Unidentified(NativeKeyCode::Android(
+            crate::android::button() as u32,
+        )))
+    }) {
+        inject(ctx, raw, Family::Xbox, key);
+    }
+}
 fn inject(ctx: &egui::Context, raw: &mut egui::RawInput, family: Family, key: Key) {
     super::navigation::gamepad(ctx, family);
     for pressed in [true, false] {
@@ -210,6 +246,41 @@ mod tests {
         assert_eq!(Family::parse("switch"), Some(Family::Nintendo));
         assert_eq!(Family::parse("xbox"), Some(Family::Xbox));
         assert_eq!(Family::parse("atari"), None);
+    }
+    #[test]
+    fn android_native_buttons_use_controller_hints() {
+        use winit::keyboard::{KeyCode, NativeKeyCode, PhysicalKey};
+        assert_eq!(
+            android_key(PhysicalKey::Code(KeyCode::ArrowDown)),
+            Some(Key::ArrowDown)
+        );
+        let native = |key| android_key(PhysicalKey::Unidentified(NativeKeyCode::Android(key)));
+        assert_eq!(native(96), Some(Key::Enter));
+        assert_eq!(native(97), Some(Key::Escape));
+        assert_eq!(native(700), None);
+    }
+    #[test]
+    fn pad_focus_does_not_summon_the_platform_keyboard() {
+        let ctx = egui::Context::default();
+        let mut launcher = crate::Launcher::default();
+        for key in [
+            None,
+            Some(Key::ArrowDown),
+            Some(Key::Enter),
+            None,
+            Some(Key::Escape),
+            None,
+            None,
+        ] {
+            let mut raw = egui::RawInput::default();
+            if let Some(key) = key {
+                inject(&ctx, &mut raw, Family::Xbox, key);
+            }
+            let out = ctx.run_ui(raw, |ui| {
+                launcher.show(ui, &(), &mut crate::Recorder::default())
+            });
+            assert!(out.platform_output.ime.is_none(), "{key:?}");
+        }
     }
     #[test]
     fn prompts_follow_the_last_pad_and_focused_action() {

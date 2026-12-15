@@ -1,6 +1,18 @@
 //! Replace a verified package on the same filesystem. Roll back on failed startup.
 use std::{fs, io, path::Path};
 
+#[cfg(target_os = "android")]
+pub(super) fn install(package: &Path, offer: &super::Offer) -> io::Result<()> {
+    let root = crate::android::root().ok_or_else(|| io::Error::other("Missing app folder."))?;
+    stage(package, &root.join("update.apk"), &offer.hash)?;
+    crate::android::install()
+}
+
+#[cfg(target_os = "ios")]
+pub(super) fn install(_: &Path, _: &super::Offer) -> io::Result<()> {
+    Err(io::Error::other("Updates are managed by iOS."))
+}
+
 fn stage(package: &Path, output: &Path, hash: &str) -> io::Result<()> {
     let mut stream = relift_cache::StreamWriter::new(output)?;
     use std::io::{Read, Write};

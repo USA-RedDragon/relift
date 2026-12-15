@@ -9,6 +9,8 @@ fn fixture_file(
 }
 
 mod addons;
+#[cfg(target_os = "android")]
+mod android;
 mod backend;
 mod components;
 mod downloads;
@@ -24,6 +26,9 @@ mod releases;
 mod scan;
 mod ui;
 mod upgrade;
+#[cfg(target_os = "android")]
+#[path = "main.rs"]
+mod window;
 mod worker;
 
 pub use backend::{Backend, Snapshot};
