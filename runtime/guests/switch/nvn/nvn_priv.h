@@ -1582,6 +1582,8 @@ bool nvn_gpu_mapped(uint64_t gpu, uint64_t size);
  * the size guest bytes at guest; false when no imported pool holds them all.
  */
 bool nvn_guest_buffer(uint64_t guest, uint64_t size, void **buf, uint64_t *off);
+/** @brief Whole guest-buffer lookups this thread has served without entering the pool lock. */
+uint64_t nvn_guest_buffer_fast_hits(void);
 /** @brief An imported pool's span: its GPU address and bytes, the guest address of its first byte, its buffer and the guest address of the buffer's first byte. */
 typedef struct nvn_span {
     uint64_t gpu, size, memory;
