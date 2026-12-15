@@ -256,6 +256,7 @@ int main(void)
     call(r,pass,"setIndexBuffer",(rlw_val[]){geometry,index_format,split},3);
     rlw_val one=rlw_number(r,1), two=rlw_number(r,2);
     call(r,pass,"setScissorRect",(rlw_val[]){one,start,two,two},4);
+    call(r,pass,"setViewport",(rlw_val[]){start,start,count,one,start,one},6);
     call(r,pass,"drawIndexed",&count,1);
     rlw_release(r,one); rlw_release(r,two);
     rlw_release(r,geometry_desc); rlw_release(r,geometry); rlw_release(r,start); rlw_release(r,split);
@@ -269,7 +270,7 @@ int main(void)
     uint8_t image[24];
     assert(rlw_gpu_present(r,context,image,sizeof image));
     for (size_t i=0;i<sizeof image;i+=4)
-        assert(!memcmp(image+i,i%12 ? (uint8_t[]){255,255,255,255} : (uint8_t[]){0,255,0,255},4));
+        assert(!memcmp(image+i,i<12 && i%12 ? (uint8_t[]){255,255,255,255} : (uint8_t[]){0,255,0,255},4));
     assert(!rlw_gpu_present(r,context,image,sizeof image));
     rlw_val next=call(r,context,"getCurrentTexture",NULL,0);
     assert(next!=tex && rlw_instanceof(r,next,"GPUTexture"));
