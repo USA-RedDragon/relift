@@ -55,7 +55,7 @@ fn tile(ui: &mut Ui, phone: bool, label: &str, description: &str) -> bool {
         .clicked()
 }
 
-fn field(
+pub(super) fn field(
     ui: &mut Ui,
     phone: bool,
     label: &str,
@@ -159,6 +159,10 @@ impl Launcher {
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 8.;
                     ui.add_space(15.);
+                    if self.updates.runtime.is_some() {
+                        self.runtime_settings(ui);
+                        return;
+                    }
                     if self.upgrade.open {
                         self.release_settings(ui, phone);
                         return;

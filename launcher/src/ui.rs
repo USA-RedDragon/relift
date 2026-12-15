@@ -616,6 +616,9 @@ impl Launcher {
                 {
                     if self.queue_open {
                         self.queue_open = false;
+                    } else if self.updates.runtime.take().is_some() {
+                        self.preferences_open = false;
+                        return;
                     } else if self.upgrade.open {
                         self.upgrade.open = false;
                         if std::mem::take(&mut self.update_from_start) {
