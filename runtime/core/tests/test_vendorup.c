@@ -192,6 +192,11 @@ TEST(vendor_shared_library_contract)
     bool fsr = !strcmp(getenv("RELIFT_UPSCALER"), "fsr4");
     char why[256];
     bool ready = rl_vendor_ready(fsr ? RL_VENDOR_FSR4 : RL_VENDOR_XESS, d->device, why, sizeof why);
+    if (getenv("RELIFT_TEST_XESS_REJECT")) {
+        CHECK(!ready && why[0]);
+        CHECK(rl_vendor_ready(RL_VENDOR_FSR4, d->device, why, sizeof why));
+        return;
+    }
     if (getenv("RELIFT_TEST_VENDOR_REJECT")) {
         CHECK(!ready && why[0]);
         return;

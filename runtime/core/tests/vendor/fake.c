@@ -53,7 +53,7 @@ int xessVKGetRequiredDeviceExtensions(uint64_t instance, uint64_t gpu, uint32_t 
 {
     static const char *bad[] = { "VK_FAKE_not_supported" };
     mark('D');
-    *count = getenv("RELIFT_TEST_VENDOR_REJECT") != NULL;
+    *count = getenv("RELIFT_TEST_VENDOR_REJECT") != NULL || getenv("RELIFT_TEST_XESS_REJECT") != NULL;
     *names = bad;
     return 0;
 }

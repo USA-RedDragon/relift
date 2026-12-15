@@ -77,6 +77,44 @@ TEST(hwprofile_uses_a_confirmed_fsr4_provider_even_without_fp8)
     CHECK(strstr(c.why, "FSR 4"));
 }
 
+TEST(hwprofile_vendor_choice_gets_a_scene_without_a_quality_setting)
+{
+    static const char *const choices[] = { "xess", "fsr4", "dlss" };
+    for (size_t i = 0; i < sizeof choices / sizeof choices[0]; i++) {
+        fresh();
+        CHECK_EQ(rl_settings_set("picture.upscaler", choices[i]), RL_SETTING_OK);
+        CHECK(rl_upscale_share() == rl_upscale_quality_share(RL_UPSCALE_QUALITY_QUALITY));
+        CHECK_EQ(rl_settings_set("picture.upscale_quality", "performance"), RL_SETTING_OK);
+        CHECK(rl_upscale_share() == 0.5f);
+    }
+    fresh();
+    CHECK(rl_upscale_share() == 0.0f);
+    rl_settings_reset();
+}
+
+TEST(hwprofile_xess_follows_dlss_and_fsr4_on_every_gpu)
+{
+    static const uint32_t vendors[] = { RL_HW_NVIDIA, RL_HW_AMD, RL_HW_INTEL, RL_HW_QUALCOMM };
+    for (size_t i = 0; i < sizeof vendors / sizeof vendors[0]; i++) {
+        rl_hw h = rtx(24576, false);
+        h.vendor_id = vendors[i];
+        h.shared_memory = i == 3;
+        uint64_t before = rl_hw_fingerprint(&h);
+        h.xess_ready = true;
+        rl_hw_choice c;
+        rl_hw_choose(&h, &c);
+        CHECK_EQ(c.upscaler, RL_UPSCALE_XESS);
+        CHECK_EQ(c.quality, h.shared_memory ? RL_UPSCALE_QUALITY_PERFORMANCE : RL_UPSCALE_QUALITY_QUALITY);
+        CHECK(before != rl_hw_fingerprint(&h));
+        if (h.vendor_id == RL_HW_AMD || h.vendor_id == RL_HW_NVIDIA) {
+            h.fsr4_ready = h.vendor_id == RL_HW_AMD;
+            h.dlss_ready = h.vendor_id == RL_HW_NVIDIA;
+            rl_hw_choose(&h, &c);
+            CHECK_EQ(c.upscaler, h.dlss_ready ? RL_UPSCALE_DLSS : RL_UPSCALE_FSR4);
+        }
+    }
+}
+
 TEST(hwprofile_dlss_quality_by_tier)
 {
     static const struct {
@@ -173,7 +211,9 @@ TEST(hwprofile_gpu_facts_come_from_the_device)
     CHECK(h.shared_memory && !h.matrix && !h.dlss_ready);
     g.vendor_id = RL_HW_AMD;
     g.fsr4_provider = true;
+    g.xess_ready = true;
     rl_hw_gpu_facts(&h, &g);
+    CHECK(h.xess_ready);
     CHECK(h.fsr4_ready && !h.fp8_matrix);
     g.fsr4_provider = false;
     rl_hw_gpu_facts(&h, &g);
