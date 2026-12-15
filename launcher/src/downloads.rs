@@ -102,24 +102,6 @@ fn part_path(dest: &Path) -> PathBuf {
     dest.with_file_name(name)
 }
 
-/// Opens `part` for appending at `start`, cutting anything beyond it.
-// The partial file is the one thing here that must grow in place across runs; relift_cache's
-// writer is all-or-nothing, so this helper is the single place that opens it.
-fn open_part(part: &Path, start: u64) -> std::io::Result<std::fs::File> {
-    if let Some(dir) = part.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(part)?;
-    file.set_len(start)?;
-    let mut file = file;
-    std::io::Seek::seek(&mut file, std::io::SeekFrom::Start(start))?;
-    Ok(file)
-}
-
 pub(crate) fn sha256_of(path: &Path) -> std::io::Result<String> {
     let mut file = std::fs::File::open(path)?;
     let mut hash = Sha256::new();
@@ -156,7 +138,7 @@ fn run(
             Ok(b) => b,
             Err(e) => return Outcome::Failed(e),
         };
-        let mut out = match open_part(&part, start) {
+        let mut out = match relift_cache::resume_partial(&part, start) {
             Ok(f) => f,
             Err(e) => return Outcome::Failed(format!("Could not write {}: {e}", part.display())),
         };
