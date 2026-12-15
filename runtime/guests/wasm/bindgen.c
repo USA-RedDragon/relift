@@ -492,3 +492,15 @@ rlw_val rlw_datetime(rlw_realm *r, rlw_val options)
     rlw_set(r,fmt,"resolvedOptions",rlw_function(r,resolved_options,NULL));
     return fmt;
 }
+rlw_val rlw_descriptor(rlw_realm *r, rlw_val obj, rlw_val key)
+{
+    const char *name = rlw_str(r,key,NULL);
+    if (!name || !rlw_has(r,obj,name))
+        return RLW_UNDEFINED;
+    rlw_val result = rlw_object(r);
+    rlw_set(r,result,"value",rlw_get(r,obj,name));
+    rlw_set(r,result,"enumerable",RLW_TRUE);
+    rlw_set(r,result,"writable",RLW_TRUE);
+    rlw_set(r,result,"configurable",RLW_TRUE);
+    return result;
+}

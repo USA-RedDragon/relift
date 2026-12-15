@@ -3,6 +3,19 @@
 #include <stdio.h>
 #include <string.h>
 
+static int observed;
+static rlw_val observe(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
+{
+    (void)data; (void)self;
+    assert(n==2 && rlw_length(r,args[0])==1);
+    rlw_val entry = rlw_index(r,args[0],0);
+    rlw_val rect = rlw_get(r,entry,"contentRect"), width = rlw_get(r,rect,"width");
+    assert(rlw_num(r,width)==(observed ? 310 : 320));
+    rlw_release(r,width); rlw_release(r,rect); rlw_release(r,entry);
+    observed++;
+    return RLW_UNDEFINED;
+}
+
 static int changes;
 static rlw_val changed(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
 {
@@ -89,6 +102,22 @@ int main(void)
     rlw_val css = call(r,style,"getPropertyValue",&prop,1);
     assert(!strcmp(rlw_str(r,css,NULL),"320px"));
     rlw_release(r,css); rlw_release(r,prop); rlw_release(r,style);
+    rlw_val callback = rlw_function(r,observe,NULL);
+    rlw_val observer = call(r,win,"ResizeObserver",&callback,1);
+    call(r,observer,"observe",&canvas,1);
+    assert(!observed);
+    rlw_window_flush(w);
+    assert(observed==1);
+    resize.window.data1=310;
+    rlw_window_event(w,&resize);
+    rlw_window_flush(w);
+    assert(observed==2);
+    call(r,observer,"disconnect",NULL,0);
+    resize.window.data1=320;
+    rlw_window_event(w,&resize);
+    rlw_window_flush(w);
+    assert(observed==2);
+    rlw_release(r,callback); rlw_release(r,observer);
     rlw_val width = rlw_get(r, canvas, "width");
     assert(rlw_num(r, width) == 320);
     rlw_release(r, width);

@@ -13,9 +13,105 @@ struct rlw_window {
     listener *listeners;
     size_t count;
     Uint64 start;
+    rlw_val *observers;
+    size_t nobservers;
 };
 
 static rlw_val text(rlw_realm *r, const char *s) { return rlw_string(r, s, strlen(s)); }
+
+static rlw_val observe(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    rlw_window *w = data;
+    if (!n || a[0] != w->canvas)
+        return RLW_UNDEFINED;
+    for (size_t i=0;i<w->nobservers;i++)
+        if (w->observers[i] == self)
+            return RLW_UNDEFINED;
+    rlw_val *p = realloc(w->observers,(w->nobservers+1)*sizeof *p);
+    if (!p)
+        abort();
+    w->observers = p;
+    p[w->nobservers++] = rlw_retain(r,self);
+    rlw_set(r,self,"\001pending",RLW_TRUE);
+    return RLW_UNDEFINED;
+}
+
+static rlw_val disconnect(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    rlw_window *w = data;
+    if (n && a[0] != w->canvas)
+        return RLW_UNDEFINED;
+    for (size_t i=0;i<w->nobservers;i++)
+        if (w->observers[i] == self) {
+            w->observers[i] = w->observers[--w->nobservers];
+            rlw_set(r,self,"\001pending",RLW_FALSE);
+            rlw_release(r,self);
+            break;
+        }
+    return RLW_UNDEFINED;
+}
+
+static rlw_val observer(rlw_realm *r, void *data, const rlw_val *args, unsigned n, const char *kind)
+{
+    if (!n || rlw_kind(r,args[0])!=RLW_K_FUNCTION)
+        return RLW_UNDEFINED;
+    rlw_val obj = rlw_instance(r,kind);
+    rlw_set(r,obj,"\001callback",rlw_retain(r,args[0]));
+    rlw_set(r,obj,"observe",rlw_function(r,observe,data));
+    rlw_set(r,obj,"disconnect",rlw_function(r,disconnect,data));
+    rlw_set(r,obj,"unobserve",rlw_function(r,disconnect,data));
+    return obj;
+}
+
+static rlw_val resize_observer(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
+{
+    (void)self;
+    return observer(r,data,args,n,"ResizeObserver");
+}
+
+static rlw_val intersection_observer(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
+{
+    (void)self;
+    return observer(r,data,args,n,"IntersectionObserver");
+}
+
+void rlw_window_flush(rlw_window *w)
+{
+    rlw_realm *r = w->r;
+    size_t count = w->nobservers;
+    rlw_val *snapshot = calloc(count,sizeof *snapshot);
+    if (!snapshot && count)
+        abort();
+    for (size_t i=0;i<count;i++)
+        snapshot[i] = rlw_retain(r,w->observers[i]);
+    for (size_t i=0;i<count;i++) {
+        rlw_val obj = snapshot[i];
+        if (rlw_get(r,obj,"\001pending")==RLW_TRUE) {
+            rlw_set(r,obj,"\001pending",RLW_FALSE);
+            int resize = rlw_instanceof(r,obj,"ResizeObserver");
+            rlw_val entry = rlw_instance(r,resize ? "ResizeObserverEntry" : "IntersectionObserverEntry");
+            rlw_set(r,entry,"target",rlw_retain(r,w->canvas));
+            rlw_val rect = rlw_instance(r,"DOMRectReadOnly");
+            rlw_set(r,rect,"width",rlw_get(r,w->canvas,"clientWidth"));
+            rlw_set(r,rect,"height",rlw_get(r,w->canvas,"clientHeight"));
+            rlw_set(r,entry,resize ? "contentRect" : "boundingClientRect",rect);
+            if (!resize) {
+                int visible = !(SDL_GetWindowFlags(w->window) & (SDL_WINDOW_HIDDEN|SDL_WINDOW_MINIMIZED));
+                rlw_set(r,entry,"isIntersecting",rlw_bool(visible));
+                rlw_set(r,entry,"intersectionRatio",rlw_number(r,visible));
+            }
+            rlw_val args[] = {rlw_array(r),obj};
+            rlw_push(r,args[0],entry);
+            rlw_val cb = rlw_get(r,obj,"\001callback");
+            rlw_release(r,rlw_call(r,cb,obj,args,2));
+            rlw_release(r,cb);
+            rlw_release(r,args[0]);
+        }
+        rlw_release(r,obj);
+    }
+    free(snapshot);
+    rlw_run_microtasks(r);
+}
 
 static rlw_val permission_query(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
 {
@@ -241,6 +337,8 @@ rlw_window *rlw_window_new(rlw_realm *r, SDL_Window *window, const char *id, con
     rlw_set(r,nav,"hardwareConcurrency",rlw_number(r,SDL_GetNumLogicalCPUCores()));
     rlw_set(r,w->global,"navigator",nav);
     rlw_set(r,w->global,"matchMedia",rlw_function(r,match_media,w));
+    rlw_set(r,w->global,"ResizeObserver",rlw_function(r,resize_observer,w));
+    rlw_set(r,w->global,"IntersectionObserver",rlw_function(r,intersection_observer,w));
     w->start = SDL_GetTicksNS();
     SDL_Time origin;
     rlw_val performance = rlw_instance(r,"Performance");
@@ -284,6 +382,9 @@ void rlw_window_free(rlw_window *w)
         rlw_release(w->r, w->listeners[i].type);
     }
     free(w->listeners);
+    for (size_t i=0;i<w->nobservers;i++)
+        rlw_release(w->r,w->observers[i]);
+    free(w->observers);
     rlw_release(w->r,w->global);
     rlw_release(w->r,w->doc);
     rlw_release(w->r,w->canvas);
@@ -347,6 +448,8 @@ void rlw_window_event(rlw_window *w, const SDL_Event *event)
         rlw_set(r,e,"repeat",rlw_bool(event->key.repeat));
         break;
     case SDL_EVENT_WINDOW_RESIZED:
+        for (size_t i=0;i<w->nobservers;i++)
+            rlw_set(r,w->observers[i],"\001pending",RLW_TRUE);
         type = "resize";
         size(w,event->window.data1,event->window.data2);
         media_update(w,event->window.data1,event->window.data2);
