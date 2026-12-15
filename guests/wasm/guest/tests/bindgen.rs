@@ -817,6 +817,10 @@ int main(void) {
     rlw_realm *r=rlw_realm_new();
     rlw_bindgen h={.realm=r}; c->host=&h;
     assert(!rl_wasm_instantiate(c,mem));
+    rlw_val span=rlw_span(c,mem,8,4,1,'u');
+    size_t len;
+    assert(rlw_bytes(r,span,&len)==mem+8 && len==4);
+    rlw_release(r,span);
     uint64_t size=8, array, view, copy, slice;
     assert(!rl_wasm_call(c,mem,3,&size,&array));
     uint64_t args[]={rlw_get(r,array,"buffer"),2,4};

@@ -17,7 +17,8 @@ static const entry api[] = {
 };
 #undef RLW_GPU_METHOD
 
-typedef enum { INSTANCE, ADAPTER, DEVICE, BUFFER, RANGE, QUEUE, TEXTURE, VIEW, ENCODER, PASS, COMMANDS, SHADER, PIPELINE } kind;
+typedef enum { INSTANCE, ADAPTER, DEVICE, BUFFER, RANGE, QUEUE, TEXTURE, VIEW, ENCODER, PASS, COMMANDS, SHADER, PIPELINE,
+               SAMPLER, GROUP_LAYOUT, PIPE_LAYOUT, GROUP } kind;
 /* Native errors can outlive a JS device through queues and buffers. Pass
  * only an id across the ABI; resolve on the realm thread, not in a driver
  * callback. Removing the registration before release makes late errors safe. */
@@ -92,6 +93,10 @@ typedef struct resource {
         WGPUCommandEncoder encoder;
         WGPURenderPassEncoder pass;
         WGPUCommandBuffer commands;
+        WGPUSampler sampler;
+        WGPUBindGroupLayout group_layout;
+        WGPUPipelineLayout pipe_layout;
+        WGPUBindGroup group;
         WGPUShaderModule shader;
         WGPURenderPipeline pipeline;
         void *ptr;
@@ -116,6 +121,10 @@ static void release(void *p)
     case COMMANDS: wgpuCommandBufferRelease(obj->h.commands); break;
     case SHADER: wgpuShaderModuleRelease(obj->h.shader); break;
     case PIPELINE: wgpuRenderPipelineRelease(obj->h.pipeline); break;
+    case SAMPLER: wgpuSamplerRelease(obj->h.sampler); break;
+    case GROUP_LAYOUT: wgpuBindGroupLayoutRelease(obj->h.group_layout); break;
+    case PIPE_LAYOUT: wgpuPipelineLayoutRelease(obj->h.pipe_layout); break;
+    case GROUP: wgpuBindGroupRelease(obj->h.group); break;
     case RANGE: break;
     }
     free(obj);
@@ -277,6 +286,388 @@ static int equals(rlw_realm *r, rlw_val obj, const char *name, const char *text)
     return ok;
 }
 
+typedef struct { const char *name; uint32_t value; } gpu_name;
+
+static uint32_t lookup(rlw_realm *r, rlw_val v, const gpu_name *table, uint32_t fallback)
+{
+    const char *name = rlw_str(r, v, NULL);
+    if (name)
+        for (; table->name; table++)
+            if (!strcmp(name, table->name))
+                return table->value;
+    return fallback;
+}
+
+static uint32_t field(rlw_realm *r, rlw_val obj, const char *key, const gpu_name *table, uint32_t fallback)
+{
+    rlw_val v = rlw_get(r, obj, key);
+    uint32_t result = lookup(r, v, table, fallback);
+    rlw_release(r, v);
+    return result;
+}
+
+static const gpu_name map_BufferBindingType[] = {
+    {"uniform", WGPUBufferBindingType_Uniform},
+    {"storage", WGPUBufferBindingType_Storage},
+    {"read-only-storage", WGPUBufferBindingType_ReadOnlyStorage},
+    {NULL, 0}
+};
+static const gpu_name map_TextureSampleType[] = {
+    {"float", WGPUTextureSampleType_Float},
+    {"unfilterable-float", WGPUTextureSampleType_UnfilterableFloat},
+    {"depth", WGPUTextureSampleType_Depth},
+    {"sint", WGPUTextureSampleType_Sint},
+    {"uint", WGPUTextureSampleType_Uint},
+    {NULL, 0}
+};
+static const gpu_name map_TextureViewDimension[] = {
+    {"1d", WGPUTextureViewDimension_1D},
+    {"2d", WGPUTextureViewDimension_2D},
+    {"2d-array", WGPUTextureViewDimension_2DArray},
+    {"cube", WGPUTextureViewDimension_Cube},
+    {"cube-array", WGPUTextureViewDimension_CubeArray},
+    {"3d", WGPUTextureViewDimension_3D},
+    {NULL, 0}
+};
+static const gpu_name map_SamplerBindingType[] = {
+    {"filtering", WGPUSamplerBindingType_Filtering},
+    {"non-filtering", WGPUSamplerBindingType_NonFiltering},
+    {"comparison", WGPUSamplerBindingType_Comparison},
+    {NULL, 0}
+};
+static const gpu_name map_CompareFunction[] = {
+    {"never", WGPUCompareFunction_Never},
+    {"less", WGPUCompareFunction_Less},
+    {"equal", WGPUCompareFunction_Equal},
+    {"less-equal", WGPUCompareFunction_LessEqual},
+    {"greater", WGPUCompareFunction_Greater},
+    {"not-equal", WGPUCompareFunction_NotEqual},
+    {"greater-equal", WGPUCompareFunction_GreaterEqual},
+    {"always", WGPUCompareFunction_Always},
+    {NULL, 0}
+};
+static const gpu_name map_FilterMode[] = {
+    {"nearest", WGPUFilterMode_Nearest},
+    {"linear", WGPUFilterMode_Linear},
+    {NULL, 0}
+};
+static const gpu_name map_MipmapFilterMode[] = {
+    {"nearest", WGPUMipmapFilterMode_Nearest},
+    {"linear", WGPUMipmapFilterMode_Linear},
+    {NULL, 0}
+};
+static const gpu_name map_AddressMode[] = {
+    {"clamp-to-edge", WGPUAddressMode_ClampToEdge},
+    {"repeat", WGPUAddressMode_Repeat},
+    {"mirror-repeat", WGPUAddressMode_MirrorRepeat},
+    {NULL, 0}
+};
+static const gpu_name map_StorageTextureAccess[] = {
+    {"write-only", WGPUStorageTextureAccess_WriteOnly},
+    {"read-only", WGPUStorageTextureAccess_ReadOnly},
+    {"read-write", WGPUStorageTextureAccess_ReadWrite},
+    {NULL, 0}
+};
+static const gpu_name map_TextureFormat[] = {
+    {"r8unorm", WGPUTextureFormat_R8Unorm},
+    {"r8snorm", WGPUTextureFormat_R8Snorm},
+    {"r8uint", WGPUTextureFormat_R8Uint},
+    {"r8sint", WGPUTextureFormat_R8Sint},
+    {"r16unorm", WGPUTextureFormat_R16Unorm},
+    {"r16snorm", WGPUTextureFormat_R16Snorm},
+    {"r16uint", WGPUTextureFormat_R16Uint},
+    {"r16sint", WGPUTextureFormat_R16Sint},
+    {"r16float", WGPUTextureFormat_R16Float},
+    {"rg8unorm", WGPUTextureFormat_RG8Unorm},
+    {"rg8snorm", WGPUTextureFormat_RG8Snorm},
+    {"rg8uint", WGPUTextureFormat_RG8Uint},
+    {"rg8sint", WGPUTextureFormat_RG8Sint},
+    {"r32uint", WGPUTextureFormat_R32Uint},
+    {"r32sint", WGPUTextureFormat_R32Sint},
+    {"r32float", WGPUTextureFormat_R32Float},
+    {"rg16unorm", WGPUTextureFormat_RG16Unorm},
+    {"rg16snorm", WGPUTextureFormat_RG16Snorm},
+    {"rg16uint", WGPUTextureFormat_RG16Uint},
+    {"rg16sint", WGPUTextureFormat_RG16Sint},
+    {"rg16float", WGPUTextureFormat_RG16Float},
+    {"rgba8unorm", WGPUTextureFormat_RGBA8Unorm},
+    {"rgba8unorm-srgb", WGPUTextureFormat_RGBA8UnormSrgb},
+    {"rgba8snorm", WGPUTextureFormat_RGBA8Snorm},
+    {"rgba8uint", WGPUTextureFormat_RGBA8Uint},
+    {"rgba8sint", WGPUTextureFormat_RGBA8Sint},
+    {"bgra8unorm", WGPUTextureFormat_BGRA8Unorm},
+    {"bgra8unorm-srgb", WGPUTextureFormat_BGRA8UnormSrgb},
+    {"rgb9e5ufloat", WGPUTextureFormat_RGB9E5Ufloat},
+    {"rgb10a2uint", WGPUTextureFormat_RGB10A2Uint},
+    {"rgb10a2unorm", WGPUTextureFormat_RGB10A2Unorm},
+    {"rg11b10ufloat", WGPUTextureFormat_RG11B10Ufloat},
+    {"rg32uint", WGPUTextureFormat_RG32Uint},
+    {"rg32sint", WGPUTextureFormat_RG32Sint},
+    {"rg32float", WGPUTextureFormat_RG32Float},
+    {"rgba16unorm", WGPUTextureFormat_RGBA16Unorm},
+    {"rgba16snorm", WGPUTextureFormat_RGBA16Snorm},
+    {"rgba16uint", WGPUTextureFormat_RGBA16Uint},
+    {"rgba16sint", WGPUTextureFormat_RGBA16Sint},
+    {"rgba16float", WGPUTextureFormat_RGBA16Float},
+    {"rgba32uint", WGPUTextureFormat_RGBA32Uint},
+    {"rgba32sint", WGPUTextureFormat_RGBA32Sint},
+    {"rgba32float", WGPUTextureFormat_RGBA32Float},
+    {"stencil8", WGPUTextureFormat_Stencil8},
+    {"depth16unorm", WGPUTextureFormat_Depth16Unorm},
+    {"depth24plus", WGPUTextureFormat_Depth24Plus},
+    {"depth24plus-stencil8", WGPUTextureFormat_Depth24PlusStencil8},
+    {"depth32float", WGPUTextureFormat_Depth32Float},
+    {"depth32float-stencil8", WGPUTextureFormat_Depth32FloatStencil8},
+    {"bc1-rgba-unorm", WGPUTextureFormat_BC1RGBAUnorm},
+    {"bc1-rgba-unorm-srgb", WGPUTextureFormat_BC1RGBAUnormSrgb},
+    {"bc2-rgba-unorm", WGPUTextureFormat_BC2RGBAUnorm},
+    {"bc2-rgba-unorm-srgb", WGPUTextureFormat_BC2RGBAUnormSrgb},
+    {"bc3-rgba-unorm", WGPUTextureFormat_BC3RGBAUnorm},
+    {"bc3-rgba-unorm-srgb", WGPUTextureFormat_BC3RGBAUnormSrgb},
+    {"bc4-r-unorm", WGPUTextureFormat_BC4RUnorm},
+    {"bc4-r-snorm", WGPUTextureFormat_BC4RSnorm},
+    {"bc5-rg-unorm", WGPUTextureFormat_BC5RGUnorm},
+    {"bc5-rg-snorm", WGPUTextureFormat_BC5RGSnorm},
+    {"bc6h-rgb-ufloat", WGPUTextureFormat_BC6HRGBUfloat},
+    {"bc6h-rgb-float", WGPUTextureFormat_BC6HRGBFloat},
+    {"bc7-rgba-unorm", WGPUTextureFormat_BC7RGBAUnorm},
+    {"bc7-rgba-unorm-srgb", WGPUTextureFormat_BC7RGBAUnormSrgb},
+    {"etc2-rgb8unorm", WGPUTextureFormat_ETC2RGB8Unorm},
+    {"etc2-rgb8unorm-srgb", WGPUTextureFormat_ETC2RGB8UnormSrgb},
+    {"etc2-rgb8a1unorm", WGPUTextureFormat_ETC2RGB8A1Unorm},
+    {"etc2-rgb8a1unorm-srgb", WGPUTextureFormat_ETC2RGB8A1UnormSrgb},
+    {"etc2-rgba8unorm", WGPUTextureFormat_ETC2RGBA8Unorm},
+    {"etc2-rgba8unorm-srgb", WGPUTextureFormat_ETC2RGBA8UnormSrgb},
+    {"eac-r11unorm", WGPUTextureFormat_EACR11Unorm},
+    {"eac-r11snorm", WGPUTextureFormat_EACR11Snorm},
+    {"eac-rg11unorm", WGPUTextureFormat_EACRG11Unorm},
+    {"eac-rg11snorm", WGPUTextureFormat_EACRG11Snorm},
+    {"astc-4x4-unorm", WGPUTextureFormat_ASTC4x4Unorm},
+    {"astc-4x4-unorm-srgb", WGPUTextureFormat_ASTC4x4UnormSrgb},
+    {"astc-5x4-unorm", WGPUTextureFormat_ASTC5x4Unorm},
+    {"astc-5x4-unorm-srgb", WGPUTextureFormat_ASTC5x4UnormSrgb},
+    {"astc-5x5-unorm", WGPUTextureFormat_ASTC5x5Unorm},
+    {"astc-5x5-unorm-srgb", WGPUTextureFormat_ASTC5x5UnormSrgb},
+    {"astc-6x5-unorm", WGPUTextureFormat_ASTC6x5Unorm},
+    {"astc-6x5-unorm-srgb", WGPUTextureFormat_ASTC6x5UnormSrgb},
+    {"astc-6x6-unorm", WGPUTextureFormat_ASTC6x6Unorm},
+    {"astc-6x6-unorm-srgb", WGPUTextureFormat_ASTC6x6UnormSrgb},
+    {"astc-8x5-unorm", WGPUTextureFormat_ASTC8x5Unorm},
+    {"astc-8x5-unorm-srgb", WGPUTextureFormat_ASTC8x5UnormSrgb},
+    {"astc-8x6-unorm", WGPUTextureFormat_ASTC8x6Unorm},
+    {"astc-8x6-unorm-srgb", WGPUTextureFormat_ASTC8x6UnormSrgb},
+    {"astc-8x8-unorm", WGPUTextureFormat_ASTC8x8Unorm},
+    {"astc-8x8-unorm-srgb", WGPUTextureFormat_ASTC8x8UnormSrgb},
+    {"astc-10x5-unorm", WGPUTextureFormat_ASTC10x5Unorm},
+    {"astc-10x5-unorm-srgb", WGPUTextureFormat_ASTC10x5UnormSrgb},
+    {"astc-10x6-unorm", WGPUTextureFormat_ASTC10x6Unorm},
+    {"astc-10x6-unorm-srgb", WGPUTextureFormat_ASTC10x6UnormSrgb},
+    {"astc-10x8-unorm", WGPUTextureFormat_ASTC10x8Unorm},
+    {"astc-10x8-unorm-srgb", WGPUTextureFormat_ASTC10x8UnormSrgb},
+    {"astc-10x10-unorm", WGPUTextureFormat_ASTC10x10Unorm},
+    {"astc-10x10-unorm-srgb", WGPUTextureFormat_ASTC10x10UnormSrgb},
+    {"astc-12x10-unorm", WGPUTextureFormat_ASTC12x10Unorm},
+    {"astc-12x10-unorm-srgb", WGPUTextureFormat_ASTC12x10UnormSrgb},
+    {"astc-12x12-unorm", WGPUTextureFormat_ASTC12x12Unorm},
+    {"astc-12x12-unorm-srgb", WGPUTextureFormat_ASTC12x12UnormSrgb},
+    {NULL, 0}
+};
+
+static rlw_val create_sampler(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data;
+    resource *p = get(r, self, DEVICE);
+    if (!p)
+        return RLW_UNDEFINED;
+    rlw_val o = n ? a[0] : RLW_UNDEFINED;
+    WGPUSamplerDescriptor d = WGPU_SAMPLER_DESCRIPTOR_INIT;
+    d.addressModeU = field(r, o, "addressModeU", map_AddressMode, WGPUAddressMode_ClampToEdge);
+    d.addressModeV = field(r, o, "addressModeV", map_AddressMode, WGPUAddressMode_ClampToEdge);
+    d.addressModeW = field(r, o, "addressModeW", map_AddressMode, WGPUAddressMode_ClampToEdge);
+    d.magFilter = field(r, o, "magFilter", map_FilterMode, WGPUFilterMode_Nearest);
+    d.minFilter = field(r, o, "minFilter", map_FilterMode, WGPUFilterMode_Nearest);
+    d.mipmapFilter = field(r, o, "mipmapFilter", map_MipmapFilterMode, WGPUMipmapFilterMode_Nearest);
+    d.lodMinClamp = number(r, o, "lodMinClamp", 0);
+    d.lodMaxClamp = number(r, o, "lodMaxClamp", 32);
+    d.compare = field(r, o, "compare", map_CompareFunction, WGPUCompareFunction_Undefined);
+    double anisotropy = number(r, o, "maxAnisotropy", 1);
+    if (!integer(anisotropy, UINT16_MAX) || !anisotropy)
+        return RLW_UNDEFINED;
+    d.maxAnisotropy = (uint16_t)anisotropy;
+    WGPUSampler s = wgpuDeviceCreateSampler(p->h.device, &d);
+    return s ? wrap(r,"GPUSampler",(resource){.type=SAMPLER,.h.sampler=s}) : RLW_UNDEFINED;
+}
+
+static int layout_entry(rlw_realm *r, rlw_val obj, WGPUBindGroupLayoutEntry *e)
+{
+    double binding = number(r, obj, "binding", NAN), visibility = number(r, obj, "visibility", NAN);
+    if (!integer(binding, UINT32_MAX) || !integer(visibility, 7))
+        return 0;
+    *e = (WGPUBindGroupLayoutEntry)WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
+    e->binding = (uint32_t)binding;
+    e->visibility = (uint32_t)visibility;
+    rlw_val v;
+    if ((v = rlw_get(r, obj, "buffer")) != RLW_UNDEFINED) {
+        e->buffer.type = field(r, v, "type", map_BufferBindingType, WGPUBufferBindingType_Uniform);
+        e->buffer.hasDynamicOffset = number(r, v, "hasDynamicOffset", 0) != 0;
+        double min = number(r, v, "minBindingSize", 0);
+        if (!integer(min, 9007199254740991.0)) {
+            rlw_release(r, v);
+            return 0;
+        }
+        e->buffer.minBindingSize = (uint64_t)min;
+    } else if ((v = rlw_get(r, obj, "texture")) != RLW_UNDEFINED) {
+        e->texture.sampleType = field(r, v, "sampleType", map_TextureSampleType, WGPUTextureSampleType_Float);
+        e->texture.viewDimension = field(r, v, "viewDimension", map_TextureViewDimension, WGPUTextureViewDimension_2D);
+        e->texture.multisampled = number(r, v, "multisampled", 0) != 0;
+    } else if ((v = rlw_get(r, obj, "sampler")) != RLW_UNDEFINED) {
+        e->sampler.type = field(r, v, "type", map_SamplerBindingType, WGPUSamplerBindingType_Filtering);
+    } else if ((v = rlw_get(r, obj, "storageTexture")) != RLW_UNDEFINED) {
+        e->storageTexture.access = field(r, v, "access", map_StorageTextureAccess, WGPUStorageTextureAccess_WriteOnly);
+        e->storageTexture.format = field(r, v, "format", map_TextureFormat, WGPUTextureFormat_Undefined);
+        e->storageTexture.viewDimension = field(r, v, "viewDimension", map_TextureViewDimension, WGPUTextureViewDimension_2D);
+    } else {
+        return 0;
+    }
+    rlw_release(r, v);
+    return 1;
+}
+
+static rlw_val create_group_layout(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data;
+    resource *p = get(r, self, DEVICE);
+    if (!p || !n)
+        return RLW_UNDEFINED;
+    rlw_val list = rlw_get(r, a[0], "entries");
+    WGPUBindGroupLayoutDescriptor d = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT;
+    d.entryCount = rlw_length(r, list);
+    WGPUBindGroupLayoutEntry *entries = calloc(d.entryCount, sizeof *entries);
+    d.entries = entries;
+    int ok = rlw_kind(r, list) == RLW_K_ARRAY && (!d.entryCount || entries);
+    for (uint32_t i = 0; ok && i < d.entryCount; i++) {
+        rlw_val entry = rlw_index(r, list, i);
+        ok = layout_entry(r, entry, &entries[i]);
+        rlw_release(r, entry);
+    }
+    WGPUBindGroupLayout layout = ok ? wgpuDeviceCreateBindGroupLayout(p->h.device, &d) : NULL;
+    free(entries);
+    rlw_release(r, list);
+    return layout ? wrap(r,"GPUBindGroupLayout",(resource){.type=GROUP_LAYOUT,.h.group_layout=layout}) : RLW_UNDEFINED;
+}
+
+static rlw_val create_pipe_layout(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data;
+    resource *p = get(r, self, DEVICE);
+    if (!p || !n)
+        return RLW_UNDEFINED;
+    rlw_val list = rlw_get(r, a[0], "bindGroupLayouts");
+    WGPUPipelineLayoutDescriptor d = WGPU_PIPELINE_LAYOUT_DESCRIPTOR_INIT;
+    d.bindGroupLayoutCount = rlw_length(r, list);
+    WGPUBindGroupLayout *layouts = calloc(d.bindGroupLayoutCount, sizeof *layouts);
+    d.bindGroupLayouts = layouts;
+    int ok = rlw_kind(r, list) == RLW_K_ARRAY && (!d.bindGroupLayoutCount || layouts);
+    for (uint32_t i = 0; ok && i < d.bindGroupLayoutCount; i++) {
+        rlw_val v = rlw_index(r, list, i);
+        resource *g = get(r, v, GROUP_LAYOUT);
+        ok = g != NULL;
+        if (g)
+            layouts[i] = g->h.group_layout;
+        rlw_release(r, v);
+    }
+    WGPUPipelineLayout layout = ok ? wgpuDeviceCreatePipelineLayout(p->h.device, &d) : NULL;
+    free(layouts);
+    rlw_release(r, list);
+    return layout ? wrap(r,"GPUPipelineLayout",(resource){.type=PIPE_LAYOUT,.h.pipe_layout=layout}) : RLW_UNDEFINED;
+}
+
+static int group_entry(rlw_realm *r, rlw_val obj, WGPUBindGroupEntry *e)
+{
+    double binding = number(r, obj, "binding", NAN);
+    if (!integer(binding, UINT32_MAX))
+        return 0;
+    *e = (WGPUBindGroupEntry)WGPU_BIND_GROUP_ENTRY_INIT;
+    e->binding = (uint32_t)binding;
+    rlw_val v = rlw_get(r, obj, "resource");
+    resource *s = get(r, v, SAMPLER), *t = get(r, v, VIEW);
+    if (s)
+        e->sampler = s->h.sampler;
+    else if (t)
+        e->textureView = t->h.view;
+    else {
+        rlw_val handle = rlw_get(r, v, "buffer");
+        resource *b = get(r, handle, BUFFER);
+        double off = number(r, v, "offset", 0), size = number(r, v, "size", b ? b->size - off : 0);
+        if (b && integer(off, b->size) && integer(size, b->size - off) && size > 0) {
+            e->buffer = b->h.buffer;
+            e->offset = (uint64_t)off;
+            e->size = (uint64_t)size;
+        }
+        rlw_release(r, handle);
+    }
+    rlw_release(r, v);
+    return e->buffer || e->textureView || e->sampler;
+}
+
+static rlw_val create_group(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data;
+    resource *p = get(r, self, DEVICE);
+    if (!p || !n)
+        return RLW_UNDEFINED;
+    rlw_val list = rlw_get(r, a[0], "entries"), layout = rlw_get(r, a[0], "layout");
+    resource *g = get(r, layout, GROUP_LAYOUT);
+    WGPUBindGroupDescriptor d = WGPU_BIND_GROUP_DESCRIPTOR_INIT;
+    d.layout = g ? g->h.group_layout : NULL;
+    d.entryCount = rlw_length(r, list);
+    WGPUBindGroupEntry *entries = calloc(d.entryCount, sizeof *entries);
+    d.entries = entries;
+    int ok = g && rlw_kind(r, list) == RLW_K_ARRAY && (!d.entryCount || entries);
+    for (uint32_t i = 0; ok && i < d.entryCount; i++) {
+        rlw_val v = rlw_index(r, list, i);
+        ok = group_entry(r, v, &entries[i]);
+        rlw_release(r, v);
+    }
+    WGPUBindGroup group = ok ? wgpuDeviceCreateBindGroup(p->h.device, &d) : NULL;
+    free(entries);
+    rlw_release(r, layout);
+    rlw_release(r, list);
+    return group ? wrap(r,"GPUBindGroup",(resource){.type=GROUP,.h.group=group}) : RLW_UNDEFINED;
+}
+
+static rlw_val set_group(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data;
+    resource *p = get(r, self, PASS), *g = n >= 2 ? get(r, a[1], GROUP) : NULL;
+    if (!p || p->generation || !g || !integer(rlw_num(r,a[0]), UINT32_MAX))
+        return RLW_UNDEFINED;
+    size_t bytes = 0;
+    uint8_t *offsets = n > 2 ? rlw_bytes(r, a[2], &bytes) : NULL;
+    double start = n > 3 ? rlw_num(r, a[3]) : 0;
+    double count = n > 4 ? rlw_num(r, a[4]) : bytes / 4;
+    if (integer(start, bytes / 4) && integer(count, bytes / 4 - start) && (!count || offsets))
+        wgpuRenderPassEncoderSetBindGroup(p->h.pass, (uint32_t)rlw_num(r,a[0]), g->h.group, (size_t)count,
+                                         count ? (const uint32_t *)offsets + (size_t)start : NULL);
+    return RLW_UNDEFINED;
+}
+
+static rlw_val write_buffer(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data;
+    resource *q = get(r, self, QUEUE), *b = n >= 3 ? get(r, a[0], BUFFER) : NULL;
+    if (!q || !b)
+        return RLW_UNDEFINED;
+    size_t bytes;
+    uint8_t *src = rlw_bytes(r, a[2], &bytes);
+    double dst = rlw_num(r, a[1]), off = n > 3 ? rlw_num(r, a[3]) : 0;
+    double size = n > 4 ? rlw_num(r, a[4]) : bytes - off;
+    if (src && integer(dst, b->size) && integer(off, bytes) && integer(size, bytes - off) && size <= b->size - dst &&
+        !((size_t)size % 4) && !((size_t)dst % 4))
+        wgpuQueueWriteBuffer(q->h.queue, b->h.buffer, (uint64_t)dst, src + (size_t)off, (size_t)size);
+    return RLW_UNDEFINED;
+}
+
 static rlw_val create_view(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
 {
     (void)data; (void)a; (void)n;
@@ -342,7 +733,10 @@ static rlw_val create_pipeline(rlw_realm *r, void *data, rlw_val self, const rlw
 {
     (void)data;
     resource *p = get(r,self,DEVICE);
-    if (!p || !n || !equals(r,a[0],"layout","auto"))
+    rlw_val handle = n ? rlw_get(r, a[0], "layout") : RLW_UNDEFINED;
+    resource *layout = get(r, handle, PIPE_LAYOUT);
+    rlw_release(r, handle);
+    if (!p || !n || (!layout && !equals(r,a[0],"layout","auto")))
         return RLW_UNDEFINED;
     rlw_val vertex = rlw_get(r,a[0],"vertex"), fragment = rlw_get(r,a[0],"fragment");
     rlw_val vm = rlw_get(r,vertex,"module"), fm = rlw_get(r,fragment,"module");
@@ -360,6 +754,7 @@ static rlw_val create_pipeline(rlw_realm *r, void *data, rlw_val self, const rlw
         frag.targetCount = 1;
         frag.targets = &color;
         WGPURenderPipelineDescriptor desc = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+        desc.layout = layout ? layout->h.pipe_layout : NULL;
         desc.vertex.module = v->h.shader;
         desc.vertex.entryPoint = string_view(r,vs);
         desc.fragment = &frag;
@@ -449,6 +844,7 @@ static rlw_val begin_pass(rlw_realm *r, void *data, rlw_val self, const rlw_val 
         return RLW_UNDEFINED;
     rlw_val obj = wrap(r,"GPURenderPassEncoder",(resource){.type=PASS,.h.pass=pass});
     bind(r,obj,"wgpuRenderPassEncoderSetPipeline",set_pipeline);
+    bind(r,obj,"wgpuRenderPassEncoderSetBindGroup",set_group);
     bind(r,obj,"wgpuRenderPassEncoderDraw",draw);
     bind(r,obj,"wgpuRenderPassEncoderEnd",end_pass);
     return obj;
@@ -829,7 +1225,12 @@ static rlw_val request_device(rlw_realm *r, void *data, rlw_val self, const rlw_
     bind(r, object, "wgpuDeviceDestroy", destroy_device);
     capabilities(r, object, NULL, device);
     rlw_val queue = wrap(r,"GPUQueue",(resource){.type=QUEUE,.h.queue=wgpuDeviceGetQueue(device)});
+    bind(r,queue,"wgpuQueueWriteBuffer",write_buffer);
     bind(r,queue,"wgpuQueueSubmit",submit);
+    bind(r,object,"wgpuDeviceCreateBindGroupLayout",create_group_layout);
+    bind(r,object,"wgpuDeviceCreatePipelineLayout",create_pipe_layout);
+    bind(r,object,"wgpuDeviceCreateSampler",create_sampler);
+    bind(r,object,"wgpuDeviceCreateBindGroup",create_group);
     rlw_set(r,object,"queue",queue);
     bind(r,object,"wgpuDeviceCreateCommandEncoder",create_encoder);
     bind(r,object,"wgpuDeviceCreateTexture",create_texture);

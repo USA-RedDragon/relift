@@ -8,7 +8,7 @@
 #endif
 #include <math.h>
 
-#define RLW_VIEW 1u
+
 
 const rlw_view *rlw_as_view(rlw_realm *r, rlw_val v) { return rlw_host_ptr(r, v, RLW_VIEW); }
 

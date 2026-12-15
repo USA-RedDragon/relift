@@ -14,12 +14,7 @@ typedef struct rlw_bindgen {
     void *worker_data;
 } rlw_bindgen;
 
-typedef struct rlw_view {
-    uint8_t *data;
-    size_t bytes;
-    unsigned width;
-    char kind;
-} rlw_view;
+
 
 const rlw_view *rlw_as_view(rlw_realm *r, rlw_val v);
 rlw_val rlw_wait_async(rl_ctx *c, rlw_val view, uint32_t index, uint32_t expected);

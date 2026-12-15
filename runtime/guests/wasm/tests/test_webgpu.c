@@ -101,10 +101,53 @@ int main(void)
     rlw_set(r,dims,"height",rlw_number(r,1));
     rlw_set(r,td,"size",dims);
     rlw_set(r,td,"format",rlw_string(r,"rgba8unorm",10));
-    rlw_set(r,td,"usage",rlw_number(r,17));
+    rlw_set(r,td,"usage",rlw_number(r,21));
     rlw_val offscreen = call(r,device,"createTexture",&td,1);
     assert(rlw_instanceof(r,offscreen,"GPUTexture"));
+    rlw_val layout_desc=rlw_object(r), entries=rlw_array(r), bindings=rlw_array(r);
+    rlw_val bind_desc=rlw_object(r), pipeline_layout_desc=rlw_object(r), layouts=rlw_array(r);
+    rlw_val uniform_desc=rlw_object(r);
+    rlw_set(r,uniform_desc,"usage",rlw_number(r,72));
+    rlw_set(r,uniform_desc,"size",rlw_number(r,16));
+    rlw_val uniform=call(r,device,"createBuffer",&uniform_desc,1);
+    rlw_release(r,uniform_desc);
+    const char *types[]={"buffer","texture","sampler"};
+    for (unsigned i=0;i<3;i++) {
+        rlw_val entry=rlw_object(r), res=rlw_object(r);
+        rlw_set(r,entry,"binding",rlw_number(r,i));
+        rlw_set(r,entry,"visibility",rlw_number(r,2));
+        rlw_set(r,entry,types[i],rlw_object(r));
+        rlw_push(r,entries,entry);
+        rlw_set(r,res,"binding",rlw_number(r,i));
+        if (!i) {
+            rlw_val buf=rlw_object(r);
+            rlw_set(r,buf,"buffer",uniform);
+            rlw_set(r,res,"resource",buf);
+        } else if (i==1) {
+            rlw_set(r,res,"resource",call(r,offscreen,"createView",NULL,0));
+        } else {
+            rlw_set(r,res,"resource",call(r,device,"createSampler",NULL,0));
+        }
+        rlw_push(r,bindings,res);
+    }
     rlw_release(r,offscreen);
+    rlw_set(r,layout_desc,"entries",entries);
+    rlw_val layout=call(r,device,"createBindGroupLayout",&layout_desc,1);
+    assert(rlw_instanceof(r,layout,"GPUBindGroupLayout"));
+    rlw_set(r,bind_desc,"layout",rlw_retain(r,layout));
+    rlw_set(r,bind_desc,"entries",bindings);
+    rlw_val group=call(r,device,"createBindGroup",&bind_desc,1);
+    assert(rlw_instanceof(r,group,"GPUBindGroup"));
+    rlw_push(r,layouts,layout);
+    rlw_set(r,pipeline_layout_desc,"bindGroupLayouts",layouts);
+    rlw_val pipe_layout=call(r,device,"createPipelineLayout",&pipeline_layout_desc,1);
+    assert(rlw_instanceof(r,pipe_layout,"GPUPipelineLayout"));
+    float red[]={1,0,0,1};
+    rlw_val zero=rlw_number(r,0), bytes_red=rlw_u8_copy(r,(const uint8_t *)red,sizeof red);
+    rlw_val upload[]={uniform,zero,bytes_red};
+    call(r,queue,"writeBuffer",upload,3);
+    rlw_release(r,bytes_red); rlw_release(r,bind_desc); rlw_release(r,pipeline_layout_desc); rlw_release(r,layout_desc);
+
     rlw_val config=rlw_object(r);
     rlw_set(r,config,"device",rlw_retain(r,device));
     rlw_set(r,config,"format",format);
@@ -136,7 +179,10 @@ int main(void)
     rlw_release(r,list); rlw_release(r,pass); rlw_release(r,encoder);
     const char *wgsl = "@vertex fn vs(@builtin(vertex_index) i:u32) -> @builtin(position) vec4f {"
         "let p=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3)); return vec4f(p[i],0,1); }"
-        "@fragment fn fs() -> @location(0) vec4f { return vec4f(1,0,0,1); }";
+        "@group(0) @binding(0) var<uniform> tint: vec4f;"
+        "@group(0) @binding(1) var image: texture_2d<f32>;"
+        "@group(0) @binding(2) var samp: sampler;"
+        "@fragment fn fs() -> @location(0) vec4f { return tint+textureSample(image,samp,vec2f(0)); }";
     rlw_val sd = rlw_object(r);
     rlw_set(r,sd,"code",rlw_string(r,wgsl,strlen(wgsl)));
     rlw_val shader = call(r,device,"createShaderModule",&sd,1);
@@ -152,12 +198,15 @@ int main(void)
     rlw_set(r,fragment,"targets",targets);
     rlw_set(r,pipeline_desc,"vertex",vertex);
     rlw_set(r,pipeline_desc,"fragment",fragment);
-    rlw_set(r,pipeline_desc,"layout",rlw_string(r,"auto",4));
+    rlw_set(r,pipeline_desc,"layout",pipe_layout);
     rlw_val pipeline = call(r,device,"createRenderPipeline",&pipeline_desc,1);
     assert(rlw_instanceof(r,pipeline,"GPURenderPipeline"));
     encoder = call(r,device,"createCommandEncoder",NULL,0);
     pass = call(r,encoder,"beginRenderPass",&pass_desc,1);
     call(r,pass,"setPipeline",&pipeline,1);
+    rlw_val bind_args[]={zero,group};
+    call(r,pass,"setBindGroup",bind_args,2);
+    rlw_release(r,zero); rlw_release(r,group);
     rlw_val count = rlw_number(r,3);
     call(r,pass,"draw",&count,1);
     call(r,pass,"end",NULL,0);
