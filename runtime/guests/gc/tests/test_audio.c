@@ -84,6 +84,30 @@ TEST(gc_ais_counts_at_the_stream_rate_and_interrupts_on_crossing)
     rl_gc_destroy(m);
 }
 
+TEST(gc_aid_clock_keeps_its_phase_while_dma_is_disabled)
+{
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    rl_audio_set_backend(rl_audio_null_backend());
+    rl_gc_set_now(m, 15000);
+    CHECK(m->audio != NULL);
+    CHECK_EQ(m->dsp_control & 8, 0);
+    CHECK_EQ(rl_gc_audio_next(m), UINT64_MAX);
+    rl_gc_write(m, DSP + 0x36, 2, 0x8003);
+    rl_gc_set_now(m, 20231);
+    CHECK_EQ(rl_gc_read(m, DSP + 0x3a, 2), 2);
+    rl_gc_set_now(m, 20232);
+    CHECK_EQ(rl_gc_read(m, DSP + 0x3a, 2), 1);
+    rl_gc_write(m, DSP + 0x36, 2, 0);
+    rl_gc_set_now(m, 35000);
+    CHECK_EQ(rl_gc_read(m, DSP + 0x3a, 2), 1);
+    rl_gc_write(m, DSP + 0x36, 2, 0x8003);
+    rl_gc_set_now(m, 40464);
+    CHECK_EQ(rl_gc_read(m, DSP + 0x3a, 2), 1);
+    rl_gc_destroy(m);
+    rl_audio_set_backend(NULL);
+}
+
 TEST(gc_aid_latches_a_buffer_and_reloads_the_next_on_block_completion)
 {
     rl_gc *m = rl_gc_create();

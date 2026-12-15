@@ -68,7 +68,7 @@ void rl_gc_ai_write(rl_gc *m, uint32_t offset, uint32_t value)
             put(m, 0x6c08, 0);
         value = (value & 0x57) | (old & ~value & 8);
         put(m, offset, value);
-        if (m->aid_next && ((old ^ value) & 64))
+        if ((old ^ value) & 64)
             m->aid_next = m->now + aid_period(m);
     } else {
         if (offset == 0x6c08)
@@ -94,6 +94,10 @@ static void aid_block(rl_gc *m)
         rl_audio_pause(m->audio, false);
     }
     int16_t pcm[16] = {0};
+    if (!(m->stored[0x5036] & 0x80)) {
+        rl_audio_write(m->audio, pcm, 8);
+        return;
+    }
     if (m->aid_addr <= RL_GC_MEM1_SIZE - 32) {
         /* MEM1 has big-endian right then left; the host takes left then right. */
         for (unsigned i = 0; i < 16; i++) {
@@ -135,6 +139,7 @@ void rl_gc_dsp_write(rl_gc *m, uint32_t offset, uint16_t v)
     case 0x5026:
     case 0x502a: v &= 0xffe0; break;
     }
+    bool was_enabled = (m->stored[0x5036] & 0x80) != 0;
     m->stored[offset] = (uint8_t)(v >> 8);
     m->stored[offset + 1] = (uint8_t)v;
     if (offset == 0x5002) {
@@ -146,10 +151,9 @@ void rl_gc_dsp_write(rl_gc *m, uint32_t offset, uint16_t v)
         ar_dma(m);
     if (offset == 0x5036) {
         if (!(v & 0x8000)) {
-            m->aid_next = m->aid_start_irq = 0;
-        } else if (!m->aid_next) {
+            m->aid_start_irq = 0;
+        } else if (!was_enabled) {
             aid_reload(m);
-            m->aid_next = m->now + aid_period(m);
             m->aid_start_irq = m->now + 17; /* Dolphin's 200 CPU-cycle startup delay */
         }
     }
@@ -177,7 +181,7 @@ void rl_gc_audio_update(rl_gc *m)
         m->aid_start_irq = 0;
         m->dsp_control |= 8;
     }
-    while (m->aid_next && m->now >= m->aid_next) {
+    while (m->now >= m->aid_next) {
         aid_block(m);
         m->aid_next += aid_period(m);
     }
@@ -192,7 +196,7 @@ uint64_t rl_gc_audio_next(const rl_gc *m)
         wake = m->ax_irq;
     if (m->aid_start_irq && m->aid_start_irq < wake)
         wake = m->aid_start_irq;
-    if (m->aid_next && m->aid_next < wake)
+    if ((m->stored[0x5036] & 0x80) && m->aid_next < wake)
         wake = m->aid_next;
     if ((m->stored[0x6c03] & 5) == 5) {
         uint32_t delta = word(m, 0x6c0c) - word(m, 0x6c08);

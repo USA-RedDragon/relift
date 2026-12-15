@@ -41,6 +41,7 @@ rl_gc *rl_gc_create_on(uint8_t *mem1)
         m->stored[0x5017] = 1; /* ARAM controller ready */
         m->stored[0x501b] = 156;
         m->stored[0x6c03] = 0x42; /* AIS 48 kHz, AID 32 kHz */
+        m->aid_next = 10116; /* AID clocks silent blocks even before DMA starts. */
     }
     return m;
 }
