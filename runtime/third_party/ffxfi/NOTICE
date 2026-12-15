@@ -10,7 +10,9 @@ gpu/ supplies the shared ffx_*.h files and spd/ffx_spd.h (byte-identical upstrea
 
 Two files differ from upstream: ffx_frameinterpolation.h selects optical flow alone when no game motion is
 available, and ffx_frameinterpolation_inpainting.h keeps the exact displayed UI pixel wherever the post-UI
-picture differs from the scene. The other files are unchanged. Upstream SHA-256 before these edits:
+picture differs from the scene. For a linear scene converted to sRGB bytes it allows a one-code rounding
+difference (HUDLessAttachedFactor 2); copied scenes are compared exactly. The other files are unchanged.
+Upstream SHA-256 before these edits:
 
 gpu/frameinterpolation/ffx_frameinterpolation_callbacks_glsl.h e1e132729a80fe8e812c83d527056a17d62e7d815a79511465bfd1b0f8483095
 gpu/frameinterpolation/ffx_frameinterpolation_common.h 3e0e8a8109e4ba19441216e1400d52370a37ab7a1520029d5456368df24a22cb
