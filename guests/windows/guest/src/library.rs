@@ -75,6 +75,23 @@ pub const SERVICES: &[&str] = &[
     "kernel32!GetModuleHandleW",
     "kernel32!GetModuleHandleA",
     "kernel32!GetProcAddress",
+    "crt!sinf",
+    "crt!cosf",
+    "crt!tanf",
+    "crt!atanf",
+    "crt!exp2f",
+    "crt!log2f",
+    "crt!floorf",
+    "crt!roundf",
+    "crt!log2",
+    "crt!floor",
+    "crt!powf",
+    "kernel32!GetTickCount64",
+    "kernel32!WakeAllConditionVariable",
+    "kernel32!WakeConditionVariable",
+    "kernel32!SleepConditionVariableSRW",
+    "kernel32!MultiByteToWideChar",
+    "kernel32!WideCharToMultiByte",
 ];
 
 /// The service an import names: the CRT (`ucrtbase`, `vcruntime140`, the

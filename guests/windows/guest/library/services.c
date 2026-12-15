@@ -48,6 +48,22 @@ __declspec(dllimport) int DisableThreadLibraryCalls(void *);
 __declspec(dllimport) float ceilf(float);
 __declspec(dllimport) void abort(void);
 __declspec(dllimport) word lock_peer(word);
+__declspec(dllimport) float sinf(float);
+__declspec(dllimport) float cosf(float);
+__declspec(dllimport) float powf(float, float);
+__declspec(dllimport) float exp2f(float);
+__declspec(dllimport) float log2f(float);
+__declspec(dllimport) double log2(double);
+__declspec(dllimport) double floor(double);
+__declspec(dllimport) float floorf(float);
+__declspec(dllimport) float roundf(float);
+__declspec(dllimport) float atanf(float);
+__declspec(dllimport) float tanf(float);
+__declspec(dllimport) unsigned long long GetTickCount64(void);
+__declspec(dllimport) void WakeAllConditionVariable(void *);
+__declspec(dllimport) void WakeConditionVariable(void *);
+__declspec(dllimport) int MultiByteToWideChar(unsigned, unsigned, const char *, int, unsigned short *, int);
+__declspec(dllimport) int WideCharToMultiByte(unsigned, unsigned, const unsigned short *, int, char *, int, const char *, int *);
 
 static word inits, exits;
 static void ctor_a(void) { inits = inits * 10 + 1; }
@@ -160,6 +176,31 @@ __declspec(dllexport) word module(word x)
     if (!IsProcessorFeaturePresent(10))
         return 3;
     return fn(x) + inits * 0 + GetCurrentThreadId() * 0;
+}
+
+__declspec(dllexport) word math(word x)
+{
+    float f = (float)x / 4;
+    if (sinf(0.f) != 0.f || cosf(0.f) != 1.f || powf(2.f, 10.f) != 1024.f || exp2f(3.f) != 8.f || log2f(8.f) != 3.f)
+        return 1;
+    if (log2(1024.0) != 10.0 || floor(-1.5) != -2.0 || floorf(f) != 2.f || roundf(2.5f) != 3.f || atanf(0.f) != 0.f ||
+        tanf(0.f) != 0.f)
+        return 2;
+    unsigned long long t = GetTickCount64();
+    if (!t || GetTickCount64() < t)
+        return 3;
+    void *cv = 0;
+    WakeAllConditionVariable(&cv);
+    WakeConditionVariable(&cv);
+    unsigned short w[8];
+    char back[8];
+    if (MultiByteToWideChar(65001, 0, "relift", -1, w, 8) != 7 || w[2] != 'l' || w[6])
+        return 4;
+    if (WideCharToMultiByte(65001, 0, w, -1, back, 8, 0, 0) != 7 || strncmp(back, "relift", 7))
+        return 5;
+    if (MultiByteToWideChar(65001, 0, "relift", -1, 0, 0) != 7)
+        return 6;
+    return 100;
 }
 
 __declspec(dllexport) word counters(void) { return inits * 1000 + exits; }
