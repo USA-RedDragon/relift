@@ -375,9 +375,10 @@ pub static DECLS: [RegDecl; 356] = [
     decl("thrm3", Width::W32),
 ];
 
-/// The register file.
+/// Validate slot names once, not on every lifted instruction.
 pub fn regs() -> RegFile {
-    RegFile::new("ppc", &DECLS)
+    static FILE: std::sync::OnceLock<RegFile> = std::sync::OnceLock::new();
+    *FILE.get_or_init(|| RegFile::new("ppc", &DECLS))
 }
 
 /// General register `n` (0 to 31).
