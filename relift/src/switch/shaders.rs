@@ -110,6 +110,57 @@ fn program_keys(dir: &Path) -> Result<Vec<[u8; 32]>, BoxError> {
     Ok(Programs::dir(dir)?.keys().to_vec())
 }
 
+struct Extracted(PathBuf);
+
+impl Drop for Extracted {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+// Run the project reader once, not per file. Keep the input alive until
+// the scan (including all of its workers) is done, even on errors.
+fn extract(
+    project: &toml::Table,
+    import: &Path,
+    dir: &Path,
+    source: &mut ImportSource,
+) -> Result<Option<Extracted>, BoxError> {
+    let Some(value) = project
+        .get("shaders")
+        .and_then(|s| s.get("switch"))
+        .and_then(|s| s.get("extract"))
+    else {
+        return Ok(None);
+    };
+    let args: Vec<String> = value
+        .clone()
+        .try_into()
+        .map_err(|e| format!("[shaders.switch] extract: {e}"))?;
+    let Some((program, args)) = args.split_first().filter(|(p, _)| !p.is_empty()) else {
+        return Err("[shaders.switch] extract needs a command".into());
+    };
+    let romfs = relift_switch_formats::romfs_image::find(import)
+        .ok_or("[shaders.switch] extract needs a RomFS")?;
+    let path = dir.join(format!("extracted-{}", std::process::id()));
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(&path)?;
+    let scratch = Extracted(path);
+    let status = relift_proc::command(program)
+        .args(args)
+        .arg(romfs.path())
+        .arg(&scratch.0)
+        .status()
+        .map_err(|e| format!("[shaders.switch] extract {program}: {e}"))?;
+    if !status.success() {
+        return Err(format!("[shaders.switch] extract {program}: {status}").into());
+    }
+    source.add_extracted(&scratch.0)?;
+    Ok(Some(scratch))
+}
+
 /// What the scan of an import found.
 pub struct Discovered {
     /// Programs found (unique by content).
@@ -128,6 +179,15 @@ pub struct Discovered {
 ///
 /// The import or the folder cannot be read or written.
 pub fn discover(import: &Path, out: &Path, arch: Arch) -> Result<Discovered, BoxError> {
+    discover_project(import, out, arch, &toml::Table::new())
+}
+
+pub(crate) fn discover_project(
+    import: &Path,
+    out: &Path,
+    arch: Arch,
+    project: &toml::Table,
+) -> Result<Discovered, BoxError> {
     let dir = out.join(DIR);
     let arch_file = dir.join(relift_gpu_table::ARCH_FILE);
     match arch {
@@ -141,7 +201,8 @@ pub fn discover(import: &Path, out: &Path, arch: Arch) -> Result<Discovered, Box
     }
     let programs = dir.join("programs");
     std::fs::create_dir_all(&programs)?;
-    let source = ImportSource::new(import)?;
+    let mut source = ImportSource::new(import)?;
+    let _extracted = extract(project, import, &dir, &mut source)?;
     let report = scan(
         &source,
         &programs,
@@ -342,7 +403,13 @@ pub fn run(
     let jobs = relift_proc::workers::jobs().max(1);
     let start = std::time::Instant::now();
     if let Some(import) = import {
-        let found = discover(import, out, arch_in(out))?;
+        let manifest = Path::new(crate::projectfile::FILE);
+        let project = if manifest.is_file() {
+            crate::projectfile::merged(manifest)?
+        } else {
+            toml::Table::new()
+        };
+        let found = discover_project(import, out, arch_in(out), &project)?;
         ui.note(&relift_progress::Line::new().text(format!(
             "{} programs discovered in {:.1} s",
             found.programs,
@@ -977,6 +1044,33 @@ mod tests {
         let built = build(&out, 2, &[Math::Exact]).unwrap();
         assert_eq!((built.programs, built.translated), (1, 0));
         assert!(tables(&out).is_empty());
+        std::fs::remove_dir_all(&out).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_project_extractor_contributes_unpacked_programs_to_the_pack() {
+        let out = scratch("extract");
+        let import = out.join("import");
+        std::fs::create_dir_all(&import).unwrap();
+        let img = relift_switch_formats::romfs::build(&[("arc", &[1, 2, 3])]);
+        std::fs::write(import.join("romfs.img"), img).unwrap();
+        let program = words(&[exit(), bra_self()]);
+        std::fs::write(out.join("decoded"), &program).unwrap();
+        let project: toml::Table = r#"[shaders.switch]
+extract = ["sh", "-ec", 'test -f "$1" && cp "${1%/*}/../decoded" "$2/blob"', "extract"]"#
+            .parse()
+            .unwrap();
+        let found = discover_project(&import, &out, Arch::Sm86, &project).unwrap();
+        assert_eq!(found.programs, 1);
+        let pack = write_pack(&out).unwrap().unwrap();
+        let pack = Programs::pack(std::fs::read(pack).unwrap()).unwrap();
+        assert_eq!(pack.keys(), [relift_switch_formats::sha256(&program)]);
+        assert!(
+            !out.join(DIR)
+                .join(format!("extracted-{}", std::process::id()))
+                .exists()
+        );
         std::fs::remove_dir_all(&out).unwrap();
     }
 

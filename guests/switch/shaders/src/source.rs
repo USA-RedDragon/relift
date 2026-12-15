@@ -377,6 +377,23 @@ impl ImportSource {
         Ok(s)
     }
 
+    /// Include a project's unpacked files in the same scan as the import.
+    ///
+    /// # Errors
+    /// The directory cannot be read or a path would shadow an import file.
+    pub fn add_extracted(&mut self, dir: &Path) -> Result<()> {
+        walk_top(dir, "extracted/", false, &mut self.files)?;
+        self.files.sort_by(|a, b| a.0.path.cmp(&b.0.path));
+        if self
+            .files
+            .windows(2)
+            .any(|pair| pair[0].0.path == pair[1].0.path)
+        {
+            return malformed("duplicate shader input path");
+        }
+        Ok(())
+    }
+
     fn add(&mut self, dir: &Path, rel: &str) -> Result<()> {
         walk_top(dir, rel, true, &mut self.files)?;
         self.add_romfs(dir, rel)?;
