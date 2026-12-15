@@ -912,3 +912,63 @@ int main(void) {
         "wasm-identity-distinguishes-negative-zero",
     );
 }
+#[test]
+fn observers_resolve_host_constructors() {
+    run(
+        r#"(module
+      (import "./t.js" "resize" (func (param externref) (result externref)))
+      (import "./t.js" "intersect" (func (param externref) (result externref)))
+      (import "./t.js" "prototype" (func (result externref)))
+      (import "./t.js" "descriptor" (func (param externref externref) (result externref)))
+)"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        resize: function(arg0) {
+            const ret = new ResizeObserver(arg0);
+            return ret;
+        },
+        intersect: function(arg0) {
+            const ret = new IntersectionObserver(arg0);
+            return ret;
+        },
+        prototype: function() {
+            const ret = ResizeObserverEntry.prototype;
+            return ret;
+        },
+        descriptor: function(arg0, arg1) {
+            const ret = Object.getOwnPropertyDescriptor(arg0, arg1);
+            return ret;
+        },
+    };
+}"#,
+        r#"
+#include <assert.h>
+#include "bindgen.h"
+static rlw_val ctor(rlw_realm *r,void *data,rlw_val self,const rlw_val *a,unsigned n) {
+    assert(n==1);return rlw_retain(r,a[0]);
+}
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm=r,.loop=rlw_loop_new(r,NULL,NULL)};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    host.global=rlw_object(r);
+    rlw_set(r,host.global,"ResizeObserver",rlw_function(r,ctor,NULL));
+    rlw_set(r,host.global,"IntersectionObserver",rlw_function(r,ctor,NULL));
+    uint64_t fn=rlw_function(r,ctor,NULL),obj;
+    for(int i=0;i<2;i++)assert(!rl_wasm_call(c,mem,i,&fn,&obj) && obj==fn);
+    uint64_t a[]={0,rlw_string(r,"devicePixelContentBoxSize",25)};
+    assert(!rl_wasm_call(c,mem,2,NULL,a));
+    assert(!rl_wasm_call(c,mem,3,a,&obj) && obj==RLW_UNDEFINED);
+    rlw_set(r,a[0],"devicePixelContentBoxSize",RLW_TRUE);
+    assert(!rl_wasm_call(c,mem,3,a,&obj) && rlw_get(r,obj,"value")==RLW_TRUE);
+    rlw_loop_free(host.loop);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-observers-resolve-host-constructors",
+    );
+}

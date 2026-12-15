@@ -330,6 +330,19 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
         "rlw_property(r,c->fp,0)".into()
     } else if expr == "new Error()" {
         "rlw_error(c, RLW_UNDEFINED)".into()
+    } else if matches!(
+        expr,
+        "new ResizeObserver(arg0)" | "new IntersectionObserver(arg0)"
+    ) && ty.params == [ValType::ExternRef]
+    {
+        let key = expr.strip_prefix("new ")?.strip_suffix("(arg0)")?;
+        format!("rlw_method(c,host->global,\"{key}\",(rlw_val[]){{c->fp[0]}},1)")
+    } else if expr == "ResizeObserverEntry.prototype" {
+        "rlw_object(r)".into()
+    } else if expr == "Object.getOwnPropertyDescriptor(arg0, arg1)"
+        && ty.params == [ValType::ExternRef, ValType::ExternRef]
+    {
+        "rlw_descriptor(r,c->fp[0],c->fp[1])".into()
     } else if expr == "new MessageChannel()" {
         "rlw_message_channel(host->loop)".into()
     } else if expr == "new Intl.DateTimeFormat(arg0, arg1)"
