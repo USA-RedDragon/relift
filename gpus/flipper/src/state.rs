@@ -229,7 +229,7 @@ impl State {
             }
             Command::CallList { addr, size } => {
                 let bytes = mem(*addr, *size as usize);
-                dec.walk_list(&bytes, |dec, c| self.apply(&c, dec, mem, on_event))?;
+                dec.replay_list(*addr, bytes, |dec, c| self.apply(c, dec, mem, on_event))?;
             }
             Command::Draw { .. } | Command::Metrics => on_event(self, cmd),
             Command::Nop | Command::InvalidateVertexCache => {}

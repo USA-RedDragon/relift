@@ -187,6 +187,15 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// List decoding reads only the vertex descriptor and VATs. Array reads,
+/// BP masks, XF loads and all draw side effects still run at replay time.
+#[derive(Clone, Debug)]
+struct DecodedList {
+    layout: [u32; 26],
+    bytes: Vec<u8>,
+    commands: Vec<Command>,
+}
+
 /// The decoder: the CP registers it has seen, and the bytes of a command
 /// not complete yet.
 #[derive(Clone, Debug)]
@@ -194,6 +203,9 @@ pub struct Decoder {
     cp: [u32; 256],
     pending: Vec<u8>,
     offset: u64,
+    lists: Vec<Option<DecodedList>>,
+    #[cfg(test)]
+    list_hits: usize,
 }
 
 impl Default for Decoder {
@@ -202,6 +214,9 @@ impl Default for Decoder {
             cp: [0; 256],
             pending: Vec::new(),
             offset: 0,
+            lists: Vec::new(),
+            #[cfg(test)]
+            list_hits: 0,
         }
     }
 }
@@ -284,6 +299,71 @@ impl Decoder {
             Ok(())
         })?;
         Ok(out)
+    }
+
+    fn replay_list(
+        &mut self,
+        addr: u32,
+        bytes: Vec<u8>,
+        mut emit: impl FnMut(&mut Self, &Command) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        // Bound retention independently of the guest's list length and number
+        // of tiny commands. Decode malformed lists in order, never cache them.
+        const SLOTS: usize = 256;
+        const MAX_COMMANDS: usize = 512;
+        if bytes.is_empty() || bytes.len() > 16384 {
+            return self.walk_list(&bytes, |dec, cmd| emit(dec, &cmd));
+        }
+        let mut layout = [0; 26];
+        layout[0] = self.cp(CP_VCD_LO);
+        layout[1] = self.cp(CP_VCD_HI);
+        for (group, base) in [CP_VAT_A, CP_VAT_B, CP_VAT_C].into_iter().enumerate() {
+            let start = usize::from(base);
+            let dst = 2 + group * 8;
+            layout[dst..dst + 8].copy_from_slice(&self.cp[start..start + 8]);
+        }
+        if self.lists.is_empty() {
+            self.lists.resize_with(SLOTS, || None);
+        }
+        let slot = ((addr >> 5).wrapping_mul(0x9e37_79b1) >> 24) as usize;
+        if let Some(list) = self.lists[slot].take()
+            && list.layout == layout
+            && list.bytes == bytes
+        {
+            #[cfg(test)]
+            {
+                self.list_hits += 1;
+            }
+            for cmd in &list.commands {
+                if let Command::Cp { reg, value } = cmd {
+                    self.cp[*reg as usize] = *value;
+                }
+                emit(self, cmd)?;
+            }
+            self.lists[slot] = Some(list);
+            return Ok(());
+        }
+        let mut commands = Vec::new();
+        let mut retain = true;
+        self.walk_list(&bytes, |dec, cmd| {
+            emit(dec, &cmd)?;
+            if !matches!(cmd, Command::Nop) {
+                if commands.len() == MAX_COMMANDS {
+                    retain = false;
+                } else {
+                    commands.push(cmd);
+                }
+            }
+            Ok(())
+        })?;
+        if retain {
+            self.lists[slot] = Some(DecodedList {
+                layout,
+                bytes,
+                commands,
+            });
+        }
+        Ok(())
     }
 
     fn walk_list(
