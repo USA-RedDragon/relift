@@ -375,3 +375,37 @@ rlw_val rlw_spawn(rl_ctx *c, uint8_t *mem, rlw_val options)
         rlw_unsupported(c,mem,host->active_import);
     return obj;
 }
+rlw_val rlw_memory(rl_ctx *c, uint8_t *mem)
+{
+    rlw_realm *r = ((rlw_bindgen *)c->host)->realm;
+    rlw_val obj = rlw_instance(r,"WebAssembly.Memory");
+    rlw_val buffer = rlw_instance(r,c->shared ? "SharedArrayBuffer" : "ArrayBuffer");
+    rlw_view *v = malloc(sizeof *v);
+    if (!v)
+        abort();
+    *v = (rlw_view){mem,rl_wasm_size(c),1,'u'};
+    rlw_set(r,buffer,"byteLength",rlw_number(r,(double)v->bytes));
+    rlw_set(r,buffer,"\001bytes",rlw_host(r,RLW_VIEW,v,free));
+    rlw_set(r,obj,"buffer",buffer);
+    return obj;
+}
+
+rlw_val rlw_buffer_view(rl_ctx *c, uint8_t *mem, rlw_val buffer, unsigned width, char kind)
+{
+    rlw_bindgen *host = c->host;
+    rlw_realm *r = host->realm;
+    rlw_val backing = rlw_get(r,buffer,"\001bytes");
+    const rlw_view *src = rlw_as_view(r,backing);
+    rlw_val result = RLW_UNDEFINED;
+    if (src && src->data == mem && src->bytes <= rl_wasm_size(c) && !(src->bytes % width)) {
+        rlw_view *v = malloc(sizeof *v);
+        if (!v)
+            abort();
+        *v = (rlw_view){mem,src->bytes,width,kind};
+        result = rlw_host(r,RLW_VIEW,v,free);
+    } else {
+        rlw_unsupported(c,mem,host->active_import);
+    }
+    rlw_release(r,backing);
+    return result;
+}
