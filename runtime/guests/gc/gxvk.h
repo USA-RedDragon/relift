@@ -29,6 +29,11 @@
 
 /** @brief The renderer; opaque. */
 typedef struct rl_gxvk rl_gxvk;
+struct rl_wstamp;
+
+/** @brief Attach guest RAM and optional cached-window stamps. The caller keeps both alive and permits synchronous
+ * writes by the copy sink; use the same memory as rlfl_new. */
+void rl_gxvk_set_mem1(rl_gxvk *g, uint8_t *bytes, size_t size, struct rl_wstamp *stamps);
 
 /**
  * @brief Registers what the renderer needs of the core's Vulkan device (Vulkan 1.1 for the flipped viewport, a

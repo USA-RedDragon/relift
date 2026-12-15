@@ -7,8 +7,24 @@
 #include "runner.h"
 
 #include "gc.h"
+#include "gxcopy.h"
 
 #include <string.h>
+
+TEST(gc_gx_stores_whole_rows_only_in_mem1)
+{
+    uint8_t bytes[5] = { 1, 2, 3, 4, 5 };
+    const uint8_t row[] = { 8, 9 };
+    gx_memory mem = { .bytes = bytes, .size = 4 };
+    CHECK(!gx_store(mem, UINT64_MAX, row, sizeof row));
+    CHECK(!gx_store(mem, 3, row, sizeof row));
+    CHECK_EQ(bytes[3], 4);
+    CHECK(gx_store(mem, 2, row, sizeof row));
+    CHECK_EQ(bytes[1], 2);
+    CHECK_EQ(bytes[2], 8);
+    CHECK_EQ(bytes[3], 9);
+    CHECK_EQ(bytes[4], 5);
+}
 
 static void put(uint8_t *f, unsigned off, uint32_t v)
 {

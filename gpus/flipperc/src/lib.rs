@@ -353,7 +353,8 @@ pub unsafe extern "C" fn rlfl_free(g: *mut Rlfl) {
 /// # Safety
 ///
 /// `g` came from `rlfl_new`; `bytes` points at `n` readable bytes (or is
-/// NULL with `n` 0). The sink's functions must not call `rlfl_write` or
+/// NULL with `n` 0). Only sink callbacks may change MEM1 during this call;
+/// they must not change the input bytes or call `rlfl_write` or
 /// `rlfl_free` on `g`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rlfl_write(g: *mut Rlfl, bytes: *const u8, n: usize) -> c_int {
@@ -367,16 +368,19 @@ pub unsafe extern "C" fn rlfl_write(g: *mut Rlfl, bytes: *const u8, n: usize) ->
         // SAFETY: `bytes` holds `n` readable bytes.
         unsafe { std::slice::from_raw_parts(bytes, n) }
     };
-    let mem = if g.mem_len == 0 {
-        &[][..]
-    } else {
-        // SAFETY: rlfl_new's caller keeps `mem1_len` bytes alive at `mem1`.
-        unsafe { std::slice::from_raw_parts(g.mem, g.mem_len) }
+    let mem = || {
+        if g.mem_len == 0 {
+            &[][..]
+        } else {
+            // SAFETY: the caller keeps MEM1 alive. write_scoped drops this view before
+            // each sink call, the only time during this write that MEM1 may change.
+            unsafe { std::slice::from_raw_parts(g.mem, g.mem_len) }
+        }
     };
     let sink = g.sink;
     let gpu = &mut g.gpu;
     let r = catch_unwind(AssertUnwindSafe(|| {
-        gpu.write(bytes, mem, &mut |e| match e {
+        gpu.write_scoped(bytes, mem, &mut |e| match e {
             Event::Draw(d) => {
                 trace_draw(d);
                 if let Some(f) = sink.draw {
