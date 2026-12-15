@@ -103,6 +103,8 @@ impl Intrinsics for Rt {
             // Ends the budget in the runtime; here interrupts are checked
             // after every instruction anyway.
             relift_gc::frontend::MSR_WRITTEN => Ok(0),
+            // Single-step the poll, retaining its loaded word.
+            relift_gc::frontend::POLL_ZERO => Ok(a[1]),
             relift_cpu_ppc::fpcore::FCORE => Ok(relift_cpu_ppc::fpcore::eval(
                 a[0] as u8,
                 a[1] as u64,

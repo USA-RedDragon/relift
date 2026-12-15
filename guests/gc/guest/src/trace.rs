@@ -203,6 +203,8 @@ impl Intrinsics for Rt {
             // Ends the budget in the runtime; here interrupts are checked
             // after every instruction anyway.
             crate::frontend::MSR_WRITTEN => Ok(0),
+            // Single-step the poll, retaining its loaded word.
+            crate::frontend::POLL_ZERO => Ok(a[1]),
             relift_cpu_ppc::fpcore::FCORE => Ok(relift_cpu_ppc::fpcore::eval(
                 a[0] as u8,
                 a[1] as u64,

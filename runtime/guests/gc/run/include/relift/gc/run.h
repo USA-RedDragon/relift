@@ -61,4 +61,17 @@ RL_RUNTIME_API int rl_gc_halt(rl_ctx *c, uint8_t *mem);
  */
 RL_RUNTIME_API int64_t rl_gc_msr_written(rl_ctx *c, int64_t budget);
 
+/**
+ * @brief Charge complete repetitions of a stable lwz/cmplwi/beq poll.
+ * Only this CPU can change cached RAM between scheduler events. Budget
+ * includes the current load. Leave a full trip plus the partial trip so
+ * CR0 is set normally even when the event lands just after a load.
+ */
+static inline int64_t rl_gc_poll_budget(int64_t budget, uint64_t addr, uint64_t word)
+{
+    if (word || addr < 0x80000000u || addr > 0x817ffffcu || budget < 6)
+        return budget;
+    return 3 + budget % 3;
+}
+
 #endif

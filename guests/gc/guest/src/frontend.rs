@@ -66,6 +66,46 @@ impl Default for Gekko {
 /// a pending interrupt in (`rl_gc_msr_written`).
 pub const MSR_WRITTEN: &str = "gc.msr_written";
 
+/// Identity on the loaded word; generated code can also advance its clock.
+pub const POLL_ZERO: &str = "gc.poll_zero";
+
+/// Recognize lwz rT,d(rA); cmplwi rT,0; beq -8. With a stable base the
+/// same zero will be loaded until the next scheduler event. No linking,
+/// count register, address updates or instructions with other effects.
+fn poll_zero(bytes: &[u8], b: &mut Block) {
+    let Some(words) = bytes.first_chunk::<12>() else {
+        return;
+    };
+    let [op, regs, _, _, 0x28, cmp, 0, 0, 0x41, 0x82, 0xff, 0xf8] = *words else {
+        return;
+    };
+    let dest = (op & 3) << 3 | regs >> 5;
+    if op >> 2 != 32 || dest != cmp || dest == regs & 31 {
+        return;
+    }
+    let Some(addr) = b.insts.iter().find_map(|i| match i.op {
+        Op::IoLoad { addr, .. } => Some(addr),
+        _ => None,
+    }) else {
+        return;
+    };
+    let Some(Op::Set(reg, value)) = b.insts.last().map(|i| &i.op) else {
+        return;
+    };
+    let (reg, value) = (*reg, *value);
+    let width = b.insts[value.index()].width;
+    b.insts.pop();
+    let result = relift_ir::Value(b.insts.len() as u32);
+    b.insts.push(Inst {
+        op: Op::intrinsic(POLL_ZERO, vec![addr, value]),
+        width,
+    });
+    b.insts.push(Inst {
+        op: Op::Set(reg, result),
+        width: None,
+    });
+}
+
 /// Whether `w` is `rfi` (primary opcode 19, extended 50).
 fn is_rfi(w: u32) -> bool {
     w >> 26 == 19 && (w >> 1) & 0x3FF == 50
@@ -129,6 +169,7 @@ impl Frontend for Gekko {
     fn lift(&self, bytes: &[u8], pc: u64) -> Result<Block, LiftFailure> {
         let mut b = self.cpu.lift(bytes, pc)?;
         route(&mut b);
+        poll_zero(bytes, &mut b);
         let word = bytes
             .get(..4)
             .map(|w| u32::from_be_bytes([w[0], w[1], w[2], w[3]]));
@@ -195,6 +236,9 @@ impl Frontend for Gekko {
         // machine's devices too: psq_st to the gather pipe is how libogc
         // sends vertices.
         match (name, args) {
+            (POLL_ZERO, [addr, word]) => Some(format!(
+                "(RL_E_BP_ARMED() ? ({word}) : ({BUDGET} = rl_gc_poll_budget({BUDGET}, {addr}, {word}), ({word})))"
+            )),
             (relift_cpu_ppc::lift::LOAD_IF, [g, a, n]) => Some(format!(
                 "rl_gc_load_if(c, mem, (unsigned)({g}), (uint64_t)({a}), (unsigned)({n}))"
             )),
@@ -206,7 +250,7 @@ impl Frontend for Gekko {
     }
 
     fn clocked_intrinsic(&self, name: &str) -> bool {
-        name == MSR_WRITTEN
+        matches!(name, MSR_WRITTEN | POLL_ZERO)
     }
 
     fn intrinsic_list(&self) -> &'static [IntrinsicSig] {
@@ -226,6 +270,11 @@ impl Frontend for Gekko {
                 name: MSR_WRITTEN,
                 args: 0,
                 result: false,
+            });
+            v.push(IntrinsicSig {
+                name: POLL_ZERO,
+                args: 2,
+                result: true,
             });
             v
         })
@@ -329,6 +378,34 @@ mod tests {
                 .any(|i| matches!(i.op, Op::IoLoad { .. })),
             "an exclusive load stays a memory access"
         );
+    }
+
+    #[test]
+    fn only_a_stable_word_poll_can_skip_whole_iterations() {
+        let skips = |words: &[u32]| {
+            let bytes: Vec<_> = words.iter().flat_map(|w| w.to_be_bytes()).collect();
+            let b = Gekko::default().lift(&bytes, 0x8000_3100).expect("lifts");
+            b.verify().expect("verifies");
+            b.insts
+                .iter()
+                .any(|i| matches!(&i.op, Op::Intrinsic(call) if call.name == "gc.poll_zero"))
+        };
+        // lwz r3,16(r4); cmplwi r3,0; beq -8
+        let poll = [0x8064_0010, 0x2803_0000, 0x4182_fff8];
+        assert!(skips(&poll));
+        assert!(!skips(&poll[..2]));
+        for (index, replacement) in [
+            (0, 0x8063_0010), // the load changes its own address
+            (0, 0x8464_0010), // lwzu updates the base
+            (1, 0x2804_0000), // compares another register
+            (1, 0x2803_0001), // compares against one
+            (2, 0x4182_fff9), // updates LR
+            (2, 0x4182_fffc), // repeats only the compare
+        ] {
+            let mut other = poll;
+            other[index] = replacement;
+            assert!(!skips(&other));
+        }
     }
 
     #[test]
