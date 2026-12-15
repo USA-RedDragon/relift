@@ -105,6 +105,10 @@ RL_RUNTIME_API bool rl_camfind_accepts(double best, double still);
 RL_RUNTIME_API bool rl_camfind_fits_image(const float m[16], uint32_t flags, uint32_t w, uint32_t h);
 
 RL_RUNTIME_API const char *rl_camfind_kind_why(const float m[16], const float ref[16], uint32_t flags);
+/** @brief Physical clip distances and vertical field of view (radians) from a row-major rigid view-projection.
+ * Reject infinite or inconsistent depth ranges without changing the outputs. */
+RL_RUNTIME_API bool rl_camfind_projection(const float m[16], bool minus_one, bool inverted, float *near_plane,
+                                          float *far_plane, float *fov);
 #define RL_CAMFIND_KIND_TOL 1e-3
 
 #ifdef __cplusplus

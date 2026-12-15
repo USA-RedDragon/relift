@@ -76,6 +76,26 @@ static void slope(const float p[16], float cx, float cy, double k, float *depth,
 /** @brief slope() at the gentle tilt most checks use. */
 static void wall(const float p[16], float cx, float cy, float *depth, float vp[16]) { slope(p, cx, cy, 0.3, depth, vp); }
 
+TEST(camfind_projection_removes_the_view_and_handles_reversed_depth)
+{
+    float p[16], v[16], m[16], n = 0, f = 0, angle = 0;
+    perspective(0.8f, 16.0f / 9, 0.5f, 100, p);
+    translate(6, -5, -8, v);
+    mul(p, v, m);
+    CHECK(rl_camfind_projection(m, true, false, &n, &f, &angle));
+    CHECK(fabsf(n - 0.5f) < 1e-5f && fabsf(f - 100) < 0.002f && fabsf(angle - 0.8f) < 1e-6f);
+    p[10] = 0.32f / (6000 - 0.32f);
+    p[11] = 6000 * p[10];
+    p[6] = 0.1f; /* off-centre image */
+    mul(p, v, m);
+    CHECK(rl_camfind_projection(m, false, true, &n, &f, &angle));
+    CHECK(fabsf(n - 0.32f) < 1e-5f && fabsf(f - 6000) < 0.01f && fabsf(angle - 0.8f) < 1e-6f);
+    CHECK(!rl_camfind_projection(m, false, false, &n, &f, &angle));
+    p[10] = 0;
+    CHECK(!rl_camfind_projection(p, false, true, &n, &f, &angle));
+    CHECK(!rl_camfind_projection(v, false, true, &n, &f, &angle));
+}
+
 TEST(camfind_tells_a_perspective_from_affine_and_bad_blocks)
 {
     float p[16], vp[16], m[16];

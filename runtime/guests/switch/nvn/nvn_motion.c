@@ -70,6 +70,7 @@ typedef struct record {
 static struct {
     /* the frame being drawn */
     vimg *color, *depth;
+    float frame_ms;
     uint64_t area;
     uint32_t w, h, draws;
     /** @brief The largest viewport the scene's draws used, in the depth image (x0, y0, x1, y1), and its area. */
@@ -1513,6 +1514,11 @@ static void field(replay *r, const record *now, const record *before)
         in.out.width = M.crop[2];
         in.out.height = M.crop[3];
     }
+    if (U.choice == RL_UPSCALE_FSR4 || rl_sceneup_choice() == RL_UPSCALE_FSR4) {
+        rl_camfind_projection(c, in.depth_minus_one, in.depth_inverted, &in.camera_near, &in.camera_far,
+                              &in.camera_fov);
+        in.frame_ms = M.frame_ms;
+    }
     if (!rl_upscale_reprojection(c, p, in.reproject)) {
         if (!M.found)
             return;
@@ -1556,8 +1562,10 @@ static void field(replay *r, const record *now, const record *before)
     nvn_vk_barrier(g.cb);
 }
 
-void nvn_motion_present(replay *r, const vimg *target, const uint32_t rect[4])
+void nvn_motion_present(replay *r, const vimg *target, const uint32_t rect[4], uint32_t interval)
 {
+    /* The next scene runs before its own present. Use the last guest-requested cadence, not host replay time. */
+    M.frame_ms = interval ? (float)((double)interval * nvn_vsync_period() / 1e6) : 0;
     /* The scene was upscaled and its UI drawn at the native size: show that when the frame's picture is the copy of
      * the scene's target made after the UI (else the frame shows what the game made, without the UI drawn natively). */
     U.shown = U.active && target == M.final_copy && target != U.scene && !memcmp(rect, M.crop, sizeof M.crop);

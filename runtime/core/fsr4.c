@@ -2,6 +2,7 @@
  * @brief AMD FSR SDK 2.4 Vulkan ML upscaler, through the user's signed loader and provider.
  */
 #include "fsr4.h"
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -157,14 +158,18 @@ rl_vendor_result rl_fsr4_record(rl_vendor *v, const f4_api *a, uint64_t cmd, con
             return RL_VENDOR_RETRY;
         rl_vendor_drop(v);
     }
-    /* Camera and time are not part of the game's DLSS interface. Use the FSR 2 stage's defaults. */
+    /* A guest DLSS request may omit the projection or timing; keep defaults for those fields only. */
+    bool planes = in->camera_near > 0 && in->camera_far > in->camera_near && isfinite(in->camera_far);
+    float n = planes ? in->camera_near : 0.1f, far_clip = planes ? in->camera_far : 10000;
+    float fov = in->camera_fov > 0 && in->camera_fov < 3.14159265f ? in->camera_fov : 1.04719755f;
+    float ms = in->frame_ms > 0 && isfinite(in->frame_ms) ? in->frame_ms : 1000.0f / 60;
     f4_frame f = { .header.type = dispatch_upscale, .cmd = cmd, .jitter = { in->jitter[0], in->jitter[1] },
                    .scale = { in->motion_scale[0] ? in->motion_scale[0] : 1, in->motion_scale[1] ? in->motion_scale[1] : 1 },
                    .render = { in->in.width, in->in.height }, .upscale = { w, h }, .sharpen = in->sharpness > 0,
-                   .sharpness = in->sharpness, .delta_ms = 1000.0f / 60, .reset = !v->context || in->reset,
+                   .sharpness = in->sharpness, .delta_ms = ms, .reset = !v->context || in->reset,
                    .pre_exposure = in->pre_exposure > 0 ? in->pre_exposure : 1,
-                   .near_plane = in->depth_inverted ? 10000 : 0.1f, .far_plane = in->depth_inverted ? 0.1f : 10000,
-                   .fov = 1.04719755f, .meters = 1, .flags = in->color_transfer ? 2 : 0 };
+                   .near_plane = in->depth_inverted ? far_clip : n, .far_plane = in->depth_inverted ? n : far_clip,
+                   .fov = fov, .meters = 1, .flags = in->color_transfer ? 2 : 0 };
     if (!image(&f.color, &in->color, false, why, size) || !image(&f.depth, &in->depth, false, why, size) ||
         !image(&f.motion, &in->motion, false, why, size) || !image(&f.exposure, &in->exposure, false, why, size) ||
         !image(&f.reactive, &in->reactive, false, why, size) || !image(&f.output, &in->out, true, why, size))

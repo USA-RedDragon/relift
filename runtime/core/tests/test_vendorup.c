@@ -302,8 +302,15 @@ TEST(vendor_fsr4_pins_a_real_ml_provider_and_maps_vk_resources)
     CHECK_EQ(dispatched.exposure.image, 25);
     CHECK(dispatched.jitter[1] == -0.125f && dispatched.scale[1] == -720 && dispatched.pre_exposure == 4);
     CHECK(dispatched.reset && dispatched.render[1] == 720 && dispatched.upscale[0] == 1920);
+    CHECK(dispatched.near_plane == 10000 && dispatched.far_plane == 0.1f);
+    in.camera_near = 0.32f;
+    in.camera_far = 6000;
+    in.camera_fov = 0.80285143f;
+    in.frame_ms = 1000.0f / 30;
     CHECK_EQ(rl_fsr4_record(&v, &amd, 4, &in, why, sizeof why), RL_VENDOR_OK);
     CHECK(!dispatched.reset && starts == 1 && barriers == 4);
+    CHECK(dispatched.near_plane == in.camera_far && dispatched.far_plane == in.camera_near);
+    CHECK(dispatched.fov == in.camera_fov && dispatched.delta_ms == in.frame_ms);
     rl_vendor_drop(&v);
     CHECK_EQ(ends, 1);
 }

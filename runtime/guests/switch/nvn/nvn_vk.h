@@ -1354,7 +1354,7 @@ bool nvn_objmotion_field_due(uint64_t *gen);
  */
 uint32_t nvn_objmotion_field_pairs(uint64_t gen, uint32_t *slot, uint32_t *slot_before, uint32_t **before);
 /** @brief The frame's end for nvn_motion.c: keeps its banks and depth samples, checks, makes its motion field. */
-void nvn_motion_present(replay *r, const vimg *target, const uint32_t rect[4]);
+void nvn_motion_present(replay *r, const vimg *target, const uint32_t rect[4], uint32_t interval);
 /** @brief RELIFT_NVN_MOTION_LOG's level from its value (NULL: unset): 0 logs nothing, 1 logs every check, 2
  * ("objects") also counts each draw's own inputs (about 2 ms a frame). */
 int nvn_motion_log_level(const char *env);

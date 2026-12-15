@@ -156,6 +156,10 @@ typedef struct rl_upscale_inputs {
      * upscaling; SRGB is decoded before upscaling and encoded again for the native UI attachment.
      */
     uint32_t color_transfer;
+    /** @brief Positive physical clip distances in scene units and vertical field of view in radians; zero if unknown. */
+    float camera_near, camera_far, camera_fov;
+    /** @brief Source frame duration in milliseconds, zero if unknown. */
+    float frame_ms;
 } rl_upscale_inputs;
 
 
