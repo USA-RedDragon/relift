@@ -100,6 +100,8 @@ pub struct HostProfile {
     pub geometry_shader: bool,
     /// `bufferDeviceAddress`.
     pub bda: bool,
+    /// Unresolved vertex, task, mesh and fragment reads may bypass the pool descriptor workaround.
+    pub direct_graphics_reads: bool,
     /// `shaderInt64`: 64-bit integer types in shaders. Without it guest
     /// addresses are pairs of 32-bit words.
     pub int64: bool,
@@ -268,6 +270,7 @@ impl HostProfile {
             transform_feedback: true,
             geometry_shader: true,
             bda: true,
+            direct_graphics_reads: false,
             int64: true,
             int64_atomics_buffer: true,
             int64_atomics_shared: true,
@@ -312,6 +315,7 @@ impl HostProfile {
     pub fn radv() -> HostProfile {
         HostProfile {
             name: "radv".into(),
+            direct_graphics_reads: true,
             transform_feedback: false,
             geometry_shader: true,
             warp_graphics: Warp::Varies,
@@ -644,6 +648,7 @@ impl HostProfile {
             maximal_reconvergence: false,
             demote: false,
             bda: false,
+            direct_graphics_reads: false,
             int64: false,
             int64_atomics_buffer: false,
             int64_atomics_shared: false,
@@ -742,6 +747,7 @@ impl HostProfile {
             transform_feedback: caps.extension_on("VK_EXT_transform_feedback", "transformFeedback"),
             geometry_shader: caps.values.get("geometryShader").is_none_or(|&v| v != 0),
             bda: caps.on("bufferDeviceAddress"),
+            direct_graphics_reads: caps.get("driverID") == DRIVER_MESA_RADV,
             int64,
             int64_atomics_buffer: int64 && caps.on("shaderBufferInt64Atomics"),
             int64_atomics_shared: int64 && caps.on("shaderSharedInt64Atomics"),
@@ -825,6 +831,8 @@ pub const FIX_ZERO_SIGN: u8 = 1;
 /// number reads as that number; the translator turns it back into zero.
 pub const FIX_ROUND_AFTER: u8 = 2;
 
+/// `VK_DRIVER_ID_MESA_RADV`.
+const DRIVER_MESA_RADV: u64 = 3;
 /// `VK_DRIVER_ID_NVIDIA_PROPRIETARY`.
 pub const DRIVER_NVIDIA_PROPRIETARY: u64 = 4;
 /// `VK_DRIVER_ID_MESA_LLVMPIPE`.

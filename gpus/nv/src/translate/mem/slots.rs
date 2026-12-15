@@ -519,8 +519,17 @@ impl Ctx {
         if self.route.is_some() || !self.host.bda || !self.access_bytes(ty).is_power_of_two() {
             return direct(self, op_fn);
         }
-        // compute programs keep the buffer device address (see `mem::pools`)
-        if self.stage == Stage::Compute {
+        // RADV can use the pool's device address directly, like compute.
+        // Avoid a per-lane page search and divergent descriptor waterfall
+        // for each indirect read. Keep the driver workaround elsewhere
+        // and the existing pool write tracking on all graphics stages.
+        if self.stage == Stage::Compute
+            || (matches!(
+                self.stage,
+                Stage::Fragment | Stage::Vertex | Stage::Task | Stage::Mesh
+            ) && !write
+                && self.host.direct_graphics_reads)
+        {
             return direct(self, op_fn);
         }
         let mut vars: Vec<u32> = Vec::new();

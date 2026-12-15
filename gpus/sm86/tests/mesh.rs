@@ -96,6 +96,26 @@ fn options(host: HostProfile, pipe: &MeshPipeline, compute: bool) -> Options {
 }
 
 #[test]
+fn radv_mesh_reads_skip_the_graphics_pool_walk() {
+    let case = cases().into_iter().find(|c| c.name == "ext-cull").unwrap();
+    let load = relift_gpu_sm86::program::parse(&hex("817903020400000000891e0000a20e00"));
+    for (kind, mut p) in case.programs {
+        if kind == "frag" {
+            continue;
+        }
+        p.code.insert(0, load.code[0].clone());
+        for compute in [false, true] {
+            let s = translate_with(&p, &options(HostProfile::radv(), &case.pipe, compute)).unwrap();
+            assert!(
+                s.interface.global_memory && s.interface.unranged_loads,
+                "{kind}"
+            );
+            assert!(!s.interface.pools, "{kind}");
+        }
+    }
+}
+
+#[test]
 fn the_cases_have_their_stages() {
     let cases = cases();
     assert_eq!(cases.len(), 7);

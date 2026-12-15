@@ -1389,6 +1389,37 @@ fn pool_piece_chains(s: &relift_gpu_nv::translate::Shader) -> usize {
         .count()
 }
 
+/// RADV needs no NVIDIA pool-descriptor workaround for indirect vertex and fragment
+/// reads. Stores still need the pool route and its write tracking.
+#[test]
+fn radv_indirect_graphics_reads_use_the_device_address() {
+    for stage in [SPH_FRAGMENT, SPH_VERTEX] {
+        let shader = |host, op: [u8; 16]| {
+            let mut b = vec![0; 128];
+            b[..4].copy_from_slice(&stage.to_le_bytes());
+            b.extend(op);
+            finish(&mut b);
+            let o = Options {
+                host,
+                ..Options::default()
+            };
+            translate_with(&relift_gpu_sm86::program::parse(&b), &o).unwrap()
+        };
+        let load = ldg(SIZE_32, 2, 4, 0);
+        let caps = relift_gpu_nv::translate::DeviceCaps::from_json(include_str!("caps/radv.json"))
+            .unwrap();
+        let s = shader(HostProfile::from_device("device", &caps), load);
+        assert!(s.interface.global_memory && !s.interface.pools);
+        assert!(has_psb(&s) && s.interface.unranged_loads);
+        assert_eq!(pool_piece_chains(&s), 0);
+        assert!(searches_pools(&shader(HostProfile::nvidia(), load)));
+        assert!(searches_pools(&shader(
+            HostProfile::radv(),
+            stg(SIZE_32, 4, 0, 2)
+        )));
+    }
+}
+
 /// The fast page walk and its sparse overflow search share a single descriptor access.
 #[test]
 fn graphics_accesses_have_a_sparse_page_fallback() {
