@@ -174,19 +174,33 @@ pub(super) fn downloads(
     ui.horizontal(|ui| {
         ui.label(RichText::new("Downloads").font(bold(17.)));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.add_sized([88., 44.], outlined("+ Add")).clicked() {
+            if ui
+                .add_sized([if phone { 55. } else { 71. }, 44.], outlined("+ Add"))
+                .clicked()
+            {
                 *goto = Some(Tab::Get);
             }
         });
     });
     if views.is_empty() {
+        ui.add_space(if phone { 12. } else { 10. });
         ui.label(RichText::new("No downloads queued.").color(MUT));
+        ui.add_space(14.);
         if ui
-            .add_sized([232., 44.], primary("Get relift and runtimes"))
+            .add_sized(
+                [if phone { 152. } else { 182. }, 44.],
+                egui::Button::new(
+                    RichText::new("Get relift and runtimes")
+                        .font(bold(if phone { 12. } else { 14. }))
+                        .color(PAPER),
+                )
+                .fill(ACCENT),
+            )
             .clicked()
         {
             *goto = Some(Tab::Get);
         }
+        ui.add_space(10.);
     } else {
         let t = mgr.totals();
         ui.spacing_mut().item_spacing.y = 4.;
@@ -223,7 +237,7 @@ pub(super) fn downloads(
         let pick = |ui: &mut egui::Ui, limit: &mut usize| {
             ui.spacing_mut().interact_size.y = 44.;
             egui::ComboBox::from_id_salt("simultaneous-downloads")
-                .width(60.)
+                .width(75.)
                 .selected_text(limit.to_string())
                 .show_ui(ui, |ui| {
                     for n in 1..=crate::downloads::MAX_SIMULTANEOUS {
