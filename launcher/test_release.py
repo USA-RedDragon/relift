@@ -16,6 +16,24 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaises(ValueError, msg=invalid):
                 release.validate(invalid)
 
+    def test_android_uses_platform_https_and_explicit_installer(self):
+        root = Path(__file__).resolve().parent
+        activity = (root / 'android/Launcher.java').read_text()
+        self.assertIn('HttpsURLConnection', activity)
+        self.assertIn('FLAG_GRANT_READ_URI_PERMISSION', activity)
+        self.assertIn('Intent.ACTION_INSTALL_PACKAGE', activity)
+        self.assertIn('MATCH_SYSTEM_ONLY', activity)
+        self.assertIn('HTTP_PARTIAL', activity)
+        self.assertIn('getPackageArchiveInfo', activity)
+        self.assertIn('getLongVersionCode()', activity)
+        self.assertIn('getApkContentsSigners()', activity)
+        self.assertIn('getPackageName().equals', activity)
+        self.assertIn('android::open', (root / 'src/downloads.rs').read_text())
+        self.assertIn('android::open', (root / 'src/releases.rs').read_text())
+        self.assertIn('android::install()', (root / 'src/upgrade/replace.rs').read_text())
+        self.assertIn('KEYCODE_BUTTON_A', activity)
+        self.assertIn('AXIS_HAT_X', activity)
+
     def test_dispatch_never_creates_a_release(self):
         workflow = (Path(__file__).resolve().parents[1] / '.github/workflows/launcher.yaml').read_text()
         self.assertIn('tags: ["launcher-v*"]', workflow)
@@ -27,6 +45,26 @@ class ReleaseTests(unittest.TestCase):
         self.assertNotIn('git tag ', workflow)
         for name in release.ARTIFACTS:
             self.assertIn(name, workflow)
+
+    def test_android_update_codes_increase(self):
+        self.assertTrue(hasattr(release, 'version_code'))
+        codes = [release.version_code(v) for v in ('0.0.0', '0.0.1', '0.0.999', '0.1.0', '1.0.0')]
+        self.assertGreater(codes[0], 0)
+        self.assertEqual(codes, sorted(set(codes)))
+        for version in ('0.0.1000', '0.1000.0', '2100.0.0'):
+            with self.assertRaises(ValueError):
+                release.version_code(version)
+
+    def test_desktop_pairs_android_and_ios_link_job(self):
+        workflow = (Path(__file__).resolve().parents[1] / '.github/workflows/launcher.yaml').read_text()
+        for host, suffix in [('linux', 'AppImage'), ('windows', 'exe'), ('macos', 'app.zip')]:
+            for arch in ('x64', 'arm64'):
+                self.assertIn(f'relift-launcher-{host}-{arch}.{suffix}', release.ARTIFACTS)
+        self.assertIn('relift-launcher-android-arm64.apk', release.ARTIFACTS)
+        self.assertIn('aarch64-apple-ios', workflow)
+        self.assertIn('rust-cross@sha256:', workflow)
+        self.assertIn('aarch64-linux-android', workflow)
+        self.assertEqual(workflow.count('runs-on:'), workflow.count('timeout-minutes: 15'))
 
     def test_checksum_only_exact_launchers(self):
         with TemporaryDirectory() as tmp:
