@@ -100,6 +100,12 @@ typedef struct rl_upscale_inputs {
     bool hdr;
     /** @brief Depth at render size, or none; inverted: 1 is near. */
     rl_upscale_image depth;
+    /**
+     * @brief For camera_motion: the part of depth that covers in, when the game resolved a scene drawn at another
+     * size into color (its dynamic resolution); width 0 means in itself. The camera motion pass then also gives a
+     * depth at in's size.
+     */
+    rl_upscale_rect depth_rect;
     bool depth_inverted;
     /** @brief Motion vectors, or none; at display size instead of render size; with the jitter in them; their scale
      * to pixels (x, y). */

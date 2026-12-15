@@ -13,11 +13,15 @@ layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(binding = 0) uniform texture2D depth_img;
 layout(binding = 1, rg16f) uniform writeonly image2D motion_out;
+/** @brief The depth under each render pixel's center, when the depth's rectangle is another size (RESAMPLE). */
+layout(binding = 3, r32f) uniform writeonly image2D depth_out;
 
 /**
  * @brief reproject (row major: clip = M * position), the render rectangle's origin in the depth image and its size,
  * this frame's jitter in render pixels (x right, y down), and flags: bit 0 the frame before is known (else zero
- * motion), bit 1 clip y points up the picture, bit 2 clip depth runs from -1 to 1 (else 0 to 1).
+ * motion), bit 1 clip y points up the picture, bit 2 clip depth runs from -1 to 1 (else 0 to 1), bit 3 the depth's
+ * rectangle (dsize at origin) differs from the render rectangle (size): each pixel reads the depth under its center
+ * and writes it to depth_out.
  */
 layout(binding = 2, std140) uniform Params {
     mat4 reproject;
@@ -25,11 +29,14 @@ layout(binding = 2, std140) uniform Params {
     ivec2 size;
     vec2 jitter;
     int flags;
+    int pad;
+    ivec2 dsize;
 } pc;
 
 const int PREVIOUS = 1;
 const int Y_UP = 2;
 const int DEPTH_MINUS_ONE = 4;
+const int RESAMPLE = 8;
 
 void main()
 {
@@ -37,7 +44,11 @@ void main()
     if (any(greaterThanEqual(g, pc.size)))
         return;
     vec2 mv = vec2(0.0);
-    float d = texelFetch(depth_img, pc.origin + g, 0).r;
+    bool resample = (pc.flags & RESAMPLE) != 0;
+    ivec2 src = resample ? ivec2((vec2(g) + 0.5) * vec2(pc.dsize) / vec2(pc.size)) : g;
+    float d = texelFetch(depth_img, pc.origin + src, 0).r;
+    if (resample)
+        imageStore(depth_out, g, vec4(d, 0.0, 0.0, 0.0));
     if ((pc.flags & PREVIOUS) != 0 && d >= 0.0 && d <= 1.0) {
         vec2 size = vec2(pc.size);
         vec2 at = vec2(g) + 0.5 - pc.jitter;
