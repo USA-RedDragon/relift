@@ -123,6 +123,7 @@ impl Backend {
                 path.parent()
                     .ok_or_else(|| io::Error::other("no build directory"))?,
             )
+            .args(crate::options::launch_args(&path))
             .stdin(std::process::Stdio::null())
             .spawn()?;
         self.running.insert(id.to_owned(), child);

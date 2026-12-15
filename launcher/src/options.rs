@@ -89,7 +89,7 @@ struct Raw {
     #[serde(default)]
     audience: String,
     #[serde(default)]
-    unit: String,
+    number_format: String,
 }
 
 /// Parse the CLI's inventory. A setting with an owner belongs to that mod; the mod's own switch (its key) is
@@ -123,7 +123,7 @@ pub(crate) fn parse(json: &[u8]) -> io::Result<Vec<Bundled>> {
                             max: s.max?,
                             step: s.step.filter(|v| *v > 0.).unwrap_or(1.),
                             whole: s.kind == "int",
-                            unit: s.unit.clone(),
+                            unit: s.number_format.clone(),
                         },
                         _ => return None,
                     };
@@ -243,6 +243,27 @@ impl Values {
     }
 }
 
+/// Show a number as its setting's `number_format` says: digits then a unit (`0.0x` gives `1.5x`).
+pub(crate) fn show(format: &str, v: f64) -> String {
+    let decimals = format.split_once('.').map_or(0, |(_, r)| {
+        r.chars().take_while(char::is_ascii_digit).count()
+    });
+    let unit: String = format
+        .chars()
+        .skip_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
+    format!("{v:.decimals$}{unit}")
+}
+
+/// The arguments the player's option values add to launching the build at `exe`; none for a build outside a
+/// project folder or one with nothing changed.
+pub(crate) fn launch_args(exe: &Path) -> Vec<std::ffi::OsString> {
+    crate::rebuild::project(exe)
+        .and_then(|p| Values::open(p).ok())
+        .map(|v| v.launch_args())
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -272,6 +293,32 @@ mod tests {
                 ("2".into(), "2 · 2048 px".into())
             ])
         );
+    }
+
+    #[test]
+    fn a_launch_of_a_project_build_carries_the_changed_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("build/host/game");
+        assert!(launch_args(&exe).is_empty());
+        let m = parse(DOC.as_bytes()).unwrap();
+        Values::open(dir.path())
+            .unwrap()
+            .set(&m[0].options[0], Value::from("1"))
+            .unwrap();
+        let args = launch_args(&exe);
+        assert_eq!(args[0], "--relift-settings");
+        assert_eq!(
+            Path::new(&args[1]),
+            dir.path().join(".relift-mods/options.json")
+        );
+    }
+
+    #[test]
+    fn numbers_read_as_their_format_says() {
+        assert_eq!(show("0.0x", 1.5), "1.5x");
+        assert_eq!(show("0.00", 2.0), "2.00");
+        assert_eq!(show("", 3.0), "3");
+        assert_eq!(show("0 px", 1024.0), "1024 px");
     }
 
     #[test]
