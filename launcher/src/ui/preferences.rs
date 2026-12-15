@@ -144,6 +144,15 @@ impl Launcher {
         let phone = body.width() <= 730.;
         let body = body.shrink2(vec2(if phone { 7. } else { 15. }, 0.));
         ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
+            // The handle must never cover the last word of a release note.
+            let scroll = &mut ui.spacing_mut().scroll;
+            scroll.floating = true;
+            scroll.floating_width = 5.;
+            scroll.bar_width = 9.;
+            scroll.floating_allocated_width = 11.;
+            scroll.dormant_handle_opacity = 0.4;
+            scroll.active_handle_opacity = 0.5;
+            scroll.interact_handle_opacity = 0.65;
             egui::ScrollArea::vertical()
                 .id_salt("preferences")
                 .auto_shrink([false, false])
