@@ -1602,7 +1602,20 @@ static void bring_up(void)
         g.transform_feedback = g.bind_xfb && g.begin_xfb && g.end_xfb;
         void *bc = gdpa(g.dev, "vkCmdDrawIndirectByteCountEXT");
         memcpy(&g.draw_indirect_byte_count, &bc, sizeof bc);
-        g.xfb_byte_count = g.transform_feedback && bc;    }
+        /* VkPhysicalDeviceTransformFeedbackPropertiesEXT, in Vulkan ABI order. */
+        struct {
+            VkStructureType sType;
+            void *pNext;
+            uint32_t streams, buffers;
+            VkDeviceSize buffer_size;
+            uint32_t stream_data, buffer_data, stride;
+            VkBool32 queries, lines_triangles, stream_select, draw;
+        } xp = { .sType = (VkStructureType)1000028001 };
+        VkPhysicalDeviceProperties2 xpp = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &xp };
+        VK(vkGetPhysicalDeviceProperties2)(g.phys, &xpp);
+        g.xfb_queries = xp.queries;
+        g.xfb_draw_stride_limit = g.transform_feedback && bc && xp.draw ? xp.stride : 0;
+    }
     if (g.shading_rate_image) {
         void *bind = gdpa(g.dev, "vkCmdBindShadingRateImageNV"), *pal = gdpa(g.dev, "vkCmdSetViewportShadingRatePaletteNV");
         memcpy(&g.bind_shading_rate_image, &bind, sizeof bind);
