@@ -105,6 +105,53 @@ fn nup_meta(path: &Path, h: &[u8]) -> Option<Vec<u8>> {
     Some(meta)
 }
 
+/// Use the revision in the application id for presentation; import still
+/// uses the shared Switch pipeline. Skip malformed or oversized artwork.
+pub(crate) fn package_art(path: &Path) -> Option<egui::ColorImage> {
+    let header = prefix(path).ok()?;
+    let meta = nup_meta(path, &header)?;
+    let mut tlv = meta.as_slice();
+    while tlv.len() >= 8 {
+        let kind = u16::from_le_bytes(tlv[..2].try_into().ok()?);
+        let size = u32::from_le_bytes(tlv[4..8].try_into().ok()?) as usize;
+        let (data, next) = tlv[8..].split_at_checked(size)?;
+        tlv = next;
+        if kind != 3 {
+            continue;
+        }
+        if data.starts_with(b"RIFF") {
+            let mut d = image_webp::WebPDecoder::new(std::io::Cursor::new(data)).ok()?;
+            let (w, h) = d.dimensions();
+            if !(1..=1024).contains(&w) || !(1..=1024).contains(&h) {
+                return None;
+            }
+            let mut pixels = vec![0; d.output_buffer_size()?];
+            d.read_image(&mut pixels).ok()?;
+            let size = [w as usize, h as usize];
+            return Some(if d.has_alpha() {
+                egui::ColorImage::from_rgba_unmultiplied(size, &pixels)
+            } else {
+                egui::ColorImage::from_rgb(size, &pixels)
+            });
+        }
+        let mut d = jpeg_decoder::Decoder::new(data);
+        d.set_max_decoding_buffer_size(4 << 20);
+        d.read_info().ok()?;
+        let info = d.info()?;
+        if info.width > 1024
+            || info.height > 1024
+            || info.pixel_format != jpeg_decoder::PixelFormat::RGB24
+        {
+            return None;
+        }
+        return Some(egui::ColorImage::from_rgb(
+            [info.width.into(), info.height.into()],
+            &d.decode().ok()?,
+        ));
+    }
+    None
+}
+
 /// Reads a fixed-size prefix only. No subprocesses, imports or file writes.
 pub fn inspect_source(path: &Path) -> io::Result<SourceInspection> {
     if path.metadata()?.is_dir() {
@@ -152,6 +199,15 @@ pub fn inspect_source(path: &Path) -> io::Result<SourceInspection> {
     let mut info = identify(&header);
     if info.detected == Some("switch") {
         info.name = nup_title(&header, nup_meta(path, &header).as_deref());
+        if header.starts_with(b"NUP\x01") {
+            let record = usize::from(u16::from_le_bytes([header[4], header[5]])) + 0x30;
+            info.evidence = if header.get(record + 7) == Some(&4) {
+                "Decrypted package · Nintendo Switch 2"
+            } else {
+                "Decrypted package · Nintendo Switch"
+            }
+            .into();
+        }
     }
     Ok(info)
 }

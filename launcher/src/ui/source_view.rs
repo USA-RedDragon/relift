@@ -36,6 +36,7 @@ pub(super) struct SourceView {
     reasons: Vec<String>,
     selection: Option<(PathBuf, SourceInspection)>,
     manual: Option<&'static str>,
+    artwork: std::cell::OnceCell<Option<egui::TextureHandle>>,
     picker: Option<Kind>,
     input: String,
     interface: String,
@@ -370,6 +371,7 @@ impl SourceView {
     }
     fn select(&mut self, path: PathBuf) {
         self.checked = false;
+        self.artwork.take();
         self.selection = None;
         self.manual = None;
         self.error = None;
@@ -631,15 +633,15 @@ impl SourceView {
                                 .color(tone_mut()),
                         );
                         ui.add_space(16.);
+                        if let Some(error) = &self.error {
+                            ui.label(RichText::new(error).color(tone_error()));
+                        }
                         if self.selection.is_some() {
                             self.details(ui, phone);
                         } else if let Some(kind) = self.picker {
                             self.path_entry(ui, kind);
                         } else {
                             self.drop_zone(ui, phone);
-                        }
-                        if let Some(error) = &self.error {
-                            ui.label(RichText::new(error).color(tone_error()));
                         }
                         ui.add_space(18.);
                     });
@@ -951,22 +953,72 @@ impl SourceView {
             .inner_margin(16)
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
-                ui.horizontal_top(|ui| {
+                ui.horizontal(|ui| {
+                    if info.detected == Some("switch") && !info.is_project {
+                        if let Some(cover) = self.artwork.get_or_init(|| {
+                            crate::inspect::package_art(path).map(|art| {
+                                ui.ctx().load_texture(
+                                    "source-cover",
+                                    art,
+                                    egui::TextureOptions::LINEAR,
+                                )
+                            })
+                        }) {
+                            ui.add(
+                                egui::Image::new(cover)
+                                    .fit_to_exact_size(vec2(58., 76.))
+                                    .corner_radius(6),
+                            );
+                        }
+                    }
                     ui.vertical(|ui| {
-                        ui.set_width((ui.available_width() - 96.).max(40.));
-                        ui.label(
-                            RichText::new(
-                                path.file_name()
-                                    .unwrap_or(path.as_os_str())
-                                    .to_string_lossy(),
-                            )
-                            .font(bold(15.)),
+                        ui.set_width(
+                            (ui.available_width() - if phone { 75. } else { 96. }).max(40.),
                         );
+                        let file = path
+                            .file_name()
+                            .unwrap_or(path.as_os_str())
+                            .to_string_lossy();
+                        if let Some(title) = info.title() {
+                            ui.label(RichText::new(title).font(bold(15.)));
+                            ui.label(RichText::new(file).small().color(tone_mut()));
+                        } else {
+                            ui.label(RichText::new(file).font(bold(15.)));
+                        }
                         ui.label(RichText::new(&info.evidence).small().color(tone_mut()));
                     });
                     change = ui.link("Change…").nav().clicked();
                 });
             });
+        if !info.is_project {
+            ui.add_space(12.);
+            let library = info.detected == Some("library");
+            source_row(
+                ui,
+                phone,
+                "Build as",
+                if library {
+                    "Detected: Library"
+                } else {
+                    "Detected: Program"
+                },
+                |ui| {
+                    let label = if library {
+                        "Library"
+                    } else {
+                        "Game or program"
+                    };
+                    egui::ComboBox::from_id_salt("source-kind")
+                        .width(ui.available_width())
+                        .selected_text(label)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_label(true, label).option(ui);
+                        })
+                        .response
+                        .nav();
+                },
+            );
+        }
         if !info.is_project && info.detected == Some("library") {
             ui.label(RichText::new("Interface file").font(bold(15.)));
             ui.label(RichText::new("Choose the TOML file that describes the functions this library offers and needs.").color(tone_mut()));
@@ -978,29 +1030,45 @@ impl SourceView {
             )
             .nav_field("Interface file", &mut self.interface);
         } else if !info.is_project {
-            ui.add_space(4.);
-            ui.label(RichText::new("Source system").font(bold(15.)));
+            let system = |id| {
+                if id == "switch" && info.evidence.ends_with("Switch 2") {
+                    "Nintendo Switch 2"
+                } else {
+                    guest_name(id)
+                }
+            };
             let detected = info.detected.map_or_else(
                 || "Could not identify this source.".to_owned(),
-                |s| format!("Detected: {}", guest_name(s)),
+                |id| format!("Detected: {}", system(id)),
             );
-            ui.label(RichText::new(detected).small().color(tone_mut()));
-            egui::ComboBox::from_id_salt("source-system")
-                .width(if phone { ui.available_width() } else { 240. })
-                .selected_text(
-                    info.selected(self.manual)
-                        .map_or("Choose a system", guest_name),
-                )
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.manual, None, "Automatic")
-                        .option(ui);
-                    for &guest in SOURCE_GUESTS {
-                        ui.selectable_value(&mut self.manual, Some(guest), guest_name(guest))
+            source_row(ui, phone, "Source system", &detected, |ui| {
+                egui::ComboBox::from_id_salt("source-system")
+                    .width(ui.available_width())
+                    .selected_text(info.selected(self.manual).map_or("Choose a system", system))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.manual, None, "Automatic")
                             .option(ui);
-                    }
-                })
-                .response
-                .nav();
+                        for &guest in SOURCE_GUESTS {
+                            ui.selectable_value(&mut self.manual, Some(guest), system(guest))
+                                .option(ui);
+                        }
+                    })
+                    .response
+                    .nav();
+            });
+        }
+        if !info.is_project
+            && info.detected.is_some()
+            && info.detected == info.selected(self.manual)
+        {
+            ui.colored_label(
+                if DARK.get() {
+                    Color32::from_rgb(94, 234, 212)
+                } else {
+                    Color32::from_rgb(0, 119, 108)
+                },
+                "✓ Compatible input",
+            );
         }
         ui.collapsing(RichText::new("Source details").color(tone_accent()), |ui| {
             ui.monospace(path.display().to_string());
@@ -1011,6 +1079,28 @@ impl SourceView {
             *self = Self::default();
         }
     }
+}
+
+fn source_row(ui: &mut Ui, phone: bool, label: &str, hint: &str, control: impl FnOnce(&mut Ui)) {
+    let description = |ui: &mut Ui| {
+        ui.label(RichText::new(label).font(bold(15.)));
+        ui.label(RichText::new(hint).small().color(tone_mut()));
+    };
+    ui.add_space(6.);
+    if phone {
+        description(ui);
+        control(ui);
+    } else {
+        ui.horizontal(|ui| {
+            ui.vertical(|ui| {
+                ui.set_width((ui.available_width() - 250.).max(90.));
+                description(ui);
+            });
+            control(ui);
+        });
+    }
+    ui.add_space(6.);
+    ui.separator();
 }
 
 fn guest_name(id: &str) -> &str {
@@ -1228,6 +1318,55 @@ mod tests {
         );
     }
 
+    #[test]
+    fn selected_package_shows_its_title_art_build_kind_and_system() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("game.nup");
+        let mut data = vec![0; 512];
+        data[..4].copy_from_slice(b"NUP\x01");
+        data[4] = 128;
+        data[0xb7] = 4;
+        let mut art = Vec::new();
+        image_webp::WebPEncoder::new(&mut art)
+            .encode(&[145; 8 * 8 * 3], 8, 8, image_webp::ColorType::Rgb8)
+            .unwrap();
+        let mut meta = Vec::new();
+        for (tag, value) in [(5u32, b"Homebrew".as_slice()), (3, &art)] {
+            meta.extend(tag.to_le_bytes());
+            meta.extend((value.len() as u32).to_le_bytes());
+            meta.extend(value);
+        }
+        data[0xd0..0xd8].copy_from_slice(&512u64.to_le_bytes());
+        data[0xd8..0xdc].copy_from_slice(&(meta.len() as u32).to_le_bytes());
+        data.extend(meta);
+        crate::fixture_file(&path, &data).unwrap();
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        for phone in [false, true] {
+            let mut view = SourceView::default();
+            view.select(path.clone());
+            let out = ctx.run_ui(Default::default(), |ui| view.details(ui, phone));
+            for label in [
+                "Homebrew",
+                "Build as",
+                "Game or program",
+                "Detected: Nintendo Switch 2",
+                "✓ Compatible input",
+            ] {
+                assert!(
+                    out.shapes
+                        .iter()
+                        .any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==label)),
+                    "{label}"
+                );
+            }
+            assert!(out
+                .textures_delta
+                .set
+                .iter()
+                .any(|(_, d)| d.image.size() == [8, 8]));
+        }
+    }
     #[test]
     fn raw_library_selection_never_starts_a_game_project() {
         let dir = tempfile::tempdir().unwrap();
