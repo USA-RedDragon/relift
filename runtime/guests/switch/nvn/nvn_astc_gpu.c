@@ -92,7 +92,8 @@ void nvn_astc_gpu_slot(uint32_t slot) { A.cur = slot % NVN_SLOTS; }
 void nvn_astc_gpu_release(uint32_t slot)
 {
     slot %= NVN_SLOTS;
-    if (!A.tried || A.failed)
+    /* Each allocated set owns one view. Resetting an unused pool would drain the recorder for nothing. */
+    if (!A.nviews[slot])
         return;
     for (uint32_t i = 0; i < A.nviews[slot]; i++)
         VK(vkDestroyImageView)(g.dev, A.views[slot][i], NULL);
