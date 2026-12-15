@@ -13,6 +13,7 @@
 #include <relift/settings.h>
 
 #include <pthread.h>
+#include <relift/thread_name.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -693,6 +694,7 @@ static bool feed(int id, const char *data, size_t n)
 
 static void *serve(void *arg)
 {
+    rl_thread_name("relift-control");
     (void)arg;
     char buf[4096];
     while (__atomic_load_n(&g.running, __ATOMIC_ACQUIRE)) {

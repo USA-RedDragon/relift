@@ -10,6 +10,7 @@
 #include "core.h"
 
 #include <pthread.h>
+#include <relift/thread_name.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -212,6 +213,8 @@ static void job_unref(open_job *j)
 
 static void *open_job_main(void *arg)
 {
+    static unsigned next_id;
+    rl_thread_number("rl-audio", __atomic_add_fetch(&next_id, 1, __ATOMIC_RELAXED));
     open_job *j = arg;
     rl_audio_out *o = j->b->open(j->rate, j->channels);
     if (o && !o->b)

@@ -14,6 +14,7 @@
 #include <relift/video.h>
 
 #include <pthread.h>
+#include <relift/thread_name.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -558,6 +559,13 @@ static void *convert_band(void *arg)
     return NULL;
 }
 
+static void *convert_worker(void *arg)
+{
+    const tiled_band *band = arg;
+    rl_thread_number("rl-band", band->y0);
+    return convert_band(arg);
+}
+
 /** @brief Most threads one frame's conversion is split across. */
 #define CONVERT_THREADS 8u
 
@@ -587,7 +595,7 @@ static void nv12_to_rgba_tiled(const frame *f, uint32_t w, uint32_t h, uint8_t *
     bool started[CONVERT_THREADS] = { false };
     for (uint32_t i = 0; i < n; i++) {
         bands[i] = (tiled_band){ f, w, h * i / n, h * (i + 1) / n, tiled, pitch, gobs_wide, block_gobs, xpart, ypart };
-        started[i] = i > 0 && pthread_create(&threads[i], NULL, convert_band, &bands[i]) == 0;
+        started[i] = i > 0 && pthread_create(&threads[i], NULL, convert_worker, &bands[i]) == 0;
     }
     for (uint32_t i = 0; i < n; i++)
         if (!started[i])
@@ -948,6 +956,8 @@ static void step(video_session *v)
 
 static void *video_worker(void *arg)
 {
+    static unsigned next_id;
+    rl_thread_number("rl-video", __atomic_add_fetch(&next_id, 1, __ATOMIC_RELAXED));
     video_session *v = arg;
     pthread_mutex_lock(&v->mu);
     while (!v->stop) {

@@ -43,6 +43,7 @@
  * file, whose path the screen shows.
  */
 #include "nvn_module.h"
+#include <relift/thread_name.h>
 #include "nvn_pipe.h"
 
 #include <relift/warmup.h>
@@ -812,7 +813,8 @@ static void counted_finished(void)
  */
 static void *launch_worker(void *arg)
 {
-    (void)arg;
+    if (arg)
+        rl_thread_number("rl-warm", (unsigned)(uintptr_t)arg);
     nvn_pipe_screen_quiet();
     for (;;) {
         pthread_mutex_lock(&W.lock);
@@ -869,7 +871,8 @@ static void *launch_worker(void *arg)
 /** @brief A pool worker: makes the programs the game sets, newest first (take_set). */
 static void *pool_worker(void *arg)
 {
-    (void)arg;
+    if (arg)
+        rl_thread_number("rl-cc", (unsigned)(uintptr_t)arg);
     nvn_pipe_screen_quiet();
     for (;;) {
         pthread_mutex_lock(&W.lock);
@@ -940,7 +943,7 @@ static void launch(void)
     uint32_t started = 0;
     for (uint32_t i = 0; i < nthreads; i++) {
         pthread_t t;
-        if (pthread_create(&t, NULL, launch_worker, NULL) == 0) {
+        if (pthread_create(&t, NULL, launch_worker, (void *)(uintptr_t)(i + 1)) == 0) {
             pthread_detach(t);
             started++;
         }
@@ -1040,7 +1043,7 @@ void nvn_warm_program(const uint8_t *mem, uint64_t code, uint64_t control)
         uint32_t n = worker_count();
         for (uint32_t i = 0; i < n && i < 64; i++) {
             pthread_t t;
-            if (pthread_create(&t, NULL, pool_worker, NULL) == 0)
+            if (pthread_create(&t, NULL, pool_worker, (void *)(uintptr_t)(i + 1)) == 0)
                 pthread_detach(t);
         }
     }

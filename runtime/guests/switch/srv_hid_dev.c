@@ -14,6 +14,7 @@
 
 #include <math.h>
 #include <pthread.h>
+#include <relift/thread_name.h>
 #include <string.h>
 
 #define NPAD_SLOTS 9u
@@ -753,6 +754,7 @@ void rl_hid_update_now(void)
 
 static void *update_thread(void *arg)
 {
+    rl_thread_name("relift-hid");
     (void)arg;
     uint64_t next = rl_clock_ns();
     for (;;) {

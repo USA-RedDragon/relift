@@ -14,6 +14,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <pthread.h>
+#include <relift/thread_name.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -83,6 +84,7 @@ static bool g_q_started;
 
 static void *writer_main(void *arg)
 {
+    rl_thread_name("relift-capture");
     (void)arg;
     pthread_mutex_lock(&g_q_lock);
     for (;;) {

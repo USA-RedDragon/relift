@@ -36,6 +36,7 @@
 #include "nvn_rate_spv.h"
 
 #include <relift/frame.h>
+#include <relift/thread_name.h>
 #include <relift/input.h>
 #include <relift/menu.h>
 #include <relift/upscale.h>
@@ -519,6 +520,7 @@ static void tl_retire(VkFence f, uint64_t v);
 
 static void *submit_main(void *arg)
 {
+    rl_thread_name("relift-submit");
     (void)arg;
     pthread_mutex_lock(&sth.mu);
     for (;;) {
@@ -661,6 +663,7 @@ static struct {
 
 static void *retire_main(void *arg)
 {
+    rl_thread_name("relift-retire");
     (void)arg;
     pthread_mutex_lock(&tl.mu);
     for (;;) {
@@ -741,6 +744,7 @@ static struct {
 /** @brief The probe's second submit: a signal of value 2 with no work. */
 static void *tl_probe_signal(void *arg)
 {
+    rl_thread_name("relift-signal");
     (void)arg;
     uint64_t two = 2;
     VkTimelineSemaphoreSubmitInfo tsi = { .sType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO,
@@ -776,6 +780,7 @@ static void tl_probe_release(VkSemaphore hold)
  */
 static void *tl_probe(void *arg)
 {
+    rl_thread_name("relift-probe");
     (void)arg;
     int found = TL_HOST;
     VkSemaphore hold = NULL;
@@ -5263,6 +5268,7 @@ static void land_fire(void)
 
 static void *land_main(void *arg)
 {
+    rl_thread_name("relift-land");
     (void)arg;
     pthread_mutex_lock(&land.mu);
     for (;;) {
@@ -6723,6 +6729,7 @@ static struct {
 
 static void *lpc_main(void *arg)
 {
+    rl_thread_name("relift-lpc");
     (void)arg;
     __atomic_store_n(&lpc.took, nvn_vk_lock_poll_try() + 1, __ATOMIC_RELEASE);
     return NULL;
@@ -6927,6 +6934,7 @@ static void deadline_in(struct timespec *t, int64_t ms)
 /** @brief The timer: sets the event at hb.deadline, which held_release_in may move. */
 static void *held_timer(void *arg)
 {
+    rl_thread_name("relift-timer");
     (void)arg;
     pthread_mutex_lock(&hb.mu);
     while (!hb.released) {
@@ -15076,6 +15084,7 @@ static struct {
 
 static void *reap_main(void *arg)
 {
+    rl_thread_name("relift-reap");
     (void)arg;
     pthread_mutex_lock(&reap.mu);
     for (;;) {

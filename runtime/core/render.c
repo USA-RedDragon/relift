@@ -11,6 +11,7 @@
 #include <relift/render.h>
 
 #include <pthread.h>
+#include <relift/thread_name.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -102,6 +103,7 @@ static void spin_for_records(rl_render *r)
 
 static void *thread_main(void *arg)
 {
+    rl_thread_name("relift-graphics");
     rl_render *r = arg;
     for (;;) {
         spin_for_records(r);

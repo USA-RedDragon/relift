@@ -17,6 +17,7 @@
 #include <relift/settings.h>
 
 #include <stdlib.h>
+#include <relift/thread_name.h>
 #include <string.h>
 #include <time.h>
 
@@ -167,6 +168,7 @@ static void vsync_signal_listeners(void)
 
 static void *vsync_main(void *arg)
 {
+    rl_thread_name("relift-vsync");
     (void)arg;
     int64_t next = vi_vsync_after(mono_ns());
     for (;;) {

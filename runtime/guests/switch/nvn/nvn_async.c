@@ -6,6 +6,7 @@
  * worker to be idle.
  */
 #include "nvn_async.h"
+#include <relift/thread_name.h>
 #include "nvn_attr.h"
 #include "nvn_capture.h"
 #include "nvn_priv.h"
@@ -192,9 +193,7 @@ static bool render_place_on(void)
 static void *worker_main(void *arg)
 {
     (void)arg;
-#if defined(__linux__)
-    pthread_setname_np(pthread_self(), "relift-render");
-#endif
+    rl_thread_name("relift-render");
     t_worker = true;
     uint64_t presents = 0;
     rl_place_render_tick(render_place_on(), presents);

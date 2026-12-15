@@ -40,6 +40,7 @@
  * its count follows the calls as they are encoded, so where it drops a barrier does not depend on the recorder.
  */
 #include "nvn_rec.h"
+#include <relift/thread_name.h>
 #include "nvn_vk.h"
 #include "nvn_pipe.h"
 
@@ -194,6 +195,7 @@ static void wake_waiters(void)
 
 static void *recorder_main(void *arg)
 {
+    rl_thread_name("relift-record");
     (void)arg;
     for (;;) {
         uint64_t t = R.tail;

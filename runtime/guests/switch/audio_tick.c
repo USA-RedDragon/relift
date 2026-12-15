@@ -11,6 +11,7 @@
 
 #include <errno.h>
 #include <pthread.h>
+#include <relift/thread_name.h>
 #include <stdlib.h>
 #include <time.h>
 
@@ -69,6 +70,7 @@ static void run_all(void)
 
 static void *tick_main(void *arg)
 {
+    rl_thread_name("relift-tick");
     (void)arg;
     uint64_t next = rl_clock_ns() + AUDIO_FRAME_NS;
     for (;;) {

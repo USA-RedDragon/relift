@@ -22,6 +22,7 @@
 
 #include <errno.h>
 #include <pthread.h>
+#include <relift/thread_name.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -503,6 +504,8 @@ static void turn(lan *l)
 
 static void *lan_thread(void *arg)
 {
+    static unsigned next_id;
+    rl_thread_number("rl-lan", __atomic_add_fetch(&next_id, 1, __ATOMIC_RELAXED));
     lan *l = arg;
     for (;;) {
         pthread_mutex_lock(&l->lock);

@@ -22,6 +22,7 @@
  * and the vertex input and fragment output libraries.
  */
 #include "nvn_module.h"
+#include <relift/thread_name.h>
 #include "nvn_pipe.h"
 
 #include <relift/datacheck.h>
@@ -267,6 +268,7 @@ static struct {
 
 static void *cc_worker(void *arg)
 {
+    rl_thread_name("relift-compile");
     (void)arg;
     nvn_gate_enter();
     atomic_store(&cc.step, 2);
@@ -279,6 +281,7 @@ static void *cc_worker(void *arg)
 
 static void *cc_maker(void *arg)
 {
+    rl_thread_name("relift-pipeline");
     (void)arg;
     while (atomic_load(&cc.step) < 2)
         rl_sleep_ns(1000000);
@@ -1077,6 +1080,7 @@ static VkPipeline compute_in(table *t, VkPipelineLayout layout, nvn_shader_id m,
 /** @brief The exact-kind worker: makes the queued libraries and compute pipelines, newest first, off the game's threads. */
 static void *exact_main(void *arg)
 {
+    rl_thread_name("relift-exact");
     (void)arg;
     for (;;) {
         pthread_mutex_lock(&X.lock);
@@ -1243,6 +1247,7 @@ bool nvn_pipe_save_due(uint64_t now, uint64_t saved, uint64_t late_at, bool dirt
 /** @brief The saver thread: writes the keys and the cache once nvn_pipe_save_due says so, off the game's threads. */
 static void *saver_main(void *arg)
 {
+    rl_thread_name("relift-save");
     (void)arg;
     for (;;) {
         rl_sleep_ns(250000000ull);
