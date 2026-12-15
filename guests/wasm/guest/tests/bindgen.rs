@@ -408,6 +408,15 @@ int main(void) {
     uint64_t a[]={14, 8}, fn, p, q, check;
     assert(!rl_wasm_call(c, mem, 0, a, &fn));
     assert(!rl_wasm_call(c, mem, 5, &fn, &check) && check);
+    host.global=rlw_object(r);
+    host.loop=rlw_loop_new(r,NULL,NULL);
+    rlw_val cb=fn;
+    rlw_method(c,host.global,"queueMicrotask",&cb,1);
+    assert(!c->trap && rl_ld32(mem,4)==0);
+    rlw_run_microtasks(r);
+    assert(rl_ld32(mem,4)==1);
+    rl_st32(mem,4,0);
+    rlw_loop_free(host.loop); rlw_release(r,host.global);
     assert(!rl_wasm_call(c, mem, 1, &fn, NULL));
     assert(!rl_wasm_call(c, mem, 2, &fn, &p));
     a[0]=p; a[1]=fn;

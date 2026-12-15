@@ -56,6 +56,8 @@ rlw_val rlw_method(rl_ctx *c, rlw_val self, const char *key, const rlw_val *args
     rlw_realm *r = ((rlw_bindgen *)c->host)->realm;
     rlw_bindgen *host = c->host;
     if (self == host->global && host->loop && n) {
+        if (!strcmp(key, "queueMicrotask"))
+            return rlw_queue_microtask(r,args[0]);
         if (!strcmp(key, "requestAnimationFrame"))
             return rlw_number(r, rlw_loop_animation_frame(host->loop, args[0]));
         if (!strcmp(key, "cancelAnimationFrame")) {
