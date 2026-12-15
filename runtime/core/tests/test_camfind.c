@@ -326,3 +326,22 @@ TEST(camfind_a_found_camera_holds_while_its_slot_carries_the_same_kind)
     m[5] = NAN;
     CHECK(!rl_camfind_same_kind(m, ref, f));
 }
+
+TEST(camfind_names_why_a_slot_is_not_the_camera_it_was_found_as)
+{
+    const uint32_t f = RL_CAMFIND_Y_UP | RL_CAMFIND_COLUMN_MAJOR;
+    float ref[16], m[16];
+    walk_m(w7_481, ref);
+    walk_m(w7_1458, m);
+    CHECK(rl_camfind_kind_why(m, ref, f) == NULL);
+    for (int c = 0; c < 4; c++)
+        m[c * 4] *= 0.75f;
+    CHECK(!strcmp(rl_camfind_kind_why(m, ref, f), "aspect"));
+    walk_m(w7_1458, m);
+    m[14] *= 4;
+    const char *why = rl_camfind_kind_why(m, ref, f);
+    CHECK(why && (!strcmp(why, "depth row") || !strcmp(why, "image centre")));
+    m[5] = NAN;
+    CHECK(!strcmp(rl_camfind_kind_why(m, ref, f), "not a finite perspective"));
+    CHECK(rl_camfind_same_kind(ref, ref, f) == (rl_camfind_kind_why(ref, ref, f) == NULL));
+}

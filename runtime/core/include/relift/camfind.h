@@ -83,6 +83,13 @@ RL_RUNTIME_API double rl_camfind_hold_score(const float *cur, const float *prev,
  * objects moving on their own pull down while the camera is right.
  */
 RL_RUNTIME_API bool rl_camfind_same_kind(const float m[16], const float ref[16], uint32_t flags);
+
+/**
+ * @brief NULL when m is the same kind of camera as ref (rl_camfind_same_kind), else the first thing that differs:
+ * "not a finite perspective", "not a rigid view", "aspect", "image centre" or "depth row". For the log line that says why
+ * a found camera was dropped.
+ */
+RL_RUNTIME_API const char *rl_camfind_kind_why(const float m[16], const float ref[16], uint32_t flags);
 #define RL_CAMFIND_KIND_TOL 1e-3
 
 #ifdef __cplusplus
