@@ -43,7 +43,7 @@ impl Bar {
         };
         let verb = match role {
             Role::Title(_) => "Launch",
-            Role::Field => "Edit",
+            Role::Field(_) => "Edit",
             Role::Toggle => "Toggle",
             Role::Slider => "Done",
             _ => "Select",
