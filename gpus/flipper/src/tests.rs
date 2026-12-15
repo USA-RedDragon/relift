@@ -171,6 +171,92 @@ fn indexed_attributes_and_matrix_indices_take_their_index_sizes() {
 }
 
 #[test]
+fn metrics_and_alternate_quads_preserve_the_stream() {
+    for vat in 0..8 {
+        let stream = |op: u8| {
+            let mut s = cp(CP_VCD_LO, 1 << 9);
+            s.extend(cp(CP_VAT_A + vat, 1));
+            s.extend(bp(0x44, 7));
+            s.push(0x44);
+            s.extend([op | vat, 0, 4]);
+            s.extend([0x13; 12]);
+            s.extend(bp(0x44, 5));
+            s.extend(bp(0x45, 2));
+            s
+        };
+        let expected = Decoder::default().decode(&stream(0x80)).unwrap();
+        assert!(matches!(expected[4], Command::Draw { vat: v, .. } if v == vat));
+        assert_eq!(
+            expected[5],
+            Command::Bp {
+                reg: 0x44,
+                value: 5
+            }
+        );
+        assert_eq!(
+            expected[6],
+            Command::Bp {
+                reg: 0x45,
+                value: 2
+            }
+        );
+        let s = stream(0x88);
+        for split in 0..=s.len() {
+            let mut decoder = Decoder::default();
+            let mut got = decoder.decode(&s[..split]).unwrap();
+            got.extend(decoder.decode(&s[split..]).unwrap());
+            assert_eq!(got, expected);
+        }
+    }
+}
+
+#[test]
+fn metrics_and_alternate_quads_reach_the_finish_event() {
+    let mut gpu = Gpu::default();
+    gpu.write(LESSON8_FIFO, &[], &mut |_| {}).unwrap();
+    let mut stream = bp(0x44, 7);
+    stream.extend([0x44, 0x88, 0, 0]);
+    stream.extend(bp(0x44, 5));
+    stream.extend(bp(0x45, 2));
+    let mut events = Vec::new();
+    for burst in stream.chunks(3) {
+        gpu.write(burst, &[], &mut |e| match e {
+            Event::Draw(d) => events.push(d.regs[state::REGS_BP as usize + 0x44]),
+            Event::Finish => events.push(45),
+            _ => panic!("unexpected event"),
+        })
+        .unwrap();
+    }
+    assert_eq!(events, [7, 45]);
+    assert_eq!(gpu.state().bp[0x44], 5);
+}
+
+#[test]
+fn metrics_and_alternate_quads_shade_like_regular_quads() {
+    let (st, c) = screen(false);
+    let raw: Vec<f32> = [
+        [-0.5, -0.5, 0.0],
+        [0.5, -0.5, 0.0],
+        [0.5, 0.5, 0.0],
+        [-0.5, 0.5, 0.0],
+    ]
+    .into_iter()
+    .flat_map(|p| raw_vertex(p, [90, 140, 210, 255]))
+    .collect();
+    let pixel = |op| {
+        let prim = Primitive::of(op).unwrap();
+        let set = setup::setup(&st, &c, prim, &raw).unwrap();
+        assert_eq!(set.records.len(), 2 * setup::record_words(&c));
+        let mut regs = st.regs_words();
+        regs.extend(set.records);
+        run_fragment(&c, &regs, 0, 360, 300)
+    };
+    for vat in 0..8 {
+        assert_eq!(pixel(0x88 | vat), pixel(0x80 | vat));
+    }
+}
+
+#[test]
 fn an_opcode_the_processor_lacks_is_an_error_with_its_offset() {
     let mut d = Decoder::default();
     assert_eq!(
