@@ -668,13 +668,88 @@ static rlw_val write_buffer(rlw_realm *r, void *data, rlw_val self, const rlw_va
     return RLW_UNDEFINED;
 }
 
+static const gpu_name map_TextureDimension[] = {
+    {"1d", WGPUTextureDimension_1D},
+    {"2d", WGPUTextureDimension_2D},
+    {"3d", WGPUTextureDimension_3D},
+    {NULL, 0}
+};
+static const gpu_name map_TextureAspect[] = {
+    {"all", WGPUTextureAspect_All},
+    {"stencil-only", WGPUTextureAspect_StencilOnly},
+    {"depth-only", WGPUTextureAspect_DepthOnly},
+    {NULL, 0}
+};
+
+static uint32_t unsigned_field(rlw_realm *r, rlw_val obj, const char *name, uint32_t fallback)
+{
+    double d = number(r, obj, name, fallback);
+    return integer(d, UINT32_MAX) ? (uint32_t)d : fallback;
+}
+
+static uint32_t axis(rlw_realm *r, rlw_val obj, const char *name, unsigned i, uint32_t fallback)
+{
+    if (rlw_kind(r, obj) != RLW_K_ARRAY)
+        return unsigned_field(r, obj, name, fallback);
+    rlw_val v = rlw_index(r, obj, i);
+    double d = rlw_num(r, v);
+    rlw_release(r, v);
+    return integer(d, UINT32_MAX) ? (uint32_t)d : fallback;
+}
+
+static WGPUExtent3D extent3d(rlw_realm *r, rlw_val obj)
+{
+    return (WGPUExtent3D){axis(r, obj, "width", 0, 0), axis(r, obj, "height", 1, 1),
+                          axis(r, obj, "depthOrArrayLayers", 2, 1)};
+}
+
+static rlw_val write_texture(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data;
+    resource *q = get(r, self, QUEUE);
+    if (!q || n < 4)
+        return RLW_UNDEFINED;
+    rlw_val tex = rlw_get(r, a[0], "texture"), origin = rlw_get(r, a[0], "origin");
+    resource *t = get(r, tex, TEXTURE);
+    size_t length;
+    uint8_t *ptr = rlw_bytes(r, a[1], &length);
+    double offset = number(r, a[2], "offset", 0);
+    if (t && ptr && integer(offset, length)) {
+        WGPUTexelCopyTextureInfo dest = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+        dest.texture = t->h.texture;
+        dest.origin = (WGPUOrigin3D){axis(r, origin, "x", 0, 0), axis(r, origin, "y", 1, 0), axis(r, origin, "z", 2, 0)};
+        dest.aspect = field(r, a[0], "aspect", map_TextureAspect, WGPUTextureAspect_All);
+        dest.mipLevel = unsigned_field(r, a[0], "mipLevel", 0);
+        WGPUTexelCopyBufferLayout layout = WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT;
+        layout.offset = (uint64_t)offset;
+        layout.bytesPerRow = unsigned_field(r, a[2], "bytesPerRow", layout.bytesPerRow);
+        layout.rowsPerImage = unsigned_field(r, a[2], "rowsPerImage", layout.rowsPerImage);
+        WGPUExtent3D extent = extent3d(r, a[3]);
+        wgpuQueueWriteTexture(q->h.queue, &dest, ptr, length, &layout, &extent);
+    }
+    rlw_release(r, tex);
+    rlw_release(r, origin);
+    return RLW_UNDEFINED;
+}
+
 static rlw_val create_view(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
 {
     (void)data; (void)a; (void)n;
     resource *p = get(r,self,TEXTURE);
     if (!p)
         return RLW_UNDEFINED;
-    WGPUTextureView view = wgpuTextureCreateView(p->h.texture,NULL);
+    WGPUTextureViewDescriptor desc = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT;
+    if (n) {
+        desc.format = field(r, a[0], "format", map_TextureFormat, desc.format);
+        desc.dimension = field(r, a[0], "dimension", map_TextureViewDimension, desc.dimension);
+        desc.aspect = field(r, a[0], "aspect", map_TextureAspect, WGPUTextureAspect_All);
+        desc.baseMipLevel = unsigned_field(r, a[0], "baseMipLevel", 0);
+        desc.mipLevelCount = unsigned_field(r, a[0], "mipLevelCount", desc.mipLevelCount);
+        desc.baseArrayLayer = unsigned_field(r, a[0], "baseArrayLayer", 0);
+        desc.arrayLayerCount = unsigned_field(r, a[0], "arrayLayerCount", desc.arrayLayerCount);
+        desc.usage = unsigned_field(r, a[0], "usage", 0);
+    }
+    WGPUTextureView view = wgpuTextureCreateView(p->h.texture, n ? &desc : NULL);
     return view ? wrap(r,"GPUTextureView",(resource){.type=VIEW,.h.view=view}) : RLW_UNDEFINED;
 }
 
@@ -685,23 +760,41 @@ static rlw_val create_texture(rlw_realm *r, void *data, rlw_val self, const rlw_
     if (!p || !n)
         return RLW_UNDEFINED;
     rlw_val size = rlw_get(r,a[0],"size");
-    double width = number(r,size,"width",0), height = number(r,size,"height",1);
-    double layers = number(r,size,"depthOrArrayLayers",1), usage = number(r,a[0],"usage",0);
-    rlw_release(r,size);
-    if (!integer(width,UINT32_MAX) || !integer(height,UINT32_MAX) || !integer(layers,UINT32_MAX) ||
-        !integer(usage,31) || !width || !height || !layers || !usage)
-        return RLW_UNDEFINED;
     WGPUTextureDescriptor desc = WGPU_TEXTURE_DESCRIPTOR_INIT;
-    if (equals(r,a[0],"format","rgba8unorm")) desc.format = WGPUTextureFormat_RGBA8Unorm;
-    else if (equals(r,a[0],"format","bgra8unorm")) desc.format = WGPUTextureFormat_BGRA8Unorm;
-    else return RLW_UNDEFINED;
-    desc.usage = (uint64_t)usage;
-    desc.dimension = WGPUTextureDimension_2D;
-    desc.size = (WGPUExtent3D){(uint32_t)width,(uint32_t)height,(uint32_t)layers};
+    desc.size = extent3d(r, size);
+    rlw_release(r, size);
+    desc.format = field(r, a[0], "format", map_TextureFormat, WGPUTextureFormat_Undefined);
+    desc.usage = unsigned_field(r, a[0], "usage", 0);
+    desc.sampleCount = unsigned_field(r, a[0], "sampleCount", 1);
+    desc.mipLevelCount = unsigned_field(r, a[0], "mipLevelCount", 1);
+    desc.dimension = field(r, a[0], "dimension", map_TextureDimension, WGPUTextureDimension_2D);
+    if (!desc.size.width || !desc.size.height || !desc.size.depthOrArrayLayers || !desc.usage ||
+        desc.usage > 31 || desc.format == WGPUTextureFormat_Undefined)
+        return RLW_UNDEFINED;
+    rlw_val formats = rlw_get(r, a[0], "viewFormats");
+    desc.viewFormatCount = rlw_length(r, formats);
+    WGPUTextureFormat *views = calloc(desc.viewFormatCount, sizeof *views);
+    if (desc.viewFormatCount && !views)
+        abort();
+    desc.viewFormats = views;
+    for (uint32_t i = 0; i < desc.viewFormatCount; i++) {
+        rlw_val v = rlw_index(r, formats, i);
+        views[i] = lookup(r, v, map_TextureFormat, WGPUTextureFormat_Undefined);
+        rlw_release(r, v);
+    }
     WGPUTexture texture = wgpuDeviceCreateTexture(p->h.device,&desc);
+    free(views);
+    rlw_release(r, formats);
     if (!texture)
         return RLW_UNDEFINED;
     rlw_val obj = wrap(r,"GPUTexture",(resource){.type=TEXTURE,.h.texture=texture});
+    rlw_set(r, obj, "width", rlw_number(r, desc.size.width));
+    rlw_set(r, obj, "height", rlw_number(r, desc.size.height));
+    rlw_set(r, obj, "depthOrArrayLayers", rlw_number(r, desc.size.depthOrArrayLayers));
+    rlw_set(r, obj, "mipLevelCount", rlw_number(r, desc.mipLevelCount));
+    rlw_set(r, obj, "sampleCount", rlw_number(r, desc.sampleCount));
+    rlw_set(r, obj, "format", rlw_get(r, a[0], "format"));
+    rlw_set(r, obj, "usage", rlw_number(r, desc.usage));
     bind(r,obj,"wgpuTextureCreateView",create_view);
     return obj;
 }
@@ -1454,6 +1547,7 @@ static rlw_val request_device(rlw_realm *r, void *data, rlw_val self, const rlw_
     bind(r, object, "wgpuDeviceDestroy", destroy_device);
     capabilities(r, object, NULL, device);
     rlw_val queue = wrap(r,"GPUQueue",(resource){.type=QUEUE,.h.queue=wgpuDeviceGetQueue(device)});
+    bind(r,queue,"wgpuQueueWriteTexture",write_texture);
     bind(r,queue,"wgpuQueueWriteBuffer",write_buffer);
     bind(r,queue,"wgpuQueueSubmit",submit);
     bind(r,object,"wgpuDeviceCreateBindGroupLayout",create_group_layout);
