@@ -113,6 +113,14 @@ static void sysv_iswctype_l(rl_ctx *c, uint8_t *mem)
     c->r[0] = x < 128 && embed_access(c, p, 2, 0, 2) && (rl_ld16(mem, p) & (1u << bits[id - 1]));
 }
 
+static void sysv_wctob(rl_ctx *c, uint8_t *mem)
+{
+    uint32_t x = c->r[7];
+    c->r[0] = x < 128 ? x : UINT32_MAX;
+}
+
+static void sysv_mb_cur_max(rl_ctx *c, uint8_t *mem) { c->r[0] = 1; }
+
 static void sysv_towlower_l(rl_ctx *c, uint8_t *mem)
 {
     uint32_t x = c->r[7];

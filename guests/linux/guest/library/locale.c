@@ -5,6 +5,9 @@
 #include <stdint.h>
 #include <string.h>
 #include <wctype.h>
+#include <wchar.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 uint64_t exercise(uint64_t bad)
 {
@@ -18,6 +21,8 @@ uint64_t exercise(uint64_t bad)
     if (strcmp(nl_langinfo_l(RADIXCHAR, b), ".") || strcmp(nl_langinfo_l(THOUSEP, b), "") ||
         !iswctype_l('a', wctype_l("alpha", b), b) || towupper_l('z', b) != 'Z' || towlower_l('D', b) != 'd')
         return 3;
+    if (wctob(L'A') != 'A' || wctob(128) != EOF || btowc('z') != L'z' || btowc(200) != WEOF || MB_CUR_MAX != 1)
+        return 5;
     if (uselocale(old) != b)
         return 4;
     freelocale(b);
