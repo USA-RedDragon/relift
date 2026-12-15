@@ -174,6 +174,9 @@ static void f_update(VkDevice dev, uint32_t n, const VkWriteDescriptorSet *w, ui
     mix(c, nc * sizeof *c);
 }
 
+static void f_viewport_count(VkCommandBuffer cb, uint32_t n, const VkViewport *v) { f_viewport(cb, 0, n, v); }
+static void f_scissor_count(VkCommandBuffer cb, uint32_t n, const VkRect2D *v) { f_scissor(cb, 0, n, v); }
+
 #define SET(name, fn) g.fns.f[VKG_##name] = (void (*)(void))fn
 
 static void install(void)
@@ -185,6 +188,8 @@ static void install(void)
     SET(vkCmdEndRendering, f_end_rendering);
     SET(vkCmdSetViewport, f_viewport);
     SET(vkCmdSetScissor, f_scissor);
+    SET(vkCmdSetViewportWithCount, f_viewport_count);
+    SET(vkCmdSetScissorWithCount, f_scissor_count);
     SET(vkCmdBindPipeline, f_bind_pipeline);
     SET(vkCmdBindDescriptorSets, f_bind_sets);
     SET(vkCmdPushConstants, f_push);
@@ -254,6 +259,8 @@ static void scene(VkCommandBuffer cb, uint32_t batch, uint32_t iters)
         VK(vkCmdSetViewport)(cb, 0, 2, vp);
         VkRect2D sc = { { 0, (int32_t)k }, { 16, 16 } };
         VK(vkCmdSetScissor)(cb, 0, 1, &sc);
+        VK(vkCmdSetViewportWithCount)(cb, 2, vp);
+        VK(vkCmdSetScissorWithCount)(cb, 1, &sc);
         float blend[4] = { 1, 2, 3, (float)k };
         VK(vkCmdSetBlendConstants)(cb, blend);
         VK(vkCmdSetStencilOp)(cb, VK_STENCIL_FACE_FRONT_BIT, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_ZERO, VK_STENCIL_OP_INVERT, VK_COMPARE_OP_LESS);

@@ -3356,7 +3356,7 @@ uint32_t nvn_draw_viewports(const nvn_gfx *st, VkRect2D area, uint32_t origin, V
     return st->last_viewport + 1u;
 }
 
-static void dynamic_state(replay *r, VkRect2D area)
+static void dynamic_state(replay *r, VkRect2D area, const nvn_pipe_key *k)
 {
     nvn_gfx *st = r->st;
     VkViewport vp[16];
@@ -3375,10 +3375,21 @@ static void dynamic_state(replay *r, VkRect2D area)
             se = i + 1;
         }
     }
-    if (ve)
-        VK(vkCmdSetViewport)(g.cb, vf, ve - vf, vp + vf);
-    if (se)
-        VK(vkCmdSetScissor)(g.cb, sf, se - sf, sc + sf);
+    /* Re-emit both arrays on a count or mode change, even when the active
+     * prefix is unchanged. WITH_COUNT always replaces the full array. */
+    uint32_t dynamic_count = nvn_pipe_dynamic_count(k) ? count : 0;
+    bool reset = nvn_dyn_changed(NVN_DYN_VIEWPORT_COUNT, &dynamic_count, sizeof dynamic_count);
+    if (dynamic_count) {
+        if (ve || reset)
+            VK(vkCmdSetViewportWithCount)(g.cb, count, vp);
+        if (se || reset)
+            VK(vkCmdSetScissorWithCount)(g.cb, count, sc);
+    } else {
+        if (reset || ve)
+            VK(vkCmdSetViewport)(g.cb, reset ? 0 : vf, reset ? count : ve - vf, reset ? vp : vp + vf);
+        if (reset || se)
+            VK(vkCmdSetScissor)(g.cb, reset ? 0 : sf, reset ? count : se - sf, reset ? sc : sc + sf);
+    }
     if (nvn_dyn_changed(NVN_DYN_STENCIL_COMPARE_FRONT, &st->stencil_value_mask[0], sizeof st->stencil_value_mask[0]))
         VK(vkCmdSetStencilCompareMask)(g.cb, VK_STENCIL_FACE_FRONT_BIT, st->stencil_value_mask[0]);
     if (nvn_dyn_changed(NVN_DYN_STENCIL_COMPARE_BACK, &st->stencil_value_mask[1], sizeof st->stencil_value_mask[1]))
@@ -4401,7 +4412,7 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
     nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, 0, 3, dd.sets);
     bind_pools(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, d.set_layout[4]);
     nvn_cmd_push(d.layout, FIXED_STAGES, sizeof vfp, &vfp);
-    dynamic_state(r, area);
+    dynamic_state(r, area, &kv);
     for (uint32_t i = 0; i < dd.nb; i++)
         nvn_cmd_bind_vertex(dd.binding[i], dd.vbuf[i], dd.offs[i]);
     if (dd.has_def)
@@ -4431,7 +4442,7 @@ static int draw_gs_compute(replay *r, pipe_key *k, module **mods, uint32_t mode,
     nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, 0, 3, dd.sets);
     bind_pools(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, d.set_layout[4]);
     nvn_cmd_push(d.layout, FIXED_STAGES, sizeof pfp, &pfp);
-    dynamic_state(r, area);
+    dynamic_state(r, area, &kp);
     VK(vkCmdDraw)(g.cb, (uint32_t)(slots * out_corners), 1, 0, 0);
     nvn_vk_pass_drew(pass->key, mods[1] ? mods[1]->key : NULL, (uint32_t)(slots * out_corners));
     nvn_texset_uses_recorded();
@@ -4713,7 +4724,7 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     AMARK("record: bind sets+pools");
     nvn_cmd_push(d.layout, FIXED_STAGES, sizeof fp, &fp);
     AMARK("record: push");
-    dynamic_state(r, area);
+    dynamic_state(r, area, &k);
     AMARK("record: dynamic_state");
     for (uint32_t i = 0; i < dd.nb; i++)
         nvn_cmd_bind_vertex(dd.binding[i], dd.vbuf[i], dd.offs[i]);
@@ -5100,7 +5111,7 @@ static int draw_mesh_native(replay *r, module *const *mods, pipe_key *k, uint32_
     if (traced)
         nvn_cmd_bind_sets(VK_PIPELINE_BIND_POINT_GRAPHICS, d.layout, NVN_TRACE_SET, 1, &d.tset);
     nvn_cmd_push(d.layout, FIXED_STAGES, sizeof fp, &fp);
-    dynamic_state(r, area);
+    dynamic_state(r, area, k);
     nvn_cond_begin(st);
     nvn_vk_call_note();
     if (!ind)
@@ -5276,7 +5287,7 @@ static int draw_mesh_compute(replay *r, module *const *mods, pipe_key *k, const 
         .written_pages = nvn_mirror_written_pages_address(),
     };
     nvn_cmd_push(d.mlayout, FIXED_STAGES, sizeof fp, &fp);
-    dynamic_state(r, area);
+    dynamic_state(r, area, &kg);
     if (mi->indexed) {
         nvn_cmd_bind_index(d.mbuf, 0, VK_INDEX_TYPE_UINT32);
         VK(vkCmdDrawIndexedIndirect)(g.cb, d.mbuf, 4ull * MESH_H_DRAW_INDEXED, 1, 20);

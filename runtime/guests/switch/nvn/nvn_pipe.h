@@ -229,6 +229,9 @@ VkPipeline nvn_pipe_gs_compute(nvn_shader_id m, uint32_t n, const VkSpecializati
 /** @brief Sets the dynamic state of graphics pipelines that k's pipeline leaves to the command buffer. */
 void nvn_pipe_set_dynamic(VkCommandBuffer cb, const nvn_pipe_key *k);
 
+/** @brief Whether the command buffer supplies the viewport and scissor counts for k. */
+bool nvn_pipe_dynamic_count(const nvn_pipe_key *k);
+
 
 
 /**

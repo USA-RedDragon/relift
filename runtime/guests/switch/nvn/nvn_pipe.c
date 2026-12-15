@@ -619,6 +619,10 @@ typedef struct state {
 static void dyn_states(state *s, bool bounds, bool palette)
 {
     memcpy(s->dyn, dynamic_states, sizeof dynamic_states);
+    if (!s->vp.viewportCount) {
+        s->dyn[0] = VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT;
+        s->dyn[1] = VK_DYNAMIC_STATE_SCISSOR_WITH_COUNT;
+    }
     uint32_t n = BASE_DYNAMIC;
     if (g.dynamic_a2c)
         s->dyn[n++] = VK_DYNAMIC_STATE_ALPHA_TO_COVERAGE_ENABLE_EXT;
@@ -643,6 +647,19 @@ static void release_modules(state *s)
             nvn_module_release(s->held[i]);
             s->held[i] = 0;
         }
+}
+
+bool nvn_pipe_dynamic_count(const nvn_pipe_key *k)
+{
+    /* The NV palette and swizzle chains carry an array sized to the viewport
+     * count. Emulated swizzles also change the final shader itself. */
+    if (!g.multi_viewport || k->shading_rate || k->last_viewport >= 16 ||
+        k->viewport_swizzle != NVN_VIEWPORT_SWIZZLE_IDENTITY)
+        return false;
+    for (unsigned i = 0; i < k->last_viewport; i++)
+        if (k->extra_swizzles[i] != NVN_VIEWPORT_SWIZZLE_IDENTITY)
+            return false;
+    return true;
 }
 
 /** @brief Fills s for k, holding the module handle of every stage; false (nothing held) when one cannot be made. */
@@ -706,6 +723,8 @@ static bool fill_state(state *s, const nvn_pipe_key *k)
                                                                                  : NULL,
                                                  .viewportCount = count,
                                                  .scissorCount = count };
+    if (nvn_pipe_dynamic_count(k))
+        s->vp.viewportCount = s->vp.scissorCount = 0;
     s->sri.sType = (VkStructureType)1000164000;
     s->sri.pNext = s->vp.pNext;
     s->sri.shadingRateImageEnable = VK_TRUE;
@@ -877,8 +896,10 @@ static void stage_of(const nvn_pipe_key *k, uint32_t s, stage_key *o)
         o->negative_one_to_one = k->negative_one_to_one;
         o->conservative_dilate = k->conservative_dilate;
         o->viewport_swizzle = k->viewport_swizzle;
-        o->last_viewport = k->last_viewport;
-        memcpy(o->extra_swizzles, k->extra_swizzles, sizeof o->extra_swizzles);
+        if (!nvn_pipe_dynamic_count(k)) {
+            o->last_viewport = k->last_viewport;
+            memcpy(o->extra_swizzles, k->extra_swizzles, sizeof o->extra_swizzles);
+        }
         o->provoking_last = k->provoking_last;
     }
 }
