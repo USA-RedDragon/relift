@@ -265,15 +265,16 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-prompts",
-        why: "button prompts for any guest: Kenney's glyphs and relift's own per controller family, the [prompts] table, the font writer and the overlay a run picks from; knows no guest",
+        why: "button prompts for any guest: Kenney's glyphs and relift's own per controller family, the [prompts] table and icon styles (serde), the font writer and overlay; the icon example exports PNGs; knows no guest",
         normal: &[
             "read-fonts",
             "relift-input",
+            "serde",
             "skrifa",
             "toml",
             "write-fonts",
         ],
-        dev: &["relift-cache"],
+        dev: &["png", "relift-cache"],
         build: NONE,
     },
     Charter {
