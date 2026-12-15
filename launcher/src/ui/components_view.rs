@@ -147,7 +147,7 @@ fn fraction(got: u64, size: Option<u64>) -> Option<f32> {
     size.filter(|s| *s > 0).map(|s| got as f32 / s as f32)
 }
 
-fn percent(got: u64, size: u64) -> u64 {
+pub(super) fn percent(got: u64, size: u64) -> u64 {
     if size == 0 {
         0
     } else {
