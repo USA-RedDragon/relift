@@ -146,6 +146,8 @@ __declspec(dllimport) void *HeapCreate(unsigned, word, word);
 __declspec(dllimport) int HeapDestroy(void *);
 __declspec(dllimport) word HeapSize(void *, unsigned, void *);
 __declspec(dllimport) void *HeapReAlloc(void *, unsigned, void *, word);
+__declspec(dllimport) void *EncodePointer(void *);
+__declspec(dllimport) void *DecodePointer(void *);
 __declspec(dllimport) void *GetProcessHeap(void);
 __declspec(dllimport) void *HeapAlloc(void *, unsigned, word);
 __declspec(dllimport) int HeapFree(void *, unsigned, void *);
@@ -153,6 +155,9 @@ __declspec(dllimport) unsigned GetLastError(void);
 __declspec(dllimport) void SetLastError(unsigned);
 __declspec(dllimport) unsigned GetCurrentThreadId(void);
 __declspec(dllimport) int InitializeCriticalSectionAndSpinCount(void *, unsigned);
+__declspec(dllimport) int InitializeCriticalSectionEx(void *, unsigned, unsigned);
+__declspec(dllimport) void InitializeSRWLock(void *);
+__declspec(dllimport) void InitializeConditionVariable(void *);
 __declspec(dllimport) void EnterCriticalSection(void *);
 __declspec(dllimport) void LeaveCriticalSection(void *);
 __declspec(dllimport) void DeleteCriticalSection(void *);
@@ -266,7 +271,14 @@ int start(void *module, unsigned reason, void *reserved)
             return 0;
         _register_onexit_function(table, bye_a);
         _register_onexit_function(table, bye_b);
-        InitializeCriticalSectionAndSpinCount(cs, 4000);
+        void *encoded = EncodePointer(cs);
+        if (encoded == cs || DecodePointer(encoded) != cs || !EncodePointer(0) || DecodePointer(EncodePointer(0)))
+            return 0;
+        word srw = 1, cv = 2;
+        InitializeSRWLock(&srw);
+        InitializeConditionVariable(&cv);
+        if (srw || cv || !InitializeCriticalSectionEx(cs, 4000, 0x1000000))
+            return 0;
         DisableThreadLibraryCalls(module);
     }
     return 1;

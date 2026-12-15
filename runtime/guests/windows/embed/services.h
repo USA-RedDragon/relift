@@ -514,6 +514,42 @@ SVC(svc_kernel32_InitializeCriticalSectionAndSpinCount)
     RET(1);
 }
 SVC(svc_kernel32_InitializeCriticalSection) { svc_kernel32_InitializeCriticalSectionAndSpinCount(c, mem); }
+/* The cookie is private to one image, even on a shared host thread. */
+SVC(svc_kernel32_EncodePointer)
+{
+    embed_image *im = c->thread->image;
+    if (!im->pointer_cookie) {
+        uint64_t key = 0;
+        FILE *rng = fopen("/dev/urandom", "rb");
+        int ok = rng && fread(&key, sizeof key, 1, rng) == 1;
+        if (rng)
+            fclose(rng);
+        if (!ok || !key) {
+            embed_fault(c, GUEST);
+            return;
+        }
+        im->pointer_cookie = key;
+    }
+    RET(A(0) ^ im->pointer_cookie);
+}
+SVC(svc_kernel32_DecodePointer) { svc_kernel32_EncodePointer(c, mem); }
+SVC(svc_kernel32_InitializeCriticalSectionEx)
+{
+    /* CRITICAL_SECTION_NO_DEBUG_INFO is the only documented option. */
+    if ((uint32_t)A(2) & ~UINT32_C(0x01000000)) {
+        set_error(c, mem, 87);
+        RET(0);
+        return;
+    }
+    svc_kernel32_InitializeCriticalSectionAndSpinCount(c, mem);
+}
+SVC(svc_kernel32_InitializeSRWLock)
+{
+    uint64_t p = A(0);
+    CHECK(p, 8, 1);
+    rl_st64(mem, p, 0);
+}
+SVC(svc_kernel32_InitializeConditionVariable) { svc_kernel32_InitializeSRWLock(c, mem); }
 static int cs_take(rl_ctx *c, uint8_t *mem, uint64_t cs, int fault)
 {
     if (!embed_access(c, cs, 40, 1, 8))

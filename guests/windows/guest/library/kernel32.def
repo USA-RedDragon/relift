@@ -22,6 +22,11 @@ EXPORTS
     HeapDestroy
     HeapReAlloc
     HeapSize
+    InitializeCriticalSectionEx
+    InitializeSRWLock
+    InitializeConditionVariable
+    EncodePointer
+    DecodePointer
     GetProcessHeap
     HeapAlloc
     HeapFree
