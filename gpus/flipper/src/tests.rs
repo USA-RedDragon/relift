@@ -888,6 +888,120 @@ fn with_write_stamps_a_texture_rewritten_between_draws_is_read_again() {
     assert_eq!(gpu.texture_bytes_hashed(), 2 * hashed);
 }
 
+fn tmem_write(gpu: &mut Gpu, mem: &[u8], regs: &[(u8, u32)]) {
+    let stream: Vec<_> = regs.iter().flat_map(|&(r, v)| bp(r, v)).collect();
+    gpu.write(&stream, mem, &mut |_| {}).unwrap();
+}
+
+fn tmem_draw(gpu: &mut Gpu, mem: &[u8]) -> Vec<u8> {
+    let mut rgba = Vec::new();
+    gpu.write(&[0x80, 0, 0], mem, &mut |e| {
+        if let Event::Draw(d) = e {
+            rgba.extend_from_slice(&d.maps[0].as_ref().unwrap().rgba);
+        }
+    })
+    .unwrap();
+    rgba
+}
+
+#[test]
+fn tmem_preload_survives_ram_writes_and_automatic_invalidation() {
+    let mut gpu = Gpu::default();
+    let mut mem = [0; 128];
+    gpu.write(LESSON8_FIFO, &mem, &mut |_| {}).unwrap();
+    gpu.set_stamps(Some(Box::new(|_, _| 1)));
+    mem[0] = 0xf8;
+    tmem_write(
+        &mut gpu,
+        &mem,
+        &[
+            (0x60, 0),
+            (0x61, 17),
+            (0x63, 1),
+            (0x88, 4 << 20 | 3 << 10 | 3),
+            (0x8c, 1 << 21 | 17),
+            (0x94, 0),
+            (0x80, 0),
+        ],
+    );
+    mem[..2].copy_from_slice(&[0, 31]);
+    assert_eq!(&tmem_draw(&mut gpu, &mem)[..4], &[255, 0, 0, 255]);
+    let hashed = gpu.texture_bytes_hashed();
+    tmem_write(&mut gpu, &mem, &[(0x66, 0x1000), (0x63, 0)]);
+    assert_eq!(&tmem_draw(&mut gpu, &mem)[..4], &[255, 0, 0, 255]);
+    assert_eq!(gpu.texture_bytes_hashed(), hashed);
+    tmem_write(&mut gpu, &mem, &[(0x63, 1)]);
+    assert_eq!(&tmem_draw(&mut gpu, &mem)[..4], &[0, 0, 255, 255]);
+    tmem_write(&mut gpu, &mem, &[(0x8c, 17)]);
+    assert_eq!(&tmem_draw(&mut gpu, &mem)[..4], &[0, 0, 255, 255]);
+    gpu.set_stamps(None);
+    assert_eq!(&tmem_draw(&mut gpu, &mem)[..4], &[0, 0, 255, 255]);
+    mem[..2].copy_from_slice(&[0x07, 0xe0]);
+    tmem_write(&mut gpu, &mem, &[(0x66, 0x1000)]);
+    assert_eq!(&tmem_draw(&mut gpu, &mem)[..4], &[0, 255, 0, 255]);
+}
+
+#[test]
+fn tmem_preload_alternates_mips_and_shares_the_upper_bank_with_tlut() {
+    let mut gpu = Gpu::default();
+    let mut mem = [0; 128];
+    gpu.write(LESSON8_FIFO, &mem, &mut |_| {}).unwrap();
+    for (i, line) in mem.as_chunks_mut::<32>().0.iter_mut().enumerate() {
+        line.fill([11, 33, 22, 44][i]);
+    }
+    tmem_write(
+        &mut gpu,
+        &mem,
+        &[
+            (0x60, 0),
+            (0x61, 9),
+            (0x63, 2),
+            (0x60, 2),
+            (0x61, 0x4000),
+            (0x63, 2),
+            (0x88, 1 << 20 | 3 << 10 | 7),
+            (0x8c, 1 << 21 | 9),
+            (0x90, 0x4000),
+            (0x80, 1 << 5),
+        ],
+    );
+    assert_eq!(&gpu.state().tlut[..2], &[22, 22]);
+    let rgba = tmem_draw(&mut gpu, &mem);
+    assert_eq!([0, 32, 40, 42].map(|i| rgba[i * 4]), [11, 22, 33, 44]);
+    tmem_write(&mut gpu, &mem, &[(0x64, 0), (0x65, 1 << 10)]);
+    assert_eq!(tmem_draw(&mut gpu, &mem)[32 * 4], 11);
+}
+
+#[test]
+fn tmem_preload_deinterleaves_rgba8_lines() {
+    let mut gpu = Gpu::default();
+    let mut mem = [0; 128];
+    gpu.write(LESSON8_FIFO, &mem, &mut |_| {}).unwrap();
+    for (i, pair) in mem.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+        let n = (i / 16) as u8 * 2;
+        pair.copy_from_slice(&[n + 1, n + 2]);
+    }
+    tmem_write(
+        &mut gpu,
+        &mem,
+        &[
+            (0x60, 0),
+            (0x61, 9),
+            (0x62, 0x4000),
+            (0x63, 3 << 15 | 2),
+            (0x88, 6 << 20 | 3 << 10 | 7),
+            (0x8c, 1 << 21 | 9),
+            (0x90, 0x4000),
+            (0x80, 0),
+        ],
+    );
+    mem.fill(0);
+    assert_eq!(&gpu.state().tlut[32..34], &[7, 8]);
+    let rgba = tmem_draw(&mut gpu, &mem);
+    assert_eq!(&rgba[..4], &[2, 3, 4, 1]);
+    assert_eq!(&rgba[16..20], &[6, 7, 8, 5]);
+}
+
 #[test]
 fn a_bad_opcode_is_reported_and_the_stream_goes_on() {
     let mut gpu = Gpu::default();

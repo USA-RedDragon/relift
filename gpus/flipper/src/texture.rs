@@ -99,6 +99,36 @@ impl TexMap {
         }
     }
 
+    /// IMAGE1 selects a preloaded texture. IMAGE1 and IMAGE2 point to
+    /// 32-byte lines, not main-memory addresses.
+    pub(crate) fn manual_lines(bp: &[u32; 256], n: usize) -> Option<[usize; 2]> {
+        let b = bank(n & 7);
+        (bp[0x8c + b] & (1 << 21) != 0)
+            .then(|| [bp[0x8c + b], bp[0x90 + b]].map(|reg| (reg & 0x7fff) as usize))
+    }
+
+    /// Reassemble the layout consumed by the ordinary tiled decoder. Mips
+    /// alternate banks, except RGBA8 which takes both planes for every tile.
+    pub(crate) fn resident_chain(&self, st: &crate::State, mut lines: [usize; 2]) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        for level in 0..self.levels() {
+            let size = self
+                .level(level)
+                .size()
+                .expect("a supported texture format");
+            for i in 0..size / 32 {
+                let plane = if self.format == TF_RGBA8 {
+                    i & 1
+                } else {
+                    level & 1
+                };
+                bytes.extend_from_slice(st.tmem_line(lines[plane]));
+                lines[plane] += 1;
+            }
+        }
+        bytes
+    }
+
     /// The tile size in texels and bytes, None for a format not decoded.
     fn tile(&self) -> Option<(u32, u32, usize)> {
         Some(match self.format {

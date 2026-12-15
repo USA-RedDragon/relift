@@ -45,6 +45,9 @@ pub struct State {
     /// The palette memory (TLUT): BP 0x65 copies `count` 32-byte lines
     /// from the address BP 0x64 holds (<< 5) to byte offset `addr << 9`.
     pub tlut: Vec<u8>,
+    /// TMEM's lower half. The upper half is the palette memory above.
+    texture_ram: Vec<u8>,
+    pub(crate) tmem_generation: [u64; 2],
     bp_mask: u32,
 }
 
@@ -66,6 +69,8 @@ impl Default for State {
             xf_regs: [0; XF_REG_COUNT],
             konst: [0; 8],
             tlut: vec![0; TLUT_BYTES],
+            texture_ram: vec![0; TLUT_BYTES],
+            tmem_generation: [0; 2],
             bp_mask: 0xFF_FFFF,
         }
     }
@@ -102,6 +107,45 @@ impl State {
         }
     }
 
+    /// A line is wholly in one half of TMEM. A chain extending past the end
+    /// reads zeros rather than indexing outside the GPU's storage.
+    pub(crate) fn tmem_line(&self, line: usize) -> &[u8] {
+        let at = line * 32;
+        match at / TLUT_BYTES {
+            0 => &self.texture_ram[at..at + 32],
+            1 => &self.tlut[at - TLUT_BYTES..at - TLUT_BYTES + 32],
+            _ => &[0; 32],
+        }
+    }
+
+    /// BP 60-63: snapshot whole tiles on the trigger, not when a texture is
+    /// sampled. Type 3 alternates AR and GB lines between two destinations.
+    fn preload(&mut self, mem: &mut dyn FnMut(u32, usize) -> Vec<u8>) {
+        let mode = self.bp[0x63];
+        let planes = if mode >> 15 & 3 == 3 { 2 } else { 1 };
+        let mut count = (mode & 0x7fff) as usize;
+        let starts = [self.bp[0x61] as usize, self.bp[0x62] as usize];
+        for &line in &starts[..planes] {
+            count = count.min((2 * TLUT_BYTES / 32).saturating_sub(line));
+        }
+        if count == 0 {
+            return;
+        }
+        let bytes = mem(self.bp[0x60] << 5, count * planes * 32);
+        for (i, src) in bytes.as_chunks::<32>().0.iter().enumerate() {
+            let at = (starts[i % planes] + i / planes) * 32;
+            let bank = at / TLUT_BYTES;
+            let dst = if bank == 0 {
+                &mut self.texture_ram
+            } else {
+                &mut self.tlut
+            };
+            let offset = at % TLUT_BYTES;
+            dst[offset..offset + 32].copy_from_slice(src);
+            self.tmem_generation[bank] = self.tmem_generation[bank].wrapping_add(1);
+        }
+    }
+
     /// Applies `cmd`. Each draw it makes and each BP load (after it is
     /// applied) is given to `on_event` with the state of its point in the
     /// stream: a plain command at once, a display list's in order, each
@@ -127,7 +171,9 @@ impl State {
                     *r = (*r & !self.bp_mask) | (value & self.bp_mask);
                     self.bp_mask = 0xFF_FFFF;
                 }
-                if *reg == 0x65 {
+                if *reg == 0x63 {
+                    self.preload(mem);
+                } else if *reg == 0x65 {
                     let v = self.bp[0x65];
                     let (dst, n) = (
                         ((v & 0x3FF) << 9) as usize,
@@ -136,6 +182,9 @@ impl State {
                     let n = n.min(TLUT_BYTES.saturating_sub(dst));
                     let bytes = mem((self.bp[0x64] & 0xFF_FFFF) << 5, n);
                     self.tlut[dst..dst + n].copy_from_slice(&bytes);
+                    if n != 0 {
+                        self.tmem_generation[1] = self.tmem_generation[1].wrapping_add(1);
+                    }
                 }
                 on_event(self, cmd);
             }
