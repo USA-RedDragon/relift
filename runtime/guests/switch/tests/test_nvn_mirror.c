@@ -4097,6 +4097,29 @@ TEST(nvn_gpu_profile_draws_two_names_the_vertex_count_too)
 }
 
 #if defined(RL_DEBUG_STUB)
+TEST(nvn_trace_marks_an_interrupted_frame_until_a_present_closes_it)
+{
+    t_boot(NULL);
+    const char *dir = getenv("RELIFT_SDMC");
+    CHECK(dir != NULL);
+    char path[PATH_MAX];
+    snprintf(path, sizeof path, "%s/frame-%llu/INCOMPLETE", dir, (unsigned long long)g.presents);
+    nvn_trace_arm(dir, g.presents);
+    nvn_trace_present(NULL);
+    CHECK(nvn_trace_active);
+    nvn_trace_disarm();
+    FILE *f = fopen(path, "r");
+    CHECK(f != NULL);
+    fclose(f);
+    nvn_trace_arm(dir, g.presents);
+    nvn_trace_present(NULL);
+    CHECK(nvn_trace_active);
+    g.presents++;
+    nvn_trace_present(NULL);
+    CHECK(!nvn_trace_active);
+    CHECK(fopen(path, "r") == NULL);
+}
+
 TEST(nvn_snapshot_one_present_records_the_first_and_last_commands)
 {
     t_boot(NULL);
