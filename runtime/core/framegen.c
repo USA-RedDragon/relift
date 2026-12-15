@@ -511,9 +511,12 @@ uint64_t rl_fg_scene_capture(const rl_post_device *d, uint64_t cmd, const rl_ups
 bool rl_fg_scene_attach(uint64_t token, uint64_t number)
 {
     pthread_mutex_lock(&g_mu);
-    field *f = &G.ring[number % RING];
-    bool ok = number && number == G.number && token && token == G.pending.number && G.pending.has_hudless;
+    bool flow = !number;
+    bool ok = (flow || number == G.number) && token && token == G.pending.number && G.pending.has_hudless;
     if (ok) {
+        if (flow)
+            number = G.number + 1;
+        field *f = &G.ring[number % RING];
         /* Reuse the old ring slot's allocation for the next candidate. No transfer or host wait at present. */
         field old = *f;
         f->hudless = G.pending.hudless;
@@ -524,6 +527,13 @@ bool rl_fg_scene_attach(uint64_t token, uint64_t number)
         G.pending.hl_w = old.hl_w;
         G.pending.hl_h = old.hl_h;
         G.pending.has_hudless = false;
+        if (flow) {
+            /* Publish the scene even without a camera. A zero active width means optical flow only. */
+            f->number = number;
+            f->w = f->h = 0;
+            f->reset = false;
+            __atomic_store_n(&G.number, number, __ATOMIC_RELEASE);
+        }
     }
     pthread_mutex_unlock(&g_mu);
     return ok;
@@ -656,6 +666,15 @@ void rl_fg_capture_retire(void)
     pthread_mutex_lock(&g_mu);
     /* Each guest frame's captures have their own pool, reset when the frame CAP_FRAMES later takes it. */
     pthread_mutex_unlock(&g_mu);
+}
+
+bool rl_fg_scene_only(uint64_t number)
+{
+    pthread_mutex_lock(&g_mu);
+    const field *f = &G.ring[number % RING];
+    bool scene = number && f->number == number && !f->w;
+    pthread_mutex_unlock(&g_mu);
+    return scene;
 }
 
 bool rl_fg_flow_allowed(void)
@@ -868,8 +887,8 @@ static bool ffx_make(uint64_t cmd, const field *f, bool flow, const rl_fg_frame 
         .depth_inverted = true,
     };
     /* The frames without their UI, where the upscaler's output was kept for this field and the one before. */
-    const field *pf = flow ? NULL : &G.ring[(f->number - 1) % RING];
-    bool hudless = !flow && f->has_hudless && pf->number + 1 == f->number && pf->has_hudless &&
+    const field *pf = &G.ring[(f->number - 1) % RING];
+    bool hudless = f->has_hudless && pf->number + 1 == f->number && pf->has_hudless &&
                    f->hl_w == cur->width && f->hl_h == cur->height && pf->hl_w == cur->width && pf->hl_h == cur->height;
     bool continuous = G.fi_last_cur == prev->image && G.fi_last_flow == flow;
     rl_ffxfi_frame_in fin = {
@@ -955,6 +974,7 @@ bool rl_fg_make(const rl_post_device *dev, uint64_t cmd, uint64_t number, const 
     if (flow && !G.started)
         (void)start(dev);
     field *f = flow ? &G.flow : &G.ring[number % RING];
+    flow = flow || (f->number == number && !f->w && f->has_hudless);
     if (G.started && G.dev.device == dev->device && (flow || (f->number == number && !f->reset && f->w)) &&
         prev->width == cur->width && prev->height == cur->height && prev->format == cur->format) {
         drop_views();

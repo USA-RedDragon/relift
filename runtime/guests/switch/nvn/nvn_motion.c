@@ -967,8 +967,12 @@ void nvn_motion_present(replay *r, const vimg *target, const uint32_t rect[4])
     }
     uint64_t latest = rl_fg_latest();
     M.upscaler_fields = latest - M.field_seen > M.own_fields;
-    if (token && M.own_fields && !M.upscaler_fields && rl_fg_scene_attach(token, latest) && M.log)
-        rl_log(RL_LOG_INFO, "nvn", "motion: field %llu uses the scene before UI", (unsigned long long)latest);
+    if (token && !M.upscaler_fields && rl_fg_scene_attach(token, M.own_fields ? latest : 0)) {
+        latest = rl_fg_latest();
+        if (M.log)
+            rl_log(RL_LOG_INFO, "nvn", "motion: field %llu uses the scene before UI (%s)",
+                   (unsigned long long)latest, M.own_fields ? "camera" : "optical flow");
+    }
     M.own_fields = 0;
     M.field_seen = latest;
     M.frames++;

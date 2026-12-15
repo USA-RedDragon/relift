@@ -1751,8 +1751,12 @@ static bool fg_hud_run(int *hud_wrong, int *bg_wrong, bool separate, bool camera
             token = rl_fg_scene_capture(&dev, (uint64_t)(uintptr_t)T.cb, &in.out, in.out_rect);
             in.out.image = 0;
         }
-        rl_fg_capture(&dev, (uint64_t)(uintptr_t)T.cb, &in);
-        if (separate)
+        if (!separate || camera)
+            rl_fg_capture(&dev, (uint64_t)(uintptr_t)T.cb, &in);
+        if (separate && !camera) {
+            uint64_t before = rl_fg_latest();
+            ok = rl_fg_scene_attach(token, 0) && rl_fg_latest() == before + 1 && !rl_fg_scene_attach(token, 0);
+        } else if (separate)
             ok = !rl_fg_scene_attach(token, rl_fg_latest() + 1) && rl_fg_scene_attach(token, rl_fg_latest()) &&
                  !rl_fg_scene_attach(token, rl_fg_latest());
         barrier_all();
@@ -1818,6 +1822,16 @@ TEST(framegen_preserves_a_late_ui_pass_without_an_upscaler)
     CHECK(fg_hud_run(&hud, &bg, true, true));
     CHECK_EQ(hud, 0);
     CHECK(bg * 20 < 128 * 50);
+}
+
+TEST(framegen_keeps_the_scene_when_camera_search_fails)
+{
+    if (!start())
+        return;
+    fg_fresh("2x");
+    int hud, bg;
+    CHECK(fg_hud_run(&hud, &bg, true, false));
+    CHECK_EQ(hud, 0);
 }
 
 TEST(framegen_keeps_the_upscalers_scene_with_reconstructed_motion)

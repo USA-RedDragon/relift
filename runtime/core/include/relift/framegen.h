@@ -31,7 +31,7 @@ RL_RUNTIME_API bool rl_fg_capture_camera(const rl_post_device *d, uint64_t cmd, 
 /** @brief Snapshot a scene before a late UI draw. The source is in GENERAL layout; the token is valid until the next capture. */
 RL_RUNTIME_API uint64_t rl_fg_scene_capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_image *image,
                                             rl_upscale_rect rect);
-/** @brief Attach the verified scene to this frame's field before handing the frame to the presenter. */
+/** @brief Attach the verified scene to this frame's field, or publish it alone for optical flow (number zero). */
 RL_RUNTIME_API bool rl_fg_scene_attach(uint64_t token, uint64_t number);
 
 /**
