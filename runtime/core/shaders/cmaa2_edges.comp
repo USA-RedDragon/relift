@@ -1,0 +1,161 @@
+#version 450
+/**
+ * @file cmaa2_edges.comp
+ * @brief CMAA2's first pass, EdgesColor2x2CS of CMAA2.hlsl: edge detection on 2x2 pixel blocks with local contrast
+ * adaptation, the list of shape candidates and the packed edges.
+ */
+layout(local_size_x = 16, local_size_y = 16) in;
+#include "cmaa2.glsl"
+
+shared vec4 g_groupShared2x2FracEdgesH[CMAA2_CS_INPUT_KERNEL_SIZE_X * CMAA2_CS_INPUT_KERNEL_SIZE_Y];
+shared vec4 g_groupShared2x2FracEdgesV[CMAA2_CS_INPUT_KERNEL_SIZE_X * CMAA2_CS_INPUT_KERNEL_SIZE_Y];
+
+void GroupsharedLoadQuadHV(uint addr, out vec2 e00, out vec2 e10, out vec2 e01, out vec2 e11)
+{
+    vec4 valH = g_groupShared2x2FracEdgesH[addr];
+    e00.y = valH.x;
+    e10.y = valH.y;
+    e01.y = valH.z;
+    e11.y = valH.w;
+    vec4 valV = g_groupShared2x2FracEdgesV[addr];
+    e00.x = valV.x;
+    e10.x = valV.y;
+    e01.x = valV.z;
+    e11.x = valV.w;
+}
+
+void main()
+{
+    uvec3 groupID = gl_WorkGroupID;
+    uvec3 groupThreadID = gl_LocalInvocationID;
+    // screen position in the input (expanded) kernel (shifted one 2x2 block up/left); signed, the picture's own
+    // border reads as its nearest pixel
+    ivec2 pixelPos = ivec2(groupID.xy) * ivec2(int(CMAA2_CS_OUTPUT_KERNEL_SIZE_X), int(CMAA2_CS_OUTPUT_KERNEL_SIZE_Y)) +
+                     ivec2(groupThreadID.xy) - ivec2(1, 1);
+    pixelPos *= ivec2(2, 2);
+
+    const ivec2 qeOffsets[4] = ivec2[4](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1, 1));
+    const uint rowStride2x2 = CMAA2_CS_INPUT_KERNEL_SIZE_X;
+    const uint centerAddr2x2 = groupThreadID.x + groupThreadID.y * rowStride2x2;
+    const bool inOutputKernel = !(groupThreadID.x == (CMAA2_CS_INPUT_KERNEL_SIZE_X - 1u) || groupThreadID.x == 0u ||
+                                  groupThreadID.y == (CMAA2_CS_INPUT_KERNEL_SIZE_Y - 1u) || groupThreadID.y == 0u);
+
+    int i;
+    vec2 qe0, qe1, qe2, qe3;
+    uvec4 outEdges = uvec4(0, 0, 0, 0);
+
+    // edge detection
+    float pixelLumas[3 * 3 - 1];
+    for (i = 0; i < 3 * 3 - 1; i++) {
+        vec3 color = LoadSourceColor(pixelPos, ivec2(i % 3, i / 3));
+        pixelLumas[i] = RGBToLumaForEdges(color);
+    }
+    qe0 = ComputeEdgeLuma(0, 0, pixelLumas);
+    qe1 = ComputeEdgeLuma(1, 0, pixelLumas);
+    qe2 = ComputeEdgeLuma(0, 1, pixelLumas);
+    qe3 = ComputeEdgeLuma(1, 1, pixelLumas);
+
+    g_groupShared2x2FracEdgesV[centerAddr2x2 + rowStride2x2 * 0u] = vec4(qe0.x, qe1.x, qe2.x, qe3.x);
+    g_groupShared2x2FracEdgesH[centerAddr2x2 + rowStride2x2 * 0u] = vec4(qe0.y, qe1.y, qe2.y, qe3.y);
+
+    memoryBarrierShared();
+    barrier();
+
+    if (inOutputKernel) {
+        vec2 topRow = g_groupShared2x2FracEdgesH[centerAddr2x2 - rowStride2x2].zw;  // top row's bottom edge
+        vec2 leftColumn = g_groupShared2x2FracEdgesV[centerAddr2x2 - 1u].yw;        // left column's right edge
+
+        bool someNonZeroEdges =
+            any(notEqual(vec4(qe0, qe1) + vec4(qe2, qe3) + vec4(topRow[0], topRow[1], leftColumn[0], leftColumn[1]), vec4(0.0)));
+
+        if (someNonZeroEdges) {
+            // Clear deferred color list heads to empty (if potentially needed - even though some edges might get
+            // culled by local contrast adaptation step below, it's still cheaper to just clear it without
+            // additional logic)
+            ivec2 quad = pixelPos / 2;
+            if (pixelPos.x >= 0 && pixelPos.y >= 0 && pixelPos.x < pc.size.x && pixelPos.y < pc.size.y)
+                heads_tex[uint(quad.y) * heads_stride() + uint(quad.x)] = 0xFFFFFFFFu;
+
+            vec4 ce[4];
+
+            // local contrast adaptation
+            vec2 dummyd0, dummyd1, dummyd2;
+            vec2 neighbourhood[4][4];
+
+            ////////////////////////////////////////////////////////////////////////////////////////////////
+            // load & unpack kernel data from SLM
+            GroupsharedLoadQuadHV(centerAddr2x2 - rowStride2x2 - 1u, dummyd0, dummyd1, dummyd2, neighbourhood[0][0]);
+            GroupsharedLoadQuadHV(centerAddr2x2 - rowStride2x2, dummyd0, dummyd1, neighbourhood[1][0], neighbourhood[2][0]);
+            GroupsharedLoadQuadHV(centerAddr2x2 - rowStride2x2 + 1u, dummyd0, dummyd1, neighbourhood[3][0], dummyd2);
+            GroupsharedLoadQuadHV(centerAddr2x2 - 1u, dummyd0, neighbourhood[0][1], dummyd1, neighbourhood[0][2]);
+            GroupsharedLoadQuadHV(centerAddr2x2 + 1u, neighbourhood[3][1], dummyd0, neighbourhood[3][2], dummyd1);
+            GroupsharedLoadQuadHV(centerAddr2x2 - 1u + rowStride2x2, dummyd0, neighbourhood[0][3], dummyd1, dummyd2);
+            GroupsharedLoadQuadHV(centerAddr2x2 + rowStride2x2, neighbourhood[1][3], neighbourhood[2][3], dummyd0, dummyd1);
+            neighbourhood[1][0].y = topRow[0];      // already in registers
+            neighbourhood[2][0].y = topRow[1];      // already in registers
+            neighbourhood[0][1].x = leftColumn[0];  // already in registers
+            neighbourhood[0][2].x = leftColumn[1];  // already in registers
+            neighbourhood[1][1] = qe0;              // already in registers
+            neighbourhood[2][1] = qe1;              // already in registers
+            neighbourhood[1][2] = qe2;              // already in registers
+            neighbourhood[2][2] = qe3;              // already in registers
+            ////////////////////////////////////////////////////////////////////////////////////////////////
+
+            topRow[0] = float((topRow[0] - ComputeLocalContrastH(0, -1, neighbourhood)) > GetActualEdgeThreshold());
+            topRow[1] = float((topRow[1] - ComputeLocalContrastH(1, -1, neighbourhood)) > GetActualEdgeThreshold());
+            leftColumn[0] = float((leftColumn[0] - ComputeLocalContrastV(-1, 0, neighbourhood)) > GetActualEdgeThreshold());
+            leftColumn[1] = float((leftColumn[1] - ComputeLocalContrastV(-1, 1, neighbourhood)) > GetActualEdgeThreshold());
+
+            ce[0].x = float((qe0.x - ComputeLocalContrastV(0, 0, neighbourhood)) > GetActualEdgeThreshold());
+            ce[0].y = float((qe0.y - ComputeLocalContrastH(0, 0, neighbourhood)) > GetActualEdgeThreshold());
+            ce[1].x = float((qe1.x - ComputeLocalContrastV(1, 0, neighbourhood)) > GetActualEdgeThreshold());
+            ce[1].y = float((qe1.y - ComputeLocalContrastH(1, 0, neighbourhood)) > GetActualEdgeThreshold());
+            ce[2].x = float((qe2.x - ComputeLocalContrastV(0, 1, neighbourhood)) > GetActualEdgeThreshold());
+            ce[2].y = float((qe2.y - ComputeLocalContrastH(0, 1, neighbourhood)) > GetActualEdgeThreshold());
+            ce[3].x = float((qe3.x - ComputeLocalContrastV(1, 1, neighbourhood)) > GetActualEdgeThreshold());
+            ce[3].y = float((qe3.y - ComputeLocalContrastH(1, 1, neighbourhood)) > GetActualEdgeThreshold());
+
+            // left
+            ce[0].z = leftColumn[0];
+            ce[1].z = ce[0].x;
+            ce[2].z = leftColumn[1];
+            ce[3].z = ce[2].x;
+
+            // top
+            ce[0].w = topRow[0];
+            ce[1].w = topRow[1];
+            ce[2].w = ce[0].y;
+            ce[3].w = ce[1].y;
+
+            for (i = 0; i < 4; i++) {
+                const ivec2 localPixelPos = pixelPos + qeOffsets[i];
+
+                const vec4 edges = ce[i];
+
+                // if there's at least one two edge corner, this is a candidate for simple or complex shape
+                // processing...
+                bool isCandidate = (edges.x * edges.y + edges.y * edges.z + edges.z * edges.w + edges.w * edges.x) != 0.0;
+                if (isCandidate) {
+                    uint counterIndex = atomicAdd(control[CTL_CANDIDATES], 1u);
+                    if (counterIndex < uint(shape_candidates.length()))
+                        shape_candidates[counterIndex] = (uint(localPixelPos.x) << 18) | (0u << 14) | uint(localPixelPos.y);
+                }
+
+                // Write out edges - we write out all, including empty pixels, to make sure shape detection edge
+                // tracing doesn't continue on previous frame's edges that no longer exist.
+                outEdges[i] = PackEdges(edges);
+            }
+        }
+    }
+
+    // finally, write the edges!
+    if (inOutputKernel) {
+        if (pixelPos.x >= 0 && pixelPos.y >= 0 && pixelPos.x < pc.size.x) {
+            uint at = uint(pixelPos.x / 2);
+            if (pixelPos.y < pc.size.y)
+                edges_tex[uint(pixelPos.y) * edges_stride() + at] = (outEdges[1] << 4) | outEdges[0];
+            if (pixelPos.y + 1 < pc.size.y)
+                edges_tex[uint(pixelPos.y + 1) * edges_stride() + at] = (outEdges[3] << 4) | outEdges[2];
+        }
+    }
+}

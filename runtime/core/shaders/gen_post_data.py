@@ -19,6 +19,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CORE = os.path.dirname(HERE)
 SMAA = os.path.join(CORE, "..", "third_party", "smaa")
 FSR1 = os.path.join(CORE, "..", "third_party", "fsr1")
+NIS = os.path.join(CORE, "..", "third_party", "nis")
 FSR2 = os.path.join(CORE, "..", "third_party", "fsr2")
 FSR3 = os.path.join(CORE, "..", "third_party", "fsr3")
 OUT = os.path.join(CORE, "post_data.h")
@@ -48,6 +49,10 @@ FSR3_OPTIONS = FSR2_OPTIONS
 
 PASSES = [
     ("fxaa", "fxaa.comp", []),
+    ("cmaa2_edges", "cmaa2_edges.comp", []),
+    ("cmaa2_args", "cmaa2_args.comp", []),
+    ("cmaa2_process", "cmaa2_process.comp", []),
+    ("cmaa2_apply", "cmaa2_apply.comp", []),
     ("smaa_edges", "smaa_edges.comp", []),
     ("smaa_weights", "smaa_weights.comp", []),
     ("smaa_weights_fast", "smaa_weights.comp", ["-DSMAA_DISABLE_DIAG_DETECTION", "-DSMAA_DISABLE_CORNER_DETECTION"]),
@@ -58,6 +63,10 @@ PASSES = [
     ("upscale_buffers", "upscale.comp", ["-DRL_BUFFERS"]),
     ("fsr1", "fsr1.comp", []),
     ("fsr1_buffers", "fsr1.comp", ["-DRL_BUFFERS"]),
+    ("nis", "nis.comp", []),
+    ("nis_buffers", "nis.comp", ["-DRL_BUFFERS"]),
+    ("sgsr", "sgsr.comp", []),
+    ("sgsr_buffers", "sgsr.comp", ["-DRL_BUFFERS"]),
     ("taa", "taa.comp", []),
     ("taa_rcas", "taa_rcas.comp", []),
     ("changemask", "changemask.comp", []),
@@ -73,11 +82,26 @@ PASSES = [
 
 def spirv(src, defines, work):
     out = os.path.join(work, "pass.spv")
-    cmd = ["glslc", "--target-env=vulkan1.0", "-O", "-I", HERE, "-I", SMAA, "-I", FSR1, *defines, os.path.join(HERE, src), "-o", out]
+    cmd = ["glslc", "--target-env=vulkan1.0", "-O", "-I", HERE, "-I", SMAA, "-I", FSR1, "-I", NIS, "-I", work, *defines, os.path.join(HERE, src), "-o", out]
     subprocess.run(cmd, check=True)
     with open(out, "rb") as f:
         data = f.read()
     return struct.unpack(f"<{len(data) // 4}I", data)
+
+
+def nis_coefficients(work):
+    """Write nis_coef.glsl: NIS_Config.h's coef_scale and coef_usm tables as GLSL arrays of 64 phases by 8 floats."""
+    with open(os.path.join(NIS, "NIS_Config.h")) as f:
+        text = f.read()
+    out = []
+    for name in ("coef_scale", "coef_usm"):
+        m = re.search(r"constexpr float " + name + r"\[kPhaseCount\]\[kFilterSize\] = \{(.*?)\};", text, re.S)
+        values = re.findall(r"-?\d+\.\d*f?|-?\d+f", m.group(1))
+        assert len(values) == 64 * 8, (name, len(values))
+        values = [v if v.endswith("f") else v + "f" for v in values]
+        out.append(f"const float nis_{name}[512] = float[](" + ", ".join(values) + ");")
+    with open(os.path.join(work, "nis_coef.glsl"), "w") as f:
+        f.write("\n".join(out) + "\n")
 
 
 def fsr2_spirv(name, options, optimize, work):
@@ -293,6 +317,7 @@ def main():
         "",
     ]
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR", HERE)) as work:
+        nis_coefficients(work)
         for name, src, defines in PASSES:
             words = spirv(src, defines, work)
             lines.append(f"static const uint32_t rl_post_spv_{name}[] = {{")

@@ -177,7 +177,7 @@ static void *open_core(ngx_fns *f, const char **why)
 uint32_t rl_upscale_device_extensions(uint32_t vendor_id, const char *const **names)
 {
     *names = NULL;
-    uint32_t c = rl_setting_enum("picture.upscaler");
+    uint32_t c = rl_upscale_resolve(rl_setting_enum("picture.upscaler"), true, false);
     if (vendor_id != NVIDIA_VENDOR || (c != RL_UPSCALE_AUTO && c != RL_UPSCALE_DLSS))
         return 0;
     static ngx_fns f;

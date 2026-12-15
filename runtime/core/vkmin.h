@@ -82,6 +82,7 @@ enum {
     RLVK_BUFFER_USAGE_TRANSFER_SRC_BIT = 0x1,
     RLVK_BUFFER_USAGE_TRANSFER_DST_BIT = 0x2,
     RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT = 0x20,
+    RLVK_BUFFER_USAGE_INDIRECT_BUFFER_BIT = 0x100,
     RLVK_DESCRIPTOR_TYPE_SAMPLER = 0,
     RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER = 1,
     RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE = 2,
@@ -107,6 +108,7 @@ enum {
     RLVK_FORMAT_R32_SFLOAT = 100,
     RLVK_FORMAT_R32G32_SFLOAT = 103,
     RLVK_FORMAT_R32G32B32A32_SFLOAT = 109,
+    RLVK_ACCESS_INDIRECT_COMMAND_READ_BIT = 0x1,
     RLVK_ACCESS_UNIFORM_READ_BIT = 0x8,
     RLVK_SUBGROUP_FEATURE_QUAD_BIT = 0x80,
     RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE = 3,
@@ -124,6 +126,7 @@ enum {
     RLVK_ACCESS_TRANSFER_WRITE_BIT = 0x1000,
     RLVK_ACCESS_HOST_READ_BIT = 0x2000,
     RLVK_ACCESS_HOST_WRITE_BIT = 0x4000,
+    RLVK_PIPELINE_STAGE_DRAW_INDIRECT_BIT = 0x2,
     RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT = 0x800,
     RLVK_PIPELINE_STAGE_TRANSFER_BIT = 0x1000,
     RLVK_PIPELINE_STAGE_HOST_BIT = 0x4000,
@@ -722,6 +725,8 @@ typedef struct rlvk_semaphore_create_info {
       (rlvk_handle, int32_t, rlvk_handle, uint32_t, uint32_t, const rlvk_handle *, uint32_t, const uint32_t *))     \
     X(vkCmdPushConstants, void, (rlvk_handle, rlvk_handle, rlvk_flags, uint32_t, uint32_t, const void *))           \
     X(vkCmdDispatch, void, (rlvk_handle, uint32_t, uint32_t, uint32_t))                                             \
+    X(vkCmdDispatchIndirect, void, (rlvk_handle, rlvk_handle, uint64_t))                                            \
+    X(vkCmdFillBuffer, void, (rlvk_handle, rlvk_handle, uint64_t, uint64_t, uint32_t))                              \
     X(vkCmdCopyBuffer, void, (rlvk_handle, rlvk_handle, rlvk_handle, uint32_t, const rlvk_buffer_copy *))           \
     X(vkCmdPipelineBarrier, void,                                                                                   \
       (rlvk_handle, rlvk_flags, rlvk_flags, rlvk_flags, uint32_t, const rlvk_memory_barrier *, uint32_t,           \

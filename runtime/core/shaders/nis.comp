@@ -1,0 +1,137 @@
+#version 450
+/**
+ * @file nis.comp
+ * @brief NVIDIA Image Scaling 1.0.3 (MIT; provenance in runtime/third_party/nis)
+ * for the upscaler stage (upscale.c): NVScaler from NIS_Scaler.h, unchanged,
+ * in 32-bit floats and the SDR path. One 256-thread group writes 32 by 24
+ * output pixels. The header's texture calls are macros here, so the picture
+ * it reads and writes is relift's: with RL_BUFFERS buffers of RGBA8 words
+ * (the window pipeline's), without it a sampled image in and a storage image
+ * out (gen_post_data.py builds both). Samples clamp to the input rectangle,
+ * the output stays inside its rectangle, the filter tables come from
+ * NIS_Config.h (nis_coef.glsl, made by gen_post_data.py), and the constants
+ * NVScalerUpdateConfig derives from the sharpness are computed in main. NIS
+ * scales 1x to 2x only (step 0.5 to 1 on both axes); upscale.c runs Lanczos
+ * outside that.
+ */
+layout(local_size_x = 256) in;
+
+/** @brief upscale.comp's push constants and the sharpness (0 to 1, NIS's own slider, 0.5 by default). */
+layout(push_constant) uniform Params {
+    ivec4 src;
+    ivec4 dst;
+    ivec2 src_pitch;
+    ivec2 dst_pitch;
+    int mode;
+    int lobes;
+    vec2 step;
+    vec2 ratio;
+    vec2 offset;
+    float sharp;
+} pc;
+
+#ifdef RL_BUFFERS
+layout(std430, binding = 0) readonly buffer In { uint px[]; } src_buf;
+layout(std430, binding = 1) writeonly buffer Out { uint px[]; } dst_buf;
+vec4 fetch_raw(ivec2 p) { return unpackUnorm4x8(src_buf.px[p.y * pc.src_pitch.x + p.x]); }
+void store(ivec2 p, vec4 c) { dst_buf.px[p.y * pc.dst_pitch.x + p.x] = packUnorm4x8(c); }
+#else
+layout(binding = 0) uniform sampler2D src_img;
+layout(binding = 1) uniform writeonly image2D dst_img;
+vec4 fetch_raw(ivec2 p) { return texelFetch(src_img, p, 0); }
+void store(ivec2 p, vec4 c) { imageStore(dst_img, p, c); }
+#endif
+
+#include "nis_coef.glsl"
+
+/** @brief The input pixel at p, clamped to the input rectangle. */
+vec4 fetch(ivec2 p)
+{
+    return fetch_raw(clamp(p, pc.src.xy, pc.src.xy + pc.src.zw - 1));
+}
+
+/** @brief The bilinear blend at s, in input pixels with centres at .5, moved by the offset (the game's jitter). */
+vec4 rl_sample(vec2 s)
+{
+    vec2 t = s + pc.offset - 0.5;
+    vec2 b = floor(t);
+    vec2 f = t - b;
+    ivec2 i = ivec2(b);
+    vec4 top = mix(fetch(i), fetch(i + ivec2(1, 0)), f.x);
+    vec4 bottom = mix(fetch(i + ivec2(0, 1)), fetch(i + ivec2(1, 1)), f.x);
+    return mix(top, bottom, f.y);
+}
+
+const int coef_scaler = 0;
+const int coef_usm = 1;
+
+/** @brief The four floats of phase p.y's filter, half p.x (which table: coef_scaler or coef_usm). */
+vec4 rl_coef(int which, ivec2 p)
+{
+    int o = p.y * 8 + p.x * 4;
+    if (which == coef_scaler)
+        return vec4(nis_coef_scale[o], nis_coef_scale[o + 1], nis_coef_scale[o + 2], nis_coef_scale[o + 3]);
+    return vec4(nis_coef_usm[o], nis_coef_usm[o + 1], nis_coef_usm[o + 2], nis_coef_usm[o + 3]);
+}
+
+/** @brief The output pixel, inside the output rectangle (the viewport limits below keep it there). */
+void rl_store(ivec2 p, vec4 c) { store(p + pc.dst.xy, vec4(c.rgb, 1.0)); }
+
+float kDetectRatio, kDetectThres, kMinContrastRatio, kRatioNorm;
+float kContrastBoost, kEps, kSharpStartY, kSharpScaleY;
+float kSharpStrengthMin, kSharpStrengthScale, kSharpLimitMin, kSharpLimitScale;
+float kScaleX, kScaleY, kDstNormX, kDstNormY, kSrcNormX, kSrcNormY;
+uint kInputViewportOriginX, kInputViewportOriginY, kInputViewportWidth, kInputViewportHeight;
+uint kOutputViewportOriginX, kOutputViewportOriginY, kOutputViewportWidth, kOutputViewportHeight;
+
+#define NIS_GLSL 1
+#define NIS_SCALER 1
+#define NIS_VIEWPORT_SUPPORT 1
+#define NIS_CLAMP_OUTPUT 1
+#define NIS_BLOCK_WIDTH 32
+#define NIS_BLOCK_HEIGHT 24
+#define NIS_THREAD_GROUP_SIZE 256
+
+#define sampler2D(a, b) (a)
+#define texelFetch(t, p, l) rl_coef(t, p)
+#define textureLod(t, p, l) rl_sample(p)
+#define imageStore(t, p, v) rl_store(p, v)
+
+#include "NIS_Scaler.h"
+
+void main()
+{
+    float slider = clamp(pc.sharp, 0.0, 1.0) - 0.5;
+    float max_scale = slider >= 0.0 ? 1.25 : 1.75;
+    float min_scale = slider >= 0.0 ? 1.25 : 1.0;
+    float limit_scale = slider >= 0.0 ? 1.25 : 1.0;
+    float strength_max = 1.6 + slider * max_scale * 1.8;
+    float limit_max = 0.5 + slider * limit_scale * 0.6;
+    float end_y = 0.9;
+    float max_contrast = 10.0;
+    kDetectRatio = 2.0 * 1127.0 / 1024.0;
+    kDetectThres = 64.0 / 1024.0;
+    kMinContrastRatio = 2.0;
+    kRatioNorm = 1.0 / (max_contrast - kMinContrastRatio);
+    kContrastBoost = 1.0;
+    kEps = 1.0 / 255.0;
+    kSharpStartY = 0.45;
+    kSharpScaleY = 1.0 / (end_y - kSharpStartY);
+    kSharpStrengthMin = max(0.0, 0.4 + slider * min_scale * 1.2);
+    kSharpStrengthScale = strength_max - kSharpStrengthMin;
+    kSharpLimitMin = max(0.1, 0.14 + slider * limit_scale * 0.32);
+    kSharpLimitScale = limit_max - kSharpLimitMin;
+    kScaleX = pc.step.x;
+    kScaleY = pc.step.y;
+    kSrcNormX = 1.0;
+    kSrcNormY = 1.0;
+    kInputViewportOriginX = uint(pc.src.x);
+    kInputViewportOriginY = uint(pc.src.y);
+    kInputViewportWidth = uint(pc.src.z);
+    kInputViewportHeight = uint(pc.src.w);
+    kOutputViewportOriginX = 0u;
+    kOutputViewportOriginY = 0u;
+    kOutputViewportWidth = uint(pc.dst.z - 1);
+    kOutputViewportHeight = uint(pc.dst.w - 1);
+    NVScaler(gl_WorkGroupID.xy, gl_LocalInvocationID.x);
+}

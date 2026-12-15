@@ -11,6 +11,7 @@
 #include "runner.h"
 
 #include "fxaa_ref.h"
+#include "png.h"
 #include "hostlib.h"
 #include "postgpu.h"
 #include "vkmin.h"
@@ -233,6 +234,96 @@ TEST(post_with_every_option_off_gives_the_frame_itself)
     CHECK(rl_settings_set("picture.aa", "off") == RL_SETTING_OK);
     CHECK(apply(rgb) == rgb);
     rl_settings_reset();
+}
+
+TEST(post_cmaa2_keeps_a_flat_picture_byte_for_byte)
+{
+    if (!have_vulkan())
+        return;
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    rl_settings_set("picture.upscaler", "off");
+    rl_settings_set("picture.aa", "off");
+    static uint8_t rgb[W * H * 3];
+    for (size_t i = 0; i < sizeof rgb; i++)
+        rgb[i] = (uint8_t)(i % 3 * 70 + 13);
+    CHECK(rl_settings_set("picture.aa", "cmaa2") == RL_SETTING_OK);
+    const uint8_t *out = apply(rgb);
+    CHECK(out != rgb);
+    CHECK(memcmp(out, rgb, sizeof rgb) == 0);
+    rl_settings_reset();
+}
+
+/** @brief Reads tests/data/cmaa2/<name>_<kind>.png as RGB; NULL when missing. */
+static uint8_t *cmaa2_png(const char *name, const char *kind, uint32_t *w, uint32_t *h)
+{
+    char path[512];
+    snprintf(path, sizeof path, "%.*s/data/cmaa2/%s_%s.png", (int)(strrchr(__FILE__, '/') ? strrchr(__FILE__, '/') - __FILE__ : 0),
+             __FILE__, name, kind);
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return NULL;
+    static uint8_t buf[1 << 16];
+    size_t n = fread(buf, 1, sizeof buf, f);
+    fclose(f);
+    uint8_t *rgba = rl_png_read_rgba(buf, n, w, h);
+    if (!rgba)
+        return NULL;
+    uint8_t *rgb = malloc((size_t)*w * *h * 3);
+    for (size_t i = 0; rgb && i < (size_t)*w * *h; i++)
+        memcpy(rgb + 3 * i, rgba + 4 * i, 3);
+    free(rgba);
+    return rgb;
+}
+
+/*
+ * CMAA2's output against Intel's own shader: the references are the output of the unmodified CMAA2.hlsl (version 2.3,
+ * runtime/third_party/cmaa2, the HIGH preset, luma edge detection, sRGB input and output) compiled by glslang's HLSL
+ * front end and run on a GPU in the original's pass order. Three pictures: a hard diagonal (256x144), a disk on a
+ * gradient (255x143) and a checker with one-pixel strokes (255x143), odd sizes included. Color matches within 1 except the outer three pixels.
+ */
+TEST(post_cmaa2_matches_intels_shader_on_three_pictures)
+{
+    if (!have_vulkan())
+        return;
+    static const char *const names[] = { "diag", "disk", "checker" };
+    for (int k = 0; k < 3; k++) {
+        rl_settings_reset();
+        rl_settings_declare_runtime();
+        rl_settings_set("picture.upscaler", "off");
+        rl_settings_set("picture.aa", "off");
+        uint32_t w = 0, h = 0, rw = 0, rh = 0;
+        uint8_t *in = cmaa2_png(names[k], "in", &w, &h), *want = cmaa2_png(names[k], "ref", &rw, &rh);
+        CHECK(in && want && w == rw && h == rh);
+        if (!in || !want) {
+            free(in);
+            free(want);
+            continue;
+        }
+        CHECK(rl_settings_set("picture.aa", "cmaa2") == RL_SETTING_OK);
+        uint32_t ow = 0, oh = 0;
+        const uint8_t *got = rl_post_apply(in, w, h, &ow, &oh);
+        CHECK(got != in && ow == w && oh == h);
+        int worst = 0, off = 0, changed = 0;
+        for (size_t i = 0; got && i < (size_t)w * h * 3; i++) {
+            /* The outer three rows and columns differ on purpose: a Load outside the picture is black in Direct3D, so
+             * the original blends a white border pixel toward black; relift reads the nearest pixel instead. */
+            size_t x = i / 3 % w, y = i / 3 / w;
+            if (x < 3 || y < 3 || x + 3 > w || y + 3 > h)
+                continue;
+            int d = abs((int)got[i] - (int)want[i]);
+            worst = d > worst ? d : worst;
+            off += d > 0;
+            changed += got[i] != in[i];
+        }
+        printf("    cmaa2 %s %ux%u: %d bytes changed from the input, %d differ from Intel's shader, by at most %d (the outer three pixels aside)\n", names[k], w,
+               h, changed, off, worst);
+        CHECK(changed > 0);
+        CHECK(worst <= 1);
+        free(in);
+        free(want);
+        rl_settings_reset();
+    }
 }
 
 TEST(post_fxaa_keeps_a_flat_picture_byte_for_byte)

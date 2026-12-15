@@ -18,6 +18,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/** @brief Display name, including the active Auto resolution. */
+void rl_menu_choice_title(const rl_setting_def *d, uint32_t i, char *out, size_t size);
+/** @brief NULL when selectable; otherwise a reason (a literal or the supplied buffer). */
+const char *rl_menu_choice_unavailable(const rl_setting_def *d, uint32_t i, char *why, size_t size);
+
 #define ROWS_MAX 192
 #define PAGES_MAX 16
 #define CHOICES_MAX 48

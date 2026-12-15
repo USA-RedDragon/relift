@@ -17,7 +17,16 @@
 #include <stdint.h>
 
 /** @brief Choices of the runtime's `picture.aa` setting, as rl_setting_enum returns them. */
-enum { RL_POST_AA_OFF, RL_POST_AA_FXAA, RL_POST_AA_SMAA };
+enum {
+    RL_POST_AA_OFF,
+    RL_POST_AA_FXAA,
+    RL_POST_AA_SMAA,
+    RL_POST_AA_CMAA2,
+    RL_POST_AA_TAA,
+    RL_POST_AA_DLAA,
+    RL_POST_AA_FSR2,
+    RL_POST_AA_FSR3
+};
 
 /** @brief Choices of `picture.colour_vision`: the deficiency the picture is recoloured for. */
 enum { RL_POST_CV_OFF, RL_POST_CV_PROTAN, RL_POST_CV_DEUTAN, RL_POST_CV_TRITAN };

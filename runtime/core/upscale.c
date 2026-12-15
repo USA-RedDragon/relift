@@ -8,6 +8,7 @@
  * vkGetDeviceProcAddr, so it works on the window pipeline's device and on a guest layer's alike.
  */
 #include <relift/upscale.h>
+#include <relift/settings.h>
 
 #include "core.h"
 #include "fsr2.h"
@@ -87,6 +88,18 @@ typedef struct fsr_params {
     float offset[2];
 } fsr_params;
 
+/** @brief The push constants of nis.comp (Params): upscale.comp's, then NIS's sharpness (0 to 1). */
+typedef struct nis_params {
+    params base;
+    float sharp;
+} nis_params;
+
+/** @brief NVScaler's blocks (NIS_BLOCK_WIDTH, NIS_BLOCK_HEIGHT in nis.comp) and the scales it takes (NIS_Config.h). */
+#define NIS_BLOCK_W 32u
+#define NIS_BLOCK_H 24u
+#define NIS_MIN_STEP 0.5f
+#define NIS_DEFAULT_SHARPNESS 0.5f
+
 /** @brief upscale.comp's modes. */
 enum { MODE_COPY, MODE_NEAREST, MODE_BILINEAR, MODE_SHARP_BILINEAR, MODE_LANCZOS };
 
@@ -103,7 +116,7 @@ struct rl_upscaler {
 #define UPSCALE_FN_FIELD(name, ret, args) ret(RLVK_CALL *name) args;
     UPSCALE_FNS(UPSCALE_FN_FIELD)
 #undef UPSCALE_FN_FIELD
-    rlvk_handle device, set_layout, layout, pipe, pool, sampler;
+    rlvk_handle device, set_layout, layout, pipe, pipe_lanczos, pool, sampler;
     rlvk_handle sets[SETS];
     rlvk_memory_properties mem;
     /** @brief FSR 1's buffer between its passes, and the one it replaced while records may still use it. */
@@ -153,9 +166,13 @@ static bool is_fsr1(const rl_upscaler *u)
            u->choice == RL_UPSCALE_DLSS || u->choice == RL_UPSCALE_XESS || u->choice == RL_UPSCALE_FSR4;
 }
 
+static bool is_nis(const rl_upscaler *u) { return u->choice == RL_UPSCALE_NIS; }
+
+static bool is_sgsr(const rl_upscaler *u) { return u->choice == RL_UPSCALE_SGSR; }
+
 static const char *const g_names[RL_UPSCALE_CHOICES] = {
     "auto", "game", "off", "nearest", "bilinear", "sharp_bilinear", "lanczos", "fsr1", "fsr2", "fsr3", "taa", "dlss",
-    "fsr4", "xess",
+    "fsr4", "xess", "nis", "sgsr",
 };
 
 const char *rl_upscale_name(uint32_t choice) { return choice < RL_UPSCALE_CHOICES ? g_names[choice] : "?"; }
@@ -228,6 +245,10 @@ static bool recorded(rl_upscaler *u, uint32_t choice, bool ok)
     return ok;
 }
 
+static uint32_t g_auto_stage;
+
+uint32_t rl_upscale_auto_stage(void) { return __atomic_load_n(&g_auto_stage, __ATOMIC_ACQUIRE); }
+
 void rl_upscale_in_frame(void) { __atomic_store_n(&g_in_frame, true, __ATOMIC_RELEASE); }
 
 bool rl_upscale_window_off(void) { return __atomic_load_n(&g_in_frame, __ATOMIC_ACQUIRE); }
@@ -248,12 +269,28 @@ uint32_t rl_upscale_pick(int32_t device_type, uint32_t vendor_id, bool dlss_runs
 
 uint32_t rl_upscaler_choice(const rl_upscaler *u) { return u ? u->choice : RL_UPSCALE_OFF; }
 
+uint32_t rl_upscale_native_aa(uint32_t aa)
+{
+    switch (aa) {
+    case RL_POST_AA_TAA: return RL_UPSCALE_TAA;
+    case RL_POST_AA_DLAA: return RL_UPSCALE_DLSS;
+    case RL_POST_AA_FSR2: return RL_UPSCALE_FSR2;
+    case RL_POST_AA_FSR3: return RL_UPSCALE_FSR3;
+    default: return RL_UPSCALE_OFF;
+    }
+}
+
 uint32_t rl_upscale_resolve(uint32_t choice, bool in_frame, bool game_ok)
 {
     if (!in_frame)
         return rl_upscale_spatial(choice);
-    if (choice == RL_UPSCALE_AUTO)
-        return game_ok ? RL_UPSCALE_GAME : RL_UPSCALE_AUTO;
+    uint32_t native = rl_upscale_native_aa(rl_setting_enum("picture.aa"));
+    if (native != RL_UPSCALE_OFF)
+        return native;
+    if (choice == RL_UPSCALE_AUTO && game_ok) {
+        __atomic_store_n(&g_auto_stage, RL_UPSCALE_GAME, __ATOMIC_RELEASE);
+        return RL_UPSCALE_GAME;
+    }
     return choice < RL_UPSCALE_CHOICES ? choice : RL_UPSCALE_BILINEAR;
 }
 
@@ -281,6 +318,31 @@ static bool failed(rl_upscaler *u, const char *what, rlvk_result r)
     return false;
 }
 
+/** @brief A compute pipeline of u's layout from a SPIR-V program. */
+static rlvk_result pipeline(rl_upscaler *u, const uint32_t *code, size_t bytes, rlvk_handle *out)
+{
+    rlvk_shader_module_create_info sm = {
+        .sType = RLVK_ST_SHADER_MODULE_CREATE_INFO, .codeSize = bytes, .pCode = code
+    };
+    rlvk_handle module = 0;
+    rl_spirv_check(sm.pCode, sm.codeSize / 4, "an upscaler program");
+    rlvk_result r = u->vkCreateShaderModule(u->device, &sm, NULL, &module);
+    if (r != RLVK_SUCCESS)
+        return r;
+    rlvk_compute_pipeline_create_info cp = {
+        .sType = RLVK_ST_COMPUTE_PIPELINE_CREATE_INFO,
+        .stage = { .sType = RLVK_ST_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                   .stage = RLVK_SHADER_STAGE_COMPUTE_BIT,
+                   .module = module,
+                   .pName = "main" },
+        .layout = u->layout,
+        .basePipelineIndex = -1,
+    };
+    r = u->vkCreateComputePipelines(u->device, 0, 1, &cp, NULL, out);
+    u->vkDestroyShaderModule(u->device, module, NULL);
+    return r;
+}
+
 static bool make(rl_upscaler *u)
 {
     bool buffers = u->kind == RL_UPSCALE_BUFFERS, fsr = is_fsr1(u);
@@ -304,7 +366,7 @@ static bool make(rl_upscaler *u)
     if (r != RLVK_SUCCESS)
         return failed(u, "vkCreateDescriptorSetLayout", r);
     rlvk_push_constant_range pcr = { .stageFlags = RLVK_SHADER_STAGE_COMPUTE_BIT,
-                                     .size = fsr ? sizeof(fsr_params) : sizeof(params) };
+                                     .size = fsr ? sizeof(fsr_params) : is_nis(u) ? sizeof(nis_params) : sizeof(params) };
     rlvk_pipeline_layout_create_info pl = { .sType = RLVK_ST_PIPELINE_LAYOUT_CREATE_INFO,
                                             .setLayoutCount = 1,
                                             .pSetLayouts = &u->set_layout,
@@ -313,31 +375,23 @@ static bool make(rl_upscaler *u)
     r = u->vkCreatePipelineLayout(u->device, &pl, NULL, &u->layout);
     if (r != RLVK_SUCCESS)
         return failed(u, "vkCreatePipelineLayout", r);
-    rlvk_shader_module_create_info sm = {
-        .sType = RLVK_ST_SHADER_MODULE_CREATE_INFO,
-        .codeSize = fsr ? (buffers ? sizeof rl_post_spv_fsr1_buffers : sizeof rl_post_spv_fsr1)
-                        : (buffers ? sizeof rl_post_spv_upscale_buffers : sizeof rl_post_spv_upscale),
-        .pCode = fsr ? (buffers ? rl_post_spv_fsr1_buffers : rl_post_spv_fsr1)
-                     : (buffers ? rl_post_spv_upscale_buffers : rl_post_spv_upscale),
-    };
-    rlvk_handle module = 0;
-    rl_spirv_check(sm.pCode, sm.codeSize / 4, "an upscaler program");
-    r = u->vkCreateShaderModule(u->device, &sm, NULL, &module);
+    const uint32_t *code = fsr ? (buffers ? rl_post_spv_fsr1_buffers : rl_post_spv_fsr1)
+                           : is_nis(u) ? (buffers ? rl_post_spv_nis_buffers : rl_post_spv_nis)
+                           : is_sgsr(u) ? (buffers ? rl_post_spv_sgsr_buffers : rl_post_spv_sgsr)
+                                       : (buffers ? rl_post_spv_upscale_buffers : rl_post_spv_upscale);
+    size_t bytes = fsr ? (buffers ? sizeof rl_post_spv_fsr1_buffers : sizeof rl_post_spv_fsr1)
+                   : is_nis(u) ? (buffers ? sizeof rl_post_spv_nis_buffers : sizeof rl_post_spv_nis)
+                   : is_sgsr(u) ? (buffers ? sizeof rl_post_spv_sgsr_buffers : sizeof rl_post_spv_sgsr)
+                               : (buffers ? sizeof rl_post_spv_upscale_buffers : sizeof rl_post_spv_upscale);
+    r = pipeline(u, code, bytes, &u->pipe);
     if (r != RLVK_SUCCESS)
-        return failed(u, "vkCreateShaderModule", r);
-    rlvk_compute_pipeline_create_info cp = {
-        .sType = RLVK_ST_COMPUTE_PIPELINE_CREATE_INFO,
-        .stage = { .sType = RLVK_ST_PIPELINE_SHADER_STAGE_CREATE_INFO,
-                   .stage = RLVK_SHADER_STAGE_COMPUTE_BIT,
-                   .module = module,
-                   .pName = "main" },
-        .layout = u->layout,
-        .basePipelineIndex = -1,
-    };
-    r = u->vkCreateComputePipelines(u->device, 0, 1, &cp, NULL, &u->pipe);
-    u->vkDestroyShaderModule(u->device, module, NULL);
-    if (r != RLVK_SUCCESS)
-        return failed(u, "vkCreateComputePipelines", r);
+        return failed(u, "the compute pipeline", r);
+    if (is_nis(u)) {
+        r = pipeline(u, buffers ? rl_post_spv_upscale_buffers : rl_post_spv_upscale,
+                     buffers ? sizeof rl_post_spv_upscale_buffers : sizeof rl_post_spv_upscale, &u->pipe_lanczos);
+        if (r != RLVK_SUCCESS)
+            return failed(u, "the compute pipeline", r);
+    }
     rlvk_descriptor_pool_size ps[3] = { { in_type, SETS }, { out_type, SETS }, { RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, SETS } };
     rlvk_descriptor_pool_create_info dp = {
         .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = SETS, .poolSizeCount = fsr ? 3 : 2, .pPoolSizes = ps
@@ -459,6 +513,8 @@ rl_upscaler *rl_upscaler_new(const rl_post_device *device, uint32_t choice, uint
         atomic_fetch_add(&g_replacements[u->fallback], 1);
         rl_log(RL_LOG_WARN, "upscale", "%s", replacement_notice(u->fallback));
     }
+    if (picked)
+        __atomic_store_n(&g_auto_stage, u->choice, __ATOMIC_RELEASE);
     return u;
 }
 
@@ -762,20 +818,38 @@ static bool record_choice(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs 
     int32_t pitch[4] = { (int32_t)in->color.width, (int32_t)in->color.height, (int32_t)in->out.width,
                          (int32_t)in->out.height };
     uint32_t gx = (in->out_rect.width + GROUP - 1) / GROUP, gy = (in->out_rect.height + GROUP - 1) / GROUP;
-    u->vkCmdBindPipeline(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, u->pipe);
+    bool nis = is_nis(u);
+    float nis_step[2], nis_ratio[2];
+    rl_upscale_steps(&in->in, &in->out_rect, nis_step, nis_ratio);
+    if (nis) {
+        nis = nis_step[0] >= NIS_MIN_STEP - 1e-4f && nis_step[0] <= 1.0f + 1e-4f && nis_step[1] >= NIS_MIN_STEP - 1e-4f &&
+              nis_step[1] <= 1.0f + 1e-4f;
+        static bool logged;
+        if (!nis && !__atomic_exchange_n(&logged, true, __ATOMIC_RELAXED)) {
+            rl_log(RL_LOG_INFO, "upscale", "nis scales 1x to 2x only; this picture scales %.3fx by %.3fx, so Lanczos runs",
+                   (double)nis_ratio[0], (double)nis_ratio[1]);
+        }
+    }
+    u->vkCmdBindPipeline(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, is_nis(u) && !nis ? u->pipe_lanczos : u->pipe);
     u->vkCmdBindDescriptorSets(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, u->layout, 0, 1, &set, 0, NULL);
     if (!fsr) {
-        params pc = { .mode = mode_of(u->choice),
-                      .lobes = LANCZOS_LOBES,
-                      .offset = { in->jitter[0], in->jitter[1] } };
-        rl_upscale_steps(&in->in, &in->out_rect, pc.step, pc.ratio);
-        memcpy(pc.src, src, sizeof src);
-        memcpy(pc.dst, dst, sizeof dst);
-        memcpy(pc.src_pitch, pitch, sizeof pc.src_pitch);
-        memcpy(pc.dst_pitch, pitch + 2, sizeof pc.dst_pitch);
-        u->vkCmdPushConstants(cmd, u->layout, RLVK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
-        u->vkCmdDispatch(cmd, gx, gy, 1);
-        return recorded(u, rl_upscale_spatial(u->choice), true);
+        nis_params np = { .base = { .mode = mode_of(u->choice),
+                                    .lobes = LANCZOS_LOBES,
+                                    .offset = { in->jitter[0], in->jitter[1] } },
+                          .sharp = in->sharpness > 0.0f ? in->sharpness : NIS_DEFAULT_SHARPNESS };
+        rl_upscale_steps(&in->in, &in->out_rect, np.base.step, np.base.ratio);
+        memcpy(np.base.src, src, sizeof src);
+        memcpy(np.base.dst, dst, sizeof dst);
+        memcpy(np.base.src_pitch, pitch, sizeof np.base.src_pitch);
+        memcpy(np.base.dst_pitch, pitch + 2, sizeof np.base.dst_pitch);
+        u->vkCmdPushConstants(cmd, u->layout, RLVK_SHADER_STAGE_COMPUTE_BIT, 0,
+                              is_nis(u) ? sizeof np : sizeof np.base, &np);
+        if (nis)
+            u->vkCmdDispatch(cmd, (in->out_rect.width + NIS_BLOCK_W - 1) / NIS_BLOCK_W,
+                             (in->out_rect.height + NIS_BLOCK_H - 1) / NIS_BLOCK_H, 1);
+        else
+            u->vkCmdDispatch(cmd, gx, gy, 1);
+        return recorded(u, is_nis(u) && !nis ? RL_UPSCALE_LANCZOS : rl_upscale_spatial(u->choice), true);
     }
     fsr_params pc = { .stops = in->sharpness > 0.0f ? 2.0f * (1.0f - (in->sharpness < 1.0f ? in->sharpness : 1.0f))
                                                     : FSR1_DEFAULT_STOPS,
@@ -834,6 +908,8 @@ void rl_upscaler_free(rl_upscaler *u)
         u->vkDestroyDescriptorPool(u->device, u->pool, NULL);
     if (u->pipe)
         u->vkDestroyPipeline(u->device, u->pipe, NULL);
+    if (u->pipe_lanczos)
+        u->vkDestroyPipeline(u->device, u->pipe_lanczos, NULL);
     if (u->layout)
         u->vkDestroyPipelineLayout(u->device, u->layout, NULL);
     if (u->set_layout)

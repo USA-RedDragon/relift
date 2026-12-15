@@ -37,8 +37,11 @@ pub const MIN_API: u32 = 30;
 const LICENSE_ZSTD: &str = include_str!("../../runtime/third_party/zstd/LICENSE");
 /// The licenses of the picture options' FXAA, SMAA, FSR 1, FSR 2 and FSR 3 passes, in every runtime.
 const LICENSE_FXAA: &str = include_str!("../../runtime/third_party/fxaa/LICENSE");
+const LICENSE_CMAA2: &str = include_str!("../../runtime/third_party/cmaa2/LICENSE");
 const LICENSE_SMAA: &str = include_str!("../../runtime/third_party/smaa/LICENSE");
 const LICENSE_FSR1: &str = include_str!("../../runtime/third_party/fsr1/LICENSE");
+const LICENSE_NIS: &str = include_str!("../../runtime/third_party/nis/LICENSE");
+const LICENSE_SGSR: &str = include_str!("../../runtime/third_party/sgsr/LICENSE");
 /// The license of the RenderDoc in-application API header, in every runtime.
 const LICENSE_RENDERDOC: &str = include_str!("../../runtime/third_party/renderdoc/LICENSE");
 const LICENSE_FSR2: &str = include_str!("../../runtime/third_party/fsr2/LICENSE");
@@ -1073,8 +1076,14 @@ pub fn build_apk(a: &Apk<'_>, sdk: &Sdk, ndk: &Ndk, signing: &Signing) -> Result
         z.add(&format!("assets/licenses/{name}.txt"), std::fs::read(text)?);
     }
     z.add("assets/licenses/fxaa.txt", LICENSE_FXAA.as_bytes().to_vec());
+    z.add(
+        "assets/licenses/cmaa2.txt",
+        LICENSE_CMAA2.as_bytes().to_vec(),
+    );
     z.add("assets/licenses/smaa.txt", LICENSE_SMAA.as_bytes().to_vec());
     z.add("assets/licenses/fsr1.txt", LICENSE_FSR1.as_bytes().to_vec());
+    z.add("assets/licenses/nis.txt", LICENSE_NIS.as_bytes().to_vec());
+    z.add("assets/licenses/sgsr.txt", LICENSE_SGSR.as_bytes().to_vec());
     z.add(
         "assets/licenses/renderdoc.txt",
         LICENSE_RENDERDOC.as_bytes().to_vec(),

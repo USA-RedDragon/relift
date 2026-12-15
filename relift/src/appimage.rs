@@ -34,8 +34,11 @@ const LICENSE_ZSTD: &str = include_str!("../../runtime/third_party/zstd/LICENSE"
 const LICENSE_DAV1D: &str = include_str!("../../runtime/host/dav1d/NOTICE");
 /// The licenses of the picture options' FXAA, SMAA, FSR 1, FSR 2 and FSR 3 passes, in every runtime.
 const LICENSE_FXAA: &str = include_str!("../../runtime/third_party/fxaa/LICENSE");
+const LICENSE_CMAA2: &str = include_str!("../../runtime/third_party/cmaa2/LICENSE");
 const LICENSE_SMAA: &str = include_str!("../../runtime/third_party/smaa/LICENSE");
 const LICENSE_FSR1: &str = include_str!("../../runtime/third_party/fsr1/LICENSE");
+const LICENSE_NIS: &str = include_str!("../../runtime/third_party/nis/LICENSE");
+const LICENSE_SGSR: &str = include_str!("../../runtime/third_party/sgsr/LICENSE");
 /// The license of the RenderDoc in-application API header the runtime compiles in.
 const LICENSE_RENDERDOC: &str = include_str!("../../runtime/third_party/renderdoc/LICENSE");
 const LICENSE_FSR2: &str = include_str!("../../runtime/third_party/fsr2/LICENSE");
@@ -336,8 +339,11 @@ fn licenses_file(name: &str, bundled: &[Bundled], switch: bool) -> String {
         crate::appimage_runtime::HOME
     );
     s.push_str("- FXAA 3.11 (NVIDIA, Timothy Lottes), ported into the runtime's anti-aliasing option: BSD-3-Clause (the text is in fxaa-LICENSE)\n");
+    s.push_str("- CMAA2 (Filip Strugar, Intel, GameTechDev/CMAA2), ported into the runtime's anti-aliasing option: Apache-2.0, https://github.com/GameTechDev/CMAA2 (the text is in cmaa2-LICENSE)\n");
     s.push_str("- SMAA (Jorge Jimenez et al., iryoku/smaa), compiled into the runtime's anti-aliasing option: MIT, https://github.com/iryoku/smaa (the text is in smaa-LICENSE)\n");
     s.push_str("- AMD FidelityFX Super Resolution 1 (GPUOpen-Effects/FidelityFX-FSR), compiled into the runtime's upscaler option: MIT, https://github.com/GPUOpen-Effects/FidelityFX-FSR (the text is in fsr1-LICENSE)\n");
+    s.push_str("- NVIDIA Image Scaling (NVIDIAGameWorks/NVIDIAImageScaling), compiled into the runtime's upscaler option: MIT, https://github.com/NVIDIAGameWorks/NVIDIAImageScaling (the text is in nis-LICENSE)\n");
+    s.push_str("- Snapdragon Game Super Resolution 1 (SnapdragonGameStudios/snapdragon-gsr), ported into the runtime's upscaler option: BSD-3-Clause, https://github.com/SnapdragonGameStudios/snapdragon-gsr (the text is in sgsr-LICENSE)\n");
     s.push_str("- RenderDoc in-application API header (Baldur Karlsson), compiled into the runtime's capture trigger: MIT, https://github.com/baldurk/renderdoc (the text is in renderdoc-LICENSE)\n");
     s.push_str("- AMD FidelityFX Super Resolution 2 (GPUOpen-Effects/FidelityFX-FSR2), compiled into the runtime's upscaler option: MIT, https://github.com/GPUOpen-Effects/FidelityFX-FSR2 (the text is in fsr2-LICENSE)\n");
     s.push_str("- AMD FidelityFX FSR 3 upscaler (GPUOpen-LibrariesAndSDKs/FidelityFX-SDK), compiled into the runtime's upscaler option: MIT, https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK (the text is in fsr3-LICENSE)\n");
@@ -376,8 +382,11 @@ fn write_licenses(
         licenses_file(name, bundled, switch).as_bytes(),
     )?;
     relift_cache::write_if_changed(&dir.join("fxaa-LICENSE"), LICENSE_FXAA.as_bytes())?;
+    relift_cache::write_if_changed(&dir.join("cmaa2-LICENSE"), LICENSE_CMAA2.as_bytes())?;
     relift_cache::write_if_changed(&dir.join("smaa-LICENSE"), LICENSE_SMAA.as_bytes())?;
     relift_cache::write_if_changed(&dir.join("fsr1-LICENSE"), LICENSE_FSR1.as_bytes())?;
+    relift_cache::write_if_changed(&dir.join("nis-LICENSE"), LICENSE_NIS.as_bytes())?;
+    relift_cache::write_if_changed(&dir.join("sgsr-LICENSE"), LICENSE_SGSR.as_bytes())?;
     relift_cache::write_if_changed(&dir.join("renderdoc-LICENSE"), LICENSE_RENDERDOC.as_bytes())?;
     relift_cache::write_if_changed(&dir.join("fsr2-LICENSE"), LICENSE_FSR2.as_bytes())?;
     relift_cache::write_if_changed(&dir.join("fsr3-LICENSE"), LICENSE_FSR3.as_bytes())?;
@@ -773,8 +782,11 @@ mod tests {
             "usr/share/licenses/my-game/relift-LICENSE",
             "usr/share/licenses/my-game/type2-runtime-LICENSE",
             "usr/share/licenses/my-game/fxaa-LICENSE",
+            "usr/share/licenses/my-game/cmaa2-LICENSE",
             "usr/share/licenses/my-game/smaa-LICENSE",
             "usr/share/licenses/my-game/fsr1-LICENSE",
+            "usr/share/licenses/my-game/nis-LICENSE",
+            "usr/share/licenses/my-game/sgsr-LICENSE",
             "usr/share/licenses/my-game/renderdoc-LICENSE",
             "usr/share/licenses/my-game/fsr2-LICENSE",
             "usr/share/licenses/my-game/fsr3-LICENSE",
