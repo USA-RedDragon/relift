@@ -6,6 +6,7 @@
 #include "hostlib.h"
 #include "runner.h"
 #include <relift/settings.h>
+#include <relift/appinfo.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,8 +15,12 @@
 #include <unistd.h>
 
 #if defined(__linux__) && !defined(__ANDROID__)
+#include <fcntl.h>
 static void clear_env(void)
 {
+    unsetenv("__GL_SHADER_DISK_CACHE_APP_NAME");
+    unsetenv("MESA_SHADER_CACHE_DIR");
+    unsetenv("MESA_SHADER_CACHE_MAX_SIZE");
     unsetenv("__GL_SHADER_DISK_CACHE_PATH");
     unsetenv("__GL_SHADER_DISK_CACHE_SIZE");
     unsetenv("__GL_SHADER_DISK_CACHE_SKIP_CLEANUP");
@@ -33,42 +38,125 @@ TEST(driver_cache_claims_no_path_once_the_driver_is_loaded)
     CHECK_EQ(rl_driver_cache_apply(base, "abc123"), -1);
     CHECK(getenv("__GL_SHADER_DISK_CACHE_PATH") == NULL);
     rl_driver_cache_set_driver_libs(NULL);
-    CHECK_EQ(rl_driver_cache_apply(base, "abc123"), 3);
+    CHECK_EQ(rl_driver_cache_apply(base, "abc123"), 5);
+    rmdir(getenv("MESA_SHADER_CACHE_DIR"));
+    rmdir(base);
     clear_env();
 }
 
-TEST(driver_cache_sets_all_three_and_makes_the_folder)
+TEST(driver_cache_bounds_nvidia_and_mesa_in_the_same_game_folder)
 {
     clear_env();
     char base[] = "./rl_driver_cache_XXXXXX";
     CHECK(mkdtemp(base) != NULL);
-    CHECK_EQ(rl_driver_cache_apply(base, "abc123"), 3);
+    CHECK_EQ(rl_driver_cache_apply(base, "abc123"), 5);
     char want[256];
-    snprintf(want, sizeof want, "%s/nvidia-abc123", base);
+    snprintf(want, sizeof want, "%s/game-abc123", base);
     CHECK(!strcmp(getenv("__GL_SHADER_DISK_CACHE_PATH"), want));
-    CHECK(!strcmp(getenv("__GL_SHADER_DISK_CACHE_SIZE"), "34359738368"));
-    CHECK(!strcmp(getenv("__GL_SHADER_DISK_CACHE_SKIP_CLEANUP"), "1"));
+    CHECK(!strcmp(getenv("__GL_SHADER_DISK_CACHE_SIZE"), "8589934592"));
+    CHECK(!getenv("__GL_SHADER_DISK_CACHE_SKIP_CLEANUP"));
+    CHECK(getenv("MESA_SHADER_CACHE_DIR") && !strcmp(getenv("MESA_SHADER_CACHE_DIR"), want));
+    CHECK(getenv("MESA_SHADER_CACHE_MAX_SIZE") && !strcmp(getenv("MESA_SHADER_CACHE_MAX_SIZE"), "8G"));
     struct stat st;
     CHECK(stat(want, &st) == 0 && S_ISDIR(st.st_mode));
     clear_env();
-    CHECK_EQ(rl_driver_cache_apply(base, NULL), 3);
-    snprintf(want, sizeof want, "%s/nvidia-shared", base);
+    CHECK_EQ(rl_driver_cache_apply(base, NULL), 5);
+    snprintf(want, sizeof want, "%s/game-shared", base);
     CHECK(!strcmp(getenv("__GL_SHADER_DISK_CACHE_PATH"), want));
     CHECK(stat(want, &st) == 0);
     rmdir(want);
-    snprintf(want, sizeof want, "%s/nvidia-abc123", base);
+    snprintf(want, sizeof want, "%s/game-abc123", base);
     rmdir(want);
     rmdir(base);
+    clear_env();
+}
+
+/* Sparse files model a full disk cache without spending GiBs in the suite. The newest game gets room to grow. */
+TEST(driver_cache_evicts_oversize_and_least_recently_used_games)
+{
+    char base[] = "./rl_driver_cache_XXXXXX";
+    CHECK(mkdtemp(base) != NULL);
+    char dir[256], file[320];
+    for (int i = 0; i < 4; i++) {
+        snprintf(dir, sizeof dir, "%s/game-%d", base, i);
+        CHECK_EQ(mkdir(dir, 0700), 0);
+        snprintf(file, sizeof file, "%s/cache.bin", dir);
+        FILE *f = fopen(file, "w");
+        CHECK(f != NULL);
+        CHECK_EQ(ftruncate(fileno(f), RL_DRIVER_CACHE_SIZE + (i == 3)), 0);
+        fclose(f);
+        struct timespec when[2] = { { 100 + i, 0 }, { 100 + i, 0 } };
+        CHECK_EQ(utimensat(AT_FDCWD, dir, when, 0), 0);
+    }
+    clear_env();
+    CHECK_EQ(rl_driver_cache_apply(base, "new"), 5);
+    for (int i = 0; i < 4; i++) {
+        snprintf(dir, sizeof dir, "%s/game-%d", base, i);
+        snprintf(file, sizeof file, "%s/cache.bin", dir);
+        CHECK_EQ(access(file, F_OK) == 0, i == 1 || i == 2);
+        unlink(file);
+        rmdir(dir);
+    }
+    rmdir(getenv("MESA_SHADER_CACHE_DIR"));
+    rmdir(base);
+    clear_env();
+}
+
+TEST(driver_cache_protects_running_games_and_does_not_follow_links)
+{
+    clear_env();
+    char base[] = "./rl_driver_cache_XXXXXX";
+    CHECK(mkdtemp(base) != NULL);
+    CHECK_EQ(rl_driver_cache_apply(base, "live"), 5);
+    char file[256], link[256], outside[256];
+    snprintf(file, sizeof file, "%s/game-live/cache", base);
+    FILE *f = fopen(file, "w");
+    CHECK(f != NULL);
+    CHECK_EQ(ftruncate(fileno(f), RL_DRIVER_CACHE_SIZE + 1), 0);
+    fclose(f);
+    snprintf(outside, sizeof outside, "%s/keep", base);
+    CHECK_EQ(mkdir(outside, 0700), 0);
+    snprintf(link, sizeof link, "%s/game-live/link", base);
+    CHECK_EQ(symlink("../keep", link), 0);
+    clear_env();
+    /* The previous apply's shared lock is still held when this scan starts. */
+    CHECK_EQ(rl_driver_cache_apply(base, "second"), 5);
+    CHECK_EQ(access(file, F_OK), 0);
+    clear_env();
+    CHECK_EQ(rl_driver_cache_apply(base, "second"), 5);
+    CHECK(access(file, F_OK) != 0);
+    CHECK_EQ(rmdir(outside), 0);
+    CHECK_EQ(rmdir(getenv("MESA_SHADER_CACHE_DIR")), 0);
+    CHECK_EQ(rmdir(base), 0);
+    clear_env();
+}
+
+TEST(driver_cache_title_with_a_separator_remains_one_component)
+{
+    clear_env();
+    char base[] = "./rl_driver_cache_XXXXXX";
+    CHECK(mkdtemp(base) != NULL);
+    CHECK_EQ(rl_driver_cache_apply(base, "Project A/B"), 5);
+    const char *key = getenv("__GL_SHADER_DISK_CACHE_APP_NAME");
+    CHECK(key && !strchr(key, '/'));
+    CHECK_EQ(rmdir(getenv("MESA_SHADER_CACHE_DIR")), 0);
+    CHECK_EQ(rmdir(base), 0);
     clear_env();
 }
 
 TEST(driver_cache_leaves_what_the_user_set)
 {
     clear_env();
+    setenv("__GL_SHADER_DISK_CACHE_APP_NAME", "mine", 1);
+    setenv("MESA_SHADER_CACHE_DIR", "/mesa", 1);
+    setenv("MESA_SHADER_CACHE_MAX_SIZE", "20M", 1);
     setenv("__GL_SHADER_DISK_CACHE_PATH", "/mine", 1);
     setenv("__GL_SHADER_DISK_CACHE_SIZE", "5", 1);
     setenv("__GL_SHADER_DISK_CACHE_SKIP_CLEANUP", "0", 1);
     CHECK_EQ(rl_driver_cache_apply("./rl_driver_cache_unused", "abc"), 0);
+    CHECK(!strcmp(getenv("__GL_SHADER_DISK_CACHE_APP_NAME"), "mine"));
+    CHECK(!strcmp(getenv("MESA_SHADER_CACHE_DIR"), "/mesa"));
+    CHECK(!strcmp(getenv("MESA_SHADER_CACHE_MAX_SIZE"), "20M"));
     CHECK(!strcmp(getenv("__GL_SHADER_DISK_CACHE_PATH"), "/mine"));
     CHECK(!strcmp(getenv("__GL_SHADER_DISK_CACHE_SIZE"), "5"));
     CHECK(!strcmp(getenv("__GL_SHADER_DISK_CACHE_SKIP_CLEANUP"), "0"));
@@ -92,11 +180,27 @@ TEST(driver_cache_is_set_up_when_the_vulkan_entry_point_is_asked_for)
         snprintf(keep, sizeof keep, "%s", xdg);
     setenv("XDG_DATA_HOME", abs, 1);
     rl_settings_set_app("driver-cache-test");
+    rl_settings_set_game("0400486024dec000");
     rl_driver_cache_rearm();
     (void)rl_hostlib_vulkan_gipa();
     const char *p = getenv("__GL_SHADER_DISK_CACHE_PATH");
     CHECK(p != NULL && !strncmp(p, abs, strlen(abs)));
-    CHECK(getenv("__GL_SHADER_DISK_CACHE_SKIP_CLEANUP") != NULL);
+    CHECK(strstr(p, "/relift/driver-cache/game-0400486024dec000") != NULL);
+    const char *name = getenv("__GL_SHADER_DISK_CACHE_APP_NAME");
+    CHECK(name && !strcmp(name, "game-0400486024dec000"));
+    rl_settings_set_game(NULL);
+    /* Without a cartridge id, settings use argv[0]. The embedded project title is stable across renames. */
+    static const char *const langs[] = { "default" }, *const names[] = { "example" };
+    rl_app_set_identity(langs, names, 1, NULL, NULL, 0);
+    char *argv[] = { "./arm-B", NULL };
+    rl_settings_args(1, argv);
+    clear_env();
+    rl_driver_cache_rearm();
+    rl_driver_cache_setup();
+    name = getenv("__GL_SHADER_DISK_CACHE_APP_NAME");
+    CHECK(name && !strcmp(name, "game-example"));
+    rl_app_set_identity(NULL, NULL, 0, NULL, NULL, 0);
+    rl_settings_set_game(NULL);
     char cmd[1200];
     snprintf(cmd, sizeof cmd, "rm -rf '%s'", abs);
     CHECK_EQ(system(cmd), 0);
