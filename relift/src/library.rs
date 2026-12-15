@@ -323,6 +323,8 @@ fn build(
     put(work.join(format!("{ns}.h")), &header)?;
     put(work.join("bridge.c"), c)?;
     sources.push(work.join("bridge.c"));
+    put(work.join("image.c"), generate::data(&plan)?)?;
+    sources.push(work.join("image.c"));
     sources.sort();
     let rt = crate::build::runtime_dir(settings).canonicalize()?;
     if win {
