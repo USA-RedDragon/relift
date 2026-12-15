@@ -733,7 +733,7 @@ TEST(nvn_a_stale_native_table_is_refused_without_making_exact_tables)
     fputs("{}\n", f);
     fclose(f);
     static const char *const files[][2] = { { "table-native.rlspv", "RLSPV002" },
-                                            { "table-native.rlspi", "RLSPI005" },
+                                            { "table-native.rlspi", "RLSPI006" },
                                             { "table-native.stamp", "ffffffffffffffff-native\n" } };
     for (int i = 0; i < 3; i++) {
         snprintf(path, sizeof path, "%s/%s", dir, files[i][0]);

@@ -169,9 +169,21 @@ static bool same_device_file(const char *dir, const char *name, const uint8_t *d
 #endif
 }
 
-static bool same_device(const char *dir, const uint8_t *device, size_t n)
+/** @brief Native tables carry their own device record. Older tables share the exact one. */
+static const char *device_record(const char *dir, bool native)
 {
-    return same_device_file(dir, "table.device", device, n);
+    if (native) {
+        char path[1400];
+        snprintf(path, sizeof path, "%s/table-native.device", dir);
+        if (access(path, F_OK) == 0)
+            return "table-native.device";
+    }
+    return "table.device";
+}
+
+static bool same_device(const char *dir, const uint8_t *device, size_t n, bool native)
+{
+    return same_device_file(dir, device_record(dir, native), device, n);
 }
 
 /**
@@ -181,7 +193,8 @@ static bool same_device(const char *dir, const uint8_t *device, size_t n)
 static uint8_t *table_device(size_t *n)
 {
     char path[1200];
-    snprintf(path, sizeof path, "%s/table.device", nvn_shader_table_dir());
+    const char *dir = nvn_shader_table_dir();
+    snprintf(path, sizeof path, "%s/%s", dir, device_record(dir, nvn_shader_math_native()));
     uint8_t *d = slurp(path, n);
     if (d)
         return d;
@@ -232,7 +245,8 @@ void nvn_xlate_added_load(void)
             continue;
         char dir[1300];
         snprintf(dir, sizeof dir, "%s/%s", root, e->d_name);
-        if (stamped(dir, stamp) && same_device(dir, device, dn) && nvn_shader_added_read(dir) >= 0)
+        if (stamped(dir, stamp) && same_device(dir, device, dn, nvn_shader_math_native()) &&
+            nvn_shader_added_read(dir) >= 0)
             used++;
         else
             other++;
@@ -293,20 +307,7 @@ static bool fits(const char *dir, const char *stamp, const uint8_t *device, size
     fclose(f);
     if (!same_file(dir, native ? "table-native.stamp" : "table.stamp", (const uint8_t *)line, strlen(line)))
         return false;
-    if (native) {
-        snprintf(path, sizeof path, "%s/table-native.device", dir);
-        if (access(path, F_OK) == 0) {
-            size_t have_n;
-            uint8_t *have = slurp(path, &have_n);
-            bool ok = have && have_n == n && !memcmp(have, device, n);
-            free(have);
-            if (ok)
-                return true;
-            /* Not the same bytes: the same translator key is the same device. */
-            return same_device_file(dir, "table-native.device", device, n);
-        }
-    }
-    return same_device(dir, device, n);
+    return same_device(dir, device, n, native);
 }
 
 static int on_progress(void *user, uint32_t done, uint32_t total)
@@ -591,7 +592,7 @@ static bool translate_missing(const char *key, char *why, size_t why_n)
             /* another process made it first: read that one, it is the same */
             static const char *const files[] = { "table.rlspv", "table.rlspi", "table.stamp", "table.device",
                                                  "failed.txt", "table-native.rlspv", "table-native.rlspi",
-                                                 "table-native.stamp", "failed-native.txt" };
+                                                 "table-native.stamp", "table-native.device", "failed-native.txt" };
             for (size_t i = 0; i < sizeof files / sizeof files[0]; i++) {
                 snprintf(path, sizeof path, "%s/%s", tmp, files[i]);
                 remove(path);

@@ -323,6 +323,7 @@ TEST(nvn_a_native_table_made_for_another_device_is_refused_at_load)
     write_stamp(dir, "0123456789abcdef\n");
     write_device(dir, "table.device", dev_qualcomm);
     write_named(dir, "table-native.rlspv", "RLSPV002");
+    write_named(dir, "table-native.rlspi", "RLSPI006");
     write_named(dir, "table-native.stamp", "0123456789abcdef-native\n");
     rl_nvn_set_table_stamp("0123456789abcdef");
     set_math("native");
