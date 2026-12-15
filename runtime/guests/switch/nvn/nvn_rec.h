@@ -49,16 +49,28 @@ void nvn_rec_unwrap_ext(void);
 /** @brief Whether every loaded extension command pointer (NVN_EXT_CMDS) points at its encoder. */
 bool nvn_rec_ext_wrapped(void);
 
+/** @brief One graphics buffer binding, both a constant-set cache key and a recorder payload.
+ * The only supported types are uniform and storage buffers, and each write names one array element. */
+typedef struct {
+    VkDescriptorBufferInfo info;
+    uint32_t binding;
+    uint16_t element;
+    uint8_t set, storage;
+} nvn_buffer_write;
+#define NVN_DRAW_WRITES 336u
+/** @brief Updates the two already allocated sets, expanding the writes only where Vulkan consumes them. */
+void nvn_rec_buffers(VkDevice dev, const VkDescriptorSet sets[2], uint32_t n, const nvn_buffer_write *writes);
+
 /** @brief What nvn_rec_sets did: made the sets on the recorder, not taken (the caller makes them), the batch has no
  * room for more virtual sets (the caller ends the batch and stages again), or the recorder failed (the caller stops). */
 enum { NVN_REC_SETS_OK, NVN_REC_SETS_NO, NVN_REC_SETS_FULL, NVN_REC_SETS_FAILED };
 /**
  * @brief RELIFT_NVN_SPLIT: hands the recorder a draw's two descriptor sets of layouts (allocated from its pools for
- * batch slot slot) and their n buffer writes (which[i]: the set write i is for), and gives the two virtual sets the
+ * batch slot slot) and their n buffer writes (writes[i].set selects the set), and gives the two virtual sets the
  * batch binds them as (nvn_rec.c, V).
  */
-int nvn_rec_sets(uint32_t slot, const VkDescriptorSetLayout layouts[2], uint32_t n, const VkWriteDescriptorSet *wr,
-                 const uint8_t *which, VkDescriptorSet out[2]);
+int nvn_rec_sets(uint32_t slot, const VkDescriptorSetLayout layouts[2], uint32_t n, const nvn_buffer_write *writes,
+                 VkDescriptorSet out[2]);
 /** @brief Resets batch slot slot's recorder pools when the slot is used again (its batch finished and drained). */
 void nvn_rec_sets_reset(uint32_t slot);
 /** @brief Records of sets handed to the recorder since the start. */

@@ -2137,14 +2137,15 @@ typedef struct set_entry {
     uint64_t flushes;
     VkDescriptorSetLayout layout[2];
     uint32_t n;
-    /** @brief The writes as (set, binding, element, type, buffer, offset, range), 7 words each; room for cap writes. */
-    uint64_t *key;
+    nvn_buffer_write *key;
     uint32_t cap;
     VkDescriptorSet set[2];
 } set_entry;
 
 #define SET_CACHE 1024u
-#define KEY_WORDS 7u
+_Static_assert((USER_BINDINGS + DRIVER_BINDINGS + NVN_STORAGE_SLOTS) * NVN_STAGES <= NVN_DRAW_WRITES,
+               "the recorder must fit every graphics buffer binding");
+_Static_assert(sizeof(nvn_buffer_write) == 32, "the key must have no padding");
 
 static set_entry set_cache[SET_CACHE];
 
@@ -2161,40 +2162,30 @@ void nvn_draw_set_counts(uint64_t *made, uint64_t *writes)
 }
 
 /**
- * @brief The sets for the n buffer writes wr (write i is for set which[i]): the ones an earlier draw of this batch made
- * with the same writes, else new ones.
+ * @brief The writes double as the memo key and the recorder payload. Only the driver needs Vulkan write structs.
  */
-static int constant_sets(replay *r, const VkDescriptorSetLayout *layouts_in, VkWriteDescriptorSet *wr, const uint8_t *which,
-                         uint32_t n, VkDescriptorSet sets[3])
+static int constant_sets(replay *r, const VkDescriptorSetLayout *layouts_in, const nvn_buffer_write *key, uint32_t n,
+                         VkDescriptorSet sets[3])
 {
-    uint64_t key[(USER_BINDINGS + DRIVER_BINDINGS + NVN_STORAGE_SLOTS) * NVN_STAGES * KEY_WORDS];
     uint64_t h = 0xcbf29ce484222325ull ^ (uintptr_t)layouts_in[0] ^ ((uint64_t)(uintptr_t)layouts_in[1] << 7);
     for (uint32_t i = 0; i < n; i++) {
-        const VkDescriptorBufferInfo *bi = wr[i].pBufferInfo;
-        uint64_t *k = key + (size_t)i * KEY_WORDS;
-        k[0] = which[i];
-        k[1] = wr[i].dstBinding;
-        k[2] = wr[i].dstArrayElement;
-        k[3] = (uint64_t)wr[i].descriptorType;
-        k[4] = (uint64_t)(uintptr_t)bi->buffer;
-        k[5] = bi->offset;
-        k[6] = bi->range;
-        for (uint32_t w = 0; w < KEY_WORDS; w++)
-            h = (h ^ k[w]) * 0x100000001b3ull;
+        const nvn_buffer_write *w = &key[i];
+        uint64_t slot = w->binding | ((uint64_t)w->element << 32) | ((uint64_t)w->set << 48) | ((uint64_t)w->storage << 56);
+        h = (h ^ slot ^ (uint64_t)(uintptr_t)w->info.buffer) * 0x100000001b3ull;
+        h = (h ^ w->info.offset ^ (w->info.range << 17)) * 0x100000001b3ull;
+        set_stat[1 + w->set]++;
     }
     set_entry *e = &set_cache[(h ^ h >> 29) % SET_CACHE];
     set_stat[0]++;
-    for (uint32_t i = 0; i < n; i++)
-        set_stat[1 + which[i]]++;
     if (e->flushes == g.flushes && e->n == n && e->layout[0] == layouts_in[0] && e->layout[1] == layouts_in[1] &&
-        !memcmp(e->key, key, (size_t)n * KEY_WORDS * sizeof key[0])) {
+        !memcmp(e->key, key, (size_t)n * sizeof key[0])) {
         sets[0] = e->set[0];
         sets[1] = e->set[1];
         return RL_OK;
     }
     set_stat[3]++;
     /* RELIFT_NVN_SPLIT: the recorder allocates and writes the sets; the batch binds the virtual sets it gives. */
-    int vs = nvn_rec_sets(d.slot, layouts_in, n, wr, which, sets);
+    int vs = nvn_rec_sets(d.slot, layouts_in, n, key, sets);
     if (vs == NVN_REC_SETS_FULL) {
         if (!nvn_vk_flush(r))
             return nvn_vk_stop(r, "cannot allocate descriptor sets");
@@ -2217,22 +2208,20 @@ static int constant_sets(replay *r, const VkDescriptorSetLayout *layouts_in, VkW
             return nvn_vk_stop(r, "cannot allocate descriptor sets");
         return RL_OK;
     }
-    for (uint32_t i = 0; i < n; i++)
-        wr[i].dstSet = sets[which[i]];
     sets_made += 2;
     set_writes += n;
     if (n)
-        VK(vkUpdateDescriptorSets)(g.dev, n, wr, 0, NULL);
+        nvn_rec_buffers(g.dev, sets, n, key);
 keep:;
     /* The entry's key keeps its room: a replaced entry is rewritten in place unless it needs more. */
-    uint64_t *copy = e->key;
+    nvn_buffer_write *copy = e->key;
     uint32_t cap = e->cap;
     if (!copy || cap < n) {
         cap = n > 16 ? n : 16;
-        copy = realloc(e->key, (size_t)cap * KEY_WORDS * sizeof key[0]);
+        copy = realloc(e->key, (size_t)cap * sizeof key[0]);
     }
     if (copy) {
-        memcpy(copy, key, (size_t)n * KEY_WORDS * sizeof key[0]);
+        memcpy(copy, key, (size_t)n * sizeof key[0]);
         *e = (set_entry){ g.flushes, { layouts_in[0], layouts_in[1] }, n, copy, cap, { sets[0], sets[1] } };
     } else {
         e->flushes = ~0ull;
@@ -2480,10 +2469,7 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
 {
     uint64_t flushes = g.flushes;
     sets[2] = nvn_texset();
-    VkDescriptorBufferInfo bi[(USER_BINDINGS + DRIVER_BINDINGS + NVN_STORAGE_SLOTS) * NVN_STAGES];
-    VkWriteDescriptorSet wr[(USER_BINDINGS + DRIVER_BINDINGS + NVN_STORAGE_SLOTS) * NVN_STAGES];
-    /* Which of the two sets each write is for: the sets are made, or found, once every write is known. */
-    uint8_t which[(USER_BINDINGS + DRIVER_BINDINGS + NVN_STORAGE_SLOTS) * NVN_STAGES];
+    nvn_buffer_write writes[NVN_DRAW_WRITES];
     uint32_t n = 0;
     for (uint32_t s = 0; s < NVN_STAGES; s++) {
         if (!mods[s])
@@ -2514,15 +2500,11 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
                 nvn_draw_mirror_storage(mods[s], r->st->gstorage[s][k].addr, size, NVN_MW_SLOT);
                 nvn_memrep_bind(r->st->gstorage[s][k].addr, size, memrep_use(mods[s]));
             }
-            bi[n] = (VkDescriptorBufferInfo){ pb, off, size };
-            wr[n] = (VkWriteDescriptorSet){ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                                            .dstSet = NULL,
-                                            .dstBinding = nvn_slot_binding(s),
-                                            .dstArrayElement = k,
-                                            .descriptorCount = 1,
-                                            .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                                            .pBufferInfo = &bi[n] };
-            which[n] = 1;
+            writes[n].info = (VkDescriptorBufferInfo){ pb, off, size };
+            writes[n].binding = nvn_slot_binding(s);
+            writes[n].element = k;
+            writes[n].set = 1;
+            writes[n].storage = 1;
             n++;
         }
         for (uint32_t b = 0; b < DRIVER_BINDINGS; b++) {
@@ -2531,12 +2513,12 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
             int rc;
             if (b == 1) {
                 nvn_bank_kind = 1;
-                rc = nvn_draw_c1_bank(r, &r->st->consts[s], &bi[n]);
+                rc = nvn_draw_c1_bank(r, &r->st->consts[s], &writes[n].info);
             } else if (b == 2) {
                 nvn_bank_kind = 2;
                 {
                     static _Thread_local bank_memo b2[NVN_STAGES];
-                    rc = bank_of_memo(r, r->st->bank2_host[s], NVN_BANK2_BYTES, &bi[n], &b2[s]);
+                    rc = bank_of_memo(r, r->st->bank2_host[s], NVN_BANK2_BYTES, &writes[n].info, &b2[s]);
                 }
             } else if (b == 0) {
                 for (uint32_t k = 0; k < NVN_STORAGE_SLOTS && s != NVN_STAGE_COMPUTE; k++) {
@@ -2549,7 +2531,7 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
                 }
                 c0_last *cl = c0_last_of(s);
                 if (cl && cl->flushes == g.flushes && c0_inputs_equal(cl, r->st, s, first_task)) {
-                    bi[n] = cl->bi;
+                    writes[n].info = cl->bi;
                     rc = RL_OK;
                 } else {
                     uint8_t c0[NVN_GFX_C0_BYTES];
@@ -2557,9 +2539,9 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
                     if (s >= NVN_STAGE_TASK)
                         memcpy(c0 + MESH_FIRST_TASK_OFFSET, &first_task, 4);
                     nvn_bank_kind = 0;
-                    rc = bank_of(r, c0, cl ? c0_used(s) : sizeof c0, &bi[n]);
+                    rc = bank_of(r, c0, cl ? c0_used(s) : sizeof c0, &writes[n].info);
                     if (rc == RL_OK && cl)
-                        c0_keep(cl, r->st, s, first_task, &bi[n]);
+                        c0_keep(cl, r->st, s, first_task, &writes[n].info);
                 }
             } else {
                 rc = nvn_vk_stop(r, "program %s reads driver constant bank c[%u], which the layer does not fill yet",
@@ -2567,13 +2549,10 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
             }
             if (rc != RL_OK)
                 return rc;
-            wr[n] = (VkWriteDescriptorSet){ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                                            .dstSet = NULL,
-                                            .dstBinding = DRIVER_BINDINGS * s + b,
-                                            .descriptorCount = 1,
-                                            .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-                                            .pBufferInfo = &bi[n] };
-            which[n] = 1;
+            writes[n].binding = DRIVER_BINDINGS * s + b;
+            writes[n].element = 0;
+            writes[n].set = 1;
+            writes[n].storage = 0;
             n++;
         }
         for (uint32_t b = 0; b < USER_BINDINGS; b++) {
@@ -2582,16 +2561,13 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
             if (b == PUSH_BINDING) {
                 nvn_bank_kind = 4;
                 static _Thread_local bank_memo pm[NVN_STAGES];
-                int trc = bank_of_memo(r, r->st->gfx_push[0], NVN_PUSH_BYTES, &bi[n], &pm[s]);
+                int trc = bank_of_memo(r, r->st->gfx_push[0], NVN_PUSH_BYTES, &writes[n].info, &pm[s]);
                 if (trc != RL_OK)
                     return trc;
-                wr[n] = (VkWriteDescriptorSet){ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                                                .dstSet = NULL,
-                                                .dstBinding = USER_BINDINGS * s + b,
-                                                .descriptorCount = 1,
-                                                .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-                                                .pBufferInfo = &bi[n] };
-                which[n] = 0;
+                writes[n].binding = USER_BINDINGS * s + b;
+                writes[n].element = 0;
+                writes[n].set = 0;
+                writes[n].storage = 0;
                 n++;
                 continue;
             }
@@ -2603,16 +2579,13 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
                                    mods[s]->key, s, b + 3, d.mesh_ubos);
             uint64_t addr = r->st->ubo[s][b].addr, size = r->st->ubo[s][b].size;
             nvn_bank_kind = 3;
-            int rc = nvn_ubo_bind(r, s, b, addr, size, mods[s]->key, &bi[n]);
+            int rc = nvn_ubo_bind(r, s, b, addr, size, mods[s]->key, &writes[n].info);
             if (rc != RL_OK)
                 return rc;
-            wr[n] = (VkWriteDescriptorSet){ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                                            .dstSet = NULL,
-                                            .dstBinding = USER_BINDINGS * s + b,
-                                            .descriptorCount = 1,
-                                            .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-                                            .pBufferInfo = &bi[n] };
-            which[n] = 0;
+            writes[n].binding = USER_BINDINGS * s + b;
+            writes[n].element = 0;
+            writes[n].set = 0;
+            writes[n].storage = 0;
             n++;
         }
     }
@@ -2620,7 +2593,7 @@ static int write_constants(replay *r, module *const *mods, uint32_t first_task, 
         return RL_OK;
     if (ph.on > 0 || NVN_ATTR_ON())
         ph_mark(PH_BANKS);
-    return constant_sets(r, layouts_in, wr, which, n, sets);
+    return constant_sets(r, layouts_in, writes, n, sets);
 }
 
 /**

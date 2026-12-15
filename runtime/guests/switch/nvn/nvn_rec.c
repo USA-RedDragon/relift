@@ -119,8 +119,6 @@ uint32_t nvn_rec_busy;
  */
 #define VSET_TAG 0xfff5000000000000ull
 #define VSET_CAP (1u << 15)
-/** @brief The most writes one record holds (constant_sets makes at most (14+4+16)*8 = 272). */
-#define VSET_MAXW 320u
 #define VSET_POOLS 64u
 static struct {
     /** @brief The real set of each virtual set of the batch: the recorder writes it, the replay reads it drained. */
@@ -1362,26 +1360,50 @@ typedef struct {
     VkDescriptorSetLayout layouts[2];
 } A_sets;
 
-static size_t e_sets(uint8_t *w, uint32_t slot, uint32_t id, const VkDescriptorSetLayout layouts[2], uint32_t n,
-                     const VkWriteDescriptorSet *wr, const uint8_t *which)
+/** @brief Expand the compact stream only at the Vulkan call, never on a cache hit. */
+static void update_buffers(VkDevice dev, const VkDescriptorSet sets[2], uint32_t n, const nvn_buffer_write *writes)
 {
-    uint8_t *s = w;
-    A_sets *a = put(&w, &(A_sets){ 0 }, sizeof *a);
-    a->slot = slot, a->n = n, a->id = id;
-    a->layouts[0] = layouts[0], a->layouts[1] = layouts[1];
-    VkWriteDescriptorSet *c = put(&w, wr, n * sizeof *wr);
-    canon(c, n, sizeof *c, 0);
-    VkDescriptorBufferInfo *bi = (VkDescriptorBufferInfo *)(void *)w;
-    memset(w, 0, A8(n * sizeof *bi));
-    w += A8(n * sizeof *bi);
+    VkWriteDescriptorSet wr[NVN_DRAW_WRITES];
     for (uint32_t i = 0; i < n; i++) {
-        bi[i] = *wr[i].pBufferInfo;
-        c[i].pBufferInfo = NULL;
-        c[i].pImageInfo = NULL;
-        c[i].pTexelBufferView = NULL;
-        c[i].dstSet = (VkDescriptorSet)(uintptr_t)which[i];
+        const nvn_buffer_write *w = &writes[i];
+        wr[i] = (VkWriteDescriptorSet){ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                                        .dstSet = sets[w->set], .dstBinding = w->binding, .dstArrayElement = w->element,
+                                        .descriptorCount = 1, .pBufferInfo = &w->info,
+                                        .descriptorType = w->storage ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
+                                                                    : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER };
     }
-    return (size_t)(w - s);
+    if (n)
+        FN(vkUpdateDescriptorSets)(dev, n, wr, 0, NULL);
+}
+
+typedef struct {
+    VkDevice dev;
+    VkDescriptorSet sets[2];
+    uint32_t n, pad;
+} A_buffers;
+
+static void x_buffers(const void *p)
+{
+    const uint8_t *r = p;
+    const A_buffers *a = get(&r, sizeof *a);
+    const nvn_buffer_write *writes = get(&r, a->n * sizeof *writes);
+    run_hash(VKG_vkUpdateDescriptorSets, p, (size_t)(r - (const uint8_t *)p));
+    update_buffers(a->dev, a->sets, a->n, writes);
+}
+
+void nvn_rec_buffers(VkDevice dev, const VkDescriptorSet sets[2], uint32_t n, const nvn_buffer_write *writes)
+{
+    nvn_vk_note_call(VKG_vkUpdateDescriptorSets);
+    size_t size = A8(sizeof(A_buffers)) + A8(n * sizeof *writes);
+    uint8_t *w = take(R.cb, size, true);
+    if (!w) {
+        update_buffers(dev, sets, n, writes);
+        return;
+    }
+    uint8_t *p = w;
+    put(&w, &(A_buffers){ dev, { sets[0], sets[1] }, n, 0 }, sizeof(A_buffers));
+    put(&w, writes, n * sizeof *writes);
+    give(VKG_vkUpdateDescriptorSets, x_buffers, p, size);
 }
 
 /** @brief The recorder: a pool of the slot with room, made when none is left. */
@@ -1411,8 +1433,7 @@ static void x_sets(const void *p)
 {
     const uint8_t *r = p;
     const A_sets *a = get(&r, sizeof *a);
-    const VkWriteDescriptorSet *c = get(&r, a->n * sizeof *c);
-    const VkDescriptorBufferInfo *bi = get(&r, a->n * sizeof *bi);
+    const nvn_buffer_write *writes = get(&r, a->n * sizeof *writes);
     run_hash(VKG_vkAllocateDescriptorSets, p, (size_t)(r - (const uint8_t *)p));
     VkDescriptorSet s[2];
     if (!vset_alloc(a->slot, a->layouts, s)) {
@@ -1424,14 +1445,7 @@ static void x_sets(const void *p)
     }
     V.map[a->id] = s[0];
     V.map[a->id + 1] = s[1];
-    VkWriteDescriptorSet wr[VSET_MAXW];
-    for (uint32_t i = 0; i < a->n; i++) {
-        wr[i] = c[i];
-        wr[i].dstSet = s[(uintptr_t)c[i].dstSet ? 1 : 0];
-        wr[i].pBufferInfo = &bi[i];
-    }
-    if (a->n)
-        FN(vkUpdateDescriptorSets)(g.dev, a->n, wr, 0, NULL);
+    update_buffers(g.dev, s, a->n, writes);
 }
 
 static int split_mode(void)
@@ -1454,27 +1468,27 @@ void nvn_rec_split_test_mode(int on)
     memset(V.pools, 0, sizeof V.pools);
 }
 
-int nvn_rec_sets(uint32_t slot, const VkDescriptorSetLayout layouts[2], uint32_t n, const VkWriteDescriptorSet *wr,
-                 const uint8_t *which, VkDescriptorSet out[2])
+int nvn_rec_sets(uint32_t slot, const VkDescriptorSetLayout layouts[2], uint32_t n, const nvn_buffer_write *writes,
+                 VkDescriptorSet out[2])
 {
-    if (!V.on || !__atomic_load_n(&nvn_rec_busy, __ATOMIC_RELAXED) || !producer() || n > VSET_MAXW ||
+    if (!V.on || !__atomic_load_n(&nvn_rec_busy, __ATOMIC_RELAXED) || !producer() || n > NVN_DRAW_WRITES ||
         slot >= NVN_SLOTS)
         return NVN_REC_SETS_NO;
     if (__atomic_load_n(&V.failed, __ATOMIC_ACQUIRE))
         return NVN_REC_SETS_FAILED;
     if (V.next + 2 > VSET_CAP)
         return NVN_REC_SETS_FULL;
-    for (uint32_t i = 0; i < n; i++)
-        if (wr[i].pNext || write_kind(wr[i].descriptorType) != 2 || wr[i].descriptorCount != 1)
-            return NVN_REC_SETS_NO;
-    size_t size = sizeof(A_sets) + A8(n * sizeof *wr) + A8(n * sizeof(VkDescriptorBufferInfo));
+    size_t size = A8(sizeof(A_sets)) + A8(n * sizeof *writes);
     uint8_t *w = take(R.cb, size, true);
     if (!w)
         return NVN_REC_SETS_NO;
     uint32_t id = V.next;
     V.next += 2;
     V.made++;
-    give(VKG_vkAllocateDescriptorSets, x_sets, w, e_sets(w, slot, id, layouts, n, wr, which));
+    uint8_t *p = w;
+    put(&w, &(A_sets){ slot, n, id, 0, { layouts[0], layouts[1] } }, sizeof(A_sets));
+    put(&w, writes, n * sizeof *writes);
+    give(VKG_vkAllocateDescriptorSets, x_sets, p, size);
     out[0] = (VkDescriptorSet)(uintptr_t)(VSET_TAG | id);
     out[1] = (VkDescriptorSet)(uintptr_t)(VSET_TAG | (id + 1));
     return NVN_REC_SETS_OK;

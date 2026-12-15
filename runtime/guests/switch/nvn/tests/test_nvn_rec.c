@@ -652,6 +652,54 @@ TEST(nvn_recorder_hands_the_batch_back_before_an_external_capture)
 }
 
 
+TEST(nvn_recorder_owns_draw_buffer_writes_even_for_wide_sets)
+{
+    vkf_fns saved = g.fns;
+    install();
+    uint64_t direct = 0;
+    for (int mode = 0; mode <= 2; mode++) {
+        memset(&drv, 0, sizeof drv);
+        drv.main = pthread_self();
+        nvn_rec_test_mode(mode, true);
+        VkCommandBuffer cb = (VkCommandBuffer)H(0x81);
+        VkCommandBufferBeginInfo begin = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+        VK(vkBeginCommandBuffer)(cb, &begin);
+        nvn_rec_start(cb);
+        VkDescriptorSet sets[2] = { (VkDescriptorSet)H(0x61), (VkDescriptorSet)H(0x62) };
+        VkDescriptorBufferInfo info[65];
+        VkWriteDescriptorSet wr[65];
+        for (uint32_t i = 0; i < 65; i++) {
+            info[i] = (VkDescriptorBufferInfo){ (VkBuffer)H(0x100 + i), (1ull << 34) + i * 256, i ? 128 : VK_WHOLE_SIZE };
+            wr[i] = (VkWriteDescriptorSet){ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                                             .dstSet = sets[i % 2], .dstBinding = i / 2, .dstArrayElement = i % 5,
+                                             .descriptorCount = 1, .pBufferInfo = &info[i],
+                                             .descriptorType = i % 3 ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
+                                                                    : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER };
+        }
+        uint64_t before = __atomic_load_n(&nvn_vk_call_seq, __ATOMIC_RELAXED);
+        if (!mode)
+            VK(vkUpdateDescriptorSets)(NULL, 65, wr, 0, NULL);
+        else {
+            nvn_buffer_write writes[65];
+            for (uint32_t i = 0; i < 65; i++)
+                writes[i] = (nvn_buffer_write){ info[i], i / 2, i % 5, i % 2, i % 3 == 0 };
+            nvn_rec_buffers(NULL, sets, 65, writes);
+            memset(writes, 0, sizeof writes);
+        }
+        CHECK_EQ(__atomic_load_n(&nvn_vk_call_seq, __ATOMIC_RELAXED) - before, 1u);
+        memset(info, 0, sizeof info);
+        VK(vkEndCommandBuffer)(cb);
+        if (!mode)
+            direct = drv.h;
+        else {
+            CHECK_EQ(drv.h, direct);
+            CHECK_EQ(drv.off_thread, 1u);
+        }
+    }
+    nvn_rec_test_mode(-1, true);
+    g.fns = saved;
+}
+
 /* ---- RELIFT_NVN_SPLIT: a draw's descriptor sets made on the recorder ---- */
 
 /** @brief The stand-in driver's sets: each set's written buffer offset, what the bound set 0 holds, what draws saw. */
@@ -760,7 +808,10 @@ static void split_scene(bool split, uint32_t batches, uint32_t draws, uint64_t *
                                                     .pBufferInfo = &bufs[w] };
                 expect[k] = k * 256ull;
                 if (split) {
-                    CHECK_EQ(nvn_rec_sets(b % 2, lay, 3, wr, which, sets), NVN_REC_SETS_OK);
+                    nvn_buffer_write writes[3];
+                    for (uint32_t w = 0; w < 3; w++)
+                        writes[w] = (nvn_buffer_write){ bufs[w], w, 0, which[w], w == 2 };
+                    CHECK_EQ(nvn_rec_sets(b % 2, lay, 3, writes, sets), NVN_REC_SETS_OK);
                 } else {
                     VkDescriptorSetAllocateInfo ai = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
                                                        .descriptorPool = pool, .descriptorSetCount = 2, .pSetLayouts = lay };
