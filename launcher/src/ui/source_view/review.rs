@@ -99,7 +99,10 @@ impl Review {
         {
             if id == "host" {
                 host_dir = Some(dir.to_owned());
-                if cfg!(target_os = "linux") && matches!(guest, "switch" | "gb" | "gba" | "sms") {
+                if cfg!(target_os = "linux")
+                    && settings.appimage()
+                    && matches!(guest, "switch" | "gb" | "gba" | "sms")
+                {
                     label.push_str(" AppImage");
                 }
             } else if id.starts_with("android-") {
@@ -129,6 +132,7 @@ impl Review {
                 id,
                 &jobs,
                 settings.development(),
+                settings.appimage(),
                 runtime.as_ref(),
             ));
             used.push((label, runtime));
@@ -470,6 +474,7 @@ pub(super) fn build_args(
     id: &str,
     jobs: &str,
     development: bool,
+    appimage: bool,
     runtime: Option<&crate::components::RuntimeUse>,
 ) -> Vec<String> {
     let mut args: Vec<String> = [
@@ -489,7 +494,10 @@ pub(super) fn build_args(
         args.push("--dev".into());
     }
     if id == "host" && cfg!(target_os = "linux") {
-        args.extend(["--package.appimage".into(), "always".into()]);
+        args.extend([
+            "--package.appimage".into(),
+            if appimage { "always" } else { "never" }.into(),
+        ]);
     }
     if let Some(runtime) = runtime {
         args.extend(runtime.args());
@@ -616,6 +624,55 @@ mod tests {
         });
         assert!(frame.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="Edit"&&t.galley.job.sections[0].format.font_id==bold(14.))));
     }
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "set RELIFT_BINARY and RELIFT_GBC for real settings"]
+    fn executable_only_does_not_require_or_force_an_appimage() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = PathBuf::from(std::env::var_os("RELIFT_GBC").unwrap());
+        let cli = PathBuf::from(std::env::var_os("RELIFT_BINARY").unwrap());
+        let info = inspect_source(&path).unwrap();
+        let mut settings =
+            settings_view::open_step(Some(&cli), Some(dir.path()), &path, &info, info.detected)
+                .unwrap();
+        settings.values.insert(
+            "package.appimage".into(),
+            toml::Value::String("never".into()),
+        );
+        let resources = Resources::open(&cli, &path, &settings).unwrap();
+        let review = Review::new(
+            &path,
+            &info,
+            None,
+            &settings,
+            &resources,
+            &crate::manager::Manager::default(),
+        );
+        assert!(review
+            .request
+            .commands
+            .last()
+            .unwrap()
+            .windows(2)
+            .any(|pair| pair == ["--package.appimage", "never"]));
+        assert!(!review.request.targets.contains("AppImage"));
+        assert!(resources.packaging().is_none());
+        let mut state = Ok(settings);
+        let ctx = egui::Context::default();
+        crate::ui::install_fonts(&ctx);
+        let frame = ctx.run_ui(Default::default(), |ui| {
+            settings_view::show(ui, false, &mut state)
+        });
+        for label in ["Linux package", "Executable only"] {
+            assert!(
+                frame
+                    .shapes
+                    .iter()
+                    .any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text()==label)),
+                "missing {label}"
+            );
+        }
+    }
     #[test]
     fn long_review_paths_keep_the_last_directory_whole() {
         let ctx = egui::Context::default();
@@ -682,10 +739,10 @@ mod tests {
     #[test]
     fn a_pinned_runtime_version_reaches_the_cli_command_line() {
         let pinned = runtime("0.9.0", true);
-        let args = build_args("host", "8", false, Some(&pinned));
+        let args = build_args("host", "8", false, true, Some(&pinned));
         let at = args.iter().position(|a| a == "--runtime-dir").unwrap();
         assert_eq!(args[at + 1], "/data/components/runtime-gb-linux-x64/0.9.0");
-        let none = build_args("host", "8", false, None);
+        let none = build_args("host", "8", false, true, None);
         assert!(!none.iter().any(|a| a == "--runtime-dir"));
     }
 }
