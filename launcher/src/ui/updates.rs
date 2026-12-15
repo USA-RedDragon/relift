@@ -95,6 +95,7 @@ impl Graphics {
         preferences::field(
             ui,
             phone,
+            320.,
             "Upscaler",
             "Available at launch on this device.",
             self.choices[self.selected].1,
@@ -181,6 +182,7 @@ impl RuntimeEditor {
         preferences::field(
             ui,
             ui.available_width() < 700.,
+            240.,
             "Runtime version",
             "Pin a version to exclude this game from bulk runtime updates.",
             &selected,
@@ -378,7 +380,7 @@ impl Launcher {
             self.updates.graphics = Some(Graphics::open(
                 self.updates.title(&id).unwrap_or(&id).to_owned(),
                 self.updates.projects.get(&id),
-                settings_view::data_dir(),
+                super::game_profile(&id),
             ));
             self.preferences_open = true;
             return;
@@ -414,6 +416,29 @@ impl Launcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn desktop_upscaler_selector_is_320_points_wide() {
+        let ctx = Context::default();
+        install_fonts(&ctx);
+        let mut graphics = Graphics::open("Test".into(), None, None);
+        graphics.choices.push(("dlss", "NVIDIA DLSS"));
+        let out = ctx.run_ui(Default::default(), |ui| {
+            ui.set_width(760.);
+            graphics.show(ui);
+        });
+        let widths: Vec<_> = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Rect(r) if r.rect.height() >= 40. && r.rect.width() < 760. => {
+                    Some(r.rect.width())
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(widths.contains(&320.), "{widths:?}");
+    }
+
     #[test]
     fn graphics_column_is_centered_and_narrower_than_the_runtime_table() {
         let mut launcher = Launcher::default();

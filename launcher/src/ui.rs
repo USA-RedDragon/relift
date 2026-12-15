@@ -403,6 +403,17 @@ pub use settings_view::default_components_root;
 mod queue_view;
 mod resources_view;
 mod settings_view;
+
+pub(crate) fn game_profile(id: &str) -> Option<std::path::PathBuf> {
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(
+        settings_view::data_dir()?
+            .join("launcher-profiles")
+            .join(id),
+    )
+}
 mod source_view;
 
 pub struct Launcher {

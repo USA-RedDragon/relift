@@ -58,6 +58,7 @@ fn tile(ui: &mut Ui, phone: bool, label: &str, description: &str) -> bool {
 pub(super) fn field(
     ui: &mut Ui,
     phone: bool,
+    desktop_width: f32,
     label: &str,
     help: &str,
     value: &str,
@@ -73,7 +74,7 @@ pub(super) fn field(
     let select = |ui: &mut Ui| {
         ui.spacing_mut().interact_size.y = 44.;
         egui::ComboBox::from_id_salt(label)
-            .width(if phone { width } else { 240. })
+            .width(if phone { width } else { desktop_width })
             .selected_text(value)
             .show_ui(ui, options)
             .response
@@ -213,6 +214,7 @@ impl Launcher {
                     field(
                         ui,
                         phone,
+                        240.,
                         "Simultaneous downloads",
                         "Also applies to the current queue.",
                         &limit.to_string(),
@@ -227,11 +229,19 @@ impl Launcher {
                     }
                     ui.label(RichText::new("Library").font(bold(16.)));
                     ui.add_space(14.);
-                    field(ui, phone, "Default view", "", self.view.label(), |ui| {
-                        for v in LibraryView::ALL {
-                            ui.selectable_value(&mut self.view, v, v.label()).option(ui);
-                        }
-                    });
+                    field(
+                        ui,
+                        phone,
+                        240.,
+                        "Default view",
+                        "",
+                        self.view.label(),
+                        |ui| {
+                            for v in LibraryView::ALL {
+                                ui.selectable_value(&mut self.view, v, v.label()).option(ui);
+                            }
+                        },
+                    );
                     if before != (self.view, limit) {
                         if let Some(dir) = super::settings_view::data_dir() {
                             if let Err(e) = self.save_preferences(&dir.join("preferences.json")) {
