@@ -424,6 +424,13 @@ pub trait Frontend {
         None
     }
 
+    /// For a terminal fault whose slow path returns the function result
+    /// directly, how many leading registers are observable on that exit.
+    /// The remaining registers belong only to the abandoned frame.
+    fn terminal_guard_registers(&self, _code: u32) -> Option<usize> {
+        None
+    }
+
     /// Whether the slow path of guards with `code` never goes on to the
     /// next instruction (a fault that ends the run of the guest there or
     /// moves it elsewhere). The emitter's range cut (`relift_emit` module

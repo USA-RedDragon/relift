@@ -1807,6 +1807,21 @@ fn block(cx: &mut Ctx<'_>, b: &Block, raw: u64, key: u64) -> Result<String, (u64
                     .fe
                     .guard_slow(code, b.pc, raw)
                     .unwrap_or_else(|| cx.fe.undefined(b.pc, raw));
+                if let Some(n) = cx.fe.terminal_guard_registers(code) {
+                    let mut visible = Regs::new(n);
+                    for &r in cx.written.iter().take_while(|r| r.index() < n) {
+                        if cx.plan.dirty_in(key).contains(r) {
+                            visible.insert(r);
+                        }
+                    }
+                    let st = cx.store(&visible);
+                    let _ = writeln!(
+                        s,
+                        "    if (RL_UNLIKELY({cond})) {{\n{}        return {slow};\n    }}",
+                        Ctx::line(&st, "        ")
+                    );
+                    continue;
+                }
                 let to = cont(cx.alts, key, b.pc + u64::from(b.len));
                 if cx.plan.shared().is_some() {
                     let k = cx.slow.len();
