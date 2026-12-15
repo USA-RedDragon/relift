@@ -57,6 +57,9 @@ _Static_assert(offsetof(rl_native_thread, in_guest) == 40, "nt in_guest");
 /** @brief Offset from the host thread pointer to this thread's rl_native_thread pointer; read by the trap entry. */
 __attribute__((visibility("hidden"))) int64_t rl_arm64_native_tp_off;
 
+/** @brief Nonzero keeps the full barrier at guest entry (RELIFT_NATIVE_FENCE=dmb); read by rl_arm64_native_load_lo. */
+__attribute__((visibility("hidden"))) uint8_t rl_arm64_native_fence_dmb;
+
 static rl_arm64_native_site *g_sites;
 static uint32_t g_nsites;
 static uint64_t g_exit;
@@ -107,7 +110,29 @@ static rl_native_thread *current_nt(void)
     return NULL;
 }
 
-static int64_t tp_off(void) { return 0; }
+/** @brief Bionic's TLS_SLOT_APP, the slot an application may use: the nt pointer of the thread lives at tp + 2 * 8. */
+#define ANDROID_TLS_SLOT 2
+
+static int tls_slot_off(void)
+{
+    static int off = -1;
+    if (off < 0) {
+        const char *e = getenv("RELIFT_NATIVE_TLS");
+        off = e && !strcmp(e, "off") ? 0 : ANDROID_TLS_SLOT * 8;
+    }
+    return off;
+}
+
+static int known_nt(const void *v)
+{
+    for (const rl_native_thread *nt = __atomic_load_n(&g_threads, __ATOMIC_ACQUIRE); nt; nt = nt->next)
+        if (nt == v)
+            return 1;
+    return 0;
+}
+
+/** @brief The thread-register stubs read the context through this slot (tp_off); 0 keeps their trap. */
+static int64_t tp_off(void) { return tls_slot_off(); }
 #else
 static __thread rl_native_thread *t_nt __attribute__((tls_model("initial-exec")));
 static rl_native_thread *g_threads;
@@ -147,6 +172,15 @@ static rl_native_thread *thread_nt(void)
         t_nt = nt;
 #endif
     }
+#if defined(__ANDROID__)
+    if (tls_slot_off() &&
+        rl_arm64_native_tls_claim((void **)__builtin_thread_pointer() + ANDROID_TLS_SLOT, nt, known_nt)) {
+        rl_log(RL_LOG_ERROR, "native",
+               "this thread's TLS_SLOT_APP holds a value that is not the runtime's; the thread-register stubs read it "
+               "as theirs. RELIFT_NATIVE_TLS=off keeps their trap");
+        return NULL;
+    }
+#endif
     return nt;
 }
 #endif
@@ -228,6 +262,8 @@ void rl_arm64_native_set_svc(int (*svc)(rl_ctx *c, uint8_t *mem, uint32_t imm)) 
 int rl_arm64_native_slots_fill(rl_arm64_native_slots *s)
 {
 #if NATIVE_HOST
+    const char *fence = getenv("RELIFT_NATIVE_FENCE");
+    rl_arm64_native_fence_dmb = fence && !strcmp(fence, "dmb");
     s->trap = (uint64_t)(uintptr_t)rl_arm64_native_trap;
     s->tp_off = tp_off();
     return 0;
@@ -235,6 +271,22 @@ int rl_arm64_native_slots_fill(rl_arm64_native_slots *s)
     memset(s, 0, sizeof *s);
     return -1;
 #endif
+}
+
+int rl_arm64_native_tls_claim(void **slot, void *nt, int (*known)(const void *value))
+{
+    void *cur = *slot;
+    if (cur && cur != nt && !(known && known(cur)))
+        return -1;
+    *slot = nt;
+    return 0;
+}
+
+static uint64_t g_trap_counts[16];
+
+uint64_t rl_arm64_native_trap_count(uint32_t kind)
+{
+    return kind < 16 ? __atomic_load_n(&g_trap_counts[kind], __ATOMIC_RELAXED) : 0;
 }
 
 #if NATIVE_HOST
@@ -261,6 +313,20 @@ static void set_x(rl_ctx *c, uint32_t r, uint64_t v)
  * @brief Called by rl_arm64_native_trap on the host stack with every guest register in c. Returns the stub label to
  * resume the guest through, or 0 to end the host entry with nt->leave.
  */
+/** @brief Counts one trap of kind; every 2^20th logs the counts, whose differences between two lines are rates. */
+static void count_trap(uint32_t kind)
+{
+    uint64_t n = __atomic_add_fetch(&g_trap_counts[kind & 15], 1, __ATOMIC_RELAXED);
+    if (kind == RL_NATIVE_THREAD_REGISTER && !(n & 0xfffff))
+        rl_log(RL_LOG_INFO, "native", "traps so far: svc %llu, tpidr %llu, counter %llu, entry %llu, other %llu",
+               (unsigned long long)rl_arm64_native_trap_count(RL_NATIVE_SVC), (unsigned long long)n,
+               (unsigned long long)(rl_arm64_native_trap_count(RL_NATIVE_CNTPCT) +
+                                    rl_arm64_native_trap_count(RL_NATIVE_CNTFRQ)),
+               (unsigned long long)rl_arm64_native_trap_count(RL_NATIVE_ENTRY),
+               (unsigned long long)(rl_arm64_native_trap_count(RL_NATIVE_CTR) +
+                                    rl_arm64_native_trap_count(RL_NATIVE_UNDEF)));
+}
+
 uint64_t rl_arm64_native_trap_site(rl_ctx *c, uint64_t ret, rl_native_thread *nt)
 {
     const rl_arm64_native_site *s = find(ret);
@@ -283,6 +349,7 @@ uint64_t rl_arm64_native_trap_site(rl_ctx *c, uint64_t ret, rl_native_thread *nt
         nt->leave = RL_PENDING;
         return 0;
     }
+    count_trap(s->kind);
     switch (s->kind) {
     case RL_NATIVE_SVC:
         c->pc = s->pc;

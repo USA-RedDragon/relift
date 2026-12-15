@@ -601,6 +601,23 @@ TEST(native_rtld_export_calls_host_override)
     CHECK(strstr(out, "PASS native export") != NULL);
 }
 
+static int known_dead(const void *v) { return v == (const void *)0x2000; }
+
+TEST(native_tls_slot_is_claimed_only_when_free_ours_or_left_by_a_dead_native_thread)
+{
+    void *slot = NULL, *nt = (void *)0x1000;
+    CHECK_EQ(rl_arm64_native_tls_claim(&slot, nt, known_dead), 0);
+    CHECK(slot == nt);
+    CHECK_EQ(rl_arm64_native_tls_claim(&slot, nt, known_dead), 0); /* again: its own */
+    slot = (void *)0x2000; /* an earlier life of this thread pointer */
+    CHECK_EQ(rl_arm64_native_tls_claim(&slot, nt, known_dead), 0);
+    CHECK(slot == nt);
+    slot = (void *)0x3000; /* another library's: left alone */
+    CHECK_EQ(rl_arm64_native_tls_claim(&slot, nt, known_dead), -1);
+    CHECK(slot == (void *)0x3000);
+    CHECK_EQ(rl_arm64_native_tls_claim(&slot, nt, NULL), -1);
+}
+
 #if defined(__aarch64__) && !defined(_WIN32)
 /* Stage 6: the Entry handler, driven through the trap entry with a synthetic site table (no guest image). */
 uint64_t rl_arm64_native_trap_site(rl_ctx *c, uint64_t ret, void *nt);
@@ -647,6 +664,30 @@ TEST(native_entry_sites_run_the_host_call_table_in_both_modes_and_refuse_an_inva
     CHECK(calls == 2);
     CHECK(WIFEXITED(st) ? WEXITSTATUS(st) != 43 : 1);
     CHECK_EQ(rl_arm64_native_set_hooks(NULL, 0), 0);
+}
+TEST(native_trap_counts_by_site_kind)
+{
+    if (!rl_arm64_native_host())
+        return;
+    rl_arm64_native_site sites[3] = {
+        {RL_NATIVE_CTR, 3, 0x400, 0x4000},
+        {RL_NATIVE_CNTFRQ, 4, 0x500, 0x5000},
+        {RL_NATIVE_THREAD_REGISTER, 0xd53bd060 | 5, 0x600, 0x6000},
+    };
+    CHECK_EQ(rl_arm64_native_add_sites(sites, 3, 0), 0);
+    static _Alignas(64) char nt[4096];
+    static rl_ctx c;
+    memset(&c, 0, sizeof c);
+    uint64_t ctr = rl_arm64_native_trap_count(RL_NATIVE_CTR), frq = rl_arm64_native_trap_count(RL_NATIVE_CNTFRQ);
+    uint64_t tls = rl_arm64_native_trap_count(RL_NATIVE_THREAD_REGISTER);
+    CHECK_EQ(rl_arm64_native_trap_site(&c, 0x4000, nt), 0x4000);
+    CHECK_EQ(rl_arm64_native_trap_site(&c, 0x4000, nt), 0x4000);
+    CHECK_EQ(rl_arm64_native_trap_site(&c, 0x5000, nt), 0x5000);
+    CHECK_EQ(rl_arm64_native_trap_site(&c, 0x6000, nt), 0x6000);
+    CHECK_EQ(rl_arm64_native_trap_count(RL_NATIVE_CTR), ctr + 2);
+    CHECK_EQ(rl_arm64_native_trap_count(RL_NATIVE_CNTFRQ), frq + 1);
+    CHECK_EQ(rl_arm64_native_trap_count(RL_NATIVE_THREAD_REGISTER), tls + 1);
+    CHECK_EQ(rl_arm64_native_trap_count(99), 0);
 }
 #endif
 

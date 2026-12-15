@@ -87,7 +87,14 @@
 .macro LOAD_NT scratch
 #if defined(__ANDROID__)
     mrs x1, tpidr_el0
-    adrp x0, rl_arm64_native_threads
+    /* The thread's own slot (TLS_SLOT_APP, set by thread_nt on every entry): one load and the tp check. The registry
+     * walk below is for RELIFT_NATIVE_TLS=off and a slot a thread's earlier life left. */
+    ldr x0, [x1, #16]
+    cbz x0, 3f
+    ldr \scratch, [x0, #64]
+    eor \scratch, \scratch, x1
+    cbz \scratch, 2f
+3:  adrp x0, rl_arm64_native_threads
     add x0, x0, :lo12:rl_arm64_native_threads
     ldar x0, [x0]
 1:  ldr \scratch, [x0, #64]
@@ -172,9 +179,23 @@ FN(rl_arm64_native_run)
 FN(rl_arm64_native_load_lo)
     LOAD_NT x2
     mov w2, #1
+    /* The store of in_guest must be visible before the budget is read (the kicker stores the budget, fences, then reads
+     * in_guest). A store-release then a load-acquire are ordered with each other (RCsc), which is all that needs,
+     * and they wait for nothing else: dmb ish waited for the 70 register stores of the trap just made. Entered
+     * with RELIFT_NATIVE_FENCE=dmb, the full barrier stays. */
+    adrp x3, PAGE(rl_arm64_native_fence_dmb)
+    ldrb w3, [x3, PAGEOFF(rl_arm64_native_fence_dmb)]
+    cbnz w3, LOCAL(fence_dmb)
+    add x3, x0, #NT_IN_GUEST
+    stlr w2, [x3]
+    add x3, x17, #CTX_BUDGET
+    ldar x2, [x3]
+    b LOCAL(fence_done)
+LOCAL(fence_dmb):
     str w2, [x0, #NT_IN_GUEST]
     dmb ish
     ldr x2, [x17, #CTX_BUDGET]
+LOCAL(fence_done):
     cmp x2, #0
     b.le LOCAL(preempt_at_load)
     LOAD_GUEST
