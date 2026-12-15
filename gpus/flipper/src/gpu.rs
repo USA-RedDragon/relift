@@ -608,8 +608,7 @@ fn draw(
             levels: map.levels() as u8,
         });
     }
-    let mut regs = s.regs_words();
-    regs.extend_from_slice(&set.records);
+    let regs = s.regs_with_records(&set.records);
     Ok(Draw {
         programs: p,
         topology: Topology::Triangles,

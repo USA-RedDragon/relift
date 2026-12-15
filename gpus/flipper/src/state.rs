@@ -81,11 +81,18 @@ impl Default for State {
 impl State {
     /// The register buffer the generated programs read (see [`REGS_BP`]).
     pub fn regs_words(&self) -> Vec<u32> {
-        let mut w = vec![0u32; REGS_WORDS];
-        w[..0x1000].copy_from_slice(&self.xf_mem);
-        w[0x1000..0x1000 + XF_REG_COUNT].copy_from_slice(&self.xf_regs);
-        w[REGS_BP as usize..REGS_BP as usize + 256].copy_from_slice(&self.bp);
-        w[REGS_KONST as usize..REGS_KONST as usize + 8].copy_from_slice(&self.konst);
+        self.regs_with_records(&[])
+    }
+
+    /// Size the whole draw once. Only the hole between XF and BP needs zeroes.
+    pub(crate) fn regs_with_records(&self, records: &[u32]) -> Vec<u32> {
+        let mut w = Vec::with_capacity(REGS_WORDS + records.len());
+        w.extend_from_slice(&self.xf_mem);
+        w.extend_from_slice(&self.xf_regs);
+        w.resize(REGS_BP as usize, 0);
+        w.extend_from_slice(&self.bp);
+        w.extend_from_slice(&self.konst);
+        w.extend_from_slice(records);
         w
     }
 

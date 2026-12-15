@@ -777,6 +777,9 @@ fn lesson8s_frame_drives_the_gpu_to_a_draw_two_copies_and_a_finish() {
     for burst in LESSON8_FIFO.chunks(32) {
         gpu.write(burst, &mem, &mut |e| match e {
             Event::Draw(d) => {
+                // The triangle records must be included when sizing the register
+                // buffer, not added by doubling the finished prefix allocation.
+                assert_eq!(d.regs.capacity(), d.regs.len());
                 log.push("draw".to_string());
                 draws.push((
                     d.programs.key,
