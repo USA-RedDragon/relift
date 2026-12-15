@@ -158,18 +158,13 @@ static uint32_t count_at_or_below(const nvn_pool_piece *pc, uint32_t n, uint64_t
     return lo;
 }
 
-/** @brief Writes the count of the pieces at or below each of the n units of 1 << shift bytes from start into w + at. */
-static void unit_counts(uint32_t *w, uint32_t at, const nvn_pool_piece *pc, uint32_t n, uint64_t start, uint32_t units,
-                        uint32_t shift)
+/** @brief Advance the sorted piece count from the previous unit. A piece on the boundary belongs to
+ * the initial count, not to the starts strictly inside the unit that can require a finer level. */
+static uint32_t count_before(const nvn_pool_piece *pc, uint32_t n, uint32_t at, uint64_t end)
 {
-    for (uint32_t u = 0; u < units; u++)
-        w[at + u] = count_at_or_below(pc, n, start + ((uint64_t)u << shift));
-}
-
-/** @brief Whether more than one piece starts in [start, start + (1 << shift)): a unit the next level splits. */
-static bool splits(const nvn_pool_piece *pc, uint32_t n, uint64_t start, uint32_t shift)
-{
-    return count_at_or_below(pc, n, start + ((uint64_t)1 << shift) - 1) - count_at_or_below(pc, n, start) > 1;
+    while (at < n && pc[at].gpu < end)
+        at++;
+    return at;
 }
 
 uint32_t nvn_pool_index(uint32_t *w, const nvn_pool_piece *pc, uint32_t n, uint32_t first, uint32_t words)
@@ -181,30 +176,37 @@ uint32_t nvn_pool_index(uint32_t *w, const nvn_pool_piece *pc, uint32_t n, uint3
         w[1] = w[2] = w[3] = 0;
         return 0;
     }
-    uint32_t next = first + top;
-    unit_counts(w, first, pc, n, 0, top, NVN_POOL_TOP_SHIFT);
+    /* Each level advances its own cursor once through the pieces it covers. A child starts with the
+     * parent's count and need only visit pieces inside that parent. Keep allocation in address order
+     * so running out of index space splits exactly the same units as the lookup expects. */
+    uint32_t next = first + top, end = 0;
     for (uint32_t t = 0; t < top; t++) {
         uint64_t gs = (uint64_t)t << NVN_POOL_TOP_SHIFT;
-        if (!splits(pc, n, gs, NVN_POOL_TOP_SHIFT) || next + per2 > first + words)
+        uint32_t begin = count_before(pc, n, end, gs + 1);
+        end = count_before(pc, n, begin, gs + (1ull << NVN_POOL_TOP_SHIFT));
+        w[first + t] = begin;
+        if (end - begin <= 1 || next + per2 > first + words)
             continue;
-        uint32_t b2 = next;
+        uint32_t b2 = next, rend = begin;
         next += per2;
-        unit_counts(w, b2, pc, n, gs, per2, NVN_POOL_REGION_SHIFT);
         w[first + t] = b2 | 1u << 31;
         for (uint32_t r = 0; r < per2; r++) {
             uint64_t rs = gs + ((uint64_t)r << NVN_POOL_REGION_SHIFT);
-            if (!splits(pc, n, rs, NVN_POOL_REGION_SHIFT) || next + per3 > first + words)
+            uint32_t k = count_before(pc, end, rend, rs + 1);
+            rend = count_before(pc, end, k, rs + (1ull << NVN_POOL_REGION_SHIFT));
+            w[b2 + r] = k;
+            if (rend - k <= 1 || next + per3 > first + words)
                 continue;
-            unit_counts(w, next, pc, n, rs, per3, NVN_POOL_CHUNK_SHIFT);
             w[b2 + r] = next | 1u << 31;
-            next += per3;
+            for (uint32_t c = 0; c < per3; c++) {
+                k = count_before(pc, rend, k, rs + ((uint64_t)c << NVN_POOL_CHUNK_SHIFT) + 1);
+                w[next++] = k;
+            }
         }
     }
     w[1] = top;
     w[2] = first;
-    /* past the 43 bits the top level covers: the pieces below that, the search going on from there (host
-     * addresses as gpu addresses, e.g. llvmpipe, sit past it) */
-    w[3] = count_at_or_below(pc, n, ((uint64_t)top << NVN_POOL_TOP_SHIFT) - 1);
+    w[3] = end; /* pieces below the 43-bit limit; wider addresses search from here */
     return next - first;
 }
 

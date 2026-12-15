@@ -694,6 +694,35 @@ TEST(nvn_the_upload_arena_and_pool_table_live_in_vram_behind_a_resizable_bar)
 
 #define index_lookup nvn_pool_index_lookup
 
+TEST(nvn_pool_index_counts_boundary_starts_before_splitting_a_unit)
+{
+    const uint64_t gb = 1ull << NVN_POOL_TOP_SHIFT, region = 1ull << NVN_POOL_REGION_SHIFT;
+    const uint64_t high = gb << NVN_POOL_TOP_BITS;
+    const uint64_t address[] = { 0, 0, gb - 1, gb, gb + 1, gb + region - 1, gb + region, high - 1, high, high + 1 };
+    enum { N = sizeof address / sizeof *address, TOP = 1u << NVN_POOL_TOP_BITS,
+           MID = 1u << (NVN_POOL_TOP_SHIFT - NVN_POOL_REGION_SHIFT),
+           LOW = 1u << (NVN_POOL_REGION_SHIFT - NVN_POOL_CHUNK_SHIFT),
+           FIRST = NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * N };
+    nvn_pool_piece pc[N];
+    uint32_t w[FIRST + TOP + MID + LOW];
+    for (unsigned i = 0; i < N; i++)
+        pc[i] = (nvn_pool_piece){ address[i], 1, 0, NULL, i };
+    /* The first unit has only one interior start. Spend the sole child table on the second. */
+    for (unsigned room = TOP; room <= TOP + MID + LOW; room += room == TOP ? MID : LOW) {
+        CHECK_EQ(nvn_pool_table_words(w, pc, N, N, room), room);
+        CHECK_EQ(w[FIRST], 2u);
+        CHECK_EQ(w[3], N - 2u);
+        if (room > TOP)
+            CHECK_EQ(w[FIRST + 1], (1u << 31) | (FIRST + TOP));
+        for (unsigned i = 0; i < N; i++) {
+            uint32_t want = i + 1;
+            while (want < N && address[want] == address[i])
+                want++;
+            CHECK_EQ(index_lookup(w, address[i], NULL), want);
+        }
+    }
+}
+
 TEST(nvn_the_pool_index_finds_the_piece_a_binary_search_finds_in_a_few_steps)
 {
     /* Ocarina's layout: imported pools of 8 KiB to 88 MiB from 0x8000000 to 0x10a7..., several starting in one 64 KiB,
