@@ -23,3 +23,8 @@ EXPORTS
     GetProcAddress
     IsProcessorFeaturePresent
     DisableThreadLibraryCalls
+    GetTickCount64
+    WakeAllConditionVariable
+    WakeConditionVariable
+    MultiByteToWideChar
+    WideCharToMultiByte

@@ -548,6 +548,122 @@ SVC(svc_kernel32_GetProcAddress)
     set_error(c, mem, 127);
     RET(0);
 }
+
+/* Float math: xmm0 (and xmm1) in, xmm0 out, by the host libm. */
+static float svc_f(rl_ctx *c, unsigned i) { uint32_t u = (uint32_t)c->xmm[i]; float f; memcpy(&f, &u, 4); return f; }
+static double svc_d(rl_ctx *c, unsigned i) { uint64_t u = (uint64_t)c->xmm[i]; double d; memcpy(&d, &u, 8); return d; }
+static void svc_rf(rl_ctx *c, float f) { uint32_t u; memcpy(&u, &f, 4); c->xmm[0] = u; }
+static void svc_rd(rl_ctx *c, double d) { uint64_t u; memcpy(&u, &d, 8); c->xmm[0] = u; }
+#define F1(name, fn) SVC(svc_crt_##name) { svc_rf(c, fn(svc_f(c, 0))); }
+#define D1(name, fn) SVC(svc_crt_##name) { svc_rd(c, fn(svc_d(c, 0))); }
+F1(sinf, __builtin_sinf)
+F1(cosf, __builtin_cosf)
+F1(tanf, __builtin_tanf)
+F1(atanf, __builtin_atanf)
+F1(exp2f, __builtin_exp2f)
+F1(log2f, __builtin_log2f)
+F1(floorf, __builtin_floorf)
+F1(roundf, __builtin_roundf)
+D1(log2, __builtin_log2)
+D1(floor, __builtin_floor)
+SVC(svc_crt_powf) { svc_rf(c, __builtin_powf(svc_f(c, 0), svc_f(c, 1))); }
+#undef F1
+#undef D1
+
+SVC(svc_kernel32_GetTickCount64)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    RET((uint64_t)ts.tv_sec * 1000 + (uint64_t)ts.tv_nsec / 1000000 + 1);
+}
+/* One host thread runs the instance at a time: nobody can be waiting. */
+SVC(svc_kernel32_WakeAllConditionVariable) {}
+SVC(svc_kernel32_WakeConditionVariable) {}
+SVC(svc_kernel32_SleepConditionVariableSRW) { embed_fault(c, BUSY); }
+
+/* UTF-8 (65001) or ASCII code pages only; others fault. */
+static int utf8_page(rl_ctx *c, uint64_t page)
+{
+    if (page == 65001 || page == 0 || page == 3 || page == 20127)
+        return 1;
+    embed_fault(c, GUEST);
+    return 0;
+}
+SVC(svc_kernel32_MultiByteToWideChar)
+{
+    uint64_t src = A(2), dst = A(4);
+    int64_t n = (int32_t)A(3), cap = (int32_t)A(5);
+    if (!utf8_page(c, A(0)))
+        return;
+    if (n < 0)
+        n = (int64_t)guest_strlen(c, mem, src, 1 << 20) + 1;
+    CHECK(src, (size_t)n, 0);
+    int64_t out = 0;
+    for (int64_t i = 0; i < n;) {
+        uint32_t cp = mem[src + i], extra = cp < 0x80 ? 0 : cp < 0xe0 ? 1 : cp < 0xf0 ? 2 : 3;
+        if (extra)
+            cp &= 0x3f >> extra;
+        for (uint32_t k = 1; k <= extra && i + k < n; ++k)
+            cp = cp << 6 | (mem[src + i + k] & 0x3f);
+        i += extra + 1;
+        unsigned units = cp > 0xffff ? 2 : 1;
+        if (cap) {
+            if (out + units > cap) {
+                set_error(c, mem, 122);
+                RET(0);
+                return;
+            }
+            CHECK(dst + 2 * out, 2 * units, 1);
+            if (units == 2) {
+                rl_st16(mem, dst + 2 * out, (uint16_t)(0xd800 + ((cp - 0x10000) >> 10)));
+                rl_st16(mem, dst + 2 * out + 2, (uint16_t)(0xdc00 + (cp & 0x3ff)));
+            } else
+                rl_st16(mem, dst + 2 * out, (uint16_t)cp);
+        }
+        out += units;
+    }
+    RET(out);
+}
+SVC(svc_kernel32_WideCharToMultiByte)
+{
+    uint64_t src = A(2), dst = A(4);
+    int64_t n = (int32_t)A(3), cap = (int32_t)A(5);
+    if (!utf8_page(c, A(0)))
+        return;
+    if (n < 0) {
+        n = 0;
+        do {
+            CHECK(src + 2 * n, 2, 0);
+        } while (rl_ld16(mem, src + 2 * n++));
+    }
+    CHECK(src, 2 * (size_t)n, 0);
+    int64_t out = 0;
+    for (int64_t i = 0; i < n; ++i) {
+        uint32_t cp = rl_ld16(mem, src + 2 * i);
+        if (cp >= 0xd800 && cp < 0xdc00 && i + 1 < n)
+            cp = 0x10000 + ((cp - 0xd800) << 10) + (rl_ld16(mem, src + 2 * ++i) - 0xdc00);
+        uint8_t b[4];
+        unsigned len = cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+        if (len == 1)
+            b[0] = (uint8_t)cp;
+        else {
+            for (unsigned k = len - 1; k > 0; --k, cp >>= 6)
+                b[k] = 0x80 | (cp & 0x3f);
+            b[0] = (uint8_t)((0xf00 >> len) | cp);
+        }
+        if (cap) {
+            if (out + len > cap) {
+                set_error(c, mem, 122);
+                RET(0);
+                return;
+            }
+            CHECK(dst + out, len, 1);
+            memcpy(mem + dst + out, b, len);
+        }
+        out += len;
+    }
+    RET(out);
+}
 #undef A
 #undef SVC
 #undef RET

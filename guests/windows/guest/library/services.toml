@@ -8,5 +8,6 @@ module = "u64(u64)"
 counters = "u64()"
 finish = "u64()"
 fail = "u64()"
+math = "u64(u64)"
 [imports]
 "peer.dll!lock_peer" = "u64(u64)"

@@ -10,3 +10,14 @@ EXPORTS
     _execute_onexit_table
     ceilf
     abort
+    sinf
+    cosf
+    powf
+    exp2f
+    log2f
+    log2
+    floor
+    floorf
+    roundf
+    atanf
+    tanf
