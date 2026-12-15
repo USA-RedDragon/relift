@@ -13,7 +13,8 @@ use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure, ReturnLink};
 use relift_ir::{Block, FpOp, Reg, RegFile, Width};
 
 use crate::lift::{
-    ALIGNMENT, FP_UNKNOWN, ILLEGAL, LOAD_IF, Options, STORE_IF, SUP, TIME_BASE, TRAP, lift,
+    ALIGNMENT, FP_UNAVAILABLE, FP_UNKNOWN, ILLEGAL, LOAD_IF, Options, STORE_IF, SUP, TIME_BASE,
+    TRAP, lift,
 };
 use crate::{Profile, fpcore, regs};
 
@@ -214,7 +215,11 @@ impl Frontend for Ppc {
     }
 
     fn guard_slow(&self, code: u32, pc: u64, insn: u64) -> Option<String> {
-        matches!(code, TRAP | FP_UNKNOWN | ILLEGAL | ALIGNMENT).then(|| {
+        matches!(
+            code,
+            TRAP | FP_UNKNOWN | ILLEGAL | ALIGNMENT | FP_UNAVAILABLE
+        )
+        .then(|| {
             format!("rl_ppc_guard_trap(c, mem, {code:#x}u, UINT64_C({pc:#x}), UINT64_C({insn:#x}))")
         })
     }

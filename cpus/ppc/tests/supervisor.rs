@@ -73,6 +73,34 @@ impl Cpu {
     }
 }
 
+/// A context switch leaves the old owner's FPRs live but clears MSR[FP].
+/// Even a store must fault before it can leak those registers to memory.
+#[test]
+fn gekko_fp_unavailable_precedes_register_and_memory_effects() {
+    let mut c = Cpu::new(Profile::Gekko);
+    c.set(regs::fpr(0), 1.0f64.to_bits());
+    c.set(regs::ps1(0), 2.0f64.to_bits());
+    c.set(regs::MSR, 0x8032);
+    for word in [
+        0xfc20_0090, // fmr f1,f0
+        0xc020_0000, // lfs f1,0(0)
+        0xd000_0000, // stfs f0,0(0)
+        0x1020_0420, // ps_merge00 f1,f0,f0
+        0xe020_0000, // psq_l f1,0(0),0,0
+        0xf000_0000, // psq_st f0,0(0),0,0
+        0xfc00_048e, // mffs f0
+    ] {
+        assert_eq!(c.run(word), Ok((PC, Flow::Trap(0x800))), "{word:#x}");
+        assert_eq!(c.reg(regs::fpr(1)), 0);
+        assert_eq!(c.reg(regs::ps1(1)), 0);
+        assert_eq!(&c.mem.bytes[..8], &[0; 8]);
+    }
+    c.set(regs::MSR, 0xa032);
+    assert_eq!(c.run(0x1020_0420), Ok((PC + 4, Flow::Jump)));
+    assert_eq!(c.reg(regs::fpr(1)), 1.0f64.to_bits());
+    assert_eq!(c.reg(regs::ps1(1)), 1.0f64.to_bits());
+}
+
 /// The SPR field of mtspr and mfspr: the number's two halves swapped.
 fn spr_field(n: u32) -> u32 {
     ((n & 0x1F) << 5 | (n >> 5) & 0x1F) << 11
