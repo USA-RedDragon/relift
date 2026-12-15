@@ -3663,6 +3663,41 @@ TEST(nvn_registered_textures_cost_nothing_per_frame_until_their_bytes_change)
     CHECK(nvn_vk_flush(&r));
 }
 
+TEST(nvn_upscale_orders_the_output_before_the_next_draw)
+{
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up)
+        return;
+    uint64_t heap = t_heap(c, 0x200000), hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, tex = heap + 0x800;
+    nvn_gfx st = { 0 };
+    replay r = { .c = c, .mem = t_mem(), .st = &st };
+    vimg *images[2];
+    for (uint32_t i = 0; i < 2; ++i) {
+        uint64_t pool = heap + 0x100 + 0x100 * i;
+        CHECK(nvn_pool_make(pool, at + 0x10000 * i, 0x10000, 0));
+        nvn_tex_desc d = { .target = 1, .format = 37, .width = 8 + 8 * i, .height = 8 + 8 * i, .depth = 1, .levels = 1,
+                           .flags = 1u << 4, .stride = 64, .swizzle = { 2, 3, 4, 5 }, .pool = pool };
+        CHECK(nvn_tex_layout(&d));
+        CHECK(nvn_texture_record(tex, &d, NULL));
+        images[i] = nvn_vk_image(&r, tex);
+        CHECK(images[i] != NULL);
+        tex += 0x100;
+    }
+    /* A real compute upscaler uses its own Vulkan function table. Neither its dispatch nor any of its internal
+     * barriers count toward the NVN barriers that must bracket the call. */
+    nvn_upscale_job j = { .what = "upscale test", .choice = RL_UPSCALE_NEAREST, .in = images[0], .out = images[1] };
+    CHECK(nvn_vk_begin(&r));
+    memset(nvn_vk_calls, 0, sizeof nvn_vk_calls);
+    nvn_vk_count_on = 1;
+    CHECK_EQ(nvn_upscale_run(&r, &j), RL_OK);
+    nvn_vk_count_on = 0;
+    CHECK_EQ(nvn_vk_calls[VKG_vkCmdPipelineBarrier], 2u);
+    CHECK(nvn_vk_flush(&r));
+}
+
 TEST(nvn_a_pass_with_an_unbound_color_slot_below_a_bound_one_begins)
 {
     rl_ctx *c = t_boot(NULL);
