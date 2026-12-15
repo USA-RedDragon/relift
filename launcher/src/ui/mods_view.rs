@@ -48,6 +48,8 @@ fn link(ui: &mut Ui, label: &str) -> bool {
 
 mod options_ui;
 use crate::mods::signature;
+#[cfg(test)]
+pub(super) use options_ui::tests::view as test_view;
 
 impl ModsView {
     pub fn open(
@@ -93,6 +95,10 @@ impl ModsView {
             picker: None,
             note: String::new(),
         })
+    }
+
+    pub fn game_title(&self) -> &str {
+        &self.title
     }
 
     /// One step up: the options screen goes back to the list. False when already at the list.

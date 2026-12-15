@@ -315,7 +315,7 @@ impl ModsView {
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::ui) mod tests {
     use super::*;
     use crate::options::parse;
 
@@ -324,7 +324,7 @@ mod tests {
       {"key":"a","label":"Scale","type":"enum","choices":["1","2"],"choice_labels":["1 · 1024 px","2 · 2048 px"],"default":"2","mod":"s"},
       {"key":"b","label":"Distance","type":"float","min":1.0,"max":2.0,"step":0.1,"default":1.5,"apply":"live","number_format":"0.0x","mod":"s"}]}"#;
 
-    fn view(dir: &Path) -> ModsView {
+    pub(in crate::ui) fn view(dir: &Path) -> ModsView {
         let catalog = parse(DOC.as_bytes()).unwrap();
         ModsView {
             model: Mods::open(Path::new("none"), dir, "switch", None).unwrap(),
