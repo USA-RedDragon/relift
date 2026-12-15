@@ -563,7 +563,7 @@ bool rl_fg_capture_camera(const rl_post_device *d, uint64_t cmd, const rl_upscal
     }
     pthread_mutex_unlock(&g_mu);
     rl_upscale_inputs staged;
-    if (!sc || !rl_scenein_before(sc, cmd, in, &staged) || !staged.motion.handle)
+    if (!sc || !rl_scenein_before(sc, cmd, in, &staged, false) || !staged.motion.handle)
         return false;
     uint64_t before = rl_fg_latest();
     rl_fg_capture(d, cmd, &staged);

@@ -30,11 +30,12 @@ rl_scenein *rl_scenein_new(const rl_post_device *d);
 /**
  * @brief Records what in asks for ahead of the upscaler into cmd, with barriers after it, and fills *stage with the
  * inputs the upscaler then takes: in itself, with the camera's motion vectors as its motion (in->camera_motion
- * with depth and no motion vectors) and, for a colour transfer other than linear, an image of the out rectangle's size as its output. False
+ * with depth and no motion vectors), a sampled RGBA16F copy of the colour when expand is true, and, for a
+ * colour transfer other than linear, an image of the out rectangle's size as its output. False
  * when it recorded nothing (no descriptor set left, or the sizes changed while records are pending): retire after
  * the GPU is done.
  */
-bool rl_scenein_before(rl_scenein *s, uint64_t cmd, const rl_upscale_inputs *in, rl_upscale_inputs *stage);
+bool rl_scenein_before(rl_scenein *s, uint64_t cmd, const rl_upscale_inputs *in, rl_upscale_inputs *stage, bool expand);
 
 /**
  * @brief Records what comes after the upscaler for in into cmd: for a colour transfer other than linear, the barrier after the upscaler's

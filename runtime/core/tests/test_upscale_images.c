@@ -12,6 +12,7 @@
 #include "framegen.h"
 #include "ffx.h"
 #include "hostlib.h"
+#include "scenein.h"
 
 #include <relift/settings.h>
 #include <relift/upscale.h>
@@ -152,6 +153,8 @@ static img image(uint32_t w, uint32_t h, VkFormat f, uint32_t bpp)
                              .samples = VK_SAMPLE_COUNT_1_BIT,
                              .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT |
                                       VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT };
+    if (f == VK_FORMAT_E5B9G9R9_UFLOAT_PACK32)
+        ci.usage &= ~VK_IMAGE_USAGE_STORAGE_BIT;
     T.vkCreateImage(T.dev, &ci, NULL, &m.image);
     VkMemoryRequirements rq;
     T.vkGetImageMemoryRequirements(T.dev, m.image, &rq);
@@ -658,6 +661,36 @@ TEST(upscale_taa_makes_the_camera_motion_from_depth)
 {
     if (start())
         takes_camera_motion(RL_UPSCALE_TAA, "taa");
+}
+
+TEST(upscale_expands_packed_vendor_colour_without_decoding_the_transfer)
+{
+    if (!start())
+        return;
+    rl_post_device d = device();
+    rl_scenein *s = rl_scenein_new(&d);
+    CHECK(s);
+    img src = image(1, 1, VK_FORMAT_E5B9G9R9_UFLOAT_PACK32, 4);
+    uint32_t rgb = (17u << 27) | (256u << 18) | (128u << 9) | 64u;
+    fill(&src, &rgb);
+    rl_upscale_inputs in = { .color = view_of(&src), .in = { 0, 0, 1, 1 }, .out_rect = { 0, 0, 2, 2 },
+                             .color_transfer = RL_UPSCALE_TRANSFER_SQRT }, stage;
+    begin();
+    barrier_all();
+    CHECK(rl_scenein_before(s, (uint64_t)(uintptr_t)T.cb, &in, &stage, true));
+    barrier_all();
+    submit();
+    CHECK_EQ(stage.color.format, VK_FORMAT_R16G16B16A16_SFLOAT);
+    CHECK(stage.color.image != (uint64_t)(uintptr_t)src.image && stage.color.image != stage.out.image);
+    img converted = { .image = (VkImage)(uintptr_t)stage.color.image, .w = 1, .h = 1, .bpp = 8 };
+    uint16_t rgba[4];
+    read_back(&converted, rgba);
+    CHECK_EQ(rgba[0], 0x3800); /* 0.5 */
+    CHECK_EQ(rgba[1], 0x3c00); /* 1 */
+    CHECK_EQ(rgba[2], 0x4000); /* 2 */
+    CHECK_EQ(rgba[3], 0x3c00);
+    rl_scenein_free(s);
+    image_free(&src);
 }
 
 TEST(upscale_decodes_a_square_root_colour_into_the_output)
