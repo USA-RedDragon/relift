@@ -837,7 +837,9 @@ bool rl_ffxfi_dispatch(rl_ffxfi *f, uint64_t cmd, const rl_ffxfi_frame_in *in)
     f->vk.vkCmdUpdateBuffer(cmd, f->cb, CB_PYR_GAME * CB_SLOT, sizeof game, &game);
     f->vk.vkCmdUpdateBuffer(cmd, f->cb, CB_PYR * CB_SLOT, sizeof inpaint, &inpaint);
     bool ok = !f->flow || optical_flow(f, cmd, reset, false);
-    uint32_t o = f->options, rx = (rw + 7) / 8, ry = (rh + 7) / 8, dx = (dw + 7) / 8, dy = (dh + 7) / 8;
+    /* Flow alone: the flow's colour wins over the zero game motion (the frame pass only reads this bit). */
+    uint32_t o = f->options | (in->optical_flow_only && f->flow ? 8u : 0u);
+    uint32_t rx = (rw + 7) / 8, ry = (rh + 7) / 8, dx = (dw + 7) / 8, dy = (dh + 7) / 8;
     pass_binds pb = { .cb_slot = CB_PYR_GAME, .of_flow = R_OF_VECTOR };
     ok = ok && run(f, cmd, true, rl_ffxfi_pass_module[1][o], &pb, rx, ry, 1);
     if (ok && !reset) {

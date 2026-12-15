@@ -1462,6 +1462,95 @@ TEST(ffxfi_optical_flow_makes_a_pan_halfway_without_motion_vectors)
     image_free(&d);
 }
 
+/**
+ * @brief A low contrast cell pattern (the same hue, three brightness levels): the grass of a field. FidelityFX's bias
+ * between game motion and flow is a colour similarity that stays near 1 for such frames whatever the motion.
+ */
+static uint32_t soft_pattern(int x, int y)
+{
+    uint32_t hsh = (uint32_t)(x >> 2) * 73856093u ^ (uint32_t)(y >> 2) * 19349663u;
+    hsh ^= hsh >> 13;
+    hsh *= 0x5bd1e995u;
+    hsh ^= hsh >> 15;
+    uint32_t v = 150u + 12u * (hsh % 3);
+    return 0xff000000u | v << 16 | v << 8 | v;
+}
+
+TEST(ffxfi_optical_flow_alone_pans_low_contrast_frames_halfway_not_blended)
+{
+    if (!start())
+        return;
+    rl_post_device dev = device();
+    rl_ffxfi *fi = rl_ffxfi_new(&dev);
+    if (!fi || !rl_ffxfi_has_optical_flow(fi)) {
+        printf("    (no optical flow on this device)\n");
+        rl_ffxfi_free(fi);
+        return;
+    }
+    enum { W = 256, H = 128, STEP = 8, FRAMES_RUN = 14 };
+    static uint32_t px[W * H], got[W * H];
+    static float mv[W * H * 2], depth[W * H];
+    img color = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4), out = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    img m = image(W, H, VK_FORMAT_R32G32_SFLOAT, 8), d = image(W, H, VK_FORMAT_R32_SFLOAT, 4);
+    fill(&out, NULL);
+    fill(&m, mv);
+    for (int i = 0; i < W * H; i++)
+        depth[i] = 0.5f;
+    fill(&d, depth);
+    int shift = 0;
+    bool ok = true;
+    for (int frame = 0; frame < FRAMES_RUN && ok; frame++) {
+        shift = frame * STEP;
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++)
+                px[y * W + x] = soft_pattern(x - shift, y);
+        fill(&color, px);
+        rl_ffxfi_prepare_in pin = { .depth = view_of(&d),
+                                    .motion = view_of(&m),
+                                    .render_w = W,
+                                    .render_h = H,
+                                    .display_w = W,
+                                    .display_h = H,
+                                    .motion_scale = { 1.0f, 1.0f },
+                                    .depth_inverted = true };
+        rl_ffxfi_frame_in fin = { .color = view_of(&color),
+                                  .out = view_of(&out),
+                                  .camera_near = 0.1f,
+                                  .camera_far = 100.0f,
+                                  .fov_y = 1.0f,
+                                  .frame_ms = 33.3f,
+                                  .optical_flow_only = true,
+                                  .reset = frame == 0 };
+        begin();
+        barrier_all();
+        ok = rl_ffxfi_prepare(fi, (uint64_t)(uintptr_t)T.cb, &pin) &&
+             rl_ffxfi_dispatch(fi, (uint64_t)(uintptr_t)T.cb, &fin);
+        barrier_all();
+        submit();
+        rl_ffxfi_retire(fi);
+    }
+    CHECK(ok);
+    read_back(&out, got);
+    long err_half = 0, err_blend = 0;
+    int n = 0;
+    for (int y = 32; y < H - 32; y++)
+        for (int x = 40; x < W - 40; x++, n++) {
+            int have = (int)(got[y * W + x] & 0xff);
+            int pv = (int)(soft_pattern(x - shift + STEP, y) & 0xff), cv = (int)(soft_pattern(x - shift, y) & 0xff);
+            err_half += abs((int)(soft_pattern(x - shift + STEP / 2, y) & 0xff) - have);
+            err_blend += abs((pv + cv) / 2 - have);
+        }
+    printf("    ffxfi flow alone, low contrast pan of %d px: mean error %.2f from the half-way pan, %.2f from the blend\n",
+           STEP, (double)err_half / n, (double)err_blend / n);
+    /* The flow's colour must win over the zero game motion even where both candidates look alike. */
+    CHECK(err_half * 2 < err_blend);
+    rl_ffxfi_free(fi);
+    image_free(&color);
+    image_free(&out);
+    image_free(&m);
+    image_free(&d);
+}
+
 /* ---------------------------------------------------------------- frame generation (framegen.h) */
 
 /** @brief Moves m from GENERAL to TRANSFER_SRC_OPTIMAL, where the presenter's slot images are when it makes frames. */

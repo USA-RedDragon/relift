@@ -61,7 +61,7 @@ FFXFI_PASSES = [
     "compute_inpainting_pyramid",
     "inpainting",
 ]
-FFXFI_OPTIONS = ["LOW_RES_MOTION_VECTORS", "JITTER_MOTION_VECTORS", "INVERTED_DEPTH"]
+FFXFI_OPTIONS = ["LOW_RES_MOTION_VECTORS", "JITTER_MOTION_VECTORS", "INVERTED_DEPTH", "GAME_MOTION_ABSENT"]
 FFXOF_PASSES = [
     "prepare_luma",
     "compute_luminance_pyramid",
@@ -357,7 +357,7 @@ def ffxfi(work):
         " * @brief The module of each pass (reconstruct_and_dilate, setup, reconstruct_previous_depth,",
         " * game_motion_vector_field, compute_game_vector_field_inpainting_pyramid, optical_flow_vector_field,",
         " * disocclusion_mask, frameinterpolation, compute_inpainting_pyramid, inpainting) for options bit 0 motion",
-        " * vectors at render size, bit 1 jittered motion vectors, bit 2 inverted depth.",
+        " * vectors at render size, bit 1 jittered motion vectors, bit 2 inverted depth, bit 3 no game motion (flow alone).",
     ]
     return ffx_header("ffxfi", brief, "uint16_t", FFXFI_PASSES, FFXFI_OPTIONS, modules, doc)
 
