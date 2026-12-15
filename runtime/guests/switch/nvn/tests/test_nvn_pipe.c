@@ -891,6 +891,123 @@ static const uint32_t rate_frag[] = {
     0x00000015, 0x00000012, 0x00000013, 0x0003003e, 0x00000009, 0x00000016, 0x000100fd, 0x00010038,
 };
 
+/** @brief Allocates a single-layer test target and transitions it to GENERAL. */
+static void test_target(vimg *a, unsigned w, VkFormat format, VkImageUsageFlags usage)
+{
+    a->d.width = a->d.height = w;
+    a->d.target = 1;
+    a->d.samples = 1;
+    a->format = format;
+    a->usage = usage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+                            .imageType = VK_IMAGE_TYPE_2D,
+                            .format = a->format,
+                            .extent = {w, w, 1},
+                            .mipLevels = 1,
+                            .arrayLayers = 1,
+                            .samples = VK_SAMPLE_COUNT_1_BIT,
+                            .usage = a->usage};
+    CHECK(!VK(vkCreateImage)(g.dev, &ci, NULL, &a->image));
+    VkMemoryRequirements req;
+    VK(vkGetImageMemoryRequirements)(g.dev, a->image, &req);
+    VkMemoryAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+                               .allocationSize = req.size,
+                               .memoryTypeIndex = (uint32_t)nvn_vk_mem_type(req.memoryTypeBits, 0)};
+    CHECK(!VK(vkAllocateMemory)(g.dev, &ai, NULL, &a->memory));
+    CHECK(!VK(vkBindImageMemory)(g.dev, a->image, a->memory, 0));
+    VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+                                .image = a->image,
+                                .viewType = VK_IMAGE_VIEW_TYPE_2D,
+                                .format = a->format,
+                                .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+    CHECK(!VK(vkCreateImageView)(g.dev, &vi, NULL, &a->view));
+    VkImageMemoryBarrier ib = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+                               .image = a->image,
+                               .newLayout = VK_IMAGE_LAYOUT_GENERAL,
+                               .subresourceRange = vi.subresourceRange,
+                               .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                               .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                               .dstAccessMask = VK_ACCESS_MEMORY_WRITE_BIT};
+    VK(vkCmdPipelineBarrier)(g.cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, NULL, 0,
+                             NULL, 1, &ib);
+}
+
+TEST(nvn_pipe_padded_and_exact_links_write_identical_pixels)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes) || !nvn_pipe_uses_libraries())
+        return;
+    CHECK(nvn_draw_layouts());
+    /* The fragment reads only location zero. Compare the exact one-location
+     * repair with a full block, poisoning the two readbacks differently. */
+    VkShaderModule fs = make_module(frag_spv, sizeof frag_spv), vs[2];
+    CHECK(fs);
+    uint8_t pixels[2][4 * 8 * 8];
+    static nvn_gfx st;
+    for (unsigned i = 0; i < 2; ++i) {
+        size_t n;
+        uint32_t *w = nvn_spirv_add_outputs(rate_vert, sizeof rate_vert / 4, i ? 15 : 1, &n);
+        CHECK(w);
+        vs[i] = make_module(w, n * 4);
+        free(w);
+        CHECK(vs[i]);
+        nvn_gfx_init(&st);
+        replay r = { .st = &st };
+        CHECK(nvn_vk_begin(&r));
+        vimg *im = calloc(1, sizeof *im);
+        CHECK(im);
+        test_target(im, 8, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
+        st.ncolor = 1;
+        st.color[0] = (rt){ .v = im, .view = im->view };
+        staging dst;
+        CHECK(nvn_vk_staging_new(&dst, sizeof pixels[i]));
+        memset(dst.map, i ? 0x55 : 0xaa, sizeof pixels[i]);
+        nvn_pipe_key k;
+        make_key(&k, vs[i], fs, im->format, 16);
+        k.nattr = k.nbind = 0;
+        k.sample_mask = 1;
+        VkPipeline warmed = nvn_pipe_graphics(&k);
+        CHECK(warmed);
+        uint32_t libs, links, count, after, linked;
+        nvn_pipe_held(&libs, &links, &count);
+        VkPipeline draw = nvn_pipe_graphics(&k);
+        CHECK(draw == warmed);
+        nvn_pipe_held(&after, &linked, &count);
+        CHECK_EQ(libs, after);
+        CHECK_EQ(links, linked);
+        VkRect2D area;
+        CHECK(nvn_vk_begin_rendering(&r, &area));
+        nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, draw);
+        nvn_pipe_set_dynamic(g.cb, &k);
+        VkViewport vp = { 0, 0, 8, 8, 0, 1 };
+        if (nvn_pipe_dynamic_count(&k)) {
+            VK(vkCmdSetViewportWithCount)(g.cb, 1, &vp);
+            VK(vkCmdSetScissorWithCount)(g.cb, 1, &area);
+        } else {
+            VK(vkCmdSetViewport)(g.cb, 0, 1, &vp);
+            VK(vkCmdSetScissor)(g.cb, 0, 1, &area);
+        }
+        VK(vkCmdSetLineWidth)(g.cb, 1);
+        VK(vkCmdSetDepthBias)(g.cb, 0, 0, 0);
+        VK(vkCmdSetBlendConstants)(g.cb, st.blend_color);
+        VK(vkCmdDraw)(g.cb, 3, 1, 0, 0);
+        nvn_vk_end_rendering();
+        nvn_vk_barrier(g.cb);
+        VkBufferImageCopy reg = { .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .imageExtent = { 8, 8, 1 } };
+        VK(vkCmdCopyImageToBuffer)(g.cb, im->image, VK_IMAGE_LAYOUT_GENERAL, dst.buf, 1, &reg);
+        CHECK(nvn_vk_flush(&r));
+        memcpy(pixels[i], dst.map, sizeof pixels[i]);
+        nvn_vk_staging_free(&dst);
+        nvn_vk_image_drop(im);
+    }
+    CHECK(!memcmp(pixels[0], pixels[1], sizeof pixels[0]));
+    for (unsigned i = 0; i < sizeof pixels[0]; ++i)
+        CHECK_EQ(pixels[0][i], i % 4 == 3 ? 255u : 0u);
+    VK(vkDestroyShaderModule)(g.dev, fs, NULL);
+    for (unsigned i = 0; i < 2; ++i)
+        VK(vkDestroyShaderModule)(g.dev, vs[i], NULL);
+}
+
 /** @brief Hardware A/B: run this test in two fresh processes with RL_VRS_TEST=nv and RL_VRS_TEST=khr.
  * Compare nv.bin and khr.bin (64x64 RGBA8 followed by the uint64_t fragment invocation count) in a private
  * working directory. Opt-in because both extensions, all seven tile rates and pipeline statistics are not portable.
@@ -924,43 +1041,8 @@ TEST(nvn_shading_rate_hardware_grid)
     for (unsigned i = 0; i < 2; i++) {
         vimg *a = ims[i];
         unsigned w = i ? 64 : 4;
-        a->d.width = a->d.height = w;
-        a->d.target = 1;
-        a->d.samples = 1;
-        a->format = i ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_R8_UINT;
-        a->usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-                   (i ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : (khr ? VK_IMAGE_USAGE_SAMPLED_BIT : 0x100u));
-        VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-                                .imageType = VK_IMAGE_TYPE_2D,
-                                .format = a->format,
-                                .extent = {w, w, 1},
-                                .mipLevels = 1,
-                                .arrayLayers = 1,
-                                .samples = VK_SAMPLE_COUNT_1_BIT,
-                                .usage = a->usage};
-        CHECK(!VK(vkCreateImage)(g.dev, &ci, NULL, &a->image));
-        VkMemoryRequirements req;
-        VK(vkGetImageMemoryRequirements)(g.dev, a->image, &req);
-        VkMemoryAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-                                   .allocationSize = req.size,
-                                   .memoryTypeIndex = (uint32_t)nvn_vk_mem_type(req.memoryTypeBits, 0)};
-        CHECK(!VK(vkAllocateMemory)(g.dev, &ai, NULL, &a->memory));
-        CHECK(!VK(vkBindImageMemory)(g.dev, a->image, a->memory, 0));
-        VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-                                    .image = a->image,
-                                    .viewType = VK_IMAGE_VIEW_TYPE_2D,
-                                    .format = a->format,
-                                    .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
-        CHECK(!VK(vkCreateImageView)(g.dev, &vi, NULL, &a->view));
-        VkImageMemoryBarrier ib = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
-                                   .image = a->image,
-                                   .newLayout = VK_IMAGE_LAYOUT_GENERAL,
-                                   .subresourceRange = vi.subresourceRange,
-                                   .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                                   .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                                   .dstAccessMask = VK_ACCESS_MEMORY_WRITE_BIT};
-        VK(vkCmdPipelineBarrier)(g.cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, NULL, 0,
-                                 NULL, 1, &ib);
+        test_target(a, w, i ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_R8_UINT,
+                    i ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : (khr ? VK_IMAGE_USAGE_SAMPLED_BIT : 0x100u));
     }
     VkBufferImageCopy reg = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {4, 4, 1}};
     VK(vkCmdCopyBufferToImage)(g.cb, s.buf, ims[0]->image, VK_IMAGE_LAYOUT_GENERAL, 1, &reg);
@@ -1729,6 +1811,32 @@ TEST(nvn_pipelines_compiled_in_play_are_saved_two_seconds_later)
     CHECK(!nvn_pipe_save_due(101 * s, 100 * s, 100 * s, true));
     CHECK(nvn_pipe_save_due(103 * s, 100 * s, 100 * s, true));
     CHECK(!nvn_pipe_save_due(103 * s, 100 * s, 100 * s, false));
+}
+
+TEST(nvn_pipe_warm_vertex_covers_mismatched_float_inputs)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes) || !nvn_pipe_uses_libraries())
+        return;
+    /* A pre-existing variant models the module cache, not the pipeline cache. */
+    nvn_module vs = { .id = 0x12340, .stage = NVN_STAGE_VERTEX, .outputs = 0x7f, .nvariants = 1 };
+    vs.variants[0].mask = 0x80;
+    nvn_module fs = { .id = 0x12350, .stage = 1, .inputs = 0xff, .float_inputs = 2 };
+    nvn_module *mods[5] = { &vs, &fs };
+    nvn_pipe_key warm;
+    nvn_warm_key(&warm, &vs, 0);
+    nvn_shader_id link[5] = { 0 };
+    CHECK(nvn_module_link(mods, link));
+    CHECK_EQ(link[0], vs.id | 1u);
+    CHECK_EQ(warm.mods[0], link[0]);
+    CHECK_EQ(link[1], fs.id);
+    vs.outputs = 0x29;
+    vs.variants[0].mask = 0xd6;
+    fs.inputs = 0x2d;
+    nvn_warm_key(&warm, &vs, 0);
+    CHECK(nvn_module_link(mods, link));
+    CHECK_EQ(warm.mods[0], vs.id | 1u);
+    CHECK_EQ(link[0], warm.mods[0]);
 }
 
 TEST(nvn_the_warm_up_makes_the_libraries_a_first_draw_links)

@@ -465,6 +465,7 @@ typedef struct nvn_vkdev {
     /** @brief bufferDeviceAddress and multiDrawIndirect are on; maxDrawIndirectCount of the device. */
     bool bda, multi_draw_indirect, draw_indirect_count;
     uint32_t max_draw_indirect;
+    uint32_t max_vertex_output_components;
     /** @brief VK_EXT_transform_feedback's transformFeedback is on, with its commands (nvn_xfb.c). */
     bool transform_feedback;
     /** @brief The extension commands (NVN_EXT_CMDS); NULL when not loaded. */
