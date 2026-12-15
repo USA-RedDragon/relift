@@ -951,6 +951,62 @@ static uint64_t wait_for_draws(rl_present *p, unsigned count)
     return stats.presented;
 }
 
+/** @brief A burst after a slower stretch puts several inputs between successive display samples. */
+static int grid_burst_body(void *arg)
+{
+    int *failures = arg;
+    const rl_window_backend *b = rl_window_backend_current();
+    rl_window *win = b && b->open ? b->open("grid", 64, 32) : NULL;
+    rl_present *p = win ? rl_window_presenter(win) : NULL;
+    if (p) {
+        static uint8_t rgba[64 * 32 * 4];
+        rl_present_test_clock(fg_clock);
+        __atomic_store_n(&g_fg_now, rl_clock_ns(), __ATOMIC_RELEASE);
+        /* Eight gaps establish the slower grid. Then no draw is due for several inputs, but
+         * the producer must still be able to acquire a slot for the next frame. */
+        for (int i = 0; i < 16; i++) {
+            rl_present_slot s;
+            bool got = rl_present_slot_begin(p, 64, 32, &s);
+            EXPECT(got);
+            if (!got)
+                break;
+            EXPECT(fill_slot(&s, rgba, 64, 32));
+            __atomic_add_fetch(&g_fg_now, i <= 8 ? 34000000 : 1000000, __ATOMIC_ACQ_REL);
+            rl_present_slot_end(p, &s, 64, 32);
+            if (i <= 8) {
+                uint32_t w, h;
+                uint8_t *pixels = rl_present_capture(p, 5000, &w, &h);
+                EXPECT(pixels != NULL);
+                free(pixels);
+            } else {
+                rl_sleep_ns(10000000);
+            }
+        }
+    } else {
+        printf("    (no Vulkan with headless surfaces: the presenter is not run)\n");
+    }
+    if (win)
+        b->close(win);
+    rl_present_test_clock(NULL);
+    return 0;
+}
+
+TEST(presenter_recycles_slots_between_display_samples)
+{
+    setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0);
+    unsetenv(RL_WINDOW_ENV);
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK(rl_settings_set("video.present_mode", "fifo") == RL_SETTING_OK);
+    CHECK(rl_settings_set("video.frame_generation", "off") == RL_SETTING_OK);
+    rl_window_set_backend(rl_offscreen_backend());
+    int failures = 0;
+    CHECK_EQ(rl_window_main(grid_burst_body, &failures), 0);
+    CHECK_EQ(failures, 0);
+    rl_window_set_backend(NULL);
+    rl_settings_reset();
+}
+
 /** @brief framegen_body's choice: the second game frame this long after the first, by the test's clock. */
 static uint64_t g_fg_gap;
 
