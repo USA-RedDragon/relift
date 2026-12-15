@@ -22,6 +22,8 @@ for kind in imported dynamic; do
         "$RELIFT" import --as library --abi "$src/$abi" vkprobe.dll
         "$RELIFT" build
         cd build/library/vkprobe
+        grep -q 'debug report' abi.json
+        grep -q 'fence retirement' abi.json
         cc -I. -Wall -Werror "$src/vulkan_mock.c" libvkprobe.a -pthread -lm -o mock
         ./mock
         cc -I. -I"$1" -Wall -Werror "$src/vulkan_host.c" libvkprobe.a -pthread -lm -lvulkan -o host

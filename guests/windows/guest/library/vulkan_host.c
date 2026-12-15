@@ -60,6 +60,7 @@ static VkQueue queue;
 static VkCommandPool cpool;
 static uint32_t *map;
 static VkBuffer buf;
+static void lifted(VkCommandBuffer cb, void *user);
 static void run(void (*rec)(VkCommandBuffer, void *), void *user)
 {
     for (unsigned i = 0; i < N; ++i)
@@ -72,8 +73,19 @@ static void run(void (*rec)(VkCommandBuffer, void *), void *user)
     rec(cb, user);
     CHECK(vkEndCommandBuffer(cb));
     VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, 0, 0, 0, 0, 1, &cb};
-    CHECK(vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE));
-    CHECK(vkQueueWaitIdle(queue));
+    VkFenceCreateInfo fci = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    VkFence fence;
+    CHECK(vkCreateFence(dev, &fci, NULL, &fence));
+    if (user && rec == lifted) {
+        assert(!vkprobe_vk_bind(user, VK_OBJECT_TYPE_FENCE, (uint64_t)fence));
+        assert(vkprobe_vk_retire(user, (uint64_t)fence) == VKPROBE_BUSY);
+        assert(vkprobe_close(user) == VKPROBE_BUSY);
+    }
+    CHECK(vkQueueSubmit(queue, 1, &si, fence));
+    CHECK(vkWaitForFences(dev, 1, &fence, VK_TRUE, UINT64_MAX));
+    if (user && rec == lifted)
+        assert(!vkprobe_vk_retire(user, (uint64_t)fence));
+    vkDestroyFence(dev, fence, NULL);
     vkFreeCommandBuffers(dev, cpool, 1, &cb);
 }
 static void lifted(VkCommandBuffer cb, void *user)
@@ -87,6 +99,8 @@ static void lifted(VkCommandBuffer cb, void *user)
 static VkPipeline npipe;
 static VkPipelineLayout nlayout;
 static VkDescriptorSet nset;
+static VkDescriptorSetLayout dsl;
+static VkDescriptorPool pool;
 static vkprobe_instance *probe;
 static void copy_to_host(VkCommandBuffer cb, void *user)
 {
@@ -112,7 +126,6 @@ static void native_pipeline(void)
     CHECK(vkCreateShaderModule(dev, &sm, 0, &shader));
     VkDescriptorSetLayoutBinding b = {0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, 0};
     VkDescriptorSetLayoutCreateInfo dci = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, 0, 0, 1, &b};
-    VkDescriptorSetLayout dsl;
     CHECK(vkCreateDescriptorSetLayout(dev, &dci, 0, &dsl));
     VkPushConstantRange pc = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 12};
     VkPipelineLayoutCreateInfo lci = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, 0, 0, 1, &dsl, 1, &pc};
@@ -123,7 +136,6 @@ static void native_pipeline(void)
     vkDestroyShaderModule(dev, shader, 0);
     VkDescriptorPoolSize ps = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1};
     VkDescriptorPoolCreateInfo pci = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, 0, 0, 1, 1, &ps};
-    VkDescriptorPool pool;
     CHECK(vkCreateDescriptorPool(dev, &pci, 0, &pool));
     VkDescriptorSetAllocateInfo ai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, 0, pool, 1, &dsl};
     CHECK(vkAllocateDescriptorSets(dev, &ai, &nset));
@@ -246,7 +258,20 @@ int main(void)
                                  (uint64_t)(uintptr_t)pd, &r) && (int32_t)r == VK_ERROR_FORMAT_NOT_SUPPORTED);
     assert(!vkprobe_call_teardown(a, &r));
     assert(!vkprobe_close(a));
-    vkDeviceWaitIdle(dev);
+    CHECK(vkDeviceWaitIdle(dev));
+    vkDestroyCommandPool(dev, cpool, NULL);
+    vkDestroyDescriptorPool(dev, pool, NULL);
+    vkDestroyPipeline(dev, npipe, NULL);
+    vkDestroyPipelineLayout(dev, nlayout, NULL);
+    vkDestroyDescriptorSetLayout(dev, dsl, NULL);
+    vkUnmapMemory(dev, memory);
+    vkDestroyBuffer(dev, buf, NULL);
+    vkFreeMemory(dev, memory, NULL);
+    vkDestroyDevice(dev, NULL);
+    PFN_vkDestroyDebugUtilsMessengerEXT drop = (PFN_vkDestroyDebugUtilsMessengerEXT)
+        vkGetInstanceProcAddr(inst, "vkDestroyDebugUtilsMessengerEXT");
+    drop(inst, messenger, NULL);
+    vkDestroyInstance(inst, NULL);
     printf("vulkan: lifted DLL recorded a compute dispatch into the host's command buffer; %u words match native; mapped staging both ways; %d validation messages\n", N, messages);
     return messages != 0;
 }
