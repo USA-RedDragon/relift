@@ -144,6 +144,45 @@ static void bounds(void)
     box(19, 42, 1023, 0);
 }
 
+static void counters(uint32_t in_early, uint32_t out_early, uint32_t in_late, uint32_t out_late, uint32_t blend)
+{
+    const uint32_t want[] = { in_early, out_early, in_late, out_late, blend };
+    for (unsigned i = 0; i < 5; i++) {
+        expect(0x18 + i * 4 + 2, want[i] >> 16);
+        expect(0x18 + i * 4, want[i] & 0xFFFF);
+    }
+}
+
+static void metrics(rl_gxvk *vk)
+{
+    /* The triangle fills the 8x8 scissor. Each pass issues 16 groups of four pixels. */
+    scissor(32, 40, 8, 8);
+    bp(0x57, 0xAAA);
+    for (unsigned early = 0; early < 2; early++) {
+        bp(0x43, early << 6);
+        bp(0x40, 15);
+        triangle(30, 38, 24);
+        bp(0xF3, 0);
+        triangle(30, 38, 24);
+        bp(0xF3, 7 << 16 | 7 << 19);
+        bp(0x40, 1);
+        triangle(30, 38, 24);
+    }
+    counters(48, 32, 32, 16, 32);
+    bp(0x57, 0);
+    counters(0, 0, 0, 0, 0);
+    /* Seed just below a guest halfword carry and a raw pixel-count carry. */
+    const uint32_t seed[] = { 0x3FFFC, 0, 0xFFFFFFFC, 0 };
+    rl_gxvk_feedback_write(vk, 4, seed, 4);
+    bp(0x40, 15);
+    triangle(30, 38, 24);
+    counters(0x1000F, 0x4000000F, 0, 0, 16);
+    bp(0x57, 0);
+    triangle(30, 38, 24);
+    bp(0x57, 0);
+    counters(0, 0, 0, 0, 0);
+}
+
 int main(void)
 {
     setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0);
@@ -162,6 +201,7 @@ int main(void)
     rl_gc_set_pe_feedback(machine, rl_gxvk_pe_read, vk);
     setup();
     bounds();
+    metrics(vk);
     printf("gx_feedback: PE %u, %u failures\n", rl_gxvk_pe(vk), failures);
     rlfl_free(gpu);
     rl_gc_destroy(machine);

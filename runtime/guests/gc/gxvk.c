@@ -1348,6 +1348,12 @@ bool rl_gxvk_sync(rl_gxvk *g)
 /* Dolphin BPStructs.cpp:536-544: each BP write replaces just one min/max pair. */
 static void pe_feedback(void *user, uint32_t reg, uint32_t value)
 {
+    if (reg == 0x57) {
+        /* BPStructs.cpp:599-604: every write resets, including consecutive equal values. */
+        const uint32_t reset[RL_GXVK_FEEDBACK_WORDS - 4] = { 0 };
+        rl_gxvk_feedback_write(user, 4, reset, RL_GXVK_FEEDBACK_WORDS - 4);
+        return;
+    }
     const uint32_t pair[] = { value & 1023, (value >> 10) & 1023 };
     rl_gxvk_feedback_write(user, reg == 0x55 ? 0 : 2, pair, 2);
 }
@@ -1367,7 +1373,22 @@ uint16_t rl_gxvk_pe_read(void *user, uint32_t offset)
         pthread_mutex_unlock(&vk->lock);
         return result;
     }
-    return 0;
+    if (offset >= 0x30)
+        return 0;
+    /* PixelEngine.cpp:103-120: low halfword first. GXReadPixMetric multiplies each of the first five
+     * registers by four, but reads copy clocks as-is. Take both pixel words from one retired batch.
+     * Word 14 is reserved for copy-engine clocks. No guest copy timing model yet: do not substitute
+     * host elapsed time, the rectangle area, or a count of submitted copies. */
+    rl_gxvk *g = user;
+    pthread_mutex_lock(&g->lock);
+    uint32_t value = 0;
+    if (!g->feedback_dirty || flush(g)) {
+        const uint32_t *words = g->feedback_host.map;
+        uint32_t index = 4 + 2 * ((offset - 0x18) / 4);
+        value = index == 14 ? words[index] : (words[index] >> 2) | (words[index + 1] << 30);
+    }
+    pthread_mutex_unlock(&g->lock);
+    return (uint16_t)(value >> ((offset & 2) * 8));
 }
 
 void rl_gxvk_sink(rl_gxvk *g, rlfl_sink *s)
