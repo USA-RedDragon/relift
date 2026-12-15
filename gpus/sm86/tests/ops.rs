@@ -166,6 +166,11 @@ fn many_software_hmmas_bound_the_inlined_step_count() {
         assert_eq!(calls, 768 + 1, "no second site for nonfinite inputs");
         assert!(!ops.contains(&247), "no divergent special-value branch");
         assert!(ops.contains(&246), "missing loop over fused steps");
+        assert_eq!(
+            ops.contains(&115),
+            native_f16,
+            "widen native halves before the exact grid sum"
+        );
     }
 }
 

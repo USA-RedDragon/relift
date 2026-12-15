@@ -792,7 +792,7 @@ impl State {
         // Finite inputs give a finite WMMA sum and take the exact step;
         // otherwise the guest's result is the WMMA's: its infinity, or the
         // NaN 0x7fff.
-        let fin_r = c.dot8_float_body(cb, &aw, &bw);
+        let fin_r = c.dot8_float_body(cb, &aw, &bw, false);
         let hxj = c.m.emit(op::F_CONVERT, h, &[xj]);
         let xb = c.m.emit(op::COMPOSITE_CONSTRUCT, vh, &[hxj, hzv]);
         let xb = c.m.emit(op::BITCAST, u, &[xb]);
