@@ -5,6 +5,7 @@ use std::fmt::Write;
 
 pub(super) fn sysv_service(name: &str) -> Option<&'static str> {
     match name {
+        "qsort@GLIBC_2.2.5" => Some("sysv_qsort"),
         "wcsnrtombs@GLIBC_2.2.5" => Some("sysv_wcsnrtombs"),
         "mbsnrtowcs@GLIBC_2.2.5" => Some("sysv_mbsnrtowcs"),
         "dl_iterate_phdr@GLIBC_2.2.5" => Some("sysv_dl_iterate_phdr"),

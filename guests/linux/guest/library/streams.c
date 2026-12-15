@@ -4,6 +4,11 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <time.h>
+#include <stdlib.h>
+static int cmp(const void *a, const void *b)
+{
+    return *(const int *)a - *(const int *)b;
+}
 #include <unistd.h>
 
 static int visit(struct dl_phdr_info *info, size_t size, void *opaque)
@@ -18,6 +23,11 @@ static int visit(struct dl_phdr_info *info, size_t size, void *opaque)
 
 uint64_t choose(uint64_t which)
 {
+    if (which == 10) {
+        int a[] = {9, -1, 20, 9};
+        qsort(a, 4, sizeof *a, cmp);
+        return a[0] == -1 && a[1] == 9 && a[2] == 9 && a[3] == 20 ? 42 : 1;
+    }
     if (which == 9)
         return (uintptr_t)&choose;
     if (which == 8) {
