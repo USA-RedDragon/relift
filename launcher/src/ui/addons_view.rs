@@ -14,6 +14,8 @@ pub(super) struct Addons {
     rows: Vec<Addon>,
     error: String,
     details: Option<usize>,
+    remove: Option<usize>,
+    moved: Option<PathBuf>,
     checking: Option<std::thread::JoinHandle<Vec<(usize, String)>>>,
     checked: Option<std::time::Instant>,
 }
@@ -45,6 +47,61 @@ fn saved_folder_keeps_the_actions_and_describes_its_library() {
             "{label}"
         );
     }
+}
+#[test]
+fn removal_requires_confirmation_and_keeps_originals() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("meter.so");
+    crate::fixture_file(&path, b"original").unwrap();
+    let mut launcher = Launcher::default();
+    launcher.addons.folder = Some(dir.path().to_owned());
+    launcher.addons.open();
+    let ctx = egui::Context::default();
+    super::install_fonts(&ctx);
+    let out = ctx.run_ui(Default::default(), |ui| launcher.addon_settings(ui));
+    assert!(out
+        .shapes
+        .iter()
+        .any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="Remove from folder")));
+    assert!(path.exists());
+    launcher.addons.remove = Some(0);
+    assert!(launcher.addons.back());
+    assert!(launcher.addons.open && launcher.addons.remove.is_none() && path.exists());
+    let saved = move_aside(dir.path(), &launcher.addons.rows[0]).unwrap();
+    assert!(!path.exists());
+    assert_eq!(std::fs::read(saved.join("meter.so")).unwrap(), b"original");
+    assert!(addons::scan(dir.path()).unwrap().is_empty());
+}
+// Keep removed binaries recoverable. Only loose files selected by the user
+// are eligible: a project, its inputs and its mods never move.
+fn move_aside(dir: &std::path::Path, item: &Addon) -> std::io::Result<PathBuf> {
+    use std::fs;
+    for source in &item.files {
+        if source.parent() != Some(dir) || !fs::symlink_metadata(source)?.is_file() {
+            return Err(std::io::Error::other(
+                "The folder changed. Choose it again.",
+            ));
+        }
+    }
+    let saved = tempfile::Builder::new()
+        .prefix("Removed-")
+        .tempdir_in(dir)?
+        .keep();
+    for (index, source) in item.files.iter().enumerate() {
+        if let Err(e) = fs::rename(source, saved.join(source.file_name().unwrap())) {
+            for moved in &item.files[..index] {
+                if !moved.exists() {
+                    let _ = fs::rename(saved.join(moved.file_name().unwrap()), moved);
+                }
+            }
+            return Err(std::io::Error::other(format!(
+                "Check {} and {}: {e}",
+                dir.display(),
+                saved.display()
+            )));
+        }
+    }
+    Ok(saved)
 }
 impl Addons {
     pub fn open(&mut self) {
@@ -99,6 +156,9 @@ impl Addons {
         if !self.open {
             return false;
         }
+        if self.remove.take().is_some() {
+            return true;
+        }
         if self.editing {
             self.editing = false;
         } else if self.details.take().is_none() {
@@ -110,6 +170,8 @@ impl Addons {
         self.error.clear();
         self.editing = false;
         self.details = None;
+        self.remove = None;
+        self.moved = None;
         self.draft = path;
         self.rows.clear();
         self.checking = None;
@@ -254,6 +316,8 @@ impl Launcher {
                 } else if a.draft.is_some() && a.rows.is_empty() {
                     ui.label("No libraries found in this folder.");
                 }
+                if let Some(dir)=&a.moved {ui.label(format!("Files moved to {}",dir.display()));}
+                let mut grab=false;
                 for (i, item) in a.rows.iter().enumerate() {
                     ui.add_space(8.);
                     ui.separator();
@@ -261,6 +325,11 @@ impl Launcher {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new(&item.name).font(bold(16.)));
                         ui.label(RichText::new(&item.status).size(13.).color(tone_mut()));
+                        if matches!(item.status.as_str(),"Built library"|"Shared library") {
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
+                                ui.label(RichText::new("Ready").font(bold(13.)).color(if super::DARK.get(){egui::Color32::from_rgb(94,234,212)}else{egui::Color32::from_rgb(15,118,110)}));
+                            });
+                        }
                     });
                     if let Some(mods) = &item.mods {
                         ui.label(RichText::new(format!("Active mods: {mods}")).color(tone_mut()));
@@ -305,11 +374,27 @@ impl Launcher {
                         {
                             a.details = if a.details == Some(i) { None } else { Some(i) };
                         }
+                        if item.files.first().is_some_and(|p|p.parent()==a.draft.as_deref()) && ui.add(egui::Button::new(RichText::new("Remove from folder").color(super::source_view::tone_error())).frame(false)).nav().clicked(){a.remove=Some(i);grab=true;}
                     });
                     if a.details == Some(i) {
                         for path in &item.files {
                             ui.label(path.display().to_string());
                         }
+                    }
+                }
+                if let Some(index)=a.remove {
+                    use super::queue_view::{Choice,confirm_modal};
+                    let item=&a.rows[index];
+                    let title=format!("Remove {}?",item.name);
+                    let body="Move the add-on files to a Removed subfolder. Games will stop using them on next launch. The project and mods will be kept.";
+                    match confirm_modal(ui,egui::Id::new("remove-addon"),ui.available_width().clamp(220.,400.)-40.,grab,&title,body,"Cancel","Remove from folder") {
+                      Choice::Open=>{},Choice::Keep=>a.remove=None,
+                      Choice::Stop=>{
+                       a.remove=None;
+                       if let Some(dir)=a.draft.clone(){
+                           match move_aside(&dir,item){Ok(saved)=>{a.select(Some(dir));a.moved=Some(saved);},Err(e)=>a.error=e.to_string()}
+                       }
+                      }
                     }
                 }
             });
