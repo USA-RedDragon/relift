@@ -23,6 +23,16 @@
 
 mod support;
 
+/// Removes the scratch folder, or names it when `RELIFT_WASM_KEEP` is set
+/// (its C sources are then built for other hosts by hand).
+fn keep_or_remove(dir: &std::path::Path) {
+    if std::env::var_os("RELIFT_WASM_KEEP").is_some() {
+        eprintln!("kept {}", dir.display());
+    } else {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
 const MAIN: &str = r#"
 #include <stdio.h>
 #include <wasm.h>
@@ -83,7 +93,7 @@ fn hello_world_prints_as_emitted_c() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert_eq!(out.status.code(), Some(3));
-    let _ = std::fs::remove_dir_all(&dir);
+    keep_or_remove(&dir);
 }
 
 #[test]
@@ -113,7 +123,7 @@ fn file_io_args_and_env_go_through_wasi() {
     assert_eq!(
         text,
         format!(
-            "arg 0 {prog}\narg 1 x y\nenv hi from the host\nread written by {prog}\nmissing refused\n"
+            "arg 0 {prog}\narg 1 x y\nenv hi from the host\nread written by {prog}\nmissing refused\nsetfl 0\nlog one\ntwo\ndir log.txt\ndir out.txt\n"
         ),
         "stderr: {}",
         String::from_utf8_lossy(&out.stderr)
@@ -121,5 +131,5 @@ fn file_io_args_and_env_go_through_wasi() {
     assert_eq!(out.status.code(), Some(0));
     let host = std::fs::read_to_string(sandbox.join("out.txt")).expect("the file is on the host");
     assert_eq!(host, format!("written by {prog}\n"));
-    let _ = std::fs::remove_dir_all(&dir);
+    keep_or_remove(&dir);
 }

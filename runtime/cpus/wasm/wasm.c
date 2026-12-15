@@ -6,11 +6,28 @@
  */
 #include "wasm.h"
 
+#include <string.h>
+
 #include <stdio.h>
 #include <stdlib.h>
+
+#if defined(_WIN32)
+#include <windows.h>
+static void *reserve(uint64_t n) { return VirtualAlloc(NULL, (SIZE_T)n, MEM_RESERVE, PAGE_NOACCESS); }
+static int commit(uint8_t *p, uint64_t n) { return VirtualAlloc(p, (SIZE_T)n, MEM_COMMIT, PAGE_READWRITE) ? 0 : -1; }
+#else
 #include <sys/mman.h>
+static void *reserve(uint64_t n)
+{
+    void *p = mmap(NULL, (size_t)n, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    return p == MAP_FAILED ? NULL : p;
+}
+static int commit(uint8_t *p, uint64_t n) { return mprotect(p, (size_t)n, PROT_READ | PROT_WRITE); }
+#endif
 
 #define PAGE (UINT64_C(65536))
+
+RL_TEXT_BOUNDS_DEFINE()
 
 int rl_wasm_trap(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc)
 {
@@ -28,7 +45,7 @@ uint32_t rl_wasm_grow(rl_ctx *c, uint8_t *mem, uint64_t size, uint32_t delta)
     uint64_t want = old + delta;
     if (want * PAGE > c->mem_max)
         return UINT32_MAX;
-    if (delta && mprotect(mem + size, (size_t)delta * PAGE, PROT_READ | PROT_WRITE) != 0)
+    if (delta && commit(mem + size, (uint64_t)delta * PAGE) != 0)
         return UINT32_MAX;
     c->mem_size = want * PAGE;
     return (uint32_t)old;
@@ -70,9 +87,9 @@ rl_ctx *rl_wasm_new(const rl_wasm_module *m, uint8_t **mem)
         return NULL;
     c->mod = m;
     uint64_t max = m->has_memory ? m->mem_max * PAGE : 0;
-    uint64_t reserve = max + PAGE;
-    uint8_t *base = mmap(NULL, (size_t)reserve, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-    if (base == MAP_FAILED)
+    uint64_t size = max + PAGE;
+    uint8_t *base = reserve(size);
+    if (!base)
         return NULL;
     c->mem_max = max;
     c->mem_size = 0;
