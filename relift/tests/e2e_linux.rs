@@ -513,10 +513,23 @@ fn pe_libraries_run_inside_a_native_host() {
     let bin =
         std::env::var_os("RELIFT_TEST_BIN").unwrap_or_else(|| env!("CARGO_BIN_EXE_relift").into());
     let mut fixtures = vec!["check", "tls", "services", "collide"];
-    if relift_build::find_tool("glslc").is_some() {
+    let vulkan_headers = relift_proc::command("clang")
+        .args(["-fsyntax-only", "-x", "c", "-"])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .and_then(|mut cc| {
+            use std::io::Write;
+            cc.stdin
+                .take()
+                .expect("piped stdin")
+                .write_all(b"#include <vulkan/vulkan.h>\n")?;
+            cc.wait()
+        })
+        .is_ok_and(|s| s.success());
+    if relift_build::find_tool("glslc").is_some() && vulkan_headers {
         fixtures.push("vulkan");
     } else {
-        relift_build::skip_test("no glslc: the Vulkan DLL fixture");
+        relift_build::skip_test("no glslc or Vulkan headers: the Vulkan DLL fixture");
     }
     for fixture in fixtures {
         let root = tiny::scratch(&format!("e2e-pe-library-{fixture}"));
