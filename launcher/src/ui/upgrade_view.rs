@@ -98,7 +98,7 @@ impl Launcher {
    if let Some(app)=&mut self.appimage{app.portable(ui);}
    if let Err(e)=release(ui,u,&mut self.components,phone){u.error=e.to_string();}
    if let Err(e)=component_rows(ui,u,&mut self.components,phone){u.error=e.to_string();}
-   if !u.error.is_empty(){ui.colored_label(super::source_view::tone_error(),&u.error);}
+   if !u.error.is_empty() && (u.offer.is_none() || u.state!=Phase::Failed){ui.colored_label(super::source_view::tone_error(),&u.error);}
    ui.add_space(16.);ui.label(RichText::new("Direct downloads come from relift’s GitHub Releases. The launcher, CLI and runtimes update separately.").size(13.).color(tone_mut()));
    });});
         if !self.upgrade.open && self.update_from_start {
@@ -250,6 +250,36 @@ fn component_rows(
     Ok(())
 }
 
+#[test]
+fn failed_verification_explains_the_failure_above_retry() {
+    let ctx = egui::Context::default();
+    super::install_fonts(&ctx);
+    let mut launcher = Launcher::default();
+    launcher.upgrade.offer = Some(crate::releases::Offer {
+        version: "2.0.0".into(),
+        hash: "c".repeat(64),
+        url: String::new(),
+        note: String::new(),
+        size: 75,
+    });
+    launcher.upgrade.state = Phase::Failed;
+    launcher.upgrade.error = "Checksum mismatch".into();
+    let out = ctx.run_ui(Default::default(), |ui| launcher.release_settings(ui, true));
+    let items: Vec<_> = out
+        .shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Text(t) => Some(t.galley.text()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        items.iter().filter(|s| **s == "Checksum mismatch").count(),
+        1
+    );
+    let at = |word| items.iter().position(|s| *s == word).unwrap();
+    assert!(at("Checksum mismatch") < at("Download again"));
+}
 fn release(ui: &mut Ui, u: &mut Updates, m: &mut Manager, phone: bool) -> std::io::Result<()> {
     let Some(offer) = u.offer.clone() else {
         return Ok(());
@@ -278,7 +308,9 @@ fn release(ui: &mut Ui, u: &mut Updates, m: &mut Manager, phone: bool) -> std::i
     }
     match u.state {
         Phase::Offer | Phase::Deferred | Phase::Failed => {
-            if u.state != Phase::Failed {
+            if u.state == Phase::Failed {
+                ui.colored_label(super::source_view::tone_error(), &u.error);
+            } else {
                 ui.label(
                     RichText::new("Download and verify now. Installation is a separate choice.")
                         .size(14.)
