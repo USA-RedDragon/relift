@@ -3,10 +3,11 @@
 //! snapshot) and reports only what the process did: its captured output and exit status. No
 //! progress is invented. Failure and cancel are recorded in the queue before the next job can start.
 use crate::jobs::{BuildQueue, JobId, JobState, QueueError};
-use std::io::Read;
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// What the child did, as observed.
@@ -43,14 +44,26 @@ impl From<QueueError> for RunError {
 }
 
 /// Runs queue jobs through one trusted CLI executable.
+type Observer = Arc<dyn Fn(&str) + Send + Sync>;
 pub struct CliAdapter {
     cli: PathBuf,
+    project: Option<PathBuf>,
+    observer: Option<Observer>,
 }
 
 impl CliAdapter {
     /// `cli` is the explicit trusted path of the relift CLI; nothing is searched on `PATH`.
     pub fn new(cli: impl Into<PathBuf>) -> Self {
-        Self { cli: cli.into() }
+        Self {
+            cli: cli.into(),
+            project: None,
+            observer: None,
+        }
+    }
+    pub(crate) fn in_project(mut self, dir: PathBuf, observe: Observer) -> Self {
+        self.project = Some(dir);
+        self.observer = Some(observe);
+        self
     }
     pub fn cli(&self) -> &Path {
         &self.cli
@@ -98,7 +111,13 @@ impl CliAdapter {
     }
 
     fn spawn_and_wait(&self, args: &[String], cancelled: impl Fn() -> bool) -> Report {
-        let mut child = match relift_proc::command(&self.cli)
+        let mut cmd = relift_proc::command(&self.cli);
+        if let Some(dir) = &self.project {
+            cmd.current_dir(dir);
+        }
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+        let mut child = match cmd
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -114,10 +133,25 @@ impl CliAdapter {
                 };
             }
         };
-        let drain = |mut r: Box<dyn Read + Send>| {
+        let drain = |r: Box<dyn Read + Send>| {
+            let observer = self.observer.clone();
             std::thread::spawn(move || {
                 let mut b = Vec::new();
-                let _ = r.read_to_end(&mut b);
+                let mut reader = BufReader::new(r);
+                loop {
+                    let start = b.len();
+                    match reader.read_until(b'\n', &mut b) {
+                        Ok(0) | Err(_) => break,
+                        Ok(_) => {
+                            if let Some(observe) = &observer {
+                                observe(String::from_utf8_lossy(&b[start..]).trim());
+                                if b.len() > 65536 {
+                                    b.drain(..start);
+                                }
+                            }
+                        }
+                    }
+                }
                 b
             })
         };
@@ -125,6 +159,10 @@ impl CliAdapter {
         let err = drain(Box::new(child.stderr.take().expect("piped")));
         let outcome = loop {
             if cancelled() {
+                #[cfg(unix)]
+                if let Some(pid) = rustix::process::Pid::from_raw(child.id() as i32) {
+                    let _ = rustix::process::kill_process_group(pid, rustix::process::Signal::KILL);
+                }
                 let _ = child.kill();
                 let _ = child.wait();
                 break Outcome::Cancelled;
@@ -216,6 +254,31 @@ mod tests {
         assert_eq!((id, r.outcome), (a, Outcome::Cancelled));
         assert_eq!(q.job(a).unwrap().state(), &JobState::Cancelled);
         assert_eq!(q.start_next(), Some(b));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cancelling_a_build_does_not_wait_for_its_compiler() {
+        let mut queue = BuildQueue::new();
+        let command = s(&["sh", "-c", "sleep 4 & printf 'started\\n'; wait"]);
+        queue.enqueue("test", "", &command, &[]);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        let adapter = CliAdapter::new(SHELL).in_project(
+            std::env::current_dir().unwrap(),
+            Arc::new(move |line| {
+                if line == "started" {
+                    flag.store(true, Ordering::Release);
+                }
+            }),
+        );
+        let now = std::time::Instant::now();
+        let (_, report) = adapter.run_next(&mut queue, &cancel).unwrap().unwrap();
+        assert_eq!(report.outcome, Outcome::Cancelled);
+        assert!(
+            now.elapsed() < Duration::from_secs(3),
+            "descendant kept the build pipes open"
+        );
     }
 
     #[test]

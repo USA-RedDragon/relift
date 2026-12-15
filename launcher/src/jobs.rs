@@ -18,6 +18,24 @@ pub enum JobState {
     Cancelled,
 }
 
+/// A reviewed import (when needed) and the builds that depend on it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BuildRequest {
+    pub title: String,
+    pub project: std::path::PathBuf,
+    pub commands: Vec<Vec<String>>,
+    pub host_dir: Option<std::path::PathBuf>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Progress {
+    pub started: Option<std::time::Instant>,
+    pub finished: Option<std::time::Instant>,
+    pub command: usize,
+    pub lines: std::collections::VecDeque<String>,
+    pub executable: Option<std::path::PathBuf>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Job {
     id: JobId,
@@ -26,6 +44,8 @@ pub struct Job {
     invocation: Vec<String>,
     required_tools: Vec<String>,
     state: JobState,
+    pub(crate) request: Option<BuildRequest>,
+    pub(crate) progress: Progress,
 }
 
 impl Job {
@@ -91,8 +111,14 @@ impl BuildQueue {
             invocation: invocation.to_vec(),
             required_tools: required_tools.to_vec(),
             state: JobState::Waiting,
+            request: None,
+            progress: Progress::default(),
         });
         id
+    }
+
+    pub(crate) fn job_mut(&mut self, id: JobId) -> Option<&mut Job> {
+        self.jobs.iter_mut().find(|j| j.id == id)
     }
 
     pub fn job(&self, id: JobId) -> Option<&Job> {

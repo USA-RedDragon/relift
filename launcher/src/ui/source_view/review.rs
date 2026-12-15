@@ -1,0 +1,223 @@
+//! Review the exact commands that will run, in the selected project.
+use super::*;
+use resources_view::{estimate, Resources};
+use settings_view::SettingsView;
+use std::path::Path;
+
+pub(super) struct Review {
+    rows: Vec<(&'static str, String, usize)>,
+    pub(super) request: crate::BuildRequest,
+    pub(super) missing: Vec<String>,
+    pub(super) error: Option<String>,
+    pub(super) targets: String,
+    pub(super) eta: Option<u64>,
+}
+
+impl Review {
+    pub(super) fn new(
+        path: &Path,
+        info: &SourceInspection,
+        manual: Option<&'static str>,
+        settings: &SettingsView,
+        resources: &Resources,
+    ) -> Self {
+        let project = settings.project.as_ref().expect("probed project");
+        let guest = info.selected(manual).expect("checked source");
+        let jobs = resources.jobs().to_string();
+        let mut commands = Vec::new();
+        let mut error = None;
+        let title = info.title().unwrap_or_else(|| {
+            project
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        });
+        let mut targets = settings.target_labels();
+        let mut host_dir = None;
+        for ((label, id), dir) in targets
+            .iter_mut()
+            .zip(settings.target_ids())
+            .zip(resources.outputs())
+        {
+            if id == "host" {
+                host_dir = Some(dir.to_owned());
+                if cfg!(target_os = "linux") && matches!(guest, "switch" | "gb" | "gba" | "sms") {
+                    label.push_str(" AppImage");
+                }
+            } else if id.starts_with("android-") {
+                label.push_str(" APK");
+            }
+        }
+        let targets = targets.join(" · ");
+        if !info.is_project {
+            match std::path::absolute(path)
+                .ok()
+                .and_then(|p| p.into_os_string().into_string().ok())
+            {
+                Some(source) => commands.push(vec!["import".into(), source]),
+                None => error = Some("The source path cannot be passed to relift.".into()),
+            }
+        }
+        for id in settings.target_ids() {
+            let mut args = vec![
+                "build".into(),
+                "--target".into(),
+                id.into(),
+                "--jobs".into(),
+                jobs.clone(),
+                "--color".into(),
+                "never".into(),
+            ];
+            if settings.development() {
+                args.push("--dev".into());
+            }
+            if id == "host" && cfg!(target_os = "linux") {
+                args.extend(["--package.appimage".into(), "always".into()]);
+            }
+            commands.push(args);
+        }
+        let missing = resources.missing();
+        let tools = if missing.is_empty() {
+            "Ready".into()
+        } else {
+            format!("Missing: {}", missing.join(", "))
+        };
+        let mut budget = format!("{} GiB RAM · {jobs} jobs", resources.budget);
+        if let Some(ms) = resources.time_ms() {
+            budget.push_str(&format!(" · {}", estimate(ms)));
+        }
+        let outputs = settings
+            .target_ids()
+            .zip(resources.outputs())
+            .map(|(id, dir)| {
+                if id == "host" {
+                    short_path(&project.join("build").join(id))
+                } else {
+                    short_path(dir)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let rows = vec![
+            (
+                "Source",
+                format!("{} · {}", short_path(path), guest_name(guest)),
+                0,
+            ),
+            ("Project", short_path(project), 1),
+            ("Targets", targets.clone(), 1),
+            (
+                "Build type",
+                if settings.development() {
+                    "Development"
+                } else {
+                    "Release"
+                }
+                .into(),
+                1,
+            ),
+            ("Output", outputs, 1),
+            ("Build tools", tools, 2),
+            ("Build resources", budget, 2),
+        ];
+        Self {
+            rows,
+            request: crate::BuildRequest {
+                title,
+                project: project.clone(),
+                commands,
+                host_dir,
+            },
+            missing,
+            error,
+            targets,
+            eta: resources.time_ms(),
+        }
+    }
+    pub(super) fn rows_output(&self) -> impl Iterator<Item = &str> {
+        self.rows
+            .iter()
+            .filter(|r| r.0 == "Output")
+            .map(|r| r.1.as_str())
+    }
+    pub(super) fn show(&mut self, ui: &mut Ui, phone: bool) -> Option<usize> {
+        ui.label(RichText::new("Review your build").font(bold(if phone { 24. } else { 28. })));
+        ui.label(RichText::new("Check your choices before building.").color(MUT));
+        if let Some(error) = &self.error {
+            ui.colored_label(ERROR, error);
+        }
+        ui.add_space(12.);
+        ui.spacing_mut().item_spacing.y = 5.;
+        ui.visuals_mut().hyperlink_color = ACCENT;
+        let mut edit = None;
+        for (label, value, step) in &self.rows {
+            ui.push_id(label, |ui| {
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        let width = (ui.available_width() - 68.).max(1.);
+                        ui.set_width(width);
+                        ui.spacing_mut().item_spacing.y = 4.;
+                        ui.label(RichText::new(*label).font(bold(15.)));
+                        wrapped_value(ui, value);
+                    });
+                    let response = ui.add_sized(
+                        [48., 44.],
+                        egui::Button::new(RichText::new("Edit").color(ACCENT)).frame(false),
+                    );
+                    if response.has_focus() || response.hovered() {
+                        ui.painter().rect_stroke(
+                            response.rect,
+                            8,
+                            Stroke::new(1., ACCENT),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                    if response.clicked() {
+                        edit = Some(*step);
+                    }
+                    if response.gained_focus() {
+                        response.scroll_to_me(None);
+                    }
+                });
+                ui.separator();
+            });
+        }
+        ui.collapsing(RichText::new("Show CLI commands").color(ACCENT), |ui| {
+            for args in &self.request.commands {
+                ui.monospace(format!(
+                    "relift {}",
+                    args.iter()
+                        .map(|a| if a.contains(char::is_whitespace) {
+                            format!("{a:?}")
+                        } else {
+                            a.clone()
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                ));
+            }
+        });
+        ui.add_space(74.);
+        edit
+    }
+}
+pub(super) fn wrapped_value(ui: &mut Ui, value: &str) {
+    let mut layout = egui::text::LayoutJob::simple(
+        value.to_owned(),
+        egui::FontId::proportional(13.),
+        MUT,
+        ui.available_width(),
+    );
+    layout.wrap.break_anywhere = true;
+    ui.add(egui::Label::new(layout).wrap());
+}
+
+pub(in crate::ui) fn short_path(path: &Path) -> String {
+    if let Some(home) = std::env::var_os("HOME") {
+        if let Ok(relative) = path.strip_prefix(home) {
+            return format!("~/{}", relative.display());
+        }
+    }
+    path.display().to_string()
+}

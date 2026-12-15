@@ -35,7 +35,13 @@ impl Backend {
             paths,
             catalog,
             queue: Arc::default(),
-            cli,
+            cli: cli.map(|p| {
+                if p.is_relative() && p.components().count() > 1 {
+                    std::path::absolute(&p).unwrap_or(p)
+                } else {
+                    p
+                }
+            }),
             cancel: Arc::default(),
             running: BTreeMap::new(),
             events: Vec::new(),
@@ -141,43 +147,156 @@ impl Backend {
             .unwrap()
             .enqueue(game, version, invocation, &[])
     }
+    pub fn stop_builds(&self) {
+        self.cancel
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
     /// Runs queued jobs one at a time on a worker thread until none is ready.
     pub fn start_worker(&self) -> Option<std::thread::JoinHandle<()>> {
         let cli = self.cli.clone()?;
         let (q, cancel) = (self.queue.clone(), self.cancel.clone());
-        Some(std::thread::spawn(move || {
-            let ad = CliAdapter::new(cli);
-            loop {
-                // The lock is held only while starting and recording, not while the child runs.
-                let id = q.lock().unwrap().start_next();
-                let Some(id) = id else { break };
-                let args = q
-                    .lock()
-                    .unwrap()
-                    .job(id)
-                    .map(|j| j.invocation().to_vec())
-                    .unwrap_or_default();
-                let mut single = BuildQueue::new();
-                single.enqueue("", "", &args, &[]);
-                let r = ad.run_next(&mut single, &cancel);
+        Some(std::thread::spawn(move || loop {
+            let (id, job) = {
                 let mut g = q.lock().unwrap();
-                let _ = match r {
+                let Some(id) = g.start_next() else { break };
+                let job = g.job_mut(id).expect("started job");
+                job.progress.started = Some(std::time::Instant::now());
+                (id, job.clone())
+            };
+            let mut result = JobState::Done;
+            let commands = job.request.as_ref().map_or_else(
+                || vec![job.invocation().to_vec()],
+                |r| {
+                    r.commands
+                        .iter()
+                        .map(|args| {
+                            let mut inv = vec![job.invocation()[0].clone()];
+                            inv.extend_from_slice(args);
+                            inv
+                        })
+                        .collect()
+                },
+            );
+            for (index, args) in commands.iter().enumerate() {
+                if cancel.load(std::sync::atomic::Ordering::Acquire) {
+                    result = JobState::Cancelled;
+                    break;
+                }
+                let mut ad = CliAdapter::new(&cli);
+                if let Some(request) = &job.request {
+                    let queue = q.clone();
+                    let host = request.host_dir.clone();
+                    let local = args.windows(2).any(|w| w == ["--target", "host"]);
+                    q.lock().unwrap().job_mut(id).unwrap().progress.command = index;
+                    ad = ad.in_project(
+                        request.project.clone(),
+                        Arc::new(move |line| {
+                            let mut queue = queue.lock().unwrap();
+                            let progress = &mut queue.job_mut(id).unwrap().progress;
+                            if let Some(output) = line.strip_prefix("output: ").filter(|_| local) {
+                                let path = PathBuf::from(output);
+                                if host.is_some() && path.parent() == host.as_deref() {
+                                    progress.executable = Some(path);
+                                }
+                            }
+                            if progress.lines.len() >= 100 {
+                                progress.lines.pop_front();
+                            }
+                            progress.lines.push_back(line.chars().take(2048).collect());
+                        }),
+                    );
+                }
+                let mut single = BuildQueue::new();
+                single.enqueue("", "", args, &[]);
+                result = match ad.run_next(&mut single, &cancel) {
                     Ok(Some((_, rep))) => match single.jobs()[0].state() {
-                        JobState::Done => g.complete(id),
-                        JobState::Cancelled => {
-                            g.request_cancel(id).and_then(|_| g.acknowledge_cancel(id))
-                        }
-                        JobState::Failed(m) => g.fail(
-                            id,
-                            &format!("{m}: {}", String::from_utf8_lossy(&rep.stderr).trim()),
-                        ),
-                        _ => g.fail(id, "unexpected state"),
+                        JobState::Failed(message) => JobState::Failed(format!(
+                            "{message}: {}",
+                            String::from_utf8_lossy(&rep.stderr).trim()
+                        )),
+                        state => state.clone(),
                     },
-                    _ => g.fail(id, "could not run"),
+                    _ => JobState::Failed("Could not start relift.".into()),
                 };
+                if result == JobState::Done && args.windows(2).any(|w| w == ["--target", "host"]) {
+                    if let Some(request) = &job.request {
+                        let current = q.lock().unwrap().job(id).unwrap().progress.clone();
+                        match publish_host(request, &current) {
+                            Ok(exe) => {
+                                q.lock().unwrap().job_mut(id).unwrap().progress.executable = exe
+                            }
+                            Err(e) => {
+                                result = JobState::Failed(format!("Could not save the build: {e}"))
+                            }
+                        }
+                    }
+                }
+                if result != JobState::Done {
+                    break;
+                }
             }
+            let mut g = q.lock().unwrap();
+            g.job_mut(id).unwrap().progress.finished = Some(std::time::Instant::now());
+            let _ = match result {
+                JobState::Done => g.complete(id),
+                JobState::Cancelled => g.request_cancel(id).and_then(|_| g.acknowledge_cancel(id)),
+                JobState::Failed(message) => g.fail(id, &message),
+                _ => g.fail(id, "Unexpected worker state"),
+            };
         }))
     }
+}
+
+fn publish_host(
+    request: &crate::BuildRequest,
+    progress: &crate::jobs::Progress,
+) -> io::Result<Option<PathBuf>> {
+    let source = request
+        .host_dir
+        .as_deref()
+        .ok_or_else(|| io::Error::other("missing build directory"))?;
+    let target = request.project.join("build/host");
+    std::fs::create_dir_all(&target)?;
+    let publish = |path: &std::path::Path| -> io::Result<PathBuf> {
+        if path.parent() != Some(source) || !path.symlink_metadata()?.is_file() {
+            return Err(io::Error::other("unexpected build output"));
+        }
+        let dest = target.join(
+            path.file_name()
+                .ok_or_else(|| io::Error::other("missing filename"))?,
+        );
+        if dest != path {
+            use std::io::Write;
+            if dest.is_symlink() {
+                return Err(io::Error::other("output cannot be a symbolic link"));
+            }
+            let mut input = File::open(path)?;
+            let mut out = relift_cache::StreamWriter::new(&dest)?;
+            let mut buffer = vec![0; 1 << 20];
+            loop {
+                let n = input.read(&mut buffer)?;
+                if n == 0 {
+                    break;
+                }
+                out.write_all(&buffer[..n])?;
+            }
+            out.finish()?;
+            std::fs::set_permissions(&dest, input.metadata()?.permissions())?;
+        }
+        Ok(dest)
+    };
+    let package = progress
+        .lines
+        .iter()
+        .rev()
+        .find_map(|s| s.strip_prefix("appimage: "));
+    if let Some(p) = package {
+        publish(std::path::Path::new(p))?;
+    }
+    if package.is_none() && progress.executable.is_none() {
+        return Err(io::Error::other("relift reported no output"));
+    }
+    progress.executable.as_deref().map(publish).transpose()
 }
 
 /// `identity.platform` names the guest, not the machine that can run the image.
@@ -243,6 +362,53 @@ impl LibrarySource for Backend {
 }
 
 impl QueueSink for Backend {
+    fn submit(&mut self, request: &crate::BuildRequest) -> Result<crate::JobId, String> {
+        let cli = self
+            .cli
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .ok_or("Select a relift executable.")?;
+        let mut invocation = vec![cli.to_string_lossy().into_owned()];
+        invocation.extend_from_slice(
+            request
+                .commands
+                .iter()
+                .find(|a| a.first().is_some_and(|a| a == "build"))
+                .ok_or("Choose a target.")?,
+        );
+        let id = {
+            let mut queue = self.queue.lock().unwrap();
+            let id = queue.enqueue(&request.title, "", &invocation, &[]);
+            queue.job_mut(id).unwrap().request = Some(request.clone());
+            id
+        };
+        self.start_worker();
+        Ok(id)
+    }
+    fn job(&self, id: crate::JobId) -> Option<crate::Job> {
+        self.queue.lock().unwrap().job(id).cloned()
+    }
+    fn register_output(&mut self, path: &std::path::Path) -> Option<(String, Option<String>)> {
+        if !self.paths.iter().any(|p| p == path) {
+            self.paths.push(path.to_owned());
+        }
+        self.rescan();
+        self.library()
+            .entries
+            .iter()
+            .find(|entry| entry.latest().path == path)
+            .map(|entry| {
+                (
+                    entry.id.to_string(),
+                    entry
+                        .latest()
+                        .info
+                        .identity
+                        .title(&["en-US", "en-GB", "en"])
+                        .map(str::to_owned),
+                )
+            })
+    }
     fn send(&mut self, event: QueueEvent) {
         eprintln!("queue event: {event:?}");
         if let QueueEvent::Launch(id) = &event {
@@ -413,6 +579,26 @@ fn decode_icon(icon: &relift_info::Icon) -> Option<ColorImage> {
 mod tests {
     use super::*;
     use relift_info::Icon;
+
+    #[cfg(unix)]
+    #[test]
+    fn reviewed_output_is_published_under_the_project() {
+        let project = std::env::temp_dir().join(format!("launcher-publish-{}", std::process::id()));
+        let host = project.join("cache/host");
+        std::fs::create_dir_all(&host).unwrap();
+        let backend = Backend::new(vec![], Some("/bin/sh".into()));
+        let request=crate::BuildRequest {
+            title:"test".into(),project:project.clone(),host_dir:Some(host),
+            commands:vec![vec!["-c".into(),r#"printf 'test' > cache/host/check.AppImage; printf 'appimage: %s/cache/host/check.AppImage\n' "$PWD""#.into(),"build".into(),"--target".into(),"host".into()]],
+        };
+        let id = backend.enqueue("test", "", &["sh".into(), "build".into()]);
+        backend.queue.lock().unwrap().job_mut(id).unwrap().request = Some(request);
+        backend.start_worker().unwrap().join().unwrap();
+        assert_eq!(backend.job(id).unwrap().state(), &JobState::Done);
+        let output = project.join("build/host/check.AppImage");
+        assert_eq!(std::fs::read(output).unwrap(), b"test");
+        std::fs::remove_dir_all(project).unwrap();
+    }
 
     #[cfg(target_os = "linux")]
     fn probe(name: &str) -> (PathBuf, Backend, String) {

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use egui_wgpu::{Renderer, RendererOptions, ScreenDescriptor};
-use relift_launcher::{Backend, Launcher};
+use relift_launcher::{Backend, Launcher, QueueSink};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
@@ -22,7 +22,85 @@ struct Gfx {
     state: egui_winit::State,
 }
 
+#[derive(Default, PartialEq, Eq)]
+enum Close {
+    #[default]
+    Open,
+    Confirm,
+    Stopping,
+}
+
+impl Close {
+    fn request(&mut self, pending: usize) -> bool {
+        if pending == 0 {
+            return true;
+        }
+        if *self == Self::Open {
+            *self = Self::Confirm;
+        }
+        false
+    }
+    fn show(&mut self, ctx: &egui::Context, backend: &Backend) {
+        if *self == Self::Open {
+            return;
+        }
+        let frame = egui::Frame::popup(&ctx.global_style())
+            .inner_margin(20)
+            .corner_radius(12);
+        let response = egui::Modal::new(egui::Id::new("stop-builds"))
+            .frame(frame)
+            .show(ctx, |ui| {
+                ui.set_width((ctx.content_rect().width() - 72.).clamp(260., 380.));
+                if *self == Self::Stopping {
+                    ui.label("Stopping builds…");
+                    return;
+                }
+                ui.heading(egui::RichText::new("Stop building and quit?").strong());
+                ui.add_space(4.);
+                ui.label("The current build will stop. Queued builds will be removed.");
+                ui.add_space(12.);
+                ui.horizontal(|ui| {
+                    let width = ((ui.available_width() - 12.) / 2.).min(136.);
+                    ui.spacing_mut().item_spacing.x = 12.;
+                    ui.add_space((ui.available_width() - width * 2. - 12.).max(0.));
+                    let keep = ui.add_sized([width, 44.], egui::Button::new("Keep building"));
+                    if ui.memory(|m| m.focused().is_none()) {
+                        keep.request_focus();
+                    }
+                    if keep.has_focus() {
+                        ui.painter().rect_stroke(
+                            keep.rect.expand(2.),
+                            9,
+                            egui::Stroke::new(2., egui::Color32::from_rgb(47, 98, 208)),
+                            egui::StrokeKind::Outside,
+                        );
+                    }
+                    if keep.clicked() {
+                        *self = Self::Open;
+                    }
+                    if ui
+                        .add_sized(
+                            [width, 44.],
+                            egui::Button::new(
+                                egui::RichText::new("Stop and quit").color(egui::Color32::WHITE),
+                            )
+                            .fill(egui::Color32::from_rgb(180, 35, 35)),
+                        )
+                        .clicked()
+                    {
+                        backend.stop_builds();
+                        *self = Self::Stopping;
+                    }
+                });
+            });
+        if *self == Self::Confirm && response.should_close() {
+            *self = Self::Open;
+        }
+    }
+}
+
 struct App {
+    close: Close,
     gfx: Option<Gfx>,
     ctx: egui::Context,
     launcher: Launcher,
@@ -78,12 +156,21 @@ impl App {
 
     fn redraw(&mut self, el: &ActiveEventLoop) {
         let Some(g) = self.gfx.as_mut() else { return };
+        if self.close == Close::Stopping && self.backend.pending() == 0 {
+            el.exit();
+            return;
+        }
         self.backend.poll_games();
         let raw = g.state.take_egui_input(&g.window);
         let (launcher, backend) = (&mut self.launcher, &mut self.backend);
         let out = self.ctx.run_ui(raw, |ui| {
             let lib = backend.entries_snapshot();
-            launcher.show(ui, &lib, backend)
+            if self.close != Close::Open {
+                ui.disable();
+                ui.set_opacity(1.);
+            }
+            launcher.show(ui, &lib, backend);
+            self.close.show(ui.ctx(), backend);
         });
         g.state
             .handle_platform_output(&g.window, out.platform_output);
@@ -204,7 +291,11 @@ impl ApplicationHandler for App {
             let _ = g.state.on_window_event(&g.window, &ev);
         }
         match ev {
-            WindowEvent::CloseRequested => el.exit(),
+            WindowEvent::CloseRequested => {
+                if self.close.request(self.backend.pending()) {
+                    el.exit();
+                }
+            }
             WindowEvent::Resized(s) => {
                 if let Some(g) = self.gfx.as_mut() {
                     g.config.width = s.width.max(1);
@@ -281,6 +372,7 @@ fn main() {
     launcher.relift = backend.cli().map(Into::into);
     launcher.library_root = backend.paths().first().cloned();
     let mut app = App {
+        close: Close::Open,
         gfx: None,
         ctx: egui::Context::default(),
         launcher,
@@ -290,4 +382,51 @@ fn main() {
         frames: 0,
     };
     el.run_app(&mut app).expect("run");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Close;
+
+    #[test]
+    fn quit_is_destructive_and_enter_keeps_the_build() {
+        let ctx = egui::Context::default();
+        ctx.global_style_mut(|style| style.animation_time = 0.);
+        let backend = super::Backend::new(vec![], None);
+        let mut close = Close::Confirm;
+        let mut frame = |events| {
+            ctx.run_ui(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |ui| close.show(ui.ctx(), &backend),
+            )
+        };
+        frame(vec![]);
+        let result = frame(vec![]);
+        assert!(result.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == egui::Color32::from_rgb(180, 35, 35))));
+        frame(vec![egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        assert!(close == Close::Open);
+    }
+
+    #[test]
+    fn repeated_window_close_never_confirms_on_the_users_behalf() {
+        let mut close = Close::Open;
+        assert!(close.request(0));
+        assert!(!close.request(1));
+        assert!(close == Close::Confirm);
+        assert!(!close.request(1));
+        assert!(close == Close::Confirm);
+        close = Close::Stopping;
+        assert!(!close.request(2));
+        assert!(close == Close::Stopping);
+        assert!(close.request(0));
+    }
 }

@@ -243,6 +243,7 @@ mod source_view;
 
 pub struct Launcher {
     source: Option<source_view::SourceView>,
+    builds: std::collections::VecDeque<source_view::SourceView>,
     /// The relift binary (`--cli`); the Settings step reads its schema.
     pub relift: Option<std::path::PathBuf>,
     /// Where new projects are created: the first scanned library path.
@@ -258,6 +259,7 @@ impl Default for Launcher {
     fn default() -> Self {
         Self {
             source: None,
+            builds: Default::default(),
             relift: None,
             library_root: None,
             view: LibraryView::Grid,
@@ -278,7 +280,8 @@ impl Launcher {
     ) {
         let ctx = root.ctx().clone();
         let ctx = &ctx;
-        if ctx.current_pass_index() == 0
+        if root.is_enabled()
+            && ctx.current_pass_index() == 0
             && self.source.is_none()
             && ctx.input(|i| {
                 i.key_pressed(Key::PageUp) || (i.modifiers.command && i.key_pressed(Key::N))
@@ -305,7 +308,10 @@ impl Launcher {
                     self.expanded = None;
                 }
             }
-            if ctx.current_pass_index() == 0 && !ctx.egui_wants_keyboard_input() {
+            if root.is_enabled()
+                && ctx.current_pass_index() == 0
+                && !ctx.egui_wants_keyboard_input()
+            {
                 self.keys(ctx, &entries, queue);
             }
         }
@@ -356,9 +362,13 @@ impl Launcher {
                     ACCENT,
                 );
                 if button(ui, back, "Library")
-                    || (ctx.input(|i| i.key_pressed(Key::Escape)) && !egui::Popup::is_any_open(ctx))
+                    || (ui.is_enabled()
+                        && ctx.input(|i| i.key_pressed(Key::Escape))
+                        && !egui::Popup::is_any_open(ctx))
                 {
-                    self.source = None;
+                    if let Some(source) = self.source.take().filter(|source| source.submitted()) {
+                        self.builds.push_front(source);
+                    }
                     return;
                 }
             }
@@ -436,6 +446,11 @@ impl Launcher {
             }
             if button(ui, qr, "Queue") {
                 queue.send(QueueEvent::OpenQueue);
+                if let Some(build) = self.builds.pop_front() {
+                    if let Some(view) = self.source.replace(build) {
+                        self.builds.push_back(view);
+                    }
+                }
             }
             if let Some(source) = &mut self.source {
                 source.relift.clone_from(&self.relift);
@@ -446,6 +461,7 @@ impl Launcher {
                 source.show(
                     ui,
                     egui::Rect::from_min_max(egui::pos2(left, line), viewport.max),
+                    queue,
                 );
                 return;
             }
