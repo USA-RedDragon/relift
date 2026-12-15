@@ -120,13 +120,10 @@ void computeInpainting(FfxInt32x2 iPxPos)
 
         if (any(FFX_GREATER_THAN(abs(fCurrentInterpolationSource - fPresentColor), FfxFloat32x3(0.0, 0.0, 0.0))))
         {
-            const FfxFloat32 fStaticFactor = CalculateStaticContentFactor(RawRGBToLinear(fCurrentInterpolationSource), RawRGBToLinear(fPresentColor));
-
-            if (fStaticFactor > FFX_FRAMEINTERPOLATION_EPSILON)
-            {
-                fInterpolatedColor.rgb = ffxLerp(fInterpolatedColor.rgb, fPresentColor, fStaticFactor);
-                bWriteColor = true;
-            }
+            // relift supplies matching formats from either side of the UI pass. A changed
+            // pixel is already composited, including the coverage of thin glyph edges.
+            fInterpolatedColor.rgb = fPresentColor;
+            bWriteColor = true;
         }
     }
 

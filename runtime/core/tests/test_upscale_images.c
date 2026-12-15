@@ -1823,7 +1823,14 @@ static bool fg_hud_run(int *hud_wrong, int *bg_wrong, bool separate, bool camera
         for (int y = 0; y < H; y++)
             for (int x = 0; x < W; x++) {
                 bgpx[y * W + x] = flow_pattern(x - shift, y);
-                px[k & 1][y * W + x] = y < BAR ? 0xffffffffu : bgpx[y * W + x];
+                if (y < BAR && separate && camera)
+                    bgpx[y * W + x] |= 0x00404040u;
+                /* Fine button glyphs over a moving scene. Include low-contrast antialiased edges
+                 * and a changing status indicator, not just an opaque white rectangle. */
+                uint32_t hud = (x + k) % 5 == 0 ? 0xff2451e8u : 0xffffffffu;
+                if (separate && camera && x % 3 == 1)
+                    hud = bgpx[y * W + x] ^ 0x00010101u;
+                px[k & 1][y * W + x] = y < BAR ? hud : bgpx[y * W + x];
                 mv[(y * W + x) * 2] = k ? -(float)SHIFT : 0.0f;
                 depth[y * W + x] = 0.5f;
             }
@@ -1878,7 +1885,7 @@ static bool fg_hud_run(int *hud_wrong, int *bg_wrong, bool separate, bool camera
         for (int y = 0; y < H; y++)
             for (int x = SHIFT; x < W - SHIFT; x++) {
                 if (y < BAR)
-                    *hud_wrong += got[y * W + x] != 0xffffffffu;
+                    *hud_wrong += got[y * W + x] != px[(FRAMES_RUN - 1) & 1][y * W + x];
                 else if (y > BAR + 4)
                     *bg_wrong += abs((int)(flow_pattern(x - shift + SHIFT / 2, y) & 0xff) - (int)(got[y * W + x] & 0xff)) > 40;
             }
