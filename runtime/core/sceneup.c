@@ -9,8 +9,9 @@
 
 uint32_t rl_sceneup_choice(void)
 {
-    rl_settings_declare_runtime();
-    uint32_t c = rl_setting_enum("picture.upscaler");
+    /* Motion checks this on every draw. The settings store publishes live changes to the cell. */
+    static rl_setting_cache upscaler;
+    uint32_t c = (uint32_t)rl_setting_cached("picture.upscaler", RL_SETTING_ENUM, &upscaler);
     /* TAA keeps the console's size; the others upscale. */
     return rl_upscale_temporal(c) && c != RL_UPSCALE_TAA ? c : RL_UPSCALE_OFF;
 }

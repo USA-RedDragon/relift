@@ -50,6 +50,29 @@ TEST(sceneup_writes_the_size_the_window_shows_never_below_the_scene)
     CHECK(rl_settings_set("picture.upscale_scale", "0") == RL_SETTING_OK);
 }
 
+TEST(sceneup_motion_draws_read_live_settings_without_name_lookups)
+{
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_settings_set("video.frame_generation", "off"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("picture.upscaler", "game"), RL_SETTING_OK);
+    CHECK(!rl_motion_wanted());
+    uint64_t before = rl_settings_lookups();
+    for (unsigned i = 0; i < 2000; ++i)
+        CHECK(!rl_motion_wanted());
+    CHECK_EQ(rl_settings_lookups(), before);
+    CHECK_EQ(rl_settings_set("picture.upscaler", "fsr2"), RL_SETTING_OK);
+    rl_settings_frame();
+    CHECK(rl_motion_wanted());
+    CHECK_EQ(rl_settings_set("picture.upscaler", "game"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("video.frame_generation", "2x"), RL_SETTING_OK);
+    rl_settings_frame();
+    CHECK(rl_motion_wanted());
+    CHECK_EQ(rl_settings_set("video.frame_generation", "off"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("picture.upscaler", "auto"), RL_SETTING_OK);
+    rl_settings_frame();
+    CHECK(!rl_motion_wanted());
+}
+
 TEST(sceneup_asks_for_camera_motion_with_frame_generation_off)
 {
     rl_settings_declare_runtime();

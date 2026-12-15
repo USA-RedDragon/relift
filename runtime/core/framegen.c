@@ -765,7 +765,11 @@ bool rl_fg_flow_allowed(void)
 
 uint32_t rl_fg_most(void) { return 2; }
 
-bool rl_fg_wanted(void) { return rl_setting_enum("video.frame_generation") != RL_FG_OFF; }
+bool rl_fg_wanted(void)
+{
+    static rl_setting_cache generation;
+    return rl_setting_cached("video.frame_generation", RL_SETTING_ENUM, &generation) != RL_FG_OFF;
+}
 
 uint64_t rl_fg_latest(void) { return __atomic_load_n(&G.number, __ATOMIC_ACQUIRE); }
 
