@@ -775,6 +775,18 @@ static void check(const record *a, const record *b)
                    (unsigned long long)a->addr[M.bank], a->len[M.bank],
                    (uint32_t)__builtin_popcountll(a->shared[M.bank]), a->held_to_end[M.bank], M.off, (double)cur[0],
                    (double)cur[1], (double)cur[2], (double)cur[3]);
+            char ms[2][16 * 16];
+            for (int k = 0; k < 2; k++) {
+                const float *mm = k ? cur : M.ref;
+                char *o = ms[k];
+                o += snprintf(o, sizeof ms[k], "0x");
+                for (int i = 0; i < 16; i++) {
+                    uint32_t w;
+                    memcpy(&w, mm + i, 4);
+                    o += snprintf(o, sizeof ms[k] - (size_t)(o - ms[k]), "%08x", w);
+                }
+            }
+            rl_log(RL_LOG_INFO, "nvn", "motion: dropped camera words: found %s, now %s, flags %u", ms[0], ms[1], M.flags);
             M.found = false;
             M.votes = 0;
         }
