@@ -5,6 +5,12 @@ use std::fmt::Write;
 
 pub(super) fn sysv_service(name: &str) -> Option<&'static str> {
     match name {
+        "log2@GLIBC_2.2.5" => Some("sysv_log2"),
+        "sqrt@GLIBC_2.2.5" => Some("sysv_sqrt"),
+        "sqrtf@GLIBC_2.2.5" => Some("sysv_sqrtf"),
+        "expf@GLIBC_2.2.5" => Some("sysv_expf"),
+        "fminf@GLIBC_2.2.5" => Some("sysv_fminf"),
+        "roundf@GLIBC_2.2.5" => Some("sysv_roundf"),
         "vswprintf@GLIBC_2.2.5" => Some("sysv_vswprintf"),
         "posix_memalign@GLIBC_2.2.5" => Some("sysv_posix_memalign"),
         "qsort@GLIBC_2.2.5" => Some("sysv_qsort"),
