@@ -272,6 +272,9 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
     if plan.provided.iter().any(|k| k.starts_with("vulkan!")) {
         public.push(format!("{ns}_vk_bind"));
     }
+    if win {
+        public.extend(["alloc", "ptr", "free"].map(|s| format!("{ns}_guest_{s}")));
+    }
     public.extend(api.exports.keys().map(|s| format!("{ns}_call_{s}")));
     put(work.join("symbols"), public.join("\n") + "\n")?;
     put(

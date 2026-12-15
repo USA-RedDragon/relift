@@ -164,6 +164,10 @@ static const uint8_t image_id[] = {{"#
                 "#define VK_BIND {n}_vk_bind\n#include \"guests/windows/embed/vk.h\""
             )?;
         }
+        writeln!(
+            c,
+            "#define GUEST_ALLOC {n}_guest_alloc\n#define GUEST_PTR {n}_guest_ptr\n#define GUEST_FREE {n}_guest_free"
+        )?;
         c.push_str("static const embed_import imports[] = {\n");
         for (name, sig) in &api.imports {
             let count = arguments(sig, true)?;
@@ -221,6 +225,12 @@ static const uint8_t image_id[] = {{"#
         h,
         "}} {n}_config;\nint {n}_open(const {n}_config *, {n}_instance **);\nint {n}_close({n}_instance *);\nint {n}_thread_detach({n}_instance *);"
     )?;
+    if win {
+        writeln!(
+            h,
+            "/* Guest memory the host fills for pointer arguments: zeroed, 16-byte aligned,\n * valid through free or close. guest_ptr maps a range of it, NULL outside. */\nint {n}_guest_alloc({n}_instance *, uint64_t size, uint64_t *guest);\nvoid *{n}_guest_ptr({n}_instance *, uint64_t guest, uint64_t size);\nint {n}_guest_free({n}_instance *, uint64_t guest);"
+        )?;
+    }
     if vulkan(plan).next().is_some() {
         writeln!(
             h,

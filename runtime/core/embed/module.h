@@ -141,3 +141,54 @@ PUBLIC int VK_BIND(INSTANCE *handle, uint32_t type, uint64_t object)
     return rc;
 }
 #endif
+#if EMBED_HEAP
+/* Host-owned guest buffers, for arguments a host passes by pointer. */
+PUBLIC int GUEST_ALLOC(INSTANCE *handle, uint64_t size, uint64_t *guest)
+{
+    if (!guest)
+        return ARGUMENT;
+    embed_owner *a = NULL;
+    int rc = acquire(handle, &a, CALL);
+    if (!rc) {
+        *guest = heap_alloc(&a->image, size ? size : 1);
+        if (*guest)
+            memset(a->image.mem + *guest, 0, size);
+        else
+            rc = RESOURCE;
+        leave(a);
+    }
+    return rc;
+}
+
+PUBLIC void *GUEST_PTR(INSTANCE *handle, uint64_t guest, uint64_t size)
+{
+    embed_owner *a = NULL;
+    void *p = NULL;
+    if (!acquire(handle, &a, CALL)) {
+        embed_image *im = &a->image;
+        if (guest >= im->heap_lo && guest <= im->heap_top && size <= im->heap_top - guest)
+            p = im->mem + guest;
+        leave(a);
+    }
+    return p;
+}
+
+PUBLIC int GUEST_FREE(INSTANCE *handle, uint64_t guest)
+{
+    embed_owner *a = NULL;
+    int rc = acquire(handle, &a, CALL);
+    if (!rc) {
+        embed_image *im = &a->image;
+        if (guest < im->heap_lo + 16 || guest >= im->heap_top || (guest & 15) || rl_ld64(im->mem, guest - 8) != HEAP_MAGIC)
+            rc = ARGUMENT;
+        else {
+            unsigned b = (unsigned)rl_ld64(im->mem, guest - 16);
+            rl_st64(im->mem, guest - 8, 0);
+            rl_st64(im->mem, guest, im->bins[b]);
+            im->bins[b] = guest - 16;
+        }
+        leave(a);
+    }
+    return rc;
+}
+#endif
