@@ -15,6 +15,8 @@ pub(super) struct ModsView {
     values: Option<crate::options::Values>,
     /// The bundled mod whose options are open.
     pub(super) options: Option<usize>,
+    /// Why the last build is out of date (the receipt's reasons), beside the rows' own changes.
+    pub(super) reasons: Vec<String>,
     picker: Option<Picker>,
     note: String,
 }
@@ -96,6 +98,7 @@ impl ModsView {
         Ok(Self {
             catalog,
             values,
+            reasons: vec![],
             options: None,
             model,
             title,
@@ -110,6 +113,51 @@ impl ModsView {
     /// One step up: the options screen goes back to the list. False when already at the list.
     pub fn back(&mut self) -> bool {
         self.options.take().is_some()
+    }
+
+    /// A rebuild is pending: a code patch changed, or the last build is stale for a reason the rows do
+    /// not show (the rows' own changes are `changed`).
+    pub fn rebuild_pending(&self) -> bool {
+        self.changed(true)
+            || self
+                .reasons
+                .iter()
+                .any(|r| !r.starts_with("Updated:") && r != "Code patches changed")
+    }
+
+    /// The primary button: Done unless something is pending.
+    pub fn finish_label(&self) -> &'static str {
+        if self.rebuild_pending() {
+            "Review rebuild"
+        } else if self.changed(false) {
+            "Apply at launch"
+        } else {
+            "Done"
+        }
+    }
+
+    /// The box under the list: what is pending and what that means.
+    fn summary(&self) -> (&'static str, String) {
+        if let Some(e) = &self.model.conflict {
+            ("Conflicting code patches", e.clone())
+        } else if self.rebuild_pending() {
+            let why = self
+                .reasons
+                .iter()
+                .filter(|r| !r.starts_with("Updated:") && *r != "Code patches changed")
+                .cloned()
+                .collect::<Vec<_>>();
+            let mut detail = String::new();
+            if !why.is_empty() {
+                detail = format!("{}. ", why.join(" · "));
+            }
+            detail.push_str("Recompile affected code and relink. Keep the working build until the replacement succeeds.");
+            ("Rebuild required", detail)
+        } else if self.changed(false) {
+            ("Applies next launch", "No rebuild required.".into())
+        } else {
+            ("No pending changes", "Enabled mods match the last build.".into())
+        }
     }
 
     fn on(&self, m: &crate::options::Bundled) -> bool {
@@ -461,15 +509,7 @@ impl ModsView {
             }
         });
         well(ui, |ui| {
-            let (heading, detail) = if let Some(e) = &self.model.conflict {
-                ("Conflicting code patches", e.as_str())
-            } else if self.changed(true) {
-                ("Rebuild required","Recompile affected code and relink. Keep the working build until the replacement succeeds.")
-            } else if self.changed(false) {
-                ("Applies next launch", "No rebuild required.")
-            } else {
-                ("No pending changes", "Enabled mods match the last build.")
-            };
+            let (heading, detail) = self.summary();
             ui.label(RichText::new(heading).font(bold(15.)));
             let changes = self.changes();
             if !changes.is_empty() {
