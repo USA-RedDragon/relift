@@ -1,10 +1,13 @@
 namespace = "bytes"
 [dependencies]
-"libc.so.6" = ["wcsncat@GLIBC_2.2.5", "wcscmp@GLIBC_2.2.5", "wcsdup@GLIBC_2.2.5", "wmemcmp@GLIBC_2.2.5", "wmemset@GLIBC_2.2.5", "strchr@GLIBC_2.2.5", "strrchr@GLIBC_2.2.5", "strstr@GLIBC_2.2.5", "strcpy@GLIBC_2.2.5", "strncpy@GLIBC_2.2.5", "strcat@GLIBC_2.2.5", "strdup@GLIBC_2.2.5", "free@GLIBC_2.2.5", "wcsncpy@GLIBC_2.2.5", "wcslen@GLIBC_2.2.5", "wmemcpy@GLIBC_2.2.5", "wmemmove@GLIBC_2.2.5", "wmemchr@GLIBC_2.2.5", "memcpy@GLIBC_2.14", "memmove@GLIBC_2.2.5", "memset@GLIBC_2.2.5", "memcmp@GLIBC_2.2.5", "memchr@GLIBC_2.2.5", "strlen@GLIBC_2.2.5", "strcmp@GLIBC_2.2.5", "strncmp@GLIBC_2.2.5"]
+"libc.so.6" = ["strtol@GLIBC_2.2.5", "strtoul@GLIBC_2.2.5", "strtoull@GLIBC_2.2.5", "wcsncat@GLIBC_2.2.5", "wcscmp@GLIBC_2.2.5", "wcsdup@GLIBC_2.2.5", "wmemcmp@GLIBC_2.2.5", "wmemset@GLIBC_2.2.5", "strchr@GLIBC_2.2.5", "strrchr@GLIBC_2.2.5", "strstr@GLIBC_2.2.5", "strcpy@GLIBC_2.2.5", "strncpy@GLIBC_2.2.5", "strcat@GLIBC_2.2.5", "strdup@GLIBC_2.2.5", "free@GLIBC_2.2.5", "wcsncpy@GLIBC_2.2.5", "wcslen@GLIBC_2.2.5", "wmemcpy@GLIBC_2.2.5", "wmemmove@GLIBC_2.2.5", "wmemchr@GLIBC_2.2.5", "memcpy@GLIBC_2.14", "memmove@GLIBC_2.2.5", "memset@GLIBC_2.2.5", "memcmp@GLIBC_2.2.5", "memchr@GLIBC_2.2.5", "strlen@GLIBC_2.2.5", "strcmp@GLIBC_2.2.5", "strncmp@GLIBC_2.2.5"]
 [exports]
 wide = "u64(u64)"
 exercise = "u64(u64)"
 [imports]
+"strtol@GLIBC_2.2.5" = "runtime"
+"strtoul@GLIBC_2.2.5" = "runtime"
+"strtoull@GLIBC_2.2.5" = "runtime"
 "wcsncat@GLIBC_2.2.5" = "runtime"
 "wcscmp@GLIBC_2.2.5" = "runtime"
 "wcsdup@GLIBC_2.2.5" = "runtime"

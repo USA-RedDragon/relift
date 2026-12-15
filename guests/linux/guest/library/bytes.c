@@ -2,6 +2,9 @@
 #include <string.h>
 #include <wchar.h>
 #include <stdlib.h>
+extern long parse_i(const char *, char **, int) __asm__("strtol");
+extern unsigned long parse_u(const char *, char **, int) __asm__("strtoul");
+extern unsigned long long parse_ull(const char *, char **, int) __asm__("strtoull");
 
 uint64_t wide(uint64_t addr)
 {
@@ -24,6 +27,11 @@ uint64_t wide(uint64_t addr)
 uint64_t exercise(uint64_t addr)
 {
     char *p = (char *)(uintptr_t)addr;
+    char *end = NULL;
+    if (parse_i(" -23!", &end, 10) != -23 || *end != '!')
+        return 10;
+    if (parse_u("0xff", NULL, 0) != 255 || parse_ull("18446744073709551616", NULL, 10) != UINT64_MAX)
+        return 11;
     if (memset(p, 0, 16) != p || memcpy(p, "packed", 6) != p || memmove(p + 1, p, 7) != p + 1)
         return 1;
     if (memchr(p, 'c', 7) != p + 3 || memchr(p, 'q', 7) || memcmp(p, "ppacked", 7) || strlen(p) != 7)
