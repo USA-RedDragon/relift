@@ -81,6 +81,14 @@ if [ "$free_gb" -lt "${CI_MAC_JOB_MIN_FREE_GB:-10}" ]; then
   exit 1
 fi
 
+# The hosted runtime job has Python 3.11+ (tomllib). Xcode's python3 is
+# older; look for an existing uv interpreter without fetching one over ssh.
+if [ "$kind" = runtime ] && ! python3 -I -c 'import tomllib' 2>/dev/null; then
+  python=$(PATH="$PATH:$HOME/.local/bin" uv python find --offline --no-python-downloads '>=3.11')
+  export PATH="${python%/*}:$PATH"
+  python3 -I -c 'import tomllib'
+fi
+
 work="$CI_MAC_WORK/$job"
 rm -rf "$work"
 mkdir -p "$work"
