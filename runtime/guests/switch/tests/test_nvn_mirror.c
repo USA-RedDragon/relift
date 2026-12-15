@@ -4207,7 +4207,29 @@ TEST(nvn_acquire_waits_for_its_own_copy_not_the_present_deadline)
     c->x[0] = sync;
     nvnh_nvnSyncInitialize(c, t_mem());
     CHECK_EQ(c->x[0], 1u);
+    const char *path = "tline_acquire_test.txt";
+    nvn_vk_tline_open(path);
     CHECK_EQ(nvn_pace_copy_check(c, sync), 0);
+    nvn_vk_tline_open(NULL);
+    FILE *f = fopen(path, "r");
+    CHECK(f != NULL);
+    char line[256], kind, name[80];
+    unsigned jobs = 0, waits = 0, pacing = 0;
+    long long lo, hi;
+    while (fgets(line, sizeof line, f)) {
+        if (sscanf(line, "%c %lld %lld %*d %79s", &kind, &lo, &hi, name) != 4 || hi < lo)
+            continue;
+        jobs += kind == 'J' && !strcmp(name, "nvnWindowAcquireTexture");
+        waits += kind == 'A' && !strcmp(name, "nvnWindowAcquireTexture");
+        pacing += kind == 'V' && !strcmp(name, "deferred");
+    }
+    fclose(f);
+    remove(path);
+    if (g.ok && g.timeline_ok) {
+        CHECK_EQ(jobs, 2u);
+        CHECK_EQ(waits, 2u);
+        CHECK_EQ(pacing, 1u);
+    }
     c->x[0] = sync;
     nvnh_nvnSyncFinalize(c, t_mem());
 }
