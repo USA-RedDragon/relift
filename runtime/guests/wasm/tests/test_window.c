@@ -94,6 +94,14 @@ int main(void)
     rlw_val api = rlw_string(r,"webgpu",6);
     assert(call(r,canvas,"getContext",&api,1)==RLW_NULL);
     assert(call(r,detached,"getContext",&api,1)==RLW_NULL);
+    rlw_val dims[]={rlw_number(r,13),rlw_number(r,27)};
+    rlw_val offscreen=call(r,win,"OffscreenCanvas",dims,2);
+    assert(rlw_instanceof(r,offscreen,"OffscreenCanvas"));
+    assert(call(r,offscreen,"getContext",&api,1)==RLW_NULL);
+    rlw_val x=rlw_get(r,offscreen,"width"), y=rlw_get(r,offscreen,"height");
+    assert(rlw_num(r,x)==13 && rlw_num(r,y)==27);
+    rlw_release(r,x); rlw_release(r,y); rlw_release(r,offscreen);
+    rlw_release(r,dims[0]); rlw_release(r,dims[1]);
     rlw_release(r,api);
     rlw_val dw = rlw_get(r,detached,"width");
     assert(rlw_num(r,dw)==300);

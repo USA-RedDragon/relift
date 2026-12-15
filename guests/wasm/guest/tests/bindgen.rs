@@ -1037,9 +1037,14 @@ fn observers_resolve_host_constructors() {
       (import "./t.js" "intersect" (func (param externref) (result externref)))
       (import "./t.js" "prototype" (func (result externref)))
       (import "./t.js" "descriptor" (func (param externref externref) (result externref)))
+      (import "./t.js" "offscreen" (func (param i32 i32) (result externref)))
 )"#,
         r#"function __wbg_get_imports() {
     const import0 = {
+        offscreen: function() { return handleError(function (arg0, arg1) {
+            const ret = new OffscreenCanvas(arg0 >>> 0, arg1 >>> 0);
+            return ret;
+        }, arguments); },
         resize: function(arg0) {
             const ret = new ResizeObserver(arg0);
             return ret;
@@ -1062,6 +1067,10 @@ fn observers_resolve_host_constructors() {
 #include <assert.h>
 #include "bindgen.h"
 static rlw_val ctor(rlw_realm *r,void *data,rlw_val self,const rlw_val *a,unsigned n) {
+    if (n==2) {
+        assert(rlw_num(r,a[0])==31 && rlw_num(r,a[1])==47);
+        return rlw_instance(r,"OffscreenCanvas");
+    }
     assert(n==1);return rlw_retain(r,a[0]);
 }
 extern const rl_wasm_module t_module;
@@ -1075,6 +1084,9 @@ int main(void) {
     host.global=rlw_object(r);
     rlw_set(r,host.global,"ResizeObserver",rlw_function(r,ctor,NULL));
     rlw_set(r,host.global,"IntersectionObserver",rlw_function(r,ctor,NULL));
+    rlw_set(r,host.global,"OffscreenCanvas",rlw_function(r,ctor,NULL));
+    uint64_t dims[]={31,47}, canvas;
+    assert(!rl_wasm_call(c,mem,4,dims,&canvas) && rlw_instanceof(r,canvas,"OffscreenCanvas"));
     uint64_t fn=rlw_function(r,ctor,NULL),obj;
     for(int i=0;i<2;i++)assert(!rl_wasm_call(c,mem,i,&fn,&obj) && obj==fn);
     uint64_t a[]={0,rlw_string(r,"devicePixelContentBoxSize",25)};
