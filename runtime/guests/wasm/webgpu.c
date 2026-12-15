@@ -2,6 +2,7 @@
 #include <webgpu-headers/webgpu.h>
 #include <wgpu.h>
 #include <math.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,7 +18,68 @@ static const entry api[] = {
 #undef RLW_GPU_METHOD
 
 typedef enum { INSTANCE, ADAPTER, DEVICE, BUFFER, RANGE, QUEUE, TEXTURE, VIEW, ENCODER, PASS, COMMANDS, SHADER, PIPELINE } kind;
+/* Native errors can outlive a JS device through queues and buffers. Pass
+ * only an id across the ABI; resolve on the realm thread, not in a driver
+ * callback. Removing the registration before release makes late errors safe. */
+typedef struct lost_device {
+    struct lost_device *next;
+    uintptr_t id;
+    WGPUDeviceLostReason reason;
+    char *message;
+} lost_device;
+
+static pthread_mutex_t loss_lock = PTHREAD_MUTEX_INITIALIZER;
+static lost_device *loss_list;
+static uintptr_t next_device;
+
+static lost_device *register_device(void)
+{
+    lost_device *loss = calloc(1, sizeof *loss);
+    if (!loss)
+        abort();
+    pthread_mutex_lock(&loss_lock);
+    loss->id = ++next_device;
+    loss->next = loss_list;
+    loss_list = loss;
+    pthread_mutex_unlock(&loss_lock);
+    return loss;
+}
+
+static void unregister_device(lost_device *loss)
+{
+    pthread_mutex_lock(&loss_lock);
+    lost_device **p = &loss_list;
+    while (*p != loss)
+        p = &(*p)->next;
+    *p = loss->next;
+    pthread_mutex_unlock(&loss_lock);
+    free(loss->message);
+    free(loss);
+}
+
+static void device_lost(WGPUDevice const *device, WGPUDeviceLostReason reason, WGPUStringView message,
+                        void *id, void *unused)
+{
+    (void)device; (void)unused;
+    pthread_mutex_lock(&loss_lock);
+    for (lost_device *p = loss_list; p; p = p->next) {
+        if (p->id != (uintptr_t)id || p->reason)
+            continue;
+        const char *s = message.data ? message.data : "";
+        size_t n = !message.data || message.length == WGPU_STRLEN ? strlen(s) : message.length;
+        p->message = malloc(n + 1);
+        if (!p->message)
+            abort();
+        memcpy(p->message, s, n);
+        p->message[n] = 0;
+        p->reason = reason;
+        break;
+    }
+    pthread_mutex_unlock(&loss_lock);
+}
+
 typedef struct resource {
+    lost_device *loss;
     kind type;
     union {
         WGPUInstance instance;
@@ -44,7 +106,7 @@ static void release(void *p)
     switch (obj->type) {
     case INSTANCE: wgpuInstanceRelease(obj->h.instance); break;
     case ADAPTER: wgpuAdapterRelease(obj->h.adapter); break;
-    case DEVICE: wgpuDeviceRelease(obj->h.device); break;
+    case DEVICE: unregister_device(obj->loss); wgpuDeviceRelease(obj->h.device); break;
     case BUFFER: wgpuBufferRelease(obj->h.buffer); break;
     case QUEUE: wgpuQueueRelease(obj->h.queue); break;
     case TEXTURE: wgpuTextureRelease(obj->h.texture); break;
@@ -65,6 +127,43 @@ static resource *get(rlw_realm *r, rlw_val self, kind type)
     resource *p = rlw_host_ptr(r,handle,0x57475055);
     rlw_release(r,handle);
     return p && p->type == type ? p : NULL;
+}
+
+static void poll_loss(rlw_realm *r, rlw_val self)
+{
+    resource *d = get(r, self, DEVICE);
+    if (!d)
+        return;
+    pthread_mutex_lock(&loss_lock);
+    WGPUDeviceLostReason reason = d->loss->reason;
+    const char *message = d->loss->message;
+    pthread_mutex_unlock(&loss_lock);
+    if (!reason)
+        return;
+    rlw_watch(r, self, NULL);
+    rlw_val info = rlw_instance(r, "GPUDeviceLostInfo");
+    const char *name = reason == WGPUDeviceLostReason_Destroyed ? "destroyed" : "unknown";
+    rlw_set(r, info, "reason", rlw_string(r, name, strlen(name)));
+    rlw_set(r, info, "message", rlw_string(r, message, strlen(message)));
+    rlw_val resolve = rlw_get(r, self, "\001resolveLost");
+    rlw_release(r, rlw_call(r, resolve, RLW_UNDEFINED, &info, 1));
+    rlw_release(r, resolve);
+    rlw_release(r, info);
+    rlw_set(r, self, "\001resolveLost", RLW_UNDEFINED);
+}
+
+static rlw_val destroy_device(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
+{
+    (void)data; (void)args; (void)n;
+    resource *d = get(r, self, DEVICE);
+    if (d && !d->generation) {
+        d->generation++;
+        wgpuDeviceDestroy(d->h.device);
+        device_lost(&d->h.device, WGPUDeviceLostReason_Destroyed,
+                    (WGPUStringView){"Device destroyed", WGPU_STRLEN}, (void *)d->loss->id, NULL);
+        poll_loss(r, self);
+    }
+    return RLW_UNDEFINED;
 }
 
 static void bind(rlw_realm *r, rlw_val obj, const char *symbol, rlw_fn *fn)
@@ -712,10 +811,21 @@ static rlw_val request_device(rlw_realm *r, void *data, rlw_val self, const rlw_
     WGPULimits limits = WGPU_LIMITS_INIT;
     if (n && !device_options(r, args[0], &desc, features, &limits))
         return rlw_resolved(r, RLW_NULL);
+    lost_device *loss = register_device();
+    desc.deviceLostCallbackInfo.callback = device_lost;
+    desc.deviceLostCallbackInfo.userdata1 = (void *)loss->id;
+    desc.deviceLostCallbackInfo.mode = WGPUCallbackMode_AllowSpontaneous;
     wgpuAdapterRequestDevice(p->h.adapter,&desc,cb);
-    if (!device)
+    if (!device) {
+        unregister_device(loss);
         return rlw_resolved(r,RLW_NULL);
-    rlw_val object = wrap(r,"GPUDevice",(resource){.type=DEVICE,.h.device=device});
+    }
+    rlw_val object = wrap(r,"GPUDevice",(resource){.type=DEVICE,.h.device=device,.loss=loss});
+    rlw_val resolve;
+    rlw_set(r, object, "lost", rlw_promise(r, &resolve, NULL));
+    rlw_set(r, object, "\001resolveLost", resolve);
+    rlw_watch(r, object, poll_loss);
+    bind(r, object, "wgpuDeviceDestroy", destroy_device);
     capabilities(r, object, NULL, device);
     rlw_val queue = wrap(r,"GPUQueue",(resource){.type=QUEUE,.h.queue=wgpuDeviceGetQueue(device)});
     bind(r,queue,"wgpuQueueSubmit",submit);
