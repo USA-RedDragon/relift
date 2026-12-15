@@ -34,7 +34,9 @@ fn bodies(js: &str) -> Result<BTreeMap<&str, String>, String> {
             if line == "        }," || line == "        }, arguments); }," {
                 break;
             }
-            body.push(line.trim());
+            if !line.trim().starts_with("//") {
+                body.push(line.trim());
+            }
         }
         if map.insert(name, body.join(" ")).is_some() {
             return Err(format!("duplicate {name}"));
@@ -175,7 +177,33 @@ fn lower(body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<String> {
         [t] => scalar(*t)?,
         _ => return None,
     };
-    let expr = if let Some(s) = body
+    if body.starts_with("const obj = arg1; const ret = typeof(obj) === 'number' ? obj : undefined; getDataViewMemory0().setFloat64(") && ty.params == [ValType::I32,ValType::ExternRef] {
+        return Some("return rlw_return_number(c, mem);".into());
+    }
+    if body
+        == "const v = arg0; const ret = typeof(v) === 'boolean' ? v : undefined; return isLikeNone(ret) ? 0xFFFFFF : ret ? 1 : 0;"
+        && ty.params == [ValType::ExternRef]
+    {
+        return Some("c->fp[0] = rlw_kind(r,c->fp[0]) == RLW_K_BOOL ? c->fp[0] == RLW_TRUE : 0xffffff; return RL_OK;".into());
+    }
+    let mut alloc = None;
+    let expr = if let Some((head, tail)) = body.split_once("passStringToWasm0(ret, wasm.") {
+        if ty.params.first() != Some(&ValType::I32)
+            || !tail.ends_with(".setInt32((arg0 >>> 0) + 4 * 0, ptr1, true);")
+        {
+            return None;
+        }
+        alloc = Some(tail.split_once(',')?.0).filter(|name| ident(name));
+        alloc?;
+        let head = head
+            .strip_suffix("; var ptr1 = isLikeNone(ret) ? 0 : ")
+            .or_else(|| head.strip_suffix("; const ptr1 = "))?;
+        if head == "const obj = arg1; const ret = typeof(obj) === 'string' ? obj : undefined" {
+            "arg1"
+        } else {
+            head.strip_prefix("const ret = ")?
+        }
+    } else if let Some(s) = body
         .strip_prefix("const ret = ")
         .and_then(|s| s.strip_suffix("; return isLikeNone(ret) ? 0 : addToExternrefTable0(ret);"))
     {
@@ -188,7 +216,18 @@ fn lower(body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<String> {
     };
     let mut code = String::new();
     let mut n = 0;
-    let value = if ["globalThis", "window", "self"]
+    let value = if expr == "Reflect.get(arg0, arg1)"
+        && ty.params == [ValType::ExternRef, ValType::ExternRef]
+    {
+        "rlw_reflect(r, c->fp[0], c->fp[1])".into()
+    } else if expr == "arg0 === undefined" || expr == "arg0 === null" {
+        let k = if expr.ends_with("null") {
+            "RLW_NULL"
+        } else {
+            "RLW_UNDEFINED"
+        };
+        format!("rlw_bool(c->fp[0] == {k})")
+    } else if ["globalThis", "window", "self"]
         .iter()
         .any(|g| expr == format!("typeof {g} === 'undefined' ? undefined : {g}"))
     {
@@ -236,6 +275,13 @@ fn lower(body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<String> {
             code,
             "    for (unsigned j = 0; j < {n}; j++) rlw_release(r, a[j]);"
         );
+    }
+    if let Some(name) = alloc {
+        let _ = write!(
+            code,
+            "    if (c->trap) {{ rlw_release(r, v); return RL_PENDING; }}\n    return rlw_return_string(c, mem, v, \"{name}\");"
+        );
+        return Some(code);
     }
     let _ = write!(
         code,

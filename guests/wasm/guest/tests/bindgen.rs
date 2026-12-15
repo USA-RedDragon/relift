@@ -195,3 +195,91 @@ int main(void) {
         "wasm-startup",
     );
 }
+#[test]
+fn reflect_converts_the_page_options_at_startup() {
+    run(
+        r#"(module
+      (import "./t.js" "cast" (func (param i32 i32) (result externref)))
+      (import "./t.js" "read" (func (param externref externref) (result externref)))
+      (import "./t.js" "missing" (func (param externref) (result i32)))
+      (import "./t.js" "null" (func (param externref) (result i32)))
+      (import "./t.js" "str" (func (param i32 externref)))
+      (import "./t.js" "num" (func (param i32 externref)))
+      (import "./t.js" "bool" (func (param externref) (result i32)))
+      (func (export "allocate") (param i32 i32) (result i32) (i32.const 256))
+      (memory 1) (data (i32.const 4) "key"))"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        cast: function(arg0, arg1) {
+            // Cast intrinsic for `Ref(String) -> Externref`.
+            const ret = getStringFromWasm0(arg0, arg1);
+            return ret;
+        },
+        read: function() { return handleError(function (arg0, arg1) {
+            const ret = Reflect.get(arg0, arg1);
+            return ret;
+        }, arguments); },
+        missing: function(arg0) {
+            const ret = arg0 === undefined;
+            return ret;
+        },
+        null: function(arg0) {
+            const ret = arg0 === null;
+            return ret;
+        },
+        str: function(arg0,arg1) {
+            const obj = arg1;
+            const ret = typeof(obj) === 'string' ? obj : undefined;
+            var ptr1 = isLikeNone(ret) ? 0 : passStringToWasm0(ret, wasm.allocate, wasm.resize);
+            var len1 = WASM_VECTOR_LEN;
+            getDataViewMemory0().setInt32((arg0 >>> 0) + 4 * 1, len1, true);
+            getDataViewMemory0().setInt32((arg0 >>> 0) + 4 * 0, ptr1, true);
+        },
+        num: function(arg0,arg1) {
+            const obj = arg1;
+            const ret = typeof(obj) === 'number' ? obj : undefined;
+            getDataViewMemory0().setFloat64((arg0 >>> 0) + 8 * 1, isLikeNone(ret) ? 0 : ret, true);
+            getDataViewMemory0().setInt32((arg0 >>> 0) + 4 * 0, !isLikeNone(ret), true);
+        },
+        bool: function(arg0) {
+            const v = arg0;
+            const ret = typeof(v) === 'boolean' ? v : undefined;
+            return isLikeNone(ret) ? 0xFFFFFF : ret ? 1 : 0;
+        },
+    };
+}"#,
+        r#"
+#include <assert.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm = r};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    uint64_t a[] = {4,3}, v;
+    assert(!rl_wasm_call(c, mem, 0, a, &v));
+    a[0] = rlw_object(r); a[1] = v;
+    rlw_set(r, a[0], "key", rlw_number(r, 3.5));
+    assert(!rl_wasm_call(c, mem, 1, a, &v) && rlw_num(r,v) == 3.5);
+    uint64_t b[] = {24, v};
+    assert(!rl_wasm_call(c, mem, 5, b, NULL));
+    double d; memcpy(&d, mem + 32, 8);
+    assert(d == 3.5 && rl_ld32(mem,24)==1);
+    b[1] = a[1];
+    assert(!rl_wasm_call(c, mem, 4, b, NULL));
+    assert(rl_ld32(mem,24)==256 && rl_ld32(mem,28)==3 && !memcmp(mem+256,"key",3));
+    for (unsigned i=0;i<4;i++) {
+        a[0]=i;
+        assert(!rl_wasm_call(c, mem, 2, a, &v) && v == (i==RLW_UNDEFINED));
+        assert(!rl_wasm_call(c, mem, 3, a, &v) && v == (i==RLW_NULL));
+        assert(!rl_wasm_call(c, mem, 6, a, &v) && v == (i<2 ? 0xffffff : i==RLW_TRUE));
+    }
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-page-options",
+    );
+}

@@ -122,6 +122,53 @@ static uint64_t optional(rl_ctx *c, uint8_t *mem, rlw_val v)
     return RL_OK;
 }
 
+rlw_val rlw_reflect(rlw_realm *r, rlw_val self, rlw_val key)
+{
+    size_t n;
+    const char *s = rlw_str(r, key, &n);
+    return s && strlen(s) == n ? rlw_get(r, self, s) : RLW_UNDEFINED;
+}
+
+uint64_t rlw_return_number(rl_ctx *c, uint8_t *mem)
+{
+    rlw_realm *r = ((rlw_bindgen *)c->host)->realm;
+    uint64_t ptr = (uint32_t)c->fp[0];
+    if (ptr + 16 > rl_wasm_size(c))
+        return rl_wasm_trap(c, mem, RL_WASM_TRAP_MEMORY, c->pc);
+    int ok = rlw_kind(r, c->fp[1]) == RLW_K_NUMBER;
+    double value = ok ? rlw_num(r, c->fp[1]) : 0;
+    rl_st32(mem, ptr, ok);
+    memcpy(mem + ptr + 8, &value, 8);
+    return RL_OK;
+}
+
+uint64_t rlw_return_string(rl_ctx *c, uint8_t *mem, rlw_val v, const char *allocate)
+{
+    rlw_realm *r = ((rlw_bindgen *)c->host)->realm;
+    uint64_t ptr = (uint32_t)c->fp[0], dest = 0;
+    size_t n = 0;
+    const char *s = rlw_str(r, v, &n);
+    uint64_t rc = RL_OK;
+    if (ptr + 8 > rl_wasm_size(c) || n > UINT32_MAX)
+        rc = rl_wasm_trap(c, mem, RL_WASM_TRAP_MEMORY, c->pc);
+    else if (s) {
+        uint64_t args[] = {n, 1};
+        rc = invoke(c, mem, allocate, args, 2, &dest, 1);
+        if (rc == RL_OK) {
+            if (dest > UINT32_MAX || dest + n > rl_wasm_size(c))
+                rc = rl_wasm_trap(c, mem, RL_WASM_TRAP_MEMORY, c->pc);
+            else
+                memcpy(mem + dest, s, n);
+        }
+    }
+    if (rc == RL_OK) {
+        rl_st32(mem, ptr, dest);
+        rl_st32(mem, ptr + 4, n);
+    }
+    rlw_release(r, v);
+    return rc;
+}
+
 uint64_t rlw_result(rl_ctx *c, uint8_t *mem, rlw_val v, char type)
 {
     rlw_realm *r = ((rlw_bindgen *)c->host)->realm;
