@@ -218,7 +218,7 @@ fn gear_in(p: &egui::Painter, c: egui::Pos2, color: Color32) {
     p.add(egui::Shape::closed_line(ring, stroke));
     p.circle_stroke(c, 3.5, stroke);
 }
-fn download(p: &egui::Painter, c: egui::Pos2, scale: f32) {
+fn download(p: &egui::Painter, c: egui::Pos2, scale: f32, percent: Option<u64>) {
     let v = |x, y| c + egui::vec2(x, y) * scale;
     let s = egui::Stroke::new(1.5 * scale, tone_accent());
     p.circle_stroke(
@@ -226,7 +226,17 @@ fn download(p: &egui::Painter, c: egui::Pos2, scale: f32) {
         10. * scale,
         egui::Stroke::new(s.width, Color32::from_rgb(201, 215, 247)),
     );
-    p.circle_filled(v(0., -10.), scale, tone_accent());
+    if let Some(end) = percent.filter(|n| *n > 0) {
+        let arc = (0..=end)
+            .map(|n| {
+                let (x, y) = (std::f32::consts::TAU * n as f32 / 100.).sin_cos();
+                v(10. * x, -10. * y)
+            })
+            .collect();
+        p.add(egui::Shape::line(arc, s));
+    } else {
+        p.circle_filled(v(0., -10.), scale, tone_accent());
+    }
     p.line_segment([v(0., -6.), v(0., 3.)], s);
     p.add(egui::Shape::line(
         vec![v(-4., -1.), v(0., 3.), v(4., -1.)],
@@ -687,6 +697,27 @@ impl Launcher {
             } else {
                 (right - 246., right - 169., right - 64.5)
             };
+            let count = self.components.queue().unfinished();
+            let pct = (count > 0).then(|| self.components.totals()).and_then(|t| {
+                t.size
+                    .filter(|s| *s > 0)
+                    .map(|s| components_view::percent(t.got, s))
+            });
+            let label = match (count, pct) {
+                (0, _) => "Queue".to_owned(),
+                (_, None) => format!("Queue · {count}"),
+                (_, Some(pct)) => format!("Queue · {count} · {pct}%"),
+            };
+            let extra = if narrow || count == 0 {
+                0.
+            } else {
+                p.layout_no_wrap(label.clone(), bold(13.), tone_accent())
+                    .size()
+                    .x
+                    - 40.
+            };
+            let settings = settings - extra;
+            let q = q - extra / 2.;
             gear(&p, at(settings));
             if self.upgrade.offer.is_some()
                 && matches!(
@@ -713,7 +744,7 @@ impl Launcher {
                 if narrow {
                     Vec2::splat(44.)
                 } else {
-                    egui::vec2(92., 40.)
+                    egui::vec2(92. + extra, 40.)
                 },
             );
             let nr = egui::Rect::from_center_size(
@@ -725,7 +756,7 @@ impl Launcher {
                 },
             );
             if narrow {
-                download(&p, at(q), 1.65);
+                download(&p, at(q), 1.65, pct);
                 if !building {
                     p.circle_filled(at(new), 22., tone_accent());
                     for d in [egui::vec2(7., 0.), egui::vec2(0., 7.)] {
@@ -737,11 +768,11 @@ impl Launcher {
                 }
             } else {
                 p.rect_filled(qr, 8, tone_soft());
-                download(&p, at(q - 24.), 1.);
+                download(&p, at(q - 24. - extra / 2.), 1., pct);
                 p.text(
                     at(q + 15.),
                     egui::Align2::CENTER_CENTER,
-                    "Queue",
+                    label,
                     bold(13.),
                     tone_accent(),
                 );
@@ -1623,6 +1654,40 @@ mod tests {
             let y = text["Simultaneous downloads"];
             assert!((y - selector_y).abs() < 6., "selector at {y} on {width}");
         }
+    }
+
+    #[test]
+    fn library_shows_download_count_and_known_progress() {
+        let mut launcher = Launcher::default();
+        let q = launcher.components.queue();
+        let dir = tempfile::tempdir().unwrap();
+        // Keep the requests open until the frame has been painted.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let socket = listener.local_addr().unwrap();
+        for i in 0..3 {
+            q.add(crate::downloads::Item {
+                name: i.to_string(),
+                url: format!("http://{socket}/{i}"),
+                size: Some(1024),
+                sha256: None,
+                dest: dir.path().join(i.to_string()),
+            });
+        }
+        let ctx = Context::default();
+        let mut events = Recorder::default();
+        let out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(1280., 800.),
+                )),
+                ..Default::default()
+            },
+            |ui| launcher.show(ui, &Two, &mut events),
+        );
+        assert!(out.shapes.iter().any(
+            |s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text()=="Queue · 3 · 0%")
+        ));
     }
 
     #[test]
