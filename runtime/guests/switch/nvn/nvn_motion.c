@@ -18,6 +18,8 @@
 #include <relift/framegen.h>
 #include <relift/upscale.h>
 
+#include <relift/sceneup.h>
+
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -442,6 +444,298 @@ bool nvn_motion_retargets(const vimg *scene, const rt *color, uint32_t ncolor)
     return scene && ncolor == 1 && color[0].v == scene && !color[0].level;
 }
 
+static void field(replay *r, const record *now, const record *before);
+
+/**
+ * @brief The scene upscale stage (sceneup.h): the scene's upscaler, its native-size image (an sRGB colour target the
+ * UI is then drawn into, with a UNORM storage view the upscaler writes), and this frame's state.
+ */
+static struct {
+    rl_upscaler *u;
+    uint32_t choice;
+    VkImage image, old_image[4];
+    VkDeviceMemory memory, old_memory[4];
+    VkImageView store, attach, old_views[8];
+    uint64_t old_at[4];
+    uint32_t w, h;
+    /** @brief The resolve target's UNORM view the upscaler reads (made for each new target), and its image. */
+    VkImageView src;
+    const vimg *src_of;
+    /** @brief This frame's camera motion field (field()) and its frame number. */
+    rl_upscale_inputs staged;
+    bool staged_ok;
+    uint64_t staged_frame;
+    /** @brief This frame: UI draws go to the native image (from the UI boundary on); it was presented. */
+    const vimg *scene;
+    bool active, shown;
+    /** @brief The last frame was upscaled (else the next resets the history). */
+    bool last;
+    /** @brief A draw into the scene that could not move (depth bound, more targets), this frame. */
+    uint32_t stuck;
+    const char *why;
+    uint64_t ups, falls, stuck_sum;
+    /** @brief The pass now open draws into the native image: dynamic_state scales its viewports. */
+    bool pass_native;
+} U;
+
+static const char *const g_fall_why[] = { "no camera found", "no motion field this frame", "the upscaler did not start",
+                                          "the native image could not be made", "the upscaler recorded nothing" };
+
+/** @brief Logs why the scene was not upscaled when the reason changes; the window then runs FSR 1 on the picture. */
+static void sceneup_fall(int why)
+{
+    U.falls++;
+    if (U.why == g_fall_why[why])
+        return;
+    U.why = g_fall_why[why];
+    rl_log(RL_LOG_INFO, "nvn", "scene upscale: %s; the window upscales the whole picture with FSR 1 instead", U.why);
+}
+
+static void native_bury(void)
+{
+    for (uint32_t i = 0; i < 4; i++)
+        if (!U.old_image[i]) {
+            U.old_image[i] = U.image;
+            U.old_memory[i] = U.memory;
+            U.old_views[2 * i] = U.store;
+            U.old_views[2 * i + 1] = U.attach;
+            U.old_at[i] = M.frames;
+            U.image = NULL;
+            U.memory = NULL;
+            U.store = U.attach = NULL;
+            return;
+        }
+}
+
+static void native_dig(void)
+{
+    for (uint32_t i = 0; i < 4; i++)
+        if (U.old_image[i] && M.frames >= U.old_at[i] + 8) {
+            VK(vkDestroyImageView)(g.dev, U.old_views[2 * i], NULL);
+            VK(vkDestroyImageView)(g.dev, U.old_views[2 * i + 1], NULL);
+            VK(vkDestroyImage)(g.dev, U.old_image[i], NULL);
+            VK(vkFreeMemory)(g.dev, U.old_memory[i], NULL);
+            U.old_image[i] = NULL;
+        }
+}
+
+static VkImageView view_as(VkImage image, VkFormat f)
+{
+    VkImageViewCreateInfo vi = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = image,
+                                 .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = f,
+                                 .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+    VkImageView v = NULL;
+    return VK(vkCreateImageView)(g.dev, &vi, NULL, &v) == VK_SUCCESS ? v : NULL;
+}
+
+/** @brief The native image at w by h (sRGB target, UNORM storage), made again on a new size; false when it cannot. */
+static bool native_fit(uint32_t w, uint32_t h)
+{
+    if (U.image && U.w == w && U.h == h)
+        return true;
+    if (U.image)
+        native_bury();
+    VkFormat views[2] = { VK_FORMAT_R8G8B8A8_SRGB, VK_FORMAT_R8G8B8A8_UNORM };
+    VkImageFormatListCreateInfo fl = { .sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO,
+                                       .viewFormatCount = 2, .pViewFormats = views };
+    VkImageCreateInfo ci = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+        .pNext = &fl,
+        .flags = VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT | VK_IMAGE_CREATE_EXTENDED_USAGE_BIT,
+        .imageType = VK_IMAGE_TYPE_2D,
+        .format = VK_FORMAT_R8G8B8A8_SRGB,
+        .extent = { w, h, 1 },
+        .mipLevels = 1,
+        .arrayLayers = 1,
+        .samples = VK_SAMPLE_COUNT_1_BIT,
+        .tiling = VK_IMAGE_TILING_OPTIMAL,
+        .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                 VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+    };
+    VkMemoryRequirements req;
+    if (VK(vkCreateImage)(g.dev, &ci, NULL, &U.image) != VK_SUCCESS) {
+        U.image = NULL;
+        return false;
+    }
+    VK(vkGetImageMemoryRequirements)(g.dev, U.image, &req);
+    int32_t t = nvn_vk_mem_type(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    VkMemoryAllocateInfo mai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = req.size,
+                                 .memoryTypeIndex = (uint32_t)t };
+    if (t < 0 || VK(vkAllocateMemory)(g.dev, &mai, NULL, &U.memory) != VK_SUCCESS ||
+        VK(vkBindImageMemory)(g.dev, U.image, U.memory, 0) != VK_SUCCESS ||
+        !(U.store = view_as(U.image, VK_FORMAT_R8G8B8A8_UNORM)) ||
+        !(U.attach = view_as(U.image, VK_FORMAT_R8G8B8A8_SRGB))) {
+        if (U.store)
+            VK(vkDestroyImageView)(g.dev, U.store, NULL);
+        if (U.image)
+            VK(vkDestroyImage)(g.dev, U.image, NULL);
+        if (U.memory)
+            VK(vkFreeMemory)(g.dev, U.memory, NULL);
+        U.image = NULL;
+        U.memory = NULL;
+        U.store = U.attach = NULL;
+        return false;
+    }
+    U.w = w;
+    U.h = h;
+    VkImageMemoryBarrier ib = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+                                .dstAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
+                                .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+                                .newLayout = VK_IMAGE_LAYOUT_GENERAL,
+                                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                .image = U.image,
+                                .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+    VK(vkCmdPipelineBarrier)(g.cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, NULL,
+                             0, NULL, 1, &ib);
+    rl_log(RL_LOG_INFO, "nvn", "scene upscale: the scene is drawn at %ux%u for the window", w, h);
+    return true;
+}
+
+/**
+ * @brief At the UI boundary over resolve target v (g.cb open, no pass): the scene upscaler on the crop of v, its depth
+ * and the frame's camera motion field into the native image, which the UI draws go to from here. False when it does
+ * not run this frame (the log says why once).
+ */
+static bool sceneup_run(replay *r, vimg *v)
+{
+    uint32_t choice = rl_sceneup_choice();
+    if (choice == RL_UPSCALE_OFF)
+        return false;
+    uint32_t tw = 0, th = 0, nw, nh;
+    rl_sceneup_window(&tw, &th);
+    if (!rl_sceneup_size(M.crop[2], M.crop[3], tw, th, &nw, &nh))
+        return false;
+    if (!U.staged_ok || U.staged_frame != M.frames) {
+        sceneup_fall(1);
+        return false;
+    }
+    rl_post_device d = device();
+    if (!U.u || U.choice != choice) {
+        rl_upscaler_free(U.u);
+        U.u = rl_upscaler_new(&d, choice, RL_UPSCALE_IMAGES);
+        U.choice = choice;
+        if (U.u)
+            rl_log(RL_LOG_INFO, "nvn", "scene upscale: relift's %s upscaler on the scene before its UI (no jitter)",
+                   rl_upscale_name(rl_upscaler_choice(U.u)));
+    }
+    if (!U.u) {
+        sceneup_fall(2);
+        return false;
+    }
+    if (!native_fit(nw, nh)) {
+        sceneup_fall(3);
+        return false;
+    }
+    if (U.src_of != v) {
+        if (U.src)
+            VK(vkDestroyImageView)(g.dev, U.src, NULL);
+        U.src = view_as(v->image, VK_FORMAT_R8G8B8A8_UNORM);
+        U.src_of = U.src ? v : NULL;
+    }
+    if (!U.src) {
+        sceneup_fall(2);
+        return false;
+    }
+    rl_upscale_inputs in = U.staged;
+    in.color = (rl_upscale_image){ .handle = (uint64_t)(uintptr_t)U.src, .width = v->d.width, .height = v->d.height,
+                                   .image = (uint64_t)(uintptr_t)v->image, .format = VK_FORMAT_R8G8B8A8_UNORM };
+    in.in = (rl_upscale_rect){ M.crop[0], M.crop[1], M.crop[2], M.crop[3] };
+    in.out = (rl_upscale_image){ .handle = (uint64_t)(uintptr_t)U.store, .width = nw, .height = nh,
+                                 .image = (uint64_t)(uintptr_t)U.image, .format = VK_FORMAT_R8G8B8A8_UNORM };
+    in.out_rect = (rl_upscale_rect){ 0, 0, nw, nh };
+    in.pre_exposure = 1.0f;
+    in.jitter[0] = in.jitter[1] = 0.0f;
+    in.reset = in.reset || !U.last;
+    in.camera_motion = false;
+    if (in.depth_rect.width) {
+        /* field() made no resampled depth: the crop is the scene's own size. */
+        in.depth_rect = (rl_upscale_rect){ 0 };
+    }
+    nvn_vk_barrier(g.cb);
+    nvn_gpuprof_mark_kinds();
+    bool ok = rl_upscaler_record(U.u, (uint64_t)(uintptr_t)g.cb, &in);
+    nvn_gpuprof_mark("scene upscale");
+    nvn_vk_barrier(g.cb);
+    if (!ok) {
+        sceneup_fall(4);
+        return false;
+    }
+    U.why = NULL;
+    U.ups++;
+    (void)r;
+    return true;
+}
+
+/**
+ * @brief With the scene upscaler on, makes the frame's deferred field (object motion on) at the UI boundary instead of
+ * at the present, so the upscaler has it: the frame's scene draws, captures included, are all in by then.
+ */
+static bool deferred_now(replay *r)
+{
+    if (rl_sceneup_choice() == RL_UPSCALE_OFF)
+        return false;
+    record *now = M.cur;
+    uint64_t due;
+    if (M.deferred && M.deferred == now && nvn_objmotion_field_due(&due)) {
+        if (now->om_gen == due && rl_fg_latest() - M.field_seen == M.own_fields) {
+            uint64_t had = rl_fg_latest();
+            field(r, now, M.deferred_before);
+            M.own_fields += rl_fg_latest() - had;
+        }
+        M.deferred = M.deferred_before = NULL;
+    }
+    return true;
+}
+
+VkImageView nvn_motion_native_target(const nvn_gfx *st, uint32_t layers, uint32_t *w, uint32_t *h)
+{
+    U.pass_native = false;
+    if (!U.active || !st->ncolor || st->color[0].v != U.scene)
+        return NULL;
+    if (st->depth.v || layers > 1 || st->color[0].layer || !nvn_motion_retargets(U.scene, st->color, st->ncolor)) {
+        U.stuck++;
+        return NULL;
+    }
+    U.pass_native = true;
+    *w = U.w;
+    *h = U.h;
+    return U.attach;
+}
+
+void nvn_motion_native_off(void) { U.pass_native = false; }
+
+void nvn_motion_reset(uint32_t slot)
+{
+    (void)slot;
+    rl_upscaler_retire(U.u);
+}
+
+bool nvn_motion_native_area(VkRect2D *guest)
+{
+    if (!U.pass_native || !U.scene)
+        return false;
+    *guest = (VkRect2D){ { 0, 0 }, { U.scene->d.width, U.scene->d.height } };
+    return true;
+}
+
+void nvn_motion_native_scale(VkViewport *vp, VkRect2D *sc, uint32_t n)
+{
+    nvn_motion_retarget_scale(M.crop, U.w, U.h, vp, sc, n);
+}
+
+bool nvn_motion_native_shown(VkImage *image, uint32_t rect[4])
+{
+    if (!U.shown)
+        return false;
+    *image = U.image;
+    rect[0] = rect[1] = 0;
+    rect[2] = U.w;
+    rect[3] = U.h;
+    return true;
+}
+
 /** @brief A fullscreen triangle can resolve into sRGB or a compute pass can write a linear scene.
  * UI quads follow on that same target, then a triangle or quad samples it into the UNORM display image.
  * Keep the resolve just before the first HUD quad, not the G-buffer or the final composite. Only the active
@@ -458,17 +752,26 @@ static void note_ui(replay *r, bool depth, bool blend, uint32_t count)
     if ((count == 3 || count == 6) && !depth && !blend) {
         if (count == 3 && v->format == VK_FORMAT_R8G8B8A8_SRGB)
             M.resolve = v;
-        if (M.ui_token && v->format == VK_FORMAT_R8G8B8A8_UNORM)
+        if ((M.ui_token || U.active) && v->format == VK_FORMAT_R8G8B8A8_UNORM)
             M.final_copy = v;
     }
-    if (!quad || M.ui_token || !nvn_vk_begin(r))
+    if (!quad || M.ui_token || U.active || !nvn_vk_begin(r))
         return;
     rl_post_device d = device();
     rl_upscale_image image = { .image = (uint64_t)(uintptr_t)v->image, .width = v->d.width, .height = v->d.height,
                                .format = (int32_t)v->format };
     rl_upscale_rect crop = { M.crop[0], M.crop[1], M.crop[2], M.crop[3] };
+    nvn_vk_end_rendering();
     nvn_vk_barrier(g.cb);
     nvn_rec_external(g.cb);
+    if (deferred_now(r) && sceneup_run(r, v)) {
+        U.active = true;
+        U.scene = v;
+        /* Frame generation's scene before the UI is the upscaled one, at the size it then shows. */
+        image = (rl_upscale_image){ .image = (uint64_t)(uintptr_t)U.image, .width = U.w, .height = U.h,
+                                    .format = VK_FORMAT_R8G8B8A8_SRGB };
+        crop = (rl_upscale_rect){ 0, 0, U.w, U.h };
+    }
     M.ui_token = rl_fg_scene_capture(&d, (uint64_t)(uintptr_t)g.cb, &image, crop);
     M.ui_target = v;
     VkMemoryBarrier b = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT,
@@ -479,7 +782,7 @@ static void note_ui(replay *r, bool depth, bool blend, uint32_t count)
 
 void nvn_motion_draw(replay *r, bool depth_test, uint32_t vk_compare, bool blend, uint32_t count)
 {
-    if (nvn_lean_on() ? !want_now : !rl_fg_wanted())
+    if (nvn_lean_on() ? !want_now : !rl_motion_wanted())
         return;
     double t0 = now_s();
     nvn_gfx *gs = r->st;
@@ -1031,6 +1334,15 @@ static void field(replay *r, const record *now, const record *before)
         .out_rect = { 0, 0, now->w, now->h },
         .out = { .handle = 1, .width = now->w, .height = now->h },
     };
+    if (M.crop[2] && M.crop[3] && (M.crop[2] != now->w || M.crop[3] != now->h)) {
+        /* The scene is resolved into the display crop (a dynamic resolution): the field is the crop's size, the
+         * depth read under each crop pixel (depth_rect), so the scene upscaler and frame generation share it. */
+        in.depth_rect = in.in;
+        in.in = (rl_upscale_rect){ 0, 0, M.crop[2], M.crop[3] };
+        in.out_rect = in.in;
+        in.out.width = M.crop[2];
+        in.out.height = M.crop[3];
+    }
     if (!rl_upscale_reprojection(c, p, in.reproject)) {
         if (!M.found)
             return;
@@ -1049,19 +1361,38 @@ static void field(replay *r, const record *now, const record *before)
     /* The capture records g.cb on this thread outside VK(): the recorder hands the batch back first (its pass ended,
      * every call made) and stays off for the rest of it, object hook included. */
     nvn_rec_external(g.cb);
-    if (M.found)
-        nvn_objmotion_field_for(now->om_gen);
-    bool made = rl_fg_capture_camera(&d, (uint64_t)(uintptr_t)g.cb, &in, !M.found);
-    if (M.found)
-        nvn_objmotion_field_done();
-    else if (made && M.log)
-        rl_log(RL_LOG_INFO, "nvn", "motion: tentative field %llu bank %u +0x%x flags %u, score %.3f vs %.3f",
-               (unsigned long long)rl_fg_latest(), bank, off, flags, M.last_score, M.last_still);
+    if (!M.found) {
+        /* A tentative field is checked against optical flow, never used to upscale the scene. */
+        if (rl_fg_capture_camera(&d, (uint64_t)(uintptr_t)g.cb, &in, true) && M.log)
+            rl_log(RL_LOG_INFO, "nvn", "motion: tentative field %llu bank %u +0x%x flags %u, score %.3f vs %.3f",
+                   (unsigned long long)rl_fg_latest(), bank, off, flags, M.last_score, M.last_still);
+        nvn_vk_barrier(g.cb);
+        return;
+    }
+    nvn_objmotion_field_for(now->om_gen);
+    nvn_gpuprof_mark_kinds();
+    U.staged_ok = rl_motion_camera(&d, (uint64_t)(uintptr_t)g.cb, &in, &U.staged);
+    nvn_gpuprof_mark("camera motion");
+    U.staged_frame = M.frames;
+    if (U.staged_ok && rl_fg_wanted())
+        rl_fg_capture(&d, (uint64_t)(uintptr_t)g.cb, &U.staged);
+    nvn_objmotion_field_done();
     nvn_vk_barrier(g.cb);
 }
 
 void nvn_motion_present(replay *r, const vimg *target, const uint32_t rect[4])
 {
+    /* The scene was upscaled and its UI drawn at the native size: show that when the frame's picture is the copy of
+     * the scene's target made after the UI (else the frame shows what the game made, without the UI drawn natively). */
+    U.shown = U.active && target == M.final_copy && target != U.scene && !memcmp(rect, M.crop, sizeof M.crop);
+    if (U.active && !U.shown)
+        rl_log(RL_LOG_WARN, "nvn", "scene upscale: the frame's picture is not the scene's target copied after its UI; "
+                                   "shown as the game made it");
+    U.last = U.shown;
+    U.active = U.pass_native = false;
+    U.stuck_sum += U.stuck;
+    U.stuck = 0;
+    native_dig();
     uint64_t token = M.ui_token && target == M.final_copy && M.ui_target != target &&
                      !memcmp(rect, M.crop, sizeof M.crop) ? M.ui_token : 0;
     memcpy(M.crop, rect, sizeof M.crop);
@@ -1069,7 +1400,7 @@ void nvn_motion_present(replay *r, const vimg *target, const uint32_t rect[4])
     M.ui_layer = (rl_upscale_image){ 0 };
     M.resolve = M.ui_target = M.final_copy = NULL;
     nvn_objmotion_frame_end();
-    want_now = rl_fg_wanted();
+    want_now = rl_motion_wanted();
     if (!want_now) {
         M.cur = NULL;
         M.area = 0;
@@ -1142,7 +1473,15 @@ void nvn_motion_present(replay *r, const vimg *target, const uint32_t rect[4])
     M.vp_area = 0;
     M.greater = M.less = 0;
     M.spent_ns += (now_s() - t0) * 1e9;
+    if (M.frames - M.since_log >= 300 && (U.ups || U.falls))
+        rl_log(RL_LOG_INFO, "nvn",
+               "scene upscale: %llu of %llu frames upscaled to %ux%u (%s), %llu not (%s), %llu draws into the scene "
+               "left at its size",
+               (unsigned long long)U.ups, (unsigned long long)(M.frames - M.since_log), U.w, U.h,
+               U.u ? rl_upscale_name(rl_upscaler_choice(U.u)) : "none", (unsigned long long)U.falls,
+               U.why ? U.why : "-", (unsigned long long)U.stuck_sum);
     if (M.frames - M.since_log >= 300) {
+        U.ups = U.falls = U.stuck_sum = 0;
         rl_log(RL_LOG_INFO, "nvn",
                "motion: %.3f ms a frame on the replay thread finding the camera, %llu checks, camera %s, last best %.3f "
                "against still %.3f",

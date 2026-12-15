@@ -16,6 +16,7 @@
  * options are off for the rest of the run and the log says why.
  */
 #include <relift/post.h>
+#include <relift/sceneup.h>
 #include <relift/settings.h>
 #include <relift/upscale.h>
 
@@ -129,6 +130,21 @@ static bool own_start(void *user, const rl_post_device *device)
     return true;
 }
 
+/** @brief The size the window will show the picture at (set by the presenter before each plan); 0 when unknown. */
+static uint32_t g_target_w, g_target_h;
+
+void rl_post_gpu_target(uint32_t width, uint32_t height)
+{
+    __atomic_store_n(&g_target_w, width, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_target_h, height, __ATOMIC_RELAXED);
+}
+
+void rl_sceneup_window(uint32_t *w, uint32_t *h)
+{
+    *w = __atomic_load_n(&g_target_w, __ATOMIC_RELAXED);
+    *h = __atomic_load_n(&g_target_h, __ATOMIC_RELAXED);
+}
+
 static bool own_plan(void *user, uint32_t width, uint32_t height, uint32_t *out_width, uint32_t *out_height)
 {
     vk *v = user;
@@ -139,8 +155,26 @@ static bool own_plan(void *user, uint32_t width, uint32_t height, uint32_t *out_
         v->own_choice = choice;
     }
     int64_t scale = rl_setting_int("picture.upscale_scale");
-    *out_width = width * (uint32_t)scale;
-    *out_height = height * (uint32_t)scale;
+    static uint32_t last_in_w, last_in_h, last_out_w, last_out_h;
+    if (scale == 0) {
+        /* To the window: the picture's size where the window shows it, never below the picture itself. */
+        uint32_t tw = __atomic_load_n(&g_target_w, __ATOMIC_RELAXED), th = __atomic_load_n(&g_target_h, __ATOMIC_RELAXED);
+        /* A guest's scene upscale stage (sceneup.h) already drew the picture at the window's size: nothing to do. */
+        if (rl_sceneup_choice() != RL_UPSCALE_OFF && tw && th && width >= tw && height >= th)
+            return false;
+        *out_width = tw > width ? tw : width;
+        *out_height = th > height ? th : height;
+    } else {
+        *out_width = width * (uint32_t)scale;
+        *out_height = height * (uint32_t)scale;
+    }
+    if (v->own_u && (width != last_in_w || height != last_in_h || *out_width != last_out_w || *out_height != last_out_h)) {
+        last_in_w = width;
+        last_in_h = height;
+        last_out_w = *out_width;
+        last_out_h = *out_height;
+        rl_log(RL_LOG_INFO, "post", "window upscaler %u: %ux%u -> %ux%u", choice, width, height, *out_width, *out_height);
+    }
     return v->own_u != NULL;
 }
 

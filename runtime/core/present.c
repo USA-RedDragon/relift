@@ -1079,6 +1079,11 @@ static bool record(rl_present *p, uint32_t index, bool capture)
     if (!still && !p->post_failed && rl_post_gpu_wanted()) {
         if (!p->post && !(p->post = rl_post_gpu_new()))
             p->post_failed = true;
+        if (p->post) {
+            rl_present_rect fit;
+            rl_present_place(psw, psh, lw, lh, rl_post_integer(pfit), &fit);
+            rl_post_gpu_target(quarter ? fit.h : fit.w, quarter ? fit.w : fit.h);
+        }
         post = p->post && rl_post_gpu_plan(p->post, fw, fh, &cw, &ch);
     }
     if (!post) {

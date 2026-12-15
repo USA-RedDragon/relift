@@ -5205,6 +5205,7 @@ static bool wait_slot(uint32_t s)
     nvn_texset_release(s);
     nvn_draw_reset(s);
     nvn_dlss_reset(s);
+    nvn_motion_reset(s);
     return ok;
 }
 
@@ -10779,6 +10780,18 @@ static bool begin_rendering(replay *r, VkRect2D *area, bool layered, const VkRec
         w = (lw ? lw : 1) < w ? (lw ? lw : 1) : w;
         h = (lh ? lh : 1) < h ? (lh ? lh : 1) : h;
     }
+    if (part) {
+        nvn_motion_native_off();
+    } else {
+        uint32_t nw, nh;
+        VkImageView nv = nvn_motion_native_target(r->st, layers, &nw, &nh);
+        if (nv) {
+            /* The scene upscale stage: the UI's draws go to the native image (nvn_motion.c). */
+            cv[0] = ca[0].imageView = nv;
+            w = nw;
+            h = nh;
+        }
+    }
     if (w == UINT32_MAX) {
         /* No texture in any slot: nvnCommandBufferSetRenderTargets with every color slot NULL and no depth binds no
          * target, as a count of zero does (a draw for its image stores alone); its null slots are unused attachments
@@ -15072,10 +15085,15 @@ static bool present_to_slot(replay *r, vimg *v, const uint32_t rect[4], const rl
     *host = false;
     if (v->aspect != VK_IMAGE_ASPECT_COLOR_BIT)
         return false;
-    bool direct = v->format == VK_FORMAT_R8G8B8A8_UNORM || v->format == VK_FORMAT_R8G8B8A8_SRGB;
+    VkImage native = NULL;
+    uint32_t nrect[4];
+    if (nvn_motion_native_shown(&native, nrect))
+        rect = nrect;
+    bool direct = native || v->format == VK_FORMAT_R8G8B8A8_UNORM || v->format == VK_FORMAT_R8G8B8A8_SRGB;
     VkImage tmp = NULL;
     VkDeviceMemory tmp_mem = NULL;
     bool ok = direct || blit_rgba8(r, v, &tmp, &tmp_mem);
+    VkImage from = native ? native : direct ? v->image : tmp;
     VkImage slot = (VkImage)(uintptr_t)s->image;
     if (ok) {
         nvn_vk_begin(r);
@@ -15093,12 +15111,11 @@ static bool present_to_slot(replay *r, vimg *v, const uint32_t rect[4], const rl
                            .srcOffset = { (int32_t)rect[0], (int32_t)rect[1], 0 },
                            .dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
                            .extent = { rect[2], rect[3], 1 } };
-        VK(vkCmdCopyImage)(g.cb, direct ? v->image : tmp, VK_IMAGE_LAYOUT_GENERAL, slot,
-                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &ic);
-        if (nvn_flash_on())
-            nvn_flash_present_record(r, direct ? v->image : tmp, rect, frame);
-        if (nvn_diff_on())
-            nvn_diff_present_record(r, direct ? v->image : tmp, rect, frame);
+        VK(vkCmdCopyImage)(g.cb, from, VK_IMAGE_LAYOUT_GENERAL, slot, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &ic);
+        if (nvn_flash_on() && !native)
+            nvn_flash_present_record(r, from, rect, frame);
+        if (nvn_diff_on() && !native)
+            nvn_diff_present_record(r, from, rect, frame);
         ib.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
         ib.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
         ib.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
@@ -16312,15 +16329,18 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
     if (shown && cropped && pres) {
         nvn_motion_present(&r, v, rect);
         rl_present_slot slot;
-        shown = rl_present_slot_begin(pres, rect[2], rect[3], &slot);
+        VkImage native;
+        uint32_t nrect[4] = { 0, 0, rect[2], rect[3] };
+        (void)nvn_motion_native_shown(&native, nrect);
+        shown = rl_present_slot_begin(pres, nrect[2], nrect[3], &slot);
         uint64_t after = 0;
         bool host = false;
         if (shown && !present_to_slot(&r, v, rect, &slot, &after, n, &host)) {
             rl_present_slot_abort(pres, &slot);
             shown = false;
         } else if (shown) {
-            rl_present_slot_end_after(pres, &slot, rect[2], rect[3], after ? (uint64_t)(uintptr_t)g.timeline : 0, after,
-                                      host);
+            rl_present_slot_end_after(pres, &slot, nrect[2], nrect[3], after ? (uint64_t)(uintptr_t)g.timeline : 0,
+                                      after, host);
             counted = true;
             nvn_flash_presented(&r, n);
         }

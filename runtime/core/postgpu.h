@@ -27,6 +27,8 @@ bool rl_post_gpu_wanted(void);
  * stage), and the size the passes' result has. Decides what the next rl_post_gpu_record does.
  */
 bool rl_post_gpu_plan(rl_post_gpu *v, uint32_t width, uint32_t height, uint32_t *out_width, uint32_t *out_height);
+/** @brief Tells the next plan the size the window will show the picture at (picture.upscale_scale 0 upscales to it). */
+void rl_post_gpu_target(uint32_t width, uint32_t height);
 /**
  * @brief Records the passes into cmd (a VkCommandBuffer being recorded): reads src (a VkImage of RGBA8 in
  * TRANSFER_SRC_OPTIMAL, sw by sh) and writes every pixel of dst (RGBA8 in TRANSFER_DST_OPTIMAL, the planned size).

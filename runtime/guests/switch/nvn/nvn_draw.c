@@ -3357,7 +3357,11 @@ static void dynamic_state(replay *r, VkRect2D area, const nvn_pipe_key *k)
     nvn_gfx *st = r->st;
     VkViewport vp[16];
     VkRect2D sc[16];
-    uint32_t count = nvn_draw_viewports(st, area, nvn_device_origin_mode(), vp, sc);
+    VkRect2D guest = area;
+    bool native = nvn_motion_native_area(&guest);
+    uint32_t count = nvn_draw_viewports(st, guest, nvn_device_origin_mode(), vp, sc);
+    if (native)
+        nvn_motion_native_scale(vp, sc, count);
     uint32_t vf = count, ve = 0, sf = count, se = 0;
     for (uint32_t i = 0; i < count; i++) {
         if (nvn_dyn_changed((nvn_dyn)(NVN_DYN_VIEWPORT + i), vp + i, sizeof *vp)) {
