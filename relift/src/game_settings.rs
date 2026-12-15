@@ -137,17 +137,11 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &[],
             Scope::Game,
             "Adds frames between the game's own for smoother motion",
-            &["Off", "Automatic", "2x", "3x", "4x", "5x", "6x", "7x", "8x"],
+            &["Off", "Automatic", "2x"],
             &[
                 "Only the game's own frames",
-                "A made frame for each refresh of the screen the game leaves empty",
+                "A made frame between the game's where the screen refreshes faster than the game draws",
                 "One made frame after each of the game's: 120 fps from 60",
-                "Two made frames: 180 fps from 60",
-                "Three made frames: 240 fps from 60",
-                "Four made frames: 300 fps from 60",
-                "Five made frames: 360 fps from 60",
-                "Six made frames: 420 fps from 60",
-                "Seven made frames: 480 fps from 60",
             ],
         ),
         "video.window_size" => ui(
@@ -1241,12 +1235,10 @@ pub fn runtime_settings() -> Vec<Setting> {
         s(
             "video.frame_generation",
             "Frame generation",
-            "Frames the window shows between two of the game's own, made from the depth and motion the game's frame handed relift's upscaler (its motion vectors, or the camera's motion from depth): off; auto, a made frame for each refresh of the screen the game's frames leave empty; 2x to 8x, that many frames shown for each of the game's. The game's own frames are shown unchanged and the game keeps its own rate; frames without motion (menus, movies, loading screens, games without an upscaler) get no made frames",
+            "Frames the window shows between two of the game's own, made from the depth and motion the game's frame handed relift's upscaler (its motion vectors, or the camera's motion from depth): off; auto or 2x, a frame made half-way between each two of the game's (AMD FidelityFX Frame Interpolation). The game's own frames are shown unchanged and the game keeps its own rate; frames without motion (menus, movies, loading screens, games without an upscaler) get no made frames",
             Value::String("off".into()),
             SettingKind::Enum {
-                choices: ["off", "auto", "2x", "3x", "4x", "5x", "6x", "7x", "8x"]
-                    .map(String::from)
-                    .into(),
+                choices: ["off", "auto", "2x"].map(String::from).into(),
             },
         ),
         s(

@@ -100,9 +100,6 @@ PASSES = [
     ("decode", "decode.comp", []),
     ("overlay", "overlay.comp", []),
     ("fg_field", "fg_field.comp", []),
-    ("fg_splat", "fg_splat.comp", []),
-    ("fg_resolve", "fg_resolve.comp", []),
-    ("fg_flow", "fg_flow.comp", []),
 ]
 
 

@@ -927,3 +927,14 @@ TEST(a_placed_enum_shows_the_games_choice_words)
     CHECK(d && !d->choice_labels);
     rl_settings_reset();
 }
+
+TEST(settings_frame_generation_offers_only_what_one_made_frame_gives)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK_EQ(rl_setting_choice("video.frame_generation", "2x"), 2);
+    CHECK(rl_setting_choice("video.frame_generation", "3x") < 0);
+    CHECK(rl_setting_choice("video.frame_generation", "8x") < 0);
+    CHECK_EQ(rl_settings_set("video.frame_generation", "4x"), RL_SETTING_INVALID);
+    rl_settings_reset();
+}

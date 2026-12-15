@@ -6,6 +6,8 @@
 #include "runner.h"
 #include "framegen.h"
 
+#include <stdlib.h>
+
 #define MS 1000000ll
 
 TEST(framegen_shows_the_fixed_counts_and_none_off)
@@ -125,4 +127,13 @@ TEST(framegen_smooths_the_frame_time)
     CHECK_EQ(rl_fg_smooth(16 * MS, 24 * MS), 17 * MS);
     CHECK_EQ(rl_fg_smooth(16 * MS, 1 * MS), 16 * MS - 14 * MS / 8);
     CHECK_EQ(rl_fg_smooth(16 * MS, 900 * MS), 16 * MS + 84 * MS / 8);
+}
+
+TEST(framegen_makes_one_frame_per_game_frame_with_no_other_interpolator_left)
+{
+    /* FidelityFX Frame Interpolation makes the frame half-way only; RELIFT_FG_LEGACY no longer picks another. */
+    setenv("RELIFT_FG_LEGACY", "1", 1);
+    CHECK_EQ(rl_fg_most(), 2u);
+    unsetenv("RELIFT_FG_LEGACY");
+    CHECK_EQ(rl_fg_most(), 2u);
 }
