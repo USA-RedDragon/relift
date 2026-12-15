@@ -10,6 +10,23 @@
 
 #define MS 1000000ll
 
+TEST(framegen_fsr3_paces_pairs_from_interpolation_completions)
+{
+    rl_fg_pacer p = { 0 };
+    int64_t now = 1000 * MS;
+    /* A fresh epoch has no interval. Wait for ten deltas before pacing. */
+    CHECK_EQ(rl_fg_interval(&p, now), 0);
+    for (int i = 1; i < 10; i++)
+        CHECK_EQ(rl_fg_interval(&p, now += 20 * MS), 0);
+    CHECK_EQ(rl_fg_interval(&p, now += 20 * MS), 9900000);
+    /* Replace the entire history: mean 20 ms, population deviation 4 ms. */
+    for (int i = 0; i < 9; i++)
+        rl_fg_interval(&p, now += i % 2 ? 24 * MS : 16 * MS);
+    CHECK_EQ(rl_fg_interval(&p, now += 24 * MS), 9500000);
+    CHECK_EQ(rl_fg_interval(&p, now += 101 * MS), 0);
+    CHECK_EQ(rl_fg_interval(&p, now += 20 * MS), 0);
+}
+
 TEST(framegen_shows_the_fixed_counts_and_none_off)
 {
     CHECK_EQ(rl_fg_shown(RL_FG_OFF, 16 * MS, 0), 1u);

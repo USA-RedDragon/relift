@@ -29,6 +29,18 @@ enum { RL_FG_OFF, RL_FG_AUTO, RL_FG_CHOICES = 3 };
 /** @brief Game frames further apart than this (a load, a hitch) get no made frames. */
 #define RL_FG_HITCH_NS 100000000ll
 
+/** @brief video.frame_generation_method, independent of the cadence. */
+enum { RL_FG_METHOD_AUTO, RL_FG_METHOD_FSR3, RL_FG_METHOD_DLSSG };
+
+/** @brief FSR 3's presenter samples ten consecutive interpolation completion intervals, in ns. */
+typedef struct rl_fg_pacer {
+    int64_t last, history[10];
+    unsigned next, count;
+} rl_fg_pacer;
+
+/** @brief Minimum spacing of both presents in a pair; zero until the window fills or on a hitch. */
+int64_t rl_fg_interval(rl_fg_pacer *p, int64_t completed);
+
 /** @brief Host clock: variable refresh is ready-driven (0); fixed displays sample on vblanks. */
 int64_t rl_fg_display_period(int64_t frame, int64_t refresh, uint32_t shown, bool variable);
 
