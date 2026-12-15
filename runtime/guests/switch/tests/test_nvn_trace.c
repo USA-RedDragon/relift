@@ -73,6 +73,44 @@ static int remove_one(const char *path, const struct stat *st, int flag, struct 
     return remove(path);
 }
 
+TEST(nvn_trace_instance_filter_keeps_the_original_draw_number)
+{
+    rl_ctx *c = t_boot(NULL);
+    char dir[PATH_MAX];
+    const char *base = getenv("TMPDIR");
+    snprintf(dir, sizeof dir, "%s/relift-trace-XXXXXX", base && *base ? base : ".");
+    CHECK(mkdtemp(dir) != NULL);
+    char spec[PATH_MAX + 16];
+    snprintf(spec, sizeof spec, "%s:0", dir);
+    setenv("RELIFT_NVN_TRACE", spec, 1);
+    setenv("RELIFT_NVN_TRACE_INSTANCES", "18", 1);
+    nvn_trace_present(NULL);
+    nvn_gfx st = { 0 };
+    nvn_gfx_init(&st);
+    replay r = { .c = c, .mem = t_mem(), .st = &st };
+    st.inst_count = 1;
+    nvn_trace_begin(&r, "draw");
+    nvn_trace_end(&r, &(nvn_trace_cmd){ .count = 6 });
+    st.inst_count = 18;
+    nvn_trace_begin(&r, "draw");
+    nvn_trace_end(&r, &(nvn_trace_cmd){ .count = 384 });
+    nvn_trace_present(NULL);
+    char path[PATH_MAX + 64];
+    snprintf(path, sizeof path, "%s/frame-0/trace.jsonl", dir);
+    size_t n = 0;
+    char *line = slurp(path, &n);
+    CHECK(line != NULL);
+    if (line) {
+        CHECK(strstr(line, "\"count\":6,") == NULL);
+        CHECK(strstr(line, "\"i\":1,") != NULL);
+        CHECK(strstr(line, "\"instances\":18,") != NULL);
+        free(line);
+    }
+    unsetenv("RELIFT_NVN_TRACE_INSTANCES");
+    unsetenv("RELIFT_NVN_TRACE");
+    CHECK_EQ(nftw(dir, remove_one, 16, FTW_DEPTH | FTW_PHYS), 0);
+}
+
 TEST(nvn_trace_writes_the_buffers_a_command_changed_before_and_after)
 {
     rl_ctx *c = t_boot(NULL);
@@ -120,6 +158,12 @@ TEST(nvn_trace_writes_the_buffers_a_command_changed_before_and_after)
     nvn_trace_cmd tc = { .groups = { 4, 2, 1 } };
     tc.keys[NVN_STAGE_COMPUTE] = "feedc0de";
     nvn_trace_end(&r, &tc);
+    st.vb[2].addr = gpu + 256;
+    st.vb[2].size = 32;
+    memset(t_mem() + buf + 256, 0x33, 32);
+    nvn_trace_begin(&r, "draw");
+    memset(t_mem() + buf + 256, 0x44, 32);
+    nvn_trace_end(&r, &(nvn_trace_cmd){ .count = 3 });
     nvn_trace_present(NULL);
     CHECK(!nvn_trace_active);
     char path[PATH_MAX + 64];
@@ -166,6 +210,21 @@ TEST(nvn_trace_writes_the_buffers_a_command_changed_before_and_after)
         CHECK_EQ(bytes[31], 0x22);
         fclose(f);
     }
+    const char *vb = strstr(line, "\"vertex_buffers\":[{\"slot\":2,");
+    CHECK(vb != NULL);
+    if (vb && field(vb, "pre", pre, sizeof pre)) {
+        snprintf(path, sizeof path, "%s/frame-0/%s", dir, pre);
+        f = fopen(path, "rb");
+        CHECK(f != NULL);
+        if (f) {
+            CHECK_EQ(fread(bytes, 1, sizeof bytes, f), sizeof bytes);
+            CHECK_EQ(bytes[0], 0x33);
+            CHECK_EQ(bytes[31], 0x33);
+            fclose(f);
+        }
+    }
+    else
+        CHECK(false);
     free(line);
     snprintf(path, sizeof path, "%s/frame-0/order.jsonl", dir);
     char *order = slurp(path, &n);

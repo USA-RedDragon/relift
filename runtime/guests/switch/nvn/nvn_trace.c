@@ -90,7 +90,8 @@ static struct {
     bool parsed;
     char dir[480];
     uint64_t from, frames, done, wide_seen;
-    bool gbuffer;
+    bool gbuffer, skip;
+    uint64_t instances;
     FILE *out;
     uint64_t cmd;
     char frame_dir[512];
@@ -107,6 +108,7 @@ static struct {
     tex_entry tex[MAX_TEX];
     buf_entry buf[NVN_STAGES * (NVN_UBO_SLOTS + NVN_STORAGE_SLOTS)];
     rt_entry rt[MAX_RT + 1];
+    char vb[NVN_VERTEX_BUFFERS][40];
 } tr;
 
 bool nvn_trace_active;
@@ -516,6 +518,8 @@ void nvn_trace_present(replay *r)
             tr.from = UINT64_MAX;
         /* RELIFT_NVN_TRACE_GBUFFER (set to any value): with RELIFT_NVN_TRACE, trace only the presents whose frame drew a wide-target pass (the G-buffer pass of a deferred renderer). */
         tr.gbuffer = getenv("RELIFT_NVN_TRACE_GBUFFER") != NULL;
+        const char *instances = getenv("RELIFT_NVN_TRACE_INSTANCES");
+        tr.instances = instances ? strtoull(instances, NULL, 10) : 0;
         const char *w = getenv("RELIFT_NVN_TRACE_WATCH");
         char *end = NULL;
         if (w && (watch_at = strtoull(w, &end, 16), end && *end == ':'))
@@ -729,6 +733,9 @@ void nvn_trace_begin(replay *r, const char *kind)
 {
     nvn_gfx *st = r->st;
     tr.kind = kind;
+    tr.skip = !nvn_trace_ring_on && tr.instances && (strcmp(kind, "draw") || st->inst_count != tr.instances);
+    if (tr.skip)
+        return;
     tr.ntex = 0;
     tr.nrt = 0;
     if (!nvn_trace_ring_on && !nvn_vk_flush(r))
@@ -738,6 +745,9 @@ void nvn_trace_begin(replay *r, const char *kind)
     uint32_t stages = compute ? 1u << NVN_STAGE_COMPUTE
                       : mesh  ? 1u << NVN_STAGE_TASK | 1u << NVN_STAGE_MESH | 1u << 1
                               : (1u << NVN_STAGE_COMPUTE) - 1;
+    if (!nvn_trace_ring_on && !compute && !mesh)
+        for (uint32_t i = 0; i < NVN_VERTEX_BUFFERS; i++)
+            dump_range(st->vb[i].addr, st->vb[i].size, tr.vb[i]);
     collect_buffers(st, stages);
     for (uint32_t i = 0; i < tr.nbuf && !nvn_trace_ring_on; i++)
         dump_range(tr.buf[i].addr, tr.buf[i].size, tr.buf[i].pre);
@@ -761,7 +771,7 @@ void nvn_trace_begin(replay *r, const char *kind)
 void nvn_trace_texture(replay *r, vimg *v, uint32_t id, uint32_t slot, uint32_t kind, uint32_t dim, bool image,
                        const uint8_t view[17], uint32_t sampler)
 {
-    if (!v)
+    if (tr.skip || !v)
         return;
     for (uint32_t i = 0; i < tr.ntex; i++)
         if (tr.tex[i].v == v && tr.tex[i].slot == slot && tr.tex[i].sampler == sampler)
@@ -810,6 +820,10 @@ void nvn_trace_end(replay *r, const nvn_trace_cmd *c)
     const nvn_gfx *st = r->st;
     if (!tr.out && !nvn_trace_ring_on)
         return;
+    if (tr.skip) {
+        tr.cmd++;
+        return;
+    }
     bool compute = !strcmp(tr.kind, "dispatch");
     if (!nvn_trace_ring_on) {
         nvn_vk_flush(r);
@@ -896,6 +910,22 @@ void nvn_trace_end(replay *r, const nvn_trace_cmd *c)
             json_file("pre", tr.rt[i].pre);
             json_file("post", tr.rt[i].post);
             out("}");
+        }
+        out("]");
+    }
+    if (!nvn_trace_ring_on && !strcmp(tr.kind, "draw")) {
+        out(",\"vertex_buffers\":[");
+        bool comma = false;
+        for (uint32_t i = 0; i < NVN_VERTEX_BUFFERS; i++) {
+            if (!st->vb[i].size)
+                continue;
+            out("%s{\"slot\":%u,\"gpu\":\"0x%llx\",\"size\":%llu,\"stream\":\"", comma ? "," : "", i,
+                (unsigned long long)st->vb[i].addr, (unsigned long long)st->vb[i].size);
+            hex(st->streams[i], sizeof st->streams[i]);
+            out("\"");
+            json_file("pre", tr.vb[i]);
+            out("}");
+            comma = true;
         }
         out("]");
     }
