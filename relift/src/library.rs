@@ -479,10 +479,10 @@ fn build(
             for (img, row) in images.iter().zip(&mut layout) {
                 let result = trust::verify(&img.file, &roots);
                 row["trusted"] = result.is_ok().into();
-                if let Ok((start, end)) = &result {
+                if let Ok((start, end, metadata)) = &result {
                     let digest = crate::linux::sha_hex(&img.file);
                     index.push_str(&format!(
-                        "{{{start}ull,{end}ull,{},\"{digest}\"}},",
+                        "{{{start}ull,{end}ull,{},\"{digest}\",{metadata}}},",
                         img.file.len()
                     ));
                 }

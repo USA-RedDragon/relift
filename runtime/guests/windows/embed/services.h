@@ -759,6 +759,30 @@ SVC(svc_kernel32_QueryPerformanceCounter)
     rl_st64(mem, p, (uint64_t)ts.tv_sec * 1000000000 + (uint64_t)ts.tv_nsec);
     RET(1);
 }
+SVC(svc_kernel32_lstrcmpA) { svc_crt_strcmp(c, mem); }
+SVC(svc_kernel32_FileTimeToSystemTime)
+{
+    uint64_t src = A(0), dst = A(1);
+    CHECK(src, 8, 0);
+    CHECK(dst, 16, 1);
+    uint64_t ticks = rl_ld64(mem, src);
+    time_t seconds = (int64_t)(ticks / 10000000) - INT64_C(11644473600);
+    struct tm utc;
+    if (ticks > INT64_MAX || !gmtime_r(&seconds, &utc)) {
+        set_error(c, mem, 87);
+        RET(0);
+        return;
+    }
+    rl_st16(mem, dst, utc.tm_year + 1900);
+    rl_st16(mem, dst + 2, utc.tm_mon + 1);
+    rl_st16(mem, dst + 4, utc.tm_wday);
+    rl_st16(mem, dst + 6, utc.tm_mday);
+    rl_st16(mem, dst + 8, utc.tm_hour);
+    rl_st16(mem, dst + 10, utc.tm_min);
+    rl_st16(mem, dst + 12, utc.tm_sec);
+    rl_st16(mem, dst + 14, ticks / 10000 % 1000);
+    RET(1);
+}
 SVC(svc_kernel32_GetSystemTimeAsFileTime)
 {
     uint64_t p = A(0);
@@ -834,7 +858,7 @@ static uint64_t pe_named(const char *part)
 }
 /* Dependency handles have distinct identities; unknown exports still fail. */
 enum { CRYPT_MODULE = 0x7ff40000 };
-static const char *const crypto_modules[] = {"msasn1.dll", "cryptnet.dll", "cryptbase.dll", "wintrust.dll"};
+static const char *const crypto_modules[] = {"msasn1.dll", "cryptnet.dll", "cryptbase.dll", "wintrust.dll", "crypt32.dll"};
 static uint64_t peer_module(rl_ctx *c, uint8_t *mem, uint64_t name, int wide)
 {
     char part[128];
@@ -1115,6 +1139,19 @@ SVC(svc_kernel32_GetProcAddress)
         }
     }
 #endif
+    if (module == CRYPT_MODULE + 4 && name >= 0x10000) {
+        char key[80] = "crypt32!";
+        size_t n = guest_strlen(c, mem, name, sizeof key - 9);
+        if (c->pend.kind != RL_PEND_NONE)
+            return;
+        memcpy(key + 8, mem + name, n);
+        key[8 + n] = 0;
+        uint64_t pc = service_gate(key);
+        if (pc) {
+            RET(pc);
+            return;
+        }
+    }
     if (module == CRYPT_MODULE + 3 && name >= 0x10000) {
         size_t n = guest_strlen(c, mem, name, 64);
         if (c->pend.kind != RL_PEND_NONE)
