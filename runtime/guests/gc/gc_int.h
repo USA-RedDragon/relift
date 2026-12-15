@@ -27,6 +27,12 @@ struct rl_gc {
     uint8_t aram[0x1000000];
     uint64_t ar_done;
     uint16_t dsp_control;
+    /** @brief AID consumes one MEM1 cache line per eight stereo frames. */
+    uint32_t aid_addr, aid_left, aid_rate;
+    uint64_t aid_next, aid_start_irq;
+    struct rl_audio_out *audio;
+    /** @brief Streaming sample counter phase, in eighths of a TB tick. */
+    uint64_t ais_phase;
     /** @brief Whether the machine allocated mem1 (rl_gc_create) and frees it. */
     bool owns_mem1;
     rl_gc_exi exi;
@@ -72,6 +78,8 @@ struct rl_gc {
 
 /** @brief Write the DSP control, RAM configuration or DMA registers. */
 void rl_gc_dsp_write(rl_gc *m, uint32_t offset, uint16_t v);
+/** @brief Update an AI word. The streaming counter is independent of MEM1 DMA. */
+void rl_gc_ai_write(rl_gc *m, uint32_t offset, uint32_t value);
 /** @brief Advance DMA status and interrupts to the current time base. */
 void rl_gc_audio_update(rl_gc *m);
 
