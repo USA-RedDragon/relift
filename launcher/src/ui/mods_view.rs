@@ -203,6 +203,15 @@ impl ModsView {
         self.options.take().is_some()
     }
 
+    pub fn game_title(&self) -> &str {
+        &self.title
+    }
+
+    /// The game's display title, never a path or the project's folder name.
+    pub fn set_title(&mut self, title: &str) {
+        self.title = title.to_owned();
+    }
+
     /// A rebuild is pending: a code patch changed, or the last build is stale for a reason the rows do
     /// not show (the rows' own changes are `changed`).
     pub fn rebuild_pending(&self) -> bool {

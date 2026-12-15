@@ -156,6 +156,7 @@ impl Launcher {
         ));
         if let Some(view) = &mut self.source {
             view.game = game;
+            view.retitle();
         }
         self.updates.next = None;
     }
