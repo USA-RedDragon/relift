@@ -170,7 +170,27 @@ fn closure(js: &str, expr: &str) -> Option<String> {
     }
     let (_, adapter) = js.split_once(&format!("function {name}("))?;
     let (args, target) = adapter.split_once(") {")?;
+    let (target, fallible) = if let Some(rest) = target.trim_start().strip_prefix("try {") {
+        let (head, _) = rest.split_once("\n}")?;
+        if !head.contains("throw takeFromExternrefTable0(r0);")
+            || !head.contains("wasm.__wbindgen_add_to_stack_pointer(16);")
+        {
+            return None;
+        }
+        (
+            head.trim_start()
+                .strip_prefix("const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;")?,
+            1,
+        )
+    } else {
+        (target, 0)
+    };
     let (target, params) = target.trim_start().strip_prefix("wasm.")?.split_once('(')?;
+    let params = if fallible == 1 {
+        params.strip_prefix("retptr, ")?
+    } else {
+        params
+    };
     let argc = match args {
         "arg0, arg1" => 0,
         "arg0, arg1, arg2" => 1,
@@ -189,7 +209,9 @@ fn closure(js: &str, expr: &str) -> Option<String> {
         .1
         .split_once("(state.a, state.b);")?
         .0;
-    ident(drop).then(|| format!("rlw_closure(c, mem, \"{target}\", \"{drop}\", {argc}, {mutable})"))
+    ident(drop).then(|| {
+        format!("rlw_closure(c, mem, \"{target}\", \"{drop}\", {argc}, {mutable}, {fallible})")
+    })
 }
 
 fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<String> {
@@ -277,18 +299,26 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
         "rlw_retain(r, host->global)".into()
     } else if expr == "new Object()" {
         "rlw_object(r)".into()
-    } else if let Some((receiver, member)) = expr.split_once('.') {
-        let i = index(receiver, ty)?;
-        if ty.params[i] != ValType::ExternRef {
-            return None;
-        }
+    } else if let Some((receiver, member)) = expr.split_once('.').or(match expr {
+        "setTimeout(arg0, arg1)" | "clearTimeout(arg0)" => Some(("globalThis", expr)),
+        _ => None,
+    }) {
+        let object = if receiver == "globalThis" {
+            "host->global".into()
+        } else {
+            let i = index(receiver, ty)?;
+            if ty.params[i] != ValType::ExternRef {
+                return None;
+            }
+            format!("c->fp[{i}]")
+        };
         if let Some((key, v)) = member.split_once(" = ") {
             if !ident(key) {
                 return None;
             }
             let v = arg(v, ty, enums)?;
             return Some(format!(
-                "rlw_val v = {v};\n    if (c->trap) return RL_PENDING;\n    rlw_set(r, c->fp[{i}], \"{key}\", v);\n    return RL_OK;"
+                "rlw_val v = {v};\n    if (c->trap) return RL_PENDING;\n    rlw_set(r, {object}, \"{key}\", v);\n    return RL_OK;"
             ));
         } else if let Some((key, args)) = member.split_once('(') {
             if !ident(key) {
@@ -303,9 +333,9 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
                 }
             }
             let a = if n == 0 { "NULL" } else { "a" };
-            format!("c->trap ? RLW_UNDEFINED : rlw_method(c, c->fp[{i}], \"{key}\", {a}, {n})")
+            format!("c->trap ? RLW_UNDEFINED : rlw_method(c, {object}, \"{key}\", {a}, {n})")
         } else if ident(member) {
-            format!("rlw_get(r, c->fp[{i}], \"{member}\")")
+            format!("rlw_get(r, {object}, \"{member}\")")
         } else {
             return None;
         }

@@ -366,3 +366,90 @@ int main(void) {
         "wasm-closures",
     );
 }
+#[test]
+fn frames_and_timers_invoke_fallible_callbacks_with_balanced_stack() {
+    run(
+        r#"(module
+      (import "./t.js" "make" (func (param i32 i32) (result externref)))
+      (import "./t.js" "timeout" (func (param externref i32) (result i32)))
+      (import "./t.js" "clear" (func (param i32)))
+      (import "./t.js" "frame" (func (param externref externref) (result i32)))
+      (memory 1)
+      (func (export "__wbindgen_add_to_stack_pointer") (param i32) (result i32)
+        (i32.store (i32.const 0) (i32.add (i32.load (i32.const 0)) (local.get 0)))
+        (i32.const 64))
+      (func (export "call_cb") (param i32 i32 i32 externref)
+        (i32.store (local.get 0) (local.get 1))
+        (i32.store (i32.const 4) (i32.add (i32.load (i32.const 4)) (local.get 2))))
+      (func (export "drop_cb") (param i32 i32)))"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        make: function(arg0,arg1) {
+            const ret = makeMutClosure(arg0, arg1, callback);
+            return ret;
+        },
+        timeout: function(arg0,arg1) {
+            const ret = setTimeout(arg0, arg1);
+            return ret;
+        },
+        clear: function(arg0) {
+            const ret = clearTimeout(arg0);
+            return ret;
+        },
+        frame: function(arg0,arg1) {
+            const ret = arg0.requestAnimationFrame(arg1);
+            return ret;
+        },
+    };
+}
+function callback(arg0, arg1, arg2) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16) >>> 0;
+        wasm.call_cb(retptr, arg0, arg1, arg2);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        if (r1) {
+            throw takeFromExternrefTable0(r0);
+        }
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+function makeMutClosure(arg0, arg1, f) {
+    real._wbg_cb_unref = () => {
+        if (--state.cnt === 0) {
+            wasm.drop_cb(state.a, state.b);
+        }
+    };
+}"#,
+        r#"
+#include <assert.h>
+#include "bindgen.h"
+#include "loop.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm = r, .global = rlw_object(r), .loop = rlw_loop_new(r,NULL,NULL)};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    uint64_t a[]={14, 8}, fn, id;
+    assert(!rl_wasm_call(c, mem, 0, a, &fn));
+    a[0]=fn; a[1]=0;
+    assert(!rl_wasm_call(c,mem,1,a,&id) && id);
+    assert(!rl_wasm_call(c,mem,2,&id,NULL));
+    assert(!rl_wasm_call(c,mem,1,a,&id));
+    rlw_loop_run_once(host.loop);
+    assert(!c->trap && !rl_ld32(mem,0) && rl_ld32(mem,4)==8 && rl_ld32(mem,64)==14);
+    a[0]=host.global; a[1]=fn;
+    assert(!rl_wasm_call(c,mem,3,a,&id) && id);
+    rlw_loop_frame(host.loop,123);
+    assert(!c->trap && !rl_ld32(mem,0) && rl_ld32(mem,4)==16);
+    rlw_loop_free(host.loop);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-frame",
+    );
+}
