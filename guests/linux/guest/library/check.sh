@@ -35,6 +35,15 @@ sed 's/namespace = "demo"/namespace = "second"/' "$src/api.toml" > second.toml
 "$RELIFT" import --as library --abi second.toml ../counter.so
 "$RELIFT" build --crate-type static
 test ! -e build/library/second/libsecond.so
+python3 - <<'PY'
+import json
+r = json.load(open('build/library/second/abi.json'))
+assert set(r['artifacts']) == {'libsecond.a'}
+c = r['capabilities']
+assert c['guest_abi'] == 'AAPCS64' and c['parameters'] == ['u64']
+assert c['vulkan'] is None and c['import_signature'] == 'u64(u64)'
+assert r['abi']['imports'] == {'notify': 'u64(u64)'}
+PY
 cc -Wall -Werror -I"$first" -Ibuild/library/second "$src/isolation.c" -Wl,--whole-archive "$first/libdemo.a" build/library/second/libsecond.a -Wl,--no-whole-archive -lm -pthread -o isolation
 ./isolation
 mkdir ../tls

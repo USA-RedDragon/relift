@@ -469,7 +469,7 @@ fn build(
         sources.push(rt.join("cpus/x64/cpuid.c"));
         sources.push(rt.join("cpus/x64/strings.c"));
     }
-    let vulkan = api.vulkan || plan.provided.iter().any(|k| k.starts_with("vulkan!"));
+    let vulkan = win && (api.vulkan || plan.provided.iter().any(|k| k.starts_with("vulkan!")));
     let mut flags = vec![
         "-std=gnu11".into(),
         "-Wno-constant-conversion".into(),
@@ -554,20 +554,48 @@ fn build(
         want("shared"),
         want("static"),
     )?;
+    let mut artifacts = BTreeMap::new();
+    let static_link = ["-lm", "-pthread"];
     for (ext, kind) in [("so", "shared"), ("a", "static")] {
         let name = format!("lib{ns}.{ext}");
         if want(kind) {
             fs::rename(work.join(&name), dir.join(&name))?;
+            let link: &[&str] = if kind == "static" { &static_link } else { &[] };
+            artifacts.insert(name, serde_json::json!({"kind": kind, "link": link}));
         } else if dir.join(&name).exists() {
             fs::remove_file(dir.join(&name))?;
         }
     }
     put(dir.join(format!("{ns}.h")), header)?;
-    let report = serde_json::json!({"abi":api,"abi_sha256":hash,"guest":project.guest,"redirects":redirects,"inventory":plan.exports,"pe_images":pe_images,"code_slots":code_slots,"host":std::env::consts::ARCH,
-        "products":{"static":want("static"),"shared":want("shared")},"relocations":if win {vec!["DIR64"]} else {vec!["RELATIVE","JUMP_SLOT","GLOB_DAT","TLS_TPREL64"]},"tls":if win {"image-sized static TLS and callbacks"} else {"initial-exec, 64 KiB"},"host_services":plan.provided,"unlifted":unlifted,
+    // Both link products share the same PIC objects and bridge limits. Keep
+    // actual bindings separate from the classes accepted by the generator.
+    let capabilities = serde_json::json!({
+        "guest_abi": if win { "Win64" } else if x64 { "SysV64" } else { "AAPCS64" },
+        "parameters": if win { vec!["u64", "f32", "f64"] } else { vec!["u64"] },
+        "max_parameters": if x64 { 12 } else { 8 }, "result": "u64", "buffer_signature": "u64(inout_bytes)",
+        "import_signature": if win { "manifest scalar signatures" } else { "u64(u64)" },
+        "thread_block_bytes": plan.tls.len(), "parallel_entries": false,
+        "attached_threads": 16, "synchronous_depth": 16,
+        "vulkan": vulkan.then(|| serde_json::json!({
+            "instances": 1, "devices": 1, "pending_fences": 64, "debug_reports": 1,
+            "foreign_callbacks": "idle only", "submission": "host owned"
+        })),
+    });
+    let report = serde_json::json!({
+        "abi": api, "abi_sha256": hash, "guest": project.guest, "redirects": redirects,
+        "inventory": plan.exports, "host": std::env::consts::ARCH,
+        "pe_images": pe_images, "code_slots": code_slots,
+        "artifacts": artifacts, "capabilities": capabilities,
+        "products": {"static": want("static"), "shared": want("shared")},
+        "relocations": if win {vec!["DIR64"]} else {vec!["RELATIVE","JUMP_SLOT","GLOB_DAT","TLS_TPREL64"]},
+        "tls": if win {"image-sized static TLS and callbacks"} else {"initial-exec, 64 KiB"},
+        "host_services": plan.provided, "unlifted": unlifted,
         "callbacks": if vulkan {"one debug report subscription; nested or idle foreign thread, 64 KiB strings"} else {"synchronous imports"},
         "unload": if vulkan {"close after callback removal, explicit host fence retirement and thread detach"} else {"close after thread detach"},
-        "memory":"checked; inout_bytes borrowed, max 65536", "concurrency":"one outer call, 16 synchronous levels, 16 attached threads", "static_link":["-lm","-pthread"]});
+        "memory": "checked; inout_bytes borrowed, max 65536",
+        "concurrency": "one outer call, 16 synchronous levels, 16 attached threads",
+        "static_link": static_link,
+    });
     put(dir.join("abi.json"), serde_json::to_vec_pretty(&report)?)?;
     println!("library: {}", dir.display());
     Ok(())
