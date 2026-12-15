@@ -136,8 +136,8 @@ static inline uint32_t nvn_slot_binding(uint32_t s) { return NVN_SLOT_BINDING_BA
 /** @brief Words of a pool table kept for its index after the pieces. */
 #define NVN_POOL_INDEX_WORDS (1u << 18)
 /**
- * @brief The translator's POOL_PAGE_SHIFT, POOL_ENTRY_WORDS, POOL_FAN_BITS and POOL_PAGE_DIR_MISS: the complete page
- * table after the index (nvn_pool_pages), the only thing a graphics access reads to find its piece. A directory word
+ * @brief The translator's POOL_PAGE_SHIFT, POOL_ENTRY_WORDS, POOL_FAN_BITS and POOL_PAGE_DIR_MISS: the dense page
+ * cache after the index (nvn_pool_pages). On a miss graphics uses the full-width piece index. A directory word
  * per 1 << NVN_POOL_TOP_SHIFT bytes names the word its block starts at (else NVN_POOL_PAGE_DIR_MISS); after the
  * directory one all-zero entry (no piece). A block has an entry of NVN_POOL_ENTRY_WORDS words per 1 << NVN_POOL_PAGE_SHIFT
  * bytes. An entry for [s, s + (1 << S)) with at most one piece start past s holds, for the bytes below its split (word
@@ -2798,16 +2798,16 @@ uint32_t nvn_pool_table_words(uint32_t *w, const nvn_pool_piece *pc, uint32_t n,
  */
 uint32_t nvn_pool_index_lookup(const uint32_t *w, uint64_t a, uint32_t *counted);
 /**
- * @brief Writes the complete page table of the n pieces pc (sorted by address) at word dir of w (the directory, the
- * no-piece entry, then at most blocks blocks and NVN_POOL_PAGE_GROUPS child groups): every address's entry gives the
- * search's answer (the piece holding it with its descriptor byte, or no piece). Returns the blocks written.
+ * @brief Writes the dense page cache of the n pieces pc (sorted by address) at word dir of w (the directory, the
+ * no-piece entry, then at most blocks blocks and NVN_POOL_PAGE_GROUPS child groups): a hit gives the descriptor slot and byte,
+ * a miss falls back to the full-width search. Returns the blocks written.
  */
 uint32_t nvn_pool_pages(uint32_t *w, const nvn_pool_piece *pc, uint32_t n, uint32_t dir, uint32_t blocks);
 /**
  * @brief What a page table's writer keeps between writes, so a write after the pools changed rewrites only the entries
  * whose answer can have changed: the directory it wrote (block number + 2 per unit, else the directory flag), the
  * child groups each top entry of the blocks owns (a list: first + 1, next + 1), the free groups, the pieces it was
- * written for, and the entries it could not write for want of room (missing: those addresses answer no piece).
+ * written for, and the entries it could not write for want of room (missing: served by the index).
  */
 typedef struct nvn_pool_pt {
     uint32_t dir[1u << NVN_POOL_TOP_BITS], dnew[1u << NVN_POOL_TOP_BITS];

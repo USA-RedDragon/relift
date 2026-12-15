@@ -1029,6 +1029,37 @@ TEST(nvn_the_page_table_answers_exactly_as_the_pool_search_does)
     free(pc);
 }
 
+/* Sparse units outnumber the dense blocks. High and low pieces deliberately share their low address bits. */
+TEST(nvn_the_page_table_keeps_every_sparse_and_high_piece)
+{
+    enum { N = 1300 };
+    const uint32_t dir = NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * N + NVN_POOL_INDEX_WORDS;
+    nvn_pool_piece *pc = calloc(N, sizeof *pc);
+    nvn_pool_pt *st = calloc(1, sizeof *st);
+    uint32_t *w = calloc(dir + NVN_POOL_PAGE_WORDS, sizeof *w);
+    CHECK(pc && st && w);
+    for (uint32_t i = 0; i < N; ++i) {
+        uint64_t base = i < N / 2 ? 0 : 0xffff800000000000ull;
+        pc[i].gpu = base + ((uint64_t)(i % (N / 2)) << 30) + 0xffff0;
+        pc[i].size = 0x4010;
+        pc[i].slot = N - i - 1;
+    }
+    for (uint32_t pass = 0; pass < 2; ++pass) {
+        pc[N - 1].gpu += 0x400;
+        nvn_pool_table_words(w, pc, N, N, NVN_POOL_INDEX_WORDS);
+        nvn_pool_pages_update(st, w, pc, N, dir, NVN_POOL_PAGE_BLOCKS, NULL);
+        uint32_t hits = 0;
+        CHECK_EQ(nvn_pool_index_lookup(w, pc[N - 1].gpu, NULL), N);
+        CHECK(pt_exact(w, pc, N, pc[N - 1].gpu, &hits));
+        CHECK(pt_exact(w, pc, N, pc[N / 2 - 1].gpu, &hits));
+        CHECK_EQ(pt_probe(w, pc, N, &hits), 0u);
+    }
+    nvn_pool_pt_free(st);
+    free(st);
+    free(w);
+    free(pc);
+}
+
 #include "oot_house_pieces.h"
 
 /**

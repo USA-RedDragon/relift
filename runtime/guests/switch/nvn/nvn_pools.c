@@ -34,7 +34,7 @@ static struct {
     nvn_pool_pt pt[NVN_SLOTS];
     uint64_t page_words, page_writes;
     uint32_t cap, pieces, spans, dropped, regions, page_blocks;
-    bool failed, page_full_warned;
+    bool failed;
 } P;
 
 VkDescriptorSetLayout nvn_empty_layout(void)
@@ -603,11 +603,26 @@ nvn_page_answer nvn_pool_page_lookup(const uint32_t *w, uint64_t a, uint32_t *pi
         *piece = e[k];
         *off = e[k + 1] + in;
         bool hit = in < e[k + 2];
-        if (!e[7] || sh < NVN_POOL_FAN_BITS)
-            return hit ? NVN_PAGE_HIT : NVN_PAGE_MISS;
+        if (!e[7] || sh < NVN_POOL_FAN_BITS) {
+            if (hit)
+                return NVN_PAGE_HIT;
+            break;
+        }
         sh -= NVN_POOL_FAN_BITS;
         at = e[7] + NVN_POOL_ENTRY_WORDS * ((lo >> sh) & (PT_FAN - 1u));
     }
+    /* The same full-width index as pool_search_words: the last piece starting at or below a. */
+    uint32_t count = nvn_pool_index_lookup(w, a, NULL);
+    if (count) {
+        const uint32_t *p = w + NVN_POOL_TABLE_FIRST + NVN_POOL_TABLE_STRIDE * (count - 1);
+        uint64_t delta = a - (p[0] | (uint64_t)p[1] << 32);
+        if (delta < p[2]) {
+            *piece = p[3];
+            *off = (uint32_t)delta;
+            return NVN_PAGE_HIT;
+        }
+    }
+    return NVN_PAGE_MISS;
 }
 
 uint32_t nvn_pool_table_words(uint32_t *w, const nvn_pool_piece *pc, uint32_t n, uint32_t cap, uint32_t index_words)
@@ -710,12 +725,7 @@ static bool write_pieces(uint32_t slot, nvn_span *sp, uint32_t n, uint64_t gen)
                                               NVN_POOL_PAGE_BLOCKS, &words);
         P.page_words += words;
         P.page_writes++;
-        if (P.pt[slot].missing && !P.page_full_warned) {
-            P.page_full_warned = true;
-            rl_log(RL_LOG_WARN, "nvn",
-                   "pool page table full: %llu entries or units without room answer no piece (not the search)",
-                   (unsigned long long)P.pt[slot].missing);
-        }
+        /* The sorted piece array backs all addresses outside the dense page cache, including wide host VAs. */
     } else {
         P.pt[slot].valid = false;
     }

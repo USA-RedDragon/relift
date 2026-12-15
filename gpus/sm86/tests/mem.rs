@@ -1389,17 +1389,17 @@ fn pool_piece_chains(s: &relift_gpu_nv::translate::Shader) -> usize {
         .count()
 }
 
-/// A graphics access no route takes reads only the complete page table:
-/// the unit's directory word (at the index's first word plus the index's
-/// size), then one loop over its entries, and goes through the one piece
-/// the last entry names, or the address; no pool search (its count-on loop
-/// and second descriptor access are gone).
+/// The fast page walk and its sparse overflow search share a single descriptor access.
 #[test]
-fn graphics_accesses_read_only_the_page_table() {
+fn graphics_accesses_have_a_sparse_page_fallback() {
     let s = staged(SPH_FRAGMENT, &[ldg(SIZE_S16, 2, 4, 2)], &["S16"]);
     assert!(searches_pools(&s));
     assert_eq!(pool_piece_chains(&s), 1);
-    assert_eq!(insts(&s.spirv, 246).len(), 1, "one loop: the entry walk");
+    assert_eq!(
+        insts(&s.spirv, 246).len(),
+        2,
+        "entry walk and sparse lookup"
+    );
     let index_words = relift_gpu_nv::translate::POOL_INDEX_WORDS;
     let k = insts(&s.spirv, 43)
         .iter()
@@ -1422,8 +1422,8 @@ fn graphics_accesses_share_one_page_cache() {
         &[ldg(SIZE_32, 2, 4, 0), ldg(SIZE_32, 2, 4, 0x10)],
         &["", ""],
     );
-    assert_eq!(insts(&one.spirv, 246).len(), 1);
-    assert_eq!(insts(&two.spirv, 246).len(), 2, "one walk per access");
+    assert_eq!(insts(&one.spirv, 246).len(), 2);
+    assert_eq!(insts(&two.spirv, 246).len(), 3, "one shared sparse search");
     assert_eq!(pool_piece_chains(&two), 2);
     // OpVariable Function: the cache adds 5 for the program, none a site
     let vars = |s: &relift_gpu_nv::translate::Shader| {
