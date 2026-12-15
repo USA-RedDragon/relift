@@ -1089,7 +1089,9 @@ const CHARTERS: &[Charter] = &[
         why: "the binary: settings, dispatch and the guest registry",
         normal: &[
             "clap",
+            "cms",
             "configulator-rs",
+            "der",
             "image-webp",
             "jpeg-decoder",
             "png",
@@ -1141,11 +1143,13 @@ const CHARTERS: &[Charter] = &[
             "relift-names",
             "relift-switch-shaders",
             "relift-windows",
+            "rsa",
             "serde",
             "serde_json",
             "sha2",
             "toml",
             "uds_windows",
+            "x509-cert",
             "zstd",
         ],
         dev: &[
