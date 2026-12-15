@@ -299,16 +299,12 @@ fn build(
             .push((i, f))
     };
     let mut unlifted: Vec<String> = Vec::new();
-    let bias = match &placed {
-        Input::Elf(p) => p.object.bias,
-        Input::Pe(_) => relift_windows::library::BASE,
-    };
-    match placed {
+    match &placed {
         Input::Elf(placed) => {
             let arch = relift_linux::cpu::Arch::of(placed.object.machine)
                 .ok_or("unsupported ELF machine")?;
             let results = lift::lift_program(
-                std::slice::from_ref(&*placed),
+                std::slice::from_ref(&**placed),
                 (arch, relift_linux::cpu::GuestCpu::CortexA57),
                 image,
                 &lift::Emit {
@@ -346,7 +342,7 @@ fn build(
         }
         Input::Pe(img) => {
             let result = relift_windows::lift::lift_redirected(
-                &img,
+                img,
                 0,
                 image,
                 &sink,
@@ -408,6 +404,7 @@ fn build(
     }
     if x64 && !win {
         public.push(format!("{ns}_guest_call"));
+        public.push(format!("{ns}_frame_dladdr"));
     }
     public.extend(api.exports.keys().map(|s| format!("{ns}_call_{s}")));
     put(work.join("symbols"), public.join("\n") + "\n")?;
@@ -424,7 +421,7 @@ fn build(
         &plan,
         &hash,
         &image,
-        (win, cpu, bias),
+        (win, cpu, &placed),
         &file,
         &redirects,
     )?;
