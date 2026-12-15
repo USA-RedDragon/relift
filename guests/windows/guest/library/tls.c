@@ -7,7 +7,8 @@ __declspec(dllimport) word event(word);
 __declspec(allocate(".tls")) char start_byte;
 __declspec(allocate(".tls$ZZZ")) char end_byte;
 unsigned _tls_index;
-__declspec(thread) static volatile unsigned count = 41;
+__declspec(thread) static volatile unsigned slots[16385] = {[16384] = 41};
+#define count slots[16384]
 static void callback(void *base, unsigned reason, void *reserved) {
     event(10000 + reason * 100 + count++);
 }

@@ -371,8 +371,6 @@ const TEB_SELF: u32 = 0x30;
 const TEB_TLS: u32 = 0x58;
 /// The one-slot `ThreadLocalStoragePointer` array follows the TEB prefix.
 const SLOTS: u32 = 0x60;
-/// Keep each thread's block inside its 64 KiB thread-pointer window.
-const BLOCK_LIMIT: usize = 0x8000;
 
 /// Thread template, its thread-pointer-relative words, TLS callbacks.
 type ThreadBlock = (Vec<u8>, Vec<u32>, Vec<u64>);
@@ -399,19 +397,24 @@ fn thread_block(
         .checked_sub(t.start)
         .ok_or("invalid PE TLS template")?;
     let data = (SLOTS as usize + 16).next_multiple_of(align);
-    let total = (size as usize)
+    let size = usize::try_from(size).map_err(|_| "invalid PE TLS size")?;
+    let bytes = if size == 0 {
+        &[][..]
+    } else {
+        pe.at(pe.rva_of(t.start))
+            .and_then(|b| b.get(..size))
+            .ok_or("PE TLS template outside the image")?
+    };
+    let total = size
         .checked_add(t.zero_fill as usize)
         .and_then(|n| n.checked_add(data))
-        .filter(|&n| n <= BLOCK_LIMIT && align <= 4096)
-        .ok_or("unsupported PE TLS size or alignment")?;
-    let mut block = vec![0u8; total];
-    if size != 0 {
-        let bytes = pe
-            .at(pe.rva_of(t.start))
-            .filter(|b| b.len() as u64 >= size)
-            .ok_or("PE TLS template outside the image")?;
-        block[data..data + size as usize].copy_from_slice(&bytes[..size as usize]);
-    }
+        .ok_or("PE TLS size overflow")?;
+    let mut block = Vec::new();
+    block
+        .try_reserve_exact(total)
+        .map_err(|_| "cannot allocate PE TLS")?;
+    block.resize(total, 0);
+    block[data..data + size].copy_from_slice(bytes);
     block[TEB_TLS as usize..][..8].copy_from_slice(&u64::from(SLOTS).to_le_bytes());
     block[SLOTS as usize..][..8].copy_from_slice(&(data as u64).to_le_bytes());
     let index = mappings
