@@ -1081,7 +1081,7 @@ static struct {
     demand *urgent;
     exact_job *q;
     uint32_t n, cap;
-    bool started;
+    unsigned started;
 } X = { .lock = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER };
 
 static VkPipeline vertex_library(const nvn_pipe_key *k);
@@ -1130,17 +1130,18 @@ static void *exact_main(void *arg)
     return NULL;
 }
 
-/** @brief Start the compiler once, retrying after a failed create. X.lock held. */
+/** @brief Allow one independent specialization alongside a slow make. The shared compile gate
+ * still bounds driver memory. Keep a lone worker usable and retry failed starts. X.lock held. */
 static bool exact_start(void)
 {
-    if (!X.started) {
+    while (X.started < 2) {
         pthread_t t;
         if (pthread_create(&t, NULL, exact_main, NULL) != 0)
-            return false;
+            break;
         pthread_detach(t);
-        X.started = true;
+        X.started++;
     }
-    return true;
+    return X.started != 0;
 }
 
 /** @brief Queues j for the exact-kind worker, starting it the first time. */
