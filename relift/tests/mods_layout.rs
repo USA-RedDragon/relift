@@ -90,6 +90,7 @@ fn game_toml_declares_bundled_mods_in_order() {
     let l = bundled::read(&toml, &d, "").expect("reads");
     assert_eq!(l.len(), 2);
     assert!(l[0].default && !l[1].default);
+    assert!(!l[0].hidden && !l[1].hidden);
     assert_eq!(l[1].key(), "mod.b");
     assert_eq!(bundled::exclusive_pairs(&l), [(0, 1)]);
     let bad: toml::Table = "[[mods.bundled]]\nname = \"a\"\npatch = \"p\"\nafter = [\"b\"]\n"
@@ -100,4 +101,8 @@ fn game_toml_declares_bundled_mods_in_order() {
         .parse()
         .expect("toml");
     assert!(bundled::read(&ov, &d, "").is_err());
+    let aid: toml::Table = "[[mods.bundled]]\nname = \"a\"\npatch = \"p\"\nhidden = true\n"
+        .parse()
+        .expect("toml");
+    assert!(bundled::read(&aid, &d, "").expect("reads")[0].hidden);
 }

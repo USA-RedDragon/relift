@@ -320,6 +320,7 @@ pub fn list(json: bool) -> Result<(), BoxError> {
                 serde_json::json!({
                     "name": m.name, "label": m.label, "description": m.description,
                     "key": m.key(), "hash": m.hash, "after": m.after, "exclusive": m.exclusive,
+                    "hidden": m.hidden,
                 })
             })
             .collect();

@@ -15,6 +15,7 @@
 //! apply = "live"               # switched while the game runs (default "start")
 //! page = "Debug"                # where the settings screen shows its switch (with section, order, help)
 //! mod = "debug_tools"           # shown only while that bundled mod is on
+//! hidden = true                # a measuring aid: a launcher does not list it
 //! ```
 //!
 //! A function holding a hook of a mod's source counts as patched by it.
@@ -60,6 +61,9 @@ pub struct Bundled {
     /// Where the settings screen shows its switch: `page`, `order`, `section`, `help`, and `mod` (another bundled mod
     /// whose switch must be on for this one's to show), as a game setting's.
     pub ui: relift_info::SettingUi,
+    /// A measuring or development aid (`hidden = true`): built and switchable like any mod, but a launcher does
+    /// not list it.
+    pub hidden: bool,
     /// SHA-256 of its files.
     pub hash: String,
 }
@@ -232,6 +236,10 @@ pub fn read(game: &toml::Table, dir: &Path, title_id: &str) -> Result<Vec<Bundle
                 .and_then(toml::Value::as_bool)
                 .unwrap_or(false),
             exclusive: strings(t, "exclusive", &name)?,
+            hidden: t
+                .get("hidden")
+                .and_then(toml::Value::as_bool)
+                .unwrap_or(false),
             after,
             patches: m.patches,
             source,
@@ -600,6 +608,7 @@ mod tests {
             source: None,
             hash: String::new(),
             live: false,
+            hidden: false,
         }
     }
 
