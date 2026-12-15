@@ -35,7 +35,32 @@ typedef struct gx_source {
     const rlfl_copy *copy;
 } gx_source;
 
-void gx_efb_rgba(uint32_t word, uint32_t fmt, uint8_t *out);
+/** @brief The EFB colour word w of pixel format fmt as R, G, B, A (Dolphin's
+ * software renderer, the oracle: SWEfbInterface.cpp:147-172): RGBA6_Z24 (1)
+ * widens six bits by (v << 2) | (v >> 4); RGB565 and RGB8 have opaque alpha.
+ */
+static inline void gx_efb_rgba(uint32_t w, uint32_t fmt, uint8_t *out)
+{
+    if (fmt == 1) {
+        for (int k = 0; k < 4; k++) {
+            uint32_t v = (w >> (18 - 6 * k)) & 63;
+            out[k] = (uint8_t)(v << 2 | v >> 4);
+        }
+    } else if (fmt == 2) {
+        uint32_t r = (w >> 11) & 31, g = (w >> 5) & 63, b = w & 31;
+        out[0] = (uint8_t)(r << 3 | r >> 2);
+        out[1] = (uint8_t)(g << 2 | g >> 4);
+        out[2] = (uint8_t)(b << 3 | b >> 2);
+        out[3] = 255;
+    } else {
+        out[0] = (uint8_t)(w >> 16);
+        out[1] = (uint8_t)(w >> 8);
+        out[2] = (uint8_t)w;
+        out[3] = 255;
+    }
+}
+
+void gx_filter_row(const gx_source *src, unsigned y, uint8_t (*rgba)[4]);
 void gx_texture_copy(gx_memory mem, const gx_source *src);
 void gx_display_copy(gx_memory mem, const gx_source *src);
 void gx_scanline(const uint8_t *src, uint8_t *out, unsigned width);

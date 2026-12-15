@@ -5,6 +5,7 @@
 #include "runner.h"
 
 #include "gc.h"
+#include "gxcopy.h"
 #include "gxvk.h"
 
 #include <stdlib.h>
@@ -14,6 +15,31 @@ static void fill(rl_gxvk *g, unsigned x, unsigned y, unsigned w, unsigned h, uin
 {
     rlfl_copy c = { .to_texture = 1, .src = { x, y, w, h }, .clear_color = 1, .clear_rgba = rgba };
     rl_gxvk_copy(g, &c);
+}
+
+TEST(gx_filter_row_matches_per_pixel_taps_and_preserves_center_alpha)
+{
+    enum { width = 37 };
+    uint32_t words[3][width];
+    for (unsigned i = 0; i < 3 * width; i++)
+        words[i / width][i % width] = i * 0x9e3779b9u;
+    rlfl_copy c = { .filter = { 61, 112, 38 } };
+    gx_source s = { (const uint8_t *)words, width, 1, 1, 1, &c };
+    uint8_t row[width][4];
+    for (unsigned fmt = 0; fmt < 3; fmt++) {
+        c.pixel_format = fmt;
+        gx_filter_row(&s, 0, row);
+        for (unsigned x = 0; x < width; x++) {
+            uint8_t p[3][4];
+            for (unsigned j = 0; j < 3; j++)
+                gx_efb_rgba(words[j][x], fmt, p[j]);
+            for (unsigned k = 0; k < 3; k++) {
+                unsigned v = ((61 * p[0][k] + 112 * p[1][k] + 38 * p[2][k]) >> 6) & 511;
+                CHECK_EQ(row[x][k], v > 255 ? 255 : v);
+            }
+            CHECK_EQ(row[x][3], p[1][3]);
+        }
+    }
 }
 
 TEST(gx_display_copy_can_match_an_unfiltered_software_reference)
