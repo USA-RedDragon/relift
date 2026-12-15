@@ -98,6 +98,7 @@ PASSES = [
     ("changemask", "changemask.comp", []),
     ("cammotion", "cammotion.comp", []),
     ("decode", "decode.comp", []),
+    ("finish", "finish.comp", []),
     ("overlay", "overlay.comp", []),
     ("fg_field", "fg_field.comp", []),
     ("fg_gate_sum", "fg_gate.comp", []),

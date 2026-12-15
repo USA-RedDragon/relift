@@ -483,7 +483,8 @@ static struct {
 } U;
 
 static const char *const g_fall_why[] = { "no camera found", "no motion field this frame", "the upscaler did not start",
-                                          "the native image could not be made", "the upscaler recorded nothing" };
+                                          "the native image could not be made", "the upscaler recorded nothing",
+                                          "the final colour conversion failed" };
 
 /** @brief Logs why the scene was not upscaled when the reason changes; the window then runs FSR 1 on the picture. */
 static void sceneup_fall(int why)
@@ -661,6 +662,7 @@ static bool sceneup_run(replay *r, vimg *v)
     nvn_vk_barrier(g.cb);
     nvn_gpuprof_mark_kinds();
     bool ok = rl_upscaler_record(U.u, (uint64_t)(uintptr_t)g.cb, &in);
+    nvn_vk_call_note();
     nvn_gpuprof_mark("scene upscale");
     nvn_vk_barrier(g.cb);
     if (!ok) {
@@ -1463,6 +1465,7 @@ static void field(replay *r, const record *now, const record *before)
     nvn_objmotion_field_for(now->om_gen);
     nvn_gpuprof_mark_kinds();
     U.staged_ok = rl_motion_camera(&d, (uint64_t)(uintptr_t)g.cb, &in, &U.staged);
+    nvn_vk_call_note();
     nvn_gpuprof_mark("camera motion");
     U.staged_frame = M.frames;
     if (U.staged_ok && rl_fg_wanted()) {
@@ -1482,6 +1485,24 @@ void nvn_motion_present(replay *r, const vimg *target, const uint32_t rect[4])
     if (U.active && !U.shown)
         rl_log(RL_LOG_WARN, "nvn", "scene upscale: the frame's picture is not the scene's target copied after its UI; "
                                    "shown as the game made it");
+    if (U.shown) {
+        /* The game samples the sRGB target into the UNORM display image. A byte copy bypasses that decode and
+         * washes out both the scene and the UI. Do the same conversion after the last native draw, not before it. */
+        rl_upscale_image native = { .handle = (uint64_t)(uintptr_t)U.store, .width = U.w, .height = U.h,
+                                    .image = (uint64_t)(uintptr_t)U.image, .format = VK_FORMAT_R8G8B8A8_UNORM };
+        U.shown = nvn_vk_begin(r);
+        if (U.shown) {
+            nvn_vk_barrier(g.cb);
+            nvn_rec_external(g.cb);
+            nvn_gpuprof_mark_kinds();
+            U.shown = rl_sceneup_finish(U.u, (uint64_t)(uintptr_t)g.cb, &native);
+            nvn_vk_call_note();
+            nvn_gpuprof_mark("scene finish");
+            nvn_vk_barrier(g.cb);
+        }
+        if (!U.shown)
+            sceneup_fall(5);
+    }
     U.last = U.shown;
     U.active = U.pass_native = false;
     U.stuck_sum += U.stuck;

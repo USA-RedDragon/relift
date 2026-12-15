@@ -57,7 +57,7 @@ void rl_scenein_set_motion_hook(rl_scenein_motion_hook hook, void *user)
 
 struct rl_scenein {
     rl_ffx_vk vk;
-    rl_ffx_pipeline motion_pipe, decode_pipe;
+    rl_ffx_pipeline motion_pipe, decode_pipe, finish_pipe;
     rlvk_handle pool, cb, cb_memory;
     rl_ffx_image motion, picture, color, depth;
     uint32_t motion_size[2], picture_size[2], color_size[2], depth_size[2], used;
@@ -169,7 +169,10 @@ static rlvk_handle set_of(rl_scenein *s, const rl_ffx_pipeline *p, rlvk_handle s
                                          .descriptorCount = 1,
                                          .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
                                          .pImageInfo = &ii[2] };
-    s->vk.vkUpdateDescriptorSets(s->vk.device, storage2 ? 4 : 3, wr, 0, NULL);
+    if (sampled)
+        s->vk.vkUpdateDescriptorSets(s->vk.device, storage2 ? 4 : 3, wr, 0, NULL);
+    else
+        s->vk.vkUpdateDescriptorSets(s->vk.device, 1, wr + 1, 0, NULL);
     return set;
 }
 
@@ -335,6 +338,25 @@ static bool convert(rl_scenein *s, uint64_t cmd, rlvk_handle src, rlvk_handle ds
     return true;
 }
 
+bool rl_scenein_finish(rl_scenein *s, uint64_t cmd, const rl_upscale_image *native)
+{
+    if (s->used == RECORDS)
+        return false;
+    static const rl_ffx_bind bind = { 0, 1, RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE };
+    if (!s->finish_pipe.pipe && !rl_ffx_pipeline_new(&s->vk, rl_post_spv_finish, sizeof rl_post_spv_finish, &bind,
+                                                     1, 0, NULL, 0, 0, &s->finish_pipe))
+        return false;
+    rlvk_handle set = set_of(s, &s->finish_pipe, 0, native->handle, 0, 0, 0);
+    if (!set)
+        return false;
+    s->used++;
+    s->pending = true;
+    s->vk.vkCmdBindPipeline(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, s->finish_pipe.pipe);
+    s->vk.vkCmdBindDescriptorSets(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, s->finish_pipe.layout, 0, 1, &set, 0, NULL);
+    s->vk.vkCmdDispatch(cmd, (native->width + 7) / 8, (native->height + 7) / 8, 1);
+    return true;
+}
+
 void rl_scenein_retire(rl_scenein *s)
 {
     if (!s || !s->pool)
@@ -355,6 +377,7 @@ void rl_scenein_free(rl_scenein *s)
         rl_ffx_image_free(&s->vk, &s->color);
         rl_ffx_pipeline_free(&s->vk, &s->motion_pipe);
         rl_ffx_pipeline_free(&s->vk, &s->decode_pipe);
+        rl_ffx_pipeline_free(&s->vk, &s->finish_pipe);
         if (s->cb)
             s->vk.vkDestroyBuffer(s->vk.device, s->cb, NULL);
         if (s->cb_memory)
