@@ -1119,7 +1119,17 @@ static __thread struct {
 
 #define IDX_BIG (16ull << 20)
 
-/** @brief Sorts idx by guest address (an insertion sort over the mostly sorted spans, ties by list position). */
+/** @brief Guest address, then position in the GPU-ordered list. Its read lock is held through the sort. */
+static int span_order(const void *a, const void *b)
+{
+    uint32_t i = *(const uint32_t *)a, j = *(const uint32_t *)b;
+    uint64_t x = g_pools.v[i].memory, y = g_pools.v[j].memory;
+    if (x != y)
+        return x < y ? -1 : 1;
+    return i < j ? -1 : i > j;
+}
+
+/** @brief Index the spans by guest address, ties by list position. */
 static bool index_spans(void)
 {
     if (idx.gen == g_pools.gen + 1)
@@ -1141,6 +1151,9 @@ static bool index_spans(void)
     idx.n = 0;
     idx.nbig = 0;
     idx.longest = 0;
+    /* Most tables are nearly sorted. Limit insertion shifts to one per span on average: GPU and
+     * guest addresses can be entirely unrelated, and each registration invalidates this index. */
+    uint32_t budget = g_pools.n;
     for (uint32_t i = 0; i < g_pools.n; i++) {
         const struct pool_span *p = &g_pools.v[i];
         if (!p->buf)
@@ -1150,7 +1163,8 @@ static bool index_spans(void)
             continue;
         }
         uint32_t k = idx.n++;
-        while (k && idx.memory[k - 1] > p->memory) {
+        while (budget && k && idx.memory[k - 1] > p->memory) {
+            budget--;
             idx.memory[k] = idx.memory[k - 1];
             idx.at[k] = idx.at[k - 1];
             k--;
@@ -1159,6 +1173,11 @@ static bool index_spans(void)
         idx.at[k] = i;
         if (p->size > idx.longest)
             idx.longest = p->size;
+    }
+    if (!budget && idx.n > 1) {
+        qsort(idx.at, idx.n, sizeof *idx.at, span_order);
+        for (uint32_t k = 0; k < idx.n; k++)
+            idx.memory[k] = g_pools.v[idx.at[k]].memory;
     }
     idx.gen = g_pools.gen + 1;
     return true;

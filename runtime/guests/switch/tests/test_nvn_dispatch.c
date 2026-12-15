@@ -393,7 +393,8 @@ TEST(nvn_pool_lookups_find_each_pool_at_its_offset)
     uint64_t base[POOLS];
     for (uint32_t i = 0; i < POOLS; i++) {
         pool[i] = heap + 0x100 * (i + 1);
-        mem[i] = (heap + 0x20000 + hp - 1) / hp * hp + (uint64_t)i * 2 * size;
+        /* Exercise guest addresses in neither registration nor reverse registration order. */
+        mem[i] = (heap + 0x20000 + hp - 1) / hp * hp + (uint64_t)((i * 17) % POOLS) * 2 * size;
         CHECK(nvn_pool_make(pool[i], mem[i], size, 0));
         gpu[i] = nvn_pool_gpu(pool[i]);
         if (gpu[i] == mem[i]) {
