@@ -832,6 +832,9 @@ static uint64_t pe_named(const char *part)
     }
     return 0;
 }
+/* Dependency handles have distinct identities; unknown exports still fail. */
+enum { CRYPT_MODULE = 0x7ff40000 };
+static const char *const crypto_modules[] = {"msasn1.dll", "cryptnet.dll", "cryptbase.dll"};
 static uint64_t peer_module(rl_ctx *c, uint8_t *mem, uint64_t name, int wide)
 {
     char part[128];
@@ -842,6 +845,9 @@ static uint64_t peer_module(rl_ctx *c, uint8_t *mem, uint64_t name, int wide)
         uint16_t ch = wide ? rl_ld16(mem, name + 2 * i) : mem[name + i];
         if (!ch) {
             part[n] = 0;
+            for (size_t j = 0; j < COUNT(crypto_modules); ++j)
+                if (!strcmp(part, crypto_modules[j]))
+                    return CRYPT_MODULE + j;
             return pe_named(part) ?: declared_module(part);
         }
         if (ch == '/' || ch == '\\') {
@@ -885,7 +891,8 @@ SVC(svc_kernel32_LoadLibraryExA) { load_library(c, mem, 0); }
 SVC(svc_kernel32_LoadLibraryExW) { load_library(c, mem, 1); }
 SVC(svc_kernel32_FreeLibrary)
 {
-    RET(A(0) == VK_MODULE || A(0) == SYSTEM_MODULE || pe_path(A(0)) || declared_proc(A(0), NULL, 0));
+    RET(A(0) == VK_MODULE || A(0) == SYSTEM_MODULE || A(0) - CRYPT_MODULE < COUNT(crypto_modules) ||
+        pe_path(A(0)) || declared_proc(A(0), NULL, 0));
 }
 
 static void module_handle(rl_ctx *c, uint8_t *mem, int wide)

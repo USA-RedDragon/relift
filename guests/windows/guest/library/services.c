@@ -578,6 +578,12 @@ __declspec(dllexport) word self(word x)
 {
     if (!worker_seen)
         return 24;
+    void *asn = LoadLibraryW(L"C:\\Windows\\System32\\msasn1.dll");
+    void *net = LoadLibraryW(L"cryptnet.dll"), *crypto = LoadLibraryW(L"CRYPTBASE.DLL");
+    if (!asn || !net || !crypto || asn == net || crypto == net || asn == crypto ||
+        GetProcAddress(asn, "WakeAllConditionVariable") || !FreeLibrary(asn) ||
+        !FreeLibrary(net) || !FreeLibrary(crypto))
+        return 25;
     void *peer = LoadLibraryW(L"PeEr.DLL");
     if (!peer || peer != GetModuleHandleW(L"peer.dll") || LoadLibraryW(L"other.dll"))
         return 20;
