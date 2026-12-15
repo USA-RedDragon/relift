@@ -31,6 +31,15 @@ device's dispatch limits and map all guest pointers before calling. This
 adapter expects one extras list (pointer tag 1, size tag 2, terminator),
 not five separate lists. `rl_cu_pack` also works without a Vulkan device.
 
+`rl_cu_guest_call` maps the 64-bit guest's module, function, launch and view
+arguments. Pass the current frame's checked mapper and provide the three
+resource callbacks. The launch callback must validate command-buffer tokens,
+pack or record synchronously, and never retain mapped pointers. Resolve view
+and sampler tokens against live resources; the view callback returns a nonzero
+handle fitting the requested width. Guest mapping errors, failed void calls
+and unknown imports fail the bridge; Vulkan errors are returned in the guest
+result word. No custom allocators or chained structures are supported.
+
 Run `sh runtime/gpuapi/cuda/tests/check.sh "$PWD/out"` for the CPU checks.
 `sh runtime/gpuapi/cuda/tests/build-gpu.sh "$PWD/out"` builds the AMD-only
 Vulkan test `out/gpu` from an owned GLSL input. This tests the calling

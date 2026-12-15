@@ -26,6 +26,18 @@ VkResult rl_cu_function_create(rl_cu_registry *reg, const VkCuFunctionCreateInfo
 VkResult rl_cu_function_destroy(rl_cu_registry *reg, VkCuFunctionNVX function);
 const rl_cu_kernel *rl_cu_lookup(const rl_cu_registry *reg, VkCuFunctionNVX function);
 
+/* 64-bit guest ABI. map must reject holes, overflow and writes to read-only bytes. */
+typedef struct {
+    rl_cu_registry *registry;
+    void *user;
+    void *(*map)(void *, uint64_t, size_t, int);
+    uint64_t device;
+    uint64_t (*view)(void *, const VkImageViewHandleInfoNVX *);
+    VkResult (*address)(void *, VkImageView, VkImageViewAddressPropertiesNVX *);
+    int (*launch)(void *, uint64_t, const rl_cu_kernel *, const VkCuLaunchInfoNVX *);
+} rl_cu_guest;
+int rl_cu_guest_call(rl_cu_guest *guest, const char *name, const uint64_t *args, uint64_t *result);
+
 enum { RL_CU_PARAMS = 0x160 };
 const rl_cu_module *rl_cu_load(const rl_cu_module *modules, size_t count, const void *data, size_t size);
 const rl_cu_kernel *rl_cu_find(const rl_cu_module *module, const char *name);
