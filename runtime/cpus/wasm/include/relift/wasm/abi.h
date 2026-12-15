@@ -118,12 +118,20 @@ static inline double rl_wasm_d(uint64_t b) { double d; memcpy(&d, &b, 8); return
 static inline uint32_t rl_wasm_fb(float f) { uint32_t b; memcpy(&b, &f, 4); return b; }
 static inline uint64_t rl_wasm_db(double d) { uint64_t b; memcpy(&b, &d, 8); return b; }
 
+/**
+ * @brief A float result as wasm gives it: a NaN with its quiet bit set. The
+ * host's operations already quiet a NaN, but the C compiler folds x - 0.0,
+ * x * 1.0 and the like to x, which would pass a signaling NaN through.
+ */
+static inline uint32_t rl_wasm_fq(float f) { return rl_wasm_fb(f) | (f != f ? UINT32_C(0x00400000) : 0); }
+static inline uint64_t rl_wasm_dq(double d) { return rl_wasm_db(d) | (d != d ? UINT64_C(0x0008000000000000) : 0); }
+
 /** @brief Wasm min and max: a NaN operand gives a NaN (an arithmetic one), and -0 is below +0. */
 static inline uint32_t rl_wasm_f32_min(uint32_t a, uint32_t b)
 {
     float x = rl_wasm_f(a), y = rl_wasm_f(b);
     if (x != x || y != y)
-        return rl_wasm_fb(x + y);
+        return rl_wasm_fq(x + y);
     if (x == y)
         return a | b;
     return x < y ? a : b;
@@ -132,7 +140,7 @@ static inline uint32_t rl_wasm_f32_max(uint32_t a, uint32_t b)
 {
     float x = rl_wasm_f(a), y = rl_wasm_f(b);
     if (x != x || y != y)
-        return rl_wasm_fb(x + y);
+        return rl_wasm_fq(x + y);
     if (x == y)
         return a & b;
     return x > y ? a : b;
@@ -141,7 +149,7 @@ static inline uint64_t rl_wasm_f64_min(uint64_t a, uint64_t b)
 {
     double x = rl_wasm_d(a), y = rl_wasm_d(b);
     if (x != x || y != y)
-        return rl_wasm_db(x + y);
+        return rl_wasm_dq(x + y);
     if (x == y)
         return a | b;
     return x < y ? a : b;
@@ -150,16 +158,16 @@ static inline uint64_t rl_wasm_f64_max(uint64_t a, uint64_t b)
 {
     double x = rl_wasm_d(a), y = rl_wasm_d(b);
     if (x != x || y != y)
-        return rl_wasm_db(x + y);
+        return rl_wasm_dq(x + y);
     if (x == y)
         return a & b;
     return x > y ? a : b;
 }
 
 #define RL_WASM_F32_BIN(name, op)                                                                                      \
-    static inline uint32_t rl_wasm_f32_##name(uint32_t a, uint32_t b) { return rl_wasm_fb(rl_wasm_f(a) op rl_wasm_f(b)); }
+    static inline uint32_t rl_wasm_f32_##name(uint32_t a, uint32_t b) { return rl_wasm_fq(rl_wasm_f(a) op rl_wasm_f(b)); }
 #define RL_WASM_F64_BIN(name, op)                                                                                      \
-    static inline uint64_t rl_wasm_f64_##name(uint64_t a, uint64_t b) { return rl_wasm_db(rl_wasm_d(a) op rl_wasm_d(b)); }
+    static inline uint64_t rl_wasm_f64_##name(uint64_t a, uint64_t b) { return rl_wasm_dq(rl_wasm_d(a) op rl_wasm_d(b)); }
 RL_WASM_F32_BIN(add, +)
 RL_WASM_F32_BIN(sub, -)
 RL_WASM_F32_BIN(mul, *)
@@ -186,16 +194,16 @@ RL_WASM_F64_CMP(gt, >)
 RL_WASM_F64_CMP(le, <=)
 RL_WASM_F64_CMP(ge, >=)
 
-static inline uint32_t rl_wasm_f32_sqrt(uint32_t a) { return rl_wasm_fb(sqrtf(rl_wasm_f(a))); }
-static inline uint64_t rl_wasm_f64_sqrt(uint64_t a) { return rl_wasm_db(sqrt(rl_wasm_d(a))); }
-static inline uint32_t rl_wasm_f32_ceil(uint32_t a) { return rl_wasm_fb(ceilf(rl_wasm_f(a))); }
-static inline uint64_t rl_wasm_f64_ceil(uint64_t a) { return rl_wasm_db(ceil(rl_wasm_d(a))); }
-static inline uint32_t rl_wasm_f32_floor(uint32_t a) { return rl_wasm_fb(floorf(rl_wasm_f(a))); }
-static inline uint64_t rl_wasm_f64_floor(uint64_t a) { return rl_wasm_db(floor(rl_wasm_d(a))); }
-static inline uint32_t rl_wasm_f32_trunc(uint32_t a) { return rl_wasm_fb(truncf(rl_wasm_f(a))); }
-static inline uint64_t rl_wasm_f64_trunc(uint64_t a) { return rl_wasm_db(trunc(rl_wasm_d(a))); }
-static inline uint32_t rl_wasm_f32_nearest(uint32_t a) { return rl_wasm_fb(rintf(rl_wasm_f(a))); }
-static inline uint64_t rl_wasm_f64_nearest(uint64_t a) { return rl_wasm_db(rint(rl_wasm_d(a))); }
+static inline uint32_t rl_wasm_f32_sqrt(uint32_t a) { return rl_wasm_fq(sqrtf(rl_wasm_f(a))); }
+static inline uint64_t rl_wasm_f64_sqrt(uint64_t a) { return rl_wasm_dq(sqrt(rl_wasm_d(a))); }
+static inline uint32_t rl_wasm_f32_ceil(uint32_t a) { return rl_wasm_fq(ceilf(rl_wasm_f(a))); }
+static inline uint64_t rl_wasm_f64_ceil(uint64_t a) { return rl_wasm_dq(ceil(rl_wasm_d(a))); }
+static inline uint32_t rl_wasm_f32_floor(uint32_t a) { return rl_wasm_fq(floorf(rl_wasm_f(a))); }
+static inline uint64_t rl_wasm_f64_floor(uint64_t a) { return rl_wasm_dq(floor(rl_wasm_d(a))); }
+static inline uint32_t rl_wasm_f32_trunc(uint32_t a) { return rl_wasm_fq(truncf(rl_wasm_f(a))); }
+static inline uint64_t rl_wasm_f64_trunc(uint64_t a) { return rl_wasm_dq(trunc(rl_wasm_d(a))); }
+static inline uint32_t rl_wasm_f32_nearest(uint32_t a) { return rl_wasm_fq(rintf(rl_wasm_f(a))); }
+static inline uint64_t rl_wasm_f64_nearest(uint64_t a) { return rl_wasm_dq(rint(rl_wasm_d(a))); }
 
 /** @brief Saturating float to integer, NaN to 0 (the IR's ToSInt/ToUInt toward zero). */
 #define RL_WASM_SAT(name, ft, conv, it, st, lo, hi)                                                                    \
@@ -228,7 +236,7 @@ static inline uint64_t rl_wasm_s32_f64(uint32_t a) { return rl_wasm_db((double)(
 static inline uint64_t rl_wasm_u32_f64(uint32_t a) { return rl_wasm_db((double)a); }
 static inline uint64_t rl_wasm_s64_f64(uint64_t a) { return rl_wasm_db((double)(int64_t)a); }
 static inline uint64_t rl_wasm_u64_f64(uint64_t a) { return rl_wasm_db((double)a); }
-static inline uint64_t rl_wasm_promote(uint32_t a) { return rl_wasm_db((double)rl_wasm_f(a)); }
-static inline uint32_t rl_wasm_demote(uint64_t a) { return rl_wasm_fb((float)rl_wasm_d(a)); }
+static inline uint64_t rl_wasm_promote(uint32_t a) { return rl_wasm_dq((double)rl_wasm_f(a)); }
+static inline uint32_t rl_wasm_demote(uint64_t a) { return rl_wasm_fq((float)rl_wasm_d(a)); }
 
 #endif
