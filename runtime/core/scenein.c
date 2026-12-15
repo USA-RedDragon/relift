@@ -181,6 +181,11 @@ static void first_use(rl_scenein *s, uint64_t cmd, rlvk_handle image)
     rl_ffx_clear(&s->vk, cmd, image, 0.0f, 0.0f);
 }
 
+/** @brief Camera motion passes recorded by every rl_scenein (rl_motion_passes). */
+static uint32_t g_passes;
+
+uint32_t rl_motion_passes(void) { return __atomic_load_n(&g_passes, __ATOMIC_RELAXED); }
+
 static bool convert(rl_scenein *s, uint64_t cmd, rlvk_handle src, rlvk_handle dst, rl_upscale_rect rect, uint32_t transfer);
 
 bool rl_scenein_before(rl_scenein *s, uint64_t cmd, const rl_upscale_inputs *in, rl_upscale_inputs *stage, bool expand)
@@ -246,6 +251,7 @@ bool rl_scenein_before(rl_scenein *s, uint64_t cmd, const rl_upscale_inputs *in,
         s->vk.vkCmdBindDescriptorSets(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, s->motion_pipe.layout, 0, 1, &set, 0,
                                       NULL);
         s->vk.vkCmdDispatch(cmd, (rw + 7) / 8, (rh + 7) / 8, 1);
+        __atomic_add_fetch(&g_passes, 1, __ATOMIC_RELAXED);
         rl_ffx_barrier(&s->vk, cmd, cs, rw_access, cs, rw_access);
         if (g_hook)
             g_hook(g_hook_user, cmd, (uint64_t)s->motion.image, (uint64_t)s->motion.view, rw, rh, in);

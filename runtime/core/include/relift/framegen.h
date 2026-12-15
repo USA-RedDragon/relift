@@ -30,6 +30,18 @@ RL_RUNTIME_API bool rl_fg_wanted(void);
 RL_RUNTIME_API bool rl_fg_capture_camera(const rl_post_device *d, uint64_t cmd, const rl_upscale_inputs *in,
                                          bool tentative);
 
+/**
+ * @brief Records the camera motion field of in (as rl_fg_capture_camera takes it) into cmd and gives in with that
+ * field as its motion in *staged, for every consumer of the frame: frame generation (rl_fg_capture) and a scene
+ * upscaler (sceneup.h), which then make no field of their own. True when the field was recorded; only while
+ * rl_motion_wanted.
+ */
+RL_RUNTIME_API bool rl_motion_camera(const rl_post_device *d, uint64_t cmd, const rl_upscale_inputs *in,
+                                     rl_upscale_inputs *staged);
+
+/** @brief Camera motion passes recorded so far (rl_motion_camera), for logs and tests. */
+RL_RUNTIME_API uint32_t rl_motion_passes(void);
+
 /** @brief Snapshot a scene before a late UI draw. The source is in GENERAL layout; the token is valid until the next capture. */
 RL_RUNTIME_API uint64_t rl_fg_scene_capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_image *image,
                                             rl_upscale_rect rect);

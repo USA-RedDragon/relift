@@ -12,6 +12,7 @@
 #include "scenein.h"
 
 #include <relift/frame.h>
+#include <relift/sceneup.h>
 #include <relift/settings.h>
 
 #include <math.h>
@@ -710,10 +711,9 @@ void rl_fg_capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_input
     capture(d, cmd, in, false);
 }
 
-bool rl_fg_capture_camera(const rl_post_device *d, uint64_t cmd, const rl_upscale_inputs *in, bool tentative)
+bool rl_motion_camera(const rl_post_device *d, uint64_t cmd, const rl_upscale_inputs *in, rl_upscale_inputs *staged)
 {
-    if (!d || !cmd || !in || !in->depth.handle || !in->camera_motion ||
-        rl_setting_enum("video.frame_generation") == RL_FG_OFF)
+    if (!d || !cmd || !in || !staged || !in->depth.handle || !in->camera_motion || !rl_motion_wanted())
         return false;
     pthread_mutex_lock(&g_mu);
     bool ok = start(d);
@@ -726,8 +726,15 @@ bool rl_fg_capture_camera(const rl_post_device *d, uint64_t cmd, const rl_upscal
         sc = G.scene[i];
     }
     pthread_mutex_unlock(&g_mu);
+    if (!sc || !rl_scenein_before(sc, cmd, in, staged, false) || !staged->motion.handle)
+        return false;
+    return true;
+}
+
+bool rl_fg_capture_camera(const rl_post_device *d, uint64_t cmd, const rl_upscale_inputs *in, bool tentative)
+{
     rl_upscale_inputs staged;
-    if (!sc || !rl_scenein_before(sc, cmd, in, &staged, false) || !staged.motion.handle)
+    if (!rl_fg_wanted() || !rl_motion_camera(d, cmd, in, &staged))
         return false;
     uint64_t before = rl_fg_latest();
     capture(d, cmd, &staged, tentative);
