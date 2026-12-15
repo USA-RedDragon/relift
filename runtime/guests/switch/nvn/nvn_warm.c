@@ -520,7 +520,7 @@ nvn_module *nvn_warm_module_get(const char *key, int stage, char *why, size_t wh
  * before nvn_program_stage recorded task and mesh programs as vertex
  * programs, whose pre-raster libraries the driver refused (VkResult -13).
  */
-static bool warm_program_inner(const char *key, int stage, const uint32_t wg[3])
+static bool warm_program_inner(const char *key, int stage, const uint32_t wg[3], bool registered)
 {
     static _Atomic bool ready;
     if (!ready) {
@@ -565,17 +565,18 @@ static bool warm_program_inner(const char *key, int stage, const uint32_t wg[3])
     if (!nvn_pipe_uses_libraries() || (stage != 0 && stage != 1))
         return true;
     nvn_warm_key(&k, m, stage);
-    if (stage == 0 ? nvn_pipe_warm_vertex(&k) : nvn_pipe_cache_fragment(&k))
+    if (registered ? nvn_pipe_warm_registered(&k, (uint32_t)stage)
+                   : (stage == 0 ? nvn_pipe_warm_vertex(&k) : nvn_pipe_cache_fragment(&k)))
         return true;
     fail_why(nvn_pipe_why());
     return false;
 }
 
 /** @brief [`warm_program_inner`] under the compile gate, so the compiles in flight never outgrow the memory. */
-static bool warm_program(const char *key, int stage, const uint32_t wg[3])
+static bool warm_program(const char *key, int stage, const uint32_t wg[3], bool registered)
 {
     nvn_gate_enter();
-    bool ok = warm_program_inner(key, stage, wg);
+    bool ok = warm_program_inner(key, stage, wg, registered);
     nvn_gate_leave();
     return ok;
 }
@@ -594,7 +595,7 @@ bool nvn_warm_check(const char *key, char *why, size_t why_n)
         return false;
     }
     uint32_t wg[3] = { 0, 0, 0 };
-    if (warm_program(key, -1, wg))
+    if (warm_program(key, -1, wg, false))
         return true;
     snprintf(why, why_n, "the driver refused the pipeline: VkResult %d", nvn_pipe_last_result());
     return false;
@@ -653,7 +654,7 @@ static bool make_recorded(const nvn_pipe_rec *rec)
 {
     char why[200];
     if (rec->kind == NVN_REC_PROGRAM)
-        return warm_program(rec->keys[5], (int)rec->k.topology, rec->k.spec[0]);
+        return warm_program(rec->keys[5], (int)rec->k.topology, rec->k.spec[0], false);
     if (rec->kind == NVN_REC_COMPUTE) {
         nvn_module *m = nvn_warm_module_get(rec->keys[5], (int)NVN_STAGE_COMPUTE, why, sizeof why);
         if (!m) {
@@ -743,7 +744,7 @@ static void counted_finished(void);
 /** @brief Makes a program take_set gave and accounts for it. */
 static void make_set(const job *j)
 {
-    bool ok = warm_program(j->key, (int)j->stage, j->wg);
+    bool ok = warm_program(j->key, (int)j->stage, j->wg, true);
     pthread_mutex_lock(&W.lock);
     W.active--;
     if (!ok)
@@ -845,7 +846,7 @@ static void *launch_worker(void *arg)
             char key[65];
             uint32_t wg[3] = { 0, 0, 0 };
             if (nvn_shader_key_at(i - W.nrecorded, key))
-                (void)warm_program(key, -1, wg);
+                (void)warm_program(key, -1, wg, false);
             continue;
         }
         bool ok = true;
@@ -856,7 +857,7 @@ static void *launch_worker(void *arg)
             char key[65];
             uint32_t wg[3] = { 0, 0, 0 };
             if (nvn_shader_key_at(i - W.nrecorded, key))
-                ok = warm_program(key, -1, wg);
+                ok = warm_program(key, -1, wg, false);
         }
         pthread_mutex_lock(&W.lock);
         W.done++;

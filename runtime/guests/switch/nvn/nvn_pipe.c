@@ -81,6 +81,8 @@ static struct {
     uint32_t nold, nfresh, capfresh;
     /** @brief Reservations for extra runtime-kind fragment handles from recorded draws. */
     uint32_t fallbacks;
+    /** @brief Additional live handles reserved by new guest registrations, never the full table walk. */
+    uint32_t registered;
     table seen;
     uint8_t identity[CACHE_IDENTITY];
 } P = { .lock = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER, .save_lock = PTHREAD_MUTEX_INITIALIZER };
@@ -1212,6 +1214,29 @@ static VkPipeline fragment_library(const nvn_pipe_key *k)
     stage_key sk;
     stage_of(&f, 1, &sk);
     return library(&P.fs, &sk, sizeof sk, VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT, &f, "fragment library");
+}
+
+bool nvn_pipe_warm_registered(const nvn_pipe_key *k, uint32_t stage)
+{
+    if (!P.gpl)
+        return false;
+    stage_key sk;
+    stage_of(k, stage, &sk);
+    uint32_t hash = hash_bytes(&sk, sizeof sk);
+    pthread_mutex_lock(&P.lock);
+    entry *e = find_locked(stage ? &P.fs : &P.pr, &sk, sizeof sk, hash);
+    bool ready = e && e->state == 1;
+    /* One reservation per new registration. A duplicate racing a make may
+     * cost a slot but cannot exceed the bound or evict an in-use handle. */
+    bool keep = !ready && P.registered < 128;
+    if (keep)
+        P.registered++;
+    pthread_mutex_unlock(&P.lock);
+    if (ready)
+        return true;
+    if (keep)
+        return (stage ? fragment_library(k) : vertex_library(k)) != NULL;
+    return stage ? nvn_pipe_cache_fragment(k) : nvn_pipe_warm_vertex(k);
 }
 
 bool nvn_pipe_warm_vertex(const nvn_pipe_key *k)
