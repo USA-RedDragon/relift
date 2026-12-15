@@ -422,12 +422,18 @@ fn builder_steps_and_confirmation() {
         w.advance("Continue");
         w.advance("Continue");
         w.advance("Continue");
+        w.check("review-missing-tool", "Edit");
+        w.advance("Continue");
         w.check("download", "Open download page");
         crate::fixture_file(&manifest, saved).unwrap();
         w.advance("Check again");
         w.press(East);
         w.press(East);
+        assert!(w.shown("Load order"));
+        w.press(East);
         w.check("settings-return", "Choose folder");
+        w.advance("Continue");
+        assert!(w.shown("Load order"));
         w.advance("Continue");
         assert_eq!(
             crate::ui::navigation::focused_role(&w.ctx),
