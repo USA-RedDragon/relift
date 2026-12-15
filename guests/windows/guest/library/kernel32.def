@@ -8,6 +8,16 @@ EXPORTS
     TlsFree
     TlsGetValue
     TlsSetValue
+    GetCommandLineA
+    GetCommandLineW
+    GetStartupInfoW
+    GetStdHandle
+    GetCPInfo
+    IsValidCodePage
+    GetEnvironmentStringsW
+    FreeEnvironmentStringsW
+    GetACP
+    GetOEMCP
     GetProcessHeap
     HeapAlloc
     HeapFree

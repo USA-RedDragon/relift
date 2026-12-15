@@ -43,6 +43,7 @@ typedef struct {
     uint64_t heap_lo, heap_top, heap_hi, bins[32];
     struct embed_vk *vk;
 #ifdef EMBED_WIN64
+    uint64_t command_line[2];
     uint64_t tls_used, tls_values[MAX_THREADS][64];
     uint64_t fls_callbacks[128], fls_values[MAX_THREADS][128];
     unsigned char fls_used[128];
