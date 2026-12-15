@@ -1103,7 +1103,7 @@ fn run_feedback(
         .flat_map(|v| v.to_le_bytes())
         .collect();
     io.insert(io_key(1, 15, true), place(fc, &mut regions));
-    let (w, h) = (640u32, 528u32);
+    let (w, h) = (640u32, 528u32.max(y as u32 + 1));
     let mut images = std::collections::HashMap::new();
     if c.stages.iter().any(|s| s.texmap == Some(0)) {
         let mut tile = [0; 64];
@@ -1682,6 +1682,59 @@ fn pe_pixel(
     let mut regs = st.regs_words();
     regs.extend_from_slice(&set.records);
     run_pe(&c, &regs, 0, x, y, efb)
+}
+
+#[test]
+fn aa_sample_planes_use_their_own_pattern_and_reject_other_parities() {
+    let (mut st, c) = screen(false);
+    st.bp[0] |= 1 << 9;
+    st.bp[1] = 0x99_66_22;
+    st.bp[0x40] = 31;
+    st.bp[0x43] = 2 | 1 << 6;
+    let raw: Vec<_> = [[0., 0., -0.5], [0.5, 0., -0.5], [0., -0.5, -0.5]]
+        .into_iter()
+        .flat_map(|p| raw_vertex(p, [255; 4]))
+        .collect();
+    let mut records = setup::setup(&st, &c, Primitive::Triangles, &raw)
+        .unwrap()
+        .records;
+    let z = 4 + 3 * setup::z_plane(&c);
+    records[z..z + 3].copy_from_slice(&[64f32, 3072., 0.].map(f32::to_bits));
+    let mut regs = st.regs_words();
+    regs.extend(records);
+    for (sample, depth) in [(0, 2), (1, 6), (2, 9)] {
+        let pass = (1 + sample * 4) << 24;
+        let y = 240 + 528 * sample as i32;
+        assert_eq!(run_pe(&c, &regs, pass, 320, y, [0, 0]), (0xffff, depth));
+        assert_eq!(run_pe(&c, &regs, pass, 321, y, [1, 2]), (1, 2));
+    }
+}
+
+#[test]
+fn rgb565_stores_packed_color_and_compares_compressed_depth() {
+    let col = [200, 101, 53, 77];
+    for (y, expected) in [(0, 0), (1, 0x821)] {
+        assert_eq!(
+            pe_pixel([0, 12, 0, 2], [7, 3, 7, 0], [0, 0], (0, y)).0,
+            expected
+        );
+    }
+    for (mode, z) in [(0, 0x7fff), (1, 0x3fff), (2, 0x1fff), (3, 0xfff)] {
+        let pc = 2 | mode << 3;
+        let dst = [0x12_3456, 0xab_0000 | z];
+        let at = (7, 9);
+        assert_eq!(
+            pe_pixel([31, 24, 0, pc], col, [dst[0], 0xab_0000], at),
+            (0x12_cb26, dst[1])
+        );
+        assert_eq!(pe_pixel([3, 8, 0, pc], col, dst, at), (dst[0], dst[1]));
+        assert_eq!(pe_pixel([5, 8, 0, pc], col, dst, at), (0x12_cb26, dst[1]));
+        assert_eq!(pe_pixel([0, 16, 0x1ff, pc], col, dst, at), (dst[0], dst[1]));
+        assert_eq!(
+            pe_pixel([0, 9 | 1 << 5, 0, pc], col, dst, at),
+            (dst[0], dst[1])
+        );
+    }
 }
 
 #[test]

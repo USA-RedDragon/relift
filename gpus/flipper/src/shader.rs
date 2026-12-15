@@ -279,6 +279,11 @@ pub fn vertex(_c: &Config) -> Result<Vec<u32>, Unsupported> {
     g.m.emit_void(op::STORE, &[pos_out, clip]);
     let t = g.input(f, LOC_TRIANGLE);
     let t = g.e(op::CONVERT_F_TO_U, u, &[t]);
+    // InstanceIndex is zero for a normal draw; the AA passes use 1..12.
+    let instance = g.builtin_input(u, 43);
+    let shift = g.cu(24);
+    let tag = g.e(op::SHIFT_LEFT_LOGICAL, u, &[instance, shift]);
+    let t = g.e(op::BITWISE_OR, u, &[tag, t]);
     let out = g.var(OUTPUT, u);
     g.m.deco(out, DECO_LOCATION, &[0]);
     g.m.deco(out, DECO_FLAT, &[]);
@@ -451,6 +456,10 @@ pub fn fragment(c: &Config, pe: Pe) -> Result<Vec<u32>, Unsupported> {
         g.m.deco(v, DECO_FLAT, &[]);
         g.e(op::LOAD, u, &[v])
     };
+    let shift = g.cu(24);
+    let pass = g.e(op::SHIFT_RIGHT_LOGICAL, u, &[tri, shift]);
+    let mask = g.cu(0xff_ffff);
+    let tri = g.e(op::BITWISE_AND, u, &[tri, mask]);
     let words = g.cu(setup::record_words(c) as u32);
     let rec = g.e(op::I_MUL, u, &[tri, words]);
     let rec = g.uadd(rec, REGS_WORDS as u32);
@@ -464,7 +473,9 @@ pub fn fragment(c: &Config, pe: Pe) -> Result<Vec<u32>, Unsupported> {
         let y = g.extract(f, fc, 1);
         g.e(op::CONVERT_F_TO_S, i, &[y])
     };
-    let r = Record::read(&mut g, rec);
+    let physical_y = py;
+    let mut r = Record::read(&mut g, rec);
+    let (py, covered) = sample_position(&mut g, pass, px, physical_y, &mut r);
     // The depth: the plane clamped to 0..2^24-1 and truncated
     // (Rasterizer.cpp:153), read by fog and the z test.
     let z24i = {
@@ -725,7 +736,14 @@ pub fn fragment(c: &Config, pe: Pe) -> Result<Vec<u32>, Unsupported> {
             &mut px,
         );
     }
-    pixel_engine(&mut g, &efb, px, [z24i, late], alpha_ok, px_x, py);
+    pixel_engine(
+        &mut g,
+        &efb,
+        px,
+        [z24i, late],
+        alpha_ok,
+        [px_x, physical_y, covered],
+    );
     Ok(g.finish(main, 4))
 }
 
@@ -751,6 +769,52 @@ fn z_texture(g: &mut G, tex: Lanes, fmt: u8, add: bool, plane: u32) -> u32 {
     }
     let mask = g.ci(0xFF_FFFF);
     g.ibin(op::BITWISE_AND, z, mask)
+}
+
+/// AA uses three vertically stacked sample planes. Each viewport is shifted
+/// for one of the four pixels in the 2x2 pattern. Convert its physical row to
+/// an EFB row and evaluate the planes at the selected twelfths, not at centre.
+fn sample_position(g: &mut G, pass: u32, x: u32, y: u32, r: &mut Record) -> (u32, u32) {
+    let (u, i, f, b) = (g.u, g.i, g.f, g.b);
+    let (zero, one, two, three) = (g.cu(0), g.cu(1), g.cu(2), g.cu(3));
+    let single = g.e(op::I_EQUAL, b, &[pass, zero]);
+    let index = g.e(op::I_SUB, u, &[pass, one]);
+    let index = g.e(op::SELECT, u, &[single, zero, index]);
+    let parity = g.e(op::BITWISE_AND, u, &[index, three]);
+    let sample = g.e(op::SHIFT_RIGHT_LOGICAL, u, &[index, two]);
+    let height = g.cu(528);
+    let offset = g.e(op::I_MUL, u, &[sample, height]);
+    let offset = g.e(op::BITCAST, i, &[offset]);
+    let row = g.ibin(op::I_SUB, y, offset);
+    let bit = |g: &mut G, v| {
+        let v = g.e(op::BITCAST, u, &[v]);
+        g.e(op::BITWISE_AND, u, &[v, one])
+    };
+    let (xb, yb) = (bit(g, x), bit(g, row));
+    let yb = g.e(op::SHIFT_LEFT_LOGICAL, u, &[yb, one]);
+    let xy = g.e(op::BITWISE_OR, u, &[xb, yb]);
+    let matches = g.e(op::I_EQUAL, b, &[xy, parity]);
+    let covered = g.e(op::LOGICAL_OR, b, &[single, matches]);
+    let addr = g.uadd(parity, REGS_BP + 1);
+    let pattern = g.reg(addr);
+    let shift = g.e(op::SHIFT_LEFT_LOGICAL, u, &[sample, three]);
+    let pos = g.e(op::SHIFT_RIGHT_LOGICAL, u, &[pattern, shift]);
+    let adjust = |g: &mut G, base, pos| {
+        let mask = g.cu(15);
+        let value = g.e(op::BITWISE_AND, u, &[pos, mask]);
+        let value = g.e(op::CONVERT_U_TO_F, f, &[value]);
+        let unit = g.cf(1.0 / 12.0);
+        let value = g.fbin(op::F_MUL, value, unit);
+        let center = g.cf(0.495);
+        let delta = g.fbin(op::F_SUB, value, center);
+        let shifted = g.fbin(op::F_ADD, base, delta);
+        g.e(op::SELECT, f, &[single, base, shifted])
+    };
+    r.x_off = adjust(g, r.x_off, pos);
+    let four = g.cu(4);
+    let pos = g.e(op::SHIFT_RIGHT_LOGICAL, u, &[pos, four]);
+    r.y_off = adjust(g, r.y_off, pos);
+    (row, covered)
 }
 
 /// The EFB's two images as the fragment program reaches them ([`Pe`]).
@@ -955,8 +1019,7 @@ fn pixel_engine(
     src: Lanes,
     [plane, late]: [u32; 2],
     alpha_ok: u32,
-    x: u32,
-    y: u32,
+    [x, y, covered]: [u32; 3],
 ) {
     let (i, b) = (g.i, g.b);
     let c = |g: &mut G, v: i32| g.ci(v);
@@ -1005,11 +1068,47 @@ fn pixel_engine(
     let z = sel(g, early, plane, late);
     let fmt = and(g, pc, 7);
     let rgba6 = eqk(g, fmt, 1);
+    let rgb565 = eqk(g, fmt, 2);
     if efb.pe == Pe::Interlock {
         g.m.emit_void(OP_BEGIN_INTERLOCK, &[]);
     }
     let cold = efb.read(g, 0, x, y);
     let zold = efb.read(g, 1, x, y);
+    // Compare the codes, not expanded depths: different Z24 values in
+    // the same bin must pass EQUAL. The saturated exponent includes the
+    // otherwise implicit zero bit in the mantissa (VideoCommon.h).
+    let zraw = zold;
+    let zold16 = and(g, zold, 65535);
+    let zold = sel(g, rgb565, zold16, zold);
+    let z16 = {
+        let mode = shr(g, pc, 3);
+        let mode = and(g, mode, 7);
+        let mut ones = g.ci(0);
+        for n in 1..=12 {
+            let prefix = shr(g, z, 24 - n);
+            let full = eqk(g, prefix, (1 << n) - 1);
+            let count = g.ci(n);
+            ones = sel(g, full, count, ones);
+        }
+        let mut code = shr(g, z, 8);
+        for (kind, limit, bits) in [(1, 3, 14), (2, 7, 13), (3, 12, 12)] {
+            let cap = g.ci(limit);
+            let exp = g.ext(i, glsl::S_MIN, &[ones, cap]);
+            let maxed = eqk(g, exp, limit);
+            let hi = g.ci(24 - bits);
+            let lo = g.ci(23 - bits);
+            let top = sel(g, maxed, hi, lo);
+            let shift = g.ibin(op::I_SUB, top, exp);
+            let value = g.ibin(op::SHIFT_RIGHT_ARITHMETIC, z, shift);
+            let mantissa = and(g, value, (1 << bits) - 1);
+            let prefix = shl(g, exp, bits);
+            let packed = or(g, prefix, mantissa);
+            let active = eqk(g, mode, kind);
+            code = sel(g, active, packed, code);
+        }
+        code
+    };
+    let z = sel(g, rgb565, z16, z);
     // The z test: z (new) against the stored depth.
     let zpass = {
         let mut r = g.m.c_bool(false);
@@ -1029,6 +1128,7 @@ fn pixel_engine(
         let t = g.m.c_bool(true);
         selb(g, is7, t, r)
     };
+    let zpass = land(g, zpass, covered);
     let fails = {
         let nz = lnot(g, zpass);
         land(g, test, nz)
@@ -1042,6 +1142,7 @@ fn pixel_engine(
         let ef = lnot(g, early_fail);
         let lf = lnot(g, late_fail);
         let a = land(g, ef, alpha_ok);
+        let a = land(g, a, covered);
         land(g, a, lf)
     };
     // The depth written: a passing enabled test with update, reached (the
@@ -1052,7 +1153,10 @@ fn pixel_engine(
         let t = land(g, t, zpass);
         land(g, t, reached)
     };
-    let znew = sel(g, zwrite, z, zold);
+    let spare = and(g, zraw, 0xff_0000);
+    let packed = or(g, spare, z16);
+    let zw = sel(g, rgb565, packed, z);
+    let znew = sel(g, zwrite, zw, zraw);
     // The destination as 8 bits a channel, R, G, B, A.
     let six = |g: &mut G, at: i32| {
         let v = shr(g, cold, at);
@@ -1071,9 +1175,18 @@ fn pixel_engine(
         let g6 = six(g, 12);
         let b6 = six(g, 6);
         let a6 = six(g, 0);
-        let r8 = eight(g, 16);
-        let g8 = eight(g, 8);
-        let b8 = eight(g, 0);
+        let five = |g: &mut G, at: i32| {
+            let v = shr(g, cold, at);
+            let v = and(g, v, 31);
+            let hi = shl(g, v, 3);
+            let lo = shr(g, v, 2);
+            or(g, hi, lo)
+        };
+        let (r5, green, b5) = (five(g, 11), six(g, 5), five(g, 0));
+        let (r8, g8, b8) = (eight(g, 16), eight(g, 8), eight(g, 0));
+        let r8 = sel(g, rgb565, r5, r8);
+        let g8 = sel(g, rgb565, green, g8);
+        let b8 = sel(g, rgb565, b5, b8);
         [
             sel(g, rgba6, r6, r8),
             sel(g, rgba6, g6, g8),
@@ -1170,7 +1283,7 @@ fn pixel_engine(
     let dsta_on = bit(g, dsta, 8);
     let dsta_v = and(g, dsta, 255);
     out[3] = sel(g, dsta_on, dsta_v, out[3]);
-    // The dither (RGBA6 only), on R, G and B.
+    // RGB565 doubles the Bayer increment on its two five-bit channels.
     let dith = {
         let xb = and(g, x, 1);
         let yb = and(g, y, 1);
@@ -1181,15 +1294,19 @@ fn pixel_engine(
         let row0 = sel(g, x1, k2, k0);
         sel(g, y1, row1, row0)
     };
-    let do_dither = {
-        let t = land(g, dither, rgba6);
-        land(g, t, cupd)
-    };
-    for v in out.iter_mut().take(3) {
+    let reduced = g.e(op::LOGICAL_OR, b, &[rgba6, rgb565]);
+    let do_dither = land(g, dither, reduced);
+    for (channel, v) in out.iter_mut().take(3).enumerate() {
         let h = shr(g, *v, 6);
         let t = g.ibin(op::I_SUB, *v, h);
-        let t = g.ibin(op::I_ADD, t, dith);
-        let t = and(g, t, 0xfc);
+        let mut t = g.ibin(op::I_ADD, t, dith);
+        if channel != 1 {
+            let high = shr(g, *v, 5);
+            let v5 = g.ibin(op::I_SUB, *v, high);
+            let bias = shl(g, dith, 1);
+            let v5 = g.ibin(op::I_ADD, v5, bias);
+            t = sel(g, rgb565, v5, t);
+        }
         *v = sel(g, do_dither, t, *v);
     }
     // The store.
@@ -1218,7 +1335,18 @@ fn pixel_engine(
     let keep_c = and(g, cold, 0xff_ffc0);
     let a_only6 = or(g, keep_c, a6);
     let with_c6 = sel(g, aupd, full6, col_only6);
-    let with_c = sel(g, rgba6, with_c6, rgb8);
+    let packed565 = {
+        let spare = and(g, cold, 0xff_0000);
+        let red = shr(g, r, 3);
+        let red = shl(g, red, 11);
+        let green = six_of(g, gg, 5);
+        let blue = shr(g, bb, 3);
+        let hi = or(g, spare, red);
+        let lo = or(g, green, blue);
+        or(g, hi, lo)
+    };
+    let opaque = sel(g, rgb565, packed565, rgb8);
+    let with_c = sel(g, rgba6, with_c6, opaque);
     let a_only = sel(g, rgba6, a_only6, cold);
     let stored = sel(g, aupd, a_only, cold);
     let stored = sel(g, cupd, with_c, stored);

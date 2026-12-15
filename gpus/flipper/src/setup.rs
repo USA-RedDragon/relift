@@ -184,8 +184,10 @@ impl Ctx<'_> {
         let lo = |p: [i32; 3]| (p[0].min(p[1]).min(p[2]) + 0xF) >> 4;
         let hi = |p: [i32; 3]| (p[0].max(p[1]).max(p[2]) + 0xF) >> 4;
         let [sx0, sy0, sx1, sy1] = self.scissor;
-        let (minx, maxx) = (lo(xs).max(sx0), hi(xs).min(sx1));
-        let (miny, maxy) = (lo(ys).max(sy0), hi(ys).min(sy1));
+        // A sample near the edge can hit even when the centre misses.
+        let pad = i32::from(self.st.bp[0] & (1 << 9) != 0 && self.st.bp[0x43] & 7 == 2);
+        let (minx, maxx) = ((lo(xs) - pad).max(sx0), (hi(xs) + pad).min(sx1));
+        let (miny, maxy) = ((lo(ys) - pad).max(sy0), (hi(ys) + pad).min(sy1));
         if minx >= maxx || miny >= maxy {
             return;
         }

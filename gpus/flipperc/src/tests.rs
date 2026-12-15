@@ -153,6 +153,8 @@ fn the_abi_hands_lesson8s_frame_to_the_sink() {
             filter: [16, 32, 16],
             clamp: 3,
             y_scale: 256,
+            pe_control: 0,
+            gen_mode: 0x11,
             ..Default::default()
         }
     );
@@ -207,5 +209,7 @@ fn the_structs_have_the_headers_layout() {
     assert_eq!(offset_of!(RlflCopy, frame), 48);
     assert_eq!(offset_of!(RlflCopy, pixel_format), 56);
     assert_eq!(offset_of!(RlflCopy, stride), 60);
-    assert_eq!(size_of::<RlflCopy>(), 112);
+    assert_eq!(offset_of!(RlflCopy, pe_control), 112);
+    assert_eq!(offset_of!(RlflCopy, gen_mode), 116);
+    assert_eq!(size_of::<RlflCopy>(), 120);
 }

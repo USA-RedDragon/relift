@@ -113,6 +113,10 @@ pub struct Copy {
     pub invert: u32,
     /// Frame-to-field selector.
     pub field: u32,
+    /// PE_CONTROL including the depth compression mode.
+    pub pe_control: u32,
+    /// GEN_MODE including multisampling.
+    pub gen_mode: u32,
 }
 
 /// What the stream makes, in stream order.
@@ -214,6 +218,8 @@ pub fn copy(st: &State, v: u32, frame: u64) -> Copy {
         y_scale: bp[0x4e] & 0x1ff,
         invert: v >> 10 & 1,
         field: v >> 12 & 3,
+        pe_control: bp[0x43],
+        gen_mode: bp[0],
     }
 }
 
@@ -626,6 +632,8 @@ mod tests {
                 y_scale: 0,
                 invert: 0,
                 field: 0,
+                pe_control: 0,
+                gen_mode: 0,
             }
         );
         st.bp[0x43] = 1;

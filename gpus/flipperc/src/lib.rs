@@ -102,6 +102,8 @@ pub struct RlflCopy {
     pub y_scale: u32,
     pub invert: u32,
     pub field: u32,
+    pub pe_control: u32,
+    pub gen_mode: u32,
 }
 
 /// `rlfl_sink`.
@@ -252,6 +254,8 @@ fn c_copy(c: &Copy) -> RlflCopy {
         y_scale: c.y_scale,
         invert: c.invert,
         field: c.field,
+        pe_control: c.pe_control,
+        gen_mode: c.gen_mode,
     }
 }
 
