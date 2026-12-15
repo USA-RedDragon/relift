@@ -49,6 +49,23 @@ static int unref_callback(rlw_realm *r, rlw_val fn);
 rlw_val rlw_method(rl_ctx *c, rlw_val self, const char *key, const rlw_val *args, unsigned n)
 {
     rlw_realm *r = ((rlw_bindgen *)c->host)->realm;
+    rlw_bindgen *host = c->host;
+    if (self == host->global && host->loop && n) {
+        if (!strcmp(key, "requestAnimationFrame"))
+            return rlw_number(r, rlw_loop_animation_frame(host->loop, args[0]));
+        if (!strcmp(key, "cancelAnimationFrame")) {
+            rlw_loop_cancel_animation_frame(host->loop, (uint32_t)rlw_num(r, args[0]));
+            return RLW_UNDEFINED;
+        }
+        if (!strcmp(key, "setTimeout")) {
+            double ms = n > 1 ? rlw_num(r, args[1]) : 0;
+            return rlw_number(r, rlw_loop_timeout(host->loop, args[0], ms > 0 && ms <= INT32_MAX ? (uint32_t)ms : 0));
+        }
+        if (!strcmp(key, "clearTimeout")) {
+            rlw_loop_clear_timeout(host->loop, (uint32_t)rlw_num(r, args[0]));
+            return RLW_UNDEFINED;
+        }
+    }
     if (rlw_kind(r, self) == RLW_K_PROMISE && !strcmp(key, "then"))
         return rlw_then(r, self, n ? args[0] : RLW_UNDEFINED, n > 1 ? args[1] : RLW_UNDEFINED);
     if (!strcmp(key, "_wbg_cb_unref") && unref_callback(r, self))
@@ -111,7 +128,7 @@ typedef struct {
     const char *call, *drop;
     uint64_t env[2];
     unsigned argc, running;
-    int mut, released;
+    int mut, released, fallible;
 } callback;
 
 static void dispose(callback *cb)
@@ -132,11 +149,28 @@ static rlw_val callback_call(rlw_realm *r, void *data, rlw_val self, const rlw_v
         rlw_unsupported(cb->c, cb->mem, cb->call);
         return RLW_UNDEFINED;
     }
-    uint64_t a[4] = {cb->env[0], cb->env[1]};
+    uint64_t frame[5] = {0, cb->env[0], cb->env[1]};
+    uint64_t *a = frame + 1;
     for (unsigned i = 0; i < cb->argc && i < n; i++)
         a[2+i] = args[i];
     cb->running++;
-    invoke(cb->c, cb->mem, cb->call, a, cb->argc + 2, NULL, 0);
+    if (!cb->fallible)
+        invoke(cb->c, cb->mem, cb->call, a, cb->argc + 2, NULL, 0);
+    else {
+        const char *adjust = "__wbindgen_add_to_stack_pointer";
+        uint64_t delta = (uint32_t)-16;
+        if (!invoke(cb->c, cb->mem, adjust, &delta, 1, frame, 1)) {
+            frame[0] = (uint32_t)frame[0];
+            if (frame[0] + 8 > rl_wasm_size(cb->c))
+                rl_wasm_trap(cb->c, cb->mem, RL_WASM_TRAP_MEMORY, cb->c->pc);
+            else if (!invoke(cb->c, cb->mem, cb->call, frame, cb->argc + 3, NULL, 0) &&
+                     rl_ld32(cb->mem, frame[0] + 4))
+                rlw_unsupported(cb->c, cb->mem, cb->call);
+            delta = 16;
+            uint64_t ignored;
+            invoke(cb->c, cb->mem, adjust, &delta, 1, &ignored, 1);
+        }
+    }
     cb->running--;
     dispose(cb);
     return RLW_UNDEFINED;
@@ -158,7 +192,7 @@ static void callback_free(rlw_realm *r, void *data)
     free(data);
 }
 
-rlw_val rlw_closure(rl_ctx *c, uint8_t *mem, const char *call, const char *drop, unsigned argc, int mut)
+rlw_val rlw_closure(rl_ctx *c, uint8_t *mem, const char *call, const char *drop, unsigned argc, int mut, int fallible)
 {
     if (argc > 2) {
         rlw_unsupported(c, mem, call);
@@ -167,7 +201,7 @@ rlw_val rlw_closure(rl_ctx *c, uint8_t *mem, const char *call, const char *drop,
     callback *cb = calloc(1, sizeof *cb);
     if (!cb)
         abort();
-    *cb = (callback){c, mem, call, drop, {c->fp[0], c->fp[1]}, argc, 0, mut, 0};
+    *cb = (callback){c, mem, call, drop, {c->fp[0], c->fp[1]}, argc, 0, mut, 0, fallible};
     return rlw_function_owning(((rlw_bindgen *)c->host)->realm, callback_call, cb, callback_free);
 }
 
