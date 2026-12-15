@@ -203,6 +203,7 @@ impl ModsView {
         self.options.take().is_some()
     }
 
+    #[cfg(test)]
     pub fn game_title(&self) -> &str {
         &self.title
     }
