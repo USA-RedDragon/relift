@@ -69,3 +69,7 @@ fn sdl_canvas_and_input() {
     }
     run("window", &["window.c", "value.c"]);
 }
+#[test]
+fn workers_clone_messages_between_realms() {
+    run("worker", &["worker.c", "loop.c", "value.c"]);
+}
