@@ -246,8 +246,35 @@ static bool stored_regs(uint32_t a, unsigned n)
 #define DSP_MAIL_LO 0xCC005006u
 #define DSP_CSR_LO 0xCC00500Bu
 
+void rl_gc_set_efb(rl_gc *m, rl_gc_efb_fn *fn, void *user)
+{
+    m->efb_fn = fn;
+    m->efb_user = user;
+}
+
+/* The colour and depth windows are each 1024 rows of 1024 words. Bit 23 selects a separate combined access. */
+static bool efb_word(uint32_t a, unsigned n)
+{
+    uint32_t base = a & 0xFF800003u;
+    return n == 4 && (base == 0xC8000000u || base == 0x08000000u || base == 0x88000000u);
+}
+
+static uint32_t efb_access(rl_gc *m, uint32_t a, bool write, uint32_t v)
+{
+    if (!m->efb_fn)
+        return 0;
+    rl_gc_efb op = { .x = a >> 2 & 1023u, .y = a >> 12 & 1023u, .value = v,
+                     .depth = (a & 0x400000u) != 0, .write = write,
+                     .zmode = stored_u16(m, 0xCC001000u), .blend = stored_u16(m, 0xCC001002u),
+                     .dst_alpha = stored_u16(m, 0xCC001004u), .alpha_test = stored_u16(m, 0xCC001006u),
+                     .alpha_read = stored_u16(m, 0xCC001008u) };
+    return m->efb_fn(m->efb_user, &op);
+}
+
 uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n)
 {
+    if (efb_word(a, n))
+        return efb_access(m, a, false, 0);
     if (n == 4 && (a == RL_GC_PI_INTSR || a == RL_GC_PI_INTMR))
         return a == RL_GC_PI_INTSR ? intsr_now(m) | RL_GC_PI_RSWST : m->intmr;
     if (n == 2 && (a == DSP_MAIL_HI || a == DSP_MAIL_LO)) {
@@ -340,6 +367,10 @@ static void gp_burst(rl_gc *m)
 
 void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
 {
+    if (efb_word(a, n)) {
+        efb_access(m, a, true, v);
+        return;
+    }
     if (in_lc(a, n)) {
         for (unsigned i = 0; i < n; i++)
             m->lc[a - RL_GC_LC_BASE + i] = (uint8_t)(v >> (8 * (n - 1 - i)));

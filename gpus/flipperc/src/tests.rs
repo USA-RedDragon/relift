@@ -82,6 +82,21 @@ fn mem1() -> Vec<u8> {
 }
 
 #[test]
+fn cpu_efb_access_sees_complete_bp_writes_without_a_draw() {
+    let cmd = [0x61_u8, 0x43, 0, 0, 0x1a];
+    // SAFETY: no memory or sink, and cmd is live across both writes.
+    unsafe {
+        let g = rlfl_new(std::ptr::null(), 0, std::ptr::null());
+        assert!(!g.is_null());
+        assert_eq!(rlfl_write(g, cmd.as_ptr(), 4), 0);
+        assert_eq!(rlfl_zcontrol(g), 0);
+        assert_eq!(rlfl_write(g, cmd[4..].as_ptr(), 1), 0);
+        assert_eq!(rlfl_zcontrol(g), 0x1a);
+        rlfl_free(g);
+    }
+}
+
+#[test]
 fn the_abi_hands_lesson8s_frame_to_the_sink() {
     assert_eq!(rlfl_abi(), 4);
     let mem = mem1();

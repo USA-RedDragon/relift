@@ -444,6 +444,17 @@ pub unsafe extern "C" fn rlfl_write(g: *mut Rlfl, bytes: *const u8, n: usize) ->
     -1
 }
 
+/// BP PE_CONTROL as of the last complete command, even when no draw followed it.
+///
+/// # Safety
+///
+/// `g` is null or a live front end outside any call to `rlfl_write`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rlfl_zcontrol(g: *const Rlfl) -> u32 {
+    // SAFETY: the caller guarantees shared access to the front end.
+    unsafe { g.as_ref() }.map_or(0, |g| g.gpu.state().bp[0x43])
+}
+
 /// The last error, or "".
 ///
 /// # Safety

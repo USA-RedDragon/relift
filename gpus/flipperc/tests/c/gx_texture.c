@@ -56,6 +56,64 @@ static void texture(uint8_t *mem, int flat)
     }
 }
 
+/** @brief Run the generated draw over two adjacent CPU pokes. LESS passes only the first pixel; blending
+ * (zero, one) must then keep its poked colour while the fragment replaces the poked depth. */
+static void draw_over_pokes(void *user, const rlfl_draw *draw)
+{
+    rl_gxvk *vk = user;
+    rlfl_draw d = *draw;
+    uint32_t *regs = malloc(d.regs_words * sizeof *regs);
+    CHECK(regs != NULL);
+    if (!regs)
+        return;
+    memcpy(regs, d.regs, d.regs_words * sizeof *regs);
+    d.regs = regs;
+    regs[0x1140] = 0x13; /* Z test LESS, update */
+    regs[0x1141] = 0x29; /* blend zero, one; colour update */
+    regs[0x1143] = 0; /* RGB8_Z24 */
+    d.scissor[0] = 250;
+    d.scissor[1] = 190;
+    d.scissor[2] = 252;
+    d.scissor[3] = 191;
+    rl_gxvk_draw(vk, &d);
+    free(regs);
+}
+
+static uint32_t cpu_access(void *user, const rl_gc_efb *op) { return rl_gxvk_efb(user, 0, op); }
+
+static void check_pokes(const uint8_t *stream, size_t n, uint8_t *mem)
+{
+    rl_gxvk *vk = rl_gxvk_create();
+    rl_gc *m = rl_gc_create_on(mem);
+    CHECK(vk && m);
+    if (vk && m) {
+        rl_gc_set_efb(m, cpu_access, vk);
+        rl_gc_write(m, 0xCC001000, 2, 0x1F);
+        rl_gc_write(m, 0xCC001002, 2, 8);
+        rl_gc_write(m, 0xCC001006, 2, 0x700);
+        rl_gc_write(m, 0xCC001008, 2, 6);
+        uint32_t c = 0xC8000000u | 190u << 12 | 250u << 2, z = c | 0x400000u;
+        CHECK(rl_gc_read(m, c, 4) == 0xFF000000u);
+        rl_gc_write(m, c, 4, 0xFF123456u);
+        rl_gc_write(m, c + 4, 4, 0xFFABCDEFu);
+        rl_gc_write(m, z, 4, 0xFFFFFF);
+        rl_gc_write(m, z + 4, 4, 0);
+        rlfl_sink sink = { .user = vk, .draw = draw_over_pokes };
+        rlfl *g = rlfl_new(mem, MEM1_SIZE, &sink);
+        CHECK(g && rlfl_set_pe(g, rl_gxvk_pe(vk)) == 0);
+        CHECK(rlfl_write(g, stream, n) == 0);
+        uint32_t drawn = rl_gc_read(m, z, 4);
+        CHECK(drawn > 0 && drawn < 0xFFFFFF);
+        CHECK(rl_gc_read(m, c, 4) == 0xFF123456u);
+        CHECK(rl_gc_read(m, c + 4, 4) == 0xFFABCDEFu);
+        CHECK(rl_gc_read(m, z + 4, 4) == 0);
+        rlfl_free(g);
+    }
+    if (m)
+        rl_gc_destroy(m);
+    rl_gxvk_destroy(vk);
+}
+
 /** @brief The frame of the stream's last XFB copy, 640x480 RGBA8, over memory `mem`. False without one. */
 static bool render(const uint8_t *stream, size_t n, uint8_t *mem, uint8_t *out)
 {
@@ -393,6 +451,7 @@ int main(int argc, char **argv)
     selectors(stream, n, mem);
     bumps(stream, n, mem);
     warp(stream, n, mem);
+    check_pokes(stream, n, mem);
     free(mem);
     if (fails)
         fprintf(stderr, "gx_texture: %d checks failed\n", fails);

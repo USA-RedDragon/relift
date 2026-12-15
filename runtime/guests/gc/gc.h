@@ -180,6 +180,16 @@ uint64_t rl_gc_unmapped(const rl_gc *m);
 typedef void rl_gc_uart_fn(void *user, uint8_t byte);
 /** @brief Sets the UART sink. */
 void rl_gc_set_uart(rl_gc *m, rl_gc_uart_fn *fn, void *user);
+/** @brief One CPU EFB word transaction, with the PE's five direct-access registers (not the BP draw state). */
+typedef struct rl_gc_efb {
+    uint32_t x, y, value;
+    bool depth, write;
+    uint16_t zmode, blend, dst_alpha, alpha_test, alpha_read;
+} rl_gc_efb;
+/** @brief Returns a guest ARGB or depth word for a peek. The return value of a poke is ignored. */
+typedef uint32_t rl_gc_efb_fn(void *user, const rl_gc_efb *access);
+/** @brief Installs the EFB handler. Without one, peeks return zero and pokes are dropped. */
+void rl_gc_set_efb(rl_gc *m, rl_gc_efb_fn *fn, void *user);
 /** @brief Where the GPU's command stream goes: called with each run of bytes the CPU stored to the gather pipe, in order. */
 typedef void rl_gc_gx_fn(void *user, const uint8_t *bytes, size_t n);
 /** @brief Sets the command stream's sink (NULL, the default, drops the bytes). */

@@ -9,6 +9,7 @@
  */
 #include "runner.h"
 
+#include "gc.h"
 #include "gxvk.h"
 #include "png.h"
 
@@ -123,6 +124,112 @@ static bool near(uint32_t a, uint32_t b, int tol)
             return false;
     }
     return true;
+}
+
+typedef struct cpu_efb {
+    rl_gxvk *g;
+    uint32_t zcontrol;
+} cpu_efb;
+
+static uint32_t cpu_access(void *user, const rl_gc_efb *op)
+{
+    cpu_efb *cpu = user;
+    return rl_gxvk_efb(cpu->g, cpu->zcontrol, op);
+}
+
+TEST(gxvk_cpu_peeks_drawn_words_and_pokes_before_copy)
+{
+    rl_gxvk *g = up();
+    if (!g)
+        return;
+    rl_gc *m = rl_gc_create();
+    CHECK(m);
+    cpu_efb cpu = { .g = g };
+    rl_gc_set_efb(m, cpu_access, &cpu);
+    static scene s;
+    scene_init(&s, &FULL);
+    rl_gxvk_draw(g, &s.d);
+    uint32_t c = 0xC8000000u | (132u << 12) | (160u << 2), z = c | 0x400000u;
+    rl_gc_write(m, 0xCC001008, 2, 6); /* actual alpha */
+    CHECK_EQ(rl_gc_read(m, c, 4), 0xFFFF0000u);
+    CHECK_EQ(rl_gc_read(m, z, 4), 0x7FFFFFu);
+    rl_gc_write(m, 0xCC001000, 2, 0x1F); /* always, update */
+    rl_gc_write(m, 0xCC001002, 2, CM_WRITE);
+    rl_gc_write(m, 0xCC001006, 2, 0x700); /* always */
+    rl_gc_write(m, c, 4, 0x44123456);
+    rl_gc_write(m, z, 4, 0xAB987654u);
+    rlfl_copy copy = { .src = { 160, 132, 2, 1 }, .frame = 1 };
+    rl_gxvk_copy(g, &copy);
+    uint8_t frame[8];
+    uint32_t w, h;
+    CHECK_EQ(rl_gxvk_frame(g, frame, sizeof frame, &w, &h), 1);
+    CHECK_EQ(memcmp(frame, (uint8_t[]){ 0x12, 0x34, 0x56, 255, 255, 0, 0, 255 }, 8), 0);
+    CHECK_EQ(rl_gc_read(m, c, 4), 0xFF123456u);
+    CHECK_EQ(rl_gc_read(m, z, 4), 0x987654);
+    CHECK_EQ(rl_gc_read(m, z + 4, 4), 0x7FFFFF);
+    CHECK_EQ(rl_gc_read(m, 0xC8000A00u, 4), 0); /* x = 640 */
+    CHECK_EQ(rl_gc_read(m, 0xC8210000u, 4), 0); /* y = 528 */
+    CHECK_EQ(rl_gc_unmapped(m), 0);
+    rl_gc_destroy(m);
+    rl_gxvk_destroy(g);
+}
+
+TEST(gxvk_cpu_pokes_use_the_pe_registers_and_current_format)
+{
+    rl_gxvk *g = up();
+    if (!g)
+        return;
+    rl_gc *m = rl_gc_create();
+    CHECK(m);
+    cpu_efb cpu = { .g = g, .zcontrol = 1 };
+    rl_gc_set_efb(m, cpu_access, &cpu);
+    uint32_t c = 0xC820F9FCu, z = c | 0x400000u; /* (639,527) */
+    rl_gc_write(m, 0xCC001002, 2, CM_WRITE);
+    rl_gc_write(m, 0xCC001006, 2, 0x700);
+    rl_gc_write(m, 0xCC001008, 2, 6);
+    rl_gc_write(m, c, 4, 0x40804020);
+    CHECK_EQ(rl_gc_read(m, c, 4), 0x41824120);
+    rl_gc_write(m, 0xCC001008, 2, 4);
+    CHECK_EQ(rl_gc_read(m, c, 4), 0x00824120);
+    rl_gc_write(m, 0xCC001008, 2, 5);
+    CHECK_EQ(rl_gc_read(m, c, 4), 0xFF824120u);
+    rl_gc_write(m, 0xCC001008, 2, 6);
+    rl_gc_write(m, 0xCC001006, 2, 0x480); /* greater than 128 */
+    rl_gc_write(m, c, 4, 0x80FFFF00u);
+    CHECK_EQ(rl_gc_read(m, c, 4), 0x41824120);
+    rl_gc_write(m, 0xCC001004, 2, 0x1C0); /* replace destination alpha */
+    rl_gc_write(m, 0xCC001002, 2, 0x10); /* alpha only */
+    rl_gc_write(m, c, 4, 0xFFFFFFFFu);
+    CHECK_EQ(rl_gc_read(m, c, 4), 0xC3824120u);
+    rl_gc_write(m, 0xCC001002, 2, 0x129); /* add, colour only */
+    rl_gc_write(m, c, 4, 0xFF804000u);
+    CHECK_EQ(rl_gc_read(m, c, 4), 0xC3FF8220u);
+    rl_gc_write(m, 0xCC001002, 2, 0x600A); /* XOR */
+    rl_gc_write(m, c, 4, 0xFFFF0000u);
+    CHECK_EQ(rl_gc_read(m, c, 4), 0xC3008220u);
+    CHECK_EQ(rl_gc_read(m, c - 4, 4), 0);
+    rl_gc_write(m, 0xCC001000, 2, 0x10); /* Z update without comparison */
+    rl_gc_write(m, z, 4, 0xAB123456u);
+    rl_gc_write(m, 0xCC001000, 2, 0x13); /* less */
+    rl_gc_write(m, z, 4, 0xFFFFFF);
+    CHECK_EQ(rl_gc_read(m, z, 4), 0x123456);
+    rl_gc_write(m, z, 4, 0x123450);
+    rl_gc_write(m, 0xCC001000, 2, 0xF); /* updates disabled */
+    rl_gc_write(m, z, 4, 0);
+    CHECK_EQ(rl_gc_read(m, z, 4), 0x123450);
+    cpu.zcontrol = 2; /* RGB565 / linear Z16 */
+    rl_gc_write(m, 0xCC001002, 2, CM_WRITE);
+    rl_gc_write(m, c, 4, 0xFF804020u);
+    CHECK_EQ(rl_gc_read(m, c, 4), 0xFF844121u);
+    CHECK_EQ(rl_gc_read(m, z, 4), 0x1234);
+    rl_gc_write(m, 0xCC001000, 2, 0x1F);
+    rl_gc_write(m, z, 4, 0xFFFFFF);
+    for (unsigned mode = 1; mode <= 3; mode++) {
+        cpu.zcontrol = 2 | mode << 3;
+        CHECK_EQ(rl_gc_read(m, z, 4), mode == 3 ? 0xCFFF : 0xFFFF);
+    }
+    rl_gc_destroy(m);
+    rl_gxvk_destroy(g);
 }
 
 TEST(gxvk_draws_a_textured_quad_the_right_way_up)

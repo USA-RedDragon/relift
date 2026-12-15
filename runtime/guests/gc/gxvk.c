@@ -982,11 +982,139 @@ static void record_clear(rl_gxvk *g, const gxv_rect2d *r, uint32_t fmt, bool col
     rlvk_memory_barrier mb = { .sType = RLVK_ST_MEMORY_BARRIER,
                                .srcAccessMask = GX_ACCESS_SHADER_WRITE,
                                .dstAccessMask = GXV_ACCESS_SHADER_READ | GX_ACCESS_SHADER_WRITE |
-                                                GXV_ACCESS_COLOR_ATTACHMENT_READ | GXV_ACCESS_COLOR_ATTACHMENT_WRITE |
-                                                GXV_ACCESS_TRANSFER_READ };
+                                                GXV_ACCESS_INPUT_ATTACHMENT_READ | GXV_ACCESS_COLOR_ATTACHMENT_READ |
+                                                GXV_ACCESS_COLOR_ATTACHMENT_WRITE | GXV_ACCESS_TRANSFER_READ };
     d->vkCmdPipelineBarrier(cmd, GX_STAGE_COMPUTE,
                             GXV_STAGE_FRAGMENT_SHADER | GXV_STAGE_COLOR_ATTACHMENT_OUTPUT | GXV_STAGE_TRANSFER, 0, 1,
                             &mb, 0, NULL, 0, NULL);
+}
+
+/* One word from the draw images, before PE_ALPHA_READ or depth compression. Only peeks and
+ * destination-dependent pokes need the round trip; other pokes stay in the current batch. */
+static bool efb_word_read(rl_gxvk *g, const gxv_rect2d *r, bool depth, uint32_t *word)
+{
+    record_readback(g, r, depth);
+    if (!flush(g))
+        return false;
+    rl_vkdev_buf_invalidate(g->d, &g->rb);
+    size_t off = depth ? (size_t)RL_GXVK_EFB_W * RL_GXVK_EFB_H * 4 : 0;
+    memcpy(word, (const uint8_t *)g->rb.map + off, sizeof *word);
+    *word &= 0xFFFFFF;
+    return true;
+}
+
+/* Z16 peeks: the exponent counts leading ones. The following zero is implicit unless the exponent
+ * saturated. The EFB itself stays Z24, as in Dolphin's hardware EFBInterface / VideoCommon.h. */
+static uint32_t peek_z(uint32_t z, uint32_t control)
+{
+    if ((control & 7) != 2)
+        return z;
+    unsigned mode = control >> 3 & 7;
+    if (!mode || mode > 3)
+        return z >> 8;
+    static const unsigned limit[] = { 0, 3, 7, 12 };
+    unsigned exp = 0, bits = 15 - mode;
+    while (exp < limit[mode] && (z & (0x800000u >> exp)))
+        exp++;
+    unsigned shift = 24 - bits - exp - (exp < limit[mode]);
+    return (exp << bits) | ((z >> shift) & ((1u << bits) - 1));
+}
+
+static uint32_t rgb565_expand(uint32_t rgb)
+{
+    uint32_t rb = rgb & 0xF800F8u, green = rgb & 0x00FC00u;
+    return rb | green | ((rb >> 5) & 0x070007u) | ((green >> 6) & 0x300u);
+}
+
+static uint32_t efb_argb(uint32_t word, uint32_t fmt)
+{
+    if (fmt == 2)
+        return 0xFF000000u | rgb565_expand(word);
+    uint8_t p[4];
+    efb_rgba(word, fmt, p);
+    return (uint32_t)p[3] << 24 | (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2];
+}
+
+static bool poke_pass(unsigned fn, uint32_t src, uint32_t dst)
+{
+    /* Compare codes are a mask of less, equal and greater. */
+    unsigned relation = src < dst ? 1 : src == dst ? 2 : 4;
+    return (fn & relation) != 0;
+}
+
+static unsigned poke_factor(unsigned code, unsigned other, unsigned sa, unsigned da)
+{
+    unsigned factors[] = { 0, 255, other, 255 - other, sa, 255 - sa, da, 255 - da };
+    unsigned f = factors[code & 7];
+    return f + (f >> 7);
+}
+
+/* The same channel math as shader::pixel_engine, using the CPU's PE registers instead of BP. */
+static uint32_t poke_argb(const rl_gc_efb *op, uint32_t fmt, uint32_t dst)
+{
+    uint32_t src = op->value, result = src;
+    unsigned cm = op->blend;
+    if (cm & 1) {
+        result = 0;
+        for (unsigned shift = 0; shift < 32; shift += 8) {
+            unsigned s = src >> shift & 255, d = dst >> shift & 255;
+            unsigned sf = poke_factor(cm >> 8, d, src >> 24, dst >> 24);
+            unsigned df = poke_factor(cm >> 5, s, src >> 24, dst >> 24);
+            unsigned v = cm & 0x800 ? (d > s ? d - s : 0) : (s * sf + d * df) >> 8;
+            result |= (v > 255 ? 255 : v) << shift;
+        }
+    } else if (cm & 2) {
+        /* Each logic opcode is its truth table, from (1,1) in bit 0 to (0,0) in bit 3. */
+        result = (cm & 0x1000 ? src & dst : 0) | (cm & 0x2000 ? src & ~dst : 0) |
+                 (cm & 0x4000 ? ~src & dst : 0) | (cm & 0x8000 ? ~src & ~dst : 0);
+    }
+    if (op->dst_alpha & 0x100)
+        result = (result & 0xFFFFFF) | (uint32_t)op->dst_alpha << 24;
+    if (fmt == 2)
+        return rgb565_expand(result);
+    if (fmt == 1 && (cm & 4)) {
+        static const unsigned bayer[2][2] = { { 0, 2 }, { 3, 1 } };
+        unsigned add = bayer[op->y & 1][op->x & 1];
+        for (unsigned shift = 0; shift < 24; shift += 8) {
+            unsigned v = result >> shift & 255;
+            result = (result & ~(255u << shift)) | ((v - (v >> 6) + add) << shift);
+        }
+    }
+    return result;
+}
+
+uint32_t rl_gxvk_efb(rl_gxvk *g, uint32_t zcontrol, const rl_gc_efb *op)
+{
+    if (op->x >= RL_GXVK_EFB_W || op->y >= RL_GXVK_EFB_H)
+        return 0;
+    gxv_rect2d r = { (int32_t)op->x, (int32_t)op->y, 1, 1 };
+    uint32_t result = 0, old = 0;
+    pthread_mutex_lock(&g->lock);
+    g->fmt = zcontrol & 7;
+    unsigned zfunc = op->zmode & 1 ? op->zmode >> 1 & 7 : 7;
+    bool needs_dst = op->depth ? zfunc != 7 : (op->blend & 3) != 0;
+    if (!begin(g) || ((!op->write || needs_dst) && !efb_word_read(g, &r, op->depth, &old)))
+        goto out;
+    if (!op->write) {
+        if (op->depth) {
+            result = peek_z(old, zcontrol);
+        } else {
+            result = efb_argb(old, g->fmt);
+            unsigned mode = op->alpha_read & 3;
+            if (mode != 2)
+                result = (result & 0xFFFFFF) | (mode == 1 ? 0xFF000000u : 0);
+        }
+    } else if (op->depth) {
+        uint32_t z = op->value & 0xFFFFFF;
+        if ((op->zmode & 16) && poke_pass(zfunc, z, old) && begin(g))
+            record_clear(g, &r, g->fmt, false, false, true, 0, z);
+    } else if (poke_pass(op->alpha_test >> 8, op->value >> 24, op->alpha_test & 255) && begin(g)) {
+        uint32_t argb = poke_argb(op, g->fmt, efb_argb(old, g->fmt));
+        record_clear(g, &r, g->fmt, op->blend & 8, op->blend & 16, false, argb << 8 | argb >> 24, 0);
+    }
+out:
+    pthread_mutex_unlock(&g->lock);
+    return result;
 }
 
 static void dump_frame(rl_gxvk *g, uint64_t n)

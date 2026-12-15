@@ -22,6 +22,7 @@ extern void rlfl_free(rlfl *g) __attribute__((weak));
 extern int rlfl_write(rlfl *g, const uint8_t *bytes, size_t n) __attribute__((weak));
 extern const char *rlfl_error(const rlfl *g) __attribute__((weak));
 extern int rlfl_set_pe(rlfl *g, uint32_t mode) __attribute__((weak));
+extern uint32_t rlfl_zcontrol(const rlfl *g) __attribute__((weak));
 extern int rlfl_set_stamps(rlfl *g, uint64_t (*stamp)(void *user, uint32_t addr, uint32_t len), void *user)
     __attribute__((weak));
 
@@ -85,6 +86,11 @@ static void gx_scanout(void *user, uint32_t addr, uint32_t width, uint32_t heigh
     }
 }
 
+static uint32_t gx_efb(void *user, const rl_gc_efb *op)
+{
+    return rl_gxvk_efb(user, rlfl_zcontrol(g_fl), op);
+}
+
 static bool gx_attach(rl_gc *m, bool raw)
 {
     if (!rlfl_new || getenv("RELIFT_GC_NO_GPU"))
@@ -111,6 +117,8 @@ static bool gx_attach(rl_gc *m, bool raw)
     const char *f = getenv("RELIFT_GC_FRAMES");
     g_stop_frame = f ? strtoull(f, NULL, 10) : 0;
     rl_gc_set_gx(m, gx_bytes, NULL);
+    if (rlfl_zcontrol)
+        rl_gc_set_efb(m, gx_efb, g_vk);
     if (g_stamps && rlfl_set_stamps)
         rlfl_set_stamps(g_fl, mem1_stamp, g_stamps);
     return true;

@@ -142,6 +142,8 @@ void rlfl_free(rlfl *g);
 /** @brief Feeds bytes of the command stream (any length; a command may span calls). Returns 0, or -1 with the
  * message in rlfl_error(g) after a stream error (the front end stays usable and resynchronizes at the next call). */
 int rlfl_write(rlfl *g, const uint8_t *bytes, size_t n);
+/** @brief Current BP PE_CONTROL (0x43), for CPU EFB accesses between commands. Do not call from the sink. */
+uint32_t rlfl_zcontrol(const rlfl *g);
 /** @brief The last error, or "". */
 const char *rlfl_error(const rlfl *g);
 
