@@ -154,8 +154,30 @@ fn runtime() -> PathBuf {
 /// with the wasm layer at `RELIFT_WASM_OPT` (default `-O1`) and links
 /// `dir/prog`. Panics with clang's output when a compile fails.
 pub fn build(dir: &Path, built: &Built, main: &str) -> PathBuf {
+    build_with(dir, built, &[], main)
+}
+
+/// As [`build`], with more lifted modules in the program, each in a folder
+/// of its own named by its prefix.
+pub fn build_with(dir: &Path, built: &Built, extra: &[(&str, &Built)], main: &str) -> PathBuf {
     let rt = runtime();
     let mut sources = Vec::new();
+    for (prefix, b) in extra {
+        let sub = dir.join(prefix);
+        std::fs::create_dir_all(&sub).expect("makes the module folder");
+        for f in b
+            .files
+            .iter()
+            .map(|f| (f.name.as_str(), f.text.as_str()))
+            .chain([("module.c", b.module_c.as_str())])
+        {
+            let p = sub.join(f.0);
+            relift_cache::write_if_changed(&p, f.1.as_bytes()).expect("writes");
+            if f.0.ends_with(".c") {
+                sources.push(p);
+            }
+        }
+    }
     for f in &built.files {
         let p = dir.join(&f.name);
         relift_cache::write_if_changed(&p, f.text.as_bytes()).expect("writes");
