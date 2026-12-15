@@ -82,6 +82,19 @@ typedef struct rl_arm64_native_slots {
 RL_RUNTIME_API int rl_arm64_native_add_sites(const rl_arm64_native_site *sites, uint32_t count, uint64_t base);
 /** @brief Sets the host call table RL_NATIVE_ENTRY sites index (copied). Returns 0, or -1 when out of memory. */
 RL_RUNTIME_API int rl_arm64_native_set_hooks(const rl_arm64_native_hook *hooks, uint32_t count);
+
+/** @brief Traps taken so far by site kind (RL_NATIVE_SVC ... RL_NATIVE_THREAD_REGISTER), every thread together; 0 for
+ * a kind out of range. Each is a full register save and reload (rl_arm64_native_trap), so the counts size the cost of
+ * the sites left in guest code: the runtime logs them every 2^20 traps. */
+RL_RUNTIME_API uint64_t rl_arm64_native_trap_count(uint32_t kind);
+
+/**
+ * @brief Claims a thread's Bionic TLS slot for its native-thread record nt, so the inline thread-register stubs find
+ * the context through the thread pointer on Android (a dlopened library has no TLS offset of its own). A free slot,
+ * the record's own or one a thread of an earlier life of this thread pointer left (known(value) nonzero) is taken;
+ * a value some other library put there is left alone. Returns 0 when claimed, -1 when the slot is foreign.
+ */
+RL_RUNTIME_API int rl_arm64_native_tls_claim(void **slot, void *nt, int (*known)(const void *value));
 /** @brief Static file-backed host-call island: 1024 four-byte entries, with the trap pointer on the following page. */
 #define RL_NATIVE_BANK_SIZE 0x4000u
 /** @brief Register the entries for a host-call island at base. The entries live for the run. Returns its RX image or NULL. */
