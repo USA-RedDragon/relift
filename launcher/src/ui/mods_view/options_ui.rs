@@ -143,7 +143,8 @@ impl ModsView {
             MUT,
             text_w,
         );
-        let height = (name.size().y + desc.size().y + 26.).max(55.);
+        let lines = desc.rows.len().max(1) as f32;
+        let height = (name.size().y + desc.size().y + 26. + 1.5 * (lines - 1.)).max(55.);
         let (r, _) = ui.allocate_exact_size(vec2(width, height), egui::Sense::hover());
         ui.painter()
             .hline(r.x_range(), r.top(), Stroke::new(1., LINE));
@@ -186,9 +187,9 @@ impl ModsView {
             );
             let c = rect.center();
             if phone {
-                gear(ui.painter(), c);
+                gear_in(ui.painter(), c, ACCENT);
             } else {
-                gear(ui.painter(), pos2(rect.left() + 12., c.y));
+                gear_in(ui.painter(), pos2(rect.left() + 12., c.y), ACCENT);
                 ui.painter().text(
                     pos2(rect.left() + 26., c.y),
                     Align2::LEFT_CENTER,

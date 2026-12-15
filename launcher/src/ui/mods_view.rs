@@ -486,7 +486,7 @@ impl ModsView {
         ui.spacing_mut().item_spacing = vec2(6., 8.);
         ui.label(RichText::new("Mods").font(bold(if phone { 24. } else { 28. })));
         ui.label(RichText::new(&self.title).color(MUT));
-        ui.add_space(10.);
+        ui.add_space(if phone { 16. } else { 10. });
         let switch = self.model.guest == "switch";
         ui.horizontal_wrapped(|ui| {
             if action(ui, "+ Import file") {
