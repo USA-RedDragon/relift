@@ -181,7 +181,8 @@ fn effect(m: &Module, op: &Operator<'_>) -> Option<(u32, u32)> {
         O::I32Const { .. } | O::I64Const { .. } | O::F32Const { .. } | O::F64Const { .. } => (0, 1),
         O::MemorySize { .. } => (0, 1),
         O::MemoryGrow { .. } => (1, 1),
-        O::MemoryCopy { .. } | O::MemoryFill { .. } => (3, 0),
+        O::MemoryCopy { .. } | O::MemoryFill { .. } | O::MemoryInit { .. } => (3, 0),
+        O::DataDrop { .. } => (0, 0),
         O::Call { function_index } => {
             let t = m.func_type(*function_index);
             (t.params.len() as u32, t.results.len() as u32)
@@ -1117,6 +1118,28 @@ fn lift_op(
             let ns = b.select(ok, grown, s);
             b.set(fe.msize(), ns);
             cx.put(b, top(0), old);
+        }
+        O::MemoryInit { data_index, .. } => {
+            let n = cx.get(b, top(0), Width::W32);
+            let n = b.zext(n, Width::W64);
+            let s = cx.get(b, top(1), Width::W32);
+            let s = b.zext(s, Width::W64);
+            let d = cx.get(b, top(2), Width::W32);
+            let d = b.zext(d, Width::W64);
+            let seg = konst(b, Width::W64, u64::from(*data_index));
+            let len = b.intrinsic("wasm.pure_seg_len", &[seg], Some(Width::W64));
+            let send = b.add(s, n);
+            let bad_s = b.cmp(CmpOp::Ult, len, send);
+            let size = mem_size(cx, b);
+            let dend = b.add(d, n);
+            let bad_d = b.cmp(CmpOp::Ult, size, dend);
+            let bad = b.or(bad_s, bad_d);
+            b.guard(bad, trap::MEMORY);
+            b.intrinsic("wasm.init", &[seg, d, s, n], None);
+        }
+        O::DataDrop { data_index } => {
+            let seg = konst(b, Width::W64, u64::from(*data_index));
+            b.intrinsic("wasm.drop", &[seg], None);
         }
         O::MemoryCopy { .. } | O::MemoryFill { .. } => {
             let n = cx.get(b, top(0), Width::W32);

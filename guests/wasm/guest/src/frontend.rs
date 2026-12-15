@@ -121,6 +121,9 @@ impl Frontend for Wasm {
         Some(match name {
             "wasm.grow" => format!("rl_wasm_grow(c, mem, {}, (uint32_t){})", a(0), a(1)),
             "wasm.pure_size" => "rl_wasm_size(c)".into(),
+            "wasm.pure_seg_len" => format!("rl_wasm_seg_len(c, {})", a(0)),
+            "wasm.init" => format!("rl_wasm_init_seg(c, mem, {})", args.join(", ")),
+            "wasm.drop" => format!("(void)(c->dropped[{}] = 1)", a(0)),
             "wasm.wait" => format!("rl_wasm_wait(c, mem, {})", args.join(", ")),
             "wasm.notify" => format!("rl_wasm_notify(c, mem, {}, (uint32_t){})", a(0), a(1)),
             "wasm.copy" => format!(

@@ -61,6 +61,11 @@ typedef struct rl_wasm_module {
  */
 RL_RUNTIME_API rl_ctx *rl_wasm_new(const rl_wasm_module *m, uint8_t **mem);
 /**
+ * @brief As rl_wasm_new for a module that imports its memory: the host's memory has pages pages now and grows to
+ * max_pages at most. NULL when that memory does not fit the import's limits (unlinkable).
+ */
+RL_RUNTIME_API rl_ctx *rl_wasm_new_import(const rl_wasm_module *m, uint64_t pages, uint64_t max_pages, uint8_t **mem);
+/**
  * @brief Another instance of m on the shared memory of with (an imported shared memory: the module a web worker
  * instantiates): its own globals, tables, value stack and dropped segments; the caller instantiates it and runs it
  * on its own host thread. NULL when with's memory is not shared.

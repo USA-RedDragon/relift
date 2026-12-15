@@ -17,7 +17,7 @@ use std::sync::Mutex;
 use relift_wasm_formats::{ExportKind, ImportKind, Module};
 use serde_json::Value;
 
-const DEFAULT_FILES: &str = "i32,i64,f32,f64,conversions,block,loop,br_table,call_indirect,memory,threads-atomic,threads-memory";
+const DEFAULT_FILES: &str = "i32,i64,f32,f64,conversions,block,loop,br_table,call_indirect,memory,threads-atomic,threads-memory,memory_init";
 
 /// Files whose every command must pass.
 const MUST_PASS: &[&str] = &[
@@ -33,6 +33,7 @@ const MUST_PASS: &[&str] = &[
     "memory",
     "threads-atomic",
     "threads-memory",
+    "memory_init",
 ];
 
 const MAX_VALS: usize = 16;
@@ -202,6 +203,15 @@ fn main_c(m: &Module, cmds: &[&Value]) -> (String, usize, usize) {
         t.push_str("    {-1, 0, 0, 0, 0, {0}, {0}, {0}, \"\"},\n");
     }
     t.push_str("};\n");
+    let spectest_memory = m
+        .imports
+        .iter()
+        .any(|i| i.module == "spectest" && matches!(i.kind, ImportKind::Memory(_)));
+    let new_ctx = if spectest_memory {
+        "rl_wasm_new_import(&m_module, 1, 2, &mem)"
+    } else {
+        "rl_wasm_new(&m_module, &mem)"
+    };
     let mut gi = 0;
     let mut inits = String::new();
     for i in &m.imports {
@@ -232,7 +242,7 @@ static int nan_ok(uint8_t k, uint64_t v)
 int main(void)
 {{
     uint8_t *mem;
-    rl_ctx *c = rl_wasm_new(&m_module, &mem);
+    rl_ctx *c = {new_ctx};
     if (!c) {{ printf("BROKEN new\n"); return 1; }}
 {inits}    int t = rl_wasm_instantiate(c, mem);
     if (t) {{ printf("BROKEN instantiate %s\n", rl_wasm_trap_message((uint32_t)t)); return 1; }}
