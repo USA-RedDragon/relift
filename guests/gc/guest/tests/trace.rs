@@ -18,6 +18,62 @@ const ENTRY_FPU: u32 = 0x8000_6DD0;
 const ENTRY_FPU_LEN_AT: u32 = ENTRY_FPU - 4;
 const KIRQINIT_MTMSR: u32 = 0x8000_72B0;
 
+#[test]
+fn boot_trace_enters_the_installed_system_call_vector_then_returns() {
+    let code: [u32; 7] = [
+        0x3c60_4c00, // lis r3,0x4c00
+        0x6063_0064, // ori r3,r3,0x64 (rfi)
+        0x9060_0c00, // stw r3,0xc00(0)
+        0x4400_0002, // sc; save the following instruction in SRR0
+        0x7c80_00a6, // mfmsr r4
+        0x9080_0100, // stw r4,0x100(0)
+        0x4800_0000, // b .
+    ];
+    let mut dol = vec![0u8; 0x100];
+    for (off, value) in [
+        (0, 0x100),
+        (0x48, 0x8000_3100),
+        (0x90, 28),
+        (0xe0, 0x8000_3100u32),
+    ] {
+        dol[off..off + 4].copy_from_slice(&value.to_be_bytes());
+    }
+    dol.extend(code.into_iter().flat_map(u32::to_be_bytes));
+    let trace = relift_gc::trace::trace(&dol).unwrap();
+    assert_eq!(trace.steps, 8);
+    assert_eq!(trace.stop, 0x8000_3118);
+    assert_eq!(trace.code[&0x100], 0x2032u32.to_be_bytes());
+    assert_eq!(trace.code[&0xc00], 0x4c00_0064u32.to_be_bytes());
+}
+
+#[test]
+fn first_sc_return_after_irq_installation_is_a_vector_snapshot() {
+    // Once the system-call, external and decrementer handlers are in use,
+    // startup can wait for devices the neutral build-time bus cannot drive.
+    let code = [
+        0x3c60_4c00u32,
+        0x6063_0064,
+        0x9060_0c00,
+        0x9060_0500,
+        0x9060_0900,
+        0x4400_0002,
+        0xffff_ffff,
+    ];
+    let mut dol = vec![0u8; 0x100];
+    for (off, value) in [
+        (0, 0x100),
+        (0x48, 0x8000_3100),
+        (0x90, 28),
+        (0xe0, 0x8000_3100u32),
+    ] {
+        dol[off..off + 4].copy_from_slice(&value.to_be_bytes());
+    }
+    dol.extend(code.into_iter().flat_map(u32::to_be_bytes));
+    let trace = relift_gc::trace::trace(&dol).unwrap();
+    assert_eq!(trace.stop, 0xc00);
+    assert_eq!(trace.code.len(), 3);
+}
+
 fn be(b: &[u8], off: usize) -> u32 {
     u32::from_be_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]])
 }

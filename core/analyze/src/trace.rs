@@ -113,7 +113,6 @@ impl GuestMemory for Watch<'_> {
 ///
 /// The start-up reaches an instruction that does not lift or run, a trap,
 /// or the bound before the event.
-#[allow(clippy::too_many_arguments)]
 pub fn boot_trace(
     fe: &dyn Frontend,
     entry: u64,
@@ -124,6 +123,37 @@ pub fn boot_trace(
     watch: &[(u64, u64)],
     stop: &mut dyn FnMut(u64, &Block, &State) -> bool,
     bound: u64,
+) -> Result<Trace, TraceError> {
+    boot_trace_with_traps(
+        fe,
+        entry,
+        state,
+        mem,
+        intrinsics,
+        devices,
+        watch,
+        stop,
+        bound,
+        &mut |_, _, _| None,
+    )
+}
+
+/// Like [`boot_trace`], but permits the guest to deliver a trap by updating
+/// machine state and supplying the next instruction address.
+///
+/// # Errors
+/// As for [`boot_trace`]; a trap is an error when `deliver` returns `None`.
+pub fn boot_trace_with_traps(
+    fe: &dyn Frontend,
+    entry: u64,
+    state: &mut State,
+    mem: &mut dyn GuestMemory,
+    intrinsics: &mut dyn Intrinsics,
+    devices: &mut dyn Devices,
+    watch: &[(u64, u64)],
+    stop: &mut dyn FnMut(u64, &Block, &State) -> bool,
+    bound: u64,
+    deliver: &mut dyn FnMut(u64, u32, &mut State) -> Option<u64>,
 ) -> Result<Trace, TraceError> {
     let granule = fe.granule().max(1) as usize;
     let mut cache: HashMap<(u64, Vec<u8>), Block> = HashMap::new();
@@ -190,7 +220,8 @@ pub fn boot_trace(
             });
         }
         if let Flow::Trap(code) = out.flow {
-            return Err(TraceError::Trap { pc, code });
+            pc = deliver(pc, code, state).ok_or(TraceError::Trap { pc, code })?;
+            continue;
         }
         pc = out.next;
     }

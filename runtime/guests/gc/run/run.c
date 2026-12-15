@@ -391,10 +391,26 @@ int rl_gc_halt(rl_ctx *c, uint8_t *mem)
     return RL_PENDING;
 }
 
+static uint64_t exception(rl_ctx *c, uint8_t *mem, uint64_t next, uint32_t vector, uint32_t cause);
+
 static int trap(rl_ctx *c, uint8_t *mem, uint32_t code, uint32_t insn)
 {
-    (void)mem;
-    rl_log(RL_LOG_ERROR, "gc", "the guest stopped: trap %#x at %#llx (instruction %#010x); system calls and program exceptions are not delivered yet",
+    if (code == RL_PPC_TRAP_SC)
+        return exception(c, mem, c->pc, 0xc00u, 0) == RL_NO_IRQ ? RL_OK : RL_PENDING;
+    if (code == RL_PPC_TRAP_PROGRAM || code == RL_PPC_TRAP_ILLEGAL || code == RL_PPC_TRAP_ALIGNMENT) {
+        const uint32_t vector = code == RL_PPC_TRAP_ALIGNMENT ? 0x600 : 0x700;
+        const uint32_t cause = code == RL_PPC_TRAP_PROGRAM ? 0x20000 : code == RL_PPC_TRAP_ILLEGAL ? 0x80000 : 0;
+        uint64_t pc = c->pc;
+        if (exception(c, mem, pc, vector, cause) == RL_NO_IRQ) {
+            /* A guard cannot fall through after rfi to the faulting PC. */
+            c->pend.kind = RL_PEND_REDIRECT;
+            c->pend.pc = pc;
+            c->pend.sp = RL_SP_NONE;
+            c->pend.code = 0;
+        }
+        return RL_PENDING;
+    }
+    rl_log(RL_LOG_ERROR, "gc", "the guest stopped: trap %#x at %#llx (instruction %#010x)",
            code, (unsigned long long)c->pc, insn);
     c->pend.kind = RL_PEND_EXIT_PROCESS;
     c->pend.code = 1;
@@ -463,12 +479,27 @@ uint64_t rl_gc_irq(rl_ctx *c, uint8_t *mem, uint64_t next)
         vector = 0x900u;
     } else
         return RL_NO_IRQ;
+    g_stats.irqs++;
+    return exception(c, mem, next, (uint32_t)vector, 0);
+}
+
+static uint64_t exception(rl_ctx *c, uint8_t *mem, uint64_t next, uint32_t vector, uint32_t cause)
+{
     if (g_irq_depth >= IRQ_DEPTH) {
         rl_guest_fatal(c, "gc", "%u interrupt entries are open at once; a handler neither returns nor switches threads", g_irq_depth);
         return RL_IRQ_REDIRECT;
     }
-    g_stats.irqs++;
     enter(c, next);
+    c->spr[spr_slot(27)] |= cause;
+    /* BS2 installs single-instruction rfi stubs until the guest copies its
+     * own handlers. Never skip a guest handler at the same address. */
+    const uint8_t *p = rl_gc_mem1(g_m) + vector;
+    if (p[0] == 0x4c && !p[1] && !p[2] && p[3] == 0x64) {
+        c->msr = (c->msr & 0x783f0000u) | (c->spr[spr_slot(27)] & 0x87c0ffffu);
+        c->msr &= ~0x40000u;
+        c->pc = next;
+        return RL_NO_IRQ;
+    }
     /* The handler runs as a nested call. Its rfi is a return (the Gekko
      * frontend lifts it so): to next closes the entry; anywhere else is a
      * thread switch, which drops every host frame above the run loop and goes

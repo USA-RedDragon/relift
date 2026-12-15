@@ -1,6 +1,7 @@
 //! The build-time boot trace of a DOL ([`relift_analyze::trace`]): the
 //! program's own start-up run on the IR interpreter until it first enables
-//! external interrupts (an instruction that sets MSR[EE]) or halts (a
+//! external interrupts (an instruction that sets MSR[EE]), returns from
+//! the installed system-call vector with both IRQ entries in place, or halts (a
 //! branch to itself with them disabled), to learn the code
 //! it writes to the exception vectors, which the build then lifts at their
 //! destination.
@@ -23,7 +24,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use relift_analyze::trace::{TraceError, boot_trace};
+use relift_analyze::trace::{TraceError, boot_trace_with_traps};
 use relift_cpu_ppc::regs;
 use relift_ir::interp::{Error, Fault, GuestMemory, Intrinsics, NoDevices, State};
 
@@ -54,8 +55,8 @@ pub struct Boot {
     /// The code the start-up wrote, by physical address (where the vectors
     /// run, with translation off), as runs of written bytes at the stop.
     pub code: BTreeMap<u32, Vec<u8>>,
-    /// Where the stop happened (the instruction that set MSR[EE], or the
-    /// halt).
+    /// Where the stop happened (the instruction that set MSR[EE], the
+    /// installed SC handler's rfi, or the halt).
     pub stop: u32,
     /// Instructions run.
     pub steps: u64,
@@ -262,9 +263,19 @@ pub fn trace(file: &[u8]) -> Result<Boot, TraceFailure> {
         let now = s.regs[regs::MSR.index()] & EE != 0;
         let set = now && !ee;
         ee = now;
-        set || (!now && b.exit.next == relift_ir::Next::Const(pc))
+        // The SDK can start waiting for a device after synchronizing its
+        // vectors with SC, before enabling interrupts. Snapshot only at an
+        // actual rfi inside the SC vector, with both IRQ entries installed.
+        let installed = (0xc00..0xd00).contains(&pc) && {
+            let bus = bus.borrow();
+            let at = pc as usize;
+            bus.mem1[at..at + 4] == 0x4c00_0064u32.to_be_bytes()
+                && bus.mem1[0x500..0x504] != [0; 4]
+                && bus.mem1[0x900..0x904] != [0; 4]
+        };
+        installed || set || (!now && b.exit.next == relift_ir::Next::Const(pc))
     };
-    let t = boot_trace(
+    let t = boot_trace_with_traps(
         &Gekko::default(),
         u64::from(image.entry),
         &mut st,
@@ -274,6 +285,18 @@ pub fn trace(file: &[u8]) -> Result<Boot, TraceFailure> {
         &watch,
         &mut stop,
         BOUND,
+        &mut |pc, code, state| {
+            if code != 0x100 {
+                return None;
+            }
+            // SC saves the following instruction. The installed handler and
+            // its rfi then execute through the ordinary lifted IR.
+            let msr = state.regs[regs::MSR.index()];
+            state.regs[regs::spr(spr_slot(26)).index()] = u128::from(pc + 4);
+            state.regs[regs::spr(spr_slot(27)).index()] = msr & 0x87c0_ffff;
+            state.regs[regs::MSR.index()] = (msr & !0x0004_ef33) | ((msr >> 16) & 1);
+            Some(0xc00)
+        },
     )
     .map_err(TraceFailure::Trace)?;
     // By physical address: the windows alias, and the bytes are read back
