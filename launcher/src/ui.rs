@@ -238,6 +238,7 @@ const ACTIONS: [Action; 3] = [
 ];
 
 mod components_view;
+mod preferences;
 pub use settings_view::default_components_root;
 mod queue_view;
 mod resources_view;
@@ -258,6 +259,9 @@ pub struct Launcher {
     action: usize,
     /// The Queue screen is showing (the header's Queue button opens it).
     queue_open: bool,
+    preferences_open: bool,
+    #[cfg(target_os = "linux")]
+    appimage: Option<preferences::appimage::AppImage>,
     queue_view: queue_view::QueueView,
     /// Downloads, installed components and version pins (the Activity tabs).
     pub components: crate::manager::Manager,
@@ -276,6 +280,9 @@ impl Default for Launcher {
             expanded: None,
             action: 0,
             queue_open: false,
+            preferences_open: false,
+            #[cfg(target_os = "linux")]
+            appimage: preferences::appimage::AppImage::running(),
             queue_view: Default::default(),
             components: Default::default(),
         }
@@ -293,6 +300,8 @@ impl Launcher {
         let ctx = &ctx;
         if root.is_enabled()
             && ctx.current_pass_index() == 0
+            && !self.preferences_open
+            && !self.queue_open
             && self.source.is_none()
             && ctx.input(|i| {
                 i.key_pressed(Key::PageUp) || (i.modifiers.command && i.key_pressed(Key::N))
@@ -325,6 +334,8 @@ impl Launcher {
             }
             if root.is_enabled()
                 && ctx.current_pass_index() == 0
+                && !self.preferences_open
+                && !self.queue_open
                 && !ctx.egui_wants_keyboard_input()
             {
                 self.keys(ctx, &entries, queue);
@@ -342,7 +353,8 @@ impl Launcher {
         egui::CentralPanel::default().frame(frame).show(root, |ui| {
             let viewport = ui.max_rect();
             let p = ui.painter().clone();
-            let h: f32 = if narrow { 57. } else { 65. } - if self.queue_open { 4. } else { 0. };
+            let overlay = self.queue_open || self.preferences_open;
+            let h: f32 = if narrow { 57. } else { 65. } - if overlay { 4. } else { 0. };
             let mid = viewport.top() + h.floor() / 2. + 0.5;
             let line = viewport.top() + h;
             p.hline(viewport.x_range(), line, egui::Stroke::new(1., LINE));
@@ -354,7 +366,7 @@ impl Launcher {
                 at(left + if narrow { 20. } else { 31. }),
                 if narrow { 26. } else { 32. },
             );
-            let building = self.source.is_some() || self.queue_open;
+            let building = self.source.is_some() || overlay;
             if !building || !narrow {
                 p.text(
                     at(left + if narrow { 37. } else { 56. }),
@@ -364,7 +376,7 @@ impl Launcher {
                     INK,
                 );
             }
-            if self.queue_open {
+            if overlay {
                 let back = egui::Rect::from_center_size(
                     at(left + if narrow { 62. } else { 130. }),
                     egui::vec2(84., 40.),
@@ -376,14 +388,22 @@ impl Launcher {
                     egui::FontId::proportional(if narrow { 13. } else { 14. }),
                     INK,
                 );
-                let confirming = self.queue_view.confirming();
+                let confirming = self.queue_view.confirming() || self.confirming_uninstall();
                 if button(ui, back, "Back")
                     || (ui.is_enabled() && !confirming && ctx.input(|i| i.key_pressed(Key::Escape)))
                 {
-                    self.queue_open = false;
+                    if self.queue_open {
+                        self.queue_open = false;
+                    } else {
+                        self.preferences_open = false;
+                    }
                     return;
                 }
                 let body = egui::Rect::from_min_max(egui::pos2(left, line + 1.), viewport.max);
+                if !self.queue_open {
+                    self.preferences(ui, body);
+                    return;
+                }
                 let games: Vec<String> = lib.entries().into_iter().map(|e| e.title).collect();
                 match self
                     .queue_view
@@ -412,6 +432,9 @@ impl Launcher {
                         }
                     }
                     None => {}
+                }
+                if !self.queue_open {
+                    self.preferences_open = false;
                 }
                 return;
             }
@@ -454,7 +477,9 @@ impl Launcher {
                 egui::Rect::from_center_size(at(settings), Vec2::splat(44.)),
                 "App settings",
             ) {
+                self.preferences_open = true;
                 queue.send(QueueEvent::OpenSettings);
+                return;
             }
             let qr = egui::Rect::from_center_size(
                 at(q),
@@ -683,6 +708,7 @@ impl Launcher {
             }
         }
         if ctx.input(|i| i.key_pressed(Key::F2)) {
+            self.preferences_open = true;
             queue.send(QueueEvent::OpenSettings);
         }
     }
@@ -1144,6 +1170,62 @@ mod tests {
         assert!(launcher.source.is_none());
         assert_eq!(launcher.selected, 1);
         assert!(q.0.is_empty());
+    }
+
+    #[test]
+    fn app_settings_open_from_f2_without_starting_a_download() {
+        for (width, height) in [(1280., 800.), (390., 844.)] {
+            let mut launcher = Launcher::default();
+            let ctx = Context::default();
+            let mut q = Recorder::default();
+            let mut frame = |key: Option<Key>| {
+                let out = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            Vec2::new(width, height),
+                        )),
+                        events: key
+                            .into_iter()
+                            .map(|key| egui::Event::Key {
+                                key,
+                                physical_key: None,
+                                pressed: true,
+                                repeat: false,
+                                modifiers: Default::default(),
+                            })
+                            .collect(),
+                        ..Default::default()
+                    },
+                    |ui| launcher.show(ui, &Two, &mut q),
+                );
+                out.shapes
+                    .into_iter()
+                    .filter_map(|s| match s.shape {
+                        egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            };
+            frame(None);
+            frame(Some(Key::F2));
+            let labels = frame(None);
+            for expected in [
+                "App settings",
+                "Offline components",
+                "Installed components",
+                "Simultaneous downloads",
+                "Default view",
+            ] {
+                assert!(
+                    labels.iter().any(|l| l == expected),
+                    "missing {expected}: {labels:?}"
+                );
+            }
+            frame(Some(Key::Escape));
+            assert!(!frame(None).iter().any(|l| l == "App settings"));
+            assert!(!launcher.components.checking());
+        }
     }
 
     #[test]

@@ -391,6 +391,7 @@ fn main() {
     });
     let root = components_dir.or_else(relift_launcher::default_components_root);
     launcher.components = relift_launcher::Manager::desktop(root, index.as_deref(), preview);
+    launcher.restore_preferences();
     let mut app = App {
         close: Close::Open,
         gfx: None,
