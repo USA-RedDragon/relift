@@ -49,6 +49,7 @@ pub struct State {
     texture_ram: Vec<u8>,
     pub(crate) tmem_generation: [u64; 2],
     bp_mask: u32,
+    pub(crate) hollywood: bool,
 }
 
 /// Where the register buffer the generated programs read keeps each file
@@ -72,6 +73,7 @@ impl Default for State {
             texture_ram: vec![0; TLUT_BYTES],
             tmem_generation: [0; 2],
             bp_mask: 0xFF_FFFF,
+            hollywood: false,
         }
     }
 }
@@ -180,7 +182,11 @@ impl State {
                         ((v >> 10 & 0x7FF) * 32) as usize,
                     );
                     let n = n.min(TLUT_BYTES.saturating_sub(dst));
-                    let bytes = mem((self.bp[0x64] & 0xFF_FFFF) << 5, n);
+                    // Flipper decodes only 25 byte-address bits on TLUT DMA.
+                    // The upper four line bits can be garbage; Hollywood uses
+                    // them to reach MEM2. Keep the actual BP latch intact.
+                    let mask = if self.hollywood { 0xFF_FFFF } else { 0xF_FFFF };
+                    let bytes = mem((self.bp[0x64] & mask) << 5, n);
                     self.tlut[dst..dst + n].copy_from_slice(&bytes);
                     if n != 0 {
                         self.tmem_generation[1] = self.tmem_generation[1].wrapping_add(1);
@@ -228,6 +234,52 @@ impl State {
 #[cfg(test)]
 mod tlut_tests {
     use super::*;
+
+    #[test]
+    fn flipper_tlut_fetch_ignores_the_upper_four_source_bits() {
+        let mut st = State::default();
+        let mut dec = Decoder::default();
+        for high in 0..16 {
+            st.bp[0x64] = high << 20 | 0x9_1234;
+            st.apply(
+                &Command::Bp {
+                    reg: 0x65,
+                    value: 1 << 10,
+                },
+                &mut dec,
+                &mut |addr, n| {
+                    assert_eq!(addr, 0x9_1234 << 5);
+                    vec![0xab; n]
+                },
+                &mut |_, _| {},
+            )
+            .unwrap();
+            assert_eq!(st.bp[0x64], high << 20 | 0x9_1234);
+            assert_eq!(&st.tlut[..32], &[0xab; 32]);
+        }
+    }
+
+    #[test]
+    fn hollywood_tlut_fetch_reaches_mem2() {
+        let mut gpu = crate::Gpu::default();
+        gpu.set_hollywood(true);
+        let mut st = gpu.state().clone();
+        st.bp[0x64] = 0x80_0123;
+        st.apply(
+            &Command::Bp {
+                reg: 0x65,
+                value: 1 << 10,
+            },
+            &mut Decoder::default(),
+            &mut |addr, n| {
+                assert_eq!(addr, 0x80_0123 << 5);
+                vec![0xcd; n]
+            },
+            &mut |_, _| {},
+        )
+        .unwrap();
+        assert_eq!(&st.tlut[..32], &[0xcd; 32]);
+    }
 
     #[test]
     fn bp_0x65_copies_lines_into_palette_memory() {

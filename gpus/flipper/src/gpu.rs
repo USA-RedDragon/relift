@@ -316,6 +316,11 @@ impl Default for Gpu {
 const TEXTURES_KEPT: usize = 256;
 
 impl Gpu {
+    /// Select Wii TLUT source addressing instead of the GameCube default.
+    pub fn set_hollywood(&mut self, enabled: bool) {
+        self.st.hollywood = enabled;
+    }
+
     /// How the fragment programs made from now on reach the EFB (the host's
     /// choice, [`shader::Pe`]); programs made before are dropped.
     pub fn set_pe(&mut self, pe: shader::Pe) {
