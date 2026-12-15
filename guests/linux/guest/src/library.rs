@@ -16,6 +16,20 @@ pub const LIMIT: u64 = 128 << 20;
 /// Single-module dynamic TLS resolver for SysV.
 pub const TLS_RESOLVER: &str = "__tls_get_addr@GLIBC_2.3";
 
+/// The SysV stdio variables hold opaque guest tokens, never host FILE pointers.
+pub const STDIN: u64 = 0x800;
+const STREAMS: u64 = 0x8000;
+fn stream(name: &str) -> Option<u64> {
+    [
+        "stdin@GLIBC_2.2.5",
+        "stdout@GLIBC_2.2.5",
+        "stderr@GLIBC_2.2.5",
+    ]
+    .iter()
+    .position(|&s| s == name)
+    .map(|i| STREAMS + 8 * i as u64)
+}
+
 /// Validate and place one root, returning its analysis input and loader view.
 ///
 /// # Errors
@@ -84,11 +98,22 @@ pub fn plan(
             return Err(format!("invalid or ambiguous export {}", s.name));
         }
     }
+    let mut has_streams = false;
     for s in o.imports() {
         if s.bind == Binding::Weak
             && !gates.contains_key(&s.name)
             && !bindings.contains_key(&s.name)
         {
+            continue;
+        }
+        if x64
+            && s.kind == SymbolKind::Object
+            && stream(&s.name).is_some()
+            && bindings
+                .remove(&s.name)
+                .is_some_and(|lib| lib == "libc.so.6")
+        {
+            has_streams = true;
             continue;
         }
         let resolver = x64 && s.name == TLS_RESOLVER && o.tls.is_some();
@@ -155,7 +180,13 @@ pub fn plan(
             RelocKind::JumpSlot | RelocKind::GlobalData if r.addend == 0 => {
                 let s = o.relocation_symbol(r).ok_or("missing relocation symbol")?;
                 let defs = if s.defined { &exports } else { gates };
-                if !s.defined && x64 && s.name == TLS_RESOLVER && !provided.is_empty() {
+                if !s.defined
+                    && s.kind == SymbolKind::Object
+                    && has_streams
+                    && r.kind == RelocKind::GlobalData
+                {
+                    stream(&s.name).ok_or("invalid stream relocation")?
+                } else if !s.defined && x64 && s.name == TLS_RESOLVER && !provided.is_empty() {
                     0x1000 + gates.len() as u64 * 4
                 } else if !s.defined && s.bind == Binding::Weak && !gates.contains_key(&s.name) {
                     0
@@ -204,7 +235,18 @@ pub fn plan(
             .ok_or("unmapped PT_TLS")?;
         tls[tls_offset as usize..][..data.len()].copy_from_slice(data);
     }
-    let mappings = mappings(&o, seal)?;
+    let mut mappings = mappings(&o, seal)?;
+    if has_streams {
+        mappings.insert(
+            0,
+            Mapping {
+                range: STREAMS..STREAMS + 24,
+                bytes: (STDIN..STDIN + 3).flat_map(u64::to_le_bytes).collect(),
+                writable: true,
+                executable: false,
+            },
+        );
+    }
     let image = o.image(LIMIT).map_err(|e| e.to_string())?;
     let placed = Placed {
         name: "library".into(),

@@ -69,6 +69,13 @@ enum {{ {u}_OK, {u}_ARGUMENT, {u}_IMPORT, {u}_MEMORY, {u}_GUEST, {u}_BUSY, {u}_R
 typedef struct {n}_instance {n}_instance;
 "#
     );
+    if x64 && !win {
+        writeln!(
+            h,
+            "enum {{{u}_STDIN = {}, {u}_STDOUT, {u}_STDERR}};",
+            relift_linux::library::STDIN
+        )?;
+    }
     if x64 {
         writeln!(
             h,
@@ -187,6 +194,10 @@ static const uint8_t image_id[] = {{"#
         }
         c.push_str("static const embed_import imports[] = {\n");
         for (name, sig) in &api.imports {
+            if !win && sig == "reject" {
+                writeln!(c, "{{\"{name}\", 0, 0, embed_reject, -1}},")?;
+                continue;
+            }
             let count = arguments(sig, true)?;
             let mask = sig[4..sig.len() - 1]
                 .split(',')
@@ -235,6 +246,9 @@ static const uint8_t image_id[] = {{"#
     }
     c.push_str("static int bind(const CONFIG *cfg, embed_callback *gates) {\n");
     for (i, name) in api.imports.keys().enumerate() {
+        if !win && api.imports[name] == "reject" {
+            continue;
+        }
         let field = if x64 {
             "dispatch"
         } else {

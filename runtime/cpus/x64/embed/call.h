@@ -29,6 +29,11 @@ typedef struct { const char *name; unsigned count, fp; void (*service)(rl_ctx *,
 typedef struct { const char *name; uint64_t pc; } embed_export;
 
 #ifdef EMBED_SYSV
+static void embed_reject(rl_ctx *c, uint8_t *mem)
+{
+    embed_fault(c, IMPORT);
+}
+
 static void embed_tls_addr(rl_ctx *c, uint8_t *mem)
 {
     uint64_t pair = c->r[7];

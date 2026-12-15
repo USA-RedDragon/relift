@@ -48,4 +48,5 @@ cc -Wall -Werror -Ibuild/library/probe "$src/thread_host.c" build/library/probe/
 if [ "$(uname -m)" = x86_64 ]; then
     sh "$src/sysv.sh" ../sysv
     sh "$src/version.sh" ../version
+    sh "$src/streams.sh" ../streams
 fi
