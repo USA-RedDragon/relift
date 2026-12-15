@@ -7,6 +7,7 @@ use crate::downloads::{
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// Shown when no components index is configured. Nothing has been published to fetch yet.
 pub const NO_INDEX: &str =
@@ -21,6 +22,11 @@ pub struct Manager {
     wanted: HashMap<DownloadId, Component>,
     installed: Installed,
     pins: Pins,
+    /// Time with at least one file downloading, since the list was last empty.
+    active_time: Duration,
+    last_tick: Option<Instant>,
+    /// Bytes already on disk when this batch was queued (resumed partial files).
+    batch_base: u64,
 }
 
 impl Default for Manager {
@@ -40,6 +46,9 @@ impl Manager {
         let mut m = Self {
             installed: Installed::default(),
             pins: Pins::default(),
+            active_time: Duration::ZERO,
+            last_tick: None,
+            batch_base: 0,
             root,
             host: components::own_host(),
             catalog,
@@ -116,12 +125,22 @@ impl Manager {
         let Some(root) = self.root.clone() else {
             return 0;
         };
+        let fresh = self.queue.unfinished() == 0 && !files.is_empty();
+        if fresh {
+            // A new batch on an idle queue starts a clean list and a clean clock.
+            self.queue.clear_finished();
+            self.wanted.clear();
+            self.active_time = Duration::ZERO;
+        }
         let mut added = 0;
         for c in files {
             let id = self.queue.add(components::item(&root, &c));
             if self.wanted.insert(id, c).is_none() {
                 added += 1;
             }
+        }
+        if fresh {
+            self.batch_base = self.queue.views().iter().map(|v| v.got).sum();
         }
         added
     }
@@ -134,12 +153,42 @@ impl Manager {
         self.queue.views()
     }
 
+    /// Whole-queue numbers. The rate is the bytes that arrived in this batch over the time
+    /// something was downloading, quoted after a couple of seconds, so it does not jump as files
+    /// start and finish.
+    pub fn totals(&self) -> crate::downloads::Totals {
+        let views = self.queue.views();
+        let mut t = crate::downloads::totals(&views);
+        let secs = self.active_time.as_secs_f64();
+        t.rate = (secs >= 2.).then(|| (t.got.saturating_sub(self.batch_base) as f64 / secs) as u64);
+        t.rate = t.rate.filter(|r| *r > 0);
+        t
+    }
+
+    /// How long files have been downloading in this batch (time with something running).
+    pub fn elapsed(&self) -> Duration {
+        self.active_time
+    }
+
     pub fn component_of(&self, id: DownloadId) -> Option<&Component> {
         self.wanted.get(&id)
     }
 
     /// Advances the queue and records every file that has just finished as installed.
     pub fn tick(&mut self) {
+        let now = Instant::now();
+        if let Some(before) = self.last_tick.replace(now) {
+            if self
+                .queue
+                .views()
+                .iter()
+                .any(|v| v.state == crate::downloads::State::Active)
+            {
+                self.active_time += now
+                    .saturating_duration_since(before)
+                    .min(Duration::from_secs(1));
+            }
+        }
         self.queue.tick();
         let Some(root) = self.root.clone() else {
             return;
@@ -291,6 +340,24 @@ mod tests {
         settle(&mut m);
         let ids: Vec<_> = m.installed().0.iter().map(|p| p.id.clone()).collect();
         assert_eq!(ids, ["relift-cli-linux-x64"]);
+    }
+
+    #[test]
+    fn a_new_batch_on_an_idle_queue_starts_a_clean_list() {
+        let (_rel, index) = release("fresh");
+        let mut m = Manager::new(
+            Some(dir("fresh-root")),
+            Some(&index),
+            Arc::new(FileTransport),
+        );
+        m.set_host("linux-x64");
+        m.selection.guests.insert("gb".into());
+        m.selection.hosts.insert("linux-x64".into());
+        m.download_selected();
+        settle(&mut m);
+        m.selection.guests.insert("switch".into());
+        assert_eq!(m.download_selected(), 1);
+        assert_eq!(m.views().len(), 1, "the finished batch is not listed again");
     }
 
     #[test]

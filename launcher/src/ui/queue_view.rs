@@ -1,9 +1,11 @@
 //! The Queue screen: every build this session knows, with the progress the CLI reported.
 //! Only measured values are shown: stage counts from the CLI's JSON progress stream, elapsed
 //! time, and a stage-scoped estimate once the stage's rate is known.
+use super::components_view::{self as cv, Confirm, Tab};
 use super::source_view::build::{percent, remaining, stage_eta, status};
 use super::source_view::ERROR;
 use super::*;
+use crate::manager::Manager;
 use crate::{Job, JobId, JobState};
 use egui::{vec2, Sense, Stroke};
 use std::time::Instant;
@@ -103,7 +105,66 @@ pub(super) enum Outcome {
 #[derive(Default)]
 pub(super) struct QueueView {
     confirm: Option<JobId>,
+    ask: Option<Confirm>,
+    tab: Tab,
     focused: bool,
+}
+
+/// The answer to a confirmation dialog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::ui) enum Choice {
+    Open,
+    Keep,
+    Stop,
+}
+
+/// The one confirmation dialog: Keep is the default and takes focus first; the red button does
+/// the destructive thing. Builds, downloads and removals all ask through it.
+pub(in crate::ui) fn confirm_modal(
+    ui: &mut egui::Ui,
+    key: egui::Id,
+    width: f32,
+    grab_focus: bool,
+    title: &str,
+    body: &str,
+    keep_label: &str,
+    stop_label: &str,
+) -> Choice {
+    let mut choice = Choice::Open;
+    let frame = egui::Frame::popup(&ui.ctx().global_style())
+        .inner_margin(20)
+        .corner_radius(12);
+    let modal = egui::Modal::new(key).frame(frame).show(ui.ctx(), |ui| {
+        ui.set_width(width);
+        ui.heading(title);
+        ui.label(body);
+        ui.add_space(12.);
+        ui.horizontal(|ui| {
+            let w = ((ui.available_width() - 12.) / 2.).min(136.);
+            ui.spacing_mut().item_spacing.x = 12.;
+            ui.add_space((ui.available_width() - w * 2. - 12.).max(0.));
+            let keep = ui.add_sized([w, 44.], egui::Button::new(keep_label));
+            if grab_focus || ui.memory(|m| m.focused().is_none()) {
+                keep.request_focus();
+            }
+            if keep.clicked() {
+                choice = Choice::Keep;
+            }
+            if ui
+                .add_sized(
+                    [w, 44.],
+                    egui::Button::new(RichText::new(stop_label).color(PAPER)).fill(ERROR),
+                )
+                .clicked()
+            {
+                choice = Choice::Stop;
+            }
+        });
+    });
+    if choice == Choice::Open && modal.should_close() {
+        choice = Choice::Keep;
+    }
+    choice
 }
 
 /// The cancel confirmation shared by the build screen and the queue. Returns whether it is
@@ -115,46 +176,82 @@ pub(in crate::ui) fn cancel_modal(
     grab_focus: bool,
     queue: &mut dyn QueueSink,
 ) -> bool {
-    let mut open = true;
-    let frame = egui::Frame::popup(&ui.ctx().global_style())
-        .inner_margin(20)
-        .corner_radius(12);
-    let modal = egui::Modal::new(egui::Id::new(("cancel", id.0)))
-        .frame(frame)
-        .show(ui.ctx(), |ui| {
-            ui.set_width(width);
-            ui.heading("Cancel this build?");
-            ui.label("Other queued builds will continue.");
-            ui.add_space(12.);
-            ui.horizontal(|ui| {
-                let w = ((ui.available_width() - 12.) / 2.).min(136.);
-                ui.spacing_mut().item_spacing.x = 12.;
-                ui.add_space((ui.available_width() - w * 2. - 12.).max(0.));
-                let keep = ui.add_sized([w, 44.], egui::Button::new("Keep building"));
-                if grab_focus || ui.memory(|m| m.focused().is_none()) {
-                    keep.request_focus();
-                }
-                if keep.clicked() {
-                    open = false;
-                }
-                if ui
-                    .add_sized(
-                        [w, 44.],
-                        egui::Button::new(RichText::new("Cancel build").color(PAPER)).fill(ERROR),
-                    )
-                    .clicked()
-                {
-                    queue.cancel_job(id);
-                    open = false;
-                }
-            });
-        });
-    open && !modal.should_close()
+    match confirm_modal(
+        ui,
+        egui::Id::new(("cancel", id.0)),
+        width,
+        grab_focus,
+        "Cancel this build?",
+        "Other queued builds will continue.",
+        "Keep building",
+        "Cancel build",
+    ) {
+        Choice::Open => true,
+        Choice::Keep => false,
+        Choice::Stop => {
+            queue.cancel_job(id);
+            false
+        }
+    }
+}
+
+/// Does what the user confirmed.
+fn apply(question: Confirm, mgr: &mut Manager) {
+    match question {
+        Confirm::Download(id) => mgr.queue().cancel(id),
+        Confirm::Remove { id, version } => mgr.remove(&id, &version),
+    }
+}
+
+/// The Activity tab row: text tabs over a rule, the current one blue with an underline.
+fn tab_bar(ui: &mut egui::Ui, tab: &mut Tab, labels: &[String; 3], shift: f32) {
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 41.), Sense::hover());
+    ui.painter()
+        .hline(row.x_range(), row.bottom() - 1., Stroke::new(1., LINE));
+    let phone = row.width() < 400.;
+    let (pad, size) = if phone { (6.5, 12.) } else { (10., 14.) };
+    let mut x = row.left() + shift + if phone { -pad } else { 12. };
+    for (which, label) in [Tab::Queue, Tab::Get, Tab::Installed]
+        .into_iter()
+        .zip(labels)
+    {
+        let galley = ui.painter().layout_no_wrap(
+            label.clone(),
+            egui::FontId::proportional(size),
+            if *tab == which { ACCENT } else { INK },
+        );
+        let hit = egui::Rect::from_min_size(
+            egui::pos2(x, row.top()),
+            vec2(galley.size().x + 2. * pad, row.height()),
+        );
+        let response = ui
+            .interact(hit, egui::Id::new(("activity-tab", label)), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if response.clicked() {
+            *tab = which;
+        }
+        let selected = *tab == which;
+        ui.painter().galley(
+            hit.center() - galley.size() / 2.,
+            galley,
+            if selected { ACCENT } else { INK },
+        );
+        if selected {
+            ui.painter()
+                .hline(hit.x_range(), row.bottom(), Stroke::new(2., ACCENT));
+        }
+        x = hit.right();
+    }
 }
 
 impl QueueView {
     pub(super) fn confirming(&self) -> bool {
-        self.confirm.is_some()
+        self.confirm.is_some() || self.ask.is_some()
+    }
+
+    /// Opens the tab the Launcher asks for (the header's Queue button always opens Queue).
+    pub(super) fn open_tab(&mut self, tab: Tab) {
+        self.tab = tab;
     }
 
     pub(super) fn show(
@@ -162,6 +259,8 @@ impl QueueView {
         ui: &mut egui::Ui,
         rect: egui::Rect,
         queue: &mut dyn QueueSink,
+        mgr: &mut Manager,
+        games: &[String],
     ) -> Option<Outcome> {
         let phone = rect.width() <= 730.;
         let jobs = queue.jobs();
@@ -169,69 +268,146 @@ impl QueueView {
         let now = Instant::now();
         let mut outcome = None;
         let mut asked = None;
+        let mut goto = None;
+        let had_question = self.ask.is_some();
         let inset = 15.;
+        // The mock's phone Queue pane sits 4 px in from its Activity heading; the other panes
+        // start at the same edge as it.
+        let on_queue = self.tab == Tab::Queue;
+        let inset = if phone && !on_queue { 11. } else { inset };
         let area = rect.shrink2(vec2(inset, 0.));
-        ui.scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
-            egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 8.;
-                    ui.add_space(14.);
-                    ui.label(RichText::new("Activity").font(bold(15.)));
-                    ui.add_space(6.);
-                    let count = live.len();
-                    let tab = format!("Queue ({count})");
-                    let (tab_rect, _) =
-                        ui.allocate_exact_size(vec2(ui.available_width(), 26.), Sense::hover());
-                    let galley = ui.painter().layout_no_wrap(tab, bold(13.), ACCENT);
-                    let text = egui::Align2::LEFT_CENTER
-                        .anchor_size(tab_rect.left_center() + vec2(10., 0.), galley.size());
-                    ui.painter().galley(text.min, galley, ACCENT);
-                    ui.painter().hline(
-                        tab_rect.x_range(),
-                        tab_rect.bottom() + 4.,
-                        Stroke::new(1., LINE),
-                    );
-                    ui.painter().hline(
-                        tab_rect.left()..=tab_rect.left() + text.width() + 20.,
-                        tab_rect.bottom() + 4.,
-                        Stroke::new(2., ACCENT),
-                    );
-                    ui.add_space(12.);
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(format!("Builds · {count}")).font(bold(17.)));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let new = ui.add_sized([112., 44.], outlined("+ New build"));
-                            if !std::mem::replace(&mut self.focused, true) {
-                                new.request_focus();
+        let waiting = live.len() + mgr.queue().unfinished();
+        let body_top = ui
+            .scope_builder(egui::UiBuilder::new().max_rect(area), |ui| {
+                ui.spacing_mut().item_spacing.y = 0.;
+                ui.add_space(6.);
+                ui.label(RichText::new("Activity").font(bold(15.)));
+                ui.add_space(11.);
+                let labels = [
+                    if waiting > 0 {
+                        format!("Queue ({waiting})")
+                    } else {
+                        "Queue".to_string()
+                    },
+                    "Get components".to_string(),
+                    "Installed".to_string(),
+                ];
+                tab_bar(
+                    ui,
+                    &mut self.tab,
+                    &labels,
+                    if on_queue && phone { 4. } else { 0. },
+                );
+                ui.cursor().top()
+            })
+            .inner;
+        let pad = if phone && !on_queue { 4. } else { 0. };
+        let body = egui::Rect::from_min_max(
+            egui::pos2(area.left() + pad, body_top),
+            egui::pos2(area.max.x - pad, area.max.y),
+        );
+        match self.tab {
+            Tab::Queue => {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
+                    ui.style_mut().spacing.scroll = egui::style::ScrollStyle::solid();
+                    egui::ScrollArea::vertical()
+                        .id_salt("queue-tab")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 8.;
+                            ui.add_space(if phone { 17. } else { 13. });
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new(if live.is_empty() {
+                                        "Builds".to_string()
+                                    } else {
+                                        format!("Builds · {}", live.len())
+                                    })
+                                    .font(bold(17.)),
+                                );
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        let new =
+                                            ui.add_sized([112., 44.], cv::outlined("+ New build"));
+                                        if !std::mem::replace(&mut self.focused, true) {
+                                            new.request_focus();
+                                        }
+                                        if new.clicked() {
+                                            outcome = Some(Outcome::NewBuild);
+                                        }
+                                    },
+                                );
+                            });
+                            if jobs.is_empty() {
+                                ui.add_space(if phone { 12. } else { 8. });
+                                ui.label(RichText::new("No builds queued.").color(MUT));
+                                ui.add_space(if phone { 8. } else { 4. });
                             }
-                            if new.clicked() {
-                                outcome = Some(Outcome::NewBuild);
+                            for job in live.iter().chain(over.iter()) {
+                                ui.separator();
+                                self.row(ui, phone, job, now, queue, &mut outcome, &mut asked);
                             }
+                            ui.separator();
+                            ui.add_space(9.);
+                            cv::downloads(ui, phone, mgr, &mut self.ask, &mut goto);
+                            ui.add_space(18.);
                         });
-                    });
-                    if jobs.is_empty() {
-                        ui.separator();
-                        ui.label(RichText::new("No builds queued.").color(MUT));
-                    }
-                    for job in live.iter().chain(over.iter()) {
-                        ui.separator();
-                        self.row(ui, phone, job, now, queue, &mut outcome, &mut asked);
-                    }
-                    ui.separator();
-                    ui.add_space(6.);
-                    ui.label(RichText::new("Downloads").font(bold(17.)));
-                    ui.label(RichText::new("No downloads queued.").color(MUT));
-                    ui.add_space(18.);
                 });
-        });
+            }
+            Tab::Get => cv::get(ui, body, phone, mgr, &mut goto),
+            Tab::Installed => {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
+                    ui.style_mut().spacing.scroll = egui::style::ScrollStyle::solid();
+                    egui::ScrollArea::vertical()
+                        .id_salt("installed-tab")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 8.;
+                            cv::installed(ui, phone, mgr, games, &mut self.ask, &mut goto);
+                        });
+                });
+            }
+        }
+        if let Some(tab) = goto {
+            self.tab = tab;
+        }
         if let Some(id) = asked {
             self.confirm = Some(id);
         }
+        let width = (rect.width() - 72.).clamp(260., 380.);
         if let Some(id) = self.confirm {
-            let width = (rect.width() - 72.).clamp(260., 380.);
             if !cancel_modal(ui, id, width, asked.is_some(), queue) {
                 self.confirm = None;
+            }
+        }
+        if let Some(question) = self.ask.clone() {
+            let fresh = !had_question;
+            let (key, title, body, keep, stop) = match &question {
+                Confirm::Download(id) => (
+                    egui::Id::new(("cancel-download", id.0)),
+                    "Cancel this download?".to_string(),
+                    "What it has downloaded so far is deleted. Other downloads continue."
+                        .to_string(),
+                    "Keep downloading",
+                    "Cancel download",
+                ),
+                Confirm::Remove { id, version } => (
+                    egui::Id::new(("remove", id, version)),
+                    format!("Remove version {version}?"),
+                    "Its files are deleted from this device. Games pinned to it go back to the newest installed version."
+                        .to_string(),
+                    "Keep it",
+                    "Remove",
+                ),
+            };
+            match confirm_modal(ui, key, width, fresh, &title, &body, keep, stop) {
+                Choice::Open => {}
+                Choice::Keep => self.ask = None,
+                Choice::Stop => {
+                    apply(question, mgr);
+                    self.ask = None;
+                }
             }
         }
         outcome
@@ -515,7 +691,7 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    view.show(ui, rect, sink);
+                    view.show(ui, rect, sink, &mut Manager::default(), &[]);
                 },
             )
         };
@@ -543,5 +719,149 @@ mod tests {
         );
         sink.0.acknowledge_cancel(a).unwrap();
         assert_eq!(sink.0.start_next(), Some(b));
+    }
+
+    fn text_of(out: &egui::FullOutput) -> String {
+        out.shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some(t.galley.text().to_string()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn frames(view: &mut QueueView, mgr: &mut Manager, tab: Tab, n: usize) -> String {
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let rect = egui::Rect::from_min_size(egui::pos2(0., 0.), vec2(1000., 700.));
+        view.open_tab(tab);
+        let mut text = String::new();
+        for _ in 0..n {
+            let out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(rect),
+                    ..Default::default()
+                },
+                |ui| {
+                    view.show(ui, rect, &mut crate::queue::Recorder::default(), mgr, &[]);
+                },
+            );
+            text = text_of(&out);
+        }
+        text
+    }
+
+    #[test]
+    fn the_tabs_say_what_is_waiting_and_the_queue_lists_no_downloads_by_default() {
+        let mut view = QueueView::default();
+        let mut mgr = Manager::default();
+        let text = frames(&mut view, &mut mgr, Tab::Queue, 3);
+        for word in [
+            "Activity",
+            "Queue",
+            "Get components",
+            "Installed",
+            "No downloads queued.",
+            "Get relift and runtimes",
+            "Simultaneous downloads",
+            "+ Add",
+        ] {
+            assert!(text.contains(word), "missing {word:?} in {text}");
+        }
+        assert!(!text.contains("Pause"), "nothing to pause yet");
+    }
+
+    #[test]
+    fn get_components_without_a_published_release_says_so_and_offers_no_download() {
+        let mut view = QueueView::default();
+        let mut mgr = Manager::default();
+        let text = frames(&mut view, &mut mgr, Tab::Get, 3);
+        assert!(text.contains(crate::manager::NO_INDEX), "{text}");
+        assert!(!text.contains("Download"), "{text}");
+    }
+
+    #[test]
+    fn installed_with_nothing_on_disk_says_so() {
+        let mut view = QueueView::default();
+        let mut mgr = Manager::default();
+        let text = frames(&mut view, &mut mgr, Tab::Installed, 3);
+        assert!(text.contains("No components installed yet."), "{text}");
+    }
+
+    #[test]
+    fn confirming_a_download_cancel_asks_first_and_removes_only_that_file() {
+        use crate::downloads::{FileTransport, State};
+        let dir =
+            std::env::temp_dir().join(format!("relift-launcher-ui-dl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        crate::fixture_file(dir.join("a.bin"), vec![1u8; 10]).unwrap();
+        let mut mgr = Manager::new(
+            Some(dir.join("root")),
+            None,
+            std::sync::Arc::new(FileTransport),
+        );
+        let item = |n: &str| crate::downloads::Item {
+            name: n.into(),
+            url: dir.join("a.bin").display().to_string(),
+            size: Some(10),
+            sha256: None,
+            dest: dir.join(format!("out-{n}")),
+        };
+        mgr.queue().set_limit(1);
+        let first = mgr.queue().add(item("one"));
+        let second = mgr.queue().add(item("two"));
+        // Pausing the second keeps it out of the way, then cancelling it through the dialog's
+        // answer leaves the first alone.
+        mgr.queue().pause(second);
+        let mut view = QueueView {
+            ask: Some(Confirm::Download(second)),
+            ..Default::default()
+        };
+        assert!(view.confirming(), "the question is open until answered");
+        apply(view.ask.take().unwrap(), &mut mgr);
+        let states: Vec<_> = mgr.views().into_iter().map(|v| (v.id, v.state)).collect();
+        assert_eq!(states[1], (second, State::Cancelled));
+        assert_ne!(states[0].1, State::Cancelled);
+        let _ = first;
+    }
+
+    #[test]
+    fn get_components_lists_only_what_the_index_offers_and_asks_for_a_pick() {
+        let dir =
+            std::env::temp_dir().join(format!("relift-launcher-ui-idx-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let index = dir.join("index.json");
+        crate::fixture_file(
+            &index,
+            r#"{"components":[{"kind":"runtime","guest":"gb","guest_label":"Game Boy","host":"linux-x64","host_label":"Linux","version":"1","url":"f","size":5000000,"sha256":null}]}"#,
+        )
+        .unwrap();
+        let mut mgr = Manager::new(
+            Some(dir.join("root")),
+            index.to_str(),
+            std::sync::Arc::new(crate::FileTransport),
+        );
+        let mut view = QueueView::default();
+        let text = frames(&mut view, &mut mgr, Tab::Get, 3);
+        for word in [
+            "Source platforms",
+            "Build targets",
+            "Game Boy",
+            "Linux",
+            "Select a source and target",
+            "0 sources · 0 targets",
+        ] {
+            assert!(text.contains(word), "missing {word:?} in {text}");
+        }
+        assert!(!text.contains("Nintendo"), "only what the release lists");
+        // Ticking a source and a target is what makes a file appear in the plan, and only that.
+        mgr.selection.guests.insert("gb".into());
+        mgr.selection.hosts.insert("linux-x64".into());
+        let text = frames(&mut view, &mut mgr, Tab::Get, 3);
+        assert!(text.contains("1 file · 5.0 MB"), "{text}");
     }
 }
