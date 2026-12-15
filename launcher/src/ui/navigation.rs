@@ -100,6 +100,8 @@ fn distance(from: Rect, to: Rect, dir: Vec2) -> Option<f32> {
 #[derive(Clone, Default)]
 struct State {
     active: bool,
+    pad: Option<super::gamepad::Family>,
+    hint: Option<super::hints::Bar>,
     tab: bool,
     selected: usize,
     parent: Option<Id>,
@@ -107,6 +109,20 @@ struct State {
 
 pub(super) fn active(ctx: &Context) -> bool {
     ctx.data(|d| d.get_temp::<State>(stops()).is_some_and(|s| s.active))
+}
+
+pub(super) fn gamepad(ctx: &Context, pad: super::gamepad::Family) {
+    ctx.data_mut(|d| d.get_temp_mut_or_default::<State>(stops()).pad = Some(pad));
+}
+
+pub(super) fn footer(ui: &egui::Ui, viewport: &mut Rect, library: bool, activity: bool) {
+    let layer = ui.layer_id();
+    ui.ctx().data_mut(|d| {
+        let state = d.get_temp_mut_or_default::<State>(stops());
+        state.hint = state
+            .active
+            .then(|| super::hints::Bar::reserve(viewport, layer, state.pad, library, activity));
+    });
 }
 
 pub(super) fn focus_tab(ctx: &Context) {
@@ -136,7 +152,7 @@ pub(super) fn install(ctx: &Context) {
         "launcher navigation",
         std::sync::Arc::new(|ctx| {
             let focus = ctx.memory(|m| m.focused());
-            let (target, ring) = ctx.data_mut(|d| {
+            let (target, ring, hint) = ctx.data_mut(|d| {
                 let mut state = d.remove_temp::<State>(stops()).unwrap_or_default();
                 let list = d.get_temp_mut_or_default::<Vec<Stop>>(stops());
                 if let Some(top) = list.iter().max_by_key(|s| s.layer.order).map(|s| s.layer) {
@@ -169,10 +185,14 @@ pub(super) fn install(ctx: &Context) {
                     .active
                     .then(|| list.iter().find(|s| Some(s.id) == target).copied())
                     .flatten();
+                let hint = state.hint.take();
                 d.insert_temp(stops(), state);
-                (target, ring)
+                (target, ring, hint)
             });
             if let Some(stop) = ring {
+                if let Some(bar) = hint {
+                    bar.paint(ctx, stop.role, stop.layer);
+                }
                 let (offset, width) = if matches!(stop.role, Role::Title(_)) {
                     (0., 4.)
                 } else {
@@ -208,8 +228,23 @@ pub(super) fn begin(ctx: &Context, selected: usize) -> Option<Role> {
                 .any(|e| matches!(e, egui::Event::Key { pressed: true, .. })),
         )
     });
+    let keyboard = ctx.input(|i| {
+        i.events.iter().any(|e| {
+            matches!(
+                e,
+                egui::Event::Key {
+                    pressed: true,
+                    physical_key: Some(_),
+                    ..
+                }
+            )
+        })
+    });
     let active = ctx.data_mut(|d| {
         let state = d.get_temp_mut_or_default::<State>(stops());
+        if keyboard || pointer {
+            state.pad = None;
+        }
         state.selected = selected;
         if pointer {
             state.active = false;

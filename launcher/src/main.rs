@@ -165,7 +165,7 @@ impl App {
         self.backend.poll_games();
         let mut raw = g.state.take_egui_input(&g.window);
         if let Some(pads) = &mut self.pads {
-            pads.poll(&mut raw);
+            pads.poll(&self.ctx, &mut raw);
         }
         let (launcher, backend) = (&mut self.launcher, &mut self.backend);
         backend.select_cli(&launcher.components);
