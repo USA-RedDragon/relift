@@ -9,12 +9,12 @@ static int notify(embed_owner *a, unsigned depth, uint64_t reason, embed_host ho
 {
     uint64_t accepted = 1;
     for (const uint64_t *cb = init; *cb; ++cb) {
-        int rc = activate(a, depth, *cb, (uint64_t[8]){segments[0].lo, reason, 0}, NULL, 0, &accepted, host);
+        int rc = activate(a, depth, *cb, (uint64_t[12]){segments[0].lo, reason, 0}, NULL, 0, &accepted, host);
         if (rc)
             return rc;
     }
     if (entry) {
-        int rc = activate(a, depth, entry, (uint64_t[8]){segments[0].lo, reason, 0}, NULL, 0, &accepted, host);
+        int rc = activate(a, depth, entry, (uint64_t[12]){segments[0].lo, reason, 0}, NULL, 0, &accepted, host);
         if (rc)
             return rc;
         if (reason == EMBED_PROCESS_ATTACH && !(uint32_t)accepted)

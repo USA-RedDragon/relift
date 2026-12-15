@@ -78,14 +78,15 @@ static int enter(struct rl_thread *t, uint64_t pc, const uint64_t *args, uint64_
         rl_st64(t->image->mem, sp + 8 * (i - 5), args[i]);
 #else
     c.gs_base = t->tp;
-    uint64_t sp = c.r[4] = t->stack + STACK - 72;
+    uint64_t sp = c.r[4] = t->stack + STACK - 104; /* return PC, home space, eight stack words */
     rl_st64(t->image->mem, sp, COOKIE);
     unsigned regs[] = {1, 2, 8, 9};
     for (unsigned i = 0; i < 4; ++i) {
         c.r[regs[i]] = args[i];
         c.xmm[i] = args[i];
-        rl_st64(t->image->mem, sp + 40 + 8*i, args[i+4]);
     }
+    for (unsigned i = 4; i < 12; ++i)
+        rl_st64(t->image->mem, sp + 8 + 8*i, args[i]);
 #endif
     int rc = execute(&c, pc);
     if (!rc)
