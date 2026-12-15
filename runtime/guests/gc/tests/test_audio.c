@@ -12,6 +12,22 @@
 #define CSR (DSP + 10)
 #define AI 0xcc006c00u
 
+TEST(gc_dsp_rom_consumes_cpu_mail_on_low_write_and_replies_to_bad_opcodes)
+{
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    rl_gc_write(m, DSP, 2, 0x80f3);
+    rl_gc_write(m, DSP + 2, 2, 0xa001);
+    CHECK_EQ(rl_gc_read(m, DSP, 2) & 0x8000, 0);
+    rl_gc_write(m, DSP, 4, 0x1000);
+    CHECK_EQ(rl_gc_read(m, DSP + 4, 2), 0);
+    rl_gc_write(m, DSP, 4, 0x12345678);
+    CHECK_EQ(rl_gc_read(m, DSP + 4, 2), 0xfeee);
+    CHECK_EQ(rl_gc_read(m, DSP + 6, 2), 0x5678);
+    CHECK_EQ(rl_gc_read(m, DSP + 4, 2), 0);
+    rl_gc_destroy(m);
+}
+
 TEST(gc_ais_counts_at_the_stream_rate_and_interrupts_on_crossing)
 {
     rl_gc *m = rl_gc_create();

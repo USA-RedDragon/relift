@@ -52,6 +52,10 @@ struct rl_gc {
     bool dsp_mail;
     uint32_t dsp_mail_value;
     uint64_t dsp_mail_at;
+    /** @brief ROM upload and the active HLE task. */
+    uint32_t dsp_image, dsp_hash, dsp_pb, dsp_output;
+    uint16_t dsp_command, dsp_len;
+    int16_t dsp_mix[96][2];
     /** @brief The stored registers of the devices not modelled yet (RL_GC_HW_BASE up, 64 KiB). */
     uint8_t stored[0x10000];
     /** @brief Per VI display interrupt DI0 to DI3: the time base of the guest's last write to its high half. */
@@ -76,6 +80,10 @@ struct rl_gc {
     bool pi_fifo_set;
 };
 
+/** @brief Accept one complete CPU mailbox word. */
+void rl_gc_dsp_mail(rl_gc *m, uint32_t value);
+/** @brief Return to the DSP boot ROM. */
+void rl_gc_dsp_reset(rl_gc *m);
 /** @brief Write the DSP control, RAM configuration or DMA registers. */
 void rl_gc_dsp_write(rl_gc *m, uint32_t offset, uint16_t v);
 /** @brief Update an AI word. The streaming counter is independent of MEM1 DMA. */
