@@ -70,6 +70,22 @@ TEST(gc_exi_card_page_persists_and_sector_erase_resets_it)
     CHECK_EQ(remove(path), 0);
 }
 
+/* The SDK's two 16-bit checksums over `len` bytes at `at`, compared with the pair stored at `at + stored` (or, for a
+ * negative `stored`, the pair 4 bytes before `at`). */
+static bool card_sum(const uint8_t *card, int at, int len, int stored)
+{
+    uint16_t c1 = 0, c2 = 0;
+    for (int i = 0; i < len; i += 2) {
+        uint16_t v = (uint16_t)((card[at + i] << 8) | card[at + i + 1]);
+        c1 = (uint16_t)(c1 + v);
+        c2 = (uint16_t)(c2 + (uint16_t)(v ^ 0xffff));
+    }
+    if (c1 == 0xffff) c1 = 0;
+    if (c2 == 0xffff) c2 = 0;
+    int o = at + stored;
+    return ((card[o] << 8) | card[o + 1]) == c1 && ((card[o + 2] << 8) | card[o + 3]) == c2;
+}
+
 TEST(gc_default_card_is_a_blank_per_game_file_in_the_save_dir)
 {
     const char *gcm = "gc-card-id.gcm", *dir = "gc-card-saves", *file = "gc-card-saves/GZLE01.card.raw";
@@ -87,13 +103,23 @@ TEST(gc_default_card_is_a_blank_per_game_file_in_the_save_dir)
     rl_gc_destroy(m);
     FILE *f = fopen(file, "rb");
     CHECK(f != NULL);
-    uint8_t b[16];
-    CHECK_EQ(fread(b, 1, 16, f), 16);
-    for (int i = 0; i < 16; i++)
-        CHECK_EQ(b[i], 0xff);
-    fseek(f, 0, SEEK_END);
-    CHECK_EQ(ftell(f), 4 * 128 * 1024);
+    static uint8_t card[4 * 128 * 1024];
+    CHECK_EQ(fread(card, 1, sizeof card, f), sizeof card);
+    CHECK(fgetc(f) == EOF);
     fclose(f);
+    /* A formatted card as the SDK's CARDCheck wants it: the header, both directories and both allocation tables
+     * carry checksums, the card is 4 Mbit with every block past the system area free. */
+    CHECK(card_sum(card, 0, 0x1fc, 0x1fc));
+    CHECK_EQ((card[0x20] << 8) | card[0x21], 0);
+    CHECK_EQ((card[0x22] << 8) | card[0x23], 4);
+    for (int blk = 1; blk <= 2; blk++)
+        CHECK(card_sum(card, blk * 0x2000, 0x1ffc, 0x1ffc));
+    for (int blk = 3; blk <= 4; blk++) {
+        CHECK(card_sum(card, blk * 0x2000 + 4, 0x1ffc, -4));
+        CHECK_EQ((card[blk * 0x2000 + 6] << 8) | card[blk * 0x2000 + 7], 59);
+        CHECK_EQ((card[blk * 0x2000 + 8] << 8) | card[blk * 0x2000 + 9], 4);
+    }
+    CHECK_EQ(card[0x2000], 0xff);
     CHECK_EQ(remove(file), 0);
     CHECK_EQ(remove(dir), 0);
     CHECK_EQ(remove(gcm), 0);
