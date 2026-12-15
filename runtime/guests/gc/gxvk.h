@@ -62,7 +62,7 @@ void rl_gxvk_copy(void *user, const rlfl_copy *c);
 /** @brief Select pre-conversion EFB captures instead of VI fields for renderer comparisons. */
 void rl_gxvk_raw_capture(rl_gxvk *g, bool enable);
 /** @brief Weave VI-selected fields from MEM1 at byte pitch; odd is zero for progressive. */
-void rl_gxvk_scanout(void *user, uint32_t addr, uint32_t odd, uint32_t width, uint32_t height, uint32_t stride);
+void rl_gxvk_scanout(void *user, uint64_t field, uint32_t addr, uint32_t odd, uint32_t width, uint32_t height, uint32_t stride);
 
 /**
  * @brief Copies the last XFB frame (RGBA8, w * h * 4 bytes, top row first) into out when cap is big enough, and

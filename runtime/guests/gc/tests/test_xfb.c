@@ -112,6 +112,13 @@ TEST(gx_display_copy_writes_yuyv_and_preserves_partial_rows)
     CHECK_EQ(rl_gxvk_frame(g, frame, sizeof frame, &w, &h), 4);
     CHECK_EQ(h, 2);
     CHECK_EQ(frame[16 * 4], 254);
+    /* Blank fields still elapse on the VI and input clocks. */
+    rl_gc_write(machine, 0xcc002002u, 2, 0);
+    rl_gc_set_now(machine, RL_GC_VI_FIELD * 5);
+    CHECK_EQ(rl_gxvk_frame(g, frame, sizeof frame, &w, &h), 4);
+    rl_gc_write(machine, 0xcc002002u, 2, 1);
+    rl_gc_set_now(machine, RL_GC_VI_FIELD * 6);
+    CHECK_EQ(rl_gxvk_frame(g, frame, sizeof frame, &w, &h), 6);
     rl_gc_destroy(machine);
     rl_gxvk_destroy(g);
 }
