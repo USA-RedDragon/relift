@@ -12,7 +12,7 @@
  * Get for each value type, then Reset). Windows hosts are not wired yet: the NGX core there is found through the
  * driver's registry entries, which this file does not read.
  */
-#include "dlss.h"
+#include "dlss_internal.h"
 
 #include "core.h"
 #include "hostlib.h"
@@ -40,28 +40,12 @@
 #define NGX_VERSION 0x15u
 #define NGX_FEATURE_SUPER_SAMPLING 1
 #define NGX_QUALITY_DLAA 5
-#define NGX_PRESET_K 11
 #define NGX_FLAG_HDR (1 << 0)
 #define NGX_FLAG_MV_LOW_RES (1 << 1)
 #define NGX_FLAG_MV_JITTERED (1 << 2)
 #define NGX_FLAG_DEPTH_INVERTED (1 << 3)
 #define NGX_FLAG_AUTO_EXPOSURE (1 << 6)
 #define NVIDIA_VENDOR 0x10deu
-
-/** @brief The parameter object: a pointer to its table of virtual functions. */
-typedef struct ngx_params {
-    void **vtable;
-} ngx_params;
-
-/**
- * @brief Slots of the parameter object's virtual functions. The Itanium C++ ABI lays them out in declaration order:
- * Set for unsigned long long, float, double, unsigned int, int, two Direct3D resources and void *, then Get for the
- * same types, then Reset.
- */
-enum { SET_F = 1, SET_UI = 3, SET_I = 4, SET_PTR = 7, GET_UI = 11, GET_I = 12 };
-
-/** @brief A feature instance NGX made. */
-typedef struct ngx_handle ngx_handle;
 
 /** @brief The Vulkan resource NGX reads or writes: an image view with its image, range, format and size. */
 typedef struct ngx_resource {
@@ -74,38 +58,6 @@ typedef struct ngx_resource {
 } ngx_resource;
 
 typedef void *(*gipa_fn)(void *, const char *);
-
-/** @brief The NGX core entry points relift calls. */
-typedef struct ngx_fns {
-    uint32_t (*init)(unsigned long long, const wchar_t *, uint64_t, uint64_t, uint64_t, void *, void *, uint32_t,
-                     const ngx_params *);
-    uint32_t (*capability)(ngx_params **);
-    uint32_t (*allocate)(ngx_params **);
-    uint32_t (*destroy)(ngx_params *);
-    uint32_t (*create)(uint64_t, uint64_t, int32_t, ngx_params *, ngx_handle **);
-    uint32_t (*evaluate)(uint64_t, const ngx_handle *, const ngx_params *, void *);
-    uint32_t (*release)(ngx_handle *);
-    uint32_t (*required)(uint32_t *, const char ***, uint32_t *, const char ***);
-} ngx_fns;
-
-struct rl_dlss {
-    void *lib;
-    ngx_fns f;
-    uint64_t device;
-    ngx_params *params;
-    ngx_handle *feature;
-    /** @brief The feature's render and display sizes and flags; a change makes a new feature. */
-    uint32_t made[4];
-    int32_t made_flags;
-    /** @brief The preset (model) the feature was made with. */
-    uint32_t made_preset;
-    /** @brief The frame of the last evaluation, and failed evaluations in a row. */
-    uint64_t last_frame;
-    uint32_t failures;
-    bool pending, first;
-    char data_dir[1024];
-    wchar_t *wdata_dir;
-};
 
 static void set_ui(ngx_params *p, const char *name, uint32_t v)
 {
@@ -296,6 +248,7 @@ rl_dlss *rl_dlss_new(const rl_post_device *device)
         return fail(d, msg);
     rl_log(RL_LOG_INFO, "upscale", "DLSS: the NGX core is the driver's libnvidia-ngx.so.1; the DLSS library is %s",
            found);
+    d->generation = rl_dlss_generation(found);
     char user[1024];
     if (rl_settings_user_dir(user, sizeof user, "relift"))
         snprintf(d->data_dir, sizeof d->data_dir, "%s", user);
@@ -361,25 +314,39 @@ static ngx_resource resource(const rl_upscale_image *im, bool write)
     return r;
 }
 
-uint32_t rl_dlss_preset(uint32_t model, uint32_t vram_mb)
+uint32_t rl_dlss_generation(const char *path)
 {
-    /* NGX's preset numbers: 0 its own pick, then A (1) to M (13). */
-    switch (model) {
-    case RL_DLSS_MODEL_K:
-        return 11;
-    case RL_DLSS_MODEL_M:
-        return 13;
-    case RL_DLSS_MODEL_L:
-        return 12;
-    case RL_DLSS_MODEL_DEFAULT:
+    /* NVIDIA/DLSS releases: 3.7 added E, 310.1 J, 310.2 K, 310.5 L and M. The SDK exposes no per-model
+     * capability bits. Infer availability from the distributed Linux filename, not the driver's version. */
+    const char *slash = strrchr(path, '/');
+    unsigned major, minor, rev;
+    char extra;
+    if (sscanf(slash ? slash + 1 : path, "libnvidia-ngx-dlss.so.%4u.%4u.%4u%c", &major, &minor, &rev, &extra) != 3)
         return 0;
-    case RL_DLSS_MODEL_E:
+    if (major == 310 && minor >= 1)
+        return minor >= 5 ? 13 : minor >= 2 ? 11 : 10;
+    return major == 3 && minor >= 7 ? 6 : 0;
+}
+
+uint32_t rl_dlss_preset(uint32_t model, uint32_t vram_mb, uint32_t generation, uint32_t quality)
+{
+    static const uint32_t hints[RL_DLSS_MODELS] = {
+        [RL_DLSS_MODEL_E] = 5, [RL_DLSS_MODEL_F] = 6, [RL_DLSS_MODEL_J] = 10,
+        [RL_DLSS_MODEL_K] = 11, [RL_DLSS_MODEL_L] = 12, [RL_DLSS_MODEL_M] = 13,
+    };
+    if (model == RL_DLSS_MODEL_DEFAULT)
+        return 0;
+    if (model < RL_DLSS_MODELS && hints[model] && (!generation || hints[model] <= generation))
+        return hints[model];
+    if (model == RL_DLSS_MODEL_CNN)
         return 5;
-    case RL_DLSS_MODEL_F:
-        return 6;
-    default:
-        return vram_mb && vram_mb < 7168 ? 5 : 11;
-    }
+    if (!generation)
+        return model == RL_DLSS_MODEL_TRANSFORMER ? 11 : 0;
+    if (generation == 6 || (model != RL_DLSS_MODEL_TRANSFORMER && vram_mb && vram_mb < 7168))
+        return 5;
+    if (generation >= 13 && (quality == 0 || quality == 3))
+        return quality == 0 ? 13 : 12;
+    return generation >= 11 ? 11 : 10;
 }
 
 uint32_t rl_dlss_quality_value(uint32_t rw, uint32_t ow)
@@ -406,14 +373,17 @@ bool rl_dlss_record(rl_dlss *d, uint64_t cmd, const rl_upscale_inputs *in)
                     (in->auto_exposure || !in->exposure.handle ? NGX_FLAG_AUTO_EXPOSURE : 0);
     uint32_t want[4] = { in->in.width, in->in.height, in->out_rect.width, in->out_rect.height };
     rl_hw hw;
-    uint32_t preset = rl_dlss_preset(rl_setting_enum("picture.dlss_model"), rl_hwprofile_get(&hw) ? hw.vram_mb : 0);
+    uint32_t model = rl_setting_enum("picture.dlss_model"), quality = rl_dlss_quality_value(want[0], want[2]);
+    uint32_t vram = rl_hwprofile_get(&hw) ? hw.vram_mb : 0;
+    uint32_t preset = rl_dlss_preset(model, vram, d->generation, quality);
     if (d->failures >= 30 && d->feature && !d->pending) {
         rl_log(RL_LOG_WARN, "upscale", "DLSS: 30 evaluations failed in a row; making its feature again");
         d->f.release(d->feature);
         d->feature = NULL;
         d->failures = 0;
     }
-    if (!d->feature || memcmp(want, d->made, sizeof want) || flags != d->made_flags || preset != d->made_preset) {
+    if (!d->feature || memcmp(want, d->made, sizeof want) || flags != d->made_flags ||
+        model != d->model || preset != d->made_preset) {
         if (d->feature) {
             if (d->pending)
                 return false;
@@ -427,16 +397,17 @@ bool rl_dlss_record(rl_dlss *d, uint64_t cmd, const rl_upscale_inputs *in)
         set_ui(p, "Height", want[1]);
         set_ui(p, "OutWidth", want[2]);
         set_ui(p, "OutHeight", want[3]);
-        uint32_t quality = rl_dlss_quality_value(want[0], want[2]);
         set_i(p, "PerfQualityValue", (int32_t)quality);
         set_i(p, "DLSS.Feature.Create.Flags", flags);
         set_i(p, "DLSS.Enable.Output.Subrects", 0);
-        static const char *const presets[] = { "DLSS.Hint.Render.Preset.DLAA", "DLSS.Hint.Render.Preset.Quality",
-                                               "DLSS.Hint.Render.Preset.Balanced",
-                                               "DLSS.Hint.Render.Preset.Performance",
-                                               "DLSS.Hint.Render.Preset.UltraPerformance" };
-        for (size_t i = 0; i < sizeof presets / sizeof presets[0]; i++)
-            set_ui(p, presets[i], preset);
+        /* NGX PerfQualityValue order, including the reserved UltraQuality slot. */
+        static const char *const presets[] = {
+            "DLSS.Hint.Render.Preset.Performance", "DLSS.Hint.Render.Preset.Balanced",
+            "DLSS.Hint.Render.Preset.Quality", "DLSS.Hint.Render.Preset.UltraPerformance",
+            "DLSS.Hint.Render.Preset.UltraQuality", "DLSS.Hint.Render.Preset.DLAA",
+        };
+        for (uint32_t i = 0; i < sizeof presets / sizeof presets[0]; i++)
+            set_ui(p, presets[i], rl_dlss_preset(model, vram, d->generation, i));
         uint32_t r = d->f.create(d->device, cmd, NGX_FEATURE_SUPER_SAMPLING, p, &d->feature);
         if (r != NGX_SUCCESS || !d->feature) {
             rl_log(RL_LOG_WARN, "upscale", "DLSS: NGX made no feature for %ux%u to %ux%u (result 0x%08x)", want[0],
@@ -447,10 +418,16 @@ bool rl_dlss_record(rl_dlss *d, uint64_t cmd, const rl_upscale_inputs *in)
         memcpy(d->made, want, sizeof want);
         d->made_flags = flags;
         d->made_preset = preset;
+        d->model = model;
         d->first = true;
         static const char *const qn[] = { "Performance", "Balanced", "Quality", "Ultra Performance", "?", "DLAA" };
-        rl_log(RL_LOG_INFO, "upscale", "DLSS draws %ux%u -> %ux%u, %s, preset %c", want[0], want[1], want[2], want[3],
-               qn[quality], preset ? (char)('A' + preset - 1) : '0');
+        uint32_t requested = rl_dlss_preset(model, vram, 0, quality);
+        rl_log(RL_LOG_INFO, "upscale", "DLSS draws %ux%u -> %ux%u, %s, %s: %s preset hint %c%s", want[0], want[1],
+               want[2], want[3], qn[quality], model == RL_DLSS_MODEL_AUTO ? "Auto" :
+               (model == RL_DLSS_MODEL_TRANSFORMER ? preset < 10 : requested != preset) ?
+                   "requested model unavailable; Auto" : "manual",
+               !preset ? "NGX default" : preset >= 10 ? "transformer" : "CNN", preset ? (char)('A' + preset - 1) : '0',
+               d->generation ? "" : " (unknown library version)");
     }
     /* A gap of more than two frames since the last evaluation: the history no longer matches the picture. */
     uint64_t frame = rl_frame_count();

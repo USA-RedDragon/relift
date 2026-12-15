@@ -1042,12 +1042,17 @@ TEST(upscale_dlss_takes_the_jitter_motion_and_camera_as_relift_gives_them)
 {
     if (!start())
         return;
+    /* Keep the calibrated sign-test network fixed. Auto can change with the SDK and render ratio. */
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK(rl_settings_set("picture.dlss_model", "k") == RL_SETTING_OK);
     rl_post_device d = device();
     rl_upscaler *u = rl_upscaler_new(&d, RL_UPSCALE_DLSS, RL_UPSCALE_IMAGES);
     bool runs = u && rl_upscaler_choice(u) == RL_UPSCALE_DLSS;
     rl_upscaler_free(u);
     if (!runs) {
         printf("    (DLSS does not run here: its fallback is checked elsewhere)\n");
+        rl_settings_reset();
         return;
     }
     enum { W = 192, H = 128 };
@@ -1058,6 +1063,7 @@ TEST(upscale_dlss_takes_the_jitter_motion_and_camera_as_relift_gives_them)
     double moving_flip = temporal_moving(RL_UPSCALE_DLSS, W, H, 1.0f, 1.0f, -1.0f);
     double made = temporal_moving_as(RL_UPSCALE_DLSS, W, H, 1.0f, 1.0f, 1.0f, true);
     double made_turned = temporal_moving_as(RL_UPSCALE_DLSS, W, H, 1.0f, 1.0f, -1.0f, true);
+    rl_settings_reset();
     printf("    dlss %ux%u -> %ux%u, mean difference: still %.2f (jitter turned %.2f, left out %.2f), moving %.2f "
            "(motion turned %.2f), camera motion %.2f (turned %.2f)\n",
            W, H, 2 * W, 2 * H, still, still_flip, still_none, moving, moving_flip, made, made_turned);

@@ -49,11 +49,11 @@ bool rl_dlss_find(const char *dir, char *found, size_t found_size, char *why, si
  */
 bool rl_dlss_installed(char *why, size_t why_size);
 
-/**
- * @brief NGX's preset number for a `picture.dlss_model` choice (relift/hwprofile.h RL_DLSS_MODEL_*): AUTO is K (11),
- * or E (5) on a GPU with under 7 GB of memory (vram_mb; 0 unknown counts as enough).
- */
-uint32_t rl_dlss_preset(uint32_t model, uint32_t vram_mb);
+/** @brief Latest known preset generation in a stock DLSS filename; 0 for unrecognized versions. */
+uint32_t rl_dlss_generation(const char *path);
+
+/** @brief NGX render hint for a model choice, GPU memory (0 unknown), library generation and PerfQualityValue. */
+uint32_t rl_dlss_preset(uint32_t model, uint32_t vram_mb, uint32_t generation, uint32_t quality);
 
 /** @brief NGX's PerfQualityValue for render width rw upscaled to ow: the quality mode whose share is closest below. */
 uint32_t rl_dlss_quality_value(uint32_t rw, uint32_t ow);
