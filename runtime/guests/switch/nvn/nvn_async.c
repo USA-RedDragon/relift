@@ -11,6 +11,7 @@
 #include "nvn_capture.h"
 #include "nvn_priv.h"
 #include "nvn_watch.h"
+#include "nvn_vk.h"
 #include "place.h"
 
 #include "hos.h"
@@ -230,6 +231,7 @@ static void *worker_main(void *arg)
         run_cmds[it->seq % VK_RING] = it->set ? it->set->n : 0;
         it->run(it->arg);
         run_t1[it->seq % VK_RING] = rl_clock_ns();
+        nvn_vk_tline_span('J', run_t0[it->seq % VK_RING], run_t1[it->seq % VK_RING], it->entry);
         if (NVN_ATTR_ON()) {
             nvn_attr_end();
             if (it->entry && !strcmp(it->entry, "nvnQueuePresentTexture"))
@@ -344,8 +346,10 @@ static bool post_item(const char *entry, nvn_async_fn run, void *arg, const nvn_
     while (A.finished < seq)
         pthread_cond_wait(&A.idle, &A.mu);
     A.waiters--;
-    job_note(entry ? entry : "other", rl_clock_ns() - t0);
+    int64_t end = rl_clock_ns();
+    job_note(entry ? entry : "other", end - t0);
     pthread_mutex_unlock(&A.mu);
+    nvn_vk_tline_span('A', t0, end, entry);
     nvn_core_return();
     return true;
 }

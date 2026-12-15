@@ -636,6 +636,8 @@ void nvn_vk_tline_variant(uint64_t start, uint32_t stage, uint64_t module, uint3
 char nvn_vk_calibrated_pick(const VkExtensionProperties *exts, uint32_t n);
 /** @brief Opens the timeline at path instead of RELIFT_NVN_TIMELINE's (NULL closes it); for tests. */
 void nvn_vk_tline_open(const char *path);
+/** @brief A replay job (J), its caller's wait (A), or a display pacing wait (V) on the host timeline. */
+void nvn_vk_tline_span(char kind, int64_t lo, int64_t hi, const char *name);
 
 /** @brief Count a Vulkan call once on the producer, including calls with a specialized encoder. */
 static inline void nvn_vk_note_call(unsigned cmd)

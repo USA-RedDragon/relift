@@ -206,6 +206,12 @@ void nvn_vk_tline_variant(uint64_t start, uint32_t stage, uint64_t module, uint3
               tline_tid(), stage, (unsigned long long)module, hash, path, coverage);
 }
 
+void nvn_vk_tline_span(char kind, int64_t lo, int64_t hi, const char *name)
+{
+    if (tline_on())
+        tline_put("%c %lld %lld %ld %s\n", kind, (long long)lo, (long long)hi, tline_tid(), name ? name : "-");
+}
+
 void nvn_vk_tline_block(int64_t lo, int64_t mid, int64_t hi)
 {
     if (!tline_on())
@@ -15473,6 +15479,7 @@ void nvn_pace_acquire(uint32_t textures)
     sleep_until(at);
     nvn_core_return();
     atomic_fetch_add_explicit(&g_pace_ns, (uint64_t)(now_ns() - t0), memory_order_relaxed);
+    nvn_vk_tline_span('V', t0, now_ns(), "acquire");
     nvn_gpuprof_span(SPAN_PACE, t0, now_ns());
 }
 
@@ -15494,6 +15501,7 @@ void nvn_pace_settle_now(void)
     sleep_until(at);
     nvn_core_return();
     atomic_fetch_add_explicit(&g_pace_ns, (uint64_t)(now_ns() - t0), memory_order_relaxed);
+    nvn_vk_tline_span('V', t0, now_ns(), "deferred");
     nvn_gpuprof_span(SPAN_PACE, t0, now_ns());
 }
 
