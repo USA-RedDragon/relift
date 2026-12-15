@@ -79,6 +79,8 @@ static struct {
     pthread_mutex_t save_lock;
     nvn_pipe_rec *old, *fresh;
     uint32_t nold, nfresh, capfresh;
+    /** @brief Reservations for extra runtime-kind fragment handles from recorded draws. */
+    uint32_t fallbacks;
     table seen;
     uint8_t identity[CACHE_IDENTITY];
 } P = { .lock = PTHREAD_MUTEX_INITIALIZER, .cv = PTHREAD_COND_INITIALIZER, .save_lock = PTHREAD_MUTEX_INITIALIZER };
@@ -1196,6 +1198,36 @@ bool nvn_pipe_warm_vertex(const nvn_pipe_key *k)
 }
 
 bool nvn_pipe_warm_fragment(const nvn_pipe_key *k)
+{
+    /* The generic handle, not just the driver's cache entry, is what lets a draw
+     * proceed while its texture specialization is being compiled. */
+    for (uint32_t i = 0; i < k->nspec[1]; i++) {
+        uint32_t id = k->spec_map[1][i].constantID;
+        if (P.gpl && id >= NVN_FETCH_KIND_SPEC && id < NVN_FETCH_KIND_SPEC + 0x100u &&
+            k->spec[1][i] == NVN_KIND_AT_RUN_TIME) {
+            stage_key sk;
+            stage_of(k, 1, &sk);
+            uint32_t hash = hash_bytes(&sk, sizeof sk);
+            pthread_mutex_lock(&P.lock);
+            entry *e = find_locked(&P.fs, &sk, sizeof sk, hash);
+            bool ready = e && e->state == 1;
+            /* Reserve before dropping the lock. Concurrent duplicates may spend two
+             * slots but can never grow beyond the cap. No eviction of in-use handles. */
+            bool keep = !ready && P.fallbacks < 128;
+            if (keep)
+                P.fallbacks++;
+            pthread_mutex_unlock(&P.lock);
+            if (ready)
+                return true;
+            if (keep)
+                return fragment_library(k) != NULL;
+            break;
+        }
+    }
+    return nvn_pipe_cache_fragment(k);
+}
+
+bool nvn_pipe_cache_fragment(const nvn_pipe_key *k)
 {
     if (!P.gpl)
         return false;

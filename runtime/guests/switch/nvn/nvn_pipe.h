@@ -214,6 +214,9 @@ bool nvn_pipe_warm_vertex(const nvn_pipe_key *k);
 /** @brief Makes (or waits for) the fragment library of k->mods[1] with k's specialization constants; false without libraries. */
 bool nvn_pipe_warm_fragment(const nvn_pipe_key *k);
 
+/** @brief Registrations and whole-table scans prime only the driver cache, not live handles. */
+bool nvn_pipe_cache_fragment(const nvn_pipe_key *k);
+
 /** @brief The compute pipeline of module id m with n specialization constants (sorted by id). NULL when the driver refuses. */
 VkPipeline nvn_pipe_compute(nvn_shader_id m, uint32_t n, const VkSpecializationMapEntry *map, const uint32_t *vals);
 
