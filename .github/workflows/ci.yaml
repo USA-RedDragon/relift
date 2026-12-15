@@ -1372,6 +1372,7 @@ jobs:
 
   macos-relift-e2e-gb:
     name: the Game Boy end-to-end tests of relift (macOS, part ${{ matrix.part }})
+    needs: [macos-relift-e2e-linux-build]
     runs-on: macos-latest
     timeout-minutes: 15
     strategy:
@@ -1390,14 +1391,11 @@ jobs:
           rustup toolchain install
           rustc --version
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Take the test binaries and relift from the build job
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          save-if: false
-          cache-on-failure: true
-          cache-workspace-crates: true
-          shared-key: macos-debug-e2e
-          workspaces: |
-            .
+          name: e2e-linux-build-macos
+          path: ${{ runner.temp }}/e2e-linux-build
 
       - name: Restore the settings screen's font source
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1408,11 +1406,8 @@ jobs:
       - name: the Game Boy end-to-end tests of relift (macOS, part ${{ matrix.part }})
         run: scripts/ci/tests.sh e2e-gb ${{ matrix.part }}
         env:
+          E2E_BUILD_DIR: ${{ runner.temp }}/e2e-linux-build
           RELIFT_CI: "1"
-
-      - name: Keep a cancelled job's partial build out of the Rust cache
-        if: cancelled()
-        run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   macos-relift-e2e-rest:
     name: the other end-to-end tests of relift (macOS)
@@ -1541,7 +1536,7 @@ jobs:
         run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   macos-relift-e2e-linux-build:
-    name: the Linux end-to-end test binary and relift, built once (macOS)
+    name: the Game Boy and Linux end-to-end binaries and relift, built once (macOS)
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
@@ -1563,7 +1558,7 @@ jobs:
           workspaces: |
             .
 
-      - name: Build the test binary and relift once, for every part
+      - name: Build both test binaries and relift once, for every part
         run: E2E_BUILD_DIR="$RUNNER_TEMP/e2e-linux-build" scripts/ci/tests.sh e2e-linux build
 
       - name: Hand the build to the parts
@@ -1597,7 +1592,7 @@ jobs:
           rustup toolchain install
           rustc --version
 
-      - name: Take the test binary and relift from the build job
+      - name: Take the test binaries and relift from the build job
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: e2e-linux-build-macos
