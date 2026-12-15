@@ -6,6 +6,10 @@
 #include "nvn_vk.h"
 #include "runner.h"
 
+#include <relift/camfind.h>
+
+#include <string.h>
+
 TEST(nvn_motion_log_unset_or_zero_logs_nothing)
 {
     CHECK_EQ(nvn_motion_log_level(NULL), 0);
@@ -86,4 +90,33 @@ TEST(nvn_motion_retarget_swaps_only_the_scene_target_drawn_alone)
     CHECK(!nvn_motion_retargets(NULL, one, 1));
     one[0].level = 1;
     CHECK(!nvn_motion_retargets(&scene, one, 1));
+}
+
+TEST(nvn_motion_jitters_the_scene_bank_copy_only_when_it_holds_the_found_camera)
+{
+    const float rm[16] = { 1.2f, 0, 0, 0, 0, 2.1f, 0, 0, 0, 0, 0, 0.1f, 0, 0, -1, 0 };
+    const uint32_t flags = RL_CAMFIND_COLUMN_MAJOR | RL_CAMFIND_Y_UP;
+    float cm[16];
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++)
+            cm[c * 4 + r] = rm[r * 4 + c];
+    uint8_t bank[256] = { 0 }, want[256];
+    memcpy(bank + 0x40, cm, sizeof cm);
+    memcpy(want, bank, sizeof want);
+    const float ndc[2] = { 0.001f, -0.002f };
+    float j[16];
+    memcpy(j, cm, sizeof j);
+    rl_camfind_jitter(j, flags, ndc);
+    memcpy(want + 0x40, j, sizeof j);
+    CHECK(nvn_motion_jitter_bank(bank, sizeof bank, 0x40, flags, cm, ndc));
+    CHECK(!memcmp(bank, want, sizeof bank));
+    /* A view matrix (no projection) where the camera was: not the scene's, left as it is. */
+    const float view[16] = { 1, 0, 0, 5, 0, 1, 0, 2, 0, 0, 1, -3, 0, 0, 0, 1 };
+    uint8_t other[256] = { 0 }, same[256];
+    memcpy(other + 0x40, view, sizeof view);
+    memcpy(same, other, sizeof same);
+    CHECK(!nvn_motion_jitter_bank(other, sizeof other, 0x40, flags, cm, ndc));
+    CHECK(!memcmp(other, same, sizeof other));
+    /* A bank too short for the matrix: nothing. */
+    CHECK(!nvn_motion_jitter_bank(bank, 0x40 + 32, 0x40, flags, cm, ndc));
 }

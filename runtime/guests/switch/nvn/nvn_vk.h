@@ -1228,6 +1228,20 @@ void nvn_motion_retarget_scale(const uint32_t crop[4], uint32_t nw, uint32_t nh,
  * instead of the scene's target (its size in w, h), or NULL to draw where the guest asked (and the pass is not native).
  */
 VkImageView nvn_motion_native_target(const nvn_gfx *st, uint32_t layers, uint32_t *w, uint32_t *h);
+/**
+ * @brief Jitters the found camera in a host copy of a scene draw's bank (n bytes) at off, in the camera's layout
+ * (flags), by ndc (rl_camfind_jitter), when the matrix there is a perspective of the same kind as ref (the camera the
+ * search last held); false and bank unchanged otherwise (the bank does not hold the scene's camera this time).
+ */
+/**
+ * @brief For user bank b of stage s of the draw being recorded, held in bank (n bytes, a host copy): jitters the found
+ * camera there when the frame is jittered and the draw is a scene draw (nvn_motion_jitter_bank); true when it did.
+ */
+bool nvn_motion_jitter_ubo(uint32_t s, uint32_t b, uint8_t *bank, uint64_t n);
+/** @brief Whether the draw being recorded is a scene draw of a jittered frame (its camera bank is then copied). */
+bool nvn_motion_jitter_draw(void);
+bool nvn_motion_jitter_bank(uint8_t *bank, uint64_t n, uint32_t off, uint32_t flags, const float ref[16],
+                            const float ndc[2]);
 /** @brief Slot slot's batch finished: the scene upscaler may reuse what its records held (as nvn_dlss_reset). */
 void nvn_motion_reset(uint32_t slot);
 /** @brief A pass opened for a partial area (a clear): never native. */
