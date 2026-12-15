@@ -38,6 +38,7 @@ pub(super) struct SourceView {
     manual: Option<&'static str>,
     picker: Option<Kind>,
     input: String,
+    interface: String,
     focus_input: bool,
     focused_once: bool,
     checked: bool,
@@ -86,10 +87,71 @@ impl SourceView {
         view
     }
     fn open_library(&mut self, path: &std::path::Path) {
-        match crate::addons::Project::open(path).and_then(review::Review::library) {
-            Ok(review) => self.review = Some(review),
+        let imported = path.is_file() && crate::scan::is_library(path);
+        let project = if imported {
+            self.import_library(path)
+        } else {
+            crate::addons::Project::open(if path.is_file() {
+                path.parent().unwrap_or(path)
+            } else {
+                path
+            })
+        };
+        match project.and_then(review::Review::library) {
+            Ok(review) => {
+                if imported {
+                    self.select(review.request.project.clone());
+                }
+                self.review = Some(review);
+            }
             Err(e) => self.error = Some(e.to_string()),
         }
+    }
+    fn import_library(&self, path: &std::path::Path) -> std::io::Result<crate::addons::Project> {
+        use std::io::Error;
+        let cli = self
+            .relift
+            .as_deref()
+            .ok_or_else(|| Error::other("Select a relift executable."))?;
+        let root = self
+            .library
+            .as_deref()
+            .ok_or_else(|| Error::other("Choose a project folder in Settings."))?;
+        let abi = PathBuf::from(self.interface.trim())
+            .canonicalize()
+            .map_err(|_| Error::other("Choose the library’s interface file (.toml)."))?;
+        if !abi.is_file() {
+            return Err(Error::other("Choose the library’s interface file (.toml)."));
+        }
+        let source = path.canonicalize()?;
+        let name = settings_view::project_dir_name(
+            &path.file_stem().unwrap_or_default().to_string_lossy(),
+        );
+        let dir = root.join(format!("{name}-library"));
+        std::fs::create_dir_all(root)?;
+        std::fs::create_dir(&dir).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                Error::other(format!(
+                    "Open the existing project instead: {}",
+                    dir.display()
+                ))
+            } else {
+                e
+            }
+        })?;
+        let result = relift_proc::command(cli)
+            .current_dir(&dir)
+            .args(["import", "--as", "library", "--abi"])
+            .arg(abi)
+            .arg(source)
+            .output();
+        if !result.as_ref().is_ok_and(|v| v.status.success()) {
+            let _ = std::fs::remove_dir(&dir);
+            return Err(Error::other(
+                String::from_utf8_lossy(&result?.stderr).trim().to_owned(),
+            ));
+        }
+        crate::addons::Project::open(&dir)
     }
     pub(super) fn existing(
         cli: &std::path::Path,
@@ -317,6 +379,21 @@ impl SourceView {
         }
         match inspect_source(&path) {
             Ok(info) => {
+                if self.selection.is_none()
+                    && self.interface.is_empty()
+                    && !info.is_project
+                    && info.detected == Some("library")
+                {
+                    if let Some(abi) = [
+                        path.with_file_name("api.toml"),
+                        path.with_file_name("abi.toml"),
+                    ]
+                    .into_iter()
+                    .find(|p| p.is_file())
+                    {
+                        self.interface = abi.display().to_string();
+                    }
+                }
                 self.selection = Some((path, info));
                 self.picker = None;
             }
@@ -887,7 +964,17 @@ impl SourceView {
                     change = ui.link("Change…").nav().clicked();
                 });
             });
-        if !info.is_project {
+        if !info.is_project && info.detected == Some("library") {
+            ui.label(RichText::new("Interface file").font(bold(15.)));
+            ui.label(RichText::new("Choose the TOML file that describes the functions this library offers and needs.").color(tone_mut()));
+            ui.add(
+                egui::TextEdit::singleline(&mut self.interface)
+                    .min_size(vec2(0., 44.))
+                    .desired_width(f32::INFINITY)
+                    .hint_text("Interface file (.toml)"),
+            )
+            .nav_field("Interface file", &mut self.interface);
+        } else if !info.is_project {
             ui.add_space(4.);
             ui.label(RichText::new("Source system").font(bold(15.)));
             let detected = info.detected.map_or_else(
@@ -1136,6 +1223,42 @@ mod tests {
             launcher.builds.front().and_then(SourceView::job_id),
             Some(id)
         );
+    }
+
+    #[test]
+    fn raw_library_selection_never_starts_a_game_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("counter.so");
+        crate::fixture_file(&path, b"\x7fELF").unwrap();
+        let mut view = SourceView::default();
+        view.select(path);
+        let (_, info) = view.selection.unwrap();
+        assert_eq!(info.selected(Some("linux")), Some("library"));
+        assert!(!info.is_project);
+        assert!(!dir.path().join("relift.toml").exists());
+    }
+
+    #[test]
+    #[ignore = "requires RELIFT_LIBRARY_CLI and the counter fixture in RELIFT_LIBRARY_PROJECT"]
+    fn import_library_from_binary_and_adjacent_interface() {
+        let src = PathBuf::from(std::env::var_os("RELIFT_LIBRARY_PROJECT").unwrap());
+        let lib = tempfile::tempdir().unwrap();
+        let mut view = SourceView {
+            library: Some(lib.path().to_owned()),
+            relift: std::env::var_os("RELIFT_LIBRARY_CLI").map(Into::into),
+            ..Default::default()
+        };
+        let file = src.join("counter.so");
+        view.select(file.clone());
+        view.open_library(&file);
+        let request = &view.review.as_ref().expect("import failed").request;
+        assert_eq!(request.title, "demo");
+        assert!(request.project.starts_with(lib.path()));
+        assert_eq!(request.library.as_ref().unwrap().root, file);
+        assert!(request.project.join("relift.toml").exists());
+        view.review = None;
+        view.open_library(&file);
+        assert!(view.review.is_none(), "never overwrite an existing project");
     }
 
     #[test]

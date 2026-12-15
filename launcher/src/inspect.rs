@@ -24,7 +24,7 @@ impl SourceInspection {
     /// A project keeps the guest it was imported with; manual picks are ignored.
     #[must_use]
     pub fn selected(&self, manual: Option<&'static str>) -> Option<&'static str> {
-        if self.is_project {
+        if self.is_project || self.detected == Some("library") {
             return self.detected;
         }
         manual
@@ -133,6 +133,14 @@ pub fn inspect_source(path: &Path) -> io::Result<SourceInspection> {
         });
     }
     let header = prefix(path)?;
+    if crate::scan::is_library(path) {
+        return Ok(SourceInspection {
+            detected: Some("library"),
+            evidence: "Shared library · Builds a library, not a game.".into(),
+            is_project: false,
+            name: None,
+        });
+    }
     if path
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("toml"))
