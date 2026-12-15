@@ -315,12 +315,19 @@ fn build(
                 &sink,
             )?;
             for result in results {
-                if let Some(bad) = result.unlifted.first() {
-                    return Err(format!(
-                        "unsupported instruction at {:#x}: {:?}",
-                        bad.at, bad.failure
-                    )
-                    .into());
+                for bad in &result.unlifted {
+                    if !x64 {
+                        return Err(format!(
+                            "unsupported instruction at {:#x}: {:?}",
+                            bad.at, bad.failure
+                        )
+                        .into());
+                    }
+                    eprintln!(
+                        "relift build: not lifted at {:#x} (a call there fails with GUEST): {}",
+                        bad.at, bad.failure.message
+                    );
+                    unlifted.push(format!("{:#x}", bad.at));
                 }
             }
         }

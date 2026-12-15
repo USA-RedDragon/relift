@@ -5,7 +5,10 @@
 #include <string.h>
 static void fault(void *user, int status, uint64_t pc, const char *name)
 {
-    assert(status == STREAMS_IMPORT && pc != 0 && !strcmp(name, "fputs@GLIBC_2.2.5"));
+    if (*(int *)user)
+        assert(status == STREAMS_GUEST && pc && !name);
+    else
+        assert(status == STREAMS_IMPORT && pc != 0 && !strcmp(name, "fputs@GLIBC_2.2.5"));
     ++*(int *)user;
 }
 
@@ -21,6 +24,7 @@ int main(void)
         assert(out == STREAMS_STDIN + (unsigned)i);
     }
     assert(streams_call_choose(instance, 3, &out) == STREAMS_IMPORT);
-    assert(count == 1 && !streams_close(instance));
+    assert(streams_call_choose(instance, 4, &out) == STREAMS_GUEST);
+    assert(count == 2 && !streams_close(instance));
     puts("SysV: opaque stdin/out/err tokens and refused import OK");
 }
