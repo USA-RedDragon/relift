@@ -32,6 +32,8 @@ pub mod trap {
     pub const UNALIGNED: u32 = 12;
     /// `memory.atomic.wait` on a memory that is not shared.
     pub const UNSHARED: u32 = 13;
+    /// Out-of-bounds table access.
+    pub const TABLE: u32 = 10;
 }
 
 /// The synthetic address of the thunk of the call at module offset `pc`.
@@ -182,7 +184,8 @@ fn effect(m: &Module, op: &Operator<'_>) -> Option<(u32, u32)> {
         O::MemorySize { .. } => (0, 1),
         O::MemoryGrow { .. } => (1, 1),
         O::MemoryCopy { .. } | O::MemoryFill { .. } | O::MemoryInit { .. } => (3, 0),
-        O::DataDrop { .. } => (0, 0),
+        O::DataDrop { .. } | O::ElemDrop { .. } => (0, 0),
+        O::TableInit { .. } | O::TableCopy { .. } => (3, 0),
         O::Call { function_index } => {
             let t = m.func_type(*function_index);
             (t.params.len() as u32, t.results.len() as u32)
@@ -1136,6 +1139,51 @@ fn lift_op(
             let bad = b.or(bad_s, bad_d);
             b.guard(bad, trap::MEMORY);
             b.intrinsic("wasm.init", &[seg, d, s, n], None);
+        }
+        O::TableInit { elem_index, table } => {
+            let n = cx.get(b, top(0), Width::W32);
+            let n = b.zext(n, Width::W64);
+            let s = cx.get(b, top(1), Width::W32);
+            let s = b.zext(s, Width::W64);
+            let d = cx.get(b, top(2), Width::W32);
+            let d = b.zext(d, Width::W64);
+            let seg = konst(b, Width::W64, u64::from(*elem_index));
+            let tb = konst(b, Width::W64, u64::from(*table));
+            let len = b.intrinsic("wasm.pure_elem_len", &[seg], Some(Width::W64));
+            let size = b.intrinsic("wasm.pure_table_size", &[tb], Some(Width::W64));
+            let send = b.add(s, n);
+            let bad_s = b.cmp(CmpOp::Ult, len, send);
+            let dend = b.add(d, n);
+            let bad_d = b.cmp(CmpOp::Ult, size, dend);
+            let bad = b.or(bad_s, bad_d);
+            b.guard(bad, trap::TABLE);
+            b.intrinsic("wasm.table_init", &[tb, seg, d, s, n], None);
+        }
+        O::ElemDrop { elem_index } => {
+            let seg = konst(b, Width::W64, u64::from(*elem_index));
+            b.intrinsic("wasm.elem_drop", &[seg], None);
+        }
+        O::TableCopy {
+            dst_table,
+            src_table,
+        } => {
+            let n = cx.get(b, top(0), Width::W32);
+            let n = b.zext(n, Width::W64);
+            let s = cx.get(b, top(1), Width::W32);
+            let s = b.zext(s, Width::W64);
+            let d = cx.get(b, top(2), Width::W32);
+            let d = b.zext(d, Width::W64);
+            let dt = konst(b, Width::W64, u64::from(*dst_table));
+            let st = konst(b, Width::W64, u64::from(*src_table));
+            let dsize = b.intrinsic("wasm.pure_table_size", &[dt], Some(Width::W64));
+            let ssize = b.intrinsic("wasm.pure_table_size", &[st], Some(Width::W64));
+            let send = b.add(s, n);
+            let bad_s = b.cmp(CmpOp::Ult, ssize, send);
+            let dend = b.add(d, n);
+            let bad_d = b.cmp(CmpOp::Ult, dsize, dend);
+            let bad = b.or(bad_s, bad_d);
+            b.guard(bad, trap::TABLE);
+            b.intrinsic("wasm.table_copy", &[dt, st, d, s, n], None);
         }
         O::DataDrop { data_index } => {
             let seg = konst(b, Width::W64, u64::from(*data_index));

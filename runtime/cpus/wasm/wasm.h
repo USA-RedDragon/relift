@@ -42,6 +42,9 @@ typedef struct rl_wasm_module {
     uint32_t ndata;
     const uint8_t *const *data;
     const uint32_t *data_len;
+    uint32_t nelems;
+    const uint64_t *const *elem;
+    const uint32_t *elem_len;
     uint32_t nexports;
     const rl_wasm_export *exports;
     uint32_t nimports;

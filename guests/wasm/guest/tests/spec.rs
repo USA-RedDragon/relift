@@ -17,7 +17,7 @@ use std::sync::Mutex;
 use relift_wasm_formats::{ExportKind, ImportKind, Module};
 use serde_json::Value;
 
-const DEFAULT_FILES: &str = "i32,i64,f32,f64,conversions,block,loop,br_table,call_indirect,memory,threads-atomic,threads-memory,memory_init";
+const DEFAULT_FILES: &str = "i32,i64,f32,f64,conversions,block,loop,br_table,call_indirect,memory,threads-atomic,threads-memory,memory_init,bulk,table_init,table_copy,imports,threads-imports";
 
 /// Files whose every command must pass.
 const MUST_PASS: &[&str] = &[
@@ -34,6 +34,11 @@ const MUST_PASS: &[&str] = &[
     "threads-atomic",
     "threads-memory",
     "memory_init",
+    "bulk",
+    "table_init",
+    "table_copy",
+    "imports",
+    "threads-imports",
 ];
 
 const MAX_VALS: usize = 16;
@@ -92,12 +97,44 @@ fn c_str(s: &str) -> String {
 
 /// The `main` that runs `cmds` against module `m`, and how many commands
 /// it had to skip.
-fn main_c(m: &Module, cmds: &[&Value]) -> (String, usize, usize) {
+/// The C of spectest function `name` (the reference interpreter's host
+/// module): each prints its arguments as the reference interpreter does.
+fn spectest_fn(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "print" => "",
+        "print_i32" => "printf(\"%d : i32\\n\", (int32_t)c->fp[0]);",
+        "print_i64" => "printf(\"%lld : i64\\n\", (long long)c->fp[0]);",
+        "print_f32" => "printf(\"%g : f32\\n\", (double)rl_wasm_f((uint32_t)c->fp[0]));",
+        "print_f64" => "printf(\"%g : f64\\n\", rl_wasm_d(c->fp[0]));",
+        "print_i32_f32" => {
+            "printf(\"%d : i32\\n%g : f32\\n\", (int32_t)c->fp[0], (double)rl_wasm_f((uint32_t)c->fp[1]));"
+        }
+        "print_f64_f64" => {
+            "printf(\"%g : f64\\n%g : f64\\n\", rl_wasm_d(c->fp[0]), rl_wasm_d(c->fp[1]));"
+        }
+        _ => return None,
+    })
+}
+
+/// The modules a script registered before a module, by the name it
+/// registered them as: their prefix in the program and their parse.
+type Registered<'a> = [(String, String, Module)];
+
+fn main_c(m: &Module, regs: &Registered<'_>, cmds: &[&Value]) -> (String, usize, usize) {
     let mut t = String::from(
         "#include <stdio.h>\n#include <string.h>\n#include <wasm.h>\nextern const rl_wasm_module m_module;\n",
     );
+    for (_, prefix, _) in regs {
+        let _ = writeln!(
+            t,
+            "extern const rl_wasm_module {prefix}_module;\nstatic rl_ctx *{prefix}_c;\nstatic uint8_t *{prefix}_mem;"
+        );
+    }
     let mut stubs = std::collections::BTreeSet::new();
-    for i in &m.imports {
+    let imports = std::iter::once(m)
+        .chain(regs.iter().map(|r| &r.2))
+        .flat_map(|x| x.imports.iter());
+    for i in imports {
         if let ImportKind::Func(_) = i.kind
             && i.module != "wasi_snapshot_preview1"
         {
@@ -105,10 +142,21 @@ fn main_c(m: &Module, cmds: &[&Value]) -> (String, usize, usize) {
             if !stubs.insert(name.clone()) {
                 continue;
             }
-            if i.module == "spectest" {
+            let reg = regs.iter().find(|r| r.0 == i.module);
+            let forward = reg.and_then(|(_, prefix, rm)| {
+                export(rm, &i.name, ExportKind::Func).map(|ix| (prefix, ix))
+            });
+            if i.module == "spectest"
+                && let Some(body) = spectest_fn(&i.name)
+            {
                 let _ = writeln!(
                     t,
-                    "RL_LIFTED({name}) {{ (void)c; (void)mem; return RL_OK; }}"
+                    "RL_LIFTED({name}) {{ (void)mem; {body} fflush(stdout); return RL_OK; }}"
+                );
+            } else if let Some((prefix, ix)) = forward {
+                let _ = writeln!(
+                    t,
+                    "RL_LIFTED({name}) {{ int t_ = rl_wasm_call({prefix}_c, {prefix}_mem, {ix}u, c->fp, c->fp); return t_ ? (uint64_t)rl_wasm_trap(c, mem, (uint32_t)t_, 0) : RL_OK; }}"
                 );
             } else {
                 let _ = writeln!(
@@ -212,19 +260,27 @@ fn main_c(m: &Module, cmds: &[&Value]) -> (String, usize, usize) {
     } else {
         "rl_wasm_new(&m_module, &mem)"
     };
-    let mut gi = 0;
     let mut inits = String::new();
-    for i in &m.imports {
-        if let ImportKind::Global(g) = i.kind {
-            let v: u64 = match (i.name.as_str(), g.ty) {
-                (_, relift_wasm_formats::ValType::F32) => u64::from(666.6f32.to_bits()),
-                (_, relift_wasm_formats::ValType::F64) => 666.6f64.to_bits(),
-                _ => 666,
-            };
-            let _ = writeln!(inits, "    c->g[{gi}] = UINT64_C({v:#x});");
-            gi += 1;
-        }
+    for (_, prefix, rm) in regs {
+        let new = if rm
+            .imports
+            .iter()
+            .any(|i| i.module == "spectest" && matches!(i.kind, ImportKind::Memory(_)))
+        {
+            format!("rl_wasm_new_import(&{prefix}_module, 1, 2, &{prefix}_mem)")
+        } else {
+            format!("rl_wasm_new(&{prefix}_module, &{prefix}_mem)")
+        };
+        let _ = writeln!(
+            inits,
+            "    {prefix}_c = {new};\n    if (!{prefix}_c) {{ printf(\"BROKEN new {prefix}\\n\"); return 1; }}\n{}    if (rl_wasm_instantiate({prefix}_c, {prefix}_mem)) {{ printf(\"BROKEN instantiate {prefix}\\n\"); return 1; }}",
+            spectest_globals(rm, &format!("{prefix}_c"))
+        );
     }
+    inits.push_str(
+        "    rl_ctx *c = NEWCTX;\n    if (!c) { printf(\"BROKEN new\\n\"); return 1; }\n",
+    );
+    inits.push_str(&spectest_globals(m, "c"));
     let _ = write!(
         t,
         r#"
@@ -242,8 +298,6 @@ static int nan_ok(uint8_t k, uint64_t v)
 int main(void)
 {{
     uint8_t *mem;
-    rl_ctx *c = {new_ctx};
-    if (!c) {{ printf("BROKEN new\n"); return 1; }}
 {inits}    int t = rl_wasm_instantiate(c, mem);
     if (t) {{ printf("BROKEN instantiate %s\n", rl_wasm_trap_message((uint32_t)t)); return 1; }}
     for (size_t i = 0; i < sizeof cmds / sizeof cmds[0]; i++) {{
@@ -288,10 +342,35 @@ int main(void)
 }}
 "#
     );
-    (t, skipped, n)
+    (t.replace("NEWCTX", new_ctx), skipped, n)
 }
 
-fn run_module(dir: &Path, wasm: &[u8], cmds: &[&Value], tally: &Mutex<Tally>, file: &str) {
+/// Sets the spectest globals module `m` imports in context `c`.
+fn spectest_globals(m: &Module, c: &str) -> String {
+    let mut out = String::new();
+    let mut gi = 0;
+    for i in &m.imports {
+        if let ImportKind::Global(g) = i.kind {
+            let v: u64 = match g.ty {
+                relift_wasm_formats::ValType::F32 => u64::from(666.6f32.to_bits()),
+                relift_wasm_formats::ValType::F64 => 666.6f64.to_bits(),
+                _ => 666,
+            };
+            let _ = writeln!(out, "    {c}->g[{gi}] = UINT64_C({v:#x});");
+            gi += 1;
+        }
+    }
+    out
+}
+
+fn run_module(
+    dir: &Path,
+    wasm: &[u8],
+    regs: &[(String, PathBuf)],
+    cmds: &[&Value],
+    tally: &Mutex<Tally>,
+    file: &str,
+) {
     let fail_all = |note: String, n: usize| {
         let mut t = tally.lock().unwrap_or_else(|e| e.into_inner());
         t.broken += 1;
@@ -323,9 +402,34 @@ fn run_module(dir: &Path, wasm: &[u8], cmds: &[&Value], tally: &Mutex<Tally>, fi
                 .push(format!("{file}: not lifted at {pc:#x}: {why}"));
         }
     }
-    let (main, skipped, n) = main_c(&m, cmds);
+    let mut reg_mods = Vec::new();
+    let mut reg_built = Vec::new();
+    for (k, (name, path)) in regs.iter().enumerate() {
+        if !m.imports.iter().any(|i| &i.module == name) {
+            continue;
+        }
+        let bytes = std::fs::read(path).expect("reads the registered module");
+        let prefix = format!("r{k}");
+        let (Ok(rm), Ok(rb)) = (
+            relift_wasm_formats::parse(&bytes),
+            relift_wasm::build(&bytes, &prefix),
+        ) else {
+            return fail_all(format!("{file}: registered {name} does not lift"), counted);
+        };
+        reg_mods.push((name.clone(), prefix.clone(), rm));
+        reg_built.push((prefix, rb));
+    }
+    let (main, skipped, n) = main_c(&m, &reg_mods, cmds);
     tally.lock().unwrap_or_else(|e| e.into_inner()).skip += skipped;
-    let exe = match std::panic::catch_unwind(|| support::build(dir, &built, &main)) {
+    let extra: Vec<(&str, &relift_wasm::Built)> =
+        reg_built.iter().map(|(p, b)| (p.as_str(), b)).collect();
+    let exe = match std::panic::catch_unwind(|| {
+        if extra.is_empty() {
+            support::build(dir, &built, &main)
+        } else {
+            support::build_with(dir, &built, &extra, &main)
+        }
+    }) {
         Ok(e) => e,
         Err(_) => return fail_all(format!("{file}: C did not compile ({})", dir.display()), n),
     };
@@ -358,27 +462,39 @@ fn run_module(dir: &Path, wasm: &[u8], cmds: &[&Value], tally: &Mutex<Tally>, fi
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A module of a script: its file, the modules registered before it, and
+/// its commands.
+type Group<'a> = (PathBuf, Vec<(String, PathBuf)>, Vec<&'a Value>);
+
 fn run_file(spec: &Path, name: &str, scratch: &Path) -> Tally {
     let folder = spec.join(name);
     let text =
         std::fs::read_to_string(folder.join(format!("{name}.json"))).expect("reads the json");
     let doc: Value = serde_json::from_str(&text).expect("parses the json");
     let cmds = doc["commands"].as_array().expect("commands");
-    let mut groups: Vec<(PathBuf, Vec<&Value>)> = Vec::new();
+    let mut groups: Vec<Group<'_>> = Vec::new();
+    let mut regs: Vec<(String, PathBuf)> = Vec::new();
     let tally = Mutex::new(Tally::default());
     for c in cmds {
         match c["type"].as_str() {
             Some("module") => {
                 let f = c["filename"].as_str().unwrap_or("");
-                groups.push((folder.join(f), Vec::new()));
+                groups.push((folder.join(f), regs.clone(), Vec::new()));
             }
             Some("assert_return" | "assert_trap" | "assert_exhaustion" | "action") => {
                 match groups.last_mut() {
-                    Some(g) => g.1.push(c),
+                    Some(g) => g.2.push(c),
                     None => tally.lock().unwrap_or_else(|e| e.into_inner()).skip += 1,
                 }
             }
-            Some("assert_uninstantiable" | "assert_unlinkable" | "register") => {
+            Some("register") => match (c["as"].as_str(), groups.last()) {
+                (Some(name), Some(g)) if c["name"].is_null() => {
+                    regs.retain(|r| r.0 != name);
+                    regs.push((name.to_string(), g.0.clone()));
+                }
+                _ => tally.lock().unwrap_or_else(|e| e.into_inner()).skip += 1,
+            },
+            Some("assert_uninstantiable" | "assert_unlinkable") => {
                 tally.lock().unwrap_or_else(|e| e.into_inner()).skip += 1
             }
             _ => {}
@@ -391,13 +507,13 @@ fn run_file(spec: &Path, name: &str, scratch: &Path) -> Tally {
             s.spawn(|| {
                 loop {
                     let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some((wasm, cmds)) = groups.get(i) else {
+                    let Some((wasm, regs, cmds)) = groups.get(i) else {
                         break;
                     };
                     let bytes = std::fs::read(wasm).expect("reads the module");
                     let dir = scratch.join(format!("{name}-{i}"));
                     let _ = std::fs::create_dir_all(&dir);
-                    run_module(&dir, &bytes, cmds, &tally, name);
+                    run_module(&dir, &bytes, regs, cmds, &tally, name);
                 }
             });
         }

@@ -232,8 +232,51 @@ fn data(t: &mut String, m: &Module) {
     );
 }
 
+fn elems(t: &mut String, m: &Module) {
+    for (si, e) in m.elems.iter().enumerate() {
+        let mut line = String::new();
+        for (k, it) in e.items.iter().enumerate() {
+            let v = match it {
+                ConstExpr::RefFunc(f) => u64::from(*f) + 1,
+                _ => 0,
+            };
+            let _ = write!(line, "{v},");
+            if k % 32 == 31 {
+                line.push('\n');
+            }
+        }
+        if e.items.is_empty() {
+            line.push('0');
+        }
+        let _ = writeln!(
+            t,
+            "static const uint64_t elem{si}[{}] = {{{line}}};",
+            e.items.len().max(1)
+        );
+    }
+    let names: Vec<String> = (0..m.elems.len()).map(|i| format!("elem{i}")).collect();
+    let lens: Vec<String> = m.elems.iter().map(|e| e.items.len().to_string()).collect();
+    let _ = writeln!(
+        t,
+        "static const uint64_t *const elem_seg[{}] = {{{}}};\nstatic const uint32_t elem_len[{}] = {{{}}};\n",
+        m.elems.len().max(1),
+        if names.is_empty() {
+            "0".into()
+        } else {
+            names.join(", ")
+        },
+        m.elems.len().max(1),
+        if lens.is_empty() {
+            "0".into()
+        } else {
+            lens.join(", ")
+        }
+    );
+}
+
 fn instantiate(t: &mut String, m: &Module, prefix: &str) {
     data(t, m);
+    elems(t, m);
     let gi = m.global_types().len() - m.globals.len();
     let _ = writeln!(
         t,
@@ -244,6 +287,9 @@ fn instantiate(t: &mut String, m: &Module, prefix: &str) {
     }
     for (si, e) in m.elems.iter().enumerate() {
         let ElemMode::Active { table, offset } = e.mode else {
+            if e.mode == ElemMode::Declared {
+                let _ = writeln!(t, "    c->elem_dropped[{si}] = 1;");
+            }
             continue;
         };
         let n = e.items.len();
@@ -259,6 +305,7 @@ fn instantiate(t: &mut String, m: &Module, prefix: &str) {
             };
             let _ = writeln!(t, "        rl_wasm_set_elem(c, tb, off + {k}, {v});");
         }
+        let _ = writeln!(t, "        c->elem_dropped[{si}] = 1;");
         t.push_str("    }\n");
     }
     for (si, d) in m.data.iter().enumerate() {
@@ -357,10 +404,11 @@ fn exports(t: &mut String, m: &Module, prefix: &str) {
     let start = m.start.map_or(-1i64, i64::from);
     let _ = writeln!(
         t,
-        "const rl_wasm_module {prefix}_module = {{\n    .nfuncs = {total},\n    .funcs = funcs,\n    .func_type = func_type,\n    .func_frame = func_frame,\n    .func_arity = func_arity,\n    .nglobals = {},\n    .ntables = {},\n    .table_lim = table_lim,\n    .has_memory = {has},\n    .mem_min = {min},\n    .mem_max = {max},\n    .mem_shared = {shared},\n    .ndata = {},\n    .data = data_seg,\n    .data_len = data_len,\n    .nexports = {},\n    .exports = exports,\n    .nimports = {},\n    .imports = imports,\n    .start = {start},\n    .instantiate = {prefix}_instantiate,\n}};",
+        "const rl_wasm_module {prefix}_module = {{\n    .nfuncs = {total},\n    .funcs = funcs,\n    .func_type = func_type,\n    .func_frame = func_frame,\n    .func_arity = func_arity,\n    .nglobals = {},\n    .ntables = {},\n    .table_lim = table_lim,\n    .has_memory = {has},\n    .mem_min = {min},\n    .mem_max = {max},\n    .mem_shared = {shared},\n    .ndata = {},\n    .data = data_seg,\n    .data_len = data_len,\n    .nelems = {},\n    .elem = elem_seg,\n    .elem_len = elem_len,\n    .nexports = {},\n    .exports = exports,\n    .nimports = {},\n    .imports = imports,\n    .start = {start},\n    .instantiate = {prefix}_instantiate,\n}};",
         m.global_types().len(),
         tables.len(),
         m.data.len(),
+        m.elems.len(),
         m.exports.len(),
         m.imports.len()
     );

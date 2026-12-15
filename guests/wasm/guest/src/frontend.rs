@@ -124,6 +124,11 @@ impl Frontend for Wasm {
             "wasm.pure_seg_len" => format!("rl_wasm_seg_len(c, {})", a(0)),
             "wasm.init" => format!("rl_wasm_init_seg(c, mem, {})", args.join(", ")),
             "wasm.drop" => format!("(void)(c->dropped[{}] = 1)", a(0)),
+            "wasm.pure_elem_len" => format!("rl_wasm_elem_len(c, {})", a(0)),
+            "wasm.pure_table_size" => format!("(uint64_t)c->tables[{}].size", a(0)),
+            "wasm.table_init" => format!("rl_wasm_table_init(c, {})", args.join(", ")),
+            "wasm.table_copy" => format!("rl_wasm_table_copy(c, {})", args.join(", ")),
+            "wasm.elem_drop" => format!("(void)(c->elem_dropped[{}] = 1)", a(0)),
             "wasm.wait" => format!("rl_wasm_wait(c, mem, {})", args.join(", ")),
             "wasm.notify" => format!("rl_wasm_notify(c, mem, {}, (uint32_t){})", a(0), a(1)),
             "wasm.copy" => format!(

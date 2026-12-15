@@ -111,6 +111,20 @@ void rl_wasm_init_seg(rl_ctx *c, uint8_t *mem, uint64_t k, uint64_t d, uint64_t 
     memcpy(mem + d, c->mod->data[k] + s, (size_t)n);
 }
 
+uint64_t rl_wasm_elem_len(const rl_ctx *c, uint64_t k) { return c->elem_dropped[k] ? 0 : c->mod->elem_len[k]; }
+
+void rl_wasm_table_init(rl_ctx *c, uint64_t t, uint64_t k, uint64_t d, uint64_t s, uint64_t n)
+{
+    rl_wasm_table *tb = &c->tables[t];
+    for (uint64_t i = 0; i < n; i++)
+        rl_wasm_set_elem(c, tb, d + i, c->mod->elem[k][s + i]);
+}
+
+void rl_wasm_table_copy(rl_ctx *c, uint64_t dt, uint64_t st, uint64_t d, uint64_t s, uint64_t n)
+{
+    memmove(&c->tables[dt].e[d], &c->tables[st].e[s], (size_t)n * sizeof(rl_wasm_elem));
+}
+
 rl_ctx *rl_wasm_new(const rl_wasm_module *m, uint8_t **mem) { return create(m, m->mem_min, m->mem_max, mem); }
 
 rl_ctx *rl_wasm_new_import(const rl_wasm_module *m, uint64_t pages, uint64_t max_pages, uint8_t **mem)
@@ -164,7 +178,8 @@ static rl_ctx *ctx_rest(rl_ctx *c, const rl_wasm_module *m)
     c->fp_hi = stack + RL_WASM_STACK_SLOTS;
     c->depth_max = RL_WASM_DEPTH_MAX;
     c->dropped = calloc(m->ndata ? m->ndata : 1, 1);
-    if (!c->dropped)
+    c->elem_dropped = calloc(m->nelems ? m->nelems : 1, 1);
+    if (!c->dropped || !c->elem_dropped)
         return NULL;
     return c;
 }

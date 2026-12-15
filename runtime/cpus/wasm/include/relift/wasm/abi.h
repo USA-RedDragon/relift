@@ -79,6 +79,8 @@ struct rl_ctx {
     struct rl_wasm_shared *shared;
     /** @brief Per passive data segment: 1 once dropped (data.drop, or every active segment after instantiation). */
     uint8_t *dropped;
+    /** @brief Per element segment: 1 once dropped (elem.drop, or every active and declared segment after instantiation). */
+    uint8_t *elem_dropped;
     /** @brief The core's block. */
     rl_pending pend;
     struct rl_thread *thread;
@@ -115,6 +117,13 @@ static inline uint64_t rl_wasm_size(const rl_ctx *c)
 RL_RUNTIME_API uint64_t rl_wasm_seg_len(const rl_ctx *c, uint64_t k);
 /** @brief memory.init after the lifted code checked both ranges: n bytes of segment k from s to memory at d. */
 RL_RUNTIME_API void rl_wasm_init_seg(rl_ctx *c, uint8_t *mem, uint64_t k, uint64_t d, uint64_t s, uint64_t n);
+
+/** @brief The items of element segment k that table.init may read: none once it was dropped. */
+RL_RUNTIME_API uint64_t rl_wasm_elem_len(const rl_ctx *c, uint64_t k);
+/** @brief table.init after the lifted code checked both ranges: n items of segment k from s into table t at d. */
+RL_RUNTIME_API void rl_wasm_table_init(rl_ctx *c, uint64_t t, uint64_t k, uint64_t d, uint64_t s, uint64_t n);
+/** @brief table.copy after the lifted code checked both ranges: n elements of table st from s to table dt at d. */
+RL_RUNTIME_API void rl_wasm_table_copy(rl_ctx *c, uint64_t dt, uint64_t st, uint64_t d, uint64_t s, uint64_t n);
 
 /** @brief Selectors of the atomic helpers below, as relift-emit names them. */
 #define RL_ORD_PLAIN 0
