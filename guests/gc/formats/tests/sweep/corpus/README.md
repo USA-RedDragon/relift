@@ -63,4 +63,8 @@ Run programs serially. The relift dump counts VI field boundaries, while
 Dolphin ImmediateXFB counts display copies; compare the same scene, not a
 blank initialization field. Do not stretch the XFB or run a second YUV
 conversion. `RELIFT_GC_DUMP_RAW=1` selects pre-conversion EFB display copies
-instead, for isolating a copy or scanout difference.
+instead, for isolating a copy or scanout difference. For old Dolphin
+references captured with its vertical copy filter disabled, use
+`RELIFT_GC_DISABLE_COPY_FILTER=1` on relift as well. This folds neighboring
+row weights into the center **during the display copy into guest RAM**;
+it is not a postprocess or the default. It does not affect texture copies.

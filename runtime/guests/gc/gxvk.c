@@ -68,7 +68,7 @@ typedef struct gx_pipe {
 
 struct rl_gxvk {
     gx_memory mem;
-    bool raw_capture;
+    bool raw_capture, disable_copy_filter;
     pthread_mutex_t lock;
     const rlvk_dev *d;
     struct {
@@ -1400,10 +1400,18 @@ void rl_gxvk_copy(void *user, const rlfl_copy *c)
         if (c->depth)
             words += (size_t)RL_GXVK_EFB_W * RL_GXVK_EFB_H * 4;
         gx_source src = { words, r.width, r.height, top, bottom, c };
-        if (c->to_texture)
+        if (c->to_texture) {
             gx_texture_copy(g->mem, &src);
-        else
+        } else if (g->disable_copy_filter) {
+            /* Preserve the gain even for non-normalized guest coefficients. */
+            rlfl_copy center = *c;
+            center.filter[1] += c->filter[0] + c->filter[2];
+            center.filter[0] = center.filter[2] = 0;
+            src.copy = &center;
             gx_display_copy(g->mem, &src);
+        } else {
+            gx_display_copy(g->mem, &src);
+        }
     }
     if (!xfb || (g->mem.bytes && !g->raw_capture))
         goto out;
@@ -1801,6 +1809,9 @@ rl_gxvk *rl_gxvk_create(void)
         return NULL;
     pthread_mutex_init(&g->lock, NULL);
     g->d = d;
+    /* RELIFT_GC_DISABLE_COPY_FILTER=1 matches reference dumps made without vertical XFB filtering. */
+    const char *filter = getenv("RELIFT_GC_DISABLE_COPY_FILTER");
+    g->disable_copy_filter = filter && !strcmp(filter, "1");
     dump_env(g);
     if (!setup(g)) {
         rl_gxvk_destroy(g);

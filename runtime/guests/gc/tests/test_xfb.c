@@ -16,6 +16,30 @@ static void fill(rl_gxvk *g, unsigned x, unsigned y, unsigned w, unsigned h, uin
     rl_gxvk_copy(g, &c);
 }
 
+TEST(gx_display_copy_can_match_an_unfiltered_software_reference)
+{
+    setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0);
+    rl_gxvk_require();
+    for (int disable = 0; disable <= 1; disable++) {
+        setenv("RELIFT_GC_DISABLE_COPY_FILTER", disable ? "1" : "0", 1);
+        rl_gxvk *g = rl_gxvk_create();
+        unsetenv("RELIFT_GC_DISABLE_COPY_FILTER");
+        if (!g)
+            return;
+        uint8_t mem[128] = { 0 };
+        rl_gxvk_set_mem1(g, mem, sizeof mem, NULL);
+        fill(g, 0, 0, 16, 3, 0x000000ffu);
+        fill(g, 0, 1, 16, 1, 0xffffffffu);
+        rlfl_copy c = { .dest = 32, .src = { 0, 0, 16, 3 }, .stride = 32, .filter = { 16, 32, 16 },
+                        .clamp = 3, .y_scale = 256 };
+        rl_gxvk_copy(g, &c);
+        CHECK_EQ(mem[32], disable ? 16 : 70);
+        CHECK_EQ(mem[64], disable ? 235 : 125);
+        CHECK_EQ(mem[96], disable ? 16 : 70);
+        rl_gxvk_destroy(g);
+    }
+}
+
 TEST(gx_display_copy_writes_yuyv_and_preserves_partial_rows)
 {
     setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0);
@@ -62,16 +86,18 @@ TEST(gx_display_copy_writes_yuyv_and_preserves_partial_rows)
     CHECK_EQ(rl_gxvk_frame(g, frame, sizeof frame, &w, &h), 1);
     CHECK_EQ(w, 16);
     CHECK_EQ(h, 1);
-    CHECK_EQ(frame[0], 203);
-    CHECK_EQ(frame[1], 13);
-    CHECK_EQ(frame[2], 75);
+    /* A YUYV pair beginning with 82,127,41,207 decodes with truncation
+     * (not round-to-nearest); studio white is likewise 254, not 255. */
+    CHECK_EQ(frame[0], 202);
+    CHECK_EQ(frame[1], 12);
+    CHECK_EQ(frame[2], 74);
     rl_gc_write(machine, 0xcc00201cu, 4, 0x10000002);
     rl_gc_set_now(machine, RL_GC_VI_FIELD + 1);
     CHECK_EQ(rl_gxvk_frame(g, frame, sizeof frame, &w, &h), 1);
-    CHECK_EQ(frame[0], 203);
+    CHECK_EQ(frame[0], 202);
     rl_gc_set_now(machine, RL_GC_VI_FIELD * 2);
     CHECK_EQ(rl_gxvk_frame(g, frame, sizeof frame, &w, &h), 2);
-    CHECK_EQ(frame[0], 255);
+    CHECK_EQ(frame[0], 254);
     rl_gc_write(machine, 0xcc002002u, 2, 1);
     rl_gc_write(machine, 0xcc002024u, 4, 1);
     rl_gc_set_now(machine, RL_GC_VI_FIELD * 3);
@@ -79,13 +105,13 @@ TEST(gx_display_copy_writes_yuyv_and_preserves_partial_rows)
     /* Separate, reversed field bases must be woven in display order, not
      * inferred from the current field's address or doubled by a scaler. */
     CHECK_EQ(h, 2);
-    CHECK_EQ(frame[0], 255);
-    CHECK_EQ(frame[16 * 4], 203);
+    CHECK_EQ(frame[0], 254);
+    CHECK_EQ(frame[16 * 4], 202);
     rl_gc_write(machine, 0xcc002024u, 4, 2);
     rl_gc_set_now(machine, RL_GC_VI_FIELD * 4);
     CHECK_EQ(rl_gxvk_frame(g, frame, sizeof frame, &w, &h), 4);
     CHECK_EQ(h, 2);
-    CHECK_EQ(frame[16 * 4], 255);
+    CHECK_EQ(frame[16 * 4], 254);
     rl_gc_destroy(machine);
     rl_gxvk_destroy(g);
 }

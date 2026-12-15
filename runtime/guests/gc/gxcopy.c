@@ -88,20 +88,21 @@ void gx_display_copy(gx_memory mem, const gx_source *s)
     }
 }
 
-static uint8_t channel(int value)
+static uint8_t channel(float value)
 {
-    value = (value + 128) >> 8;
     return (uint8_t)(value < 0 ? 0 : value > 255 ? 255 : value);
 }
 
 void gx_scanline(const uint8_t *src, uint8_t *out, unsigned width)
 {
+    /* Dolphin's software XFB decoder uses studio-range BT.601 with
+     * single-precision coefficients and truncation, not integer rounding. */
     for (unsigned x = 0; x < width; x++) {
-        int y = 298 * ((int)src[2 * x] - 16);
-        int u = (int)src[2 * (x & ~1u) + 1] - 128, v = (int)src[2 * (x & ~1u) + 3] - 128;
-        out[4 * x] = channel(y + 409 * v);
-        out[4 * x + 1] = channel(y - 100 * u - 208 * v);
-        out[4 * x + 2] = channel(y + 516 * u);
+        float y = 1.164f * ((int)src[2 * x] - 16);
+        float u = (int)src[2 * (x & ~1u) + 1] - 128, v = (int)src[2 * (x & ~1u) + 3] - 128;
+        out[4 * x] = channel(y + 1.596f * v);
+        out[4 * x + 1] = channel(y - 0.392f * u - 0.813f * v);
+        out[4 * x + 2] = channel(y + 2.017f * u);
         out[4 * x + 3] = 255;
     }
 }
