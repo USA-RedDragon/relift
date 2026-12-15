@@ -835,6 +835,7 @@ mod tests {
             source: None,
             hash: String::new(),
             live: false,
+            hidden: false,
         }
     }
 
