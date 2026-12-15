@@ -16,6 +16,13 @@
 #include <stdint.h>
 
 typedef uint32_t rlw_val;
+#define RLW_VIEW 1u
+typedef struct rlw_view {
+    uint8_t *data;
+    size_t bytes;
+    unsigned width;
+    char kind;
+} rlw_view;
 typedef struct rlw_realm rlw_realm;
 
 /** @brief The constant handles: never freed, retain and release are no-ops on them. */

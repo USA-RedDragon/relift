@@ -575,6 +575,11 @@ static uint8_t *buffer_bytes(rlw_realm *r, rlw_val buffer, size_t *size)
 uint8_t *rlw_bytes(rlw_realm *r, rlw_val value, size_t *size)
 {
     *size = 0;
+    rlw_view *span = rlw_host_ptr(r, value, RLW_VIEW);
+    if (span) {
+        *size = span->bytes;
+        return span->data;
+    }
     if (!rlw_instanceof(r, value, "Uint8Array"))
         return buffer_bytes(r, value, size);
     rlw_val buffer = rlw_get(r, value, "buffer");
