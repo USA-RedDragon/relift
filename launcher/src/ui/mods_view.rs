@@ -530,7 +530,7 @@ impl ModsView {
         }
         ui.spacing_mut().button_padding = vec2(10., 6.);
         ui.spacing_mut().item_spacing = vec2(6., 8.);
-        ui.label(RichText::new("Mods").font(bold(if phone { 24. } else { 28. })));
+        ui.label(RichText::new("Mods").font(bold(options_ui::title_size(phone))));
         ui.label(RichText::new(&self.title).color(MUT));
         ui.add_space(if phone { 16. } else { 10. });
         let switch = self.model.guest == "switch";

@@ -284,7 +284,8 @@ fn mod_options_with_the_controller() {
         w.check("reset-all", "Reset all");
         w.press(South);
         assert!(w.shown("1.5×") && !w.shown("1.6×"));
-        w.press(DPadRight);
+        assert!(!w.shown("changed from default"));
+        w.seek("Done");
         w.check("done", "Done");
         w.press(South);
         assert!(!w.shown("Shadows options"));
