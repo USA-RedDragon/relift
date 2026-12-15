@@ -90,3 +90,42 @@ TEST(gc_ax_updates_mixer_words_each_millisecond_and_runs_the_lowpass)
     CHECK_EQ(p[18], 0x20);
     rl_gc_destroy(m);
 }
+
+TEST(gc_ax_more_replaces_the_list_but_keeps_the_buses)
+{
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    const uint8_t first[] = {0,7, 0,0, 8,0, 0,13, 0,0, 2,0, 0,4};
+    const uint8_t second[] = {0,9, 0,0, 16,0, 0,15};
+    memcpy(m->mem1 + 0x100, first, sizeof first);
+    memcpy(m->mem1 + 0x200, second, sizeof second);
+    m->mem1[0x803] = 11;
+    m->mem1[0x1003] = 7;
+    m->mem1[0x1283] = 9;
+    m->ax_bus[2][0] = 10;
+    CHECK(rl_gc_ax_list(m, 0x100, 7));
+    CHECK_EQ(m->ax_bus[0][0], 18);
+    CHECK_EQ(m->ax_bus[1][0], 20);
+    CHECK_EQ(m->ax_bus[2][0], 0);
+    CHECK(!rl_gc_ax_list(m, 0x100, 6));
+    memcpy(m->mem1 + 0x200, first + 6, 8);
+    CHECK(!rl_gc_ax_list(m, 0x200, 4)); /* circular MORE */
+    rl_gc_destroy(m);
+}
+
+TEST(gc_ax_split_sends_read_back_after_both_uploads)
+{
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    const uint8_t list[] = {0,19, 0,0, 8,0, 0,0, 16,0, 0,0, 8,0, 0,0, 10,128,
+                            0,0, 13,0, 0,0, 16,0, 0,15};
+    memcpy(m->mem1 + 0x100, list, sizeof list);
+    for (unsigned i = 0; i < 9; i++)
+        m->ax_bus[i][159] = (int)i + 1;
+    CHECK(rl_gc_ax_list(m, 0x100, 14));
+    CHECK_EQ(m->ax_bus[0][159], 5);
+    CHECK_EQ(m->ax_bus[1][159], 7);
+    CHECK_EQ(m->ax_bus[6][159], 13);
+    CHECK_EQ(m->ax_bus[7][159], 17);
+    rl_gc_destroy(m);
+}

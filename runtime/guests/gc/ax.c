@@ -231,7 +231,23 @@ static bool route(rl_gc *m, unsigned op, const uint16_t *args)
     uint32_t addr = pair(args);
     if (op == 6)
         return upload(m, addr, 0, 3);
-    unsigned channels = op == 17 ? 1 : op == 16 ? 2 : 3;
+    if (op == 19) {
+        if (!upload(m, addr, 3, 3) || !upload(m, pair(args + 2), 8, 1))
+            return false;
+        static const unsigned buses[] = {0, 1, 6, 7};
+        for (unsigned b = 0; b < 4; b++) {
+            const uint8_t *plane = mem(m, pair(args + 4 + 2 * b), 640);
+            if (!plane)
+                return false;
+            for (unsigned i = 0; i < 160; i++, plane += 4) {
+                uint32_t v = (uint32_t)half(plane) << 16 | half(plane + 2);
+                int32_t *dst = &m->ax_bus[buses[b]][i];
+                *dst = (int32_t)((uint32_t)*dst + v);
+            }
+        }
+        return true;
+    }
+    unsigned channels = (op == 7 || op == 17) ? 1 : op == 16 ? 2 : 3;
     if (op == 4 || op == 5 || op == 16) {
         if ((addr || op == 16) && !upload(m, addr, op == 4 ? 3 : 6, channels))
             return false;
@@ -243,8 +259,8 @@ static bool route(rl_gc *m, unsigned op, const uint16_t *args)
     for (unsigned ch = 0; ch < channels; ch++) {
         for (unsigned i = 0; i < 160; i++, src += 4) {
             uint32_t v = (uint32_t)half(src) << 16 | half(src + 2);
-            if (op == 17) {
-                m->ax_bus[0][i] = (int32_t)(0u - v);
+            if (op == 7 || op == 17) {
+                m->ax_bus[0][i] = (int32_t)(op == 7 ? v : 0u - v);
                 m->ax_bus[1][i] = (int32_t)v;
                 m->ax_bus[2][i] = 0;
             } else if (op == 1) {
@@ -293,24 +309,30 @@ static bool compressor(rl_gc *m, const uint16_t *args)
 bool rl_gc_ax_list(rl_gc *m, uint32_t address, unsigned words)
 {
     uint16_t list[512];
-    if (!words || words > 512)
+    uint32_t pb = 0;
+    unsigned chains = 0;
+next_list:
+    if (!words || words > 512 || ++chains > 64)
         return false;
     const uint8_t *src = mem(m, address, words * 2);
     if (!src)
         return false;
     for (unsigned i = 0; i < words; i++)
         list[i] = half(src + 2 * i);
-    uint32_t pb = 0;
     for (unsigned i = 0; i < words;) {
         unsigned op = list[i++];
-        static const uint8_t sizes[] = {2,5,2,0,4,4,2,0,0,0,0,0,0,0,4,0,4,2,4};
+        static const uint8_t sizes[] = {2, 5, 2, 0, 4, 4, 2, 2, 0, 2, 0, 0, 0, 3, 4, 0, 4, 2, 4, 12};
         unsigned n = op < sizeof sizes ? sizes[op] : 0;
         if (n > words - i)
             return false;
         const uint16_t *args = list + i;
         switch (op) {
         case 0: if (!setup(m, pair(args))) return false; break;
-        case 1: case 4: case 5: case 6: case 16: case 17:
+        case 13:
+            address = pair(args);
+            words = args[2];
+            goto next_list;
+        case 1: case 4: case 5: case 6: case 7: case 9: case 16: case 17: case 19:
             if (!route(m, op, args))
                 return false;
             break;
