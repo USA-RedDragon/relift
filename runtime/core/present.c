@@ -933,14 +933,19 @@ void rl_present_set_overlay(rl_present *p, const rl_present_overlay *ov)
     pthread_mutex_unlock(&p->lock);
 }
 
-/** @brief The presenter's timestamps for gpu.profile: two per present, read when its fence is next waited for. */
+/**
+ * @brief The presenter's timestamps for gpu.profile: two per present, read when its fence is next waited for, and two
+ * around frame generation's make in it.
+ */
 static struct {
-    bool tried, pending;
+    bool tried, pending, make_pending;
+    /** @brief The draw being recorded writes the timestamps (its queries 0 to 3 are reset). */
+    bool timing;
     rlvk_handle pool;
     void(RLVK_CALL *write)(rlvk_handle, uint32_t, rlvk_handle, uint32_t);
     void(RLVK_CALL *reset)(rlvk_handle, rlvk_handle, uint32_t, uint32_t);
     int32_t(RLVK_CALL *get)(rlvk_handle, rlvk_handle, uint32_t, uint32_t, size_t, void *, uint64_t, uint32_t);
-    uint64_t ticks, presents;
+    uint64_t ticks, presents, make_ticks, makes;
 } g_pt;
 
 static bool gpu_timed(const rlvk_dev *d)
@@ -966,7 +971,7 @@ static bool gpu_timed(const rlvk_dev *d)
             int32_t queryType;
             uint32_t queryCount;
             uint32_t stats;
-        } qi = { 11, NULL, 0, 2, 2, 0 };
+        } qi = { 11, NULL, 0, 2, 4, 0 };
         if (!create || !g_pt.write || !g_pt.reset || !g_pt.get || create(d->device, &qi, NULL, &g_pt.pool) != 0)
             g_pt.pool = 0;
     }
@@ -977,6 +982,12 @@ void rl_present_gpu_stats(uint64_t *ticks, uint64_t *presents)
 {
     *ticks = __atomic_load_n(&g_pt.ticks, __ATOMIC_RELAXED);
     *presents = __atomic_load_n(&g_pt.presents, __ATOMIC_RELAXED);
+}
+
+void rl_present_make_stats(uint64_t *ticks, uint64_t *makes)
+{
+    *ticks = __atomic_load_n(&g_pt.make_ticks, __ATOMIC_RELAXED);
+    *makes = __atomic_load_n(&g_pt.makes, __ATOMIC_RELAXED);
 }
 
 /** @brief Adds the last present's GPU time once its fence was waited for. */
@@ -991,6 +1002,12 @@ static void gpu_time_read(const rlvk_dev *d)
         __atomic_add_fetch(&g_pt.ticks, ts[1] - ts[0], __ATOMIC_RELAXED);
         __atomic_add_fetch(&g_pt.presents, 1, __ATOMIC_RELAXED);
     }
+    if (g_pt.make_pending && g_pt.get(d->device, g_pt.pool, 2, 2, sizeof ts, ts, sizeof ts[0], 1) == 0 &&
+        ts[1] >= ts[0]) {
+        __atomic_add_fetch(&g_pt.make_ticks, ts[1] - ts[0], __ATOMIC_RELAXED);
+        __atomic_add_fetch(&g_pt.makes, 1, __ATOMIC_RELAXED);
+    }
+    g_pt.make_pending = false;
 }
 
 /** @brief Records the frame into swapchain image index: upload, post passes, clear, scale. A still replaces it. */
@@ -1012,8 +1029,15 @@ static void made_source(rl_present *p, rlvk_handle *img)
                                .queue_family = d->family };
         void *gdpa = d->gipa(d->instance, "vkGetDeviceProcAddr");
         memcpy(&dev.get_device_proc_addr, &gdpa, sizeof gdpa);
+        bool timed = g_pt.pool && g_pt.timing;
+        if (timed)
+            g_pt.write(p->cmd, RLVK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, g_pt.pool, 2);
         p->fg_make_failed = !rl_fg_make(&dev, (uint64_t)p->cmd, p->fg_field, &fp, &fc, p->fg_made_n,
                                         p->phased ? p->phase : NULL, p->fg_made);
+        if (timed) {
+            g_pt.write(p->cmd, RLVK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_pt.pool, 3);
+            g_pt.make_pending = !p->fg_make_failed;
+        }
     }
     if (p->fg_show < 0 || p->fg_make_failed)
         return;
@@ -1120,8 +1144,9 @@ static bool record(rl_present *p, uint32_t index, bool capture)
     };
     rlvk_result r = d->vkBeginCommandBuffer(p->cmd, &bi);
     bool timed = r == RLVK_SUCCESS && gpu_timed(d);
+    g_pt.timing = timed;
     if (timed) {
-        g_pt.reset(p->cmd, g_pt.pool, 0, 2);
+        g_pt.reset(p->cmd, g_pt.pool, 0, 4);
         g_pt.write(p->cmd, RLVK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g_pt.pool, 0);
     }
     if (r != RLVK_SUCCESS)
