@@ -472,11 +472,11 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
-          # The linux part adds the arm64 cross compiler (70 MB, once 14
+          # Only linux-small and linux-dynamic need the arm64 cross compiler (70 MB, once 14
           # minutes from a slow mirror): its own prefix, so it restores a
           # cache that holds it, not another part's.
-          key: apt-lavapipe${{ startsWith(matrix.part, 'linux') && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
-          restore-keys: apt-lavapipe${{ startsWith(matrix.part, 'linux') && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-
+          key: apt-lavapipe${{ (matrix.part == 'linux-dynamic' || matrix.part == 'linux-small') && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
+          restore-keys: apt-lavapipe${{ (matrix.part == 'linux-dynamic' || matrix.part == 'linux-small') && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install Mesa's lavapipe for the N64 picture test
         run: |
@@ -497,25 +497,27 @@ jobs:
         if: matrix.part == 'tools' || matrix.part == 'tiny' || matrix.part == 'rest'
         run: echo "RELIFT_CI=1" >> "$GITHUB_ENV"
 
-      - name: Install the arm64 Linux cross compiler for the dynamic program
+      - name: Install the arm64 Linux cross compiler for the dynamic and small programs
+        if: matrix.part == 'linux-dynamic' || matrix.part == 'linux-small'
+        run: scripts/ci/apt-install.sh gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
+
+      - name: Require the Linux test tools in every shard
         if: startsWith(matrix.part, 'linux')
-        run: |
-          scripts/ci/apt-install.sh gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
-          echo "RELIFT_LINUX_REQUIRE=1" >> "$GITHUB_ENV"
+        run: echo "RELIFT_LINUX_REQUIRE=1" >> "$GITHUB_ENV"
 
       - name: Save the packages the install downloaded
         if: steps.apt-restore-4.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/apt-debs
-          key: apt-lavapipe${{ startsWith(matrix.part, 'linux') && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
+          key: apt-lavapipe${{ (matrix.part == 'linux-dynamic' || matrix.part == 'linux-small') && '-cross' || '' }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('.github/workflows/{0}', 'ci.yaml'), 'scripts/ci/apt-install.sh', 'scripts/ci/wine.sh') }}
 
       - name: Install the pinned zig for the static corpus programs and the CPU-exact program
         if: startsWith(matrix.part, 'linux') || matrix.part == 'rest'
         uses: ./.github/actions/install-zig
 
       - name: Restore the compiled libraries of the dynamic program
-        if: startsWith(matrix.part, 'linux')
+        if: matrix.part == 'linux-dynamic'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/tmp/e2e-linux-dynamic-cache
