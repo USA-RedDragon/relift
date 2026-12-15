@@ -1,0 +1,106 @@
+--- a/src/uvwasi.c
++++ b/src/uvwasi.c
+@@ -11,13 +11,13 @@
+ # define _CRT_INTERNAL_NONSTDC_NAMES 1
+ # include <sys/stat.h>
+ # include <io.h>
++# include <fcntl.h>
+ #endif /* _WIN32 */
+ 
+ #define UVWASI__READDIR_NUM_ENTRIES 1
+ 
+-#if !defined(_WIN32) && !defined(__ANDROID__)
+-# define UVWASI_FD_READDIR_SUPPORTED 1
+-#endif
++/* relift patch 0001: libuv's opendir and readdir work on every host. */
++#define UVWASI_FD_READDIR_SUPPORTED 1
+ 
+ #if !defined(S_ISDIR) && defined(S_IFMT) && defined(S_IFDIR)
+   #define S_ISDIR(m) (((m) & S_IFMT) == S_IFDIR)
+@@ -898,13 +898,84 @@
+                                           uvwasi_fd_t fd,
+                                           uvwasi_fdflags_t flags) {
+ #ifdef _WIN32
++  /* relift patch 0002: reopen the handle with the access and write-through
++   * flags the WASI flags ask for and put it under the same descriptor.
++   * NONBLOCK has no meaning for Windows files and is accepted. */
++  struct uvwasi_fd_wrap_t* wrap;
++  uvwasi_errno_t err;
++  HANDLE old_handle;
++  HANDLE new_handle;
++  DWORD access;
++  DWORD attrs;
++  int new_fd;
++  uv_fs_t req;
++
+   UVWASI_DEBUG("uvwasi_fd_fdstat_set_flags(uvwasi=%p, fd=%d, flags=%d)\n",
+                uvwasi,
+                fd,
+                flags);
+ 
+-  /* TODO(cjihrig): Windows is not supported. */
+-  return UVWASI_ENOSYS;
++  if (uvwasi == NULL)
++    return UVWASI_EINVAL;
++
++  err = uvwasi_fd_table_get(uvwasi->fds,
++                            fd,
++                            &wrap,
++                            UVWASI_RIGHT_FD_FDSTAT_SET_FLAGS,
++                            0);
++  if (err != UVWASI_ESUCCESS)
++    return err;
++
++  if (wrap->type != UVWASI_FILETYPE_REGULAR_FILE) {
++    uv_mutex_unlock(&wrap->mutex);
++    return UVWASI_ESUCCESS;
++  }
++
++  access = 0;
++  if (wrap->rights_base & UVWASI_RIGHT_FD_READ)
++    access |= FILE_GENERIC_READ;
++  if (wrap->rights_base & UVWASI_RIGHT_FD_WRITE) {
++    if (flags & UVWASI_FDFLAG_APPEND)
++      access |= FILE_APPEND_DATA | FILE_WRITE_ATTRIBUTES | FILE_WRITE_EA |
++                READ_CONTROL | SYNCHRONIZE;
++    else
++      access |= FILE_GENERIC_WRITE;
++  }
++  attrs = 0;
++  if (flags & (UVWASI_FDFLAG_DSYNC | UVWASI_FDFLAG_RSYNC | UVWASI_FDFLAG_SYNC))
++    attrs |= FILE_FLAG_WRITE_THROUGH;
++
++  old_handle = (HANDLE) uv_get_osfhandle(wrap->fd);
++  new_handle = ReOpenFile(old_handle,
++                          access,
++                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
++                          attrs);
++  if (new_handle == INVALID_HANDLE_VALUE) {
++    uv_mutex_unlock(&wrap->mutex);
++    return uvwasi__translate_uv_error(uv_translate_sys_error(GetLastError()));
++  }
++
++  {
++    LARGE_INTEGER zero;
++    LARGE_INTEGER pos;
++    zero.QuadPart = 0;
++    if (SetFilePointerEx(old_handle, zero, &pos, FILE_CURRENT))
++      SetFilePointerEx(new_handle, pos, NULL, FILE_BEGIN);
++  }
++
++  new_fd = _open_osfhandle((intptr_t) new_handle,
++                           (flags & UVWASI_FDFLAG_APPEND) ? _O_APPEND : 0);
++  if (new_fd < 0) {
++    CloseHandle(new_handle);
++    uv_mutex_unlock(&wrap->mutex);
++    return UVWASI_EIO;
++  }
++
++  uv_fs_close(NULL, &req, wrap->fd, NULL);
++  uv_fs_req_cleanup(&req);
++  wrap->fd = new_fd;
++  uv_mutex_unlock(&wrap->mutex);
++  return UVWASI_ESUCCESS;
+ #else
+   struct uvwasi_fd_wrap_t* wrap;
+   uvwasi_errno_t err;
