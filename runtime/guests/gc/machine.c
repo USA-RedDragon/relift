@@ -271,10 +271,18 @@ static uint32_t efb_access(rl_gc *m, uint32_t a, bool write, uint32_t v)
     return m->efb_fn(m->efb_user, &op);
 }
 
+void rl_gc_set_pe_feedback(rl_gc *m, rl_gc_pe_feedback_fn *fn, void *user)
+{
+    m->pe_feedback = fn;
+    m->pe_user = user;
+}
+
 uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n)
 {
     if (efb_word(a, n))
         return efb_access(m, a, false, 0);
+    if (a >= 0xCC001010u && a < 0xCC001018u && n == 2 && !(a & 1))
+        return m->pe_feedback ? m->pe_feedback(m->pe_user, a & 0xFFu) : 0;
     if (n == 4 && (a == RL_GC_PI_INTSR || a == RL_GC_PI_INTMR))
         return a == RL_GC_PI_INTSR ? intsr_now(m) | RL_GC_PI_RSWST : m->intmr;
     if (n == 2 && (a == DSP_MAIL_HI || a == DSP_MAIL_LO)) {

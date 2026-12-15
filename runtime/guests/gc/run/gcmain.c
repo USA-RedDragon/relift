@@ -126,6 +126,7 @@ static bool gx_attach(rl_gc *m, bool raw)
     rl_gc_set_gx(m, gx_bytes, NULL);
     if (rlfl_zcontrol)
         rl_gc_set_efb(m, gx_efb, g_vk);
+    rl_gc_set_pe_feedback(m, rl_gxvk_pe_read, g_vk);
     if (g_stamps && rlfl_set_stamps)
         rlfl_set_stamps(g_fl, mem1_stamp, g_stamps);
     return true;

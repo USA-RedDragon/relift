@@ -23,3 +23,11 @@ ${CC:-clang} -O2 -std=c11 -Wall -Wextra -Werror -D_GNU_SOURCE \
 "$work/gx_texture" gpus/flipper/src/testdata/lesson08-frame1.fifo | tee "$work/run.log"
 grep -q '^gx_texture: ok$' "$work/run.log"
 echo "gc-gx-texture: the cube face holds the texture's colours"
+
+${CC:-clang} -O2 -std=c11 -Wall -Wextra -Werror -D_GNU_SOURCE \
+  -I$crate/include -I$rt/guests/gc -I$rt/core/include -I$rt/core \
+  $crate/tests/c/gx_feedback.c \
+  "$work/rt/librelift_gc.a" "$work/rt/librelift_core.a" \
+  "$target/release/librelift_gpu_flipperc.a" -lpthread -ldl -lm -o "$work/gx_feedback"
+"$work/gx_feedback"
+RELIFT_GC_PE=ordered "$work/gx_feedback"

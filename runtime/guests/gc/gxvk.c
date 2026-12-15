@@ -85,7 +85,7 @@ struct rl_gxvk {
     rlvk_handle samplers[36];
     rlvk_buf vtx, regs, stage, rb;
     rlvk_buf feedback, feedback_host;
-    bool feedback_dirty;
+    bool feedback_dirty, bbox_active;
     size_t vtx_used, regs_used, stage_used;
     /** @brief Offset of the last register buffer copied this batch, and its words (for reuse). */
     size_t last_regs_off;
@@ -396,6 +396,10 @@ void rl_gxvk_feedback_write(rl_gxvk *g, uint32_t first, const uint32_t *words, u
         pass_end(g);
         feedback_barrier(g, GXV_STAGE_TRANSFER, GXV_ACCESS_TRANSFER_WRITE);
         g->f.vkCmdUpdateBuffer(g->cmd_draw, g->feedback.buffer, first * 4u, count * 4u, words);
+        if (first < 4 && count == 2) {
+            g->bbox_active = true;
+            g->have_last_regs = false;
+        }
         feedback_barrier(g, GXV_STAGE_FRAGMENT_SHADER, GXV_ACCESS_SHADER_READ | GX_ACCESS_SHADER_WRITE);
         g->feedback_dirty = true;
     }
@@ -840,6 +844,9 @@ static void draw_locked(rl_gxvk *g, const rlfl_draw *dr)
         }
         memcpy(g->last_regs, dr->regs, rbytes);
         memcpy((uint8_t *)g->regs.map + roff, dr->regs, rbytes);
+        /* BP payloads are 24 bits. Carry the host tracking latch in the unused high byte. */
+        if (g->bbox_active && dr->regs_words > 0x1155)
+            ((uint32_t *)((uint8_t *)g->regs.map + roff))[0x1155] |= 1u << 24;
         g->stats.regs_uploads++;
         g->regs_used = roff + rbytes;
         g->last_regs_off = roff;
@@ -1228,6 +1235,11 @@ void rl_gxvk_copy(void *user, const rlfl_copy *c)
     pthread_mutex_lock(&g->lock);
     gxv_rect2d r;
     clamp_rect(&r, c->src[0], c->src[1], c->src[2], c->src[3]);
+    if (!c->to_texture && g->bbox_active) {
+        /* Dolphin BPStructs.cpp:331-334: an XFB copy ends tracking, not a texture copy. */
+        g->bbox_active = false;
+        g->have_last_regs = false;
+    }
     g->fmt = c->pixel_format;
     if (!begin(g))
         goto out;
@@ -1333,9 +1345,34 @@ bool rl_gxvk_sync(rl_gxvk *g)
     return good;
 }
 
+/* Dolphin BPStructs.cpp:536-544: each BP write replaces just one min/max pair. */
+static void pe_feedback(void *user, uint32_t reg, uint32_t value)
+{
+    const uint32_t pair[] = { value & 1023, (value >> 10) & 1023 };
+    rl_gxvk_feedback_write(user, reg == 0x55 ? 0 : 2, pair, 2);
+}
+
+uint16_t rl_gxvk_pe_read(void *user, uint32_t offset)
+{
+    if (offset < 0x18) {
+        rl_gxvk *vk = user;
+        pthread_mutex_lock(&vk->lock);
+        uint16_t result = 0;
+        if (!vk->bbox_active || !vk->feedback_dirty || flush(vk))
+            result = (uint16_t)((const uint32_t *)vk->feedback_host.map)[(offset - 0x10) / 2];
+        if (vk->bbox_active) {
+            vk->bbox_active = false;
+            vk->have_last_regs = false;
+        }
+        pthread_mutex_unlock(&vk->lock);
+        return result;
+    }
+    return 0;
+}
+
 void rl_gxvk_sink(rl_gxvk *g, rlfl_sink *s)
 {
-    *s = (rlfl_sink){ .user = g, .draw = rl_gxvk_draw, .copy = rl_gxvk_copy };
+    *s = (rlfl_sink){ .user = g, .draw = rl_gxvk_draw, .copy = rl_gxvk_copy, .feedback = pe_feedback };
 }
 
 /* ---- create and destroy ---- */
