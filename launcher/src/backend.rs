@@ -611,11 +611,41 @@ impl Catalog {
                     .builds
                     .iter()
                     .filter_map(|b| b.info.identity.icon.as_ref())
-                    .find_map(decode_icon)
+                    .filter_map(decode_icon)
+                    .find(|image| !legacy_identicon(image))
                     .map(Arc::new)
             })
             .clone()
     }
+}
+
+/// Old packages embedded a 5×5 mirrored identicon instead of leaving
+/// missing art empty. Match the generator’s complete cell geometry and
+/// palette, not just dimensions or a pair of colors.
+fn legacy_identicon(image: &ColorImage) -> bool {
+    if image.size != [128, 128] {
+        return false;
+    }
+    let paper = egui::Color32::from_gray(240);
+    let Some(&ink) = image.pixels.iter().find(|&&p| p != paper) else {
+        return false;
+    };
+    if ink.a() != 255
+        || ![ink.r(), ink.g(), ink.b()]
+            .iter()
+            .all(|v| (64..192).contains(v))
+    {
+        return false;
+    }
+    image.pixels.iter().enumerate().all(|(i, &pixel)| {
+        let (x, y) = (i % 128, i / 128);
+        if !(14..114).contains(&x) || !(14..114).contains(&y) {
+            return pixel == paper;
+        }
+        let cell = (x - 14) / 20;
+        let sample = (14 + (y - 14) / 20 * 20) * 128 + 14 + cell.min(4 - cell) * 20;
+        (pixel == paper || pixel == ink) && pixel == image.pixels[sample]
+    })
 }
 
 /// Current relift builds normalize imported art to PNG. Treat older, unknown
@@ -906,6 +936,15 @@ library:None,
         assert!(decode_icon(&icon).is_none());
     }
 
+    #[test]
+    #[ignore = "set RELIFT_LEGACY_ART to an older relift build with a generated icon"]
+    fn old_generated_icons_use_the_cover_fallback() {
+        let path = std::env::var_os("RELIFT_LEGACY_ART").unwrap();
+        let backend = Backend::new(vec![path.into()], None);
+        let snapshot = backend.entries_snapshot();
+        assert_eq!(snapshot.0.len(), 1);
+        assert!(snapshot.artwork(&snapshot.0[0].id).is_none());
+    }
     #[test]
     #[ignore = "set RELIFT_ARTWORK_BINARY to a local relift binary with embedded artwork"]
     fn artwork_from_local_binary() {
