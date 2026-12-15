@@ -939,6 +939,77 @@ static void note_range(uint64_t guest, uint64_t size)
     }
 }
 
+static uint32_t sparse_ranges;
+static uint64_t sparse_base;
+
+static void note_sparse_range(uint64_t guest, uint64_t size)
+{
+    CHECK_EQ(guest, sparse_base + 64u * sparse_ranges);
+    CHECK_EQ(size, 16u);
+    sparse_ranges++;
+}
+
+TEST(nvn_mirror_records_sparse_ranges_without_splitting_a_small_readback)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up) {
+        rl_settings_set("nvn.memory", "auto");
+        return;
+    }
+    uint64_t heap = t_heap(c, 0x400000), hp = hos.vm.host_page;
+    sparse_base = (heap + 0x20000 + hp - 1) / hp * hp;
+    CHECK(nvn_pool_make(heap, sparse_base, 16 * hp, 0));
+    uint64_t gpu = nvn_pool_gpu(heap);
+    replay r = { .c = c, .mem = t_mem() };
+    CHECK(nvn_mirror_sync(&r, false) && nvn_vk_begin(&r));
+    /* More than eight old batches, but fewer than 10 KiB of actual bytes. */
+    for (uint32_t i = 0; i < 580; i++)
+        nvn_mirror_written(gpu + 64u * i, 16);
+    CHECK(nvn_mirror_record_readback(g.cb));
+    sparse_ranges = 0;
+    nvn_mirror_batch_writes(note_sparse_range);
+    CHECK_EQ(sparse_ranges, 580u);
+    CHECK(!nvn_mirror_spans_pending());
+    CHECK(nvn_vk_flush(&r));
+    rl_settings_set("nvn.memory", "auto");
+}
+
+TEST(nvn_mirror_lands_sparse_ranges_across_the_segment_limit)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up) {
+        rl_settings_set("nvn.memory", "auto");
+        return;
+    }
+    uint64_t heap = t_heap(c, 0x400000), hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp;
+    enum { N = 1025, STEP = 64 };
+    memset(t_mem() + at, 0, N * STEP);
+    CHECK(nvn_pool_make(heap, at, 32 * hp, 0));
+    uint64_t gpu = nvn_pool_gpu(heap), off = 0;
+    replay r = { .c = c, .mem = t_mem() };
+    CHECK(nvn_mirror_sync(&r, false) && nvn_vk_begin(&r));
+    void *buf = NULL;
+    CHECK(nvn_guest_buffer(at, N * STEP, &buf, &off));
+    for (uint32_t i = 0; i < N; i++) {
+        VK(vkCmdFillBuffer)(g.cb, (VkBuffer)buf, off + i * STEP, 16, 1 + i);
+        nvn_mirror_written(gpu + i * STEP, 16);
+    }
+    nvn_vk_barrier(g.cb);
+    CHECK(nvn_vk_flush(&r));
+    for (uint32_t i = 0; i < N; i++) {
+        CHECK_EQ(rl_ld32(r.mem, at + i * STEP), 1u + i);
+        CHECK_EQ(rl_ld32(r.mem, at + i * STEP + 16), 0u);
+    }
+    rl_settings_set("nvn.memory", "auto");
+}
+
 TEST(nvn_mirror_names_the_guest_ranges_its_readback_writes)
 {
     rl_ctx *c = t_boot(NULL);
