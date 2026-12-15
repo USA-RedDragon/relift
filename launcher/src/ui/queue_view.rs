@@ -1,8 +1,8 @@
 //! The Queue screen: every build this session knows, with the progress the CLI reported.
 //! Only measured values are shown: stage counts from the CLI's JSON progress stream, elapsed
-//! time, and a stage-scoped estimate once the stage's rate is known.
+//! time, and an estimate including subsequent weighted stages once the stage's rate is known.
 use super::components_view::{self as cv, Confirm, Tab};
-use super::source_view::build::{percent, remaining, stage_eta, status};
+use super::source_view::build::{percent, status, time_left};
 use super::source_view::ERROR;
 use super::*;
 use crate::manager::Manager;
@@ -53,13 +53,7 @@ pub(super) fn describe(job: &Job, now: Instant) -> Row {
                     .unwrap_or("Building program")
             };
             let fraction = p.stage.as_ref().and_then(crate::jobs::Stage::fraction);
-            let eta = fraction.and_then(|f| {
-                let whole = now.saturating_duration_since(p.started?).as_millis() as u64;
-                let stage = now.saturating_duration_since(p.stage_started?).as_millis() as u64;
-                stage_eta(whole, stage, f)
-                    .filter(|ms| *ms > 0)
-                    .map(|ms| format!("{} in this step", remaining(ms)))
-            });
+            let eta = time_left(job, now);
             Row {
                 headline: fraction
                     .map_or_else(|| name.to_string(), |f| format!("{name} · {}%", percent(f))),
@@ -566,6 +560,41 @@ mod tests {
         let row = describe(q.job(id).unwrap(), Instant::now());
         assert_eq!(row.headline, "Waiting for its turn");
         assert_eq!((row.fraction, row.eta, row.note), (None, None, None));
+    }
+
+    #[test]
+    fn build_estimate_includes_the_weight_of_later_work() {
+        let mut q = BuildQueue::new();
+        let id = active(&mut q);
+        let now = Instant::now();
+        let p = &mut q.job_mut(id).unwrap().progress;
+        p.started = ago(now, 40);
+        assert!(p.event(r#"{"row":"","stage":"compile","done":50,"total":100,"weights":{"current":60,"later":90,"source":"history"}}"#));
+        p.stage_started = ago(now, 30);
+        let row = describe(q.job(id).unwrap(), now);
+        assert_eq!(row.eta.as_deref(), Some("About 2 min left"));
+        assert_eq!(row.headline, "Compiling files · 50%");
+    }
+
+    #[test]
+    fn a_later_target_is_not_free() {
+        let mut q = BuildQueue::new();
+        let id = active(&mut q);
+        let now = Instant::now();
+        let job = q.job_mut(id).unwrap();
+        job.request = Some(crate::BuildRequest {
+            title: "test".into(),
+            project: "project".into(),
+            host_dir: None,
+            targets: String::new(),
+            runtime: String::new(),
+            commands: vec![vec!["build".into()], vec!["build".into()]],
+            target_ms: vec![60_000, 90_000],
+        });
+        job.progress.started = ago(now, 40);
+        job.progress.event(r#"{"row":"","stage":"compile","done":50,"total":100,"weights":{"current":60,"later":0}}"#);
+        job.progress.stage_started = ago(now, 30);
+        assert_eq!(describe(job, now).eta.as_deref(), Some("About 2 min left"));
     }
 
     #[test]

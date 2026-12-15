@@ -11,7 +11,7 @@ use serde_json::json;
 
 /// Return just the program bytes. Counting the RomFS would make the size of
 /// the textures and movies dominate the estimated compilation time.
-fn workload(source: &Path) -> Option<(&'static str, u64)> {
+pub(crate) fn workload(source: &Path) -> Option<(&'static str, u64)> {
     use relift_switch_formats::nup::UpdateSelect;
     let module = |name: &str| matches!(name, "rtld" | "main" | "sdk") || name.starts_with("subsdk");
     if source

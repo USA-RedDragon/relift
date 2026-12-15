@@ -235,6 +235,16 @@ impl Resources {
             .min(u64::from(self.ceiling())) as u32
     }
 
+    pub(super) fn target_ms(&self) -> Vec<u64> {
+        let jobs = self.jobs();
+        self.work
+            .iter()
+            .flatten()
+            .filter(|_| jobs != 0)
+            .map(|work| work.estimate(jobs))
+            .collect()
+    }
+
     pub(super) fn time_ms(&self) -> Option<u64> {
         let jobs = self.jobs();
         if jobs == 0 {

@@ -140,6 +140,39 @@ pub(in crate::ui) fn stage_eta(whole_ms: u64, stage_ms: u64, f: f64) -> Option<u
     Some((stage_ms as f64 * (1. - f) / f).round() as u64)
 }
 
+/// The rate is local to this batch: initial tool setup is not compiler work.
+/// Older CLIs and commands without a plan can only predict the current step.
+pub(in crate::ui) fn time_left(job: &Job, now: std::time::Instant) -> Option<String> {
+    if job.state() != &JobState::Active {
+        return None;
+    }
+    let p = &job.progress;
+    let stage = p.stage.as_ref()?;
+    let fraction = stage.fraction()?;
+    let elapsed = now.saturating_duration_since(p.started?).as_millis() as u64;
+    let sample = now.saturating_duration_since(p.stage_started?).as_millis() as u64;
+    let step = stage_eta(elapsed, sample, fraction)?;
+    let later = job.request.as_ref().map_or(Some(0), |request| {
+        let pending = request.commands.len().saturating_sub(p.command + 1);
+        let start = request.target_ms.len().checked_sub(pending)?;
+        Some(
+            request.target_ms[start..]
+                .iter()
+                .copied()
+                .fold(0u64, u64::saturating_add),
+        )
+    });
+    if let (Some(weights), Some(extra)) = (stage.weights.as_ref().filter(|w| w.current > 0), later)
+    {
+        let rate = weights.current as f64 * fraction / sample as f64;
+        let left = step
+            .saturating_add((weights.later as f64 / rate).round() as u64)
+            .saturating_add(extra);
+        return (left > 0).then(|| remaining(left));
+    }
+    (step > 0).then(|| format!("{} in this step", remaining(step)))
+}
+
 pub(in crate::ui) fn remaining(ms: u64) -> String {
     if ms < 5_000 {
         "Est. under 5 sec left".into()
@@ -291,17 +324,9 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
                     .size(13.)
                     .color(MUT),
             );
-            let predicted = current.and_then(|f| {
-                let stage = now.duration_since(progress.stage_started?);
-                stage_eta(elapsed.as_millis() as u64, stage.as_millis() as u64, f)
-            });
-            if let Some(ms) = predicted.filter(|ms| *ms > 0 && *job.state() == JobState::Active) {
+            if let Some(label) = time_left(job, now) {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(
-                        RichText::new(format!("{} in this step", remaining(ms)))
-                            .size(13.)
-                            .color(MUT),
-                    );
+                    ui.label(RichText::new(label).size(13.).color(MUT));
                 });
             }
         });

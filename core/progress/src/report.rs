@@ -53,12 +53,25 @@ struct Row {
     throttle: Throttle,
 }
 
-type Observer<W> = fn(&mut W, &str, &str, Option<&Metrics>);
+/// A command's unthrottled progress stream, timed with the reporter's clock.
+pub trait Observer<W>: Send {
+    /// `None` marks the end of the stage.
+    fn event(
+        &mut self,
+        out: &mut W,
+        row: &str,
+        stage: &str,
+        metrics: Option<&Metrics>,
+        elapsed: Duration,
+    );
+    /// The whole command succeeded, including work after the last row.
+    fn complete(&mut self, elapsed: Duration);
+}
 
 /// Progress output for one command.
 pub struct Reporter<W: Write> {
     out: W,
-    observer: Option<Observer<W>>,
+    observer: Option<Box<dyn Observer<W>>>,
     clock: Box<dyn Clock>,
     mode: Mode,
     color: bool,
@@ -102,13 +115,26 @@ impl<W: Write> Reporter<W> {
 
     /// Observe each stage start, update and end before display throttling.
     /// `None` marks the end of this row's stage.
-    pub fn observe(&mut self, observer: Observer<W>) {
-        self.observer = Some(observer);
+    pub fn observe(&mut self, observer: impl Observer<W> + 'static) {
+        self.observer = Some(Box::new(observer));
+    }
+
+    /// Commit the observations only after a successful command.
+    pub fn complete(&mut self) {
+        if let Some(observer) = &mut self.observer {
+            observer.complete(self.clock.elapsed());
+        }
     }
 
     fn notify(&mut self, row: usize) {
-        if let (Some(observer), Some(r)) = (self.observer, self.rows.get(row)) {
-            observer(&mut self.out, &r.label, &r.stage, r.metrics.as_ref());
+        if let (Some(observer), Some(r)) = (&mut self.observer, self.rows.get(row)) {
+            observer.event(
+                &mut self.out,
+                &r.label,
+                &r.stage,
+                r.metrics.as_ref(),
+                self.clock.elapsed(),
+            );
         }
     }
 

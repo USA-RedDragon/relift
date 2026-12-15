@@ -642,7 +642,7 @@ mod tests {
         std::fs::create_dir_all(&host).unwrap();
         let backend = Backend::new(vec![], Some("/bin/sh".into()));
         let request=crate::BuildRequest {
-            title:"test".into(),project:project.clone(),host_dir:Some(host),
+            title:"test".into(),project:project.clone(),host_dir:Some(host),target_ms:vec![],
             targets:String::new(),runtime:String::new(),commands:vec![vec!["-c".into(),r#"printf 'test' > cache/host/check.AppImage; printf 'appimage: %s/cache/host/check.AppImage\n' "$PWD""#.into(),"build".into(),"--target".into(),"host".into()]],
         };
         let id = backend.enqueue("test", "", &["sh".into(), "build".into()]);
