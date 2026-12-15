@@ -292,6 +292,11 @@ impl SourceView {
     pub(super) fn confirming(&self) -> bool {
         self.build.as_ref().is_some_and(|b| b.confirm)
     }
+    pub(super) fn open_addons(&mut self) -> bool {
+        self.build
+            .as_mut()
+            .is_some_and(|b| std::mem::take(&mut b.open_addons))
+    }
     pub(super) fn navigate(&mut self) -> Option<bool> {
         self.build.as_mut()?.navigate.take()
     }

@@ -9,6 +9,7 @@ pub(super) struct Build {
     registered: bool,
     pub(super) rebuild: bool,
     files: bool,
+    pub(super) open_addons: bool,
     pub(super) confirm: bool,
     pub(super) navigate: Option<bool>,
     launch: Option<(String, Option<String>)>,
@@ -30,6 +31,7 @@ impl Build {
             registered: false,
             rebuild: false,
             files: false,
+            open_addons: false,
             confirm: false,
             navigate: None,
             launch: None,
@@ -236,40 +238,59 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
         );
         ui.add_space(8.);
         let w = ui.available_width();
-        if ui
-            .add_sized(
-                [if phone { w } else { 140. }, 44.],
-                egui::Button::new(
-                    RichText::new(if build.files {
-                        "Hide files"
-                    } else {
-                        "Show files"
-                    })
-                    .color(tone_paper()),
+        ui.horizontal_wrapped(|ui| {
+            let label = if build.files {
+                "Hide files"
+            } else {
+                "Show files"
+            };
+            if ui
+                .add_sized(
+                    [if phone { w } else { 100. }, 44.],
+                    egui::Button::new(RichText::new(label).font(bold(14.)).color(tone_paper()))
+                        .fill(tone_accent()),
                 )
-                .fill(tone_accent()),
-            )
-            .nav()
-            .clicked()
-        {
-            build.files = !build.files;
-        }
+                .nav()
+                .clicked()
+            {
+                build.files = !build.files;
+            }
+            let mods = project.guest == "windows";
+            let size = [
+                if !phone {
+                    88.
+                } else if mods {
+                    (w - ui.spacing().item_spacing.x) / 2.
+                } else {
+                    w
+                },
+                44.,
+            ];
+            if ui
+                .add_sized(
+                    size,
+                    egui::Button::new(RichText::new("Rebuild").font(bold(14.))),
+                )
+                .nav()
+                .clicked()
+                || (mods
+                    && ui
+                        .add_sized(
+                            size,
+                            egui::Button::new(RichText::new("Mods").font(bold(14.))),
+                        )
+                        .nav()
+                        .clicked())
+            {
+                build.rebuild = true;
+            }
+        });
         if build.files {
             if let Ok(entries) = std::fs::read_dir(&path) {
                 for file in entries.flatten().filter(|e| e.path().is_file()) {
                     review::wrapped_value(ui, &file.path().display().to_string());
                 }
             }
-        }
-        if ui
-            .add_sized(
-                [if phone { w } else { 140. }, 44.],
-                egui::Button::new("Rebuild"),
-            )
-            .nav()
-            .clicked()
-        {
-            build.rebuild = true;
         }
         ui.label(
             RichText::new(format!(
@@ -291,6 +312,21 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
         ui.add_space(14.);
         ui.label(RichText::new("Output folder").font(bold(17.)));
         review::wrapped_value(ui, &review::short_path(&path));
+        if ui
+            .add_sized(
+                [175., 44.],
+                egui::Button::new(
+                    RichText::new("Extra libraries folder")
+                        .font(bold(14.))
+                        .color(tone_accent()),
+                )
+                .frame(false),
+            )
+            .nav()
+            .clicked()
+        {
+            build.open_addons = true;
+        }
         ui.add_space(16.);
         ui.label(RichText::new("Build files").font(bold(17.)));
         for (title, file) in [
@@ -547,6 +583,7 @@ mod tests {
             "Capability report",
             "Show files",
             "Rebuild",
+            "Extra libraries folder",
         ] {
             assert!(
                 out.shapes
