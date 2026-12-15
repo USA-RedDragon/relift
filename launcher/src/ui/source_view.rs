@@ -287,7 +287,7 @@ impl SourceView {
         if let (Some(build), Some(job)) = (&mut self.build, &job) {
             if build.footer(ui, body, y, job, queue) {
                 if *job.state() == crate::JobState::Done {
-                    *self = Self::default();
+                    self.closed = true;
                 } else {
                     self.build = None;
                 }
