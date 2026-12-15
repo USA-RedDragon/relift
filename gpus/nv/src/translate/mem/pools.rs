@@ -10,7 +10,7 @@
 //! into pieces), and at binding [`POOL_TABLE_BINDING`] a buffer of words:
 //! word 0 the number of pieces, then from word 4 four words a piece, the
 //! low and high words of the GPU address its descriptor starts at and its
-//! size, sorted by address, piece `k` element `k` of the array, then an
+//! size and stable descriptor slot, sorted by address, then an
 //! index of the address space by region and chunk (see
 //! [`POOL_REGION_SHIFT`]). The search finds the last piece that starts at
 //! or below the address: the index gives the count of pieces starting at
@@ -71,8 +71,8 @@ pub const POOL_TABLE_STRIDE: u32 = 4;
 /// Words kept for the index after the pieces (word 2 is where it starts).
 pub const POOL_INDEX_WORDS: u32 = 1 << 18;
 /// The page table after the index (from word 2's value plus
-/// [`POOL_INDEX_WORDS`]), complete: every address has its answer in it,
-/// so a graphics access reads only the table, never the search. A
+/// [`POOL_INDEX_WORDS`]), a cache of the full-width search. A graphics
+/// access searches the piece array only on a page miss. A
 /// directory word per `1 << POOL_TOP_SHIFT` bytes of the 43-bit space
 /// names the word the unit's block of entries starts at, or
 /// [`POOL_PAGE_DIR_MISS`]; after the directory one all-zero entry answers
@@ -87,7 +87,7 @@ pub const POOL_INDEX_WORDS: u32 = 1 << 18;
 /// first of its `1 << POOL_FAN_BITS` children, the entries of its
 /// `1 << (S - POOL_FAN_BITS)`-byte parts (word 7 is 0 otherwise).
 pub const POOL_PAGE_SHIFT: u32 = 16;
-/// A directory word: no piece holds any byte of the unit.
+/// A directory word: no block is cached for the unit.
 pub const POOL_PAGE_DIR_MISS: u32 = 1;
 /// Words of a page table entry (see [`POOL_PAGE_SHIFT`]).
 pub const POOL_ENTRY_WORDS: u32 = 8;
@@ -144,9 +144,13 @@ impl Ctx {
     /// mesh programs, where NVIDIA's compiler gave a call's result to the
     /// wrong load.
     pub(crate) fn pool_search(&mut self, addr: u32) -> (u32, u32, u32) {
+        let (lo, hi) = self.addr_words(addr);
+        self.pool_search_words(lo, hi)
+    }
+
+    fn pool_search_words(&mut self, lo: u32, hi: u32) -> (u32, u32, u32) {
         let u = self.u32t();
         let b = self.boolt();
-        let (lo, hi) = self.addr_words(addr);
         let control = if matches!(self.stage, Stage::Task | Stage::Mesh) {
             FUNCTION_INLINE
         } else {
@@ -395,6 +399,28 @@ impl Ctx {
         self.m.emit_void(op::LABEL, &[cont]);
         self.m.emit_void(op::BRANCH, &[header]);
         self.m.emit_void(op::LABEL, &[merge]);
+        // High addresses and spills use the full-width piece array. Its
+        // sorted index need not be the descriptor slot of the piece.
+        let sparse = self.m.id();
+        let done = self.m.id();
+        let dense = self.m.emit(op::LOAD, u, &[v_hit]);
+        let missed = self.m.emit(op::I_EQUAL, b, &[dense, z]);
+        self.m.emit_void(op::SELECTION_MERGE, &[done, 0]);
+        self.m
+            .emit_void(op::BRANCH_CONDITIONAL, &[missed, sparse, done]);
+        self.m.emit_void(op::LABEL, &[sparse]);
+        let (found, piece, base) = self.pool_search_words(lo, hi);
+        let slot = self.piece_word(table, piece, 3);
+        let offset = self.m.emit(op::I_SUB, u, &[lo, base]);
+        let found = self.select(u, found, one, z);
+        self.m.emit_void(op::STORE, &[v_hit, found]);
+        self.m.emit_void(op::STORE, &[v_idx, slot]);
+        self.m.emit_void(op::STORE, &[v_off, offset]);
+        // An overlapping piece may truncate this one's run at the next byte.
+        self.m.emit_void(op::STORE, &[v_seg, lo]);
+        self.m.emit_void(op::STORE, &[v_len, one]);
+        self.m.emit_void(op::BRANCH, &[done]);
+        self.m.emit_void(op::LABEL, &[done]);
         let hitw = self.m.emit(op::LOAD, u, &[v_hit]);
         let hit = self.m.emit(op::I_NOT_EQUAL, b, &[hitw, z]);
         let idx = self.m.emit(op::LOAD, u, &[v_idx]);
