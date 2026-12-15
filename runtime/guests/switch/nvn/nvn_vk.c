@@ -16167,9 +16167,11 @@ int nvn_present(rl_ctx *c, uint8_t *mem, uint64_t queue, uint64_t texture, const
                                       host);
             counted = true;
             nvn_flash_presented(&r, n);
-            nvn_diff_presented(&r, n);
         }
     }
+    /* Scheduled and file triggers also apply to headless frames, which have no presenter slot. */
+    if (shown && cropped)
+        nvn_diff_presented(&r, n);
     if (shown && capture && pres && capture_async(&r, v, rect, w, frame))
         capture = false;
     bool shot = cropped && !pres && rl_menu_window_shot_wanted();

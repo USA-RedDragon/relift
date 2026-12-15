@@ -1330,6 +1330,37 @@ TEST(nvn_counter_statistics_queries_run_only_while_a_statistics_counter_is_reset
     CHECK(nvn_vk_flush(&r));
 }
 
+TEST(nvn_headless_present_polls_the_diff_trigger)
+{
+    setenv("RELIFT_VIDEO", "headless", 1);
+    setenv("RELIFT_NVN_DIFF", ".:none", 1);
+    rl_ctx *c = t_boot(NULL);
+    bool up = have_device();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up || !nvn_texset_layout())
+        return;
+    CHECK(nvn_diff_on());
+    uint64_t heap = t_heap(c, 0x400000), hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x80000 + hp - 1) / hp * hp, pool = heap + 0x300, tex = heap + 0x400;
+    CHECK(nvn_pool_make(pool, at, 64 * hp, 0));
+    nvn_tex_desc d = { .target = 1, .format = 37, .width = 64, .height = 64, .depth = 1, .levels = 1,
+                       .flags = 1u << 4, .stride = 256, .pool = pool };
+    CHECK(nvn_tex_layout(&d));
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    /* Polling consumes the touch file even when the frame had no compute dispatches to save. */
+    char path[64];
+    snprintf(path, sizeof path, "nvn-trigger-%ld", (long)getpid());
+    CHECK(!setenv("RELIFT_TRIGGER_FILE", path, 1));
+    const int32_t crop[4] = { 0, 0, 64, 64 };
+    for (int i = 0; i < 2; ++i) {
+        FILE *f = fopen(path, "wb");
+        CHECK(f != NULL);
+        fclose(f);
+        CHECK_EQ(nvn_present(c, t_mem(), 0, tex, crop, 0), RL_OK);
+        CHECK(remove(path) != 0);
+    }
+}
+
 TEST(nvn_the_dirty_sweep_revisits_only_a_texture_the_cpu_wrote)
 {
     rl_ctx *c = t_boot(NULL);
