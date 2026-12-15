@@ -372,6 +372,14 @@ impl ApplicationHandler for App {
 
 #[cfg(not(target_os = "android"))]
 fn main() {
+    #[cfg(target_os = "linux")]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--stage-copy")) {
+        if let Err(e) = relift_launcher::stage_copy() {
+            eprintln!("Could not stage launcher: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     run()
 }
 

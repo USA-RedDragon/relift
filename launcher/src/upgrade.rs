@@ -275,6 +275,8 @@ impl Updates {
 }
 
 mod replace;
+#[cfg(target_os = "linux")]
+pub use replace::stage_copy;
 impl Updates {
     pub fn presented(&mut self) -> bool {
         static STARTED: std::sync::Once = std::sync::Once::new();

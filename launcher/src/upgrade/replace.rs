@@ -13,10 +13,46 @@ pub(super) fn install(_: &Path, _: &super::Offer) -> io::Result<()> {
     Err(io::Error::other("Updates are managed by iOS."))
 }
 
+#[cfg(target_os = "linux")]
 fn stage(package: &Path, output: &Path, hash: &str) -> io::Result<()> {
+    // Only the child opens the new executable for writing. A fork on another
+    // launcher thread could otherwise inherit the writer until exec, leaving
+    // even a closed and renamed AppImage busy at restart.
+    let mut child = relift_proc::command("/proc/self/exe");
+    #[cfg(not(test))]
+    child.arg("--stage-copy");
+    // The unit test binary has libtest's main instead of the launcher's.
+    #[cfg(test)]
+    child.args(["--exact", "upgrade::replace::tests::stage_copy_child"]);
+    let status = child
+        .stdin(fs::File::open(package)?)
+        .env("RELIFT_STAGE_PATH", output)
+        .status()?;
+    if !status.success() {
+        return Err(io::Error::other(format!(
+            "Could not stage AppImage: {status}"
+        )));
+    }
+    verify(output, hash)
+}
+
+/// Internal Linux launcher entry point, before starting any UI or workers.
+#[cfg(target_os = "linux")]
+pub fn stage_copy() -> io::Result<()> {
+    let output = std::env::var_os("RELIFT_STAGE_PATH")
+        .ok_or_else(|| io::Error::other("Missing launcher staging path."))?;
+    copy_package(io::stdin().lock(), Path::new(&output))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn stage(package: &Path, output: &Path, hash: &str) -> io::Result<()> {
+    copy_package(fs::File::open(package)?, output)?;
+    verify(output, hash)
+}
+
+fn copy_package(mut file: impl io::Read, output: &Path) -> io::Result<()> {
+    use std::io::Write;
     let mut stream = relift_cache::StreamWriter::new(output)?;
-    use std::io::{Read, Write};
-    let mut file = fs::File::open(package)?;
     let mut buf = [0u8; 65536];
     loop {
         let n = file.read(&mut buf)?;
@@ -26,7 +62,7 @@ fn stage(package: &Path, output: &Path, hash: &str) -> io::Result<()> {
         stream.write_all(&buf[..n])?;
     }
     stream.finish()?;
-    verify(output, hash)
+    Ok(())
 }
 
 /// Keep the previous executable pinned on the destination volume until the
@@ -55,7 +91,11 @@ fn replace_file(
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&staged, fs::Permissions::from_mode(0o755))?;
     }
+    // Keep the launcher's descriptor read-only even for the final sync.
+    #[cfg(unix)]
+    fs::File::open(&staged)?.sync_all()?;
     // FlushFileBuffers needs a writable handle on Windows. Close before renaming.
+    #[cfg(not(unix))]
     relift_cache::lock_file(&staged)?.sync_all()?;
     verify(&staged, hash)?;
     #[cfg(not(windows))]
@@ -320,6 +360,58 @@ mod tests {
         crate::fixture_file(&dst, b"\x7fELF1234plain").unwrap();
         assert!(appimage(&dst, &package, &hash, |_| panic!("must not run")).is_err());
     }
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn stage_copy_child() {
+        if std::env::var_os("RELIFT_STAGE_PATH").is_some() {
+            stage_copy().unwrap();
+        }
+    }
+
+    #[test]
+    #[cfg(all(target_os = "linux", not(target_feature = "crt-static")))]
+    fn replacement_can_run_immediately() {
+        let dir = tempfile::tempdir().unwrap();
+        // Force the exact fork-to-exec overlap in a separate test process.
+        // Only that process gets the fsync interposer, never the test suite.
+        const CHILD: &str = "_RELIFT_TEST_FORK_AT_SYNC";
+        if std::env::var_os(CHILD).is_none() {
+            let shim = dir.path().join("fork-at-sync.so");
+            assert!(relift_proc::command("cc")
+                .args(["-shared", "-fPIC", "tests/fixtures/fork-at-sync.c", "-o"])
+                .arg(&shim)
+                .status()
+                .unwrap()
+                .success());
+            let out = relift_proc::command("/proc/self/exe")
+                .args([
+                    "--exact",
+                    "upgrade::replace::tests::replacement_can_run_immediately",
+                ])
+                .env(CHILD, "1")
+                .current_dir(dir.path())
+                .env("LD_PRELOAD", "./fork-at-sync.so")
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+            assert!(
+                String::from_utf8_lossy(&out.stderr).contains("forked at sync"),
+                "{out:?}"
+            );
+            return;
+        }
+        let dst = dir.path().join("installed");
+        let package = dir.path().join("package");
+        crate::fixture_file(&dst, b"old").unwrap();
+        crate::fixture_file(&package, b"#!/bin/sh\nexit 0\n").unwrap();
+        let hash = crate::downloads::sha256_of(&package).unwrap();
+        replace_file(&dst, &package, &hash, |path| {
+            assert!(relift_proc::command(path).status()?.success());
+            Ok(())
+        })
+        .unwrap();
+    }
+
     #[test]
     fn checksum_and_startup_both_guard_replacement() {
         let dir = tempfile::tempdir().unwrap();
