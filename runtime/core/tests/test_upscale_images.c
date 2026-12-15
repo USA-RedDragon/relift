@@ -2344,3 +2344,64 @@ TEST(framegen_makes_nothing_off_or_after_a_camera_cut)
     rl_settings_reset();
 }
 #endif
+
+/**
+ * @brief The camera motion field is made once a frame for every consumer: rl_motion_camera makes it (frame
+ * generation off, a temporal scene upscaler on), the upscaler then reads it and adds no pass of its own, and with
+ * frame generation on the upscaler's record is the frame's one field.
+ */
+static bool motion_once(const char *fg, uint32_t *passes, uint64_t *fields)
+{
+    enum { W = 32, H = 16 };
+    fg_fresh(fg);
+    bool set = rl_settings_set("picture.upscaler", "fsr2") == RL_SETTING_OK;
+    img color = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4), dst = image(2 * W, 2 * H, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    img dep = image(W, H, VK_FORMAT_R32_SFLOAT, 4);
+    fill(&color, NULL);
+    fill(&dst, NULL);
+    fill(&dep, NULL);
+    rl_post_device d = device();
+    rl_upscaler *u = rl_upscaler_new(&d, RL_UPSCALE_FSR2, RL_UPSCALE_IMAGES);
+    float cur[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 }, prev[16];
+    memcpy(prev, cur, sizeof prev);
+    prev[3] = 0.1f;
+    rl_upscale_inputs in = { .color = view_of(&color), .depth = view_of(&dep), .out = view_of(&dst),
+                             .pre_exposure = 1.0f, .camera_motion = true, .clip_y_up = true,
+                             .in = { 0, 0, W, H }, .out_rect = { 0, 0, 2 * W, 2 * H } };
+    bool ok = set && u && rl_upscale_reprojection(cur, prev, in.reproject);
+    uint32_t p0 = rl_motion_passes();
+    uint64_t f0 = rl_fg_latest();
+    rl_upscale_inputs staged;
+    begin();
+    barrier_all();
+    ok = ok && rl_motion_camera(&d, (uint64_t)(uintptr_t)T.cb, &in, &staged) && staged.motion.handle;
+    ok = ok && rl_upscaler_record(u, (uint64_t)(uintptr_t)T.cb, &staged);
+    barrier_all();
+    submit();
+    rl_upscaler_retire(u);
+    *passes = rl_motion_passes() - p0;
+    *fields = rl_fg_latest() - f0;
+    rl_upscaler_free(u);
+    rl_fg_reset();
+    image_free(&color);
+    image_free(&dst);
+    image_free(&dep);
+    ok = rl_settings_set("picture.upscaler", "auto") == RL_SETTING_OK && ok;
+    return ok;
+}
+
+TEST(motion_camera_is_one_pass_for_the_upscaler_and_frame_generation)
+{
+    if (!start())
+        return;
+    uint32_t passes = 0;
+    uint64_t fields = 0;
+    CHECK(motion_once("off", &passes, &fields));
+    printf("    frame generation off: %u motion passes, %llu fields\n", passes, (unsigned long long)fields);
+    CHECK_EQ(passes, 1u);
+    CHECK_EQ(fields, 0ull);
+    CHECK(motion_once("2x", &passes, &fields));
+    printf("    frame generation 2x: %u motion passes, %llu fields\n", passes, (unsigned long long)fields);
+    CHECK_EQ(passes, 1u);
+    CHECK_EQ(fields, 1ull);
+}
