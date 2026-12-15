@@ -1261,13 +1261,37 @@ static const struct pool_span *guest_span_search(uint64_t guest, uint64_t size, 
     return best == UINT32_MAX ? NULL : &g_pools.v[best];
 }
 
+/** @brief Keep only the resolved binding, never a pointer into the movable pool index. The acquire
+ * pairs with publication after each pool mutation, as in gpu_guest. Match the exact range because
+ * overlapping pools can win for different sizes. The mirror diagnostic still observes every bind. */
+typedef struct binding_answer {
+    uint64_t gen, guest, size, off;
+    void *buf;
+} binding_answer;
+
 bool nvn_guest_buffer(uint64_t guest, uint64_t size, void **buf, uint64_t *off)
 {
+    static _Thread_local binding_answer answers[1024];
+    static int enabled = -1;
+    static int8_t ab = -1;
+    binding_answer *a = NULL;
+    if (nvn_flag_on("RELIFT_NVN_BIND_ANSWER", &enabled, &ab) && nvn_trim_mode() != 2) {
+        a = &answers[(((guest >> 4) ^ size) * 0x9E3779B97F4A7C15ull) >> 54];
+        if (a->guest == guest && a->size == size && a->buf && a->gen == nvn_pool_generation()) {
+            *buf = a->buf;
+            *off = a->off;
+            if (nvn_mirror_check_on())
+                nvn_mirror_check_bind(*buf, guest, size);
+            return true;
+        }
+    }
     pthread_rwlock_rdlock(&g_pools.lock);
     const struct pool_span *p = guest_span(guest, size, true);
     if (p) {
         *buf = p->buf;
         *off = guest - p->base;
+        if (a)
+            *a = (binding_answer){ g_pools.gen, guest, size, *off, *buf };
     }
     pthread_rwlock_unlock(&g_pools.lock);
     /* the memory check: a mirror range bound for GPU work carries every CPU write made before the last sync */

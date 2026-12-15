@@ -411,6 +411,12 @@ TEST(nvn_pool_lookups_find_each_pool_at_its_offset)
             uint64_t off, before, rest;
             uint64_t at = (j * 0x340) % (size - 64);
             CHECK(nvn_guest_buffer(mem[i] + at, 64, &b, &off));
+            extern uint64_t nvn_span_stat[3];
+            uint64_t searches = nvn_span_stat[2];
+            b = NULL;
+            off = UINT64_MAX;
+            CHECK(nvn_guest_buffer(mem[i] + at, 64, &b, &off));
+            CHECK_EQ(nvn_span_stat[2], searches);
             CHECK(b == buf[i]);
             CHECK_EQ(off, base[i] + at);
             CHECK(!nvn_guest_buffer(mem[i] + size - 8, 16, &b, &off));
