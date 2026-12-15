@@ -17,6 +17,16 @@ struct rlw_window {
 
 static rlw_val text(rlw_realm *r, const char *s) { return rlw_string(r, s, strlen(s)); }
 
+static rlw_val permission_query(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
+{
+    (void)data; (void)self; (void)args; (void)n;
+    rlw_val status = rlw_instance(r,"PermissionStatus");
+    rlw_set(r,status,"state",text(r,"denied"));
+    rlw_val promise = rlw_resolved(r,status);
+    rlw_release(r,status);
+    return promise;
+}
+
 static rlw_val illegal_constructor(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
 {
     (void)data; (void)self; (void)a; (void)n;
@@ -94,6 +104,30 @@ static rlw_val remove_listener(rlw_realm *r, void *data, rlw_val self, const rlw
     return listen(r, data, self, a, n, 0);
 }
 
+static rlw_val match_media(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
+{
+    (void)self;
+    rlw_window *w = data;
+    const char *query = n ? rlw_str(r,args[0],NULL) : NULL;
+    if (!query)
+        return RLW_NULL;
+    int x, y;
+    if (!SDL_GetWindowSize(w->window,&x,&y))
+        return RLW_NULL;
+    int matches = !strcmp(query,"all") || !strcmp(query,"screen") ||
+        (!strcmp(query,"(orientation: landscape)") && x > y) ||
+        (!strcmp(query,"(orientation: portrait)") && x <= y) ||
+        (!strcmp(query,"(prefers-color-scheme: dark)") && SDL_GetSystemTheme() == SDL_SYSTEM_THEME_DARK) ||
+        ((!strcmp(query,"(pointer: fine)") || !strcmp(query,"(any-pointer: fine)")) && SDL_HasMouse()) ||
+        (!strcmp(query,"(pointer: coarse)") && !SDL_HasMouse() && SDL_HasScreenKeyboardSupport());
+    rlw_val list = rlw_instance(r,"MediaQueryList");
+    rlw_set(r,list,"matches",rlw_bool(matches));
+    rlw_set(r,list,"media",rlw_retain(r,args[0]));
+    rlw_set(r,list,"addEventListener",rlw_function(r,add_listener,w));
+    rlw_set(r,list,"removeEventListener",rlw_function(r,remove_listener,w));
+    return list;
+}
+
 static void size(rlw_window *w, int x, int y)
 {
     rlw_realm *r = w->r;
@@ -117,6 +151,13 @@ rlw_window *rlw_window_new(rlw_realm *r, SDL_Window *window, const char *id, con
     w->window = window;
     w->global = rlw_instance(r,"Window");
     rlw_set(r,w->global,"Window",rlw_function(r,illegal_constructor,NULL));
+    rlw_val nav = rlw_instance(r,"Navigator"), permissions = rlw_instance(r,"Permissions");
+    rlw_set(r,permissions,"query",rlw_function(r,permission_query,NULL));
+    rlw_set(r,nav,"permissions",permissions);
+    rlw_set(r,nav,"userAgent",text(r,"relift"));
+    rlw_set(r,nav,"hardwareConcurrency",rlw_number(r,SDL_GetNumLogicalCPUCores()));
+    rlw_set(r,w->global,"navigator",nav);
+    rlw_set(r,w->global,"matchMedia",rlw_function(r,match_media,w));
     w->start = SDL_GetTicksNS();
     SDL_Time origin;
     rlw_val performance = rlw_instance(r,"Performance");
