@@ -978,6 +978,7 @@ static rl_upscaler *stage_for(replay *r, uint32_t choice)
         .device = (uint64_t)(uintptr_t)g.dev,
         .queue = (uint64_t)(uintptr_t)g.queue,
         .queue_family = g.family,
+        .xess_features = g.xess_features,
     };
     memcpy(&d.get_device_proc_addr, &raw, sizeof raw);
     rl_upscale_in_frame();
@@ -1456,7 +1457,7 @@ int nvn_upscale_run(replay *r, const nvn_upscale_job *j)
         nvn_rec_drain();
         if (rl_upscaler_record(u, (uint64_t)(uintptr_t)g.cb, &ui)) {
             vkf_capture_scene();
-            rl_fps_render(ui.in.width, ui.in.height, rl_upscale_name(rl_upscaler_choice(u)), ui.out_rect.width,
+            rl_fps_render(ui.in.width, ui.in.height, rl_upscale_name(rl_upscale_effective()), ui.out_rect.width,
                           ui.out_rect.height);
             break;
         }

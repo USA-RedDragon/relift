@@ -59,6 +59,8 @@ typedef struct rl_post_device {
     uint32_t queue_family;
     /** @brief The device's PFN_vkGetDeviceProcAddr. */
     void *get_device_proc_addr;
+    /** @brief Mutable descriptors and storage image writes without a format enabled for XeSS-SR. */
+    bool xess_features;
 } rl_post_device;
 
 /**

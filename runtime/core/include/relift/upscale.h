@@ -189,6 +189,9 @@ RL_RUNTIME_API uint32_t rl_upscale_pick(int32_t device_type, uint32_t vendor_id,
 /** @brief The choice u runs: what it was made for, or what it fell back to (auto's pick, DLSS's fallback). */
 RL_RUNTIME_API uint32_t rl_upscaler_choice(const rl_upscaler *u);
 
+/** @brief Last successfully recorded in-frame choice, including fallback. AUTO until a frame is recorded. */
+RL_RUNTIME_API uint32_t rl_upscale_effective(void);
+
 /**
  * @brief The device extensions the upscaler stage needs enabled on a device of PCI vendor vendor_id, for the
  * picture.upscaler setting as it is: the ones NVIDIA's NGX library asks for when the choice may be DLSS and the

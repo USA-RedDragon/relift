@@ -1349,13 +1349,25 @@ static bool device_hook(void *user, rl_vkdev_build *b)
         rl_vkdev_add_ext(b, calibrated_ext == 'K' ? "VK_KHR_calibrated_timestamps" : "VK_EXT_calibrated_timestamps");
         g.calibrated = true;
     }
-    free(exts);
     feat.f12 = (VkPhysicalDeviceVulkan12Features){ .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
                                                    .pNext = f13 };
     feat.f11 = (VkPhysicalDeviceVulkan11Features){ .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES,
                                                    .pNext = &feat.f12 };
     feat.f2 = (VkPhysicalDeviceFeatures2){ .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &feat.f11 };
+    /* XeSS-SR requires mutable descriptors. NVN already enables supported Vulkan 1.2/1.3 features
+     * (including shaderInt8 and shaderIntegerDotProduct) and storage writes without a format. */
+    static ext_features mutable;
+    mutable = (ext_features){ .sType = (VkStructureType)1000351000 };
+    for (uint32_t i = 0; exts && i < next; i++)
+        if (!strcmp(exts[i].extensionName, "VK_EXT_mutable_descriptor_type") &&
+            rl_vkdev_add_ext(b, "VK_EXT_mutable_descriptor_type")) {
+            mutable.pNext = f13->pNext;
+            f13->pNext = &mutable;
+            break;
+        }
+    free(exts);
     VK(vkGetPhysicalDeviceFeatures2)(g.phys, &feat.f2);
+    g.xess_features = mutable.b[0] && feat.f2.features.shaderStorageImageWriteWithoutFormat;
     if (!f13->dynamicRendering) {
         rl_log(RL_LOG_ERROR, "nvn", "%s has no dynamic rendering", g.name);
         return false;

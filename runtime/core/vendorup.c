@@ -29,7 +29,7 @@ static const char *const g_xess_names[] = { "libxess.so", "libxess.so.1", NULL }
 static const char *const g_fsr4_syms[] = { "ffxCreateContext", "ffxDestroyContext", "ffxConfigure", "ffxQuery",
                                            "ffxDispatch",      NULL };
 static const char *const g_xess_syms[] = { "xessVKCreateContext", "xessDestroyContext", "xessVKInit", "xessVKExecute",
-                                           NULL };
+                                           "xessSetVelocityScale", "xessSetExposureMultiplier", NULL };
 
 const char *const *rl_vendor_names(rl_vendor_kind k) { return k == RL_VENDOR_FSR4 ? g_fsr4_names : g_xess_names; }
 
@@ -104,8 +104,55 @@ bool rl_vendor_load(rl_vendor_kind k, char *why, size_t why_size)
     return true;
 }
 
-bool rl_vendor_runs(rl_vendor_kind k)
+void *rl_vendor_sym(rl_vendor_kind k, const char *name) { return rl_hostlib_sym(g_lib[k], name); }
+
+void rl_vendor_retire(rl_vendor *v) { v->pending = false; }
+
+void rl_vendor_drop(rl_vendor *v)
 {
-    (void)k;
-    return false;
+    if (v->context)
+        v->release(v);
+    v->context = NULL;
+    v->pending = false;
+}
+
+rlvk_image_subresource_range rl_vendor_range(const rl_upscale_image *im)
+{
+    /* VkFormat D16_UNORM through D32_SFLOAT_S8_UINT, except S8_UINT. */
+    bool depth = im->format >= 124 && im->format <= 130 && im->format != 127;
+    return (rlvk_image_subresource_range){ depth ? RLVK_IMAGE_ASPECT_DEPTH_BIT : RLVK_IMAGE_ASPECT_COLOR_BIT,
+                                          im->level, 1, im->layer, 1 };
+}
+
+/** @brief Both APIs sample read-only inputs, whereas relift keeps all images in GENERAL. */
+void rl_vendor_layout(rl_vendor *v, uint64_t cmd, const rl_upscale_inputs *in, bool before)
+{
+    enum { read_only = 5, all_commands = 0x10000, memory_write = 0x10000, stencil = 4 };
+    const rl_upscale_image *src[] = { &in->color, &in->depth, &in->motion, &in->exposure, &in->reactive };
+    rlvk_image_memory_barrier images[5];
+    uint32_t n = 0;
+    for (size_t i = 0; i < 5; i++) {
+        const rl_upscale_image *im = src[i];
+        if (!im->handle)
+            continue;
+        rlvk_image_subresource_range range = rl_vendor_range(im);
+        if (im->format >= 128 && im->format <= 130)
+            range.aspectMask |= stencil;
+        bool duplicate = false;
+        for (uint32_t j = 0; j < n; j++)
+            duplicate |= images[j].image == im->image && images[j].subresourceRange.baseMipLevel == im->level &&
+                         images[j].subresourceRange.baseArrayLayer == im->layer;
+        if (duplicate)
+            continue;
+        images[n++] = (rlvk_image_memory_barrier){ .sType = RLVK_ST_IMAGE_MEMORY_BARRIER,
+            .srcAccessMask = before ? memory_write : RLVK_ACCESS_SHADER_READ_BIT,
+            .dstAccessMask = before ? RLVK_ACCESS_SHADER_READ_BIT : RLVK_ACCESS_MEMORY_READ_BIT | memory_write,
+            .oldLayout = before ? RLVK_IMAGE_LAYOUT_GENERAL : read_only,
+            .newLayout = before ? read_only : RLVK_IMAGE_LAYOUT_GENERAL,
+            .srcQueueFamilyIndex = UINT32_MAX, .dstQueueFamilyIndex = UINT32_MAX,
+            .image = im->image, .subresourceRange = range };
+    }
+    rlvk_memory_barrier writes = { .sType = RLVK_ST_MEMORY_BARRIER, .srcAccessMask = memory_write,
+                                    .dstAccessMask = RLVK_ACCESS_MEMORY_READ_BIT | memory_write };
+    v->barrier(cmd, all_commands, all_commands, 0, 1, &writes, 0, NULL, n, images);
 }
