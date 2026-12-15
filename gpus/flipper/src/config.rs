@@ -186,6 +186,16 @@ const BP_KSEL0: usize = 0xF6;
 const BP_FOG_TYPE: usize = 0xF1;
 const BP_IND_CMD0: usize = 0x10;
 
+/// TREF and IREF select coordinate zero for an absent generator. Without
+/// any generators the sample is black (Dolphin SW Tev.cpp:414-465).
+fn resolve_coord(selector: u32, ntex: usize) -> Option<u8> {
+    (ntex != 0).then_some(if (selector as usize) < ntex {
+        selector as u8
+    } else {
+        0
+    })
+}
+
 impl Config {
     /// The configuration of a draw of format `vat` with `st`.
     pub fn of(st: &State, vat: u8) -> Result<Config, Unsupported> {
@@ -240,9 +250,10 @@ impl Config {
                 return Err(Unsupported(format!("TEV stage {s}'s indirect lookup")));
             }
             let ksel = st.bp[BP_KSEL0 + s / 2] >> (10 * (s % 2));
+            let coord = resolve_coord(tref >> 3 & 7, ntex);
             stages.push(Stage {
-                texmap: (tref >> 6 & 1 != 0).then_some((tref & 7) as u8),
-                texcoord: (tref >> 3 & 7) as u8,
+                texmap: (coord.is_some() && tref >> 6 & 1 != 0).then_some((tref & 7) as u8),
+                texcoord: coord.unwrap_or(0),
                 channel: (tref >> 7 & 7) as u8,
                 color: Combiner::color(cv),
                 alpha: Combiner::alpha(av),
