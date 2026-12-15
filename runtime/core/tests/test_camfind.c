@@ -360,5 +360,7 @@ TEST(camfind_a_view_matrix_with_unit_axes_is_no_camera_of_a_wide_scene)
     /* a 16:9 projection fits; scaling the x row to 9/16 of y's is what a projection does */
     static const float proj[16] = { 0.5625f, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1.002f, -0.2f, 0, 0, 1, 0 };
     CHECK(rl_camfind_fits_image(proj, 0, 1280, 720));
-    CHECK(!rl_camfind_fits_image(proj, 0, 1024, 1024));
+    /* letterboxed rectangle (1280x576 of a 16:9 projection) still fits */
+    CHECK(rl_camfind_fits_image(proj, 0, 1280, 576));
+    CHECK(rl_camfind_fits_image(proj, 0, 1024, 1024));
 }
