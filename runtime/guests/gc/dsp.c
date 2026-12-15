@@ -22,6 +22,7 @@ static void reply(rl_gc *m, uint32_t mail, bool irq)
 
 void rl_gc_dsp_reset(rl_gc *m)
 {
+    memset(&m->zelda, 0, sizeof m->zelda);
     m->dsp_hash = m->dsp_command = m->dsp_len = 0;
     m->ax_irq = m->ax_words = m->ax_release = 0;
     m->ax_yield = false;
@@ -181,13 +182,14 @@ static void aesnd(rl_gc *m, uint32_t mail)
     reply(m, 0xdcd10004, true);
 }
 
-/* Light DSP mailbox only, not the audio renderer. The CPU polls for the
+/* Light DSP protocol. The CPU polls for the
  * address of the command handler, then clocks each requested frame with
  * a zero mail and waits for an interrupt (no reply in the mailbox). */
 static void zelda_light(rl_gc *m, uint32_t value)
 {
     if (m->light_frames) {
         if (!value) {
+            rl_gc_zelda_frame(m);
             m->light_frames--;
             m->dsp_control |= 0x80;
         }
@@ -210,6 +212,7 @@ static void zelda_light(rl_gc *m, uint32_t value)
     if (m->light_words < words)
         return;
     m->light_words = 0;
+    rl_gc_zelda_command(m, m->light_cmd);
     if (cmd == 2) {
         m->light_frames = (uint8_t)(m->light_cmd[0] >> 16);
         /* This ACK uses the high byte of the frame count, always zero. */
