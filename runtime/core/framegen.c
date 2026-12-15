@@ -261,6 +261,8 @@ static struct {
     /** @brief The optical flow's field (rl_fg_make with RL_FG_FLOW): none, FidelityFX gets a zero field. */
     field flow;
     field ring[RING];
+    /** @brief A candidate scene before the UI draw; the guest layer checks the target again at present. */
+    field pending;
     uint64_t number;
     float prev_jitter[2];
     /** @brief The capture side's constants and sets, one per guest frame of the last CAP_FRAMES (reset on reuse). */
@@ -486,6 +488,45 @@ static void keep_hudless(uint64_t cmd, field *f, const rl_upscale_inputs *in)
                    RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | RLVK_PIPELINE_STAGE_TRANSFER_BIT,
                    RW | RLVK_ACCESS_TRANSFER_READ_BIT);
     f->has_hudless = true;
+}
+
+uint64_t rl_fg_scene_capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_image *image, rl_upscale_rect rect)
+{
+    if (!d || !cmd || !image || !image->image || !rect.width || !rect.height || rect.width > image->width ||
+        rect.height > image->height || rect.x > image->width - rect.width || rect.y > image->height - rect.height ||
+        !rl_fg_wanted() || !hudless_wanted())
+        return 0;
+    pthread_mutex_lock(&g_mu);
+    uint64_t token = 0;
+    if (start(d)) {
+        rl_upscale_inputs in = { .out = *image, .out_rect = rect };
+        keep_hudless(cmd, &G.pending, &in);
+        if (G.pending.has_hudless)
+            token = ++G.pending.number;
+    }
+    pthread_mutex_unlock(&g_mu);
+    return token;
+}
+
+bool rl_fg_scene_attach(uint64_t token, uint64_t number)
+{
+    pthread_mutex_lock(&g_mu);
+    field *f = &G.ring[number % RING];
+    bool ok = number && number == G.number && token && token == G.pending.number && G.pending.has_hudless;
+    if (ok) {
+        /* Reuse the old ring slot's allocation for the next candidate. No transfer or host wait at present. */
+        field old = *f;
+        f->hudless = G.pending.hudless;
+        f->hl_w = G.pending.hl_w;
+        f->hl_h = G.pending.hl_h;
+        f->has_hudless = true;
+        G.pending.hudless = old.hudless;
+        G.pending.hl_w = old.hl_w;
+        G.pending.hl_h = old.hl_h;
+        G.pending.has_hudless = false;
+    }
+    pthread_mutex_unlock(&g_mu);
+    return ok;
 }
 
 /** @brief This guest frame's capture side (lock held, started): the one of CAP_FRAMES frames ago, reset. */
@@ -929,6 +970,7 @@ void rl_fg_reset(void)
         drop_views();
         for (uint32_t i = 0; i < RING; i++)
             rl_ffx_image_free(&G.vk, &G.ring[i].im), rl_ffx_image_free(&G.vk, &G.ring[i].hudless);
+        rl_ffx_image_free(&G.vk, &G.pending.hudless);
         dig(true);
         for (uint32_t k = 0; k < RL_FG_MADE_MAX; k++) {
             made_image *m = &G.made[k];

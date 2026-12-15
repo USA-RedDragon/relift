@@ -1706,7 +1706,7 @@ TEST(framegen_with_fidelityfx_moves_a_square_halfway_from_the_games_motion)
  * over the top rows. *hud_wrong counts bar pixels of the made frame that are not the bar, *bg_wrong background pixels
  * off the half-way pan.
  */
-static bool fg_hud_run(int *hud_wrong, int *bg_wrong)
+static bool fg_hud_run(int *hud_wrong, int *bg_wrong, bool separate)
 {
     enum { W = 128, H = 64, SHIFT = 6, FRAMES_RUN = 6, BAR = 8 };
     static uint32_t bgpx[W * H], px[2][W * H], got[W * H];
@@ -1745,9 +1745,20 @@ static bool fg_hud_run(int *hud_wrong, int *bg_wrong)
         };
         begin();
         barrier_all();
+        uint64_t token = 0;
+        if (separate) {
+            token = rl_fg_scene_capture(&dev, (uint64_t)(uintptr_t)T.cb, &in.out, in.out_rect);
+            in.camera_motion = true;
+            in.out.image = 0;
+        }
         rl_fg_capture(&dev, (uint64_t)(uintptr_t)T.cb, &in);
+        if (separate)
+            ok = !rl_fg_scene_attach(token, rl_fg_latest() + 1) && rl_fg_scene_attach(token, rl_fg_latest()) &&
+                 !rl_fg_scene_attach(token, rl_fg_latest());
         barrier_all();
         submit();
+        if (!ok)
+            break;
         uint64_t field = rl_fg_latest();
         to_transfer_src(cur->image);
         if (k == 0)
@@ -1785,9 +1796,9 @@ TEST(framegen_with_fidelityfx_keeps_a_hud_drawn_after_the_upscaler_still)
     fg_fresh("2x");
     int hud = 0, bg = 0, hud_without = 0, bg_without = 0;
     setenv("RELIFT_FG_HUDLESS", "0", 1);
-    bool ok_without = fg_hud_run(&hud_without, &bg_without);
+    bool ok_without = fg_hud_run(&hud_without, &bg_without, false);
     unsetenv("RELIFT_FG_HUDLESS");
-    bool ok = fg_hud_run(&hud, &bg);
+    bool ok = fg_hud_run(&hud, &bg, false);
     printf("    framegen with FidelityFX, a still HUD bar over a pan whose motion vectors cover it: bar pixels moved %d "
            "with the upscaler's output as the frame without UI (%d without it), background pixels off the half-way "
            "pan %d (%d)\n",
@@ -1795,6 +1806,17 @@ TEST(framegen_with_fidelityfx_keeps_a_hud_drawn_after_the_upscaler_still)
     CHECK(ok && ok_without);
     CHECK_EQ(hud, 0);
     CHECK(hud_without > 0);
+    CHECK(bg * 20 < 128 * 50);
+}
+
+TEST(framegen_preserves_a_late_ui_pass_without_an_upscaler)
+{
+    if (!start())
+        return;
+    fg_fresh("2x");
+    int hud, bg;
+    CHECK(fg_hud_run(&hud, &bg, true));
+    CHECK_EQ(hud, 0);
     CHECK(bg * 20 < 128 * 50);
 }
 
