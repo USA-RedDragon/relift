@@ -123,7 +123,15 @@ static const uint8_t image_id[] = {{"#
     for b in &plan.tls {
         write!(c, "{b},")?;
     }
-    c.push_str("0};\n");
+    c.push_str("0};\nstatic const uint32_t tp_relative[] = {");
+    for off in &plan.tp_relative {
+        write!(c, "{off},")?;
+    }
+    writeln!(
+        c,
+        "UINT32_MAX}};\n__attribute__((unused)) static const uint64_t entry = {};",
+        plan.entry.unwrap_or(0)
+    )?;
     for (label, list) in [("init", &plan.init), ("fini", &plan.fini)] {
         write!(c, "static const uint64_t {label}[] = {{")?;
         for pc in list {

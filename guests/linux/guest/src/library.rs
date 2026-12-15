@@ -155,6 +155,8 @@ pub fn plan(file: &[u8], gates: &BTreeMap<String, u64>) -> Result<(Placed, Modul
         ModulePlan {
             mappings,
             tls,
+            tp_relative: vec![],
+            entry: None,
             init,
             fini,
             exports,

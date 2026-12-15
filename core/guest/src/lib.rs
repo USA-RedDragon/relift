@@ -545,6 +545,12 @@ pub struct ModulePlan {
     pub mappings: Vec<Mapping>,
     /// Per-thread initialized data, including padding relative to the thread pointer.
     pub tls: Vec<u8>,
+    /// Offsets of 64-bit words in `tls` that hold thread-pointer-relative
+    /// addresses, made absolute when a thread's copy is placed.
+    pub tp_relative: Vec<u32>,
+    /// A Windows-style entry called with each attach and detach reason after
+    /// the `init` callbacks; its zero result refuses a process attach.
+    pub entry: Option<u64>,
     /// Guest entry addresses in invocation order.
     pub init: Vec<u64>,
     /// Guest cleanup addresses in invocation order.
