@@ -1971,8 +1971,10 @@ static void register_piece(mirror *m, uint64_t off, uint64_t n, uint64_t rb, uin
     uint64_t u = off / PAGE, guest = m->guest + off;
     bank *b = &mi.banks[mi.rec_bank];
     uint8_t *sh = shadow_unit(m, u, false);
-    if (sh && m->shadow_ver[u] <= mi.rec_up)
+    if (sh && m->shadow_ver[u] <= mi.rec_up) {
         memcpy(sh + off % PAGE, b->rb.map + rb, n);
+        mi.chk.register_shadow_bytes += n;
+    }
     nvn_wwatch_note(guest, n, "a mirror readback (pending until the CPU touches it)");
     if (k != BASE_CHAINED && __atomic_load_n(&m->sh.pend[u], __ATOMIC_ACQUIRE))
         nvn_track_pend_land(guest, n, NVN_LAND_RECORD);
@@ -2582,7 +2584,7 @@ void nvn_mirror_check_report(uint64_t frames)
            "per present: mirror on demand: %.1f KiB written by the device, %.1f KiB landed in guest memory, %.1f KiB "
            "superseded, %.1f KiB dropped with their pages; %.1f pieces landed (read %.1f, write %.1f, fault %.1f, "
            "sync %.1f, upload %.1f, record %.1f, staging reuse %.1f, free %.1f, map change %.1f); %llu pages pending; "
-           "%llu readbacks landed early for a map change",
+           "%llu readbacks landed early for a map change; %.1f KiB read from staging for shadows at registration",
            (double)(now.registered_bytes - last.registered_bytes) / 1024 / f,
            (double)(now.landed_bytes - last.landed_bytes) / 1024 / f,
            (double)(now.superseded_bytes - last.superseded_bytes) / 1024 / f,
@@ -2596,7 +2598,7 @@ void nvn_mirror_check_report(uint64_t frames)
            (double)(now.land[NVN_LAND_REUSE] - last.land[NVN_LAND_REUSE]) / f,
            (double)(now.land[NVN_LAND_FREE] - last.land[NVN_LAND_FREE]) / f,
            (double)(now.land[NVN_LANDRULE_MAP] - last.land[NVN_LANDRULE_MAP]) / f, (unsigned long long)now.pending_pages,
-           (unsigned long long)now.map_early);
+           (unsigned long long)now.map_early, (double)(now.register_shadow_bytes - last.register_shadow_bytes) / 1024 / f);
     if (check_mode())
         rl_log(now.unresolved || now.stale_upload || now.stale_bind || now.stale_map || now.null_bind ||
                        now.unmapped_bind || now.dropped_gpu
