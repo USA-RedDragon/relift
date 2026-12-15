@@ -11,6 +11,7 @@
 #include "nvn/nvn_module.h"
 #include "tc.h"
 
+#include <relift/settings.h>
 #include <math.h>
 #include <pthread.h>
 #include <sched.h>
@@ -844,6 +845,87 @@ TEST(nvn_indirect_draw_reads_wait_only_for_the_work_that_writes_them)
     CHECK(nvn_vk_flush(&r));
     c->x[0] = pool;
     nvnh_nvnMemoryPoolFinalize(c, t_mem());
+}
+
+/**
+ * An indirect draw's words in a mirrored pool settle as words in an imported one: the transform feedback counts a batch
+ * already submitted wrote are waited for in flight and land in guest memory, with the open batch left open and nothing
+ * submitted; words no work writes are read at once; words the open batch writes still submit it and wait.
+ */
+TEST(nvn_indirect_draw_reads_in_a_mirror_wait_only_for_their_writers)
+{
+    rl_ctx *c = t_boot(NULL);
+    CHECK_EQ(rl_settings_set("nvn.memory", "mirror"), RL_SETTING_OK);
+    uint64_t heap = t_heap(c, 0x400000);
+    uint64_t hp = hos.vm.host_page;
+    uint64_t at = (heap + 0x60000 + hp - 1) / hp * hp, size = 4 * hp, pool = heap + 0x300;
+    uint8_t *m = t_mem();
+    CHECK(nvn_pool_make(pool, at, size, 0));
+    uint64_t gpu = nvn_pool_gpu(pool);
+    if (gpu == at || !g.transform_feedback) {
+        CHECK(!getenv("RELIFT_VK_REQUIRE") || g.transform_feedback);
+        printf("  skipped: no host Vulkan device mirrors the pool or has transform feedback\n");
+        CHECK_EQ(rl_settings_set("nvn.memory", "auto"), RL_SETTING_OK);
+        return;
+    }
+    CHECK(nvn_mirror_guest(at, size));
+    replay r;
+    memset(&r, 0, sizeof r);
+    nvn_gfx st;
+    memset(&st, 0, sizeof st);
+    r.c = c;
+    r.mem = m;
+    r.st = &st;
+    memset(m + at, 0xee, 0x1000);
+    for (uint32_t i = 0; i < 4; i++)
+        rl_st32(m, at + 0x404 + 4 * i, 12u + 4 * i);
+    uint64_t a = gpu + 0x400, b = gpu + 0x600;
+    nvn_cmd e;
+    memset(&e, 0, sizeof e);
+    /* a batch already submitted moves counts into b's words 1 to 4 on the device */
+    CHECK(nvn_vk_begin(&r));
+    e.op = NVN_CMD_RESUME_TRANSFORM_FEEDBACK;
+    e.x[1] = a;
+    CHECK_EQ(nvn_xfb_cmd(&r, &e), RL_OK);
+    e.op = NVN_CMD_END_TRANSFORM_FEEDBACK;
+    e.x[1] = b;
+    CHECK_EQ(nvn_xfb_cmd(&r, &e), RL_OK);
+    CHECK(nvn_vk_submit(&r));
+    CHECK(nvn_vk_begin(&r));
+    uint64_t n0[3], n1[3], before = nvn_vk_submitted();
+    nvn_draw_indirect_counts(n0);
+    CHECK(nvn_draw_indirect_settle(&r, nvn_gpu_guest(b + 4), 16));
+    nvn_draw_indirect_counts(n1);
+    for (uint32_t i = 0; i < 4; i++)
+        CHECK_EQ(rl_ld32(m, at + 0x604 + 4 * i), 12u + 4 * i);
+    CHECK(nvn_vk_recording());
+    CHECK_EQ(nvn_vk_submitted(), before);
+    CHECK_EQ(n1[0], n0[0]);
+    /* words no recorded or running work writes: read at once, nothing submitted */
+    nvn_draw_indirect_counts(n0);
+    CHECK(nvn_draw_indirect_settle(&r, nvn_gpu_guest(gpu + 0x300), 20));
+    nvn_draw_indirect_counts(n1);
+    CHECK(nvn_vk_recording());
+    CHECK_EQ(nvn_vk_submitted(), before);
+    CHECK_EQ(n1[0], n0[0]);
+    /* the open batch writes the words: it is submitted and waited for, and they land */
+    e.op = NVN_CMD_RESUME_TRANSFORM_FEEDBACK;
+    e.x[1] = a;
+    CHECK_EQ(nvn_xfb_cmd(&r, &e), RL_OK);
+    e.op = NVN_CMD_END_TRANSFORM_FEEDBACK;
+    e.x[1] = gpu + 0x800;
+    CHECK_EQ(nvn_xfb_cmd(&r, &e), RL_OK);
+    nvn_draw_indirect_counts(n0);
+    CHECK(nvn_draw_indirect_settle(&r, nvn_gpu_guest(gpu + 0x804), 16));
+    nvn_draw_indirect_counts(n1);
+    CHECK_EQ(n1[0], n0[0] + 1);
+    CHECK(!nvn_vk_recording());
+    for (uint32_t i = 0; i < 4; i++)
+        CHECK_EQ(rl_ld32(m, at + 0x804 + 4 * i), 12u + 4 * i);
+    CHECK(nvn_vk_flush(&r));
+    c->x[0] = pool;
+    nvnh_nvnMemoryPoolFinalize(c, t_mem());
+    CHECK_EQ(rl_settings_set("nvn.memory", "auto"), RL_SETTING_OK);
 }
 
 /**
