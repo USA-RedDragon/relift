@@ -899,6 +899,20 @@ void nvn_import_revalidates_force(int on)
  * AMD's open driver put every BO in every CS), so the submit call grows with the number of live imports. The kept
  * import bound (RELIFT_NVN_KEPT_MAX) is on by default only where this holds; NVIDIA keeps today's behaviour.
  */
+/** @brief A test's choice for import_watched (-1: none). */
+static int g_import_watch_force = -1;
+
+void nvn_import_watch_force(int on) { g_import_watch_force = on; }
+
+/**
+ * @brief Whether a new host-pointer import's pages are watched by write marks (nvn_watch_import): on a host whose driver
+ * checks them for write access at every submission (nvn_vk_import_revalidates), else they keep fault-protected watches.
+ */
+static bool import_watched(void)
+{
+    return g_import_watch_force >= 0 ? g_import_watch_force != 0 : nvn_vk_import_revalidates();
+}
+
 bool nvn_vk_import_revalidates(void)
 {
     if (g_import_revalidates_force < 0)
@@ -2446,8 +2460,12 @@ static bool import_locked(uint64_t guest, uint64_t size, const nvn_import *again
     if (out->gpu) {
         out->direct = true;
         __atomic_add_fetch(&g_direct, 1, __ATOMIC_ACQ_REL);
-        /* the driver may check these pages for write access at every submit: watches over them go by write marks */
-        nvn_watch_import(guest, size, true);
+        /* a driver that checks these pages for write access at every submit (amdgpu: nvn_vk_import_revalidates) needs
+         * them writable, so watches over them go by write marks; elsewhere they keep fault-protected watches, whose
+         * collection does not scan the imports' marks at every draw */
+        out->imp_watched = import_watched();
+        if (out->imp_watched)
+            nvn_watch_import(guest, size, true);
         out->imp_guest = guest;
         out->imp_size = size;
         __atomic_add_fetch(&g_imports_live, 1, __ATOMIC_ACQ_REL);
@@ -2830,6 +2848,7 @@ static struct {
         VkDeviceMemory mem;
         uint64_t after;
         uint64_t imp_guest, imp_size;
+        bool imp_watched;
     } *v;
     uint32_t n, cap;
     uint64_t freed;
@@ -2857,8 +2876,10 @@ void nvn_vk_late_drain(void)
             if (late_imports.v[i].imp_size) {
                 __atomic_sub_fetch(&g_imports_live, 1, __ATOMIC_ACQ_REL);
                 __atomic_sub_fetch(&g_imports_live_bytes, late_imports.v[i].imp_size, __ATOMIC_ACQ_REL);
-                held[nheld][0] = late_imports.v[i].imp_guest;
-                held[nheld++][1] = late_imports.v[i].imp_size;
+                if (late_imports.v[i].imp_watched) {
+                    held[nheld][0] = late_imports.v[i].imp_guest;
+                    held[nheld++][1] = late_imports.v[i].imp_size;
+                }
             }
             late_imports.freed++;
             late_imports.v[i] = late_imports.v[--late_imports.n];
@@ -2908,7 +2929,8 @@ void nvn_vk_unimport_late(nvn_import *im)
             late_imports.cap = cap;
         }
         late_imports.v[late_imports.n] =
-            (struct late_free){ (VkBuffer)im->buf, (VkDeviceMemory)im->memory, after, im->imp_guest, im->imp_size };
+            (struct late_free){ (VkBuffer)im->buf, (VkDeviceMemory)im->memory, after, im->imp_guest, im->imp_size,
+                                im->imp_watched };
         __atomic_store_n(&late_imports.n, late_imports.n + 1, __ATOMIC_RELEASE);
         pthread_mutex_unlock(&late_imports.mu);
     }
@@ -2933,7 +2955,8 @@ void nvn_vk_unimport_keep(nvn_import *im, bool keep)
     if (im->imp_size) {
         __atomic_sub_fetch(&g_imports_live, 1, __ATOMIC_ACQ_REL);
         __atomic_sub_fetch(&g_imports_live_bytes, im->imp_size, __ATOMIC_ACQ_REL);
-        nvn_watch_import(im->imp_guest, im->imp_size, false);
+        if (im->imp_watched)
+            nvn_watch_import(im->imp_guest, im->imp_size, false);
     }
     memset(im, 0, sizeof *im);
 }

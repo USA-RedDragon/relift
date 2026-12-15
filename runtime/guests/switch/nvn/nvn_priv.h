@@ -1259,6 +1259,8 @@ typedef struct nvn_import {
     uint64_t place_guest, place_size;
     /** @brief The guest range of a host-pointer import, whose watched pages stay writable (nvn_watch_import); 0 for none. */
     uint64_t imp_guest, imp_size;
+    /** @brief Whether the import's pages were given to nvn_watch_import (a host that revalidates imports). */
+    bool imp_watched;
 } nvn_import;
 /**
  * @brief Imports size guest bytes at guest as a buffer whose device address is
@@ -1280,6 +1282,8 @@ void nvn_vk_imports_live(uint64_t *count, uint64_t *bytes);
 bool nvn_vk_import_revalidates(void);
 /** @brief Test hook: -1 asks the driver, 0 or 1 forces nvn_vk_import_revalidates. */
 void nvn_import_revalidates_force(int on);
+/** @brief Tests: whether new host-pointer imports are watched by write marks (1), not (0), or as the host needs (-1). */
+void nvn_import_watch_force(int on);
 /** @brief nvn_vk_import_revalidates without bringing Vulkan up (false before bring-up); safe inside bring-up. */
 bool nvn_vk_import_revalidates_now(void);
 /** @brief For tests: pool_back's view of capture replay (1 or 0; -1 asks the device). */

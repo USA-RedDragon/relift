@@ -512,11 +512,15 @@ TEST(nvn_transfer_memory_over_a_kept_import_ends_it_before_the_pages_close)
     uint64_t hp = hos.vm.host_page;
     uint64_t at = (heap + 0x20000 + hp - 1) / hp * hp, size = 4 * hp, pool = heap + 0x100;
     uint8_t *m = t_mem();
+    /* the host kind this is about: a driver that checks an import's pages at every submission, whose imports are
+     * watched by write marks */
+    nvn_import_watch_force(1);
     CHECK(nvn_pool_make(pool, at, size, 0));
     uint64_t gpu = nvn_pool_gpu(pool);
     c->x[0] = pool;
     nvnh_nvnMemoryPoolFinalize(c, m);
     if (gpu == at) {
+        nvn_import_watch_force(-1);
         CHECK(!getenv("RELIFT_VK_REQUIRE"));
         printf("  skipped: no host Vulkan device imports the pool\n");
         return;
@@ -550,6 +554,7 @@ TEST(nvn_transfer_memory_over_a_kept_import_ends_it_before_the_pages_close)
         CHECK_EQ(kernel_prot(m + at + hp), PROT_NONE);
         CHECK_EQ(kernel_prot(m + at), PROT_READ | PROT_WRITE);
     }
+    nvn_import_watch_force(-1);
 }
 
 /**
