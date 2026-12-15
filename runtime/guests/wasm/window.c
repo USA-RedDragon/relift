@@ -373,6 +373,23 @@ static void size(rlw_window *w, int x, int y)
     rlw_set(r, w->global, "innerHeight", rlw_number(r,y));
 }
 
+static rlw_val cancel_event(rlw_realm *r, void *key, rlw_val self, const rlw_val *args, unsigned n)
+{
+    (void)args; (void)n;
+    rlw_set(r,self,key,RLW_TRUE);
+    return RLW_UNDEFINED;
+}
+
+static rlw_val capture_pointer(rlw_realm *r, void *op, rlw_val self, const rlw_val *args, unsigned n)
+{
+    if (!n || rlw_num(r,args[0])!=1)
+        return !op ? RLW_FALSE : RLW_UNDEFINED;
+    if (!op)
+        return rlw_bool(rlw_get(r,self,"\001captured")==RLW_TRUE);
+    rlw_set(r,self,"\001captured",rlw_bool(!strcmp(op,"set")));
+    return RLW_UNDEFINED;
+}
+
 rlw_window *rlw_window_new(rlw_realm *r, SDL_Window *window, const char *id, const char *href)
 {
     int x, y;
@@ -404,6 +421,9 @@ rlw_window *rlw_window_new(rlw_realm *r, SDL_Window *window, const char *id, con
     rlw_set(r,w->global,"performance",performance);
     w->doc = rlw_instance(r,"Document");
     w->canvas = rlw_instance(r,"HTMLCanvasElement");
+    rlw_set(r,w->canvas,"setPointerCapture",rlw_function(r,capture_pointer,"set"));
+    rlw_set(r,w->canvas,"releasePointerCapture",rlw_function(r,capture_pointer,"release"));
+    rlw_set(r,w->canvas,"hasPointerCapture",rlw_function(r,capture_pointer,NULL));
     w->store = rlw_object(r);
     rlw_val targets[] = {w->global, w->doc, w->canvas};
     for (unsigned i = 0; i < 3; i++) {
@@ -528,6 +548,14 @@ void rlw_window_event(rlw_window *w, const SDL_Event *event)
     default: return;
     }
     rlw_set(r,e,"type",text(r,type));
+    if (rlw_instanceof(r,e,"PointerEvent")) {
+        rlw_set(r,e,"pointerId",rlw_number(r,1));
+        rlw_set(r,e,"isPrimary",RLW_TRUE);
+    }
+    rlw_set(r,e,"defaultPrevented",RLW_FALSE);
+    rlw_set(r,e,"cancelBubble",RLW_FALSE);
+    rlw_set(r,e,"preventDefault",rlw_function(r,cancel_event,"defaultPrevented"));
+    rlw_set(r,e,"stopPropagation",rlw_function(r,cancel_event,"cancelBubble"));
     rlw_set(r,e,"target",rlw_retain(r,w->canvas));
     listener *snapshot = malloc(w->count*sizeof *snapshot);
     if (!snapshot && w->count)
@@ -540,10 +568,16 @@ void rlw_window_event(rlw_window *w, const SDL_Event *event)
             snapshot[n++] = l;
         }
     }
-    for (size_t i = 0; i < n; i++) {
-        rlw_release(r,rlw_call(r,snapshot[i].fn,snapshot[i].target,&e,1));
-        rlw_release(r,snapshot[i].fn);
+    rlw_val path[] = {w->canvas,w->doc,w->global};
+    for (size_t j=0;j<3 && rlw_get(r,e,"cancelBubble")!=RLW_TRUE;j++) {
+        for (size_t i=0;i<n;i++)
+            if (snapshot[i].target==path[j])
+                rlw_release(r,rlw_call(r,snapshot[i].fn,path[j],&e,1));
     }
+    for (size_t i=0;i<n;i++)
+        rlw_release(r,snapshot[i].fn);
+    if (event->type==SDL_EVENT_MOUSE_BUTTON_UP)
+        rlw_set(r,w->canvas,"\001captured",RLW_FALSE);
     free(snapshot);
     rlw_release(r,e);
     rlw_run_microtasks(r);
