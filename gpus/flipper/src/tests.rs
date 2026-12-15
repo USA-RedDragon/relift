@@ -378,6 +378,41 @@ fn call_list(addr: u32, size: u32) -> Vec<u8> {
 }
 
 #[test]
+fn list_replay_checks_bytes_and_layout_and_reapplies_registers() {
+    let mut d = Decoder::default();
+    let mut st = State::default();
+    let mut list = vec![0xb8, 0, 1, 0x13, 0];
+    list.extend(cp(CP_VCD_LO, 3));
+    list.extend(bp(0x45, 2));
+    list.resize(32, 0);
+    let call = Command::CallList { addr: 32, size: 32 };
+    for (lo, byte, hits) in [(1, 19, 0), (1, 19, 1), (1, 21, 1), (3, 21, 1), (3, 21, 2)] {
+        d.decode(&cp(CP_VCD_LO, lo)).unwrap();
+        st.cp[CP_VCD_LO as usize] = lo;
+        list[3] = byte;
+        let mut draws = Vec::new();
+        let mut finishes = 0;
+        st.apply(
+            &call,
+            &mut d,
+            &mut |_, _| list.clone(),
+            &mut |_, cmd| match cmd {
+                Command::Draw { data, .. } => draws.push(data.clone()),
+                Command::Bp { reg: 0x45, .. } => finishes += 1,
+                _ => panic!("unexpected event"),
+            },
+        )
+        .unwrap();
+        let expected = if lo == 3 { vec![byte, 0] } else { vec![byte] };
+        assert_eq!(draws, [expected]);
+        assert_eq!(finishes, 1);
+        assert_eq!(d.cp(CP_VCD_LO), 3);
+        assert_eq!(st.cp[CP_VCD_LO as usize], 3);
+        assert_eq!(d.list_hits, hits);
+    }
+}
+
+#[test]
 fn display_list_vcd_changes_take_effect_at_the_call() {
     let mut list = vec![0xB8, 0, 1, 0x13];
     list.extend(cp(CP_VCD_LO, 3));
