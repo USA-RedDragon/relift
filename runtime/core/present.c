@@ -128,7 +128,7 @@ struct rl_present {
     uint8_t *still_next, *still;
     size_t still_next_cap, still_cap;
     uint32_t still_next_w, still_next_h, still_w, still_h;
-    bool still_on, still_fresh, still_shown;
+    bool still_on, still_fresh, still_shown, warmup;
 
     uint8_t *work;
     size_t work_cap;
@@ -2000,7 +2000,11 @@ static void *thread_main(void *arg)
         if (p->ov_on && p->surface_ok && (p->have_frame || p->fresh))
             ov_poll(p);
         bool redo = (p->have_frame || p->still_shown) && (p->stale || moved || (p->ov_on && p->ov_due));
+        /* The compile screen is a live surface even when a driver compile takes seconds. Present the
+         * cached pixels on this thread without waiting for another completion or rerasterizing the text. */
+        bool ticking = p->warmup && p->still_shown && p->surface_ok && !p->create_failed;
         bool still_due = p->still_fresh;
+        redo = redo || ticking;
         uint64_t since = rl_clock_ns() - p->last_draw_ns;
         if (redo && !p->stale && !moved && !p->fresh && !p->capture_want && !still_due && since < OVERLAY_MIN_NS) {
             struct timespec t;
@@ -2404,6 +2408,7 @@ static void still(rl_present *p, const uint8_t *rgb, uint32_t width, uint32_t he
         p->still_next_cap = bytes;
     }
     p->still_on = rgb && width && height;
+    p->warmup = p->still_on && rgba;
     if (p->still_on) {
         if (rgba) {
             for (size_t i = 0; i < (size_t)width * height; i++)

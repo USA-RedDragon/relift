@@ -23,7 +23,7 @@
  *   ahead of the workers and compile hundreds of missing pipelines while holding that lock.
  *
  * - The rest of the build's shader table, after the recorded pipelines: in
- *   the background, behind the draws (the workers drop their priority), and
+ *   the background, behind the draws (all workers run at lower priority), and
  *   neither counted on the compile screen nor waited for by the first submit.
  *   A combat or scene the record has not seen then finds its programs made.
  *
@@ -196,6 +196,8 @@ static uint32_t worker_count(void)
     if (f)
         fclose(f);
 #endif
+    /* Leave one logical CPU for the window and presenter, even with a requested worker count. */
+    uint32_t limit = cpus > 1 ? cpus - 1 : 1;
     uint64_t by_memory = ram / COMPILE_MEMORY;
     if (by_memory && by_memory < cpus)
         cpus = (uint32_t)by_memory;
@@ -204,7 +206,7 @@ static uint32_t worker_count(void)
         cpus = (uint32_t)atoi(want);
         W.forced = cpus;
     }
-    return cpus ? cpus : 1u;
+    return cpus < limit ? cpus : limit;
 }
 
 bool nvn_warm_maps_note(uint64_t count, uint64_t limit, uint32_t forced, char *buf, size_t n)
@@ -815,8 +817,10 @@ static void counted_finished(void)
  */
 static void *launch_worker(void *arg)
 {
-    if (arg)
+    if (arg) {
         rl_thread_number("rl-warm", (unsigned)(uintptr_t)arg);
+        yield_to_draws();
+    }
     nvn_pipe_screen_quiet();
     for (;;) {
         pthread_mutex_lock(&W.lock);
@@ -833,11 +837,6 @@ static void *launch_worker(void *arg)
             return NULL;
         }
         if (i >= W.total) {
-            static _Thread_local bool lowered;
-            if (!lowered) {
-                lowered = true;
-                yield_to_draws();
-            }
             char key[65];
             uint32_t wg[3] = { 0, 0, 0 };
             if (nvn_shader_key_at(i - W.nrecorded, key))
@@ -875,6 +874,7 @@ static void *pool_worker(void *arg)
 {
     if (arg)
         rl_thread_number("rl-cc", (unsigned)(uintptr_t)arg);
+    yield_to_draws();
     nvn_pipe_screen_quiet();
     for (;;) {
         pthread_mutex_lock(&W.lock);
