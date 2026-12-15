@@ -27,6 +27,7 @@ EXPORTS
     InitializeConditionVariable
     EncodePointer
     DecodePointer
+    InterlockedFlushSList
     GetProcessHeap
     HeapAlloc
     HeapFree

@@ -625,6 +625,22 @@ SVC(svc_kernel32_InitializeSListHead)
     memset(mem + h, 0, 16);
 }
 
+/* The registry serializes guest access. Win64's SLIST_HEADER packs a
+ * depth plus 48-bit sequence, then four reserved bits and the address. */
+SVC(svc_kernel32_InterlockedFlushSList)
+{
+    uint64_t h = A(0);
+    CHECK(h, 16, 1);
+    uint64_t link = rl_ld64(mem, h + 8);
+    uint64_t first = link & ~UINT64_C(15);
+    if (first) {
+        uint64_t seq = rl_ld64(mem, h) >> 16;
+        rl_st64(mem, h, (seq + 1) << 16);
+        rl_st64(mem, h + 8, link & 15);
+    }
+    RET(first);
+}
+
 /* INIT_ONCE word: 0 new, 1 running, context | 2 done. */
 SVC(svc_kernel32_InitOnceBeginInitialize)
 {

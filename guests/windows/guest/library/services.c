@@ -148,6 +148,7 @@ __declspec(dllimport) word HeapSize(void *, unsigned, void *);
 __declspec(dllimport) void *HeapReAlloc(void *, unsigned, void *, word);
 __declspec(dllimport) void *EncodePointer(void *);
 __declspec(dllimport) void *DecodePointer(void *);
+__declspec(dllimport) void *InterlockedFlushSList(void *);
 __declspec(dllimport) void *GetProcessHeap(void);
 __declspec(dllimport) void *HeapAlloc(void *, unsigned, word);
 __declspec(dllimport) int HeapFree(void *, unsigned, void *);
@@ -273,6 +274,10 @@ int start(void *module, unsigned reason, void *reserved)
         _register_onexit_function(table, bye_b);
         void *encoded = EncodePointer(cs);
         if (encoded == cs || DecodePointer(encoded) != cs || !EncodePointer(0) || DecodePointer(EncodePointer(0)))
+            return 0;
+        __declspec(align(16)) word list[2] = {0x40002, 0x12340};
+        if ((word)InterlockedFlushSList(list) != 0x12340 || list[0] != 0x50000 || list[1] ||
+            InterlockedFlushSList(list))
             return 0;
         word srw = 1, cv = 2;
         InitializeSRWLock(&srw);
