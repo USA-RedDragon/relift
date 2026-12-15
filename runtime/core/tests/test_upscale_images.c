@@ -1983,6 +1983,65 @@ TEST(framegen_with_fidelityfx_makes_at_most_one_frame_per_game_frame)
     CHECK_EQ(rl_fg_most(), 2u);
 }
 
+/** @brief Observe real allocations made through the frame generator's device, not the fixture's. */
+static uint64_t fg_bytes;
+static uint32_t fg_allocations;
+
+static VKAPI_ATTR VkResult VKAPI_CALL fg_allocate(VkDevice dev, const VkMemoryAllocateInfo *ai,
+                                                 const VkAllocationCallbacks *cb, VkDeviceMemory *memory)
+{
+    VkResult result = T.vkAllocateMemory(dev, ai, cb, memory);
+    if (result == VK_SUCCESS) {
+        fg_bytes += ai->allocationSize;
+        fg_allocations++;
+    }
+    return result;
+}
+
+static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL fg_proc(VkDevice dev, const char *name)
+{
+    if (!strcmp(name, "vkAllocateMemory"))
+        return (PFN_vkVoidFunction)fg_allocate;
+    return T.gdpa(dev, name);
+}
+
+TEST(framegen_off_allocates_nothing_even_for_a_queued_flow_pair)
+{
+    if (!start())
+        return;
+    fg_fresh("off");
+    enum { W = 256, H = 128 };
+    static uint32_t px[W * H];
+    img a = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4), b = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    fill(&a, px);
+    fill(&b, px);
+    to_transfer_src(a.image);
+    to_transfer_src(b.image);
+    rl_fg_frame prev = { (uint64_t)(uintptr_t)a.image, VK_FORMAT_R8G8B8A8_UNORM, W, H };
+    rl_fg_frame cur = { (uint64_t)(uintptr_t)b.image, VK_FORMAT_R8G8B8A8_UNORM, W, H };
+    rl_post_device dev = device();
+    PFN_vkGetDeviceProcAddr proc = fg_proc;
+    memcpy(&dev.get_device_proc_addr, &proc, sizeof proc);
+    uint64_t out[RL_FG_MADE_MAX] = { 0 };
+    fg_bytes = fg_allocations = 0;
+    for (int on = 0; on < 2; on++) {
+        if (on)
+            fg_fresh("2x");
+        begin();
+        bool made = rl_fg_make(&dev, (uint64_t)(uintptr_t)T.cb, RL_FG_FLOW, &prev, &cur, 1, NULL, out);
+        submit();
+        printf("    FG %s %dx%d: %u allocations, %llu bytes\n", on ? "on" : "off", W, H, fg_allocations,
+               (unsigned long long)fg_bytes);
+        CHECK_EQ(fg_allocations != 0, on);
+        CHECK_EQ(fg_bytes != 0, on);
+        CHECK_EQ(made, on);
+        rl_fg_reset();
+    }
+    image_free(&a);
+    image_free(&b);
+    rl_settings_reset();
+}
+
 TEST(framegen_makes_nothing_off_or_after_a_camera_cut)
 {
     if (!start())
