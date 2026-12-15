@@ -11,7 +11,11 @@
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 enum { SUCCESS, ARGUMENT, IMPORT, MEMORY, GUEST, BUSY, RESOURCE };
 enum { SPACE = 65536, STACK = 262144, GATE_BASE = 4096 };
+#ifndef EMBED_FRAME
 typedef int (*embed_callback)(void *, uint64_t, uint64_t *);
+#else
+typedef int (*embed_callback)(void *, const char *, EMBED_FRAME *, uint64_t *);
+#endif
 typedef struct {
     uint64_t lo, hi;
     int writable, executable;

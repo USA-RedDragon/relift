@@ -11,7 +11,7 @@ pub const BASE: u64 = 0x10000;
 ///
 /// # Errors
 /// Unsupported relocation, import, TLS or mapping.
-pub fn plan(file: Vec<u8>) -> Result<(Image, ModulePlan), String> {
+pub fn plan(file: Vec<u8>, gates: &BTreeMap<String, u64>) -> Result<(Image, ModulePlan), String> {
     let mut img = Image::parse("library.dll", file)?;
     if !img.pe.is_dll() || img.pe.is_managed() {
         return Err("expected native AMD64 DLL".into());
@@ -38,13 +38,6 @@ pub fn plan(file: Vec<u8>) -> Result<(Image, ModulePlan), String> {
     }
     img.rebase(BASE)?;
     let pe = &img.pe;
-    if let Some(import) = pe.imports().into_iter().chain(pe.delay_imports()).next() {
-        return Err(format!(
-            "unbound PE import {}: {:?}",
-            import.dll,
-            import.entries.first()
-        ));
-    }
     if pe.tls().is_some() {
         return Err("unsupported PE TLS".into());
     }
@@ -76,6 +69,29 @@ pub fn plan(file: Vec<u8>) -> Result<(Image, ModulePlan), String> {
         .any(|p| p[0].range.end > p[1].range.start)
     {
         return Err("overlapping PE sections".into());
+    }
+    for import in pe.imports().into_iter().chain(pe.delay_imports()) {
+        let dll = import.dll.to_ascii_lowercase();
+        for entry in import.entries {
+            let symbol = match entry.name {
+                relift_objfile::pe::ImportName::Name(_, name) => name,
+                relift_objfile::pe::ImportName::Ordinal(n) => format!("#{n}"),
+            };
+            let name = format!("{dll}!{symbol}");
+            let gate = gates
+                .get(&name)
+                .ok_or_else(|| format!("unbound PE import {name}"))?;
+            let va = BASE + u64::from(entry.iat);
+            let m = mappings
+                .iter_mut()
+                .find(|m| m.range.contains(&va) && !m.executable)
+                .ok_or_else(|| format!("invalid IAT address {va:#x}"))?;
+            let offset = (va - m.range.start) as usize;
+            m.bytes
+                .get_mut(offset..offset + 8)
+                .ok_or("truncated IAT slot")?
+                .copy_from_slice(&gate.to_le_bytes());
+        }
     }
     let mut exports = BTreeMap::new();
     for export in pe.exports().1 {

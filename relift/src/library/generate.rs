@@ -59,14 +59,34 @@ extern "C" {{
 #define {u}_ABI 1
 enum {{ {u}_OK, {u}_ARGUMENT, {u}_IMPORT, {u}_MEMORY, {u}_GUEST, {u}_BUSY, {u}_RESOURCE }};
 typedef struct {n}_instance {n}_instance;
-typedef struct {{
+"#
+    );
+    if win {
+        writeln!(
+            h,
+            r#"typedef struct {n}_frame {n}_frame;
+struct {n}_frame {{
+    uint64_t args[8];
+    void *(*map)({n}_frame *, uint64_t, size_t, int);
+    uint64_t (*gate)({n}_frame *, const char *);
+}};"#
+        )?;
+    }
+    h.push_str(
+        "typedef struct {
     size_t size;
     uint32_t version;
     void *user;
-"#
+",
     );
+    let frame = if win {
+        format!("#define EMBED_FRAME {n}_frame")
+    } else {
+        String::new()
+    };
     let mut c = format!(
         r#"#include "{n}.h"
+{frame}
 #include "cpus/{cpu}/embed/call.h"
 #define EMBED_HOOKS "guests/{guest}/embed/hooks.h"
 #define INSTANCE {n}_instance
@@ -111,13 +131,39 @@ static const uint8_t image_id[] = {{"#
         }
         c.push_str("0};\n");
     }
-    c.push_str("static int bind(const CONFIG *cfg, embed_callback *gates) {\n");
-    for (i, name) in api.imports.keys().enumerate() {
+    if win {
         writeln!(
             h,
-            "    int (*{name})(void *user, uint64_t arg, uint64_t *result);"
+            "    int (*dispatch)(void *, const char *, {n}_frame *, uint64_t *);"
         )?;
-        writeln!(c, "    if (!(gates[{i}] = cfg->{name})) return {u}_IMPORT;")?;
+        c.push_str("static const embed_import imports[] = {\n");
+        for (name, sig) in &api.imports {
+            let count = arguments(sig, true)?;
+            let mask = sig[4..sig.len() - 1]
+                .split(',')
+                .enumerate()
+                .fold(0usize, |bits, (i, t)| {
+                    bits | (usize::from(t.starts_with('f')) << i)
+                });
+            writeln!(c, "{{\"{name}\", {count}, {mask}}},")?;
+        }
+        c.push_str("{0}};\n#include \"cpus/x64/embed/imports.h\"\n");
+    }
+    c.push_str("static int bind(const CONFIG *cfg, embed_callback *gates) {\n");
+    for (i, name) in api.imports.keys().enumerate() {
+        let field = if win {
+            "dispatch"
+        } else {
+            writeln!(
+                h,
+                "    int (*{name})(void *user, uint64_t arg, uint64_t *result);"
+            )?;
+            name
+        };
+        writeln!(
+            c,
+            "    if (!(gates[{i}] = cfg->{field})) return {u}_IMPORT;"
+        )?;
     }
     writeln!(
         c,
