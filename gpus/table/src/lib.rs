@@ -948,7 +948,22 @@ pub fn translate_traced(
     progress: &(dyn Fn(usize, usize) -> bool + Sync),
 ) -> Result<Built, BoxError> {
     std::fs::create_dir_all(dir)?;
-    let keys = programs.keys();
+    // Keep the spool sequential: translate in warm-up order. Missing profile
+    // keys never add programs. Locally recorded controls take precedence.
+    let mut keys = programs.keys().to_vec();
+    let mut priority = HashMap::new();
+    let profile = programs.section("priority");
+    if !profile.is_empty() {
+        for (i, &key) in profile.as_chunks::<32>().0.iter().enumerate() {
+            priority.entry(key).or_insert(i + 1);
+        }
+        for &key in &keys {
+            if programs.control(&key).is_some() {
+                priority.insert(key, 0);
+            }
+        }
+        keys.sort_by_key(|k| priority.get(k).copied().unwrap_or(usize::MAX));
+    }
     let mut failed = String::new();
     let mut refused = BTreeMap::new();
     let mut index: Vec<Frame> = Vec::new();
@@ -1017,6 +1032,7 @@ pub fn translate_traced(
         &spool,
         &index,
         &extras,
+        &priority,
     )?;
     let _ = std::fs::remove_file(&spool);
     interface.sort_by_key(|(k, _)| *k);
@@ -1083,6 +1099,7 @@ fn write_table(
     spool: &Path,
     index: &[Frame],
     extras: &BTreeMap<[u8; 32], (Vec<u8>, u32)>,
+    priority: &HashMap<[u8; 32], usize>,
 ) -> Result<(), BoxError> {
     enum Source<'a> {
         Spool(u64),
@@ -1105,7 +1122,7 @@ fn write_table(
             Source::Extra(frame),
         ));
     }
-    all.sort_by_key(|(f, _)| f.key);
+    all.sort_by_key(|(f, _)| (priority.get(&f.key).copied().unwrap_or(usize::MAX), f.key));
     let heads: Vec<Frame> = all.iter().map(|(f, _)| *f).collect();
     let mut table = relift_cache::StreamWriter::new(path)?;
     table.write_all(&compressed_head(&heads))?;
@@ -1814,6 +1831,53 @@ pub(crate) mod tests {
         );
         assert_eq!(device_file(Math::Native), "table-native.device");
         assert_eq!(device_file(Math::Exact), DEVICE_FILE);
+    }
+
+    #[test]
+    fn warm_priority_reorders_frames_not_the_lookup_index() {
+        let d = scratch("priority");
+        let src = d.join("src");
+        std::fs::create_dir_all(src.join("programs")).unwrap();
+        for n in 1..=3 {
+            let mut ops = vec![exit(); n];
+            ops.push(bra_self());
+            let code = words(&ops);
+            relift_cache::write_if_changed(
+                &src.join("programs")
+                    .join(format!("{}.bin", hex(&sha256(&code)))),
+                &code,
+            )
+            .unwrap();
+        }
+        let keys = Programs::dir(&src).unwrap().keys().to_vec();
+        relift_cache::write_if_changed(&src.join("priority.keys"), &keys[2]).unwrap();
+        relift_cache::write_if_changed(
+            &src.join("programs").join(format!("{}.ctl", hex(&keys[1]))),
+            b"recorded",
+        )
+        .unwrap();
+        let dir = Programs::dir(&src).unwrap();
+        let pack = Programs::pack(dir.to_pack(3).unwrap()).unwrap();
+        for p in [&dir, &pack] {
+            let built = translate(p, Some(CAPS.as_bytes()), &d, 1, &|_, _| true).unwrap();
+            assert_eq!(built.translated, 3);
+            let data = std::fs::read(d.join(TABLE)).unwrap();
+            let offsets: Vec<_> = data[12..12 + 48 * 3]
+                .as_chunks::<48>()
+                .0
+                .iter()
+                .enumerate()
+                .map(|(i, e)| {
+                    assert_eq!(e[..32], keys[i]);
+                    u64::from_le_bytes(e[32..40].try_into().unwrap())
+                })
+                .collect();
+            assert!(
+                offsets[1] < offsets[2] && offsets[2] < offsets[0],
+                "{offsets:?}"
+            );
+        }
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]
