@@ -12,6 +12,24 @@ int main(void)
     assert(rl_cu_load(&module, 1, "abc", 3) == &module);
     assert(!rl_cu_find(&module, "add_one"));
     assert(rl_cu_find(&module, "add") == &add);
+    rl_cu_registry *reg = rl_cu_registry_new(&module, 1);
+    VkCuModuleCreateInfoNVX mi = {.sType = VK_STRUCTURE_TYPE_CU_MODULE_CREATE_INFO_NVX,
+                                   .dataSize = 3, .pData = "abc"};
+    VkCuModuleNVX m = VK_NULL_HANDLE;
+    assert(reg && rl_cu_module_create(reg, &mi, &m) == VK_SUCCESS && m);
+    VkCuFunctionCreateInfoNVX fi = {.sType = VK_STRUCTURE_TYPE_CU_FUNCTION_CREATE_INFO_NVX,
+                                     .module = m, .pName = "add"};
+    VkCuFunctionNVX f = VK_NULL_HANDLE;
+    assert(rl_cu_function_create(reg, &fi, &f) == VK_SUCCESS && f);
+    assert(rl_cu_lookup(reg, f) == &add);
+    assert(rl_cu_module_destroy(reg, m) != VK_SUCCESS);
+    assert(rl_cu_function_destroy(reg, f) == VK_SUCCESS);
+    assert(!rl_cu_lookup(reg, f) && rl_cu_function_destroy(reg, f) != VK_SUCCESS);
+    assert(rl_cu_module_destroy(reg, m) == VK_SUCCESS);
+    assert(rl_cu_function_create(reg, &fi, &f) != VK_SUCCESS);
+    assert(rl_cu_module_create(reg, &mi, &m) == VK_SUCCESS && m != fi.module);
+    assert(rl_cu_module_destroy(reg, m) == VK_SUCCESS);
+    rl_cu_registry_free(reg);
     uint32_t increment = 17;
     size_t bytes = sizeof increment;
     const void *extras[5] = {(void *)1, &increment, (void *)2, &bytes, NULL};
