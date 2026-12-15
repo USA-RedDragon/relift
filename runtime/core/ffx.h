@@ -62,6 +62,8 @@
       (rlvk_handle, rlvk_handle, int32_t, rlvk_handle, uint32_t, const rlvk_buffer_image_copy *))                     \
     X(vkCmdCopyImage, void,                                                                                           \
       (rlvk_handle, rlvk_handle, int32_t, rlvk_handle, int32_t, uint32_t, const rlvk_image_copy *))                   \
+    X(vkCmdBlitImage, void,                                                                                           \
+      (rlvk_handle, rlvk_handle, int32_t, rlvk_handle, int32_t, uint32_t, const rlvk_image_blit *, int32_t))          \
     X(vkMapMemory, rlvk_result, (rlvk_handle, rlvk_handle, rlvk_size, rlvk_size, rlvk_flags, void **))                \
     X(vkUnmapMemory, void, (rlvk_handle, rlvk_handle))
 

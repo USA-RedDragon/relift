@@ -1549,18 +1549,28 @@ static bool fg_one(const uint32_t *prev, const uint32_t *cur, const float *mv, c
     return made;
 }
 
+/** @brief As fg_fresh, on relift's own interpolator (RELIFT_FG_LEGACY=1) for the tests of its behaviour. */
+static void fg_fresh_legacy(const char *choice);
+
 static void fg_fresh(const char *choice)
 {
+    unsetenv("RELIFT_FG_LEGACY");
     rl_settings_reset();
     rl_settings_declare_runtime();
     CHECK(rl_settings_set("video.frame_generation", choice) == RL_SETTING_OK);
+}
+
+static void fg_fresh_legacy(const char *choice)
+{
+    fg_fresh(choice);
+    setenv("RELIFT_FG_LEGACY", "1", 1);
 }
 
 TEST(framegen_moves_a_square_halfway_over_a_still_background)
 {
     if (!start())
         return;
-    fg_fresh("2x");
+    fg_fresh_legacy("2x");
     enum { W = 64, H = 32 };
     static uint32_t prev[W * H], cur[W * H], got[W * H];
     static float mv[W * H * 2], depth[W * H];
@@ -1590,7 +1600,7 @@ TEST(framegen_keeps_a_still_hud_over_a_moving_background)
 {
     if (!start())
         return;
-    fg_fresh("2x");
+    fg_fresh_legacy("2x");
     enum { W = 64, H = 32, SHIFT = 6 };
     static uint32_t prev[W * H], cur[W * H], got[W * H];
     static float mv[W * H * 2], depth[W * H];
@@ -1637,7 +1647,7 @@ TEST(framegen_optical_flow_makes_a_pan_halfway_without_motion_vectors)
 {
     if (!start())
         return;
-    fg_fresh("2x");
+    fg_fresh_legacy("2x");
     enum { W = 256, H = 128, SHIFT = 8 };
     static uint32_t prev[W * H], cur[W * H], got[W * H];
     static float mv[W * H * 2], depth[W * H];
@@ -1717,7 +1727,7 @@ TEST(framegen_optical_flow_moves_no_block_it_could_not_match)
 {
     if (!start())
         return;
-    fg_fresh("2x");
+    fg_fresh_legacy("2x");
     enum { W = 256, H = 128, FAR = 48 };
     static uint32_t prev[W * H], cur[W * H], got[W * H];
     /* A pan of 48 px, past the flow's 32 px search: no block finds where it was, so a made frame that moved blocks by
@@ -1744,6 +1754,155 @@ TEST(framegen_optical_flow_moves_no_block_it_could_not_match)
     rl_fg_reset();
 }
 
+/**
+ * @brief Runs frames game frames of pattern p panned step px a frame through rl_fg_make with optical flow (no field),
+ * as the presenter does, and reads the last made frame into got. False when a make failed.
+ */
+static bool fg_flow_run(uint32_t (*p)(int, int), int w, int h, int step, int frames, uint32_t *got)
+{
+    static uint32_t px[2][256 * 128];
+    img fr[2] = { image(w, h, VK_FORMAT_R8G8B8A8_UNORM, 4), image(w, h, VK_FORMAT_R8G8B8A8_UNORM, 4) };
+    static float mv[256 * 128 * 2], depth[256 * 128];
+    /* A capture starts the stage on this device; frames after it carry no field (RL_FG_FLOW). */
+    bool ok = fg_one(px[0], px[0], mv, depth, (uint32_t)w, (uint32_t)h, false, got);
+    uint64_t out[RL_FG_MADE_MAX] = { 0 };
+    rl_post_device dev = device();
+    for (int k = 0; k < frames && ok; k++) {
+        img *cur = &fr[k & 1], *prev = &fr[(k + 1) & 1];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                px[k & 1][y * w + x] = p(x - k * step, y);
+        fill(cur, px[k & 1]);
+        to_transfer_src(cur->image);
+        if (k == 0)
+            continue;
+        rl_fg_frame fp = { (uint64_t)(uintptr_t)prev->image, VK_FORMAT_R8G8B8A8_UNORM, (uint32_t)w, (uint32_t)h };
+        rl_fg_frame fc = { (uint64_t)(uintptr_t)cur->image, VK_FORMAT_R8G8B8A8_UNORM, (uint32_t)w, (uint32_t)h };
+        begin();
+        ok = rl_fg_make(&dev, (uint64_t)(uintptr_t)T.cb, RL_FG_FLOW, &fp, &fc, 1, NULL, out);
+        submit();
+    }
+    if (ok)
+        read_src((VkImage)(uintptr_t)out[0], (uint32_t)w, (uint32_t)h, got);
+    image_free(&fr[0]);
+    image_free(&fr[1]);
+    return ok;
+}
+
+TEST(framegen_optical_flow_follows_a_pan_past_32_px)
+{
+    if (!start())
+        return;
+    fg_fresh("2x");
+    enum { W = 256, H = 128, STEP = 40, FRAMES_RUN = 16 };
+    static uint32_t got[W * H];
+    bool made = fg_flow_run(flow_pattern, W, H, STEP, FRAMES_RUN, got);
+    CHECK(made);
+    int shift = (FRAMES_RUN - 1) * STEP, off = 0, off_cur = 0, n = 0;
+    for (int y = 32; y < H - 32 && made; y++)
+        for (int x = 64; x < W - 64; x++, n++) {
+            int have = (int)(got[y * W + x] & 0xff);
+            off += abs((int)(flow_pattern(x - shift + STEP / 2, y) & 0xff) - have) > 40;
+            off_cur += abs((int)(flow_pattern(x - shift, y) & 0xff) - have) > 40;
+        }
+    rl_post_device dev = device();
+    rl_ffxfi *probe = rl_ffxfi_new(&dev);
+    bool flow = rl_ffxfi_has_optical_flow(probe);
+    rl_ffxfi_free(probe);
+    printf("    framegen %s, a pan of %d px a frame without motion vectors: %d of %d inner pixels off the half-way pan, "
+           "%d off the new frame\n",
+           flow ? "with optical flow" : "without optical flow", STEP, off, n, off_cur);
+    /* A pan past the old 32 px block search: FidelityFX's pyramid flow follows it where its subgroups allow. */
+    if (flow)
+        CHECK(made && off * 4 < n && off * 2 < off_cur);
+    rl_fg_reset();
+}
+
+TEST(framegen_with_fidelityfx_moves_a_square_halfway_from_the_games_motion)
+{
+    if (!start())
+        return;
+    fg_fresh("2x");
+    enum { W = 128, H = 64, SIDE = 16, STEP = 8, FRAMES_RUN = 6, Y0 = 24 };
+    static uint32_t px[2][W * H], got[W * H];
+    static float mv[W * H * 2], depth[W * H];
+    const uint32_t bg = 0xff404040u, red = 0xff2020f0u;
+    img fr[2] = { image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4), image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4) };
+    img m = image(W, H, VK_FORMAT_R32G32_SFLOAT, 8), d = image(W, H, VK_FORMAT_R32_SFLOAT, 4);
+    rl_post_device dev = device();
+    uint64_t out[RL_FG_MADE_MAX] = { 0 };
+    bool ok = true;
+    int x0 = 0;
+    for (int k = 0; k < FRAMES_RUN && ok; k++) {
+        x0 = 16 + k * STEP;
+        img *cur = &fr[k & 1], *prev = &fr[(k + 1) & 1];
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++) {
+                bool sq = x >= x0 && x < x0 + SIDE && y >= Y0 && y < Y0 + SIDE;
+                px[k & 1][y * W + x] = sq ? red : bg;
+                mv[(y * W + x) * 2] = sq && k ? -(float)STEP : 0.0f;
+                depth[y * W + x] = sq ? 0.9f : 0.1f;
+            }
+        fill(cur, px[k & 1]);
+        fill(&m, mv);
+        fill(&d, depth);
+        /* The game's upscaler call: motion to where each pixel was, depth inverted (1 near), as DLSS takes them. */
+        rl_upscale_inputs in = {
+            .color = { .handle = (uint64_t)(uintptr_t)cur->view, .width = W, .height = H },
+            .depth = { .handle = (uint64_t)(uintptr_t)d.view, .width = W, .height = H },
+            .depth_inverted = true,
+            .motion = { .handle = (uint64_t)(uintptr_t)m.view, .width = W, .height = H },
+            .motion_scale = { 1.0f, 1.0f },
+            .reset = k == 0,
+            .in = { 0, 0, W, H },
+            .out_rect = { 0, 0, W, H },
+            .out = { .handle = 1, .width = W, .height = H },
+        };
+        begin();
+        barrier_all();
+        rl_fg_capture(&dev, (uint64_t)(uintptr_t)T.cb, &in);
+        barrier_all();
+        submit();
+        uint64_t field = rl_fg_latest();
+        to_transfer_src(cur->image);
+        if (k == 0)
+            continue;
+        rl_fg_frame fp = { (uint64_t)(uintptr_t)prev->image, VK_FORMAT_R8G8B8A8_UNORM, W, H };
+        rl_fg_frame fc = { (uint64_t)(uintptr_t)cur->image, VK_FORMAT_R8G8B8A8_UNORM, W, H };
+        begin();
+        ok = rl_fg_make(&dev, (uint64_t)(uintptr_t)T.cb, field, &fp, &fc, 1, NULL, out);
+        submit();
+    }
+    CHECK(ok);
+    int wrong = 0, strip = 0;
+    if (ok) {
+        read_src((VkImage)(uintptr_t)out[0], W, H, got);
+        int mx = x0 - STEP / 2;
+        for (int y = 4; y < H - 4; y++)
+            for (int x = 4; x < W - 4; x++) {
+                bool want = x >= mx && x < mx + SIDE && y >= Y0 && y < Y0 + SIDE;
+                bool off = abs((int)(got[y * W + x] & 0xff) - (int)((want ? red : bg) & 0xff)) > 40;
+                wrong += off;
+                strip += off && y >= Y0 + 2 && y < Y0 + SIDE - 2 && ((x >= mx && x < x0) || (x >= mx + SIDE && x < x0 + SIDE));
+            }
+    }
+    printf("    framegen with FidelityFX %dx%d: a square moving %d px a frame by the game's motion is made half-way, "
+           "%d pixels off, %d in the strips only one of the two squares covers\n",
+           W, H, STEP, wrong, strip);
+    CHECK(wrong * 50 < W * H);
+    CHECK_EQ(strip, 0);
+    image_free(&fr[0]);
+    image_free(&fr[1]);
+    image_free(&m);
+    image_free(&d);
+    rl_fg_reset();
+}
+
+TEST(framegen_with_fidelityfx_makes_at_most_one_frame_per_game_frame)
+{
+    CHECK_EQ(rl_fg_most(), 2u);
+}
+
 TEST(framegen_makes_nothing_off_or_after_a_camera_cut)
 {
     if (!start())
@@ -1758,5 +1917,6 @@ TEST(framegen_makes_nothing_off_or_after_a_camera_cut)
     CHECK(fg_one(prev, cur, mv, depth, W, H, false, got));
     rl_fg_reset();
     rl_settings_reset();
+    unsetenv("RELIFT_FG_LEGACY");
 }
 #endif

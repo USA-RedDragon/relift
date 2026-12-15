@@ -75,6 +75,9 @@ void rl_fg_capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_input
 void rl_fg_capture_retire(void);
 
 
+/** @brief The most frames a set shows (its game frame included) with the interpolator in use. */
+uint32_t rl_fg_most(void);
+
 /** @brief rl_fg_make's field number for optical flow between the two frames, for frames with no field. */
 #define RL_FG_FLOW UINT64_MAX
 

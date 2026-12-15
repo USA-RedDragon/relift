@@ -1850,6 +1850,8 @@ static bool show_frame(rl_present *p, bool capture)
     uint32_t shown = rl_fg_shown(choice, p->fg_frame, refresh);
     if (choice == RL_FG_AUTO && refresh && p->fg_frame > refresh)
         shown = shown < 2 ? 2 : shown;
+    if (shown > rl_fg_most())
+        shown = rl_fg_most();
     const char *why = NULL;
     if (shown > 1) {
         if (p->prev_slot < 0 || p->cur_slot < 0)

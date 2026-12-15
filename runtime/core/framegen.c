@@ -7,6 +7,7 @@
 
 #include "core.h"
 #include "ffx.h"
+#include "ffxfi.h"
 #include "post_data.h"
 #include "scenein.h"
 
@@ -279,8 +280,19 @@ static struct {
     uint32_t key_w, key_h;
     bool key_fresh;
     made_image made[RL_FG_MADE_MAX];
-    /** @brief Views of the game frames the last make read, destroyed at the next (after the presenter's fence). */
-    rlvk_handle views[2];
+    /**
+     * @brief Views the last make read (the game frames, and the field's nearness as depth), destroyed at the next
+     * (after the presenter's fence).
+     */
+    rlvk_handle views[3];
+    /** @brief FidelityFX frame interpolation, its output (RGBA16F, blitted into the made frame) and a zero field. */
+    rl_ffxfi *fi;
+    bool fi_failed;
+    rl_ffx_image fi_out, zero;
+    uint32_t fi_out_w, fi_out_h, zero_w, zero_h;
+    /** @brief The game frame the last FidelityFX make ended on, and whether it was made from optical flow alone. */
+    uint64_t fi_last_cur;
+    bool fi_last_flow;
     /** @brief Field images replaced while captures may still read them, freed GRAVE captures later. */
     rl_ffx_image grave[RING];
     uint64_t grave_at[RING];
@@ -583,6 +595,15 @@ bool rl_fg_flow_allowed(void)
     return !(e && !strcmp(e, "0"));
 }
 
+/** @brief Whether relift's own interpolator (fg_splat, fg_resolve, fg_flow) makes the frames: RELIFT_FG_LEGACY=1. */
+static bool legacy(void)
+{
+    const char *e = getenv("RELIFT_FG_LEGACY");
+    return e && !strcmp(e, "1");
+}
+
+uint32_t rl_fg_most(void) { return legacy() ? RL_FG_MADE_MAX + 1 : 2; }
+
 bool rl_fg_wanted(void) { return rl_setting_enum("video.frame_generation") != RL_FG_OFF; }
 
 uint64_t rl_fg_latest(void) { return __atomic_load_n(&G.number, __ATOMIC_ACQUIRE); }
@@ -610,7 +631,8 @@ static bool made_fit(made_image *m, uint32_t w, uint32_t h, int32_t format)
         .arrayLayers = 1,
         .samples = RLVK_SAMPLE_COUNT_1_BIT,
         .tiling = RLVK_IMAGE_TILING_OPTIMAL,
-        .usage = RLVK_IMAGE_USAGE_STORAGE_BIT | RLVK_IMAGE_USAGE_TRANSFER_SRC_BIT | RLVK_IMAGE_USAGE_SAMPLED_BIT,
+        .usage = RLVK_IMAGE_USAGE_STORAGE_BIT | RLVK_IMAGE_USAGE_TRANSFER_SRC_BIT | RLVK_IMAGE_USAGE_SAMPLED_BIT |
+                 RLVK_IMAGE_USAGE_TRANSFER_DST_BIT,
         .initialLayout = RLVK_IMAGE_LAYOUT_UNDEFINED,
     };
     if (G.vk.vkCreateImage(G.vk.device, &ci, NULL, &m->image) != RLVK_SUCCESS)
@@ -629,7 +651,7 @@ static bool made_fit(made_image *m, uint32_t w, uint32_t h, int32_t format)
 
 static void drop_views(void)
 {
-    for (uint32_t i = 0; i < 2; i++)
+    for (uint32_t i = 0; i < 3; i++)
         if (G.views[i]) {
             G.vk.vkDestroyImageView(G.vk.device, G.views[i], NULL);
             G.views[i] = 0;
@@ -645,6 +667,150 @@ void rl_fg_prepare(const rl_post_device *d)
     pthread_mutex_unlock(&g_mu);
 }
 
+/** @brief Makes *im w by h (RGBA16F) when its size differs; *fresh when it was made (its layout undefined). */
+static bool fit_image(rl_ffx_image *im, uint32_t *iw, uint32_t *ih, uint32_t w, uint32_t h, bool *fresh)
+{
+    if (im->image && *iw == w && *ih == h)
+        return true;
+    rl_ffx_image_free(&G.vk, im);
+    *iw = *ih = 0;
+    if (!rl_ffx_image_new(&G.vk, RLVK_FORMAT_R16G16B16A16_SFLOAT, w, h, 1, im))
+        return false;
+    *iw = w;
+    *ih = h;
+    *fresh = true;
+    return true;
+}
+
+/** @brief A view of the field image whose red is the field's nearness (its blue), as FidelityFX reads depth. */
+static rlvk_handle nearness_view(rlvk_handle image)
+{
+    rlvk_image_view_create_info vi = {
+        .sType = RLVK_ST_IMAGE_VIEW_CREATE_INFO,
+        .image = image,
+        .viewType = RLVK_IMAGE_VIEW_TYPE_2D,
+        .format = RLVK_FORMAT_R16G16B16A16_SFLOAT,
+        .components = { 5 /* VK_COMPONENT_SWIZZLE_B */, 0, 0, 0 },
+        .subresourceRange = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
+    };
+    rlvk_handle v = 0;
+    return G.vk.vkCreateImageView(G.vk.device, &vi, NULL, &v) == RLVK_SUCCESS ? v : 0;
+}
+
+/**
+ * @brief rl_fg_make with FidelityFX frame interpolation (lock held, started, views dropped): the field (or, for optical
+ * flow alone, a zero field) as the game's motion and nearness, prev and cur bound as they are; the frame half-way is
+ * blitted into the first made image (the blit encodes sRGB), and each out[k] is the nearest of prev, it and cur.
+ */
+static bool ffx_make(uint64_t cmd, const field *f, bool flow, const rl_fg_frame *prev, const rl_fg_frame *cur,
+                     uint32_t made, const float *phase, uint64_t out[RL_FG_MADE_MAX])
+{
+    if (!G.fi && !G.fi_failed) {
+        G.fi = rl_ffxfi_new(&G.dev);
+        G.fi_failed = !G.fi;
+        if (G.fi)
+            rl_log(RL_LOG_INFO, "present", "frame generation: FidelityFX frame interpolation, motion from %s",
+                   rl_ffxfi_has_optical_flow(G.fi) ? "the game or relift's camera search, and FidelityFX optical flow"
+                                                   : "the game or relift's camera search only (no optical flow: "
+                                                     "this GPU's subgroups are not 32 or 64 wide)");
+    }
+    if (!G.fi)
+        return false;
+    rl_ffxfi_retire(G.fi);
+    bool out_fresh = false, zero_fresh = false;
+    if (!fit_image(&G.fi_out, &G.fi_out_w, &G.fi_out_h, cur->width, cur->height, &out_fresh) ||
+        (flow && !fit_image(&G.zero, &G.zero_w, &G.zero_h, cur->width, cur->height, &zero_fresh)) ||
+        !made_fit(&G.made[0], cur->width, cur->height, cur->format))
+        return false;
+    const rl_ffx_image *motion = flow ? &G.zero : &f->im;
+    uint32_t rw = flow ? cur->width : f->w, rh = flow ? cur->height : f->h;
+    G.views[0] = rl_ffx_view(&G.vk, prev->image, prev->format, 0, 1);
+    G.views[1] = rl_ffx_view(&G.vk, cur->image, cur->format, 0, 1);
+    G.views[2] = nearness_view(motion->image);
+    if (!G.views[0] || !G.views[1] || !G.views[2])
+        return false;
+    if (out_fresh)
+        to_layout(cmd, G.fi_out.image, RLVK_IMAGE_LAYOUT_UNDEFINED, RLVK_IMAGE_LAYOUT_GENERAL, 0, RW);
+    if (zero_fresh) {
+        to_layout(cmd, G.zero.image, RLVK_IMAGE_LAYOUT_UNDEFINED, RLVK_IMAGE_LAYOUT_GENERAL, 0,
+                  RLVK_ACCESS_TRANSFER_WRITE_BIT);
+        rl_ffx_clear(&G.vk, cmd, G.zero.image, 0.0f, 0.0f);
+        rl_ffx_barrier(&G.vk, cmd, RLVK_PIPELINE_STAGE_TRANSFER_BIT, RLVK_ACCESS_TRANSFER_WRITE_BIT,
+                       RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, RW);
+    }
+    const uint32_t rd = RLVK_ACCESS_TRANSFER_READ_BIT;
+    to_layout(cmd, prev->image, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, RLVK_IMAGE_LAYOUT_GENERAL, rd,
+              RLVK_ACCESS_SHADER_READ_BIT);
+    to_layout(cmd, cur->image, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, RLVK_IMAGE_LAYOUT_GENERAL, rd,
+              RLVK_ACCESS_SHADER_READ_BIT);
+    rl_ffxfi_prepare_in pin = {
+        .depth = { .handle = G.views[2], .width = rw, .height = rh },
+        .motion = { .handle = motion->view, .width = rw, .height = rh },
+        .render_w = rw,
+        .render_h = rh,
+        .display_w = cur->width,
+        .display_h = cur->height,
+        .motion_scale = { (float)rw, (float)rh },
+        .depth_inverted = true,
+    };
+    bool continuous = G.fi_last_cur == prev->image && G.fi_last_flow == flow;
+    rl_ffxfi_frame_in fin = {
+        .color = { .handle = G.views[1], .width = cur->width, .height = cur->height, .image = cur->image,
+                   .format = cur->format },
+        .previous = { .handle = G.views[0], .width = prev->width, .height = prev->height },
+        .out = { .handle = G.fi_out.view, .width = cur->width, .height = cur->height },
+        .rect_x = flow ? 0 : (uint32_t)lroundf(f->rect[0] * (float)cur->width),
+        .rect_y = flow ? 0 : (uint32_t)lroundf(f->rect[1] * (float)cur->height),
+        .rect_w = flow ? 0 : (uint32_t)lroundf(f->rect[2] * (float)cur->width),
+        .rect_h = flow ? 0 : (uint32_t)lroundf(f->rect[3] * (float)cur->height),
+        .camera_near = 0.1f,
+        .camera_far = 10000.0f,
+        .fov_y = 1.0471976f,
+        .frame_ms = 1000.0f / 60.0f,
+        .reset = !continuous,
+    };
+    /* FidelityFX keeps the frame before as history (its optical flow's luminance among it) and makes nothing on a
+     * reset dispatch: when the chain is broken, a reset dispatch on prev first gives it that history. */
+    bool ok = true;
+    if (!continuous) {
+        rl_ffxfi_frame_in prime = fin;
+        prime.color = (rl_upscale_image){ .handle = G.views[0], .width = prev->width, .height = prev->height };
+        prime.previous = prime.color;
+        prime.reset = true;
+        ok = rl_ffxfi_prepare(G.fi, cmd, &pin) && rl_ffxfi_dispatch(G.fi, cmd, &prime);
+        fin.reset = false;
+    }
+    ok = ok && rl_ffxfi_prepare(G.fi, cmd, &pin) && rl_ffxfi_dispatch(G.fi, cmd, &fin);
+    to_layout(cmd, prev->image, RLVK_IMAGE_LAYOUT_GENERAL, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+              RLVK_ACCESS_SHADER_READ_BIT, rd);
+    to_layout(cmd, cur->image, RLVK_IMAGE_LAYOUT_GENERAL, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+              RLVK_ACCESS_SHADER_READ_BIT, rd);
+    G.fi_last_cur = ok ? cur->image : 0;
+    G.fi_last_flow = flow;
+    if (!ok)
+        return false;
+    made_image *m = &G.made[0];
+    rl_ffx_barrier(&G.vk, cmd, RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, RW, RLVK_PIPELINE_STAGE_TRANSFER_BIT, rd);
+    to_layout(cmd, m->image, RLVK_IMAGE_LAYOUT_UNDEFINED, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
+              RLVK_ACCESS_TRANSFER_WRITE_BIT);
+    rlvk_image_blit b = { .srcSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+                          .srcOffsets = { { 0, 0, 0 }, { (int32_t)cur->width, (int32_t)cur->height, 1 } },
+                          .dstSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+                          .dstOffsets = { { 0, 0, 0 }, { (int32_t)cur->width, (int32_t)cur->height, 1 } } };
+    G.vk.vkCmdBlitImage(cmd, G.fi_out.image, RLVK_IMAGE_LAYOUT_GENERAL, m->image, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                        1, &b, RLVK_FILTER_NEAREST);
+    to_layout(cmd, m->image, RLVK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, RLVK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+              RLVK_ACCESS_TRANSFER_WRITE_BIT, rd);
+    to_layout(cmd, G.fi_out.image, RLVK_IMAGE_LAYOUT_GENERAL, RLVK_IMAGE_LAYOUT_GENERAL, rd, RW);
+    /* FidelityFX makes the frame at 1/2 only: a sample at another phase shows the nearest of the frame before, that
+     * one and the new frame. */
+    for (uint32_t k = 0; k < made; k++) {
+        float t = phase ? phase[k] : (float)(k + 1) / (float)(made + 1);
+        out[k] = t < 0.25f ? prev->image : t >= 0.75f ? cur->image : m->image;
+    }
+    return true;
+}
+
 bool rl_fg_make(const rl_post_device *dev, uint64_t cmd, uint64_t number, const rl_fg_frame *prev,
                 const rl_fg_frame *cur, uint32_t made, const float *phase, uint64_t out[RL_FG_MADE_MAX])
 {
@@ -656,6 +822,15 @@ bool rl_fg_make(const rl_post_device *dev, uint64_t cmd, uint64_t number, const 
     if (flow && !G.started)
         (void)start(dev);
     field *f = flow ? &G.flow : &G.ring[number % RING];
+    if (!legacy()) {
+        if (G.started && G.dev.device == device && (flow || (f->number == number && !f->reset && f->w)) &&
+            prev->width == cur->width && prev->height == cur->height && prev->format == cur->format) {
+            drop_views();
+            ok = ffx_make(cmd, f, flow, prev, cur, made, phase, out);
+        }
+        pthread_mutex_unlock(&g_mu);
+        return ok;
+    }
     if (flow && G.started && G.dev.device == device) {
         uint32_t fw = (cur->width + 31) / 32, fh = (cur->height + 31) / 32;
         if (f->cap_w != fw || f->cap_h != fh) {
@@ -835,6 +1010,9 @@ void rl_fg_reset(void)
         rl_ffx_pipeline_free(&G.vk, &G.resolve_pipe);
         rl_ffx_pipeline_free(&G.vk, &G.flow_pipe);
         rl_ffx_image_free(&G.vk, &G.flow.im);
+        rl_ffxfi_free(G.fi);
+        rl_ffx_image_free(&G.vk, &G.fi_out);
+        rl_ffx_image_free(&G.vk, &G.zero);
         if (G.sampler)
             G.vk.vkDestroySampler(G.vk.device, G.sampler, NULL);
     }

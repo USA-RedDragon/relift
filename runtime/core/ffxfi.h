@@ -39,6 +39,13 @@ typedef struct rl_ffxfi_frame_in {
     rl_upscale_image color;
     /** @brief The same frame before its HUD was drawn, or a zero handle when the game has none. */
     rl_upscale_image hudless;
+    /**
+     * @brief The frame before (its HUD-less one when hudless is given), or a zero handle: then the colour of the
+     * previous dispatch, kept in a copy.
+     */
+    rl_upscale_image previous;
+    /** @brief The part of the display the game's frame covers (letterbox excluded); zero size for all of it. */
+    uint32_t rect_x, rect_y, rect_w, rect_h;
     /** @brief The made frame's storage view (display size). */
     rl_upscale_image out;
     /** @brief The camera (near and far plane distances, vertical field of view in radians). */

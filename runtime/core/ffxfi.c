@@ -552,7 +552,7 @@ static rlvk_handle view_of(const rl_ffxfi *f, uint8_t what, uint8_t image, const
     case N_PRESENT:
         return fr ? fr->color.handle : 0;
     case N_PREVIOUS_SOURCE:
-        return f->previous.view;
+        return fr && fr->previous.handle ? fr->previous.handle : f->previous.view;
     case N_OUTPUT:
         return fr ? fr->out.handle : 0;
     case N_PYRAMID_MIP:
@@ -785,12 +785,13 @@ static bool optical_flow(rl_ffxfi *f, uint64_t cmd, bool reset, bool hdr)
 
 bool rl_ffxfi_dispatch(rl_ffxfi *f, uint64_t cmd, const rl_ffxfi_frame_in *in)
 {
-    if (!f || !cmd || !f->prepared || !in->color.handle || !in->out.handle || !in->color.image)
+    if (!f || !cmd || !f->prepared || !in->color.handle || !in->out.handle)
         return false;
     const rl_upscale_image *source = in->hudless.handle ? &in->hudless : &in->color;
-    if (!source->image || source->width != f->display[0] || source->height != f->display[1])
+    bool keep = !in->previous.handle;
+    if (source->width != f->display[0] || source->height != f->display[1] || (keep && !source->image))
         return false;
-    if (!f->previous.image || f->previous_format != source->format)
+    if (keep && (!f->previous.image || f->previous_format != source->format))
         if (!make_previous(f, source->format))
             return false;
     if (f->used + SETS_PER_FRAME > SETS)
@@ -801,10 +802,13 @@ bool rl_ffxfi_dispatch(rl_ffxfi *f, uint64_t cmd, const rl_ffxfi_frame_in *in)
     f->dispatches++;
     f->frame = in;
     uint32_t dw = f->display[0], dh = f->display[1], rw = f->render[0], rh = f->render[1];
-    f->c.display_size[0] = f->c.max_render_size[0] = f->c.upscaler_target_size[0] = (int32_t)dw;
-    f->c.display_size[1] = f->c.max_render_size[1] = f->c.upscaler_target_size[1] = (int32_t)dh;
-    f->c.interpolation_rect_size[0] = (int32_t)dw;
-    f->c.interpolation_rect_size[1] = (int32_t)dh;
+    f->c.display_size[0] = f->c.max_render_size[0] = (int32_t)dw;
+    f->c.display_size[1] = f->c.max_render_size[1] = (int32_t)dh;
+    bool part = in->rect_w && in->rect_h && in->rect_x + in->rect_w <= dw && in->rect_y + in->rect_h <= dh;
+    f->c.interpolation_rect_base[0] = part ? (int32_t)in->rect_x : 0;
+    f->c.interpolation_rect_base[1] = part ? (int32_t)in->rect_y : 0;
+    f->c.interpolation_rect_size[0] = f->c.upscaler_target_size[0] = part ? (int32_t)in->rect_w : (int32_t)dw;
+    f->c.interpolation_rect_size[1] = f->c.upscaler_target_size[1] = part ? (int32_t)in->rect_h : (int32_t)dh;
     f->c.display_size_rcp[0] = 1.0f / (float)dw;
     f->c.display_size_rcp[1] = 1.0f / (float)dh;
     f->c.camera_near = in->camera_near;
@@ -844,15 +848,16 @@ bool rl_ffxfi_dispatch(rl_ffxfi *f, uint64_t cmd, const rl_ffxfi_frame_in *in)
     ok = ok && run(f, cmd, true, rl_ffxfi_pass_module[7][o], &pb, dx, dy, 1) &&
          run(f, cmd, true, rl_ffxfi_pass_module[8][o], &pb, inpaint_groups[0], inpaint_groups[1], 1) &&
          run(f, cmd, true, rl_ffxfi_pass_module[9][o], &pb, dx, dy, 1);
-    if (ok) {
+    if (ok && keep) {
         rlvk_image_copy c = { .srcSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
                               .dstSubresource = { RLVK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
                               .extent = { dw, dh, 1 } };
         f->vk.vkCmdCopyImage(cmd, source->image, RLVK_IMAGE_LAYOUT_GENERAL, f->previous.image,
                              RLVK_IMAGE_LAYOUT_GENERAL, 1, &c);
         full_barrier(f, cmd);
-        dump(f, cmd);
     }
+    if (ok)
+        dump(f, cmd);
     f->frame = NULL;
     f->prepared = false;
     return ok;
