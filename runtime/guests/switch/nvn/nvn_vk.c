@@ -1970,11 +1970,11 @@ static bool probe_exact_f16(void)
 }
 
 /** @brief Whether the device lists a half-precision subgroup cooperative matrix multiply-add of shape m x n x k. */
-static bool has_coop_shape(const coop_props *p, uint32_t count, uint32_t m, uint32_t n, uint32_t k)
+static bool has_coop_shape(const coop_props *p, uint32_t count, uint32_t m, uint32_t n, uint32_t k, uint32_t acc)
 {
     for (uint32_t i = 0; i < count; i++)
-        if (p[i].m == m && p[i].n == n && p[i].k == k && !p[i].a_type && !p[i].b_type && !p[i].c_type &&
-            !p[i].result_type && !p[i].saturating && p[i].scope == 3)
+        if (p[i].m == m && p[i].n == n && p[i].k == k && !p[i].a_type && !p[i].b_type && p[i].c_type == acc &&
+            p[i].result_type == acc && !p[i].saturating && p[i].scope == 3)
             return true;
     return false;
 }
@@ -1988,7 +1988,7 @@ static bool has_coop_shape(const coop_props *p, uint32_t count, uint32_t m, uint
  * device has the extension, the Vulkan memory model at device scope, native
  * halves and 32-wide compute subgroups, and lists both shapes.
  */
-static bool probe_hmma_coop(bool usable)
+static bool probe_hmma_coop(bool usable, bool *wave32)
 {
     uint32_t count = 0;
     if (!usable || !coop_props_fn || coop_props_fn(g.phys, &count, NULL) != VK_SUCCESS || !count)
@@ -1998,8 +1998,10 @@ static bool probe_hmma_coop(bool usable)
         return false;
     for (uint32_t i = 0; i < count; i++)
         p[i].sType = STYPE_COOPERATIVE_MATRIX_PROPS;
-    bool shapes = coop_props_fn(g.phys, &count, p) == VK_SUCCESS && has_coop_shape(p, count, 16, 8, 16) &&
-                  has_coop_shape(p, count, 16, 8, 8);
+    bool ok = coop_props_fn(g.phys, &count, p) == VK_SUCCESS;
+    /* Component types 0/1 are float16/float32. Correction converts between both accumulator types. */
+    *wave32 = ok && has_coop_shape(p, count, 16, 16, 16, 0) && has_coop_shape(p, count, 16, 16, 16, 1);
+    bool shapes = ok && has_coop_shape(p, count, 16, 8, 16, 0) && has_coop_shape(p, count, 16, 8, 8, 0);
     free(p);
     if (!shapes)
         return false;
@@ -2123,6 +2125,16 @@ static void write_caps(void)
                 B(mesh.b[0]), B(mesh.b[1]));
     if (g.transform_feedback)
         fprintf(f, ",\n    \"VkPhysicalDeviceTransformFeedbackFeaturesEXT\": { \"transformFeedback\": true }");
+    bool sub32 = f13.subgroupSizeControl && f13.computeFullSubgroups && p13.minSubgroupSize <= 32 &&
+                 p13.maxSubgroupSize >= 32 && (p13.requiredSubgroupSizeStages & VK_SHADER_STAGE_COMPUTE_BIT);
+    bool wave32 = false;
+    g.probes.hmma_coop = probe_hmma_coop(has[5] && coop.b[0] && f12.vulkanMemoryModel &&
+                                         f12.vulkanMemoryModelDeviceScope && f12.shaderFloat16 && sub32, &wave32);
+    /* Required for table compatibility, unlike advisory numerical probes. */
+    uint32_t id = p2.properties.deviceID;
+    bool rdna3 = p2.properties.vendorID == 0x1002 && p12.driverID == VK_DRIVER_ID_MESA_RADV &&
+                 (id == 0x744c || id == 0x747e || id == 0x7480 || id == 0x15bf || id == 0x15c8);
+    fprintf(f, ",\n    \"ReliftMatrixFeatures\": { \"rdna3Wave32Matrix\": %s }", B(rdna3 && wave32));
     fprintf(f, "\n   },\n   \"properties\": {\n");
     fprintf(f,
             "    \"VkPhysicalDeviceProperties\": { \"deviceID\": %u, \"deviceName\": \"%s\", \"vendorID\": %u, \"limits\": "
@@ -2162,10 +2174,6 @@ static void write_caps(void)
     g.probes.denorm_add_flush = dc.add_models & 1;
     g.probes.denorm_mul_fix = dc.mul_fix;
     g.probes.exact_f16 = half && probe_exact_f16();
-    bool sub32 = f13.subgroupSizeControl && f13.computeFullSubgroups && p13.minSubgroupSize <= 32 &&
-                 p13.maxSubgroupSize >= 32 && (p13.requiredSubgroupSizeStages & VK_SHADER_STAGE_COMPUTE_BIT);
-    g.probes.hmma_coop = probe_hmma_coop(has[5] && coop.b[0] && f12.vulkanMemoryModel &&
-                                         f12.vulkanMemoryModelDeviceScope && f12.shaderFloat16 && sub32);
     fprintf(f,
             "    \"ReliftDeviceProbes\": { \"canonicalNan32\": %s, \"exactFloat16\": %s, \"hmmaCooperativeMatrix\": "
             "%s, \"denormDefault32\": %u, \"denormPreserveMode32\": %s, \"denormAddFlush32\": %s, "

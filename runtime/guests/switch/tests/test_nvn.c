@@ -2995,6 +2995,7 @@ TEST(nvn_probes_reach_device_json)
              p.denorm_mul_fix);
     CHECK(strstr(text, want) != NULL);
     fprintf(stderr, "nvn_probes_reach_device_json: %s\n", want);
+    CHECK(strstr(text, "\"rdna3Wave32Matrix\": true") || strstr(text, "\"rdna3Wave32Matrix\": false"));
     CHECK(strstr(text, "\"standardSampleLocations\": true, \"framebufferColorSampleCounts\": ") ||
           strstr(text, "\"standardSampleLocations\": false, \"framebufferColorSampleCounts\": "));
     /* A device made with transform feedback says so, or the translation declares no captured vertex outputs. */
