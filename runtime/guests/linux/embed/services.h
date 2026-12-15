@@ -132,6 +132,21 @@ static void sysv_calloc(rl_ctx *c, uint8_t *mem)
     c->r[0] = p;
 }
 
+static void sysv_posix_memalign(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t dst = c->r[7], alignment = c->r[6];
+    if (alignment < 8 || (alignment & (alignment - 1))) {
+        c->r[0] = 22;
+        return;
+    }
+    if (!embed_access(c, dst, 8, 1, 1))
+        return;
+    uint64_t p = heap_aligned(c->thread->image, c->r[2], alignment);
+    if (p)
+        rl_st64(mem, dst, p);
+    c->r[0] = p ? 0 : 12;
+}
+
 static void sysv_malloc(rl_ctx *c, uint8_t *mem)
 {
     c->r[0] = heap_alloc(c->thread->image, c->r[7]);
