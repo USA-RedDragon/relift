@@ -1360,6 +1360,38 @@ TEST(nvn_a_pool_table_change_waits_for_a_held_snapshot)
     CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, m.pool, 0, 0, 0), RET);
 }
 
+static unsigned snapshots;
+static void count_snapshot(void) { snapshots++; }
+
+TEST(nvn_pool_slots_share_one_piece_snapshot_until_the_generation_changes)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000);
+    bool up = nvn_vk_ready();
+    CHECK(up || !getenv("RELIFT_VK_REQUIRE"));
+    if (!up || !nvn_pools_layout())
+        return;
+    CHECK(nvn_pool_make(heap, heap + 0x100000, 0x40000, 0x18c));
+    snapshots = 0;
+    nvn_pools_between_hook = count_snapshot;
+    VkDescriptorSet a = nvn_pools_set(0), b = nvn_pools_set(1);
+    CHECK(a && b && a != b);
+    CHECK_EQ(snapshots, 1u);
+    CHECK(nvn_pool_make(heap + 0x100, heap + 0x180000, 0x40000, 0x18c));
+    CHECK(nvn_pools_set(1) == b && nvn_pools_set(0) == a);
+    CHECK_EQ(snapshots, 2u);
+    uint64_t gen = nvn_pool_generation();
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, heap, 0, 0, 0), RET);
+    /* Finalization may keep the import live. Discard its pages to force an actual removal. */
+    uint64_t at = heap + 0x100000;
+    CHECK_EQ(rl_vm_set(&hos.vm, at, 0x40000, RL_VM_RW, rl_vm_query(&hos.vm, at).tag, RL_VM_DISCARD), 0);
+    CHECK(nvn_pool_generation() != gen);
+    CHECK(nvn_pools_set(0) == a && nvn_pools_set(1) == b);
+    CHECK_EQ(snapshots, 3u);
+    nvn_pools_between_hook = NULL;
+    CHECK_EQ(call(c, nvnh_nvnMemoryPoolFinalize, heap + 0x100, 0, 0, 0), RET);
+}
+
 static struct pool_maker between_maker;
 static pthread_t between_thread;
 static int between_done_at_hook = -1;
