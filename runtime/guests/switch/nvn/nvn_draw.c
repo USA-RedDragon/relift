@@ -594,22 +594,11 @@ static void span_learn_as(const module *m, const char *key)
 
 #define MODULE_MEMO 64u
 
-static int module_memo_forced = -1;
-
 /**
- * @brief RELIFT_NVN_MODULE_MEMO=1 (RELIFT_NVN_AB=MODULE_MEMO:<n> for the in-run A/B): module_keyed keeps, per stage, the
- * modules of the last MODULE_MEMO program keys it found by a key-indexed table, not only the last one, so a draw that
- * alternates programs takes its module without the module table's lock and hash. Modules live as long as the process.
- * Stages past the graphics and compute ones (module_keyed's shared last slot) are looked up as before.
+ * @brief Each stage has its own table of recent program keys. Alternating programs reuse process-lifetime modules
+ * without taking the module table lock. Other stage numbers share a fallback slot and must not share a memo.
  */
-static bool module_memo_on(void)
-{
-    static int on = -1;
-    static int8_t is_ab = -1;
-    if (module_memo_forced >= 0)
-        return module_memo_forced;
-    return nvn_flag("RELIFT_NVN_MODULE_MEMO", &on, &is_ab);
-}
+bool nvn_module_memo_stage(int stage) { return stage >= 0 && stage < (int)NVN_STAGES; }
 
 static module *module_of(replay *r, uint64_t code, int stage)
 {
@@ -679,7 +668,7 @@ static module *module_keyed(replay *r, uint64_t code, int stage, const char key[
     } seen[NVN_STAGES + 1][MODULE_MEMO];
     uint32_t at = ((uint32_t)(uint8_t)key[0] * 31u + (uint8_t)key[1]) * 31u + (uint8_t)key[2];
     at = (at ^ (uint32_t)(uint8_t)key[3] * 0x9E37u) % MODULE_MEMO;
-    bool memo = stage >= 0 && stage < (int)NVN_STAGES && module_memo_on();
+    bool memo = nvn_module_memo_stage(stage);
     module *m = NULL;
     if (memo && seen[ls][at].m && !memcmp(seen[ls][at].key, key, 65)) {
         m = seen[ls][at].m;
