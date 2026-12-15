@@ -222,6 +222,20 @@ fn color(b: &[u8], fmt: u32) -> [f32; 4] {
     }
 }
 
+/// The final decoded normal survives descriptor changes. Latch the raw
+/// components, not the result of applying the previous draw's matrix.
+pub(crate) fn latch_normal(vcd: u32, verts: &mut [f32], latch: &mut [f32; 3]) {
+    let at = LOC_OFFSETS[1] as usize;
+    let (rows, _) = verts.as_chunks_mut::<RAW_FLOATS>();
+    if vcd >> 11 & 3 == 0 {
+        for row in rows {
+            row[at..at + 3].copy_from_slice(latch);
+        }
+    } else if let Some(last) = rows.last() {
+        latch.copy_from_slice(&last[at..at + 3]);
+    }
+}
+
 /// Unpacks a draw's vertices: `data` as the stream sent them (`count`
 /// vertices of format `vat`), indexed attributes read through `mem`
 /// (a physical address and a length to bytes). Returns
@@ -386,6 +400,21 @@ mod tests {
             cp[r as usize] = v;
         }
         cp
+    }
+
+    #[test]
+    fn missing_normals_reuse_the_last_raw_vector_across_draws() {
+        let mut latch = [0.0; 3];
+        let mut verts = [0.0; 2 * RAW_FLOATS];
+        verts[3] = 1.0;
+        verts[RAW_FLOATS + 4] = -0.5;
+        latch_normal(1 << 11, &mut verts, &mut latch);
+        latch_normal(2 << 11, &mut [], &mut latch);
+        verts.fill(0.0);
+        latch_normal(0, &mut verts, &mut latch);
+        for row in verts.as_chunks::<RAW_FLOATS>().0 {
+            assert_eq!(row[3..6], [0.0, -0.5, 0.0]);
+        }
     }
 
     #[test]
