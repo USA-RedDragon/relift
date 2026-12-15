@@ -232,7 +232,7 @@ typedef struct field {
     uint64_t number;
     float rect[4];
     bool reset, fresh;
-    /** @brief The upscaler's output when it was captured (RELIFT_FG_HUDLESS=upscaler): the frame before its UI. */
+    /** @brief The upscaler's output when it was captured (unless RELIFT_FG_HUDLESS=0): the frame before its UI. */
     rl_ffx_image hudless;
     uint32_t hl_w, hl_h;
     bool has_hudless;
@@ -443,14 +443,14 @@ static void dig(bool all)
 /* ------------------------------------------------------------------------------------------------ capture */
 
 /**
- * @brief Whether the upscaler's output is kept as the frame without its UI (RELIFT_FG_HUDLESS=upscaler): right for a
+ * @brief Whether the upscaler's output is kept as the frame without its UI (unless RELIFT_FG_HUDLESS=0): right for a
  * game that draws only its UI after the upscaler, wrong for one that also runs post effects there (FidelityFX then
  * takes every changed pixel for UI and shows the new frame).
  */
 static bool hudless_wanted(void)
 {
     const char *e = getenv("RELIFT_FG_HUDLESS");
-    return e && !strcmp(e, "upscaler");
+    return !e || !*e || !strcmp(e, "upscaler");
 }
 
 /** @brief Copies in's output rectangle (the upscaler's output, general layout) into f's HUD-less image (RGBA16F). */
