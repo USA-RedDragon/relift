@@ -56,7 +56,17 @@ static void session(const char *file, int write)
     rlw_val store=call(r,tx,"objectStore",args,1);
     rlw_val kv[]={rlw_string(r,"a\0b",3),rlw_string(r,"key",3)};
     rlw_val req=write ? call(r,store,"put",kv,2) : call(r,store,"get",kv+1,1);
+    rlw_val keys = call(r,store,"getAllKeys",NULL,0);
+    rlw_val values = call(r,store,"getAll",NULL,0);
     rlw_loop_run_once(loop);
+    rlw_val names_out = rlw_get(r,keys,"result"), values_out = rlw_get(r,values,"result");
+    assert(rlw_length(r,names_out)==1 && rlw_length(r,values_out)==1);
+    rlw_val first_key = rlw_index(r,names_out,0), first_value = rlw_index(r,values_out,0);
+    assert(!strcmp(rlw_str(r,first_key,NULL),"key"));
+    assert(!memcmp(rlw_str(r,first_value,NULL),"a\0b",3));
+    rlw_release(r,first_key); rlw_release(r,first_value);
+    rlw_release(r,names_out); rlw_release(r,values_out);
+    rlw_release(r,keys); rlw_release(r,values);
     assert(committed==(write ? 1u : 2u));
     rlw_val result=rlw_get(r,req,"result");
     size_t len;

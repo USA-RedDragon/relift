@@ -197,21 +197,34 @@ static rlw_val operation(rlw_realm *r, void *data, rlw_val self, const rlw_val *
     rlw_val tx = rlw_get(r,self,"transaction"), store = rlw_get(r,self,"name");
     connection *c = conn(r,tx);
     int put = !strcmp(op,"put"), get = !strcmp(op,"get"), clear = !strcmp(op,"clear");
-    if (!c || c->closed || c->aborted || (!get && !c->writing) || n<(put ? 2u : clear ? 0u : 1u)) {
+    int keys = !strcmp(op,"getAllKeys"), all = keys || !strcmp(op,"getAll");
+    if (!c || c->closed || c->aborted || (!get && !all && !c->writing) || n<(put ? 2u : clear || all ? 0u : 1u)) {
         rlw_release(r,tx); rlw_release(r,store);
         return RLW_UNDEFINED;
     }
-    const char *query = put ? "INSERT OR REPLACE INTO records VALUES(?1,?2,?3,?4)" :
+    const char *query = all ? "SELECT key,value FROM records WHERE db=?1 AND store=?2 AND (?3 IS NULL OR key=?3) ORDER BY key" :
+        put ? "INSERT OR REPLACE INTO records VALUES(?1,?2,?3,?4)" :
         get ? "SELECT value FROM records WHERE db=?1 AND store=?2 AND key=?3" :
         clear ? "DELETE FROM records WHERE db=?1 AND store=?2" :
         "DELETE FROM records WHERE db=?1 AND store=?2 AND key=?3";
     sqlite3_stmt *s = statement(r,tx,query);
-    int ok = s && bind_text(s,2,r,store) && (clear || bind_text(s,3,r,a[put]));
+    int ok = s && bind_text(s,2,r,store) && (clear || (all && (!n || a[0]<=RLW_NULL)) || bind_text(s,3,r,a[put]));
     if (ok && put)
         ok = bind_text(s,4,r,a[0]);
     int rc = ok ? sqlite3_step(s) : SQLITE_ERROR;
     rlw_val req = target(r,"IDBRequest");
-    if (get && rc==SQLITE_ROW) {
+    if (all) {
+        rlw_val items = rlw_array(r);
+        int col = keys ? 0 : 1;
+        while (rc==SQLITE_ROW) {
+            const char *value = (const char *)sqlite3_column_text(s,col);
+            rlw_push(r,items,rlw_string(r,value,sqlite3_column_bytes(s,col)));
+            rc = sqlite3_step(s);
+        }
+        if (rc!=SQLITE_DONE)
+            c->aborted = 1;
+        rlw_set(r,req,"\001result",items);
+    } else if (get && rc==SQLITE_ROW) {
         const char *value = (const char *)sqlite3_column_text(s,0);
         rlw_set(r,req,"\001result",rlw_string(r,value,sqlite3_column_bytes(s,0)));
     } else if (rc!=SQLITE_DONE) {
@@ -235,8 +248,8 @@ static rlw_val store_for(rlw_realm *r, void *data, rlw_val self, const rlw_val *
     rlw_val store = rlw_instance(r,"IDBObjectStore");
     rlw_set(r,store,"transaction",rlw_retain(r,self));
     rlw_set(r,store,"name",rlw_retain(r,a[0]));
-    const char *ops[] = {"get","put","delete","clear"};
-    for (unsigned i=0;i<4;i++)
+    const char *ops[] = {"get","put","delete","clear","getAllKeys","getAll"};
+    for (unsigned i=0;i<sizeof ops/sizeof *ops;i++)
         rlw_set(r,store,ops[i],rlw_function(r,operation,(void *)ops[i]));
     return store;
 }

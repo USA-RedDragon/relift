@@ -1136,3 +1136,53 @@ int main(void) {
         "wasm-reflected-method",
     );
 }
+#[test]
+fn cli_optional_string_assignment_and_type_checks() {
+    run(
+        r#"(module
+      (import "./t.js" "set" (func (param externref i32 i32)))
+      (import "./t.js" "string" (func (param externref) (result i32)))
+      (import "./t.js" "object" (func (param externref) (result i32)))
+      (memory 1) (data (i32.const 16) "hello"))"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        set: function(arg0, arg1, arg2) {
+            arg0.textContent = arg1 === 0 ? undefined : getStringFromWasm0(arg1, arg2);
+        },
+        string: function(arg0) {
+            const ret = typeof(arg0) === 'string';
+            return ret;
+        },
+        object: function(arg0) {
+            const val = arg0;
+            const ret = typeof(val) === 'object' && val !== null;
+            return ret;
+        },
+    };
+}"#,
+        r#"
+#include <assert.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module,&mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm=r};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c,mem));
+    uint64_t a[]={rlw_object(r),16,5},v;
+    assert(!rl_wasm_call(c,mem,0,a,&v));
+    uint64_t s=rlw_get(r,a[0],"textContent");
+    assert(!rl_wasm_call(c,mem,1,&s,&v) && v==1);
+    assert(!rl_wasm_call(c,mem,2,&s,&v) && v==0);
+    assert(!rl_wasm_call(c,mem,2,a,&v) && v==1);
+    a[1]=0;
+    assert(!rl_wasm_call(c,mem,0,a,&v));
+    assert(rlw_get(r,a[0],"textContent")==RLW_UNDEFINED);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-optional-string",
+    );
+}
