@@ -4,6 +4,7 @@
 #include "runner.h"
 #include "vendorup.h"
 #include "xess.h"
+#include "fsr4.h"
 
 static rl_upscale_inputs frame(void)
 {
@@ -95,4 +96,90 @@ TEST(vendor_xess_creation_failure_names_the_call_and_never_records)
     CHECK_EQ(rl_xess_record(&v, &xe, 4, &in, why, sizeof why), RL_VENDOR_FAILED);
     CHECK(strstr(why, "xessVKCreateContext") && strstr(why, "-3"));
     CHECK(!barriers && !ends);
+}
+
+static bool only_legacy, ignored_override;
+static f4_frame dispatched;
+static uint32_t query(void **ctx, f4_header *h)
+{
+    if (ctx && h->type == 6) {
+        f4_provider *p = (f4_provider *)h;
+        p->id = ignored_override ? 33 : 42;
+        p->name = ignored_override ? "FSR 3.1.6" : "FSR 4.1.2 *";
+        return 0;
+    }
+    f4_versions *q = (f4_versions *)h;
+    if (ctx || h->type != 4 || q->effect != 0x10000 || q->device->gpu != 2 || q->device->device != 3)
+        return 6;
+    *q->count = 2;
+    if (q->ids) {
+        q->ids[0] = 33;
+        q->names[0] = "FSR 3.1.4";
+        q->ids[1] = 42;
+        q->names[1] = only_legacy ? "FSR 2.3.4" : "FSR 4.1.2 *";
+    }
+    return 0;
+}
+static uint32_t create(void **ctx, f4_header *h, const void *alloc)
+{
+    f4_init *p = (f4_init *)h;
+    starts++;
+    if (alloc || h->type != 0x10000 || h->next->type != 0x1000003 || h->next->next->type != 0x1000b ||
+        h->next->next->next->type != 5 || ((f4_override *)h->next->next->next)->id != 42 ||
+        p->flags != 73 || p->max_output[0] != 1920)
+        return 6;
+    *ctx = &dispatched;
+    return 0;
+}
+static uint32_t destroy(void **ctx, const void *alloc)
+{
+    if (*ctx == &dispatched && !alloc)
+        ends++;
+    *ctx = NULL;
+    return 0;
+}
+static uint32_t dispatch(void **ctx, const f4_header *h)
+{
+    if (*ctx != &dispatched || h->type != 0x10001)
+        return 6;
+    dispatched = *(const f4_frame *)h;
+    return 0;
+}
+static const f4_api amd = { create, destroy, query, dispatch };
+
+TEST(vendor_fsr4_pins_a_real_ml_provider_and_maps_vk_resources)
+{
+    rl_upscale_inputs in = frame();
+    rl_vendor v = { .dev = dev, .barrier = transition };
+    char why[160];
+    CHECK_EQ(rl_fsr4_record(&v, &amd, 4, &in, why, sizeof why), RL_VENDOR_OK);
+    CHECK_EQ(dispatched.cmd, 4);
+    CHECK_EQ(dispatched.color.image, 21);
+    CHECK_EQ(dispatched.color.format, 4);
+    CHECK_EQ(dispatched.depth.format, 28);
+    CHECK_EQ(dispatched.depth.usage, 4);
+    CHECK_EQ(dispatched.motion.format, 18);
+    CHECK_EQ(dispatched.motion.state, 4);
+    CHECK_EQ(dispatched.output.state, 2);
+    CHECK_EQ(dispatched.exposure.image, 25);
+    CHECK(dispatched.jitter[1] == -0.125f && dispatched.scale[1] == -720 && dispatched.pre_exposure == 4);
+    CHECK(dispatched.reset && dispatched.render[1] == 720 && dispatched.upscale[0] == 1920);
+    CHECK_EQ(rl_fsr4_record(&v, &amd, 4, &in, why, sizeof why), RL_VENDOR_OK);
+    CHECK(!dispatched.reset && starts == 1 && barriers == 4);
+    rl_vendor_drop(&v);
+    CHECK_EQ(ends, 1);
+}
+
+TEST(vendor_fsr4_never_advertises_a_legacy_provider_as_ml)
+{
+    rl_upscale_inputs in = frame();
+    rl_vendor v = { .dev = dev, .barrier = transition };
+    char why[160];
+    only_legacy = true;
+    CHECK_EQ(rl_fsr4_record(&v, &amd, 4, &in, why, sizeof why), RL_VENDOR_FAILED);
+    CHECK(!starts && strstr(why, "FSR 4"));
+    only_legacy = false;
+    ignored_override = true;
+    CHECK_EQ(rl_fsr4_record(&v, &amd, 4, &in, why, sizeof why), RL_VENDOR_FAILED);
+    CHECK(starts == 1 && ends == 1 && !barriers && strstr(why, "provider"));
 }

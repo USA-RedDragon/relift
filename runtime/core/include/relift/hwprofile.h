@@ -43,11 +43,11 @@ typedef struct rl_hw {
     bool matrix;
     /** @brief Mesh shaders (VK_EXT_mesh_shader). */
     bool mesh;
-    /** @brief An AMD GPU with 8-bit float matrices (VK_EXT_shader_float8): RDNA 4, which FSR 4 needs. */
+    /** @brief An AMD GPU advertising VK_EXT_shader_float8. Not required for INT8 FSR 4 models. */
     bool fp8_matrix;
     /** @brief NVIDIA DLSS can run: an NVIDIA GPU with matrix units, the driver's NGX core and NVIDIA's DLSS file. */
     bool dlss_ready;
-    /** @brief AMD FSR 4 can run (relift has no FSR 4 yet: always false). */
+    /** @brief The user's AMD Vulkan loader lists an FSR 4 provider for this device and driver. */
     bool fsr4_ready;
     /** @brief System memory in MB, logical CPUs, physical cores and the cores of the fastest class (0: unknown). */
     uint32_t ram_mb, threads, cores, big_cores;

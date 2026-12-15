@@ -13,6 +13,7 @@
 #include "gpu_hold.h"
 #include "lowlat.h"
 #include "hostlib.h"
+#include "fsr4.h"
 #include "hwprofile_int.h"
 #include "present.h"
 
@@ -259,6 +260,13 @@ static void profile_gpu(rlvk_dev *d)
     }
     char why[1600];
     g.dlss_installed = p.vendorID == RL_HW_NVIDIA && rl_hw_dlss_installed(why, sizeof why);
+    if (p.vendorID == RL_HW_AMD && rl_vendor_load(RL_VENDOR_FSR4, why, sizeof why)) {
+        rl_post_device device = { .device = d->device, .physical_device = d->phys };
+        memcpy(&device.get_device_proc_addr, &d->vkGetDeviceProcAddr, sizeof device.get_device_proc_addr);
+        f4_api api = rl_fsr4_api();
+        uint64_t id;
+        g.fsr4_provider = rl_fsr4_provider(&device, &api, &id, why, sizeof why);
+    }
     rl_hwprofile_device(&g);
     free(names);
     free(e);
