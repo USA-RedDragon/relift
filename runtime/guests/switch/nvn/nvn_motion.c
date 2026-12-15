@@ -473,7 +473,8 @@ static struct {
     /** @brief A draw into the scene that could not move (depth bound, more targets), this frame. */
     uint32_t stuck;
     const char *why;
-    uint64_t ups, falls, stuck_sum;
+    uint64_t ups, falls, stuck_sum, fields_at;
+    uint32_t passes_at;
     /** @brief The pass now open draws into the native image: dynamic_state scales its viewports. */
     bool pass_native;
 } U;
@@ -1473,14 +1474,18 @@ void nvn_motion_present(replay *r, const vimg *target, const uint32_t rect[4])
     M.vp_area = 0;
     M.greater = M.less = 0;
     M.spent_ns += (now_s() - t0) * 1e9;
-    if (M.frames - M.since_log >= 300 && (U.ups || U.falls))
+    if (M.frames - M.since_log >= 300) {
+        uint32_t passes = rl_motion_passes();
+        uint64_t fields = rl_fg_latest();
         rl_log(RL_LOG_INFO, "nvn",
                "scene upscale: %llu of %llu frames upscaled to %ux%u (%s), %llu not (%s), %llu draws into the scene "
-               "left at its size",
+               "left at its size; %u camera motion passes, %llu frame generation fields",
                (unsigned long long)U.ups, (unsigned long long)(M.frames - M.since_log), U.w, U.h,
                U.u ? rl_upscale_name(rl_upscaler_choice(U.u)) : "none", (unsigned long long)U.falls,
-               U.why ? U.why : "-", (unsigned long long)U.stuck_sum);
-    if (M.frames - M.since_log >= 300) {
+               U.why ? U.why : "-", (unsigned long long)U.stuck_sum, passes - U.passes_at,
+               (unsigned long long)(fields - U.fields_at));
+        U.passes_at = passes;
+        U.fields_at = fields;
         U.ups = U.falls = U.stuck_sum = 0;
         rl_log(RL_LOG_INFO, "nvn",
                "motion: %.3f ms a frame on the replay thread finding the camera, %llu checks, camera %s, last best %.3f "
