@@ -185,7 +185,9 @@ fn effect(m: &Module, op: &Operator<'_>) -> Option<(u32, u32)> {
         O::MemoryGrow { .. } => (1, 1),
         O::MemoryCopy { .. } | O::MemoryFill { .. } | O::MemoryInit { .. } => (3, 0),
         O::DataDrop { .. } | O::ElemDrop { .. } => (0, 0),
-        O::TableGet { .. } => (1, 1),
+        O::RefNull { .. } | O::TableSize { .. } => (0, 1),
+        O::TableGrow { .. } => (2, 1),
+        O::TableGet { .. } | O::RefIsNull => (1, 1),
         O::TableSet { .. } => (2, 0),
         O::TableInit { .. } | O::TableCopy { .. } => (3, 0),
         O::Call { function_index } => {
@@ -1088,6 +1090,16 @@ fn lift_op(
             let v = b.get(cx.slot(top(0)));
             b.set(fe.global(*global_index), v);
         }
+        O::RefNull { .. } => {
+            let v = konst(b, Width::W64, 0);
+            cx.put(b, h, v);
+        }
+        O::RefIsNull => {
+            let x = cx.get(b, top(0), Width::W64);
+            let z = konst(b, Width::W64, 0);
+            let v = b.cmp(CmpOp::Eq, x, z);
+            cx.put(b, top(0), v);
+        }
         O::I32Const { value } => {
             let v = konst(b, Width::W64, u64::from(*value as u32));
             cx.put(b, h, v);
@@ -1141,6 +1153,21 @@ fn lift_op(
             let bad = b.or(bad_s, bad_d);
             b.guard(bad, trap::MEMORY);
             b.intrinsic("wasm.init", &[seg, d, s, n], None);
+        }
+        O::TableGrow { table } => {
+            let tb = konst(b, Width::W64, u64::from(*table));
+            let v = cx.get(b, top(1), Width::W64);
+            let n = cx.get(b, top(0), Width::W32);
+            let external =
+                cx.m.table_types()[*table as usize].elem == relift_wasm_formats::ValType::ExternRef;
+            let flag = konst(b, Width::W64, u64::from(external));
+            let old = b.intrinsic("wasm.table_grow", &[tb, v, n, flag], Some(Width::W32));
+            cx.put(b, top(1), old);
+        }
+        O::TableSize { table } => {
+            let tb = konst(b, Width::W64, u64::from(*table));
+            let size = b.intrinsic("wasm.pure_table_size", &[tb], Some(Width::W64));
+            cx.put(b, h, size);
         }
         O::TableGet { table } | O::TableSet { table } => {
             let set = matches!(o.op, O::TableSet { .. });

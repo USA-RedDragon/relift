@@ -127,6 +127,7 @@ impl Frontend for Wasm {
             "wasm.pure_elem_len" => format!("rl_wasm_elem_len(c, {})", a(0)),
             "wasm.pure_table_size" => format!("(uint64_t)c->tables[{}].size", a(0)),
             "wasm.table_get" => format!("c->tables[{}].e[{}].value", a(0), a(1)),
+            "wasm.table_grow" => format!("rl_wasm_table_grow(c, {})", args.join(", ")),
             "wasm.table_set" => format!("rl_wasm_table_set(c, {})", args.join(", ")),
             "wasm.table_init" => format!("rl_wasm_table_init(c, {})", args.join(", ")),
             "wasm.table_copy" => format!("rl_wasm_table_copy(c, {})", args.join(", ")),
