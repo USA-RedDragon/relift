@@ -277,7 +277,7 @@ impl ModsView {
             format!("{} options", m.label),
             self.title.clone(),
             if changed == 0 {
-                String::new()
+                "All at default".into()
             } else {
                 format!("{changed} changed from default")
             },
@@ -522,7 +522,11 @@ pub(in crate::ui) mod tests {
         let m = v.catalog[0].clone();
         assert_eq!(
             v.options_header(&m),
-            ("Shadows options".into(), "Game".into(), String::new())
+            (
+                "Shadows options".into(),
+                "Game".into(),
+                "All at default".into()
+            )
         );
         let o = m.options[0].clone();
         v.set(&o, Value::from("1"));
