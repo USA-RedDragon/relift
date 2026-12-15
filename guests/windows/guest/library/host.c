@@ -24,6 +24,12 @@ int main(void)
     cfg.user = &a;
     assert(!winprobe_open(&cfg, &a));
     uint64_t r;
+#ifdef REDIRECT
+    assert(!winprobe_call_ask(a, 1246, &r) && r == 17);
+    assert(!winprobe_close(a));
+    puts("PE: locked mod redirected ask to late.dll!later");
+    return 0;
+#endif
     assert(!winprobe_call_ask(a, 7, &r) && r == 27);
     puts("PE: eager + delay imports, guest pointer mapping and reentrant host OK");
     uint64_t g = 0, g2 = 0;

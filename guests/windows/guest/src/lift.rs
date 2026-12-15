@@ -34,6 +34,8 @@ pub struct Lifted {
     pub files: Vec<String>,
     /// The functions in the unit.
     pub functions: usize,
+    /// Lifted function starts, excluding interior resume labels.
+    pub entries: BTreeSet<u64>,
     /// The instructions lifted.
     pub instructions: usize,
     /// The instructions that did not lift.
@@ -305,6 +307,7 @@ pub fn lift_module(img: &Image, index: usize, image_id: [u8; 32], sink: &Sink<'_
         data_fragments: data,
         files,
         functions: funcs.len(),
+        entries: analysis.functions.keys().copied().collect(),
         instructions,
         unlifted,
         escaping,
