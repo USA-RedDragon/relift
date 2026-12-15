@@ -224,6 +224,82 @@ fn library_activity_and_preferences() {
     }
 }
 
+impl Walk {
+    fn shown(&self, text: &str) -> bool {
+        self.text(Rect::EVERYTHING).contains(text)
+    }
+}
+
+/// The options screen with only a controller: D-pad through the choice buttons, left and right on the
+/// slider, each option's reset, Reset all, Done, and B returning to the Options control it came from.
+#[test]
+fn mod_options_with_the_controller() {
+    for width in [1280, 390] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut w = Walk::new(width);
+        w.app.source = Some(crate::ui::source_view::SourceView::with_test_mods(
+            dir.path(),
+        ));
+        w.settle();
+        w.press(DPadDown);
+        w.seek("Shadows");
+        w.check("list", "Shadows");
+        w.press(DPadRight);
+        w.check("options-button", if width == 390 { "" } else { "Options" });
+        w.press(South);
+        assert!(w.shown("Shadows options"), "{}", w.text(Rect::EVERYTHING));
+        w.seek("1 · 1024 px");
+        w.check("choice", "1 · 1024 px");
+        w.press(South);
+        assert!(w.shown("1 changed from default"));
+        w.press(DPadRight);
+        w.check("choice-next", "2 · 2048 px");
+        w.press(DPadLeft);
+        w.check("choice-first", "1 · 1024 px");
+        for _ in 0..3 {
+            if crate::ui::navigation::focused_role(&w.ctx) == Some(crate::ui::Role::Slider) {
+                break;
+            }
+            w.press(DPadDown);
+        }
+        assert_eq!(
+            crate::ui::navigation::focused_role(&w.ctx),
+            Some(crate::ui::Role::Slider)
+        );
+        assert!(w.shown("1.5×"), "Down onto the slider must not move it");
+        w.press(DPadLeft);
+        assert!(w.shown("1.4×"), "{}", w.text(Rect::EVERYTHING));
+        w.press(DPadRight);
+        w.press(DPadRight);
+        assert!(w.shown("1.6×"));
+        w.press(DPadUp);
+        w.check("option-reset", "Reset to 2 · 2048 px");
+        w.press(South);
+        assert!(
+            w.shown("1 changed from default"),
+            "only the slider is still changed"
+        );
+        w.seek("Done");
+        w.press(DPadLeft);
+        w.check("reset-all", "Reset all");
+        w.press(South);
+        assert!(w.shown("1.5×") && !w.shown("1.6×"));
+        w.press(DPadRight);
+        w.check("done", "Done");
+        w.press(South);
+        assert!(!w.shown("Shadows options"));
+        w.check("back-on-options", if width == 390 { "" } else { "Options" });
+        w.press(South);
+        assert!(w.shown("Shadows options"));
+        w.press(East);
+        assert!(!w.shown("Shadows options"));
+        w.check(
+            "b-back-on-options",
+            if width == 390 { "" } else { "Options" },
+        );
+    }
+}
+
 #[test]
 fn keyboard_alone_reaches_the_same_stops() {
     for width in [1280, 390] {

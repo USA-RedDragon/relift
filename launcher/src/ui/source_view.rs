@@ -64,9 +64,6 @@ fn short(title: &str) -> String {
 }
 
 impl SourceView {
-    pub(super) fn can_go_back(&self) -> bool {
-        self.build.is_none() && (self.picker.is_some() || self.settings.is_some())
-    }
     pub(super) fn existing(
         cli: &std::path::Path,
         project: &std::path::Path,
@@ -235,6 +232,20 @@ impl SourceView {
         }
     }
 
+    /// A game's Mods screen over a fixture project, for the controller walk.
+    #[cfg(test)]
+    pub(super) fn with_test_mods(dir: &std::path::Path) -> Self {
+        Self {
+            standalone: true,
+            game: "Game".into(),
+            mods: Some(Ok(mods_view::test_view(dir))),
+            ..Default::default()
+        }
+    }
+
+    pub(super) fn can_go_back(&self) -> bool {
+        self.build.is_none() && (self.picker.is_some() || self.settings.is_some())
+    }
     pub(super) fn submitted(&self) -> bool {
         self.build.is_some()
     }

@@ -28,6 +28,7 @@ fn primary(ui: &mut Ui, label: &str) -> bool {
             .fill(ACCENT)
             .min_size(vec2(0., 44.)),
     )
+    .nav()
     .clicked()
 }
 
@@ -41,6 +42,7 @@ fn rail(ui: &mut Ui, name: &str, v: f64, (min, max): (f64, f64), step: f64, unit
         id,
         egui::Sense::click_and_drag() | egui::Sense::focusable_noninteractive(),
     );
+    response.register(Role::Slider);
     let value_w = 70.;
     let track = Rect::from_min_max(
         pos2(r.left() + 9., r.center().y - 3.),
@@ -57,10 +59,8 @@ fn rail(ui: &mut Ui, name: &str, v: f64, (min, max): (f64, f64), step: f64, unit
         response.request_focus();
     }
     if response.has_focus() {
-        let keys = ui.input(|i| {
-            (i.key_pressed(Key::ArrowRight) || i.key_pressed(Key::ArrowUp)) as i8
-                - (i.key_pressed(Key::ArrowLeft) || i.key_pressed(Key::ArrowDown)) as i8
-        });
+        let keys = ui
+            .input(|i| i.key_pressed(Key::ArrowRight) as i8 - i.key_pressed(Key::ArrowLeft) as i8);
         if keys != 0 {
             value = snap(v + f64::from(keys) * step);
         }
@@ -101,7 +101,10 @@ impl ModsView {
     pub(super) fn bundled_rows(&mut self, ui: &mut Ui, phone: bool) {
         let mut moved = None;
         for i in 0..self.catalog.len() {
-            if let Some(to) = ui.push_id(("bundled", i), |ui| self.bundled_row(ui, i, phone)).inner {
+            if let Some(to) = ui
+                .push_id(("bundled", i), |ui| self.bundled_row(ui, i, phone))
+                .inner
+            {
                 moved = Some((i, to));
             }
         }
@@ -173,7 +176,7 @@ impl ModsView {
         ui.painter()
             .galley(pos2(left, top + name.size().y + 3.), desc, MUT);
         let label_rect = Rect::from_min_max(r.min, pos2(r.right() - side, r.bottom()));
-        if button(ui, label_rect, &format!("Toggle {}", m.label)) {
+        if button(ui, label_rect, &format!("Toggle {}", m.label), Role::Toggle) {
             if let Some(v) = &mut self.values {
                 if let Err(e) = v.toggle(&m) {
                     self.note = e.to_string();
@@ -207,8 +210,10 @@ impl ModsView {
                     ACCENT,
                 );
             }
-            if button(ui, rect, &format!("Options {}", m.label)) {
+            let label = format!("Options {}", m.label);
+            if button(ui, rect, &label, Role::Button) {
                 self.options = Some(i);
+                self.from = Some(ui.make_persistent_id((Role::Button, label.as_str())));
             }
         }
         let last = self.catalog.len();
@@ -277,9 +282,7 @@ impl ModsView {
         ui.label(RichText::new(title).font(bold(if phone { 24. } else { 28. })));
         ui.label(RichText::new(subtitle).color(MUT));
         ui.add_space(6.);
-        let line = ui
-            .label(RichText::new("Options").font(bold(15.)))
-            .rect;
+        let line = ui.label(RichText::new("Options").font(bold(15.))).rect;
         ui.painter().text(
             pos2(ui.max_rect().right(), line.center().y),
             Align2::RIGHT_CENTER,
@@ -335,7 +338,7 @@ impl ModsView {
             }
         }
         if done {
-            self.options = None;
+            self.close_options();
         }
     }
 
@@ -388,7 +391,7 @@ impl ModsView {
                                 .fill(Color32::from_rgb(0xe3, 0xec, 0xfb))
                                 .stroke(Stroke::new(1., ACCENT));
                         }
-                        let r = ui.add(b);
+                        let r = ui.add(b).nav();
                         if on {
                             let c = pos2(r.rect.left() + 16., r.rect.center().y);
                             for (a, b) in [((-4., 0.), (-1., 3.)), ((-1., 3.), (5., -4.))] {
@@ -467,6 +470,8 @@ pub(in crate::ui) mod tests {
             title: "Game".into(),
             focus: None,
             bundled_focus: None,
+            from: None,
+            restore: None,
             reasons: vec![],
             values: crate::options::Values::open(dir).ok(),
             options: None,
