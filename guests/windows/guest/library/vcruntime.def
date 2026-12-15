@@ -11,3 +11,4 @@ EXPORTS
     wcsrchr
     wcsstr
     wcstol
+    __RTDynamicCast

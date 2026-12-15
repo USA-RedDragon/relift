@@ -895,6 +895,8 @@ SVC(svc_crt_wcscpy_s)
     RET(0);
 }
 
+#include "rtti.h"
+
 /* The x64 SLIST_HEADER: depth in the low 16 bits, the first entry's address
  * in bits 4..63 of the high word. Entries came from the guest heap. */
 SVC(svc_crt___std_type_info_destroy_list)
