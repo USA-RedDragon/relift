@@ -1,5 +1,6 @@
 namespace = "svcprobe"
 [exports]
+casts = "u64()"
 heap = "u64(u64)"
 strings = "u64(u64)"
 state = "u64(u64)"

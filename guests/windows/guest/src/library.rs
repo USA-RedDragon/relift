@@ -104,6 +104,7 @@ pub const SERVICES: &[&str] = &[
     "crt!getenv_s",
     "crt!wcscpy_s",
     "crt!__std_type_info_destroy_list",
+    "crt!__RTDynamicCast",
     "crt!_splitpath_s",
     "crt!strcpy_s",
     "crt!strcat_s",
