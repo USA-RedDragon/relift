@@ -1007,6 +1007,23 @@ static rlw_val set_geometry(rlw_realm *r, void *data, rlw_val self, const rlw_va
     return RLW_UNDEFINED;
 }
 
+static rlw_val set_scissor(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data;
+    resource *p = get(r, self, PASS);
+    if (!p || p->generation || n < 4)
+        return RLW_UNDEFINED;
+    uint32_t rect[4];
+    for (unsigned i = 0; i < 4; i++) {
+        double d = rlw_num(r, a[i]);
+        if (!integer(d, UINT32_MAX))
+            return RLW_UNDEFINED;
+        rect[i] = (uint32_t)d;
+    }
+    wgpuRenderPassEncoderSetScissorRect(p->h.pass, rect[0], rect[1], rect[2], rect[3]);
+    return RLW_UNDEFINED;
+}
+
 static rlw_val draw_indexed(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
 {
     (void)data;
@@ -1167,6 +1184,7 @@ static rlw_val begin_pass(rlw_realm *r, void *data, rlw_val self, const rlw_val 
     bind(r,obj,"wgpuRenderPassEncoderSetVertexBuffer",set_geometry);
     bind(r,obj,"wgpuRenderPassEncoderSetIndexBuffer",set_geometry);
     bind(r,obj,"wgpuRenderPassEncoderDrawIndexed",draw_indexed);
+    bind(r,obj,"wgpuRenderPassEncoderSetScissorRect",set_scissor);
     bind(r,obj,"wgpuRenderPassEncoderDraw",draw);
     bind(r,obj,"wgpuRenderPassEncoderEnd",end_pass);
     return obj;
