@@ -131,27 +131,39 @@ pub(crate) fn run(
     c.m.emit_void(op::LOOP_MERGE, &[end, cont, 2]);
     c.m.emit_void(op::BRANCH, &[body]);
     c.m.emit_void(op::LABEL, &[body]);
-    let cases: Vec<_> = members.iter().map(|_| c.m.id()).collect();
-    let mut sw = vec![iter, cases[0]];
-    for (k, &label) in cases.iter().enumerate().skip(1) {
-        sw.extend([k as u32, label]);
-    }
-    c.m.emit_void(op::SELECTION_MERGE, &[join, 0]);
-    c.m.emit_void(op::SWITCH, &sw);
-    let mut phi = Vec::new();
+    let mut sw = vec![iter, join];
+    let mut cases = Vec::new();
     let mut start = first;
-    for (&label, &(k, packed)) in cases.iter().zip(&members) {
-        c.m.emit_void(op::LABEL, &[label]);
-        emit(c, start..k)?;
+    let mut selectors = Vec::with_capacity(members.len());
+    for (index, &(k, packed)) in members.iter().enumerate() {
+        selectors.push(c.m.c_u32(packed));
+        if start != k {
+            let label = c.m.id();
+            cases.push((label, start..k));
+            sw.extend([index as u32, label]);
+        }
         start = k + 1;
-        let exit = c.m.id();
-        c.m.emit_void(op::BRANCH, &[exit]);
-        c.m.emit_void(op::LABEL, &[exit]);
-        phi.extend([c.m.c_u32(packed), exit]);
-        c.m.emit_void(op::BRANCH, &[join]);
     }
-    c.m.emit_void(op::LABEL, &[join]);
-    c.matrix_args = Some(c.m.emit(op::PHI, u, &phi));
+    if !cases.is_empty() {
+        c.m.emit_void(op::SELECTION_MERGE, &[join, 0]);
+        c.m.emit_void(op::SWITCH, &sw);
+        for (label, part) in cases {
+            c.m.emit_void(op::LABEL, &[label]);
+            emit(c, part)?;
+            c.m.emit_void(op::BRANCH, &[join]);
+        }
+        c.m.emit_void(op::LABEL, &[join]);
+    }
+    const PRIVATE: u32 = 6;
+    let arr = c.m.t_array(u, selectors.len() as u32);
+    let init = c.m.c_composite(arr, &selectors);
+    let ptr = c.m.t_ptr(PRIVATE, arr);
+    let table = c.m.id();
+    crate::spirv::inst(&mut c.m.types, op::VARIABLE, &[ptr, table, PRIVATE, init]);
+    c.globals.push(table);
+    let p = c.m.t_ptr(PRIVATE, u);
+    let at = c.m.emit(op::ACCESS_CHAIN, p, &[table, iter]);
+    c.matrix_args = Some(c.m.emit(op::LOAD, u, &[at]));
     emit(c, first..first + 1)?;
     c.matrix_args = None;
     c.m.emit_void(op::BRANCH, &[cont]);
