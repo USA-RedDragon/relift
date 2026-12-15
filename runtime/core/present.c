@@ -180,6 +180,10 @@ struct rl_present {
      */
     int prev_slot;
     int64_t fg_last_ready, fg_frame, fg_field_ns;
+    /** @brief Completion history and minimum present spacing of the current FSR 3 pair. */
+    rl_fg_pacer fg_pacer;
+    int64_t fg_spacing;
+    bool fg_announced;
     /** @brief Host display time only. No generated samples are sent to the guest clock. */
     int64_t grid_next, grid_period, grid_delay, grid_refresh, candidate;
     unsigned stable, probing;
@@ -1457,7 +1461,8 @@ static void trace_queue(rl_present *p, uint64_t id, uint64_t ready_ns, uint64_t 
     if (g_trace_count < TRACE_QUEUE) {
         p->watching++;
         g_trace_q[(g_trace_head + g_trace_count) % TRACE_QUEUE] =
-            (trace_job){ p->swapchain, id, ready_ns, queued_ns, frame, p, p->grid_refresh, p->grid_period != 0 };
+            (trace_job){ p->swapchain, id, ready_ns, queued_ns, frame, p, p->grid_refresh,
+                         p->grid_period != 0 || (p->fg_show >= 0 && !p->fg_make_failed) };
         g_trace_count++;
         pthread_cond_signal(&g_trace_cond);
     }
@@ -1611,7 +1616,30 @@ static void frame_limit(rl_present *p)
     p->limit_last_ns = now;
 }
 
-static bool draw(rl_present *p, bool capture, bool frame)
+/** @brief Like the FidelityFX Vulkan swapchain, time a pair from the completion of interpolation,
+ * then space each present from the actual preceding present. Composition shares the interpolation
+ * submission here. Never hold the shared Vulkan queue lock during a fence wait or a sleep. */
+static int64_t pace_pair(rl_present *p)
+{
+    if (p->fg_show >= 0) {
+        const rlvk_dev *d = p->d;
+        if (d->vkWaitForFences(d->device, 1, &p->fence, 1, UINT64_MAX) != RLVK_SUCCESS)
+            return 0;
+        p->fg_spacing = rl_fg_interval(&p->fg_pacer, (int64_t)rl_clock_ns());
+        if (p->fg_spacing && !p->fg_announced) {
+            rl_log(RL_LOG_INFO, "present", "FSR 3 Frame Generation: 2x, pacing from interpolation completions");
+            p->fg_announced = true;
+        }
+    }
+    int64_t now = (int64_t)rl_clock_ns();
+    int64_t due = p->last_queued_ns + p->fg_spacing;
+    if (due <= now)
+        return now;
+    rl_sleep_ns((uint64_t)(due - now));
+    return due;
+}
+
+static bool draw(rl_present *p, bool capture, bool frame, int64_t *pair_due)
 {
     const rlvk_dev *d = p->d;
     uint64_t t0 = rl_clock_ns();
@@ -1728,6 +1756,12 @@ static bool draw(rl_present *p, bool capture, bool frame)
     uint64_t queued_ns = rl_clock_ns();
     rl_vkdev_queue_lock();
     r = d->vkQueueSubmit(d->queue, 1, &sub, p->fence);
+    if (pair_due && r == RLVK_SUCCESS && !p->fg_make_failed) {
+        rl_vkdev_queue_unlock();
+        *pair_due = pace_pair(p);
+        rl_vkdev_queue_lock();
+        queued_ns = rl_clock_ns();
+    }
     rl_lowlat_present_begin(d, p->swapchain, id);
     rlvk_result pr = r == RLVK_SUCCESS ? d->vkQueuePresentKHR(d->queue, &pi) : r;
     rl_vkdev_queue_unlock();
@@ -1793,7 +1827,7 @@ static int64_t refresh_ns(const rl_present *p)
 /** @brief Only the host consumes this clock. Keep the sampling lattice across input boundaries; changing
  * the presenter rate never changes the clock a guest reads. Give KHR feedback an initial observation
  * window before imposing a grid, and debounce noisy estimates of the source rate. */
-static int64_t display_period(rl_present *p, int64_t refresh, uint32_t shown)
+static int64_t display_period(rl_present *p, int64_t refresh, uint32_t shown, bool pairs)
 {
     uint32_t mode = rl_setting_enum("video.present_mode");
     if (refresh != p->grid_refresh) {
@@ -1811,7 +1845,8 @@ static int64_t display_period(rl_present *p, int64_t refresh, uint32_t shown)
         rl_log(RL_LOG_INFO, "present", "host cadence: %s", variable ? "ready-driven (VRR or explicit mode)" : "fixed");
     }
     bool enabled = rl_setting_bool("video.frame_pacing") || rl_setting_source_of("video.frame_pacing") == RL_SOURCE_DEFAULT;
-    if (!enabled || variable || !refresh || (p->d->present_wait && mode == RL_PRESENT_MODE_AUTO && p->probing++ < 40)) {
+    if (pairs || !enabled || variable || !refresh ||
+        (p->d->present_wait && mode == RL_PRESENT_MODE_AUTO && p->probing++ < 40)) {
         p->grid_period = 0;
         p->stable = 0;
         return 0;
@@ -1892,7 +1927,14 @@ static bool show_frame(rl_present *p, bool capture)
     bool note = choice != RL_FG_OFF;
     int64_t due[RL_FG_MADE_MAX + 1];
     uint32_t made = 0;
-    int64_t period = display_period(p, refresh, why ? 1 : shown);
+    /* A midpoint-only backend must not resample the host grid: that would present copies at high
+     * refresh rates, and can lose the original altogether at non-integral ratios. */
+    bool fsr3 = note && rl_setting_enum("video.frame_generation_method") <= RL_FG_METHOD_FSR3 && rl_fg_most() == 2;
+    bool pair = fsr3 && !why && shown == 2 &&
+                (rl_setting_bool("video.frame_pacing") || rl_setting_source_of("video.frame_pacing") == RL_SOURCE_DEFAULT);
+    if (!pair)
+        p->fg_pacer = (rl_fg_pacer){ 0 };
+    int64_t period = display_period(p, refresh, why ? 1 : shown, fsr3);
     p->phased = false;
     if (why)
         rl_fg_note_skip(why);
@@ -1934,9 +1976,10 @@ static bool show_frame(rl_present *p, bool capture)
     p->fg_make_failed = false;
     bool ok = true;
     for (uint32_t k = 0; k < shown && ok; k++) {
-        wait_until(due[k]);
+        if (!pair)
+            wait_until(due[k]);
         p->fg_show = k < made ? (int)k : -1;
-        ok = draw(p, capture && k + 1 == shown, true);
+        ok = draw(p, capture && k + 1 == shown, true, pair ? &due[k] : NULL);
         p->fg_show = -1;
         if (ok && note)
             rl_fg_note_present(k < made && !p->fg_make_failed, due[k], p->last_queued_ns);
@@ -1945,6 +1988,8 @@ static bool show_frame(rl_present *p, bool capture)
             break;
         }
     }
+    if (!ok || p->fg_make_failed)
+        p->fg_pacer = (rl_fg_pacer){ 0 };
     p->fg_make_due = false;
     return ok;
 }
@@ -2098,7 +2143,7 @@ static void *thread_main(void *arg)
             p->holds = true;
             p->last_draw_ns = rl_clock_ns();
             pthread_mutex_unlock(&p->lock);
-            bool shown = frame ? show_frame(p, capture) : draw(p, capture, false);
+            bool shown = frame ? show_frame(p, capture) : draw(p, capture, false, NULL);
             pthread_mutex_lock(&p->lock);
             if (!p->surface)
                 p->holds = false;
