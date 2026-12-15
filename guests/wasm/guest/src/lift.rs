@@ -185,6 +185,8 @@ fn effect(m: &Module, op: &Operator<'_>) -> Option<(u32, u32)> {
         O::MemoryGrow { .. } => (1, 1),
         O::MemoryCopy { .. } | O::MemoryFill { .. } | O::MemoryInit { .. } => (3, 0),
         O::DataDrop { .. } | O::ElemDrop { .. } => (0, 0),
+        O::TableGet { .. } => (1, 1),
+        O::TableSet { .. } => (2, 0),
         O::TableInit { .. } | O::TableCopy { .. } => (3, 0),
         O::Call { function_index } => {
             let t = m.func_type(*function_index);
@@ -1139,6 +1141,25 @@ fn lift_op(
             let bad = b.or(bad_s, bad_d);
             b.guard(bad, trap::MEMORY);
             b.intrinsic("wasm.init", &[seg, d, s, n], None);
+        }
+        O::TableGet { table } | O::TableSet { table } => {
+            let set = matches!(o.op, O::TableSet { .. });
+            let tb = konst(b, Width::W64, u64::from(*table));
+            let idx = cx.get(b, top(u32::from(set)), Width::W32);
+            let idx = b.zext(idx, Width::W64);
+            let size = b.intrinsic("wasm.pure_table_size", &[tb], Some(Width::W64));
+            let bad = b.cmp(CmpOp::Ule, size, idx);
+            b.guard(bad, trap::TABLE);
+            if set {
+                let v = cx.get(b, top(0), Width::W64);
+                let external = cx.m.table_types()[*table as usize].elem
+                    == relift_wasm_formats::ValType::ExternRef;
+                let flag = konst(b, Width::W64, u64::from(external));
+                b.intrinsic("wasm.table_set", &[tb, idx, v, flag], None);
+            } else {
+                let v = b.intrinsic("wasm.table_get", &[tb, idx], Some(Width::W64));
+                cx.put(b, top(0), v);
+            }
         }
         O::TableInit { elem_index, table } => {
             let n = cx.get(b, top(0), Width::W32);

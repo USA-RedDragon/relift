@@ -1,0 +1,67 @@
+mod support;
+
+#[test]
+fn table_round_trip_does_not_treat_host_handles_as_function_indices() {
+    if !support::have_clang() {
+        return;
+    }
+    let dir = support::scratch("wasm-externref");
+    let wat = dir.join("t.wat");
+    let wasm = dir.join("t.wasm");
+    relift_cache::write_if_changed(
+        &wat,
+        br#"(module
+        (table 1 funcref)
+        (table $refs 2 externref)
+        (func (param i32 externref) (result externref)
+          (table.set $refs (local.get 0) (local.get 1))
+          (table.get $refs (local.get 0)))
+        (func (param i32) (result externref) (table.get $refs (local.get 0))))"#,
+    )
+    .expect("writes module");
+    let Ok(out) = relift_proc::command("wat2wasm")
+        .arg(&wat)
+        .arg("-o")
+        .arg(&wasm)
+        .output()
+    else {
+        return;
+    };
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let built = relift_wasm::build(&std::fs::read(wasm).expect("module"), "t").expect("lift");
+    assert!(built.failed.is_empty(), "{:?}", built.failed);
+    let exe = support::build(
+        &dir,
+        &built,
+        r#"
+#include <assert.h>
+#include <wasm.h>
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    assert(c && !rl_wasm_instantiate(c, mem));
+    uint64_t a[] = {1, 0x12345678}, v;
+    assert(!rl_wasm_call(c, mem, 0, a, &v) && v == a[1]);
+    assert(!rl_wasm_call(c, mem, 1, a, &v) && v == a[1]);
+    a[0] = 0;
+    assert(!rl_wasm_call(c, mem, 1, a, &v) && v == 0);
+    a[0] = 2;
+    assert(rl_wasm_call(c, mem, 0, a, &v) == RL_WASM_TRAP_TABLE);
+    a[0] = UINT32_MAX;
+    assert(rl_wasm_call(c, mem, 1, a, &v) == RL_WASM_TRAP_TABLE);
+}
+"#,
+    );
+    let run = relift_proc::command(exe).output().expect("runs");
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -43,6 +43,7 @@ typedef struct rl_wasm_elem {
     rl_fn fn;
     uint64_t type;
     uint64_t frame;
+    uint64_t value;
 } rl_wasm_elem;
 
 /** @brief A table. */
@@ -121,6 +122,7 @@ RL_RUNTIME_API void rl_wasm_init_seg(rl_ctx *c, uint8_t *mem, uint64_t k, uint64
 /** @brief The items of element segment k that table.init may read: none once it was dropped. */
 RL_RUNTIME_API uint64_t rl_wasm_elem_len(const rl_ctx *c, uint64_t k);
 /** @brief table.init after the lifted code checked both ranges: n items of segment k from s into table t at d. */
+RL_RUNTIME_API void rl_wasm_table_set(rl_ctx *c, uint64_t t, uint64_t i, uint64_t v, uint64_t external);
 RL_RUNTIME_API void rl_wasm_table_init(rl_ctx *c, uint64_t t, uint64_t k, uint64_t d, uint64_t s, uint64_t n);
 /** @brief table.copy after the lifted code checked both ranges: n elements of table st from s to table dt at d. */
 RL_RUNTIME_API void rl_wasm_table_copy(rl_ctx *c, uint64_t dt, uint64_t st, uint64_t d, uint64_t s, uint64_t n);

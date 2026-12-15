@@ -113,6 +113,14 @@ void rl_wasm_init_seg(rl_ctx *c, uint8_t *mem, uint64_t k, uint64_t d, uint64_t 
 
 uint64_t rl_wasm_elem_len(const rl_ctx *c, uint64_t k) { return c->elem_dropped[k] ? 0 : c->mod->elem_len[k]; }
 
+void rl_wasm_table_set(rl_ctx *c, uint64_t t, uint64_t i, uint64_t v, uint64_t external)
+{
+    if (external)
+        c->tables[t].e[i].value = v;
+    else
+        rl_wasm_set_elem(c, &c->tables[t], i, v);
+}
+
 void rl_wasm_table_init(rl_ctx *c, uint64_t t, uint64_t k, uint64_t d, uint64_t s, uint64_t n)
 {
     rl_wasm_table *tb = &c->tables[t];
@@ -288,6 +296,7 @@ uint32_t rl_wasm_notify(rl_ctx *c, uint8_t *mem, uint64_t a, uint32_t count)
 void rl_wasm_set_elem(rl_ctx *c, rl_wasm_table *tb, uint64_t i, uint64_t v)
 {
     rl_wasm_elem *e = &tb->e[i];
+    e->value = v;
     if (!v) {
         e->fn = 0;
         return;
