@@ -275,6 +275,11 @@ void nvn_warm_key(nvn_pipe_key *k, const nvn_module *m, uint32_t stage)
         k->spec_map[stage][k->nspec[stage]] = (VkSpecializationMapEntry){ ALPHA_FUNC_SPEC, 4 * k->nspec[stage], 4 };
         k->spec[stage][k->nspec[stage]++] = NVN_ALPHA_ALWAYS;
     }
+    /* Like a2c_spec on the first draw: disabled coverage still writes a full sample mask. */
+    if (stage == 1 && m->a2c && k->nspec[stage] < NVN_MAX_SPECS) {
+        k->spec_map[stage][k->nspec[stage]] = (VkSpecializationMapEntry){ A2C_SPEC, 4 * k->nspec[stage], 4 };
+        k->spec[stage][k->nspec[stage]++] = nvn_a2c_spec_value(0, false);
+    }
     nvn_spec_sort(&k->nspec[stage], k->spec_map[stage], k->spec[stage]);
     k->polygon = VK_POLYGON_MODE_FILL;
     k->negative_one_to_one = nvn_device_depth_mode() == 0;

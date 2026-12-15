@@ -1317,6 +1317,14 @@ TEST(nvn_the_warm_up_makes_the_libraries_a_first_draw_links)
     CHECK_EQ(k.nspec[1u], 1u);
     CHECK_EQ(k.spec_map[1u][0].constantID, ALPHA_FUNC_SPEC);
     CHECK_EQ(k.spec[1u][0], NVN_ALPHA_ALWAYS);
+    /* The first draw explicitly stores every sample even with coverage disabled. */
+    m.a2c = true;
+    nvn_pipe_key draw = k;
+    CHECK_EQ(nvn_draw_a2c_spec_for_test(NULL, &m, &draw), RL_OK);
+    nvn_warm_key(&k, &m, 1u);
+    CHECK_EQ(k.nspec[1], draw.nspec[1]);
+    CHECK_EQ(k.spec_map[1][1].constantID, draw.spec_map[1][1].constantID);
+    CHECK_EQ(k.spec[1][1], draw.spec[1][1]);
     m.alpha_test = false;
     nvn_warm_key(&k, &m, 0u);
     CHECK_EQ(k.nspec[0u], 0u);
