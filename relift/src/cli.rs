@@ -20,6 +20,9 @@ pub struct Cli {
     /// not lift.
     #[arg(short = 'v', long, global = true)]
     pub verbose: bool,
+    /// Add one JSON line to stderr per progress event, alongside diagnostics.
+    #[arg(long, global = true, value_parser = ["json"])]
+    pub progress: Option<String>,
     #[command(subcommand)]
     pub command: Command,
 }

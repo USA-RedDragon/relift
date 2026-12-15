@@ -40,6 +40,66 @@ fn from_parts<W: std::io::Write>(
     } else {
         Verbosity::Normal
     };
-    let mode = if term.live { Mode::Live } else { Mode::Plain };
-    Reporter::new(out, clock, mode, term.color(choice), term.width, verbosity)
+    let json = cli.progress.is_some();
+    let mode = if term.live && !json {
+        Mode::Live
+    } else {
+        Mode::Plain
+    };
+    let mut reporter = Reporter::new(out, clock, mode, term.color(choice), term.width, verbosity);
+    if json {
+        reporter.observe(|out, row, stage, metrics| {
+            let event = serde_json::json!({
+                "row": row,
+                "stage": stage,
+                "done": metrics.map(|m| m.done),
+                "total": metrics.and_then(|m| m.total),
+            });
+            let _ = writeln!(out, "{event}");
+        });
+    }
+    reporter
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+    use relift_progress::{ManualClock, Metrics};
+
+    #[test]
+    fn json_progress_reports_first_item_before_plain_throttle() {
+        let cli = Cli::try_parse_from(["relift", "build", "--progress", "json"]).unwrap();
+        let settings = configulator::Configulator::<Settings>::new()
+            .load()
+            .unwrap();
+        let mut ui = from_parts(
+            &settings,
+            &cli,
+            &Terminal::detect(false),
+            Box::new(ManualClock::default()),
+            Vec::new(),
+        );
+        let row = ui.row("rom");
+        ui.begin(row, "lift");
+        ui.update(
+            row,
+            Metrics {
+                done: 1,
+                total: Some(200),
+                ..Metrics::default()
+            },
+        );
+        let events: Vec<serde_json::Value> = std::str::from_utf8(ui.sink())
+            .unwrap()
+            .lines()
+            .map(|s| serde_json::from_str(s).unwrap())
+            .collect();
+        assert_eq!(events.len(), 2);
+        assert!(events[0]["total"].is_null());
+        assert_eq!(
+            events[1],
+            serde_json::json!({"stage":"lift","row":"rom","done":1,"total":200})
+        );
+    }
 }

@@ -27,11 +27,55 @@ pub struct BuildRequest {
     pub host_dir: Option<std::path::PathBuf>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub(crate) struct Stage {
+    pub row: String,
+    pub stage: String,
+    pub done: Option<u64>,
+    pub total: Option<u64>,
+}
+
+impl Stage {
+    pub fn fraction(&self) -> Option<f64> {
+        let total = self.total.filter(|n| *n != 0)?;
+        Some(self.done?.min(total) as f64 / total as f64)
+    }
+}
+
+impl Progress {
+    pub fn event(&mut self, line: &str) -> bool {
+        if !line.starts_with('{') {
+            return false;
+        }
+        let Ok(event) = serde_json::from_str::<Stage>(line) else {
+            return false;
+        };
+        let previous = self
+            .stage
+            .as_ref()
+            .filter(|e| e.row == event.row && e.stage == event.stage);
+        if event.done.is_none() {
+            if previous.is_some() {
+                self.stage = None;
+                self.stage_started = None;
+            }
+        } else {
+            if previous.is_none_or(|e| e.total != event.total || e.done > event.done) {
+                self.stage_started = Some(std::time::Instant::now());
+            }
+            self.stage = Some(event);
+        }
+        true
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Progress {
     pub started: Option<std::time::Instant>,
     pub finished: Option<std::time::Instant>,
     pub command: usize,
+    pub stage: Option<Stage>,
+    pub stage_started: Option<std::time::Instant>,
     pub lines: std::collections::VecDeque<String>,
     pub executable: Option<std::path::PathBuf>,
 }

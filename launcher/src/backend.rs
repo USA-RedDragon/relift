@@ -194,12 +194,21 @@ impl Backend {
                     let queue = q.clone();
                     let host = request.host_dir.clone();
                     let local = args.windows(2).any(|w| w == ["--target", "host"]);
-                    q.lock().unwrap().job_mut(id).unwrap().progress.command = index;
+                    {
+                        let mut guard = q.lock().unwrap();
+                        let progress = &mut guard.job_mut(id).unwrap().progress;
+                        progress.command = index;
+                        progress.stage = None;
+                        progress.stage_started = None;
+                    }
                     ad = ad.in_project(
                         request.project.clone(),
                         Arc::new(move |line| {
                             let mut queue = queue.lock().unwrap();
                             let progress = &mut queue.job_mut(id).unwrap().progress;
+                            if progress.event(line) {
+                                return;
+                            }
                             if let Some(output) = line.strip_prefix("output: ").filter(|_| local) {
                                 let path = PathBuf::from(output);
                                 if host.is_some() && path.parent() == host.as_deref() {
