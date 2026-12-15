@@ -23,6 +23,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* The error bounds below assume each product and sum is rounded on its own: an arm64 compiler would fuse them. */
+#pragma STDC FP_CONTRACT OFF
+
 /* io::poscap's scratch layout */
 #define PC_FIRST 64u
 #define PC_PER_INSTANCE 68u

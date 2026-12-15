@@ -15,6 +15,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* The error bounds below assume each product and sum is rounded on its own: an arm64 compiler would fuse them. */
+#pragma STDC FP_CONTRACT OFF
+
 TEST(objmotion_span_is_largest_index_plus_one_without_restart)
 {
     const uint16_t i16[6] = { 3, 9, 4, 0xffff, 7, 2 };
