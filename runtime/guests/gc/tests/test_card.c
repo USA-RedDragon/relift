@@ -21,6 +21,33 @@ static void dma(rl_gc *m, int write)
     rl_gc_write(m, EXI + 12, 4, write ? 7 : 3);
 }
 
+TEST(gc_exi_card_reports_the_mounted_flash_id_in_ipl_sram)
+{
+    const char *path = "gc-test-serial.raw";
+    /* Slot A ID 00..0b, formatted at tick 0x0102030405060708. */
+    const uint8_t header[] = { 0xe5, 0x9a, 0x06, 0x4c, 0x17, 0x6f, 0x30, 0x9d, 0x03, 0xe1, 0x9f, 0xff,
+                               1, 2, 3, 4, 5, 6, 7, 8 };
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fwrite(header, 1, sizeof header, f), sizeof header);
+    CHECK_EQ(fseek(f, 524287, SEEK_SET), 0);
+    CHECK_EQ(fputc(0, f), 0);
+    CHECK_EQ(fclose(f), 0);
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    CHECK(rl_gc_mount_card(m, path));
+    select_a(m, 0x100);
+    send_bytes(m, 0x20000100, 4);
+    rl_gc_write(m, EXI + 4, 4, 0x5000);
+    rl_gc_write(m, EXI + 8, 4, 64);
+    rl_gc_write(m, EXI + 12, 4, 3);
+    for (unsigned i = 0; i < 12; ++i)
+        CHECK_EQ(rl_gc_mem1(m)[0x5000 + 20 + i], i);
+    CHECK_EQ(rl_gc_mem1(m)[0x5000 + 58], 0xbd);
+    rl_gc_destroy(m);
+    CHECK_EQ(remove(path), 0);
+}
+
 TEST(gc_exi_card_page_persists_and_sector_erase_resets_it)
 {
     const char *path = "gc-test-card.raw";
