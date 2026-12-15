@@ -50,6 +50,28 @@ static void check(const char *ca, const char *url, int success)
         assert(rlw_promise_state(r,p)==RLW_FULFILLED);
         rlw_val response=rlw_promise_value(r,p), status=rlw_get(r,response,"status");
         assert(rlw_num(r,status)==200);
+        rlw_val location=rlw_get(r,response,"url");
+        assert(rlw_str(r,location,NULL) && !strcmp(rlw_str(r,location,NULL),url));
+        rlw_release(r,location);
+        rlw_val received=rlw_get(r,response,"headers"), iter=call(r,received,"entries",NULL,0);
+        int seen=0;
+        for (;;) {
+            rlw_val item=call(r,iter,"next",NULL,0);
+            if (rlw_get(r,item,"done")==RLW_TRUE) {
+                rlw_release(r,item);
+                break;
+            }
+            rlw_val kv=rlw_get(r,item,"value"), key=rlw_index(r,kv,0), val=rlw_index(r,kv,1);
+            assert(rlw_kind(r,kv)==RLW_K_ARRAY && rlw_length(r,kv)==2);
+            assert(strcmp(rlw_str(r,key,NULL),"set-cookie"));
+            if (!strcmp(rlw_str(r,key,NULL),"content-length")) {
+                assert(!strcmp(rlw_str(r,val,NULL),"8"));
+                seen++;
+            }
+            rlw_release(r,key); rlw_release(r,val); rlw_release(r,kv); rlw_release(r,item);
+        }
+        assert(seen==1);
+        rlw_release(r,received); rlw_release(r,iter);
         rlw_val body=call(r,response,"text",NULL,0), text=rlw_promise_value(r,body);
         assert(!strcmp(rlw_str(r,text,NULL),"verified"));
         rlw_release(r,text); rlw_release(r,body); rlw_release(r,status); rlw_release(r,response);

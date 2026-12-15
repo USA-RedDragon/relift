@@ -31,6 +31,7 @@ typedef struct {
     size_t size,capacity;
     long status;
     CURLcode error;
+    CURL *easy;
     struct curl_slist *headers;
 } transfer;
 
@@ -181,7 +182,7 @@ static void *perform(void *data)
         if (!t->error)
             t->error = curl_easy_getinfo(h,CURLINFO_RESPONSE_CODE,&t->status);
     done:
-        curl_easy_cleanup(h);
+        t->easy = h;
     }
     rlw_loop_signal(t->ticket);
     return NULL;
@@ -195,6 +196,8 @@ static void release_transfer(rlw_realm *r, void *data)
         pthread_join(t->thread,NULL);
     rlw_release(r,t->signal);
     rlw_release(r,t->resolve); rlw_release(r,t->reject);
+    if (t->easy)
+        curl_easy_cleanup(t->easy);
     curl_slist_free_all(t->headers);
     free(t->bytes); free(t->url); free(t->bundle); free(t->agent); free(t);
 }
@@ -208,6 +211,57 @@ static rlw_val response_text(rlw_realm *r, void *data, rlw_val self, const rlw_v
     return p;
 }
 
+static rlw_val next_header(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data; (void)a; (void)n;
+    rlw_val pairs = rlw_get(r,self,"\001pairs"), index = rlw_get(r,self,"\001next");
+    double i = rlw_num(r,index);
+    rlw_val item = rlw_object(r);
+    int more = i >= 0 && i < rlw_length(r,pairs);
+    rlw_set(r,item,"done",rlw_bool(!more));
+    if (more) {
+        rlw_set(r,item,"value",rlw_index(r,pairs,(uint32_t)i));
+        rlw_set(r,self,"\001next",rlw_number(r,i+1));
+    }
+    rlw_release(r,index);
+    rlw_release(r,pairs);
+    return item;
+}
+
+static rlw_val entries(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data; (void)a; (void)n;
+    rlw_val iter = rlw_object(r);
+    rlw_set(r,iter,"\001pairs",rlw_get(r,self,"\001pairs"));
+    rlw_set(r,iter,"\001next",rlw_number(r,0));
+    rlw_set(r,iter,"next",rlw_function(r,next_header,NULL));
+    return iter;
+}
+
+static rlw_val response_headers(rlw_realm *r, CURL *easy)
+{
+    rlw_val obj = rlw_instance(r,"Headers"), pairs = rlw_array(r);
+    struct curl_header *h = NULL;
+    while ((h = curl_easy_nextheader(easy,CURLH_HEADER,-1,h))) {
+        if (curl_strequal(h->name,"set-cookie") || curl_strequal(h->name,"set-cookie2"))
+            continue;
+        char *key = strdup(h->name);
+        if (!key)
+            abort();
+        for (char *p = key; *p; ++p)
+            if (*p >= 'A' && *p <= 'Z')
+                *p += 'a' - 'A';
+        rlw_val pair = rlw_array(r);
+        rlw_push(r,pair,rlw_string(r,key,strlen(key)));
+        rlw_push(r,pair,rlw_string(r,h->value,strlen(h->value)));
+        rlw_push(r,pairs,pair);
+        free(key);
+    }
+    rlw_set(r,obj,"\001pairs",pairs);
+    rlw_set(r,obj,"entries",rlw_function(r,entries,NULL));
+    return obj;
+}
+
 static rlw_val complete(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
 {
     (void)self; (void)a; (void)n;
@@ -217,6 +271,8 @@ static rlw_val complete(rlw_realm *r, void *data, rlw_val self, const rlw_val *a
         t->error = CURLE_ABORTED_BY_CALLBACK;
     if (!t->error) {
         obj = rlw_instance(r,"Response");
+        rlw_set(r,obj,"url",rlw_string(r,t->url,strlen(t->url)));
+        rlw_set(r,obj,"headers",response_headers(r,t->easy));
         rlw_set(r,obj,"status",rlw_number(r,t->status));
         rlw_set(r,obj,"ok",rlw_bool(t->status>=200 && t->status<300));
         rlw_set(r,obj,"\001bytes",rlw_string(r,t->bytes ? t->bytes : "",t->size));
