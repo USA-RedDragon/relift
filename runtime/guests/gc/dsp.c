@@ -7,6 +7,7 @@
 
 #include <string.h>
 
+#define ZELDA_LIGHT 0x42f64ac4u
 #define AESND_2023 0x002e5e41u
 #define AESND_2022_PAD 0x2e5e4100u
 
@@ -24,6 +25,7 @@ void rl_gc_dsp_reset(rl_gc *m)
     m->dsp_hash = m->dsp_command = m->dsp_len = 0;
     m->ax_irq = m->ax_words = m->ax_release = 0;
     m->ax_yield = false;
+    m->light_words = m->light_frames = 0;
     m->dsp_image = m->dsp_pb = m->dsp_output = 0;
     m->dsp_control &= ~0x80u;
     reply(m, RL_GC_DSP_BOOT_MAIL, false);
@@ -56,6 +58,10 @@ static void boot(rl_gc *m, uint32_t mail)
             hash = hash << 3 | hash >> 29;
         }
         switch (hash) {
+        case ZELDA_LIGHT:
+            m->dsp_hash = hash;
+            reply(m, 0x88881111, false);
+            return;
         case AESND_2023:
         case AESND_2022_PAD:
         case 0x3ad3b7ac:
@@ -175,10 +181,49 @@ static void aesnd(rl_gc *m, uint32_t mail)
     reply(m, 0xdcd10004, true);
 }
 
+/* Light DSP mailbox only, not the audio renderer. The CPU polls for the
+ * address of the command handler, then clocks each requested frame with
+ * a zero mail and waits for an interrupt (no reply in the mailbox). */
+static void zelda_light(rl_gc *m, uint32_t value)
+{
+    if (m->light_frames) {
+        if (!value) {
+            m->light_frames--;
+            m->dsp_control |= 0x80;
+        }
+        return;
+    }
+    if (!m->light_words && !(value >> 31))
+        return;
+    m->light_cmd[m->light_words++] = value;
+    unsigned cmd = (m->light_cmd[0] >> 24) & 0x7f;
+    unsigned words;
+    switch (cmd) {
+    case 0: words = 1; break;
+    case 1: words = 5; break;
+    case 2:
+    case 0x0c: words = 3; break;
+    default: /* 03 returns directly to the dispatcher, without an ACK. */
+        m->light_words = 0;
+        return;
+    }
+    if (m->light_words < words)
+        return;
+    m->light_words = 0;
+    if (cmd == 2) {
+        m->light_frames = (uint8_t)(m->light_cmd[0] >> 16);
+        /* This ACK uses the high byte of the frame count, always zero. */
+        cmd = 0;
+    }
+    reply(m, 0x80000062u + 2 * cmd, false);
+}
+
 void rl_gc_dsp_mail(rl_gc *m, uint32_t value)
 {
     if (!m->dsp_hash)
         boot(m, value);
+    else if (m->dsp_hash == ZELDA_LIGHT)
+        zelda_light(m, value);
     else if (value == 0xcdd10002)
         rl_gc_dsp_reset(m);
     else if (m->dsp_hash == AESND_2023 || m->dsp_hash == AESND_2022_PAD)

@@ -87,6 +87,8 @@ struct rl_gc {
     /** @brief ROM upload and the active HLE task. */
     uint32_t dsp_image, dsp_hash, dsp_pb, dsp_output;
     uint16_t dsp_command, dsp_len;
+    uint32_t light_cmd[5];
+    uint8_t light_words, light_frames;
     /** @brief Pending AX list size and the cycle-delayed yield interrupt. */
     uint16_t ax_words;
     bool ax_yield;
