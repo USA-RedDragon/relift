@@ -112,6 +112,7 @@ static struct {
 } tline = { .on = -1, .mu = PTHREAD_MUTEX_INITIALIZER };
 
 static void tline_block_hook(int64_t lo, int64_t mid, int64_t hi);
+static void tline_mutex(const char *phase, const hos_thread *t, uint64_t key, uint64_t owner);
 
 static void tline_signal_hook(const hos_thread *waiter);
 
@@ -131,6 +132,8 @@ static bool tline_on(void)
         tline_signal_setup();
         /* Guest kernel blocks reach the timeline through the GPU profile's hook when it is on (block_span calls
          * nvn_vk_tline_block), else through this one. */
+        if (tline.on)
+            hos_mutex_event = tline_mutex;
         if (tline.on && !hos_block_span)
             hos_block_span = tline_block_hook;
     }
@@ -146,6 +149,7 @@ void nvn_vk_tline_open(const char *path)
     tline.on = tline.f != NULL;
     tline_signal_setup();
     pthread_mutex_unlock(&tline.mu);
+    hos_mutex_event = tline.on ? tline_mutex : NULL;
     if (tline.on && !hos_block_span)
         hos_block_span = tline_block_hook;
     else if (!tline.on && hos_block_span == tline_block_hook)
@@ -179,6 +183,19 @@ static void tline_signal_hook(const hos_thread *waiter)
     tline_put("Q %llu %llu %llu %llx %llx%s\n", (unsigned long long)now, sender ? (unsigned long long)sender->id : 0ull,
               (unsigned long long)waiter->id, (unsigned long long)waiter->cv_key,
               (unsigned long long)waiter->mutex_addr, stack);
+}
+
+/** @brief Record the waiter while it is stopped, never read a running owner's guest registers. */
+static void tline_mutex(const char *phase, const hos_thread *t, uint64_t key, uint64_t owner)
+{
+    const rl_ctx *c = t->rt ? t->rt->ctx : NULL;
+    const hos_thread *actor = hos_current();
+    const rl_ctx *a = actor && actor->rt ? actor->rt->ctx : NULL;
+    tline_put("L %lld %s %llu %llx %llx %llu %llx %llx %llu %llx %llx\n", (long long)now_ns(), phase,
+              (unsigned long long)t->id, (unsigned long long)t->mutex_addr, (unsigned long long)key,
+              (unsigned long long)owner, (unsigned long long)(c ? c->pc : 0), (unsigned long long)(c ? c->x[30] : 0),
+              (unsigned long long)(actor ? actor->id : 0), (unsigned long long)(a ? a->pc : 0),
+              (unsigned long long)(a ? a->x[30] : 0));
 }
 
 /** @brief A small number for the calling thread, given at its first timeline line. */

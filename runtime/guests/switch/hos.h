@@ -693,6 +693,9 @@ bool hos_block(hos_thread *t, int64_t timeout_ns);
 extern void (*hos_block_span)(int64_t lo, int64_t mid, int64_t hi);
 /** @brief Optional diagnostic at SignalProcessWideKey, before a waiter may move to the mutex queue. */
 extern void (*hos_key_signal)(const hos_thread *waiter);
+
+/** @brief Optional guest mutex timeline. Called under the kernel lock with a current or blocked waiter. */
+extern void (*hos_mutex_event)(const char *phase, const hos_thread *waiter, uint64_t key, uint64_t owner);
 /**
  * @brief Wakes t with result r. Lock held. The host thread of t wakes only
  * once the scheduler grants t a core, so a thread whose core is taken stays
