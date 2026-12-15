@@ -46,6 +46,8 @@ typedef struct nvn_cmdbuf {
     /** @brief The bytes of the added command memory the recordings since nvnCommandBufferAddCommandMemory took. */
     uint64_t consumed;
     uint64_t cmd_used, ctl_used;
+    /** @brief cmd_used when the recording began: the bytes it wrote are what cmd_used grew by. */
+    uint64_t used0;
     bool cmd_enabled, ctl_enabled, segment, descriptor;
     nvn_cmd *cmds;
     uint32_t n, cap;
@@ -775,6 +777,7 @@ uint64_t nvnh_nvnCommandBufferBeginRecording(rl_ctx *c, uint8_t *mem)
         return not_cb(c, "nvnCommandBufferBeginRecording");
     b->recording = true;
     b->descriptor = b->segment = false;
+    b->used0 = b->cmd_used;
     int rc = control_record(c, mem, b, 16);
     if (rc != RL_OK)
         return (uint64_t)rc;
@@ -824,6 +827,13 @@ uint64_t nvnh_nvnCommandBufferEndRecording(rl_ctx *c, uint8_t *mem)
         s->pool = b->cmd_size ? b->cmd_pool : 0;
         s->start = b->cmd_offset + b->consumed;
         s->span = nvn_cmd_span(b->n, b->cmd_size, b->consumed);
+        /* The bytes the driver wrote are the command memory the recording used (a refill during it restarted the count),
+         * not 16 a command: a setter is 4. The model's span ended neighbours whose bytes were never touched (oot-ab 12/13). */
+        if (b->cmd_size) {
+            uint64_t wrote = b->cmd_used >= b->used0 ? b->cmd_used - b->used0 : b->cmd_used;
+            if (wrote < s->span)
+                s->span = wrote;
+        }
         s->buffer = c->x[0];
         s->n = b->n;
         s->nbytes = b->nbytes;

@@ -6,6 +6,7 @@
 #include "nvn/nvn_async.h"
 #include "nvn/nvn_capture.h"
 #include "nvn/nvn_priv.h"
+#include "nvn/nvn_sched.h"
 #include "nvn/nvn_slots.h"
 #include "nvn/nvn_watch.h"
 #include "tc.h"
@@ -1359,7 +1360,7 @@ TEST(nvn_command_buffer_records_and_submits)
 static uint64_t record_one(rl_ctx *c, uint64_t cb, uint64_t ref)
 {
     call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0);
-    call(c, nvnh_nvnCommandBufferSetStencilRef, cb, ref, 0x80, 0);
+    call(c, nvnh_nvnCommandBufferSetStencilRef, cb, 3, ref, 0); /* two faces: 8 bytes of command memory */
     call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0);
     return c->x[0];
 }
@@ -1386,7 +1387,7 @@ TEST(nvn_a_command_set_ends_when_a_later_recording_writes_over_its_bytes)
     CHECK(inflight != NULL);
     CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, cb, heap, 0x10000, 0x4000), RET);
     CHECK(nvn_cmdset_of(h0) != NULL && nvn_cmdset_of(h1) != NULL);
-    /* recording again starts at the memory's start and writes over the first set (one command, 16 bytes), not the second */
+    /* recording again starts at the memory's start and writes over the first set (one command, 8 bytes), not the second */
     uint64_t h3 = record_one(c, cb, 7);
     CHECK(nvn_cmdset_of(h0) == NULL);
     CHECK(nvn_cmdset_of(h1) != NULL);
@@ -1394,7 +1395,7 @@ TEST(nvn_a_command_set_ends_when_a_later_recording_writes_over_its_bytes)
     CHECK(nvn_cmdset_of(h3) != NULL);
     /* a run in flight keeps what it replays */
     CHECK_EQ(inflight->n, 1);
-    CHECK_EQ(inflight->cmds[0].x[1], 1);
+    CHECK_EQ(inflight->cmds[0].x[2], 1);
     nvn_cmdset_stats(&live, &bytes, &made, &over);
     CHECK_EQ(over, over0 + 1);
     CHECK_EQ(live, live0 + 3);
@@ -1418,11 +1419,11 @@ TEST(nvn_a_recording_ends_a_long_set_whose_last_page_it_writes_among_many_sets)
     uint64_t many[300];
     for (int i = 0; i < 300; i++)
         many[i] = record_one(c, other, (uint64_t)i);
-    /* a long set from 0x10000 over three pages (600 commands of 16 bytes) */
+    /* a long set from 0x10000 over three pages (1100 commands of 8 bytes) */
     CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, cb, heap, 0x10000, 0x4000), RET);
     call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0);
-    for (int i = 0; i < 600; i++)
-        call(c, nvnh_nvnCommandBufferSetStencilRef, cb, 1, 0x80, 0);
+    for (int i = 0; i < 1100; i++)
+        call(c, nvnh_nvnCommandBufferSetStencilRef, cb, 3, 0x80, 0);
     call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0);
     uint64_t lng = c->x[0];
     CHECK(nvn_cmdset_of(lng) != NULL);
@@ -1460,7 +1461,7 @@ TEST(nvn_a_recording_past_a_full_buffers_memory_ends_no_set_there)
     CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, cb, heap, 0x20000, 0x400), RET);
     call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0);
     for (int i = 0; i < 132; i++)
-        call(c, nvnh_nvnCommandBufferSetStencilRef, cb, 1, 0x80, 0);
+        call(c, nvnh_nvnCommandBufferSetStencilRef, cb, 3, 0x80, 0);
     call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0);
     uint64_t full = c->x[0];
     CHECK(nvn_cmdset_of(full) != NULL);
@@ -1474,6 +1475,50 @@ TEST(nvn_a_recording_past_a_full_buffers_memory_ends_no_set_there)
     record_one(c, other, 5);
     CHECK(nvn_cmdset_of(full) == NULL);
     nvn_cmdset_index_force(-1);
+}
+
+/**
+ * oot-ab 12/13 (31 stops): a call of a handle "recorded over its bytes" where the buffer that recorded over it wrote
+ * 700 commands at 16 modelled bytes each (11200) and the called set's start lay inside that model but past the bytes
+ * the driver writes (stencil setters are 4 bytes a face). The set must live, and the caller must flatten.
+ */
+TEST(nvn_a_set_a_neighbours_modelled_span_reaches_but_its_packets_do_not_stays_callable)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000);
+    uint64_t callee_cb = heap + 0x400, neighbour = heap + 0x500, caller_cb = heap + 0x600;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, callee_cb, heap, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, neighbour, heap, 0, 0), RET);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, caller_cb, heap, 0, 0), RET);
+    /* the callee sits 0x1000 bytes into the memory the neighbour is given */
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, callee_cb, heap, 0x11000, 0x4000), RET);
+    uint64_t callee = record_one(c, callee_cb, 1);
+    /* the neighbour then records 700 one-face setters: 4 bytes each = 2800 bytes (0xaf0), but 11200 at 16 */
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, neighbour, heap, 0x10000, 0x8000), RET);
+    call(c, nvnh_nvnCommandBufferBeginRecording, neighbour, 0, 0, 0);
+    for (int i = 0; i < 700; i++)
+        call(c, nvnh_nvnCommandBufferSetStencilRef, neighbour, 1, 0x80, 0);
+    call(c, nvnh_nvnCommandBufferEndRecording, neighbour, 0, 0, 0);
+    uint64_t big = c->x[0];
+    CHECK(nvn_cmdset_of(big) != NULL);
+    CHECK(nvn_cmdset_of(callee) != NULL);
+    /* a caller calls the callee, and is flattened for its submit */
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, caller_cb, heap, 0x30000, 0x4000), RET);
+    call(c, nvnh_nvnCommandBufferBeginRecording, caller_cb, 0, 0, 0);
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferCallCommand, caller_cb, callee, 0, 0), RET);
+    call(c, nvnh_nvnCommandBufferEndRecording, caller_cb, 0, 0, 0);
+    const nvn_cmdset *outer = nvn_cmdset_of(c->x[0]);
+    CHECK(outer != NULL);
+    nvn_sched_item *items;
+    uint32_t n;
+    uint64_t bad = 0;
+    CHECK_EQ(nvn_sched_flatten(outer, &items, &n, &bad), 0);
+    CHECK_EQ(n, 1);
+    free(items);
+    /* a recording over the callee's real bytes still ends it */
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, neighbour, heap, 0x11000, 0x4000), RET);
+    record_one(c, neighbour, 2);
+    CHECK(nvn_cmdset_of(callee) == NULL);
 }
 
 TEST(nvn_empty_recordings_share_one_set)
