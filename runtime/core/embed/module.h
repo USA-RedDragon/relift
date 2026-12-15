@@ -74,6 +74,9 @@ PUBLIC int OPEN(const CONFIG *cfg, INSTANCE **out)
         a->image.heap_hi = a->image.heap_lo + EMBED_HEAP;
         a->image.callbacks = a->callbacks;
         a->image.user = cfg->user;
+#ifdef EMBED_REDIRECTS
+        EMBED_REDIRECTS(&a->image);
+#endif
 #ifdef EMBED_VULKAN
         rc = vk_open(&a->image, cfg->vk_get_instance_proc_addr, cfg->vk_get_device_proc_addr);
 #endif

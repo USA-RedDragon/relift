@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use crate::{cli::Command, import::BoxError, projectfile, settings::Settings};
 
 mod generate;
+mod redirect;
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -167,8 +168,8 @@ pub fn dispatch(cmd: &Command, settings: &Settings) -> Result<bool, BoxError> {
             target,
             mods,
             dev,
-        } if target.is_empty() && mods.is_empty() && !dev && cfg!(target_os = "linux") => {
-            build(settings, &project, crate_type)?
+        } if target.is_empty() && !dev && cfg!(target_os = "linux") => {
+            build(settings, &project, crate_type, mods)?
         }
         Command::Run { .. } => {
             return Err(
@@ -177,7 +178,7 @@ pub fn dispatch(cmd: &Command, settings: &Settings) -> Result<bool, BoxError> {
         }
         _ => {
             return Err(
-                "library projects support info and native Linux build without mods or --dev".into(),
+                "library projects support info and native Linux build without --dev".into(),
             );
         }
     }
@@ -189,10 +190,19 @@ fn put(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> Result<(), BoxError> {
     Ok(())
 }
 
-fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(), BoxError> {
+fn build(
+    settings: &Settings,
+    project: &Project,
+    kinds: &[String],
+    mods: &[PathBuf],
+) -> Result<(), BoxError> {
     let (api, bytes, placed, plan) = project.load()?;
     let ns = &api.namespace;
     let win = project.guest == "windows";
+    if !mods.is_empty() && !win {
+        return Err("entry redirects require a Windows library".into());
+    }
+    let redirects = redirect::resolve(mods, &bytes, &api)?;
     let cpu = if win { "x64" } else { "arm64" };
     let dir = std::env::current_dir()?.join("build/library").join(ns);
     fs::create_dir_all(&dir)?;
@@ -206,6 +216,7 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
         .chain_update(b"embed-a64-v1")
         .chain_update(&manifest)
         .chain_update(&bytes)
+        .chain_update(serde_json::to_vec(&redirects)?)
         .finalize()
         .into();
     let files = Mutex::new(Vec::new());
@@ -244,6 +255,11 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
         }
         Input::Pe(img) => {
             let result = relift_windows::lift::lift_module(&img, 0, image, &sink);
+            for pc in redirects.keys() {
+                if !result.entries.contains(pc) {
+                    return Err(format!("redirect {pc:#x} is not a lifted function entry").into());
+                }
+            }
             for bad in &result.unlifted {
                 eprintln!(
                     "relift build: not lifted at {:#x} (a call there fails with GUEST): {}",
@@ -303,7 +319,7 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
         || "library.dll".into(),
         |f| f.to_string_lossy().into_owned(),
     );
-    let (header, c) = generate::render(&api, &plan, &hash, &image, win, &file)?;
+    let (header, c) = generate::render(&api, &plan, &hash, &image, win, &file, &redirects)?;
     put(work.join(format!("{ns}.h")), &header)?;
     put(work.join("bridge.c"), c)?;
     sources.push(work.join("bridge.c"));
@@ -378,7 +394,7 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
         }
     }
     put(dir.join(format!("{ns}.h")), header)?;
-    let report = serde_json::json!({"abi":api,"abi_sha256":hash,"guest":project.guest,"inventory":plan.exports,"host":std::env::consts::ARCH,
+    let report = serde_json::json!({"abi":api,"abi_sha256":hash,"guest":project.guest,"redirects":redirects,"inventory":plan.exports,"host":std::env::consts::ARCH,
         "products":{"static":want("static"),"shared":want("shared")},"relocations":if win {vec!["DIR64"]} else {vec!["RELATIVE","JUMP_SLOT","GLOB_DAT","TLS_TPREL64"]},"tls":if win {"static TLS and callbacks, 32 KiB per thread"} else {"initial-exec, 64 KiB"},"host_services":plan.provided,"unlifted":unlifted,
         "memory":"checked; inout_bytes borrowed, max 65536", "concurrency":"one outer call, 16 synchronous levels, 16 attached threads", "static_link":["-lm","-pthread"]});
     put(dir.join("abi.json"), serde_json::to_vec_pretty(&report)?)?;

@@ -16,3 +16,11 @@ readelf -d libwinprobe.so | grep NEEDED
 nm -D --defined-only libwinprobe.so
 cc -I. -Wall -Werror "$src/host.c" -L. -lwinprobe -Wl,-rpath,'$ORIGIN' -o host
 ./host
+cd ../../..
+python3 "$src/redirect.py"
+"$RELIFT" build --mods redirect.toml
+lib=build/library/winprobe
+cc -DREDIRECT -I"$lib" -Wall -Werror "$src/host.c" "$lib/libwinprobe.a" -lm -pthread -o redirect
+./redirect
+python3 -c 'from pathlib import Path; p=Path("mods.lock"); p.write_text(p.read_text().replace("sha256 = \"", "sha256 = \"0"))'
+if "$RELIFT" build --mods redirect.toml; then exit 1; fi

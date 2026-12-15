@@ -37,6 +37,7 @@ pub(super) fn render(
     image: &[u8; 32],
     win: bool,
     file: &str,
+    redirects: &std::collections::BTreeMap<u64, usize>,
 ) -> Result<(String, String), BoxError> {
     let cpu = if win { "x64" } else { "arm64" };
     let wants_vk = win && (api.vulkan || vulkan(plan).next().is_some());
@@ -203,6 +204,19 @@ static const uint8_t image_id[] = {{"#
             writeln!(c, "{{\"{key}\", 0, 0, NULL, VKG_{symbol}}},")?;
         }
         c.push_str("{0}};\n#include \"cpus/x64/embed/imports.h\"\n");
+    }
+    if !redirects.is_empty() {
+        for (pc, index) in redirects {
+            writeln!(
+                c,
+                "static uint64_t redirect_{pc}(rl_ctx *c, uint8_t *mem) {{ c->pc = GATE_BASE + 4 * {index}; return gate(c, mem); }}"
+            )?;
+        }
+        c.push_str("#define EMBED_REDIRECTS install_redirects\nstatic void install_redirects(embed_image *im) {\n");
+        for pc in redirects.keys() {
+            writeln!(c, "im->table[{pc} >> CODE_SHIFT] = redirect_{pc};")?;
+        }
+        c.push_str("}\n");
     }
     c.push_str("static int bind(const CONFIG *cfg, embed_callback *gates) {\n");
     for (i, name) in api.imports.keys().enumerate() {
