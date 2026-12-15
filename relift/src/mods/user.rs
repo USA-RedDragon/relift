@@ -61,6 +61,10 @@ fn roots(dir: &Path, title_id: &str) -> Vec<String> {
 /// The path is missing, a file does not parse, an exefs replacement is not
 /// an NSO, or the mod is a handheld ROM patch.
 pub fn read(path: &Path, title_id: &str) -> Result<UserMod, BoxError> {
+    read_inner(path, title_id, false)
+}
+
+pub(super) fn read_inner(path: &Path, title_id: &str, data_ok: bool) -> Result<UserMod, BoxError> {
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -126,7 +130,7 @@ pub fn read(path: &Path, title_id: &str) -> Result<UserMod, BoxError> {
             }
         }
     }
-    if m.replacements.is_empty() && m.patches.is_empty() {
+    if !data_ok && m.replacements.is_empty() && m.patches.is_empty() {
         return Err(format!(
             "{name}: no exefs replacement or patch in it (romfs and cheats are run-time mods)"
         )

@@ -183,6 +183,7 @@ fn main() -> ExitCode {
             &mut ui,
         ),
         Command::Mods { action } => match action {
+            relift::cli::ModsAction::Preview {guest, source, mods} => relift::mods::preview::run(&settings, guest, source.as_deref(), mods, &mut ui),
             relift::cli::ModsAction::List { json } => relift::mods::check::list(*json),
             relift::cli::ModsAction::Check { no_compile } => {
                 relift::mods::check::run_check(&settings, *no_compile, &mut ui)

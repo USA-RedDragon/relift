@@ -93,6 +93,37 @@ fn inventory_reports_bundled_sources_and_their_schema() {
     std::fs::remove_dir_all(p.root).unwrap();
 }
 
+#[test]
+fn preview_matches_imported_modules_and_detects_conflicts() {
+    let Some(p) = Project::new("mods-preview") else {
+        return;
+    };
+    let patch = |name: &str, id: &str, bytes: &str| {
+        put(
+            &p.dir.join(name),
+            &format!("@nsobid-{id}\n@enabled\n00000130 {bytes}\n@stop\n"),
+        );
+    };
+    patch("one.pchtxt", "0000000000000000", "01000000");
+    patch("two.pchtxt", "0000000000000000", "02000000");
+    patch("other.pchtxt", "ffffffffffffffff", "03000000");
+    let preview =
+        |paths: &str| p.relift(&["mods", "preview", "--guest", "switch", "--mods", paths]);
+    let out = preview("one.pchtxt");
+    ok(&out);
+    let rows: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(rows[0]["name"], "one.pchtxt");
+    assert_eq!(rows[0]["code"], true);
+    refused(&preview("one.pchtxt,two.pchtxt"));
+    refused(&preview("other.pchtxt"));
+    put(&p.dir.join("textures/romfs/x"), "art");
+    let out = preview("textures");
+    ok(&out);
+    let rows: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(rows[0]["code"], false);
+    std::fs::remove_dir_all(p.root).unwrap();
+}
+
 fn ok(out: &std::process::Output) -> String {
     let e = String::from_utf8_lossy(&out.stderr).into_owned();
     assert!(out.status.success(), "{e}");

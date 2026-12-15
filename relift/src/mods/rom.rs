@@ -17,6 +17,7 @@ pub(crate) fn patched(
     mods: &[std::path::PathBuf],
     gba: bool,
     ui: &mut crate::ui::Ui,
+    strict: bool,
 ) -> Result<(Vec<u8>, Option<RomHack>, relift_info::Mods), BoxError> {
     let identity = |rom: &[u8]| {
         if gba {
@@ -31,6 +32,9 @@ pub(crate) fn patched(
         let patch = std::fs::read(m).map_err(|e| format!("{}: {e}", m.display()))?;
         let name = m.file_name().unwrap_or_default().to_string_lossy();
         let hack = apply(&data, &name, &patch, None, &identity)?;
+        if strict && hack.identity.base_mismatch {
+            return Err(format!("{name}: the patch base checksum does not match this ROM").into());
+        }
         for w in &hack.warnings {
             ui.note(&relift_progress::Line::new().paint(relift_progress::Paint::Yellow, w.clone()));
         }
