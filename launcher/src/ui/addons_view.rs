@@ -17,6 +17,35 @@ pub(super) struct Addons {
     checking: Option<std::thread::JoinHandle<Vec<(usize, String)>>>,
     checked: Option<std::time::Instant>,
 }
+#[test]
+fn saved_folder_keeps_the_actions_and_describes_its_library() {
+    let dir = tempfile::tempdir().unwrap();
+    crate::fixture_file(
+        dir.path().join("relift.toml"),
+        b"[library]\nnamespace='demo'\nguest='windows'\nroot='demo.dll'\nabi='api.toml'\n",
+    )
+    .unwrap();
+    let mut launcher = Launcher::default();
+    launcher.addons.folder = Some(dir.path().to_owned());
+    launcher.addons.open();
+    let ctx = egui::Context::default();
+    super::install_fonts(&ctx);
+    let out = ctx.run_ui(Default::default(), |ui| launcher.addon_settings(ui));
+    for label in [
+        "Cancel",
+        "Save settings",
+        "demo",
+        "Build library",
+        "Active mods: None",
+    ] {
+        assert!(
+            out.shapes
+                .iter()
+                .any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==label)),
+            "{label}"
+        );
+    }
+}
 impl Addons {
     pub fn open(&mut self) {
         self.open = true;
@@ -115,7 +144,14 @@ impl Launcher {
                 ui.set_width(ui.available_width().min(760.));
                 ui.spacing_mut().item_spacing = egui::vec2(8., 8.);
                 ui.spacing_mut().interact_size.y = 44.;
-                ui.label(RichText::new("Upscalers and add-ons").font(bold(20.)));
+                ui.visuals_mut().hyperlink_color = tone_accent();
+                ui.label(RichText::new("Upscalers and add-ons").font(bold(
+                    if ui.available_width() < 500. {
+                        20.
+                    } else {
+                        26.
+                    },
+                )));
                 ui.label(
                     RichText::new(
                         "Games look beside the executable and in this folder when they start.",
@@ -187,7 +223,7 @@ impl Launcher {
                             });
                         }
                     });
-                if a.folder != a.draft && a.error.is_empty() {
+                if !a.editing && a.error.is_empty() {
                     ui.horizontal(|ui| {
                         if ui.button("Cancel").nav().clicked() {
                             a.open = false;
@@ -227,6 +263,9 @@ impl Launcher {
                         ui.label(RichText::new(&item.name).font(bold(16.)));
                         ui.label(RichText::new(&item.status).size(13.).color(tone_mut()));
                     });
+                    if let Some(mods) = &item.mods {
+                        ui.label(RichText::new(format!("Active mods: {mods}")).color(tone_mut()));
+                    }
                     if let Some(mode) = item.mode {
                         ui.label(if mode == "fsr4" {
                             "Upscaler · Uses a matching loader and provider."
