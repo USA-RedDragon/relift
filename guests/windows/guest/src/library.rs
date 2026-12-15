@@ -100,6 +100,19 @@ pub const SERVICES: &[&str] = &[
     "msvcp!_Mtx_init_in_situ",
     "msvcp!_Mtx_destroy_in_situ",
     "msvcp!_Mtx_lock",
+    "msvcp!PplTaskContext",
+    "msvcp!PplGetCurrentThreadId",
+    "msvcp!PplCallInContext",
+    "msvcp!PplCapture",
+    "msvcp!PplLogCancelTask",
+    "msvcp!PplLogScheduleTask",
+    "msvcp!PplLogTaskCompleted",
+    "msvcp!PplLogTaskExecutionCompleted",
+    "msvcp!PplLogWorkItemCompleted",
+    "msvcp!PplLogWorkItemStarted",
+    "msvcp!PplRelease_chore",
+    "msvcp!PplReset",
+    "msvcp!PplSchedule_chore",
     "msvcp!_Mtx_current_owns",
     "msvcp!_Cnd_init_in_situ",
     "msvcp!_Cnd_broadcast",
@@ -156,6 +169,40 @@ pub fn service_key(dll: &str, symbol: &str) -> Option<String> {
         return None;
     };
     let symbol = match (family, symbol) {
+        ("msvcp", "??0task_continuation_context@Concurrency@@AEAA@XZ") => "PplTaskContext",
+        ("msvcp", "?GetCurrentThreadId@platform@details@Concurrency@@YAJXZ") => {
+            "PplGetCurrentThreadId"
+        }
+        (
+            "msvcp",
+            "?_CallInContext@_ContextCallback@details@Concurrency@@QEBAXV?$function@$$A6AXXZ@std@@_N@Z",
+        ) => "PplCallInContext",
+        ("msvcp", "?_Capture@_ContextCallback@details@Concurrency@@AEAAXXZ") => "PplCapture",
+        ("msvcp", "?_LogCancelTask@_TaskEventLogger@details@Concurrency@@QEAAXXZ") => {
+            "PplLogCancelTask"
+        }
+        ("msvcp", "?_LogScheduleTask@_TaskEventLogger@details@Concurrency@@QEAAX_N@Z") => {
+            "PplLogScheduleTask"
+        }
+        ("msvcp", "?_LogTaskCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ") => {
+            "PplLogTaskCompleted"
+        }
+        ("msvcp", "?_LogTaskExecutionCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ") => {
+            "PplLogTaskExecutionCompleted"
+        }
+        ("msvcp", "?_LogWorkItemCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ") => {
+            "PplLogWorkItemCompleted"
+        }
+        ("msvcp", "?_LogWorkItemStarted@_TaskEventLogger@details@Concurrency@@QEAAXXZ") => {
+            "PplLogWorkItemStarted"
+        }
+        ("msvcp", "?_Release_chore@details@Concurrency@@YAXPEAU_Threadpool_chore@12@@Z") => {
+            "PplRelease_chore"
+        }
+        ("msvcp", "?_Reset@_ContextCallback@details@Concurrency@@AEAAXXZ") => "PplReset",
+        ("msvcp", "?_Schedule_chore@details@Concurrency@@YAHPEAU_Threadpool_chore@12@@Z") => {
+            "PplSchedule_chore"
+        }
         ("msvcp", "?__ExceptionPtrCreate@@YAXPEAX@Z") => "ExceptionPtrCreate",
         ("msvcp", "?__ExceptionPtrDestroy@@YAXPEAX@Z") => "ExceptionPtrDestroy",
         ("msvcp", "?__ExceptionPtrCopy@@YAXPEAXPEBX@Z") => "ExceptionPtrCopy",

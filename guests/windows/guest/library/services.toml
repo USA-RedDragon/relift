@@ -1,6 +1,7 @@
 namespace = "svcprobe"
 [exports]
 casts = "u64()"
+tasks = "u64()"
 condition = "u64(u64)"
 exception_state = "u64(u64)"
 heap = "u64(u64)"

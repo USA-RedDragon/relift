@@ -3,6 +3,7 @@
  * racing callers), so a lock held by another thread can never be released
  * while this one waits: that is a deadlock and faults instead of blocking.
  * The thread block's TEB keeps LastErrorValue at 0x68 and errno at 0x6c. */
+#include <stdio.h>
 #include <time.h>
 
 #define EMBED_HEAP (UINT64_C(1) << 30)
@@ -838,6 +839,78 @@ SVC(svc_msvcp__Mtx_current_owns)
     CHECK(A(0), MTX_BYTES, 0);
     RET(rl_ld32(mem, A(0) + 16) && rl_ld64(mem, A(0) + 8) == svc_thread_id());
 }
+/* PPL in a serialized instance has no COM apartment. Run submitted work
+ * to completion before returning to the caller; the work can release its
+ * own token and destroy the chore, so never access it after guest_call. */
+SVC(svc_msvcp_PplTaskContext)
+{
+    CHECK(A(0), 16, 1);
+    memset(mem + A(0), 0, 16);
+    RET(A(0));
+}
+SVC(svc_msvcp_PplGetCurrentThreadId) { RET(svc_thread_id()); }
+SVC(svc_msvcp_PplCapture)
+{
+    CHECK(A(0), 8, 1);
+    if (rl_ld64(mem, A(0)))
+        embed_fault(c, GUEST);
+}
+SVC(svc_msvcp_PplReset) { svc_msvcp_PplCapture(c, mem); }
+SVC(svc_msvcp_PplSchedule_chore)
+{
+    uint64_t q = A(0);
+    CHECK(q, 24, 1);
+    uint64_t fn = rl_ld64(mem, q + 8), arg = rl_ld64(mem, q + 16);
+    if (!fn || rl_ld64(mem, q)) {
+        embed_fault(c, GUEST);
+        return;
+    }
+    rl_st64(mem, q, q);
+    guest_call(c, mem, fn, arg, 0);
+    if (c->pend.kind == RL_PEND_NONE)
+        RET(0);
+}
+SVC(svc_msvcp_PplRelease_chore)
+{
+    uint64_t q = A(0);
+    CHECK(q, 24, 1);
+    if (rl_ld64(mem, q) != q) {
+        embed_fault(c, GUEST);
+        return;
+    }
+    rl_st64(mem, q, 0);
+}
+SVC(svc_msvcp_PplCallInContext)
+{
+    uint64_t f = A(1);
+    svc_msvcp_PplCapture(c, mem);
+    if (c->pend.kind != RL_PEND_NONE)
+        return;
+    CHECK(f, 64, 0);
+    uint64_t obj = rl_ld64(mem, f + 56);
+    CHECK(obj, 8, 0);
+    uint64_t vt = rl_ld64(mem, obj);
+    CHECK(vt, 40, 0);
+    guest_call(c, mem, rl_ld64(mem, vt + 16), obj, 0);
+    if (c->pend.kind == RL_PEND_NONE) {
+        vt = rl_ld64(mem, obj);
+        CHECK(vt, 40, 0);
+        guest_call(c, mem, rl_ld64(mem, vt + 32), obj, obj != f);
+    }
+}
+static void task_event(rl_ctx *c, uint8_t *mem, const char *name)
+{
+    CHECK(A(0), 1, 0);
+    if (getenv("RELIFT_EMBED_TASK_TRACE"))
+        fprintf(stderr, "task %llx %s\n", (unsigned long long)A(0), name);
+}
+SVC(svc_msvcp_PplLogCancelTask) { task_event(c, mem, "CancelTask"); }
+SVC(svc_msvcp_PplLogScheduleTask) { task_event(c, mem, "ScheduleTask"); }
+SVC(svc_msvcp_PplLogTaskCompleted) { task_event(c, mem, "TaskCompleted"); }
+SVC(svc_msvcp_PplLogTaskExecutionCompleted) { task_event(c, mem, "TaskExecutionCompleted"); }
+SVC(svc_msvcp_PplLogWorkItemCompleted) { task_event(c, mem, "WorkItemCompleted"); }
+SVC(svc_msvcp_PplLogWorkItemStarted) { task_event(c, mem, "WorkItemStarted"); }
+
 SVC(svc_msvcp__Mtx_init_in_situ)
 {
     uint64_t m = A(0);

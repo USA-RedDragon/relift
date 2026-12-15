@@ -2,6 +2,43 @@
  * the CRT heap, string and init/exit helpers, kernel32 locks, one-time init,
  * last-error and errno slots, module lookup and clocks. */
 typedef unsigned long long word;
+__declspec(dllimport) void * ppl_TaskContext(void *) __asm__("??0task_continuation_context@Concurrency@@AEAA@XZ");
+__declspec(dllimport) unsigned ppl_GetCurrentThreadId(void) __asm__("?GetCurrentThreadId@platform@details@Concurrency@@YAJXZ");
+__declspec(dllimport) void ppl_CallInContext(void *, void *, int) __asm__("?_CallInContext@_ContextCallback@details@Concurrency@@QEBAXV?$function@$$A6AXXZ@std@@_N@Z");
+__declspec(dllimport) void ppl_Capture(void *) __asm__("?_Capture@_ContextCallback@details@Concurrency@@AEAAXXZ");
+__declspec(dllimport) void ppl_LogCancelTask(void *) __asm__("?_LogCancelTask@_TaskEventLogger@details@Concurrency@@QEAAXXZ");
+__declspec(dllimport) void ppl_LogScheduleTask(void *, int) __asm__("?_LogScheduleTask@_TaskEventLogger@details@Concurrency@@QEAAX_N@Z");
+__declspec(dllimport) void ppl_LogTaskCompleted(void *) __asm__("?_LogTaskCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ");
+__declspec(dllimport) void ppl_LogTaskExecutionCompleted(void *) __asm__("?_LogTaskExecutionCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ");
+__declspec(dllimport) void ppl_LogWorkItemCompleted(void *) __asm__("?_LogWorkItemCompleted@_TaskEventLogger@details@Concurrency@@QEAAXXZ");
+__declspec(dllimport) void ppl_LogWorkItemStarted(void *) __asm__("?_LogWorkItemStarted@_TaskEventLogger@details@Concurrency@@QEAAXXZ");
+__declspec(dllimport) void ppl_Release_chore(void *) __asm__("?_Release_chore@details@Concurrency@@YAXPEAU_Threadpool_chore@12@@Z");
+__declspec(dllimport) void ppl_Reset(void *) __asm__("?_Reset@_ContextCallback@details@Concurrency@@AEAAXXZ");
+__declspec(dllimport) int ppl_Schedule_chore(void *) __asm__("?_Schedule_chore@details@Concurrency@@YAHPEAU_Threadpool_chore@12@@Z");
+static void work(word *p) { *p += 7; }
+static void drop(word *p, word release) { p[1] += release ? 9 : 5; }
+static void run(word *p) { p[1] += 2; }
+__declspec(dllexport) word tasks(void) {
+    word ctx[3] = {7, 8, 9}, total = 1, chore[] = {0, (word)work, (word)&total};
+    word vt[5] = {0, 0, (word)run, 0, (word)drop}, obj[] = {(word)vt, 0}, fn[8] = {0};
+    if (ppl_TaskContext(ctx) != ctx || ctx[0] || ctx[1] || ctx[2] != 9) return 1;
+    ppl_Capture(ctx);
+    if (!ppl_GetCurrentThreadId() || ppl_GetCurrentThreadId() != ppl_GetCurrentThreadId()) return 2;
+    ppl_LogScheduleTask(ctx, 1);
+    ppl_LogWorkItemStarted(ctx);
+    if (ppl_Schedule_chore(chore) || !chore[0] || total != 8) return 3;
+    ppl_Release_chore(chore);
+    if (chore[0]) return 4;
+    ppl_LogWorkItemCompleted(ctx);
+    fn[7] = (word)obj;
+    ppl_CallInContext(ctx, fn, 0);
+    if (obj[1] != 11) return 5;
+    ppl_LogTaskExecutionCompleted(ctx);
+    ppl_LogTaskCompleted(ctx);
+    ppl_LogCancelTask(ctx);
+    ppl_Reset(ctx);
+    return 100;
+}
 __declspec(dllimport) void _Cnd_init_in_situ(void *);
 __declspec(dllimport) void _Cnd_destroy_in_situ(void *);
 __declspec(dllimport) int _Cnd_broadcast(void *);
