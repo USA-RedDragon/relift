@@ -4,6 +4,7 @@
  * accesses, the UART buffer and the high-level boot of a DOL.
  */
 #include "gc_int.h"
+#include "relift/audio.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -39,6 +40,7 @@ rl_gc *rl_gc_create_on(uint8_t *mem1)
         m->rtc_base = rtc_start();
         m->stored[0x5017] = 1; /* ARAM controller ready */
         m->stored[0x501b] = 156;
+        m->stored[0x6c03] = 0x42; /* AIS 48 kHz, AID 32 kHz */
     }
     return m;
 }
@@ -47,6 +49,7 @@ void rl_gc_destroy(rl_gc *m)
 {
     if (!m)
         return;
+    rl_audio_close(m->audio);
     free(m->uart);
     if (m->owns_mem1)
         free(m->mem1);
@@ -331,6 +334,8 @@ static uint32_t intsr_now(const rl_gc *m)
     uint32_t v = m->intsr;
     if (m->dsp_control & (m->dsp_control >> 1) & 0xa8u)
         v |= 0x40u; /* PI DSP: each enable immediately follows its pending bit. */
+    if ((m->stored[0x6c03] & 12) == 12)
+        v |= 0x20; /* PI AI */
     if (cp_interrupt(m))
         v |= RL_GC_PI_CP;
     for (unsigned n = 0; n < 4; n++)
@@ -552,6 +557,10 @@ void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
     if (a <= RL_GC_PE_CTRL + 1u && RL_GC_PE_CTRL + 1u < a + n)
         m->pe_status &= (uint8_t)~((v >> (8 * (a + n - 1u - (RL_GC_PE_CTRL + 1u)))) & 0x0Cu);
     if (stored_regs(a, n)) {
+        if (a >= 0xcc006c00 && a < 0xcc006c10 && n == 4 && !(a & 3)) {
+            rl_gc_ai_write(m, a & 0xffff, v);
+            return;
+        }
         if (a >= 0xcc005000 && a + n <= 0xcc005040 && (n == 2 || n == 4) && !(a & 1)) {
             if (n == 4)
                 rl_gc_dsp_write(m, a & 0xffff, (uint16_t)(v >> 16));

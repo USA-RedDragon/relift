@@ -3,6 +3,7 @@
  * @brief GameCube DSP interface, ARAM transfers and audio clocks.
  */
 #include "gc_int.h"
+#include "relift/audio.h"
 
 #include <string.h>
 
@@ -52,6 +53,64 @@ static void ar_dma(rl_gc *m)
     m->ar_done = m->now + (size / 32 * 41 + 1) / 2;
 }
 
+/* 108 MHz / 2248 or / 3372. One block is exactly 6744 or 10116 TB ticks;
+ * the same numbers count eighth-ticks per individual streaming sample. */
+static unsigned aid_period(const rl_gc *m) { return (m->stored[0x6c03] & 64) ? 10116 : 6744; }
+static unsigned ais_period(const rl_gc *m) { return (m->stored[0x6c03] & 2) ? 6744 : 10116; }
+
+void rl_gc_ai_write(rl_gc *m, uint32_t offset, uint32_t value)
+{
+    if (offset == 0x6c00) {
+        unsigned old = m->stored[0x6c03];
+        if ((value & 32) || ((old ^ value) & 3))
+            m->ais_phase = m->now * 8;
+        if (value & 32)
+            put(m, 0x6c08, 0);
+        value = (value & 0x57) | (old & ~value & 8);
+        put(m, offset, value);
+        if (m->aid_next && ((old ^ value) & 64))
+            m->aid_next = m->now + aid_period(m);
+    } else {
+        if (offset == 0x6c08)
+            m->ais_phase = m->now * 8;
+        put(m, offset, value);
+    }
+}
+
+static void aid_reload(rl_gc *m)
+{
+    m->aid_addr = word(m, 0x5030) & 0x03ffffe0;
+    m->aid_left = word(m, 0x5034) & 0x7fff;
+    put(m, 0x5038, m->aid_left ? m->aid_left - 1 : 0);
+}
+
+static void aid_block(rl_gc *m)
+{
+    unsigned rate = aid_period(m) == 6744 ? 48042 : 32028;
+    if (rate != m->aid_rate) {
+        rl_audio_close(m->audio);
+        m->audio = rl_audio_open(rate, 2);
+        m->aid_rate = rate;
+        rl_audio_pause(m->audio, false);
+    }
+    int16_t pcm[16] = {0};
+    if (m->aid_addr <= RL_GC_MEM1_SIZE - 32) {
+        /* MEM1 has big-endian right then left; the host takes left then right. */
+        for (unsigned i = 0; i < 16; i++) {
+            const uint8_t *p = m->mem1 + m->aid_addr + 2 * (i ^ 1);
+            pcm[i] = (int16_t)(p[0] << 8 | p[1]);
+        }
+    }
+    rl_audio_write(m->audio, pcm, 8);
+    m->aid_addr += 32;
+    if (m->aid_left && --m->aid_left) {
+        put(m, 0x5038, m->aid_left - 1);
+    } else {
+        aid_reload(m);
+        m->dsp_control |= 8;
+    }
+}
+
 void rl_gc_dsp_write(rl_gc *m, uint32_t offset, uint16_t v)
 {
     switch (offset) {
@@ -59,6 +118,7 @@ void rl_gc_dsp_write(rl_gc *m, uint32_t offset, uint16_t v)
         /* Three write-one-to-clear flags and read-only ARAM busy. */
         m->dsp_control = (m->dsp_control & (0x200 | (0xa8 & ~v))) | (v & 0x0d56);
         if (v & 1) {
+            rl_gc_dsp_write(m, 0x5036, 0);
             m->dsp_mail = true;
             m->dsp_mail_value = RL_GC_DSP_BOOT_MAIL;
             m->dsp_mail_at = m->now + RL_GC_DSP_BOOT_DELAY;
@@ -67,9 +127,12 @@ void rl_gc_dsp_write(rl_gc *m, uint32_t offset, uint16_t v)
     case 0x5012: v &= 0x7f; break;
     case 0x5016: return;
     case 0x501a: v &= 0x7ff; break;
+    case 0x503a: return;
+    case 0x5030:
     case 0x5020:
     case 0x5024: v &= 0x3ff; break;
     case 0x5028: v &= 0x83ff; break;
+    case 0x5032:
     case 0x5022:
     case 0x5026:
     case 0x502a: v &= 0xffe0; break;
@@ -78,15 +141,55 @@ void rl_gc_dsp_write(rl_gc *m, uint32_t offset, uint16_t v)
     m->stored[offset + 1] = (uint8_t)v;
     if (offset == 0x502a)
         ar_dma(m);
+    if (offset == 0x5036) {
+        if (!(v & 0x8000)) {
+            m->aid_next = m->aid_start_irq = 0;
+        } else if (!m->aid_next) {
+            aid_reload(m);
+            m->aid_next = m->now + aid_period(m);
+            m->aid_start_irq = m->now + 17; /* Dolphin's 200 CPU-cycle startup delay */
+        }
+    }
 }
 
 void rl_gc_audio_update(rl_gc *m)
 {
+    if (m->stored[0x6c03] & 1) {
+        unsigned period = ais_period(m);
+        uint64_t elapsed = m->now * 8 - m->ais_phase;
+        if (elapsed >= period) {
+            uint64_t samples = elapsed / period;
+            uint32_t old = word(m, 0x6c08);
+            if (word(m, 0x6c0c) - old - 1u < samples)
+                m->stored[0x6c03] |= 8;
+            put(m, 0x6c08, old + (uint32_t)samples);
+            m->ais_phase += samples * period;
+        }
+    }
+    if (m->aid_start_irq && m->now >= m->aid_start_irq) {
+        m->aid_start_irq = 0;
+        m->dsp_control |= 8;
+    }
+    while (m->aid_next && m->now >= m->aid_next) {
+        aid_block(m);
+        m->aid_next += aid_period(m);
+    }
     if ((m->dsp_control & 0x200) && m->now >= m->ar_done)
         m->dsp_control = (m->dsp_control & ~0x200u) | 0x20;
 }
 
 uint64_t rl_gc_audio_next(const rl_gc *m)
 {
-    return (m->dsp_control & 0x200) ? m->ar_done : UINT64_MAX;
+    uint64_t wake = (m->dsp_control & 0x200) ? m->ar_done : UINT64_MAX;
+    if (m->aid_start_irq && m->aid_start_irq < wake)
+        wake = m->aid_start_irq;
+    if (m->aid_next && m->aid_next < wake)
+        wake = m->aid_next;
+    if ((m->stored[0x6c03] & 5) == 5) {
+        uint32_t delta = word(m, 0x6c0c) - word(m, 0x6c08);
+        uint64_t at = (m->ais_phase + (uint64_t)delta * ais_period(m) + 7) / 8;
+        if (delta && at < wake)
+            wake = at;
+    }
+    return wake;
 }

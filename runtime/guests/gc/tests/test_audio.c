@@ -4,11 +4,70 @@
  */
 #include "runner.h"
 #include "gc.h"
+#include "relift/audio.h"
 
 #include <string.h>
 
 #define DSP 0xcc005000u
 #define CSR (DSP + 10)
+#define AI 0xcc006c00u
+
+TEST(gc_ais_counts_at_the_stream_rate_and_interrupts_on_crossing)
+{
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    rl_gc_write(m, RL_GC_PI_INTMR, 4, 0x20);
+    rl_gc_write(m, AI + 12, 4, 4);
+    rl_gc_write(m, AI, 4, 0x27);
+    rl_gc_set_now(m, 3371);
+    CHECK_EQ(rl_gc_read(m, AI + 8, 4), 3);
+    CHECK_EQ(rl_gc_audio_next(m), 3372);
+    CHECK(!rl_gc_external(m));
+    rl_gc_set_now(m, 4200);
+    CHECK(rl_gc_external(m));
+    rl_gc_write(m, AI, 4, 0x0e);
+    CHECK(!rl_gc_external(m));
+    rl_gc_set_now(m, 8000);
+    CHECK_EQ(rl_gc_read(m, AI + 8, 4), 4);
+    rl_gc_write(m, AI, 4, 0x25);
+    CHECK_EQ(rl_gc_read(m, AI, 4), 5);
+    rl_gc_set_now(m, 10529);
+    CHECK_EQ(rl_gc_read(m, AI + 8, 4), 2);
+    rl_gc_destroy(m);
+}
+
+TEST(gc_aid_latches_a_buffer_and_reloads_the_next_on_block_completion)
+{
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    rl_audio_set_backend(rl_audio_null_backend());
+    rl_gc_write(m, RL_GC_PI_INTMR, 4, 0x40);
+    rl_gc_write(m, CSR, 2, 0x10);
+    rl_gc_write(m, DSP + 0x30, 4, 0x8000020f);
+    rl_gc_write(m, DSP + 0x36, 2, 0x8002);
+    CHECK_EQ(rl_gc_read(m, DSP + 0x3a, 2), 1);
+    CHECK_EQ(rl_gc_read(m, DSP + 0x30, 4), 0x200);
+    rl_gc_set_now(m, 17);
+    CHECK(rl_gc_external(m));
+    rl_gc_write(m, CSR, 2, 0x18);
+    rl_gc_write(m, DSP + 0x36, 2, 0x8003);
+    rl_gc_set_now(m, 10116);
+    CHECK_EQ(rl_gc_read(m, DSP + 0x3a, 2), 0);
+    CHECK(!rl_gc_external(m));
+    rl_gc_set_now(m, 20232);
+    CHECK(rl_gc_external(m));
+    CHECK_EQ(rl_gc_read(m, DSP + 0x3a, 2), 2);
+    rl_gc_write(m, CSR, 2, 0x18);
+    rl_gc_write(m, AI, 4, 2);
+    rl_gc_set_now(m, 40463);
+    CHECK(!rl_gc_external(m));
+    rl_gc_set_now(m, 40464);
+    CHECK(rl_gc_external(m));
+    rl_gc_write(m, DSP + 0x36, 2, 0);
+    CHECK_EQ(rl_gc_audio_next(m), UINT64_MAX);
+    rl_gc_destroy(m);
+    rl_audio_set_backend(NULL);
+}
 
 TEST(gc_aram_transfers_both_ways_and_interrupts_after_the_last_line)
 {
