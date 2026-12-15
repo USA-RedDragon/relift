@@ -233,6 +233,7 @@ pub fn read(mem: &[u8], addr: u32, n: usize) -> Vec<u8> {
 /// far and the textures decoded so far.
 pub struct Gpu {
     dec: Decoder,
+    depth: setup::DepthPlane,
     st: State,
     pe: shader::Pe,
     programs: HashMap<Config, Result<Arc<Programs>, Unsupported>>,
@@ -285,6 +286,7 @@ impl Default for Gpu {
     fn default() -> Gpu {
         Gpu {
             dec: Decoder::default(),
+            depth: setup::DepthPlane::default(),
             st: State::default(),
             pe: shader::Pe::Interlock,
             programs: HashMap::new(),
@@ -358,6 +360,7 @@ impl Gpu {
         let mut first = None;
         let Gpu {
             dec,
+            depth,
             st,
             pe,
             programs,
@@ -389,6 +392,7 @@ impl Gpu {
                         &mem(),
                         programs,
                         textures,
+                        depth,
                     );
                     match r {
                         Ok(d) => sink(Event::Draw(&d)),
@@ -449,6 +453,7 @@ fn draw(
     mem: &[u8],
     programs: &mut HashMap<Config, Result<Arc<Programs>, Unsupported>>,
     textures: &mut Textures,
+    depth: &mut setup::DepthPlane,
 ) -> Result<Draw, Unsupported> {
     let c = Config::of(s, vat)?;
     let p = programs
@@ -464,7 +469,7 @@ fn draw(
     let verts = vertex::unpack(&s.cp, vat, usize::from(count), data, &mut |a, n| {
         read(mem, a, n)
     });
-    let set = setup::setup(s, &c, prim, &verts)?;
+    let set = setup::setup_with_depth(s, &c, prim, &verts, depth)?;
     let mut maps: [Option<Map>; 8] = Default::default();
     for m in c.maps() {
         if maps[usize::from(m)].is_some() {

@@ -102,7 +102,24 @@ fn iround(x: f32) -> i32 {
     if x - t as f32 >= 0.5 { t + 1 } else { t }
 }
 
+/// Last finite depth plane, anchored at the producer's unrounded EFB
+/// position (after its own scissor offset). Kept even across FIFO writes.
+pub(crate) struct DepthPlane {
+    origin: [f32; 2],
+    slope: [f32; 3],
+}
+
+impl Default for DepthPlane {
+    fn default() -> Self {
+        Self {
+            origin: [0.; 2],
+            slope: [1., 0., 0.],
+        }
+    }
+}
+
 struct Ctx<'a> {
+    depth: &'a mut DepthPlane,
     st: &'a State,
     c: &'a Config,
     vp: [f32; 6],
@@ -133,8 +150,34 @@ impl Ctx<'_> {
         [f[0], a / c, b / c]
     }
 
-    fn triangle(&mut self, v: [&Sv; 3]) {
+    fn triangle(&mut self, v: [&Sv; 3], culled: bool) {
         let (xo, yo) = self.off;
+        let d = [
+            v[1].screen[0] - v[0].screen[0],
+            v[2].screen[0] - v[0].screen[0],
+            v[1].screen[1] - v[0].screen[1],
+            v[2].screen[1] - v[0].screen[1],
+        ];
+        let x = v[0].screen[0] - xo as f32;
+        let y = v[0].screen[1] - yo as f32;
+        let z = if self.st.bp[0] & (1 << 19) == 0 {
+            let slope = Self::slope(v.map(|v| v.screen[2]), d);
+            if !slope.into_iter().all(f32::is_finite) {
+                return;
+            }
+            *self.depth = DepthPlane {
+                origin: [x, y],
+                slope,
+            };
+            slope
+        } else {
+            let [px, py] = self.depth.origin;
+            let [z, dx, dy] = self.depth.slope;
+            [z + dx * (x - px) + dy * (y - py), dx, dy]
+        };
+        if culled {
+            return;
+        }
         let fixed = |s: f32, o: i32| iround(16.0 * (s - o as f32)) - 9;
         let xs = v.map(|v| fixed(v.screen[0], xo));
         let ys = v.map(|v| fixed(v.screen[1], yo));
@@ -150,12 +193,6 @@ impl Ctx<'_> {
         let y0 = (ys[0] + 0xF) >> 4;
         let x_off = (x0 as f32 - (v[0].screen[0] - xo as f32)) + 0.495;
         let y_off = (y0 as f32 - (v[0].screen[1] - yo as f32)) + 0.495;
-        let d = [
-            v[1].screen[0] - v[0].screen[0],
-            v[2].screen[0] - v[0].screen[0],
-            v[1].screen[1] - v[0].screen[1],
-            v[2].screen[1] - v[0].screen[1],
-        ];
         let tri = (self.out.records.len() / record_words(self.c)) as f32;
         self.out
             .records
@@ -178,7 +215,7 @@ impl Ctx<'_> {
                 push(plane);
             }
         }
-        push(v.map(|v| v.screen[2]));
+        self.out.records.extend(z.map(f32::to_bits));
         for i in 0..3 {
             let mut f = [0f32; VERTEX_FLOATS];
             // The rasterizer covers a pixel by its point 9/16 in from the
@@ -205,14 +242,16 @@ impl Ctx<'_> {
             back = !back;
         }
         let cull = self.st.bp[0] >> 14 & 3;
+        let ordered = if back { [vs[0], vs[2], vs[1]] } else { vs };
         if (!back && cull & 1 != 0) || (back && cull & 2 != 0) {
+            let s = ordered.map(|v| self.divide(&v));
+            self.triangle(s.each_ref(), true);
             return;
         }
-        let ordered = if back { [vs[0], vs[2], vs[1]] } else { vs };
         let no_detect = self.st.xf(0x1005) & 1 != 0;
         for tri in clip::triangle(&ordered, no_detect) {
             let s = tri.map(|v| self.divide(&v));
-            self.triangle([&s[0], &s[1], &s[2]]);
+            self.triangle([&s[0], &s[1], &s[2]], false);
         }
     }
 
@@ -268,9 +307,9 @@ impl Ctx<'_> {
         let t0 = self.line_vertex(&v0, px, py, false);
         let t1 = self.line_vertex(&v1, px, py, false);
         let t2 = self.line_vertex(&v1, -px, -py, true);
-        self.triangle([&t2, &t1, &t0]);
+        self.triangle([&t2, &t1, &t0], false);
         let t1 = self.line_vertex(&v0, -px, -py, true);
-        self.triangle([&t0, &t1, &t2]);
+        self.triangle([&t0, &t1, &t2], false);
     }
 
     fn point_vertex(&self, s: &Sv, px: bool, py: bool) -> Sv {
@@ -302,14 +341,24 @@ impl Ctx<'_> {
         let lr = self.point_vertex(&c, true, false);
         let ur = self.point_vertex(&c, true, true);
         let ul = self.point_vertex(&c, false, true);
-        self.triangle([&ll, &ul, &lr]);
-        self.triangle([&ur, &lr, &ul]);
+        self.triangle([&ll, &ul, &lr], false);
+        self.triangle([&ur, &lr, &ul], false);
     }
 }
 
 /// Sets up a draw of `prim` with configuration `c` and the unpacked
 /// vertices `raw` ([`crate::vertex::RAW_FLOATS`] floats each).
 pub fn setup(st: &State, c: &Config, prim: Primitive, raw: &[f32]) -> Result<Setup, Unsupported> {
+    setup_with_depth(st, c, prim, raw, &mut DepthPlane::default())
+}
+
+pub(crate) fn setup_with_depth(
+    st: &State,
+    c: &Config,
+    prim: Primitive,
+    raw: &[f32],
+    depth: &mut DepthPlane,
+) -> Result<Setup, Unsupported> {
     xf::check(c)?;
     let vs: Vec<Vert> = raw
         .as_chunks::<{ crate::vertex::RAW_FLOATS }>()
@@ -321,6 +370,7 @@ pub fn setup(st: &State, c: &Config, prim: Primitive, raw: &[f32]) -> Result<Set
     let off = st.bp[0x59];
     let s = scissor(st);
     let mut cx = Ctx {
+        depth,
         st,
         c,
         vp: [

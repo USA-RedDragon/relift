@@ -1212,6 +1212,68 @@ fn bbox_tracks_only_survivors_in_inclusive_quads_without_colour_writes() {
 }
 
 #[test]
+fn zfreeze_keeps_an_offscreen_plane_across_fifo_writes() {
+    let (mut st, c) = screen(false);
+    st.xf_regs[0x1c] = 960.0f32.to_bits();
+    st.xf_regs[0x1f] = 960.0f32.to_bits();
+    let mut init = Vec::new();
+    for reg in [CP_VCD_LO, CP_VCD_HI, CP_VAT_A] {
+        init.extend(cp(reg, st.cp[reg as usize]));
+    }
+    for reg in [0, 0x20, 0x21, 0x28, 0x59, 0xc0, 0xc1, 0xf3] {
+        init.extend(bp(reg, st.bp[reg as usize]));
+    }
+    for (base, words) in [(0u16, &st.xf_mem[..12]), (0x1000, &st.xf_regs[..])] {
+        for (i, w) in words.iter().enumerate() {
+            init.extend([0x10, 0, 0]);
+            init.extend((base + i as u16).to_be_bytes());
+            init.extend(w.to_be_bytes());
+        }
+    }
+    let triangle = |points: [[f32; 3]; 3]| {
+        let mut bytes = vec![0x90, 0, 3];
+        for p in points {
+            bytes.extend(p.into_iter().flat_map(f32::to_be_bytes));
+            bytes.extend([255; 4]);
+        }
+        bytes
+    };
+    let producer = triangle([[-0.5, 0.5, -0.75], [0., 0.5, -0.5], [-0.5, 0., -0.625]]);
+    let consumer = triangle([[0., 0., -0.5], [0.5, 0., -0.5], [0., -0.5, -0.5]]);
+    for cull in 0..=3 {
+        let mut gpu = Gpu::default();
+        let mut submit = |bytes: &[u8]| {
+            let mut rec = Vec::new();
+            gpu.write(bytes, &[], &mut |e| {
+                if let Event::Draw(d) = e {
+                    rec.extend_from_slice(&d.regs[state::REGS_WORDS..]);
+                }
+            })
+            .unwrap();
+            rec
+        };
+        submit(&init);
+        let freeze = bp(0, st.bp[0] | 1 << 19);
+        submit(&freeze);
+        assert_eq!(setup::z_at(&c, &submit(&consumer), 321, 241), 1);
+        submit(&bp(0, st.bp[0] | cull << 14));
+        submit(&bp(0x21, 350 | 350 << 12));
+        assert!(submit(&producer).is_empty());
+        submit(&triangle([[0.; 3]; 3]));
+        submit(&freeze);
+        submit(&bp(0x21, st.bp[0x21]));
+        submit(&bp(0x59, st.bp[0x59] + 2));
+        let rec = submit(&consumer);
+        for (x, y) in [(321, 241), (343, 271), (400, 251)] {
+            let expected = 240.0 + (x as f32 + 0.495 - 160.) * 1.5 + (y as f32 + 0.495 - 120.);
+            assert_eq!(setup::z_at(&c, &rec, x, y), expected as u32, "cull {cull}");
+        }
+        submit(&bp(0, st.bp[0]));
+        assert_eq!(setup::z_at(&c, &submit(&consumer), 321, 241), 480);
+    }
+}
+
+#[test]
 fn vertices_snap_to_sixteenths_a_sixteenth_up_and_left() {
     // The rasterizer takes positions in 1/16 pixels, rounded, and covers
     // pixels whose point 9/16 in from their corner is inside; Vulkan
