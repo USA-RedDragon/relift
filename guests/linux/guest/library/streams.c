@@ -1,3 +1,5 @@
+#define _GNU_SOURCE
+#include <dlfcn.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <time.h>
@@ -5,6 +7,12 @@
 
 uint64_t choose(uint64_t which)
 {
+    if (which == 6) {
+        Dl_info info = {0};
+        if (dladdr((void *)1, &info) || !dladdr("literal", &info))
+            return 1;
+        return (uintptr_t)info.dli_fbase == 0x10000 && info.dli_fname[0] == 's' && !info.dli_saddr ? 42 : 2;
+    }
     if (which == 5) {
         struct timespec t = {0};
         if (syscall(228, 0, &t) || t.tv_sec < 1 || t.tv_nsec < 0 || t.tv_nsec >= 1000000000)

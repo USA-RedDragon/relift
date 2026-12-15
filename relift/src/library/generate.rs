@@ -23,6 +23,7 @@ pub(super) fn sysv_service(name: &str) -> Option<&'static str> {
         "towupper_l@GLIBC_2.3" | "__towupper_l@GLIBC_2.2.5" => Some("sysv_towupper_l"),
         "wctob@GLIBC_2.2.5" | "btowc@GLIBC_2.2.5" => Some("sysv_wctob"),
         "__ctype_get_mb_cur_max@GLIBC_2.2.5" => Some("sysv_mb_cur_max"),
+        "dladdr@GLIBC_2.2.5" | "dladdr@GLIBC_2.34" => Some("sysv_dladdr"),
         "syscall@GLIBC_2.2.5" => Some("sysv_syscall"),
         "fflush@GLIBC_2.2.5" => Some("sysv_fflush"),
         "getenv@GLIBC_2.2.5" => Some("sysv_getenv"),
@@ -235,6 +236,12 @@ static const uint8_t image_id[] = {{"#
             "#define GUEST_ALLOC {n}_guest_alloc\n#define GUEST_PTR {n}_guest_ptr\n#define GUEST_FREE {n}_guest_free"
         )?;
         if !win {
+            writeln!(c, "#define ELF_BASE {}", relift_linux::library::BASE)?;
+            c.push_str("static const char module_file[] = { ");
+            for byte in file.bytes() {
+                write!(c, "{byte},")?;
+            }
+            c.push_str("0 };\n");
             c.push_str("#include \"guests/linux/embed/services.h\"\n");
         }
         c.push_str("static const embed_import imports[] = {\n");
