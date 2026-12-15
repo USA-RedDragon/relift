@@ -2348,7 +2348,7 @@ TEST(framegen_makes_nothing_off_or_after_a_camera_cut)
 /**
  * @brief The camera motion field is made once a frame for every consumer: rl_motion_camera makes it (frame
  * generation off, a temporal scene upscaler on), the upscaler then reads it and adds no pass of its own, and with
- * frame generation on the upscaler's record is the frame's one field.
+ * frame generation on its capture at scene end stays the frame's one field.
  */
 static bool motion_once(const char *fg, uint32_t *passes, uint64_t *fields)
 {
@@ -2375,6 +2375,11 @@ static bool motion_once(const char *fg, uint32_t *passes, uint64_t *fields)
     begin();
     barrier_all();
     ok = ok && rl_motion_camera(&d, (uint64_t)(uintptr_t)T.cb, &in, &staged) && staged.motion.handle;
+    /* As at a late UI boundary, the field was already handed to frame generation at scene end. */
+    if (ok && rl_fg_wanted()) {
+        rl_fg_capture(&d, (uint64_t)(uintptr_t)T.cb, &staged);
+        staged.motion_captured = rl_fg_latest() != f0;
+    }
     ok = ok && rl_upscaler_record(u, (uint64_t)(uintptr_t)T.cb, &staged);
     barrier_all();
     submit();
