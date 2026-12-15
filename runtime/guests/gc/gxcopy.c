@@ -31,8 +31,9 @@ static inline void unpack(const uint8_t *row, unsigned x, unsigned fmt, uint8_t 
 /* Dispatch on the EFB layout outside the loop so the compiler can
  * vectorize the three taps without per-pixel format branches. Only
  * bits 6..14 of the sum survive, including when the taps overflow. */
-static inline void filtered(const uint8_t *top, const uint8_t *mid, const uint8_t *bot, unsigned width,
-                            unsigned fmt, const uint32_t *filter, uint8_t (*restrict out)[4])
+static inline __attribute__((always_inline)) void
+filtered(const uint8_t *top, const uint8_t *mid, const uint8_t *bot, unsigned width, unsigned fmt,
+         const uint32_t *filter, uint8_t (*restrict out)[4])
 {
     const uint16_t a = (uint16_t)filter[0], b = (uint16_t)filter[1], c = (uint16_t)filter[2];
     for (unsigned x = 0; x < width; x++) {
