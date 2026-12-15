@@ -162,6 +162,18 @@ __declspec(dllexport) word via(word gdpa, word device)
     return get((VkDevice)device, "vkCmdDispatch") != 0;
 }
 
+/* A valid query the driver answers with an error: storage on a 3D
+ * three-channel sRGB image, resolved through the instance. */
+__declspec(dllexport) word refused(word gipa, word instance, word physical)
+{
+    PFN_vkGetPhysicalDeviceImageFormatProperties get = (PFN_vkGetPhysicalDeviceImageFormatProperties)
+        ((PFN_vkGetInstanceProcAddr)gipa)((VkInstance)instance, "vkGetPhysicalDeviceImageFormatProperties");
+    VkImageFormatProperties p;
+    return get ? (word)(long long)get((VkPhysicalDevice)physical, VK_FORMAT_R8G8B8_SRGB, VK_IMAGE_TYPE_3D,
+                                      VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_STORAGE_BIT, 0, &p)
+               : 1;
+}
+
 __declspec(dllexport) word smash(word device)
 {
     VkShaderModuleCreateInfo *bad = (VkShaderModuleCreateInfo *)0x7ffff000;
