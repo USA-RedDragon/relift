@@ -1121,9 +1121,13 @@ static void publish(void)
             rl_snapshot_request();
         g_chord[i] = chord;
         /* docgen:end */
-        if (SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16384)
+        int lt = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_LEFT_TRIGGER);
+        int rt = SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
+        p->lt = lt > 0 ? (uint8_t)(lt >> 7) : 0;
+        p->rt = rt > 0 ? (uint8_t)(rt >> 7) : 0;
+        if (lt > 16384)
             p->buttons |= 1u << RL_BTN_LEFT_TRIGGER;
-        if (SDL_GetGamepadAxis(g, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16384)
+        if (rt > 16384)
             p->buttons |= 1u << RL_BTN_RIGHT_TRIGGER;
         p->lx = axis(g, SDL_GAMEPAD_AXIS_LEFTX, false);
         p->ly = axis(g, SDL_GAMEPAD_AXIS_LEFTY, true);

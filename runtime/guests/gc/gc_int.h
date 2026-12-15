@@ -33,10 +33,19 @@ typedef struct rl_gc_di {
 } rl_gc_di;
 
 void rl_gc_di_update(rl_gc *m);
+void rl_gc_si_update(rl_gc *m);
+void rl_gc_si_write(rl_gc *m, unsigned i, uint32_t v);
+uint32_t rl_gc_si_read(rl_gc *m, unsigned i);
 void rl_gc_di_write(rl_gc *m, unsigned i, uint32_t v);
 
 struct rl_gc {
     rl_gc_di di;
+    /** @brief SI channels and transfer RAM, host control indices and the next poll. */
+    struct {
+        uint32_t reg[64], refs[4][16];
+        uint64_t next;
+        bool ready, motor[4];
+    } si;
     uint8_t *mem1;
     /** @brief Private audio RAM and the completion time of the active ARAM transfer. */
     uint8_t aram[0x1000000];

@@ -122,6 +122,20 @@ TEST(ports_rebinding_and_settings)
     CHECK(rl_ports_eval(rl_ports_find("p1", "a"), &s) == 1.0f);
 }
 
+TEST(ports_trigger_depth_is_analog_only_for_trigger_controls)
+{
+    rl_ports_reset();
+    CHECK(rl_ports_declare(native, 1));
+    rl_input_snapshot s = blank();
+    s.pads[0].rt = 64;
+    CHECK(rl_ports_eval(rl_ports_find("p1", "zr"), &s) == 64.0f / 255.0f);
+    CHECK(rl_ports_bind("p1", "a", "gamepad:right_trigger"));
+    CHECK(rl_ports_eval(rl_ports_find("p1", "a"), &s) == 0.0f);
+    s.pads[0].rt = 0;
+    s.pads[0].buttons |= 1u << RL_BTN_RIGHT_TRIGGER;
+    CHECK(rl_ports_eval(rl_ports_find("p1", "zr"), &s) == 1.0f);
+}
+
 TEST(ports_axis_halves_and_triggers)
 {
     rl_ports_reset();

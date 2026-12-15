@@ -579,6 +579,15 @@ static float strongest(const binding *b, uint8_t n, int pad, uint8_t kind, const
         tilt = 1.0f;
     for (uint8_t i = 0; i < n; i++) {
         float v = one(&b[i], pad, s);
+        if (kind == RL_CONTROL_TRIGGER && b[i].dev == DEV_PAD) {
+            int index = b[i].pad >= 0 ? b[i].pad : pad;
+            if (index >= 0 && index < RL_INPUT_PADS && s->pads[index].connected) {
+                const rl_input_pad *p = &s->pads[index];
+                uint8_t depth = b[i].value == RL_BTN_LEFT_TRIGGER ? p->lt : b[i].value == RL_BTN_RIGHT_TRIGGER ? p->rt : 0;
+                if (depth)
+                    v = b[i].half == HALF_NEG ? 0.0f : depth / 255.0f;
+            }
+        }
         if (b[i].dev == DEV_KEY)
             v *= tilt;
         if ((v < 0 ? -v : v) > (best < 0 ? -best : best))

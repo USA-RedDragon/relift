@@ -334,6 +334,8 @@ static void cp_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
 static uint32_t intsr_now(const rl_gc *m)
 {
     uint32_t v = m->intsr;
+    if (m->si.reg[13] & (m->si.reg[13] >> 1) & 0x48000000)
+        v |= 8; /* SI transfer complete or unread poll. */
     if ((m->di.reg[0] & (m->di.reg[0] >> 1) & 0x2a) || (m->di.reg[1] & 6) == 6)
         v |= 4; /* DI: error, transfer, break, or cover. */
     if (m->dsp_control & (m->dsp_control >> 1) & 0xa8u)
@@ -409,6 +411,8 @@ void rl_gc_set_pe_feedback(rl_gc *m, rl_gc_pe_feedback_fn *fn, void *user)
 
 uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n)
 {
+    if (n == 4 && !(a & 3) && a >= 0xcc006400 && a < 0xcc006500)
+        return rl_gc_si_read(m, (a - 0xcc006400) / 4);
     if (n == 4 && !(a & 3) && a >= 0xcc006000 && a < 0xcc006028)
         return m->di.reg[(a - 0xcc006000) / 4];
     if (efb_word(a, n))
@@ -468,6 +472,7 @@ void rl_gc_set_now(rl_gc *m, uint64_t tb)
     uint64_t before = m->now, field = tb / RL_GC_VI_FIELD;
     m->now = tb;
     rl_gc_di_update(m);
+    rl_gc_si_update(m);
     rl_gc_audio_update(m);
     if (!m->scanout || field <= before / RL_GC_VI_FIELD)
         return;
@@ -524,6 +529,10 @@ static void gp_burst(rl_gc *m)
 
 void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
 {
+    if (n == 4 && !(a & 3) && a >= 0xcc006400 && a < 0xcc006500) {
+        rl_gc_si_write(m, (a - 0xcc006400) / 4, v);
+        return;
+    }
     if (n == 4 && !(a & 3) && a >= 0xcc006000 && a < 0xcc006028) {
         rl_gc_di_write(m, (a - 0xcc006000) / 4, v);
         return;
