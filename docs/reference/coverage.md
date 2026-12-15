@@ -1620,6 +1620,11 @@ Status read from: the dispatch table in `runtime/guests/switch/svc.c`.
 | thread | 15 | 11 | 0 | 4 | 0 |
 <!-- /docgen:output -->
 
+### WebAssembly
+
+<!-- docgen:output crate=relift-coverage bin=relift-coverage args="guest wasm" code=false -->
+<!-- /docgen:output -->
+
 ### Wii U
 
 <!-- docgen:output crate=relift-coverage bin=relift-coverage args="guest wiiu" code=false -->

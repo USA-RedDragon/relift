@@ -474,6 +474,8 @@ pub fn parse(bytes: &[u8]) -> Result<Module, Error> {
     let mut func_types: Vec<u32> = Vec::new();
     for payload in Parser::new(0).parse_all(bytes) {
         let payload = payload?;
+        // The validator handles custom sections and checks the data count.
+        // coverage: wasm/sections 0 12
         match v.payload(&payload)? {
             wasmparser::ValidPayload::Func(f, body) => {
                 let mut fv = f.into_validator(Default::default());
@@ -483,6 +485,7 @@ pub fn parse(bytes: &[u8]) -> Result<Module, Error> {
             _ => {}
         }
         match payload {
+            // coverage: wasm/sections 1
             Payload::TypeSection(r) => {
                 for group in r {
                     for t in group?.into_types() {
@@ -499,6 +502,7 @@ pub fn parse(bytes: &[u8]) -> Result<Module, Error> {
                     }
                 }
             }
+            // coverage: wasm/sections 2
             Payload::ImportSection(r) => {
                 for i in r.into_imports() {
                     let i = i?;
@@ -521,16 +525,19 @@ pub fn parse(bytes: &[u8]) -> Result<Module, Error> {
                     });
                 }
             }
+            // coverage: wasm/sections 3
             Payload::FunctionSection(r) => {
                 for t in r {
                     func_types.push(t?);
                 }
             }
+            // coverage: wasm/sections 4
             Payload::TableSection(r) => {
                 for t in r {
                     m.tables.push(table_type(t?.ty));
                 }
             }
+            // coverage: wasm/sections 5
             Payload::MemorySection(r) => {
                 let s = r.range();
                 u32_limits(bytes, s.start as usize..s.end as usize)?;
@@ -538,6 +545,7 @@ pub fn parse(bytes: &[u8]) -> Result<Module, Error> {
                     m.memories.push(mem_type(t?));
                 }
             }
+            // coverage: wasm/sections 6
             Payload::GlobalSection(r) => {
                 for g in r {
                     let g = g?;
@@ -549,6 +557,7 @@ pub fn parse(bytes: &[u8]) -> Result<Module, Error> {
                     });
                 }
             }
+            // coverage: wasm/sections 7
             Payload::ExportSection(r) => {
                 for e in r {
                     let e = e?;
@@ -571,7 +580,9 @@ pub fn parse(bytes: &[u8]) -> Result<Module, Error> {
                     });
                 }
             }
+            // coverage: wasm/sections 8
             Payload::StartSection { func, .. } => m.start = Some(func),
+            // coverage: wasm/sections 9
             Payload::ElementSection(r) => {
                 for e in r {
                     let e = e?;
@@ -603,6 +614,7 @@ pub fn parse(bytes: &[u8]) -> Result<Module, Error> {
                     m.elems.push(Elem { mode, ty, items });
                 }
             }
+            // coverage: wasm/sections 11
             Payload::DataSection(r) => {
                 for d in r {
                     let d = d?;
@@ -622,6 +634,7 @@ pub fn parse(bytes: &[u8]) -> Result<Module, Error> {
                     });
                 }
             }
+            // coverage: wasm/sections 10
             Payload::CodeSectionEntry(body) => {
                 let ty = func_types[m.funcs.len()];
                 let mut locals = Vec::new();
@@ -644,4 +657,19 @@ pub fn parse(bytes: &[u8]) -> Result<Module, Error> {
         }
     }
     Ok(m)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::u32_leb;
+
+    #[test]
+    fn limits_accept_the_last_four_bits_but_not_a_fifth() {
+        let mut at = 0;
+        let mut bytes = [0xff, 0xff, 0xff, 0xff, 0x0f];
+        assert_eq!(u32_leb(&bytes, &mut at), Ok(u32::MAX));
+        assert_eq!(at, bytes.len());
+        bytes[4] = 0x10;
+        assert_eq!(u32_leb(&bytes, &mut 0).unwrap_err().offset, 4);
+    }
 }

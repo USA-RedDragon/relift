@@ -1,0 +1,17 @@
+# title: WebAssembly binary module sections
+# source: WebAssembly Core Specification 2.0, https://www.w3.org/TR/wasm-core-2/binary/modules.html#sections, version 2.0
+# scope: Validation and decoding of the 13 section kinds, not execution of individual instructions. Custom sections are skipped and the validator checks the data count.
+id	name	group
+0	Custom	module
+1	Type	module
+2	Import	module
+3	Function	module
+4	Table	module
+5	Memory	module
+6	Global	module
+7	Export	module
+8	Start	module
+9	Element	module
+10	Code	module
+11	Data	module
+12	DataCount	module

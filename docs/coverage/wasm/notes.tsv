@@ -1,0 +1,4 @@
+# title: WebAssembly binary section notes
+# source: WebAssembly Core Specification 2.0, https://www.w3.org/TR/wasm-core-2/binary/modules.html#sections, version 2.0
+# scope: Exceptions to binary section coverage.
+table	status	ids	note
