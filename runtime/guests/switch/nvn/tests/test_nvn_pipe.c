@@ -1274,6 +1274,13 @@ TEST(nvn_pipe_a_real_older_keys_file_converts_to_what_this_runtime_records)
     rmdir(dir);
 }
 
+/** @brief Populate the libraries on a different thread, as a warm-up job does. */
+static void *warm_draw_variant(void *arg)
+{
+    nvn_pipe_screen_quiet();
+    return nvn_pipe_graphics(arg);
+}
+
 TEST(nvn_pipe_records_the_exact_texture_kinds_queued_behind_a_ready_library)
 {
     nvn_probes probes;
@@ -1310,10 +1317,21 @@ TEST(nvn_pipe_records_the_exact_texture_kinds_queued_behind_a_ready_library)
         rl_sleep_ns(1000000);
     }
     CHECK(after > before);
+    /* A hit on another thread's work is still a variant the game requested. */
+    k.alpha_to_coverage = 1u | NVN_A2C_DITHER;
+    k.spec[1][0] = 0;
+    pthread_t worker;
+    CHECK_EQ(pthread_create(&worker, NULL, warm_draw_variant, &k), 0);
+    void *ready = NULL;
+    pthread_join(worker, &ready);
+    CHECK(ready && nvn_pipe_graphics(&k) == ready);
+    nvn_pipe_record_graphics(keys, &k);
     nvn_pipe_save();
     nvn_pipe_init();
     uint32_t count = nvn_pipe_recorded();
-    bool exact = count == 2 && nvn_pipe_recorded_at(1)->k.spec[1][0] == 2;
+    bool exact = count >= 2 && nvn_pipe_recorded_at(1)->k.spec[1][0] == 2;
+    const nvn_pipe_rec *hit = nvn_pipe_recorded_at(2);
+    CHECK(hit && hit->k.alpha_to_coverage == k.alpha_to_coverage && hit->k.spec[1][0] == 0);
     unsetenv("RELIFT_PIPELINE_CACHE");
     nvn_pipe_cache_uuid_for_test(NULL);
     nvn_pipe_init();
@@ -1325,7 +1343,7 @@ TEST(nvn_pipe_records_the_exact_texture_kinds_queued_behind_a_ready_library)
     rm_cache_dir(dir);
     VK(vkDestroyShaderModule)(g.dev, vs, NULL);
     VK(vkDestroyShaderModule)(g.dev, fs, NULL);
-    CHECK_EQ(count, 2u);
+    CHECK_EQ(count, 3u);
     CHECK(exact);
 }
 
