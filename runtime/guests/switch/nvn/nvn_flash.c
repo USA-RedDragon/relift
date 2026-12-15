@@ -55,7 +55,9 @@ static struct {
     bool parsed, on;
     char dir[480];
     rl_jump jump;
-    uint32_t saved;
+    uint32_t saved, white_min, white_saved;
+    bool white_active, white_pending;
+    uint64_t white_frame;
     /** @brief The presented pictures and their frame numbers, by frame number modulo NVN_TRACE_RING. */
     fimg shown[NVN_TRACE_RING];
     uint64_t shown_frame[NVN_TRACE_RING];
@@ -121,6 +123,13 @@ bool nvn_flash_on(void)
             return false;
         fl.thumb_frame[i] = UINT64_MAX;
         fl.shown_frame[i] = UINT64_MAX;
+    }
+    const char *white = getenv("RELIFT_NVN_FLASH_WHITE");
+    if (white && *white) {
+        char *end;
+        unsigned long points = strtoul(white, &end, 10);
+        if (!*end && points <= RL_JUMP_SIG_POINTS)
+            fl.white_min = (uint32_t)points;
     }
     fl.on = true;
     nvn_trace_ring_start();
@@ -446,6 +455,25 @@ void nvn_flash_presented(replay *r, uint64_t frame)
         if (from < 0) {
             const char *e = getenv("RELIFT_NVN_FLASH_BURST_FROM");
             from = e ? atoll(e) : 0;
+        }
+        /* A persistent white cluster is not a one-frame jump. On the rising edge wait one
+         * more present so the ring contains the before, first bright and following frames. */
+        if (fl.white_min && (long long)frame >= from && fl.white_saved < FLASH_MAX) {
+            if (fl.white_pending) {
+                fl.white_pending = false;
+                if (frame == fl.white_frame + 1) {
+                    rl_log(RL_LOG_WARN, "nvn", "flash white cluster: present %llu, at least %u samples",
+                           (unsigned long long)fl.white_frame, fl.white_min);
+                    save_flash(r, fl.white_frame);
+                    fl.white_saved++;
+                }
+            }
+            bool bright = rl_jump_white_cluster(sig, fl.white_min);
+            if (bright && !fl.white_active && frame) {
+                fl.white_pending = true;
+                fl.white_frame = frame;
+            }
+            fl.white_active = bright;
         }
         uint32_t green = 0, magenta = 0;
         for (uint32_t i = 0; i < RL_JUMP_SIG_POINTS; i++) {
