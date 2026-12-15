@@ -452,18 +452,20 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             Audience::Player,
             "Picture",
             22,
-            &[],
+            &["desktop"],
             Scope::Game,
-            "Choose the network NVIDIA DLSS runs",
+            "Choose a model or a specific preset when using DLSS",
             &[
-                "Auto",
-                "K (transformer)",
-                "M (transformer)",
-                "L (transformer)",
-                "NVIDIA default",
-                "E (CNN)",
-                "F (CNN)",
-                "J (transformer)",
+                "Automatic",
+                "Transformer K",
+                "Transformer M",
+                "Transformer L",
+                "Library default",
+                "CNN E",
+                "CNN F",
+                "Transformer J",
+                "Transformer by quality",
+                "CNN (less memory)",
             ],
             &[],
         ),
@@ -1751,12 +1753,23 @@ pub fn runtime_settings() -> Vec<Setting> {
             ..s(
                 "picture.dlss_model",
                 "DLSS model",
-                "Auto chooses a model for the installed DLSS library and quality. J, K, L and M are transformer models; E and F are CNN models. Default lets NVIDIA choose",
+                "Automatic picks a model for the installed DLSS library, render size and video memory. Choose a letter to request the same preset at every size. The driver can override it",
                 Value::String("auto".into()),
                 SettingKind::Enum {
-                    choices: ["auto", "k", "m", "l", "default", "e", "f", "j"]
-                        .map(String::from)
-                        .into(),
+                    choices: [
+                        "auto",
+                        "k",
+                        "m",
+                        "l",
+                        "default",
+                        "e",
+                        "f",
+                        "j",
+                        "transformer",
+                        "cnn",
+                    ]
+                    .map(String::from)
+                    .into(),
                 },
             )
         },
