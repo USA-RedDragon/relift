@@ -473,20 +473,34 @@ void nvn_trace_arm(const char *dir, uint64_t from)
     tr.frames = tr.done + 1;
 }
 
+/** @brief Only a present boundary proves that the command stream reached the end of its frame. */
+static void close_frame(bool presented)
+{
+    if (!tr.out)
+        return;
+    bool ok = !ferror(tr.out);
+    if (fclose(tr.out) != 0)
+        ok = false;
+    tr.out = NULL;
+    pthread_mutex_lock(&ord.lock);
+    if (!ord.f || ferror(ord.f))
+        ok = false;
+    if (ord.f && fclose(ord.f) != 0)
+        ok = false;
+    ord.f = NULL;
+    pthread_mutex_unlock(&ord.lock);
+    nvn_trace_active = false;
+    tr.done++;
+    char marker[640];
+    snprintf(marker, sizeof marker, "%s/INCOMPLETE", tr.frame_dir);
+    if (!presented || !ok || remove(marker) != 0)
+        rl_log(RL_LOG_WARN, "nvn", "incomplete frame trace in %s", tr.frame_dir);
+}
+
 void nvn_trace_disarm(void)
 {
     tr.from = UINT64_MAX;
-    if (tr.out) {
-        fclose(tr.out);
-        tr.out = NULL;
-        pthread_mutex_lock(&ord.lock);
-        if (ord.f)
-            fclose(ord.f);
-        ord.f = NULL;
-        pthread_mutex_unlock(&ord.lock);
-        nvn_trace_active = false;
-        tr.done++;
-    }
+    close_frame(false);
 }
 
 void nvn_trace_present(replay *r)
@@ -521,17 +535,7 @@ void nvn_trace_present(replay *r)
         nvn_wrote(rl_mem_base(), watch_at, watch_size);
         watch_hash = hash_bytes(rl_mem_base() + watch_at, watch_size);
     }
-    if (tr.out) {
-        fclose(tr.out);
-        tr.out = NULL;
-        pthread_mutex_lock(&ord.lock);
-        if (ord.f)
-            fclose(ord.f);
-        ord.f = NULL;
-        pthread_mutex_unlock(&ord.lock);
-        nvn_trace_active = false;
-        tr.done++;
-    }
+    close_frame(true);
     bool wide = nvn_trace_wide_draws != tr.wide_seen;
     tr.wide_seen = nvn_trace_wide_draws;
     if (tr.from == UINT64_MAX || g.presents < tr.from || tr.done >= tr.frames || (tr.gbuffer && !wide))
@@ -544,6 +548,13 @@ void nvn_trace_present(replay *r)
     make_dir(sub);
     snprintf(sub, sizeof sub, "%s/imgs", tr.frame_dir);
     make_dir(sub);
+    /* Leave evidence even when an external watchdog kills the process between two commands. */
+    snprintf(sub, sizeof sub, "%s/INCOMPLETE", tr.frame_dir);
+    FILE *marker = fopen(sub, "w");
+    if (!marker || fclose(marker) != 0) {
+        rl_log(RL_LOG_WARN, "nvn", "cannot mark a trace in progress in %s", tr.frame_dir);
+        return;
+    }
     snprintf(sub, sizeof sub, "%s/trace.jsonl", tr.frame_dir);
     tr.out = fopen(sub, "w");
     snprintf(sub, sizeof sub, "%s/order.jsonl", tr.frame_dir);
