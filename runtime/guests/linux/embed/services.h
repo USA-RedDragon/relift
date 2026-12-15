@@ -4,6 +4,35 @@
 #include "locale.h"
 #include <stdio.h>
 
+/* The only loader-visible object is the embedded ELF. A gate or a return
+ * cookie belongs to the host, so it has no guest Dl_info. */
+static void sysv_dladdr(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t addr = c->r[7], out = c->r[6];
+    embed_image *im = c->thread->image;
+    c->r[0] = 0;
+    for (size_t i = 0; i < im->count; ++i) {
+        if (addr < ELF_BASE || addr < im->regions[i].lo || addr >= im->regions[i].hi)
+            continue;
+        if (!embed_access(c, out, 32, 1, 1))
+            return;
+        if (!im->module_name) {
+            im->module_name = heap_alloc(im, sizeof module_file);
+            if (!im->module_name) {
+                embed_fault(c, RESOURCE);
+                return;
+            }
+            memcpy(mem + im->module_name, module_file, sizeof module_file);
+        }
+        rl_st64(mem, out, im->module_name);
+        rl_st64(mem, out + 8, ELF_BASE);
+        rl_st64(mem, out + 16, 0);
+        rl_st64(mem, out + 24, 0);
+        c->r[0] = 1;
+        return;
+    }
+}
+
 static void sysv_fflush(rl_ctx *c, uint8_t *mem)
 {
     uint64_t token = c->r[7];
