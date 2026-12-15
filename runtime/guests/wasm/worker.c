@@ -231,6 +231,7 @@ typedef struct {
     pipe_pair *pair;
     unsigned side;
     rlw_val self;
+    int started;
 } endpoint;
 
 static endpoint *port_ptr(rlw_realm *r, rlw_val obj)
@@ -273,13 +274,25 @@ static rlw_val close_port(rlw_realm *r, void *data, rlw_val self, const rlw_val 
     return RLW_UNDEFINED;
 }
 
+static rlw_val start_port(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data; (void)a; (void)n;
+    endpoint *p = port_ptr(r, self);
+    if (p && p->pair)
+        p->started = 1;
+    return RLW_UNDEFINED;
+}
+
 static void poll_port(rlw_realm *r, rlw_val self)
 {
     endpoint *p = port_ptr(r, self);
     if (!p || !p->pair)
         return;
     rlw_val fn = rlw_get(r, self, "onmessage");
-    if (rlw_kind(r, fn) == RLW_K_FUNCTION) {
+    int handler = rlw_kind(r, fn) == RLW_K_FUNCTION;
+    if (handler)
+        p->started = 1;
+    if (p->started) {
         pipe_pair *pair = p->pair;
         pthread_mutex_lock(&pair->lock);
         channel *in = &pair->inbox[p->side];
@@ -292,7 +305,8 @@ static void poll_port(rlw_realm *r, rlw_val self)
         }
         pthread_mutex_unlock(&pair->lock);
         if (msg) {
-            dispatch_message(r, self, fn, msg);
+            if (handler)
+                dispatch_message(r, self, fn, msg);
             discard(msg);
         }
     }
@@ -337,9 +351,10 @@ static rlw_val new_port(rlw_realm *r, pipe_pair *pair, unsigned side)
     endpoint *p = malloc(sizeof *p);
     if (!p)
         abort();
-    *p = (endpoint){pair, side, port};
+    *p = (endpoint){pair, side, port, 0};
     rlw_set(r,port,"\001port",rlw_host(r,PORT,p,drop_port));
     rlw_set(r,port,"postMessage",rlw_function(r,port_post,NULL));
+    rlw_set(r,port,"start",rlw_function(r,start_port,NULL));
     rlw_set(r,port,"close",rlw_function(r,close_port,NULL));
     rlw_watch(r, port, poll_port);
     return port;
