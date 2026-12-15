@@ -77,6 +77,7 @@ static rlw_val listen(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, 
         listener l = w->listeners[i];
         if (self == l.target && a[1] == l.fn && !strcmp(type, rlw_str(r, l.type, NULL))) {
             if (!add) {
+                rlw_release(r, l.target);
                 rlw_release(r, l.fn);
                 rlw_release(r, l.type);
                 memmove(w->listeners+i, w->listeners+i+1, (--w->count-i)*sizeof(l));
@@ -89,7 +90,7 @@ static rlw_val listen(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, 
         if (!list)
             abort();
         w->listeners = list;
-        list[w->count++] = (listener){self, rlw_retain(r,a[0]), rlw_retain(r,a[1])};
+        list[w->count++] = (listener){rlw_retain(r,self), rlw_retain(r,a[0]), rlw_retain(r,a[1])};
     }
     return RLW_UNDEFINED;
 }
@@ -104,6 +105,36 @@ static rlw_val remove_listener(rlw_realm *r, void *data, rlw_val self, const rlw
     return listen(r, data, self, a, n, 0);
 }
 
+static int media_matches(const char *query, int x, int y)
+{
+    return !strcmp(query,"all") || !strcmp(query,"screen") ||
+        (!strcmp(query,"(orientation: landscape)") && x > y) ||
+        (!strcmp(query,"(orientation: portrait)") && x <= y) ||
+        (!strcmp(query,"(prefers-color-scheme: dark)") && SDL_GetSystemTheme() == SDL_SYSTEM_THEME_DARK) ||
+        ((!strcmp(query,"(pointer: fine)") || !strcmp(query,"(any-pointer: fine)")) && SDL_HasMouse()) ||
+        (!strcmp(query,"(pointer: coarse)") && !SDL_HasMouse() && SDL_HasScreenKeyboardSupport());
+}
+
+static rlw_val media_listener(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    if (!n)
+        return RLW_UNDEFINED;
+    rlw_val args[] = {text(r,"change"),a[0]};
+    rlw_val result = listen(r,data,self,args,2,1);
+    rlw_release(r,args[0]);
+    return result;
+}
+
+static rlw_val media_remove(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    if (!n)
+        return RLW_UNDEFINED;
+    rlw_val args[] = {text(r,"change"),a[0]};
+    rlw_val result = listen(r,data,self,args,2,0);
+    rlw_release(r,args[0]);
+    return result;
+}
+
 static rlw_val match_media(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
 {
     (void)self;
@@ -114,17 +145,14 @@ static rlw_val match_media(rlw_realm *r, void *data, rlw_val self, const rlw_val
     int x, y;
     if (!SDL_GetWindowSize(w->window,&x,&y))
         return RLW_NULL;
-    int matches = !strcmp(query,"all") || !strcmp(query,"screen") ||
-        (!strcmp(query,"(orientation: landscape)") && x > y) ||
-        (!strcmp(query,"(orientation: portrait)") && x <= y) ||
-        (!strcmp(query,"(prefers-color-scheme: dark)") && SDL_GetSystemTheme() == SDL_SYSTEM_THEME_DARK) ||
-        ((!strcmp(query,"(pointer: fine)") || !strcmp(query,"(any-pointer: fine)")) && SDL_HasMouse()) ||
-        (!strcmp(query,"(pointer: coarse)") && !SDL_HasMouse() && SDL_HasScreenKeyboardSupport());
+    int matches = media_matches(query,x,y);
     rlw_val list = rlw_instance(r,"MediaQueryList");
     rlw_set(r,list,"matches",rlw_bool(matches));
     rlw_set(r,list,"media",rlw_retain(r,args[0]));
     rlw_set(r,list,"addEventListener",rlw_function(r,add_listener,w));
     rlw_set(r,list,"removeEventListener",rlw_function(r,remove_listener,w));
+    rlw_set(r,list,"addListener",rlw_function(r,media_listener,w));
+    rlw_set(r,list,"removeListener",rlw_function(r,media_remove,w));
     return list;
 }
 
@@ -251,6 +279,7 @@ rlw_val rlw_window_canvas(rlw_window *w) { return rlw_retain(w->r, w->canvas); }
 void rlw_window_free(rlw_window *w)
 {
     for (size_t i = 0; i < w->count; i++) {
+        rlw_release(w->r, w->listeners[i].target);
         rlw_release(w->r, w->listeners[i].fn);
         rlw_release(w->r, w->listeners[i].type);
     }
@@ -260,6 +289,36 @@ void rlw_window_free(rlw_window *w)
     rlw_release(w->r,w->canvas);
     rlw_release(w->r,w->store);
     free(w);
+}
+
+static void media_update(rlw_window *w, int x, int y)
+{
+    rlw_realm *r = w->r;
+    listener *copy = calloc(w->count,sizeof *copy);
+    if (!copy && w->count)
+        abort();
+    size_t n = 0;
+    for (size_t i=0;i<w->count;i++) {
+        listener l = w->listeners[i];
+        if (!rlw_instanceof(r,l.target,"MediaQueryList") || strcmp(rlw_str(r,l.type,NULL),"change"))
+            continue;
+        rlw_val media = rlw_get(r,l.target,"media"), old = rlw_get(r,l.target,"matches");
+        const char *query = rlw_str(r,media,NULL);
+        rlw_val matches = rlw_bool(query && media_matches(query,x,y));
+        if (matches != old)
+            copy[n++] = (listener){rlw_retain(r,l.target),matches,rlw_retain(r,l.fn)};
+        rlw_release(r,media); rlw_release(r,old);
+    }
+    for (size_t i=0;i<n;i++) {
+        listener l = copy[i];
+        rlw_set(r,l.target,"matches",l.type);
+        rlw_val event = rlw_instance(r,"MediaQueryListEvent");
+        rlw_set(r,event,"matches",l.type);
+        rlw_set(r,event,"media",rlw_get(r,l.target,"media"));
+        rlw_release(r,rlw_call(r,l.fn,l.target,&event,1));
+        rlw_release(r,event); rlw_release(r,l.target); rlw_release(r,l.fn);
+    }
+    free(copy);
 }
 
 void rlw_window_event(rlw_window *w, const SDL_Event *event)
@@ -290,6 +349,7 @@ void rlw_window_event(rlw_window *w, const SDL_Event *event)
     case SDL_EVENT_WINDOW_RESIZED:
         type = "resize";
         size(w,event->window.data1,event->window.data2);
+        media_update(w,event->window.data1,event->window.data2);
         e = rlw_instance(r,"Event");
         break;
     default: return;
