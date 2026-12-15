@@ -51,4 +51,5 @@ if [ "$(uname -m)" = x86_64 ]; then
     sh "$src/streams.sh" ../streams
     sh "$src/bytes.sh" ../bytes
     sh "$src/once.sh" ../once
+    sh "$src/locale.sh" ../locale
 fi

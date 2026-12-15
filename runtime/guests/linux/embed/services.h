@@ -1,6 +1,7 @@
 #include "core/embed/heap.h"
 #include "bytes.h"
 #include "thread.h"
+#include "locale.h"
 
 static void sysv_malloc(rl_ctx *c, uint8_t *mem)
 {
