@@ -4752,6 +4752,30 @@ static void od_end(void)
     rl_settings_set("nvn.memory", "auto");
 }
 
+/** A pending write to a marked unit updates its held shadow before a CPU access lands the guest bytes. */
+TEST(nvn_mirror_on_demand_reports_the_bank_read_for_a_held_shadow)
+{
+    od_env e;
+    nvn_mirror_marks_force(1);
+    od_boot(&e);
+    if (e.up) {
+        nvn_mirror_take();
+        nvn_mirror_check before, pending, landed;
+        nvn_mirror_check_take(&before);
+        CHECK(run_copy(&e.r, e.gpu, e.gpu + 8 * e.hp, 64));
+        nvn_mirror_check_take(&pending);
+        CHECK_EQ(pending.registered_bytes - before.registered_bytes, 256u);
+        CHECK_EQ(pending.landed_bytes - before.landed_bytes, 0u);
+        CHECK_EQ(pending.register_shadow_bytes - before.register_shadow_bytes, 256u);
+        CHECK_EQ(rl_ld32(e.m, e.at + 8 * e.hp + 4 * 5), 106u);
+        nvn_mirror_check_take(&landed);
+        CHECK_EQ(landed.landed_bytes - pending.landed_bytes, 256u);
+        CHECK_EQ(landed.register_shadow_bytes, pending.register_shadow_bytes);
+    }
+    od_end();
+    nvn_mirror_marks_force(0);
+}
+
 /* With RELIFT_NVN_MIRROR_ON_DEMAND unset, a Linux or Android host lands mirror readbacks on demand. */
 TEST(nvn_mirror_lands_on_demand_by_default_where_a_page_can_move_aside)
 {
