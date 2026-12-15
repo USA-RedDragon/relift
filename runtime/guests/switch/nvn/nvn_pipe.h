@@ -18,6 +18,33 @@
 
 #define NVN_MAX_SPECS 32u
 
+/** @brief Mirror DeviceCaps::warp: a selectable subgroup size is not the default size. */
+static inline VkShaderStageFlags nvn_pipe_warp32(const VkPhysicalDeviceVulkan13Features *f,
+                                                const VkPhysicalDeviceVulkan13Properties *p)
+{
+    if (!f->subgroupSizeControl || p->minSubgroupSize > 32 || p->maxSubgroupSize < 32)
+        return 0;
+    VkShaderStageFlags stages = p->requiredSubgroupSizeStages;
+    if (!f->computeFullSubgroups)
+        stages &= ~(VkShaderStageFlags)VK_SHADER_STAGE_COMPUTE_BIT;
+    return stages;
+}
+
+/** @brief Keep Fixed32 shuffle and ballot addressing valid even on devices whose default wave is wider. */
+static inline VkPipelineShaderStageCreateInfo nvn_pipe_stage(VkShaderStageFlags warp32, VkShaderStageFlagBits stage,
+                                                            VkShaderModule module, const VkSpecializationInfo *si)
+{
+    static const VkPipelineShaderStageRequiredSubgroupSizeCreateInfo size = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO, .requiredSubgroupSize = 32
+    };
+    return (VkPipelineShaderStageCreateInfo){ .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                                              .pNext = (warp32 & stage) ? &size : NULL,
+                                              .stage = stage,
+                                              .module = module,
+                                              .pName = "main",
+                                              .pSpecializationInfo = si };
+}
+
 /** @brief Everything a graphics pipeline is made from. All of it is zero before a draw fills it in. */
 typedef struct nvn_pipe_key {
     /** @brief Each stage's module by stable id (nvn_shader_id); the handle is made only while a pipeline is created. */
