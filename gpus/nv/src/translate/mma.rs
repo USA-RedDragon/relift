@@ -28,6 +28,7 @@
 //!
 //! [`HostProfile::coop_hmma`]: crate::translate::HostProfile::coop_hmma
 
+pub(super) mod narrow;
 pub(super) mod rdna;
 use super::{Ctx, Res, bad};
 use crate::program::Stage;
@@ -83,6 +84,9 @@ fn hmma(c: &mut Ctx, i: &Inst) -> Res<()> {
     }
     if i.ops.len() != 4 {
         return bad("HMMA operands");
+    }
+    if let (Some(bank), Some(args)) = (c.matrix_bank, c.matrix_args) {
+        return c.matrix_step(bank, args, k16);
     }
     let d = reg_of(&i.ops[0])?;
     let ra = reg_of(&i.ops[1])?;
@@ -254,7 +258,10 @@ impl Ctx {
         // A driver may inline even DontInline. Keep a single, branchless
         // dot in the loop: the integer model also handles every NaN and
         // infinity, with no second (finite-only) path for the driver to clone.
-        let looped = c.loop_hmma && c.hmma_callable();
+        if c.collecting() {
+            return Vec::new();
+        }
+        let looped = c.loop_hmma && (c.hmma_callable() || c.matrix_args.is_some());
         let dot = if c.host.native_f16 && !looped {
             c.dot8_float_fn()
         } else {

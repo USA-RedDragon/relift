@@ -1065,30 +1065,34 @@ impl Emit<'_> {
         }
         let gate = self.g.gate[b];
         let (first, end) = (self.g.blocks[b].first, self.g.blocks[b].end);
-        for k in first..end {
-            let i = &self.code.insts[k];
-            let pc = 16 * k as u64;
-            match gate {
-                Some(g) if uniform::gated(i) => {
-                    let on = self.on(c, g);
-                    let then = c.m.id();
-                    let merge = c.m.id();
-                    c.m.emit_void(op::SELECTION_MERGE, &[merge, 0]);
-                    c.m.emit_void(op::BRANCH_CONDITIONAL, &[on, then, merge]);
-                    c.m.emit_void(op::LABEL, &[then]);
-                    c.guarded(i, pc)?;
-                    c.m.emit_void(op::BRANCH, &[merge]);
-                    c.m.emit_void(op::LABEL, &[merge]);
+        let code = self.code;
+        super::mma::narrow::run(c, &code.insts, first..end, |c, range| {
+            for k in range {
+                let i = &self.code.insts[k];
+                let pc = 16 * k as u64;
+                match gate {
+                    Some(g) if uniform::gated(i) => {
+                        let on = self.on(c, g);
+                        let then = c.m.id();
+                        let merge = c.m.id();
+                        c.m.emit_void(op::SELECTION_MERGE, &[merge, 0]);
+                        c.m.emit_void(op::BRANCH_CONDITIONAL, &[on, then, merge]);
+                        c.m.emit_void(op::LABEL, &[then]);
+                        c.guarded(i, pc)?;
+                        c.m.emit_void(op::BRANCH, &[merge]);
+                        c.m.emit_void(op::LABEL, &[merge]);
+                    }
+                    Some(g) if i.mnemonic == "BAR" => {
+                        c.bar_live = Some(self.on(c, g));
+                        let r = c.guarded(i, pc);
+                        c.bar_live = None;
+                        r?;
+                    }
+                    _ => c.guarded(i, pc)?,
                 }
-                Some(g) if i.mnemonic == "BAR" => {
-                    c.bar_live = Some(self.on(c, g));
-                    let r = c.guarded(i, pc);
-                    c.bar_live = None;
-                    r?;
-                }
-                _ => c.guarded(i, pc)?,
             }
-        }
+            Ok(())
+        })?;
         if self.code.asserts.contains(&end) {
             c.assert_record(end);
         }

@@ -146,6 +146,54 @@ fn movm_plans_the_warp() {
 }
 
 #[test]
+fn narrow_hmmas_share_a_single_step_site() {
+    let one = w(0x0c4f_f000_0000_080a, 0x0000_0008_040c_723c);
+    for guarded in [false, true] {
+        let mut words = [one; 129];
+        if guarded {
+            words[0] &= !(7 << 12);
+        }
+        let opts = Options {
+            host: HostProfile::lavapipe(),
+            ..Options::default()
+        };
+        let s = translate_with(&program(&words), &opts).unwrap();
+        assert_eq!(
+            s.interface.host.warp,
+            if guarded {
+                WarpPath::Simt
+            } else {
+                WarpPath::Shared
+            }
+        );
+        let calls = spirv_ops(&s.spirv)
+            .into_iter()
+            .filter(|&op| op == 57)
+            .count();
+        assert!(calls <= 20, "{guarded}: {calls} expanded steps");
+        assert!(s.spirv.len() < 20000, "{} words", s.spirv.len());
+        if guarded {
+            let mut rest = &s.spirv[5..];
+            let mut arrays = std::collections::BTreeMap::new();
+            while !rest.is_empty() {
+                let (insn, next) = rest.split_at((rest[0] >> 16) as usize);
+                match insn[0] & 65535 {
+                    28 => {
+                        arrays.insert(insn[1], insn[2]);
+                    }
+                    46 => assert!(
+                        !arrays.get(&insn[1]).is_some_and(|t| arrays.contains_key(t)),
+                        "nested array clear expands on software drivers"
+                    ),
+                    _ => {}
+                }
+                rest = next;
+            }
+        }
+    }
+}
+
+#[test]
 fn many_software_hmmas_bound_the_inlined_step_count() {
     let one = w(0x0c4f_f000_0000_080a, 0x0000_0008_040c_723c);
     let p = program(&[one; 768]);
