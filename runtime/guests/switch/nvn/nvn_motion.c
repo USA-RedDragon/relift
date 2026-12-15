@@ -753,11 +753,11 @@ static void check(const record *a, const record *b)
         }
     M.checks++;
     if (M.log > 0 && ntop) {
-        char b[400];
+        char tb[400];
         int o = 0;
         for (uint32_t t = 0; t < ntop && t < 5; t++)
-            o += snprintf(b + o, sizeof b - (size_t)o, " [bank %u +0x%x f%u %.3f]", top[t].k, top[t].off, top[t].f, top[t].s);
-        rl_log(RL_LOG_INFO, "nvn", "motion top:%s", b);
+            o += snprintf(tb + o, sizeof tb - (size_t)o, " [bank %u +0x%x f%u %.3f]", top[t].k, top[t].off, top[t].f, top[t].s);
+        rl_log(RL_LOG_INFO, "nvn", "motion top:%s", tb);
     }
     if (M.log > 0) {
         uint32_t zero = 0, one = 0, inside = 0;
@@ -826,8 +826,7 @@ static void check(const record *a, const record *b)
     /* The camera moved enough to tell (a still camera's reprojection misses 5% of samples or more), and the candidate
      * at least halves what a still camera misses; it holds for over 85% of samples, or over 60% and 25 points above a
      * still camera (a fast pan leaves more samples disoccluded or between depth samples). */
-    bool good = moved && still >= 0 && still <= 0.95 && 1.0 - best <= 0.5 * (1.0 - still) &&
-                (best > 0.85 || (best > 0.6 && best - still >= 0.25));
+    bool good = moved && rl_camfind_accepts(best, still);
     if (M.log > 0)
         rl_log(RL_LOG_INFO, "nvn",
                "motion check: %u candidates, best bank %u +0x%x flags %u scores %.3f, still camera %.3f%s", n, bb, bo,

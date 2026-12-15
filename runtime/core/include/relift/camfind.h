@@ -94,6 +94,14 @@ RL_RUNTIME_API bool rl_camfind_same_kind(const float m[16], const float ref[16],
  * lengths apart from the depth direction, rl_camfind_row_major's layout by flags) is not 1 (within 5%) unless the scene itself is square. A
  * world-to-view matrix (unit axes, no focal scaling) gives 1 and is no camera of a wide scene. False for a matrix that is no perspective.
  */
+/**
+ * @brief Whether a best candidate scoring best against a still camera's still may be voted for: it at least halves
+ * what a still camera misses and holds for over 85% of samples, or over 60% and 25 points above still, or (a moving
+ * scene's grass, characters and water pull a right camera's score down: Scarlet's field scores 0.45 to 0.75) over 45%
+ * and 35 points above still.
+ */
+RL_RUNTIME_API bool rl_camfind_accepts(double best, double still);
+
 RL_RUNTIME_API bool rl_camfind_fits_image(const float m[16], uint32_t flags, uint32_t w, uint32_t h);
 
 RL_RUNTIME_API const char *rl_camfind_kind_why(const float m[16], const float ref[16], uint32_t flags);

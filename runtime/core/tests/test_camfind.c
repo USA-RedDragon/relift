@@ -364,3 +364,16 @@ TEST(camfind_a_view_matrix_with_unit_axes_is_no_camera_of_a_wide_scene)
     CHECK(rl_camfind_fits_image(proj, 0, 1280, 576));
     CHECK(rl_camfind_fits_image(proj, 0, 1024, 1024));
 }
+
+TEST(camfind_accepts_a_right_camera_in_a_busy_field_but_not_a_still_one)
+{
+    /* Scarlet P14-P16 field checks: the projection scores 0.50 to 0.75 against 0.06 to 0.10 for a still camera */
+    CHECK(rl_camfind_accepts(0.536, 0.104));
+    CHECK(rl_camfind_accepts(0.488, 0.063));
+    CHECK(rl_camfind_accepts(0.9, 0.5));
+    /* nothing moved: a still camera scores as well as the candidate */
+    CHECK(!rl_camfind_accepts(0.45, 0.40));
+    CHECK(!rl_camfind_accepts(0.82, 0.81));
+    CHECK(!rl_camfind_accepts(0.317, 0.044));
+    CHECK(!rl_camfind_accepts(0.7, -1));
+}
