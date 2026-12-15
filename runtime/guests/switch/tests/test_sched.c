@@ -9,6 +9,7 @@
  * are host functions with the lifted signature.
  */
 #include "t.h"
+#include "gdbstub.h"
 
 #include "nvn/nvn_priv.h"
 #include "nvn/nvn_async.h"
@@ -615,6 +616,25 @@ TEST(set_thread_core_mask_migrates_the_thread)
     CHECK_EQ(t_svc(c, SVC_SET_THREAD_CORE_MASK, m, 5, 0x1, 0, 0, 0), KR_INVALID_CPU_CORE);
     CHECK_EQ(t_svc(c, SVC_SET_THREAD_CORE_MASK, m, (uint64_t)-1, 0x3, 0, 0, 0), 0);
 }
+
+#if defined(RL_DEBUG_STUB)
+TEST(scheduler_trace_names_the_queues_and_migration_decision)
+{
+    setenv("RELIFT_SCHED_QUEUES", "0:100", 1);
+    uint64_t heap;
+    rl_ctx *c = setup(&heap);
+    unsetenv("RELIFT_SCHED_QUEUES");
+    uint32_t t = spawn(c, heap, F_FLAG, 0, 44, 0);
+    CHECK_EQ(t_svc(c, SVC_SET_THREAD_CORE_MASK, t, 0, 0x3, 0, 0, 0), 0);
+    CHECK_EQ(start(c, t), 0);
+    CHECK_EQ(join(c, heap, t), 0);
+    char log[16384];
+    rl_log_tail(log, sizeof log, 64);
+    CHECK(strstr(log, "core=0 scheduled=") != NULL);
+    CHECK(strstr(log, "core=1 suggested=") != NULL);
+    CHECK(strstr(log, "decision=migrate") != NULL);
+}
+#endif
 
 TEST(a_ready_thread_moves_to_an_idle_core_of_its_mask)
 {

@@ -32,8 +32,10 @@
 #include "hos.h"
 #include "vi.h"
 
+#include <relift/frame.h>
 #include <relift/settings.h>
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -184,6 +186,34 @@ static void set_selected(int32_t c, hos_thread *t)
     k->selected = t;
 }
 
+static uint64_t queue_first, queue_last;
+static bool queue_trace;
+
+static void trace_queue(int32_t c, const hos_runq *q, const char *name, uint64_t frame)
+{
+    hos_sched *s = &hos.sched;
+    hos_core *k = &s->cores[c];
+    bool taken = false;
+    for (hos_thread *t = q_first(q, c); t; t = q_next(q, c, t)) {
+        const char *why;
+        if (q == &s->scheduled)
+            why = t == k->selected ? "selected" : "behind-head";
+        else if (k->selected)
+            why = "occupied";
+        else if (taken)
+            why = "behind-candidate";
+        else if (t->active_core >= 0 && s->cores[t->active_core].selected == t)
+            why = q_at(&s->scheduled, t->active_core, 1) ? "fallback" : "would-idle-source";
+        else {
+            taken = true;
+            why = t->prio < 2 ? "kernel" : "migrate";
+        }
+        rl_log(RL_LOG_INFO, "sched", "%llu frame=%llu core=%d %s=%llu prio=%d mask=%llx active=%d current=%d state=%d ready=%d wait=%d decision=%s",
+               (unsigned long long)rl_clock_ns(), (unsigned long long)frame, c, name, (unsigned long long)t->id,
+               t->prio, (unsigned long long)t->affinity, t->active_core, t->cur_core, t->state, t->runnable, t->wait_kind, why);
+    }
+}
+
 static void select_threads(void)
 {
     hos_sched *s = &hos.sched;
@@ -193,6 +223,19 @@ static void select_threads(void)
     for (int32_t c = 0; c < hos_cores(); c++)
         set_selected(c, q_first(&s->scheduled, c));
     for (int32_t c = 0; c < hos_cores(); c++) {
+        if (queue_trace) {
+            uint64_t frame = rl_frame_count();
+            if (frame >= queue_first && frame <= queue_last) {
+                hos_core *k = &s->cores[c];
+                rl_log(RL_LOG_INFO, "sched", "%llu frame=%llu core=%d selected=%llu holder=%llu pinned=%llu",
+                       (unsigned long long)rl_clock_ns(), (unsigned long long)frame, c,
+                       (unsigned long long)(k->selected ? k->selected->id : 0),
+                       (unsigned long long)(k->holder ? k->holder->id : 0),
+                       (unsigned long long)(k->pinned ? k->pinned->id : 0));
+                trace_queue(c, &s->scheduled, "scheduled", frame);
+                trace_queue(c, &s->suggested, "suggested", frame);
+            }
+        }
         if (q_first(&s->scheduled, c))
             continue;
         int32_t src[HOS_MAX_CORES];
@@ -433,6 +476,13 @@ static uint64_t trace_thread_id(void)
 
 void hos_sched_init(void)
 {
+    const char *range = getenv("RELIFT_SCHED_QUEUES");
+    unsigned long long first, last;
+    queue_trace = range && sscanf(range, "%llu:%llu", &first, &last) == 2;
+    if (queue_trace) {
+        queue_first = first;
+        queue_last = last;
+    }
     const char *cache = getenv("RELIFT_SCHED_YIELD_CACHE");
     yield_cache_enabled = cache && strcmp(cache, "1") == 0;
     __atomic_add_fetch(&yield_epoch, 1, __ATOMIC_RELEASE);
