@@ -301,7 +301,7 @@ impl Launcher {
             self.source = Some(Default::default());
         }
         self.components.tick();
-        if self.components.queue().unfinished() > 0 {
+        if self.components.checking() || self.components.queue().unfinished() > 0 {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
         let mut entries: Vec<Entry> = Vec::new();

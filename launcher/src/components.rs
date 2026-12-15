@@ -78,17 +78,9 @@ impl Component {
     }
 }
 
-#[derive(Deserialize)]
-struct Index {
-    components: Vec<Component>,
-}
-
 /// Compares dotted versions number by number, so 0.10.0 is newer than 0.9.0.
-fn version_key(v: &str) -> Vec<u64> {
-    v.trim_start_matches('v')
-        .split(['.', '-'])
-        .map(|p| p.parse().unwrap_or(0))
-        .collect()
+pub(crate) fn version_key(v: &str) -> Option<semver::Version> {
+    semver::Version::parse(v.trim_start_matches('v')).ok()
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -98,64 +90,6 @@ pub struct Catalog {
 }
 
 impl Catalog {
-    /// Reads an index. A relative `url` is resolved against `base` (the index's own folder or
-    /// address), so a folder holding an index and its files works wherever it is put.
-    pub fn parse(text: &str, base: &str) -> Result<Self, String> {
-        let index: Index = serde_json::from_str(text)
-            .map_err(|e| format!("The components list is not valid: {e}"))?;
-        let mut newest: BTreeMap<String, Component> = BTreeMap::new();
-        let mut order = Vec::new();
-        for mut c in index.components {
-            if !c.url.contains("://") && !Path::new(&c.url).is_absolute() {
-                c.url = format!("{}/{}", base.trim_end_matches('/'), c.url);
-            }
-            if let Some(h) = &c.sha256 {
-                if h.len() != 64 || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
-                    return Err(format!(
-                        "{} lists a checksum that is not sha256.",
-                        c.title()
-                    ));
-                }
-            }
-            let id = c.id();
-            match newest.get(&id) {
-                Some(old) if version_key(&old.version) >= version_key(&c.version) => {
-                    if let Some(kept) = newest.get_mut(&id) {
-                        kept.guest_label = kept.guest_label.take().or(c.guest_label);
-                        kept.host_label = kept.host_label.take().or(c.host_label);
-                    }
-                }
-                Some(old) => {
-                    // A newer entry that leaves out a label keeps the older entry's.
-                    c.guest_label = c.guest_label.or_else(|| old.guest_label.clone());
-                    c.host_label = c.host_label.or_else(|| old.host_label.clone());
-                    newest.insert(id, c);
-                }
-                None => {
-                    order.push(id.clone());
-                    newest.insert(id, c);
-                }
-            }
-        }
-        Ok(Self {
-            components: order
-                .into_iter()
-                .filter_map(|id| newest.remove(&id))
-                .collect(),
-        })
-    }
-
-    /// Reads an index from a path or `file://` address. Web addresses are fetched by the caller.
-    pub fn load(location: &str) -> Result<Self, String> {
-        let path = PathBuf::from(location.strip_prefix("file://").unwrap_or(location));
-        let text = std::fs::read_to_string(&path)
-            .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
-        let base = path
-            .parent()
-            .map_or(String::new(), |p| p.display().to_string());
-        Self::parse(&text, &base)
-    }
-
     /// Guests that have a runtime, as (id, label), in index order.
     pub fn guests(&self) -> Vec<(String, String)> {
         let mut seen = BTreeSet::new();
@@ -488,18 +422,40 @@ pub fn runtime_for(
 mod tests {
     use super::*;
 
-    const INDEX: &str = r#"{"components":[
-      {"kind":"cli","host":"linux-x64","version":"0.1.0","url":"relift-0.1.0-linux-x64","size":38000000,"sha256":null},
-      {"kind":"runtime","guest":"gb","guest_label":"Game Boy","host":"linux-x64","host_label":"Linux","version":"0.1.0","url":"rt-gb-linux.tar","size":18000000,"sha256":null},
-      {"kind":"runtime","guest":"gb","host":"android-arm64","version":"0.1.0","url":"rt-gb-android.tar","size":19000000,"sha256":null},
-      {"kind":"runtime","guest":"switch","guest_label":"Nintendo Switch","host":"linux-x64","host_label":"Linux","version":"0.1.0","url":"rt-switch-linux.tar","size":60000000,"sha256":null},
-      {"kind":"runtime","guest":"switch","host":"android-arm64","version":"0.1.0","url":"rt-switch-android.tar","size":61000000,"sha256":null},
-      {"kind":"runtime","guest":"gb","host":"linux-x64","version":"0.10.0","url":"rt-gb-linux-10.tar","size":18100000,"sha256":null},
-      {"kind":"runtime","guest":"gb","host":"linux-x64","version":"0.9.0","url":"rt-gb-linux-9.tar","size":17900000,"sha256":null}
-    ]}"#;
-
     fn catalog() -> Catalog {
-        Catalog::parse(INDEX, "/rel").unwrap()
+        let dir = root(&format!("list-{:?}", std::thread::current().id()));
+        let mut releases = Vec::new();
+        for (version, files) in [
+            (
+                "0.10.0",
+                vec![
+                    ("relift-linux-x64", 38000000),
+                    ("runtime-gb-linux-x64.tar.zst", 18100000),
+                    ("runtime-gb-android-arm64.tar.zst", 19000000),
+                    ("runtime-switch-linux-x64.tar.zst", 60000000),
+                    ("runtime-switch-android-arm64.tar.zst", 61000000),
+                ],
+            ),
+            ("0.9.0", vec![("runtime-gb-linux-x64.tar.zst", 17900000)]),
+        ]
+        .into_iter()
+        .rev()
+        {
+            let mut assets = Vec::new();
+            let mut sums = String::new();
+            for (name, size) in files {
+                sums.push_str(&format!("{}  {name}\n", "a".repeat(64)));
+                assets
+                    .push(serde_json::json!({"name":name,"size":size,"browser_download_url":name}));
+            }
+            std::fs::create_dir_all(dir.join(version)).unwrap();
+            crate::fixture_file(dir.join(version).join("SHA256SUMS"), sums).unwrap();
+            assets.push(serde_json::json!({"name":"SHA256SUMS","size":100,"browser_download_url":format!("{version}/SHA256SUMS")}));
+            releases.push(serde_json::json!({"tag_name":version,"assets":assets,"draft":false,"prerelease":false}));
+        }
+        let path = dir.join("releases.json");
+        crate::fixture_file(&path, serde_json::to_vec(&releases).unwrap()).unwrap();
+        crate::releases::fixture(path.to_str().unwrap(), false, None).unwrap()
     }
 
     fn set(items: &[&str]) -> BTreeSet<String> {
@@ -624,12 +580,9 @@ mod tests {
     }
 
     #[test]
-    fn indexes_resolve_relative_addresses_and_reject_bad_checksums() {
-        let c = catalog();
-        assert_eq!(c.components[0].url, "/rel/relift-0.1.0-linux-x64");
-        let bad = r#"{"components":[{"kind":"cli","host":"h","version":"1","url":"u","size":1,"sha256":"abc"}]}"#;
-        assert!(Catalog::parse(bad, "/").unwrap_err().contains("not sha256"));
-        assert!(Catalog::parse("nope", "/").is_err());
+    fn fixtures_resolve_relative_addresses_and_reject_remote_indexes() {
+        assert!(catalog().components[0].url.ends_with("relift-linux-x64"));
+        assert!(crate::releases::fixture("https://example.invalid/releases", false, None).is_err());
     }
 
     #[test]
@@ -645,8 +598,8 @@ mod tests {
         assert_eq!(
             c.hosts(),
             [
-                ("linux-x64".into(), "Linux".into()),
-                ("android-arm64".into(), "android-arm64".into())
+                ("linux-x64".into(), "Linux · x86-64".into()),
+                ("android-arm64".into(), "Android · ARM64".into())
             ]
         );
     }

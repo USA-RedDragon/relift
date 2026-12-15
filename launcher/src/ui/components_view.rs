@@ -442,6 +442,7 @@ pub(super) fn get(
     mgr: &mut Manager,
     goto: &mut Option<Tab>,
 ) {
+    mgr.discover();
     let catalog = mgr.catalog().cloned().map_err(str::to_string);
     let bar_height = if catalog.is_ok() { 72. } else { 0. };
     let body = Rect::from_min_max(rect.min, pos2(rect.max.x, rect.max.y - bar_height));

@@ -537,15 +537,29 @@ impl Transport for CurlTransport {
             return Err("This address is not a web link.".into());
         }
         let mut cmd = relift_proc::command("curl");
-        cmd.args(["--fail", "--silent", "--show-error", "--location"])
-            .args([
-                "--connect-timeout",
-                "20",
-                "--speed-limit",
-                "1",
-                "--speed-time",
-                "30",
-            ]);
+        cmd.args([
+            "-q",
+            "--globoff",
+            "--user-agent",
+            "relift-launcher",
+            "--fail",
+            "--silent",
+            "--show-error",
+            "--location",
+        ])
+        .args([
+            "--connect-timeout",
+            "20",
+            "--speed-limit",
+            "1",
+            "--speed-time",
+            "30",
+        ]);
+        if url.starts_with("https://") {
+            cmd.args(["--proto", "=https"]);
+        } else {
+            cmd.args(["--noproxy", "*", "--max-redirs", "0"]);
+        }
         if start > 0 {
             cmd.args(["--range", &format!("{start}-")]);
         }

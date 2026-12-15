@@ -834,12 +834,13 @@ mod tests {
             std::env::temp_dir().join(format!("relift-launcher-ui-idx-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let index = dir.join("index.json");
+        let index = dir.join("releases.json");
         crate::fixture_file(
-            &index,
-            r#"{"components":[{"kind":"runtime","guest":"gb","guest_label":"Game Boy","host":"linux-x64","host_label":"Linux","version":"1","url":"f","size":5000000,"sha256":null}]}"#,
+            dir.join("SHA256SUMS"),
+            format!("{}  runtime-gb-linux-x64.tar.zst\n", "a".repeat(64)),
         )
         .unwrap();
+        crate::fixture_file(&index,r#"[{"tag_name":"1","draft":false,"prerelease":false,"assets":[{"name":"runtime-gb-linux-x64.tar.zst","browser_download_url":"runtime-gb-linux-x64.tar.zst","size":5000000},{"name":"SHA256SUMS","size":95,"browser_download_url":"SHA256SUMS"}]}]"#).unwrap();
         let mut mgr = Manager::new(
             Some(dir.join("root")),
             index.to_str(),
