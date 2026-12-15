@@ -83,7 +83,7 @@ fn mem1() -> Vec<u8> {
 
 #[test]
 fn the_abi_hands_lesson8s_frame_to_the_sink() {
-    assert_eq!(rlfl_abi(), 3);
+    assert_eq!(rlfl_abi(), 4);
     let mem = mem1();
     let mut seen = Seen::default();
     let sink = RlflSink {
@@ -132,6 +132,11 @@ fn the_abi_hands_lesson8s_frame_to_the_sink() {
             clear_zvalue: 0xFF_FFFF,
             frame: 2,
             pixel_format: 0,
+            stride: 1280,
+            filter: [16, 32, 16],
+            clamp: 3,
+            y_scale: 256,
+            ..Default::default()
         }
     );
 }
@@ -182,5 +187,6 @@ fn the_structs_have_the_headers_layout() {
     assert_eq!(offset_of!(RlflDraw, scissor), 80 + 8 * 40 + 24);
     assert_eq!(offset_of!(RlflCopy, frame), 48);
     assert_eq!(offset_of!(RlflCopy, pixel_format), 56);
-    assert_eq!(size_of::<RlflCopy>(), 64);
+    assert_eq!(offset_of!(RlflCopy, stride), 60);
+    assert_eq!(size_of::<RlflCopy>(), 112);
 }

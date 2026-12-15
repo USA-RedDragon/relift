@@ -87,6 +87,82 @@ static uint32_t px(const uint8_t *f, unsigned x, unsigned y)
     return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
 }
 
+/** @brief A list containing a masked clear, several copies, then a draw sampling the overwritten texture. */
+static void bp(uint8_t **p, uint8_t reg, uint32_t value)
+{
+    *(*p)++ = 0x61;
+    *(*p)++ = reg;
+    *(*p)++ = (uint8_t)(value >> 16);
+    *(*p)++ = (uint8_t)(value >> 8);
+    *(*p)++ = (uint8_t)value;
+}
+
+static void copy_list(uint8_t *mem, const uint8_t *stream, size_t n, const uint8_t *red)
+{
+    rl_gxvk *vk = rl_gxvk_create();
+    CHECK(vk != NULL);
+    if (!vk)
+        return;
+    rlfl_sink sink;
+    rl_gxvk_sink(vk, &sink);
+    rl_gxvk_set_mem1(vk, mem, MEM1_SIZE, NULL);
+    rlfl *g = rlfl_new(mem, MEM1_SIZE, &sink);
+    texture(mem, 2);
+    /* Populate the last-map cache first with blue. */
+    CHECK(rlfl_write(g, stream, n) == 0);
+    uint8_t *list = mem + 0x400000, *p = list;
+    bp(&p, 0x40, 16);
+    bp(&p, 0x41, 8);
+    bp(&p, 0x43, 0);
+    bp(&p, 0x49, 8 | (12 << 10));
+    bp(&p, 0x4a, 127 | (127 << 10));
+    bp(&p, 0x4d, 0);
+    bp(&p, 0x4f, 0xffff);
+    bp(&p, 0x50, 0);
+    bp(&p, 0x51, 0x123456);
+    bp(&p, 0x52, 1 << 11);
+    bp(&p, 0x53, 32 << 12 | 32 << 18);
+    bp(&p, 0x54, 0);
+    bp(&p, 0x4a, 7 | (7 << 10));
+    bp(&p, 0x4d, 5);
+    uint8_t *out = mem + 0x300000;
+    memset(out - 1, 0xa5, 1025);
+    bp(&p, 0x4b, 0x300000 >> 5);
+    bp(&p, 0x52, 6 << 4);
+    bp(&p, 0x4b, 0x300140 >> 5);
+    bp(&p, 0x52, (1 << 4) | (3 << 15));
+    bp(&p, 0x43, 3);
+    bp(&p, 0x4b, 0x300280 >> 5);
+    bp(&p, 0x52, 6 << 4);
+    bp(&p, 0x43, 0);
+    bp(&p, 0x4a, 127 | (127 << 10));
+    bp(&p, 0x4b, TEX_ADDR >> 5);
+    bp(&p, 0x4d, 32);
+    bp(&p, 0x4f, 0xff00);
+    bp(&p, 0x52, (4 << 4) | (1 << 11));
+    memcpy(p, stream, n);
+    size_t len = (size_t)(p - list) + n;
+    uint8_t call[] = { 0x40, 0, 0x40, 0, 0, 0, (uint8_t)(len >> 16), (uint8_t)(len >> 8), (uint8_t)len };
+    CHECK(rlfl_write(g, call, sizeof call) == 0);
+    CHECK(out[-1] == 0xa5 && out[128] == 0xa5 && out[159] == 0xa5 && out[288] == 0xa5);
+    for (unsigned row = 0; row < 2; row++) {
+        uint8_t *q = out + 160 * row;
+        CHECK(q[0] == 255 && q[1] == 255 && q[32] == 0 && q[33] == 0 && q[127] == 0);
+        /* Dolphin SW TextureEncoder RGB8_to_I truncates after the 8-bit shift. */
+        CHECK(q[320] == 81 && q[351] == 81 && q[352] == 0xa5);
+        CHECK(q[640] == 255 && q[641] == 0x12 && q[672] == 0x34 && q[673] == 0x56);
+    }
+    CHECK(mem[TEX_ADDR] == 0xf8 && mem[TEX_ADDR + 1] == 0 && mem[TEX_ADDR + 32766] == 0xf8);
+    static uint8_t frame[640 * 528 * 4];
+    uint32_t w, h;
+    CHECK(rl_gxvk_frame(vk, frame, sizeof frame, &w, &h) != 0);
+    CHECK(px(frame, 250, 190) == px(red, 250, 190));
+    rlfl_free(g);
+    rl_gxvk_destroy(vk);
+    /* The list overwrote the texture: restore the quad texture the later checks use. */
+    texture(mem, -1);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2) {
@@ -131,6 +207,7 @@ int main(int argc, char **argv)
         }
     /* Off the face the frame is the clear colour. */
     CHECK(px(quad, 20, 20) == px(flat[0], 20, 20));
+    copy_list(mem, stream, n, flat[0]);
     free(mem);
     if (fails)
         fprintf(stderr, "gx_texture: %d checks failed\n", fails);

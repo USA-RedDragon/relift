@@ -913,7 +913,7 @@ static void record_readback(rl_gxvk *g, const gxv_rect2d *r, bool want_depth)
                                .dstAccessMask = GXV_ACCESS_HOST_READ };
     d->vkCmdPipelineBarrier(cmd, GXV_STAGE_TRANSFER, GXV_STAGE_HOST, 0, 1, &mb, 0, NULL, 0, NULL);
     /* The next draws read the EFB again; the copy only read it, so an execution dependency suffices. */
-    d->vkCmdPipelineBarrier(cmd, GXV_STAGE_TRANSFER, GXV_STAGE_FRAGMENT_SHADER | GXV_STAGE_COLOR_ATTACHMENT_OUTPUT, 0,
+    d->vkCmdPipelineBarrier(cmd, GXV_STAGE_TRANSFER, GXV_STAGE_FRAGMENT_SHADER | GXV_STAGE_COLOR_ATTACHMENT_OUTPUT | GX_STAGE_COMPUTE, 0,
                             0, NULL, 0, NULL, 0, NULL);
 }
 
@@ -934,7 +934,7 @@ static void clamp_rect(gxv_rect2d *r, uint32_t x, uint32_t y, uint32_t w, uint32
  * software renderer, the oracle: SWEfbInterface.cpp:147-172): RGBA6_Z24 (1)
  * widens six bits by (v << 2) | (v >> 4); the others are R8G8B8 with alpha 255.
  */
-static void efb_rgba(uint32_t w, uint32_t fmt, uint8_t *out)
+void gx_efb_rgba(uint32_t w, uint32_t fmt, uint8_t *out)
 {
     if (fmt == 1) {
         for (int k = 0; k < 4; k++) {
@@ -1012,15 +1012,24 @@ void rl_gxvk_copy(void *user, const rlfl_copy *c)
     if (!begin(g))
         goto out;
     bool xfb = !c->to_texture && r.width && r.height;
-    if (xfb)
-        record_readback(g, &r, false);
+    bool write_ram = c->to_texture && g->mem.bytes && c->stride && r.width && r.height;
+    unsigned top = write_ram && !(c->clamp & 1) && r.y > 0;
+    unsigned bottom = write_ram && !(c->clamp & 2) && (uint32_t)r.y + r.height < RL_GXVK_EFB_H;
+    gxv_rect2d area = { r.x, r.y - (int32_t)top, r.width, r.height + top + bottom };
+    if (xfb || write_ram)
+        record_readback(g, &area, write_ram && c->depth);
     record_clear(g, &r, c->pixel_format, c->clear_color, c->clear_alpha, c->clear_z, c->clear_rgba, c->clear_zvalue);
-    if (!xfb)
-        goto out; /* EFB-to-texture copies to main memory are not made yet; the
-                 clear rides the batch. */
-    if (!flush(g))
+    if ((!xfb && !write_ram) || !flush(g))
         goto out;
     rl_vkdev_buf_invalidate(g->d, &g->rb);
+    if (write_ram) {
+        const uint8_t *words = g->rb.map;
+        if (c->depth)
+            words += (size_t)RL_GXVK_EFB_W * RL_GXVK_EFB_H * 4;
+        gx_source src = { words, r.width, r.height, top, bottom, c };
+        gx_texture_copy(g->mem, &src);
+        goto out;
+    }
     size_t n = (size_t)r.width * r.height * 4;
     if (r.width != g->fw || r.height != g->fh) {
         uint8_t *f = realloc(g->frame, n);
@@ -1033,7 +1042,7 @@ void rl_gxvk_copy(void *user, const rlfl_copy *c)
     for (size_t i = 0; i < (size_t)r.width * r.height; i++) {
         uint32_t w;
         memcpy(&w, (const uint8_t *)g->rb.map + 4 * i, 4);
-        efb_rgba(w, c->pixel_format, g->frame + 4 * i);
+        gx_efb_rgba(w, c->pixel_format, g->frame + 4 * i);
     }
     g->fno = c->frame ? c->frame : g->fno + 1;
     dump_frame(g, g->fno);
@@ -1058,7 +1067,7 @@ bool rl_gxvk_read_efb(rl_gxvk *g, uint32_t x, uint32_t y, uint32_t w, uint32_t h
         for (size_t i = 0; i < (size_t)r.width * r.height; i++) {
             uint32_t word;
             memcpy(&word, m + 4 * i, 4);
-            efb_rgba(word, g->fmt, out + 4 * i);
+            gx_efb_rgba(word, g->fmt, out + 4 * i);
             if (depth) {
                 memcpy(&word, m + (size_t)RL_GXVK_EFB_W * RL_GXVK_EFB_H * 4 + 4 * i, 4);
                 depth[i] = (float)(word & 0xFFFFFF) / 16777215.0f;

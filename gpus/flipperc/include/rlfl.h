@@ -20,7 +20,7 @@ extern "C" {
 #endif
 
 /** @brief The ABI version this header describes; rlfl_abi() must equal it. */
-#define RLFL_ABI 3
+#define RLFL_ABI 4
 
 /** @brief Floats a vertex takes (relift_gpu_flipper::shader::VERTEX_FLOATS). */
 #define RLFL_VERTEX_FLOATS 32
@@ -95,6 +95,12 @@ typedef struct rlfl_copy {
     /** @brief The EFB's pixel format (BP 0x43 bits 0-2): 1 RGBA6_Z24 packs colour words six bits a channel, A lowest;
      *  the others R8G8B8, R highest, no alpha. */
     uint32_t pixel_format;
+    /** @brief Byte pitch, resolved GX target format, Z source, intensity conversion, 2x2 reduction. */
+    uint32_t stride, format, depth, intensity, half_scale;
+    /** @brief Weights for adjacent rows in 64ths; top/bottom clamp bits; gamma selector. */
+    uint32_t filter[3], clamp, gamma;
+    /** @brief Raw 8.8 Y scale, reciprocal flag and frame-to-field selector. */
+    uint32_t y_scale, invert, field;
 } rlfl_copy;
 
 /** @brief How the fragment programs reach the EFB, which they blend themselves (rlfl_set_pe). Each mode uses two
