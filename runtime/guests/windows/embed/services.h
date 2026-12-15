@@ -552,6 +552,70 @@ static void module_handle(rl_ctx *c, uint8_t *mem, int wide)
 }
 SVC(svc_kernel32_GetModuleHandleW) { module_handle(c, mem, 1); }
 SVC(svc_kernel32_GetModuleHandleA) { module_handle(c, mem, 0); }
+/* GetModuleHandleEx: by name as GetModuleHandle, or with
+ * FROM_ADDRESS (4) the module holding an address. Reference counts are not
+ * kept: the instance owns the image until close. */
+static void module_handle_ex(rl_ctx *c, uint8_t *mem, int wide)
+{
+    uint64_t flags = A(0), name = A(1), out = A(2);
+    CHECK(out, 8, 1);
+    uint64_t h = 0;
+    if (flags & 4) {
+        for (size_t i = 0; i < COUNT(segments); ++i)
+            if (name >= segments[i].lo && name < segments[i].hi)
+                h = segments[0].lo;
+    } else if (!name)
+        h = segments[0].lo;
+    else if (system_module(c, mem, name, wide))
+        h = SYSTEM_MODULE;
+    if (c->pend.kind != RL_PEND_NONE)
+        return;
+    rl_st64(mem, out, h);
+    if (!h)
+        set_error(c, mem, 126);
+    RET(h != 0);
+}
+SVC(svc_kernel32_GetModuleHandleExA) { module_handle_ex(c, mem, 0); }
+SVC(svc_kernel32_GetModuleHandleExW) { module_handle_ex(c, mem, 1); }
+
+/* The DLL's own path is C:\relift\<its file name>; the system module is
+ * C:\Windows\System32\kernel32.dll. A short buffer is filled, truncated
+ * and terminated, with ERROR_INSUFFICIENT_BUFFER, as on Windows 10. */
+static void module_file_name(rl_ctx *c, uint8_t *mem, int wide)
+{
+    uint64_t h = A(0), buf = A(1), size = (uint32_t)A(2);
+    const char *name = !h || h == segments[0].lo ? module_file
+                       : h == SYSTEM_MODULE     ? "C:\\Windows\\System32\\kernel32.dll"
+                                                : NULL;
+    if (!name) {
+        set_error(c, mem, 126);
+        RET(0);
+        return;
+    }
+    uint64_t n = strlen(name), unit = wide ? 2 : 1;
+    if (!size) {
+        set_error(c, mem, 122);
+        RET(0);
+        return;
+    }
+    uint64_t copy = n < size ? n : size - 1;
+    CHECK(buf, unit * (copy + 1), 1);
+    for (uint64_t i = 0; i <= copy; ++i) {
+        uint16_t ch = i < copy ? (uint8_t)name[i] : 0;
+        if (wide)
+            rl_st16(mem, buf + 2 * i, ch);
+        else
+            mem[buf + i] = (uint8_t)ch;
+    }
+    if (n >= size) {
+        set_error(c, mem, 122);
+        RET(size);
+    } else
+        RET(n);
+}
+SVC(svc_kernel32_GetModuleFileNameA) { module_file_name(c, mem, 0); }
+SVC(svc_kernel32_GetModuleFileNameW) { module_file_name(c, mem, 1); }
+
 SVC(svc_kernel32_GetProcAddress)
 {
     uint64_t module = A(0), name = A(1);

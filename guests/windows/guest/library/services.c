@@ -44,6 +44,10 @@ __declspec(dllimport) int QueryPerformanceFrequency(long long *);
 __declspec(dllimport) void *GetModuleHandleW(const unsigned short *);
 __declspec(dllimport) void *GetProcAddress(void *, const char *);
 __declspec(dllimport) void *GetModuleHandleA(const char *);
+__declspec(dllimport) int GetModuleHandleExA(unsigned, const char *, void **);
+__declspec(dllimport) int GetModuleHandleExW(unsigned, const unsigned short *, void **);
+__declspec(dllimport) unsigned GetModuleFileNameA(void *, char *, unsigned);
+__declspec(dllimport) unsigned GetModuleFileNameW(void *, unsigned short *, unsigned);
 __declspec(dllimport) int SleepConditionVariableCS(void *, void *, unsigned);
 __declspec(dllimport) int IsProcessorFeaturePresent(unsigned);
 __declspec(dllimport) int DisableThreadLibraryCalls(void *);
@@ -344,6 +348,29 @@ __declspec(dllexport) word system(word x)
     wake(&cv);
     if (x)
         sleep_cs(&cv, cs, 0);
+    return 100;
+}
+
+/* How a DLL finds itself: its handle from one of its own addresses, then
+ * its file name. */
+__declspec(dllexport) word self(word x)
+{
+    void *h = 0, *k = 0;
+    if (!GetModuleHandleExA(6, (const char *)&self, &h) || !h || h != GetModuleHandleW(0))
+        return 1;
+    if (!GetModuleHandleExW(6, (const unsigned short *)&inits, &k) || k != h)
+        return 2;
+    if (GetModuleHandleExA(6, (const char *)0x10, &k) || k || GetLastError() != 126)
+        return 3;
+    char a[260];
+    unsigned n = GetModuleFileNameA(h, a, sizeof a);
+    if (!n || n != strlen(a) || strncmp(a + n - 12, "services.dll", 12))
+        return 4;
+    unsigned short w[260];
+    if (GetModuleFileNameW(h, w, 260) != n || w[n - 1] != 'l')
+        return 5;
+    if (GetModuleFileNameA(h, a, 4) != 4 || a[3] || GetLastError() != 122)
+        return 6;
     return 100;
 }
 

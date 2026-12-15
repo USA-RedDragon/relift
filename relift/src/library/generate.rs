@@ -36,6 +36,7 @@ pub(super) fn render(
     hash: &str,
     image: &[u8; 32],
     win: bool,
+    file: &str,
 ) -> Result<(String, String), BoxError> {
     let cpu = if win { "x64" } else { "arm64" };
     let wants_vk = win && (api.vulkan || vulkan(plan).next().is_some());
@@ -159,6 +160,14 @@ static const uint8_t image_id[] = {{"#
         } else {
             c.push_str("{0}};\n");
         }
+        let file: String = file
+            .chars()
+            .filter(|ch| ch.is_ascii_graphic() && !matches!(ch, '"' | '\\'))
+            .collect();
+        writeln!(
+            c,
+            "static const char module_file[] = \"C:\\\\relift\\\\{file}\";"
+        )?;
         c.push_str("#include \"guests/windows/embed/services.h\"\n");
         if wants_vk {
             writeln!(

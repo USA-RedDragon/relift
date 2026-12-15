@@ -299,7 +299,11 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
         work.join("exports.map"),
         format!("{{ global: {}; local: *; }};\n", public.join("; ")),
     )?;
-    let (header, c) = generate::render(&api, &plan, &hash, &image, win)?;
+    let file = project.root.file_name().map_or_else(
+        || "library.dll".into(),
+        |f| f.to_string_lossy().into_owned(),
+    );
+    let (header, c) = generate::render(&api, &plan, &hash, &image, win, &file)?;
     put(work.join(format!("{ns}.h")), &header)?;
     put(work.join("bridge.c"), c)?;
     sources.push(work.join("bridge.c"));
