@@ -92,7 +92,11 @@ fn idiom(fin: u8) -> Vec<W> {
 /// The kat prefix (loads R4..R7 from the input row, R8 the output address)
 /// and tail (`STG [R8.64], R12`, `EXIT`, `BRA`) of `tests/kat/int.kat`.
 fn frame() -> (Vec<u8>, Vec<u8>) {
-    let f = file::load("int");
+    let name = file::names()
+        .into_iter()
+        .find(|name| name == "int")
+        .expect("integer KAT family");
+    let f = file::load(&name);
     let v = f
         .variants
         .iter()
@@ -211,6 +215,10 @@ fn values() -> Vec<u32> {
         0x5555_5555,
         0x1234_5678,
     ];
+    let family = file::load("int");
+    for row in family.rows.iter().take(16) {
+        v.extend_from_slice(&row[..family.nin]);
+    }
     v.extend((0..32).map(|k| 1u32 << k));
     v.extend((0..32).map(|k| !(1u32 << k)));
     let mut s = 0x9e37_79b9u32;
