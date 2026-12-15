@@ -38,6 +38,7 @@ pub(super) fn render(
     win: bool,
 ) -> Result<(String, String), BoxError> {
     let cpu = if win { "x64" } else { "arm64" };
+    let wants_vk = win && (api.vulkan || vulkan(plan).next().is_some());
     let unit = if win {
         relift_windows::lift::unit_symbol(0)
     } else {
@@ -153,8 +154,13 @@ static const uint8_t image_id[] = {{"#
         for (name, pc) in &plan.exports {
             writeln!(c, "{{\"{name}\", {pc}}},")?;
         }
-        c.push_str("{0}};\n#include \"guests/windows/embed/services.h\"\n");
-        if vulkan(plan).next().is_some() {
+        if wants_vk {
+            c.push_str("{0}};\n#define EMBED_WANT_VULKAN 1\n");
+        } else {
+            c.push_str("{0}};\n");
+        }
+        c.push_str("#include \"guests/windows/embed/services.h\"\n");
+        if wants_vk {
             writeln!(
                 h,
                 "    void (*vk_get_instance_proc_addr)(void);\n    void (*vk_get_device_proc_addr)(void);"
@@ -210,7 +216,7 @@ static const uint8_t image_id[] = {{"#
     } else {
         0
     };
-    if vulkan(plan).next().is_some() {
+    if wants_vk {
         writeln!(
             c,
             "    if (!cfg->vk_get_instance_proc_addr || !cfg->vk_get_device_proc_addr) return {u}_IMPORT;"
@@ -231,7 +237,7 @@ static const uint8_t image_id[] = {{"#
             "/* Guest memory the host fills for pointer arguments: zeroed, 16-byte aligned,\n * valid through free or close. guest_ptr maps a range of it, NULL outside. */\nint {n}_guest_alloc({n}_instance *, uint64_t size, uint64_t *guest);\nvoid *{n}_guest_ptr({n}_instance *, uint64_t guest, uint64_t size);\nint {n}_guest_free({n}_instance *, uint64_t guest);"
         )?;
     }
-    if vulkan(plan).next().is_some() {
+    if wants_vk {
         writeln!(
             h,
             "/* Lend the DLL a host Vulkan handle (VkObjectType: instance 1, physical device 2,\n * device 3, queue 4, command buffer 6). One instance and one device. */\nint {n}_vk_bind({n}_instance *, uint32_t type, uint64_t handle);"

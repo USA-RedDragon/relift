@@ -29,6 +29,10 @@ struct Api {
     exports: BTreeMap<String, String>,
     #[serde(default)]
     imports: BTreeMap<String, String>,
+    /// Forward Vulkan to the host's device even without a vulkan-1.dll
+    /// import (a DLL that loads the loader at run time).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    vulkan: bool,
 }
 
 fn identifier(s: &str) -> bool {
@@ -269,7 +273,7 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
         format!("{ns}_close"),
         format!("{ns}_thread_detach"),
     ];
-    if plan.provided.iter().any(|k| k.starts_with("vulkan!")) {
+    if win && (api.vulkan || plan.provided.iter().any(|k| k.starts_with("vulkan!"))) {
         public.push(format!("{ns}_vk_bind"));
     }
     if win {
@@ -290,7 +294,7 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
     if win {
         sources.push(rt.join("cpus/x64/fp.c"));
     }
-    let vulkan = plan.provided.iter().any(|k| k.starts_with("vulkan!"));
+    let vulkan = api.vulkan || plan.provided.iter().any(|k| k.starts_with("vulkan!"));
     let mut flags = vec![
         "-std=gnu11".into(),
         "-Wno-constant-conversion".into(),

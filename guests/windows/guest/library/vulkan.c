@@ -8,8 +8,18 @@ static const unsigned fill[] =
 #include "fill.h"
 ;
 typedef unsigned long long word;
+#ifdef DYNAMIC
+/* The loader found at run time, as XeSS finds it. */
+__declspec(dllimport) void *LoadLibraryA(const char *);
+__declspec(dllimport) void *LoadLibraryW(const unsigned short *);
+__declspec(dllimport) void *GetProcAddress(void *, const char *);
+__declspec(dllimport) int FreeLibrary(void *);
+static PFN_vkGetDeviceProcAddr vkGetDeviceProcAddr;
+static PFN_vkCmdDispatch vkCmdDispatch;
+#else
 __declspec(dllimport) PFN_vkVoidFunction vkGetDeviceProcAddr(VkDevice, const char *);
 __declspec(dllimport) void vkCmdDispatch(VkCommandBuffer, uint32_t, uint32_t, uint32_t);
+#endif
 #define FN(name) static PFN_##name name##_
 FN(vkCreateShaderModule); FN(vkDestroyShaderModule); FN(vkCreateDescriptorSetLayout);
 FN(vkDestroyDescriptorSetLayout); FN(vkCreatePipelineLayout); FN(vkDestroyPipelineLayout);
@@ -30,6 +40,17 @@ static VkDescriptorSet set;
 __declspec(dllexport) word setup(word device)
 {
     dev = (VkDevice)device;
+#ifdef DYNAMIC
+    if (LoadLibraryA("nope.dll"))
+        return 998;
+    void *loader = LoadLibraryW(u"vulkan-1.dll");
+    if (!loader || GetProcAddress(loader, "vkNotACommand"))
+        return 997;
+    vkGetDeviceProcAddr = (PFN_vkGetDeviceProcAddr)GetProcAddress(loader, "vkGetDeviceProcAddr");
+    if (!vkGetDeviceProcAddr || !(vkCmdDispatch = (PFN_vkCmdDispatch)vkGetDeviceProcAddr(dev, "vkCmdDispatch")))
+        return 996;
+    FreeLibrary(LoadLibraryW(u"VULKAN-1.DLL"));
+#endif
     if (vkGetDeviceProcAddr(dev, "vkNotACommand") || vkGetDeviceProcAddr(dev, "vkCreateSwapchainKHR"))
         return 999;
     LOAD(vkCreateShaderModule); LOAD(vkDestroyShaderModule); LOAD(vkCreateDescriptorSetLayout);

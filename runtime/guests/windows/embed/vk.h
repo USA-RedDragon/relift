@@ -245,6 +245,16 @@ static uint64_t vk_lookup(rl_ctx *c, uint8_t *mem, int device)
     return vkf_end(&k);
 }
 
+/* GetProcAddress on the loader module: every command with a thunk. */
+static uint64_t vk_module_proc(rl_ctx *c, uint8_t *mem, uint64_t name)
+{
+    vkf_call k;
+    vkf_begin(&k, c, mem);
+    int cmd = vk_command(&k, name);
+    free(k.blocks);
+    return cmd >= 0 ? VK_BASE + 4 * (uint64_t)cmd : 0;
+}
+
 uint64_t vkh_vkGetDeviceProcAddr(rl_ctx *restrict c, uint8_t *mem) { return vk_lookup(c, mem, 1); }
 uint64_t vkh_vkGetInstanceProcAddr(rl_ctx *restrict c, uint8_t *mem) { return vk_lookup(c, mem, 0); }
 /* With the lock held. pull: host to guest. Otherwise write back only the
