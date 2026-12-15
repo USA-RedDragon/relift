@@ -701,3 +701,67 @@ int main(void) {
         "wasm-bindgen-memory",
     );
 }
+#[test]
+fn dates_keep_their_timestamp() {
+    run(
+        r#"(module
+      (import "./t.js" "now" (func (result f64)))
+      (import "./t.js" "newDate" (func (result externref)))
+      (import "./t.js" "fromDate" (func (param externref) (result externref)))
+      (import "./t.js" "time" (func (param externref) (result f64)))
+      (import "./t.js" "tz" (func (param externref) (result f64)))
+)"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        now: function() {
+            const ret = Date.now();
+            return ret;
+        },
+        newDate: function() {
+            const ret = new Date();
+            return ret;
+        },
+        fromDate: function(arg0) {
+            const ret = new Date(arg0);
+            return ret;
+        },
+        time: function(arg0) {
+            const ret = arg0.getTime();
+            return ret;
+        },
+        tz: function(arg0) {
+            const ret = arg0.getTimezoneOffset();
+            return ret;
+        },
+    };
+}"#,
+        r#"
+#include <assert.h>
+#include "bindgen.h"
+
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm=r,.loop=rlw_loop_new(r,NULL,NULL)};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    uint64_t before,obj,bits,epoch=rlw_number(r,0),date;
+    double a,b;
+    assert(!rl_wasm_call(c,mem,0,NULL,&before));
+    assert(!rl_wasm_call(c,mem,1,NULL,&obj));
+    assert(!rl_wasm_call(c,mem,3,&obj,&bits));
+    memcpy(&a,&before,8); memcpy(&b,&bits,8);
+    assert(a>0 && a<=b && b-a<5000);
+    assert(!rl_wasm_call(c,mem,2,&epoch,&date));
+    assert(!rl_wasm_call(c,mem,3,&date,&bits) && bits==0);
+    assert(!rl_wasm_call(c,mem,4,&date,&bits));
+    memcpy(&a,&bits,8); assert(a>=-840 && a<=840);
+    rlw_loop_free(host.loop);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-dates-keep-their-timestamp",
+    );
+}

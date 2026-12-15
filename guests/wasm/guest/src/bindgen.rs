@@ -326,6 +326,12 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
         "rlw_property(r,c->fp,0)".into()
     } else if expr == "new Error()" {
         "rlw_error(c, RLW_UNDEFINED)".into()
+    } else if expr == "Date.now()" {
+        "rlw_number(r,rlw_now())".into()
+    } else if expr == "new Date()" {
+        "rlw_date(r,rlw_now())".into()
+    } else if expr == "new Date(arg0)" && ty.params == [ValType::ExternRef] {
+        "rlw_date(r,rlw_num(r,c->fp[0]))".into()
     } else if expr == "wasm.memory" {
         "rlw_memory(c,mem)".into()
     } else if expr == "new Int32Array(arg0)" && ty.params == [ValType::ExternRef] {
