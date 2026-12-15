@@ -233,7 +233,20 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
             .fill(BG)
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(RichText::new("Program built").font(bold(15.)).color(good));
+                ui.scope(|ui| {
+                    ui.spacing_mut().interact_size.y = 22.;
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.;
+                        let (mark, _) = ui.allocate_exact_size(vec2(12., 14.), Sense::hover());
+                        let c = mark.center();
+                        let stroke = Stroke::new(1.8, good);
+                        ui.painter()
+                            .line_segment([c + vec2(-4.5, 0.5), c + vec2(-1.5, 3.5)], stroke);
+                        ui.painter()
+                            .line_segment([c + vec2(-1.5, 3.5), c + vec2(5., -4.)], stroke);
+                        ui.label(RichText::new("Program built").font(bold(15.)).color(good));
+                    });
+                });
             });
         ui.add_space(8.);
         ui.label(RichText::new("OUTPUTS").font(bold(11.)).color(MUT));
@@ -243,6 +256,7 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
                 ui.colored_label(good, "Ready");
             });
         });
+        ui.separator();
         for dir in review.rows_output() {
             review::wrapped_value(ui, dir);
         }
@@ -315,8 +329,13 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
             }
         });
     }
-    if matches!(job.state(), JobState::Active | JobState::Waiting) {
-        ui.separator();
+    if matches!(
+        job.state(),
+        JobState::Active | JobState::Waiting | JobState::Done
+    ) {
+        if !done {
+            ui.separator();
+        }
         ui.horizontal(|ui| {
             for (label, new) in [("Library", false), ("New project", true)] {
                 if ui

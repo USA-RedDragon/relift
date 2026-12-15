@@ -149,7 +149,7 @@ impl SourceView {
         let close = Rect::from_center_size(center, vec2(44., 44.));
         for dy in [-6., 6.] {
             let d = vec2(6., dy);
-            p.line_segment([center - d, center + d], Stroke::new(1.6, MUT));
+            p.line_segment([center - d, center + d], Stroke::new(1.6, ACCENT));
         }
         if button(ui, close, "Close builder") {
             if let Some(build) = self.build.as_mut().filter(|_| {
@@ -675,13 +675,15 @@ fn steps(ui: &Ui, rect: Rect, phone: bool, active: usize, names: &[&str]) {
             name,
             if i == active {
                 bold(if phone { 10. } else { 14. })
+            } else if phone && i < active && *name != "Mods" {
+                bold(10.)
             } else {
                 egui::FontId::proportional(if phone { 11. } else { 14. })
             },
             if i == active {
                 ACCENT
             } else if i < active && *name != "Mods" {
-                MUT
+                INK
             } else {
                 muted
             },
