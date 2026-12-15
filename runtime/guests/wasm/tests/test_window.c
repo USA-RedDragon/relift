@@ -3,6 +3,16 @@
 #include <stdio.h>
 #include <string.h>
 
+static int changes;
+static rlw_val changed(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
+{
+    (void)data;
+    assert(n==1 && rlw_instanceof(r,self,"MediaQueryList"));
+    assert(rlw_get(r,args[0],"matches")==RLW_FALSE);
+    changes++;
+    return RLW_UNDEFINED;
+}
+
 static int calls;
 static rlw_val pointer(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
 {
@@ -53,7 +63,16 @@ int main(void)
     rlw_val media = rlw_string(r,"(orientation: landscape)",24);
     rlw_val list = call(r,win,"matchMedia",&media,1);
     assert(rlw_instanceof(r,list,"MediaQueryList") && rlw_get(r,list,"matches") == RLW_TRUE);
-    rlw_release(r,list); rlw_release(r,media);
+    rlw_val change = rlw_function(r,changed,NULL);
+    call(r,list,"addListener",&change,1);
+    SDL_Event resize = {.window={.type=SDL_EVENT_WINDOW_RESIZED,.windowID=SDL_GetWindowID(s),.data1=180,.data2=320}};
+    rlw_window_event(w,&resize);
+    assert(changes==1 && rlw_get(r,list,"matches")==RLW_FALSE);
+    call(r,list,"removeListener",&change,1);
+    resize.window.data1=320; resize.window.data2=200;
+    rlw_window_event(w,&resize);
+    assert(changes==1);
+    rlw_release(r,change); rlw_release(r,list); rlw_release(r,media);
     rlw_val doc = rlw_get(r, win, "document"), id = rlw_string(r, "test-canvas", 11);
     rlw_val canvas = call(r, doc, "getElementById", &id, 1);
     assert(rlw_instanceof(r, canvas, "HTMLCanvasElement"));
