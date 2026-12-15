@@ -731,11 +731,14 @@ rl_u128 rl_ppc_fcore(unsigned op, uint64_t a, uint64_t b, uint64_t c, unsigned c
     exact xa, xb, xc, x;
     if (!unpack(a, &xa) || !unpack(b, &xb) || !unpack(c, &xc))
         return 0;
-    exact nb = xb;
-    nb.neg = !nb.neg;
+    /* Only subtraction needs the opposite sign. Negating a separate
+     * aggregate here copies the entire significand before dispatch. */
     switch (op) {
     case OP_ADD: x = add(xa, xb, m.rn); break;
-    case OP_SUB: x = add(xa, nb, m.rn); break;
+    case OP_SUB:
+        xb.neg = !xb.neg;
+        x = add(xa, xb, m.rn);
+        break;
     case OP_MUL: x = mul(xa, xc); break;
     case OP_DIV:
         if (xb.sig == 0)
@@ -748,7 +751,10 @@ rl_u128 rl_ppc_fcore(unsigned op, uint64_t a, uint64_t b, uint64_t c, unsigned c
         x = root(xb);
         break;
     case OP_MADD: x = add(mul(xa, xc), xb, m.rn); break;
-    case OP_MSUB: x = add(mul(xa, xc), nb, m.rn); break;
+    case OP_MSUB:
+        xb.neg = !xb.neg;
+        x = add(mul(xa, xc), xb, m.rn);
+        break;
     case OP_ROUND: x = xb; break;
     default: return 0;
     }

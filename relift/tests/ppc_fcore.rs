@@ -135,6 +135,16 @@ fn the_c_fp_core_matches_the_rust_one_bit_for_bit() {
             }
         }
     }
+    // Force cancellation in SUB and MSUB with both signs of B, including
+    // signed zero. Exercise the corresponding addition paths unchanged.
+    for &b in EDGE {
+        for &ctl in CTLS {
+            for op in [0, 1, 5, 6] {
+                cases.push((op, b, b, 1.0f64.to_bits(), ctl));
+                cases.push((op, b, b ^ (1 << 63), 1.0f64.to_bits(), ctl));
+            }
+        }
+    }
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
     for _ in 0..200_000 {
         let op = (rng.next() % 13) as u8;
