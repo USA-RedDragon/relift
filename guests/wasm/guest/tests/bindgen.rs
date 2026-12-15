@@ -1186,3 +1186,50 @@ int main(void) {
         "wasm-optional-string",
     );
 }
+#[test]
+fn cli_arrays_copy_elements_without_aliasing_the_container() {
+    run(
+        r#"(module
+      (import "./t.js" "create" (func (param externref externref) (result externref)))
+      (import "./t.js" "copy" (func (param externref) (result externref)))
+      (import "./t.js" "is" (func (param externref) (result i32))))"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        create: function(arg0, arg1) {
+            const ret = Array.of(arg0, arg1);
+            return ret;
+        },
+        copy: function(arg0) {
+            const ret = Array.from(arg0);
+            return ret;
+        },
+        is: function(arg0) {
+            const ret = Array.isArray(arg0);
+            return ret;
+        },
+    };
+}"#,
+        r#"
+#include <assert.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module,&mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm=r};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c,mem));
+    uint64_t args[]={rlw_object(r),RLW_TRUE},a,b,v;
+    assert(!rl_wasm_call(c,mem,0,args,&a));
+    assert(!rl_wasm_call(c,mem,1,&a,&b) && a!=b);
+    assert(!rl_wasm_call(c,mem,2,&b,&v) && v==1);
+    assert(!rl_wasm_call(c,mem,2,args,&v) && v==0);
+    rlw_release(r,a);
+    assert(rlw_length(r,b)==2 && rlw_index(r,b,0)==args[0] && rlw_index(r,b,1)==RLW_TRUE);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-array-copy",
+    );
+}
