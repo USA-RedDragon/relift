@@ -29,42 +29,11 @@ use std::path::{Path, PathBuf};
 
 use relift_prompts::art::{Family, Input};
 use relift_prompts::font::FontOutlines;
-use relift_prompts::icon::{self, Label, Style, Symbol, Tab};
-use relift_prompts::kenney;
-use relift_prompts::outline::{Outline, pt};
+use relift_prompts::icon::{self, Style};
 
 const CONTROLS: [&str; 10] = ["a", "b", "x", "y", "l", "r", "zl", "zr", "plus", "minus"];
 
 type Res<T> = Result<T, Box<dyn std::error::Error>>;
-
-fn kenney_fit(family: Family, input: Input, (w, h): (usize, usize)) -> Option<Outline> {
-    let o = kenney::draw(family, &[(input, None)])?;
-    let b = o.ink_bounds()?;
-    let side = w as f32 - 2.0;
-    let s = side / b.width().max(b.height());
-    let (cx, cy) = ((b.x0 + b.x1) / 2.0, (b.y0 + b.y1) / 2.0);
-    Some(o.map(|p| {
-        pt(
-            (p.x - cx) * s + w as f32 / 2.0,
-            (p.y - cy) * s + h as f32 / 2.0,
-        )
-    }))
-}
-
-fn raster(o: &Outline, (w, h): (usize, usize), ink: bool) -> Vec<u8> {
-    let body = o.coverage(w, h);
-    if ink {
-        return body.iter().flat_map(|&v| [v, v, v, 255]).collect();
-    }
-    let shape = o.silhouette().coverage(w, h);
-    body.iter()
-        .zip(&shape)
-        .flat_map(|(&k, &a)| {
-            let v = 255 - a.saturating_sub(k);
-            [v, v, v, a]
-        })
-        .collect()
-}
 
 fn write(path: &Path, rgba: &[u8], (w, h): (usize, usize)) -> Res<()> {
     let mut bytes = Vec::new();
@@ -74,55 +43,6 @@ fn write(path: &Path, rgba: &[u8], (w, h): (usize, usize)) -> Res<()> {
     enc.write_header()?.write_image_data(rgba)?;
     relift_cache::write_if_changed(path, &bytes)?;
     Ok(())
-}
-
-fn num(t: &toml::Table, k: &str) -> Res<f32> {
-    match t.get(k) {
-        Some(toml::Value::Float(v)) => Ok(*v as f32),
-        Some(toml::Value::Integer(v)) => Ok(*v as f32),
-        _ => Err(format!("style: no number `{k}`").into()),
-    }
-}
-
-fn part<'a>(t: &'a toml::Table, k: &str) -> Res<&'a toml::Table> {
-    t.get(k)
-        .and_then(toml::Value::as_table)
-        .ok_or_else(|| format!("style: no table `{k}`").into())
-}
-
-fn read_style(path: &Path) -> Res<Style> {
-    let t: toml::Table = std::fs::read_to_string(path)?.parse()?;
-    let label = |k: &str| -> Res<Label> {
-        let p = part(&t, k)?;
-        Ok(Label {
-            cap: num(p, "cap")?,
-            stem: num(p, "stem")?,
-            most: num(p, "most")?,
-        })
-    };
-    let tab = |k: &str| -> Res<Tab> {
-        let p = part(&t, k)?;
-        Ok(Tab {
-            width: num(p, "width")?,
-            height: num(p, "height")?,
-            outer: num(p, "outer")?,
-            inner: num(p, "inner")?,
-        })
-    };
-    let sy = part(&t, "symbol")?;
-    Ok(Style {
-        width: num(&t, "width")?,
-        height: num(&t, "height")?,
-        disc: num(&t, "disc")?,
-        letter: label("letter")?,
-        pair: label("pair")?,
-        symbol: Symbol {
-            span: num(sy, "span")?,
-            stroke: num(sy, "stroke")?,
-        },
-        bumper: tab("bumper")?,
-        trigger: tab("trigger")?,
-    })
 }
 
 fn main() -> Res<()> {
@@ -149,7 +69,10 @@ fn main() -> Res<()> {
         _ => (52, 70),
     };
     let game = match (font, style) {
-        (Some(f), Some(s)) => Some((FontOutlines::read(&std::fs::read(f)?)?, read_style(&s)?)),
+        (Some(f), Some(s)) => Some((
+            FontOutlines::read(&std::fs::read(f)?)?,
+            toml::from_str::<Style>(&std::fs::read_to_string(s)?)?,
+        )),
         (None, None) => None,
         _ => return Err(usage.into()),
     };
@@ -167,14 +90,11 @@ fn main() -> Res<()> {
                 continue;
             };
             let input = Input::Button(v);
-            let drawn = game
-                .as_ref()
-                .and_then(|(letters, style)| icon::draw(family, input, letters, style))
-                .or_else(|| kenney_fit(family, input, size));
-            let Some(o) = drawn else {
+            let Some(rgba) =
+                icon::pixels(family, input, game.as_ref().map(|(l, s)| (l, s)), size, ink)
+            else {
                 continue;
             };
-            let rgba = raster(&o, size, ink);
             for c in CONTROLS {
                 write(&dir.join(format!("{c}.{}.png", n.name)), &rgba, size)?;
             }

@@ -44,17 +44,23 @@ impl RomfsFiles {
         if let Some(c) = settings.and_then(|t| t.get("container")) {
             let command: Vec<String> = c
                 .as_array()
-                .map(|a| {
+                .and_then(|a| {
                     a.iter()
-                        .filter_map(|v| v.as_str().map(str::to_string))
-                        .collect()
+                        .map(|v| v.as_str().map(str::to_string))
+                        .collect::<Option<Vec<_>>>()
                 })
-                .filter(|v: &Vec<String>| !v.is_empty())
+                .filter(|v| v.first().is_some_and(|p| !p.is_empty()))
                 .ok_or("[prompts.switch]: container is a command, [\"program\", \"arg\"...]")?;
             files.plugin = Some(Plugin {
                 command,
                 romfs: found.path().to_path_buf(),
-                work: std::env::temp_dir().join(format!("relift-prompts-{}", std::process::id())),
+                work: std::env::temp_dir().join(format!(
+                    "relift-prompts-{}-{}",
+                    std::process::id(),
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)?
+                        .as_nanos()
+                )),
                 also: Default::default(),
             });
         }
@@ -94,11 +100,32 @@ impl RomfsFiles {
 /// `<command...> wrap <romfs> <file> <member> <content> <out>` writes the served replacement of `<file>` (a
 /// `.rlsplice` file) holding the new content. Both print `{"content_at": n}` on stdout: content byte i is byte
 /// n + i of the replacement. A failure exits non-zero and says why on stderr.
-pub struct Plugin {
+struct Plugin {
     command: Vec<String>,
     romfs: std::path::PathBuf,
     work: std::path::PathBuf,
-    also: std::sync::Arc<std::sync::Mutex<Vec<(String, Vec<u8>)>>>,
+    also: std::sync::Arc<std::sync::Mutex<Extras>>,
+}
+
+type Extras = Vec<(String, Vec<u8>)>;
+
+/// A private directory for one invocation, removed on success and error.
+struct Scratch(std::path::PathBuf);
+
+impl Scratch {
+    fn create(path: &Path) -> std::io::Result<Self> {
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder.create(path)?;
+        Ok(Self(path.to_owned()))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 struct Plugged {
@@ -110,7 +137,7 @@ struct Plugged {
 
 impl Plugin {
     fn run(&self, verb: &str, args: &[&Path]) -> Result<(usize, serde_json::Value), BoxError> {
-        let mut c = std::process::Command::new(&self.command[0]);
+        let mut c = relift_proc::command(&self.command[0]);
         c.args(&self.command[1..]).arg(verb).arg(&self.romfs);
         for a in args {
             c.arg(a);
@@ -141,9 +168,8 @@ impl Plugin {
     }
 
     fn open(&self, file: &str, member: &str) -> Result<(Vec<u8>, Box<dyn Container>), BoxError> {
-        std::fs::create_dir_all(&self.work)?;
+        let _scratch = Scratch::create(&self.work)?;
         let out = self.work.join("content");
-        let _ = std::fs::remove_file(&out);
         let (content_at, _) = self.run(
             "unwrap",
             &[Path::new(file), Path::new(member), out.as_path()],
@@ -169,12 +195,12 @@ impl Plugin {
 
 impl Container for Plugged {
     fn wrap(&self, content: &[u8]) -> Result<Vec<u8>, BoxError> {
+        let _scratch = Scratch::create(&self.plugin.work)?;
         let (input, out) = (
             self.plugin.work.join("wrapped"),
             self.plugin.work.join("splice"),
         );
-        std::fs::write(&input, content)?;
-        let _ = std::fs::remove_file(&out);
+        relift_cache::write_if_changed(&input, content)?;
         let (at, v) = self.plugin.run(
             "wrap",
             &[
@@ -282,12 +308,21 @@ fn texture(path: &str, content: &[u8], name: &str) -> Result<(usize, bntx::Textu
 }
 
 impl Files for RomfsFiles {
+    fn label(&self, path: &str) -> Result<Vec<u8>, BoxError> {
+        let bytes = self.open(path)?.0;
+        if path.contains('#') && !matches!(bytes.get(..4), Some(b"OTTO" | b"\0\x01\0\0" | b"ttcf"))
+        {
+            return bfttf::decode(&bytes).map_err(|e| format!("{path}: {e}").into());
+        }
+        Ok(bytes)
+    }
+
     fn loaded_starts(&self, _path: &str, content: &[u8]) -> Vec<u32> {
         let mut v = vec![0];
-        if let Ok((at, inner)) = bntx_of("", content) {
-            if let Some(d) = bntx::data_start(inner) {
-                v.push((at + d) as u32);
-            }
+        if let Ok((at, inner)) = bntx_of("", content)
+            && let Some(d) = bntx::data_start(inner)
+        {
+            v.push((at + d) as u32);
         }
         v
     }
@@ -408,9 +443,9 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let d = scratch("plugin");
         let tool = d.join("tool.sh");
-        std::fs::write(
+        relift_cache::write_if_changed(
             &tool,
-            "#!/bin/sh\ncase \"$1\" in\n\
+            b"#!/bin/sh\ncase \"$1\" in\n\
              unwrap) printf 'abcdef' > \"$5\"; echo '{\"content_at\": 10}';;\n\
              wrap) printf 'HEAD......' > \"$6\"; cat \"$5\" >> \"$6\"; printf 'EXTRA' > \"$6.x\"; echo \"{\\\"content_at\\\": 10, \\\"also\\\": {\\\"b.rlsplice\\\": \\\"$6.x\\\"}}\";;\n\
              *) exit 3;; esac\n",
@@ -432,6 +467,8 @@ mod tests {
             plug.also.lock().unwrap().clone(),
             vec![("b.rlsplice".to_string(), b"EXTRA".to_vec())]
         );
+        drop(wrap);
+        assert!(!plug.work.exists(), "decoded user assets left on disk");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -507,6 +544,7 @@ mod tests {
         };
         let e = plug.open("x", "y").err().unwrap().to_string();
         assert!(e.contains("false"), "{e}");
+        assert!(!plug.work.exists(), "failed command left scratch files");
         let _ = std::fs::remove_dir_all(&d);
     }
 }

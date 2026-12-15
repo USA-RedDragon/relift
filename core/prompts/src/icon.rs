@@ -12,7 +12,8 @@ use crate::outline::{Outline, Point, pt};
 
 /// How labels look: the height of a capital, the width of its stems, and the widest a label may be (a wider one
 /// shrinks whole).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Label {
     /// Capital height.
     pub cap: f32,
@@ -23,7 +24,8 @@ pub struct Label {
 }
 
 /// How symbols look: their height (the game's plus sign) and stroke.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Symbol {
     /// Height and width of a symbol.
     pub span: f32,
@@ -33,7 +35,8 @@ pub struct Symbol {
 
 /// A shoulder button or trigger tab: its size and the radii of its top corners, the outer one (on the controller's
 /// edge: left for a left button) and the inner one; the bottom corners are square.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Tab {
     /// Width.
     pub width: f32,
@@ -46,7 +49,8 @@ pub struct Tab {
 }
 
 /// A game's key icon measurements, in its texture's pixels.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Style {
     /// Texture width.
     pub width: f32,
@@ -64,6 +68,51 @@ pub struct Style {
     pub bumper: Tab,
     /// Triggers.
     pub trigger: Tab,
+}
+
+fn kenney_fit(family: Family, input: Input, (w, h): (usize, usize)) -> Option<Outline> {
+    let o = crate::kenney::draw(family, &[(input, None)])?;
+    let b = o.ink_bounds()?;
+    let side = w.min(h) as f32 - 2.0;
+    let s = side / b.width().max(b.height());
+    let (cx, cy) = ((b.x0 + b.x1) / 2.0, (b.y0 + b.y1) / 2.0);
+    Some(o.map(|p| {
+        pt(
+            (p.x - cx) * s + w as f32 / 2.0,
+            (p.y - cy) * s + h as f32 / 2.0,
+        )
+    }))
+}
+
+fn raster(o: &Outline, (w, h): (usize, usize), ink: bool) -> Vec<u8> {
+    let body = o.coverage(w, h);
+    if ink {
+        return body.iter().flat_map(|&v| [v, v, v, 255]).collect();
+    }
+    let shape = o.silhouette().coverage(w, h);
+    body.iter()
+        .zip(&shape)
+        .flat_map(|(&k, &a)| {
+            let v = 255 - a.saturating_sub(k);
+            [v, v, v, a]
+        })
+        .collect()
+}
+
+/// Render a button texture at the requested size. Single-channel textures take the ink;
+/// two-channel ones take value and silhouette, keeping the transparent border white.
+/// Keys and other inputs outside the measured set use the standard input artwork.
+pub fn pixels(
+    family: Family,
+    input: Input,
+    game: Option<(&FontOutlines, &Style)>,
+    size: (usize, usize),
+    ink: bool,
+) -> Option<Vec<u8>> {
+    let glyph = game
+        .and_then(|(font, style)| draw(family, input, font, style))
+        .or_else(|| kenney_fit(family, input, size))?;
+    Some(raster(&glyph, size, ink))
 }
 
 fn cap_of(letters: &FontOutlines) -> Option<f32> {
