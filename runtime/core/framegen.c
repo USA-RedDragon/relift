@@ -1002,7 +1002,7 @@ static bool ffx_make(uint64_t cmd, const field *f, bool flow, const rl_fg_frame 
 bool rl_fg_make(const rl_post_device *dev, uint64_t cmd, uint64_t number, const rl_fg_frame *prev,
                 const rl_fg_frame *cur, uint32_t made, const float *phase, uint64_t out[RL_FG_MADE_MAX])
 {
-    if (!dev || !cmd || !prev || !cur || !made || made > RL_FG_MADE_MAX || !number)
+    if (!dev || !cmd || !prev || !cur || !made || made > RL_FG_MADE_MAX || !number || !rl_fg_wanted())
         return false;
     pthread_mutex_lock(&g_mu);
     bool ok = false, flow = number == RL_FG_FLOW;
