@@ -299,6 +299,10 @@ fn build(
             .push((i, f))
     };
     let mut unlifted: Vec<String> = Vec::new();
+    let bias = match &placed {
+        Input::Elf(p) => p.object.bias,
+        Input::Pe(_) => relift_windows::library::BASE,
+    };
     match placed {
         Input::Elf(placed) => {
             let arch = relift_linux::cpu::Arch::of(placed.object.machine)
@@ -412,7 +416,15 @@ fn build(
         || "library.dll".into(),
         |f| f.to_string_lossy().into_owned(),
     );
-    let (header, c) = generate::render(&api, &plan, &hash, &image, (win, cpu), &file, &redirects)?;
+    let (header, c) = generate::render(
+        &api,
+        &plan,
+        &hash,
+        &image,
+        (win, cpu, bias),
+        &file,
+        &redirects,
+    )?;
     put(work.join(format!("{ns}.h")), &header)?;
     put(work.join("bridge.c"), c)?;
     sources.push(work.join("bridge.c"));

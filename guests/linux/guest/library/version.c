@@ -1,3 +1,5 @@
+#define _GNU_SOURCE
+#include <dlfcn.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,6 +29,16 @@ uint64_t measure(uint64_t value)
     if (tail[131072] != (unsigned char)(total - 7))
         return 0;
     if (value > 1) {
+        Dl_info info;
+        if (!dladdr(&dso, &info) || (uintptr_t)info.dli_fbase != 0x200000)
+            return 0;
+        volatile size_t huge = SIZE_MAX;
+        if (calloc(huge, 16))
+            return 0;
+        uint64_t *z = calloc(2, sizeof *z);
+        if (!z || z[0] || z[1])
+            return 0;
+        free(z);
         uint64_t *a = malloc(sizeof *a);
         if (!a)
             return 0;

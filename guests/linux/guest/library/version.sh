@@ -3,7 +3,7 @@ set -eu
 src=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$1"
 cd "$1"
-cc -shared -nostartfiles -O2 -fPIC -fno-builtin -ftls-model=local-dynamic -Wl,-e,measure,-z,max-page-size=2097152 -o version.so "$src/version.c" -lc -l:ld-linux-x86-64.so.2
+cc -shared -nostartfiles -O2 -fPIC -fno-builtin -fno-stack-protector -ftls-model=local-dynamic -Wl,-e,measure,-z,max-page-size=2097152 -o version.so "$src/version.c" -lc -l:ld-linux-x86-64.so.2
 readelf -Wr version.so | grep 'R_X86_64_DTPMOD64'
 readelf -Wr version.so | grep 'strlen@GLIBC_2.2.5'
 sed 's/strlen@GLIBC_2.2.5/strlen@GLIBC_9.9/g' "$src/version.toml" > bad.toml

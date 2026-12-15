@@ -67,6 +67,17 @@ static void sysv_syscall(rl_ctx *c, uint8_t *mem)
     c->r[0] = 0;
 }
 
+static void sysv_calloc(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t n = c->r[7], size = c->r[6];
+    uint64_t p = size && n > SIZE_MAX / size ? 0 : heap_alloc(c->thread->image, n * size);
+    if (p)
+        memset(mem + p, 0, n * size);
+    else
+        rl_st32(mem, c->thread->tp + TLS_STRIDE - 4, 12); /* Linux ENOMEM */
+    c->r[0] = p;
+}
+
 static void sysv_malloc(rl_ctx *c, uint8_t *mem)
 {
     c->r[0] = heap_alloc(c->thread->image, c->r[7]);
