@@ -21,6 +21,22 @@ docker info >/dev/null 2>&1 || { echo "windows-corpus-docker: docker is not avai
 image=ubuntu:24.04
 docker pull -q "$image" >/dev/null
 home=${WINDOWS_CORPUS_HOME:-$CI_WORK/windows-corpus-home}
+# Each matrix part replaces Zig and the Wine prefix, and apt locks its
+# archive directory. Give each its own runner home, not just its own prefix.
+if [ -n "$part" ]; then
+  [[ $part =~ ^[0-9]+/[0-9]+$ ]] || { echo "invalid corpus part: $part" >&2; exit 2; }
+  shared=$home/work
+  home=${home%/}-part-${part//\//-}
+  # Copy the completed lavapipe artifact at its original container path.
+  # A cold shard builds its own if windows-lavapipe hasn't finished yet.
+  lvp=$(CI_WORK="$shared" lavapipe_dir)
+  dest=$home/work/${lvp##*/}
+  if [ -s "$lvp/lvp_icd.json" ] && [ ! -f "$dest/lvp_icd.json" ]; then
+    mkdir -p "$dest"
+    cp -a "$lvp/lib" "$dest/"
+    cp "$lvp/lvp_icd.json" "$dest/"
+  fi
+fi
 mkdir -p "$home"
 # Without RELIFT the cross image builds it here, outside the container (as
 # the cross job does in the workflow).
