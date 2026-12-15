@@ -90,6 +90,22 @@ fn bank_window(b: &[u8], at: usize, sph: usize, code_len: usize) -> Option<&[u8]
     if !has_brx {
         return None;
     }
-    let off = (CODE_HEADER_LEN + sph + code_len).next_multiple_of(0x100);
+    let end = CODE_HEADER_LEN + sph + code_len;
+    // The reachable span excludes an unreachable BRA self / NOP / NOP
+    // bundle. When the span ends exactly on a bank boundary the bundle
+    // occupies that boundary, not the jump table. Keep it out of the key.
+    let mut off = end.next_multiple_of(0x100);
+    if end == off
+        && let Some(bundle) = b.get(at + end..at + end + 32)
+    {
+        const BRA_SELF: u64 = 0xe240_0fff_ff07_000f;
+        const NOP: u64 = 0x50b0_0000_0007_0f00;
+        if bundle[8..16] == BRA_SELF.to_le_bytes()
+            && bundle[16..24] == NOP.to_le_bytes()
+            && bundle[24..] == NOP.to_le_bytes()
+        {
+            off += 0x100;
+        }
+    }
     b.get(at + off..at + off + relift_gpu_sm53::lower::BANK_WINDOW)
 }

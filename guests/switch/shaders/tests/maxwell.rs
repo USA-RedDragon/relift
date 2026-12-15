@@ -357,6 +357,28 @@ fn an_sm53_scan_finds_programs_in_every_container() {
 }
 
 #[test]
+fn a_brx_bank_follows_the_unreachable_terminator_bundle() {
+    use relift_gpu_sm53::lower::{BANK_WINDOW, split_bank};
+    let mut p = program(1, 7, 4);
+    assert_eq!(p.len(), 0x100);
+    p[0xf0..0xf8].copy_from_slice(&0xe250_0000_0007_000fu64.to_le_bytes());
+    let code = stored(&p);
+    // The driver reserves the terminator even when the last reachable
+    // instruction already falls at the end of a 256-byte block.
+    for word in [0, 0xe240_0fff_ff07_000f, NOP, NOP] {
+        p.extend(word.to_le_bytes());
+    }
+    p.resize(0x200, 0);
+    let bank = [0x42; BANK_WINDOW];
+    p.extend(bank);
+    let (found, _) = maxwell::carve(&p);
+    assert_eq!(
+        split_bank(&found[0].bytes),
+        (code.as_slice(), Some(bank.as_slice()))
+    );
+}
+
+#[test]
 fn a_program_with_a_brx_carries_the_window_of_the_bank_after_it() {
     use relift_gpu_sm53::lower::{BANK_WINDOW, split_bank};
     let brx = 0xe250_0000_0007_000fu64;
