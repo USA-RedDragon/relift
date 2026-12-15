@@ -134,8 +134,54 @@ size_t vkf_spirv_formatless(const uint32_t *in, size_t n, uint32_t *out)
     return m;
 }
 
+uint32_t vkf_spirv_e4m3_k(const vkf_coop_props *props, uint32_t n)
+{
+    rl_spvfix_shape *s = calloc(n ? n : 1, sizeof *s);
+    uint32_t r = 0;
+    if (!s)
+        return 0;
+    for (uint32_t i = 0; i < n; i++)
+        s[i] = (rl_spvfix_shape){ props[i].m, props[i].n, props[i].k, (uint32_t)props[i].a, (uint32_t)props[i].b,
+                                  (uint32_t)props[i].c, (uint32_t)props[i].result, (uint32_t)props[i].scope };
+    r = rl_spvfix_e4m3_k(s, n);
+    free(s);
+    return r;
+}
+
+uint32_t *vkf_spirv_repair(const vkf_dev *d, const uint32_t *code, size_t n, size_t *out_n)
+{
+    return rl_spvfix_apply(code, n, &d->spv_fix, out_n);
+}
+
+/** @brief The device's repair policy: what its driver and its cooperative matrix shapes need (core/spvfix.h). */
+static void spirv_repair_setup(vkf_call *k, vkf_dev *d, VkPhysicalDevice pd)
+{
+    enum { VENDOR_NVIDIA = 0x10DE, COOP_PROPS_TYPE = 1000506001 };
+    VkPhysicalDeviceProperties props;
+    memset(&props, 0, sizeof props);
+    VKF_FN(k->fns, vkGetPhysicalDeviceProperties)(pd, &props);
+    d->spv_fix.strip_dead_ssbos = props.vendorID == VENDOR_NVIDIA;
+    d->spv_fix.fix_coop_convert = true;
+    PFN_vkGetInstanceProcAddr gipa = VKF_FN(k->fns, vkGetInstanceProcAddr);
+    VkInstance inst = k->obj && k->obj->parent ? k->obj->parent->host : NULL;
+    typedef VkResult (*coop_fn)(VkPhysicalDevice, uint32_t *, vkf_coop_props *);
+    coop_fn q = gipa && inst ? (coop_fn)gipa(inst, "vkGetPhysicalDeviceCooperativeMatrixPropertiesKHR") : NULL;
+    uint32_t cnt = 0;
+    if (!q || q(pd, &cnt, NULL) < 0 || !cnt)
+        return;
+    vkf_coop_props *cp = calloc(cnt, sizeof *cp);
+    if (!cp)
+        return;
+    for (uint32_t i = 0; i < cnt; i++)
+        cp[i].sType = COOP_PROPS_TYPE;
+    if (q(pd, &cnt, cp) >= 0)
+        d->spv_fix.e4m3_k = vkf_spirv_e4m3_k(cp, cnt);
+    free(cp);
+}
+
 void vkf_spirv_device_features(vkf_call *k, vkf_dev *d, VkPhysicalDevice pd, VkDeviceCreateInfo *ci)
 {
+    spirv_repair_setup(k, d, pd);
     VkPhysicalDeviceFeatures have;
     memset(&have, 0, sizeof have);
     VKF_FN(k->fns, vkGetPhysicalDeviceFeatures)(pd, &have);
@@ -180,9 +226,20 @@ uint64_t vkh_vkCreateShaderModule(rl_ctx *restrict c, uint8_t *mem)
             ci->codeSize = m * 4;
         }
     }
+    uint32_t *fixed = NULL;
+    size_t fixed_n = 0;
+    if (ci && ci->pCode && k.obj->dev)
+        fixed = vkf_spirv_repair(k.obj->dev, ci->pCode, ci->codeSize / 4, &fixed_n);
+    if (fixed) {
+        if (rl_once(0x4650535652504952ull))
+            rl_log(RL_LOG_INFO, "vk", "a program handed to the driver was repaired for this device (dead storage buffers, FP8 matrix conversions, K padding)");
+        ci->pCode = fixed;
+        ci->codeSize = fixed_n * 4;
+    }
     VkShaderModule *outm = vkf_ptr(&k, c->x[3]);
     rl_spirv_check(ci->pCode, ci->codeSize / 4, "a forwarded program");
     VkResult r = VKF_FN(k.fns, vkCreateShaderModule)(dev, ci, NULL, outm);
+    free(fixed);
     c->x[0] = (uint32_t)vkf_result(&k, VKG_vkCreateShaderModule, r);
     return vkf_end(&k);
 }
