@@ -60,6 +60,38 @@ fn a_draw_takes_the_vertex_size_of_its_format() {
 }
 
 #[test]
+fn nbt3_indices_cross_a_burst_without_consuming_finish() {
+    for (desc, indices) in [(2, &[1, 0xAB, 3][..]), (3, &[1, 2, 3, 4, 5, 6][..])] {
+        let mut s = cp(CP_VCD_LO, 1 << 9 | desc << 11);
+        s.extend(cp(CP_VAT_A, 1 << 9 | 1 << 10 | 1 << 31));
+        s.resize(26, 0);
+        s.extend([0xB8, 0, 1, 7, 8]);
+        s.extend(indices);
+        s.extend(bp(0x45, 2));
+        let mut d = Decoder::default();
+        let first = d.decode(&s[..32]).expect("first burst");
+        assert!(!first.iter().any(|cmd| matches!(cmd, Command::Draw { .. })));
+        let mut data = vec![7, 8];
+        data.extend(indices);
+        assert_eq!(
+            d.decode(&s[32..]).expect("second burst"),
+            [
+                Command::Draw {
+                    prim: Primitive::Points,
+                    vat: 0,
+                    count: 1,
+                    data
+                },
+                Command::Bp {
+                    reg: 0x45,
+                    value: 2
+                },
+            ]
+        );
+    }
+}
+
+#[test]
 fn a_command_split_between_bursts_is_decoded_when_complete() {
     let mut d = Decoder::default();
     let mut s = lesson8_format();
@@ -392,6 +424,7 @@ fn lesson8s_draw_is_one_lit_channel_one_texgen_and_a_blend_stage() {
     assert_eq!(
         c.texgens,
         [config::TexGen {
+            emboss_light: 0,
             kind: 0,
             post: None,
             normalize: false,
@@ -511,6 +544,7 @@ fn harder_config() -> Config {
     c.channels = vec![(lit, lit), (plain, plain)];
     c.texgens = vec![
         config::TexGen {
+            emboss_light: 0,
             kind: 0,
             post: None,
             normalize: false,
@@ -519,6 +553,7 @@ fn harder_config() -> Config {
             source: 5,
         },
         config::TexGen {
+            emboss_light: 0,
             kind: 0,
             post: None,
             normalize: false,
@@ -796,12 +831,64 @@ fn a_draw_not_drawn_yet_is_named_and_skipped() {
 }
 
 #[test]
+fn nbt3_and_single_index_match_direct_basis_and_emboss_before_scaling() {
+    let (mut st, _) = screen(false);
+    st.bp[0] = 4;
+    st.xf_regs[9] = 0;
+    st.xf_regs[0x3F] = 4;
+    st.xf_regs[0x40] = 3 << 7 | 4;
+    st.xf_regs[0x41] = 4 << 7 | 4;
+    st.xf_regs[0x42] = 5 << 7 | 2;
+    st.xf_regs[0x43] = 1 << 4 | 2 << 12 | 5 << 15;
+    st.bp[0x34..0x38].copy_from_slice(&[7, 3, 3, 7]);
+    st.xf_mem[0x400..0x409]
+        .copy_from_slice(&[2.0f32, 0., 0., 0., 3., 0., 0., 0., 1.].map(f32::to_bits));
+    st.xf_mem[0x65A] = 4.0f32.to_bits();
+    st.cp[CP_VCD_HI as usize] = 1;
+    st.cp[0xA1] = 16;
+    st.cp[0xB1] = 12;
+    let basis = [0, 0, 64, 8, 0, 0, 0xF0, 32, 0];
+    for (desc, split, indices) in [
+        (1, false, &basis[..]),
+        (2, false, &[1][..]),
+        (2, true, &[1, 3, 2][..]),
+        (3, true, &[0, 1, 1, 3, 0, 2][..]),
+    ] {
+        st.cp[CP_VCD_LO as usize] = 1 << 9 | desc << 11;
+        st.cp[CP_VAT_A as usize] = 1 << 9 | 1 << 10 | 1 << 21 | 2 << 25 | u32::from(split) << 31;
+        let mut data = vec![0, 0];
+        data.extend(indices);
+        data.extend([1, 3]);
+        let mut ram = vec![0; 16 + 260 * 12];
+        if split {
+            ram[28..31].copy_from_slice(&basis[..3]);
+            let b = 16 + 12 * if desc == 3 { 259 } else { 3 } + 3;
+            ram[b..b + 3].copy_from_slice(&basis[3..6]);
+            ram[46..49].copy_from_slice(&basis[6..]);
+        } else {
+            ram[28..37].copy_from_slice(&basis);
+        }
+        let raw = vertex::unpack(&st.cp, 0, 1, &data, &mut |a, n| {
+            ram[a as usize..a as usize + n].to_vec()
+        });
+        assert_eq!(&raw[3..6], &[0., 0., 1.]);
+        let c = Config::of(&st, 0).expect("emboss");
+        xf::check(&c).expect("emboss does not read the regular source row");
+        let v = xf::transform(&st, &c, &raw);
+        assert_eq!(v.tex[0], [0.125, 0., 1.]);
+        assert_eq!(v.tex[1], [-0.25, 0.5, 1.]);
+        assert_eq!(v.tex[2], [2., 3., 1.]);
+        assert_eq!(v.tex[3], [2., 2., 1.]);
+    }
+}
+
+#[test]
 fn a_channel_from_an_absent_vertex_colour_reads_white() {
     // neheGX lesson 2: the channel takes the vertex colour (GX_Init's
     // default) but the descriptor has only a position.
     let (st, mut c) = screen(false);
     c.vcd[0] &= !(3 << 13 | 3 << 15);
-    let mut raw = [0f32; shader::VERTEX_FLOATS];
+    let mut raw = [0f32; vertex::RAW_FLOATS];
     raw[6..10].copy_from_slice(&[0.1, 0.2, 0.3, 0.4]);
     let v = xf::transform(&st, &c, &raw);
     assert_eq!(v.color[0], [255; 4]);
@@ -938,8 +1025,8 @@ fn screen(persp: bool) -> (State, Config) {
 const PERSP: [f32; 6] = [1.0, 0.0, 1.0, 0.0, -1.0 / 99.0, -100.0 / 99.0];
 
 /// An unpacked vertex: position and colour 0 (bytes).
-fn raw_vertex(pos: [f32; 3], rgba: [u8; 4]) -> [f32; shader::VERTEX_FLOATS] {
-    let mut r = [0f32; shader::VERTEX_FLOATS];
+fn raw_vertex(pos: [f32; 3], rgba: [u8; 4]) -> [f32; vertex::RAW_FLOATS] {
+    let mut r = [0f32; vertex::RAW_FLOATS];
     r[..3].copy_from_slice(&pos);
     for k in 0..4 {
         r[6 + k] = f32::from(rgba[k]) / 255.0;
@@ -1033,6 +1120,22 @@ fn run_feedback(
                 layers: 1,
                 levels: 1,
                 format: 98,
+            },
+        );
+    }
+    if c.stages.iter().any(|s| s.texmap == Some(7)) {
+        let red = [255, 0, 0, 255];
+        let blue = [0, 0, 255, 255];
+        images.insert(
+            (0, 8, 0),
+            Image {
+                addr: place([red, blue, blue, red].concat(), &mut regions),
+                width: 2,
+                height: 2,
+                depth: 1,
+                layers: 1,
+                levels: 1,
+                format: 37,
             },
         );
     }
@@ -1206,6 +1309,44 @@ fn a_triangle_through_the_near_plane_is_clipped_with_truncated_colours() {
         }
     }
     assert!(seen, "a triangle starts at a new vertex");
+}
+
+/// Map 7 is the 2x2 nearest-filtered checker in `run_pe`. Pass its
+/// sample straight to the EFB, with no lighting or blending.
+fn checker(st: &mut State, coord: u32) {
+    st.bp[0x28] = 7 | coord << 3 | 1 << 6 | 7 << 7;
+    st.bp[0xAB] = 1 | 1 << 10;
+    st.bp[0xC0] = 0xFFF8 | 1 << 19;
+    st.bp[0xC1] = 7 << 13 | 7 << 10 | 7 << 7 | 4 << 4 | 1 << 19;
+}
+
+#[test]
+fn nbt3_emboss_shifts_the_checker_by_one_texel() {
+    let (mut st, _) = screen(false);
+    st.cp[CP_VCD_LO as usize] = 1 << 9 | 1 << 11;
+    st.cp[CP_VCD_HI as usize] = 1;
+    st.cp[CP_VAT_A as usize] = 9 | 1 << 9 | 1 << 10 | 1 << 21 | 2 << 25;
+    st.bp[0] = 2 | 1 << 4;
+    st.bp[0x30..0x34].fill(1);
+    st.xf_regs[0x3F] = 2;
+    st.xf_regs[0x40] = 5 << 7;
+    st.xf_regs[0x41] = 1 << 4;
+    st.xf_mem[0x408] = 2.0f32.to_bits();
+    st.xf_mem[0x60C] = 65536.0f32.to_bits();
+    let mut data = Vec::new();
+    for xy in [[-0.5f32, -0.5], [0.5, -0.5], [-0.5, 0.5]] {
+        data.extend(xy.into_iter().chain([-0.5]).flat_map(f32::to_be_bytes));
+        data.extend([0, 0, 64, 0, 0, 16, 0, 32, 0, 1, 1]);
+    }
+    let raw = vertex::unpack(&st.cp, 0, 3, &data, &mut |_, _| unreachable!());
+    for (coord, want) in [(0, [255, 0, 0, 255]), (1, [0, 0, 255, 255])] {
+        checker(&mut st, coord);
+        let c = Config::of(&st, 0).expect("checker");
+        let set = setup::setup(&st, &c, Primitive::Triangles, &raw).expect("triangle");
+        let mut regs = st.regs_words();
+        regs.extend(set.records);
+        assert_eq!(run_fragment(&c, &regs, 0, 200, 300), want);
+    }
 }
 
 #[test]

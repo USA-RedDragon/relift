@@ -208,29 +208,6 @@ fn be32(b: &[u8]) -> u32 {
     u32::from_be_bytes([b[0], b[1], b[2], b[3]])
 }
 
-/// The bytes one vertex attribute takes, by its descriptor (0 absent,
-/// 1 direct, 2 an 8-bit index, 3 a 16-bit index), its number of
-/// components and its component format (0 u8, 1 s8, 2 u16, 3 s16, 4 f32).
-fn attr(desc: u32, comps: u32, fmt: u32) -> usize {
-    match desc {
-        0 => 0,
-        1 => (comps * [1, 1, 2, 2, 4, 4, 4, 4][fmt as usize & 7]) as usize,
-        2 => 1,
-        _ => 2,
-    }
-}
-
-/// The bytes a direct colour takes, by its format (RGB565, RGB888,
-/// RGB888x, RGBA4444, RGBA6666, RGBA8888).
-fn color(desc: u32, fmt: u32) -> usize {
-    match desc {
-        0 => 0,
-        1 => [2, 3, 4, 2, 3, 4, 4, 4][fmt as usize & 7],
-        2 => 1,
-        _ => 2,
-    }
-}
-
 impl Decoder {
     /// A CP register's value as the stream last loaded it.
     pub fn cp(&self, reg: u8) -> u32 {
@@ -240,46 +217,7 @@ impl Decoder {
     /// The size of one vertex of format `vat` (0 to 7), from the vertex
     /// descriptor and the attribute table.
     pub fn vertex_size(&self, vat: u8) -> usize {
-        let v = (vat & 7) as usize;
-        let lo = self.cp[CP_VCD_LO as usize];
-        let hi = self.cp[CP_VCD_HI as usize];
-        let a = self.cp[CP_VAT_A as usize + v];
-        let b = self.cp[CP_VAT_B as usize + v];
-        let c = self.cp[CP_VAT_C as usize + v];
-        // The position/normal matrix index and the eight texture matrix
-        // indices: a byte each when present (VCD bits 0 to 8).
-        let mut n = (lo & 0x1FF).count_ones() as usize;
-        // Position: VCD bits 9-10; VAT A bit 0 (2 or 3 components), 1-3.
-        n += attr(lo >> 9 & 3, 2 + (a & 1), a >> 1 & 7);
-        // Normal: VCD bits 11-12; VAT A bit 9 (normal, or normal, binormal
-        // and tangent), bits 10-12.
-        n += attr(
-            lo >> 11 & 3,
-            if a >> 9 & 1 != 0 { 9 } else { 3 },
-            a >> 10 & 7,
-        );
-        // Colours 0 and 1: VCD bits 13-14 and 15-16; VAT A bits 14-16 and
-        // 18-20 (the format; bits 13 and 17 count the components).
-        n += color(lo >> 13 & 3, a >> 14 & 7);
-        n += color(lo >> 15 & 3, a >> 18 & 7);
-        // Texture coordinates 0 to 7: two VCD high bits each, and a count
-        // bit then a 3-bit format: coordinate 0 at VAT A bit 21, 1 to 4 at
-        // VAT B bits 0, 9, 18 and 27, 5 to 7 at VAT C bits 5, 14 and 23
-        // (the bits between hold the fixed-point fractions).
-        let tex = [
-            (a >> 21, 0),
-            (b, 1),
-            (b >> 9, 2),
-            (b >> 18, 3),
-            (b >> 27, 4),
-            (c >> 5, 5),
-            (c >> 14, 6),
-            (c >> 23, 7),
-        ];
-        for (f, i) in tex {
-            n += attr(hi >> (2 * i) & 3, 1 + (f & 1), f >> 1 & 7);
-        }
-        n
+        vertex::Format::of(&self.cp, vat).size()
     }
 
     /// Decodes what `bytes` completes, with the bytes of an incomplete
