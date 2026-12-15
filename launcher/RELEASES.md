@@ -51,3 +51,19 @@ These are source kits: host copies have identical bytes, and installing one
 does not install a compiler, SDK, Rust dependencies or target support.
 `scripts/ci/release-components.sh` selects the guest layer and common C tree,
 plus the GB device crate or workspace sources for builds that use them.
+## Installation
+
+The worker downloads to `<components>/<id>/<tag>.part`, checks size and SHA-256,
+then stages the executable or extracted source tree in a private directory beside
+it. The final directory appears by rename only after `component.json` has been
+written. CLI executables get execute permission on Unix. The newest installed
+CLI for the current host supplies both Settings and build jobs unless `--cli`
+selects a different binary. Runtime version pins still win over the newest
+installed runtime for a given guest and build target.
+
+Use plain GNU tar regular files with relative paths (up to 100 bytes, no long
+name extensions), optionally explicit directories, then compress with Zstandard.
+The launcher rejects links, special entries, duplicate files, unexpected roots,
+paths outside the tree and incomplete layouts. Limits: 20,000 entries, 128 MiB
+per file and less than 512 MiB for the entire decoded tar stream. Installed size
+counts extracted payload bytes, not archive or record bytes.

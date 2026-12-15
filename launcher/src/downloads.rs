@@ -65,6 +65,7 @@ enum Outcome {
 }
 
 struct Entry {
+    component: Option<crate::Component>,
     id: DownloadId,
     item: Item,
     state: State,
@@ -134,7 +135,13 @@ fn sha256_of(path: &Path) -> std::io::Result<String> {
 }
 
 /// Fetches `item` into its partial file, then verifies and renames it. Runs on a worker thread.
-fn run(transport: &dyn Transport, item: &Item, got: &AtomicU64, stop: &AtomicBool) -> Outcome {
+fn run(
+    transport: &dyn Transport,
+    item: &Item,
+    component: Option<&crate::Component>,
+    got: &AtomicU64,
+    stop: &AtomicBool,
+) -> Outcome {
     let part = part_path(&item.dest);
     let have = std::fs::metadata(&part).map_or(0, |m| m.len());
     // A partial file longer than the whole file cannot be a prefix of it: start again.
@@ -196,6 +203,17 @@ fn run(transport: &dyn Transport, item: &Item, got: &AtomicU64, stop: &AtomicBoo
             "The file is not the size the release lists, so it was discarded.".into()
         });
     }
+    if let Some(c) = component {
+        let result = crate::components::install::publish(c, &part, &item.dest, stop);
+        if result.is_err() && stop.load(Ordering::Relaxed) {
+            return Outcome::Stopped;
+        }
+        let _ = std::fs::remove_file(part);
+        return match result {
+            Ok(()) => Outcome::Done,
+            Err(e) => Outcome::Failed(format!("Could not install {}: {e}", item.name)),
+        };
+    }
     match std::fs::rename(&part, &item.dest) {
         Ok(()) => Outcome::Done,
         Err(e) => Outcome::Failed(format!("Could not move the file into place: {e}")),
@@ -223,6 +241,14 @@ impl DownloadQueue {
 
     /// Adds a file at the end of the queue. A file already queued or running is not added twice.
     pub fn add(&mut self, item: Item) -> DownloadId {
+        self.enqueue(item, None)
+    }
+
+    pub(crate) fn add_component(&mut self, root: &Path, c: &crate::Component) -> DownloadId {
+        self.enqueue(crate::components::item(root, c), Some(c.clone()))
+    }
+
+    fn enqueue(&mut self, item: Item, component: Option<crate::Component>) -> DownloadId {
         if let Some(e) = self.entries.iter().find(|e| {
             e.item.dest == item.dest
                 && matches!(
@@ -237,6 +263,7 @@ impl DownloadQueue {
         self.entries.push(Entry {
             id,
             item,
+            component,
             state: State::Queued,
             got: Arc::new(AtomicU64::new(0)),
             stop: Arc::new(AtomicBool::new(false)),
@@ -363,8 +390,9 @@ impl DownloadQueue {
                 e.got.clone(),
                 e.stop.clone(),
             );
+            let component = e.component.clone();
             e.handle = Some(std::thread::spawn(move || {
-                run(transport.as_ref(), &item, &got, &stop)
+                run(transport.as_ref(), &item, component.as_ref(), &got, &stop)
             }));
         }
     }

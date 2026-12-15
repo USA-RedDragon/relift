@@ -163,6 +163,10 @@ impl App {
         self.backend.poll_games();
         let raw = g.state.take_egui_input(&g.window);
         let (launcher, backend) = (&mut self.launcher, &mut self.backend);
+        backend.select_cli(&launcher.components);
+        if launcher.relift.as_deref() != backend.cli() {
+            launcher.relift = backend.cli().map(Into::into);
+        }
         let out = self.ctx.run_ui(raw, |ui| {
             let lib = backend.entries_snapshot();
             if self.close != Close::Open {
