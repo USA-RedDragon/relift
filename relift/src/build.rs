@@ -2926,6 +2926,11 @@ pub fn run_build(
     let guest = crate::guests::of_project();
     check_fp_mxcsr(settings, guest)?;
     check_toolchain(settings)?;
+    for (name, dir) in
+        crate::sdkfetch::ensure_project(Path::new(crate::projectfile::FILE), &settings.cache_dir)?
+    {
+        ui.note(&Line::new().text(format!("sdk {name}: {}", dir.display())));
+    }
     if dev && !guest.is_some_and(|g| g.dev_build) {
         return Err(
             "--dev is for a cartridge ROM project; `relift run` makes the dev build of others"
