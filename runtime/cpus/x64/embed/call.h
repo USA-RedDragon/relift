@@ -19,6 +19,8 @@ uint64_t rl_x64_ret_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc)
 }
 int rl_x64_trap(rl_ctx *c, uint8_t *mem, uint32_t code) { return (int)embed_fault(c, GUEST); }
 int rl_x64_guard_trap(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc) { return (int)embed_fault(c, GUEST); }
+/* An instruction the lift could not translate (data in .text, a static miss): reaching it fails the call. */
+int rl_undefined(rl_ctx *c, uint8_t *mem, uint64_t pc, uint64_t insn) { return (int)embed_fault(c, GUEST); }
 typedef struct { const char *name; unsigned count, fp; void (*service)(rl_ctx *, uint8_t *); int vk; } embed_import;
 typedef struct { const char *name; uint64_t pc; } embed_export;
 
