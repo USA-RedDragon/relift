@@ -1386,6 +1386,42 @@ static uint64_t record_one(rl_ctx *c, uint64_t cb, uint64_t ref)
     return c->x[0];
 }
 
+TEST(nvn_large_recordings_keep_their_storage_until_replay_releases_it)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), cb = heap + 0x400;
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferInitialize, cb, heap, 0, 0), RET);
+    const nvn_cmdset *first = NULL;
+    for (unsigned pass = 0; pass < 2; pass++) {
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferAddCommandMemory, cb, heap, 0, 0x10000), RET);
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferBeginRecording, cb, 0, 0, 0), RET);
+        rl_st64(t_mem(), heap, 1234 + pass);
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferClearColor, cb, 0, heap, 0xf), RET);
+        for (unsigned i = 1; i < 1024; i++)
+            CHECK_EQ(call(c, nvnh_nvnCommandBufferSetStencilRef, cb, i + pass, 0x80, 0), RET);
+        const nvn_cmd *storage = nvn_recording_storage(cb);
+        CHECK(storage != NULL);
+        CHECK_EQ(call(c, nvnh_nvnCommandBufferEndRecording, cb, 0, 0, 0), RET);
+        const nvn_cmdset *s = nvn_cmdset_of(c->x[0]);
+        CHECK(s != NULL);
+        CHECK(s->cmds == storage);
+        if (!pass)
+            first = nvn_cmdset_acquire(c->x[0]);
+        else {
+            CHECK(first != NULL && first->cmds != storage);
+            nvn_cmdset_free(c->x[0]);
+        }
+    }
+    CHECK_EQ(call(c, nvnh_nvnCommandBufferFinalize, cb, 0, 0, 0), RET);
+    CHECK_EQ(first->cmds[1023].x[1], 1023);
+    const void *color = nvn_cmd_bytes(first, first->cmds[0].x[2]);
+    CHECK(color != NULL);
+    uint64_t value;
+    memcpy(&value, color, sizeof value);
+    CHECK_EQ(value, 1234);
+    nvn_cmdset_release(first);
+}
+
 TEST(nvn_a_command_set_ends_when_a_later_recording_writes_over_its_bytes)
 {
     rl_ctx *c = t_boot(NULL);
