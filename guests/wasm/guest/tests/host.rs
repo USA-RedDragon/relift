@@ -30,7 +30,16 @@ fn run(test: &str, sources: &[&str]) {
         cmd.arg(rt.join(s));
     }
     if test == "window" {
-        cmd.arg("-lSDL3");
+        let flags = relift_proc::command("pkg-config")
+            .args(["--cflags", "--libs", "sdl3"])
+            .output()
+            .expect("pkg-config runs");
+        assert!(
+            flags.status.success(),
+            "{}",
+            String::from_utf8_lossy(&flags.stderr)
+        );
+        cmd.args(String::from_utf8_lossy(&flags.stdout).split_whitespace());
     }
     cmd.args(["-lm", "-lpthread", "-o"]).arg(&exe);
     let out = cmd.output().expect("clang runs");
