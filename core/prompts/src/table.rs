@@ -22,6 +22,23 @@
 //! A splice file is `"RLSPLICE"`, u32 1, u32 pieces, u64 total size, then per piece u32 kind (0 the file below, 1
 //! own bytes), u32 0, u64 offset, u64 length, then the own bytes after the table.
 //!
+//! To draw the icons rather than supply PNG files, give the measurements in a project style file
+//! (see `examples/button_icons.rs`) and map each texture name to a control. `ink` puts the whole drawing
+//! in the first channel (BC4); `mask` puts the button value in the first and its silhouette in alpha
+//! (BC5). The style size must match the texture. The Switch family keeps the game's own icons.
+//!
+//! ```toml
+//! [prompts]
+//! label_font = "ui.pack#bold.otf"
+//! [prompts.switch]
+//! container = ["./tools/container"]
+//! [[prompts.icons]]
+//! file = "ui.pack#hud"
+//! style = "buttons.toml"
+//! channels = "mask"
+//! textures = { Accept = "a", Cancel = "b", Menu = "p2.plus" }
+//! ```
+//!
 //! `box_fit = <n>` (optional) draws a gamepad's buttons into each game
 //! glyph's box, a square around its centre, up to n times as wide
 //! (`build::fit_box`); without it a drawing takes the game glyph's height.
@@ -181,6 +198,8 @@ pub struct Table {
     pub guest: BTreeMap<String, toml::Table>,
     /// The families' own pictures.
     pub diagrams: Vec<Diagram>,
+    /// Drawn button textures, grouped by archive and style.
+    pub icons: Vec<Icons>,
     /// Layout parts that follow the controls' inputs.
     pub places: Vec<Places>,
     /// Rows of icons spaced for wide buttons.
@@ -318,6 +337,11 @@ impl Table {
                         out.fonts.push(font_entry(f)?);
                     }
                 }
+                ("icons", toml::Value::Array(a)) => {
+                    for entry in a {
+                        out.icons.push(icons(entry)?);
+                    }
+                }
                 ("diagram", toml::Value::Array(a)) => {
                     for d in a {
                         out.diagrams.push(diagram(d)?);
@@ -413,6 +437,60 @@ fn font_entry(v: &toml::Value) -> Result<FontEntry, Error> {
         file,
         codes,
         families,
+    })
+}
+
+/// A set of buttons in one texture archive, drawn with the label font.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Icons {
+    /// The file in the guest file system.
+    pub file: String,
+    /// Project file with the pixel measurements of the buttons.
+    pub style: String,
+    /// Single-channel ink instead of value and silhouette.
+    pub ink: bool,
+    /// The control shown by each texture.
+    pub textures: BTreeMap<String, SlotControl>,
+}
+
+fn icons(v: &toml::Value) -> Result<Icons, Error> {
+    let bad = |s: &str| Error(format!("prompts.icons: {s}"));
+    let t = v.as_table().ok_or_else(|| bad("expected a table"))?;
+    for k in t.keys() {
+        if !matches!(k.as_str(), "file" | "style" | "channels" | "textures") {
+            return Err(bad(&format!("unexpected key `{k}`")));
+        }
+    }
+    let text = |k| {
+        t.get(k)
+            .and_then(toml::Value::as_str)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| bad(&format!("needs {k}")))
+    };
+    let ink = match text("channels")? {
+        "ink" => true,
+        "mask" => false,
+        _ => return Err(bad("channels must be ink or mask")),
+    };
+    let mut textures = BTreeMap::new();
+    for (name, c) in t
+        .get("textures")
+        .and_then(toml::Value::as_table)
+        .filter(|m| !m.is_empty())
+        .ok_or_else(|| bad("needs textures"))?
+    {
+        let control =
+            SlotControl::parse(c.as_str().ok_or_else(|| bad("expected a control name"))?)?;
+        if control.half != 0 || name.is_empty() {
+            return Err(bad("expected a named button texture and a whole control"));
+        }
+        textures.insert(name.clone(), control);
+    }
+    Ok(Icons {
+        file: text("file")?.into(),
+        style: text("style")?.into(),
+        ink,
+        textures,
     })
 }
 
@@ -797,6 +875,30 @@ mod tests {
             (Some(Way::Up), "p2", Some(Way::Left))
         );
         assert!(t.guest.contains_key("switch"));
+    }
+
+    #[test]
+    fn icons_are_drawn_from_a_style_without_picture_files() {
+        let doc = r#"
+            [prompts]
+            label_font = "ui.bin#bold.otf"
+            [[prompts.icons]]
+            file = "ui.bin#buttons"
+            style = "buttons.toml"
+            channels = "mask"
+            [prompts.icons.textures]
+            Accept = "a"
+            Back = "p2.b"
+        "#;
+        let parse = |s: &str| Table::from_manifest(&s.parse().unwrap());
+        assert!(parse(doc).is_ok());
+        for bad in [
+            doc.replace("mask", "alpha"),
+            doc.replace("p2.b", ""),
+            doc.replace("style =", "typo ="),
+        ] {
+            assert!(parse(&bad).is_err());
+        }
     }
 
     #[test]

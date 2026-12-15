@@ -48,6 +48,14 @@ pub trait Files {
     ///
     /// The file is missing or a container cannot be read.
     fn open(&self, path: &str) -> Result<(Vec<u8>, Box<dyn Container>), BoxError>;
+
+    /// Read the source of the drawn labels without rewrapping it.
+    ///
+    /// # Errors
+    /// The font cannot be read or decoded.
+    fn label(&self, path: &str) -> Result<Vec<u8>, BoxError> {
+        Ok(self.open(path)?.0)
+    }
     /// Files the guest must serve changed as well, given each changed file's path and how many bytes its content grew
     /// (a size table): their paths and new bytes.
     ///
@@ -228,9 +236,12 @@ pub struct Made {
 pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Result<Made, BoxError> {
     let dir = out.join(DIR);
     std::fs::create_dir_all(&dir)?;
-    let letters = match (&table.label_font, table.fonts.is_empty()) {
+    let letters = match (
+        &table.label_font,
+        table.fonts.is_empty() && table.icons.is_empty(),
+    ) {
         (Some(label), _) => {
-            FontOutlines::read(&fs.open(label)?.0).map_err(|e| format!("{label}: {e}"))?
+            FontOutlines::read(&fs.label(label)?).map_err(|e| format!("{label}: {e}"))?
         }
         (None, true) => FontOutlines {
             units_per_em: 1000,
@@ -292,15 +303,116 @@ pub fn make(table: &Table, ports: &PortSet, fs: &dyn Files, out: &Path) -> Resul
             slots,
         });
     }
-    let mut archives: Vec<&str> = table.diagrams.iter().map(|d| d.file.as_str()).collect();
-    archives.dedup();
-    for path in archives
+    let archives = table
+        .diagrams
         .iter()
-        .copied()
-        .collect::<std::collections::BTreeSet<_>>()
-    {
+        .map(|d| d.file.as_str())
+        .chain(table.icons.iter().map(|i| i.file.as_str()));
+    for path in archives.collect::<std::collections::BTreeSet<_>>() {
         let (content, container) = fs.open(path)?;
         let mut slots = Vec::new();
+        for group in table.icons.iter().filter(|i| i.file == path) {
+            use relift_prompts::{build, icon};
+            let style: icon::Style = toml::from_str(&std::fs::read_to_string(&group.style)?)
+                .map_err(|e| format!("{}: {e}", group.style))?;
+            let size = (style.width as usize, style.height as usize);
+            if !(1..=1024).contains(&size.0)
+                || !(1..=1024).contains(&size.1)
+                || style.width != size.0 as f32
+                || style.height != size.1 as f32
+            {
+                return Err(format!(
+                    "{}: button dimensions must be whole pixels from 1 to 1024",
+                    group.style
+                )
+                .into());
+            }
+            let mut images = Vec::new();
+            for family in DRAWN {
+                for input in build::inputs_of(family, false) {
+                    if let Some(px) =
+                        icon::pixels(family, input, Some((&letters, &style)), size, group.ink)
+                    {
+                        images.push((family, input, px));
+                    }
+                }
+            }
+            for (name, control) in &group.textures {
+                let (w, h) = fs.texture_size(path, &content, name)?;
+                if (w as usize, h as usize) != size {
+                    return Err(format!(
+                        "{path}: {name} is {w}x{h}, expected {}x{}",
+                        size.0, size.1
+                    )
+                    .into());
+                }
+                let list = bindings
+                    .get(&control.port, &control.control)
+                    .ok_or_else(|| {
+                        format!(
+                            "{path}: unknown button {}.{}",
+                            control.port, control.control
+                        )
+                    })?;
+                let mut variants = Vec::new();
+                for (family, input, px) in &images {
+                    let mut live = Vec::new();
+                    let mut runs = Vec::new();
+                    for (at, bytes) in fs.texture_runs(path, &content, name, px)? {
+                        for (offset, part) in container.runs(at, &bytes) {
+                            runs.push(Run {
+                                offset: offset.try_into()?,
+                                bytes: part,
+                            });
+                        }
+                        live.push(Run {
+                            offset: at.try_into()?,
+                            bytes,
+                        });
+                    }
+                    let v = overlay::Variant {
+                        family: *family as u8,
+                        inputs: vec![input.wire()],
+                        code: 0,
+                        runs,
+                        live,
+                    };
+                    if build::prompt_of(list, !family.is_pad(), 0) == Some(*input) {
+                        variants.push(overlay::Variant {
+                            inputs: Vec::new(),
+                            ..v.clone()
+                        });
+                    }
+                    variants.push(v);
+                    made.pictures += 1;
+                }
+                let mut own = variants.first().ok_or("no drawable buttons")?.live.clone();
+                for run in &mut own {
+                    let at = run.offset as usize;
+                    let end = at + run.bytes.len();
+                    run.bytes.copy_from_slice(
+                        content
+                            .get(at..end)
+                            .ok_or("button outside texture archive")?,
+                    );
+                }
+                variants.push(overlay::Variant {
+                    family: overlay::OWN,
+                    inputs: Vec::new(),
+                    code: 0,
+                    runs: Vec::new(),
+                    live: own,
+                });
+                slots.push(overlay::Slot {
+                    port: control.port.clone(),
+                    controls: vec![(control.control.clone(), 0)],
+                    code: 0,
+                    own: 0,
+                    add: false,
+                    variants,
+                });
+            }
+        }
         for d in table.diagrams.iter().filter(|d| d.file == path) {
             let family = relift_prompts::art::Family::ALL
                 .iter()
@@ -718,7 +830,7 @@ mod tests {
     /// A fake game: two decoded assets (members) kept in one packed archive, served as one replacement file.
     struct Packed;
 
-    const MEMBER: usize = 256;
+    const MEMBER: usize = 8192;
     const TEX_AT: usize = 128;
     const HEAD_LEN: usize = 16;
 
@@ -751,6 +863,20 @@ mod tests {
 
     impl Files for Packed {
         fn open(&self, path: &str) -> Result<(Vec<u8>, Box<dyn Container>), BoxError> {
+            if path == "bold.otf" {
+                use relift_prompts::font::{NewGlyph, new_font};
+                use relift_prompts::outline::Outline;
+                let glyph = NewGlyph {
+                    name: "stem".into(),
+                    outline: Outline::rounded_rect(10.0, 0.0, 140.0, 700.0, 0.0),
+                    advance: 220,
+                };
+                let codes = "HABXYLRT12".chars().map(|c| (u32::from(c), 1)).collect();
+                return Ok((
+                    new_font(1000, 800, -200, &[glyph], &codes).unwrap(),
+                    Box::new(At(0)),
+                ));
+            }
             Ok((member(path), Box::new(At(base_of(path)))))
         }
         fn also(&self, _: &[(String, i64)]) -> Result<Vec<(String, Vec<u8>)>, BoxError> {
@@ -759,8 +885,8 @@ mod tests {
         fn loaded_starts(&self, _: &str, _: &[u8]) -> Vec<u32> {
             vec![0]
         }
-        fn texture_size(&self, _: &str, _: &[u8], _: &str) -> Result<(u32, u32), BoxError> {
-            Ok((2, 2))
+        fn texture_size(&self, _: &str, _: &[u8], name: &str) -> Result<(u32, u32), BoxError> {
+            Ok(if name == "Accept" { (32, 32) } else { (2, 2) })
         }
         fn texture_runs(
             &self,
@@ -773,14 +899,78 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_drawn_texture_has_rebindable_pad_and_keyboard_variants() {
+        let dir = std::env::temp_dir().join(format!("relift-icons-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let style = dir.join("style.toml");
+        relift_cache::write_if_changed(
+            &style,
+            br#"
+            width = 32.0
+            height = 32.0
+            disc = 30.0
+            letter = { cap = 15.0, stem = 3.0, most = 18.0 }
+            pair = { cap = 14.0, stem = 2.7, most = 22.0 }
+            symbol = { span = 14.0, stroke = 3.0 }
+            bumper = { width = 29.0, height = 25.0, outer = 8.0, inner = 0.0 }
+            trigger = { width = 29.0, height = 25.0, outer = 12.0, inner = 5.0 }
+        "#,
+        )
+        .unwrap();
+        let doc = format!(
+            r#"[prompts]
+            label_font = "bold.otf"
+            [[prompts.icons]]
+            file = "a.bin"
+            style = '{}'
+            channels = "mask"
+            textures = {{ Accept = "a" }}
+        "#,
+            style.display()
+        );
+        let table = Table::from_manifest(&doc.parse().unwrap())
+            .unwrap()
+            .unwrap();
+        let ports = relift_input::native_ports("switch").unwrap();
+        let made = make(&table, &ports, &Packed, &dir).unwrap();
+        let files =
+            overlay::read(&std::fs::read(dir.join(DIR).join(overlay::FILE)).unwrap()).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(made.files, 1);
+        let slot = &files[0].slots[0];
+        assert_eq!(slot.controls, [("a".to_string(), 0)]);
+        for family in DRAWN {
+            let variants: Vec<_> = slot
+                .variants
+                .iter()
+                .filter(|v| v.family == family as u8 && !v.inputs.is_empty())
+                .collect();
+            assert!(variants.len() >= 10);
+            let v = variants[0];
+            assert_eq!(v.live[0].bytes.len(), 32 * 32 * 4);
+            assert_eq!(v.runs[0].offset as usize, HEAD_LEN + TEX_AT);
+            assert!(
+                v.live[0]
+                    .bytes
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|p| p[3] > 128)
+            );
+        }
+    }
+
     fn png_of(dir: &Path, name: &str, grey: u8) -> String {
         let path = dir.join(name);
-        let mut enc = png::Encoder::new(std::fs::File::create(&path).unwrap(), 2, 2);
+        let mut data = Vec::new();
+        let mut enc = png::Encoder::new(&mut data, 2, 2);
         enc.set_color(png::ColorType::Rgba);
         enc.set_depth(png::BitDepth::Eight);
         let mut w = enc.write_header().unwrap();
         w.write_image_data(&[grey; 16]).unwrap();
         w.finish().unwrap();
+        relift_cache::write_if_changed(&path, &data).unwrap();
         path.to_string_lossy().into_owned()
     }
 

@@ -2255,6 +2255,7 @@ dependencies = [
  "read-fonts",
  "relift-cache",
  "relift-input",
+ "serde",
  "skrifa",
  "toml",
  "write-fonts",
