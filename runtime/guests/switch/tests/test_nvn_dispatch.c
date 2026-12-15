@@ -403,6 +403,12 @@ TEST(nvn_pool_lookups_find_each_pool_at_its_offset)
             return;
         }
         CHECK(nvn_guest_buffer(mem[i], 16, &buf[i], &base[i]));
+        void *again;
+        uint64_t offset, hits = nvn_guest_buffer_fast_hits();
+        CHECK(nvn_guest_buffer(mem[i], 16, &again, &offset));
+        CHECK_EQ(nvn_guest_buffer_fast_hits(), hits + 1);
+        CHECK(again == buf[i]);
+        CHECK_EQ(offset, base[i]);
     }
     for (uint32_t round = 0; round < 3; round++)
         for (uint32_t j = 0; j < POOLS; j++) {
@@ -430,8 +436,14 @@ TEST(nvn_pool_lookups_find_each_pool_at_its_offset)
             CHECK(!nvn_gpu_mapped(gpu[i] + size - 8, 16));
         }
     for (uint32_t i = 0; i < POOLS; i++) {
+        void *b;
+        uint64_t off;
+        CHECK(nvn_guest_buffer(mem[i], 16, &b, &off));
         c->x[0] = pool[i];
         nvnh_nvnMemoryPoolFinalize(c, t_mem());
+        /* Finalizing may keep the import. Discard its backing to remove the actual mapping. */
+        CHECK_EQ(rl_vm_set(&hos.vm, mem[i], size, RL_VM_RW, rl_vm_query(&hos.vm, mem[i]).tag, RL_VM_DISCARD), 0);
+        CHECK(!nvn_guest_buffer(mem[i], 16, &b, &off));
     }
 }
 

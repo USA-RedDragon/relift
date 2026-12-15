@@ -1203,16 +1203,28 @@ static _Thread_local struct {
     uint64_t gen, guest, size;
     bool whole;
     int32_t at;
+    void *buf;
+    uint64_t off;
 } span_memo[SPAN_MEMO];
+
+static uint32_t span_slot(uint64_t guest, uint64_t size, bool whole)
+{
+    return (uint32_t)((((guest >> 4) ^ size ^ whole) * 0x9E3779B97F4A7C15ull) >> 54);
+}
+
+static bool whole_memo(void)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag_on("RELIFT_NVN_SPAN_MEMO", &on, &is_ab);
+}
 
 static const struct pool_span *guest_span(uint64_t guest, uint64_t size, bool whole)
 {
     int trim = nvn_trim_mode();
-    static int on = -1;
-    static int8_t is_ab = -1;
-    if ((!trim && (!whole || !nvn_flag_on("RELIFT_NVN_SPAN_MEMO", &on, &is_ab))) || !index_spans())
+    if ((!trim && (!whole || !whole_memo())) || !index_spans())
         return guest_span_search(guest, size, whole);
-    uint32_t i = (uint32_t)((((guest >> 4) ^ size ^ whole) * 0x9E3779B97F4A7C15ull) >> 54);
+    uint32_t i = span_slot(guest, size, whole);
     if (span_memo[i].gen == idx.gen && span_memo[i].guest == guest && span_memo[i].size == size &&
         span_memo[i].whole == whole) {
         const struct pool_span *p = span_memo[i].at < 0 ? NULL : &g_pools.v[span_memo[i].at];
@@ -1229,6 +1241,10 @@ static const struct pool_span *guest_span(uint64_t guest, uint64_t size, bool wh
     span_memo[i].size = size;
     span_memo[i].whole = whole;
     span_memo[i].at = p ? (int32_t)(p - g_pools.v) : -1;
+    if (whole && p) {
+        span_memo[i].buf = p->buf;
+        span_memo[i].off = guest - p->base;
+    }
     return p;
 }
 
@@ -1266,43 +1282,45 @@ static const struct pool_span *guest_span_search(uint64_t guest, uint64_t size, 
     return best == UINT32_MAX ? NULL : &g_pools.v[best];
 }
 
-/** @brief Keep only the resolved binding, never a pointer into the movable pool index. The acquire
- * pairs with publication after each pool mutation, as in gpu_guest. Match the exact range because
- * overlapping pools can win for different sizes. The mirror diagnostic still observes every bind. */
-typedef struct binding_answer {
-    uint64_t gen, guest, size, off;
-    void *buf;
-} binding_answer;
+static _Thread_local uint64_t fast_hits;
+
+uint64_t nvn_guest_buffer_fast_hits(void) { return fast_hits; }
 
 bool nvn_guest_buffer(uint64_t guest, uint64_t size, void **buf, uint64_t *off)
 {
-    static _Thread_local binding_answer answers[1024];
+    /* Publish/remove/rebind advance gen before releasing the write lock. A hit is the exact locked answer as
+     * of the acquire, including the first winner of an overlap. Never follow a pointer into the movable span
+     * array here. A miss rechecks the generation under the read lock; check mode always verifies the memo. */
+    static int on = -1;
+    static int8_t is_ab = -1;
+    int trim = nvn_trim_mode();
+    uint32_t i = span_slot(guest, size, true);
     static int enabled = -1;
     static int8_t ab = -1;
-    binding_answer *a = NULL;
-    if (nvn_flag_on("RELIFT_NVN_BIND_ANSWER", &enabled, &ab) && nvn_trim_mode() != 2) {
-        a = &answers[(((guest >> 4) ^ size) * 0x9E3779B97F4A7C15ull) >> 54];
-        if (a->guest == guest && a->size == size && a->buf && a->gen == nvn_pool_generation()) {
-            *buf = a->buf;
-            *off = a->off;
-            if (nvn_mirror_check_on())
-                nvn_mirror_check_bind(*buf, guest, size);
-            return true;
+    if (trim != 2 && (trim || whole_memo()) && nvn_flag_on("RELIFT_NVN_BIND_ANSWER", &enabled, &ab) &&
+        nvn_flag_on("RELIFT_NVN_BIND_SNAPSHOT", &on, &is_ab) &&
+        span_memo[i].whole && span_memo[i].guest == guest && span_memo[i].size == size && span_memo[i].at >= 0 &&
+        span_memo[i].gen == nvn_pool_generation() + 1) {
+        *buf = span_memo[i].buf;
+        *off = span_memo[i].off;
+        fast_hits++;
+        nvn_span_stat[0]++;
+        nvn_span_stat[1]++;
+    } else {
+        pthread_rwlock_rdlock(&g_pools.lock);
+        const struct pool_span *p = guest_span(guest, size, true);
+        if (p) {
+            *buf = p->buf;
+            *off = guest - p->base;
         }
+        pthread_rwlock_unlock(&g_pools.lock);
+        if (!p)
+            return false;
     }
-    pthread_rwlock_rdlock(&g_pools.lock);
-    const struct pool_span *p = guest_span(guest, size, true);
-    if (p) {
-        *buf = p->buf;
-        *off = guest - p->base;
-        if (a)
-            *a = (binding_answer){ g_pools.gen, guest, size, *off, *buf };
-    }
-    pthread_rwlock_unlock(&g_pools.lock);
     /* the memory check: a mirror range bound for GPU work carries every CPU write made before the last sync */
-    if (p && nvn_mirror_check_on())
+    if (nvn_mirror_check_on())
         nvn_mirror_check_bind(*buf, guest, size);
-    return p != NULL;
+    return true;
 }
 
 bool nvn_guest_buffer_rest(uint64_t guest, void **buf, uint64_t *off, uint64_t *before, uint64_t *rest)
