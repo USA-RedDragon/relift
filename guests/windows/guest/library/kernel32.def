@@ -34,6 +34,7 @@ EXPORTS
     RtlPcToFileHeader
     CreateThread
     GetProcessHeap
+    OutputDebugStringW
     LocalAlloc
     LocalFree
     HeapAlloc

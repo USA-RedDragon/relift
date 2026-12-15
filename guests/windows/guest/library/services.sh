@@ -16,4 +16,5 @@ lld-link /dll /nodefaultlib /entry:start /out:services.dll services.obj $libs
 cd build/library/svcprobe
 grep -q '"host_services"' abi.json
 cc -I. -Wall -Werror "$src/services_host.c" libsvcprobe.a -pthread -lm -o host
-./host
+RELIFT_EMBED_DEBUG_STRINGS=1 ./host 2>debug.log || { cat debug.log >&2; exit 1; }
+grep -q 'Win64 debug é' debug.log
