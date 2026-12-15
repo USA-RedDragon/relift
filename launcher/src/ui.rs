@@ -815,7 +815,10 @@ impl Launcher {
                     queue,
                     &self.components,
                 );
-                if source.closed {
+                if source.open_addons() {
+                    self.preferences_open = true;
+                    self.addons.open();
+                } else if source.closed {
                     self.source = None;
                     // A game's Mods go back to that game, not to the whole Library.
                     self.expanded = self.updates.take_return();
