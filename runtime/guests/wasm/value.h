@@ -61,6 +61,7 @@ rlw_val rlw_string(rlw_realm *r, const char *s, size_t len);
 /** @brief The UTF-8 bytes of string v (owned by the realm) and their length; NULL for anything else. */
 const char *rlw_str(const rlw_realm *r, rlw_val v, size_t *len);
 
+rlw_val rlw_debug_string(rlw_realm *r, rlw_val value);
 rlw_val rlw_object(rlw_realm *r);
 rlw_val rlw_instance(rlw_realm *r, const char *name);
 int rlw_instanceof(const rlw_realm *r, rlw_val obj, const char *name);
