@@ -131,6 +131,9 @@ impl Resources {
             return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
         }
         let mut probe: Probe = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+        if !settings.appimage() {
+            probe.tools.remove("AppImage tool");
+        }
         if settings.game_boy {
             if let Some((kind, _)) = &mut probe.work {
                 *kind = "gb".into();

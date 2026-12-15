@@ -302,6 +302,13 @@ impl SettingsView {
             .collect()
     }
 
+    pub(super) fn appimage(&self) -> bool {
+        self.values
+            .get("package.appimage")
+            .and_then(toml::Value::as_str)
+            != Some("never")
+    }
+
     pub(super) fn development(&self) -> bool {
         self.build_type
             .as_ref()
@@ -452,6 +459,29 @@ pub(super) fn show(ui: &mut egui::Ui, phone: bool, state: &mut Result<SettingsVi
     ui.label(RichText::new("Build for").font(super::bold(16.)));
     ui.add_space(10.);
     target_rows(ui, view);
+    if cfg!(target_os = "linux")
+        && view.target_ids().any(|id| id == "host")
+        && view.fields.iter().any(|f| f.path() == "package.appimage")
+    {
+        let image = view.appimage();
+        let mut selection = toml::Value::String(if image { "always" } else { "never" }.into());
+        let control = Control {
+            title: "Linux package".into(),
+            help: if image {
+                "Build a portable AppImage."
+            } else {
+                "Build without an AppImage."
+            }
+            .into(),
+            choices: vec![
+                ("always".into(), "AppImage".into()),
+                ("never".into(), "Executable only".into()),
+            ],
+        };
+        if row(ui, phone, "package.appimage", &control, &mut selection) {
+            view.values.insert("package.appimage".into(), selection);
+        }
+    }
     for f in &view.fields {
         if let (Some(control), Some(default)) = (&f.control, &f.default) {
             let path = f.path();
