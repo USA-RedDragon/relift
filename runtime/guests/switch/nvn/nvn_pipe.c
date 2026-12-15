@@ -654,13 +654,7 @@ static bool fill_state(state *s, const nvn_pipe_key *k)
     for (uint32_t i = 0; i < NVN_STAGES; i++)
         if (k->mods[i] && stage_bits[i]) {
             s->si[i] = (VkSpecializationInfo){ k->nspec[i], k->spec_map[i], 4u * k->nspec[i], k->spec[i] };
-            s->stages[s->ns++] = (VkPipelineShaderStageCreateInfo){
-                .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-                .stage = stage_bits[i],
-                .module = handle[i],
-                .pName = "main",
-                .pSpecializationInfo = k->nspec[i] ? &s->si[i] : NULL
-            };
+            s->stages[s->ns++] = nvn_pipe_stage(g.warp32, stage_bits[i], handle[i], k->nspec[i] ? &s->si[i] : NULL);
         }
     s->vi = (VkPipelineVertexInputStateCreateInfo){ .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
                                                     .vertexBindingDescriptionCount = k->nbind,
@@ -1692,11 +1686,7 @@ static VkPipeline compute_in(table *t, VkPipelineLayout layout, nvn_shader_id m,
     }
     VkSpecializationInfo si = { n, map, 4u * n, vals };
     VkComputePipelineCreateInfo ci = { .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
-                                       .stage = { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-                                                  .stage = VK_SHADER_STAGE_COMPUTE_BIT,
-                                                  .module = handle,
-                                                  .pName = "main",
-                                                  .pSpecializationInfo = &si },
+                                       .stage = nvn_pipe_stage(g.warp32, VK_SHADER_STAGE_COMPUTE_BIT, handle, &si),
                                        .layout = layout };
     /* RELIFT_PIPE_STATS: the driver's statistics of compute pipelines too (logged at their first dispatch) */
     bool cstats = g.pipe_exec;

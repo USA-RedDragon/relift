@@ -21,6 +21,29 @@ fn presets_are_their_captures() {
     }
 }
 
+/// A selectable width is a promise the pipeline must keep, not the device default.
+#[test]
+fn wave64_fragment_translation_depends_on_a_wave32_request() {
+    use relift_gpu_nv::translate::Warp;
+
+    let mut caps = load("radv");
+    for (name, value) in [
+        ("subgroupSize", 64),
+        ("minSubgroupSize", 32),
+        ("maxSubgroupSize", 64),
+        ("subgroupSizeControl", 1),
+        ("requiredSubgroupSizeStages", 0x10), // VK_SHADER_STAGE_FRAGMENT_BIT
+    ] {
+        caps.values.insert(name.into(), value);
+    }
+    let fragment = |c: &DeviceCaps| HostProfile::from_device("radv", c).warp_fragment;
+    assert_eq!(fragment(&caps), Warp::Fixed32);
+    caps.values.insert("requiredSubgroupSizeStages".into(), 0);
+    assert_eq!(fragment(&caps), Warp::Varies);
+    caps.values.insert("minSubgroupSize".into(), 64);
+    assert_eq!(fragment(&caps), Warp::Wide);
+}
+
 /// The Adreno 740 driver lacks maximal reconvergence, `shaderInt64`, the
 /// shader clock and float atomic add, which its preset once claimed.
 #[test]

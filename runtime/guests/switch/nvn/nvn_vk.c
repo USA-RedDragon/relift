@@ -1361,9 +1361,11 @@ static bool device_hook(void *user, rl_vkdev_build *b)
         return false;
     }
     g.custom_border = border.b[0] && border.b[1];
-    VkPhysicalDeviceVulkan12Properties limits = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES };
+    VkPhysicalDeviceVulkan13Properties sub = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_PROPERTIES };
+    VkPhysicalDeviceVulkan12Properties limits = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES, .pNext = &sub };
     VkPhysicalDeviceProperties2 props2 = { .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &limits };
     VK(vkGetPhysicalDeviceProperties2)(g.phys, &props2);
+    g.warp32 = nvn_pipe_warp32(f13, &sub);
     g.integer_sampler_bank = g.custom_border && limits.maxDescriptorSetUpdateAfterBindSamplers >= 8192 &&
                              limits.maxPerStageDescriptorUpdateAfterBindSamplers >= 8192;
     g.depth_clamp = feat.f2.features.depthClamp;

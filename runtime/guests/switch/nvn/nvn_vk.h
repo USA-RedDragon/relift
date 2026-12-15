@@ -426,6 +426,8 @@ typedef struct nvn_vkdev {
     bool query_ok, occlusion_precise;
     /** @brief VK_EXT_mesh_shader is on with task and mesh shaders: the native back end of task and mesh programs runs. */
     bool mesh_shader;
+    /** @brief Stages where the translator relies on requesting a 32-wide subgroup. */
+    VkShaderStageFlags warp32;
     /**
      * @brief VK_NV_shading_rate_image is on with 16x16 texels and 16 palette entries: a shading-rate image and its
      * palettes run as the console's (nvn_draw.c, shading_rate).

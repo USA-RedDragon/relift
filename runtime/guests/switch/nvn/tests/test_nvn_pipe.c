@@ -29,6 +29,36 @@
 #define ZU "00000000000000000000000000000000"
 static const uint8_t zero_uuid[16];
 
+/** @brief A 64-wide default with a selectable wave32 must run the subgroup translation at 32, not the default. */
+TEST(nvn_pipe_pins_the_translated_warp_size_on_each_supported_stage)
+{
+    VkPhysicalDeviceVulkan13Features f = { .subgroupSizeControl = true, .computeFullSubgroups = true };
+    VkPhysicalDeviceVulkan13Properties p = { .minSubgroupSize = 32, .maxSubgroupSize = 64,
+                                             .requiredSubgroupSizeStages = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT |
+                                                                           VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT };
+    VkShaderStageFlags mask = nvn_pipe_warp32(&f, &p);
+    for (uint32_t bit = 1; bit <= VK_SHADER_STAGE_MESH_BIT_EXT; bit <<= 1) {
+        VkPipelineShaderStageCreateInfo s = nvn_pipe_stage(mask, (VkShaderStageFlagBits)bit, NULL, NULL);
+        const VkPipelineShaderStageRequiredSubgroupSizeCreateInfo *size = s.pNext;
+        if (!(p.requiredSubgroupSizeStages & bit)) {
+            CHECK(!size);
+            continue;
+        }
+        CHECK(size);
+        if (size) {
+            CHECK_EQ(size->sType, VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO);
+            CHECK_EQ(size->requiredSubgroupSize, 32u);
+        }
+    }
+    f.computeFullSubgroups = false;
+    CHECK(!(nvn_pipe_warp32(&f, &p) & VK_SHADER_STAGE_COMPUTE_BIT));
+    f.subgroupSizeControl = false;
+    CHECK_EQ(nvn_pipe_warp32(&f, &p), 0u);
+    f.subgroupSizeControl = true;
+    p.minSubgroupSize = 64;
+    CHECK_EQ(nvn_pipe_warp32(&f, &p), 0u);
+}
+
 TEST(nvn_alpha_to_coverage_uses_raster_samples_over_one_color_sample)
 {
     nvn_pipe_key k = { .raster_samples = 4 };
