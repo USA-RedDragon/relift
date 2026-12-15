@@ -157,7 +157,42 @@ fn arg(s: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<String> {
     Some(format!("rlw_scalar(r, c->fp[{i}], '{t}')"))
 }
 
-fn lower(body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<String> {
+fn closure(js: &str, expr: &str) -> Option<String> {
+    let (maker, name) = expr.split_once("(arg0, arg1, ")?;
+    let mutable = match maker {
+        "makeClosure" => 0,
+        "makeMutClosure" => 1,
+        _ => return None,
+    };
+    let name = name.strip_suffix(')')?;
+    if !ident(name) {
+        return None;
+    }
+    let (_, adapter) = js.split_once(&format!("function {name}("))?;
+    let (args, target) = adapter.split_once(") {")?;
+    let (target, params) = target.trim_start().strip_prefix("wasm.")?.split_once('(')?;
+    let argc = match args {
+        "arg0, arg1" => 0,
+        "arg0, arg1, arg2" => 1,
+        "arg0, arg1, arg2, arg3" => 2,
+        _ => return None,
+    };
+    if !ident(target) || !params.strip_prefix(args)?.starts_with(");") {
+        return None;
+    }
+    let (_, release) = js
+        .split_once(&format!("function {maker}("))?
+        .1
+        .split_once("real._wbg_cb_unref = () => {")?;
+    let drop = release
+        .split_once("wasm.")?
+        .1
+        .split_once("(state.a, state.b);")?
+        .0;
+    ident(drop).then(|| format!("rlw_closure(c, mem, \"{target}\", \"{drop}\", {argc}, {mutable})"))
+}
+
+fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<String> {
     if let Some(rest) = body.strip_prefix(
         "const table = wasm.__wbindgen_externrefs; table.set(0, undefined); table.set(",
     ) {
@@ -216,7 +251,15 @@ fn lower(body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<String> {
     };
     let mut code = String::new();
     let mut n = 0;
-    let value = if expr == "Reflect.get(arg0, arg1)"
+    let value = if expr.starts_with("makeMutClosure(") || expr.starts_with("makeClosure(") {
+        closure(js, expr)?
+    } else if expr == "Promise.resolve(arg0)" {
+        "rlw_resolved(r, c->fp[0])".into()
+    } else if expr == "queueMicrotask(arg0)" {
+        "rlw_queue_microtask(r, c->fp[0])".into()
+    } else if expr == "typeof(arg0) === 'function'" {
+        "rlw_bool(rlw_kind(r,c->fp[0]) == RLW_K_FUNCTION)".into()
+    } else if expr == "Reflect.get(arg0, arg1)"
         && ty.params == [ValType::ExternRef, ValType::ExternRef]
     {
         "rlw_reflect(r, c->fp[0], c->fp[1])".into()
@@ -321,7 +364,7 @@ pub fn generate(bytes: &[u8], js: &str) -> Result<Shims, String> {
             return Err(format!("symbol collision: {symbol}"));
         }
         let _ = writeln!(c, "RL_LIFTED({symbol}) {{");
-        if let Some(code) = lower(&body, &m.types[index as usize], &enums) {
+        if let Some(code) = lower(js, &body, &m.types[index as usize], &enums) {
             c.push_str("    rlw_bindgen *host = c->host;\n    if (!host) return rl_wasm_trap(c, mem, RL_WASM_TRAP_UNSUPPORTED, c->pc);\n    rlw_realm *r = host->realm;\n");
             let _ = writeln!(c, "    (void)r; host->active_import = \"{symbol}\";");
             if let Some(alloc) = allocator {

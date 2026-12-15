@@ -91,6 +91,9 @@ enum rlw_promise_state rlw_promise_state(const rlw_realm *r, rlw_val p);
 /** @brief The value or reason of a settled promise (a new reference). */
 rlw_val rlw_promise_value(rlw_realm *r, rlw_val p);
 /** @brief Runs queued promise reactions until none is left. */
+void *rlw_function_data(const rlw_realm *r, rlw_val f, rlw_fn *fn);
+rlw_val rlw_resolved(rlw_realm *r, rlw_val value);
+rlw_val rlw_queue_microtask(rlw_realm *r, rlw_val fn);
 void rlw_run_microtasks(rlw_realm *r);
 
 #endif

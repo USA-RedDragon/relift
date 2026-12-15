@@ -510,6 +510,26 @@ rlw_val rlw_promise_value(rlw_realm *r, rlw_val p)
     return rlw_retain(r, r->s[p].u.pr.value);
 }
 
+void *rlw_function_data(const rlw_realm *r, rlw_val f, rlw_fn *fn)
+{
+    return rlw_kind(r, f) == RLW_K_FUNCTION && r->s[f].u.fn.fn == fn ? r->s[f].u.fn.data : NULL;
+}
+
+rlw_val rlw_resolved(rlw_realm *r, rlw_val value)
+{
+    if (rlw_kind(r, value) == RLW_K_PROMISE)
+        return rlw_retain(r, value);
+    rlw_val p = rlw_promise(r, NULL, NULL);
+    settle(r, p, 1, value);
+    return p;
+}
+
+rlw_val rlw_queue_microtask(rlw_realm *r, rlw_val fn)
+{
+    enqueue(r, fn, RLW_UNDEFINED, RLW_UNDEFINED, 1);
+    return RLW_UNDEFINED;
+}
+
 void rlw_run_microtasks(rlw_realm *r)
 {
     while (r->qn) {
@@ -517,8 +537,9 @@ void rlw_run_microtasks(rlw_realm *r)
         r->qhead = (r->qhead + 1) % r->qcap;
         r->qn--;
         if (rlw_kind(r, t.fn) == RLW_K_FUNCTION) {
-            rlw_val out = rlw_call(r, t.fn, RLW_UNDEFINED, &t.arg, 1);
-            resolve_with(r, t.next, out);
+            rlw_val out = rlw_call(r, t.fn, RLW_UNDEFINED, &t.arg, t.next != RLW_UNDEFINED);
+            if (t.next != RLW_UNDEFINED)
+                resolve_with(r, t.next, out);
             rlw_release(r, out);
         } else {
             settle(r, t.next, t.ok, t.arg);

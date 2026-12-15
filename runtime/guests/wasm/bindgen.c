@@ -44,9 +44,15 @@ rlw_val rlw_enum(rlw_realm *r, const char *const *names, unsigned count, uint32_
     return i < count ? rlw_string(r, names[i], strlen(names[i])) : RLW_UNDEFINED;
 }
 
+static int unref_callback(rlw_realm *r, rlw_val fn);
+
 rlw_val rlw_method(rl_ctx *c, rlw_val self, const char *key, const rlw_val *args, unsigned n)
 {
     rlw_realm *r = ((rlw_bindgen *)c->host)->realm;
+    if (rlw_kind(r, self) == RLW_K_PROMISE && !strcmp(key, "then"))
+        return rlw_then(r, self, n ? args[0] : RLW_UNDEFINED, n > 1 ? args[1] : RLW_UNDEFINED);
+    if (!strcmp(key, "_wbg_cb_unref") && unref_callback(r, self))
+        return RLW_UNDEFINED;
     rlw_val fn = rlw_get(r, self, key);
     if (rlw_kind(r, fn) != RLW_K_FUNCTION)
         rlw_unsupported(c, NULL, ((rlw_bindgen *)c->host)->active_import);
@@ -97,6 +103,72 @@ static uint64_t invoke(rl_ctx *c, uint8_t *mem, const char *name, const uint64_t
         for (unsigned i = 0; i < nr; i++)
             result[i] = fp[i];
     return rc;
+}
+
+typedef struct {
+    rl_ctx *c;
+    uint8_t *mem;
+    const char *call, *drop;
+    uint64_t env[2];
+    unsigned argc, running;
+    int mut, released;
+} callback;
+
+static void dispose(callback *cb)
+{
+    if (!cb->running && cb->released && cb->env[0]) {
+        uint64_t args[] = {cb->env[0], cb->env[1]};
+        cb->env[0] = 0;
+        invoke(cb->c, cb->mem, cb->drop, args, 2, NULL, 0);
+    }
+}
+
+static rlw_val callback_call(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
+{
+    (void)r;
+    (void)self;
+    callback *cb = data;
+    if (cb->released || (cb->mut && cb->running)) {
+        rlw_unsupported(cb->c, cb->mem, cb->call);
+        return RLW_UNDEFINED;
+    }
+    uint64_t a[4] = {cb->env[0], cb->env[1]};
+    for (unsigned i = 0; i < cb->argc && i < n; i++)
+        a[2+i] = args[i];
+    cb->running++;
+    invoke(cb->c, cb->mem, cb->call, a, cb->argc + 2, NULL, 0);
+    cb->running--;
+    dispose(cb);
+    return RLW_UNDEFINED;
+}
+
+static int unref_callback(rlw_realm *r, rlw_val fn)
+{
+    callback *cb = rlw_function_data(r, fn, callback_call);
+    if (!cb || cb->released)
+        return 0;
+    cb->released = 1;
+    dispose(cb);
+    return 1;
+}
+
+static void callback_free(rlw_realm *r, void *data)
+{
+    (void)r;
+    free(data);
+}
+
+rlw_val rlw_closure(rl_ctx *c, uint8_t *mem, const char *call, const char *drop, unsigned argc, int mut)
+{
+    if (argc > 2) {
+        rlw_unsupported(c, mem, call);
+        return RLW_UNDEFINED;
+    }
+    callback *cb = calloc(1, sizeof *cb);
+    if (!cb)
+        abort();
+    *cb = (callback){c, mem, call, drop, {c->fp[0], c->fp[1]}, argc, 0, mut, 0};
+    return rlw_function_owning(((rlw_bindgen *)c->host)->realm, callback_call, cb, callback_free);
 }
 
 static uint64_t optional(rl_ctx *c, uint8_t *mem, rlw_val v)
