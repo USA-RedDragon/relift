@@ -243,7 +243,7 @@ pub struct Gpu {
     normal: [f32; 3],
     st: State,
     pe: shader::Pe,
-    programs: HashMap<Config, Result<Arc<Programs>, Unsupported>>,
+    programs: ProgramCache,
     textures: Textures,
     frame: u64,
 }
@@ -305,7 +305,7 @@ impl Default for Gpu {
             normal: [0.0; 3],
             st: State::default(),
             pe: shader::Pe::Interlock,
-            programs: HashMap::new(),
+            programs: ProgramCache::default(),
             textures: Textures::default(),
             frame: 0,
         }
@@ -315,10 +315,52 @@ impl Default for Gpu {
 /// Decoded textures kept before the cache starts over.
 const TEXTURES_KEPT: usize = 256;
 
+#[derive(Default)]
+struct ProgramCache {
+    by_config: HashMap<Config, Result<Arc<Programs>, Unsupported>>,
+    // Adjacent draws often change only register data (e.g. matrices).
+    // Full equality also covers register writes inside display lists.
+    last: Option<(Config, Arc<Programs>)>,
+    #[cfg(test)]
+    lookups: usize,
+}
+
+impl ProgramCache {
+    fn get(&mut self, c: &Config, pe: shader::Pe) -> Result<Arc<Programs>, Unsupported> {
+        if let Some((previous, programs)) = &self.last
+            && previous == c
+        {
+            return Ok(programs.clone());
+        }
+        #[cfg(test)]
+        {
+            self.lookups += 1;
+        }
+        let programs = self
+            .by_config
+            .entry(c.clone())
+            .or_insert_with(|| {
+                Ok(Arc::new(Programs {
+                    key: key(c),
+                    vert: shader::vertex(c)?,
+                    frag: shader::fragment(c, pe)?,
+                }))
+            })
+            .clone()?;
+        self.last = Some((c.clone(), programs.clone()));
+        Ok(programs)
+    }
+}
+
 impl Gpu {
     /// Select Wii TLUT source addressing instead of the GameCube default.
     pub fn set_hollywood(&mut self, enabled: bool) {
         self.st.hollywood = enabled;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn program_lookups(&self) -> usize {
+        self.programs.lookups
     }
 
     /// How the fragment programs made from now on reach the EFB (the host's
@@ -326,7 +368,7 @@ impl Gpu {
     pub fn set_pe(&mut self, pe: shader::Pe) {
         if pe != self.pe {
             self.pe = pe;
-            self.programs.clear();
+            self.programs = ProgramCache::default();
         }
     }
 
@@ -468,21 +510,12 @@ fn draw(
     vat: u8,
     verts: &[f32],
     mem: &[u8],
-    programs: &mut HashMap<Config, Result<Arc<Programs>, Unsupported>>,
+    programs: &mut ProgramCache,
     textures: &mut Textures,
     depth: &mut setup::DepthPlane,
 ) -> Result<Draw, Unsupported> {
     let c = Config::of(s, vat)?;
-    let p = programs
-        .entry(c.clone())
-        .or_insert_with(|| {
-            Ok(Arc::new(Programs {
-                key: key(&c),
-                vert: shader::vertex(&c)?,
-                frag: shader::fragment(&c, pe)?,
-            }))
-        })
-        .clone()?;
+    let p = programs.get(&c, pe)?;
     let set = setup::setup_with_depth(s, &c, prim, verts, depth)?;
     let mut maps: [Option<Map>; 8] = Default::default();
     for m in c.maps() {
