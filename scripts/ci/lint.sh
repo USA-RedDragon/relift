@@ -5,6 +5,7 @@
 
 scripts/ci/conflict-markers.sh
 scripts/ci/ignored-tracked.sh
+bash scripts/ci/install-zig-test.sh
 
 cargo fmt --all --check
 cargo fmt --manifest-path check/Cargo.toml --all --check
