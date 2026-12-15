@@ -50,6 +50,8 @@ typedef struct rl_vendor {
     bool pending;
 } rl_vendor;
 
+void rl_vendor_status(rl_vendor_kind k, uint64_t device, const char *why);
+bool rl_vendor_ready(rl_vendor_kind k, uint64_t device, char *why, size_t size);
 void rl_vendor_retire(rl_vendor *v);
 void rl_vendor_drop(rl_vendor *v);
 rlvk_image_subresource_range rl_vendor_range(const rl_upscale_image *im);

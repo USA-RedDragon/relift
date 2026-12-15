@@ -8,6 +8,7 @@
 
 #include <relift/settings.h>
 
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -29,7 +30,9 @@ static const char *const g_xess_names[] = { "libxess.so", "libxess.so.1", NULL }
 static const char *const g_fsr4_syms[] = { "ffxCreateContext", "ffxDestroyContext", "ffxConfigure", "ffxQuery",
                                            "ffxDispatch",      NULL };
 static const char *const g_xess_syms[] = { "xessVKCreateContext", "xessDestroyContext", "xessVKInit", "xessVKExecute",
-                                           "xessSetVelocityScale", "xessSetExposureMultiplier", NULL };
+                                           "xessSetVelocityScale", "xessSetExposureMultiplier",
+                                           "xessVKGetRequiredInstanceExtensions", "xessVKGetRequiredDeviceExtensions",
+                                           "xessVKGetRequiredDeviceFeatures", NULL };
 
 const char *const *rl_vendor_names(rl_vendor_kind k) { return k == RL_VENDOR_FSR4 ? g_fsr4_names : g_xess_names; }
 
@@ -60,8 +63,18 @@ bool rl_vendor_find(rl_vendor_kind k, const char *dir, char *found, size_t found
             if (exists(found))
                 return true;
         }
-    snprintf(why, why_size, "no %s in %s (the program's folder%s): copy the vendor's library there", names[0],
-             dir && *dir ? dir : "(unknown)", env ? " and RELIFT_*_DIR" : "");
+#if defined(_WIN32)
+    snprintf(why, why_size, "%s not found beside the program or in %s", names[0],
+             k == RL_VENDOR_XESS ? "RELIFT_XESS_DIR" : "RELIFT_FSR4_DIR");
+#else
+#if defined(__ANDROID__)
+    const char *host = "Android";
+#else
+    const char *host = "Linux";
+#endif
+    snprintf(why, why_size, "unavailable on %s: no native %s library (%s)", host,
+             k == RL_VENDOR_XESS ? "Intel" : "AMD", names[0]);
+#endif
     return false;
 }
 
@@ -78,6 +91,36 @@ bool rl_vendor_has_all(const char *const *wanted, const char *const *exported, s
 }
 
 static void *g_lib[RL_VENDOR_KINDS];
+static pthread_mutex_t g_status_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t g_device[RL_VENDOR_KINDS];
+static char g_why[RL_VENDOR_KINDS][256];
+
+void rl_vendor_status(rl_vendor_kind k, uint64_t device, const char *why)
+{
+    pthread_mutex_lock(&g_status_lock);
+    g_device[k] = device;
+    snprintf(g_why[k], sizeof g_why[k], "%s", why ? why : "");
+    pthread_mutex_unlock(&g_status_lock);
+}
+
+bool rl_vendor_ready(rl_vendor_kind k, uint64_t device, char *why, size_t size)
+{
+    pthread_mutex_lock(&g_status_lock);
+    bool ready = g_device[k] && (!device || g_device[k] == device);
+    if (why && size)
+        snprintf(why, size, "%s", ready ? "" : g_why[k][0] ? g_why[k] : "not enabled on this Vulkan device");
+    pthread_mutex_unlock(&g_status_lock);
+    return ready;
+}
+
+bool rl_upscale_available(uint32_t choice, char *why, size_t size)
+{
+    if (choice == RL_UPSCALE_XESS || choice == RL_UPSCALE_FSR4)
+        return rl_vendor_ready(choice == RL_UPSCALE_XESS ? RL_VENDOR_XESS : RL_VENDOR_FSR4, 0, why, size);
+    if (why && size)
+        why[0] = 0;
+    return true;
+}
 
 bool rl_vendor_load(rl_vendor_kind k, char *why, size_t why_size)
 {

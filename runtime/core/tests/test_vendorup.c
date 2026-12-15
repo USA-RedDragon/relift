@@ -5,6 +5,47 @@
 #include "vendorup.h"
 #include "xess.h"
 #include "fsr4.h"
+#include "vkdev.h"
+
+static int required_instance(uint32_t *count, const char *const **names, uint32_t *version)
+{
+    static const char *const required[] = { "common", "instance" };
+    *count = 2;
+    *names = required;
+    *version = RLVK_API_VERSION_1_1;
+    return 0;
+}
+static int required_device(uint64_t instance, uint64_t gpu, uint32_t *count, const char *const **names)
+{
+    static const char *const required[] = { "common", "device" };
+    *count = 2;
+    *names = required;
+    return instance == 1 && gpu == 2 ? 0 : -4;
+}
+static int required_features(uint64_t instance, uint64_t gpu, void **features)
+{
+    static int extra;
+    if (instance != 1 || gpu != 2 || !*features)
+        return -3;
+    *features = &extra;
+    return 0;
+}
+TEST(vendor_xess_negotiates_before_device_creation_without_duplicate_extensions)
+{
+    char why[160];
+    xe_requirements req = { required_instance, required_device, required_features };
+    const char *exts[3] = { "common" };
+    uint32_t n = 1;
+    CHECK(rl_xess_instance(&req, RLVK_API_VERSION_1_1, exts, &n, 3, why, sizeof why));
+    CHECK(n == 2 && !strcmp(exts[1], "instance"));
+    int head;
+    rl_vkdev_build b = { .instance = 1, .phys = 2, .pnext = &head, .exts = exts, .nexts = 1, .max_exts = 3 };
+    CHECK(rl_xess_device(&req, &b, why, sizeof why));
+    CHECK(b.pnext != &head && b.nexts == 2 && !strcmp(exts[1], "device"));
+    b.phys = 3;
+    CHECK(!rl_xess_device(&req, &b, why, sizeof why));
+    CHECK(strstr(why, "-4"));
+}
 
 static rl_upscale_inputs frame(void)
 {
@@ -85,6 +126,20 @@ TEST(vendor_xess_records_and_retires_the_matching_history)
     CHECK_EQ(barriers, 8);
     rl_vendor_drop(&v);
     CHECK_EQ(ends, 2);
+}
+
+TEST(vendor_menu_only_offers_a_probed_backend_and_explains_failure)
+{
+    char why[120];
+    CHECK(rl_upscale_available(RL_UPSCALE_FSR2, why, sizeof why));
+    rl_vendor_status(RL_VENDOR_XESS, 3, NULL);
+    CHECK(rl_upscale_available(RL_UPSCALE_XESS, why, sizeof why));
+    CHECK(!rl_vendor_ready(RL_VENDOR_XESS, 5, why, sizeof why));
+    rl_vendor_status(RL_VENDOR_XESS, 0, "xessVKCreateContext failed (-3)");
+    CHECK(!rl_upscale_available(RL_UPSCALE_XESS, why, sizeof why));
+    CHECK(strstr(why, "xessVKCreateContext"));
+    CHECK(!rl_upscale_available(RL_UPSCALE_FSR4, why, sizeof why));
+    CHECK(why[0]);
 }
 
 TEST(vendor_xess_creation_failure_names_the_call_and_never_records)

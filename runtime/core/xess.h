@@ -4,6 +4,18 @@
 #ifndef RELIFT_CORE_XESS_H
 #define RELIFT_CORE_XESS_H
 #include "vendorup.h"
+#include "vkdev.h"
+
+typedef struct xe_requirements {
+    int (*instance)(uint32_t *, const char *const **, uint32_t *);
+    int (*device)(uint64_t, uint64_t, uint32_t *, const char *const **);
+    int (*features)(uint64_t, uint64_t, void **);
+} xe_requirements;
+
+xe_requirements rl_xess_requirements(void);
+bool rl_xess_instance(const xe_requirements *req, uint32_t api, const char **exts, uint32_t *count, uint32_t max,
+                      char *why, size_t size);
+bool rl_xess_device(const xe_requirements *req, rl_vkdev_build *b, char *why, size_t size);
 
 typedef struct xe_image {
     uint64_t view, image;
