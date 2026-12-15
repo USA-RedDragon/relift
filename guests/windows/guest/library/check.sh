@@ -13,6 +13,9 @@ lld-link /dll /nodefaultlib /entry:start /out:sample.dll sample.obj notify.lib l
 "$RELIFT" build
 cd build/library/winprobe
 readelf -d libwinprobe.so | grep NEEDED
+# A runtime header change must not recompile all the DLL's mapped bytes.
+test -s obj/image.c
+grep -q 'extern const uint8_t embed_segment_' obj/bridge.c
 nm -D --defined-only libwinprobe.so
 cc -I. -Wall -Werror "$src/host.c" -L. -lwinprobe -Wl,-rpath,'$ORIGIN' -o host
 ./host

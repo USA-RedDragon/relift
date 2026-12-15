@@ -107,24 +107,21 @@ static const uint8_t image_id[] = {{"#
     for b in image {
         write!(c, "{b},")?;
     }
-    c.push_str("};\nstatic const embed_segment segments[] = {\n");
-    for m in &plan.mappings {
-        write!(
+    c.push_str("};\n");
+    for i in 0..plan.mappings.len() {
+        writeln!(c, "extern const uint8_t embed_segment_{i}[];")?;
+    }
+    c.push_str("static const embed_segment segments[] = {\n");
+    for (i, m) in plan.mappings.iter().enumerate() {
+        writeln!(
             c,
-            "{{{}, {}, {}, {}, {}, (const uint8_t[]){{",
+            "{{{}, {}, {}, {}, {}, embed_segment_{i}}},",
             m.range.start,
             m.range.end,
             u8::from(m.writable),
             u8::from(m.executable),
             m.bytes.len()
         )?;
-        for chunk in m.bytes.chunks(32) {
-            c.push('\n');
-            for b in chunk {
-                write!(c, "{b},")?;
-            }
-        }
-        c.push_str("0}},\n");
     }
     c.push_str("};\n");
     c.push_str("static const uint8_t tls_template[] = {");
@@ -299,4 +296,23 @@ static const uint8_t image_id[] = {{"#
     }
     h.push_str("#ifdef __cplusplus\n}\n#endif\n#endif\n");
     Ok((h, c))
+}
+
+/// Keep the immutable bytes out of runtime recompiles. Quoted byte strings
+/// avoid one C expression node per mapped byte on large images.
+pub(super) fn data(plan: &relift_guest::ModulePlan) -> Result<String, BoxError> {
+    let mut c = String::from("#include <stdint.h>\n");
+    let escaped: Vec<_> = (0..=255).map(|b| format!("\\x{b:02x}")).collect();
+    for (i, m) in plan.mappings.iter().enumerate() {
+        writeln!(c, "const uint8_t embed_segment_{i}[] = \"\"")?;
+        for chunk in m.bytes.chunks(512) {
+            c.push('"');
+            for &b in chunk {
+                c.push_str(&escaped[usize::from(b)]);
+            }
+            c.push_str("\"\n");
+        }
+        c.push_str(";\n");
+    }
+    Ok(c)
 }
