@@ -262,9 +262,9 @@ fn bundled_entry_hook_runs_before_the_original_in_both_and_native() {
     }
     let setup = |project: &Path| {
         std::fs::create_dir_all(project.join("mods")).expect("mods dir");
-        std::fs::write(
-            project.join("mods/h.c"),
-            r#"#include <relift/mod.h>
+        relift_cache::write_if_changed(
+            &project.join("mods/h.c"),
+            br#"#include <relift/mod.h>
 static const uint64_t msg = RL_ADDR(main, 0x1000);
 RL_HOOK_ENTRY(main, 0x18, RL_ARG(0, uint64_t, a)) {
     rl_put_u64(RL_ADDR(main, 0x2000), a);
@@ -279,7 +279,7 @@ RL_HOOK_ENTRY(main, 0x20, RL_ARG(1, uint64_t, len)) {
         let p = project.join("relift.toml");
         let mut t = std::fs::read_to_string(&p).unwrap_or_default();
         t.push_str("\n[[mods.bundled]]\nname = \"h\"\ndefault = true\nsource = \"mods/h.c\"\n");
-        std::fs::write(&p, t).expect("relift.toml");
+        relift_cache::write_if_changed(&p, t.as_bytes()).expect("relift.toml");
     };
     for mode in ["both", "native"] {
         let (out, c) = run_setup(

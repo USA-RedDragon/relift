@@ -601,6 +601,7 @@ TEST(native_rtld_export_calls_host_override)
     CHECK(strstr(out, "PASS native export") != NULL);
 }
 
+#if defined(__aarch64__) && !defined(_WIN32)
 /* Stage 6: the Entry handler, driven through the trap entry with a synthetic site table (no guest image). */
 uint64_t rl_arm64_native_trap_site(rl_ctx *c, uint64_t ret, void *nt);
 
@@ -647,6 +648,7 @@ TEST(native_entry_sites_run_the_host_call_table_in_both_modes_and_refuse_an_inva
     CHECK(WIFEXITED(st) ? WEXITSTATUS(st) != 43 : 1);
     CHECK_EQ(rl_arm64_native_set_hooks(NULL, 0), 0);
 }
+#endif
 
 /* Stage 6 integration: the real patched entry island, driven by a guest that calls the patched function (HOOK_TEXT in
  * relift-cpu-arm64's native tests). Entry hook: displaced word once, F+4 once, x30 return; replacement: F never runs. */
@@ -715,6 +717,7 @@ TEST(native_patched_entry_island_runs_a_replacement_hook_and_returns_to_x30_with
     CHECK_EQ(WEXITSTATUS(status), 0);
 }
 
+#if defined(__aarch64__) && !defined(_WIN32)
 /* A child that has an entry site of the table slot 0 trap: true when no hook ran (fatal, or the guest does not resume). */
 static int entry_trap_is_refused(void)
 {
@@ -730,6 +733,7 @@ static int entry_trap_is_refused(void)
     int st = 0;
     return waitpid(pid, &st, 0) == pid && !(WIFEXITED(st) && WEXITSTATUS(st) == 43);
 }
+#endif
 
 TEST(native_loader_validates_the_entry_hook_table_and_rejects_an_absent_or_short_one)
 {
@@ -745,6 +749,7 @@ TEST(native_loader_validates_the_entry_hook_table_and_rejects_an_absent_or_short
     CHECK_EQ(rl_switch_set_native(NULL, 0, 0, NULL, 0), -1);
 }
 
+#if defined(__aarch64__) && !defined(_WIN32)
 TEST(native_loader_leaves_no_stale_hook_after_a_new_or_failed_set_native)
 {
     if (!rl_arm64_native_host())
@@ -757,3 +762,4 @@ TEST(native_loader_leaves_no_stale_hook_after_a_new_or_failed_set_native)
     CHECK_EQ(rl_switch_set_native(hooke_native, 1, ORIGIN, NULL, 0), -1); /* failed set also clears */
     CHECK(entry_trap_is_refused());
 }
+#endif

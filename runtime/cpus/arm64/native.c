@@ -59,12 +59,11 @@ __attribute__((visibility("hidden"))) int64_t rl_arm64_native_tp_off;
 
 static rl_arm64_native_site *g_sites;
 static uint32_t g_nsites;
-static rl_arm64_native_hook *g_hooks;
-/* Read only by the native entry handler, which aarch64 hosts build. */
-static uint32_t g_nhooks __attribute__((unused));
 static uint64_t g_exit;
 
 #if defined(__aarch64__) && defined(__linux__)
+static rl_arm64_native_hook *g_hooks;
+static uint32_t g_nhooks;
 static struct {
     uint64_t base;
     const rl_fn_entry *entries;
@@ -179,6 +178,7 @@ int rl_arm64_native_add_sites(const rl_arm64_native_site *sites, uint32_t count,
 
 int rl_arm64_native_set_hooks(const rl_arm64_native_hook *hooks, uint32_t count)
 {
+#if NATIVE_HOST
     rl_arm64_native_hook *n = count ? malloc((size_t)count * sizeof *n) : NULL;
     if (count && !n)
         return -1;
@@ -187,6 +187,10 @@ int rl_arm64_native_set_hooks(const rl_arm64_native_hook *hooks, uint32_t count)
     free(g_hooks);
     g_hooks = n;
     g_nhooks = count;
+#else
+    (void)hooks;
+    (void)count;
+#endif
     return 0;
 }
 
