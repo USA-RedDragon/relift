@@ -164,6 +164,28 @@ TEST(gc_the_ipl_chips_uart_takes_writes_to_its_address)
     CHECK_EQ(rl_gc_unmapped(m), 1);
     rl_gc_destroy(m);
 }
+TEST(gc_ipl_sram_defaults_to_valid_stereo_settings)
+{
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    rl_gc_write(m, CSR, 4, 1u << 8 | 3u << 4);
+    imm_write(m, 0x20000100u, 4);
+    rl_gc_write(m, CSR + 4, 4, 0x4000);
+    rl_gc_write(m, CSR + 8, 4, 64);
+    rl_gc_write(m, CR, 4, 3);
+    const uint8_t *s = rl_gc_mem1(m) + 0x4000;
+    CHECK_EQ(s[19] & 4, 4);
+    uint32_t sum = 0, inv = 0;
+    for (unsigned off = 12; off < 20; off += 2) {
+        uint32_t value = (uint32_t)s[off] << 8 | s[off + 1];
+        sum += value;
+        inv += ~value;
+    }
+    CHECK_EQ(s[0] << 8 | s[1], sum & 0xffff);
+    CHECK_EQ(s[2] << 8 | s[3], inv & 0xffff);
+    rl_gc_destroy(m);
+}
+
 TEST(gc_the_ipl_chips_rtc_reads_the_machines_seconds_since_2000)
 {
     rl_gc *m = rl_gc_create();

@@ -38,6 +38,13 @@ rl_gc *rl_gc_create_on(uint8_t *mem1)
     if (m) {
         m->mem1 = mem1;
         m->rtc_base = rtc_start();
+        /* IPL SRAM audio mode. A blank settings area is mono; the SDK
+         * uses this bit to pan voices before sending them to the DSP.
+         * Checksums sum the four BE words at 12..19 and their inverses. */
+        m->sram[19] = 4;
+        m->sram[1] = m->sram[19];
+        m->sram[2] = 0xff;
+        m->sram[3] = (uint8_t)(0xfc - m->sram[19]);
         m->stored[0x5017] = 1; /* ARAM controller ready */
         m->stored[0x501b] = 156;
         m->stored[0x6c03] = 0x42; /* AIS 48 kHz, AID 32 kHz */
