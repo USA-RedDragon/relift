@@ -243,6 +243,13 @@ impl SourceView {
         }
     }
 
+    /// Name the game in the Mods screen by its library title, once the caller knows it.
+    pub(super) fn retitle(&mut self) {
+        if let (Some(Ok(v)), false) = (&mut self.mods, self.game.is_empty()) {
+            v.set_title(&self.game);
+        }
+    }
+
     pub(super) fn can_go_back(&self) -> bool {
         self.build.is_none() && (self.picker.is_some() || self.settings.is_some())
     }
@@ -951,6 +958,21 @@ fn steps(ui: &Ui, rect: Rect, phone: bool, active: usize, names: &[&str]) {
             },
         );
     }
+}
+
+#[cfg(test)]
+#[test]
+fn a_games_mods_name_the_game_by_its_title_never_a_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut view = SourceView::with_test_mods(dir.path());
+    view.game = "Pokémon Scarlet".into();
+    view.retitle();
+    let Some(Ok(mods)) = &view.mods else {
+        unreachable!()
+    };
+    assert_eq!(mods.game_title(), "Pokémon Scarlet");
+    assert!(!mods.game_title().contains('/'));
+    assert_eq!(view.back_label().as_deref(), Some("Pokémon Scarlet"));
 }
 
 #[cfg(test)]
