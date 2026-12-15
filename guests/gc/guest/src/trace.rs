@@ -24,7 +24,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use relift_analyze::trace::{TraceError, boot_trace_with_traps};
+use relift_analyze::trace::{BootMachine, TraceError, boot_trace_with_traps};
 use relift_cpu_ppc::regs;
 use relift_ir::interp::{Error, Fault, GuestMemory, Intrinsics, NoDevices, State};
 
@@ -278,10 +278,12 @@ pub fn trace(file: &[u8]) -> Result<Boot, TraceFailure> {
     let t = boot_trace_with_traps(
         &Gekko::default(),
         u64::from(image.entry),
-        &mut st,
-        &mut mem,
-        &mut rt,
-        &mut NoDevices,
+        BootMachine {
+            state: &mut st,
+            mem: &mut mem,
+            intrinsics: &mut rt,
+            devices: &mut NoDevices,
+        },
         &watch,
         &mut stop,
         BOUND,
