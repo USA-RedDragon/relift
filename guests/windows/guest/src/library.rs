@@ -296,18 +296,39 @@ pub const BASE: u64 = 0x10000;
 /// # Errors
 /// Unsupported relocation, import, TLS or mapping.
 pub fn plan(file: Vec<u8>, gates: &BTreeMap<String, u64>) -> Result<(Image, ModulePlan), String> {
-    plan_at(Image::parse("library.dll", file)?, BASE, gates)
+    let mut image = Image::parse("library.dll", file)?;
+    image.rebase(BASE)?;
+    let plan = plan_process(std::slice::from_ref(&image), gates)?;
+    Ok((image, plan))
 }
 
-/// Place one member of a closed PE process before discovery and lifting.
+/// Combine already placed images into a single process with one TLS vector.
 ///
 /// # Errors
 /// Rejects invalid PE images, relocations or unresolved IAT entries.
-pub fn plan_at(
-    mut img: Image,
-    base: u64,
+pub fn plan_process(images: &[Image], gates: &BTreeMap<String, u64>) -> Result<ModulePlan, String> {
+    let (first, peers) = images.split_first().ok_or("empty PE process")?;
+    let mut threads = ThreadBlock::new(images.len())?;
+    let mut root = plan_at(first, gates, &mut threads)?;
+    for image in peers {
+        let mut peer = plan_at(image, gates, &mut threads)?;
+        root.mappings.append(&mut peer.mappings);
+        root.provided.append(&mut peer.provided);
+    }
+    root.tls = threads.bytes;
+    root.tp_relative = threads.relative;
+    root.provided.sort();
+    root.provided.dedup();
+    root.mappings.sort_by_key(|m| m.range.start);
+    Ok(root)
+}
+
+fn plan_at(
+    img: &Image,
     gates: &BTreeMap<String, u64>,
-) -> Result<(Image, ModulePlan), String> {
+    threads: &mut ThreadBlock,
+) -> Result<ModulePlan, String> {
+    let base = img.base();
     if base < BASE || !base.is_multiple_of(BASE) || base >= 1 << 47 {
         return Err("invalid Win64 image base".into());
     }
@@ -334,7 +355,6 @@ pub fn plan_at(
             return Err(format!("unsupported PE relocation {ty} at RVA {rva:#x}"));
         }
     }
-    img.rebase(base)?;
     let pe = &img.pe;
     let mut mappings = vec![Mapping {
         range: base..base + pe.headers.len() as u64,
@@ -427,7 +447,7 @@ pub fn plan_at(
                 .copy_from_slice(&gate.to_le_bytes());
         }
     }
-    let (tls, tp_relative, init) = thread_block(pe, pe.tls().as_ref(), &mut mappings)?;
+    let init = threads.append(pe, &mut mappings)?;
     let mut exports = BTreeMap::new();
     for export in pe.exports().1 {
         let pc = base + u64::from(export.rva);
@@ -443,81 +463,96 @@ pub fn plan_at(
     if entry.is_some_and(|pc| !img.is_code(pc)) || init.iter().any(|&pc| !img.is_code(pc)) {
         return Err("invalid PE entry or TLS callback".into());
     }
-    Ok((
-        img,
-        ModulePlan {
-            mappings,
-            tls,
-            tp_relative,
-            entry,
-            provided: provided.into_iter().collect(),
-            fini: init.clone(),
-            init,
-            exports,
-        },
-    ))
+    Ok(ModulePlan {
+        mappings,
+        tls: Vec::new(),
+        tp_relative: Vec::new(),
+        entry,
+        provided: provided.into_iter().collect(),
+        fini: init.clone(),
+        init,
+        exports,
+    })
 }
 
 /// TEB fields a no-CRT image reads through `gs` (`LastErrorValue` at 0x68
 /// and the CRT's errno at 0x6c stay zero in the template).
 const TEB_SELF: u32 = 0x30;
 const TEB_TLS: u32 = 0x58;
-/// The one-slot `ThreadLocalStoragePointer` array follows the TEB prefix.
-const SLOTS: u32 = 0x60;
+/// Keep the slot array beyond LastErrorValue and errno.
+const SLOTS: u32 = 0x70;
 
-/// Thread template, its thread-pointer-relative words, TLS callbacks.
-type ThreadBlock = (Vec<u8>, Vec<u32>, Vec<u64>);
+struct ThreadBlock {
+    bytes: Vec<u8>,
+    relative: Vec<u32>,
+}
 
-/// A thread block: TEB prefix, slot array, then the module's static TLS,
-/// with `_tls_index` fixed at slot 0.
-fn thread_block(
-    pe: &relift_objfile::pe::Pe,
-    tls: Option<&relift_objfile::pe::Tls>,
-    mappings: &mut [Mapping],
-) -> Result<ThreadBlock, String> {
-    let Some(t) = tls else {
-        let mut block = vec![0u8; SLOTS as usize + 16];
-        block[TEB_TLS as usize..][..8].copy_from_slice(&u64::from(SLOTS).to_le_bytes());
-        return Ok((block, vec![TEB_SELF, TEB_TLS], vec![]));
-    };
-    let align = match (t.characteristics >> 20) & 15 {
-        0 => 16,
-        n => 1usize << (n - 1),
+impl ThreadBlock {
+    fn new(modules: usize) -> Result<Self, String> {
+        let end = modules
+            .checked_mul(8)
+            .and_then(|n| n.checked_add(SLOTS as usize))
+            .ok_or("PE TLS vector overflow")?;
+        let mut bytes = vec![0; end];
+        bytes[TEB_TLS as usize..][..8].copy_from_slice(&u64::from(SLOTS).to_le_bytes());
+        Ok(Self {
+            bytes,
+            relative: vec![TEB_SELF, TEB_TLS],
+        })
     }
-    .max(16);
-    let size = t
-        .end
-        .checked_sub(t.start)
-        .ok_or("invalid PE TLS template")?;
-    let data = (SLOTS as usize + 16).next_multiple_of(align);
-    let size = usize::try_from(size).map_err(|_| "invalid PE TLS size")?;
-    let bytes = if size == 0 {
-        &[][..]
-    } else {
-        pe.at(pe.rva_of(t.start))
-            .and_then(|b| b.get(..size))
-            .ok_or("PE TLS template outside the image")?
-    };
-    let total = size
-        .checked_add(t.zero_fill as usize)
-        .and_then(|n| n.checked_add(data))
-        .ok_or("PE TLS size overflow")?;
-    let mut block = Vec::new();
-    block
-        .try_reserve_exact(total)
-        .map_err(|_| "cannot allocate PE TLS")?;
-    block.resize(total, 0);
-    block[data..data + size].copy_from_slice(bytes);
-    block[TEB_TLS as usize..][..8].copy_from_slice(&u64::from(SLOTS).to_le_bytes());
-    block[SLOTS as usize..][..8].copy_from_slice(&(data as u64).to_le_bytes());
-    let index = mappings
-        .iter_mut()
-        .find(|m| m.writable && m.range.start <= t.index && t.index + 4 <= m.range.end)
-        .ok_or("PE _tls_index outside writable data")?;
-    let offset = (t.index - index.range.start) as usize;
-    let filled = (offset + 4).min(index.bytes.len());
-    if let Some(slot) = index.bytes.get_mut(offset..filled) {
-        slot.fill(0);
+
+    fn append(
+        &mut self,
+        pe: &relift_objfile::pe::Pe,
+        mappings: &mut [Mapping],
+    ) -> Result<Vec<u64>, String> {
+        let Some(t) = pe.tls() else {
+            return Ok(Vec::new());
+        };
+        let align = match (t.characteristics >> 20) & 15 {
+            0 => 16,
+            n => 1usize << (n - 1),
+        }
+        .max(16);
+        let size = t
+            .end
+            .checked_sub(t.start)
+            .ok_or("invalid PE TLS template")?;
+        let data = self.bytes.len().next_multiple_of(align);
+        let size = usize::try_from(size).map_err(|_| "invalid PE TLS size")?;
+        let bytes = if size == 0 {
+            &[][..]
+        } else {
+            pe.at(pe.rva_of(t.start))
+                .and_then(|b| b.get(..size))
+                .ok_or("PE TLS template outside the image")?
+        };
+        let total = size
+            .checked_add(t.zero_fill as usize)
+            .and_then(|n| n.checked_add(data))
+            .ok_or("PE TLS size overflow")?;
+        let id = u32::try_from(self.relative.len() - 2).map_err(|_| "too many PE TLS modules")?;
+        let slot = id
+            .checked_mul(8)
+            .and_then(|n| SLOTS.checked_add(n))
+            .ok_or("PE TLS slot overflow")?;
+        self.bytes
+            .try_reserve_exact(total - self.bytes.len())
+            .map_err(|_| "cannot allocate PE TLS")?;
+        self.bytes.resize(total, 0);
+        self.bytes[data..data + size].copy_from_slice(bytes);
+        self.bytes[slot as usize..][..8].copy_from_slice(&(data as u64).to_le_bytes());
+        self.relative.push(slot);
+        let index = mappings
+            .iter_mut()
+            .find(|m| m.writable && m.range.start <= t.index && t.index + 4 <= m.range.end)
+            .ok_or("PE _tls_index outside writable data")?;
+        let offset = (t.index - index.range.start) as usize;
+        // A zero-initialized _tls_index can be in the unbacked tail of .data.
+        if index.bytes.len() < offset + 4 {
+            index.bytes.resize(offset + 4, 0);
+        }
+        index.bytes[offset..offset + 4].copy_from_slice(&id.to_le_bytes());
+        Ok(t.callbacks)
     }
-    Ok((block, vec![TEB_SELF, TEB_TLS, SLOTS], t.callbacks.clone()))
 }

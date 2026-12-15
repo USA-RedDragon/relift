@@ -8,8 +8,8 @@ printf 'LIBRARY first.dll\nEXPORTS\n bounce\n' >first.def
 llvm-dlltool -m i386:x86-64 -d first.def -l first.lib
 clang --target=x86_64-pc-windows-msvc -O2 -DSECOND -c "$src/process.c" -o second.obj
 clang --target=x86_64-pc-windows-msvc -O2 -c "$src/process.c" -o first.obj
-lld-link /dll /nodefaultlib /entry:start /base:0x180000000 /out:second.dll second.obj kernel32.lib first.lib
-lld-link /dll /nodefaultlib /entry:start /base:0x180000000 /out:first.dll first.obj kernel32.lib second.lib
+lld-link /dll /nodefaultlib /entry:start /include:_tls_used /base:0x180000000 /out:second.dll second.obj kernel32.lib first.lib
+lld-link /dll /nodefaultlib /entry:start /include:_tls_used /base:0x180000000 /out:first.dll first.obj kernel32.lib second.lib
 printf '[library]\nguest="windows"\nroot="first.dll"\npeers=["second.dll"]\nabi="abi.toml"\nnamespace="pair"\n' >relift.toml
 printf 'namespace="pair"\n[exports]\nrun="u64()"\n' >abi.toml
 "$RELIFT" build

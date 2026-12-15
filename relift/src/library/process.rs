@@ -2,7 +2,7 @@
 use super::{BTreeMap, BoxError, Project, fs};
 use relift_guest::ModulePlan;
 use relift_windows::{
-    library::{BASE, plan_at},
+    library::{BASE, plan_process},
     program::Image,
 };
 use std::fmt::Write;
@@ -96,26 +96,8 @@ pub(super) fn place(
     for (i, key) in vk.iter().enumerate() {
         gates.insert(key.clone(), low + 4 * i as u64);
     }
-    let mut plans = Vec::new();
-    let mut placed = Vec::new();
-    for img in images {
-        let base = img.base();
-        let (img, p) = plan_at(img, base, &gates)?;
-        placed.push(img);
-        plans.push(p);
-    }
-    let mut root = plans.remove(0);
-    for mut peer in plans {
-        if peer.tp_relative.len() > 2 {
-            return Err("multi-DLL static TLS requires separate slots".into());
-        }
-        root.mappings.append(&mut peer.mappings);
-        root.provided.append(&mut peer.provided);
-    }
-    root.provided.sort();
-    root.provided.dedup();
-    root.mappings.sort_by_key(|m| m.range.start);
-    Ok((placed, root))
+    let plan = plan_process(&images, &gates)?;
+    Ok((images, plan))
 }
 
 pub(super) fn index(images: &[Image]) -> Result<(String, Vec<serde_json::Value>, u64), BoxError> {
