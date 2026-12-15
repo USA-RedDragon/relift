@@ -196,6 +196,13 @@ fn library_activity_and_preferences() {
         w.press(DPadRight);
         w.check("grid", "Project 2");
         w.press(West);
+        w.check("game-settings-menu", "Game settings");
+        w.press(South);
+        w.check("game-settings-no-profile", "Done");
+        w.press(East);
+        w.check("game-settings-return", "Project 2");
+        w.press(West);
+        w.press(DPadRight);
         w.check("menu", "Mods");
         w.press(DPadRight);
         w.check("menu-next", "Build settings");
