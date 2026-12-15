@@ -1926,6 +1926,9 @@ TEST(framegen_linear_scene_before_ui_matches_the_encoded_display)
     CHECK(fg_hud_run_format(&hud, &bg, true, true, true));
     CHECK_EQ(hud, 0);
     CHECK(bg * 20 < 128 * 50);
+    fg_fresh("2x");
+    CHECK(fg_hud_run_format(&hud, &bg, true, false, true));
+    CHECK_EQ(hud, 0);
 }
 
 TEST(framegen_with_fidelityfx_keeps_a_hud_drawn_after_the_upscaler_still)

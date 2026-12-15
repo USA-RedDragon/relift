@@ -15,6 +15,14 @@ TEST(nvn_motion_log_unset_or_zero_logs_nothing)
     CHECK_EQ(nvn_motion_log_level("objects"), 2);
 }
 
+TEST(nvn_motion_keeps_the_scene_for_optical_flow_while_seeking_a_camera)
+{
+    /* Camera discovery must not be an input: both camera and optical-flow fields need this snapshot. */
+    CHECK(nvn_motion_watch_ui(true, false));
+    CHECK(!nvn_motion_watch_ui(true, true));
+    CHECK(!nvn_motion_watch_ui(false, false));
+}
+
 TEST(nvn_motion_ui_starts_at_blended_quads_over_a_resolved_scene)
 {
     CHECK(nvn_motion_ui_boundary(true, false, true, 30, 1));
