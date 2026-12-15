@@ -1790,6 +1790,7 @@ SVC(svc_advapi_RegOpenKeyExW)
         svc_advapi_RegOpenKeyExA(c, mem);
 }
 SVC(svc_advapi_RegCloseKey) { RET(6); }
+#include "files.h"
 #include "streams.h"
 #undef A
 #undef SVC
