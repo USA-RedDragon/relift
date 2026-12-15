@@ -20,7 +20,11 @@ int _fltused;
 __declspec(dllimport) word observe(word *, word, word, word, word);
 __declspec(dllimport) word later(word);
 void *__delayLoadHelper2(void *d, void *slot) { __builtin_trap(); }
-__declspec(dllexport) word ask(word x) {
+__declspec(dllexport) __declspec(noinline) word ask(word x) {
     word local = x;
     return later(observe(&local, 2, 3, 4, 5)) + local;
 }
+static word (*volatile ask_ptr)(word) = ask;
+__declspec(dllexport) word indirect(word x) { return ask_ptr(x); }
+__declspec(dllexport) word direct(word x) { return ask(x) + 1; }
+__declspec(dllexport) word tail(word x) { return ask(x); }

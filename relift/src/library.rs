@@ -254,7 +254,13 @@ fn build(
             }
         }
         Input::Pe(img) => {
-            let result = relift_windows::lift::lift_module(&img, 0, image, &sink);
+            let result = relift_windows::lift::lift_redirected(
+                &img,
+                0,
+                image,
+                &sink,
+                &redirects.keys().copied().collect(),
+            );
             for pc in redirects.keys() {
                 if !result.entries.contains(pc) {
                     return Err(format!("redirect {pc:#x} is not a lifted function entry").into());

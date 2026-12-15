@@ -26,6 +26,9 @@ int main(void)
     uint64_t r;
 #ifdef REDIRECT
     assert(!winprobe_call_ask(a, 1246, &r) && r == 17);
+    assert(!winprobe_call_indirect(a, 1246, &r) && r == 17);
+    assert(!winprobe_call_direct(a, 1246, &r) && r == 18);
+    assert(!winprobe_call_tail(a, 1246, &r) && r == 17);
     assert(!winprobe_close(a));
     puts("PE: locked mod redirected ask to late.dll!later");
     return 0;
