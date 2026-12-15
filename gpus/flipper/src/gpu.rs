@@ -305,6 +305,18 @@ impl Gpu {
         mem: &[u8],
         sink: &mut dyn FnMut(Event),
     ) -> Result<(), Fault> {
+        self.write_scoped(bytes, || mem, sink)
+    }
+
+    /// Like [`Self::write`], but borrows main memory only for a fetch or draw
+    /// preparation. The guard is dropped before each sink call, including
+    /// those inside a display list: the sink may then write copy results.
+    pub fn write_scoped<M: std::ops::Deref<Target = [u8]>>(
+        &mut self,
+        bytes: &[u8],
+        mem: impl Fn() -> M,
+        sink: &mut dyn FnMut(Event),
+    ) -> Result<(), Fault> {
         let (cmds, err) = self.dec.decode_lossy(bytes);
         let mut first = err.map(Fault::Stream);
         let Gpu {
@@ -323,7 +335,17 @@ impl Gpu {
                     count,
                     data,
                 } => {
-                    let r = draw(s, *pe, *prim, *vat, *count, data, mem, programs, textures);
+                    let r = draw(
+                        s,
+                        *pe,
+                        *prim,
+                        *vat,
+                        *count,
+                        data,
+                        &mem(),
+                        programs,
+                        textures,
+                    );
                     match r {
                         Ok(d) => sink(Event::Draw(&d)),
                         Err(u) => {
@@ -340,7 +362,7 @@ impl Gpu {
                 }
                 _ => {}
             };
-            if let Err(e) = st.apply(cmd, dec, &mut |a, n| read(mem, a, n), &mut on) {
+            if let Err(e) = st.apply(cmd, dec, &mut |a, n| read(&mem(), a, n), &mut on) {
                 first.get_or_insert(Fault::Stream(e));
             }
         }

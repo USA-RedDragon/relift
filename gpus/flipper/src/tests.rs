@@ -217,6 +217,25 @@ fn a_display_list_and_an_indexed_load_read_guest_memory() {
 }
 
 #[test]
+fn a_copy_releases_memory_before_the_next_list_command() {
+    let mem = std::cell::RefCell::new(vec![0u8; 64]);
+    let list = [bp(0x52, 0), bp(0x64, 1), bp(0x65, 1 << 10)].concat();
+    mem.borrow_mut()[..list.len()].copy_from_slice(&list);
+    let mut gpu = Gpu::default();
+    gpu.write_scoped(
+        &[0x40, 0, 0, 0, 0, 0, 0, 0, 15],
+        || std::cell::Ref::map(mem.borrow(), Vec::as_slice),
+        &mut |e| {
+            if let Event::Copy(_) = e {
+                mem.borrow_mut()[32] = 0xa5;
+            }
+        },
+    )
+    .unwrap();
+    assert_eq!(gpu.state().tlut[0], 0xa5);
+}
+
+#[test]
 fn a_display_list_cut_inside_a_command_is_an_error() {
     let mut d = Decoder::default();
     assert_eq!(

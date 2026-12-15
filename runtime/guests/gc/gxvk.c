@@ -19,6 +19,7 @@
  * EFB row 0 at the top.
  */
 #include "gxvk.h"
+#include "gxcopy.h"
 #include "gxvk_data.h"
 #include "gxvk_vk.h"
 
@@ -61,6 +62,7 @@ typedef struct gx_pipe {
 } gx_pipe;
 
 struct rl_gxvk {
+    gx_memory mem;
     pthread_mutex_t lock;
     const rlvk_dev *d;
     struct {
@@ -868,6 +870,13 @@ void rl_gxvk_draw(void *user, const rlfl_draw *dr)
 }
 
 /* ---- copies ---- */
+
+void rl_gxvk_set_mem1(rl_gxvk *g, uint8_t *bytes, size_t size, rl_wstamp *stamps)
+{
+    pthread_mutex_lock(&g->lock);
+    g->mem = (gx_memory){ bytes, size, stamps };
+    pthread_mutex_unlock(&g->lock);
+}
 
 /** @brief Every EFB write so far (fragment programs, colour attachments, clears) before what the stages in dst do. */
 static void efb_barrier(rl_gxvk *g, uint32_t dst_stage, uint32_t dst_access)

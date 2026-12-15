@@ -6,7 +6,8 @@
  * vertices unpacked to floats, the register buffer and the decoded textures.
  *
  * Draws and copies reach the sink on the thread that called rlfl_write, in stream order. Every pointer in a call
- * to the sink is valid only during that call.
+ * to the sink is valid only during that call. A sink may synchronously write MEM1 (but not the rlfl_write input
+ * bytes); the next command, even within a display list, sees those writes. No concurrent MEM1 writes are allowed.
  */
 #ifndef RELIFT_RLFL_H
 #define RELIFT_RLFL_H

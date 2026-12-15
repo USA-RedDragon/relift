@@ -84,6 +84,7 @@ static bool gx_attach(rl_gc *m)
         fprintf(stderr, "relift-gc: no Vulkan device; the GPU's stream is dropped\n");
         return true;
     }
+    rl_gxvk_set_mem1(g_vk, rl_gc_mem1(m), RL_GC_MEM1_SIZE, g_stamps);
     rlfl_sink sink;
     rl_gxvk_sink(g_vk, &sink);
     sink.copy = gx_copy;
