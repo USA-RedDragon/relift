@@ -480,7 +480,12 @@ uint32_t *nvn_spirv_add_outputs(const uint32_t *w, size_t n, uint32_t mask, size
     for (uint32_t l = 0; l < 32; l++)
         if (mask >> l & 1)
             locs[nloc++] = l;
-    uint32_t *o = malloc((n + 32 + 8 * (size_t)nloc) * sizeof *o);
+    /* Optional float and vec4 types, pointer, four scalar constants and the
+     * composite; then a decoration, variable and entry-point id per output. */
+    size_t added = (f ? 0u : 3u) + (v4 ? 0u : 4u) + 4u + 4u * 4u + 7u + 10u * nloc;
+    if (n > SIZE_MAX / sizeof(uint32_t) - added)
+        return NULL;
+    uint32_t *o = malloc((n + added) * sizeof *o);
     if (!o)
         return NULL;
     uint32_t next = w[3];
