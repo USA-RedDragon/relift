@@ -208,6 +208,7 @@ pub const SERVICES: &[&str] = &[
     "advapi!RegOpenKeyExA",
     "advapi!RegOpenKeyExW",
     "advapi!RegCloseKey",
+    "wintrust!WinVerifyTrust",
 ];
 
 /// The service an import names: the CRT (`ucrtbase`, `vcruntime140`, the
@@ -224,6 +225,8 @@ pub fn service_key(dll: &str, symbol: &str) -> Option<String> {
             "ucrtbase.dll" | "msvcrt.dll" | "vcruntime140.dll" | "vcruntime140_1.dll"
         ) {
         "crt"
+    } else if dll == "wintrust.dll" {
+        "wintrust"
     } else if dll.starts_with("msvcp140") {
         "msvcp"
     } else if dll == "advapi32.dll" || dll.starts_with("api-ms-win-core-registry-") {
