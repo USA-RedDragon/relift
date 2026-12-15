@@ -11,6 +11,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = PathBuf::from(args.next().ok_or("missing output directory")?);
     fs::create_dir(&root)?;
     let modules = disc::modules(&mut file)?;
+    // The compiler target may differ from the machine doing the lift.
+    // Ship the layout beside the C, including for a DOL-only refresh.
+    for (name, text) in [
+        ("x86_64-elf.rsp", relift_build::FAR_CFLAGS),
+        ("x86_64-elf.ld", relift_build::COLD_SCRIPT),
+    ] {
+        relift_cache::write_if_changed(&root.join(name), text.as_bytes())?;
+    }
     if let Some(dol) = args.next() {
         let lifted = lift_with_rels(&fs::read(dol)?, &modules)?;
         let dir = root.join("dol");

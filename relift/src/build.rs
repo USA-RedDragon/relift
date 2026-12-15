@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use relift_analyze::{EntryKind, Insn, Outline, Progress};
-use relift_build::{Compile, Event, Plan};
+use relift_build::{COLD_SCRIPT, Compile, Event, Plan};
 use relift_cpu_arm64::cpu::Cpu;
 use relift_cpu_arm64::frontend::Arm64;
 use relift_guest::{Frontend, Root, RootKind};
@@ -984,10 +984,6 @@ fn emit_function<'a>(
 /// between them.
 const COLD_FAR: bool =
     cfg!(target_arch = "x86_64") && !cfg!(windows) && !cfg!(target_vendor = "apple");
-
-/// The linker script fragment that puts the cold copy's text after `.bss`,
-/// in a segment of its own (GNU ld and lld).
-const COLD_SCRIPT: &str = "SECTIONS { . = ALIGN(CONSTANT(MAXPAGESIZE)); relift_cold : { *(relift_cold) } } INSERT AFTER .bss;\n";
 
 /// What [`emit_cold`] takes of one module.
 struct ColdModule<'a> {

@@ -19,6 +19,14 @@ belong in the static unit list. Apploader discovery is a separate step.
 `--dol-only` after the DOL re-emits just the main unit and registry when
 reusing previously emitted modules. Use a fresh output directory.
 
+For x86-64 ELF, pass `@out/x86_64-elf.rsp` to clang when compiling **all**
+DOL and REL sources (including the unit maps), and `-T out/x86_64-elf.ld`
+when linking. These files are emitted by `lift-rels`. The large code model
+lets shards reach data and helpers beyond ±2 GiB even at `-O0`. The linker
+keeps the runtime near its data by placing lifted text after `.bss`, as
+for the Switch cold copy. Recompile existing objects when changing flags.
+Do not apply these flags to the runtime or to other host targets.
+
 Each unit uses file offsets for labels and entry ranges. DOL discovery
 also follows REL imports of module zero: a function called only by a REL
 can have no DOL references. REL discovery follows its entry points, local
