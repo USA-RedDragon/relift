@@ -17,6 +17,7 @@
 #ifndef RELIFT_GC_GXVK_H
 #define RELIFT_GC_GXVK_H
 
+#include "gc.h"
 #include "rlfl.h"
 
 #include <stdbool.h>
@@ -34,6 +35,9 @@ struct rl_wstamp;
 /** @brief Attach guest RAM and optional cached-window stamps. The caller keeps both alive and permits synchronous
  * writes by the copy sink; use the same memory as rlfl_new. */
 void rl_gxvk_set_mem1(rl_gxvk *g, uint8_t *bytes, size_t size, struct rl_wstamp *stamps);
+
+/** @brief Access one CPU EFB word using the current BP PE_CONTROL, including changes since the last draw. */
+uint32_t rl_gxvk_efb(rl_gxvk *g, uint32_t zcontrol, const rl_gc_efb *op);
 
 /**
  * @brief Registers what the renderer needs of the core's Vulkan device (Vulkan 1.1 for the flipped viewport, a

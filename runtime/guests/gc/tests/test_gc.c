@@ -54,6 +54,20 @@ static void dol(uint8_t f[0x140])
         f[0x100 + i] = (uint8_t)(i + 1);
 }
 
+TEST(gc_efb_maps_only_aligned_colour_and_depth_words_without_a_renderer)
+{
+    rl_gc *m = rl_gc_create();
+    CHECK(m);
+    rl_gc_write(m, 0xC8000000u, 4, 0xFF010203u);
+    CHECK_EQ(rl_gc_read(m, 0x08400000u, 4), 0);
+    CHECK_EQ(rl_gc_unmapped(m), 0);
+    rl_gc_write(m, 0xC8000002u, 4, 0);
+    rl_gc_write(m, 0xC8000000u, 2, 0);
+    CHECK_EQ(rl_gc_read(m, 0xC8800000u, 4), 0);
+    CHECK_EQ(rl_gc_unmapped(m), 3);
+    rl_gc_destroy(m);
+}
+
 TEST(gc_mem1_has_a_cached_an_uncached_and_a_physical_window)
 {
     CHECK_EQ(rl_gc_mem1_offset(0x80000000u, 4), 0);

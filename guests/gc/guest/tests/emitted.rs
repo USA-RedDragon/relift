@@ -391,10 +391,18 @@ fn flipperc(dir: &Path) -> PathBuf {
 fn gpu_link(lib: &Path) -> Vec<String> {
     // Apple's linker takes -u names with the C symbol's leading underscore.
     let prefix = if cfg!(target_os = "macos") { "_" } else { "" };
-    let undefined: Vec<String> = ["new", "free", "write", "error", "set_pe", "set_stamps"]
-        .iter()
-        .map(|f| format!("-u,{prefix}rlfl_{f}"))
-        .collect();
+    let undefined: Vec<String> = [
+        "new",
+        "free",
+        "write",
+        "error",
+        "set_pe",
+        "set_stamps",
+        "zcontrol",
+    ]
+    .iter()
+    .map(|f| format!("-u,{prefix}rlfl_{f}"))
+    .collect();
     vec![
         format!("-Wl,{}", undefined.join(",")),
         lib.display().to_string(),
