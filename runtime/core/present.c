@@ -1897,14 +1897,15 @@ static bool show_frame(rl_present *p, bool capture)
     p->fg_last_ready = ready;
     uint32_t choice = rl_setting_enum("video.frame_generation");
     uint64_t field = p->cur_slot >= 0 ? p->slots[p->cur_slot].fg_field : 0;
-    bool new_field = field && field != p->fg_last_field;
+    bool scene = field && field != p->fg_last_field && rl_fg_scene_only(field);
+    bool new_field = field && field != p->fg_last_field && !scene;
     p->fg_last_field = field;
     if (new_field)
         p->fg_field_ns = ready;
     /* Optical flow for a game that gives no motion: not for the menus, movies and loads of one that does (no field in
      * the last 2 s), whose made frames would only bend its pictures. */
     bool flow = !new_field && (!p->fg_field_ns || ready - p->fg_field_ns > 2000000000ll) && rl_fg_flow_allowed();
-    if (flow)
+    if (flow && !scene)
         field = RL_FG_FLOW;
     int64_t refresh = refresh_ns(p);
     uint32_t shown = rl_fg_shown(choice, p->fg_frame, refresh);

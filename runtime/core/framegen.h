@@ -95,6 +95,8 @@ uint32_t rl_fg_most(void);
 
 /** @brief Whether optical flow may stand in for a missing field (RELIFT_FG_FLOW=0 turns it off for an A/B). */
 bool rl_fg_flow_allowed(void);
+/** @brief A verified pre-UI scene without game or reconstructed vectors. */
+bool rl_fg_scene_only(uint64_t number);
 
 /** @brief A game frame for rl_fg_make: a VkImage in TRANSFER_SRC_OPTIMAL with SAMPLED usage, its format and size. */
 typedef struct rl_fg_frame {
