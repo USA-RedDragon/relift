@@ -305,6 +305,36 @@ pub fn load(dir: &Path) -> Result<Project, BoxError> {
     })
 }
 
+/// List bundled mods without running any mod code or changing the project.
+///
+/// # Errors
+///
+/// The manifest or a mod cannot be read.
+pub fn list(json: bool) -> Result<(), BoxError> {
+    let p = load(Path::new("."))?;
+    if json {
+        let bundled: Vec<_> = p
+            .bundled
+            .iter()
+            .map(|m| {
+                serde_json::json!({
+                    "name": m.name, "label": m.label, "description": m.description,
+                    "key": m.key(), "hash": m.hash, "after": m.after, "exclusive": m.exclusive,
+                })
+            })
+            .collect();
+        println!(
+            "{}",
+            serde_json::json!({"guest": p.guest, "bundled": bundled, "settings": p.settings})
+        );
+    } else {
+        for m in p.bundled {
+            println!("{}  {}", m.name, m.label);
+        }
+    }
+    Ok(())
+}
+
 /// The settings a mod owns (`mod = "<name>"`) and names as a string in its
 /// source: read by key at run time, such as from a table of keys
 /// (`rl_setting_int(item->key)`), which [`game_settings::reads_in`] cannot
