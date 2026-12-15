@@ -200,7 +200,28 @@ fn closure(js: &str, expr: &str) -> Option<String> {
         "arg0, arg1, arg2, arg3" => 2,
         _ => return None,
     };
-    if !ident(target) || !params.strip_prefix(args)?.starts_with(");") {
+    let allocator = if argc == 1
+        && params.starts_with("arg0, arg1, isLikeNone(arg2) ? 0 : addToExternrefTable0(arg2));")
+    {
+        let (_, helper) = js.split_once("function addToExternrefTable0(obj) {")?;
+        let (alloc, rest) = helper
+            .trim_start()
+            .strip_prefix("const idx = wasm.")?
+            .split_once("();")?;
+        if !ident(alloc)
+            || !rest
+                .trim_start()
+                .starts_with("wasm.__wbindgen_externrefs.set(idx, obj);")
+        {
+            return None;
+        }
+        format!("\"{alloc}\"")
+    } else if params.strip_prefix(args)?.starts_with(");") {
+        "NULL".to_owned()
+    } else {
+        return None;
+    };
+    if !ident(target) {
         return None;
     }
     let (_, release) = js
@@ -213,7 +234,7 @@ fn closure(js: &str, expr: &str) -> Option<String> {
         .split_once("(state.a, state.b);")?
         .0;
     ident(drop).then(|| {
-        format!("rlw_closure(c, mem, \"{target}\", \"{drop}\", {argc}, {mutable}, {fallible})")
+        format!("rlw_closure(c, mem, \"{target}\", \"{drop}\", {argc}, {mutable}, {fallible}, {allocator})")
     })
 }
 

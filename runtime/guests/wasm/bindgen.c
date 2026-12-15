@@ -206,6 +206,7 @@ typedef struct {
     uint64_t env[2];
     unsigned argc, running;
     int mut, released, fallible;
+    const char *allocator;
 } callback;
 
 static void dispose(callback *cb)
@@ -231,6 +232,20 @@ static rlw_val callback_call(rlw_realm *r, void *data, rlw_val self, const rlw_v
     for (unsigned i = 0; i < cb->argc && i < n; i++)
         a[2+i] = args[i];
     cb->running++;
+    if (cb->allocator) {
+        rlw_val value = a[2];
+        a[2] = 0;
+        if (value > RLW_NULL) {
+            if (invoke(cb->c,cb->mem,cb->allocator,NULL,0,&a[2],1))
+                goto done;
+            rl_wasm_table *t = externrefs(cb->c);
+            if (!t || !a[2] || a[2] >= t->size) {
+                rl_wasm_trap(cb->c,cb->mem,RL_WASM_TRAP_TABLE,cb->c->pc);
+                goto done;
+            }
+            t->e[a[2]].value = rlw_retain(r,value);
+        }
+    }
     if (!cb->fallible)
         invoke(cb->c, cb->mem, cb->call, a, cb->argc + 2, NULL, 0);
     else {
@@ -248,6 +263,7 @@ static rlw_val callback_call(rlw_realm *r, void *data, rlw_val self, const rlw_v
             invoke(cb->c, cb->mem, adjust, &delta, 1, &ignored, 1);
         }
     }
+done:
     cb->running--;
     dispose(cb);
     return RLW_UNDEFINED;
@@ -269,7 +285,7 @@ static void callback_free(rlw_realm *r, void *data)
     free(data);
 }
 
-rlw_val rlw_closure(rl_ctx *c, uint8_t *mem, const char *call, const char *drop, unsigned argc, int mut, int fallible)
+rlw_val rlw_closure(rl_ctx *c, uint8_t *mem, const char *call, const char *drop, unsigned argc, int mut, int fallible, const char *allocator)
 {
     if (argc > 2) {
         rlw_unsupported(c, mem, call);
@@ -278,7 +294,7 @@ rlw_val rlw_closure(rl_ctx *c, uint8_t *mem, const char *call, const char *drop,
     callback *cb = calloc(1, sizeof *cb);
     if (!cb)
         abort();
-    *cb = (callback){c, mem, call, drop, {c->fp[0], c->fp[1]}, argc, 0, mut, 0, fallible};
+    *cb = (callback){c, mem, call, drop, {c->fp[0], c->fp[1]}, argc, 0, mut, 0, fallible, allocator};
     return rlw_function_owning(((rlw_bindgen *)c->host)->realm, callback_call, cb, callback_free);
 }
 
