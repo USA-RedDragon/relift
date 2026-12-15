@@ -82,9 +82,16 @@ int main(void)
     size_t length;
     unsigned char *ptr = rlw_gpu_bytes(r,bytes,&length);
     assert(ptr && length==64);
-    memset(ptr,0x55,length);
+    rlw_val sub=rlw_u8_view(r,bytes,5,23);
+    size_t span;
+    uint8_t *offset=rlw_bytes(r,sub,&span);
+    assert(offset==ptr+5 && span==23);
+    memset(offset,0x55,span);
+    assert(ptr[5]==0x55 && ptr[27]==0x55);
     call(r,buffer,"unmap",NULL,0);
     assert(!rlw_gpu_bytes(r,bytes,&length));
+    assert(!rlw_bytes(r,sub,&span));
+    rlw_release(r,sub);
     rlw_release(r,bytes); rlw_release(r,buffer); rlw_release(r,desc);
     rlw_val queue = rlw_get(r,device,"queue");
     assert(rlw_instanceof(r,queue,"GPUQueue"));

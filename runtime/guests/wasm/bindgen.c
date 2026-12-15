@@ -71,6 +71,20 @@ rlw_val rlw_method(rl_ctx *c, rlw_val self, const char *key, const rlw_val *args
             return RLW_UNDEFINED;
         }
     }
+    if (rlw_instanceof(r, self, "Uint8Array") && !strcmp(key, "set") && n) {
+        size_t size, len;
+        uint8_t *dest = rlw_bytes(r, self, &size);
+        const rlw_view *view = rlw_as_view(r, args[0]);
+        const uint8_t *src = view ? view->data : rlw_bytes(r, args[0], &len);
+        if (view)
+            len = view->bytes;
+        double offset = n > 1 ? rlw_num(r, args[1]) : 0;
+        if (!dest || !src || !(offset >= 0 && offset <= size) || len > size - (size_t)offset)
+            rl_wasm_trap(c, NULL, RL_WASM_TRAP_MEMORY, c->pc);
+        else
+            memmove(dest + (size_t)offset, src, len);
+        return RLW_UNDEFINED;
+    }
     if (rlw_kind(r, self) == RLW_K_ARRAY && !strcmp(key, "push")) {
         for (unsigned i = 0; i < n; i++)
             rlw_push(r, self, rlw_retain(r, args[i]));
@@ -460,6 +474,50 @@ rl_ctx *rlw_new_sharing(rlw_realm *r, rlw_val module, rlw_val memory, uint8_t **
     return c;
 }
 
+static void *memory_bytes(rlw_realm *r, rlw_val buffer, size_t *length)
+{
+    rlw_val h = rlw_get(r, buffer, "\001bytes");
+    shared_view *shared = rlw_host_ptr(r, h, RLW_SHARED_VIEW);
+    const rlw_view *v = shared ? &shared->view : rlw_as_view(r, h);
+    rlw_release(r, h);
+    if (!v)
+        return NULL;
+    *length = v->bytes;
+    return v->data;
+}
+
+rlw_val rlw_u8_new(rl_ctx *c, uint8_t *mem, rlw_val buffer, uint32_t offset, uint64_t length)
+{
+    rlw_realm *r = ((rlw_bindgen *)c->host)->realm;
+    size_t n;
+    uint8_t *bytes = rlw_bytes(r, buffer, &n);
+    rlw_val result = RLW_UNDEFINED;
+    if (bytes && length == UINT64_MAX && rlw_instanceof(r, buffer, "Uint8Array"))
+        result = rlw_u8_copy(r, bytes, n);
+    else if (bytes && (length == UINT64_MAX || length <= SIZE_MAX))
+        result = rlw_u8_view(r, buffer, offset, length == UINT64_MAX ? n : (size_t)length);
+    if (result == RLW_UNDEFINED)
+        rl_wasm_trap(c, mem, RL_WASM_TRAP_MEMORY, c->pc);
+    return result;
+}
+
+rlw_val rlw_copy_bytes(rl_ctx *c, uint8_t *mem, uint32_t addr, uint32_t length, rlw_val source)
+{
+    rlw_realm *r = ((rlw_bindgen *)c->host)->realm;
+    if ((uint64_t)addr + length <= rl_wasm_size(c)) {
+        if (source == RLW_UNDEFINED)
+            return rlw_u8_copy(r, mem + addr, length);
+        size_t size;
+        const uint8_t *bytes = rlw_bytes(r, source, &size);
+        if (bytes && size <= length) {
+            memmove(mem + addr, bytes, size);
+            return RLW_UNDEFINED;
+        }
+    }
+    rl_wasm_trap(c, mem, RL_WASM_TRAP_MEMORY, c->pc);
+    return RLW_UNDEFINED;
+}
+
 rlw_val rlw_memory(rl_ctx *c, uint8_t *mem)
 {
     rlw_realm *r = ((rlw_bindgen *)c->host)->realm;
@@ -478,6 +536,7 @@ rlw_val rlw_memory(rl_ctx *c, uint8_t *mem)
     }
     rlw_set(r, buffer, "byteLength", rlw_number(r, (double)v.view.bytes));
     rlw_set(r, buffer, "\001bytes", bytes);
+    rlw_storage(r, buffer, memory_bytes);
     rlw_set(r,obj,"buffer",buffer);
     return obj;
 }

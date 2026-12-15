@@ -394,6 +394,22 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
         "rlw_module(c)".into()
     } else if expr == "wasm.memory" {
         "rlw_memory(c,mem)".into()
+    } else if expr == "new Uint8Array(arg0, arg1 >>> 0, arg2 >>> 0)"
+        && ty.params == [ValType::ExternRef, ValType::I32, ValType::I32]
+    {
+        "rlw_u8_new(c,mem,c->fp[0],c->fp[1],(uint32_t)c->fp[2])".into()
+    } else if expr == "new Uint8Array(arg0)" && ty.params == [ValType::ExternRef] {
+        "rlw_u8_new(c,mem,c->fp[0],0,UINT64_MAX)".into()
+    } else if expr == "new Uint8Array(arg0 >>> 0)" && ty.params == [ValType::I32] {
+        "rlw_u8_copy(r,NULL,(uint32_t)c->fp[0])".into()
+    } else if expr == "new Uint8Array(getArrayU8FromWasm0(arg0, arg1))"
+        && ty.params == [ValType::I32, ValType::I32]
+    {
+        "rlw_copy_bytes(c,mem,c->fp[0],c->fp[1],RLW_UNDEFINED)".into()
+    } else if expr == "Uint8Array.prototype.set.call(getArrayU8FromWasm0(arg0, arg1), arg2)"
+        && ty.params == [ValType::I32, ValType::I32, ValType::ExternRef]
+    {
+        "rlw_copy_bytes(c,mem,c->fp[0],c->fp[1],c->fp[2])".into()
     } else if expr == "new Int32Array(arg0)" && ty.params == [ValType::ExternRef] {
         "rlw_buffer_view(c,mem,c->fp[0],4,'i')".into()
     } else if expr == "Array.isArray(arg0)" && ty.params == [ValType::ExternRef] {

@@ -542,6 +542,103 @@ rlw_val rlw_function_owning(rlw_realm *r, rlw_fn *fn, void *data, void (*drop)(r
 
 rlw_val rlw_function(rlw_realm *r, rlw_fn *fn, void *data) { return rlw_function_owning(r, fn, data, NULL); }
 
+#define STORAGE 0x42595445u
+#define OWN_BYTES 0x42554646u
+
+static void *copy_access(void *data)
+{
+    rlw_storage_fn **fn = malloc(sizeof *fn);
+    if (!fn)
+        abort();
+    *fn = *(rlw_storage_fn **)data;
+    return fn;
+}
+
+void rlw_storage(rlw_realm *r, rlw_val buffer, rlw_storage_fn *access)
+{
+    rlw_storage_fn **fn = malloc(sizeof *fn);
+    if (!fn)
+        abort();
+    *fn = access;
+    rlw_set(r, buffer, "\001storage", rlw_cloneable_host(r, STORAGE, fn, free, copy_access));
+}
+
+static uint8_t *buffer_bytes(rlw_realm *r, rlw_val buffer, size_t *size)
+{
+    rlw_val h = rlw_get(r, buffer, "\001storage");
+    rlw_storage_fn **fn = rlw_host_ptr(r, h, STORAGE);
+    uint8_t *ptr = fn ? (*fn)(r, buffer, size) : NULL;
+    rlw_release(r, h);
+    return ptr;
+}
+
+uint8_t *rlw_bytes(rlw_realm *r, rlw_val value, size_t *size)
+{
+    *size = 0;
+    if (!rlw_instanceof(r, value, "Uint8Array"))
+        return buffer_bytes(r, value, size);
+    rlw_val buffer = rlw_get(r, value, "buffer");
+    rlw_val start = rlw_get(r, value, "byteOffset"), count = rlw_get(r, value, "byteLength");
+    size_t capacity = 0;
+    uint8_t *ptr = buffer_bytes(r, buffer, &capacity);
+    double off = rlw_num(r, start), n = rlw_num(r, count);
+    rlw_release(r, start);
+    rlw_release(r, count);
+    rlw_release(r, buffer);
+    if (!ptr || !(off >= 0 && off <= capacity && n >= 0 && n <= capacity - off))
+        return NULL;
+    *size = (size_t)n;
+    return ptr + (size_t)off;
+}
+
+rlw_val rlw_u8_view(rlw_realm *r, rlw_val buffer, size_t offset, size_t count)
+{
+    size_t n;
+    if (!buffer_bytes(r, buffer, &n) || offset > n || count > n - offset)
+        return RLW_UNDEFINED;
+    rlw_val array = rlw_instance(r, "Uint8Array");
+    rlw_set(r, array, "buffer", rlw_retain(r, buffer));
+    rlw_set(r, array, "byteOffset", rlw_number(r, offset));
+    rlw_set(r, array, "byteLength", rlw_number(r, count));
+    rlw_set(r, array, "length", rlw_number(r, count));
+    return array;
+}
+
+typedef struct byte_store {
+    size_t size;
+    uint8_t data[];
+} byte_store;
+
+static void *own_bytes(rlw_realm *r, rlw_val buffer, size_t *size)
+{
+    rlw_val h = rlw_get(r, buffer, "\001data");
+    byte_store *store = rlw_host_ptr(r, h, OWN_BYTES);
+    rlw_release(r, h);
+    if (!store)
+        return NULL;
+    *size = store->size;
+    return store->data;
+}
+
+rlw_val rlw_u8_copy(rlw_realm *r, const uint8_t *data, size_t count)
+{
+    if (count > SIZE_MAX - sizeof(byte_store))
+        return RLW_UNDEFINED;
+    byte_store *store = calloc(1, sizeof *store + count);
+    if (!store)
+        return RLW_UNDEFINED;
+    store->size = count;
+    if (data && count)
+        memcpy(store->data, data, count);
+    rlw_val buffer = rlw_instance(r, "ArrayBuffer");
+    rlw_set(r, buffer, "\001data", rlw_host(r, OWN_BYTES, store, free));
+    rlw_set(r, buffer, "byteLength", rlw_number(r, count));
+    rlw_storage(r, buffer, own_bytes);
+    rlw_val view = rlw_u8_view(r, buffer, 0, count);
+    rlw_release(r, buffer);
+    return view;
+}
+
 static void drop_handle(rlw_realm *r, void *data) { rlw_release(r, (rlw_val)(uintptr_t)data); }
 
 rlw_val rlw_call(rlw_realm *r, rlw_val f, rlw_val self, const rlw_val *args, unsigned n)

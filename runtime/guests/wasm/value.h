@@ -62,6 +62,12 @@ rlw_val rlw_string(rlw_realm *r, const char *s, size_t len);
 const char *rlw_str(const rlw_realm *r, rlw_val v, size_t *len);
 
 rlw_val rlw_debug_string(rlw_realm *r, rlw_val value);
+/** @brief Revalidate the backing on each access: mapped ranges detach on unmap. */
+typedef void *rlw_storage_fn(rlw_realm *r, rlw_val buffer, size_t *size);
+void rlw_storage(rlw_realm *r, rlw_val buffer, rlw_storage_fn *access);
+uint8_t *rlw_bytes(rlw_realm *r, rlw_val value, size_t *size);
+rlw_val rlw_u8_view(rlw_realm *r, rlw_val buffer, size_t offset, size_t count);
+rlw_val rlw_u8_copy(rlw_realm *r, const uint8_t *data, size_t count);
 rlw_val rlw_object(rlw_realm *r);
 rlw_val rlw_instance(rlw_realm *r, const char *name);
 int rlw_instanceof(const rlw_realm *r, rlw_val obj, const char *name);
