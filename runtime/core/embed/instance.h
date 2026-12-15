@@ -37,6 +37,10 @@ typedef struct {
     struct embed_vk *vk;
 #ifdef EMBED_SYSV
     struct sysv_exit *exits;
+    struct sysv_var {
+        uint64_t addr, size;
+        struct sysv_var *next;
+    } *env;
 #endif
 } embed_image;
 

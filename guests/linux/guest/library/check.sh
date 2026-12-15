@@ -50,4 +50,5 @@ if [ "$(uname -m)" = x86_64 ]; then
     sh "$src/version.sh" ../version
     sh "$src/streams.sh" ../streams
     sh "$src/bytes.sh" ../bytes
+    sh "$src/once.sh" ../once
 fi
