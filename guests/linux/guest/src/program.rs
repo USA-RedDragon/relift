@@ -434,7 +434,7 @@ pub fn module_with(p: &Placed, image: Vec<u8>) -> Module {
             },
         });
     }
-    let roots = o
+    let mut roots: Vec<_> = o
         .seeds()
         .into_iter()
         .map(|s| Root {
@@ -451,6 +451,9 @@ pub fn module_with(p: &Placed, image: Vec<u8>) -> Module {
             name: s.name,
         })
         .collect();
+    if o.machine == relift_objfile::Machine::X86_64 {
+        relative_cases(o, &mut roots);
+    }
     let pads = o
         .unwind
         .and_then(|(hdr, _)| usize::try_from(hdr.checked_sub(p.image.base)?).ok())
@@ -478,6 +481,64 @@ pub fn module_with(p: &Placed, image: Vec<u8>) -> Module {
         roots,
         pads,
     }
+}
+
+/// Seed GCC relative switch cases even when several paths feed the index.
+/// Keep the indirect jump: these are possible entries, not a proven bound.
+fn relative_cases(o: &Object, roots: &mut Vec<Root>) {
+    let mut tables = BTreeMap::new();
+    for s in o.segments.iter().filter(|s| s.perm.exec) {
+        for (i, w) in s.data.windows(7).enumerate() {
+            if w[0] != 0x48 || w[1] != 0x8d || w[2] & 0xc7 != 5 {
+                continue;
+            }
+            let base = (w[2] >> 3) & 7;
+            let pc = s.addr + i as u64;
+            let disp = i32::from_le_bytes([w[3], w[4], w[5], w[6]]);
+            let table = (pc + 7).wrapping_add_signed(i64::from(disp));
+            let entry = tables.entry(table).or_insert(None);
+            if s.data[i + 7..].windows(9).take(25).any(|op| {
+                let delta = (op[2] >> 3) & 7;
+                op[..2] == [0x48, 0x63]
+                    && op[2] & 0xc7 == 4
+                    && op[3] & 0xc7 == (0x80 | base)
+                    && op[4..6] == [0x48, 1]
+                    && op[7] == 0xff
+                    && [(base, delta), (delta, base)].iter().any(|&(dst, src)| {
+                        op[6] == (0xc0 | (src << 3) | dst) && op[8] == (0xe0 | dst)
+                    })
+            }) {
+                *entry = Some(pc);
+            }
+        }
+    }
+    let mut targets = std::collections::BTreeSet::new();
+    for (&table, &site) in &tables {
+        let Some(pc) = site else { continue };
+        let mut cases = Vec::new();
+        for j in 0..4096 {
+            let at = table.wrapping_add(4 * j);
+            if j != 0 && tables.contains_key(&at) {
+                break;
+            }
+            let Some(&[a, b, c, d]) = o.read(at, 4) else {
+                break;
+            };
+            let target = table.wrapping_add_signed(i64::from(i32::from_le_bytes([a, b, c, d])));
+            if target.abs_diff(pc) > 65536 || !o.is_code(target) {
+                break;
+            }
+            cases.push(target);
+        }
+        if cases.len() >= 2 {
+            targets.extend(cases);
+        }
+    }
+    roots.extend(targets.into_iter().map(|addr| Root {
+        addr,
+        kind: RootKind::Pointer,
+        name: None,
+    }));
 }
 
 /// The C identifier of the lifted function at `addr`: its address, which

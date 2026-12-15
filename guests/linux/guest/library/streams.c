@@ -21,8 +21,18 @@ static int visit(struct dl_phdr_info *info, size_t size, void *opaque)
     return 2;
 }
 
+extern int indexed(unsigned);
+__asm__(".text\n.local indexed\n.type indexed,@function\nindexed:\n"
+        "movzbl %dil,%eax\ntest %al,%al\nje 6f\ncmp $2,%al\nja 4f\njmp 7f\n"
+        "6: cmp $2,%al\nja 4f\n7:\n"
+        "lea 5f(%rip),%rdx\nmovslq (%rdx,%rax,4),%rax\nadd %rax,%rdx\njmp *%rdx\n"
+        "1: mov $23,%eax\nret\n2: mov $42,%eax\nret\n3: mov $19,%eax\nret\n4: xor %eax,%eax\nret\n"
+        ".size indexed,.-indexed\n.pushsection .rodata\n5: .long 1b-5b,2b-5b,3b-5b\n.popsection\n");
+
 uint64_t choose(uint64_t which)
 {
+    if (which == 12)
+        return indexed(1);
     if (which == 11) {
         volatile char frame[1048576];
         frame[0] = 42;
