@@ -134,6 +134,16 @@ static void release_image(embed_owner *a)
     while (a->image.exits)
         sysv_pop(&a->image.exits);
 #endif
+#ifdef EMBED_WIN64
+    for (unsigned i = 0; i < COUNT(a->image.heaps); ++i) {
+        struct win_block *b = a->image.heaps[i].blocks;
+        while (b) {
+            struct win_block *next = b->next;
+            free(b);
+            b = next;
+        }
+    }
+#endif
     free(a->image.table);
     free(a->image.mem);
     free(a);

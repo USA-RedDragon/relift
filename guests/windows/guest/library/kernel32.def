@@ -18,6 +18,10 @@ EXPORTS
     FreeEnvironmentStringsW
     GetACP
     GetOEMCP
+    HeapCreate
+    HeapDestroy
+    HeapReAlloc
+    HeapSize
     GetProcessHeap
     HeapAlloc
     HeapFree
