@@ -27,7 +27,7 @@ def symbol_addr(lib, name):
     out = subprocess.run(["nm", lib], capture_output=True, text=True, check=True).stdout
     for ln in out.splitlines():
         p = ln.split()
-        if len(p) == 3 and p[2] == name:
+        if len(p) == 3 and p[2] in (name, "_" + name):  # Mach-O symbols carry a leading underscore
             return int(p[0], 16)
     raise AssertionError(f"{name} not in {lib}")
 
