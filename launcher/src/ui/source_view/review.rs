@@ -177,7 +177,7 @@ impl Review {
         let mut rows = vec![
             (
                 "Source",
-                format!("{} · {}", short_path(path), guest_name(guest)),
+                format!("{} · {}", short_path(path), source_system(info, guest)),
                 0,
             ),
             ("Project", short_path(project), 1),
@@ -341,7 +341,10 @@ impl Review {
                     }
                     let response = ui.add_sized(
                         [48., 44.],
-                        egui::Button::new(RichText::new("Edit").color(tone_accent())).frame(false),
+                        egui::Button::new(
+                            RichText::new("Edit").font(bold(14.)).color(tone_accent()),
+                        )
+                        .frame(false),
                     );
                     if response.has_focus() || response.hovered() {
                         ui.painter().rect_stroke(
@@ -528,6 +531,42 @@ mod tests {
         }
     }
 
+    #[test]
+    #[ignore = "set RELIFT_SWITCH2_NUP and RELIFT_BINARY to a real Switch 2 package and CLI"]
+    fn review_keeps_switch_generation_and_build_requirements() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = PathBuf::from(std::env::var_os("RELIFT_SWITCH2_NUP").unwrap());
+        let cli = PathBuf::from(std::env::var_os("RELIFT_BINARY").unwrap());
+        let info = inspect_source(&path).unwrap();
+        assert_eq!(info.detected, Some("switch"));
+        let settings =
+            settings_view::open_step(Some(&cli), Some(dir.path()), &path, &info, info.detected)
+                .expect("real CLI settings");
+        let resources = Resources::open(&cli, &path, &settings).unwrap();
+        let mut review = Review::new(
+            &path,
+            &info,
+            None,
+            &settings,
+            &resources,
+            &crate::manager::Manager::default(),
+        );
+        let row = |name| review.rows.iter().find(|r| r.0 == name).unwrap().1.as_str();
+        assert!(
+            row("Source").ends_with("Nintendo Switch 2"),
+            "{}",
+            row("Source")
+        );
+        assert!(!row("Packaging tool").is_empty());
+        assert!(!row("Build tools").is_empty());
+        assert!(row("Build resources").contains("GiB RAM"));
+        let ctx = egui::Context::default();
+        crate::ui::install_fonts(&ctx);
+        let frame = ctx.run_ui(Default::default(), |ui| {
+            review.show(ui, true);
+        });
+        assert!(frame.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="Edit"&&t.galley.job.sections[0].format.font_id==bold(14.))));
+    }
     #[test]
     fn library_review_describes_input_project_and_interface() {
         let dir = tempfile::tempdir().unwrap();
