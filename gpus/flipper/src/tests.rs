@@ -1350,6 +1350,70 @@ fn nbt3_emboss_shifts_the_checker_by_one_texel() {
 }
 
 #[test]
+fn sparse_vertex_matrix_indices_select_regular_rows_before_dual_transform() {
+    let (mut st, _) = screen(false);
+    st.cp[CP_VCD_LO as usize] = 1 | 1 << 1 | 1 << 8 | 1 << 9;
+    st.cp[CP_VCD_HI as usize] = 1;
+    st.cp[CP_VAT_A as usize] = 9 | 1 << 21 | 2 << 25;
+    st.bp[0] = 8 | 1 << 4;
+    st.xf_regs[0x3F] = 8;
+    st.xf_regs[0x40..0x47].fill(5 << 7);
+    st.xf_regs[0x47] = 4;
+    st.xf_regs[0x18] = 3 << 6 | 6 << 12;
+    st.xf_regs[0x19] = 3 << 12 | 12 << 18;
+    st.xf_regs[0x12] = 1;
+    st.xf_mem[0x500..0x50C]
+        .copy_from_slice(&[2.0f32, 0., 0., 0., 0., 2., 0., 0., 0., 0., 1., 0.].map(f32::to_bits));
+    // Slots 0 and 7 use ST0 and position respectively. No ST7 is supplied.
+    // The second pair of matrices sources -Z instead of S.
+    for (row, dx) in [(3, -0.25f32), (6, 0.25), (9, -0.25), (12, 0.25)] {
+        let m = if row < 9 {
+            [1., 0., 0., dx, 0., 1., 0., 0.]
+        } else {
+            [0., 0., -1., dx, 0., 0., 0., 0.25]
+        };
+        st.xf_mem[row * 4..row * 4 + 8].copy_from_slice(&m.map(f32::to_bits));
+    }
+    let mut data = Vec::new();
+    for (left, idx) in [(-1.0f32, [0, 0xC3, 12]), (0., [0, 6, 0x89])] {
+        for pos in [
+            [left, -0.5, -0.5],
+            [left + 1., -0.5, -0.5],
+            [left, 0.5, -0.5],
+        ] {
+            data.extend(idx);
+            data.extend(pos.into_iter().flat_map(f32::to_be_bytes));
+            data.extend([2, 1]);
+        }
+    }
+    let raw = vertex::unpack(&st.cp, 0, 6, &data, &mut |_, _| unreachable!());
+    let red = [255, 0, 0, 255];
+    let blue = [0, 0, 255, 255];
+    for (slot, pixels) in [(0, [red, blue]), (7, [blue, red])] {
+        checker(&mut st, slot);
+        let c = Config::of(&st, 0).expect("checker");
+        let set = setup::setup(&st, &c, Primitive::Triangles, &raw).expect("two triangles");
+        assert_eq!(set.vertices.len(), 6 * shader::VERTEX_FLOATS);
+        let mut regs = st.regs_words();
+        regs.extend_from_slice(&set.records);
+        for (tri, record) in set
+            .records
+            .chunks_exact(setup::record_words(&c))
+            .enumerate()
+        {
+            let x = 80 + 320 * tri as i32;
+            assert_eq!(setup::tex_at(&c, record, 1, x, 300), [1.5, 0.5]);
+            assert_eq!(setup::tex_at(&c, record, 6, x, 300), [0.5, 0.5]);
+            assert_eq!(
+                run_fragment(&c, &regs, tri as u32, x, 300),
+                pixels[tri],
+                "slot {slot}, tri {tri}"
+            );
+        }
+    }
+}
+
+#[test]
 fn texture_coordinates_are_read_0_495_in_from_the_pixel_corner() {
     // One texgen from texture coordinate 0 through identity matrix 0, the
     // texel scale 16: an orthographic triangle whose s runs 0..1 over

@@ -25,8 +25,9 @@ use crate::{CP_VAT_A, CP_VAT_B, CP_VAT_C, CP_VCD_HI, CP_VCD_LO, Primitive};
 /// takes separate setup vertices, not these XF inputs.
 pub(crate) const BINORMAL: usize = LOC_OFFSETS[12] as usize + 1;
 pub(crate) const TANGENT: usize = BINORMAL + 3;
+pub(crate) const TEX_MATRICES: usize = TANGENT + 3;
 /// Floats per unpacked XF input vertex.
-pub const RAW_FLOATS: usize = TANGENT + 3;
+pub const RAW_FLOATS: usize = TEX_MATRICES + 8;
 
 /// What a draw's expanded vertices make.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -244,7 +245,12 @@ pub fn unpack(
             o[LOC_OFFSETS[12] as usize] = f32::from(src[0]);
             at += 1;
         }
-        at += f.texmtx.count_ones() as usize;
+        for t in 0..8 {
+            if f.texmtx & (1 << t) != 0 {
+                o[TEX_MATRICES + t] = f32::from(src[at] & 0x3F);
+                at += 1;
+            }
+        }
         // The bytes of attribute `x` (array `arr`): inline, or the array
         // element its index names.
         let mut fetch =
