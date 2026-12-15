@@ -390,9 +390,14 @@ pub(crate) fn setup_with_depth(
     let n = vs.len();
     match prim {
         Primitive::Quads => {
-            for q in vs.as_chunks::<4>().0 {
+            // GX emits the first triangle as soon as vertex 2 arrives.
+            let (quads, tail) = vs.as_chunks::<4>();
+            for q in quads {
                 cx.process_triangle([&q[0], &q[1], &q[2]]);
                 cx.process_triangle([&q[0], &q[2], &q[3]]);
+            }
+            if let [a, b, c] = tail {
+                cx.process_triangle([a, b, c]);
             }
         }
         Primitive::Triangles => {

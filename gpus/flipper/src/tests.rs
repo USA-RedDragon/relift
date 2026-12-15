@@ -232,6 +232,39 @@ fn metrics_and_alternate_quads_reach_the_finish_event() {
 }
 
 #[test]
+fn quads_emit_the_first_triangle_before_the_fourth_vertex() {
+    let (st, c) = screen(false);
+    let raw: Vec<_> = [
+        [-0.5, -0.5, 0.0],
+        [0.5, -0.5, 0.0],
+        [0.5, 0.5, 0.0],
+        [-0.5, 0.5, 0.0],
+    ]
+    .into_iter()
+    .cycle()
+    .take(7)
+    .flat_map(|p| raw_vertex(p, [90, 140, 210, 255]))
+    .collect();
+    for (count, triangles) in [0, 0, 0, 1, 2, 2, 2, 3].into_iter().enumerate() {
+        let vertices = &raw[..count * vertex::RAW_FLOATS];
+        let set = setup::setup(&st, &c, Primitive::Quads, vertices).unwrap();
+        assert_eq!(
+            set.records.len(),
+            triangles * setup::record_words(&c),
+            "{count} vertices"
+        );
+    }
+}
+
+#[test]
+fn quad_index_order_includes_a_final_triangle() {
+    let order = [0, 1, 2, 0, 2, 3, 4, 5, 6];
+    for (count, len) in [0, 0, 0, 3, 6, 6, 6, 9].into_iter().enumerate() {
+        assert_eq!(vertex::expand(Primitive::Quads, count).1, order[..len]);
+    }
+}
+
+#[test]
 fn metrics_and_alternate_quads_shade_like_regular_quads() {
     let (st, c) = screen(false);
     let raw: Vec<f32> = [

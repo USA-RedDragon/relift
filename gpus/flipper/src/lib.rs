@@ -42,7 +42,7 @@ pub const CP_VAT_C: u8 = 0x90;
 /// The primitive of a draw (opcode bits 7 to 3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Primitive {
-    /// 0x80 and 0x88: quads, four vertices each.
+    /// 0x80 and 0x88: quads, with a triangle for three trailing vertices.
     Quads,
     /// 0x90: separate triangles.
     Triangles,
