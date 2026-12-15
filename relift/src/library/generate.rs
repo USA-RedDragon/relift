@@ -141,13 +141,18 @@ typedef struct {n}_instance {n}_instance;
         )?;
     }
     if x64 {
+        let errno = if win {
+            ""
+        } else {
+            "\n    uint64_t errno_addr; /* Guest TLS address, valid during dispatch. */"
+        };
         writeln!(
             h,
             r#"typedef struct {n}_frame {n}_frame;
 struct {n}_frame {{
     uint64_t args[8];
     void *(*map)({n}_frame *, uint64_t, size_t, int);
-    uint64_t (*gate)({n}_frame *, const char *);
+    uint64_t (*gate)({n}_frame *, const char *);{errno}
 }};"#
         )?;
     }
