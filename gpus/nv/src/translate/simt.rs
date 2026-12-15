@@ -104,14 +104,15 @@ enum Mem {
 }
 
 #[test]
-fn hmma_collects_operands_before_replaying_the_warp() {
+fn matrix_ops_collect_operands_before_replaying_the_warp() {
+    assert!(cross(&Inst::new("MOVM")));
     assert!(cross(&Inst::new("HMMA")));
 }
 
 pub(crate) fn cross(i: &Inst) -> bool {
     matches!(
         i.mnemonic,
-        "SHFL" | "VOTE" | "VOTEU" | "REDUX" | "MATCH" | "LDSM" | "HMMA"
+        "SHFL" | "VOTE" | "VOTEU" | "REDUX" | "MATCH" | "LDSM" | "MOVM" | "HMMA"
     ) || super::mem::lanes::r2ur_votes(i)
 }
 
@@ -883,6 +884,12 @@ impl Emit<'_> {
                     let ntm = c.m.emit(op::NOT, u, &[tm]);
                     let fm = c.sb(op::BITWISE_AND, e, ntm);
                     c.m.emit_void(op::STORE, &[mf, fm]);
+                    if let Some(next) = self.g.simt_continuation(cur) {
+                        let active = c.ld(if next == *t { mt } else { mf });
+                        c.set_exec(active);
+                        cur = next;
+                        continue;
+                    }
                     if t == f {
                         vec![(*t, mf), (*t, mt)]
                     } else {
@@ -1026,7 +1033,7 @@ pub(crate) fn emit(c: &mut Ctx, code: &Code, first: u32, split: bool) -> Res<()>
     super::io::prescan(c, &code.insts);
     let mut g = super::cfg::structure(code, false, true)?;
     if code.insts.iter().any(|i| i.mnemonic == "BAR") {
-        g.check_barriers(code, false)?;
+        g.simt_barriers(code)?;
     }
     if code.insts.iter().any(|i| i.mnemonic == "WARPSYNC") {
         c.synced = g.synced_warpsyncs(code);

@@ -139,6 +139,33 @@ fn narrow_warp_path(words: &[u128]) -> WarpPath {
 }
 
 #[test]
+fn split_warps_order_shared_exchanges_without_a_block_barrier() {
+    let store = w(0x800, 0x0000_0002_0300_7388);
+    let load = w(0x800, 0x0000_0000_0504_7984);
+    let bar = w(0, 0x7b1d);
+    let movm = w(0x0040_6200_0000_0000, 0x0000_0000_020d_723a);
+    check(&[store, bar, load], &["STS", "BAR.SYNC", "LDS"]);
+    assert_eq!(
+        narrow_warp_path(&[store, bar, load, movm]),
+        WarpPath::Shared
+    );
+    assert_eq!(narrow_warp_path(&[store, load, movm]), WarpPath::Simt);
+    let opts = Options {
+        host: HostProfile::lavapipe(),
+        ..Options::default()
+    };
+    let straight = translate_with(&program(&[store, load]), &opts).unwrap();
+    assert!(spirv_ops(&straight.spirv).contains(&CONTROL_BARRIER));
+    let tid = w(0x2100, 0x17119);
+    let eq = w(0x03f0_2000, 0x0100_720c);
+    let exit_if = EXIT & !(7 << 12);
+    assert_eq!(
+        narrow_warp_path(&[store, load, tid, eq, exit_if, bar, load]),
+        WarpPath::Simt
+    );
+}
+
+#[test]
 fn movm_plans_the_warp() {
     let movm = w(0x0040_6200_0000_0000, 0x0000_0000_020d_723a);
     check(&[movm], &["MOVM.16.MT88 R13, R2"]);
@@ -171,6 +198,10 @@ fn narrow_hmmas_share_a_single_step_site() {
             .filter(|&op| op == 57)
             .count();
         assert!(calls <= 20, "{guarded}: {calls} expanded steps");
+        assert!(
+            !spirv_ops(&s.spirv).contains(&251),
+            "consecutive matrices need no switch"
+        );
         assert!(s.spirv.len() < 20000, "{} words", s.spirv.len());
         if guarded {
             let mut rest = &s.spirv[5..];

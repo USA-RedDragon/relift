@@ -1864,6 +1864,29 @@ impl Graph {
         }
     }
 
+    /// A software warp can keep an empty mask through a straight-line
+    /// continuation after a partial exit. No other conversion is emitted
+    /// by the software path.
+    pub(crate) fn simt_barriers(&mut self, code: &Code) -> Res<()> {
+        self.check_barriers(code, true)?;
+        for conv in &self.conv {
+            if conv.stub.is_some()
+                || conv.merge.is_some()
+                || !matches!(self.blocks[conv.region].term, Term::Jump(EXIT))
+            {
+                return bad("nonlinear barrier conversion on software warps");
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn simt_continuation(&self, branch: usize) -> Option<usize> {
+        self.conv
+            .iter()
+            .find(|c| c.branch == branch)
+            .map(|c| c.region)
+    }
+
     /// Checks that every BAR runs where all the workgroup's invocations
     /// run it (see the module documentation).
     pub(crate) fn check_barriers(&mut self, code: &Code, convert: bool) -> Res<()> {

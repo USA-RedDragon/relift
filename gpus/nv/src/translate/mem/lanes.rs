@@ -239,6 +239,40 @@ fn tess_coord_lane(insts: &[Inst], k: usize) -> bool {
     false
 }
 
+/// A warp can exchange values through shared memory without a block
+/// barrier. Independent host subgroups cannot rely on that ordering.
+/// Follow the paths after a store until the next block synchronization.
+fn implicit_exchange(insts: &[Inst]) -> bool {
+    let mut work: Vec<_> = insts
+        .iter()
+        .enumerate()
+        .filter_map(|(k, i)| matches!(i.mnemonic, "STS" | "LDGSTS").then_some(k + 1))
+        .collect();
+    let mut seen = vec![false; insts.len()];
+    while let Some(k) = work.pop() {
+        let Some(i) = insts.get(k) else { continue };
+        if seen[k] {
+            continue;
+        }
+        seen[k] = true;
+        match i.mnemonic {
+            "LDS" | "LDSM" => return true,
+            "BAR" | "EXIT" if i.guard.is_none() => continue,
+            "BRA" => {
+                if let Some(target) = branch_target(i) {
+                    work.push(target);
+                }
+                if i.guard.is_none() {
+                    continue;
+                }
+            }
+            _ => {}
+        }
+        work.push(k + 1);
+    }
+    false
+}
+
 fn branch_target(i: &Inst) -> Option<usize> {
     i.ops.iter().find_map(|o| match o {
         Operand::Target(t) if *t >= 0 => Some((*t / 16) as usize),
@@ -362,10 +396,6 @@ impl Ctx {
             .collect();
         self.iface.host.warp_ops = ops.len() as u32;
         self.iface.host.warp_invariant = plan.per_lane.len() as u32;
-        if ops.is_empty() {
-            self.warp_idioms = plan;
-            return;
-        }
         let kernel = self.stage == Stage::Compute || self.stage.is_mesh_pipeline();
         let warp = match self.stage {
             _ if !self.host_core_ops() => Warp::Absent,
@@ -377,6 +407,31 @@ impl Ctx {
             Stage::Task | Stage::Mesh => self.host.warp_mesh,
             _ => self.host.warp_graphics,
         };
+        if self.stage == Stage::Compute
+            && matches!(warp, Warp::Narrow(_) | Warp::Varies | Warp::Absent)
+            && implicit_exchange(insts)
+        {
+            let straight = insts
+                .iter()
+                .take_while(|i| i.mnemonic != "EXIT" || i.guard.is_some())
+                .all(|i| {
+                    !matches!(
+                        i.mnemonic,
+                        "BRA" | "BRX" | "BRXU" | "JMP" | "JMX" | "CALL" | "RET" | "EXIT"
+                    )
+                });
+            if straight && ops.is_empty() {
+                self.sync_shared_loads = true;
+            } else {
+                self.iface.host.warp = WarpPath::Simt;
+            }
+            self.warp_idioms = plan;
+            return;
+        }
+        if ops.is_empty() {
+            self.warp_idioms = plan;
+            return;
+        }
         let path = match warp {
             Warp::Fixed32 => WarpPath::Subgroup,
             Warp::Unchecked32 => {
@@ -571,7 +626,7 @@ impl Ctx {
         }
     }
 
-    fn barrier(&mut self) {
+    pub(crate) fn barrier(&mut self) {
         let exec = self.m.c_u32(SCOPE_WORKGROUP);
         let sem = self.m.c_u32(SEM_ACQUIRE_RELEASE | SEM_WORKGROUP);
         self.m.emit_void(op::CONTROL_BARRIER, &[exec, exec, sem]);

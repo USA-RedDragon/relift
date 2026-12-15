@@ -505,6 +505,7 @@ pub(crate) struct Ctx {
     loop_hmma: bool,
     matrix_bank: Option<u32>,
     matrix_args: Option<u32>,
+    sync_shared_loads: bool,
     pub colors: BTreeMap<u32, u32>,
     pub globals: Vec<u32>,
     pub caps: BTreeSet<u32>,
@@ -1235,6 +1236,9 @@ impl Ctx {
 
     /// One instruction under its guard predicate.
     pub(crate) fn guarded(&mut self, i: &Inst, pc: u64) -> Res<()> {
+        if self.sync_shared_loads && matches!(i.mnemonic, "LDS" | "LDSM") {
+            self.barrier();
+        }
         let before = self.m.work;
         let blocks = self.m.blocks;
         let r = self.guarded_inner(i, pc);
@@ -1491,6 +1495,7 @@ impl Ctx {
             loop_hmma: false,
             matrix_bank: None,
             matrix_args: None,
+            sync_shared_loads: false,
             colors: BTreeMap::new(),
             globals: Vec::new(),
             caps: BTreeSet::from([1]),
