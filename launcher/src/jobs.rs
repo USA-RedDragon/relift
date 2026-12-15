@@ -21,6 +21,7 @@ pub enum JobState {
 /// A reviewed import (when needed) and the builds that depend on it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BuildRequest {
+    pub library: Option<crate::addons::Project>,
     pub inputs: Option<crate::rebuild::Inputs>,
     pub title: String,
     pub project: std::path::PathBuf,
@@ -416,6 +417,7 @@ mod tests {
     fn in_project(q: &mut BuildQueue, g: &str, dir: &str) -> JobId {
         let id = add(q, g, &[]);
         q.job_mut(id).unwrap().request = Some(BuildRequest {
+            library: None,
             inputs: None,
             title: g.into(),
             project: dir.into(),

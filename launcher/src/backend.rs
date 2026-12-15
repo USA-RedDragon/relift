@@ -20,6 +20,7 @@ use crate::worker::CliAdapter;
 const CONCURRENT_BUILDS: usize = 2;
 
 pub struct Backend {
+    pub extra_libraries: Option<PathBuf>,
     paths: Vec<PathBuf>,
     catalog: Arc<Catalog>,
     queue: Arc<Mutex<BuildQueue>>,
@@ -36,6 +37,7 @@ impl Backend {
     pub fn new(paths: Vec<PathBuf>, cli: Option<PathBuf>) -> Self {
         let catalog = Arc::new(Catalog::scan(&paths));
         Self {
+            extra_libraries: None,
             paths,
             catalog,
             queue: Arc::new(Mutex::new(BuildQueue::with_limit(CONCURRENT_BUILDS))),
@@ -118,6 +120,11 @@ impl Backend {
         };
         #[cfg(not(target_os = "linux"))]
         let mut command = relift_proc::command(&path);
+        if let Some(dir) = &self.extra_libraries {
+            command
+                .env("RELIFT_FSR4_DIR", dir)
+                .env("RELIFT_XESS_DIR", dir);
+        }
         let child = command
             .current_dir(
                 path.parent()
@@ -197,9 +204,15 @@ impl Backend {
                         .job(id)
                         .is_some_and(|job| *job.state() == JobState::Cancelling)
             };
+            let library = job.request.as_ref().and_then(|r| r.library.as_ref());
+            let built = library.map(|project| project.capture(&cli)).transpose();
             let mut receipt = None;
             let mut host_result = None;
             for (index, args) in commands.iter().enumerate() {
+                if let Err(e) = &built {
+                    result = JobState::Failed(e.to_string());
+                    break;
+                }
                 if cancelled() {
                     result = JobState::Cancelled;
                     break;
@@ -270,6 +283,11 @@ impl Backend {
                 }
             }
             if result == JobState::Done && !cancelled() {
+                if let (Some(project), Ok(Some(before))) = (library, built) {
+                    if let Err(e) = project.publish(&before) {
+                        result = JobState::Failed(e.to_string());
+                    }
+                }
                 if let (Some(request), Some(current)) = (&job.request, host_result) {
                     match publish_host(request, &current).and_then(|exe| {
                         if let Some(receipt) = receipt {
@@ -674,6 +692,7 @@ mod tests {
         let backend = Backend::new(vec![], Some("/bin/sh".into()));
         crate::fixture_file(project.join("relift.toml"), b"[game]\nguest='gb'\n").unwrap();
         let request=crate::BuildRequest {
+library:None,
             inputs:Some(crate::Inputs::new(&project,"gb",None,None,vec![]).unwrap()),
             title:"test".into(),project:project.clone(),host_dir:Some(host),target_ms:vec![],
             targets:String::new(),runtime:String::new(),commands:vec![vec!["-c".into(),r#"printf 'test' > cache/host/check.AppImage; printf 'appimage: %s/cache/host/check.AppImage\n' "$PWD""#.into(),"build".into(),"--target".into(),"host".into()]],

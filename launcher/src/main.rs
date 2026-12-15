@@ -168,6 +168,7 @@ impl App {
             pads.poll(&self.ctx, &mut raw);
         }
         let (launcher, backend) = (&mut self.launcher, &mut self.backend);
+        backend.extra_libraries = launcher.extra_libraries().map(Into::into);
         backend.select_cli(&launcher.components);
         if launcher.relift.as_deref() != backend.cli() {
             launcher.relift = backend.cli().map(Into::into);

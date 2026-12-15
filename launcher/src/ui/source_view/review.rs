@@ -5,6 +5,7 @@ use settings_view::SettingsView;
 use std::path::Path;
 
 pub(super) struct Review {
+    mod_path: String,
     pub(super) reason: Option<String>,
     rows: Vec<(&'static str, String, usize)>,
     pub(super) request: crate::BuildRequest,
@@ -14,6 +15,29 @@ pub(super) struct Review {
 }
 
 impl Review {
+    pub(super) fn library(project: crate::addons::Project) -> std::io::Result<Self> {
+        let request = project.request()?;
+        let rows = vec![
+            ("Source", project.root.display().to_string(), 0),
+            (
+                "Product",
+                format!("Shared and static library · {}", project.namespace),
+                0,
+            ),
+            ("Interface", project.abi.display().to_string(), 0),
+            ("Target", request.targets.clone(), 0),
+            ("Output", project.output().display().to_string(), 0),
+        ];
+        Ok(Self {
+            rows,
+            targets: request.targets.clone(),
+            request,
+            missing: vec![],
+            error: None,
+            reason: None,
+            mod_path: String::new(),
+        })
+    }
     pub(super) fn new(
         path: &Path,
         info: &SourceInspection,
@@ -158,7 +182,9 @@ impl Review {
         Self {
             reason: None,
             rows,
+            mod_path: String::new(),
             request: crate::BuildRequest {
+                library: None,
                 inputs,
                 title,
                 project: project.clone(),
@@ -257,6 +283,9 @@ impl Review {
                         ui.label(RichText::new(*label).font(bold(15.)));
                         wrapped_value(ui, value);
                     });
+                    if self.request.library.is_some() && *label != "Source" {
+                        return;
+                    }
                     let response = ui.add_sized(
                         [48., 44.],
                         egui::Button::new(RichText::new("Edit").color(ACCENT)).frame(false),
@@ -279,6 +308,53 @@ impl Review {
                 });
                 ui.add(egui::Separator::default().spacing(if phone { 6. } else { 5. }));
             });
+        }
+        if let Some(mut project) = self
+            .request
+            .library
+            .clone()
+            .filter(|p| p.guest == "windows")
+        {
+            ui.label(RichText::new("Mods").font(bold(15.)));
+            let mut remove = None;
+            for (index, path) in project.mods.iter().enumerate() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(path.display().to_string());
+                    if ui.button("Remove").nav().clicked() {
+                        remove = Some(index);
+                    }
+                });
+            }
+            if let Some(index) = remove {
+                project.mods.remove(index);
+            }
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.mod_path)
+                        .desired_width((ui.available_width() - 118.).max(1.))
+                        .hint_text("Mod file (.toml)"),
+                )
+                .nav_field("Mod file", &mut self.mod_path);
+                if ui.button("Add mod").nav().clicked() {
+                    let file = project.path.join(self.mod_path.trim());
+                    if file.is_file() && !project.mods.contains(&file) {
+                        project.mods.push(file);
+                        self.mod_path.clear();
+                        self.error = None;
+                    } else {
+                        self.error = Some("Choose a new mod file.".into());
+                    }
+                }
+            });
+            if self.request.library.as_ref() != Some(&project) {
+                match project.request() {
+                    Ok(req) => {
+                        self.request = req;
+                        self.error = None;
+                    }
+                    Err(e) => self.error = Some(e.to_string()),
+                }
+            }
         }
         ui.visuals_mut().widgets.inactive.fg_stroke.color = ACCENT;
         ui.visuals_mut().widgets.open.fg_stroke.color = ACCENT;

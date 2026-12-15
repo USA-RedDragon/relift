@@ -250,6 +250,7 @@ pub use gamepad::Gamepads;
 mod navigation;
 pub use navigation::Navigate;
 use navigation::{Register, Role};
+mod addons_view;
 mod preferences;
 mod updates;
 pub use settings_view::default_components_root;
@@ -274,6 +275,7 @@ pub struct Launcher {
     /// The Queue screen is showing (the header's Queue button opens it).
     queue_open: bool,
     preferences_open: bool,
+    addons: addons_view::Addons,
     #[cfg(target_os = "linux")]
     appimage: Option<preferences::appimage::AppImage>,
     queue_view: queue_view::QueueView,
@@ -296,6 +298,7 @@ impl Default for Launcher {
             action: 0,
             queue_open: false,
             preferences_open: false,
+            addons: Default::default(),
             #[cfg(target_os = "linux")]
             appimage: preferences::appimage::AppImage::running(),
             queue_view: Default::default(),
@@ -453,10 +456,10 @@ impl Launcher {
                 {
                     if self.queue_open {
                         self.queue_open = false;
-                    } else {
+                    } else if !self.addons.back() {
                         self.preferences_open = false;
+                        return;
                     }
-                    return;
                 }
                 let body = egui::Rect::from_min_max(egui::pos2(left, line + 1.), viewport.max);
                 if !self.queue_open {

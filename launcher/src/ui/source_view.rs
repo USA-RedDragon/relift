@@ -64,6 +64,21 @@ fn short(title: &str) -> String {
 }
 
 impl SourceView {
+    pub(super) fn library_project(path: PathBuf, relift: Option<PathBuf>) -> Self {
+        let mut view = Self {
+            relift,
+            ..Default::default()
+        };
+        view.select(path.clone());
+        view.open_library(&path);
+        view
+    }
+    fn open_library(&mut self, path: &std::path::Path) {
+        match crate::addons::Project::open(path).and_then(review::Review::library) {
+            Ok(review) => self.review = Some(review),
+            Err(e) => self.error = Some(e.to_string()),
+        }
+    }
     pub(super) fn existing(
         cli: &std::path::Path,
         project: &std::path::Path,
@@ -251,7 +266,8 @@ impl SourceView {
     }
 
     pub(super) fn can_go_back(&self) -> bool {
-        self.build.is_none() && (self.picker.is_some() || self.settings.is_some())
+        self.build.is_none()
+            && (self.picker.is_some() || self.settings.is_some() || self.review.is_some())
     }
     pub(super) fn submitted(&self) -> bool {
         self.build.is_some()
@@ -534,7 +550,7 @@ impl SourceView {
             Align2::CENTER_CENTER,
             "Back",
             bold(14.),
-            if self.picker.is_some() || self.settings.is_some() {
+            if self.picker.is_some() || self.settings.is_some() || self.review.is_some() {
                 INK
             } else {
                 LINE
@@ -543,7 +559,8 @@ impl SourceView {
         let escape = ui.is_enabled()
             && !egui::Popup::is_any_open(ui.ctx())
             && ui.input(|i| i.key_pressed(Key::Escape));
-        if self.settings.is_some() && (button(ui, back, "Back", Role::Footer(displayed)) || escape)
+        if (self.settings.is_some() || self.review.is_some())
+            && (button(ui, back, "Back", Role::Footer(displayed)) || escape)
         {
             if !std::mem::take(&mut self.download)
                 && self.review.take().is_none()
@@ -606,7 +623,12 @@ impl SourceView {
                     .is_some_and(|(_, info)| info.selected(self.manual).is_some()),
             };
         if ready && button(ui, next, label, Role::Footer(displayed)) {
-            if let (Some(Ok(settings)), Some((path, _)), Some(cli)) =
+            if let Some(review) = self.review.as_mut().filter(|r| r.request.library.is_some()) {
+                match queue.submit(&review.request) {
+                    Ok(id) => self.build = Some(build::Build::new(id)),
+                    Err(error) => review.error = Some(error),
+                }
+            } else if let (Some(Ok(settings)), Some((path, _)), Some(cli)) =
                 (&self.settings, &self.selection, &self.relift)
             {
                 if self.download {
@@ -675,6 +697,11 @@ impl SourceView {
                         self.manual = manual;
                         self.checked = true;
                         let (path, info) = self.selection.as_ref().expect("selected");
+                        if info.detected == Some("library") {
+                            let p = path.clone();
+                            self.open_library(&p);
+                            return;
+                        }
                         match super::settings_view::open_step(
                             self.relift.as_deref(),
                             self.library.as_deref(),
@@ -1043,6 +1070,20 @@ mod tests {
             launcher.builds.front().and_then(SourceView::job_id),
             Some(id)
         );
+    }
+
+    #[test]
+    fn folder_rebuild_opens_a_library_review_not_game_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::fixture_file(
+            dir.path().join("relift.toml"),
+            b"[library]\nnamespace='adder'\nguest='linux'\nroot='libadder.so'\nabi='abi.toml'\n",
+        )
+        .unwrap();
+        let view = SourceView::library_project(dir.path().to_path_buf(), None);
+        let request = &view.review.expect("library review").request;
+        assert!(request.library.is_some());
+        assert_eq!(request.commands, vec![vec!["build"]]);
     }
 
     #[test]

@@ -623,6 +623,7 @@ mod tests {
         let now = Instant::now();
         let job = q.job_mut(id).unwrap();
         job.request = Some(crate::BuildRequest {
+            library: None,
             inputs: None,
             title: "test".into(),
             project: "project".into(),
@@ -716,6 +717,7 @@ mod tests {
         let mut q = BuildQueue::new();
         let id = active(&mut q);
         q.job_mut(id).unwrap().request = Some(crate::BuildRequest {
+            library: None,
             inputs: None,
             title: "LANE CHECK".into(),
             project: "LANE_CHECK".into(),

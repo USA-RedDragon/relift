@@ -211,6 +211,37 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
         .and_then(crate::jobs::Stage::fraction);
     ui.visuals_mut().widgets.noninteractive.bg_stroke.color = SOFT;
     let done = *job.state() == JobState::Done;
+    if let Some(project) = review.request.library.as_ref().filter(|_| done) {
+        let path = project.output();
+        ui.label(RichText::new("Library built").font(bold(22.)));
+        ui.label(format!("{} · {}", project.namespace, review.targets));
+        ui.add_space(14.);
+        ui.label(RichText::new("Output folder").font(bold(16.)));
+        review::wrapped_value(ui, &path.display().to_string());
+        ui.label(RichText::new("Build files").font(bold(16.)));
+        for file in [
+            format!("lib{}.so", project.namespace),
+            format!("lib{}.a", project.namespace),
+            format!("{}.h", project.namespace),
+            "abi.json".into(),
+        ] {
+            if path.join(&file).is_file() {
+                ui.label(file);
+            }
+        }
+        if let Ok(bytes) = std::fs::read(path.join("abi.json")) {
+            if let Ok(report) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+                if let Some(n) = report["unlifted"].as_u64() {
+                    ui.label(if n == 0 {
+                        "All instructions found were translated.".to_owned()
+                    } else {
+                        format!("{n} instructions could not be translated.")
+                    });
+                }
+            }
+        }
+        return;
+    }
     let heading = match job.state() {
         JobState::Waiting => "Waiting in queue".into(),
         JobState::Failed(_) => "Build failed".into(),
