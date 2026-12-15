@@ -100,13 +100,17 @@ MESON_VERSION=1.9.1
 MESON_SHA256=f824ab770c041a202f532f69e114c971918ed2daff7ea56583d80642564598d0
 MESON_URL=https://files.pythonhosted.org/packages/9c/07/b48592d325cb86682829f05216e4efb2dc881762b8f1bafb48b57442307a/meson-$MESON_VERSION-py3-none-any.whl
 
+# lavapipe_dir: the work dir folder of the pinned, patched lavapipe build.
+lavapipe_dir() {
+  echo "$CI_WORK/lavapipe-$MESA_SHA256-$(cat "$ROOT"/scripts/ci/patches/mesa-*.patch | sha256sum | cut -c1-16)"
+}
+
 # lavapipe_icd: build lavapipe once into the work dir and print its ICD
 # manifest. Needs LLVM, ninja, bison, flex, glslang, python3 with mako and
 # pyyaml, and the zlib, expat and zstd headers.
 lavapipe_icd() {
-  local patches
-  patches=$(cat "$ROOT"/scripts/ci/patches/mesa-*.patch | sha256sum | cut -c1-16)
-  local dir="$CI_WORK/lavapipe-$MESA_SHA256-$patches"
+  local dir
+  dir=$(lavapipe_dir)
   if [ ! -f "$dir/lvp_icd.json" ]; then
     fetch "https://archive.mesa3d.org/mesa-$MESA_VERSION.tar.xz" "$MESA_SHA256" "$dir/mesa.tar.xz" >&2
     fetch "$MESON_URL" "$MESON_SHA256" "$dir/meson.whl" >&2
