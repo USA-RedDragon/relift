@@ -50,6 +50,8 @@ void rl_gc_destroy(rl_gc *m)
     if (!m)
         return;
     rl_audio_close(m->audio);
+    if (m->di.file)
+        fclose(m->di.file);
     free(m->uart);
     if (m->owns_mem1)
         free(m->mem1);
@@ -332,6 +334,8 @@ static void cp_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
 static uint32_t intsr_now(const rl_gc *m)
 {
     uint32_t v = m->intsr;
+    if ((m->di.reg[0] & (m->di.reg[0] >> 1) & 0x2a) || (m->di.reg[1] & 6) == 6)
+        v |= 4; /* DI: error, transfer, break, or cover. */
     if (m->dsp_control & (m->dsp_control >> 1) & 0xa8u)
         v |= 0x40u; /* PI DSP: each enable immediately follows its pending bit. */
     if ((m->stored[0x6c03] & 12) == 12)
@@ -405,6 +409,8 @@ void rl_gc_set_pe_feedback(rl_gc *m, rl_gc_pe_feedback_fn *fn, void *user)
 
 uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n)
 {
+    if (n == 4 && !(a & 3) && a >= 0xcc006000 && a < 0xcc006028)
+        return m->di.reg[(a - 0xcc006000) / 4];
     if (efb_word(a, n))
         return efb_access(m, a, false, 0);
     if (a >= 0xCC001010u && a < RL_GC_PE_PERF + 6 * 4 && n == 2 && !(a & 1))
@@ -461,6 +467,7 @@ void rl_gc_set_now(rl_gc *m, uint64_t tb)
 {
     uint64_t before = m->now, field = tb / RL_GC_VI_FIELD;
     m->now = tb;
+    rl_gc_di_update(m);
     rl_gc_audio_update(m);
     if (!m->scanout || field <= before / RL_GC_VI_FIELD)
         return;
@@ -517,6 +524,10 @@ static void gp_burst(rl_gc *m)
 
 void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
 {
+    if (n == 4 && !(a & 3) && a >= 0xcc006000 && a < 0xcc006028) {
+        rl_gc_di_write(m, (a - 0xcc006000) / 4, v);
+        return;
+    }
     if (efb_word(a, n)) {
         efb_access(m, a, true, v);
         return;
