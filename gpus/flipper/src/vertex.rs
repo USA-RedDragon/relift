@@ -419,6 +419,33 @@ mod tests {
     }
 
     #[test]
+    fn loader_reuses_layout_not_array_bytes_or_absent_attributes() {
+        let mut loader = Loader::default();
+        let mut cp = cp_with(&[(CP_VCD_LO, 2 << 9), (CP_ARRAY_STRIDE, 2)]);
+        let mut ram = [2, 3, 4, 5, 6];
+        let first = loader.unpack(&cp, 0, 2, &[0, 1], &ram);
+        assert_eq!(&first[..2], &[2., 3.]);
+        let ptr = first.as_ptr();
+        ram[0] = 7;
+        let next = loader.unpack(&cp, 0, 1, &[0], &ram);
+        assert_eq!(next.as_ptr(), ptr);
+        assert_eq!(&next[..2], &[7., 3.]);
+        cp[CP_ARRAY_BASE as usize] = 0x8000_0002;
+        assert_eq!(&loader.unpack(&cp, 0, 1, &[1], &ram)[..2], &[6., 0.]);
+        assert_eq!(loader.builds, 1);
+        cp[CP_VAT_A as usize] = 1;
+        assert_eq!(&loader.unpack(&cp, 0, 1, &[0], &ram)[..3], &[4., 5., 6.]);
+        cp[CP_VCD_LO as usize] = 1 << 9;
+        assert_eq!(
+            &loader.unpack(&cp, 0, 1, &[9, 8, 7], &ram)[..3],
+            &[9., 8., 7.]
+        );
+        cp[CP_VCD_LO as usize] = 0;
+        assert_eq!(loader.unpack(&cp, 0, 1, &[], &ram), &[0.; RAW_FLOATS]);
+        assert_eq!(loader.builds, 4);
+    }
+
+    #[test]
     fn lesson8s_f32_vertex_unpacks_to_its_locations() {
         // Position xyz, normal, texture 0 st, all direct f32.
         let cp = cp_with(&[
