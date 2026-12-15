@@ -5,6 +5,13 @@ use std::fmt::Write;
 
 pub(super) fn sysv_service(name: &str) -> Option<&'static str> {
     match name {
+        "memcpy@GLIBC_2.14" | "memcpy@GLIBC_2.2.5" | "memmove@GLIBC_2.2.5" => Some("sysv_memmove"),
+        "memset@GLIBC_2.2.5" => Some("sysv_memset"),
+        "memcmp@GLIBC_2.2.5" => Some("sysv_memcmp"),
+        "memchr@GLIBC_2.2.5" => Some("sysv_memchr"),
+        "strlen@GLIBC_2.2.5" => Some("sysv_strlen"),
+        "strcmp@GLIBC_2.2.5" => Some("sysv_strcmp"),
+        "strncmp@GLIBC_2.2.5" => Some("sysv_strncmp"),
         "malloc@GLIBC_2.2.5" => Some("sysv_malloc"),
         "free@GLIBC_2.2.5" => Some("sysv_free"),
         "realloc@GLIBC_2.2.5" => Some("sysv_realloc"),
