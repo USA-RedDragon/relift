@@ -259,6 +259,12 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
     {
         return Some("c->fp[0] = rlw_kind(r,c->fp[0]) == RLW_K_BOOL ? c->fp[0] == RLW_TRUE : 0xffffff; return RL_OK;".into());
     }
+    if body == "const val = arg0; const ret = typeof(val) === 'object' && val !== null; return ret;"
+        && ty.params == [ValType::ExternRef]
+        && ty.results == [ValType::I32]
+    {
+        return Some("enum rlw_kind kind = rlw_kind(r,c->fp[0]); c->fp[0] = kind == RLW_K_OBJECT || kind == RLW_K_ARRAY || kind == RLW_K_PROMISE || kind == RLW_K_HOST; return RL_OK;".into());
+    }
     let mut alloc = None;
     let mut enum_result = None;
     let expr = if let Some((head, tail)) = body.split_once("passStringToWasm0(ret, wasm.") {
@@ -308,6 +314,8 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
         "rlw_resolved(r, c->fp[0])".into()
     } else if expr == "queueMicrotask(arg0)" {
         "rlw_queue_microtask(r, c->fp[0])".into()
+    } else if expr == "typeof(arg0) === 'string'" && ty.params == [ValType::ExternRef] {
+        "rlw_bool(rlw_kind(r,c->fp[0]) == RLW_K_STRING)".into()
     } else if expr == "typeof(arg0) === 'function'" {
         "rlw_bool(rlw_kind(r,c->fp[0]) == RLW_K_FUNCTION)".into()
     } else if expr == "Reflect.get(arg0, arg1)"
@@ -420,7 +428,13 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
             if !ident(key) {
                 return None;
             }
-            let v = arg(v, ty, enums)?;
+            let v = if v == "arg1 === 0 ? undefined : getStringFromWasm0(arg1, arg2)"
+                && ty.params == [ValType::ExternRef, ValType::I32, ValType::I32]
+            {
+                "c->fp[1] ? rlw_span(c,mem,c->fp[1],c->fp[2],1,'s') : RLW_UNDEFINED".into()
+            } else {
+                arg(v, ty, enums)?
+            };
             return Some(format!(
                 "rlw_val v = {v};\n    if (c->trap) return RL_PENDING;\n    rlw_set(r, {object}, \"{key}\", v);\n    return RL_OK;"
             ));
