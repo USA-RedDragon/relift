@@ -598,7 +598,9 @@ pub fn fragment(c: &Config, pe: Pe) -> Result<Vec<u32>, Unsupported> {
     for (n, s) in c.stages.iter().enumerate() {
         let coord = coords.get(usize::from(s.texcoord)).copied().flatten();
         let (tc, bump) = indirect.advance(&mut g, s.indirect, coord, s.channel);
-        let ras: Lanes = match s.channel {
+        let live_ras =
+            s.color.abcd.iter().any(|&v| matches!(v, 10 | 11)) || alpha_inputs(s).contains(&5);
+        let ras: Lanes = match if live_ras { s.channel } else { 7 } {
             7 => [zero; 4],
             ch @ 0..=1 => {
                 let v = *cols
@@ -616,6 +618,9 @@ pub fn fragment(c: &Config, pe: Pe) -> Result<Vec<u32>, Unsupported> {
                 raw_tex = sample_map(&mut g, var, m, &tc);
                 swap(&raw_tex, &c.swaps[s.tex_swap as usize])
             }
+            // VideoCommon returns white here, not the previous texel
+            // retained by the software renderer (Tev.cpp:451-478).
+            None if !c.texgens.is_empty() => [c255; 4],
             None => [zero; 4],
         };
         let k = konst_sel(&mut g, &konst, s)?;
@@ -702,7 +707,7 @@ pub fn fragment(c: &Config, pe: Pe) -> Result<Vec<u32>, Unsupported> {
     let mut px = regs[last.color.dest as usize];
     px[3] = regs[last.alpha.dest as usize][3];
     for p in px.iter_mut() {
-        *p = g.ext(i, glsl::S_CLAMP, &[*p, zero, c255]);
+        *p = g.ibin(op::BITWISE_AND, *p, c255);
     }
     let alpha_ok = alpha_test(&mut g, c, px[3]);
     let late = match c.z_texture {
@@ -1352,17 +1357,29 @@ fn konst_sel(g: &mut G, konst: &[Lanes; 4], s: &Stage) -> Result<Lanes, Unsuppor
             _ => return Err(Unsupported(format!("konst select {sel:#x}"))),
         })
     };
-    let kc = s.kcsel;
-    let ka = s.kasel;
-    if (0x0C..=0x0F).contains(&ka) {
-        return Err(Unsupported(format!("alpha konst select {ka:#x}")));
+    let mut result = [g.ci(0); 4];
+    if s.color.abcd.contains(&14) {
+        for (lane, value) in result[..3].iter_mut().enumerate() {
+            *value = one(g, s.kcsel, lane)?;
+        }
     }
-    Ok([
-        one(g, kc, 0)?,
-        one(g, kc, 1)?,
-        one(g, kc, 2)?,
-        one(g, ka, 3)?,
-    ])
+    if alpha_inputs(s).contains(&6) {
+        let ka = s.kasel;
+        if (0x0C..=0x0F).contains(&ka) {
+            return Err(Unsupported(format!("alpha konst select {ka:#x}")));
+        }
+        result[3] = one(g, ka, 3)?;
+    }
+    Ok(result)
+}
+
+/// Packed compares take A and B from the colour combiner instead.
+fn alpha_inputs(s: &Stage) -> &[u8] {
+    if s.alpha.bias == 3 && s.alpha.scale < 3 {
+        &s.alpha.abcd[2..]
+    } else {
+        &s.alpha.abcd
+    }
 }
 
 /// A compare-mode combiner (bias 3): `d + (a > b or a == b ? c : 0)` per
