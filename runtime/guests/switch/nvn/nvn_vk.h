@@ -1787,8 +1787,8 @@ typedef struct nvn_mirror_check {
     uint64_t dropped_gpu;
     uint64_t land[NVN_MIRROR_CAUSES];
     uint64_t registered_bytes, landed_bytes, superseded_bytes, dropped_bytes;
-    /** @brief Device bytes read from a staging bank into a held shadow before the guest lands a pending piece. */
-    uint64_t register_shadow_bytes;
+    /** @brief Device bytes read from a staging bank to refresh a pending unit's held shadow. */
+    uint64_t pending_shadow_bytes;
     uint64_t pending_pages, inplace, kept;
     uint64_t map_early;
 } nvn_mirror_check;
