@@ -71,6 +71,11 @@ rlw_val rlw_method(rl_ctx *c, rlw_val self, const char *key, const rlw_val *args
             return RLW_UNDEFINED;
         }
     }
+    if (rlw_kind(r, self) == RLW_K_ARRAY && !strcmp(key, "push")) {
+        for (unsigned i = 0; i < n; i++)
+            rlw_push(r, self, rlw_retain(r, args[i]));
+        return rlw_number(r, rlw_length(r, self));
+    }
     if (rlw_kind(r,self)==RLW_K_FUNCTION && !strcmp(key,"call"))
         return rlw_call(r,self,n ? args[0] : RLW_UNDEFINED,n ? args+1 : NULL,n ? n-1 : 0);
     if (rlw_kind(r, self) == RLW_K_PROMISE && !strcmp(key, "then"))

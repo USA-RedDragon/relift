@@ -72,6 +72,12 @@ rlw_val rlw_get(rlw_realm *r, rlw_val o, const char *key);
 
 int rlw_same_value(const rlw_realm *r, rlw_val a, rlw_val b);
 int rlw_clone(rlw_realm *to, const rlw_realm *from, rlw_val value, rlw_val *copy);
+/** @brief Pre-map transferred objects while cloning the rest of a graph. */
+int rlw_clone_mapped(rlw_realm *to, const rlw_realm *from, rlw_val value, rlw_val *copy,
+                     rlw_val sources, rlw_val destinations);
+/** @brief Run the inbox of a live object once per event loop turn. */
+void rlw_watch(rlw_realm *r, rlw_val obj, void (*poll)(rlw_realm *, rlw_val));
+void rlw_poll(rlw_realm *r);
 rlw_val rlw_random(rlw_realm *r);
 int rlw_has(rlw_realm *r, rlw_val obj, const char *key);
 rlw_val rlw_array(rlw_realm *r);
