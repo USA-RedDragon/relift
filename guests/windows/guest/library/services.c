@@ -151,6 +151,7 @@ __declspec(dllimport) void *DecodePointer(void *);
 __declspec(dllimport) void *InterlockedFlushSList(void *);
 __declspec(dllimport) void *LoadLibraryW(const unsigned short *);
 __declspec(dllimport) int FreeLibrary(void *);
+__declspec(dllimport) unsigned *RtlLookupFunctionEntry(word, word *, void *);
 __declspec(dllimport) void *RtlPcToFileHeader(void *, void **);
 __declspec(dllimport) void *GetProcessHeap(void);
 __declspec(dllimport) void *HeapAlloc(void *, unsigned, word);
@@ -207,6 +208,7 @@ __declspec(dllimport) int _dupenv_s(char **, word *, const char *);
 __declspec(dllimport) int _wgetenv_s(word *, unsigned short *, word, const unsigned short *);
 __declspec(dllimport) int _waccess(const unsigned short *, int);
 __declspec(dllimport) long RegOpenKeyExA(void *, const char *, unsigned, unsigned, void **);
+__declspec(dllimport) long RegOpenKeyExW(void *, const unsigned short *, unsigned, unsigned, void **);
 __declspec(dllimport) long RegCloseKey(void *);
 __declspec(dllimport) float sinf(float);
 __declspec(dllimport) float cosf(float);
@@ -561,6 +563,11 @@ __declspec(dllexport) word self(word x)
         return 1;
     if (RtlPcToFileHeader((void *)&self, &k) != h || k != h || RtlPcToFileHeader((void *)0x10, &k) || k)
         return 22;
+    word base = 0;
+    unsigned *unwind = RtlLookupFunctionEntry((word)&self, &base, 0);
+    if (!unwind || base != (word)h || base + unwind[0] != (word)&self || unwind[1] <= unwind[0] ||
+        !unwind[2] || RtlLookupFunctionEntry(0x10, &base, 0))
+        return 23;
     if (!GetModuleHandleExW(6, (const unsigned short *)&inits, &k) || k != h)
         return 2;
     if (GetModuleHandleExA(6, (const char *)0x10, &k) || k || GetLastError() != 126)
@@ -616,6 +623,9 @@ __declspec(dllexport) word paths(word x)
     void *key = (void *)1;
     if (RegOpenKeyExA((void *)0xffffffff80000002ull, "SOFTWARE\\Intel", 0, 0x20019, &key) != 2 || key)
         return 12;
+    key = (void *)0x1234;
+    if (RegOpenKeyExW((void *)0xffffffff80000002ull, L"SOFTWARE\\Missing", 0, 0x20019, &key) != 2 || key)
+        return 23;
     if (RegCloseKey((void *)0x1234) != 6)
         return 13;
     return 100;

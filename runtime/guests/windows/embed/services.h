@@ -827,6 +827,40 @@ static uint64_t pe_image_at(uint64_t pc)
             return segments[0].lo;
     return 0;
 }
+/* The PE32+ exception directory holds sorted RUNTIME_FUNCTION triples.
+ * Return the guest row itself, not a pointer into the host metadata. */
+SVC(svc_kernel32_RtlLookupFunctionEntry)
+{
+    uint64_t pc = A(0), base = pe_image_at(pc), out = A(1);
+    RET(0);
+    if (!base)
+        return;
+    CHECK(out, 8, 1);
+    rl_st64(mem, out, base);
+    CHECK(base, 64, 0);
+    uint64_t nt = base + rl_ld32(mem, base + 60);
+    CHECK(nt, 168, 0);
+    if (rl_ld32(mem, nt) != 0x4550 || rl_ld16(mem, nt + 24) != 0x20b || rl_ld32(mem, nt + 132) < 4)
+        return;
+    uint64_t rows = base + rl_ld32(mem, nt + 160);
+    uint32_t bytes = rl_ld32(mem, nt + 164);
+    if (!bytes || bytes % 12 || pe_image_at(rows) != base || pe_image_at(rows + bytes - 1) != base)
+        return;
+    CHECK(rows, bytes, 0);
+    uint32_t lo = 0, hi = bytes / 12;
+    while (lo < hi) {
+        uint32_t mid = lo + (hi - lo) / 2;
+        uint64_t row = rows + 12 * mid;
+        if (pc - base < rl_ld32(mem, row))
+            hi = mid;
+        else if (pc - base >= rl_ld32(mem, row + 4))
+            lo = mid + 1;
+        else {
+            RET(row);
+            return;
+        }
+    }
+}
 SVC(svc_kernel32_RtlPcToFileHeader)
 {
     uint64_t h = pe_image_at(A(0)), out = A(1);
@@ -1677,6 +1711,13 @@ SVC(svc_advapi_RegOpenKeyExA)
     CHECK(out, 8, 1);
     rl_st64(mem, out, 0);
     RET(2);
+}
+SVC(svc_advapi_RegOpenKeyExW)
+{
+    if (A(1))
+        g_wcslen(c, mem, A(1), 32768);
+    if (c->pend.kind == RL_PEND_NONE)
+        svc_advapi_RegOpenKeyExA(c, mem);
 }
 SVC(svc_advapi_RegCloseKey) { RET(6); }
 #include "streams.h"
