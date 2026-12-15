@@ -1071,7 +1071,7 @@ TEST(upscale_taa_keeps_still_pictures_at_ratio_one)
     CHECK(b <= 2);
 }
 
-TEST(upscale_taa_hdr_pan_keeps_a_bright_edge_bounded)
+static void hdr_history(bool border)
 {
     if (!start())
         return;
@@ -1080,14 +1080,16 @@ TEST(upscale_taa_hdr_pan_keeps_a_bright_edge_bounded)
     uint16_t motion[W * H][2] = { 0 };
     for (int i = 0; i < W * H; ++i) {
         depth[i] = 0.5f;
-        motion[i][0] = 0x3400; /* A quarter render pixel, half a display pixel. */
+        motion[i][0] = border ? 0xb400 : 0x3400; /* A quarter render pixel, half a display pixel. */
     }
     img color = image(W, H, VK_FORMAT_R32G32B32A32_SFLOAT, 16);
     img dst = image(2 * W, 2 * H, VK_FORMAT_R32G32B32A32_SFLOAT, 16);
     img dep = image(W, H, VK_FORMAT_R32_SFLOAT, 4), mv = image(W, H, VK_FORMAT_R16G16_SFLOAT, 4);
-    source[0][0] = NAN;
-    source[1][1] = INFINITY;
-    source[2][1] = -INFINITY;
+    if (!border) {
+        source[0][0] = NAN;
+        source[1][1] = INFINITY;
+        source[2][1] = -INFINITY;
+    }
     fill(&dst, NULL);
     fill(&dep, depth);
     fill(&mv, motion);
@@ -1106,11 +1108,21 @@ TEST(upscale_taa_hdr_pan_keeps_a_bright_edge_bounded)
     float peak = 0.0f;
     bool bounded = true;
     for (int f = 0; f < 32; ++f) {
-        /* Move the edge left by a quarter texel per frame, including subpixel coverage. */
-        for (int i = 3; i < W * H; ++i) {
-            float v = (float)(i % W - W / 2 + 1) + 0.25f * (float)(f > 1 ? f - 1 : 0);
-            source[i][2] = 64.0f * fminf(1.0f, fmaxf(v, 0.0f));
-            source[i][0] = 0.5f * source[i][2];
+        /* A single bright pixel against the left border, then a cut to black without
+         * resetting history. Half-pixel motion samples the clamp at the screen edge. */
+        bool lit = f % 16 < 8;
+        if (border) {
+            ui.jitter[0] = f % 2 ? -0.375f : 0.375f;
+            ui.jitter[1] = f % 4 < 2 ? -0.25f : 0.25f;
+            for (int k = 0; k < 3; ++k)
+                source[W * (H / 2)][k] = lit ? 64.0f : 0.0f;
+        } else {
+            /* Move the edge left by a quarter texel per frame, including subpixel coverage. */
+            for (int i = 3; i < W * H; ++i) {
+                float v = (float)(i % W - W / 2 + 1) + 0.25f * (float)(f > 1 ? f - 1 : 0);
+                source[i][2] = 64.0f * fminf(1.0f, fmaxf(v, 0.0f));
+                source[i][0] = 0.5f * source[i][2];
+            }
         }
         fill(&color, source);
         ui.reset = f == 0;
@@ -1120,17 +1132,34 @@ TEST(upscale_taa_hdr_pan_keeps_a_bright_edge_bounded)
             peak = fmaxf(peak, got[i][2]);
             for (int k = 0; k < 3; ++k) {
                 float limit = k == 0 ? 32.0f : k == 1 ? 0.0f : 64.0f;
+                if (border) {
+                    /* At 2x the jittered 3x3 gather reaches at most five columns from
+                     * the border, then RCAS adds one. A dark frame has no support. */
+                    int x = i % (2 * W), y = i / (2 * W);
+                    limit = lit && x < 6 && y >= H - 4 && y <= H + 5 ? 64.0f : 0.0f;
+                }
                 bounded &= got[i][k] >= 0.0f && got[i][k] <= limit;
             }
         }
     }
-    printf("    HDR pan: blue peak %g (source 64)\n", (double)peak);
+    printf("    HDR %s: blue peak %g (source 64)\n", border ? "border" : "pan", (double)peak);
     rl_upscaler_free(u);
     image_free(&color);
     image_free(&dst);
     image_free(&dep);
     image_free(&mv);
-    CHECK(peak > 60.0f && bounded);
+    CHECK(peak > (border ? 50.0f : 60.0f));
+    CHECK(bounded);
+}
+
+TEST(upscale_taa_hdr_pan_keeps_a_bright_edge_bounded)
+{
+    hdr_history(false);
+}
+
+TEST(upscale_taa_hdr_border_pixel_cannot_grow_or_persist)
+{
+    hdr_history(true);
 }
 
 TEST(upscale_taa_sharpening_changes_a_soft_edge_and_keeps_a_flat_field)
