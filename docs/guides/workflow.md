@@ -645,7 +645,11 @@ relift-gb: audio: 7058 frames at 44100 Hz, peak 8781, hash d389f0b1fcedae74
 
 `picture.aa=fxaa`, `smaa` and `cmaa2` select FXAA 3.11, SMAA 1x and Intel CMAA2 on the final picture. Older `Light` and `Strong` values still select FXAA and SMAA. The native-resolution choices `taa`, `dlaa`, `fsr2` and `fsr3` take over the game's in-frame upscaler and request 100% input size. Choosing another AA mode restores the saved upscaler. The menu shows which method Auto selected and explains unavailable choices. An entry in the settings schema alone does not mean the build, GPU or game supports it.
 
-For spatial upscaling, `picture.upscaler=nis` selects NVIDIA Image Scaling (up to 2x), and `sgsr` selects Snapdragon Game Super Resolution 1. Window sampling (`picture.filter`) remains separate. `picture.taa_sharpness` controls TAA's RCAS pass, while `picture.sharpening` selects a separate final pass. `video.frame_generation_method` sets the method and `video.frame_generation` sets the multiplier or turns generation off.
+For spatial upscaling, `picture.upscaler=nis` selects NVIDIA Image Scaling (up to 2x), and `sgsr` selects Snapdragon Game Super Resolution 1. Window sampling (`picture.filter`) remains separate. `picture.taa_sharpness` controls TAA's RCAS pass, while `picture.sharpening` selects a separate final pass.
+
+To show an extra picture between game frames, open **Graphics** and choose **FSR 3 Frame Generation** under **Frame generation method**, then set **Frame generation** to **2x**. The equivalent command-line options are `--relift-set video.frame_generation_method=fsr3 --relift-set video.frame_generation=2x`. Set `video.frame_generation=off` to stop generating frames without changing the method.
+
+This is separate from FSR 3 upscaling. The presenter uses AMD's MIT-licensed FidelityFX Frame Interpolation and Optical Flow (FSR 3.1.4) to estimate the midpoint. The game still runs at its own rate. If relift cannot separate the HUD from the scene, moving text or icons can leave trails.
 
 The input ports and their default keys and buttons come from the same document. For the Game Boy ROM above:
 
