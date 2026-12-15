@@ -1,0 +1,18 @@
+/* An owned PE32+ DLL, with no CRT and no host runtime entry. */
+typedef unsigned long long word;
+static word state;
+static word *volatile relocated = &state;
+int start(void *module, unsigned reason, void *reserved)
+{
+    if (reason == 1)
+        *relocated = 37;
+    return module && !reserved;
+}
+__declspec(dllexport) word mix(word a, double b, word c, float d, word e)
+{
+    union { double f; word u; } x = { b };
+    union { float f; unsigned u; } y = { d };
+    return *relocated + a + (x.u >> 52) + 3 * c + (y.u >> 23) + 7 * e;
+}
+__declspec(dllexport) word peek(word a) { return *(volatile word *)a; }
+int _fltused;

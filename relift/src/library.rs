@@ -37,17 +37,22 @@ fn identifier(s: &str) -> bool {
         && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
+enum Input {
+    Elf(Box<program::Placed>),
+    Pe(Box<relift_windows::program::Image>),
+}
+
 impl Project {
-    fn load(&self) -> Result<(Api, Vec<u8>, program::Placed, relift_guest::ModulePlan), BoxError> {
+    fn load(&self) -> Result<(Api, Vec<u8>, Input, relift_guest::ModulePlan), BoxError> {
         let api: Api = toml::from_str(&fs::read_to_string(&self.abi)?)?;
-        if self.guest != "linux"
+        if !matches!(self.guest.as_str(), "linux" | "windows")
             || self.namespace != api.namespace
             || !identifier(&api.namespace)
             || api.exports.is_empty()
             || api.imports.len() > 4096
         {
             return Err(
-                "expected a Linux library, matching namespace and at least one typed export".into(),
+                "expected a Linux or Windows library, matching namespace and at least one typed export".into(),
             );
         }
         let mut gates = BTreeMap::new();
@@ -58,12 +63,18 @@ impl Project {
             gates.insert(name.clone(), 0x1000 + 4 * i as u64);
         }
         let bytes = fs::read(&self.root)?;
-        let (placed, plan) = library::plan(&bytes, &gates)?;
+        let (placed, plan) = if self.guest == "windows" {
+            let (img, p) = relift_windows::library::plan(bytes.clone())?;
+            (Input::Pe(Box::new(img)), p)
+        } else {
+            let (img, p) = library::plan(&bytes, &gates)?;
+            (Input::Elf(Box::new(img)), p)
+        };
         for (name, sig) in &api.exports {
             if !identifier(name) || !plan.exports.contains_key(name) {
                 return Err(format!("unknown or invalid function export {name}").into());
             }
-            generate::arguments(sig)?;
+            generate::arguments(sig, self.guest == "windows")?;
         }
         Ok((api, bytes, placed, plan))
     }
@@ -91,7 +102,12 @@ pub fn dispatch(cmd: &Command, settings: &Settings) -> Result<bool, BoxError> {
         }
         let api: Api = toml::from_str(&fs::read_to_string(abi)?)?;
         let project = Project {
-            guest: "linux".into(),
+            guest: if relift_objfile::pe::is_pe(&fs::read(dump)?) {
+                "windows"
+            } else {
+                "linux"
+            }
+            .into(),
             root: dump.clone(),
             abi: abi.clone(),
             namespace: api.namespace,
@@ -114,8 +130,9 @@ pub fn dispatch(cmd: &Command, settings: &Settings) -> Result<bool, BoxError> {
         Command::Info { binary: None } => {
             let (api, _, _, plan) = project.load()?;
             println!(
-                "library {} (Linux AArch64), {} initializers, {} finalizers",
+                "library {} ({}), {} initializers, {} finalizers",
                 api.namespace,
+                project.guest,
                 plan.init.len(),
                 plan.fini.len()
             );
@@ -156,6 +173,8 @@ fn put(path: impl AsRef<Path>, data: impl AsRef<[u8]>) -> Result<(), BoxError> {
 fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(), BoxError> {
     let (api, bytes, placed, plan) = project.load()?;
     let ns = &api.namespace;
+    let win = project.guest == "windows";
+    let cpu = if win { "x64" } else { "arm64" };
     let dir = std::env::current_dir()?.join("build/library").join(ns);
     fs::create_dir_all(&dir)?;
     let lock = relift_cache::lock_file(&dir.join("build.lock"))?;
@@ -174,32 +193,47 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
         .finalize()
         .into();
     let files = Mutex::new(Vec::new());
-    let fe = lift::frontend(relift_linux::cpu::GuestCpu::CortexA57);
-    let results = lift::lift_with(
-        &fe,
-        std::slice::from_ref(&placed),
-        |_| program::module(&placed),
-        image,
-        &lift::Emit {
-            force_trampoline: true,
-            cold: false,
-            shard_bytes: 1 << 20,
-            cache: None,
-        },
-        &|i, f| {
-            files
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .push((i, f))
-        },
-    )?;
-    for result in results {
-        if let Some(bad) = result.unlifted.first() {
-            return Err(format!(
-                "unsupported instruction at {:#x}: {:?}",
-                bad.at, bad.failure
-            )
-            .into());
+    let sink = |i, f| {
+        files
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push((i, f))
+    };
+    match placed {
+        Input::Elf(placed) => {
+            let fe = lift::frontend(relift_linux::cpu::GuestCpu::CortexA57);
+            let results = lift::lift_with(
+                &fe,
+                std::slice::from_ref(&*placed),
+                |_| program::module(&placed),
+                image,
+                &lift::Emit {
+                    force_trampoline: true,
+                    cold: false,
+                    shard_bytes: 1 << 20,
+                    cache: None,
+                },
+                &sink,
+            )?;
+            for result in results {
+                if let Some(bad) = result.unlifted.first() {
+                    return Err(format!(
+                        "unsupported instruction at {:#x}: {:?}",
+                        bad.at, bad.failure
+                    )
+                    .into());
+                }
+            }
+        }
+        Input::Pe(img) => {
+            let result = relift_windows::lift::lift_module(&img, 0, image, &sink);
+            if let Some(bad) = result.unlifted.first() {
+                return Err(format!(
+                    "unsupported instruction at {:#x}: {:?}",
+                    bad.at, bad.failure
+                )
+                .into());
+            }
         }
     }
     let mut sources = Vec::new();
@@ -226,7 +260,7 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
         work.join("exports.map"),
         format!("{{ global: {}; local: *; }};\n", public.join("; ")),
     )?;
-    let (header, c) = generate::render(&api, &plan, &hash, &image)?;
+    let (header, c) = generate::render(&api, &plan, &hash, &image, win)?;
     put(work.join(format!("{ns}.h")), &header)?;
     put(work.join("bridge.c"), c)?;
     sources.push(work.join("bridge.c"));
@@ -240,9 +274,9 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
         "-fno-strict-aliasing".into(),
         "-fvisibility=hidden".into(),
         format!("-I{}", rt.join("core/include").display()),
-        format!("-I{}", rt.join("cpus/arm64/include").display()),
+        format!("-I{}", rt.join("cpus").join(cpu).join("include").display()),
         format!("-I{}", rt.display()),
-        r#"-DRL_EMBED_HEADER="cpus/arm64/embed/checked.h""#.into(),
+        r#"-DRL_EMBED_HEADER="core/embed/checked.h""#.into(),
     ];
     if cfg!(target_arch = "x86_64") {
         flags.push("-mcx16".into());
@@ -288,8 +322,8 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
         }
     }
     put(dir.join(format!("{ns}.h")), header)?;
-    let report = serde_json::json!({"abi":api,"abi_sha256":hash,"guest":"aarch64-linux-gnu","inventory":plan.exports,"host":std::env::consts::ARCH,
-        "products":{"static":want("static"),"shared":want("shared")},"relocations":["RELATIVE","JUMP_SLOT","GLOB_DAT"],"tls":"initial-exec, 64 KiB",
+    let report = serde_json::json!({"abi":api,"abi_sha256":hash,"guest":project.guest,"inventory":plan.exports,"host":std::env::consts::ARCH,
+        "products":{"static":want("static"),"shared":want("shared")},"relocations":if win {vec!["DIR64"]} else {vec!["RELATIVE","JUMP_SLOT","GLOB_DAT","TLS_TPREL64"]},"tls":if win {"unsupported"} else {"initial-exec, 64 KiB"},
         "memory":"checked; inout_bytes borrowed, max 65536", "concurrency":"one outer call, 16 synchronous levels, 16 attached threads", "static_link":["-lm","-pthread"]});
     put(dir.join("abi.json"), serde_json::to_vec_pretty(&report)?)?;
     println!("library: {}", dir.display());
