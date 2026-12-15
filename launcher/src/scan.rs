@@ -16,6 +16,18 @@ use relift_info::embed::{ELF_SECTION, MACHO_SECTION, PE_SECTION};
 use relift_info::{section, Info};
 use serde::{Deserialize, Serialize};
 
+pub(crate) fn is_library(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_ascii_lowercase();
+    [".dll", ".so", ".dylib"]
+        .iter()
+        .any(|ext| name.ends_with(ext))
+        || name.contains(".so.")
+}
+
 /// How deep below a scanned directory binaries are looked for.
 pub const MAX_DEPTH: usize = 6;
 
@@ -328,6 +340,9 @@ fn pe_span(f: &mut File, len: u64, h: &[u8]) -> Result<(u64, u64), Error> {
 /// See [`Error`].
 #[cfg(test)]
 pub fn inspect_bytes(path: &Path, image: &[u8]) -> Result<Build, Error> {
+    if is_library(path) {
+        return Err(Error::NotAGame);
+    }
     let doc = section::read(image).map_err(|e| match e {
         section::Error::NoSection => Error::NoMetadata,
         e => Error::Image(e),
@@ -359,6 +374,9 @@ fn build_of(path: &Path, doc: &[u8]) -> Result<Build, Error> {
 ///
 /// See [`Error`].
 pub fn inspect(path: &Path) -> Result<Build, Error> {
+    if is_library(path) {
+        return Err(Error::NotAGame);
+    }
     let mut f = File::open(path).map_err(Error::Io)?;
     let doc = read_document(&mut f)?;
     let mut b = build_of(path, &doc)?;
@@ -520,6 +538,16 @@ mod tests {
 
     fn id_of(d: &[u8]) -> GameId {
         identity(&Info::from_bytes(d).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn shared_libraries_are_not_game_tiles_even_with_game_metadata() {
+        let d = tempfile::tempdir().unwrap();
+        for name in ["libgame.so", "libgame.so.1", "game.dll", "game.dylib"] {
+            let path = d.path().join(name);
+            crate::fixture_file(&path, elf(ELF_SECTION, &doc("AAAA", "Game", "1"))).unwrap();
+            assert!(matches!(inspect(&path), Err(Error::NotAGame)), "{name}");
+        }
     }
 
     #[test]

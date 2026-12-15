@@ -103,6 +103,7 @@ impl Launcher {
         else {
             return;
         };
+        self.addons.folder = settings["extra_libraries"].as_str().map(Into::into);
         if let Some(view) = LibraryView::ALL
             .into_iter()
             .find(|v| settings["view"] == v.label())
@@ -117,9 +118,8 @@ impl Launcher {
         }
     }
 
-    fn save_preferences(&self, path: &std::path::Path) -> std::io::Result<()> {
-        let data =
-            serde_json::json!({"view":self.view.label(),"downloads":self.components.limit()});
+    pub(super) fn save_preferences(&self, path: &std::path::Path) -> std::io::Result<()> {
+        let data = serde_json::json!({"extra_libraries":self.addons.folder,"view":self.view.label(),"downloads":self.components.limit()});
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -146,8 +146,16 @@ impl Launcher {
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 8.;
                     ui.add_space(15.);
+                    if self.addons.open {
+                        self.addon_settings(ui);
+                        return;
+                    }
                     ui.label(RichText::new("App settings").font(bold(21.)));
                     ui.add_space(5.);
+                    if tile(ui, phone, "Upscalers and add-ons", "Extra libraries folder") {
+                        self.addons.open();
+                    }
+                    ui.add_space(10.);
                     ui.label(RichText::new("Downloads").font(bold(16.)));
                     let count = self.components.installed().0.len();
                     for (tab, name, detail) in [

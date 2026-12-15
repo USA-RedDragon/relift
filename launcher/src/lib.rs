@@ -8,6 +8,7 @@ fn fixture_file(
     relift_cache::write_if_changed(path.as_ref(), bytes.as_ref())
 }
 
+mod addons;
 mod backend;
 mod components;
 mod downloads;

@@ -164,6 +164,19 @@ fn prefix(path: &Path) -> io::Result<Vec<u8>> {
 /// Leave all paths and settings untouched for the CLI to validate on open.
 fn project_header(h: &[u8]) -> Option<SourceInspection> {
     let text = std::str::from_utf8(h).ok()?;
+    if let Ok(table) = text.parse::<toml::Table>() {
+        if let Some(library) = table.get("library") {
+            if table.contains_key("game") {
+                return None;
+            }
+            return Some(SourceInspection {
+                detected: Some("library"),
+                is_project: true,
+                name: Some(library.get("namespace")?.as_str()?.to_owned()),
+                evidence: "Library project · Builds a library, not a game.".into(),
+            });
+        }
+    }
     let mut lines = text
         .trim_start_matches('\u{feff}')
         .lines()
@@ -329,6 +342,19 @@ fn identify(h: &[u8]) -> SourceInspection {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn library_project_is_not_a_game_project() {
+        let d = tempfile::tempdir().unwrap();
+        crate::fixture_file(
+            d.path().join("relift.toml"),
+            b"[library]\nnamespace='adder'\nguest='linux'\nroot='adder.so'\nabi='abi.toml'\n",
+        )
+        .unwrap();
+        let input = super::inspect_source(d.path()).unwrap();
+        assert_eq!(input.detected, Some("library"));
+        assert_eq!(input.title().as_deref(), Some("adder"));
+        assert!(input.is_project);
+    }
     use super::*;
 
     #[test]
