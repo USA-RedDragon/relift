@@ -125,10 +125,13 @@ pub(crate) fn lower(c: &mut Ctx) {
         return;
     }
     let maxp = block_batch_size(&rows);
-    let lds = c.host.rdna_exact && maxp > 1;
-    // The staged KHR tiles die before correction. The same space now holds
-    // A/B plus 8 lane-striped accumulator words per lane and step.
-    let stride = if lds { 384 * maxp as u32 } else { 256 };
+    // A/B occupy 128 words per step, reusing the staging tile (256
+    // words). The lane-striped correction slots must not alias either.
+    let stride = if c.host.rdna_exact {
+        (128 * maxp as u32).max(256) + 256 * maxp as u32
+    } else {
+        256
+    };
     c.iface.host.warp_shared_bytes_per_warp += 4 * stride;
     c.inexact("Wave32 WMMA accumulation differs from the guest tensor core".into());
     c.cap(CAP_COOPERATIVE_MATRIX);
@@ -143,24 +146,10 @@ pub(crate) fn lower(c: &mut Ctx) {
     let ptr = c.m.t_ptr(WG, arr);
     let var = c.m.global(ptr, WG);
     c.globals.push(var);
-    let ex = if lds {
+    let ex = c.host.rdna_exact.then(|| {
         c.use_native_f16();
-        Some(var)
-    } else if c.host.rdna_exact {
-        // Round-to-nearest-even half conversions with denormals kept.
-        c.use_native_f16();
-        // Per warp: the guest's A rows and B columns as words, 16 x 4 each.
-        c.iface.host.warp_shared_bytes_per_warp += 512 * maxp as u32;
-        let per = c.m.c_u32(4 * maxp as u32);
-        let len = c.m.spec_op(u, op::I_MUL, &[n, per]);
-        let arr = c.m.t_array_of(u, len);
-        let ptr = c.m.t_ptr(WG, arr);
-        let v = c.m.global(ptr, WG);
-        c.globals.push(v);
-        Some(v)
-    } else {
-        None
-    };
+        var
+    });
     let mut state = State {
         maxp,
         var,
@@ -561,17 +550,15 @@ impl State {
         // The staging tile occupies the first 256 words. With batched
         // correction the lane-striped records are disjoint, and only this
         // lane can read them. Spill at production, not after the vote.
-        let slot = if self.maxp > 1 {
+        let slot = {
             let (_, lane) = c.stage_warp_lane();
             let base = mul(c, w, self.stride);
             let at = add(
                 c,
                 base,
-                128 * self.maxp as u32 + 256 * self.pending.len() as u32,
+                (128 * self.maxp as u32).max(256) + 256 * self.pending.len() as u32,
             );
             c.m.emit(op::I_ADD, u, &[at, lane])
-        } else {
-            z
         };
         // Round to half; adding +0 makes a zero +0 as on the guest.
         let hx = c.m.emit(op::F_CONVERT, th, &[d]);
@@ -595,7 +582,7 @@ impl State {
             // Equal halves (zeros of either sign included, NaN never):
             // every value in [lo, hi] rounds the same, a zero to +0 below.
             let safe = c.m.emit(F_ORD_EQUAL, bt, &[hl, hh]);
-            if self.maxp > 1 {
+            {
                 let vh = c.m.t_vec(h, 2);
                 let hz = c.m.c_f16(0);
                 let acc = c.m.emit(op::COMPOSITE_EXTRACT, h, &[m16, j]);
@@ -651,9 +638,9 @@ impl State {
         let z = c.m.c_u32(0);
         let th = c.m.t_coop_matrix(h, 16, 16, USE_ACCUMULATOR);
         let pu = c.m.t_ptr(WG, u);
-        // One step: its eight components stay in registers (vectors). More:
-        // one packed workgroup array indexed by (step, component).
-        let single = pend.len() == 1;
+        // A lone tail in a batched block can use registers. Unbatched
+        // blocks use the tile even for a single step to limit live ranges.
+        let single = self.maxp > 1 && pend.len() == 1;
         let v4f = c.m.t_vec(f, 4);
         let mut regs_c = Vec::new();
         let mut regs_x = Vec::new();
@@ -676,11 +663,11 @@ impl State {
         let q = c.m.emit(op::BITWISE_AND, u, &[l, k3]);
         // Guest words of step s: A row r word k at 128 s + 4r + k, B column
         // n word k at 128 s + 64 + 4n + k; 128 * maxp words per warp.
-        let wb = mul(c, w, if self.maxp > 1 { self.stride } else { 128 });
+        let wb = mul(c, w, self.stride);
         let slot = if single {
             z
         } else {
-            let start = add(c, wb, 128 * self.maxp as u32);
+            let start = add(c, wb, (128 * self.maxp as u32).max(256));
             c.m.emit(op::I_ADD, u, &[start, l])
         };
         let r4 = mul(c, g, 4);

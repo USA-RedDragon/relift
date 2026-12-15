@@ -321,12 +321,14 @@ fn wave32_matrix_opt_in() {
     assert!(ops.contains(&4457));
     assert!(!ops.contains(&65534));
 
-    // A small exact module needs a single 512-byte redo tile per warp
-    // and uses register inserts rather than private result arrays.
+    // Single-step corrections reuse the staging tile for operands. The
+    // next 256 words hold results, not dynamically indexed registers.
     opts.host.rdna_exact = true;
     let exact = translate_with(&p, &opts).unwrap();
-    assert_eq!(exact.interface.host.warp_shared_bytes_per_warp, 1536);
-    assert!(spirv_ops(&exact.spirv).contains(&78));
+    assert_eq!(exact.interface.host.warp_shared_bytes_per_warp, 2048);
+    let ops = spirv_ops(&exact.spirv);
+    assert_eq!(ops.iter().filter(|&&op| op == 335).count(), 1);
+    assert!(!ops.contains(&78));
 }
 
 #[test]
