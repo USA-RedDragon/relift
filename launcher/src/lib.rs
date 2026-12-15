@@ -16,6 +16,7 @@ mod jobs;
 mod library;
 mod manager;
 mod queue;
+mod releases;
 mod scan;
 mod ui;
 mod worker;

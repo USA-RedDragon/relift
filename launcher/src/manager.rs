@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Shown when no components index is configured. Nothing has been published to fetch yet.
+/// A successful check found no usable releases.
 pub const NO_INDEX: &str =
     "No component releases are published yet, so there is nothing to download.";
 
@@ -17,6 +17,8 @@ pub struct Manager {
     root: Option<PathBuf>,
     host: String,
     catalog: Result<Catalog, String>,
+    discovery: Option<std::thread::JoinHandle<Result<Catalog, String>>>,
+    github: Option<bool>,
     pub selection: Selection,
     queue: DownloadQueue,
     wanted: HashMap<DownloadId, Component>,
@@ -36,12 +38,29 @@ impl Default for Manager {
 }
 
 impl Manager {
-    /// `root` is where components are installed; `index` is the components list (a path or a
-    /// `file://` address).
+    /// An offline manager, optionally populated from a local test fixture.
     pub fn new(root: Option<PathBuf>, index: Option<&str>, transport: Arc<dyn Transport>) -> Self {
-        let catalog = match index {
-            Some(location) => Catalog::load(location),
-            None => Err(NO_INDEX.to_string()),
+        Self::configured(root, index, transport, false)
+    }
+
+    /// The desktop app checks GitHub on first opening Get components, never on startup.
+    pub fn desktop(root: Option<PathBuf>, fixture: Option<&str>, preview: bool) -> Self {
+        let mut manager = Self::configured(root, fixture, Arc::new(AnyTransport), preview);
+        if fixture.is_none() {
+            manager.github = Some(preview);
+        }
+        manager
+    }
+
+    fn configured(
+        root: Option<PathBuf>,
+        fixture: Option<&str>,
+        transport: Arc<dyn Transport>,
+        preview: bool,
+    ) -> Self {
+        let catalog = match fixture {
+            Some(location) => crate::releases::fixture(location, preview, root.as_deref()),
+            None => Err(NO_INDEX.into()),
         };
         let mut m = Self {
             installed: Installed::default(),
@@ -52,12 +71,28 @@ impl Manager {
             root,
             host: components::own_host(),
             catalog,
+            discovery: None,
+            github: None,
             selection: Selection::default(),
             queue: DownloadQueue::new(transport, DEFAULT_SIMULTANEOUS),
             wanted: HashMap::new(),
         };
         m.rescan();
         m
+    }
+
+    pub(crate) fn discover(&mut self) {
+        if let Some(preview) = self.github.take() {
+            let root = self.root.clone();
+            self.catalog = Err("Checking GitHub Releases...".into());
+            self.discovery = Some(std::thread::spawn(move || {
+                crate::releases::fetch(crate::releases::API, preview, root.as_deref())
+            }));
+        }
+    }
+
+    pub(crate) fn checking(&self) -> bool {
+        self.discovery.is_some()
     }
 
     pub fn host(&self) -> &str {
@@ -193,6 +228,24 @@ impl Manager {
 
     /// Advances the queue and records every file that has just finished as installed.
     pub fn tick(&mut self) {
+        if self
+            .discovery
+            .as_ref()
+            .is_some_and(std::thread::JoinHandle::is_finished)
+        {
+            if let Some(task) = self.discovery.take() {
+                self.catalog = task
+                    .join()
+                    .unwrap_or_else(|_| Err("Could not check releases.".into()))
+                    .and_then(|catalog| {
+                        if catalog.components.is_empty() {
+                            Err(NO_INDEX.into())
+                        } else {
+                            Ok(catalog)
+                        }
+                    });
+            }
+        }
         let now = Instant::now();
         if let Some(before) = self.last_tick.replace(now) {
             if self
@@ -272,15 +325,11 @@ mod tests {
     fn release(name: &str) -> (PathBuf, String) {
         let rel = dir(&format!("{name}-rel"));
         let mut entries = Vec::new();
-        for (kind, guest, host, file) in [
-            ("cli", None, "linux-x64", "relift-linux-x64"),
-            ("runtime", Some("gb"), "linux-x64", "rt-gb-linux-x64.tar"),
-            (
-                "runtime",
-                Some("switch"),
-                "linux-x64",
-                "rt-switch-linux-x64.tar",
-            ),
+        let mut sums = String::new();
+        for file in [
+            "relift-linux-x64",
+            "runtime-gb-linux-x64.tar.zst",
+            "runtime-switch-linux-x64.tar.zst",
         ] {
             let body = format!("contents of {file}").into_bytes();
             crate::fixture_file(rel.join(file), &body).unwrap();
@@ -288,18 +337,15 @@ mod tests {
                 .iter()
                 .map(|b| format!("{b:02x}"))
                 .collect();
-            entries.push(format!(
-                r#"{{"kind":"{kind}","guest":{},"host":"{host}","version":"1.0.0","url":"{file}","size":{},"sha256":"{sha}"}}"#,
-                guest.map_or("null".into(), |g| format!("\"{g}\"")),
-                body.len()
-            ));
+            sums.push_str(&format!("{sha}  {file}\n"));
+            entries.push(
+                serde_json::json!({"name":file,"size":body.len(),"browser_download_url":file}),
+            );
         }
-        let index = rel.join("index.json");
-        crate::fixture_file(
-            &index,
-            format!(r#"{{"components":[{}]}}"#, entries.join(",")),
-        )
-        .unwrap();
+        entries.push(serde_json::json!({"name":"SHA256SUMS","size":sums.len(),"browser_download_url":"SHA256SUMS"}));
+        crate::fixture_file(rel.join("SHA256SUMS"), sums).unwrap();
+        let index = rel.join("releases.json");
+        crate::fixture_file(&index,serde_json::json!([{"tag_name":"1.0.0","draft":false,"prerelease":false,"assets":entries}]).to_string()).unwrap();
         (rel, index.display().to_string())
     }
 
@@ -401,5 +447,113 @@ mod tests {
         m.remove("runtime-gb-linux-x64", "1.0.0");
         assert!(m.installed().0.is_empty());
         assert_eq!(m.pins().get("Pokemon", "runtime-gb-linux-x64"), None);
+    }
+
+    fn server(
+        responses: Vec<(&'static str, String)>,
+    ) -> (String, std::thread::JoinHandle<Vec<String>>) {
+        use std::io::{BufRead, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let url = format!("{base}/repos/USA-RedDragon/relift/releases");
+        let handle = std::thread::spawn(move || {
+            responses.into_iter().map(|(status,body)| {
+            let (mut socket, _) = listener.accept().unwrap();
+            let request = std::io::BufReader::new(&socket).lines().map(Result::unwrap).take_while(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
+            let body = body.replace("BASE", &base);
+            write!(socket,"HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
+            request
+        }).collect()
+        });
+        (url, handle)
+    }
+
+    const API: &str = include_str!("../tests/fixtures/releases.json");
+    fn sums() -> String {
+        let hash = "0".repeat(64);
+        format!("{hash}  relift-linux-x64\n{hash}  runtime-gb-linux-x64.tar.zst\n")
+    }
+
+    #[test]
+    fn releases_map_assets_and_verify_the_selected_file() {
+        let (url, requests) = server(vec![
+            ("200 OK", API.into()),
+            ("200 OK", sums()),
+            ("200 OK", "oops".into()),
+        ]);
+        let root = dir("web");
+        let mut m = Manager::new(Some(root.clone()), Some(&url), Arc::new(AnyTransport));
+        let files = &m.catalog().unwrap().components;
+        assert_eq!(
+            files.iter().map(Component::id).collect::<Vec<_>>(),
+            ["relift-cli-linux-x64", "runtime-gb-linux-x64"]
+        );
+        assert_eq!(files[0].version, "v1.0.0");
+        assert_eq!(files[1].size, 123);
+        m.set_host("linux-x64");
+        assert_eq!(m.download_cli_only(), 1);
+        settle(&mut m);
+        assert!(matches!(&m.views()[0].state,State::Failed(s) if s.contains("checksum")));
+        assert!(m.installed().0.is_empty());
+        let req = requests.join().unwrap();
+        assert!(req[0].starts_with("GET /repos/USA-RedDragon/relift/releases "));
+        assert!(req[1].starts_with("GET /v1/SHA256SUMS "));
+        for request in req {
+            assert!(!request.to_lowercase().contains("authorization:"));
+        }
+    }
+    #[test]
+    fn releases_revalidate_the_catalog_without_refetching_checksums() {
+        let (url, requests) = server(vec![
+            ("200 OK\r\nETag: W/\"abc\"", API.into()),
+            ("200 OK", sums()),
+            ("304 Not Modified", String::new()),
+        ]);
+        let root = dir("etag");
+        let load = || Manager::new(Some(root.clone()), Some(&url), Arc::new(AnyTransport));
+        let first = load();
+        assert_eq!(first.catalog().unwrap(), load().catalog().unwrap());
+        let requests = requests.join().unwrap();
+        assert!(requests[2].contains("If-None-Match: W/\"abc\""));
+    }
+
+    #[test]
+    fn releases_respect_rate_limits_across_restarts() {
+        for code in [
+            "403 Forbidden\r\nX-RateLimit-Remaining: 0",
+            "429 Too Many Requests\r\nRetry-After: 120",
+        ] {
+            let (url, requests) = server(vec![(code, String::new())]);
+            let root = dir("limit");
+            for _ in 0..2 {
+                let m = Manager::new(Some(root.clone()), Some(&url), Arc::new(AnyTransport));
+                assert!(m.catalog().unwrap_err().contains("GitHub's request limit"));
+            }
+            assert_eq!(requests.join().unwrap().len(), 1);
+        }
+    }
+
+    #[test]
+    fn releases_reject_missing_and_ambiguous_hashes() {
+        for text in [String::new(), sums().repeat(2), sums().replace('0', "x")] {
+            let (url, _) = server(vec![("200 OK", API.into()), ("200 OK", text)]);
+            let m = Manager::new(Some(dir("bad-sums")), Some(&url), Arc::new(AnyTransport));
+            assert!(m.catalog().unwrap_err().contains("SHA256SUMS"));
+        }
+    }
+    #[test]
+    fn releases_opt_in_shows_previews_but_prefers_a_final_of_the_same_version() {
+        for (name, tag, expected) in [
+            ("preview", "v2.0.0-beta.1", "v2.0.0-beta.1"),
+            ("stable", "v1.0.0-beta.1", "v1.0.0"),
+        ] {
+            let (url, _) = server(vec![
+                ("200 OK", API.replace("v2.0.0-beta.1", tag)),
+                ("200 OK", sums()),
+                ("200 OK", sums()),
+            ]);
+            let catalog = crate::releases::fixture(&url, true, Some(&dir(name))).unwrap();
+            assert_eq!(catalog.components[0].version, expected);
+        }
     }
 }

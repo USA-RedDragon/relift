@@ -1,0 +1,10 @@
+[
+  {"tag_name":"v2.0.0-beta.1","draft":false,"prerelease":true,"assets":[
+    {"name":"relift-linux-x64","size":4,"browser_download_url":"BASE/beta/relift-linux-x64"},
+    {"name":"SHA256SUMS","size":83,"browser_download_url":"BASE/beta/SHA256SUMS"}]},
+  {"tag_name":"v1.0.0","draft":false,"prerelease":false,"assets":[
+    {"name":"relift-linux-x64","size":4,"browser_download_url":"BASE/v1/relift-linux-x64"},
+    {"name":"runtime-gb-linux-x64.tar.zst","size":123,"browser_download_url":"BASE/v1/runtime-gb-linux-x64.tar.zst"},
+    {"name":"unrelated.txt","size":9,"browser_download_url":"BASE/v1/unrelated.txt"},
+    {"name":"SHA256SUMS","size":177,"browser_download_url":"BASE/v1/SHA256SUMS"}]}
+]

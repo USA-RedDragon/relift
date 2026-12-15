@@ -311,6 +311,7 @@ impl ApplicationHandler for App {
 
 fn main() {
     let mut args = std::env::args().skip(1);
+    let mut preview = false;
     let (mut components_dir, mut components_index) = (None::<std::path::PathBuf>, None::<String>);
     let (mut shot, mut paths, mut cli, mut jobs, mut dump) = (
         None,
@@ -340,6 +341,7 @@ fn main() {
             "--components-dir" => {
                 components_dir = Some(args.next().expect("--components-dir <path>").into());
             }
+            "--prereleases" => preview = true,
             "--components-index" => {
                 components_index = Some(args.next().expect("--components-index <path>"));
             }
@@ -378,19 +380,13 @@ fn main() {
     let mut launcher = Launcher::default();
     launcher.relift = backend.cli().map(Into::into);
     launcher.library_root = backend.paths().first().cloned();
-    // The components list is the release's index: a path or file:// address given here or in
-    // RELIFT_COMPONENTS_INDEX. With none, the launcher says nothing is published to fetch.
     let index = components_index.or_else(|| {
         std::env::var("RELIFT_COMPONENTS_INDEX")
             .ok()
             .filter(|v| !v.is_empty())
     });
     let root = components_dir.or_else(relift_launcher::default_components_root);
-    launcher.components = relift_launcher::Manager::new(
-        root,
-        index.as_deref(),
-        std::sync::Arc::new(relift_launcher::AnyTransport),
-    );
+    launcher.components = relift_launcher::Manager::desktop(root, index.as_deref(), preview);
     let mut app = App {
         close: Close::Open,
         gfx: None,
