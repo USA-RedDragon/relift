@@ -1146,6 +1146,11 @@ TEST(nvn_pipe_motion_accepts_only_the_same_depth_after_camera_selection)
     rect[2]--;
     CHECK(!nvn_motion_confirm_depth(&c, &depth, 13, rect, c.crop));
     CHECK(!nvn_motion_confirm_depth(&c, &depth, 13, c.viewport, rect));
+    rect[0] = 1000;
+    CHECK(!nvn_motion_capture_depth(&c, &target, 13, rect, rect));
+    rect[0] = UINT32_MAX;
+    CHECK(!nvn_motion_capture_depth(&c, &target, 13, rect, rect));
+    rect[0] = 0;
     target.layer = 1;
     CHECK(!nvn_motion_capture_depth(&c, &target, 13, rect, rect));
 }

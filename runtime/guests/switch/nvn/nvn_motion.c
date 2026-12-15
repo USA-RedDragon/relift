@@ -269,7 +269,8 @@ bool nvn_motion_capture_depth(nvn_motion_candidate *c, const rt *target, uint64_
     const vimg *v = target->v;
     *c = (nvn_motion_candidate){ 0 };
     if (!v || !v->image || v->d.samples > 1 || target->level || target->layer || target->layers != 1 ||
-        !viewport[2] || !viewport[3] || !crop[2] || !crop[3])
+        !viewport[2] || !viewport[3] || !crop[2] || !crop[3] || (uint64_t)viewport[0] + viewport[2] > v->d.width ||
+        (uint64_t)viewport[1] + viewport[3] > v->d.height)
         return false;
     c->depth = v;
     c->image = v->image;
