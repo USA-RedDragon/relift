@@ -710,6 +710,11 @@ static bool sceneup_run(replay *r, vimg *v)
     in.out = (rl_upscale_image){ .handle = (uint64_t)(uintptr_t)U.store, .width = nw, .height = nh,
                                  .image = (uint64_t)(uintptr_t)U.image, .format = VK_FORMAT_R8G8B8A8_UNORM };
     in.out_rect = (rl_upscale_rect){ 0, 0, nw, nh };
+    /* note_ui selected an sRGB resolve. Both storage and sampled UNORM aliases expose the encoded bytes.
+     * Linear providers need the inverse transfer on input and the forward transfer before the UI draws. */
+    uint32_t provider = rl_upscaler_choice(U.u);
+    if (v->format == VK_FORMAT_R8G8B8A8_SRGB && (provider == RL_UPSCALE_FSR4 || provider == RL_UPSCALE_XESS))
+        in.color_transfer = RL_UPSCALE_TRANSFER_SRGB;
     in.pre_exposure = 1.0f;
     jitter_of_frame(in.jitter);
     in.reset = in.reset || !U.last;

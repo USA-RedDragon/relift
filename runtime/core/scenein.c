@@ -253,9 +253,12 @@ bool rl_scenein_before(rl_scenein *s, uint64_t cmd, const rl_upscale_inputs *in,
             first_use(s, cmd, s->color.image);
             s->color_fresh = false;
         }
-        /* The sampled view unpacks RGB9E5. Keep the transfer encoded until after upscaling. */
+        /* RGB9E5 unpacks in the view. A UNORM alias of the sRGB resolve needs a transfer as well. */
+        bool srgb = in->color_transfer == RL_UPSCALE_TRANSFER_SRGB;
+        if (srgb)
+            stage->color_transfer = RL_UPSCALE_TRANSFER_LINEAR;
         rl_upscale_rect rect = { 0, 0, in->color.width, in->color.height };
-        if (!convert(s, cmd, in->color.handle, s->color.view, rect, RL_UPSCALE_TRANSFER_LINEAR))
+        if (!convert(s, cmd, in->color.handle, s->color.view, rect, srgb ? RL_UPSCALE_TRANSFER_SRGB : RL_UPSCALE_TRANSFER_LINEAR))
             return false;
         rl_ffx_barrier(&s->vk, cmd, cs, rw_access, cs, rw_access);
         stage->color = (rl_upscale_image){ .handle = s->color.view, .image = s->color.image,
@@ -327,7 +330,10 @@ bool rl_scenein_after(rl_scenein *s, uint64_t cmd, const rl_upscale_inputs *in)
         return true;
     if (!s || !cmd || s->used == RECORDS || !s->picture.image)
         return false;
-    return convert(s, cmd, s->picture.view, in->out.handle, in->out_rect, in->color_transfer);
+    /* decode.comp: the sRGB return pass encodes rather than decodes. */
+    enum { TO_SRGB = 3 };
+    uint32_t transfer = in->color_transfer == RL_UPSCALE_TRANSFER_SRGB ? TO_SRGB : in->color_transfer;
+    return convert(s, cmd, s->picture.view, in->out.handle, in->out_rect, transfer);
 }
 
 static bool convert(rl_scenein *s, uint64_t cmd, rlvk_handle src, rlvk_handle dst, rl_upscale_rect rect, uint32_t transfer)
