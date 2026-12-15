@@ -52,7 +52,9 @@ for mode in $modes; do
 for b in $list; do
     name=${b%.*}
     dir=$here/$name
-    proj=$work/$b
+    # The folder's name is the project's cache key (~/.cache/relift/projects/<name>): the arch suffix keeps the i386
+    # and x86-64 builds of one program, which CI runs at once, out of each other's cache.
+    proj=$work/$b$sfx
     tag=$b
     forced=false
     cold=false
@@ -61,7 +63,7 @@ for b in $list; do
     cold) cold=true ;;
     esac
     if [ "$mode" != auto ]; then
-        proj=$work/$b.$mode
+        proj=$work/$b$sfx.$mode
         tag="$b ($mode)"
     fi
     mkdir -p "$proj"
