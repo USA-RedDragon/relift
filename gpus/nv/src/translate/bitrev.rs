@@ -190,11 +190,10 @@ fn run_from(insts: &[Inst], leaders: &HashSet<usize>, h: usize) -> Option<usize>
     let mut b: Option<u8> = None;
     // Steps of the run in order: stage, then 0 mask-high, 1 mask-low, 2 shift, 3 add.
     let (mut stage, mut step) = (0usize, 0usize);
-    for j in h + 1..insts.len().min(h + 1 + WINDOW) {
+    for (j, i) in insts.iter().enumerate().skip(h + 1).take(WINDOW) {
         if leaders.contains(&j) {
             return None;
         }
-        let i = &insts[j];
         let (hi, lo, n) = STAGES[stage];
         let hit = match step {
             0 => and_mask(i)
@@ -239,10 +238,10 @@ pub(crate) fn plan(code: &Code) -> State {
     let mut leaders = HashSet::new();
     for i in insts {
         for o in &i.ops {
-            if let Operand::Target(t) = o {
-                if *t >= 0 {
-                    leaders.insert((*t / 16) as usize);
-                }
+            if let Operand::Target(t) = o
+                && *t >= 0
+            {
+                leaders.insert((*t / 16) as usize);
             }
         }
     }
