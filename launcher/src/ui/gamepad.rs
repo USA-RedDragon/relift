@@ -129,6 +129,8 @@ pub struct Gamepads {
     since: Instant,
     pads: std::collections::HashMap<gilrs::GamepadId, Buttons>,
     preset: Option<Family>,
+    #[cfg(debug_assertions)]
+    replay: Option<(Buttons, std::sync::mpsc::Receiver<Button>)>,
 }
 
 impl Gamepads {
@@ -141,12 +143,52 @@ impl Gamepads {
             since: Instant::now(),
             pads: Default::default(),
             preset: None,
+            #[cfg(debug_assertions)]
+            replay: None,
         })
     }
     /// Start in controller mode with this family's prompts, as if its first button was pressed.
     /// For `--pad` captures and handhelds that report no event until the first press.
     /// Returns `None` for an unknown family name.
     pub fn with_family(mut self, name: &str) -> Option<Self> {
+        #[cfg(debug_assertions)]
+        if let Some(name) = name.strip_suffix(":stdin") {
+            let family = Family::parse(name)?;
+            self.preset = Some(family);
+            let (tx, rx) = std::sync::mpsc::sync_channel(16);
+            self.replay = Some((
+                Buttons {
+                    family,
+                    ..Default::default()
+                },
+                rx,
+            ));
+            std::thread::spawn(move || {
+                for line in std::io::stdin().lines().map_while(Result::ok) {
+                    let button = match line.trim() {
+                        "up" => Button::DPadUp,
+                        "down" => Button::DPadDown,
+                        "left" => Button::DPadLeft,
+                        "right" => Button::DPadRight,
+                        "south" => Button::South,
+                        "east" => Button::East,
+                        "west" => Button::West,
+                        "north" => Button::North,
+                        "lb" => Button::LeftTrigger,
+                        "rb" => Button::RightTrigger,
+                        "start" => Button::Start,
+                        _ => {
+                            eprintln!("Unknown controller button: {line}");
+                            break;
+                        }
+                    };
+                    if tx.send(button).is_err() {
+                        break;
+                    }
+                }
+            });
+            return Some(self);
+        }
         self.preset = Some(Family::parse(name)?);
         Some(self)
     }
@@ -159,6 +201,17 @@ impl Gamepads {
         if !raw.focused {
             self.pads.clear();
             while self.source.next_event().is_some() {}
+            return;
+        }
+        #[cfg(debug_assertions)]
+        if let Some((pad, rx)) = &mut self.replay {
+            if let Ok(button) = rx.try_recv() {
+                let code = button.to_nec().expect("mapped controller button");
+                if let Some(key) = pad.event(EventType::ButtonPressed(button, code), now) {
+                    inject(ctx, raw, pad.family, key);
+                }
+                pad.event(EventType::ButtonReleased(button, code), now);
+            }
             return;
         }
         while let Some(e) = self.source.next_event() {
@@ -246,6 +299,12 @@ mod tests {
         assert_eq!(Family::parse("switch"), Some(Family::Nintendo));
         assert_eq!(Family::parse("xbox"), Some(Family::Xbox));
         assert_eq!(Family::parse("atari"), None);
+    }
+    #[cfg(all(target_os = "linux", debug_assertions))]
+    #[test]
+    fn debug_capture_accepts_controller_input_without_a_virtual_device() {
+        let pad = Gamepads::open().expect("gamepad listener");
+        assert!(pad.with_family("xbox:stdin").is_some());
     }
     #[test]
     fn android_native_buttons_use_controller_hints() {

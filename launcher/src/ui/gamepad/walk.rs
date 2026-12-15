@@ -350,6 +350,16 @@ fn mod_options_with_the_controller() {
 }
 
 #[test]
+fn controller_preset_focuses_the_first_title_without_a_button_press() {
+    for width in [1280, 390] {
+        let mut w = Walk::new(width);
+        crate::ui::navigation::gamepad(&w.ctx, Family::Xbox);
+        w.settle();
+        w.check("initial pad focus", "Project 1");
+    }
+}
+
+#[test]
 fn keyboard_alone_reaches_the_same_stops() {
     for width in [1280, 390] {
         let mut w = Walk::new(width);
