@@ -156,18 +156,44 @@ fn arg(s: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<String> {
 }
 
 fn lower(body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<String> {
-    let out = match &ty.results[..] {
+    if let Some(rest) = body.strip_prefix(
+        "const table = wasm.__wbindgen_externrefs; table.set(0, undefined); table.set(",
+    ) {
+        let offset = rest.split_once(',')?.0.parse::<u32>().ok()?;
+        let values = ["undefined", "null", "true", "false"];
+        let expected = values
+            .iter()
+            .enumerate()
+            .map(|(j, v)| format!("table.set({}, {v});", u64::from(offset) + j as u64))
+            .collect::<Vec<_>>()
+            .join(" ");
+        return (format!("table.set({rest}") == expected)
+            .then(|| format!("return rlw_seed(c, mem, {offset}u);"));
+    }
+    let mut out = match &ty.results[..] {
         [] => 'v',
         [t] => scalar(*t)?,
         _ => return None,
     };
-    let expr = body
+    let expr = if let Some(s) = body
         .strip_prefix("const ret = ")
-        .and_then(|s| s.strip_suffix("; return ret;"))
-        .or_else(|| body.strip_suffix(';'))?;
+        .and_then(|s| s.strip_suffix("; return isLikeNone(ret) ? 0 : addToExternrefTable0(ret);"))
+    {
+        out = 'o';
+        s
+    } else {
+        body.strip_prefix("const ret = ")
+            .and_then(|s| s.strip_suffix("; return ret;"))
+            .or_else(|| body.strip_suffix(';'))?
+    };
     let mut code = String::new();
     let mut n = 0;
-    let value = if expr == "new Object()" {
+    let value = if ["globalThis", "window", "self"]
+        .iter()
+        .any(|g| expr == format!("typeof {g} === 'undefined' ? undefined : {g}"))
+    {
+        "rlw_retain(r, host->global)".into()
+    } else if expr == "new Object()" {
         "rlw_object(r)".into()
     } else if let Some((receiver, member)) = expr.split_once('.') {
         let i = index(receiver, ty)?;
@@ -227,6 +253,12 @@ pub fn generate(bytes: &[u8], js: &str) -> Result<Shims, String> {
     let m = relift_wasm_formats::parse(bytes).map_err(|e| format!("{e:?}"))?;
     let mut bodies = bodies(js)?;
     let enums = enums(js);
+    let allocator = js
+        .split_once("function addToExternrefTable0(obj) {")
+        .and_then(|(_, s)| s.trim_start().strip_prefix("const idx = wasm."))
+        .and_then(|s| s.split_once("();"))
+        .map(|(s, _)| s)
+        .filter(|s| ident(s));
     let mut symbols = BTreeSet::new();
     let mut c = String::from("\n#include \"bindgen.h\"\n");
     let mut unsupported = Vec::new();
@@ -245,10 +277,14 @@ pub fn generate(bytes: &[u8], js: &str) -> Result<Shims, String> {
         let _ = writeln!(c, "RL_LIFTED({symbol}) {{");
         if let Some(code) = lower(&body, &m.types[index as usize], &enums) {
             c.push_str("    rlw_bindgen *host = c->host;\n    if (!host) return rl_wasm_trap(c, mem, RL_WASM_TRAP_UNSUPPORTED, c->pc);\n    rlw_realm *r = host->realm;\n");
+            let _ = writeln!(c, "    (void)r; host->active_import = \"{symbol}\";");
+            if let Some(alloc) = allocator {
+                let _ = writeln!(c, "    host->allocator = \"{alloc}\";");
+            }
             let _ = writeln!(c, "    {code}");
         } else {
             unsupported.push(name.clone());
-            c.push_str("    return rl_wasm_trap(c, mem, RL_WASM_TRAP_UNSUPPORTED, c->pc);\n");
+            let _ = writeln!(c, "    return rlw_unsupported(c, mem, \"{symbol}\");");
         }
         c.push_str("}\n");
     }

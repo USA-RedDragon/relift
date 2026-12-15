@@ -1,6 +1,7 @@
 #include "bindgen.h"
 
 #include <stdlib.h>
+#include <stdio.h>
 
 #define RLW_VIEW 1u
 
@@ -48,16 +49,84 @@ rlw_val rlw_method(rl_ctx *c, rlw_val self, const char *key, const rlw_val *args
     rlw_realm *r = ((rlw_bindgen *)c->host)->realm;
     rlw_val fn = rlw_get(r, self, key);
     if (rlw_kind(r, fn) != RLW_K_FUNCTION)
-        c->trap = RL_WASM_TRAP_UNSUPPORTED;
+        rlw_unsupported(c, NULL, ((rlw_bindgen *)c->host)->active_import);
     rlw_val value = rlw_call(r, fn, self, args, n);
     rlw_release(r, fn);
     return value;
+}
+
+uint64_t rlw_unsupported(rl_ctx *c, uint8_t *mem, const char *name)
+{
+    fprintf(stderr, "wasm: unsupported import %s\n", name);
+    return rl_wasm_trap(c, mem, RL_WASM_TRAP_UNSUPPORTED, c->pc);
+}
+
+static rl_wasm_table *externrefs(rl_ctx *c)
+{
+    int64_t t = rl_wasm_export_index(c->mod, "__wbindgen_externrefs", RL_WASM_TABLE);
+    return t < 0 ? NULL : &c->tables[t];
+}
+
+uint64_t rlw_seed(rl_ctx *c, uint8_t *mem, uint32_t first)
+{
+    rl_wasm_table *t = externrefs(c);
+    if (!t || first == 0 || (uint64_t)first + 4 > t->size)
+        return rl_wasm_trap(c, mem, RL_WASM_TRAP_TABLE, c->pc);
+    t->e[0].value = RLW_UNDEFINED;
+    for (unsigned i = 0; i < 4; i++)
+        t->e[first+i].value = i;
+    return RL_OK;
+}
+
+static uint64_t invoke(rl_ctx *c, uint8_t *mem, const char *name, const uint64_t *args, unsigned n,
+                       uint64_t *result, unsigned nr)
+{
+    int64_t f = rl_wasm_export_index(c->mod, name, RL_WASM_FUNC);
+    if (f < 0 || c->mod->func_arity[f][0] != n || c->mod->func_arity[f][1] != nr)
+        return rl_wasm_trap(c, mem, RL_WASM_TRAP_SIGNATURE, c->pc);
+    uint64_t *fp = c->fp;
+    if (c->depth >= c->depth_max || (uint64_t)(c->fp_hi - fp) < c->mod->func_frame[f])
+        return rl_wasm_trap(c, mem, RL_WASM_TRAP_STACK, c->pc);
+    for (unsigned i = 0; i < n; i++)
+        fp[i] = args[i];
+    c->depth++;
+    uint64_t rc = c->mod->funcs[f](c, mem);
+    c->depth--;
+    c->fp = fp;
+    if (rc == RL_OK)
+        for (unsigned i = 0; i < nr; i++)
+            result[i] = fp[i];
+    return rc;
+}
+
+static uint64_t optional(rl_ctx *c, uint8_t *mem, rlw_val v)
+{
+    rlw_bindgen *host = c->host;
+    if (v == RLW_UNDEFINED || v == RLW_NULL) {
+        c->fp[0] = 0;
+        return RL_OK;
+    }
+    uint64_t i;
+    const char *alloc = host->allocator;
+    if (!alloc || invoke(c, mem, alloc, NULL, 0, &i, 1)) {
+        rlw_release(host->realm, v);
+        return alloc ? RL_PENDING : rlw_unsupported(c, mem, host->active_import);
+    }
+    rl_wasm_table *t = externrefs(c);
+    if (!t || i >= t->size) {
+        rlw_release(host->realm, v);
+        return rl_wasm_trap(c, mem, RL_WASM_TRAP_TABLE, c->pc);
+    }
+    t->e[i].value = v;
+    c->fp[0] = i;
+    return RL_OK;
 }
 
 uint64_t rlw_result(rl_ctx *c, uint8_t *mem, rlw_val v, char type)
 {
     rlw_realm *r = ((rlw_bindgen *)c->host)->realm;
     switch (type) {
+    case 'o': return optional(c, mem, v);
     case 'r':
         c->fp[0] = v;
         return RL_OK;
