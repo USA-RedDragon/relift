@@ -8,7 +8,7 @@
 
 static int visit(struct dl_phdr_info *info, size_t size, void *opaque)
 {
-    if (size < 32 || info->dlpi_addr != 0x10000 || !info->dlpi_phnum || info->dlpi_name[0] != 's')
+    if (size < 32 || info->dlpi_addr != 0x10000 || !info->dlpi_phnum || info->dlpi_name[0] != '.')
         return 1;
     for (int i = 0; i < info->dlpi_phnum; ++i)
         if (info->dlpi_phdr[i].p_type == PT_LOAD)
@@ -18,6 +18,12 @@ static int visit(struct dl_phdr_info *info, size_t size, void *opaque)
 
 uint64_t choose(uint64_t which)
 {
+    if (which == 8) {
+        Dl_info info = {0};
+        if (!dladdr(__builtin_return_address(0), &info))
+            return 1;
+        return info.dli_fname[0] == '.' && info.dli_fname[1] == '/' && !info.dli_saddr ? 42 : 2;
+    }
     if (which == 7) {
         int code = 42;
         return dl_iterate_phdr(visit, &code);
@@ -26,7 +32,7 @@ uint64_t choose(uint64_t which)
         Dl_info info = {0};
         if (dladdr((void *)1, &info) || !dladdr("literal", &info))
             return 1;
-        return (uintptr_t)info.dli_fbase == 0x10000 && info.dli_fname[0] == 's' && !info.dli_saddr ? 42 : 2;
+        return (uintptr_t)info.dli_fbase == 0x10000 && info.dli_fname[0] == '.' && info.dli_fname[1] == '/' && info.dli_fname[2] == 's' && !info.dli_saddr ? 42 : 2;
     }
     if (which == 5) {
         struct timespec t = {0};

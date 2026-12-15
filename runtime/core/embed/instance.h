@@ -38,7 +38,7 @@ typedef struct {
     uint64_t heap_lo, heap_top, heap_hi, bins[32];
     struct embed_vk *vk;
 #ifdef EMBED_SYSV
-    uint64_t module_name;
+    uint64_t module_name, caller_name;
     struct sysv_exit *exits;
     struct sysv_var {
         uint64_t addr, size;
