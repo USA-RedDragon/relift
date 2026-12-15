@@ -26,6 +26,15 @@ int main(void)
     uint64_t r;
     assert(!winprobe_call_ask(a, 7, &r) && r == 27);
     puts("PE: eager + delay imports, guest pointer mapping and reentrant host OK");
+    uint64_t g = 0, g2 = 0;
+    assert(winprobe_guest_alloc(a, 64, &g) == 0 && g && !(g & 15));
+    uint64_t *p = winprobe_guest_ptr(a, g, 64);
+    assert(p && !winprobe_guest_ptr(a, g, 1u << 20) && !winprobe_guest_ptr(a, 8, 8));
+    p[3] = 0x1234567890;
+    assert(!winprobe_call_peek(a, g + 24, &r) && r == 0x1234567890);
+    assert(winprobe_guest_alloc(a, (uint64_t)1 << 40, &g2) == WINPROBE_RESOURCE);
+    assert(!winprobe_guest_free(a, g) && winprobe_guest_free(a, g + 8) == WINPROBE_ARGUMENT);
+    puts("PE: host-owned guest buffers OK");
     assert(!winprobe_call_mix(a, 2, 2., 4, 4.f, 6, &r));
     assert(r == 37 + 2 + 1024 + 3 * 4 + 129 + 7 * 6);
     assert(winprobe_call_peek(a, UINT64_MAX, &r) == WINPROBE_MEMORY);
