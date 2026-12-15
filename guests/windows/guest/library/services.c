@@ -2,6 +2,18 @@
  * the CRT heap, string and init/exit helpers, kernel32 locks, one-time init,
  * last-error and errno slots, module lookup and clocks. */
 typedef unsigned long long word;
+__declspec(dllimport) void _Cnd_init_in_situ(void *);
+__declspec(dllimport) void _Cnd_destroy_in_situ(void *);
+__declspec(dllimport) int _Cnd_broadcast(void *);
+__declspec(dllimport) int _Mtx_current_owns(void *);
+__declspec(dllexport) word condition(word live) {
+    word cv[10] = {0, 1, 0, 0, 0, 0, 0, 0, 0, 42};
+    _Cnd_init_in_situ(cv);
+    if (cv[1] || cv[9] != 42 || _Cnd_broadcast(cv)) return 0;
+    cv[1] = live;
+    _Cnd_destroy_in_situ(cv);
+    return 1;
+}
 __declspec(dllimport) void epCreate(void *) __asm__("?__ExceptionPtrCreate@@YAXPEAX@Z");
 __declspec(dllimport) void epDestroy(void *) __asm__("?__ExceptionPtrDestroy@@YAXPEAX@Z");
 __declspec(dllimport) void epCopy(void *, const void *) __asm__("?__ExceptionPtrCopy@@YAXPEAXPEBX@Z");
@@ -298,7 +310,7 @@ __declspec(dllexport) word mutexes(word x)
     static __declspec(align(16)) unsigned char plain[80], rec[80];
     _Mtx_init_in_situ(plain, 2);
     _Mtx_init_in_situ(rec, 2 | 0x100);
-    if (_Mtx_lock(plain) || _Mtx_lock(rec) || _Mtx_lock(rec))
+    if (_Mtx_current_owns(plain) || _Mtx_lock(plain) || !_Mtx_current_owns(plain) || _Mtx_lock(rec) || _Mtx_lock(rec))
         return 1;
     _Mtx_unlock(rec);
     _Mtx_unlock(rec);

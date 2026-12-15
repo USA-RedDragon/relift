@@ -35,6 +35,8 @@ int main(void)
     assert(!svcprobe_open(&cfg, &a));
     uint64_t r;
     assert(!svcprobe_call_exception_state(a, 0, &r) && r == 1);
+    assert(!svcprobe_call_condition(a, 0, &r) && r == 1);
+    assert(svcprobe_call_condition(a, 1, &r) == SVCPROBE_BUSY);
     assert(svcprobe_call_exception_state(a, 1, &r) == SVCPROBE_GUEST);
     assert(!svcprobe_call_casts(a, &r) && r == 1);
     assert(!svcprobe_call_counters(a, &r) && r == 123000);
