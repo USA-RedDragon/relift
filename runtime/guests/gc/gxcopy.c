@@ -8,38 +8,54 @@
 
 #include <math.h>
 
-static void sample(const gx_source *s, unsigned x, int y, uint8_t rgba[4])
+/* Clamp once per scanline. A partial texture tile may extend beyond the
+ * source; the final texel and scanline repeat into the padding. */
+static const uint8_t *source_row(const gx_source *s, int y)
 {
-    if (x >= s->width)
-        x = s->width - 1;
     y += (int)s->top;
     int rows = (int)(s->top + s->height + s->bottom);
     if (y < 0)
         y = 0;
     if (y >= rows)
         y = rows - 1;
-    uint32_t word;
-    memcpy(&word, s->words + 4 * (s->width * (unsigned)y + x), 4);
-    gx_efb_rgba(word, s->copy->pixel_format, rgba);
+    return s->words + 4 * s->width * (unsigned)y;
 }
 
-static void filtered(const gx_source *s, unsigned x, int y, uint8_t rgba[4])
+static inline void unpack(const uint8_t *row, unsigned x, unsigned fmt, uint8_t rgba[4])
+{
+    uint32_t word;
+    memcpy(&word, row + 4 * x, 4);
+    gx_efb_rgba(word, fmt, rgba);
+}
+
+void gx_filter_row(const gx_source *s, unsigned y, uint8_t (*restrict out)[4])
 {
     const rlfl_copy *c = s->copy;
-    sample(s, x, y, rgba);
-    if (!c->filter[0] && c->filter[1] == 64 && !c->filter[2] && !c->gamma)
-        return;
-    uint8_t above[4], below[4];
-    sample(s, x, y - 1, above);
-    sample(s, x, y + 1, below);
-    for (unsigned k = 0; k < 3; k++) {
-        unsigned sum = c->filter[0] * above[k] + c->filter[1] * rgba[k] + c->filter[2] * below[k];
-        unsigned value = (sum >> 6) & 511;
-        if (value > 255)
-            value = 255;
-        if (c->gamma)
-            value = (unsigned)(255.0f * powf((float)value / 255.0f, 1.0f / (c->gamma == 1 ? 1.7f : 2.2f)));
-        rgba[k] = (uint8_t)value;
+    const uint8_t *mid = source_row(s, (int)y);
+    const uint8_t *top = source_row(s, (int)y - 1);
+    const uint8_t *bot = source_row(s, (int)y + 1);
+    unsigned fmt = c->pixel_format;
+    if (!c->filter[0] && c->filter[1] == 64 && !c->filter[2]) {
+        for (unsigned x = 0; x < s->width; x++)
+            unpack(mid, x, fmt, out[x]);
+    } else {
+        for (unsigned x = 0; x < s->width; x++) {
+            uint8_t above[4], below[4];
+            unpack(mid, x, fmt, out[x]);
+            unpack(top, x, fmt, above);
+            unpack(bot, x, fmt, below);
+            for (unsigned k = 0; k < 3; k++) {
+                unsigned sum = c->filter[0] * above[k] + c->filter[1] * out[x][k] + c->filter[2] * below[k];
+                unsigned v = (sum >> 6) & 511;
+                out[x][k] = (uint8_t)(v > 255 ? 255 : v);
+            }
+        }
+    }
+    if (c->gamma) {
+        float power = 1.0f / (c->gamma == 1 ? 1.7f : 2.2f);
+        for (unsigned x = 0; x < s->width; x++)
+            for (unsigned k = 0; k < 3; k++)
+                out[x][k] = (uint8_t)(255.0f * powf((float)out[x][k] / 255.0f, power));
     }
 }
 
@@ -48,10 +64,8 @@ typedef struct yuv {
     int y, u, v;
 } yuv;
 
-static yuv convert(const gx_source *s, unsigned x, unsigned y)
+static yuv convert(const uint8_t p[4])
 {
-    uint8_t p[4];
-    filtered(s, x, (int)y, p);
     int r = p[0], g = p[1], b = p[2];
     return (yuv){ 16 + ((66 * r + 129 * g + 25 * b + 128) >> 8),
                   (-38 * r - 74 * g + 112 * b + 128) >> 8,
@@ -67,13 +81,15 @@ void gx_display_copy(gx_memory mem, const gx_source *s)
     unsigned height = 1 + (s->height - 1) * num / den;
     unsigned step = c->field & 2 ? 2 : 1;
     uint8_t row[RL_GXVK_EFB_W * 2];
+    uint8_t pixels[RL_GXVK_EFB_W][4];
     unsigned last = UINT32_MAX;
     for (unsigned line = step == 2 ? c->field & 1 : 0; line < height; line += step) {
         unsigned y = line * den / num;
         if (y != last) {
-            yuv prev = convert(s, 0, y);
+            gx_filter_row(s, y, pixels);
+            yuv prev = convert(pixels[0]);
             for (unsigned x = 0; x < s->width; x += 2) {
-                yuv a = convert(s, x, y), b = convert(s, x + 1, y);
+                yuv a = convert(pixels[x]), b = convert(pixels[x + 1 < s->width ? x + 1 : x]);
                 /* Chroma is co-sited at the even pixel (Dolphin SW EncodeXFB). */
                 row[2 * x] = (uint8_t)a.y;
                 row[2 * x + 1] = (uint8_t)(128 + ((prev.u + 2 * a.u + b.u) >> 2));
@@ -105,24 +121,6 @@ void gx_scanline(const uint8_t *src, uint8_t *out, unsigned width)
         out[4 * x + 2] = channel(y + 2.017f * u);
         out[4 * x + 3] = 255;
     }
-}
-
-static void texel(const gx_source *s, unsigned x, unsigned y, uint8_t p[4])
-{
-    if (!s->copy->half_scale) {
-        filtered(s, x, (int)y, p);
-    } else {
-        unsigned sum[4] = { 0 };
-        for (unsigned i = 0; i < 4; i++) {
-            filtered(s, 2 * x + i % 2, (int)(2 * y + i / 2), p);
-            for (unsigned k = 0; k < 4; k++)
-                sum[k] += p[k];
-        }
-        for (unsigned k = 0; k < 4; k++)
-            p[k] = (uint8_t)(sum[k] >> 2);
-    }
-    if (s->copy->intensity)
-        p[0] = (uint8_t)(16 + ((66 * p[0] + 129 * p[1] + 25 * p[2]) >> 8));
 }
 
 static void pack(uint8_t *tile, unsigned i, unsigned format, const uint8_t p[4])
@@ -170,12 +168,26 @@ void gx_texture_copy(gx_memory mem, const gx_source *s)
     unsigned cols = (s->width - 1) / (tw * factor) + 1;
     unsigned rows = (s->height - 1) / (th * factor) + 1;
     uint8_t row[RL_GXVK_EFB_W * 16];
+    uint8_t a[RL_GXVK_EFB_W][4], b[RL_GXVK_EFB_W][4];
     for (unsigned y = 0; y < rows; y++) {
-        for (unsigned x = 0; x < cols; x++) {
-            for (unsigned i = 0; i < tw * th; i++) {
+        for (unsigned line = 0; line < th; line++) {
+            unsigned sy = (y * th + line) * factor;
+            gx_filter_row(s, sy, a);
+            if (c->half_scale)
+                gx_filter_row(s, sy + 1, b);
+            for (unsigned x = 0; x < cols * tw; x++) {
+                unsigned left = x * factor < s->width ? x * factor : s->width - 1;
                 uint8_t p[4];
-                texel(s, x * tw + i % tw, y * th + i / tw, p);
-                pack(row + bytes * x, i, fmt, p);
+                if (c->half_scale) {
+                    unsigned right = left + 1 < s->width ? left + 1 : left;
+                    for (unsigned k = 0; k < 4; k++)
+                        p[k] = (uint8_t)((a[left][k] + a[right][k] + b[left][k] + b[right][k]) >> 2);
+                } else {
+                    memcpy(p, a[left], 4);
+                }
+                if (c->intensity)
+                    p[0] = (uint8_t)(16 + ((66 * p[0] + 129 * p[1] + 25 * p[2]) >> 8));
+                pack(row + bytes * (x / tw), line * tw + x % tw, fmt, p);
             }
         }
         if (!gx_store(mem, c->dest + (uint64_t)c->stride * y, row, cols * bytes))
