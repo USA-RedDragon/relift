@@ -19,6 +19,8 @@ const STEPS: [&str; 6] = [
 pub(super) struct SourceView {
     pub(super) closed: bool,
     standalone: bool,
+    /// The library title of the game a project screen belongs to, for the header's back control.
+    pub(super) game: String,
     reasons: Vec<String>,
     selection: Option<(PathBuf, SourceInspection)>,
     manual: Option<&'static str>,
@@ -51,6 +53,15 @@ enum Kind {
 
 pub(in crate::ui) mod build;
 pub(super) mod review;
+
+/// A title that fits the header's back control.
+fn short(title: &str) -> String {
+    let mut t: String = title.chars().take(16).collect();
+    if title.chars().count() > 16 {
+        t.push('…');
+    }
+    t
+}
 
 impl SourceView {
     pub(super) fn can_go_back(&self) -> bool {
@@ -135,7 +146,7 @@ impl SourceView {
         }
         match &self.mods {
             Some(Ok(v)) if v.options.is_some() => Some("Mods".into()),
-            Some(Ok(v)) => Some(v.game_title().to_owned()),
+            Some(Ok(_)) => Some(short(&self.game)),
             _ => None,
         }
     }
@@ -193,6 +204,9 @@ impl SourceView {
                                 .reasons
                                 .iter()
                                 .any(|r| !r.starts_with("Updated:") && r != "Code patches changed");
+                        if view.options.is_some() {
+                            return;
+                        }
                         ui.horizontal(|ui| {
                             if action(ui, "Back", false, false) && !view.back() {
                                 self.closed = true;
@@ -943,6 +957,7 @@ fn back_in_a_games_mods_goes_up_one_level_never_to_the_library() {
     let dir = tempfile::tempdir().unwrap();
     let mut view = SourceView {
         standalone: true,
+        game: "Game".into(),
         mods: Some(Ok(mods_view::test_view(dir.path()))),
         ..Default::default()
     };

@@ -16,6 +16,7 @@ pub(super) struct Updates {
     scan: Option<std::thread::JoinHandle<Changes>>,
     next: Option<Instant>,
     back_to: Option<String>,
+    titles: BTreeMap<String, String>,
 }
 
 impl Updates {
@@ -45,6 +46,10 @@ impl Updates {
             return;
         }
         self.next = Some(now + Duration::from_secs(4));
+        self.titles = entries
+            .iter()
+            .map(|e| (e.id.clone(), e.title.clone()))
+            .collect();
         self.projects = entries
             .iter()
             .filter_map(|e| Some((e.id.clone(), lib.project(&e.id)?)))
@@ -98,6 +103,9 @@ impl Updates {
         ctx.request_repaint_after(Duration::from_millis(100));
     }
 
+    pub fn title(&self, id: &str) -> Option<&str> {
+        self.titles.get(id).map(String::as_str)
+    }
     pub fn take_return(&mut self) -> Option<String> {
         self.back_to.take()
     }
@@ -139,12 +147,16 @@ impl Launcher {
             return;
         }
         self.updates.back_to = Some(id.clone());
+        let game = self.updates.title(&id).unwrap_or_default().to_owned();
         self.source = Some(source_view::SourceView::existing(
             cli,
             project,
             &event,
             &self.components,
         ));
+        if let Some(view) = &mut self.source {
+            view.game = game;
+        }
         self.updates.next = None;
     }
 }
