@@ -3596,6 +3596,8 @@ void nvn_vk_dispatch_image(const vimg *v, uint32_t level, bool one_level, uint32
         return;
     if (write && nvn_flash_on())
         nvn_flash_wrote(v, level, layer);
+    if (write && !level && !layer && v->format == VK_FORMAT_B10G11R11_UFLOAT_PACK32)
+        nvn_motion_resolve(v);
     const nvn_tex_desc *d = &v->d;
     uint32_t nlev = d->levels ? d->levels : 1, nlay = range_of(v).layerCount;
     if (d->target == NVN_TARGET_3D || d->target == NVN_TARGET_BUFFER || !d->layer_stride || nlev > NVN_TEX_MAX_LEVELS ||

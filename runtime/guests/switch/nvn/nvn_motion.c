@@ -351,12 +351,20 @@ static bool want_now;
 
 bool nvn_motion_ui_boundary(bool same_resolve, bool depth, bool blend, uint32_t count, uint32_t targets)
 {
-    return same_resolve && !depth && blend && count == 6 && targets == 1;
+    return same_resolve && !depth && blend && (count == 6 || count == 30) && targets == 1;
+}
+
+void nvn_motion_resolve(const vimg *v)
+{
+    if (M.found && !M.upscaler_fields && M.cur && M.cur->sampled && v->d.width == M.crop[2] &&
+        v->d.height == M.crop[3])
+        M.resolve = v;
 }
 
 static rl_post_device device(void);
 
-/** @brief Some engines resolve a scene into sRGB, add the UI, then sample it into the UNORM display image.
+/** @brief A fullscreen triangle can resolve into sRGB or a compute pass can write a linear scene.
+ * UI quads follow on that same target, then a triangle or quad samples it into the UNORM display image.
  * Keep the resolve just before the first HUD quad, not the G-buffer or the final composite. Only the active
  * display crop is populated (handheld can be a subrectangle of a docked-size allocation). */
 static void note_ui(replay *r, bool depth, bool blend, uint32_t count)
@@ -368,8 +376,8 @@ static void note_ui(replay *r, bool depth, bool blend, uint32_t count)
     if (!v || gs->color[0].level || v->d.samples > 1 || !M.crop[2] || !M.crop[3] ||
         v->d.width < M.crop[0] + M.crop[2] || v->d.height < M.crop[1] + M.crop[3])
         return;
-    if (count == 3 && !depth && !blend) {
-        if (v->format == VK_FORMAT_R8G8B8A8_SRGB)
+    if ((count == 3 || count == 6) && !depth && !blend) {
+        if (count == 3 && v->format == VK_FORMAT_R8G8B8A8_SRGB)
             M.resolve = v;
         if (M.ui_token && v->format == VK_FORMAT_R8G8B8A8_UNORM)
             M.final_copy = v;

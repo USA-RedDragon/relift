@@ -17,6 +17,10 @@ TEST(nvn_motion_log_unset_or_zero_logs_nothing)
 
 TEST(nvn_motion_ui_starts_at_blended_quads_over_a_resolved_scene)
 {
+    CHECK(nvn_motion_ui_boundary(true, false, true, 30, 1));
+    CHECK(!nvn_motion_ui_boundary(false, false, true, 30, 1));
+    CHECK(!nvn_motion_ui_boundary(true, true, true, 30, 1));
+    CHECK(!nvn_motion_ui_boundary(true, false, false, 30, 1));
     CHECK(nvn_motion_ui_boundary(true, false, true, 6, 1));
     CHECK(!nvn_motion_ui_boundary(false, false, true, 6, 1));
     CHECK(!nvn_motion_ui_boundary(true, true, true, 6, 1));
