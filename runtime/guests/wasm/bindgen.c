@@ -71,6 +71,8 @@ rlw_val rlw_method(rl_ctx *c, rlw_val self, const char *key, const rlw_val *args
             return RLW_UNDEFINED;
         }
     }
+    if (rlw_kind(r,self)==RLW_K_FUNCTION && !strcmp(key,"call"))
+        return rlw_call(r,self,n ? args[0] : RLW_UNDEFINED,n ? args+1 : NULL,n ? n-1 : 0);
     if (rlw_kind(r, self) == RLW_K_PROMISE && !strcmp(key, "then"))
         return rlw_then(r, self, n ? args[0] : RLW_UNDEFINED, n > 1 ? args[1] : RLW_UNDEFINED);
     if (!strcmp(key, "_wbg_cb_unref") && unref_callback(r, self))

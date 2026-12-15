@@ -1102,3 +1102,37 @@ int main(void) {
         "wasm-enum-result",
     );
 }
+#[test]
+fn reflected_functions_receive_explicit_this() {
+    run(
+        r#"(module (import "./t.js" "invoke" (func (param externref externref externref) (result externref))))"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        invoke: function(arg0, arg1, arg2) {
+            const ret = arg0.call(arg1, arg2);
+            return ret;
+        },
+    };
+}"#,
+        r#"
+#include <assert.h>
+#include "bindgen.h"
+extern const rl_wasm_module t_module;
+static rlw_val method(rlw_realm *r,void *data,rlw_val self,const rlw_val *a,unsigned n) {
+    assert(self==RLW_FALSE && n==1); return rlw_retain(r,a[0]);
+}
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module,&mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm=r};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c,mem));
+    uint64_t a[]={rlw_function(r,method,NULL),RLW_FALSE,RLW_TRUE},v;
+    assert(!rl_wasm_call(c,mem,0,a,&v) && v==RLW_TRUE);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-reflected-method",
+    );
+}
