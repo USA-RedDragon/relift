@@ -1,0 +1,27 @@
+#ifndef RL_CUDA_LAUNCH_H
+#define RL_CUDA_LAUNCH_H
+
+#include <vulkan/vulkan.h>
+
+/* Immutable, build-generated metadata. One entry per specialized block shape. */
+typedef struct {
+    const char *name;
+    uint32_t block[3], arg_bytes, local_bytes, dynamic_shared;
+} rl_cu_kernel;
+
+typedef struct {
+    const char *sha256;
+    const rl_cu_kernel *functions;
+    size_t count;
+} rl_cu_module;
+
+enum { RL_CU_PARAMS = 0x160 };
+const rl_cu_module *rl_cu_load(const rl_cu_module *modules, size_t count, const void *data, size_t size);
+const rl_cu_kernel *rl_cu_find(const rl_cu_module *module, const char *name);
+/* Caller maps all pointers first, including the five entries in the one packed extras list.
+ * Destination must be disjoint from the source and unique to this dispatch until retirement. */
+VkResult rl_cu_pack(const rl_cu_kernel *kernel, const VkCuLaunchInfoNVX *info, void *bank, size_t capacity);
+VkResult rl_cu_record(VkCommandBuffer cmd, const rl_cu_kernel *kernel, const VkCuLaunchInfoNVX *info, void *bank,
+                      size_t capacity, VkPipeline pipeline, VkPipelineLayout layout, uint32_t count,
+                      const VkDescriptorSet *sets);
+#endif
