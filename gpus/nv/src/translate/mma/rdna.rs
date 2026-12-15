@@ -133,7 +133,12 @@ pub(crate) fn lower(c: &mut Ctx) {
         256
     };
     c.iface.host.warp_shared_bytes_per_warp += 4 * stride;
-    c.inexact("Wave32 WMMA accumulation differs from the guest tensor core".into());
+    let reason = if c.host.rdna_exact {
+        "Wave32 WMMA is near-exact: its correction threshold is measured, not guaranteed"
+    } else {
+        "Wave32 WMMA accumulation differs from the guest tensor core"
+    };
+    c.inexact(reason.into());
     c.cap(CAP_COOPERATIVE_MATRIX);
     c.cap(CAP_FLOAT16);
     c.exts.insert("SPV_KHR_cooperative_matrix");
@@ -560,13 +565,23 @@ impl State {
             );
             c.m.emit(op::I_ADD, u, &[at, lane])
         };
-        // Round to half; adding +0 makes a zero +0 as on the guest.
+        // HMMA returns +0 even when a negative sum underflows to zero.
+        // Adding +0 to the half matrix is not sufficient: RADV can fold
+        // the add through the conversion. Observe each rounded half's bits.
         let hx = c.m.emit(op::F_CONVERT, th, &[d]);
         c.m.deco(hx, NO_CONTRACTION, &[]);
-        let hz = c.m.c_null(h);
-        let hzm = c.m.emit(op::COMPOSITE_CONSTRUCT, th, &[hz]);
-        let fast = c.m.emit(op::F_ADD, th, &[hx, hzm]);
-        c.m.deco(fast, NO_CONTRACTION, &[]);
+        let vh = c.m.t_vec(h, 2);
+        let hz = c.m.c_f16(0);
+        let negzero = c.m.c_u32(0x8000);
+        let mut fast = hx;
+        for j in 0..8 {
+            let x = c.m.emit(op::COMPOSITE_EXTRACT, h, &[hx, j]);
+            let pair = c.m.emit(op::COMPOSITE_CONSTRUCT, vh, &[x, hz]);
+            let bits = c.m.emit(op::BITCAST, u, &[pair]);
+            let clear = c.m.emit(op::I_EQUAL, bt, &[bits, negzero]);
+            let value = c.select(h, clear, hz, x);
+            fast = c.m.emit(COMPOSITE_INSERT, th, &[value, fast, j]);
+        }
         let mut unsafe_mask = z;
         for j in 0..8u32 {
             let x = c.m.emit(op::COMPOSITE_EXTRACT, f, &[d, j]);
