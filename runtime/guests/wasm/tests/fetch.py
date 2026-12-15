@@ -5,9 +5,28 @@ import subprocess
 import sys
 import tempfile
 import threading
+import base64
+import hashlib
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == '/socket':
+            assert self.headers['Upgrade'].lower() == 'websocket'
+            assert self.headers['User-Agent'] == 'app/1'
+            key = self.headers['Sec-WebSocket-Key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
+            self.protocol_version = 'HTTP/1.1'
+            self.send_response(101)
+            self.send_header('Upgrade','websocket')
+            self.send_header('Connection','Upgrade')
+            self.send_header('Sec-WebSocket-Accept',base64.b64encode(hashlib.sha1(key.encode()).digest()).decode())
+            self.end_headers()
+            self.connection.settimeout(4)
+            assert self.rfile.read(2) == b'\x81\x84'
+            mask = self.rfile.read(4)
+            assert bytes(x ^ y for x,y in zip(mask,self.rfile.read(4))) == b'KTLX'
+            self.wfile.write(b'\x01\x02KT\x80\x02LX\x88\x02\x03\xe8')
+            self.close_connection = True
+            return
         assert self.headers['X-Test'] == 'local'
         assert self.headers.get_all('User-Agent') == ['app/1']
         assert not self.headers.get('Cookie') and not self.headers.get('Authorization')

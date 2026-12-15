@@ -407,6 +407,217 @@ static rlw_val controller(rlw_realm *r, void *data, rlw_val self, const rlw_val 
     return obj;
 }
 
+/* Drive connection setup and all IO on the owning realm's loop. The easy
+ * handle must remain in its multi handle for the CONNECT_ONLY lifetime. */
+#define WS_HOST 0x57534f43u
+typedef struct outgoing {
+    struct outgoing *next;
+    size_t len, sent;
+    int flags;
+    uint8_t buf[];
+} outgoing;
+
+typedef struct {
+    CURL *easy;
+    CURLM *multi;
+    int state, failed;
+    outgoing *head, *tail;
+    transfer input;
+    size_t queued;
+} socket_state;
+
+static socket_state *socket_ptr(rlw_realm *r, rlw_val self)
+{
+    rlw_val host = rlw_get(r,self,"\001socket");
+    socket_state *s = rlw_host_ptr(r,host,WS_HOST);
+    rlw_release(r,host);
+    return s;
+}
+
+static void socket_drop(void *data)
+{
+    socket_state *s = data;
+    if (s->easy && s->multi)
+        curl_multi_remove_handle(s->multi,s->easy);
+    if (s->easy)
+        curl_easy_cleanup(s->easy);
+    if (s->multi)
+        curl_multi_cleanup(s->multi);
+    while (s->head) {
+        outgoing *msg = s->head;
+        s->head = msg->next;
+        free(msg);
+    }
+    free(s->input.bytes);
+    free(s);
+}
+
+static void socket_event(rlw_realm *r, rlw_val self, const char *name, rlw_val event)
+{
+    rlw_val fn = rlw_get(r,self,name);
+    if (rlw_kind(r,fn)==RLW_K_FUNCTION)
+        rlw_release(r,rlw_call(r,fn,self,&event,1));
+    rlw_release(r,fn);
+    rlw_release(r,event);
+}
+
+static void socket_end(rlw_realm *r, rlw_val self, unsigned code)
+{
+    rlw_watch(r,self,NULL);
+    rlw_set(r,self,"readyState",rlw_number(r,3));
+    rlw_set(r,self,"\001socket",RLW_UNDEFINED);
+    if (code==1006)
+        socket_event(r,self,"onerror",rlw_instance(r,"Event"));
+    rlw_val ev = rlw_instance(r,"CloseEvent");
+    rlw_set(r,ev,"code",rlw_number(r,code));
+    rlw_set(r,ev,"wasClean",rlw_bool(code==1000));
+    rlw_set(r,ev,"reason",rlw_string(r,"",0));
+    socket_event(r,self,"onclose",ev);
+}
+
+static rlw_val socket_send(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data;
+    socket_state *s = socket_ptr(r,self);
+    if (!s || s->state!=1 || !n)
+        return RLW_UNDEFINED;
+    size_t len;
+    const void *ptr = rlw_str(r,a[0],&len);
+    int flags = ptr ? CURLWS_TEXT : CURLWS_BINARY;
+    if (!ptr)
+        ptr = rlw_bytes(r,a[0],&len);
+    if (!ptr || len>BODY_LIMIT-s->queued) {
+        s->failed = 1;
+        return RLW_UNDEFINED;
+    }
+    outgoing *msg = calloc(1,sizeof *msg+len);
+    if (!msg)
+        abort();
+    memcpy(msg->buf,ptr,len);
+    msg->flags = flags;
+    msg->len = len;
+    s->queued += len;
+    if (s->tail)
+        s->tail->next = msg;
+    else
+        s->head = msg;
+    s->tail = msg;
+    return RLW_UNDEFINED;
+}
+
+static rlw_val socket_close(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data; (void)a; (void)n;
+    socket_state *s = socket_ptr(r,self);
+    if (s) {
+        s->state = 2;
+        rlw_set(r,self,"readyState",rlw_number(r,2));
+    }
+    return RLW_UNDEFINED;
+}
+
+static void socket_poll(rlw_realm *r, rlw_val self)
+{
+    socket_state *s = socket_ptr(r,self);
+    if (!s || s->failed)
+        return socket_end(r,self,1006);
+    if (!s->state) {
+        int running;
+        if (curl_multi_perform(s->multi,&running)!=CURLM_OK)
+            return socket_end(r,self,1006);
+        int left;
+        CURLMsg *result = curl_multi_info_read(s->multi,&left);
+        if (!result)
+            return;
+        if (result->msg!=CURLMSG_DONE || result->data.result!=CURLE_OK)
+            return socket_end(r,self,1006);
+        s->state = 1;
+        rlw_set(r,self,"readyState",rlw_number(r,1));
+        socket_event(r,self,"onopen",rlw_instance(r,"Event"));
+        return;
+    }
+    if (s->head) {
+        outgoing *msg = s->head;
+        size_t sent = 0;
+        CURLcode rc = curl_ws_send(s->easy,msg->buf+msg->sent,msg->len-msg->sent,&sent,0,msg->flags);
+        msg->sent += sent;
+        if (rc==CURLE_AGAIN)
+            return;
+        if (rc)
+            return socket_end(r,self,1006);
+        if (msg->sent==msg->len) {
+            s->queued -= msg->len;
+            s->head = msg->next;
+            if (!s->head)
+                s->tail = NULL;
+            free(msg);
+        }
+        return;
+    }
+    size_t len = 0;
+    if (s->state==2) {
+        curl_ws_send(s->easy,"\x03\xe8",2,&len,0,CURLWS_CLOSE);
+        return socket_end(r,self,1000);
+    }
+    char buf[16384];
+    const struct curl_ws_frame *meta;
+    CURLcode rc = curl_ws_recv(s->easy,buf,sizeof buf,&len,&meta);
+    if (rc==CURLE_AGAIN)
+        return;
+    if (rc || !meta)
+        return socket_end(r,self,1006);
+    if (meta->flags&CURLWS_CLOSE) {
+        unsigned code = len>=2 ? ((uint8_t)buf[0]<<8)|(uint8_t)buf[1] : 1005;
+        size_t sent;
+        curl_ws_send(s->easy,buf,len,&sent,0,CURLWS_CLOSE);
+        return socket_end(r,self,code);
+    }
+    if (!(meta->flags&(CURLWS_TEXT|CURLWS_BINARY)))
+        return;
+    if (receive(buf,1,len,&s->input)!=len)
+        return socket_end(r,self,1006);
+    if (meta->bytesleft || (meta->flags&CURLWS_CONT))
+        return;
+    rlw_val ev = rlw_instance(r,"MessageEvent");
+    if (meta->flags&CURLWS_TEXT) {
+        rlw_set(r,ev,"data",rlw_string(r,s->input.bytes ? s->input.bytes : "",s->input.size));
+    } else {
+        rlw_val array = rlw_u8_copy(r,(uint8_t *)s->input.bytes,s->input.size);
+        rlw_set(r,ev,"data",rlw_get(r,array,"buffer"));
+        rlw_release(r,array);
+    }
+    s->input.size = 0;
+    socket_event(r,self,"onmessage",ev);
+}
+
+static rlw_val websocket(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)self;
+    fetch_config *cfg = data;
+    const char *url = n ? clean(r,a[0]) : NULL;
+    socket_state *s = calloc(1,sizeof *s);
+    if (!s)
+        abort();
+    s->failed = !url || !cfg->bundle || init_status || !(s->multi=curl_multi_init()) ||
+        !(s->easy=curl_easy_init()) || curl_easy_setopt(s->easy,CURLOPT_URL,url) ||
+        curl_easy_setopt(s->easy,CURLOPT_PROTOCOLS_STR,"wss") ||
+        curl_easy_setopt(s->easy,CURLOPT_DISALLOW_USERNAME_IN_URL,1L) ||
+        curl_easy_setopt(s->easy,CURLOPT_USERAGENT,cfg->agent) ||
+        curl_easy_setopt(s->easy,CURLOPT_CAINFO,cfg->bundle) ||
+        curl_easy_setopt(s->easy,CURLOPT_CAPATH,NULL) ||
+        curl_easy_setopt(s->easy,CURLOPT_CONNECTTIMEOUT,10L) ||
+        curl_easy_setopt(s->easy,CURLOPT_NOSIGNAL,1L) ||
+        curl_easy_setopt(s->easy,CURLOPT_CONNECT_ONLY,2L) ||
+        curl_multi_add_handle(s->multi,s->easy)!=CURLM_OK;
+    rlw_val obj = rlw_instance(r,"WebSocket");
+    rlw_set(r,obj,"\001socket",rlw_host(r,WS_HOST,s,socket_drop));
+    rlw_set(r,obj,"readyState",rlw_number(r,0));
+    rlw_set(r,obj,"send",rlw_function(r,socket_send,NULL));
+    rlw_set(r,obj,"close",rlw_function(r,socket_close,NULL));
+    rlw_watch(r,obj,socket_poll);
+    return obj;
+}
+
 static void drop_config(rlw_realm *r, void *data)
 {
     (void)r;
@@ -428,6 +639,11 @@ void rlw_fetch_attach(rlw_loop *loop, rlw_val global, const char *ca_bundle)
     *config = (fetch_config){loop,host_bundle(ca_bundle),agent ? strdup(agent) : NULL};
     rlw_release(r,ua);
     rlw_release(r,nav);
+    fetch_config *socket_config = malloc(sizeof *socket_config);
+    if (!socket_config)
+        abort();
+    *socket_config = (fetch_config){loop,host_bundle(ca_bundle),config->agent ? strdup(config->agent) : NULL};
+    rlw_set(r,global,"WebSocket",rlw_function_owning(r,websocket,socket_config,drop_config));
     rlw_set(r,global,"fetch",rlw_function_owning(r,fetch,config,drop_config));
     rlw_set(r,global,"AbortController",rlw_function(r,controller,NULL));
     rlw_set(r,global,"Headers",rlw_function(r,make_headers,NULL));

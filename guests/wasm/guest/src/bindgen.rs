@@ -459,6 +459,7 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
             Some(("globalThis", expr))
         }
         "new Headers()"
+        | "new WebSocket(getStringFromWasm0(arg0, arg1))"
         | "new OffscreenCanvas(arg0 >>> 0, arg1 >>> 0)"
         | "new AbortController()"
         | "new Request(getStringFromWasm0(arg0, arg1), arg2)" => {
