@@ -672,6 +672,40 @@ static uint64_t packed_new(uint64_t size, VkBuffer *out, uint64_t *offset)
     return a->addr + *offset;
 }
 
+bool nvn_untile_refill(replay *r, vimg *src, vimg *v)
+{
+    /* The preceding GPU write-back left a depth source's raw texels in its color twin. */
+    if (src->aspect == VK_IMAGE_ASPECT_DEPTH_BIT && src->dtwin)
+        src = &src->dtwin->tw;
+    const nvn_tex_desc *s = &src->d, *d = &v->d;
+    uint32_t bpb, bw, bh;
+    if (s->target != 1 || d->target != 1 || s->levels > 1 || d->levels > 1 || s->depth > 1 || d->depth > 1 ||
+        s->level_offset[0] || d->level_offset[0] || !nvn_untile_can(src) || !nvn_untile_can(v) ||
+        !nvn_tex_format(s->format, &bpb, &bw, &bh) || bpb < 4 || s->size > ARENA_BYTES)
+        return false;
+    /* Only whole block rows form a contiguous written prefix. Never take padding from the scratch slab. */
+    uint64_t row = (uint64_t)s->width * bpb, rows = s->height;
+    if (s->block_h) {
+        if (row % 64)
+            return false;
+        uint32_t h, depth;
+        nvn_tex_level_blocks(s, 0, &h, &depth);
+        if (!h || depth != 1)
+            return false;
+        rows -= rows % (8 * h);
+    } else if (s->stride && s->stride != row) {
+        return false;
+    }
+    uint64_t delta = v->storage - src->storage, covered = rows * row;
+    if (delta % 4 || delta > covered || d->size > covered - delta || covered > s->size ||
+        U.ndead[U.cur] + 2 > DEAD_MAX || !nvn_vk_begin(r))
+        return false;
+    /* Neither single-level move may flush the batch that owns this range. */
+    VkBuffer buf;
+    uint64_t off, a = packed_new(s->size, &buf, &off);
+    return a && move_at(r, src, a, true) && move_at(r, v, a + delta, false);
+}
+
 /** @brief Whether nvn_untile_upload_packed can take v: one aspect, 4, 8 or 16 bytes a texel or block, aligned layout. */
 static bool packable(const vimg *v)
 {

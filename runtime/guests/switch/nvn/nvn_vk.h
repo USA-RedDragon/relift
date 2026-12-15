@@ -1627,6 +1627,10 @@ bool nvn_untile_move(replay *r, vimg *v, bool tile);
  * v's format or storage does not allow it.
  */
 bool nvn_untile_write_back(replay *r, vimg *v);
+/** @brief Refill a covered alias from a just-written image in device memory; false for a guest refill. */
+bool nvn_untile_refill(replay *r, vimg *src, vimg *v);
+/** @brief For tests: select alias refills (0 off, 1 on, -1 restore the environment). */
+void nvn_vk_alias_refill_force(int on);
 /**
  * @brief Keeps buffer buf and its memory until the batch being recorded has run, then frees them (with the moves'
  * own buffers); false when the list is full and the caller must free them itself.
