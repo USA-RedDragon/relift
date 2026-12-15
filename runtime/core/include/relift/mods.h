@@ -50,8 +50,18 @@ typedef struct rl_mod {
     const char *const *hooks;
 } rl_mod;
 
+/** @brief First word of the table, deliberately outside the legacy range of mod counts (16-bit indices).
+ * Change the tag and the link symbol together with the generator whenever a bundled record layout changes. */
+#define RL_MODS_ABI_V1 UINT32_C(0x524d0001)
+/** @brief Symbol the generated program must link against, independent of the generator that wrote mods.c. */
+#define RL_MODS_BUNDLED rl_mods_bundled_v1
+
 /** @brief Every bundled mod of a binary. */
 typedef struct rl_mods {
+    /** @brief Check this word before reading anything else, even count. */
+    uint32_t abi;
+    /** @brief Stride of the array the generator compiled. */
+    uint32_t mod_size;
     /** @brief Number of mods. */
     uint32_t count;
     /** @brief The mods, in their declared order. */
@@ -64,7 +74,7 @@ typedef struct rl_mods {
 
 /**
  * @brief Chooses which mods are on, from their settings, and publishes their flags. on, when not NULL, receives one
- * flag per mod. Returns 0, or -1 after logging why when two exclusive mods are on.
+ * flag per mod. Returns 0, or -1 after logging a layout mismatch or two exclusive mods being on.
  */
 RL_RUNTIME_API int rl_mods_choose(const rl_mods *m, bool *on);
 

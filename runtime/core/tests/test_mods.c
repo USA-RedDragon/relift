@@ -42,7 +42,7 @@ static void declare(void)
     rl_settings_declare(g_defs, 3);
 }
 static const uint16_t g_excl[] = {1, 2};
-static const rl_mods g_mods = {3, g_list, 1, g_excl};
+static const rl_mods g_mods = {RL_MODS_ABI_V1, sizeof(rl_mod), 3, g_list, 1, g_excl};
 
 static uint8_t g_mem[4];
 
@@ -54,6 +54,32 @@ static void write_mem(void *user, uint64_t addr, const uint8_t *bytes, uint32_t 
 }
 
 #if defined(RL_DEBUG_STUB) /* rl_log_tail reads the diagnostic snapshot ring. */
+TEST(mods_refuse_pre_hooks_table_at_start)
+{
+    /* Freeze both layouts as emitted before hooks. The first mod is off, so the old reader silently accepted it. */
+    static const struct old_mod {
+        const char *key;
+        uint32_t data_count;
+        const rl_mod_data *data;
+        uint32_t live;
+    } list[] = {{"mod.a", 0, NULL, 0}};
+    static const struct {
+        uint32_t count;
+        const struct old_mod *mods;
+        uint32_t exclusive_count;
+        const uint16_t *exclusive;
+    } legacy = {1, list, 0, NULL};
+    rl_mods table = {0};
+    memcpy(&table, &legacy, sizeof legacy);
+    declare();
+    CHECK_EQ(rl_mods_attach(&table, NULL, NULL, NULL), -1);
+    CHECK_EQ(rl_mods_choose(&table, NULL), -1);
+    char log[4096];
+    rl_log_tail(log, sizeof log, 4);
+    CHECK(strstr(log, "bundled mod ABI mismatch; rebuild project"));
+    CHECK(strstr(log, "core_tests"));
+}
+
 TEST(mods_log_hook_once_at_start)
 {
     declare();
@@ -83,6 +109,14 @@ TEST(mods_log_owned_effective_settings_at_start)
     CHECK(!strstr(log, "game.disabled"));
 }
 #endif
+
+TEST(mods_refuse_a_different_stride_before_reading_records)
+{
+    rl_mods wrong = g_mods;
+    wrong.mod_size = offsetof(rl_mod, hooks);
+    wrong.mods = NULL;
+    CHECK_EQ(rl_mods_attach(&wrong, NULL, NULL, NULL), -1);
+}
 
 TEST(mods_defaults_publish_their_flags)
 {
@@ -130,7 +164,7 @@ static const rl_setting_def g_live_defs[] = {
     {.key = "mod.b", .type = RL_SETTING_BOOL, .apply = RL_APPLY_FRAME},
     {.key = "mod.c", .type = RL_SETTING_BOOL, .apply = RL_APPLY_FRAME},
 };
-static const rl_mods g_live_mods = {3, g_live_list, 1, g_excl};
+static const rl_mods g_live_mods = {RL_MODS_ABI_V1, sizeof(rl_mod), 3, g_live_list, 1, g_excl};
 
 static void read_mem(void *user, uint64_t addr, uint8_t *bytes, uint32_t size)
 {
@@ -240,7 +274,7 @@ TEST(a_thousand_live_mods_are_chosen_and_switched)
         defs[k] = (rl_setting_def){.key = keys[k], .type = RL_SETTING_BOOL, .def_int = k % 3 == 0};
         list[k] = (rl_mod){keys[k], 0, NULL, k % 2, NULL};
     }
-    const rl_mods many = {MANY, list, 0, NULL};
+    const rl_mods many = {RL_MODS_ABI_V1, sizeof(rl_mod), MANY, list, 0, NULL};
     rl_settings_reset();
     rl_mods_reset();
     rl_settings_declare(defs, MANY);
@@ -291,7 +325,7 @@ TEST(a_snapshot_never_mixes_the_flags_of_two_live_switches)
         defs[k] = (rl_setting_def){.key = keys[k], .type = RL_SETTING_BOOL, .apply = RL_APPLY_FRAME};
         list[k] = (rl_mod){keys[k], 0, NULL, 1, NULL};
     }
-    const rl_mods many = {FLIP_MODS, list, 0, NULL};
+    const rl_mods many = {RL_MODS_ABI_V1, sizeof(rl_mod), FLIP_MODS, list, 0, NULL};
     rl_settings_reset();
     rl_mods_reset();
     rl_settings_declare(defs, FLIP_MODS);
