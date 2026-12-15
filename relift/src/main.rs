@@ -207,6 +207,7 @@ fn main() -> ExitCode {
             Some(g) => relift::guest_settings::describe(g),
             None => relift::settings::describe(*json),
         },
+        Command::RefreshTrust { .. } => Err("refresh-trust requires a library project".into()),
         Command::Info { binary } => relift::build::run_info(&settings, binary.as_deref()),
         Command::Report {
             file,

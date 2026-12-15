@@ -200,6 +200,14 @@ pub enum Command {
         #[arg(long, requires = "resources")]
         source: Option<PathBuf>,
     },
+    /// Refresh a Windows library's offline signer and revocation verdicts.
+    RefreshTrust {
+        #[arg(long)]
+        library: String,
+        /// Check cached CRLs only, without making network requests.
+        #[arg(long)]
+        offline: bool,
+    },
     /// Print the self-description of a built game binary, without running
     /// it: the JSON document its `--relift-info` flag prints.
     Info {
@@ -326,6 +334,7 @@ impl Command {
             Command::Diff { .. } => "diff",
             Command::Where { .. } => "where",
             Command::Coverage { .. } => "coverage",
+            Command::RefreshTrust { .. } => "refresh-trust",
             Command::Info { .. } => "info",
             Command::Settings { .. } => "settings",
             Command::Report { .. } => "report",

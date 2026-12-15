@@ -84,7 +84,11 @@ fn common_name(cert: &Certificate) -> Result<String> {
     }
     Ok(String::new())
 }
-pub(super) fn render(data: &SignedData, roots: &[Certificate]) -> Result<String> {
+pub(super) fn render(
+    data: &SignedData,
+    roots: &[Certificate],
+) -> Result<(String, Vec<Certificate>)> {
+    let mut chain = Vec::new();
     let si = signer(data)?;
     let SignerIdentifier::IssuerAndSerialNumber(id) = &si.sid else {
         return Err("missing issuer".into());
@@ -121,6 +125,7 @@ pub(super) fn render(data: &SignedData, roots: &[Certificate]) -> Result<String>
         .ok_or("missing signer")?;
     let mut out = format!("{},(const struct win_cert[]){{", s.render()?);
     for _ in 0..=8 {
+        chain.push(cert.clone());
         let t = &cert.tbs_certificate;
         let mut ctx = Buffer::new(40 + 208);
         ctx.number(0, 0x10001)?;
@@ -151,5 +156,5 @@ pub(super) fn render(data: &SignedData, roots: &[Certificate]) -> Result<String>
             .ok_or("issuer missing")?;
     }
     out.push_str("{0}}");
-    Ok(out)
+    Ok((out, chain))
 }

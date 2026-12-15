@@ -41,7 +41,7 @@ openssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=Fixture C
         '-addext', 'keyUsage=critical,keyCertSign,cRLSign')
 openssl('req', '-newkey', 'rsa:2048', '-nodes', '-subj', '/CN=Fixture Signer',
         '-keyout', 'leaf.key', '-out', 'leaf.csr')
-Path('leaf.ext').write_text('basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=codeSigning\n')
+Path('leaf.ext').write_text('basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=codeSigning\ncrlDistributionPoints=URI:http://fixture.invalid/list.crl\n')
 openssl('x509', '-req', '-in', 'leaf.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-days', '1',
         '-extfile', 'leaf.ext', '-out', 'leaf.pem')
 subprocess.run(['clang', '--target=x86_64-pc-windows-msvc', '-O2', '-c', '-x', 'c', '-', '-o', 'test.obj'],
@@ -94,20 +94,20 @@ __declspec(dllexport) unsigned query(void){
     if (!release(cert) || !close_store(store,0) || !close_msg(msg) || param(msg,6,0,0,&len)) return 9;
     return 0;
 }
-__declspec(dllexport) unsigned run(void){
+__declspec(dllexport) unsigned run(unsigned revocation){
     void *dll=LoadLibraryW(L"wintrust.dll");
     if (!dll) return 1;
     unsigned (*verify)(void *,void *,void *)=GetProcAddress(dll,"WinVerifyTrust");
     if (!verify) return 2;
     unsigned guid[]={0x00aac56b,0x11d0cd44,0xc000c28c,0xee95c24f};
     unsigned long long file[]={32,(unsigned long long)L"C:\\test.dll",0,0};
-    unsigned long long data[]={88,0,0,2,1,(unsigned long long)file,0,0,0,0,0};
+    unsigned long long data[]={88,0,0,2+((word)revocation<<32),1,(unsigned long long)file,0,0,0,0,0};
     return verify(0,guid,data);
 }''', check=True)
 subprocess.run(['llvm-dlltool', '-m', 'i386:x86-64', '-d', src/'kernel32.def', '-l', 'kernel32.lib'], check=True)
 subprocess.run(['lld-link', '/dll', '/nodefaultlib', '/entry:start', '/base:0x10000', '/out:unsigned.dll', 'test.obj', 'kernel32.lib'], check=True)
 signed = sign(bytearray(Path('unsigned.dll').read_bytes()))
-Path('abi.toml').write_text('namespace="trust"\n[exports]\nrun="u64()"\nquery="u64()"\n')
+Path('abi.toml').write_text('namespace="trust"\n[exports]\nrun="u64(u64)"\nquery="u64()"\n')
 Path('relift.toml').write_text('[library]\nguest="windows"\nroot="test.dll"\nabi="abi.toml"\nnamespace="trust"\ntrust-roots="ca.pem"\n')
 for offset, expected in [(None, True), (2, False), (-50, False)]:
     sample = signed.copy()
@@ -128,15 +128,15 @@ for offset, expected in [(None, True), (2, False), (-50, False)]:
 #include <stdlib.h>
 time_t __real_time(time_t *t);
 time_t __wrap_time(time_t *t) {
-    time_t value = __real_time(NULL) + (getenv("FIXTURE_EXPIRED") ? 172800 : 0);
+    time_t value = __real_time(NULL) + (getenv("FIXTURE_EXPIRED") ? 172800 : getenv("STALE") ? 7200 : 0);
     if (t) *t=value;
     return value;
 }
 int main(void) {
     trust_instance *instance;
-    trust_config cfg={.size=sizeof cfg,.version=TRUST_ABI,.drive_c="."};
+    trust_config cfg={.size=sizeof cfg,.version=TRUST_ABI,.drive_c=".",.trust_file="build/library/trust/trust.verdict"};
     uint64_t r=0;
-    if (trust_open(&cfg,&instance) || trust_call_run(instance,&r)) return 1;
+    if (trust_open(&cfg,&instance) || trust_call_run(instance,getenv("REVOCATION")!=NULL,&r)) return 1;
     if (getenv("QUERY") && trust_call_query(instance,&r)) return 2;
     printf("%x\n",(unsigned)r);
     return trust_close(instance);
@@ -146,6 +146,8 @@ int main(void) {
         assert expired == b'800b0101', 'expired signing certificate accepted'
         result = subprocess.check_output(['./test'], env={**os.environ, 'QUERY':'1'}).strip()
         assert result == b'0', ('query signed file', result)
+        import runpy
+        runpy.run_path(str(src / 'crl.py'))['exercise'](openssl)
         changed = sample.copy()
         changed[2] ^= 1
         Path('test.dll').write_bytes(changed)
