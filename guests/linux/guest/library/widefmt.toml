@@ -1,0 +1,7 @@
+namespace = "widefmt"
+[dependencies]
+"libc.so.6" = ["vswprintf@GLIBC_2.2.5"]
+[exports]
+format_words = "u64(u64,u64,u64)"
+[imports]
+"vswprintf@GLIBC_2.2.5" = "runtime"
