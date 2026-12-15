@@ -76,37 +76,37 @@ static u128 jam(u128 x, int n)
     return (x >> n) | ((x & (((u128)1 << n) - 1)) != 0);
 }
 
-static u128 align_to(exact x, int t)
+static u128 align_to(const exact *x, int t)
 {
-    if (x.sig == 0)
+    if (x->sig == 0)
         return 0;
-    if (x.exp >= t)
-        return x.sig << (x.exp - t);
-    return jam(x.sig, t - x.exp);
+    if (x->exp >= t)
+        return x->sig << (x->exp - t);
+    return jam(x->sig, t - x->exp);
 }
 
-static exact add(exact a, exact b, uint8_t rn)
+static exact add(const exact *a, const exact *b, uint8_t rn)
 {
-    if (a.sig == 0 && b.sig != 0)
-        return b;
-    if (b.sig == 0 && a.sig != 0)
-        return a;
-    int ta = a.exp + bitlen(a.sig), tb = b.exp + bitlen(b.sig);
+    if (a->sig == 0 && b->sig != 0)
+        return *b;
+    if (b->sig == 0 && a->sig != 0)
+        return *a;
+    int ta = a->exp + bitlen(a->sig), tb = b->exp + bitlen(b->sig);
     int t = (ta > tb ? ta : tb) - 124;
     u128 ma = align_to(a, t), mb = align_to(b, t);
     exact r = {0};
-    if (a.neg == b.neg) {
-        r.neg = a.neg;
+    if (a->neg == b->neg) {
+        r.neg = a->neg;
         r.sig = ma + mb;
     } else if (ma >= mb) {
-        r.neg = a.neg;
+        r.neg = a->neg;
         r.sig = ma - mb;
     } else {
-        r.neg = b.neg;
+        r.neg = b->neg;
         r.sig = mb - ma;
     }
     if (r.sig == 0) {
-        r.neg = a.neg == b.neg ? a.neg : rn == 3;
+        r.neg = a->neg == b->neg ? a->neg : rn == 3;
         r.exp = 0;
         return r;
     }
@@ -178,38 +178,38 @@ static u128 widen(bool neg, int e, uint64_t frac)
     return sign | ((u128)(e + 1023) << 52) | ((u128)frac << 29);
 }
 
-static u128 round_in(exact x, uint8_t rn, bool single, int p, int emin, int emax, int oe)
+static u128 round_in(const exact *x, uint8_t rn, bool single, int p, int emin, int emax, int oe)
 {
-    u128 sign = (u128)x.neg << 63;
-    int top = x.exp + bitlen(x.sig ? x.sig : 1) - 1;
+    u128 sign = (u128)x->neg << 63;
+    int top = x->exp + bitlen(x->sig ? x->sig : 1) - 1;
     bool tiny = top < emin;
     int q = top - (p - 1);
     if (q < emin - (p - 1))
         q = emin - (p - 1);
-    int shift = q - x.exp;
+    int shift = q - x->exp;
     u128 keep;
     bool half, rest;
     if (shift <= 0) {
-        keep = x.sig << (-shift);
+        keep = x->sig << (-shift);
         half = false;
-        rest = x.sticky;
+        rest = x->sticky;
     } else if (shift > 128) {
         keep = 0;
         half = false;
-        rest = x.sig != 0 || x.sticky;
+        rest = x->sig != 0 || x->sticky;
     } else {
-        keep = shift == 128 ? 0 : x.sig >> shift;
-        half = (x.sig >> (shift - 1)) & 1;
-        u128 below = shift == 1 ? 0 : x.sig & (((u128)1 << (shift - 1)) - 1);
-        rest = below != 0 || x.sticky;
+        keep = shift == 128 ? 0 : x->sig >> shift;
+        half = (x->sig >> (shift - 1)) & 1;
+        u128 below = shift == 1 ? 0 : x->sig & (((u128)1 << (shift - 1)) - 1);
+        rest = below != 0 || x->sticky;
     }
     bool inexact = half || rest;
     bool up;
     switch (rn) {
     case 0: up = half && (rest || (keep & 1)); break;
     case 1: up = false; break;
-    case 2: up = inexact && !x.neg; break;
-    default: up = inexact && x.neg; break;
+    case 2: up = inexact && !x->neg; break;
+    default: up = inexact && x->neg; break;
     }
     if (up) {
         keep++;
@@ -229,15 +229,15 @@ static u128 round_in(exact x, uint8_t rn, bool single, int p, int emin, int emax
         if (oe != 0) {
             int e = q + p - 1 - oe;
             uint64_t frac = (uint64_t)(keep & (((u128)1 << (p - 1)) - 1));
-            u128 bits = single ? widen(x.neg, e, frac) : sign | ((u128)(e + 1023) << 52) | frac;
+            u128 bits = single ? widen(x->neg, e, frac) : sign | ((u128)(e + 1023) << 52) | frac;
             return bits | flags | OX;
         }
         bool to_inf;
         switch (rn) {
         case 0: to_inf = true; break;
         case 1: to_inf = false; break;
-        case 2: to_inf = !x.neg; break;
-        default: to_inf = x.neg; break;
+        case 2: to_inf = !x->neg; break;
+        default: to_inf = x->neg; break;
         }
         u128 mag = to_inf ? (u128)0x7FF0000000000000ull : single ? (u128)0x47EFFFFFE0000000ull : (u128)0x7FEFFFFFFFFFFFFFull;
         return sign | mag | FI | OX | (to_inf ? FR : 0);
@@ -254,7 +254,7 @@ static u128 round_in(exact x, uint8_t rn, bool single, int p, int emin, int emax
     }
     u128 bits;
     if (single) {
-        bits = widen(x.neg, e, (uint64_t)frac);
+        bits = widen(x->neg, e, (uint64_t)frac);
     } else {
         u128 be = normal ? (u128)(e + 1023) : 0;
         bits = sign | (be << 52) | frac;
@@ -262,19 +262,19 @@ static u128 round_in(exact x, uint8_t rn, bool single, int p, int emin, int emax
     return bits | flags;
 }
 
-static u128 round_to(exact x, mode m)
+static u128 round_to(const exact *x, mode m)
 {
     int p = m.single ? 24 : 53, emin = m.single ? -126 : -1022, emax = m.single ? 127 : 1023;
     int adj = m.single ? 192 : 1536;
-    u128 sign = (u128)x.neg << 63;
-    if (x.sig == 0 && !x.sticky)
+    u128 sign = (u128)x->neg << 63;
+    if (x->sig == 0 && !x->sticky)
         return sign;
-    int top = x.exp + bitlen(x.sig ? x.sig : 1) - 1;
+    int top = x->exp + bitlen(x->sig ? x->sig : 1) - 1;
     if (top < emin) {
         if (m.ue) {
-            exact y = x;
+            exact y = *x;
             y.exp += adj;
-            return round_in(y, m.rn, m.single, p, emin, emax, 0) | UX;
+            return round_in(&y, m.rn, m.single, p, emin, emax, 0) | UX;
         }
         if (m.ni)
             return sign | FI | UX;
@@ -502,7 +502,7 @@ rl_u128 rl_ppc_fcore(unsigned op, uint64_t a, uint64_t b, uint64_t c, unsigned c
     case OP_FROM_I64: {
         bool neg = (int64_t)b < 0;
         exact x = {neg, neg ? (u128)(0 - b) : (u128)b, 0, false};
-        return round_to(x, m);
+        return round_to(&x, m);
     }
     case OP_VEST: return vmx_estimate(a, (uint32_t)b, m.ni);
     case OP_HALF: return a == 0 ? (u128)half_of((uint32_t)b) : (u128)single_of_half((uint16_t)b);
@@ -522,10 +522,10 @@ rl_u128 rl_ppc_fcore(unsigned op, uint64_t a, uint64_t b, uint64_t c, unsigned c
     /* Only subtraction needs the opposite sign. Negating a separate
      * aggregate here copies the entire significand before dispatch. */
     switch (op) {
-    case OP_ADD: x = add(xa, xb, m.rn); break;
+    case OP_ADD: x = add(&xa, &xb, m.rn); break;
     case OP_SUB:
         xb.neg = !xb.neg;
-        x = add(xa, xb, m.rn);
+        x = add(&xa, &xb, m.rn);
         break;
     case OP_MUL: x = mul(xa, xc); break;
     case OP_DIV:
@@ -538,13 +538,16 @@ rl_u128 rl_ppc_fcore(unsigned op, uint64_t a, uint64_t b, uint64_t c, unsigned c
             return 0;
         x = root(xb);
         break;
-    case OP_MADD: x = add(mul(xa, xc), xb, m.rn); break;
-    case OP_MSUB:
-        xb.neg = !xb.neg;
-        x = add(mul(xa, xc), xb, m.rn);
+    case OP_MADD:
+    case OP_MSUB: {
+        if (op == OP_MSUB)
+            xb.neg = !xb.neg;
+        exact product = mul(xa, xc);
+        x = add(&product, &xb, m.rn);
         break;
+    }
     case OP_ROUND: x = xb; break;
     default: return 0;
     }
-    return round_to(x, m);
+    return round_to(&x, m);
 }
