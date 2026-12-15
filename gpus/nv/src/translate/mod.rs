@@ -1354,6 +1354,16 @@ fn translate_once(p: &Program, o: &Options, split: bool) -> Res<Shader> {
     let stage = p.stage();
     let code = decode_all(p, o)?;
     let mut c = Ctx::new(stage, o, tex::Prep::new(&code));
+    // Correction uses an empirical rounding bound, never an Exact path.
+    // Keep the accompanying texture specializations local to HMMA kernels.
+    if stage == Stage::Compute
+        && o.math == Math::Native
+        && c.host.rdna3_wave32_matrix
+        && code.insts.iter().any(|i| i.mnemonic == "HMMA")
+    {
+        c.host.rdna_wmma = true;
+        c.host.rdna_exact = true;
+    }
     c.sph_words = p.sph.as_ref().map_or([0; 32], |s| s.words);
     if let Some(t) = &o.trace {
         trace::check(t, code.insts.len())?;

@@ -310,6 +310,29 @@ fn wave32_large_block_reuses_the_staging_tile_for_corrections() {
 }
 
 #[test]
+fn corrected_wmma_requires_native_math_and_wave32_probe() {
+    use relift_gpu_nv::translate::{DeviceCaps, Math};
+    let p = program(&[w(0x000f_e200_0000_00ff, 0x0000_0008_040c_723c)]);
+    let mut caps = DeviceCaps::from_json(include_str!("caps/radv.json")).unwrap();
+    for (probe, math, expected) in [
+        (0, Math::Native, false),
+        (1, Math::Exact, false),
+        (1, Math::Native, true),
+    ] {
+        caps.values.insert("rdna3Wave32Matrix".into(), probe);
+        let opts = Options {
+            host: HostProfile::from_device("device", &caps),
+            math,
+            ..Options::default()
+        };
+        let s = translate_with(&p, &opts).unwrap();
+        let ops = spirv_ops(&s.spirv);
+        assert_eq!(ops.contains(&COOPERATIVE_MATRIX_MUL_ADD), expected);
+        assert_eq!(ops.contains(&335), expected);
+    }
+}
+
+#[test]
 fn wave32_matrix_opt_in() {
     let first = w(0x000f_e200_0000_00ff, 0x0000_0008_040c_723c);
     let second = w(0x000f_e200_0000_00ff, 0x0000_0009_040e_723c);

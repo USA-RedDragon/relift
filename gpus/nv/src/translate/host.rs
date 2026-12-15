@@ -209,6 +209,8 @@ pub struct HostProfile {
     /// two barriers on the workgroup path) per word and lane read. The
     /// arithmetic is the same.
     pub hmma_staged: bool,
+    /// RADV RDNA3 with both accumulator shapes and a required wave32 subgroup.
+    pub rdna3_wave32_matrix: bool,
     /// Experimental 16x16x16 wave32 path. Not bit-exact; requires Vulkan memory model and device scope.
     pub rdna_wmma: bool,
     /// Diagnostic: use f32 accumulation and convert back after each guest K=8 step.
@@ -294,6 +296,7 @@ impl HostProfile {
             canonical_nan: true,
             coop_hmma: false,
             hmma_staged: false,
+            rdna3_wave32_matrix: false,
             rdna_wmma: false,
             rdna_wide: false,
             rdna_exact: false,
@@ -669,6 +672,7 @@ impl HostProfile {
             canonical_nan: false,
             coop_hmma: false,
             hmma_staged: false,
+            rdna3_wave32_matrix: false,
             rdna_wmma: false,
             rdna_wide: false,
             rdna_exact: false,
@@ -798,6 +802,8 @@ impl HostProfile {
             canonical_nan: caps.on("canonicalNan32"),
             coop_hmma: caps.on("hmmaCooperativeMatrix"),
             hmma_staged: false,
+            rdna3_wave32_matrix: caps.on("rdna3Wave32Matrix")
+                && caps.compute_subgroup() == Some(32),
             rdna_wmma: false,
             rdna_wide: false,
             rdna_exact: false,

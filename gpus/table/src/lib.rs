@@ -1726,6 +1726,20 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn corrected_wave32_tables_need_both_the_device_and_math_key() {
+        let key = |matrix: bool| {
+            device_key_hash(&caps(
+                r#""minSubgroupSize":32,"maxSubgroupSize":64,"requiredSubgroupSizeStages":32,"subgroupSupportedStages":32"#,
+                &format!(r#""subgroupSizeControl":true,"computeFullSubgroups":true,"rdna3Wave32Matrix":{matrix}"#),
+                "",
+            ))
+            .unwrap()
+        };
+        assert_ne!(key(false), key(true));
+        assert_ne!(stamp(Math::Exact), stamp(Math::Native));
+    }
+
+    #[test]
     fn glsl_fma_matters_only_without_a_fused_fma_extension() {
         let fma = |glsl: u8, ext: &str, feat: &str| {
             device_key(&caps(&format!(r#""glslFmaFused32": {glsl}"#), feat, ext)).unwrap()
