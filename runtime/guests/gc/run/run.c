@@ -166,6 +166,13 @@ static uint64_t report_return(rl_ctx *c, uint8_t *mem)
 
 static rl_fn miss(rl_ctx *c, uint64_t target)
 {
+    /* Do not put a REL in the static dispatch table: every indirect entry
+     * (including an rfi) must observe OSUnlink and address reuse. */
+    rl_fn rel = target <= UINT32_MAX ? rl_gc_rel_find((uint32_t)target) : NULL;
+    if (rel) {
+        c->pc = target;
+        return rel;
+    }
     /* BS2 supplies the optional report callback outside lifted code. */
     if (target == 0x81300000 && !memcmp(rl_gc_mem1(g_m) + 0x1300000, "\x4e\x80\x00\x20", 4))
         return report_return;
