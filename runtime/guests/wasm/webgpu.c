@@ -16,7 +16,7 @@ static const entry api[] = {
 };
 #undef RLW_GPU_METHOD
 
-typedef enum { INSTANCE, ADAPTER, DEVICE, BUFFER, RANGE, QUEUE, TEXTURE, VIEW, ENCODER, PASS, COMMANDS } kind;
+typedef enum { INSTANCE, ADAPTER, DEVICE, BUFFER, RANGE, QUEUE, TEXTURE, VIEW, ENCODER, PASS, COMMANDS, SHADER, PIPELINE } kind;
 typedef struct resource {
     kind type;
     union {
@@ -30,6 +30,8 @@ typedef struct resource {
         WGPUCommandEncoder encoder;
         WGPURenderPassEncoder pass;
         WGPUCommandBuffer commands;
+        WGPUShaderModule shader;
+        WGPURenderPipeline pipeline;
         void *ptr;
     } h;
     size_t size;
@@ -50,6 +52,8 @@ static void release(void *p)
     case ENCODER: wgpuCommandEncoderRelease(obj->h.encoder); break;
     case PASS: wgpuRenderPassEncoderRelease(obj->h.pass); break;
     case COMMANDS: wgpuCommandBufferRelease(obj->h.commands); break;
+    case SHADER: wgpuShaderModuleRelease(obj->h.shader); break;
+    case PIPELINE: wgpuRenderPipelineRelease(obj->h.pipeline); break;
     case RANGE: break;
     }
     free(obj);
@@ -211,6 +215,88 @@ static rlw_val create_texture(rlw_realm *r, void *data, rlw_val self, const rlw_
     return obj;
 }
 
+static WGPUStringView string_view(rlw_realm *r, rlw_val v)
+{
+    WGPUStringView s = WGPU_STRING_VIEW_INIT;
+    s.data = rlw_str(r,v,&s.length);
+    return s;
+}
+
+static rlw_val create_shader(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data;
+    resource *p = get(r,self,DEVICE);
+    if (!p || !n)
+        return RLW_UNDEFINED;
+    rlw_val code = rlw_get(r,a[0],"code");
+    WGPUShaderSourceWGSL source = WGPU_SHADER_SOURCE_WGSL_INIT;
+    source.code = string_view(r,code);
+    WGPUShaderModuleDescriptor desc = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+    desc.nextInChain = &source.chain;
+    WGPUShaderModule shader = source.code.data ? wgpuDeviceCreateShaderModule(p->h.device,&desc) : NULL;
+    rlw_release(r,code);
+    return shader ? wrap(r,"GPUShaderModule",(resource){.type=SHADER,.h.shader=shader}) : RLW_UNDEFINED;
+}
+
+static rlw_val create_pipeline(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data;
+    resource *p = get(r,self,DEVICE);
+    if (!p || !n || !equals(r,a[0],"layout","auto"))
+        return RLW_UNDEFINED;
+    rlw_val vertex = rlw_get(r,a[0],"vertex"), fragment = rlw_get(r,a[0],"fragment");
+    rlw_val vm = rlw_get(r,vertex,"module"), fm = rlw_get(r,fragment,"module");
+    rlw_val vs = rlw_get(r,vertex,"entryPoint"), fs = rlw_get(r,fragment,"entryPoint");
+    rlw_val targets = rlw_get(r,fragment,"targets"), target = rlw_index(r,targets,0);
+    resource *v = get(r,vm,SHADER), *f = get(r,fm,SHADER);
+    WGPUColorTargetState color = WGPU_COLOR_TARGET_STATE_INIT;
+    if (equals(r,target,"format","rgba8unorm")) color.format = WGPUTextureFormat_RGBA8Unorm;
+    if (equals(r,target,"format","bgra8unorm")) color.format = WGPUTextureFormat_BGRA8Unorm;
+    WGPURenderPipeline pipeline = NULL;
+    if (v && f && rlw_length(r,targets)==1 && color.format != WGPUTextureFormat_Undefined) {
+        WGPUFragmentState frag = WGPU_FRAGMENT_STATE_INIT;
+        frag.module = f->h.shader;
+        frag.entryPoint = string_view(r,fs);
+        frag.targetCount = 1;
+        frag.targets = &color;
+        WGPURenderPipelineDescriptor desc = WGPU_RENDER_PIPELINE_DESCRIPTOR_INIT;
+        desc.vertex.module = v->h.shader;
+        desc.vertex.entryPoint = string_view(r,vs);
+        desc.fragment = &frag;
+        pipeline = wgpuDeviceCreateRenderPipeline(p->h.device,&desc);
+    }
+    rlw_release(r,target); rlw_release(r,targets);
+    rlw_release(r,vs); rlw_release(r,fs); rlw_release(r,vm); rlw_release(r,fm);
+    rlw_release(r,vertex); rlw_release(r,fragment);
+    return pipeline ? wrap(r,"GPURenderPipeline",(resource){.type=PIPELINE,.h.pipeline=pipeline}) : RLW_UNDEFINED;
+}
+
+static rlw_val set_pipeline(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data;
+    resource *p = get(r,self,PASS), *pipe = n ? get(r,a[0],PIPELINE) : NULL;
+    if (p && !p->generation && pipe)
+        wgpuRenderPassEncoderSetPipeline(p->h.pass,pipe->h.pipeline);
+    return RLW_UNDEFINED;
+}
+
+static rlw_val draw(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data;
+    resource *p = get(r,self,PASS);
+    if (!p || p->generation || !n || n>4)
+        return RLW_UNDEFINED;
+    uint32_t args[] = {0,1,0,0};
+    for (unsigned i=0;i<n;i++) {
+        double val = rlw_num(r,a[i]);
+        if (!integer(val,UINT32_MAX))
+            return RLW_UNDEFINED;
+        args[i] = (uint32_t)val;
+    }
+    wgpuRenderPassEncoderDraw(p->h.pass,args[0],args[1],args[2],args[3]);
+    return RLW_UNDEFINED;
+}
+
 static rlw_val end_pass(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
 {
     (void)data; (void)a; (void)n;
@@ -262,6 +348,8 @@ static rlw_val begin_pass(rlw_realm *r, void *data, rlw_val self, const rlw_val 
     if (!pass)
         return RLW_UNDEFINED;
     rlw_val obj = wrap(r,"GPURenderPassEncoder",(resource){.type=PASS,.h.pass=pass});
+    bind(r,obj,"wgpuRenderPassEncoderSetPipeline",set_pipeline);
+    bind(r,obj,"wgpuRenderPassEncoderDraw",draw);
     bind(r,obj,"wgpuRenderPassEncoderEnd",end_pass);
     return obj;
 }
@@ -392,6 +480,8 @@ static rlw_val request_device(rlw_realm *r, void *data, rlw_val self, const rlw_
     rlw_set(r,object,"queue",queue);
     bind(r,object,"wgpuDeviceCreateCommandEncoder",create_encoder);
     bind(r,object,"wgpuDeviceCreateTexture",create_texture);
+    bind(r,object,"wgpuDeviceCreateShaderModule",create_shader);
+    bind(r,object,"wgpuDeviceCreateRenderPipeline",create_pipeline);
     bind(r,object,"wgpuDeviceCreateBuffer",create_buffer);
     rlw_val promise = rlw_resolved(r,object);
     rlw_release(r,object);
