@@ -2556,7 +2556,6 @@ TEST(framegen_makes_nothing_off_or_after_a_camera_cut)
     rl_fg_reset();
     rl_settings_reset();
 }
-#endif
 
 /**
  * @brief The camera motion field is made once a frame for every consumer: rl_motion_camera makes it (frame
@@ -2693,3 +2692,4 @@ TEST(motion_camera_resamples_a_dynamic_resolution_depth_to_the_picture)
     image_free(&dep);
     CHECK(rl_settings_set("picture.upscaler", "auto") == RL_SETTING_OK);
 }
+#endif
