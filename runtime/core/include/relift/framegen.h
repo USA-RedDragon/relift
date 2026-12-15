@@ -28,6 +28,12 @@ RL_RUNTIME_API bool rl_fg_wanted(void);
  */
 RL_RUNTIME_API bool rl_fg_capture_camera(const rl_post_device *d, uint64_t cmd, const rl_upscale_inputs *in);
 
+/** @brief Snapshot a scene before a late UI draw. The source is in GENERAL layout; the token is valid until the next capture. */
+RL_RUNTIME_API uint64_t rl_fg_scene_capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_image *image,
+                                            rl_upscale_rect rect);
+/** @brief Attach the verified scene to this frame's field before handing the frame to the presenter. */
+RL_RUNTIME_API bool rl_fg_scene_attach(uint64_t token, uint64_t number);
+
 /**
  * @brief Called right after the camera motion pass (cammotion.comp) wrote a frame's motion image, to draw objects' own
  * motion over it: cmd records, image and view are the RG16F motion image (VkImage, VkImageView, GENERAL layout, also a
