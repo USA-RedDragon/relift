@@ -512,6 +512,15 @@ static rlw_val request_adapter(rlw_realm *r, void *data, rlw_val self, const rlw
     if (!adapter)
         return rlw_resolved(r,RLW_NULL);
     rlw_val object = wrap(r,"GPUAdapter",(resource){.type=ADAPTER,.h.adapter=adapter});
+    WGPUAdapterInfo details = WGPU_ADAPTER_INFO_INIT;
+    if (wgpuAdapterGetInfo(adapter,&details)==WGPUStatus_Success) {
+        rlw_val info = rlw_instance(r,"GPUAdapterInfo");
+        rlw_val fallback = rlw_bool(details.adapterType==WGPUAdapterType_CPU);
+        rlw_set(r,info,"isFallbackAdapter",fallback);
+        rlw_set(r,object,"isFallbackAdapter",fallback);
+        rlw_set(r,object,"info",info);
+        wgpuAdapterInfoFreeMembers(details);
+    }
     bind(r,object,"wgpuAdapterRequestDevice",request_device);
     rlw_val promise = rlw_resolved(r,object);
     rlw_release(r,object);
