@@ -71,6 +71,8 @@ RL_RUNTIME_API bool rl_am_request_exit(void);
 RL_RUNTIME_API void rl_am_set_exit_timeout_ms(uint32_t ms);
 /** @brief The window event listener every Switch program gets (installed with the am service, whatever the graphics path): close and focus. */
 RL_RUNTIME_API void rl_am_on_window(void *user, rl_window *w, int event);
+/** @brief A guest frame ended: delivers the host window focus change a fixed-step run held for it (nothing in real time). */
+RL_RUNTIME_API void rl_am_guest_tick(void);
 /**
  * @brief ISelfController LockExit (lock) and UnlockExit: enter and leave the exit request handling section. With an exit
  * already requested, entering it, or leaving it, ends the process at once, as the console does.

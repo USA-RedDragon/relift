@@ -7,6 +7,7 @@
  * Ryujinx.HLE/HOS/Services/SurfaceFlinger: BufferQueueCore, BufferQueueProducer,
  * BufferQueueConsumer and SurfaceFlinger's layer table.
  */
+#include "am.h"
 #include "hos_mods.h"
 #include "vi.h"
 
@@ -450,6 +451,7 @@ void vi_guest_frame(void)
     frame_stats(frame);
     pthread_mutex_unlock(&cb_lock);
     rl_frame_presented();
+    rl_am_guest_tick();
     if (rl_ports_script_wanted() && !__atomic_exchange_n(&script_clock_started, true, __ATOMIC_RELAXED))
         vi_vsync_event(true);
     rl_hos_mods_frame();

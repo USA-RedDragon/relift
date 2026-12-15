@@ -28,6 +28,10 @@ static uint32_t am_qcount;
 static hos_revent *am_msg_event;
 static hos_revent *am_res_event;
 static uint32_t am_focus = RL_AM_FOCUS_IN;
+/** @brief What the host window last reported, as a focus state: SDL's first gain repeats the state the program starts in. */
+static uint32_t am_host_focus = RL_AM_FOCUS_IN;
+/** @brief A host focus change a fixed-step run holds until the next guest frame (0: none). */
+static uint32_t am_host_pending;
 static bool am_docked;
 static uint64_t am_language = RL_AM_LANGUAGE_CODE_EN_US;
 static char am_display_version_str[16];
@@ -102,6 +106,46 @@ void rl_am_set_focus(bool in_focus)
 }
 
 static void am_switch(bool docked);
+
+/** @brief Applies a focus state the window reported: nothing when the Switch side is already there. */
+static void am_apply_host_focus(uint32_t state)
+{
+    pthread_mutex_lock(&am_mu);
+    bool same = am_focus == state;
+    pthread_mutex_unlock(&am_mu);
+    if (!same)
+        rl_am_set_focus(state == RL_AM_FOCUS_IN);
+}
+
+void rl_am_guest_tick(void)
+{
+    pthread_mutex_lock(&am_mu);
+    uint32_t pending = am_host_pending;
+    am_host_pending = 0;
+    pthread_mutex_unlock(&am_mu);
+    if (pending)
+        am_apply_host_focus(pending);
+}
+
+/**
+ * @brief The host window's focus, as the program sees it: a repeat of the state the window already reported queues
+ * nothing (SDL's first gain is no Switch-side transition, and its timing against the game's poll is the host's). A
+ * fixed-step run delivers a change at the next guest frame, so the queue is the same at every guest tick; a real-time
+ * run delivers it at once, so a game that stops presenting while unfocused wakes up.
+ */
+static void am_host_focus_event(bool in_focus)
+{
+    uint32_t state = in_focus ? RL_AM_FOCUS_IN : RL_AM_FOCUS_OUT;
+    pthread_mutex_lock(&am_mu);
+    bool repeat = am_host_focus == state;
+    am_host_focus = state;
+    bool hold = hos_fixed();
+    if (!repeat && hold)
+        am_host_pending = state;
+    pthread_mutex_unlock(&am_mu);
+    if (!repeat && !hold)
+        am_apply_host_focus(state);
+}
 
 void rl_am_set_operation_mode(bool docked)
 {
@@ -218,10 +262,10 @@ void rl_am_on_window(void *user, rl_window *w, int event)
         }
         break;
     case RL_WINDOW_FOCUS_GAINED:
-        rl_am_set_focus(true);
+        am_host_focus_event(true);
         break;
     case RL_WINDOW_FOCUS_LOST:
-        rl_am_set_focus(false);
+        am_host_focus_event(false);
         break;
     default:
         break;
@@ -529,6 +573,8 @@ void rl_srv_install_am(void)
     am_qhead = 0;
     am_qcount = 0;
     am_focus = RL_AM_FOCUS_IN;
+    am_host_focus = RL_AM_FOCUS_IN;
+    am_host_pending = 0;
     am_exit_locked = am_exit_requested = false;
     am_exit_gen++;
     am_closes = 0;

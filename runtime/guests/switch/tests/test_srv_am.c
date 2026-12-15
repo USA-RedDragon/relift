@@ -13,6 +13,7 @@
 #include "tc.h"
 
 #include <relift/settings.h>
+#include <stdlib.h>
 
 #define CUR_PROCESS_HANDLE 0xFFFF8001u
 #define AM_NO_MSG 0x680u
@@ -184,6 +185,107 @@ TEST(am_libnx_initialize_application)
     CHECK_EQ(msg, RL_AM_MSG_CHANGE_INTO_FOREGROUND);
     CHECK_EQ(recv_msg(&e, e.csg, &msg), AM_NO_MSG);
     CHECK(!signaled(&e, e.msg_event));
+}
+
+/** Drains the guest's message queue into out[], returns how many. */
+static uint32_t drain_msgs(env *e, uint32_t *out, uint32_t cap)
+{
+    uint32_t n = 0, msg;
+    while (n < cap && recv_msg(e, e->csg, &msg) == 0)
+        out[n++] = msg;
+    return n;
+}
+
+TEST(am_window_focus_gain_at_start_queues_nothing)
+{
+    unsetenv("RELIFT_FIXED_STEP");
+    rl_switch_declare_settings();
+    env e;
+    libnx_init_application(&e);
+    CHECK(e.ok);
+    uint32_t msgs[8];
+    CHECK(drain_msgs(&e, msgs, 8) >= 1);
+    /* The window starts focused; SDL's first gain is no Switch-side transition. */
+    rl_am_on_window(NULL, NULL, RL_WINDOW_FOCUS_GAINED);
+    CHECK_EQ(drain_msgs(&e, msgs, 8), 0);
+    CHECK(!signaled(&e, e.msg_event));
+    CHECK_EQ(u8_out(&e, e.csg, 9), RL_AM_FOCUS_IN);
+}
+
+TEST(am_window_focus_changes_are_prompt_in_real_time)
+{
+    unsetenv("RELIFT_FIXED_STEP");
+    rl_switch_declare_settings();
+    env e;
+    libnx_init_application(&e);
+    CHECK(e.ok);
+    uint32_t msgs[8];
+    drain_msgs(&e, msgs, 8);
+    rl_am_on_window(NULL, NULL, RL_WINDOW_FOCUS_LOST);
+    CHECK_EQ(u8_out(&e, e.csg, 9), RL_AM_FOCUS_OUT);
+    rl_am_on_window(NULL, NULL, RL_WINDOW_FOCUS_LOST);
+    CHECK_EQ(drain_msgs(&e, msgs, 8), 1);
+    CHECK_EQ(msgs[0], RL_AM_MSG_FOCUS_STATE_CHANGED);
+    rl_am_on_window(NULL, NULL, RL_WINDOW_FOCUS_GAINED);
+    CHECK_EQ(u8_out(&e, e.csg, 9), RL_AM_FOCUS_IN);
+    CHECK_EQ(drain_msgs(&e, msgs, 8), 2);
+    CHECK_EQ(msgs[0], RL_AM_MSG_FOCUS_STATE_CHANGED);
+    CHECK_EQ(msgs[1], RL_AM_MSG_CHANGE_INTO_FOREGROUND);
+}
+
+static void host_events(int ev)
+{
+    if (!ev)
+        return;
+    rl_am_on_window(NULL, NULL, ev);
+    if (ev == RL_WINDOW_FOCUS_LOST)
+        rl_am_on_window(NULL, NULL, ev);
+}
+
+/** Runs the same startup and host focus sequence with the host events landing before or after the game's poll of each
+ * guest frame (the host's timing), and checks the message queue after every guest tick against one fixed answer. */
+static void focus_ticks(bool late)
+{
+    setenv("RELIFT_FIXED_STEP", "1", 1);
+    rl_switch_declare_settings();
+    env e;
+    libnx_init_application(&e);
+    CHECK(e.ok);
+    CHECK(hos_fixed());
+    uint32_t msgs[8];
+    drain_msgs(&e, msgs, 8);
+    /* tick 0: SDL's first gain; tick 2: focus lost twice; tick 4: gained. Messages the guest sees after each tick. */
+    const uint32_t want_count[6] = { 0, 0, 1, 0, 2, 0 };
+    /* The focus state the guest polls during each frame, before that frame's tick. */
+    const uint8_t want_state[6] = { RL_AM_FOCUS_IN, RL_AM_FOCUS_IN, RL_AM_FOCUS_IN, RL_AM_FOCUS_OUT, RL_AM_FOCUS_OUT, RL_AM_FOCUS_IN };
+    for (unsigned t = 0; t < 6; ++t) {
+        int ev = t == 0 ? RL_WINDOW_FOCUS_GAINED : t == 2 ? RL_WINDOW_FOCUS_LOST : t == 4 ? RL_WINDOW_FOCUS_GAINED : 0;
+        if (!late)
+            host_events(ev);
+        CHECK_EQ(u8_out(&e, e.csg, 9), want_state[t]);
+        if (late)
+            host_events(ev);
+        vi_guest_frame();
+        uint32_t n = drain_msgs(&e, msgs, 8);
+        CHECK_EQ(n, want_count[t]);
+        if (t == 2)
+            CHECK_EQ(msgs[0], RL_AM_MSG_FOCUS_STATE_CHANGED);
+        if (t == 4) {
+            CHECK_EQ(msgs[0], RL_AM_MSG_FOCUS_STATE_CHANGED);
+            CHECK_EQ(msgs[1], RL_AM_MSG_CHANGE_INTO_FOREGROUND);
+        }
+    }
+    unsetenv("RELIFT_FIXED_STEP");
+}
+
+TEST(am_fixed_window_focus_is_visible_only_at_guest_ticks_event_before_poll)
+{
+    focus_ticks(false);
+}
+
+TEST(am_fixed_window_focus_is_visible_only_at_guest_ticks_event_after_poll)
+{
+    focus_ticks(true);
 }
 
 TEST(am_libnx_initialize_application_not_in_focus)
