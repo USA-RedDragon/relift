@@ -8,10 +8,16 @@
 //! `mem + addr`, anything holding a pointer, a size_t, a dispatchable handle
 //! or a function pointer is copied into a per-call arena with its pointers
 //! translated, and copied back after the call when the host writes it.
+//!
+//! A Windows x64 target (`abi = "win64"`, an embedded DLL) reads arguments by
+//! position through `vkf_arg` and `vkf_farg`, returns in rax, and reaches guest
+//! memory only through the checked `vkf_in` and `vkf_out`; a failed check stops
+//! the call before the host function runs.
 
 use std::fmt::Write;
 
 use crate::Error;
+use crate::abi::Args;
 use crate::emit_types::type_text;
 use crate::model::Model;
 use crate::registry::{Command, Decl, Kind};
@@ -81,6 +87,15 @@ pub(crate) fn len_expr(
 }
 
 /// Emits the converters of one struct.
+fn win64(m: &Model) -> bool {
+    m.abi.args == Args::Win64
+}
+
+/// The result register of a thunk.
+fn ret_reg(m: &Model) -> &'static str {
+    if win64(m) { "c->r[0]" } else { "c->x[0]" }
+}
+
 fn emit_struct(m: &mut Model, t: &str, o: &mut String) -> Result<(), Error> {
     let l = m.struct_layout(t)?;
     let size = l.layout.size;
@@ -94,7 +109,11 @@ fn emit_struct(m: &mut Model, t: &str, o: &mut String) -> Result<(), Error> {
     let hand = is_hand_struct(m, t);
     if !hand {
         writeln!(o, "void vkg_in_{t}(vkf_call *k, {t} *h, uint64_t g)\n{{").ok();
-        writeln!(o, "    memcpy(h, k->mem + g, sizeof *h);").ok();
+        if win64(m) {
+            writeln!(o, "    memcpy(h, vkf_in(k, g, sizeof *h), sizeof *h);").ok();
+        } else {
+            writeln!(o, "    memcpy(h, k->mem + g, sizeof *h);").ok();
+        }
         for (d, off) in members.iter().zip(&l.offsets) {
             let mt = m.canon(&d.ty).to_string();
             let n = &d.name;
@@ -174,15 +193,23 @@ fn emit_struct(m: &mut Model, t: &str, o: &mut String) -> Result<(), Error> {
         )
         .ok();
         let mut run: Option<(u64, u64)> = None;
+        let checked = win64(m);
         let flush = |run: &mut Option<(u64, u64)>, o: &mut String| {
             if let Some((a, b)) = run.take()
                 && b > a
             {
-                writeln!(
-                    o,
-                    "    memcpy(k->mem + g + {a}, (const uint8_t *)h + {a}, {});",
-                    b - a
-                )
+                let n = b - a;
+                if checked {
+                    writeln!(
+                        o,
+                        "    memcpy(vkf_out(k, g + {a}, {n}), (const uint8_t *)h + {a}, {n});"
+                    )
+                } else {
+                    writeln!(
+                        o,
+                        "    memcpy(k->mem + g + {a}, (const uint8_t *)h + {a}, {n});"
+                    )
+                }
                 .ok();
             }
         };
@@ -262,7 +289,7 @@ fn emit_struct(m: &mut Model, t: &str, o: &mut String) -> Result<(), Error> {
 fn arg_sources(m: &Model, c: &Command) -> Result<Vec<String>, Error> {
     let (mut x, mut v, mut s) = (0, 0, 0);
     let mut out = Vec::new();
-    for p in &c.params {
+    for (i, p) in c.params.iter().enumerate() {
         let t = m.canon(&p.ty);
         let float = p.ptr == 0 && p.array.is_empty() && t == "float";
         if p.ptr == 0 && p.array.is_empty() && (t == "double" || m.is_struct(t)) {
@@ -271,7 +298,10 @@ fn arg_sources(m: &Model, c: &Command) -> Result<Vec<String>, Error> {
                 c.name, p.text
             )));
         }
-        if float && v < 8 {
+        if win64(m) {
+            let f = if float { "vkf_farg" } else { "vkf_arg" };
+            out.push(format!("{f}(&k, {i})"));
+        } else if float && v < 8 {
             out.push(format!("vkf_s(&k, {v})"));
             v += 1;
         } else if !float && x < 8 {
@@ -427,6 +457,9 @@ fn emit_thunk(m: &mut Model, def: &str, primary: &str, o: &mut String) -> Result
     if lvl == 0 {
         writeln!(o, "    vkf_global(&k);").ok();
     }
+    if win64(m) {
+        writeln!(o, "    if (vkf_failed(&k))\n        return vkf_end(&k);").ok();
+    }
     writeln!(
         o,
         "    PFN_{primary} fn = (PFN_{primary})k.fns->f[VKG_{primary}];"
@@ -452,7 +485,8 @@ fn emit_thunk(m: &mut Model, def: &str, primary: &str, o: &mut String) -> Result
         }
         writeln!(
             o,
-            "    VkResult checked = {h}(&k);\n    if (checked < 0) {{\n        c->x[0] = (uint32_t)checked;\n        return vkf_end(&k);\n    }}"
+            "    VkResult checked = {h}(&k);\n    if (checked < 0) {{\n        {} = (uint32_t)checked;\n        return vkf_end(&k);\n    }}",
+            ret_reg(m)
         )
         .ok();
     }
@@ -489,16 +523,13 @@ fn emit_thunk(m: &mut Model, def: &str, primary: &str, o: &mut String) -> Result
     }
     if has_ret {
         let l = m.type_layout(&ret)?;
+        let x0 = ret_reg(m);
         if l.size == 8 {
-            writeln!(o, "    c->x[0] = (uint64_t)r;").ok();
+            writeln!(o, "    {x0} = (uint64_t)r;").ok();
         } else if ret == "VkResult" {
-            writeln!(
-                o,
-                "    c->x[0] = (uint32_t)vkf_result(&k, VKG_{primary}, r);"
-            )
-            .ok();
+            writeln!(o, "    {x0} = (uint32_t)vkf_result(&k, VKG_{primary}, r);").ok();
         } else {
-            writeln!(o, "    c->x[0] = (uint32_t)r;").ok();
+            writeln!(o, "    {x0} = (uint32_t)r;").ok();
         }
     }
     writeln!(o, "    return vkf_end(&k);\n}}\n").ok();
@@ -523,7 +554,8 @@ pub fn emit(m: &mut Model) -> Result<CFiles, Error> {
     writeln!(h, "{HEAD}\n#ifndef RELIFT_VKG_H\n#define RELIFT_VKG_H\n").ok();
     writeln!(
         h,
-        "#include \"vkg_types.h\"\n#include <relift/arm64/abi.h>\n"
+        "#include \"vkg_types.h\"\n#include <relift/{}/abi.h>\n",
+        if win64(m) { "x64" } else { "arm64" }
     )
     .ok();
     writeln!(h, "typedef struct vkf_call vkf_call;\n").ok();

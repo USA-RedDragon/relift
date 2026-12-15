@@ -25,6 +25,11 @@ pub(super) fn arguments(sig: &str, win: bool) -> Result<usize, BoxError> {
     }
 }
 
+/// Imports from vulkan-1.dll, in gate order.
+fn vulkan(plan: &relift_guest::ModulePlan) -> impl Iterator<Item = &String> {
+    plan.provided.iter().filter(|k| k.starts_with("vulkan!"))
+}
+
 pub(super) fn render(
     api: &Api,
     plan: &relift_guest::ModulePlan,
@@ -148,7 +153,18 @@ static const uint8_t image_id[] = {{"#
         for (name, pc) in &plan.exports {
             writeln!(c, "{{\"{name}\", {pc}}},")?;
         }
-        c.push_str("{0}};\n#include \"guests/windows/embed/services.h\"\nstatic const embed_import imports[] = {\n");
+        c.push_str("{0}};\n#include \"guests/windows/embed/services.h\"\n");
+        if vulkan(plan).next().is_some() {
+            writeln!(
+                h,
+                "    void (*vk_get_instance_proc_addr)(void);\n    void (*vk_get_device_proc_addr)(void);"
+            )?;
+            writeln!(
+                c,
+                "#define VK_BIND {n}_vk_bind\n#include \"guests/windows/embed/vk.h\""
+            )?;
+        }
+        c.push_str("static const embed_import imports[] = {\n");
         for (name, sig) in &api.imports {
             let count = arguments(sig, true)?;
             let mask = sig[4..sig.len() - 1]
@@ -157,11 +173,15 @@ static const uint8_t image_id[] = {{"#
                 .fold(0usize, |bits, (i, t)| {
                     bits | (usize::from(t.starts_with('f')) << i)
                 });
-            writeln!(c, "{{\"{name}\", {count}, {mask}, NULL}},")?;
+            writeln!(c, "{{\"{name}\", {count}, {mask}, NULL, -1}},")?;
         }
         for key in relift_windows::library::SERVICES {
             let symbol = key.replace('!', "_");
-            writeln!(c, "{{\"{key}\", 0, 0, svc_{symbol}}},")?;
+            writeln!(c, "{{\"{key}\", 0, 0, svc_{symbol}, -1}},")?;
+        }
+        for key in vulkan(plan) {
+            let symbol = &key["vulkan!".len()..];
+            writeln!(c, "{{\"{key}\", 0, 0, NULL, VKG_{symbol}}},")?;
         }
         c.push_str("{0}};\n#include \"cpus/x64/embed/imports.h\"\n");
     }
@@ -182,10 +202,16 @@ static const uint8_t image_id[] = {{"#
         )?;
     }
     let services = if win {
-        relift_windows::library::SERVICES.len()
+        relift_windows::library::SERVICES.len() + vulkan(plan).count()
     } else {
         0
     };
+    if vulkan(plan).next().is_some() {
+        writeln!(
+            c,
+            "    if (!cfg->vk_get_instance_proc_addr || !cfg->vk_get_device_proc_addr) return {u}_IMPORT;"
+        )?;
+    }
     writeln!(
         c,
         "    return 0;\n}}\n#define GATES {}\nextern const rl_unit {unit};\nstatic const rl_unit *const units[] = {{&{unit}}};\n#include \"core/embed/module.h\"",
@@ -195,6 +221,12 @@ static const uint8_t image_id[] = {{"#
         h,
         "}} {n}_config;\nint {n}_open(const {n}_config *, {n}_instance **);\nint {n}_close({n}_instance *);\nint {n}_thread_detach({n}_instance *);"
     )?;
+    if vulkan(plan).next().is_some() {
+        writeln!(
+            h,
+            "/* Lend the DLL a host Vulkan handle (VkObjectType: instance 1, physical device 2,\n * device 3, queue 4, command buffer 6). One instance and one device. */\nint {n}_vk_bind({n}_instance *, uint32_t type, uint64_t handle);"
+        )?;
+    }
     for (name, sig) in &api.exports {
         let count = arguments(sig, win)?;
         let mut decl = format!("int {n}_call_{name}({n}_instance *instance, ");

@@ -56,6 +56,7 @@ apigen_check() {
 }
 apigen_check gpus/apigen/vkgen.toml runtime/gpuapi/vk/gen
 apigen_check gpus/apigen/vk-i386.toml runtime/gpuapi/vk/gen/i386
+apigen_check gpus/apigen/vk-win64.toml runtime/gpuapi/vk/gen/win64
 apigen_check gpus/apigen/gl.toml runtime/gpuapi/gl/gen/i386
 apigen_check gpus/apigen/egl.toml runtime/gpuapi/egl/gen/i386
 for arch in x86_64 aarch64; do

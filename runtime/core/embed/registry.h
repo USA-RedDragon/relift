@@ -111,6 +111,9 @@ static void leave(embed_owner *a)
 
 static void release_image(embed_owner *a)
 {
+#ifdef EMBED_VULKAN
+    vk_close(&a->image);
+#endif
     free(a->image.table);
     free(a->image.mem);
     free(a);

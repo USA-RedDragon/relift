@@ -24,6 +24,10 @@ static uint64_t gate(rl_ctx *c, uint8_t *mem)
     unsigned i = (c->pc - GATE_BASE) / 4;
     const embed_import *imp = &imports[i];
     uint64_t sp = c->r[4];
+#ifdef EMBED_VULKAN
+    if (imp->vk >= 0)
+        return vkg_thunks[imp->vk](c, mem);
+#endif
     if (imp->service) {
         if (!embed_access(c, sp, 40, 0, 8))
             return RL_PENDING;

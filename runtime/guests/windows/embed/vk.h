@@ -1,0 +1,314 @@
+/* Vulkan for an embedded Windows DLL: the generated Win64 thunks
+ * (gpuapi/vk/gen/win64) forward to the host application's own loader through
+ * the vkGetInstanceProcAddr and vkGetDeviceProcAddr it supplies. The host
+ * binds each dispatchable handle it lends the DLL (vk_bind); the DLL never
+ * dereferences one, and an unbound handle fails the call before the driver
+ * sees it. Guest pointers go through the checked accessors below. Guest
+ * lookups return guest addresses of thunks at VK_BASE + 4 * command.
+ * Host-visible memory cannot be mapped into the guest window yet:
+ * vkMapMemory returns VK_ERROR_MEMORY_MAP_FAILED. */
+#define EMBED_VULKAN 1
+#include "vkg.h"
+
+enum { VK_BASE = 0x8000, VK_BOUND = 1024 };
+_Static_assert(VK_BASE + 4 * VKG_COUNT <= SPACE, "thunk addresses below the image");
+
+typedef struct vkf_fns {
+    void (*f[VKG_COUNT])(void);
+} vkf_fns;
+
+typedef struct embed_vk {
+    PFN_vkGetInstanceProcAddr gipa;
+    PFN_vkGetDeviceProcAddr gdpa;
+    vkf_fns global, inst, dev;
+    uint64_t instance, device;
+    struct { uint64_t handle; uint32_t kind; } bound[VK_BOUND];
+    unsigned count;
+    pthread_mutex_t lock;
+} embed_vk;
+
+struct vkf_call {
+    rl_ctx *c;
+    uint8_t *mem;
+    embed_vk *vk;
+    const vkf_fns *fns;
+    void **blocks;
+    size_t nblocks;
+};
+
+static void vkf_begin(vkf_call *k, rl_ctx *c, uint8_t *mem)
+{
+    *k = (vkf_call){.c = c, .mem = mem, .vk = c->thread->image->vk};
+    k->fns = &k->vk->inst;
+}
+
+static int vkf_failed(const vkf_call *k) { return k->c->pend.kind != RL_PEND_NONE; }
+
+static uint64_t vkf_end(vkf_call *k)
+{
+    for (size_t i = 0; i < k->nblocks; ++i)
+        free(k->blocks[i]);
+    free(k->blocks);
+    rl_ctx *c = k->c;
+    if (vkf_failed(k) || !embed_access(c, c->r[4], 8, 0, 8))
+        return RL_PENDING;
+    uint64_t ret = rl_ld64(k->mem, c->r[4]);
+    c->r[4] += 8;
+    return ret;
+}
+
+static void *vkf_alloc(vkf_call *k, size_t n)
+{
+    void **grown = realloc(k->blocks, (k->nblocks + 1) * sizeof *grown);
+    void *p = grown ? calloc(1, n ? n : 1) : NULL;
+    if (grown)
+        k->blocks = grown;
+    if (!p) {
+        embed_fault(k->c, RESOURCE);
+        static uint8_t sink[256];
+        return n <= sizeof sink ? memset(sink, 0, sizeof sink) : NULL;
+    }
+    k->blocks[k->nblocks++] = p;
+    return p;
+}
+
+static void *vkf_in(vkf_call *k, uint64_t g, size_t n)
+{
+    return embed_access(k->c, g, n, 0, 1) ? k->mem + g : vkf_alloc(k, n);
+}
+static void *vkf_out(vkf_call *k, uint64_t g, size_t n)
+{
+    return embed_access(k->c, g, n, 1, 1) ? k->mem + g : vkf_alloc(k, n);
+}
+static void *vkf_ptr(vkf_call *k, uint64_t g) { return g && embed_access(k->c, g, 1, 0, 1) ? k->mem + g : NULL; }
+static uint32_t vkf_g32(vkf_call *k, uint64_t g) { return embed_access(k->c, g, 4, 0, 1) ? rl_ld32(k->mem, g) : 0; }
+static uint64_t vkf_g64(vkf_call *k, uint64_t g) { return embed_access(k->c, g, 8, 0, 1) ? rl_ld64(k->mem, g) : 0; }
+static void vkf_s64(vkf_call *k, uint64_t g, uint64_t v)
+{
+    if (embed_access(k->c, g, 8, 1, 1))
+        rl_st64(k->mem, g, v);
+}
+
+static uint64_t vkf_arg(vkf_call *k, unsigned i)
+{
+    static const unsigned regs[] = {1, 2, 8, 9};
+    return i < 4 ? k->c->r[regs[i]] : vkf_g64(k, k->c->r[4] + 8 + 8 * i);
+}
+static float vkf_farg(vkf_call *k, unsigned i)
+{
+    uint32_t u = i < 4 ? (uint32_t)k->c->xmm[i] : (uint32_t)vkf_arg(k, i);
+    float f;
+    memcpy(&f, &u, 4);
+    return f;
+}
+
+static int vk_device_kind(uint32_t kind)
+{
+    return kind == VKG_KIND_VkDevice || kind == VKG_KIND_VkQueue || kind == VKG_KIND_VkCommandBuffer;
+}
+
+static int vk_find(embed_vk *vk, uint32_t kind, uint64_t g)
+{
+    pthread_mutex_lock(&vk->lock);
+    unsigned i = 0;
+    while (i < vk->count && !(vk->bound[i].handle == g && vk->bound[i].kind == kind))
+        ++i;
+    int found = g && i < vk->count;
+    pthread_mutex_unlock(&vk->lock);
+    return found;
+}
+
+static int vk_add(embed_vk *vk, uint32_t kind, uint64_t handle)
+{
+    if (vk_find(vk, kind, handle))
+        return SUCCESS;
+    pthread_mutex_lock(&vk->lock);
+    int rc = vk->count < VK_BOUND ? SUCCESS : RESOURCE;
+    if (!rc)
+        vk->bound[vk->count++] = (typeof(vk->bound[0])){handle, kind};
+    pthread_mutex_unlock(&vk->lock);
+    return rc;
+}
+
+static void *vkf_unwrap(vkf_call *k, uint32_t kind, uint64_t g)
+{
+    if (!g)
+        return NULL;
+    if (!vk_find(k->vk, kind, g))
+        embed_fault(k->c, ARGUMENT);
+    return (void *)(uintptr_t)g;
+}
+
+static void *vkf_first(vkf_call *k, uint32_t kind, uint64_t g)
+{
+    if (!vk_find(k->vk, kind, g))
+        return NULL;
+    k->fns = vk_device_kind(kind) ? &k->vk->dev : &k->vk->inst;
+    return (void *)(uintptr_t)g;
+}
+
+static void **vkf_unwrap_n(vkf_call *k, uint32_t kind, uint64_t g, uint64_t n)
+{
+    if (!g)
+        return NULL;
+    void **h = n <= SPACE ? vkf_alloc(k, n * sizeof *h) : NULL;
+    if (!h) {
+        embed_fault(k->c, ARGUMENT);
+        return NULL;
+    }
+    for (uint64_t i = 0; i < n; ++i)
+        h[i] = vkf_unwrap(k, kind, vkf_g64(k, g + 8 * i));
+    return h;
+}
+
+static uint64_t vkf_wrap(vkf_call *k, uint32_t kind, void *host)
+{
+    if (host && vk_add(k->vk, kind, (uint64_t)(uintptr_t)host))
+        embed_fault(k->c, RESOURCE);
+    return (uint64_t)(uintptr_t)host;
+}
+
+static size_t vk_strlen(vkf_call *k, uint64_t g, size_t max)
+{
+    size_t n = 0;
+    while (n < max && embed_access(k->c, g + n, 1, 0, 1) && k->mem[g + n])
+        ++n;
+    if (n == max)
+        embed_fault(k->c, ARGUMENT);
+    return n;
+}
+
+static const char *const *vkf_strv(vkf_call *k, uint64_t g, uint64_t n)
+{
+    if (!g)
+        return NULL;
+    const char **h = n <= 4096 ? vkf_alloc(k, n * sizeof *h) : NULL;
+    if (!h) {
+        embed_fault(k->c, ARGUMENT);
+        return NULL;
+    }
+    for (uint64_t i = 0; i < n && !vkf_failed(k); ++i) {
+        uint64_t s = vkf_g64(k, g + 8 * i);
+        vk_strlen(k, s, 4096);
+        h[i] = (const char *)k->mem + s;
+    }
+    return h;
+}
+
+static void vkf_unknown_stype(vkf_call *k, uint32_t stype) {}
+static uint64_t vkf_bad_handle(vkf_call *k, int cmd, uint64_t g)
+{
+    embed_fault(k->c, ARGUMENT);
+    return vkf_end(k);
+}
+static uint64_t vkf_no_fn(vkf_call *k, int cmd)
+{
+    embed_fault(k->c, IMPORT);
+    return vkf_end(k);
+}
+static VkResult vkf_result(vkf_call *k, int cmd, VkResult r) { return r; }
+static void vkf_global(vkf_call *k) { k->fns = &k->vk->global; }
+
+static int vk_command(vkf_call *k, uint64_t name)
+{
+    size_t n = vk_strlen(k, name, 256);
+    if (vkf_failed(k))
+        return -1;
+    for (uint32_t i = 0; i < vkg_name_count; ++i)
+        if (strlen(vkg_names[i].name) == n && !memcmp(vkg_names[i].name, k->mem + name, n))
+            return vkg_cmds[vkg_names[i].cmd].guest && vkg_thunks[vkg_names[i].cmd] ? vkg_names[i].cmd : -1;
+    return -1;
+}
+
+static uint64_t vk_lookup(rl_ctx *c, uint8_t *mem, int device)
+{
+    vkf_call k;
+    vkf_begin(&k, c, mem);
+    uint64_t h = vkf_arg(&k, 0);
+    uint64_t found = 0;
+    if (device ? vk_find(k.vk, VKG_KIND_VkDevice, h) : !h || vk_find(k.vk, VKG_KIND_VkInstance, h)) {
+        int cmd = vk_command(&k, vkf_arg(&k, 1));
+        if (cmd >= 0) {
+            unsigned level = vkg_cmds[cmd].level;
+            const vkf_fns *fns = level == 2 ? &k.vk->dev : !h ? &k.vk->global : &k.vk->inst;
+            if ((device ? level == 2 : level <= 1 + !!h) && fns->f[cmd])
+                found = VK_BASE + 4 * (uint64_t)cmd;
+        }
+    } else
+        embed_fault(c, ARGUMENT);
+    c->r[0] = found;
+    return vkf_end(&k);
+}
+
+uint64_t vkh_vkGetDeviceProcAddr(rl_ctx *restrict c, uint8_t *mem) { return vk_lookup(c, mem, 1); }
+uint64_t vkh_vkGetInstanceProcAddr(rl_ctx *restrict c, uint8_t *mem) { return vk_lookup(c, mem, 0); }
+uint64_t vkh_vkMapMemory(rl_ctx *restrict c, uint8_t *mem)
+{
+    vkf_call k;
+    vkf_begin(&k, c, mem);
+    uint64_t out = vkf_arg(&k, 5);
+    vkf_s64(&k, out, 0);
+    c->r[0] = (uint32_t)VK_ERROR_MEMORY_MAP_FAILED;
+    return vkf_end(&k);
+}
+
+#include "vkg_convert.c"
+#include "vkg_thunks.c"
+
+static void vk_load(vkf_fns *fns, PFN_vkVoidFunction (*get)(void *, const char *), void *object, unsigned level)
+{
+    for (uint32_t i = 0; i < vkg_name_count; ++i) {
+        unsigned cmd = vkg_names[i].cmd;
+        if (vkg_cmds[cmd].level == level && !fns->f[cmd])
+            fns->f[cmd] = get(object, vkg_names[i].name);
+    }
+}
+
+static int vk_open(embed_image *im, void (*gipa)(void), void (*gdpa)(void))
+{
+    embed_vk *vk = calloc(1, sizeof *vk);
+    if (!vk)
+        return RESOURCE;
+    vk->gipa = (PFN_vkGetInstanceProcAddr)gipa;
+    vk->gdpa = (PFN_vkGetDeviceProcAddr)gdpa;
+    pthread_mutex_init(&vk->lock, NULL);
+    vk_load(&vk->global, (PFN_vkVoidFunction (*)(void *, const char *))vk->gipa, NULL, 0);
+    im->vk = vk;
+    for (unsigned i = 0; i < VKG_COUNT; ++i)
+        if (vkg_thunks[i])
+            im->table[VK_BASE + 4 * i] = vkg_thunks[i];
+    return SUCCESS;
+}
+
+static void vk_close(embed_image *im)
+{
+    embed_vk *vk = im->vk;
+    if (vk) {
+        pthread_mutex_destroy(&vk->lock);
+        free(vk);
+    }
+}
+
+/* VkObjectType: instance 1, physical device 2, device 3, queue 4, command buffer 6. */
+static int vk_bind(embed_image *im, uint32_t type, uint64_t handle)
+{
+    static const uint32_t kinds[] = {0, VKG_KIND_VkInstance, VKG_KIND_VkPhysicalDevice, VKG_KIND_VkDevice,
+                                     VKG_KIND_VkQueue, 0, VKG_KIND_VkCommandBuffer};
+    embed_vk *vk = im->vk;
+    uint32_t kind = type < COUNT(kinds) ? kinds[type] : 0;
+    if (!kind || !handle)
+        return ARGUMENT;
+    if (kind == VKG_KIND_VkInstance) {
+        if (vk->instance && vk->instance != handle)
+            return BUSY;
+        vk->instance = handle;
+        for (unsigned level = 1; level <= 2; ++level)
+            vk_load(&vk->inst, (PFN_vkVoidFunction (*)(void *, const char *))vk->gipa, (void *)(uintptr_t)handle, level);
+    } else if (kind == VKG_KIND_VkDevice) {
+        if (vk->device && vk->device != handle)
+            return BUSY;
+        vk->device = handle;
+        vk_load(&vk->dev, (PFN_vkVoidFunction (*)(void *, const char *))vk->gdpa, (void *)(uintptr_t)handle, 2);
+    }
+    return vk_add(vk, kind, handle);
+}
