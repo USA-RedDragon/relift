@@ -1,0 +1,9 @@
+Provenance of the vendored uvwasi (runtime/third_party/uvwasi)
+
+src/, include/  uvwasi v0.0.23 (https://github.com/nodejs/uvwasi, tag v0.0.23,
+                commit 20f283510c0e3fcde421669244e58611b36fe885), unchanged.
+
+uvwasi is the WASI preview1 system call layer Node.js uses, built on libuv
+(runtime/third_party/libuv). It is MIT licensed; the text is in LICENSE
+beside this file. relift's WebAssembly layer (runtime/cpus/wasm/wasi.c)
+forwards every wasi_snapshot_preview1 import of a lifted module to it.

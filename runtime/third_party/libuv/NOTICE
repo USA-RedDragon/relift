@@ -1,0 +1,9 @@
+Provenance of the vendored libuv (runtime/third_party/libuv)
+
+src/, include/  libuv v1.52.1 (https://github.com/libuv/libuv, tag v1.52.1,
+                commit 1cfa32ff59c076ffb6ed735bbc8c18361558661f), unchanged.
+
+libuv is MIT licensed (LICENSE). Some files carry their own permissive
+notices, listed in LICENSE-extra (BSD-2-Clause, ISC and others). relift
+builds it for uvwasi (runtime/third_party/uvwasi); the source list per host
+is libuv's own CMakeLists.txt's for that system.
