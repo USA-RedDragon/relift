@@ -272,7 +272,15 @@ main() {
       mac-tests-relift-e2e-mods) ;;
       mac-tests-relift-e2e-*) mac_ci=1 ;;
     esac
+    # The pinned zig (ZIG_VERSION, lib.sh) and its ld.lld and llvm-objcopy shims, kept on the Mac under
+    # ~/relift-ci/zig as install-zig.sh lays it out on a hosted runner, and Homebrew's LLVM (llvm-mc) go on
+    # PATH where present; a ssh command gets no login PATH. An e2e job without zig fails at once.
+    local tools="for d in \$HOME/relift-ci/zig/shim \$HOME/relift-ci/zig/zig-aarch64-macos-$ZIG_VERSION; do [ ! -d \$d ] || PATH=\$d:\$PATH; done
+      [ ! -d /opt/homebrew/opt/llvm/bin ] || PATH=\$PATH:/opt/homebrew/opt/llvm/bin"
+    [ -z "$mac_ci" ] || tools="$tools
+      command -v zig >/dev/null || { echo \"$1: no zig $ZIG_VERSION on PATH (looked in \$HOME/relift-ci/zig/zig-aarch64-macos-$ZIG_VERSION, then PATH)\" >&2; exit 1; }"
     ssh -tt -o BatchMode=yes "$CI_MAC" "eval \"\$(/opt/homebrew/bin/brew shellenv 2>/dev/null || true)\"
+      $tools
       cd \"\$HOME/$mac_dir/src\" && CI_MAC_WORK=\"\$HOME/$mac_dir/work\" CI_MAC_RUN=$mac_run ${mac_ci:+RELIFT_CI=1} ${CI_MAC_CACHE_GB:+CI_MAC_CACHE_GB=$CI_MAC_CACHE_GB} ${CI_MAC_JOB_MIN_FREE_GB:+CI_MAC_JOB_MIN_FREE_GB=$CI_MAC_JOB_MIN_FREE_GB} scripts/ci/mac-run.sh $1 $2 $3"
   }
 
