@@ -491,7 +491,7 @@ fn folder(ui: &mut egui::Ui, view: &mut SettingsView) {
                 .desired_width(f32::INFINITY)
                 .hint_text("Project folder path"),
         );
-        let edit = edit.nav_field();
+        let edit = edit.nav_field("Project folder path", input);
         let apply = ui
             .horizontal(|ui| {
                 let apply = ui.button("Use folder").nav().clicked();

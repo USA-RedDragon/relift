@@ -251,6 +251,67 @@ mod tests {
         }
     }
     #[test]
+    fn edit_a_source_path_with_only_a_pad_and_cancel_an_edit() {
+        use Button::*;
+        let ctx = egui::Context::default();
+        let mut launcher = crate::Launcher::default();
+        let mut pad = Buttons::default();
+        let mut draw = |raw| {
+            ctx.run_ui(raw, |ui| {
+                launcher.show(ui, &(), &mut crate::Recorder::default())
+            })
+        };
+        draw(Default::default());
+        let mut press = |button: Button| {
+            let mut raw = egui::RawInput::default();
+            let key = pad
+                .event(
+                    EventType::ButtonPressed(button, button.to_nec().unwrap()),
+                    Duration::ZERO,
+                )
+                .unwrap();
+            inject(&ctx, &mut raw, pad.family, key);
+            draw(raw);
+            draw(Default::default());
+            draw(Default::default())
+                .shapes
+                .into_iter()
+                .filter_map(|s| match s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        press(LeftTrigger);
+        assert!(press(South).contains(&"File path".to_string()));
+        let keys = press(South);
+        assert!(keys.contains(&"Space".to_string()), "{keys:?}");
+        press(South);
+        press(DPadRight);
+        press(North);
+        assert!(press(South).contains(&"Ab".to_string()));
+        assert!(press(West).contains(&"A".to_string()));
+        let cancel = press(East);
+        assert!(!cancel.contains(&"Space".to_string()));
+        assert!(
+            cancel.contains(&"Type a path or drop a file or folder".to_string()),
+            "{cancel:?}"
+        );
+        press(South);
+        press(South);
+        press(DPadRight);
+        press(North);
+        press(South);
+        for _ in 0..7 {
+            press(DPadDown);
+        }
+        press(DPadRight);
+        press(DPadRight);
+        let accepted = press(South);
+        assert!(!accepted.contains(&"Space".to_string()), "{accepted:?}");
+        assert!(accepted.contains(&"Ab".to_string()), "{accepted:?}");
+    }
+    #[test]
     fn repeat_only_directions_and_cancel_on_release() {
         let mut buttons = Buttons::default();
         let press = |b: Button| EventType::ButtonPressed(b, b.to_nec().unwrap());

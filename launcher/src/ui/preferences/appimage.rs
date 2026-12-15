@@ -223,7 +223,7 @@ impl AppImage {
                 [ui.available_width(), 44.],
                 egui::TextEdit::singleline(&mut self.folder).hint_text("Installation folder"),
             )
-            .nav_field();
+            .nav_field("Installation folder", &mut self.folder);
             if ui
                 .add_sized(
                     [166., 44.],

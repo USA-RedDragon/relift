@@ -49,7 +49,14 @@ impl Bar {
             _ => "Select",
         };
         let mut items = vec![(ok, verb), (back, "Back")];
-        if layer == self.layer {
+        if role == Role::Key {
+            let upper = match self.pad {
+                Some(Family::Playstation) => "△",
+                Some(Family::Nintendo) => "X",
+                _ => "Y",
+            };
+            items.extend([(manage, "Delete"), (upper, "Shift")]);
+        } else if layer == self.layer {
             if matches!(role, Role::Title(_)) {
                 items.push((manage, "Manage"));
             }
@@ -70,7 +77,7 @@ impl Bar {
         let width = |s: &str, size: f32| p.layout_no_wrap(s.to_owned(), bold(size), INK).size().x;
         let spacing = if phone { 0.5 } else { 1. };
         let badge = |key: &str, size: f32| {
-            if matches!(key, "×" | "○" | "□") {
+            if matches!(key, "×" | "○" | "□" | "△") {
                 1.6 * size
             } else {
                 (width(key, size) + size * 0.8).max(size * 1.6)
@@ -102,6 +109,16 @@ impl Bar {
                 }
                 "○" => {
                     p.circle_stroke(c, r * 1.14, pen);
+                }
+                "△" => {
+                    p.add(egui::Shape::closed_line(
+                        vec![
+                            c + vec2(0., -r * 1.2),
+                            c + vec2(-1.15 * r, r),
+                            c + vec2(1.15 * r, r),
+                        ],
+                        pen,
+                    ));
                 }
                 "□" => {
                     p.rect_stroke(
