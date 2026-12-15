@@ -939,6 +939,18 @@ static void pc_clean(void)
 static uint64_t g_fg_now;
 static uint64_t fg_clock(void) { return __atomic_load_n(&g_fg_now, __ATOMIC_ACQUIRE); }
 
+/** @brief Wait on the real clock for the presenter to consume a test frame before posting another. */
+static uint64_t wait_for_draws(rl_present *p, unsigned count)
+{
+    uint64_t until = rl_clock_ns() + 2000000000;
+    rl_present_stats stats = { 0 };
+    do {
+        rl_sleep_ns(1000000);
+        rl_present_stats_get(p, &stats);
+    } while (stats.presented < count && rl_clock_ns() < until);
+    return stats.presented;
+}
+
 /** @brief framegen_body's choice: the second game frame this long after the first, by the test's clock. */
 static uint64_t g_fg_gap;
 
@@ -969,14 +981,17 @@ static int framegen_body(void *arg)
     rl_present_slot s;
     EXPECT(rl_present_slot_begin(p, W, H, &s) && fill_slot(&s, a, W, H));
     rl_present_slot_end(p, &s, W, H);
+    /* Mailbox presentation can replace the first frame if both are posted before the worker runs. */
+    EXPECT(wait_for_draws(p, 1) == 1);
     EXPECT(pan_field(W, H, (float)SHIFT));
     EXPECT(rl_present_slot_begin(p, W, H, &s) && fill_slot(&s, c, W, H));
     __atomic_add_fetch(&g_fg_now, g_fg_gap, __ATOMIC_ACQ_REL);
     rl_present_slot_end(p, &s, W, H);
-    rl_sleep_ns(300000000);
+    bool hitch = g_fg_gap >= (uint64_t)RL_FG_HITCH_NS;
+    unsigned expected = hitch ? 2 : 3;
+    EXPECT(wait_for_draws(p, expected) == expected);
     b->close(win);
     rl_present_test_clock(NULL);
-    bool hitch = g_fg_gap >= (uint64_t)RL_FG_HITCH_NS;
     uint32_t w = 0, h = 0;
     uint8_t *d1 = pc_draw(1, &w, &h), *d2 = pc_draw(2, &w, &h), *d3 = pc_draw(3, &w, &h), *d4 = pc_draw(4, &w, &h);
     uint8_t *last_d = hitch ? d2 : d3;
@@ -1115,7 +1130,7 @@ static int fsr3_pairs_body(void *arg)
     }
     rl_present_test_clock(fg_clock);
     __atomic_store_n(&g_fg_now, rl_clock_ns(), __ATOMIC_RELEASE);
-    rl_present_stats stats = { 0 };
+    uint64_t presented = 0;
     for (unsigned i = 0; i <= PAIRS; i++) {
         uint8_t pixels[W * H * 4];
         stripes(pixels, W, H, (int)i);
@@ -1124,16 +1139,12 @@ static int fsr3_pairs_body(void *arg)
         EXPECT(rl_present_slot_begin(p, W, H, &s) && fill_slot(&s, pixels, W, H));
         __atomic_add_fetch(&g_fg_now, 33333333, __ATOMIC_ACQ_REL);
         rl_present_slot_end(p, &s, W, H);
-        uint64_t until = rl_clock_ns() + 2000000000;
-        do {
-            rl_sleep_ns(1000000);
-            rl_present_stats_get(p, &stats);
-        } while (stats.presented < 1 + 2 * i && rl_clock_ns() < until);
-        if (stats.presented != 1 + 2 * i)
+        presented = wait_for_draws(p, 1 + 2 * i);
+        if (presented != 1 + 2 * i)
             break;
     }
-    printf("    FSR 3: %llu pictures for %d inputs at 30 Hz on 120 Hz\n", (unsigned long long)stats.presented, PAIRS + 1);
-    EXPECT(stats.presented == 1 + 2 * PAIRS);
+    printf("    FSR 3: %llu pictures for %d inputs at 30 Hz on 120 Hz\n", (unsigned long long)presented, PAIRS + 1);
+    EXPECT(presented == 1 + 2 * PAIRS);
     b->close(win);
     rl_present_test_clock(NULL);
     return 0;
