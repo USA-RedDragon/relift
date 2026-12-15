@@ -194,7 +194,7 @@ impl SourceView {
                 egui::Frame::new()
                     .inner_margin(egui::Margin::symmetric(
                         if phone { 15 } else { 39 },
-                        if phone { 19 } else { 30 },
+                        if phone { 18 } else { 27 },
                     ))
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());

@@ -107,7 +107,10 @@ fn mark(p: &egui::Painter, c: egui::Pos2, side: f32) {
 }
 
 fn gear(p: &egui::Painter, c: egui::Pos2) {
-    let stroke = egui::Stroke::new(1.6, INK);
+    gear_in(p, c, INK);
+}
+fn gear_in(p: &egui::Painter, c: egui::Pos2, color: Color32) {
+    let stroke = egui::Stroke::new(1.6, color);
     let ring = (0..8)
         .flat_map(|i| {
             [(-0.25, 8.), (-0.17, 10.7), (0.17, 10.7), (0.25, 8.)]
