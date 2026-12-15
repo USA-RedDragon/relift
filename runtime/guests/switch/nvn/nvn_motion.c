@@ -416,6 +416,32 @@ void nvn_motion_resolve(const vimg *v)
 
 static rl_post_device device(void);
 
+void nvn_motion_retarget_scale(const uint32_t crop[4], uint32_t nw, uint32_t nh, VkViewport *vp, VkRect2D *sc,
+                               uint32_t n)
+{
+    double sx = (double)nw / crop[2], sy = (double)nh / crop[3];
+    for (uint32_t i = 0; i < n; i++) {
+        vp[i].x = (float)((vp[i].x - (double)crop[0]) * sx);
+        vp[i].y = (float)((vp[i].y - (double)crop[1]) * sy);
+        vp[i].width = (float)(vp[i].width * sx);
+        vp[i].height = (float)(vp[i].height * sy);
+        double x0 = floor(((double)sc[i].offset.x - crop[0]) * sx), y0 = floor(((double)sc[i].offset.y - crop[1]) * sy);
+        double x1 = ceil(((double)sc[i].offset.x + sc[i].extent.width - crop[0]) * sx);
+        double y1 = ceil(((double)sc[i].offset.y + sc[i].extent.height - crop[1]) * sy);
+        x0 = x0 < 0 ? 0 : x0;
+        y0 = y0 < 0 ? 0 : y0;
+        x1 = x1 > nw ? nw : x1;
+        y1 = y1 > nh ? nh : y1;
+        sc[i] = x1 > x0 && y1 > y0 ? (VkRect2D){ { (int32_t)x0, (int32_t)y0 }, { (uint32_t)(x1 - x0), (uint32_t)(y1 - y0) } }
+                                   : (VkRect2D){ { 0, 0 }, { 0, 0 } };
+    }
+}
+
+bool nvn_motion_retargets(const vimg *scene, const rt *color, uint32_t ncolor)
+{
+    return scene && ncolor == 1 && color[0].v == scene && !color[0].level;
+}
+
 /** @brief A fullscreen triangle can resolve into sRGB or a compute pass can write a linear scene.
  * UI quads follow on that same target, then a triangle or quad samples it into the UNORM display image.
  * Keep the resolve just before the first HUD quad, not the G-buffer or the final composite. Only the active

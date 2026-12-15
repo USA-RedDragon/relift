@@ -1216,6 +1216,15 @@ bool nvn_motion_ui_blend(VkPipelineColorBlendAttachmentState *b);
 bool nvn_motion_ui_active(const vimg *v);
 /** @brief Begin the private UI layer, clearing on its first draw and loading thereafter. */
 bool nvn_motion_ui_begin(void);
+/**
+ * @brief Moves n viewports and scissors of a draw into the scene's crop (x, y, width, height of its target) onto a
+ * native-size image nw by nh (the scene upscale stage, sceneup.h): scaled by nw / width and nh / height, scissors
+ * widened to whole native pixels and kept inside it.
+ */
+void nvn_motion_retarget_scale(const uint32_t crop[4], uint32_t nw, uint32_t nh, VkViewport *vp, VkRect2D *sc,
+                               uint32_t n);
+/** @brief Whether a draw into color (ncolor targets) goes to the native image instead: only scene, level 0, alone. */
+bool nvn_motion_retargets(const vimg *scene, const rt *color, uint32_t ncolor);
 /** @brief A full-screen resolve followed immediately by blended HUD quads on that same target. */
 bool nvn_motion_ui_boundary(bool same_resolve, bool depth, bool blend, uint32_t count, uint32_t targets);
 /** @brief A compute write into a candidate linear scene target, before any UI draw. */
