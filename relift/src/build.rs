@@ -2442,6 +2442,7 @@ pub(crate) fn build_project(
         &out.join("runtime"),
         SWITCH_LAYERS.mirror,
     )?;
+    crate::switch::nvndriver::write_stamp(&rt, crate::switch::shaders::STAMP)?;
     let dev = mode == Mode::Dev;
     let stub = debug_stub_built(
         dev,

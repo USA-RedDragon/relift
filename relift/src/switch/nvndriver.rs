@@ -146,8 +146,22 @@ pub fn write(
         .into());
     }
     let path = cdir.join("nvn_driver.c");
-    relift_cache::write_if_changed(&path, c_text(&d, sdk.base).as_bytes())?;
+    let mut source = c_text(&d, sdk.base);
+    let project = crate::switch::shaders::c_string(&crate::progname::project_name());
+    let _ = writeln!(
+        source,
+        "void rl_report_info(const char *, const char *);\n\
+        __attribute__((constructor)) static void rl_nvn_project(void) {{ rl_report_info(\"project\", {project}); }}"
+    );
+    relift_cache::write_if_changed(&path, source.as_bytes())?;
     Ok(Some((path, d)))
+}
+
+/// The runtime mirror's translator identity, independent of the table being checked.
+pub(crate) fn write_stamp(rt: &Path, stamp: &str) -> std::io::Result<()> {
+    let header = format!("#define RL_NVN_TABLE_STAMP \"{stamp}\"\n");
+    relift_cache::write_if_changed(&rt.join("nvn_stamp.h"), header.as_bytes())?;
+    Ok(())
 }
 
 /// `v`, or the runtime's mark for none.
@@ -156,11 +170,14 @@ fn or_none(v: Option<u32>) -> String {
 }
 
 /// The C file for `d`, whose image offsets are in a module loaded at `base`.
-/// It also hands the runtime the translator stamp ([`crate::switch::shaders::STAMP`])
+/// The stamp comes from the runtime mirror, so Ninja sees a change even without
+/// running the lift again. Keep it in a comment too for the source-mtime-only
+/// builder when Ninja isn't installed. This is the translator stamp ([`crate::switch::shaders::STAMP`])
 /// the program expects its shader tables to carry.
 pub fn c_text(d: &Driver, base: u64) -> String {
     let mut s = String::from(
         "#include <stdint.h>\n\
+         #include \"../runtime/nvn_stamp.h\"\n\
          struct rl_nvn_field { uint32_t off, len; const uint8_t *bytes; int32_t info; };\n\
          struct rl_nvn_layout {\n    uint64_t storage_class, settings_hook;\n    \
          uint32_t builder_device, flags, gpu_device, nfields, nsettings;\n    \
@@ -192,7 +209,7 @@ pub fn c_text(d: &Driver, base: u64) -> String {
         s,
         "    0,\n}};\n\
          static const struct rl_nvn_driver driver = {{ {}, {}, {}, {}, {}, {}, {}, impure }};\n\
-         __attribute__((constructor)) static void rl_nvn_driver_init(void) {{ rl_nvn_set_driver(&driver); rl_nvn_set_table_stamp({}); }}\n",
+         __attribute__((constructor)) static void rl_nvn_driver_init(void) {{ rl_nvn_set_driver(&driver); rl_nvn_set_table_stamp(RL_NVN_TABLE_STAMP); }} /* {} */\n",
         d.generation.number(),
         d.api.0,
         d.api.1,
@@ -337,6 +354,71 @@ mod tests {
         assert!(!c.contains("layout = {"), "{c}");
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_runtime_only_relink_refreshes_the_expected_stamp() {
+        use std::fs;
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../target/stamp-relink-{}", std::process::id()));
+        fs::create_dir_all(dir.join("c")).unwrap();
+        fs::create_dir_all(dir.join("runtime")).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let driver = Driver {
+            generation: Generation::Nvn2,
+            api: (231, 0),
+            sdk: None,
+            layout: Err("no layout".into()),
+            impure: Vec::new(),
+        };
+        relift_cache::write_if_changed(&dir.join("c/nvn_driver.c"), c_text(&driver, 0).as_bytes())
+            .unwrap();
+        relift_cache::write_if_changed(
+            &dir.join("runtime/check.c"),
+            br#"#include <stdio.h>
+static const char *expected;
+static const void *driver;
+void rl_nvn_set_driver(const void *d) { driver = d; }
+void rl_nvn_set_table_stamp(const char *s) { expected = s; }
+int main(void) { return !driver || !expected || puts(expected) < 0; }
+"#,
+        )
+        .unwrap();
+        let plan = relift_build::Plan {
+            cc: vec!["clang".into()],
+            asm: None,
+            root: Some(dir.clone()),
+            compiles: ["c/nvn_driver", "runtime/check"]
+                .map(|stem| relift_build::Compile {
+                    src: dir.join(format!("{stem}.c")),
+                    obj: dir.join(format!("{stem}.o")),
+                    flags: vec![],
+                    pool: None,
+                    stage: 0,
+                })
+                .into(),
+            output: dir.join("check"),
+            link_flags: vec![],
+            pools: vec![],
+        };
+        relift_cache::write_if_changed(
+            &dir.join("build.ninja"),
+            relift_build::ninja_file(&plan, &dir).as_bytes(),
+        )
+        .unwrap();
+        for stamp in [crate::switch::shaders::STAMP, "6b2d0d8659c6c16d"] {
+            write_stamp(&dir.join("runtime"), stamp).unwrap();
+            let build = relift_proc::command("ninja")
+                .current_dir(&dir)
+                .output()
+                .unwrap();
+            assert!(build.status.success(), "{build:?}");
+            let run = relift_proc::command(dir.join("check")).output().unwrap();
+            assert!(run.status.success());
+            assert_eq!(String::from_utf8(run.stdout).unwrap().trim(), stamp);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn the_c_file_hands_the_runtime_the_translator_stamp() {
         let d = Driver {
@@ -347,11 +429,10 @@ mod tests {
             impure: Vec::new(),
         };
         let c = c_text(&d, 0x1000);
-        let want = format!(
-            "rl_nvn_set_table_stamp(\"{}\");",
-            crate::switch::shaders::STAMP
+        assert!(
+            c.contains("rl_nvn_set_table_stamp(RL_NVN_TABLE_STAMP);"),
+            "{c}"
         );
-        assert!(c.contains(&want), "{c}");
         assert_eq!(crate::switch::shaders::STAMP.len(), 16);
     }
 }

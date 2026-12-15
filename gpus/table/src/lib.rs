@@ -1128,10 +1128,13 @@ fn write_table(
 
 /// The magic of the interface table: the one writer constant. The runtime
 /// (`nvn_shader.c`) opens only this version; a test keeps the two equal.
-pub const INTERFACE_MAGIC: &[u8; 8] = b"RLSPI005";
+/// Bump for semantic changes too: `RLSPI006` requires `A2C_SPEC = 0xffffffff`
+/// to pass all samples. A matching translator stamp alone cannot prove that
+/// a runtime-only relink still speaks the table's shader ABI.
+pub const INTERFACE_MAGIC: &[u8; 8] = b"RLSPI006";
 
 /// What the runtime needs of each translation's interface, all
-/// little-endian: the magic `RLSPI005` (`RLSPI001` before storage image array
+/// little-endian: the magic `RLSPI006` (`RLSPI001` before storage image array
 /// records, `RLSPI002` before every record kind had its own number, `RLSPI003`
 /// before [`RECORD_STORE_AFFINE`], `RLSPI004` before [`RECORD_LOAD_RANGE`]
 /// and [`RECORD_LOAD_AFFINE`]), the entry count (u32), per entry
