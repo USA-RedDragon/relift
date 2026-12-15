@@ -214,6 +214,7 @@ static const char *trap_name(uint32_t code)
     case RL_PPC_TRAP_FP_UNKNOWN: return "an estimate whose value is not known for this CPU";
     case RL_PPC_TRAP_ILLEGAL: return "an instruction illegal in the CPU's state";
     case RL_PPC_TRAP_ALIGNMENT: return "the alignment interrupt";
+    case RL_PPC_TRAP_FP_UNAVAILABLE: return "floating-point unavailable";
     default: return "an unknown trap";
     }
 }

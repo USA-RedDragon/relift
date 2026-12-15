@@ -242,6 +242,84 @@ static uint64_t srr0_of(const rl_ctx *c)
     return 0;
 }
 
+/* Two guest threads share a CPU. Their scheduler clears MSR[FP] on switching;
+ * only the guest's unavailable handler saves the previous owner's FP state. */
+struct fp_image {
+    uint64_t f0, ps1;
+    uint32_t fpscr;
+};
+static struct fp_image fp_saved[2];
+static unsigned fp_owner;
+
+static uint64_t fp_vec(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    g_seen_srr0 = srr0_of(c);
+    g_seen++;
+    fp_saved[fp_owner] = (struct fp_image){c->f[0], c->ps1[0], c->fpscr};
+    fp_owner = (unsigned)c->r[3];
+    c->f[0] = fp_saved[fp_owner].f0;
+    c->ps1[0] = fp_saved[fp_owner].ps1;
+    c->fpscr = fp_saved[fp_owner].fpscr;
+    c->msr = (uint32_t)c->spr[1] | 0x2000u;
+    return g_seen_srr0;
+}
+
+static uint64_t fp_use(rl_ctx *c, uint8_t *mem)
+{
+    if (!(c->msr & 0x2000u)) {
+        if (rl_ppc_guard_trap(c, mem, RL_PPC_TRAP_FP_UNAVAILABLE, 0x80003400u, 0x10200420u) != RL_OK)
+            return RL_PENDING;
+        return 0; /* A guard which fell through would skip the instruction. */
+    }
+    c->f[1] = c->ps1[1] = c->f[0]; /* ps_merge00 f1,f0,f0 */
+    return c->lr;
+}
+
+TEST(gc_run_lazy_fp_owner_switch_retries_the_faulting_instruction)
+{
+    static const rl_guest_desc guest = {.name = "gc-test", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_GC_CPU_HZ};
+    CHECK_EQ(rl_core_init(&guest, rl_ppc_cpu()), 0);
+    rl_units_reset();
+    static const rl_fn_entry entries[] = {{0x800u, 4, 0, fp_vec}, {0x80003400u, 4, 0, fp_use}};
+    static rl_unit u;
+    memset(&u, 0, sizeof u);
+    u.abi_version = RL_ABI_VERSION;
+    u.ctx_size = sizeof(rl_ctx);
+    u.fn_count = 2;
+    u.fns = entries;
+    u.name = "gc-test-fp";
+    const rl_unit *list[] = {&u};
+    CHECK_EQ(rl_units_register(list, 1), 0);
+    struct rl_thread *t = rl_thread_alloc();
+    rl_thread_bind(t);
+    rl_gc *m = rl_gc_create();
+    rl_gc_run_attach(m);
+    CHECK_EQ(rl_gc_code_init(list, 1, NULL, 0), 0);
+    rl_ctx *c = t->ctx;
+    c->lr = 0x9000;
+    g_seen = 0;
+    fp_owner = 0;
+    c->f[0] = UINT64_C(0x3fe3333340000000);
+    c->ps1[0] = UINT64_C(0x3ff0000000000000);
+    c->fpscr = 4;
+    fp_saved[1] = (struct fp_image){UINT64_C(0xfff8000000000000), 0, 0};
+    for (unsigned i = 0; i < 2; i++) {
+        c->r[3] = 1 - i;
+        c->msr = 0x8032;
+        CHECK_EQ(rl_call_guest(c, g_space, 0x80003400u), RL_OK);
+        CHECK_EQ(g_seen, i + 1);
+        CHECK_EQ(g_seen_srr0, 0x80003400u);
+        CHECK_EQ(c->msr, 0xa032);
+        CHECK_EQ(c->f[1], fp_saved[1 - i].f0);
+        CHECK_EQ(c->ps1[1], fp_saved[1 - i].f0);
+    }
+    CHECK_EQ(c->f[0], UINT64_C(0x3fe3333340000000));
+    CHECK_EQ(c->ps1[0], UINT64_C(0x3ff0000000000000));
+    CHECK_EQ(c->fpscr, 4);
+    rl_gc_destroy(m);
+}
+
 /* 0x00000900: the decrementer vector: records SRR0 and rfi's back to it. */
 static uint64_t dec_vec(rl_ctx *c, uint8_t *mem)
 {

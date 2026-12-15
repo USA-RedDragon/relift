@@ -401,8 +401,8 @@ static int trap(rl_ctx *c, uint8_t *mem, uint32_t code, uint32_t insn)
 {
     if (code == RL_PPC_TRAP_SC)
         return exception(c, mem, c->pc, 0xc00u, 0) == RL_NO_IRQ ? RL_OK : RL_PENDING;
-    if (code == RL_PPC_TRAP_PROGRAM || code == RL_PPC_TRAP_ILLEGAL || code == RL_PPC_TRAP_ALIGNMENT) {
-        const uint32_t vector = code == RL_PPC_TRAP_ALIGNMENT ? 0x600 : 0x700;
+    if (code == RL_PPC_TRAP_PROGRAM || code == RL_PPC_TRAP_ILLEGAL || code == RL_PPC_TRAP_ALIGNMENT || code == RL_PPC_TRAP_FP_UNAVAILABLE) {
+        const uint32_t vector = code == RL_PPC_TRAP_ALIGNMENT ? 0x600 : code == RL_PPC_TRAP_FP_UNAVAILABLE ? 0x800 : 0x700;
         const uint32_t cause = code == RL_PPC_TRAP_PROGRAM ? 0x20000 : code == RL_PPC_TRAP_ILLEGAL ? 0x80000 : 0;
         uint64_t pc = c->pc;
         if (exception(c, mem, pc, vector, cause) == RL_NO_IRQ) {

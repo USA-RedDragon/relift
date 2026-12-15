@@ -41,6 +41,9 @@ pub const ILLEGAL: u32 = 0x500;
 /// clear).
 pub const ALIGNMENT: u32 = 0x600;
 
+/// The Gekko floating-point unavailable interrupt (MSR[FP] clear).
+pub const FP_UNAVAILABLE: u32 = 0x800;
+
 /// The intrinsic of a supervisor operation on run-time state:
 /// `ppc.sup(op, a, cond) -> u64`, the guest layer's `rl_ppc_sup`, run when
 /// `cond` is 1 (see `system.sail` for the operations).
@@ -142,6 +145,17 @@ pub fn lift_word(word: u32, pc: u64, opts: &Options) -> Result<Lifted, LiftError
     let mut b = Builder::new(regs::regs(), Width::W64, pc);
     let mut st = St::new(pc, opts.profile, opts.mode64 && opts.profile.is_64());
     st.supervisor = opts.supervisor;
+    // The guest OS switches FP owners lazily. Trap before even reading
+    // an FPR or accessing memory; rfi retries this same instruction.
+    if opts.supervisor
+        && opts.profile == Profile::Gekko
+        && matches!(crate::decode::class(enc), "fp" | "fpldst" | "ps" | "psldst")
+    {
+        let msr = b.get(regs::MSR);
+        let fp = b.extract(msr, 13, Width::W1);
+        let unavailable = b.not(fp);
+        b.guard(unavailable, FP_UNAVAILABLE);
+    }
     template(word, &mut b, &mut st)?;
     if let Some(e) = st.bad {
         return Err(LiftError::Cut(e));

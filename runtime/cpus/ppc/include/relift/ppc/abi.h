@@ -39,6 +39,8 @@
 #define RL_PPC_TRAP_ILLEGAL 0x500u
 /** @brief Guard code of the alignment interrupt (dcbz_l with HID0[DCE] clear). */
 #define RL_PPC_TRAP_ALIGNMENT 0x600u
+/** @brief Floating-point unavailable on Gekko: MSR[FP] clear. */
+#define RL_PPC_TRAP_FP_UNAVAILABLE 0x800u
 #define RL_PPC_SPRS 65u
 /** @brief X(slot, name, SPR number) for each plain supervisor SPR slot of rl_ctx.spr. */
 #define RL_PPC_SPR_SLOTS(X) \
