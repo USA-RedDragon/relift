@@ -569,14 +569,14 @@ static bool warm_program_inner(const char *key, int stage, const uint32_t wg[3],
     if (!nvn_pipe_uses_libraries() || (stage != 0 && stage != 1))
         return true;
     nvn_warm_key(&k, m, stage);
-    bool ready;
+    bool stage_ready;
     if (registered)
-        ready = nvn_pipe_warm_registered(&k, (uint32_t)stage);
+        stage_ready = nvn_pipe_warm_registered(&k, (uint32_t)stage);
     else if (recorded)
-        ready = nvn_pipe_register_stage(&k, (uint32_t)stage);
+        stage_ready = nvn_pipe_register_stage(&k, (uint32_t)stage);
     else
-        ready = stage == 0 ? nvn_pipe_warm_vertex(&k) : nvn_pipe_cache_fragment(&k);
-    if (ready)
+        stage_ready = stage == 0 ? nvn_pipe_warm_vertex(&k) : nvn_pipe_cache_fragment(&k);
+    if (stage_ready)
         return true;
     fail_why(nvn_pipe_why());
     return false;
