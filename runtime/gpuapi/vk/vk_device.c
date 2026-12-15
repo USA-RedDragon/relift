@@ -9,7 +9,7 @@
  * through the surface provider.
  */
 #include "vkf.h"
-
+#include "vkdev.h"
 
 #include <relift/settings.h>
 
@@ -57,8 +57,11 @@ static VkPhysicalDevice choose(vkf_call *k, VkInstance inst)
     for (uint32_t i = 0; i < n && want && *want && !pick; i++)
         if (strstr(name_of(k->fns, all[i], &p), want))
             pick = all[i];
-    if (want && *want && !pick)
+    if (want && *want && !pick) {
+        if (!rl_vkdev_allow_fallback(want))
+            return NULL;
         rl_log(RL_LOG_WARN, "vk", "vk.device=%s matches no host device; choosing one", want);
+    }
     if (pick && !presents(io, pick))
         rl_log(RL_LOG_WARN, "vk",
                "vk.device=%s: %s cannot present to this video backend's surfaces, so the game's swapchain "
