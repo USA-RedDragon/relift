@@ -34,6 +34,11 @@ static rlw_val pointer(rlw_realm *r, void *data, rlw_val self, const rlw_val *ar
     rlw_val x = rlw_get(r, args[0], "clientX");
     assert(rlw_num(r, x) == 18);
     rlw_release(r, x);
+    if (calls) {
+        rlw_val buttons=rlw_get(r,args[0],"buttons"), button=rlw_get(r,args[0],"button");
+        assert(rlw_num(r,buttons)==1 && rlw_num(r,button)==-1);
+        rlw_release(r,buttons); rlw_release(r,button);
+    }
     calls++;
     return RLW_UNDEFINED;
 }
@@ -151,6 +156,14 @@ int main(void)
     rlw_window_event(w, &e);
     assert(calls == 1);
     rlw_val storage = rlw_get(r, win, "localStorage");
+    rlw_release(r,a[0]);
+    a[0]=rlw_string(r,"pointermove",11);
+    call(r,canvas,"addEventListener",a,2);
+    e.motion=(SDL_MouseMotionEvent){.type=SDL_EVENT_MOUSE_MOTION,.windowID=SDL_GetWindowID(s),
+                                    .state=SDL_BUTTON_LMASK,.x=18,.y=12};
+    rlw_window_event(w,&e);
+    assert(calls==2);
+    call(r,canvas,"removeEventListener",a,2);
     rlw_release(r, a[1]);
     a[1] = rlw_string(r, "ok", 2);
     call(r, storage, "setItem", a, 2);
