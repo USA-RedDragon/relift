@@ -1350,36 +1350,64 @@ impl Emit<'_> {
             by_target.insert(tg, l);
             labels.push(l);
         }
-        c.m.emit_void(op::SELECTION_MERGE, &[merge, 0]);
-        match head {
-            Head::Cond(cv) => {
-                c.m.emit_void(op::BRANCH_CONDITIONAL, &[cv, labels[0], labels[1]]);
+        // Turnip 26.0.0 on A740 can keep the pre-selection register value
+        // across a nested BRX even when every case overwrites it (including
+        // with explicit SSA). Give each comparison its own structured join.
+        // Keep shared targets, synthetic switches and large tables as switches.
+        let mut joins = Vec::new();
+        if c.host.nested_brx_ladder
+            && let Head::Cases(sel, lits) = &head
+            && follow.is_some()
+            && (2..=8).contains(&targets.len())
+            && arms.len() == targets.len()
+            && arms.iter().all(|(_, d)| matches!(d, Dest::Inline(_)))
+        {
+            let boolean = c.boolt();
+            for (&lit, &label) in lits.iter().zip(&labels) {
+                let join = if joins.is_empty() { merge } else { c.m.id() };
+                joins.push(join);
+                let value = c.m.c_u32(lit);
+                let equal = c.m.emit(op::I_EQUAL, boolean, &[*sel, value]);
+                let next = c.m.id();
+                c.m.emit_void(op::SELECTION_MERGE, &[join, 0]);
+                c.m.emit_void(op::BRANCH_CONDITIONAL, &[equal, label, next]);
+                c.m.emit_void(op::LABEL, &[next]);
             }
-            Head::Switch(sel, lits) => {
-                let mut a = vec![sel, labels[0]];
-                for (k, &l) in labels.iter().enumerate().skip(1) {
-                    a.push(lits[k]);
-                    a.push(l);
+        } else {
+            c.m.emit_void(op::SELECTION_MERGE, &[merge, 0]);
+            match &head {
+                Head::Cond(cv) => {
+                    c.m.emit_void(op::BRANCH_CONDITIONAL, &[*cv, labels[0], labels[1]]);
                 }
-                c.m.emit_void(op::SWITCH, &a);
-            }
-            Head::Cases(sel, lits) => {
-                let trap = c.m.id();
-                let mut a = vec![sel, trap];
-                for (k, &l) in labels.iter().enumerate() {
-                    a.push(lits[k]);
-                    a.push(l);
+                Head::Switch(sel, lits) => {
+                    let mut a = vec![*sel, labels[0]];
+                    for (k, &l) in labels.iter().enumerate().skip(1) {
+                        a.push(lits[k]);
+                        a.push(l);
+                    }
+                    c.m.emit_void(op::SWITCH, &a);
                 }
-                c.m.emit_void(op::SWITCH, &a);
-                c.m.emit_void(op::LABEL, &[trap]);
-                if c.stage == crate::program::Stage::Fragment {
-                    c.m.emit_void(op::KILL, &[]);
-                } else {
-                    c.m.emit_void(op::RETURN, &[]);
+                Head::Cases(sel, lits) => {
+                    let trap = c.m.id();
+                    let mut a = vec![*sel, trap];
+                    for (k, &l) in labels.iter().enumerate() {
+                        a.push(lits[k]);
+                        a.push(l);
+                    }
+                    c.m.emit_void(op::SWITCH, &a);
+                    c.m.emit_void(op::LABEL, &[trap]);
                 }
             }
         }
-        for (l, d) in arms {
+        if matches!(head, Head::Cases(..)) {
+            if c.stage == crate::program::Stage::Fragment {
+                c.m.emit_void(op::KILL, &[]);
+            } else {
+                c.m.emit_void(op::RETURN, &[]);
+            }
+        }
+        for (i, (l, d)) in arms.into_iter().enumerate() {
+            let arm_follow = arm_follow.map(|(f, m)| (f, joins.get(i).copied().unwrap_or(m)));
             match d {
                 Dest::Inline(b) => self.region(c, b, l, arm_follow, lp)?,
                 d => {
@@ -1387,6 +1415,10 @@ impl Emit<'_> {
                     self.leave(c, &d)?;
                 }
             }
+        }
+        for pair in joins.windows(2).rev() {
+            c.m.emit_void(op::LABEL, &[pair[1]]);
+            self.br(c, pair[0]);
         }
         match real {
             Some(r) => Ok(Some((r, merge))),
