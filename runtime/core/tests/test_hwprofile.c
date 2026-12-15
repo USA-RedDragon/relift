@@ -115,6 +115,30 @@ TEST(hwprofile_xess_follows_dlss_and_fsr4_on_every_gpu)
     }
 }
 
+
+TEST(hwprofile_native_aa_selects_the_stage_and_its_input_size)
+{
+    fresh();
+    CHECK_EQ(rl_settings_set("picture.upscale_quality", "performance"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("picture.upscaler", "nearest"), RL_SETTING_OK);
+    static const struct {
+        const char *aa;
+        uint32_t stage;
+    } cases[] = { { "taa", RL_UPSCALE_TAA }, { "dlaa", RL_UPSCALE_DLSS }, { "fsr2", RL_UPSCALE_FSR2 },
+                  { "fsr3", RL_UPSCALE_FSR3 } };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        CHECK_EQ(rl_settings_set("picture.aa", cases[i].aa), RL_SETTING_OK);
+        CHECK_EQ(rl_upscale_resolve(rl_setting_enum("picture.upscaler"), true, true), cases[i].stage);
+        CHECK(rl_upscale_share() == 1.0f);
+        CHECK_EQ(rl_setting_enum("picture.upscaler"), (uint32_t)RL_UPSCALE_NEAREST);
+        CHECK_EQ(rl_upscale_resolve(RL_UPSCALE_NEAREST, false, false), (uint32_t)RL_UPSCALE_NEAREST);
+    }
+    CHECK_EQ(rl_settings_set("picture.aa", "fxaa"), RL_SETTING_OK);
+    CHECK(rl_upscale_share() == 0.5f);
+    CHECK_EQ(rl_upscale_resolve(RL_UPSCALE_NEAREST, true, true), (uint32_t)RL_UPSCALE_NEAREST);
+    rl_settings_reset();
+}
+
 TEST(hwprofile_dlss_quality_by_tier)
 {
     static const struct {

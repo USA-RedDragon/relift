@@ -1,0 +1,137 @@
+#version 450
+/**
+ * @file sgsr.comp
+ * @brief Snapdragon Game Super Resolution 1 (BSD-3-Clause; provenance in
+ * runtime/third_party/sgsr) for the upscaler stage (upscale.c): a port of the
+ * RGBA mode of sgsr1_shader_mobile.frag to a compute shader, modified from
+ * Qualcomm's file (Copyright (c) 2025, Qualcomm Innovation Center, Inc.;
+ * SPDX-License-Identifier: BSD-3-Clause, the license text is in the
+ * third_party folder). The edge vote, the 12 taps with their Lanczos-like
+ * weights and the clamps are the original's; textureGather is texel fetches
+ * clamped to the input rectangle in its order, and the base picture is the
+ * bilinear sample the original reads with a linear sampler. Same push
+ * constants and bindings as upscale.comp; built twice by gen_post_data.py:
+ * with RL_BUFFERS the pictures are buffers of RGBA8 words, without it a
+ * sampled image in and a storage image out.
+ */
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(push_constant) uniform Params {
+    ivec4 src;
+    ivec4 dst;
+    ivec2 src_pitch;
+    ivec2 dst_pitch;
+    int mode;
+    int lobes;
+    vec2 step;
+    vec2 ratio;
+    vec2 offset;
+} pc;
+
+#ifdef RL_BUFFERS
+layout(std430, binding = 0) readonly buffer In { uint px[]; } src_buf;
+layout(std430, binding = 1) writeonly buffer Out { uint px[]; } dst_buf;
+vec4 fetch_raw(ivec2 p) { return unpackUnorm4x8(src_buf.px[p.y * pc.src_pitch.x + p.x]); }
+void store(ivec2 p, vec4 c) { dst_buf.px[p.y * pc.dst_pitch.x + p.x] = packUnorm4x8(c); }
+#else
+layout(binding = 0) uniform sampler2D src_img;
+layout(binding = 1) uniform writeonly image2D dst_img;
+vec4 fetch_raw(ivec2 p) { return texelFetch(src_img, p, 0); }
+void store(ivec2 p, vec4 c) { imageStore(dst_img, p, c); }
+#endif
+
+const float EDGE_THRESHOLD = 8.0 / 255.0;
+const float EDGE_SHARPNESS = 2.0;
+
+/** @brief The input pixel at p, clamped to the input rectangle. */
+vec4 fetch(ivec2 p)
+{
+    return fetch_raw(clamp(p, pc.src.xy, pc.src.xy + pc.src.zw - 1));
+}
+
+vec4 bilinear(vec2 s)
+{
+    vec2 t = s - 0.5;
+    vec2 b = floor(t);
+    vec2 f = t - b;
+    ivec2 i = ivec2(b);
+    vec4 top = mix(fetch(i), fetch(i + ivec2(1, 0)), f.x);
+    vec4 bottom = mix(fetch(i + ivec2(0, 1)), fetch(i + ivec2(1, 1)), f.x);
+    return mix(top, bottom, f.y);
+}
+
+/** @brief The green channel textureGather returns at the texel corner p (input pixels), as x, y, z, w. */
+vec4 gather_g(ivec2 p)
+{
+    ivec2 b = p - 1;
+    return vec4(fetch(b + ivec2(0, 1)).g, fetch(b + ivec2(1, 1)).g, fetch(b + ivec2(1, 0)).g, fetch(b).g);
+}
+
+float fast_lanczos2(float x)
+{
+    float wa = x - 4.0;
+    float wb = x * wa - wa;
+    wa *= wa;
+    return wb * wa;
+}
+
+vec2 weight_y(float dx, float dy, float c, float std_)
+{
+    float x = (dx * dx + dy * dy) * 0.55 + clamp(abs(c) * std_, 0.0, 1.0);
+    float w = fast_lanczos2(x);
+    return vec2(w, w * c);
+}
+
+void main()
+{
+    ivec2 o = ivec2(gl_GlobalInvocationID.xy);
+    if (o.x >= pc.dst.z || o.y >= pc.dst.w)
+        return;
+    vec2 s = (vec2(o) + 0.5) * pc.step + vec2(pc.src.xy) + pc.offset;
+    vec4 color = bilinear(s);
+    vec2 img = s + vec2(-0.5, 0.5);
+    vec2 pixel = floor(img);
+    ivec2 coord = ivec2(pixel);
+    vec2 pl = img - pixel;
+    vec4 left = gather_g(coord);
+    float edge_vote = abs(left.z - left.y) + abs(color.g - left.y) + abs(color.g - left.z);
+    if (edge_vote > EDGE_THRESHOLD) {
+        coord.x += 1;
+        vec4 right = gather_g(coord + ivec2(1, 0));
+        vec4 up_down;
+        up_down.xy = gather_g(coord + ivec2(0, -1)).wz;
+        up_down.zw = gather_g(coord + ivec2(0, 1)).yx;
+
+        float mean = (left.y + left.z + right.x + right.w) * 0.25;
+        left -= vec4(mean);
+        right -= vec4(mean);
+        up_down -= vec4(mean);
+        float center = color.g - mean;
+
+        float sum = abs(left.x) + abs(left.y) + abs(left.z) + abs(left.w) + abs(right.x) + abs(right.y) +
+                    abs(right.z) + abs(right.w) + abs(up_down.x) + abs(up_down.y) + abs(up_down.z) + abs(up_down.w);
+        float std_ = 2.181818 / sum;
+
+        vec2 awy = weight_y(pl.x, pl.y + 1.0, up_down.x, std_);
+        awy += weight_y(pl.x - 1.0, pl.y + 1.0, up_down.y, std_);
+        awy += weight_y(pl.x - 1.0, pl.y - 2.0, up_down.z, std_);
+        awy += weight_y(pl.x, pl.y - 2.0, up_down.w, std_);
+        awy += weight_y(pl.x + 1.0, pl.y - 1.0, left.x, std_);
+        awy += weight_y(pl.x, pl.y - 1.0, left.y, std_);
+        awy += weight_y(pl.x, pl.y, left.z, std_);
+        awy += weight_y(pl.x + 1.0, pl.y, left.w, std_);
+        awy += weight_y(pl.x - 1.0, pl.y - 1.0, right.x, std_);
+        awy += weight_y(pl.x - 2.0, pl.y - 1.0, right.y, std_);
+        awy += weight_y(pl.x - 2.0, pl.y, right.z, std_);
+        awy += weight_y(pl.x - 1.0, pl.y, right.w, std_);
+
+        float final_y = awy.y / awy.x;
+        float max_y = max(max(left.y, left.z), max(right.x, right.w));
+        float min_y = min(min(left.y, left.z), min(right.x, right.w));
+        final_y = clamp(EDGE_SHARPNESS * final_y, min_y, max_y);
+
+        float delta_y = clamp(final_y - center, -23.0 / 255.0, 23.0 / 255.0);
+        color.rgb = clamp(color.rgb + delta_y, 0.0, 1.0);
+    }
+    store(o + pc.dst.xy, vec4(color.rgb, 1.0));
+}

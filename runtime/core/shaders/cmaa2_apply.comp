@@ -1,0 +1,57 @@
+#version 450
+/**
+ * @file cmaa2_apply.comp
+ * @brief DeferredColorApply2x2CS of CMAA2.hlsl (CMAA2_DEFERRED_APPLY_THREADGROUP_SWAP 1): each 2x2 block with a
+ * blend item list averages its items into the output.
+ */
+layout(local_size_x = 4, local_size_y = 32) in;
+#include "cmaa2.glsl"
+
+void main()
+{
+    const uint numCandidates = control[CTL_PROCESS_COUNT];
+    const uint currentCandidate = gl_GlobalInvocationID.y;
+    const uint currentQuadOffsetXY = gl_LocalInvocationID.x;
+
+    if (currentCandidate >= numCandidates)
+        return;
+
+    uint pixelID = blend_locations[currentCandidate];
+    uvec2 quadPos = uvec2(pixelID >> 16, pixelID & 0xFFFFu);
+    const ivec2 qeOffsets[4] = ivec2[4](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1, 1));
+    uvec2 pixelPos = quadPos * 2u + uvec2(qeOffsets[currentQuadOffsetXY]);
+
+    uint counterIndexWithHeader = heads_tex[quadPos.y * heads_stride() + quadPos.x];
+
+    vec4 outColors = vec4(0, 0, 0, 0);
+
+    const uint maxLoops = 32u;  // do the loop to prevent bad data hanging the GPU <- probably not needed
+    {
+        for (uint i = 0u; (counterIndexWithHeader != 0xFFFFFFFFu) && (i < maxLoops); i++) {
+            // decode item-specific info: {2 bits for 2x2 quad location}, {3 bits for MSAA sample index},
+            // {1 bit for isComplexShape flag}, {26 bits for address}
+            uint offsetXY = (counterIndexWithHeader >> 30) & 0x03u;
+            bool isComplexShape = ((counterIndexWithHeader >> 26) & 0x01u) != 0u;
+
+            uint at = counterIndexWithHeader & ((1u << 26) - 1u);
+            uvec2 val = at < uint(blend_items.length()) ? blend_items[at] : uvec2(0u);
+
+            counterIndexWithHeader = val.x;
+
+            if (offsetXY == currentQuadOffsetXY) {
+                vec3 color = InternalUnpackColor(val.y);
+                float weight = 0.8 + 1.0 * (isComplexShape ? 1.0 : 0.0);
+                outColors += vec4(color * weight, weight);
+            }
+        }
+    }
+
+    if (outColors.a == 0.0)
+        return;
+
+    {
+        vec4 outColor = outColors;
+        outColor.rgb /= outColor.a;
+        FinalUAVStore(pixelPos, vec3(outColor.rgb));
+    }
+}

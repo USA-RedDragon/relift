@@ -1,0 +1,16 @@
+Provenance of the Snapdragon Game Super Resolution pass (runtime/core/shaders/sgsr.comp)
+
+sgsr1_shader_mobile.frag and LICENSE are the files of
+https://github.com/SnapdragonGameStudios/snapdragon-gsr (sgsr/v1/include/glsl/
+and LICENSE) at commit d926f074bcb9d714e179f1ce0fcb9ee2eeb5074e, unchanged
+(SHA-256: sgsr1_shader_mobile.frag 93e8db987dc79f62e68805f968d63989e5d50daebe4d040e4c7104047ad49139,
+LICENSE bc496633d3db8c6ca1362216ec382d361b69c7d5518acd6bbfd91503febfb3ef).
+The frag file is not compiled. runtime/core/shaders/sgsr.comp is a port of its
+RGBA mode to a compute shader (modified, with Qualcomm's copyright notice and
+license kept in its header): the same edge vote, 12-tap weights and clamp,
+with textureGather emulated on texel fetches clamped to the input rectangle and
+the viewport constants taken from the rectangles.
+
+Snapdragon Game Super Resolution 1 is offered under the BSD 3-Clause license,
+whose text is in LICENSE beside this file (Copyright (c) 2023, Qualcomm
+Innovation Center, Inc.).

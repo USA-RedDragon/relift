@@ -285,6 +285,82 @@ TEST(upscale_fsr1_keeps_flat_pictures_and_matches_its_c_port)
     }
 }
 
+/** @brief The mean absolute channel difference of two RGB888 pictures of n pixels. */
+static double mean_diff(const uint8_t *a, const uint8_t *b, size_t n)
+{
+    double sum = 0.0;
+    for (size_t i = 0; i < n * 3; i++)
+        sum += abs((int)a[i] - (int)b[i]);
+    return sum / (double)(n * 3);
+}
+
+TEST(upscale_nis_keeps_flat_pictures_and_stays_with_the_picture)
+{
+    if (!have_vulkan())
+        return;
+    CHECK(!strcmp(rl_upscale_name(RL_UPSCALE_NIS), "nis"));
+    CHECK_EQ(rl_upscale_spatial(RL_UPSCALE_NIS), RL_UPSCALE_NIS);
+    CHECK(!rl_upscale_temporal(RL_UPSCALE_NIS));
+    enum { W = 70, H = 50 };
+    static uint8_t flat[W * H * 3], in[W * H * 3], out[3 * W * 3 * H * 3], ref[3 * W * 3 * H * 3];
+    for (size_t i = 0; i < sizeof flat; i++)
+        flat[i] = (uint8_t)(i % 3 == 0 ? 200 : i % 3 == 1 ? 90 : 30);
+    static const uint32_t sizes[][2] = { { 2 * W, 2 * H }, { 3 * W / 2, 3 * H / 2 }, { 101, 77 }, { W, H } };
+    for (size_t s = 0; s < sizeof sizes / sizeof sizes[0]; s++) {
+        uint32_t ow = sizes[s][0], oh = sizes[s][1];
+        CHECK(run(RL_UPSCALE_NIS, flat, W, H, ow, oh, out));
+        bool same = true;
+        for (size_t i = 0; i < (size_t)ow * oh * 3; i++)
+            same = same && out[i] == flat[i % 3];
+        CHECK(same);
+    }
+    scene(in, W, H);
+    for (size_t s = 0; s < sizeof sizes / sizeof sizes[0]; s++) {
+        uint32_t ow = sizes[s][0], oh = sizes[s][1];
+        CHECK(run(RL_UPSCALE_NIS, in, W, H, ow, oh, out));
+        CHECK(run(RL_UPSCALE_BILINEAR, in, W, H, ow, oh, ref));
+        double d = mean_diff(out, ref, (size_t)ow * oh);
+        printf("    nis %ux%u -> %ux%u: mean difference from bilinear %.2f\n", (unsigned)W, (unsigned)H, ow, oh, d);
+        CHECK(d < 12.0);
+    }
+    CHECK(run(RL_UPSCALE_NIS, in, W, H, 3 * W, 3 * H, out));
+    CHECK(run(RL_UPSCALE_LANCZOS, in, W, H, 3 * W, 3 * H, ref));
+    printf("    nis at 3x against lanczos: mean difference %.3f\n", mean_diff(out, ref, (size_t)9 * W * H));
+    CHECK(memcmp(out, ref, (size_t)9 * W * H * 3) == 0);
+}
+
+TEST(upscale_sgsr_keeps_flat_pictures_and_stays_with_the_picture)
+{
+    if (!have_vulkan())
+        return;
+    CHECK(!strcmp(rl_upscale_name(RL_UPSCALE_SGSR), "sgsr"));
+    CHECK_EQ(rl_upscale_spatial(RL_UPSCALE_SGSR), RL_UPSCALE_SGSR);
+    CHECK(!rl_upscale_temporal(RL_UPSCALE_SGSR));
+    enum { W = 70, H = 50 };
+    static uint8_t flat[W * H * 3], in[W * H * 3], out[3 * W * 3 * H * 3], ref[3 * W * 3 * H * 3];
+    for (size_t i = 0; i < sizeof flat; i++)
+        flat[i] = (uint8_t)(i % 3 == 0 ? 200 : i % 3 == 1 ? 90 : 30);
+    static const uint32_t sizes[][2] = { { 2 * W, 2 * H }, { 3 * W / 2, 3 * H / 2 }, { 3 * W, 3 * H }, { W, H },
+                                         { W / 2, H / 2 } };
+    for (size_t s = 0; s < sizeof sizes / sizeof sizes[0]; s++) {
+        uint32_t ow = sizes[s][0], oh = sizes[s][1];
+        CHECK(run(RL_UPSCALE_SGSR, flat, W, H, ow, oh, out));
+        bool same = true;
+        for (size_t i = 0; i < (size_t)ow * oh * 3; i++)
+            same = same && out[i] == flat[i % 3];
+        CHECK(same);
+    }
+    scene(in, W, H);
+    for (size_t s = 0; s < sizeof sizes / sizeof sizes[0]; s++) {
+        uint32_t ow = sizes[s][0], oh = sizes[s][1];
+        CHECK(run(RL_UPSCALE_SGSR, in, W, H, ow, oh, out));
+        CHECK(run(RL_UPSCALE_BILINEAR, in, W, H, ow, oh, ref));
+        double d = mean_diff(out, ref, (size_t)ow * oh);
+        printf("    sgsr %ux%u -> %ux%u: mean difference from bilinear %.2f\n", (unsigned)W, (unsigned)H, ow, oh, d);
+        CHECK(d < 12.0);
+    }
+}
+
 TEST(upscale_dlss_looks_beside_the_program_and_names_the_folder)
 {
     const char *base = getenv("RELIFT_REPORT_DIR");

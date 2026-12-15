@@ -9,6 +9,8 @@
 #include <relift/audio.h>
 #include <relift/menu.h>
 #include <relift/post.h>
+#include <relift/hwprofile.h>
+#include <relift/upscale.h>
 #include <relift/padart.h>
 #include <relift/padview.h>
 #include <relift/ports.h>
@@ -230,6 +232,77 @@ static const char *choice_word(const rl_setting_def *d, uint32_t i)
     return d->choice_labels && d->choice_labels[i] ? d->choice_labels[i] : d->choices[i];
 }
 
+static bool in_frame_stage(void)
+{
+    rl_scene_upscale scene;
+    return rl_upscale_window_off() || rl_scene_upscale_asked(&scene);
+}
+
+/** @brief Keep every radio visible. A saved value can outlive its GPU or library. */
+const char *rl_menu_choice_unavailable(const rl_setting_def *d, uint32_t i, char *why, size_t size)
+{
+    bool aa = !strcmp(d->key, "picture.aa");
+    if (!aa && strcmp(d->key, "picture.upscaler"))
+        return NULL;
+    uint32_t stage = aa ? rl_upscale_native_aa(i) : i;
+    if (stage == RL_UPSCALE_DLSS) {
+        rl_hw hw;
+        if (!rl_hwprofile_get(&hw))
+            return "GPU not detected yet";
+        if (hw.vendor_id != RL_HW_NVIDIA || !hw.matrix)
+            return "requires an NVIDIA RTX GPU";
+        if (!hw.dlss_ready)
+            return "install the DLSS library beside the program";
+    }
+    if (stage == RL_UPSCALE_XESS || stage == RL_UPSCALE_FSR4) {
+#ifdef RL_UPSCALE_VENDOR_STATUS
+        if (!rl_upscale_available(stage, why, size))
+            return why;
+#else
+        (void)why;
+        (void)size;
+        return stage == RL_UPSCALE_XESS ? "this build has no XeSS dispatch" : "this build has no FSR 4 dispatch";
+#endif
+    }
+    if (rl_upscale_temporal(stage) && !in_frame_stage())
+        return "needs in-frame depth and motion from the game";
+    if (stage == RL_UPSCALE_NIS && !in_frame_stage() && rl_setting_int("picture.upscale_scale") > 2)
+        return "NIS supports up to 2x scaling";
+    return NULL;
+}
+
+/** @brief Prefer the actual recorded stage over the GPU policy; never change the saved Auto value. */
+void rl_menu_choice_title(const rl_setting_def *d, uint32_t i, char *out, size_t size)
+{
+    const char *name = choice_word(d, i);
+    if (strcmp(d->key, "picture.upscaler") || i != RL_UPSCALE_AUTO) {
+        snprintf(out, size, "%s", name);
+        return;
+    }
+    if (!in_frame_stage()) {
+        snprintf(out, size, "Auto (Off in window)");
+        return;
+    }
+    uint32_t actual = rl_upscale_auto_stage();
+#ifdef RL_UPSCALE_VENDOR_STATUS
+    if (rl_setting_enum(d->key) == RL_UPSCALE_AUTO && actual != RL_UPSCALE_GAME &&
+        rl_upscale_effective() != RL_UPSCALE_AUTO)
+        actual = rl_upscale_effective();
+#endif
+    if (actual == RL_UPSCALE_AUTO) {
+        rl_hw hw;
+        const char *why;
+        if (rl_hwprofile_get(&hw))
+            actual = rl_upscale_pick(hw.shared_memory ? RLVK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU :
+                                                        RLVK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU,
+                                     hw.vendor_id, hw.dlss_ready, &why);
+    }
+    if (actual == RL_UPSCALE_AUTO)
+        snprintf(out, size, "Auto (waiting for GPU)");
+    else
+        snprintf(out, size, "Auto (%s on this GPU)", choice_word(d, actual));
+}
+
 static int choice_index(const rl_setting_def *d, const char *v)
 {
     for (uint32_t i = 0; i < d->nchoices; i++)
@@ -442,12 +515,23 @@ static void setting_row(row *r, const rl_setting_def *d)
     case RL_SETTING_ENUM: {
         r->kind = K_ENUM;
         int i = choice_index(d, v);
-        const char *word = i >= 0 ? choice_word(d, (uint32_t)i) : v;
-        const char *notice = !g.launcher && !strcmp(d->key, "picture.upscaler") && i >= 0
+        if (i < 0) {
+            sentence(r->sub, sizeof r->sub, v);
+            break;
+        }
+        const char *notice = !g.launcher && !strcmp(d->key, "picture.upscaler")
                                  ? rl_upscale_fallback_notice((uint32_t)i)
                                  : NULL;
-        sentence(r->sub, sizeof r->sub, notice ? notice : word);
-        sentence(r->sub2, sizeof r->sub2, d->help);
+        if (notice)
+            sentence(r->sub, sizeof r->sub, notice);
+        else
+            rl_menu_choice_title(d, (uint32_t)i, r->sub, sizeof r->sub);
+        char why[256];
+        const char *reason = rl_menu_choice_unavailable(d, (uint32_t)i, why, sizeof why);
+        if (reason)
+            snprintf(r->sub2, sizeof r->sub2, "Unavailable: %s", reason);
+        else
+            sentence(r->sub2, sizeof r->sub2, d->help);
         break;
     }
     case RL_SETTING_ACTION:
@@ -807,7 +891,7 @@ static int choice_rows(const rl_setting_def *d, bool to_all, row *rows, int max,
         n = d->nchoices < CHOICES_MAX ? d->nchoices : CHOICES_MAX;
         for (uint32_t i = 0; i < n; i++) {
             snprintf(cv[i], sizeof cv[i], "%s", d->choices[i]);
-            snprintf(cl[i], sizeof cl[i], "%s", choice_word(d, i));
+            rl_menu_choice_title(d, i, cl[i], sizeof cl[i]);
         }
     } else if (!(n = runtime_choices(d->key, cv, cl, CHOICES_MAX))) {
         n = host_choices(d->key, cv, cl, CHOICES_MAX);
@@ -845,6 +929,13 @@ static int choice_rows(const rl_setting_def *d, bool to_all, row *rows, int max,
         sentence(r->title, sizeof r->title, cl[i]);
         if (d->choice_help && d->type == RL_SETTING_ENUM && i < d->nchoices && d->choice_help[i])
             sentence(r->sub, sizeof r->sub, d->choice_help[i]);
+        char why[256];
+        const char *reason = d->type == RL_SETTING_ENUM ? rl_menu_choice_unavailable(d, i, why, sizeof why) : NULL;
+        if (reason) {
+            r->locked = true;
+            snprintf(r->sub, sizeof r->sub, "Unavailable: %s", reason);
+            snprintf(r->value, sizeof r->value, "Unavailable: %s", reason);
+        }
         bool runtime = !strcmp(d->key, RENDER_KEY);
         bool mine = runtime ? (int)i == runtime_choice_index((const char(*)[128])cv, n, picked) : !strcmp(cv[i], picked);
         r->selected = mine && (to_all || !layer || src == RL_SOURCE_GAME || src == RL_SOURCE_ENV);
@@ -1173,6 +1264,8 @@ static void activate(const row *r, int index)
         }
         break;
     case K_RADIO: {
+        if (r->locked)
+            return;
         const char *key = g.choice_key;
         if (r->null_value)
             queue(key, NULL, false);
@@ -1714,8 +1807,14 @@ void rl_menu_nav(int nav)
                     char v[256];
                     rl_setting_text(d->key, RL_SOURCE_ENV, v, sizeof v);
                     int i = choice_index(d, v), nc = (int)d->nchoices;
-                    i = ((i < 0 ? 0 : i) + (nav == RL_MENU_LEFT ? nc - 1 : 1)) % nc;
-                    queue(d->key, d->choices[i], false);
+                    for (int tried = 0; tried < nc; tried++) {
+                        i = ((i < 0 ? 0 : i) + (nav == RL_MENU_LEFT ? nc - 1 : 1)) % nc;
+                        char why[256];
+                        if (!rl_menu_choice_unavailable(d, (uint32_t)i, why, sizeof why)) {
+                            queue(d->key, d->choices[i], false);
+                            break;
+                        }
+                    }
                 }
             } else if ((nav == RL_MENU_LEFT || nav == RL_MENU_RIGHT) && r && r->kind == K_SLIDER)
                 slider_step(r->d, nav == RL_MENU_LEFT ? -1 : 1, 0);

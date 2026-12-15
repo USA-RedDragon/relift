@@ -39,6 +39,8 @@ enum {
     RL_UPSCALE_DLSS,
     RL_UPSCALE_FSR4,
     RL_UPSCALE_XESS,
+    RL_UPSCALE_NIS,
+    RL_UPSCALE_SGSR,
     RL_UPSCALE_CHOICES
 };
 
@@ -213,6 +215,12 @@ RL_RUNTIME_API uint32_t rl_upscale_device_extensions(uint32_t vendor_id, const c
  * frame (rl_upscaler_new picks for the device with rl_upscale_pick); in the window it is rl_upscale_spatial(choice).
  */
 RL_RUNTIME_API uint32_t rl_upscale_resolve(uint32_t choice, bool in_frame, bool game_ok);
+
+/** @brief The in-frame stage requested by a native AA option, or RL_UPSCALE_OFF for window AA. */
+RL_RUNTIME_API uint32_t rl_upscale_native_aa(uint32_t aa);
+
+/** @brief Stage most recently selected by Auto, or AUTO before its first selection. */
+RL_RUNTIME_API uint32_t rl_upscale_auto_stage(void);
 
 /** @brief Says a guest upscales inside its frame (place 1), so the window adds no upscaler stage of its own. */
 RL_RUNTIME_API void rl_upscale_in_frame(void);

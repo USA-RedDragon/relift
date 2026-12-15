@@ -260,6 +260,32 @@ TEST(menu_an_action_row_can_open_the_controls_page_with_its_bindings)
     cleanup();
 }
 
+TEST(menu_picture_shows_the_auto_choice_and_keeps_unavailable_options)
+{
+    fresh(true, "picture");
+    rl_menu_open(RL_MENU_SETTINGS, false);
+    rl_menu_nav(RL_MENU_NEXT);
+    int at = find("Upscaler");
+    CHECK(at >= 0);
+    for (int i = 0; i < 25 && rl_menu_test_focus() != at; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    CHECK_EQ(rl_menu_test_focus(), at);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK(find("Auto (Off in window)") >= 0);
+    CHECK(find("NVIDIA Image Scaling") >= 0 && find("Snapdragon GSR 1") >= 0);
+    char value[96];
+    CHECK_EQ(rl_menu_test_row_value("Intel XeSS", value, sizeof value), 1);
+    CHECK(strstr(value, "Unavailable:") && strlen(value) > strlen("Unavailable: "));
+    at = find("Intel XeSS");
+    for (int i = 0; i < 32 && rl_menu_test_focus() != at; i++)
+        rl_menu_nav(RL_MENU_DOWN);
+    CHECK_EQ(rl_menu_test_focus(), at);
+    rl_menu_nav(RL_MENU_ACCEPT);
+    CHECK_EQ(rl_setting_enum("picture.upscaler"), 0u);
+    CHECK(find("Intel XeSS") >= 0);
+    cleanup();
+}
+
 TEST(menu_keyboard_and_controller_navigation_reach_every_page_and_choice)
 {
     fresh(true, "nav");

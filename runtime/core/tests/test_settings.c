@@ -84,6 +84,22 @@ static char *write_tmp(const char *text)
     return path;
 }
 
+TEST(settings_named_picture_techniques_preserve_old_values)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    const rl_setting_def *aa = rl_settings_def("picture.aa");
+    CHECK(aa && !strcmp(aa->choice_labels[1], "FXAA 3.11") && !strcmp(aa->choice_labels[2], "SMAA 1x"));
+    CHECK_EQ(rl_settings_set("picture.aa", "Light"), RL_SETTING_OK);
+    CHECK_EQ(rl_setting_enum("picture.aa"), 1u);
+    CHECK_EQ(rl_settings_set("picture.aa", "Strong"), RL_SETTING_OK);
+    CHECK_EQ(rl_setting_enum("picture.aa"), 2u);
+    CHECK_EQ(rl_settings_set("picture.aa", "cmaa2"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("picture.upscaler", "nis"), RL_SETTING_OK);
+    CHECK_EQ(rl_settings_set("picture.upscaler", "sgsr"), RL_SETTING_OK);
+    rl_settings_reset();
+}
+
 TEST(settings_defaults)
 {
     fresh();

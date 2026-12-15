@@ -1,0 +1,24 @@
+Provenance of the CMAA2 passes (runtime/core/shaders/cmaa2*.glsl, cmaa2*.comp)
+
+CMAA2.hlsl and LICENSE (license.txt upstream) are the files of
+https://github.com/GameTechDev/CMAA2 at commit
+071c6b0857559f4e36f614362e6d2aab1b61938a ("Archiving Notice"; the source is
+Projects/CMAA2/CMAA2/CMAA2.hlsl, version 2.3, Copyright (c) 2018, Intel
+Corporation, author Filip Strugar), unchanged (SHA-256: CMAA2.hlsl
+ca88dd447c1055436d2e35e0d9bb4d9bdb29dd2487da6c01d4a913b292294c8c, LICENSE
+be3cb07dcb1bb6b191d4fa72910d9ccfcdd7d035d2be92c97a7e84a476406c54). CMAA2.hlsl
+is kept here as the source of the port and as the reference the image test's
+expected output was made with (runtime/core/tests/cmaa2_ref).
+
+The compute passes are a port of that file to Vulkan GLSL, function by
+function, in the configuration relift runs it in: luma edge detection, the HIGH
+preset, no MSAA, no HDR range, packed edges, blend items collected in shared
+memory, an RGBA8 destination with the sRGB conversion in the shader. Each
+file's header says what differs from the original (the picture's buffers
+instead of textures, a pixel outside the picture reading as the nearest pixel
+inside it, writes past a list's size dropped explicitly, the picture's alpha
+byte kept). CMAA2_STATIC_QUALITY_PRESET, the other options and the MSAA and
+debug paths of the original are not ported.
+
+CMAA2 is offered under the Apache License, Version 2.0, whose text is in
+LICENSE beside this file.

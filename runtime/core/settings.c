@@ -75,7 +75,7 @@ static const char *const g_apply_choices[] = { "Apply" };
 static const char *const g_save_choices[] = { "Save" };
 static const char *const g_video_choices[] = { "auto", "sdl3", "headless", "none", "offscreen" };
 static const char *const g_present_choices[] = { "auto", "fifo", "relaxed", "latest_ready", "mailbox", "immediate" };
-static const char *const g_aa_choices[] = { "off", "fxaa", "smaa" };
+static const char *const g_aa_choices[] = { "off", "fxaa", "smaa", "cmaa2", "taa", "dlaa", "fsr2", "fsr3" };
 static const char *const g_colour_vision_choices[] = { "off", "protan", "deutan", "tritan" };
 static const char *const g_fps_choices[] = { "off", "rate", "time", "graph" };
 static const char *const g_fps_corner_choices[] = { "top_right", "top_left", "bottom_right", "bottom_left" };
@@ -92,7 +92,7 @@ static const char *const g_upscale_quality_choices[] = {
 static const char *const g_dlss_model_choices[] = { "auto", "k", "m", "l", "default", "e", "f" };
 static const char *const g_upscaler_choices[] = {
     "auto", "game", "off", "nearest", "bilinear", "sharp_bilinear", "lanczos", "fsr1", "fsr2", "fsr3", "taa", "dlss",
-    "fsr4", "xess",
+    "fsr4", "xess", "nis", "sgsr",
 };
 
 static const char *const g_ui_video_present_mode_labels[] = {
@@ -120,20 +120,22 @@ static const char *const g_ui_picture_upscaler_labels[] = {
     "Automatic",
     "The game's own",
     "Off",
-    "Sharp pixels",
-    "Smooth",
-    "Sharp, even pixels",
+    "Nearest neighbor",
+    "Bilinear",
+    "Sharp bilinear",
     "Lanczos",
-    "AMD FSR 1",
+    "AMD FSR 1 (EASU + RCAS)",
     "AMD FSR 2",
     "AMD FSR 3",
-    "relift's own",
+    "relift TAA",
     "NVIDIA DLSS",
     "AMD FSR 4",
     "Intel XeSS",
+    "NVIDIA Image Scaling",
+    "Snapdragon GSR 1",
 };
 static const char *const g_ui_picture_upscaler_help[] = {
-    "The game's own where this device can run it, else the best one for this GPU",
+    "Uses the game's own or picks DLSS, FSR 2 or TAA for this GPU",
     "What the console does",
     "The picture at the size the game draws it",
     NULL,
@@ -147,12 +149,19 @@ static const char *const g_ui_picture_upscaler_help[] = {
     "NVIDIA graphics cards only",
     "Needs AMD's library beside the program; runs FSR 2 without it",
     "Needs Intel's library beside the program; runs FSR 2 without it",
+    "Quick, for any GPU. Up to 2x; larger sizes use Lanczos",
+    "Quick, for any GPU. Sharpens edges while it enlarges",
 };
-static const char *const g_ui_picture_aa_labels[] = { "Off", "Light", "Strong" };
+static const char *const g_ui_picture_aa_labels[] = { "Off", "FXAA 3.11", "SMAA 1x", "Intel CMAA2", "relift TAA", "NVIDIA DLAA", "AMD FSR 2 Native AA", "AMD FSR 3 Native AA" };
 static const char *const g_ui_picture_aa_help[] = {
     "The console's picture",
     "Quick, softens edges a little",
     "Smooths edges more, costs more GPU",
+    "Finds and blends edge shapes while preserving fine detail",
+    "Runs relift TAA at native resolution instead of upscaling",
+    "Runs NVIDIA DLSS at native resolution instead of upscaling",
+    "Runs FSR 2 at native resolution instead of upscaling",
+    "Runs FSR 3 at native resolution instead of upscaling",
 };
 static const char *const g_ui_picture_colour_vision_labels[] = { "Off", "Protan (red-green)", "Deutan (red-green)",
                                                                   "Tritan (blue-yellow)" };
@@ -168,9 +177,9 @@ static const char *const g_ui_picture_grade_labels[] = { "Off", "Warm", "Cool" }
 static const char *const g_ui_picture_aa_quality_labels[] = { "Low", "Medium", "High", "Ultra" };
 static const char *const g_ui_picture_filter_labels[] = {
     "Automatic",
-    "Whole steps",
-    "Fill, sharp",
-    "Fill, smooth edges",
+    "Integer scaling",
+    "Nearest neighbor",
+    "Sharp bilinear",
 };
 static const char *const g_ui_picture_filter_help[] = {
     "Fills the window, shape kept. Sharp at whole steps",
@@ -722,10 +731,11 @@ and writes against the CPU pages written. Needs gpu.profile; off: no accounting"
         .type = RL_SETTING_ENUM,
         .label = "Anti-aliasing",
         .apply = RL_APPLY_LIVE,
-        .description = "Smooths the edges of the picture the window shows: fxaa is FXAA 3.11, smaa is SMAA 1x. Anything "
-                       "but off changes the picture from the console's",
+        .description = "FXAA 3.11, SMAA 1x and Intel CMAA2 smooth the final picture. TAA, NVIDIA "
+                       "DLAA and AMD FSR 2 or 3 Native AA replace in-frame upscaling and request native resolution. "
+                       "They need depth and motion from the game",
         .choices = g_aa_choices,
-        .nchoices = 3,
+        .nchoices = 8,
         .page = "Picture",
         .order = 50,
         .help = "Smooths jagged edges",
@@ -850,11 +860,11 @@ from its mods). Anything but off changes the picture from the console's",
                        "RCAS); fsr2 and fsr3 are AMD FSR 2 and the FSR 3 upscaler, temporal, where the game gives "
                        "depth and motion vectors, else FSR 1; taa is relift's plain temporal upscaler, else "
                        "bilinear; dlss is NVIDIA DLSS, temporal, on an NVIDIA GPU with the driver's NGX library and "
-                       "NVIDIA's DLSS library beside the program, else fsr2; fsr4 and xess are AMD's and Intel's libraries beside the program (relift ships neither), else fsr2. Every choice but game changes the "
+                       "NVIDIA's DLSS library beside the program, else fsr2; fsr4 and xess are AMD's and Intel's libraries beside the program (relift ships neither), else fsr2; nis is NVIDIA Image Scaling, spatial, 1x to 2x (larger sizes use lanczos); sgsr is Qualcomm's Snapdragon Game Super Resolution 1, spatial. Every choice but game changes the "
                        "picture from the console's",
         .env = "RELIFT_UPSCALER",
         .choices = g_upscaler_choices,
-        .nchoices = 14,
+        .nchoices = 16,
         .page = "Picture",
         .order = 20,
         .help = "Makes the game's picture bigger and sharper",
@@ -916,7 +926,7 @@ from its mods). Anything but off changes the picture from the console's",
     {
         .key = "picture.taa_sharpness",
         .type = RL_SETTING_FLOAT,
-        .label = "Sharpening",
+        .label = "AMD RCAS sharpening (TAA)",
         .apply = RL_APPLY_LIVE,
         .description = "How strongly AMD's RCAS sharpens the picture the taa upscaler writes, from 0 (no sharpening "
                        "pass) to 1 (its strongest). Anything but 0 changes the picture further from the console's",
@@ -927,7 +937,7 @@ from its mods). Anything but off changes the picture from the console's",
         .step_float = 0.05,
         .page = "Picture",
         .order = 40,
-        .help = "How sharp the edge smoothing leaves the picture",
+        .help = "Sharpens the TAA result. Zero turns RCAS off",
     },
     /* docgen:region debug-settings */
     {
@@ -1433,6 +1443,12 @@ static bool parse_value(const rl_setting_def *d, const char *t, value *out, char
     }
     case RL_SETTING_ENUM: {
         uint32_t i = 0;
+        if (!strcmp(d->key, "picture.aa")) {
+            if (!strcmp(t, "Light") || !strcmp(t, "light"))
+                t = "fxaa";
+            else if (!strcmp(t, "Strong") || !strcmp(t, "strong"))
+                t = "smaa";
+        }
         while (i < d->nchoices && strcmp(d->choices[i], t))
             i++;
         if (i == d->nchoices) {

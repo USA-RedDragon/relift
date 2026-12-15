@@ -32,7 +32,9 @@
 #include <string.h>
 
 #define GROUP 8u
-#define NBIND 6u
+#define NBIND 10u
+/** @brief The bindings every pass but CMAA2's use (the first six of NBIND). */
+#define NBIND_BASE 6u
 
 /** @brief The push constants of every pass (post.glsl Params). */
 typedef struct params {
@@ -44,9 +46,38 @@ typedef struct params {
 } params;
 _Static_assert(offsetof(params, grade) == 32, "post.glsl Params.g");
 
-enum { B_SRC, B_IN, B_OUT, B_EDGES, B_BLEND, B_AREA, B_SEARCH, B_STAGE_IN, B_STAGE_OUT, B_COUNT };
+enum {
+    B_SRC,
+    B_IN,
+    B_OUT,
+    B_EDGES,
+    B_BLEND,
+    B_AREA,
+    B_SEARCH,
+    B_STAGE_IN,
+    B_STAGE_OUT,
+    /** @brief CMAA2's lists: shape candidates, blend locations, blend items, the counters and indirect arguments. */
+    B_CM_CANDIDATES,
+    B_CM_LOCATIONS,
+    B_CM_ITEMS,
+    B_CM_CONTROL,
+    B_COUNT
+};
 
-enum { P_FXAA, P_SMAA_EDGES, P_SMAA_WEIGHTS, P_SMAA_WEIGHTS_FAST, P_SMAA_BLEND, P_COLOUR_VISION, P_GRADE, P_COUNT };
+enum {
+    P_FXAA,
+    P_CMAA2_EDGES,
+    P_CMAA2_ARGS,
+    P_CMAA2_PROCESS,
+    P_CMAA2_APPLY,
+    P_SMAA_EDGES,
+    P_SMAA_WEIGHTS,
+    P_SMAA_WEIGHTS_FAST,
+    P_SMAA_BLEND,
+    P_COLOUR_VISION,
+    P_GRADE,
+    P_COUNT
+};
 
 typedef struct vk {
     const rlvk_dev *d;
@@ -56,6 +87,8 @@ typedef struct vk {
     rlvk_buf b[B_COUNT];
     uint32_t sw, sh, w, h;
     bool staged;
+    /** @brief The buffers hold CMAA2's lists too (sized with the picture). */
+    bool cm;
     /** @brief relift's own window stage (upscale.h): the `picture.upscaler` choice at `picture.upscale_scale` times. */
     rl_post_device own_device;
     rl_upscaler *own_u;
@@ -138,6 +171,10 @@ static const struct {
     size_t size;
 } g_spv[P_COUNT] = {
     [P_FXAA] = { rl_post_spv_fxaa, sizeof rl_post_spv_fxaa },
+    [P_CMAA2_EDGES] = { rl_post_spv_cmaa2_edges, sizeof rl_post_spv_cmaa2_edges },
+    [P_CMAA2_ARGS] = { rl_post_spv_cmaa2_args, sizeof rl_post_spv_cmaa2_args },
+    [P_CMAA2_PROCESS] = { rl_post_spv_cmaa2_process, sizeof rl_post_spv_cmaa2_process },
+    [P_CMAA2_APPLY] = { rl_post_spv_cmaa2_apply, sizeof rl_post_spv_cmaa2_apply },
     [P_SMAA_EDGES] = { rl_post_spv_smaa_edges, sizeof rl_post_spv_smaa_edges },
     [P_SMAA_WEIGHTS] = { rl_post_spv_smaa_weights, sizeof rl_post_spv_smaa_weights },
     [P_SMAA_WEIGHTS_FAST] = { rl_post_spv_smaa_weights_fast, sizeof rl_post_spv_smaa_weights_fast },
@@ -333,29 +370,45 @@ static bool start(vk *v)
  * @brief Buffers for a sw by sh picture in and a w by h picture after the upscaler (the anti-aliasing size), and the
  * descriptor set that names them.
  */
-static bool size_buffers(vk *v, uint32_t sw, uint32_t sh, uint32_t w, uint32_t h, bool staged)
+static bool size_buffers(vk *v, uint32_t sw, uint32_t sh, uint32_t w, uint32_t h, bool staged, bool cm)
 {
-    if (v->sw == sw && v->sh == sh && v->w == w && v->h == h && (!staged || v->staged))
+    if (v->sw == sw && v->sh == sh && v->w == w && v->h == h && (!staged || v->staged) && (!cm || v->cm))
         return true;
     v->staged = false;
+    v->cm = false;
     v->sw = v->sh = v->w = v->h = 0;
     rlvk_size src = (rlvk_size)sw * sh * 4, bytes = (rlvk_size)w * h * 4;
     const uint32_t storage = RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
     const uint32_t both = RLVK_BUFFER_USAGE_TRANSFER_SRC_BIT | RLVK_BUFFER_USAGE_TRANSFER_DST_BIT;
     if (!rl_vkdev_buf_make(v->d, &v->b[B_SRC], src, storage | both, false, false) ||
         !rl_vkdev_buf_make(v->d, &v->b[B_IN], bytes, storage | both, false, false) ||
-        !rl_vkdev_buf_make(v->d, &v->b[B_OUT], bytes, storage | RLVK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, false) ||
+        !rl_vkdev_buf_make(v->d, &v->b[B_OUT], bytes, storage | both, false, false) ||
         !rl_vkdev_buf_make(v->d, &v->b[B_EDGES], bytes, storage, false, false) ||
         !rl_vkdev_buf_make(v->d, &v->b[B_BLEND], bytes, storage, false, false))
         return false;
     if (staged && (!rl_vkdev_buf_make(v->d, &v->b[B_STAGE_IN], src, RLVK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, false) ||
                    !rl_vkdev_buf_make(v->d, &v->b[B_STAGE_OUT], bytes, RLVK_BUFFER_USAGE_TRANSFER_DST_BIT, true, true)))
         return false;
+    if (cm) {
+        /* CMAA2.hlsl's own sizing (vaCMAA2DX11.cpp): a quarter of the pixels as shape candidates, half as blend items
+         * and a sixth as 2x2 locations ("99.99% safe"); the control words and the indirect arguments in one buffer. */
+        rlvk_size px = (rlvk_size)w * h;
+        if (!rl_vkdev_buf_make(v->d, &v->b[B_CM_CANDIDATES], (px / 4 + 1) * 4, storage, false, false) ||
+            !rl_vkdev_buf_make(v->d, &v->b[B_CM_LOCATIONS], ((px + 3) / 6 + 1) * 4, storage, false, false) ||
+            !rl_vkdev_buf_make(v->d, &v->b[B_CM_ITEMS], (px / 2 + 1) * 8, storage, false, false) ||
+            !rl_vkdev_buf_make(v->d, &v->b[B_CM_CONTROL], 32 * 4,
+                               storage | RLVK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | RLVK_BUFFER_USAGE_TRANSFER_DST_BIT, false,
+                               false))
+            return false;
+        v->cm = true;
+    }
     v->staged = staged;
-    static const int bound[NBIND] = { B_IN, B_OUT, B_EDGES, B_BLEND, B_AREA, B_SEARCH };
+    static const int bound[NBIND] = { B_IN,   B_OUT,           B_EDGES,       B_BLEND,      B_AREA,
+                                      B_SEARCH, B_CM_CANDIDATES, B_CM_LOCATIONS, B_CM_ITEMS, B_CM_CONTROL };
+    const uint32_t nwrite = cm ? NBIND : NBIND_BASE;
     rlvk_descriptor_buffer_info info[NBIND];
     rlvk_write_descriptor_set wr[NBIND];
-    for (uint32_t i = 0; i < NBIND; i++) {
+    for (uint32_t i = 0; i < nwrite; i++) {
         info[i] = (rlvk_descriptor_buffer_info){ .buffer = v->b[bound[i]].buffer, .range = v->b[bound[i]].size };
         wr[i] = (rlvk_write_descriptor_set){
             .sType = RLVK_ST_WRITE_DESCRIPTOR_SET,
@@ -366,7 +419,7 @@ static bool size_buffers(vk *v, uint32_t sw, uint32_t sh, uint32_t w, uint32_t h
             .pBufferInfo = &info[i],
         };
     }
-    v->d->vkUpdateDescriptorSets(v->d->device, NBIND, wr, 0, NULL);
+    v->d->vkUpdateDescriptorSets(v->d->device, nwrite, wr, 0, NULL);
     v->sw = sw;
     v->sh = sh;
     v->w = w;
@@ -385,6 +438,13 @@ static void dispatch(vk *v, int pipe, const params *pc)
     v->d->vkCmdBindPipeline(v->cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, v->pipe[pipe]);
     v->d->vkCmdPushConstants(v->cmd, v->layout, RLVK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof *pc, pc);
     v->d->vkCmdDispatch(v->cmd, (v->w + GROUP - 1) / GROUP, (v->h + GROUP - 1) / GROUP, 1);
+}
+
+/** @brief The pass of the window stage that picture.aa asks for now: FXAA 3.11, CMAA2 or SMAA 1x, else off (DLAA, FSR and TAA run in the game's frame). */
+static uint32_t window_aa(void)
+{
+    uint32_t aa = rl_setting_enum("picture.aa");
+    return aa <= RL_POST_AA_CMAA2 ? aa : RL_POST_AA_OFF;
 }
 
 static void pack(uint32_t *dst, const uint8_t *rgb, size_t n)
@@ -417,6 +477,48 @@ static void record_smaa(vk *v, params pc, uint32_t quality)
     dispatch(v, g_smaa[quality].fast ? P_SMAA_WEIGHTS_FAST : P_SMAA_WEIGHTS, &pc);
     barrier(v, cs, w, cs, r);
     dispatch(v, P_SMAA_BLEND, &pc);
+}
+
+/** @brief The push constants a pass of CMAA2 reads (the picture's size), and one dispatch of its pipeline. */
+static void dispatch_cm(vk *v, int pipe, const params *pc, uint32_t gx, uint32_t gy)
+{
+    v->d->vkCmdBindPipeline(v->cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, v->pipe[pipe]);
+    v->d->vkCmdPushConstants(v->cmd, v->layout, RLVK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof *pc, pc);
+    v->d->vkCmdDispatch(v->cmd, gx, gy, 1);
+}
+
+/** @brief Where the indirect arguments are in B_CM_CONTROL (cmaa2.glsl CTL_INDIRECT, in bytes). */
+#define CM_INDIRECT_AT (16u * 4u)
+
+/**
+ * @brief Records CMAA2 (Intel's Conservative Morphological Anti-Aliasing 2.3, runtime/third_party/cmaa2) as
+ * vaCMAA2DX11.cpp orders it: the output starts as a copy of the input, the edge pass finds the edges and the shape
+ * candidates, the shape pass runs on as many groups as there are candidates, and the apply pass on as many blocks as
+ * have blends. The result is in B_OUT.
+ */
+static void record_cmaa2(vk *v, const params *pc)
+{
+    const uint32_t xfer = RLVK_PIPELINE_STAGE_TRANSFER_BIT, cs = RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+    const uint32_t ind = RLVK_PIPELINE_STAGE_DRAW_INDIRECT_BIT;
+    const uint32_t w = RLVK_ACCESS_SHADER_WRITE_BIT, r = RLVK_ACCESS_SHADER_READ_BIT;
+    rlvk_buffer_copy copy = { .size = (rlvk_size)v->w * v->h * 4 };
+    v->d->vkCmdCopyBuffer(v->cmd, v->b[B_IN].buffer, v->b[B_OUT].buffer, 1, &copy);
+    v->d->vkCmdFillBuffer(v->cmd, v->b[B_CM_CONTROL].buffer, 0, v->b[B_CM_CONTROL].size, 0);
+    barrier(v, xfer, RLVK_ACCESS_TRANSFER_WRITE_BIT, cs, r | w);
+    /* CMAA2_CS_OUTPUT_KERNEL_SIZE (14) 2x2 blocks a group across and down */
+    dispatch_cm(v, P_CMAA2_EDGES, pc, (v->w + 27) / 28, (v->h + 27) / 28);
+    barrier(v, cs, w, cs, r | w);
+    dispatch_cm(v, P_CMAA2_ARGS, pc, 2, 1);
+    barrier(v, cs, w, cs | ind, r | w | RLVK_ACCESS_INDIRECT_COMMAND_READ_BIT);
+    v->d->vkCmdBindPipeline(v->cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, v->pipe[P_CMAA2_PROCESS]);
+    v->d->vkCmdPushConstants(v->cmd, v->layout, RLVK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof *pc, pc);
+    v->d->vkCmdDispatchIndirect(v->cmd, v->b[B_CM_CONTROL].buffer, CM_INDIRECT_AT);
+    barrier(v, cs, w, cs, r | w);
+    dispatch_cm(v, P_CMAA2_ARGS, pc, 1, 2);
+    barrier(v, cs, w, cs | ind, r | w | RLVK_ACCESS_INDIRECT_COMMAND_READ_BIT);
+    v->d->vkCmdBindPipeline(v->cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, v->pipe[P_CMAA2_APPLY]);
+    v->d->vkCmdPushConstants(v->cmd, v->layout, RLVK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof *pc, pc);
+    v->d->vkCmdDispatchIndirect(v->cmd, v->b[B_CM_CONTROL].buffer, CM_INDIRECT_AT);
 }
 
 /** @brief Starts the upscaler on the pipeline's device the first time it is needed; false when it is off. */
@@ -470,6 +572,8 @@ static void record_passes(vk *v, bool up, uint32_t aa, uint32_t cv, uint32_t sw,
         memcpy(pc.grade, v->grade, sizeof pc.grade);
         if (aa == RL_POST_AA_FXAA)
             dispatch(v, P_FXAA, &pc);
+        else if (aa == RL_POST_AA_CMAA2)
+            record_cmaa2(v, &pc);
         else if (aa == RL_POST_AA_SMAA)
             record_smaa(v, pc, rl_setting_enum("picture.aa_quality"));
         bool in_out = aa != RL_POST_AA_OFF;
@@ -502,7 +606,7 @@ static void record_passes(vk *v, bool up, uint32_t aa, uint32_t cv, uint32_t sw,
 static bool run(vk *v, bool up, uint32_t aa, uint32_t cv, const uint8_t *rgb, uint8_t *out, uint32_t sw, uint32_t sh, uint32_t w,
                 uint32_t h)
 {
-    if (!size_buffers(v, sw, sh, w, h, true))
+    if (!size_buffers(v, sw, sh, w, h, true, aa == RL_POST_AA_CMAA2))
         return false;
     size_t n = (size_t)w * h;
     rlvk_buf *si = &v->b[B_STAGE_IN], *so = &v->b[B_STAGE_OUT];
@@ -575,7 +679,7 @@ const uint8_t *rl_post_apply(const uint8_t *rgb, uint32_t width, uint32_t height
     rl_settings_declare_runtime();
     *out_width = width;
     *out_height = height;
-    uint32_t aa = rl_setting_enum("picture.aa"), cv = rl_setting_enum("picture.colour_vision");
+    uint32_t aa = window_aa(), cv = rl_setting_enum("picture.colour_vision");
     rl_grade gr;
     bool grade = rl_grade_current(&gr);
     pthread_mutex_lock(&g_lock);
@@ -665,7 +769,7 @@ void rl_post_gpu_free(rl_post_gpu *v)
 bool rl_post_gpu_wanted(void)
 {
     rl_settings_declare_runtime();
-    return rl_setting_enum("picture.aa") != RL_POST_AA_OFF || rl_setting_enum("picture.colour_vision") != RL_POST_CV_OFF ||
+    return window_aa() != RL_POST_AA_OFF || rl_setting_enum("picture.colour_vision") != RL_POST_CV_OFF ||
            rl_setting_enum("picture.grade") != RL_GRADE_OFF || rl_grade_asked() || __atomic_load_n(&g_up, __ATOMIC_ACQUIRE) ||
            (!rl_upscale_window_off() && rl_upscale_spatial(rl_setting_enum("picture.upscaler")) != RL_UPSCALE_OFF);
 }
@@ -675,7 +779,7 @@ bool rl_post_gpu_plan(rl_post_gpu *v, uint32_t width, uint32_t height, uint32_t 
     rl_settings_declare_runtime();
     *out_width = width;
     *out_height = height;
-    uint32_t aa = rl_setting_enum("picture.aa"), cv = rl_setting_enum("picture.colour_vision");
+    uint32_t aa = window_aa(), cv = rl_setting_enum("picture.colour_vision");
     rl_grade gr;
     bool grade = rl_grade_current(&gr);
     void *user = NULL;
@@ -704,7 +808,7 @@ bool rl_post_gpu_plan(rl_post_gpu *v, uint32_t width, uint32_t height, uint32_t 
 bool rl_post_gpu_record(rl_post_gpu *v, uint64_t cmd, uint64_t src, uint32_t sw, uint32_t sh, uint64_t dst, uint32_t w,
                         uint32_t h)
 {
-    if (!size_buffers(v, sw, sh, w, h, false))
+    if (!size_buffers(v, sw, sh, w, h, false, v->plan_aa == RL_POST_AA_CMAA2))
         return false;
     const rlvk_dev *d = v->d;
     rlvk_handle own = v->cmd;

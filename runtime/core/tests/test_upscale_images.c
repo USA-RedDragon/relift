@@ -22,6 +22,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #if __has_include(<vulkan/vulkan.h>)
 #define VK_NO_PROTOTYPES
@@ -327,7 +328,8 @@ TEST(upscale_images_spatial_choices_run_on_images)
     fill(&in, src);
     fill(&out, NULL);
     rl_post_device d = device();
-    for (uint32_t c = RL_UPSCALE_NEAREST; c <= RL_UPSCALE_LANCZOS; c++) {
+    for (uint32_t k = 0; k < 7; k++) {
+        uint32_t c = k < 4 ? RL_UPSCALE_NEAREST + k : k == 4 ? RL_UPSCALE_FSR1 : k == 5 ? RL_UPSCALE_NIS : RL_UPSCALE_SGSR;
         rl_upscaler *u = rl_upscaler_new(&d, c, RL_UPSCALE_IMAGES);
         CHECK(u != NULL);
         if (!u)
@@ -349,6 +351,66 @@ TEST(upscale_images_spatial_choices_run_on_images)
     }
     image_free(&in);
     image_free(&out);
+}
+
+/**
+ * @brief With RELIFT_UPSCALE_BENCH set: the GPU time of each spatial choice for a 960x540 picture to 1920x1080, the
+ * median over 9 submits of 50 records each (wall time of submit and wait divided by 50).
+ */
+TEST(upscale_spatial_choices_gpu_time_at_1080p)
+{
+    if (!getenv("RELIFT_UPSCALE_BENCH") || !start())
+        return;
+    enum { W = 960, H = 540, OW = 1920, OH = 1080, RECORDS = 50, ROUNDS = 9 };
+    static const uint32_t choices[] = { RL_UPSCALE_BILINEAR, RL_UPSCALE_LANCZOS, RL_UPSCALE_FSR1, RL_UPSCALE_NIS,
+                                        RL_UPSCALE_SGSR };
+    uint32_t *px = malloc((size_t)W * H * 4);
+    CHECK(px != NULL);
+    if (!px)
+        return;
+    scene(px, W, H);
+    img in = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4), out = image(OW, OH, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    fill(&in, px);
+    fill(&out, NULL);
+    rl_post_device d = device();
+    for (size_t c = 0; c < sizeof choices / sizeof choices[0]; c++) {
+        rl_upscaler *u = rl_upscaler_new(&d, choices[c], RL_UPSCALE_IMAGES);
+        CHECK(u != NULL);
+        if (!u)
+            continue;
+        rl_upscale_inputs ui = { .color = { .handle = (uint64_t)(uintptr_t)in.view, .width = W, .height = H },
+                                 .in = { 0, 0, W, H },
+                                 .out = { .handle = (uint64_t)(uintptr_t)out.view, .width = OW, .height = OH },
+                                 .out_rect = { 0, 0, OW, OH } };
+        double ms[ROUNDS];
+        for (int r = 0; r < ROUNDS; r++) {
+            begin();
+            barrier_all();
+            for (int i = 0; i < RECORDS; i++) {
+                CHECK(rl_upscaler_record(u, (uint64_t)(uintptr_t)T.cb, &ui));
+                barrier_all();
+            }
+            struct timespec t0, t1;
+            clock_gettime(CLOCK_MONOTONIC, &t0);
+            submit();
+            clock_gettime(CLOCK_MONOTONIC, &t1);
+            rl_upscaler_retire(u);
+            ms[r] = ((double)(t1.tv_sec - t0.tv_sec) * 1e3 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6) / RECORDS;
+        }
+        for (int i = 0; i < ROUNDS; i++)
+            for (int j = i + 1; j < ROUNDS; j++)
+                if (ms[j] < ms[i]) {
+                    double t = ms[i];
+                    ms[i] = ms[j];
+                    ms[j] = t;
+                }
+        printf("    gpu time %s 960x540 -> 1920x1080: %.3f ms (median of %d)\n", rl_upscale_name(choices[c]),
+               ms[ROUNDS / 2], (int)ROUNDS);
+        rl_upscaler_free(u);
+    }
+    image_free(&in);
+    image_free(&out);
+    free(px);
 }
 
 /** @brief A smooth test picture at render pixel position (x, y), for the spatial choices' jitter. */
@@ -404,7 +466,7 @@ TEST(upscale_spatial_choices_take_out_the_jitter_inside_a_frame)
     if (!start())
         return;
     static const uint32_t choices[] = { RL_UPSCALE_BILINEAR, RL_UPSCALE_SHARP_BILINEAR, RL_UPSCALE_LANCZOS,
-                                        RL_UPSCALE_FSR1 };
+                                        RL_UPSCALE_FSR1, RL_UPSCALE_NIS, RL_UPSCALE_SGSR };
     static const float jit[][2] = { { 0.25f, -0.1667f }, { -0.375f, 0.2778f }, { 0.4375f, -0.4630f } };
     for (size_t c = 0; c < sizeof choices / sizeof choices[0]; c++)
         for (size_t j = 0; j < sizeof jit / sizeof jit[0]; j++) {

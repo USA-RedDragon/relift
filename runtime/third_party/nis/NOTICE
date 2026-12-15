@@ -1,0 +1,17 @@
+Provenance of the NVIDIA Image Scaling pass (runtime/core/shaders/nis.comp)
+
+NIS_Scaler.h, NIS_Config.h (NIS/ upstream) and LICENSE (licence.txt upstream)
+are the files of https://github.com/NVIDIAGameWorks/NVIDIAImageScaling at
+commit 35e13ba316c98eeecf16f37eae70ce88019911f6 (SDK v1.0.3), unchanged
+(SHA-256: NIS_Scaler.h 2d3bd5b45d6a0c4169fe36dfe349e7ff5a099dff6fb6876f8a3286489f74d3bf,
+NIS_Config.h f33c5dd82bb63f3c1cc7cefd86690053de0bd3fe0e730463a5e63e90e7778754,
+licence.txt 62207f1c0fae72800ea7d28ee108e7dbeb852dde20b00c70fc7b0d235e19e46d).
+nis.comp includes NIS_Scaler.h through its GLSL path (NVScaler, 32 by 24
+output pixels per 256-thread group) and maps the header's texture calls onto
+relift's pictures; gen_post_data.py reads the coef_scale and coef_usm tables
+out of NIS_Config.h. The constants NVScalerUpdateConfig derives from the
+sharpness are ported to nis.comp. NIS scales by 1x to 2x only. The C parts of
+NIS_Config.h are not compiled.
+
+NVIDIA Image Scaling is offered under the MIT license, whose text is in
+LICENSE beside this file (Copyright (c) 2022 NVIDIA CORPORATION & AFFILIATES).

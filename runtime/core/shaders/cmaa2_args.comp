@@ -1,0 +1,54 @@
+#version 450
+/**
+ * @file cmaa2_args.comp
+ * @brief ComputeDispatchArgsCS of CMAA2.hlsl: the dispatch arguments of the two indirect passes from the counters
+ * the earlier pass left. Dispatched twice: (2, 1, 1) before the shape pass and (1, 2, 1) before the apply pass.
+ */
+layout(local_size_x = 1) in;
+#include "cmaa2.glsl"
+
+void main()
+{
+    uvec3 groupID = gl_WorkGroupID;
+    // activated once on Dispatch( 2, 1, 1 )
+    if (groupID.x == 1u) {
+        // get current count
+        uint shapeCandidateCount = control[CTL_CANDIDATES];
+
+        // check for overflow!
+        uint appendBufferMaxCount = uint(shape_candidates.length());
+        shapeCandidateCount = min(shapeCandidateCount, appendBufferMaxCount);
+
+        // write dispatch indirect arguments for ProcessCandidatesCS
+        control[CTL_INDIRECT + 0u] = (shapeCandidateCount + CMAA2_PROCESS_CANDIDATES_NUM_THREADS - 1u) / CMAA2_PROCESS_CANDIDATES_NUM_THREADS;
+        control[CTL_INDIRECT + 1u] = 1u;
+        control[CTL_INDIRECT + 2u] = 1u;
+
+        // write actual number of items to process in ProcessCandidatesCS
+        control[CTL_PROCESS_COUNT] = shapeCandidateCount;
+    }
+    // activated once on Dispatch( 1, 2, 1 )
+    else if (groupID.y == 1u) {
+        // get current count
+        uint blendLocationCount = control[CTL_LOCATIONS];
+
+        // check for overflow!
+        {
+            uint appendBufferMaxCount = uint(blend_locations.length());
+            blendLocationCount = min(blendLocationCount, appendBufferMaxCount);
+        }
+
+        // write dispatch indirect arguments for DeferredColorApply2x2CS (CMAA2_DEFERRED_APPLY_THREADGROUP_SWAP 1)
+        control[CTL_INDIRECT + 0u] = 1u;
+        control[CTL_INDIRECT + 1u] = (blendLocationCount + CMAA2_DEFERRED_APPLY_NUM_THREADS - 1u) / CMAA2_DEFERRED_APPLY_NUM_THREADS;
+        control[CTL_INDIRECT + 2u] = 1u;
+
+        // write actual number of items to process in DeferredColorApply2x2CS
+        control[CTL_PROCESS_COUNT] = blendLocationCount;
+
+        // clear counters for next frame
+        control[CTL_CANDIDATES] = 0u;
+        control[CTL_LOCATIONS] = 0u;
+        control[CTL_ITEMS] = 0u;
+    }
+}

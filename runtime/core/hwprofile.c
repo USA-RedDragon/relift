@@ -130,6 +130,8 @@ float rl_upscale_quality_share(uint32_t q)
 
 float rl_upscale_share(void)
 {
+    if (rl_upscale_native_aa(rl_setting_enum("picture.aa")) != RL_UPSCALE_OFF)
+        return 1.0f;
     uint32_t q = rl_setting_enum("picture.upscale_quality");
     if (q == RL_UPSCALE_QUALITY_GAME) {
         /* A game drawing at output size has no upscale pass for a requested provider to replace. */

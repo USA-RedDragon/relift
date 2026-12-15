@@ -213,7 +213,7 @@ static const char *pretty(const char *id, char *buf, size_t n)
         const char *id, *name;
     } t[] = { { "fsr1", "FSR 1" }, { "fsr2", "FSR 2" }, { "fsr3", "FSR 3" }, { "taa", "TAA" },
               { "dlss", "DLSS" }, { "sharp_bilinear", "Sharp bilinear" }, { "bilinear", "Bilinear" },
-              { "nearest", "Nearest" }, { "lanczos", "Lanczos" }, { "off", "Nothing" }, { "game", "The game's own" } };
+              { "nearest", "Nearest" }, { "lanczos", "Lanczos" }, { "nis", "NIS" }, { "sgsr", "SGSR" }, { "off", "Nothing" }, { "game", "The game's own" } };
     for (size_t i = 0; i < sizeof t / sizeof *t; i++)
         if (!strcmp(id, t[i].id))
             return t[i].name;
