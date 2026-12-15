@@ -31,7 +31,8 @@ void main()
         vec2 low = min(old.xy, old.zw), high = max(old.xy, old.zw);
         float now = LoadCurrentLuma(p);
         float error = abs(now - clamp(now, min(low.x, low.y), max(high.x, high.y)));
-        mask = smoothstep(0.01, 0.08, error);
+        // Even a few luma codes outside the bracket can be moving fine detail without object motion.
+        mask = smoothstep(0.01, 0.08, 4.0 * error);
     }
     imageStore(rw_scene_reactive, p, vec4(mask));
 }
