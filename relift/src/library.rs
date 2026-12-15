@@ -400,7 +400,7 @@ fn build(
         public.push(format!("{ns}_vk_proc"));
     }
     if x64 {
-        public.extend(["alloc", "ptr", "free"].map(|s| format!("{ns}_guest_{s}")));
+        public.extend(["alloc", "ptr", "free", "gate"].map(|s| format!("{ns}_guest_{s}")));
     }
     public.extend(api.exports.keys().map(|s| format!("{ns}_call_{s}")));
     put(work.join("symbols"), public.join("\n") + "\n")?;
