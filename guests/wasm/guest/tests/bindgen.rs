@@ -765,3 +765,64 @@ int main(void) {
         "wasm-dates-keep-their-timestamp",
     );
 }
+#[test]
+fn message_channels_deliver_on_a_later_task() {
+    run(
+        r#"(module
+      (import "./t.js" "channel" (func (result externref)))
+)"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        channel: function() {
+            const ret = new MessageChannel();
+            return ret;
+        },
+    };
+}"#,
+        r#"
+#include <assert.h>
+#include "bindgen.h"
+static int received;
+static rlw_val recv(rlw_realm *r,void *data,rlw_val self,const rlw_val *a,unsigned n) {
+    assert(n==1 && rlw_instanceof(r,a[0],"MessageEvent"));
+    rlw_val msg=rlw_get(r,a[0],"data");
+    assert(rlw_get(r,msg,"ok")==RLW_TRUE);
+    rlw_release(r,msg);
+    received++;
+    return RLW_UNDEFINED;
+}
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm=r,.loop=rlw_loop_new(r,NULL,NULL)};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    uint64_t channel;
+    assert(!rl_wasm_call(c,mem,0,NULL,&channel));
+    rlw_val a=rlw_get(r,channel,"port1"), b=rlw_get(r,channel,"port2");
+    assert(rlw_instanceof(r,a,"MessagePort") && rlw_instanceof(r,b,"MessagePort"));
+    rlw_set(r,b,"onmessage",rlw_function(r,recv,NULL));
+    rlw_val post=rlw_get(r,a,"postMessage"), msg=rlw_object(r);
+    rlw_set(r,msg,"ok",RLW_TRUE);
+    rlw_call(r,post,a,&msg,1);
+    rlw_set(r,msg,"ok",RLW_FALSE);
+    assert(!received);
+    rlw_loop_run_once(host.loop);
+    assert(received==1);
+    rlw_val close=rlw_get(r,b,"close");
+    rlw_call(r,close,b,NULL,0);
+    rlw_call(r,post,a,&msg,1);
+    rlw_loop_run_once(host.loop);
+    assert(received==1);
+    rlw_release(r,a); rlw_release(r,b); rlw_release(r,channel);
+    rlw_release(r,close); rlw_release(r,post); rlw_release(r,msg);
+    assert(!rlw_live(r));
+    rlw_loop_free(host.loop);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-message-channels-deliver-on-a-later-task",
+    );
+}

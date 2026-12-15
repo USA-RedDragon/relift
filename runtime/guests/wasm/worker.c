@@ -201,3 +201,121 @@ rlw_val rlw_worker_new(rlw_realm *r, const char *url, const char *name, rlw_work
     rlw_set(r,obj,"postMessage",rlw_function(r,post,NULL));
     return obj;
 }
+#define PORT 0x504f5254u
+
+typedef struct endpoint {
+    struct endpoint *peer;
+    rlw_val self;
+    rlw_loop *loop;
+} endpoint;
+
+typedef struct {
+    rlw_val target;
+    packet *message;
+} delivery;
+
+static endpoint *port_ptr(rlw_realm *r, rlw_val obj)
+{
+    rlw_val h = rlw_get(r,obj,"\001port");
+    endpoint *p = rlw_host_ptr(r,h,PORT);
+    rlw_release(r,h);
+    return p && p->self == obj ? p : NULL;
+}
+
+static void disconnect(endpoint *p)
+{
+    if (p && p->peer) {
+        p->peer->peer = NULL;
+        p->peer = NULL;
+    }
+}
+
+static void drop_port(void *data)
+{
+    disconnect(data);
+    free(data);
+}
+
+static rlw_val close_port(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data; (void)a; (void)n;
+    disconnect(port_ptr(r,self));
+    return RLW_UNDEFINED;
+}
+
+static void drop_delivery(rlw_realm *r, void *data)
+{
+    delivery *d = data;
+    rlw_release(r,d->target);
+    discard(d->message);
+    free(d);
+}
+
+static rlw_val deliver(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)self; (void)a; (void)n;
+    delivery *d = data;
+    endpoint *p = port_ptr(r,d->target);
+    if (!p || !p->self)
+        return RLW_UNDEFINED;
+    rlw_val value;
+    if (!rlw_clone(r,d->message->realm,d->message->value,&value))
+        abort();
+    rlw_val event = rlw_instance(r,"MessageEvent");
+    rlw_set(r,event,"data",value);
+    rlw_val fn = rlw_get(r,d->target,"onmessage");
+    rlw_release(r,rlw_call(r,fn,d->target,&event,1));
+    rlw_release(r,fn);
+    rlw_release(r,event);
+    return RLW_UNDEFINED;
+}
+
+static rlw_val port_post(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data;
+    endpoint *p = port_ptr(r,self);
+    if (!p || !p->peer || !n)
+        return RLW_UNDEFINED;
+    packet *msg = calloc(1,sizeof *msg);
+    if (!msg)
+        abort();
+    msg->realm = rlw_realm_new();
+    if (!rlw_clone(msg->realm,r,a[0],&msg->value)) {
+        discard(msg);
+        fprintf(stderr,"wasm: port message cannot be cloned\n");
+        return RLW_UNDEFINED;
+    }
+    delivery *d = malloc(sizeof *d);
+    if (!d)
+        abort();
+    *d = (delivery){rlw_retain(r,p->peer->self),msg};
+    rlw_val task = rlw_function_owning(r,deliver,d,drop_delivery);
+    rlw_loop_timeout(p->loop,task,0);
+    rlw_release(r,task);
+    return RLW_UNDEFINED;
+}
+
+rlw_val rlw_message_channel(rlw_loop *loop)
+{
+    if (!loop)
+        return RLW_UNDEFINED;
+    rlw_realm *r = rlw_loop_realm(loop);
+    rlw_val pair = rlw_instance(r,"MessageChannel");
+    endpoint *ports[2];
+    for (unsigned i=0;i<2;i++) {
+        rlw_val port = rlw_instance(r,"MessagePort");
+        endpoint *p = calloc(1,sizeof *p);
+        if (!p)
+            abort();
+        ports[i] = p;
+        p->loop = loop;
+        p->self = port;
+        rlw_set(r,port,"\001port",rlw_host(r,PORT,p,drop_port));
+        rlw_set(r,port,"postMessage",rlw_function(r,port_post,NULL));
+        rlw_set(r,port,"close",rlw_function(r,close_port,NULL));
+        rlw_set(r,pair,i ? "port2" : "port1",port);
+    }
+    ports[0]->peer = ports[1];
+    ports[1]->peer = ports[0];
+    return pair;
+}

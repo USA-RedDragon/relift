@@ -4,6 +4,7 @@
 #include "loop.h"
 
 typedef struct rlw_worker rlw_worker;
+rlw_val rlw_message_channel(rlw_loop *loop);
 typedef int rlw_worker_init(rlw_worker *w, const char *url, const char *name, void *user);
 rlw_val rlw_worker_new(rlw_realm *r, const char *url, const char *name, rlw_worker_init *init, void *user);
 rlw_realm *rlw_worker_realm(rlw_worker *w);
