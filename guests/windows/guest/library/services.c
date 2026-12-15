@@ -325,6 +325,8 @@ __declspec(dllexport) word heap(word n)
     void *c = malloc(n);
     __declspec(dllimport) void *LocalAlloc(unsigned, word);
     __declspec(dllimport) void *LocalFree(void *);
+    __declspec(dllimport) void OutputDebugStringW(const unsigned short *);
+    OutputDebugStringW(u"Win64 debug \u00e9\n");
     unsigned char *local = LocalAlloc(0, 64);
     if (!local)
         return 61;

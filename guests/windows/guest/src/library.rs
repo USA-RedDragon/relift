@@ -94,6 +94,7 @@ pub const SERVICES: &[&str] = &[
     "kernel32!GetCurrentProcess",
     "kernel32!IsDebuggerPresent",
     "kernel32!OutputDebugStringA",
+    "kernel32!OutputDebugStringW",
     "kernel32!InitializeCriticalSectionAndSpinCount",
     "kernel32!InitializeCriticalSection",
     "kernel32!EnterCriticalSection",

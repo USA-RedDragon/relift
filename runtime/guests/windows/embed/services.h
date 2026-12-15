@@ -1243,6 +1243,23 @@ SVC(svc_kernel32_MultiByteToWideChar)
     }
     RET(out);
 }
+static unsigned win_utf8(uint8_t *mem, uint64_t src, int64_t n, int64_t *index, uint8_t b[4])
+{
+    int64_t i = *index;
+    uint32_t cp = rl_ld16(mem, src + 2 * i);
+    if (cp >= 0xd800 && cp < 0xdc00 && i + 1 < n)
+        cp = 0x10000 + ((cp - 0xd800) << 10) + (rl_ld16(mem, src + 2 * ++i) - 0xdc00);
+    unsigned len = cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+    if (len == 1)
+        b[0] = (uint8_t)cp;
+    else {
+        for (unsigned k = len - 1; k > 0; --k, cp >>= 6)
+            b[k] = 0x80 | (cp & 0x3f);
+        b[0] = (uint8_t)((0xf00 >> len) | cp);
+    }
+    *index = i;
+    return len;
+}
 SVC(svc_kernel32_WideCharToMultiByte)
 {
     uint64_t src = A(2), dst = A(4);
@@ -1258,18 +1275,8 @@ SVC(svc_kernel32_WideCharToMultiByte)
     CHECK(src, 2 * (size_t)n, 0);
     int64_t out = 0;
     for (int64_t i = 0; i < n; ++i) {
-        uint32_t cp = rl_ld16(mem, src + 2 * i);
-        if (cp >= 0xd800 && cp < 0xdc00 && i + 1 < n)
-            cp = 0x10000 + ((cp - 0xd800) << 10) + (rl_ld16(mem, src + 2 * ++i) - 0xdc00);
         uint8_t b[4];
-        unsigned len = cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
-        if (len == 1)
-            b[0] = (uint8_t)cp;
-        else {
-            for (unsigned k = len - 1; k > 0; --k, cp >>= 6)
-                b[k] = 0x80 | (cp & 0x3f);
-            b[0] = (uint8_t)((0xf00 >> len) | cp);
-        }
+        unsigned len = win_utf8(mem, src, n, &i, b);
         if (cap) {
             if (out + len > cap) {
                 set_error(c, mem, 122);
@@ -1574,6 +1581,20 @@ static uint64_t g_wcslen(rl_ctx *c, uint8_t *mem, uint64_t s, uint64_t max)
     }
     embed_fault(c, MEMORY);
     return 0;
+}
+
+/* Without a debugger attached OutputDebugString has no effect. */
+SVC(svc_kernel32_OutputDebugStringW)
+{
+    if (!getenv("RELIFT_EMBED_DEBUG_STRINGS"))
+        return;
+    uint64_t src = A(0);
+    int64_t n = (int64_t)g_wcslen(c, mem, src, 32768);
+    for (int64_t i = 0; i < n; ++i) {
+        uint8_t b[4];
+        unsigned len = win_utf8(mem, src, n, &i, b);
+        fwrite(b, 1, len, stderr);
+    }
 }
 
 /* _splitpath_s: each part to its buffer, or EINVAL/ERANGE with every
