@@ -932,6 +932,18 @@ static void test_target(vimg *a, unsigned w, VkFormat format, VkImageUsageFlags 
                              NULL, 1, &ib);
 }
 
+TEST(nvn_pipe_padding_has_space_for_every_added_variable_and_location)
+{
+    size_t n = 0;
+    uint32_t *w = nvn_spirv_add_outputs(rate_vert, sizeof rate_vert / 4, 0xff, &n);
+    CHECK(w);
+    /* Reuse the existing float and vec4. Each extra location needs a
+     * decoration, a variable and one more entry-point interface id. */
+    CHECK_EQ(n, sizeof rate_vert / 4 + 27u + 8u * 10u);
+    CHECK_EQ(w[n - 1], 0x00010038u);
+    free(w);
+}
+
 TEST(nvn_pipe_padded_and_exact_links_write_identical_pixels)
 {
     nvn_probes probes;
