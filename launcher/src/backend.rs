@@ -196,6 +196,8 @@ impl Backend {
                         .job(id)
                         .is_some_and(|job| *job.state() == JobState::Cancelling)
             };
+            let mut receipt = None;
+            let mut host_result = None;
             for (index, args) in commands.iter().enumerate() {
                 if cancelled() {
                     result = JobState::Cancelled;
@@ -206,6 +208,19 @@ impl Backend {
                     let queue = q.clone();
                     let host = request.host_dir.clone();
                     let local = args.windows(2).any(|w| w == ["--target", "host"]);
+                    if let Some(inputs) = request.inputs.as_ref().filter(|_| local) {
+                        match crate::rebuild::Receipt::capture(
+                            &cli,
+                            &request.project,
+                            inputs.clone(),
+                        ) {
+                            Ok(r) => receipt = Some(r),
+                            Err(e) => {
+                                result = JobState::Failed(e.to_string());
+                                break;
+                            }
+                        }
+                    }
                     {
                         let mut guard = q.lock().unwrap();
                         let progress = &mut guard.job_mut(id).unwrap().progress;
@@ -247,20 +262,25 @@ impl Backend {
                     _ => JobState::Failed("Could not start relift.".into()),
                 };
                 if result == JobState::Done && args.windows(2).any(|w| w == ["--target", "host"]) {
-                    if let Some(request) = &job.request {
-                        let current = q.lock().unwrap().job(id).unwrap().progress.clone();
-                        match publish_host(request, &current) {
-                            Ok(exe) => {
-                                q.lock().unwrap().job_mut(id).unwrap().progress.executable = exe
-                            }
-                            Err(e) => {
-                                result = JobState::Failed(format!("Could not save the build: {e}"))
-                            }
-                        }
-                    }
+                    host_result = Some(q.lock().unwrap().job(id).unwrap().progress.clone());
                 }
                 if result != JobState::Done {
                     break;
+                }
+            }
+            if result == JobState::Done && !cancelled() {
+                if let (Some(request), Some(current)) = (&job.request, host_result) {
+                    match publish_host(request, &current).and_then(|exe| {
+                        if let Some(receipt) = receipt {
+                            receipt.publish(&request.project)?;
+                        }
+                        Ok(exe)
+                    }) {
+                        Ok(exe) => q.lock().unwrap().job_mut(id).unwrap().progress.executable = exe,
+                        Err(e) => {
+                            result = JobState::Failed(format!("Could not save the build: {e}"))
+                        }
+                    }
                 }
             }
             let mut g = q.lock().unwrap();
@@ -641,7 +661,9 @@ mod tests {
         let host = project.join("cache/host");
         std::fs::create_dir_all(&host).unwrap();
         let backend = Backend::new(vec![], Some("/bin/sh".into()));
+        crate::fixture_file(project.join("relift.toml"), b"[game]\nguest='gb'\n").unwrap();
         let request=crate::BuildRequest {
+            inputs:Some(crate::Inputs::new(&project,"gb",None,None,vec![]).unwrap()),
             title:"test".into(),project:project.clone(),host_dir:Some(host),target_ms:vec![],
             targets:String::new(),runtime:String::new(),commands:vec![vec!["-c".into(),r#"printf 'test' > cache/host/check.AppImage; printf 'appimage: %s/cache/host/check.AppImage\n' "$PWD""#.into(),"build".into(),"--target".into(),"host".into()]],
         };
@@ -650,7 +672,25 @@ mod tests {
         backend.start_worker().unwrap().join().unwrap();
         assert_eq!(backend.job(id).unwrap().state(), &JobState::Done);
         let output = project.join("build/host/check.AppImage");
+        assert_eq!(std::fs::read(&output).unwrap(), b"test");
+        let saved = crate::rebuild::load(&project)
+            .unwrap()
+            .expect("published build receipt");
+        assert_eq!(saved.inputs.guest, "gb");
+        let mut request = backend.job(id).unwrap().request.unwrap();
+        request.commands[0][1] = "exit 1".into();
+        let id = backend.enqueue("test", "", &["sh".into(), "build".into()]);
+        backend.queue.lock().unwrap().job_mut(id).unwrap().request = Some(request);
+        backend.start_worker().unwrap().join().unwrap();
+        assert!(matches!(
+            backend.job(id).unwrap().state(),
+            JobState::Failed(_)
+        ));
         assert_eq!(std::fs::read(output).unwrap(), b"test");
+        assert_eq!(
+            crate::rebuild::load(&project).unwrap().unwrap().inputs,
+            saved.inputs
+        );
         std::fs::remove_dir_all(project).unwrap();
     }
 

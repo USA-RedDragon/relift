@@ -214,7 +214,23 @@ fn unpack(path: &Path, root: &Path, handheld: bool) -> io::Result<PathBuf> {
     Ok(dir)
 }
 
+pub(crate) fn signature(rows: &[Row], code: bool) -> Vec<(&str, &str)> {
+    rows.iter()
+        .filter(|r| r.enabled && r.code == code)
+        .map(|r| (r.name.as_str(), r.digest.as_str()))
+        .collect()
+}
+
 impl Mods {
+    pub fn refresh(&mut self) -> io::Result<()> {
+        for (i, row) in self.rows.clone().into_iter().enumerate() {
+            if row.enabled && row.source.try_exists()? && digest(&row.source, None)? != row.digest {
+                self.import(&row.source, Some(i))?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn open(
         cli: &Path,
         project: &Path,
