@@ -30,6 +30,7 @@ EXPORTS
     InterlockedFlushSList
     LoadLibraryW
     FreeLibrary
+    RtlLookupFunctionEntry
     RtlPcToFileHeader
     GetProcessHeap
     HeapAlloc

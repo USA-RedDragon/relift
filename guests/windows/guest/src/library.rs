@@ -64,6 +64,7 @@ pub const SERVICES: &[&str] = &[
     "kernel32!InitializeConditionVariable",
     "kernel32!DecodePointer",
     "kernel32!EncodePointer",
+    "kernel32!RtlLookupFunctionEntry",
     "kernel32!RtlPcToFileHeader",
     "kernel32!GetProcessHeap",
     "kernel32!HeapAlloc",
@@ -186,6 +187,7 @@ pub const SERVICES: &[&str] = &[
     "crt!_wgetenv_s",
     "crt!_waccess",
     "advapi!RegOpenKeyExA",
+    "advapi!RegOpenKeyExW",
     "advapi!RegCloseKey",
 ];
 
