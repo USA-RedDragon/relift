@@ -155,6 +155,13 @@ __declspec(dllexport) word teardown(void)
     return 0;
 }
 
+/* An SDK struct hands the DLL a vkGetDeviceProcAddr as a plain pointer. */
+__declspec(dllexport) word via(word gdpa, word device)
+{
+    PFN_vkGetDeviceProcAddr get = (PFN_vkGetDeviceProcAddr)gdpa;
+    return get((VkDevice)device, "vkCmdDispatch") != 0;
+}
+
 __declspec(dllexport) word smash(word device)
 {
     VkShaderModuleCreateInfo *bad = (VkShaderModuleCreateInfo *)0x7ffff000;

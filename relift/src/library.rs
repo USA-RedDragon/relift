@@ -288,6 +288,7 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
     ];
     if win && (api.vulkan || plan.provided.iter().any(|k| k.starts_with("vulkan!"))) {
         public.push(format!("{ns}_vk_bind"));
+        public.push(format!("{ns}_vk_proc"));
     }
     if win {
         public.extend(["alloc", "ptr", "free"].map(|s| format!("{ns}_guest_{s}")));

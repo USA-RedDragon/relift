@@ -167,7 +167,7 @@ static const uint8_t image_id[] = {{"#
             )?;
             writeln!(
                 c,
-                "#define VK_BIND {n}_vk_bind\n#include \"guests/windows/embed/vk.h\""
+                "#define VK_BIND {n}_vk_bind\n#define VK_PROC {n}_vk_proc\n#include \"guests/windows/embed/vk.h\""
             )?;
         }
         writeln!(
@@ -240,7 +240,7 @@ static const uint8_t image_id[] = {{"#
     if wants_vk {
         writeln!(
             h,
-            "/* Lend the DLL a host Vulkan handle (VkObjectType: instance 1, physical device 2,\n * device 3, queue 4, command buffer 6). One instance and one device. */\nint {n}_vk_bind({n}_instance *, uint32_t type, uint64_t handle);"
+            "/* Lend the DLL a host Vulkan handle (VkObjectType: instance 1, physical device 2,\n * device 3, queue 4, command buffer 6). One instance and one device. */\nint {n}_vk_bind({n}_instance *, uint32_t type, uint64_t handle);\n/* The guest address of a Vulkan command, for SDK structs that carry a\n * vkGetDeviceProcAddr or other function pointer; 0 when unknown. */\nuint64_t {n}_vk_proc({n}_instance *, const char *name);"
         )?;
     }
     for (name, sig) in &api.exports {
