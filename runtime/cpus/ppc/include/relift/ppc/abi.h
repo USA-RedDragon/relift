@@ -181,7 +181,7 @@ struct rl_ctx {
     struct rl_thread *thread;
     /** @brief Dispatch table: one entry per word from disp_lo; NULL means miss. */
     rl_fn *disp_table;
-    /** @brief Lowest guest code address covered by disp_table. */
+    /** @brief Lowest guest code address (compact index under RL_CODE_WINDOWS) covered by disp_table. */
     uint64_t disp_lo;
     /** @brief Number of entries in disp_table. */
     uint64_t disp_count;
@@ -354,7 +354,11 @@ RL_RUNTIME_API uint64_t rl_dispatch_miss(rl_ctx *c, uint8_t *mem);
 /** @brief Looks up the host function for guest address target; NULL on a miss. */
 static inline rl_fn rl_find(const rl_ctx *c, uint64_t target)
 {
+#if defined(RL_CODE_WINDOWS)
+    uint64_t i = (rl_code_index(target) - c->disp_lo) >> RL_PPC_CODE_SHIFT;
+#else
     uint64_t i = (target - c->disp_lo) >> RL_PPC_CODE_SHIFT;
+#endif
     if (RL_UNLIKELY(i >= c->disp_count || (target & 3u)))
         return 0;
 #if defined(RL_HOTLOAD)
