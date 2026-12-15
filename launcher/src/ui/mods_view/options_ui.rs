@@ -403,6 +403,7 @@ pub(in crate::ui) mod tests {
             bundled: true,
             title: "Game".into(),
             focus: None,
+            reasons: vec![],
             values: crate::options::Values::open(dir).ok(),
             options: None,
             catalog,
@@ -416,6 +417,21 @@ pub(in crate::ui) mod tests {
         let m = parse(DOC.as_bytes()).unwrap();
         assert_eq!(label(&m[0].options[0], &Value::from("1")), "1 · 1024 px");
         assert_eq!(label(&m[0].options[1], &Value::from(1.5)), "1.5×");
+    }
+
+    #[test]
+    fn the_button_and_the_box_agree_on_a_pending_rebuild() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut v = view(dir.path());
+        assert_eq!(v.finish_label(), "Done");
+        assert_eq!(v.summary().0, "No pending changes");
+        v.reasons = vec!["Bundled mods changed".into()];
+        assert_eq!(v.finish_label(), "Review rebuild");
+        assert_eq!(v.summary().0, "Rebuild required");
+        assert!(v.summary().1.contains("Bundled mods changed"));
+        // An edited file is already counted by the rows' own difference.
+        v.reasons = vec!["Updated: a.ips".into(), "Code patches changed".into()];
+        assert_eq!(v.finish_label(), "Done");
     }
 
     #[test]

@@ -198,12 +198,9 @@ impl SourceView {
                     ))
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
+                        view.reasons.clone_from(&self.reasons);
                         view.show(ui, phone, dropped);
-                        let rebuild = view.changed(true)
-                            || self
-                                .reasons
-                                .iter()
-                                .any(|r| !r.starts_with("Updated:") && r != "Code patches changed");
+                        let rebuild = view.rebuild_pending();
                         if view.options.is_some() {
                             return;
                         }
@@ -217,13 +214,7 @@ impl SourceView {
                                     if view.model.conflict.is_some() {
                                         ui.disable();
                                     }
-                                    let label = if rebuild {
-                                        "Review rebuild"
-                                    } else if view.changed(false) {
-                                        "Apply at launch"
-                                    } else {
-                                        "Done"
-                                    };
+                                    let label = view.finish_label();
                                     if action(ui, label, true, false) {
                                         if rebuild {
                                             review = true;
