@@ -18,6 +18,10 @@ check() {
 }
 check fsr4 PQQ
 check xess IDFCAVEXR
+rm "$dir/libfsr4.so"
+check auto IDFCAVEXR
+ln "$dir/libxess.so" "$dir/libfsr4.so"
+RELIFT_TEST_XESS_REJECT=1 check auto IPDFQQ
 export RELIFT_TEST_VENDOR_REJECT=1
 check xess IDF
 check fsr4 P

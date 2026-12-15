@@ -23,7 +23,7 @@ typedef struct rl_hw_gpu_in {
     uint32_t heap_flags[16];
     const char *const *exts;
     uint32_t ext_count;
-    bool dlss_installed, fsr4_provider;
+    bool dlss_installed, fsr4_provider, xess_ready;
 } rl_hw_gpu_in;
 
 /** @brief Fills h's CPU and memory facts from the OS. */

@@ -49,6 +49,8 @@ typedef struct rl_hw {
     bool dlss_ready;
     /** @brief The user's AMD Vulkan loader lists an FSR 4 provider for this device and driver. */
     bool fsr4_ready;
+    /** @brief The native XeSS library's Vulkan requirements were enabled on this device. */
+    bool xess_ready;
     /** @brief System memory in MB, logical CPUs, physical cores and the cores of the fastest class (0: unknown). */
     uint32_t ram_mb, threads, cores, big_cores;
     char cpu[128];
@@ -97,7 +99,8 @@ RL_RUNTIME_API uint64_t rl_hw_fingerprint(const rl_hw *h);
 /** @brief The render share (output pixels across per render pixel's inverse, 0 < share <= 1) of a quality; 0: the game's own. */
 RL_RUNTIME_API float rl_upscale_quality_share(uint32_t quality);
 
-/** @brief The render share of the `picture.upscale_quality` setting now; 0: the game's own size. For a game's mod. */
+/** @brief The current render share for a game's mod. Game quality returns 0 (game size), except a selected
+ * DLSS, FSR 4 or XeSS stage needs a smaller input and uses Quality instead. */
 RL_RUNTIME_API float rl_upscale_share(void);
 
 /** @brief The facts measured this run, into *out; false before the GPU is known. */

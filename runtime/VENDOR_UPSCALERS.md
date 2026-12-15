@@ -19,8 +19,14 @@ must be created with the features the library asks for.
 | Intel `libxess.dll` (XeSS-SR) | Intel Arc can use XMX with the appropriate driver. The cross-vendor implementation targets GPUs with DP4a or equivalent acceleration, including RTX 3090 and Radeon 780M class hardware. The library's Vulkan queries and context creation decide support, not the PCI vendor. |
 | AMD `amd_fidelityfx_loader_vk.dll` **and** `amd_fidelityfx_upscaler_vk.dll` from the same signed SDK 2.4 distribution | FSR Upscaling 4.1.2 supports Radeon RX 9000 (RDNA 4, FP8), RX 7000 (RDNA 3, INT8), RX 6000 discrete and select Ryzen APUs. AMD lists AI Max 300/400, AI 9 300/400, AI Z2 Extreme, Z2 Extreme and Z2 A; do not infer 780M or Z1 Extreme support from RDNA alone. The driver must expose a 4.x provider. |
 
-The profile can select FSR 4 on tier 2 or higher when AMD's version query
-lists it. Relift selects the returned provider ID and checks the created
+The hardware profile prefers DLSS, then a confirmed FSR 4 provider on
+AMD, on tier 2 or higher. Next it selects XeSS on any GPU that accepted
+the library's Vulkan requirements. For games that use the runtime's render
+share, a selected DLSS, FSR 4 or XeSS stage with `picture.upscale_quality`
+left at `game` uses Quality (two-thirds of each side) so that the game
+produces an upscale pass. Other quality choices keep their specified share.
+
+For FSR 4, Relift selects the returned provider ID and checks the created
 context's provider too: a loader exposing only older effects is not FSR 4.
 The adapter supports origin-aligned, base-level 2D images. XeSS negotiates
 instance extensions, device extensions and the device feature chain before

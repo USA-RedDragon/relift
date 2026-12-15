@@ -87,6 +87,10 @@ void rl_hw_choose(const rl_hw *h, rl_hw_choice *c)
         c->upscaler = RL_UPSCALE_FSR4;
         c->quality = by_tier[c->tier];
         add(c, "the AMD Vulkan driver and library offer FSR 4");
+    } else if (h->xess_ready) {
+        c->upscaler = RL_UPSCALE_XESS;
+        c->quality = c->tier >= 2 ? by_tier[c->tier] : RL_UPSCALE_QUALITY_PERFORMANCE;
+        add(c, "the Vulkan driver and library offer XeSS");
     } else {
         add(c, h->vendor_id == RL_HW_NVIDIA && h->matrix && !h->dlss_ready
                    ? "the game's own upscaler, else relift's (DLSS can run here once NVIDIA's DLSS file is added)"
@@ -111,7 +115,7 @@ uint64_t rl_hw_fingerprint(const rl_hw *h)
 {
     uint64_t f = 1469598103934665603ull;
     const uint64_t parts[] = { h->vendor_id, h->device_id,        h->vram_mb >> 8, h->screen_w,
-                               h->screen_h,  h->dlss_ready,       h->fsr4_ready,   h->mesh,
+                               h->screen_h,  h->dlss_ready,       h->fsr4_ready,   h->xess_ready, h->mesh,
                                h->shared_memory, (uint64_t)h->ram_mb >> 10 };
     for (size_t i = 0; i < sizeof parts / sizeof parts[0]; i++)
         f = (f ^ parts[i]) * 1099511628211ull;
@@ -124,7 +128,17 @@ float rl_upscale_quality_share(uint32_t q)
     return q < RL_UPSCALE_QUALITIES ? share[q] : 0.0f;
 }
 
-float rl_upscale_share(void) { return rl_upscale_quality_share(rl_setting_enum("picture.upscale_quality")); }
+float rl_upscale_share(void)
+{
+    uint32_t q = rl_setting_enum("picture.upscale_quality");
+    if (q == RL_UPSCALE_QUALITY_GAME) {
+        /* A game drawing at output size has no upscale pass for a requested provider to replace. */
+        uint32_t u = rl_setting_enum("picture.upscaler");
+        if (u == RL_UPSCALE_DLSS || u == RL_UPSCALE_FSR4 || u == RL_UPSCALE_XESS)
+            q = RL_UPSCALE_QUALITY_QUALITY;
+    }
+    return rl_upscale_quality_share(q);
+}
 
 void rl_hw_describe(const rl_hw *h, char *out, size_t size)
 {
@@ -292,6 +306,7 @@ void rl_hw_gpu_facts(rl_hw *h, const rl_hw_gpu_in *g)
     }
     h->dlss_ready = g->vendor_id == RL_HW_NVIDIA && h->matrix && g->dlss_installed;
     h->fsr4_ready = g->vendor_id == RL_HW_AMD && g->fsr4_provider;
+    h->xess_ready = g->xess_ready;
 }
 
 /* ------------------------------------------------------------------ the profile file and the settings */

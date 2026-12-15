@@ -191,7 +191,8 @@ static bool make_instance(rlvk_dev *d)
     const char *exts[MAX_INSTANCE_EXTS];
     uint32_t n = instance_exts(d->gipa, exts, &d->surfaces);
     uint32_t core_count = n;
-    if (rl_setting_enum("picture.upscaler") == RL_UPSCALE_XESS &&
+    uint32_t choice = rl_setting_enum("picture.upscaler");
+    if ((choice == RL_UPSCALE_XESS || choice == RL_UPSCALE_AUTO) &&
         rl_vendor_load(RL_VENDOR_XESS, g_xe_why, sizeof g_xe_why)) {
         g_xe = rl_xess_requirements();
         g_xe_enabled = rl_xess_instance(&g_xe, api, exts, &n, MAX_INSTANCE_EXTS, g_xe_why, sizeof g_xe_why);
@@ -279,7 +280,8 @@ static void profile_gpu(rlvk_dev *d)
     }
     char why[1600];
     g.dlss_installed = p.vendorID == RL_HW_NVIDIA && rl_hw_dlss_installed(why, sizeof why);
-    rl_vendor_status(RL_VENDOR_XESS, g_xe_enabled ? d->device : 0, g_xe_why);
+    g.xess_ready = g_xe_enabled;
+    rl_vendor_status(RL_VENDOR_XESS, g.xess_ready ? d->device : 0, g_xe_why);
     if (g_f4_enabled) {
         rl_post_device device = { .device = d->device, .physical_device = d->phys };
         memcpy(&device.get_device_proc_addr, &d->vkGetDeviceProcAddr, sizeof device.get_device_proc_addr);
@@ -506,6 +508,7 @@ static bool make_device(rlvk_dev *d)
     rl_lowlat_build(d, &b);
     const rl_vkdev_build core = b;
     g_f4_enabled = prepare_fsr4(d, &b);
+    const rl_vkdev_build without_xess = b;
     if (g_xe_enabled)
         g_xe_enabled = rl_xess_device(&g_xe, &b, g_xe_why, sizeof g_xe_why);
     rlvk_device_create_info ci = {
@@ -519,14 +522,17 @@ static bool make_device(rlvk_dev *d)
     };
     rl_vkdev_merge_features(&ci);
     rlvk_result r = d->vkCreateDevice(d->phys, &ci, NULL, &d->device);
-    if (r != RLVK_SUCCESS && (g_xe_enabled || (g_f4_enabled && (b.pnext != core.pnext || b.nexts != core.nexts)))) {
-        /* Optional SDK requirements must not prevent the game from opening a Vulkan device. */
-        if (g_xe_enabled)
+    while (r != RLVK_SUCCESS && (g_xe_enabled || (g_f4_enabled && (b.pnext != core.pnext || b.nexts != core.nexts)))) {
+        /* Auto probes both providers. Drop the lower-ranked request first, preserving a working FSR 4. */
+        if (g_xe_enabled) {
             snprintf(g_xe_why, sizeof g_xe_why, "vkCreateDevice rejected XeSS requirements (%d)", r);
-        if (g_f4_enabled)
+            g_xe_enabled = false;
+            b = without_xess;
+        } else {
             snprintf(g_f4_why, sizeof g_f4_why, "vkCreateDevice rejected FSR 4 requirements (%d)", r);
-        g_xe_enabled = g_f4_enabled = false;
-        b = core;
+            g_f4_enabled = false;
+            b = core;
+        }
         ci.pNext = b.pnext;
         ci.pEnabledFeatures = want;
         ci.enabledExtensionCount = b.nexts;
