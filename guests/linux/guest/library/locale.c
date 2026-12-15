@@ -35,6 +35,12 @@ uint64_t exercise(uint64_t bad)
         return 8;
     if (mbstowcs(buffer, "X", 8) != 1 || buffer[0] != L'X' || buffer[1])
         return 9;
+    w = L"xyz";
+    if (wcsnrtombs(NULL, &w, 2, 0, NULL) != 2 || *w != 'x' || wcsnrtombs(text, &w, 1, 8, NULL) != 1 || *w != 'y')
+        return 11;
+    s = "xyz";
+    if (mbsnrtowcs(buffer, &s, 2, 8, NULL) != 2 || *s != 'z' || buffer[1] != 'y')
+        return 12;
     w = L"\u0100";
     if (wcsrtombs(text, &w, 8, NULL) != (size_t)-1 || !w)
         return 10;
