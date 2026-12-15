@@ -13203,29 +13203,49 @@ static bool arena_tracking(void)
     return true;
 }
 
-static void arena_mark(uint64_t at, uint64_t n)
+/** @brief Bits for the part of the nonempty chunk range [first,end) in its first word. */
+static uint64_t arena_mask(uint64_t first, uint64_t end)
 {
-    for (uint64_t c = at / ARENA_CHUNK; c < (at + n + ARENA_CHUNK - 1) / ARENA_CHUNK; c++)
-        az.dirty[c / 64] |= 1ull << (c % 64);
+    uint64_t mask = UINT64_MAX << (first % 64);
+    if (first / 64 == (end - 1) / 64)
+        mask &= UINT64_MAX >> (63 - (end - 1) % 64);
+    return mask;
 }
 
-/** @brief Makes arena bytes [p0, p1) zero, writing only the chunks that may not be. */
-static void arena_zero(uint64_t p0, uint64_t p1)
+void nvn_arena_mark(uint64_t *dirty, uint64_t at, uint64_t n)
 {
-    uint64_t c = p0 / ARENA_CHUNK, end = (p1 + ARENA_CHUNK - 1) / ARENA_CHUNK;
-    while (c < end) {
-        if (c % 64 == 0 && c + 64 <= end && az.dirty[c / 64] == 0) {
-            c += 64;
-            continue;
+    if (!n)
+        return;
+    uint64_t end = (at + n + ARENA_CHUNK - 1) / ARENA_CHUNK;
+    for (uint64_t c = at / ARENA_CHUNK; c < end; c = (c / 64 + 1) * 64)
+        dirty[c / 64] |= arena_mask(c, end);
+}
+
+void nvn_arena_zero(uint64_t *dirty, uint8_t *map, uint64_t p0, uint64_t p1)
+{
+    if (p0 >= p1)
+        return;
+    uint64_t end = (p1 + ARENA_CHUNK - 1) / ARENA_CHUNK;
+    for (uint64_t c = p0 / ARENA_CHUNK; c < end; c = (c / 64 + 1) * 64) {
+        uint64_t bits = dirty[c / 64] & arena_mask(c, end);
+        /* Skip clean chunks, including unaligned prefixes and suffixes, and clear each dirty run together. */
+        while (bits) {
+            unsigned start = (unsigned)__builtin_ctzll(bits);
+            uint64_t rest = bits + (1ull << start);
+            unsigned stop = rest ? (unsigned)__builtin_ctzll(rest) : 64;
+            uint64_t base = c / 64 * 64;
+            uint64_t lo = (base + start) * ARENA_CHUNK, hi = (base + stop) * ARENA_CHUNK;
+            uint64_t from = lo < p0 ? p0 : lo, to = hi > p1 ? p1 : hi;
+            memset(map + from, 0, to - from);
+            /* Adding the lowest bit carries through the run. Keep each partially cleared end marked. */
+            uint64_t cleared = bits & ~rest;
+            if (lo < p0)
+                cleared &= ~(1ull << start);
+            if (hi > p1)
+                cleared &= ~(1ull << (stop - 1));
+            dirty[c / 64] &= ~cleared;
+            bits &= rest;
         }
-        if (az.dirty[c / 64] >> (c % 64) & 1) {
-            uint64_t cs = c * ARENA_CHUNK, ce = cs + ARENA_CHUNK;
-            uint64_t lo = p0 > cs ? p0 : cs, hi = p1 < ce ? p1 : ce;
-            memset(g.arena.map + lo, 0, hi - lo);
-            if (lo == cs && hi == ce)
-                az.dirty[c / 64] &= ~(1ull << (c % 64));
-        }
-        c++;
     }
 }
 
@@ -13256,13 +13276,13 @@ bool nvn_vk_upload_bytes(replay *r, const void *src, uint64_t n, uint64_t pad, u
     rl_gpumem_count(RL_GPUMEM_UPLOAD_BYTES, n);
     if (total > n) {
         if (arena_tracking()) {
-            arena_mark(at, n);
-            arena_zero(at + n, at + total);
+            nvn_arena_mark(az.dirty, at, n);
+            nvn_arena_zero(az.dirty, g.arena.map, at + n, at + total);
         } else {
             memset(g.arena.map + at + n, 0, total - n);
         }
     } else if (az.dirty) {
-        arena_mark(at, n);
+        nvn_arena_mark(az.dirty, at, n);
     }
     g.arena_used = at + total;
     *off = at;

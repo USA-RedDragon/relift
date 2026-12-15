@@ -1130,6 +1130,43 @@ TEST(nvn_replay_shading_rate_palettes_fill_the_rest_with_full_rate)
     free(s);
 }
 
+TEST(nvn_arena_marks_only_written_chunks_and_zeroes_only_padding)
+{
+    enum { chunk = 256, size = 192 * chunk };
+    uint8_t bytes[size], expected[size];
+    uint64_t dirty[3] = { 0 };
+    nvn_arena_mark(dirty, 13, 0);
+    CHECK_EQ(dirty[0], 0);
+    memset(bytes, 0, sizeof bytes);
+    memset(bytes + 62 * chunk, 0xab, 68 * chunk);
+    nvn_arena_mark(dirty, 62 * chunk, 68 * chunk);
+    CHECK_EQ(dirty[0], UINT64_C(3) << 62);
+    CHECK_EQ(dirty[1], UINT64_MAX);
+    CHECK_EQ(dirty[2], 3);
+    memcpy(expected, bytes, sizeof bytes);
+    memset(expected + 62 * chunk + 17, 0, 67 * chunk - 13);
+    nvn_arena_zero(dirty, bytes, 62 * chunk + 17, 129 * chunk + 4);
+    CHECK_EQ(memcmp(bytes, expected, sizeof bytes), 0);
+    CHECK_EQ(dirty[0], UINT64_C(1) << 62);
+    CHECK_EQ(dirty[1], 0);
+    CHECK_EQ(dirty[2], 2);
+    nvn_arena_zero(dirty, bytes, 1, size);
+    CHECK_EQ(dirty[0] | dirty[1] | dirty[2], 0);
+    /* Separated runs in one word, including a partial chunk needing a second clear. */
+    bytes[chunk + 1] = bytes[4 * chunk] = bytes[63 * chunk] = 1;
+    nvn_arena_mark(dirty, chunk + 1, 1);
+    nvn_arena_mark(dirty, 4 * chunk, 1);
+    nvn_arena_mark(dirty, 63 * chunk, 1);
+    nvn_arena_zero(dirty, bytes, chunk + 1, chunk + 2);
+    CHECK_EQ(dirty[0], (UINT64_C(1) << 63) | 18);
+    CHECK_EQ(bytes[chunk + 1], 0);
+    CHECK_EQ(bytes[4 * chunk], 1);
+    nvn_arena_zero(dirty, bytes, 0, 64 * chunk);
+    CHECK_EQ(dirty[0], 0);
+    memset(expected, 0, sizeof expected);
+    CHECK_EQ(memcmp(bytes, expected, sizeof bytes), 0);
+}
+
 TEST(nvn_bank_hash_sees_every_byte_and_the_length)
 {
     static uint8_t b[4096];
