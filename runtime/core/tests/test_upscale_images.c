@@ -2405,3 +2405,55 @@ TEST(motion_camera_is_one_pass_for_the_upscaler_and_frame_generation)
     CHECK_EQ(passes, 1u);
     CHECK_EQ(fields, 1ull);
 }
+
+/**
+ * @brief A game that draws its scene at a dynamic resolution and resolves it into a fixed-size picture: the depth
+ * covering in is a smaller rectangle (depth_rect) of the depth image. The camera motion pass gives the upscaler a
+ * depth at in's size, each pixel the depth under its center, from the same pass that makes the motion.
+ */
+TEST(motion_camera_resamples_a_dynamic_resolution_depth_to_the_picture)
+{
+    if (!start())
+        return;
+    enum { W = 32, H = 16, DW = 40, DH = 20, RX = 3, RY = 2, RW = 16, RH = 8 };
+    fg_fresh("off");
+    CHECK(rl_settings_set("picture.upscaler", "fsr2") == RL_SETTING_OK);
+    static float depth[DW * DH], got[W * H];
+    for (uint32_t y = 0; y < DH; y++)
+        for (uint32_t x = 0; x < DW; x++)
+            depth[y * DW + x] = x >= RX && x < RX + RW && y >= RY && y < RY + RH
+                                    ? (float)((x - RX) + 1) / 64.0f + (float)(y - RY) / 1024.0f
+                                    : 0.9f;
+    img dep = image(DW, DH, VK_FORMAT_R32_SFLOAT, 4);
+    fill(&dep, depth);
+    rl_post_device d = device();
+    rl_upscale_inputs in = { .depth = view_of(&dep), .camera_motion = true, .clip_y_up = true,
+                             .depth_rect = { RX, RY, RW, RH }, .in = { 0, 0, W, H },
+                             .out = { .handle = 1, .width = W, .height = H }, .out_rect = { 0, 0, W, H } };
+    float id[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+    CHECK(rl_upscale_reprojection(id, id, in.reproject));
+    rl_upscale_inputs staged;
+    begin();
+    barrier_all();
+    bool ok = rl_motion_camera(&d, (uint64_t)(uintptr_t)T.cb, &in, &staged);
+    barrier_all();
+    submit();
+    CHECK(ok);
+    CHECK(staged.depth.handle && staged.depth.handle != in.depth.handle);
+    CHECK(staged.depth.width >= W && staged.depth.height >= H);
+    if (ok && staged.depth.width == W && staged.depth.height == H) {
+        img back = { .image = (VkImage)(uintptr_t)staged.depth.image, .w = W, .h = H, .bpp = 4,
+                     .format = VK_FORMAT_R32_SFLOAT };
+        read_back(&back, got);
+        int off = 0;
+        for (uint32_t y = 0; y < H; y++)
+            for (uint32_t x = 0; x < W; x++) {
+                uint32_t sx = (uint32_t)(((float)x + 0.5f) * RW / W), sy = (uint32_t)(((float)y + 0.5f) * RH / H);
+                off += got[y * W + x] != depth[(RY + sy) * DW + RX + sx];
+            }
+        printf("    depth %ux%u at %u,%u of %ux%u to %ux%u: %d pixels off\n", RW, RH, RX, RY, DW, DH, W, H, off);
+        CHECK_EQ(off, 0);
+    }
+    image_free(&dep);
+    CHECK(rl_settings_set("picture.upscaler", "auto") == RL_SETTING_OK);
+}
