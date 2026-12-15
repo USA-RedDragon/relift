@@ -399,6 +399,7 @@ mod tests {
             swaps: [[0, 1, 2, 3]; 4],
             alpha_test: (7, 7, 0),
             ortho: true,
+            z_texture: None,
             fog: None,
         }
     }

@@ -229,6 +229,8 @@ pub struct Config {
     pub swaps: [[u8; 4]; 4],
     /// Alpha compare: the two ops (0 never to 7 always) and the logic op.
     pub alpha_test: (u8, u8, u8),
+    /// Z texture: format (0 A, 1 AR, 2 RGB) and whether to add the plane depth.
+    pub z_texture: Option<(u8, bool)>,
     /// Orthographic projection (XF 0x1026), else perspective.
     pub ortho: bool,
     /// Fog: its type (2 linear, 4 exponential, 5 squared exponential, 6
@@ -366,6 +368,12 @@ impl Config {
             t @ (2 | 4..=7) => Some((t as u8, st.bp[BP_FOG_TYPE] >> 20 & 1 != 0)),
             t => return Err(Unsupported(format!("fog type {t}"))),
         };
+        let mode = st.bp[0xF5] & 15;
+        let z_texture = match (mode >> 2, mode & 3) {
+            (0, _) => None,
+            (op @ 1..=2, fmt @ 0..=2) => Some((fmt as u8, op == 1)),
+            _ => return Err(Unsupported(format!("Z texture mode {mode:#x}"))),
+        };
         let ac = st.bp[BP_ALPHA_COMPARE];
         let v = (vat & 7) as usize;
         Ok(Config {
@@ -385,6 +393,7 @@ impl Config {
                 (ac >> 19 & 7) as u8,
                 (ac >> 22 & 3) as u8,
             ),
+            z_texture,
             ortho: st.xf(0x1026) & 1 != 0,
             fog,
         })

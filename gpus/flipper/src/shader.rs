@@ -473,7 +473,6 @@ pub fn fragment(c: &Config, pe: Pe) -> Result<Vec<u32>, Unsupported> {
         let v = g.ext(f, GLSL_FCLAMP, &[v, z, m]);
         g.e(op::CONVERT_F_TO_S, i, &[v])
     };
-    let z24 = g.e(op::CONVERT_S_TO_F, f, &[z24i]);
     // Colours: each component's plane at the pixel, clamped to 0..255 and
     // truncated (Rasterizer.cpp:175-182).
     let mut cols: Vec<Lanes> = Vec::new();
@@ -595,6 +594,7 @@ pub fn fragment(c: &Config, pe: Pe) -> Result<Vec<u32>, Unsupported> {
     let zero = g.ci(0);
     let c255 = g.ci(255);
     let mut indirect = indirect::Pipeline::new(&mut g, c, &maps, &coords);
+    let mut raw_tex = [zero; 4];
     for (n, s) in c.stages.iter().enumerate() {
         let coord = coords.get(usize::from(s.texcoord)).copied().flatten();
         let (tc, bump) = indirect.advance(&mut g, s.indirect, coord, s.channel);
@@ -613,10 +613,8 @@ pub fn fragment(c: &Config, pe: Pe) -> Result<Vec<u32>, Unsupported> {
             Some(m) => {
                 let tc = tc.expect("checked above");
                 let var = maps[m as usize];
-                swap(
-                    &sample_map(&mut g, var, m, &tc),
-                    &c.swaps[s.tex_swap as usize],
-                )
+                raw_tex = sample_map(&mut g, var, m, &tc);
+                swap(&raw_tex, &c.swaps[s.tex_swap as usize])
             }
             None => [zero; 4],
         };
@@ -707,11 +705,40 @@ pub fn fragment(c: &Config, pe: Pe) -> Result<Vec<u32>, Unsupported> {
         *p = g.ext(i, glsl::S_CLAMP, &[*p, zero, c255]);
     }
     let alpha_ok = alpha_test(&mut g, c, px[3]);
+    let late = match c.z_texture {
+        Some((fmt, add)) => z_texture(&mut g, raw_tex, fmt, add, z24i),
+        None => z24i,
+    };
     if let Some((kind, ortho)) = c.fog {
+        let z24 = g.e(op::CONVERT_S_TO_F, f, &[late]);
         fog(&mut g, kind, ortho, z24, &mut px);
     }
-    pixel_engine(&mut g, &efb, px, z24i, alpha_ok, px_x, py);
+    pixel_engine(&mut g, &efb, px, [z24i, late], alpha_ok, px_x, py);
     Ok(g.finish(main, 4))
+}
+
+/// The last enabled sample, before the TEV swap. Only the low 24 bits
+/// survive the bias and optional plane depth (Tev.cpp:551-572).
+fn z_texture(g: &mut G, tex: Lanes, fmt: u8, add: bool, plane: u32) -> u32 {
+    let channels: &[usize] = match fmt {
+        0 => &[3],
+        1 => &[3, 0],
+        _ => &[0, 1, 2],
+    };
+    let mut z = tex[channels[0]];
+    let byte = g.ci(8);
+    for &lane in &channels[1..] {
+        z = g.ibin(op::SHIFT_LEFT_LOGICAL, z, byte);
+        z = g.ibin(op::BITWISE_OR, z, tex[lane]);
+    }
+    let bias = g.reg_c(REGS_BP + 0xF4);
+    let bias = g.e(op::BITCAST, g.i, &[bias]);
+    z = g.ibin(op::I_ADD, z, bias);
+    if add {
+        z = g.ibin(op::I_ADD, z, plane);
+    }
+    let mask = g.ci(0xFF_FFFF);
+    g.ibin(op::BITWISE_AND, z, mask)
 }
 
 /// The EFB's two images as the fragment program reaches them ([`Pe`]).
@@ -910,7 +937,15 @@ impl Efb {
 ///   & 1]) & 0xfc on R, G and B when BP 0x41 bit 2 is on (:398-410);
 /// - the store: RGB8 keeps 24 bits of colour and no alpha; RGBA6 six bits
 ///   a channel, colour only or alpha only keeping the other bits (:40-145).
-fn pixel_engine(g: &mut G, efb: &Efb, src: Lanes, z: u32, alpha_ok: u32, x: u32, y: u32) {
+fn pixel_engine(
+    g: &mut G,
+    efb: &Efb,
+    src: Lanes,
+    [plane, late]: [u32; 2],
+    alpha_ok: u32,
+    x: u32,
+    y: u32,
+) {
     let (i, b) = (g.i, g.b);
     let c = |g: &mut G, v: i32| g.ci(v);
     let and = |g: &mut G, a: u32, k: i32| {
@@ -955,6 +990,7 @@ fn pixel_engine(g: &mut G, efb: &Efb, src: Lanes, z: u32, alpha_ok: u32, x: u32,
     };
     let upd = bit(g, zm, 4);
     let early = bit(g, pc, 6);
+    let z = sel(g, early, plane, late);
     let fmt = and(g, pc, 7);
     let rgba6 = eqk(g, fmt, 1);
     if efb.pe == Pe::Interlock {
