@@ -6,6 +6,8 @@
  *
  * - rl_spv_drop_dead_ssbos: unreferenced storage buffers (a pipeline layout that lacks their slot crashes NVIDIA
  *   615.78 pipeline creation when the module declares VariablePointers).
+ * - rl_spv_drop_opaque_stores: function-storage variables of image, sampler or sampled image type that are only ever
+ *   stored to (the specification forbids the store; FSR 4's pre-pass has two such temporaries).
  * - rl_spv_fix_coop_convert: OpFConvert of an FP8 E4M3 cooperative matrix of use A or B to an accumulator, which
  *   the specification forbids (the result must have the operand's use), expanded through workgroup memory.
  * - rl_spv_pad_e4m3_k: FP8 E4M3 operand matrices widened from K 16 to the K the device advertises (32 on RTX 50),
@@ -54,6 +56,8 @@ typedef struct rl_spvfix_policy {
     bool (*missing)(void *ctx, uint32_t set, uint32_t binding);
     /** @brief Argument of missing. */
     void *ctx;
+    /** @brief Drop write-only function variables of opaque type and their stores (illegal SPIR-V on any device). */
+    bool drop_opaque_stores;
     /** @brief Rewrite OpFConvert from an FP8 operand matrix to an accumulator. */
     bool fix_coop_convert;
     /**
@@ -70,6 +74,14 @@ typedef struct rl_spvfix_policy {
  * variable. Returns the new word count; n when nothing changed or the module is malformed.
  */
 size_t rl_spv_drop_dead_ssbos(uint32_t *p, size_t n, bool (*missing)(void *, uint32_t, uint32_t), void *ctx);
+
+/**
+ * @brief Removes from the n words at p (in place) every Function-storage OpVariable whose pointee is an OpTypeImage,
+ * OpTypeSampler or OpTypeSampledImage and whose only uses are OpStore destinations, with those stores and its names
+ * and decorations. A variable that is loaded, chained or passed on stays. Returns the new word count; n when nothing
+ * changed or the module is malformed.
+ */
+size_t rl_spv_drop_opaque_stores(uint32_t *p, size_t n);
 
 /**
  * @brief Rewrites each OpFConvert whose operand is a 16x16 FP8 E4M3 matrix of use A or B and whose result is a

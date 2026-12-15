@@ -21,6 +21,7 @@ enum {
     OP_FConvert = 115,
     OP_Variable = 59,
     OP_Name = 5,
+    OP_Store = 62,
     OP_Decorate = 71,
     OP_EntryPoint = 15,
 };
@@ -165,6 +166,63 @@ TEST(spvfix_dead_ssbo_rejects_a_truncated_module)
     CHECK_EQ(rl_spv_drop_dead_ssbos(m, 3, absent_all, NULL), 3u);
     m[5] = 0;
     CHECK_EQ(rl_spv_drop_dead_ssbos(m, n, absent_all, NULL), n);
+    free(m);
+}
+
+TEST(spvfix_opaque_stores_to_a_write_only_temporary_are_dropped)
+{
+    size_t n = NW(spvfix_opaque);
+    uint32_t *m = copy(spvfix_opaque, n);
+    CHECK_EQ(count_op(m, n, OP_Store), 3u);
+    size_t out = rl_spv_drop_opaque_stores(m, n);
+    CHECK(out < n);
+    CHECK_EQ(count_op(m, out, OP_Store), 1u);
+    CHECK_EQ(count_op(m, out, OP_Variable), count_op(spvfix_opaque, n, OP_Variable) - 1);
+    CHECK_EQ(count_op(m, out, OP_Name), 1u);
+    CHECK(valid(m, out));
+    CHECK_EQ(rl_spv_drop_opaque_stores(m, out), out);
+    free(m);
+}
+
+TEST(spvfix_opaque_stores_keep_a_temporary_that_is_loaded)
+{
+    size_t n = NW(spvfix_opaque);
+    uint32_t *m = copy(spvfix_opaque, n);
+    /* Turn the last store of the image temporary into a use the pass must respect: swap OpStore for OpLoad's id use. */
+    uint32_t tmp = 0;
+    for (size_t i = 5; i < n; i += m[i] >> 16)
+        if ((uint16_t)m[i] == OP_Name && m[i + 2] == 0x00706d74u)
+            tmp = m[i + 1];
+    CHECK(tmp != 0);
+    for (size_t i = 5; i < n; i += m[i] >> 16)
+        if ((uint16_t)m[i] == OP_Store && m[i + 1] != tmp && m[i + 2] != tmp) {
+            m[i + 2] = tmp; /* storing the temporary's pointer somewhere is a read of it */
+            break;
+        }
+    CHECK_EQ(rl_spv_drop_opaque_stores(m, n), n);
+    free(m);
+}
+
+TEST(spvfix_opaque_stores_leave_other_modules_alone)
+{
+    size_t n = NW(spvfix_dead);
+    uint32_t *m = copy(spvfix_dead, n);
+    CHECK_EQ(rl_spv_drop_opaque_stores(m, n), n);
+    CHECK(memcmp(m, spvfix_dead, n * 4) == 0);
+    CHECK_EQ(rl_spv_drop_opaque_stores(m, 3), 3u);
+    free(m);
+}
+
+TEST(spvfix_apply_drops_opaque_stores_by_policy)
+{
+    size_t out = 0;
+    rl_spvfix_policy off = { 0 };
+    CHECK(rl_spvfix_apply(spvfix_opaque, NW(spvfix_opaque), &off, &out) == NULL);
+    rl_spvfix_policy on = { .drop_opaque_stores = true };
+    uint32_t *m = rl_spvfix_apply(spvfix_opaque, NW(spvfix_opaque), &on, &out);
+    CHECK(m != NULL);
+    CHECK_EQ(count_op(m, out, OP_Store), 1u);
+    CHECK(valid(m, out));
     free(m);
 }
 

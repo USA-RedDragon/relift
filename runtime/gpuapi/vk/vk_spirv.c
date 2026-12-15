@@ -162,6 +162,7 @@ static void spirv_repair_setup(vkf_call *k, vkf_dev *d, VkPhysicalDevice pd)
     VKF_FN(k->fns, vkGetPhysicalDeviceProperties)(pd, &props);
     d->spv_fix.strip_dead_ssbos = props.vendorID == VENDOR_NVIDIA;
     d->spv_fix.fix_coop_convert = true;
+    d->spv_fix.drop_opaque_stores = true;
     PFN_vkGetInstanceProcAddr gipa = VKF_FN(k->fns, vkGetInstanceProcAddr);
     VkInstance inst = k->obj && k->obj->parent ? k->obj->parent->host : NULL;
     typedef VkResult (*coop_fn)(VkPhysicalDevice, uint32_t *, vkf_coop_props *);

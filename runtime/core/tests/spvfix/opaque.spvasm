@@ -1,0 +1,29 @@
+OpCapability Shader
+OpMemoryModel Logical GLSL450
+OpEntryPoint GLCompute %main "main"
+OpExecutionMode %main LocalSize 32 1 1
+OpName %tmp "tmp"
+OpName %keep "keep"
+OpDecorate %tex DescriptorSet 0
+OpDecorate %tex Binding 0
+%void = OpTypeVoid
+%fn = OpTypeFunction %void
+%float = OpTypeFloat 32
+%img = OpTypeImage %float 2D 0 0 0 1 Unknown
+%ptr_img_uc = OpTypePointer UniformConstant %img
+%ptr_img_fn = OpTypePointer Function %img
+%uint = OpTypeInt 32 0
+%ptr_u_fn = OpTypePointer Function %uint
+%uint_5 = OpConstant %uint 5
+%tex = OpVariable %ptr_img_uc UniformConstant
+%main = OpFunction %void None %fn
+%entry = OpLabel
+%tmp = OpVariable %ptr_img_fn Function
+%keep = OpVariable %ptr_u_fn Function
+%a = OpLoad %img %tex
+OpStore %tmp %a
+%b = OpLoad %img %tex
+OpStore %tmp %b
+OpStore %keep %uint_5
+OpReturn
+OpFunctionEnd
