@@ -697,6 +697,48 @@ TEST(sceneup_composites_only_the_changed_ui_pixels)
     image_free(&dst);
 }
 
+/** @brief Fine bright strands change position without changing depth or camera motion. Their contrast must
+ * survive the temporal pass even though no depth discontinuity or disocclusion explains the change. */
+TEST(upscale_fsr3_keeps_contrast_on_animated_strands_without_object_motion)
+{
+    if (!start())
+        return;
+    enum { W = 64, H = 32, NW = W * 2, NH = H * 2 };
+    uint32_t src[W * H], zero[W * H] = { 0 }, got[NW * NH];
+    float z[W * H];
+    for (unsigned i = 0; i < W * H; i++)
+        z[i] = 0.01f;
+    img color = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4), dst = image(NW, NH, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    img depth = image(W, H, VK_FORMAT_R32_SFLOAT, 4), mv = image(W, H, VK_FORMAT_R16G16_SFLOAT, 4);
+    fill(&dst, NULL);
+    fill(&depth, z);
+    fill(&mv, zero);
+    rl_post_device d = device();
+    rl_upscaler *u = rl_upscaler_new(&d, RL_UPSCALE_FSR3, RL_UPSCALE_IMAGES);
+    CHECK(u);
+    for (unsigned k = 0; k < 24; k++) {
+        for (unsigned i = 0; i < W * H; i++)
+            src[i] = (i + k) % 4 == 0 ? 0xffb0b0b0u : 0xff606060u;
+        fill(&color, src);
+        rl_upscale_inputs ui = { .color = view_of(&color), .depth = view_of(&depth), .depth_inverted = true,
+                                 .motion = view_of(&mv), .motion_scale = { 1, 1 }, .camera_motion = true,
+                                 .pre_exposure = 1, .reset = !k, .in = { 0, 0, W, H },
+                                 .out = view_of(&dst), .out_rect = { 0, 0, NW, NH } };
+        CHECK(run_stage(u, &ui));
+    }
+    read_back(&dst, got);
+    int contrast = 0;
+    for (unsigned x = 5; x < W - 2; x += 4)
+        contrast += (int)(got[NW * H + 2 * x] & 255) - (int)(got[NW * H + 2 * x + 4] & 255);
+    printf("    strands: current minus background %.2f of 80\n", contrast / 15.0);
+    CHECK(contrast > 15 * 40);
+    rl_upscaler_free(u);
+    image_free(&color);
+    image_free(&dst);
+    image_free(&depth);
+    image_free(&mv);
+}
+
 TEST(upscale_fsr3_keeps_still_pictures_at_ratio_one)
 {
     if (!start())

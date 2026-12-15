@@ -136,6 +136,8 @@ typedef struct rl_upscale_inputs {
      * @brief For a game that writes no motion vectors: with depth and no motion image, a temporal choice makes the
      * camera's own from depth (each pixel's point taken back through the frame before's camera). Only what the
      * camera's move moves gets its motion: an object that moves by itself gets the motion of what is behind it.
+     * With a motion image already supplied, this marks a camera-derived field: keep it, and let FSR 3 use
+     * differences in luma to find pixels where the camera alone cannot explain the change.
      */
     bool camera_motion;
     /**

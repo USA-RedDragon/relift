@@ -750,7 +750,7 @@ bool rl_upscaler_record(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs *i
         return false;
     rl_upscale_inputs staged;
     rl_upscale_inputs ask = *in;
-    ask.camera_motion = motion;
+    ask.camera_motion = motion || (in->camera_motion && in->motion.handle);
     if (!rl_scenein_before(u->scene, cmd, &ask, &staged, expand))
         return false;
     if (!record_choice(u, cmd, &staged) || !rl_scenein_after(u->scene, cmd, in))

@@ -4,7 +4,7 @@
  * stage: the dispatch logic of ffx_fsr3upscaler.cpp, ported to the stage's Vulkan calls (ffx.h). The passes are
  * FidelityFX's GLSL, unchanged, compiled per option set into fsr3_data.h.
  *
- * What differs from ffx_fsr3upscaler.cpp: no reactive mask generation and no debug view, the default transparency
+ * What differs from ffx_fsr3upscaler.cpp: a reactive mask from luma for camera-only motion, no debug view, the default transparency
  * and composition mask, the jittered motion vector path always compiled in with its cancellation zero when the motion
  * vectors carry no jitter, the maximum render size equal to the display size, and a camera the inputs do not describe
  * (near 0.1, far 10000, a vertical field of view of 60 degrees), which FSR 3 only reads for its disocclusion
@@ -53,6 +53,7 @@ enum {
     R_SPD_ATOMIC_COUNT,
     R_DILATED_REACTIVE_MASKS,
     R_DEFAULT_REACTIVITY,
+    R_SCENE_REACTIVE,
     R_DEFAULT_EXPOSURE,
     R_FRAME_INFO,
     R_COUNT
@@ -84,6 +85,7 @@ static const struct {
     [R_SPD_ATOMIC_COUNT] = { RLVK_FORMAT_R32_UINT, SIZE_ONE, 0 },
     [R_DILATED_REACTIVE_MASKS] = { RLVK_FORMAT_R8G8B8A8_UNORM, SIZE_RENDER, 0 },
     [R_DEFAULT_REACTIVITY] = { RLVK_FORMAT_R8_UNORM, SIZE_ONE, 0 },
+    [R_SCENE_REACTIVE] = { RLVK_FORMAT_R8_UNORM, SIZE_RENDER, 0 },
     [R_DEFAULT_EXPOSURE] = { RLVK_FORMAT_R32G32_SFLOAT, SIZE_ONE, 0 },
     [R_FRAME_INFO] = { RLVK_FORMAT_R32G32B32A32_SFLOAT, SIZE_ONE, 0 },
 };
@@ -109,6 +111,7 @@ static const char *const g_image_names[R_COUNT] = {
     [R_SPD_ATOMIC_COUNT] = "spd_atomic_count",
     [R_DILATED_REACTIVE_MASKS] = "dilated_reactive_masks",
     [R_DEFAULT_REACTIVITY] = "default_reactivity",
+    [R_SCENE_REACTIVE] = "scene_reactive",
     [R_DEFAULT_EXPOSURE] = "default_exposure",
     [R_FRAME_INFO] = "frame_info",
 };
@@ -150,6 +153,7 @@ static const struct {
     { "r_input_depth", N_INPUT_DEPTH, 0 },
     { "r_input_exposure", N_INPUT_EXPOSURE, 0 },
     { "r_reactive_mask", N_REACTIVE, 0 },
+    { "rw_scene_reactive", N_FIXED, R_SCENE_REACTIVE },
     { "r_transparency_and_composition_mask", N_COMPOSITION, 0 },
     { "rw_upscaled_output", N_OUTPUT, 0 },
     { "cbFSR3Upscaler", N_CB_FSR3, 0 },
@@ -401,7 +405,8 @@ static rlvk_handle view_of(const rl_fsr3 *f, uint32_t n, const rl_upscale_inputs
             return f->images[R_FRAME_INFO].view;
         return in->exposure.handle ? in->exposure.handle : f->images[R_DEFAULT_EXPOSURE].view;
     case N_REACTIVE:
-        return in->reactive.handle ? in->reactive.handle : f->images[R_DEFAULT_REACTIVITY].view;
+        return in->reactive.handle ? in->reactive.handle :
+               f->images[in->camera_motion ? R_SCENE_REACTIVE : R_DEFAULT_REACTIVITY].view;
     case N_COMPOSITION:
         return f->images[R_DEFAULT_REACTIVITY].view;
     case N_OUTPUT:
@@ -572,7 +577,11 @@ bool rl_fsr3_record(rl_fsr3 *f, uint64_t cmd, const rl_upscale_inputs *in)
     uint32_t opts = (in->hdr ? 1u : 0u) | (in->motion_display_size ? 0u : 2u) | (in->depth_inverted ? 4u : 0u) |
                     (in->sharpness > 0.0f ? 8u : 0u);
     uint32_t mods[RL_FSR3_PASSES];
+    enum { SCENE_REACTIVE = 4 };
+    bool mask = in->camera_motion && !in->reactive.handle;
     for (uint32_t p = 0; p < RL_FSR3_PASSES; p++) {
+        if (p == SCENE_REACTIVE && !mask)
+            continue;
         mods[p] = rl_fsr3_pass_module[p][opts];
         if (!make_module(f, mods[p])) {
             rl_log(RL_LOG_WARN, "upscale", "the FSR 3 upscaler: pass %u did not compile on this device", p);
@@ -584,7 +593,7 @@ bool rl_fsr3_record(rl_fsr3 *f, uint64_t cmd, const rl_upscale_inputs *in)
     bool reset = in->reset || f->first;
     rlvk_handle sets[RL_FSR3_PASSES];
     for (uint32_t p = 0; p < npasses; p++)
-        if (!(sets[p] = pass_set(f, mods[p], in)))
+        if ((p != SCENE_REACTIVE || mask) && !(sets[p] = pass_set(f, mods[p], in)))
             return false;
     f->used += RL_FSR3_PASSES;
     f->pending = true;
@@ -631,9 +640,11 @@ bool rl_fsr3_record(rl_fsr3 *f, uint64_t cmd, const rl_upscale_inputs *in)
     uint32_t dst_x = (dw + 7) / 8, dst_y = (dh + 7) / 8;
     uint32_t groups[RL_FSR3_PASSES][2] = {
         { src_x, src_y }, { spd_x, spd_y }, { spd_x, spd_y }, { half_x, half_y },
-        { src_x, src_y }, { src_x, src_y }, { dst_x, dst_y }, { (dw + 15) / 16, (dh + 15) / 16 },
+        { src_x, src_y }, { src_x, src_y }, { src_x, src_y }, { dst_x, dst_y }, { (dw + 15) / 16, (dh + 15) / 16 },
     };
     for (uint32_t p = 0; p < npasses; p++) {
+        if (p == SCENE_REACTIVE && !mask)
+            continue;
         const rl_ffx_pipeline *md = &f->modules[mods[p]];
         f->vk.vkCmdBindPipeline(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, md->pipe);
         f->vk.vkCmdBindDescriptorSets(cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, md->layout, 0, 1, &sets[p], 0, NULL);
