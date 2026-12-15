@@ -87,6 +87,20 @@ impl Walk {
         self.draw(raw);
         self.settle();
     }
+    fn key(&mut self, key: egui::Key) {
+        let mut raw = RawInput::default();
+        for pressed in [true, false] {
+            raw.events.push(egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: Default::default(),
+            });
+        }
+        self.draw(raw);
+        self.settle();
+    }
     fn settle(&mut self) {
         for _ in 0..3 {
             self.draw(Default::default());
@@ -207,6 +221,30 @@ fn library_activity_and_preferences() {
         w.check("choices-return", "3");
         w.press(South);
         w.check("library-return", "Project 2");
+    }
+}
+
+#[test]
+fn keyboard_alone_reaches_the_same_stops() {
+    for width in [1280, 390] {
+        let mut w = Walk::new(width);
+        w.key(egui::Key::ArrowRight);
+        w.check("grid", "Project 2");
+        w.key(egui::Key::ArrowUp);
+        w.check("search", "Search library");
+        w.key(egui::Key::ArrowRight);
+        w.key(egui::Key::Enter);
+        assert_eq!(w.app.view, LibraryView::List);
+        w.key(egui::Key::ArrowDown);
+        w.check("list", "Project 1");
+        w.key(egui::Key::Enter);
+        assert_eq!(w.jobs.1, [QueueEvent::Launch("1".into())]);
+        w.key(egui::Key::PageDown);
+        w.check("queue", "New build");
+        w.key(egui::Key::Escape);
+        w.check("library-return", "Project 1");
+        w.key(egui::Key::F2);
+        w.check("preferences", "Offline components");
     }
 }
 
