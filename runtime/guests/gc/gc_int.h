@@ -6,6 +6,7 @@
 #define RELIFT_GC_INT_H
 
 #include "gc.h"
+#include <stdio.h>
 
 /** @brief One EXI channel's registers. */
 typedef struct rl_gc_exi_chan {
@@ -21,7 +22,21 @@ typedef struct rl_gc_exi {
     uint32_t ipl_cmd;
 } rl_gc_exi;
 
+/** @brief DI status, cover, command, DMA and immediate registers, plus pending command. */
+typedef struct rl_gc_di {
+    FILE *file;
+    uint32_t size, error, stream_start, stream_len;
+    uint8_t audio_config;
+    bool playing, stopped;
+    uint32_t reg[10];
+    uint64_t done;
+} rl_gc_di;
+
+void rl_gc_di_update(rl_gc *m);
+void rl_gc_di_write(rl_gc *m, unsigned i, uint32_t v);
+
 struct rl_gc {
+    rl_gc_di di;
     uint8_t *mem1;
     /** @brief Private audio RAM and the completion time of the active ARAM transfer. */
     uint8_t aram[0x1000000];

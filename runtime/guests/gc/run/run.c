@@ -356,6 +356,9 @@ int rl_gc_halt(rl_ctx *c, uint8_t *mem)
              * whichever is first (a whole field from now overshot the line, so a program waiting a field per
              * frame ran 1.02 fields a frame). Nothing enabled: a field, and the loop comes back. */
             uint64_t now = tb_raw(), wake = rl_gc_vi_next(g_m);
+            uint64_t disc = rl_gc_di_next(g_m);
+            if (disc < wake && disc > now)
+                wake = disc;
             uint64_t audio = rl_gc_audio_next(g_m);
             if (audio < wake && audio > now)
                 wake = audio;

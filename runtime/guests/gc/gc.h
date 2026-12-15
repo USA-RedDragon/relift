@@ -115,6 +115,12 @@ void rl_gc_set_rtc(rl_gc *m, uint64_t unix_s);
 /** @brief Sets the time the devices see, in time base ticks of the CPU clock (the guest's time base writes do not move
  * it: the video's beam does not follow them); the run layer calls it before each device access. */
 void rl_gc_set_now(rl_gc *m, uint64_t tb);
+/** @brief Next disc command completion, or UINT64_MAX when idle. */
+uint64_t rl_gc_di_next(const rl_gc *m);
+/** @brief Attach a plain, read-only GameCube disc image. */
+bool rl_gc_mount_disc(rl_gc *m, const char *path);
+/** @brief Read a byte range from the mounted disc, without issuing guest DI commands. */
+bool rl_gc_disc_read(rl_gc *m, uint32_t offset, void *dest, uint32_t size);
 /** @brief VI frame at a field boundary. Height is per field, stride in bytes; odd is zero for progressive. */
 typedef void rl_gc_scanout_fn(void *user, uint32_t addr, uint32_t odd, uint32_t width, uint32_t height, uint32_t stride);
 void rl_gc_set_scanout(rl_gc *m, rl_gc_scanout_fn *fn, void *user);
