@@ -83,8 +83,8 @@ pub use mem::slots::{
 };
 pub use tex::{
     BankSum, Dim, HandleSource, ImageDim, ImageKind, KIND_AT_RUN_TIME, Kind, SAMPLER_BINDING,
-    SURFACE_KIND_RGB9E5, TEXTURE_DIM_SPEC, TEXTURE_DIMS_BINDING, TEXTURE_FETCH_KIND_SPEC,
-    TEXTURE_KIND_SPEC, image_binding, texture_binding,
+    SURFACE_FORMAT_SPEC, SURFACE_KIND_RGB9E5, TEXTURE_DIM_SPEC, TEXTURE_DIMS_BINDING,
+    TEXTURE_FETCH_KIND_SPEC, TEXTURE_KIND_SPEC, image_binding, texture_binding,
 };
 pub use trace::{
     TRACE_BINDING, TRACE_HANDLE, TRACE_HEADER_WORDS, TRACE_IDS_AT, TRACE_IDS_WORDS, TRACE_MISS,
@@ -298,6 +298,13 @@ pub struct Interface {
     /// Specialization constant id per bound handle whose texture's numeric
     /// kind the runtime picks (see [`Kind`]).
     pub texture_kinds: BTreeMap<(u32, u32), u32>,
+    /// The specialization constant of the storage image format (a VkFormat,
+    /// 0 when unknown) of each bound handle a formatted float SUST writes
+    /// (see [`SURFACE_FORMAT_SPEC`]).
+    pub surface_formats: BTreeMap<(u32, u32), u32>,
+    /// Specialization id per bound 2D TEX. Set to VkFormat only for a
+    /// normalized, linear, clamp-to-edge view with one mip; 0 uses the host.
+    pub linear_formats: BTreeMap<(u32, u32), u32>,
     /// The specialization constant of the numeric kind of each bound
     /// handle (bank, byte offset) a fetch reads (see
     /// [`tex::TEXTURE_FETCH_KIND_SPEC`]).
@@ -1623,6 +1630,9 @@ fn finish(mut c: Ctx, main: u32, entry: u32, var_at: usize) -> Res<Shader> {
     if c.gs_compute {
         io::gscomp::lower(&mut c);
         c.iface.gs_compute = io::gscomp::out_layout(&c.sph_words).ok();
+    }
+    if c.host.rdna_wmma {
+        mma::rdna::lower(&mut c);
     }
     let mut iface: Vec<u32> = Vec::new();
     iface.extend(c.inputs.values());

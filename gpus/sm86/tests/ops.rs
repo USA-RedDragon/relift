@@ -223,6 +223,98 @@ fn hmma_f16() {
     assert!(model, "OpMemoryModel Vulkan");
 }
 
+mod common;
+
+#[test]
+fn native_math_does_not_load_the_half_tanh_table() {
+    let p = program(&[w(0x000f_e200_0000_2600, 0x0000_0004_000e_7308)]);
+    assert!(
+        p.code[0]
+            .as_ref()
+            .unwrap()
+            .to_string()
+            .starts_with("MUFU.TANH.F16")
+    );
+    let mut opts = Options {
+        host: HostProfile::radv(),
+        ..Options::default()
+    };
+    opts.exact_mufu = true;
+    let exact = common::translate_with(&p, &opts).unwrap();
+    opts.math = relift_gpu_nv::translate::Math::Native;
+    let native = common::translate_with(&p, &opts).unwrap();
+    assert!(
+        exact.spirv.len() > native.spirv.len() + 5000,
+        "only exact math needs the measured table"
+    );
+}
+
+#[test]
+fn wave32_large_block_packs_corrections_in_one_private_array() {
+    let words: Vec<_> = (0..2050)
+        .map(|j| {
+            let column = j % 8;
+            w(
+                0x000f_e200_0000_00ff,
+                0x0000_0008_040c_723c + (column << 32) + (column << 17),
+            )
+        })
+        .collect();
+    let mut opts = Options {
+        host: HostProfile::radv(),
+        ..Options::default()
+    };
+    opts.host.rdna_wmma = true;
+    opts.host.rdna_exact = true;
+    let s = common::translate_with(&program(&words), &opts).unwrap();
+    assert_eq!(s.interface.host.warp_shared_bytes_per_warp, 5120);
+    let mut private = 0;
+    let mut i = 5;
+    while i < s.spirv.len() {
+        let op = s.spirv[i];
+        if op & 0xffff == 59 && s.spirv[i + 3] == 6 {
+            private += 1;
+        }
+        i += (op >> 16) as usize;
+    }
+    assert_eq!(
+        private, 1,
+        "one packed correction array for the whole block"
+    );
+}
+
+#[test]
+fn wave32_matrix_opt_in() {
+    let first = w(0x000f_e200_0000_00ff, 0x0000_0008_040c_723c);
+    let second = w(0x000f_e200_0000_00ff, 0x0000_0009_040e_723c);
+    let p = program(&[first, second]);
+    let mut opts = Options {
+        host: HostProfile::radv(),
+        ..Options::default()
+    };
+    let fallback = translate_with(&p, &opts).unwrap();
+    assert!(!spirv_ops(&fallback.spirv).contains(&COOPERATIVE_MATRIX_MUL_ADD));
+    opts.host.rdna_wmma = true;
+    let native = translate_with(&p, &opts).unwrap();
+    assert_eq!(native.interface.host.warp_shared_bytes_per_warp, 1024);
+    let ops = spirv_ops(&native.spirv);
+    assert_eq!(
+        ops.iter()
+            .filter(|&&op| op == COOPERATIVE_MATRIX_MUL_ADD)
+            .count(),
+        1
+    );
+    assert!(ops.contains(&4457));
+    assert!(!ops.contains(&65534));
+
+    // A small exact module needs a single 512-byte redo tile per warp
+    // and uses register inserts rather than private result arrays.
+    opts.host.rdna_exact = true;
+    let exact = translate_with(&p, &opts).unwrap();
+    assert_eq!(exact.interface.host.warp_shared_bytes_per_warp, 1536);
+    assert!(spirv_ops(&exact.spirv).contains(&78));
+}
+
 #[test]
 fn hmma_staged_gathers_through_workgroup_memory() {
     let words = [

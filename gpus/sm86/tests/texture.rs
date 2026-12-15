@@ -76,6 +76,39 @@ fn compute(body: &[[u8; 16]]) -> relift_gpu_nv::translate::Shader {
 }
 
 #[test]
+fn exact_linear_tex_uses_four_clamped_taps_only_when_specialized() {
+    use relift_gpu_nv::translate::{Options, translate_with};
+    let mut code = tex(0x160, &[(60, 1, 1), (61, 3, 1), (87, 3, 1)]).to_vec();
+    exit_and_halt(&mut code);
+    let program = relift_gpu_sm86::program::parse(&code);
+    let mut opts = Options::default();
+    for exact in [false, true] {
+        opts.host.rdna_exact = exact;
+        let s = translate_with(&program, &opts).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(insts(&s.spirv, 95).len(), if exact { 4 } else { 0 });
+        assert_eq!(insts(&s.spirv, 88).len(), 3);
+        let spec = insts(&s.spirv, 71).iter().any(|d| d[2..] == [1, 0x700]);
+        assert_eq!(spec, exact);
+        if exact {
+            assert_eq!(s.interface.linear_formats.get(&(3, 16)), Some(&0x700));
+            for fmt in [38, 64, 83, 97] {
+                let ids = insts(&s.spirv, 43)
+                    .into_iter()
+                    .filter(|d| d[3..] == [fmt])
+                    .map(|d| d[2])
+                    .collect::<Vec<_>>();
+                assert!(
+                    insts(&s.spirv, 52)
+                        .iter()
+                        .any(|d| d[3] == 170 && ids.contains(d.last().unwrap())),
+                    "format {fmt}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn bound_texture_uses_the_pools() {
     let s = compute(&[tex(0x160, &[(60, 1, 1), (61, 3, 1), (87, 3, 1)])]);
     assert!(s.interface.textures.contains(&(3, 16)));
@@ -983,4 +1016,34 @@ fn a_handle_loaded_at_any_offset_of_a_slot_is_traced() {
         .map(|l| (l.slot, l.ops.clone()))
         .collect();
     assert_eq!(loads, [(1, vec![[8, 0, 0], [0, 0x20, 0], [3, 0, 0]])]);
+}
+
+/// A formatted float store gets a format constant per bound handle
+/// (SURFACE_FORMAT_SPEC onwards) through which the translation quantizes
+/// UNORM8, SNORM8 and UNORM10 channels as the SM86 surface unit does; its
+/// arithmetic was checked against RTX 3090 storage conversions.
+#[test]
+fn formatted_float_stores_name_their_format_constant() {
+    const SPEC_CONSTANT: u32 = 50;
+    const DECORATE: u32 = 71;
+    const SPEC_ID: u32 = 1;
+    let (sust, _) = surface_words();
+    let default = compute(&[sust]);
+    assert!(default.interface.surface_formats.is_empty());
+    let mut code = sust.to_vec();
+    exit_and_halt(&mut code);
+    let mut opts = relift_gpu_nv::translate::Options::default();
+    opts.host.rdna_exact = true;
+    let s = common::translate_with(&relift_gpu_sm86::program::parse(&code), &opts).unwrap();
+    let ids: Vec<u32> = s.interface.surface_formats.values().copied().collect();
+    assert_eq!(ids, vec![relift_gpu_nv::translate::SURFACE_FORMAT_SPEC]);
+    let w = &s.spirv;
+    let decorated = insts(w, DECORATE)
+        .iter()
+        .any(|d| d[2] == SPEC_ID && d[3] == ids[0] && def_spec(w, d[1], SPEC_CONSTANT));
+    assert!(decorated, "a spec constant with the format id, default 0");
+}
+
+fn def_spec(words: &[u32], id: u32, op: u32) -> bool {
+    insts(words, op).iter().any(|i| i[2] == id && i[3] == 0)
 }

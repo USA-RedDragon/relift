@@ -85,6 +85,7 @@
 //! returns for an uncompressed surface.
 
 pub mod affine;
+mod linear;
 
 use super::mem::tuple_reg;
 use super::uniform;
@@ -119,6 +120,18 @@ pub const TEXTURE_DIMS_BINDING: u32 = 31;
 /// First specialization constant id of the per-handle numeric kinds of
 /// formatted surface accesses.
 pub const TEXTURE_KIND_SPEC: u32 = 0x100;
+
+/// First specialization constant id of the per-handle storage image
+/// formats of formatted float stores (listed in
+/// `Interface::surface_formats`; a VkFormat, 0 for none). For R8G8B8A8
+/// UNORM (37), R8G8B8A8 SNORM (38) and A2B10G10R10 UNORM (64) the
+/// translation quantizes each color channel as the SM86 surface unit does,
+/// measured exhaustively on an RTX 3090: NaN to 0, clamp to [0, 1] or
+/// [-1, 1], magnitude cut toward zero to 2^-12, 2^-11 or 2^-14, times the
+/// code range, rounded half toward zero. It then stores code / range, which
+/// a host's own conversion (round to nearest) keeps as that code. The
+/// 2-bit alpha of A2B10G10R10 is left to the host.
+pub const SURFACE_FORMAT_SPEC: u32 = 0x600;
 
 /// First specialization constant id of the per-handle numeric kinds of
 /// fetches (listed in `Interface::texture_fetch_kinds`): the kind, or
@@ -2329,7 +2342,7 @@ fn tex(c: &mut Ctx) -> Res<()> {
     let tag = format!("TEX {d:?} {mask} {nu} {konst:?} {dc} {implicit}");
     let v = c.kinded(key, !dc, tag, &args, &|c, k, p| {
         let smp = c.sampler(k, p[0], nu);
-        let (si, _) = c.sampled_with(k, d, p[0], nu, smp);
+        let (si, image) = c.sampled_with(k, d, p[0], nu, smp);
         let mut a = vec![si, p[1]];
         let mut rest = p[2..].iter().copied();
         let mut ops = Vec::new();
@@ -2366,7 +2379,15 @@ fn tex(c: &mut Ctx) -> Res<()> {
         } else {
             let st = c.sampled_type(k);
             let t = c.m.t_vec(st, 4);
-            let r = c.m.emit(opc, t, &a);
+            let mut r = c.m.emit(opc, t, &a);
+            if c.host.rdna_exact
+                && k == Kind::Float
+                && d == Dim::D2
+                && mask == 2
+                && let Some(key) = key
+            {
+                r = linear::sample(c, key, image, p[1], r);
+            }
             Ok(c.texel_bits(r, k))
         }
     })?;
@@ -2921,6 +2942,59 @@ fn image_type(c: &mut Ctx, k: ImageKind, d: ImageDim) -> u32 {
 /// (an RTX 3090 has no storage feature for it), so its raw 32-bit view is the image's only storage view.
 pub const SURFACE_KIND_RGB9E5: u32 = 4;
 
+/// Quantizes the float words `parts` of a formatted store to bound handle
+/// `key` as the SM86 surface unit does (see [`SURFACE_FORMAT_SPEC`]).
+fn surface_quantize(c: &mut Ctx, key: (u32, u32), parts: &mut [u32]) {
+    let next = SURFACE_FORMAT_SPEC + c.iface.surface_formats.len() as u32;
+    let id = *c.iface.surface_formats.entry(key).or_insert(next);
+    let u = c.u32t();
+    let f = c.f32t();
+    let b = c.boolt();
+    let fmt = c.m.spec_u32(0, id);
+    let is = |c: &mut Ctx, v: u32| {
+        let k = c.m.c_u32(v);
+        c.m.spec_op(b, op::I_EQUAL, &[fmt, k])
+    };
+    let (u8f, s8f, u10f) = (is(c, 37), is(c, 38), is(c, 64));
+    let kf = |c: &mut Ctx, v: f32| c.m.c_f32(v.to_bits());
+    let pick = |c: &mut Ctx, a: f32, bb: f32, cc: f32| {
+        let (x, y, z) = (kf(c, a), kf(c, bb), kf(c, cc));
+        let t = c.m.emit(op::SELECT, f, &[s8f, y, z]);
+        c.m.emit(op::SELECT, f, &[u8f, x, t])
+    };
+    let scale = pick(c, 255.0, 127.0, 1023.0);
+    let inv = pick(c, 1.0 / 255.0, 1.0 / 127.0, 1.0 / 1023.0);
+    let grid = pick(c, 4096.0, 2048.0, 16384.0);
+    let ungrid = pick(c, 1.0 / 4096.0, 1.0 / 2048.0, 1.0 / 16384.0);
+    let neg1 = kf(c, -1.0);
+    let zero = kf(c, 0.0);
+    let one = kf(c, 1.0);
+    let half = kf(c, 0.5);
+    let lo = c.m.emit(op::SELECT, f, &[s8f, neg1, zero]);
+    let n8 = c.m.emit(op::LOGICAL_OR, b, &[u8f, s8f]);
+    let any = c.m.emit(op::LOGICAL_OR, b, &[n8, u10f]);
+    for (j, w) in parts.iter_mut().enumerate().take(4) {
+        let x = c.m.emit(op::BITCAST, f, &[*w]);
+        let nan = c.m.emit(op::IS_NAN, b, &[x]);
+        let x = c.m.emit(op::SELECT, f, &[nan, zero, x]);
+        let x = c.ext(f, 43, &[x, lo, one]);
+        let a = c.ext(f, glsl::F_ABS, &[x]);
+        let g = c.m.emit(op::F_MUL, f, &[a, grid]);
+        let g = c.ext(f, glsl::TRUNC, &[g]);
+        let q = c.m.emit(op::F_MUL, f, &[g, ungrid]);
+        let cv = c.m.emit(op::F_MUL, f, &[q, scale]);
+        let cv = c.m.emit(op::F_SUB, f, &[cv, half]);
+        let code = c.ext(f, glsl::CEIL, &[cv]);
+        let r = c.m.emit(op::F_MUL, f, &[code, inv]);
+        let neg = c.m.emit(op::F_ORD_LESS_THAN, b, &[x, zero]);
+        let nr = c.m.emit(op::F_NEGATE, f, &[r]);
+        let r = c.m.emit(op::SELECT, f, &[neg, nr, r]);
+        let r = c.m.emit(op::BITCAST, u, &[r]);
+        let on = if j == 3 { n8 } else { any };
+        *w = c.m.emit(op::SELECT, u, &[on, r, *w]);
+    }
+}
+
 fn surface(c: &mut Ctx, i: &Inst) -> Res<()> {
     let w = c.fields;
     let tx = w.tex;
@@ -3079,6 +3153,12 @@ fn surface(c: &mut Ctx, i: &Inst) -> Res<()> {
                 let mut parts = data.clone();
                 while parts.len() < 4 {
                     parts.push(zero);
+                }
+                if c.host.rdna_exact
+                    && k == Kind::Float
+                    && let Some(key) = key
+                {
+                    surface_quantize(c, key, &mut parts);
                 }
                 let uv = c.tx_uvec4_of([parts[0], parts[1], parts[2], parts[3]]);
                 let tv = if k == Kind::Uint {
