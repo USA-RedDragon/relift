@@ -1,5 +1,9 @@
 LIBRARY kernel32.dll
 EXPORTS
+    TlsAlloc
+    TlsFree
+    TlsGetValue
+    TlsSetValue
     GetProcessHeap
     HeapAlloc
     HeapFree

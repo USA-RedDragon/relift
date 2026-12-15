@@ -15,7 +15,7 @@ enum { STACK = 8 * 1024 * 1024 };
 #else
 enum { STACK = 262144 };
 #endif
-enum { SPACE = 65536, GATE_BASE = 4096 };
+enum { MAX_THREADS = 16, SPACE = 65536, GATE_BASE = 4096 };
 #define TLS_STRIDE_FOR(n) (((n) + 16 + SPACE - 1) & ~(uint64_t)(SPACE - 1))
 #define TLS_STRIDE TLS_STRIDE_FOR(sizeof tls_template - 1)
 #ifndef EMBED_FRAME
@@ -42,6 +42,9 @@ typedef struct {
     void (*fault)(void *, int, uint64_t, const char *);
     uint64_t heap_lo, heap_top, heap_hi, bins[32];
     struct embed_vk *vk;
+#ifdef EMBED_WIN64
+    uint64_t tls_used, tls_values[MAX_THREADS][64];
+#endif
 #ifdef EMBED_SYSV
     uint64_t module_name, caller_name;
     struct sysv_exit *exits;

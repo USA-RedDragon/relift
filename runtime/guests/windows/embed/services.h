@@ -273,6 +273,65 @@ SVC(svc_kernel32_HeapFree)
     heap_free(c, A(2));
     RET(1);
 }
+/* Win32 guarantees at least 64 dynamic slots. The instance serializes
+ * activations; thread attachment clears the row when a slot is reused. */
+SVC(svc_kernel32_TlsAlloc)
+{
+    embed_image *im = c->thread->image;
+    for (unsigned i = 0; i < 64; ++i) {
+        uint64_t bit = UINT64_C(1) << i;
+        if (!(im->tls_used & bit)) {
+            im->tls_used |= bit;
+            for (unsigned j = 0; j < MAX_THREADS; ++j)
+                im->tls_values[j][i] = 0;
+            RET(i);
+            return;
+        }
+    }
+    set_error(c, mem, 8);
+    RET(UINT32_MAX);
+}
+
+static int tls_valid(rl_ctx *c, uint8_t *mem, uint32_t key)
+{
+    if (key < 64 && (c->thread->image->tls_used & (UINT64_C(1) << key)))
+        return 1;
+    set_error(c, mem, 87);
+    return 0;
+}
+
+SVC(svc_kernel32_TlsFree)
+{
+    uint32_t key = (uint32_t)A(0);
+    int valid = tls_valid(c, mem, key);
+    if (valid)
+        c->thread->image->tls_used &= ~(UINT64_C(1) << key);
+    RET(valid);
+}
+
+static uint64_t *tls_value(rl_ctx *c, uint8_t *mem, uint32_t key)
+{
+    embed_image *im = c->thread->image;
+    size_t row = (c->thread->tp - im->end) / TLS_STRIDE_FOR(c->thread->tls_size);
+    return tls_valid(c, mem, key) ? &im->tls_values[row][key] : NULL;
+}
+
+SVC(svc_kernel32_TlsGetValue)
+{
+    uint64_t *v = tls_value(c, mem, (uint32_t)A(0));
+    if (v)
+        set_error(c, mem, 0);
+    RET(v ? *v : 0);
+}
+
+SVC(svc_kernel32_TlsSetValue)
+{
+    uint64_t *v = tls_value(c, mem, (uint32_t)A(0));
+    if (v)
+        *v = A(1);
+    RET(v != NULL);
+}
+
 SVC(svc_kernel32_GetLastError) { RET(rl_ld32(mem, c->gs_base + TEB_ERROR)); }
 SVC(svc_kernel32_SetLastError) { set_error(c, mem, (uint32_t)A(0)); }
 SVC(svc_kernel32_GetCurrentThreadId) { RET(svc_thread_id()); }
