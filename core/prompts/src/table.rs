@@ -13,6 +13,15 @@
 //! E05E = "lstick_y+ lstick_x- lstick_y- lstick_x+"
 //! ```
 //!
+//! A file inside a container the game's file system holds (an engine's resource archive relift does not read) is
+//! named `<file>#<member>`, and the project supplies the unwrap and rewrap step: `container = ["<program>", "<arg>"...]`
+//! in `[prompts.switch]` names a host program run at build time as `<command> unwrap <romfs> <file> <member> <out>`
+//! (writes the member's content) and `<command> wrap <romfs> <file> <member> <content> <out>` (writes
+//! `<file>.rlsplice`, the replacement of the whole file as pieces of the original and new bytes, which the runtime
+//! serves from a tree layer). Both print `{"content_at": n}`: content byte i is byte n + i of the replacement; `wrap` may add `"also": {"<path>": "<file>"}` for other files of the RomFS to serve (a size table kept in a second file).
+//! A splice file is `"RLSPLICE"`, u32 1, u32 pieces, u64 total size, then per piece u32 kind (0 the file below, 1
+//! own bytes), u32 0, u64 offset, u64 length, then the own bytes after the table.
+//!
 //! `box_fit = <n>` (optional) draws a gamepad's buttons into each game
 //! glyph's box, a square around its centre, up to n times as wide
 //! (`build::fit_box`); without it a drawing takes the game glyph's height.

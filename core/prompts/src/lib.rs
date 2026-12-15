@@ -26,6 +26,7 @@
 pub mod art;
 pub mod build;
 pub mod font;
+pub mod icon;
 pub mod kenney;
 pub mod outline;
 pub mod overlay;

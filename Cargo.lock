@@ -2251,6 +2251,7 @@ version = "0.1.0"
 name = "relift-prompts"
 version = "0.1.0"
 dependencies = [
+ "png",
  "read-fonts",
  "relift-cache",
  "relift-input",
