@@ -369,10 +369,18 @@ fn timestamp(si: &SignerInfo, roots: &[Certificate], now: Duration) -> Result<Op
 }
 
 mod metadata;
-pub(super) fn verify(bytes: &[u8], roots: &[Certificate]) -> Result<(u64, u64, String)> {
+mod revocation;
+pub(super) use revocation::refresh;
+pub(super) fn verify(
+    bytes: &[u8],
+    roots: &[Certificate],
+) -> Result<(u64, u64, String, Vec<Certificate>)> {
     let (digest, data) = image(bytes)?;
     let primary = match check_signature(&digest, &data, roots) {
-        Ok((start, end)) => return Ok((start, end, metadata::render(&data, roots)?)),
+        Ok((start, end)) => {
+            let (metadata, chain) = metadata::render(&data, roots)?;
+            return Ok((start, end, metadata, chain));
+        }
         Err(e) => e,
     };
     let nested = Oid::new_unwrap("1.3.6.1.4.1.311.2.4.1");
@@ -385,7 +393,8 @@ pub(super) fn verify(bytes: &[u8], roots: &[Certificate]) -> Result<(u64, u64, S
     };
     let other = signed(attribute(attrs, nested)?.decode_as()?)?;
     let (start, end) = check_signature(&digest, &other, roots)?;
-    Ok((start, end, metadata::render(&other, roots)?))
+    let (metadata, chain) = metadata::render(&other, roots)?;
+    Ok((start, end, metadata, chain))
 }
 
 fn check_signature(digest: &[u8], data: &SignedData, roots: &[Certificate]) -> Result<(u64, u64)> {

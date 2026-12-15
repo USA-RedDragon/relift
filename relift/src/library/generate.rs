@@ -437,7 +437,7 @@ static const uint8_t image_id[] = {{"#
         )?;
     }
     if win {
-        h.push_str("    const char *drive_c; /* optional read-only C: root, opened at instance creation */\n");
+        h.push_str("    const char *drive_c; /* optional read-only C: root, opened at instance creation */\n    const char *trust_file; /* host-owned verdict, outside guest drives */\n");
     }
     let mut peers = String::new();
     let mut declarations = String::new();

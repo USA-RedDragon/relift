@@ -33,6 +33,8 @@ struct Project {
         skip_serializing_if = "Option::is_none"
     )]
     trust_roots: Option<PathBuf>,
+    #[serde(default, rename = "crl-hosts", skip_serializing_if = "Vec::is_empty")]
+    crl_hosts: Vec<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -196,6 +198,7 @@ pub fn dispatch(cmd: &Command, settings: &Settings) -> Result<bool, BoxError> {
             mods: None,
             peers: Vec::new(),
             trust_roots: None,
+            crl_hosts: Vec::new(),
         };
         project.load()?;
         projectfile::write_stub(path, &format!("[library]\n{}", toml::to_string(&project)?))?;
@@ -221,6 +224,14 @@ pub fn dispatch(cmd: &Command, settings: &Settings) -> Result<bool, BoxError> {
     }
     let projects = projects(lib)?;
     match cmd {
+        Command::RefreshTrust { library, offline } => {
+            let project = projects.get(library).ok_or("unknown library")?;
+            let dir = std::env::current_dir()?.join("build/library").join(library);
+            fs::create_dir_all(&dir)?;
+            let lock = relift_cache::lock_file(&dir.join("build.lock"))?;
+            lock.lock()?;
+            trust::refresh(project, &dir, *offline)?;
+        }
         Command::Info { binary: None } => {
             for project in projects.values() {
                 let (api, _, _, plan) = project.load()?;
@@ -474,12 +485,13 @@ fn build(
         let (mut index, mut layout, slots) = process::index(images)?;
         if let Some(path) = &project.trust_roots {
             let roots = trust::roots(&fs::read(path)?)?;
+            trust::refresh(project, &dir, false)?;
             sources.push(rt.join("core/datacheck.c"));
             index.push_str("#define EMBED_TRUSTED_IMAGES ");
             for (img, row) in images.iter().zip(&mut layout) {
                 let result = trust::verify(&img.file, &roots);
                 row["trusted"] = result.is_ok().into();
-                if let Ok((start, end, metadata)) = &result {
+                if let Ok((start, end, metadata, _)) = &result {
                     let digest = crate::linux::sha_hex(&img.file);
                     index.push_str(&format!(
                         "{{{start}ull,{end}ull,{},\"{digest}\",{metadata}}},",

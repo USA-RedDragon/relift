@@ -86,7 +86,9 @@ PUBLIC int OPEN(const CONFIG *cfg, INSTANCE **out)
         a->image.callbacks = a->callbacks;
         a->image.user = cfg->user;
 #ifdef EMBED_WIN64
-        if (cfg->size >= sizeof(CONFIG) && cfg->drive_c)
+        if (cfg->size >= sizeof(CONFIG) && cfg->trust_file)
+            a->image.trust_fd = 1 + open(cfg->trust_file, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+        if (cfg->size >= offsetof(CONFIG, trust_file) && cfg->drive_c)
             rc = win_files_open(&a->image, cfg->drive_c);
 #endif
 #ifdef EMBED_SYSV

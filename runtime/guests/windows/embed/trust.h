@@ -43,6 +43,31 @@ static uint32_t win_verified_file(int fd, const struct win_record **record)
     }
     return 0x80096010u;
 }
+static uint32_t win_revocation(embed_image *im, const struct win_record *record)
+{
+    const uint32_t offline = 0x800b010eu;
+    struct stat st;
+    char lines[16384];
+    int fd = im->trust_fd - 1;
+    if (fd < 0 || fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
+        (uint64_t)st.st_size >= sizeof lines || pread(fd, lines, (size_t)st.st_size, 0) != st.st_size)
+        return offline;
+    lines[st.st_size] = 0;
+    time_t now = time(NULL);
+    for (char *p = lines, *end; (end = strchr(p, '\n')); p = end + 1) {
+        *end = 0;
+        if (end - p < 65 || memcmp(p, record->digest, 64) || p[64] != ' ')
+            continue;
+        unsigned trusted_file, status;
+        unsigned long long start, until;
+        char trailing;
+        if (sscanf(p + 65, "%1u %8x %19llu %19llu%c", &trusted_file, &status, &start, &until, &trailing) != 4 ||
+            trusted_file != 1 || now < 0 || (uint64_t)now < start || (uint64_t)now >= until)
+            return offline;
+        return status == 0 || status == 0x800b010cu ? status : offline;
+    }
+    return offline;
+}
 #endif
 SVC(svc_wintrust_WinVerifyTrust)
 {
@@ -54,7 +79,7 @@ SVC(svc_wintrust_WinVerifyTrust)
         return;
     CHECK(data, 88, 0);
     if (rl_ld32(mem, data) != 88 || rl_ld64(mem, data + 8) || rl_ld64(mem, data + 16) ||
-        rl_ld32(mem, data + 28) || rl_ld32(mem, data + 32) != 1 || rl_ld32(mem, data + 48) ||
+        rl_ld32(mem, data + 28) > 1 || rl_ld32(mem, data + 32) != 1 || rl_ld32(mem, data + 48) ||
         rl_ld64(mem, data + 56) || (rl_ld32(mem, data + 72) & ~0x1010u) || rl_ld64(mem, data + 80))
         return;
     uint64_t info = rl_ld64(mem, data + 40);
@@ -65,7 +90,11 @@ SVC(svc_wintrust_WinVerifyTrust)
 #ifdef EMBED_TRUSTED_IMAGES
     int fd = win_path(c, mem, rl_ld64(mem, info + 8), NULL);
     if (fd >= 0) {
-        RET(win_verified_file(fd, NULL));
+        const struct win_record *record = NULL;
+        uint32_t result = win_verified_file(fd, &record);
+        if (!result && rl_ld32(mem, data + 28))
+            result = win_revocation(c->thread->image, record);
+        RET(result);
         close(fd);
     }
 #endif

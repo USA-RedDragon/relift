@@ -26,6 +26,8 @@ static void win_files_close(embed_image *im)
         win_file_drop(&im->files[i]);
     if (im->drive_c)
         close(im->drive_c - 1);
+    if (im->trust_fd)
+        close(im->trust_fd - 1);
 }
 static struct win_file *win_handle(rl_ctx *c, uint8_t *mem, uint64_t handle, int search)
 {
