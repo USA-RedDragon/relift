@@ -10,6 +10,15 @@ use std::fmt::Write as _;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// Clang flags for lifted code outside the x86-64 ELF small code model.
+/// Even unwind records may have 32-bit displacements to the code.
+pub const FAR_CFLAGS: &str =
+    "-mcmodel=large -DRL_COLD_TEXT -fno-asynchronous-unwind-tables -fno-unwind-tables\n";
+
+/// Keep small-model runtime code near its data by placing large-model
+/// lifted code in a separate segment after `.bss` (GNU ld and lld).
+pub const COLD_SCRIPT: &str = "SECTIONS { . = ALIGN(CONSTANT(MAXPAGESIZE)); relift_cold : { *(relift_cold) } } INSERT AFTER .bss;\n";
+
 /// One C translation unit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Compile {

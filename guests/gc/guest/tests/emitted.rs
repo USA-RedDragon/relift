@@ -386,6 +386,38 @@ fn two_modules_have_disjoint_link_symbols() {
     run_ok(&mut link, "linking two GC modules");
 }
 
+/// Put lifted text more than 2 GiB from the runtime without a multi-GiB fixture.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[test]
+fn distant_lifted_text() {
+    let Some(cc) = relift_build::find_tool("clang") else {
+        return;
+    };
+    if relift_build::find_tool("ld.lld").is_none() {
+        return;
+    }
+    let dir = scratch("far");
+    let script = dir.join("far.ld");
+    let exe = dir.join("far");
+    let layout = relift_build::COLD_SCRIPT.replace("relift_cold :", "relift_cold 0x90000000 :");
+    relift_cache::write_if_changed(&script, layout.as_bytes()).expect("write the layout");
+    for opt in ["-O0", "-O2"] {
+        run_ok(
+            relift_proc::command(&cc)
+                .args([opt, "-fuse-ld=lld", "-I"])
+                .arg(root().join("runtime/core/include"))
+                .args(relift_build::FAR_CFLAGS.split_ascii_whitespace())
+                .arg("-T")
+                .arg(&script)
+                .arg(root().join("guests/gc/guest/tests/far.c"))
+                .arg("-o")
+                .arg(&exe),
+            "link distant lifted text",
+        );
+        run_ok(&mut relift_proc::command(&exe), "call distant lifted text");
+    }
+}
+
 /// Compare the guest-linked module at two load addresses, crossing HA's carry boundary.
 #[test]
 fn linked_rel_matches_dolphin() {
