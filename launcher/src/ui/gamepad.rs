@@ -134,7 +134,7 @@ impl Gamepads {
         })
     }
     /// One action per frame so a fast direction + accept lands on the new control.
-    pub fn poll(&mut self, raw: &mut egui::RawInput) {
+    pub fn poll(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         let now = self.since.elapsed();
         if !raw.focused {
             self.pads.clear();
@@ -154,17 +154,22 @@ impl Gamepads {
                 }
             });
             if let Some(key) = pad.event(e.event, now) {
-                inject(raw, key);
+                inject(ctx, raw, pad.family, key);
                 return;
             }
         }
-        if let Some(key) = self.pads.values_mut().find_map(|p| p.repeat(now)) {
-            inject(raw, key);
+        if let Some((family, key)) = self
+            .pads
+            .values_mut()
+            .find_map(|p| Some((p.family, p.repeat(now)?)))
+        {
+            inject(ctx, raw, family, key);
         }
     }
 }
 
-fn inject(raw: &mut egui::RawInput, key: Key) {
+fn inject(ctx: &egui::Context, raw: &mut egui::RawInput, family: Family, key: Key) {
+    super::navigation::gamepad(ctx, family);
     for pressed in [true, false] {
         raw.events.push(egui::Event::Key {
             key,
@@ -179,6 +184,72 @@ fn inject(raw: &mut egui::RawInput, key: Key) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn prompts_follow_the_last_pad_and_focused_action() {
+        struct Library;
+        impl crate::LibrarySource for Library {
+            fn entries(&self) -> Vec<crate::Entry> {
+                vec![crate::Entry {
+                    id: "first".into(),
+                    title: "Example".into(),
+                    detail: String::new(),
+                }]
+            }
+        }
+        let ctx = egui::Context::default();
+        let mut launcher = crate::Launcher::default();
+        let mut draw = |raw| {
+            ctx.run_ui(raw, |ui| {
+                launcher.show(ui, &Library, &mut crate::Recorder::default())
+            })
+        };
+        draw(Default::default());
+        for (family, button, want) in [
+            (
+                Family::Xbox,
+                Button::DPadLeft,
+                vec!["Launch", "Manage", "LB", "RB", "X"],
+            ),
+            (
+                Family::Nintendo,
+                Button::DPadRight,
+                vec!["Launch", "Manage", "L", "R", "Y"],
+            ),
+            (
+                Family::Playstation,
+                Button::DPadUp,
+                vec!["Edit", "L1", "R1"],
+            ),
+        ] {
+            let mut raw = egui::RawInput::default();
+            let mut pad = Buttons {
+                family,
+                ..Default::default()
+            };
+            let key = pad
+                .event(
+                    EventType::ButtonPressed(button, button.to_nec().unwrap()),
+                    Duration::ZERO,
+                )
+                .unwrap();
+            inject(&ctx, &mut raw, family, key);
+            draw(raw);
+            let labels = draw(Default::default())
+                .shapes
+                .into_iter()
+                .filter_map(|s| match s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            for label in want {
+                assert!(
+                    labels.iter().any(|s| s == label),
+                    "missing {label}: {labels:?}"
+                );
+            }
+        }
+    }
     #[test]
     fn repeat_only_directions_and_cancel_on_release() {
         let mut buttons = Buttons::default();

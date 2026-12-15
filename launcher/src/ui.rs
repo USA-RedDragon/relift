@@ -246,6 +246,7 @@ const ACTIONS: [Action; 3] = [
 
 mod components_view;
 mod gamepad;
+mod hints;
 pub use gamepad::Gamepads;
 mod navigation;
 pub use navigation::Navigate;
@@ -389,7 +390,13 @@ impl Launcher {
         let narrow = root.available_width() < NARROW_WIDTH;
         let frame = egui::Frame::new().fill(PAPER);
         egui::CentralPanel::default().frame(frame).show(root, |ui| {
-            let viewport = ui.max_rect();
+            let mut viewport = ui.max_rect();
+            navigation::footer(
+                ui,
+                &mut viewport,
+                self.source.is_none() && !self.queue_open && !self.preferences_open,
+                self.queue_open,
+            );
             let p = ui.painter().clone();
             let overlay = self.queue_open || self.preferences_open;
             let h: f32 = if narrow { 57. } else { 65. } - if overlay { 4. } else { 0. };
