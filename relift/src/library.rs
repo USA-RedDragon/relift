@@ -269,6 +269,9 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
         format!("{ns}_close"),
         format!("{ns}_thread_detach"),
     ];
+    if plan.provided.iter().any(|k| k.starts_with("vulkan!")) {
+        public.push(format!("{ns}_vk_bind"));
+    }
     public.extend(api.exports.keys().map(|s| format!("{ns}_call_{s}")));
     put(work.join("symbols"), public.join("\n") + "\n")?;
     put(
@@ -284,6 +287,7 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
     if win {
         sources.push(rt.join("cpus/x64/fp.c"));
     }
+    let vulkan = plan.provided.iter().any(|k| k.starts_with("vulkan!"));
     let mut flags = vec![
         "-std=gnu11".into(),
         "-Wno-constant-conversion".into(),
@@ -296,6 +300,10 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
         format!("-I{}", rt.display()),
         r#"-DRL_EMBED_HEADER="core/embed/checked.h""#.into(),
     ];
+    if vulkan {
+        flags.push(format!("-I{}", rt.join("gpuapi/vk/gen/win64").display()));
+        flags.push(format!("-I{}", rt.join("guests/windows/embed").display()));
+    }
     if cfg!(target_arch = "x86_64") {
         flags.push("-mcx16".into());
     }

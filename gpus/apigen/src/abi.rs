@@ -15,6 +15,9 @@ pub enum Args {
     /// i386 cdecl: every argument in 4-byte stack slots after the return
     /// address, 8-byte scalars in two.
     Stack,
+    /// Microsoft x64: argument i in rcx, rdx, r8, r9 (xmm0 to xmm3 for
+    /// floats) by position, the rest in 8-byte slots above the home space.
+    Win64,
 }
 
 /// The data model and calling convention of one guest.
@@ -48,15 +51,23 @@ pub const I386: Abi = Abi {
     args: Args::Stack,
 };
 
+/// Windows x64 (LLP64): Vulkan's types lay out as on the LP64 host.
+pub const WIN64: Abi = Abi {
+    name: "win64",
+    word: 8,
+    align8: 8,
+    args: Args::Win64,
+};
+
 impl Abi {
     /// The target of a name, as the command line gives it.
     pub fn by_name(name: &str) -> Option<Abi> {
-        [A64, I386].into_iter().find(|a| a.name == name)
+        [A64, I386, WIN64].into_iter().find(|a| a.name == name)
     }
 
     /// True when guest and host lay out every type the same way.
     pub fn is_host(&self) -> bool {
-        *self == A64
+        self.word == A64.word && self.align8 == A64.align8
     }
 
     /// Size and alignment of a C scalar of `size` bytes inside a struct.
@@ -67,7 +78,7 @@ impl Abi {
 
 #[cfg(test)]
 mod tests {
-    use super::{A64, Abi, I386};
+    use super::{A64, Abi, I386, WIN64};
 
     #[test]
     fn names_and_scalars() {
@@ -76,5 +87,7 @@ mod tests {
         assert_eq!(I386.scalar(8), (8, 4));
         assert_eq!(A64.scalar(8), (8, 8));
         assert!(A64.is_host() && !I386.is_host());
+        assert_eq!(Abi::by_name("win64"), Some(WIN64));
+        assert!(WIN64.is_host());
     }
 }

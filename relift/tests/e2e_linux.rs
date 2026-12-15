@@ -512,13 +512,21 @@ fn pe_libraries_run_inside_a_native_host() {
     }
     let bin =
         std::env::var_os("RELIFT_TEST_BIN").unwrap_or_else(|| env!("CARGO_BIN_EXE_relift").into());
-    for fixture in ["check", "tls", "services"] {
+    let mut fixtures = vec!["check", "tls", "services"];
+    if relift_build::find_tool("glslc").is_some() {
+        fixtures.push("vulkan");
+    } else {
+        relift_build::skip_test("no glslc: the Vulkan DLL fixture");
+    }
+    for fixture in fixtures {
         let root = tiny::scratch(&format!("e2e-pe-library-{fixture}"));
+        let device = std::env::var("RELIFT_VK_DEVICE").unwrap_or_else(|_| "llvmpipe".into());
         let status = relift_proc::command("sh")
             .arg(format!("../guests/windows/guest/library/{fixture}.sh"))
             .arg(&root)
             .env("RELIFT", &bin)
             .env("RELIFT_CACHE_DIR", root.join("cache"))
+            .env("RELIFT_VK_DEVICE", device)
             .status()
             .expect("run the PE library fixture");
         assert!(status.success(), "{fixture}");

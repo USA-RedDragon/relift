@@ -33,6 +33,7 @@ typedef struct {
     embed_callback *callbacks;
     void *user;
     uint64_t heap_lo, heap_top, heap_hi, bins[32];
+    struct embed_vk *vk;
 } embed_image;
 
 typedef struct {

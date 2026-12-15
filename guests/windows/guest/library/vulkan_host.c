@@ -1,0 +1,173 @@
+/* Host side of stage 2b: owns instance, device, buffer and command buffer;
+ * the lifted DLL records into them; the host submits and compares against
+ * the same SPIR-V recorded natively. Any validation message fails. */
+#include "vkprobe.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <vulkan/vulkan.h>
+static const uint32_t fill[] =
+#include "fill.h"
+;
+#define CHECK(x) do { VkResult r_ = (x); if (r_) { printf("%s = %d\n", #x, r_); exit(1); } } while (0)
+enum { N = 1000 };
+static int messages;
+static VKAPI_ATTR VkBool32 VKAPI_CALL report(VkDebugUtilsMessageSeverityFlagBitsEXT s, VkDebugUtilsMessageTypeFlagsEXT t,
+                                             const VkDebugUtilsMessengerCallbackDataEXT *d, void *u)
+{
+    if (s >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT) {
+        printf("validation: %s\n", d->pMessage);
+        ++messages;
+    }
+    return VK_FALSE;
+}
+static VkDevice dev;
+static VkQueue queue;
+static VkCommandPool cpool;
+static uint32_t *map;
+static VkBuffer buf;
+static void run(void (*rec)(VkCommandBuffer, void *), void *user)
+{
+    for (unsigned i = 0; i < N; ++i)
+        map[i] = i & 1;
+    VkCommandBufferAllocateInfo ai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, 0, cpool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1};
+    VkCommandBuffer cb;
+    CHECK(vkAllocateCommandBuffers(dev, &ai, &cb));
+    VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, 0, VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+    CHECK(vkBeginCommandBuffer(cb, &bi));
+    rec(cb, user);
+    CHECK(vkEndCommandBuffer(cb));
+    VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, 0, 0, 0, 0, 1, &cb};
+    CHECK(vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE));
+    CHECK(vkQueueWaitIdle(queue));
+    vkFreeCommandBuffers(dev, cpool, 1, &cb);
+}
+static void lifted(VkCommandBuffer cb, void *user)
+{
+    vkprobe_instance *a = user;
+    uint64_t r;
+    assert(vkprobe_call_record(a, (uint64_t)(uintptr_t)cb, (uint64_t)buf, N, 3, 7, &r) == VKPROBE_ARGUMENT);
+    assert(!vkprobe_vk_bind(a, VK_OBJECT_TYPE_COMMAND_BUFFER, (uint64_t)(uintptr_t)cb));
+    assert(!vkprobe_call_record(a, (uint64_t)(uintptr_t)cb, (uint64_t)buf, N, 3, 7, &r) && !r);
+}
+static VkPipeline npipe;
+static VkPipelineLayout nlayout;
+static VkDescriptorSet nset;
+static void native(VkCommandBuffer cb, void *user)
+{
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, npipe);
+    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, nlayout, 0, 1, &nset, 0, 0);
+    unsigned push[3] = {3, 7, N};
+    vkCmdPushConstants(cb, nlayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof push, push);
+    vkCmdDispatch(cb, (N + 63) / 64, 1, 1);
+    VkBufferMemoryBarrier bar = {VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER, 0, VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_HOST_READ_BIT,
+                                 VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, buf, 0, VK_WHOLE_SIZE};
+    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, 0, 1, &bar, 0, 0);
+}
+static void native_pipeline(void)
+{
+    VkShaderModuleCreateInfo sm = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, 0, 0, sizeof fill, fill};
+    VkShaderModule shader;
+    CHECK(vkCreateShaderModule(dev, &sm, 0, &shader));
+    VkDescriptorSetLayoutBinding b = {0, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, 0};
+    VkDescriptorSetLayoutCreateInfo dci = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, 0, 0, 1, &b};
+    VkDescriptorSetLayout dsl;
+    CHECK(vkCreateDescriptorSetLayout(dev, &dci, 0, &dsl));
+    VkPushConstantRange pc = {VK_SHADER_STAGE_COMPUTE_BIT, 0, 12};
+    VkPipelineLayoutCreateInfo lci = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, 0, 0, 1, &dsl, 1, &pc};
+    CHECK(vkCreatePipelineLayout(dev, &lci, 0, &nlayout));
+    VkComputePipelineCreateInfo cci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, 0, 0,
+        {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, 0, 0, VK_SHADER_STAGE_COMPUTE_BIT, shader, "main", 0}, nlayout, 0, -1};
+    CHECK(vkCreateComputePipelines(dev, 0, 1, &cci, 0, &npipe));
+    vkDestroyShaderModule(dev, shader, 0);
+    VkDescriptorPoolSize ps = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1};
+    VkDescriptorPoolCreateInfo pci = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, 0, 0, 1, 1, &ps};
+    VkDescriptorPool pool;
+    CHECK(vkCreateDescriptorPool(dev, &pci, 0, &pool));
+    VkDescriptorSetAllocateInfo ai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, 0, pool, 1, &dsl};
+    CHECK(vkAllocateDescriptorSets(dev, &ai, &nset));
+    VkDescriptorBufferInfo bi = {buf, 0, VK_WHOLE_SIZE};
+    VkWriteDescriptorSet w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, 0, nset, 0, 0, 1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 0, &bi, 0};
+    vkUpdateDescriptorSets(dev, 1, &w, 0, 0);
+}
+int main(void)
+{
+    VkApplicationInfo app = {VK_STRUCTURE_TYPE_APPLICATION_INFO, 0, "vkprobe", 1, 0, 0, VK_API_VERSION_1_1};
+    const char *ext[] = {VK_EXT_DEBUG_UTILS_EXTENSION_NAME};
+    VkInstanceCreateInfo ici = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, 0, 0, &app, 0, 0, 1, ext};
+    VkInstance inst;
+    CHECK(vkCreateInstance(&ici, 0, &inst));
+    VkDebugUtilsMessengerCreateInfoEXT mci = {VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT, 0, 0,
+        VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT,
+        VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT, report, 0};
+    PFN_vkCreateDebugUtilsMessengerEXT mk = (PFN_vkCreateDebugUtilsMessengerEXT)vkGetInstanceProcAddr(inst, "vkCreateDebugUtilsMessengerEXT");
+    VkDebugUtilsMessengerEXT messenger;
+    CHECK(mk(inst, &mci, 0, &messenger));
+    uint32_t n = 8;
+    VkPhysicalDevice pds[8];
+    CHECK(vkEnumeratePhysicalDevices(inst, &n, pds) < 0);
+    const char *want = getenv("RELIFT_VK_DEVICE");
+    VkPhysicalDevice pd = 0;
+    for (uint32_t i = 0; i < n && !pd; ++i) {
+        VkPhysicalDeviceProperties p;
+        vkGetPhysicalDeviceProperties(pds[i], &p);
+        if (!want || strstr(p.deviceName, want))
+            pd = pds[i];
+    }
+    assert(pd);
+    float prio = 1;
+    VkDeviceQueueCreateInfo qci = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, 0, 0, 0, 1, &prio};
+    VkDeviceCreateInfo dci = {VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, 0, 0, 1, &qci};
+    CHECK(vkCreateDevice(pd, &dci, 0, &dev));
+    vkGetDeviceQueue(dev, 0, 0, &queue);
+    VkCommandPoolCreateInfo cpci = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, 0, 0, 0};
+    CHECK(vkCreateCommandPool(dev, &cpci, 0, &cpool));
+    VkBufferCreateInfo bci = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, 0, 0, 4 * N, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT};
+    CHECK(vkCreateBuffer(dev, &bci, 0, &buf));
+    VkMemoryRequirements req;
+    vkGetBufferMemoryRequirements(dev, buf, &req);
+    VkPhysicalDeviceMemoryProperties mp;
+    vkGetPhysicalDeviceMemoryProperties(pd, &mp);
+    uint32_t type = 0;
+    VkMemoryPropertyFlags host = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    while (!((req.memoryTypeBits >> type) & 1) || (mp.memoryTypes[type].propertyFlags & host) != host)
+        ++type;
+    VkMemoryAllocateInfo mai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, 0, req.size, type};
+    VkDeviceMemory memory;
+    CHECK(vkAllocateMemory(dev, &mai, 0, &memory));
+    CHECK(vkBindBufferMemory(dev, buf, memory, 0));
+    CHECK(vkMapMemory(dev, memory, 0, VK_WHOLE_SIZE, 0, (void **)&map));
+
+    vkprobe_config cfg = {.size = sizeof cfg, .version = VKPROBE_ABI, .vk_get_instance_proc_addr = (void (*)(void))vkGetInstanceProcAddr,
+                          .vk_get_device_proc_addr = (void (*)(void))vkGetDeviceProcAddr};
+    vkprobe_instance *a;
+    vkprobe_config bare = {.size = sizeof bare, .version = VKPROBE_ABI};
+    assert(vkprobe_open(&bare, &a) == VKPROBE_IMPORT);
+    assert(!vkprobe_open(&cfg, &a));
+    uint64_t r;
+    assert(vkprobe_call_setup(a, (uint64_t)(uintptr_t)dev, &r) == VKPROBE_ARGUMENT);
+    assert(!vkprobe_vk_bind(a, VK_OBJECT_TYPE_INSTANCE, (uint64_t)(uintptr_t)inst));
+    assert(!vkprobe_vk_bind(a, VK_OBJECT_TYPE_DEVICE, (uint64_t)(uintptr_t)dev));
+    assert(vkprobe_vk_bind(a, VK_OBJECT_TYPE_DEVICE, 1) == VKPROBE_BUSY);
+    assert(!vkprobe_call_setup(a, (uint64_t)(uintptr_t)dev, &r));
+    if (r) {
+        printf("setup = %lu\n", (unsigned long)r);
+        return 1;
+    }
+    native_pipeline();
+    uint32_t want_[N], got[N];
+    run(native, NULL);
+    memcpy(want_, map, sizeof want_);
+    run(lifted, a);
+    memcpy(got, map, sizeof got);
+    for (unsigned i = 0; i < N; ++i)
+        assert(want_[i] == i * 3 + 7 + (i & 1));
+    assert(!memcmp(want_, got, sizeof got));
+    assert(vkprobe_call_smash(a, (uint64_t)(uintptr_t)dev, &r) == VKPROBE_MEMORY);
+    assert(!vkprobe_call_teardown(a, &r));
+    assert(!vkprobe_close(a));
+    vkDeviceWaitIdle(dev);
+    printf("vulkan: lifted DLL recorded a compute dispatch into the host's command buffer; %u words match native, %d validation messages\n", N, messages);
+    return messages != 0;
+}

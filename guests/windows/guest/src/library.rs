@@ -77,6 +77,9 @@ pub const SERVICES: &[&str] = &[
 #[must_use]
 pub fn service_key(dll: &str, symbol: &str) -> Option<String> {
     let dll = dll.to_ascii_lowercase();
+    if dll == "vulkan-1.dll" {
+        return Some(format!("vulkan!{symbol}"));
+    }
     let family = if dll.starts_with("api-ms-win-crt-")
         || matches!(
             dll.as_str(),
@@ -157,6 +160,34 @@ pub fn plan(file: Vec<u8>, gates: &BTreeMap<String, u64>) -> Result<(Image, Modu
         return Err("overlapping PE sections".into());
     }
     let mut provided = std::collections::BTreeSet::new();
+    let mut gates = gates.clone();
+    let mut next = gates.values().max().map_or(0x1000, |g| g + 4);
+    let vulkan: std::collections::BTreeSet<String> = pe
+        .imports()
+        .into_iter()
+        .chain(pe.delay_imports())
+        .filter(|i| i.dll.eq_ignore_ascii_case("vulkan-1.dll"))
+        .flat_map(|i| i.entries)
+        .filter_map(|e| match e.name {
+            relift_objfile::pe::ImportName::Name(_, name)
+                if !gates.contains_key(&format!("vulkan-1.dll!{name}")) =>
+            {
+                Some(format!("vulkan!{name}"))
+            }
+            relift_objfile::pe::ImportName::Name(..) => None,
+            relift_objfile::pe::ImportName::Ordinal(_) => None,
+        })
+        .collect();
+    for key in vulkan {
+        let symbol = &key["vulkan!".len()..];
+        if !symbol.starts_with("vk") || !symbol.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return Err(format!("invalid Vulkan import {symbol}"));
+        }
+        gates.entry(key).or_insert_with(|| {
+            next += 4;
+            next - 4
+        });
+    }
     for import in pe.imports().into_iter().chain(pe.delay_imports()) {
         let dll = import.dll.to_ascii_lowercase();
         for entry in import.entries {

@@ -68,12 +68,17 @@ PUBLIC int OPEN(const CONFIG *cfg, INSTANCE **out)
         a->image.heap_hi = a->image.heap_lo + EMBED_HEAP;
         a->image.callbacks = a->callbacks;
         a->image.user = cfg->user;
-        for (size_t i = 0; i < GATES; ++i)
+#ifdef EMBED_VULKAN
+        rc = vk_open(&a->image, cfg->vk_get_instance_proc_addr, cfg->vk_get_device_proc_addr);
+#endif
+        for (size_t i = 0; !rc && i < GATES; ++i)
             a->image.table[(GATE_BASE >> CODE_SHIFT) + ((4 * i) >> CODE_SHIFT)] = gate;
-        pthread_mutex_lock(&registry);
-        rc = attach(a);
-        a->fresh[a->slot] = 0;
-        pthread_mutex_unlock(&registry);
+        if (!rc) {
+            pthread_mutex_lock(&registry);
+            rc = attach(a);
+            a->fresh[a->slot] = 0;
+            pthread_mutex_unlock(&registry);
+        }
         if (!rc)
             rc = hooks(a, init, host);
     }
@@ -116,3 +121,17 @@ PUBLIC int CLOSE(INSTANCE *handle)
     restore_host(&host);
     return rc;
 }
+#ifdef EMBED_VULKAN
+PUBLIC int VK_BIND(INSTANCE *handle, uint32_t type, uint64_t object)
+{
+    embed_host host = save_host();
+    embed_owner *a = NULL;
+    int rc = acquire(handle, &a, CALL);
+    if (!rc) {
+        rc = vk_bind(&a->image, type, object);
+        leave(a);
+    }
+    restore_host(&host);
+    return rc;
+}
+#endif
