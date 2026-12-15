@@ -80,6 +80,8 @@ pub const SERVICES: &[&str] = &[
     "kernel32!FindClose",
     "kernel32!GetFileType",
     "kernel32!GetProcessHeap",
+    "kernel32!LocalAlloc",
+    "kernel32!LocalFree",
     "kernel32!HeapAlloc",
     "kernel32!HeapFree",
     "kernel32!GetSystemDirectoryW",
