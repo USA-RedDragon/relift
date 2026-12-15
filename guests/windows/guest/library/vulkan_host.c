@@ -196,6 +196,11 @@ int main(void)
     CHECK(vkQueueSubmit(queue, 1, &si, VK_NULL_HANDLE));
     CHECK(vkQueueWaitIdle(queue));
     assert(!vkprobe_call_sum(a, N, &r) && r == (uint64_t)N * (N - 1));
+    assert(!vkprobe_call_own(a, vkprobe_vk_proc(a, "vkGetInstanceProcAddr"), &r));
+    if (r != 100) {
+        printf("own = %lu\n", (unsigned long)r);
+        return 1;
+    }
     assert(vkprobe_call_smash(a, (uint64_t)(uintptr_t)dev, &r) == VKPROBE_MEMORY);
     assert(!vkprobe_vk_bind(a, VK_OBJECT_TYPE_PHYSICAL_DEVICE, (uint64_t)(uintptr_t)pd));
     assert(!vkprobe_call_refused(a, vkprobe_vk_proc(a, "vkGetInstanceProcAddr"), (uint64_t)(uintptr_t)inst,

@@ -23,9 +23,9 @@ typedef struct vkf_fns {
 typedef struct embed_vk {
     PFN_vkGetInstanceProcAddr gipa;
     PFN_vkGetDeviceProcAddr gdpa;
-    vkf_fns global, inst, dev;
+    vkf_fns global;
     uint64_t instance, device;
-    struct { uint64_t handle; uint32_t kind; } bound[VK_BOUND];
+    struct { uint64_t handle; uint32_t kind; vkf_fns *fns; } bound[VK_BOUND];
     unsigned count;
     struct { uint64_t memory, size; } allocs[VK_MAPS];
     struct { uint64_t memory, block, g, size; uint8_t *host, *seen; } maps[VK_MAPS];
@@ -45,7 +45,7 @@ struct vkf_call {
 static void vkf_begin(vkf_call *k, rl_ctx *c, uint8_t *mem)
 {
     *k = (vkf_call){.c = c, .mem = mem, .vk = c->thread->image->vk};
-    k->fns = &k->vk->inst;
+    k->fns = &k->vk->global;
 }
 
 static int vkf_failed(const vkf_call *k) { return k->c->pend.kind != RL_PEND_NONE; }
@@ -108,30 +108,54 @@ static float vkf_farg(vkf_call *k, unsigned i)
     return f;
 }
 
-static int vk_device_kind(uint32_t kind)
-{
-    return kind == VKG_KIND_VkDevice || kind == VKG_KIND_VkQueue || kind == VKG_KIND_VkCommandBuffer;
-}
-
-static int vk_find(embed_vk *vk, uint32_t kind, uint64_t g)
+/* The function table of a bound handle (its instance's or device's), NULL
+ * when the handle is not bound. */
+static vkf_fns *vk_find(embed_vk *vk, uint32_t kind, uint64_t g)
 {
     pthread_mutex_lock(&vk->lock);
     unsigned i = 0;
     while (i < vk->count && !(vk->bound[i].handle == g && vk->bound[i].kind == kind))
         ++i;
-    int found = g && i < vk->count;
+    vkf_fns *fns = g && i < vk->count ? vk->bound[i].fns : NULL;
     pthread_mutex_unlock(&vk->lock);
-    return found;
+    return fns;
 }
 
-static int vk_add(embed_vk *vk, uint32_t kind, uint64_t handle)
+static void vk_load(vkf_fns *fns, PFN_vkVoidFunction (*get)(void *, const char *), void *object, unsigned level);
+
+/* Binds a handle with its table: an instance or device gets its own,
+ * loaded through the host loader; its children share their parent's. A
+ * handle the driver hands out again is rebound to its new owner. */
+static int vk_add(embed_vk *vk, uint32_t kind, uint64_t handle, vkf_fns *parent)
 {
-    if (vk_find(vk, kind, handle))
-        return SUCCESS;
+    vkf_fns *fns = parent;
+    int owner = kind == VKG_KIND_VkInstance || kind == VKG_KIND_VkDevice;
+    if (owner) {
+        fns = calloc(1, sizeof *fns);
+        if (!fns)
+            return RESOURCE;
+        if (kind == VKG_KIND_VkInstance)
+            for (unsigned level = 1; level <= 2; ++level)
+                vk_load(fns, (PFN_vkVoidFunction (*)(void *, const char *))vk->gipa, (void *)(uintptr_t)handle, level);
+        else
+            vk_load(fns, (PFN_vkVoidFunction (*)(void *, const char *))vk->gdpa, (void *)(uintptr_t)handle, 2);
+    } else if (!fns)
+        return ARGUMENT;
     pthread_mutex_lock(&vk->lock);
-    int rc = vk->count < VK_BOUND ? SUCCESS : RESOURCE;
-    if (!rc)
-        vk->bound[vk->count++] = (typeof(vk->bound[0])){handle, kind};
+    unsigned i = 0;
+    while (i < vk->count && !(vk->bound[i].handle == handle && vk->bound[i].kind == kind))
+        ++i;
+    int rc = i < VK_BOUND ? SUCCESS : RESOURCE;
+    if (!rc) {
+        vkf_fns *old = i < vk->count ? vk->bound[i].fns : NULL;
+        vk->bound[i].handle = handle;
+        vk->bound[i].kind = kind;
+        vk->bound[i].fns = fns;
+        vk->count += i == vk->count;
+        if (owner)
+            free(old);
+    } else if (owner)
+        free(fns);
     pthread_mutex_unlock(&vk->lock);
     return rc;
 }
@@ -147,9 +171,10 @@ static void *vkf_unwrap(vkf_call *k, uint32_t kind, uint64_t g)
 
 static void *vkf_first(vkf_call *k, uint32_t kind, uint64_t g)
 {
-    if (!vk_find(k->vk, kind, g))
+    vkf_fns *fns = vk_find(k->vk, kind, g);
+    if (!fns)
         return NULL;
-    k->fns = vk_device_kind(kind) ? &k->vk->dev : &k->vk->inst;
+    k->fns = fns;
     return (void *)(uintptr_t)g;
 }
 
@@ -169,7 +194,7 @@ static void **vkf_unwrap_n(vkf_call *k, uint32_t kind, uint64_t g, uint64_t n)
 
 static uint64_t vkf_wrap(vkf_call *k, uint32_t kind, void *host)
 {
-    if (host && vk_add(k->vk, kind, (uint64_t)(uintptr_t)host))
+    if (host && vk_add(k->vk, kind, (uint64_t)(uintptr_t)host, (vkf_fns *)k->fns))
         embed_fault(k->c, RESOURCE);
     return (uint64_t)(uintptr_t)host;
 }
@@ -243,11 +268,13 @@ static uint64_t vk_lookup(rl_ctx *c, uint8_t *mem, int device)
     vkf_begin(&k, c, mem);
     uint64_t h = vkf_arg(&k, 0);
     uint64_t found = 0;
-    if (device ? vk_find(k.vk, VKG_KIND_VkDevice, h) : !h || vk_find(k.vk, VKG_KIND_VkInstance, h)) {
+    const vkf_fns *own = !h && !device ? &k.vk->global
+                         : vk_find(k.vk, device ? VKG_KIND_VkDevice : VKG_KIND_VkInstance, h);
+    if (own) {
         int cmd = vk_command(&k, vkf_arg(&k, 1));
         if (cmd >= 0) {
             unsigned level = vkg_cmds[cmd].level;
-            const vkf_fns *fns = level == 2 ? &k.vk->dev : !h ? &k.vk->global : &k.vk->inst;
+            const vkf_fns *fns = own;
             if ((device ? level == 2 : level <= 1 + !!h) && fns->f[cmd])
                 found = VK_BASE + 4 * (uint64_t)cmd;
         }
@@ -474,12 +501,16 @@ static void vk_close(embed_image *im)
     if (vk) {
         for (unsigned i = 0; i < vk->nmaps; ++i)
             free(vk->maps[i].seen);
+        for (unsigned i = 0; i < vk->count; ++i)
+            if (vk->bound[i].kind == VKG_KIND_VkInstance || vk->bound[i].kind == VKG_KIND_VkDevice)
+                free(vk->bound[i].fns);
         pthread_mutex_destroy(&vk->lock);
         free(vk);
     }
 }
 
-/* VkObjectType: instance 1, physical device 2, device 3, queue 4, command buffer 6. */
+/* VkObjectType: instance 1, physical device 2, device 3, queue 4, command
+ * buffer 6. One host instance and device; their children follow them. */
 static int vk_bind(embed_image *im, uint32_t type, uint64_t handle)
 {
     static const uint32_t kinds[] = {0, VKG_KIND_VkInstance, VKG_KIND_VkPhysicalDevice, VKG_KIND_VkDevice,
@@ -492,13 +523,16 @@ static int vk_bind(embed_image *im, uint32_t type, uint64_t handle)
         if (vk->instance && vk->instance != handle)
             return BUSY;
         vk->instance = handle;
-        for (unsigned level = 1; level <= 2; ++level)
-            vk_load(&vk->inst, (PFN_vkVoidFunction (*)(void *, const char *))vk->gipa, (void *)(uintptr_t)handle, level);
     } else if (kind == VKG_KIND_VkDevice) {
         if (vk->device && vk->device != handle)
             return BUSY;
         vk->device = handle;
-        vk_load(&vk->dev, (PFN_vkVoidFunction (*)(void *, const char *))vk->gdpa, (void *)(uintptr_t)handle, 2);
     }
-    return vk_add(vk, kind, handle);
+    if (vk_find(vk, kind, handle))
+        return SUCCESS;
+    vkf_fns *parent = kind == VKG_KIND_VkPhysicalDevice ? vk_find(vk, VKG_KIND_VkInstance, vk->instance)
+                      : kind == VKG_KIND_VkQueue || kind == VKG_KIND_VkCommandBuffer
+                          ? vk_find(vk, VKG_KIND_VkDevice, vk->device)
+                          : NULL;
+    return vk_add(vk, kind, handle, parent);
 }

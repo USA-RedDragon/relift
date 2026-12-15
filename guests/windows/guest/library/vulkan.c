@@ -174,6 +174,49 @@ __declspec(dllexport) word refused(word gipa, word instance, word physical)
                : 1;
 }
 
+/* A DLL that makes its own instance and device, as XeSS does to query. */
+__declspec(dllexport) word own(word gipa_addr)
+{
+    PFN_vkGetInstanceProcAddr gipa = (PFN_vkGetInstanceProcAddr)gipa_addr;
+    PFN_vkCreateInstance create = (PFN_vkCreateInstance)gipa(0, "vkCreateInstance");
+    if (!create)
+        return 1;
+    VkApplicationInfo app = {VK_STRUCTURE_TYPE_APPLICATION_INFO, 0, "own", 1, 0, 0, VK_API_VERSION_1_1};
+    VkInstanceCreateInfo ici = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, 0, 0, &app};
+    VkInstance inst = 0;
+    if (create(&ici, 0, &inst) || !inst)
+        return 2;
+    PFN_vkEnumeratePhysicalDevices enumerate = (PFN_vkEnumeratePhysicalDevices)gipa(inst, "vkEnumeratePhysicalDevices");
+    PFN_vkGetPhysicalDeviceProperties props = (PFN_vkGetPhysicalDeviceProperties)gipa(inst, "vkGetPhysicalDeviceProperties");
+    PFN_vkCreateDevice mkdev = (PFN_vkCreateDevice)gipa(inst, "vkCreateDevice");
+    PFN_vkGetDeviceProcAddr gdpa = (PFN_vkGetDeviceProcAddr)gipa(inst, "vkGetDeviceProcAddr");
+    PFN_vkDestroyInstance destroy = (PFN_vkDestroyInstance)gipa(inst, "vkDestroyInstance");
+    if (!enumerate || !props || !mkdev || !gdpa || !destroy)
+        return 3;
+    unsigned n = 1;
+    VkPhysicalDevice pd = 0;
+    VkResult r = enumerate(inst, &n, &pd);
+    if ((r && r != VK_INCOMPLETE) || !n || !pd)
+        return 4;
+    static VkPhysicalDeviceProperties p;
+    props(pd, &p);
+    if (!p.apiVersion)
+        return 5;
+    float prio = 1;
+    VkDeviceQueueCreateInfo qci = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, 0, 0, 0, 1, &prio};
+    VkDeviceCreateInfo dci = {VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, 0, 0, 1, &qci};
+    VkDevice d = 0;
+    if (mkdev(pd, &dci, 0, &d) || !d)
+        return 6;
+    PFN_vkDestroyDevice dd = (PFN_vkDestroyDevice)gdpa(d, "vkDestroyDevice");
+    PFN_vkDeviceWaitIdle idle = (PFN_vkDeviceWaitIdle)gdpa(d, "vkDeviceWaitIdle");
+    if (!dd || !idle || idle(d))
+        return 7;
+    dd(d, 0);
+    destroy(inst, 0);
+    return 100;
+}
+
 __declspec(dllexport) word smash(word device)
 {
     VkShaderModuleCreateInfo *bad = (VkShaderModuleCreateInfo *)0x7ffff000;
