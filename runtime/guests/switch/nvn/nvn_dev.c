@@ -28,6 +28,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /**
  * @brief nvnDeviceGetInteger answers by NVNdeviceInfo without a driver
@@ -1291,6 +1292,8 @@ typedef struct nvn_sync {
     uint64_t seq;
     /** @brief Fences for this sync queued for the replay worker and not yet run: a wait on it must drain first. */
     _Atomic uint32_t queued;
+    /** @brief Window acquires that have not reached the texture's display deadline yet. */
+    _Atomic uint32_t acquiring;
 } nvn_sync;
 
 static void trace(const char *fmt, ...) RL_PRINTF(1, 2);
@@ -3141,7 +3144,25 @@ void nvn_sync_queue_mark(uint64_t sync, int delta)
 bool nvn_sync_has_queued(uint64_t sync)
 {
     nvn_sync *s = sync ? (nvn_sync *)nvn_obj_get(sync, NVN_SYNC) : NULL;
-    return s && atomic_load(&s->queued) != 0;
+    return s && (atomic_load(&s->queued) || atomic_load(&s->acquiring));
+}
+
+static pthread_mutex_t acquire_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t acquire_cv = PTHREAD_COND_INITIALIZER;
+
+void nvn_sync_acquire_mark(uint64_t sync, int delta)
+{
+    nvn_sync *s = (nvn_sync *)nvn_obj_get(sync, NVN_SYNC);
+    if (!s)
+        return;
+    if (delta > 0) {
+        atomic_fetch_add(&s->acquiring, 1);
+    } else {
+        pthread_mutex_lock(&acquire_mu);
+        atomic_fetch_sub(&s->acquiring, 1);
+        pthread_cond_broadcast(&acquire_cv);
+        pthread_mutex_unlock(&acquire_mu);
+    }
 }
 
 void nvn_sync_fenced(uint64_t sync)
@@ -3200,6 +3221,33 @@ uint64_t nvnh_nvnSyncWait(rl_ctx *c, uint8_t *mem)
 static uint64_t sync_wait_body(rl_ctx *c, uint8_t *mem)
 {
     nvn_evlog("SyncWait", c->x[0]);
+    /* An acquire can wait a full vsync. Do not turn a short CPU wait into a drain of the whole replay queue. */
+    nvn_sync *s = (nvn_sync *)nvn_obj_get(c->x[0], NVN_SYNC);
+    if (s && atomic_load(&s->acquiring)) {
+        uint64_t ns = c->x[1];
+        if (!ns) {
+            c->x[0] = SYNC_TIMEOUT_EXPIRED;
+            return nvn_ret(c);
+        }
+        struct timespec until;
+        clock_gettime(CLOCK_REALTIME, &until);
+        until.tv_nsec += (long)(ns % 1000000000);
+        until.tv_sec += (time_t)(ns / 1000000000) + until.tv_nsec / 1000000000;
+        until.tv_nsec %= 1000000000;
+        nvn_core_leave();
+        pthread_mutex_lock(&acquire_mu);
+        while (atomic_load(&s->acquiring)) {
+            if (ns == UINT64_MAX)
+                pthread_cond_wait(&acquire_cv, &acquire_mu);
+            else if (pthread_cond_timedwait(&acquire_cv, &acquire_mu, &until))
+                break;
+        }
+        bool ready = !atomic_load(&s->acquiring);
+        pthread_mutex_unlock(&acquire_mu);
+        nvn_core_return();
+        c->x[0] = ready ? SYNC_CONDITION_SATISFIED : SYNC_TIMEOUT_EXPIRED;
+        return nvn_ret(c);
+    }
     /* A sync a set released by a posted event pump signals is the worker's too, until the pump ran. */
     if (nvn_sync_has_queued(c->x[0]) || (nvn_event_pumps_pending() && !nvn_sync_is_signaled(c->x[0]))) {
         /* A poll of a fence the replay worker has not reached is a poll of work the GPU has not finished: not
@@ -3213,7 +3261,7 @@ static uint64_t sync_wait_body(rl_ctx *c, uint8_t *mem)
         nvn_async_drain();
     }
     (void)mem;
-    nvn_sync *s = (nvn_sync *)nvn_obj_get(c->x[0], NVN_SYNC);
+    s = (nvn_sync *)nvn_obj_get(c->x[0], NVN_SYNC);
     uint64_t rc = SYNC_FAILED;
     if (s && !s->signaled) {
         rc = SYNC_TIMEOUT_EXPIRED;

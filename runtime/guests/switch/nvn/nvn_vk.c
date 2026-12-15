@@ -15233,7 +15233,7 @@ void nvn_pace_settle_now(void)
     nvn_gpuprof_span(SPAN_PACE, t0, now_ns());
 }
 
-int nvn_pace_check(void)
+int nvn_pace_check(rl_ctx *c, uint64_t sync)
 {
     pthread_once(&g.once, bring_up);
     int saved = pace.mode;
@@ -15260,9 +15260,33 @@ int nvn_pace_check(void)
     if (!rc && gpu && held_out())
         rc = 2; /* three textures: one present may stay queued, so the next texture is handed out at once */
     /* Two textures: the next one is free only once the present is shown, after its GPU work and a vsync. */
-    if (gpu)
+    if (gpu) {
+        /* The caller receives the index before release, but a poll must not see the old signal. */
+        nvn_sync_signal_at(sync, 0);
+        held_release_in(5000); /* guard against a blocking acquire; held_out below must still be false */
+        nvn_window_acquire_sync(2, sync);
+        c->x[0] = sync;
+        c->x[1] = 0;
+        nvnh_nvnSyncWait(c, NULL);
+        if (!rc && (held_out() || c->x[0] != 2 || !nvn_sync_has_queued(sync)))
+            rc = 7;
+        c->x[0] = sync;
+        c->x[1] = 1000000;
+        nvnh_nvnSyncWait(c, NULL);
+        if (!rc && (held_out() || c->x[0] != 2))
+            rc = 9; /* a finite CPU wait must not drain the worker past its timeout */
         held_release_in(20);
-    nvn_pace_acquire(2);
+        c->x[0] = sync;
+        c->x[1] = UINT64_MAX;
+        nvnh_nvnSyncWait(c, NULL);
+        if (!rc && (c->x[0] > 1 || !held_out()))
+            rc = 10; /* the blocking CPU wait observes the release */
+        nvn_async_drain();
+        if (!rc && (nvn_sync_has_queued(sync) || !nvn_sync_is_signaled(sync)))
+            rc = 8;
+    } else {
+        nvn_pace_acquire(2);
+    }
     int64_t back = now_ns();
     if (!rc && gpu && (!held_out() || VK(vkGetFenceStatus)(g.dev, f) != VK_SUCCESS))
         rc = 4; /* the acquire returned before the batch ended */

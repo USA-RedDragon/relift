@@ -286,7 +286,7 @@ static void job_note(const char *name, int64_t ns)
 static uint64_t present_last, present_prev;
 
 static bool post_item(const char *entry, nvn_async_fn run, void *arg, const nvn_async_range *r, uint32_t n,
-                      const struct nvn_cmdset *set, uint64_t queue)
+                      const struct nvn_cmdset *set, uint64_t queue, bool acquire_sync)
 {
     item *it = calloc(1, sizeof *it);
     if (!it)
@@ -332,7 +332,10 @@ static bool post_item(const char *entry, nvn_async_fn run, void *arg, const nvn_
         pthread_mutex_unlock(&A.mu);
         return true;
     }
-    /* The render thread runs the job; this thread holds no NVN lock and gives up its core until the job is done. */
+    /* Before handing back an index, finish earlier replay that could still read live guest memory. The acquire
+     * itself only signals the supplied sync; guest recording can overlap that wait, not the next queue item. */
+    if (acquire_sync && nvn_rt_ahead_on())
+        seq--;
     pthread_mutex_unlock(&A.mu);
     nvn_core_leave();
     int64_t t0 = rl_clock_ns();
@@ -349,12 +352,17 @@ static bool post_item(const char *entry, nvn_async_fn run, void *arg, const nvn_
 
 bool nvn_async_post_ranges(const char *entry, nvn_async_fn run, void *arg, const nvn_async_range *r, uint32_t n)
 {
-    return post_item(entry, run, arg, r, n, NULL, 0);
+    return post_item(entry, run, arg, r, n, NULL, 0, false);
 }
 
 bool nvn_async_post_submit(const char *entry, nvn_async_fn run, void *arg, uint64_t queue, const struct nvn_cmdset *s)
 {
-    return post_item(entry, run, arg, NULL, 0, s, queue);
+    return post_item(entry, run, arg, NULL, 0, s, queue, false);
+}
+
+bool nvn_async_post_acquire(nvn_async_fn run, void *arg)
+{
+    return post_item("nvnWindowAcquireTexture", run, arg, NULL, 0, NULL, 0, true);
 }
 
 bool nvn_async_post_at(const char *entry, nvn_async_fn run, void *arg)

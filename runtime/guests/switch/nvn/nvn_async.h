@@ -19,6 +19,8 @@ bool nvn_async_post(nvn_async_fn run, void *arg);
  * on, a game thread then waits, holding no NVN lock and off its core, until the worker finished the item.
  */
 bool nvn_async_post_at(const char *entry, nvn_async_fn run, void *arg);
+/** @brief Keep the preceding replay barrier but leave the sync's texture wait on the render thread. */
+bool nvn_async_post_acquire(nvn_async_fn run, void *arg);
 /**
  * @brief RELIFT_NVN_RENDER_THREAD=1 (default off; an nvn_flag, so RELIFT_NVN_AB=RENDER_THREAD:n flips it at presents):
  * the replay worker is the render thread. It owns every replay and device wait: each queue entry (submit, fence and

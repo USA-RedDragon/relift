@@ -133,6 +133,8 @@ void nvn_sync_signal_at(uint64_t sync, uint64_t seq);
 void nvn_sync_fenced(uint64_t sync);
 /** @brief Counts a fence of the sync queued for (+1) or run by (-1) the replay worker. */
 void nvn_sync_queue_mark(uint64_t sync, int delta);
+/** @brief Begin or end the CPU-visible wait for an acquired texture. */
+void nvn_sync_acquire_mark(uint64_t sync, int delta);
 /** @brief Whether a fence of the sync waits in the replay worker's queue. */
 bool nvn_sync_has_queued(uint64_t sync);
 /** @brief Whether sync is signaled (true for an address that names no sync, which nothing can wait on). */
@@ -2222,7 +2224,9 @@ void nvn_pace_settle_now(void);
  * returns without waiting for its GPU work, a texture of three is handed out with that present queued, and one of two
  * only once the present is shown (after its GPU work and a vsync). 0 when all hold, else the failing step's number.
  */
-int nvn_pace_check(void);
+int nvn_pace_check(rl_ctx *c, uint64_t sync);
+/** @brief Arm a window acquire's sync for when the texture is available. */
+void nvn_window_acquire_sync(uint32_t textures, uint64_t sync);
 /**
  * @brief Presents a batch the GPU then finishes, and 30 ms later asks when it finished,
  * as early says: the stamp minus the time of the ask in ns (negative when the stamp is the GPU's finish, not the ask);
