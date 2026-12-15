@@ -291,8 +291,10 @@ uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n)
         for (unsigned i = 0; i < n; i++) {
             uint32_t k = a + i;
             uint8_t b = m->stored[k & 0xFFFFu];
+            /* libogc acknowledges one source with a read-modify-write. Returning pending
+             * bits here would acknowledge the other source as well. */
             if (k == RL_GC_PE_CTRL + 1u)
-                b = (uint8_t)((b & ~0x0Cu) | m->pe_status);
+                b &= 3u;
             /* A display interrupt's status bit (bit 15 of its high half). */
             if (k >= RL_GC_VI_DI0 && k < RL_GC_VI_DI0 + 16u && (k - RL_GC_VI_DI0) % 4u == 0)
                 b = (uint8_t)((b & 0x7Fu) | (vi_di(m, (k - RL_GC_VI_DI0) / 4u) ? 0x80u : 0u));
@@ -414,8 +416,11 @@ void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v)
             if (a <= k && k < a + n)
                 m->vi_ack[d] = m->now;
         }
-        for (unsigned i = 0; i < n; i++)
+        for (unsigned i = 0; i < n; i++) {
+            if (a + i == RL_GC_PE_TOKEN || a + i == RL_GC_PE_TOKEN + 1u)
+                continue;
             m->stored[(a & 0xFFFFu) + i] = (uint8_t)(v >> (8 * (n - 1 - i)));
+        }
         if (a <= RL_GC_PI_FIFO_WP && RL_GC_PI_FIFO_WP < a + n) {
             m->pi_fifo_set = true;
             m->gp_n = 0;
@@ -438,6 +443,14 @@ void rl_gc_set_gx(rl_gc *m, rl_gc_gx_fn *fn, void *user)
 {
     m->gx_fn = fn;
     m->gx_user = user;
+}
+
+void rl_gc_pe_token(rl_gc *m, uint16_t value, bool interrupt)
+{
+    m->stored[RL_GC_PE_TOKEN & 0xFFFFu] = (uint8_t)(value >> 8);
+    m->stored[(RL_GC_PE_TOKEN + 1u) & 0xFFFFu] = (uint8_t)value;
+    if (interrupt)
+        m->pe_status |= 4u;
 }
 
 void rl_gc_pe_finish(rl_gc *m) { m->pe_status |= 8u; }

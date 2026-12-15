@@ -53,7 +53,7 @@ struct rl_gc {
     void *gx_user;
     rl_gc_efb_fn *efb_fn;
     void *efb_user;
-    /** @brief PE_CTRL's status bits 2 (token) and 3 (finish), as in PE_CTRL's low byte. */
+    /** @brief Pending interrupts in the positions of PE_CTRL's write-only acknowledgements. */
     uint8_t pe_status;
     /** @brief The write gather pipe's buffer while the CPU's FIFO is not the GPU's (a display list being built). */
     uint8_t gp_buf[32];

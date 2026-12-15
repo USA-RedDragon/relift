@@ -544,6 +544,7 @@ fn lesson8s_frame_drives_the_gpu_to_a_draw_two_copies_and_a_finish() {
                 "copy {:#x} {} {:?} {}",
                 c.dest, c.to_texture, c.src, c.frame
             )),
+            Event::Token { value, interrupt } => log.push(format!("token {value} {interrupt}")),
             Event::Finish => log.push("finish".into()),
         })
         .expect("the stream decodes and its draw is drawn");

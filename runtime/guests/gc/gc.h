@@ -82,8 +82,10 @@
 /** @brief CP_CR's low byte (CP register 0x02) and its bit 4: the PI FIFO is the GPU's FIFO (the CPU writes what the GPU reads). */
 #define RL_GC_CP_CR_LO 0xCC000003u
 #define RL_GC_CP_CR_LINK 0x10u
-/** @brief PE_CTRL (YAGCD 5.4): bits 0, 1 the token and finish interrupt enables, bits 2, 3 their status (a 1 written clears it). */
+/** @brief PE_CTRL (YAGCD 5.4): bits 0, 1 enable token and finish interrupts; bits 2, 3 acknowledge them (write only). */
 #define RL_GC_PE_CTRL 0xCC00100Au
+/** @brief The last token reached by the pixel engine (read only). */
+#define RL_GC_PE_TOKEN 0xCC00100Eu
 /** @brief PI INTSR's pixel engine sources: bit 9 a token, bit 10 a finish. */
 #define RL_GC_PI_PE_TOKEN (1u << 9)
 #define RL_GC_PI_PE_FINISH (1u << 10)
@@ -194,7 +196,9 @@ void rl_gc_set_efb(rl_gc *m, rl_gc_efb_fn *fn, void *user);
 typedef void rl_gc_gx_fn(void *user, const uint8_t *bytes, size_t n);
 /** @brief Sets the command stream's sink (NULL, the default, drops the bytes). */
 void rl_gc_set_gx(rl_gc *m, rl_gc_gx_fn *fn, void *user);
-/** @brief The pixel engine's finish (BP PE_DONE reached): sets PE_CTRL's finish status; PI INTSR bit 10 follows while its enable is set. */
+/** @brief Latches the token (BP 0x47/0x48); only 0x48 requests the interrupt on PI bit 9. */
+void rl_gc_pe_token(rl_gc *m, uint16_t value, bool interrupt);
+/** @brief PE_DONE requests the finish interrupt on PI bit 10 while its enable is set. */
 void rl_gc_pe_finish(rl_gc *m);
 
 /** @brief The bytes the UART received so far, and their count in *len. */

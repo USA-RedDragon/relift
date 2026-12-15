@@ -378,6 +378,28 @@ TEST(gc_an_unlinked_cpu_fifo_takes_the_gather_pipe_into_memory_in_bursts)
     rl_gc_destroy(m);
 }
 
+TEST(gc_pe_token_is_read_only_and_the_pi_mask_gates_the_external_line)
+{
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    rl_gc_write(m, RL_GC_PE_CTRL, 2, 3);
+    rl_gc_pe_token(m, 0xABCD, false);
+    rl_gc_write(m, RL_GC_PE_TOKEN, 2, 0);
+    CHECK_EQ(rl_gc_read(m, RL_GC_PE_TOKEN, 2), 0xABCD);
+    CHECK_EQ(rl_gc_read(m, RL_GC_PI_INTSR, 4) & RL_GC_PI_PE_TOKEN, 0);
+    rl_gc_pe_token(m, 0xABCD, true);
+    CHECK(!rl_gc_external(m));
+    rl_gc_write(m, RL_GC_PI_INTMR, 4, RL_GC_PI_PE_TOKEN);
+    CHECK(rl_gc_external(m));
+    rl_gc_pe_token(m, 0x1234, false);
+    CHECK_EQ(rl_gc_read(m, RL_GC_PE_TOKEN, 1), 0x12);
+    CHECK_EQ(rl_gc_read(m, RL_GC_PE_TOKEN + 1, 1), 0x34);
+    CHECK(rl_gc_external(m));
+    rl_gc_write(m, RL_GC_PE_CTRL, 2, 7);
+    CHECK(!rl_gc_external(m));
+    rl_gc_destroy(m);
+}
+
 TEST(gc_a_pe_finish_raises_pi_bit_10_when_enabled_until_written_clear)
 {
     rl_gc *m = rl_gc_create();
@@ -385,7 +407,7 @@ TEST(gc_a_pe_finish_raises_pi_bit_10_when_enabled_until_written_clear)
     rl_gc_write(m, RL_GC_PI_INTMR, 4, RL_GC_PI_PE_FINISH);
     rl_gc_pe_finish(m);
     CHECK(!rl_gc_external(m)); /* the finish interrupt is not enabled in PE_CTRL */
-    CHECK_EQ(rl_gc_read(m, RL_GC_PE_CTRL, 2) & 8u, 8u);
+    CHECK_EQ(rl_gc_read(m, RL_GC_PE_CTRL, 2) & 8u, 0u); /* acknowledgements are write only */
     rl_gc_write(m, RL_GC_PE_CTRL, 2, 2u);
     CHECK(rl_gc_external(m));
     CHECK_EQ(rl_gc_read(m, RL_GC_PI_INTSR, 4) & RL_GC_PI_PE_FINISH, RL_GC_PI_PE_FINISH);

@@ -106,6 +106,7 @@ fn the_abi_hands_lesson8s_frame_to_the_sink() {
         draw: Some(on_draw),
         copy: Some(on_copy),
         finish: Some(on_finish),
+        token: None,
     };
     // SAFETY: mem and seen outlive g; the sink's functions match their users.
     unsafe {
@@ -164,6 +165,7 @@ fn errors_are_reported_and_the_stream_goes_on() {
         draw: None,
         copy: None,
         finish: Some(on_finish),
+        token: None,
     };
     // SAFETY: no memory, a sink with a valid user.
     unsafe {

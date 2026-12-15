@@ -51,7 +51,9 @@ rl_gxvk *rl_gxvk_create(void);
 /** @brief Waits for the GPU and frees everything. NULL is fine. */
 void rl_gxvk_destroy(rl_gxvk *g);
 
-/** @brief Fills s with the renderer's draw and copy callbacks (user = g); finish is left NULL for the machine. */
+/** @brief Submit and wait for preceding draws and clears before signalling a PE event. */
+bool rl_gxvk_sync(rl_gxvk *g);
+/** @brief Fills s with the renderer's draw and copy callbacks (user = g); PE callbacks are left NULL for the machine. */
 void rl_gxvk_sink(rl_gxvk *g, rlfl_sink *s);
 /** @brief The sink's draw callback (user is the rl_gxvk). */
 void rl_gxvk_draw(void *user, const rlfl_draw *d);

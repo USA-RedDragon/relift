@@ -5,7 +5,7 @@
  * host renderer needs: the vertex and fragment programs as SPIR-V (keyed, so a pipeline is built once per key), the
  * vertices unpacked to floats, the register buffer and the decoded textures.
  *
- * Draws and copies reach the sink on the thread that called rlfl_write, in stream order. Every pointer in a call
+ * All events reach the sink on the thread that called rlfl_write, in stream order. Every pointer in a call
  * to the sink is valid only during that call. A sink may synchronously write MEM1 (but not the rlfl_write input
  * bytes); the next command, even within a display list, sees those writes. No concurrent MEM1 writes are allowed.
  */
@@ -119,8 +119,10 @@ typedef struct rlfl_sink {
     void *user;
     void (*draw)(void *user, const rlfl_draw *d);
     void (*copy)(void *user, const rlfl_copy *c);
-    /** @brief PE_DONE (BP 0x45) or a token: the stream reached a finish; the machine raises its PE interrupt. */
+    /** @brief PE_DONE (BP 0x45, low byte 2). */
     void (*finish)(void *user);
+    /** @brief PE_TOKEN: latch the value on every write. interrupt is 0 for BP 0x47 and 1 for BP 0x48. */
+    void (*token)(void *user, uint16_t value, uint32_t interrupt);
 } rlfl_sink;
 
 /** @brief Chooses the EFB access of the fragment programs made from now on (rlfl_pe); 0, or -1 for an unknown one. */

@@ -388,6 +388,42 @@ static void warp(const uint8_t *stream, size_t n, uint8_t *mem)
     }
 }
 
+/* Each token must observe exactly the copy preceding it, not the next one
+ * in the same write. The first copy clears red for the second to read. */
+static unsigned tokens;
+
+static void see_copy(void *user, uint16_t token, uint32_t interrupt)
+{
+    uint32_t w = 0, h = 0;
+    uint8_t pixel[4] = { 0 };
+    uint64_t frame = rl_gxvk_frame(user, pixel, sizeof pixel, &w, &h);
+    tokens++;
+    CHECK(frame == tokens && w == 1 && h == 1);
+    CHECK(token == 0xBEEF && interrupt == (tokens == 2));
+    CHECK(pixel[0] == (tokens == 2 ? 255 : 0));
+}
+
+static void copy_order(uint8_t *mem)
+{
+    rl_gxvk *vk = rl_gxvk_create();
+    CHECK(vk != NULL);
+    if (!vk)
+        return;
+    rlfl_sink sink;
+    rl_gxvk_sink(vk, &sink);
+    sink.token = see_copy;
+    rlfl *g = rlfl_new(mem, MEM1_SIZE, &sink);
+    const uint8_t stream[] = {
+        0x61, 0x41, 0, 0, 8, 0x61, 0x4F, 0, 0, 255,
+        0x61, 0x52, 0, 0x48, 0, 0x61, 0x47, 0, 0xBE, 0xEF,
+        0x61, 0x52, 0, 0x40, 0, 0x61, 0x48, 0, 0xBE, 0xEF,
+    };
+    CHECK(g && rlfl_write(g, stream, sizeof stream) == 0);
+    CHECK(tokens == 2);
+    rlfl_free(g);
+    rl_gxvk_destroy(vk);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2) {
@@ -452,6 +488,7 @@ int main(int argc, char **argv)
     bumps(stream, n, mem);
     warp(stream, n, mem);
     check_pokes(stream, n, mem);
+    copy_order(mem);
     free(mem);
     if (fails)
         fprintf(stderr, "gx_texture: %d checks failed\n", fails);

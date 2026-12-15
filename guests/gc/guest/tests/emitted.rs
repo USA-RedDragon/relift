@@ -7,7 +7,7 @@
 //! checks (`uart-dolphin.txt`, `ps-expected.txt`). Skipped with a note when
 //! clang or make is not on `PATH`.
 //!
-//! By default it runs uart, ps and sup (a few minutes, for CI).
+//! By default it runs uart, ps, sup, midrun and pe (a few minutes, for CI).
 //! `RELIFT_GC_EMITTED` names the DOLs to run instead, comma-separated; the
 //! libogc hello (`hello`, about 20 minutes: its emitted C is large while
 //! every instruction ends in a sync point) is run by hand that way, as
@@ -21,6 +21,8 @@ const PS: &[u8] = include_bytes!("../../formats/tests/prog/ps.dol");
 const PS_EXPECTED: &str = include_str!("../../formats/tests/prog/ps-expected.txt");
 const SUP: &[u8] = include_bytes!("../../formats/tests/prog/sup.dol");
 const SUP_DOLPHIN: &str = include_str!("../../formats/tests/prog/sup-dolphin-interp.txt");
+const PE: &[u8] = include_bytes!("../../formats/tests/prog/pe.dol");
+const PE_EXPECTED: &str = include_str!("../../formats/tests/prog/pe-expected.txt");
 const MIDRUN: &[u8] = include_bytes!("../../formats/tests/prog/midrun.dol");
 const MIDRUN_EXPECTED: &str = include_str!("../../formats/tests/prog/midrun-expected.txt");
 const PINGPONG: &[u8] = include_bytes!("../../formats/tests/prog/pingpong.dol");
@@ -342,10 +344,12 @@ fn the_test_dols_as_emitted_c_print_the_expected_lines() {
         ("ps", PS, PS_EXPECTED),
         ("sup", SUP, SUP_DOLPHIN),
         ("midrun", MIDRUN, MIDRUN_EXPECTED),
+        ("pe", PE, PE_EXPECTED),
         ("hello", HELLO, HELLO_DOLPHIN),
         ("pingpong", PINGPONG, PINGPONG_DOLPHIN),
     ];
-    let names = std::env::var("RELIFT_GC_EMITTED").unwrap_or_else(|_| "uart,ps,sup,midrun".into());
+    let names =
+        std::env::var("RELIFT_GC_EMITTED").unwrap_or_else(|_| "uart,ps,sup,midrun,pe".into());
     let wanted: Vec<&str> = names.split(',').map(str::trim).collect();
     for n in &wanted {
         assert!(
