@@ -13,7 +13,10 @@ dkp=${DEVKITPRO:-/opt/devkitpro}
 cc=$dkp/devkitPPC/bin/powerpc-eabi-gcc
 elf2dol=$dkp/tools/bin/elf2dol
 cd "$here"
-for p in uart ps sup midrun pe; do
+"$dkp/devkitPPC/bin/powerpc-eabi-as" -mgekko module.s -o module.o
+"$dkp/devkitPPC/bin/powerpc-eabi-objcopy" -O binary -j .text module.o module.rel
+rm module.o
+for p in uart ps sup midrun pe rel; do
 	"$cc" -mcpu=750 -meabi -mhard-float -Wa,-mgekko -O2 -ffreestanding \
 		-nostdlib -nostartfiles -fno-builtin -T uart.ld -Wl,--gc-sections \
 		-o "$p.elf" start.S "$p.c"

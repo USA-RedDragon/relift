@@ -305,6 +305,8 @@ fn build_with_main(
     });
     let mut cmd = relift_proc::command(cc);
     cmd.args(&objs)
+        .args(&incs)
+        .args(["-D_GNU_SOURCE", "-fno-strict-aliasing"])
         .args(rt)
         .args(extra)
         .args(["-lpthread", "-lm", "-o"])
@@ -382,6 +384,58 @@ fn two_modules_have_disjoint_link_symbols() {
         }
     }
     run_ok(&mut link, "linking two GC modules");
+}
+
+/// Compare the guest-linked module at two load addresses, crossing HA's carry boundary.
+#[test]
+fn linked_rel_matches_dolphin() {
+    let Some(cc) = relift_build::find_tool("clang") else {
+        return;
+    };
+    if relift_build::find_tool("make").is_none() {
+        return;
+    }
+    let dir = scratch("rel");
+    let rt = runtime(&dir.join("rt"));
+    let dol = include_bytes!("../../formats/tests/prog/rel.dol");
+    let module = include_bytes!("../../formats/tests/prog/module.rel");
+    let uart = dir.join("uart.txt");
+    let lifted = relift_gc::program::lift_rel(module).expect("fixture REL");
+    assert!(lifted.failures.is_empty());
+    std::fs::create_dir_all(dir.join("module")).expect("module directory");
+    let mut extra = Vec::new();
+    for f in lifted.output.files {
+        let path = dir.join("module").join(&f.name);
+        relift_cache::write_if_changed(&path, f.text.as_bytes()).expect("write module");
+        if f.name.ends_with(".c") {
+            extra.push(path.display().to_string());
+        }
+    }
+    let registry = relift_gc::program::lift_with_rels(dol, &[(7, module.to_vec())].into())
+        .expect("disc lift")
+        .output
+        .files
+        .into_iter()
+        .find(|f| f.name == "rels.h")
+        .expect("registry");
+    relift_cache::write_if_changed(&dir.join("rels.h"), registry.text.as_bytes())
+        .expect("write registry");
+    let main = MAIN_C
+        .replace("int main(", "#include \"rels.h\"\nint main(")
+        .replace(
+            "return rl_gc_main",
+            "rl_gc_register_rels(); return rl_gc_main",
+        );
+    let exe = build_with_main(&cc, dol, &dir, &rt, &extra, &main, &[]);
+    run_ok(
+        relift_proc::command(&exe).arg("--uart").arg(&uart),
+        "linked REL",
+    );
+    let got = std::fs::read_to_string(uart).expect("UART bytes");
+    assert_eq!(
+        got.replace('\r', "\n"),
+        include_str!("../../formats/tests/prog/rel-dolphin.txt")
+    );
 }
 
 /// Enter through the core's lookup so only the emitted bctrl uses the
