@@ -720,6 +720,10 @@ static void check(const record *a, const record *b)
                  * constants before the camera's bank must not use it up. */
                 if (!memcmp(cur, prev, 64) || !rl_camfind_perspective(cur, lf) || !rl_camfind_perspective(prev, lf))
                     continue;
+                /* A world-to-view matrix scores perfectly on depth too (P10: bank 2 +0x1e0); only a projection whose
+                 * x and y focal lengths fit the scene's rectangle is a camera. */
+                if (!rl_camfind_fits_image(cur, lf, a->w, a->h))
+                    continue;
                 n++;
                 moved = true;
                 for (uint32_t conv = 0; conv < 4; conv++) {
@@ -841,6 +845,15 @@ static void check(const record *a, const record *b)
             M.off = bo;
             M.flags = bf;
             M.fails = 0;
+            {
+                char hx[16 * 8 + 3] = "0x";
+                for (int i = 0; i < 16; i++) {
+                    uint32_t w32;
+                    memcpy(&w32, M.ref + i, 4);
+                    snprintf(hx + 2 + i * 8, 9, "%08x", w32);
+                }
+                rl_log(RL_LOG_INFO, "nvn", "motion: found camera words %s flags %u scene %ux%u", hx, bf, a->w, a->h);
+            }
             rl_log(RL_LOG_INFO, "nvn",
                    "motion: the scene's camera is vertex bank %u +0x%x (%s major, clip y %s, depth %s%s), reprojected "
                    "depth holds for %.0f%% of samples against %.0f%% for a still camera, scene %ux%u at %u,%u",

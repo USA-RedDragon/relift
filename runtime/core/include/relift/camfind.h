@@ -89,6 +89,14 @@ RL_RUNTIME_API bool rl_camfind_same_kind(const float m[16], const float ref[16],
  * "not a finite perspective", "not a rigid view", "aspect", "image centre" or "depth row". For the log line that says why
  * a found camera was dropped.
  */
+/**
+ * @brief Whether m's projection fits an image of w by h pixels: the x focal length over the y focal length (the rows'
+ * lengths apart from the depth direction, rl_camfind_row_major's layout by flags) is h/w within 15%. A projection
+ * scales x by 1/aspect; a world-to-view matrix (unit axes, no focal scaling) gives 1 and is no camera of a wide
+ * scene. False for a matrix that is no perspective.
+ */
+RL_RUNTIME_API bool rl_camfind_fits_image(const float m[16], uint32_t flags, uint32_t w, uint32_t h);
+
 RL_RUNTIME_API const char *rl_camfind_kind_why(const float m[16], const float ref[16], uint32_t flags);
 #define RL_CAMFIND_KIND_TOL 1e-3
 
