@@ -78,6 +78,7 @@ static uint32_t g_nbanks;
 uint64_t rl_arm64_native_run(rl_ctx *c, rl_native_thread *nt, uint64_t target);
 uint64_t rl_arm64_native_trap_site(rl_ctx *c, uint64_t ret, rl_native_thread *nt);
 void rl_arm64_native_trap(void);
+void rl_arm64_native_mod_return(void);
 void rl_arm64_native_load_lo(void);
 void rl_arm64_native_load_hi(void);
 void rl_arm64_native_leave(void);
@@ -322,7 +323,9 @@ uint64_t rl_arm64_native_trap_site(rl_ctx *c, uint64_t ret, rl_native_thread *nt
         const rl_arm64_native_hook *h = &g_hooks[s->arg];
         c->pc = s->pc;
         uint64_t r = h->fn(c, rl_mem_base(), h->user);
-        if (h->replace)
+        if (h->action == RL_NATIVE_MOD && r)
+            return (uint64_t)(uintptr_t)rl_arm64_native_mod_return;
+        if (h->action == RL_NATIVE_REPLACE)
             c->x[0] = r;
         return s->ret;
     }

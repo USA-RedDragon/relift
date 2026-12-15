@@ -160,10 +160,8 @@ struct Emitted {
     total: String,
     /// Per module, the offsets from its base of the discovered functions: what a native sweep may patch.
     coverage: Vec<relift_native::Coverage>,
-    /// Per module, the host-code `RL_FN_OVERRIDE` entries a native build patches (module offsets).
+    /// Native replacement and bundled entry hooks, indexed by module then offset.
     native_selected: Vec<Vec<crate::switch::native::Selected>>,
-    /// Bundled-mod hook symbols (RL_HOOK, RL_HOOK_ENTRY, RL_HOOK_RETURN): native refuses them.
-    native_mod_hooks: Vec<String>,
     /// Why the program makes code at run time, so the build links the run-time
     /// code engine (`relift_switch::codemem::makes_code`); `None` when it does not.
     engine: Option<String>,
@@ -395,7 +393,6 @@ fn emit_modules(
         total: String::new(),
         coverage: Vec::new(),
         native_selected: Vec::new(),
-        native_mod_hooks: Vec::new(),
         engine: None,
     };
     let mut census = crate::total::Census::default();
@@ -571,7 +568,31 @@ fn emit_modules(
         done.unlifted += failed.len();
         done.functions += layout.functions.len();
         ui.done(row, lift_summary(layout.functions.len(), failed.len()));
+        let (plan, notes) = plans[i].take().unwrap_or_default();
+        for n in notes {
+            ui.note(&Line::new().text(n));
+        }
+        let mut selected = Vec::new();
+        if settings.emit.exec != "lifted" || table_only() {
+            for hook in plan.hooks.iter().flatten() {
+                if hook.kind != crate::mods::hooks::Kind::Entry {
+                    return Err(format!(
+                        "{}: native execution only supports RL_HOOK_ENTRY, not {} ({})",
+                        hook.at,
+                        hook.kind.macro_name(),
+                        hook.symbol
+                    )
+                    .into());
+                }
+                selected.push(crate::switch::native::Selected {
+                    off: hook.addr - p.base,
+                    symbol: format!("native_{}", hook.symbol),
+                    replace: false,
+                });
+            }
+        }
         if table_only() || settings.emit.exec == "native" {
+            done.native_selected.push(selected);
             continue;
         }
         let all: Vec<&Outline> = layout.functions.values().collect();
@@ -587,16 +608,6 @@ fn emit_modules(
             span: o.span(),
             pads: o.pads.clone(),
         };
-        let (plan, notes) = plans[i].take().unwrap_or_default();
-        done.native_mod_hooks.extend(
-            plan.hooks
-                .iter()
-                .flatten()
-                .map(|h| format!("{} {}", h.kind.macro_name(), h.symbol)),
-        );
-        for n in notes {
-            ui.note(&Line::new().text(n));
-        }
         let swapped: BTreeSet<u64> = plan.swaps.iter().map(|s| s.entry).collect();
         let keep: Vec<usize> = (0..all.len())
             .filter(|&k| !swapped.contains(&all[k].entry))
@@ -659,7 +670,7 @@ fn emit_modules(
         if fpsr.has_linkage() {
             fpcr.add_module(p, &module, &layout, &flags, &overrides, &swapped);
         }
-        done.native_selected.push(
+        selected.extend(
             overrides
                 .iter()
                 // setjmp/longjmp-like routines (may_unwind, resume_point) are not
@@ -670,9 +681,9 @@ fn emit_modules(
                     off: o.entry - p.base,
                     symbol: o.host_fn.clone(),
                     replace: true,
-                })
-                .collect(),
+                }),
         );
+        done.native_selected.push(selected);
         let replaced: BTreeSet<u64> = overrides.iter().map(|o| o.entry).collect();
         let short: Vec<&Outline> = keep
             .iter()
@@ -1872,13 +1883,7 @@ fn lift_and_emit(
         &mut stage,
     )?;
     std::fs::create_dir_all(&cdir)?;
-    if exec.native() && !emitted.native_mod_hooks.is_empty() {
-        return Err(format!(
-            "emit.exec native: bundled-mod hooks are not supported natively yet (their C is `int f(rl_ctx *, uint8_t *)` with a result in rl_hook_result, not a host call): {}",
-            emitted.native_mod_hooks.join(", ")
-        )
-        .into());
-    }
+
     if table_only() {
         let (entries, hooks) =
             crate::switch::native::entries_from_selected(&emitted.native_selected);
@@ -1907,6 +1912,7 @@ fn lift_and_emit(
         emitted.files.extend(stage.write_hook_units(
             &cdir.join("mods"),
             "relift/arm64/mod.h",
+            exec,
             &bases,
         )?);
     }

@@ -249,6 +249,9 @@ pub fn build_hooked(
         slots_tp,
     };
     b.exit_stub();
+    // A hooked function can start with a patched word. Keep its normal
+    // stub as the continuation, never copy a raw svc or TLS access.
+    let mut continuations = std::collections::BTreeMap::new();
     let mut report = Report::default();
     for off in (text.start..text.end.saturating_sub(3)).step_by(4) {
         let w = u32::from_le_bytes(image[off as usize..off as usize + 4].try_into().unwrap());
@@ -301,7 +304,11 @@ pub fn build_hooked(
             }
             Sys::Native => unreachable!(),
         };
-        b.island.patch(off, stub);
+        if entries.iter().any(|e| e.off == off) {
+            continuations.insert(off, stub);
+        } else {
+            b.island.patch(off, stub);
+        }
     }
     for e in entries {
         let w = u32::from_le_bytes(
@@ -323,6 +330,8 @@ pub fn build_hooked(
         b.island.word(ldp_post(16, 17));
         if e.replace {
             b.island.word(0xD65F_03C0);
+        } else if let Some(&next) = continuations.get(&e.off) {
+            b.island.word_to(0x1400_0000, next, b_fix);
         } else {
             b.island.word(w);
             b.back(e.off);
@@ -603,6 +612,32 @@ mod tests {
         assert_eq!(isl[12], 0xD503237F, "the displaced pacibsp");
         assert_eq!(isl[13], branch(0x4034, 4).unwrap());
         assert_eq!(sites(&m)[1], (SiteKind::Entry as u32, 3, 0, 0x402c));
+    }
+
+    #[test]
+    fn an_entry_hook_chains_to_the_existing_syscall_stub() {
+        let svc = 0xd400_04e1;
+        let img = module(&[svc, 0xd65f_03c0]);
+        let n = img.len() as u64;
+        let m = build_hooked(
+            &img,
+            0..n,
+            n,
+            &Coverage::new(std::iter::once(0..n)),
+            Host::Linux,
+            &[Entry {
+                off: 0,
+                index: 0,
+                replace: false,
+            }],
+        )
+        .unwrap();
+        let isl = words(&m.island);
+        assert!(
+            !isl.contains(&svc),
+            "never execute a displaced guest svc as a host call"
+        );
+        assert_eq!(isl[19], branch(0x404c, 0x4018).unwrap());
     }
 
     #[test]

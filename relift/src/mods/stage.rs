@@ -440,6 +440,7 @@ impl Stage {
         &self,
         dir: &Path,
         cpu_header: &str,
+        exec: relift_native::Exec,
         bases: &[(String, u64)],
     ) -> Result<Vec<PathBuf>, BoxError> {
         let mut out = Vec::new();
@@ -456,8 +457,36 @@ impl Stage {
                 &shown.display().to_string(),
                 &s.scanned.c,
             );
-            relift_cache::write_if_changed(&path, text.as_bytes())?;
-            out.push(path);
+            if exec != relift_native::Exec::Native {
+                relift_cache::write_if_changed(&path, text.as_bytes())?;
+                out.push(path);
+            }
+            if exec.native() {
+                // RL_ADDR can appear in a static initializer. Compile a second unit for
+                // `both`, with relocated constants and distinct hook symbols.
+                let native_bases: Vec<_> = bases
+                    .iter()
+                    .map(|(name, base)| {
+                        (name.clone(), base + relift_switch::program::NATIVE_ORIGIN)
+                    })
+                    .collect();
+                let mut native = String::new();
+                for h in &s.scanned.hooks {
+                    let sym = h.symbol(k);
+                    native.push_str(&format!("#define {sym} native_{sym}\n"));
+                }
+                native.push_str(&hooks::unit_c(
+                    k,
+                    cpu_header,
+                    false, // Identity-mapped native memory has no lifted mark table below mem.
+                    &native_bases,
+                    &shown.display().to_string(),
+                    &s.scanned.c,
+                ));
+                let path = dir.join(format!("native_hooks_{}.c", b.name));
+                relift_cache::write_if_changed(&path, native.as_bytes())?;
+                out.push(path);
+            }
         }
         Ok(out)
     }

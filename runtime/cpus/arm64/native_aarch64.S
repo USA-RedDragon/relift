@@ -130,6 +130,12 @@ LOCAL(bank_return):
     .p2align 14
 LOCAL(bank_slot):
 
+/* rl_return from a bundled entry hook. As on a normal stub return, the
+ * load path has put the guest scratch pair just below the guest SP. */
+FN(rl_arm64_native_mod_return)
+    ldp x16, x17, [sp], #16
+    ret
+
 FN(rl_arm64_native_run)
     sub sp, sp, #FRAME
     stp x19, x20, [sp, #0]
