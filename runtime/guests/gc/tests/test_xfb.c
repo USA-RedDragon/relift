@@ -23,7 +23,10 @@ TEST(gx_filter_row_matches_per_pixel_taps_and_preserves_center_alpha)
     uint32_t words[3][width];
     for (unsigned i = 0; i < 3 * width; i++)
         words[i / width][i % width] = i * 0x9e3779b9u;
-    rlfl_copy c = { .filter = { 61, 112, 38 } };
+    /* Near-maximum taps exercise wrap past 16 bits in both SIMD lanes and the tail. */
+    for (unsigned j = 0; j < 3; j++)
+        words[j][0] = words[j][width - 1] = 0x00ffffff;
+    rlfl_copy c = { .filter = { 126, 189, 125 } };
     gx_source s = { (const uint8_t *)words, width, 1, 1, 1, &c };
     uint8_t row[width][4];
     for (unsigned fmt = 0; fmt < 3; fmt++) {
@@ -34,7 +37,7 @@ TEST(gx_filter_row_matches_per_pixel_taps_and_preserves_center_alpha)
             for (unsigned j = 0; j < 3; j++)
                 gx_efb_rgba(words[j][x], fmt, p[j]);
             for (unsigned k = 0; k < 3; k++) {
-                unsigned v = ((61 * p[0][k] + 112 * p[1][k] + 38 * p[2][k]) >> 6) & 511;
+                unsigned v = ((126 * p[0][k] + 189 * p[1][k] + 125 * p[2][k]) >> 6) & 511;
                 CHECK_EQ(row[x][k], v > 255 ? 255 : v);
             }
             CHECK_EQ(row[x][3], p[1][3]);

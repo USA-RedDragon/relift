@@ -28,6 +28,27 @@ static inline void unpack(const uint8_t *row, unsigned x, unsigned fmt, uint8_t 
     gx_efb_rgba(word, fmt, rgba);
 }
 
+/* Dispatch on the EFB layout outside the loop so the compiler can
+ * vectorize the three taps without per-pixel format branches. Only
+ * bits 6..14 of the sum survive, including when the taps overflow. */
+static inline void filtered(const uint8_t *top, const uint8_t *mid, const uint8_t *bot, unsigned width,
+                            unsigned fmt, const uint32_t *filter, uint8_t (*restrict out)[4])
+{
+    const uint16_t a = (uint16_t)filter[0], b = (uint16_t)filter[1], c = (uint16_t)filter[2];
+    for (unsigned x = 0; x < width; x++) {
+        uint8_t above[4], center[4], below[4];
+        unpack(mid, x, fmt, center);
+        unpack(top, x, fmt, above);
+        unpack(bot, x, fmt, below);
+        for (unsigned k = 0; k < 3; k++) {
+            uint16_t sum = (uint16_t)(a * above[k] + b * center[k] + c * below[k]);
+            unsigned v = (sum >> 6) & 511;
+            out[x][k] = (uint8_t)(v > 255 ? 255 : v);
+        }
+        out[x][3] = center[3];
+    }
+}
+
 void gx_filter_row(const gx_source *s, unsigned y, uint8_t (*restrict out)[4])
 {
     const rlfl_copy *c = s->copy;
@@ -39,17 +60,12 @@ void gx_filter_row(const gx_source *s, unsigned y, uint8_t (*restrict out)[4])
         for (unsigned x = 0; x < s->width; x++)
             unpack(mid, x, fmt, out[x]);
     } else {
-        for (unsigned x = 0; x < s->width; x++) {
-            uint8_t above[4], below[4];
-            unpack(mid, x, fmt, out[x]);
-            unpack(top, x, fmt, above);
-            unpack(bot, x, fmt, below);
-            for (unsigned k = 0; k < 3; k++) {
-                unsigned sum = c->filter[0] * above[k] + c->filter[1] * out[x][k] + c->filter[2] * below[k];
-                unsigned v = (sum >> 6) & 511;
-                out[x][k] = (uint8_t)(v > 255 ? 255 : v);
-            }
-        }
+        if (fmt == 1)
+            filtered(top, mid, bot, s->width, 1, c->filter, out);
+        else if (fmt == 2)
+            filtered(top, mid, bot, s->width, 2, c->filter, out);
+        else
+            filtered(top, mid, bot, s->width, 0, c->filter, out);
     }
     if (c->gamma) {
         float power = 1.0f / (c->gamma == 1 ? 1.7f : 2.2f);
