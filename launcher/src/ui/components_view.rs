@@ -2,7 +2,7 @@
 //! Get components and Installed. Every figure shown is a measured byte count or a value from the
 //! release's index; nothing is estimated before there is a rate to estimate from.
 use super::source_view::build::remaining;
-use super::source_view::ERROR;
+use super::source_view::tone_error;
 use super::*;
 use crate::downloads::{bytes, eta_ms, DownloadId, State, View};
 use crate::manager::Manager;
@@ -25,17 +25,29 @@ pub(super) enum Confirm {
     Remove { id: String, version: String },
 }
 
-const GOOD: Color32 = Color32::from_rgb(0x1a, 0x7f, 0x4b);
-const WELL: Color32 = Color32::from_rgb(0xee, 0xf0, 0xf4);
+fn tone_good() -> Color32 {
+    if crate::ui::DARK.get() {
+        Color32::from_rgb(94, 234, 212)
+    } else {
+        Color32::from_rgb(0x1a, 0x7f, 0x4b)
+    }
+}
+fn tone_well() -> Color32 {
+    if crate::ui::DARK.get() {
+        Color32::from_rgb(14, 15, 18)
+    } else {
+        Color32::from_rgb(0xee, 0xf0, 0xf4)
+    }
+}
 
 pub(super) fn outlined(label: &str) -> egui::Button<'_> {
-    egui::Button::new(RichText::new(label).font(bold(13.)).color(INK))
-        .fill(PAPER)
-        .stroke(Stroke::new(1., LINE))
+    egui::Button::new(RichText::new(label).font(bold(13.)).color(tone_ink()))
+        .fill(tone_paper())
+        .stroke(Stroke::new(1., tone_line()))
 }
 
 fn primary(label: &str) -> egui::Button<'_> {
-    egui::Button::new(RichText::new(label).font(bold(14.)).color(PAPER)).fill(ACCENT)
+    egui::Button::new(RichText::new(label).font(bold(14.)).color(tone_paper())).fill(tone_accent())
 }
 
 /// "7 sec", "3 min": whole units, as the build screen says them.
@@ -123,11 +135,11 @@ pub(super) fn transfer_label(views: &[View]) -> Option<&'static str> {
 
 fn bar(ui: &mut egui::Ui, width: f32, height: f32, fraction: Option<f32>) {
     let (rail, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    ui.painter().rect_filled(rail, height / 2., SOFT);
+    ui.painter().rect_filled(rail, height / 2., tone_soft());
     if let Some(f) = fraction {
         let mut fill = rail;
         fill.set_width(rail.width() * f.clamp(0., 1.));
-        ui.painter().rect_filled(fill, height / 2., ACCENT);
+        ui.painter().rect_filled(fill, height / 2., tone_accent());
     }
 }
 
@@ -146,7 +158,7 @@ fn percent(got: u64, size: u64) -> u64 {
 /// Paints a link-style button and says whether it was clicked.
 fn link(ui: &mut egui::Ui, label: &str) -> bool {
     ui.add(
-        egui::Button::new(RichText::new(label).font(bold(14.)).color(ACCENT))
+        egui::Button::new(RichText::new(label).font(bold(14.)).color(tone_accent()))
             .fill(Color32::TRANSPARENT)
             .stroke(Stroke::NONE),
     )
@@ -186,7 +198,7 @@ pub(super) fn downloads(
     });
     if views.is_empty() {
         ui.add_space(if phone { 12. } else { 10. });
-        ui.label(RichText::new("No downloads queued.").color(MUT));
+        ui.label(RichText::new("No downloads queued.").color(tone_mut()));
         ui.add_space(14.);
         if ui
             .add_sized(
@@ -194,9 +206,9 @@ pub(super) fn downloads(
                 egui::Button::new(
                     RichText::new("Get relift and runtimes")
                         .font(bold(if phone { 12. } else { 14. }))
-                        .color(PAPER),
+                        .color(tone_paper()),
                 )
-                .fill(ACCENT),
+                .fill(tone_accent()),
             )
             .nav()
             .clicked()
@@ -225,11 +237,11 @@ pub(super) fn downloads(
             ui.label(
                 RichText::new(format!("{have} · {}", elapsed_text(mgr.elapsed())))
                     .size(13.)
-                    .color(MUT),
+                    .color(tone_mut()),
             );
             if let Some(ms) = eta_ms(&t) {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new(remaining(ms)).size(13.).color(MUT));
+                    ui.label(RichText::new(remaining(ms)).size(13.).color(tone_mut()));
                 });
             }
         });
@@ -335,9 +347,9 @@ fn file_row(
                 mgr.queue().retry(v.id);
             }
             let color = match v.state {
-                State::Failed(_) => ERROR,
-                State::Done => GOOD,
-                _ => MUT,
+                State::Failed(_) => tone_error(),
+                State::Done => tone_good(),
+                _ => tone_mut(),
             };
             ui.label(RichText::new(file_status(v)).size(13.).color(color));
             if v.state == State::Done {
@@ -349,14 +361,14 @@ fn file_row(
                         tick.left_top() + vec2(1., 7.5),
                         tick.left_top() + vec2(5., 11.5),
                     ],
-                    Stroke::new(2., GOOD),
+                    Stroke::new(2., tone_good()),
                 );
                 p.line_segment(
                     [
                         tick.left_top() + vec2(5., 11.5),
                         tick.left_top() + vec2(13., 2.5),
                     ],
-                    Stroke::new(2., GOOD),
+                    Stroke::new(2., tone_good()),
                 );
             }
         },
@@ -366,7 +378,7 @@ fn file_row(
         _ => bar(ui, ui.available_width(), 6., fraction(v.got, v.size)),
     }
     if v.state != State::Done {
-        ui.label(RichText::new(file_detail(v)).size(12.).color(MUT));
+        ui.label(RichText::new(file_detail(v)).size(12.).color(tone_mut()));
     }
 }
 
@@ -382,26 +394,26 @@ fn check_box(ui: &mut egui::Ui, on: &mut bool, label: &str, width: f32) {
     let b = Rect::from_center_size(pos2(rect.left() + 13., rect.center().y), vec2(19., 19.));
     let p = ui.painter();
     if *on {
-        p.rect_filled(b, 4, ACCENT);
+        p.rect_filled(b, 4, tone_accent());
         p.line_segment(
             [b.left_top() + vec2(4.5, 10.), b.left_top() + vec2(8., 13.5)],
-            Stroke::new(2., PAPER),
+            Stroke::new(2., tone_paper()),
         );
         p.line_segment(
             [
                 b.left_top() + vec2(8., 13.5),
                 b.left_top() + vec2(14.5, 5.5),
             ],
-            Stroke::new(2., PAPER),
+            Stroke::new(2., tone_paper()),
         );
     } else {
-        p.rect_stroke(b, 4, Stroke::new(1.5, MUT), egui::StrokeKind::Inside);
+        p.rect_stroke(b, 4, Stroke::new(1.5, tone_mut()), egui::StrokeKind::Inside);
     }
     if response.has_focus() {
         p.rect_stroke(
             b.expand(3.),
             6,
-            Stroke::new(2., ACCENT),
+            Stroke::new(2., tone_accent()),
             egui::StrokeKind::Outside,
         );
     }
@@ -410,7 +422,7 @@ fn check_box(ui: &mut egui::Ui, on: &mut bool, label: &str, width: f32) {
         egui::Align2::LEFT_CENTER,
         label,
         egui::FontId::proportional(13.),
-        INK,
+        tone_ink(),
     );
 }
 
@@ -479,7 +491,7 @@ pub(super) fn get(
                 ui.add_space(17.);
                 let Ok(catalog) = &catalog else {
                     ui.label(RichText::new("Get components").font(bold(if phone { 24. } else { 28. })));
-                    ui.label(RichText::new(catalog.as_ref().err().cloned().unwrap_or_default()).color(MUT));
+                    ui.label(RichText::new(catalog.as_ref().err().cloned().unwrap_or_default()).color(tone_mut()));
                     return;
                 };
                 ui.horizontal(|ui| {
@@ -498,7 +510,7 @@ pub(super) fn get(
                         "Choose what you want to build and where it will run. Nothing downloads until you press Download.",
                     )
                     .size(13.)
-                    .color(MUT),
+                    .color(tone_mut()),
                 );
                 ui.add_space(8.);
                 cli_well(ui, phone, mgr);
@@ -529,7 +541,7 @@ pub(super) fn get(
                     .id_salt("files-to-download")
                     .show(ui, |ui| {
                         if plan.fetch.is_empty() {
-                            ui.label(RichText::new("Nothing new to download.").color(MUT));
+                            ui.label(RichText::new("Nothing new to download.").color(tone_mut()));
                         }
                         for c in &plan.fetch {
                             ui.horizontal(|ui| {
@@ -537,7 +549,7 @@ pub(super) fn get(
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
-                                        ui.label(RichText::new(bytes(c.size)).color(MUT));
+                                        ui.label(RichText::new(bytes(c.size)).color(tone_mut()));
                                     },
                                 );
                             });
@@ -550,9 +562,9 @@ pub(super) fn get(
         let plan = mgr.plan();
         let sel = &mgr.selection;
         let strip = Rect::from_min_max(pos2(rect.min.x, rect.max.y - bar_height), rect.max);
-        ui.painter().rect_filled(strip, 0, PAPER);
+        ui.painter().rect_filled(strip, 0, tone_paper());
         ui.painter()
-            .hline(strip.x_range(), strip.top(), Stroke::new(1., LINE));
+            .hline(strip.x_range(), strip.top(), Stroke::new(1., tone_line()));
         let picked = sel.guests.len() + sel.hosts.len() + usize::from(sel.cli) > 0;
         let headline = if !picked {
             "Select a source and target".to_string()
@@ -578,27 +590,30 @@ pub(super) fn get(
             egui::Align2::LEFT_CENTER,
             headline,
             bold(15.),
-            INK,
+            tone_ink(),
         );
         ui.painter().text(
             pos2(strip.left() + 2., strip.top() + 48.),
             egui::Align2::LEFT_CENTER,
             sub,
             egui::FontId::proportional(13.),
-            MUT,
+            tone_mut(),
         );
         let go =
             Rect::from_center_size(pos2(strip.right() - 56., strip.center().y), vec2(104., 44.));
         let enabled = !plan.fetch.is_empty();
         let response = ui.put(
             go,
-            egui::Button::new(RichText::new("Download").font(bold(14.)).color(PAPER)).fill(
-                if enabled {
-                    ACCENT
-                } else {
-                    ACCENT.gamma_multiply(0.4)
-                },
-            ),
+            egui::Button::new(
+                RichText::new("Download")
+                    .font(bold(14.))
+                    .color(tone_paper()),
+            )
+            .fill(if enabled {
+                tone_accent()
+            } else {
+                tone_accent().gamma_multiply(0.4)
+            }),
         );
         if enabled {
             response.register(Role::Footer(0));
@@ -632,14 +647,14 @@ fn cli_well(ui: &mut egui::Ui, phone: bool, mgr: &mut Manager) {
         (Some(c), ..) => format!("Not installed · version {} · {}", c.version, bytes(c.size)),
     };
     egui::Frame::new()
-        .fill(WELL)
+        .fill(tone_well())
         .corner_radius(12)
         .inner_margin(16)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 6.;
             ui.label(RichText::new("relift CLI").font(bold(15.)));
-            ui.label(RichText::new(status).size(13.).color(MUT));
+            ui.label(RichText::new(status).size(13.).color(tone_mut()));
             if cli.is_some() && !installed && !queued {
                 let mut on = mgr.selection.cli;
                 check_box(
@@ -701,11 +716,11 @@ fn installed_body(
     ui.label(
         RichText::new("Shared across projects on this device")
             .size(13.)
-            .color(MUT),
+            .color(tone_mut()),
     );
     let have = mgr.installed().clone();
     if have.0.is_empty() {
-        ui.label(RichText::new("No components installed yet.").color(MUT));
+        ui.label(RichText::new("No components installed yet.").color(tone_mut()));
         return;
     }
     for p in &have.0 {
@@ -719,7 +734,7 @@ fn installed_body(
                 if !games_on.is_empty() {
                     line.push_str(&format!(" · pinned for {}", games_on.join(", ")));
                 }
-                ui.label(RichText::new(line).size(13.).color(MUT));
+                ui.label(RichText::new(line).size(13.).color(tone_mut()));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.add_sized([88., 40.], outlined("Remove")).nav().clicked() {
@@ -755,7 +770,7 @@ fn installed_body(
         ui.separator();
         ui.label(RichText::new(format!("Version for each game · {title}")).font(bold(15.)));
         if games.is_empty() {
-            ui.label(RichText::new("No games in the library yet.").color(MUT));
+            ui.label(RichText::new("No games in the library yet.").color(tone_mut()));
         }
         for game in games {
             let current = mgr.pins().get(game, &id).map(str::to_string);

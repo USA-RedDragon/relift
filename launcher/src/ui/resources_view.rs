@@ -1,6 +1,6 @@
 //! Resource choices for a build. All probing happens on entry, never during painting.
 
-use super::{bold, settings_view::SettingsView, ACCENT, INK, MUT, SOFT};
+use super::{bold, settings_view::SettingsView, tone_accent, tone_ink, tone_mut, tone_soft};
 use crate::ui::{Navigate, Register, Role};
 use egui::{pos2, vec2, Align2, Color32, FontId, Key, RichText, Stroke, Ui};
 use std::collections::BTreeMap;
@@ -281,7 +281,7 @@ fn line(ui: &mut Ui, label: &str, value: &str, color: Color32) {
         Align2::LEFT_CENTER,
         label,
         FontId::proportional(15.),
-        INK,
+        tone_ink(),
     );
     ui.painter().text(
         r.right_center(),
@@ -291,7 +291,7 @@ fn line(ui: &mut Ui, label: &str, value: &str, color: Color32) {
         color,
     );
     ui.painter()
-        .hline(r.x_range(), r.bottom() + 3., Stroke::new(1., SOFT));
+        .hline(r.x_range(), r.bottom() + 3., Stroke::new(1., tone_soft()));
 }
 
 impl Resources {
@@ -353,7 +353,7 @@ impl Resources {
                 "RAM budget",
                 format!("{} GiB", self.budget),
                 min,
-                INK,
+                tone_ink(),
             ),
             (
                 r.right(),
@@ -361,7 +361,7 @@ impl Resources {
                 "Estimated build time",
                 eta,
                 max,
-                ACCENT,
+                tone_accent(),
             ),
         ] {
             p.text(
@@ -369,7 +369,7 @@ impl Resources {
                 align,
                 title,
                 FontId::proportional(13.),
-                MUT,
+                tone_mut(),
             );
             p.text(pos2(x, r.top() + 24.), align, value, bold(size), color);
             p.text(
@@ -377,17 +377,17 @@ impl Resources {
                 align,
                 format!("{end} GiB"),
                 FontId::proportional(13.),
-                MUT,
+                tone_mut(),
             );
         }
         let t = (self.budget - min) as f32 / (max - min).max(1) as f32;
         let knob = pos2(egui::lerp(range, t), track.center().y);
         let rail = egui::Rect::from_center_size(track.center(), vec2(track.width(), 8.));
-        p.rect_filled(rail, 4, super::LINE);
-        p.rect_filled(rail.with_max_x(knob.x), 4, ACCENT);
-        p.circle_filled(knob, 8., ACCENT);
+        p.rect_filled(rail, 4, super::tone_line());
+        p.rect_filled(rail.with_max_x(knob.x), 4, tone_accent());
+        p.circle_filled(knob, 8., tone_accent());
         if response.has_focus() {
-            p.circle_stroke(knob, 11., Stroke::new(2., ACCENT));
+            p.circle_stroke(knob, 11., Stroke::new(2., tone_accent()));
         }
     }
 
@@ -405,7 +405,11 @@ impl Resources {
                 }
                 ui.spacing_mut().item_spacing.y = 2.;
                 ui.label(RichText::new("CPU limit").font(bold(15.)));
-                ui.label(RichText::new("Maximum parallel jobs").size(13.).color(MUT));
+                ui.label(
+                    RichText::new("Maximum parallel jobs")
+                        .size(13.)
+                        .color(tone_mut()),
+                );
             });
             ui.spacing_mut().interact_size.y = 44.;
             egui::ComboBox::from_id_salt("cpu-limit")
@@ -439,7 +443,7 @@ impl Resources {
             || "Available memory could not be measured.".into(),
             |n| format!("{} GiB available.", n / GIB),
         );
-        ui.label(RichText::new(format!("{available} Builder adjusts how many jobs run at once to fit your RAM budget. Actual memory use can vary.")).color(MUT));
+        ui.label(RichText::new(format!("{available} Builder adjusts how many jobs run at once to fit your RAM budget. Actual memory use can vary.")).color(tone_mut()));
         ui.add_space(12.);
         self.slider(ui, phone);
         ui.add_space(10.);
@@ -448,11 +452,11 @@ impl Resources {
                 ui,
                 "Available for other apps",
                 &format!("{} GiB", (n / GIB).saturating_sub(self.budget)),
-                INK,
+                tone_ink(),
             );
         }
         let jobs = self.jobs();
-        line(ui, "Concurrent jobs", &jobs.to_string(), INK);
+        line(ui, "Concurrent jobs", &jobs.to_string(), tone_ink());
         if jobs > 0 {
             settings
                 .values
@@ -466,16 +470,16 @@ impl Resources {
         } else {
             "A larger budget lets more compiler jobs run at once."
         };
-        ui.label(RichText::new(hint).size(13.).color(MUT));
+        ui.label(RichText::new(hint).size(13.).color(tone_mut()));
         if self.time_ms().is_some() {
             let basis = if self.history {
                 "Based on your last build."
             } else {
                 "Based on reference builds. Preparing the code and packaging take extra time."
             };
-            ui.label(RichText::new(basis).size(13.).color(MUT));
+            ui.label(RichText::new(basis).size(13.).color(tone_mut()));
         }
-        ui.visuals_mut().hyperlink_color = ACCENT;
+        ui.visuals_mut().hyperlink_color = tone_accent();
         if ui
             .add_sized([218., 44.], egui::Link::new("Use recommended RAM budget"))
             .nav()

@@ -37,8 +37,8 @@ fn idle_note() -> &'static str {
 
 fn primary(ui: &mut Ui, label: &str) -> bool {
     ui.add(
-        egui::Button::new(RichText::new(label).font(bold(13.)).color(PAPER))
-            .fill(ACCENT)
+        egui::Button::new(RichText::new(label).font(bold(13.)).color(tone_paper()))
+            .fill(tone_accent())
             .min_size(vec2(0., 44.)),
     )
     .nav()
@@ -85,26 +85,30 @@ fn rail(ui: &mut Ui, name: &str, v: f64, (min, max): (f64, f64), step: f64, unit
     p.rect_filled(
         Rect::from_min_max(track.min, pos2(x, track.max.y)),
         3,
-        ACCENT,
+        tone_accent(),
     );
-    p.circle_filled(pos2(x, track.center().y), 9., ACCENT);
-    p.circle_filled(pos2(x, track.center().y), 3.5, PAPER);
+    p.circle_filled(pos2(x, track.center().y), 9., tone_accent());
+    p.circle_filled(pos2(x, track.center().y), 3.5, tone_paper());
     if response.has_focus() {
-        p.circle_stroke(pos2(x, track.center().y), 12., Stroke::new(2., ACCENT));
+        p.circle_stroke(
+            pos2(x, track.center().y),
+            12.,
+            Stroke::new(2., tone_accent()),
+        );
     }
     p.text(
         pos2(r.right(), r.center().y),
         Align2::RIGHT_CENTER,
         show(unit, value),
         bold(15.),
-        INK,
+        tone_ink(),
     );
     ui.horizontal(|ui| {
         ui.add_space(9.);
-        ui.label(RichText::new(show(unit, min)).small().color(MUT));
+        ui.label(RichText::new(show(unit, min)).small().color(tone_mut()));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_space(value_w - 9.);
-            ui.label(RichText::new(show(unit, max)).small().color(MUT));
+            ui.label(RichText::new(show(unit, max)).small().color(tone_mut()));
         });
     });
     value
@@ -152,42 +156,49 @@ impl ModsView {
         let changed = self.changed_count(&m);
         let side = trailing(phone);
         let text_w = width - 33. - side - 8.;
-        let name = ui.painter().layout_no_wrap(m.label.clone(), bold(13.), INK);
+        let name = ui
+            .painter()
+            .layout_no_wrap(m.label.clone(), bold(13.), tone_ink());
         let desc = ui.painter().layout(
             m.description.clone(),
             egui::FontId::proportional(12.),
-            MUT,
+            tone_mut(),
             text_w,
         );
         let lines = desc.rows.len().max(1) as f32;
         let height = (name.size().y + desc.size().y + 26. + 1.5 * (lines - 1.)).max(55.);
         let (r, _) = ui.allocate_exact_size(vec2(width, height), egui::Sense::hover());
         ui.painter()
-            .hline(r.x_range(), r.top(), Stroke::new(1., LINE));
+            .hline(r.x_range(), r.top(), Stroke::new(1., tone_line()));
         let check = Rect::from_center_size(
             r.left_center() + vec2(14., 0.),
             Vec2::splat(if phone { 22. } else { 20. }),
         );
         if self.on(&m) {
-            ui.painter().rect_filled(check, 2, ACCENT);
+            ui.painter().rect_filled(check, 2, tone_accent());
             for (a, b) in [((-6., 0.), (-2., 4.)), ((-2., 4.), (6., -5.))] {
                 ui.painter().line_segment(
                     [
                         check.center() + vec2(a.0, a.1),
                         check.center() + vec2(b.0, b.1),
                     ],
-                    Stroke::new(2.8, PAPER),
+                    Stroke::new(2.8, tone_paper()),
                 );
             }
         } else {
-            ui.painter()
-                .rect_stroke(check, 2, Stroke::new(1., MUT), egui::StrokeKind::Inside);
+            ui.painter().rect_stroke(
+                check,
+                2,
+                Stroke::new(1., tone_mut()),
+                egui::StrokeKind::Inside,
+            );
         }
         let top = r.top() + 13.;
         let left = r.left() + 33.;
-        ui.painter().galley(pos2(left, top), name.clone(), INK);
         ui.painter()
-            .galley(pos2(left, top + name.size().y + 3.), desc, MUT);
+            .galley(pos2(left, top), name.clone(), tone_ink());
+        ui.painter()
+            .galley(pos2(left, top + name.size().y + 3.), desc, tone_mut());
         let label_rect = Rect::from_min_max(r.min, pos2(r.right() - side, r.bottom()));
         if button(ui, label_rect, &format!("Toggle {}", m.label), Role::Toggle) {
             if let Some(v) = &mut self.values {
@@ -203,15 +214,15 @@ impl ModsView {
             );
             let c = rect.center();
             if phone {
-                gear_in(ui.painter(), c, ACCENT);
+                gear_in(ui.painter(), c, tone_accent());
             } else {
-                gear_in(ui.painter(), pos2(rect.left() + 12., c.y), ACCENT);
+                gear_in(ui.painter(), pos2(rect.left() + 12., c.y), tone_accent());
                 ui.painter().text(
                     pos2(rect.left() + 26., c.y),
                     Align2::LEFT_CENTER,
                     "Options ›",
                     bold(13.),
-                    ACCENT,
+                    tone_accent(),
                 );
             }
             if changed > 0 && !phone {
@@ -220,7 +231,7 @@ impl ModsView {
                     Align2::LEFT_CENTER,
                     format!("{changed} changed"),
                     bold(11.),
-                    ACCENT,
+                    tone_accent(),
                 );
             }
             let label = format!("Options {}", m.label);
@@ -247,19 +258,21 @@ impl ModsView {
                 ui.spacing_mut().button_padding = vec2(10., 4.);
                 ui.spacing_mut().item_spacing = vec2(6., 6.);
                 if phone {
-                    ui.add_enabled_ui(i != 0, |ui| earlier = small(ui, "Move earlier", INK));
-                    ui.add_enabled_ui(i + 1 != last, |ui| later = small(ui, "Move later", INK));
+                    ui.add_enabled_ui(i != 0, |ui| earlier = small(ui, "Move earlier", tone_ink()));
+                    ui.add_enabled_ui(i + 1 != last, |ui| {
+                        later = small(ui, "Move later", tone_ink())
+                    });
                 }
                 // The CLI has no way to replace or drop a mod the game ships with.
                 ui.add_enabled_ui(false, |ui| {
-                    small(ui, "Import newer copy", INK);
-                    small(ui, "Remove from project", ERROR);
+                    small(ui, "Import newer copy", tone_ink());
+                    small(ui, "Remove from project", tone_error());
                 });
             });
             ui.label(
                 RichText::new("Bundled with the game: a game update replaces it.")
                     .small()
-                    .color(MUT),
+                    .color(tone_mut()),
             );
             ui.add_space(8.);
             if earlier {
@@ -294,7 +307,7 @@ impl ModsView {
         let (title, subtitle, state) = self.options_header(&m);
         let changed = self.changed_count(&m);
         ui.label(RichText::new(title).font(bold(title_size(phone))));
-        ui.label(RichText::new(subtitle).color(MUT));
+        ui.label(RichText::new(subtitle).color(tone_mut()));
         ui.add_space(14.);
         let line = ui.label(RichText::new("Options").font(bold(15.))).rect;
         ui.painter().text(
@@ -302,7 +315,7 @@ impl ModsView {
             Align2::RIGHT_CENTER,
             state,
             egui::FontId::proportional(12.),
-            MUT,
+            tone_mut(),
         );
         let pending: Vec<_> = m
             .options
@@ -313,7 +326,7 @@ impl ModsView {
         well(ui, |ui| {
             if pending.is_empty() {
                 ui.label(RichText::new("No pending changes").font(bold(15.)));
-                ui.label(RichText::new(idle_note()).small().color(MUT));
+                ui.label(RichText::new(idle_note()).small().color(tone_mut()));
             } else {
                 ui.label(RichText::new("Applies next launch").font(bold(15.)));
                 ui.label(
@@ -322,7 +335,7 @@ impl ModsView {
                         pending.join(", ")
                     ))
                     .small()
-                    .color(MUT),
+                    .color(tone_mut()),
                 );
             }
         });
@@ -367,11 +380,11 @@ impl ModsView {
                 Align2::RIGHT_CENTER,
                 "Changed from default",
                 bold(12.),
-                ACCENT,
+                tone_accent(),
             );
         }
         if !o.text.is_empty() {
-            ui.label(RichText::new(&o.text).small().color(MUT));
+            ui.label(RichText::new(&o.text).small().color(tone_mut()));
         }
         let mut next = None;
         match &o.kind {
@@ -401,7 +414,7 @@ impl ModsView {
                         if on {
                             b = b
                                 .fill(Color32::from_rgb(0xe3, 0xec, 0xfb))
-                                .stroke(Stroke::new(1., ACCENT));
+                                .stroke(Stroke::new(1., tone_accent()));
                         }
                         let r = ui.add(b).nav();
                         if on {
@@ -409,7 +422,7 @@ impl ModsView {
                             for (a, b) in [((-4., 0.), (-1., 3.)), ((-1., 3.), (5., -4.))] {
                                 ui.painter().line_segment(
                                     [c + vec2(a.0, a.1), c + vec2(b.0, b.1)],
-                                    Stroke::new(2., ACCENT),
+                                    Stroke::new(2., tone_accent()),
                                 );
                             }
                         }
@@ -451,7 +464,7 @@ impl ModsView {
                     if pending { " · Pending" } else { "" }
                 ))
                 .small()
-                .color(MUT),
+                .color(tone_mut()),
             );
             if changed && link(ui, &format!("Reset to {default}")) {
                 next = Some(o.default.clone());

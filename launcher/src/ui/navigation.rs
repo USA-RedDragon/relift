@@ -218,7 +218,7 @@ pub(super) fn install(ctx: &Context) {
                 ctx.layer_painter(stop.layer).rect_stroke(
                     stop.rect.expand(offset),
                     8,
-                    egui::Stroke::new(width, super::ACCENT),
+                    egui::Stroke::new(width, super::tone_accent()),
                     egui::StrokeKind::Outside,
                 );
             }
@@ -412,7 +412,7 @@ mod tests {
                 .into_iter()
                 .filter_map(|s| match s.shape {
                     egui::Shape::Rect(r)
-                        if r.stroke == egui::Stroke::new(3., super::super::ACCENT) =>
+                        if r.stroke == egui::Stroke::new(3., super::super::tone_accent()) =>
                     {
                         Some(r.rect)
                     }

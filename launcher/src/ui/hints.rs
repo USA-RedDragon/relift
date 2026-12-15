@@ -1,6 +1,6 @@
 //! Builder-26 button strip, sized in points. Draw the geometric face buttons
 //! directly: not every system face contains the PlayStation symbols.
-use super::{bold, gamepad::Family, Role, INK, LINE, NARROW_WIDTH, PAPER};
+use super::{bold, gamepad::Family, tone_ink, tone_line, tone_paper, Role, NARROW_WIDTH};
 use egui::{vec2, Context, LayerId, Rect, Stroke};
 
 #[derive(Clone, Copy)]
@@ -71,10 +71,14 @@ impl Bar {
         }
         let p = ctx.layer_painter(self.layer);
         let area = self.area;
-        p.hline(area.x_range(), area.top(), Stroke::new(1., LINE));
+        p.hline(area.x_range(), area.top(), Stroke::new(1., tone_line()));
         let phone = area.width() < NARROW_WIDTH;
         let mut size = if phone { 12. } else { 14. };
-        let width = |s: &str, size: f32| p.layout_no_wrap(s.to_owned(), bold(size), INK).size().x;
+        let width = |s: &str, size: f32| {
+            p.layout_no_wrap(s.to_owned(), bold(size), tone_ink())
+                .size()
+                .x
+        };
         let spacing = if phone { 0.5 } else { 1. };
         let badge = |key: &str, size: f32| {
             if matches!(key, "×" | "○" | "□" | "△") {
@@ -97,8 +101,12 @@ impl Bar {
         for (key, label) in items {
             let w = badge(key, size);
             let c = egui::pos2(x + w / 2., area.center().y);
-            p.rect_filled(Rect::from_center_size(c, vec2(w, size * 1.6)), size, INK);
-            let pen = Stroke::new(1.6, PAPER);
+            p.rect_filled(
+                Rect::from_center_size(c, vec2(w, size * 1.6)),
+                size,
+                tone_ink(),
+            );
+            let pen = Stroke::new(1.6, tone_paper());
             let r = size * 0.33;
             match key {
                 "×" => {
@@ -129,7 +137,13 @@ impl Bar {
                     );
                 }
                 _ => {
-                    p.text(c, egui::Align2::CENTER_CENTER, key, bold(size), PAPER);
+                    p.text(
+                        c,
+                        egui::Align2::CENTER_CENTER,
+                        key,
+                        bold(size),
+                        tone_paper(),
+                    );
                 }
             }
             x += w + size * 0.35;
@@ -138,7 +152,7 @@ impl Bar {
                 egui::Align2::LEFT_CENTER,
                 label,
                 bold(size),
-                INK,
+                tone_ink(),
             );
             x += width(label, size) + size * spacing;
         }

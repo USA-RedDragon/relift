@@ -1,6 +1,6 @@
 #[cfg(target_os = "linux")]
 pub(super) mod appimage;
-use super::{bold, components_view::Tab, Launcher, LibraryView, INK, LINE, MUT};
+use super::{bold, components_view::Tab, tone_ink, tone_line, tone_mut, Launcher, LibraryView};
 use crate::ui::{Navigate, Register};
 use egui::{vec2, RichText, Ui};
 
@@ -16,9 +16,9 @@ fn tile(ui: &mut Ui, phone: bool, label: &str, description: &str) -> bool {
         egui::Stroke::new(
             1.,
             if response.hovered() || response.has_focus() {
-                super::ACCENT
+                super::tone_accent()
             } else {
-                LINE
+                tone_line()
             },
         ),
         egui::StrokeKind::Inside,
@@ -29,21 +29,21 @@ fn tile(ui: &mut Ui, phone: bool, label: &str, description: &str) -> bool {
         egui::Align2::LEFT_CENTER,
         label,
         egui::FontId::proportional(if phone { 14. } else { 15. }),
-        INK,
+        tone_ink(),
     );
     p.text(
         at + vec2(0., 11.),
         egui::Align2::LEFT_CENTER,
         description,
         egui::FontId::proportional(13.),
-        MUT,
+        tone_mut(),
     );
     p.text(
         rect.right_center() - vec2(11., 0.),
         egui::Align2::CENTER_CENTER,
         "›",
         bold(14.),
-        INK,
+        tone_ink(),
     );
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -63,7 +63,7 @@ fn field(
     let name = |ui: &mut Ui| {
         ui.label(label);
         if !help.is_empty() {
-            ui.label(RichText::new(help).size(13.).color(MUT));
+            ui.label(RichText::new(help).size(13.).color(tone_mut()));
         }
     };
     let select = |ui: &mut Ui| {

@@ -3,7 +3,7 @@
 //! time, and an estimate including subsequent weighted stages once the stage's rate is known.
 use super::components_view::{self as cv, Confirm, Tab};
 use super::source_view::build::{percent, status, time_left};
-use super::source_view::ERROR;
+use super::source_view::tone_error;
 use super::*;
 use crate::manager::Manager;
 use crate::{Job, JobId, JobState};
@@ -84,9 +84,9 @@ pub(super) fn ordered(jobs: &[Job]) -> (Vec<&Job>, Vec<&Job>) {
 }
 
 fn outlined(label: &str) -> egui::Button<'_> {
-    egui::Button::new(RichText::new(label).font(bold(13.)).color(INK))
-        .fill(PAPER)
-        .stroke(Stroke::new(1., LINE))
+    egui::Button::new(RichText::new(label).font(bold(13.)).color(tone_ink()))
+        .fill(tone_paper())
+        .stroke(Stroke::new(1., tone_line()))
 }
 
 /// What the Queue screen asks the launcher to do.
@@ -147,7 +147,8 @@ pub(in crate::ui) fn confirm_modal(
             if ui
                 .add_sized(
                     [w, 44.],
-                    egui::Button::new(RichText::new(stop_label).color(PAPER)).fill(ERROR),
+                    egui::Button::new(RichText::new(stop_label).color(tone_paper()))
+                        .fill(tone_error()),
                 )
                 .nav()
                 .clicked()
@@ -201,8 +202,11 @@ fn apply(question: Confirm, mgr: &mut Manager) {
 /// The Activity tab row: text tabs over a rule, the current one blue with an underline.
 fn tab_bar(ui: &mut egui::Ui, tab: &mut Tab, labels: &[String; 3], shift: f32) {
     let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 41.), Sense::hover());
-    ui.painter()
-        .hline(row.x_range(), row.bottom() - 1., Stroke::new(1., LINE));
+    ui.painter().hline(
+        row.x_range(),
+        row.bottom() - 1.,
+        Stroke::new(1., tone_line()),
+    );
     let phone = row.width() < 400.;
     let (pad, size) = if phone { (6.5, 12.) } else { (10., 14.) };
     let mut x = row.left() + shift + if phone { 0. } else { 12. };
@@ -213,7 +217,11 @@ fn tab_bar(ui: &mut egui::Ui, tab: &mut Tab, labels: &[String; 3], shift: f32) {
         let galley = ui.painter().layout_no_wrap(
             label.clone(),
             egui::FontId::proportional(size),
-            if *tab == which { ACCENT } else { INK },
+            if *tab == which {
+                tone_accent()
+            } else {
+                tone_ink()
+            },
         );
         let hit = egui::Rect::from_min_size(
             egui::pos2(x, row.top()),
@@ -230,11 +238,11 @@ fn tab_bar(ui: &mut egui::Ui, tab: &mut Tab, labels: &[String; 3], shift: f32) {
         ui.painter().galley(
             hit.center() - galley.size() / 2.,
             galley,
-            if selected { ACCENT } else { INK },
+            if selected { tone_accent() } else { tone_ink() },
         );
         if selected {
             ui.painter()
-                .hline(hit.x_range(), row.bottom(), Stroke::new(2., ACCENT));
+                .hline(hit.x_range(), row.bottom(), Stroke::new(2., tone_accent()));
         }
         x = hit.right();
     }
@@ -348,7 +356,7 @@ impl QueueView {
                             });
                             if jobs.is_empty() {
                                 ui.add_space(12.);
-                                ui.label(RichText::new("No builds queued.").color(MUT));
+                                ui.label(RichText::new("No builds queued.").color(tone_mut()));
                                 ui.add_space(7.);
                             }
                             for job in live.iter().chain(over.iter()) {
@@ -449,7 +457,7 @@ impl QueueView {
                 ui.spacing_mut().item_spacing.y = 2.;
                 ui.label(RichText::new(title).font(bold(15.)));
                 if !targets.is_empty() {
-                    ui.label(RichText::new(targets).size(12.).color(MUT));
+                    ui.label(RichText::new(targets).size(12.).color(tone_mut()));
                 }
             });
         };
@@ -457,9 +465,9 @@ impl QueueView {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 4.;
                 let color = if matches!(job.state(), JobState::Failed(_)) {
-                    ERROR
+                    tone_error()
                 } else {
-                    INK
+                    tone_ink()
                 };
                 ui.label(RichText::new(&row.headline).color(color));
                 if *job.state() == JobState::Active {
@@ -474,7 +482,7 @@ impl QueueView {
                         ),
                         Sense::hover(),
                     );
-                    ui.painter().rect_filled(rail, 5, SOFT);
+                    ui.painter().rect_filled(rail, 5, tone_soft());
                     let mut bar = rail;
                     if let Some(f) = row.fraction {
                         bar.set_width(rail.width() * f as f32);
@@ -487,7 +495,7 @@ impl QueueView {
                         ));
                         ui.ctx().request_repaint();
                     }
-                    ui.painter().rect_filled(bar, 5, ACCENT);
+                    ui.painter().rect_filled(bar, 5, tone_accent());
                 }
                 let line = [row.note.as_deref(), row.eta.as_deref()]
                     .into_iter()
@@ -495,7 +503,7 @@ impl QueueView {
                     .collect::<Vec<_>>()
                     .join(" · ");
                 if !line.is_empty() {
-                    ui.label(RichText::new(line).size(12.).color(MUT));
+                    ui.label(RichText::new(line).size(12.).color(tone_mut()));
                 }
             });
         };
@@ -522,7 +530,8 @@ impl QueueView {
                     && ui
                         .add_sized(
                             [100., 44.],
-                            egui::Button::new(RichText::new("Launch").color(PAPER)).fill(ACCENT),
+                            egui::Button::new(RichText::new("Launch").color(tone_paper()))
+                                .fill(tone_accent()),
                         )
                         .nav()
                         .clicked()

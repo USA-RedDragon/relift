@@ -1,7 +1,7 @@
 //! The same load-order editor serves the build wizard and a library project.
 use super::*;
 use crate::mods::{Mods, Row};
-use crate::ui::source_view::ERROR;
+use crate::ui::source_view::tone_error;
 use egui::{pos2, vec2, Align2, Rect, Stroke, Ui};
 use std::path::{Path, PathBuf};
 
@@ -61,9 +61,11 @@ fn well(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
 }
 
 fn link(ui: &mut Ui, label: &str) -> bool {
-    ui.add(egui::Button::new(RichText::new(label).color(ACCENT).font(bold(15.))).frame(false))
-        .nav()
-        .clicked()
+    ui.add(
+        egui::Button::new(RichText::new(label).color(tone_accent()).font(bold(15.))).frame(false),
+    )
+    .nav()
+    .clicked()
 }
 
 /// Width of a row's reorder and menu buttons.
@@ -116,12 +118,13 @@ fn controls(ui: &mut Ui, r: Rect, phone: bool, (up, down): (bool, bool)) -> Opti
         let c = rect.center();
         if k == 3 {
             for dx in [-6., 0., 6.] {
-                ui.painter().circle_filled(c + vec2(dx, 0.), 1.7, INK);
+                ui.painter()
+                    .circle_filled(c + vec2(dx, 0.), 1.7, tone_ink());
             }
         } else {
             let sign = if k == 1 { -1. } else { 1. };
             let tip = c + vec2(0., 4. * sign);
-            let stroke = Stroke::new(1., if enabled { INK } else { LINE });
+            let stroke = Stroke::new(1., if enabled { tone_ink() } else { tone_line() });
             for d in [
                 vec2(0., -8. * sign),
                 vec2(-2., -2. * sign),
@@ -390,20 +393,20 @@ impl ModsView {
                 let r = button.rect;
                 let text = ui
                     .painter()
-                    .layout_no_wrap(name.into_owned(), bold(13.), INK);
+                    .layout_no_wrap(name.into_owned(), bold(13.), tone_ink());
                 ui.painter()
                     .with_clip_rect(r.shrink2(vec2(12., 0.)).with_max_x(r.right() - 106.))
                     .galley(
                         pos2(r.left() + 12., r.center().y - text.size().y / 2.),
                         text,
-                        INK,
+                        tone_ink(),
                     );
                 ui.painter().text(
                     r.right_center() - vec2(12., 0.),
                     Align2::RIGHT_CENTER,
                     tag,
                     egui::FontId::proportional(12.),
-                    MUT,
+                    tone_mut(),
                 );
                 if button.clicked() {
                     choice = Some(path.clone());
@@ -423,30 +426,35 @@ impl ModsView {
         let row = &self.model.rows[i];
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 55.), egui::Sense::hover());
         let p = ui.painter();
-        p.hline(r.x_range(), r.top(), Stroke::new(1., LINE));
+        p.hline(r.x_range(), r.top(), Stroke::new(1., tone_line()));
         let label = r.with_max_x(r.right() - trailing(phone));
         let check = Rect::from_center_size(
             r.left_center() + vec2(14., 0.),
             Vec2::splat(if phone { 22. } else { 20. }),
         );
         if row.enabled {
-            p.rect_filled(check, 2, ACCENT);
+            p.rect_filled(check, 2, tone_accent());
             p.line_segment(
                 [
                     check.center() + vec2(-6., 0.),
                     check.center() + vec2(-2., 4.),
                 ],
-                Stroke::new(2.8, PAPER),
+                Stroke::new(2.8, tone_paper()),
             );
             p.line_segment(
                 [
                     check.center() + vec2(-2., 4.),
                     check.center() + vec2(6., -5.),
                 ],
-                Stroke::new(2.8, PAPER),
+                Stroke::new(2.8, tone_paper()),
             );
         } else {
-            p.rect_stroke(check, 2, Stroke::new(1., MUT), egui::StrokeKind::Inside);
+            p.rect_stroke(
+                check,
+                2,
+                Stroke::new(1., tone_mut()),
+                egui::StrokeKind::Inside,
+            );
         }
         let mut note = if row.code { "Build time" } else { "At launch" }.to_owned();
         if row.revision > 1 {
@@ -458,14 +466,14 @@ impl ModsView {
             Align2::LEFT_CENTER,
             &row.name,
             bold(13.),
-            INK,
+            tone_ink(),
         );
         clipped.text(
             label.left_center() + vec2(33., 10.),
             Align2::LEFT_CENTER,
             note,
             egui::FontId::proportional(12.),
-            MUT,
+            tone_mut(),
         );
         let mut event = button(ui, label, &row.name, Role::Toggle).then_some(0);
         let last = self.model.rows.len();
@@ -495,13 +503,15 @@ impl ModsView {
                 ui.spacing_mut().button_padding = vec2(10., 4.);
                 ui.spacing_mut().item_spacing = vec2(6., 6.);
                 if phone {
-                    ui.add_enabled_ui(i != 0, |ui| earlier = small(ui, "Move earlier", INK));
-                    ui.add_enabled_ui(i + 1 != last, |ui| later = small(ui, "Move later", INK));
+                    ui.add_enabled_ui(i != 0, |ui| earlier = small(ui, "Move earlier", tone_ink()));
+                    ui.add_enabled_ui(i + 1 != last, |ui| {
+                        later = small(ui, "Move later", tone_ink())
+                    });
                 }
-                if small(ui, "Import newer copy", INK) {
+                if small(ui, "Import newer copy", tone_ink()) {
                     self.choose(self.model.rows[i].source.is_dir(), Some(i));
                 }
-                remove = small(ui, "Remove from project", ERROR);
+                remove = small(ui, "Remove from project", tone_error());
             });
             ui.add_space(8.);
             if earlier {
@@ -531,7 +541,7 @@ impl ModsView {
         ui.spacing_mut().button_padding = vec2(10., 6.);
         ui.spacing_mut().item_spacing = vec2(6., 8.);
         ui.label(RichText::new("Mods").font(bold(options_ui::title_size(phone))));
-        ui.label(RichText::new(&self.title).color(MUT));
+        ui.label(RichText::new(&self.title).color(tone_mut()));
         ui.add_space(if phone { 16. } else { 10. });
         let switch = self.model.guest == "switch";
         ui.horizontal_wrapped(|ui| {
@@ -549,14 +559,14 @@ impl ModsView {
                 "IPS, UPS or BPS"
             })
             .small()
-            .color(MUT),
+            .color(tone_mut()),
         );
         if let [Some(path)] = dropped {
             self.import(path);
         }
         self.pick(ui);
         if !self.note.is_empty() {
-            ui.label(RichText::new(&self.note).small().color(MUT));
+            ui.label(RichText::new(&self.note).small().color(tone_mut()));
         }
         ui.add_space(6.);
         let count = self.model.rows.iter().filter(|r| r.enabled).count()
@@ -567,7 +577,7 @@ impl ModsView {
             Align2::RIGHT_CENTER,
             format!("{count} enabled · First to last"),
             egui::FontId::proportional(12.),
-            MUT,
+            tone_mut(),
         );
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 0.;
@@ -586,9 +596,9 @@ impl ModsView {
             ui.label(RichText::new(heading).font(bold(15.)));
             let changes = self.changes();
             if !changes.is_empty() {
-                ui.label(RichText::new(changes).small().color(MUT));
+                ui.label(RichText::new(changes).small().color(tone_mut()));
             }
-            ui.label(RichText::new(detail).small().color(MUT));
+            ui.label(RichText::new(detail).small().color(tone_mut()));
         });
         ui.add_space(10.);
         if link(ui, "Discard changes") {

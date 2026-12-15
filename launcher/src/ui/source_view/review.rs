@@ -264,14 +264,14 @@ impl Review {
             ),
         };
         ui.label(RichText::new(title).font(bold(if phone { 24. } else { 28. })));
-        ui.label(RichText::new(detail).color(MUT));
+        ui.label(RichText::new(detail).color(tone_mut()));
         if let Some(error) = &self.error {
-            ui.colored_label(ERROR, error);
+            ui.colored_label(tone_error(), error);
         }
         ui.add_space(if phone { 12. } else { 4. });
         ui.spacing_mut().item_spacing.y = if phone { 7. } else { 1. };
-        ui.visuals_mut().widgets.noninteractive.bg_stroke.color = SOFT;
-        ui.visuals_mut().hyperlink_color = ACCENT;
+        ui.visuals_mut().widgets.noninteractive.bg_stroke.color = tone_soft();
+        ui.visuals_mut().hyperlink_color = tone_accent();
         let mut edit = None;
         for (label, value, step) in &self.rows {
             ui.push_id(label, |ui| {
@@ -288,13 +288,13 @@ impl Review {
                     }
                     let response = ui.add_sized(
                         [48., 44.],
-                        egui::Button::new(RichText::new("Edit").color(ACCENT)).frame(false),
+                        egui::Button::new(RichText::new("Edit").color(tone_accent())).frame(false),
                     );
                     if response.has_focus() || response.hovered() {
                         ui.painter().rect_stroke(
                             response.rect,
                             8,
-                            Stroke::new(1., ACCENT),
+                            Stroke::new(1., tone_accent()),
                             egui::StrokeKind::Inside,
                         );
                     }
@@ -356,23 +356,26 @@ impl Review {
                 }
             }
         }
-        ui.visuals_mut().widgets.inactive.fg_stroke.color = ACCENT;
-        ui.visuals_mut().widgets.open.fg_stroke.color = ACCENT;
-        ui.collapsing(RichText::new("Show CLI commands").color(ACCENT), |ui| {
-            for args in &self.request.commands {
-                ui.monospace(format!(
-                    "relift {}",
-                    args.iter()
-                        .map(|a| if a.contains(char::is_whitespace) {
-                            format!("{a:?}")
-                        } else {
-                            a.clone()
-                        })
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                ));
-            }
-        })
+        ui.visuals_mut().widgets.inactive.fg_stroke.color = tone_accent();
+        ui.visuals_mut().widgets.open.fg_stroke.color = tone_accent();
+        ui.collapsing(
+            RichText::new("Show CLI commands").color(tone_accent()),
+            |ui| {
+                for args in &self.request.commands {
+                    ui.monospace(format!(
+                        "relift {}",
+                        args.iter()
+                            .map(|a| if a.contains(char::is_whitespace) {
+                                format!("{a:?}")
+                            } else {
+                                a.clone()
+                            })
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    ));
+                }
+            },
+        )
         .header_response
         .nav();
         ui.add_space(74.);
@@ -432,7 +435,7 @@ pub(super) fn wrapped_value(ui: &mut Ui, value: &str) {
     let mut layout = egui::text::LayoutJob::simple(
         value.to_owned(),
         egui::FontId::proportional(13.),
-        MUT,
+        tone_mut(),
         ui.available_width(),
     );
     layout.wrap.break_anywhere = true;

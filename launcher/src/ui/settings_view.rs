@@ -433,7 +433,7 @@ pub(super) fn show(ui: &mut egui::Ui, phone: bool, state: &mut Result<SettingsVi
     ui.label(RichText::new("Build settings").font(super::bold(if phone { 24. } else { 28. })));
     ui.label(
         RichText::new("Choose where to keep the project and how to package the program.")
-            .color(super::MUT),
+            .color(super::tone_mut()),
     );
     ui.add_space(16.);
     let view = match state {
@@ -443,7 +443,7 @@ pub(super) fn show(ui: &mut egui::Ui, phone: bool, state: &mut Result<SettingsVi
             return;
         }
     };
-    ui.visuals_mut().hyperlink_color = super::ACCENT;
+    ui.visuals_mut().hyperlink_color = super::tone_accent();
     folder(ui, view);
     ui.label(RichText::new("Build for").font(super::bold(16.)));
     ui.add_space(10.);
@@ -463,7 +463,7 @@ pub(super) fn show(ui: &mut egui::Ui, phone: bool, state: &mut Result<SettingsVi
 }
 
 fn note(ui: &mut egui::Ui, text: &str) {
-    ui.label(egui::RichText::new(text).size(13.).color(super::MUT));
+    ui.label(egui::RichText::new(text).size(13.).color(super::tone_mut()));
 }
 
 fn folder(ui: &mut egui::Ui, view: &mut SettingsView) {
@@ -583,7 +583,7 @@ fn target_rows(ui: &mut egui::Ui, view: &mut SettingsView) {
                         ui.painter().rect_stroke(
                             rect,
                             8,
-                            egui::Stroke::new(1., super::LINE),
+                            egui::Stroke::new(1., super::tone_line()),
                             egui::StrokeKind::Inside,
                         );
                         ui.painter().text(
@@ -591,7 +591,7 @@ fn target_rows(ui: &mut egui::Ui, view: &mut SettingsView) {
                             egui::Align2::LEFT_CENTER,
                             name(current),
                             egui::FontId::proportional(15.),
-                            super::INK,
+                            super::tone_ink(),
                         );
                     } else {
                         egui::ComboBox::from_id_salt((i, label))
@@ -677,18 +677,25 @@ fn row(
                     )
                 });
                 let track = egui::Rect::from_center_size(hit.center(), egui::vec2(44., 24.));
-                ui.painter()
-                    .rect_filled(track, 12, if *on { super::ACCENT } else { super::MUT });
+                ui.painter().rect_filled(
+                    track,
+                    12,
+                    if *on {
+                        super::tone_accent()
+                    } else {
+                        super::tone_mut()
+                    },
+                );
                 ui.painter().circle_filled(
                     hit.center() + egui::vec2(if *on { 10. } else { -10. }, 0.),
                     9.,
-                    super::PAPER,
+                    super::tone_paper(),
                 );
                 if response.has_focus() {
                     ui.painter().rect_stroke(
                         track.expand(3.),
                         15,
-                        egui::Stroke::new(2., super::ACCENT),
+                        egui::Stroke::new(2., super::tone_accent()),
                         egui::StrokeKind::Outside,
                     );
                 }
@@ -742,7 +749,7 @@ mod tests {
         super::super::install_fonts(&ctx);
         let mut state = SettingsView::new(parse_schema(schema).unwrap(), None);
         let frame = ctx.run_ui(egui::RawInput::default(), |ui| show(ui, false, &mut state));
-        assert!(frame.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == super::super::ACCENT && r.rect.width() == 44.)), "on switch");
+        assert!(frame.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == super::super::tone_accent() && r.rect.width() == 44.)), "on switch");
         let text = frame
             .shapes
             .into_iter()
