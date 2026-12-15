@@ -2847,6 +2847,9 @@ pub(crate) fn build_project(
         &unlifted_file,
         &exe,
     );
+    if cross.is_none() {
+        crate::mods::data::install(Path::new("data-mods"), &bdir)?;
+    }
     Ok(Built {
         exe,
         out,
@@ -2941,6 +2944,10 @@ pub fn run_build(
             None => None,
         };
         let built = (guest.build)(settings, mods, !dev, target, ui)?;
+        if built.cross.is_none() {
+            let dir = built.exe.parent().ok_or("the program has no folder")?;
+            crate::mods::data::install(Path::new("data-mods"), dir)?;
+        }
         let packaged = match guest.package {
             crate::guests::Package::Always => true,
             crate::guests::Package::Cross => built.cross.is_some(),
