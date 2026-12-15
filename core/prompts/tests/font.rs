@@ -284,6 +284,7 @@ fn the_overlay_of_a_made_font_reads_back() {
         made: "0".into(),
         size: made.font.bytes.len() as u64,
         seek: false,
+        base: true,
         anchors: Vec::new(),
         samples: Vec::new(),
         slots: made.slots,

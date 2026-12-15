@@ -69,6 +69,10 @@ typedef struct {
     /** @brief The copy is looked for in the game's memory (rl_prompts_set_regions) and written only where it holds
      * the bytes shown last. */
     bool seek;
+    /** @brief The entry of the served file this one belongs to (overlay v5: entries sharing a path are the assets of one
+     * archive): its own index for the base entry, which holds the made bytes. Each entry keeps its own anchors,
+     * samples and loaded copy; only the served bytes are shared. */
+    uint32_t head;
 } p_file;
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -177,7 +181,7 @@ static bool parse(void)
 {
     rd r = { g_overlay, g_overlay_len, 0, false };
     const uint8_t *magic = take(&r, 8);
-    if (!magic || memcmp(magic, "RLPROMPT", 8) || u32_(&r) != 4)
+    if (!magic || memcmp(magic, "RLPROMPT", 8) || u32_(&r) != 5)
         return false;
     uint32_t n = u32_(&r);
     if (r.bad || n > 4096)
@@ -193,6 +197,19 @@ static bool parse(void)
         f->size = (uint64_t)u32_(&r);
         f->size |= (uint64_t)u32_(&r) << 32;
         f->seek = u8_(&r) != 0;
+        bool is_base = u8_(&r) != 0;
+        f->head = i;
+        for (uint32_t j = 0; j < i && !r.bad; j++) {
+            const p_file *e = &g_files[j];
+            if (e->head != j || strcmp(e->path, f->path))
+                continue;
+            /* a second entry of one path: a member of that served file, which must agree with it */
+            if (is_base || e->seek || f->seek || strcmp(e->made, f->made) || e->size != f->size)
+                return false;
+            f->head = j;
+        }
+        if (r.bad || (!is_base && f->head == i))   /* (a member with no base entry before it) */
+            return false;
         f->nanchors = u32_(&r);
         if (r.bad || f->nanchors > 16)
             return false;
@@ -276,6 +293,8 @@ static uint8_t *read_file(const char *path, size_t *len)
 static void load_made(void)
 {
     for (size_t i = 0; i < g_nfiles; i++) {
+        if (g_files[i].head != i)   /* (a member: the served file is its base entry's) */
+            continue;
         char p[1600];
         size_t n = 0;
         uint8_t *b = NULL;
@@ -400,12 +419,11 @@ static int choose(const p_slot *sl, unsigned family)
     return best >= 0 ? best : own;
 }
 
-/** @brief The current content of file f (base with the chosen variants' runs) into out (f->size bytes). */
-static void compose(p_file *f, uint8_t *out)
+/** @brief Entry f's chosen variants' runs written over out, the content of the served file it belongs to. */
+static void compose_entry(p_file *f, uint8_t *out)
 {
     for (uint32_t s = 0; s < f->nslots; s++)
         f->slots[s].served = f->slots[s].chosen;
-    memcpy(out, f->base, (size_t)f->size);
     for (uint32_t s = 0; s < f->nslots; s++) {
         const p_slot *sl = &f->slots[s];
         if (sl->chosen < 0)
@@ -425,6 +443,19 @@ static void compose(p_file *f, uint8_t *out)
             }
         }
     }
+}
+
+
+/**
+ * @brief The current content of served file i (the base entry's bytes with the chosen variants' runs of every entry
+ * of the file, each asset's own slots) into out (its size bytes).
+ */
+static void compose(size_t i, uint8_t *out)
+{
+    memcpy(out, g_files[i].base, (size_t)g_files[i].size);
+    for (size_t e = 0; e < g_nfiles; e++)
+        if (g_files[e].head == i)
+            compose_entry(&g_files[e], out);
 }
 
 /** @brief Picks every slot's variant again; true when any changed. */
@@ -470,7 +501,7 @@ static int write_all(void)
         uint8_t *buf = malloc(f->size ? (size_t)f->size : 1);
         if (!buf)
             return -1;
-        compose(f, buf);
+        compose(i, buf);
         char path[1600];
         snprintf(path, sizeof path, "%s/%s", g_dir, f->path);
         size_t have_len = 0;
@@ -879,7 +910,7 @@ void *rl_prompts_file(const char *path, size_t *len)
         refresh_locked();
         out = malloc(f->size ? (size_t)f->size : 1);
         if (out) {
-            compose(f, out);
+            compose(i, out);
             *len = (size_t)f->size;
         }
     }

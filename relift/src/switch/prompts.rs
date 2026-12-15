@@ -395,7 +395,6 @@ mod tests {
         assert_eq!(file, w.wrap(&changed).unwrap());
     }
 
-    #[cfg(unix)]
     fn scratch(name: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("relift-prompts-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);

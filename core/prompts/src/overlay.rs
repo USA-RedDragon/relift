@@ -33,6 +33,14 @@
 //! one sample), and a live run is written only where the copy still holds
 //! the bytes shown there last, never over a value the game made of it.
 //!
+//! A served file holding several decoded assets (members of a packed archive) has one entry per asset, all
+//! with the same `path`. Exactly one of them, the one with `base` set, names the made file the runtime serves
+//! (`made`, `size`); the others repeat its `made` and `size` and have `base` clear. Every entry's variants' `runs`
+//! are offsets of the served file (archive offsets) and all apply to the one made file. An entry's `live` runs,
+//! `anchors` and `samples` are offsets of that asset's own decoded content as the game loads it, whatever the
+//! asset's place in the served file, so one asset's loaded copy is known and switched by its own entry alone.
+//! A file with one asset has one entry with `base` set.
+//!
 //! A slot marked `add` holds 32-bit float deltas in its runs: the file's
 //! float there plus the deltas of every add slot's variant in use (spacing
 //! that grows with each wide button before it).
@@ -44,8 +52,8 @@
 //! The file, all integers little-endian, strings a u16 length then bytes:
 //!
 //! ```text
-//! "RLPROMPT" u32 version (4) u32 files
-//! file:    str path, str made, u64 size, u8 seek, u32 anchors, u32 per anchor, u32 samples, run per sample, u32 slots
+//! "RLPROMPT" u32 version (5) u32 files
+//! file:    str path, str made, u64 size, u8 seek, u8 base, u32 anchors, u32 per anchor, u32 samples, run per sample, u32 slots
 //! slot:    str port, u8 controls, (str control, i8 half) per control, u32 code, u32 own, u8 add, u32 variants
 //! variant: u8 family (0xff any, 0xfe the game's own), u8 inputs, (u8 kind, i8 half, u16 value) per input, u32 code,
 //!          u32 runs, run per run, u32 live, run per live run
@@ -55,7 +63,7 @@
 /// The overlay's magic.
 pub const MAGIC: &[u8; 8] = b"RLPROMPT";
 /// The overlay format version.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 /// The input kind of a variant standing for any input of its control.
 pub const ANY: u8 = 0xff;
 /// The family of a slot's variant holding the game's own bytes at the live runs.
@@ -115,6 +123,8 @@ pub struct File {
     pub size: u64,
     /// A loaded copy is looked for in the game's memory (not handed to its GPU).
     pub seek: bool,
+    /// This entry supplies the made file the runtime serves; other entries of the same path repeat its `made` and `size`.
+    pub base: bool,
     /// Content offsets a loaded copy of it may start at (none: never changed while loaded).
     pub anchors: Vec<u32>,
     /// Content bytes no variant writes, to know a loaded copy by.
@@ -148,6 +158,7 @@ pub fn write(files: &[File]) -> Vec<u8> {
         put_str(&mut out, &f.made);
         out.extend_from_slice(&f.size.to_le_bytes());
         out.push(u8::from(f.seek));
+        out.push(u8::from(f.base));
         out.extend_from_slice(&(f.anchors.len() as u32).to_le_bytes());
         for a in &f.anchors {
             out.extend_from_slice(&a.to_le_bytes());
@@ -233,7 +244,8 @@ pub fn read(b: &[u8]) -> Option<Vec<File>> {
     let n = r.u32()?;
     let mut files = Vec::new();
     for _ in 0..n {
-        let (path, made, size, seek) = (r.str()?, r.str()?, r.u64()?, r.u8()? != 0);
+        let (path, made, size, seek, base) =
+            (r.str()?, r.str()?, r.u64()?, r.u8()? != 0, r.u8()? != 0);
         let mut anchors = Vec::new();
         for _ in 0..r.u32()? {
             anchors.push(r.u32()?);
@@ -279,6 +291,7 @@ pub fn read(b: &[u8]) -> Option<Vec<File>> {
             made,
             size,
             seek,
+            base,
             anchors,
             samples,
             slots,
@@ -298,6 +311,7 @@ mod tests {
             made: "0.bin".into(),
             size: 1234,
             seek: true,
+            base: true,
             anchors: vec![0, 0x40],
             samples: vec![Run {
                 offset: 0x80,
@@ -325,5 +339,49 @@ mod tests {
             }],
         }];
         assert_eq!(read(&write(&files)), Some(files));
+    }
+
+    #[test]
+    fn members_of_one_served_file_read_back_each_with_its_own_identity() {
+        let member = |base: bool, at: u8, live: u8| File {
+            path: "arc.pak".into(),
+            made: "0.bin".into(),
+            size: 512,
+            seek: false,
+            base,
+            anchors: vec![u32::from(at)],
+            samples: vec![Run {
+                offset: 200 + u32::from(at),
+                bytes: vec![at; 64],
+            }],
+            slots: vec![Slot {
+                port: "p1".into(),
+                controls: Vec::new(),
+                code: 0,
+                own: 0,
+                add: false,
+                variants: vec![Variant {
+                    family: 1,
+                    inputs: Vec::new(),
+                    code: 0,
+                    runs: vec![Run {
+                        offset: 300 + u32::from(at),
+                        bytes: vec![live; 4],
+                    }],
+                    live: vec![Run {
+                        offset: 128,
+                        bytes: vec![live; 4],
+                    }],
+                }],
+            }],
+        };
+        let files = vec![member(true, 1, 5), member(false, 2, 6), member(false, 3, 7)];
+        let back = read(&write(&files)).unwrap();
+        assert_eq!(back, files);
+        assert_eq!(back.iter().filter(|f| f.base).count(), 1);
+        assert!(
+            back.iter()
+                .all(|f| f.path == "arc.pak" && f.made == "0.bin")
+        );
     }
 }
