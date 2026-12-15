@@ -81,7 +81,12 @@ impl Project {
                     return Err(format!("invalid PE import {name}").into());
                 }
                 generate::arguments(sig, true)?;
-            } else if !identifier(name)
+            } else if name.is_empty()
+                || name.len() > 256
+                || !name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_.@".contains(&b))
+                || name == library::TLS_RESOLVER
                 || sig == "u64(inout_bytes)"
                 || generate::arguments(sig, false).is_err()
             {
@@ -101,7 +106,10 @@ impl Project {
         } else {
             let (img, p) = library::plan(&bytes, &gates, &api.dependencies)?;
             if relift_linux::cpu::Arch::of(img.object.machine) != Some(relift_linux::cpu::Arch::X64)
-                && api.imports.values().any(|sig| sig != "u64(u64)")
+                && api
+                    .imports
+                    .iter()
+                    .any(|(name, sig)| !identifier(name) || sig != "u64(u64)")
             {
                 return Err("unsupported AArch64 host binding".into());
             }

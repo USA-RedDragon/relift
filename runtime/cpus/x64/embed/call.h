@@ -28,6 +28,21 @@ int rl_undefined(rl_ctx *c, uint8_t *mem, uint64_t pc, uint64_t insn) { return (
 typedef struct { const char *name; unsigned count, fp; void (*service)(rl_ctx *, uint8_t *); int vk; } embed_import;
 typedef struct { const char *name; uint64_t pc; } embed_export;
 
+#ifdef EMBED_SYSV
+static void embed_tls_addr(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t pair = c->r[7];
+    if (!embed_access(c, pair, 16, 0, 1))
+        return;
+    uint64_t offset = rl_ld64(mem, pair + 8);
+    if (rl_ld64(mem, pair) != 1 || offset >= c->thread->tls_size) {
+        embed_fault(c, MEMORY);
+        return;
+    }
+    c->r[0] = c->thread->tp + offset;
+}
+#endif
+
 static int enter(struct rl_thread *t, uint64_t pc, const uint64_t args[8], uint64_t *out)
 {
     rl_ctx c = {0};

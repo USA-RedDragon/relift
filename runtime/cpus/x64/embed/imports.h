@@ -37,7 +37,11 @@ static uint64_t gate(rl_ctx *c, uint8_t *mem)
         return vkg_thunks[imp->vk](c, mem);
 #endif
     if (imp->service) {
+#ifdef EMBED_SYSV
+        if (!embed_access(c, sp, 8, 0, 8))
+#else
         if (!embed_access(c, sp, 40, 0, 8))
+#endif
             return RL_PENDING;
         imp->service(c, mem);
         if (c->pend.kind != RL_PEND_NONE)
