@@ -898,17 +898,34 @@ void nvn_pipe_stats_for(const char *fs_key) { g_stats_fragment = fs_key; }
  */
 static void stage_key_log(const char *what, const stage_key *sk, bool late)
 {
-    static int on = -1;
-    if (on < 0) {
-        const char *e = getenv("RELIFT_PIPE_KEYS");
-        on = e && *e && *e != '0';
-    }
+    const char *e = getenv("RELIFT_PIPE_KEYS");
+    bool on = e && *e && *e != '0';
     if (!on && !late)
         return;
-    char buf[640];
+    char buf[2048];
     int n = snprintf(buf, sizeof buf, "module %llx spec", (unsigned long long)sk->m);
     for (uint32_t i = 0; i < sk->nspec && n < (int)sizeof buf - 24; i++)
         n += snprintf(buf + n, sizeof buf - (size_t)n, " %x=%x", sk->map[i].constantID, sk->val[i]);
+    if (on && n > 0 && (size_t)n < sizeof buf) {
+        n += snprintf(buf + n, sizeof buf - (size_t)n,
+                      " state polygon=%x sample_mask=%x depth_clamp=%x conservative=%x negative_one_to_one=%x"
+                      " conservative_dilate=%x viewport_swizzle=%x provoking_last=%x last_viewport=%x depth_bounds=%x"
+                      " shading_rate=%x samples=%x alpha_to_coverage=%x sample_shading=%x has_locations=%x"
+                      " raster_samples=%x coverage_modulation=%x coverage_to_color=%x coverage_truncate=%x"
+                      " modulation_count=%x source=%s",
+                      sk->polygon, sk->sample_mask, sk->depth_clamp, sk->conservative, sk->negative_one_to_one,
+                      sk->conservative_dilate, sk->viewport_swizzle, sk->provoking_last, sk->last_viewport,
+                      sk->depth_bounds, sk->shading_rate, sk->samples, sk->alpha_to_coverage, sk->sample_shading,
+                      sk->has_locations, sk->raster_samples, sk->coverage_modulation, sk->coverage_to_color,
+                      sk->coverage_truncate, sk->modulation_count, t_quiet || t_release ? "warm" : "live");
+        for (uint32_t i = 0; i < 16 && n > 0 && n < (int)sizeof buf - 64; i++) {
+            if (i < 15 && sk->extra_swizzles[i])
+                n += snprintf(buf + n, sizeof buf - (size_t)n, " swizzle%u=%x", i + 1, sk->extra_swizzles[i]);
+            if (sk->locations[i] || sk->modulation_table[i])
+                n += snprintf(buf + n, sizeof buf - (size_t)n, " location%u=%x modulation%u=%x", i, sk->locations[i],
+                              i, sk->modulation_table[i]);
+        }
+    }
     rl_log(RL_LOG_INFO, "nvn", "pipe-key %s %s%s", what, late ? "LATE " : "", buf);
 }
 
@@ -1728,6 +1745,7 @@ static VkPipeline compute_in(table *t, VkPipelineLayout layout, nvn_shader_id m,
     pthread_mutex_unlock(&P.lock);
     if (late || rl_cfg()->trace_os)
         rl_log(RL_LOG_INFO, "nvn", "%scompute pipeline created in %.1f ms", late ? "late compile: " : "", dt / 1e6);
+    stage_key_log("compute pipeline", &sk, late);
     if (vr != VK_SUCCESS) {
         note_why("compute pipeline", vr);
         p = NULL;

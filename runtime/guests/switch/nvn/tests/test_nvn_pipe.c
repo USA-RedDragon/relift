@@ -466,6 +466,19 @@ static void cold_texture_kinds(bool warmed, uint32_t kind)
 
 TEST(nvn_pipe_cold_texture_kinds_make_one_fragment_library) { cold_texture_kinds(true, 0); }
 
+TEST(nvn_pipe_key_log_includes_baked_stage_state)
+{
+    setenv("RELIFT_PIPE_KEYS", "1", 1);
+    cold_texture_kinds(false, 0);
+    unsetenv("RELIFT_PIPE_KEYS");
+    if (!nvn_pipe_uses_libraries())
+        return;
+    char log[8192];
+    rl_log_tail(log, sizeof log, 20);
+    CHECK(strstr(log, "state polygon=") != NULL);
+    CHECK(strstr(log, "sample_mask=0") != NULL);
+}
+
 TEST(nvn_pipe_cold_texture_kinds_during_warmup_use_the_worker) { cold_texture_kinds(false, 0); }
 
 TEST(nvn_pipe_cold_texture_kinds_already_generic_use_the_worker)
