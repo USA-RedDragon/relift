@@ -1582,6 +1582,7 @@ static void bring_up(void)
         g.line_step = dp.limits.lineWidthGranularity;
         g.max_storage_range = dp.limits.maxStorageBufferRange;
         g.max_draw_indirect = dp.limits.maxDrawIndirectCount;
+        g.max_vertex_output_components = dp.limits.maxVertexOutputComponents;
         g.standard_samples = dp.limits.standardSampleLocations;
         g.sample_shading = feat.f2.features.sampleRateShading;
         g.formatless_write = feat.f2.features.shaderStorageImageWriteWithoutFormat;

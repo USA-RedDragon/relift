@@ -270,6 +270,8 @@ uint32_t *nvn_spirv_add_outputs(const uint32_t *w, size_t n, uint32_t mask, size
  * frag is not a float, or the variant cannot be made.
  */
 nvn_shader_id nvn_module_vertex_for(nvn_module *vert, nvn_module *frag);
+/** @brief The vertex module prepared for a direct vertex-to-fragment link at warm-up. */
+nvn_shader_id nvn_module_vertex_default(nvn_module *vert);
 /**
  * @brief Sets out[0] and out[1] (the vertex and fragment modules) of a draw with programs mods so every fragment input
  * has an output: a vertex program alone before the fragment one gets the outputs it lacks (nvn_module_vertex_for);

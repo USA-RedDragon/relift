@@ -572,13 +572,37 @@ static bool float_inputs(nvn_module *frag)
     return known == 2;
 }
 
+/** @brief Complete a partial block of four vec4 locations. Limit this to the first two blocks, leaving
+ * headroom for position, point size, clip/cull distances, layer and viewport outputs. A direct link may
+ * consume any subset of the added locations: like the exact link they all carry UNWRITTEN_VARYING. */
+static uint32_t vertex_padding(const nvn_module *vert)
+{
+    if (vert->stage != (int)NVN_STAGE_VERTEX || !vert->outputs || vert->outputs > 0xffu)
+        return 0;
+    uint32_t count = vert->outputs <= 0xfu ? 4 : 8;
+    return g.max_vertex_output_components >= 4 * count + 32 ? ((1u << count) - 1) & ~vert->outputs : 0;
+}
+
+nvn_shader_id nvn_module_vertex_default(nvn_module *vert)
+{
+    uint32_t mask = vertex_padding(vert);
+    nvn_shader_id v = mask ? variant_for(vert, mask) : 0;
+    return v ? v : vert->id;
+}
+
 nvn_shader_id nvn_module_vertex_for(nvn_module *vert, nvn_module *frag)
 {
     uint32_t missing = frag->inputs & ~vert->outputs;
     if (!missing)
-        return vert->id;
+        return nvn_module_vertex_default(vert);
     if (vert->stage != (int)NVN_STAGE_VERTEX || !float_inputs(frag))
         return 0;
+    uint32_t mask = vertex_padding(vert);
+    if (!(missing & ~mask)) {
+        nvn_shader_id v = variant_for(vert, mask);
+        if (v)
+            return v;
+    }
     return variant_for(vert, missing);
 }
 

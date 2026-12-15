@@ -264,13 +264,13 @@ static void maps_check(void)
 }
 
 /** @brief The key of a draw that uses module m alone in its stage with the specialization constants it starts with. */
-void nvn_warm_key(nvn_pipe_key *k, const nvn_module *m, uint32_t stage)
+void nvn_warm_key(nvn_pipe_key *k, nvn_module *m, uint32_t stage)
 {
     nvn_gfx st;
     memset(&st, 0, sizeof st);
     nvn_gfx_init(&st);
     memset(k, 0, sizeof *k);
-    k->mods[stage] = m->id;
+    k->mods[stage] = stage == 0 ? nvn_module_vertex_default(m) : m->id;
     nvn_module_default_spec(m, &k->nspec[stage], k->spec_map[stage], k->spec[stage]);
     if (stage == 1 && m->alpha_test && k->nspec[stage] < NVN_MAX_SPECS) {
         k->spec_map[stage][k->nspec[stage]] = (VkSpecializationMapEntry){ ALPHA_FUNC_SPEC, 4 * k->nspec[stage], 4 };

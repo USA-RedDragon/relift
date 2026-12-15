@@ -375,7 +375,7 @@ bool nvn_spec_at_run_time(uint32_t n, const VkSpecializationMapEntry *map, uint3
  * library a first draw links is the one the warm-up made.
  */
 struct nvn_module;
-void nvn_warm_key(nvn_pipe_key *k, const struct nvn_module *m, uint32_t stage);
+void nvn_warm_key(nvn_pipe_key *k, struct nvn_module *m, uint32_t stage);
 /**
  * @brief Whether the keys and cache are due to be written at now (clock ns): something changed, and the last write is
  * a minute old, or a pipeline compiled during play (at late_at, 0 for none) two seconds ago. A saver thread writes
