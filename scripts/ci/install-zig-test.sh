@@ -16,6 +16,15 @@ tar() {
   return 1
 }
 export -f curl tar
+export transfer_status=28
+metadata=$(scripts/ci/install-zig.sh --cache-info)
+case "$(uname -s)" in
+  Darwin) name=zig-aarch64-macos-$ZIG_VERSION sum=$ZIG_SHA256_AARCH64_MACOS ;;
+  Linux) name=zig-x86_64-linux-$ZIG_VERSION sum=$ZIG_SHA256 ;;
+esac
+grep -Fxq "key=$name-$sum" <<<"$metadata"
+grep -Fxq "path=$work/$name.tar.xz" <<<"$metadata"
+[ ! -e "$work/attempts" ]
 for transfer_status in 0 28; do
   export transfer_status
   : >"$work/attempts"
