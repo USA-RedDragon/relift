@@ -160,7 +160,11 @@ int rl_gc_lc_dma(rl_gc *m, uint32_t dmau, uint32_t dmal)
 
 void rl_gc_set_rtc(rl_gc *m, uint64_t unix_s) { m->rtc_base = unix_s > 946684800u ? unix_s - 946684800u : 0; }
 
-void rl_gc_set_now(rl_gc *m, uint64_t tb) { m->now = tb; }
+void rl_gc_set_scanout(rl_gc *m, rl_gc_scanout_fn *fn, void *user)
+{
+    m->scanout = fn;
+    m->scanout_user = user;
+}
 
 static uint16_t stored_u16(const rl_gc *m, uint32_t a)
 {
@@ -284,6 +288,28 @@ uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n)
 static uint32_t stored_u32(const rl_gc *m, uint32_t a)
 {
     return (uint32_t)stored_u16(m, a) << 16 | stored_u16(m, a + 2u);
+}
+
+void rl_gc_set_now(rl_gc *m, uint64_t tb)
+{
+    uint64_t before = m->now, field = tb / RL_GC_VI_FIELD;
+    m->now = tb;
+    if (!m->scanout || field <= before / RL_GC_VI_FIELD)
+        return;
+    uint16_t control = stored_u16(m, 0xcc002002u);
+    uint16_t picture = stored_u16(m, 0xcc002048u);
+    uint32_t height = (stored_u16(m, 0xcc002000u) >> 4) & 1023;
+    uint32_t width = ((picture >> 8) & 127) * 16u;
+    uint32_t stride = (picture & 255) * 32u;
+    uint32_t top = stored_u32(m, 0xcc00201cu);
+    bool bottom = !(control & 4) && (field & 1);
+    uint32_t base = (bottom ? stored_u32(m, 0xcc002024u) : top) & 0xffffff;
+    /* POFF in the top register controls the addressing unit of both fields. */
+    if (top & (1u << 28))
+        base <<= 5;
+    if ((control & 3) == 1 && width && height && stride && base &&
+        base + (uint64_t)(height - 1) * stride + width * 2 <= RL_GC_MEM1_SIZE)
+        m->scanout(m->scanout_user, base, width, height, stride);
 }
 
 static void set_stored_u32(rl_gc *m, uint32_t a, uint32_t v)

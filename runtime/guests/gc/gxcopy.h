@@ -37,5 +37,7 @@ typedef struct gx_source {
 
 void gx_efb_rgba(uint32_t word, uint32_t fmt, uint8_t *out);
 void gx_texture_copy(gx_memory mem, const gx_source *src);
+void gx_display_copy(gx_memory mem, const gx_source *src);
+void gx_scanline(const uint8_t *src, uint8_t *out, unsigned width);
 
 #endif

@@ -1,0 +1,82 @@
+/**
+ * @file test_xfb.c
+ * @brief Display copies into guest RAM, including the VI's later selection of a field.
+ */
+#include "runner.h"
+
+#include "gc.h"
+#include "gxvk.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+static void fill(rl_gxvk *g, unsigned x, unsigned y, unsigned w, unsigned h, uint32_t rgba)
+{
+    rlfl_copy c = { .to_texture = 1, .src = { x, y, w, h }, .clear_color = 1, .clear_rgba = rgba };
+    rl_gxvk_copy(g, &c);
+}
+
+TEST(gx_display_copy_writes_yuyv_and_preserves_partial_rows)
+{
+    setenv("VK_LOADER_DRIVERS_SELECT", "*lvp*", 0);
+    rl_gxvk_require();
+    rl_gxvk *g = rl_gxvk_create();
+    if (!g)
+        return;
+    uint8_t mem[512];
+    memset(mem, 0xa5, sizeof mem);
+    rl_gxvk_set_mem1(g, mem, sizeof mem, NULL);
+    for (unsigned x = 0; x < 16; x++)
+        fill(g, x, 0, 1, 1, x & 1 ? 0x0000ffffu : 0xff0000ffu);
+    fill(g, 0, 1, 16, 1, 0xffffffffu);
+    rlfl_copy c = { .dest = 32, .src = { 0, 0, 16, 2 }, .stride = 96, .filter = { 0, 64, 0 },
+                    .clamp = 3, .y_scale = 128, .invert = 1 };
+    rl_gxvk_copy(g, &c);
+    /* Dolphin SW EncodeXFB: U and V are both centred on the first pixel of a pair (1:2:1). */
+    static const uint8_t bars[] = { 82, 127, 41, 207, 82, 165, 41, 175 };
+    CHECK(memcmp(mem + 32, bars, sizeof bars) == 0);
+    CHECK_EQ(mem[31], 0xa5);
+    CHECK_EQ(mem[64], 0xa5);
+    CHECK_EQ(mem[224], 235);
+    CHECK_EQ(mem[320], 0xa5);
+    c.dest = 64;
+    c.src[1] = 1;
+    c.src[3] = 1;
+    rl_gxvk_copy(g, &c);
+    CHECK(memcmp(mem + 32, bars, sizeof bars) == 0);
+    CHECK_EQ(mem[64], 235);
+    CHECK_EQ(mem[95], 128);
+    CHECK_EQ(mem[96], 0xa5);
+    CHECK_EQ(mem[160], 0xa5);
+    uint8_t frame[512];
+    uint32_t w, h;
+    CHECK_EQ(rl_gxvk_frame(g, frame, sizeof frame, &w, &h), 0);
+    rl_gc *machine = rl_gc_create();
+    CHECK(machine != NULL);
+    rl_gc_set_scanout(machine, rl_gxvk_scanout, g);
+    rl_gc_write(machine, 0xcc002000u, 2, 1 << 4);
+    rl_gc_write(machine, 0xcc002002u, 2, 5);
+    rl_gc_write(machine, 0xcc002048u, 2, 0x103);
+    rl_gc_write(machine, 0xcc00201cu, 4, 0x10000001);
+    rl_gc_set_now(machine, RL_GC_VI_FIELD);
+    CHECK_EQ(rl_gxvk_frame(g, frame, sizeof frame, &w, &h), 1);
+    CHECK_EQ(w, 16);
+    CHECK_EQ(h, 1);
+    CHECK_EQ(frame[0], 203);
+    CHECK_EQ(frame[1], 13);
+    CHECK_EQ(frame[2], 75);
+    rl_gc_write(machine, 0xcc00201cu, 4, 0x10000002);
+    rl_gc_set_now(machine, RL_GC_VI_FIELD + 1);
+    CHECK_EQ(rl_gxvk_frame(g, frame, sizeof frame, &w, &h), 1);
+    CHECK_EQ(frame[0], 203);
+    rl_gc_set_now(machine, RL_GC_VI_FIELD * 2);
+    CHECK_EQ(rl_gxvk_frame(g, frame, sizeof frame, &w, &h), 2);
+    CHECK_EQ(frame[0], 255);
+    rl_gc_write(machine, 0xcc002002u, 2, 1);
+    rl_gc_write(machine, 0xcc002024u, 4, 1);
+    rl_gc_set_now(machine, RL_GC_VI_FIELD * 3);
+    CHECK_EQ(rl_gxvk_frame(g, frame, sizeof frame, &w, &h), 3);
+    CHECK_EQ(frame[0], 203);
+    rl_gc_destroy(machine);
+    rl_gxvk_destroy(g);
+}

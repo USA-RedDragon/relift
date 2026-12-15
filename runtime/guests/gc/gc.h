@@ -109,6 +109,9 @@ void rl_gc_set_rtc(rl_gc *m, uint64_t unix_s);
 /** @brief Sets the time the devices see, in time base ticks of the CPU clock (the guest's time base writes do not move
  * it: the video's beam does not follow them); the run layer calls it before each device access. */
 void rl_gc_set_now(rl_gc *m, uint64_t tb);
+/** @brief The VI samples this field of the guest XFB at a field boundary. Stride is in bytes. */
+typedef void rl_gc_scanout_fn(void *user, uint32_t addr, uint32_t width, uint32_t height, uint32_t stride);
+void rl_gc_set_scanout(rl_gc *m, rl_gc_scanout_fn *fn, void *user);
 /** @brief The time base at which the next display interrupt not raised yet asserts; UINT64_MAX when none is enabled. */
 uint64_t rl_gc_vi_next(const rl_gc *m);
 /** @brief Whether the CPU's external interrupt line is raised (PI INTSR & INTMR). */
