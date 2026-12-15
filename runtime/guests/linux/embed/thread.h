@@ -18,6 +18,34 @@ static int sysv_call(rl_ctx *c, uint8_t *mem, uint64_t pc, uint64_t arg)
     return rc;
 }
 
+static void sysv_qsort(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t base = c->r[7], count = c->r[6], size = c->r[2], cmp = c->r[1];
+    if (count < 2 || !size)
+        return;
+    if (count > SIZE_MAX / size) {
+        embed_fault(c, MEMORY);
+        return;
+    }
+    if (!embed_access(c, base, count * size, 1, 1))
+        return;
+    for (uint64_t i = 1; i < count; ++i) {
+        for (uint64_t j = i; j; --j) {
+            uint64_t right = base + j * size, left = right - size;
+            c->r[6] = right;
+            if (sysv_call(c, mem, cmp, left))
+                return;
+            if ((int32_t)c->r[0] <= 0)
+                break;
+            for (uint64_t k = 0; k < size; ++k) {
+                uint8_t temp = mem[left + k];
+                mem[left + k] = mem[right + k];
+                mem[right + k] = temp;
+            }
+        }
+    }
+}
+
 static void sysv_once(rl_ctx *c, uint8_t *mem)
 {
     uint64_t p = c->r[7];
