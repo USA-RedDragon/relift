@@ -10,7 +10,12 @@
 #define PUBLIC __attribute__((visibility("default")))
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 enum { SUCCESS, ARGUMENT, IMPORT, MEMORY, GUEST, BUSY, RESOURCE };
-enum { SPACE = 65536, STACK = 262144, GATE_BASE = 4096 };
+#ifdef EMBED_SYSV
+enum { STACK = 8 * 1024 * 1024 };
+#else
+enum { STACK = 262144 };
+#endif
+enum { SPACE = 65536, GATE_BASE = 4096 };
 #define TLS_STRIDE_FOR(n) (((n) + 16 + SPACE - 1) & ~(uint64_t)(SPACE - 1))
 #define TLS_STRIDE TLS_STRIDE_FOR(sizeof tls_template - 1)
 #ifndef EMBED_FRAME
