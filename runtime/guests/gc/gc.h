@@ -164,6 +164,9 @@ uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n);
 /** @brief A CPU write of n (1, 2 or 4) bytes of v at virtual address a outside plain MEM1. */
 void rl_gc_write(rl_gc *m, uint32_t a, unsigned n, uint32_t v);
 
+/** @brief Next device wakeup in time-base ticks, or UINT64_MAX when idle. */
+uint64_t rl_gc_audio_next(const rl_gc *m);
+
 /** @brief The locked cache's 16 KiB (guest byte order). */
 uint8_t *rl_gc_lc(rl_gc *m);
 
