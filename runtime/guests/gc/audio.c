@@ -119,9 +119,7 @@ void rl_gc_dsp_write(rl_gc *m, uint32_t offset, uint16_t v)
         m->dsp_control = (m->dsp_control & (0x200 | (0xa8 & ~v))) | (v & 0x0d56);
         if (v & 1) {
             rl_gc_dsp_write(m, 0x5036, 0);
-            m->dsp_mail = true;
-            m->dsp_mail_value = RL_GC_DSP_BOOT_MAIL;
-            m->dsp_mail_at = m->now + RL_GC_DSP_BOOT_DELAY;
+            rl_gc_dsp_reset(m);
         }
         return;
     case 0x5012: v &= 0x7f; break;
@@ -139,6 +137,11 @@ void rl_gc_dsp_write(rl_gc *m, uint32_t offset, uint16_t v)
     }
     m->stored[offset] = (uint8_t)(v >> 8);
     m->stored[offset + 1] = (uint8_t)v;
+    if (offset == 0x5002) {
+        uint32_t mail = word(m, 0x5000);
+        m->stored[0x5000] &= 0x7f;
+        rl_gc_dsp_mail(m, mail);
+    }
     if (offset == 0x502a)
         ar_dma(m);
     if (offset == 0x5036) {
