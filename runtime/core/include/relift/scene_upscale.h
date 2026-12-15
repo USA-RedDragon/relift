@@ -27,6 +27,8 @@ enum {
     RL_UPSCALE_TRANSFER_LINEAR,
     /** @brief color is the square root of the picture (a perceptual encoding some games give their own upscale). */
     RL_UPSCALE_TRANSFER_SQRT,
+    /** @brief Raw sRGB bytes via UNORM views: linearize before upscaling and encode again before UI blending. */
+    RL_UPSCALE_TRANSFER_SRGB,
     RL_UPSCALE_TRANSFERS
 };
 

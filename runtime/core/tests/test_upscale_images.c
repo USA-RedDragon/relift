@@ -927,6 +927,46 @@ TEST(upscale_expands_packed_vendor_colour_without_decoding_the_transfer)
     image_free(&src);
 }
 
+TEST(sceneup_srgb_roundtrip_stages_linear_colour_and_preserves_alpha)
+{
+    if (!start())
+        return;
+    rl_post_device d = device();
+    rl_scenein *s = rl_scenein_new(&d);
+    CHECK(s);
+    img src = image(1, 1, VK_FORMAT_R8G8B8A8_UNORM, 4), dst = image(1, 1, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    uint32_t enc = 0x807f0aff, got;
+    fill(&src, &enc);
+    fill(&dst, NULL);
+    rl_upscale_inputs in = { .color = view_of(&src), .out = view_of(&dst), .in = { 0, 0, 1, 1 },
+                             .out_rect = { 0, 0, 1, 1 }, .color_transfer = RL_UPSCALE_TRANSFER_SRGB }, stage;
+    begin();
+    barrier_all();
+    CHECK(rl_scenein_before(s, (uint64_t)(uintptr_t)T.cb, &in, &stage, true));
+    barrier_all();
+    submit();
+    CHECK_EQ(stage.color_transfer, RL_UPSCALE_TRANSFER_LINEAR);
+    img converted = { .image = (VkImage)(uintptr_t)stage.color.image, .w = 1, .h = 1, .bpp = 8 };
+    uint16_t rgba[4];
+    read_back(&converted, rgba);
+    CHECK_EQ(rgba[0], 0x3c00);
+    CHECK(abs((int)rgba[1] - 0x1a37) <= 1);
+    CHECK(abs((int)rgba[2] - 0x32cb) <= 1);
+    CHECK_EQ(rgba[3], 0x3804);
+    img output = { .image = (VkImage)(uintptr_t)stage.out.image, .w = 1, .h = 1, .bpp = 8 };
+    fill(&output, rgba);
+    begin();
+    barrier_all();
+    CHECK(rl_scenein_after(s, (uint64_t)(uintptr_t)T.cb, &in));
+    barrier_all();
+    submit();
+    read_back(&dst, &got);
+    CHECK_EQ(got, enc);
+    rl_scenein_free(s);
+    image_free(&src);
+    image_free(&dst);
+}
+
 TEST(upscale_decodes_a_square_root_colour_into_the_output)
 {
     if (!start())

@@ -152,8 +152,8 @@ typedef struct rl_upscale_inputs {
     /** @brief The game's clip depth runs from -1 to 1 for the depth image's 0 to 1 (NVN's default), for camera_motion. */
     bool depth_minus_one;
     /**
-     * @brief How color encodes the picture out gets (RL_UPSCALE_TRANSFER_*): the choice upscales the encoded colour
-     * and its result is decoded into out. 0, linear, writes it as it is.
+     * @brief How color encodes the picture (RL_UPSCALE_TRANSFER_*). Linear is unchanged. SQRT is decoded after
+     * upscaling; SRGB is decoded before upscaling and encoded again for the native UI attachment.
      */
     uint32_t color_transfer;
 } rl_upscale_inputs;

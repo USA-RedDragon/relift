@@ -737,6 +737,8 @@ bool rl_upscaler_record(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs *i
     /* External providers share a sampled RGBA16F input for RGB9E5, which has no FFX surface format. */
     bool expand = in->color.format == 123 && (u->choice == RL_UPSCALE_DLSS || u->choice == RL_UPSCALE_FSR4 ||
                                               u->choice == RL_UPSCALE_XESS);
+    if (in->color_transfer == RL_UPSCALE_TRANSFER_SRGB)
+        expand = true;
     if (!motion && !expand && !rl_scenein_decodes(in)) {
         if (!record_choice(u, cmd, in))
             return false;
