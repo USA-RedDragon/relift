@@ -13,6 +13,9 @@ pub(super) struct ModsView {
     focus: Option<usize>,
     /// The bundled row whose ••• menu is open.
     bundled_focus: Option<usize>,
+    /// The Options button that opened the options screen, so going back lands on it again.
+    from: Option<egui::Id>,
+    restore: Option<egui::Id>,
     pub(super) catalog: Vec<crate::options::Bundled>,
     values: Option<crate::options::Values>,
     /// The bundled mod whose options are open.
@@ -31,6 +34,7 @@ struct Picker {
 
 fn action(ui: &mut Ui, label: &str) -> bool {
     ui.add(egui::Button::new(RichText::new(label).font(bold(13.))).min_size(vec2(0., 44.)))
+        .nav()
         .clicked()
 }
 
@@ -40,6 +44,7 @@ fn small(ui: &mut Ui, label: &str, color: Color32) -> bool {
         egui::Button::new(RichText::new(label).font(bold(13.)).color(color))
             .min_size(vec2(0., 36.)),
     )
+    .nav()
     .clicked()
 }
 
@@ -57,6 +62,7 @@ fn well(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
 
 fn link(ui: &mut Ui, label: &str) -> bool {
     ui.add(egui::Button::new(RichText::new(label).color(ACCENT).font(bold(15.))).frame(false))
+        .nav()
         .clicked()
 }
 
@@ -88,12 +94,23 @@ fn controls(ui: &mut Ui, r: Rect, phone: bool, (up, down): (bool, bool)) -> Opti
     let w = arrow_w(phone);
     let left = r.right() - w * if phone { 1. } else { 3. };
     let mut event = None;
-    for (k, name, enabled) in [(1, "Move earlier", up), (2, "Move later", down), (3, "Manage", true)] {
+    for (k, name, enabled) in [
+        (1, "Move earlier", up),
+        (2, "Move later", down),
+        (3, "Manage", true),
+    ] {
         if phone && k != 3 {
             continue;
         }
         let rect = Rect::from_min_size(
-            pos2(if phone { left } else { left + f32::from(k - 1) * w }, r.top()),
+            pos2(
+                if phone {
+                    left
+                } else {
+                    left + f32::from(k - 1) * w
+                },
+                r.top(),
+            ),
             vec2(w, r.height()),
         );
         let c = rect.center();
@@ -105,11 +122,15 @@ fn controls(ui: &mut Ui, r: Rect, phone: bool, (up, down): (bool, bool)) -> Opti
             let sign = if k == 1 { -1. } else { 1. };
             let tip = c + vec2(0., 4. * sign);
             let stroke = Stroke::new(1., if enabled { INK } else { LINE });
-            for d in [vec2(0., -8. * sign), vec2(-2., -2. * sign), vec2(2., -2. * sign)] {
+            for d in [
+                vec2(0., -8. * sign),
+                vec2(-2., -2. * sign),
+                vec2(2., -2. * sign),
+            ] {
                 ui.painter().line_segment([tip, tip + d], stroke);
             }
         }
-        if enabled && button(ui, rect, name) {
+        if enabled && button(ui, rect, name, Role::Button) {
             event = Some(k);
         }
     }
@@ -165,6 +186,8 @@ impl ModsView {
             bundled,
             focus: None,
             bundled_focus: None,
+            from: None,
+            restore: None,
             picker: None,
             note: String::new(),
         })
@@ -172,6 +195,11 @@ impl ModsView {
 
     /// One step up: the options screen goes back to the list. False when already at the list.
     pub fn back(&mut self) -> bool {
+        self.close_options()
+    }
+
+    fn close_options(&mut self) -> bool {
+        self.restore = self.from.take();
         self.options.take().is_some()
     }
 
@@ -216,7 +244,10 @@ impl ModsView {
         } else if self.changed(false) {
             ("Applies next launch", "No rebuild required.".into())
         } else {
-            ("No pending changes", "Enabled mods match the last build.".into())
+            (
+                "No pending changes",
+                "Enabled mods match the last build.".into(),
+            )
         }
     }
 
@@ -343,7 +374,9 @@ impl ModsView {
                 } else {
                     "Code patch"
                 };
-                let button = ui.add_sized([ui.available_width(), 44.], egui::Button::new(""));
+                let button = ui
+                    .add_sized([ui.available_width(), 44.], egui::Button::new(""))
+                    .nav();
                 let r = button.rect;
                 let text = ui
                     .painter()
@@ -424,7 +457,7 @@ impl ModsView {
             egui::FontId::proportional(12.),
             MUT,
         );
-        let mut event = button(ui, label, &row.name).then_some(0);
+        let mut event = button(ui, label, &row.name, Role::Toggle).then_some(0);
         let last = self.model.rows.len();
         if let Some(k) = controls(ui, r, phone, (i != 0, i + 1 != last)) {
             event = Some(k);
@@ -479,6 +512,9 @@ impl ModsView {
     }
 
     pub fn show(&mut self, ui: &mut Ui, phone: bool, dropped: &[Option<PathBuf>]) {
+        if let Some(id) = self.restore.take() {
+            super::navigation::restore(ui.ctx(), id);
+        }
         if self.options.is_some() {
             return self.options_screen(ui, phone);
         }

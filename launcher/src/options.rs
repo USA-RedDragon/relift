@@ -277,7 +277,12 @@ pub(crate) fn save_order(project: &Path, mods: &[Bundled]) -> io::Result<()> {
 
 /// Put the mods in the saved order; mods the order does not name keep their place after the named ones.
 pub(crate) fn apply_order(mods: &mut [Bundled], order: &[String]) {
-    mods.sort_by_key(|m| order.iter().position(|n| *n == m.name).unwrap_or(usize::MAX));
+    mods.sort_by_key(|m| {
+        order
+            .iter()
+            .position(|n| *n == m.name)
+            .unwrap_or(usize::MAX)
+    });
 }
 
 /// Show a number as its setting's `number_format` says: up to that many decimals without trailing zeros,
@@ -292,7 +297,10 @@ pub(crate) fn show(format: &str, v: f64) -> String {
         .collect();
     let mut digits = format!("{v:.decimals$}");
     if digits.contains('.') {
-        digits = digits.trim_end_matches('0').trim_end_matches('.').to_owned();
+        digits = digits
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_owned();
     }
     let unit = if unit == "x" { "×" } else { &unit };
     format!("{digits}{unit}")

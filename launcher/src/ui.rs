@@ -245,11 +245,11 @@ mod components_view;
 mod gamepad;
 mod hints;
 mod keyboard;
+mod mods_view;
 pub use gamepad::Gamepads;
 mod navigation;
 pub use navigation::Navigate;
 use navigation::{Register, Role};
-mod mods_view;
 mod preferences;
 mod updates;
 pub use settings_view::default_components_root;
@@ -970,8 +970,6 @@ impl Launcher {
                             self.action = i;
                         }
                         if item.clicked() {
-                            queue.send(event(game.id.clone()));
-                        if ui.add(button).clicked() {
                             self.project_action(game.id.clone(), event(game.id.clone()), queue);
                             self.expanded = None;
                         }
