@@ -826,3 +826,47 @@ int main(void) {
         "wasm-message-channels-deliver-on-a-later-task",
     );
 }
+#[test]
+fn datetime_options_report_the_requested_zone() {
+    run(
+        r#"(module
+      (import "./t.js" "fmt" (func (param externref externref) (result externref)))
+      (import "./t.js" "resolved" (func (param externref) (result externref)))
+)"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        fmt: function(arg0, arg1) {
+            const ret = new Intl.DateTimeFormat(arg0, arg1);
+            return ret;
+        },
+        resolved: function(arg0) {
+            const ret = arg0.resolvedOptions();
+            return ret;
+        },
+    };
+}"#,
+        r#"
+#include <assert.h>
+#include "bindgen.h"
+
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm=r,.loop=rlw_loop_new(r,NULL,NULL)};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    uint64_t a[]={RLW_UNDEFINED,rlw_object(r)},fmt,options;
+    rlw_set(r,a[1],"timeZone",rlw_string(r,"Asia/Tokyo",10));
+    assert(!rl_wasm_call(c,mem,0,a,&fmt));
+    assert(!rl_wasm_call(c,mem,1,&fmt,&options));
+    rlw_val tz=rlw_get(r,options,"timeZone");
+    assert(!strcmp(rlw_str(r,tz,NULL),"Asia/Tokyo"));
+    rlw_loop_free(host.loop);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-datetime-options-report-the-requested-zone",
+    );
+}

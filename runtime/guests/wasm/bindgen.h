@@ -22,6 +22,7 @@ typedef struct rlw_view {
 } rlw_view;
 
 const rlw_view *rlw_as_view(rlw_realm *r, rlw_val v);
+rlw_val rlw_datetime(rlw_realm *r, rlw_val options);
 double rlw_now(void);
 rlw_val rlw_date(rlw_realm *r, double ms);
 rlw_val rlw_memory(rl_ctx *c, uint8_t *mem);
