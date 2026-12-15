@@ -44,6 +44,11 @@ typedef struct {
     struct embed_vk *vk;
 #ifdef EMBED_WIN64
     int drive_c; /* descriptor + 1; zero means no drive mapped */
+    struct win_crypto_slot {
+        const void *record;
+        uint64_t context, store;
+        unsigned kind, cert;
+    } crypto[64];
     struct win_file {
         int fd;
         void *search;

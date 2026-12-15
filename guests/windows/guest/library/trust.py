@@ -48,7 +48,45 @@ subprocess.run(['clang', '--target=x86_64-pc-windows-msvc', '-O2', '-c', '-x', '
                input=br'''
 __declspec(dllimport) void *LoadLibraryW(const unsigned short *);
 __declspec(dllimport) void *GetProcAddress(void *,const char *);
+__declspec(dllimport) int lstrcmpA(const char *,const char *);
+__declspec(dllimport) int FileTimeToSystemTime(void *,unsigned short *);
 int start(void){return 1;}
+typedef unsigned long long word;
+__declspec(dllexport) unsigned query(void){
+    void *dll=LoadLibraryW(L"crypt32.dll");
+    if (!dll) return 1;
+    int (*query)(unsigned,const void *,unsigned,unsigned,unsigned,unsigned *,unsigned *,unsigned *,word *,word *,void *)=GetProcAddress(dll,"CryptQueryObject");
+    int (*param)(word,unsigned,unsigned,void *,unsigned *)=GetProcAddress(dll,"CryptMsgGetParam");
+    word (*find)(word,unsigned,unsigned,unsigned,void *,word)=GetProcAddress(dll,"CertFindCertificateInStore");
+    unsigned (*name)(word,unsigned,unsigned,void *,char *,unsigned)=GetProcAddress(dll,"CertGetNameStringA");
+    int (*release)(word)=GetProcAddress(dll,"CertFreeCertificateContext");
+    int (*close_store)(word,unsigned)=GetProcAddress(dll,"CertCloseStore");
+    int (*close_msg)(word)=GetProcAddress(dll,"CryptMsgClose");
+    if (!query || !param || !find || !name || !release || !close_store || !close_msg) return 2;
+    word store,msg,info[24],signer[400]; unsigned enc,kind,fmt,len=0;
+    if (!query(1,L"C:\\test.dll",1024,2,0,&enc,&kind,&fmt,&store,&msg,0)) return 3;
+    if (enc!=0x10001 || kind!=10 || fmt!=1 || !param(msg,6,0,0,&len) || len<136 || len>sizeof signer) return 4;
+    if (!param(msg,6,0,signer,&len) || !signer[1] || !signer[3] || !signer[13]) return 5;
+    int (*decode)(unsigned,const char *,void *,unsigned,unsigned,void *,void *,unsigned *)=GetProcAddress(dll,"CryptDecodeObjectEx");
+    word *attrs=(word *)signer[14]; word filetime=0;
+    for (unsigned i=0;i<(unsigned)signer[13];++i) {
+        word *value=(word *)attrs[i*3+2];
+        unsigned size=8;
+        if (decode && decode(enc,(char *)attrs[i*3],(void *)value[1],(unsigned)value[0],0,0,&filetime,&size)) break;
+    }
+    unsigned short utc[8];
+    if (!filetime || !FileTimeToSystemTime(&filetime,utc) || utc[0]<2000 || utc[1]>12) return 10;
+    if (!lstrcmpA("one","two") || lstrcmpA("a","a")) return 11;
+    info[1]=signer[3]; info[2]=signer[4]; info[6]=signer[1]; info[7]=signer[2];
+    word cert=find(store,enc,0,0xb0000,info,0);
+    char subject[64];
+    if (!cert || name(cert,4,0,0,subject,64)!=15) return 6;
+    for (unsigned i=0;i<15;++i) if(subject[i]!="Fixture Signer"[i]) return 7;
+    info[1]=0;
+    if (find(store,enc,0,0xb0000,info,0)) return 8;
+    if (!release(cert) || !close_store(store,0) || !close_msg(msg) || param(msg,6,0,0,&len)) return 9;
+    return 0;
+}
 __declspec(dllexport) unsigned run(void){
     void *dll=LoadLibraryW(L"wintrust.dll");
     if (!dll) return 1;
@@ -62,7 +100,7 @@ __declspec(dllexport) unsigned run(void){
 subprocess.run(['llvm-dlltool', '-m', 'i386:x86-64', '-d', src/'kernel32.def', '-l', 'kernel32.lib'], check=True)
 subprocess.run(['lld-link', '/dll', '/nodefaultlib', '/entry:start', '/base:0x10000', '/out:unsigned.dll', 'test.obj', 'kernel32.lib'], check=True)
 signed = sign(bytearray(Path('unsigned.dll').read_bytes()))
-Path('abi.toml').write_text('namespace="trust"\n[exports]\nrun="u64()"\n')
+Path('abi.toml').write_text('namespace="trust"\n[exports]\nrun="u64()"\nquery="u64()"\n')
 Path('relift.toml').write_text('[library]\nguest="windows"\nroot="test.dll"\nabi="abi.toml"\nnamespace="trust"\ntrust-roots="ca.pem"\n')
 for offset, expected in [(None, True), (2, False), (-50, False)]:
     sample = signed.copy()
@@ -92,12 +130,15 @@ int main(void) {
     trust_config cfg={.size=sizeof cfg,.version=TRUST_ABI,.drive_c="."};
     uint64_t r=0;
     if (trust_open(&cfg,&instance) || trust_call_run(instance,&r)) return 1;
+    if (getenv("QUERY") && trust_call_query(instance,&r)) return 2;
     printf("%x\n",(unsigned)r);
     return trust_close(instance);
 }''', check=True)
         assert subprocess.check_output(['./test']).strip() == b'0', 'signed file rejected'
         expired = subprocess.check_output(['./test'], env={**os.environ, 'FIXTURE_EXPIRED': '1'}).strip()
         assert expired == b'800b0101', 'expired signing certificate accepted'
+        result = subprocess.check_output(['./test'], env={**os.environ, 'QUERY':'1'}).strip()
+        assert result == b'0', ('query signed file', result)
         changed = sample.copy()
         changed[2] ^= 1
         Path('test.dll').write_bytes(changed)

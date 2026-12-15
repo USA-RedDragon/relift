@@ -114,6 +114,8 @@ pub const SERVICES: &[&str] = &[
     "kernel32!QueryPerformanceFrequency",
     "kernel32!QueryPerformanceCounter",
     "kernel32!GetSystemTimeAsFileTime",
+    "kernel32!FileTimeToSystemTime",
+    "kernel32!lstrcmpA",
     "kernel32!IsProcessorFeaturePresent",
     "kernel32!DisableThreadLibraryCalls",
     "kernel32!LoadLibraryA",
@@ -209,6 +211,15 @@ pub const SERVICES: &[&str] = &[
     "advapi!RegOpenKeyExW",
     "advapi!RegCloseKey",
     "wintrust!WinVerifyTrust",
+    "crypt32!CryptQueryObject",
+    "crypt32!CryptMsgGetParam",
+    "crypt32!CertFindCertificateInStore",
+    "crypt32!CertGetNameStringA",
+    "crypt32!CertGetIssuerCertificateFromStore",
+    "crypt32!CertFreeCertificateContext",
+    "crypt32!CryptMsgClose",
+    "crypt32!CertCloseStore",
+    "crypt32!CryptDecodeObjectEx",
 ];
 
 /// The service an import names: the CRT (`ucrtbase`, `vcruntime140`, the
@@ -225,6 +236,8 @@ pub fn service_key(dll: &str, symbol: &str) -> Option<String> {
             "ucrtbase.dll" | "msvcrt.dll" | "vcruntime140.dll" | "vcruntime140_1.dll"
         ) {
         "crt"
+    } else if dll == "crypt32.dll" {
+        "crypt32"
     } else if dll == "wintrust.dll" {
         "wintrust"
     } else if dll.starts_with("msvcp140") {

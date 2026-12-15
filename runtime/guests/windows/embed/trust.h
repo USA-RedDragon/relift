@@ -1,9 +1,18 @@
 /* Offline generic verification, limited to the exact files checked at build time. */
+struct win_buffer { unsigned size; const unsigned char *data; const unsigned *fixups; };
+struct win_cert { const char *name; struct win_buffer context; };
+struct win_record {
+    uint64_t start, end;
+    size_t size;
+    const char *digest;
+    struct win_buffer signer;
+    const struct win_cert *certs;
+};
 #ifdef EMBED_TRUSTED_IMAGES
 #include <relift/datacheck.h>
-static uint32_t win_verified_file(int fd)
+static const struct win_record trusted[] = {EMBED_TRUSTED_IMAGES {0}};
+static uint32_t win_verified_file(int fd, const struct win_record **record)
 {
-    static const struct { uint64_t start, end; size_t size; const char *digest; } trusted[] = {EMBED_TRUSTED_IMAGES {0, 0, 0, NULL}};
     struct stat st;
     if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0)
         return 0x80096010u;
@@ -28,6 +37,7 @@ static uint32_t win_verified_file(int fd)
             time_t now = time(NULL);
             if (now < 0 || (uint64_t)now < trusted[i].start || (uint64_t)now > trusted[i].end)
                 return 0x800b0101u;
+            if (record) *record = &trusted[i];
             return 0;
         }
     }
@@ -55,8 +65,9 @@ SVC(svc_wintrust_WinVerifyTrust)
 #ifdef EMBED_TRUSTED_IMAGES
     int fd = win_path(c, mem, rl_ld64(mem, info + 8), NULL);
     if (fd >= 0) {
-        RET(win_verified_file(fd));
+        RET(win_verified_file(fd, NULL));
         close(fd);
     }
 #endif
 }
+#include "crypt32.h"

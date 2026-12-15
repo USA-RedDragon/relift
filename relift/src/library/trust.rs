@@ -368,10 +368,11 @@ fn timestamp(si: &SignerInfo, roots: &[Certificate], now: Duration) -> Result<Op
     Ok(Some(when))
 }
 
-pub(super) fn verify(bytes: &[u8], roots: &[Certificate]) -> Result<(u64, u64)> {
+mod metadata;
+pub(super) fn verify(bytes: &[u8], roots: &[Certificate]) -> Result<(u64, u64, String)> {
     let (digest, data) = image(bytes)?;
     let primary = match check_signature(&digest, &data, roots) {
-        Ok(window) => return Ok(window),
+        Ok((start, end)) => return Ok((start, end, metadata::render(&data, roots)?)),
         Err(e) => e,
     };
     let nested = Oid::new_unwrap("1.3.6.1.4.1.311.2.4.1");
@@ -383,7 +384,8 @@ pub(super) fn verify(bytes: &[u8], roots: &[Certificate]) -> Result<(u64, u64)> 
         return Err(primary);
     };
     let other = signed(attribute(attrs, nested)?.decode_as()?)?;
-    check_signature(&digest, &other, roots)
+    let (start, end) = check_signature(&digest, &other, roots)?;
+    Ok((start, end, metadata::render(&other, roots)?))
 }
 
 fn check_signature(digest: &[u8], data: &SignedData, roots: &[Certificate]) -> Result<(u64, u64)> {

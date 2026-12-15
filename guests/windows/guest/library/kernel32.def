@@ -1,5 +1,7 @@
 LIBRARY kernel32.dll
 EXPORTS
+    lstrcmpA
+    FileTimeToSystemTime
     FlsAlloc
     FlsSetValue
     FlsGetValue
