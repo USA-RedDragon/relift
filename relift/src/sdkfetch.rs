@@ -592,16 +592,16 @@ mod tests {
     #[test]
     fn an_archive_entry_that_leaves_the_folder_fails_the_unpack() {
         let d = scratch("escape");
-        std::fs::create_dir_all(d.join("in")).unwrap();
-        put(&d.join("in/f"), b"x");
+        std::fs::create_dir_all(d.join("in/sub")).unwrap();
+        put(&d.join("in/evil"), b"x");
         let tar = d.join("evil.tar");
+        // Both bsdtar and GNU tar preserve the parent component with -P.
         let st = relift_proc::command("tar")
-            .arg("-cf")
+            .arg("-Pcf")
             .arg(&tar)
-            .arg("--transform=s,^f$,../evil,")
             .arg("-C")
-            .arg(d.join("in"))
-            .arg("f")
+            .arg(d.join("in/sub"))
+            .arg("../evil")
             .status()
             .unwrap();
         assert!(st.success());
