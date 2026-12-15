@@ -17,6 +17,9 @@ static void check(const char *ca, const char *url, int success)
     rlw_realm *r = rlw_realm_new();
     rlw_loop *loop = rlw_loop_new(r,NULL,NULL);
     rlw_val global = rlw_object(r);
+    rlw_val nav=rlw_object(r);
+    rlw_set(r,nav,"userAgent",rlw_string(r,"app/1",5));
+    rlw_set(r,global,"navigator",nav);
     rlw_fetch_attach(loop,global,ca);
     rlw_val params[] = {rlw_string(r,url,strlen(url)),rlw_object(r)};
     rlw_val headers = call(r,global,"Headers",NULL,0);

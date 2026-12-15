@@ -12,7 +12,7 @@
 
 typedef struct {
     rlw_loop *loop;
-    char *bundle;
+    char *bundle, *agent;
 } fetch_config;
 
 typedef struct {
@@ -27,7 +27,7 @@ typedef struct {
     atomic_int *aborted;
     rlw_val signal;
     rlw_val resolve,reject;
-    char *url,*bundle,*bytes;
+    char *url,*bundle,*bytes,*agent;
     size_t size,capacity;
     long status;
     CURLcode error;
@@ -169,6 +169,7 @@ static void *perform(void *data)
         SET(NOSIGNAL,1L);
         SET(TIMEOUT,30L);
         SET(CONNECTTIMEOUT,10L);
+        SET(USERAGENT,t->agent);
         SET(HTTPHEADER,t->headers);
         SET(WRITEFUNCTION,receive);
         SET(WRITEDATA,t);
@@ -195,7 +196,7 @@ static void release_transfer(rlw_realm *r, void *data)
     rlw_release(r,t->signal);
     rlw_release(r,t->resolve); rlw_release(r,t->reject);
     curl_slist_free_all(t->headers);
-    free(t->bytes); free(t->url); free(t->bundle); free(t);
+    free(t->bytes); free(t->url); free(t->bundle); free(t->agent); free(t);
 }
 
 static rlw_val response_text(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
@@ -246,6 +247,8 @@ static rlw_val fetch(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, u
     const char *verb = clean(r,method);
     if (s && (method==RLW_UNDEFINED || (verb && !strcmp(verb,"GET"))))
         t->url = strdup(s);
+    if (config->agent)
+        t->agent = strdup(config->agent);
     if (config->bundle)
         t->bundle = strdup(config->bundle);
     headers *h = header_list(r,list);
@@ -304,6 +307,7 @@ static void drop_config(rlw_realm *r, void *data)
 {
     (void)r;
     fetch_config *config = data;
+    free(config->agent);
     free(config->bundle);
     free(config);
 }
@@ -315,7 +319,11 @@ void rlw_fetch_attach(rlw_loop *loop, rlw_val global, const char *ca_bundle)
     fetch_config *config = malloc(sizeof *config);
     if (!config)
         abort();
-    *config = (fetch_config){loop,host_bundle(ca_bundle)};
+    rlw_val nav = rlw_get(r,global,"navigator"), ua = rlw_get(r,nav,"userAgent");
+    const char *agent = clean(r,ua);
+    *config = (fetch_config){loop,host_bundle(ca_bundle),agent ? strdup(agent) : NULL};
+    rlw_release(r,ua);
+    rlw_release(r,nav);
     rlw_set(r,global,"fetch",rlw_function_owning(r,fetch,config,drop_config));
     rlw_set(r,global,"AbortController",rlw_function(r,controller,NULL));
     rlw_set(r,global,"Headers",rlw_function(r,make_headers,NULL));
