@@ -19,6 +19,7 @@ pub struct Manager {
     catalog: Result<Catalog, String>,
     discovery: Option<std::thread::JoinHandle<Result<Catalog, String>>>,
     github: Option<bool>,
+    refresh_source: Option<(String, bool)>,
     pub selection: Selection,
     queue: DownloadQueue,
     wanted: HashMap<DownloadId, Component>,
@@ -49,6 +50,7 @@ impl Manager {
         let mut manager = Self::configured(root, fixture, Arc::new(AnyTransport), preview);
         if fixture.is_none() {
             manager.github = Some(preview);
+            manager.refresh_source = Some((crate::releases::API.into(), preview));
         }
         manager
     }
@@ -75,6 +77,7 @@ impl Manager {
             catalog,
             discovery: None,
             github: None,
+            refresh_source: fixture.map(|f| (f.into(), preview)),
             selection: Selection::default(),
             queue: DownloadQueue::new(transport, DEFAULT_SIMULTANEOUS),
             wanted: HashMap::new(),
@@ -93,6 +96,22 @@ impl Manager {
         }
     }
 
+    pub(crate) fn refresh(&mut self) {
+        if self.checking() {
+            return;
+        }
+        if let Some((source, preview)) = self.refresh_source.clone() {
+            self.github = None;
+            let root = self.root.clone();
+            self.discovery = Some(std::thread::spawn(move || {
+                if source == crate::releases::API {
+                    crate::releases::fetch(&source, preview, root.as_deref())
+                } else {
+                    crate::releases::fixture(&source, preview, root.as_deref())
+                }
+            }));
+        }
+    }
     pub(crate) fn checking(&self) -> bool {
         self.discovery.is_some()
     }
@@ -648,8 +667,19 @@ pub(crate) mod tests {
         ]);
         let root = dir("etag");
         let load = || Manager::new(Some(root.clone()), Some(&url), Arc::new(AnyTransport));
-        let first = load();
-        assert_eq!(first.catalog().unwrap(), load().catalog().unwrap());
+        let mut first = load();
+        let rows = first.catalog().unwrap().clone();
+        first.refresh();
+        assert!(first.checking());
+        assert_eq!(&rows, first.catalog().unwrap());
+        let deadline = std::time::Instant::now() + Duration::from_secs(4);
+        while first.checking() {
+            first.tick();
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        assert_eq!(&rows, first.catalog().unwrap());
+        assert!(first.views().is_empty());
         let requests = requests.join().unwrap();
         assert!(requests[2].contains("If-None-Match: W/\"abc\""));
     }

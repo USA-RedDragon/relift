@@ -8,6 +8,27 @@ use std::path::Path;
 pub(crate) const API: &str = "https://api.github.com/repos/USA-RedDragon/relift/releases";
 
 #[test]
+#[ignore = "live public GitHub Releases metadata; never enqueue packages"]
+fn public_release_rows() {
+    let host = crate::own_host();
+    println!("GitHub Releases · {API} · {host} · stable");
+    let list: Vec<Release> = serde_json::from_str(&read(API).unwrap()).unwrap();
+    println!("Public releases: {}", list.len());
+    for release in &list {
+        println!("{} · {} assets", release.tag_name, release.assets.len());
+    }
+    match launcher(API, &host, crate::upgrade::CURRENT).unwrap() {
+        Some(row) => println!("Launcher: {} · {} bytes", row.version, row.size),
+        None => println!("Launcher: no newer package for {host}"),
+    }
+    let rows = fetch(API, false, None).unwrap().components;
+    println!("CLI and runtime rows: {}", rows.len());
+    for item in rows {
+        println!("{} · {} · {} bytes", item.title(), item.version, item.size);
+    }
+}
+
+#[test]
 fn launcher_offer_needs_a_stable_newer_host_asset_and_one_hash() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("releases.json");
