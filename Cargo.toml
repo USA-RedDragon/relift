@@ -99,6 +99,10 @@ cranelift-codegen = { version = "=0.138.1", default-features = false, features =
 cranelift-frontend = { version = "=0.138.1", default-features = false, features = ["std"] }
 serde_json = "=1.0.157"
 uds_windows = "=1.2.1"
+cms = "=0.2.3"
+der = { version = "=0.7.10", features = ["derive", "std", "pem"] }
+rsa = { version = "=0.10.0", default-features = false, features = ["std", "encoding", "pkcs1v15"] }
+x509-cert = "=0.2.5"
 sha2 = "=0.11.3"
 skera = { version = "=0.10.0", default-features = false }
 skrifa = "=0.50.0"

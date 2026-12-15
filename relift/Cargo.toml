@@ -11,6 +11,10 @@ publish.workspace = true
 band = "3"
 
 [dependencies]
+cms = { workspace = true }
+der = { workspace = true }
+rsa = { workspace = true }
+x509-cert = { workspace = true }
 clap = { workspace = true }
 configulator-rs = { workspace = true }
 serde = { workspace = true }
