@@ -424,6 +424,66 @@ impl Pins {
     }
 }
 
+/// The runtime a build should use, found among the installed components.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RuntimeUse {
+    pub title: String,
+    pub version: String,
+    /// True when this version is the game's pin, false when it is the newest installed.
+    pub pinned: bool,
+    pub dir: PathBuf,
+}
+
+impl RuntimeUse {
+    /// The arguments that hand this runtime to `relift build`.
+    pub fn args(&self) -> Vec<String> {
+        vec!["--runtime-dir".into(), self.dir.display().to_string()]
+    }
+
+    /// One plain sentence for the Result screen.
+    pub fn describe(&self) -> String {
+        let why = if self.pinned {
+            "the version pinned for this game"
+        } else {
+            "the newest installed"
+        };
+        format!("{}, version {}, {why}", self.title, self.version)
+    }
+}
+
+/// The installed runtime for `guest` on `host` that `game` should build with: its pin, else the
+/// newest installed. A version is an unpacked source layout (`runtime/` beside `guests/`, `gpus/`
+/// and the rest, as in relift's source tree: the CLI reads its device sources next to the
+/// runtime), and `runtime/` is what `runtime-dir` names. `None` when nothing usable is installed:
+/// a version that holds no unpacked `runtime/core` is never handed over.
+pub fn runtime_for(
+    root: &Path,
+    have: &Installed,
+    pins: &Pins,
+    guest: &str,
+    host: &str,
+    game: &str,
+) -> Option<RuntimeUse> {
+    let id = format!("runtime-{guest}-{host}");
+    let version = pins.resolve(game, &id, have)?;
+    let dir = root.join(&id).join(version).join("runtime");
+    if !dir.join("core").is_dir() {
+        return None;
+    }
+    let title = have
+        .versions(&id)
+        .iter()
+        .find(|p| p.version == version)?
+        .title
+        .clone();
+    Some(RuntimeUse {
+        title,
+        version: version.to_string(),
+        pinned: pins.get(game, &id) == Some(version),
+        dir,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -671,5 +731,53 @@ mod tests {
         std::fs::create_dir_all(dir.join("x/1.0.0")).unwrap();
         crate::fixture_file(dir.join("x/1.0.0/file"), b"data").unwrap();
         assert!(Installed::scan(&dir).0.is_empty());
+    }
+
+    #[test]
+    fn a_pinned_runtime_is_the_one_handed_to_the_cli() {
+        let dir = root("runtime-use");
+        let present = |v: &str| Present {
+            id: "runtime-gb-linux-x64".into(),
+            version: v.into(),
+            kind: Kind::Runtime,
+            title: "Game Boy runtime · Linux · x86-64".into(),
+            size: 1,
+        };
+        let have = Installed(vec![present("0.9.0"), present("0.10.0")]);
+        for v in ["0.9.0", "0.10.0"] {
+            std::fs::create_dir_all(
+                dir.join("runtime-gb-linux-x64")
+                    .join(v)
+                    .join("runtime/core"),
+            )
+            .unwrap();
+        }
+        let mut pins = Pins::default();
+        pins.pin("HP", "runtime-gb-linux-x64", "0.9.0");
+        let pinned = runtime_for(&dir, &have, &pins, "gb", "linux-x64", "HP").unwrap();
+        let old = dir.join("runtime-gb-linux-x64/0.9.0/runtime");
+        assert_eq!(pinned.args(), ["--runtime-dir", old.to_str().unwrap()]);
+        assert!(pinned.pinned);
+        assert_eq!(
+            pinned.describe(),
+            "Game Boy runtime · Linux · x86-64, version 0.9.0, the version pinned for this game"
+        );
+        let newest = runtime_for(&dir, &have, &pins, "gb", "linux-x64", "Other").unwrap();
+        assert_eq!(newest.version, "0.10.0");
+        assert_eq!(
+            newest.describe(),
+            "Game Boy runtime · Linux · x86-64, version 0.10.0, the newest installed"
+        );
+        // Not installed for this guest or host: nothing to hand over.
+        assert_eq!(
+            runtime_for(&dir, &have, &pins, "gba", "linux-x64", "HP"),
+            None
+        );
+        // A version that was downloaded but holds no unpacked runtime is not handed over.
+        std::fs::remove_dir_all(dir.join("runtime-gb-linux-x64/0.10.0/runtime/core")).unwrap();
+        assert_eq!(
+            runtime_for(&dir, &have, &Pins::default(), "gb", "linux-x64", "Other"),
+            None
+        );
     }
 }

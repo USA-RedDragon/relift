@@ -83,6 +83,23 @@ impl Manager {
         &self.installed
     }
 
+    /// The installed (or pinned) runtime `game` should build with, if one is usable.
+    pub fn runtime_for(
+        &self,
+        guest: &str,
+        host: &str,
+        game: &str,
+    ) -> Option<components::RuntimeUse> {
+        components::runtime_for(
+            self.root.as_deref()?,
+            &self.installed,
+            &self.pins,
+            guest,
+            host,
+            game,
+        )
+    }
+
     pub fn pins(&self) -> &Pins {
         &self.pins
     }

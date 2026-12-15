@@ -27,6 +27,8 @@ pub struct BuildRequest {
     pub host_dir: Option<std::path::PathBuf>,
     /// Human-readable targets, as the review step shows them.
     pub targets: String,
+    /// Which runtime the build used, in plain words.
+    pub runtime: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
@@ -409,6 +411,7 @@ mod tests {
             commands: vec![],
             host_dir: None,
             targets: String::new(),
+            runtime: String::new(),
         });
         id
     }
