@@ -8,6 +8,7 @@
  * Every 5 s the log says what the display showed: pictures a second, the time between them and the refreshes that
  * showed no new picture.
  */
+#include <relift/warmup.h>
 #include <relift/window.h>
 
 #include "core.h"
@@ -32,7 +33,24 @@ static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_cond = PTHREAD_COND_INITIALIZER;
 static bool g_woken;
 
-static int off_init(void) { return 0; }
+static bool g_still;
+
+static void off_base(bool on)
+{
+    pthread_mutex_lock(&g_lock);
+    g_still = on;
+    if (!on && g_win.pres)
+        rl_present_still(g_win.pres, NULL, 0, 0);
+    pthread_cond_broadcast(&g_cond);
+    pthread_mutex_unlock(&g_lock);
+}
+
+static int off_init(void)
+{
+    const rl_warmup_host host = { .base = off_base };
+    rl_warmup_set_host(&host);
+    return 0;
+}
 
 static void off_run(bool (*done)(void *user), void *user)
 {
@@ -48,8 +66,12 @@ static void off_run(bool (*done)(void *user), void *user)
         if (!g_woken)
             pthread_cond_timedwait(&g_cond, &g_lock, &t);
         g_woken = false;
+        if (g_still && g_win.pres)
+            rl_present_warmup(g_win.pres, g_win.w, g_win.h);
     }
+    g_still = false;
     pthread_mutex_unlock(&g_lock);
+    rl_warmup_set_host(NULL);
 }
 
 static void off_wake(void)

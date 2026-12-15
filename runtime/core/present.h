@@ -224,5 +224,7 @@ uint8_t *rl_present_snapshot(rl_present *p, uint32_t timeout_ms, uint32_t *width
  * the one shown; the presenter copies it.
  */
 void rl_present_still(rl_present *p, const uint8_t *rgb, uint32_t width, uint32_t height);
+/** @brief Show the compile screen as a still on the window thread when its pixels changed. */
+void rl_present_warmup(rl_present *p, uint32_t width, uint32_t height);
 
 #endif

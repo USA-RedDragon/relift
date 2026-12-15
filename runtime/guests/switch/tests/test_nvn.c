@@ -461,6 +461,18 @@ TEST(nvn_warm_makes_the_rest_of_the_table_after_the_record_in_the_background)
     CHECK_EQ(p.extra, 0u);
 }
 
+TEST(nvn_warm_holds_the_first_submit_unless_background_compilation_is_requested)
+{
+    unsetenv("RELIFT_PIPELINE_WARM_WAIT");
+    CHECK(nvn_warm_plan_for(NULL, 10982, 12000).hold);
+    CHECK(nvn_warm_plan_for("recorded", 10982, 12000).hold);
+    setenv("RELIFT_PIPELINE_WARM_WAIT", "0", 1);
+    CHECK(!nvn_warm_plan_for("recorded", 10982, 12000).hold);
+    setenv("RELIFT_PIPELINE_WARM_WAIT", "1", 1);
+    CHECK(!nvn_warm_plan_for("all-background", 10982, 12000).hold);
+    unsetenv("RELIFT_PIPELINE_WARM_WAIT");
+}
+
 TEST(nvn_warm_warns_when_mappings_near_the_limit)
 {
     char msg[512] = "untouched";
