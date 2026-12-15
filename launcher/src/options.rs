@@ -200,6 +200,20 @@ impl Values {
     pub fn changed(&self, o: &Opt) -> bool {
         self.get(o) != &o.default
     }
+    pub fn is_on(&self, m: &Bundled) -> bool {
+        self.map
+            .get(&m.key)
+            .map_or(m.on, |v| v == &Value::Bool(true))
+    }
+    pub fn toggle(&mut self, m: &Bundled) -> io::Result<()> {
+        let now = !self.is_on(m);
+        if now == m.on {
+            self.map.remove(&m.key);
+        } else {
+            self.map.insert(m.key.clone(), Value::Bool(now));
+        }
+        self.save()
+    }
     pub fn count(&self, m: &Bundled) -> usize {
         m.options.iter().filter(|o| self.changed(o)).count()
     }
@@ -341,6 +355,10 @@ mod tests {
         v.set(&m.options[1], Value::from(1.2)).unwrap();
         v.reset(m).unwrap();
         assert_eq!(v.count(m), 0);
+        v.toggle(m).unwrap();
+        assert!(!v.is_on(m) && !v.launch_args().is_empty());
+        v.toggle(m).unwrap();
+        assert!(v.is_on(m) && v.launch_args().is_empty());
         assert!(v.launch_args().is_empty());
     }
 }

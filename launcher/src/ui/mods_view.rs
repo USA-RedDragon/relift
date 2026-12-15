@@ -10,6 +10,10 @@ pub(super) struct ModsView {
     pub bundled: bool,
     title: String,
     focus: Option<usize>,
+    pub(super) catalog: Vec<crate::options::Bundled>,
+    values: Option<crate::options::Values>,
+    /// The bundled mod whose options are open.
+    pub(super) options: Option<usize>,
     picker: Option<Picker>,
     note: String,
 }
@@ -42,6 +46,7 @@ fn link(ui: &mut Ui, label: &str) -> bool {
         .clicked()
 }
 
+mod options_ui;
 use crate::mods::signature;
 
 impl ModsView {
@@ -70,7 +75,16 @@ impl ModsView {
             None
         }
         .unwrap_or_else(|| source_view::review::short_path(path));
+        let catalog = if bundled {
+            crate::options::load(cli, project).map_err(|e| e.to_string())?
+        } else {
+            vec![]
+        };
+        let values = crate::options::Values::open(project).ok();
         Ok(Self {
+            catalog,
+            values,
+            options: None,
             model,
             title,
             live,
@@ -79,6 +93,23 @@ impl ModsView {
             picker: None,
             note: String::new(),
         })
+    }
+
+    /// One step up: the options screen goes back to the list. False when already at the list.
+    pub fn back(&mut self) -> bool {
+        self.options.take().is_some()
+    }
+
+    fn on(&self, m: &crate::options::Bundled) -> bool {
+        self.values.as_ref().map_or(m.on, |v| v.is_on(m))
+    }
+
+    fn set(&mut self, o: &crate::options::Opt, v: serde_json::Value) {
+        if let Some(values) = &mut self.values {
+            if let Err(e) = values.set(o, v) {
+                self.note = e.to_string();
+            }
+        }
     }
 
     pub fn apply(&self) -> Result<(), String> {
@@ -338,6 +369,9 @@ impl ModsView {
     }
 
     pub fn show(&mut self, ui: &mut Ui, phone: bool, dropped: &[Option<PathBuf>]) {
+        if self.options.is_some() {
+            return self.options_screen(ui, phone);
+        }
         ui.spacing_mut().button_padding = vec2(10., 6.);
         ui.spacing_mut().item_spacing = vec2(6., 8.);
         ui.label(RichText::new("Mods").font(bold(if phone { 24. } else { 28. })));
@@ -380,6 +414,7 @@ impl ModsView {
         );
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 0.;
+            self.bundled_rows(ui, phone);
             for i in 0..self.model.rows.len() {
                 if i >= self.model.rows.len() {
                     break;

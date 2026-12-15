@@ -1,0 +1,374 @@
+//! Bundled mods as list rows and their options screen, drawn as builder-29.
+use super::*;
+use crate::options::{show, Bundled, Kind, Opt};
+use serde_json::Value;
+
+fn number(v: &Value) -> f64 {
+    v.as_f64().unwrap_or_default()
+}
+fn text(v: &Value) -> String {
+    v.as_str().map_or_else(|| v.to_string(), str::to_owned)
+}
+
+/// What a value reads as to the player.
+pub(super) fn label(o: &Opt, v: &Value) -> String {
+    match &o.kind {
+        Kind::Bool => if v == &Value::Bool(true) { "On" } else { "Off" }.into(),
+        Kind::Choice(c) => c
+            .iter()
+            .find(|(k, _)| *k == text(v))
+            .map_or_else(|| text(v), |(_, l)| l.clone()),
+        Kind::Range { unit, .. } => show(unit, number(v)),
+    }
+}
+
+impl ModsView {
+    pub(super) fn bundled_rows(&mut self, ui: &mut Ui, phone: bool) {
+        for i in 0..self.catalog.len() {
+            ui.push_id(("bundled", i), |ui| self.bundled_row(ui, i, phone));
+        }
+    }
+
+    fn changed_count(&self, m: &Bundled) -> usize {
+        self.values.as_ref().map_or(0, |v| v.count(m))
+    }
+
+    fn bundled_row(&mut self, ui: &mut Ui, i: usize, phone: bool) {
+        let m = self.catalog[i].clone();
+        let width = ui.available_width();
+        let options = !m.options.is_empty();
+        let changed = self.changed_count(&m);
+        let side = if options {
+            if phone {
+                36.
+            } else {
+                96.
+            }
+        } else {
+            0.
+        };
+        let text_w = width - 33. - side - 8.;
+        let name = ui.painter().layout_no_wrap(m.label.clone(), bold(13.), INK);
+        let desc = ui.painter().layout(
+            m.description.clone(),
+            egui::FontId::proportional(12.),
+            MUT,
+            text_w,
+        );
+        let height = (name.size().y + desc.size().y + 26.).max(55.);
+        let (r, _) = ui.allocate_exact_size(vec2(width, height), egui::Sense::hover());
+        ui.painter()
+            .hline(r.x_range(), r.top(), Stroke::new(1., LINE));
+        let check = Rect::from_center_size(
+            r.left_center() + vec2(14., 0.),
+            Vec2::splat(if phone { 22. } else { 20. }),
+        );
+        if self.on(&m) {
+            ui.painter().rect_filled(check, 2, ACCENT);
+            for (a, b) in [((-6., 0.), (-2., 4.)), ((-2., 4.), (6., -5.))] {
+                ui.painter().line_segment(
+                    [
+                        check.center() + vec2(a.0, a.1),
+                        check.center() + vec2(b.0, b.1),
+                    ],
+                    Stroke::new(2.8, PAPER),
+                );
+            }
+        } else {
+            ui.painter()
+                .rect_stroke(check, 2, Stroke::new(1., MUT), egui::StrokeKind::Inside);
+        }
+        let top = r.top() + 13.;
+        let left = r.left() + 33.;
+        ui.painter().galley(pos2(left, top), name.clone(), INK);
+        ui.painter()
+            .galley(pos2(left, top + name.size().y + 3.), desc, MUT);
+        let label_rect = Rect::from_min_max(r.min, pos2(r.right() - side, r.bottom()));
+        if button(ui, label_rect, &format!("Toggle {}", m.label)) {
+            if let Some(v) = &mut self.values {
+                if let Err(e) = v.toggle(&m) {
+                    self.note = e.to_string();
+                }
+            }
+        }
+        if options {
+            let rect = Rect::from_min_size(pos2(r.right() - side, r.top()), vec2(side, height));
+            let tag = if changed > 0 && !phone {
+                format!("{changed} changed")
+            } else {
+                String::new()
+            };
+            let c = rect.center();
+            if phone {
+                gear(ui.painter(), c);
+            } else {
+                gear(ui.painter(), pos2(rect.left() + 12., c.y));
+                ui.painter().text(
+                    pos2(rect.left() + 26., c.y),
+                    Align2::LEFT_CENTER,
+                    "Options ›",
+                    bold(13.),
+                    ACCENT,
+                );
+            }
+            if !tag.is_empty() {
+                ui.painter().text(
+                    pos2(left + name.size().x + 10., top + 7.),
+                    Align2::LEFT_CENTER,
+                    tag,
+                    bold(11.),
+                    ACCENT,
+                );
+            }
+            if button(ui, rect, &format!("Options {}", m.label)) {
+                self.options = Some(i);
+            }
+        }
+    }
+
+    pub(super) fn options_screen(&mut self, ui: &mut Ui, phone: bool) {
+        let Some(m) = self.options.and_then(|i| self.catalog.get(i)).cloned() else {
+            self.options = None;
+            return;
+        };
+        ui.spacing_mut().button_padding = vec2(10., 6.);
+        ui.spacing_mut().item_spacing = vec2(6., 8.);
+        let changed = self.changed_count(&m);
+        let line = ui
+            .label(RichText::new("Options").font(bold(if phone { 20. } else { 24. })))
+            .rect;
+        ui.label(RichText::new(&m.label).color(MUT));
+        ui.painter().text(
+            pos2(ui.max_rect().right(), line.center().y),
+            Align2::RIGHT_CENTER,
+            if changed == 0 {
+                "Defaults".to_owned()
+            } else {
+                format!("{changed} changed from default")
+            },
+            egui::FontId::proportional(12.),
+            MUT,
+        );
+        let pending: Vec<_> = m
+            .options
+            .iter()
+            .filter(|o| !o.live && self.values.as_ref().is_some_and(|v| v.changed(o)))
+            .map(|o| o.label.clone())
+            .collect();
+        well(ui, |ui| {
+            if pending.is_empty() {
+                ui.label(RichText::new("No pending changes").font(bold(15.)));
+                ui.label(
+                    RichText::new("Changes take effect without a rebuild.")
+                        .small()
+                        .color(MUT),
+                );
+            } else {
+                ui.label(RichText::new("Applies next launch").font(bold(15.)));
+                ui.label(
+                    RichText::new(format!(
+                        "{} applies the next time you launch. No rebuild needed.",
+                        pending.join(", ")
+                    ))
+                    .small()
+                    .color(MUT),
+                );
+            }
+        });
+        for o in &m.options {
+            ui.add_space(8.);
+            ui.separator();
+            self.option(ui, o);
+        }
+        ui.add_space(12.);
+        let mut reset = false;
+        let mut done = false;
+        ui.horizontal(|ui| {
+            reset = action(ui, "Reset all to defaults");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                done = action(ui, "Done");
+            });
+        });
+        if reset {
+            if let Some(v) = &mut self.values {
+                if let Err(e) = v.reset(&m) {
+                    self.note = e.to_string();
+                }
+            }
+        }
+        if done {
+            self.options = None;
+        }
+    }
+
+    fn option(&mut self, ui: &mut Ui, o: &Opt) {
+        let current = self
+            .values
+            .as_ref()
+            .map_or_else(|| o.default.clone(), |v| v.get(o).clone());
+        let changed = current != o.default;
+        let line = ui.label(RichText::new(&o.label).font(bold(14.))).rect;
+        if changed {
+            ui.painter().text(
+                pos2(ui.max_rect().right(), line.center().y),
+                Align2::RIGHT_CENTER,
+                "Changed from default",
+                bold(12.),
+                ACCENT,
+            );
+        }
+        if !o.text.is_empty() {
+            ui.label(RichText::new(&o.text).small().color(MUT));
+        }
+        let mut next = None;
+        match &o.kind {
+            Kind::Bool | Kind::Choice(_) => {
+                let choices: Vec<(Value, String)> = match &o.kind {
+                    Kind::Choice(c) => c
+                        .iter()
+                        .map(|(k, l)| (Value::from(k.clone()), l.clone()))
+                        .collect(),
+                    _ => vec![
+                        (Value::Bool(false), "Off".into()),
+                        (Value::Bool(true), "On".into()),
+                    ],
+                };
+                ui.horizontal_wrapped(|ui| {
+                    for (value, name) in &choices {
+                        let on = *value == current;
+                        let mut b = egui::Button::new(
+                            RichText::new(if on {
+                                format!("✓ {name}")
+                            } else {
+                                name.clone()
+                            })
+                            .font(bold(13.)),
+                        )
+                        .min_size(vec2(0., 40.));
+                        if on {
+                            b = b
+                                .fill(Color32::from_rgb(0xe3, 0xec, 0xfb))
+                                .stroke(Stroke::new(1., ACCENT));
+                        }
+                        if ui.add(b).clicked() {
+                            next = Some(value.clone());
+                        }
+                    }
+                });
+            }
+            Kind::Range {
+                min,
+                max,
+                step,
+                whole,
+                unit,
+            } => {
+                let mut v = number(&current);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().slider_width = (ui.available_width() - 80.).max(120.);
+                    let r = ui.add(
+                        egui::Slider::new(&mut v, *min..=*max)
+                            .step_by(*step)
+                            .show_value(false),
+                    );
+                    ui.label(RichText::new(show(unit, v)).font(bold(15.)));
+                    if r.changed() {
+                        next = Some(if *whole {
+                            Value::from(v.round() as i64)
+                        } else {
+                            Value::from(v)
+                        });
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(show(unit, *min)).small().color(MUT));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(RichText::new(show(unit, *max)).small().color(MUT));
+                    });
+                });
+            }
+        }
+        let default = label(o, &o.default);
+        let when = if o.live {
+            "Applies while playing"
+        } else {
+            "Applies at launch"
+        };
+        ui.horizontal_wrapped(|ui| {
+            let pending = changed && !o.live;
+            ui.label(
+                RichText::new(format!(
+                    "{when}{} · Default: {default}",
+                    if pending { " · Pending" } else { "" }
+                ))
+                .small()
+                .color(MUT),
+            );
+            if changed && link(ui, &format!("Reset to {default}")) {
+                next = Some(o.default.clone());
+            }
+        });
+        if let Some(v) = next {
+            self.set(o, v);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::options::parse;
+
+    const DOC: &str = r#"{"bundled":[{"name":"s","label":"Shadows","description":"Sharper.","key":"mod.s"}],
+      "settings":[{"key":"mod.s","type":"bool","default":true},
+      {"key":"a","label":"Scale","type":"enum","choices":["1","2"],"choice_labels":["1 · 1024 px","2 · 2048 px"],"default":"2","mod":"s"},
+      {"key":"b","label":"Distance","type":"float","min":1.0,"max":2.0,"step":0.1,"default":1.5,"apply":"live","number_format":"0.0x","mod":"s"}]}"#;
+
+    fn view(dir: &Path) -> ModsView {
+        let catalog = parse(DOC.as_bytes()).unwrap();
+        ModsView {
+            model: Mods::open(Path::new("none"), dir, "switch", None).unwrap(),
+            live: vec![],
+            bundled: true,
+            title: "Game".into(),
+            focus: None,
+            values: crate::options::Values::open(dir).ok(),
+            options: None,
+            catalog,
+            picker: None,
+            note: String::new(),
+        }
+    }
+
+    #[test]
+    fn values_read_as_the_player_words() {
+        let m = parse(DOC.as_bytes()).unwrap();
+        assert_eq!(label(&m[0].options[0], &Value::from("1")), "1 · 1024 px");
+        assert_eq!(label(&m[0].options[1], &Value::from(1.5)), "1.5x");
+    }
+
+    #[test]
+    fn back_goes_up_one_level_from_options_to_the_list() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut v = view(dir.path());
+        assert!(!v.back());
+        v.options = Some(0);
+        assert!(v.back());
+        assert!(v.options.is_none() && !v.back());
+    }
+
+    #[test]
+    fn a_choice_button_saves_and_reset_all_restores_the_default() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut v = view(dir.path());
+        let o = v.catalog[0].options[0].clone();
+        v.set(&o, Value::from("1"));
+        assert_eq!(v.changed_count(&v.catalog[0].clone()), 1);
+        assert!(crate::options::Values::open(dir.path())
+            .unwrap()
+            .changed(&o));
+        let m = v.catalog[0].clone();
+        v.values.as_mut().unwrap().reset(&m).unwrap();
+        assert_eq!(v.changed_count(&m), 0);
+    }
+}
