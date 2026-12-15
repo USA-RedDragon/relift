@@ -247,9 +247,67 @@ pub fn unpack(
     data: &[u8],
     mem: &mut dyn FnMut(u32, usize) -> Vec<u8>,
 ) -> Vec<f32> {
-    let f = Format::of(cp, vat);
+    let mut out = Vec::new();
+    unpack_into(&Format::of(cp, vat), cp, count, data, &mut out, |a, n| {
+        std::borrow::Cow::Owned(mem(a, n))
+    });
+    out
+}
+
+/// Only layout and scratch storage survive the draw. In particular, indexed
+/// data and array bases can change even if no format register was written.
+#[derive(Default)]
+pub(crate) struct Loader {
+    formats: [Option<([u32; 5], Format)>; 8],
+    scratch: Vec<f32>,
+    #[cfg(test)]
+    builds: usize,
+}
+
+impl Loader {
+    pub(crate) fn unpack(
+        &mut self,
+        cp: &[u32; 256],
+        vat: u8,
+        count: usize,
+        data: &[u8],
+        ram: &[u8],
+    ) -> &mut [f32] {
+        let i = usize::from(vat & 7);
+        let key = [
+            cp[CP_VCD_LO as usize],
+            cp[CP_VCD_HI as usize],
+            cp[CP_VAT_A as usize + i],
+            cp[CP_VAT_B as usize + i],
+            cp[CP_VAT_C as usize + i],
+        ];
+        let slot = &mut self.formats[i];
+        if slot.as_ref().is_none_or(|(old, _)| *old != key) {
+            *slot = Some((key, Format::of(cp, vat)));
+            #[cfg(test)]
+            {
+                self.builds += 1;
+            }
+        }
+        let (_, f) = slot.as_ref().expect("format installed");
+        unpack_into(f, cp, count, data, &mut self.scratch, |a, n| {
+            crate::gpu::view(ram, a, n)
+        });
+        &mut self.scratch
+    }
+}
+
+fn unpack_into<'a>(
+    f: &Format,
+    cp: &[u32; 256],
+    count: usize,
+    data: &'a [u8],
+    out: &mut Vec<f32>,
+    mut mem: impl FnMut(u32, usize) -> std::borrow::Cow<'a, [u8]>,
+) {
     let size = f.size();
-    let mut out = vec![0f32; count * RAW_FLOATS];
+    out.clear();
+    out.resize(count * RAW_FLOATS, 0.0);
     for (v, o) in out.as_chunks_mut::<RAW_FLOATS>().0.iter_mut().enumerate() {
         let Some(src) = data.get(v * size..(v + 1) * size) else {
             break;
@@ -267,31 +325,35 @@ pub fn unpack(
         }
         // The bytes of attribute `x` (array `arr`): inline, or the array
         // element its index names.
-        let mut fetch =
-            |x: &Attr, arr: u8, offset: usize, bytes: usize, at: &mut usize| -> Vec<u8> {
-                match x.desc {
-                    1 => {
-                        let b = src[*at..*at + bytes].to_vec();
-                        *at += bytes;
-                        b
-                    }
-                    d => {
-                        let i = if d == 2 {
-                            u32::from(src[*at])
-                        } else {
-                            u32::from(u16::from_be_bytes([src[*at], src[*at + 1]]))
-                        };
-                        *at += if d == 2 { 1 } else { 2 };
-                        let base = cp[usize::from(CP_ARRAY_BASE + arr)];
-                        let stride = cp[usize::from(CP_ARRAY_STRIDE + arr)];
-                        mem(
-                            base.wrapping_add(i.wrapping_mul(stride))
-                                .wrapping_add(offset as u32),
-                            bytes,
-                        )
-                    }
+        let mut fetch = |x: &Attr,
+                         arr: u8,
+                         offset: usize,
+                         bytes: usize,
+                         at: &mut usize|
+         -> std::borrow::Cow<'a, [u8]> {
+            match x.desc {
+                1 => {
+                    let b = std::borrow::Cow::Borrowed(&src[*at..*at + bytes]);
+                    *at += bytes;
+                    b
                 }
-            };
+                d => {
+                    let i = if d == 2 {
+                        u32::from(src[*at])
+                    } else {
+                        u32::from(u16::from_be_bytes([src[*at], src[*at + 1]]))
+                    };
+                    *at += if d == 2 { 1 } else { 2 };
+                    let base = cp[usize::from(CP_ARRAY_BASE + arr)];
+                    let stride = cp[usize::from(CP_ARRAY_STRIDE + arr)];
+                    mem(
+                        base.wrapping_add(i.wrapping_mul(stride))
+                            .wrapping_add(offset as u32),
+                        bytes,
+                    )
+                }
+            }
+        };
         let cb = |x: &Attr| x.comps as usize * COMP_BYTES[x.fmt as usize & 7];
         if f.pos.desc != 0 {
             let b = fetch(&f.pos, 0, 0, cb(&f.pos), &mut at);
@@ -340,7 +402,6 @@ pub fn unpack(
             }
         }
     }
-    out
 }
 
 /// The vertex order that draws `prim` from `count` vertices as a list
