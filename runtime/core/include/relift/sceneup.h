@@ -34,6 +34,12 @@ RL_RUNTIME_API bool rl_sceneup_size(uint32_t w, uint32_t h, uint32_t win_w, uint
 /** @brief The size the window last showed the picture at (post.h's presenter sets it), 0 by 0 before. */
 RL_RUNTIME_API void rl_sceneup_window(uint32_t *w, uint32_t *h);
 
+/**
+ * @brief After native UI blending, replace the game's last sRGB-to-UNORM draw in place. The view of native is
+ * RGBA8 UNORM, in GENERAL layout; the caller orders it after UI and before presentation.
+ */
+RL_RUNTIME_API bool rl_sceneup_finish(rl_upscaler *u, uint64_t cmd, const rl_upscale_image *native);
+
 /** @brief Whether anything wants the camera motion field this frame: frame generation or the scene upscale stage. */
 RL_RUNTIME_API bool rl_motion_wanted(void);
 

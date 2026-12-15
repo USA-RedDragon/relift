@@ -16,6 +16,7 @@
 #include "hostlib.h"
 #include "scenein.h"
 
+#include <relift/sceneup.h>
 #include <relift/settings.h>
 #include <relift/upscale.h>
 
@@ -578,6 +579,69 @@ TEST(upscale_fsr2_keeps_still_pictures_at_ratio_one)
     still_pictures(RL_UPSCALE_FSR2, "fsr2", &a, &b);
     CHECK_EQ(a, 0);
     CHECK(b <= 2);
+}
+
+/** @brief The native colour target contains sRGB bytes, including its UI. The final guest draw samples those
+ * bytes as sRGB into UNORM. Replacing it by a straight copy turns mid-grey 128 into 188 on screen. */
+TEST(sceneup_decodes_the_native_ui_target_like_the_final_guest_draw)
+{
+    if (!start())
+        return;
+    enum { W = 64, H = 32, N = W * H };
+    static uint32_t pixels[N], got[4 * N], zero[N];
+    static float depth[N];
+    for (int i = 0; i < N; i++) {
+        pixels[i] = i % W < W / 2 ? 0xffbcbcbcu : 0xffe18940u;
+        depth[i] = 0.5f;
+    }
+    img src = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4), dst = image(2 * W, 2 * H, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    img dep = image(W, H, VK_FORMAT_R32_SFLOAT, 4), mv = image(W, H, VK_FORMAT_R16G16_SFLOAT, 4);
+    fill(&src, pixels);
+    fill(&dst, NULL);
+    fill(&dep, depth);
+    fill(&mv, zero);
+    rl_post_device d = device();
+    rl_upscale_inputs in = { .color = view_of(&src), .depth = view_of(&dep), .motion = view_of(&mv),
+                             .motion_scale = { 1, 1 }, .pre_exposure = 1, .reset = true, .out = view_of(&dst),
+                             .in = { 0, 0, W, H }, .out_rect = { 0, 0, 2 * W, 2 * H } };
+    const uint32_t choices[] = { RL_UPSCALE_NEAREST, RL_UPSCALE_FSR1, RL_UPSCALE_FSR3 };
+    int max_error = 0;
+    for (int i = 0; i < 3; i++) {
+        rl_upscaler *u = rl_upscaler_new(&d, choices[i], RL_UPSCALE_IMAGES);
+        CHECK(u && rl_upscaler_choice(u) == choices[i]);
+        CHECK(run_stage(u, &in));
+        read_back(&dst, got);
+        CHECK_EQ(got[H * 2 * W + W / 2] & 0xffffff, 0xbcbcbcu);
+        begin();
+        barrier_all();
+        CHECK(rl_sceneup_finish(u, (uint64_t)(uintptr_t)T.cb, &in.out));
+        barrier_all();
+        submit();
+        read_back(&dst, got);
+        int sum[3] = { 0 }, n = 0, worst = 0;
+        for (int y = 8; y < 2 * H - 8; y++)
+            for (int x = 8; x < 2 * W - 8; x++) {
+                if (abs(x - W) < 8)
+                    continue;
+                uint32_t expected = x < W ? 0x808080u : 0xc0400du;
+                for (int k = 0; k < 3; k++) {
+                    int v = (int)((got[y * 2 * W + x] >> (8 * k)) & 255);
+                    int e = abs(v - (int)((expected >> (8 * k)) & 255));
+                    sum[k] += v;
+                    worst = e > worst ? e : worst;
+                }
+                n++;
+            }
+        printf("    %s: mean RGB %.2f %.2f %.2f, grey %06x, worst %d\n", rl_upscale_name(choices[i]),
+               (double)sum[0] / n, (double)sum[1] / n, (double)sum[2] / n, got[H * 2 * W + W / 2] & 0xffffff, worst);
+        max_error = worst > max_error ? worst : max_error;
+        rl_upscaler_free(u);
+    }
+    CHECK(max_error <= 2);
+    image_free(&src);
+    image_free(&dst);
+    image_free(&dep);
+    image_free(&mv);
 }
 
 TEST(upscale_fsr3_keeps_still_pictures_at_ratio_one)
