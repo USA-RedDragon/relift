@@ -201,6 +201,20 @@ impl ModsView {
         }
     }
 
+    /// The options screen's title, its subtitle (the game) and the state at the right of its first section.
+    pub(super) fn options_header(&self, m: &Bundled) -> (String, String, String) {
+        let changed = self.changed_count(m);
+        (
+            format!("{} options", m.label),
+            self.title.clone(),
+            if changed == 0 {
+                String::new()
+            } else {
+                format!("{changed} changed from default")
+            },
+        )
+    }
+
     pub(super) fn options_screen(&mut self, ui: &mut Ui, phone: bool) {
         let Some(m) = self.options.and_then(|i| self.catalog.get(i)).cloned() else {
             self.options = None;
@@ -208,19 +222,17 @@ impl ModsView {
         };
         ui.spacing_mut().button_padding = vec2(10., 6.);
         ui.spacing_mut().item_spacing = vec2(6., 8.);
-        let changed = self.changed_count(&m);
+        let (title, subtitle, state) = self.options_header(&m);
+        ui.label(RichText::new(title).font(bold(if phone { 24. } else { 28. })));
+        ui.label(RichText::new(subtitle).color(MUT));
+        ui.add_space(6.);
         let line = ui
-            .label(RichText::new("Options").font(bold(if phone { 20. } else { 24. })))
+            .label(RichText::new("Options").font(bold(15.)))
             .rect;
-        ui.label(RichText::new(&m.label).color(MUT));
         ui.painter().text(
             pos2(ui.max_rect().right(), line.center().y),
             Align2::RIGHT_CENTER,
-            if changed == 0 {
-                "Defaults".to_owned()
-            } else {
-                format!("{changed} changed from default")
-            },
+            state,
             egui::FontId::proportional(12.),
             MUT,
         );
@@ -432,6 +444,20 @@ pub(in crate::ui) mod tests {
         // An edited file is already counted by the rows' own difference.
         v.reasons = vec!["Updated: a.ips".into(), "Code patches changed".into()];
         assert_eq!(v.finish_label(), "Done");
+    }
+
+    #[test]
+    fn the_options_header_names_the_mod_the_game_and_what_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut v = view(dir.path());
+        let m = v.catalog[0].clone();
+        assert_eq!(
+            v.options_header(&m),
+            ("Shadows options".into(), "Game".into(), String::new())
+        );
+        let o = m.options[0].clone();
+        v.set(&o, Value::from("1"));
+        assert_eq!(v.options_header(&m).2, "1 changed from default");
     }
 
     #[test]
