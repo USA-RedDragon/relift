@@ -3,7 +3,7 @@
  * @brief DMA, timing and interrupts on the GameCube audio buses.
  */
 #include "runner.h"
-#include "gc.h"
+#include "gc_int.h"
 #include "relift/audio.h"
 
 #include <string.h>
@@ -11,6 +11,38 @@
 #define DSP 0xcc005000u
 #define CSR (DSP + 10)
 #define AI 0xcc006c00u
+
+TEST(gc_aesnd_voice_wraps_and_saturates_before_the_output_dma)
+{
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    m->dsp_hash = 0x002e5e41;
+    uint8_t *pb = rl_gc_mem1(m) + 0x100;
+    pb[2] = 2; /* output at 0x200 */
+    pb[7] = pb[15] = 16; /* ARAM address in halfwords */
+    pb[11] = 17;
+    pb[23] = 1; /* 1.0, fixed point */
+    pb[32] = pb[34] = 1;
+    pb[40] = 0x40;
+    pb[43] = 3;
+    m->aram[32] = 0x50;
+    m->aram[34] = 0xb0;
+    rl_gc_write(m, DSP, 4, 0xface0080);
+    rl_gc_write(m, DSP, 4, 0x100);
+    rl_gc_write(m, DSP, 4, 0xface0010);
+    CHECK_EQ(rl_gc_read(m, DSP + 6, 2), 4);
+    CHECK_EQ(pb[41], 0x10);
+    CHECK_EQ(pb[15], 16);
+    CHECK_EQ(pb[28], 0x50);
+    CHECK_EQ(pb[30], 0xb0);
+    rl_gc_write(m, DSP, 4, 0xface0020);
+    CHECK_EQ(rl_gc_read(m, DSP + 6, 2), 4);
+    CHECK_EQ(rl_gc_mem1(m)[0x204], 0);
+    rl_gc_write(m, DSP, 4, 0xface0100);
+    const uint8_t samples[] = {0xb0, 0, 0x50, 0, 0x80, 0, 0x7f, 0xff};
+    CHECK_EQ(memcmp(rl_gc_mem1(m) + 0x200, samples, sizeof samples), 0);
+    rl_gc_destroy(m);
+}
 
 TEST(gc_dsp_rom_consumes_cpu_mail_on_low_write_and_replies_to_bad_opcodes)
 {
