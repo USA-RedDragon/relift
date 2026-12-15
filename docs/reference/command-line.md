@@ -11,20 +11,21 @@ relift: recompile console game code to portable C11
 Usage: relift [OPTIONS] <COMMAND>
 
 Commands:
-  import    Import a decrypted game dump into a project
-  build     Lift, emit and compile the project
-  push      Copy the project's game data (romfs, DLC) onto a phone for the app `relift build --target` made, and check every file's size against the data manifest; files that differ are copied again, and the push fails naming the first file that still differs
-  run       Build if needed, then run the project
-  check     Compare lifted functions against the reference interpreter
-  diff      Compare one lifted function with the reference interpreter in a live run
-  where     Map between a host address, a guest address and a symbol
-  settings  Describe relift's own settings (the keys of `relift.toml`) for front ends: names, types, defaults and help, generated from the settings type so a front end never copies the option list
-  info      Print the self-description of a built game binary, without running it: the JSON document its `--relift-info` flag prints
-  coverage  List what discovery could not resolve: per module, functions, instructions not lifted and every unresolved indirect call or jump, with hints from earlier hot-load runs. Switch projects only; for a Game Boy ROM use `relift-gbrom functions`
-  shaders   Translate the GPU programs a build recorded again, for the device of its `shaders/device.json`, and rewrite its tables, without building the game. Switch 2 builds only
-  mods      Check a game repo's bundled mods: `check` without the game, `verify` against the player's own dump
-  report    Explain a stop report a shipped build wrote (missed code, an instruction it could not run) and add the missed target as a root for the next build
-  help      Print this message or the help of the given subcommand(s)
+  import         Import a decrypted game dump into a project
+  build          Lift, emit and compile the project
+  push           Copy the project's game data (romfs, DLC) onto a phone for the app `relift build --target` made, and check every file's size against the data manifest; files that differ are copied again, and the push fails naming the first file that still differs
+  run            Build if needed, then run the project
+  check          Compare lifted functions against the reference interpreter
+  diff           Compare one lifted function with the reference interpreter in a live run
+  where          Map between a host address, a guest address and a symbol
+  settings       Describe relift's own settings (the keys of `relift.toml`) for front ends: names, types, defaults and help, generated from the settings type so a front end never copies the option list
+  refresh-trust  Refresh a Windows library's offline signer and revocation verdicts
+  info           Print the self-description of a built game binary, without running it: the JSON document its `--relift-info` flag prints
+  coverage       List what discovery could not resolve: per module, functions, instructions not lifted and every unresolved indirect call or jump, with hints from earlier hot-load runs. Switch projects only; for a Game Boy ROM use `relift-gbrom functions`
+  shaders        Translate the GPU programs a build recorded again, for the device of its `shaders/device.json`, and rewrite its tables, without building the game. Switch 2 builds only
+  mods           Check a game repo's bundled mods: `check` without the game, `verify` against the player's own dump
+  report         Explain a stop report a shipped build wrote (missed code, an instruction it could not run) and add the missed target as a root for the next build
+  help           Print this message or the help of the given subcommand(s)
 
 Options:
   -q, --quiet
