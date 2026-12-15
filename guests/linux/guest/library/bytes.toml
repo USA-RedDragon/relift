@@ -1,9 +1,15 @@
 namespace = "bytes"
 [dependencies]
-"libc.so.6" = ["memcpy@GLIBC_2.14", "memmove@GLIBC_2.2.5", "memset@GLIBC_2.2.5", "memcmp@GLIBC_2.2.5", "memchr@GLIBC_2.2.5", "strlen@GLIBC_2.2.5", "strcmp@GLIBC_2.2.5", "strncmp@GLIBC_2.2.5"]
+"libc.so.6" = ["wcsncpy@GLIBC_2.2.5", "wcslen@GLIBC_2.2.5", "wmemcpy@GLIBC_2.2.5", "wmemmove@GLIBC_2.2.5", "wmemchr@GLIBC_2.2.5", "memcpy@GLIBC_2.14", "memmove@GLIBC_2.2.5", "memset@GLIBC_2.2.5", "memcmp@GLIBC_2.2.5", "memchr@GLIBC_2.2.5", "strlen@GLIBC_2.2.5", "strcmp@GLIBC_2.2.5", "strncmp@GLIBC_2.2.5"]
 [exports]
+wide = "u64(u64)"
 exercise = "u64(u64)"
 [imports]
+"wcsncpy@GLIBC_2.2.5" = "runtime"
+"wcslen@GLIBC_2.2.5" = "runtime"
+"wmemcpy@GLIBC_2.2.5" = "runtime"
+"wmemmove@GLIBC_2.2.5" = "runtime"
+"wmemchr@GLIBC_2.2.5" = "runtime"
 "memcpy@GLIBC_2.14" = "runtime"
 "memmove@GLIBC_2.2.5" = "runtime"
 "memset@GLIBC_2.2.5" = "runtime"

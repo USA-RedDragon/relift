@@ -1,5 +1,18 @@
 #include <stdint.h>
 #include <string.h>
+#include <wchar.h>
+
+uint64_t wide(uint64_t addr)
+{
+    wchar_t *p = (wchar_t *)(uintptr_t)addr;
+    if (wcsncpy(p, L"ab", 4) != p || wcslen(p) != 2 || p[3])
+        return 1;
+    if (wcsncpy(p, L"cdef", 2) != p || p[0] != L'c' || p[1] != L'd' || p[2])
+        return 2;
+    if (wmemcpy(p + 2, p, 2) != p + 2 || wmemmove(p + 1, p, 3) != p + 1 || p[3] != L'c')
+        return 3;
+    return wmemchr(p, L'd', 4) == p + 2 ? 42 : 4;
+}
 
 uint64_t exercise(uint64_t addr)
 {
