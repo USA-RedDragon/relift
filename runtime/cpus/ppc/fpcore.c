@@ -178,90 +178,6 @@ static u128 widen(bool neg, int e, uint64_t frac)
     return sign | ((u128)(e + 1023) << 52) | ((u128)frac << 29);
 }
 
-static u128 round_in(const exact *x, uint8_t rn, bool single, int p, int emin, int emax, int oe)
-{
-    u128 sign = (u128)x->neg << 63;
-    int top = x->exp + bitlen(x->sig ? x->sig : 1) - 1;
-    bool tiny = top < emin;
-    int q = top - (p - 1);
-    if (q < emin - (p - 1))
-        q = emin - (p - 1);
-    int shift = q - x->exp;
-    u128 keep;
-    bool half, rest;
-    if (shift <= 0) {
-        keep = x->sig << (-shift);
-        half = false;
-        rest = x->sticky;
-    } else if (shift > 128) {
-        keep = 0;
-        half = false;
-        rest = x->sig != 0 || x->sticky;
-    } else {
-        keep = shift == 128 ? 0 : x->sig >> shift;
-        half = (x->sig >> (shift - 1)) & 1;
-        u128 below = shift == 1 ? 0 : x->sig & (((u128)1 << (shift - 1)) - 1);
-        rest = below != 0 || x->sticky;
-    }
-    bool inexact = half || rest;
-    bool up;
-    switch (rn) {
-    case 0: up = half && (rest || (keep & 1)); break;
-    case 1: up = false; break;
-    case 2: up = inexact && !x->neg; break;
-    default: up = inexact && x->neg; break;
-    }
-    if (up) {
-        keep++;
-        if (keep == (u128)1 << p) {
-            keep >>= 1;
-            q++;
-        }
-    }
-    u128 flags = 0;
-    if (inexact)
-        flags |= FI;
-    if (up)
-        flags |= FR;
-    if (tiny && inexact)
-        flags |= UX;
-    if (keep != 0 && q + bitlen(keep) - 1 > emax) {
-        if (oe != 0) {
-            int e = q + p - 1 - oe;
-            uint64_t frac = (uint64_t)(keep & (((u128)1 << (p - 1)) - 1));
-            u128 bits = single ? widen(x->neg, e, frac) : sign | ((u128)(e + 1023) << 52) | frac;
-            return bits | flags | OX;
-        }
-        bool to_inf;
-        switch (rn) {
-        case 0: to_inf = true; break;
-        case 1: to_inf = false; break;
-        case 2: to_inf = !x->neg; break;
-        default: to_inf = x->neg; break;
-        }
-        u128 mag = to_inf ? (u128)0x7FF0000000000000ull : single ? (u128)0x47EFFFFFE0000000ull : (u128)0x7FEFFFFFFFFFFFFFull;
-        return sign | mag | FI | OX | (to_inf ? FR : 0);
-    }
-    bool normal = keep >= (u128)1 << (p - 1);
-    int e;
-    u128 frac;
-    if (normal) {
-        e = q + (p - 1);
-        frac = keep & (((u128)1 << (p - 1)) - 1);
-    } else {
-        e = emin - 1;
-        frac = keep;
-    }
-    u128 bits;
-    if (single) {
-        bits = widen(x->neg, e, (uint64_t)frac);
-    } else {
-        u128 be = normal ? (u128)(e + 1023) : 0;
-        bits = sign | (be << 52) | frac;
-    }
-    return bits | flags;
-}
-
 static u128 round_to(const exact *x, mode m)
 {
     int p = m.single ? 24 : 53, emin = m.single ? -126 : -1022, emax = m.single ? 127 : 1023;
@@ -269,17 +185,99 @@ static u128 round_to(const exact *x, mode m)
     u128 sign = (u128)x->neg << 63;
     if (x->sig == 0 && !x->sticky)
         return sign;
-    int top = x->exp + bitlen(x->sig ? x->sig : 1) - 1;
+    int exp = x->exp;
+    int top = exp + bitlen(x->sig ? x->sig : 1) - 1;
+    u128 flags = 0;
     if (top < emin) {
         if (m.ue) {
-            exact y = *x;
-            y.exp += adj;
-            return round_in(&y, m.rn, m.single, p, emin, emax, 0) | UX;
-        }
-        if (m.ni)
+            /* The trap adjustment changes the exponent, not the significand. */
+            exp += adj;
+            top += adj;
+            flags = UX;
+        } else if (m.ni) {
             return sign | FI | UX;
+        }
     }
-    return round_in(x, m.rn, m.single, p, emin, emax, m.oe ? adj : 0);
+    bool tiny = top < emin;
+    int q = top - (p - 1);
+    if (q < emin - (p - 1))
+        q = emin - (p - 1);
+    int shift = q - exp;
+    /* The retained significand has at most p bits plus a rounding carry. */
+    uint64_t keep;
+    bool half, rest;
+    if (shift <= 0) {
+        keep = (uint64_t)x->sig << (-shift);
+        half = false;
+        rest = x->sticky;
+    } else if (shift > 128) {
+        keep = 0;
+        half = false;
+        rest = x->sig != 0 || x->sticky;
+    } else {
+        keep = shift == 128 ? 0 : (uint64_t)(x->sig >> shift);
+        half = (x->sig >> (shift - 1)) & 1;
+        u128 below = shift == 1 ? 0 : x->sig & (((u128)1 << (shift - 1)) - 1);
+        rest = below != 0 || x->sticky;
+    }
+    bool inexact = half || rest;
+    bool up;
+    switch (m.rn) {
+    case 0: up = half && (rest || (keep & 1)); break;
+    case 1: up = false; break;
+    case 2: up = inexact && !x->neg; break;
+    default: up = inexact && x->neg; break;
+    }
+    if (up) {
+        keep++;
+        if (keep == UINT64_C(1) << p) {
+            keep >>= 1;
+            q++;
+        }
+    }
+    if (inexact)
+        flags |= FI;
+    if (up)
+        flags |= FR;
+    if (tiny && inexact)
+        flags |= UX;
+    /* A subnormal has q fixed at emin - (p - 1); otherwise the
+     * leading bit is at p - 1, including after the carry above. */
+    if (q + (p - 1) > emax) {
+        if (m.oe) {
+            int e = q + p - 1 - adj;
+            uint64_t frac = keep & ((UINT64_C(1) << (p - 1)) - 1);
+            u128 bits = m.single ? widen(x->neg, e, frac) : sign | ((u128)(e + 1023) << 52) | frac;
+            return bits | flags | OX;
+        }
+        bool to_inf;
+        switch (m.rn) {
+        case 0: to_inf = true; break;
+        case 1: to_inf = false; break;
+        case 2: to_inf = !x->neg; break;
+        default: to_inf = x->neg; break;
+        }
+        u128 mag = to_inf ? (u128)0x7FF0000000000000ull : m.single ? (u128)0x47EFFFFFE0000000ull : (u128)0x7FEFFFFFFFFFFFFFull;
+        return sign | mag | FI | OX | (to_inf ? FR : 0);
+    }
+    bool normal = keep >= UINT64_C(1) << (p - 1);
+    int e;
+    u128 frac;
+    if (normal) {
+        e = q + (p - 1);
+        frac = keep & ((UINT64_C(1) << (p - 1)) - 1);
+    } else {
+        e = emin - 1;
+        frac = keep;
+    }
+    u128 bits;
+    if (m.single) {
+        bits = widen(x->neg, e, (uint64_t)frac);
+    } else {
+        u128 be = normal ? (u128)(e + 1023) : 0;
+        bits = sign | (be << 52) | frac;
+    }
+    return bits | flags;
 }
 
 static uint64_t rint_to(uint64_t b, uint8_t rn)
