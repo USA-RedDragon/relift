@@ -173,7 +173,7 @@ pub(crate) fn launcher(source: &str, host: &str, current: &str) -> Result<Option
     }))
 }
 
-fn host_label(host: &str) -> Option<&'static str> {
+pub(crate) fn host_label(host: &str) -> Option<&'static str> {
     Some(match host {
         "linux-x64" => "Linux · x86-64",
         "linux-arm64" => "Linux · ARM64",

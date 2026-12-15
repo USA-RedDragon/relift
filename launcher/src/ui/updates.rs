@@ -18,6 +18,112 @@ pub(super) struct Updates {
     back_to: Option<String>,
     titles: BTreeMap<String, String>,
     pub(super) runtime: Option<RuntimeEditor>,
+    pub(super) graphics: Option<Graphics>,
+}
+
+pub(super) struct Graphics {
+    title: String,
+    project: Option<PathBuf>,
+    choices: Vec<(&'static str, &'static str)>,
+    selected: usize,
+    error: Option<String>,
+}
+
+impl Graphics {
+    fn open(title: String, project: Option<&PathBuf>, root: Option<PathBuf>) -> Self {
+        let mut choices = vec![("off", "Off")];
+        let mut selected = 0;
+        let mut error = None;
+        if let (Some(project), Some(root)) = (project, root) {
+            choices.extend(crate::options::upscalers(&root));
+            match crate::options::Values::open(project) {
+                Ok(v) => {
+                    selected = choices
+                        .iter()
+                        .position(|(k, _)| Some(*k) == v.upscaler())
+                        .unwrap_or(0)
+                }
+                Err(e) => error = Some(format!("Could not read game settings: {e}")),
+            }
+        }
+        Self {
+            title,
+            project: project.cloned(),
+            choices,
+            selected,
+            error,
+        }
+    }
+    fn show(&mut self, ui: &mut egui::Ui) -> bool {
+        let phone = ui.available_width() < 700.;
+        ui.spacing_mut().interact_size.y = 44.;
+        ui.label(
+            RichText::new("Game settings")
+                .font(bold(if phone { 18. } else { 26. }))
+                .strong(),
+        );
+        let host = crate::components::own_host();
+        let label = crate::releases::host_label(&host)
+            .unwrap_or(&host)
+            .replace(" · ", " ");
+        ui.label(RichText::new(format!("{} · {label}", self.title)).color(tone_mut()));
+        ui.add_space(14.);
+        ui.label(RichText::new("Graphics").font(bold(18.)));
+        ui.add_space(16.);
+        if let Some(message) = &self.error {
+            ui.label(message);
+        }
+        if self.choices.len() == 1 {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_max_width(ui.available_width() - 46.);
+                    ui.label("Upscaler");
+                    ui.label(
+                        RichText::new("No compatible upscaling was found at launch.")
+                            .size(13.)
+                            .color(tone_mut()),
+                    );
+                });
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(RichText::new("Off").font(bold(15.)))
+                });
+            });
+            ui.separator();
+            ui.add_space(7.);
+            return ui.button("Done").nav().clicked();
+        }
+        preferences::field(
+            ui,
+            phone,
+            "Upscaler",
+            "Available at launch on this device.",
+            self.choices[self.selected].1,
+            |ui| {
+                for (index, (_, label)) in self.choices.iter().enumerate() {
+                    ui.selectable_value(&mut self.selected, index, *label)
+                        .option(ui);
+                }
+            },
+        );
+        ui.horizontal(|ui| {
+            let cancel = ui.button("Cancel").nav().clicked();
+            let save = ui
+                .with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    addons_view::primary(ui, "Save settings")
+                })
+                .inner;
+            if let Some(project) = self.project.as_ref().filter(|_| save) {
+                match crate::options::Values::open(project)
+                    .and_then(|mut v| v.set_upscaler(self.choices[self.selected].0))
+                {
+                    Ok(()) => return true,
+                    Err(e) => self.error = Some(format!("Could not save game settings: {e}")),
+                }
+            }
+            cancel
+        })
+        .inner
+    }
 }
 
 pub(super) struct RuntimeEditor {
@@ -117,22 +223,32 @@ impl RuntimeEditor {
 
 impl Launcher {
     pub(super) fn runtime_settings(&mut self, ui: &mut egui::Ui) {
-        let Some(editor) = &mut self.updates.runtime else {
-            return;
+        let width = if self.updates.graphics.is_some() {
+            760.
+        } else {
+            1150.
         };
-        let inset = ((ui.available_width() - 1150.) / 2.).max(0.);
+        let inset = ((ui.available_width() - width) / 2.).max(0.);
         let close = ui
             .horizontal_top(|ui| {
                 ui.add_space(inset);
                 ui.vertical(|ui| {
-                    ui.set_width(ui.available_width().min(1150.));
-                    editor.show(ui, &mut self.components)
+                    ui.set_width(ui.available_width().min(width));
+                    if let Some(editor) = &mut self.updates.graphics {
+                        editor.show(ui)
+                    } else {
+                        self.updates
+                            .runtime
+                            .as_mut()
+                            .is_some_and(|editor| editor.show(ui, &mut self.components))
+                    }
                 })
                 .inner
             })
             .inner;
         if close {
             self.updates.runtime = None;
+            self.updates.graphics = None;
             self.updates.next = None;
             self.preferences_open = false;
         }
@@ -149,9 +265,6 @@ impl Updates {
         components: &crate::Manager,
         queue: &dyn QueueSink,
     ) {
-        let Some(cli) = cli else {
-            return;
-        };
         if self.scan.as_ref().is_some_and(|s| s.is_finished()) {
             self.changes = self.scan.take().unwrap().join().unwrap_or_default();
         }
@@ -174,6 +287,9 @@ impl Updates {
             .iter()
             .filter_map(|e| Some((e.id.clone(), lib.project(&e.id)?)))
             .collect();
+        let Some(cli) = cli else {
+            return;
+        };
         if self.projects.is_empty() {
             return;
         }
@@ -244,7 +360,7 @@ impl Updates {
     pub fn menu(&self, id: &str) -> Vec<Action> {
         let mut actions = ACTIONS.to_vec();
         if !self.reasons(id).is_empty() && !self.pending.contains(id) {
-            actions.insert(1, ("Review rebuild", QueueEvent::Rebuild));
+            actions.insert(2, ("Review rebuild", QueueEvent::Rebuild));
         }
         actions
     }
@@ -258,6 +374,15 @@ impl Launcher {
         queue: &mut dyn QueueSink,
     ) {
         queue.send(event.clone());
+        if matches!(event, QueueEvent::GameSettings(_)) {
+            self.updates.graphics = Some(Graphics::open(
+                self.updates.title(&id).unwrap_or(&id).to_owned(),
+                self.updates.projects.get(&id),
+                settings_view::data_dir(),
+            ));
+            self.preferences_open = true;
+            return;
+        }
         let (Some(cli), Some(project)) = (&self.relift, self.updates.projects.get(&id)) else {
             return;
         };
@@ -289,6 +414,36 @@ impl Launcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn graphics_column_is_centered_and_narrower_than_the_runtime_table() {
+        let mut launcher = Launcher::default();
+        launcher.project_action(
+            "Hello".into(),
+            QueueEvent::GameSettings("Hello".into()),
+            &mut crate::queue::Recorder::default(),
+        );
+        let ctx = Context::default();
+        let raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1280., 800.),
+            )),
+            ..Default::default()
+        };
+        let out = ctx.run_ui(raw, |ui| {
+            launcher.show(ui, &(), &mut crate::queue::Recorder::default())
+        });
+        let heading = out
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == "Game settings" => Some(t.pos.x),
+                _ => None,
+            })
+            .unwrap();
+        assert!((heading - 260.).abs() < 10., "{heading}");
+    }
+
     #[test]
     fn runtime_action_explains_missing_receipt_instead_of_opening_all_components() {
         let project = tempfile::tempdir().unwrap();
@@ -380,7 +535,7 @@ mod tests {
         u.changes
             .insert("a".into(), vec!["Game file changed".into()]);
         assert_eq!(u.badge("a"), Some("Update"));
-        assert_eq!(u.menu("a")[1].0, "Review rebuild");
+        assert_eq!(u.menu("a")[2].0, "Review rebuild");
         u.pending.insert("a".into());
         assert_eq!(u.badge("a"), Some("Build queued"));
         assert!(u.menu("a").iter().all(|(n, _)| *n != "Review rebuild"));

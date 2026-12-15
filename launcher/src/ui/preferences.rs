@@ -159,7 +159,7 @@ impl Launcher {
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 8.;
                     ui.add_space(15.);
-                    if self.updates.runtime.is_some() {
+                    if self.updates.runtime.is_some() || self.updates.graphics.is_some() {
                         self.runtime_settings(ui);
                         return;
                     }

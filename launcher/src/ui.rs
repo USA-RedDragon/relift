@@ -377,7 +377,8 @@ fn balanced_title(p: &egui::Painter, title: &str, font: &egui::FontId, width: f3
 }
 
 type Action = (&'static str, fn(String) -> QueueEvent);
-const ACTIONS: [Action; 3] = [
+const ACTIONS: [Action; 4] = [
+    ("Game settings", QueueEvent::GameSettings),
     ("Mods", QueueEvent::Mods),
     ("Build settings", QueueEvent::BuildSettings),
     ("Runtime", QueueEvent::Runtime),
@@ -616,7 +617,9 @@ impl Launcher {
                 {
                     if self.queue_open {
                         self.queue_open = false;
-                    } else if self.updates.runtime.take().is_some() {
+                    } else if self.updates.runtime.take().is_some()
+                        || self.updates.graphics.take().is_some()
+                    {
                         self.preferences_open = false;
                         return;
                     } else if self.upgrade.open {
@@ -1496,7 +1499,7 @@ mod tests {
     fn tile_and_menu_clicks_send_distinct_filtered_actions() {
         let (_, q) = click_filtered(&[egui::pos2(90., 210.)]);
         assert_eq!(q.0, vec![QueueEvent::Launch("b".into())]);
-        let (_, q) = click_filtered(&[egui::pos2(132., 169.), egui::pos2(110., 413.)]);
+        let (_, q) = click_filtered(&[egui::pos2(132., 169.), egui::pos2(214., 413.)]);
         assert_eq!(q.0, vec![QueueEvent::BuildSettings("b".into())]);
     }
 
@@ -1832,6 +1835,7 @@ mod tests {
         };
         let mut q = Recorder::default();
         for (index, expected) in [
+            QueueEvent::GameSettings("b".into()),
             QueueEvent::Mods("b".into()),
             QueueEvent::BuildSettings("b".into()),
             QueueEvent::Runtime("b".into()),
@@ -1846,6 +1850,11 @@ mod tests {
                 frame(&mut l, &Two, 900., &mut q, vec![key(Key::ArrowRight)]);
             }
             frame(&mut l, &Two, 900., &mut q, vec![key(Key::Enter)]);
+            if matches!(expected, QueueEvent::GameSettings(_)) {
+                assert!(l.preferences_open);
+                l.preferences_open = false;
+                l.updates.graphics = None;
+            }
             assert_eq!(q.0, vec![expected]);
             q.0.clear();
         }
@@ -1892,6 +1901,13 @@ mod tests {
         }
         let game = Game(project);
         frame(&mut launcher, &game, 900., &mut q, vec![key(Key::X)]);
+        frame(
+            &mut launcher,
+            &game,
+            900.,
+            &mut q,
+            vec![key(Key::ArrowRight)],
+        );
         frame(&mut launcher, &game, 900., &mut q, vec![key(Key::Enter)]);
         assert!(launcher.source.as_ref().unwrap().project_mods());
         launcher.source = None;
@@ -1902,6 +1918,13 @@ mod tests {
             std::thread::yield_now();
         }
         frame(&mut launcher, &game, 900., &mut q, vec![key(Key::X)]);
+        frame(
+            &mut launcher,
+            &game,
+            900.,
+            &mut q,
+            vec![key(Key::ArrowRight)],
+        );
         frame(
             &mut launcher,
             &game,

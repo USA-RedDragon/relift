@@ -5,6 +5,7 @@ pub enum QueueEvent {
     OpenQueue,
     OpenSettings,
     Launch(String),
+    GameSettings(String),
     Mods(String),
     Rebuild(String),
     BuildSettings(String),
