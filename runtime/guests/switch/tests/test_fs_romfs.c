@@ -785,7 +785,7 @@ static size_t one_file_overlay(uint8_t *out, const char *path, const char *made,
     size_t n = 0;
     memcpy(out, "RLPROMPT", 8);
     n = 8;
-    const uint32_t head[2] = { 4, 1 };
+    const uint32_t head[2] = { 5, 1 };
     memcpy(out + n, head, sizeof head);
     n += sizeof head;
     const char *strs[2] = { path, made };
@@ -799,7 +799,8 @@ static size_t one_file_overlay(uint8_t *out, const char *path, const char *made,
     const uint32_t sz[2] = { size, 0 };
     memcpy(out + n, sz, sizeof sz);
     n += sizeof sz;
-    out[n++] = 0;
+    out[n++] = 0; /* not seekable */
+    out[n++] = 1; /* base file, not a packed member */
     const uint32_t tail[3] = { 0, 0, 0 };
     memcpy(out + n, tail, sizeof tail);
     return n + sizeof tail;
