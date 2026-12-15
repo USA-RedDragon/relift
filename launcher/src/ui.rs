@@ -323,6 +323,10 @@ fn paint_cover(ui: &egui::Ui, cover: egui::Rect, lib: &dyn LibrarySource, id: &s
     }
     ui.painter().rect_filled(cover, 8, tone_soft());
     let Some(image) = lib.artwork(id) else {
+        // Keep the same square-on-portrait treatment as a square game icon.
+        let panel = egui::Rect::from_center_size(cover.center(), Vec2::splat(cover.width()));
+        ui.painter().rect_filled(panel, 0, tone_paper());
+        mark(ui.painter(), panel.center(), panel.width() * 0.48);
         return;
     };
     type Covers =
