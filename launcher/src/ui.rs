@@ -945,8 +945,8 @@ impl Launcher {
                         ui.add_space(focus_margin);
                         self.grid(ui, &entries, lib, queue);
                     }
-                    LibraryView::List => self.rows(ui, &entries, queue, false),
-                    LibraryView::Details => self.rows(ui, &entries, queue, true),
+                    LibraryView::List => self.rows(ui, &entries, lib, queue, false),
+                    LibraryView::Details => self.rows(ui, &entries, lib, queue, true),
                 });
             });
         });
@@ -1201,18 +1201,67 @@ impl Launcher {
         &mut self,
         ui: &mut egui::Ui,
         entries: &[Entry],
+        lib: &dyn LibrarySource,
         queue: &mut dyn QueueSink,
         details: bool,
     ) {
         navigation::rows(ui.ctx());
+        let thumb = if details {
+            Vec2::new(44., 58.)
+        } else {
+            Vec2::new(32., 36.)
+        };
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
         for (i, e) in entries.iter().enumerate() {
-            let text = if details {
-                format!("{}\n{}", e.title, e.detail)
-            } else {
-                e.title.clone()
-            };
             ui.horizontal(|ui| {
-                let tile = ui.selectable_label(i == self.selected, text);
+                let width = (ui.available_width() - 42.).max(1.);
+                let (rect, tile) =
+                    ui.allocate_exact_size(Vec2::new(width, thumb.y + 10.), Sense::click());
+                let tile = tile.on_hover_cursor(egui::CursorIcon::PointingHand);
+                tile.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &e.title)
+                });
+                let p = ui.painter();
+                if tile.has_focus() || tile.hovered() || self.expanded.as_ref() == Some(&e.id) {
+                    p.rect_filled(rect, 8., tone_soft());
+                }
+                let cover = egui::Rect::from_min_size(rect.min + egui::vec2(1., 5.), thumb);
+                paint_cover(ui, cover, lib, &e.id);
+                let mut text = rect.shrink2(egui::vec2(6., 0.));
+                text.min.x = cover.right() + 7.;
+                if let Some(label) = self.updates.badge(&e.id) {
+                    let badge = p.text(
+                        text.right_center(),
+                        egui::Align2::RIGHT_CENTER,
+                        label,
+                        bold(11.),
+                        tone_accent(),
+                    );
+                    text.max.x = badge.left() - 5.;
+                }
+                let line = |label: &str, baseline, font, color| {
+                    let mut job =
+                        egui::text::LayoutJob::simple_singleline(label.to_owned(), font, color);
+                    job.wrap.max_width = text.width().max(1.);
+                    job.wrap.max_rows = 1;
+                    let galley = p.layout_job(job);
+                    let pos = egui::pos2(
+                        text.left(),
+                        text.center().y + baseline - galley.size().y / 2.,
+                    );
+                    p.galley(pos, galley, color);
+                };
+                if details {
+                    line(&e.title, -10., bold(15.), tone_ink());
+                    line(
+                        &e.detail,
+                        11.,
+                        egui::FontId::proportional(12.),
+                        ui.visuals().weak_text_color(),
+                    );
+                } else {
+                    line(&e.title, 0., bold(14.), tone_ink());
+                }
                 tile.register(Role::Title(i));
                 if tile.has_focus() {
                     self.selected = i;
@@ -1222,10 +1271,12 @@ impl Launcher {
                     self.expanded = None;
                     queue.send(QueueEvent::Launch(e.id.clone()));
                 }
-                if let Some(label) = self.updates.badge(&e.id) {
-                    ui.label(RichText::new(label).small().color(tone_accent()));
-                }
-                let more = ui.add_sized([42., 40.], egui::Button::new(""));
+                let more = ui.add_sized([42., 40.], egui::Button::new("").frame(false));
+                ui.painter().hline(
+                    rect.left()..=more.rect.right(),
+                    rect.bottom(),
+                    ui.visuals().widgets.noninteractive.bg_stroke,
+                );
                 for y in [-6.5, 0., 6.5] {
                     ui.painter().circle_filled(
                         more.rect.center() + egui::vec2(0., y),
@@ -1422,6 +1473,13 @@ mod tests {
             Color32::WHITE,
             "the theme must not tint covers"
         );
+        for (view, height) in [(LibraryView::List, 36.), (LibraryView::Details, 58.)] {
+            launcher.view = view;
+            let frame = ctx.run_ui(Default::default(), |ui| {
+                launcher.show(ui, &lib, &mut Recorder::default())
+            });
+            assert_eq!(art(&frame).rect.size(), Vec2::new(height / 2., height));
+        }
     }
 
     #[test]
