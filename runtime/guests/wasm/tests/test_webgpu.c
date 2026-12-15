@@ -101,9 +101,23 @@ int main(void)
     rlw_set(r,dims,"height",rlw_number(r,1));
     rlw_set(r,td,"size",dims);
     rlw_set(r,td,"format",rlw_string(r,"rgba8unorm",10));
-    rlw_set(r,td,"usage",rlw_number(r,21));
+    rlw_set(r,td,"usage",rlw_number(r,23));
+    rlw_set(r,dims,"width",rlw_number(r,2));
+    rlw_set(r,dims,"height",rlw_number(r,2));
+    rlw_set(r,td,"mipLevelCount",rlw_number(r,2));
     rlw_val offscreen = call(r,device,"createTexture",&td,1);
     assert(rlw_instanceof(r,offscreen,"GPUTexture"));
+    rlw_val mip=rlw_get(r,offscreen,"mipLevelCount");
+    assert(rlw_num(r,mip)==2); rlw_release(r,mip);
+    rlw_val dest=rlw_object(r), source=rlw_object(r), extent=rlw_object(r);
+    rlw_set(r,dest,"texture",rlw_retain(r,offscreen));
+    rlw_set(r,dest,"mipLevel",rlw_number(r,1));
+    rlw_set(r,source,"offset",rlw_number(r,4));
+    rlw_set(r,source,"bytesPerRow",rlw_number(r,4));
+    rlw_set(r,extent,"width",rlw_number(r,1));
+    rlw_val blue=rlw_u8_copy(r,(uint8_t[]){1,2,3,4,0,0,255,0},8);
+    call(r,queue,"writeTexture",(rlw_val[]){dest,blue,source,extent},4);
+    rlw_release(r,blue); rlw_release(r,dest); rlw_release(r,source); rlw_release(r,extent);
     rlw_val layout_desc=rlw_object(r), entries=rlw_array(r), bindings=rlw_array(r);
     rlw_val bind_desc=rlw_object(r), pipeline_layout_desc=rlw_object(r), layouts=rlw_array(r);
     rlw_val uniform_desc=rlw_object(r);
@@ -124,7 +138,10 @@ int main(void)
             rlw_set(r,buf,"buffer",uniform);
             rlw_set(r,res,"resource",buf);
         } else if (i==1) {
-            rlw_set(r,res,"resource",call(r,offscreen,"createView",NULL,0));
+            rlw_val subview=rlw_object(r);
+            rlw_set(r,subview,"baseMipLevel",rlw_number(r,1));
+            rlw_set(r,res,"resource",call(r,offscreen,"createView",&subview,1));
+            rlw_release(r,subview);
         } else {
             rlw_set(r,res,"resource",call(r,device,"createSampler",NULL,0));
         }
@@ -245,11 +262,11 @@ int main(void)
     rlw_push(r,list,call(r,encoder,"finish",NULL,0));
     call(r,queue,"submit",&list,1);
     assert(rlw_gpu_read_pixel(r,device,tex,pixel));
-    assert(!memcmp(pixel,(uint8_t[]){255,255,0,255},4));
+    assert(!memcmp(pixel,(uint8_t[]){255,255,255,255},4));
     uint8_t image[24];
     assert(rlw_gpu_present(r,context,image,sizeof image));
     for (size_t i=0;i<sizeof image;i+=4)
-        assert(!memcmp(image+i,(uint8_t[]){255,255,0,255},4));
+        assert(!memcmp(image+i,(uint8_t[]){255,255,255,255},4));
     assert(!rlw_gpu_present(r,context,image,sizeof image));
     rlw_val next=call(r,context,"getCurrentTexture",NULL,0);
     assert(next!=tex && rlw_instanceof(r,next,"GPUTexture"));
