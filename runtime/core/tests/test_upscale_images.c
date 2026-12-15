@@ -1071,6 +1071,68 @@ TEST(upscale_taa_keeps_still_pictures_at_ratio_one)
     CHECK(b <= 2);
 }
 
+TEST(upscale_taa_hdr_pan_keeps_a_bright_edge_bounded)
+{
+    if (!start())
+        return;
+    enum { W = 32, H = 16 };
+    float source[W * H][4] = { 0 }, depth[W * H], got[4 * W * H][4];
+    uint16_t motion[W * H][2] = { 0 };
+    for (int i = 0; i < W * H; ++i) {
+        depth[i] = 0.5f;
+        motion[i][0] = 0x3400; /* A quarter render pixel, half a display pixel. */
+    }
+    img color = image(W, H, VK_FORMAT_R32G32B32A32_SFLOAT, 16);
+    img dst = image(2 * W, 2 * H, VK_FORMAT_R32G32B32A32_SFLOAT, 16);
+    img dep = image(W, H, VK_FORMAT_R32_SFLOAT, 4), mv = image(W, H, VK_FORMAT_R16G16_SFLOAT, 4);
+    source[0][0] = NAN;
+    source[1][1] = INFINITY;
+    source[2][1] = -INFINITY;
+    fill(&dst, NULL);
+    fill(&dep, depth);
+    fill(&mv, motion);
+    rl_post_device d = device();
+    rl_upscaler *u = rl_upscaler_new(&d, RL_UPSCALE_TAA, RL_UPSCALE_IMAGES);
+    CHECK(u != NULL);
+    rl_upscale_inputs ui = { .color = view_of(&color),
+                             .depth = view_of(&dep),
+                             .motion = view_of(&mv),
+                             .motion_scale = { 1.0f, 1.0f },
+                             .pre_exposure = 1.0f,
+                             .hdr = true,
+                             .in = { 0, 0, W, H },
+                             .out = view_of(&dst),
+                             .out_rect = { 0, 0, 2 * W, 2 * H } };
+    float peak = 0.0f;
+    bool bounded = true;
+    for (int f = 0; f < 32; ++f) {
+        /* Move the edge left by a quarter texel per frame, including subpixel coverage. */
+        for (int i = 3; i < W * H; ++i) {
+            float v = (float)(i % W - W / 2 + 1) + 0.25f * (float)(f > 1 ? f - 1 : 0);
+            source[i][2] = 64.0f * fminf(1.0f, fmaxf(v, 0.0f));
+            source[i][0] = 0.5f * source[i][2];
+        }
+        fill(&color, source);
+        ui.reset = f == 0;
+        CHECK(run_stage(u, &ui));
+        read_back(&dst, got);
+        for (int i = 0; i < 4 * W * H; ++i) {
+            peak = fmaxf(peak, got[i][2]);
+            for (int k = 0; k < 3; ++k) {
+                float limit = k == 0 ? 32.0f : k == 1 ? 0.0f : 64.0f;
+                bounded &= got[i][k] >= 0.0f && got[i][k] <= limit;
+            }
+        }
+    }
+    printf("    HDR pan: blue peak %g (source 64)\n", (double)peak);
+    rl_upscaler_free(u);
+    image_free(&color);
+    image_free(&dst);
+    image_free(&dep);
+    image_free(&mv);
+    CHECK(peak > 60.0f && bounded);
+}
+
 TEST(upscale_taa_sharpening_changes_a_soft_edge_and_keeps_a_flat_field)
 {
     if (!start())
