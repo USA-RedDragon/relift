@@ -357,6 +357,19 @@ fn an_sm53_scan_finds_programs_in_every_container() {
 }
 
 #[test]
+fn a_compute_header_places_the_first_bundle_at_0x100() {
+    let code = stored(&program(0, 42, 3));
+    let mut file = 0x1234_5679u32.to_le_bytes().to_vec();
+    file.resize(0x100, 0);
+    file.extend(&code);
+    let (found, errors) = maxwell::carve(&file);
+    assert!(errors.is_empty());
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].kind, Kind::Compute);
+    assert_eq!(found[0].bytes, code);
+}
+
+#[test]
 fn a_brx_bank_follows_the_unreachable_terminator_bundle() {
     use relift_gpu_sm53::lower::{BANK_WINDOW, split_bank};
     let mut p = program(1, 7, 4);

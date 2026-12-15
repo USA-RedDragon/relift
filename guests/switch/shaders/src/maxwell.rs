@@ -1,11 +1,13 @@
 //! Maxwell (Switch 1) programs in raw bytes: every NVN code header
-//! (`relift_gpu_sm53::program::CODE_MAGIC` and 44 zero bytes) that starts a
+//! (graphics or dedicated compute magic followed by zeros) that starts a
 //! program `relift_gpu_sm53::Program::parse` accepts. A program's bytes
 //! are its 0x50-byte SPH (graphics) and its code through the last bundle
 //! control reaches.
 
 use relift_gpu_nv::program::Stage;
-use relift_gpu_sm53::program::{CODE_HEADER_LEN, CODE_MAGIC, SPH_LEN};
+use relift_gpu_sm53::program::{
+    CODE_HEADER_LEN, CODE_MAGIC, COMPUTE_HEADER_LEN, COMPUTE_MAGIC, SPH_LEN,
+};
 use relift_gpu_sm53::{ParseError, Program};
 
 use crate::carve::{Kind, find_all};
@@ -38,7 +40,12 @@ pub fn carve(b: &[u8]) -> (Vec<Found>, Vec<(usize, ParseError)>) {
     let h = header();
     let mut found = Vec::new();
     let mut errors = Vec::new();
-    for at in find_all(b, &h) {
+    let mut compute = [0u8; COMPUTE_HEADER_LEN];
+    compute[..4].copy_from_slice(&COMPUTE_MAGIC.to_le_bytes());
+    let headers = find_all(b, &h)
+        .map(|at| (at, CODE_HEADER_LEN))
+        .chain(find_all(b, &compute).map(|at| (at, COMPUTE_HEADER_LEN)));
+    for (at, header_len) in headers {
         match Program::parse(&b[at..]) {
             Ok(p) => {
                 let stage = match p.stage() {
@@ -54,9 +61,9 @@ pub fn carve(b: &[u8]) -> (Vec<Found>, Vec<(usize, ParseError)>) {
                 } else {
                     (Kind::Compute, 0)
                 };
-                let start = at + CODE_HEADER_LEN;
+                let start = at + header_len;
                 let mut bytes = b[start..start + sph + p.code.len()].to_vec();
-                if let Some(window) = bank_window(b, at, sph, p.code.len()) {
+                if let Some(window) = bank_window(b, at, header_len + sph, p.code.len()) {
                     bytes = relift_gpu_sm53::lower::with_bank(&bytes, window);
                 }
                 found.push(Found {
@@ -80,8 +87,8 @@ const BRX_OP: u64 = 0xe25;
 /// when the program has a `BRX` (which jumps through that bank) and the bytes are there. The NVN driver puts the
 /// bank after the program at the next 0x100 from its header (its control section says where; the runtime keys on
 /// the bytes it finds there, so a program for which this rule is wrong is not found loudly, never run wrongly).
-fn bank_window(b: &[u8], at: usize, sph: usize, code_len: usize) -> Option<&[u8]> {
-    let code = b.get(at + CODE_HEADER_LEN + sph..at + CODE_HEADER_LEN + sph + code_len)?;
+fn bank_window(b: &[u8], at: usize, prefix: usize, code_len: usize) -> Option<&[u8]> {
+    let code = b.get(at + prefix..at + prefix + code_len)?;
     let has_brx = code.as_chunks::<32>().0.iter().any(|c| {
         (1..4).any(|k| {
             u64::from_le_bytes(c[8 * k..8 * k + 8].try_into().expect("eight")) >> 52 == BRX_OP
@@ -90,7 +97,7 @@ fn bank_window(b: &[u8], at: usize, sph: usize, code_len: usize) -> Option<&[u8]
     if !has_brx {
         return None;
     }
-    let end = CODE_HEADER_LEN + sph + code_len;
+    let end = prefix + code_len;
     // The reachable span excludes an unreachable BRA self / NOP / NOP
     // bundle. When the span ends exactly on a bank boundary the bundle
     // occupies that boundary, not the jump table. Keep it out of the key.

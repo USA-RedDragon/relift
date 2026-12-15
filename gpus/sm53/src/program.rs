@@ -16,6 +16,10 @@ use relift_gpu_nv::program::Stage;
 pub const CODE_MAGIC: u32 = 0x1234_5678;
 /// Bytes in the code header.
 pub const CODE_HEADER_LEN: usize = 0x30;
+/// A dedicated compute header places the first bundle at +0x100.
+pub const COMPUTE_MAGIC: u32 = 0x1234_5679;
+/// Bytes in a dedicated compute header.
+pub const COMPUTE_HEADER_LEN: usize = 0x100;
 /// Bytes in a Maxwell SPH.
 pub const SPH_LEN: usize = 0x50;
 /// The most instructions a walk visits.
@@ -114,11 +118,16 @@ impl Program {
         let magic = b
             .get(..4)
             .map(|m| u32::from_le_bytes([m[0], m[1], m[2], m[3]]));
-        if magic != Some(CODE_MAGIC) || b.len() < CODE_HEADER_LEN {
-            return Err(ParseError::NoHeader);
-        }
-        let rest = &b[CODE_HEADER_LEN..];
-        let sph = Sph::parse(rest);
+        let (rest, sph) = match magic {
+            Some(CODE_MAGIC) if b.len() >= CODE_HEADER_LEN => {
+                let rest = &b[CODE_HEADER_LEN..];
+                (rest, Sph::parse(rest))
+            }
+            Some(COMPUTE_MAGIC) if b.len() >= COMPUTE_HEADER_LEN => {
+                (&b[COMPUTE_HEADER_LEN..], None)
+            }
+            _ => return Err(ParseError::NoHeader),
+        };
         let code = if sph.is_some() {
             rest.get(SPH_LEN..).unwrap_or(&[])
         } else {
