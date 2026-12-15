@@ -3,6 +3,7 @@
  * @brief GameCube DSP boot ROM mailbox and task-level HLE.
  */
 #include "gc_int.h"
+#include "core.h"
 
 #include <string.h>
 
@@ -21,6 +22,8 @@ static void reply(rl_gc *m, uint32_t mail, bool irq)
 void rl_gc_dsp_reset(rl_gc *m)
 {
     m->dsp_hash = m->dsp_command = m->dsp_len = 0;
+    m->ax_irq = m->ax_words = 0;
+    m->ax_yield = false;
     m->dsp_image = m->dsp_pb = m->dsp_output = 0;
     m->dsp_control &= ~0x80u;
     reply(m, RL_GC_DSP_BOOT_MAIL, false);
@@ -52,10 +55,24 @@ static void boot(rl_gc *m, uint32_t mail)
             hash ^= m->mem1[addr + i];
             hash = hash << 3 | hash >> 29;
         }
-        if (hash == AESND_2023 || hash == AESND_2022_PAD) {
-            m->dsp_hash = hash;
-            reply(m, 0xdcd10000, true);
+        switch (hash) {
+        case AESND_2023:
+        case AESND_2022_PAD:
+        case 0x3ad3b7ac:
+        case 0x3daf59b9:
+        case 0x4e8a8b21:
+        case 0x07f88145:
+        case 0xe2136399:
+        case 0x3389a79e:
+            break;
+        default:
+            /* Like Dolphin GC HLE, try the AX protocol for an unknown image.
+             * Do not mix anything until a BABE list has actually arrived. */
+            rl_log(RL_LOG_WARN, "gc-dsp", "unknown ucode %08x; trying AX mail protocol", hash);
+            break;
         }
+        m->dsp_hash = hash;
+        reply(m, 0xdcd10000, true);
         break;
     }
     /* B002 (DMEM size) and C002 (IRAM destination) need no transfer in HLE. */
@@ -164,6 +181,21 @@ void rl_gc_dsp_mail(rl_gc *m, uint32_t value)
         boot(m, value);
     else if (value == 0xcdd10002)
         rl_gc_dsp_reset(m);
-    else
+    else if (m->dsp_hash == AESND_2023 || m->dsp_hash == AESND_2022_PAD)
         aesnd(m, value);
+    else if (m->ax_yield) {
+        if (value == 0xcdd10000)
+            reply(m, 0xdcd10001, true);
+        m->ax_yield = false;
+    } else if (m->ax_words) {
+        if (rl_gc_ax_list(m, value, m->ax_words)) {
+            /* HLE timing: Dolphin delays YIELD by 2500 CPU cycles. */
+            reply(m, 0xdcd10002, false);
+            m->dsp_mail_at = m->ax_irq = m->now + 209;
+            m->ax_yield = true;
+        }
+        m->ax_words = 0;
+    } else if (value >> 16 == 0xbabe) {
+        m->ax_words = (uint16_t)value;
+    }
 }
