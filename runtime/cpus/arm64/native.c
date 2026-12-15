@@ -23,6 +23,7 @@
 #endif
 
 /** @brief Per host thread: the context the guest runs on and the innermost entry frame. Offsets match native_aarch64.S. */
+#define MAX_NATIVE_BANKS 32
 typedef struct rl_native_thread {
     rl_ctx *c;
     uint64_t frame;
@@ -42,6 +43,8 @@ typedef struct rl_native_thread {
 #if defined(__ANDROID__)
     void *tp;
 #endif
+    /** @brief Per-bank and total entry counts for this thread when RELIFT_NATIVE_TRAPS is set. */
+    uint64_t banks[MAX_NATIVE_BANKS], entries;
 } rl_native_thread;
 
 /** @brief rl_native_thread.leave of a guest the preemption took out of guest code; its state is in the context. */
@@ -73,7 +76,7 @@ static struct {
     uint64_t base;
     const rl_fn_entry *entries;
     uint32_t count;
-} g_banks[32];
+} g_banks[MAX_NATIVE_BANKS];
 static uint32_t g_nbanks;
 #endif
 
@@ -287,6 +290,52 @@ int rl_arm64_native_tls_claim(void **slot, void *nt, int (*known)(const void *va
     return 0;
 }
 
+#define ENTRY_SLOTS 512
+static struct {
+    uint64_t pc, ra, n;
+} g_entry[ENTRY_SLOTS];
+
+__attribute__((unused)) static int traps_logging(void)
+{
+    static int on = -1;
+    int value = __atomic_load_n(&on, __ATOMIC_RELAXED);
+    if (value < 0) {
+        value = getenv("RELIFT_NATIVE_TRAPS") != NULL;
+        __atomic_store_n(&on, value, __ATOMIC_RELAXED);
+    }
+    return value;
+}
+
+uint64_t rl_arm64_native_entry_hits(uint64_t pc)
+{
+    uint64_t n = 0;
+    for (int i = 0; i < ENTRY_SLOTS; i++)
+        if (__atomic_load_n(&g_entry[i].pc, __ATOMIC_RELAXED) == pc)
+            n += __atomic_load_n(&g_entry[i].n, __ATOMIC_RELAXED);
+    return n;
+}
+
+void rl_arm64_native_note_entry(uint64_t pc, uint64_t ra)
+{
+    if (!pc || pc == UINT64_MAX)
+        return;
+    uint64_t h = (pc * 0x9E3779B97F4A7C15ull ^ ra) >> 40;
+    for (int k = 0; k < 16; k++) {
+        int i = (int)((h + (uint64_t)k) % ENTRY_SLOTS);
+        uint64_t cur = __atomic_load_n(&g_entry[i].pc, __ATOMIC_RELAXED);
+        if (!cur) {
+            if (__atomic_compare_exchange_n(&g_entry[i].pc, &cur, UINT64_MAX, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {
+                g_entry[i].ra = ra;
+                __atomic_store_n(&g_entry[i].pc, pc, __ATOMIC_RELEASE);
+            }
+        }
+        if (__atomic_load_n(&g_entry[i].pc, __ATOMIC_ACQUIRE) == pc && g_entry[i].ra == ra) {
+            __atomic_add_fetch(&g_entry[i].n, 1, __ATOMIC_RELAXED);
+            return;
+        }
+    }
+}
+
 static uint64_t g_trap_counts[16];
 
 uint64_t rl_arm64_native_site_hits(uint64_t pc)
@@ -350,6 +399,11 @@ uint64_t rl_arm64_native_trap_site(rl_ctx *c, uint64_t ret, rl_native_thread *nt
             if (off % 8 || off / 8 >= g_banks[i].count)
                 continue;
             const rl_fn_entry *e = &g_banks[i].entries[off / 8];
+            count_trap(RL_NATIVE_BANK);
+            if (traps_logging() && !(++nt->banks[i] & 0x3ffff))
+                rl_log(RL_LOG_INFO, "native", "thread %d bank 0x%llx (%u slots): guest->bank %llu, host->guest %llu",
+                       nt->tid, (unsigned long long)g_banks[i].base, g_banks[i].count,
+                       (unsigned long long)nt->banks[i], (unsigned long long)nt->entries);
             c->pc = e->guest_addr;
             uint64_t r = e->fn(c, rl_mem_base());
             if (r == RL_PENDING) {
@@ -366,16 +420,13 @@ uint64_t rl_arm64_native_trap_site(rl_ctx *c, uint64_t ret, rl_native_thread *nt
     count_trap(s->kind);
     if (g_site_hits) {
         __atomic_add_fetch(&g_site_hits[s - g_sites], 1, __ATOMIC_RELAXED);
-        static int traps_log = -1;
-        if (traps_log < 0)
-            traps_log = getenv("RELIFT_NATIVE_TRAPS") != NULL;
         static uint64_t total;
-        if (traps_log && !(__atomic_add_fetch(&total, 1, __ATOMIC_RELAXED) & 0xfffff)) {
+        if (traps_logging() && !(__atomic_add_fetch(&total, 1, __ATOMIC_RELAXED) & 0xfffff)) {
             for (int k = 0; k < 10; k++) {
                 uint32_t best = 0;
                 uint64_t bn = 0;
                 for (uint32_t i = 0; i < g_site_hits_n; i++) {
-                    uint64_t h = g_site_hits[i];
+                    uint64_t h = __atomic_load_n(&g_site_hits[i], __ATOMIC_RELAXED);
                     if (h > bn) {
                         bn = h;
                         best = i;
@@ -385,7 +436,24 @@ uint64_t rl_arm64_native_trap_site(rl_ctx *c, uint64_t ret, rl_native_thread *nt
                     break;
                 rl_log(RL_LOG_INFO, "native", "trap site 0x%llx kind %u hits %llu", (unsigned long long)g_sites[best].pc,
                        g_sites[best].kind, (unsigned long long)bn);
-                g_site_hits[best] = 0;
+                (void)__atomic_exchange_n(&g_site_hits[best], 0, __ATOMIC_RELAXED);
+            }
+            for (int k = 0; k < 8; k++) {
+                int best = -1;
+                uint64_t bn = 0;
+                for (int i = 0; i < ENTRY_SLOTS; i++) {
+                    uint64_t hits = __atomic_load_n(&g_entry[i].n, __ATOMIC_RELAXED);
+                    if (hits > bn) {
+                        bn = hits;
+                        best = i;
+                    }
+                }
+                if (best < 0)
+                    break;
+                rl_log(RL_LOG_INFO, "native", "host->guest entry at 0x%llx called from 0x%llx: %llu",
+                       (unsigned long long)__atomic_load_n(&g_entry[best].pc, __ATOMIC_ACQUIRE), (unsigned long long)g_entry[best].ra,
+                       (unsigned long long)bn);
+                (void)__atomic_exchange_n(&g_entry[best].n, 0, __ATOMIC_RELAXED);
             }
         }
     }
@@ -697,6 +765,10 @@ uint64_t rl_arm64_native_enter(rl_ctx *c, uint8_t *mem)
     if (!nt)
         return (uint64_t)rl_guest_fatal(c, "native", "out of memory for the native thread state");
     rl_ctx *outer = nt->c;
+    if (traps_logging()) {
+        nt->entries++;
+        rl_arm64_native_note_entry(c->pc, c->x[30]);
+    }
     __atomic_store_n(&nt->c, c, __ATOMIC_RELEASE);
     if (c->entry_set && c->x[30] == c->entry_ra && g_exit)
         c->x[30] = g_exit;

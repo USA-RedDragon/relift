@@ -32,7 +32,8 @@ enum rl_arm64_native_kind {
     /** @brief A patched function entry: the host call table's entry arg runs (rl_arm64_native_set_hooks). */
     RL_NATIVE_ENTRY = 7,
     /** @brief Guest TPIDR_EL0 or TPIDRRO_EL0 move (arg is the instruction) when tp_off is zero. */
-    RL_NATIVE_THREAD_REGISTER = 8
+    RL_NATIVE_THREAD_REGISTER = 8,
+    RL_NATIVE_BANK = 9 /**< A host call through a native bank, not a patch-table site. */
 };
 
 /** @brief A host call for a patched function entry: guest registers in c (arguments x0..x7), guest memory at mem. */
@@ -83,13 +84,18 @@ RL_RUNTIME_API int rl_arm64_native_add_sites(const rl_arm64_native_site *sites, 
 /** @brief Sets the host call table RL_NATIVE_ENTRY sites index (copied). Returns 0, or -1 when out of memory. */
 RL_RUNTIME_API int rl_arm64_native_set_hooks(const rl_arm64_native_hook *hooks, uint32_t count);
 
-/** @brief Traps taken so far by site kind (RL_NATIVE_SVC ... RL_NATIVE_THREAD_REGISTER), every thread together; 0 for
+/** @brief Traps taken so far by site kind (RL_NATIVE_SVC ... RL_NATIVE_BANK), every thread together; 0 for
  * a kind out of range. Each is a full register save and reload (rl_arm64_native_trap), so the counts size the cost of
  * the sites left in guest code: the runtime logs them every 2^20 traps. */
 RL_RUNTIME_API uint64_t rl_arm64_native_trap_count(uint32_t kind);
 
 /** @brief Traps taken at the patched instruction at guest address pc (RELIFT_NATIVE_TRAPS=1 logs the hottest every 2^20 traps). */
 RL_RUNTIME_API uint64_t rl_arm64_native_site_hits(uint64_t pc);
+
+/** @brief Host->guest entries so far at guest pc (summed over callers), for RELIFT_NATIVE_TRAPS runs. */
+RL_RUNTIME_API uint64_t rl_arm64_native_entry_hits(uint64_t pc);
+/** @brief Notes one host->guest entry at pc from return address ra. */
+RL_RUNTIME_API void rl_arm64_native_note_entry(uint64_t pc, uint64_t ra);
 
 /**
  * @brief Claims a thread's Bionic TLS slot for its native-thread record nt, so the inline thread-register stubs find
