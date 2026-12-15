@@ -80,6 +80,8 @@ static bool start(void)
     PFN_vkEnumerateDeviceExtensionProperties ext_fn =
         (PFN_vkEnumerateDeviceExtensionProperties)gipa(T.inst, "vkEnumerateDeviceExtensionProperties");
     const char *const *want = NULL;
+    if (getenv("RELIFT_UPSCALE_BENCH"))
+        printf("    Vulkan image tests: %s\n", props.deviceName);
     uint32_t nwant = rl_upscale_device_extensions(props.vendorID, &want), next = nwant ? 512 : 0, nexts = 0;
     static VkExtensionProperties have[512];
     static const char *exts[64];
@@ -1986,6 +1988,16 @@ TEST(framegen_with_fidelityfx_makes_at_most_one_frame_per_game_frame)
 /** @brief Observe real allocations made through the frame generator's device, not the fixture's. */
 static uint64_t fg_bytes;
 static uint32_t fg_allocations;
+static VkExtent3D fg_extent;
+static VkFormat fg_format;
+
+static VKAPI_ATTR VkResult VKAPI_CALL fg_image(VkDevice dev, const VkImageCreateInfo *ci,
+                                              const VkAllocationCallbacks *cb, VkImage *out)
+{
+    fg_extent = ci->extent;
+    fg_format = ci->format;
+    return T.vkCreateImage(dev, ci, cb, out);
+}
 
 static VKAPI_ATTR VkResult VKAPI_CALL fg_allocate(VkDevice dev, const VkMemoryAllocateInfo *ai,
                                                  const VkAllocationCallbacks *cb, VkDeviceMemory *memory)
@@ -1994,6 +2006,11 @@ static VKAPI_ATTR VkResult VKAPI_CALL fg_allocate(VkDevice dev, const VkMemoryAl
     if (result == VK_SUCCESS) {
         fg_bytes += ai->allocationSize;
         fg_allocations++;
+        if (getenv("RELIFT_UPSCALE_BENCH"))
+            printf("    FG allocation %u: %ux%u format %d (0 for buffer), %llu bytes\n", fg_allocations,
+                   fg_extent.width, fg_extent.height, fg_format, (unsigned long long)ai->allocationSize);
+        fg_extent = (VkExtent3D){ 0 };
+        fg_format = VK_FORMAT_UNDEFINED;
     }
     return result;
 }
@@ -2002,23 +2019,24 @@ static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL fg_proc(VkDevice dev, const char
 {
     if (!strcmp(name, "vkAllocateMemory"))
         return (PFN_vkVoidFunction)fg_allocate;
+    if (!strcmp(name, "vkCreateImage"))
+        return (PFN_vkVoidFunction)fg_image;
     return T.gdpa(dev, name);
 }
 
-TEST(framegen_off_allocates_nothing_even_for_a_queued_flow_pair)
+static void check_fg_memory(uint32_t w, uint32_t h)
 {
-    if (!start())
-        return;
     fg_fresh("off");
-    enum { W = 256, H = 128 };
-    static uint32_t px[W * H];
-    img a = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4), b = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    uint32_t *px = calloc((size_t)w * h, sizeof *px);
+    CHECK(px != NULL);
+    img a = image(w, h, VK_FORMAT_R8G8B8A8_UNORM, 4), b = image(w, h, VK_FORMAT_R8G8B8A8_UNORM, 4);
     fill(&a, px);
     fill(&b, px);
+    free(px);
     to_transfer_src(a.image);
     to_transfer_src(b.image);
-    rl_fg_frame prev = { (uint64_t)(uintptr_t)a.image, VK_FORMAT_R8G8B8A8_UNORM, W, H };
-    rl_fg_frame cur = { (uint64_t)(uintptr_t)b.image, VK_FORMAT_R8G8B8A8_UNORM, W, H };
+    rl_fg_frame prev = { (uint64_t)(uintptr_t)a.image, VK_FORMAT_R8G8B8A8_UNORM, w, h };
+    rl_fg_frame cur = { (uint64_t)(uintptr_t)b.image, VK_FORMAT_R8G8B8A8_UNORM, w, h };
     rl_post_device dev = device();
     PFN_vkGetDeviceProcAddr proc = fg_proc;
     memcpy(&dev.get_device_proc_addr, &proc, sizeof proc);
@@ -2030,7 +2048,7 @@ TEST(framegen_off_allocates_nothing_even_for_a_queued_flow_pair)
         begin();
         bool made = rl_fg_make(&dev, (uint64_t)(uintptr_t)T.cb, RL_FG_FLOW, &prev, &cur, 1, NULL, out);
         submit();
-        printf("    FG %s %dx%d: %u allocations, %llu bytes\n", on ? "on" : "off", W, H, fg_allocations,
+        printf("    FG %s %ux%u: %u allocations, %llu bytes\n", on ? "on" : "off", w, h, fg_allocations,
                (unsigned long long)fg_bytes);
         CHECK_EQ(fg_allocations != 0, on);
         CHECK_EQ(fg_bytes != 0, on);
@@ -2040,6 +2058,19 @@ TEST(framegen_off_allocates_nothing_even_for_a_queued_flow_pair)
     image_free(&a);
     image_free(&b);
     rl_settings_reset();
+}
+
+TEST(framegen_off_allocates_nothing_even_for_a_queued_flow_pair)
+{
+    if (!start())
+        return;
+    check_fg_memory(256, 128);
+    if (getenv("RELIFT_UPSCALE_BENCH")) {
+        check_fg_memory(1280, 720);
+        uint64_t small = fg_bytes;
+        check_fg_memory(1920, 1080);
+        CHECK(fg_bytes > small);
+    }
 }
 
 TEST(framegen_makes_nothing_off_or_after_a_camera_cut)
