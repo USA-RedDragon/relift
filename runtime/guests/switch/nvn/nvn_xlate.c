@@ -17,7 +17,8 @@
  * shows next, so the player sees one compile step in two passes.
  *
  * Without the translator (no RL_NVN_XLATE) every function here does nothing, and the tables are the ones the build
- * made, as before. RELIFT_NVN_XLATE=off keeps those even with the translator linked, for a deliberate A/B run.
+ * made, as before. RELIFT_NVN_XLATE=off pins the base table for deliberate comparisons, but still translates
+ * programs absent from it; a hit on the supplied table always takes precedence over a supplement.
  * The translator is used only when its stamp is the one the build expects: a table it made for another stamp would
  * be refused anyway. A trace-mode table (relift shaders --trace, nvn_tables_traced) in the table folder is never
  * replaced: the stamp and device checks (nvn_shader_stamp_check) either take it or stop the run naming why.
@@ -485,11 +486,6 @@ static void forget_translator(void)
 
 static bool translate_missing(const char *key, char *why, size_t why_n)
 {
-    const char *mode = getenv("RELIFT_NVN_XLATE");
-    if (mode && !strcmp(mode, "off")) {
-        snprintf(why, why_n, "RELIFT_NVN_XLATE=off");
-        return false;
-    }
     const char *want = nvn_shader_expected_stamp(), *stamp = rlx_stamp();
     if (rlx_abi() != RLX_ABI || !want || strcmp(want, stamp)) {
         snprintf(why, why_n, "the linked translator %s is not the one the table was made by (%s)", stamp,
@@ -716,8 +712,7 @@ void nvn_xlate_fence(const char *key)
 
 void nvn_xlate_prefetch(const char *key)
 {
-    const char *mode = getenv("RELIFT_NVN_XLATE");
-    if ((mode && !strcmp(mode, "off")) || !nvn_shader_expected_stamp() || nvn_shader_added_has(key))
+    if (!nvn_shader_expected_stamp() || nvn_shader_added_has(key))
         return;
     pthread_mutex_lock(&Q.lock);
     request_missing(key, false, true);
