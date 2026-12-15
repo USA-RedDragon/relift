@@ -8,9 +8,11 @@
 #include <string.h>
 
 static volatile u32 selector = 0x41584300 | CASE_ID;
-static const char *const names[] = {"", "ax16", "ax8", "axadpcm", "axlinear"};
+static const char *const names[] = {"", "ax16", "ax8", "axadpcm", "axlinear", "axfx", "axroute"};
 static u16 halt[16] ATTRIBUTE_ALIGN(32) = {0x0021};
-static u16 pb[128] ATTRIBUTE_ALIGN(32), init[32] ATTRIBUTE_ALIGN(32), cmd[32] ATTRIBUTE_ALIGN(32);
+static u16 pb[128] ATTRIBUTE_ALIGN(32), init[32] ATTRIBUTE_ALIGN(32), cmd[64] ATTRIBUTE_ALIGN(32);
+static u16 updates[64] ATTRIBUTE_ALIGN(32), ramp[13][160] ATTRIBUTE_ALIGN(32);
+static s32 bus[3][160] ATTRIBUTE_ALIGN(32), scratch[3][160] ATTRIBUTE_ALIGN(32);
 static u8 src[256] ATTRIBUTE_ALIGN(32);
 static s16 out[4][320] ATTRIBUTE_ALIGN(32);
 static s32 surround[160] ATTRIBUTE_ALIGN(32);
@@ -97,16 +99,48 @@ static bool render(unsigned which)
     cmd[0] = 0; pair(cmd + 1, phys(init));
     cmd[3] = 2; pair(cmd + 4, phys(pb));
     cmd[6] = 3;
-    cmd[7] = 14; pair(cmd + 8, phys(surround));
-    cmd[12] = 15;
+    unsigned n = 7;
+    if (which == 5) {
+        /* Send nine buses with independent ramps. Feed each AUX upload
+         * straight back to the main bus to make the return audible. */
+        pb[6] = 0x3fff;
+        for (unsigned i = 0; i < 9; i++) {
+            pb[9 + i*2] = 0x1800 + i * 0x280;
+            pb[10 + i*2] = i + 1;
+        }
+        pb[93] = 1; pb[95] = 0x5000; pb[96] = 0x3000;
+        pb[35] = 1; pb[37] = 1;
+        pair(pb + 39, phys(updates));
+        updates[0] = 9; updates[1] = 0x1000;
+        updates[2] = 11; updates[3] = 0x6000;
+        DCFlushRange(updates, sizeof updates);
+        cmd[n++] = 4; pair(cmd + n, phys(bus)); n += 2; pair(cmd + n, phys(bus)); n += 2;
+        cmd[n++] = 5; pair(cmd + n, phys(bus)); n += 2; pair(cmd + n, phys(bus)); n += 2;
+    } else if (which == 6) {
+        /* Round-trip the complete L/R/S accumulator, restore it with
+         * inverted L and a partial return, then use the compressor. */
+        cmd[n++] = 6; pair(cmd + n, phys(bus)); n += 2;
+        cmd[n++] = 17; pair(cmd + n, phys(bus)); n += 2;
+        cmd[n++] = 1; pair(cmd + n, phys(bus)); n += 2;
+        cmd[n++] = 0x3000; cmd[n++] = 0x2000; cmd[n++] = 0x1000;
+        cmd[n++] = 16; pair(cmd + n, phys(scratch)); n += 2; pair(cmd + n, phys(bus)); n += 2;
+        cmd[n++] = 18; cmd[n++] = 1024; cmd[n++] = 2; pair(cmd + n, phys(ramp)); n += 2;
+        for (unsigned i = 0; i < 13; i++)
+            for (unsigned j = 0; j < 160; j++) ramp[i][j] = 0x5000 + 73*i + 15*j;
+        DCFlushRange(ramp, sizeof ramp);
+    }
+    cmd[n++] = 14; pair(cmd + n, phys(surround)); n += 2;
+    unsigned dest = n;
+    n += 2;
+    cmd[n++] = 15;
     DCFlushRange(init, sizeof init);
     DCFlushRange(pb, sizeof pb);
     DCInvalidateRange(out, sizeof out);
     DCInvalidateRange(surround, sizeof surround);
     for (unsigned i = 0; i < 4; i++) {
-        pair(cmd + 10, phys(out[i]));
+        pair(cmd + dest, phys(out[i]));
         DCFlushRange(cmd, sizeof cmd);
-        DSP_SendMailTo(0xbabe000d);
+        DSP_SendMailTo(0xbabe0000 | n);
         while (DSP_CheckMailTo()) {}
         DSP_SendMailTo(phys(cmd));
         if (!await(&yields, i + 1)) return false;
