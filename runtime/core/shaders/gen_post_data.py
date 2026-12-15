@@ -100,6 +100,8 @@ PASSES = [
     ("decode", "decode.comp", []),
     ("overlay", "overlay.comp", []),
     ("fg_field", "fg_field.comp", []),
+    ("fg_gate_sum", "fg_gate.comp", []),
+    ("fg_gate_apply", "fg_gate.comp", ["-DAPPLY"]),
 ]
 
 

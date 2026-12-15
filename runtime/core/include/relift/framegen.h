@@ -24,17 +24,20 @@ RL_RUNTIME_API bool rl_fg_wanted(void);
 
 /**
  * @brief Records a motion field made from depth and a camera (in: depth, camera_motion with its reproject and clip
- * conventions, in, out_rect and out) into cmd on device d; true when a field was recorded.
+ * conventions, in, out_rect and out) into cmd on device d; true when a field was recorded. A tentative camera
+ * must pass the optical flow check before its motion is used.
  */
-RL_RUNTIME_API bool rl_fg_capture_camera(const rl_post_device *d, uint64_t cmd, const rl_upscale_inputs *in);
+RL_RUNTIME_API bool rl_fg_capture_camera(const rl_post_device *d, uint64_t cmd, const rl_upscale_inputs *in,
+                                         bool tentative);
 
 /** @brief Snapshot a scene before a late UI draw. The source is in GENERAL layout; the token is valid until the next capture. */
 RL_RUNTIME_API uint64_t rl_fg_scene_capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_image *image,
                                             rl_upscale_rect rect);
 /** @brief Get the token's RGBA16F layer (GENERAL). Clear to transparent, then accumulate premultiplied UI. */
 RL_RUNTIME_API bool rl_fg_ui_target(uint64_t token, uint64_t cmd, rl_upscale_image *target);
-/** @brief Attach the verified scene to this frame's field, or publish it alone for optical flow (number zero). */
-RL_RUNTIME_API bool rl_fg_scene_attach(uint64_t token, uint64_t number);
+/** @brief Attach the verified scene to this frame's field, or publish it alone for optical flow (number zero).
+ * previous is the field at the last present: a larger scene can supersede a field within a single frame. */
+RL_RUNTIME_API bool rl_fg_scene_attach(uint64_t token, uint64_t number, uint64_t previous);
 
 /**
  * @brief Called right after the camera motion pass (cammotion.comp) wrote a frame's motion image, to draw objects' own
