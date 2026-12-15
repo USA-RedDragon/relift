@@ -61,6 +61,7 @@ static uint64_t gate(rl_ctx *c, uint8_t *mem)
     if (!embed_access(c, sp, 8 + (imp->count > 6 ? (imp->count - 6) * 8 : 0), 0, 1))
         return RL_PENDING;
     embed_frame call = {.ctx = c, .frame = {.map = map_arg, .gate = gate_address}};
+    call.frame.errno_addr = c->thread->tp + TLS_STRIDE - 4;
     unsigned regs[] = {7, 6, 2, 1, 8, 9};
     for (unsigned j = 0; j < imp->count; ++j)
         call.frame.args[j] = j >= 6 ? rl_ld64(mem, sp + 8 + 8 * (j - 6)) : c->r[regs[j]];

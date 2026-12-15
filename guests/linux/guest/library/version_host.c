@@ -15,6 +15,9 @@ static int dispatch(void *user, const char *name, version_frame *frame, uint64_t
         if (!i && used < sizeof order)
             order[used++] = *p;
         if (!*p) {
+            int *e = frame->map(frame, frame->errno_addr, 4, 1);
+            assert(e);
+            *e = 14;
             *out = i;
             return 0;
         }

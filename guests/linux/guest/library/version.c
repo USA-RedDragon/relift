@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include <dlfcn.h>
+#include <errno.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -52,7 +53,11 @@ uint64_t measure(uint64_t value)
     }
     if (optional_hook)
         optional_hook();
+    volatile int *error = &errno;
+    *error = 0;
     total += strlen(value ? "sample" : "abc");
+    if (*error != EFAULT)
+        return 0;
     tail[131072] = (unsigned char)(total - 7);
     return total;
 }
