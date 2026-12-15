@@ -82,6 +82,28 @@ static void sysv_wmemset(rl_ctx *c, uint8_t *mem)
     c->r[0] = dst;
 }
 
+static void sysv_parse_integer(rl_ctx *c, uint8_t *mem, int negative)
+{
+    uint64_t input = c->r[7], at = c->r[6];
+    int base = (int)c->r[2];
+    sysv_length(c, mem, input, 1, UINT64_MAX);
+    if (c->pend.kind != RL_PEND_NONE || (at && !embed_access(c, at, 8, 1, 1)))
+        return;
+    char *first = (char *)mem + input, *end = first;
+    int saved = errno;
+    errno = 0;
+    c->r[0] = negative ? (uint64_t)strtoll(first, &end, base) : strtoull(first, &end, base);
+    if (errno)
+        rl_st32(mem, c->thread->tp + TLS_STRIDE - 4, errno == ERANGE ? 34 : 22);
+    errno = saved;
+    if (at)
+        rl_st64(mem, at, input + (uint64_t)(end - first));
+}
+
+static void sysv_strtol(rl_ctx *c, uint8_t *mem) { sysv_parse_integer(c, mem, 1); }
+static void sysv_strtoul(rl_ctx *c, uint8_t *mem) { sysv_parse_integer(c, mem, 0); }
+static void sysv_strtoull(rl_ctx *c, uint8_t *mem) { sysv_parse_integer(c, mem, 0); }
+
 static void sysv_search(rl_ctx *c, uint8_t *mem, unsigned kind)
 {
     uint64_t a = c->r[7], b = c->r[6];
