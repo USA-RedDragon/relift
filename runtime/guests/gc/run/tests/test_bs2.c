@@ -16,6 +16,28 @@ static void word(uint8_t *p, uint32_t v)
 
 static void expect(uint64_t a, uint64_t b) { CHECK_EQ(a, b); }
 
+static uint64_t installed_sc(rl_ctx *c, uint8_t *ram)
+{
+    expect(c->pc, 0xc00);
+    expect(c->msr, 0x1000);
+    expect(c->spr[0], 0x81200008);
+    expect(c->spr[1], 0xb032);
+    ram[0x4020]++;
+    c->msr = c->spr[1];
+    return c->spr[0];
+}
+
+static uint64_t program_handler(rl_ctx *c, uint8_t *ram)
+{
+    expect(c->pc, 0x700);
+    expect(c->msr, 0x1000);
+    expect(c->spr[0], 0x81200010);
+    expect(c->spr[1], 0x2b032);
+    ram[0x4021]++;
+    c->msr = c->spr[1] & 0x87c0ffff;
+    return c->spr[0] + 4;
+}
+
 static uint64_t callbacks(rl_ctx *c, uint8_t *ram)
 {
     expect(c->r[3], 0x80003100);
@@ -30,6 +52,19 @@ static uint64_t callbacks(rl_ctx *c, uint8_t *ram)
 static uint64_t init(rl_ctx *c, uint8_t *ram)
 {
     expect(c->r[3], 0x81300000);
+    c->pc = 0x81200008;
+    expect(rl_ppc_trap(c, ram, RL_PPC_TRAP_SC), RL_OK);
+    expect(c->pc, 0x81200008);
+    word(ram + 0xc00, 0x60000000);
+    c->msr = 0xb032;
+    expect(rl_ppc_trap(c, ram, RL_PPC_TRAP_SC), RL_OK);
+    expect(c->msr, 0xb032);
+    expect(ram[0x4020], 1);
+    expect(rl_ppc_guard_trap(c, ram, RL_PPC_TRAP_PROGRAM, 0x81200010, 0x7fe00008), RL_PENDING);
+    expect(ram[0x4021], 1);
+    expect(c->pend.kind, RL_PEND_REDIRECT);
+    expect(c->pend.pc, 0x81200014);
+    c->pend.kind = RL_PEND_NONE;
     ram[0x4000] = 1;
     return c->lr;
 }
@@ -59,9 +94,10 @@ TEST(gc_bs2_runs_callbacks_and_copies_disc_data)
     static const rl_guest_desc guest = {.name = "gc-test", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_GC_CPU_HZ};
     CHECK_EQ(rl_core_init(&guest, rl_ppc_cpu()), 0);
     rl_units_reset();
-    static const rl_fn_entry fns[] = {{0x81200000, 4, 0, callbacks}, {0x81200004, 4, 0, init},
+    static const rl_fn_entry fns[] = {{0x700, 4, 0, program_handler}, {0xc00, 4, 0, installed_sc},
+                                      {0x81200000, 4, 0, callbacks}, {0x81200004, 4, 0, init},
                                       {0x81200008, 4, 0, request}, {0x8120000c, 4, 0, finish}};
-    static const rl_unit u = {.abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 4,
+    static const rl_unit u = {.abi_version = RL_ABI_VERSION, .ctx_size = sizeof(rl_ctx), .fn_count = 6,
                               .fns = fns, .name = "loader"};
     const rl_unit *list[] = {&u};
     CHECK_EQ(rl_units_register(list, 1), 0);
