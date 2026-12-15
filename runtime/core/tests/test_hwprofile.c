@@ -376,12 +376,27 @@ TEST(hwprofile_apply_sets_defaults_and_keeps_the_file)
 
 TEST(hwprofile_dlss_model_and_quality_values)
 {
-    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_AUTO, 24576), 11u);
-    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_AUTO, 6144), 5u);
-    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_AUTO, 0), 11u);
-    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_F, 24576), 6u);
-    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_DEFAULT, 24576), 0u);
-    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_M, 24576), 13u);
+    uint32_t current = rl_dlss_generation("/game/libnvidia-ngx-dlss.so.310.9.16");
+    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_TRANSFORMER, 6144, current, 0), 13u);
+    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_TRANSFORMER, 6144, current, 2), 11u);
+    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_CNN, 24576, current, 2), 5u);
+    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_TRANSFORMER, 24576, 6, 2), 5u);
+    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_AUTO, 24576, current, 2), 11u);
+    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_AUTO, 6144, current, 2), 5u);
+    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_AUTO, 0, current, 0), 13u);
+    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_AUTO, 0, current, 3), 12u);
+    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_DEFAULT, 24576, current, 0), 0u);
+    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_J, 24576, current, 0), 10u);
+    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_F, 24576, current, 1), 6u);
+    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_M, 24576, current, 5), 13u);
+    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_L, 24576, current, 2), 12u);
+    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_E, 24576, current, 2), 5u);
+    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_K, 24576, current, 0), 11u);
+    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_M, 0, rl_dlss_generation("libnvidia-ngx-dlss.so.310.4.0"), 0), 11u);
+    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_K, 0, rl_dlss_generation("libnvidia-ngx-dlss.so.310.1.0"), 2), 10u);
+    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_AUTO, 0, rl_dlss_generation("libnvidia-ngx-dlss.so.3.7.20"), 2), 5u);
+    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_AUTO, 0, rl_dlss_generation("libnvidia-ngx-dlss.so.3.5.0"), 2), 0u);
+    CHECK_EQ(rl_dlss_preset(RL_DLSS_MODEL_AUTO, 0, rl_dlss_generation("libnvidia-ngx-dlss.so.310.9.bak"), 2), 0u);
     CHECK_EQ(rl_dlss_quality_value(3840, 3840), 5u);
     CHECK_EQ(rl_dlss_quality_value(2560, 3840), 2u);
     CHECK_EQ(rl_dlss_quality_value(2227, 3840), 1u);

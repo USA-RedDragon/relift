@@ -70,9 +70,12 @@ enum {
     RL_UPSCALE_QUALITIES
 };
 
-/** @brief Choices of the `picture.dlss_model` setting. AUTO is K, or E on a GPU with under 7 GB of memory. */
+/** @brief The runtime recognizes the J transformer hint. */
+#define RL_HAS_DLSS_J 1
+
+/** @brief Choices of the `picture.dlss_model` setting. AUTO follows library version, quality and GPU memory. */
 enum { RL_DLSS_MODEL_AUTO, RL_DLSS_MODEL_K, RL_DLSS_MODEL_M, RL_DLSS_MODEL_L, RL_DLSS_MODEL_DEFAULT, RL_DLSS_MODEL_E,
-       RL_DLSS_MODEL_F, RL_DLSS_MODELS };
+       RL_DLSS_MODEL_F, RL_DLSS_MODEL_J, RL_DLSS_MODEL_TRANSFORMER, RL_DLSS_MODEL_CNN, RL_DLSS_MODELS };
 
 /** @brief What the rules chose, with the reason for the log and the settings page. */
 typedef struct rl_hw_choice {
