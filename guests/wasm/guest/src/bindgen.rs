@@ -310,6 +310,14 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
         .any(|g| expr == format!("typeof {g} === 'undefined' ? undefined : {g}"))
     {
         "rlw_retain(r, host->global)".into()
+    } else if expr == "new Worker(getStringFromWasm0(arg0, arg1), arg2)"
+        && ty.params == [ValType::I32, ValType::I32, ValType::ExternRef]
+    {
+        "rlw_spawn(c,mem,c->fp[2])".into()
+    } else if expr == "new Worker(getStringFromWasm0(arg0, arg1))"
+        && ty.params == [ValType::I32, ValType::I32]
+    {
+        "rlw_spawn(c,mem,RLW_UNDEFINED)".into()
     } else if expr == "Math.random()" {
         "rlw_random(r)".into()
     } else if expr == "Reflect.set(arg0, arg1, arg2)" {

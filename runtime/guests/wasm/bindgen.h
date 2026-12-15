@@ -2,7 +2,7 @@
 #define RELIFT_WASM_BINDGEN_H
 
 #include <wasm.h>
-#include "loop.h"
+#include "worker.h"
 
 typedef struct rlw_bindgen {
     rlw_realm *realm;
@@ -10,6 +10,8 @@ typedef struct rlw_bindgen {
     rlw_loop *loop;
     const char *allocator;
     const char *active_import;
+    rlw_worker_init *worker_init;
+    void *worker_data;
 } rlw_bindgen;
 
 typedef struct rlw_view {
@@ -21,6 +23,7 @@ typedef struct rlw_view {
 
 const rlw_view *rlw_as_view(rlw_realm *r, rlw_val v);
 rlw_val rlw_span(rl_ctx *c, uint8_t *mem, uint32_t addr, uint32_t count, unsigned width, char kind);
+rlw_val rlw_spawn(rl_ctx *c, uint8_t *mem, rlw_val options);
 rlw_val rlw_scalar(rlw_realm *r, uint64_t bits, char type);
 rlw_val rlw_enum(rlw_realm *r, const char *const *names, unsigned count, uint32_t i);
 rlw_val rlw_method(rl_ctx *c, rlw_val self, const char *key, const rlw_val *args, unsigned n);
