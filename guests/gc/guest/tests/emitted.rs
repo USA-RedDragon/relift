@@ -104,6 +104,10 @@ fn run_ok(cmd: &mut std::process::Command, what: &str) {
 /// The runtime's libraries for the GameCube program, built once per test
 /// run into `<scratch>/rt`.
 fn runtime(build: &Path) -> Vec<PathBuf> {
+    runtime_with_flags(build, &[])
+}
+
+fn runtime_with_flags(build: &Path, cflags: &[&str]) -> Vec<PathBuf> {
     let libs = [
         "librelift_gc_run.a",
         "librelift_gc.a",
@@ -118,6 +122,9 @@ fn runtime(build: &Path) -> Vec<PathBuf> {
     make.current_dir(root().join("runtime"))
         .arg("-j8")
         .arg(format!("BUILD={}", build.display()));
+    if !cflags.is_empty() {
+        make.arg(format!("CFLAGS={}", cflags.join(" ")));
+    }
     if cfg!(target_os = "macos") {
         // The test links no MoltenVK: the runtime finds the Vulkan loader at
         // run time, as the cross builds of the Apple targets do.
@@ -188,6 +195,18 @@ fn link_only(cc: &Path, dir: &Path, rt: &[PathBuf], extra: &[String]) -> PathBuf
 /// Lifts `dol` and builds the program in `dir`, linking `rt` and `extra`
 /// (more libraries and flags); gives the executable.
 fn build(cc: &Path, dol: &[u8], dir: &Path, rt: &[PathBuf], extra: &[String]) -> PathBuf {
+    build_with_main(cc, dol, dir, rt, extra, MAIN_C, &[])
+}
+
+fn build_with_main(
+    cc: &Path,
+    dol: &[u8],
+    dir: &Path,
+    rt: &[PathBuf],
+    extra: &[String],
+    main: &str,
+    cflags: &[&str],
+) -> PathBuf {
     let t0 = std::time::Instant::now();
     let lifted = relift_gc::program::lift(dol).expect("a DOL");
     let t_lift = t0.elapsed();
@@ -213,7 +232,7 @@ fn build(cc: &Path, dol: &[u8], dir: &Path, rt: &[PathBuf], extra: &[String]) ->
         "}};\nconst unsigned long rl_gc_dol_len = {}ul;\n",
         dol.len()
     ));
-    for (name, text) in [("main.c", MAIN_C), ("dol.c", dol_c.as_str())] {
+    for (name, text) in [("main.c", main), ("dol.c", dol_c.as_str())] {
         let p = dir.join(name);
         relift_cache::write_if_changed(&p, text.as_bytes()).expect("writes the harness");
         sources.push(p);
@@ -274,6 +293,7 @@ fn build(cc: &Path, dol: &[u8], dir: &Path, rt: &[PathBuf], extra: &[String]) ->
                         "-fno-strict-aliasing",
                         "-c",
                     ])
+                    .args(cflags)
                     .args(&incs)
                     .arg(src)
                     .arg("-o")
@@ -322,6 +342,66 @@ fn differences(got: &[String], want: &str) -> Vec<String> {
         .collect();
     d.truncate(40);
     d
+}
+
+/// Enter through the core's lookup so only the emitted bctrl uses the
+/// inline PPC lookup. No GC miss hook: a rebind could hide a bad index.
+#[test]
+fn indirect_call_in_uart_with_code_windows() {
+    let Some(cc) = relift_build::find_tool("clang") else {
+        eprintln!("skipped: no clang on PATH");
+        return;
+    };
+    if relift_build::find_tool("make").is_none() {
+        eprintln!("skipped: no make on PATH");
+        return;
+    }
+    let dir = scratch("windows");
+    let flags = ["-DRL_CODE_WINDOWS"];
+    let rt = runtime_with_flags(&dir.join("rt"), &flags);
+    // Replace the UART DOL's startup with a register-only program. The
+    // second call also makes the leaf discoverable even without a trace.
+    let mut dol = UART.to_vec();
+    for (slot, word) in dol[0x100..].as_chunks_mut::<4>().0.iter_mut().zip([
+        0x4e80_0421u32, // bctrl (CTR supplied by the harness)
+        0x4800_0021,    // bl 0x80003124
+        0x4800_0000,    // b .
+    ]) {
+        *slot = word.to_be_bytes();
+    }
+    dol[0x124..0x128].copy_from_slice(&0x3863_0001u32.to_be_bytes()); // addi r3,r3,1
+    dol[0x128..0x12c].copy_from_slice(&0x4e80_0020u32.to_be_bytes()); // blr
+    let main = r#"
+#include "gcmain.h"
+#include "ppc.h"
+#include <assert.h>
+extern const rl_unit rl_gc_unit;
+int main(void)
+{
+    static const rl_guest_desc guest = {.name = "gc", .page_size = 0x1000, .address_bits = 32, .tick_hz = RL_GC_CPU_HZ};
+    const uint64_t ranges[] = {0, 0x1000, 0x80003100, 0x8000312c};
+    const rl_unit *units[] = {&rl_gc_unit};
+    assert(rl_core_init(&guest, rl_ppc_cpu()) == 0);
+    assert(rl_dispatch_windows(ranges, 2) == 0);
+    assert(rl_units_register(units, 1) == 0);
+    struct rl_thread *t = rl_thread_alloc();
+    assert(t);
+    rl_thread_bind(t);
+    rl_ctx *c = t->ctx;
+    c->pc = 0x80003100;
+    c->ctr = 0x80003124;
+    rl_fn start = rl_dispatch_find(c->pc);
+    assert(start && rl_dispatch_find(c->ctr));
+    uint8_t mem[1] = {0};
+    assert(start(c, mem) == RL_PENDING && c->pend.kind == RL_PEND_EXIT_PROCESS);
+    assert(c->pend.code == 0 && c->r[3] == 2 && rl_ppc_get_stats()->misses == 0);
+    assert(rl_find(c, 0x80003124) == rl_dispatch_find(0x80003124));
+    assert(!rl_find(c, 0x80003125) && !rl_find(c, 0x40003124));
+    return 0;
+}
+"#;
+    let exe = build_with_main(&cc, &dol, &dir, &rt, &[], main, &flags);
+    run_ok(&mut relift_proc::command(exe), "the windowed program");
 }
 
 #[test]
