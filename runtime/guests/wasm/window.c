@@ -306,6 +306,18 @@ static rlw_val get_context(rlw_realm *r, void *data, rlw_val self, const rlw_val
     return context;
 }
 
+static rlw_val offscreen_canvas(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
+{
+    (void)self;
+    if (n != 2 || rlw_kind(r, args[0]) != RLW_K_NUMBER || rlw_kind(r, args[1]) != RLW_K_NUMBER)
+        return RLW_UNDEFINED;
+    rlw_val canvas = rlw_instance(r, "OffscreenCanvas");
+    rlw_set(r, canvas, "width", rlw_retain(r, args[0]));
+    rlw_set(r, canvas, "height", rlw_retain(r, args[1]));
+    rlw_set(r, canvas, "getContext", rlw_function(r, get_context, data));
+    return canvas;
+}
+
 static void element(rlw_window *w, rlw_val obj)
 {
     rlw_realm *r = w->r;
@@ -372,6 +384,7 @@ rlw_window *rlw_window_new(rlw_realm *r, SDL_Window *window, const char *id, con
     w->r = r;
     w->window = window;
     w->global = rlw_instance(r,"Window");
+    rlw_set(r,w->global,"OffscreenCanvas",rlw_function(r,offscreen_canvas,w));
     rlw_set(r,w->global,"Window",rlw_function(r,illegal_constructor,NULL));
     rlw_val nav = rlw_instance(r,"Navigator"), permissions = rlw_instance(r,"Permissions");
     rlw_set(r,permissions,"query",rlw_function(r,permission_query,NULL));

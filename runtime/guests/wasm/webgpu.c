@@ -521,7 +521,8 @@ static rlw_val acquire(rlw_realm *r, void *data, rlw_val self, const rlw_val *a,
 static rlw_val context_new(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
 {
     (void)data;
-    if (!get(r, self, INSTANCE) || !n || !rlw_instanceof(r, a[0], "HTMLCanvasElement"))
+    if (!get(r, self, INSTANCE) || !n ||
+        !(rlw_instanceof(r, a[0], "HTMLCanvasElement") || rlw_instanceof(r, a[0], "OffscreenCanvas")))
         return RLW_UNDEFINED;
     rlw_val context = rlw_instance(r, "GPUCanvasContext");
     rlw_set(r, context, "width", rlw_get(r, a[0], "width"));

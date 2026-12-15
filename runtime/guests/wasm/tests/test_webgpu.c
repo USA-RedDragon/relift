@@ -23,6 +23,10 @@ int main(void)
     rlw_val canvas=rlw_instance(r,"HTMLCanvasElement");
     rlw_set(r,canvas,"width",rlw_number(r,3));
     rlw_set(r,canvas,"height",rlw_number(r,2));
+    rlw_val off=rlw_instance(r,"OffscreenCanvas");
+    rlw_val detached=call(r,gpu,"\001canvas",&off,1);
+    assert(rlw_instanceof(r,detached,"GPUCanvasContext"));
+    rlw_release(r,detached); rlw_release(r,off);
     rlw_val context=call(r,gpu,"\001canvas",&canvas,1);
     assert(rlw_instanceof(r,context,"GPUCanvasContext"));
     assert(call(r,context,"getCurrentTexture",NULL,0)==RLW_UNDEFINED);
