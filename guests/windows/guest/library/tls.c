@@ -28,11 +28,20 @@ const struct {
     const notify *callbacks;
     unsigned zeros, flags;
 } _tls_used = { &start_byte, &end_byte, &_tls_index, table, 8, 0 };
+static void *image;
+__declspec(dllimport) void *GetProcAddress(void *, const char *);
+__declspec(dllimport) __declspec(noreturn) void ExitThread(unsigned);
+__declspec(dllexport) word finish(void) {
+    word (*next)(void) = (word (*)(void))GetProcAddress(image, "tick");
+    ExitThread(next && next() == 44 ? 17 : 99);
+}
 int start(void *base, unsigned reason, void *reserved) {
     if (reason == 1)
         key = TlsAlloc(), fiber = FlsAlloc(cleanup);
     if (reason == 0 && (!TlsFree(key) || !FlsFree(fiber)))
         return 0;
+    if (reason == 1)
+        image = base;
     return (int)event(20000 + reason * 100 + count++);
 }
 __declspec(dllexport) word tick(void) {

@@ -36,6 +36,7 @@ EXPORTS
     RtlLookupFunctionEntry
     RtlPcToFileHeader
     CreateThread
+    ExitThread
     GetProcessHeap
     OutputDebugStringW
     LocalAlloc

@@ -53,6 +53,24 @@ static int invoke(INSTANCE *handle, uint64_t pc, uint64_t *args, uint8_t *data, 
 #endif
         if (!rc)
             rc = activate(a, a->depth - 1, pc, args, data, len, result, host);
+#ifdef EMBED_THREAD_EVENTS
+        if (rc == THREAD_EXIT) {
+            /* An outer activation cannot unwind across a host callback. */
+            if (a->depth != 1)
+                rc = GUEST;
+            else {
+                int status = notify(a, 0, EMBED_THREAD_DETACH, host);
+                if (status)
+                    rc = status;
+                pthread_mutex_lock(&registry);
+                a->attached[a->slot] = 0;
+                --a->depth;
+                pthread_mutex_unlock(&registry);
+                restore_host(&host);
+                return rc;
+            }
+        }
+#endif
         leave(a);
     }
     restore_host(&host);

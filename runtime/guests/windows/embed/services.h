@@ -797,6 +797,11 @@ SVC(svc_kernel32_IsProcessorFeaturePresent)
     uint64_t f = A(0);
     RET(f == 6 || f == 10 || f == 13 || f == 14);
 }
+SVC(svc_kernel32_ExitThread)
+{
+    c->thread->exit_code = (uint32_t)A(0);
+    embed_fault(c, THREAD_EXIT);
+}
 SVC(svc_kernel32_DisableThreadLibraryCalls) { RET(1); }
 
 /* The Vulkan loader, when the product forwards Vulkan (vk.h), is a module

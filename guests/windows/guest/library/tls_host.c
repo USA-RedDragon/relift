@@ -17,7 +17,8 @@ static void *other(void *arg)
 {
     uint64_t r;
     assert(!tlsprobe_call_tick(a, &r) && r == 43);
-    assert(!tlsprobe_call_tick(a, &r) && r == 44);
+    assert(tlsprobe_call_finish(a, &r) == TLSPROBE_THREAD_EXIT && r == 17);
+    /* The guest thread exited, not this host thread. No second detach. */
     assert(!tlsprobe_thread_detach(a));
     return arg;
 }
@@ -30,6 +31,8 @@ static void expect(const uint64_t *want, unsigned count)
             puts("<- event log mismatch");
             assert(0);
         }
+    for (unsigned i = 0; i < n; ++i)
+        printf("%lu\n", (unsigned long)log_[i]);
     n = 0;
 }
 int main(void)

@@ -94,6 +94,8 @@ static int enter(struct rl_thread *t, uint64_t pc, const uint64_t *args, uint64_
     int rc = execute(&c, pc);
     if (!rc)
         *out = c.r[0];
+    else if (rc == THREAD_EXIT)
+        *out = t->exit_code;
 #ifdef EMBED_SYSV
     else if (t->image->fault) {
         const char *name = embed_gate_name(c.pc);

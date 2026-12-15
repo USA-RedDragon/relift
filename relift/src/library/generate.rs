@@ -183,7 +183,9 @@ typedef struct {n}_instance {n}_instance;
         };
         writeln!(
             h,
-            r#"typedef struct {n}_frame {n}_frame;
+            r#"/* A top-level ExitThread detaches the guest thread and writes its DWORD exit code to result. */
+enum {{ {u}_THREAD_EXIT = {u}_RESOURCE + 1 }};
+typedef struct {n}_frame {n}_frame;
 struct {n}_frame {{
     uint64_t args[{words}];
     void *(*map)({n}_frame *, uint64_t, size_t, int);

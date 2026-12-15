@@ -9,7 +9,7 @@
 
 #define PUBLIC __attribute__((visibility("default")))
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
-enum { SUCCESS, ARGUMENT, IMPORT, MEMORY, GUEST, BUSY, RESOURCE };
+enum { SUCCESS, ARGUMENT, IMPORT, MEMORY, GUEST, BUSY, RESOURCE, THREAD_EXIT };
 #ifdef EMBED_SYSV
 enum { STACK = 8 * 1024 * 1024 };
 #else
@@ -112,6 +112,7 @@ struct rl_thread {
     embed_image *image;
     uint64_t stack, scratch, tp, tls_size;
     size_t length;
+    uint32_t exit_code;
 };
 
 static int contains(uint64_t lo, uint64_t hi, uint64_t addr, size_t size)
