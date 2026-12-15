@@ -825,3 +825,107 @@ rlw_val rlw_image_data(rl_ctx *c, uint8_t *mem, rlw_val view, uint32_t width)
     rlw_set(r,image,"height",rlw_number(r,n/4/width));
     return image;
 }
+static rlw_val host_error(rl_ctx *c, uint8_t *mem, const char *reason)
+{
+    rlw_bindgen *host = c->host;
+    rlw_release(host->realm,host->exception);
+    host->exception = rlw_error(c,rlw_string(host->realm,reason,strlen(reason)));
+    rl_wasm_trap(c,mem,RL_WASM_TRAP_EXCEPTION,c->pc);
+    return RLW_UNDEFINED;
+}
+
+rlw_val rlw_blob(rl_ctx *c, uint8_t *mem, rlw_val parts, rlw_val options)
+{
+    rlw_realm *r = ((rlw_bindgen *)c->host)->realm;
+    if (rlw_kind(r,parts) != RLW_K_ARRAY)
+        return host_error(c,mem,"TypeError");
+    char *body = NULL;
+    size_t used = 0, capacity = 0;
+    for (uint32_t i=0; i<rlw_length(r,parts); i++) {
+        rlw_val part = rlw_index(r,parts,i);
+        if (rlw_instanceof(r,part,"Blob")) {
+            rlw_val data = rlw_get(r,part,"\001body");
+            rlw_release(r,part);
+            part = data;
+        }
+        size_t n;
+        const void *src = rlw_str(r,part,&n);
+        if (!src)
+            src = rlw_bytes(r,part,&n);
+        if (!src || n > UINT32_MAX-used) {
+            rlw_release(r,part);
+            free(body);
+            return host_error(c,mem,"TypeError");
+        }
+        if (n+used > capacity) {
+            capacity = used+n;
+            if (capacity < SIZE_MAX/2)
+                capacity *= 2;
+            char *next = realloc(body,capacity);
+            if (!next) {
+                rlw_release(r,part);
+                free(body);
+                return host_error(c,mem,"RangeError");
+            }
+            body = next;
+        }
+        if (n)
+            memcpy(body+used,src,n);
+        used += n;
+        rlw_release(r,part);
+    }
+    rlw_val blob = rlw_instance(r,"Blob");
+    rlw_set(r,blob,"\001body",rlw_string(r,body ? body : "",used));
+    free(body);
+    rlw_set(r,blob,"size",rlw_number(r,used));
+    rlw_val type = rlw_get(r,options,"type");
+    size_t length = 0;
+    const char *mime = rlw_str(r,type,&length);
+    char *lower = malloc(length+1);
+    if (!lower)
+        abort();
+    for (size_t i=0; i<length; i++) {
+        if (mime[i] < 32 || mime[i] > 126) {
+            length = 0;
+            break;
+        }
+        lower[i] = mime[i] >= 'A' && mime[i] <= 'Z' ? mime[i]+32 : mime[i];
+    }
+    rlw_set(r,blob,"type",rlw_string(r,lower,length));
+    free(lower);
+    rlw_release(r,type);
+    return blob;
+}
+
+rlw_val rlw_object_url(rlw_bindgen *host, rlw_val blob)
+{
+    rlw_realm *r = host->realm;
+    if (!rlw_instanceof(r,blob,"Blob"))
+        return RLW_UNDEFINED;
+    if (!host->object_urls)
+        host->object_urls = rlw_object(r);
+    char key[48];
+    int n = snprintf(key,sizeof key,"blob:null/%llu",(unsigned long long)++host->next_url);
+    rlw_set(r,host->object_urls,key,rlw_retain(r,blob));
+    return rlw_string(r,key,(size_t)n);
+}
+
+rlw_val rlw_object_url_lookup(rlw_bindgen *host, rlw_val url)
+{
+    size_t n;
+    const char *key = rlw_str(host->realm,url,&n);
+    return key && strlen(key)==n ? rlw_get(host->realm,host->object_urls,key) : RLW_UNDEFINED;
+}
+
+rlw_val rlw_revoke_url(rl_ctx *c, uint8_t *mem)
+{
+    rlw_bindgen *host = c->host;
+    rlw_realm *r = host->realm;
+    rlw_val url = rlw_span(c,mem,c->fp[0],c->fp[1],1,'s');
+    rlw_val blob = rlw_object_url_lookup(host,url);
+    if (blob != RLW_UNDEFINED)
+        rlw_set(r,host->object_urls,rlw_str(r,url,NULL),RLW_UNDEFINED);
+    rlw_release(r,blob);
+    rlw_release(r,url);
+    return RLW_UNDEFINED;
+}
