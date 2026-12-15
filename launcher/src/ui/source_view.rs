@@ -53,6 +53,12 @@ impl SourceView {
         self.build.is_some()
     }
 
+    pub(super) fn confirming(&self) -> bool {
+        self.build.as_ref().is_some_and(|b| b.confirm)
+    }
+    pub(super) fn navigate(&mut self) -> Option<bool> {
+        self.build.as_mut()?.navigate.take()
+    }
     fn select(&mut self, path: PathBuf) {
         self.checked = false;
         self.selection = None;
@@ -104,6 +110,11 @@ impl SourceView {
         if missing {
             names.insert(4, "Download");
         }
+        let mods = self
+            .selection
+            .as_ref()
+            .and_then(|(_, info)| info.selected(self.manual))
+            .is_some_and(|g| matches!(g, "switch" | "gb" | "gba" | "nds" | "sms" | "n64"));
         let step = if job
             .as_ref()
             .is_some_and(|j| *j.state() == crate::JobState::Done)
@@ -120,6 +131,10 @@ impl SourceView {
         } else {
             usize::from(self.settings.is_some())
         };
+        if mods {
+            names.insert(2, "Mods");
+        }
+        let displayed = step + usize::from(mods && step >= 2);
         let head = body.top() + 55.;
         let foot = (body.bottom() - 74.).max(head);
         p.text(
@@ -132,7 +147,7 @@ impl SourceView {
         p.text(
             pos2(body.right() - 16., head - 27.),
             Align2::RIGHT_CENTER,
-            format!("Step {} of {}", step + 1, names.len()),
+            format!("Step {} of {}", displayed + 1, names.len()),
             egui::FontId::proportional(13.),
             MUT,
         );
@@ -149,7 +164,7 @@ impl SourceView {
                     let nav_size = if phone {
                         vec2(width, 122.)
                     } else {
-                        vec2(217., mid.height().max(365.))
+                        vec2(217., mid.height().max(40. + names.len() as f32 * 54.))
                     };
                     let nav_origin = if phone || mid.height() < nav_size.y {
                         origin
@@ -160,7 +175,7 @@ impl SourceView {
                         ui,
                         Rect::from_min_size(nav_origin, nav_size),
                         phone,
-                        step,
+                        displayed,
                         &names,
                     );
                     let inset = if phone {
@@ -186,7 +201,7 @@ impl SourceView {
                                     phone,
                                     job,
                                     review,
-                                    self.build.as_ref().expect("submitted job"),
+                                    self.build.as_mut().expect("submitted job"),
                                 );
                                 return;
                             }
@@ -212,6 +227,7 @@ impl SourceView {
                                 resources_view::show(ui, phone, resources, view);
                             } else {
                                 super::settings_view::show(ui, phone, settings);
+                                if mods { ui.label(RichText::new("Mods are skipped because this builder cannot import them yet.").color(MUT)); }
                             }
                             ui.add_space(18.);
                             return;
@@ -613,7 +629,7 @@ fn steps(ui: &Ui, rect: Rect, phone: bool, active: usize, names: &[&str]) {
             p.circle_stroke(c, if phone { 11. } else { 13. }, Stroke::new(1., SOFT));
         }
         let muted = Color32::from_rgb(143, 146, 151);
-        if i < active {
+        if i < active && *name != "Mods" {
             let stroke = Stroke::new(1.4, INK);
             let bend = c + vec2(-1., 3.);
             p.line_segment([c + vec2(-4., 0.), bend], stroke);
@@ -639,7 +655,7 @@ fn steps(ui: &Ui, rect: Rect, phone: bool, active: usize, names: &[&str]) {
             bold(if phone { 10. } else { 14. }),
             if i == active {
                 ACCENT
-            } else if i < active {
+            } else if i < active && *name != "Mods" {
                 INK
             } else {
                 muted
@@ -736,7 +752,10 @@ mod tests {
         frame(vec![], click(pos2(886., 1143.)));
         let settings = frame(vec![], vec![]);
         assert!(settings.contains("Build settings"), "{settings}");
-        assert!(settings.contains("Step 2 of 6"), "{settings}");
+        assert!(
+            settings.contains("Step 2 of 7") && settings.contains("Mods"),
+            "{settings}"
+        );
         assert!(
             settings.contains("Project folder") && settings.contains("Build type"),
             "{settings}"
@@ -748,7 +767,7 @@ mod tests {
         frame(vec![], click(pos2(886., 1143.)));
         let resources = frame(vec![], vec![]);
         for label in [
-            "Step 3 of 6",
+            "Step 4 of 7",
             "Build resources",
             "RAM budget",
             "Concurrent jobs",
@@ -766,12 +785,20 @@ mod tests {
             .path();
         let output = review::short_path(&project.join("build/host"));
         assert!(review.contains(&output), "{review}");
-        for label in ["Step 4 of 6", "Add to queue", "RAM", "Output", &name] {
+        for label in [
+            "Step 5 of 7",
+            "Add to queue",
+            "RAM",
+            "Output",
+            "Game features",
+            "Packaging tool",
+            &name,
+        ] {
             assert!(review.contains(label), "{review}");
         }
         frame(vec![], click(pos2(886., 1143.)));
         let build = frame(vec![], vec![]);
-        assert!(build.contains("Step 5 of 6"), "{build}");
+        assert!(build.contains("Step 6 of 7"), "{build}");
         {
             let jobs = queue.lock().unwrap();
             assert_eq!(jobs.jobs().len(), 1);

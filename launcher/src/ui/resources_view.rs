@@ -210,6 +210,15 @@ impl Resources {
         all.min(safe).max(2).min(self.maximum())
     }
 
+    pub(super) fn packaging(&self) -> Option<&'static str> {
+        self.probe.tools.get("AppImage tool").map(|found| {
+            if *found {
+                "appimagetool · Installed"
+            } else {
+                "appimagetool · Missing"
+            }
+        })
+    }
     pub(super) fn missing(&self) -> Vec<String> {
         self.probe
             .tools

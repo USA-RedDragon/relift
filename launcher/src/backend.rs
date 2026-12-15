@@ -177,8 +177,15 @@ impl Backend {
                         .collect()
                 },
             );
+            let cancelled = || {
+                cancel.load(std::sync::atomic::Ordering::Acquire)
+                    || q.lock()
+                        .unwrap()
+                        .job(id)
+                        .is_some_and(|job| *job.state() == JobState::Cancelling)
+            };
             for (index, args) in commands.iter().enumerate() {
-                if cancel.load(std::sync::atomic::Ordering::Acquire) {
+                if cancelled() {
                     result = JobState::Cancelled;
                     break;
                 }
@@ -208,7 +215,7 @@ impl Backend {
                 }
                 let mut single = BuildQueue::new();
                 single.enqueue("", "", args, &[]);
-                result = match ad.run_next(&mut single, &cancel) {
+                result = match ad.run_until(&mut single, cancelled) {
                     Ok(Some((_, rep))) => match single.jobs()[0].state() {
                         JobState::Failed(message) => JobState::Failed(format!(
                             "{message}: {}",
@@ -237,6 +244,10 @@ impl Backend {
             }
             let mut g = q.lock().unwrap();
             g.job_mut(id).unwrap().progress.finished = Some(std::time::Instant::now());
+            if g.job(id).unwrap().state() == &JobState::Cancelling {
+                let _ = g.acknowledge_cancel(id);
+                continue;
+            }
             let _ = match result {
                 JobState::Done => g.complete(id),
                 JobState::Cancelled => g.request_cancel(id).and_then(|_| g.acknowledge_cancel(id)),
@@ -387,6 +398,9 @@ impl QueueSink for Backend {
     }
     fn job(&self, id: crate::JobId) -> Option<crate::Job> {
         self.queue.lock().unwrap().job(id).cloned()
+    }
+    fn cancel_job(&mut self, id: crate::JobId) {
+        let _ = self.queue.lock().unwrap().request_cancel(id);
     }
     fn register_output(&mut self, path: &std::path::Path) -> Option<(String, Option<String>)> {
         if !self.paths.iter().any(|p| p == path) {
@@ -579,6 +593,22 @@ fn decode_icon(icon: &relift_info::Icon) -> Option<ColorImage> {
 mod tests {
     use super::*;
     use relift_info::Icon;
+
+    #[cfg(unix)]
+    #[test]
+    fn cancelling_one_build_releases_the_next() {
+        let backend = Backend::new(vec![], Some("/bin/sh".into()));
+        let first = backend.enqueue("one", "", &["sh".into(), "-c".into(), "sleep 1".into()]);
+        let next = backend.enqueue("two", "", &["sh".into(), "-c".into(), "true".into()]);
+        let worker = backend.start_worker().unwrap();
+        while backend.job(first).unwrap().state() == &JobState::Waiting {
+            std::thread::yield_now();
+        }
+        backend.queue.lock().unwrap().request_cancel(first).unwrap();
+        worker.join().unwrap();
+        assert_eq!(backend.job(first).unwrap().state(), &JobState::Cancelled);
+        assert_eq!(backend.job(next).unwrap().state(), &JobState::Done);
+    }
 
     #[cfg(unix)]
     #[test]

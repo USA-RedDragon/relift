@@ -7,6 +7,8 @@ use review::Review;
 pub(super) struct Build {
     id: JobId,
     registered: bool,
+    pub(super) confirm: bool,
+    pub(super) navigate: Option<bool>,
     launch: Option<(String, Option<String>)>,
 }
 
@@ -15,6 +17,8 @@ impl Build {
         Self {
             id,
             registered: false,
+            confirm: false,
+            navigate: None,
             launch: None,
         }
     }
@@ -31,13 +35,68 @@ impl Build {
         Some(job)
     }
     pub(super) fn footer(
-        &self,
+        &mut self,
         ui: &mut Ui,
         body: Rect,
         y: f32,
         job: &Job,
         queue: &mut dyn QueueSink,
     ) -> bool {
+        if matches!(job.state(), JobState::Active | JobState::Waiting) {
+            let rect = Rect::from_center_size(pos2(body.right() - 80., y), vec2(128., 44.));
+            let clicked = button(ui, rect, "Cancel build");
+            ui.painter()
+                .rect_stroke(rect, 8, Stroke::new(1., LINE), egui::StrokeKind::Inside);
+            ui.painter().text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                "Cancel build",
+                bold(14.),
+                INK,
+            );
+            self.confirm |= clicked;
+            if self.confirm {
+                let frame = egui::Frame::popup(&ui.ctx().global_style())
+                    .inner_margin(20)
+                    .corner_radius(12);
+                let modal = egui::Modal::new(egui::Id::new(("cancel", self.id.0)))
+                    .frame(frame)
+                    .show(ui.ctx(), |ui| {
+                        ui.set_width((body.width() - 72.).clamp(260., 380.));
+                        ui.heading("Cancel this build?");
+                        ui.label("Other queued builds will continue.");
+                        ui.add_space(12.);
+                        ui.horizontal(|ui| {
+                            let w = ((ui.available_width() - 12.) / 2.).min(136.);
+                            ui.spacing_mut().item_spacing.x = 12.;
+                            ui.add_space((ui.available_width() - w * 2. - 12.).max(0.));
+                            let keep = ui.add_sized([w, 44.], egui::Button::new("Keep building"));
+                            if clicked || ui.memory(|m| m.focused().is_none()) {
+                                keep.request_focus();
+                            }
+                            if keep.clicked() {
+                                self.confirm = false;
+                            }
+                            if ui
+                                .add_sized(
+                                    [w, 44.],
+                                    egui::Button::new(RichText::new("Cancel build").color(PAPER))
+                                        .fill(ERROR),
+                                )
+                                .clicked()
+                            {
+                                queue.cancel_job(self.id);
+                                self.confirm = false;
+                            }
+                        });
+                    });
+                if modal.should_close() {
+                    self.confirm = false;
+                }
+            }
+            return false;
+        }
+        self.confirm = false;
         let rect = Rect::from_center_size(pos2(body.left() + 68., y), vec2(108., 44.));
         let label = match job.state() {
             JobState::Failed(_) | JobState::Cancelled => "Back",
@@ -118,7 +177,7 @@ fn status(line: &str) -> Option<&'static str> {
         })
 }
 
-pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: &Build) {
+pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: &mut Build) {
     let progress = &job.progress;
     let done = *job.state() == JobState::Done;
     let heading = match job.state() {
@@ -216,23 +275,48 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
             .as_secs();
         ui.horizontal_wrapped(|ui| {
             ui.label(
-                RichText::new(format!("{}:{:02} elapsed", seconds / 60, seconds % 60))
+                RichText::new(format!("{seconds} sec elapsed"))
                     .size(13.)
                     .color(MUT),
             );
-            if let Some(ms) = review.eta.filter(|_| *job.state() == JobState::Active) {
+            if let Some(ms) = review
+                .eta
+                .and_then(|ms| ms.checked_sub(seconds.saturating_mul(1000)))
+                .filter(|ms| *ms > 0 && *job.state() == JobState::Active)
+            {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(
-                        RichText::new(format!("Estimate: {}", estimate(ms)))
-                            .size(13.)
-                            .color(MUT),
+                        RichText::new(format!(
+                            "{} left",
+                            estimate(ms)
+                                .replace("about ", "About ")
+                                .replace("under a minute", "Est. under a minute")
+                        ))
+                        .size(13.)
+                        .color(MUT),
                     );
                 });
             }
         });
     }
-    if !progress.lines.is_empty() {
+    if matches!(job.state(), JobState::Active | JobState::Waiting) {
         ui.separator();
+        ui.horizontal(|ui| {
+            for (label, new) in [("Library", false), ("New project", true)] {
+                if ui
+                    .add_sized(
+                        [if new { 112. } else { 78. }, 44.],
+                        egui::Button::new(label),
+                    )
+                    .clicked()
+                {
+                    build.navigate = Some(new);
+                }
+            }
+        });
+    }
+    if !progress.lines.is_empty() {
+        ui.visuals_mut().widgets.inactive.fg_stroke.color = ACCENT;
         ui.collapsing(RichText::new("Build log").color(ACCENT), |ui| {
             for line in &progress.lines {
                 ui.monospace(line);
@@ -244,6 +328,26 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn waiting_build_offers_cancel() {
+        let mut q = crate::jobs::BuildQueue::new();
+        let id = q.enqueue("test", "", &[], &[]);
+        let mut build = Build::new(id);
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let out = ctx.run_ui(Default::default(), |ui| {
+            build.footer(
+                ui,
+                ui.max_rect(),
+                50.,
+                q.job(id).unwrap(),
+                &mut crate::queue::Recorder::default(),
+            );
+        });
+        assert!(out.shapes.iter().any(
+            |s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == "Cancel build")
+        ));
+    }
     #[test]
     fn technical_output_stays_in_the_log() {
         assert_eq!(status("warning cpu: clang 512-bit vector code"), None);

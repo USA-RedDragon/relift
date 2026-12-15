@@ -77,6 +77,13 @@ impl CliAdapter {
         q: &mut BuildQueue,
         cancel: &AtomicBool,
     ) -> Result<Option<(JobId, Report)>, RunError> {
+        self.run_until(q, || cancel.load(Ordering::SeqCst))
+    }
+    pub(crate) fn run_until(
+        &self,
+        q: &mut BuildQueue,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Option<(JobId, Report)>, RunError> {
         let Some(id) = q.start_next() else {
             return Ok(None);
         };
@@ -92,7 +99,7 @@ impl CliAdapter {
             }
             inv[1..].to_vec()
         };
-        let report = self.spawn_and_wait(&args, || cancel.load(Ordering::SeqCst));
+        let report = self.spawn_and_wait(&args, cancelled);
         match &report.outcome {
             Outcome::Success => q.complete(id)?,
             Outcome::Failed(Some(c)) => q.fail(id, &format!("exit status {c}"))?,
