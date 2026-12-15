@@ -33,7 +33,7 @@ static struct {
     bool written[NVN_SLOTS];
     nvn_pool_pt pt[NVN_SLOTS];
     uint64_t page_words, page_writes;
-    uint32_t cap, pieces, spans, dropped, regions, page_blocks;
+    uint32_t cap, pieces, spans, dropped, regions, page_blocks, last;
     bool failed;
 } P;
 
@@ -679,7 +679,8 @@ static void pieces_dump(const nvn_pool_piece *pc, uint32_t n)
     rename(tmp, path);
 }
 
-/** @brief Writes slot's table and descriptors for the n spans sp (generation gen), which it frees. */
+/** @brief Writes slot's table and descriptors for the n spans sp (generation gen), which it frees.
+ * With no sp, the last table already holds this generation's sorted pieces in its CPU page state. */
 static bool write_pieces(uint32_t slot, nvn_span *sp, uint32_t n, uint64_t gen)
 {
     uint64_t range = g.max_storage_range ? g.max_storage_range : UINT32_MAX;
@@ -692,7 +693,11 @@ static bool write_pieces(uint32_t slot, nvn_span *sp, uint32_t n, uint64_t gen)
         free(bi);
         return false;
     }
-    uint32_t np = nvn_pool_pieces(sp, n, range, g.storage_align, pc, cap, &P.dropped);
+    uint32_t np = P.pieces;
+    if (sp)
+        np = nvn_pool_pieces(sp, n, range, g.storage_align, pc, cap, &P.dropped);
+    else
+        memcpy(pc, P.pt[P.last].prev, np * sizeof *pc);
     uint32_t *w = (uint32_t *)(void *)P.table[slot].map;
     VkWriteDescriptorSet wr[2] = {
         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
@@ -735,6 +740,7 @@ static bool write_pieces(uint32_t slot, nvn_span *sp, uint32_t n, uint64_t gen)
         VK(vkUpdateDescriptorSets)(g.dev, 2, wr, 0, NULL);
     else
         VK(vkUpdateDescriptorSets)(g.dev, 1, &wr[1], 0, NULL);
+    P.last = slot;
     P.gen[slot] = gen;
     P.written[slot] = true;
     P.pieces = np;
@@ -751,7 +757,13 @@ void (*nvn_pools_between_hook)(void);
 static bool write_slot_held(uint32_t slot)
 {
     uint32_t n = 0;
-    uint64_t gen = nvn_pool_spans_held(NULL, 0, &n);
+    /* The read lock covers the generation check through the driver update. Copy only the CPU
+     * snapshot: nvn_pool_pt_slots reassigns descriptors for this slot's own previous page table.
+     * On a page-state allocation failure prev is not usable, so take a fresh snapshot instead. */
+    uint64_t gen = nvn_pool_generation();
+    if (P.written[P.last] && P.gen[P.last] == gen && P.pt[P.last].valid)
+        return write_pieces(slot, NULL, P.spans, gen);
+    nvn_pool_spans_held(NULL, 0, &n);
     nvn_span *sp = malloc((n ? n : 1) * sizeof *sp);
     if (!sp)
         return false;
