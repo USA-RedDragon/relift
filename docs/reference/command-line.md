@@ -210,19 +210,27 @@ Arguments:
           The .nup file, dump directory or cartridge ROM
 
 Options:
+      --as <PRODUCT>
+          Import an AArch64 ELF shared object or x64 PE DLL as a library
+          
+          [possible values: library]
+
   -q, --quiet
           Print only the final summary and errors.
           
           A flag of its own, not a setting: configulator's boolean flags take an optional value and would swallow the subcommand in `relift -q build`.
+
+      --abi <ABI>
+          TOML signature manifest for --as library
+
+  -v, --verbose
+          Also print each file as it compiles and every instruction that does not lift
 
       --update <VERSION|base>
           The update version to apply, or `base` for the base alone (default: the newest update)
 
       --program <TITLE_ID>
           Which program to import from a container holding several (its title id in hex); the import lists them when it must choose
-
-  -v, --verbose
-          Also print each file as it compiles and every instruction that does not lift
 
       --system-data <DIR>
           A folder of the player's own decrypted system data, exported with switch-tools from their console: the shared font titles (0100000000000810 to 0100000000000814), one folder per title id. Its fonts are decoded into the import for pl:u
@@ -402,6 +410,11 @@ Lift, emit and compile the project
 Usage: relift build [OPTIONS]
 
 Options:
+      --crate-type <CRATE_TYPE>
+          Library products (default: both)
+          
+          [possible values: static, shared]
+
   -q, --quiet
           Print only the final summary and errors.
           
@@ -410,11 +423,11 @@ Options:
       --target <TARGET>
           A host target to build for; repeat for several. Default: this host
 
-      --mods <MOD>
-          Code mods to build in, in order: mod directories (Atmosphere or Ryujinx layout) or .ips and .pchtxt files, comma-separated or repeated. Later mods apply over earlier ones; two mods that write different bytes at one address are refused. For a Game Boy ROM, IPS, UPS or BPS ROM-hack patches, applied in order
-
   -v, --verbose
           Also print each file as it compiles and every instruction that does not lift
+
+      --mods <MOD>
+          Code mods to build in, in order: mod directories (Atmosphere or Ryujinx layout) or .ips and .pchtxt files, comma-separated or repeated. Later mods apply over earlier ones; two mods that write different bytes at one address are refused. For a Game Boy ROM, IPS, UPS or BPS ROM-hack patches, applied in order
 
       --dev
           A development build of a cartridge ROM project, as `relift run` makes: lifted C compiles at the guest's dev optimization, for compile time. For a Game Boy project, code without a lifted body also runs on the device library's CPU and `--check` works, where a release build stops at it
