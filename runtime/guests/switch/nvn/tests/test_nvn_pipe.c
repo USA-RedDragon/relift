@@ -408,6 +408,71 @@ TEST(nvn_pipe_libraries_are_made_once_and_linked_by_every_pipeline)
     VK(vkDestroyShaderModule)(g.dev, fs, NULL);
 }
 
+static PFN_vkCreateGraphicsPipelines real_create;
+static pthread_t replay_thread;
+static unsigned fragment_makes, replay_makes;
+
+/** Count successful fragment library builds, not cache probes or pipeline links. */
+static VkResult track_create(VkDevice dev, VkPipelineCache cache, uint32_t count,
+                             const VkGraphicsPipelineCreateInfo *ci, const VkAllocationCallbacks *alloc, VkPipeline *out)
+{
+    VkResult result = real_create(dev, cache, count, ci, alloc, out);
+    for (uint32_t i = 0; result == VK_SUCCESS && i < count; i++) {
+        const VkGraphicsPipelineLibraryCreateInfoEXT *lib = ci[i].pNext;
+        if (lib && lib->sType == VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT &&
+            lib->flags == VK_GRAPHICS_PIPELINE_LIBRARY_FRAGMENT_SHADER_BIT_EXT) {
+            __atomic_fetch_add(&fragment_makes, 1, __ATOMIC_RELAXED);
+            if (pthread_equal(pthread_self(), replay_thread))
+                __atomic_fetch_add(&replay_makes, 1, __ATOMIC_RELAXED);
+        }
+    }
+    return result;
+}
+
+/** No generic library exists. The first draw should get the exact library from
+ * a worker, not build a second variant on replay while that worker runs. */
+static void cold_texture_kinds(bool warmed, uint32_t kind)
+{
+    nvn_probes probes;
+    if (!nvn_vk_probes(&probes))
+        return;
+    CHECK(nvn_draw_layouts());
+    if (!nvn_pipe_uses_libraries())
+        return;
+    VkShaderModule vs = make_module(vert_spv, sizeof vert_spv), fs = make_module(frag_spv, sizeof frag_spv);
+    CHECK(vs && fs);
+    nvn_pipe_key k;
+    make_key(&k, vs, fs, VK_FORMAT_R8G8B8A8_UNORM, 16);
+    k.nspec[1] = 1;
+    k.spec_map[1][0] = (VkSpecializationMapEntry){ NVN_FETCH_KIND_SPEC, 0, 4 };
+    k.spec[1][0] = kind;
+    replay_thread = pthread_self();
+    fragment_makes = replay_makes = 0;
+    real_create = (PFN_vkCreateGraphicsPipelines)g.fns.f[VKG_vkCreateGraphicsPipelines];
+    g.fns.f[VKG_vkCreateGraphicsPipelines] = (void (*)(void))track_create;
+    nvn_pipe_set_warmed(warmed);
+    VkPipeline first = nvn_pipe_graphics(&k);
+    /* Demand the exact key directly to join any pending build before restoring the dispatch table. */
+    nvn_pipe_set_warmed(false);
+    VkPipeline exact = nvn_pipe_graphics(&k);
+    g.fns.f[VKG_vkCreateGraphicsPipelines] = (void (*)(void))real_create;
+    CHECK(first != NULL);
+    CHECK_EQ(replay_makes, 0u);
+    CHECK_EQ(fragment_makes, 1u);
+    CHECK(first == exact);
+    VK(vkDestroyShaderModule)(g.dev, vs, NULL);
+    VK(vkDestroyShaderModule)(g.dev, fs, NULL);
+}
+
+TEST(nvn_pipe_cold_texture_kinds_make_one_fragment_library) { cold_texture_kinds(true, 0); }
+
+TEST(nvn_pipe_cold_texture_kinds_during_warmup_use_the_worker) { cold_texture_kinds(false, 0); }
+
+TEST(nvn_pipe_cold_texture_kinds_already_generic_use_the_worker)
+{
+    cold_texture_kinds(true, NVN_KIND_AT_RUN_TIME);
+}
+
 TEST(nvn_pipe_the_depth_bounds_test_makes_its_own_fragment_library_only)
 {
     nvn_probes probes;
