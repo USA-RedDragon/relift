@@ -207,6 +207,10 @@ impl Frontend for Wasm {
         Some(format!("rl_wasm_trap(c, mem, {code}u, UINT64_C({pc:#x}))"))
     }
 
+    fn terminal_guard_registers(&self, _code: u32) -> Option<usize> {
+        Some(self.slot(0).index())
+    }
+
     fn guard_ends(&self, _code: u32) -> bool {
         true
     }

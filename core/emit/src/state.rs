@@ -302,7 +302,7 @@ pub(crate) fn plan(env: &Env<'_>, pcs: &[u64], clock: bool, lp_reg: Option<Reg>)
         .map(|b| {
             b.insts
                 .iter()
-                .filter(|i| matches!(i.op, Op::Guard(..)))
+                .filter(|i| matches!(i.op, Op::Guard(_, code) if fe.terminal_guard_registers(code).is_none()))
                 .count()
         })
         .sum();
