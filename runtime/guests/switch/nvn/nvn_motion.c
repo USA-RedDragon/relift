@@ -95,6 +95,7 @@ static struct {
     double spent_ns, last_score, last_still;
     /** @brief The best candidate of the last check (bank, offset, flags). */
     uint32_t last_bank, last_off, last_flags;
+    uint64_t candidate_frame;
     /** @brief RELIFT_NVN_MOTION_DUMP: the folder each check is written to, or empty. */
     char dump[512];
     uint64_t checks, since_log;
@@ -333,10 +334,13 @@ static void end_scene(replay *r)
     rc->sampled = sample_depth(r, rc, M.depth);
     /* The motion field from the depth as the scene left it, once a frame, unless the frame's upscaler call made one. */
     record *before = &M.rec[(M.frames + RECORDS - 1) % RECORDS];
-    if (first && rc->sampled && M.found && !M.upscaler_fields && before->valid && before->frame + 1 == M.frames) {
+    /* The last completed check saw the pair ending two frames ago. Never reuse an old scene's winner. */
+    bool estimate = M.frames >= 2 && M.candidate_frame + 2 == M.frames && M.last_score > M.last_still;
+    if (first && rc->sampled && (M.found || estimate) && !M.upscaler_fields && before->valid &&
+        before->frame + 1 == M.frames) {
         /* With object motion the field waits for the present: the frame's captures against this depth may come
          * after its scene ends (Scarlet draws its characters into another colour target over the same depth). */
-        if (nvn_objmotion_on() && nvn_objmotion_field_defer(rc->om_gen)) {
+        if (M.found && nvn_objmotion_on() && nvn_objmotion_field_defer(rc->om_gen)) {
             M.deferred = rc;
             M.deferred_before = before;
             return;
@@ -875,6 +879,7 @@ static void check(const record *a, const record *b)
             M.votes = 0;
         }
     }
+    M.candidate_frame = a->frame;
     M.last_score = best;
     M.last_still = still;
     M.last_bank = bb;
@@ -983,23 +988,28 @@ static rl_post_device device(void)
 /** @brief A motion field for this frame from its depth and the camera found (g.cb open). */
 static void field(replay *r, const record *now, const record *before)
 {
-    const float *cur = mat_at(now, M.bank, M.off), *prev = mat_at(before, M.bank, M.off);
+    uint32_t bank = M.found ? M.bank : M.last_bank, off = M.found ? M.off : M.last_off;
+    uint32_t flags = M.found ? M.flags : M.last_flags;
+    const float *cur = mat_at(now, bank, off), *prev = mat_at(before, bank, off);
     if (!cur || !prev)
         return;
     float c[16], p[16];
-    rl_camfind_row_major(cur, M.flags, c);
-    rl_camfind_row_major(prev, M.flags, p);
+    rl_camfind_row_major(cur, flags, c);
+    rl_camfind_row_major(prev, flags, p);
     rl_upscale_inputs in = {
         .depth_inverted = now->inverted,
         .camera_motion = true,
-        .clip_y_up = (M.flags & RL_CAMFIND_Y_UP) != 0,
-        .depth_minus_one = (M.flags & RL_CAMFIND_DEPTH_MINUS_ONE) != 0,
+        .clip_y_up = (flags & RL_CAMFIND_Y_UP) != 0,
+        .depth_minus_one = (flags & RL_CAMFIND_DEPTH_MINUS_ONE) != 0,
         .in = { now->x, now->y, now->w, now->h },
         .out_rect = { 0, 0, now->w, now->h },
         .out = { .handle = 1, .width = now->w, .height = now->h },
     };
-    if (!rl_upscale_reprojection(c, p, in.reproject))
+    if (!rl_upscale_reprojection(c, p, in.reproject)) {
+        if (!M.found)
+            return;
         in.reset = true;
+    }
     VkImageView v = nvn_vk_view(M.depth, VK_IMAGE_VIEW_TYPE_2D, NULL);
     if (!v)
         return;
@@ -1013,9 +1023,14 @@ static void field(replay *r, const record *now, const record *before)
     /* The capture records g.cb on this thread outside VK(): the recorder hands the batch back first (its pass ended,
      * every call made) and stays off for the rest of it, object hook included. */
     nvn_rec_external(g.cb);
-    nvn_objmotion_field_for(now->om_gen);
-    rl_fg_capture_camera(&d, (uint64_t)(uintptr_t)g.cb, &in);
-    nvn_objmotion_field_done();
+    if (M.found)
+        nvn_objmotion_field_for(now->om_gen);
+    bool made = rl_fg_capture_camera(&d, (uint64_t)(uintptr_t)g.cb, &in, !M.found);
+    if (M.found)
+        nvn_objmotion_field_done();
+    else if (made && M.log)
+        rl_log(RL_LOG_INFO, "nvn", "motion: tentative field %llu bank %u +0x%x flags %u, score %.3f vs %.3f",
+               (unsigned long long)rl_fg_latest(), bank, off, flags, M.last_score, M.last_still);
     nvn_vk_barrier(g.cb);
 }
 
@@ -1081,7 +1096,7 @@ void nvn_motion_present(replay *r, const vimg *target, const uint32_t rect[4])
     }
     uint64_t latest = rl_fg_latest();
     M.upscaler_fields = latest - M.field_seen > M.own_fields;
-    if (token && !M.upscaler_fields && rl_fg_scene_attach(token, M.own_fields ? latest : 0)) {
+    if (token && !M.upscaler_fields && rl_fg_scene_attach(token, M.own_fields ? latest : 0, M.field_seen)) {
         latest = rl_fg_latest();
         if (M.log)
             rl_log(RL_LOG_INFO, "nvn", "motion: field %llu uses the scene before UI (%s)",

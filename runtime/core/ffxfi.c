@@ -16,6 +16,7 @@
 #include "ffx.h"
 #include "ffxfi_data.h"
 #include "ffxof_data.h"
+#include "post_data.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -183,6 +184,7 @@ struct rl_ffxfi {
     uint8_t fi_what[RL_FFXFI_NAMES], fi_image[RL_FFXFI_NAMES];
     uint8_t of_what[RL_FFXOF_NAMES], of_image[RL_FFXOF_NAMES];
     rl_ffx_pipeline fi_modules[RL_FFXFI_MODULES], of_modules[RL_FFXOF_MODULES];
+    rl_ffx_pipeline gate_sum, gate_apply;
     rl_ffx_image images[R_COUNT];
     rlvk_handle pyramid_views[PYRAMID_VIEWS];
     rl_ffx_image previous;
@@ -221,6 +223,8 @@ void rl_ffxfi_free(rl_ffxfi *f)
             rl_ffx_pipeline_free(&f->vk, &f->fi_modules[m]);
         for (uint32_t m = 0; m < RL_FFXOF_MODULES; m++)
             rl_ffx_pipeline_free(&f->vk, &f->of_modules[m]);
+        rl_ffx_pipeline_free(&f->vk, &f->gate_sum);
+        rl_ffx_pipeline_free(&f->vk, &f->gate_apply);
         if (f->cb)
             f->vk.vkDestroyBuffer(f->vk.device, f->cb, NULL);
         if (f->cb_memory)
@@ -330,7 +334,7 @@ rl_ffxfi *rl_ffxfi_new(const rl_post_device *d)
         return failed(f, "vkCreateDescriptorPool failed");
     if (!buffer_new(f, CB_SLOTS * CB_SLOT, RLVK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | RLVK_BUFFER_USAGE_TRANSFER_DST_BIT,
                     &f->cb, &f->cb_memory) ||
-        !buffer_new(f, 16, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT | RLVK_BUFFER_USAGE_TRANSFER_DST_BIT, &f->counters,
+        !buffer_new(f, 24, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT | RLVK_BUFFER_USAGE_TRANSFER_DST_BIT, &f->counters,
                     &f->counters_memory))
         return failed(f, "its buffers could not be made");
     f->dump = rl_ffx_dump_new("ffxfi");
@@ -584,29 +588,11 @@ static rlvk_handle view_of(const rl_ffxfi *f, uint8_t what, uint8_t image, const
     }
 }
 
-/** @brief Records one dispatch of module m (frame interpolation's when fi, else optical flow's). */
-static bool run(rl_ffxfi *f, uint64_t cmd, bool fi, uint32_t m, const pass_binds *pb, uint32_t gx, uint32_t gy,
-                uint32_t gz)
+/** @brief Bind and record one compute pass, including the barrier for its consumers. */
+static bool dispatch(rl_ffxfi *f, uint64_t cmd, rl_ffx_pipeline *p, const uint32_t *code, uint32_t size,
+                     const rl_ffx_bind *binds, uint32_t nb, const uint8_t *kinds, const uint8_t *images,
+                     const pass_binds *pb, uint32_t gx, uint32_t gy, uint32_t gz)
 {
-    rl_ffx_pipeline *p = fi ? &f->fi_modules[m] : &f->of_modules[m];
-    const uint32_t *code = fi ? rl_ffxfi_modules[m].code : rl_ffxof_modules[m].code;
-    uint32_t size = fi ? rl_ffxfi_modules[m].size : rl_ffxof_modules[m].size;
-    uint32_t nb = fi ? rl_ffxfi_modules[m].nbinds : rl_ffxof_modules[m].nbinds;
-    rl_ffx_bind binds[48];
-    uint8_t names[48];
-    if (nb > 48)
-        return false;
-    for (uint32_t i = 0; i < nb; i++) {
-        if (fi) {
-            const rl_ffxfi_bind *b = &rl_ffxfi_modules[m].binds[i];
-            binds[i] = (rl_ffx_bind){ b->set, b->binding, b->type };
-            names[i] = (uint8_t)b->name;
-        } else {
-            const rl_ffxof_bind *b = &rl_ffxof_modules[m].binds[i];
-            binds[i] = (rl_ffx_bind){ b->set, b->binding, b->type };
-            names[i] = (uint8_t)b->name;
-        }
-    }
     if (!p->pipe && !rl_ffx_pipeline_new(&f->vk, code, size, binds, nb, 0, NULL, 0, f->sampler, p)) {
         rl_log(RL_LOG_WARN, "framegen", "FidelityFX frame interpolation: a pass did not compile on this device");
         return false;
@@ -628,8 +614,7 @@ static bool run(rl_ffxfi *f, uint64_t cmd, bool fi, uint32_t m, const pass_binds
     for (uint32_t i = 0; i < nb; i++) {
         if (binds[i].type == RLVK_DESCRIPTOR_TYPE_SAMPLER)
             continue;
-        uint8_t what = fi ? f->fi_what[names[i]] : f->of_what[names[i]];
-        uint8_t image = fi ? f->fi_image[names[i]] : f->of_image[names[i]];
+        uint8_t what = kinds[i], image = images[i];
         wr[n] = (rlvk_write_descriptor_set){ .sType = RLVK_ST_WRITE_DESCRIPTOR_SET,
                                              .dstSet = set,
                                              .dstBinding = binds[i].binding,
@@ -641,7 +626,7 @@ static bool run(rl_ffxfi *f, uint64_t cmd, bool fi, uint32_t m, const pass_binds
             bi[n] = (rlvk_descriptor_buffer_info){ .buffer = f->cb, .offset = slot * CB_SLOT, .range = range };
             wr[n].pBufferInfo = &bi[n];
         } else if (binds[i].type == RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER) {
-            bi[n] = (rlvk_descriptor_buffer_info){ .buffer = f->counters, .offset = 0, .range = 16 };
+            bi[n] = (rlvk_descriptor_buffer_info){ .buffer = f->counters, .offset = 0, .range = 24 };
             wr[n].pBufferInfo = &bi[n];
         } else {
             ii[n] = (rlvk_descriptor_image_info){ .imageView = view_of(f, what, image, pb),
@@ -658,6 +643,55 @@ static bool run(rl_ffxfi *f, uint64_t cmd, bool fi, uint32_t m, const pass_binds
     f->vk.vkCmdDispatch(cmd, gx ? gx : 1, gy ? gy : 1, gz ? gz : 1);
     full_barrier(f, cmd);
     return true;
+}
+
+/** @brief Records one dispatch of module m (frame interpolation's when fi, else optical flow's). */
+static bool run(rl_ffxfi *f, uint64_t cmd, bool fi, uint32_t m, const pass_binds *pb, uint32_t gx, uint32_t gy,
+                uint32_t gz)
+{
+    rl_ffx_pipeline *p = fi ? &f->fi_modules[m] : &f->of_modules[m];
+    const uint32_t *code = fi ? rl_ffxfi_modules[m].code : rl_ffxof_modules[m].code;
+    uint32_t size = fi ? rl_ffxfi_modules[m].size : rl_ffxof_modules[m].size;
+    uint32_t nb = fi ? rl_ffxfi_modules[m].nbinds : rl_ffxof_modules[m].nbinds;
+    rl_ffx_bind binds[48];
+    uint8_t what[48], image[48];
+    if (nb > 48)
+        return false;
+    for (uint32_t i = 0; i < nb; i++) {
+        if (fi) {
+            const rl_ffxfi_bind *b = &rl_ffxfi_modules[m].binds[i];
+            binds[i] = (rl_ffx_bind){ b->set, b->binding, b->type };
+            what[i] = f->fi_what[b->name];
+            image[i] = f->fi_image[b->name];
+        } else {
+            const rl_ffxof_bind *b = &rl_ffxof_modules[m].binds[i];
+            binds[i] = (rl_ffx_bind){ b->set, b->binding, b->type };
+            what[i] = f->of_what[b->name];
+            image[i] = f->of_image[b->name];
+        }
+    }
+    return dispatch(f, cmd, p, code, size, binds, nb, what, image, pb, gx, gy, gz);
+}
+
+/** @brief Check tentative motion before the interpolation passes consume it. The score words follow FI's counters. */
+static bool gate_camera(rl_ffxfi *f, uint64_t cmd, uint32_t gx, uint32_t gy)
+{
+    static const rl_ffx_bind binds[] = {
+        { 0, 0, RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER }, { 0, 1, RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER },
+        { 0, 2, RLVK_DESCRIPTOR_TYPE_STORAGE_IMAGE },  { 0, 3, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE },
+        { 0, 4, RLVK_DESCRIPTOR_TYPE_SAMPLER },        { 0, 5, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE },
+        { 0, 6, RLVK_DESCRIPTOR_TYPE_SAMPLED_IMAGE },
+    };
+    static const uint8_t kinds[] = { N_CB_FI, N_COUNTERS, N_FIXED, N_FIXED, N_SAMPLER, N_CURRENT_SOURCE,
+                                     N_PREVIOUS_SOURCE };
+    static const uint8_t images[7] = { [2] = R_DILATED_MOTION_VECTORS, [3] = R_OF_VECTOR };
+    const uint32_t zero[2] = { 0 };
+    f->vk.vkCmdUpdateBuffer(cmd, f->counters, 16, sizeof zero, zero);
+    full_barrier(f, cmd);
+    return dispatch(f, cmd, &f->gate_sum, rl_post_spv_fg_gate_sum, sizeof rl_post_spv_fg_gate_sum, binds, 7, kinds,
+                    images, NULL, gx, gy, 1) &&
+           dispatch(f, cmd, &f->gate_apply, rl_post_spv_fg_gate_apply, sizeof rl_post_spv_fg_gate_apply, binds, 7, kinds,
+                    images, NULL, gx, gy, 1);
 }
 
 /** @brief ffxSpdSetup: the dispatch size and constants of a pyramid over a w by h rectangle. */
@@ -850,6 +884,8 @@ bool rl_ffxfi_dispatch(rl_ffxfi *f, uint64_t cmd, const rl_ffxfi_frame_in *in)
     /* Flow alone: the flow's colour wins over the zero game motion (the frame pass only reads this bit). */
     uint32_t o = f->options | (in->optical_flow_only && f->flow ? 8u : 0u);
     uint32_t rx = (rw + 7) / 8, ry = (rh + 7) / 8, dx = (dw + 7) / 8, dy = (dh + 7) / 8;
+    if (ok && f->flow && !reset && in->gate_camera)
+        ok = gate_camera(f, cmd, rx, ry);
     pass_binds pb = { .cb_slot = CB_PYR_GAME, .of_flow = R_OF_VECTOR };
     ok = ok && run(f, cmd, true, rl_ffxfi_pass_module[1][o], &pb, rx, ry, 1);
     if (ok && !reset) {

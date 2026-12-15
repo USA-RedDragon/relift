@@ -262,9 +262,9 @@ static const rl_ffx_bind g_field_binds[] = {
 typedef struct field {
     rl_ffx_image im;
     uint32_t cap_w, cap_h, w, h;
-    uint64_t number;
+    uint64_t number, previous;
     float rect[4];
-    bool reset, fresh;
+    bool reset, fresh, tentative;
     /** @brief The upscaler's output when it was captured (unless RELIFT_FG_HUDLESS=0): the frame before its UI. */
     rl_ffx_image hudless, ui;
     bool has_ui;
@@ -568,7 +568,7 @@ bool rl_fg_ui_target(uint64_t token, uint64_t cmd, rl_upscale_image *target)
     return ok;
 }
 
-bool rl_fg_scene_attach(uint64_t token, uint64_t number)
+bool rl_fg_scene_attach(uint64_t token, uint64_t number, uint64_t previous)
 {
     pthread_mutex_lock(&g_mu);
     bool flow = !number;
@@ -579,6 +579,7 @@ bool rl_fg_scene_attach(uint64_t token, uint64_t number)
         field *f = &G.ring[number % RING];
         /* Reuse the old ring slot's allocation for the next candidate. No transfer or host wait at present. */
         field old = *f;
+        f->previous = previous;
         f->hudless = G.pending.hudless;
         f->ui = G.pending.ui;
         f->has_ui = G.pending.has_ui;
@@ -617,7 +618,7 @@ static side *cap_side(void)
     return &G.caps[i];
 }
 
-void rl_fg_capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_inputs *in)
+static void capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_inputs *in, bool tentative)
 {
     if (!d || !cmd || !in || rl_setting_enum("video.frame_generation") == RL_FG_OFF)
         return;
@@ -693,6 +694,8 @@ void rl_fg_capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_input
     f->w = rw;
     f->h = rh;
     f->reset = in->reset;
+    f->tentative = tentative;
+    f->previous = number - 1;
     f->rect[0] = (float)in->out_rect.x / (float)in->out.width;
     f->rect[1] = (float)in->out_rect.y / (float)in->out.height;
     f->rect[2] = (float)in->out_rect.width / (float)in->out.width;
@@ -702,7 +705,12 @@ void rl_fg_capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_input
     pthread_mutex_unlock(&g_mu);
 }
 
-bool rl_fg_capture_camera(const rl_post_device *d, uint64_t cmd, const rl_upscale_inputs *in)
+void rl_fg_capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_inputs *in)
+{
+    capture(d, cmd, in, false);
+}
+
+bool rl_fg_capture_camera(const rl_post_device *d, uint64_t cmd, const rl_upscale_inputs *in, bool tentative)
 {
     if (!d || !cmd || !in || !in->depth.handle || !in->camera_motion ||
         rl_setting_enum("video.frame_generation") == RL_FG_OFF)
@@ -722,7 +730,7 @@ bool rl_fg_capture_camera(const rl_post_device *d, uint64_t cmd, const rl_upscal
     if (!sc || !rl_scenein_before(sc, cmd, in, &staged, false) || !staged.motion.handle)
         return false;
     uint64_t before = rl_fg_latest();
-    rl_fg_capture(d, cmd, &staged);
+    capture(d, cmd, &staged, tentative);
     return rl_fg_latest() != before;
 }
 
@@ -919,6 +927,8 @@ static bool ffx_make(uint64_t cmd, const field *f, bool flow, const rl_fg_frame 
     }
     if (!G.fi)
         return false;
+    if (!flow && f->tentative && !rl_ffxfi_has_optical_flow(G.fi))
+        return false;
     rl_ffxfi_retire(G.fi);
     bool out_fresh = false, zero_fresh = false;
     if (!fit_image(&G.fi_out, &G.fi_out_w, &G.fi_out_h, cur->width, cur->height, &out_fresh) ||
@@ -957,8 +967,8 @@ static bool ffx_make(uint64_t cmd, const field *f, bool flow, const rl_fg_frame 
         .depth_inverted = true,
     };
     /* The frames without their UI, where the upscaler's output was kept for this field and the one before. */
-    const field *pf = &G.ring[(f->number - 1) % RING];
-    bool hudless = f->has_hudless && pf->number + 1 == f->number && pf->has_hudless &&
+    const field *pf = &G.ring[f->previous % RING];
+    bool hudless = f->has_hudless && pf->number == f->previous && pf->has_hudless &&
                    f->hl_w == cur->width && f->hl_h == cur->height && pf->hl_w == cur->width && pf->hl_h == cur->height;
     pthread_mutex_lock(&S.mu);
     bool continuous = rl_fg_history_begin(&S.history, prev->image, flow) == RL_FG_CONTINUE;
@@ -970,6 +980,7 @@ static bool ffx_make(uint64_t cmd, const field *f, bool flow, const rl_fg_frame 
         .out = { .handle = G.fi_out.view, .width = cur->width, .height = cur->height, .image = G.fi_out.image,
                  .format = RLVK_FORMAT_R16G16B16A16_SFLOAT },
         .optical_flow_only = flow,
+        .gate_camera = !flow && f->tentative,
         .rect_x = flow ? 0 : (uint32_t)lroundf(f->rect[0] * (float)cur->width),
         .rect_y = flow ? 0 : (uint32_t)lroundf(f->rect[1] * (float)cur->height),
         .rect_w = flow ? 0 : (uint32_t)lroundf(f->rect[2] * (float)cur->width),

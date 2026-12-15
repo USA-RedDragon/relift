@@ -1563,6 +1563,168 @@ TEST(ffxfi_first_pair_after_a_history_break_warps_instead_of_blending)
     check_flow_pan(2);
 }
 
+/** @brief A texture for the moving square of the gate tests: not the background's pattern, so only the right motion finds it. */
+static uint32_t square_pattern(int x, int y)
+{
+    uint32_t hsh = (uint32_t)(x >> 1) * 2654435761u ^ (uint32_t)(y >> 1) * 40503u;
+    hsh ^= hsh >> 11;
+    hsh *= 0x27d4eb2du;
+    hsh ^= hsh >> 15;
+    uint32_t v = 40u + 40u * (hsh % 5);
+    return 0xff000000u | (255u - v) << 16 | v << 8 | (v ^ 0x90u);
+}
+
+/** @brief Whether two pictures' pixels differ by more than 40 in any channel. */
+static bool pixel_off(uint32_t a, uint32_t b)
+{
+    for (int s = 0; s < 24; s += 8)
+        if (abs((int)((a >> s) & 0xff) - (int)((b >> s) & 0xff)) > 40)
+            return true;
+    return false;
+}
+
+typedef struct gate_result {
+    bool made, flow;
+    int bg_off, square_off;
+    int bg_n, square_n;
+} gate_result;
+
+/**
+ * @brief A background panning step px per frame to the right (camera vectors say so with cam = 1, -1 means
+ * the opposite) and, with square, a 32 px square moving 6 px a frame down that the camera's vectors get wrong; the
+ * numbers of pixels off the half-way picture. cam = 0 selects the flow-only reference.
+ */
+static gate_result gate_run(int step, int cam, bool square, bool gate)
+{
+    gate_result r = { 0 };
+    if (!start())
+        return r;
+    rl_post_device dev = device();
+    rl_ffxfi *fi = rl_ffxfi_new(&dev);
+    r.flow = fi && rl_ffxfi_has_optical_flow(fi);
+    if (!r.flow) {
+        rl_ffxfi_free(fi);
+        return r;
+    }
+    enum { W = 256, H = 128, SQ = 32, DOWN = 6, FRAMES_RUN = 14 };
+    static uint32_t px[W * H], got[W * H];
+    static float mv[W * H * 2], depth[W * H];
+    img color = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4), out = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    img m = image(W, H, VK_FORMAT_R32G32_SFLOAT, 8), d = image(W, H, VK_FORMAT_R32_SFLOAT, 4);
+    for (int i = 0; i < W * H; i++) {
+        mv[2 * i] = -(float)(cam * step);
+        mv[2 * i + 1] = 0.0f;
+        depth[i] = 0.5f;
+    }
+    fill(&out, NULL);
+    fill(&m, mv);
+    fill(&d, depth);
+    int shift = 0, sy = 0;
+    bool ok = true;
+    for (int frame = 0; frame < FRAMES_RUN && ok; frame++) {
+        shift = frame * step;
+        sy = 12 + frame * DOWN;
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++) {
+                bool in_sq = square && x >= 100 && x < 100 + SQ && y >= sy && y < sy + SQ;
+                px[y * W + x] = in_sq ? square_pattern(x - 100, y - sy) : flow_pattern(x - shift, y);
+            }
+        fill(&color, px);
+        rl_ffxfi_prepare_in pin = { .depth = view_of(&d),
+                                    .motion = view_of(&m),
+                                    .render_w = W,
+                                    .render_h = H,
+                                    .display_w = W,
+                                    .display_h = H,
+                                    .motion_scale = { 1.0f, 1.0f },
+                                    .depth_inverted = true };
+        rl_ffxfi_frame_in fin = { .color = view_of(&color),
+                                  .out = view_of(&out),
+                                  .camera_near = 0.1f,
+                                  .camera_far = 100.0f,
+                                  .fov_y = 1.0f,
+                                  .frame_ms = 33.3f,
+                                  .gate_camera = gate,
+                                  .optical_flow_only = cam == 0,
+                                  .reset = frame == 0 };
+        begin();
+        barrier_all();
+        ok = rl_ffxfi_prepare(fi, (uint64_t)(uintptr_t)T.cb, &pin) &&
+             rl_ffxfi_dispatch(fi, (uint64_t)(uintptr_t)T.cb, &fin);
+        barrier_all();
+        submit();
+        rl_ffxfi_retire(fi);
+    }
+    r.made = ok;
+    read_back(&out, got);
+    int bg_bad = 0, sq_bad = 0;
+    int half = sy - DOWN / 2;
+    for (int y = 16; y < H - 16; y++)
+        for (int x = 40; x < W - 40; x++) {
+            bool near_sq = square && x >= 100 - 12 && x < 100 + SQ + 12 && y >= half - 12 && y < half + SQ + 12;
+            bool in_sq = square && x >= 104 && x < 100 + SQ - 4 && y >= half + 4 && y < half + SQ - 4;
+            if (in_sq) {
+                r.square_n++;
+                sq_bad += pixel_off(got[y * W + x], square_pattern(x - 100, y - half));
+            } else if (!near_sq) {
+                r.bg_n++;
+                bg_bad += pixel_off(got[y * W + x], flow_pattern(x - shift + step / 2, y));
+            }
+        }
+    r.bg_off = bg_bad;
+    r.square_off = sq_bad;
+    rl_ffxfi_free(fi);
+    image_free(&color);
+    image_free(&out);
+    image_free(&m);
+    image_free(&d);
+    return r;
+}
+
+/** @brief The camera estimate points the wrong way: gated, the made frame is the flow's pan; ungated, it is not. */
+TEST(ffxfi_gate_rejects_a_camera_estimate_that_lands_on_the_wrong_colours)
+{
+    gate_result on = gate_run(8, -1, false, true), off = gate_run(8, -1, false, false);
+    if (!on.flow) {
+        printf("    (no optical flow on this device)\n");
+        return;
+    }
+    gate_result flow = gate_run(8, 0, false, false);
+    CHECK(on.made && off.made && flow.made);
+    printf("    wrong camera, pixels off the half-way pan: gated %d, ungated %d, flow %d of %d\n", on.bg_off,
+           off.bg_off, flow.bg_off, on.bg_n);
+    CHECK(off.bg_off > flow.bg_off);
+    CHECK(abs(on.bg_off - flow.bg_off) <= 1);
+}
+
+/** @brief The right estimate is kept where it is right (the background) and the flow takes the square it gets wrong. */
+static void check_gate_square(int step)
+{
+    gate_result on = gate_run(step, 1, true, true), off = gate_run(step, 1, true, false);
+    if (!on.flow) {
+        printf("    (no optical flow on this device)\n");
+        return;
+    }
+    gate_result flow = gate_run(step, 0, true, false);
+    CHECK(on.made && off.made && flow.made);
+    printf("    pixels off (gated, ungated, flow): background %d, %d, %d of %d; square %d, %d, %d of %d\n",
+           on.bg_off, off.bg_off, flow.bg_off, on.bg_n, on.square_off, off.square_off, flow.square_off, on.square_n);
+    CHECK_EQ(on.bg_off, 0);
+    CHECK_EQ(off.bg_off, 0);
+    CHECK(off.square_off > flow.square_off);
+    CHECK(on.square_off <= flow.square_off + 1);
+}
+
+TEST(ffxfi_gate_tracks_a_moving_square_over_a_still_background)
+{
+    check_gate_square(0);
+}
+
+TEST(ffxfi_gate_tracks_a_moving_square_during_a_pan)
+{
+    check_gate_square(8);
+}
+
 /* ---------------------------------------------------------------- frame generation (framegen.h) */
 
 /** @brief Moves m from GENERAL to TRANSFER_SRC_OPTIMAL, where the presenter's slot images are when it makes frames. */
@@ -1893,14 +2055,18 @@ static bool fg_hud_pass(int *hud_wrong, int *bg_wrong, bool separate, bool camer
             }
             in.out.image = 0;
         }
+        uint64_t prior = rl_fg_latest();
+        /* A larger depth-tested scene supersedes the first camera field before the UI is attached. */
+        if (separate && camera && shadow)
+            rl_fg_capture(&dev, (uint64_t)(uintptr_t)T.cb, &in);
         if (!separate || camera)
             rl_fg_capture(&dev, (uint64_t)(uintptr_t)T.cb, &in);
         if (separate && !camera) {
-            uint64_t before = rl_fg_latest();
-            ok = rl_fg_scene_attach(token, 0) && rl_fg_latest() == before + 1 && !rl_fg_scene_attach(token, 0);
+            ok = rl_fg_scene_attach(token, 0, prior) && rl_fg_latest() == prior + 1 &&
+                 !rl_fg_scene_attach(token, 0, prior);
         } else if (separate)
-            ok = !rl_fg_scene_attach(token, rl_fg_latest() + 1) && rl_fg_scene_attach(token, rl_fg_latest()) &&
-                 !rl_fg_scene_attach(token, rl_fg_latest());
+            ok = !rl_fg_scene_attach(token, rl_fg_latest() + 1, prior) &&
+                 rl_fg_scene_attach(token, rl_fg_latest(), prior) && !rl_fg_scene_attach(token, rl_fg_latest(), prior);
         barrier_all();
         submit();
         if (!ok)

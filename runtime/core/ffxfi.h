@@ -60,6 +60,13 @@ typedef struct rl_ffxfi_frame_in {
     bool reset;
     /** @brief Whether the game's motion is absent (a zero field): the flow's colour is trusted over it everywhere. */
     bool optical_flow_only;
+    /**
+     * @brief Whether the motion handed to rl_ffxfi_prepare is an estimate (relift's camera before it is trusted): after
+     * optical flow, each pixel keeps the estimate or takes the flow's vector, whichever lands on the colour closer to
+     * this frame's. If the frame error exceeds the flow's or a fixed bound, only flow vectors are used.
+     * Needs optical flow; ignored for a reset dispatch.
+     */
+    bool gate_camera;
 } rl_ffxfi_frame_in;
 
 /** @brief A new interpolator on d, or NULL (logged) when the device lacks what its passes need. */

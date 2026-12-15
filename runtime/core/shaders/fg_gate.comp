@@ -1,0 +1,105 @@
+#version 450
+/**
+ * @file fg_gate.comp
+ * @brief Check an unlocked camera against optical flow. The first pass keeps the better match at each
+ * render pixel and sums both errors. The second replaces even local winners if the camera failed globally.
+ */
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0, std140) uniform Frame {
+    ivec2 renderSize, displaySize;
+    layout(offset = 112) ivec2 origin;
+    ivec2 extent;
+};
+layout(binding = 1, std430) buffer Scores {
+    uvec4 fiCounters;
+    uint cameraError, flowError;
+};
+layout(binding = 2, rg16f) uniform image2D motion;
+layout(binding = 3) uniform itexture2D flow;
+layout(binding = 4) uniform sampler linearClamp;
+layout(binding = 5) uniform texture2D currentFrame;
+layout(binding = 6) uniform texture2D previousFrame;
+shared uvec2 sums[64];
+
+float luma(vec3 rgb)
+{
+    return dot(rgb, vec3(0.2126, 0.7152, 0.0722));
+}
+
+vec2 errors(vec2 uv, vec2 camera, vec2 optical)
+{
+    vec2 total = vec2(0);
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x) {
+            vec2 p = uv + vec2(x, y) / displaySize;
+            float target = luma(textureLod(sampler2D(currentFrame, linearClamp), p, 0).rgb);
+            float a = luma(textureLod(sampler2D(previousFrame, linearClamp), p + camera, 0).rgb);
+            float b = luma(textureLod(sampler2D(previousFrame, linearClamp), p + optical, 0).rgb);
+            total += abs(vec2(a, b) - target);
+        }
+    return min(total / 9.0, vec2(1));
+}
+
+vec2 bestFlow(vec2 pos, vec2 optical, inout float cost, float limit)
+{
+    // A block straddling an actor's edge can track its background. If neither lands, test the
+    // adjacent flow blocks around this pixel, but keep the original scores for the frame veto.
+    vec2 best = optical;
+    if (min(limit, cost) > 1.0 / 255.0) {
+        ivec2 base = ivec2(floor(pos / 8.0 - 0.5));
+        for (int y = 0; y <= 1; ++y)
+            for (int x = 0; x <= 1; ++x) {
+                ivec2 cell = clamp(base + ivec2(x, y), ivec2(0), (displaySize - 1) / 8);
+                vec2 v = texelFetch(isampler2D(flow, linearClamp), cell, 0).xy;
+                if (v == optical || v == best)
+                    continue;
+                float e = errors(pos / displaySize, vec2(0), v / displaySize).y;
+                if (e < cost) {
+                    best = v;
+                    cost = e;
+                }
+            }
+    }
+    return best;
+}
+
+void main()
+{
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    bool valid = all(lessThan(pixel, renderSize));
+    vec2 pos = origin + (vec2(pixel) + 0.5) * extent / renderSize;
+#ifdef APPLY
+    if (!valid || (cameraError <= flowError && float(cameraError) <= 6.0 * renderSize.x * renderSize.y))
+        return;
+    vec2 optical = texelFetch(isampler2D(flow, linearClamp), ivec2(pos) / 8, 0).xy;
+    // Frame veto: no camera vector may survive, even where it happened to match locally.
+    float cost = errors(pos / displaySize, vec2(0), optical / displaySize).y;
+    vec2 best = bestFlow(pos, optical, cost, 1.0);
+    imageStore(motion, pixel, vec4(best / extent, 0, 0));
+#else
+    uint i = gl_LocalInvocationIndex;
+    sums[i] = uvec2(0);
+    if (valid) {
+        vec2 optical = texelFetch(isampler2D(flow, linearClamp), ivec2(pos) / 8, 0).xy;
+        vec2 camera = imageLoad(motion, pixel).xy;
+        vec2 error = errors(pos / displaySize, camera * extent / displaySize, optical / displaySize);
+        if (any(isnan(camera)) || any(isinf(camera)))
+            error.x = 1.0;
+        float cost = error.y;
+        vec2 best = bestFlow(pos, optical, cost, error.x);
+        if (error.x > cost)
+            imageStore(motion, pixel, vec4(best / extent, 0, 0));
+        // 7 bits per pixel keep both frame sums in uint32 even at 8K. Reject a mean error above 6/127.
+        sums[i] = uvec2(round(error * 127.0));
+    }
+    for (uint stride = 32; stride > 0; stride >>= 1) {
+        barrier();
+        if (i < stride)
+            sums[i] += sums[i + stride];
+    }
+    if (i == 0) {
+        atomicAdd(cameraError, sums[0].x);
+        atomicAdd(flowError, sums[0].y);
+    }
+#endif
+}
