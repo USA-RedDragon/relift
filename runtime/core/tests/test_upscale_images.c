@@ -1706,7 +1706,7 @@ TEST(framegen_with_fidelityfx_moves_a_square_halfway_from_the_games_motion)
  * over the top rows. *hud_wrong counts bar pixels of the made frame that are not the bar, *bg_wrong background pixels
  * off the half-way pan.
  */
-static bool fg_hud_run(int *hud_wrong, int *bg_wrong, bool separate)
+static bool fg_hud_run(int *hud_wrong, int *bg_wrong, bool separate, bool camera)
 {
     enum { W = 128, H = 64, SHIFT = 6, FRAMES_RUN = 6, BAR = 8 };
     static uint32_t bgpx[W * H], px[2][W * H], got[W * H];
@@ -1746,9 +1746,9 @@ static bool fg_hud_run(int *hud_wrong, int *bg_wrong, bool separate)
         begin();
         barrier_all();
         uint64_t token = 0;
+        in.camera_motion = camera;
         if (separate) {
             token = rl_fg_scene_capture(&dev, (uint64_t)(uintptr_t)T.cb, &in.out, in.out_rect);
-            in.camera_motion = true;
             in.out.image = 0;
         }
         rl_fg_capture(&dev, (uint64_t)(uintptr_t)T.cb, &in);
@@ -1796,9 +1796,9 @@ TEST(framegen_with_fidelityfx_keeps_a_hud_drawn_after_the_upscaler_still)
     fg_fresh("2x");
     int hud = 0, bg = 0, hud_without = 0, bg_without = 0;
     setenv("RELIFT_FG_HUDLESS", "0", 1);
-    bool ok_without = fg_hud_run(&hud_without, &bg_without, false);
+    bool ok_without = fg_hud_run(&hud_without, &bg_without, false, false);
     unsetenv("RELIFT_FG_HUDLESS");
-    bool ok = fg_hud_run(&hud, &bg, false);
+    bool ok = fg_hud_run(&hud, &bg, false, false);
     printf("    framegen with FidelityFX, a still HUD bar over a pan whose motion vectors cover it: bar pixels moved %d "
            "with the upscaler's output as the frame without UI (%d without it), background pixels off the half-way "
            "pan %d (%d)\n",
@@ -1815,7 +1815,18 @@ TEST(framegen_preserves_a_late_ui_pass_without_an_upscaler)
         return;
     fg_fresh("2x");
     int hud, bg;
-    CHECK(fg_hud_run(&hud, &bg, true));
+    CHECK(fg_hud_run(&hud, &bg, true, true));
+    CHECK_EQ(hud, 0);
+    CHECK(bg * 20 < 128 * 50);
+}
+
+TEST(framegen_keeps_the_upscalers_scene_with_reconstructed_motion)
+{
+    if (!start())
+        return;
+    fg_fresh("2x");
+    int hud, bg;
+    CHECK(fg_hud_run(&hud, &bg, false, true));
     CHECK_EQ(hud, 0);
     CHECK(bg * 20 < 128 * 50);
 }

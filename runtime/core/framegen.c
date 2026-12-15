@@ -610,7 +610,8 @@ void rl_fg_capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_input
     rl_ffx_barrier(&G.vk, cmd, RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, RW,
                    RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | RLVK_PIPELINE_STAGE_TRANSFER_BIT,
                    RW | RLVK_ACCESS_TRANSFER_READ_BIT);
-    if (hudless_wanted() && !in->camera_motion)
+    /* Camera reconstruction may feed an actual upscaler. Only standalone camera captures lack an output image. */
+    if (in->out.image && hudless_wanted())
         keep_hudless(cmd, f, in);
     else
         f->has_hudless = false;
