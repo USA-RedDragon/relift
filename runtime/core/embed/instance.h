@@ -44,6 +44,8 @@ typedef struct {
     struct embed_vk *vk;
 #ifdef EMBED_WIN64
     uint64_t tls_used, tls_values[MAX_THREADS][64];
+    uint64_t fls_callbacks[128], fls_values[MAX_THREADS][128];
+    unsigned char fls_used[128];
 #endif
 #ifdef EMBED_SYSV
     uint64_t module_name, caller_name;

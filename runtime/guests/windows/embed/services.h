@@ -332,6 +332,71 @@ SVC(svc_kernel32_TlsSetValue)
     RET(v != NULL);
 }
 
+/* No fiber switching is exposed. Each attached thread owns one fiber. */
+SVC(svc_kernel32_FlsAlloc)
+{
+    embed_image *im = c->thread->image;
+    for (unsigned i = 1; i < COUNT(im->fls_used); ++i) {
+        if (!im->fls_used[i]) {
+            im->fls_used[i] = 1;
+            im->fls_callbacks[i] = A(0);
+            RET(i);
+            return;
+        }
+    }
+    set_error(c, mem, 8);
+    RET(UINT32_MAX);
+}
+
+static uint64_t *fls_value(rl_ctx *c, uint8_t *mem, uint32_t key)
+{
+    embed_image *im = c->thread->image;
+    if (key >= COUNT(im->fls_used) || !im->fls_used[key]) {
+        set_error(c, mem, 87);
+        return NULL;
+    }
+    size_t row = (c->thread->tp - im->end) / TLS_STRIDE_FOR(c->thread->tls_size);
+    return &im->fls_values[row][key];
+}
+
+SVC(svc_kernel32_FlsGetValue)
+{
+    uint64_t *v = fls_value(c, mem, (uint32_t)A(0));
+    if (v)
+        set_error(c, mem, 0);
+    RET(v ? *v : 0);
+}
+
+SVC(svc_kernel32_FlsSetValue)
+{
+    uint64_t *v = fls_value(c, mem, (uint32_t)A(0));
+    if (v)
+        *v = A(1);
+    RET(v != NULL);
+}
+
+SVC(svc_kernel32_FlsFree)
+{
+    embed_image *im = c->thread->image;
+    uint32_t key = (uint32_t)A(0);
+    if (!fls_value(c, mem, key)) {
+        RET(0);
+        return;
+    }
+    uint64_t cb = im->fls_callbacks[key];
+    im->fls_used[key] = 0;
+    im->fls_callbacks[key] = 0;
+    uint64_t values[MAX_THREADS];
+    for (unsigned i = 0; i < MAX_THREADS; ++i) {
+        values[i] = im->fls_values[i][key];
+        im->fls_values[i][key] = 0;
+    }
+    for (unsigned i = 0; cb && i < MAX_THREADS && c->pend.kind == RL_PEND_NONE; ++i)
+        if (values[i])
+            guest_call(c, mem, cb, values[i], 0);
+    RET(1);
+}
+
 SVC(svc_kernel32_GetLastError) { RET(rl_ld32(mem, c->gs_base + TEB_ERROR)); }
 SVC(svc_kernel32_SetLastError) { set_error(c, mem, (uint32_t)A(0)); }
 SVC(svc_kernel32_GetCurrentThreadId) { RET(svc_thread_id()); }
