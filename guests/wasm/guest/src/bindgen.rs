@@ -260,6 +260,7 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
         return Some("c->fp[0] = rlw_kind(r,c->fp[0]) == RLW_K_BOOL ? c->fp[0] == RLW_TRUE : 0xffffff; return RL_OK;".into());
     }
     let mut alloc = None;
+    let mut enum_result = None;
     let expr = if let Some((head, tail)) = body.split_once("passStringToWasm0(ret, wasm.") {
         if ty.params.first() != Some(&ValType::I32)
             || !tail.ends_with(".setInt32((arg0 >>> 0) + 4 * 0, ptr1, true);")
@@ -276,6 +277,18 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
         } else {
             head.strip_prefix("const ret = ")?
         }
+    } else if let Some((expression, tail)) = body
+        .strip_prefix("const ret = ")
+        .and_then(|s| s.split_once("; return (__wbindgen_enum_"))
+    {
+        let (key, fallback) = tail.split_once(".indexOf(ret) + 1 || ")?;
+        let names = enums.get(key)?;
+        let fallback = fallback.strip_suffix(") - 1;")?.parse::<usize>().ok()?;
+        if fallback != names.len() + 1 || ty.results != [ValType::I32] {
+            return None;
+        }
+        enum_result = Some(names);
+        expression
     } else if let Some(s) = body
         .strip_prefix("const ret = ")
         .and_then(|s| s.strip_suffix("; return isLikeNone(ret) ? 0 : addToExternrefTable0(ret);"))
@@ -439,6 +452,19 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
             code,
             "    for (unsigned j = 0; j < {n}; j++) rlw_release(r, a[j]);"
         );
+    }
+    if let Some(names) = enum_result {
+        let list = names
+            .iter()
+            .map(|x| format!("\"{x}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let _ = write!(
+            code,
+            "    if (c->trap) {{ rlw_release(r,v); return RL_PENDING; }}\n    c->fp[0] = rlw_enum_index(r,v,(const char *const[]){{{list}}},{});\n    rlw_release(r,v); return RL_OK;",
+            names.len()
+        );
+        return Some(code);
     }
     if let Some(name) = alloc {
         let _ = write!(
