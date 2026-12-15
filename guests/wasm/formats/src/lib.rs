@@ -3,9 +3,10 @@
 //!
 //! Validation is wasmparser's, with the Wasm 2.0 feature set ([`FEATURES`]):
 //! the MVP plus mutable globals, bulk memory, reference types, sign
-//! extension, non-trapping float-to-int conversions, multi-value and SIMD.
-//! Later proposals (tail calls, threads, GC, exceptions, memory64, multiple
-//! memories) are refused here, so the lifter sees only modules of that set.
+//! extension, non-trapping float-to-int conversions, multi-value and SIMD,
+//! plus threads. Later proposals (tail calls, GC, exceptions, memory64,
+//! multiple memories) are refused here, so the lifter sees only modules of
+//! that set.
 
 use std::ops::Range;
 
@@ -14,8 +15,9 @@ use wasmparser::{
     Payload, TypeRef, Validator, WasmFeatures,
 };
 
-/// The proposals a module may use: Wasm 2.0.
-pub const FEATURES: WasmFeatures = WasmFeatures::WASM2;
+/// The proposals a module may use: Wasm 2.0 and threads (shared memory,
+/// atomics, wait and notify).
+pub const FEATURES: WasmFeatures = WasmFeatures::WASM2.union(WasmFeatures::THREADS);
 
 /// Why a module was refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -102,6 +104,8 @@ pub struct MemType {
     pub min: u64,
     /// The largest size, if any.
     pub max: Option<u64>,
+    /// Whether threads share it.
+    pub shared: bool,
 }
 
 /// A global's type.
@@ -407,6 +411,7 @@ fn mem_type(m: wasmparser::MemoryType) -> MemType {
     MemType {
         min: m.initial,
         max: m.maximum,
+        shared: m.shared,
     }
 }
 

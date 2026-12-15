@@ -38,6 +38,10 @@ typedef struct rl_wasm_module {
     const uint32_t (*table_lim)[2];
     int has_memory;
     uint64_t mem_min, mem_max;
+    int mem_shared;
+    uint32_t ndata;
+    const uint8_t *const *data;
+    const uint32_t *data_len;
     uint32_t nexports;
     const rl_wasm_export *exports;
     uint32_t nimports;
@@ -56,6 +60,12 @@ typedef struct rl_wasm_module {
  * Imported globals are set by the caller before rl_wasm_instantiate.
  */
 RL_RUNTIME_API rl_ctx *rl_wasm_new(const rl_wasm_module *m, uint8_t **mem);
+/**
+ * @brief Another instance of m on the shared memory of with (an imported shared memory: the module a web worker
+ * instantiates): its own globals, tables, value stack and dropped segments; the caller instantiates it and runs it
+ * on its own host thread. NULL when with's memory is not shared.
+ */
+RL_RUNTIME_API rl_ctx *rl_wasm_new_sharing(const rl_wasm_module *m, const rl_ctx *with);
 /** @brief Runs the generated instantiation (globals, element and data segments) and the start function; the trap code. */
 RL_RUNTIME_API int rl_wasm_instantiate(rl_ctx *c, uint8_t *mem);
 /** @brief Calls function func with args (one 64-bit slot each) and copies its results; the trap code, 0 when it returned. */

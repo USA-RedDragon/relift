@@ -194,7 +194,46 @@ fn thunk(
     let _ = thunk_addr;
 }
 
+fn data(t: &mut String, m: &Module) {
+    for (si, d) in m.data.iter().enumerate() {
+        let mut line = String::new();
+        for (k, b) in d.bytes.iter().enumerate() {
+            let _ = write!(line, "{b},");
+            if k % 32 == 31 {
+                line.push('\n');
+            }
+        }
+        if d.bytes.is_empty() {
+            line.push('0');
+        }
+        let _ = writeln!(
+            t,
+            "static const uint8_t seg{si}[{}] = {{{line}}};",
+            d.bytes.len().max(1)
+        );
+    }
+    let names: Vec<String> = (0..m.data.len()).map(|i| format!("seg{i}")).collect();
+    let lens: Vec<String> = m.data.iter().map(|d| d.bytes.len().to_string()).collect();
+    let _ = writeln!(
+        t,
+        "static const uint8_t *const data_seg[{}] = {{{}}};\nstatic const uint32_t data_len[{}] = {{{}}};\n",
+        m.data.len().max(1),
+        if names.is_empty() {
+            "0".into()
+        } else {
+            names.join(", ")
+        },
+        m.data.len().max(1),
+        if lens.is_empty() {
+            "0".into()
+        } else {
+            lens.join(", ")
+        }
+    );
+}
+
 fn instantiate(t: &mut String, m: &Module, prefix: &str) {
+    data(t, m);
     let gi = m.global_types().len() - m.globals.len();
     let _ = writeln!(
         t,
@@ -226,17 +265,10 @@ fn instantiate(t: &mut String, m: &Module, prefix: &str) {
         let DataMode::Active { offset, .. } = d.mode else {
             continue;
         };
-        let bytes: Vec<String> = d.bytes.iter().map(|b| format!("{b}")).collect();
         let n = d.bytes.len();
         let _ = writeln!(
             t,
-            "    {{\n        static const uint8_t seg[{}] = {{{}}};\n        uint64_t off = (uint32_t){};\n        if (off + {n} > c->mem_size)\n            return rl_wasm_trap(c, mem, RL_WASM_TRAP_MEMORY, {si});\n        memcpy(mem + off, seg, {n});\n    }}",
-            n.max(1),
-            if bytes.is_empty() {
-                "0".into()
-            } else {
-                bytes.join(",")
-            },
+            "    {{\n        uint64_t off = (uint32_t){};\n        if (off + {n} > rl_wasm_size(c))\n            return rl_wasm_trap(c, mem, RL_WASM_TRAP_MEMORY, {si});\n        memcpy(mem + off, seg{si}, {n});\n        c->dropped[{si}] = 1;\n    }}",
             konst(&offset)
         );
     }
@@ -317,17 +349,18 @@ fn exports(t: &mut String, m: &Module, prefix: &str) {
     }
     t.push_str("};\n");
     let mems = m.memory_types();
-    let (has, min, max) = match mems.first() {
-        Some(mt) => (1, mt.min, mt.max.unwrap_or(65536)),
-        None => (0, 0, 0),
+    let (has, min, max, shared) = match mems.first() {
+        Some(mt) => (1, mt.min, mt.max.unwrap_or(65536), u8::from(mt.shared)),
+        None => (0, 0, 0, 0),
     };
     let total = m.imported_funcs() as usize + m.funcs.len();
     let start = m.start.map_or(-1i64, i64::from);
     let _ = writeln!(
         t,
-        "const rl_wasm_module {prefix}_module = {{\n    .nfuncs = {total},\n    .funcs = funcs,\n    .func_type = func_type,\n    .func_frame = func_frame,\n    .func_arity = func_arity,\n    .nglobals = {},\n    .ntables = {},\n    .table_lim = table_lim,\n    .has_memory = {has},\n    .mem_min = {min},\n    .mem_max = {max},\n    .nexports = {},\n    .exports = exports,\n    .nimports = {},\n    .imports = imports,\n    .start = {start},\n    .instantiate = {prefix}_instantiate,\n}};",
+        "const rl_wasm_module {prefix}_module = {{\n    .nfuncs = {total},\n    .funcs = funcs,\n    .func_type = func_type,\n    .func_frame = func_frame,\n    .func_arity = func_arity,\n    .nglobals = {},\n    .ntables = {},\n    .table_lim = table_lim,\n    .has_memory = {has},\n    .mem_min = {min},\n    .mem_max = {max},\n    .mem_shared = {shared},\n    .ndata = {},\n    .data = data_seg,\n    .data_len = data_len,\n    .nexports = {},\n    .exports = exports,\n    .nimports = {},\n    .imports = imports,\n    .start = {start},\n    .instantiate = {prefix}_instantiate,\n}};",
         m.global_types().len(),
         tables.len(),
+        m.data.len(),
         m.exports.len(),
         m.imports.len()
     );

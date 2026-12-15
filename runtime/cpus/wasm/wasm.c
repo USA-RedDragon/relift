@@ -8,8 +8,10 @@
 
 #include <string.h>
 
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -39,8 +41,25 @@ int rl_wasm_trap(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc)
     return RL_PENDING;
 }
 
+static uint32_t grow_shared(rl_ctx *c, uint8_t *mem, uint32_t delta)
+{
+    struct rl_wasm_shared *s = c->shared;
+    pthread_mutex_lock(s->lock);
+    uint64_t size = s->size;
+    uint64_t old = size / PAGE, want = old + delta;
+    uint32_t r = (uint32_t)old;
+    if (want * PAGE > c->mem_max || (delta && commit(mem + size, (uint64_t)delta * PAGE) != 0))
+        r = UINT32_MAX;
+    else
+        __atomic_store_n(&s->size, want * PAGE, __ATOMIC_RELEASE);
+    pthread_mutex_unlock(s->lock);
+    return r;
+}
+
 uint32_t rl_wasm_grow(rl_ctx *c, uint8_t *mem, uint64_t size, uint32_t delta)
 {
+    if (c->shared)
+        return grow_shared(c, mem, delta);
     uint64_t old = size / PAGE;
     uint64_t want = old + delta;
     if (want * PAGE > c->mem_max)
@@ -75,10 +94,14 @@ const char *rl_wasm_trap_message(uint32_t code)
     case RL_WASM_TRAP_STACK: return "call stack exhausted";
     case RL_WASM_TRAP_TABLE: return "out of bounds table access";
     case RL_WASM_TRAP_UNSUPPORTED: return "unsupported instruction";
+    case RL_WASM_TRAP_UNALIGNED: return "unaligned atomic";
+    case RL_WASM_TRAP_UNSHARED: return "expected shared memory";
     case RL_WASM_TRAP_EXIT: return "exit";
     default: return "trap";
     }
 }
+
+static rl_ctx *ctx_rest(rl_ctx *c, const rl_wasm_module *m);
 
 rl_ctx *rl_wasm_new(const rl_wasm_module *m, uint8_t **mem)
 {
@@ -96,6 +119,20 @@ rl_ctx *rl_wasm_new(const rl_wasm_module *m, uint8_t **mem)
     if (m->has_memory && m->mem_min && rl_wasm_grow(c, base, 0, (uint32_t)m->mem_min) == UINT32_MAX)
         return NULL;
     *mem = base;
+    if (m->mem_shared) {
+        c->shared = calloc(1, sizeof *c->shared);
+        pthread_mutex_t *lock = malloc(sizeof *lock);
+        if (!c->shared || !lock)
+            return NULL;
+        pthread_mutex_init(lock, NULL);
+        c->shared->lock = lock;
+        c->shared->size = c->mem_size;
+    }
+    return ctx_rest(c, m);
+}
+
+static rl_ctx *ctx_rest(rl_ctx *c, const rl_wasm_module *m)
+{
     c->g = calloc(m->nglobals ? m->nglobals : 1, sizeof(uint64_t));
     c->tables = calloc(m->ntables ? m->ntables : 1, sizeof(rl_wasm_table));
     for (uint32_t i = 0; i < m->ntables; i++) {
@@ -109,7 +146,111 @@ rl_ctx *rl_wasm_new(const rl_wasm_module *m, uint8_t **mem)
     c->fp = stack;
     c->fp_hi = stack + RL_WASM_STACK_SLOTS;
     c->depth_max = RL_WASM_DEPTH_MAX;
+    c->dropped = calloc(m->ndata ? m->ndata : 1, 1);
+    if (!c->dropped)
+        return NULL;
     return c;
+}
+
+rl_ctx *rl_wasm_new_sharing(const rl_wasm_module *m, const rl_ctx *with)
+{
+    if (!with->shared)
+        return NULL;
+    rl_ctx *c = calloc(1, sizeof *c);
+    if (!c)
+        return NULL;
+    c->mod = m;
+    c->shared = with->shared;
+    c->mem_max = with->mem_max;
+    c->mem_size = rl_wasm_size(with);
+    return ctx_rest(c, m);
+}
+
+enum { BUCKETS = 64 };
+
+typedef struct waiter {
+    struct waiter *next;
+    uint64_t addr;
+    pthread_cond_t cond;
+    int woken;
+} waiter;
+
+static struct {
+    pthread_mutex_t lock;
+    waiter *head;
+} g_wait[BUCKETS];
+static pthread_once_t g_wait_once = PTHREAD_ONCE_INIT;
+
+static void wait_init(void)
+{
+    for (int i = 0; i < BUCKETS; i++)
+        pthread_mutex_init(&g_wait[i].lock, NULL);
+}
+
+static unsigned bucket(const uint8_t *mem, uint64_t a) { return (unsigned)(((uintptr_t)(mem + a) >> 2) % BUCKETS); }
+
+uint32_t rl_wasm_wait(rl_ctx *c, uint8_t *mem, uint64_t a, uint64_t expected, uint64_t timeout, uint64_t size)
+{
+    (void)c;
+    pthread_once(&g_wait_once, wait_init);
+    unsigned b = bucket(mem, a);
+    pthread_mutex_lock(&g_wait[b].lock);
+    uint64_t now = rl_ldar(mem, a, (unsigned)size);
+    if (now != expected) {
+        pthread_mutex_unlock(&g_wait[b].lock);
+        return 1;
+    }
+    waiter w = {.next = g_wait[b].head, .addr = (uint64_t)(uintptr_t)(mem + a)};
+    pthread_cond_init(&w.cond, NULL);
+    g_wait[b].head = &w;
+    struct timespec until;
+    int forever = (int64_t)timeout < 0;
+    if (!forever) {
+        clock_gettime(CLOCK_REALTIME, &until);
+        uint64_t ns = (uint64_t)until.tv_nsec + timeout % 1000000000u;
+        until.tv_sec += (time_t)(timeout / 1000000000u + ns / 1000000000u);
+        until.tv_nsec = (long)(ns % 1000000000u);
+    }
+    int timed_out = 0;
+    while (!w.woken && !timed_out) {
+        if (forever)
+            pthread_cond_wait(&w.cond, &g_wait[b].lock);
+        else if (pthread_cond_timedwait(&w.cond, &g_wait[b].lock, &until) != 0)
+            timed_out = !w.woken;
+    }
+    if (!w.woken) {
+        for (waiter **p = &g_wait[b].head; *p; p = &(*p)->next)
+            if (*p == &w) {
+                *p = w.next;
+                break;
+            }
+    }
+    pthread_mutex_unlock(&g_wait[b].lock);
+    pthread_cond_destroy(&w.cond);
+    return w.woken ? 0 : 2;
+}
+
+uint32_t rl_wasm_notify(rl_ctx *c, uint8_t *mem, uint64_t a, uint32_t count)
+{
+    (void)c;
+    pthread_once(&g_wait_once, wait_init);
+    unsigned b = bucket(mem, a);
+    uint64_t key = (uint64_t)(uintptr_t)(mem + a);
+    uint32_t n = 0;
+    pthread_mutex_lock(&g_wait[b].lock);
+    for (waiter **p = &g_wait[b].head; *p && n < count;) {
+        waiter *w = *p;
+        if (w->addr == key) {
+            *p = w->next;
+            w->woken = 1;
+            pthread_cond_signal(&w->cond);
+            n++;
+        } else {
+            p = &w->next;
+        }
+    }
+    pthread_mutex_unlock(&g_wait[b].lock);
+    return n;
 }
 
 void rl_wasm_set_elem(rl_ctx *c, rl_wasm_table *tb, uint64_t i, uint64_t v)
