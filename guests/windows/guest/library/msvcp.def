@@ -4,3 +4,8 @@ EXPORTS
     _Mtx_lock
     _Mtx_unlock
     _Mtx_destroy_in_situ
+    ?__ExceptionPtrCreate@@YAXPEAX@Z
+    ?__ExceptionPtrDestroy@@YAXPEAX@Z
+    ?__ExceptionPtrCopy@@YAXPEAXPEBX@Z
+    ?__ExceptionPtrAssign@@YAXPEAXPEBX@Z
+    ?__ExceptionPtrToBool@@YA_NPEBX@Z

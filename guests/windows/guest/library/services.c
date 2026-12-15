@@ -2,6 +2,26 @@
  * the CRT heap, string and init/exit helpers, kernel32 locks, one-time init,
  * last-error and errno slots, module lookup and clocks. */
 typedef unsigned long long word;
+__declspec(dllimport) void epCreate(void *) __asm__("?__ExceptionPtrCreate@@YAXPEAX@Z");
+__declspec(dllimport) void epDestroy(void *) __asm__("?__ExceptionPtrDestroy@@YAXPEAX@Z");
+__declspec(dllimport) void epCopy(void *, const void *) __asm__("?__ExceptionPtrCopy@@YAXPEAXPEBX@Z");
+__declspec(dllimport) void epAssign(void *, const void *) __asm__("?__ExceptionPtrAssign@@YAXPEAXPEBX@Z");
+__declspec(dllimport) unsigned char epToBool(void *) __asm__("?__ExceptionPtrToBool@@YA_NPEBX@Z");
+__declspec(dllexport) word exception_state(word live) {
+    word a[2] = {1, 2}, b[2] = {3, 4};
+    epCreate(a);
+    if (a[0] || a[1] || epToBool(a)) return 0;
+    epCopy(b, a);
+    if (b[0] || b[1] || epToBool(b)) return 0;
+    if (live) {
+        a[0] = 1;
+        if (!epToBool(a)) return 0;
+    }
+    epAssign(b, a);
+    epDestroy(a);
+    epDestroy(b);
+    return 1;
+}
 typedef void (*pv)(void);
 typedef int (*pi)(void);
 __declspec(dllimport) void *malloc(word);

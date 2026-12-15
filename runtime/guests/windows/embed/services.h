@@ -776,6 +776,40 @@ SVC(svc_kernel32_WideCharToMultiByte)
  * at 8, recursion count at 16. Calls are serialised, so a mutex another
  * thread holds can never be released while this one waits: that faults BUSY. */
 enum { MTX_RECURSIVE = 0x100, MTX_BYTES = 80 };
+/* MSVC exception_ptr holds the exception and shared ownership block.
+ * No active C++ exception is representable yet; never discard a live one. */
+static int empty_exception(rl_ctx *c, uint8_t *mem, uint64_t p)
+{
+    if (!embed_access(c, p, 16, 0, 1))
+        return 0;
+    if (rl_ld64(mem, p) || rl_ld64(mem, p + 8)) {
+        embed_fault(c, GUEST);
+        return 0;
+    }
+    return 1;
+}
+SVC(svc_msvcp_ExceptionPtrCreate)
+{
+    CHECK(A(0), 16, 1);
+    memset(mem + A(0), 0, 16);
+}
+SVC(svc_msvcp_ExceptionPtrDestroy) { empty_exception(c, mem, A(0)); }
+SVC(svc_msvcp_ExceptionPtrCopy)
+{
+    if (empty_exception(c, mem, A(1)))
+        svc_msvcp_ExceptionPtrCreate(c, mem);
+}
+SVC(svc_msvcp_ExceptionPtrAssign)
+{
+    if (empty_exception(c, mem, A(0)))
+        svc_msvcp_ExceptionPtrCopy(c, mem);
+}
+SVC(svc_msvcp_ExceptionPtrToBool)
+{
+    CHECK(A(0), 16, 0);
+    RET(rl_ld64(mem, A(0)) != 0);
+}
+
 SVC(svc_msvcp__Mtx_init_in_situ)
 {
     uint64_t m = A(0);
