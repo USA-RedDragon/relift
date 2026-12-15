@@ -4572,8 +4572,11 @@ static int draw_record(replay *r, uint32_t mode, bool indexed, uint32_t itype, u
      * other path needs the count now and waits for the words, as before. */
     bool bytecount = st->xfb.bc.on;
     st->xfb.bc.on = false;
-    if (bytecount && (indexed || gsc || nvn_trace_active || (last && last->xfb_record) || nvn_objmotion_on())) {
-        nvn_xfb_auto_demoted();
+    uint32_t demote = bytecount ? nvn_xfb_demote_why(indexed, gsc, nvn_trace_active, last && last->xfb_record,
+                                                     nvn_objmotion_on())
+                                : NVN_XFB_AUTO_DEVICE;
+    if (bytecount && demote != NVN_XFB_AUTO_DEVICE) {
+        nvn_xfb_auto_demoted(demote);
         if (!nvn_draw_indirect_settle(r, st->xfb.bc.w0, 8) || !nvn_draw_indirect_settle(r, st->xfb.bc.w1, 4))
             return nvn_vk_stop(r, "the host device failed a submit");
         uint32_t stride = rl_ld32(nvn_rd("xfb stride", r->mem, st->xfb.bc.w0, 4), 0);
@@ -7454,6 +7457,8 @@ void nvn_indirect_record(const uint8_t *rec, bool indexed, nvn_indirect_draw *ou
 
 /** @brief nvn_draw_indirect_settle's outcomes since the start (nvn_draw_indirect_counts). */
 static uint64_t ind_counts[3];
+/** @brief Indirect draw commands (draw_indirect) since the start: the other callers of nvn_draw_indirect_settle. */
+static uint64_t ind_cmds;
 
 /**
  * @brief RELIFT_NVN_MIRROR_INDIRECT (on; 0 for the path before, RELIFT_NVN_AB can name it): an indirect draw's words in
@@ -7488,16 +7493,18 @@ void nvn_draw_indirect_counts(uint64_t out[3])
 
 void nvn_draw_indirect_report(double frames)
 {
-    static uint64_t was[3];
-    uint64_t now[3];
+    static uint64_t was[3], cmds_was;
+    uint64_t now[3], cmds = __atomic_load_n(&ind_cmds, __ATOMIC_RELAXED);
     nvn_draw_indirect_counts(now);
-    if (frames > 0 && now[0] + now[1] + now[2] != was[0] + was[1] + was[2])
+    if (frames > 0 && (now[0] + now[1] + now[2] != was[0] + was[1] + was[2] || cmds != cmds_was))
         rl_log(RL_LOG_INFO, "nvn",
                "indirect draw reads per present: %.1f submitted and waited, %.1f waited for batches in flight, %.1f "
-               "read at once",
+               "read at once; %.1f of them from indirect draw commands, the rest from a DrawTransformFeedback's "
+               "control words",
                (double)(now[0] - was[0]) / frames, (double)(now[1] - was[1]) / frames,
-               (double)(now[2] - was[2]) / frames);
+               (double)(now[2] - was[2]) / frames, (double)(cmds - cmds_was) / frames);
     memcpy(was, now, sizeof was);
+    cmds_was = cmds;
 }
 
 /**
@@ -7515,6 +7522,7 @@ static int draw_indirect(replay *r, uint32_t mode, bool indexed, uint32_t itype,
                          uint64_t count_addr, uint32_t max, uint64_t stride_in)
 {
     nvn_gfx *st = r->st;
+    __atomic_fetch_add(&ind_cmds, 1, __ATOMIC_RELAXED);
     uint32_t stride = nvn_indirect_stride(indexed, (int64_t)stride_in);
     uint32_t size = indexed ? 20u : 16u;
     uint32_t n = max;

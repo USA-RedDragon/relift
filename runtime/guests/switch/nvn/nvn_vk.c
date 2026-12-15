@@ -9137,8 +9137,6 @@ void nvn_vk_alias_report(double frames)
     nvn_vk_pass_report(frames);
     nvn_draw_cond_report(frames);
     nvn_draw_mesh_ind_report(frames);
-    nvn_draw_indirect_report(frames);
-    nvn_xfb_report(frames);
     nvn_draw_store_report(frames);
     nvn_draw_reach_report(frames);
     nvn_vk_spec_report(frames);
@@ -16220,6 +16218,8 @@ static void present_rate(uint64_t total)
                (double)ev[0] / frames, (double)ev[1] / frames, (double)ev[2] / frames);
         event_wait_report(frames);
         land_report(frames);
+        nvn_draw_indirect_report(frames);
+        nvn_xfb_report(frames);
     }
     rl_log(RL_LOG_INFO, "nvn",
            "per present: wall %.2f ms, thread cpu %.2f ms, replay %.2f ms in %.1f submits (%.1f batches), submit call %.2f ms "

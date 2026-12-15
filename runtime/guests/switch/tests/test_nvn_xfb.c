@@ -253,3 +253,42 @@ TEST(nvn_xfb_remembers_the_stride_each_begin_wrote_to_its_control_buffer)
     nvn_xfb_stride_forget_all();
     CHECK(!nvn_xfb_stride_known(0x50000, &s));
 }
+
+/**
+ * A DrawTransformFeedback the device does not count waits for the control words; the first gate that refuses it names
+ * the reason, in the order the draw checks them (extension, stride, replay writes, buffer), so a log can say which.
+ */
+TEST(nvn_xfb_auto_names_the_first_gate_that_sends_a_draw_to_the_cpu)
+{
+    CHECK_EQ(nvn_xfb_auto_why(true, true, false, true), NVN_XFB_AUTO_DEVICE);
+    CHECK_EQ(nvn_xfb_auto_why(false, true, false, true), NVN_XFB_AUTO_NO_EXT);
+    CHECK_EQ(nvn_xfb_auto_why(false, false, true, false), NVN_XFB_AUTO_NO_EXT);
+    CHECK_EQ(nvn_xfb_auto_why(true, false, true, false), NVN_XFB_AUTO_NO_STRIDE);
+    CHECK_EQ(nvn_xfb_auto_why(true, true, true, false), NVN_XFB_AUTO_REPLAY_WRITES);
+    CHECK_EQ(nvn_xfb_auto_why(true, true, false, false), NVN_XFB_AUTO_NO_BUFFER);
+}
+
+TEST(nvn_xfb_demote_names_the_path_that_needs_the_count_on_the_cpu)
+{
+    CHECK_EQ(nvn_xfb_demote_why(false, false, false, false, false), NVN_XFB_AUTO_DEVICE);
+    CHECK_EQ(nvn_xfb_demote_why(true, true, true, true, true), NVN_XFB_AUTO_DEMOTE_INDEXED);
+    CHECK_EQ(nvn_xfb_demote_why(false, true, true, true, true), NVN_XFB_AUTO_DEMOTE_GS);
+    CHECK_EQ(nvn_xfb_demote_why(false, false, true, true, true), NVN_XFB_AUTO_DEMOTE_TRACE);
+    CHECK_EQ(nvn_xfb_demote_why(false, false, false, true, true), NVN_XFB_AUTO_DEMOTE_RECORD);
+    CHECK_EQ(nvn_xfb_demote_why(false, false, false, false, true), NVN_XFB_AUTO_DEMOTE_OBJMOTION);
+}
+
+TEST(nvn_xfb_counts_every_auto_draw_under_one_reason)
+{
+    uint64_t was[NVN_XFB_AUTO_KINDS], now[NVN_XFB_AUTO_KINDS];
+    nvn_xfb_autos(was);
+    nvn_xfb_auto_count(NVN_XFB_AUTO_DEVICE);
+    nvn_xfb_auto_count(NVN_XFB_AUTO_DEVICE);
+    nvn_xfb_auto_count(NVN_XFB_AUTO_NO_STRIDE);
+    nvn_xfb_auto_demoted(NVN_XFB_AUTO_DEMOTE_GS); /* one of the device's two moves to the CPU, for its reason */
+    nvn_xfb_autos(now);
+    CHECK_EQ(now[NVN_XFB_AUTO_DEVICE] - was[NVN_XFB_AUTO_DEVICE], 1u);
+    CHECK_EQ(now[NVN_XFB_AUTO_NO_STRIDE] - was[NVN_XFB_AUTO_NO_STRIDE], 1u);
+    CHECK_EQ(now[NVN_XFB_AUTO_DEMOTE_GS] - was[NVN_XFB_AUTO_DEMOTE_GS], 1u);
+    CHECK_EQ(now[NVN_XFB_AUTO_NO_EXT] - was[NVN_XFB_AUTO_NO_EXT], 0u);
+}
