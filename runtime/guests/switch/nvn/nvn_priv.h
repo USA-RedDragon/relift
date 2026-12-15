@@ -1048,14 +1048,16 @@ bool nvn_shader_table_hash(char hex[65]);
  * first call logs the table's stamp; a mismatch, or a table with no stamp, is false with the report in why, unless
  * RELIFT_NVN_TABLE_STAMP=allow, which logs a warning instead. True when the build expects no stamp. Then the tables'
  * device (table.device) must offer nothing this run's device.json lacks (nvn_fit_compare), else false with the
- * missing features in why, unless RELIFT_NVN_TABLE_DEVICE=allow.
+ * missing features in why, unless RELIFT_NVN_TABLE_DEVICE=allow. Descriptor layouts must always agree.
  */
 bool nvn_shader_stamp_check(char *why, size_t why_n);
 /** @brief How a table's device (its table.device) and this run's device (its device.json) compare (nvn_fit.c). */
 typedef struct nvn_fit {
-    /** @brief What the table's device offered that this one lacks, as a list, and how many. */
+    /** @brief Incompatible features and layouts, as a list, and how many. */
     char missing[1024];
     unsigned missing_count;
+    /** @brief A descriptor layout disagreement cannot be overridden like a driver feature. */
+    bool layout_mismatch;
     /** @brief The other differences, which do not stop a run, and how many. */
     char other[1024];
     unsigned other_count;

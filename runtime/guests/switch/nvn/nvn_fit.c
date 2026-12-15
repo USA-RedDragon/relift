@@ -12,6 +12,7 @@
  *
  * What counts as missing, for each value of the table's device:
  *
+ * - a different integer sampler bank layout (a shader index convention, not an optional feature);
  * - an extension that this device does not have;
  * - a feature that is true there and false or absent here;
  * - a stage or operation of subgroupSupportedStages, subgroupSupportedOperations or requiredSubgroupSizeStages that
@@ -247,6 +248,16 @@ static bool number_short(const char *path, const char *name, double a, double b,
     return false;
 }
 
+/** @brief Integer texture instructions add 4096 to sampler indices only with the second bank.
+ * Older tables did not record this probe and use the single bank. */
+static bool integer_bank(const fit_doc *d)
+{
+    for (size_t i = 0; i < d->n; i++)
+        if (d->v[i].kind == V_BOOL && !strcmp(leaf(d->v[i].path), "integerSamplerBank"))
+            return !strcmp(d->v[i].text, "true");
+    return false;
+}
+
 unsigned nvn_fit_compare(const char *table_json, const char *device_json, nvn_fit *out)
 {
     memset(out, 0, sizeof *out);
@@ -261,6 +272,11 @@ unsigned nvn_fit_compare(const char *table_json, const char *device_json, nvn_fi
         free(h.v);
         return out->missing_count;
     }
+    bool bank = integer_bank(&h);
+    out->layout_mismatch = integer_bank(&t) != bank;
+    if (out->layout_mismatch)
+        note(ms, mn, &out->missing_count, "integerSamplerBank %s in table, %s here", bank ? "false" : "true",
+             bank ? "true" : "false");
     bool size_control = false;
     for (size_t i = 0; i < t.n; i++)
         if (t.v[i].kind == V_BOOL && !strcmp(leaf(t.v[i].path), "subgroupSizeControl"))
@@ -285,7 +301,7 @@ unsigned nvn_fit_compare(const char *table_json, const char *device_json, nvn_fi
         if (v->kind == V_BOOL) {
             bool here = w && !strcmp(w->text, "true");
             bool there = !strcmp(v->text, "true");
-            if (here == there)
+            if (here == there || !strcmp(name, "integerSamplerBank"))
                 continue;
             if (there && !probe)
                 note(ms, mn, &out->missing_count, "%s%s", name, "");

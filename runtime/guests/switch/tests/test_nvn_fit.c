@@ -108,6 +108,21 @@ TEST(nvn_fit_takes_another_subgroup_size_when_the_size_is_controlled)
     CHECK(!strcmp(f.missing, "maxSubgroupSize 64 here"));
 }
 
+TEST(nvn_fit_requires_the_same_integer_sampler_bank_layout)
+{
+    static const char old[] = "{\"properties\":{\"ReliftDeviceProbes\":{}}}";
+    static const char single[] = "{\"properties\":{\"ReliftDeviceProbes\":{\"integerSamplerBank\":false}}}";
+    static const char dual[] = "{\"properties\":{\"ReliftDeviceProbes\":{\"integerSamplerBank\":true}}}";
+    nvn_fit f;
+    CHECK(nvn_fit_compare(old, dual, &f) == 1);
+    CHECK(strstr(f.missing, "integerSamplerBank") != NULL);
+    CHECK(nvn_fit_compare(single, dual, &f) == 1);
+    CHECK(nvn_fit_compare(dual, single, &f) == 1);
+    CHECK(nvn_fit_compare(dual, old, &f) == 1);
+    CHECK(nvn_fit_compare(dual, dual, &f) == 0);
+    CHECK(nvn_fit_compare(old, single, &f) == 0);
+}
+
 TEST(nvn_fit_refuses_text_that_is_not_device_json)
 {
     nvn_fit f;
@@ -162,6 +177,15 @@ TEST(nvn_tables_made_for_another_driver_stop_before_any_module_by_name)
     setenv("RELIFT_NVN_TABLE_DEVICE", "allow", 1);
     nvn_shader_tables_repick();
     CHECK(nvn_shader_stamp_check(why, sizeof why));
+    /* A stamp override and even a driver-feature override cannot change descriptor indices. */
+    put(dir, "device.json", "{\"properties\":{\"ReliftDeviceProbes\":{\"integerSamplerBank\":true}}}");
+    put(dir, "table.device", "{\"properties\":{\"ReliftDeviceProbes\":{}}}");
+    setenv("RELIFT_NVN_TABLE_STAMP", "allow", 1);
+    nvn_shader_tables_repick();
+    CHECK(!nvn_shader_stamp_check(why, sizeof why));
+    CHECK(strstr(why, "integerSamplerBank") != NULL);
+    unsetenv("RELIFT_NVN_TABLE_STAMP");
+    put(dir, "device.json", qualcomm);
     unsetenv("RELIFT_NVN_TABLE_DEVICE");
     put(dir, "table.device", qualcomm);
     nvn_shader_tables_repick();

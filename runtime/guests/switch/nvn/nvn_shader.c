@@ -311,7 +311,7 @@ static char *read_text(const char *path)
  * @brief Checks the table folder's table.device against this run's device.json (nvn_fit_compare), with g_lock held:
  * false, with the report in g_stamp_why, when the tables' device offered something this one lacks, unless
  * RELIFT_NVN_TABLE_DEVICE=allow, which logs a warning instead. A folder without table.device, or a run that wrote no
- * device.json, is not checked.
+ * device.json, is not checked. A sampler descriptor layout mismatch always stops the run.
  */
 static bool device_check_locked(const char *dir)
 {
@@ -340,7 +340,15 @@ static bool device_check_locked(const char *dir)
     }
     nvn_fit *fit = calloc(1, sizeof *fit);
     bool ok = true;
-    if (fit && nvn_fit_compare(theirs, mine, fit)) {
+    if (fit)
+        nvn_fit_compare(theirs, mine, fit);
+    if (!fit || fit->layout_mismatch) {
+        snprintf(g_stamp_why, sizeof g_stamp_why,
+                 "cannot use the shader tables in %s: %s. Rebuild them with relift shaders for this run's %s",
+                 dir, fit ? fit->missing : "not enough memory to check the descriptor layout", path);
+        rl_log(RL_LOG_ERROR, "nvn", "%s", g_stamp_why);
+        ok = false;
+    } else if (fit->missing_count) {
         snprintf(g_stamp_why, sizeof g_stamp_why,
                  "the shader tables in %s (%s) were made for %s, which offers what this device, %s, lacks: %s. The "
                  "driver refuses or crashes on programs that use it. Make the tables for this run's %s (relift "
@@ -354,7 +362,7 @@ static bool device_check_locked(const char *dir)
             rl_log(RL_LOG_ERROR, "nvn", "%s", g_stamp_why);
             ok = false;
         }
-    } else if (fit && fit->other_count) {
+    } else if (fit->other_count) {
         rl_log(RL_LOG_INFO, "nvn", "the shader tables were made for %s; this device is %s, which offers all they use "
                "(%u other differences: %s)", fit->table_device, fit->this_device, fit->other_count, fit->other);
     }
