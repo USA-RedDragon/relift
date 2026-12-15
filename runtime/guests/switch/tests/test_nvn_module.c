@@ -18,6 +18,15 @@
 #include <time.h>
 #include <unistd.h>
 
+TEST(nvn_module_memo_covers_only_distinct_stage_slots)
+{
+    for (int stage = 0; stage < (int)NVN_STAGES; stage++)
+        CHECK(nvn_module_memo_stage(stage));
+    CHECK(!nvn_module_memo_stage(-1));
+    CHECK(!nvn_module_memo_stage(NVN_STAGES));
+    CHECK(!nvn_module_memo_stage(INT_MAX));
+}
+
 static void put_le(uint8_t *p, uint64_t v, unsigned n)
 {
     for (unsigned i = 0; i < n; i++)
