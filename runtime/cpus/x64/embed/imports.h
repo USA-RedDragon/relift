@@ -24,6 +24,15 @@ static uint64_t gate(rl_ctx *c, uint8_t *mem)
     unsigned i = (c->pc - GATE_BASE) / 4;
     const embed_import *imp = &imports[i];
     uint64_t sp = c->r[4];
+    if (imp->service) {
+        if (!embed_access(c, sp, 40, 0, 8))
+            return RL_PENDING;
+        imp->service(c, mem);
+        if (c->pend.kind != RL_PEND_NONE)
+            return RL_PENDING;
+        c->r[4] += 8;
+        return rl_ld64(mem, sp);
+    }
     if (!embed_access(c, sp, 40 + (imp->count > 4 ? (imp->count - 4) * 8 : 0), 0, 1))
         return RL_PENDING;
     embed_frame call = {.ctx = c, .frame = {.map = map_arg, .gate = gate_address}};

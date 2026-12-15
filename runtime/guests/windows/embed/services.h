@@ -1,0 +1,510 @@
+/* Win32 and CRT imports the runtime provides itself, on guest memory only.
+ * One host thread runs an instance at a time (the registry returns BUSY to
+ * racing callers), so a lock held by another thread can never be released
+ * while this one waits: that is a deadlock and faults instead of blocking.
+ * The thread block's TEB keeps LastErrorValue at 0x68 and errno at 0x6c. */
+#include <time.h>
+
+#define EMBED_HEAP (UINT64_C(1) << 30)
+enum { TEB_ERROR = 0x68, TEB_ERRNO = 0x6c, HEAP_MAGIC = 0x6c6966746865617 };
+
+static uint64_t svc_arg(rl_ctx *c, uint8_t *mem, unsigned i)
+{
+    static const unsigned regs[] = {1, 2, 8, 9};
+    if (i < 4)
+        return c->r[regs[i]];
+    uint64_t a = c->r[4] + 8 + 8 * i;
+    return embed_access(c, a, 8, 0, 8) ? rl_ld64(mem, a) : 0;
+}
+#define A(i) svc_arg(c, mem, i)
+#define SVC(name) static void name(rl_ctx *c, uint8_t *mem)
+#define RET(v) (c->r[0] = (uint64_t)(v))
+#define CHECK(a, n, w) if ((n) && !embed_access(c, (a), (n), (w), 1)) return
+
+static uint32_t svc_thread_id(void)
+{
+    static uint32_t next;
+    static _Thread_local uint32_t id;
+    if (!id)
+        id = __atomic_add_fetch(&next, 1, __ATOMIC_RELAXED) * 4 + 4;
+    return id;
+}
+
+static void set_error(rl_ctx *c, uint8_t *mem, uint32_t e) { rl_st32(mem, c->gs_base + TEB_ERROR, e); }
+
+/* Size classes of 2^4 to 2^30 bytes, 16-byte header, no splitting. */
+static uint64_t heap_alloc(embed_image *im, uint64_t n)
+{
+    if (n > EMBED_HEAP / 2)
+        return 0;
+    unsigned b = 5;
+    while ((UINT64_C(1) << b) < n + 16)
+        ++b;
+    uint64_t blk = im->bins[b];
+    if (blk)
+        im->bins[b] = rl_ld64(im->mem, blk + 16);
+    else if (im->heap_hi - im->heap_top >= (UINT64_C(1) << b)) {
+        blk = im->heap_top;
+        im->heap_top += UINT64_C(1) << b;
+    } else
+        return 0;
+    rl_st64(im->mem, blk, b);
+    rl_st64(im->mem, blk + 8, HEAP_MAGIC);
+    return blk + 16;
+}
+
+static int heap_block(rl_ctx *c, uint64_t p, unsigned *bin)
+{
+    embed_image *im = c->thread->image;
+    if (p < im->heap_lo + 16 || p >= im->heap_top || (p & 15) || rl_ld64(im->mem, p - 8) != HEAP_MAGIC) {
+        embed_fault(c, MEMORY);
+        return 0;
+    }
+    *bin = (unsigned)rl_ld64(im->mem, p - 16);
+    return 1;
+}
+
+static void heap_free(rl_ctx *c, uint64_t p)
+{
+    unsigned b;
+    if (!p || !heap_block(c, p, &b))
+        return;
+    embed_image *im = c->thread->image;
+    rl_st64(im->mem, p - 8, 0);
+    rl_st64(im->mem, p, im->bins[b]);
+    im->bins[b] = p - 16;
+}
+
+static uint64_t heap_zeroed(rl_ctx *c, uint64_t n)
+{
+    uint64_t p = heap_alloc(c->thread->image, n);
+    if (p)
+        memset(c->thread->image->mem + p, 0, n);
+    else
+        rl_st32(c->thread->image->mem, c->gs_base + TEB_ERRNO, 12);
+    return p;
+}
+
+/* Runs a guest function to completion below the caller's frame. */
+static uint64_t guest_call(rl_ctx *c, uint8_t *mem, uint64_t pc, uint64_t a0, uint64_t a1)
+{
+    uint64_t sp = ((c->r[4] - 512) & ~UINT64_C(15)) - 8;
+    if (!embed_access(c, sp - 4096, 4096 + 48, 1, 8))
+        return 0;
+    rl_ctx *n = malloc(sizeof *n);
+    if (!n) {
+        embed_fault(c, RESOURCE);
+        return 0;
+    }
+    *n = *c;
+    n->pend.kind = RL_PEND_NONE;
+    n->r[4] = sp;
+    n->r[1] = a0;
+    n->r[2] = a1;
+    rl_st64(mem, sp, COOKIE);
+    int rc = execute(n, pc);
+    uint64_t r = n->r[0];
+    free(n);
+    if (rc)
+        embed_fault(c, rc);
+    return r;
+}
+
+static size_t guest_strlen(rl_ctx *c, uint8_t *mem, uint64_t s, size_t max)
+{
+    size_t n = 0;
+    while (n < max && embed_access(c, s + n, 1, 0, 1) && mem[s + n])
+        ++n;
+    return n;
+}
+
+SVC(svc_crt_malloc) { RET(heap_alloc(c->thread->image, A(0))); }
+SVC(svc_crt_calloc)
+{
+    uint64_t n = A(0), m = A(1);
+    RET(m && n > UINT64_MAX / m ? 0 : heap_zeroed(c, n * m));
+}
+SVC(svc_crt_free) { heap_free(c, A(0)); }
+SVC(svc_crt_realloc)
+{
+    uint64_t p = A(0), n = A(1);
+    unsigned b;
+    if (!p) {
+        RET(heap_alloc(c->thread->image, n));
+        return;
+    }
+    if (!heap_block(c, p, &b))
+        return;
+    if (n + 16 <= (UINT64_C(1) << b)) {
+        RET(p);
+        return;
+    }
+    uint64_t q = heap_alloc(c->thread->image, n);
+    if (q) {
+        memcpy(mem + q, mem + p, (UINT64_C(1) << b) - 16);
+        heap_free(c, p);
+    }
+    RET(q);
+}
+SVC(svc_crt__callnewh) { RET(0); }
+SVC(svc_crt_memcpy)
+{
+    uint64_t d = A(0), s = A(1), n = A(2);
+    CHECK(d, n, 1);
+    CHECK(s, n, 0);
+    if (n)
+        memmove(mem + d, mem + s, n);
+    RET(d);
+}
+SVC(svc_crt_memmove) { svc_crt_memcpy(c, mem); }
+SVC(svc_crt_memset)
+{
+    uint64_t d = A(0), n = A(2);
+    CHECK(d, n, 1);
+    if (n)
+        memset(mem + d, (int)A(1), n);
+    RET(d);
+}
+SVC(svc_crt_memcmp)
+{
+    uint64_t a = A(0), b = A(1), n = A(2);
+    CHECK(a, n, 0);
+    CHECK(b, n, 0);
+    RET((int64_t)(n ? memcmp(mem + a, mem + b, n) : 0));
+}
+SVC(svc_crt_memchr)
+{
+    uint64_t s = A(0), n = A(2);
+    CHECK(s, n, 0);
+    const uint8_t *p = n ? memchr(mem + s, (int)(uint8_t)A(1), n) : NULL;
+    RET(p ? (uint64_t)(p - mem) : 0);
+}
+SVC(svc_crt_strlen) { RET(guest_strlen(c, mem, A(0), SIZE_MAX)); }
+SVC(svc_crt_strchr)
+{
+    uint64_t s = A(0);
+    uint8_t ch = (uint8_t)A(1);
+    size_t n = guest_strlen(c, mem, s, SIZE_MAX);
+    if (c->pend.kind != RL_PEND_NONE)
+        return;
+    const uint8_t *p = memchr(mem + s, ch, n + 1);
+    RET(p ? (uint64_t)(p - mem) : 0);
+}
+SVC(svc_crt_strncmp)
+{
+    uint64_t a = A(0), b = A(1), n = A(2);
+    for (uint64_t i = 0; i < n; ++i) {
+        CHECK(a + i, 1, 0);
+        CHECK(b + i, 1, 0);
+        uint8_t x = mem[a + i], y = mem[b + i];
+        if (x != y) {
+            RET((int64_t)(x < y ? -1 : 1));
+            return;
+        }
+        if (!x)
+            break;
+    }
+    RET(0);
+}
+SVC(svc_crt_strcmp)
+{
+    c->r[8] = UINT64_MAX;
+    svc_crt_strncmp(c, mem);
+}
+SVC(svc_crt__errno) { RET(c->gs_base + TEB_ERRNO); }
+SVC(svc_crt__initterm)
+{
+    uint64_t p = A(0), end = A(1);
+    for (; p < end && c->pend.kind == RL_PEND_NONE; p += 8) {
+        CHECK(p, 8, 0);
+        uint64_t fn = rl_ld64(mem, p);
+        if (fn)
+            guest_call(c, mem, fn, 0, 0);
+    }
+}
+SVC(svc_crt__initterm_e)
+{
+    uint64_t p = A(0), end = A(1), r = 0;
+    for (; p < end && !r && c->pend.kind == RL_PEND_NONE; p += 8) {
+        CHECK(p, 8, 0);
+        uint64_t fn = rl_ld64(mem, p);
+        if (fn)
+            r = (uint32_t)guest_call(c, mem, fn, 0, 0);
+    }
+    RET(r);
+}
+/* _onexit_table_t: first, last, end. */
+SVC(svc_crt__initialize_onexit_table)
+{
+    uint64_t t = A(0);
+    CHECK(t, 24, 1);
+    memset(mem + t, 0, 24);
+    RET(0);
+}
+SVC(svc_crt__register_onexit_function)
+{
+    uint64_t t = A(0), fn = A(1);
+    CHECK(t, 24, 1);
+    uint64_t first = rl_ld64(mem, t), last = rl_ld64(mem, t + 8), end = rl_ld64(mem, t + 16);
+    if (last == end) {
+        uint64_t n = first ? (end - first) / 8 : 0, grown = heap_alloc(c->thread->image, 8 * (n * 2 + 4));
+        if (!grown) {
+            RET(-1);
+            return;
+        }
+        CHECK(first, 8 * n, 0);
+        memcpy(mem + grown, mem + first, 8 * n);
+        heap_free(c, first);
+        first = grown;
+        last = grown + 8 * n;
+        end = grown + 8 * (n * 2 + 4);
+    }
+    rl_st64(mem, last, fn);
+    rl_st64(mem, t, first);
+    rl_st64(mem, t + 8, last + 8);
+    rl_st64(mem, t + 16, end);
+    RET(0);
+}
+SVC(svc_crt__execute_onexit_table)
+{
+    uint64_t t = A(0);
+    CHECK(t, 24, 1);
+    uint64_t first = rl_ld64(mem, t), last = rl_ld64(mem, t + 8);
+    memset(mem + t, 0, 24);
+    for (uint64_t p = last; p > first && c->pend.kind == RL_PEND_NONE; p -= 8)
+        guest_call(c, mem, rl_ld64(mem, p - 8), 0, 0);
+    heap_free(c, first);
+    RET(0);
+}
+SVC(svc_crt__cexit) {}
+SVC(svc_crt__seh_filter_dll) { RET(0); }
+SVC(svc_crt__configure_narrow_argv) { RET(0); }
+SVC(svc_crt__initialize_narrow_environment) { RET(0); }
+SVC(svc_crt_getenv) { RET(0); }
+SVC(svc_crt_ceilf)
+{
+    uint32_t u = (uint32_t)c->xmm[0];
+    float f;
+    memcpy(&f, &u, 4);
+    f = __builtin_ceilf(f);
+    memcpy(&u, &f, 4);
+    c->xmm[0] = u;
+}
+SVC(svc_crt_abort) { embed_fault(c, GUEST); }
+SVC(svc_crt_terminate) { embed_fault(c, GUEST); }
+SVC(svc_crt__invalid_parameter_noinfo) { embed_fault(c, GUEST); }
+SVC(svc_crt__invalid_parameter_noinfo_noreturn) { embed_fault(c, GUEST); }
+
+enum { PROCESS_HEAP = 0x7ff00000 };
+SVC(svc_kernel32_GetProcessHeap) { RET(PROCESS_HEAP); }
+SVC(svc_kernel32_HeapAlloc)
+{
+    uint64_t n = A(2);
+    if (A(0) != PROCESS_HEAP) {
+        embed_fault(c, GUEST);
+        return;
+    }
+    RET(A(1) & 8 ? heap_zeroed(c, n) : heap_alloc(c->thread->image, n));
+}
+SVC(svc_kernel32_HeapFree)
+{
+    if (A(0) != PROCESS_HEAP) {
+        embed_fault(c, GUEST);
+        return;
+    }
+    heap_free(c, A(2));
+    RET(1);
+}
+SVC(svc_kernel32_GetLastError) { RET(rl_ld32(mem, c->gs_base + TEB_ERROR)); }
+SVC(svc_kernel32_SetLastError) { set_error(c, mem, (uint32_t)A(0)); }
+SVC(svc_kernel32_GetCurrentThreadId) { RET(svc_thread_id()); }
+SVC(svc_kernel32_GetCurrentProcessId) { RET(4); }
+SVC(svc_kernel32_GetCurrentProcess) { RET(UINT64_MAX); }
+SVC(svc_kernel32_IsDebuggerPresent) { RET(0); }
+SVC(svc_kernel32_OutputDebugStringA) {}
+
+/* RTL_CRITICAL_SECTION: LockCount +8, RecursionCount +12, OwningThread +16, SpinCount +32. */
+SVC(svc_kernel32_InitializeCriticalSectionAndSpinCount)
+{
+    uint64_t cs = A(0);
+    CHECK(cs, 40, 1);
+    memset(mem + cs, 0, 40);
+    rl_st32(mem, cs + 8, UINT32_MAX);
+    rl_st64(mem, cs + 32, (uint32_t)A(1));
+    RET(1);
+}
+SVC(svc_kernel32_InitializeCriticalSection) { svc_kernel32_InitializeCriticalSectionAndSpinCount(c, mem); }
+static int cs_take(rl_ctx *c, uint8_t *mem, uint64_t cs, int fault)
+{
+    if (!embed_access(c, cs, 40, 1, 8))
+        return 0;
+    uint64_t owner = rl_ld64(mem, cs + 16);
+    if (owner && owner != svc_thread_id()) {
+        if (fault)
+            embed_fault(c, BUSY);
+        return 0;
+    }
+    rl_st64(mem, cs + 16, svc_thread_id());
+    rl_st32(mem, cs + 12, rl_ld32(mem, cs + 12) + 1);
+    rl_st32(mem, cs + 8, rl_ld32(mem, cs + 8) + 1);
+    return 1;
+}
+SVC(svc_kernel32_EnterCriticalSection) { cs_take(c, mem, A(0), 1); }
+SVC(svc_kernel32_TryEnterCriticalSection) { RET(cs_take(c, mem, A(0), 0)); }
+SVC(svc_kernel32_LeaveCriticalSection)
+{
+    uint64_t cs = A(0);
+    CHECK(cs, 40, 1);
+    if (rl_ld64(mem, cs + 16) != svc_thread_id() || !rl_ld32(mem, cs + 12)) {
+        embed_fault(c, GUEST);
+        return;
+    }
+    rl_st32(mem, cs + 8, rl_ld32(mem, cs + 8) - 1);
+    if (!(rl_ld32(mem, cs + 12) - 1))
+        rl_st64(mem, cs + 16, 0);
+    rl_st32(mem, cs + 12, rl_ld32(mem, cs + 12) - 1);
+}
+SVC(svc_kernel32_DeleteCriticalSection)
+{
+    uint64_t cs = A(0);
+    CHECK(cs, 40, 1);
+    memset(mem + cs, 0, 40);
+}
+
+/* SRWLOCK word: bit 0 exclusive, shared holders counted in steps of 2. */
+static int srw_take(rl_ctx *c, uint8_t *mem, uint64_t l, int exclusive, int fault)
+{
+    if (!embed_access(c, l, 8, 1, 8))
+        return 0;
+    uint64_t v = rl_ld64(mem, l);
+    if (exclusive ? v != 0 : (v & 1)) {
+        if (fault)
+            embed_fault(c, BUSY);
+        return 0;
+    }
+    rl_st64(mem, l, exclusive ? 1 : v + 2);
+    return 1;
+}
+static void srw_drop(rl_ctx *c, uint8_t *mem, uint64_t l, int exclusive)
+{
+    if (!embed_access(c, l, 8, 1, 8))
+        return;
+    uint64_t v = rl_ld64(mem, l);
+    if (exclusive ? v != 1 : (v & 1) || v < 2) {
+        embed_fault(c, GUEST);
+        return;
+    }
+    rl_st64(mem, l, exclusive ? 0 : v - 2);
+}
+SVC(svc_kernel32_AcquireSRWLockExclusive) { srw_take(c, mem, A(0), 1, 1); }
+SVC(svc_kernel32_AcquireSRWLockShared) { srw_take(c, mem, A(0), 0, 1); }
+SVC(svc_kernel32_TryAcquireSRWLockExclusive) { RET(srw_take(c, mem, A(0), 1, 0)); }
+SVC(svc_kernel32_TryAcquireSRWLockShared) { RET(srw_take(c, mem, A(0), 0, 0)); }
+SVC(svc_kernel32_ReleaseSRWLockExclusive) { srw_drop(c, mem, A(0), 1); }
+SVC(svc_kernel32_ReleaseSRWLockShared) { srw_drop(c, mem, A(0), 0); }
+SVC(svc_kernel32_InitializeSListHead)
+{
+    uint64_t h = A(0);
+    CHECK(h, 16, 1);
+    memset(mem + h, 0, 16);
+}
+
+/* INIT_ONCE word: 0 new, 1 running, context | 2 done. */
+SVC(svc_kernel32_InitOnceBeginInitialize)
+{
+    uint64_t o = A(0), flags = A(1), pending = A(2), ctx = A(3);
+    CHECK(o, 8, 1);
+    CHECK(pending, 4, 1);
+    uint64_t v = rl_ld64(mem, o);
+    if (v == 1 || (flags & ~UINT64_C(3))) {
+        embed_fault(c, v == 1 ? BUSY : GUEST);
+        return;
+    }
+    if (v & 2) {
+        rl_st32(mem, pending, 0);
+        if (ctx) {
+            CHECK(ctx, 8, 1);
+            rl_st64(mem, ctx, v & ~UINT64_C(3));
+        }
+    } else if (flags & 2) {
+        rl_st32(mem, pending, 1);
+    } else {
+        rl_st64(mem, o, 1);
+        rl_st32(mem, pending, 1);
+    }
+    RET(1);
+}
+SVC(svc_kernel32_InitOnceComplete)
+{
+    uint64_t o = A(0), flags = A(1), ctx = A(2);
+    CHECK(o, 8, 1);
+    if (rl_ld64(mem, o) != 1 || (ctx & 3)) {
+        embed_fault(c, GUEST);
+        return;
+    }
+    rl_st64(mem, o, flags & 4 ? 0 : ctx | 2);
+    RET(1);
+}
+
+SVC(svc_kernel32_QueryPerformanceFrequency)
+{
+    uint64_t p = A(0);
+    CHECK(p, 8, 1);
+    rl_st64(mem, p, 1000000000);
+    RET(1);
+}
+SVC(svc_kernel32_QueryPerformanceCounter)
+{
+    uint64_t p = A(0);
+    CHECK(p, 8, 1);
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    rl_st64(mem, p, (uint64_t)ts.tv_sec * 1000000000 + (uint64_t)ts.tv_nsec);
+    RET(1);
+}
+SVC(svc_kernel32_GetSystemTimeAsFileTime)
+{
+    uint64_t p = A(0);
+    CHECK(p, 8, 1);
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    rl_st64(mem, p, ((uint64_t)ts.tv_sec + UINT64_C(11644473600)) * 10000000 + (uint64_t)ts.tv_nsec / 100);
+}
+/* SSE, SSE2, SSE3 and cmpxchg16b, which every lifted x64 path assumes. */
+SVC(svc_kernel32_IsProcessorFeaturePresent)
+{
+    uint64_t f = A(0);
+    RET(f == 6 || f == 10 || f == 13 || f == 14);
+}
+SVC(svc_kernel32_DisableThreadLibraryCalls) { RET(1); }
+
+SVC(svc_kernel32_GetModuleHandleW)
+{
+    uint64_t name = A(0);
+    if (name) {
+        set_error(c, mem, 126);
+        RET(0);
+    } else
+        RET(segments[0].lo);
+}
+SVC(svc_kernel32_GetModuleHandleA) { svc_kernel32_GetModuleHandleW(c, mem); }
+SVC(svc_kernel32_GetProcAddress)
+{
+    uint64_t module = A(0), name = A(1);
+    if (module == segments[0].lo && name >= 0x10000) {
+        size_t n = guest_strlen(c, mem, name, 256);
+        if (c->pend.kind != RL_PEND_NONE)
+            return;
+        for (const embed_export *e = pe_exports; e->name; ++e)
+            if (strlen(e->name) == n && !memcmp(e->name, mem + name, n)) {
+                RET(e->pc);
+                return;
+            }
+    }
+    set_error(c, mem, 127);
+    RET(0);
+}
+#undef A
+#undef SVC
+#undef RET
+#undef CHECK

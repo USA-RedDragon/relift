@@ -13,7 +13,8 @@ int embed_access(rl_ctx *c, uint64_t a, size_t size, int write, size_t align)
     struct rl_thread *t = c->thread;
     if (!(a & (align - 1))) {
         if (contains(t->stack, t->stack + STACK, a, size) || contains(t->scratch, t->scratch + t->length, a, size) ||
-            contains(t->tp, t->tp + t->tls_size, a, size))
+            contains(t->tp, t->tp + t->tls_size, a, size) ||
+            contains(t->image->heap_lo, t->image->heap_top, a, size))
             return 1;
         for (size_t i = 0; i < t->image->count; ++i) {
             const embed_segment *s = &t->image->regions[i];

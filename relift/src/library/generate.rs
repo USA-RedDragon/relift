@@ -144,7 +144,11 @@ static const uint8_t image_id[] = {{"#
             h,
             "    int (*dispatch)(void *, const char *, {n}_frame *, uint64_t *);"
         )?;
-        c.push_str("static const embed_import imports[] = {\n");
+        c.push_str("static const embed_export pe_exports[] = {\n");
+        for (name, pc) in &plan.exports {
+            writeln!(c, "{{\"{name}\", {pc}}},")?;
+        }
+        c.push_str("{0}};\n#include \"guests/windows/embed/services.h\"\nstatic const embed_import imports[] = {\n");
         for (name, sig) in &api.imports {
             let count = arguments(sig, true)?;
             let mask = sig[4..sig.len() - 1]
@@ -153,7 +157,11 @@ static const uint8_t image_id[] = {{"#
                 .fold(0usize, |bits, (i, t)| {
                     bits | (usize::from(t.starts_with('f')) << i)
                 });
-            writeln!(c, "{{\"{name}\", {count}, {mask}}},")?;
+            writeln!(c, "{{\"{name}\", {count}, {mask}, NULL}},")?;
+        }
+        for key in relift_windows::library::SERVICES {
+            let symbol = key.replace('!', "_");
+            writeln!(c, "{{\"{key}\", 0, 0, svc_{symbol}}},")?;
         }
         c.push_str("{0}};\n#include \"cpus/x64/embed/imports.h\"\n");
     }
@@ -173,10 +181,15 @@ static const uint8_t image_id[] = {{"#
             "    if (!(gates[{i}] = cfg->{field})) return {u}_IMPORT;"
         )?;
     }
+    let services = if win {
+        relift_windows::library::SERVICES.len()
+    } else {
+        0
+    };
     writeln!(
         c,
         "    return 0;\n}}\n#define GATES {}\nextern const rl_unit {unit};\nstatic const rl_unit *const units[] = {{&{unit}}};\n#include \"core/embed/module.h\"",
-        api.imports.len()
+        api.imports.len() + services
     )?;
     writeln!(
         h,

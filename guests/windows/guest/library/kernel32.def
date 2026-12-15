@@ -1,0 +1,25 @@
+LIBRARY kernel32.dll
+EXPORTS
+    GetProcessHeap
+    HeapAlloc
+    HeapFree
+    GetLastError
+    SetLastError
+    GetCurrentThreadId
+    InitializeCriticalSectionAndSpinCount
+    EnterCriticalSection
+    LeaveCriticalSection
+    DeleteCriticalSection
+    AcquireSRWLockExclusive
+    ReleaseSRWLockExclusive
+    AcquireSRWLockShared
+    ReleaseSRWLockShared
+    TryAcquireSRWLockExclusive
+    InitOnceBeginInitialize
+    InitOnceComplete
+    QueryPerformanceCounter
+    QueryPerformanceFrequency
+    GetModuleHandleW
+    GetProcAddress
+    IsProcessorFeaturePresent
+    DisableThreadLibraryCalls

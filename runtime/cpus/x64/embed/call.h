@@ -19,7 +19,8 @@ uint64_t rl_x64_ret_elsewhere(rl_ctx *c, uint64_t to, uint64_t pc)
 }
 int rl_x64_trap(rl_ctx *c, uint8_t *mem, uint32_t code) { return (int)embed_fault(c, GUEST); }
 int rl_x64_guard_trap(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc) { return (int)embed_fault(c, GUEST); }
-typedef struct { const char *name; unsigned count, fp; } embed_import;
+typedef struct { const char *name; unsigned count, fp; void (*service)(rl_ctx *, uint8_t *); } embed_import;
+typedef struct { const char *name; uint64_t pc; } embed_export;
 
 static int enter(struct rl_thread *t, uint64_t pc, const uint64_t args[8], uint64_t *out)
 {

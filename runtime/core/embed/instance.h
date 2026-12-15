@@ -32,6 +32,7 @@ typedef struct {
     uint64_t slots;
     embed_callback *callbacks;
     void *user;
+    uint64_t heap_lo, heap_top, heap_hi, bins[32];
 } embed_image;
 
 typedef struct {
