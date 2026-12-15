@@ -260,6 +260,18 @@ impl Fx {
                 let n = sext(x[1], 32).clamp(-400, 400) as i32;
                 u64::from(round_f32(f64::from(v) * 2f64.powi(n), 0.0, self.denorm))
             }
+            79 | 80 if w == 16 => {
+                // Half inputs are not f32 subnormals, even in flush mode.
+                let p = f16_to_f64(x[0] as u16);
+                let q = f16_to_f64(x[1] as u16);
+                if p.is_nan() || p == q {
+                    x[1]
+                } else if q.is_nan() || (inst == 79) == (p < q) {
+                    x[0]
+                } else {
+                    x[1]
+                }
+            }
             79 | 80 => {
                 let (p, q) = (fi(x[0]), fi(x[1]));
                 if p.is_nan() {
@@ -343,5 +355,23 @@ impl Fx {
             }
             _ => panic!("unsupported GLSL.std.450 instruction {inst}"),
         }
+    }
+}
+
+#[test]
+fn half_max_ignores_single_precision_flush_mode() {
+    let fx = Fx {
+        denorm: Denorm::FlushAfter,
+        canonical_nan: false,
+        mul_zero_positive: false,
+        fold_identity: false,
+    };
+    for (a, b, expected) in [
+        (0, 0x0400, 0x0400),
+        (0x7c00, 0x0400, 0x7c00),
+        (0xbc00, 0x0400, 0x0400),
+        (0x7e00, 0x0400, 0x0400),
+    ] {
+        assert_eq!(fx.ext_scalar(80, 16, &[a, b]), expected);
     }
 }

@@ -850,6 +850,18 @@ impl<'m> Run<'m> {
                 let n = sext(x[1], 32).clamp(-400, 400) as i32;
                 u64::from(self.round(f64::from(v) * 2f64.powi(n), 0.0))
             }
+            79 | 80 if w == 16 => {
+                // Half inputs are not f32 subnormals, even in flush mode.
+                let p = f16_to_f64(x[0] as u16);
+                let q = f16_to_f64(x[1] as u16);
+                if p.is_nan() || p == q {
+                    x[1]
+                } else if q.is_nan() || (inst == 79) == (p < q) {
+                    x[0]
+                } else {
+                    x[1]
+                }
+            }
             79 | 80 => {
                 // NMin, NMax
                 let (p, q) = (fi(self, x[0]), fi(self, x[1]));
