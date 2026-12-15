@@ -28,7 +28,7 @@ TEST(gc_di_missing_disc_finishes_with_device_error_not_tc)
 #include <stdio.h>
 #include <string.h>
 
-static void command(rl_gc *m, uint32_t op, uint32_t offset, uint32_t n)
+static uint64_t command(rl_gc *m, uint32_t op, uint32_t offset, uint32_t n)
 {
     rl_gc_write(m, DI, 4, 0x5e);
     rl_gc_write(m, DI + 8, 4, op);
@@ -37,7 +37,33 @@ static void command(rl_gc *m, uint32_t op, uint32_t offset, uint32_t n)
     rl_gc_write(m, DI + 20, 4, 0x80004000);
     rl_gc_write(m, DI + 24, 4, n);
     rl_gc_write(m, DI + 28, 4, n ? 3 : 1);
-    rl_gc_set_now(m, rl_gc_di_next(m));
+    uint64_t done = rl_gc_di_next(m);
+    rl_gc_set_now(m, done);
+    return done;
+}
+
+TEST(gc_di_reads_charge_cold_blocks_but_prefetch_during_idle)
+{
+    const char *path = "gc-di-timing.gcm";
+    FILE *out = fopen(path, "wbx");
+    CHECK(out != NULL);
+    CHECK_EQ(fseek(out, 0x400000, SEEK_SET), 0);
+    CHECK_EQ(fputc(0, out), 0);
+    CHECK_EQ(fclose(out), 0);
+    rl_gc *m = rl_gc_create();
+    CHECK(m && rl_gc_mount_disc(m, path));
+    uint64_t cold = command(m, 0xa8000000, 32736, 64);
+    uint64_t warm = command(m, 0xa8000000, 32768, 32);
+    rl_gc_set_now(m, RL_GC_TB_HZ);
+    uint64_t ahead = command(m, 0xa8000000, 131072, 32);
+    uint64_t seek = command(m, 0xa8000000, 0x300000, 32);
+    rl_gc_destroy(m);
+    CHECK_EQ(remove(path), 0);
+    /* 600 us command + two full 32 KiB ECC blocks at ~2.1 MiB/s. */
+    CHECK(cold >= 1229600 && cold <= 1229700);
+    CHECK_EQ(warm - cold, 24338);
+    CHECK_EQ(ahead - RL_GC_TB_HZ, 24338);
+    CHECK(seek - ahead > RL_GC_TB_HZ * 35u / 1000);
 }
 
 TEST(gc_di_transfers_at_word_offsets_and_reports_errors)

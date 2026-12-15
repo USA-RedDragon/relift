@@ -3,6 +3,7 @@
  * @brief GameCube DI. Status latches at command completion, independently of PI masking.
  */
 #include "gc_int.h"
+#include <math.h>
 #include <string.h>
 
 bool rl_gc_mount_disc(rl_gc *m, const char *path)
@@ -124,6 +125,81 @@ void rl_gc_di_update(rl_gc *m)
     d->reg[0] |= d->error ? 4 : 16;
 }
 
+/* GC constant angular velocity drive. Geometry and measured speeds from
+ * Dolphin DVDMath: radius squared grows with byte offset, throughput is
+ * proportional to radius. Use millimetres and time-base ticks throughout. */
+enum { ECC = 32768, WINDOW = 1024 * 1024 };
+
+static double radius(uint64_t byte)
+{
+    return sqrt(576.0 + byte * (2788.0 / 0x118240000ULL));
+}
+
+static uint64_t stream_ticks(uint64_t byte, uint64_t length)
+{
+    double speed = radius(byte + length / 2) * (2.1 * 1048576 / 24);
+    return (uint64_t)(length * RL_GC_TB_HZ / speed);
+}
+
+static uint64_t seek_ticks(uint64_t from, uint64_t to, uint64_t when)
+{
+    double r = radius(to), distance = fabs(r - radius(from));
+    double seconds = distance < 1 ? 0.035 + distance * 0.05 : 0.075 + distance * 0.0045;
+    uint64_t travel = (uint64_t)(seconds * RL_GC_TB_HZ);
+    /* The seek includes the first block. Match the whole-second phase
+     * sample used by Dolphin's DVDInterface at the end of travel. */
+    double turns = r / 0.00074 - 28.5 * ((when + travel) / RL_GC_TB_HZ);
+    return travel + (uint64_t)((turns - floor(turns)) * RL_GC_TB_HZ / 28.5);
+}
+
+static uint64_t deadline(rl_gc *m)
+{
+    rl_gc_di *d = &m->di;
+    uint32_t *reg = d->reg;
+    bool id = (reg[2] & 255) == 0x40;
+    uint64_t offset = id ? 0 : (uint64_t)reg[3] * 4;
+    uint32_t count = id ? 32 : reg[4];
+    if (count > reg[6])
+        count = reg[6];
+    if (reg[2] >> 24 != 0xa8 || !d->file || (!id && d->stopped) ||
+        offset + count > d->size || (reg[7] & 6) != 2 ||
+        (uint64_t)reg[5] + count > RL_GC_MEM1_SIZE)
+        return m->now + RL_GC_TB_HZ * 3 / 10000;
+
+    /* Only whole blocks already in the drive buffer can use DMA speed. */
+    uint64_t low = d->limit > WINDOW ? d->limit - WINDOW : 0;
+    uint64_t head = d->limit;
+    if (m->now < d->fill_end) {
+        uint64_t elapsed = m->now > d->fill_begin ? m->now - d->fill_begin : 0;
+        uint64_t bytes = elapsed * (d->limit - d->head) / (d->fill_end - d->fill_begin);
+        head = d->head + bytes / ECC * ECC;
+    }
+    uint64_t block = offset / ECC * ECC, first = block;
+    uint64_t end = offset + count;
+    uint64_t done = m->now + RL_GC_TB_HZ * 6 / 10000;
+    bool seek = block < low || block > head;
+    do {
+        uint64_t next = block + ECC;
+        if (block == first && seek)
+            done += seek_ticks(head, block, done);
+        else if (!seek && block < head)
+            done += ((next < end ? next : end) - offset) * RL_GC_TB_HZ / (32 * WINDOW);
+        else
+            done += stream_ticks(block, ECC);
+        block = offset = next;
+    } while (offset < end);
+
+    /* Keep the last two blocks unless the seek skipped the predecessor.
+     * Re-reading either retained block leaves prefetch uninterrupted. */
+    if (!seek && low < head && block <= low + 2 * ECC)
+        return done;
+    d->head = seek || block > head ? block : head;
+    d->limit = block + WINDOW - (seek && block == first + ECC ? ECC : 2 * ECC);
+    d->fill_begin = done;
+    d->fill_end = done + stream_ticks(d->head, d->limit - d->head);
+    return done;
+}
+
 void rl_gc_di_write(rl_gc *m, unsigned i, uint32_t v)
 {
     rl_gc_di *d = &m->di;
@@ -138,8 +214,7 @@ void rl_gc_di_write(rl_gc *m, unsigned i, uint32_t v)
         d->reg[1] = (d->reg[1] & 5u & ~(v & 4u)) | (v & 2u);
     } else if (i == 7) {
         d->reg[7] = v & 7;
-        /* Model command latency, not the rotational position of the disc. */
-        d->done = v & 1 ? m->now + 4050 : 0;
+        d->done = v & 1 ? deadline(m) : 0;
     } else if (i < 9) {
         d->reg[i] = i == 5 || i == 6 ? v & 0x03ffffe0u : v;
     }
