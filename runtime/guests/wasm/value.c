@@ -631,3 +631,21 @@ int rlw_clone(rlw_realm *to, const rlw_realm *from, rlw_val value, rlw_val *copy
     free(seen);
     return ok;
 }
+int rlw_same_value(const rlw_realm *r, rlw_val a, rlw_val b)
+{
+    if (a == b)
+        return 1;
+    enum rlw_kind kind = rlw_kind(r,a);
+    if (kind != rlw_kind(r,b))
+        return 0;
+    if (kind == RLW_K_NUMBER) {
+        double x = rlw_num(r,a), y = rlw_num(r,b);
+        return (isnan(x) && isnan(y)) || (x == y && signbit(x) == signbit(y));
+    }
+    if (kind == RLW_K_STRING) {
+        size_t x,y;
+        const char *s = rlw_str(r,a,&x), *t = rlw_str(r,b,&y);
+        return x == y && !memcmp(s,t,x);
+    }
+    return 0;
+}

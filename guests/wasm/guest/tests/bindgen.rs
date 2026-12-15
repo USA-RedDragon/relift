@@ -870,3 +870,45 @@ int main(void) {
         "wasm-datetime-options-report-the-requested-zone",
     );
 }
+#[test]
+fn identity_distinguishes_negative_zero() {
+    run(
+        r#"(module
+      (import "./t.js" "is" (func (param externref externref) (result i32)))
+)"#,
+        r#"function __wbg_get_imports() {
+    const import0 = {
+        is: function(arg0, arg1) {
+            const ret = Object.is(arg0, arg1);
+            return ret;
+        },
+    };
+}"#,
+        r#"
+#include <assert.h>
+#include "bindgen.h"
+#include <math.h>
+extern const rl_wasm_module t_module;
+int main(void) {
+    uint8_t *mem;
+    rl_ctx *c = rl_wasm_new(&t_module, &mem);
+    rlw_realm *r = rlw_realm_new();
+    rlw_bindgen host = {.realm=r,.loop=rlw_loop_new(r,NULL,NULL)};
+    c->host = &host;
+    assert(!rl_wasm_instantiate(c, mem));
+    uint64_t a[]={rlw_number(r,-0.0),rlw_number(r,0.0)},v;
+    assert(!rl_wasm_call(c,mem,0,a,&v) && v==0);
+    a[0]=rlw_number(r,NAN);a[1]=rlw_number(r,NAN);
+    assert(!rl_wasm_call(c,mem,0,a,&v) && v==1);
+    a[0]=rlw_string(r,"one",3);a[1]=rlw_string(r,"one",3);
+    assert(!rl_wasm_call(c,mem,0,a,&v) && v==1);
+    a[0]=rlw_object(r);a[1]=rlw_object(r);
+    assert(!rl_wasm_call(c,mem,0,a,&v) && v==0);
+    a[1]=a[0];assert(!rl_wasm_call(c,mem,0,a,&v) && v==1);
+    rlw_loop_free(host.loop);
+    rlw_realm_free(r);
+}
+"#,
+        "wasm-identity-distinguishes-negative-zero",
+    );
+}
