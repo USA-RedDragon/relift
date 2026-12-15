@@ -71,6 +71,20 @@ rlw_val rlw_method(rl_ctx *c, rlw_val self, const char *key, const rlw_val *args
             return RLW_UNDEFINED;
         }
     }
+    if (rlw_instanceof(r,self,"Uint8Array") && !strcmp(key,"slice")) {
+        size_t size;
+        const uint8_t *bytes = rlw_bytes(r,self,&size);
+        if (!bytes) {
+            rl_wasm_trap(c,NULL,RL_WASM_TRAP_MEMORY,c->pc);
+            return RLW_UNDEFINED;
+        }
+        double idx[] = {0, size};
+        for (unsigned i=0; i<n && i<2; ++i) {
+            double d = trunc(rlw_num(r,args[i]));
+            idx[i] = d < 0 ? fmax(0,size+d) : fmin(size,fmax(0,d));
+        }
+        return rlw_u8_copy(r,bytes+(size_t)idx[0],idx[1]>idx[0] ? (size_t)(idx[1]-idx[0]) : 0);
+    }
     if (rlw_instanceof(r, self, "Uint8Array") && !strcmp(key, "set") && n) {
         size_t size, len;
         uint8_t *dest = rlw_bytes(r, self, &size);
