@@ -35,6 +35,7 @@ enum rl_wasm_trap_code {
     RL_WASM_TRAP_UNSUPPORTED = 11,
     RL_WASM_TRAP_UNALIGNED = 12,
     RL_WASM_TRAP_UNSHARED = 13,
+    RL_WASM_TRAP_EXCEPTION = 14,
     RL_WASM_TRAP_EXIT = 100,
 };
 

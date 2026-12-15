@@ -245,6 +245,20 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
     if let Some(release) = body.strip_prefix("let deferred0_0; let deferred0_1; try { deferred0_0 = arg0; deferred0_1 = arg1; console.error(getStringFromWasm0(arg0, arg1)); } finally { wasm.").and_then(|s|s.strip_suffix("(deferred0_0, deferred0_1, 1); }")) {
         return ident(release).then(||format!("return rlw_console_bytes(c, mem, \"{release}\");"));
     }
+    let thrown = match body {
+        "throw arg0;" if ty.params == [ValType::ExternRef] => Some("rlw_retain(r,c->fp[0])"),
+        "throw new Error(getStringFromWasm0(arg0, arg1));"
+            if ty.params == [ValType::I32, ValType::I32] =>
+        {
+            Some("rlw_error(c,rlw_span(c,mem,c->fp[0],c->fp[1],1,'s'))")
+        }
+        _ => None,
+    };
+    if let Some(value) = thrown {
+        return Some(format!(
+            "rlw_val v = {value}; if (c->trap) {{ rlw_release(r,v); return RL_PENDING; }} rlw_release(r,host->exception); host->exception=v; return rl_wasm_trap(c,mem,RL_WASM_TRAP_EXCEPTION,c->pc);"
+        ));
+    }
     let mut out = match &ty.results[..] {
         [] => 'v',
         [t] => scalar(*t)?,
@@ -373,6 +387,18 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
         "rlw_property(r,c->fp,1)".into()
     } else if expr == "Reflect.has(arg0, arg1)" {
         "rlw_property(r,c->fp,0)".into()
+    } else if expr == "new Error(getStringFromWasm0(arg0, arg1))"
+        && ty.params == [ValType::I32, ValType::I32]
+    {
+        "rlw_error(c, rlw_span(c,mem,c->fp[0],c->fp[1],1,'s'))".into()
+    } else if expr == "console.error(arg0, arg1)"
+        && ty.params == [ValType::ExternRef, ValType::ExternRef]
+    {
+        code.push_str("rlw_log(r,c->fp[0]); ");
+        "rlw_log(r,c->fp[1])".into()
+    } else if expr == "typeof global === 'undefined' ? undefined : global" && ty.params.is_empty() {
+        // Unlike globalThis, Node's `global` is absent in a browser realm.
+        "RLW_UNDEFINED".into()
     } else if expr == "new Error()" {
         "rlw_error(c, RLW_UNDEFINED)".into()
     } else if matches!(

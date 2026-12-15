@@ -150,6 +150,7 @@ const char *rl_wasm_trap_message(uint32_t code)
     case RL_WASM_TRAP_UNSUPPORTED: return "unsupported instruction";
     case RL_WASM_TRAP_UNALIGNED: return "unaligned atomic";
     case RL_WASM_TRAP_UNSHARED: return "expected shared memory";
+    case RL_WASM_TRAP_EXCEPTION: return "uncaught host exception";
     case RL_WASM_TRAP_EXIT: return "exit";
     default: return "trap";
     }
