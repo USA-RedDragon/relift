@@ -810,6 +810,34 @@ SVC(svc_msvcp_ExceptionPtrToBool)
     RET(rl_ld64(mem, A(0)) != 0);
 }
 
+/* The MSVC x64 condition storage reserves a pointer before its native
+ * condition variable. Serialized activations never have sleeping waiters;
+ * reject an occupied wait queue instead of reporting a successful wake. */
+SVC(svc_msvcp__Cnd_init_in_situ)
+{
+    CHECK(A(0), 72, 1);
+    rl_st64(mem, A(0) + 8, 0);
+}
+SVC(svc_msvcp__Cnd_destroy_in_situ)
+{
+    CHECK(A(0), 72, 0);
+    if (rl_ld64(mem, A(0) + 8))
+        embed_fault(c, BUSY);
+}
+SVC(svc_msvcp__Cnd_broadcast)
+{
+    CHECK(A(0), 72, 1);
+    if (rl_ld64(mem, A(0) + 8)) {
+        embed_fault(c, BUSY);
+        return;
+    }
+    RET(0);
+}
+SVC(svc_msvcp__Mtx_current_owns)
+{
+    CHECK(A(0), MTX_BYTES, 0);
+    RET(rl_ld32(mem, A(0) + 16) && rl_ld64(mem, A(0) + 8) == svc_thread_id());
+}
 SVC(svc_msvcp__Mtx_init_in_situ)
 {
     uint64_t m = A(0);

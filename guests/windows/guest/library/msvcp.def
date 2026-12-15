@@ -1,5 +1,9 @@
 LIBRARY msvcp140.dll
 EXPORTS
+    _Cnd_init_in_situ
+    _Cnd_destroy_in_situ
+    _Cnd_broadcast
+    _Mtx_current_owns
     _Mtx_init_in_situ
     _Mtx_lock
     _Mtx_unlock
