@@ -7,7 +7,10 @@ import tomllib
 
 ARTIFACTS = (
     'relift-launcher-linux-x64.AppImage',
+    'relift-launcher-linux-arm64.AppImage',
     'relift-launcher-windows-x64.exe',
+    'relift-launcher-windows-arm64.exe',
+    'relift-launcher-android-arm64.apk',
     'relift-launcher-macos-arm64.app.zip',
     'relift-launcher-macos-x64.app.zip',
 )
@@ -18,10 +21,18 @@ def version():
         return tomllib.load(f)['package']['version']
 
 
+def version_code(value):
+    major, minor, patch = map(int, value.split('.'))
+    if not (0 <= major < 2100 and 0 <= minor < 1000 and 0 <= patch < 1000):
+        raise ValueError('Version exceeds the Android update range')
+    return 1 + major * 1_000_000 + minor * 1000 + patch
+
+
 def validate(tag):
     expected = 'launcher-v' + version()
     if tag != expected or not re.fullmatch(r'launcher-v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}', tag):
         raise ValueError(f'Expected the stable launcher tag {expected!r}, got {tag!r}')
+    version_code(version())
     return version()
 
 

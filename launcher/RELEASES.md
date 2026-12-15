@@ -1,5 +1,42 @@
 # Launcher components
 
+## Launcher releases and updates
+
+The launcher has its own `launcher-vMAJOR.MINOR.PATCH` tags. The tag must
+match `launcher/Cargo.toml`. The workflow verifies the tag signature and
+commit before building. It creates a draft, not a public release. Run
+`python3 -B launcher/test_release.py` and `python3 -B launcher/release.py
+launcher-v0.0.0` (substitute the manifest version) for the offline checks.
+`workflow_dispatch` rehearses packaging without using production keys.
+
+Linux, Windows and macOS each have x64 and arm64 packages. The Android APK
+is arm64 only. The iOS job verifies that the arm64 executable links; it does
+not provision, sign or distribute an iOS app. The launcher checks for newer
+stable packages at startup and every six hours unless disabled in Settings.
+Checking never installs anything. Downloads require consent and SHA-256
+verification, then a separate choice of when to install. On Android the
+system installer makes the final decision. Other desktop programs and
+runtime components have their own versions and are not launcher updates.
+
+### Android
+
+From `launcher/`, set `ANDROID_HOME` and `ANDROID_NDK_HOME` (Linux x64,
+SDK 36, build-tools 36.0.0 and NDK r27d or newer). Install the Rust target
+`aarch64-linux-android`, then run `bash android/build.sh --release`.
+`android/package.sh` takes the path to `librelift_launcher.so`, an unused
+staging directory and the destination APK. Set `RELIFT_LAUNCHER_VERSION`
+before building and `VERSION_CODE` from `release.version_code` before
+packaging. Each minor and patch must fit three digits.
+
+The package script requires `KEYSTORE`, `KEY_ALIAS` and `STORE_PASSWORD`.
+For a disposable test use `LAUNCHER_DEBUG=1` and a test key: this installs
+`dev.relift.launcher.test`, not the release app. For a signed tag the
+workflow expects `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS` and
+`ANDROID_KEYSTORE_PASSWORD` from the repository. Never commit a key.
+The APK and its update must have the same package ID and signing certificate.
+The installer gets read access to the verified APK only, not the cache or
+other projects. No install permission is granted by the app.
+
 ## Linux launcher
 
 The launcher package is a type 2 AppImage only. Build the native binary with
