@@ -154,9 +154,17 @@ void rl_gc_code_invalidate(uint32_t lo, uint32_t n)
     }
 }
 
+static uint64_t report_return(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    return c->lr;
+}
+
 static rl_fn miss(rl_ctx *c, uint64_t target)
 {
-    (void)c;
+    /* BS2 supplies the optional report callback outside lifted code. */
+    if (target == 0x81300000 && !memcmp(rl_gc_mem1(g_m) + 0x1300000, "\x4e\x80\x00\x20", 4))
+        return report_return;
     for (uint32_t i = 0; i < g_fn_count; i++) {
         const code_fn *f = &g_fns[i];
         uint64_t h;

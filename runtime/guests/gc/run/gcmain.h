@@ -77,6 +77,8 @@ int rl_gc_code_init(const rl_unit *const *units, uint32_t count, const rl_gc_cod
  * from its BS2 emulation), the state its interpreter compares against.
  */
 void rl_gc_boot_cpu(rl_ctx *c);
+/** @brief Execute the mounted disc's lifted apploader and return its entry point. */
+bool rl_gc_bs2(rl_gc *m, rl_ctx *c, uint8_t *mem, uint32_t *entry);
 
 /** @brief Counters of the run layer. */
 typedef struct rl_gc_run_stats {
