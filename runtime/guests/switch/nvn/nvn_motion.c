@@ -885,7 +885,9 @@ void nvn_motion_present(replay *r)
             end_scene(r);
         /* the frame's deferred field, now that every capture of the frame is in (nvn_objmotion_frame_end ran) */
         uint64_t due;
-        if (nvn_objmotion_field_due(&due) && M.deferred == now && now->om_gen == due) {
+        /* A game evaluation after the scene ended supersedes the deferred camera estimate. */
+        if (nvn_objmotion_field_due(&due) && M.deferred == now && now->om_gen == due &&
+            rl_fg_latest() - M.field_seen == M.own_fields) {
             uint64_t had = rl_fg_latest();
             field(r, now, M.deferred_before);
             M.own_fields += rl_fg_latest() - had;

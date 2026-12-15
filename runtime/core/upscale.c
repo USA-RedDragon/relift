@@ -739,7 +739,7 @@ bool rl_upscaler_record(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs *i
     if (!motion && !expand && !rl_scenein_decodes(in)) {
         if (!record_choice(u, cmd, in))
             return false;
-        if (u->kind == RL_UPSCALE_IMAGES && rl_upscale_temporal(u->choice))
+        if (u->kind == RL_UPSCALE_IMAGES && in->motion.handle)
             rl_fg_capture(&u->dev, cmd, in);
         return true;
     }
@@ -754,7 +754,7 @@ bool rl_upscaler_record(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs *i
         return false;
     if (!record_choice(u, cmd, &staged) || !rl_scenein_after(u->scene, cmd, in))
         return false;
-    if (rl_upscale_temporal(u->choice)) {
+    if (staged.motion.handle) {
         /* The field maps onto the game's output (in's), not the decode pass's own picture. */
         staged.out = in->out;
         staged.out_rect = in->out_rect;

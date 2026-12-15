@@ -14,6 +14,7 @@
 
 #include <relift/fps.h>
 #include <relift/frame.h>
+#include <relift/framegen.h>
 #include <relift/jitter.h>
 #include <relift/scene_upscale.h>
 #include <relift/settings.h>
@@ -1431,7 +1432,7 @@ int nvn_upscale_run(replay *r, const nvn_upscale_job *j)
                                ui.out_rect.height, ui.out_rect.x, ui.out_rect.y, ow, oh);
         if ((pass || st.nheld + 6 > MAX_HELD) && !nvn_vk_flush(r))
             return nvn_vk_stop(r, "the host device failed a submit");
-        if (temporal && j->sides) {
+        if (j->sides && (temporal || (j->sides == dlss_side_views && rl_fg_wanted()))) {
             int vrc = j->sides(r, j->sides_arg, &ui);
             if (vrc != RL_OK)
                 return vrc;
