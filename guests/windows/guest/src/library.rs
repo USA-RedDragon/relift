@@ -13,8 +13,23 @@ pub const BASE: u64 = 0x10000;
 /// Unsupported relocation, import, TLS or mapping.
 pub fn plan(file: Vec<u8>) -> Result<(Image, ModulePlan), String> {
     let mut img = Image::parse("library.dll", file)?;
-    if !img.pe.is_dll() || img.pe.is_managed() || img.pe.size_of_image > 64 << 20 {
-        return Err("expected native AMD64 DLL up to 64 MiB".into());
+    if !img.pe.is_dll() || img.pe.is_managed() {
+        return Err("expected native AMD64 DLL".into());
+    }
+    let alignment = img.pe.section_alignment;
+    let high = img
+        .pe
+        .sections
+        .iter()
+        .map(|s| u64::from(s.rva) + u64::from(s.mem_size()))
+        .max()
+        .unwrap_or(0);
+    if !alignment.is_power_of_two()
+        || high == 0
+        || high > i32::MAX as u64
+        || high.next_multiple_of(u64::from(alignment)) != u64::from(img.pe.size_of_image)
+    {
+        return Err("invalid PE image extent or alignment".into());
     }
     for (rva, ty) in img.pe.relocations() {
         if ty != 0 && (ty != 10 || img.pe.at(rva).is_none_or(|v| v.len() < 8)) {

@@ -1,12 +1,13 @@
 /* An owned PE32+ DLL, with no CRT and no host runtime entry. */
 typedef unsigned long long word;
 static word state;
+static volatile unsigned char zero[80u << 20];
 static word *volatile relocated = &state;
 int start(void *module, unsigned reason, void *reserved)
 {
     if (reason == 1)
         *relocated = 37;
-    return module && !reserved;
+    return module && !reserved && !zero[sizeof zero - 1];
 }
 __declspec(dllexport) word mix(word a, double b, word c, float d, word e)
 {
