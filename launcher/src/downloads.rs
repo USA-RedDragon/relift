@@ -468,7 +468,8 @@ pub fn totals(views: &[View]) -> Totals {
 /// Milliseconds left at the measured rate, or `None` while there is no rate or no known size.
 pub fn eta_ms(t: &Totals) -> Option<u64> {
     let (size, rate) = (t.size?, t.rate?);
-    (rate > 0).then(|| size.saturating_sub(t.got).saturating_mul(1000) / rate)
+    let left = size.saturating_sub(t.got);
+    (rate > 0 && left > 0).then(|| left.saturating_mul(1000) / rate)
 }
 
 /// Sizes in plain words: 12 MB, 1.4 GB.
@@ -885,6 +886,11 @@ mod tests {
         ];
         assert_eq!(totals(&young).rate, None);
         assert_eq!(eta_ms(&totals(&young)), None);
+        // A finished queue has nothing left to wait for, whatever rate it measured.
+        let finished = vec![v(State::Done, 5_000_000, Some(5_000_000), None)];
+        let mut t = totals(&finished);
+        t.rate = Some(1_000_000);
+        assert_eq!(eta_ms(&t), None, "a completed queue has no time left");
         // An unknown size means no total and no estimate.
         let unknown = vec![v(State::Active, 10, None, Some(5))];
         assert_eq!(totals(&unknown).size, None);
