@@ -3,6 +3,7 @@
 //! `relift-emit`, with the module C ([`cgen`]) the runtime instantiates
 //! (`runtime/cpus/wasm`). See `.work/design/022-wasm-guest.md`.
 
+pub mod bindgen;
 pub mod cgen;
 pub mod frontend;
 pub mod lift;

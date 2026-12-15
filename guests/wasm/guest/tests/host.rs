@@ -1,6 +1,7 @@
 //! The C tests of the wasm-bindgen host runtime (`runtime/guests/wasm/tests`),
 //! each built with its sources and run; every one prints `<name>: ok`.
 
+#[path = "support/scratch.rs"]
 mod support;
 
 use std::path::Path;

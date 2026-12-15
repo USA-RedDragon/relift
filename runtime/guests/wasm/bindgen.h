@@ -1,0 +1,25 @@
+#ifndef RELIFT_WASM_BINDGEN_H
+#define RELIFT_WASM_BINDGEN_H
+
+#include <wasm.h>
+#include "value.h"
+
+typedef struct rlw_bindgen {
+    rlw_realm *realm;
+} rlw_bindgen;
+
+typedef struct rlw_view {
+    uint8_t *data;
+    size_t bytes;
+    unsigned width;
+    char kind;
+} rlw_view;
+
+const rlw_view *rlw_as_view(rlw_realm *r, rlw_val v);
+rlw_val rlw_span(rl_ctx *c, uint8_t *mem, uint32_t addr, uint32_t count, unsigned width, char kind);
+rlw_val rlw_scalar(rlw_realm *r, uint64_t bits, char type);
+rlw_val rlw_enum(rlw_realm *r, const char *const *names, unsigned count, uint32_t i);
+rlw_val rlw_method(rl_ctx *c, rlw_val self, const char *key, const rlw_val *args, unsigned n);
+uint64_t rlw_result(rl_ctx *c, uint8_t *mem, rlw_val v, char type);
+
+#endif

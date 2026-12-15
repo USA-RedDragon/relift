@@ -4,21 +4,8 @@ use std::path::{Path, PathBuf};
 
 use relift_wasm::Built;
 
-/// A fresh scratch folder under the test target folder.
-pub fn scratch(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("the scratch folder is creatable");
-    dir
-}
-
-/// Whether clang is on `PATH`.
-pub fn have_clang() -> bool {
-    relift_proc::command("clang")
-        .arg("--version")
-        .output()
-        .is_ok_and(|o| o.status.success())
-}
+mod scratch;
+pub use scratch::{have_clang, scratch};
 
 /// libuv's sources for Linux, as its CMakeLists.txt lists them.
 const UV_LINUX: &[&str] = &[
@@ -190,6 +177,11 @@ pub fn build_with(dir: &Path, built: &Built, extra: &[(&str, &Built)], main: &st
         relift_cache::write_if_changed(&p, text.as_bytes()).expect("writes");
         sources.push(p);
     }
+    if built.module_c.contains("#include \"bindgen.h\"") {
+        for src in ["value.c", "bindgen.c"] {
+            sources.push(rt.join("guests/wasm").join(src));
+        }
+    }
     sources.push(rt.join("cpus/wasm/wasm.c"));
     sources.push(rt.join("cpus/wasm/wasi.c"));
     let exe = dir.join("prog");
@@ -206,6 +198,7 @@ pub fn build_with(dir: &Path, built: &Built, extra: &[(&str, &Built)], main: &st
     cmd.arg(format!("-I{}", rt.join("core/include").display()));
     cmd.arg(format!("-I{}", rt.join("cpus/wasm/include").display()));
     cmd.arg(format!("-I{}", rt.join("cpus/wasm").display()));
+    cmd.arg(format!("-I{}", rt.join("guests/wasm").display()));
     cmd.arg(format!(
         "-I{}",
         rt.join("third_party/uvwasi/include").display()
