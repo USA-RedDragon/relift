@@ -162,6 +162,11 @@ void computeInterpolatedColor(FfxUInt32x2 iPxPos, out FfxFloat32x3 fInterpolated
         const FfxFloat32 fFrameIndexFactor = FfxFloat32(FrameIndexSinceLastReset() < 10);
         fGameMvBias = ffxLerp(fGameMvBias, 1.0f, fFrameIndexFactor);
 
+#if FFX_FRAMEINTERPOLATION_OPTION_GAME_MOTION_ABSENT
+        // relift: the game gave no motion (a zero field), so its colour is the frames blended in place. The
+        // similarity above stays near 1 for any low contrast frame (grass, sky) and would keep that blend over the flow.
+        fGameMvBias = 0.0f;
+#endif
         fInterpolatedColor = ffxLerp(ofColor, fInterpolatedColor, ffxSaturate(fGameMvBias));
     }
 }

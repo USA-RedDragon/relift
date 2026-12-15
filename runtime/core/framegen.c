@@ -897,6 +897,7 @@ static bool ffx_make(uint64_t cmd, const field *f, bool flow, const rl_fg_frame 
         .previous = { .handle = G.views[0], .width = prev->width, .height = prev->height },
         .out = { .handle = G.fi_out.view, .width = cur->width, .height = cur->height, .image = G.fi_out.image,
                  .format = RLVK_FORMAT_R16G16B16A16_SFLOAT },
+        .optical_flow_only = flow,
         .rect_x = flow ? 0 : (uint32_t)lroundf(f->rect[0] * (float)cur->width),
         .rect_y = flow ? 0 : (uint32_t)lroundf(f->rect[1] * (float)cur->height),
         .rect_w = flow ? 0 : (uint32_t)lroundf(f->rect[2] * (float)cur->width),

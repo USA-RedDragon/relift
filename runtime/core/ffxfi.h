@@ -54,6 +54,8 @@ typedef struct rl_ffxfi_frame_in {
     float frame_ms;
     /** @brief Whether this frame starts over (a cut): nothing is interpolated into it. */
     bool reset;
+    /** @brief Whether the game's motion is absent (a zero field): the flow's colour is trusted over it everywhere. */
+    bool optical_flow_only;
 } rl_ffxfi_frame_in;
 
 /** @brief A new interpolator on d, or NULL (logged) when the device lacks what its passes need. */
