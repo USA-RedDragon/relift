@@ -1586,8 +1586,12 @@ static bool may_draw_lines(const nvn_gfx *st, const pipe_key *k)
 }
 
 /* Count recorded draws, not fixed-state builds: a memo hit skips those, a shadow check builds twice. */
-static void note_conservative_draw(const pipe_key *k)
+static void note_conservative_draw(const pipe_key *k, const nvn_gfx *st)
 {
+    if (k->conservative_raster && k->conservative_dilate != st->conservative_dilate &&
+        NVN_S1_ADD(dilation_clamped) == 0)
+        rl_log(RL_LOG_WARN, "nvn", "conservative dilation requested %g px, applied %g px (host maximum %g, step %g)",
+               0.25 * st->conservative_dilate, 0.25 * k->conservative_dilate, g.conservative_extra_max, g.conservative_step);
     if (!k->conservative_raster || (!g.conservative_degenerate_triangles && g.conservative_base == 0) ||
         (k->topology != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST && k->topology != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP &&
          k->topology != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN))
@@ -1746,11 +1750,14 @@ int nvn_draw_fixed_state(replay *r, pipe_key *k)
         if (((st->code[2] || k->mesh_mode == 1) && g.conservative_degenerate_triangles) ||
             (lines && g.conservative_degenerate_lines))
             return nvn_vk_stop(r, "host conservative rasterization covers degenerate primitives in post-snap mode");
-        float extra = 0.25f * (float)st->conservative_dilate;
-        if (extra > g.conservative_extra_max || (g.conservative_step > 0 && fmodf(extra, g.conservative_step) != 0))
-            return nvn_vk_stop(r, "conservative dilation %g is not representable (host maximum %g, step %g)",
-                               extra, g.conservative_extra_max, g.conservative_step);
+        /* Select the largest guest quarter-pixel step the host can represent without exceeding the request. */
         k->conservative_dilate = st->conservative_dilate;
+        while (k->conservative_dilate) {
+            float extra = 0.25f * (float)k->conservative_dilate;
+            if (extra <= g.conservative_extra_max && (g.conservative_step == 0 || fmodf(extra, g.conservative_step) == 0))
+                break;
+            k->conservative_dilate--;
+        }
     }
     k->sample_mask = st->sample_mask & ((1u << positions) - 1u);
     if (st->last_viewport && !g.multi_viewport)
@@ -4768,7 +4775,7 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     else
         VK(vkCmdDraw)(g.cb, count, st->inst_count, first, st->inst_base);
     nvn_cond_end(st);
-    note_conservative_draw(&k);
+    note_conservative_draw(&k, st);
     AMARK("record: cond+draw");
     nvn_vk_pass_drew(mods[0] ? mods[0]->key : NULL, mods[1] ? mods[1]->key : NULL, xp ? dd.xcount : count);
     AMARK("record: pass drew");
@@ -5311,7 +5318,7 @@ static int draw_mesh_compute(replay *r, module *const *mods, pipe_key *k, const 
     } else {
         VK(vkCmdDrawIndirect)(g.cb, d.mbuf, 4ull * MESH_H_DRAW, 1, 16);
     }
-    note_conservative_draw(&kg);
+    note_conservative_draw(&kg, st);
     nvn_counters_end(counted);
     nvn_vk_end_rendering();
     return RL_OK;

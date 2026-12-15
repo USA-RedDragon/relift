@@ -691,6 +691,7 @@ typedef struct nvn_state_dec {
  */
 typedef struct nvn_s1_counts {
     uint64_t getters, draws, fixed, decodes, mismatches, key_mismatches;
+    uint64_t dilation_clamped; /**< Conservative draws using a smaller host dilation. */
     uint64_t conservative_fallback; /**< Recorded triangle draws with potentially wider conservative coverage. */
 } nvn_s1_counts;
 extern nvn_s1_counts nvn_s1;
