@@ -271,6 +271,83 @@ TEST(nvn_tables_without_the_image_array_records_are_refused_by_name)
     nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
 }
 
+/** @brief Two device descriptions (trimmed from test_nvn_fit.c): the second lacks what the first offers. */
+static const char dev_turnip[] =
+    "{\n \"capabilities\": {\n  \"device\": {\n   \"extensions\": {\n    \"VK_EXT_shader_atomic_float\": 1,\n"
+    "    \"VK_KHR_shader_clock\": 1\n   },\n   \"features\": {\n"
+    "    \"VkPhysicalDeviceFeatures\": { \"shaderInt64\": true },\n"
+    "    \"VkPhysicalDeviceShaderClockFeaturesKHR\": { \"shaderDeviceClock\": true, \"shaderSubgroupClock\": true },\n"
+    "    \"VkPhysicalDeviceVulkan12Features\": { \"shaderBufferInt64Atomics\": true, \"storageBuffer8BitAccess\": false }\n"
+    "   },\n   \"properties\": {\n"
+    "    \"VkPhysicalDeviceProperties\": { \"deviceName\": \"Turnip Adreno (TM) 740\", \"vendorID\": 20803,\n"
+    "     \"limits\": { \"maxComputeWorkGroupInvocations\": 2048, \"maxComputeWorkGroupSize\": [1024, 1024, 1024] } },\n"
+    "    \"VkPhysicalDeviceVulkan11Properties\": { \"subgroupSize\": 128,\n"
+    "     \"subgroupSupportedStages\": [\"VK_SHADER_STAGE_VERTEX_BIT\", \"VK_SHADER_STAGE_FRAGMENT_BIT\"] },\n"
+    "    \"VkPhysicalDeviceVulkan12Properties\": { \"driverID\": \"VK_DRIVER_ID_MESA_TURNIP\" },\n"
+    "    \"ReliftDeviceProbes\": { \"canonicalNan32\": false, \"denormFlushMode32\": true }\n"
+    "   }\n  }\n },\n \"source\": \"relift runtime, Turnip Adreno (TM) 740\"\n}\n";
+
+static const char dev_qualcomm[] =
+    "{\n \"capabilities\": {\n  \"device\": {\n   \"extensions\": {\n    \"VK_EXT_shader_atomic_float\": 1\n   },\n"
+    "   \"features\": {\n"
+    "    \"VkPhysicalDeviceFeatures\": { \"shaderInt64\": false },\n"
+    "    \"VkPhysicalDeviceShaderClockFeaturesKHR\": { \"shaderDeviceClock\": false, \"shaderSubgroupClock\": false },\n"
+    "    \"VkPhysicalDeviceVulkan12Features\": { \"shaderBufferInt64Atomics\": false, \"storageBuffer8BitAccess\": true }\n"
+    "   },\n   \"properties\": {\n"
+    "    \"VkPhysicalDeviceProperties\": { \"deviceName\": \"Adreno (TM) 740\", \"vendorID\": 20803,\n"
+    "     \"limits\": { \"maxComputeWorkGroupInvocations\": 1024, \"maxComputeWorkGroupSize\": [1024, 1024, 1024] } },\n"
+    "    \"VkPhysicalDeviceVulkan11Properties\": { \"subgroupSize\": 64,\n"
+    "     \"subgroupSupportedStages\": [\"VK_SHADER_STAGE_FRAGMENT_BIT\"] },\n"
+    "    \"VkPhysicalDeviceVulkan12Properties\": { \"driverID\": \"VK_DRIVER_ID_QUALCOMM_PROPRIETARY\" },\n"
+    "    \"ReliftDeviceProbes\": { \"canonicalNan32\": false, \"denormFlushMode32\": false }\n"
+    "   }\n  }\n },\n \"source\": \"relift runtime, Adreno (TM) 740\"\n}\n";
+
+static void write_device(const char *dir, const char *name, const char *text) { write_named(dir, name, text); }
+
+/**
+ * @brief The native table has its own device record (table-native.device): a native table made for a device that
+ * offers what this one lacks is refused when the tables load, naming the table, not stopped at a program mid-run
+ * (the table of another device bound a memory set the Thor does not bind). Without the record the exact table's
+ * device is what is checked, as before.
+ */
+TEST(nvn_a_native_table_made_for_another_device_is_refused_at_load)
+{
+    char dir[PATH_MAX], why[3072] = "";
+    CHECK(make_scratch(dir));
+    setenv("RELIFT_NVN_TABLES", dir, 1);
+    setenv("RELIFT_NVN_SHADERS", dir, 1);
+    unsetenv("RELIFT_NVN_TABLE_STAMP");
+    unsetenv("RELIFT_NVN_TABLE_DEVICE");
+    write_device(dir, "device.json", dev_qualcomm);
+    write_stamp(dir, "0123456789abcdef\n");
+    write_device(dir, "table.device", dev_qualcomm);
+    write_named(dir, "table-native.rlspv", "RLSPV002");
+    write_named(dir, "table-native.stamp", "0123456789abcdef-native\n");
+    rl_nvn_set_table_stamp("0123456789abcdef");
+    set_math("native");
+    /* No native record: the exact table's device is taken, which fits. */
+    CHECK(nvn_shader_stamp_check(why, sizeof why));
+    /* A native record of a device this one lacks features of: refused, naming the native table. */
+    write_device(dir, "table-native.device", dev_turnip);
+    nvn_shader_tables_repick();
+    CHECK(!nvn_shader_stamp_check(why, sizeof why));
+    CHECK(strstr(why, "table-native.device") != NULL);
+    CHECK(strstr(why, "shaderInt64") != NULL);
+    /* The exact math run still reads the exact table and its record. */
+    set_math("exact");
+    CHECK(nvn_shader_stamp_check(why, sizeof why));
+    /* The record of this device: taken. */
+    write_device(dir, "table-native.device", dev_qualcomm);
+    set_math("native");
+    CHECK(nvn_shader_stamp_check(why, sizeof why));
+    set_math("exact");
+    rl_nvn_set_table_stamp(NULL);
+    nvn_shader_tables_repick();
+    unsetenv("RELIFT_NVN_TABLES");
+    unsetenv("RELIFT_NVN_SHADERS");
+    nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
+}
+
 TEST(nvn_tables_without_a_stamp_are_refused_when_the_build_expects_one)
 {
     char dir[PATH_MAX], why[512] = "";

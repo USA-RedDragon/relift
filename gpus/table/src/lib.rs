@@ -63,6 +63,18 @@ pub const STAMP_FILE: &str = "table.stamp";
 /// made for.
 pub const DEVICE_FILE: &str = "table.device";
 
+/// The device file of the tables of `math`: [`DEVICE_FILE`] for exact math,
+/// `table-native.device` for native math. The two sets can be made apart, for
+/// different devices, so each names its own; the runtime checks the one of the
+/// tables it reads (nvn_shader.c).
+#[must_use]
+pub fn device_file(math: Math) -> String {
+    match math {
+        Math::Exact => DEVICE_FILE.to_string(),
+        m => format!("table-{}.device", m.name()),
+    }
+}
+
 /// The refusals' file in the folder.
 pub const FAILED: &str = "failed.txt";
 
@@ -1013,9 +1025,9 @@ pub fn translate_traced(
         &interface_table(&interface),
     )?;
     match device {
-        Some(d) => relift_cache::write_if_changed(&dir.join(DEVICE_FILE), d).map(drop)?,
+        Some(d) => relift_cache::write_if_changed(&dir.join(device_file(math)), d).map(drop)?,
         None => {
-            let _ = std::fs::remove_file(dir.join(DEVICE_FILE));
+            let _ = std::fs::remove_file(dir.join(device_file(math)));
         }
     }
     write_stamp_of(dir, math)?;
@@ -1767,6 +1779,41 @@ pub(crate) mod tests {
 
     fn words(ws: &[u128]) -> Vec<u8> {
         ws.iter().flat_map(|w| w.to_le_bytes()).collect()
+    }
+
+    #[test]
+    fn the_native_tables_carry_their_own_device_record() {
+        let d = scratch("nativedev");
+        let src = d.join("src");
+        std::fs::create_dir_all(src.join("programs")).unwrap();
+        let code = words(&[exit(), bra_self()]);
+        relift_cache::write_if_changed(
+            &src.join("programs")
+                .join(format!("{}.bin", hex(&sha256(&code)))),
+            &code,
+        )
+        .unwrap();
+        let set = Programs::dir(&src).unwrap();
+        let all = |_: usize, _: usize| true;
+        translate_math(
+            &set,
+            Some(CAPS.as_bytes()),
+            &d.join("n"),
+            1,
+            Math::Native,
+            &all,
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read(d.join("n").join(device_file(Math::Native))).unwrap(),
+            CAPS.as_bytes()
+        );
+        assert!(
+            !d.join("n").join(DEVICE_FILE).exists(),
+            "exact record not made by a native run"
+        );
+        assert_eq!(device_file(Math::Native), "table-native.device");
+        assert_eq!(device_file(Math::Exact), DEVICE_FILE);
     }
 
     #[test]

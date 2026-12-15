@@ -12,6 +12,8 @@
 #include "nvn/nvn_priv.h"
 #include "tc.h"
 
+#include <relift/settings.h>
+
 #include <dirent.h>
 #include <ftw.h>
 #include <limits.h>
@@ -684,6 +686,54 @@ TEST(nvn_a_trace_table_is_never_replaced_by_the_device_tables)
     nvn_xlate_wait();
     CHECK(nvn_xlate_table_dir() == NULL);
     CHECK(!strcmp(nvn_shader_table_dir(), tdir));
+    rl_nvn_set_table_stamp(NULL);
+    unsetenv("RELIFT_NVN_TABLES");
+    unsetenv("RELIFT_NVN_SHADERS");
+    nftw(dir, rm_entry, 8, FTW_DEPTH | FTW_PHYS);
+}
+
+/**
+ * @brief The run-time translation makes exact tables only. With gpu.math at native and a native table of another
+ * translator in the table folder it makes nothing (a 55 s translation of tables the run does not read), leaves the
+ * folder alone, and the stamp check refuses at once, naming the native table and why it is not made here.
+ */
+TEST(nvn_a_stale_native_table_is_refused_without_making_exact_tables)
+{
+    char dir[PATH_MAX], path[PATH_MAX + 64], why[3072] = "";
+    CHECK(make_scratch(dir));
+    snprintf(path, sizeof path, "%s/device.json", dir);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    fputs("{}\n", f);
+    fclose(f);
+    static const char *const files[][2] = { { "table-native.rlspv", "RLSPV002" },
+                                            { "table-native.rlspi", "RLSPI005" },
+                                            { "table-native.stamp", "ffffffffffffffff-native\n" } };
+    for (int i = 0; i < 3; i++) {
+        snprintf(path, sizeof path, "%s/%s", dir, files[i][0]);
+        f = fopen(path, "wb");
+        CHECK(f != NULL);
+        fputs(files[i][1], f);
+        fclose(f);
+    }
+    setenv("RELIFT_NVN_SHADERS", dir, 1);
+    setenv("RELIFT_NVN_TABLES", dir, 1);
+    unsetenv("RELIFT_NVN_XLATE");
+    unsetenv("RELIFT_NVN_TABLE_STAMP");
+    rl_settings_declare_runtime();
+    CHECK(rl_settings_set("gpu.math", "native") == RL_SETTING_OK);
+    nvn_shader_tables_repick();
+    rl_nvn_set_table_stamp(rlx_stamp());
+    nvn_xlate_start();
+    nvn_xlate_wait();
+    CHECK(nvn_xlate_table_dir() == NULL);
+    snprintf(path, sizeof path, "%s/tables", dir);
+    CHECK(access(path, F_OK) != 0);
+    CHECK(!nvn_shader_stamp_check(why, sizeof why));
+    CHECK(strstr(why, "ffffffffffffffff-native") != NULL);
+    CHECK(strstr(why, "native-math") != NULL && strstr(why, "relift shaders --math native") != NULL);
+    CHECK(rl_settings_set("gpu.math", "exact") == RL_SETTING_OK);
+    nvn_shader_tables_repick();
     rl_nvn_set_table_stamp(NULL);
     unsetenv("RELIFT_NVN_TABLES");
     unsetenv("RELIFT_NVN_SHADERS");
