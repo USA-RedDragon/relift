@@ -16,6 +16,9 @@ name = "relift-launcher"
 path = "src/main.rs"
 
 [dependencies]
+tar = { version = "=0.4.46", default-features = false }
+tempfile = "=3.27.0"
+zstd = "=0.14.5"
 semver = "=1.0.28"
 relift-cache = { path = "../core/cache" }
 egui = { version = "=0.35.0", default-features = false, features = ["default_fonts"] }

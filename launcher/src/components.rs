@@ -3,6 +3,7 @@
 //!
 //! Nothing here chooses for the user. A plan holds exactly the files that match the picks, and
 //! nothing is fetched until the picks are handed to the download queue.
+pub(crate) mod install;
 use crate::downloads::Item;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -169,11 +170,6 @@ pub fn plan(catalog: &Catalog, selection: &Selection, host: &str, have: &Install
     plan
 }
 
-/// Where a component's file lives once installed.
-pub fn dest(root: &Path, c: &Component) -> PathBuf {
-    root.join(c.id()).join(&c.version).join(c.file_name())
-}
-
 /// The queue item for a component.
 pub fn item(root: &Path, c: &Component) -> Item {
     Item {
@@ -181,7 +177,7 @@ pub fn item(root: &Path, c: &Component) -> Item {
         url: c.url.clone(),
         size: Some(c.size),
         sha256: c.sha256.clone(),
-        dest: dest(root, c),
+        dest: root.join(c.id()).join(&c.version),
     }
 }
 
@@ -201,6 +197,7 @@ pub struct Installed(pub Vec<Present>);
 
 #[derive(Serialize, Deserialize)]
 struct Record {
+    size: u64,
     kind: Kind,
     title: String,
 }
@@ -231,22 +228,29 @@ impl Installed {
             };
             for v in versions.flatten().filter(|e| e.path().is_dir()) {
                 let dir = v.path();
+                if v.file_name().to_string_lossy().starts_with('.') {
+                    continue;
+                }
                 let Some(record) = std::fs::read_to_string(dir.join(RECORD))
                     .ok()
                     .and_then(|t| serde_json::from_str::<Record>(&t).ok())
                 else {
                     continue;
                 };
-                let size: u64 = std::fs::read_dir(&dir)
-                    .into_iter()
-                    .flatten()
-                    .flatten()
-                    .filter(|e| e.file_name() != RECORD)
-                    .filter_map(|e| e.metadata().ok())
-                    .filter(|m| m.is_file())
-                    .map(|m| m.len())
-                    .sum();
-                if size == 0 {
+                let size = record.size;
+                let ready = match record.kind {
+                    Kind::Runtime => dir.join("runtime/core/core.h").is_file(),
+                    Kind::Cli => {
+                        let host = id.file_name();
+                        let Some(host) =
+                            host.to_str().and_then(|id| id.strip_prefix("relift-cli-"))
+                        else {
+                            continue;
+                        };
+                        dir.join(cli_name(host)).is_file()
+                    }
+                };
+                if size == 0 || !ready {
                     continue;
                 }
                 found.push(Present {
@@ -263,15 +267,13 @@ impl Installed {
     }
 }
 
-/// Records that `c` finished downloading, so a scan lists it.
-pub fn record_installed(root: &Path, c: &Component) -> std::io::Result<()> {
-    let record = Record {
-        kind: c.kind,
-        title: c.title(),
+pub(crate) fn cli_name(host: &str) -> String {
+    let suffix = if host.starts_with("windows-") {
+        ".exe"
+    } else {
+        ""
     };
-    let text = serde_json::to_string_pretty(&record).map_err(std::io::Error::other)?;
-    relift_cache::write_if_changed(&dest(root, c).with_file_name(RECORD), text.as_bytes())?;
-    Ok(())
+    format!("relift-{host}{suffix}")
 }
 
 /// Removes one installed version from disk and from every pin that named it.
@@ -458,6 +460,22 @@ mod tests {
         crate::releases::fixture(path.to_str().unwrap(), false, None).unwrap()
     }
 
+    fn installed_fixture(root: &Path, c: &Component, size: u64) {
+        let dir = root.join(c.id()).join(&c.version);
+        std::fs::create_dir_all(dir.join("runtime/core")).unwrap();
+        crate::fixture_file(dir.join("runtime/core/core.h"), vec![1; size as usize]).unwrap();
+        crate::fixture_file(
+            dir.join(RECORD),
+            serde_json::to_vec(&Record {
+                kind: c.kind,
+                title: c.title(),
+                size,
+            })
+            .unwrap(),
+        )
+        .unwrap();
+    }
+
     fn set(items: &[&str]) -> BTreeSet<String> {
         items.iter().map(|s| s.to_string()).collect()
     }
@@ -564,9 +582,7 @@ mod tests {
             .iter()
             .find(|c| c.id() == "runtime-gb-linux-x64")
             .unwrap();
-        std::fs::create_dir_all(dest(&dir, gb).parent().unwrap()).unwrap();
-        crate::fixture_file(dest(&dir, gb), b"runtime").unwrap();
-        record_installed(&dir, gb).unwrap();
+        installed_fixture(&dir, gb, 7);
         let have = Installed::scan(&dir);
         assert!(have.has("runtime-gb-linux-x64", "0.10.0"));
         let sel = Selection {
@@ -617,9 +633,7 @@ mod tests {
         for version in ["0.9.0", "0.10.0"] {
             let mut v = gb.clone();
             v.version = version.into();
-            std::fs::create_dir_all(dest(&dir, &v).parent().unwrap()).unwrap();
-            crate::fixture_file(dest(&dir, &v), vec![1u8; 1000]).unwrap();
-            record_installed(&dir, &v).unwrap();
+            installed_fixture(&dir, &v, 1000);
         }
         let have = Installed::scan(&dir);
         let versions: Vec<_> = have

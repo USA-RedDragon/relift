@@ -23,6 +23,7 @@ pub struct Manager {
     queue: DownloadQueue,
     wanted: HashMap<DownloadId, Component>,
     installed: Installed,
+    cli: Option<PathBuf>,
     pins: Pins,
     /// Time with at least one file downloading, since the list was last empty.
     active_time: Duration,
@@ -64,6 +65,7 @@ impl Manager {
         };
         let mut m = Self {
             installed: Installed::default(),
+            cli: None,
             pins: Pins::default(),
             active_time: Duration::ZERO,
             last_tick: None,
@@ -101,17 +103,30 @@ impl Manager {
 
     pub fn set_host(&mut self, host: &str) {
         self.host = host.into();
+        self.rescan();
     }
 
     fn rescan(&mut self) {
         if let Some(root) = &self.root {
             self.installed = Installed::scan(root);
+            let id = format!("relift-cli-{}", self.host);
+            self.cli = self.installed.versions(&id).first().map(|p| {
+                let binary = root
+                    .join(&id)
+                    .join(&p.version)
+                    .join(components::cli_name(&self.host));
+                std::path::absolute(&binary).unwrap_or(binary)
+            });
             self.pins = Pins::load(root);
         }
     }
 
     pub fn catalog(&self) -> Result<&Catalog, &str> {
         self.catalog.as_ref().map_err(String::as_str)
+    }
+
+    pub(crate) fn installed_cli(&self) -> Option<&std::path::Path> {
+        self.cli.as_deref()
     }
 
     pub fn installed(&self) -> &Installed {
@@ -186,7 +201,7 @@ impl Manager {
         }
         let mut added = 0;
         for c in files {
-            let id = self.queue.add(components::item(&root, &c));
+            let id = self.queue.add_component(&root, &c);
             if self.wanted.insert(id, c).is_none() {
                 added += 1;
             }
@@ -260,23 +275,11 @@ impl Manager {
             }
         }
         self.queue.tick();
-        let Some(root) = self.root.clone() else {
-            return;
-        };
-        let done: Vec<DownloadId> = self
-            .queue
-            .views()
-            .into_iter()
-            .filter(|v| v.state == crate::downloads::State::Done)
-            .map(|v| v.id)
-            .filter(|id| self.wanted.contains_key(id))
-            .collect();
         let mut changed = false;
-        for id in done {
-            if let Some(c) = self.wanted.remove(&id) {
-                if components::record_installed(&root, &c).is_ok() {
-                    changed = true;
-                }
+        for view in self.queue.views() {
+            if view.state == crate::downloads::State::Done && self.wanted.remove(&view.id).is_some()
+            {
+                changed = true;
             }
         }
         if changed {
@@ -321,6 +324,56 @@ mod tests {
         d
     }
 
+    fn archive(guest: &str, fault: &str) -> Vec<u8> {
+        let mut tar = tar::Builder::new(Vec::new());
+        let mut paths = vec![
+            "runtime/core/core.h".to_string(),
+            format!("runtime/guests/{guest}/entry.c"),
+            "guests/gb/devices/Cargo.toml".into(),
+            "gpus/xlate/Cargo.toml".into(),
+            "cpus/rtcode/Cargo.toml".into(),
+        ];
+        if fault == "layout" {
+            paths.remove(0);
+        }
+        if fault == "duplicate" {
+            paths.push(paths[0].clone());
+        }
+        if fault == "directory" {
+            let mut header = tar::Header::new_gnu();
+            header.set_entry_type(tar::EntryType::Directory);
+            header.set_size(0);
+            header.set_cksum();
+            tar.append_data(&mut header, "runtime/core/", std::io::empty())
+                .unwrap();
+        }
+        for path in paths {
+            let mut header = tar::Header::new_gnu();
+            header.set_mode(0o644);
+            header.set_size(4);
+            header.set_cksum();
+            tar.append_data(&mut header, path, &b"data"[..]).unwrap();
+        }
+        if matches!(fault, "link" | "escape") {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(0);
+            if fault == "link" {
+                header.set_entry_type(tar::EntryType::Symlink);
+                header.set_link_name("../../outside").unwrap();
+                header.set_path("runtime/link").unwrap();
+            } else {
+                header.as_mut_bytes()[..10].copy_from_slice(b"../outside");
+            }
+            header.set_cksum();
+            tar.append(&header, std::io::empty()).unwrap();
+        }
+        let mut bytes = zstd::encode_all(&tar.into_inner().unwrap()[..], 1).unwrap();
+        if fault == "broken" {
+            bytes.truncate(bytes.len() / 2);
+        }
+        bytes
+    }
+
     /// A release folder: an index plus the files it lists, checksums included.
     fn release(name: &str) -> (PathBuf, String) {
         let rel = dir(&format!("{name}-rel"));
@@ -331,7 +384,11 @@ mod tests {
             "runtime-gb-linux-x64.tar.zst",
             "runtime-switch-linux-x64.tar.zst",
         ] {
-            let body = format!("contents of {file}").into_bytes();
+            let body = match file {
+                "relift-linux-x64" => b"cli".to_vec(),
+                "runtime-gb-linux-x64.tar.zst" => archive("gb", name),
+                _ => archive("switch", name),
+            };
             crate::fixture_file(rel.join(file), &body).unwrap();
             let sha: String = Sha256::digest(&body)
                 .iter()
@@ -386,6 +443,18 @@ mod tests {
         assert_eq!(m.views()[0].state, State::Done);
         let ids: Vec<_> = m.installed().0.iter().map(|p| p.id.clone()).collect();
         assert_eq!(ids, ["runtime-gb-linux-x64"]);
+        let runtime = m
+            .runtime_for("gb", "linux-x64", "test")
+            .expect("unpacked for builds");
+        let version = root.join("runtime-gb-linux-x64/1.0.0");
+        assert_eq!(runtime.dir, version.join("runtime"));
+        assert_eq!(
+            std::fs::read(version.join("guests/gb/devices/Cargo.toml")).unwrap(),
+            b"data"
+        );
+        assert!(version.join("runtime/core/core.h").is_file());
+        assert!(!version.join("runtime-gb-linux-x64.tar.zst").exists());
+        assert_eq!(m.installed().0[0].size, 20);
         assert!(!root.join("relift-cli-linux-x64").exists());
         assert!(!root.join("runtime-switch-linux-x64").exists());
         // Picking it again plans nothing: it is installed.
@@ -403,6 +472,19 @@ mod tests {
         settle(&mut m);
         let ids: Vec<_> = m.installed().0.iter().map(|p| p.id.clone()).collect();
         assert_eq!(ids, ["relift-cli-linux-x64"]);
+        let root = m.root.clone().unwrap();
+        let exe = root.join("relift-cli-linux-x64/1.0.0/relift-linux-x64");
+        assert_eq!(std::fs::read(&exe).unwrap(), b"cli");
+        assert!(Installed::scan(&root).has("relift-cli-linux-x64", "1.0.0"));
+        let mut backend = crate::Backend::new(vec![], None);
+        backend.select_cli(&m);
+        assert_eq!(backend.cli(), Some(exe.as_path()));
+        let mut explicit = crate::Backend::new(vec![], Some("custom".into()));
+        explicit.select_cli(&m);
+        assert_eq!(explicit.cli(), Some(std::path::Path::new("custom")));
+        m.remove("relift-cli-linux-x64", "1.0.0");
+        backend.select_cli(&m);
+        assert_eq!(backend.cli(), None);
     }
 
     #[test]
@@ -554,6 +636,49 @@ mod tests {
             ]);
             let catalog = crate::releases::fixture(&url, true, Some(&dir(name))).unwrap();
             assert_eq!(catalog.components[0].version, expected);
+        }
+    }
+    #[test]
+    fn invalid_archives_never_publish_a_record_or_leave_a_partial_tree() {
+        for fault in ["layout", "link", "escape", "duplicate", "broken"] {
+            let (_, index) = release(fault);
+            let root = dir(&format!("invalid-{fault}"));
+            let mut m = Manager::new(Some(root.clone()), Some(&index), Arc::new(FileTransport));
+            m.selection.guests.insert("gb".into());
+            m.selection.hosts.insert("linux-x64".into());
+            assert_eq!(m.download_selected(), 1);
+            settle(&mut m);
+            assert!(matches!(&m.views()[0].state, State::Failed(_)), "{fault}");
+            assert!(Installed::scan(&root).0.is_empty());
+            assert!(!root.join("runtime-gb-linux-x64/1.0.0").exists());
+            assert!(!root.join("runtime-gb-linux-x64/outside").exists());
+        }
+    }
+    #[test]
+    fn runtime_archives_accept_explicit_directory_entries() {
+        let (_, index) = release("directory");
+        let mut m = Manager::new(Some(dir("dirs")), Some(&index), Arc::new(FileTransport));
+        m.selection.guests.insert("gb".into());
+        m.selection.hosts.insert("linux-x64".into());
+        m.download_selected();
+        settle(&mut m);
+        assert_eq!(m.views()[0].state, State::Done);
+    }
+    #[test]
+    fn releases_offer_runtime_archives_for_cross_builds() {
+        for host in ["android-x64", "ios-sim-arm64"] {
+            let name = format!("runtime-gb-{host}");
+            let (url, _) = server(vec![
+                ("200 OK", API.replace("runtime-gb-linux-x64", &name)),
+                ("200 OK", sums().replace("runtime-gb-linux-x64", &name)),
+            ]);
+            let mut m = Manager::new(Some(dir(host)), Some(&url), Arc::new(AnyTransport));
+            m.selection.guests.insert("gb".into());
+            m.selection.hosts.insert(host.into());
+            assert_eq!(
+                m.plan().fetch.iter().map(Component::id).collect::<Vec<_>>(),
+                [name]
+            );
         }
     }
 }

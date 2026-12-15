@@ -23,6 +23,7 @@ pub struct Backend {
     paths: Vec<PathBuf>,
     catalog: Arc<Catalog>,
     queue: Arc<Mutex<BuildQueue>>,
+    explicit_cli: bool,
     cli: Option<PathBuf>,
     cancel: Arc<AtomicBool>,
     running: BTreeMap<String, std::process::Child>,
@@ -38,6 +39,7 @@ impl Backend {
             paths,
             catalog,
             queue: Arc::new(Mutex::new(BuildQueue::with_limit(CONCURRENT_BUILDS))),
+            explicit_cli: cli.is_some(),
             cli: cli.map(|p| {
                 if p.is_relative() && p.components().count() > 1 {
                     std::path::absolute(&p).unwrap_or(p)
@@ -130,7 +132,14 @@ impl Backend {
     pub fn paths(&self) -> &[PathBuf] {
         &self.paths
     }
-    /// The relift binary given with `--cli`, if any.
+    /// Follow component installs and removals unless --cli fixed the executable.
+    pub fn select_cli(&mut self, components: &crate::Manager) {
+        if !self.explicit_cli && self.cli() != components.installed_cli() {
+            self.cli = components.installed_cli().map(Into::into);
+        }
+    }
+
+    /// The explicit or installed relift binary, if any.
     pub fn cli(&self) -> Option<&std::path::Path> {
         self.cli.as_deref()
     }
