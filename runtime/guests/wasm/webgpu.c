@@ -1,5 +1,6 @@
 #include "webgpu.h"
 #include <webgpu-headers/webgpu.h>
+#include <wgpu.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,7 +16,7 @@ static const entry api[] = {
 };
 #undef RLW_GPU_METHOD
 
-typedef enum { INSTANCE, ADAPTER, DEVICE, BUFFER, RANGE } kind;
+typedef enum { INSTANCE, ADAPTER, DEVICE, BUFFER, RANGE, QUEUE, TEXTURE, VIEW, ENCODER, PASS, COMMANDS } kind;
 typedef struct resource {
     kind type;
     union {
@@ -23,6 +24,12 @@ typedef struct resource {
         WGPUAdapter adapter;
         WGPUDevice device;
         WGPUBuffer buffer;
+        WGPUQueue queue;
+        WGPUTexture texture;
+        WGPUTextureView view;
+        WGPUCommandEncoder encoder;
+        WGPURenderPassEncoder pass;
+        WGPUCommandBuffer commands;
         void *ptr;
     } h;
     size_t size;
@@ -37,6 +44,12 @@ static void release(void *p)
     case ADAPTER: wgpuAdapterRelease(obj->h.adapter); break;
     case DEVICE: wgpuDeviceRelease(obj->h.device); break;
     case BUFFER: wgpuBufferRelease(obj->h.buffer); break;
+    case QUEUE: wgpuQueueRelease(obj->h.queue); break;
+    case TEXTURE: wgpuTextureRelease(obj->h.texture); break;
+    case VIEW: wgpuTextureViewRelease(obj->h.view); break;
+    case ENCODER: wgpuCommandEncoderRelease(obj->h.encoder); break;
+    case PASS: wgpuRenderPassEncoderRelease(obj->h.pass); break;
+    case COMMANDS: wgpuCommandBufferRelease(obj->h.commands); break;
     case RANGE: break;
     }
     free(obj);
@@ -142,6 +155,213 @@ static rlw_val create_buffer(rlw_realm *r, void *data, rlw_val self, const rlw_v
     return out;
 }
 
+static double number(rlw_realm *r, rlw_val obj, const char *name, double fallback)
+{
+    rlw_val v = rlw_get(r,obj,name);
+    double val = v == RLW_UNDEFINED ? fallback : rlw_num(r,v);
+    rlw_release(r,v);
+    return val;
+}
+
+static int equals(rlw_realm *r, rlw_val obj, const char *name, const char *text)
+{
+    rlw_val v = rlw_get(r,obj,name);
+    size_t len;
+    const char *s = rlw_str(r,v,&len);
+    int ok = s && len == strlen(text) && !memcmp(s,text,len);
+    rlw_release(r,v);
+    return ok;
+}
+
+static rlw_val create_view(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data; (void)a; (void)n;
+    resource *p = get(r,self,TEXTURE);
+    if (!p)
+        return RLW_UNDEFINED;
+    WGPUTextureView view = wgpuTextureCreateView(p->h.texture,NULL);
+    return view ? wrap(r,"GPUTextureView",(resource){.type=VIEW,.h.view=view}) : RLW_UNDEFINED;
+}
+
+static rlw_val create_texture(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data;
+    resource *p = get(r,self,DEVICE);
+    if (!p || !n)
+        return RLW_UNDEFINED;
+    rlw_val size = rlw_get(r,a[0],"size");
+    double width = number(r,size,"width",0), height = number(r,size,"height",1);
+    double layers = number(r,size,"depthOrArrayLayers",1), usage = number(r,a[0],"usage",0);
+    rlw_release(r,size);
+    if (!integer(width,UINT32_MAX) || !integer(height,UINT32_MAX) || !integer(layers,UINT32_MAX) ||
+        !integer(usage,31) || !width || !height || !layers || !usage)
+        return RLW_UNDEFINED;
+    WGPUTextureDescriptor desc = WGPU_TEXTURE_DESCRIPTOR_INIT;
+    if (equals(r,a[0],"format","rgba8unorm")) desc.format = WGPUTextureFormat_RGBA8Unorm;
+    else if (equals(r,a[0],"format","bgra8unorm")) desc.format = WGPUTextureFormat_BGRA8Unorm;
+    else return RLW_UNDEFINED;
+    desc.usage = (uint64_t)usage;
+    desc.dimension = WGPUTextureDimension_2D;
+    desc.size = (WGPUExtent3D){(uint32_t)width,(uint32_t)height,(uint32_t)layers};
+    WGPUTexture texture = wgpuDeviceCreateTexture(p->h.device,&desc);
+    if (!texture)
+        return RLW_UNDEFINED;
+    rlw_val obj = wrap(r,"GPUTexture",(resource){.type=TEXTURE,.h.texture=texture});
+    bind(r,obj,"wgpuTextureCreateView",create_view);
+    return obj;
+}
+
+static rlw_val end_pass(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data; (void)a; (void)n;
+    resource *p = get(r,self,PASS);
+    if (p && !p->generation) {
+        wgpuRenderPassEncoderEnd(p->h.pass);
+        p->generation++;
+    }
+    return RLW_UNDEFINED;
+}
+
+static rlw_val begin_pass(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data;
+    resource *p = get(r,self,ENCODER);
+    if (!p || p->generation || !n)
+        return RLW_UNDEFINED;
+    rlw_val colors = rlw_get(r,a[0],"colorAttachments");
+    unsigned count = rlw_length(r,colors);
+    WGPURenderPassColorAttachment attachments[8];
+    int ok = count && count <= 8;
+    for (unsigned i=0;ok && i<count;i++) {
+        rlw_val item = rlw_index(r,colors,i), view = rlw_get(r,item,"view"), clear = rlw_get(r,item,"clearValue");
+        resource *v = get(r,view,VIEW);
+        WGPURenderPassColorAttachment c = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
+        c.view = v ? v->h.view : NULL;
+        c.loadOp = equals(r,item,"loadOp","clear") ? WGPULoadOp_Clear : WGPULoadOp_Load;
+        c.storeOp = equals(r,item,"storeOp","store") ? WGPUStoreOp_Store : WGPUStoreOp_Discard;
+        double values[4];
+        const char *names[] = {"r","g","b","a"};
+        ok = c.view != NULL;
+        for (unsigned j=0;j<4;j++) {
+            rlw_val x = rlw_index(r,clear,j);
+            values[j] = x == RLW_UNDEFINED ? number(r,clear,names[j],0) : rlw_num(r,x);
+            ok = ok && isfinite(values[j]);
+            rlw_release(r,x);
+        }
+        c.clearValue = (WGPUColor){values[0],values[1],values[2],values[3]};
+        attachments[i] = c;
+        rlw_release(r,clear); rlw_release(r,view); rlw_release(r,item);
+    }
+    rlw_release(r,colors);
+    if (!ok)
+        return RLW_UNDEFINED;
+    WGPURenderPassDescriptor desc = WGPU_RENDER_PASS_DESCRIPTOR_INIT;
+    desc.colorAttachmentCount = count;
+    desc.colorAttachments = attachments;
+    WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(p->h.encoder,&desc);
+    if (!pass)
+        return RLW_UNDEFINED;
+    rlw_val obj = wrap(r,"GPURenderPassEncoder",(resource){.type=PASS,.h.pass=pass});
+    bind(r,obj,"wgpuRenderPassEncoderEnd",end_pass);
+    return obj;
+}
+
+static rlw_val finish(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data; (void)a; (void)n;
+    resource *p = get(r,self,ENCODER);
+    if (!p || p->generation)
+        return RLW_UNDEFINED;
+    p->generation++;
+    WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(p->h.encoder,NULL);
+    return cmd ? wrap(r,"GPUCommandBuffer",(resource){.type=COMMANDS,.h.commands=cmd}) : RLW_UNDEFINED;
+}
+
+static rlw_val create_encoder(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data; (void)a; (void)n;
+    resource *p = get(r,self,DEVICE);
+    if (!p)
+        return RLW_UNDEFINED;
+    WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(p->h.device,NULL);
+    if (!encoder)
+        return RLW_UNDEFINED;
+    rlw_val obj = wrap(r,"GPUCommandEncoder",(resource){.type=ENCODER,.h.encoder=encoder});
+    bind(r,obj,"wgpuCommandEncoderBeginRenderPass",begin_pass);
+    bind(r,obj,"wgpuCommandEncoderFinish",finish);
+    return obj;
+}
+
+static rlw_val submit(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data;
+    resource *p = get(r,self,QUEUE);
+    if (!p || !n)
+        return RLW_UNDEFINED;
+    unsigned count = rlw_length(r,a[0]);
+    WGPUCommandBuffer *cmd = calloc(count,sizeof *cmd);
+    if (count && !cmd)
+        abort();
+    for (unsigned i=0;i<count;i++) {
+        rlw_val v = rlw_index(r,a[0],i);
+        resource *c = get(r,v,COMMANDS);
+        rlw_release(r,v);
+        if (!c || c->generation) {
+            free(cmd);
+            return RLW_UNDEFINED;
+        }
+        c->generation++;
+        cmd[i] = c->h.commands;
+    }
+    wgpuQueueSubmit(p->h.queue,count,cmd);
+    free(cmd);
+    return RLW_UNDEFINED;
+}
+
+static void map_done(WGPUMapAsyncStatus status, WGPUStringView message, void *user, void *unused)
+{
+    (void)message; (void)unused;
+    *(int *)user = status == WGPUMapAsyncStatus_Success;
+}
+
+int rlw_gpu_read_pixel(rlw_realm *r, rlw_val device, rlw_val texture, uint8_t pixel[4])
+{
+    resource *d = get(r,device,DEVICE), *t = get(r,texture,TEXTURE);
+    if (!d || !t || !(wgpuTextureGetUsage(t->h.texture) & WGPUTextureUsage_CopySrc))
+        return 0;
+    WGPUBufferDescriptor desc = WGPU_BUFFER_DESCRIPTOR_INIT;
+    desc.size = 256;
+    desc.usage = WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
+    WGPUBuffer buffer = wgpuDeviceCreateBuffer(d->h.device,&desc);
+    WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(d->h.device,NULL);
+    WGPUTexelCopyBufferInfo dst = WGPU_TEXEL_COPY_BUFFER_INFO_INIT;
+    dst.buffer = buffer;
+    dst.layout.bytesPerRow = 256;
+    WGPUTexelCopyTextureInfo src = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+    src.texture = t->h.texture;
+    WGPUExtent3D extent = {1,1,1};
+    wgpuCommandEncoderCopyTextureToBuffer(encoder,&src,&dst,&extent);
+    WGPUCommandBuffer cmd = wgpuCommandEncoderFinish(encoder,NULL);
+    WGPUQueue queue = wgpuDeviceGetQueue(d->h.device);
+    wgpuQueueSubmit(queue,1,&cmd);
+    int ok = 0;
+    WGPUBufferMapCallbackInfo cb = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+    cb.callback = map_done;
+    cb.userdata1 = &ok;
+    cb.mode = WGPUCallbackMode_AllowSpontaneous;
+    wgpuBufferMapAsync(buffer,WGPUMapMode_Read,0,4,cb);
+    wgpuDevicePoll(d->h.device,1,NULL);
+    if (ok) {
+        memcpy(pixel,wgpuBufferGetConstMappedRange(buffer,0,4),4);
+        wgpuBufferUnmap(buffer);
+    }
+    wgpuQueueRelease(queue);
+    wgpuCommandBufferRelease(cmd);
+    wgpuCommandEncoderRelease(encoder);
+    wgpuBufferRelease(buffer);
+    return ok;
+}
+
 static void device_done(WGPURequestDeviceStatus status, WGPUDevice device, WGPUStringView msg, void *user, void *unused)
 {
     (void)unused;
@@ -167,6 +387,11 @@ static rlw_val request_device(rlw_realm *r, void *data, rlw_val self, const rlw_
     if (!device)
         return rlw_resolved(r,RLW_NULL);
     rlw_val object = wrap(r,"GPUDevice",(resource){.type=DEVICE,.h.device=device});
+    rlw_val queue = wrap(r,"GPUQueue",(resource){.type=QUEUE,.h.queue=wgpuDeviceGetQueue(device)});
+    bind(r,queue,"wgpuQueueSubmit",submit);
+    rlw_set(r,object,"queue",queue);
+    bind(r,object,"wgpuDeviceCreateCommandEncoder",create_encoder);
+    bind(r,object,"wgpuDeviceCreateTexture",create_texture);
     bind(r,object,"wgpuDeviceCreateBuffer",create_buffer);
     rlw_val promise = rlw_resolved(r,object);
     rlw_release(r,object);
