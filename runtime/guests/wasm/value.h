@@ -74,6 +74,7 @@ typedef void *rlw_storage_fn(rlw_realm *r, rlw_val buffer, size_t *size);
 void rlw_storage(rlw_realm *r, rlw_val buffer, rlw_storage_fn *access);
 uint8_t *rlw_bytes(rlw_realm *r, rlw_val value, size_t *size);
 rlw_val rlw_u8_view(rlw_realm *r, rlw_val buffer, size_t offset, size_t count);
+rlw_val rlw_clamped_array(rlw_realm *r, rlw_val source);
 rlw_val rlw_u8_copy(rlw_realm *r, const uint8_t *data, size_t count);
 rlw_val rlw_object(rlw_realm *r);
 rlw_val rlw_instance(rlw_realm *r, const char *name);

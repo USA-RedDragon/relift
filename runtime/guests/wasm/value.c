@@ -582,7 +582,7 @@ uint8_t *rlw_bytes(rlw_realm *r, rlw_val value, size_t *size)
         *size = span->bytes;
         return span->data;
     }
-    if (!rlw_instanceof(r, value, "Uint8Array"))
+    if (!rlw_instanceof(r, value, "Uint8Array") && !rlw_instanceof(r,value,"Uint8ClampedArray"))
         return buffer_bytes(r, value, size);
     rlw_val buffer = rlw_get(r, value, "buffer");
     rlw_val start = rlw_get(r, value, "byteOffset"), count = rlw_get(r, value, "byteLength");
@@ -970,4 +970,16 @@ int rlw_same_value(const rlw_realm *r, rlw_val a, rlw_val b)
         return x == y && !memcmp(s,t,x);
     }
     return 0;
+}
+rlw_val rlw_clamped_array(rlw_realm *r, rlw_val source)
+{
+    size_t n;
+    const uint8_t *bytes = rlw_bytes(r,source,&n);
+    if (!bytes)
+        return RLW_UNDEFINED;
+    /* An ArrayBuffer is viewed, a typed array is copied. */
+    rlw_val view = rlw_instanceof(r,source,"ArrayBuffer") ? rlw_u8_view(r,source,0,n) : rlw_u8_copy(r,bytes,n);
+    if (view != RLW_UNDEFINED)
+        r->s[view].u.obj.name = "Uint8ClampedArray";
+    return view;
 }

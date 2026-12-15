@@ -299,6 +299,12 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
     {
         return Some(format!("rlw_val v = rlw_get(r,c->fp[1],\"{key}\"); uint64_t rc = rlw_return_number(c, mem, v); rlw_release(r,v); return rc;"));
     }
+    if ty.params == [ValType::I32, ValType::ExternRef] && ty.results.is_empty()
+        && let Some(alloc) = body.strip_prefix("const ret = arg1.data; const ptr1 = passArray8ToWasm0(ret, wasm.").and_then(|s| s.strip_suffix("); const len1 = WASM_VECTOR_LEN; getDataViewMemory0().setInt32((arg0 >>> 0) + 4 * 1, len1, true); getDataViewMemory0().setInt32((arg0 >>> 0) + 4 * 0, ptr1, true);"))
+        && ident(alloc)
+    {
+        return Some(format!("rlw_val data = rlw_get(r,c->fp[1],\"data\"); size_t n; const uint8_t *p = rlw_bytes(r,data,&n); rlw_val bytes = p ? rlw_string(r,(const char *)p,n) : RLW_UNDEFINED; rlw_release(r,data); return rlw_return_string(c,mem,bytes,\"{alloc}\");"));
+    }
     let mut alloc = None;
     let mut enum_result = None;
     let expr = if let Some((head, tail)) = body.split_once("passStringToWasm0(ret, wasm.") {
@@ -416,6 +422,12 @@ fn lower(js: &str, body: &str, ty: &FuncType, enums: &Enums<'_>) -> Option<Strin
         && ty.params == [ValType::ExternRef, ValType::ExternRef]
     {
         "rlw_key_range(c,mem,c->fp[0],c->fp[1])".into()
+    } else if expr == "new Uint8ClampedArray(arg0)" && ty.params == [ValType::ExternRef] {
+        "rlw_clamped_array(r,c->fp[0])".into()
+    } else if expr == "new ImageData(arg0, arg1 >>> 0)"
+        && ty.params == [ValType::ExternRef, ValType::I32]
+    {
+        "rlw_image_data(c,mem,c->fp[0],c->fp[1])".into()
     } else if expr == "new Error()" {
         "rlw_error(c, RLW_UNDEFINED)".into()
     } else if matches!(
