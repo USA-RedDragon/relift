@@ -4755,6 +4755,35 @@ static int draw(replay *r, uint32_t mode, bool indexed, uint32_t itype, uint64_t
     AMARK("record: texset uses");
     nvn_xfb_draw_end(g.cb, &xd);
     nvn_counters_end(counted);
+    /* The original draw has finished. Replay only side-effect-free UI geometry, with the same
+     * descriptors, push constants, vertex/index bindings, dynamic state and conditional rendering. */
+    if (!k.depth_test && !k.stencil_test && st->ncolor == 1 && nvn_motion_ui_active(st->color[0].v) &&
+        !traced && !st->xfb.on && !last->writes_layer && mods[1]) {
+        bool writes = false;
+        for (uint32_t i = 0; i < NVN_STAGES; i++)
+            writes |= mods[i] && nvn_draw_module_writes(mods[i]);
+        pipe_key ui = k;
+        ui.depth = ui.stencil = VK_FORMAT_UNDEFINED;
+        ui.depth_write = 0;
+        ui.color[0] = VK_FORMAT_R16G16B16A16_SFLOAT;
+        if (!writes && nvn_motion_ui_blend(&ui.blend[0])) {
+            VkPipeline layer = nvn_pipe_graphics(&ui);
+            if (layer && nvn_motion_ui_begin()) {
+                nvn_cmd_bind_pipeline(VK_PIPELINE_BIND_POINT_GRAPHICS, layer);
+                nvn_pipe_set_dynamic(g.cb, &ui);
+                nvn_cond_begin(st);
+                if (xp)
+                    VK(vkCmdDrawIndexed)(g.cb, dd.xcount, st->inst_count, 0, indexed ? base : (int32_t)first, st->inst_base);
+                else if (indexed)
+                    VK(vkCmdDrawIndexed)(g.cb, count, st->inst_count, 0, base, st->inst_base);
+                else
+                    VK(vkCmdDraw)(g.cb, count, st->inst_count, first, st->inst_base);
+                nvn_cond_end(st);
+                VK(vkCmdEndRendering)(g.cb);
+                nvn_vk_barrier(g.cb);
+            }
+        }
+    }
     if (k.depth_test && st->ncolor && st->color[0].v && !traced && nvn_objmotion_on()) {
         /* per-object motion: the same draw again with the vertex program's position capture variant, rasterizer
          * discard and no other stage; it writes only relift's scratch (nvn_objmotion.c), so nothing is marked */

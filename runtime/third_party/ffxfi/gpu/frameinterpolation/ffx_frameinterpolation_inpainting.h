@@ -113,7 +113,22 @@ void computeInpainting(FfxInt32x2 iPxPos)
         bWriteColor = true;
     }
 
-    if (GetHUDLessAttachedFactor() != 0)
+    if (GetHUDLessAttachedFactor() == 3)
+    {
+        // relift: N_PRESENT holds the late draws over transparent black, in linear light.
+        // Compose after inpainting. Zero coverage must not change a single background code.
+        vec4 ui = LoadPresentBackbuffer(iPxPos);
+        if (ui.a > 0.0 || any(notEqual(ui.rgb, vec3(0.0))))
+        {
+            vec3 s = max(fInterpolatedColor.rgb, vec3(0.0));
+            vec3 bg = mix(s / 12.92, pow((s + 0.055) / 1.055, vec3(2.4)), greaterThan(s, vec3(0.04045)));
+            vec3 c = max(ui.rgb + (1.0 - clamp(ui.a, 0.0, 1.0)) * bg, vec3(0.0));
+            fInterpolatedColor.rgb = mix(12.92 * c, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055,
+                                         greaterThan(c, vec3(0.0031308)));
+            bWriteColor = true;
+        }
+    }
+    else if (GetHUDLessAttachedFactor() != 0)
     {
         const FfxFloat32x3 fCurrentInterpolationSource = LoadCurrentBackbuffer(iPxPos).rgb;
         const FfxFloat32x3 fPresentColor               = LoadPresentBackbuffer(iPxPos).rgb;

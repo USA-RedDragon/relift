@@ -107,6 +107,7 @@ static struct {
     /** @brief A late resolve, its pre-UI snapshot, and the following full-screen copy into the display target. */
     const vimg *resolve, *ui_target, *final_copy;
     uint64_t ui_token;
+    rl_upscale_image ui_layer;
     uint32_t crop[4];
     /* the scene whose motion field waits for the present (object motion on), and its frame before */
     record *deferred, *deferred_before;
@@ -358,6 +359,48 @@ bool nvn_motion_watch_ui(bool sampled, bool upscaler_fields)
 {
     /* Optical flow needs the same pre-UI scene while camera search is still running. */
     return sampled && !upscaler_fields;
+}
+
+bool nvn_motion_ui_blend(VkPipelineColorBlendAttachmentState *b)
+{
+    if (!b->blendEnable || b->colorBlendOp != VK_BLEND_OP_ADD ||
+        (b->srcColorBlendFactor != VK_BLEND_FACTOR_SRC_ALPHA && b->srcColorBlendFactor != VK_BLEND_FACTOR_ONE) ||
+        (b->dstColorBlendFactor != VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA && b->dstColorBlendFactor != VK_BLEND_FACTOR_ONE))
+        return false;
+    /* Preserve straight or premultiplied RGB. Additive light does not occlude the scene. */
+    b->srcAlphaBlendFactor = b->dstColorBlendFactor == VK_BLEND_FACTOR_ONE ? VK_BLEND_FACTOR_ZERO : VK_BLEND_FACTOR_ONE;
+    b->dstAlphaBlendFactor = b->dstColorBlendFactor;
+    b->alphaBlendOp = VK_BLEND_OP_ADD;
+    b->colorWriteMask |= VK_COLOR_COMPONENT_A_BIT;
+    return true;
+}
+
+bool nvn_motion_ui_active(const vimg *v)
+{
+    return M.ui_token && v && v == M.ui_target && !M.crop[0] && !M.crop[1];
+}
+
+bool nvn_motion_ui_begin(void)
+{
+    bool first = !M.ui_layer.handle;
+    nvn_vk_end_rendering();
+    if (first) {
+        nvn_rec_external(g.cb);
+        if (!rl_fg_ui_target(M.ui_token, (uint64_t)(uintptr_t)g.cb, &M.ui_layer))
+            return false;
+        if (M.log)
+            rl_log(RL_LOG_INFO, "nvn", "motion: replaying UI into the premultiplied layer");
+    }
+    nvn_vk_barrier(g.cb);
+    VkRenderingAttachmentInfo ca = { .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+        .imageView = (VkImageView)(uintptr_t)M.ui_layer.handle, .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
+        .loadOp = first ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD,
+        .storeOp = VK_ATTACHMENT_STORE_OP_STORE };
+    VkRenderingInfo ri = { .sType = VK_STRUCTURE_TYPE_RENDERING_INFO, .layerCount = 1,
+        .renderArea.extent = { M.ui_layer.width, M.ui_layer.height }, .colorAttachmentCount = 1,
+        .pColorAttachments = &ca };
+    VK(vkCmdBeginRendering)(g.cb, &ri);
+    return true;
 }
 
 void nvn_motion_resolve(const vimg *v)
@@ -982,6 +1025,7 @@ void nvn_motion_present(replay *r, const vimg *target, const uint32_t rect[4])
                      !memcmp(rect, M.crop, sizeof M.crop) ? M.ui_token : 0;
     memcpy(M.crop, rect, sizeof M.crop);
     M.ui_token = 0;
+    M.ui_layer = (rl_upscale_image){ 0 };
     M.resolve = M.ui_target = M.final_copy = NULL;
     nvn_objmotion_frame_end();
     want_now = rl_fg_wanted();

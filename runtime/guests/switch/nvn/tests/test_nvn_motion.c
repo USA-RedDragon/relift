@@ -23,6 +23,21 @@ TEST(nvn_motion_keeps_the_scene_for_optical_flow_while_seeking_a_camera)
     CHECK(!nvn_motion_watch_ui(false, false));
 }
 
+TEST(nvn_motion_ui_replay_accumulates_coverage_not_squared_alpha)
+{
+    VkPipelineColorBlendAttachmentState b = { .blendEnable = true, .srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA,
+        .dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA, .srcAlphaBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA,
+        .colorWriteMask = 7 };
+    CHECK(nvn_motion_ui_blend(&b));
+    CHECK_EQ(b.srcAlphaBlendFactor, VK_BLEND_FACTOR_ONE);
+    CHECK_EQ(b.dstAlphaBlendFactor, VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA);
+    CHECK_EQ(b.srcColorBlendFactor, VK_BLEND_FACTOR_SRC_ALPHA);
+    CHECK_EQ(b.colorWriteMask, 15);
+    b.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+    CHECK(nvn_motion_ui_blend(&b));
+    CHECK_EQ(b.srcColorBlendFactor, VK_BLEND_FACTOR_ONE);
+}
+
 TEST(nvn_motion_ui_starts_at_blended_quads_over_a_resolved_scene)
 {
     CHECK(nvn_motion_ui_boundary(true, false, true, 30, 1));

@@ -266,7 +266,8 @@ typedef struct field {
     float rect[4];
     bool reset, fresh;
     /** @brief The upscaler's output when it was captured (unless RELIFT_FG_HUDLESS=0): the frame before its UI. */
-    rl_ffx_image hudless;
+    rl_ffx_image hudless, ui;
+    bool has_ui;
     uint32_t hl_w, hl_h;
     bool has_hudless;
     bool linear_scene;
@@ -498,6 +499,8 @@ static void keep_hudless(uint64_t cmd, field *f, const rl_upscale_inputs *in)
     if (!f->hudless.image || f->hl_w != w || f->hl_h != h) {
         if (f->hudless.image)
             bury(&f->hudless);
+        if (f->ui.image)
+            bury(&f->ui);
         f->hl_w = f->hl_h = 0;
         if (!rl_ffx_image_new(&G.vk, RLVK_FORMAT_R16G16B16A16_SFLOAT, w, h, 1, &f->hudless)) {
             rl_ffx_image_free(&G.vk, &f->hudless);
@@ -534,12 +537,35 @@ uint64_t rl_fg_scene_capture(const rl_post_device *d, uint64_t cmd, const rl_ups
     uint64_t token = 0;
     if (start(d)) {
         rl_upscale_inputs in = { .out = *image, .out_rect = rect };
+        G.pending.has_ui = false;
         keep_hudless(cmd, &G.pending, &in);
         if (G.pending.has_hudless)
             token = ++G.pending.number;
     }
     pthread_mutex_unlock(&g_mu);
     return token;
+}
+
+bool rl_fg_ui_target(uint64_t token, uint64_t cmd, rl_upscale_image *target)
+{
+    pthread_mutex_lock(&g_mu);
+    field *f = &G.pending;
+    bool ok = target && cmd && token && token == f->number && f->has_hudless;
+    if (ok && !f->ui.image) {
+        ok = rl_ffx_image_new_usage(&G.vk, RLVK_FORMAT_R16G16B16A16_SFLOAT, f->hl_w, f->hl_h, 1,
+                                    RLVK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &f->ui);
+        if (ok)
+            to_layout(cmd, f->ui.image, RLVK_IMAGE_LAYOUT_UNDEFINED, RLVK_IMAGE_LAYOUT_GENERAL, 0, RW);
+        else
+            rl_ffx_image_free(&G.vk, &f->ui);
+    }
+    if (ok) {
+        *target = (rl_upscale_image){ .image = f->ui.image, .handle = f->ui.view, .width = f->hl_w,
+                                      .height = f->hl_h, .format = RLVK_FORMAT_R16G16B16A16_SFLOAT };
+        f->has_ui = true;
+    }
+    pthread_mutex_unlock(&g_mu);
+    return ok;
 }
 
 bool rl_fg_scene_attach(uint64_t token, uint64_t number)
@@ -554,6 +580,9 @@ bool rl_fg_scene_attach(uint64_t token, uint64_t number)
         /* Reuse the old ring slot's allocation for the next candidate. No transfer or host wait at present. */
         field old = *f;
         f->hudless = G.pending.hudless;
+        f->ui = G.pending.ui;
+        f->has_ui = G.pending.has_ui;
+        G.pending.ui = old.ui;
         f->hl_w = G.pending.hl_w;
         f->hl_h = G.pending.hl_h;
         f->has_hudless = true;
@@ -656,6 +685,7 @@ void rl_fg_capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_input
                    RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | RLVK_PIPELINE_STAGE_TRANSFER_BIT,
                    RW | RLVK_ACCESS_TRANSFER_READ_BIT);
     /* Camera reconstruction may feed an actual upscaler. Only standalone camera captures lack an output image. */
+    f->has_ui = false;
     if (in->out.image && hudless_wanted())
         keep_hudless(cmd, f, in);
     else
@@ -960,6 +990,7 @@ static bool ffx_make(uint64_t cmd, const field *f, bool flow, const rl_fg_frame 
                        RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | RLVK_PIPELINE_STAGE_TRANSFER_BIT,
                        RLVK_ACCESS_SHADER_READ_BIT | RLVK_ACCESS_TRANSFER_READ_BIT);
         fin.hudless_encoded = G.hl[0].encode;
+        fin.ui = f->has_ui ? f->ui.view : 0;
         fin.hudless = (rl_upscale_image){ .handle = G.hl[0].view, .width = cur->width, .height = cur->height,
                                           .image = G.hl[0].image, .format = cur->format };
         fin.previous = (rl_upscale_image){ .handle = G.hl[1].view, .width = cur->width, .height = cur->height };
@@ -973,6 +1004,7 @@ static bool ffx_make(uint64_t cmd, const field *f, bool flow, const rl_fg_frame 
         prime.color = (rl_upscale_image){ .handle = G.views[0], .width = prev->width, .height = prev->height };
         prime.hudless = hudless ? fin.previous : (rl_upscale_image){ 0 };
         prime.previous = hudless ? fin.previous : prime.color;
+        prime.ui = 0;
         prime.reset = true;
         ok = rl_ffxfi_prepare(G.fi, cmd, &pin) && rl_ffxfi_dispatch(G.fi, cmd, &prime);
         fin.reset = false;
@@ -1034,8 +1066,12 @@ void rl_fg_reset(void)
     pthread_mutex_lock(&g_mu);
     if (G.started) {
         drop_views();
-        for (uint32_t i = 0; i < RING; i++)
-            rl_ffx_image_free(&G.vk, &G.ring[i].im), rl_ffx_image_free(&G.vk, &G.ring[i].hudless);
+        for (uint32_t i = 0; i < RING; i++) {
+            rl_ffx_image_free(&G.vk, &G.ring[i].im);
+            rl_ffx_image_free(&G.vk, &G.ring[i].hudless);
+            rl_ffx_image_free(&G.vk, &G.ring[i].ui);
+        }
+        rl_ffx_image_free(&G.vk, &G.pending.ui);
         rl_ffx_image_free(&G.vk, &G.pending.hudless);
         dig(true);
         for (uint32_t k = 0; k < RL_FG_MADE_MAX; k++) {
