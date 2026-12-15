@@ -10,6 +10,7 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <stdlib.h>
+#include <time.h>
 #include <unistd.h>
 
 #define HAS_LISTENERS 0x40000000u
@@ -332,6 +333,8 @@ TEST(hang_report_on_sigusr2)
     fflush(stderr);
     int saved = dup(2);
     dup2(fd, 2);
+    /* Keep the core idle for the entire report, not only during each guest sleep. */
+    hos_sched_leave();
     CHECK_EQ(kill(getpid(), SIGUSR2), 0);
     char buf[8192];
     for (;;) {
@@ -339,8 +342,10 @@ TEST(hang_report_on_sigusr2)
         buf[n > 0 ? n : 0] = 0;
         if (strstr(buf, "hang report: end"))
             break;
-        t_sleep(1000000);
+        const struct timespec pause = { 0, 1000000 };
+        nanosleep(&pause, NULL);
     }
+    hos_sched_return();
     fflush(stderr);
     dup2(saved, 2);
     close(saved);
