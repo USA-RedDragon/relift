@@ -25,6 +25,7 @@
 #include "spirvval.h"
 
 #include <math.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -124,7 +125,27 @@ struct rl_upscaler {
     /** @brief The device, for the passes made later. */
     rl_post_device dev;
     uint32_t used, choice, kind;
+    uint32_t fallback;
 };
+
+/** @brief A replacement may be created before the previous stage retires. */
+static atomic_uint g_replacements[RL_UPSCALE_CHOICES];
+
+static const char *replacement_notice(uint32_t actual)
+{
+    return actual == RL_UPSCALE_FSR2 ? "DLSS unavailable; using FSR 2" : "DLSS unavailable; using FSR 1";
+}
+
+const char *rl_upscale_fallback_notice(uint32_t choice)
+{
+    if (choice == RL_UPSCALE_DLSS) {
+        if (atomic_load(&g_replacements[RL_UPSCALE_FSR2]))
+            return replacement_notice(RL_UPSCALE_FSR2);
+        if (atomic_load(&g_replacements[RL_UPSCALE_FSR1]))
+            return replacement_notice(RL_UPSCALE_FSR1);
+    }
+    return NULL;
+}
 
 static bool is_fsr1(const rl_upscaler *u)
 {
@@ -392,10 +413,8 @@ rl_upscaler *rl_upscaler_new(const rl_post_device *device, uint32_t choice, uint
         u->choice = rl_upscale_pick(type, vendor, u->dlss != NULL, &why);
         rl_log(RL_LOG_INFO, "upscale", "auto runs the %s upscaler: %s", g_names[u->choice], why);
     }
-    if (u->choice == RL_UPSCALE_DLSS && !u->dlss && !(u->dlss = rl_dlss_new(device))) {
-        rl_log(RL_LOG_INFO, "upscale", "the dlss upscaler runs %s instead", g_names[RL_UPSCALE_FALLBACK_TEMPORAL]);
+    if (u->choice == RL_UPSCALE_DLSS && !u->dlss && !(u->dlss = rl_dlss_new(device)))
         u->choice = RL_UPSCALE_FALLBACK_TEMPORAL;
-    }
     if (u->choice == RL_UPSCALE_FSR4 || u->choice == RL_UPSCALE_XESS) {
         rl_vendor_kind k = u->choice == RL_UPSCALE_XESS ? RL_VENDOR_XESS : RL_VENDOR_FSR4;
         char why[400] = "";
@@ -433,7 +452,14 @@ rl_upscaler *rl_upscaler_new(const rl_post_device *device, uint32_t choice, uint
         }
         props(device->physical_device, &u->mem);
     }
-    return make(u) ? u : NULL;
+    if (!make(u))
+        return NULL;
+    if (choice == RL_UPSCALE_DLSS && !u->dlss) {
+        u->fallback = u->choice = u->fsr2 ? RL_UPSCALE_FSR2 : RL_UPSCALE_FSR1;
+        atomic_fetch_add(&g_replacements[u->fallback], 1);
+        rl_log(RL_LOG_WARN, "upscale", "%s", replacement_notice(u->fallback));
+    }
+    return u;
 }
 
 static void buf_drop(rl_upscaler *u, work_buf *b)
@@ -792,6 +818,8 @@ void rl_upscaler_free(rl_upscaler *u)
 {
     if (!u)
         return;
+    if (u->fallback)
+        atomic_fetch_sub(&g_replacements[u->fallback], 1);
     rl_fsr2_free(u->fsr2);
     rl_fsr3_free(u->fsr3);
     rl_taa_free(u->taa);
