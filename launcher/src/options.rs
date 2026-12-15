@@ -197,7 +197,61 @@ pub(crate) struct Values {
     map: BTreeMap<String, Value>,
 }
 
+#[test]
+fn upscaler_requires_measured_support_and_shares_the_launch_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    assert!(upscalers(root).is_empty());
+    relift_cache::write_if_changed(&root.join("profile.json"), br#"{"dlss_ready":true}"#).unwrap();
+    assert_eq!(upscalers(root), [("dlss", "NVIDIA DLSS")]);
+    relift_cache::write_if_changed(
+        &root.join("profile.json"),
+        br#"{"fsr4_ready":true,"xess_ready":true,"dlss_ready":false}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        upscalers(root),
+        [("fsr4", "AMD FSR 4"), ("xess", "Intel XeSS")]
+    );
+    let mut values = Values::open(root).unwrap();
+    values
+        .map
+        .insert("mod.already_set".into(), Value::Bool(true));
+    values.set_upscaler("xess").unwrap();
+    let args = launch_args(&root.join("build/host/game"));
+    assert_eq!(args.len(), 2);
+    let read = Values::open(root).unwrap();
+    assert_eq!(read.upscaler(), Some("xess"));
+    assert_eq!(read.map["mod.already_set"], Value::Bool(true));
+}
+
+pub(crate) fn upscalers(root: &Path) -> Vec<(&'static str, &'static str)> {
+    let Some(profile) = fs::read(root.join("profile.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+    else {
+        return Vec::new();
+    };
+    [
+        ("dlss", "NVIDIA DLSS"),
+        ("fsr4", "AMD FSR 4"),
+        ("xess", "Intel XeSS"),
+    ]
+    .into_iter()
+    .filter(|(key, _)| profile[format!("{key}_ready")] == true)
+    .collect()
+}
+
 impl Values {
+    pub fn upscaler(&self) -> Option<&str> {
+        self.map.get("picture.upscaler")?.as_str()
+    }
+    pub fn set_upscaler(&mut self, mode: &str) -> io::Result<()> {
+        self.map
+            .insert("picture.upscaler".into(), Value::from(mode));
+        self.save()
+    }
+
     pub fn open(project: &Path) -> io::Result<Self> {
         let path = project.join(".relift-mods").join(FILE);
         let map = match fs::read(&path) {
