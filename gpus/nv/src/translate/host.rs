@@ -213,6 +213,7 @@ pub struct HostProfile {
     pub rdna_wmma: bool,
     /// Diagnostic: use f32 accumulation and convert back after each guest K=8 step.
     pub rdna_wide: bool,
+    /// Near-exact only: the error bound is empirical. Never enable for exact math.
     /// Use f32 WMMA per guest K=8 step, then redo each element whose bound
     /// on the error spans a half rounding boundary using the exact step.
     /// Also expose format specializations for float image stores and TEX.

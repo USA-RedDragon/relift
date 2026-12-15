@@ -273,6 +273,13 @@ fn wave32_large_block_reuses_the_staging_tile_for_corrections() {
     opts.host.rdna_exact = true;
     let s = common::translate_with(&program(&words), &opts).unwrap();
     assert_eq!(s.interface.host.warp_shared_bytes_per_warp, 12 * 1024);
+    assert!(
+        s.interface
+            .host
+            .inexact
+            .iter()
+            .any(|s| s.contains("near-exact"))
+    );
     let mut private = 0;
     let mut matrix_types = Vec::new();
     let mut matrix_phis = 0;
