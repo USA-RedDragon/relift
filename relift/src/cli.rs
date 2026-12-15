@@ -338,6 +338,12 @@ impl Command {
 /// A `relift mods` check.
 #[derive(Subcommand, Debug)]
 pub enum ModsAction {
+    /// List the project's bundled mods and the settings they expose.
+    List {
+        /// Emit the source hashes, load constraints and complete setting schema.
+        #[arg(long)]
+        json: bool,
+    },
     /// The checks that need no game data, for any machine and hosted CI.
     ///
     /// `relift.toml` and every bundled mod parse and validate; each mod's C

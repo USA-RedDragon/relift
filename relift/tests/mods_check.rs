@@ -72,6 +72,27 @@ impl Project {
     }
 }
 
+#[test]
+fn inventory_reports_bundled_sources_and_their_schema() {
+    let Some(p) = Project::new("mods-inventory") else {
+        return;
+    };
+    ok(&p.relift(&["mods", "verify", "--update", "--no-build"]));
+    let out = p.relift(&["mods", "list", "--json"]);
+    ok(&out);
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).expect("JSON");
+    assert_eq!(report["bundled"][0]["name"], "fast");
+    assert_eq!(report["bundled"][0]["hash"].as_str().unwrap().len(), 64);
+    assert!(
+        report["settings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s["key"] == "speed")
+    );
+    std::fs::remove_dir_all(p.root).unwrap();
+}
+
 fn ok(out: &std::process::Output) -> String {
     let e = String::from_utf8_lossy(&out.stderr).into_owned();
     assert!(out.status.success(), "{e}");
