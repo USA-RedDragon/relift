@@ -64,3 +64,46 @@ fn gx_gap_z_texture_precedes_fog_and_late_but_not_early_z() {
         assert_eq!(pixel(&st, 50, [7, 100]), (7, if early { z } else { 100 }));
     }
 }
+
+#[test]
+fn gx_gap_tev_wraps_separate_destinations_before_alpha_test() {
+    let (mut st, _) = screen(false);
+    st.bp[0xC0] = 0xFFF2 | 2 << 22;
+    st.bp[0xC1] = 7 << 13 | 7 << 10 | 7 << 7 | 1 << 4 | 3 << 22;
+    st.bp[0xE3] = 256 << 12 | 511;
+    for (a, expected) in [(0x7FF, 255), (256, 0), (511, 255)] {
+        st.bp[0xE2] = 0x7FF | a << 12;
+        st.bp[0xF3] = 7 << 19 | 2 << 16 | expected;
+        assert_eq!(pixel(&st, 50, [7, 0]).0, 0xFF00FF);
+    }
+    st.bp[0xC0] |= 1 << 19;
+    assert_eq!(pixel(&st, 50, [7, 0]).0, 0x00FFFF);
+}
+
+#[test]
+fn gx_gap_tev_only_rejects_live_raster_and_konst_selectors() {
+    let (mut st, _) = screen(false);
+    st.bp[0x28] = 1 << 7;
+    st.bp[0xF6] = 8 << 4 | 12 << 9;
+    st.bp[0xC0] = 0xFFFC;
+    st.bp[0xC1] = 7 << 13 | 7 << 10 | 7 << 7 | 7 << 4;
+    assert_eq!(pixel(&st, 50, [0; 2]).0, 0xFFFFFF);
+    for (reg, mask) in [(0xC0, 6), (0xC0, 2), (0xC1, 2 << 4), (0xC1, 1 << 4)] {
+        st.bp[reg] ^= mask;
+        let c = Config::of(&st, 0).expect("configured");
+        assert!(shader::fragment(&c, shader::Pe::Interlock).is_err());
+        st.bp[reg] ^= mask;
+    }
+    st.bp[0xC1] = 5 << 13 | 6 << 10 | 7 << 7 | 7 << 4 | 3 << 16;
+    assert_eq!(pixel(&st, 50, [0; 2]).0, 0xFFFFFF);
+}
+
+#[test]
+fn gx_gap_tev_disabled_texture_depends_on_texgen_count_not_prior_sample() {
+    let mut st = textured();
+    st.bp[0xC2] = 0xFFF8;
+    assert_eq!(pixel(&st, 50, [0; 2]).0, 0xFFFFFF);
+    let (mut st, _) = screen(false);
+    st.bp[0xC0] = 0xFFF8;
+    assert_eq!(pixel(&st, 50, [7, 0]).0, 0);
+}
