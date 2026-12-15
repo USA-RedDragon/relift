@@ -3,6 +3,8 @@ members = ["."]
 resolver = "2"
 
 [workspace.dependencies]
+image-webp = "=0.2.5"
+jpeg-decoder = { version = "=0.3.2", default-features = false }
 jni = "=0.22.4"
 
 [package]
@@ -19,6 +21,8 @@ name = "relift-launcher"
 path = "src/main.rs"
 
 [dependencies]
+image-webp = { workspace = true }
+jpeg-decoder = { workspace = true }
 zip = { version = "=8.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 gilrs = "=0.11.2"
 tar = { version = "=0.4.46", default-features = false }
