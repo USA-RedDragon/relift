@@ -11,6 +11,7 @@
 #include "nvn/nvn_priv.h"
 #include "tc.h"
 
+#include <relift/appinfo.h>
 #include <relift/settings.h>
 
 #include <ftw.h>
@@ -70,6 +71,7 @@ static bool fake_maker(const char *dir, const char *base, const char *math, cons
     if (strcmp(base, "table-native") || strcmp(math, "native"))
         return false;
     write_named(dir, "table-native.rlspv", "RLSPV002");
+    write_named(dir, "table-native.rlspi", "RLSPI006");
     char text[100];
     snprintf(text, sizeof text, "%s\n", stamp);
     write_named(dir, "table-native.stamp", text);
@@ -84,6 +86,7 @@ TEST(nvn_native_math_reads_the_native_tables_and_their_stamp)
     unsetenv("RELIFT_NVN_TABLE_STAMP");
     write_stamp(dir, "0123456789abcdef\n");
     write_named(dir, "table-native.rlspv", "RLSPV002");
+    write_named(dir, "table-native.rlspi", "RLSPI006");
     write_named(dir, "table-native.stamp", "0123456789abcdef-native\n");
     rl_nvn_set_table_stamp("0123456789abcdef");
     set_math("native");
@@ -144,6 +147,7 @@ TEST(nvn_native_math_of_the_profile_reads_the_exact_tables_when_there_is_no_nati
     CHECK(!nvn_shader_math_native());
     CHECK(nvn_shader_stamp_check(why, sizeof why));
     write_named(dir, "table-native.rlspv", "RLSPV002");
+    write_named(dir, "table-native.rlspi", "RLSPI006");
     write_named(dir, "table-native.stamp", "0123456789abcdef-native\n");
     nvn_shader_tables_repick();
     CHECK(nvn_shader_math_native());
@@ -151,6 +155,33 @@ TEST(nvn_native_math_of_the_profile_reads_the_exact_tables_when_there_is_no_nati
     CHECK(rl_settings_profile("gpu.math", "exact") == RL_SETTING_OK);
     rl_nvn_set_table_stamp(NULL);
     nvn_shader_tables_repick();
+    unsetenv("RELIFT_NVN_TABLES");
+    nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
+}
+
+TEST(nvn_matching_stale_driver_and_table_cannot_bypass_the_runtime_shader_abi)
+{
+    char dir[PATH_MAX], why[512] = "";
+    CHECK(make_scratch(dir));
+    setenv("RELIFT_NVN_TABLES", dir, 1);
+    unsetenv("RELIFT_NVN_TABLE_STAMP");
+    rl_report_info("project", "stamp-game");
+    write_stamp(dir, "6b2d0d8659c6c16d\n");
+    rl_nvn_set_table_stamp("6b2d0d8659c6c16d");
+    write_named(dir, "table.rlspi", "RLSPI005");
+    CHECK(!nvn_shader_stamp_check(why, sizeof why));
+    CHECK(strstr(why, "A2C_SPEC") && strstr(why, "RLSPI005"));
+    CHECK(!strstr(why, "RLSPI001"));
+    CHECK(strstr(why, "stamp-game") && strstr(why, "relift build"));
+    setenv("RELIFT_NVN_TABLE_STAMP", "allow", 1);
+    nvn_shader_tables_repick();
+    CHECK(!nvn_shader_stamp_check(why, sizeof why));
+    write_named(dir, "table.rlspi", "RLSPI006");
+    nvn_shader_tables_repick();
+    CHECK(nvn_shader_stamp_check(why, sizeof why));
+    rl_nvn_set_table_stamp(NULL);
+    rl_report_info("project", "");
+    unsetenv("RELIFT_NVN_TABLE_STAMP");
     unsetenv("RELIFT_NVN_TABLES");
     nftw(dir, rm_entry, 4, FTW_DEPTH | FTW_PHYS);
 }
@@ -210,11 +241,12 @@ TEST(nvn_tables_without_the_image_array_records_are_refused_by_name)
     rl_nvn_set_table_stamp("0123456789abcdef");
     CHECK(!nvn_shader_stamp_check(why, sizeof why));
     CHECK(strstr(why, "storage image array records") != NULL);
-    CHECK(strstr(why, "RLSPI005") != NULL);
+    CHECK(strstr(why, "RLSPI006") != NULL);
     /* RLSPI002 numbered the GS-compute and word-mask records alike: refused too. */
     f = fopen(path, "wb");
     CHECK(f && fwrite("RLSPI002\0\0\0\0", 1, 12, f) == 12);
     CHECK(fclose(f) == 0);
+    nvn_shader_tables_repick();
     why[0] = 0;
     CHECK(!nvn_shader_stamp_check(why, sizeof why));
     CHECK(strstr(why, "RLSPI002") != NULL && strstr(why, "numbers two record kinds alike") != NULL);
@@ -222,6 +254,7 @@ TEST(nvn_tables_without_the_image_array_records_are_refused_by_name)
     f = fopen(path, "wb");
     CHECK(f && fwrite("RLSPI003\0\0\0\0", 1, 12, f) == 12);
     CHECK(fclose(f) == 0);
+    nvn_shader_tables_repick();
     why[0] = 0;
     CHECK(!nvn_shader_stamp_check(why, sizeof why));
     CHECK(strstr(why, "RLSPI003") != NULL && strstr(why, "affine store records") != NULL);
@@ -229,6 +262,7 @@ TEST(nvn_tables_without_the_image_array_records_are_refused_by_name)
     f = fopen(path, "wb");
     CHECK(f && fwrite("RLSPI004\0\0\0\0", 1, 12, f) == 12);
     CHECK(fclose(f) == 0);
+    nvn_shader_tables_repick();
     why[0] = 0;
     CHECK(!nvn_shader_stamp_check(why, sizeof why));
     CHECK(strstr(why, "RLSPI004") != NULL && strstr(why, "load range records") != NULL);

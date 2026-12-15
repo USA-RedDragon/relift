@@ -52,6 +52,7 @@
  */
 #include "nvn_priv.h"
 
+#include <relift/appinfo.h>
 #include <relift/datacheck.h>
 #include <relift/settings.h>
 
@@ -370,16 +371,29 @@ bool nvn_shader_stamp_check(char *why, size_t why_n)
         char path[1100], magic[8] = { 0 };
         table_path(path, sizeof path, "rlspi");
         FILE *spi = fopen(path, "rb");
-        bool old = spi && fread(magic, 1, 8, spi) == 8 && !memcmp(magic, "RLSPI00", 7) && memcmp(magic, "RLSPI005", 8);
+        bool valid = spi && fread(magic, 1, 8, spi) == 8 && !memcmp(magic, "RLSPI006", 8);
+        bool present = spi != NULL;
         if (spi)
             fclose(spi);
-        if (old) {
+        table_path(path, sizeof path, "rlspv");
+        if (!valid && (present || file_exists(path))) {
+            const char *project = rl_report_info_value("project");
+            if (!project || !*project)
+                project = rl_app_title(NULL, 0);
+            const char *reason = "unknown or missing interface";
+            if (!memcmp(magic, "RLSPI001", 8))
+                reason = "lacks storage image array records";
+            else if (!memcmp(magic, "RLSPI002", 8))
+                reason = "numbers two record kinds alike";
+            else if (!memcmp(magic, "RLSPI003", 8))
+                reason = "lacks affine store records";
+            else if (!memcmp(magic, "RLSPI004", 8))
+                reason = "lacks load range records";
+            else if (!memcmp(magic, "RLSPI005", 8))
+                reason = "cannot guarantee A2C_SPEC 0xffffffff passes all samples";
             snprintf(g_stamp_why, sizeof g_stamp_why,
-                     "the shader tables in %s are of an older interface format (%.8s, this runtime needs RLSPI005: "
-                     "RLSPI001 lacks the storage image array records, RLSPI002 numbers two record kinds alike, RLSPI003 lacks "
-                     "the affine store records, RLSPI004 the load range records): they "
-                     "were made by an older relift; run relift shaders with this one",
-                     dir, magic);
+                     "shader table ABI mismatch (%.8s, need RLSPI006): %s; run relift build in project %s. Tables: %s",
+                     magic[0] ? magic : "missing", reason, project ? project : dir, dir);
             g_stamp_state = 2;
             rl_log(RL_LOG_ERROR, "nvn", "%s", g_stamp_why);
         } else if (want && (!stamped || strcmp(have, want))) {
@@ -658,7 +672,7 @@ int nvn_shader_added_read(const char *dir)
     uint8_t *ifc = read_all(path, &in);
     int listed = 0;
     bool ok = v && ifc && vn >= TABLE_HEAD && in >= TABLE_HEAD && !memcmp(v, "RLSPV002", 8) &&
-              !memcmp(ifc, "RLSPI005", 8);
+              !memcmp(ifc, "RLSPI006", 8);
     uint32_t nv = ok ? le32(v + 8) : 0, ni = ok ? le32(ifc + 8) : 0;
     ok = ok && TABLE_HEAD + (size_t)nv * TABLE_ENTRY_ZSTD <= vn && TABLE_HEAD + (size_t)ni * TABLE_ENTRY <= in;
     size_t recs = TABLE_HEAD + (size_t)ni * TABLE_ENTRY;
@@ -1383,7 +1397,7 @@ uint32_t nvn_shader_iface(const char *key, nvn_iface_rec *out, uint32_t max)
 {
     nvn_xlate_wait();
     pthread_mutex_lock(&g_lock);
-    table *t = open_table(&g_iface, "rlspi", "RLSPI005", true);
+    table *t = open_table(&g_iface, "rlspi", "RLSPI006", true);
     pthread_mutex_unlock(&g_lock);
     const uint8_t *e = t ? table_find(t, key) : NULL;
     if (!e) {
@@ -1408,7 +1422,7 @@ uint32_t nvn_shader_iface(const char *key, nvn_iface_rec *out, uint32_t max)
 bool nvn_shader_find_kernel(uint32_t name_hash, char key[65])
 {
     pthread_mutex_lock(&g_lock);
-    table *t = open_table(&g_iface, "rlspi", "RLSPI005", true);
+    table *t = open_table(&g_iface, "rlspi", "RLSPI006", true);
     pthread_mutex_unlock(&g_lock);
     if (!t)
         return false;
@@ -1435,7 +1449,7 @@ bool nvn_shader_image_arrays(uint64_t *used)
     *used = 0;
     nvn_xlate_wait();
     pthread_mutex_lock(&g_lock);
-    table *t = open_table(&g_iface, "rlspi", "RLSPI005", true);
+    table *t = open_table(&g_iface, "rlspi", "RLSPI006", true);
     pthread_mutex_unlock(&g_lock);
     if (!t)
         return false;

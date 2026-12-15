@@ -6,8 +6,15 @@
 # newline and its bytes: everything under gpus/*/src and each
 # gpus/*/Cargo.toml, except gpus/xlate (the C ABI over the translator). gpus/table/build.rs computes the same value; a test
 # keeps the two equal.
-# Usage: shader-stamp.sh [TREE]   (default: the tree this script is in)
-set -eu
+# Usage: shader-stamp.sh [--header] [TREE]   (default: the tree this script is in)
+# For a Ninja-only runtime relink, stage --header as runtime/nvn_stamp.h.
+set -euo pipefail
+if [[ ${1:-} == --header ]]; then
+  shift
+  stamp=$(bash "$0" "$@")
+  printf '#define RL_NVN_TABLE_STAMP "%s"\n' "$stamp"
+  exit 0
+fi
 root=${1:-$(dirname "$0")/..}
 cd "$root"
 find gpus -path gpus/xlate -prune -o -type f \( -path 'gpus/*/src/*' -o -path 'gpus/*/Cargo.toml' \) -print | LC_ALL=C sort | {

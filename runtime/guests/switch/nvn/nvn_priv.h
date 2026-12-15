@@ -1072,7 +1072,7 @@ bool nvn_shader_math_native(void);
 void nvn_shader_tables_repick(void);
 /** @brief The translation of the program with key (malloc'd SPIR-V words), or NULL. */
 uint32_t *nvn_shader_spirv(const char *key, size_t *words);
-/** @brief An interface record of a translation (relift build's "RLSPI005" table). */
+/** @brief An interface record of a translation (relift build's "RLSPI006" table). */
 typedef struct nvn_iface_rec {
     /** @brief NVN_IFACE_*. */
     uint32_t kind;
