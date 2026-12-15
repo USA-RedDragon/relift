@@ -179,6 +179,15 @@ static bool kind_of(const float m[16], double out[5])
     return true;
 }
 
+bool rl_camfind_accepts(double best, double still)
+{
+    if (!(still >= 0 && still <= 0.95))
+        return false;
+    if (1.0 - best <= 0.5 * (1.0 - still) && (best > 0.85 || (best > 0.6 && best - still >= 0.25)))
+        return true;
+    return best > 0.45 && best - still >= 0.35 && 1.0 - best <= 0.6 * (1.0 - still);
+}
+
 bool rl_camfind_fits_image(const float m[16], uint32_t flags, uint32_t w, uint32_t h)
 {
     if (!w || !h || !rl_camfind_perspective(m, flags))
