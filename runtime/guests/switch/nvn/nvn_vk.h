@@ -1210,6 +1210,8 @@ int32_t nvn_vk_gpu_staging_type(const VkPhysicalDeviceMemoryProperties *mp, uint
 void nvn_motion_draw(replay *r, bool depth_test, uint32_t vk_compare, bool blend, uint32_t count);
 /** @brief A full-screen resolve followed immediately by blended HUD quads on that same target. */
 bool nvn_motion_ui_boundary(bool same_resolve, bool depth, bool blend, uint32_t count, uint32_t targets);
+/** @brief A compute write into a candidate linear scene target, before any UI draw. */
+void nvn_motion_resolve(const vimg *v);
 /**
  * @brief Notes a draw's shape for per-object motion (nvn_motion.c): its index buffer (0 for none), index count and base
  * vertex; replay thread, right after nvn_motion_draw.

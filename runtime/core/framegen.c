@@ -269,6 +269,7 @@ typedef struct field {
     rl_ffx_image hudless;
     uint32_t hl_w, hl_h;
     bool has_hudless;
+    bool linear_scene;
 } field;
 
 /** @brief A uniform buffer and descriptor pool used by one side. */
@@ -282,6 +283,7 @@ typedef struct made_image {
     rlvk_handle image, memory, view;
     uint32_t w, h;
     int32_t format;
+    bool encode;
 } made_image;
 
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -519,6 +521,7 @@ static void keep_hudless(uint64_t cmd, field *f, const rl_upscale_inputs *in)
                    RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | RLVK_PIPELINE_STAGE_TRANSFER_BIT,
                    RW | RLVK_ACCESS_TRANSFER_READ_BIT);
     f->has_hudless = true;
+    f->linear_scene = in->out.format == RLVK_FORMAT_B10G11R11_UFLOAT_PACK32;
 }
 
 uint64_t rl_fg_scene_capture(const rl_post_device *d, uint64_t cmd, const rl_upscale_image *image, rl_upscale_rect rect)
@@ -554,6 +557,7 @@ bool rl_fg_scene_attach(uint64_t token, uint64_t number)
         f->hl_w = G.pending.hl_w;
         f->hl_h = G.pending.hl_h;
         f->has_hudless = true;
+        f->linear_scene = G.pending.linear_scene;
         G.pending.hudless = old.hudless;
         G.pending.hl_w = old.hl_w;
         G.pending.hl_h = old.hl_h;
@@ -797,9 +801,12 @@ static bool fit_image(rl_ffx_image *im, uint32_t *iw, uint32_t *ih, uint32_t w, 
 /**
  * @brief Makes *m a sampled image of format, w by h, with a view of it (a transfer destination); keeps it when it fits.
  */
-static bool plain_fit(made_image *m, uint32_t w, uint32_t h, int32_t format)
+static bool plain_fit(made_image *m, uint32_t w, uint32_t h, int32_t format, bool linear)
 {
-    if (m->image && m->w == w && m->h == h && m->format == format)
+    /* A linear scene can be encoded by the game's last draw into a UNORM display image.
+     * Blit to sRGB to do the same conversion, then sample the encoded bytes like the slot. */
+    bool encode = linear && format == RLVK_FORMAT_R8G8B8A8_UNORM;
+    if (m->image && m->w == w && m->h == h && m->format == format && m->encode == encode)
         return true;
     if (m->view)
         G.vk.vkDestroyImageView(G.vk.device, m->view, NULL);
@@ -810,8 +817,9 @@ static bool plain_fit(made_image *m, uint32_t w, uint32_t h, int32_t format)
     memset(m, 0, sizeof *m);
     rlvk_image_create_info ci = {
         .sType = RLVK_ST_IMAGE_CREATE_INFO,
+        .flags = encode ? RLVK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0,
         .imageType = RLVK_IMAGE_TYPE_2D,
-        .format = format,
+        .format = encode ? RLVK_FORMAT_R8G8B8A8_SRGB : format,
         .extent = { w, h, 1 },
         .mipLevels = 1,
         .arrayLayers = 1,
@@ -831,6 +839,7 @@ static bool plain_fit(made_image *m, uint32_t w, uint32_t h, int32_t format)
     m->w = w;
     m->h = h;
     m->format = format;
+    m->encode = encode;
     return true;
 }
 
@@ -941,10 +950,10 @@ static bool ffx_make(uint64_t cmd, const field *f, bool flow, const rl_fg_frame 
         .frame_ms = 1000.0f / 60.0f,
         .reset = !continuous,
     };
-    /* FidelityFX keeps the present frame wherever it differs at all from the HUD-less one, and judges each channel
-     * alone (a channel at 0 in both counts as fully changed): both must be in one format, as its API asks. */
-    if (hudless && plain_fit(&G.hl[0], cur->width, cur->height, cur->format) &&
-        plain_fit(&G.hl[1], cur->width, cur->height, cur->format)) {
+    /* The last pass keeps the real pixel wherever it differs from the scene, so compare both
+     * pictures at the precision and transfer function of the real frame. */
+    if (hudless && plain_fit(&G.hl[0], cur->width, cur->height, cur->format, f->linear_scene) &&
+        plain_fit(&G.hl[1], cur->width, cur->height, cur->format, pf->linear_scene)) {
         blit_into(cmd, f->hudless.image, &G.hl[0]);
         blit_into(cmd, pf->hudless.image, &G.hl[1]);
         rl_ffx_barrier(&G.vk, cmd, RLVK_PIPELINE_STAGE_TRANSFER_BIT, RLVK_ACCESS_TRANSFER_WRITE_BIT,

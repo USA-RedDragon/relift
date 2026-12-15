@@ -1807,13 +1807,13 @@ TEST(framegen_with_fidelityfx_moves_a_square_halfway_from_the_games_motion)
  * over the top rows. *hud_wrong counts bar pixels of the made frame that are not the bar, *bg_wrong background pixels
  * off the half-way pan.
  */
-static bool fg_hud_run(int *hud_wrong, int *bg_wrong, bool separate, bool camera)
+static bool fg_hud_run_format(int *hud_wrong, int *bg_wrong, bool separate, bool camera, bool linear)
 {
     enum { W = 128, H = 64, SHIFT = 6, FRAMES_RUN = 6, BAR = 8 };
     static uint32_t bgpx[W * H], px[2][W * H], got[W * H];
     static float mv[W * H * 2], depth[W * H];
     img fr[2] = { image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4), image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4) };
-    img up = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    img up = image(W, H, linear ? VK_FORMAT_B10G11R11_UFLOAT_PACK32 : VK_FORMAT_R8G8B8A8_UNORM, 4);
     img m = image(W, H, VK_FORMAT_R32G32_SFLOAT, 8), d = image(W, H, VK_FORMAT_R32_SFLOAT, 4);
     rl_post_device dev = device();
     uint64_t out[RL_FG_MADE_MAX] = { 0 };
@@ -1825,14 +1825,21 @@ static bool fg_hud_run(int *hud_wrong, int *bg_wrong, bool separate, bool camera
         for (int y = 0; y < H; y++)
             for (int x = 0; x < W; x++) {
                 bgpx[y * W + x] = flow_pattern(x - shift, y);
-                if (y < BAR && separate && camera)
+                if (linear) {
+                    /* The scene is linear 0.5 in one channel; the final fullscreen pass encodes it. */
+                    unsigned channel = (bgpx[y * W + x] & 255) ? 0 : (bgpx[y * W + x] & 65280) ? 1 : 2;
+                    bgpx[y * W + x] = 0xff000000u | (188u << (channel * 8));
+                }
+                if (!linear && y < BAR && separate && camera)
                     bgpx[y * W + x] |= 0x00404040u;
                 /* Fine button glyphs over a moving scene. Include low-contrast antialiased edges
                  * and a changing status indicator, not just an opaque white rectangle. */
                 uint32_t hud = (x + k) % 5 == 0 ? 0xff2451e8u : 0xffffffffu;
-                if (separate && camera && x % 3 == 1)
+                if (!linear && separate && camera && x % 3 == 1)
                     hud = bgpx[y * W + x] ^ 0x00010101u;
                 px[k & 1][y * W + x] = y < BAR ? hud : bgpx[y * W + x];
+                if (linear)
+                    bgpx[y * W + x] = 14u << ((bgpx[y * W + x] & 255) ? 6 : (bgpx[y * W + x] & 65280) ? 17 : 27);
                 mv[(y * W + x) * 2] = k ? -(float)SHIFT : 0.0f;
                 depth[y * W + x] = 0.5f;
             }
@@ -1889,7 +1896,8 @@ static bool fg_hud_run(int *hud_wrong, int *bg_wrong, bool separate, bool camera
                 if (y < BAR)
                     *hud_wrong += got[y * W + x] != px[(FRAMES_RUN - 1) & 1][y * W + x];
                 else if (y > BAR + 4)
-                    *bg_wrong += abs((int)(flow_pattern(x - shift + SHIFT / 2, y) & 0xff) - (int)(got[y * W + x] & 0xff)) > 40;
+                    *bg_wrong += abs((flow_pattern(x - shift + SHIFT / 2, y) & 0xff ? (linear ? 188 : 230) : 0) -
+                                     (int)(got[y * W + x] & 0xff)) > 40;
             }
     }
     image_free(&fr[0]);
@@ -1899,6 +1907,22 @@ static bool fg_hud_run(int *hud_wrong, int *bg_wrong, bool separate, bool camera
     image_free(&d);
     rl_fg_reset();
     return ok;
+}
+
+static bool fg_hud_run(int *hud_wrong, int *bg_wrong, bool separate, bool camera)
+{
+    return fg_hud_run_format(hud_wrong, bg_wrong, separate, camera, false);
+}
+
+TEST(framegen_linear_scene_before_ui_matches_the_encoded_display)
+{
+    if (!start())
+        return;
+    fg_fresh("2x");
+    int hud, bg;
+    CHECK(fg_hud_run_format(&hud, &bg, true, true, true));
+    CHECK_EQ(hud, 0);
+    CHECK(bg * 20 < 128 * 50);
 }
 
 TEST(framegen_with_fidelityfx_keeps_a_hud_drawn_after_the_upscaler_still)
