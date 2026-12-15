@@ -218,3 +218,95 @@ jobs:
           path: ${{ env.artifact }}
           if-no-files-found: error
           retention-days: 30
+
+  desktop:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    name: CLI for ${{ matrix.host }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - host: linux-x64
+            rust: x86_64-unknown-linux-gnu
+          - host: linux-arm64
+            rust: aarch64-unknown-linux-gnu
+          - host: windows-x64
+            rust: x86_64-pc-windows-gnullvm
+            suffix: .exe
+          - host: windows-arm64
+            rust: aarch64-pc-windows-gnullvm
+            suffix: .exe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: scripts/ci/free-disk.sh 25
+      - run: scripts/ci/cross-image.sh "${{ matrix.rust }}"
+      - name: Name the executable for the launcher
+        run: |
+          cp "target/cross/${{ matrix.rust }}/${{ matrix.rust }}/release/relift${{ matrix.suffix }}" \
+            "relift-${{ matrix.host }}${{ matrix.suffix }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-${{ matrix.host }}
+          path: relift-${{ matrix.host }}${{ matrix.suffix }}
+          if-no-files-found: error
+          retention-days: 1
+
+  components:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [relift, desktop]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: cli-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: relift-macos-*
+          path: signed
+          merge-multiple: true
+      - name: Require both notarized binaries and assemble the release
+        run: |
+          unzip -p signed/relift-macos-arm64.zip relift-macos-arm64/relift > dist/relift-macos-arm64
+          unzip -p signed/relift-macos-x86_64.zip relift-macos-x86_64/relift > dist/relift-macos-x64
+          scripts/ci/release-components.sh dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: components
+          path: dist/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: components
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: components
+          path: dist
+      - name: Attach verified components to the existing tag
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]] || exit 1
+          sha256sum --check --quiet SHA256SUMS
+          flags=()
+          if [[ $GITHUB_REF_NAME == *-* ]]; then flags+=(--prerelease --latest=false); fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --generate-notes "${flags[@]}" SHA256SUMS relift-* runtime-*.tar.zst

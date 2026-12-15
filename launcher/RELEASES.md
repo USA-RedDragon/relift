@@ -34,3 +34,20 @@ string for files or the fixture server's origin and slash for HTTP. Put assets
 at the relative file paths or on that same loopback origin. The fixture is
 synthetic: no release has to be published to run the tests. Use a private
 `--components-dir` for fixtures.
+## Tag workflow
+
+The existing `.github/workflows/release-mac.yaml` also assembles components on
+`vMAJOR.MINOR.PATCH` tags. A dash suffix marks a prerelease. A missing signed,
+notarized Mac CLI fails assembly rather than shipping an unsigned replacement.
+Only the final job has write access. It verifies the assembled checksums again
+and requires the tag to exist; it does not replace published assets.
+
+CLI hosts: `linux-x64`, `linux-arm64`, `windows-x64`, `windows-arm64`,
+`macos-x64`, `macos-arm64`. All nine launcher guest families (`gb`, `gba`,
+`nds`, `n64`, `sms`, `switch`, `linux`, `macos`, `windows`) get those source
+packages. The first six also get `android-arm64`, `android-x64`, `ios-arm64` and
+`ios-sim-arm64` targets.
+These are source kits: host copies have identical bytes, and installing one
+does not install a compiler, SDK, Rust dependencies or target support.
+`scripts/ci/release-components.sh` selects the guest layer and common C tree,
+plus the GB device crate or workspace sources for builds that use them.

@@ -31,7 +31,9 @@ fn host_label(host: &str) -> Option<&'static str> {
         "windows-x64" => "Windows · x86-64",
         "windows-arm64" => "Windows · ARM64",
         "android-arm64" => "Android · ARM64",
+        "android-x64" => "Android · x86-64",
         "ios-arm64" => "iOS · ARM64",
+        "ios-sim-arm64" => "iOS Simulator · ARM64",
         _ => return None,
     })
 }
