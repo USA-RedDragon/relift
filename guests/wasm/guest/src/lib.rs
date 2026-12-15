@@ -81,7 +81,7 @@ pub fn build(bytes: &[u8], prefix: &str) -> Result<Built, String> {
             lifted_code: false,
         })
         .collect();
-    let out = emit(
+    let mut out = emit(
         &fe,
         &fns,
         &overrides,
@@ -91,9 +91,10 @@ pub fn build(bytes: &[u8], prefix: &str) -> Result<Built, String> {
             ..Options::default()
         },
     );
+    let module_c = cgen::module_c(&m, &lifted, prefix, &mut out.files);
     Ok(Built {
         files: out.files,
-        module_c: cgen::module_c(&m, &lifted, prefix),
+        module_c,
         undefined: out.undefined,
         failed,
     })

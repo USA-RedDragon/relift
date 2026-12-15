@@ -54,3 +54,55 @@ fn terminal_guards_do_not_replicate_wide_windows() {
     assert!(text.matches("c->g[0] =").count() >= 440);
     assert!(text.matches("c->fp[").count() < 500);
 }
+#[test]
+fn bulk_call_sites_are_not_compiled_in_the_module_table() {
+    let wat = format!(
+        "(module (func $f) (func (export \"call\") {}))",
+        "(call $f)".repeat(4097)
+    );
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let source = dir.join("thunks.wat");
+    let wasm = dir.join("thunks.wasm");
+    relift_cache::write_if_changed(&source, wat.as_bytes()).expect("writes");
+    let Ok(out) = relift_proc::command("wat2wasm")
+        .arg(source)
+        .arg("-o")
+        .arg(&wasm)
+        .output()
+    else {
+        return;
+    };
+    assert!(out.status.success());
+    let built = relift_wasm::build(&std::fs::read(wasm).expect("module"), "t").expect("lift");
+    assert!(!built.module_c.contains("RL_LIFTED(t_T"));
+    let mut total = 0;
+    for file in built.files.iter().filter(|f| f.name.starts_with("thunk")) {
+        let n = file.text.matches("RL_LIFTED(t_T").count();
+        assert!((1..=4096).contains(&n));
+        total += n;
+    }
+    assert_eq!(total, 4097);
+}
+#[test]
+fn byte_segments_use_literal_chunks_instead_of_per_byte_expressions() {
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let source = dir.join("bytes.wat");
+    let wasm = dir.join("bytes.wasm");
+    let wat = format!(
+        r#"(module (memory 1) (data (i32.const 0) "{}"))"#,
+        r"\00\22\ff\3f".repeat(1024)
+    );
+    relift_cache::write_if_changed(&source, wat.as_bytes()).expect("writes");
+    let Ok(out) = relift_proc::command("wat2wasm")
+        .arg(source)
+        .arg("-o")
+        .arg(&wasm)
+        .output()
+    else {
+        return;
+    };
+    assert!(out.status.success());
+    let built = relift_wasm::build(&std::fs::read(wasm).expect("module"), "t").expect("lift");
+    assert_eq!(built.module_c.matches(r"\000\042\377\077").count(), 1024);
+    assert!(built.module_c.lines().all(|line| line.len() < 4096));
+}
