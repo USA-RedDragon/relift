@@ -1476,7 +1476,7 @@ static uint32_t soft_pattern(int x, int y)
     return 0xff000000u | v << 16 | v << 8 | v;
 }
 
-TEST(ffxfi_optical_flow_alone_pans_low_contrast_frames_halfway_not_blended)
+static void check_flow_pan(int frames)
 {
     if (!start())
         return;
@@ -1487,7 +1487,7 @@ TEST(ffxfi_optical_flow_alone_pans_low_contrast_frames_halfway_not_blended)
         rl_ffxfi_free(fi);
         return;
     }
-    enum { W = 256, H = 128, STEP = 8, FRAMES_RUN = 14 };
+    enum { W = 256, H = 128, STEP = 8 };
     static uint32_t px[W * H], got[W * H];
     static float mv[W * H * 2], depth[W * H];
     img color = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4), out = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4);
@@ -1499,7 +1499,7 @@ TEST(ffxfi_optical_flow_alone_pans_low_contrast_frames_halfway_not_blended)
     fill(&d, depth);
     int shift = 0;
     bool ok = true;
-    for (int frame = 0; frame < FRAMES_RUN && ok; frame++) {
+    for (int frame = 0; frame < frames && ok; frame++) {
         shift = frame * STEP;
         for (int y = 0; y < H; y++)
             for (int x = 0; x < W; x++)
@@ -1549,6 +1549,16 @@ TEST(ffxfi_optical_flow_alone_pans_low_contrast_frames_halfway_not_blended)
     image_free(&out);
     image_free(&m);
     image_free(&d);
+}
+
+TEST(ffxfi_optical_flow_alone_pans_low_contrast_frames_halfway_not_blended)
+{
+    check_flow_pan(14);
+}
+
+TEST(ffxfi_first_pair_after_a_history_break_warps_instead_of_blending)
+{
+    check_flow_pan(2);
 }
 
 /* ---------------------------------------------------------------- frame generation (framegen.h) */
