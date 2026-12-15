@@ -621,6 +621,9 @@ static inline void nvn_vk_call_note(void) { __atomic_fetch_add(&nvn_vk_call_seq,
  * guest thread's id, what kind of wait it was and on what. Nothing without the timeline.
  */
 void nvn_vk_tline_block(int64_t lo, int64_t mid, int64_t hi);
+/** @brief The foreground part of a graphics stage miss, on the same clock as replay and present. */
+void nvn_vk_tline_variant(uint64_t start, uint32_t stage, uint64_t module, uint32_t hash, const char *path,
+                          uint32_t coverage);
 /**
  * @brief Which calibrated-timestamps extension of exts relift enables: 'K' for VK_KHR_calibrated_timestamps, else 'E'
  * for VK_EXT_calibrated_timestamps (the same calls with an EXT suffix; all some drivers carry), else 0.
