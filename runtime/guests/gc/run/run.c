@@ -36,11 +36,15 @@ static uint64_t g_dec_at;
 static bool g_dec_pending;
 static rl_event g_dec_event;
 
+/* Without a scheduler the devices still start at boot, not host uptime. */
+static uint64_t g_boot_ns;
+
 static uint64_t tb_raw(void)
 {
     if (g_k)
         return rl_sched_cycles(g_k) / TB_CYCLES;
-    return (uint64_t)((unsigned __int128)rl_guest_clock_ns() * (RL_GC_BUS_HZ / 4u) / 1000000000u);
+    uint64_t elapsed = rl_guest_clock_ns() - g_boot_ns;
+    return (uint64_t)((unsigned __int128)elapsed * (RL_GC_BUS_HZ / 4u) / 1000000000u);
 }
 
 static uint64_t timebase(rl_ctx *c)
@@ -546,6 +550,7 @@ void rl_gc_run_attach(rl_gc *m)
 {
     g_m = m;
     g_k = NULL;
+    g_boot_ns = rl_guest_clock_ns();
     g_tb_offset = 0;
     g_dec = 0;
     g_dec_at = 0;
