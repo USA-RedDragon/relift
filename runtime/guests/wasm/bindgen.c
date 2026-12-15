@@ -2,6 +2,8 @@
 
 #include <stdlib.h>
 #include <stdio.h>
+#include <time.h>
+#include <math.h>
 
 #define RLW_VIEW 1u
 
@@ -408,4 +410,42 @@ rlw_val rlw_buffer_view(rl_ctx *c, uint8_t *mem, rlw_val buffer, unsigned width,
     }
     rlw_release(r,backing);
     return result;
+}
+double rlw_now(void)
+{
+    struct timespec t;
+    if (clock_gettime(CLOCK_REALTIME,&t))
+        return NAN;
+    return (double)t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
+
+static rlw_val read_date(rlw_realm *r, void *data, rlw_val self, const rlw_val *args, unsigned n)
+{
+    (void)args; (void)n;
+    rlw_val value = rlw_get(r,self,"\001time");
+    if (!data)
+        return value;
+    double ms = rlw_num(r,value);
+    rlw_release(r,value);
+    if (!isfinite(ms))
+        return rlw_number(r,NAN);
+    time_t seconds = (time_t)floor(ms/1000);
+    struct tm local,utc;
+#ifdef _WIN32
+    if (localtime_s(&local,&seconds) || gmtime_s(&utc,&seconds))
+#else
+    if (!localtime_r(&seconds,&local) || !gmtime_r(&seconds,&utc))
+#endif
+        return rlw_number(r,NAN);
+    int days = local.tm_year == utc.tm_year ? utc.tm_yday - local.tm_yday : utc.tm_year > local.tm_year ? 1 : -1;
+    return rlw_number(r,days*1440+(utc.tm_hour-local.tm_hour)*60+utc.tm_min-local.tm_min);
+}
+
+rlw_val rlw_date(rlw_realm *r, double ms)
+{
+    rlw_val date = rlw_instance(r,"Date");
+    rlw_set(r,date,"\001time",rlw_number(r,fabs(ms) <= 8.64e15 ? trunc(ms) : NAN));
+    rlw_set(r,date,"getTime",rlw_function(r,read_date,NULL));
+    rlw_set(r,date,"getTimezoneOffset",rlw_function(r,read_date,r));
+    return date;
 }
