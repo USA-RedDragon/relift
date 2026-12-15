@@ -286,7 +286,7 @@ impl Frontend for Gekko {
     }
 
     fn guard_slow(&self, code: u32, pc: u64, insn: u64) -> Option<String> {
-        self.cpu.guard_slow(code, pc, insn)
+        Ppc::guard_at(code, pc, insn, self.code_base())
     }
 }
 
