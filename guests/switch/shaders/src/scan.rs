@@ -475,6 +475,7 @@ impl Ctx<'_> {
             }
         }
         let (found, errors) = crate::maxwell::carve(b);
+        out.xfb.extend(crate::mesh::maxwell_feedback(b, &found));
         for (at, e) in errors {
             out.error(format!("maxwell: {e}"), &format!("{name}@{at:#x}"));
         }

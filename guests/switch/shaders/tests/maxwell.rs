@@ -254,6 +254,50 @@ fn a_header_that_starts_no_program_is_reported() {
 }
 
 #[test]
+fn a_bnsh_slot_pairs_the_vertex_code_with_its_capture_layout() {
+    let root = scratch("bnsh-xfb");
+    let p = program(1, 1, 1);
+    let mut b = vec![0u8; 0x1000];
+    b.extend(&p);
+    b[..4].copy_from_slice(b"BNSH");
+    let size = b.len() as u32;
+    for (at, value) in [
+        (0x1c, size),
+        (0x68, 0x100),
+        (0x70, 0x1000),
+        (0x78, p.len() as u32),
+        (0x7c, 0x880),
+        (0x100, 0x9876_1234),
+        (0x1dc, 32),
+        (0x5dc, 4),
+        (0x7dc, 16),
+        (0x7e8, 1),
+        (0x7ec, 1),
+    ] {
+        b[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    put(
+        &root.0.join("tree"),
+        &[("romfs/embedded", [&[0u8; 3][..], &b].concat())],
+    );
+    let r = scan(
+        &DirSource::new(&root.0.join("tree")),
+        &root.0.join("out"),
+        &Options {
+            arch: Arch::Sm53,
+            jobs: 1,
+            cache: None,
+            package: None,
+        },
+    )
+    .expect("scans");
+    assert_eq!(
+        r.xfb_json(),
+        serde_json::json!([{"program":sha(&stored(&p)),"raw":false,"buffers":[{"attr":[32],"first":[0],"ncomp":[4],"stride":16,"stream":0}]}])
+    );
+}
+
+#[test]
 fn an_sm53_scan_finds_programs_in_every_container() {
     let root = scratch("containers");
     let (p1, p2, p3, p4, p5, p6) = (

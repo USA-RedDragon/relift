@@ -47,6 +47,53 @@ const BAHS_HEADER_MIN: usize = 0xd8;
 /// The code size in a GLSLC header.
 const CODE_SIZE_AT: usize = 0x38;
 
+/// NVN1 slots carry archive-relative pointers to the control and the code,
+/// followed by their sizes (code first). A control belongs only to the
+/// program at the paired code offset, even when several slots share code.
+pub(crate) fn maxwell_feedback(b: &[u8], found: &[crate::maxwell::Found]) -> Vec<Value> {
+    use relift_gpu_nv::translate::XfbGlslcBuffer;
+    let mut out = Vec::new();
+    let vertices: std::collections::BTreeMap<_, _> = found
+        .iter()
+        .filter(|f| f.stage == 1)
+        .map(|f| (f.at, f))
+        .collect();
+    if vertices.is_empty() {
+        return out;
+    }
+    for base in crate::carve::find_all(b, b"BNSH") {
+        let Some(span) = u32_at(b, base + BNSH_SIZE_AT) else {
+            continue;
+        };
+        let Some(data) = b[base..].get(..span as usize) else {
+            continue;
+        };
+        let Some((&last, _)) = vertices.range(base..base + data.len()).next_back() else {
+            continue;
+        };
+        for at in (0..(last - base).min(data.len().saturating_sub(23))).step_by(8) {
+            let Some(code) = u64_at(data, at + 8).filter(|&c| c < data.len()) else {
+                continue;
+            };
+            let Some(f) = vertices.get(&(base + code)) else {
+                continue;
+            };
+            let Some(ctl) = u64_at(data, at).and_then(|start| data.get(start..)) else {
+                continue;
+            };
+            let Some(buffers) = u32_at(data, at + 20)
+                .and_then(|size| ctl.get(..size as usize))
+                .and_then(XfbGlslcBuffer::from_nvn1_control)
+            else {
+                continue;
+            };
+            let buffers:Vec<_>=buffers.iter().map(|v|json!({"attr":v.attr,"first":v.first,"ncomp":v.ncomp,"stream":v.stream,"stride":v.stride})).collect();
+            out.push(json!({"program":sha256_hex(&f.bytes),"raw":false,"buffers":buffers}));
+        }
+    }
+    out
+}
+
 struct Slot {
     at: usize,
     stage: u8,
