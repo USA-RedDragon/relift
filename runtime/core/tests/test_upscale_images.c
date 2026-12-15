@@ -614,7 +614,7 @@ TEST(sceneup_decodes_the_native_ui_target_like_the_final_guest_draw)
         CHECK_EQ(got[H * 2 * W + W / 2] & 0xffffff, 0xbcbcbcu);
         begin();
         barrier_all();
-        CHECK(rl_sceneup_finish(u, (uint64_t)(uintptr_t)T.cb, &in.out));
+        CHECK(rl_sceneup_finish(u, (uint64_t)(uintptr_t)T.cb, &in.out, NULL));
         barrier_all();
         submit();
         read_back(&dst, got);
@@ -642,6 +642,59 @@ TEST(sceneup_decodes_the_native_ui_target_like_the_final_guest_draw)
     image_free(&dst);
     image_free(&dep);
     image_free(&mv);
+}
+
+/** @brief For UI draws that must stay on the low-resolution scene, only pixels they changed may replace native
+ * detail. A dark box and a bright box exercise both directions, with an offset crop and an odd native width. */
+TEST(sceneup_composites_only_the_changed_ui_pixels)
+{
+    if (!start())
+        return;
+    enum { W = 12, H = 8, NW = 17, NH = 12 };
+    uint32_t before[W * H], after[W * H], scene[NW * NH], got[NW * NH];
+    for (int i = 0; i < W * H; i++) {
+        before[i] = 0xff909090u;
+        int x = i % W, y = i / W;
+        after[i] = y < 2 || y >= 6 ? before[i] : x < 5 ? 0xff000000u : x >= 7 ? 0xffffffffu : before[i];
+    }
+    for (int i = 0; i < NW * NH; i++)
+        scene[i] = 0xffbcbcbcu;
+    img src = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4), dst = image(NW, NH, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    fill(&src, before);
+    fill(&dst, scene);
+    rl_post_device d = device();
+    rl_upscaler *u = rl_upscaler_new(&d, RL_UPSCALE_NEAREST, RL_UPSCALE_IMAGES);
+    CHECK(u);
+    rl_upscale_image native = view_of(&dst);
+    rl_upscale_image guest = view_of(&src);
+    /* A previous scene command can be in flight when the first incompatible draw needs scratch. */
+    begin();
+    barrier_all();
+    CHECK(rl_sceneup_finish(u, (uint64_t)(uintptr_t)T.cb, &native, NULL));
+    barrier_all();
+    submit();
+    fill(&dst, scene);
+    begin();
+    barrier_all();
+    CHECK(rl_sceneup_save_ui(u, (uint64_t)(uintptr_t)T.cb, &guest, (rl_upscale_rect){ 2, 1, 8, 6 }));
+    barrier_all();
+    submit();
+    fill(&src, after);
+    begin();
+    barrier_all();
+    CHECK(rl_sceneup_finish(u, (uint64_t)(uintptr_t)T.cb, &native, &guest));
+    barrier_all();
+    submit();
+    read_back(&dst, got);
+    printf("    UI diff: dark %02x native %02x light %02x\n", got[6 * NW + 2] & 255, got[6 * NW + 8] & 255,
+           got[6 * NW + 14] & 255);
+    CHECK_EQ(got[6 * NW + 2] & 255, 0);
+    CHECK_EQ(got[6 * NW + 8] & 255, 128);
+    CHECK_EQ(got[6 * NW + 14] & 255, 255);
+    CHECK_EQ(got[2] & 255, 128);
+    rl_upscaler_free(u);
+    image_free(&src);
+    image_free(&dst);
 }
 
 TEST(upscale_fsr3_keeps_still_pictures_at_ratio_one)

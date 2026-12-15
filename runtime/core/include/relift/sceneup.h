@@ -35,10 +35,18 @@ RL_RUNTIME_API bool rl_sceneup_size(uint32_t w, uint32_t h, uint32_t win_w, uint
 RL_RUNTIME_API void rl_sceneup_window(uint32_t *w, uint32_t *h);
 
 /**
- * @brief After native UI blending, replace the game's last sRGB-to-UNORM draw in place. The view of native is
- * RGBA8 UNORM, in GENERAL layout; the caller orders it after UI and before presentation.
+ * @brief Save the original scene crop just before UI that cannot draw at native size. Only that fallback needs
+ * this copy. guest is the UNORM view of the sRGB target, in GENERAL layout with transfer reads ordered.
  */
-RL_RUNTIME_API bool rl_sceneup_finish(rl_upscaler *u, uint64_t cmd, const rl_upscale_image *native);
+RL_RUNTIME_API bool rl_sceneup_save_ui(rl_upscaler *u, uint64_t cmd, const rl_upscale_image *guest, rl_upscale_rect crop);
+
+/**
+ * @brief After native UI blending, replace the game's last sRGB-to-UNORM draw in place. The view of native is
+ * RGBA8 UNORM, in GENERAL layout; the caller orders it after UI and before presentation. Pass the same guest
+ * view after a successful save to composite just the changed pixels, or NULL for native UI alone.
+ */
+RL_RUNTIME_API bool rl_sceneup_finish(rl_upscaler *u, uint64_t cmd, const rl_upscale_image *native,
+                                      const rl_upscale_image *guest);
 
 /** @brief Whether anything wants the camera motion field this frame: frame generation or the scene upscale stage. */
 RL_RUNTIME_API bool rl_motion_wanted(void);

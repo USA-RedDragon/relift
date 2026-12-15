@@ -895,14 +895,24 @@ static bool record_choice(rl_upscaler *u, uint64_t cmd, const rl_upscale_inputs 
     return recorded(u, RL_UPSCALE_FSR1, true);
 }
 
-bool rl_sceneup_finish(rl_upscaler *u, uint64_t cmd, const rl_upscale_image *native)
+bool rl_sceneup_save_ui(rl_upscaler *u, uint64_t cmd, const rl_upscale_image *guest, rl_upscale_rect crop)
+{
+    if (!u || !cmd || !guest || !guest->image || !guest->handle || guest->format != RLVK_FORMAT_R8G8B8A8_UNORM ||
+        !rect_inside(&crop, guest) || u->kind != RL_UPSCALE_IMAGES)
+        return false;
+    if (!u->scene)
+        u->scene = rl_scenein_new(&u->dev);
+    return u->scene && rl_scenein_save_ui(u->scene, cmd, guest, crop);
+}
+
+bool rl_sceneup_finish(rl_upscaler *u, uint64_t cmd, const rl_upscale_image *native, const rl_upscale_image *guest)
 {
     if (!u || !cmd || !native || !native->handle || native->format != RLVK_FORMAT_R8G8B8A8_UNORM ||
         !native->width || !native->height || u->kind != RL_UPSCALE_IMAGES)
         return false;
     if (!u->scene)
         u->scene = rl_scenein_new(&u->dev);
-    return u->scene && rl_scenein_finish(u->scene, cmd, native);
+    return u->scene && rl_scenein_finish(u->scene, cmd, native, guest);
 }
 
 void rl_upscaler_retire(rl_upscaler *u)

@@ -471,6 +471,9 @@ static struct {
     /** @brief This frame: UI draws go to the native image (from the UI boundary on); it was presented. */
     const vimg *scene;
     bool active, shown;
+    /** @brief From the first UI draw that cannot move, keep the rest together and composite their difference. */
+    bool diff, diff_logged, force_diff;
+    rl_upscale_image guest;
     /** @brief The last frame was upscaled (else the next resets the history). */
     bool last;
     /** @brief A draw into the scene that could not move (depth bound, more targets), this frame. */
@@ -484,7 +487,7 @@ static struct {
 
 static const char *const g_fall_why[] = { "no camera found", "no motion field this frame", "the upscaler did not start",
                                           "the native image could not be made", "the upscaler recorded nothing",
-                                          "the final colour conversion failed" };
+                                          "the final colour conversion failed", "the UI snapshot failed" };
 
 /** @brief Logs why the scene was not upscaled when the reason changes; the window then runs FSR 1 on the picture. */
 static void sceneup_fall(int why)
@@ -621,6 +624,8 @@ static bool sceneup_run(replay *r, vimg *v)
         rl_upscaler_free(U.u);
         U.u = rl_upscaler_new(&d, choice, RL_UPSCALE_IMAGES);
         U.choice = choice;
+        const char *mode = getenv("RELIFT_NVN_UI_DIFF");
+        U.force_diff = mode && !strcmp(mode, "1");
         if (U.u)
             rl_log(RL_LOG_INFO, "nvn", "scene upscale: relift's %s upscaler on the scene before its UI (%s)",
                    rl_upscale_name(rl_upscaler_choice(U.u)),
@@ -670,6 +675,7 @@ static bool sceneup_run(replay *r, vimg *v)
         return false;
     }
     U.why = NULL;
+    U.guest = in.color;
     U.ups++;
     (void)r;
     return true;
@@ -696,13 +702,40 @@ static bool deferred_now(replay *r)
     return true;
 }
 
-VkImageView nvn_motion_native_target(const nvn_gfx *st, uint32_t layers, uint32_t *w, uint32_t *h)
+VkImageView nvn_motion_native_target(replay *r, uint32_t layers, bool partial, uint32_t *w, uint32_t *h)
 {
     U.pass_native = false;
-    if (!U.active || !st->ncolor || st->color[0].v != U.scene)
+    if (!U.active)
         return NULL;
-    if (st->depth.v || layers > 1 || st->color[0].layer || !nvn_motion_retargets(U.scene, st->color, st->ncolor)) {
+    const nvn_gfx *st = r->st;
+    uint32_t i = 0;
+    while (i < st->ncolor && (st->color[i].v != U.scene || st->color[i].level || st->color[i].layer))
+        i++;
+    if (i == st->ncolor)
+        return NULL;
+    if (U.diff || U.force_diff || partial || st->depth.v || layers > 1 ||
+        !nvn_motion_retargets(U.scene, st->color, st->ncolor)) {
         U.stuck++;
+        if (!U.diff) {
+            /* The native UI drawn so far did not touch the guest target. Save that target before the first
+             * incompatible draw, then keep subsequent UI on it too so its draw order is preserved. */
+            rl_upscale_rect crop = { M.crop[0], M.crop[1], M.crop[2], M.crop[3] };
+            if (nvn_vk_begin(r)) {
+                nvn_vk_barrier(g.cb);
+                nvn_rec_external(g.cb);
+                U.diff = rl_sceneup_save_ui(U.u, (uint64_t)(uintptr_t)g.cb, &U.guest, crop);
+                nvn_vk_call_note();
+                nvn_vk_barrier(g.cb);
+            }
+            if (!U.diff) {
+                sceneup_fall(6);
+                U.active = false;
+            } else if (!U.diff_logged) {
+                rl_log(RL_LOG_INFO, "nvn", "scene upscale: UI diff composite fallback (%s)",
+                       U.force_diff ? "RELIFT_NVN_UI_DIFF=1" : "UI needs the original attachments");
+                U.diff_logged = true;
+            }
+        }
         return NULL;
     }
     U.pass_native = true;
@@ -710,8 +743,6 @@ VkImageView nvn_motion_native_target(const nvn_gfx *st, uint32_t layers, uint32_
     *h = U.h;
     return U.attach;
 }
-
-void nvn_motion_native_off(void) { U.pass_native = false; }
 
 void nvn_motion_reset(uint32_t slot)
 {
@@ -1495,7 +1526,7 @@ void nvn_motion_present(replay *r, const vimg *target, const uint32_t rect[4])
             nvn_vk_barrier(g.cb);
             nvn_rec_external(g.cb);
             nvn_gpuprof_mark_kinds();
-            U.shown = rl_sceneup_finish(U.u, (uint64_t)(uintptr_t)g.cb, &native);
+            U.shown = rl_sceneup_finish(U.u, (uint64_t)(uintptr_t)g.cb, &native, U.diff ? &U.guest : NULL);
             nvn_vk_call_note();
             nvn_gpuprof_mark("scene finish");
             nvn_vk_barrier(g.cb);
@@ -1504,7 +1535,7 @@ void nvn_motion_present(replay *r, const vimg *target, const uint32_t rect[4])
             sceneup_fall(5);
     }
     U.last = U.shown;
-    U.active = U.pass_native = false;
+    U.active = U.pass_native = U.diff = false;
     U.stuck_sum += U.stuck;
     U.stuck = 0;
     native_dig();

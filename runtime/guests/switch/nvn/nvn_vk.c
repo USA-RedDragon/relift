@@ -10780,11 +10780,9 @@ static bool begin_rendering(replay *r, VkRect2D *area, bool layered, const VkRec
         w = (lw ? lw : 1) < w ? (lw ? lw : 1) : w;
         h = (lh ? lh : 1) < h ? (lh ? lh : 1) : h;
     }
-    if (part) {
-        nvn_motion_native_off();
-    } else {
+    {
         uint32_t nw, nh;
-        VkImageView nv = nvn_motion_native_target(r->st, layers, &nw, &nh);
+        VkImageView nv = nvn_motion_native_target(r, layers, part != NULL, &nw, &nh);
         if (nv) {
             /* The scene upscale stage: the UI's draws go to the native image (nvn_motion.c). */
             cv[0] = ca[0].imageView = nv;

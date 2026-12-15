@@ -44,7 +44,9 @@ bool rl_scenein_before(rl_scenein *s, uint64_t cmd, const rl_upscale_inputs *in,
 bool rl_scenein_after(rl_scenein *s, uint64_t cmd, const rl_upscale_inputs *in);
 
 /** @brief The final sRGB sample after native UI draws (sceneup.h). */
-bool rl_scenein_finish(rl_scenein *s, uint64_t cmd, const rl_upscale_image *native);
+bool rl_scenein_finish(rl_scenein *s, uint64_t cmd, const rl_upscale_image *native, const rl_upscale_image *guest);
+/** @brief Save the crop for the optional UI difference (sceneup.h). */
+bool rl_scenein_save_ui(rl_scenein *s, uint64_t cmd, const rl_upscale_image *guest, rl_upscale_rect crop);
 
 /** @brief Says the GPU has finished everything recorded so far. */
 void rl_scenein_retire(rl_scenein *s);
