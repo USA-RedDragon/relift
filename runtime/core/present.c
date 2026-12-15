@@ -28,6 +28,7 @@
 
 #include <errno.h>
 #include <pthread.h>
+#include <relift/thread_name.h>
 #include <stdatomic.h>
 #include <sys/stat.h>
 #ifdef _WIN32
@@ -1360,6 +1361,7 @@ static bool g_watch_started;
  */
 static void *trace_main(void *arg)
 {
+    rl_thread_name("relift-trace");
     (void)arg;
     uint32_t lines = 0;
     pthread_mutex_lock(&g_trace_lock);
@@ -1965,6 +1967,7 @@ static void ov_poll(rl_present *p)
 
 static void *thread_main(void *arg)
 {
+    rl_thread_name("relift-present");
     rl_present *p = arg;
     pc_read(p);
     rl_flashwatch_open(&p->flash, rl_setting_str("present.flash"));

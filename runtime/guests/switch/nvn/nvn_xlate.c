@@ -23,6 +23,7 @@
  * replaced: the stamp and device checks (nvn_shader_stamp_check) either take it or stop the run naming why.
  */
 #include "nvn_priv.h"
+#include <relift/thread_name.h>
 #include "nvn_vk.h"
 
 #include <relift/warmup.h>
@@ -293,7 +294,7 @@ typedef struct job {
     char out[1100];
 } job;
 
-static void *worker(void *arg)
+static void *translate(void *arg)
 {
     job *j = arg;
     char why[512] = "";
@@ -322,6 +323,12 @@ static void *worker(void *arg)
     pthread_mutex_unlock(&X.lock);
     free(j);
     return NULL;
+}
+
+static void *worker(void *arg)
+{
+    rl_thread_name("relift-xlate");
+    return translate(arg);
 }
 
 /** @brief Whether dir holds the program pack or a programs folder; the path to give rlx_new goes to out. */
@@ -436,7 +443,7 @@ void nvn_xlate_start(void)
         pthread_detach(t);
         return;
     }
-    worker(j);
+    translate(j);
 }
 
 /** @brief Writes n bytes to path when it does not exist yet. */

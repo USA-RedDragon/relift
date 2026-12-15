@@ -12,6 +12,7 @@
 #include "vi.h"
 
 #include <stdlib.h>
+#include <relift/thread_name.h>
 #include <time.h>
 
 #define PRESENT_ID_EXT "VK_KHR_present_id"
@@ -109,6 +110,7 @@ static int64_t mono_ns(void)
 
 static void *watch_main(void *arg)
 {
+    rl_thread_name("relift-flip");
     (void)arg;
     pthread_mutex_lock(&g_lock);
     for (;;) {

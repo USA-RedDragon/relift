@@ -29,6 +29,7 @@
  * runs repeat exactly.
  */
 #include "nvn_cond_spv.h"
+#include <relift/thread_name.h>
 #include "nvn_capture.h"
 #include "nvn_vk.h"
 
@@ -361,6 +362,7 @@ static void claim_or_wait(uint32_t s)
  */
 static void *reports_main(void *arg)
 {
+    rl_thread_name("relift-reports");
     (void)arg;
     pthread_mutex_lock(&rq.mu);
     for (;;) {

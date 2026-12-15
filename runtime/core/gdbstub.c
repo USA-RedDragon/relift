@@ -35,6 +35,7 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <pthread.h>
+#include <relift/thread_name.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1251,6 +1252,7 @@ static void serve(void)
 
 static void *server(void *arg)
 {
+    rl_thread_name("relift-gdb");
     (void)arg;
     for (;;) {
         int fd = accept(G.listen_fd, NULL, NULL);

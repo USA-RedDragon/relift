@@ -5,6 +5,7 @@
  * driver functions that hash every call they get, with the recorder off, on, and in check mode with and without its
  * thread.
  */
+#include "nvn_async.h"
 #include "nvn_priv.h"
 #include "nvn_rec.h"
 #include "nvn_vk.h"
@@ -378,6 +379,41 @@ static void run(int mode, bool ring, uint64_t *h, uint64_t *calls, uint64_t *off
     }
     nvn_rec_test_mode(-1, true);
 }
+
+#if defined(__linux__)
+static void name_job(void *arg) { (void)arg; }
+
+TEST(nvn_recorder_and_render_have_distinct_task_names)
+{
+    CHECK(nvn_async_post(name_job, NULL));
+    nvn_async_drain();
+    vkf_fns saved = g.fns;
+    install();
+    uint64_t h, calls, off;
+    run(1, true, &h, &calls, &off, NULL);
+    g.fns = saved;
+    CHECK(off > 0);
+    DIR *tasks = opendir("/proc/self/task");
+    CHECK(tasks != NULL);
+    unsigned render = 0, record = 0;
+    struct dirent *de;
+    while ((de = readdir(tasks))) {
+        char path[320], name[32];
+        snprintf(path, sizeof path, "/proc/self/task/%s/comm", de->d_name);
+        FILE *f = fopen(path, "r");
+        if (!f)
+            continue;
+        if (fgets(name, sizeof name, f)) {
+            render += !strcmp(name, "relift-render\n");
+            record += !strcmp(name, "relift-record\n");
+        }
+        fclose(f);
+    }
+    closedir(tasks);
+    CHECK_EQ(render, 1u);
+    CHECK_EQ(record, 1u);
+}
+#endif
 
 TEST(nvn_recorder_makes_the_calls_made_at_once_in_the_same_order)
 {

@@ -14,6 +14,7 @@
 #include <relift/window.h>
 
 #include <pthread.h>
+#include <relift/thread_name.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -150,6 +151,8 @@ bool rl_am_is_docked(void)
 
 static void *am_exit_timer(void *p)
 {
+    static unsigned next_id;
+    rl_thread_number("rl-exit", __atomic_add_fetch(&next_id, 1, __ATOMIC_RELAXED));
     uint32_t gen = (uint32_t)(uintptr_t)p, ms;
     pthread_mutex_lock(&am_mu);
     ms = am_exit_timeout_ms;

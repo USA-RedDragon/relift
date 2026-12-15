@@ -502,6 +502,31 @@ TEST(core_guest_byte_order)
     CHECK_EQ(rl_guest_order32(0x11223344u), 0x11223344u);
 }
 
+#if defined(__linux__)
+static void guest_name(struct rl_thread *t)
+{
+    char name[16] = { 0 };
+    pthread_getname_np(pthread_self(), name, sizeof name);
+    memcpy(t->ctx->r, name, sizeof name);
+}
+
+TEST(core_threads_have_numbered_guest_names)
+{
+    CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);
+    struct rl_thread *a = rl_thread_alloc(), *b = rl_thread_alloc();
+    CHECK(a && b);
+    CHECK_EQ(rl_thread_spawn(a, guest_name), 0);
+    rl_thread_join(a);
+    CHECK_EQ(rl_thread_spawn(b, guest_name), 0);
+    rl_thread_join(b);
+    CHECK(!strncmp((char *)a->ctx->r, "rl-guest-", 9));
+    CHECK(!strncmp((char *)b->ctx->r, "rl-guest-", 9));
+    CHECK(strcmp((char *)a->ctx->r, (char *)b->ctx->r));
+    rl_thread_free(a);
+    rl_thread_free(b);
+}
+#endif
+
 static void thread_body(struct rl_thread *t)
 {
     t->ctx->r[0] = t->ctx->init_mark + 1;

@@ -14,6 +14,7 @@
 #include "present.h"
 
 #include <pthread.h>
+#include <relift/thread_name.h>
 #include <stdio.h>
 #include <stdlib.h>
 #if defined(_WIN32)
@@ -167,6 +168,7 @@ typedef struct quit_force {
 
 static void *quit_force_thread(void *p)
 {
+    rl_thread_name("relift-force");
     uint32_t code = ((quit_force *)p)->code;
     free(p);
     quit_sleep(__atomic_load_n(&g_quit_grace_ms, __ATOMIC_RELAXED));
@@ -210,6 +212,7 @@ static void quit_requested(uint32_t code)
 
 static void *quit_watch(void *p)
 {
+    rl_thread_name("relift-quit");
     const sigset_t *set = p;
     for (;;) {
         int sig;
@@ -307,6 +310,7 @@ typedef struct body_run {
 
 static void *body_main(void *p)
 {
+    rl_thread_name("relift-body");
     body_run *r = p;
     int result = r->body(r->arg);
     r->result = result;

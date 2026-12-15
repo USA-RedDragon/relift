@@ -19,6 +19,7 @@
 #include <windows.h>
 #else
 #include <pthread.h>
+#include <relift/thread_name.h>
 #include <sched.h>
 #include <unistd.h>
 #endif
@@ -172,6 +173,8 @@ bool rl_host_random(void *dst, size_t n)
 #else
 static void *spawn_main(void *p)
 {
+    static unsigned next_id;
+    rl_thread_number("rl-guest", __atomic_add_fetch(&next_id, 1, __ATOMIC_RELAXED));
     spawn_arg a = *(spawn_arg *)p;
     free(p);
     rl_thread_bind(a.t);

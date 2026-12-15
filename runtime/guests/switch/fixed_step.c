@@ -24,6 +24,7 @@
 #include "hos.h"
 
 #include <stdlib.h>
+#include <relift/thread_name.h>
 #include <string.h>
 
 /** @brief The guest clock at start (8 s, a console's uptime when a game starts). */
@@ -224,6 +225,7 @@ static bool anyone_ready(void)
 
 static void *clock_main(void *arg)
 {
+    rl_thread_name("relift-clock");
     (void)arg;
     hos_lock();
     for (;;) {

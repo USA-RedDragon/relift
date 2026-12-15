@@ -9,6 +9,7 @@
 #include "hostlib.h"
 
 #include <relift/android.h>
+#include <relift/thread_name.h>
 #include <relift/touchpad.h>
 
 #include <SDL3/SDL.h>
@@ -33,6 +34,7 @@ static int g_pipe[2] = {-1, -1};
 
 static void *pump(void *arg)
 {
+    rl_thread_name("relift-pump");
     (void)arg;
     char line[LINE_MAX_BYTES + 1];
     size_t n = 0;
