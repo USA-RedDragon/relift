@@ -326,8 +326,8 @@ enum { NVN_ATTRIB_BOUND, NVN_ATTRIB_CONSTANT, NVN_ATTRIB_UNKNOWN };
  * when register i holds a state object's word (kept in nvn_gfx.attribs), bit i of *constant when it holds the
  * constant (unfetched) attribute, which reads (0, 0, 0, 1). A bind of n writes registers 0 to n - 1 from its state
  * objects; the driver sends the words in pairs and pads an odd n with the constant attribute (0x3a400040), which
- * lands in register n. Registers past that are not written and keep what an earlier bind left (registers keep their
- * values until written; inferred, as the macro the driver sends the words to was not found).
+ * lands in register n. Treat the rest as disabled, too (inferred: the macro itself was not found). Retaining an
+ * earlier layout can fetch unrelated bytes from the next vertex when the game switches to a shorter stride.
  */
 void nvn_vertex_attribs_bound(uint32_t *state, uint32_t *constant, uint32_t n);
 

@@ -1790,12 +1790,8 @@ int nvn_draw_fixed_state(replay *r, pipe_key *k)
 void nvn_vertex_attribs_bound(uint32_t *state, uint32_t *constant, uint32_t n)
 {
     uint32_t written = n >= 32 ? ~0u : (1u << n) - 1u;
-    *state |= written;
-    *constant &= ~written;
-    if (n % 2 && n < 32) {
-        *constant |= 1u << n;
-        *state &= ~(1u << n);
-    }
+    *state = written;
+    *constant = ~written;
 }
 
 uint32_t nvn_vertex_attrib_source(uint32_t state, uint32_t constant, uint32_t i)
