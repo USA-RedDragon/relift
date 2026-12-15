@@ -125,7 +125,8 @@ static rl_native_thread *thread_nt(void)
 {
     rl_native_thread *nt = current_nt();
 #if defined(__ANDROID__)
-    int32_t tid = (int32_t)syscall(SYS_gettid);
+    /* Bionic caches the TID. Keep checking for TP reuse without a system call per guest entry. */
+    int32_t tid = (int32_t)gettid();
     if (nt && nt->tid != tid)
         nt = NULL;
 #endif
