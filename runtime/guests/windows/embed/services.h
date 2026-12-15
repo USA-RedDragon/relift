@@ -664,6 +664,149 @@ SVC(svc_kernel32_WideCharToMultiByte)
     }
     RET(out);
 }
+
+/* MSVC STL _Mtx_t in its 80-byte in-situ storage: type at 0, owning thread
+ * at 8, recursion count at 16. Calls are serialised, so a mutex another
+ * thread holds can never be released while this one waits: that faults BUSY. */
+enum { MTX_RECURSIVE = 0x100, MTX_BYTES = 80 };
+SVC(svc_msvcp__Mtx_init_in_situ)
+{
+    uint64_t m = A(0);
+    CHECK(m, MTX_BYTES, 1);
+    memset(mem + m, 0, MTX_BYTES);
+    rl_st32(mem, m, (uint32_t)A(1));
+}
+SVC(svc_msvcp__Mtx_destroy_in_situ)
+{
+    uint64_t m = A(0);
+    CHECK(m, MTX_BYTES, 1);
+    if (rl_ld32(mem, m + 16))
+        embed_fault(c, GUEST);
+}
+SVC(svc_msvcp__Mtx_lock)
+{
+    uint64_t m = A(0);
+    CHECK(m, MTX_BYTES, 1);
+    uint64_t owner = rl_ld64(mem, m + 8), self = svc_thread_id();
+    uint32_t count = rl_ld32(mem, m + 16);
+    if (count && owner != self) {
+        embed_fault(c, BUSY);
+        return;
+    }
+    if (count && !(rl_ld32(mem, m) & MTX_RECURSIVE)) {
+        embed_fault(c, GUEST);
+        return;
+    }
+    rl_st64(mem, m + 8, self);
+    rl_st32(mem, m + 16, count + 1);
+    RET(0);
+}
+SVC(svc_msvcp__Mtx_unlock)
+{
+    uint64_t m = A(0);
+    CHECK(m, MTX_BYTES, 1);
+    uint32_t count = rl_ld32(mem, m + 16);
+    if (!count || rl_ld64(mem, m + 8) != svc_thread_id()) {
+        embed_fault(c, GUEST);
+        return;
+    }
+    rl_st32(mem, m + 16, count - 1);
+    if (count == 1)
+        rl_st64(mem, m + 8, 0);
+    RET(0);
+}
+
+/* getenv_s reads the host environment. Invalid arguments return EINVAL; a
+ * buffer too small returns ERANGE with the size needed, as the UCRT does. */
+SVC(svc_crt_getenv_s)
+{
+    uint64_t need = A(0), buf = A(1), count = A(2), name = A(3);
+    if (!need || !name || (!buf && count)) {
+        RET(22);
+        return;
+    }
+    CHECK(need, 8, 1);
+    size_t n = guest_strlen(c, mem, name, 32768);
+    if (c->pend.kind != RL_PEND_NONE)
+        return;
+    char key[512];
+    if (n >= sizeof key) {
+        RET(22);
+        return;
+    }
+    memcpy(key, mem + name, n);
+    key[n] = 0;
+    const char *v = getenv(key);
+    uint64_t len = v ? strlen(v) + 1 : 0;
+    rl_st64(mem, need, len);
+    if (count) {
+        CHECK(buf, 1, 1);
+        if (!v)
+            mem[buf] = 0;
+    }
+    if (!v || !count) {
+        RET(0);
+        return;
+    }
+    if (len > count) {
+        RET(34);
+        return;
+    }
+    CHECK(buf, len, 1);
+    memcpy(mem + buf, v, len);
+    RET(0);
+}
+
+/* wcscpy_s: a bad argument or a short buffer clears the destination and
+ * calls the invalid parameter handler, whose default ends the process: the
+ * call fails with GUEST. */
+SVC(svc_crt_wcscpy_s)
+{
+    uint64_t dst = A(0), n = A(1), src = A(2);
+    if (!dst || !n) {
+        embed_fault(c, GUEST);
+        return;
+    }
+    CHECK(dst, 2, 1);
+    rl_st16(mem, dst, 0);
+    if (!src) {
+        embed_fault(c, GUEST);
+        return;
+    }
+    uint64_t len = 0;
+    for (;; ++len) {
+        CHECK(src + 2 * len, 2, 0);
+        if (!rl_ld16(mem, src + 2 * len))
+            break;
+        if (len + 1 >= n) {
+            embed_fault(c, GUEST);
+            return;
+        }
+    }
+    CHECK(dst, 2 * (len + 1), 1);
+    memmove(mem + dst, mem + src, 2 * (len + 1));
+    RET(0);
+}
+
+/* The x64 SLIST_HEADER: depth in the low 16 bits, the first entry's address
+ * in bits 4..63 of the high word. Entries came from the guest heap. */
+SVC(svc_crt___std_type_info_destroy_list)
+{
+    uint64_t head = A(0);
+    CHECK(head, 16, 1);
+    uint64_t e = rl_ld64(mem, head + 8) >> 4 << 4;
+    rl_st64(mem, head, 0);
+    rl_st64(mem, head + 8, 0);
+    for (unsigned n = 0; e && c->pend.kind == RL_PEND_NONE; ++n) {
+        if (n > (1u << 20) || !embed_access(c, e, 8, 0, 8)) {
+            embed_fault(c, GUEST);
+            return;
+        }
+        uint64_t next = rl_ld64(mem, e);
+        heap_free(c, e);
+        e = next;
+    }
+}
 #undef A
 #undef SVC
 #undef RET

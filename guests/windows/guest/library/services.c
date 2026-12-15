@@ -48,6 +48,13 @@ __declspec(dllimport) int DisableThreadLibraryCalls(void *);
 __declspec(dllimport) float ceilf(float);
 __declspec(dllimport) void abort(void);
 __declspec(dllimport) word lock_peer(word);
+__declspec(dllimport) void _Mtx_init_in_situ(void *, int);
+__declspec(dllimport) int _Mtx_lock(void *);
+__declspec(dllimport) int _Mtx_unlock(void *);
+__declspec(dllimport) void _Mtx_destroy_in_situ(void *);
+__declspec(dllimport) int getenv_s(word *, char *, word, const char *);
+__declspec(dllimport) int wcscpy_s(unsigned short *, word, const unsigned short *);
+__declspec(dllimport) void __std_type_info_destroy_list(void *);
 __declspec(dllimport) float sinf(float);
 __declspec(dllimport) float cosf(float);
 __declspec(dllimport) float powf(float, float);
@@ -234,6 +241,79 @@ __declspec(dllexport) word strops(word poison)
         n = 4;
         __asm__ volatile("rep stosb" : "+D"(di), "+c"(n) : "a"(0) : "memory");
     }
+    return 100;
+}
+
+/* MSVC STL mutex: _Mtx_try (2) is not recursive, _Mtx_recursive (0x100) is. */
+__declspec(dllexport) word mutexes(word x)
+{
+    static __declspec(align(16)) unsigned char plain[80], rec[80];
+    _Mtx_init_in_situ(plain, 2);
+    _Mtx_init_in_situ(rec, 2 | 0x100);
+    if (_Mtx_lock(plain) || _Mtx_lock(rec) || _Mtx_lock(rec))
+        return 1;
+    _Mtx_unlock(rec);
+    _Mtx_unlock(rec);
+    _Mtx_unlock(plain);
+    if (_Mtx_lock(plain))
+        return 2;
+    _Mtx_unlock(plain);
+    if (x == 1)
+        _Mtx_unlock(plain);
+    if (x == 2) {
+        _Mtx_lock(plain);
+        _Mtx_lock(plain);
+    }
+    _Mtx_destroy_in_situ(plain);
+    _Mtx_destroy_in_situ(rec);
+    return 100;
+}
+
+/* getenv_s and wcscpy_s with the MSVC results: 0, EINVAL 22, ERANGE 34. */
+__declspec(dllexport) word secure(word x)
+{
+    char buf[8] = "zzzzzzz";
+    word need = 99;
+    if (getenv_s(&need, buf, sizeof buf, "RELIFT_PROBE_VAR") || need != 4 || strncmp(buf, "abc", 4))
+        return 1;
+    if (getenv_s(&need, 0, 0, "RELIFT_PROBE_VAR") || need != 4)
+        return 2;
+    if (getenv_s(&need, buf, 3, "RELIFT_PROBE_VAR") != 34 || need != 4)
+        return 3;
+    if (getenv_s(&need, buf, sizeof buf, "RELIFT_PROBE_MISSING") || need || buf[0])
+        return 4;
+    if (getenv_s(&need, buf, sizeof buf, 0) != 22 || getenv_s(0, buf, sizeof buf, "X") != 22)
+        return 5;
+    unsigned short w[4], src[] = {'a', 'b', 'c', 0};
+    if (wcscpy_s(w, 4, src) || w[2] != 'c' || w[3])
+        return 6;
+    if (x == 1)
+        wcscpy_s(w, 3, src);
+    if (x == 2)
+        wcscpy_s(0, 4, src);
+    return 100;
+}
+
+/* The type_info name list: an x64 SLIST of malloc'd entries, freed whole. */
+__declspec(dllexport) word typeinfo(void)
+{
+    static __declspec(align(16)) word head[2];
+    word *a = malloc(48), *b = malloc(48);
+    if (!a || !b)
+        return 1;
+    b[0] = 0;
+    a[0] = (word)b;
+    head[0] = 2;
+    head[1] = (word)a | 1;
+    __std_type_info_destroy_list(head);
+    if (head[0] || head[1])
+        return 2;
+    word *c = malloc(48), *d = malloc(48);
+    if (!((c == a || c == b) && (d == a || d == b) && c != d))
+        return 3;
+    free(c);
+    free(d);
+    __std_type_info_destroy_list(head);
     return 100;
 }
 

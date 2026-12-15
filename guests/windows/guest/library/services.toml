@@ -10,5 +10,8 @@ finish = "u64()"
 fail = "u64()"
 math = "u64(u64)"
 strops = "u64(u64)"
+mutexes = "u64(u64)"
+secure = "u64(u64)"
+typeinfo = "u64()"
 [imports]
 "peer.dll!lock_peer" = "u64(u64)"
