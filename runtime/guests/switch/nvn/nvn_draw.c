@@ -7333,15 +7333,29 @@ void nvn_indirect_record(const uint8_t *rec, bool indexed, nvn_indirect_draw *ou
 /** @brief nvn_draw_indirect_settle's outcomes since the start (nvn_draw_indirect_counts). */
 static uint64_t ind_counts[3];
 
+/**
+ * @brief RELIFT_NVN_MIRROR_INDIRECT (on; 0 for the path before, RELIFT_NVN_AB can name it): an indirect draw's words in
+ * a pool mirror wait for their writers alone (nvn_vk_reading_guest), not for a submit of everything and its wait.
+ */
+static bool mirror_indirect_on(void)
+{
+    static int on = -1;
+    static int8_t is_ab = -1;
+    return nvn_flag_on("RELIFT_NVN_MIRROR_INDIRECT", &on, &is_ab) > 0;
+}
+
 bool nvn_draw_indirect_settle(replay *r, uint64_t guest, uint64_t size)
 {
     int k = 0;
+    bool mirror = nvn_mirror_guest(guest, size);
     if (!nvn_counters_report_due(guest, size) && !nvn_vk_recording_writes(guest, size) &&
-        !nvn_mirror_guest(guest, size))
+        (!mirror || mirror_indirect_on()))
         k = nvn_vk_pending_write(guest, size) ? 1 : 2;
     __atomic_fetch_add(&ind_counts[k], 1, __ATOMIC_RELAXED);
-    /* k 1: only batches already submitted may write the bytes; waiting for them leaves the batch being recorded open */
-    return k == 2 ? true : k == 1 ? nvn_vk_reading_guest(guest, size) : nvn_vk_flush(r);
+    /* k 1: only batches already submitted may write the bytes; waiting for them leaves the batch being recorded open.
+     * Bytes in a pool mirror are read as other mirrored CPU reads are (nvn_vk_reading_guest): their writers are waited
+     * for and the device's bytes a readback still owes land, with no submit of the batch being recorded. */
+    return k == 2 && !mirror ? true : k ? nvn_vk_reading_guest(guest, size) : nvn_vk_flush(r);
 }
 
 void nvn_draw_indirect_counts(uint64_t out[3])
