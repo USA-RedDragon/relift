@@ -76,6 +76,24 @@ impl Review {
             ));
             used.push((label, runtime));
         }
+        let host_version = settings
+            .target_ids()
+            .zip(&used)
+            .find(|(id, _)| *id == "host")
+            .and_then(|(_, (_, r))| r.as_ref().map(|r| r.version.clone()));
+        let inputs = match crate::Inputs::new(
+            project,
+            guest,
+            (!info.is_project).then_some(path),
+            host_version,
+            vec![],
+        ) {
+            Ok(inputs) => Some(inputs),
+            Err(e) => {
+                error = Some(e.to_string());
+                None
+            }
+        };
         let runtime = runtime_note(&used);
         let missing = resources.missing();
         let tools = if missing.is_empty() {
@@ -139,6 +157,7 @@ impl Review {
         Self {
             rows,
             request: crate::BuildRequest {
+                inputs,
                 title,
                 project: project.clone(),
                 commands,
@@ -154,6 +173,21 @@ impl Review {
     }
     pub(super) fn with_mods(mut self, view: Option<&mods_view::ModsView>) -> Self {
         if let Some(view) = view {
+            if let Some(inputs) = &mut self.request.inputs {
+                inputs.rows.clone_from(&view.model.rows);
+            }
+            if view.bundled {
+                let at = usize::from(
+                    self.request
+                        .commands
+                        .first()
+                        .is_some_and(|a| a[0] == "import"),
+                );
+                self.request.commands.insert(
+                    at,
+                    vec!["mods".into(), "verify".into(), "--no-build".into()],
+                );
+            }
             let names = view
                 .model
                 .rows

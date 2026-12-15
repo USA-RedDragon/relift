@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 pub(super) struct ModsView {
     pub model: Mods,
     pub live: Vec<Row>,
+    pub bundled: bool,
     title: String,
     focus: Option<usize>,
     picker: Option<Picker>,
@@ -41,12 +42,7 @@ fn link(ui: &mut Ui, label: &str) -> bool {
         .clicked()
 }
 
-fn signature(rows: &[Row], code: bool) -> Vec<(&str, &str)> {
-    rows.iter()
-        .filter(|r| r.enabled && r.code == code)
-        .map(|r| (r.name.as_str(), r.digest.as_str()))
-        .collect()
-}
+use crate::mods::signature;
 
 impl ModsView {
     pub fn open(
@@ -56,8 +52,18 @@ impl ModsView {
         path: &Path,
         info: &crate::SourceInspection,
     ) -> Result<Self, String> {
-        let model = Mods::open(cli, project, guest, (!info.is_project).then_some(path))
+        let mut model = Mods::open(cli, project, guest, (!info.is_project).then_some(path))
             .map_err(|e| e.to_string())?;
+        let live = crate::rebuild::load(project)
+            .map_err(|e| e.to_string())?
+            .map(|r| r.inputs.rows)
+            .unwrap_or_default();
+        let bundled = !crate::rebuild::inventory(cli, project)
+            .map_err(|e| e.to_string())?
+            .is_empty();
+        if let Err(e) = model.refresh() {
+            model.conflict = Some(e.to_string());
+        }
         let title = if guest == "switch" {
             info.title()
         } else {
@@ -67,7 +73,8 @@ impl ModsView {
         Ok(Self {
             model,
             title,
-            live: Vec::new(),
+            live,
+            bundled,
             focus: None,
             picker: None,
             note: String::new(),
