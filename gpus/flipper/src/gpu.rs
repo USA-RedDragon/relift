@@ -266,6 +266,14 @@ struct Textures {
 /// (the runtime's rl_wstamp_arm, which also starts watching the range).
 pub type Stamps = Box<dyn FnMut(u32, usize) -> u64 + Send>;
 
+/// A RAM write stamp and a manual residency snapshot are different domains,
+/// even if their numeric generations happen to agree.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ImageStamp {
+    Ram(u64),
+    Tmem([usize; 2], [u64; 2]),
+}
+
 /// The last texture a map sampled: its registers, palette and image bytes as
 /// they were, and what they decoded to.
 struct Last {
@@ -273,7 +281,7 @@ struct Last {
     pal: Vec<u8>,
     bytes: Vec<u8>,
     /// The image range's write stamp when `bytes` were read, if the host gives stamps.
-    stamp: Option<u64>,
+    stamp: Option<ImageStamp>,
     id: u64,
     rgba: Arc<Vec<u8>>,
 }
@@ -485,7 +493,7 @@ fn draw(
         let size = map
             .chain_size()
             .ok_or_else(|| Unsupported(format!("texture map {m}'s format {}", map.format)))?;
-        let bytes = view(mem, map.addr, size);
+        let manual = TexMap::manual_lines(&s.bp, usize::from(m));
         let pal: &[u8] = if (8..=10).contains(&map.format) {
             let n = match map.format {
                 8 => 32,
@@ -500,23 +508,35 @@ fn draw(
         // The same registers, palette and image as this map's last draw: the
         // same contents, so the same id and texels, with no hash of the bytes
         // (a program drawing one quad at a time samples one texture in each).
-        // With write stamps an unchanged stamp says the image was not written;
-        // without them the bytes are compared.
-        let stamp = textures.stamps.as_mut().map(|f| f(map.addr, size));
+        // Automatic maps revalidate against RAM on every draw (stamp or
+        // bytes), including after BP 66. There are no automatic cache lines
+        // to evict; BP 66 must not discard preloaded TMEM or its generations.
+        let stamp = match manual {
+            Some(lines) => Some(ImageStamp::Tmem(lines, s.tmem_generation)),
+            None => textures
+                .stamps
+                .as_mut()
+                .map(|f| ImageStamp::Ram(f(map.addr, size))),
+        };
         let last = &mut textures.last[usize::from(m)];
         let same = match last {
             Some(l) if l.map == map && l.pal == pal => match (stamp, l.stamp) {
-                (Some(a), Some(b)) => a == b,
-                _ => {
+                (None, None) => {
+                    let bytes = view(mem, map.addr, size);
                     textures.compared += bytes.len() as u64;
                     *l.bytes == *bytes
                 }
+                _ => stamp == l.stamp,
             },
             _ => false,
         };
         let (id, rgba) = match last {
             Some(l) if same => (l.id, l.rgba.clone()),
             _ => {
+                let bytes = match manual {
+                    Some(lines) => std::borrow::Cow::Owned(map.resident_chain(s, lines)),
+                    None => view(mem, map.addr, size),
+                };
                 let mut hashed = bytes.to_vec();
                 hashed.extend_from_slice(pal);
                 let id = map.id(&hashed);
