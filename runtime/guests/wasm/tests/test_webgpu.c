@@ -59,6 +59,8 @@ int main(void)
     rlw_val q = call(r,adapter,"requestDevice",&request,1);
     rlw_val device = rlw_promise_value(r,q);
     assert(rlw_instanceof(r,device,"GPUDevice"));
+    rlw_val lost=rlw_get(r,device,"lost");
+    assert(rlw_kind(r,lost)==RLW_K_PROMISE && rlw_promise_state(r,lost)==RLW_PENDING);
     rlw_val enabled=rlw_get(r,device,"features"), actual=rlw_get(r,device,"limits");
     rlw_val dim=rlw_get(r,actual,"maxTextureDimension2D");
     assert(rlw_num(r,dim)==rlw_num(r,cap));
@@ -171,6 +173,12 @@ int main(void)
     rlw_release(r,count); rlw_release(r,pipeline); rlw_release(r,pipeline_desc); rlw_release(r,sd);
     rlw_release(r,list); rlw_release(r,pass); rlw_release(r,pass_desc);
     rlw_release(r,tex); rlw_release(r,td); rlw_release(r,encoder); rlw_release(r,queue);
+    call(r,device,"destroy",NULL,0);
+    rlw_poll(r);
+    assert(rlw_promise_state(r,lost)==RLW_FULFILLED);
+    rlw_val loss=rlw_promise_value(r,lost), reason=rlw_get(r,loss,"reason");
+    assert(rlw_instanceof(r,loss,"GPUDeviceLostInfo") && !strcmp(rlw_str(r,reason,NULL),"destroyed"));
+    rlw_release(r,reason); rlw_release(r,loss); rlw_release(r,lost);
     rlw_release(r,device); rlw_release(r,q); rlw_release(r,adapter);
     rlw_release(r,p); rlw_release(r,gpu);
     assert(!rlw_live(r));
