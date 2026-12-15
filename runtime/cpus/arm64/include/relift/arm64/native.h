@@ -38,14 +38,21 @@ enum rl_arm64_native_kind {
 /** @brief A host call for a patched function entry: guest registers in c (arguments x0..x7), guest memory at mem. */
 typedef uint64_t (*rl_arm64_native_hook_fn)(rl_ctx *c, uint8_t *mem, void *user);
 
+/** @brief The return convention of a native entry hook. */
+enum rl_arm64_native_action {
+    RL_NATIVE_CONTINUE = 0, /**< Run the displaced instruction after the host call. */
+    RL_NATIVE_REPLACE = 1, /**< Return the host result in x0 instead of entering the function. */
+    RL_NATIVE_MOD = 2      /**< A bundled entry hook: nonzero requests rl_return, with results already in c. */
+};
+
 /** @brief One host call table entry. */
 typedef struct rl_arm64_native_hook {
     /** @brief The call; NULL entries are invalid. */
     rl_arm64_native_hook_fn fn;
     /** @brief Passed to fn. */
     void *user;
-    /** @brief Nonzero: a replaced export, fn's result goes to x0 and the stub returns to the caller. Zero: an entry hook, registers are left as fn made them and the function then runs. */
-    uint32_t replace;
+    /** @brief One rl_arm64_native_action. */
+    uint32_t action;
 } rl_arm64_native_hook;
 
 /** @brief One trap site: the patched instruction and the stub label the trap returns through. */

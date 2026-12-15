@@ -33,6 +33,8 @@ pub struct Native {
 pub struct HookSpec {
     /// The C function's name, defined by the runtime or the game's hook code.
     pub symbol: String,
+    /// Remaining bundled hooks at the same entry, in mod order.
+    pub chain: Vec<String>,
     /// A replaced export (true) or an entry hook (false).
     pub replace: bool,
 }
@@ -55,12 +57,19 @@ pub fn entries_from_selected(selected: &[Vec<Selected>]) -> (Vec<Vec<Entry>>, Ve
     for m in selected {
         let mut list: Vec<Entry> = Vec::new();
         for s in m {
+            if !s.replace
+                && let Some(e) = list.iter().find(|e| e.off == s.off && !e.replace)
+            {
+                hooks[e.index as usize].chain.push(s.symbol.clone());
+                continue;
+            }
             let index = hooks
                 .iter()
                 .position(|h| h.symbol == s.symbol && h.replace == s.replace)
                 .unwrap_or_else(|| {
                     hooks.push(HookSpec {
                         symbol: s.symbol.clone(),
+                        chain: Vec::new(),
                         replace: s.replace,
                     });
                     hooks.len() - 1
@@ -162,22 +171,32 @@ pub fn native_hooked_c(
     let (table, count) = if hooks.is_empty() {
         ("NULL".to_string(), "0".to_string())
     } else {
-        // The runtime's overrides are `uint64_t f(rl_ctx *, uint8_t *)` (abi.h);
-        // the table wants the three-argument call, so each gets a thunk that
-        // drops `user` and the extern matches the real declaration.
+        // Overrides return x0. Bundled entries instead return an int indicating
+        // rl_return; the generated mod has already written the result registers.
         for (n, h) in hooks.iter().enumerate() {
+            let ret = if h.replace { "uint64_t" } else { "int" };
+            let mut calls = Vec::new();
+            for sym in std::iter::once(&h.symbol).chain(&h.chain) {
+                c.push_str(&format!("extern {ret} {sym}(rl_ctx *c, uint8_t *mem);\n"));
+                calls.push(format!("{sym}(c, mem)"));
+            }
             c.push_str(&format!(
-                "extern uint64_t {}(rl_ctx *c, uint8_t *mem);\nstatic uint64_t rl_native_thunk{n}(rl_ctx *c, uint8_t *mem, void *user) {{ (void)user; return {}(c, mem); }}\n",
-                h.symbol, h.symbol
+                "static uint64_t rl_native_thunk{n}(rl_ctx *c, uint8_t *mem, void *user) {{ (void)user; return {}; }}\n",
+                calls.join(" || ")
             ));
         }
+
         c.push_str(&format!(
             "const rl_arm64_native_hook {TABLE}_hooks[] = {{\n"
         ));
         for (n, h) in hooks.iter().enumerate() {
             c.push_str(&format!(
-                "    {{ rl_native_thunk{n}, NULL, {}u }},\n",
-                u32::from(h.replace)
+                "    {{ rl_native_thunk{n}, NULL, {} }},\n",
+                if h.replace {
+                    "RL_NATIVE_REPLACE"
+                } else {
+                    "RL_NATIVE_MOD"
+                }
             ));
         }
         c.push_str("};\n");
@@ -301,10 +320,12 @@ mod tests {
         let hooks = [
             HookSpec {
                 symbol: "rl_arm64_memmove".into(),
+                chain: vec![],
                 replace: true,
             },
             HookSpec {
-                symbol: "rl_arm64_memset".into(),
+                symbol: "rl_hook_test".into(),
+                chain: vec!["rl_hook_next".into()],
                 replace: false,
             },
         ];
@@ -347,8 +368,11 @@ mod tests {
         let (a, b) = (t.find("thunk0").unwrap(), t.find("thunk1").unwrap());
         assert!(a < b);
         assert!(
-            t.contains("{ rl_native_thunk0, NULL, 1u }")
-                && t.contains("{ rl_native_thunk1, NULL, 0u }"),
+            t.contains("{ rl_native_thunk0, NULL, RL_NATIVE_REPLACE }")
+                && t.contains("{ rl_native_thunk1, NULL, RL_NATIVE_MOD }")
+                && n.c.contains("extern int rl_hook_test(")
+                && n.c
+                    .contains("return rl_hook_test(c, mem) || rl_hook_next(c, mem);"),
             "{t}"
         );
         assert!(n.c.contains("const uint32_t rl_program_native_hook_count = 2u;"));

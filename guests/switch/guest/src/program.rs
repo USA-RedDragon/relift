@@ -18,6 +18,9 @@ use crate::cpu::Console;
 /// it when ASLR is off.
 pub const CODE_START: u64 = 0x800_0000;
 
+/// Slide shared by the native loader and the native mod units' RL_ADDR constants.
+pub const NATIVE_ORIGIN: u64 = 0x10_0000_0000;
+
 /// The general registers the runtime sets before it enters the program
 /// start (the first module's entry), by number and value. `x0` is 0: rtld's
 /// entry takes a nonzero `x0` as an exception to deliver and jumps to the
@@ -1099,6 +1102,12 @@ fn program_c(
     if fp.engine {
         t.push_str("    rl_rtcode_program();\n");
     }
+    if fp.exec.native() {
+        let _ = writeln!(
+            t,
+            "    const uint64_t native_origin = UINT64_C({NATIVE_ORIGIN:#x});"
+        );
+    }
     match fp.exec {
         Exec::Lifted => {}
         Exec::Native => t.push_str(
@@ -1107,7 +1116,7 @@ fn program_c(
         fprintf(stderr, "relift: native-only build cannot run lifted; unset RELIFT_CPU_EXEC or set it to native\n");
         return 1;
     }
-    if (rl_program_native_install(UINT64_C(0x1000000000)) != 0) {
+    if (rl_program_native_install(native_origin) != 0) {
         fprintf(stderr, "relift: native execution is not available on this host; rebuild with --emit.exec lifted or both\n");
         return 1;
     }
@@ -1115,7 +1124,7 @@ fn program_c(
         ),
         Exec::Both => t.push_str(
             r#"    const char *exec = getenv("RELIFT_CPU_EXEC");
-    if (exec && strcmp(exec, "native") == 0 && rl_program_native_install(UINT64_C(0x1000000000)) != 0)
+    if (exec && strcmp(exec, "native") == 0 && rl_program_native_install(native_origin) != 0)
         fprintf(stderr, "relift: native execution is not available on this host; running lifted\n");
 "#,
         ),
@@ -1450,7 +1459,7 @@ mod tests {
         };
         let on = mk(Exec::Both);
         let at = on
-            .find("rl_program_native_install(UINT64_C(0x1000000000))")
+            .find("rl_program_native_install(native_origin)")
             .expect(&on);
         assert!(at < on.find("rl_switch_main(&rl_program").unwrap(), "{on}");
         assert!(

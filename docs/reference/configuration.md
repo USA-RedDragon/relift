@@ -159,7 +159,9 @@ Every function mods patch is lifted once, with each mod's code beside the game's
 
 ### Hooks
 
-A hook is a few lines of C that lifted code runs before a guest instruction. The source includes `<relift/mod.h>` and holds any number of hooks:
+A hook is a few lines of C that run before a guest instruction. Switch builds with `emit.exec = "native"` or `"both"` support `RL_HOOK_ENTRY` on functions whose first instruction can be moved to a stub. The hook runs before the original instruction unless it calls `rl_return`. The build rejects PC-relative first instructions and the other two kinds of hook in these modes. `RL_ADDR` uses the selected execution mode's module addresses, including in static initializers.
+
+The source includes `<relift/mod.h>` and holds any number of hooks:
 
 ```c
 #include <relift/mod.h>
