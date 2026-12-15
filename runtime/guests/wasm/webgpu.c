@@ -3,6 +3,7 @@
 #include <wgpu.h>
 #include <math.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -82,6 +83,7 @@ static void device_lost(WGPUDevice const *device, WGPUDeviceLostReason reason, W
 typedef struct resource {
     lost_device *loss;
     unsigned scopes;
+    WGPUDevice queue_device;
     kind type;
     union {
         WGPUInstance instance;
@@ -114,7 +116,7 @@ static void release(void *p)
     case ADAPTER: wgpuAdapterRelease(obj->h.adapter); break;
     case DEVICE: unregister_device(obj->loss); wgpuDeviceRelease(obj->h.device); break;
     case BUFFER: wgpuBufferRelease(obj->h.buffer); break;
-    case QUEUE: wgpuQueueRelease(obj->h.queue); break;
+    case QUEUE: wgpuQueueRelease(obj->h.queue); wgpuDeviceRelease(obj->queue_device); break;
     case TEXTURE: wgpuTextureRelease(obj->h.texture); break;
     case VIEW: wgpuTextureViewRelease(obj->h.view); break;
     case ENCODER: wgpuCommandEncoderRelease(obj->h.encoder); break;
@@ -1312,6 +1314,75 @@ static rlw_val create_encoder(rlw_realm *r, void *data, rlw_val self, const rlw_
     return obj;
 }
 
+typedef struct { atomic_int refs, status; } completion;
+
+static void drop_completion(void *data)
+{
+    completion *c = data;
+    if (atomic_fetch_sub(&c->refs,1)==1)
+        free(c);
+}
+
+static void finished(WGPUQueueWorkDoneStatus status, WGPUStringView msg, void *data, void *unused)
+{
+    (void)msg; (void)unused;
+    completion *c = data;
+    atomic_store(&c->status,status==WGPUQueueWorkDoneStatus_Success ? 1 : -1);
+    drop_completion(c);
+}
+
+static void poll_submissions(rlw_realm *r, rlw_val self)
+{
+    resource *p = get(r,self,QUEUE);
+    wgpuDevicePoll(p->queue_device,0,NULL);
+    rlw_val list = rlw_get(r,self,"\001work"), remaining = rlw_array(r);
+    for (uint32_t i=0; i<rlw_length(r,list); ++i) {
+        rlw_val item = rlw_index(r,list,i), state = rlw_get(r,item,"state");
+        completion *c = rlw_host_ptr(r,state,0x57444f4e);
+        int status = atomic_load(&c->status);
+        rlw_release(r,state);
+        if (!status) {
+            rlw_push(r,remaining,item);
+            continue;
+        }
+        rlw_val fn = rlw_get(r,item,status>0 ? "resolve" : "reject");
+        rlw_release(r,rlw_call(r,fn,RLW_UNDEFINED,NULL,0));
+        rlw_release(r,fn);
+        rlw_release(r,item);
+    }
+    if (!rlw_length(r,remaining))
+        rlw_watch(r,self,NULL);
+    rlw_set(r,self,"\001work",remaining);
+    rlw_release(r,list);
+}
+
+static rlw_val submitted(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
+{
+    (void)data; (void)a; (void)n;
+    resource *p = get(r,self,QUEUE);
+    if (!p)
+        return RLW_UNDEFINED;
+    completion *c = malloc(sizeof *c);
+    if (!c)
+        abort();
+    atomic_init(&c->refs,2);
+    atomic_init(&c->status,0);
+    rlw_val resolve, reject, promise = rlw_promise(r,&resolve,&reject);
+    rlw_val list = rlw_get(r,self,"\001work"), item = rlw_object(r);
+    rlw_set(r,item,"resolve",resolve);
+    rlw_set(r,item,"reject",reject);
+    rlw_set(r,item,"state",rlw_host(r,0x57444f4e,c,drop_completion));
+    rlw_push(r,list,item);
+    rlw_release(r,list);
+    WGPUQueueWorkDoneCallbackInfo cb = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
+    cb.mode = WGPUCallbackMode_AllowSpontaneous;
+    cb.callback = finished;
+    cb.userdata1 = c;
+    wgpuQueueOnSubmittedWorkDone(p->h.queue,cb);
+    rlw_watch(r,self,poll_submissions);
+    return promise;
+}
+
 static rlw_val submit(rlw_realm *r, void *data, rlw_val self, const rlw_val *a, unsigned n)
 {
     (void)data;
@@ -1660,7 +1731,10 @@ static rlw_val request_device(rlw_realm *r, void *data, rlw_val self, const rlw_
     rlw_watch(r, object, poll_loss);
     bind(r, object, "wgpuDeviceDestroy", destroy_device);
     capabilities(r, object, NULL, device);
-    rlw_val queue = wrap(r,"GPUQueue",(resource){.type=QUEUE,.h.queue=wgpuDeviceGetQueue(device)});
+    wgpuDeviceAddRef(device);
+    rlw_val queue = wrap(r,"GPUQueue",(resource){.type=QUEUE,.h.queue=wgpuDeviceGetQueue(device),.queue_device=device});
+    rlw_set(r,queue,"\001work",rlw_array(r));
+    bind(r,queue,"wgpuQueueOnSubmittedWorkDone",submitted);
     bind(r,queue,"wgpuQueueWriteTexture",write_texture);
     bind(r,queue,"wgpuQueueWriteBuffer",write_buffer);
     bind(r,queue,"wgpuQueueSubmit",submit);

@@ -293,6 +293,12 @@ int main(void)
     assert(!memcmp(pixel,(uint8_t[]){0,255,0,255},4));
     uint8_t image[24];
     assert(rlw_gpu_present(r,context,image,sizeof image));
+    rlw_val done=call(r,queue,"onSubmittedWorkDone",NULL,0);
+    assert(rlw_promise_state(r,done)==RLW_PENDING);
+    for (int i=0;i<100 && rlw_promise_state(r,done)==RLW_PENDING;i++)
+        rlw_poll(r);
+    assert(rlw_promise_state(r,done)==RLW_FULFILLED);
+    rlw_release(r,done);
     for (size_t i=0;i<sizeof image;i+=4)
         assert(!memcmp(image+i,i<12 && i%12 ? (uint8_t[]){255,255,255,255} : (uint8_t[]){0,255,0,255},4));
     assert(!rlw_gpu_present(r,context,image,sizeof image));
