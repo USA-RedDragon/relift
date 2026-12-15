@@ -6,6 +6,7 @@
  */
 #include "loader.h"
 #include "t.h"
+#include <relift/settings.h>
 
 #include <limits.h>
 #include <ftw.h>
@@ -100,6 +101,16 @@ static uint64_t plt_left_entry(rl_ctx *restrict c, uint8_t *mem)
 static uint64_t fake_entry(rl_ctx *restrict c, uint8_t *mem)
 {
     uint64_t x1 = c->x[1];
+    if (g_mode == 6) {
+        uint64_t expected = (4096ull + 64 + 32) << 20;
+        bool ok = t_svc(c, SVC_GET_INFO, 0, 6, HOS_CUR_PROCESS, 0, 0, 0) == 0 && c->x[1] == expected;
+        ok = ok && t_svc(c, SVC_GET_INFO, 0, 21, HOS_CUR_PROCESS, 0, 0, 0) == 0 && c->x[1] == expected;
+        ok = ok && hos.cfg.total_memory == expected;
+        if (ok)
+            say(c, mem, BASE + 0x1000, sizeof g_msg - 1);
+        c->x[0] = 0;
+        return rl_svc(c, mem, 0x07);
+    }
     if (g_mode == 5)
         return guarded_entry(c, mem);
     if (g_mode == 2)
@@ -368,6 +379,32 @@ TEST(loader_runs_a_module_and_prints_guest_strings)
     CHECK_EQ(count_lines(out, "PASS regs"), 1);
     CHECK_EQ(stat(g_sdmc, &st), 0);
     CHECK(S_ISDIR(st.st_mode));
+    remove_base();
+}
+
+TEST(loader_adds_only_enabled_mod_memory_to_the_project_pool)
+{
+    static const rl_setting_def defs[] = {
+        {.key = "mod.one", .type = RL_SETTING_BOOL, .def_int = 1},
+        {.key = "mod.two", .type = RL_SETTING_BOOL},
+        {.key = "mod.three", .type = RL_SETTING_BOOL, .def_int = 1},
+    };
+    static const rl_mod list[] = {{.key = "mod.one"}, {.key = "mod.two"}, {.key = "mod.three"}};
+    static const rl_mods mods = {.count = 3, .mods = list};
+    static const uint32_t extra[] = {64, 512, 32};
+    char out[8192];
+    int status = 0;
+    rl_switch_program p = g_program;
+    p.mods = &mods;
+    p.application_memory_mib = 4096;
+    p.mod_memory_mib = extra;
+    fill_image();
+    g_mode = 6;
+    CHECK_EQ(rl_settings_declare(defs, 3), 3);
+    run_program(&p, out, sizeof out, &status);
+    CHECK(WIFEXITED(status));
+    CHECK_EQ(WEXITSTATUS(status), 0);
+    CHECK_EQ(count_lines(out, "PASS foo"), 1);
     remove_base();
 }
 

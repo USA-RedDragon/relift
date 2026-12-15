@@ -104,6 +104,22 @@ pub(crate) fn program_console(
     ))
 }
 
+fn application_memory_mib(game: &toml::Table) -> Result<u32, BoxError> {
+    let Some(value) = game
+        .get("game")
+        .and_then(|g| g.get("application-memory-mib"))
+    else {
+        return Ok(0);
+    };
+    value
+        .as_integer()
+        .and_then(|n| u32::try_from(n).ok())
+        .filter(|&n| n != 0)
+        .ok_or_else(|| {
+            "relift.toml: game.application-memory-mib must be a positive whole MiB count".into()
+        })
+}
+
 /// The console `game.console` of `game` names, if any.
 fn game_console(game: &toml::Table) -> Result<Option<relift_switch::cpu::Console>, BoxError> {
     Ok(match game.get("game").and_then(|g| g.get("console")) {
@@ -2091,6 +2107,12 @@ fn lift_and_emit(
             npdm: npdm.as_ref(),
             console,
             display_version: display_version.as_deref(),
+            application_memory_mib: application_memory_mib(&game)?,
+            mod_memory_mib: &stage
+                .bundled
+                .iter()
+                .map(|b| b.extra_memory_mib)
+                .collect::<Vec<_>>(),
         },
         &units,
         &emitted.code_maps,
@@ -3324,8 +3346,18 @@ fn game_ports_c(game_toml: &Path) -> Result<String, BoxError> {
 }
 
 #[cfg(test)]
-mod trace_tests {
+mod project_tests {
     use super::trace_globs;
+
+    #[test]
+    fn application_memory_is_an_optional_positive_whole_mib_count() {
+        let parse = |s: &str| super::application_memory_mib(&toml::from_str(s).unwrap());
+        assert_eq!(parse("").unwrap(), 0);
+        assert_eq!(parse("game.application-memory-mib = 4096").unwrap(), 4096);
+        for value in ["0", "-1", "1.5", "true", "4294967296"] {
+            assert!(parse(&format!("game.application-memory-mib = {value}")).is_err());
+        }
+    }
 
     #[test]
     fn trace_globs_join_every_glob_and_split_commas() {

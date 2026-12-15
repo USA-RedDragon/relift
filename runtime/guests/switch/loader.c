@@ -642,6 +642,22 @@ static int run_program(void *arg)
     rl_hos_default_config(&cfg);
     if (p->console == RL_CONSOLE_SWITCH2)
         rl_hos_switch2_config(&cfg);
+    if (p->application_memory_mib)
+        cfg.total_memory = (uint64_t)p->application_memory_mib << 20;
+    if (p->mods && p->mod_memory_mib) {
+        for (uint32_t i = 0; i < p->mods->count; i++) {
+            if (!p->mod_memory_mib[i] || !rl_setting_bool(p->mods->mods[i].key))
+                continue;
+            uint64_t extra = (uint64_t)p->mod_memory_mib[i] << 20;
+            if (extra > INT64_MAX - cfg.total_memory) {
+                rl_log(RL_LOG_ERROR, "loader", "application memory exceeds the signed resource limit");
+                return 1;
+            }
+            cfg.total_memory += extra;
+        }
+    }
+    if (p->application_memory_mib || p->mod_memory_mib)
+        rl_log(RL_LOG_INFO, "loader", "application memory: %llu MiB", (unsigned long long)(cfg.total_memory >> 20));
     cfg.address_space_type = p->address_space_type;
     cfg.code_start = align_down(p->modules[0].base);
     if (hi - cfg.code_start > cfg.code_size)

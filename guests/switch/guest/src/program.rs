@@ -821,6 +821,10 @@ pub struct Process<'a> {
     /// The display version of the program's control data (1 to 15 printable
     /// ASCII characters), or `None` when the build has none.
     pub display_version: Option<&'a str>,
+    /// Base pool in MiB, zero for the console default.
+    pub application_memory_mib: u32,
+    /// Extra MiB per bundled mod in declaration order.
+    pub mod_memory_mib: &'a [u32],
 }
 
 /// `s` as a C string literal; printable ASCII passes through, anything else
@@ -973,6 +977,8 @@ fn program_c(
         npdm,
         console,
         display_version,
+        application_memory_mib,
+        mod_memory_mib,
     }: Process<'_>,
     units: &[String],
     code_maps: &[String],
@@ -1030,6 +1036,16 @@ fn program_c(
             p.nso.build_id_hex()
         );
     }
+    let extras = if mod_memory_mib.iter().any(|&n| n != 0) {
+        let values = mod_memory_mib
+            .iter()
+            .map(|mib| format!("{mib}u"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("(const uint32_t[]){{ {values} }}")
+    } else {
+        "0".to_string()
+    };
     let sysres = npdm.map_or(0, |n| u64::from(n.system_resource_size));
     let (space, prio, core, stack, pid) = match npdm {
         Some(n) => (
@@ -1052,7 +1068,7 @@ fn program_c(
         .unwrap_or(CODE_START);
     let _ = write!(
         t,
-        "}};\nconst rl_switch_program rl_program = {{ modules, {}u, UINT64_C({entry:#x}), {space}u, {prio}, {core}, UINT64_C({stack:#x}), UINT64_C({pid:#x}), static_units, {}u, {}, {}, {}, {}u, {}u, UINT64_C({sysres:#x}), {} }};\n",
+        "}};\nconst rl_switch_program rl_program = {{ modules, {}u, UINT64_C({entry:#x}), {space}u, {prio}, {core}, UINT64_C({stack:#x}), UINT64_C({pid:#x}), static_units, {}u, {}, {}, {}, {}u, {}u, UINT64_C({sysres:#x}), {}, {application_memory_mib}u, {extras} }};\n",
         placed.len(),
         units.len(),
         mods.map_or_else(|| "0".to_string(), |m| format!("&{m}")),
@@ -1404,6 +1420,29 @@ mod tests {
     }
 
     #[test]
+    fn program_includes_the_pool_and_extras_in_mod_order() {
+        let p = place(vec![("main".into(), nso(vec![1, 2, 3, 4]))]);
+        let files = program_files(
+            &p,
+            Process {
+                npdm: None,
+                console: Console::Switch,
+                display_version: None,
+                application_memory_mib: 4096,
+                mod_memory_mib: &[0, 32, 128],
+            },
+            &[],
+            &[],
+            Fp::default(),
+            Some("test_mods"),
+            false,
+        );
+        let c = std::str::from_utf8(&files.iter().find(|f| f.name == "program.c").unwrap().bytes)
+            .unwrap();
+        assert!(c.contains("4096u, (const uint32_t[]){ 0u, 32u, 128u }"));
+    }
+
+    #[test]
     fn the_display_version_is_a_c_string_or_zero() {
         let p = place(vec![("main".into(), nso(vec![1, 2, 3, 4]))]);
         let files = |v| {
@@ -1413,6 +1452,8 @@ mod tests {
                     npdm: None,
                     console: Console::Switch,
                     display_version: v,
+                    application_memory_mib: 0,
+                    mod_memory_mib: &[],
                 },
                 &[],
                 &[],
@@ -1429,9 +1470,9 @@ mod tests {
             )
             .unwrap()
         };
-        assert!(files(Some("1.0.1")).contains("UINT64_C(0x0), \"1.0.1\" };"));
-        assert!(files(Some("a\"\\b")).contains("\"a\\\"\\\\b\" };"));
-        assert!(files(None).contains("UINT64_C(0x0), 0 };"));
+        assert!(files(Some("1.0.1")).contains("UINT64_C(0x0), \"1.0.1\", 0u, 0 };"));
+        assert!(files(Some("a\"\\b")).contains("\"a\\\"\\\\b\", 0u, 0 };"));
+        assert!(files(None).contains("UINT64_C(0x0), 0, 0u, 0 };"));
     }
 
     #[test]
@@ -1444,6 +1485,8 @@ mod tests {
                     npdm: None,
                     console: Console::Switch,
                     display_version: None,
+                    application_memory_mib: 0,
+                    mod_memory_mib: &[],
                 },
                 &["rl_unit_main".into()],
                 &[],
@@ -1487,6 +1530,8 @@ mod tests {
                 npdm: None,
                 console: Console::Switch,
                 display_version: None,
+                application_memory_mib: 0,
+                mod_memory_mib: &[],
             },
             &["rl_unit_main".into()],
             &[],
@@ -1510,7 +1555,7 @@ mod tests {
         ));
         assert!(c.contains("rl_switch_main(&rl_program, argc, argv)"));
         assert!(
-            c.contains("static_units, 1u, 0, rl_image_id, 0, 0u, 0u, UINT64_C(0x0), 0 };"),
+            c.contains("static_units, 1u, 0, rl_image_id, 0, 0u, 0u, UINT64_C(0x0), 0, 0u, 0 };"),
             "{c}"
         );
         assert!(c.contains("extern const uint8_t rl_image_id[];"));
@@ -1520,6 +1565,8 @@ mod tests {
                 npdm: None,
                 console: Console::Switch,
                 display_version: None,
+                application_memory_mib: 0,
+                mod_memory_mib: &[],
             },
             &["rl_unit_main".into(), "rl_cold_main".into()],
             &["rl_code_main".into()],
@@ -1548,7 +1595,9 @@ mod tests {
             "{c}"
         );
         assert!(
-            c.contains("static_units, 2u, 0, rl_image_id, code_maps, 1u, 0u, UINT64_C(0x0), 0 };"),
+            c.contains(
+                "static_units, 2u, 0, rl_image_id, code_maps, 1u, 0u, UINT64_C(0x0), 0, 0u, 0 };"
+            ),
             "{c}"
         );
         let files = program_files(
@@ -1557,6 +1606,8 @@ mod tests {
                 npdm: None,
                 console: Console::Switch,
                 display_version: None,
+                application_memory_mib: 0,
+                mod_memory_mib: &[],
             },
             &[],
             &[],
@@ -1567,7 +1618,9 @@ mod tests {
         let c = String::from_utf8_lossy(&files[2].bytes);
         assert!(c.contains("extern const rl_mods rl_mods_bundled;"), "{c}");
         assert!(
-            c.contains("static_units, 0u, &rl_mods_bundled, 0, 0, 0u, 0u, UINT64_C(0x0), 0 };"),
+            c.contains(
+                "static_units, 0u, &rl_mods_bundled, 0, 0, 0u, 0u, UINT64_C(0x0), 0, 0u, 0 };"
+            ),
             "{c}"
         );
     }
