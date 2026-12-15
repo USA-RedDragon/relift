@@ -458,6 +458,10 @@ fn linked_rel_matches_dolphin() {
             "return rl_gc_main",
             "rl_gc_register_rels(); return rl_gc_main",
         );
+    // Apple's linker requires the GPU front end even for a UART-only program.
+    if cfg!(target_os = "macos") {
+        extra.extend(gpu_link(&flipperc(&dir)));
+    }
     let exe = build_with_main(&cc, dol, &dir, &rt, &extra, &main, &[]);
     run_ok(
         relift_proc::command(&exe).arg("--uart").arg(&uart),
