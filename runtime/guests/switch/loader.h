@@ -74,6 +74,10 @@ typedef struct rl_switch_program {
      * the NPDM-less and test programs leave it NULL.
      */
     const char *display_version;
+    /** @brief Base application pool in MiB, or zero to keep the console default. */
+    uint32_t application_memory_mib;
+    /** @brief Extra MiB per bundled mod in declaration order (mods->count entries), or NULL. */
+    const uint32_t *mod_memory_mib;
 } rl_switch_program;
 
 /**

@@ -140,6 +140,29 @@ section = "Developer"
 order = 410
 ```
 
+## Switch application memory
+
+Set `application-memory-mib` in `[game]` to replace the base application pool
+with a positive integer number of MiB. Without it the base is 3,285 MiB on
+Switch and 9,809 MiB on Switch 2. Each enabled `[[mods.bundled]]` entry can
+add `extra-memory-mib` (a nonnegative integer, default zero). Such a mod must
+apply at startup, since the process cannot resize its budget while running.
+
+```toml
+[game]
+application-memory-mib = 4096
+
+[[mods.bundled]]
+name = "scenery"
+source = "mods/scenery.c"
+extra-memory-mib = 128
+```
+
+Here the guest sees 4,096 MiB with the mod off and 4,224 MiB with it on.
+The sum sets both the memory reported by `svcGetInfo` and the limit on
+physical mappings. It does not allocate host RAM upfront, expand virtual
+address regions or change an allocator inside the game.
+
 ## Bundled code mods
 
 `[[mods.bundled]]` tables in a project's `relift.toml` declare code mods that are built into the program and switched at start, or with `apply = "live"` also while the game runs. Each is a bool game setting `mod.<name>`, off unless `default = true`. A mod has a `patch`, a `source` or both.

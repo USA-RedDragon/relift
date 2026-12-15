@@ -58,6 +58,8 @@ pub struct Bundled {
     /// Whether the player switches it while the game runs (`apply =
     /// "live"`), at frame boundaries; else at start only.
     pub live: bool,
+    /// Extra application memory in MiB requested at startup.
+    pub extra_memory_mib: u32,
     /// Where the settings screen shows its switch: `page`, `order`, `section`, `help`, and `mod` (another bundled mod
     /// whose switch must be on for this one's to show), as a game setting's.
     pub ui: relift_info::SettingUi,
@@ -227,7 +229,20 @@ pub fn read(game: &toml::Table, dir: &Path, title_id: &str) -> Result<Vec<Bundle
         if ui.owner == name {
             return Err(format!("mods.bundled {name}: mod names the mod itself").into());
         }
+        let extra_memory_mib = match t.get("extra-memory-mib") {
+            None => 0,
+            Some(v) => v.as_integer().and_then(|n| u32::try_from(n).ok()).ok_or_else(|| {
+                format!("mods.bundled {name}: extra-memory-mib must be a nonnegative whole MiB count")
+            })?,
+        };
+        if live && extra_memory_mib != 0 {
+            return Err(format!(
+                "mods.bundled {name}: extra-memory-mib requires apply = \"start\""
+            )
+            .into());
+        }
         out.push(Bundled {
+            extra_memory_mib,
             ui,
             label: s("label").unwrap_or_else(|| name.clone()),
             description: s("description").unwrap_or_default(),
@@ -610,6 +625,7 @@ mod tests {
             source: None,
             hash: String::new(),
             live: false,
+            extra_memory_mib: 0,
             hidden: false,
         }
     }
@@ -712,6 +728,21 @@ mod tests {
         assert_eq!(s.scanned.hooks[0].offset, 0x10);
         assert!(list[0].patches.is_empty() && !list[0].hash.is_empty());
         assert!(!list[0].live);
+        assert_eq!(list[0].extra_memory_mib, 0);
+        let request = "[[mods.bundled]]\nname = 'a'\nsource = 'mods/a.c'\nextra-memory-mib = 128\n";
+        assert_eq!(read_toml(request).unwrap()[0].extra_memory_mib, 128);
+        assert!(read_toml(&format!("{request}apply = 'live'")).is_err());
+        for value in ["-1", "1.5", "4294967296", "true"] {
+            let text = format!(
+                r#"[[mods.bundled]]
+name = "a"
+source = "mods/a.c"
+extra-memory-mib = {value}
+"#
+            );
+            let err = read_toml(&text).expect_err("invalid memory request");
+            assert!(err.to_string().contains("extra-memory-mib"), "{err}");
+        }
         let live =
             read_toml("[[mods.bundled]]\nname = \"a\"\nsource = \"mods/a.c\"\napply = \"live\"\n")
                 .expect("live");
