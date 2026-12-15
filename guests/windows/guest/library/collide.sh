@@ -17,6 +17,10 @@ llvm-objdump -d collide.dll | grep -q "$(printf '%x' $((imm)))" || { echo "immed
 "$RELIFT" import --as library --abi "$src/collide.toml" collide.dll
 "$RELIFT" build
 grep -q '"unlifted"' build/library/collide/abi.json
+# A second build of unchanged input compiles nothing again.
+before=$(stat -c %y build/library/collide/obj/part0.o)
+"$RELIFT" build
+[ "$(stat -c %y build/library/collide/obj/part0.o)" = "$before" ] || { echo "unchanged rebuild recompiled lifted code"; exit 1; }
 cd build/library/collide
 cat > host.c <<EOF
 #include "collide.h"

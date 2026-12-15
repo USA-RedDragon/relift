@@ -199,10 +199,7 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
     let lock = relift_cache::lock_file(&dir.join("build.lock"))?;
     lock.lock()?;
     let work = dir.join("obj");
-    if work.exists() {
-        fs::remove_dir_all(&work)?;
-    }
-    fs::create_dir(&work)?;
+    fs::create_dir_all(&work)?;
     let manifest = toml::to_string(&api)?;
     let hash = crate::linux::sha_hex(manifest.as_bytes());
     let image: [u8; 32] = Sha256::new()
@@ -257,6 +254,7 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
         }
     }
     let mut sources = Vec::new();
+    let mut kept = std::collections::BTreeSet::new();
     for (i, f) in files
         .into_inner()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -267,7 +265,21 @@ fn build(settings: &Settings, project: &Project, kinds: &[String]) -> Result<(),
         if path.extension().is_some_and(|e| e == "c") {
             sources.push(path.clone());
         }
-        put(path, f.text)?;
+        put(&path, f.text)?;
+        kept.insert(path);
+    }
+    // Emitted files are rewritten only when they change, so ninja compiles
+    // only what changed; files an earlier emission left behind go.
+    for entry in fs::read_dir(&work)? {
+        let dir = entry?.path();
+        if dir.is_dir() {
+            for file in fs::read_dir(&dir)? {
+                let file = file?.path();
+                if !kept.contains(&file) {
+                    fs::remove_file(file)?;
+                }
+            }
+        }
     }
     let mut public = vec![
         format!("{ns}_open"),
