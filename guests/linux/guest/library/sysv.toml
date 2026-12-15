@@ -1,0 +1,7 @@
+namespace = "sysv"
+[dependencies]
+"libblend.so" = ["blend"]
+[exports]
+compute = "u64(u64,u64,u64,u64,u64,u64,u64,u64)"
+[imports]
+blend = "u64(u64,u64,u64,u64,u64,u64,u64,u64)"

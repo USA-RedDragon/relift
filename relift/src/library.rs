@@ -32,6 +32,8 @@ struct Api {
     exports: BTreeMap<String, String>,
     #[serde(default)]
     imports: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    dependencies: BTreeMap<String, Vec<String>>,
     /// Forward Vulkan to the host's device even without a vulkan-1.dll
     /// import (a DLL that loads the loader at run time).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -62,6 +64,11 @@ impl Project {
                 "expected a Linux or Windows library, matching namespace and at least one typed export".into(),
             );
         }
+        if (self.guest == "windows" && !api.dependencies.is_empty())
+            || (self.guest == "linux" && api.vulkan)
+        {
+            return Err("incompatible guest library configuration".into());
+        }
         let mut gates = BTreeMap::new();
         for (i, (name, sig)) in api.imports.iter().enumerate() {
             if self.guest == "windows" {
@@ -74,7 +81,10 @@ impl Project {
                     return Err(format!("invalid PE import {name}").into());
                 }
                 generate::arguments(sig, true)?;
-            } else if !identifier(name) || sig != "u64(u64)" {
+            } else if !identifier(name)
+                || sig == "u64(inout_bytes)"
+                || generate::arguments(sig, false).is_err()
+            {
                 return Err(format!("unsupported host binding {name}: {sig}").into());
             }
             gates.insert(name.clone(), 0x1000 + 4 * i as u64);
@@ -89,7 +99,12 @@ impl Project {
             let (img, p) = relift_windows::library::plan(bytes.clone(), &gates)?;
             (Input::Pe(Box::new(img)), p)
         } else {
-            let (img, p) = library::plan(&bytes, &gates)?;
+            let (img, p) = library::plan(&bytes, &gates, &api.dependencies)?;
+            if relift_linux::cpu::Arch::of(img.object.machine) != Some(relift_linux::cpu::Arch::X64)
+                && api.imports.values().any(|sig| sig != "u64(u64)")
+            {
+                return Err("unsupported AArch64 host binding".into());
+            }
             (Input::Elf(Box::new(img)), p)
         };
         for (name, sig) in &api.exports {
@@ -247,7 +262,9 @@ fn build(
         return Err("entry redirects require a Windows library".into());
     }
     let redirects = redirect::resolve(mods, &bytes, &api)?;
-    let cpu = if win { "x64" } else { "arm64" };
+    let x64 = win
+        || matches!(&placed, Input::Elf(p) if relift_linux::cpu::Arch::of(p.object.machine) == Some(relift_linux::cpu::Arch::X64));
+    let cpu = if x64 { "x64" } else { "arm64" };
     let dir = std::env::current_dir()?.join("build/library").join(ns);
     fs::create_dir_all(&dir)?;
     let lock = relift_cache::lock_file(&dir.join("build.lock"))?;
@@ -273,11 +290,11 @@ fn build(
     let mut unlifted: Vec<String> = Vec::new();
     match placed {
         Input::Elf(placed) => {
-            let fe = lift::frontend(relift_linux::cpu::GuestCpu::CortexA57);
-            let results = lift::lift_with(
-                &fe,
+            let arch = relift_linux::cpu::Arch::of(placed.object.machine)
+                .ok_or("unsupported ELF machine")?;
+            let results = lift::lift_program(
                 std::slice::from_ref(&*placed),
-                |_| program::module(&placed),
+                (arch, relift_linux::cpu::GuestCpu::CortexA57),
                 image,
                 &lift::Emit {
                     force_trampoline: true,
@@ -369,7 +386,7 @@ fn build(
         || "library.dll".into(),
         |f| f.to_string_lossy().into_owned(),
     );
-    let (header, c) = generate::render(&api, &plan, &hash, &image, win, &file, &redirects)?;
+    let (header, c) = generate::render(&api, &plan, &hash, &image, (win, cpu), &file, &redirects)?;
     put(work.join(format!("{ns}.h")), &header)?;
     put(work.join("bridge.c"), c)?;
     sources.push(work.join("bridge.c"));
@@ -377,7 +394,7 @@ fn build(
     sources.push(work.join("image.c"));
     sources.sort();
     let rt = crate::build::runtime_dir(settings).canonicalize()?;
-    if win {
+    if x64 {
         sources.push(rt.join("cpus/x64/fp.c"));
         sources.push(rt.join("cpus/x64/cpuid.c"));
         sources.push(rt.join("cpus/x64/strings.c"));
@@ -395,7 +412,7 @@ fn build(
         format!("-I{}", rt.display()),
         r#"-DRL_EMBED_HEADER="core/embed/checked.h""#.into(),
     ];
-    if win {
+    if x64 {
         flags.push(format!("-iquote{}", rt.join("core").display()));
     }
     if vulkan {

@@ -17,10 +17,15 @@ pub const LIMIT: u64 = 32 << 20;
 ///
 /// # Errors
 /// Refuses unbound imports, unsupported dynamic tags and invalid fixup or hook addresses.
-pub fn plan(file: &[u8], gates: &BTreeMap<String, u64>) -> Result<(Placed, ModulePlan), String> {
+pub fn plan(
+    file: &[u8],
+    gates: &BTreeMap<String, u64>,
+    dependencies: &BTreeMap<String, Vec<String>>,
+) -> Result<(Placed, ModulePlan), String> {
     let (mut o, seal) = elf::shared(file).map_err(|e| e.to_string())?;
-    if o.machine != Machine::Aarch64 || o.big_endian || o.word_size != WordSize::Bits64 {
-        return Err("expected AArch64 little-endian ELF64".into());
+    let x64 = o.machine == Machine::X86_64;
+    if (!x64 && o.machine != Machine::Aarch64) || o.big_endian || o.word_size != WordSize::Bits64 {
+        return Err("expected AArch64 or x86-64 little-endian ELF64".into());
     }
     if o.high().is_none_or(|end| end > LIMIT - BASE)
         || o.segments.iter().any(|s| {
@@ -35,24 +40,43 @@ pub fn plan(file: &[u8], gates: &BTreeMap<String, u64>) -> Result<(Placed, Modul
     o.rebase(BASE).map_err(|e| e.to_string())?;
     o.entry = 0;
     let d = o.dynamic.as_ref().ok_or("missing dynamic section")?;
-    if !d.needed.is_empty() {
+    if dependencies.len() != d.needed.len()
+        || d.needed.iter().any(|name| !dependencies.contains_key(name))
+    {
         return Err(format!("unbound dependencies: {:?}", d.needed));
+    }
+    let mut bindings = BTreeSet::new();
+    for (soname, names) in dependencies {
+        if names.is_empty()
+            || names
+                .iter()
+                .any(|n| !gates.contains_key(n) || !bindings.insert(n))
+        {
+            return Err(format!("missing or ambiguous host binding for {soname}"));
+        }
+    }
+    if x64 && o.tls.is_some() {
+        return Err("unsupported x86-64 library TLS".into());
     }
     let mut exports = BTreeMap::new();
     for s in o.exports().filter(|s| s.kind == SymbolKind::Function) {
         if !o.is_code(s.value)
-            || s.value % 4 != 0
+            || (!x64 && s.value % 4 != 0)
             || exports.insert(s.name.clone(), s.value).is_some()
         {
             return Err(format!("invalid or ambiguous export {}", s.name));
         }
     }
     for s in o.imports() {
-        if !gates.contains_key(&s.name)
+        if (!dependencies.is_empty() && !bindings.remove(&s.name))
+            || !gates.contains_key(&s.name)
             || !matches!(s.kind, SymbolKind::Function | SymbolKind::Other)
         {
             return Err(format!("unsupported import {}", s.name));
         }
+    }
+    if !bindings.is_empty() {
+        return Err(format!("unused host bindings: {bindings:?}"));
     }
     let mut tls = Vec::new();
     let mut tls_offset = 0;
@@ -126,7 +150,7 @@ pub fn plan(file: &[u8], gates: &BTreeMap<String, u64>) -> Result<(Placed, Modul
     if init
         .iter()
         .chain(&fini)
-        .any(|&pc| !o.is_code(pc) || pc % 4 != 0)
+        .any(|&pc| !o.is_code(pc) || (!x64 && pc % 4 != 0))
     {
         return Err("invalid library initializer or finalizer".into());
     }

@@ -1,0 +1,29 @@
+#include "sysv.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "peer.c"
+
+static int dispatch(void *user, const char *name, sysv_frame *frame, word *out)
+{
+    assert(!strcmp(name, "blend"));
+    word *a = frame->args;
+    *out = blend(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7]);
+    ++*(int *)user;
+    return 0;
+}
+
+int main(void)
+{
+    int count = 0;
+    sysv_config cfg = {.size = sizeof cfg, .version = SYSV_ABI, .user = &count};
+    sysv_instance *instance = NULL;
+    assert(sysv_open(&cfg, &instance) == SYSV_IMPORT && !instance);
+    cfg.dispatch = dispatch;
+    assert(!sysv_open(&cfg, &instance) && count == 1);
+    word out = 0;
+    assert(!sysv_call_compute(instance, 101, 97, 83, 79, 73, 71, 67, 59, &out));
+    assert(out == blend(1,2,3,4,5,6,7,8) + blend(59,67,71,73,79,83,97,101));
+    assert(count == 2 && !sysv_close(instance));
+    printf("SysV: constructor and eight-argument dependency result %llu\n", (unsigned long long)out);
+}

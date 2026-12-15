@@ -1,0 +1,15 @@
+#include <stdint.h>
+
+typedef uint64_t word;
+extern word blend(word, word, word, word, word, word, word, word);
+static word bias;
+
+__attribute__((constructor)) static void start(void)
+{
+    bias = blend(1, 2, 3, 4, 5, 6, 7, 8);
+}
+
+word compute(word a, word b, word c, word d, word e, word f, word g, word h)
+{
+    return bias + blend(h, g, f, e, d, c, b, a);
+}

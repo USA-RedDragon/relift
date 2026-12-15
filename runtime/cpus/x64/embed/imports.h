@@ -45,6 +45,14 @@ static uint64_t gate(rl_ctx *c, uint8_t *mem)
         c->r[4] += 8;
         return rl_ld64(mem, sp);
     }
+#ifdef EMBED_SYSV
+    if (!embed_access(c, sp, 8 + (imp->count > 6 ? (imp->count - 6) * 8 : 0), 0, 1))
+        return RL_PENDING;
+    embed_frame call = {.ctx = c, .frame = {.map = map_arg, .gate = gate_address}};
+    unsigned regs[] = {7, 6, 2, 1, 8, 9};
+    for (unsigned j = 0; j < imp->count; ++j)
+        call.frame.args[j] = j >= 6 ? rl_ld64(mem, sp + 8 + 8 * (j - 6)) : c->r[regs[j]];
+#else
     if (!embed_access(c, sp, 40 + (imp->count > 4 ? (imp->count - 4) * 8 : 0), 0, 1))
         return RL_PENDING;
     embed_frame call = {.ctx = c, .frame = {.map = map_arg, .gate = gate_address}};
@@ -52,6 +60,7 @@ static uint64_t gate(rl_ctx *c, uint8_t *mem)
     for (unsigned j = 0; j < imp->count; ++j)
         call.frame.args[j] = j >= 4 ? rl_ld64(mem, sp + 8 + 8 * j) :
             (imp->fp & (1u << j)) ? (uint64_t)c->xmm[j] : c->r[regs[j]];
+#endif
     uint64_t value = 0;
     embed_host guest = save_host();
     restore_host(&c->thread->caller);
