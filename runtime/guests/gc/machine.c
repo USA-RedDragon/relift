@@ -281,7 +281,7 @@ uint32_t rl_gc_read(rl_gc *m, uint32_t a, unsigned n)
 {
     if (efb_word(a, n))
         return efb_access(m, a, false, 0);
-    if (a >= 0xCC001010u && a < 0xCC001018u && n == 2 && !(a & 1))
+    if (a >= 0xCC001010u && a < RL_GC_PE_PERF + 6 * 4 && n == 2 && !(a & 1))
         return m->pe_feedback ? m->pe_feedback(m->pe_user, a & 0xFFu) : 0;
     if (n == 4 && (a == RL_GC_PI_INTSR || a == RL_GC_PI_INTMR))
         return a == RL_GC_PI_INTSR ? intsr_now(m) | RL_GC_PI_RSWST : m->intmr;

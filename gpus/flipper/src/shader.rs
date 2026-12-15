@@ -808,6 +808,31 @@ impl Efb {
         g.e(op, g.u, &[ptr, device, zero, value])
     }
 
+    /// Count pixels before changing units. A carry from the pixel word matters: the PE exposes
+    /// 32 bits of *quads*, not 30. Only the invocation which wrapped the word adds the carry.
+    fn count(&self, g: &mut G, index: u32, reached: u32) {
+        let increment = g.m.id();
+        let done = g.m.id();
+        g.m.emit_void(op::SELECTION_MERGE, &[done, 0]);
+        g.m.emit_void(op::BRANCH_CONDITIONAL, &[reached, increment, done]);
+        g.m.emit_void(op::LABEL, &[increment]);
+        let one = g.cu(1);
+        let old = self.reduce(g, op::ATOMIC_I_ADD, index, one);
+        let max = g.cu(u32::MAX);
+        let wraps = g.e(op::I_EQUAL, g.b, &[old, max]);
+        let carry = g.m.id();
+        let merge = g.m.id();
+        g.m.emit_void(op::SELECTION_MERGE, &[merge, 0]);
+        g.m.emit_void(op::BRANCH_CONDITIONAL, &[wraps, carry, merge]);
+        g.m.emit_void(op::LABEL, &[carry]);
+        let high = g.uadd(index, 1);
+        self.reduce(g, op::ATOMIC_I_ADD, high, one);
+        g.m.emit_void(op::BRANCH, &[merge]);
+        g.m.emit_void(op::LABEL, &[merge]);
+        g.m.emit_void(op::BRANCH, &[done]);
+        g.m.emit_void(op::LABEL, &[done]);
+    }
+
     /// Dolphin SW Tev.cpp:674-677: survivors cover the inclusive bounds of their 2x2 group.
     fn bounds(&self, g: &mut G, alive: u32, x: u32, y: u32) {
         let update = g.m.id();
@@ -1159,6 +1184,18 @@ fn pixel_engine(g: &mut G, efb: &Efb, src: Lanes, z: u32, alpha_ok: u32, x: u32,
     let tracking = bit(g, bbox, 24);
     let covered = land(g, tracking, alive);
     efb.bounds(g, covered, x, y);
+    // SW Rasterizer.cpp:155-166, Tev.cpp:663-680: early tests precede alpha, late tests follow it.
+    let top = g.cu(4);
+    let bottom = g.cu(8);
+    let input = g.e(op::SELECT, g.u, &[early, top, bottom]);
+    let output = g.uadd(input, 2);
+    let blend = g.cu(12);
+    let reached = g.e(op::LOGICAL_OR, b, &[early, alpha_ok]);
+    let ok = lnot(g, fails);
+    let passed = land(g, reached, ok);
+    efb.count(g, input, reached);
+    efb.count(g, output, passed);
+    efb.count(g, blend, alive);
 }
 
 /// Mixes the fog colour into `o` (the colour as floats 0..1). The depth

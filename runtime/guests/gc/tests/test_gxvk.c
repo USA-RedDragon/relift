@@ -253,6 +253,35 @@ TEST(gxvk_feedback_updates_are_ordered_and_only_the_first_read_waits)
     rl_gxvk_destroy(g);
 }
 
+TEST(gxvk_pe_metric_halfwords_are_low_first_read_only_and_reset_in_order)
+{
+    rl_gxvk *g = up();
+    if (!g)
+        return;
+    rl_gc *m = rl_gc_create();
+    CHECK(m != NULL);
+    rl_gc_set_pe_feedback(m, rl_gxvk_pe_read, g);
+    rlfl_sink sink;
+    rl_gxvk_sink(g, &sink);
+    const uint32_t pixels[] = { 0x12345678u, 3 };
+    rl_gxvk_feedback_write(g, 4, pixels, 2);
+    rl_gc_write(m, RL_GC_PE_PERF, 2, 77);
+    CHECK_EQ(rl_gc_read(m, RL_GC_PE_PERF, 2), 0x159Eu);
+    CHECK_EQ(rl_gc_read(m, RL_GC_PE_PERF + 2, 2), 0xC48Du);
+    /* Copy clocks are a raw 32-bit value, not a pixel count divided by four. */
+    const uint32_t clocks = 0xFEDCBA98u;
+    rl_gxvk_feedback_write(g, 14, &clocks, 1);
+    CHECK_EQ(rl_gc_read(m, RL_GC_PE_PERF + 22, 2), 0xFEDCu);
+    CHECK_EQ(rl_gc_read(m, RL_GC_PE_PERF + 20, 2), 0xBA98u);
+    sink.feedback(sink.user, 0x57, 0xAAA);
+    CHECK_EQ(rl_gc_read(m, RL_GC_PE_PERF + 22, 2), 0);
+    CHECK_EQ(rl_gc_read(m, RL_GC_PE_PERF + 20, 2), 0);
+    CHECK_EQ(rl_gc_read(m, RL_GC_PE_PERF + 2, 2), 0);
+    CHECK_EQ(rl_gc_read(m, RL_GC_PE_PERF, 2), 0);
+    rl_gc_destroy(m);
+    rl_gxvk_destroy(g);
+}
+
 TEST(gxvk_draws_a_textured_quad_the_right_way_up)
 {
     rl_gxvk *g = up();

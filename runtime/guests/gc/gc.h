@@ -86,6 +86,8 @@
 #define RL_GC_PE_CTRL 0xCC00100Au
 /** @brief The last token reached by the pixel engine (read only). */
 #define RL_GC_PE_TOKEN 0xCC00100Eu
+/** @brief Six pixel metrics, low halfword first, four bytes apart. */
+#define RL_GC_PE_PERF 0xCC001018u
 /** @brief PI INTSR's pixel engine sources: bit 9 a token, bit 10 a finish. */
 #define RL_GC_PI_PE_TOKEN (1u << 9)
 #define RL_GC_PI_PE_FINISH (1u << 10)

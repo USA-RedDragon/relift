@@ -124,7 +124,7 @@ typedef struct rlfl_sink {
     void (*finish)(void *user);
     /** @brief PE_TOKEN: latch the value on every write. interrupt is 0 for BP 0x47 and 1 for BP 0x48. */
     void (*token)(void *user, uint16_t value, uint32_t interrupt);
-    /** @brief BP 55/56: ordered PE bounding box seeds, after the BP mask. */
+    /** @brief BP 55/56 bounding box seeds and BP 57 metric resets in stream order, after the BP mask. */
     void (*feedback)(void *user, uint32_t reg, uint32_t value);
 } rlfl_sink;
 

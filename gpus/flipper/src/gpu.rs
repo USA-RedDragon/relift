@@ -400,7 +400,7 @@ impl Gpu {
                     interrupt: *reg == 0x48,
                 }),
                 Command::Bp {
-                    reg: reg @ 0x55..=0x56,
+                    reg: reg @ 0x55..=0x57,
                     ..
                 } => {
                     sink(Event::Feedback(*reg, s.bp[usize::from(*reg)]));
