@@ -146,6 +146,34 @@ type Fragment = (u64, u64, u64);
 /// Takes each emitted file with the index of its module.
 pub type Sink<'s> = dyn Fn(usize, File) + Sync + 's;
 
+/// Page-aligned code addresses the code materializes as constants, which
+/// discovery passes over (most such constants are sizes, not code): a
+/// PE function that starts on a page boundary and is reached only through
+/// its address, such as an atexit callback taken by `lea`. Each must start
+/// an instruction boundary of no discovered instruction's interior.
+fn page_entries(a: &relift_analyze::Analysis, module: &relift_guest::Module) -> BTreeSet<u64> {
+    let mut found = BTreeSet::new();
+    let mut spans = Vec::new();
+    for f in a.functions.values() {
+        for (&pc, i) in &f.insts {
+            let Insn::Lifted(b) = i else { continue };
+            spans.push((pc, pc + u64::from(b.len)));
+            for inst in &b.insts {
+                if let Op::Const(c) = inst.op
+                    && let Ok(v) = u64::try_from(c.get())
+                    && v % 0x1000 == 0
+                    && module.is_code(v)
+                    && !a.functions.contains_key(&v)
+                {
+                    found.insert(v);
+                }
+            }
+        }
+    }
+    found.retain(|&v| !spans.iter().any(|&(lo, hi)| v > lo && v < hi));
+    found
+}
+
 /// Drops address-taken entries that start strictly inside an instruction
 /// of another function: a plain integer that equals a code address (an
 /// image placed low makes many), never a target the code jumps to.
@@ -199,6 +227,17 @@ pub fn lift_module(img: &Image, index: usize, image_id: [u8; 32], sink: &Sink<'_
             .extend(uncovered.iter().map(|&addr| relift_guest::Root {
                 addr,
                 kind: relift_guest::RootKind::Unwind,
+                name: None,
+            }));
+        analysis = discover(&fe, &module);
+    }
+    let paged = page_entries(&analysis, &module);
+    if !paged.is_empty() {
+        module
+            .roots
+            .extend(paged.into_iter().map(|addr| relift_guest::Root {
+                addr,
+                kind: relift_guest::RootKind::Pointer,
                 name: None,
             }));
         analysis = discover(&fe, &module);
