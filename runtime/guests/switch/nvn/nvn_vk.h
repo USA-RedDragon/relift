@@ -962,10 +962,34 @@ void nvn_xfb_moves(uint64_t out[2]);
 void nvn_xfb_stride_note(uint64_t control, uint32_t stride);
 bool nvn_xfb_stride_known(uint64_t control, uint32_t *stride);
 void nvn_xfb_stride_forget_all(void);
-/** @brief DrawTransformFeedback draws since the start: [0] counted on the CPU (a wait for the control words), [1] on the device. */
-void nvn_xfb_autos(uint64_t out[2]);
-/** @brief The draw that was counted on the device needs the CPU count after all (indexed, geometry, memory path...). */
-void nvn_xfb_auto_demoted(void);
+/**
+ * @brief Where each DrawTransformFeedback's vertex count was made (nvn_xfb_autos): on the device, or on the CPU after a
+ * wait for the control words, by the first gate that refused the device (nvn_xfb_auto_why) or the path that needs the
+ * count on the CPU (nvn_xfb_demote_why).
+ */
+enum {
+    NVN_XFB_AUTO_DEVICE,
+    NVN_XFB_AUTO_NO_EXT,          /**< vkCmdDrawIndirectByteCountEXT is not loaded */
+    NVN_XFB_AUTO_NO_STRIDE,       /**< no Begin wrote a stride to this control buffer on the device */
+    NVN_XFB_AUTO_REPLAY_WRITES,   /**< replay writes are tracked (RELIFT_NVN_REPLAY_WRITES) */
+    NVN_XFB_AUTO_NO_BUFFER,       /**< control word 1 is not in one pool buffer */
+    NVN_XFB_AUTO_DEMOTE_INDEXED,  /**< the draw is indexed */
+    NVN_XFB_AUTO_DEMOTE_GS,       /**< the draw has a geometry stage run as compute */
+    NVN_XFB_AUTO_DEMOTE_TRACE,    /**< a frame trace is on */
+    NVN_XFB_AUTO_DEMOTE_RECORD,   /**< the last stage captures transform feedback records (memory path) */
+    NVN_XFB_AUTO_DEMOTE_OBJMOTION, /**< object motion is on */
+    NVN_XFB_AUTO_KINDS
+};
+/** @brief The first gate of draw_auto that refuses the device count, in the order it checks them (DEVICE: none). */
+uint32_t nvn_xfb_auto_why(bool ext, bool stride_known, bool replay_writes, bool buffer);
+/** @brief The first reason draw() needs the count of a device-counted draw on the CPU (DEVICE: none). */
+uint32_t nvn_xfb_demote_why(bool indexed, bool gsc, bool trace, bool xfb_record, bool objmotion);
+/** @brief Counts one DrawTransformFeedback under why. */
+void nvn_xfb_auto_count(uint32_t why);
+/** @brief DrawTransformFeedback draws since the start by NVN_XFB_AUTO_* kind. */
+void nvn_xfb_autos(uint64_t out[NVN_XFB_AUTO_KINDS]);
+/** @brief The draw counted as DEVICE needs the CPU count after all: moves its count to why. */
+void nvn_xfb_auto_demoted(uint32_t why);
 /** @brief Logs nvn_xfb_moves per present since the last report, when there were any. */
 void nvn_xfb_report(double frames);
 /** @brief Binds x's buffers and begins transform feedback with the queue's counters (inside the draw's rendering). */
