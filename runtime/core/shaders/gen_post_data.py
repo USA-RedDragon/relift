@@ -22,9 +22,12 @@ FSR1 = os.path.join(CORE, "..", "third_party", "fsr1")
 NIS = os.path.join(CORE, "..", "third_party", "nis")
 FSR2 = os.path.join(CORE, "..", "third_party", "fsr2")
 FSR3 = os.path.join(CORE, "..", "third_party", "fsr3")
+FFXFI = os.path.join(CORE, "..", "third_party", "ffxfi")
 OUT = os.path.join(CORE, "post_data.h")
 OUT_FSR2 = os.path.join(CORE, "fsr2_data.h")
 OUT_FSR3 = os.path.join(CORE, "fsr3_data.h")
+OUT_FFXFI = os.path.join(CORE, "ffxfi_data.h")
+OUT_FFXOF = os.path.join(CORE, "ffxof_data.h")
 
 FSR2_PASSES = [
     "compute_luminance_pyramid",
@@ -46,6 +49,29 @@ FSR3_PASSES = [
     "rcas",
 ]
 FSR3_OPTIONS = FSR2_OPTIONS
+FFXFI_PASSES = [
+    "reconstruct_and_dilate",
+    "setup",
+    "reconstruct_previous_depth",
+    "game_motion_vector_field",
+    "compute_game_vector_field_inpainting_pyramid",
+    "optical_flow_vector_field",
+    "disocclusion_mask",
+    "",
+    "compute_inpainting_pyramid",
+    "inpainting",
+]
+FFXFI_OPTIONS = ["LOW_RES_MOTION_VECTORS", "JITTER_MOTION_VECTORS", "INVERTED_DEPTH"]
+FFXOF_PASSES = [
+    "prepare_luma",
+    "compute_luminance_pyramid",
+    "generate_scd_histogram",
+    "compute_scd_divergence",
+    "compute_optical_flow_advanced",
+    "filter_optical_flow",
+    "scale_optical_flow_advanced",
+]
+FFXOF_OPTIONS = ["HDR_COLOR_INPUT"]
 
 PASSES = [
     ("fxaa", "fxaa.comp", []),
@@ -119,7 +145,7 @@ def fsr2_spirv(name, options, optimize, work):
 
 def reflect(words):
     """The descriptors of a SPIR-V module: (set, binding, Vulkan descriptor type, variable name), by set and binding."""
-    names, deco, types, var_type = {}, {}, {}, {}
+    names, deco, types, var_type, block = {}, {}, {}, {}, set()
     i = 5
     while i < len(words):
         op, count = words[i] & 0xFFFF, words[i] >> 16
@@ -129,6 +155,8 @@ def reflect(words):
             names[args[0]] = raw.split(b"\0")[0].decode()
         elif op == 71 and args[1] in (33, 34):
             deco.setdefault(args[0], {})[args[1]] = args[2]
+        elif op == 71 and args[1] == 3:
+            block.add(args[0])
         elif op in (25, 26, 30, 32):
             types[args[0]] = (op, args)
         elif op == 59:
@@ -144,6 +172,8 @@ def reflect(words):
             kind = 3 if args[6] == 2 else 2
         elif op == 26:
             kind = 0
+        elif ptr[1] == 12 or ptr[2] in block:
+            kind = 7
         else:
             kind = 6
         out.append((d.get(34, 0), d[33], kind, names.get(var, "")))
@@ -288,6 +318,71 @@ def fsr3(work):
     return ffx_header("fsr3", brief, "uint16_t", FSR3_PASSES, FSR3_OPTIONS, modules, doc)
 
 
+def ffxfg_spirv(effect, name, options, optimize, work):
+    out = os.path.join(work, f"{effect}.spv")
+    defines = ["-DFFX_GLSL=1", "-DFFX_GPU=1", "-DFFX_HALF=0"]
+    if effect == "frameinterpolation":
+        defines += [
+            "-DFFX_FRAMEINTERPOLATION_OPTION_UPSAMPLE_SAMPLERS_USE_DATA_HALF=0",
+            "-DFFX_FRAMEINTERPOLATION_OPTION_ACCUMULATE_SAMPLERS_USE_DATA_HALF=0",
+            "-DFFX_FRAMEINTERPOLATION_OPTION_REPROJECT_SAMPLERS_USE_DATA_HALF=0",
+            "-DFFX_FRAMEINTERPOLATION_OPTION_POSTPROCESSLOCKSTATUS_SAMPLERS_USE_DATA_HALF=0",
+            "-DFFX_FRAMEINTERPOLATION_OPTION_UPSAMPLE_USE_LANCZOS_TYPE=2",
+        ]
+        for i, opt in enumerate(FFXFI_OPTIONS):
+            defines.append(f"-DFFX_FRAMEINTERPOLATION_OPTION_{opt}={(options >> i) & 1}")
+        stem = f"ffx_frameinterpolation_{name}_pass" if name else "ffx_frameinterpolation_pass"
+    else:
+        for i, opt in enumerate(FFXOF_OPTIONS):
+            defines.append(f"-DFFX_OPTICALFLOW_OPTION_{opt}={(options >> i) & 1}")
+        v5 = name in ("compute_optical_flow_advanced", "filter_optical_flow", "scale_optical_flow_advanced")
+        stem = f"ffx_opticalflow_{name}_pass" + ("_v5" if v5 else "")
+    src = os.path.join(FFXFI, "shaders", effect, f"{stem}.glsl")
+    inc = ["-I", os.path.join(FFXFI, "gpu"), "-I", os.path.join(FSR3, "gpu")]
+    cmd = ["glslc", "--target-env=vulkan1.1", "-O" if optimize else "-O0", "-fshader-stage=comp", *inc, *defines]
+    subprocess.run([*cmd, src, "-o", out], check=True)
+    with open(out, "rb") as f:
+        data = f.read()
+    return struct.unpack(f"<{len(data) // 4}I", data)
+
+
+def ffxfi(work):
+    """The lines of ffxfi_data.h."""
+    modules = ffx_modules(
+        FFXFI_PASSES, 1 << len(FFXFI_OPTIONS), lambda n, o, opt: ffxfg_spirv("frameinterpolation", n, o, opt, work)
+    )
+    brief = [
+        " * @brief The data of FidelityFX Frame Interpolation (ffxfi.c), written by runtime/core/shaders/gen_post_data.py",
+        " * from runtime/third_party/ffxfi: the SPIR-V of its passes (glslc -O, 32-bit floats, the approximate Lanczos",
+        " * upsample) for every combination of the options each one reads, and the descriptors each module reads.",
+    ]
+    doc = [
+        " * @brief The module of each pass (reconstruct_and_dilate, setup, reconstruct_previous_depth,",
+        " * game_motion_vector_field, compute_game_vector_field_inpainting_pyramid, optical_flow_vector_field,",
+        " * disocclusion_mask, frameinterpolation, compute_inpainting_pyramid, inpainting) for options bit 0 motion",
+        " * vectors at render size, bit 1 jittered motion vectors, bit 2 inverted depth.",
+    ]
+    return ffx_header("ffxfi", brief, "uint16_t", FFXFI_PASSES, FFXFI_OPTIONS, modules, doc)
+
+
+def ffxof(work):
+    """The lines of ffxof_data.h."""
+    modules = ffx_modules(
+        FFXOF_PASSES, 1 << len(FFXOF_OPTIONS), lambda n, o, opt: ffxfg_spirv("opticalflow", n, o, opt, work)
+    )
+    brief = [
+        " * @brief The data of FidelityFX Optical Flow (ffxof.c), written by runtime/core/shaders/gen_post_data.py from",
+        " * runtime/third_party/ffxfi: the SPIR-V of its passes (glslc -O, 32-bit floats) for both colour input",
+        " * options, and the descriptors each module reads.",
+    ]
+    doc = [
+        " * @brief The module of each pass (prepare_luma, compute_luminance_pyramid, generate_scd_histogram,",
+        " * compute_scd_divergence, compute_optical_flow_advanced, filter_optical_flow, scale_optical_flow_advanced)",
+        " * for options bit 0 HDR colour input.",
+    ]
+    return ffx_header("ffxof", brief, "uint16_t", FFXOF_PASSES, FFXOF_OPTIONS, modules, doc)
+
+
 def texture(name, array):
     with open(os.path.join(SMAA, name), encoding="utf-8") as f:
         text = f.read()
@@ -325,6 +420,8 @@ def main():
             lines += ["};", ""]
         fsr2_lines = fsr2(work)
         fsr3_lines = fsr3(work)
+        ffxfi_lines = ffxfi(work)
+        ffxof_lines = ffxof(work)
     area = texture("AreaTex.h", "areaTexBytes")
     search = texture("SearchTex.h", "searchTexBytes")
     if len(area) != 160 * 560 * 2 or len(search) != 64 * 16:
@@ -340,6 +437,10 @@ def main():
         f.write("\n".join(fsr2_lines))
     with open(OUT_FSR3, "w", encoding="utf-8") as f:
         f.write("\n".join(fsr3_lines))
+    with open(OUT_FFXFI, "w", encoding="utf-8") as f:
+        f.write("\n".join(ffxfi_lines))
+    with open(OUT_FFXOF, "w", encoding="utf-8") as f:
+        f.write("\n".join(ffxof_lines))
 
 
 if __name__ == "__main__":

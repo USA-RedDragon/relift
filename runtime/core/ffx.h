@@ -1,6 +1,6 @@
 /**
  * @file ffx.h
- * @brief The Vulkan plumbing the FidelityFX ports (fsr2.c, fsr3.c) share: the device functions they call, memory,
+ * @brief The Vulkan plumbing the FidelityFX ports (fsr2.c, fsr3.c, ffxfi.c) share: the device functions they call, memory,
  * images, compute pipelines from a generated module, barriers, clears and the RCAS constants. Private to the core.
  */
 #ifndef RELIFT_CORE_FFX_H
@@ -60,6 +60,8 @@
       (rlvk_handle, rlvk_handle, int32_t, const void *, uint32_t, const rlvk_image_subresource_range *))              \
     X(vkCmdCopyImageToBuffer, void,                                                                                   \
       (rlvk_handle, rlvk_handle, int32_t, rlvk_handle, uint32_t, const rlvk_buffer_image_copy *))                     \
+    X(vkCmdCopyImage, void,                                                                                           \
+      (rlvk_handle, rlvk_handle, int32_t, rlvk_handle, int32_t, uint32_t, const rlvk_image_copy *))                   \
     X(vkMapMemory, rlvk_result, (rlvk_handle, rlvk_handle, rlvk_size, rlvk_size, rlvk_flags, void **))                \
     X(vkUnmapMemory, void, (rlvk_handle, rlvk_handle))
 
@@ -95,6 +97,12 @@ bool rl_ffx_vk_load(rl_ffx_vk *vk, const rl_post_device *d, const char *who);
 
 /** @brief Whether the physical device runs quad subgroup operations in compute shaders, as SPD passes need. */
 bool rl_ffx_has_quads(const rl_post_device *d);
+
+/**
+ * @brief The physical device's subgroup size in compute shaders, and in *operations its VkSubgroupFeatureFlags; 0 when
+ * compute shaders have no subgroup operations.
+ */
+uint32_t rl_ffx_subgroup_size(const rl_post_device *d, uint32_t *operations);
 
 /** @brief Allocates device memory for req into *memory (device local where it can). */
 bool rl_ffx_bind_memory(const rl_ffx_vk *vk, const rlvk_memory_requirements *req, rlvk_handle *memory);

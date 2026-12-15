@@ -74,6 +74,28 @@ bool rl_ffx_has_quads(const rl_post_device *d)
            (sg.supportedStages & RLVK_SHADER_STAGE_COMPUTE_BIT);
 }
 
+uint32_t rl_ffx_subgroup_size(const rl_post_device *d, uint32_t *operations)
+{
+    *operations = 0;
+    void *(RLVK_CALL *gipa)(rlvk_handle, const char *) = instance_proc();
+    void *fp = gipa ? gipa(d->instance, "vkGetPhysicalDeviceProperties2") : NULL;
+    if (!fp)
+        return 0;
+    void(RLVK_CALL * props2)(rlvk_handle, void *);
+    memcpy(&props2, &fp, sizeof props2);
+    rlvk_subgroup_properties sg = { .sType = RLVK_ST_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES };
+    struct {
+        int32_t sType;
+        void *pNext;
+        uint8_t properties[1024];
+    } p2 = { .sType = RLVK_ST_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &sg };
+    props2(d->physical_device, &p2);
+    if (!(sg.supportedStages & RLVK_SHADER_STAGE_COMPUTE_BIT))
+        return 0;
+    *operations = sg.supportedOperations;
+    return sg.subgroupSize;
+}
+
 static int32_t memory_type(const rl_ffx_vk *vk, uint32_t bits)
 {
     for (uint32_t pass = 0; pass < 2; pass++)
@@ -271,6 +293,7 @@ static uint32_t dump_bpp(int32_t format)
 {
     switch (format) {
     case RLVK_FORMAT_R8_UNORM:
+    case RLVK_FORMAT_R8_UINT:
         return 1;
     case RLVK_FORMAT_R8G8_UNORM:
     case RLVK_FORMAT_R16_SFLOAT:
@@ -279,6 +302,7 @@ static uint32_t dump_bpp(int32_t format)
     case RLVK_FORMAT_R16G16_SFLOAT:
     case RLVK_FORMAT_R32_SFLOAT:
     case RLVK_FORMAT_R32_UINT:
+    case RLVK_FORMAT_R16G16_SINT:
         return 4;
     case RLVK_FORMAT_R16G16B16A16_SFLOAT:
     case RLVK_FORMAT_R32G32_SFLOAT:

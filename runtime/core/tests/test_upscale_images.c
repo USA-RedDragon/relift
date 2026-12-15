@@ -12,6 +12,7 @@
 #include "core.h"
 #include "framegen.h"
 #include "ffx.h"
+#include "ffxfi.h"
 #include "hostlib.h"
 #include "scenein.h"
 
@@ -72,6 +73,7 @@ static bool start(void)
                                   .queueCount = 1,
                                   .pQueuePriorities = &prio };
     VkPhysicalDeviceFeatures feat = { .shaderStorageImageWriteWithoutFormat = VK_TRUE,
+                                      .shaderStorageImageReadWithoutFormat = VK_TRUE,
                                       .shaderStorageImageExtendedFormats = VK_TRUE };
     VkPhysicalDeviceProperties props;
     ((PFN_vkGetPhysicalDeviceProperties)gipa(T.inst, "vkGetPhysicalDeviceProperties"))(T.phys, &props);
@@ -1277,6 +1279,187 @@ TEST(upscale_taa_takes_the_jitter_and_motion_vectors_as_dlss_gives_them)
 {
     if (start())
         takes_dlss_conventions(RL_UPSCALE_TAA, "taa");
+}
+
+/* ---------------------------------------------------------------- FidelityFX frame interpolation (ffxfi.h) */
+
+TEST(ffxfi_makes_a_moving_square_halfway_between_two_frames)
+{
+    if (!start())
+        return;
+    rl_post_device dev = device();
+    rl_ffxfi *fi = rl_ffxfi_new(&dev);
+    if (!fi) {
+        printf("    (FidelityFX frame interpolation does not run on this device)\n");
+        return;
+    }
+    enum { W = 128, H = 64, SIDE = 16, STEP = 8, FRAMES_RUN = 6, Y0 = 24 };
+    static uint32_t px[W * H], got[W * H];
+    static float mv[W * H * 2], depth[W * H];
+    const uint32_t bg = 0xff404040u, red = 0xff2020f0u;
+    img color = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4), out = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    img m = image(W, H, VK_FORMAT_R32G32_SFLOAT, 8), d = image(W, H, VK_FORMAT_R32_SFLOAT, 4);
+    fill(&out, NULL);
+    int x0 = 0;
+    bool ok = true;
+    for (int frame = 0; frame < FRAMES_RUN && ok; frame++) {
+        x0 = 16 + frame * STEP;
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++) {
+                bool sq = x >= x0 && x < x0 + SIDE && y >= Y0 && y < Y0 + SIDE;
+                px[y * W + x] = sq ? red : bg;
+                mv[(y * W + x) * 2] = sq ? -(float)STEP : 0.0f;
+                mv[(y * W + x) * 2 + 1] = 0.0f;
+                depth[y * W + x] = sq ? 0.9f : 0.1f;
+            }
+        fill(&color, px);
+        fill(&m, mv);
+        fill(&d, depth);
+        rl_ffxfi_prepare_in pin = { .depth = view_of(&d),
+                                    .motion = view_of(&m),
+                                    .render_w = W,
+                                    .render_h = H,
+                                    .display_w = W,
+                                    .display_h = H,
+                                    .motion_scale = { 1.0f, 1.0f },
+                                    .depth_inverted = true };
+        rl_ffxfi_frame_in fin = { .color = view_of(&color),
+                                  .out = view_of(&out),
+                                  .camera_near = 0.1f,
+                                  .camera_far = 100.0f,
+                                  .fov_y = 1.0f,
+                                  .frame_ms = 33.3f,
+                                  .reset = frame == 0 };
+        begin();
+        barrier_all();
+        ok = rl_ffxfi_prepare(fi, (uint64_t)(uintptr_t)T.cb, &pin) &&
+             rl_ffxfi_dispatch(fi, (uint64_t)(uintptr_t)T.cb, &fin);
+        barrier_all();
+        submit();
+        rl_ffxfi_retire(fi);
+    }
+    CHECK(ok);
+    read_back(&out, got);
+    /* The last frame's square is at x0, the one before at x0 - STEP: half-way it covers x0 - STEP / 2. */
+    int wrong = 0, lead = 0, trail = 0;
+    for (int y = 4; y < H - 4; y++)
+        for (int x = 4; x < W - 4; x++) {
+            int mx = x0 - STEP / 2;
+            bool want = x >= mx && x < mx + SIDE && y >= Y0 && y < Y0 + SIDE;
+            int r = (int)(got[y * W + x] & 0xff), want_r = (int)((want ? red : bg) & 0xff);
+            bool off = abs(r - want_r) > 40;
+            wrong += off;
+            if (y >= Y0 + 2 && y < Y0 + SIDE - 2 && x >= mx && x < x0)
+                trail += off;
+            if (y >= Y0 + 2 && y < Y0 + SIDE - 2 && x >= mx + SIDE && x < x0 + SIDE)
+                lead += off;
+        }
+    printf("    ffxfi %dx%d: a %d px square moving %d px a frame, made half-way: %d pixels off, %d in the strip "
+           "only the half-way square covers, %d in the strip only the new frame covers\n",
+           W, H, SIDE, STEP, wrong, trail, lead);
+    CHECK(wrong * 50 < W * H);
+    CHECK_EQ(trail, 0);
+    CHECK_EQ(lead, 0);
+    rl_ffxfi_free(fi);
+    image_free(&color);
+    image_free(&out);
+    image_free(&m);
+    image_free(&d);
+}
+
+/**
+ * @brief A non-repeating pattern of pure red, green and blue 4 px cells at (x, y). FidelityFX weighs the flow against
+ * the game's motion by how alike (in direction) the colours each one lands on are, so only a pattern whose colours
+ * differ a lot under the wrong motion shows the flow winning over zero game motion; greys always look alike.
+ */
+static uint32_t flow_pattern(int x, int y)
+{
+    uint32_t hsh = (uint32_t)(x >> 2) * 73856093u ^ (uint32_t)(y >> 2) * 19349663u;
+    hsh ^= hsh >> 13;
+    hsh *= 0x5bd1e995u;
+    hsh ^= hsh >> 15;
+    return 0xff000000u | 230u << (8 * (hsh % 3));
+}
+
+TEST(ffxfi_optical_flow_makes_a_pan_halfway_without_motion_vectors)
+{
+    if (!start())
+        return;
+    rl_post_device dev = device();
+    rl_ffxfi *fi = rl_ffxfi_new(&dev);
+    if (!fi) {
+        printf("    (FidelityFX frame interpolation does not run on this device)\n");
+        return;
+    }
+    enum { W = 256, H = 128, STEP = 8, FRAMES_RUN = 14 };
+    static uint32_t px[W * H], got[W * H];
+    static float mv[W * H * 2], depth[W * H];
+    img color = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4), out = image(W, H, VK_FORMAT_R8G8B8A8_UNORM, 4);
+    img m = image(W, H, VK_FORMAT_R32G32_SFLOAT, 8), d = image(W, H, VK_FORMAT_R32_SFLOAT, 4);
+    fill(&out, NULL);
+    fill(&m, mv);
+    for (int i = 0; i < W * H; i++)
+        depth[i] = 0.5f;
+    fill(&d, depth);
+    int shift = 0;
+    bool ok = true;
+    for (int frame = 0; frame < FRAMES_RUN && ok; frame++) {
+        shift = frame * STEP;
+        for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++)
+                px[y * W + x] = flow_pattern(x - shift, y);
+        fill(&color, px);
+        rl_ffxfi_prepare_in pin = { .depth = view_of(&d),
+                                    .motion = view_of(&m),
+                                    .render_w = W,
+                                    .render_h = H,
+                                    .display_w = W,
+                                    .display_h = H,
+                                    .motion_scale = { 1.0f, 1.0f },
+                                    .depth_inverted = true };
+        rl_ffxfi_frame_in fin = { .color = view_of(&color),
+                                  .out = view_of(&out),
+                                  .camera_near = 0.1f,
+                                  .camera_far = 100.0f,
+                                  .fov_y = 1.0f,
+                                  .frame_ms = 33.3f,
+                                  .reset = frame == 0 };
+        begin();
+        barrier_all();
+        ok = rl_ffxfi_prepare(fi, (uint64_t)(uintptr_t)T.cb, &pin) &&
+             rl_ffxfi_dispatch(fi, (uint64_t)(uintptr_t)T.cb, &fin);
+        barrier_all();
+        submit();
+        rl_ffxfi_retire(fi);
+    }
+    CHECK(ok);
+    read_back(&out, got);
+    int off = 0, off_cur = 0, off_blend = 0, n = 0;
+    for (int y = 32; y < H - 32; y++)
+        for (int x = 40; x < W - 40; x++, n++) {
+            int have = (int)(got[y * W + x] & 0xff);
+            off += abs((int)(flow_pattern(x - shift + STEP / 2, y) & 0xff) - have) > 40;
+            off_cur += abs((int)(flow_pattern(x - shift, y) & 0xff) - have) > 40;
+            int pv = (int)(flow_pattern(x - shift + STEP, y) & 0xff), cv = (int)(flow_pattern(x - shift, y) & 0xff);
+            off_blend += abs((pv + cv) / 2 - have) > 40;
+        }
+
+    bool flow = rl_ffxfi_has_optical_flow(fi);
+    printf("    ffxfi %s %dx%d pan of %d px, no motion vectors: %d of %d inner pixels off the half-way pan, %d off "
+           "the new frame, %d off the blend of both\n",
+           flow ? "with optical flow" : "without optical flow (subgroups too narrow)", W, H, STEP, off, n, off_cur,
+           off_blend);
+    /* Without flow the game's (zero) motion holds: the two frames blended in place. */
+    /* The flow's 8 px blocks straddle the pattern's 4 px cells: their edges stay soft, the cells land half-way. */
+    if (flow)
+        CHECK(off * 4 < n && off * 2 < off_blend);
+    else
+        CHECK(off_blend * 20 < n);
+    rl_ffxfi_free(fi);
+    image_free(&color);
+    image_free(&out);
+    image_free(&m);
+    image_free(&d);
 }
 
 /* ---------------------------------------------------------------- frame generation (framegen.h) */
