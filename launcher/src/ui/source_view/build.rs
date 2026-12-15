@@ -392,7 +392,11 @@ pub(super) fn show(ui: &mut Ui, phone: bool, job: &Job, review: &Review, build: 
         if build.launch.is_some() {
             ui.label("Ready to launch on this device.");
         }
-        let good = Color32::from_rgb(0, 119, 108);
+        let good = if DARK.get() {
+            Color32::from_rgb(94, 234, 212)
+        } else {
+            Color32::from_rgb(0, 119, 108)
+        };
         egui::Frame::new()
             .inner_margin(16)
             .corner_radius(9)
@@ -591,6 +595,40 @@ mod tests {
                 "{label}"
             );
         }
+    }
+    #[test]
+    fn dark_game_result_has_a_bright_success_label() {
+        let dir = tempfile::tempdir().unwrap();
+        crate::fixture_file(
+            dir.path().join("relift.toml"),
+            b"[library]\nnamespace='adder'\nguest='linux'\nroot='libadder.so'\nabi='abi.toml'\n",
+        )
+        .unwrap();
+        let mut review =
+            Review::library(crate::addons::Project::open(dir.path()).unwrap()).unwrap();
+        review.request.library = None;
+        let mut q = crate::jobs::BuildQueue::new();
+        let id = q.enqueue("game", "", &[], &[]);
+        q.start_next();
+        q.complete(id).unwrap();
+        let ctx = egui::Context::default();
+        install_fonts(&ctx);
+        let old = DARK.replace(true);
+        let out = ctx.run_ui(Default::default(), |ui| {
+            show(ui, false, q.job(id).unwrap(), &review, &mut Build::new(id))
+        });
+        DARK.set(old);
+        let color = out
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == "Program built" => {
+                    Some(t.galley.job.sections[0].format.color)
+                }
+                _ => None,
+            })
+            .unwrap();
+        assert!(color.g() > 200, "{color:?}");
     }
     #[test]
     fn waiting_build_offers_cancel() {
