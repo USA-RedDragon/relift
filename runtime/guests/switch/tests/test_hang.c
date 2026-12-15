@@ -247,6 +247,36 @@ TEST(hang_report_names_holder)
     CHECK_EQ(*word(S.m1), 0);
 }
 
+/** @brief After a handoff the new owner still has HW_MUTEX until hos_block resumes on its core. */
+TEST(hang_report_woken_owner_is_not_a_cycle)
+{
+    rl_ctx *c = setup();
+    uint32_t me = self_handle();
+    mutex_lock(c, S.m1, me);
+    uint32_t hb = spawn(c, 0x8000100, 1);
+    CHECK(hb);
+    CHECK_EQ(t_svc(c, SVC_START_THREAD, hb, 0, 0, 0, 0, 0), 0);
+    T_WAIT_UNTIL(blocked_on(hb, S.m1));
+    hos_thread *owner = hos_current();
+    hos_lock();
+    owner->mutex_addr = S.m1;
+    owner->wait_kind = HW_MUTEX;
+    owner->woken = true;
+    hos_unlock();
+    report();
+    hos_lock();
+    owner->woken = false;
+    owner->wait_kind = HW_NONE;
+    owner->mutex_addr = 0;
+    hos_unlock();
+    CHECK(has("1 blocked in svcArbitrateLock"));
+    CHECK(has("hang report: end: 0 cycles"));
+    CHECK(has("woken, not yet resumed"));
+    mutex_unlock(c, S.m1, me);
+    *word(g_heap + 0x800) = hb;
+    CHECK_EQ(t_svc(c, SVC_WAIT_SYNCHRONIZATION, 0, g_heap + 0x800, 1, (uint64_t)-1, 0, 0), 0);
+}
+
 TEST(hang_report_cycle)
 {
     rl_ctx *c = setup();

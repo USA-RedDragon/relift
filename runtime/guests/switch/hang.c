@@ -147,6 +147,11 @@ static void state_text(const hos_thread *t, char *b, size_t n, int64_t now)
     }
     switch (t->wait_kind) {
     case HW_MUTEX:
+        if (t->woken) {
+            cat(b, n, &len, "woken, not yet resumed after svcArbitrateLock on mutex 0x%llx",
+                (unsigned long long)t->mutex_addr);
+            return;
+        }
         cat(b, n, &len, "blocked in svcArbitrateLock on mutex 0x%llx", (unsigned long long)t->mutex_addr);
         break;
     case HW_CONDVAR:
@@ -263,7 +268,7 @@ static void chain(rep *r, hos_thread *start, int64_t now)
                 r->cycles++;
                 return;
             }
-        if (own->wait_kind != HW_MUTEX)
+        if (own->wait_kind != HW_MUTEX || own->woken)
             return;
         t = own;
     }
@@ -466,7 +471,7 @@ void hos_hang_report(const char *reason, bool host_stacks, hos_hang_out *out, vo
     int n = 0, mutex_waits = 0;
     for (hos_thread *t = hos.threads; t; t = t->next_all) {
         n++;
-        if (t->state == HT_RUNNING && t->wait_kind == HW_MUTEX)
+        if (t->state == HT_RUNNING && t->wait_kind == HW_MUTEX && !t->woken)
             mutex_waits++;
     }
     line(&r, "begin (%s): %d guest threads, %d blocked in svcArbitrateLock%s", reason ? reason : "asked", n, mutex_waits,
@@ -493,8 +498,15 @@ void hos_hang_report(const char *reason, bool host_stacks, hos_hang_out *out, vo
         }
     }
     for (hos_thread *t = hos.threads; t; t = t->next_all)
-        if (t->state == HT_RUNNING && t->wait_kind == HW_MUTEX)
+        if (t->state == HT_RUNNING && t->wait_kind == HW_MUTEX && !t->woken)
             chain(&r, t, now);
+    /* A woken mutex owner cannot resume until the selected core's holder
+     * yields. Include that holder even if it is not waiting on a mutex. */
+    for (int32_t c = 0; c < hos_cores(); c++) {
+        const hos_core *k = &hos.sched.cores[c];
+        if (k->selected && k->selected->woken && k->selected->wait_kind == HW_MUTEX && k->holder)
+            involve(&r, k->holder);
+    }
     for (int i = 0; i < r.n_involved; i++) {
         guest_stack(&r, r.involved[i]);
         if (host_stacks && r.involved[i] != self)
@@ -517,8 +529,8 @@ static const hos_thread *stalled(int64_t limit_ns, int64_t *waited)
     if (pthread_mutex_trylock(&hos.lock) != 0)
         return NULL;
     for (hos_thread *t = hos.threads; t; t = t->next_all)
-        if (t->state == HT_RUNNING && t->wait_kind == HW_MUTEX && t->block_ns && now - t->block_ns > limit_ns &&
-            (!worst || t->block_ns < worst->block_ns))
+        if (t->state == HT_RUNNING && t->wait_kind == HW_MUTEX && !t->woken && t->block_ns &&
+            now - t->block_ns > limit_ns && (!worst || t->block_ns < worst->block_ns))
             worst = t;
     if (worst)
         *waited = now - worst->block_ns;
